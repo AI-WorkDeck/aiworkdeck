@@ -50,16 +50,31 @@ public class MeetingOriginalPersistenceImpl implements MeetingOriginalPersistenc
     }
 
     @Override public MeetingRecording beginAttempt(MeetingRecording meeting, MeetingTranscriptAttempt attempt) {
+        String previous = meeting.getAttemptId();
         meeting.setAttemptId(attempt.getAttemptId());
         MeetingRecording saved = saveExisting(meeting);
         MeetingRecording current = locked(meeting.getId()); // null when the recording was deleted meanwhile
-        if (current != null && Objects.equals(current.getAttemptId(), attempt.getAttemptId())) em.persist(attempt);
+        if (current == null) { saved.setAttemptId(previous); return saved; }
+        if (Objects.equals(current.getAttemptId(), attempt.getAttemptId())) em.persist(attempt);
         return saved;
+    }
+
+    @Override public boolean enterSubmission(Long meetingId, String attemptId) {
+        MeetingRecording current = locked(meetingId);
+        if (attemptId == null || current == null || !attemptId.equals(current.getAttemptId())
+                || !MeetingRecording.STATUS_TRANSCRIBING.equals(current.getStatus())) return false;
+        return em.createQuery("update MeetingTranscriptAttempt a set a.submittingAt=:now where a.attemptId=:id and a.submittingAt is null")
+                .setParameter("now", java.time.Instant.now()).setParameter("id", attemptId).executeUpdate() == 1;
+    }
+
+    @Override @Transactional(readOnly = true) public boolean mayHaveSubmitted(String attemptId) {
+        return em.createQuery("select a.id from MeetingTranscriptAttempt a where a.attemptId=:id and a.submittingAt is null", Long.class)
+                .setParameter("id", attemptId).getResultList().isEmpty();
     }
 
     @Override public void failAttempt(Long meetingId, String attemptId, String error) {
         MeetingRecording current = locked(meetingId);
-        if (current == null || !Objects.equals(current.getAttemptId(), attemptId)
+        if (attemptId == null || current == null || !attemptId.equals(current.getAttemptId())
                 || !MeetingRecording.STATUS_TRANSCRIBING.equals(current.getStatus())) return;
         current.setStatus(MeetingRecording.STATUS_FAILED); current.setError(error);
     }
@@ -92,7 +107,8 @@ public class MeetingOriginalPersistenceImpl implements MeetingOriginalPersistenc
                 || !Objects.equals(attemptKey(current), attempt)) return null;
         // One attempt has one upstream task. The attempt key no longer changes when the first ID arrives.
         String known = platform ? current.getGatewayTaskId() : current.getTingwuTaskId();
-        if (known != null && !known.equals(taskId)) return null;
+        String other = platform ? current.getTingwuTaskId() : current.getGatewayTaskId();
+        if (other != null || (known != null && !known.equals(taskId))) return null;
         // A concurrent rename must not lose the upstream task ID (and its existing charge).
         if (platform) current.setGatewayTaskId(taskId); else current.setTingwuTaskId(taskId);
         current.setLastPolledAt(java.time.LocalDateTime.now());
@@ -106,36 +122,56 @@ public class MeetingOriginalPersistenceImpl implements MeetingOriginalPersistenc
         if (current == null) return attempt;
         if (!Objects.equals(attemptKey(current), requestedAttempt)) return current;
         String key = attemptKey(current);
-        var existing = em.createQuery("select o from MeetingTranscriptOriginal o where o.meetingId=:id and o.attemptKey=:key", MeetingTranscriptOriginal.class)
-                .setParameter("id", current.getId()).setParameter("key", key).getResultList();
-        if (!existing.isEmpty()) return current; // duplicate delivery cannot rewrite the original or projection
-        preserve(current);
-        em.persist(MeetingTranscriptOriginal.capture(current, key, transcript, false));
+        String source = current.getAttemptId();
+        var existing = original(current.getId(), key);
+        if (existing != null) {
+            // After a rollback the older version submits without a new attemptId. A task other than the one this attempt
+            // finished with is that submission: already charged, so keep its text, without claiming it for the attempt.
+            String task = current.getGatewayTaskId() != null ? "gateway:" + current.getGatewayTaskId()
+                    : current.getTingwuTaskId() != null ? "tingwu:" + current.getTingwuTaskId() : null;
+            String finished = existing.getGatewayTaskId() != null ? "gateway:" + existing.getGatewayTaskId()
+                    : existing.getTingwuTaskId() != null ? "tingwu:" + existing.getTingwuTaskId() : null;
+            if (task == null || task.equals(finished) || original(current.getId(), task) != null)
+                return current; // duplicate delivery cannot rewrite the original or projection
+            key = task; source = null;
+        }
+        preserve(current, false);
+        em.persist(MeetingTranscriptOriginal.capture(current, key, transcript));
         em.flush(); // original must be stored successfully before publishing the projection
         current.setTranscriptJson(transcript); current.setSummaryJson(summary);
-        current.setTranscriptAttemptId(current.getAttemptId());
+        current.setTranscriptAttemptId(source);
         current.setStatus(empty ? MeetingRecording.STATUS_EMPTY : MeetingRecording.STATUS_TRANSCRIBED);
         current.setError(null);
         em.flush(); // failure rolls back both snapshot and projection
         return current;
     }
 
+    private MeetingTranscriptOriginal original(Long meetingId, String key) {
+        return em.createQuery("select o from MeetingTranscriptOriginal o where o.meetingId=:id and o.attemptKey=:key", MeetingTranscriptOriginal.class)
+                .setParameter("id", meetingId).setParameter("key", key).getResultStream().findFirst().orElse(null);
+    }
+
     /**
      * Whatever is on screen must have an original before it can be replaced. Text written while an older version was
      * running (after a rollback) is not among the originals, so having some originals is not enough.
+     * Task IDs are kept only when they are known to belong to this text. Before corrections may be written into
+     * transcriptJson (H+I), this must learn to tell them apart, or each corrected text is stored as a historical original.
      */
-    private void preserve(MeetingRecording m) {
+    private void preserve(MeetingRecording m, boolean ownTask) {
         String text = m.getTranscriptJson();
         if (text == null) return;
         var originals = readOriginals(m.getId());
         if (originals.stream().anyMatch(o -> text.equals(o.getTranscriptJson()))) return;
         long legacy = originals.stream().filter(o -> o.getAttemptKey().startsWith("legacy")).count();
-        em.persist(MeetingTranscriptOriginal.capture(m, legacy == 0 ? "legacy" : "legacy:" + (legacy + 1), text, true));
+        em.persist(MeetingTranscriptOriginal.legacy(m, legacy == 0 ? "legacy" : "legacy:" + (legacy + 1), text, ownTask));
+        m.setTranscriptAttemptId(null); // this text is not the one that attempt published
     }
 
     @Override public void preserveLegacy(Long id) {
         MeetingRecording m = locked(id);
-        if (m != null) preserve(m);
+        // Submitting again replaces the task ID long before it replaces the text, so only a finished row's ID is its own.
+        if (m != null) preserve(m, m.getAttemptId() == null && (MeetingRecording.STATUS_TRANSCRIBED.equals(m.getStatus())
+                || MeetingRecording.STATUS_EMPTY.equals(m.getStatus())));
     }
 
     @Override public void deleteWithOriginals(Long id) {

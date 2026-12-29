@@ -63,7 +63,15 @@ public class TranscriptVocabularyService {
         for (Term company : companies(project)) {
             if (named(result, company.text()).isEmpty()) result.add(company.withExcluded(excluded(terms, company.text())));
         }
-        return new Preview(List.copyOf(result.subList(0, Math.min(MAX_TERMS, result.size()))), false);
+        int left = MAX_TERMS;
+        List<Term> shown = new ArrayList<>();
+        for (Term term : result) if (excludedCompany(term) || left-- > 0) shown.add(term);
+        return new Preview(List.copyOf(shown), false);
+    }
+
+    /** It is not used and cannot be removed, only included again, so it takes no place on the list. */
+    private static boolean excludedCompany(Term term) {
+        return term.excluded() && (term.source() == Source.LISTED_COMPANY || term.source() == Source.TARGET_COMPANY);
     }
 
     /** Separate explicit entry path: it cannot replace the provenance of an existing candidate. */
@@ -147,7 +155,8 @@ public class TranscriptVocabularyService {
     private void makeRoom(List<Term> terms, Term replaced, Project project, Long userId, Map<Long, Optional<Material>> read) {
         if (terms.size() < MAX_TERMS) return;
         List<Term> unavailable = terms.stream().filter(t -> !current(t, project, userId, read)).toList();
-        if (terms.size() - unavailable.size() >= MAX_TERMS) throw full();
+        long taken = terms.stream().filter(t -> !excludedCompany(t) && !unavailable.contains(t)).count();
+        if (taken >= MAX_TERMS) throw full();
         if (replaced != null || terms.size() < MAX_STORED) return;
         // The oldest unavailable term gives way, but never an exclusion the lawyer made.
         terms.remove(unavailable.stream().filter(t -> !t.excluded()).findFirst().orElseThrow(TranscriptVocabularyService::full));

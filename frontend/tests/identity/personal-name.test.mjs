@@ -24,6 +24,44 @@ test('emails, phones (masked or not), placeholders and blanks are not names', ()
   }
 })
 
+// dev-board#2267: aligned with aiworkdeck-mobile contract/fixtures/personal-name.json (#215):
+// ASCII, full-width, Arabic-Indic, Persian, Devanagari and Thai digits, plus JS \s and U+0085.
+test('db#2267: mobile personal-name fixture parity (non-ASCII digits and Unicode spaces)', () => {
+  const cases = [
+    ['Lin Wei', 'Lin Wei', 'real name'],
+    ['  陈敏  ', '陈敏', 'trimmed'],
+    ['', '', 'blank'],
+    [null, '', 'missing'],
+    ['13800001234', '', 'mainland phone'],
+    ['138****1234', '', 'masked phone'],
+    ['+1 (415) 555-0100', '', 'formatted intl phone'],
+    ['lawyer@example.com', '', 'email'],
+    ['l*****@example.com', '', 'masked email'],
+    ['Local user', '', 'desktop placeholder (en)'],
+    ['本机用户', '', 'desktop placeholder (zh-Hans)'],
+    ['Room 1208', 'Room 1208', 'short digits inside a name stay'],
+    ['007', '007', 'fewer than 7 digits is not a phone'],
+    ['138\u30000000\u30001234', '', 'phone typed with ideographic spaces (CJK IME)'],
+    ['138\u00a00000\u00a01234', '', 'phone with no-break spaces'],
+    ['\ufeff13800001234', '', 'leading byte-order mark is trimmed'],
+    ['13800001234\u0085', '', 'trailing next-line character is trimmed'],
+    ['\uff11\uff13\uff18\uff10\uff10\uff10\uff10\uff11\uff12\uff13\uff14', '', 'full-width digits'],
+    ['\uff11\uff13\uff18****\uff11\uff12\uff13\uff14', '', 'masked full-width digits'],
+    ['\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669', '', 'Arabic-Indic digits'],
+    ['\u06f0\u06f1\u06f2\u06f3\u06f4\u06f5\u06f6\u06f7\u06f8\u06f9', '', 'Persian digits'],
+    ['\u0966\u0967\u0968\u0969\u096a\u096b\u096c\u096d\u096e\u096f', '', 'Devanagari digits'],
+    ['\u0e51\u0e52\u0e53\u0e54\u0e55\u0e56\u0e57\u0e58', '', 'Thai digits'],
+    ['a\u3000b@example.com', 'a\u3000b@example.com', 'a space inside is not an email'],
+    ['\u5f20\u4e0913800001234', '\u5f20\u4e0913800001234', 'a name with digits stays'],
+    ['Lin Wei \ud83d\ude00', 'Lin Wei \ud83d\ude00', 'emoji stay'],
+    ['\u0085Local user\u0085', '', 'placeholder surrounded by U+0085'],
+    ['\u0085Lin Wei\u0085', 'Lin Wei', 'real name trimmed of U+0085'],
+  ]
+  for (const [input, expected, why] of cases) {
+    assert.equal(personalName(input), expected, why)
+  }
+})
+
 test('every localized "Local user" the backend can return is a placeholder', () => {
   const java = readFileSync(new URL('../../../backend/src/main/java/com/checkba/service/LocalIdentityService.java', import.meta.url), 'utf8')
   const block = java.slice(java.indexOf('LOCAL_DISPLAY_NAMES = '), java.indexOf('SELECTED_KEY = '))

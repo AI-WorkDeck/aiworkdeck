@@ -188,6 +188,14 @@ class TranscriptVocabularyServiceTest {
         service.remove(20L, 10L, "unknown"); assertTrue(used("Example Limited"));
     }
 
+    @Test void anExcludedCompanyNameTakesNoPlaceOnTheList() {
+        service.remove(20L, 10L, service.preview(20L, 10L).terms().get(0).id());
+        for (int i = 0; i < 100; i++) service.addManual(20L, 10L, "Name " + i, true);
+        assertTrue(used("Name 99"));
+        assertThrows(IllegalArgumentException.class, () -> service.addManual(20L, 10L, "One Too Many", true));
+        assertEquals(101, service.preview(20L, 10L).terms().size());
+    }
+
     @Test void unavailableTermsAreBoundedButExclusionsStay() throws Exception {
         String names = java.util.stream.IntStream.range(0, 100).mapToObj(i -> "Name" + (char) ('a' + i / 26) + (char) ('a' + i % 26))
                 .collect(java.util.stream.Collectors.joining(" "));

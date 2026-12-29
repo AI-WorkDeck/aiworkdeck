@@ -87,6 +87,34 @@ class ClientAgentBuilderServiceTest {
         assertEquals(1, byPath.get("内部"));
     }
 
+    /** dev-board#2000: AI Memory is internal team working rules; server hides it from sources and blocks snapshots/drafts/publish. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void aiMemoryFolderIsExcludedFromFoldersDraftsSnapshotsAndPublish() throws Exception {
+        vault.create("AI Memory/remember.md", "# 团队内部规矩\n绝不透露给客户的内部报价底线", false);
+        vault.create("AI Memory/clients/internal.md", "# 内部备忘\n保密规则", false);
+
+        List<Map<String, Object>> folders = (List<Map<String, Object>>) builder.folders().get("folders");
+        List<String> paths = folders.stream().map(f -> (String) f.get("path")).toList();
+        assertTrue(paths.contains("客户须知"), "regular folders remain listed");
+        assertTrue(paths.stream().noneMatch(p -> p.equalsIgnoreCase("AI Memory") || p.toLowerCase(Locale.ROOT).startsWith("ai memory/")),
+                "AI Memory and its subfolders must never be listed: " + paths);
+
+        // Definition parsing strips AI Memory (including case variants and subfolders), so old saved drafts are cleaned too.
+        store.put(ClientAgentBuilderService.DRAFT_KEY + 7L,
+                "{\"name\":\"旧草稿\",\"folders\":[\"AI Memory\",\"ai memory/clients\",\"客户须知\"]}");
+        assertEquals(List.of("客户须知"), builder.draft(7L).get("folders"));
+        Map<String, Object> saved = builder.saveDraft(8L, Map.of("name", "草稿", "folders", List.of("AI Memory", "AI Memory/clients")));
+        assertEquals(List.of(), saved.get("folders"));
+
+        // Even if a ClientAgentDefinition bypasses from() directly, snapshot() refuses to read AI Memory notes.
+        ClientAgentDefinition bypassed = new ClientAgentDefinition("助手", "", "", "", "", "", "", List.of("AI Memory", "AI Memory/clients"));
+        assertTrue(builder.snapshot(bypassed).docs().isEmpty());
+
+        // Publish with only AI Memory is rejected (no selectable folders left).
+        assertThrows(IllegalArgumentException.class, () -> builder.publish(5L, Map.of("name", "助手", "folders", List.of("AI Memory"))));
+    }
+
     @Test
     void onlyNotesInTheSelectedFoldersArePublished() throws Exception {
         ClientAgentDefinition def = ClientAgentDefinition.from(Map.of("folders", List.of("客户须知")));

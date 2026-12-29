@@ -185,6 +185,7 @@ abstract class MeetingOriginalDatabaseTest {
     @Test void malformedHistoricalTextIsKeptAndDistinguishedFromEmptySuccess() {
         for (String text : new String[]{"[broken", "", "{}", "[] trailing", "[]"}) {
             var m = recording(text);
+            m.setStatus(MeetingRecording.STATUS_TRANSCRIBED);
             m.setGatewayTaskId("old-gateway"); m.setTingwuTaskId("old-tingwu");
             meetings.saveExisting(m);
             meetings.preserveLegacy(m.getId()); meetings.preserveLegacy(m.getId());
@@ -280,7 +281,7 @@ abstract class MeetingOriginalDatabaseTest {
         assertEquals(1, attempts.findByMeetingIdOrderById(first.getId()).size());
         var row = attempts.findByAttemptId(first.getAttemptId()).orElseThrow();
         assertEquals("[]", row.getTermsJson()); assertEquals(MeetingTranscriptAttempt.NOT_SENT, row.getDelivery());
-        assertEquals("SENDING_UNAVAILABLE", row.getUnusedReason()); assertNull(row.getDeliveredAt());
+        assertEquals("SENDING_UNAVAILABLE", row.getUnusedReason()); assertNull(row.getSentAt()); assertNull(row.getSubmittingAt());
 
         meetings.failAttempt(first.getId(), first.getAttemptId(), "synthetic failure");
         assertEquals(MeetingRecording.STATUS_FAILED, meetings.findById(first.getId()).orElseThrow().getStatus());
@@ -307,6 +308,79 @@ abstract class MeetingOriginalDatabaseTest {
         assertEquals(MeetingRecording.STATUS_TRANSCRIBED, meetings.findById(first.getId()).orElseThrow().getStatus());
     }
 
+    /** An older version submits again without knowing attempts: new task, old attemptId. */
+    private MeetingRecording submittedByOlderVersion(Long id, String column, String task) {
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> em.createQuery("update MeetingRecording r set"
+                        + " r.gatewayTaskId=null, r.tingwuTaskId=null, r.status='TRANSCRIBING' where r.id=:id")
+                .setParameter("id", id).executeUpdate());
+        new TransactionTemplate(transactions).executeWithoutResult(tx ->
+                em.createQuery("update MeetingRecording r set r." + column + "=:task where r.id=:id")
+                        .setParameter("task", task).setParameter("id", id).executeUpdate());
+        return meetings.findById(id).orElseThrow();
+    }
+
+    @Test void resultOfATaskSubmittedAfterARollbackIsKeptOnceAndNotClaimedForTheOldAttempt() {
+        for (String column : java.util.List.of("gatewayTaskId", "tingwuTaskId")) {
+            var first = begin(recording(null));
+            meetings.recordSubmittedTask(first, "same-number", true);
+            meetings.publishTranscript(first, "[]", null, true);
+            var paid = submittedByOlderVersion(first.getId(), column, column.equals("gatewayTaskId") ? "paid" : "same-number");
+            var done = meetings.publishTranscript(paid, "[{\"text\":\"paid\"}]", "summary", false);
+            assertEquals(MeetingRecording.STATUS_TRANSCRIBED, done.getStatus());
+            meetings.publishTranscript(paid, "[{\"text\":\"again\"}]", null, false);
+            var current = meetings.findById(first.getId()).orElseThrow();
+            assertEquals("[{\"text\":\"paid\"}]", current.getTranscriptJson());
+            assertNull(current.getTranscriptAttemptId());
+            var originals = meetings.readOriginals(first.getId());
+            assertEquals(2, originals.size());
+            assertEquals(column.equals("gatewayTaskId") ? "gateway:paid" : "tingwu:same-number", originals.get(1).getAttemptKey());
+            assertEquals(column.equals("gatewayTaskId") ? "PLATFORM" : "BYOK", originals.get(1).getProvider());
+            // The next real submission is attributed as usual.
+            var next = begin(current);
+            meetings.publishTranscript(next, "[{\"text\":\"next\"}]", null, false);
+            assertEquals(next.getAttemptId(), meetings.findById(first.getId()).orElseThrow().getTranscriptAttemptId());
+        }
+    }
+
+    @Test void oldTextNeverTakesTheTaskNumberOfTheSubmissionThatReplacesIt() {
+        var m = begin(recording("[{\"text\":\"old\"}]"));
+        meetings.recordSubmittedTask(m, "new-task", true);
+        meetings.preserveLegacy(m.getId()); // opened while the new task is running
+        var other = begin(recording("[{\"text\":\"old\"}]"));
+        other = meetings.recordSubmittedTask(other, "new-task-2", true);
+        meetings.publishTranscript(other, "[{\"text\":\"new\"}]", null, false);
+        for (Long id : java.util.List.of(m.getId(), other.getId())) {
+            var legacy = meetings.readOriginals(id).get(0);
+            assertEquals("legacy", legacy.getAttemptKey());
+            assertNull(legacy.getGatewayTaskId()); assertNull(legacy.getTingwuTaskId());
+        }
+        assertEquals("new-task-2", meetings.readOriginals(other.getId()).get(1).getGatewayTaskId());
+        // Submitted by the version before attempts: the row's task is not the old text's either.
+        var before = recording("[]"); before.setGatewayTaskId("running"); meetings.saveExisting(before);
+        meetings.preserveLegacy(before.getId());
+        assertNull(meetings.readOriginals(before.getId()).get(0).getGatewayTaskId());
+    }
+
+    @Test void submissionIsMarkedOnceAndOnlyForTheCurrentAttempt() {
+        var first = begin(recording(null));
+        assertFalse(meetings.mayHaveSubmitted(first.getAttemptId()));
+        assertFalse(meetings.enterSubmission(first.getId(), "another"));
+        assertFalse(meetings.enterSubmission(first.getId(), null));
+        assertTrue(meetings.enterSubmission(first.getId(), first.getAttemptId()));
+        assertTrue(meetings.mayHaveSubmitted(first.getAttemptId()));
+        assertFalse(meetings.enterSubmission(first.getId(), first.getAttemptId()));
+        assertTrue(meetings.mayHaveSubmitted("unknown"));
+
+        meetings.failAttempt(first.getId(), first.getAttemptId(), "synthetic failure");
+        var second = begin(meetings.findById(first.getId()).orElseThrow());
+        assertFalse(meetings.enterSubmission(first.getId(), first.getAttemptId()));
+        assertFalse(meetings.mayHaveSubmitted(second.getAttemptId()));
+        assertNotNull(meetings.recordSubmittedTask(second, "platform-task", true));
+        assertNull(meetings.recordSubmittedTask(second, "other-channel", false));
+        meetings.deleteWithOriginals(second.getId());
+        assertFalse(meetings.enterSubmission(second.getId(), second.getAttemptId()));
+    }
+
     @Test void textWrittenByAnOlderVersionIsPreservedBeforeItIsReplaced() {
         var m = begin(recording(null));
         meetings.publishTranscript(m, "[[]]", null, true);
@@ -315,6 +389,7 @@ abstract class MeetingOriginalDatabaseTest {
                     em.createQuery("update MeetingRecording r set r.transcriptJson=:text where r.id=:id")
                             .setParameter("text", written).setParameter("id", m.getId()).executeUpdate());
             meetings.preserveLegacy(m.getId()); meetings.preserveLegacy(m.getId());
+            assertNull(meetings.findById(m.getId()).orElseThrow().getTranscriptAttemptId());
         }
         meetings.publishTranscript(begin(meetings.findById(m.getId()).orElseThrow()), "[{\"text\":\"new\"}]", null, false);
         assertEquals(java.util.List.of("[[]]", "[{\"text\":\"after rollback\"}]", "[{\"text\":\"after another rollback\"}]", "[{\"text\":\"new\"}]"),
@@ -344,7 +419,8 @@ abstract class MeetingOriginalDatabaseTest {
         var deleted = begin(recording(null));
         meetings.deleteWithOriginals(deleted.getId());
         assertTrue(attempts.findByMeetingIdOrderById(deleted.getId()).isEmpty());
-        begin(deleted);
+        String lost = deleted.getAttemptId();
+        assertEquals(lost, begin(deleted).getAttemptId());
         assertFalse(meetings.existsById(deleted.getId()));
         assertTrue(attempts.findByMeetingIdOrderById(deleted.getId()).isEmpty());
 

@@ -42,7 +42,10 @@ public class MeetingTranscriptAttempt {
     @Column(nullable = false, length = 32) private String delivery;
     @Column(length = 64) private String unusedReason;
     @Column(nullable = false, updatable = false) private Instant createdAt;
-    private Instant deliveredAt;
+    /** When the names were handed to the provider, whatever its answer. */
+    private Instant sentAt;
+    /** Committed just before the upstream is asked to create a task; null means it never was. */
+    private Instant submittingAt;
 
     protected MeetingTranscriptAttempt() { }
 
