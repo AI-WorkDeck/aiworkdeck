@@ -15,7 +15,7 @@ package com.checkba.service.site;
  * @param id                 站点标识（{@code cn} / {@code intl}）
  * @param displayName        展示名，用于错误提示与设置页
  * @param baseUrl            账户服务基址（解锁门在线校验、账户连接、平台 AI 通道密钥）
- * @param registryBaseUrl    插件与 Skill 注册表基址（子路径 {@code /plugins}、{@code /skills}）
+ * @param registryBaseUrl    插件与 Skill 注册表基址；空串 = 本站没有市场
  * @param telemetryIngestUrl 匿名统计上报基址
  * @param accountPageUrl     账户页地址，供前端「前往官网」类链接使用
  */
@@ -32,13 +32,5 @@ public record SiteProfile(
     /** 本站金额前面的货币符号；官网的价格与扣费都以本站货币的分计。 */
     public String currencySymbol() {
         return "intl".equals(id) ? "$" : "¥";
-    }
-
-    public String pluginRegistryUrl() {
-        return registryBaseUrl + "/plugins";
-    }
-
-    public String skillRegistryUrl() {
-        return registryBaseUrl + "/skills";
     }
 }

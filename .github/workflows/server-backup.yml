@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Server backup
+
+on:
+  push:
+    branches: [master]
+    paths: ['deploy/backup/**', '.github/workflows/server-backup.yml']
+  pull_request:
+    paths: ['deploy/backup/**', '.github/workflows/server-backup.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  full:
+    name: Backup, restore, verify (with PostgreSQL and a 5 GB file)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the shell script
+        run: shellcheck deploy/backup/awd-inc-backup-db.sh
+      # The runner's own server, so that server and client tools are the same version, as on our machines.
+      - name: Start PostgreSQL
+        run: |
+          sudo sed -i -E 's/^((local|host).*[[:space:]])(peer|scram-sha-256|md5)$/\1trust/' /etc/postgresql/*/main/pg_hba.conf
+          sudo systemctl start postgresql
+          timeout 30 sh -c 'until psql -h 127.0.0.1 -U postgres -Atc "select version()"; do sleep 1; done'
+      - name: Test
+        env:
+          AWD_BACKUP_TEST_LARGE: '1'
+          AWD_BACKUP_TEST_PG: '1'
+          PGHOST: 127.0.0.1
+        run: python3 -I deploy/backup/awd-inc-backup_test.py -v
+
+  oldest-python:
+    name: Python 3.6, as root
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run --rm -v "$PWD:/src:ro" -w /src python:3.6 python3 -I deploy/backup/awd-inc-backup_test.py -v

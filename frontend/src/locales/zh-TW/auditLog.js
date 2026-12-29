@@ -54,6 +54,8 @@ export default {
     "ACCESS": "存取遭拒"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "改派利衝審批",
+    "FIRM_WORKFLOW_WITHDRAWN": "撤回利衝申請",
     "LOGIN": "登入",
     "LOGIN_FAILED": "登入",
     "DEVICE_TOKEN_ISSUED": "裝置連線（核發裝置權杖）",
@@ -90,6 +92,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "帳號金鑰已撤銷"
   },
   "detail": {
+    "reviewerChanged": "審批人由{from}改為{to}",
+    "reviewWithdrawn": "申請已撤回，原審批人：{from}",
     "sep": "；",
     "roleChanged": "由{from}改為{to}",
     "role": "角色：{role}",

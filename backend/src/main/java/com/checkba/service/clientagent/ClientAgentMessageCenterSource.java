@@ -9,6 +9,7 @@ import com.checkba.service.ProjectMemberService;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.account.TopUp;
 import com.checkba.service.messagecenter.MessageCenterSource;
+import com.checkba.util.LogSafe;
 import com.checkba.version.CloudSyncService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -54,7 +55,7 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
     @Override
     public Snapshot list(Long userId, int limit) {
         try { return listOrThrow(userId, limit); }
-        catch (RuntimeException e) { log.warn("client agent to-dos unavailable: {}", e.toString()); throw e; }
+        catch (RuntimeException e) { log.warn("client agent to-dos unavailable: {}", LogSafe.why(e)); throw e; }
     }
 
     private Snapshot listOrThrow(Long userId, int limit) {
@@ -77,7 +78,7 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
                     try {
                         Entry e = outdated(local);
                         if (e != null) notices.add(e);
-                    } catch (java.io.IOException | RuntimeException e) { compared = false; log.warn("client agent: updates of project {} not compared: {}", local, e.toString()); }
+                    } catch (java.io.IOException | RuntimeException e) { compared = false; log.warn("client agent: updates of project {} not compared: {}", local, LogSafe.why(e)); }
                 }
                 if (!compared) throw new IllegalStateException("updates not compared");
             } catch (RuntimeException e) { unavailable.add("client-agent:" + group.getKey().getId()); }
@@ -178,9 +179,9 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
         String how = LangText.of("要让客户看到新内容，请打开「客户问答助手」点「更新发布」。", "To give clients the new content, open Client Q&A Assistant and click Update.");
         String title, text;
         if (changes.blocked() > 0) {
-            title = LangText.of("已发布给客户的笔记里，有 " + changes.blocked() + " 篇后来设为不给 AI 看", "Published notes now kept from AI: " + changes.blocked());
-            text = LangText.of("助手用的仍是 " + day + " 发布的版本，客户仍可能看到这部分旧内容。请打开「客户问答助手」点「更新发布」，或先暂停助手。",
-                    "The assistant still uses the version published on " + day + ", so clients may still see that content. Open Client Q&A Assistant and click Update, or pause the assistant first.");
+            title = LangText.of("已发布给客户的笔记里，有 " + changes.blocked() + " 篇现在不给云端 AI 看", "Published notes now kept from cloud AI: " + changes.blocked());
+            text = LangText.of("助手用的仍是 " + day + " 发布的版本，客户仍可能看到这部分旧内容。请打开「客户问答助手」先暂停助手，或点「更新发布」不再使用它们；设为“只用本机 AI”的文件夹要先取消选择，才能更新发布。",
+                    "The assistant still uses the version published on " + day + ", so clients may still see that content. Open Client Q&A Assistant and pause the assistant, or click Update to stop using these notes; folders set to local AI only must be deselected before you can update.");
         } else if (changes.updates() > 0) {
             title = LangText.of("客户问答助手的资料有 " + changes.updates() + " 处更新，尚未发布", "Client Q&A Assistant: updates not published yet: " + changes.updates());
             text = LangText.of("客户看到的仍是 " + day + " 的版本。" + how, "Clients still see the version of " + day + ". " + how);

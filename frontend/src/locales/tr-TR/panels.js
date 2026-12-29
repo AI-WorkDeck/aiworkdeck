@@ -165,7 +165,6 @@ export default {
   "deStepReview": "2 İnceleme",
   "deStepCreate": "3 Kopya oluştur",
   "deSelectedStrategies": "{count} seçildi",
-  "deReviewNotice": "Bir kopya oluşturmadan önce önizlemeyi ve bildirimleri inceleyin.",
   "deWorkflow": "Orijinali seçin → Önizleme ve kopya oluşturma → Kopyayı düzenleme → Yerel geri yükleme. Belge sekmeleri kenar çubuğunu değiştirmez.",
   "deResultEditing": "Düzenlenebilir sansürlü kopya açık. Buradaki seçili giriş, belge sekmesi değişikliklerini otomatik olarak takip etmez.",
   "dePdfResult": "Sansürlü PDF inceleme için açık. Bu rasterleştirilmiş kopya doğrudan düzenlenemez veya geri yüklenemez.",
