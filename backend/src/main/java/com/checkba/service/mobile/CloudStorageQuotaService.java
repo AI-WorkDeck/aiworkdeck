@@ -325,8 +325,80 @@ public class CloudStorageQuotaService {
     public void lockProjectForWrite(Long projectId) {
         if (!enabled) return;
         var project = projects.findById(projectId).orElseThrow(() -> new IllegalArgumentException("Project not found"));
-        users.lockStorageOwner(project.getUserId()).orElseThrow(() -> new IllegalArgumentException("User not found"));
+        lockWriteSet(project.getUserId());
         storageChanging(project.getUserId());
+    }
+
+    /**
+     * dev-board#2701 复审第 6 轮：一个写事务若可能同时持有 {owner, actor} 中的多个账号行，必须先在这里整组按 id 升序锁住，
+     * 早于任何别的账号行锁、也早于任何可能走到 MobileBillingService.saveBinding 的计费调用；之后才锁案卷、再复核。
+     * 尚未关联统一账户的那几位先在锁外问官网（resolveUnboundAccountId），锁住之后才写绑定，持锁期间不为此出网。
+     */
+    @Transactional
+    public void lockWriteSet(Long owner) { lockWriteSet(java.util.List.of(owner)); }
+
+    /**
+     * dev-board#2701 复审第 7 轮：一个外层操作可能为多位 owner 初始化（例如个人空间 + 案卷空间），就把这些 owner
+     * 连同当前操作人一次性交进来。集合只在这里取一次、之后不再重算：锁外解析、加锁、写绑定都只针对这同一组 id。
+     * 加锁后若请求身份已被撤销或换人，直接拒绝这次写入，不在半途重新解析出另一组。
+     */
+    @Transactional
+    public void lockWriteSet(java.util.Collection<Long> owners) {
+        if (!enabled || owners.isEmpty()) return;
+        boolean postpaid=postpaidEnabled();
+        Long actor=postpaid?currentActor():null;
+        var ids=new java.util.TreeSet<Long>(owners);
+        if(actor!=null)ids.add(actor);
+        var set=java.util.Collections.unmodifiableSortedSet(ids);
+        // 同一事务里已整组锁过这些人（外层先锁、内层重入）：不再解析也不再加锁，免得持锁期间为解析失败的人重复出网
+        var held=heldWriteUsers();
+        if(held!=null && held.containsAll(set))return;
+        var resolved=new java.util.LinkedHashMap<Long,String>();
+        if(postpaid) for(Long id:set) { String account=billing.resolveUnboundAccountId(id); if(account!=null)resolved.put(id,account); }
+        for(Long id:set) {
+            var locked=users.lockStorageOwner(id);
+            if(locked.isEmpty() && owners.contains(id))throw new IllegalArgumentException("User not found");
+        }
+        if(postpaid && !java.util.Objects.equals(actor,currentActor()))
+            throw new IllegalArgumentException(LangText.of("登录状态已变化，请重新登录后重试","Your sign-in has changed; sign in again and retry"));
+        if(held!=null)held.addAll(set);
+        resolved.forEach((id,account)->{ if(set.contains(id))billing.bindResolvedAccountId(id,account); });
+    }
+    /**
+     * dev-board#2701 复审第 8 轮 R8-1：本事务已整组锁过一些人时，这组 owner（连同当前操作人）是否超出已锁的集合。
+     * 超出就不能在持锁时再补锁（补进来的人 id 可能更小，即逆序），由调用方整笔回滚重来。本事务还没整组锁过任何人时返回 false。
+     */
+    public boolean extendsHeldWriteSet(java.util.Collection<Long> owners) {
+        if (!enabled || owners.isEmpty()) return false;
+        if(!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive())return false;
+        @SuppressWarnings("unchecked")
+        var held=(java.util.Set<Long>)org.springframework.transaction.support.TransactionSynchronizationManager.getResource(HELD_WRITE_USERS);
+        if(held==null || held.isEmpty())return false;
+        var ids=new java.util.TreeSet<Long>(owners);
+        if(postpaidEnabled()){ Long actor=currentActor(); if(actor!=null)ids.add(actor); }
+        return !held.containsAll(ids);
+    }
+    private static final Object HELD_WRITE_USERS=new Object();
+    @SuppressWarnings("unchecked")
+    private static java.util.Set<Long> heldWriteUsers() {
+        if(!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive())return null;
+        var held=(java.util.Set<Long>)org.springframework.transaction.support.TransactionSynchronizationManager.getResource(HELD_WRITE_USERS);
+        if(held!=null)return held;
+        var fresh=new java.util.HashSet<Long>();
+        org.springframework.transaction.support.TransactionSynchronizationManager.bindResource(HELD_WRITE_USERS,fresh);
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {
+            @Override public void suspend() { org.springframework.transaction.support.TransactionSynchronizationManager.unbindResource(HELD_WRITE_USERS); }
+            @Override public void resume() { org.springframework.transaction.support.TransactionSynchronizationManager.bindResource(HELD_WRITE_USERS,fresh); }
+            @Override public void afterCompletion(int status) { org.springframework.transaction.support.TransactionSynchronizationManager.unbindResourceIfPossible(HELD_WRITE_USERS); }
+        });
+        return fresh;
+    }
+    private static Long currentActor() {
+        var attributes=org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        if(!(attributes instanceof org.springframework.web.context.request.ServletRequestAttributes request))return null;
+        String session=request.getRequest().getHeader("X-Session-Id");
+        if(session==null || session.isBlank())session=request.getRequest().getParameter("token");
+        return session!=null && !session.isBlank()?com.checkba.controller.AuthController.getUserIdFromSession(session):null;
     }
 
     @Transactional
@@ -408,15 +480,13 @@ public class CloudStorageQuotaService {
     /** Project charges use the registered owner; ordinary authenticated collaborators fence their own generation. */
     public void requireProjectEpoch(Long projectId) {
         if(!postpaidEnabled())return;
+        var before=projects.findById(projectId).orElseThrow(()->new IllegalArgumentException(CloudBillingText.get("writesPaused")));
+        lockWriteSet(before.getUserId());
         var project=projects.lockForImWrite(projectId).orElseThrow(()->new IllegalArgumentException(CloudBillingText.get("writesPaused")));
+        // A scalar read under the lock: the entity may be the one cached by the unlocked read above.
+        if(!java.util.Objects.equals(before.getUserId(),projects.readOwnerId(projectId)))throw new IllegalArgumentException(CloudBillingText.get("writesPaused"));
         if(!postpaidFor(project.getUserId()))return;
-        Long owner=billingOwnerForWrite(project), actor=null;
-        var attributes=org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
-        if(attributes instanceof org.springframework.web.context.request.ServletRequestAttributes request) {
-            String session=request.getRequest().getHeader("X-Session-Id");
-            if(session==null || session.isBlank())session=request.getRequest().getParameter("token");
-            if(session!=null && !session.isBlank())actor=com.checkba.controller.AuthController.getUserIdFromSession(session);
-        }
+        Long owner=billingOwnerForWrite(project), actor=currentActor();
         if(actor!=null && !actor.equals(owner)) {
             if(cloudMembers==null || !cloudMembers.getObject().hasWritePermission(projectId,actor))
                 throw new IllegalArgumentException(CloudBillingText.get("writesPaused"));
@@ -424,9 +494,12 @@ public class CloudStorageQuotaService {
         } else requireEpoch(cloudAccess(owner));
     }
     private com.checkba.model.entity.Project lockedWriteProject(Long projectId) {
-        var before=projects.findById(projectId).orElseThrow();Long owner=billingOwnerForWrite(before);
+        var before=projects.findById(projectId).orElseThrow();
+        lockWriteSet(before.getUserId());
+        Long owner=billingOwnerForWrite(before);
         lockProjectForWrite(projectId);
         var project=postpaidEnabled()?projects.lockForImWrite(projectId).orElseThrow(()->new IllegalArgumentException(CloudBillingText.get("writesPaused"))):before;
+        if(postpaidEnabled() && !java.util.Objects.equals(before.getUserId(),projects.readOwnerId(projectId)))throw new IllegalArgumentException(CloudBillingText.get("writesPaused"));
         if(!java.util.Objects.equals(owner,billingOwnerForWrite(project)))throw new IllegalArgumentException(CloudBillingText.get("writesPaused"));
         return project;
     }

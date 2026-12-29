@@ -1,0 +1,24 @@
+{
+  "remoteTokensNotRevoked": {
+    "ar-SA": "تم حذف حسابك، لكن تعذّر إبطال بيانات اعتماد الاتصال السحابي على هذه الخوادم: {servers}. سجّل الدخول إلى ذلك الخادم وألغِ هذا الجهاز، أو تواصل مع مسؤوله.",
+    "de-DE": "Ihr Konto wurde gelöscht, aber die Zugangsdaten der Cloud-Verbindung auf diesen Servern konnten nicht widerrufen werden: {servers}. Melden Sie sich bei diesem Server an und widerrufen Sie dieses Gerät, oder wenden Sie sich an dessen Administrator.",
+    "el-GR": "Ο λογαριασμός σας διαγράφηκε, αλλά δεν ήταν δυνατή η ανάκληση των διαπιστευτηρίων σύνδεσης cloud σε αυτούς τους διακομιστές: {servers}. Συνδεθείτε σε αυτόν τον διακομιστή και ανακαλέστε αυτήν τη συσκευή ή επικοινωνήστε με τον διαχειριστή του.",
+    "en-US": "Your account has been deleted, but the cloud connection credentials on these servers could not be revoked: {servers}. Sign in to that server and revoke this device, or contact its administrator.",
+    "es-ES": "Tu cuenta se ha eliminado, pero no se pudieron revocar las credenciales de conexión en la nube en estos servidores: {servers}. Inicia sesión en ese servidor y revoca este dispositivo, o contacta con su administrador.",
+    "fr-FR": "Votre compte a été supprimé, mais les identifiants de connexion cloud sur ces serveurs n'ont pas pu être révoqués : {servers}. Connectez-vous à ce serveur et révoquez cet appareil, ou contactez son administrateur.",
+    "hi-IN": "आपका खाता हटा दिया गया है, लेकिन इन सर्वरों पर क्लाउड कनेक्शन क्रेडेंशियल रद्द नहीं किए जा सके: {servers}। उस सर्वर में साइन इन करके इस डिवाइस को रद्द करें, या उसके व्यवस्थापक से संपर्क करें।",
+    "id-ID": "Akun Anda telah dihapus, tetapi kredensial koneksi cloud di server berikut tidak dapat dicabut: {servers}. Masuk ke server tersebut dan cabut perangkat ini, atau hubungi administratornya.",
+    "it-IT": "Il tuo account è stato eliminato, ma non è stato possibile revocare le credenziali di connessione cloud su questi server: {servers}. Accedi a quel server e revoca questo dispositivo, oppure contatta il suo amministratore.",
+    "ja-JP": "アカウントは削除されました。ただし、次のサーバー上のクラウド接続の認証情報を無効にできませんでした：{servers}。そのサーバーにサインインしてこのデバイスを取り消すか、サーバーの管理者に連絡してください。",
+    "ko-KR": "계정이 삭제되었습니다. 그러나 다음 서버의 클라우드 연결 자격 증명을 해지하지 못했습니다: {servers}. 해당 서버에 로그인하여 이 기기를 해지하거나 서버 관리자에게 문의하세요.",
+    "ms-MY": "Akaun anda telah dipadamkan, tetapi kelayakan sambungan awan pada pelayan ini tidak dapat dibatalkan: {servers}. Log masuk ke pelayan itu dan batalkan peranti ini, atau hubungi pentadbirnya.",
+    "nl-NL": "Je account is verwijderd, maar de inloggegevens van de cloudverbinding op deze servers konden niet worden ingetrokken: {servers}. Meld je aan op die server en trek dit apparaat in, of neem contact op met de beheerder.",
+    "pt-BR": "Sua conta foi excluída, mas não foi possível revogar as credenciais de conexão em nuvem nestes servidores: {servers}. Entre nesse servidor e revogue este dispositivo, ou entre em contato com o administrador.",
+    "ru-RU": "Ваш аккаунт удалён, но не удалось отозвать учётные данные облачного подключения на этих серверах: {servers}. Войдите на этот сервер и отзовите это устройство или обратитесь к его администратору.",
+    "th-TH": "ลบบัญชีแล้ว แต่ไม่สามารถเพิกถอนข้อมูลรับรองการเชื่อมต่อคลาวด์บนเซิร์ฟเวอร์เหล่านี้ได้: {servers} โปรดลงชื่อเข้าใช้เซิร์ฟเวอร์นั้นแล้วเพิกถอนอุปกรณ์นี้ หรือติดต่อผู้ดูแลเซิร์ฟเวอร์",
+    "tr-TR": "Hesabınız silindi, ancak şu sunuculardaki bulut bağlantısı kimlik bilgileri iptal edilemedi: {servers}. O sunucuda oturum açıp bu cihazı iptal edin veya yöneticisiyle iletişime geçin.",
+    "vi-VN": "Tài khoản của bạn đã bị xóa, nhưng không thể thu hồi thông tin xác thực kết nối đám mây trên các máy chủ sau: {servers}. Hãy đăng nhập vào máy chủ đó và thu hồi thiết bị này, hoặc liên hệ quản trị viên của máy chủ.",
+    "zh-CN": "账号已注销。但以下服务器上的云端连接凭据没能作废：{servers}。请登录该服务器撤销这台设备，或联系该服务器的管理员。",
+    "zh-TW": "帳號已註銷。但以下伺服器上的雲端連線憑證未能作廢：{servers}。請登入該伺服器撤銷這台裝置，或聯絡該伺服器的管理員。"
+  }
+}
