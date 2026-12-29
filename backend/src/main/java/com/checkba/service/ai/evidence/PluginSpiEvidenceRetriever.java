@@ -68,8 +68,10 @@ public class PluginSpiEvidenceRetriever implements EvidenceRetriever {
                 new com.checkba.plugin.api.evidence.EvidenceQuery(
                         query.workspaceId(), query.query(), query.asOf(),
                         query.sourceFilters(), query.accessContext(), query.limit());
+        // 标记随任务带进线程池：远程一轮不执行插件代码（dev-board#1918）
+        boolean remoteReadOnly = query.remoteReadOnly();
         CompletableFuture<List<com.checkba.plugin.api.evidence.EvidenceItem>> future =
-                CompletableFuture.supplyAsync(() -> provider.retrieve(publicQuery), EXECUTOR);
+                CompletableFuture.supplyAsync(() -> remoteReadOnly ? List.of() : provider.retrieve(publicQuery), EXECUTOR);
         List<com.checkba.plugin.api.evidence.EvidenceItem> items;
         try {
             items = future.get(timeoutMs, TimeUnit.MILLISECONDS);

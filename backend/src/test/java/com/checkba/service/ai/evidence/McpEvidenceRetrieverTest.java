@@ -51,6 +51,12 @@ class McpEvidenceRetrieverTest {
     }
 
     @Test
+    void aRemoteQueryNeverReachesTheServer() {
+        assertEquals(List.of(), retriever.retrieve(new EvidenceQuery("project:7", "竞业限制", null, List.of(), Map.of(), 5, true)));
+        org.mockito.Mockito.verifyNoInteractions(mcp);
+    }
+
+    @Test
     void requestCarriesAllContractFields() {
         when(mcp.callTool(anyString(), anyString(), any())).thenReturn("{\"items\":[]}");
 

@@ -933,7 +933,7 @@ public class ToolRegistry {
 
     /** 远程一轮（dev-board#1918）的工具闸：只读名单里的<b>内置</b>工具返回 null，其余一句白话拒绝。调用方已确认这一轮是远程的。 */
     public String remoteTurnRefusal(String name) {
-        return inRemoteList(dispatchName(name)) ? null : "Error: " + com.checkba.service.mobile.RemoteTurnPolicy.refusal();
+        return inRemoteList(dispatchName(name)) ? null : com.checkba.service.mobile.RemoteTurnPolicy.toolRefusal();
     }
 
     private boolean inRemoteList(String resolved) {
@@ -1773,6 +1773,9 @@ public class ToolRegistry {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
             ToolResult accountResult = accountActionResult(cause, tool, ctx);
             if (accountResult != null) return accountResult;
+            if (cause instanceof com.checkba.service.mobile.RemoteTurnPolicy.Refused) {
+                return new ToolResult(com.checkba.service.mobile.RemoteTurnPolicy.toolRefusal(), tool, true);
+            }
             log.error("Tool '{}' execution failed", resolvedName, LogSafe.trace(cause));
             return new ToolResult("Error executing tool: " + cause.getMessage(), tool, true);
         } catch (Exception e) {

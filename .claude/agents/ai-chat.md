@@ -53,7 +53,7 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 - `ppt.md`：AI PPT 生成流程、出图模型、失败与缺页提示。红线：只做结构回读不得声称已视觉验收。
 - `standing-instructions.md`：交办（文件夹触发、定时、草稿、额度与上限）。红线：读不到的文件要报告、不跳过；读正文先过闸；过程话绝不当草稿；测试构造器并存时给生产构造器标 `@Autowired`；违约金 / 利息的金额提醒绝不写进草稿正文或修订建议的改动；交办运行不读记忆文档。
 - `assistant-and-dates.md`：助理、手机个人助理、消息助手、`UserClock`、`DateFacts`。红线：云备份同意不等于 AI 处理同意；服务器不用 `ZoneId.systemDefault()` / `LocalDate.now()` 算用户的今天；日期事实由代码给，绝不改写模型回答、不推年份（唯一例外：写着年份的日期后面括号里的星期，`WeekdayFix`）；普通对话绝不 `arm` `FileReadLedger`；跨项目读的工具过 `ToolFileGuard`；docx 渲染前先调 `DocxImagePolicy.apply`；助理不能自己存或删记忆；交办按确认卡上写的模型运行，本站没有就按 `MODEL_GONE` 暂停、不换模型。
-- `remote-turn.md`：手机 / 网页远程发起的一轮只读。红线：标记跟轮次走，不放会话能力；`RemoteTurnPolicy.READ_ONLY_TOOLS` 默认拒绝，加工具前看实现，不只看 `@ToolMeta`；下发与执行两处都拦。
+- `remote-turn.md`：手机 / 网页远程发起的一轮只读。红线：标记跟轮次走，不放会话能力；`RemoteTurnPolicy.READ_ONLY_TOOLS` 默认拒绝，加工具前看实现，不只看 `@ToolMeta`；下发与执行两处都拦；名单内工具往下一层的来源（插件、配置的 MCP、本机程序）也不许进，跨线程要显式传标记；远程的回答不算同意付费或上传。
 - `self-healing.md`：Harness² 自愈、证据挑战、自进化。红线：运行期噪音不写进用户记忆；`payloadJson` 不加 `@Lob`；隐藏的技能目录不被导入覆盖；学到的只留在当前案件，不自动写个人记忆、不自动升格技能，写不进本案就不学；没有 `projectId` 的旧规则不能改存本案。
 
 **聊天界面**

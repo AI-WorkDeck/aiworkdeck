@@ -2453,7 +2453,7 @@ class AgentOrchestratorInboxTest {
     /** 电脑上弹的确认卡在手机上点「执行」：不执行，模型被告知要在电脑上做。 */
     @Test
     void approvingADesktopCardRemotelyDoesNotRunIt() {
-        String refusal = "Error: " + com.checkba.service.mobile.RemoteTurnPolicy.refusal();
+        String refusal = com.checkba.service.mobile.RemoteTurnPolicy.toolRefusal();
         when(tools.remoteTurnRefusal("move_to_trash")).thenReturn(refusal);
         when(tools.requiresConfirmation("move_to_trash")).thenReturn(true);
         when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("move_to_trash", "t1"))));

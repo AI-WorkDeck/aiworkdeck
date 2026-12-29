@@ -103,6 +103,8 @@ public class EnterpriseDataTools implements AgentToolComponent {
             return qichachaService.queryEciInfoJson(companyName);
         } catch (GatewayException e) {
             return unavailable("企业工商信息查询", e);
+        } catch (com.checkba.service.mobile.RemoteTurnPolicy.Refused e) {
+            throw e;
         } catch (Exception e) {
             log.warn("企业工商信息查询失败: {}", e.toString());
             // 「错误：」前缀是本仓的失败标记（ToolResult.success 认前缀）——没有它，
@@ -153,7 +155,7 @@ public class EnterpriseDataTools implements AgentToolComponent {
         if (raw == null) {
             try {
                 raw = qichachaService.queryEciInfoJson(company);
-            } catch (GatewayException e) {
+            } catch (GatewayException | com.checkba.service.mobile.RemoteTurnPolicy.Refused e) {
                 throw e;
             } catch (Exception e) {
                 return EquityPenetration.Lookup.failed(e.getMessage());
@@ -220,6 +222,8 @@ public class EnterpriseDataTools implements AgentToolComponent {
             return StringUtils.hasText(text) ? text : "该企业暂无对应的知识产权记录。";
         } catch (GatewayException e) {
             return unavailable("企业知识产权查询", e);
+        } catch (com.checkba.service.mobile.RemoteTurnPolicy.Refused e) {
+            throw e;
         } catch (Exception e) {
             log.warn("企业知识产权查询失败: {}", e.toString());
             // 同 qichacha_query：失败标记不能少，否则判据听不见

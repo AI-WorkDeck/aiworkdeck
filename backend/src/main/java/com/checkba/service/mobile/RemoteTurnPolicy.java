@@ -6,6 +6,7 @@ import com.checkba.controller.ai.AiAgentController;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.tools.ToolContext;
 import com.checkba.service.ai.tools.ToolContextHolder;
+import com.checkba.util.ZhHantConverter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -24,8 +25,10 @@ public class RemoteTurnPolicy {
 
     /**
      * 远程一轮能用的全部工具——默认拒绝，不在这份名单里的一律不下发、不列出、不执行（内置、插件、MCP 都一样）。
-     * 加一个之前先确认：不新建、不改、不移动、不删除电脑上的任何文件，不跑命令或代码，不建交办，不把材料发到外面。
-     * 检索类只发检索词，且沿用原有的同意与价格卡；{@code browse_url} 不在内，网址本身能夹带内容。
+     * 加一个之前先确认：不新建、不改、不移动、不删除电脑上的任何文件，不跑命令或代码，不建交办，不进插件；
+     * 工具下面还会去别处取东西的，也要确认那一层认这个标记（{@link #inRemoteCall}）。
+     * 识别扫描件、查法规和企业信息会连外部服务，按用户在电脑上已同意的设置走；没同意过的，远程不问，请用户到电脑上完成。
+     * {@code browse_url} 不在内，网址本身能夹带内容。
      */
     public static final Set<String> READ_ONLY_TOOLS = Set.of(
             "ask_user", "calculate", "dispatch_subtask", "list_tools", "todo_write", "use_skill",
@@ -67,6 +70,38 @@ public class RemoteTurnPolicy {
             Map.entry("hi-IN", "यह काम कंप्यूटर पर करना होगा। फ़ोन या वेब से भेजी गई चैट केवल देख और खोज सकती है; वह कंप्यूटर की फ़ाइलें नहीं बदलती।"),
             Map.entry("ar-SA", "يجب تنفيذ هذه الخطوة على الكمبيوتر. المحادثة المرسلة من الهاتف أو الويب يمكنها الاطلاع والبحث فقط، ولا تغيّر الملفات الموجودة على الكمبيوتر.")));
 
+    private static final Map<String, String> PRICE_REFUSAL = LangText.table(Map.ofEntries(
+            Map.entry("zh-CN", "这项检索按次收费，还没有在电脑上同意过价格，所以没有查，也没有扣费。请在电脑上查一次并同意价格，之后从手机或网页也能查。"),
+            Map.entry("zh-TW", "這項檢索按次收費，還沒有在電腦上同意過價格，所以沒有查，也沒有扣費。請在電腦上查一次並同意價格，之後從手機或網頁也能查。"),
+            Map.entry("en-US", "This lookup is charged per use and its price has not been agreed to on your computer, so it was not run and nothing was charged. Run it once on the computer and agree to the price; after that it also works from a phone or the web."),
+            Map.entry("ja-JP", "この検索は利用ごとに料金がかかり、パソコンでまだ料金に同意していないため、実行されず料金も発生していません。パソコンで一度検索して料金に同意すると、スマートフォンやウェブからも使えます。"),
+            Map.entry("ko-KR", "이 검색은 건당 요금이 부과되며 아직 컴퓨터에서 요금에 동의하지 않아 실행되지 않았고 요금도 청구되지 않았습니다. 컴퓨터에서 한 번 검색하며 요금에 동의하면 이후 휴대폰이나 웹에서도 사용할 수 있습니다."),
+            Map.entry("th-TH", "การค้นหานี้คิดค่าบริการต่อครั้ง และยังไม่ได้ยอมรับราคาบนคอมพิวเตอร์ จึงไม่ได้ค้นหาและไม่มีการคิดเงิน โปรดค้นหาหนึ่งครั้งบนคอมพิวเตอร์และยอมรับราคา หลังจากนั้นจะใช้จากโทรศัพท์หรือเว็บได้"),
+            Map.entry("ms-MY", "Carian ini dikenakan bayaran setiap kali dan harganya belum dipersetujui pada komputer, jadi carian tidak dijalankan dan tiada bayaran dikenakan. Jalankannya sekali pada komputer dan setujui harganya; selepas itu ia juga boleh digunakan dari telefon atau web."),
+            Map.entry("id-ID", "Pencarian ini dikenai biaya per penggunaan dan harganya belum disetujui di komputer, jadi tidak dijalankan dan tidak ada biaya. Jalankan sekali di komputer dan setujui harganya; setelah itu bisa juga dipakai dari ponsel atau web."),
+            Map.entry("vi-VN", "Lượt tra cứu này tính phí theo lần và bạn chưa đồng ý mức giá trên máy tính, nên chưa được thực hiện và chưa bị tính phí. Hãy tra cứu một lần trên máy tính và đồng ý mức giá; sau đó có thể dùng từ điện thoại hoặc web."),
+            Map.entry("fr-FR", "Cette recherche est facturée à l'utilisation et son prix n'a pas encore été accepté sur votre ordinateur : elle n'a pas été lancée et rien n'a été facturé. Lancez-la une fois sur l'ordinateur et acceptez le prix ; elle fonctionnera ensuite aussi depuis un téléphone ou le web."),
+            Map.entry("de-DE", "Diese Abfrage wird pro Nutzung berechnet, und ihrem Preis wurde am Computer noch nicht zugestimmt. Sie wurde daher nicht ausgeführt und nichts wurde berechnet. Führen Sie sie einmal am Computer aus und stimmen Sie dem Preis zu; danach funktioniert sie auch vom Telefon oder aus dem Web."),
+            Map.entry("es-ES", "Esta consulta se cobra por uso y su precio aún no se ha aceptado en el ordenador, así que no se ha realizado ni se ha cobrado nada. Hágala una vez en el ordenador y acepte el precio; después también funcionará desde el teléfono o la web."),
+            Map.entry("pt-BR", "Esta consulta é cobrada por uso e o preço ainda não foi aceito no computador, por isso ela não foi feita e nada foi cobrado. Faça-a uma vez no computador e aceite o preço; depois disso, ela também funciona pelo celular ou pela web."),
+            Map.entry("it-IT", "Questa ricerca è a pagamento per ogni uso e il prezzo non è ancora stato accettato sul computer, quindi non è stata eseguita e non è stato addebitato nulla. Eseguila una volta sul computer e accetta il prezzo; dopo funzionerà anche dal telefono o dal web."),
+            Map.entry("ru-RU", "Этот запрос оплачивается за каждое использование, а его цена ещё не подтверждена на компьютере, поэтому он не выполнен и деньги не списаны. Выполните его один раз на компьютере и согласитесь с ценой; после этого он будет доступен и с телефона, и из веб-версии."),
+            Map.entry("el-GR", "Αυτή η αναζήτηση χρεώνεται ανά χρήση και η τιμή της δεν έχει γίνει ακόμη αποδεκτή στον υπολογιστή, οπότε δεν εκτελέστηκε και δεν χρεώθηκε τίποτα. Εκτελέστε την μία φορά στον υπολογιστή και αποδεχτείτε την τιμή· μετά θα λειτουργεί και από κινητό ή από τον ιστό."),
+            Map.entry("tr-TR", "Bu arama kullanım başına ücretlidir ve fiyatı bilgisayarda henüz onaylanmadı; bu nedenle yapılmadı ve ücret alınmadı. Bilgisayarda bir kez yapıp fiyatı onaylayın; sonrasında telefondan veya web'den de çalışır."),
+            Map.entry("nl-NL", "Deze zoekopdracht wordt per keer in rekening gebracht en de prijs is nog niet op de computer geaccepteerd. Daarom is de opdracht niet uitgevoerd en is er niets in rekening gebracht. Voer hem één keer op de computer uit en ga akkoord met de prijs; daarna werkt het ook vanaf een telefoon of het web."),
+            Map.entry("hi-IN", "इस खोज का शुल्क हर बार लगता है और कंप्यूटर पर इसकी कीमत अभी स्वीकार नहीं की गई है, इसलिए खोज नहीं की गई और कोई शुल्क नहीं लगा। इसे एक बार कंप्यूटर पर चलाकर कीमत स्वीकार करें; उसके बाद यह फ़ोन या वेब से भी चलेगी।"),
+            Map.entry("ar-SA", "تُحتسب رسوم هذا البحث عند كل استخدام، ولم تتم الموافقة على سعره على الكمبيوتر بعد، لذلك لم يُنفَّذ ولم يُخصم أي مبلغ. نفّذه مرة واحدة على الكمبيوتر ووافق على السعر، وبعدها يمكن استخدامه أيضًا من الهاتف أو الويب.")));
+
+    private static final String NO_RETRY_ZH = "（不要重试，也不要换参数或换别的工具再试：结果不会变。直接把这一点告诉用户，其余能做的照常做完。）";
+    private static final String NO_RETRY_EN = "(Do not retry, and do not try again with other arguments or another tool: the result will not change. Tell the user this, and finish whatever else you can.)";
+
+    /** 工具已经在跑，走到了远程一轮不许走的那一步（例如要在电脑上启动本机程序）。ToolRegistry 把它换成 {@link #toolRefusal}。 */
+    public static class Refused extends RuntimeException {
+        public Refused() {
+            super(refusal());
+        }
+    }
+
     private final boolean enabled;
 
     public RemoteTurnPolicy(@Value("${mobile.relay.workbench-enabled:false}") boolean enabled) {
@@ -95,6 +130,23 @@ public class RemoteTurnPolicy {
     /** 给用户看的一句话：这一步要在电脑上做。 */
     public static String refusal() {
         return LangText.of(REFUSAL);
+    }
+
+    /** 给模型看的工具结果：那句白话，加上不可重试的说明。 */
+    public static String toolRefusal() {
+        return "Error: " + refusal() + " " + LangText.of(NO_RETRY_ZH, NO_RETRY_EN);
+    }
+
+    /** 收费检索还没在电脑上同意过价格：远程的回答不算同意付费，不出价格卡。 */
+    public static String priceRefusal() {
+        return "Error: " + LangText.of(PRICE_REFUSAL) + " " + LangText.of(NO_RETRY_ZH, NO_RETRY_EN);
+    }
+
+    /** 这条工具结果是不是远程一轮的拒绝：不可重试，不计连续失败，也不附「改正参数重试」之类的提示。 */
+    public static boolean isToolRefusal(String result) {
+        return result != null && (result.contains(NO_RETRY_ZH) || result.contains(NO_RETRY_EN)
+                // zh-TW 的说明由 LangText 转成繁体；三种写法都认，不看当前线程的语言
+                || result.contains(ZhHantConverter.toTraditional(NO_RETRY_ZH)));
     }
 
     /** 当前线程上正在执行的工具是不是远程一轮调起来的（插件宿主的第二道闸、工具里再调工具时用）。 */

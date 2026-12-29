@@ -92,7 +92,7 @@ class RemoteToolSurfaceTest {
     }
 
     static String refused() {
-        return "Error: " + RemoteTurnPolicy.refusal();
+        return RemoteTurnPolicy.toolRefusal();
     }
 
     @Test
@@ -182,11 +182,17 @@ class RemoteToolSurfaceTest {
     @Test
     void theRefusalIsWrittenInAllTwentyLanguages() {
         Set<String> said = new HashSet<>();
+        Set<String> price = new HashSet<>();
         for (String locale : List.of("zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR", "th-TH", "ms-MY", "id-ID", "vi-VN", "fr-FR",
                 "de-DE", "es-ES", "pt-BR", "it-IT", "ru-RU", "el-GR", "tr-TR", "nl-NL", "hi-IN", "ar-SA")) {
-            AppLanguageScope.run(locale, () -> { said.add(RemoteTurnPolicy.refusal()); });
+            AppLanguageScope.run(locale, () -> {
+                said.add(RemoteTurnPolicy.refusal());
+                price.add(RemoteTurnPolicy.priceRefusal());
+                assertTrue(RemoteTurnPolicy.isToolRefusal(RemoteTurnPolicy.toolRefusal()) && RemoteTurnPolicy.isToolRefusal(RemoteTurnPolicy.priceRefusal()), locale);
+            });
         }
         assertEquals(20, said.size());
+        assertEquals(20, price.size());
     }
 
     @Test

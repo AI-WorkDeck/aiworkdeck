@@ -4041,9 +4041,9 @@ public class AgentOrchestrator {
     private static dev.langchain4j.data.message.ChatMessage withRemoteTurnNote(dev.langchain4j.data.message.ChatMessage message, RunGuard guard) {
         if (!guard.remoteReadOnly || !(message instanceof dev.langchain4j.data.message.UserMessage user)) return message;
         return withNote(user, "\n\n" + LangText.of(
-                "[系统提示] 这条消息是从手机或网页发来的，这一轮只能查看和检索：不能新建、修改、移动或删除电脑上的文件，不能运行命令，不能建交办，也不能把内容发出去。"
+                "[系统提示] 这条消息是从手机或网页发来的，这一轮只能查看和检索：不能新建、修改、移动或删除电脑上的文件，不能运行命令，不能建交办，不能用插件；识别扫描件、查法规和企业信息，按用户在电脑上已同意的设置，没同意过的也要请用户在电脑上完成。"
                         + "用户要做这类事时，直接说这一步要在电脑上做，可以先把建议的内容写在回答里；不要说已经做了。",
-                "[System note] This message was sent from a phone or the web, so this turn can only read and look things up: it cannot create, change, move or delete files on the computer, run commands, create assignments, or send content out. "
+                "[System note] This message was sent from a phone or the web, so this turn can only read and look things up: it cannot create, change, move or delete files on the computer, run commands, create assignments, or use plugins. Recognizing scans and looking up laws or company information follow what the user has already agreed to on the computer; anything not agreed to yet also has to be done there. "
                         + "If the user asks for something like that, say that this step has to be done on the computer; you may put the suggested text in your answer. Do not say it has been done."));
     }
 
@@ -5569,6 +5569,7 @@ public class AgentOrchestrator {
                     String result;
                     boolean success;
                     AskUserQuestion confirmGate = null;
+                    String remotePrice;
                     if (replyTagCall) {
                         result = replyTagCallCorrection(req.name());
                         success = false;
@@ -5593,6 +5594,9 @@ public class AgentOrchestrator {
                         confirmGate = scheduleBatch.card;
                         result = confirmGate != null ? askUserProcessNote() : scheduleBatch.refused.get(nativeIndex);
                         success = confirmGate != null;
+                    } else if ((remotePrice = remotePriceRefusal(guard, req.name(), projectId, userId, false)) != null) {
+                        result = remotePrice;
+                        success = false;
                     } else if ((confirmGate = confirmationGate(guard, req.name(), req.arguments(), projectId, userId)) != null) {
                         // 破坏性工具：不分发，先问用户（P2-1），答「执行」后下一轮按原参数重放
                         result = askUserProcessNote();
@@ -5810,6 +5814,7 @@ public class AgentOrchestrator {
                     String result;
                     boolean xmlToolSuccess;
                     AskUserQuestion xmlConfirmGate = null;
+                    String remotePrice;
                     ToolRegistry.ToolResult toolResult = null;
                     if (call.parseError() != null) {
                         result = call.parseError();
@@ -5835,6 +5840,9 @@ public class AgentOrchestrator {
                         xmlConfirmGate = scheduleBatch.card;
                         result = xmlConfirmGate != null ? askUserProcessNote() : scheduleBatch.refused.get(xmlIndex);
                         xmlToolSuccess = xmlConfirmGate != null;
+                    } else if ((remotePrice = remotePriceRefusal(guard, call.toolName(), projectId, userId, false)) != null) {
+                        result = remotePrice;
+                        xmlToolSuccess = false;
                     } else if ((xmlConfirmGate = confirmationGate(guard, call.toolName(), call.argsJson(), projectId, userId)) != null) {
                         result = askUserProcessNote();
                         xmlToolSuccess = true;
@@ -7717,6 +7725,7 @@ public class AgentOrchestrator {
             String toolName,
             String argsJson,
             String resultText) {
+        if (com.checkba.service.mobile.RemoteTurnPolicy.isToolRefusal(resultText)) return resultText;
         com.checkba.service.ai.harness.HarnessDiagnosticService diag = this.harnessDiagnosticService;
         // 交办运行一律不做运行期自愈（走查 guard3）：不展开类目、不往回执里加「[Harness …]」那几句——
         // 交办只给白名单工具，展开出来的也调不了，那几句只会把模型引向不存在的工具
@@ -9113,6 +9122,27 @@ public class AgentOrchestrator {
      * 放行时把核对过的账户记在 guard.checkedPayer，发出请求前还要对一次。
      */
     private AskUserQuestion priceGate(RunGuard guard, String toolName, String argsJson, String projectId, Long userId, boolean always) {
+        // 远程一轮已由 remotePriceRefusal 判过，永远不出价格卡
+        if (guard.remoteReadOnly) return null;
+        var quote = priceToShow(guard, toolName, projectId, userId, always);
+        if (quote == null) return null;
+        com.checkba.service.platform.PaidServicePrices prices = this.paidServicePrices;
+        String service = com.checkba.service.platform.PaidServicePrices.serviceOfTool(toolName);
+        AskUserQuestion question = PriceCard.question(prices, quote, service);
+        keepPendingCall(guard, question, new AgentInboxService.PendingCall(toolName, argsJson, null, null,
+                prices.priceText(quote, service) == null ? null : quote.payer()));
+        return question;
+    }
+
+    /** 从手机或网页发来的回答不能算同意付费（dev-board#1918）：要付费而没在电脑上同意过的，返回给模型的拒绝；放行为 null。 */
+    private String remotePriceRefusal(RunGuard guard, String toolName, String projectId, Long userId, boolean always) {
+        return guard.remoteReadOnly && priceToShow(guard, toolName, projectId, userId, always) != null
+                ? com.checkba.service.mobile.RemoteTurnPolicy.priceRefusal() : null;
+    }
+
+    /** 这次调用要先让用户看的价格，不用看为 null。 */
+    private com.checkba.service.platform.PaidServicePrices.Quote priceToShow(RunGuard guard, String toolName, String projectId,
+                                                                            Long userId, boolean always) {
         guard.checkedPayer = null;
         com.checkba.service.platform.PaidServicePrices prices = this.paidServicePrices;
         String service = com.checkba.service.platform.PaidServicePrices.serviceOfTool(toolName);
@@ -9122,22 +9152,19 @@ public class AgentOrchestrator {
         if (!prices.spendsBalance(service, userId) || !always && prices.agreed(guard.checkedPayer, service)) return null;
         var quote = prices.lookUp();
         guard.checkedPayer = quote.payer();
-        if (!quote.charges(service)) return null;
-        AskUserQuestion question = PriceCard.question(prices, quote, service);
-        keepPendingCall(guard, question, new AgentInboxService.PendingCall(toolName, argsJson, null, null,
-                prices.priceText(quote, service) == null ? null : quote.payer()));
-        return question;
+        return quote.charges(service) ? quote : null;
     }
 
     /**
      * 对价格卡的回答。「继续」而付款账户还是看卡时那个：记下来，null = 可以往下走。
      * 账户或网站已经变了、认不出是谁：这张卡作废，不记也不调用，给现在的账户另出一张。
+     * 远程的回答不在这里处理：不记同意，也不另出卡，由 {@link #replayPendingCall} 判。
      */
     private AskUserQuestion priceAgain(RunGuard guard, AgentInboxService.PendingCall pending, String message,
                                        String projectId, Long userId) {
         String service = pending == null ? null : com.checkba.service.platform.PaidServicePrices.serviceOfTool(pending.tool());
         PriceCard.Answer answer = service == null ? PriceCard.Answer.NOT_NOW : PriceCard.answer(message);
-        if (answer == PriceCard.Answer.NOT_NOW || remoteTurnRefusal(guard, pending.tool()) != null) return null;
+        if (answer == PriceCard.Answer.NOT_NOW || guard.remoteReadOnly) return null;
         com.checkba.service.platform.PaidServicePrices prices = this.paidServicePrices;
         if (prices == null) return null;
         String payer = pending.payer();
@@ -9573,6 +9600,13 @@ public class AgentOrchestrator {
             return "[系统提醒] 用户看过「" + name + "」的价格，选择先不用：没有调用，也没有扣费。"
                     + "这一轮不要再调用这项收费服务；用已有的材料继续，没法继续就如实说明。";
         }
+        if (paid && guard.remoteReadOnly) {
+            var prices = this.paidServicePrices;
+            // 卡是给另一个账户看的：现在这个账户就算以前同意过也不算
+            String unpaid = remotePriceRefusal(guard, pending.tool(), projectId, userId,
+                    prices != null && !java.util.Objects.equals(pending.payer(), prices.payer()));
+            if (unpaid != null) return "[系统提醒] 「" + name + "」没有调用，也没有扣费。" + unpaid.replaceFirst("^Error: ", "");
+        }
         if (ScheduleConfirmation.TOOL.equals(pending.tool())) {
             return replaySchedule(guard, pending, name, DestructiveConfirmation.isApproval(message) && agentMode != AgentMode.ASK,
                     projectId, conversationId, userId, modelId, executionLog);
@@ -9776,6 +9810,10 @@ public class AgentOrchestrator {
             return result;
         }
         if (retryableWait) {
+            return result;
+        }
+        // 远程一轮的拒绝已写明不可重试：下面那句「改正参数重试同一步」会把它说反
+        if (com.checkba.service.mobile.RemoteTurnPolicy.isToolRefusal(result)) {
             return result;
         }
         guard.consecutiveFailures++;
