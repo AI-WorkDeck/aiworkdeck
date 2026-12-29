@@ -114,8 +114,9 @@ export default {
       }
     },
     async refreshInputs(id, projectId, fileId, fallbackUid = '') {
-      clearTimeout(this._inputRefreshTimer)
+      // A stale call must not touch the current file's poll timer.
       if (id !== this.refreshId || fileId !== this.file?.id || projectId !== this.projectId) return
+      clearTimeout(this._inputRefreshTimer)
       const uid = this.file.uid || fallbackUid
       if (!uid) return
       try {

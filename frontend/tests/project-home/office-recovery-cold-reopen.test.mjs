@@ -25,11 +25,12 @@ const settle = async () => { for (let i = 0; i < 5; i++) { await new Promise(r =
 const texts = bar => bar.inputRecords.map(record => record.text)
 
 // Desktop without sign-in; records are keyed by the file uid the request names.
-function mount(file, { status } = {}) {
+function mount(file, { status, hold, active = false } = {}) {
   const disk = { 'uid-a': 'A 未存的第四格', 'uid-b': 'B 的输入' }, requests = []
   const send = async ({ headers }) => {
     requests.push([headers['X-AWD-File-Uid'], headers['X-AWD-Actor-Id']])
-    const data = [{ sessionId: 's', entryId: 'e', revision: 1, text: disk[headers['X-AWD-File-Uid']], active: false }]
+    await hold?.(headers['X-AWD-File-Uid'])
+    const data = [{ sessionId: 's', entryId: 'e', revision: 1, text: disk[headers['X-AWD-File-Uid']], active }]
     return { status: 200, bytes: new TextEncoder().encode(JSON.stringify({ data })) }
   }
   const officeInputStore = new Function('getFileBytesUrl', 'getCurrentUser', 'getAuthHeaders', 'localContentUrl', 'requestContent', 'browserInputStore', 'withInputPresence', 'getLocalIdentityStatus', service)(
@@ -80,6 +81,36 @@ test('a late answer for the previous file never reaches the next one', async () 
   await settle()
   assert.deepEqual(texts(bar), ['B 的输入'])
   assert.ok(requests.every(([uid]) => uid === 'uid-b'))
+  unmount()
+})
+
+test('a stale fallback call leaves the next file polling', async t => {
+  const timers = new Set(), realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout
+  t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => {
+    if (ms !== 31000) return realSet(fn, ms, ...args)
+    const timer = { fn }
+    timers.add(timer)
+    return timer
+  })
+  t.mock.method(globalThis, 'clearTimeout', timer => { if (!timers.delete(timer)) realClear(timer) })
+  const slow = deferred() // A's input list answers only after B is on screen and polling
+  const { bar, props, requests, unmount } = mount(reactive({ id: 185, uid: 'uid-a' }), {
+    active: true, hold: uid => uid === 'uid-a' ? slow.promise : null,
+  })
+  await settle()
+  props.file = reactive({ id: 186 })
+  await settle()
+  assert.equal(timers.size, 1)
+  slow.resolve()
+  await settle()
+  assert.equal(timers.size, 1)
+  const [timer] = timers
+  timers.delete(timer)
+  requests.length = 0
+  await timer.fn()
+  await settle()
+  assert.deepEqual(requests, [['uid-b', '1']])
+  assert.deepEqual(texts(bar), ['B 的输入'])
   unmount()
 })
 
