@@ -69,6 +69,7 @@ LocalCoreApplication 1
 LocalCoreBootstrap 1
 LocalCorePersistenceContract 2
 LocalStorageMessageCenterSource 1
+MeetingPluginFiles 1
 MemoryFileCodec 1
 ModelPresence 9
 NativePackService 11
