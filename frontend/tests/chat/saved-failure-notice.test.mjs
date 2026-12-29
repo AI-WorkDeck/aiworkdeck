@@ -22,6 +22,7 @@ const LIVE = {
   modelUnavailable: ['errors', 'modelUnavailable'],
   serverError: ['errors', 'serverError'],
   unknown: ['errors', 'unknown'],
+  localOnlyChat: ['errors', 'localOnlyChat'],
   modelKeyInvalid: ['errors', 'modelKeyInvalid'],
   timeout: ['errors', 'timeout'],
   balanceTooLowForRequest: ['errors', 'balanceTooLowForRequest'],
@@ -78,6 +79,8 @@ test('the live notice is the one the backend saved, not a second guess from the 
     assert.equal(m.key, key)
     assert.doesNotMatch(m.detail, /AI_NOTICE/, 'the tag is not shown in Details')
   }
+  // Refused for a reason retrying cannot change: say so even when part of the answer is on screen.
+  assert.deepEqual([true, false].map((partial) => { const m = toUserMessage('x [AI_NOTICE:localOnlyChat]', { partial }); return [m.key, m.action] }), [['localOnlyChat', ''], ['localOnlyChat', '']])
   // Part of the answer is on screen: keep it and offer Retry, as before.
   assert.equal(toUserMessage('Stream Error: terminated [AI_NOTICE:unknown]', { partial: true }).key, 'streamInterrupted')
 })

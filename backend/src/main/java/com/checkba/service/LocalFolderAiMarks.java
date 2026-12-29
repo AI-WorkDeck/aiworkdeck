@@ -55,7 +55,7 @@ class LocalFolderAiMarks {
                 .filter(m -> places.contains(place(m.getFilePath()))).toList();
         remembered.deleteAllInBatch(outdated);
         for (ProjectFile f : byId.values()) {
-            if (!live(f) || f.getFilePath() == null || ProjectFileAccessService.canAiRead(f)) continue;
+            if (!live(f) || f.getFilePath() == null || !ProjectFileAccessService.isAiMarked(f)) continue;
             if (!goneIds.contains(f.getId()) && !goneIds.contains(f.getAiRedactedFileId())) continue;
             ProjectFile copy = byId.get(f.getAiRedactedFileId());
             RememberedAiMark mark = new RememberedAiMark();
@@ -70,7 +70,7 @@ class LocalFolderAiMarks {
     }
 
     public Check check(Long projectId, List<ProjectFile> rows, Map<Long, ProjectFile> vanished) {
-        return new Check(projectId, rows.stream().filter(f -> live(f) && !ProjectFileAccessService.canAiRead(f)).toList(), vanished);
+        return new Check(projectId, rows.stream().filter(f -> live(f) && ProjectFileAccessService.isAiMarked(f)).toList(), vanished);
     }
 
     /** One check of a folder. */
@@ -108,7 +108,7 @@ class LocalFolderAiMarks {
             boolean nonEmpty = foundSize != null && foundSize > 0;
             for (ProjectFile f : vanished.values()) {
                 // Renamed (or moved) and edited at once, or moved and renamed unchanged: mark until a lawyer says otherwise
-                if (!ProjectFileAccessService.canAiRead(f)
+                if (ProjectFileAccessService.isAiMarked(f)
                         && Objects.equals(LocalProjectService.extensionOf(f.getName()), foundExt)
                         && (Objects.equals(f.getParentId(), found.getParentId()) || found.getName().equals(f.getName())
                                 || nonEmpty && Objects.equals(f.getFileSize(), foundSize))) {
@@ -169,7 +169,7 @@ class LocalFolderAiMarks {
                 if (back == null) continue;
                 boolean copyMissing = mark.getRedactedPath() != null && !ids.contains(mark.getRedactedFileId())
                         && Objects.equals(back.getAiRedactedFileId(), mark.getRedactedFileId());
-                if (copyMissing && !ProjectFileAccessService.canAiRead(back)) {
+                if (copyMissing && ProjectFileAccessService.isAiMarked(back)) {
                     ProjectFile copy = byPlace.get(place(mark.getRedactedPath()));
                     if (copy == null) continue; // still away
                     back.setAiRedactedFileId(copy.getId());

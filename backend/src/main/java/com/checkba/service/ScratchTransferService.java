@@ -183,6 +183,7 @@ public class ScratchTransferService {
                 copied.setRole(message.getRole()); copied.setContent(remapReferences(message.getContent(), fileMap));
                 copied.setDisplayContent(remapReferences(message.getDisplayContent(), fileMap)); copied.setReasoning(message.getReasoning());
                 copied.setAmountNote(message.getAmountNote()); copied.setAnsweredModel(message.getAnsweredModel());
+                copied.setLocalOnly(message.getLocalOnly());
                 copied.setAigcLabel(message.getAigcLabel());
                 copied.setConversationTitle(message.getConversationTitle()); copied.setConversationScope(message.getConversationScope());
                 copied.setCreatedAt(message.getCreatedAt());

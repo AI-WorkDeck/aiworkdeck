@@ -142,6 +142,54 @@ public class OllamaProbeService {
                 "ollama pull " + targetModel);
     }
 
+    /**
+     * Whether this model is one that the Ollama at this address runs itself (dev-board#3009). Ollama also passes requests
+     * on to its cloud models, by name even without a download, so only a model it lists as downloaded and does not
+     * describe as remote counts. No answer, another kind of service, or an unknown model: false.
+     *
+     * @param baseUrl the address requests go to, with or without a path; the caller has checked that it is this computer
+     */
+    public boolean isOnThisComputer(String baseUrl, String model) {
+        if (!StringUtils.hasText(baseUrl) || !StringUtils.hasText(model)) return false;
+        String wanted = withDefaultTag(model).toLowerCase(java.util.Locale.ROOT);
+        if (wanted.endsWith("-cloud") || wanted.endsWith(":cloud")) return false;
+        try {
+            URI address = URI.create(baseUrl.trim());
+            HttpReply reply = get(address.getScheme() + "://" + address.getRawAuthority() + "/api/tags");
+            if (reply.status() != 200) return false;
+            boolean found = false;
+            for (JsonNode m : mapper.readTree(reply.body()).path("models")) {
+                if (!sameModel(m.path("name").asText(""), model) && !sameModel(m.path("model").asText(""), model)) continue;
+                if (m.hasNonNull("remote_model") || m.hasNonNull("remote_host")) return false;
+                found = true;
+            }
+            return found;
+        } catch (Exception e) {
+            log.debug("Ollama model location unknown: {}", e.toString());
+            return false;
+        }
+    }
+
+    /** Models the Ollama at this address runs itself, without its cloud models; null when it does not answer. */
+    public List<String> modelsOnThisComputer(String baseUrl) {
+        try {
+            HttpReply reply = get(trimTrailingSlash(baseUrl) + "/api/tags");
+            if (reply.status() != 200) return null;
+            List<String> names = new ArrayList<>();
+            for (JsonNode m : mapper.readTree(reply.body()).path("models")) {
+                String name = m.path("name").asText("");
+                String lower = name.toLowerCase(java.util.Locale.ROOT);
+                if (name.isBlank() || lower.endsWith("-cloud") || lower.endsWith(":cloud")
+                        || m.hasNonNull("remote_model") || m.hasNonNull("remote_host")) continue;
+                names.add(name);
+            }
+            return names;
+        } catch (Exception e) {
+            log.debug("Ollama models unknown: {}", e.toString());
+            return null;
+        }
+    }
+
     /** DB 优先于 yml（口径与 ChatModelFactory 的其他 ai.* 键一致：空白视为未配置） */
     private String resolveSetting(String key, String ymlFallback) {
         String value = systemSettingService.get(key, null);

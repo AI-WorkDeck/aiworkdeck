@@ -1132,6 +1132,8 @@ public class FileTools implements AgentToolComponent {
                     + "has to be added to the file tree by the user first).");
         }
 
+        com.checkba.service.ProjectFileAccessService.requireNotLocalAiPlace(source);
+
         // destPath 指向已有文件夹 → 移入该文件夹并保留原名
         String parentDir;
         String newName;
@@ -1223,6 +1225,7 @@ public class FileTools implements AgentToolComponent {
             return ToolFileGuard.notInProject(fileId);
         }
         try {
+            com.checkba.service.ProjectFileAccessService.requireNotLocalAiPlace(projectFileService.findFile(fileId).orElse(null));
             ProjectFile renamed = projectFileService.rename(projectId, fileId, newName, userId);
             return "Successfully renamed to '" + renamed.getName() + "' (fileId=" + renamed.getId() + ").";
         } catch (Exception e) {
@@ -1362,8 +1365,9 @@ public class FileTools implements AgentToolComponent {
         return index;
     }
 
-    /** {@link #relativeProjectPath} for a list the model reads: the folder stays, a name kept from the AI does not. */
+    /** {@link #relativeProjectPath} for a list the model reads: the folder stays, a name kept from the AI does not, nor does a folder kept from it. */
     static String listedPath(ProjectFile file, java.util.Map<Long, ProjectFile> byId) {
+        if (com.checkba.service.ProjectFileAccessService.inLocalAiPlace(file)) return ToolFileGuard.listedName(file);
         String path = relativeProjectPath(file, byId);
         return com.checkba.service.ProjectFileAccessService.canAiRead(file) ? path
                 : path.substring(0, path.length() - file.getName().length()) + ToolFileGuard.listedName(file);
