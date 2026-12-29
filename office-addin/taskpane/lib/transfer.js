@@ -56,17 +56,40 @@ function headers(token) {
   return { 'Content-Type': 'application/json', 'X-Session-Id': token || '' }
 }
 
+/** 没拿到服务端的答复（断网、网关报错、回应不完整）：那边可能已经办成了，也可能没有。 */
+function unanswered(message) {
+  return Object.assign(new Error(message), { unanswered: true })
+}
+
+const RESEND_DELAYS_MS = [500, 1500]
+
+/** 没拿到答复就把同一个请求再发一遍，只用于服务端按编号认得出是同一件事的请求；服务端明确拒绝的不重发。 */
+async function resendUnanswered(send) {
+  for (const delay of RESEND_DELAYS_MS) {
+    try {
+      return await send()
+    } catch (e) {
+      if (!e.unanswered) throw e
+      await sleep(delay)
+    }
+  }
+  return send()
+}
+
 /**
  * 信封解析：服务端错误一律 HTTP 200 + {code:1,message}（现网中转约定），
  * message 是给用户看的文案（余额不足/设备不在线/未开通等），原样抛出即可。
  */
 async function readEnvelope(resp) {
-  if (!resp.ok) throw new Error(t('transferHttpFailed', { status: resp.status }))
+  if (!resp.ok) {
+    const message = t('transferHttpFailed', { status: resp.status })
+    throw resp.status >= 500 ? unanswered(message) : new Error(message)
+  }
   let data
   try {
     data = await resp.json()
   } catch (e) {
-    throw new Error(t('transferBadResponse'))
+    throw unanswered(t('transferBadResponse'))
   }
   if (!data || data.code !== 0) {
     // 存不进云项目的两种原因：服务端那句是含计费与扩容的通用文案，这里只说原因和用户能做什么。
@@ -83,7 +106,7 @@ async function getJson(base, path, token) {
   try {
     resp = await fetch(`${base}${path}`, { headers: headers(token) })
   } catch (e) {
-    throw new Error(t('transferBackendUnreachable'))
+    throw unanswered(t('transferBackendUnreachable'))
   }
   return readEnvelope(resp)
 }
@@ -97,7 +120,7 @@ async function postJson(base, path, token, body) {
       body: JSON.stringify(body || {})
     })
   } catch (e) {
-    throw new Error(t('transferBackendUnreachable'))
+    throw unanswered(t('transferBackendUnreachable'))
   }
   return readEnvelope(resp)
 }
@@ -149,16 +172,16 @@ export async function fetchTransfer({ serverUrl, token }, id) {
 /** POST /api/mobile/transfer/pull {...} → {id, credits}（撞既有 requestId 幂等回既有行；saveProjectId 存不进时扣费前拒绝） */
 export async function createPull({ serverUrl, token }, { deviceId, projectKey, remoteFileId, fileName, fileSize, requestId, saveProjectId }) {
   const base = requireBase(serverUrl)
-  const data = await postJson(base, '/api/mobile/transfer/pull', token, {
+  const data = await resendUnanswered(() => postJson(base, '/api/mobile/transfer/pull', token, {
     deviceId, projectKey, remoteFileId, fileName, fileSize, requestId, saveProjectId
-  })
+  }))
   return { id: data.id, credits: data.credits }
 }
 
 /** POST /api/mobile/transfer/{id}/save-to-project {projectId} → {fileId, name} */
 export async function saveToProject({ serverUrl, token }, id, projectId) {
   const base = requireBase(serverUrl)
-  const data = await postJson(base, `/api/mobile/transfer/${encodeURIComponent(id)}/save-to-project`, token, { projectId })
+  const data = await resendUnanswered(() => postJson(base, `/api/mobile/transfer/${encodeURIComponent(id)}/save-to-project`, token, { projectId }))
   return { fileId: data.fileId, name: data.name }
 }
 

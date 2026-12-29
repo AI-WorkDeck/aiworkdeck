@@ -484,7 +484,7 @@ export default {
   "transferBackendUnreachable": "Could not reach the backend server; check your network",
   "transferPollTimeout": "Timed out waiting; please try again later",
   "transferNoCloudSpace": "Bu hesabın henüz bulut depolama alanı yok, bu nedenle dosya bir projeye kaydedilemez. Dosyayı bulunduğu bilgisayarda açın.",
-  "transferCloudSpaceFull": "Bulut depolama alanı dolu, bu dosya sığmıyor. Artık gerekmeyen bulut dosyalarını silin, ardından dosyayı yeniden seçin.",
+  "transferCloudSpaceFull": "Bulut depolama alanı dolu, bu dosya sığmıyor. Artık gerekmeyen bulut dosyalarını kalıcı olarak silin (Geri Dönüşüm Kutusu’ndaki dosyalar da yer kaplar), ardından dosyayı yeniden seçin.",
   "menuTransfer": "Cross-device file",
   "transferPanelTitle": "Cross-device file transfer",
   "transferTabPull": "Pull",

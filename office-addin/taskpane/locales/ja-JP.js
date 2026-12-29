@@ -484,7 +484,7 @@ export default {
   "transferBackendUnreachable": "Could not reach the backend server; check your network",
   "transferPollTimeout": "Timed out waiting; please try again later",
   "transferNoCloudSpace": "このアカウントにはまだクラウド容量がないため、このファイルをプロジェクトに保存できません。ファイルが保存されているパソコンで開いてください。",
-  "transferCloudSpaceFull": "クラウド容量がいっぱいのため、このファイルは保存できません。不要なクラウド上のファイルを削除してから、もう一度選択してください。",
+  "transferCloudSpaceFull": "クラウド容量がいっぱいのため、このファイルは保存できません。不要なクラウド上のファイルを完全に削除してから（ごみ箱のファイルも容量を使います）、もう一度選択してください。",
   "menuTransfer": "Cross-device file",
   "transferPanelTitle": "Cross-device file transfer",
   "transferTabPull": "Pull",

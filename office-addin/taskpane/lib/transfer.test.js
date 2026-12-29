@@ -13,9 +13,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
 import {
-  fetchQuote, creditsText, createPull, newRequestId, pollUntil, MAX_TRANSFER_BYTES
+  fetchQuote, creditsText, createPull, saveToProject, newRequestId, pollUntil, MAX_TRANSFER_BYTES
 } from './transfer.js'
-import { setLang } from './i18n.js'
+import { setLang, t } from './i18n.js'
 
 /** 与 api.test.js 同款 stub（本文件独立引用，两个测试文件互不干扰） */
 function stubFetch(handler) {
@@ -192,6 +192,38 @@ test('存不进云项目时说清原因：没有云空间、空间满了分开�
       f.restore()
     }
   }
+})
+
+test('没拿到答复就用同一个编号重发，服务端明确拒绝的不重发', async () => {
+  const cfg = { serverUrl: 'https://addin.example.com', token: 't' }
+  const lost = [() => { throw new TypeError('Failed to fetch') }, () => jsonReply({}, false, 502)]
+  const pull = { deviceId: 'dev-a', projectKey: '42', remoteFileId: 'f-1', fileName: 'a.docx', fileSize: 1, requestId: newRequestId(), saveProjectId: 7 }
+  for (const send of [() => createPull(cfg, pull), () => saveToProject(cfg, 5, 7)]) {
+    let n = 0
+    const f = stubFetch(() => (n < 2 ? lost[n++]() : jsonReply({ code: 0, id: 5, fileId: 9, name: 'a.docx' })))
+    try {
+      await send()
+      assert.equal(f.calls.length, 3)
+      assert.equal(new Set(f.calls.map((c) => c.url + c.options.body)).size, 1)
+    } finally {
+      f.restore()
+    }
+    const refused = stubFetch(() => jsonReply({ code: 1, reason: 'QUOTA_FULL' }))
+    try {
+      await assert.rejects(send)
+      assert.equal(refused.calls.length, 1)
+    } finally {
+      refused.restore()
+    }
+  }
+})
+
+test('云空间已满的提示写明要彻底删除、回收站里的仍占空间', () => {
+  for (const [lang, re] of [['zh-CN', /彻底删除.*回收站/], ['en-US', /Permanently delete.*Recycle Bin/]]) {
+    setLang(lang)
+    assert.match(t('transferCloudSpaceFull'), re)
+  }
+  setLang('zh-CN')
 })
 
 test('面板先定目标项目再报价，存进项目用的是同一个；报价被拒时没有「确认拉取」', () => {

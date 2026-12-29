@@ -484,7 +484,7 @@ export default {
   "transferBackendUnreachable": "Could not reach the backend server; check your network",
   "transferPollTimeout": "Timed out waiting; please try again later",
   "transferNoCloudSpace": "Tài khoản này chưa có dung lượng lưu trữ đám mây nên không thể lưu tệp này vào dự án. Hãy mở tệp trên máy tính đang chứa tệp.",
-  "transferCloudSpaceFull": "Dung lượng lưu trữ đám mây đã đầy nên không chứa được tệp này. Hãy xóa các tệp đám mây không còn cần, rồi chọn lại tệp này.",
+  "transferCloudSpaceFull": "Dung lượng lưu trữ đám mây đã đầy nên không chứa được tệp này. Hãy xóa vĩnh viễn các tệp đám mây không còn cần (tệp trong Thùng rác vẫn chiếm dung lượng), rồi chọn lại tệp này.",
   "menuTransfer": "Cross-device file",
   "transferPanelTitle": "Cross-device file transfer",
   "transferTabPull": "Pull",

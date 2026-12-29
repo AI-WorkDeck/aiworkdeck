@@ -484,7 +484,7 @@ export default {
   "transferBackendUnreachable": "Não foi possível acessar o servidor backend; verifique sua rede",
   "transferPollTimeout": "Tempo limite esgotado; tente novamente mais tarde",
   "transferNoCloudSpace": "Esta conta ainda não tem espaço na nuvem, por isso este arquivo não pode ser salvo em um projeto. Abra-o no computador onde ele está.",
-  "transferCloudSpaceFull": "O espaço na nuvem está cheio e este arquivo não cabe. Exclua os arquivos da nuvem de que não precisa mais e selecione-o novamente.",
+  "transferCloudSpaceFull": "O espaço na nuvem está cheio e este arquivo não cabe. Exclua permanentemente os arquivos da nuvem de que não precisa mais (os que estão na Lixeira ainda ocupam espaço) e selecione-o novamente.",
   "menuTransfer": "Arquivo entre dispositivos",
   "transferPanelTitle": "Transferência de arquivos entre dispositivos",
   "transferTabPull": "Puxar",

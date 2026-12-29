@@ -484,7 +484,7 @@ export default {
   "transferBackendUnreachable": "Impossibile raggiungere il server backend; controlla la tua rete",
   "transferPollTimeout": "Timeout durante l'attesa; riprova più tardi",
   "transferNoCloudSpace": "Questo account non dispone ancora di spazio cloud, quindi il file non può essere salvato in un progetto. Aprilo sul computer in cui si trova.",
-  "transferCloudSpaceFull": "Lo spazio cloud è pieno e questo file non ci sta. Elimina i file cloud che non ti servono più, quindi selezionalo di nuovo.",
+  "transferCloudSpaceFull": "Lo spazio cloud è pieno e questo file non ci sta. Elimina definitivamente i file cloud che non ti servono più (quelli nel Cestino occupano ancora spazio), quindi selezionalo di nuovo.",
   "menuTransfer": "File multipiattaforma",
   "transferPanelTitle": "Trasferimento di file tra dispositivi",
   "transferTabPull": "Estrai",

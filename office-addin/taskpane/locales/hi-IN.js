@@ -484,7 +484,7 @@ export default {
   "transferBackendUnreachable": "Could not reach the backend server; check your network",
   "transferPollTimeout": "Timed out waiting; please try again later",
   "transferNoCloudSpace": "इस खाते में अभी क्लाउड स्टोरेज नहीं है, इसलिए यह फ़ाइल प्रोजेक्ट में सहेजी नहीं जा सकती। इसे उसी कंप्यूटर पर खोलें जिस पर यह मौजूद है।",
-  "transferCloudSpaceFull": "क्लाउड स्टोरेज भर चुका है, इसलिए यह फ़ाइल नहीं आ सकती। जिन क्लाउड फ़ाइलों की ज़रूरत नहीं है उन्हें हटाएँ, फिर इसे दोबारा चुनें।",
+  "transferCloudSpaceFull": "क्लाउड स्टोरेज भर चुका है, इसलिए यह फ़ाइल नहीं आ सकती। जिन क्लाउड फ़ाइलों की ज़रूरत नहीं है उन्हें स्थायी रूप से हटाएँ (रीसायकल बिन की फ़ाइलें भी जगह घेरती हैं), फिर इसे दोबारा चुनें।",
   "menuTransfer": "Cross-device file",
   "transferPanelTitle": "Cross-device file transfer",
   "transferTabPull": "Pull",

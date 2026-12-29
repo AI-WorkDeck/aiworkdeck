@@ -484,7 +484,7 @@ export default {
   "transferBackendUnreachable": "連線不到後端伺服器，請檢查網路",
   "transferPollTimeout": "等待超時，請稍後重試",
   "transferNoCloudSpace": "還沒有開通雲端空間，這個檔案無法存入專案。請在存有這個檔案的電腦上開啟它。",
-  "transferCloudSpaceFull": "雲端空間已滿，放不下這個檔案。請先刪除不用的雲端檔案，再重新選擇它。",
+  "transferCloudSpaceFull": "雲端空間已滿，放不下這個檔案。請將不用的雲端檔案徹底刪除（移到資源回收筒的仍佔空間），再重新選擇它。",
   "menuTransfer": "跨裝置檔案",
   "transferPanelTitle": "跨裝置檔案傳輸",
   "transferTabPull": "拉取",

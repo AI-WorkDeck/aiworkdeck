@@ -484,7 +484,7 @@ export default {
   "transferBackendUnreachable": "Could not reach the backend server; check your network",
   "transferPollTimeout": "Timed out waiting; please try again later",
   "transferNoCloudSpace": "Αυτός ο λογαριασμός δεν διαθέτει ακόμη αποθηκευτικό χώρο cloud, επομένως το αρχείο δεν μπορεί να αποθηκευτεί σε έργο. Ανοίξτε το στον υπολογιστή όπου βρίσκεται.",
-  "transferCloudSpaceFull": "Ο αποθηκευτικός χώρος cloud είναι πλήρης και το αρχείο δεν χωράει. Διαγράψτε αρχεία cloud που δεν χρειάζεστε και επιλέξτε το ξανά.",
+  "transferCloudSpaceFull": "Ο αποθηκευτικός χώρος cloud είναι πλήρης και το αρχείο δεν χωράει. Διαγράψτε οριστικά όσα αρχεία cloud δεν χρειάζεστε (όσα βρίσκονται στον Κάδο Ανακύκλωσης εξακολουθούν να πιάνουν χώρο) και επιλέξτε το ξανά.",
   "menuTransfer": "Cross-device file",
   "transferPanelTitle": "Cross-device file transfer",
   "transferTabPull": "Pull",
