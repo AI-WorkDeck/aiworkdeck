@@ -64,6 +64,11 @@ public class ProjectService {
 
     @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
     private boolean localMode;
+    /** 本实例是律所案件库（只有 case profile 打开）：在这里建的项目记下建案人所属的律所。 */
+    @org.springframework.beans.factory.annotation.Value("${lawfirm.case-library:false}")
+    private boolean caseLibrary;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.lawfirm.LawFirmAuthority lawFirmAuthority;
     @org.springframework.beans.factory.annotation.Autowired
     private com.checkba.repository.ProjectRemoteRepository cloudProjectRemotes;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -185,6 +190,8 @@ public class ProjectService {
             project.setCreateRequestId(request.getClientRequestId().strip());
         }
         assignCloudBillingOwner(project, userId);
+        // 只认名录查到的律所，不认请求里带的；查不到就留空，不挡建项目（dev-board#2715）。此时还没有加任何行锁。
+        if (caseLibrary && lawFirmAuthority != null) project.setFirmId(lawFirmAuthority.firmOf(userId).firmId());
 
         if (request.getListedCompanyInfo() != null) {
             project.setListedCompanyInfoJson(JSONUtil.toJsonStr(request.getListedCompanyInfo()));
