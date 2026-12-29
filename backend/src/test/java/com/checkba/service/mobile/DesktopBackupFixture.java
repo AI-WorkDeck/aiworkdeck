@@ -29,8 +29,8 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * dev-board#3025: the real desktop backup worker ({@code syncFileBackups} is unchanged since v0.98.0) against the real
- * cloud controllers, H2 and on-disk blobs over loopback HTTP. All people, projects and files are made up; billing is a mock.
+ * dev-board#3025: a desktop as released up to 0.99.0 against the real cloud controllers, H2 and on-disk blobs over
+ * loopback HTTP. All people, projects and files are made up; billing is a mock.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "server.address=127.0.0.1", "security.local-mode=false", "security.admin.allow-all-users=false",
@@ -43,7 +43,7 @@ import static org.mockito.Mockito.*;
 @ActiveProfiles("desktop")
 @Import(MobileTransferLoopbackIntegrationTest.NoScheduledJobs.class)
 abstract class DesktopBackupFixture {
-    private static final Path ROOT = root();
+    static final Path ROOT = root();
 
     @DynamicPropertySource
     static void isolated(DynamicPropertyRegistry properties) {
@@ -145,7 +145,14 @@ abstract class DesktopBackupFixture {
         void lose(int count) { tree.subList(0, count).clear(); }
 
         /** A minute on both sides: the desktop's backup run, then the cloud cleaner. */
-        void minutes(int n) { for (int i = 0; i < n; i++) { worker.syncFileBackups(); service.cleanDeleted(); } }
+        void minutes(int n) throws Exception { for (int i = 0; i < n; i++) { worker.syncFileBackups(); deleteWhatIsMissing(); service.cleanDeleted(); } }
+
+        /** The end of every backup run up to 0.99.0: whatever the local index does not have is deleted from the cloud. */
+        private void deleteWhatIsMissing() throws Exception {
+            for (JsonNode copy : json("GET", "/api/mobile/backup/files?deviceId=" + device, session, null).path("files"))
+                if (tree.stream().noneMatch(file -> copy.path("id").asText().equals(file.getId().toString())))
+                    json("DELETE", "/api/mobile/backup/files?deviceId=" + device + "&projectKey=42&fileId=" + copy.path("id").asText(), session, null);
+        }
 
         List<MobileFileBackup> rows() { return backups.findByUserId(userId); }
 
@@ -182,7 +189,7 @@ abstract class DesktopBackupFixture {
         return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private String url() { return "http://127.0.0.1:" + port; }
+    String url() { return "http://127.0.0.1:" + port; }
 
     private static Path root() {
         try { return Files.createTempDirectory("awd-deleted-backup-"); }

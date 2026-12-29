@@ -56,7 +56,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -74,6 +76,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ProjectDeleteCascadeTest {
 
     @Autowired private ProjectService projectService;
+    @Autowired private SystemSettingService systemSettings;
     @Autowired private com.checkba.service.mobile.MobileDirectoryPurgeMarkers directoryPurgeMarkers;
     @Autowired private ProjectRepository projectRepository;
     @Autowired private ProjectMemberRepository memberRepository;
@@ -104,6 +107,26 @@ class ProjectDeleteCascadeTest {
     @Autowired private com.checkba.repository.AccountBindingRepository bindings;
 
     @Autowired private com.checkba.repository.MeetingRecordingRepository meetings;
+    @Autowired private com.checkba.repository.ProjectTranscriptVocabularyRepository transcriptVocabularies;
+    @Autowired private com.checkba.repository.ProjectTranscriptConsentRepository transcriptConsents;
+
+    @Test void projectDeleteIncludesVocabularyAndConsentInTheSameTransaction() throws IOException {
+        Long project = seedProject();
+        var vocabulary = new com.checkba.model.entity.ProjectTranscriptVocabulary(); vocabulary.setProjectId(project);
+        transcriptVocabularies.saveAndFlush(vocabulary);
+        var consent = new com.checkba.model.entity.ProjectTranscriptConsent(); consent.setProjectId(project);
+        transcriptConsents.saveAndFlush(consent);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                    projectService.deleteProject(project);
+                    throw new IllegalStateException("synthetic deletion failure");
+                }));
+        assertTrue(transcriptVocabularies.findByProjectId(project).isPresent());
+        assertTrue(transcriptConsents.findByProjectId(project).isPresent());
+        projectService.deleteProject(project);
+        assertTrue(transcriptVocabularies.findByProjectId(project).isEmpty());
+        assertTrue(transcriptConsents.findByProjectId(project).isEmpty());
+    }
 
     @Test void failedProjectDeleteRestoresOriginalAndRecording() throws IOException {
         Long project = seedProject();
@@ -160,6 +183,23 @@ class ProjectDeleteCascadeTest {
 
         assertFalse(reviewStandards.existsById(standard.getId()));
         assertFalse(reviewRuns.existsById(run.getId()));
+    }
+
+    /** What this computer keeps about a client assistant goes with the case, and only with that case (dev-board#3010). */
+    @Test
+    void deleteProject_removesWhatIsKeptAboutItsClientAssistant() throws IOException {
+        Long projectId = seedProject();
+        Long other = projectId * 10 + 1;   // starts with the same digits
+        var mine = com.checkba.service.clientagent.ClientAgentBuilderService.settingKeys(projectId);
+        var others = com.checkba.service.clientagent.ClientAgentBuilderService.settingKeys(other);
+        assertEquals(3, mine.size());
+        for (String key : mine) systemSettings.set(key, "{}");
+        for (String key : others) systemSettings.set(key, "{}");
+
+        projectService.deleteProject(projectId);
+
+        for (String key : mine) assertNull(systemSettings.get(key, null), key);
+        for (String key : others) { assertEquals("{}", systemSettings.get(key, null), key); systemSettings.remove(key); }
     }
 
     private com.checkba.model.entity.AddinGitRepoLink link(long user, long project) {

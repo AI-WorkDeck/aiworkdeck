@@ -261,6 +261,7 @@ class MobileWorkbenchControllerTest {
         verifyNoInteractions(service);
         for (MockHttpServletRequestBuilder r : List.of(get("/api/remote-access"),
                 put("/api/remote-access").contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"),
+                put("/api/remote-access/keep-awake").contentType(MediaType.APPLICATION_JSON).content("{\"mode\":\"auto\"}"),
                 post("/api/remote-access/adding"),
                 post("/api/remote-access/pending/p1").contentType(MediaType.APPLICATION_JSON).content("{\"allow\":false}"),
                 delete("/api/remote-access/devices/d1"))) {
@@ -268,6 +269,7 @@ class MobileWorkbenchControllerTest {
             assertTrue(b.path("data").path("enabled").asBoolean(), b.toString());
         }
         verify(service).setEnabled(true);
+        verify(service).setKeepAwake("auto");
         verify(service).startAdding();
         verify(service).decide("p1", false);
         verify(service).revoke("d1");
