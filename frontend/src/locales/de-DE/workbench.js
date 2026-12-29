@@ -117,6 +117,8 @@ export default {
     "savedPendingAck": "Gespeichert · Bestätigung läuft",
     "error_project": "Das Zielprojekt ist nicht verfügbar. Das Original bleibt im Cloud-Speicher. Prüfen Sie die Projekt-ID.",
     "error_connection": "Verbindung fehlgeschlagen. Automatischer Wiederholungsversuch.",
+    "error_proxyPassword": "Keine Verbindung: Der Proxy des Firmennetzwerks verlangt ein Passwort, das wird derzeit nicht unterstützt. Bitten Sie Ihre IT, {host} ohne Passwort zuzulassen, oder nutzen Sie ein anderes Netzwerk.",
+    "error_inspected": "Keine Verbindung: Das Firmennetzwerk prüft verschlüsselte Verbindungen. Bitten Sie Ihre IT, für {host} eine Ausnahme einzurichten, oder nutzen Sie ein anderes Netzwerk.",
     "error_download": "Download fehlgeschlagen. Das Original bleibt im Cloud-Speicher. Wiederholungsversuch.",
     "error_save": "Speichern nicht möglich. Überprüfen Sie den lokalen Speicherplatz und das Projektverzeichnis und versuchen Sie es erneut.",
     "needsAttention": "Erfordert Aufmerksamkeit",

@@ -117,6 +117,8 @@ export default {
     "savedPendingAck": "Tersimpan · mengonfirmasi",
     "error_project": "Proyek tujuan tidak tersedia. File asli tetap ada di penyimpanan awan. Periksa ID proyek.",
     "error_connection": "Koneksi gagal. Akan dicoba ulang secara otomatis.",
+    "error_proxyPassword": "Tidak dapat terhubung: proxy jaringan perusahaan meminta kata sandi, dan ini belum didukung. Minta tim TI mengizinkan {host} tanpa kata sandi, atau gunakan jaringan lain.",
+    "error_inspected": "Tidak dapat terhubung: jaringan perusahaan memeriksa koneksi terenkripsi. Minta tim TI mengecualikan {host}, atau gunakan jaringan lain.",
     "error_download": "Unduhan gagal. File asli tetap ada di penyimpanan awan. Akan dicoba ulang.",
     "error_save": "Tidak dapat menyimpan. Periksa ruang disk lokal dan direktori proyek, lalu coba lagi.",
     "needsAttention": "Perlu perhatian",

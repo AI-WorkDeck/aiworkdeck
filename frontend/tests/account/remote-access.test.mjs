@@ -18,7 +18,7 @@ const view = (over = {}) => ({ available: true, enabled: true, pending: [PENDING
 
 function mount(api = {}, confirm = true) {
   const log = []
-  const names = ['getRemoteAccess', 'setRemoteAccessEnabled', 'startAddingRemoteDevice', 'decideRemoteDevice', 'revokeRemoteDevice', 'AwdSwitch',
+  const names = ['getRemoteAccess', 'setRemoteAccessEnabled', 'startAddingRemoteDevice', 'decideRemoteDevice', 'revokeRemoteDevice', 'AwdSwitch', 'ConnectionCheck',
     'SettingsSection', 'SettingsRow', 'formatDateTime', 'showDialog', 'uni', 'errorText']
   const body = script.content.replace(/^import .*$/gm, '').replace('export default {', 'return {')
   const options = new Function(...names, body)(
@@ -27,7 +27,7 @@ function mount(api = {}, confirm = true) {
     async () => { log.push(['add']); return view({ addingUntil: 5 }) },
     api.decide || (async (id, allow) => { log.push(['decide', id, allow]); return view({ pending: [] }) }),
     async (id) => { log.push(['revoke', id]); return view({ devices: [] }) },
-    {}, {}, {}, (ms) => `t${ms}`,
+    {}, {}, {}, {}, (ms) => `t${ms}`,
     async (o) => { log.push(['dialog', o.content]); return { confirm } },
     { showToast: (o) => log.push(['toast', o.title]) }, (e, fallback) => e.message || fallback)
   const vm = { ...options.data(), $t: (k, p) => (p ? `${k}:${JSON.stringify(p)}` : k), ...options.methods }
@@ -43,6 +43,7 @@ async function html(info) {
   const slot = { render() { return Vue.h('section', this.$slots.default?.()) } }
   app.component('SettingsSection', slot).component('SettingsRow', slot)
   app.component('AwdSwitch', { props: ['checked'], render() { return Vue.h('i', { 'data-on': String(this.checked) }) } })
+  app.component('ConnectionCheck', { render() { return Vue.h('i', 'check-connection') } })
   return renderToString(app)
 }
 
@@ -55,7 +56,8 @@ test('waiting devices show name and check number, allowed ones their last use; n
   const off = await html(view({ enabled: false }))
   assert.match(off, /data-on="false"/)
   assert.doesNotMatch(off, /892436|remoteAccess\.devicesTitle/)
-  assert.doesNotMatch(await html(null), /remoteAccess/)
+  assert.match(off, /check-connection/, 'why it cannot connect is worth asking before turning it on')
+  assert.doesNotMatch(await html(null), /remoteAccess|check-connection/)
 })
 
 test('allow, deny and revoke act on the chosen device; revoke asks first', async () => {

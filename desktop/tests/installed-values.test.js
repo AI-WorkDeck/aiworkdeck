@@ -16,7 +16,11 @@ const { _source, version, bundleId, bundle, installers, ...released } = require(
 function installedApp(t, { change = (brand) => brand } = {}) {
   const { build, devDependencies, scripts, ...pkg } = JSON.parse(fs.readFileSync(path.join(DESKTOP, 'package.json'), 'utf8'))
   const resources = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-installed-'))
-  t.after(() => fs.rmSync(resources, { recursive: true, force: true }))
+  const buildOut = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-installed-build-'))
+  t.after(() => {
+    fs.rmSync(resources, { recursive: true, force: true })
+    fs.rmSync(buildOut, { recursive: true, force: true })
+  })
   const app = path.join(resources, 'app.asar')
   fs.cpSync(path.join(DESKTOP, 'main'), path.join(app, 'main'), { recursive: true })
   for (const { from, to, filter } of build.files.filter((f) => f.from)) {
@@ -24,11 +28,11 @@ function installedApp(t, { change = (brand) => brand } = {}) {
     for (const file of filter) fs.copyFileSync(path.join(DESKTOP, from, file), path.join(app, to, file))
   }
   const env = { ...process.env, AWD_BRAND_DIR: '' }
-  for (const key of ['BUILD_PROFILE', 'AWD_BUILD_PROFILE', 'CLEAN_UPDATE_MANIFEST_URL', 'NODE_TEST_CONTEXT']) delete env[key]
-  // The configuration as electron-builder loads it; it writes the brand.json that is packaged
-  const config = JSON.parse(execFileSync(process.execPath, ['-e', `console.log(JSON.stringify(require('./${build.extends}')()))`], { cwd: DESKTOP, env, encoding: 'utf8' }))
+  for (const key of ['BUILD_PROFILE', 'AWD_BUILD_PROFILE', 'CLEAN_UPDATE_MANIFEST_URL', 'AWD_BRAND_BUILD_OUT_DIR', 'NODE_TEST_CONTEXT']) delete env[key]
+  // The configuration as electron-builder loads it, written into an isolated directory so parallel tests never race
+  const config = JSON.parse(execFileSync(process.execPath, ['-e', `console.log(JSON.stringify(require('./${build.extends}').loadForOutDir(process.argv[1])))`, buildOut], { cwd: DESKTOP, env, encoding: 'utf8' }))
   const { from, to } = build.extraResources.find((r) => r.to === 'brand.json')
-  const brand = JSON.parse(fs.readFileSync(path.join(DESKTOP, from), 'utf8'))
+  const brand = JSON.parse(fs.readFileSync(path.join(buildOut, from), 'utf8'))
   fs.writeFileSync(path.join(resources, to), JSON.stringify(change(brand)))
   // desktop-build.yml adds the release marker on the command line
   fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ ...pkg, ...config.extraMetadata, awdReleaseBuild: 'true' }))
