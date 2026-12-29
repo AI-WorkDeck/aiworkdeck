@@ -148,11 +148,15 @@ export function onFieldSaved(fn) {
 }
 function fieldSaved(projectId, fieldKey, { from, value }) {
   const draft = peekDraft(projectId, fieldKey)
-  if (draft && sameValue(draft.expected, from)) draft.expected = value // 存的途中又写了、又留下的字同理
+  if (draft && sameValue(draft.expected, from)) {
+    draft.expected = value // 存的途中又写了、又留下的字同理
+    changedDrafts() // 「未保存」那一行拿的是草稿的副本：不刷新的话，会把他自己刚做的事说成「别处已改过」（dev-board#2994）
+  }
   for (const fn of [...savedListeners]) fn({ projectId, fieldKey, from, value })
 }
 /**
- * send({ last, expired, land })：last = 前一次存成的 { from, value }，没有或没存成为 null；expired() = 已经按超时算失败了，
+ * send({ last, expired, land })：last = 前一次存成的 { from, value }，没有、没存成或这次没有我们写进去的为 null；
+ * send 返回 null 表示这次没有我们写进去的东西（只读到了别处的字），不通知、不推进后面的原值。expired() = 已经按超时算失败了，
  * 还没发出去的写不许再发；land(field) 把存成的这一项写进缓存。没有前一次在途时，请求在调用的当下就发出
  * （离开页面前的最后一下也赶得上）。
  */
@@ -175,7 +179,7 @@ function inLine(projectId, fieldKey, send) {
     const limit = new Promise((_, reject) => { timer = setTimeout(() => { late = true; reject(new Error('timeout')) }, SLOW_MS) })
     try {
       const done = await Promise.race([send({ last, land, expired: () => late || mine !== session }), limit])
-      if (mine === session) fieldSaved(projectId, fieldKey, done)
+      if (mine === session && done) fieldSaved(projectId, fieldKey, done)
       return done
     } catch (e) {
       throw mine === session ? e : gone(e) // 在途时会话变了：是过期还是换人，由 saveField 分
@@ -322,7 +326,11 @@ export const completeNextStep = tracked(async function completeNextStep(projectI
       oldServer = true
     }
     land(field, { tasks: !oldServer })
-    return { from: text, value: storedValue(field) }
+    // 重复点完成（第一次的回包丢了）时，后端按已有的任务原样返回现在的内容，不比对；
+    // 不是空的就是这期间别处写的新下一步，不是我们写的：只更新显示，不算我们存成的，
+    // 草稿、开着的编辑框与后面排着的保存的原值都不跟着走（dev-board#2994）
+    if (normalizeField(storedValue(field)) != null) return null
+    return { from: text, value: null }
   })
   try {
     await run

@@ -127,7 +127,7 @@ class LocalAccessTokenTest {
             assertAdmission(foreign, r, false);
         }
         assertEquals(42L, service.resolveUserId(issued.plaintext()));
-        for (String path : new String[]{"/api/mcp-server/enable", "/api/auth/device-token/issue-local", "/api/projects/open-local", "/api/admin/config", "/api/local-core/projects/1/files/1/content"}) {
+        for (String path : new String[]{"/api/mcp-server/enable", "/api/auth/device-token/issue-local", "/api/projects/open-local", "/api/admin/config", "/api/local-core/projects/1/files/1/content", "/api/remote-access", "/api/remote-access/pending/p1"}) {
             var r = request("POST", path, null); r.addHeader("X-Session-Id", issued.plaintext());
             assertAdmission(own, r, false);
         }

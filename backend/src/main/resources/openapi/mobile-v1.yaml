@@ -1225,7 +1225,7 @@ components:
         code=1 时的机器可读判别位（dev-board#2588），只按它分支、不匹配 message；没有 kind 的 code=1 是一般失败。
           ASSISTANTS_DISABLED 未开放（云端或电脑上关了开关），收起入口
           ASSISTANT_BUSY      这段对话还在回答上一条
-          RATE_LIMITED        每个用户每分钟最多发 6 条
+          RATE_LIMITED        每个用户每分钟最多发 6 条（电脑收到的才算）；不论电脑在不在线，每分钟最多调用 30 次
           ASSISTANT_GONE      这个助理已在电脑上删除（或不是本人的），退回列表并刷新
           NO_BALANCE          AI 额度用完，这条没发出去
           NOT_SIGNED_IN       电脑上没登录账户，这条没发出去
@@ -1405,6 +1405,72 @@ components:
         deviceName: { type: string, nullable: true }
         lastSeenAt: { type: string, format: date-time, nullable: true, description: "电脑最后在线的时刻，UTC（到秒、以 Z 结尾），由云端给出", example: "2026-12-22T01:00:00Z" }
         stopped: { type: boolean, description: false = 当时没有在回答 }
+    RemoteWorkbenchErrorKind:
+      type: string
+      enum: [REMOTE_DISABLED, REMOTE_OFF, DEVICE_NOT_ALLOWED, REQUEST_EXPIRED, REQUEST_REPEATED, REQUEST_INVALID, ADDING_CLOSED, PAIRING_LIMIT, PAIRING_GONE, PROJECT_GONE, CONVERSATION_GONE, CONTENT_WITHHELD, RELAY_BUSY]
+      description: |
+        code=1 时的机器可读判别位（dev-board#1918），只按它分支、不匹配 message。
+          REMOTE_DISABLED     云端没开放这个功能
+          REMOTE_OFF          电脑上没打开远程访问
+          DEVICE_NOT_ALLOWED  没允许过、已撤销、太久没用，立即清空并离开页面
+          REQUEST_EXPIRED     设备与电脑的时间差超过 2 分钟
+          REQUEST_REPEATED    同一个请求已经送达过
+          REQUEST_INVALID     格式或核对不过
+          ADDING_CLOSED       电脑上没点「添加设备」，或那 10 分钟已过、已允许了一台；请本人在电脑上点了再试
+          PAIRING_LIMIT       这次「添加设备」的 5 次申请用完了；请本人在电脑上重新点
+          PAIRING_GONE        申请已失效
+          PROJECT_GONE        项目不存在或无权查看（不区分），退回项目列表
+          CONVERSATION_GONE   对话不存在、不是本人的或不在这个项目里（不区分），退回对话列表
+          CONTENT_WITHHELD    项目设为「只用本机 AI」，远程只列名称
+          RELAY_BUSY          等电脑回应的请求太多，过几秒重试
+    RemoteWorkbenchProject:
+      type: object
+      required: [id, name, updatedAt, inCaseLibrary, contentWithheld]
+      properties:
+        id: { type: integer, format: int64, description: 只在那台电脑上有意义；两台电脑可能有相同编号，存放时连同 deviceId }
+        name: { type: string }
+        updatedAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按设备本机时区显示", example: "2026-12-22T01:00:00Z" }
+        inCaseLibrary: { type: boolean, description: 与案件库相连 }
+        contentWithheld: { type: boolean, description: "true = 设为「只用本机 AI」：只显示名称，对话列表和历史都会回 CONTENT_WITHHELD" }
+    RemoteWorkbenchConversation:
+      type: object
+      required: [id, title, updatedAt, pinned]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        updatedAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按设备本机时区显示", example: "2026-12-22T01:00:00Z" }
+        pinned: { type: boolean }
+    RemoteWorkbenchMessage:
+      type: object
+      required: [id, role, text, createdAt, truncated, stopped]
+      properties:
+        id: { type: string }
+        role: { type: string, enum: [user, assistant] }
+        text: { type: string, description: 只含给人看的正文（可含 Markdown），最长 2 万字 }
+        createdAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按设备本机时区显示", example: "2026-12-22T01:00:00Z" }
+        truncated: { type: boolean, description: true = 超过 2 万字，后面的在电脑上看 }
+        stopped: { type: boolean, description: 这条回答没写完就停下了；text 可能为空串 }
+    RemoteWorkbenchData:
+      type: object
+      description: 前五项由云端给出，每次都有前两项；其余只在 desktopStatus=ONLINE 时、按动作出现。
+      required: [desktopOnline, desktopStatus]
+      properties:
+        desktopOnline: { type: boolean }
+        desktopStatus: { $ref: '#/components/schemas/MobileAssistantDesktopStatus' }
+        deviceId: { type: string, nullable: true }
+        deviceName: { type: string, nullable: true }
+        lastSeenAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按设备本机时区显示", example: "2026-12-22T01:00:00Z" }
+        allowed: { type: boolean, description: WB_HELLO }
+        pairingId: { type: string, description: WB_PAIR_START }
+        desktopNonce: { type: string, description: WB_PAIR_START }
+        expiresAt: { type: integer, format: int64, description: WB_PAIR_START }
+        state: { type: string, enum: [PENDING, ALLOWED, DENIED], description: WB_PAIR_REVEAL / WB_PAIR_STATUS }
+        projects: { type: array, description: "WB_PROJECTS，body `{}`", items: { $ref: '#/components/schemas/RemoteWorkbenchProject' } }
+        conversations: { type: array, description: "WB_CONVERSATIONS，body `{projectId, cursor?}`；本人的对话，置顶在前、再按时间倒序，每页 50", items: { $ref: '#/components/schemas/RemoteWorkbenchConversation' } }
+        nextCursor: { type: string, nullable: true, description: WB_CONVERSATIONS；原样放进下一次的 cursor，null = 没有了 }
+        messages: { type: array, description: "WB_HISTORY，body `{projectId, conversationId, before?}`；按时间正序，每页最多 50，可能更少甚至为空（有些行不给看），有没有更早的只看 nextBefore", items: { $ref: '#/components/schemas/RemoteWorkbenchMessage' } }
+        running: { type: boolean, description: WB_HISTORY；电脑正在回答，写完的回答才会出现在 messages 里 }
+        nextBefore: { type: string, nullable: true, description: WB_HISTORY；原样放进下一次的 before 取更早一页，null = 到头了 }
     MobileAssistantListEnvelope:
       type: object
       required: [code]
@@ -3400,6 +3466,50 @@ paths:
                   code: { type: integer }
                   message: { type: string, nullable: true }
                   data: { $ref: '#/components/schemas/AssistantDesktopCopyReceipt' }
+  /api/mobile/workbench/call:
+    post:
+      summary: 远程工作台的唯一入口；云端核形状后原样转给指明的那台电脑，由电脑核对设备并执行（dev-board#1918）。
+      description: |
+        配对（WB_PAIR_*）与请求怎样签，见 docs/superpowers/specs/2026-12-29-remote-device-protocol.md。
+        项目、对话编号和正文只在签过的 body 里，不放进网址。响应字段按动作出现，见 RemoteWorkbenchData。
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceId, action, params]
+              properties:
+                deviceId: { type: string, description: 要打开的那台电脑 }
+                action: { type: string, pattern: '^WB_[A-Z_]{1,32}$', example: WB_PROJECTS }
+                params:
+                  type: object
+                  properties:
+                    keyId: { type: string }
+                    ts: { type: integer, format: int64 }
+                    nonce: { type: string }
+                    body: { type: string, maxLength: 65536, description: 动作参数的 JSON 字符串，签名包含它，一个字符都不能变 }
+                    sig: { type: string }
+                    commitment: { type: string }
+                    pairingId: { type: string }
+                    publicKey: { type: string }
+                    clientNonce: { type: string }
+                    name: { type: string }
+      responses:
+        "200":
+          description: code 0 = 已处理，或电脑不在线、超时、版本太旧（看 desktopStatus）；未登录 code 4010；失败 code 1，带 kind。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code]
+                properties:
+                  code: { type: integer }
+                  message: { type: string, nullable: true }
+                  kind: { $ref: '#/components/schemas/RemoteWorkbenchErrorKind' }
+                  data: { $ref: '#/components/schemas/RemoteWorkbenchData' }
   /api/mobile/assistants:
     get:
       summary: 用户电脑上的助理，经云端内存实时转发、不落库（dev-board#2588）。

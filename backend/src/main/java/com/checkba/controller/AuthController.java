@@ -682,10 +682,16 @@ public class AuthController {
         }
         try {
             var r = accountDeletionService.deleteAccount(userId);
+            // 对方服务器上没作废成的云端连接凭据：告诉用户是哪台，好去那边撤（dev-board#2701）
+            String message = r.unrevokedServers().isEmpty()
+                    ? LangText.of("账号已注销", "Account deleted")
+                    : com.checkba.service.account.AccountClosureText.get("remoteTokensNotRevoked",
+                            Map.of("servers", String.join(", ", r.unrevokedServers())));
             return Map.of("code", 0,
-                    "message", LangText.of("账号已注销", "Account deleted"),
+                    "message", message,
                     "data", Map.of("media", r.media(), "projects", r.projects(),
-                            "devices", r.devices(), "transfers", r.transfers()));
+                            "devices", r.devices(), "transfers", r.transfers(),
+                            "remoteTokensNotRevoked", r.unrevokedServers()));
         } catch (IllegalArgumentException e) {
             return Map.of("code", 1, "message", e.getMessage());
         }

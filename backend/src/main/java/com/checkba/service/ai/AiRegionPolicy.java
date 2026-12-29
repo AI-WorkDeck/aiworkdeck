@@ -106,7 +106,10 @@ public class AiRegionPolicy {
      * @param userId the per-user key owner, or null for this machine's own connection
      */
     public void record(Long userId, Object aiRegion) {
-        if (!localMode) return; // a server has its own rule
+        if (!localMode) { // a server has its own rule
+            if (serverRegion != null) serverRegion.keyIssued(userId);
+            return;
+        }
         String key = userId == null ? MACHINE : "u:" + userId;
         ObservedRegion parsed = parse(aiRegion, clock.get());
         if (parsed == null) observed.remove(key);
@@ -126,6 +129,43 @@ public class AiRegionPolicy {
             out.put(f, raw instanceof Map<?, ?> m && Boolean.TRUE.equals(m.get(f.name().toLowerCase(Locale.ROOT))));
         }
         return out;
+    }
+
+    /** The families an {@code aiRegion} allows: on, and allowed for the countries it was asked for. Empty when it says nothing. */
+    static Set<Family> allowedFamilies(Object aiRegion) {
+        ObservedRegion parsed = parse(aiRegion, Instant.EPOCH);
+        Set<Family> allowed = java.util.EnumSet.noneOf(Family.class);
+        if (parsed != null) for (Family f : Family.values()) {
+            if (parsed.closedWeight().get(f) && parsed.familiesEnabled().get(f)) allowed.add(f);
+        }
+        return allowed;
+    }
+
+    // ---------------- what a server tells the website ----------------
+
+    /**
+     * The countries of this person, for the website ({@code X-AWD-Person-Country}); it would otherwise see only the server's address.
+     * Null on a desktop, which speaks for itself.
+     */
+    String personCountries(Long userId) {
+        if (localMode) return null;
+        return serverRegion == null ? ServerAiRegion.NOT_KNOWN : serverRegion.statement(userId, true);
+    }
+
+    /** As above, for a model call or the model list of a firm account, for the people in {@link PlatformAiUserScope}. */
+    String personCountriesForCall() {
+        if (localMode) return null;
+        return serverRegion == null ? ServerAiRegion.NOT_KNOWN : serverRegion.statementForCall();
+    }
+
+    /** On a server, the verdict on each family for the people in {@link PlatformAiUserScope}, to tell lists made under different ones apart. */
+    String verdictsForCall() {
+        if (localMode) return null;
+        return java.util.Arrays.stream(Family.values()).map(f -> serverVerdict(f).name()).collect(java.util.stream.Collectors.joining(","));
+    }
+
+    private Verdict serverVerdict(Family f) {
+        return serverRegion == null ? Verdict.SWITCH_OFF : serverRegion.verdict(f, country -> listed(f, country));
     }
 
     /** The fresh observed region for this user (falling back to the machine connection), else null. */
@@ -150,7 +190,7 @@ public class AiRegionPolicy {
     public Verdict platform(String modelId) {
         Family f = familyOf(modelId);
         if (f == null) return Verdict.ALLOWED;
-        if (!localMode) return serverRegion == null ? Verdict.SWITCH_OFF : serverRegion.verdict(f, country -> listed(f, country));
+        if (!localMode) return serverVerdict(f);
         ObservedRegion r = current();
         if (r == null) {
             Runnable refresher = staleRefresher;

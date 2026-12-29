@@ -95,6 +95,10 @@
   与 `client_max_body_size 9m`（比后端 8 MB 的上限大一档，超限由后端回 413，手机立刻收到失败）。不加的话，超过 16KB 的对话会被 nginx 写进 `client_body_temp`，
   违反隐私政策「不存磁盘」。加完 `nginx -t && nginx -s reload`，再用
   `nginx -T | grep -c 'proxy_request_buffering off'` 核对（至少 2），然后才上 jar。
+- **打开远程工作台（`mobile.relay.workbench-enabled`，dev-board#1918）之前**，两台云主机的 nginx 再加一段
+  `/api/mobile/workbench/`，内容同上，照抄 `nginx-addin.conf.example`；上面的计数变为至少 3，
+  `nginx -T | grep -c 'proxy_buffering off'` 也至少 3。电脑回来的对话走 `/api/mobile/assignments/relay/`，发给浏览器走这一段，
+  少一段都会写进 nginx 的临时目录。顺序：nginx → 后端（开关关着）→ 打开开关。
 - 内容安全检查记录与系统复核单的保存天数：`AWD_SAFETY_RECORD_RETENTION_DAYS`（即 `safety-records.retention-days`），默认 184，低于 180 按 180。各部署取值：
   - 国内站（云端与案件库）：部署带这项配置的版本时**显式写 180**；国内站新的隐私文字生效当天去掉这一行并重启，回到默认 184。
   - 国际站：写 180，长期保留，不改 184。
@@ -114,7 +118,9 @@
   ```
   返回 `{"checked":核对过的账户关联数,"accounts":[{"userId":12,"lastActiveAt":"2026-12-20T09:30:00","rows":{"app_users":1,"account_binding":1,…}}]}`，只有账号编号与各表行数。
   `lastActiveAt` 是最近一次登录、使用或活动记录的时间（服务器时间），只有时间。为空或偏旧不等于没人在用：会话闲置 7 天会被清掉，活动记录也随注销通知删了。
-  **列出来的账号可能仍有人在用**：在官网注销后，后端只作废登录、删平台 AI 密钥、云端连接与活动记录，账号还在，本人还能用手机验证码重新登录 App。`lastActiveAt` 在注销之后的，先别清。
+  **列出来的账号可能仍有人在用**：自 dev-board#2701 起，后端读到官网注销通知会按 App 内注销同一套删除（含账号行与账户绑定），这种账号不会再出现在报告里；
+  通知到达前绑定已被余额请求自愈清掉的账号也照删（凭 `dropped_account_binding`），同样不会出现在报告里。
+  报告里剩下的是这一版之前注销的存量，或通知没收到的账号。它们的账号行还在，本人还能用手机验证码重新登录 App。`lastActiveAt` 在注销之后的，先别清。
   **服务器停机超过 5 天，恢复后要跑一次这份报告**：官网只保留注销通知 7 天，过期的通知后端收不到。
   判断依据是逐条拿 `account_binding` 的官网账户 id 问官网（内部记账口 `balance`），官网明确答「查无此账户」才列出；
   有一条问不清就不出报告。它不删任何东西，也没有对应的删除接口；要不要清理由人工看过再定。

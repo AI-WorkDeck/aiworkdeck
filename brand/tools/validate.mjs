@@ -206,8 +206,12 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     if (!fs.existsSync(abs)) { errors.push(`${what}: ${rel} does not exist`); return false }
     return true
   }
-  const model = path.join(KIT_DIR, 'fixtures', 'onesite', 'logo')   // new-brand.mjs starts a folder with these pictures
-  const placeholders = new Set(path.resolve(dir).startsWith(path.join(KIT_DIR, 'fixtures')) ? [] : fs.readdirSync(model).map((f) => hashFile(path.join(model, f))))
+  const onesite = path.join(KIT_DIR, 'fixtures', 'onesite')
+  const model = path.join(onesite, 'logo')   // new-brand.mjs starts a folder with these pictures
+  // brand-desktop.yml checks out brand_repo into desktop/bundled/brand-repo, so a copy of fixtures/onesite is outside KIT_DIR/fixtures.
+  const isFixture = path.resolve(dir).startsWith(path.join(KIT_DIR, 'fixtures') + path.sep)
+    || (brand.id === 'onesite' && JSON.stringify(brand) === JSON.stringify(readJson(path.join(onesite, 'brand.json'))))
+  const placeholders = new Set(isFixture ? [] : fs.readdirSync(model).map((f) => hashFile(path.join(model, f))))
   for (const [p, rel] of leaves(brand.assets)) {
     if (p === 'appIcon.androidBackground' && String(rel).startsWith('#')) continue
     if (!exists(rel, `brand.json assets.${p}`)) continue

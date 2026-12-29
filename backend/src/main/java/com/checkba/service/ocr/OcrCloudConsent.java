@@ -137,12 +137,14 @@ public class OcrCloudConsent {
             Key key = new Key(user, conversation);
             Grants granted = grants.get(key);
             if (granted != null && granted.allowed.containsKey(fileId)) return null;
-            if ("ask".equals(choice) && canPrompt(conversation)) {
+            if ("ask".equals(choice) && !com.checkba.service.mobile.RemoteTurnPolicy.inRemoteCall() && canPrompt(conversation)) {
                 if (granted != null && granted.skipped.containsKey(fileId)) return skippedNote(name);
                 pending.computeIfAbsent(key, k -> new LinkedHashMap<>()).put(fileId, name);
                 return askingNote(name);
             }
         }
+        // 从手机或网页发起的一轮不弹同意（dev-board#1918）：不登记、不上传，请用户到电脑上完成
+        if ("ask".equals(choice) && com.checkba.service.mobile.RemoteTurnPolicy.inRemoteCall()) return remoteNote(name);
         if ("ask".equals(choice) && conversation != null && inPanel(conversation)) return panelNote(name);
         return "local".equals(choice) ? localNote(name) : askNote(name);
     }
@@ -250,6 +252,18 @@ public class OcrCloudConsent {
                         + "materials, and in your delivery note say plainly that this file was not included and how to include it: "
                         + "right-click it in the Explorer, choose \"Recognize text (OCR)\" and generate again, or set Settings → AI → "
                         + "Scanned Document Recognition to \"Allow cloud recognition and billing\".");
+    }
+
+    private static String remoteNote(String name) {
+        return LangText.of(
+                "「" + name + "」是图片或扫描件，需要云端文字识别（会上传页面图片并按页计费），还没有在电脑上同意过。"
+                        + "这条消息是从手机或网页发来的，不能在这里同意，本次未识别、未上传、未计费。"
+                        + "请告诉用户：回到电脑上打开这个案件，对该文件选择“识别文字（OCR）”，或再让 AI 读一次并在提示里同意。"
+                        + "不要重试，也不要自行改用其它方式识别。",
+                "\"" + name + "\" is an image or scan and needs cloud OCR (page images are uploaded and billed per page), which has not been "
+                        + "agreed to on the computer. This message was sent from a phone or the web, where it cannot be agreed to; nothing was "
+                        + "recognized, uploaded or billed. Tell the user to open this matter on the computer and choose \"Recognize text (OCR)\" "
+                        + "for the file, or to ask the AI to read it again there and agree when prompted. Do not retry, and do not try another way to recognize it.");
     }
 
     private static String askNote(String name) {

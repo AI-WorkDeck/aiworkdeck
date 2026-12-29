@@ -59,6 +59,7 @@ class IntlMainModelTest {
                 ? new PlatformAiKeyService.Resolved("awdai_a", "a", null, "bailian", "https://cn.example/v1", "qwen3.8-flash")
                 : new PlatformAiKeyService.Resolved("sk-or-x", "x", null));
         when(channel.keyFingerprint()).thenAnswer(i -> gateway ? "a" : "x");
+        when(channel.apiKey()).thenAnswer(i -> channel.connection().apiKey());
         when(channel.isBailian()).thenAnswer(i -> gateway && firmList == null); // the site, not the key
         when(channel.availableFor(any())).thenReturn(true);
         when(settings.get(anyString(), any())).thenAnswer(i -> stored.getOrDefault((String) i.getArgument(0), i.getArgument(1)));
@@ -151,6 +152,26 @@ class IntlMainModelTest {
         gateway = false;
         assertOldDefault();
         assertEquals(V4, models.regionReplacement(OPUS, false));
+    }
+
+    @Test
+    @DisplayName("our server: a list read before the person's region was confirmed does not hide Opus afterwards (dev-board#2998)")
+    void theListFollowsTheConfirmation() {
+        AiRegionPolicy.Verdict[] verdict = {AiRegionPolicy.Verdict.SWITCH_OFF};
+        ServerAiRegion person = mock(ServerAiRegion.class);
+        when(person.verdict(any(), any())).thenAnswer(i -> verdict[0]);
+        AiRegionPolicy server = AiRegionPolicy.withDefaults();
+        server.setLocalModeForTest(false);
+        server.setServerRegionForTest(person);
+        region(server);
+        ReflectionTestUtils.setField(models, "localMode", false);
+        assertFalse(catalog.contains(OPUS));
+        assertEquals(V4, models.resolveMainModel());
+        verdict[0] = AiRegionPolicy.Verdict.ALLOWED;
+        assertTrue(catalog.contains(OPUS));
+        assertEquals(OPUS, models.resolveMainModel());
+        verdict[0] = AiRegionPolicy.Verdict.REGION;
+        assertFalse(catalog.contains(OPUS));
     }
 
     private void assertOldDefault() {
@@ -306,6 +327,63 @@ class IntlMainModelTest {
         ReflectionTestUtils.setField(models, "localMode", false);
         assertEquals(V4, models.resolveMainModel());
         assertEquals(KIMI, auto(SmartModelRouter.Tier.DEEP, false));
+    }
+
+    @Test
+    @DisplayName("a server tells the gateway the countries behind each call: model list and closed-weight models only, never OpenRouter (dev-board#2998)")
+    void theGatewayIsToldTheCountries() {
+        String[] countries = {"US"};
+        ServerAiRegion person = mock(ServerAiRegion.class);
+        when(person.verdict(any(), any())).thenAnswer(i -> "US".equals(countries[0]) ? AiRegionPolicy.Verdict.ALLOWED : AiRegionPolicy.Verdict.REGION);
+        when(person.statementForCall()).thenAnswer(i -> countries[0]);
+        AiRegionPolicy server = AiRegionPolicy.withDefaults();
+        server.setLocalModeForTest(false);
+        server.setServerRegionForTest(person);
+        firm(OPUS);
+        List<String> lists = new java.util.ArrayList<>();
+        catalog = new PlatformModelCatalog(channel, new AccountTransport() {
+            @Override public Reply send(String method, String url, String key, String body) {
+                lists.add(null);
+                return new Reply(200, gateway ? firmList : reply());
+            }
+            @Override public Reply send(String method, String url, String key, String body, Map<String, String> headers) {
+                lists.add(headers.get("X-AWD-Person-Country"));
+                return new Reply(200, firmList);
+            }
+        }, "https://openrouter.ai/api/v1");
+        catalog.retryDelayMs = 0;
+        ReflectionTestUtils.setField(models, "platformModelCatalog", catalog);
+        ReflectionTestUtils.setField(models, "localMode", false);
+        region(server);
+        catalog.current();
+        catalog.current();
+        assertEquals(List.of("US"), lists, "one list for each statement");
+        assertEquals(Map.of("X-AWD-Person-Country", "US"), headers("awdai_a", OPUS));
+        assertEquals(Map.of(), headers("awdai_a", V4));
+        assertEquals(Map.of(), headers("sk-or-x", OPUS));
+        assertEquals(V4, models.modelForOtherProcess(OPUS), "the other process cannot name anybody, so it never gets one");
+        assertEquals("", ReflectionTestUtils.invokeMethod(models, "askerKey", OPUS));
+        assertEquals(":asker=9", PlatformAiUserScope.callAskedBy(9L, () -> ReflectionTestUtils.<String>invokeMethod(models, "askerKey", OPUS)));
+
+        countries[0] = "unknown";
+        catalog.current();
+        assertEquals(List.of("US", "unknown"), lists);
+        assertEquals(Map.of("X-AWD-Person-Country", "unknown"), headers("awdai_a", OPUS));
+        assertEquals(V4, models.modelForOtherProcess(OPUS));
+        assertEquals(KIMI, models.modelForOtherProcess(KIMI));
+
+        gateway = false;
+        assertEquals(OPUS, models.modelForOtherProcess(OPUS), "OpenRouter keys follow their own rule");
+        catalog.current();
+        assertNull(lists.get(2), "OpenRouter is told nothing");
+        gateway = true;
+        region(AiRegionFixtures.observed("US", "anthropic"));
+        assertEquals(Map.of(), headers("awdai_a", OPUS), "a desktop speaks for itself");
+        assertEquals(OPUS, models.modelForOtherProcess(OPUS));
+    }
+
+    private Map<String, String> headers(String key, String model) {
+        return ReflectionTestUtils.invokeMethod(models, "platformHeaders", key, model);
     }
 
     @Test

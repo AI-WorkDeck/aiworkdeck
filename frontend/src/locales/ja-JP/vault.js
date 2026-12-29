@@ -217,6 +217,7 @@ export default {
   emptyHomeTitle: 'ナレッジベースはまだ空です',
   emptyHomeText: 'ひな形・業務指針・メモを入れると、ここで質問でき、AI がそれをもとに出典付きで答えます。',
   emptyHomeProjectHint: '1 つの案件のファイルだけ調べたい場合は、その案件で AI アシスタントに聞いてください。',
+  cloudAiNotice: 'クラウド AI に質問すると、ノートの一覧（各ノートの要約または最初の一文を含む）と関連するノートの内容が、使用するモデルに送信されます。ノートが少ない場合は、すべてのノートが送信されることがあります。プロジェクトのチャットでも同じです。',
   metaSaved: '{name} が保存 · {time}',
   metaChecked: '{name} が確認 · {time}',
   namesReplacedTag: 'クライアント名を置換済み',

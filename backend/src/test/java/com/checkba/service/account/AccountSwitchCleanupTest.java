@@ -75,6 +75,18 @@ class AccountSwitchCleanupTest {
     }
 
     @Test
+    @DisplayName("退出登录关掉远程访问并清掉允许过的设备；重新连上只核对是不是同一个人（dev-board#1918）")
+    void remoteAccessFollowsTheAccount() {
+        com.checkba.service.mobile.RemoteDeviceService remote = mock(com.checkba.service.mobile.RemoteDeviceService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(cleanup, "remoteDevices", remote);
+        cleanup.afterConnect();
+        verify(remote).accountConnected();
+        verify(remote, org.mockito.Mockito.never()).signedOut();
+        cleanup.afterDisconnect();
+        verify(remote).signedOut();
+    }
+
+    @Test
     @DisplayName("afterConnect：清空 balance/membership 缓存，换到的新账户不会先看到上一个账户的余额")
     void afterConnectClearsBalanceCache() {
         cleanup.afterConnect();

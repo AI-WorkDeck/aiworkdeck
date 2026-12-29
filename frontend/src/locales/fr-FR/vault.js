@@ -217,6 +217,7 @@ export default {
   emptyHomeTitle: 'La base est vide',
   emptyHomeText: 'Ajoutez modèles, guides de pratique et notes, puis posez vos questions ici. L\'IA répond à partir de ces documents et cite ses sources.',
   emptyHomeProjectHint: 'Besoin des fichiers d\'un seul dossier ? Interrogez l\'assistant IA dans ce dossier.',
+  cloudAiNotice: 'Si vous interrogez une IA dans le cloud, la liste des notes (avec le résumé ou la première ligne de chacune) et les notes pertinentes sont envoyées au modèle utilisé. S’il y a peu de notes, toutes peuvent l’être. Il en va de même dans les conversations de projet.',
   metaSaved: 'Enregistrée par {name} · {time}',
   metaChecked: 'Vérifiée par {name} · {time}',
   namesReplacedTag: 'Noms des clients remplacés',

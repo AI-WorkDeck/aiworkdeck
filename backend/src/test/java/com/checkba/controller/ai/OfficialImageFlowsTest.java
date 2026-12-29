@@ -184,7 +184,8 @@ class OfficialImageFlowsTest {
                 mock(SubAgentService.class),
                 mock(AgentInboxService.class),
                 chatModelFactory,
-                fileAccess
+                fileAccess,
+                mock(com.checkba.service.ai.ChatTurnGuard.class)
         );
         ReflectionTestUtils.setField(controller, "pptxMissingPagesService", missingPagesMock);
         ReflectionTestUtils.setField(controller, "taskExecutor", (Executor) Runnable::run);
