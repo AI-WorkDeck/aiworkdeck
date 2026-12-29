@@ -624,7 +624,7 @@ public class FileTools implements AgentToolComponent {
         if (fileName == null || fileName.isBlank()) {
             return "Error: fileName is required.";
         }
-        if (projectId != null && projectFileService.nameHeldByAnotherLiveFile(projectId, parentFolderId, fileName)) {
+        if (projectId != null && projectFileService.nameHeldByAnotherLiveFile(projectId, parentFolderId, fileName.trim())) {
             return LangText.of("Error: 已存在同名文件：“" + fileName + "”与另一个在用的文件只差大小写或写法，这次没有写入，原来的文件没有改动。请换一个文件名。",
                     "Error: a file with this name already exists: \"" + fileName + "\" differs from another file only in letter case or spelling. Nothing was written and that file was not changed. Use another file name.");
         }
