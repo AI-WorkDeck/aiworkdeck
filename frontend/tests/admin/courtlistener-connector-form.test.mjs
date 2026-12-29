@@ -18,6 +18,7 @@ const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></h
 Object.assign(globalThis, {
   window: dom.window,
   document: dom.window.document,
+  Document: dom.window.Document,
   Element: dom.window.Element,
   HTMLElement: dom.window.HTMLElement,
   Node: dom.window.Node,
@@ -91,7 +92,8 @@ test('CourtListenerConnectorCard does not rely on <form> or type="submit" (broke
   assert.doesNotMatch(tpl, /<form\b/)
   assert.doesNotMatch(tpl, /type="submit"/)
   assert.match(tpl, /<component[^>]*:is="'button'"[^>]*type="button"[^>]*@click="saveToken"/)
-  assert.match(tpl, /<component[^>]*:is="'input'"[^>]*@keydown\.enter=/)
+  assert.match(tpl, /<input[^>]*@confirm="saveToken"/)
+  assert.match(tpl, /<input[^>]*@keydown\.enter=/)
 })
 
 test('CourtListenerConnectorCard saves token on Save click and Enter under uni-form compilation', async () => {
@@ -130,11 +132,20 @@ test('CourtListenerConnectorCard saves token on Save click and Enter under uni-f
     await flush()
     assert.equal(calls.length, 1, 'Enter during IME composition must not trigger save')
 
-    // 4. Pressing Enter with non-empty token saves
+    // 4. Pressing Enter with non-empty token saves (both native keydown.enter and uni-input confirm)
     input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await flush()
     assert.equal(calls.length, 2, 'Enter with non-empty token must call saveCourtListener')
     assert.deepEqual(calls[1], { update: { token: 'synthetic-token-ime' }, scope: 'st-synth-1' })
+
+    // 5. uni-input confirm event saves as well
+    input.value = 'synthetic-token-confirm'
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    await flush()
+    input.dispatchEvent(new dom.window.Event('confirm', { bubbles: true }))
+    await flush()
+    assert.equal(calls.length, 3, 'uni-input confirm event must call saveCourtListener')
+    assert.deepEqual(calls[2], { update: { token: 'synthetic-token-confirm' }, scope: 'st-synth-1' })
   } finally {
     unmount()
   }

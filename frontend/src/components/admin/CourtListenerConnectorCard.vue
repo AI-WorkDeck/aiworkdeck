@@ -5,8 +5,8 @@
     <header><h3>{{ $t('courtlistener.title') }}</h3><span>{{ $t(state.enabled ? 'courtlistener.enabled' : 'mcp.disabled') }}</span></header>
     <p>{{ $t('courtlistener.description') }}</p>
     <div class="connector-form">
-      <component :is="'label'" for="courtlistener-token">{{ $t('courtlistener.token') }}</component>
-      <component :is="'input'" id="courtlistener-token" :value="token" type="password" autocomplete="new-password" spellcheck="false" maxlength="512" dir="ltr" :disabled="!!busy || !state.scopeToken" :placeholder="state.configured ? $t('mcp.tokenHint') : ''" @input="token = $event.target.value" @keydown.enter="onTokenEnter" />
+      <label for="courtlistener-token">{{ $t('courtlistener.token') }}</label>
+      <input id="courtlistener-token" v-model="token" type="password" autocomplete="new-password" spellcheck="false" maxlength="512" dir="ltr" :disabled="!!busy || !state.scopeToken" :placeholder="state.configured ? $t('mcp.tokenHint') : ''" @confirm="saveToken" @keydown.enter="onTokenEnter" />
       <div class="connector-actions">
         <component class="connector-button" :is="'button'" type="button" :disabled="!!busy || !token.trim() || !state.scopeToken" @click="saveToken">{{ $t('common.save') }}</component>
         <component class="connector-button" :is="'button'" type="button" :disabled="!!busy || !state.configured" @click="run('toggle')">{{ $t(state.enabled ? 'mcp.disable' : 'mcp.enable') }}</component>
