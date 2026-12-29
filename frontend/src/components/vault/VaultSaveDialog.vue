@@ -81,14 +81,9 @@
 </template>
 
 <script>
-<<<<<<< HEAD
-import { getVaultInfo, saveMarkdownToVault, importFileToVault, previewVaultImport } from '@/services/api.js'
-import { vaultErrorText, stripLeadingBlankLines } from './vaultTree.js'
-=======
 import { getVaultInfo, saveMarkdownToVault, importFileToVault, previewVaultImport, getVaultLocalAiFolders } from '@/services/api.js'
-import { vaultErrorText } from './vaultTree.js'
+import { vaultErrorText, stripLeadingBlankLines } from './vaultTree.js'
 import { lockedFolderOf, localAiLocks } from './vaultSync.js'
->>>>>>> origin/master
 import { scopeLabel, canSave } from './vaultHome.js'
 
 // 「存入 vault」：source = { markdown } 存现成 Markdown（AI 回答），或 { fileId } 由后端把项目文档转成 Markdown。
