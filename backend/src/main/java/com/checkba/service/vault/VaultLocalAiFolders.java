@@ -507,8 +507,8 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
     public State set(String folder, boolean on) throws IOException {
         String path = clean(folder);
         Path root = vault.root();
+        if (on) refuseTeamMemory(path); // first: where letter case counts, "ai memory" is not found on the disk
         if (path.isEmpty() || on && place(root, path) != Place.HERE) throw new VaultService.VaultException("not_found", "no such folder");
-        if (on) refuseTeamMemory(path);
         synchronized (this) {
             Listed listed = readList(root, revision(root));
             if (listed == null) throw new VaultService.VaultException("local_ai_list_unreadable", "list unreadable");
