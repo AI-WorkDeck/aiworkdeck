@@ -102,6 +102,8 @@ public class ProjectRagService {
             if (cached != null) return cached;
             ContentRetriever built = buildRetriever(projectId);
             retrieverCache.put(projectId, built);
+            // 建索引要读完整个案卷；其间案卷可能已经删掉（dev-board#3020）
+            if (projectId.matches("\\d{1,18}") && storageResolver.isDeleted(Long.parseLong(projectId))) retrieverCache.remove(projectId);
             return built;
         }
     }

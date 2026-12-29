@@ -34,6 +34,8 @@ public final class ProjectDeletionRetention {
             Map.entry("UserFeedback.projectId", "用户提交的反馈，规定不删"),
             Map.entry("UserAssistant.homeProjectId", "助理本身；删助理走 AssistantService"),
             Map.entry("WebFavorite.projectId", "本人的网页收藏，案卷删掉后仍在「我的收藏」里"),
+            // 删除自己的登记：清完并过了观察期由 ProjectCleanupService 划掉
+            Map.entry("ProjectCleanup.projectId", "这个案卷还有哪些目录和晚到的行要接着清；只有编号，清完就划掉"),
             // 防重复的回执：没有内容，删了会把同一份东西再收一遍
             Map.entry("DesktopAssistantCopyReceipt.projectId", "对话导入回执，防止同一段对话再导入一次"),
             Map.entry("MobileCloudReceipt.projectId", "手机上传回执，防止同一份文件再收一次"),
