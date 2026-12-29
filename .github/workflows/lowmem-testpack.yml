@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Throwaway branch only (dev-board#2226): a side-by-side Windows test build of PR #2817. Never merged.
+name: Low-memory side-by-side test build
+on:
+  push:
+    branches: [zeweihan/lowmem-testpack]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: ./.github/actions/maven-setup
+      - run: |
+          export AWD_BRAND_DIR="$(node -p "require('path').resolve('test-brand')")"
+          desktop/scripts/build-app.sh 0.100.0-lmtest.1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lmtest-windows
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            desktop/release/*/*.exe
+            desktop/release/*/build-*.json
