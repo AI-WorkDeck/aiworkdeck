@@ -12,11 +12,12 @@ import java.util.*;
 
 /**
  * What this computer last published for one assistant (dev-board#3010): paths and fingerprints only, no note text.
- * {@code agentId} is the assistant's own number in the case library, 0 when it was not told.
+ * {@code library} is the address of the case library it was published to, null when it was not recorded.
+ * {@code agentId} is the assistant's own number in that case library, 0 when it was not told.
  * Kept on this computer, to tell the lawyer that the notes have moved on while clients still see the old copy.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record ClientAgentPublishedCopy(String vault, long agentId, long version, List<String> folders, Map<String, String> notes, Set<String> unreadable) {
+public record ClientAgentPublishedCopy(String vault, String library, long agentId, long version, List<String> folders, Map<String, String> notes, Set<String> unreadable) {
 
     public ClientAgentPublishedCopy { if (unreadable == null) unreadable = Set.of(); }
 
@@ -30,9 +31,12 @@ public record ClientAgentPublishedCopy(String vault, long agentId, long version,
         @JsonIgnore public boolean found() { return updates > 0 || blocked > 0; }
     }
 
-    static ClientAgentPublishedCopy of(String vault, long agentId, long version, List<String> folders, ClientAgentBuilderService.Snapshot snap) {
-        return new ClientAgentPublishedCopy(vault, agentId, version, folders, fingerprints(snap), snap.unreadable());
+    static ClientAgentPublishedCopy of(String vault, String library, long agentId, long version, List<String> folders, ClientAgentBuilderService.Snapshot snap) {
+        return new ClientAgentPublishedCopy(vault, library, agentId, version, folders, fingerprints(snap), snap.unreadable());
     }
+
+    /** Every case library numbers its assistants from 1, so the numbers mean something only within the same one. */
+    boolean isIn(String otherLibrary) { return library != null && library.equals(otherLibrary); }
 
     /**
      * False when someone published since, from another computer or another account. An assistant deleted and published anew

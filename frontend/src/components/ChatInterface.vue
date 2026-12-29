@@ -2277,8 +2277,8 @@ export default {
           return
         }
         persistModelId(fallbackId, false)
-        // item 302: a saved closed-weight pick the region rule removed falls back silently
-        if (!announceSavedModelFallback(saved)) return
+        // item 302: a saved closed-weight pick the region rule removed falls back silently; anything else is announced
+        if (!announceSavedModelFallback(saved, res)) return
         if (saved) {
           // 存过的模型已不在可用集合（被移出白名单，或换了网络区域后拿不到国际档）：
           // 换了模型就必须说一声，静默改计价对象是这次要修的老毛病
