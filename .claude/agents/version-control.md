@@ -25,7 +25,7 @@ description: 项目级版本记录领域。任务涉及版本记录/工作段（
 
 **界面**
 
-- `exit-and-submit.md`：退出时检查改动、退出回执、「提交本次改动」入口、状态布局、「AI 写说明」。红线：提交前等所有编辑器真正存完，失败不提交；未结回执不能按状态快照推断已结束，重试复用原请求 ID、不新增提交；弹窗必须永远有出口；偏好经 `uniStorage`；云端箭头不与文件数相加；退出清单要纳入匿名桌面项目。
+- `exit-and-submit.md`：退出时检查改动、退出回执、「提交本次改动」入口、状态布局、「AI 写说明」。红线：项目里有「只用本机 AI」的知识库文件夹时，「AI 写说明」和 AI 版本工具一律拒绝（dev-board#3009）；提交前等所有编辑器真正存完，失败不提交；未结回执不能按状态快照推断已结束，重试复用原请求 ID、不新增提交；弹窗必须永远有出口；偏好经 `uniStorage`；云端箭头不与文件数相加；退出清单要纳入匿名桌面项目。
 - `panels.md`：`VersionPanel`、`WorkSessionBar`、`DraftList`、时间线与节点详情、api.js 与侧栏入口。红线：稿的分叉线与合并连线已画，别按旧「有意降级」删；第一份稿只能从节点详情开；窄侧栏下按钮必须能换行。
 - `compare-and-file-history.md`：`VersionCompareTab`、对比方向、「版本对比」署名、`versionText`、单文件历史、新版自带修订。红线：对比宿主只读，绝不接自动保存或保活池；`compare_document` 每个引擎实例只调一次，重试就换实例；webview 宿主始终渲染，不用 `v-show`；单文件历史不用 JGit `addPath`；两个对比入口方向不同。
 - `reload-open-files.md`：文件树主动刷新、`reload-files` 链、`reloadFromBackend`。红线：版本操作后靠响应里的 `affectedFileIds` 重载，不靠 SSE，也不靠键变化；**绝不用 `closeFile` 重载**（会把旧字节存回去）；`forceActive` 只给退回；`_reloading` 期间不标脏、不上传；要同时清两个注册表；冲突采纳要并入非冲突的改写文件；AI 写操作前先过保存屏障。

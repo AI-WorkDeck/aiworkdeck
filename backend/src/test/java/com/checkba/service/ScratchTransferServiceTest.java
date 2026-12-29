@@ -174,4 +174,10 @@ class ScratchTransferServiceTest {
         assertEquals(original.keySet(),bytes.keySet());
         assertEquals(1,messages.findByConversationIdOrderByCreatedAtAsc(conversation).size());
     }
+
+    @Test void theMarkOfAConversationForAiOnThisComputerIsCopied() { // dev-board#3009
+        messages.markLocalOnly(messages.findByConversationIdOrderByCreatedAtAsc(conversation).get(0).getId());
+        var result=service.copy(7L,request());
+        assertTrue(messages.existsByConversationIdAndLocalOnlyTrue(result.conversationIdMap().get(conversation)));
+    }
 }

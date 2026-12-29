@@ -269,6 +269,7 @@ test('notes changed after publishing: the lawyer sees how many, and what is kept
   const notice = text.slice(text.indexOf('v-if="outdated"'), text.indexOf('</div>', text.indexOf('v-if="outdated"')))
   assert.ok(notice.indexOf('updates.blocked') > 0 && notice.indexOf('updates.blocked') < notice.indexOf('updates.count'))
   assert.match(notice, /@click="publish"/)
+  assert.match(notice, /v-if="updates\.blocked"[^>]*@click="toggleStatus"/, 'pausing is one click away while clients may still see it')
   assert.match(text, /!updates\.known"[^>]*>\{\{ \$t\('clientAgent\.updates\.unknown'\)/)
 })
 
