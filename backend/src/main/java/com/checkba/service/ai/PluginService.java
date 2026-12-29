@@ -1109,16 +1109,8 @@ public class PluginService {
         if (tables == null || tables.isEmpty()) {
             return false;
         }
-        for (com.checkba.util.AppLocale candidate : current.fallbackChain()) {
-            if (candidate.isChinese()) {
-                continue;
-            }
-            Map<String, String> table = tables.get(candidate.code());
-            if (table != null && !table.isEmpty()) {
-                return true;
-            }
-        }
-        return false;
+        Map<String, String> table = tables.get(current.code());
+        return table != null && !table.isEmpty();
     }
 
     private static String localizeToken(Map<String, Map<String, String>> tables,

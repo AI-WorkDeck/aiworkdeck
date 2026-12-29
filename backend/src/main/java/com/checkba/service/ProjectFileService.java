@@ -2689,23 +2689,16 @@ public class ProjectFileService {
     }
 
     private ProjectFile ensureConversationFolder(Long projectId, Long parentId, String conversationId, Long userId) {
-        String preferred = preferredConversationFolderName(projectId, conversationId);
-
-        // 1. Try by wpsFileId (Robust lookup)
-        // 只认本项目的会话夹：同一会话 id 出现在别的项目（id 撞车或跨项目复用）时，
-        // 不能把本项目的计划写进别的项目的文件夹（案卷之间的信息隔离）。
+        // 1. Try by wpsFileId (Robust lookup) — exclude deleted/trashed folders before findFirst (dev-board#2117)
+        // 只认本项目的未删除会话夹：既保证案卷隔离，也避免回收站旧夹导致重复新建目录；已有目录一律不改名。
         Optional<ProjectFile> byWpsId = projectFileRepository.findByWpsFileId(conversationId).stream()
-                .filter(f -> Objects.equals(projectId, f.getProjectId())).findFirst();
-        if (byWpsId.isPresent() && !Boolean.TRUE.equals(byWpsId.get().getIsDeleted())) {
-            ProjectFile existing = byWpsId.get();
-            if (preferred != null && conversationId != null && conversationId.equals(existing.getName())) {
-                renameConversationFolder(projectId, conversationId, preferred, userId);
-                return projectFileRepository.findById(existing.getId()).orElse(existing);
-            }
-            return existing;
+                .filter(f -> Objects.equals(projectId, f.getProjectId()) && !Boolean.TRUE.equals(f.getIsDeleted()))
+                .findFirst();
+        if (byWpsId.isPresent()) {
+            return byWpsId.get();
         }
         
-        // 2. Try by Name (Fallback / Initial creation if wpsId wasn't set)
+        // 2. Try by Name (Fallback / Initial creation if wpsId wasn't set) — keep legacy conv-id folder name unchanged
         Optional<ProjectFile> byName = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parentId, conversationId);
         if (byName.isPresent()) {
             // Found by name. Let's update wpsFileId for future robustness if empty
@@ -2714,18 +2707,13 @@ public class ProjectFileService {
                 f.setWpsFileId(conversationId);
                 projectFileRepository.save(f);
             }
-            if (preferred != null && conversationId != null && conversationId.equals(f.getName())) {
-                renameConversationFolder(projectId, conversationId, preferred, userId);
-                return projectFileRepository.findById(f.getId()).orElse(f);
-            }
             return f;
         }
         
-        // 3. Create New
-        // Reuse createFolder logic but set wpsFileId manually (dev-board#2117: prefer human-readable conversation title)
-        String initialName = preferred != null
-                ? resolveUniqueChildFolderName(projectId, parentId, preferred, null)
-                : conversationId;
+        // 3. Create New (dev-board#2117: readable name chosen once at creation; never renamed later)
+        String preferred = preferredConversationFolderName(projectId, conversationId);
+        String baseName = preferred != null ? preferred : conversationId;
+        String initialName = resolveUniqueChildFolderName(projectId, parentId, baseName, null);
         ProjectFile folder = new ProjectFile();
         folder.setProjectId(projectId);
         folder.setParentId(parentId);
@@ -2786,24 +2774,85 @@ public class ProjectFileService {
         return out.toString();
     }
 
-    /** 清理会话文件夹名里的非法路径字符并限制在 30 字内；结果为空或保留名则返回 null。 */
+    private static final int MAX_CONVERSATION_FOLDER_LEN = 30;
+    private static final java.util.regex.Pattern WINDOWS_RESERVED_FOLDER_NAME =
+            java.util.regex.Pattern.compile("^(?:con|prn|aux|nul|clock\\$|com[0-9\\u00b9\\u00b2\\u00b3]|lpt[0-9\\u00b9\\u00b2\\u00b3])(?:\\..*)?$",
+                    java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * 清理会话文件夹名（dev-board#2117）：
+     * - 替换路径非法字符与换行/空白为单空格；
+     * - 剔除控制字符、改变文字方向的隐藏字符（Unicode Cf/bidi）及孤立代理项；
+     * - 按完整 Unicode 字符截断至最多 30 个 UTF-16 单元，绝不切半代理对（如表情符号）；
+     * - 去掉结尾的点和空格；结果为空、以点开头（如 .awd/.git）或 Windows 保留名（CON/NUL/COM1/aux.txt 等）返回 null（退回会话编号）。
+     */
     static String sanitizeConversationFolderTitle(String raw) {
         if (!StringUtils.hasText(raw)) return null;
-        String s = raw.replaceAll("[\\\\/:*?\"<>|\\r\\n\\t]+", " ").replaceAll("\\s+", " ").trim();
-        if (s.length() > 30) s = s.substring(0, 30).trim();
-        while (s.endsWith(".")) s = s.substring(0, s.length() - 1).trim();
-        if (s.isEmpty() || ".".equals(s) || "..".equals(s)) return null;
+        StringBuilder cleaned = new StringBuilder(raw.length());
+        boolean lastSpace = true;
+        for (int i = 0; i < raw.length(); ) {
+            int cp = raw.codePointAt(i);
+            i += Character.charCount(cp);
+            if (cp >= 0xD800 && cp <= 0xDFFF) {
+                // Lone surrogate
+                continue;
+            }
+            if (cp == '\\' || cp == '/' || cp == ':' || cp == '*' || cp == '?'
+                    || cp == '"' || cp == '<' || cp == '>' || cp == '|'
+                    || cp == '\r' || cp == '\n' || cp == '\t' || Character.isWhitespace(cp)) {
+                if (!lastSpace) {
+                    cleaned.append(' ');
+                    lastSpace = true;
+                }
+                continue;
+            }
+            int type = Character.getType(cp);
+            if (cp < 0x20 || cp == 0x7F || type == Character.CONTROL || type == Character.FORMAT) {
+                continue;
+            }
+            cleaned.appendCodePoint(cp);
+            lastSpace = false;
+        }
+        String s = cleaned.toString().trim();
+        if (s.length() > MAX_CONVERSATION_FOLDER_LEN) {
+            StringBuilder trunc = new StringBuilder(MAX_CONVERSATION_FOLDER_LEN);
+            for (int i = 0; i < s.length(); ) {
+                int cp = s.codePointAt(i);
+                int charCount = Character.charCount(cp);
+                if (trunc.length() + charCount > MAX_CONVERSATION_FOLDER_LEN) {
+                    break;
+                }
+                trunc.appendCodePoint(cp);
+                i += charCount;
+            }
+            s = trunc.toString().trim();
+        }
+        while (s.endsWith(".") || s.endsWith(" ")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        if (s.isEmpty() || s.startsWith(".") || WINDOWS_RESERVED_FOLDER_NAME.matcher(s).matches()) {
+            return null;
+        }
         return s;
     }
 
-    /** 同级目录下已有同名子文件夹时加 (2)/(3) 避让，防止两个同名对话改名冲突。 */
+    /**
+     * 同级目录下凡是本项目已有或曾用过的夹名（包括已进回收站的目录、以及既有文件物理路径占用的旧目录名）
+     * 一律视为占用并加 (2)/(3) 避让，确保历史对话里的路径绝不会打开别的会话的文件（dev-board#2117）。
+     */
     private String resolveUniqueChildFolderName(Long projectId, Long parentId, String desired, Long ignoreFolderId) {
         List<ProjectFile> siblings = projectFileRepository.findByProjectIdAndParentIdOrderBySortOrderAsc(projectId, parentId);
         Set<String> taken = new HashSet<>();
         for (ProjectFile sib : siblings) {
-            if (Boolean.TRUE.equals(sib.getIsDeleted())) continue;
             if (ignoreFolderId != null && Objects.equals(ignoreFolderId, sib.getId())) continue;
             if (sib.getName() != null) taken.add(sib.getName().toLowerCase(Locale.ROOT));
+        }
+        for (ProjectFile row : projectFileRepository.findByProjectId(projectId)) {
+            if (ignoreFolderId != null && (Objects.equals(ignoreFolderId, row.getId()) || Objects.equals(ignoreFolderId, row.getParentId()))) {
+                continue;
+            }
+            String segment = aiAssistantChildFolderFromPath(row.getFilePath());
+            if (segment != null) taken.add(segment.toLowerCase(Locale.ROOT));
         }
         if (!taken.contains(desired.toLowerCase(Locale.ROOT))) return desired;
         for (int n = 2; n < 1000; n++) {
@@ -2811,6 +2860,18 @@ public class ProjectFileService {
             if (!taken.contains(candidate.toLowerCase(Locale.ROOT))) return candidate;
         }
         return desired + " (" + System.currentTimeMillis() + ")";
+    }
+
+    private static String aiAssistantChildFolderFromPath(String filePath) {
+        if (!StringUtils.hasText(filePath)) return null;
+        String normalized = filePath.replace('\\', '/');
+        String marker = "AI Assistant Files/";
+        int idx = normalized.indexOf(marker);
+        if (idx < 0) return null;
+        int start = idx + marker.length();
+        int slash = normalized.indexOf('/', start);
+        if (slash <= start) return null;
+        return normalized.substring(start, slash);
     }
     
     @Transactional

@@ -1008,12 +1008,8 @@ public class ProjectAiMessageService {
                 .orElse(false);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    @org.springframework.context.annotation.Lazy
-    private ProjectFileService projectFileService;
-
     /**
-     * 更新对话的第一条消息的标题字段，并同步重命名「AI Assistant Files」下对应的会话子目录（dev-board#2117）。
+     * 更新对话的第一条消息的标题字段
      */
     @org.springframework.transaction.annotation.Transactional
     public void updateConversationTitle(String conversationId, String title) {
@@ -1022,13 +1018,6 @@ public class ProjectAiMessageService {
             ProjectAiMessage firstMsg = firstMsgOpt.get();
             firstMsg.setConversationTitle(title);
             repository.save(firstMsg);
-            if (projectFileService != null && firstMsg.getProjectId() != null) {
-                try {
-                    projectFileService.renameConversationFolder(firstMsg.getProjectId(), conversationId, title, firstMsg.getUserId());
-                } catch (Exception e) {
-                    log.warn("Failed to sync conversation folder title for {}: {}", conversationId, com.checkba.util.LogSafe.why(e));
-                }
-            }
         }
     }
 

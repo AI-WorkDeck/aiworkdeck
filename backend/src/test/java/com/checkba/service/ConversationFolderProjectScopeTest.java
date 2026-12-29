@@ -23,7 +23,6 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:conversation-folder-project-scope;MODE=PostgreSQL;"
                 + "DATABASE_TO_LOWER=TRUE;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1",
-        "storage.local.root-path=target/test-storage-conversation-folder-scope",
         "security.license.dir=target/test-license-conversation-folder-scope",
         "security.local-mode=true"
 })
@@ -31,6 +30,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class ConversationFolderProjectScopeTest {
 
     private static final String SHARED_CONVERSATION = "conv-1765180800000";
+
+    @org.springframework.test.context.DynamicPropertySource
+    static void isolatedStorage(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        registry.add("storage.local.root-path",
+                () -> "target/test-storage-conversation-folder-scope-" + System.nanoTime());
+    }
 
     @Autowired ProjectFileService projectFiles;
     @Autowired ProjectFileRepository files;
@@ -63,31 +68,117 @@ class ConversationFolderProjectScopeTest {
                 "A's folder keeps its name");
     }
 
-    /** dev-board#2117 (R2/R3): conversation folders use human-readable titles instead of raw conv-IDs and stay in sync on title updates. */
+    /** dev-board#2117: new conversation folders get readable names once and never rename on title edits or re-saves. */
     @Test
-    void conversationFolderUsesHumanReadableTitleAndSyncsOnRename() {
+    void conversationFolderUsesReadableNameOnCreateAndNeverRenamesLater() {
         Long lawyer = user("lawyer-2117");
         Long matter = project("Matter 2117", lawyer);
         String conv1 = "conv-1796729108801-u3q1";
         String conv2 = "conv-1796729108802-u3q2";
+        String legacyConv = "conv-1796729108803-legacy";
 
+        // 1. New conversation gets a readable folder name derived from its first message
         aiMessageService.saveMessage(String.valueOf(matter), lawyer, conv1, "USER", "帮我制定股权转让尽调工作计划");
         ProjectFile plan1 = projectFiles.saveArtifactFile(matter, conv1, "三步工作计划", "# Plan 1\n", lawyer);
         ProjectFile folder1 = files.findById(plan1.getParentId()).orElseThrow();
         assertEquals("帮我制定股权转让尽调工作计划", folder1.getName(), "initial folder uses human-readable prompt, not raw conv-id");
-        assertEquals(conv1, folder1.getWpsFileId(), "linked by conversationId for later renames");
+        assertEquals(conv1, folder1.getWpsFileId(), "linked by conversationId");
 
-        // Title generation / manual rename updates the persisted folder name
+        // 2. Updating conversation title does NOT rename the existing folder (keeps historical paths valid)
         aiMessageService.updateConversationTitle(conv1, "股权转让尽调");
-        assertEquals("股权转让尽调", files.findById(folder1.getId()).orElseThrow().getName());
+        assertEquals("帮我制定股权转让尽调工作计划", files.findById(folder1.getId()).orElseThrow().getName());
+        String conv1PlanPath = "AI 助手文件/帮我制定股权转让尽调工作计划/三步工作计划.md";
+        assertEquals(java.util.Optional.of(plan1.getId()),
+                projectFiles.resolveByRelativePath(matter, conv1PlanPath).map(ProjectFile::getId));
 
-        // A second conversation with the exact same title gets disambiguated cleanly without failing
-        aiMessageService.saveMessage(String.valueOf(matter), lawyer, conv2, "USER", "另一轮讨论");
-        aiMessageService.updateConversationTitle(conv2, "股权转让尽调");
-        ProjectFile plan2 = projectFiles.saveArtifactFile(matter, conv2, "二期计划", "# Plan 2\n", lawyer);
+        // 3. User-renamed folder is never overwritten by a later title edit
+        projectFiles.rename(folder1.getId(), "用户自定义目录", lawyer);
+        aiMessageService.updateConversationTitle(conv1, "自动生成的新标题");
+        assertEquals("用户自定义目录", files.findById(folder1.getId()).orElseThrow().getName());
+
+        // 4. Legacy conversation folder named by raw conv-id is never renamed when saving again
+        ProjectFile legacyPlan1 = projectFiles.saveArtifactFile(matter, legacyConv, "Plan.md", "# v1\n", lawyer);
+        assertEquals(legacyConv, files.findById(legacyPlan1.getParentId()).orElseThrow().getName());
+        aiMessageService.saveMessage(String.valueOf(matter), lawyer, legacyConv, "USER", "请起草租赁合同审查计划");
+        ProjectFile legacyPlan2 = projectFiles.saveArtifactFile(matter, legacyConv, "Plan.md", "# v2\n", lawyer);
+        assertEquals(legacyPlan1.getId(), legacyPlan2.getId());
+        assertEquals(legacyConv, files.findById(legacyPlan2.getParentId()).orElseThrow().getName());
+        assertEquals(java.util.Optional.of(legacyPlan1.getId()),
+                projectFiles.resolveByRelativePath(matter, "AI 助手文件/" + legacyConv + "/Plan.md").map(ProjectFile::getId));
+
+        // 5. Another conversation with the same first message gets disambiguated and never collides with conv1's old path
+        aiMessageService.saveMessage(String.valueOf(matter), lawyer, conv2, "USER", "帮我制定股权转让尽调工作计划");
+        ProjectFile plan2 = projectFiles.saveArtifactFile(matter, conv2, "三步工作计划", "# Plan 2\n", lawyer);
         ProjectFile folder2 = files.findById(plan2.getParentId()).orElseThrow();
-        assertEquals("股权转让尽调 (2)", folder2.getName());
+        assertEquals("帮我制定股权转让尽调工作计划 (2)", folder2.getName());
         assertNotEquals(folder1.getId(), folder2.getId());
+        assertNotEquals(java.util.Optional.of(plan2.getId()),
+                projectFiles.resolveByRelativePath(matter, conv1PlanPath).map(ProjectFile::getId),
+                "conv1's historical path must never resolve to conv2's file");
+    }
+
+    /** dev-board#2117: trashed conversation folder names stay reserved against other conversations, and re-saving in the same conversation reuses one new live folder. */
+    @Test
+    void trashedConversationFolderNameIsReservedAndResaveReusesLiveFolder() {
+        Long lawyer = user("lawyer-2117-trash");
+        Long matter = project("Matter 2117 Trash", lawyer);
+        String convA = "conv-trash-a";
+        String convB = "conv-trash-b";
+
+        aiMessageService.saveMessage(String.valueOf(matter), lawyer, convA, "USER", "审查合同");
+        ProjectFile planA1 = projectFiles.saveArtifactFile(matter, convA, "Plan.md", "# A1\n", lawyer);
+        ProjectFile folderA1 = files.findById(planA1.getParentId()).orElseThrow();
+        assertEquals("审查合同", folderA1.getName());
+
+        // Move convA's folder to trash
+        projectFiles.delete(folderA1.getId(), lawyer);
+
+        // convB with the same prompt must NOT take the trashed folder's name, so convA's old path never opens convB's file
+        aiMessageService.saveMessage(String.valueOf(matter), lawyer, convB, "USER", "审查合同");
+        ProjectFile planB = projectFiles.saveArtifactFile(matter, convB, "Plan.md", "# B\n", lawyer);
+        ProjectFile folderB = files.findById(planB.getParentId()).orElseThrow();
+        assertEquals("审查合同 (2)", folderB.getName());
+        assertTrue(projectFiles.resolveByRelativePath(matter, "AI 助手文件/审查合同/Plan.md").isEmpty(),
+                "old hardcoded path from convA must not open convB's plan");
+
+        // Re-saving in convA creates one new live folder and reuses it on subsequent saves
+        ProjectFile planA2 = projectFiles.saveArtifactFile(matter, convA, "Plan.md", "# A2\n", lawyer);
+        ProjectFile folderA2 = files.findById(planA2.getParentId()).orElseThrow();
+        assertEquals("审查合同 (3)", folderA2.getName());
+
+        ProjectFile planA3 = projectFiles.saveArtifactFile(matter, convA, "Plan.md", "# A3\n", lawyer);
+        ProjectFile planA4 = projectFiles.saveArtifactFile(matter, convA, "Plan.md", "# A4\n", lawyer);
+        assertEquals(folderA2.getId(), planA3.getParentId(), "subsequent saves reuse the live conversation folder");
+        assertEquals(folderA2.getId(), planA4.getParentId(), "no duplicate folders on repeated saves");
+        assertEquals(planA2.getId(), planA3.getId());
+        assertEquals(planA2.getId(), planA4.getId());
+    }
+
+    /** dev-board#2117: sanitizeConversationFolderTitle strips illegal/control/bidi chars, truncates whole chars, and rejects reserved/dot names. */
+    @Test
+    void sanitizeConversationFolderTitleHandlesIllegalControlBidiEmojiAndReservedNames() {
+        assertEquals("a b c d e f g h i j",
+                ProjectFileService.sanitizeConversationFolderTitle("a/b\\c:d*e?f\"g<h>i|j"));
+        assertEquals("名字", ProjectFileService.sanitizeConversationFolderTitle("名字..."));
+        assertEquals("尾空格", ProjectFileService.sanitizeConversationFolderTitle("尾空格 ."));
+        assertEquals("abc", ProjectFileService.sanitizeConversationFolderTitle("a\u0001b\u0000c"));
+        assertEquals("标题", ProjectFileService.sanitizeConversationFolderTitle("标题\u007f"));
+        assertEquals("xy", ProjectFileService.sanitizeConversationFolderTitle("x\u202Ey"));
+        assertEquals("abc", ProjectFileService.sanitizeConversationFolderTitle("a\u200Eb\u2066c"));
+        assertEquals("合同😀审查", ProjectFileService.sanitizeConversationFolderTitle("合同😀审查"));
+
+        String emojiAt30 = "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九😀后";
+        String truncated = ProjectFileService.sanitizeConversationFolderTitle(emojiAt30);
+        assertNotNull(truncated);
+        assertFalse(truncated.chars().anyMatch(ch -> Character.isSurrogate((char) ch)),
+                "must never leave a lone surrogate when truncating at 30 chars");
+        assertEquals("一二三四五六七八九十一二三四五六七八九十一二三四五六七八九", truncated);
+
+        for (String reservedOrHidden : new String[]{
+                "CON", "nul", "COM1", "LPT9", "aux.txt", "PRN.", ".awd", ".git", ".", "..", "  / ", "\u200E.awd"}) {
+            assertNull(ProjectFileService.sanitizeConversationFolderTitle(reservedOrHidden),
+                    "expected fallback to conversationId (null) for: " + reservedOrHidden);
+        }
     }
 
     private Long user(String name) {

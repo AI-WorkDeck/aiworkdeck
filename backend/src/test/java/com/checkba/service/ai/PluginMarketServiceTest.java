@@ -363,6 +363,24 @@ class PluginMarketServiceTest {
         assertEquals("التصور القضائي", ar.get(0).getName());
         assertFalse(ar.get(1).isLocalized());
         assertEquals("zh", ar.get(1).getContentLanguage());
+
+        // Plugin shipping only en-US l10n (no ja-JP table) is localized in en-US, NOT in ja-JP
+        Path enOnlyL10n = bundledDir.resolve("en-only-plugin/l10n");
+        Files.createDirectories(enOnlyL10n);
+        Files.writeString(enOnlyL10n.resolve("zh-CN.json"), "{\"name\":\"仅英中插件\"}");
+        Files.writeString(enOnlyL10n.resolve("en-US.json"), "{\"name\":\"English Only Plugin\"}");
+        PluginMarketService enOnlySvc = new PluginMarketService("http://registry.test/plugins", publicKeyPem,
+                pluginsDir.toString(), pluginService, gate) {
+            @Override protected String httpGet(String url) {
+                return "[{\"id\":\"en-only-plugin\",\"name\":\"仅英中插件\",\"description\":\"仅英中\",\"contentLanguage\":\"zh\"}]";
+            }
+        };
+        var enView = com.checkba.service.AppLanguageScope.call("en-US", enOnlySvc::listMarket).get(0);
+        assertTrue(enView.isLocalized(), "plugin with en-US l10n is localized in en-US");
+        assertNull(enView.getContentLanguage());
+        var jaFallbackView = com.checkba.service.AppLanguageScope.call("ja-JP", enOnlySvc::listMarket).get(0);
+        assertFalse(jaFallbackView.isLocalized(), "en-US fallback must not mark plugin as localized in ja-JP");
+        assertEquals("zh", jaFallbackView.getContentLanguage());
     }
 
     @Test
