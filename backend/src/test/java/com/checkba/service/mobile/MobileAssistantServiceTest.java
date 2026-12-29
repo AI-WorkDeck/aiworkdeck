@@ -76,11 +76,13 @@ class MobileAssistantServiceTest {
         extractor=new ProjectFileTextExtractor(null,null,null,null,null);
         when(quota.subscriptionQuota(anyLong())).thenReturn(CloudStorageQuotaService.PRO_BYTES);when(quota.canRead(anyLong())).thenReturn(true);when(quota.canWrite(anyLong())).thenReturn(true);when(quota.canUse(anyLong())).thenReturn(true);
         when(backup.enabled(anyLong())).thenReturn(true);
-        when(models.getPlatformChatModel(any(),any())).thenAnswer(call -> {
+        org.mockito.stubbing.Answer<ChatModelFactory.PlatformChatModel> platform = call -> {
             assertEquals(user,PlatformAiUserScope.current());
             assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
             return new ChatModelFactory.PlatformChatModel(model,"synthetic-model");
-        });
+        };
+        when(models.getPlatformChatModel(any(),any())).thenAnswer(platform); // project summaries
+        when(models.getPlatformAnswerModel(any(),anyInt(),any())).thenAnswer(platform); // what the person asked
         when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from("合成摘要：甲方为原告，需于周五提交材料。来源：证据.txt；仅覆盖已读材料。")));
         when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from("基于已核对的资料回答。")));
         when(model.generate(anyList())).thenReturn(Response.from(AiMessage.from("基于已核对的资料回答。")));
@@ -375,7 +377,7 @@ class MobileAssistantServiceTest {
         server.start();
         try {
             ChatLanguageModel http=OpenAiChatModel.builder().apiKey("synthetic-key").baseUrl("http://127.0.0.1:"+server.getAddress().getPort()+"/v1").modelName("synthetic-model").timeout(Duration.ofSeconds(10)).maxRetries(0).build();
-            doAnswer(call -> {assertEquals(user,PlatformAiUserScope.current());return new ChatModelFactory.PlatformChatModel(http,"synthetic-model");}).when(models).getPlatformChatModel(any(),eq(3000));
+            doAnswer(call -> {assertEquals(user,PlatformAiUserScope.current());return new ChatModelFactory.PlatformChatModel(http,"synthetic-model");}).when(models).getPlatformAnswerModel(any(),eq(3000),any());
             var result=service.chat(user,chat("谁是原告，金额多少？"));assertTrue(result.get("answer").toString().contains("123456"));
             assertEquals(5,requests.get());assertTrue(bodies.get(1).contains("nextOffset"));assertTrue(bodies.get(2).contains("totalSources"));assertTrue(bodies.get(3).contains("原始依据"));assertTrue(bodies.get(4).contains("tool unavailable"));
             assertEquals(2,((List<?>)result.get("sources")).size());verify(tools,never()).execute(anyString(),anyString(),any());

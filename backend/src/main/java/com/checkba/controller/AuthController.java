@@ -1252,10 +1252,32 @@ public class AuthController {
         return result;
     }
 
+    private static volatile com.checkba.service.ai.ServerAiRegion staticServerAiRegion;
+
+    /** 所有控制器都从 {@link #getUserIdFromSession} 认人，所以「这个人从哪个国家来」也只在那里记（dev-board#2990）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setServerAiRegion(com.checkba.service.ai.ServerAiRegion region) { staticServerAiRegion = region; }
+
     /**
      * 根据 sessionId 获取用户 ID（供其他 Controller 使用）
      */
     public static Long getUserIdFromSession(String sessionId) {
+        Long userId = resolveUserId(sessionId);
+        var region = staticServerAiRegion;
+        if (region != null) region.saw(userId);
+        return userId;
+    }
+
+    /**
+     * Call this only where the request itself is this person asking the AI, or opening the model list. Only that can make Claude
+     * available on our international server; every other request can only take it away (dev-board#2990).
+     */
+    public static void personAsks(Long userId) {
+        var region = staticServerAiRegion;
+        if (region != null) region.asked(userId);
+    }
+
+    private static Long resolveUserId(String sessionId) {
         // 设备令牌分支保持原样（团队服务器连接凭据，与本机登录解耦）
         if (sessionId != null
                 && sessionId.startsWith(com.checkba.service.DeviceTokenService.TOKEN_PREFIX)

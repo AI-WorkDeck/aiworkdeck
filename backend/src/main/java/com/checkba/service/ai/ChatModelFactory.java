@@ -808,10 +808,49 @@ public class ChatModelFactory {
 
     /** Explicit account-billed server work must never inherit the server's BYOK/local default. */
     public PlatformChatModel getPlatformChatModel(java.time.Duration timeout, Integer maxOutputTokens) {
-        return official(() -> platformChatModel(timeout, maxOutputTokens));
+        return official(() -> platformChatModel(timeout, maxOutputTokens, null));
     }
 
-    private PlatformChatModel platformChatModel(java.time.Duration timeout, Integer maxOutputTokens) {
+    /** Output tokens Claude may think with on top of the answer itself: it always thinks, and thinking counts as output. */
+    static final int ANSWER_THINKING_TOKENS = 4096;
+
+    /**
+     * Account-billed server work whose text a person asked for and reads (chat-app replies, client assistant, mobile assistant):
+     * the main answer model where this person may use it, otherwise exactly {@link #getPlatformChatModel} (dev-board#2990).
+     * When the main model fails or answers nothing, the old default answers once in the time that is left;
+     * {@link PlatformChatModel#modelId()} names the one that really answered.
+     *
+     * @param unanswered told the model and its tokens when the main model used some but answered nothing, before the second one is asked
+     */
+    public PlatformChatModel getPlatformAnswerModel(java.time.Duration timeout, int maxOutputTokens,
+                                                    java.util.function.BiConsumer<String, dev.langchain4j.model.output.TokenUsage> unanswered) {
+        return official(() -> {
+            long started = System.nanoTime();
+            requirePlatformAccount(timeout);
+            String main = mainAnswerModel();
+            if (main == null || !AiRegionPolicy.isClosedWeight(main)) return platformChatModel(remainingTimeout(timeout, started), maxOutputTokens, null);
+            PlatformChatModel first = platformChatModel(remainingTimeout(timeout, started), maxOutputTokens + ANSWER_THINKING_TOKENS, main);
+            Long userId = PlatformAiUserScope.current();
+            boolean exempt = ConsentExemption.active();
+            var model = new AnswerWithFallback(first, () -> {
+                java.util.function.Supplier<PlatformChatModel> usual = () -> official(() -> {
+                    String other = openWeightDefault(); // first: looking it up takes time too
+                    if (AiRegionPolicy.isClosedWeight(other)) return null;
+                    return platformChatModel(remainingTimeout(timeout, started), maxOutputTokens, other);
+                });
+                return PlatformAiUserScope.call(userId, () -> exempt ? ConsentExemption.call(usual) : usual.get());
+            }, () -> timeout.minusNanos(System.nanoTime() - started), unanswered);
+            return new PlatformChatModel(model, model::answeredBy);
+        });
+    }
+
+    /** The default of this server, or the built-in one when an administrator chose the closed-weight model that just failed. */
+    private String openWeightDefault() {
+        String usual = resolvePlatformModel("default", true);
+        return AiRegionPolicy.isClosedWeight(usual) ? intlDefaultModel() : usual;
+    }
+
+    private void requirePlatformAccount(java.time.Duration timeout) {
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
             throw new IllegalArgumentException("Platform request deadline expired");
         }
@@ -823,8 +862,13 @@ public class ChatModelFactory {
                             "本次沟通助手未连接可用的平台账户，请连接 [[brand]] 账户后重试",
                             "No usable platform account is linked to this assistant session. Connect your [[brand]] account and try again."));
         }
+    }
+
+    /** @param chosen the model to use, null for the default of this server */
+    private PlatformChatModel platformChatModel(java.time.Duration timeout, Integer maxOutputTokens, String chosen) {
+        requirePlatformAccount(timeout);
         long started = System.nanoTime();
-        String modelId = resolvePlatformModel("default", true);
+        String modelId = chosen != null ? chosen : resolvePlatformModel("default", true);
         PlatformAiKeyService.Resolved connection = platformConnection(modelId); // Per-user credits, identity and usage baseline; failure is terminal.
         ChatLanguageModel routed = privacyRoutedChatModel(connection.apiKey(), platformBaseUrl(connection), modelId,
                 remainingTimeout(timeout, started), maxOutputTokens, connection.bailian(), true);
@@ -897,7 +941,11 @@ public class ChatModelFactory {
         return bailian && AllowedModels.QWEN_3_7_FLASH.getModelId().equals(modelId) ? "qwen3.8-flash" : modelId;
     }
 
-    public record PlatformChatModel(ChatLanguageModel model, String modelId) {}
+    /** @param answeredBy the model that answered; before {@code generate} the one that will be asked first */
+    public record PlatformChatModel(ChatLanguageModel model, java.util.function.Supplier<String> answeredBy) {
+        public PlatformChatModel(ChatLanguageModel model, String modelId) { this(model, () -> modelId); }
+        public String modelId() { return answeredBy.get(); }
+    }
 
     /** 不属于会话的看图调用被拒时给用户的话：这类调用跟随设置里的默认模型，所以让用户去换它（20 语种）。 */
     public static String zeroRetentionDefaultNoVisionNotice() {
@@ -1594,8 +1642,9 @@ public class ChatModelFactory {
         Runnable gate = consentGate(modelId);
         if (!AiRegionPolicy.isClosedWeight(modelId) || platformAiChannel != null && platformAiChannel.isBailian()) return gate;
         Long userId = PlatformAiUserScope.current();
+        Long asker = PlatformAiUserScope.asker();
         return () -> {
-            if (!PlatformAiUserScope.call(userId, () -> regionPolicy().allowsPlatform(modelId))) throw new RegionNotAllowedException(modelId);
+            if (!PlatformAiUserScope.callAskedBy(asker, () -> PlatformAiUserScope.call(userId, () -> regionPolicy().allowsPlatform(modelId)))) throw new RegionNotAllowedException(modelId);
             if (gate != null) gate.run();
         };
     }

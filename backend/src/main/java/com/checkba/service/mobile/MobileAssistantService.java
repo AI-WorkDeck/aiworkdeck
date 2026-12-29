@@ -406,7 +406,8 @@ public class MobileAssistantService {
         for(int round=0;round<5;round++) {
             requireRevision(user,revision);requireAttempt(turn);
             for(var reference:refs.values()) requireReference(user,reference);
-            var model=com.checkba.service.ai.ConsentExemption.call(() -> models.getPlatformChatModel(Duration.ofSeconds(45),3000));
+            var model=com.checkba.service.ai.ConsentExemption.call(() -> models.getPlatformAnswerModel(Duration.ofSeconds(45),3000,
+                    (name,spent) -> usage.recordPlatformUsage(null,user,name,spent,turn.getConversationId())));
             var response=round==4 ? model.model().generate(history) : model.model().generate(history,specs);
             if(response.tokenUsage()!=null) usage.recordPlatformUsage(null,user,model.modelId(),response.tokenUsage(),turn.getConversationId());
             var message=response.content();

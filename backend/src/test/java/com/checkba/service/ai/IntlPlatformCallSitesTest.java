@@ -136,6 +136,7 @@ class IntlPlatformCallSitesTest {
         all.put("background with a deadline", new Site(V4_PRO, () -> factory.getChatModel(V4_PRO, LIMIT).generate("x")));
         all.put("helper", new Site(intl.getHelperModel(), () -> factory.getAuxChatModel().generate("x")));
         all.put("account-billed", new Site(null, () -> factory.getPlatformChatModel(LIMIT, 500).model().generate("x")));
+        all.put("account-billed answer", new Site(null, () -> factory.getPlatformAnswerModel(LIMIT, 500, (m, u) -> { }).model().generate("x")));
         all.put("capture, text", new Site(intl.getHelperModel(), () -> factory.getPlatformAuxChatModel(LIMIT, 500, false).model().generate("x")));
         all.put("capture, photos", new Site(KIMI, () -> factory.getPlatformAuxChatModel(LIMIT, 500, true).model().generate("x")));
         all.put("writing", new Site(null, () -> stream(factory.getWritingModel(LIMIT))));

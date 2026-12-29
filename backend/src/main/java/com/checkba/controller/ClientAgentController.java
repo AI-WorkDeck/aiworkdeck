@@ -101,7 +101,9 @@ public class ClientAgentController {
                                                    @RequestHeader(value = "X-Session-Id", required = false) String session) {
         Object text = body == null ? null : body.get("text");
         Object key = body == null ? null : body.get("clientMessageId");
-        return ok(service.ask(user(session), text instanceof String s ? s : null, key instanceof String k ? k : null));
+        Long userId = user(session);
+        AuthController.personAsks(userId);
+        return ok(service.ask(userId, text instanceof String s ? s : null, key instanceof String k ? k : null));
     }
 
     @PostMapping("/api/client-agent/portal/escalate")
