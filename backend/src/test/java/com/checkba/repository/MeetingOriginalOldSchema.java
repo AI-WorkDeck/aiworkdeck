@@ -12,7 +12,10 @@ import java.util.Map;
  * seed synthetic data, close the database, then let the new JPA application upgrade it. */
 final class MeetingOriginalOldSchema {
     private static final java.util.Set<String> NEW_TABLES = java.util.Set.of(
-            "com.checkba.model.entity.MeetingTranscriptOriginal", "com.checkba.model.entity.MeetingTranscriptAttempt");
+            "com.checkba.model.entity.MeetingTranscriptOriginal",
+            "com.checkba.model.entity.MeetingTranscriptAttempt",
+            "com.checkba.model.entity.ProjectTranscriptVocabulary",
+            "com.checkba.model.entity.ProjectTranscriptConsent");
     static void create(String url, String driver, String dialect, String user) throws Exception {
         var registry = new StandardServiceRegistryBuilder().applySettings(Map.of(
                 "hibernate.connection.url", url, "hibernate.connection.driver_class", driver,

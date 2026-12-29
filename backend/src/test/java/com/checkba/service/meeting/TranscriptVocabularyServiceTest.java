@@ -129,4 +129,71 @@ class TranscriptVocabularyServiceTest {
         when(projects.lockForImWrite(10L)).thenReturn(Optional.empty());
         assertThrows(IllegalArgumentException.class, () -> service.addManual(20L, 10L, "After Delete", true));
     }
+
+    boolean used(String text) {
+        return service.preview(20L, 10L).terms().stream().anyMatch(t -> t.text().equals(text) && !t.excluded());
+    }
+
+    @Test void sameNameCanBeSelectedAgainAfterItsMaterialChanged() throws Exception {
+        var old = service.addFromMaterial(20L, 10L, 30L, "林青");
+        when(texts.extractTextWithoutOcr(file)).thenReturn("One unrelated edit. Counsel: 林青");
+        assertFalse(used("林青"));
+        var renewed = service.addFromMaterial(20L, 10L, 30L, "林青");
+        assertNotEquals(old.sourceVersion(), renewed.sourceVersion()); assertTrue(used("林青"));
+        service.exclude(20L, 10L, renewed.id(), true);
+        when(texts.extractTextWithoutOcr(file)).thenReturn("A second edit. Counsel: 林青");
+        assertTrue(service.addFromMaterial(20L, 10L, 30L, "林青").excluded());
+        assertFalse(used("林青"));
+    }
+
+    @Test void unavailableTermsDoNotFillTheListAndReturnWithTheirSource() throws Exception {
+        String names = java.util.stream.IntStream.range(0, 100).mapToObj(i -> "Name" + (char) ('a' + i / 26) + (char) ('a' + i % 26))
+                .collect(java.util.stream.Collectors.joining(" "));
+        when(texts.extractTextWithoutOcr(file)).thenReturn(names);
+        for (String each : names.split(" ")) service.addFromMaterial(20L, 10L, 30L, each);
+        assertThrows(IllegalArgumentException.class, () -> service.addManual(20L, 10L, "Fresh Name", true));
+        when(access.aiRefusal(file)).thenReturn("blocked");
+        service.addManual(20L, 10L, "Fresh Name", true);
+        assertTrue(used("Fresh Name")); assertFalse(used("Nameaa"));
+        when(access.aiRefusal(file)).thenReturn(null);
+        assertTrue(used("Nameaa"));
+    }
+
+    @Test void unavailableTermsAreBoundedButExclusionsStay() throws Exception {
+        String names = java.util.stream.IntStream.range(0, 100).mapToObj(i -> "Name" + (char) ('a' + i / 26) + (char) ('a' + i % 26))
+                .collect(java.util.stream.Collectors.joining(" "));
+        for (int round = 0; round < 6; round++) {
+            String suffix = "R" + (char) ('a' + round);
+            when(texts.extractTextWithoutOcr(file)).thenReturn(names.replace(" ", suffix + " ") + suffix);
+            for (String each : names.split(" ")) {
+                var term = service.addFromMaterial(20L, 10L, 30L, each + suffix);
+                if (round == 0 && each.equals("Nameaa")) service.exclude(20L, 10L, term.id(), true);
+            }
+        }
+        String json = stored.get(10L).getTermsJson();
+        assertEquals(TranscriptVocabularyService.MAX_STORED, new ObjectMapper().readTree(json).size());
+        assertTrue(json.contains("NameaaRa")); assertFalse(json.contains("NameabRa"));
+    }
+
+    @Test void excludedCompanyNameStaysExcludedWhateverHappensToItsMaterial() throws Exception {
+        var term = service.addFromMaterial(20L, 10L, 30L, "Example Limited");
+        service.exclude(20L, 10L, term.id(), true);
+        when(texts.extractTextWithoutOcr(file)).thenReturn("Changed. Example Limited");
+        var company = service.preview(20L, 10L).terms().get(0);
+        assertEquals(TranscriptVocabularyService.Source.LISTED_COMPANY, company.source()); assertTrue(company.excluded());
+        assertTrue(service.addManual(20L, 10L, "Example Limited", true).excluded());
+        assertFalse(used("Example Limited"));
+        project.setListedCompanyName(""); project.setTargetCompanyName("Example Limited");
+        assertFalse(used("Example Limited"));
+        // Only the lawyer's own choice brings it back.
+        service.exclude(20L, 10L, service.preview(20L, 10L).terms().get(0).id(), false);
+        assertTrue(used("Example Limited")); assertEquals(1, service.preview(20L, 10L).terms().size());
+    }
+
+    @Test void removedNameDoesNotReturnAsTheCompanyName() throws Exception {
+        var term = service.addFromMaterial(20L, 10L, 30L, "Example Limited");
+        service.remove(20L, 10L, term.id());
+        assertFalse(used("Example Limited"));
+        assertTrue(service.preview(20L, 10L).terms().get(0).excluded());
+    }
 }
