@@ -248,7 +248,7 @@ public class ClientAgentBudget {
                 tx.executeWithoutResult(s -> {
                     ClientAgentSpend row = spends.lock(projectId, clientUserId, month).orElse(null);
                     long change = settle(first, firstCost) + (second == null ? 0 : settle(second, secondCost));
-                    if (row == null) return; // the case was deleted meanwhile
+                    if (row == null) return;
                     row.setUsedMicros(Math.max(0, row.getUsedMicros() + change));
                     recompute(row, limit(agentId));
                 });

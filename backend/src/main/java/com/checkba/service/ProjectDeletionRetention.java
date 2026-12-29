@@ -19,6 +19,9 @@ public final class ProjectDeletionRetention {
     public static final Map<String, String> KEPT = Map.ofEntries(
             // 钱
             Map.entry("TokenUsage.projectId", "AI 花费记录，对账和按人统计要用；只有用量和金额，没有内容"),
+            Map.entry("ClientAgentSpend.projectId", "问答助手每位客户每月花了多少：核对花费要用，删案卷也不该把客户当月已用的金额清零；只有编号、月份、金额和提醒时间"),
+            Map.entry("ClientAgentHold.projectId", "上面那笔金额逐次调用的依据，没结清的由 ClientAgentBudget.tidy 照常结清或退回；只有编号、模型、时间和金额"),
+            Map.entry("ExtractionRun.projectId", "数据抽取的花费记录，核对花费要用；问题、范围、说明和报错在删案卷时清空，只留编号、时间、数量和金额。没有项目编号的 ExtractionRunUsage（运行与 TokenUsage 的编号对应）跟着它留"),
             Map.entry("LawFirmBill.projectId", "律所账单，财务凭据"),
             Map.entry("LawFirmInvoice.projectId", "发票申请，财务凭据"),
             Map.entry("LawFirmTimeEntry.projectId", "计费工时，账单的依据"),

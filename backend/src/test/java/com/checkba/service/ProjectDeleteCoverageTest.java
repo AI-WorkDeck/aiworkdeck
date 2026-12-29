@@ -190,11 +190,14 @@ class ProjectDeleteCoverageTest {
         assertEquals(before, sums(user, (String) id(run)));
     }
 
+    @SuppressWarnings("unchecked")
     private List<Object> sums(Long user, String run) {
         Map<String, Object> page = org.springframework.test.util.ReflectionTestUtils.invokeMethod(accountController, "localUsage", user);
         Map<String, Object> day = teamUsage.rollupFor(LocalDate.now(), user);
         return List.of(extractionCosts.settledCents(run, new com.checkba.service.ai.extraction.ExtractionCostService.Rate("byok", "USD", 1.0), LocalDateTime.now()),
-                page.get("records"), page.get("estimatedCostUsd"), page.get("totalTokens"), ((List<?>) page.get("recent")).size(), day.get("tokens"), day.get("projects"));
+                page.get("records"), page.get("estimatedCostUsd"), page.get("totalTokens"), ((List<?>) page.get("recent")).size(), day.get("tokens"),
+                // 案卷名随案卷删掉，日报里只剩编号和数
+                ((List<?>) day.get("projects")).stream().map(p -> { var row = new TreeMap<>((Map<String, Object>) p); row.remove("label"); return row; }).toList());
     }
 
     /** 每个文字列都填上的一行。 */

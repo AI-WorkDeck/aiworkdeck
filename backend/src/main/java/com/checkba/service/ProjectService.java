@@ -105,10 +105,10 @@ public class ProjectService {
             "ProjectMemory", "ProjectInvitation", "ProjectRemote", "ProjectTask",
             "ProjectAiMessage", "EvidenceLink", "WorkSession",
             "ContractReviewRun", "ContractReviewStandard", "DdSubmission", "DdNotification", "DdAiJob", "DdMaterialMirror", "DdRequest",
-            // The client assistant, in the order its own code locks these rows: the amounts first, the assistant last.
-            "ClientAgentSpend", "ClientAgentHold", "ClientAgentMessage", "ClientAgentEscalation", "ClientAgent",
+            // The client assistant, the row its own code locks last at the end. What it cost stays (ProjectDeletionRetention).
+            "ClientAgentMessage", "ClientAgentEscalation", "ClientAgent",
             // dev-board#3020: the work done in the case.
-            "DocFileLink", "DocInsightFinding", "DocInsightEntity", "DocInsightRun", "ExtractionCell", "ExtractionRun",
+            "DocFileLink", "DocInsightFinding", "DocInsightEntity", "DocInsightRun", "ExtractionCell",
             "PluginDoc", "PluginAgentSession", "PluginJob", "TabularBatchSnapshot", "TabularCellComment",
             "TabularRowAssignment", "TabularTableShare", "TabularTemplate", "Tag", "ShareholderMeetingCheck",
             "AssistantAssignmentRun", "AssistantAssignment", "UserAssistantMatter", "ImageAssetGeneration",
@@ -499,7 +499,6 @@ public class ProjectService {
             "FileTag e where e" + IN_FILES + " or e.tagId in (select t.id from Tag t where t.projectId = :pid)",
             "ExtractionFile e where e" + IN_EXTRACTIONS,
             "ExtractionRunColumn e where e" + IN_EXTRACTIONS,
-            "ExtractionRunUsage e where e" + IN_EXTRACTIONS,
             "PluginDocEntry e where e.docId in (select d.id from PluginDoc d where d.projectId = :pid)",
             "AssistantAssignmentSeenFile e where e.assignmentId in (select a.id from AssistantAssignment a where a.projectId = :pid)",
             // 律师改成「对我所有案件生效」的那几条属于本人，留着
@@ -667,6 +666,7 @@ public class ProjectService {
         for (String rows : PROJECT_CONTENT) {
             entityManager.createQuery("delete from " + rows).setParameter("pid", id).executeUpdate();
         }
+        entityManager.createQuery(CLOSE_EXTRACTION_RUNS).setParameter("pid", id).setParameter("now", LocalDateTime.now()).executeUpdate();
         // client_agent_doc（dev-board#3020）只存助手编号，趁 client_agent 还在先删。
         entityManager.createQuery("delete from ClientAgentDoc d where d.agentId in (select a.id from ClientAgent a where a.projectId = :pid)")
                 .setParameter("pid", id).executeUpdate();
