@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "Update verfügbar",
   officeNotDetected: "Microsoft Office (Word, Excel oder PowerPoint) wurde nicht erkannt. Sie können es später installieren oder das Add-in jetzt schon einrichten.",
   macPermissionNote: "macOS hat das Hinzufügen des Add-ins zu {apps} nicht erlaubt. Öffnen Sie Systemeinstellungen → Datenschutz & Sicherheit, erlauben Sie [[brand]] den Zugriff auf diese Office-Apps und klicken Sie hier auf Erneut versuchen.",
+  macUninstallPermissionNote: "macOS hat das Entfernen des Add-ins aus {apps} nicht erlaubt. Öffnen Sie Systemeinstellungen → Datenschutz & Sicherheit, erlauben Sie [[brand]] den Zugriff auf diese Office-Apps und klicken Sie hier auf Erneut versuchen.",
   openSystemSettingsBtn: "Systemeinstellungen öffnen",
   manualSetupBtn: "Manuell hinzufügen",
   manualSetupHint: "Zielordner und Add-in-Datei wurden im Finder geöffnet. Ziehen Sie die Datei in jeden geöffneten Ordner und starten Sie die Office-Apps neu.",

@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "업데이트 있음",
   officeNotDetected: "Microsoft Office(Word, Excel 또는 PowerPoint)가 감지되지 않았습니다. 나중에 설치하거나 지금 미리 준비해 둘 수 있습니다.",
   macPermissionNote: "macOS에서 {apps}에 추가 기능을 넣는 것을 허용하지 않았습니다. 시스템 설정 → 개인정보 보호 및 보안에서 [[brand]]의 해당 Office 앱 접근을 허용한 뒤 여기로 돌아와 다시 시도를 누르세요.",
+  macUninstallPermissionNote: "macOS에서 {apps}의 추가 기능을 제거하는 것을 허용하지 않았습니다. 시스템 설정 → 개인정보 보호 및 보안에서 [[brand]]의 해당 Office 앱 접근을 허용한 뒤 여기로 돌아와 다시 시도를 누르세요.",
   openSystemSettingsBtn: "시스템 설정 열기",
   manualSetupBtn: "직접 추가",
   manualSetupHint: "Finder에서 대상 폴더와 추가 기능 파일을 열었습니다. 파일을 각 열린 폴더로 끌어다 놓은 뒤 해당 Office 앱을 다시 시작하세요.",

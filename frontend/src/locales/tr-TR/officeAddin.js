@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "Güncelleme var",
   officeNotDetected: "Microsoft Office (Word, Excel veya PowerPoint) algılanmadı. Daha sonra yükleyebilir veya eklentiyi şimdiden hazırlayabilirsiniz.",
   macPermissionNote: "macOS, {apps} uygulamalarına eklenti eklenmesine izin vermedi. Sistem Ayarları → Gizlilik ve Güvenlik bölümünü açın, [[brand:gen]] ilgili Office uygulamalarına erişmesine izin verin ve buraya dönüp Yeniden Dene düğmesine tıklayın.",
+  macUninstallPermissionNote: "macOS, {apps} uygulamalarından eklenti kaldırılmasına izin vermedi. Sistem Ayarları → Gizlilik ve Güvenlik bölümünü açın, [[brand:gen]] ilgili Office uygulamalarına erişmesine izin verin ve buraya dönüp Yeniden Dene düğmesine tıklayın.",
   openSystemSettingsBtn: "Sistem Ayarlarını Aç",
   manualSetupBtn: "Elle ekle",
   manualSetupHint: "Hedef klasörler ve eklenti dosyası Finder’da açıldı. Dosyayı açık klasörlerin her birine sürükleyin ve ilgili Office uygulamalarını yeniden başlatın.",

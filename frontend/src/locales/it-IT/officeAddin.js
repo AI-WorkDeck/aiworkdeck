@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "Aggiornamento disponibile",
   officeNotDetected: "Microsoft Office (Word, Excel o PowerPoint) non è stato rilevato. Puoi installarlo più tardi o preparare il componente aggiuntivo adesso.",
   macPermissionNote: "macOS non ha consentito di aggiungere il componente aggiuntivo a {apps}. Apri Impostazioni di Sistema → Privacy e sicurezza, consenti a [[brand]] di accedere a quelle app di Office, poi torna qui e fai clic su Riprova.",
+  macUninstallPermissionNote: "macOS non ha consentito di rimuovere il componente aggiuntivo da {apps}. Apri Impostazioni di Sistema → Privacy e sicurezza, consenti a [[brand]] di accedere a quelle app di Office, poi torna qui e fai clic su Riprova.",
   openSystemSettingsBtn: "Apri Impostazioni di Sistema",
   manualSetupBtn: "Aggiungi manualmente",
   manualSetupHint: "Le cartelle di destinazione e il file del componente aggiuntivo sono aperti nel Finder. Trascina il file in ogni cartella aperta e riavvia le app di Office.",

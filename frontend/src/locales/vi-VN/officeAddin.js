@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "Có bản cập nhật",
   officeNotDetected: "Không phát hiện thấy Microsoft Office (Word, Excel hoặc PowerPoint). Bạn có thể cài sau hoặc thiết lập sẵn tiện ích ngay bây giờ.",
   macPermissionNote: "macOS không cho phép thêm tiện ích vào {apps}. Hãy mở Cài đặt Hệ thống → Quyền riêng tư & Bảo mật, cho phép [[brand]] truy cập các ứng dụng Office đó, rồi quay lại đây bấm Thử lại.",
+  macUninstallPermissionNote: "macOS không cho phép gỡ bỏ tiện ích khỏi {apps}. Hãy mở Cài đặt Hệ thống → Quyền riêng tư & Bảo mật, cho phép [[brand]] truy cập các ứng dụng Office đó, rồi quay lại đây bấm Thử lại.",
   openSystemSettingsBtn: "Mở Cài đặt Hệ thống",
   manualSetupBtn: "Thêm thủ công",
   manualSetupHint: "Các thư mục đích và tệp tiện ích đã được mở trong Finder. Kéo tệp vào từng thư mục đang mở rồi khởi động lại các ứng dụng Office đó.",

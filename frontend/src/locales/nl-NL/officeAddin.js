@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "Update beschikbaar",
   officeNotDetected: "Microsoft Office (Word, Excel of PowerPoint) is niet gevonden. U kunt dit later installeren of de invoegtoepassing nu alvast klaarzetten.",
   macPermissionNote: "macOS stond niet toe de invoegtoepassing toe te voegen aan {apps}. Open Systeeminstellingen → Privacy en beveiliging, geef [[brand]] toegang tot die Office-apps en klik hier op Opnieuw proberen.",
+  macUninstallPermissionNote: "macOS stond niet toe de invoegtoepassing te verwijderen uit {apps}. Open Systeeminstellingen → Privacy en beveiliging, geef [[brand]] toegang tot die Office-apps en klik hier op Opnieuw proberen.",
   openSystemSettingsBtn: "Systeeminstellingen openen",
   manualSetupBtn: "Handmatig toevoegen",
   manualSetupHint: "De doelmappen en het bestand zijn geopend in Finder. Sleep het bestand naar elke geopende map en herstart die Office-apps.",

@@ -51,28 +51,23 @@ function encodeUtf16LeBom(text) {
   return Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')])
 }
 
-/** Build an in-memory Windows reg.exe stub supporting query, add, delete, and UTF-16LE BOM export. */
-function createFakeWinReg(regStore, { denyExport = false } = {}) {
+/** Build an in-memory Windows reg.exe stub supporting query, add (key-only or value), delete, and UTF-16LE BOM export. */
+function createFakeWinReg(regStore, { denyExport = false, denyAdd = false, missingKeyStderr = null } = {}) {
   const log = []
+  const missingMsg = missingKeyStderr || 'ERROR: The system was unable to find the specified registry key or value.'
   const runReg = async (args) => {
     log.push(args)
     const [cmd, key] = args
     if (cmd === 'query') {
       const bucket = regStore.get(key)
       if (!bucket) {
-        throw Object.assign(
-          new Error('ERROR: The system was unable to find the specified registry key or value.'),
-          { code: 1, stderr: 'ERROR: The system was unable to find the specified registry key or value.' }
-        )
+        throw Object.assign(new Error(missingMsg), { code: 1, stderr: missingMsg })
       }
       const vIdx = args.indexOf('/v')
       if (vIdx >= 0) {
         const name = args[vIdx + 1]
         if (!bucket.has(name)) {
-          throw Object.assign(
-            new Error('ERROR: The system was unable to find the specified registry key or value.'),
-            { code: 1, stderr: 'ERROR: The system was unable to find the specified registry key or value.' }
-          )
+          throw Object.assign(new Error(missingMsg), { code: 1, stderr: missingMsg })
         }
         const entry = bucket.get(name)
         return { stdout: `\n${key}\n    ${name}    ${entry.type}    ${entry.value}\n`, stderr: '' }
@@ -93,10 +88,7 @@ function createFakeWinReg(regStore, { denyExport = false } = {}) {
       const outFile = args[2]
       const bucket = regStore.get(key)
       if (!bucket) {
-        throw Object.assign(
-          new Error('ERROR: The system was unable to find the specified registry key or value.'),
-          { code: 1, stderr: 'ERROR: The system was unable to find the specified registry key or value.' }
-        )
+        throw Object.assign(new Error(missingMsg), { code: 1, stderr: missingMsg })
       }
       const fullHeader = key.replace(/^HKCU\\/i, 'HKEY_CURRENT_USER\\').replace(/^HKLM\\/i, 'HKEY_LOCAL_MACHINE\\')
       const lines = ['Windows Registry Editor Version 5.00', '', `[${fullHeader}]`]
@@ -108,11 +100,20 @@ function createFakeWinReg(regStore, { denyExport = false } = {}) {
       return { stdout: 'The operation completed successfully.\n', stderr: '' }
     }
     if (cmd === 'add') {
-      const name = args[args.indexOf('/v') + 1]
-      const type = args[args.indexOf('/t') + 1]
-      const value = args[args.indexOf('/d') + 1]
+      if (denyAdd) {
+        throw Object.assign(
+          new Error('ERROR: Access is denied.'),
+          { code: 1, stderr: 'ERROR: Access is denied.' }
+        )
+      }
       if (!regStore.has(key)) regStore.set(key, new Map())
-      regStore.get(key).set(name, { type, value })
+      const vIdx = args.indexOf('/v')
+      if (vIdx >= 0) {
+        const name = args[vIdx + 1]
+        const type = args[args.indexOf('/t') + 1]
+        const value = args[args.indexOf('/d') + 1]
+        regStore.get(key).set(name, { type, value })
+      }
       return { stdout: 'The operation completed successfully.\n', stderr: '' }
     }
     if (cmd === 'delete') {
@@ -330,9 +331,16 @@ test('macOS install, ownership guard (finding D), legacy wef/manifest.xml cleanu
   const otherAddin = path.join(wordWef, 'other-vendor-manifest.xml')
   fs.writeFileSync(otherAddin, '<OfficeApp><Id>11111111-2222-4333-8444-555555555555</Id></OfficeApp>')
 
-  // Minor 1: legacy manual wef/manifest.xml with OUR <Id> (intl) in Word, and a FOREIGN manifest.xml in Excel
+  // Minor 1: legacy manual wef/manifest.xml with OUR <Id> (intl brand site) in Word,
+  // Minor 2: dev wef/manifest.xml with OUR <Id> pointing to localhost in PowerPoint (must be preserved!),
+  // and a FOREIGN manifest.xml in Excel.
   const wordLegacyOurs = path.join(wordWef, 'manifest.xml')
   fs.copyFileSync(path.join(outDir, 'manifest-intl.xml'), wordLegacyOurs)
+  const pptWef = path.join(pptDocs, 'wef')
+  fs.mkdirSync(pptWef, { recursive: true })
+  const pptLocalhostDev = path.join(pptWef, 'manifest.xml')
+  const localhostXml = `<OfficeApp><Id>${brand.ids.office.addinId}</Id><SourceLocation DefaultValue="https://localhost:3000/taskpane.html"/></OfficeApp>`
+  fs.writeFileSync(pptLocalhostDev, localhostXml)
   const excelLegacyForeign = path.join(excelWef, 'manifest.xml')
   const foreignXml = '<OfficeApp><Id>11111111-2222-4333-8444-555555555555</Id><DisplayName DefaultValue="Other"/></OfficeApp>'
   fs.writeFileSync(excelLegacyForeign, foreignXml)
@@ -358,7 +366,8 @@ test('macOS install, ownership guard (finding D), legacy wef/manifest.xml cleanu
     },
   })
 
-  // Install: Word & PowerPoint succeed; Word's legacy manifest.xml (our ID) is removed; Excel conflict is preserved
+  // Install: Word & PowerPoint succeed; Word's brand-site legacy manifest.xml is removed;
+  // PowerPoint's localhost dev manifest.xml & Excel's foreign files are preserved.
   const inst = await svc.install()
   assert.equal(inst.ok, false)
   assert.equal(inst.code, 'FOREIGN_FILE_CONFLICT')
@@ -366,14 +375,19 @@ test('macOS install, ownership guard (finding D), legacy wef/manifest.xml cleanu
   assert.equal(inst.hosts.find((h) => h.id === 'excel').status, 'conflict')
   assert.equal(inst.hosts.find((h) => h.id === 'powerpoint').status, 'installed')
   assert.equal(fs.readFileSync(excelConflict, 'utf8'), foreignXml, 'foreign same-name file must NOT be overwritten')
-  assert.equal(fs.existsSync(wordLegacyOurs), false, 'legacy manifest.xml with our ID must be removed on install')
+  assert.equal(fs.existsSync(wordLegacyOurs), false, 'brand-site legacy manifest.xml with our ID must be removed on install')
+  assert.equal(fs.readFileSync(pptLocalhostDev, 'utf8'), localhostXml, 'localhost dev manifest.xml must stay untouched on install (r2 minor 2)')
   assert.equal(fs.readFileSync(excelLegacyForeign, 'utf8'), foreignXml, 'foreign manifest.xml must stay untouched')
 
-  // Uninstall: Word & PowerPoint removed; Excel foreign same-name file preserved & reported as conflict
+  // Uninstall (minor 1 uninstall side + r2 minor 2): re-seed brand-site legacy manifest.xml in Word,
+  // keep localhost dev manifest.xml in PowerPoint and foreign manifest.xml in Excel.
+  fs.copyFileSync(path.join(outDir, 'manifest-cn.xml'), wordLegacyOurs)
   const uninst = await svc.uninstall()
   assert.equal(uninst.ok, false)
   assert.equal(uninst.code, 'FOREIGN_FILE_CONFLICT')
   assert.equal(fs.existsSync(path.join(wordWef, 'acmedesk-manifest.xml')), false)
+  assert.equal(fs.existsSync(wordLegacyOurs), false, 'brand-site legacy manifest.xml with our ID must be removed on uninstall (minor 1 uninstall side)')
+  assert.equal(fs.readFileSync(pptLocalhostDev, 'utf8'), localhostXml, 'localhost dev manifest.xml must stay untouched on uninstall (r2 minor 2)')
   assert.equal(fs.existsSync(otherAddin), true, 'unrelated add-in file must stay untouched')
   assert.equal(fs.readFileSync(excelConflict, 'utf8'), foreignXml, 'foreign same-name file must NOT be deleted on uninstall')
   assert.equal(fs.readFileSync(excelLegacyForeign, 'utf8'), foreignXml, 'foreign manifest.xml must stay untouched')
@@ -572,4 +586,254 @@ test('registerOfficeAddinIpc enforces main-frame caller origin guard on all 5 IP
     await fn({ senderFrame: mainFrame }, {})
   }
   assert.equal(calls, 5)
+})
+
+test('Windows N1: first install succeeds when WEF\\Developer is absent with GBK mojibake or non-English errors; access denied & uninstall read failures write nothing', async (t) => {
+  const { tmpRoot, resourcesPath, brand } = await prepareForBrand(t, ACME_DIR)
+  const dataDir = path.join(tmpRoot, 'data')
+  const localAppData = path.join(tmpRoot, '王律师', 'AppData', 'Local')
+  fs.mkdirSync(dataDir, { recursive: true })
+  fs.mkdirSync(localAppData, { recursive: true })
+  fs.writeFileSync(path.join(dataDir, 'site.json'), JSON.stringify({ site: 'cn' }))
+
+  // Authentic GBK bytes of "错误: 系统找不到指定的注册表项或值。" decoded as UTF-8 -> mojibake
+  const gbkMojibake = Buffer.from([
+    0xb4, 0xed, 0xce, 0xf3, 0x3a, 0x20, 0xcf, 0xb5, 0xcd, 0xb3,
+    0xd5, 0xd2, 0xb2, 0xbb, 0xb5, 0xbd, 0xd6, 0xb8, 0xb6, 0xa8,
+    0xb5, 0xc4, 0xd7, 0xa2, 0xb2, 0xe1, 0xb1, 0xed, 0xcf, 0xee,
+  ]).toString('utf8')
+
+  const expectedManifest = path.join(localAppData, 'AcmeDesk', 'OfficeAddin', 'manifest.xml')
+
+  // 1. Fresh machine WITHOUT WEF\Developer + GBK mojibake stderr:
+  //    getStatus() does not create key; install() creates empty key via `reg add <key> /f` and succeeds!
+  const regStoreGbk = new Map([['HKCU\\Software\\Microsoft\\Office\\16.0', new Map()]])
+  const fakeGbk = createFakeWinReg(regStoreGbk, { missingKeyStderr: gbkMojibake })
+  const svcGbk = createOfficeAddinService({
+    platform: 'win32',
+    brand,
+    isPackaged: true,
+    resourcesPath,
+    dataDir,
+    env: { LOCALAPPDATA: localAppData },
+    runReg: fakeGbk.runReg,
+  })
+
+  const stBefore = await svcGbk.getStatus()
+  assert.equal(stBefore.installed, false)
+  assert.equal(regStoreGbk.has(WIN_WEF_DEV_KEY), false, 'getStatus must not create WEF\\Developer')
+
+  // Uninstall when WEF\Developer is missing (GBK mojibake): must fail, NOT create key, NOT claim uninstalled
+  fs.mkdirSync(path.dirname(expectedManifest), { recursive: true })
+  fs.writeFileSync(expectedManifest, '<OfficeApp/>')
+  const uninstMissing = await svcGbk.uninstall()
+  assert.equal(uninstMissing.ok, false)
+  assert.equal(uninstMissing.code, 'REGISTRY_READ_FAILED')
+  assert.equal(regStoreGbk.has(WIN_WEF_DEV_KEY), false, 'uninstall must NEVER create empty WEF\\Developer key')
+  assert.equal(fs.existsSync(expectedManifest), true, 'uninstall must not delete manifest when registry is unreadable')
+  fs.unlinkSync(expectedManifest)
+
+  // Install on fresh machine without WEF\Developer succeeds even though export on missing key returns GBK mojibake
+  const instGbk = await svcGbk.install()
+  assert.equal(instGbk.ok, true)
+  assert.equal(instGbk.status.installed, true)
+  assert.ok(fs.existsSync(expectedManifest))
+  assert.equal(regStoreGbk.get(WIN_WEF_DEV_KEY).get(brand.ids.office.addinId).value, expectedManifest)
+  // Verify `reg add <WEF\Developer> /f` (without /v) ran before export
+  assert.ok(
+    fakeGbk.log.some((a) => a[0] === 'add' && a[1] === WIN_WEF_DEV_KEY && a.includes('/f') && !a.includes('/v')),
+    'install must ensure WEF\\Developer exists via `reg add <key> /f`'
+  )
+
+  // 2. Italian Windows missing-key stderr on fresh machine also succeeds
+  const regStoreIt = new Map([['HKCU\\Software\\Microsoft\\Office\\16.0', new Map()]])
+  const fakeIt = createFakeWinReg(regStoreIt, {
+    missingKeyStderr: 'ERRORE: Impossibile trovare la chiave o il valore del Registro di sistema specificato.',
+  })
+  const localAppDataIt = path.join(tmpRoot, 'utente-it', 'AppData', 'Local')
+  fs.mkdirSync(localAppDataIt, { recursive: true })
+  const svcIt = createOfficeAddinService({
+    platform: 'win32',
+    brand,
+    isPackaged: true,
+    resourcesPath,
+    dataDir,
+    env: { LOCALAPPDATA: localAppDataIt },
+    runReg: fakeIt.runReg,
+  })
+  const instIt = await svcIt.install()
+  assert.equal(instIt.ok, true)
+  assert.equal(instIt.status.installed, true)
+
+  // 3. Real access denied on `reg add`: install fails and writes NOTHING (no manifest, no reg value)
+  const localAppDataDenied = path.join(tmpRoot, 'denied', 'AppData', 'Local')
+  fs.mkdirSync(localAppDataDenied, { recursive: true })
+  const manifestDenied = path.join(localAppDataDenied, 'AcmeDesk', 'OfficeAddin', 'manifest.xml')
+  const regStoreDenied = new Map([
+    ['HKCU\\Software\\Microsoft\\Office\\16.0', new Map()],
+    [WIN_WEF_DEV_KEY, new Map([['third-party-guid', { type: 'REG_SZ', value: 'C:\\Third\\manifest.xml' }]])],
+  ])
+  const svcAddDenied = createOfficeAddinService({
+    platform: 'win32',
+    brand,
+    isPackaged: true,
+    resourcesPath,
+    dataDir,
+    env: { LOCALAPPDATA: localAppDataDenied },
+    runReg: createFakeWinReg(regStoreDenied, { denyAdd: true }).runReg,
+  })
+  const resAddDenied = await svcAddDenied.install()
+  assert.equal(resAddDenied.ok, false)
+  assert.equal(fs.existsSync(manifestDenied), false, 'access denied on reg add must not write manifest.xml')
+  assert.equal(regStoreDenied.get(WIN_WEF_DEV_KEY).has(brand.ids.office.addinId), false)
+  assert.equal(regStoreDenied.get(WIN_WEF_DEV_KEY).get('third-party-guid').value, 'C:\\Third\\manifest.xml')
+
+  // 4. Minor 2 install side: `reg add <key> /f` succeeds, `reg export` fails -> install fails with REGISTRY_READ_FAILED
+  //    and writes NOTHING while preserving third-party registrations
+  const svcExportDenied = createOfficeAddinService({
+    platform: 'win32',
+    brand,
+    isPackaged: true,
+    resourcesPath,
+    dataDir,
+    env: { LOCALAPPDATA: localAppDataDenied },
+    runReg: createFakeWinReg(regStoreDenied, { denyExport: true }).runReg,
+  })
+  const resExportDenied = await svcExportDenied.install()
+  assert.equal(resExportDenied.ok, false)
+  assert.equal(resExportDenied.code, 'REGISTRY_READ_FAILED')
+  assert.equal(fs.existsSync(manifestDenied), false, 'install must not write manifest.xml when registry read fails')
+  assert.equal(regStoreDenied.get(WIN_WEF_DEV_KEY).has(brand.ids.office.addinId), false)
+  assert.equal(regStoreDenied.get(WIN_WEF_DEV_KEY).get('third-party-guid').value, 'C:\\Third\\manifest.xml')
+})
+
+test('macOS uninstall TCC denial records pendingAction=uninstall across restarts and retrying uninstall does not reinstall removed hosts (r2 minor 1)', async (t) => {
+  const { tmpRoot, resourcesPath, brand } = await prepareForBrand(t, ACME_DIR)
+  const dataDir = path.join(tmpRoot, 'data')
+  const homedir = path.join(tmpRoot, 'home')
+  fs.mkdirSync(dataDir, { recursive: true })
+  fs.writeFileSync(path.join(dataDir, 'site.json'), JSON.stringify({ site: 'cn' }))
+
+  const containerTouches = []
+  const makeSpyFs = (denyHosts = []) => new Proxy(fs, {
+    get(target, prop) {
+      const val = target[prop]
+      if (typeof val !== 'function') return val
+      return (...args) => {
+        const hit = args.find((a) => typeof a === 'string' && a.replace(/\\/g, '/').includes('Library/Containers'))
+        if (hit) {
+          const norm = hit.replace(/\\/g, '/')
+          containerTouches.push(`${String(prop)}:${norm}`)
+          if (denyHosts.some((d) => norm.includes(d))) {
+            const err = new Error('Operation not permitted')
+            err.code = 'EPERM'
+            throw err
+          }
+        }
+        return val.apply(target, args)
+      }
+    },
+  })
+
+  const mkSvc = (denyHosts = []) => createOfficeAddinService({
+    platform: 'darwin',
+    brand,
+    isPackaged: true,
+    resourcesPath,
+    dataDir,
+    homedir,
+    fs: makeSpyFs(denyHosts),
+  })
+
+  const wordFile = path.join(homedir, 'Library/Containers/com.microsoft.Word/Data/Documents/wef/acmedesk-manifest.xml')
+  const excelFile = path.join(homedir, 'Library/Containers/com.microsoft.Excel/Data/Documents/wef/acmedesk-manifest.xml')
+  const pptFile = path.join(homedir, 'Library/Containers/com.microsoft.Powerpoint/Data/Documents/wef/acmedesk-manifest.xml')
+
+  // Install all 3 first
+  assert.equal((await mkSvc().install()).ok, true)
+  assert.ok(fs.existsSync(wordFile) && fs.existsSync(excelFile) && fs.existsSync(pptFile))
+
+  // Case A: All 3 apps denied during uninstall -> pendingAction === 'uninstall', persists across restart with 0 reads
+  const allDenied = await mkSvc(['com.microsoft.Word', 'com.microsoft.Excel', 'com.microsoft.Powerpoint']).uninstall()
+  assert.equal(allDenied.ok, false)
+  assert.equal(allDenied.code, 'PERMISSION_DENIED')
+  assert.equal(allDenied.pendingAction, 'uninstall')
+  assert.equal(allDenied.status.permissionDenied, true)
+  assert.equal(allDenied.status.pendingAction, 'uninstall')
+
+  containerTouches.length = 0
+  const stAfterAllDenied = await mkSvc().getStatus()
+  assert.equal(stAfterAllDenied.permissionDenied, true)
+  assert.equal(stAfterAllDenied.pendingAction, 'uninstall')
+  assert.deepEqual(containerTouches, [], 'passive getStatus after uninstall denial must not probe ~/Library/Containers')
+
+  // Case B: Partial denial during uninstall (Word & PowerPoint removed, Excel denied)
+  const partialDenied = await mkSvc(['com.microsoft.Excel']).uninstall()
+  assert.equal(partialDenied.ok, false)
+  assert.equal(partialDenied.code, 'PERMISSION_DENIED')
+  assert.equal(partialDenied.status.pendingAction, 'uninstall')
+  assert.equal(partialDenied.status.hosts.find((h) => h.id === 'word').status, 'not-installed')
+  assert.equal(partialDenied.status.hosts.find((h) => h.id === 'excel').status, 'permission-denied')
+  assert.equal(partialDenied.status.hosts.find((h) => h.id === 'powerpoint').status, 'not-installed')
+  assert.equal(fs.existsSync(wordFile), false)
+  assert.equal(fs.existsSync(excelFile), true)
+  assert.equal(fs.existsSync(pptFile), false)
+
+  // Restart -> status still remembers pendingAction='uninstall' with 0 container touches
+  containerTouches.length = 0
+  const stRestartPartial = await mkSvc().getStatus()
+  assert.equal(stRestartPartial.permissionDenied, true)
+  assert.equal(stRestartPartial.pendingAction, 'uninstall')
+  assert.deepEqual(containerTouches, [])
+
+  // Grant Excel permission and retry uninstall -> removes Excel, leaves Word & PowerPoint uninstalled (never reinstalled!)
+  const retried = await mkSvc().uninstall()
+  assert.equal(retried.ok, true)
+  assert.equal(retried.status.installed, false)
+  assert.equal(retried.status.anyInstalled, false)
+  assert.equal(retried.status.permissionDenied, false)
+  assert.equal(retried.status.pendingAction, null)
+  assert.equal(fs.existsSync(wordFile), false)
+  assert.equal(fs.existsSync(excelFile), false)
+  assert.equal(fs.existsSync(pptFile), false)
+  assert.equal(fs.existsSync(path.join(dataDir, 'office-addin-state.json')), false)
+})
+
+test('desktop/main/main.js passes mainWindow.webContents.mainFrame caller-origin guard into registerOfficeAddinIpc (minor 9 wiring)', () => {
+  const mainSrc = fs.readFileSync(path.join(__dirname, '../main/main.js'), 'utf8')
+  const marker = 'registerOfficeAddinIpc('
+  const start = mainSrc.indexOf(marker)
+  assert.ok(start >= 0, 'main.js must call registerOfficeAddinIpc')
+
+  // Extract balanced top-level arguments of registerOfficeAddinIpc(...)
+  let depth = 0
+  let cur = ''
+  const args = []
+  for (let i = start + marker.length; i < mainSrc.length; i++) {
+    const ch = mainSrc[i]
+    if (ch === '(' || ch === '{' || ch === '[') {
+      depth += 1
+      cur += ch
+    } else if (ch === ')' || ch === '}' || ch === ']') {
+      if (depth === 0 && ch === ')') {
+        if (cur.trim()) args.push(cur.trim())
+        break
+      }
+      depth -= 1
+      cur += ch
+    } else if (ch === ',' && depth === 0) {
+      args.push(cur.trim())
+      cur = ''
+    } else {
+      cur += ch
+    }
+  }
+
+  assert.equal(args.length, 3, 'main.js must pass the 3rd caller-origin guard argument to registerOfficeAddinIpc')
+  const makeGuard = new Function('mainWindow', `return (${args[2]})`)
+  const mainFrame = { id: 'main-frame' }
+  const guardWithWin = makeGuard({ webContents: { mainFrame } })
+  assert.equal(guardWithWin({ senderFrame: mainFrame }), true)
+  assert.equal(guardWithWin({ senderFrame: { id: 'iframe' } }), false)
+  assert.equal(makeGuard(null)({ senderFrame: mainFrame }), false)
 })

@@ -144,6 +144,11 @@ function detectSiteFromXml(xml, brand) {
   return 'unknown'
 }
 
+function isBrandSiteManifest(xml, brand) {
+  const siteId = detectSiteFromXml(xml, brand)
+  return Boolean(siteId && siteId !== 'unknown' && enabledSiteIds(brand).includes(siteId))
+}
+
 function manifestFileNameOf(brand) {
   const office = (brand && brand.ids && brand.ids.office) || {}
   return `${office.wpsAddinName || brand.id}-manifest.xml`
@@ -376,12 +381,6 @@ function findRegEntryCI(values, name) {
   return null
 }
 
-function isRegNotFoundError(err) {
-  if (!err) return false
-  const text = `${err.stderr || ''}\n${err.stdout || ''}\n${err.message || ''}`
-  return /unable to find the specified registry key|cannot find the file|系统找不到指定的注册表|系統找不到指定的登錄|指定されたレジストリ|konnte den angegebenen Registrierungsschlüssel|impossible de trouver la clé|no pudo encontrar la clave|지정된 레지스트리|не удалось найти указанный раздел/i.test(text)
-}
-
 function stripSurroundingQuotes(value) {
   const s = String(value || '').trim()
   if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) return s.slice(1, -1)
@@ -533,9 +532,10 @@ function createOfficeAddinService(deps = {}) {
 
   /**
    * Read all values directly under a Windows registry key using `reg.exe export` (UTF-16LE BOM).
-   * Returns `{ ok: true, exists: boolean, values }` on normal result, or `{ ok: false, error }`
-   * when reading fails unexpectedly (e.g. access denied, reg.exe error) so uninstall never
-   * silently pretends the registry value was absent.
+   * Never parses localized `reg.exe` error text (which may be GBK or non-English): any non-zero
+   * exit from `reg export` returns `{ ok: false, exists: false, values: {}, error }`.
+   * Callers that need to create an absent key before reading (install) run `reg add <key> /f`
+   * explicitly first; callers that must fail safely when unreadable (uninstall) never create keys.
    */
   async function readWinRegistryKey(key) {
     const tmpDir = pathMod.join(dataDir, '.reg-export-tmp')
@@ -550,16 +550,13 @@ function createOfficeAddinService(deps = {}) {
       const buf = fsMod.readFileSync(tmpFile)
       return { ok: true, exists: true, values: parseRegExportUtf16(buf, key) }
     } catch (err) {
-      if (isRegNotFoundError(err)) {
-        return { ok: true, exists: false, values: {} }
-      }
       return { ok: false, exists: false, values: {}, error: err }
     } finally {
       try { fsMod.rmSync(tmpFile, { force: true }) } catch (_) { /* ignore */ }
     }
   }
 
-  function buildMacStatusFromHosts({ hostSnapshots, siteState, expected }) {
+  function buildMacStatusFromHosts({ hostSnapshots, siteState, expected, pendingAction = null }) {
     let anyInstalled = false
     let allInstalled = true
     let anyPermDenied = false
@@ -599,6 +596,9 @@ function createOfficeAddinService(deps = {}) {
       installedSiteId !== siteState.targetSiteId
     )
     const needsUpdate = Boolean(anyInstalled && !siteMismatch && anyNeedsUpdate)
+    const normalizedPending = anyPermDenied && (pendingAction === 'uninstall' || pendingAction === 'install')
+      ? pendingAction
+      : null
 
     return {
       supported: true,
@@ -612,6 +612,7 @@ function createOfficeAddinService(deps = {}) {
       partial: anyInstalled && !allInstalled,
       anyInstalled,
       permissionDenied: anyPermDenied,
+      pendingAction: normalizedPending,
       fileConflict: anyConflict,
       externalRegistration: false,
       installedSiteId,
@@ -629,7 +630,11 @@ function createOfficeAddinService(deps = {}) {
   function getMacPassiveStatus({ siteState, expected }) {
     const savedState = readStateFile(dataDir, fsMod)
     const hostSnapshots = {}
+    let pendingAction = null
     if (savedState && savedState.hosts && typeof savedState.hosts === 'object') {
+      if (savedState.pendingAction === 'uninstall' || savedState.pendingAction === 'install') {
+        pendingAction = savedState.pendingAction
+      }
       for (const host of MAC_HOSTS) {
         const entry = savedState.hosts[host.id]
         if (entry && typeof entry === 'object') {
@@ -651,10 +656,10 @@ function createOfficeAddinService(deps = {}) {
         }
       }
     }
-    return buildMacStatusFromHosts({ hostSnapshots, siteState, expected })
+    return buildMacStatusFromHosts({ hostSnapshots, siteState, expected, pendingAction })
   }
 
-  function persistMacState(hostSnapshots, fallbackSiteId, fallbackSha) {
+  function persistMacState(hostSnapshots, fallbackSiteId, fallbackSha, pendingAction = null) {
     const entries = Object.values(hostSnapshots)
     const anyInstalled = entries.some((h) => h.status === 'installed')
     const anyPermDenied = entries.some((h) => h.status === 'permission-denied')
@@ -664,8 +669,12 @@ function createOfficeAddinService(deps = {}) {
       return
     }
     const firstInstalled = entries.find((h) => h.status === 'installed')
+    const normalizedPending = anyPermDenied && (pendingAction === 'uninstall' || pendingAction === 'install')
+      ? pendingAction
+      : null
     writeStateFile(dataDir, {
       installed: anyInstalled,
+      pendingAction: normalizedPending,
       siteId: (firstInstalled && firstInstalled.installedSiteId) || fallbackSiteId || null,
       sha256: (firstInstalled && firstInstalled.sha256) || fallbackSha || null,
       updatedAt: new Date().toISOString(),
@@ -734,6 +743,7 @@ function createOfficeAddinService(deps = {}) {
       partial: false,
       anyInstalled: installed,
       permissionDenied: false,
+      pendingAction: null,
       fileConflict,
       externalRegistration,
       installedSiteId,
@@ -827,12 +837,12 @@ function createOfficeAddinService(deps = {}) {
 
           atomicWriteUtf8(paths.manifest, bundle.xml, fsMod)
 
-          // Remove legacy manual `wef/manifest.xml` ONLY when it is a regular file with our own <Id>,
-          // so switching sites never leaves two same-ID manifests competing in Office.
+          // Remove legacy manual `wef/manifest.xml` ONLY when it is a regular file with our own <Id>
+          // AND points to one of this brand's enabled sites (preserving localhost / custom dev sideloads).
           if (paths.legacyManifest) {
             try {
               const legacyOwn = inspectManifestOwnership(paths.legacyManifest, addinId, fsMod)
-              if (legacyOwn.exists && legacyOwn.owned) {
+              if (legacyOwn.exists && legacyOwn.owned && isBrandSiteManifest(legacyOwn.xml, brand)) {
                 fsMod.unlinkSync(paths.legacyManifest)
               }
             } catch (_) {
@@ -880,7 +890,8 @@ function createOfficeAddinService(deps = {}) {
         }
       }
 
-      persistMacState(hostSnapshots, siteState.targetSiteId, bundle.sha256)
+      const pendingAction = permDeniedCount > 0 ? 'install' : null
+      persistMacState(hostSnapshots, siteState.targetSiteId, bundle.sha256, pendingAction)
 
       const allOk = succeededCount === MAC_HOSTS.length
       const code = allOk
@@ -896,15 +907,28 @@ function createOfficeAddinService(deps = {}) {
         code,
         partial: succeededCount > 0 && !allOk,
         permissionDenied: permDeniedCount > 0,
+        pendingAction,
         fileConflict: conflictCount > 0,
         siteId: siteState.targetSiteId,
         hosts,
-        status: buildMacStatusFromHosts({ hostSnapshots, siteState, expected: bundle }),
+        status: buildMacStatusFromHosts({ hostSnapshots, siteState, expected: bundle, pendingAction }),
       }
     }
 
-    // Windows
+    // Windows: ensure HKCU\...\WEF\Developer exists via `reg add <key> /f` before exporting it,
+    // avoiding locale/encoding-sensitive parsing of `reg.exe` error text when the key is absent.
+    // `reg add <key> /f` without /v creates an empty key if absent and preserves all existing values.
     const wp = winPaths()
+    try {
+      await runReg(['add', WIN_WEF_DEV_KEY, '/f'])
+    } catch (err) {
+      return {
+        ok: false,
+        code: 'WRITE_FAILED',
+        errorCode: err && err.code ? String(err.code) : 'WRITE_FAILED',
+        status: await getWinStatus({ siteState, expected: bundle }),
+      }
+    }
     const regRead = await readWinRegistryKey(WIN_WEF_DEV_KEY)
     if (!regRead.ok) {
       return {
@@ -999,10 +1023,11 @@ function createOfficeAddinService(deps = {}) {
             fsMod.unlinkSync(paths.manifest)
           }
 
-          // Also clean legacy manual `wef/manifest.xml` ONLY if verified to carry our <Id>.
+          // Also clean legacy manual `wef/manifest.xml` ONLY if verified to carry our <Id>
+          // AND point to one of this brand's enabled sites (preserving localhost / custom dev sideloads).
           if (paths.legacyManifest) {
             const legacyOwn = inspectManifestOwnership(paths.legacyManifest, addinId, fsMod)
-            if (legacyOwn.exists && legacyOwn.owned) {
+            if (legacyOwn.exists && legacyOwn.owned && isBrandSiteManifest(legacyOwn.xml, brand)) {
               fsMod.unlinkSync(paths.legacyManifest)
             }
           }
@@ -1026,7 +1051,8 @@ function createOfficeAddinService(deps = {}) {
         }
       }
 
-      persistMacState(hostSnapshots, null, null)
+      const pendingAction = permDeniedCount > 0 ? 'uninstall' : null
+      persistMacState(hostSnapshots, null, null, pendingAction)
 
       const ok = permDeniedCount === 0 && conflictCount === 0 && errorCount === 0
       const code = permDeniedCount > 0
@@ -1041,9 +1067,10 @@ function createOfficeAddinService(deps = {}) {
         ok,
         code,
         permissionDenied: permDeniedCount > 0,
+        pendingAction,
         fileConflict: conflictCount > 0,
         hosts,
-        status: buildMacStatusFromHosts({ hostSnapshots, siteState, expected }),
+        status: buildMacStatusFromHosts({ hostSnapshots, siteState, expected, pendingAction }),
       }
     }
 
@@ -1220,10 +1247,10 @@ function createOfficeAddinService(deps = {}) {
       extractAddinId,
       extractSourceLocation,
       detectSiteFromXml,
+      isBrandSiteManifest,
       inspectManifestOwnership,
       parseRegExportUtf16,
       parseRegQueryValues,
-      isRegNotFoundError,
       isVerifiedLegacyStandaloneUninstaller,
       winPaths,
       macHostPaths,
@@ -1258,9 +1285,9 @@ module.exports = {
   extractAddinId,
   extractSourceLocation,
   detectSiteFromXml,
+  isBrandSiteManifest,
   inspectManifestOwnership,
   parseRegExportUtf16,
   parseRegQueryValues,
-  isRegNotFoundError,
   isVerifiedLegacyStandaloneUninstaller,
 }

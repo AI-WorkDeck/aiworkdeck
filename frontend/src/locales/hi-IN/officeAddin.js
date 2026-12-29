@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "अपडेट उपलब्ध",
   officeNotDetected: "Microsoft Office (Word, Excel या PowerPoint) नहीं मिला। आप इसे बाद में इंस्टॉल कर सकते हैं या अभी ऐड-इन तैयार कर सकते हैं।",
   macPermissionNote: "macOS ने {apps} में ऐड-इन जोड़ने की अनुमति नहीं दी। सिस्टम सेटिंग्स → गोपनीयता और सुरक्षा खोलें, [[brand]] को इन Office ऐप्स तक पहुंच की अनुमति दें, फिर यहाँ आकर पुनः प्रयास करें पर क्लिक करें।",
+  macUninstallPermissionNote: "macOS ने {apps} से ऐड-इन हटाने की अनुमति नहीं दी। सिस्टम सेटिंग्स → गोपनीयता और सुरक्षा खोलें, [[brand]] को इन Office ऐप्स तक पहुंच की अनुमति दें, फिर यहाँ आकर पुनः प्रयास करें पर क्लिक करें।",
   openSystemSettingsBtn: "सिस्टम सेटिंग्स खोलें",
   manualSetupBtn: "मैन्युअल जोड़ें",
   manualSetupHint: "Finder में लक्ष्य फ़ोल्डर और ऐड-इन फ़ाइल खुल गए हैं। फ़ाइल को हर खुले फ़ोल्डर में खींचें और संबंधित Office ऐप्स को फिर से शुरू करें।",

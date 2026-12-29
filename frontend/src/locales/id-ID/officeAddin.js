@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "Pembaruan tersedia",
   officeNotDetected: "Microsoft Office (Word, Excel, atau PowerPoint) tidak terdeteksi. Anda bisa memasangnya nanti atau menyiapkan add-in sekarang.",
   macPermissionNote: "macOS tidak mengizinkan penambahan add-in ke {apps}. Buka Pengaturan Sistem → Privasi & Keamanan, izinkan [[brand]] mengakses aplikasi Office tersebut, lalu kembali ke sini dan klik Coba lagi.",
+  macUninstallPermissionNote: "macOS tidak mengizinkan penghapusan add-in dari {apps}. Buka Pengaturan Sistem → Privasi & Keamanan, izinkan [[brand]] mengakses aplikasi Office tersebut, lalu kembali ke sini dan klik Coba lagi.",
   openSystemSettingsBtn: "Buka Pengaturan Sistem",
   manualSetupBtn: "Tambah manual",
   manualSetupHint: "Folder tujuan dan file add-in sudah dibuka di Finder. Seret file ke setiap folder yang terbuka lalu mulai ulang aplikasi Office tersebut.",

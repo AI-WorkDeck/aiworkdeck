@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "Update available",
   officeNotDetected: "Microsoft Office (Word, Excel, or PowerPoint) was not detected. You can install it later or set up the add-in now.",
   macPermissionNote: "macOS did not allow adding the add-in to {apps}. Open System Settings → Privacy & Security, allow [[brand]] to access those Office apps, then return here and click Retry.",
+  macUninstallPermissionNote: "macOS did not allow removing the add-in from {apps}. Open System Settings → Privacy & Security, allow [[brand]] to access those Office apps, then return here and click Retry.",
   openSystemSettingsBtn: "Open System Settings",
   manualSetupBtn: "Add manually",
   manualSetupHint: "The target folders and add-in file are now open in Finder. Drag the file into each open folder, then restart those Office apps.",

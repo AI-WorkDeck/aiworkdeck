@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "Kemas kini tersedia",
   officeNotDetected: "Microsoft Office (Word, Excel atau PowerPoint) tidak dikesan. Anda boleh memasangnya kemudian atau sediakan pemalam sekarang.",
   macPermissionNote: "macOS tidak membenarkan penambahan pemalam ke {apps}. Buka Tetapan Sistem → Privasi & Keselamatan, benarkan [[brand]] mengakses aplikasi Office berkenaan, kemudian kembali ke sini dan klik Cuba lagi.",
+  macUninstallPermissionNote: "macOS tidak membenarkan pembuangan pemalam daripada {apps}. Buka Tetapan Sistem → Privasi & Keselamatan, benarkan [[brand]] mengakses aplikasi Office berkenaan, kemudian kembali ke sini dan klik Cuba lagi.",
   openSystemSettingsBtn: "Buka Tetapan Sistem",
   manualSetupBtn: "Tambah secara manual",
   manualSetupHint: "Folder sasaran dan fail pemalam telah dibuka di Finder. Seret fail ke setiap folder terbuka dan mulakan semula aplikasi Office tersebut.",

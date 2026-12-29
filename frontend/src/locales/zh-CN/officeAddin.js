@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "有更新",
   officeNotDetected: "未检测到 Microsoft Office（Word、Excel 或 PowerPoint）。装好后可随时回来安装，也可以现在先安装好。",
   macPermissionNote: "系统未允许向 {apps} 添加插件。请打开“系统设置 → 隐私与安全性”，允许 [[brand]] 访问对应的 Office 应用，然后回到这里点“重试”。",
+  macUninstallPermissionNote: "系统未允许从 {apps} 移除插件。请打开“系统设置 → 隐私与安全性”，允许 [[brand]] 访问对应的 Office 应用，然后回到这里点“重试”。",
   openSystemSettingsBtn: "去系统设置授权",
   manualSetupBtn: "手动添加",
   manualSetupHint: "已为你打开目标文件夹并选中插件文件，把文件拖进打开的文件夹后重启对应 Office 应用即可。",

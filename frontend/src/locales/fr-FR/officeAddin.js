@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "Mise à jour disponible",
   officeNotDetected: "Microsoft Office (Word, Excel ou PowerPoint) n’a pas été détecté. Vous pouvez l’installer plus tard ou préparer le complément dès maintenant.",
   macPermissionNote: "macOS n’a pas autorisé l’ajout du complément dans {apps}. Ouvrez Réglages Système → Confidentialité et sécurité, autorisez [[brand]] à accéder à ces applications Office, puis revenez ici cliquer sur Réessayer.",
+  macUninstallPermissionNote: "macOS n’a pas autorisé la suppression du complément dans {apps}. Ouvrez Réglages Système → Confidentialité et sécurité, autorisez [[brand]] à accéder à ces applications Office, puis revenez ici cliquer sur Réessayer.",
   openSystemSettingsBtn: "Ouvrir les Réglages Système",
   manualSetupBtn: "Ajouter manuellement",
   manualSetupHint: "Les dossiers cibles et le fichier du complément sont ouverts dans le Finder. Glissez le fichier dans chaque dossier ouvert, puis redémarrez ces applications Office.",

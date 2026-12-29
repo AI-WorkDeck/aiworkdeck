@@ -22,13 +22,13 @@
           type="button"
           class="oa-btn oa-btn-primary"
           :disabled="busy || loading || status.externalRegistration"
-          @click="handleInstall"
+          @click="handlePrimaryAction"
         >
           {{ primaryActionLabel }}
         </component>
         <component
           :is="'button'"
-          v-if="status.anyInstalled"
+          v-if="status.anyInstalled && !isPendingUninstall"
           type="button"
           class="oa-btn oa-btn-danger"
           :disabled="busy || loading"
@@ -100,10 +100,10 @@
       {{ $t('officeAddin.officeNotDetected') }}
     </text>
 
-    <!-- macOS 系统拒绝写入：保留已成功的宿主，只引导这一项需要的权限，不诱导开启全局磁盘权限 -->
+    <!-- macOS 系统拒绝访问：保留已处理的结果，只引导这一项需要的权限，不诱导开启全局磁盘权限 -->
     <view v-if="isMac && status.permissionDenied" class="oa-banner oa-banner-warn" role="alert">
       <text class="oa-banner-text">
-        {{ $t('officeAddin.macPermissionNote', { apps: deniedAppsLabel }) }}
+        {{ $t(isPendingUninstall ? 'officeAddin.macUninstallPermissionNote' : 'officeAddin.macPermissionNote', { apps: deniedAppsLabel }) }}
       </text>
       <view class="oa-inline-actions">
         <component
@@ -120,12 +120,13 @@
           type="button"
           class="oa-btn"
           :disabled="busy"
-          @click="handleInstall"
+          @click="handleRetry"
         >
           {{ $t('officeAddin.retryBtn') }}
         </component>
         <component
           :is="'button'"
+          v-if="!isPendingUninstall"
           type="button"
           class="oa-btn"
           :disabled="busy"
@@ -134,7 +135,7 @@
           {{ $t('officeAddin.manualSetupBtn') }}
         </component>
       </view>
-      <text v-if="manualOpened" class="oa-subnote">
+      <text v-if="manualOpened && !isPendingUninstall" class="oa-subnote">
         {{ manualOpenedParent ? $t('officeAddin.manualSetupCreateWefHint') : $t('officeAddin.manualSetupHint') }}
       </text>
     </view>
@@ -143,10 +144,17 @@
     <view v-else-if="errorMessage" class="oa-banner oa-banner-danger" role="alert">
       <text class="oa-banner-text">{{ errorMessage }}</text>
       <view class="oa-inline-actions">
-        <component :is="'button'" type="button" class="oa-btn" :disabled="busy" @click="handleInstall">
+        <component :is="'button'" type="button" class="oa-btn" :disabled="busy" @click="handleErrorRetry">
           {{ $t('officeAddin.retryBtn') }}
         </component>
-        <component :is="'button'" type="button" class="oa-btn" :disabled="busy" @click="handleDownloadFallback">
+        <component
+          :is="'button'"
+          v-if="lastFailedAction !== 'uninstall'"
+          type="button"
+          class="oa-btn"
+          :disabled="busy"
+          @click="handleDownloadFallback"
+        >
           {{ $t('officeAddin.downloadInstallerBtn') }}
         </component>
       </view>
@@ -182,6 +190,7 @@ const EMPTY_STATUS = () => ({
   partial: false,
   anyInstalled: false,
   permissionDenied: false,
+  pendingAction: null,
   fileConflict: false,
   externalRegistration: false,
   installedSiteId: null,
@@ -201,6 +210,7 @@ export default {
       selectingSite: false,
       manualOpened: false,
       manualOpenedParent: false,
+      lastFailedAction: null,
       errorMessage: '',
       apiSite: null,
       status: EMPTY_STATUS(),
@@ -215,6 +225,9 @@ export default {
     },
     isMac() {
       return this.status.platform === 'darwin'
+    },
+    isPendingUninstall() {
+      return Boolean(this.status.permissionDenied && this.status.pendingAction === 'uninstall')
     },
     needsSiteSelection() {
       return Boolean(this.status.multiSite && !this.status.siteChosen)
@@ -242,6 +255,9 @@ export default {
       return list.join(sep)
     },
     primaryActionLabel() {
+      if (this.isPendingUninstall) {
+        return this.uninstalling ? this.$t('officeAddin.uninstalling') : this.$t('officeAddin.retryBtn')
+      }
       if (this.installing) return this.$t('officeAddin.installing')
       if (this.status.siteMismatch) {
         return this.$t('officeAddin.switchSiteBtn', { currentSite: this.currentSiteLabel })
@@ -351,10 +367,23 @@ export default {
         this.selectingSite = false
       }
     },
+    handlePrimaryAction() {
+      if (this.isPendingUninstall) return this.performUninstall()
+      return this.handleInstall()
+    },
+    handleRetry() {
+      if (this.isPendingUninstall) return this.performUninstall()
+      return this.handleInstall()
+    },
+    handleErrorRetry() {
+      if (this.lastFailedAction === 'uninstall') return this.performUninstall()
+      return this.handleInstall()
+    },
     async handleInstall() {
       if (!host.officeAddin || this.busy) return
       this.installing = true
       this.errorMessage = ''
+      this.lastFailedAction = null
       this.manualOpened = false
       this.manualOpenedParent = false
       try {
@@ -373,13 +402,16 @@ export default {
         } else if (res && res.code === 'EXTERNAL_REGISTRATION') {
           // Handled inline by the externalRegistration warning banner
         } else if (res && res.code === 'FOREIGN_FILE_CONFLICT') {
+          this.lastFailedAction = 'install'
           this.errorMessage = this.$t('officeAddin.errorFileConflict')
         } else {
+          this.lastFailedAction = 'install'
           this.errorMessage = this.isMac
             ? this.$t('officeAddin.installFailedMac')
             : this.$t('officeAddin.installFailedWin')
         }
       } catch (_) {
+        this.lastFailedAction = 'install'
         this.errorMessage = this.isMac
           ? this.$t('officeAddin.installFailedMac')
           : this.$t('officeAddin.installFailedWin')
@@ -400,8 +432,10 @@ export default {
       })
     },
     async performUninstall() {
+      if (!host.officeAddin || this.busy) return
       this.uninstalling = true
       this.errorMessage = ''
+      this.lastFailedAction = null
       this.manualOpened = false
       this.manualOpenedParent = false
       try {
@@ -416,11 +450,14 @@ export default {
         } else if (res && res.code === 'EXTERNAL_REGISTRATION') {
           // Handled inline by the externalRegistration warning banner
         } else if (res && res.code === 'FOREIGN_FILE_CONFLICT') {
+          this.lastFailedAction = 'uninstall'
           this.errorMessage = this.$t('officeAddin.errorFileConflict')
         } else if (!res || res.code !== 'PERMISSION_DENIED') {
+          this.lastFailedAction = 'uninstall'
           this.errorMessage = this.$t('officeAddin.uninstallFailed')
         }
       } catch (_) {
+        this.lastFailedAction = 'uninstall'
         this.errorMessage = this.$t('officeAddin.uninstallFailed')
       } finally {
         this.uninstalling = false

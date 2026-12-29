@@ -7,12 +7,83 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { COMMAND_BY_ID, buildMenuPayload, isEnabled } from '../../src/config/commands/index.js'
+import { COMMANDS, COMMAND_BY_ID, buildMenuPayload, commandLabel, isEnabled } from '../../src/config/commands/index.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const FRONTEND = path.resolve(__dirname, '../..')
 
 const read = (rel) => fs.readFileSync(path.join(FRONTEND, rel), 'utf8')
+
+function loadMenuBridge({ hasOfficeAddin, role = 'LAWYER' }) {
+  const src = read('src/utils/appMenuBridge.js')
+    .replace(/^import .*$/gm, '')
+    .replace(/export /g, '')
+  const emitted = []
+  const pushedPayloads = []
+  const navigated = []
+  const uni = {
+    $emit: (ev, payload) => emitted.push({ ev, payload }),
+    $on: () => {},
+    reLaunch: (opts) => navigated.push({ kind: 'reLaunch', url: opts.url }),
+    navigateTo: (opts) => navigated.push({ kind: 'navigateTo', url: opts.url }),
+    showToast: () => {},
+    showModal: () => {},
+  }
+  const host = {
+    menu: {
+      setState: (payload) => pushedPayloads.push(payload),
+      onAction: () => {},
+    },
+  }
+  // Execute immediately without waiting on 100ms debounce timer
+  const immediateSetTimeout = (fn) => { fn(); return 1 }
+  const bridge = new Function(
+    'DOWNLOAD_PAGE', 'HAS_OFFICE_ADDIN', 'host', 'isDesktopHost', 'hostPlatform',
+    'COMMAND_BY_ID', 'COMMANDS', 'buildMenuPayload', 'commandLabel', 'isEnabled',
+    'getAppLanguage', 'getAppLanguagePreference', 'setAppLanguage', 'APP_LANGUAGE_EVENT',
+    't', 'applyI18nLocale', 'runMenuUndoRedo', 'uni', 'setTimeout',
+    `${src}; return { setMenuPage, listAvailableCommands, runCommandById };`
+  )(
+    'https://example.invalid', hasOfficeAddin, host, () => true, () => 'darwin',
+    COMMAND_BY_ID, COMMANDS, buildMenuPayload, commandLabel, isEnabled,
+    () => 'zh-CN', () => 'zh-CN', () => 'zh-CN', 'awd:lang',
+    (k) => k, () => {}, () => {}, uni, immediateSetTimeout
+  )
+  bridge.setMenuPage('workbench', { role })
+  return { bridge, emitted, pushedPayloads, navigated }
+}
+
+function loadOfficeAddinComponent({ hasOfficeAddin, officeAddinApi }) {
+  const vueSrc = read('src/components/settings/OfficeAddinSection.vue')
+  const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(vueSrc)
+  assert.ok(scriptMatch, 'OfficeAddinSection.vue must have a <script> block')
+  const body = scriptMatch[1]
+    .replace(/^import .*$/gm, '')
+    .replace(/export\s+default\s+/, 'return ')
+  const toasts = []
+  const modals = []
+  const uni = {
+    showToast: (o) => toasts.push(o),
+    showModal: (o) => modals.push(o),
+  }
+  const host = { officeAddin: officeAddinApi, chrome: { platform: 'darwin' } }
+  const def = new Function(
+    'SettingsSection', 'HAS_OFFICE_ADDIN', 'host', 'getSiteStatus', 'selectSite',
+    'resetSiteLinks', 'openExternalUrl', 'officeAddinDownloadUrl', 'getAppLanguage', 'uni',
+    body
+  )(
+    {}, hasOfficeAddin, host, async () => null, async () => {},
+    () => {}, () => {}, () => 'https://example.invalid', () => 'zh-CN', uni
+  )
+  const vm = { ...def.data(), $t: (k) => k }
+  for (const [k, fn] of Object.entries(def.computed || {})) {
+    Object.defineProperty(vm, k, { get: () => fn.call(vm), enumerable: true, configurable: true })
+  }
+  for (const [k, fn] of Object.entries(def.methods || {})) {
+    vm[k] = fn.bind(vm)
+  }
+  return { vm, toasts, modals, vueSrc }
+}
 
 test('Tools menu includes tools.officeAddin routing to Settings -> Components, hidden from CLIENT and brands without ids.office (finding E)', () => {
   const cmd = COMMAND_BY_ID.get('tools.officeAddin')
@@ -41,6 +112,107 @@ test('OfficeAddinSection mounts in AdminPane components view and PersonalSetting
   assert.match(personal, /emits:\s*\['open-office-addin'\]/)
   assert.match(personal, /HAS_OFFICE_ADDIN/)
   assert.match(personal, /officeAddin\.manageAction/)
+})
+
+test('appMenuBridge hides and blocks tools.officeAddin when HAS_OFFICE_ADDIN is false, and routes it when true (finding E)', async () => {
+  const withoutBrand = loadMenuBridge({ hasOfficeAddin: false, role: 'LAWYER' })
+  assert.equal(withoutBrand.bridge.listAvailableCommands().some((c) => c.id === 'tools.officeAddin'), false)
+  const toolsWithout = withoutBrand.pushedPayloads.at(-1).menus.find((m) => m.id === 'tools')
+  assert.equal(toolsWithout.items.some((i) => i.id === 'tools.officeAddin'), false)
+  await withoutBrand.bridge.runCommandById('tools.officeAddin')
+  assert.deepEqual(withoutBrand.emitted, [], 'disabled brand must not execute tools.officeAddin')
+
+  const withBrand = loadMenuBridge({ hasOfficeAddin: true, role: 'LAWYER' })
+  assert.equal(withBrand.bridge.listAvailableCommands().some((c) => c.id === 'tools.officeAddin'), true)
+  const toolsWith = withBrand.pushedPayloads.at(-1).menus.find((m) => m.id === 'tools')
+  assert.equal(toolsWith.items.some((i) => i.id === 'tools.officeAddin'), true)
+  await withBrand.bridge.runCommandById('tools.officeAddin')
+  assert.deepEqual(withBrand.emitted, [{ ev: 'awd:command', payload: { verb: 'openSettings', arg: 'components' } }])
+
+  const clientRole = loadMenuBridge({ hasOfficeAddin: true, role: 'CLIENT' })
+  await clientRole.bridge.runCommandById('tools.officeAddin')
+  assert.deepEqual(clientRole.emitted, [], 'CLIENT role must not execute tools.officeAddin')
+})
+
+test('OfficeAddinSection honors HAS_OFFICE_ADDIN=false and retries uninstall (not install) after macOS uninstall denial (finding E & r2 minor 1)', async () => {
+  // 1. Finding E: brand without ids.office -> supported stays false and refresh() does not probe IPC
+  let statusCalls = 0
+  const noBrand = loadOfficeAddinComponent({
+    hasOfficeAddin: false,
+    officeAddinApi: { getStatus: async () => { statusCalls += 1; return { supported: true } } },
+  })
+  noBrand.vm.status.supported = true
+  assert.equal(noBrand.vm.supported, false, 'OfficeAddinSection must not render when HAS_OFFICE_ADDIN is false')
+  await noBrand.vm.refresh()
+  assert.equal(statusCalls, 0, 'refresh() must not invoke IPC when HAS_OFFICE_ADDIN is false')
+
+  // 2. Minor 1 (round 2): macOS uninstall denied -> Retry calls uninstall(), NEVER install()
+  const calls = []
+  const withBrand = loadOfficeAddinComponent({
+    hasOfficeAddin: true,
+    officeAddinApi: {
+      getStatus: async () => ({
+        supported: true,
+        platform: 'darwin',
+        permissionDenied: true,
+        pendingAction: 'uninstall',
+        anyInstalled: false,
+        hosts: [
+          { id: 'word', name: 'Word', status: 'not-installed' },
+          { id: 'excel', name: 'Excel', status: 'permission-denied' },
+          { id: 'powerpoint', name: 'PowerPoint', status: 'not-installed' },
+        ],
+      }),
+      install: async () => { calls.push('install'); return { ok: true } },
+      uninstall: async () => {
+        calls.push('uninstall')
+        return {
+          ok: true,
+          code: 'OK',
+          status: {
+            supported: true,
+            platform: 'darwin',
+            permissionDenied: false,
+            pendingAction: null,
+            anyInstalled: false,
+            installed: false,
+            hosts: [
+              { id: 'word', name: 'Word', status: 'not-installed' },
+              { id: 'excel', name: 'Excel', status: 'not-installed' },
+              { id: 'powerpoint', name: 'PowerPoint', status: 'not-installed' },
+            ],
+          },
+        }
+      },
+    },
+  })
+  await withBrand.vm.refresh()
+  assert.equal(withBrand.vm.supported, true)
+  assert.equal(withBrand.vm.isPendingUninstall, true)
+  assert.equal(withBrand.vm.primaryActionLabel, 'officeAddin.retryBtn')
+  await withBrand.vm.handlePrimaryAction()
+  assert.deepEqual(calls, ['uninstall'], 'top Retry button after uninstall denial must call uninstall, never install')
+
+  // Also verify banner Retry button calls uninstall when pendingAction === 'uninstall'
+  calls.length = 0
+  withBrand.vm.status.permissionDenied = true
+  withBrand.vm.status.pendingAction = 'uninstall'
+  await withBrand.vm.handleRetry()
+  assert.deepEqual(calls, ['uninstall'], 'banner Retry button after uninstall denial must call uninstall, never install')
+
+  // And when pendingAction === 'install', Retry still calls install()
+  calls.length = 0
+  withBrand.vm.status.permissionDenied = true
+  withBrand.vm.status.pendingAction = 'install'
+  assert.equal(withBrand.vm.isPendingUninstall, false)
+  await withBrand.vm.handleRetry()
+  assert.deepEqual(calls, ['install'])
+
+  // Template wiring check for uninstall permission-denied controls
+  assert.match(withBrand.vueSrc, /@click="handlePrimaryAction"/)
+  assert.match(withBrand.vueSrc, /@click="handleRetry"/)
+  assert.match(withBrand.vueSrc, /macUninstallPermissionNote/)
+  assert.match(withBrand.vueSrc, /v-if="!isPendingUninstall"/)
 })
 
 test('OfficeAddinSection enforces plain user-facing copy, parent-folder wef guidance, external registration notice, and brand gating', () => {
@@ -76,9 +248,10 @@ test('all 20 locales avoid internal engineering jargon and include parent-folder
     const mod = await import(pathToFileURL(path.join(localesDir, locale, 'officeAddin.js')).href)
     const section = mod.default
     assert.ok(section && typeof section === 'object', `${locale}/officeAddin.js missing default export`)
-    for (const reqKey of ['manageAction', 'manualSetupCreateWefHint', 'externalRegistrationNote', 'statusExternal', 'statusConflict', 'errorFileConflict']) {
+    for (const reqKey of ['manageAction', 'macUninstallPermissionNote', 'manualSetupCreateWefHint', 'externalRegistrationNote', 'statusExternal', 'statusConflict', 'errorFileConflict']) {
       assert.ok(section[reqKey], `${locale}/officeAddin.js missing ${reqKey}`)
     }
+    assert.match(section.macUninstallPermissionNote, /\{apps\}/, `${locale}.officeAddin.macUninstallPermissionNote must include {apps}`)
     assert.match(section.manualSetupCreateWefHint, /\bwef\b/, `${locale}.officeAddin.manualSetupCreateWefHint must name the wef folder`)
     for (const [k, v] of Object.entries(section)) {
       assert.equal(typeof v, 'string', `${locale}.officeAddin.${k} must be string`)

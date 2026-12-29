@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "Atualização disponível",
   officeNotDetected: "O Microsoft Office (Word, Excel ou PowerPoint) não foi detectado. Você pode instalá-lo depois ou deixar o suplemento pronto agora.",
   macPermissionNote: "O macOS não permitiu adicionar o suplemento ao {apps}. Abra Ajustes do Sistema → Privacidade e Segurança, permita que o [[brand]] acesse esses aplicativos do Office e volte aqui para clicar em Tentar novamente.",
+  macUninstallPermissionNote: "O macOS não permitiu remover o suplemento de {apps}. Abra Ajustes do Sistema → Privacidade e Segurança, permita que o [[brand]] acesse esses aplicativos do Office e volte aqui para clicar em Tentar novamente.",
   openSystemSettingsBtn: "Abrir Ajustes do Sistema",
   manualSetupBtn: "Adicionar manualmente",
   manualSetupHint: "As pastas de destino e o arquivo do suplemento foram abertos no Finder. Arraste o arquivo para cada pasta aberta e reinicie esses aplicativos do Office.",

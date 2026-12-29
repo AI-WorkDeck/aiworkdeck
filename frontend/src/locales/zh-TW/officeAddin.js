@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "有更新",
   officeNotDetected: "未偵測到 Microsoft Office（Word、Excel 或 PowerPoint）。裝好之後可隨時回來安裝，也可以現在先安裝好。",
   macPermissionNote: "系統未允許將外掛加入 {apps}。請打開「系統設定 → 隱私權與安全性」，允許 [[brand]] 取用對應的 Office 應用程式，再回到這裡點「重試」。",
+  macUninstallPermissionNote: "系統未允許從 {apps} 移除外掛。請打開「系統設定 → 隱私權與安全性」，允許 [[brand]] 取用對應的 Office 應用程式，再回到這裡點「重試」。",
   openSystemSettingsBtn: "前往系統設定授權",
   manualSetupBtn: "手動加入",
   manualSetupHint: "已為你開啟目標資料夾並選取外掛檔案，把檔案拖進開啟的資料夾並重新啟動對應 Office 應用程式即可。",

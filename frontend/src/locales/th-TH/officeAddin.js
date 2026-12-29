@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "มีอัปเดต",
   officeNotDetected: "ไม่พบ Microsoft Office (Word, Excel หรือ PowerPoint) คุณสามารถกลับมาติดตั้งภายหลัง หรือเตรียมส่วนเสริมไว้ตอนนี้ได้",
   macPermissionNote: "macOS ไม่อนุญาตให้เพิ่มส่วนเสริมไปยัง {apps} เปิด การตั้งค่าระบบ → ความเป็นส่วนตัวและความปลอดภัย อนุญาตให้ [[brand]] เข้าถึงแอป Office เหล่านั้น แล้วกลับมาคลิกลองอีกครั้ง",
+  macUninstallPermissionNote: "macOS ไม่อนุญาตให้ลบส่วนเสริมออกจาก {apps} เปิด การตั้งค่าระบบ → ความเป็นส่วนตัวและความปลอดภัย อนุญาตให้ [[brand]] เข้าถึงแอป Office เหล่านั้น แล้วกลับมาคลิกลองอีกครั้ง",
   openSystemSettingsBtn: "เปิดการตั้งค่าระบบ",
   manualSetupBtn: "เพิ่มด้วยตนเอง",
   manualSetupHint: "เปิดโฟลเดอร์ปลายทางและไฟล์ส่วนเสริมใน Finder แล้ว ลากไฟล์ไปวางในแต่ละโฟลเดอร์ที่เปิดอยู่ แล้วรีสตาร์ทแอป Office เหล่านั้น",

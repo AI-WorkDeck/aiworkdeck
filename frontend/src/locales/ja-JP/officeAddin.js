@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "更新あり",
   officeNotDetected: "Microsoft Office（Word・Excel・PowerPoint）が見つかりませんでした。後からインストールするか、今のうちに準備しておくこともできます。",
   macPermissionNote: "{apps} へのアドイン追加が macOS により許可されませんでした。「システム設定 → プライバシーとセキュリティ」で [[brand]] に該当 Office アプリへのアクセスを許可してから、ここに戻って「再試行」を押してください。",
+  macUninstallPermissionNote: "{apps} からのアドイン削除が macOS により許可されませんでした。「システム設定 → プライバシーとセキュリティ」で [[brand]] に該当 Office アプリへのアクセスを許可してから、ここに戻って「再試行」を押してください。",
   openSystemSettingsBtn: "システム設定を開く",
   manualSetupBtn: "手動で追加",
   manualSetupHint: "Finder で対象フォルダとアドインファイルを開きました。ファイルを各フォルダへドラッグし、該当の Office アプリを再起動してください。",

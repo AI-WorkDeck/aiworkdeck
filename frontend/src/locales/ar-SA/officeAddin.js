@@ -26,6 +26,7 @@ export default {
   statusUpdateAvailable: "يتوفر تحديث",
   officeNotDetected: "لم يتم العثور على Microsoft Office‏ (Word أو Excel أو PowerPoint). يمكنك التثبيت لاحقاً أو التجهيز الآن.",
   macPermissionNote: "لم يسمح النظام بإضافة الإضافة إلى {apps}. افتح إعدادات النظام ← الخصوصية والأمان، واسمح لـ [[brand]] بالوصول إلى تطبيقات Office المعنية، ثم عُد هنا وانقر على إعادة المحاولة.",
+  macUninstallPermissionNote: "لم يسمح النظام بإزالة الإضافة من {apps}. افتح إعدادات النظام ← الخصوصية والأمان، واسمح لـ [[brand]] بالوصول إلى تطبيقات Office المعنية، ثم عُد هنا وانقر على إعادة المحاولة.",
   openSystemSettingsBtn: "فتح إعدادات النظام",
   manualSetupBtn: "إضافة يدوياً",
   manualSetupHint: "تم فتح المجلدات المستهدفة وتحديد ملف الإضافة في Finder. اسحب الملف إلى كل مجلد مفتوح ثم أعد تشغيل تطبيقات Office.",
