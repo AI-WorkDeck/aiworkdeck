@@ -42,7 +42,9 @@ class MeetingAutoInterviewServiceTest {
         center = mock(MessageCenterService.class);
         ObjectProvider<MessageCenterService> messages = mock(ObjectProvider.class);
         when(messages.getIfAvailable()).thenReturn(center);
-        when(meetings.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(meetings.updateAutoInterview(any(), nullable(String.class))).thenAnswer(i -> {
+            MeetingRecording m = i.getArgument(0); m.setAutoInterview(i.getArgument(1)); return m;
+        });
         when(meetings.findById(anyLong())).thenReturn(Optional.empty());
         when(settings.get(anyString(), anyString())).thenReturn("false");
         when(transcription.isConfigured()).thenReturn(true);

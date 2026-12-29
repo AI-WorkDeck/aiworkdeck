@@ -15,11 +15,14 @@ async function fixture(initial = {}) {
   await page.setViewport({ width: 1360, height: 900 })
   let state = { available: true, enabled: false, decided: false, subscriptionActive: true, consentVersion: '2026-10-11', accountScope: 'synthetic-account-a', ...initial }
   let failSave = false, holdGet = false, holdPut = false
-  const pendingGets = [], pendingPuts = [], puts = [], errors = []
+  const pendingGets = [], pendingPuts = [], puts = [], errors = [], removals = []
   const respond = (req, body, status = 200) => req.respond({ status, contentType: 'application/json', headers, body: JSON.stringify(body) })
   page.on('pageerror', error => errors.push(error.message))
   await page.evaluateOnNewDocument(() => {
-    if (location.protocol !== 'about:') localStorage.setItem('awd_app_language', 'zh-CN')
+    if (location.protocol !== 'about:') {
+      localStorage.setItem('app_language', 'zh-CN')
+      localStorage.setItem('awd_work_log_recording', 'true') // the first-run note about the work log would cover the status bar
+    }
     window.checkbaDesktop = { ocr: {}, shell: { openExternal() {} } }
   })
   await page.setRequestInterception(true)
@@ -43,6 +46,12 @@ async function fixture(initial = {}) {
       state = next
       return respond(req, next)
     }
+    if (url.pathname === '/api/mobile-receive/missing-backups') return respond(req, { files: state.missing || [] })
+    if (url.pathname === '/api/mobile-receive/missing-backups/delete') {
+      removals.push(JSON.parse(req.postData()))
+      state = { ...state, missing: [], missingBackups: 0, missingBackupsKey: '' }
+      return respond(req, { files: [] })
+    }
     const project = { id: 42, name: '备份合成项目', projectName: '备份合成项目', userId: 7, localRoot: '/synthetic/备份', projectType: 'BLANK' }
     let body = []
     if (url.pathname === '/api/projects/42') body = project
@@ -57,7 +66,7 @@ async function fixture(initial = {}) {
   })
   await page.goto(base + '/#/pages/project-overview/project-overview?id=42', { waitUntil: 'networkidle0' })
   await page.waitForSelector('.backup-trigger', { visible: true })
-  return { page, puts, errors, get state() { return state }, setState(next) { state = { ...state, ...next } },
+  return { page, puts, removals, errors, get state() { return state }, setState(next) { state = { ...state, ...next } },
     failSave(value) { failSave = value }, holdGet(value) { holdGet = value }, holdPut(value) { holdPut = value },
     pendingGets, pendingPuts }
 }
@@ -164,7 +173,7 @@ try {
       await f.page.waitForFunction(() => document.querySelector('.backup-actions > *').hasAttribute('disabled') || document.querySelector('.backup-actions > *').classList.contains('uni-button-disabled'))
       assert.equal(f.pendingPuts.length, 1)
       f.setState({ accountScope: 'synthetic-account-b', enabled: false, decided: true, subscriptionActive: false })
-      await f.page.evaluate(() => window.dispatchEvent(new CustomEvent('awd:account-changed')))
+      await f.page.evaluate(() => window.uni.$emit('awd:account-changed'))
       await f.page.waitForSelector('.backup-dialog', { hidden: true })
       await f.pendingPuts.shift()()
       await new Promise(resolve => setTimeout(resolve, 100))
@@ -183,11 +192,11 @@ try {
       assert.equal(f.pendingGets.length, 1)
       f.holdGet(false)
       f.setState({ accountScope: 'synthetic-account-b', enabled: false, decided: false, subscriptionActive: false })
-      await f.page.evaluate(() => window.dispatchEvent(new CustomEvent('awd:account-changed')))
+      await f.page.evaluate(() => window.uni.$emit('awd:account-changed'))
       await f.page.waitForFunction(() => document.querySelector('.backup-dialog')?.textContent.includes('云功能无需订阅'))
       await f.pendingGets.shift()()
       await new Promise(resolve => setTimeout(resolve, 100))
-      await f.page.waitForFunction(() => document.querySelector('.backup-trigger')?.textContent.includes('未开启'))
+      await f.page.waitForFunction(() => document.querySelector('.backup-trigger')?.textContent.includes('待选择'))
       assert.doesNotMatch(await f.page.$eval('.backup-dialog', el => el.textContent), /同意并开启|关闭云端备份/)
     } finally { await f.page.close() }
   })
@@ -221,6 +230,36 @@ try {
       await f.pendingGets.shift()()
       await new Promise(resolve => setTimeout(resolve, 100))
       await f.page.waitForFunction(() => document.querySelector('.backup-trigger')?.textContent.includes('未开启'), { timeout: 1500 })
+    } finally { await f.page.close() }
+  })
+  await scenario('files missing on this computer are listed and removed only after a second confirmation', async () => {
+    const missing = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, projectKey: 'synthetic', projectName: '备份合成项目',
+      path: `证据材料/第${i + 1}组/合成证据-${i + 1}-一个比较长的文件名用来检查换行是否正常.pdf` }))
+    const f = await fixture({ enabled: true, decided: true, cloudAccess: { canRead: true, canWrite: true },
+      missing, missingBackups: 12, missingBackupsKey: 'synthetic-list-1' })
+    try {
+      const trigger = () => f.page.$eval('.backup-trigger', el => el.textContent)
+      assert.match(await trigger(), /电脑上找不到 12 份/)
+      assert.equal(await f.page.$('.backup-dialog'), null)
+      await f.page.screenshot({ path: out + '/missing-bar.png' })
+      await f.page.click('.backup-trigger')
+      await f.page.waitForSelector('.backup-missing', { visible: true })
+      await f.page.screenshot({ path: out + '/missing-notice.png' })
+      await clickButton(f.page, '查看这些文件')
+      await f.page.waitForFunction(() => document.querySelectorAll('.backup-missing-list li').length === 12)
+      await clickButton(f.page, '从云端删除…')
+      await f.page.waitForFunction(() => document.querySelector('.backup-missing').textContent.includes('确认从云端删除这 12 份备份'))
+      assert.equal(f.removals.length, 0)
+      await f.page.screenshot({ path: out + '/missing-confirm-light.png' })
+      await f.page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+      await f.page.screenshot({ path: out + '/missing-confirm-dark.png' })
+      await clickButton(f.page, '确认删除')
+      await f.page.waitForFunction(() => !document.querySelector('.backup-missing'))
+      assert.equal(f.removals.length, 1)
+      assert.equal(f.removals[0].files.length, 12)
+      assert.equal(f.removals[0].accountScope, 'synthetic-account-a')
+      assert.doesNotMatch(await trigger(), /找不到/)
+      assert.deepEqual(f.errors, [])
     } finally { await f.page.close() }
   })
 } finally {
