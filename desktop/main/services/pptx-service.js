@@ -109,7 +109,8 @@ function createPptxDescriptor() {
       // dev 态固定 5001（对齐 application.yml 默认值与 docker 映射）；打包态动态挑空闲端口
       return ctx.packaged ? findFreePort() : 5001
     },
-    startTimeoutMs: () => 30000,
+    // dev-board#2226: measured on a 2-core 8 GB Windows machine, 28 s after the migration it was still importing
+    startTimeoutMs: () => 90000,
     prepare: async (ctx) => {
       if (!ctx.packaged) return
       fs.mkdirSync(dataDir(ctx), { recursive: true })
