@@ -41,14 +41,18 @@ public class MobileBackupService {
     }
     private User user(Long id) { return users.findById(id).orElseThrow(() -> new IllegalArgumentException(com.checkba.service.LangText.of("用户不存在", "User not found"))); }
     public boolean enabled(Long id) { return user(id).isFileCloudBackupEnabled(); }
-    public boolean eligible(Long id) { return enabled(id) && quota.canRead(id); }
-    public Map<String,Object> consent(Long id) {
+    public boolean eligible(Long id) { return enabled(id) && quota.canReadBackups(id); }
+    public Map<String,Object> consent(Long id) { return consentState(id,true); }
+    /** Desktops released before dev-board#2265 read any cloudAccess as "terms not accepted"; they get the reply they were built for. */
+    public Map<String,Object> consentForEarlierDesktop(Long id) { return consentState(id,false); }
+    private Map<String,Object> consentState(Long id,boolean backupRead) {
         User u=user(id);
         Map<String,Object> out=new LinkedHashMap<>();
         out.put("enabled",u.isFileCloudBackupEnabled() && !u.isCloudBackupPaused()); out.put("backupPaused",u.isCloudBackupPaused()); out.put("decided",u.getFileCloudBackupDecidedAt()!=null);
         try { out.put("subscriptionActive",quota.subscriptionQuota(id)>0);out.put("subscriptionAvailable",true); }
         catch (MobileBillingFailureException e) { out.put("subscriptionActive",false);out.put("subscriptionAvailable",false); }
-        quota.appendCloudState(id,out);
+        if(backupRead) quota.appendBackupState(id,Boolean.TRUE.equals(out.get("subscriptionActive")),out);
+        else quota.appendCloudState(id,out);
         out.put("consentVersion",CONSENT_VERSION);
         out.put("cleanupPending",backups.findByUserId(id).stream().anyMatch(row -> row.isPendingDeletion() && !row.isHeld())
                 || (versionObjects!=null && versionObjects.cleanupPending(id)));
@@ -70,7 +74,7 @@ public class MobileBackupService {
         return consent(id);
     }
     private void requirePublication(Long id) {
-        quota.requireCloudWrite(id);
+        quota.requireBackupWrite(id);
         if(user(id).isCloudBackupPaused() || !enabled(id)) throw new IllegalArgumentException(CloudBillingText.get("backupEnableBilling"));
     }
     public void requireEligible(Long id) { if (!eligible(id)) throw new IllegalArgumentException(offlineMessage()); }
@@ -82,7 +86,9 @@ public class MobileBackupService {
     public List<Map<String,Object>> list(Long id,String device,String key) {
         if (device==null || device.isBlank()) throw new IllegalArgumentException(com.checkba.service.LangText.of("缺少设备编号", "Missing device id"));
         return backups.findByUserId(id).stream().filter(row -> device.equals(row.getDeviceId()) && (key==null || key.equals(row.getProjectKey())))
-                .filter(row -> !row.isPendingDeletion()).map(this::entry).toList();
+                .filter(row -> !row.isPendingDeletion()).map(row -> {
+                    var out=entry(row);out.put("backedUpAt",row.getUpdatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());return out;
+                }).toList();
     }
     @Transactional
     public void manifest(Long id,String device,String key,List<Map<String,Object>> entries,Integer totalCount) {
@@ -155,13 +161,15 @@ public class MobileBackupService {
             }
         });
         LocalDateTime now=LocalDateTime.now();
-        // dev-board#3025: the same file is back, so its held and restored copies are superseded; never keep two. Another
-        // file at the place of a restored copy hides that copy again for 30 days instead of listing one path twice.
+        // dev-board#3025: the same file is back, so its held and restored copies are superseded; never keep two. A current copy at the
+        // same place is from before the desktop numbered the file again (its drive was away): the desktop no longer
+        // deletes that one, so it goes here, at once if it is the same file and otherwise like a deleted one. The same for a
+        // restored copy when another file comes to its place: one path is never listed twice.
         for (MobileFileBackup other:backups.findByUserIdAndDeviceIdAndProjectKey(id,device,key)) {
-            boolean restored=other.getKeepUntil()!=null;
-            if (Objects.equals(other.getId(),row.getId()) || !restored && !other.isHeld()) continue;
-            if (supersedes(uid,path,sha256,other)) other.purgeNow();
-            else if (restored && path.equals(other.getPath())) other.hold(now.plusDays(DELETED_FILE_DAYS));
+            if (Objects.equals(other.getId(),row.getId())) continue;
+            boolean current=!other.isPendingDeletion() && path.equals(other.getPath());
+            if ((current || other.isHeld() || other.getKeepUntil()!=null) && supersedes(uid,path,sha256,other)) other.purgeNow();
+            else if (current) other.hold(now.plusDays(DELETED_FILE_DAYS));
             else continue;
             backups.save(other);
         }

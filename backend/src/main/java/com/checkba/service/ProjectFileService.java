@@ -70,6 +70,14 @@ public class ProjectFileService {
         this.rememberedAiMarks = rememberedAiMarks;
     }
 
+    /** Null only where a test builds this service by hand. */
+    private com.checkba.repository.HandDeletedFileRepository handDeletedFiles;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setHandDeletedFiles(com.checkba.repository.HandDeletedFileRepository handDeletedFiles) {
+        this.handDeletedFiles = handDeletedFiles;
+    }
+
     /** 手工 new 出来的实例（测试）补上解析器。 */
     void setStorageResolverForTest(com.checkba.storage.ProjectStorageResolver resolver) {
         this.storageResolver = resolver;
@@ -1265,6 +1273,57 @@ public class ProjectFileService {
         signalChange(file.getProjectId(), userId);
     }
 
+    /**
+     * The user deletes a file or folder in the app. Only the deletions made through these ByHand methods and
+     * {@link #batchDelete} take the cloud backup with them (dev-board#3025); the AI, clean-up code and the folder
+     * check use the plain ones.
+     */
+    @Transactional
+    public void deleteByHand(Long fileId, Long userId) {
+        rememberDeletedByHand(fileId, false);
+        delete(fileId, userId);
+    }
+
+    /** The user empties the recycle bin, see {@link #deleteByHand}. */
+    @Transactional
+    public void permDeleteByHand(Long fileId, Long userId, boolean diskHandled) {
+        rememberDeletedByHand(fileId, true);
+        permDelete(fileId, userId, diskHandled);
+    }
+
+    /** {@code recycled}: also what was already in the recycle bin below this folder. */
+    private void rememberDeletedByHand(Long fileId, boolean recycled) {
+        // The official cloud has no backups of its own files.
+        if (handDeletedFiles == null || cloudStorageQuota != null && cloudStorageQuota.isEnabled()) return;
+        ProjectFile top = fileId == null ? null : projectFileRepository.findById(fileId).orElse(null);
+        if (top == null) return;
+        List<ProjectFile> tree = new ArrayList<>();
+        collectSubtree(top, tree);
+        java.util.Set<String> known = new java.util.HashSet<>();
+        for (var row : handDeletedFiles.findByProjectId(top.getProjectId())) known.add(row.getFileUid());
+        for (ProjectFile file : tree) {
+            if (Boolean.TRUE.equals(file.getIsFolder()) || !StringUtils.hasText(file.getUid())
+                    || !recycled && Boolean.TRUE.equals(file.getIsDeleted()) || !known.add(file.getUid())) continue;
+            var row = new com.checkba.model.entity.HandDeletedFile();
+            row.setProjectId(file.getProjectId());
+            row.setFileUid(file.getUid());
+            row.setDeletedAt(LocalDateTime.now());
+            handDeletedFiles.save(row);
+        }
+    }
+
+    /** These files are back, or left the disk without the user deleting them. */
+    private void forgetDeletedByHand(ProjectFile top) {
+        if (handDeletedFiles == null) return;
+        var rows = handDeletedFiles.findByProjectId(top.getProjectId());
+        if (rows.isEmpty()) return;
+        List<ProjectFile> tree = new ArrayList<>();
+        collectSubtree(top, tree);
+        java.util.Set<String> live = new java.util.HashSet<>();
+        for (ProjectFile file : tree) if (!Boolean.TRUE.equals(file.getIsDeleted())) live.add(file.getUid());
+        handDeletedFiles.deleteAll(rows.stream().filter(row -> live.contains(row.getFileUid())).toList());
+    }
+
     private void softDeleteRecursive(ProjectFile file) {
         requireManagedFile(file);
         // 如果是文件夹，递归软删除子文件
@@ -1367,6 +1426,7 @@ public class ProjectFileService {
         if (file == null) {
             return false;
         }
+        forgetDeletedByHand(file);
         purgeRecursive(file, false);
         signalChange(file.getProjectId(), userId);
         return true;
@@ -1630,6 +1690,7 @@ public class ProjectFileService {
                      "A file or folder with this name already exists at the original location; rename it before restoring: ") + file.getName());
          }
          restoreRecursive(file);
+         forgetDeletedByHand(file);
          signalChange(file.getProjectId(), userId);
     }
     
@@ -1751,7 +1812,7 @@ public class ProjectFileService {
     }
 
     /**
-     * 批量删除（支持文件夹递归删除）
+     * 用户在界面里批量删除（支持文件夹递归删除），同 {@link #deleteByHand}
      */
     @Transactional
     public void batchDelete(Long projectId, com.checkba.model.dto.ProjectFileBatchRequest request, Long userId) {
@@ -1766,7 +1827,7 @@ public class ProjectFileService {
                 throw new IllegalArgumentException(LangText.of("跨项目删除不支持: ", "Cross-project deletion is not supported: ") + id);
             }
             try {
-                delete(id, userId);
+                deleteByHand(id, userId);
             } catch (IllegalArgumentException e) {
                 // 忽略文件不存在的错误，实现幂等删除（消息可能是中文或英文，两个都要匹配）
                 if (e.getMessage() != null && (e.getMessage().contains("文件不存在") || e.getMessage().contains("File not found"))) {
