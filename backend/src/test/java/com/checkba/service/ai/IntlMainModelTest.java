@@ -305,7 +305,7 @@ class IntlMainModelTest {
         region(server);
         ReflectionTestUtils.setField(models, "localMode", false);
         assertEquals(V4, models.resolveMainModel());
-        assertEquals(V4, auto(SmartModelRouter.Tier.DEEP, false));
+        assertEquals(KIMI, auto(SmartModelRouter.Tier.DEEP, false));
     }
 
     @Test
