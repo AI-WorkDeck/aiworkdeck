@@ -65,16 +65,22 @@ function safeSource(v) {
   return `${/^[\w.-]{1,80}\.(?:m?js|ts|vue|html)$/.test(name) ? name : '?'}:${m[2]}:${m[3]}`
 }
 
+// 报错说明可以有好几行，里面「名字@…:分:秒」的一行也像调用栈：位置必须是带协议的脚本地址，否则整行不要
 function safeStack(v) {
   const frames = []
   for (const line of String(v || '').split('\n')) {
-    const m = line.match(/^\s*at (?:(.*) \()?([^()]*:\d+:\d+)\)?$/) || line.match(/^([^@]*)@(.*:\d+:\d+)$/)
-    if (!m) continue
-    const fn = /^[\w$.<> ]{1,80}$/.test(m[1] || '') ? m[1] : '?'
-    frames.push(`at ${fn} (${safeSource(m[2])})`)
+    const m = line.match(/^\s*at (?:(.*) \()?(?:async )?([^()\s]+:\d+:\d+)\)?$/) || line.match(/^([^@]*)@(\S+:\d+:\d+)$/)
+    const at = m && /^[a-z][a-z\d+.-]*:\/\//i.test(m[2]) ? safeSource(m[2]) : '?:'
+    if (at.startsWith('?:')) continue
+    frames.push(`at ${safeFunction(m[1])} (${at})`)
     if (frames.length === MAX_FRAMES) break
   }
   return frames.join('\n')
+}
+
+function safeFunction(name) {
+  const known = /^(?:(?:async|new|get|set) )?[\w$.<>]{1,80}$/.test(name || '') && !/(?:^|[^A-Za-z\d])(?:awd[a-z]{0,4}_|gh[a-z]_|eyJ)/.test(name)
+  return known ? name : '?'
 }
 
 function truncate(v, max) {

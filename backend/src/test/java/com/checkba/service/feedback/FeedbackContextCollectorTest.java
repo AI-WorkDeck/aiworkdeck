@@ -47,7 +47,8 @@ class FeedbackContextCollectorTest {
             "张三离婚协议.docx", "/Users/zhangsan/案件/Acme merger.pdf", "project plan", "contract", "请把违约金改成三十万元", "please change the price",
             "13800138000", "110101199003077777", "123456", "https://b.oss-cn-beijing.aliyuncs.com/k?OSSAccessKeyId=LTAIS3CRETVALUE&Signature=S3CRETVALUE%3D",
             "awdt_S3CRETVALUE", "Bearer S3CRETVALUE", "eyJhbGciOiJIUzI1NiJ9.S3CRETVALUE.S3CRETVALUE", "sk-or-v1-S3CRETVALUE0123",
-            "0f8c2f6b5d7e4a1c9b3d2e1f0a9b8c7d", "Zhang San"})
+            "0f8c2f6b5d7e4a1c9b3d2e1f0a9b8c7d", "Zhang San",
+            "HTTP 200 code=张三离婚协议.docx type=- requestId=- provider=- body=null", "HTTP 200 code=- type=- requestId=awdt_S3CRETVALUE provider=Zhangsan body=[3 chars]"})
     void variablesNeverLeaveWhereverTheyAreLogged(String value) {
         IOException thrown = new FileNotFoundException(value + " (No such file or directory)");
         OURS.info("打开 {} 完成", value);
@@ -79,6 +80,7 @@ class FeedbackContextCollectorTest {
         OURS.warn("出错 {}", new IOException("张三.docx").toString());
         OURS.warn("出错 {}", LogSafe.why(new IllegalStateException("张三", new IOException("李四"))));
         OURS.warn("模型 {}", LogSafe.upstream(429, "{\"error\":{\"code\":\"rate_limit_exceeded\",\"message\":\"张三\"}}", null));
+        OURS.warn("模型 {}", LogSafe.upstream(400, "{\"error\":{\"code\":\"张三\",\"type\":\"invalid request error\",\"metadata\":{\"provider_name\":\"李四\"}}}", "req_7f-3"));
         OURS.warn("直接带异常", new IllegalArgumentException("张三"));
 
         String out = collector.backendLogTail();
@@ -89,6 +91,7 @@ class FeedbackContextCollectorTest {
         assertTrue(out.contains("出错 java.io.IOException [9 chars]\n"), out);
         assertTrue(Pattern.compile("出错 java\\.lang\\.IllegalStateException at FeedbackContextCollectorTest\\.java:\\d+ <- java\\.io\\.IOException\n").matcher(out).find(), out);
         assertTrue(out.contains("模型 HTTP 429 code=rate_limit_exceeded type=- requestId=- provider=- body=["), out);
+        assertTrue(out.contains("模型 HTTP 400 code=格式不符 type=invalid request error requestId=req_7f-3 provider=未知供应商 body=["), out);
         assertTrue(out.contains("直接带异常\njava.lang.IllegalArgumentException\n\tat "), out);
         assertFalse(out.contains("张三") || out.contains("李四"), out);
     }
@@ -102,6 +105,36 @@ class FeedbackContextCollectorTest {
         assertTrue(out.length() <= SafeLogTail.MAX_CHARS && out.length() > SafeLogTail.MAX_CHARS - 200, "长度 " + out.length());
         assertTrue(out.endsWith("第 2999 行\n"), out.substring(out.length() - 80));
         assertTrue(out.startsWith("20"), "从整行开始");
+    }
+
+    @Test
+    void oneVeryLongLineDoesNotPushOutTheOthers() {
+        OURS.warn("前一行");
+        OURS.warn("长".repeat(SafeLogTail.MAX_CHARS + 1));
+        OURS.warn("后一行");
+
+        String out = collector.backendLogTail();
+
+        assertTrue(out.contains("前一行\n") && out.contains("长长") && out.endsWith("后一行\n"), "长度 " + out.length());
+        assertEquals(3, out.lines().count());
+    }
+
+    /** 调试级别的日志可能由用户自己打开，里面带的内容没有逐条看过。 */
+    @Test
+    void debugLinesAreNotCollected() {
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) OURS;
+        ch.qos.logback.classic.Level before = logger.getLevel();
+        logger.setLevel(ch.qos.logback.classic.Level.TRACE);
+        try {
+            OURS.trace("细节一");
+            OURS.debug("细节二");
+            OURS.info("留下");
+        } finally {
+            logger.setLevel(before);
+        }
+        String out = collector.backendLogTail();
+        assertFalse(out.contains("细节"), out);
+        assertTrue(out.endsWith("留下\n"), out);
     }
 
     /** 拼进日志句子里的这些只会是编号、类名或写死的话。 */

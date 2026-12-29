@@ -15,7 +15,7 @@ description: 用户反馈闭环领域。任务涉及右下角反馈浮窗、反�
 - `frontend/src/components/FeedbackWidget.vue` — **面板本体，不含入口**（浏览器/桌面通用；截图仅桌面）
 - `frontend/src/utils/feedbackWidget.js` — 在 `<body>` 下单独 `createApp` 挂载，全应用一个实例
 - `frontend/src/utils/overlayState.js` — 页面树之外的浮层开关（模块级 ref）
-- `frontend/src/utils/errorBuffer.js` — 最近 20 条前端报错环形缓冲，`main.js` 的全局错误处理器写入；说明只留浏览器与网络库的固定说法，其余写 `[N chars]`，栈只留函数名、脚本文件名与行列号
+- `frontend/src/utils/errorBuffer.js` — 最近 20 条前端报错环形缓冲，`main.js` 的全局错误处理器写入；说明只留浏览器与网络库的固定说法，其余写 `[N chars]`，栈只留函数名、脚本文件名与行列号；位置不是带协议的脚本地址的行整行不要（报错正文里「名字@…:分:秒」也像调用栈）
 - `frontend/src/App.vue` `onLaunch` — 挂载点；`frontend/src/services/api.js` — `submitFeedback` 等
 
 **存储与接口（后端 `com.checkba`）**

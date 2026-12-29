@@ -3,6 +3,7 @@
 
 package com.checkba.service.feedback;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.classic.spi.ThrowableProxy;
@@ -15,6 +16,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -30,6 +32,8 @@ final class SafeLogTail extends AppenderBase<ILoggingEvent> {
 
     /** 反馈是给人和模型看的，整份日志既没用也涨库。 */
     static final int MAX_CHARS = 16 * 1024;
+    /** 单条最多占一半，不能把前面的全挤掉。 */
+    private static final int MAX_ENTRY = MAX_CHARS / 2;
     private static final int MAX_FRAMES = 12;
     private static final int MAX_CAUSES = 5;
     private static final String OURS = "com.checkba.";
@@ -39,8 +43,8 @@ final class SafeLogTail extends AppenderBase<ILoggingEvent> {
     private static final String FIXED = "(?: \\(HTTP [1-5]\\d\\d\\)| \\(SQLState=[0-9A-Z]{5} code=-?\\d+\\))?";
     /** {@link LogSafe#why} 的写法，或异常 toString() 的开头：类型、固定字段、代码位置、逐层原因，到此为止，后面的说明不要。 */
     private static final Pattern WHY = Pattern.compile(TYPE + FIXED + "(?: at [A-Z]\\w*\\.java:\\d+)?(?: <- " + TYPE + FIXED + ")*");
-    /** {@link LogSafe#upstream} 的写法，各字段在那里已逐个核对过。 */
-    private static final Pattern UPSTREAM = Pattern.compile("HTTP \\d{1,3} code=\\S+ type=\\S+(?: limitSource=\\S+)? requestId=\\S+ provider=\\S+ body=(?:null|\\[\\d+ chars])");
+    /** {@link LogSafe#upstream} 的写法；别处拼出来的文字也可能长这样，所以各字段再核对一遍，见 {@link #upstream}。 */
+    private static final Pattern UPSTREAM = Pattern.compile("HTTP \\d{1,3} code=(.+?) type=(.+?)(?: limitSource=(.+?))? requestId=(\\S+) provider=(\\S+) body=(?:null|\\[\\d+ chars])");
     /** 错误码连写成一个词；带空格、点的可能是文件名。 */
     private static final Pattern CODE = Pattern.compile("[A-Za-z0-9_]+");
     private static final Pattern LENGTH_ONLY = Pattern.compile("\\[\\d+ chars]");
@@ -54,7 +58,10 @@ final class SafeLogTail extends AppenderBase<ILoggingEvent> {
 
     @Override
     protected void append(ILoggingEvent event) {
+        // 调试级别只有用户自己打开才有，内容没有逐条看过
+        if (!event.getLevel().isGreaterOrEqual(Level.INFO)) return;
         String entry = render(event);
+        if (entry.length() > MAX_ENTRY) entry = entry.substring(0, MAX_ENTRY - 2) + "…\n";
         synchronized (entries) {
             entries.addLast(entry);
             size += entry.length();
@@ -105,11 +112,21 @@ final class SafeLogTail extends AppenderBase<ILoggingEvent> {
         if (value instanceof Number n) return String.valueOf(n).replaceAll("\\D", "").length() > 10 ? LogSafe.chars(n) : n;
         if (!(value instanceof CharSequence)) return LogSafe.chars(value);
         String s = value.toString();
-        if (LENGTH_ONLY.matcher(s).matches() || UPSTREAM.matcher(s).matches() || !LogSafe.date(s).equals(LogSafe.chars(s))) return s;
+        if (LENGTH_ONLY.matcher(s).matches() || upstream(s) || !LogSafe.date(s).equals(LogSafe.chars(s))) return s;
         // 四位以上的纯数字文字可能是验证码、密码；编号都是数值类型，不走这里
         if (s.matches("\\d+")) return s.length() <= 3 ? s : LogSafe.chars(s);
         if (!LogSafe.id(s).equals(LogSafe.chars(s)) || CODE.matcher(s).matches() && s.equals(LogSafe.token(s))) return s;
         return exceptionText(s);
+    }
+
+    private static boolean upstream(String s) {
+        Matcher m = UPSTREAM.matcher(s);
+        return m.matches() && fixed(m.group(1), LogSafe::token) && fixed(m.group(2), LogSafe::token) && fixed(m.group(3), LogSafe::token)
+                && fixed(m.group(4), LogSafe::requestId) && fixed(m.group(5), LogSafe::provider);
+    }
+
+    private static boolean fixed(String field, UnaryOperator<String> check) {
+        return field == null || field.equals("-") || field.equals(check.apply(field));
     }
 
     private static String exceptionText(String s) {
