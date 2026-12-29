@@ -9,6 +9,7 @@ import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.AiAssistantFiles;
 import com.checkba.service.LocalProjectFileChangeService;
 import com.checkba.service.ProjectFileService;
+import com.checkba.service.ProjectPresence;
 import com.checkba.service.ai.AiDocxExportService;
 import com.checkba.storage.ProjectStorageResolver;
 import com.checkba.version.WorkSessionService;
@@ -59,6 +60,13 @@ class AssignmentOutputs {
         this.storage = storage;
         this.localChanges = localChanges;
         this.workSessionService = workSessionService;
+    }
+
+    private ProjectPresence presence;
+
+    @Autowired(required = false)
+    void setPresence(ProjectPresence presence) {
+        this.presence = presence;
     }
 
     ProjectFile save(AssistantAssignment assignment, AssistantAssignmentRun run, AssignmentPrompt.Entry entry, LocalDateTime now) {

@@ -20,6 +20,8 @@ import com.checkba.service.ai.LegalSourceCheck;
 import com.checkba.service.AppLanguageScope;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectFileAccessService;
+import com.checkba.service.ProjectPresence;
+import com.checkba.service.ProjectService;
 import com.checkba.service.account.AccountException;
 import com.checkba.service.revision.PendingRevisionService;
 import com.checkba.storage.StorageServiceFactory;
@@ -121,6 +123,16 @@ public class AssignmentEngine {
     @Autowired(required = false)
     void setPendingRevisions(PendingRevisionService pendingRevisions) {
         this.pendingRevisions = pendingRevisions;
+    }
+
+    private ProjectPresence presence;
+
+    @Autowired(required = false)
+    void setPresence(ProjectPresence presence) {
+        this.presence = presence;
+    }
+
+    public void onProjectDeleted(ProjectService.ProjectDeletedEvent event) {
     }
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {

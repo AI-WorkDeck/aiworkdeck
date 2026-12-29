@@ -693,6 +693,13 @@ public class DocInsightService {
         pool.shutdownNow();
     }
 
+    private com.checkba.service.ProjectPresence presence;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPresence(com.checkba.service.ProjectPresence presence) {
+        this.presence = presence;
+    }
+
     // ---------------------------------------------------------------- 发起
 
     /** 发起一次解析（异步）。返回时 run 已经以 RUNNING 落库，前端可以立刻开始轮询。 */

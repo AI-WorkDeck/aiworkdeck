@@ -338,6 +338,112 @@ class DocInsightServiceTest {
                 .orElseThrow(() -> new AssertionError("没有抽到 " + kind + " 实体"));
     }
 
+    // ---------------------------------------------------------------- 解析到一半删案卷（dev-board#3032）
+
+    /** 删案卷：案卷行和这个案卷的解析记录在同一刻没了。 */
+    private void deleteCase(com.checkba.service.DeletedCases cases) {
+        cases.delete(PID);
+        runStore.clear();
+        entityStore.clear();
+        findingStore.clear();
+    }
+
+    private void awaitIdle() throws Exception {
+        java.util.Set<?> inFlight = (java.util.Set<?>) org.springframework.test.util.ReflectionTestUtils.getField(svc, "inFlight");
+        for (int i = 0; i < 200 && !inFlight.isEmpty(); i++) Thread.sleep(25);
+        assertTrue(inFlight.isEmpty(), "解析还没停");
+    }
+
+    private void assertNothingLeft() {
+        assertTrue(runStore.isEmpty(), "写回了解析记录");
+        assertTrue(entityStore.isEmpty(), "写回了实体");
+        assertTrue(findingStore.isEmpty(), "写回了发现");
+    }
+
+    @Test
+    void aParseWhoseCaseIsDeletedAsksNothingMoreAndWritesNothing() throws Exception {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        svc.setPresence(cases.presence);
+        props.setChunkChars(50);
+        props.setChunkOverlap(0);
+        when(model.generate(anyList())).thenAnswer(inv -> {
+            deleteCase(cases);
+            return modelReply(MODEL_JSON);
+        });
+
+        svc.startParse(UID, PID, DOC);
+        awaitIdle();
+
+        verify(model, org.mockito.Mockito.times(1)).generate(anyList());
+        verify(tokenUsageService).recordUsage(any(), any(), any(), any(), any());
+        verifyNoInteractions(qichacha, mcp);
+        assertNothingLeft();
+    }
+
+    @Test
+    void lookupsStopWhenTheCaseIsDeletedMeanwhile() throws Exception {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        svc.setPresence(cases.presence);
+        when(qichacha.queryEciInfoJson(anyString())).thenAnswer(inv -> {
+            deleteCase(cases);
+            return QCC_FULL;
+        });
+
+        svc.startParse(UID, PID, DOC);
+        awaitIdle();
+
+        verify(qichacha, org.mockito.Mockito.times(1)).queryEciInfoJson(anyString());
+        verifyNoInteractions(mcp);
+        assertNothingLeft();
+    }
+
+    @Test
+    void aDeletedCaseCannotBeParsed() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        svc.setPresence(cases.presence);
+        cases.delete(PID);
+        assertThrows(IllegalArgumentException.class, () -> svc.startParse(UID, PID, DOC));
+        verify(model, never()).generate(anyList());
+        assertNothingLeft();
+        assertTrue(((java.util.Set<?>) org.springframework.test.util.ReflectionTestUtils.getField(svc, "inFlight")).isEmpty());
+    }
+
+    @Test
+    void aFreshLookupIsNotWrittenIntoADeletedCase() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        svc.setPresence(cases.presence);
+        DocInsightEntity row = new DocInsightEntity();
+        row.setId(77L);
+        row.setRunId(1L);
+        row.setProjectId(PID);
+        row.setKind(DocInsightEntity.KIND_COMPANY);
+        row.setName("京微资易科技有限公司");
+        row.setNormKey("京微资易科技有限公司");
+        entityStore.put(77L, row);
+        when(qichacha.queryEciInfoJson(anyString())).thenAnswer(inv -> {
+            deleteCase(cases);
+            return QCC_FULL;
+        });
+        assertThrows(IllegalArgumentException.class, () -> svc.refreshEntity(UID, PID, 77L));
+        assertNothingLeft();
+    }
+
+    @Test
+    void aDeepReviewStopsAskingWhenTheCaseIsDeleted() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        svc.setPresence(cases.presence);
+        props.setChunkChars(50);
+        props.setChunkOverlap(0);
+        props.setDeepConcurrency(1);
+        when(model.generate(anyList())).thenAnswer(inv -> {
+            cases.delete(PID);
+            return modelReply("{\"claims\":[],\"issues\":[]}");
+        });
+        ReviewResult result = svc.review(UID, PID, DOC, List.of(new ParagraphInput(0, "甲方应当按期付款。\n".repeat(400))), true, false);
+        verify(model, org.mockito.Mockito.times(1)).generate(anyList());
+        assertEquals(false, result.summary().get("deepComplete"));
+    }
+
     // ---------------------------------------------------------------- 中间态与单飞
 
     @Test

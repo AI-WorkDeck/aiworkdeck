@@ -240,4 +240,117 @@ class PluginJobServiceTest {
         assertEquals(3, s.done());
         assertEquals(null, svc.status("nope"));
     }
+
+    // ---------------------------------------------------------------- dev-board#3032: the case is deleted
+
+    private final com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+
+    private int saves() {
+        synchronized (saved) { return saved.size(); }
+    }
+
+    @Test
+    @DisplayName("deleting the case stops its running and queued jobs, and only its own")
+    void deletingTheCaseStopsItsJobs() throws Exception {
+        svc.setPresence(cases.presence);
+        CountDownLatch started = new CountDownLatch(2);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch stopped = new CountDownLatch(1);
+        AtomicBoolean queuedRan = new AtomicBoolean();
+        svc.start("p1", "k", "mine", call("conv-1"), ctx -> {
+            started.countDown();
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                stopped.countDown();
+                throw e;
+            }
+        });
+        JobHandle other = svc.start("p1", "k", "other", new ToolCall(2L, null, 9L, null), ctx -> {
+            started.countDown();
+            release.await(5, TimeUnit.SECONDS);
+        });
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        JobHandle queued = svc.start("p1", "k", "queued", call(null), ctx -> queuedRan.set(true));
+        int before = saves();
+
+        cases.delete(1L);
+        svc.onProjectDeleted(new com.checkba.service.ProjectService.ProjectDeletedEvent(1L));
+
+        assertTrue(stopped.await(3, TimeUnit.SECONDS), "the running job must be interrupted");
+        when(repo.findById(any())).thenReturn(Optional.empty());
+        assertEquals(null, svc.status(queued.jobId()), "nothing about the deleted case stays in memory");
+        release.countDown();
+        await(svc, other.jobId(), "done");
+        assertFalse(queuedRan.get());
+        synchronized (saved) {
+            assertTrue(saved.subList(before, saved.size()).stream().noneMatch(s -> "cancelled".equals(s[0])),
+                    "a stopped job must not put its row back");
+        }
+    }
+
+    @Test
+    @DisplayName("without the event, a job finds out when it reports progress: nothing written or shown, then it stops")
+    void aJobWhoseCaseIsGoneWritesNothingAndStops() throws Exception {
+        svc.setPresence(cases.presence);
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch deleted = new CountDownLatch(1);
+        CountDownLatch stopped = new CountDownLatch(1);
+        AtomicBoolean wentOn = new AtomicBoolean();
+        svc.start("p1", "k", "mine", call("conv-1"), ctx -> {
+            started.countDown();
+            deleted.await(5, TimeUnit.SECONDS);
+            ctx.progress(1, 2, "half");
+            try {
+                ctx.checkCancelled();
+                wentOn.set(true);
+            } finally {
+                stopped.countDown();
+            }
+        });
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        int before = saves();
+        org.mockito.Mockito.clearInvocations(bridge);
+
+        cases.delete(1L);
+        deleted.countDown();
+
+        assertTrue(stopped.await(5, TimeUnit.SECONDS));
+        svc.shutdown();
+        Thread.sleep(100);
+        assertFalse(wentOn.get(), "checkCancelled must stop the job");
+        assertEquals(before, saves());
+        org.mockito.Mockito.verifyNoInteractions(bridge);
+    }
+
+    @Test
+    @DisplayName("a job cannot be started in a deleted case")
+    void aDeletedCaseTakesNoNewJob() {
+        svc.setPresence(cases.presence);
+        cases.delete(1L);
+        AtomicBoolean ran = new AtomicBoolean();
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> svc.start("p1", "k", "late", call(null), ctx -> ran.set(true)));
+        assertEquals(0, saves());
+        assertFalse(ran.get());
+    }
+
+    @Test
+    @DisplayName("startup recovery does not put back a job whose case is deleted")
+    void recoveryLeavesDeletedCasesAlone() {
+        svc.setPresence(cases.presence);
+        cases.delete(1L);
+        PluginJob gone = new PluginJob();
+        gone.setId("01GONE");
+        gone.setProjectId(1L);
+        gone.setStatus("running");
+        PluginJob kept = new PluginJob();
+        kept.setId("01KEPT");
+        kept.setProjectId(2L);
+        kept.setStatus("running");
+        when(repo.findByStatusIn(anyList())).thenReturn(List.of(gone, kept));
+        svc.recoverOrphans();
+        verify(repo).save(kept);
+        verify(repo, org.mockito.Mockito.never()).save(gone);
+    }
 }

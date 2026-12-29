@@ -69,6 +69,16 @@ public class PluginJobService {
         this.progressThrottleMs = progressThrottleMs;
     }
 
+    private com.checkba.service.ProjectPresence presence;
+
+    @Autowired(required = false)
+    public void setPresence(com.checkba.service.ProjectPresence presence) {
+        this.presence = presence;
+    }
+
+    public void onProjectDeleted(com.checkba.service.ProjectService.ProjectDeletedEvent event) {
+    }
+
     /** 一个在本进程生命周期内的任务：实体 + 取消标记 + 提交句柄。 */
     private static final class JobState {
         final PluginJob job;

@@ -2263,7 +2263,7 @@ class AssignmentEngineTest {
 
     static class FakeRunner implements AssignmentRunner {
         final List<Long> started = new ArrayList<>();
-        final List<Long> cancelled = new ArrayList<>();
+        final List<Long> cancelled = new java.util.concurrent.CopyOnWriteArrayList<>();
         final Map<Long, Poll> polls = new HashMap<>();
         RuntimeException paidAccess;
 
@@ -2272,6 +2272,7 @@ class AssignmentEngineTest {
         }
 
         RuntimeException startFailure;
+        Runnable onStart;
         String lastPrompt = "";
 
         boolean platform = true;
@@ -2289,6 +2290,7 @@ class AssignmentEngineTest {
             assertEquals(conversationId, run.getConversationId(), "the conversation is stored before submitting");
             if (startFailure != null) throw startFailure;
             started.add(run.getId());
+            if (onStart != null) onStart.run();
             lastPrompt = prompt;
             return new Started(conversationId, "run-" + run.getId());
         }
@@ -2346,6 +2348,105 @@ class AssignmentEngineTest {
         @Override public void release(AssistantAssignmentRun run) {
             released.add(run.getId());
         }
+    }
+
+    // ---------------------------------------------------------------- 删案卷时正在跑的交办（dev-board#3032）
+
+    @Test
+    void deletingTheCaseStopsItsRunAndNoOther() throws Exception {
+        AssistantAssignment here = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignment elsewhere = assignment(AssistantAssignment.SCHEDULE);
+        elsewhere.setProjectId(8L);
+        elsewhere = assignments.save(elsewhere);
+        queued(here, "k-here");
+        queued(elsewhere, "k-elsewhere");
+        engine.dispatch();
+        Long mine = runsOf(here).get(0).getId();
+        assertEquals(2, runner.started.size());
+
+        runs.deleteAll(runsOf(here));   // the deletion has committed: the rows are gone, only the model is still working
+        engine.onProjectDeleted(new com.checkba.service.ProjectService.ProjectDeletedEvent(PROJECT));
+
+        for (int i = 0; i < 200 && runner.cancelled.isEmpty(); i++) Thread.sleep(10);
+        assertEquals(List.of(mine), runner.cancelled);
+        assertEquals(AssistantAssignmentRun.RUNNING, runsOf(elsewhere).get(0).getStatus());
+    }
+
+    @Test
+    void aRunWhoseCaseIsDeletedWhileItStartsIsWithdrawnAndLeavesNoRow() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases(transactions);
+        engine.setPresence(cases.presence);
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = queued(a, "k-start");
+        runner.onStart = () -> {
+            cases.delete(PROJECT);
+            runs.deleteAll();
+        };
+
+        engine.dispatch();
+
+        assertEquals(List.of(r.getId()), runner.cancelled);
+        assertEquals(0, runs.count());
+    }
+
+    @Test
+    void aRunIsNotStartedForADeletedCase() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases(transactions);
+        engine.setPresence(cases.presence);
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        queued(a, "k-gone");
+        cases.delete(PROJECT);
+
+        engine.dispatch();
+
+        assertTrue(runner.started.isEmpty(), "no model is asked");
+    }
+
+    @Test
+    void aFinishedRunWhoseCaseIsGoneWritesNoResult() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases(transactions);
+        engine.setPresence(cases.presence);
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = running(a, "k-done", "conv-done");
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("正文"));
+        when(outputs.save(any(), any(), any(), any())).thenAnswer(inv -> {
+            cases.delete(PROJECT);
+            runs.deleteAll();
+            return null;   // what AssignmentOutputs answers when the case is gone
+        });
+
+        engine.dispatch();
+
+        assertEquals(0, runs.count());
+        assertEquals(List.of(r.getId()), runner.released, "nothing of it stays in memory");
+    }
+
+    @Test
+    void aFailedRunWhoseCaseIsGoneIsNotWrittenBack() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases(transactions);
+        engine.setPresence(cases.presence);
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = running(a, "k-failed", "conv-failed");
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.failed(AssignmentTexts.MODEL_ERROR, "案卷里的一句话"));
+        cases.delete(PROJECT);
+
+        engine.dispatch();
+
+        assertNull(reload(r).getFailureMessage());
+    }
+
+    @Test
+    void nothingIsQueuedForADeletedCase() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases(transactions);
+        engine.setPresence(cases.presence);
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        file("答辩状.docx", "uid-gone", "sha-gone", clock.now().minusMinutes(5));
+        cases.delete(PROJECT);
+
+        assertEquals(0, engine.sweepNewFiles());
+
+        assertTrue(runsOf(a).isEmpty());
+        assertEquals(0, seen.count());
     }
 
     // ---------------------------------------------------------------- 拍摄走查 F1：等待落定时列表先说一句

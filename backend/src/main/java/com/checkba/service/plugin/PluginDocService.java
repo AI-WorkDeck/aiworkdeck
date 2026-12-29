@@ -101,6 +101,13 @@ public class PluginDocService {
         this.deletionListenerProvider = provider;
     }
 
+    private com.checkba.service.ProjectPresence presence;
+
+    @Autowired(required = false)
+    public void setPresence(com.checkba.service.ProjectPresence presence) {
+        this.presence = presence;
+    }
+
     // ------------------------------------------------------------------ queries
 
     public List<Map<String, Object>> list(String pluginId, Long projectId, String kind) {
