@@ -126,7 +126,8 @@ class ImAgentServiceTest {
     @Test void aCaseDeletedJustAfterTheAccessCheckIsNeverBound() {
         Long projectId=boundProject();
         when(projectPermissions.hasReadPermission(projectId,owner)).thenAnswer(call -> {
-            if (projectRepository.existsById(projectId)) projectRepository.deleteById(projectId);
+            // the deletion is another request: its own thread and transaction, not the one of the chat
+            java.util.concurrent.CompletableFuture.runAsync(() -> { if (projectRepository.existsById(projectId)) projectRepository.deleteById(projectId); }).get(20,java.util.concurrent.TimeUnit.SECONDS);
             return true;
         });
         assertThrows(IllegalArgumentException.class,()->call(owner,"ensureAgent",Map.of("scope","project","scopeKey",project,"title","绑定私聊","private",true,"projectId",projectId)));
