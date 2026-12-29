@@ -107,6 +107,8 @@ export default {
     "savedPendingAck": "Salvo · confirmando",
     "error_project": "O projeto de destino está indisponível. O original permanece no armazenamento em nuvem. Verifique o ID do projeto.",
     "error_connection": "Falha na conexão. Tentaremos novamente automaticamente.",
+    "error_proxyPassword": "Não foi possível conectar: o proxy da rede da empresa pede uma senha, o que ainda não é compatível. Peça à equipe de TI que libere {host} sem senha ou use outra rede.",
+    "error_inspected": "Não foi possível conectar: a rede da empresa está inspecionando conexões criptografadas. Peça à equipe de TI que crie uma exceção para {host} ou use outra rede.",
     "error_download": "Falha no download. O original permanece no armazenamento em nuvem. Tentaremos novamente.",
     "error_save": "Não foi possível salvar. Verifique o espaço em disco local e o diretório do projeto e tente novamente.",
     "needsAttention": "Requer atenção",

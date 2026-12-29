@@ -107,6 +107,8 @@ export default {
     "savedPendingAck": "已儲存 · 待確認",
     "error_project": "找不到對應專案，原件仍在雲端暫存，請核對專案編號。",
     "error_connection": "連線失敗，稍後自動重試。",
+    "error_proxyPassword": "連不上：公司網路的代理伺服器需要密碼，目前不支援這種代理。請網管讓 {host} 免密碼通過，或換一個網路。",
+    "error_inspected": "連不上：公司網路正在檢查加密連線。請網管將 {host} 設為例外，或換一個網路。",
     "error_download": "下載失敗，原件仍在雲端暫存，稍後重試。",
     "error_save": "儲存失敗，請檢查本機儲存空間與專案目錄，稍後重試。",
     "needsAttention": "需要處理",

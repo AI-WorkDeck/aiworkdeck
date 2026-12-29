@@ -550,18 +550,26 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
         return inTransaction(() -> require(id));
     }
 
-    public boolean hasPendingSteering(String conversationId) {
+    /**
+     * 正在跑的这一轮能接的插话。远程一轮（只读）与电脑上的一轮不能混在一起跑（dev-board#1918）：
+     * 性质不同的插话留在 PENDING，等这一轮结束后自己起一轮，既不收紧电脑上的那一轮，也不丢掉只读限制。
+     */
+    public boolean hasPendingSteering(String conversationId, boolean remoteReadOnly) {
         return repository.findByConversationIdAndStateOrderByPositionAscCreatedAtAsc(conversationId, PENDING)
-                .stream().anyMatch(i -> STEER.equals(i.getSubmissionMode()));
+                .stream().anyMatch(i -> STEER.equals(i.getSubmissionMode()) && isRemoteReadOnly(i) == remoteReadOnly);
     }
 
-    public List<AgentInboxItem> claimPendingSteering(String conversationId, String runId) {
+    private boolean isRemoteReadOnly(AgentInboxItem row) {
+        return readStoredObject(row).path("remoteReadOnly").asBoolean(false);
+    }
+
+    public List<AgentInboxItem> claimPendingSteering(String conversationId, String runId, boolean remoteReadOnly) {
         synchronized (conversationLock(conversationId)) {
             List<AgentInboxItem> claimed = inTransaction(() -> {
                 List<AgentInboxItem> result = new ArrayList<>();
                 for (AgentInboxItem row : repository
                         .findByConversationIdAndStateOrderByPositionAscCreatedAtAsc(conversationId, PENDING)) {
-                    if (!STEER.equals(row.getSubmissionMode())) continue;
+                    if (!STEER.equals(row.getSubmissionMode()) || isRemoteReadOnly(row) != remoteReadOnly) continue;
                     row.setState(APPLIED);
                     row.setRunId(runId);
                     row.setAppliedSequence(nextSequence(conversationId, runId));
