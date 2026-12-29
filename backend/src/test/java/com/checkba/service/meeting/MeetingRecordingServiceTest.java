@@ -22,6 +22,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /** 会议服务的纯逻辑面：说话人改名映射、转写稿渲染、kick-off prompt 契约（含英文侧）。 */
 class MeetingRecordingServiceTest {
@@ -43,6 +45,7 @@ class MeetingRecordingServiceTest {
         projectFileRepository = mock(ProjectFileRepository.class);
         projectFileService = mock(ProjectFileService.class);
         when(meetingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(meetingRepository.saveExisting(any())).thenAnswer(inv -> inv.getArgument(0));
         service = new MeetingRecordingService(
                 meetingRepository, projectFileRepository,
                 projectFileService, mock(StorageServiceFactory.class));
@@ -61,6 +64,14 @@ class MeetingRecordingServiceTest {
         assertTrue(prompt.contains("task_list"));
         assertTrue(prompt.contains("task_create(type=TODO)"));
         assertTrue(prompt.contains("\"3\":\"Alice\""));
+    }
+
+    @Test void deleteImportedMeetingRemovesOriginalsButKeepsTheUsersAudio() {
+        var m = new MeetingRecording(); m.setId(91L); m.setAudioFileId(42L); m.setOwnsAudioFile(false);
+        when(meetingRepository.findById(91L)).thenReturn(Optional.of(m));
+        service.delete(91L, 3L);
+        verify(meetingRepository).deleteWithOriginals(91L);
+        verifyNoInteractions(projectFileService);
     }
 
     /** LangText 是静态指针，登记过就必须清掉，否则污染后面的测试类。 */

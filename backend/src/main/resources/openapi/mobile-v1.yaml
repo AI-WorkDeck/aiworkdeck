@@ -176,6 +176,7 @@ components:
         isFolder: { type: boolean, description: 文件夹也作为条目返回，包括空文件夹 }
         parentId: { type: string, nullable: true, description: 同一来源内的父文件夹id；跨来源显示按path构树 }
         sha256: { type: string, description: 持久备份内容散列 }
+        backedUpAt: { type: integer, format: int64, description: 仅 backup/files 列表返回，本份备份的上传时间（毫秒）；桌面到期后核对本机删除时用 }
         source: { type: string, enum: [desktop, cloud, backup], description: catalogue 列表明确每件的字节来源 }
         deviceId: { type: string }
         projectKey: { type: string }
@@ -2090,8 +2091,10 @@ paths:
                   - $ref: "#/components/schemas/MobileWorkspaceError"
   /api/mobile/backup-consent:
     get:
-      summary: 账户文件云备份决定，旧账户默认未决定且关闭
-      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      summary: 账户文件云备份决定，旧账户默认未决定且关闭；套餐到期后 cloudAccess.canRead 仍为 true、canWrite 为 false，已有备份可读可删
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+        - { name: backupRead, in: query, schema: { type: string }, description: 新桌面端固定带 1；不带且 User-Agent 为 Java-http-client 的旧桌面端得到原来的回包（到期时没有 cloudAccess） }
       responses:
         "200":
           description: 备份决定或错误信封
@@ -2103,7 +2106,9 @@ paths:
                   - $ref: '#/components/schemas/Envelope'
     put:
       summary: 明确同意或关闭账户文件备份，开启要求可用云端计费能力
-      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+        - { name: backupRead, in: query, schema: { type: string }, description: 新桌面端固定带 1；不带且 User-Agent 为 Java-http-client 的旧桌面端得到原来的回包（到期时没有 cloudAccess） }
       requestBody:
         required: true
         content:
