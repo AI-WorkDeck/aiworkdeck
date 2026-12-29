@@ -150,6 +150,7 @@ public class AccountSwitchCleanup {
         teamUsageSettings.setEnabled(false);
         teamUsageSettings.clearConsentScope();
         teamUsageSettings.resetLedger();
+        teamUsageSettings.clearLegacyLedger();
         teamSettingsCache.clear();
         // 项目名上云的那一次确认同理（C4）：它是对着上一个账户所在团队的听众给的，
         // 换了人必须重新问一次，否则新团队的看板会直接冒出这台机器上的真实客户名

@@ -40,6 +40,7 @@ public class TeamSettingsCache {
     public static final String KEY_FIRM_JOINED_AT = "team.cached.firmJoinedAt";
     public static final String KEY_CONSENT_EPOCH = "team.cached.consentEpoch";
     public static final String KEY_MY_JOINED_AT = "team.cached.myJoinedAt";
+    public static final String KEY_USAGE_START_DATE = "team.cached.usageStartDate";
     public static final String KEY_MEMBER_CONSENT_REQUIRED = "team.cached.memberConsentRequired";
 
     private final SystemSettingService settings;
@@ -84,12 +85,30 @@ public class TeamSettingsCache {
         return parseInstant(settings.get(KEY_MY_JOINED_AT, ""));
     }
 
+    /** 官网统一算好的起算日（YYYY-MM-DD）；旧官网或看板关闭时为 null。 */
+    public java.time.LocalDate usageStartDate() {
+        String raw = settings.get(KEY_USAGE_START_DATE, "");
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return java.time.LocalDate.parse(raw.trim());
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
     public boolean memberConsentRequired() {
         return Boolean.parseBoolean(settings.get(KEY_MEMBER_CONSENT_REQUIRED, "false"));
     }
 
     public void clearMemberConsentRequired() {
         settings.set(KEY_MEMBER_CONSENT_REQUIRED, "false");
+    }
+
+    /** 服务端在上传途中返回 workload_board_off 时立即清掉本机看板开启缓存。 */
+    public void clearWorkloadBoard() {
+        settings.set(KEY_WORKLOAD_BOARD, "false");
+        settings.set(KEY_WORKLOAD_BOARD_ENABLED_AT, "");
+        settings.set(KEY_USAGE_START_DATE, "");
     }
 
     /**
@@ -114,6 +133,7 @@ public class TeamSettingsCache {
         if (rawTeam instanceof Map<?, ?> team) {
             remember(team);
             settings.set(KEY_MY_JOINED_AT, str(body.get("myJoinedAt")));
+            settings.set(KEY_USAGE_START_DATE, str(body.get("usageStartDate")));
             settings.set(KEY_MEMBER_CONSENT_REQUIRED,
                     Boolean.toString(Boolean.TRUE.equals(body.get("memberConsentRequired"))));
         } else {
@@ -131,6 +151,7 @@ public class TeamSettingsCache {
         settings.set(KEY_FIRM_JOINED_AT, "");
         settings.set(KEY_CONSENT_EPOCH, "");
         settings.set(KEY_MY_JOINED_AT, "");
+        settings.set(KEY_USAGE_START_DATE, "");
         settings.set(KEY_MEMBER_CONSENT_REQUIRED, "false");
     }
 

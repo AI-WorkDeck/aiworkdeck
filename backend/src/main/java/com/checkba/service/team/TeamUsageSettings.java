@@ -38,6 +38,9 @@ public class TeamUsageSettings {
     public static final String KEY_LAST_UPLOAD_AT = "team.usage.lastUploadAt";
     /** 已确认上报的日期清单（逗号分隔的 ISO 日期），用于补传时跳过已传的日子。 */
     public static final String KEY_UPLOADED_DATES = "team.usage.uploadedDates";
+    /** 升级前由老桌面（无 deviceId）上报过的日期快照：仅本机确需重传这些日子时带 replaceLegacy=true 原子替换 legacy 行。 */
+    public static final String KEY_LEGACY_UPLOADED_DATES = "team.usage.legacyUploadedDates";
+    public static final String KEY_LEGACY_LEDGER_RECORDED = "team.usage.legacyLedgerRecorded";
 
     /** 台账保留窗口：与补传窗口同为 30 天，超窗的日期会被裁掉，避免这一行无限增长。 */
     static final int RETENTION_DAYS = 30;
@@ -150,8 +153,46 @@ public class TeamUsageSettings {
         settings.set(KEY_LAST_UPLOAD_AT, "");
     }
 
+    /**
+     * 首次以新版桌面运行时检测是否从老桌面（0.99.0）原地升级：
+     * 老桌面有 uploadedDates / lastUploadAt 但没有 enabledAt，把这些日期快照到 legacyUploadedDates。
+     * 正常情况下新版沿用 uploadedDates 跳过它们不重传；若后续确实需要重传其中某日，则带 replaceLegacy=true 替换 legacy 行。
+     */
+    public void snapshotLegacyLedgerIfNeeded() {
+        if (Boolean.parseBoolean(settings.get(KEY_LEGACY_LEDGER_RECORDED, "false"))) return;
+        Set<LocalDate> existing = uploadedDates();
+        if (enabledAt() == null && !lastUploadAt().isEmpty() && !existing.isEmpty()) {
+            String joined = existing.stream().map(LocalDate::toString).collect(Collectors.joining(","));
+            settings.set(KEY_LEGACY_UPLOADED_DATES, joined);
+        }
+        settings.set(KEY_LEGACY_LEDGER_RECORDED, "true");
+    }
+
+    public boolean isLegacyUploadedDate(LocalDate date) {
+        return legacyUploadedDates().contains(date);
+    }
+
+    public void clearLegacyUploadedDate(LocalDate date) {
+        Set<LocalDate> cur = legacyUploadedDates();
+        if (!cur.remove(date)) return;
+        String joined = cur.stream().map(LocalDate::toString).collect(Collectors.joining(","));
+        settings.set(KEY_LEGACY_UPLOADED_DATES, joined);
+    }
+
+    /** 换账户、换团队或换律所时清空老版本日期快照，避免把旧归属的替换标记带到新归属。 */
+    public void clearLegacyLedger() {
+        settings.set(KEY_LEGACY_UPLOADED_DATES, "");
+    }
+
+    Set<LocalDate> legacyUploadedDates() {
+        return parseDateList(settings.get(KEY_LEGACY_UPLOADED_DATES, ""));
+    }
+
     Set<LocalDate> uploadedDates() {
-        String raw = settings.get(KEY_UPLOADED_DATES, "");
+        return parseDateList(settings.get(KEY_UPLOADED_DATES, ""));
+    }
+
+    private static Set<LocalDate> parseDateList(String raw) {
         Set<LocalDate> out = new LinkedHashSet<>();
         if (raw == null || raw.isBlank()) return out;
         for (String part : raw.split(",")) {

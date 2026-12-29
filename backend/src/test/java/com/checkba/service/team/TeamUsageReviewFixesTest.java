@@ -493,4 +493,162 @@ class TeamUsageReviewFixesTest {
         assertTrue(sent.get(0).contains("敏感客户并购案"), "第 1 天在拒绝前应带项目名");
         assertFalse(sent.get(1).contains("敏感客户并购案"), "第 2 天改为只传匿名编号后绝不能再带项目名");
     }
+
+    // ==================== 官网 #392 联动：统一起算日 / replaceLegacy / 403 处理 ====================
+
+    @Test
+    @DisplayName("联动一：桌面直接采用官网下发的 usageStartDate，同时仍受本机 enabledAt 约束")
+    void usesServerUsageStartDateDirectlyAndStillRespectsLocalConsent() throws Exception {
+        LocalDate today = LocalDate.now();
+        LocalDate d4 = today.minusDays(4);
+        LocalDate d3 = today.minusDays(3);
+        LocalDate d2 = today.minusDays(2);
+        LocalDate d1 = today.minusDays(1);
+
+        when(workSessions.findByUserIdAndStartedAtBetween(anyLong(), any(), any())).thenAnswer(inv -> {
+            LocalDate day = ((LocalDateTime) inv.getArgument(1)).toLocalDate();
+            if (day.equals(d4) || day.equals(d3) || day.equals(d2) || day.equals(d1)) {
+                return List.of(mergedWork(day, 10, 45));
+            }
+            return List.of();
+        });
+
+        // 官网即使把 boardEnabledAt 记在 10 天前，只要官网算出的 usageStartDate = d2，桌面必须直接用 d2（不传 d4/d3）
+        Instant earlier = today.minusDays(10).atStartOfDay(ZoneId.systemDefault()).toInstant();
+        Map<String, Object> body = teamPayload(
+                "team-A", null, earlier.toString(), null, earlier.toString(), "team:team-A", false);
+        body.put("usageStartDate", d2.toString());
+        when(accountService.fetchTeam()).thenReturn(body);
+
+        usageSettings.setEnabled(true);
+        kv.put("team.usage.enabledAt", earlier.toString());
+
+        List<String> sentDates = new ArrayList<>();
+        doAnswer(inv -> {
+            Map<?, ?> parsed = mapper.readValue((String) inv.getArgument(0), Map.class);
+            sentDates.add(String.valueOf(parsed.get("date")));
+            return Map.of("ok", true);
+        }).when(accountService).uploadTeamUsage(anyString());
+
+        uploadService.uploadNow();
+
+        assertEquals(List.of(d2.toString(), d1.toString()), sentDates,
+                "桌面必须直接采用官网 usageStartDate，跳过 d4/d3，只传 d2 与 d1");
+    }
+
+    @Test
+    @DisplayName("联动三：老桌面升级到新桌面沿用已上报台账不重传旧日，重传旧日时带 replaceLegacy，第二台新机不带")
+    void legacyUpgradeInheritsLedgerAndOnlyMarksReplaceLegacyForOwnLegacyDays() throws Exception {
+        LocalDate today = LocalDate.now();
+        LocalDate d2 = today.minusDays(2);
+        LocalDate d1 = today.minusDays(1);
+
+        when(workSessions.findByUserIdAndStartedAtBetween(anyLong(), any(), any())).thenAnswer(inv -> {
+            LocalDate day = ((LocalDateTime) inv.getArgument(1)).toLocalDate();
+            if (day.equals(d2) || day.equals(d1)) return List.of(mergedWork(day, 10, 50));
+            return List.of();
+        });
+
+        Instant earlier = today.minusDays(10).atStartOfDay(ZoneId.systemDefault()).toInstant();
+        Map<String, Object> body = teamPayload(
+                "team-A", null, earlier.toString(), null, earlier.toString(), "team:team-A", false);
+        body.put("usageStartDate", today.minusDays(5).toString());
+        when(accountService.fetchTeam()).thenReturn(body);
+
+        // 模拟 0.99.0 老桌面升级前状态：已开启、已传过 d2、没有 enabledAt 与 consentScope
+        kv.put(TeamUsageSettings.KEY_ENABLED, "true");
+        kv.put(TeamUsageSettings.KEY_UPLOADED_DATES, d2.toString());
+        kv.put(TeamUsageSettings.KEY_LAST_UPLOAD_AT, d2.atTime(23, 0).atZone(ZoneId.systemDefault()).toInstant().toString());
+
+        List<Map<?, ?>> payloads = new ArrayList<>();
+        doAnswer(inv -> {
+            payloads.add(mapper.readValue((String) inv.getArgument(0), Map.class));
+            return Map.of("ok", true);
+        }).when(accountService).uploadTeamUsage(anyString());
+
+        uploadService.uploadNow();
+
+        assertEquals(1, payloads.size(), "升级后沿用旧台账，绝不重传老版本已报过的 d2，只传新日子 d1");
+        assertEquals(d1.toString(), payloads.get(0).get("date"));
+        assertFalse(Boolean.TRUE.equals(payloads.get(0).get("replaceLegacy")), "新日子不带 replaceLegacy");
+
+        // 若本机确实需要重传老版本报过的 d2（例如台账被清除后重传该日），必须带上 replaceLegacy=true
+        kv.put(TeamUsageSettings.KEY_UPLOADED_DATES, d1.toString());
+        payloads.clear();
+        uploadService.uploadNow();
+
+        assertEquals(1, payloads.size(), "重传 d2 应发出 1 条");
+        assertEquals(d2.toString(), payloads.get(0).get("date"));
+        assertEquals(Boolean.TRUE, payloads.get(0).get("replaceLegacy"),
+                "重传本机老版本报过的 d2 必须带上 replaceLegacy=true 以原子替换 legacy 行");
+    }
+
+    @Test
+    @DisplayName("联动四：上报遇 403 date_before_usage_start / date_before_firm_join 跳过该日继续后续合法日")
+    void handles403DateBeforeStartBySkippingAndContinuing() throws Exception {
+        LocalDate today = LocalDate.now();
+        LocalDate d2 = today.minusDays(2);
+        LocalDate d1 = today.minusDays(1);
+
+        when(workSessions.findByUserIdAndStartedAtBetween(anyLong(), any(), any())).thenAnswer(inv -> {
+            LocalDate day = ((LocalDateTime) inv.getArgument(1)).toLocalDate();
+            if (day.equals(d2) || day.equals(d1)) return List.of(mergedWork(day, 10, 40));
+            return List.of();
+        });
+
+        Instant earlier = today.minusDays(10).atStartOfDay(ZoneId.systemDefault()).toInstant();
+        Map<String, Object> body = teamPayload(
+                "team-A", null, earlier.toString(), null, earlier.toString(), "team:team-A", false);
+        body.put("usageStartDate", d2.toString());
+        when(accountService.fetchTeam()).thenReturn(body);
+
+        usageSettings.setEnabled(true);
+        kv.put("team.usage.enabledAt", earlier.toString());
+
+        List<String> succeededDates = new ArrayList<>();
+        doAnswer(inv -> {
+            Map<?, ?> parsed = mapper.readValue((String) inv.getArgument(0), Map.class);
+            String date = String.valueOf(parsed.get("date"));
+            if (d2.toString().equals(date)) {
+                throw new com.checkba.service.account.AccountException(
+                        com.checkba.service.account.AccountException.Kind.REJECTED,
+                        "早于起算日", "date_before_usage_start");
+            }
+            succeededDates.add(date);
+            return Map.of("ok", true);
+        }).when(accountService).uploadTeamUsage(anyString());
+
+        Map<String, Object> res = uploadService.uploadNow();
+
+        assertEquals(1, res.get("uploaded"), "d2 被 403 date_before_usage_start 跳过后，d1 仍应成功上报");
+        assertEquals(List.of(d1.toString()), succeededDates);
+    }
+
+    @Test
+    @DisplayName("联动四：上报途中收到 403 workload_board_off 立即清缓存并转为 firm_not_opted_in 跳过")
+    void handles403WorkloadBoardOffMidLoopCleanly() {
+        LocalDate d1 = LocalDate.now().minusDays(1);
+        when(workSessions.findByUserIdAndStartedAtBetween(anyLong(), any(), any())).thenAnswer(inv -> {
+            LocalDate day = ((LocalDateTime) inv.getArgument(1)).toLocalDate();
+            return day.equals(d1) ? List.of(mergedWork(day, 10, 40)) : List.of();
+        });
+
+        Instant earlier = LocalDate.now().minusDays(10).atStartOfDay(ZoneId.systemDefault()).toInstant();
+        when(accountService.fetchTeam()).thenReturn(teamPayload(
+                "team-A", null, earlier.toString(), null, earlier.toString(), "team:team-A", false));
+
+        usageSettings.setEnabled(true);
+        kv.put("team.usage.enabledAt", earlier.toString());
+        doAnswer(inv -> {
+            throw new com.checkba.service.account.AccountException(
+                    com.checkba.service.account.AccountException.Kind.REJECTED,
+                    "看板关闭", "workload_board_off");
+        }).when(accountService).uploadTeamUsage(anyString());
+
+        Map<String, Object> res = uploadService.uploadNow();
+
+        assertEquals(true, res.get("skipped"));
+        assertEquals("firm_not_opted_in", res.get("reason"));
+        assertFalse(teamSettingsCache.workloadBoardEnabled(), "收到 workload_board_off 后应立即把本机缓存置为 false");
+    }
 }

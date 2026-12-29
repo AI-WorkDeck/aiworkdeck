@@ -223,6 +223,7 @@ public class TeamUsageUploadService {
         settings.setEnabled(false);
         settings.clearConsentScope();
         settings.resetLedger();
+        settings.clearLegacyLedger();
         projectNameNotice.reset();
         teamSettingsCache.clear();
     }
@@ -235,12 +236,14 @@ public class TeamUsageUploadService {
      * @return {@code true} 表示当前仍在团队且未触发重新同意撤销
      */
     public boolean reconcileTeamView(Map<?, ?> body) {
+        settings.snapshotLegacyLedgerIfNeeded();
         if (body == null || !(body.get("team") instanceof Map<?, ?> team)) {
             teamSettingsCache.clear();
             if (settings.enabled() || settings.hasConsentScope()) {
                 settings.setEnabled(false);
                 settings.clearConsentScope();
                 settings.resetLedger();
+                settings.clearLegacyLedger();
                 projectNameNotice.reset();
             }
             return false;
@@ -259,6 +262,7 @@ public class TeamUsageUploadService {
             settings.setEnabled(false);
             settings.clearConsentScope();
             settings.resetLedger();
+            settings.clearLegacyLedger();
             projectNameNotice.reset();
             return false;
         }
@@ -303,6 +307,7 @@ public class TeamUsageUploadService {
 
     /** @return 本轮成功上报的天数 */
     private int run() {
+        settings.snapshotLegacyLedgerIfNeeded();
         if (!settings.enabled()) throw new SkippedException("disabled");
         if (!localIdentityService.isLocalMode()) throw new SkippedException("not_local_mode");
         if (!accountService.isConnected()) throw new SkippedException("not_connected");
@@ -345,17 +350,33 @@ public class TeamUsageUploadService {
             if (!startEpoch.isEmpty()) {
                 payload.put("consentEpoch", startEpoch);
             }
+            boolean replacingLegacy = settings.isLegacyUploadedDate(date);
+            if (replacingLegacy) {
+                payload.put("replaceLegacy", true);
+            }
             try {
                 accountService.uploadTeamUsage(rollupService.toJson(payload));
             } catch (AccountException e) {
-                if (isFirmReconsentError(e)) {
+                if (isErrorReason(e, "firm_reconsent_required")) {
                     settings.setEnabled(false);
                     settings.clearConsentScope();
                     settings.resetLedger();
+                    settings.clearLegacyLedger();
                     projectNameNotice.reset();
                     throw new SkippedException("reconsent_required");
                 }
+                if (isErrorReason(e, "workload_board_off")) {
+                    teamSettingsCache.clearWorkloadBoard();
+                    throw new SkippedException("firm_not_opted_in");
+                }
+                if (isErrorReason(e, "date_before_usage_start") || isErrorReason(e, "date_before_firm_join")) {
+                    log.debug("日期 {} 早于官网起算日，跳过并继续后续合法日期: {}", date, e.getReason());
+                    continue;
+                }
                 throw e;
+            }
+            if (replacingLegacy) {
+                settings.clearLegacyUploadedDate(date);
             }
             settings.markUploaded(date);
             uploaded++;
@@ -381,19 +402,33 @@ public class TeamUsageUploadService {
     private record ConsentWindow(LocalDate startDay, Instant effectiveSince) {}
 
     /**
-     * 双方共同同意生效的最晚时刻：取「本人开启共享、管理者开启看板、本人入队、团队并入律所」四者之最大。
-     * 若均无时间戳（旧官网/未设置），返回 (null, null) 保持兼容。
+     * 双方共同同意生效的起算窗口（dev-board#1890 复核必改 3、4）：
+     * <ul>
+     *   <li>新官网下发 {@code usageStartDate} 时，直接使用官网算好的起算日（两边不各算各的），
+     *       再与本机 {@code settings.enabledAt()} 取更晚者，确保本机仍只传同意之后的记录；</li>
+     *   <li>旧官网未下发 {@code usageStartDate} 时，回退取四个时间戳之最大值。</li>
+     * </ul>
      */
     private ConsentWindow computeConsentWindow() {
+        LocalDate serverStartDay = teamSettingsCache.usageStartDate();
+        Instant localEnabledAt = settings.enabledAt();
+        if (serverStartDay != null) {
+            if (localEnabledAt == null) {
+                return new ConsentWindow(serverStartDay, null);
+            }
+            LocalDate localDay = LocalDate.ofInstant(localEnabledAt, ZoneId.systemDefault());
+            if (serverStartDay.isAfter(localDay)) {
+                return new ConsentWindow(serverStartDay, null);
+            }
+            return new ConsentWindow(localDay, localEnabledAt);
+        }
         Instant max = maxInstant(
-                settings.enabledAt(),
+                localEnabledAt,
                 teamSettingsCache.workloadBoardEnabledAt(),
                 teamSettingsCache.myJoinedAt(),
                 teamSettingsCache.firmJoinedAt()
         );
         LocalDate startDay = max == null ? null : LocalDate.ofInstant(max, ZoneId.systemDefault());
-        // 换律所场景下官网按 firmJoinedAt 的 UTC 日期切分：若本机时区早于 UTC 日期，顺延至次日 00:00，
-        // 严格满足「按时刻分不开就从次日起算」且避免触发 403 date_before_firm_join。
         String firmJoinedRaw = teamSettingsCache.firmJoinedAtRaw();
         if (firmJoinedRaw != null && firmJoinedRaw.length() >= 10) {
             try {
@@ -450,10 +485,10 @@ public class TeamUsageUploadService {
         }
     }
 
-    private static boolean isFirmReconsentError(AccountException e) {
-        if ("firm_reconsent_required".equals(e.getReason())) return true;
+    private static boolean isErrorReason(AccountException e, String reason) {
+        if (reason.equals(e.getReason())) return true;
         String msg = e.getMessage();
-        return msg != null && msg.contains("firm_reconsent_required");
+        return msg != null && msg.contains(reason);
     }
 
     private static String str(Object v) {

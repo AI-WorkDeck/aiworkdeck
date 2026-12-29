@@ -1607,6 +1607,7 @@ public class AccountService {
             case "workload_board_off" -> LangText.of("管理者还没开启工作量看板，统计留在本机", "Your manager has not turned on the workload board; stats stay on this machine");
             case "firm_reconsent_required" -> LangText.of("团队或律所归属已变化，需重新开启共享确认", "Team or firm membership changed; turn sharing on again to reconfirm");
             case "date_before_firm_join" -> LangText.of("团队并入当前律所之前的日期不会上报给新律所", "Days before joining this firm are not uploaded to the new firm");
+            case "date_before_usage_start" -> LangText.of("早于看板起算日的记录不会上报", "Days before the board start date are not uploaded");
             case "stale_consent_epoch" -> LangText.of("团队或律所归属已更新，刷新后再试", "Team or firm membership has changed; refresh and try again");
             case "bad_phone" -> LangText.of("手机号格式不对", "That phone number is not valid");
             case "bad_role" -> LangText.of("角色不合法", "That role is not allowed");
