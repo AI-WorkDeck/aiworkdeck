@@ -2226,7 +2226,7 @@ class ExtractionRunServiceTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
-    @org.junit.jupiter.params.provider.CsvSource({"answered, done", "unreadable, partial", "out of balance, failed"})
+    @org.junit.jupiter.params.provider.CsvSource({"answered, done", "unreadable, partial", "out of balance, partial"})
     @DisplayName("跑完、文件读不出、余额用完：每一次写库都锁着案卷行（dev-board#3032）")
     void everyWriteOfARunHoldsTheCase(String how, String status) throws Exception {
         long project = watchedCase();
@@ -2236,9 +2236,28 @@ class ExtractionRunServiceTest {
         };
         Map<String, Object> body = bodyIn(project, 321L, "本合同适用香港法律。\n");
         if (how.equals("unreadable")) texts.remove(321L);
+        if (how.equals("out of balance")) {
+            // 停下时总有几份还没轮到：它们的格子和文件行也要一起收尾
+            List<String> many = new ArrayList<>(List.of("321"));
+            for (long id = 3211L; id < 3219L; id++) {
+                file(id, "合成" + id + ".docx", "本合同适用香港法律。\n").setProjectId(project);
+                many.add(String.valueOf(id));
+            }
+            body.put("files", many);
+        }
+        List<Boolean> noted = Collections.synchronizedList(new ArrayList<>());
+        com.checkba.service.tabular.TabularAuditHook hook = Mockito.mock(com.checkba.service.tabular.TabularAuditHook.class);
+        Mockito.doAnswer(inv -> noted.add(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()))
+                .when(hook).onCellsExtracted(any(), any(), any());
+        service.setTabularAuditHook(hook);
         String runId = (String) service.start(PLUGIN, project, USER, body).get("runId");
         awaitNothingLive();
         assertAllWrittenUnderTheCaseLock(runId, status);
+        if (how.equals("answered")) assertEquals(List.of(true), noted, "审阅动态也要锁着案卷行记");
+        if (how.equals("out of balance")) {
+            ExtractionRun run = runs.findById(runId).orElseThrow();
+            assertTrue(run.getFilesTotal() == 9 && run.getFilesDone() < 9, "没有剩下没读的，这条就没测到收尾");
+        }
     }
 
     @Test
@@ -2416,6 +2435,39 @@ class ExtractionRunServiceTest {
         // 之后照常记成没读到，可以重试
         assertEquals(com.checkba.model.entity.ExtractionFile.FAILED, runFiles.findByRunIdOrderByIdAsc(runId).get(0).getStatus());
         assertEquals("not_read", cells.findAll().get(0).getBasis());
+    }
+
+    @Test
+    @DisplayName("答案和失败都没写成：不算答完，点继续会重新读这份（dev-board#3032）")
+    void aFileThatCouldNotBeWrittenAtAllIsReadAgainOnResume() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger refused = new java.util.concurrent.atomic.AtomicInteger();
+        ExtractionFileRepository fileRows = Mockito.mock(ExtractionFileRepository.class, org.mockito.AdditionalAnswers.delegatesTo(runFiles));
+        Mockito.doAnswer(inv -> {
+            com.checkba.model.entity.ExtractionFile row = inv.getArgument(0);
+            if (com.checkba.model.entity.ExtractionFile.DONE.equals(row.getStatus()) && refused.compareAndSet(0, 1)) {
+                throw new IllegalStateException("合成的写库失败");
+            }
+            return runFiles.save(row);
+        }).when(fileRows).save(any(com.checkba.model.entity.ExtractionFile.class));
+        ExtractionCellRepository cellRows = Mockito.mock(ExtractionCellRepository.class, org.mockito.AdditionalAnswers.delegatesTo(cells));
+        Mockito.doAnswer(inv -> {
+            if (refused.compareAndSet(1, 2)) throw new IllegalStateException("合成的写库失败");
+            return cells.saveAll(inv.<Iterable<ExtractionCell>>getArgument(0));
+        }).when(cellRows).saveAll(any());
+        useRepositories(runs, fileRows, cellRows);
+        long project = realCase();
+        model.rule = req -> req.answer("law", true, "{\"text\":\"香港法律\"}", "本合同适用香港法律。", "第一条");
+        String runId = (String) service.start(PLUGIN, project, USER, bodyIn(project, 329L, "本合同适用香港法律。\n")).get("runId");
+        awaitNothingLive();
+        assertEquals(2, refused.get(), "没有走到要测的那一步");
+        assertEquals(1, model.calls.get());
+        assertEquals(ExtractionRun.PARTIAL, runs.findById(runId).orElseThrow().getStatus());
+        assertEquals("not_read", cells.findAll().get(0).getBasis(), "格子不能一直停在进行中");
+        service.resume(PLUGIN, project, USER, runId);
+        awaitNothingLive();
+        assertEquals(2, model.calls.get());
+        assertEquals("clause", cells.findAll().get(0).getBasis());
+        assertEquals(ExtractionRun.DONE, runs.findById(runId).orElseThrow().getStatus());
     }
 
     // ------------------------------------------------------------------ scripted model

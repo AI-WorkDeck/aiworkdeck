@@ -129,7 +129,7 @@ class MeetingTranscriptionDeletedCaseTest {
         when(local.transcribe(any())).thenThrow(new IllegalStateException("模型没有下载"));
         transcribe(ExternalServiceProvider.LOCAL);
         assertEquals(MeetingRecording.STATUS_FAILED, recording.getStatus());
-        assertTrue(recording.getError().endsWith("模型没有下载"), recording.getError());
+        assertEquals("本机转写失败: 模型没有下载", recording.getError());
     }
 
     @Test void nothingIsUploadedToThePlatformOnceTheCaseIsGone() throws Exception {
@@ -161,6 +161,15 @@ class MeetingTranscriptionDeletedCaseTest {
         when(tingwu.submitTask(any(), any())).thenAnswer(call -> { caseDeleted(); throw new java.io.IOException("reset"); });
         transcribe(ExternalServiceProvider.BYOK);
         verify(oss).delete(any(), eq(List.of(KEY)));
+    }
+
+    /** 听悟要等一会儿才来取录音，提交成功后不能马上删。 */
+    @Test void itStaysOnceTheTaskIsSubmitted() throws Exception {
+        when(tingwu.submitTask(any(), any())).thenReturn("task-1");
+        transcribe(ExternalServiceProvider.BYOK);
+        assertEquals("task-1", meetings.findById(7L).orElseThrow().getTingwuTaskId());
+        verify(oss, never()).delete(any(), any());
+        verify(oss, never()).deleteQuietly(any(), any());
     }
 
     /** 案卷还在时，没收到回应的提交可能已经建了任务，听悟还要来取录音。 */

@@ -203,17 +203,17 @@ class ProjectDeleteCleanupTest {
     @Test void recordingsLeftInTheOwnBucketAreRemovedAndOnlyThose() throws Exception {
         long gone = project(), kept = project();
         long own = recording(gone, "BYOK", null), old = recording(gone, null, "task-1"), other = recording(gone, "PLATFORM", null);
-        long keptOne = recording(kept, "BYOK", null);
+        recording(kept, "BYOK", null);
         ownBucket(true);
         try {
             projectService.deleteProject(gone);
             cleanups.sweep();
 
-            List<String> removed = removedFromTheBucket();
+            List<String> removed = removedFromTheBucket(gone);
+            assertTrue(removedFromTheBucket(kept).isEmpty(), "别的案卷的被误删");
             for (long id : new long[]{own, old}) for (String type : List.of("mp3", "webm", "m4a"))
                 assertTrue(removed.contains("awd-meetings/" + gone + "/" + id + "." + type), type + " " + removed);
             assertTrue(removed.stream().noneMatch(key -> key.startsWith("awd-meetings/" + gone + "/" + other + ".")), "没走过这条路的也去删了");
-            assertTrue(removed.stream().noneMatch(key -> key.startsWith("awd-meetings/" + kept + "/") || key.contains("/" + keptOne + ".")), "别的案卷的被误删");
         } finally {
             ownBucket(false);
         }
@@ -232,7 +232,7 @@ class ProjectDeleteCleanupTest {
 
             org.mockito.Mockito.reset(bucket);
             cleanups.sweep();
-            assertEquals(3, removedFromTheBucket().size());
+            assertEquals(3, removedFromTheBucket(gone).size());
             assertEquals(0, registered(gone));
         } finally {
             ownBucket(false);
@@ -246,7 +246,7 @@ class ProjectDeleteCleanupTest {
         projectService.deleteProject(gone);
         overdue(gone);
         cleanups.sweep();
-        assertEquals(List.of(), removedFromTheBucket());
+        assertEquals(List.of(), removedFromTheBucket(gone));
         assertEquals(1, registered(gone));
     }
 
@@ -261,14 +261,15 @@ class ProjectDeleteCleanupTest {
             cleanups.recordingLeft(gone, "awd-meetings/" + gone + "/2.mp3");
             assertEquals(0, registered(kept), "案卷还在");
             cleanups.sweep();
-            assertEquals(java.util.Set.of("awd-meetings/" + gone + "/1.mp3", "awd-meetings/" + gone + "/2.mp3"), java.util.Set.copyOf(removedFromTheBucket()));
+            assertEquals(java.util.Set.of("awd-meetings/" + gone + "/1.mp3", "awd-meetings/" + gone + "/2.mp3"), java.util.Set.copyOf(removedFromTheBucket(gone)));
+            assertEquals(List.of(), removedFromTheBucket(kept));
         } finally {
             ownBucket(false);
         }
     }
 
     private long recording(long project, String provider, String task) {
-        ProjectFile audio = file(project);
+        ProjectFile audio = files.save(file(project));
         jdbc.update("update project_file set file_path = ? where id = ?", "projects/" + project + "/files/" + audio.getId() + ".m4a", audio.getId());
         var meeting = new com.checkba.model.entity.MeetingRecording();
         meeting.setProjectId(project);
@@ -290,9 +291,10 @@ class ProjectDeleteCleanupTest {
     }
 
     @SuppressWarnings("unchecked")
-    private List<String> removedFromTheBucket() {
+    private List<String> removedFromTheBucket(long project) {
         return org.mockito.Mockito.mockingDetails(bucket).getInvocations().stream().filter(call -> call.getMethod().getName().equals("delete"))
-                .flatMap(call -> ((List<String>) call.getArgument(1)).stream()).toList();
+                .flatMap(call -> ((List<String>) call.getArgument(1)).stream())
+                .filter(key -> key.startsWith("awd-meetings/" + project + "/")).toList(); // 别的用例删掉的案卷也还在照看期里
     }
 
     private static Path assessment(Path root, long user, long project) throws Exception {

@@ -2041,8 +2041,12 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         ExtractionRun run = ctx.run;
         if (ctx.cancelled) return;
         int failed = 0, partial = 0;
+        String unfinished = ctx.fatal;
         for (FileWork fw : ctx.files.values()) {
-            if (ExtractionFile.FAILED.equals(fw.row.getStatus()) || fw.row.getFailureClass() != null) failed++;
+            // 答案和失败都没写进库的那一份：也算没读成，可以点继续
+            boolean unwritten = ctx.fatal == null && !ExtractionFile.DONE.equals(fw.row.getStatus()) && !ExtractionFile.FAILED.equals(fw.row.getStatus());
+            if (unwritten) unfinished = text(ctx, "处理这份文件时出错，可以重试", "Something went wrong with this file; you can retry");
+            if (unwritten || ExtractionFile.FAILED.equals(fw.row.getStatus()) || fw.row.getFailureClass() != null) failed++;
             if (!fw.row.isFullyRead() && fw.row.getCharsTotal() > 0) partial++;
         }
         run.setFilesFailed(failed);
@@ -2055,7 +2059,8 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
         run.setFinishedAt(LocalDateTime.now());
         releaseTexts(ctx);
-        if (ctx.fatal != null) flush(ctx, true, () -> revertUnfinished(run, "model_error", ctx.fatal));
+        String why = unfinished;
+        if (why != null) flush(ctx, true, () -> revertUnfinished(run, "model_error", why));
         else flush(ctx, true);
         live.remove(run.getId());
         if (tabularAuditHook != null && !ctx.cancelled) {

@@ -93,6 +93,8 @@ public class ProjectCleanupService {
         DD_REQUEST("select r.id from DdRequest r where r.projectId = :pid", false, "DdItem.ddRequestId"),
         MEMORY_SPACE("select s.id from MemoryDocumentSpace s where s.scope = 'project' and s.ownerKey = cast(:pid as string)", true, "MemoryDocument.spaceId"),
         CLIENT_AGENT("select a.id from ClientAgent a where a.projectId = :pid", false, "ClientAgentDoc.agentId"),
+        IM_CONVERSATION("select c.id from ImConversation c where c.projectId = :pid or c.agentProjectId = :pid", true,
+                "ImMessage.conversationId", "ImAttachment.conversationId", "ImAgentTurn.conversationId", "ImInvitation.conversationId", "ImMember.conversationId"),
         // 别的案卷里也有消息的会话还有人用
         CONVERSATION("select distinct x.conversationId from ProjectAiMessage x where x.projectId = :pid and x.conversationId is not null "
                 + "and not exists (select o.id from ProjectAiMessage o where o.conversationId = x.conversationId and o.projectId <> :pid)", true,
