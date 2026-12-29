@@ -378,7 +378,170 @@ public class AccountDeletionExecutorTest {
         assertEquals("NEEDS_REVIEW", only(p).getStatus());
     }
 
+    // ---------- conversations, access and accounts ----------
+
+    @Test
+    void aConversationNobodyElseWasInGoesAndTheOthersStay() {
+        Person p = person();
+        Person colleague = person();
+        Long shared = project(p.id, "CASE");
+        member(shared, colleague.id, "PARTICIPANT");
+        String assistant = conversation(p, Map.of("type", "AGENT_DIRECT", "agentPrivate", true, "agentProjectId", shared));
+        String alone = conversation(p, Map.of("type", "GROUP"));
+        String joined = conversation(p, Map.of("type", "GROUP"));
+        save(blank(ImMember.class), Map.of("conversationId", joined, "userId", colleague.id));
+        // They wrote here and left again.
+        String answered = conversation(p, Map.of("type", "GROUP"));
+        save(blank(ImMessage.class), Map.of("conversationId", answered, "senderId", colleague.id));
+        String matter = conversation(p, Map.of("type", "GROUP", "projectId", shared));
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        for (String gone : List.of(assistant, alone)) {
+            assertNull(em.find(ImConversation.class, gone));
+            for (Class<?> part : List.of(ImMember.class, ImMessage.class, ImAttachment.class, ImAgentTurn.class, ImInvitation.class))
+                assertEquals(0, parts(part, gone), part.getSimpleName());
+        }
+        for (String stays : List.of(joined, answered, matter)) {
+            assertNotNull(em.find(ImConversation.class, stays));
+            assertTrue(parts(ImMessage.class, stays) > 0 && parts(ImAttachment.class, stays) > 0);
+        }
+    }
+
+    @Test
+    void everyWayInOfTheClosedAccountEndsAndOtherPeoplesStay() {
+        Person p = person();
+        Person colleague = person();
+        Long project = project(colleague.id, "CASE");
+        member(project, p.id, "PARTICIPANT");
+        member(project, colleague.id, "ADMIN");
+        String group = conversation(colleague, Map.of("type", "GROUP", "projectId", project));
+        save(blank(ImMember.class), Map.of("conversationId", group, "userId", p.id));
+        Map<Person, List<Object>> rows = new LinkedHashMap<>();
+        for (Person who : List.of(p, colleague)) rows.put(who, List.of(
+                save(blank(ImInvitation.class), Map.of("conversationId", group, "issuedBy", who.id)),
+                save(blank(ImInvitation.class), Map.of("conversationId", group, "issuedBy", who.id, "usedAt", Instant.now())),
+                save(blank(LawFirmCommitteeAppointment.class), Map.of("userId", who.id, "state", "ACCEPTED")),
+                save(blank(ProjectInvitation.class), Map.of("projectId", project, "createdBy", who.id)),
+                save(blank(TabularTableShare.class), Map.of("projectId", project, "createdBy", who.id, "snapshotJson", "{}", "hasPasscode", true, "passcodeHash", "x"))));
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        assertEquals(0, count(ProjectMember.class, "userId", p));
+        assertEquals(0, count(ImMember.class, "userId", p));
+        assertEquals(1, count(ProjectMember.class, "userId", colleague));
+        assertEquals(1, count(ImMember.class, "userId", colleague));
+        List<Object> mine = rows.get(p), theirs = rows.get(colleague);
+        assertNull(em.find(ImInvitation.class, ReflectionTestUtils.getField(mine.get(0), "tokenHash")));
+        assertNotNull(em.find(ImInvitation.class, ReflectionTestUtils.getField(mine.get(1), "tokenHash")));
+        assertNotNull(em.find(ImInvitation.class, ReflectionTestUtils.getField(theirs.get(0), "tokenHash")));
+        assertEquals("REVOKED", fresh(mine.get(2)).getState());
+        assertEquals("ACCEPTED", fresh(theirs.get(2)).getState());
+        assertNotNull(((ProjectInvitation) stored(mine.get(3))).getRevokedAt());
+        assertNull(((ProjectInvitation) stored(theirs.get(3))).getRevokedAt());
+        TabularTableShare ended = (TabularTableShare) stored(mine.get(4)), open = (TabularTableShare) stored(theirs.get(4));
+        assertTrue(ended.getRevokedAt() != null && ended.getSnapshotJson() == null && ended.getPasscodeHash() == null);
+        assertNotEquals(((TabularTableShare) mine.get(4)).getTokenHash(), ended.getTokenHash());
+        assertTrue(open.getRevokedAt() == null && open.getSnapshotJson() != null);
+    }
+
+    @Test
+    void aTransfersChargeStaysAndWhatWasSentGoes() throws IOException {
+        Person p = person();
+        Path stuck = write(root.resolve("mobile-relay/" + p.id + "/transfer/inside"));
+        Object row = save(blank(MobileTransferRequest.class), Map.of("userId", p.id, "kind", "PUSH", "status", "STAGED", "fileName", "matter.docx",
+                "payloadJson", "{}", "storagePath", stuck.getParent().toAbsolutePath().normalize().toString(), "chargedCredits", 3, "chargeLedgerId", "ledger"));
+        deletion.deleteAccount(p.id, List.of());
+        MobileTransferRequest kept = (MobileTransferRequest) stored(row);
+        assertNotNull(kept, "the charge is an account record");
+        assertTrue(kept.getFileName() == null && kept.getPayloadJson() == null && kept.getStoragePath() == null);
+        assertEquals("", kept.getProjectKey());
+        assertEquals("", kept.getDeviceId());
+        assertEquals("EXPIRED", kept.getStatus());
+        assertEquals(3, kept.getChargedCredits());
+        assertEquals("ledger", kept.getChargeLedgerId());
+        // One that arrived late.
+        Path late = write(root.resolve("mobile-relay/" + p.id + "/late"));
+        Object second = save(blank(MobileTransferRequest.class), Map.of("userId", p.id, "kind", "PUSH", "status", "STAGED", "fileName", "matter.docx",
+                "storagePath", late.toAbsolutePath().normalize().toString()));
+        Files.delete(stuck);
+        later();
+        assertFalse(Files.exists(late) || Files.exists(stuck.getParent()));
+        assertNull(((MobileTransferRequest) stored(second)).getFileName());
+        assertEquals("ONLINE_DONE", only(p).getStatus());
+    }
+
+    @Test
+    void whatAnAssignmentCostOutlivesItsProjectWithoutItsText() {
+        Person p = person();
+        Person colleague = person();
+        Long own = project(p.id, "CASE"), shared = project(p.id, "CASE");
+        member(shared, colleague.id, "PARTICIPANT");
+        List<Object> runs = new ArrayList<>(), assignments = new ArrayList<>();
+        for (Long project : List.of(own, shared)) {
+            Object assignment = save(blank(AssistantAssignment.class), Map.of("projectId", project, "userId", p.id));
+            assignments.add(assignment);
+            runs.add(save(blank(AssistantAssignmentRun.class), Map.of("projectId", project, "userId", p.id, "assignmentId", id(assignment), "status", "QUEUED",
+                    "did", "synthetic", "needs", "synthetic", "title", "synthetic", "costState", "SETTLED", "costMicros", 1200L, "costCurrency", "USD")));
+        }
+        deletion.deleteAccount(p.id, List.of(own));
+        later();
+        assertFalse(projects.existsById(own));
+        for (Object assignment : assignments) assertNull(stored(assignment));
+        for (Object run : runs) {
+            AssistantAssignmentRun kept = (AssistantAssignmentRun) stored(run);
+            assertNotNull(kept);
+            assertTrue(kept.getDid() == null && kept.getNeeds() == null && kept.getTitle() == null);
+            assertEquals("FAILED", kept.getStatus());
+            assertEquals(1200L, kept.getCostMicros());
+        }
+    }
+
+    @Test
+    void draftHoursGoAndHoursHandedInOrBilledStay() {
+        Person p = person();
+        Person other = person();
+        Object draft = hours(p, Map.of("status", "DRAFT")), handedIn = hours(p, Map.of("status", "SUBMITTED"));
+        Object billed = hours(p, Map.of("status", "DRAFT", "billId", 7L)), theirs = hours(other, Map.of("status", "DRAFT"));
+        Object draftNote = save(blank(LawFirmTimeEntryAudit.class), Map.of("entryId", id(draft)));
+        Object billedNote = save(blank(LawFirmTimeEntryAudit.class), Map.of("entryId", id(billed)));
+        Object keeper = save(blank(LawFirmTimekeeper.class), Map.of("userId", p.id, "displayName", "synthetic", "level", "partner", "standardRateCents", 500L));
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        assertNull(stored(draft));
+        assertNull(stored(draftNote));
+        for (Object stays : List.of(handedIn, billed, theirs, billedNote)) assertNotNull(stored(stays));
+        LawFirmTimekeeper kept = (LawFirmTimekeeper) stored(keeper);
+        assertTrue(kept.getDisplayName() == null && kept.getLevel() == null);
+        assertEquals(500L, kept.getStandardRateCents());
+    }
+
     // ---------- fixtures ----------
+
+    private Object stored(Object entity) { return em.find(entity.getClass(), id(entity)); }
+
+    private LawFirmCommitteeAppointment fresh(Object entity) { return (LawFirmCommitteeAppointment) stored(entity); }
+
+    private Object hours(Person who, Map<String, Object> more) {
+        Map<String, Object> values = new HashMap<>(Map.of("userId", who.id));
+        values.putAll(more);
+        return save(blank(LawFirmTimeEntry.class), values);
+    }
+
+    /** With its owner as member and one of everything a conversation holds. */
+    private String conversation(Person owner, Map<String, Object> more) {
+        Map<String, Object> values = new HashMap<>(Map.of("id", UUID.randomUUID().toString(), "ownerId", owner.id));
+        values.putAll(more);
+        String id = save(blank(ImConversation.class), values).getId();
+        save(blank(ImMember.class), Map.of("conversationId", id, "userId", owner.id));
+        ImMessage message = save(blank(ImMessage.class), Map.of("conversationId", id, "senderId", owner.id));
+        save(blank(ImAttachment.class), Map.of("conversationId", id, "uploadedBy", owner.id, "content", new byte[]{1}));
+        save(blank(ImAgentTurn.class), Map.of("sourceMessageId", message.getId(), "conversationId", id, "requestedBy", owner.id, "status", "DONE"));
+        return id;
+    }
+
+    private long parts(Class<?> type, String conversation) {
+        return em.createQuery("select count(x) from " + type.getSimpleName() + " x where x.conversationId = :c", Long.class)
+                .setParameter("c", conversation).getSingleResult();
+    }
 
     private static List<Class<?>> personalTables() {
         return DeletionPolicyRegistry.load().policies().stream()

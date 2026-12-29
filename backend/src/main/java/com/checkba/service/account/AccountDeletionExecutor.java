@@ -65,7 +65,7 @@ public class AccountDeletionExecutor {
 
     public AccountDeletionExecutor(AccountDeletionExecutionProperties properties, AccountDeletionJobRepository jobs, AccountClosureRegister register,
                                    ProjectService projects, ProjectStoreQuarantine quarantine, ProjectCleanupRepository cleanups,
-                                   AccountPersonalData personal, PlatformTransactionManager transactions, Environment environment, SiteProfileService site) {
+                                   AccountPersonalData personal, AccountSharedData shared, PlatformTransactionManager transactions, Environment environment, SiteProfileService site) {
         this.properties = properties;
         this.jobs = jobs;
         this.register = register;
@@ -77,6 +77,9 @@ public class AccountDeletionExecutor {
         this.site = site.statisticsSite();
         steps.put("personal files", personal::deleteFiles);
         steps.put("personal rows", personal::deleteRows);
+        steps.put("own conversations", shared::deleteOwnConversations);
+        steps.put("access", shared::endAccess);
+        steps.put("accounts", shared::keepOnlyAccounts);
         steps.put("projects", this::deleteProjects);
     }
 
@@ -155,6 +158,8 @@ public class AccountDeletionExecutor {
 
     /** The projects decided as this person's alone. Each is checked again; one that no longer is goes to review instead. */
     private boolean deleteProjects(AccountDeletionJob job) {
+        // Both still need to know which project something was in.
+        if (!isDone(job, "own conversations") || !isDone(job, "accounts")) return false;
         boolean all = true;
         RuntimeException failure = null;
         for (JsonNode project : register.read(job.getCheckpointJson()).path("projects")) {

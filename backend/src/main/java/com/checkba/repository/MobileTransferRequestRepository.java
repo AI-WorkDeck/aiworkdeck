@@ -83,5 +83,14 @@ public interface MobileTransferRequestRepository extends JpaRepository<MobileTra
     int markRefunded(@Param("id") Long id, @Param("at") LocalDateTime at);
 
     List<MobileTransferRequest> findByUserId(Long userId);
-    long deleteByUserId(Long userId);
+
+    /**
+     * The account is gone: what was sent goes, what it cost and the numbers that match it to the ledger stay
+     * (dev-board#2715). Files in transit are deleted by the caller.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("update MobileTransferRequest t set t.deviceId = '', t.projectKey = '', t.remoteFileId = null, t.fileName = null,"
+            + " t.fileSize = null, t.storagePath = null, t.payloadJson = null, t.errorMessage = null, t.updatedAt = :now,"
+            + " t.status = case when t.status in ('PENDING', 'STAGED') then 'EXPIRED' else t.status end where t.userId = :userId")
+    int closeByUserId(@Param("userId") Long userId, @Param("now") LocalDateTime now);
 }

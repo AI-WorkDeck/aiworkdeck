@@ -86,7 +86,13 @@ class AccountPersonalData {
                 deleteWithFile(job, ClipboardItem.class, item.getId(), pathOf(item), "clipboard/" + user + "/"));
         for (WebFavorite item : rows("WebFavorite", WebFavorite.class, user)) failures.attempt(() ->
                 deleteWithFile(job, WebFavorite.class, item.getId(), item.getImagePath(), "favorites/" + user + "/"));
-        ObjectNode checkpoint = register.read(job.getCheckpointJson());
+        // With what a request still running at the closure wrote since.
+        ObjectNode[] noted = new ObjectNode[1];
+        note(job, saved -> {
+            register.rememberFiles(saved, user);
+            noted[0] = saved;
+        });
+        ObjectNode checkpoint = noted[0];
         for (JsonNode locator : checkpoint.path("inbox")) failures.attempt(() -> deleteFromRelay(job, locator.asText()));
         for (JsonNode moved : checkpoint.path("moved")) failures.attempt(() -> deleteMovedOriginal(job, moved));
         failures.rethrow();

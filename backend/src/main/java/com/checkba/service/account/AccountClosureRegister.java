@@ -172,11 +172,12 @@ public class AccountClosureRegister {
         return job.getId();
     }
 
-    /** Where files are that only a row about to be deleted names. */
-    private void rememberFiles(ObjectNode checkpoint, Long user) {
-        ArrayNode inbox = checkpoint.putArray("inbox"), moved = checkpoint.putArray("moved");
-        entityManager.createQuery("select m.storagePath from MobileMediaInbox m where m.userId = :user and m.storagePath is not null", String.class)
-                .setParameter("user", user).getResultList().forEach(inbox::add);
+    /** Adds where files are that only a row about to be deleted or cleared names. */
+    void rememberFiles(ObjectNode checkpoint, Long user) {
+        ArrayNode inbox = checkpoint.withArray("inbox"), moved = checkpoint.withArray("moved");
+        for (String table : List.of("MobileMediaInbox", "MobileTransferRequest"))
+            entityManager.createQuery("select x.storagePath from " + table + " x where x.userId = :user and x.storagePath is not null", String.class)
+                    .setParameter("user", user).getResultList().forEach(inbox::add);
         entityManager.createQuery("select r from MobileCaptureRemoval r where r.accountScope = :scope and r.state <> 'DONE'", MobileCaptureRemoval.class)
                 .setParameter("scope", "cloud:" + user).getResultList()
                 .forEach(r -> moved.addObject().put("path", r.getQuarantinePath()).put("file", r.getFileId()).put("uid", r.getFileUid()));

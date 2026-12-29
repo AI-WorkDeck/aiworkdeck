@@ -117,7 +117,7 @@ public class ProjectService {
             "DocFileLink", "DocInsightFinding", "DocInsightEntity", "DocInsightRun", "ExtractionCell",
             "PluginDoc", "PluginAgentSession", "PluginJob", "TabularBatchSnapshot", "TabularCellComment",
             "TabularRowAssignment", "TabularTableShare", "TabularTemplate", "Tag", "ShareholderMeetingCheck",
-            "AssistantAssignmentRun", "AssistantAssignment", "UserAssistantMatter", "ImageAssetGeneration",
+            "AssistantAssignment", "UserAssistantMatter", "ImageAssetGeneration",
             "ProjectObjectLocalOnly", "ProjectObjectPlan",
             // Append-only only while the case exists; that the case was deleted is in the firm's own audit log.
             "TabularAuditEvent", "CollabEvent", "MessageCenterNotice");
@@ -509,6 +509,9 @@ public class ProjectService {
             "ExtractionRunColumn e where e" + IN_EXTRACTIONS,
             "PluginDocEntry e where e.docId in (select d.id from PluginDoc d where d.projectId = :pid)",
             "AssistantAssignmentSeenFile e where e.assignmentId in (select a.id from AssistantAssignment a where a.projectId = :pid)",
+            // What a run cost somebody whose account is closed stays, without its text (AccountSharedData, dev-board#2715).
+            "AssistantAssignmentRun e where e.projectId = :pid and not exists (select 1 from AccountDeletionJob j "
+                    + "where j.userId = e.userId and j.status not in ('PREPARING', 'ABORTED'))",
             // 律师改成「对我所有案件生效」的那几条属于本人，留着
             "HarnessEvolutionEntry e where e.projectId = :pid and (e.scope is null or e.scope <> 'user')");
 

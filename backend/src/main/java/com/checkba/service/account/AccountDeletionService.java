@@ -302,7 +302,10 @@ public class AccountDeletionService {
         long media = inboxRepository.deleteByUserId(userId);
         long projects = dirRepository.deleteByUserId(userId);
         long devices = deviceStateRepository.deleteByUserId(userId);
-        long transfers = transferRepository.deleteByUserId(userId);
+        // What each transfer cost is an account record; only its content goes (dev-board#2715)
+        for (var transfer : transferRepository.findByUserId(userId))
+            if (transfer.getStoragePath() != null) blobStore.deleteQuietly(transfer.getStoragePath());
+        long transfers = transferRepository.closeByUserId(userId, java.time.LocalDateTime.now());
         long sessions = sessionRepository.deleteByUserId(userId);
         bindingRepository.deleteByUserId(userId);
         if (droppedBindings != null) droppedBindings.deleteByUserId(userId);
