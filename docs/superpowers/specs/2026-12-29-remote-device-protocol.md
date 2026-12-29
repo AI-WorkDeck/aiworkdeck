@@ -72,6 +72,16 @@
 
 `WB_HELLO`（body `{}`）→ `{allowed:true}`，用来判断这台设备是否已允许。
 
+读取用的动作（只读；字段见 `mobile-v1.yaml` 的 `RemoteWorkbenchData`）：
+
+| 动作 | body | 回答 |
+|---|---|---|
+| `WB_PROJECTS` | `{}` | `projects` |
+| `WB_CONVERSATIONS` | `{projectId, cursor?}` | `conversations`、`nextCursor` |
+| `WB_HISTORY` | `{projectId, conversationId, before?}` | `messages`、`running`、`nextBefore` |
+
+`projectId` 是整数，其余是字符串。`nextCursor`、`nextBefore` 原样带回去取下一页，为 `null` 就是到头了。项目编号只在那台电脑上有意义，存放时连同电脑编号。
+
 ## 6. 各端看到什么 kind 该做什么
 
 | kind | 做什么 |
@@ -81,6 +91,8 @@
 | `REQUEST_EXPIRED` | 提示校准时间，不自动重试 |
 | `REQUEST_REPEATED` | 当作已送达，去查结果，不重发 |
 | `REQUEST_INVALID` | 停下，提示刷新 |
+| `PROJECT_GONE` / `CONVERSATION_GONE` | 退回项目列表 / 对话列表并刷新 |
+| `CONTENT_WITHHELD` | 只显示项目名称和 `message`，不重试 |
 | `PAIRING_GONE` / `PAIRING_LIMIT` | 回到申请 / 过一会儿再试 |
 
 撤销从下一个请求起生效。页面空闲时要定期发一个请求（例如 `WB_HELLO`），否则已显示的内容会留到下一次操作。已经在执行的回答由 A4 负责在撤销时停止。

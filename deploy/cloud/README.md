@@ -95,6 +95,10 @@
   与 `client_max_body_size 9m`（比后端 8 MB 的上限大一档，超限由后端回 413，手机立刻收到失败）。不加的话，超过 16KB 的对话会被 nginx 写进 `client_body_temp`，
   违反隐私政策「不存磁盘」。加完 `nginx -t && nginx -s reload`，再用
   `nginx -T | grep -c 'proxy_request_buffering off'` 核对（至少 2），然后才上 jar。
+- **打开远程工作台（`mobile.relay.workbench-enabled`，dev-board#1918）之前**，两台云主机的 nginx 再加一段
+  `/api/mobile/workbench/`，内容同上，照抄 `nginx-addin.conf.example`；上面的计数变为至少 3，
+  `nginx -T | grep -c 'proxy_buffering off'` 也至少 3。电脑回来的对话走 `/api/mobile/assignments/relay/`，发给浏览器走这一段，
+  少一段都会写进 nginx 的临时目录。顺序：nginx → 后端（开关关着）→ 打开开关。
 - 内容安全检查记录与系统复核单的保存天数：`AWD_SAFETY_RECORD_RETENTION_DAYS`（即 `safety-records.retention-days`），默认 184，低于 180 按 180。各部署取值：
   - 国内站（云端与案件库）：部署带这项配置的版本时**显式写 180**；国内站新的隐私文字生效当天去掉这一行并重启，回到默认 184。
   - 国际站：写 180，长期保留，不改 184。
