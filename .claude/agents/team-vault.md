@@ -124,6 +124,27 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 ## 「不给 AI 看」的文件（dev-board#2801）
 设了标记的项目文件不能存入知识库，也不进首次引导（`VaultOnboardingService` 按 `VaultAiMarks.onDisk()` 跨全机项目跳过，写出的笔记与总目录补记 `awd-source-uid`）；存入的副本及可按 `awd-source-uid`/本机来源编号/内容哈希认出的旧副本，在 `vault_search`、`vault_read`、`contextBlock`、`VaultAskService`、`ClientAgentBuilderService`、`ImAgentService` 与 `VaultMemoryGateway` 全部过滤。设标记时经 `GET /api/vault/copies` 区分已一并拦住与认不出来源的笔记并弹窗给入口。
 
+## 「只用本机 AI」的文件夹（dev-board#3009，2026-12-28）
+文件夹（含子文件夹）只许本机的 AI 读。拦在程序里，不靠提示词；凡查不清是不是本机的，一律按云端处理。
+- **判断只有一处**：`service/vault/VaultLocalAiFolders`。它登记到 `ProjectFileAccessService.setLocalAiPlaces`，所以 `canAiRead` / `aiRefusal` / `blockedFiles` 一并生效；读文件的新代码照旧先过 `canAiRead`。写永久标记、写清单的地方用 `isAiMarked`，位置不写进清单。
+- **名单**在知识库根目录 `awd-local-ai-folders.json`，随团队同步：`{"version":1,"revision":N,"folders":[],"released":[],"gone":[]}`。`released` 是律师在文件夹还在时解除的，`gone` 是在程序里移走、删掉或律师确认已不在的。结构不对就算读不出，绝不当成空名单。读到的结果缓存 2 秒：在程序外改名单（同步、手改），最多约 2 秒后才生效；从没在本机设过名单、也没打开着的知识库，新出现的名单最多约 30 秒后才认到；在程序里改立即生效。占位文件、冲突副本（及其占位文件）、大小写不同的名单名都算名单，找上级文件夹时也一样（`mayHoldList`）；超过 1 MB 算读不出。
+- **这台电脑的记忆**在设置键 `vault.local_ai_seen`：每个文件夹记 `HERE` / `LISTED`（名单里有、本机没见过）/ `GONE`，另记见过的最高 `revision`；更旧的名单解除不了保护。
+- **旧保护只有两种办法清掉**：在程序里改名、移动、删除，或律师点「这个文件夹已不在，解除限制」。名单里和磁盘上都没有、也没有解除记录的，留作「待确认」，整个知识库按已设处理；同步、重启、缓存刷新都不清它。
+- **查不清一律按受限**：名单、本机记忆、磁盘三处任何一处读不出或抛错，都算受限，不许 `catch` 后当作没有。知识库没建过才是「没有」。名单坏了由管理员重新生成；只是本机记忆坏了，谁都能在自己电脑上重置。
+- **先读内容、再查标记**：凡是把对话或笔记交给模型或远程的辅助功能（下一步建议、起标题、手机助理历史、远程对话、回退记录），都要读完再查一次，不过就不发；要存结果的，存之前再查一次。标记总是先于用到笔记的回答落库，所以这个顺序够用，反过来不够。
+- 已知边界：名单里有、本机从未见过的文件夹不会锁整个知识库；上级目录的查找结果缓存 30 秒。
+- **谁能读到**：项目文件、工具、插件、MCP 不知道读出来给谁看，所以这些位置对**所有** AI 关闭，Word / PDF 也是。本机 AI 只有一个口：`VaultKnowledgeService` / `VaultAskService` 的摘录，前提是 `LocalModelCheck` 通过。敏感笔记永远不进目录，对本机 AI 也不进。
+- **「在本机」三条都要满足**（`service/ai/LocalModelCheck`）：这一轮实际走 Ollama 通道；地址是 localhost / 127.0.0.1 / ::1；`/api/tags` 里查得到这个模型且没有 `remote_model` / `remote_host`。名字看不出来：`FROM` 云端模型建的模型可以叫任何名字；没下载过的云端名称 Ollama 会直接转走。别的本机服务（`/v1/models`）分不出，按云端处理。请求若由本机程序再转到外网，认不出。
+- 名单文件在界面的文件树里不列（`vaultTree.js`），在访达和 Obsidian 里看得到。
+- **用过敏感摘录的对话带标记**，之后只能用本机模型，见 `ref/ai-chat/conversations-and-runs.md`「只用本机 AI 的对话」。
+- **日志不带笔记路径**：vault 的日志用 `LogSafe`，普通反馈会附后端日志末尾；`VaultSyncServiceTest.feedbackCarriesNoNotePathsFromVaultFailures` 守着。
+- **AI 和插件不能移动、改名**这里面的东西（`requireNotLocalAiPlace`），否则移出来就能读；文件夹的名字也不列给它们。`project_file` 的文件夹行没有路径，要沿 `parentId` 拼（`folderPlace`），新列文件夹的地方别只看 `filePath`。
+- **「AI Memory」不能设**，已设的也不能移进去：没同步的同事从官网接口读团队记忆，本机拦不到。
+- 存入时的自动摘要、首次引导、客户助手的试答与发布、AI 版本工具和「AI 写说明」都按它拒绝。版本历史可能写着旧名字，所以项目里有这样的位置时整个拒绝。
+- 接口 `GET / POST /api/vault/local-ai-folders`（团队库只有管理员能改，否则 `forbidden`）、`GET /api/vault/local-ai`（还差哪一步）。
+- 收不回来的：设之前已发出的、已进长期记忆的；用户自己粘贴的；移出文件夹的；存在别处的原件；已发布的客户助手。新电脑从没见过名单、名单又已被删时，无从得知。同事的旧版本不认名单。文案不许承诺得比这更多。
+- **新开一条会把笔记内容交给模型的路，先加进 `VaultLocalAiEgressTest`**：本机假云端记下全部请求，每条路走两遍，设了查不到标记词，放开后查得到（只有首次引导的两步除外，它放开时也不带笔记内容）。`ProjectFileAccessService` 看不见的路（直接读盘、历史、已发布的副本）只有它能抓到。已覆盖的还有子任务、太长后压缩重发、长对话摘要、被拒后换备用模型、回答途中改账户、自动标题。
+
 ## 已知地雷
 
 - 本机在含空格的 worktree 路径里跑 `mvn test` 会挂（surefire fork）；拷到无空格目录跑，见 KB `awd-ci-and-pr-hygiene`。

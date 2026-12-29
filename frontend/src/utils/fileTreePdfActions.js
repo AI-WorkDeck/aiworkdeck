@@ -76,3 +76,25 @@ export function pdfDoneTitle(res, t, successKey) {
   const n = Number(res && res.revisionsHidden) || 0
   return n > 0 ? base + ' ' + t('fileTree.pdfFinalViewNote', { n }) : base
 }
+
+/**
+ * 合并 PDF 的进度「第 n / N 份」（dev-board#2485）。N 是全部份数，已是 PDF 的也算，与结果文件名一致；
+ * n 由后端在每开始一份时记下，这里定时读。读不到就停在上一个数。返回停止函数，停止后不再改提示。
+ */
+export function trackMergeProgress({ total, show, read, interval = 600 }) {
+  let current = 1
+  let stopped = false
+  let timer = null
+  const poll = async () => {
+    const n = await Promise.resolve().then(read).catch(() => 0)
+    if (stopped) return
+    if (n > current && n <= total) {
+      current = n
+      show(current, total)
+    }
+    timer = setTimeout(poll, interval)
+  }
+  show(current, total)
+  timer = setTimeout(poll, interval)
+  return () => { stopped = true; clearTimeout(timer) }
+}

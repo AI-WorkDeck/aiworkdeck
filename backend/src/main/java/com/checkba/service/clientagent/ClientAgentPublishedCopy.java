@@ -21,7 +21,7 @@ public record ClientAgentPublishedCopy(String vault, long agentId, long version,
     public ClientAgentPublishedCopy { if (unreadable == null) unreadable = Set.of(); }
 
     /**
-     * {@code blocked}: published notes since kept from AI; {@code updates}: every other difference, a rename being one;
+     * {@code blocked}: published notes since kept from AI, or from cloud AI only (dev-board#3009); {@code updates}: every other difference, a rename being one;
      * {@code unreadable}: notes that cannot be read right now, so nobody can tell whether they changed.
      */
     public record Changes(int updates, int blocked, int unreadable) {

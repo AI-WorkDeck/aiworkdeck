@@ -38,7 +38,7 @@ export default {
   noBalanceOtherNoTopUp: "Das Guthaben von {name} (Veröffentlichung) reicht nicht aus, daher gehen Mandantenfragen jetzt an den Anwalt. Bitte wenden Sie sich an den Betreiber dieses Dienstes.",
   updates: {
     count: 'Seit der Veröffentlichung geänderte Notizen: {count}. Mandanten sehen weiterhin die Version vom {time}.',
-    blocked: 'Veröffentlichte Notizen, die inzwischen für die KI gesperrt sind: {count}. Mandanten sehen diese älteren Inhalte möglicherweise weiterhin. Nach dem Aktualisieren verwendet der Assistent diese Notizen nicht mehr; Sie können ihn auch zuerst pausieren.',
+    blocked: 'Veröffentlichte Notizen, die inzwischen für Cloud-KI gesperrt sind: {count}. Mandanten sehen diese älteren Inhalte möglicherweise weiterhin. Nach dem Aktualisieren verwendet der Assistent diese Notizen nicht mehr; Sie können ihn auch zuerst pausieren. Ordner mit „Nur lokale KI“ müssen Sie vor dem Aktualisieren abwählen.',
     unknown: "Ob sich die Notizen geändert haben, lässt sich nicht feststellen. Aktualisieren Sie einmal von diesem Computer aus mit der aktuellen Wissensdatenbank; danach werden Änderungen verglichen.",
     unreadable: "Notizen, die gerade nicht gelesen werden können: {count}. Ob sie geändert wurden, ist unbekannt; sobald sie lesbar sind, werden sie automatisch erneut verglichen.",
     failed: "Diesmal konnte nicht geprüft werden, ob sich die Notizen geändert haben. Es wird in Kürze automatisch erneut versucht.",

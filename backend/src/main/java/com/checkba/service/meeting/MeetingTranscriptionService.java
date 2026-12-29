@@ -6,6 +6,7 @@ package com.checkba.service.meeting;
 import com.checkba.util.LogSafe;
 import com.checkba.model.dto.MeetingTranscriptionProgress;
 import com.checkba.model.entity.MeetingRecording;
+import com.checkba.model.entity.MeetingTranscriptAttempt;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.MeetingRecordingRepository;
 import com.checkba.repository.ProjectFileRepository;
@@ -177,8 +178,9 @@ public class MeetingTranscriptionService {
      * 一次关机就会让会议<b>永远</b>停在「转写中」——而 {@link #startTranscription}
      * 对 TRANSCRIBING 是幂等返回，用户连「重试转写」都点不动。
      * 云端两档的转码上传阶段同样在这个窗口内（那是本改造之前就有的同一个缺口）。
+     * 值是 attemptId：旧线程收尾时只能摘掉自己那次，不能把紧接着的新提交摘掉（dev-board#484）。
      */
-    private final java.util.Set<Long> inFlight = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final Map<Long, String> inFlight = new ConcurrentHashMap<>();
 
     /**
      * 按会议维度的可重入互斥，包住 {@link #refreshIfNeeded} 的节流判断与实际刷新——
@@ -431,7 +433,7 @@ public class MeetingTranscriptionService {
             // 不可达的用户会永远转圈：查不到 → 等满阈值 → 待确认 → 重试 → 再等一轮，
             // 没有任何手段强制重跑。不新增数据库列的理由：TRANSCRIBING 期间界面不渲染
             // error（面板只在 FAILED 分支显示它），而三个终态写入
-            // （storeSegments / failFromResults / failMeeting）都会覆盖或清空它。
+            // （storeSegments / failFromResults / failAttempt）都会覆盖或清空它。
             meeting.setError(recoveryNotice());
             meeting.setLastPolledAt(null);
             meeting.setTranscribingStartedAt(LocalDateTime.now());
@@ -488,18 +490,27 @@ public class MeetingTranscriptionService {
         // 卡死判定与界面「已用时」的锚点，必须与状态同一次写入（dev-board#532）
         meeting.setTranscribingStartedAt(LocalDateTime.now());
         // 先登记再落库：中间那一瞬前端刚好来轮询的话，没有这一步会被判成「上次被打断」
-        inFlight.add(meetingId);
-        MeetingRecording saved = meetingRepository.saveExisting(meeting);
-        if (!MeetingRecording.STATUS_TRANSCRIBING.equals(saved.getStatus())
-                || !java.util.Objects.equals(saved.getTranscribingStartedAt(), meeting.getTranscribingStartedAt())) {
-            inFlight.remove(meetingId);
+        // 每次真正重新提交先落一个服务端 attemptId，之后的成功、失败与回执都只认它；上面的恢复查询沿用原来那次。
+        MeetingTranscriptAttempt attempt = MeetingTranscriptAttempt.start(meeting, tier.name(),
+                MeetingTranscriptAttempt.REASON_SENDING_UNAVAILABLE);
+        String attemptId = attempt.getAttemptId();
+        inFlight.put(meetingId, attemptId);
+        MeetingRecording saved;
+        try {
+            saved = meetingRepository.beginAttempt(meeting, attempt);
+        } catch (RuntimeException e) {
+            inFlight.remove(meetingId, attemptId);
+            throw e;
+        }
+        if (!MeetingRecording.STATUS_TRANSCRIBING.equals(saved.getStatus()) || !attemptId.equals(saved.getAttemptId())) {
+            inFlight.remove(meetingId, attemptId);
             return saved;
         }
 
         switch (tier) {
-            case LOCAL -> executor.submit(() -> transcribeLocally(meetingId));
-            case PLATFORM -> executor.submit(() -> submitViaPlatform(meetingId));
-            case BYOK -> executor.submit(() -> submitToTingwu(meetingId, settings));
+            case LOCAL -> executor.submit(() -> transcribeLocally(meetingId, attemptId));
+            case PLATFORM -> executor.submit(() -> submitViaPlatform(meetingId, attemptId));
+            case BYOK -> executor.submit(() -> submitToTingwu(meetingId, attemptId, settings));
         }
         return saved;
     }
@@ -548,7 +559,7 @@ public class MeetingTranscriptionService {
      * 转写线程永久堵死——之后<b>所有</b>会议不分档位都会无限期排队，界面上没有任何
      * 报错或超时提示。这里把转码另起一个一次性的单线程池去跑，本方法只等待最多
      * {@link #transcodeTimeout}；超时就放弃等待并抛出异常，交给调用方既有的
-     * catch→failMeeting/failFromResults 落一个可见的失败终态，{@link #executor}
+     * catch→failAttempt/failFromResults 落一个可见的失败终态，{@link #executor}
      * 那根线程随即能去处理下一个排队的会议。卡住的那个原生调用线程不强杀
      * （原生调用一般不响应 Java interrupt，也没有子进程可以 destroyForcibly）、
      * 留给 JVM 自己回收——极端情况下泄漏一个线程，换来的是这一次超时不会拖累后续所有会议。
@@ -594,10 +605,11 @@ public class MeetingTranscriptionService {
      * 表现就成了「一个看不懂的凭证错误」。这里只把可读的原因落到 error 上，
      * 界面据此给「改用自己的 Key」的入口。
      */
-    private void submitViaPlatform(Long meetingId) {
+    private void submitViaPlatform(Long meetingId, String attemptId) {
         Path workDir = null;
+        boolean submitting = false;
         try {
-            MeetingRecording meeting = meetingRepository.findById(meetingId).orElse(null);
+            MeetingRecording meeting = currentAttempt(meetingId, attemptId);
             if (meeting == null) return;
             Path audioPath = resolveAudioPath(meeting);
 
@@ -605,6 +617,9 @@ public class MeetingTranscriptionService {
             File prepared = transcodeWithTimeout(audioPath.toFile(), workDir);
             String format = audioFormat(prepared);
             long durationSec = estimateDurationSec(meeting, prepared);
+
+            // 转码可能很久，其间录音可能已被删：删了就不再往外传
+            if (currentAttempt(meetingId, attemptId) == null) return;
 
             // ① 凭证：余额闸在这一步就生效，用户不会白传两小时录音才被拒
             JsonNode ticket = platformGatewayClient.postJson("/api/gateway/asr/ticket",
@@ -620,7 +635,9 @@ public class MeetingTranscriptionService {
             // ② 数据面：几百 MB 直传对象存储，不经过官网进程
             uploader.put(uploadUrl, prepared, contentType == null ? "application/octet-stream" : contentType);
 
-            // ③ 预扣 + 建任务。会扣费，所以 postJson 带幂等键
+            // ③ 预扣 + 建任务。会扣费，所以 postJson 带幂等键。先落库「已进入提交」，重启后才分得清有没有问过上游
+            submitting = meetingRepository.enterSubmission(meetingId, attemptId);
+            if (!submitting) return;
             JsonNode submitted = platformGatewayClient.postJson("/api/gateway/asr/submit",
                     orderedMap("objectKey", objectKey, "durationSec", durationSec),
                     true, SUBMIT_TIMEOUT_SECONDS);
@@ -635,13 +652,13 @@ public class MeetingTranscriptionService {
                     meetingId, taskId, submitted.path("heldCents").asInt(0));
         } catch (GatewayException e) {
             log.warn("平台转写提交失败: meetingId={}, kind={}", meetingId, e.getKind());
-            failMeeting(meetingId, e.getMessage());
+            meetingRepository.failAttempt(meetingId, attemptId, e.getMessage() + unconfirmedNotice(submitting, e));
         } catch (Exception e) {
             log.warn("平台转写提交失败: meetingId={}", meetingId, LogSafe.trace(e));
-            failMeeting(meetingId, "转写提交失败: " + brief(e));
+            meetingRepository.failAttempt(meetingId, attemptId, "转写提交失败: " + brief(e) + unconfirmedNotice(submitting, e));
         } finally {
             cleanupDir(workDir);
-            inFlight.remove(meetingId);
+            inFlight.remove(meetingId, attemptId);
         }
     }
 
@@ -652,10 +669,10 @@ public class MeetingTranscriptionService {
      * <p><b>失败绝不回落云端。</b>用户开这一档的唯一理由是这段谈话不能出网，
      * 悄悄传上去正好是他要规避的事。这里只把可读的原因落到 error 上。
      */
-    private void transcribeLocally(Long meetingId) {
+    private void transcribeLocally(Long meetingId, String attemptId) {
         Path workDir = null;
         try {
-            MeetingRecording meeting = meetingRepository.findById(meetingId).orElse(null);
+            MeetingRecording meeting = currentAttempt(meetingId, attemptId);
             if (meeting == null) return;
             Path audioPath = resolveAudioPath(meeting);
 
@@ -663,7 +680,7 @@ public class MeetingTranscriptionService {
             File prepared = transcodeWithTimeout(audioPath.toFile(), workDir);
             String raw = localAsrClient.transcribe(prepared);
 
-            MeetingRecording fresh = meetingRepository.findById(meetingId).orElse(null);
+            MeetingRecording fresh = currentAttempt(meetingId, attemptId);
             if (fresh == null) return;
             // summaryJson 为 null：章节/摘要/待办是听悟的增值结果，本地档没有。
             // 用户仍可用 AI 面板基于转写稿生成纪要（getMeetingMinutesPrompt 那条路两档共用）。
@@ -671,10 +688,10 @@ public class MeetingTranscriptionService {
             log.info("本机转写完成: meetingId={}", meetingId);
         } catch (Exception e) {
             log.warn("本机转写失败: meetingId={}", meetingId, LogSafe.trace(e));
-            failMeeting(meetingId, LangText.of("本机转写失败: ", "On-device transcription failed: ") + brief(e));
+            meetingRepository.failAttempt(meetingId, attemptId, LangText.of("本机转写失败: ", "On-device transcription failed: ") + brief(e));
         } finally {
             cleanupDir(workDir);
-            inFlight.remove(meetingId);
+            inFlight.remove(meetingId, attemptId);
         }
     }
 
@@ -709,10 +726,11 @@ public class MeetingTranscriptionService {
     }
 
     /** 后台（byok 档）：转码 → 自己的 OSS → 自己的听悟凭证建任务。任何一步失败都落 FAILED + error。 */
-    private void submitToTingwu(Long meetingId, MeetingAsrSettings settings) {
+    private void submitToTingwu(Long meetingId, String attemptId, MeetingAsrSettings settings) {
         Path workDir = null;
+        boolean submitting = false;
         try {
-            MeetingRecording meeting = meetingRepository.findById(meetingId).orElse(null);
+            MeetingRecording meeting = currentAttempt(meetingId, attemptId);
             if (meeting == null) return;
             Path audioPath = resolveAudioPath(meeting);
 
@@ -721,7 +739,13 @@ public class MeetingTranscriptionService {
             String ext = audioFormat(prepared);
             String objectKey = ossObjectKey(meeting, ext);
 
+            if (currentAttempt(meetingId, attemptId) == null) return;
             String signedUrl = ossClient.uploadAndSign(settings, objectKey, prepared, URL_TTL);
+            submitting = meetingRepository.enterSubmission(meetingId, attemptId);
+            if (!submitting) {
+                ossClient.deleteQuietly(settings, objectKey);
+                return;
+            }
             String taskId = tingwuClient.submitTask(settings, signedUrl);
 
             if (meetingRepository.recordSubmittedTask(meeting, taskId, false) == null) {
@@ -731,10 +755,10 @@ public class MeetingTranscriptionService {
             log.info("听悟任务已提交: meetingId={}, taskId={}", meetingId, taskId);
         } catch (Exception e) {
             log.warn("转写提交失败: meetingId={}", meetingId, LogSafe.trace(e));
-            failMeeting(meetingId, "转写提交失败: " + brief(e));
+            meetingRepository.failAttempt(meetingId, attemptId, "转写提交失败: " + brief(e) + unconfirmedNotice(submitting, e));
         } finally {
             cleanupDir(workDir);
-            inFlight.remove(meetingId);
+            inFlight.remove(meetingId, attemptId);
         }
     }
 
@@ -796,12 +820,35 @@ public class MeetingTranscriptionService {
      * 而 {@link #startTranscription} 对该状态是幂等返回，用户连「重试转写」都点不动。
      */
     private MeetingRecording interruptedOrPending(MeetingRecording meeting) {
-        if (inFlight.contains(meeting.getId())) return meeting;
+        if (inFlight.containsKey(meeting.getId())) return meeting;
         meeting.setStatus(MeetingRecording.STATUS_FAILED);
-        meeting.setError(LangText.of(
-                "转写在上次运行中被中断，重新提交即可（录音本身完好）",
-                "Transcription was interrupted by a previous shutdown; submit it again (the recording itself is intact)"));
+        // 没有编号的是升级前提交的，查不出问没问过上游，按可能已提交说
+        meeting.setError(meeting.getAttemptId() == null || meetingRepository.mayHaveSubmitted(meeting.getAttemptId())
+                ? LangText.of("转写在上次运行中被中断（录音本身完好）。",
+                        "Transcription was interrupted by a previous shutdown (the recording itself is intact).")
+                        + unconfirmedNotice()
+                : LangText.of("转写在上次运行中被中断，还没有提交给转写服务，重新提交即可（录音本身完好）",
+                        "Transcription was interrupted by a previous shutdown before it was submitted; "
+                                + "submit it again (the recording itself is intact)"));
         return meetingRepository.saveExisting(meeting);
+    }
+
+    /** 上游可能已建任务、我们却没拿到任务号。做到不重复提交要靠网关按 attemptId 回放（dev-board#484 E/F），这里只如实说。 */
+    private static String unconfirmedNotice() {
+        return LangText.of("这次转写可能已经提交，但没有收到任务编号；重新提交前建议核对用量记录，重新提交可能再次计费。",
+                " This transcription may already have been submitted, but no task number came back. Check your usage records "
+                        + "before submitting again; submitting again may be charged again.");
+    }
+
+    /** 提交途中的失败：上游明确拒绝的（余额不足、未开放、4xx）没有建任务，不加这句。 */
+    private static String unconfirmedNotice(boolean submitting, Exception e) {
+        if (!submitting) return "";
+        boolean refused = e instanceof GatewayException g ? switch (g.getKind()) {
+            case NOT_CONNECTED, NO_CREDITS, BUDGET_EXCEEDED, SERVICE_DISABLED, UNAUTHORIZED -> true;
+            default -> false; // BAD_REQUEST 也可能是提交后账户变化
+        } : e instanceof com.aliyun.tea.TeaException t && t.getStatusCode() != null
+                && t.getStatusCode() >= 400 && t.getStatusCode() < 500;
+        return refused ? "" : LangText.of("。", ".") + unconfirmedNotice();
     }
 
     // ==================== 卡死判定（dev-board#532） ====================
@@ -814,7 +861,7 @@ public class MeetingTranscriptionService {
 
     /** 暂停超时任务的自动查询，保留任务号；不把本地等待超时解释为上游任务失败。 */
     private MeetingRecording failIfStuck(MeetingRecording meeting) {
-        if (inFlight.contains(meeting.getId())) {
+        if (inFlight.containsKey(meeting.getId())) {
             return meeting;
         }
         LocalDateTime startedAt = meeting.getTranscribingStartedAt();
@@ -1045,6 +1092,7 @@ public class MeetingTranscriptionService {
 
     /** platform 档：四份结果由网关代下载后随响应内联回来，形态与听悟原始结果文件逐字一致。 */
     private MeetingRecording completeFromGateway(MeetingRecording meeting, JsonNode res) {
+        String attemptId = meeting.getAttemptId();
         try {
             return storeResults(meeting,
                     textOrNull(res, "transcription"),
@@ -1053,7 +1101,9 @@ public class MeetingTranscriptionService {
                     textOrNull(res, "meetingAssistance"));
         } catch (Exception e) {
             MeetingRecording failed = failFromResults(meeting, e);
-            if (!MeetingRecording.STATUS_FAILED.equals(failed.getStatus())) return failed;
+            // 版本冲突时拿回的是库里最新一行，可能已是另一次提交：别把这次的计费说明写给它
+            if (!MeetingRecording.STATUS_FAILED.equals(failed.getStatus())
+                    || !java.util.Objects.equals(attemptId, failed.getAttemptId())) return failed;
             failed.setError(failed.getError() + " " + gatewayChargeNotice(res, sites == null ? "¥" : sites.profile().currencySymbol()));
             return meetingRepository.saveExisting(failed);
         }
@@ -1139,12 +1189,9 @@ public class MeetingTranscriptionService {
         }
     }
 
-    private void failMeeting(Long meetingId, String error) {
-        meetingRepository.findById(meetingId).ifPresent(m -> {
-            m.setStatus(MeetingRecording.STATUS_FAILED);
-            m.setError(error);
-            meetingRepository.saveExisting(m);
-        });
+    /** 后台线程开工或拿到结果时重查：录音已删，或已经换成另一次提交，就什么都不做。 */
+    private MeetingRecording currentAttempt(Long meetingId, String attemptId) {
+        return meetingRepository.findById(meetingId).filter(m -> attemptId.equals(m.getAttemptId())).orElse(null);
     }
 
     /** objectKey 由 meeting 派生（确定性），完成/失败后可无状态清理。 */
