@@ -58,6 +58,10 @@ function createMineruDescriptor(modelManager) {
       // dev 态固定 8001（对齐 docker-compose 映射）；打包态动态挑空闲端口
       return ctx.packaged ? findFreePort() : 8001
     },
+    // Windows: a scan leaves a worker process (about 315 MB) that outlives the service (dev-board#2226).
+    // taskkill needs longer than the usual 3 s on a slow machine; if the parent were killed first, the worker would stay.
+    stopTree: true,
+    ...(process.platform === 'win32' ? { stopTimeoutMs: 10000 } : {}),
     // 模型加载慢（CPU 首启可达分钟级）
     startTimeoutMs: () => 180000,
     prepare: async (ctx) => {
