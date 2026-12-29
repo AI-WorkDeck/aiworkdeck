@@ -17,8 +17,7 @@ import java.util.stream.Stream;
 
 /**
  * What a client assistant's model call costs the paying lawyer, estimated from list prices (dev-board#3010). Whatever is not
- * known counts at the dearest value we have: the estimate decides whether the next question is answered, so it may only be
- * too high, and it is never zero.
+ * known counts at the dearest value we have, because the estimate decides whether the next question is answered; it is never zero.
  */
 @Component
 public class ClientAgentCost {

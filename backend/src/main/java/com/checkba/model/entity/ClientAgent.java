@@ -7,6 +7,7 @@ import java.time.Instant;
 
 /** A lawyer's client Q&A agent for one case, as published to the case server (dev-board#1896). */
 @Entity @Table(name="client_agent", uniqueConstraints=@UniqueConstraint(columnNames="project_id"))
+@org.hibernate.annotations.DynamicUpdate // changing the limit must not write back a balance reminder an answer has just cleared
 @lombok.Data
 public class ClientAgent {
  @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;

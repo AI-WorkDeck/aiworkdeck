@@ -52,6 +52,7 @@ public class ClientAgentService {
     static final int CLIENT_PER_DAY = 60;
     static final int AGENT_PER_DAY = 300;
     static final int MAX_DOC_PATH = 500;
+    static final int ANNOUNCE_AT_ONCE = 200;
 
     /** Refusals a portal client gets; the codes match the portal chat's so the UI handles both alike. */
     public static class ClientDenied extends RuntimeException {
@@ -175,12 +176,13 @@ public class ClientAgentService {
             throw new IllegalArgumentException(LangText.of("每月上限请填 0 到 " + ClientAgentBudget.MAX_LIMIT_CENTS / 100 + " 之间的金额",
                     "Enter a monthly limit between 0 and " + ClientAgentBudget.MAX_LIMIT_CENTS / 100));
         return tx.execute(s -> {
+            List<ClientAgentSpend> month = budget.lockMonth(projectId);
             ClientAgent agent = agents.findByProjectId(projectId).orElseThrow(this::notPublished);
             Instant now = Instant.now();
             agent.setClientMonthlyLimitCents(cents); agent.setUpdatedAt(now);
             if (agent.getLimitNoticeAt() != null && agent.getLimitNoticeReadAt() == null) agent.setLimitNoticeReadAt(now);
             agent = agents.saveAndFlush(agent);
-            budget.limitChanged(agent);
+            budget.limitChanged(agent, month);
             return view(agent, userId);
         });
     }
@@ -200,10 +202,12 @@ public class ClientAgentService {
         });
         for (ClientAgentSpend spend : spendRows.findByMonthAndNoticeLevelGreaterThanOrderByIdDesc(budget.month(), 0)) {
             agentOf.apply(spend.getProjectId()).ifPresent(a -> {
-                Map<String, Object> n = notice(a, "spend-" + spend.getId(), spend.getNoticeLevel() >= ClientAgentBudget.USED_UP ? "LIMIT_REACHED" : "LIMIT_NEAR",
+                int level = spend.getNoticeLevel();
+                Map<String, Object> n = notice(a, "spend-" + spend.getId(), level >= ClientAgentBudget.USED_UP ? "LIMIT_REACHED" : level >= ClientAgentBudget.SHORT ? "LIMIT_SHORT" : "LIMIT_NEAR",
                         spend.getNoticeAt(), spend.getReadAt());
                 n.put("clientName", displayName(spend.getClientUserId()));
                 n.put("usedCents", ClientAgentBudget.cents(spend.getUsedMicros()));
+                if (spend.getRefusedMicros() != null) n.put("questionCents", ClientAgentBudget.cents(spend.getRefusedMicros()));
                 out.add(n);
             });
             if (out.size() >= 200) break;
@@ -325,10 +329,12 @@ public class ClientAgentService {
         out.put("clients", codes.findByProjectIdAndType(a.getProjectId(), "CLIENT_NAMED").stream().map(ProjectInvitation::getRelatedUserId)
                 .filter(Objects::nonNull).distinct().filter(id -> users.findById(id).flatMap(invitations::activeInvitationFor)
                         .filter(c -> a.getProjectId().equals(c.getProjectId())).isPresent()).count());
+        Map<Long, Long> unconfirmed = budget.unconfirmed(a.getProjectId());
         out.put("spent", budget.thisMonth(a.getProjectId()).stream().filter(x -> x.getUsedMicros() > 0 || x.getNoticeLevel() > 0).map(x -> {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("clientName", displayName(x.getClientUserId()));
             row.put("cents", ClientAgentBudget.cents(x.getUsedMicros()));
+            row.put("heldCents", ClientAgentBudget.cents(unconfirmed.getOrDefault(x.getClientUserId(), 0L))); // part of "cents"
             row.put("level", x.getNoticeLevel());
             return row;
         }).toList());
@@ -622,7 +628,15 @@ public class ClientAgentService {
 
     /** Assistants published before limits existed now follow the default: their lawyers are told once (dev-board#3010). */
     @EventListener(ApplicationReadyEvent.class)
-    public void announceDefaultLimit() { tx.executeWithoutResult(s -> agents.announceDefaultLimit(Instant.now())); }
+    public void announceDefaultLimit() {
+        long after = 0;
+        while (true) { // a few at a time: publishing and answering go on meanwhile
+            List<Long> some = agents.withoutLimitNotice(after, PageRequest.of(0, ANNOUNCE_AT_ONCE));
+            if (some.isEmpty()) return;
+            tx.executeWithoutResult(s -> agents.announceDefaultLimit(some, Instant.now()));
+            after = some.get(some.size() - 1);
+        }
+    }
 
     @PreDestroy
     public void close() { if (executor instanceof ExecutorService service) service.shutdownNow(); }

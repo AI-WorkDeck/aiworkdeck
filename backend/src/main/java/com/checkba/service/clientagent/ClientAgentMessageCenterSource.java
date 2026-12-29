@@ -27,7 +27,7 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ClientAgentMessageCenterSource.class);
 
     /** A newer case library may send kinds this desktop has no words for: those are left out. */
-    private static final Set<String> KINDS = Set.of("LIMIT_NEAR", "LIMIT_REACHED", "NO_CREDITS", "DEFAULT_LIMIT");
+    private static final Set<String> KINDS = Set.of("LIMIT_NEAR", "LIMIT_SHORT", "LIMIT_REACHED", "NO_CREDITS", "DEFAULT_LIMIT");
 
     private final ProjectRepository projects;
     private final ProjectRemoteRepository remotes;
@@ -116,10 +116,16 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
                 body = LangText.of("本月已用约 " + used + "，上限约 " + limit + "。到上限后，这位客户的问题会直接转给你。" + where,
                         "About " + used + " used this month, limit about " + limit + ". Once the limit is reached, this client's questions go straight to you." + where);
             }
+            case "LIMIT_SHORT" -> {
+                String question = money(n.get("questionCents"), n.get("currency"));
+                title = LangText.of(client + " 本月剩余的 AI 额度不够回答刚才的问题", "Too little of " + client + "'s AI limit is left for their last question");
+                body = LangText.of("那个问题预计最多约 " + question + "；本月已用约 " + used + "，上限约 " + limit + "。问题已直接转给你；费用较低的问题仍可能由 AI 回答。" + where,
+                        "That question could cost up to about " + question + "; about " + used + " used this month, limit about " + limit + ". It went straight to you; cheaper questions may still be answered by AI." + where);
+            }
             case "LIMIT_REACHED" -> {
                 title = LangText.of(client + " 本月的 AI 费用已到上限", client + " has reached this month's AI limit");
-                body = LangText.of("本月已用约 " + used + "，上限约 " + limit + "，已用完或剩余不够再回答一次。这位客户的问题现在直接转给你，下个月 1 日恢复。" + where,
-                        "About " + used + " used this month, limit about " + limit + ": used up, or too little left for another answer. This client's questions now go straight to you until the 1st of next month." + where);
+                body = LangText.of("本月已用约 " + used + "，上限约 " + limit + "。这位客户的问题现在直接转给你，下个月 1 日恢复。" + where,
+                        "About " + used + " used this month, limit about " + limit + ". This client's questions now go straight to you until the 1st of next month." + where);
             }
             case "NO_CREDITS" -> {
                 title = LangText.of("账户余额不足，客户问答助手无法回答", "Client Q&A Assistant can't answer: account balance too low");
@@ -128,8 +134,8 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
             }
             case "DEFAULT_LIMIT" -> {
                 title = LangText.of("客户问答助手现在有每月费用上限：每位客户约 " + limit, "Client Q&A Assistant now has a monthly limit: about " + limit + " per client");
-                body = LangText.of("到上限后，该客户的问题会直接转给你，下个月 1 日恢复。费用按估算，只会偏高；客户看不到金额和上限。" + where,
-                        "Once a client reaches it, their questions go straight to you until the 1st of next month. Costs are estimates and only err on the high side; clients never see amounts or limits." + where);
+                body = LangText.of("到上限后，该客户的问题会直接转给你，下个月 1 日恢复。费用按模型用量保守估算，未完成的请求可能暂计预估费用；客户看不到金额和上限。" + where,
+                        "Once a client reaches it, their questions go straight to you until the 1st of next month. Costs are cautious estimates based on model usage, and unfinished requests may count at their expected cost for now; clients never see amounts or limits." + where);
             }
             default -> throw new IllegalStateException("unknown reminder " + kind);
         }

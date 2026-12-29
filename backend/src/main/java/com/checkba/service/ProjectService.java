@@ -103,7 +103,8 @@ public class ProjectService {
             "ProjectMember", "ProjectFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
             "ProjectMemory", "ProjectInvitation", "ProjectRemote", "ProjectTask",
             "ProjectAiMessage", "EvidenceLink", "WorkSession",
-            "ContractReviewRun", "ContractReviewStandard", "DdSubmission", "DdNotification", "DdAiJob", "DdMaterialMirror", "DdRequest");
+            "ContractReviewRun", "ContractReviewStandard", "DdSubmission", "DdNotification", "DdAiJob", "DdMaterialMirror", "DdRequest",
+            "ClientAgentSpend", "ClientAgentHold");
 
     /**
      * 项目建好了（dev-board#438）。{@code VersionLifecycleService} 监听它自动开启版本记录——

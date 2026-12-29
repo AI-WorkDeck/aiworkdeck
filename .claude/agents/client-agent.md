@@ -15,9 +15,9 @@ description: 客户问答助手领域（dev-board#1896）。任务涉及律师�
 | 共享 | `ClientAgentKnowledge.java` | 笔记切块（标题/段落，≤1200 字）+ 关键词检索（拉丁词、数字、汉字二元组，按稀有度加权），摘录 ≤9000 字；发布上限 300 篇 / 200 万字 |
 | 共享 | `ClientAgentPolicy.java` | 不问模型直接转律师的判定（紧急词、客户要求找律师、律师列的事项）、系统提示、模型 JSON 回复解析（不是干净的 answer 一律转律师）、纯文本清理 |
 | 共享 | `ClientAgentRunner.java` | 一次作答：`PlatformAiUserScope.call(付费人, getPlatformAnswerModel(60s,1500,空回用量))`，记 `recordPlatformUsage`；`ClientAgentService.generate` 外面套 `PlatformAiUserScope.callAskedBy(客户)`，国际站服务器的地区闸要看客户和付费律师两个人（dev-board#2990） |
-| 案件库 | `ClientAgentBudget.java`、`ClientAgentCost.java` | 每位客户每月的 AI 费用上限（dev-board#3010）：提问前按最高可能预留、答完按用量结清；价格与系数来自 `PlatformModelCatalog` 和付费人的平台密钥 |
+| 案件库 | `ClientAgentBudget.java`、`ClientAgentCost.java` | 每位客户每月的 AI 费用上限（dev-board#3010）：提问前按最高可能预留（每次模型调用一行 `client_agent_hold`）、答完按用量结清、没人管的由 `tidy()` 收拾；价格与系数来自 `PlatformModelCatalog` 和付费人的平台密钥 |
 | 案件库 | `ClientAgentService.java` + `controller/ClientAgentController.java` | 发布/暂停/删除、客户提问（异步作答、限流）、请律师处理、待办与回复；仅 server 模式（本机回 404） |
-| 案件库 | `model/entity/ClientAgent*.java`、`repository/ClientAgent*Repository.java` | 表 `client_agent`（每案卷一个，`owner_user_id` = 最近一次发布人 = 付费人）、`client_agent_doc`（知识快照）、`client_agent_message`、`client_agent_escalation`、`client_agent_spend`（案卷 + 客户 + 月，费用与提醒状态；删除助手不删这张表，否则删了重发就能清零） |
+| 案件库 | `model/entity/ClientAgent*.java`、`repository/ClientAgent*Repository.java` | 表 `client_agent`（每案卷一个，`owner_user_id` = 最近一次发布人 = 付费人）、`client_agent_doc`（知识快照）、`client_agent_message`、`client_agent_escalation`、`client_agent_spend`（案卷 + 客户 + 月，费用与提醒状态）、`client_agent_hold`（逐次调用的预留、单价与计入金额）。删除助手不删后两张，否则删了重发就能清零；删案卷时一起删（`ProjectService.PROJECT_SCOPED_ENTITIES`，与 `legal/PRIVACY.md` 一致） |
 | 桌面 | `ClientAgentBuilderService.java` + `controller/ClientAgentBuilderController.java` | `/api/client-agent-builder/*`：文件夹（当前 vault）、草稿（`SystemSettingService` 键 `clientAgent.draft.<projectId>`）、测试对话（律师自己的账户）、发布与待办经 `CloudSyncService.proxyClientAgent` 转案件库 |
 | 桌面 | `ClientAgentMessageCenterSource.java` | 消息中心：每个案件库连接一次 `GET /api/client-agent/escalations/mine`（待处理）和一次 `/notices/mine`（费用提醒，不计入待处理数；旧案件库 404 = 没有提醒；读不到时待办照常显示），target `{kind:'client-agent', projectId}` |
 | 前端 | `components/client-agent/ClientAgentBuilder.vue`、`pages/project-overview/clientAgentTab.js` | 工作台标签 `tabType:'client-agent'`（单例、随标签快照恢复）；入口在「客户协作」面板 |
@@ -29,10 +29,13 @@ description: 客户问答助手领域（dev-board#1896）。任务涉及律师�
 - **知识只走「发布快照」**：案件库没有 vault。改了笔记要重新发布；客户只看得到律师明确发布过的内容。
 - **谁付钱**：发布人（`owner_user_id`）在案件库上的 per-user 平台密钥。发布人已不是该案卷可写成员 / 密钥不可用 / 模型失败 → 问题转律师（`UNAVAILABLE`；付费人余额不足是 `NO_CREDITS`），不报错给客户、不回退机器密钥。每案卷每天最多 300 次作答，超出直接转律师。
 - **每位客户每月上限（dev-board#3010）**：默认 ¥30 / US$5（`client_monthly_limit_cents` 为空 = 默认，已发布的旧助手同样执行），律师在搭建页改，立即生效；0 = 全部转律师、不提醒。剩余额度不够一次最贵的作答时**不问模型**，原因 `BUDGET`。月份按站点时区（国内北京时间，国际 UTC）。
-  - **估算只许偏高**：缺价格、缺系数、没有用量、超时或网关错误一律按最高算；只有 `LlmErrorClassifier.isSurelyUncharged` 认定没扣费的才不计。换模型、加备用模型或改作答长度时，`ClientAgentRunner` 的预留要一起改。
+  - **预留三态**：`HELD`（没发给模型）→ `SENT`（发出前先提交，主、备模型各一行）→ `SETTLED`。启动时和每 5 分钟 `tidy()` 收拾超过 10 分钟的：`HELD` 退回，`SENT` 按最高计入并标 `estimated`；全靠带起始状态的条件更新，多台同时跑、迟到的结算都不会重复算。价格在预留时固定，结算不再查目录。
+  - **锁的先后固定**：月账行 → 预留行 → 助手行（改上限、结算、收拾都一样），反过来在 PostgreSQL 上会死锁；清余额提醒单独一个事务。
+  - **提醒按现在的状态算**：`recompute` 每次按已结清的金额重定档位，不再成立就撤掉；仅仅暂计的钱不触发提醒。
+  - **估算保守，对外只说「按模型用量保守估算，未完成的请求可能暂计预估费用」**，不要写「只会偏高」：缺价格、缺系数、没有用量、超时或网关错误一律按最高算；只有 `LlmErrorClassifier.isSurelyUncharged` 认定没扣费的才不计。换模型、加备用模型或改作答长度时，`ClientAgentRunner` 的预留要一起改。
   - **客户什么都看不到**：客户接口的原始返回里不能有金额、上限、余额，也不能有 `BUDGET` / `NO_CREDITS`，一律显示 `UNAVAILABLE`（`ClientAgentBudgetTest.theClientSeesNoTraceOfTheLimit` 守着）。
   - **律师的待办**同时给 `reason`（旧桌面认识的 `UNAVAILABLE`）和 `reasonCode`（真实原因）；新增原因照此办理。
-  - **提醒**（`/api/client-agent/notices/mine`）：`LIMIT_NEAR`（80%）、`LIMIT_REACHED`、`NO_CREDITS`（下一次成功作答后消失）、`DEFAULT_LIMIT`（升级后对旧助手说明一次）。
+  - **提醒**（`/api/client-agent/notices/mine`）：`LIMIT_NEAR`（80%）、`LIMIT_SHORT`（剩余不够回答刚才那个问题，短的可能还行，不许说「下个月恢复」）、`LIMIT_REACHED`（已用完）、`NO_CREDITS`（下一次成功作答后消失）、`DEFAULT_LIMIT`（升级后对旧助手说明一次）。
   - 案件库的返回里没有 `limit` = 旧案件库，搭建页写明上限还没有生效。律师自己的测试对话不计。
 - **客户闸**：每次请求重验访问码（同项目沟通）；只认 `CLIENT_NAMED`；客户只看到自己的对话。律师路由对客户一律 403。新增路由必须进 `ClientAgentRouteClassificationTest` 两张表之一。
 - **律师署名（dev-board#2142）**：客户永远看不到律师的手机号或邮箱（官网桥接账号的显示名就是脱敏手机号）。律师回复按 助手 `lawyerName` → 律师显示名（`ContactDetails.looksLike` 为假时）→ 空 存；门户空名显示中性「律师/Lawyer」（`clientAgent.portal.lawyerOnly`），`portal` 返回 `lawyerSignature`。读取时把旧行里像手机号/邮箱的律师名清空；项目沟通给客户看的非客户发送者同样处理。
@@ -48,6 +51,6 @@ description: 客户问答助手领域（dev-board#1896）。任务涉及律师�
 
 ## 验证
 
-- 后端：`mvn -o test -Dtest='ClientAgent*Test,PlatformAnswerModelTest'`。费用与上限用 `AnswerHost`（真实模型工厂 + 本地假模型，记下收到的请求）。
+- 后端：`mvn -o test -Dtest='ClientAgent*Test,PlatformAnswerModelTest'`。`ClientAgentBudgetPostgresTest` 在真 PostgreSQL 上重跑全部费用测试，本机没装时跳过，用 `PG_BIN=<PostgreSQL 14 的 bin>` 指定。费用与上限用 `AnswerHost`（真实模型工厂 + 本地假模型，记下收到的请求）。
 - 前端：`npm run test:client-agent`，以及 `tests/dd-workflow`、`tests/project-home/dd-client-*`、`check:locales`。
 - 真实端到端（本机隔离栈：本地官网 + case profile 后端 + desktop 后端 + 门户静态服务）见 KB `awd-isolated-backend-e2e`（dev-board#1896 小节）。

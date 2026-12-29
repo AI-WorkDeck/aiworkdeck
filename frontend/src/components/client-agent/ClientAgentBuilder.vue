@@ -53,7 +53,8 @@
       <ul v-if="remote.limit.spent.length" class="ca-spent" :aria-label="$t('clientAgent.limit.thisMonth')">
         <li v-for="(row, i) in remote.limit.spent" :key="i">
           {{ $t('clientAgent.limit.spent', { name: row.clientName || $t('clientAgent.todo.unknownClient'), amount: money(row.cents) }) }}
-          <span v-if="row.level" class="ca-chip is-open">{{ $t(row.level >= 100 ? 'clientAgent.limit.reached' : 'clientAgent.limit.near') }}</span>
+          <span v-if="row.heldCents" class="ca-meta">{{ $t('clientAgent.limit.held', { amount: money(row.heldCents) }) }}</span>
+          <span v-if="row.level" class="ca-chip is-open">{{ $t('clientAgent.limit.' + (row.level >= 100 ? 'reached' : row.level >= 90 ? 'short' : 'near')) }}</span>
         </li>
       </ul>
       <p v-else class="ca-hint">{{ $t('clientAgent.limit.none') }}</p>

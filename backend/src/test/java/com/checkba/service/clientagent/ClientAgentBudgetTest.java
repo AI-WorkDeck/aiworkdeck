@@ -68,6 +68,9 @@ class ClientAgentBudgetTest {
     @Autowired ProjectRepository projects;
     @Autowired ClientAgentRepository agents;
     @Autowired ClientAgentSpendRepository spends;
+    @Autowired ClientAgentHoldRepository holds;
+    @Autowired ClientAgentCost cost;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
     @MockBean TokenUsageService usage;
     @MockBean AccountService account;
     @MockBean LocalIdentityService localIdentity;
@@ -80,7 +83,7 @@ class ClientAgentBudgetTest {
         when(account.domesticAiPlatform()).thenReturn(false);
         ReflectionTestUtils.setField(service, "executor", (Executor) Runnable::run);
         host.reset();
-        spends.deleteAll();
+        holds.deleteAll(); spends.deleteAll();
         lawyer = user("合成律师");
         projectId = project();
         publish();
@@ -112,7 +115,7 @@ class ClientAgentBudgetTest {
     void used(Long who, long micros) {
         ClientAgentSpend s = row(who);
         if (s == null) { s = new ClientAgentSpend(); s.setProjectId(projectId); s.setClientUserId(who); s.setMonth(budget.month()); s.setCurrency("USD"); }
-        s.setUsedMicros(micros); s.setNoticeLevel(0); s.setReadAt(null);
+        s.setUsedMicros(micros); s.setNoticeLevel(0); s.setReadAt(null); s.setRefusedMicros(null);
         spends.saveAndFlush(s);
     }
 
@@ -162,7 +165,8 @@ class ClientAgentBudgetTest {
         assertEquals(List.of(), host.asked);
         assertEquals("ESCALATED", answer.get("outcome"));
         assertEquals("BUDGET", newestReason());
-        assertEquals(List.of("LIMIT_REACHED"), kinds());
+        assertEquals(List.of("LIMIT_SHORT"), kinds());
+        assertTrue((long) service.notices(lawyer).get(0).get("questionCents") > 0);
         assertEquals(LIMIT - 100, row(client).getUsedMicros(), "nothing asked, nothing counted");
 
         Long other = codes.issueClientCode(projectId, lawyer, "另一客户", false).clientUserId();
@@ -214,6 +218,7 @@ class ClientAgentBudgetTest {
     void aNewMonthStartsAtZeroAndAHigherLimitCountsAtOnce() {
         used(client, LIMIT);
         assertEquals("ESCALATED", ask(client).get("outcome"));
+        assertEquals(List.of("LIMIT_REACHED"), kinds());
         service.setLimit(projectId, lawyer, 1000);
         assertEquals(List.of(), kinds(), "no longer true with the new limit");
         assertEquals("ANSWERED", ask(client).get("outcome"));
@@ -256,7 +261,7 @@ class ClientAgentBudgetTest {
         ExecutorService pool = Executors.newFixedThreadPool(4);
         try {
             for (int round = 0; round < 10; round++) {
-                spends.deleteAll();
+                holds.deleteAll(); spends.deleteAll();
                 if (round % 2 == 1) used(client, 0);
                 CountDownLatch go = new CountDownLatch(1);
                 List<Future<Boolean>> all = new ArrayList<>();
@@ -327,5 +332,243 @@ class ClientAgentBudgetTest {
         long empty = project();
         assertEquals(Map.of("exists", false, "limit", Map.of("currency", "USD", "monthlyCents", 500)), service.get(empty, lawyer));
         assertThrows(IllegalArgumentException.class, () -> service.setLimit(empty, lawyer, 100));
+    }
+
+    // ---- what is set aside for a question, and what happens to it when the server is gone ----
+
+    static final long MOST = 240_000; // of the main model for 2000 tokens in and 5600 out
+
+    ClientAgent agent() { return agents.findByProjectId(projectId).orElseThrow(); }
+    ClientAgentBudget.Meter admitted(String second) {
+        ClientAgentBudget.Meter m = budget.meter(agent(), client);
+        assertTrue(reserve(m, second));
+        return m;
+    }
+    boolean reserve(ClientAgentBudget.Meter m, String second) { return PlatformAiUserScope.call(lawyer, () -> m.reserve(MAIN, 5600, second, 1500, 2000)); }
+    /** model=state/counted, "~" when only the most is known. */
+    List<String> held() {
+        return holds.findAll().stream().sorted(Comparator.comparing(ClientAgentHold::getId))
+                .map(h -> (MAIN.equals(h.getModel()) ? "main" : "second") + "=" + h.getState() + (h.getCountedMicros() == null ? "" : "/" + h.getCountedMicros()) + (h.isEstimated() ? "~" : "")).toList();
+    }
+    static Instant later() { return Instant.now().plusSeconds(60); }
+    @SuppressWarnings("unchecked") Map<String, Object> spent() {
+        return ((List<Map<String, Object>>) ((Map<String, Object>) service.get(projectId, lawyer).get("limit")).get("spent")).get(0);
+    }
+
+    @Test
+    void eachModelIsWrittenDownAsSentBeforeItIsAsked() {
+        List<String> seen = new CopyOnWriteArrayList<>();
+        host.onAsk = model -> seen.add(String.join(" ", held()));
+        host.does.put(MAIN, 503);
+        assertEquals("ANSWERED", ask(client).get("outcome"));
+        assertEquals(List.of("main=SENT second=HELD", "main=SENT second=SENT"), seen, "already committed when the request arrives");
+        assertEquals(List.of("main=SETTLED/0", "second=SETTLED/" + SECOND_COST), held());
+
+        holds.deleteAll(); used(client, 0); host.reset();
+        ask(client);
+        assertEquals(List.of("main=SETTLED/" + MAIN_COST, "second=SETTLED/0"), held(), "the second one was never asked: only its part comes back");
+    }
+
+    @Test
+    void afterACrashWhatWasNeverSentComesBackAndWhatWasSentCountsAtTheMost() {
+        ClientAgentBudget.Meter lost = admitted(SECOND);
+        long both = row(client).getUsedMicros();
+        assertTrue(both > MOST);
+        lost.sending(MAIN);
+        ClientAgentBudget restarted = new ClientAgentBudget(spends, holds, agents, cost, transactions);
+        restarted.tidy();
+        assertEquals(both, row(client).getUsedMicros(), "a question that may still be running is left alone");
+        assertEquals(List.of("main=SENT", "second=HELD"), held());
+        assertEquals(ClientAgentBudget.cents(both), spent().get("heldCents"));
+
+        restarted.tidy(later());
+        assertEquals(MOST, row(client).getUsedMicros());
+        assertEquals(List.of("main=SETTLED/" + MOST + "~", "second=SETTLED/0"), held());
+        assertEquals(24L, spent().get("cents"));
+        assertEquals(24L, spent().get("heldCents"), "still said to be counted for now");
+        restarted.tidy(later());
+        lost.answered(MAIN, new dev.langchain4j.model.output.TokenUsage(10, 2), null);
+        assertEquals(MOST, row(client).getUsedMicros(), "neither a second round nor a late answer changes it again");
+        assertThrows(IllegalStateException.class, () -> lost.sending(SECOND), "given back: it may not be asked any more");
+
+        ClientAgentBudget.Meter unsent = admitted(SECOND);
+        restarted.tidy(later());
+        assertEquals(MOST, row(client).getUsedMicros());
+        assertThrows(IllegalStateException.class, () -> unsent.sending(MAIN));
+    }
+
+    @Test
+    void severalServersTidyingAtOnceGiveBackOnlyOnce() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        try {
+            for (int round = 0; round < 5; round++) {
+                holds.deleteAll(); used(client, 1000);
+                for (int i = 0; i < 6; i++) { ClientAgentBudget.Meter m = admitted(SECOND); if (i % 2 == 0) m.sending(MAIN); }
+                CountDownLatch go = new CountDownLatch(1);
+                List<Future<?>> all = new ArrayList<>();
+                for (int i = 0; i < 4; i++) {
+                    ClientAgentBudget server = new ClientAgentBudget(spends, holds, agents, cost, transactions);
+                    all.add(pool.submit(() -> { go.await(); server.tidy(later()); return null; }));
+                }
+                go.countDown();
+                for (Future<?> f : all) f.get(30, TimeUnit.SECONDS);
+                assertEquals(1000 + 3 * MOST, row(client).getUsedMicros());
+                assertTrue(holds.findAll().stream().allMatch(h -> "SETTLED".equals(h.getState())));
+            }
+        } finally { pool.shutdownNow(); }
+    }
+
+    @Test
+    void whenItCannotBeWrittenDownAsSentTheModelIsNotAsked() {
+        ClientAgentBudget.Meter m = admitted(null);
+        holds.deleteAll();
+        assertThrows(IllegalStateException.class, () -> m.sending(MAIN));
+        assertEquals(List.of(), host.asked);
+    }
+
+    @Test
+    void aReminderFollowsWhatIsTrueNow() {
+        service.setLimit(projectId, lawyer, 40);
+        ClientAgentBudget.Meter running = admitted(null);
+        running.sending(MAIN);
+        assertEquals(List.of(), kinds(), "money merely held reminds of nothing");
+        service.setLimit(projectId, lawyer, 25);
+        assertEquals(List.of(), kinds(), "nor does it when the limit is lowered to about as much as is held");
+        service.setLimit(projectId, lawyer, 40);
+        assertFalse(reserve(budget.meter(agent(), client), null));
+        assertEquals(List.of("LIMIT_SHORT"), kinds());
+        running.answered(MAIN, new dev.langchain4j.model.output.TokenUsage(10, 2), null);
+        assertEquals(List.of(), kinds(), "the difference came back, so the question would fit now");
+        assertTrue(reserve(budget.meter(agent(), client), null));
+
+        holds.deleteAll(); used(client, 0); service.setLimit(projectId, lawyer, 1);
+        assertFalse(reserve(budget.meter(agent(), client), null));
+        assertTrue(PlatformAiUserScope.call(lawyer, () -> budget.meter(agent(), client).reserve(MAIN, 100, null, 0, 100)), "a shorter question still fits");
+        assertEquals(List.of("LIMIT_SHORT"), kinds());
+
+        holds.deleteAll(); used(client, 20_000); service.setLimit(projectId, lawyer, 2);
+        assertEquals(List.of("LIMIT_REACHED"), kinds(), "a lower limit that is used up already is said at once");
+        service.setLimit(projectId, lawyer, 100);
+        assertEquals(List.of(), kinds());
+    }
+
+    @Test
+    void thePriceOfAQuestionIsTheOneItWasAdmittedWith() {
+        ClientAgentCost changing = org.mockito.Mockito.spy(cost);
+        ClientAgentBudget own = new ClientAgentBudget(spends, holds, agents, changing, transactions);
+        ClientAgentBudget.Meter m = own.meter(agent(), client);
+        assertTrue(reserve(m, null));
+        org.mockito.Mockito.doThrow(new AssertionError("asked for the price again")).when(changing).price(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        m.sending(MAIN);
+        m.answered(MAIN, new dev.langchain4j.model.output.TokenUsage(10, 2), null);
+        assertEquals(MAIN_COST, row(client).getUsedMicros());
+    }
+
+    /** The limit change waits for the amounts without holding the assistant, or whoever has the amounts could never get to the assistant. */
+    @Test
+    void aLimitChangeWaitingForTheAmountsDoesNotHoldTheAssistant() throws Exception {
+        used(client, 0);
+        Long id = agent().getId();
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> change = inOneTransaction(() -> {
+                budget.lockMonth(projectId);
+                Future<?> waiting = pool.submit(() -> service.setLimit(projectId, lawyer, 700));
+                Thread.sleep(400);
+                assertFalse(waiting.isDone(), "it needs the amounts");
+                agents.noBalance(id, Instant.now());
+                return waiting;
+            });
+            change.get(30, TimeUnit.SECONDS);
+            assertEquals(700, agent().getClientMonthlyLimitCents());
+            assertNotNull(agent().getNoBalanceAt());
+        } finally { pool.shutdownNow(); }
+    }
+
+    /** The amounts are committed before the assistant is touched, so somebody holding the assistant cannot hold them up. */
+    @Test
+    void aSettlementDoesNotWaitForTheAssistant() throws Exception {
+        Long id = agent().getId();
+        ClientAgentBudget.Meter m = admitted(null);
+        m.sending(MAIN);
+        inOneTransaction(() -> agents.noBalance(id, Instant.now()));
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> answered = inOneTransaction(() -> {
+                agents.balanceBack(id);
+                Future<?> settling = pool.submit(() -> m.answered(MAIN, new dev.langchain4j.model.output.TokenUsage(10, 2), null));
+                Thread.sleep(400);
+                assertEquals(MAIN_COST, pool.submit(() -> row(client).getUsedMicros()).get(30, TimeUnit.SECONDS), "settled while the assistant is locked");
+                return settling;
+            });
+            answered.get(30, TimeUnit.SECONDS);
+        } finally { pool.shutdownNow(); }
+    }
+
+    /** A limit change that read the assistant before the balance reminder was cleared must not write the reminder back. */
+    @Test
+    void aLimitChangeDoesNotBringBackAClearedBalanceReminder() throws Exception {
+        Long id = agent().getId();
+        inOneTransaction(() -> agents.noBalance(id, Instant.now()));
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> change = inOneTransaction(() -> {
+                assertEquals(1, agents.balanceBack(id));
+                Future<?> waiting = pool.submit(() -> service.setLimit(projectId, lawyer, 800));
+                Thread.sleep(400);
+                assertFalse(waiting.isDone(), "it needs the assistant");
+                return waiting;
+            });
+            change.get(30, TimeUnit.SECONDS);
+            assertEquals(800, agent().getClientMonthlyLimitCents());
+            assertNull(agent().getNoBalanceAt());
+        } finally { pool.shutdownNow(); }
+    }
+
+    private <T> T inOneTransaction(Callable<T> work) {
+        return new org.springframework.transaction.support.TransactionTemplate(transactions).execute(s -> {
+            try { return work.call(); } catch (Exception e) { throw new IllegalStateException(e); }
+        });
+    }
+
+    /** Both take the month before the assistant; the other way round PostgreSQL ends one of them as a deadlock. */
+    @Test
+    void changingTheLimitWhileQuestionsSettleNeitherBlocksNorLosesMoney() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(5);
+        try {
+            int rounds = 40, asking = 4;
+            for (int round = 0; round < rounds; round++) {
+                new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(s -> agents.noBalance(agent().getId(), Instant.now()));
+                List<ClientAgentBudget.Meter> open = new ArrayList<>();
+                for (int i = 0; i < asking; i++) { ClientAgentBudget.Meter m = admitted(null); m.sending(MAIN); open.add(m); }
+                CountDownLatch go = new CountDownLatch(1);
+                List<Future<?>> all = new ArrayList<>();
+                for (ClientAgentBudget.Meter m : open) all.add(pool.submit(() -> { go.await(); m.answered(MAIN, new dev.langchain4j.model.output.TokenUsage(10, 2), null); return null; }));
+                int limit = 500 + round;
+                all.add(pool.submit(() -> { go.await(); return service.setLimit(projectId, lawyer, limit); }));
+                go.countDown();
+                for (Future<?> f : all) f.get(30, TimeUnit.SECONDS);
+                assertEquals((round + 1L) * asking * MAIN_COST, row(client).getUsedMicros(), "round " + round);
+                assertEquals(limit, agent().getClientMonthlyLimitCents());
+                assertNull(agent().getNoBalanceAt());
+            }
+        } finally { pool.shutdownNow(); }
+    }
+
+    @Test
+    void theDefaultIsAnnouncedToMoreAssistantsThanOneBatchHolds() {
+        List<ClientAgent> many = new ArrayList<>();
+        for (int i = 0; i < 2 * ClientAgentService.ANNOUNCE_AT_ONCE + 1; i++) {
+            ClientAgent a = new ClientAgent();
+            org.springframework.beans.BeanUtils.copyProperties(agent(), a, "id", "clientMonthlyLimitCents", "limitNoticeAt");
+            a.setProjectId(-1000L - i);
+            many.add(a);
+        }
+        try {
+            many = agents.saveAllAndFlush(many);
+            service.announceDefaultLimit();
+            assertTrue(agents.findAllById(many.stream().map(ClientAgent::getId).toList()).stream().allMatch(a -> a.getLimitNoticeAt() != null));
+            assertNull(agent().getLimitNoticeAt(), "it has a limit of its own already");
+        } finally { agents.deleteAll(many); }
     }
 }

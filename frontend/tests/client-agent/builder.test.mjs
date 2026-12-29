@@ -178,6 +178,12 @@ test('the monthly limit is saved in hundredths and only when it is an amount (de
   assert.equal(failed.vm.busy, false)
 })
 
+test('what is only counted for now and a question that did not fit are told apart from a limit used up (dev-board#3010)', () => {
+  const markup = source('components/client-agent/ClientAgentBuilder.vue')
+  assert.match(markup, /v-if="row\.heldCents"[^>]*>\{\{ \$t\('clientAgent\.limit\.held', \{ amount: money\(row\.heldCents\) \}\)/)
+  assert.match(markup, /row\.level >= 100 \? 'reached' : row\.level >= 90 \? 'short' : 'near'/)
+})
+
 test('an older case library is said to have no limit in force; before publishing the default is announced (dev-board#3010)', async () => {
   const old = (await builder({ project: async () => ({ linked: true, remote: { exists: true, status: 'ACTIVE' } }) })).vm
   await old.load()
@@ -190,7 +196,7 @@ test('an older case library is said to have no limit in force; before publishing
   const none = (await builder({ project: async () => ({ linked: true, remote: { exists: false } }) })).vm
   await none.load()
   assert.equal(none.limitState, '')
-  assert.equal(none.reasonText('BUDGET'), '这位客户本月的 AI 费用已到上限')
+  assert.equal(none.reasonText('BUDGET'), '这位客户本月剩余的 AI 额度不够回答这个问题')
 })
 
 test('the client portal knows nothing about limits or balances (dev-board#3010)', () => {

@@ -32,6 +32,8 @@ public final class AnswerHost {
     public final Map<String, Object> does = new ConcurrentHashMap<>();
     /** Tokens every answer reports; null leaves them out. */
     public volatile int[] tokens = {10, 2};
+    /** Called with the model of a request before it is answered. */
+    public volatile java.util.function.Consumer<String> onAsk = model -> { };
     public final PlatformModelCatalog catalog;
     public final ChatModelFactory models;
     private final HttpServer server;
@@ -43,6 +45,7 @@ public final class AnswerHost {
             JsonNode request = json.readTree(x.getRequestBody());
             String model = request.path("model").asText();
             asked.add(model);
+            onAsk.accept(model);
             Object what = does.getOrDefault(model, "{\"status\":\"answer\",\"answer\":\"最长六个月。\"}");
             boolean stream = request.path("stream").asBoolean() && !(what instanceof Integer);
             Map<String, Object> body = new HashMap<>();
@@ -92,7 +95,7 @@ public final class AnswerHost {
         models.setAiRegionPolicyForTest(policy);
     }
 
-    public void reset() { asked.clear(); does.clear(); tokens = new int[]{10, 2}; }
+    public void reset() { asked.clear(); does.clear(); onAsk = model -> { }; tokens = new int[]{10, 2}; }
 
     public void close() { server.stop(0); }
 }

@@ -60,6 +60,9 @@ public class ClientAgentRunner {
                 String first = platform.modelId(), second = models.secondAnswerModel(platform);
                 if (!meter.reserve(first, models.mostAnswerTokens(first, ANSWER_TOKENS),
                         second, second == null ? 0 : models.mostAnswerTokens(second, ANSWER_TOKENS), mostPromptTokens(messages))) return null;
+                ChatModelFactory.beforeSecond(platform, meter::sending);
+                try { meter.sending(first); }
+                catch (RuntimeException e) { meter.unsent(); throw e; }
             }
             dev.langchain4j.model.output.Response<AiMessage> response;
             try { response = platform.model().generate(messages); }
