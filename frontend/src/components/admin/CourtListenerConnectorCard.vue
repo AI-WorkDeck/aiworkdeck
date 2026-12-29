@@ -51,7 +51,12 @@ export default {
       catch (e) { if (this.current(owner, version)) this.error = 'common.failed' }
       finally { if (this.current(owner, version)) this.busy = '' }
     },
-    onTokenEnter(event) { if (!event?.isComposing && event?.keyCode !== 229 && !event?.repeat) this.saveToken() },
+    // uni-h5's $nne wrapper forwards only key/code on <uni-input>, dropping isComposing/keyCode/repeat.
+    // Resolve the currently dispatching native keydown event via window.event (same pattern as FileTree.vue:treeInputEvent).
+    onTokenEnter(event) {
+      const native = typeof window !== 'undefined' && window.event?.type === 'keydown' ? window.event : event
+      if (!native?.isComposing && native?.keyCode !== 229 && !native?.repeat) this.saveToken()
+    },
     saveToken() { if (!this.token.trim()) return; return this.run('save') },
     async run(action) {
       if (!this.checkIdentity() || this.busy || !this.state.scopeToken) return
