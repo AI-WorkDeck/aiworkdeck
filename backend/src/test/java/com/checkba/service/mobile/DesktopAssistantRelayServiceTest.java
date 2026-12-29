@@ -9,6 +9,7 @@ import com.checkba.repository.*;
 import com.checkba.service.LangText;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectService;
 import com.checkba.service.account.AccountException;
@@ -1001,6 +1002,108 @@ class DesktopAssistantRelayServiceTest {
             assertTrue(marked.get(), "the read did happen: " + call[0]);
             assertFalse(r.path("ok").asBoolean(), r.toString());
             assertFalse(r.toString().contains("SYNTHETIC-NOTE-3009"), r.toString());
+        }
+    }
+
+    // ---------------------------------------------------------------- chats that stay with the AI on this computer (dev-board#3009)
+
+    void markLocalOnly(String conversation) {
+        messages.markLocalOnly(messageRows.findByConversationIdOrderByCreatedAtAsc(conversation).get(0).getId());
+    }
+
+    /** Refused with the reason, nothing started, nothing left to start later. */
+    void notSent(JsonNode r, int runsBefore, String reason) {
+        assertFalse(r.path("ok").asBoolean(), r.toString());
+        assertTrue(r.path("error").asText().contains(reason), r.toString());
+        assertEquals(runsBefore, runSeq, "no turn started");
+        assertTrue(inboxRows.findAll().stream().noneMatch(i -> AgentInboxService.PENDING.equals(i.getState())), "nothing left waiting");
+    }
+
+    /** The message was stored, then the computer went down before the turn began: the phone never got a receipt. */
+    String storedButNotStarted(String requestId, String text) {
+        String conversation = send("req-before", null, "先前一句");
+        finish(conversation, "先前的回答", AgentRunStateService.RunStatus.FINISHED);
+        AgentChatRequest request = new AgentChatRequest();
+        request.setProjectId(assistant.getHomeProjectId());
+        request.setConversationId(conversation);
+        request.setMessage(text);
+        request.setClientRequestId(AgentInboxService.PHONE_KEY_PREFIX + requestId);
+        request.setSubmissionMode(AgentInboxService.QUEUE);
+        inbox.submit(request, alice);
+        return conversation;
+    }
+
+    @Test
+    void aNewMessageToALocalOnlyChatIsNotSentAndSaysWhy() {
+        String conversation = send("req-1", null, "看一下笔记");
+        finish(conversation, "先前的回答", AgentRunStateService.RunStatus.FINISHED);
+        doAnswer(i -> { markLocalOnly(conversation); return null; }).when(models).ensurePaidAccess(alice);
+        notSent(reply("CHAT_SEND", "requestId", "req-2", "conversationId", conversation, "text", "继续"), 1, "只用本机 AI"); // marked while the account was being checked
+        notSent(reply("CHAT_SEND", "requestId", "req-3", "conversationId", conversation, "text", "继续"), 1, "只用本机 AI");
+        verify(models, times(2)).ensurePaidAccess(alice);
+    }
+
+    @Test
+    void resendingAMessageOfALocalOnlyChatIsRefusedAndSaysWhy() {
+        String conversation = send("req-1", null, "看一下笔记");
+        finish(conversation, "先前的回答", AgentRunStateService.RunStatus.FINISHED);
+        markLocalOnly(conversation);
+        notSent(reply("CHAT_SEND", "requestId", "req-1", "conversationId", conversation, "text", "看一下笔记"), 1, "只用本机 AI");
+        assertEquals(2, messageRows.findByConversationIdOrderByCreatedAtAsc(conversation).size(), "what was answered stays on the computer");
+    }
+
+    @Test
+    void aMessageLeftBehindByABrokenConnectionIsNotSentOnceTheChatIsLocalOnly() {
+        markLocalOnly(storedButNotStarted("req-1", "继续"));
+        notSent(reply("CHAT_SEND", "requestId", "req-1", "text", "继续"), 1, "只用本机 AI");
+    }
+
+    @Test
+    void whatCannotBeCheckedIsNotSent() {
+        String conversation = storedButNotStarted("req-1", "继续");
+        ProjectAiMessageService unreadable = spy(messages);
+        doThrow(new IllegalStateException("database unavailable")).when(unreadable).localOnly(anyString());
+        ReflectionTestUtils.setField(service, "messages", unreadable);
+        notSent(reply("CHAT_SEND", "requestId", "req-1", "text", "继续"), 1, "没能确认");
+        notSent(reply("CHAT_SEND", "requestId", "req-before", "text", "先前一句"), 1, "没能确认");
+        notSent(reply("CHAT_SEND", "requestId", "req-2", "conversationId", conversation, "text", "再问"), 1, "没能确认");
+        notSent(reply("CHAT_SEND", "requestId", "req-3", "text", "新开一段"), 1, "没能确认");
+    }
+
+    @Test
+    void aMatterWithALocalOnlyFolderSendsNothingFromThePhone() {
+        storedButNotStarted("req-1", "继续");
+        ProjectFileAccessService.LocalAiPlaces places = mock(ProjectFileAccessService.LocalAiPlaces.class);
+        when(places.overlaps(assistant.getHomeProjectId())).thenReturn(true);
+        ProjectFileAccessService.setLocalAiPlaces(places);
+        try {
+            notSent(reply("CHAT_SEND", "requestId", "req-1", "text", "继续"), 1, "只用本机 AI");
+            notSent(reply("CHAT_SEND", "requestId", "req-2", "text", "新开一段"), 1, "只用本机 AI");
+        } finally {
+            ProjectFileAccessService.clearLocalAiPlaces(places);
+        }
+    }
+
+    @Test
+    void ordinaryChatsAreStillSentWhileAnotherOneIsLocalOnly() {
+        String closed = send("req-0", null, "看一下笔记");
+        finish(closed, "先前的回答", AgentRunStateService.RunStatus.FINISHED);
+        markLocalOnly(closed);
+        String conversation = storedButNotStarted("req-1", "继续");
+        ProjectFileAccessService.LocalAiPlaces places = mock(ProjectFileAccessService.LocalAiPlaces.class);
+        when(places.overlaps(covered)).thenReturn(true); // another matter's folder
+        ProjectFileAccessService.setLocalAiPlaces(places);
+        try {
+            assertEquals(conversation, send("req-1", null, "继续"), "left behind, then sent again");
+            assertEquals(3, runSeq);
+            assertEquals(conversation, send("req-1", null, "继续"), "a resend");
+            assertEquals(3, runSeq);
+            finish(conversation, "回答", AgentRunStateService.RunStatus.FINISHED);
+            assertEquals(conversation, send("req-2", conversation, "还有呢？"), "a new message");
+            assertNotEquals(conversation, send("req-3", null, "新开一段"));
+            assertEquals(5, runSeq);
+        } finally {
+            ProjectFileAccessService.clearLocalAiPlaces(places);
         }
     }
 

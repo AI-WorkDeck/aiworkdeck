@@ -15,6 +15,7 @@ import com.checkba.repository.AgentRunRecordRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ai.AgentInboxService;
 import com.checkba.service.ai.AgentOrchestrator;
 import com.checkba.service.ai.AgentRunStateService;
@@ -471,12 +472,16 @@ public class DesktopAssistantRelayService {
 
     /** 会话须是本人在这个助理工作区里的；刚签发、第一条还没落库的按签发登记认。 */
     private String requireConversation(Long userId, UserAssistant a, String conversation) {
+        requireOwnConversation(userId, a, conversation);
+        requireSendable(conversation);
+        return conversation;
+    }
+
+    private void requireOwnConversation(Long userId, UserAssistant a, String conversation) {
         boolean stored = messages.isConversationOwnedBy(conversation, userId);
         boolean issued = !stored && userId.equals(issuance.ownerOf(conversation))
                 && Objects.equals(a.getHomeProjectId(), issuance.projectOf(conversation));
         if (!stored && !issued || messages.isConversationOfAnotherProject(conversation, a.getHomeProjectId())) throw notHere();
-        requireSendable(conversation);
-        return conversation;
     }
 
     /** 用过「只用本机 AI」笔记的对话不经手机中转（dev-board#3009）。读完消息再查一次：标记总是先于用到笔记的回答落库。 */
@@ -489,6 +494,40 @@ public class DesktopAssistantRelayService {
     }
 
     // ---------------------------------------------------------------- chat: writing
+
+    /** 发送前：对话用过「只用本机 AI」的笔记，或所在案卷里有这样的文件夹，就不发，并告诉手机为什么。查不出来的也不发（dev-board#3009）。 */
+    private void requireMaySend(UserAssistant a, String conversation) {
+        String why = null;
+        try {
+            if (messages.localOnly(conversation) || ProjectFileAccessService.hasLocalAiPlace(a.getHomeProjectId())) {
+                why = LangText.of("这段对话只用本机 AI，不能从手机发送。请到电脑上继续。",
+                        "This chat only uses the AI on your computer, so you can't send to it from the phone. Continue on your computer.");
+            }
+        } catch (RuntimeException e) {
+            log.warn("手机助理：查不出对话是否只用本机 AI，按是处理 type={}", e.getClass().getSimpleName());
+            why = LangText.of("没能确认这段对话是否只用本机 AI，所以没有发送。请稍后再试，或到电脑上继续。",
+                    "Couldn't check whether this chat only uses the AI on your computer, so nothing was sent. Try again later, or continue on your computer.");
+        }
+        if (why != null) throw new MobileAssistantRelayException(null, why);
+    }
+
+    /** 重发、断线后补发：同一条消息可能还没起跑。不能发的不起跑，也不留着以后跑；已经跑过的不受影响。 */
+    private void resend(UserAssistant a, AgentInboxItem earlier, RelayDeadline deadline) {
+        synchronized (inbox.conversationLock(earlier.getConversationId())) {
+            try {
+                requireMaySend(a, earlier.getConversationId());
+            } catch (MobileAssistantRelayException refused) {
+                try {
+                    inbox.discardUnstarted(earlier.getId());
+                } catch (RuntimeException e) {
+                    log.warn("手机助理：没能撤下未起跑的消息 type={}", e.getClass().getSimpleName());
+                }
+                throw refused;
+            }
+            deadline.check();
+            start(earlier);
+        }
+    }
 
     private synchronized Map<String, Object> send(Long userId, Long assistantId, String requestId, String requested, String text,
                                                   RelayDeadline deadline) {
@@ -503,10 +542,11 @@ public class DesktopAssistantRelayService {
             conversation = earlier.getConversationId();
         } else if (earlier != null) {
             conversation = earlier.getConversationId();
-            deadline.check();
-            start(earlier);
+            resend(a, earlier, deadline);
         } else {
-            conversation = requested != null ? requireConversation(userId, a, requested) : issuance.issue(userId, a.getHomeProjectId());
+            if (requested != null) requireOwnConversation(userId, a, requested);
+            conversation = requested != null ? requested : issuance.issue(userId, a.getHomeProjectId());
+            requireMaySend(a, conversation);
             submit(userId, a, conversation, text, null, key, deadline);
         }
         Map<String, Object> out = new LinkedHashMap<>();
@@ -533,6 +573,7 @@ public class DesktopAssistantRelayService {
         request.setModel(model(userId));
         request.setAppLanguage(LangText.localeCode());
         synchronized (inbox.conversationLock(conversation)) {
+            requireMaySend(a, conversation); // 核对账户的时候可能刚标上
             if (orchestrator.hasActiveRun(conversation)) throw MobileAssistantRelayException.busy();
             deadline.check(); // 核对账户要联网，可能耽搁
             AgentInboxItem item = inbox.submit(request, userId);
