@@ -217,6 +217,7 @@ export default {
   emptyHomeTitle: 'Die Wissensdatenbank ist leer',
   emptyHomeText: 'Fügen Sie Vorlagen, Praxisleitfäden und Vermerke hinzu und stellen Sie hier Fragen. Die KI antwortet daraus mit Quellenangabe.',
   emptyHomeProjectHint: 'Nur Dateien aus einem Mandat? Fragen Sie den KI-Assistenten in diesem Mandat.',
+  cloudAiNotice: 'Wenn Sie eine Cloud-KI fragen, werden die Notizliste (mit Zusammenfassung oder erster Zeile jeder Notiz) und passende Notizen an das verwendete Modell gesendet. Ist die Wissensdatenbank klein, werden möglicherweise alle Notizen gesendet. Das gilt auch in Projekt-Chats.',
   metaSaved: 'Gespeichert von {name} · {time}',
   metaChecked: 'Geprüft von {name} · {time}',
   namesReplacedTag: 'Mandantennamen ersetzt',

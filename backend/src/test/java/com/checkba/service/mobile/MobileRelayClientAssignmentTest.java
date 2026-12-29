@@ -128,6 +128,17 @@ class MobileRelayClientAssignmentTest {
         assertTrue(relayQueries.get(1).endsWith("&assistants=off"), relayQueries.toString());
     }
 
+    /** dev-board#1918：远程访问也报 on / off；这个版本没开放时不带，云端回「请更新」。 */
+    @Test
+    void pollSaysWhetherRemoteAccessIsOnHere() {
+        service.setDesktopAssignmentRelayHandlerForTest(handler);
+        when(handler.workbenchCapability()).thenReturn("on", "off", null);
+        for (int i = 0; i < 3; i++) service.pollAssignmentRelayRequests();
+        assertTrue(relayQueries.get(0).contains("&workbench=on&"), relayQueries.toString());
+        assertTrue(relayQueries.get(1).contains("&workbench=off&"), relayQueries.toString());
+        assertFalse(relayQueries.get(2).contains("workbench"), relayQueries.toString());
+    }
+
     @Test
     void explicitOptOutMakesZeroOutboundRelayRequests() {
         service.configureAssignmentRelayForTest(false, handler);

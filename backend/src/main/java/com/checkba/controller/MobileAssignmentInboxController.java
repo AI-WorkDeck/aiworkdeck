@@ -114,11 +114,15 @@ public class MobileAssignmentInboxController {
     // ==================== 桌面端实时中转取件 / 回传 ====================
 
     public Map<String, Object> takeRelayRequests(String deviceId, String sessionId) {
-        return takeRelayRequests(deviceId, null, null, sessionId);
+        return takeRelayRequests(deviceId, null, sessionId);
+    }
+
+    public Map<String, Object> takeRelayRequests(String deviceId, String assistants, String sessionId) {
+        return takeRelayRequests(deviceId, assistants, null, null, sessionId);
     }
 
     /**
-     * assistants：桌面是否处理助理动作（on / off，dev-board#2588）；旧版本不带。
+     * assistants：桌面是否处理助理动作（on / off，dev-board#2588）；workbench：是否打开了远程访问（dev-board#1918）。旧版本不带。
      * polling=1：门铃不通、电脑正隔几秒自己来取，这段时间算在线（dev-board#1918）。
      */
     @GetMapping("/relay/requests")
@@ -126,13 +130,14 @@ public class MobileAssignmentInboxController {
             @RequestParam(value = "deviceId", required = false) String deviceId,
             @RequestParam(value = "assistants", required = false) String assistants,
             @RequestParam(value = "polling", required = false) String polling,
+            @RequestParam(value = "workbench", required = false) String workbench,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = requireUser(sessionId);
         if (!validDeviceId(deviceId)) {
             throw new IllegalArgumentException(LangText.of("缺少设备标识", "Missing device id"));
         }
         if ("1".equals(polling)) inbox.desktopPolled(userId, deviceId);
-        List<Map<String, Object>> taken = relayStore.take(userId, deviceId, assistants);
+        List<Map<String, Object>> taken = relayStore.take(userId, deviceId, assistants, workbench);
         if (!taken.isEmpty()) {
             log.debug("桌面端取走交办手机中转请求 {} 条：deviceId={}", taken.size(), deviceId);
         }
