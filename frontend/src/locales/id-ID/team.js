@@ -133,6 +133,7 @@ export default {
   "skipNotLocalMode": "Statistik penggunaan tidak diunggah dalam mode server tim",
   "skipNotConnected": "Mesin ini tidak terhubung dengan akun",
   "skipNoTeam": "Anda belum bergabung dalam tim",
+  "skipTeamUnavailable": "Pengaturan tim tidak dapat diperiksa. Statistik Anda tetap di komputer ini.",
   "skipProjectNamesPending": "Nama proyek belum dikonfirmasi, sehingga statistik tetap tersimpan di mesin ini",
   "workloadBoardLabel": "Aktifkan papan beban kerja",
   "workloadBoardFirmHint": "Berlaku untuk seluruh firma. Setelah aktif, anggota yang memilih berbagi mengunggah jam dan hitungan harian, tidak pernah file atau konten. Jika dimatikan, anggota berhenti mengunggah.",

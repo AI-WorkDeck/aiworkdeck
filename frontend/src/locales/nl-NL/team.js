@@ -133,6 +133,7 @@ export default {
   "skipNotLocalMode": "Gebruiksstatistieken worden niet geüpload in team-servermodus",
   "skipNotConnected": "Deze machine heeft geen gekoppeld account",
   "skipNoTeam": "U zit nog niet in een team",
+  "skipTeamUnavailable": "De teaminstellingen konden niet worden gecontroleerd. Uw statistieken blijven op deze computer.",
   "skipProjectNamesPending": "Projectnamen zijn nog niet bevestigd, dus de statistieken blijven op deze machine",
   "workloadBoardLabel": "Werklastbord inschakelen",
   "workloadBoardFirmHint": "Geldt voor het hele kantoor. Daarna uploaden leden die willen delen dagelijkse uren en tellingen, nooit bestanden of inhoud. Uitgeschakeld stoppen leden met uploaden.",

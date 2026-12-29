@@ -158,6 +158,7 @@ export default {
   skipNotLocalMode: '团队服务器模式下不上报使用统计',
   skipNotConnected: '这台机器还没有连接账户',
   skipNoTeam: '你还不在任何团队里',
+  skipTeamUnavailable: '暂时无法确认团队设置，统计先留在本机',
   skipProjectNamesPending: '项目名还没确认，统计先留在本机',
   workloadBoardLabel: '开启工作量看板',
   workloadBoardFirmHint: '全所生效。开启后，自愿共享的成员才会上报每日工时与计数，不含文件和内容；关闭后成员不再上报。',

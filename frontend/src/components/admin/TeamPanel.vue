@@ -507,19 +507,23 @@
             <view class="team-table-head">
               <text class="col col-name">{{ $t('team.colMember') }}</text>
               <text class="col">{{ $t('team.colRole') }}</text>
-              <text class="col">{{ $t('team.colActiveDays') }}</text>
-              <text class="col">{{ $t('team.colMinutes') }}</text>
-              <text class="col">{{ $t('team.colAiTurns') }}</text>
-              <text class="col">{{ $t('team.colLastActive') }}</text>
+              <template v-if="workloadBoardVisible">
+                <text class="col">{{ $t('team.colActiveDays') }}</text>
+                <text class="col">{{ $t('team.colMinutes') }}</text>
+                <text class="col">{{ $t('team.colAiTurns') }}</text>
+                <text class="col">{{ $t('team.colLastActive') }}</text>
+              </template>
               <text v-if="canManage" class="col col-actions"></text>
             </view>
             <view v-for="m in members" :key="m.accountId" class="team-table-row">
               <text class="col col-name">{{ m.displayName || m.accountId }}</text>
               <text class="col">{{ roleLabel(m.role) }}<text v-if="m.title"> · {{ m.title }}</text></text>
-              <text class="col">{{ m.activeDays || 0 }}</text>
-              <text class="col">{{ hoursLabel(m.activeMinutes) }}</text>
-              <text class="col">{{ m.aiTurns || 0 }}</text>
-              <text class="col">{{ m.lastActiveDate || '-' }}</text>
+              <template v-if="workloadBoardVisible">
+                <text class="col">{{ m.activeDays || 0 }}</text>
+                <text class="col">{{ hoursLabel(m.activeMinutes) }}</text>
+                <text class="col">{{ m.aiTurns || 0 }}</text>
+                <text class="col">{{ m.lastActiveDate || '-' }}</text>
+              </template>
               <!-- OWNER 改不了也踢不掉，自己退出走底部单独的「退出团队」。这两行不给动作：
                    给了就是摆两个点下去必然被官网拒掉的按钮（走查 C 第 3 条）。 -->
               <view v-if="canManage" class="col col-actions">
@@ -809,7 +813,7 @@ export default {
     // 全所视角下服务端按团队摊开的合计。没有就不渲染那张表，不拿 firm.teams 顶
     // ——那份只有名册没有统计数字。
     firmTeamRows() {
-      return (this.summary && Array.isArray(this.summary.teams) ? this.summary.teams : [])
+      return (this.workloadBoardVisible && this.summary && Array.isArray(this.summary.teams) ? this.summary.teams : [])
     },
     // 全所视角下这张卡统计的是整个律所，标题就该是律所名——挂着本团队的名字
     // 会让人把全所的数字当成本队的（走查 C 第 6 条）
@@ -841,13 +845,13 @@ export default {
       return !!this.team && this.myRole !== 'OWNER' && !!this.myAccountId
     },
     hasSummary() {
-      return !!(this.summary && this.summary.kpi)
+      return this.workloadBoardVisible && !!(this.summary && this.summary.kpi)
     },
     kpi() {
       return (this.summary && this.summary.kpi) || {}
     },
     projects() {
-      return (this.summary && this.summary.projects) || []
+      return (this.workloadBoardVisible && this.summary && this.summary.projects) || []
     },
     inviteRoleLabels() {
       return ROLE_KEYS.map((r) => this.roleLabel(r))
@@ -870,6 +874,9 @@ export default {
     // 绝不把上面那行标题原样再念一遍
     firmOptInRequired() {
       return !!(this.sharing.firmOptIn && this.sharing.firmOptIn.required)
+    },
+    workloadBoardVisible() {
+      return !this.firmOptInRequired || !!this.sharing.firmOptIn.enabled
     },
     // 入所看总部管理者，未入所看本团队管理者。只决定显不显示开关，真正的闸在官网
     canManageWorkloadBoard() {
@@ -1066,6 +1073,10 @@ export default {
             required: !!(s && s.firmOptIn && s.firmOptIn.required),
             enabled: !!(s && s.firmOptIn && s.firmOptIn.enabled),
           },
+        }
+        if (!this.workloadBoardVisible) {
+          this.summary = null
+          this.lastWeekMembers = null
         }
         // 缺字段一律按「没决定过」，绝不回落成已同意
         const notice = (s && s.projectNames) || {}
@@ -1546,6 +1557,7 @@ export default {
           not_local_mode: 'team.skipNotLocalMode',
           not_connected: 'team.skipNotConnected',
           no_team: 'team.skipNoTeam',
+          team_unavailable: 'team.skipTeamUnavailable',
           project_names_pending: 'team.skipProjectNamesPending',
           firm_not_opted_in: 'team.skipFirmNotOptedIn',
         }

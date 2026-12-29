@@ -4,6 +4,7 @@
 package com.checkba.service.team;
 
 import com.checkba.service.LocalIdentityService;
+import com.checkba.service.account.AccountException;
 import com.checkba.service.account.AccountService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -248,7 +249,14 @@ public class TeamUsageUploadService {
      * 而聚合跑在后台线程里，不该临时去打一次网络。
      */
     private boolean hasTeam() {
-        Map<String, Object> body = accountService.fetchTeam();
+        Map<String, Object> body;
+        try {
+            body = accountService.fetchTeam();
+        } catch (AccountException e) {
+            if (e.getKind() != AccountException.Kind.NETWORK && e.getKind() != AccountException.Kind.MALFORMED) throw e;
+            teamSettingsCache.remember(null);
+            throw new SkippedException("team_unavailable");
+        }
         if (!(body.get("team") instanceof Map<?, ?> team)) return false;
         teamSettingsCache.remember(team);
         return true;

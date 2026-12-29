@@ -133,6 +133,7 @@ export default {
   "skipNotLocalMode": "Las estadísticas de uso no se suben en el modo servidor de equipo",
   "skipNotConnected": "Este equipo no tiene ninguna cuenta conectada",
   "skipNoTeam": "Aún no forma parte de ningún equipo",
+  "skipTeamUnavailable": "No se pudieron comprobar los ajustes del equipo. Tus estadísticas se quedan en este equipo.",
   "skipProjectNamesPending": "Los nombres de los proyectos aún no están confirmados, por lo que las estadísticas permanecen en este equipo",
   "workloadBoardLabel": "Activar el panel de carga de trabajo",
   "workloadBoardFirmHint": "Se aplica a todo el despacho. Una vez activado, los miembros que decidan compartir suben horas y recuentos diarios, nunca archivos ni contenido. Si se desactiva, los miembros dejan de subir datos.",

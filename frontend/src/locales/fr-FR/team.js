@@ -133,6 +133,7 @@ export default {
   "skipNotLocalMode": "Les statistiques d'utilisation ne sont pas envoyées en mode serveur d'équipe",
   "skipNotConnected": "Cette machine n'a aucun compte connecté",
   "skipNoTeam": "Vous ne faites pas encore partie d'une équipe",
+  "skipTeamUnavailable": "Les paramètres de l’équipe n’ont pas pu être vérifiés. Vos statistiques restent sur cet ordinateur.",
   "skipProjectNamesPending": "Les noms de projets ne sont pas encore confirmés ; les statistiques restent donc sur cette machine",
   "workloadBoardLabel": "Activer le tableau de charge",
   "workloadBoardFirmHint": "S’applique à tout le cabinet. Une fois activé, les membres qui choisissent de partager envoient leurs heures et compteurs quotidiens, jamais de fichiers ni de contenu. Désactivé, les membres cessent d’envoyer.",

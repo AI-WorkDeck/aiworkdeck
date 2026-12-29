@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../../src/components/admin/TeamPanel.vue', import.meta.url), 'utf8')
 function method(name, dependencies = {}) {
-  const start = source.indexOf(`    async ${name}(`)
+  const start = Math.max(source.indexOf(`    async ${name}(`), source.indexOf(`    ${name}(`))
   assert.ok(start > 0, name)
   let i = source.indexOf('{', start), depth = 0
   for (; i < source.length; i++) {
@@ -15,6 +15,19 @@ function method(name, dependencies = {}) {
   }
   return new Function(...Object.keys(dependencies), `return {${source.slice(start, i + 1)}}`)(...Object.values(dependencies))[name]
 }
+
+test('revoked consent hides every statistics view while keeping the member roster', () => {
+  const vm = {
+    firmOptInRequired: true, sharing: { firmOptIn: { enabled: false } },
+    summary: { kpi: { activeMinutes: 120 }, projects: [{ minutes: 120 }], teams: [{ activeMinutes: 120 }] },
+  }
+  vm.workloadBoardVisible = method('workloadBoardVisible').call(vm)
+  assert.equal(vm.workloadBoardVisible, false)
+  assert.equal(method('hasSummary').call(vm), false)
+  assert.deepEqual(method('projects').call(vm), [])
+  assert.deepEqual(method('firmTeamRows').call(vm), [])
+  assert.match(source, /<template v-if="workloadBoardVisible">\s*<text class="col">\{\{ m\.activeDays/)
+})
 
 test('another manager revokes consent: the open member panel refreshes its switch and removes old statistics', async () => {
   const data = { team: { id: 't', workloadBoardEnabled: false }, members: [{ accountId: 'member' }] }

@@ -133,6 +133,7 @@ export default {
   "skipNotLocalMode": "Ekip sunucusu modunda kullanım istatistikleri yüklenmez",
   "skipNotConnected": "Bu makinede bağlı hesap yok",
   "skipNoTeam": "Henüz bir ekibiniz yok",
+  "skipTeamUnavailable": "Takım ayarları kontrol edilemedi. İstatistikleriniz bu bilgisayarda kalır.",
   "skipProjectNamesPending": "Proje adları henüz onaylanmadı, bu nedenle istatistikler bu makinede kalıyor",
   "workloadBoardLabel": "İş yükü panosunu aç",
   "workloadBoardFirmHint": "Tüm büroya uygulanır. Açıldığında paylaşmayı seçen üyeler yalnızca günlük saat ve sayıları yükler, asla dosya ya da içerik yüklemez. Kapatıldığında üyeler yüklemeyi bırakır.",

@@ -133,6 +133,7 @@ export default {
   "skipNotLocalMode": "Le statistiche di utilizzo non vengono caricate in modalità server di team",
   "skipNotConnected": "Questa macchina non ha alcun account collegato",
   "skipNoTeam": "Non fai ancora parte di un team",
+  "skipTeamUnavailable": "Non è stato possibile verificare le impostazioni del team. Le tue statistiche restano su questo computer.",
   "skipProjectNamesPending": "I nomi dei progetti non sono ancora stati confermati, quindi le statistiche restano su questa macchina",
   "workloadBoardLabel": "Attiva la bacheca dei carichi di lavoro",
   "workloadBoardFirmHint": "Vale per tutto lo studio. Una volta attiva, i membri che scelgono di condividere caricano ore e conteggi giornalieri, mai file o contenuti. Se la disattivi, i membri smettono di caricare.",

@@ -5,6 +5,7 @@ package com.checkba.service.team;
 
 import com.checkba.service.LocalIdentityService;
 import com.checkba.service.SystemSettingService;
+import com.checkba.service.account.AccountException;
 import com.checkba.service.account.AccountService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -403,14 +404,28 @@ class TeamUsageUploadServiceTest {
     }
 
     @Test
-    @DisplayName("官网不可达时后台静默停止；不能使用缓存中的旧同意继续上传")
+    @DisplayName("官网不可达时手动与后台上报均跳过；不能使用缓存中的旧同意继续上传")
     void unreachableWebsiteNeverUploads() {
         teamSettingsCache.remember(Map.of("workloadBoardEnabled", true));
-        when(accountService.fetchTeam()).thenThrow(new IllegalStateException("synthetic offline"));
+        when(accountService.fetchTeam()).thenThrow(new AccountException(AccountException.Kind.NETWORK, "synthetic offline"));
 
+        assertEquals("team_unavailable", service.uploadNow().get("reason"));
         service.sync();
 
+        assertFalse(teamSettingsCache.workloadBoardEnabled());
         assertTrue(uploadedDates.isEmpty());
+        verify(accountService, never()).uploadTeamUsage(anyString());
+        verifyNoInteractions(rollupService);
+    }
+
+    @Test
+    @DisplayName("官网返回非预期内容时也不使用旧同意，不上传、不报错")
+    void malformedTeamResponseNeverUploads() {
+        teamSettingsCache.remember(Map.of("workloadBoardEnabled", true));
+        when(accountService.fetchTeam()).thenThrow(new AccountException(AccountException.Kind.MALFORMED, "synthetic response"));
+
+        assertEquals("team_unavailable", service.uploadNow().get("reason"));
+        assertFalse(teamSettingsCache.workloadBoardEnabled());
         verify(accountService, never()).uploadTeamUsage(anyString());
         verifyNoInteractions(rollupService);
     }

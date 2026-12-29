@@ -133,6 +133,7 @@ export default {
   "skipNotLocalMode": "As estatísticas de uso não são enviadas no modo servidor de equipe",
   "skipNotConnected": "Esta máquina não possui nenhuma conta conectada",
   "skipNoTeam": "Você ainda não está em uma equipe",
+  "skipTeamUnavailable": "Não foi possível verificar as configurações da equipe. Suas estatísticas ficam neste computador.",
   "skipProjectNamesPending": "Os nomes dos projetos ainda não foram confirmados, portanto as estatísticas permanecem nesta máquina",
   "workloadBoardLabel": "Ativar o painel de carga de trabalho",
   "workloadBoardFirmHint": "Vale para todo o escritório. Depois de ativado, os membros que optarem por compartilhar enviam horas e contagens diárias, nunca arquivos ou conteúdo. Desativado, os membros param de enviar.",

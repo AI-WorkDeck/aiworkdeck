@@ -133,6 +133,7 @@ export default {
   "skipNotLocalMode": "Im Team-Server-Modus werden keine Nutzungsstatistiken übertragen",
   "skipNotConnected": "Auf diesem Rechner ist kein Konto verbunden",
   "skipNoTeam": "Sie gehören noch keinem Team an",
+  "skipTeamUnavailable": "Die Teameinstellungen konnten nicht geprüft werden. Ihre Statistiken bleiben auf diesem Rechner.",
   "skipProjectNamesPending": "Die Projektnamen wurden noch nicht bestätigt, daher verbleiben die Statistiken auf diesem Rechner",
   "workloadBoardLabel": "Auslastungsübersicht einschalten",
   "workloadBoardFirmHint": "Gilt für die ganze Kanzlei. Danach laden Mitglieder, die teilen möchten, tägliche Stunden und Zählwerte hoch, niemals Dateien oder Inhalte. Ausgeschaltet laden Mitglieder nichts mehr hoch.",

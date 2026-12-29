@@ -134,6 +134,7 @@ export default {
   "skipNotLocalMode": "チームサーバーモードでは利用統計は送信されません",
   "skipNotConnected": "この端末にはアカウントが接続されていません",
   "skipNoTeam": "まだどのチームにも所属していません",
+  "skipTeamUnavailable": "チーム設定を確認できませんでした。統計はこのパソコンに残ります。",
   "skipProjectNamesPending": "プロジェクト名が未確認のため、統計データはこの端末に保持されます",
   "workloadBoardLabel": "業務量ボードをオンにする",
   "workloadBoardFirmHint": "事務所全体に適用されます。オンにすると、共有を選んだメンバーだけが日ごとの時間と件数をアップロードします。ファイルや内容は送信しません。オフにするとアップロードは止まります。",

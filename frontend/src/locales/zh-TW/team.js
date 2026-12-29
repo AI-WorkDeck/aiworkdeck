@@ -134,6 +134,7 @@ export default {
   "skipNotLocalMode": "團隊伺服器模式下不上報使用統計",
   "skipNotConnected": "這台機器還沒有連線帳戶",
   "skipNoTeam": "你還不在任何團隊裡",
+  "skipTeamUnavailable": "暫時無法確認團隊設定，統計先留在本機",
   "skipProjectNamesPending": "專案名還沒確認，統計先留在本機",
   "workloadBoardLabel": "開啟工作量看板",
   "workloadBoardFirmHint": "全所生效。開啟後，自願共享的成員才會上報每日工時與計數，不含檔案和內容；關閉後成員不再上報。",

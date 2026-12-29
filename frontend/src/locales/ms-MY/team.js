@@ -133,6 +133,7 @@ export default {
   "skipNotLocalMode": "Statistik penggunaan tidak dimuat naik dalam mod pelayan pasukan",
   "skipNotConnected": "Mesin ini tiada akaun yang disambungkan",
   "skipNoTeam": "Anda belum berada dalam pasukan lagi",
+  "skipTeamUnavailable": "Tetapan pasukan tidak dapat disemak. Statistik anda kekal di komputer ini.",
   "skipProjectNamesPending": "Nama projek belum disahkan lagi, jadi statistik kekal pada mesin ini",
   "workloadBoardLabel": "Hidupkan papan beban kerja",
   "workloadBoardFirmHint": "Terpakai untuk seluruh firma. Selepas dihidupkan, ahli yang memilih untuk berkongsi memuat naik jam dan kiraan harian, tidak sekali-kali fail atau kandungan. Jika dimatikan, ahli berhenti memuat naik.",

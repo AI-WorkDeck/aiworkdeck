@@ -134,6 +134,7 @@ export default {
   "skipNotLocalMode": "Không tải thống kê sử dụng lên trong chế độ máy chủ nhóm",
   "skipNotConnected": "Máy này chưa kết nối tài khoản",
   "skipNoTeam": "Bạn chưa tham gia nhóm nào",
+  "skipTeamUnavailable": "Không thể kiểm tra cài đặt nhóm. Số liệu của bạn vẫn ở trên máy tính này.",
   "skipProjectNamesPending": "Tên dự án chưa được xác nhận nên thống kê tạm thời được giữ lại trên máy này",
   "workloadBoardLabel": "Bật bảng khối lượng công việc",
   "workloadBoardFirmHint": "Áp dụng cho toàn văn phòng. Khi bật, thành viên chọn chia sẻ chỉ tải lên giờ và số đếm hằng ngày, không bao giờ gửi tệp hay nội dung. Khi tắt, thành viên ngừng tải lên.",

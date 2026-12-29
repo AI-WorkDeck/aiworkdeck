@@ -153,6 +153,7 @@ export default {
   skipNotLocalMode: 'Usage stats are not uploaded in team-server mode',
   skipNotConnected: 'This machine has no account connected',
   skipNoTeam: 'You are not in a team yet',
+  skipTeamUnavailable: 'Team settings could not be checked. Your stats stay on this machine.',
   skipProjectNamesPending: 'Project names are not confirmed yet, so the stats stay on this machine',
   workloadBoardLabel: 'Turn on the workload board',
   workloadBoardFirmHint: 'Applies to the whole firm. Once on, members who choose to share upload daily hours and counts, never files or content. Turn it off and members stop uploading.',

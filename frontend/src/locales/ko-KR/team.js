@@ -134,6 +134,7 @@ export default {
   "skipNotLocalMode": "팀 서버 모드에서는 사용 통계를 업로드하지 않습니다",
   "skipNotConnected": "이 기기에 연결된 계정이 없습니다",
   "skipNoTeam": "아직 소속된 팀이 없습니다",
+  "skipTeamUnavailable": "팀 설정을 확인할 수 없습니다. 통계는 이 컴퓨터에 남습니다.",
   "skipProjectNamesPending": "프로젝트 이름이 아직 확인되지 않아 통계가 이 기기에 유지됩니다",
   "workloadBoardLabel": "업무량 보드 켜기",
   "workloadBoardFirmHint": "사무소 전체에 적용됩니다. 켜면 공유를 선택한 구성원만 일별 시간과 건수를 업로드하며, 파일이나 내용은 보내지 않습니다. 끄면 업로드가 중단됩니다.",
