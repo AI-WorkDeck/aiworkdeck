@@ -20,5 +20,27 @@
     "vi-VN": "Tài khoản của bạn đã bị xóa, nhưng không thể thu hồi thông tin xác thực kết nối đám mây trên các máy chủ sau: {servers}. Hãy đăng nhập vào máy chủ đó và thu hồi thiết bị này, hoặc liên hệ quản trị viên của máy chủ.",
     "zh-CN": "账号已注销。但以下服务器上的云端连接凭据没能作废：{servers}。请登录该服务器撤销这台设备，或联系该服务器的管理员。",
     "zh-TW": "帳號已註銷。但以下伺服器上的雲端連線憑證未能作廢：{servers}。請登入該伺服器撤銷這台裝置，或聯絡該伺服器的管理員。"
+  },
+  "projectWithoutOwner": {
+    "ar-SA": "أغلق مالك هذا المشروع حسابه. لا يزال بإمكانك العرض والتنزيل والتصدير، لكن لا يمكن إضافة أي شيء أو تغييره حتى يصبح للمشروع مالك جديد.",
+    "de-DE": "Der Inhaber dieses Projekts hat sein Konto geschlossen. Sie können weiterhin ansehen, herunterladen und exportieren, aber erst wieder etwas hinzufügen oder ändern, wenn das Projekt einen neuen Inhaber hat.",
+    "el-GR": "Ο κάτοχος αυτού του έργου έκλεισε τον λογαριασμό του. Μπορείτε ακόμη να προβάλλετε, να κατεβάζετε και να εξάγετε, αλλά δεν μπορεί να προστεθεί ή να αλλάξει τίποτα μέχρι να αποκτήσει το έργο νέο κάτοχο.",
+    "en-US": "This project's owner has closed their account. You can still view, download and export, but nothing can be added or changed until the project has a new owner.",
+    "es-ES": "El propietario de este proyecto ha cerrado su cuenta. Puedes seguir viendo, descargando y exportando, pero no se puede añadir ni cambiar nada hasta que el proyecto tenga un nuevo propietario.",
+    "fr-FR": "Le propriétaire de ce projet a fermé son compte. Vous pouvez toujours consulter, télécharger et exporter, mais rien ne peut être ajouté ni modifié tant que le projet n'a pas de nouveau propriétaire.",
+    "hi-IN": "इस प्रोजेक्ट के स्वामी ने अपना खाता बंद कर दिया है। आप अब भी देख, डाउनलोड और एक्सपोर्ट कर सकते हैं, लेकिन नया स्वामी मिलने तक कुछ भी जोड़ा या बदला नहीं जा सकता।",
+    "id-ID": "Pemilik proyek ini telah menutup akunnya. Anda masih dapat melihat, mengunduh, dan mengekspor, tetapi tidak ada yang dapat ditambahkan atau diubah sampai proyek memiliki pemilik baru.",
+    "it-IT": "Il proprietario di questo progetto ha chiuso il proprio account. Puoi ancora visualizzare, scaricare ed esportare, ma non è possibile aggiungere o modificare nulla finché il progetto non avrà un nuovo proprietario.",
+    "ja-JP": "このプロジェクトの所有者はアカウントを削除しました。閲覧、ダウンロード、書き出しは引き続きできますが、新しい所有者が決まるまで追加や変更はできません。",
+    "ko-KR": "이 프로젝트의 소유자가 계정을 탈퇴했습니다. 보기, 다운로드, 내보내기는 계속할 수 있지만 새 소유자가 정해질 때까지 추가하거나 변경할 수 없습니다.",
+    "ms-MY": "Pemilik projek ini telah menutup akaunnya. Anda masih boleh melihat, memuat turun dan mengeksport, tetapi tiada apa-apa boleh ditambah atau diubah sehingga projek mempunyai pemilik baharu.",
+    "nl-NL": "De eigenaar van dit project heeft zijn of haar account gesloten. U kunt nog steeds bekijken, downloaden en exporteren, maar er kan niets worden toegevoegd of gewijzigd totdat het project een nieuwe eigenaar heeft.",
+    "pt-BR": "O proprietário deste projeto encerrou a conta. Você ainda pode visualizar, baixar e exportar, mas nada pode ser adicionado ou alterado até que o projeto tenha um novo proprietário.",
+    "ru-RU": "Владелец этого проекта закрыл свою учётную запись. Вы по-прежнему можете просматривать, скачивать и экспортировать материалы, но добавлять или изменять что-либо нельзя, пока у проекта не появится новый владелец.",
+    "th-TH": "เจ้าของโปรเจกต์นี้ปิดบัญชีแล้ว คุณยังดู ดาวน์โหลด และส่งออกได้ แต่จะเพิ่มหรือแก้ไขสิ่งใดไม่ได้จนกว่าโปรเจกต์จะมีเจ้าของใหม่",
+    "tr-TR": "Bu projenin sahibi hesabını kapattı. Görüntülemeye, indirmeye ve dışa aktarmaya devam edebilirsiniz, ancak projenin yeni bir sahibi olana kadar hiçbir şey eklenemez veya değiştirilemez.",
+    "vi-VN": "Chủ sở hữu dự án này đã đóng tài khoản. Bạn vẫn có thể xem, tải xuống và xuất, nhưng không thể thêm hoặc thay đổi gì cho đến khi dự án có chủ sở hữu mới.",
+    "zh-CN": "这个项目的负责人已注销账户。您仍可查看、下载和导出，但在有新负责人之前不能新增或修改内容。",
+    "zh-TW": "這個專案的負責人已註銷帳戶。您仍可檢視、下載和匯出，但在有新負責人之前不能新增或修改內容。"
   }
 }

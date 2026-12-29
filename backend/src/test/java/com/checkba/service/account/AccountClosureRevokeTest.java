@@ -139,6 +139,10 @@ class AccountClosureRevokeTest {
         Map<String, String> text = all.get("remoteTokensNotRevoked");
         assertEquals(20, text.size());
         text.forEach((locale, value) -> assertTrue(value.contains("{servers}"), locale));
+        all.forEach((token, texts) -> {
+            assertEquals(text.keySet(), texts.keySet(), token);
+            texts.forEach((locale, value) -> assertFalse(value.isBlank(), token + " " + locale));
+        });
     }
 
     @SuppressWarnings("unchecked")

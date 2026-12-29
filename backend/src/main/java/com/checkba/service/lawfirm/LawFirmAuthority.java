@@ -61,6 +61,31 @@ public class LawFirmAuthority {
         public boolean sharesTeam(Collection<String> teams) { return teams != null && teams.stream().anyMatch(teamIds::contains); }
     }
 
+    public enum FirmStanding { IN_FIRM, CONFIRMED_NO_FIRM, NO_BINDING, UNAVAILABLE_OR_UNKNOWN }
+    public record FirmLookup(FirmStanding standing, String firmId) {}
+
+    /**
+     * Which firm this account belongs to, keeping apart what {@link #current} reports as one denial (dev-board#2715).
+     * Read-only, never throws, asks the account directory over the network: call it outside any row lock.
+     */
+    public FirmLookup firmOf(Long userId) {
+        FirmLookup unknown = new FirmLookup(FirmStanding.UNAVAILABLE_OR_UNKNOWN, null);
+        if (userId == null) return unknown;
+        try {
+            var binding = bindings.findByUserId(userId);
+            if (binding.isEmpty()) return new FirmLookup(FirmStanding.NO_BINDING, null);
+            if (!directory.configured()) return unknown;
+            String account = binding.get().getExternalAccountId();
+            DirectoryReply reply = directoryReply(account, account);
+            if (reply == null || !reply.found() || reply.candidate() == null) return unknown;
+            String firm = reply.candidate().firmId();
+            return firm == null || firm.isBlank() ? new FirmLookup(FirmStanding.CONFIRMED_NO_FIRM, null)
+                    : new FirmLookup(FirmStanding.IN_FIRM, firm);
+        } catch (RuntimeException e) {
+            return unknown;
+        }
+    }
+
     private static Set<String> teams(OrgMembership m) {
         return m == null || m.teamId() == null ? Set.of() : Set.of(m.teamId());
     }
