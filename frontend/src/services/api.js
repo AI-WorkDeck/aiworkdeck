@@ -5357,6 +5357,10 @@ export function getMobileReceiveStatus(projectKey = '') {
 export function checkMobileReceive() {
   return request({ url: '/api/mobile-receive/check', method: 'POST' })
 }
+/** 设置里的「检查连接」：这台电脑能不能连到服务器、为什么不能（dev-board#1918）。 */
+export function checkConnection() {
+  return request({ url: '/api/mobile-receive/connection-check', method: 'POST', timeout: 30000 })
+}
 
 export function getAccountProjectCatalog() {
   return request({ url: '/api/mobile-receive/catalog', method: 'GET' })

@@ -9,6 +9,7 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.account.AccountService;
+import com.checkba.service.CompanyNetworkBlock;
 import com.checkba.service.LangText;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.storage.StorageService;
@@ -58,6 +59,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 桌面侧手机同步客户端（spec：aiworkdeck_mobile docs/specs/2026-08-20-project-sync-relay.md）。
@@ -855,11 +858,39 @@ public class MobileRelayClientService {
     static long DOORBELL_SILENT_MS = 75_000L;
     /** 一个期限里检查几次：75 秒查 15 次，即每 5 秒一次，发现得最多晚 5 秒。 */
     static final int DOORBELL_SILENT_CHECKS = 15;
+    /**
+     * 门铃流这么久没有动静，就当它暂时靠不住，改为主动取件，直到重新有动静（dev-board#1918）。
+     * 云端每 15 秒一个 ping；手机的一条请求只等 {@link MobileAssignmentRelayStore#TTL_MS} 30 秒，要在那之前取到。
+     */
+    static long DOORBELL_QUIET_MS = 20_000L;
+    /**
+     * 主动取件的间隔。每次取交办中转，每 {@link #POLL_REF_EVERY} 次再取一次参考请求：
+     * 门铃不通时每台电脑每分钟 12 + 3 = 15 次请求，门铃通着时 0 次。
+     */
+    static long POLL_MS = 5_000L;
+    static final int POLL_REF_EVERY = 4;
+    /** 主动取件连不上时间隔翻倍，最多到这么久。 */
+    static long POLL_MAX_MS = 60_000L;
     private volatile ScheduledExecutorService doorbellWatch;
+    /** 正在读、已经收到 ready 的那条门铃流的动静；没有这样一条流时为 null。 */
+    private volatile DoorbellSilence doorbellHeard;
+    /** 被同一身份的另一个程序顶替，还没再连：那边在取件，这边不抢。 */
+    private volatile boolean doorbellTakenOver;
+    /** 有一次主动取件还没回来。 */
+    private final AtomicBoolean pollRunning = new AtomicBoolean();
+    /** 主动取件的间隔，连续失败时翻倍；nanoTime 到 pollNotBefore 之前不取。 */
+    private volatile long pollDelay;
+    private volatile long pollNotBefore = System.nanoTime();
+    private final AtomicInteger pollCount = new AtomicInteger();
     /** 断开正在建或正在读的那条门铃流；没有时为 null。 */
     private volatile Runnable doorbellAbort;
     /** 每次系统唤醒加一：正在读的流被断开、正在等的退避被跳过，都靠它。 */
     private final Semaphore doorbellWake = new Semaphore(0);
+    /** 系统唤醒过几次：取走之后机器睡过的指令不再执行，见 {@link RelayDeadline}。 */
+    private final AtomicLong wakes = new AtomicLong();
+    /** 单测可换。单位是毫秒与纳秒。 */
+    java.util.function.LongSupplier wallClock = System::currentTimeMillis;
+    java.util.function.LongSupplier monoClock = System::nanoTime;
 
     // 本次运行的收件记录：只保留最近 100 件，不持久化第二套文件台账。
     private final AtomicBoolean inboxRunning = new AtomicBoolean(false);
@@ -871,6 +902,8 @@ public class MobileRelayClientService {
     private volatile String inboxAccount;
     private volatile long lastInboxCheck;
     private volatile String inboxError = "";
+    /** 最近一次请求是不是被公司网络挡下的。等到有请求走通才清，重试进行中不清，面板不会来回变（dev-board#1918）。 */
+    private volatile CompanyNetworkBlock networkBlock;
     /** Inbox checks that failed in a row for the current account; the first success resets it (dev-board#2517). */
     private int inboxFailuresInARow;
     /** This many failed checks in a row (about five minutes) count as a broken connection, not a blip. */
@@ -900,6 +933,9 @@ public class MobileRelayClientService {
         out.put("lastCheckedAt", lastInboxCheck);
         out.put("error", inboxError);
         out.put("connectionLost", inboxFailuresInARow >= CONNECTION_LOST_AFTER && usedPhone());
+        CompanyNetworkBlock block = networkBlock;
+        out.put("connectionReason", block == null ? "" : block.code);
+        out.put("connectionHost", block == null ? "" : relayHost());
         out.put("project", projectInfo(projectKey));
         out.put("items", receiptItems.values().stream().map(LinkedHashMap::new).toList());
         return out;
@@ -2374,9 +2410,12 @@ public class MobileRelayClientService {
      * 立即在新连接上重连；正在退避等待的也不等了。
      */
     public void reconnectAfterWake() {
+        wakes.incrementAndGet();
         renewHttp();
         if (doorbellStopped || !doorbellRunning.get()) return; // 没起门铃的，ensureDoorbell 会管
         log.info("手机同步：系统已唤醒，重建桌面端常连");
+        pollDelay = 0;
+        pollNotBefore = System.nanoTime();
         doorbellWake.release();
         Runnable abort = doorbellAbort;
         if (abort != null) abort.run();
@@ -2388,6 +2427,10 @@ public class MobileRelayClientService {
      */
     private void renewHttp() {
         http = newHttpClient();
+    }
+
+    boolean takenOver() {
+        return doorbellTakenOver;
     }
 
     /** 起门铃线程（已在跑则什么也不做）。 */
@@ -2452,10 +2495,13 @@ public class MobileRelayClientService {
      */
     private void runDoorbell() {
         long backoff = DOORBELL_MIN_BACKOFF_MS;
+        java.util.concurrent.ScheduledFuture<?> poll = null;
         try {
+            poll = doorbellWatch().scheduleWithFixedDelay(this::pollWhileDoorbellIsDown, POLL_MS, POLL_MS, TimeUnit.MILLISECONDS);
             while (active() && !streamUnsupported && !doorbellStopped) {
                 Doorbell outcome;
                 long openedAt = System.currentTimeMillis();
+                doorbellTakenOver = false;
                 try {
                     outcome = openDoorbellStream();
                 } catch (InterruptedException ie) {
@@ -2466,6 +2512,9 @@ public class MobileRelayClientService {
                     log.debug("手机同步：门铃流断开（{}），稍后重连", e.getClass().getSimpleName());
                 }
                 if (outcome == Doorbell.UNSUPPORTED || doorbellStopped || !active()) return;
+                doorbellTakenOver = outcome == Doorbell.SUPERSEDED;
+                // 刚断开就去取一次：重连前的空档里云端照样算这台电脑在线，手机的请求也不用等
+                if (outcome == Doorbell.CONNECTED) pollWhileDoorbellIsDown();
                 backoff = nextDoorbellBackoff(backoff, outcome, System.currentTimeMillis() - openedAt);
                 try {
                     if (doorbellWake.tryAcquire(backoff, TimeUnit.MILLISECONDS)) {
@@ -2478,7 +2527,43 @@ public class MobileRelayClientService {
                 }
             }
         } finally {
+            if (poll != null) poll.cancel(false);
             doorbellRunning.set(false);
+        }
+    }
+
+    /**
+     * 门铃不通时隔 {@link #POLL_MS} 主动取一次件（dev-board#1918）：公司代理把门铃流攒住，或一到时间就切断它时，
+     * 手机的请求照样在期限内送到；一有动静就停。请求带 {@code polling=1}，云端据此把这台电脑算在线。
+     */
+    private void pollWhileDoorbellIsDown() {
+        DoorbellSilence heard = doorbellHeard;
+        if (doorbellTakenOver || heard != null && heard.ms() < DOORBELL_QUIET_MS) {
+            pollDelay = 0;
+            pollNotBefore = System.nanoTime();
+            pollCount.set(0);
+            return;
+        }
+        if (doorbellStopped || System.nanoTime() - pollNotBefore < 0 || !pollRunning.compareAndSet(false, true)) return;
+        try {
+            nudgeExecutor().submit(() -> {
+                try {
+                    boolean relay = assignmentRelayEnabled && desktopAssignmentRelayHandler != null && !assignmentRelayUnsupported;
+                    boolean reached = !relay || collectAssignmentRelayRequests(true);
+                    if (!relay) {
+                        reached = collectReferenceRequests(true);
+                    } else if (reached && pollCount.getAndIncrement() % POLL_REF_EVERY == 0) {
+                        // 读项目文件可能很久，不能挡住下一次取件
+                        dispatchNudge("ref", () -> collectReferenceRequests(true));
+                    }
+                    pollDelay = reached ? 0 : Math.min(Math.max(pollDelay, POLL_MS) * 2, POLL_MAX_MS);
+                    pollNotBefore = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(pollDelay);
+                } finally {
+                    pollRunning.set(false);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            pollRunning.set(false); // 关停中
         }
     }
 
@@ -2527,6 +2612,8 @@ public class MobileRelayClientService {
                         URI.create(tokenBaseUrl(token) + "/api/mobile/desktop/stream?deviceId=" + deviceId()))
                 .header("X-Session-Id", token)
                 .header("Accept", "text/event-stream")
+                // 连上就让手机看得到是哪台电脑，不等目录推送；头里放不了中文，编码后再带
+                .header("X-Device-Name", java.net.URLEncoder.encode(deviceName(), StandardCharsets.UTF_8))
                 .GET().build();
         CompletableFuture<HttpResponse<java.util.stream.Stream<String>>> pending =
                 http.sendAsync(req, HttpResponse.BodyHandlers.ofLines());
@@ -2558,6 +2645,7 @@ public class MobileRelayClientService {
         } finally {
             watch.cancel(false);
             doorbellAbort = null;
+            doorbellHeard = null;
         }
     }
 
@@ -2596,6 +2684,10 @@ public class MobileRelayClientService {
                     event = line.substring("event:".length()).trim();
                     if ("ready".equals(event)) {
                         ready = true;
+                        doorbellHeard = silence;
+                        // 没连上那会儿来的请求没有门铃可按，补取一次
+                        if (assignmentRelayEnabled) dispatchNudge("assignment", this::pollAssignmentRelayRequests);
+                        dispatchNudge("ref", this::pollReferenceRequests);
                         log.info("手机同步：桌面端常连已建立");
                     } else if ("superseded".equals(event)) {
                         log.info("手机同步：桌面端常连被同设备的新连接顶替");
@@ -2608,6 +2700,9 @@ public class MobileRelayClientService {
                     event = null;
                 }
             }
+        } catch (java.io.UncheckedIOException e) {
+            // 代理到点硬切断：连上过就不算故障，否则活满一分钟的连接也会把重连间隔翻到上限（dev-board#1918）
+            if (!ready) throw e;
         }
         return ready ? Doorbell.CONNECTED : Doorbell.FAILED;
     }
@@ -2711,21 +2806,24 @@ public class MobileRelayClientService {
      * 逐条处理，单条失败不影响其余；结果必须回传，否则云端那一侧要白等 60 秒。
      */
     void pollReferenceRequests() {
-        if (!active()) return;
-        if (refUnsupported) return;
+        collectReferenceRequests(false);
+    }
+
+    /** @param polling 门铃不通时的主动取件；返回云端有没有正常答复 */
+    private boolean collectReferenceRequests(boolean polling) {
+        if (!active() || refUnsupported) return true;
         try {
             HttpResponse<String> resp = authed("GET",
-                    "/api/mobile/ref/requests?deviceId=" + deviceId(), null);
-            if (resp == null) return;
+                    "/api/mobile/ref/requests?deviceId=" + deviceId() + (polling ? "&polling=1" : ""), null);
+            if (resp == null) return false;
             if (resp.statusCode() == 404) {
                 refUnsupported = true;
                 log.info("手机同步：服务器未开通参考读取（/ref/requests 404），"
                         + "本次运行不再轮询（服务器升级后重启桌面端恢复）");
-                return;
+                return true;
             }
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) return;
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) return false;
             JsonNode requests = mapper.readTree(resp.body()).path("requests");
-            if (!requests.isArray() || requests.isEmpty()) return;
             for (JsonNode request : requests) {
                 try {
                     handleReferenceRequest(request);
@@ -2734,8 +2832,10 @@ public class MobileRelayClientService {
                             request.path("id").asText(""), e);
                 }
             }
+            return true;
         } catch (Exception e) {
             log.warn("手机同步：参考请求轮询异常（下轮重试）", e);
+            return false;
         }
     }
 
@@ -2799,41 +2899,50 @@ public class MobileRelayClientService {
 
     /** 手机「待你决定」实时中转取件（dev-board#2509 Slice 3 / Item 419）：默认开启，设 mobile.relay.assignments-enabled=false 可彻底关闭。 */
     void pollAssignmentRelayRequests() {
-        if (!assignmentRelayEnabled || desktopAssignmentRelayHandler == null || !active()) return;
-        if (assignmentRelayUnsupported) return;
+        collectAssignmentRelayRequests(false);
+    }
+
+    /** @param polling 门铃不通时的主动取件；返回云端有没有正常答复 */
+    private boolean collectAssignmentRelayRequests(boolean polling) {
+        if (!assignmentRelayEnabled || desktopAssignmentRelayHandler == null || !active()) return true;
+        if (assignmentRelayUnsupported) return true;
         try {
             // 远程访问（dev-board#1918）：没打开时云端当场回绝，不把请求发过来
             String workbench = desktopAssignmentRelayHandler.workbenchCapability();
+            // 从发请求之前起算，路上耽搁的也算；同一批里排在后面的，等前面几条的时间也算
+            RelayDeadline asked = RelayDeadline.startingNow(wallClock, monoClock, wakes::get);
             HttpResponse<String> resp = authed("GET",
                     "/api/mobile/assignments/relay/requests?deviceId=" + deviceId()
                             + (workbench == null ? "" : "&workbench=" + workbench)
                             // 助理动作（dev-board#2588）：mobile.relay.assistants-enabled=false 时云端不会把它们发过来
                             + "&assistants=" + (desktopAssignmentRelayHandler.assistantsEnabled()
-                            ? MobileAssignmentRelayStore.ON : MobileAssignmentRelayStore.OFF), null);
-            if (resp == null) return;
+                            ? MobileAssignmentRelayStore.ON : MobileAssignmentRelayStore.OFF)
+                            + (polling ? "&polling=1" : ""), null);
+            if (resp == null) return false;
             if (resp.statusCode() == 404) {
                 assignmentRelayUnsupported = true;
                 log.info("手机同步：服务器未开通交办实时中转（/assignments/relay/requests 404），本次运行不再轮询");
-                return;
+                return true;
             }
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) return;
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) return false;
             JsonNode requests = mapper.readTree(resp.body()).path("requests");
-            if (!requests.isArray() || requests.isEmpty()) return;
             for (JsonNode request : requests) {
                 try {
-                    handleAssignmentRelayRequest(request);
+                    handleAssignmentRelayRequest(request, asked);
                 } catch (Exception e) {
                     log.warn("手机同步：交办中转请求 {} 处理失败（不影响其余）type={}",
                             request.path("id").asText(""), e.getClass().getSimpleName());
                 }
             }
+            return true;
         } catch (Exception e) {
             // 只记类型：解析出错时异常里带着请求正文的片段
             log.warn("手机同步：交办中转轮询异常（下轮重试）type={}", e.getClass().getSimpleName());
+            return false;
         }
     }
 
-    private void handleAssignmentRelayRequest(JsonNode request) throws IOException {
+    private void handleAssignmentRelayRequest(JsonNode request, RelayDeadline asked) throws IOException {
         String id = request.path("id").asText("");
         String action = request.path("action").asText("");
         if (!REF_REQUEST_ID.matcher(id).matches()) {
@@ -2847,9 +2956,16 @@ public class MobileRelayClientService {
             payload.put("params", mapper.convertValue(request.get("params"),
                     new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}));
         }
+        // 旧版本云端不发 remainingMs：按它最多等的 30 秒，从取件起算。发了却不是整数的，说不准，不执行
+        JsonNode remaining = request.path("remainingMs");
+        RelayDeadline deadline = remaining.isMissingNode() ? asked
+                : asked.allowing(remaining.isIntegralNumber() ? remaining.asLong() : 0);
         Map<String, Object> result;
         try {
-            result = desktopAssignmentRelayHandler.handle(payload);
+            result = desktopAssignmentRelayHandler.handle(payload, deadline);
+            if (MobileAssistantRelayException.COMMAND_EXPIRED.equals(result.get("code"))) {
+                log.warn("手机同步：手机指令 {} 已过期，没有执行 action={}", id, action.matches("[A-Z_]{1,40}") ? action : "?");
+            }
         } catch (RuntimeException e) {
             log.warn("手机同步：交办中转请求 {} 处理异常 type={}", id, e.getClass().getSimpleName());
             result = Map.of("ok", false, "error", "桌面端处理失败，可稍后重试。");
@@ -2877,11 +2993,13 @@ public class MobileRelayClientService {
                 invalidateToken();
                 token = currentToken();
                 if (token == null) return resp;
-                return send(method, path, jsonBody, token);
+                resp = send(method, path, jsonBody, token);
             }
+            networkBlock = CompanyNetworkBlock.of(resp.statusCode());
             return resp;
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            else networkBlock = CompanyNetworkBlock.of(e);
             log.warn("手机同步：出站失败 {} {}", method, path, e);
             return null;
         }
@@ -2942,7 +3060,7 @@ public class MobileRelayClientService {
         try {
             return call.call();
         } catch (IOException e) {
-            if (!droppedByPeer(e)) throw e;
+            if (!droppedByPeer(e) || CompanyNetworkBlock.of(e) != null) throw e;
             log.debug("手机同步：连接被对端断开，立即重试一次: {}", e.toString());
             return call.call();
         }
@@ -2966,6 +3084,18 @@ public class MobileRelayClientService {
         var snapshot=cloudEpoch.get();
         if(snapshot!=null && Objects.equals(token,snapshot.token())) builder.header("X-Cloud-Epoch",Long.toString(snapshot.epoch()));
         return builder;
+    }
+
+    /** 本产品自己的服务器：账户官网与手机中转。「检查连接」逐个去连，也是要请网管放行的全部地址；没登录也有。 */
+    public List<String> serverAddresses() {
+        String site = accountService.connectionSnapshot().baseUrl();
+        return java.util.stream.Stream.of(relayBaseUrl(site), site).distinct().toList();
+    }
+
+    /** 要请网管放行的那个地址。 */
+    private String relayHost() {
+        String host = URI.create(relayBaseUrl(accountService.connectionSnapshot().baseUrl())).getHost();
+        return host == null ? "" : host;
     }
 
     private String relayBaseUrl(String accountBaseUrl) {
@@ -3022,6 +3152,11 @@ public class MobileRelayClientService {
                     .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body), StandardCharsets.UTF_8))
                     .build();
             HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            networkBlock = CompanyNetworkBlock.of(resp.statusCode());
+            if (networkBlock != null) {
+                log.warn("手机同步：桥接失败，代理要密码");
+                return null;
+            }
             JsonNode json = mapper.readTree(resp.body());
             if (resp.statusCode() >= 200 && resp.statusCode() < 300 && json.path("code").asInt(-1) == 0) {
                 synchronized (accountService) {
@@ -3037,6 +3172,7 @@ public class MobileRelayClientService {
             log.warn("手机同步：桥接失败 {}", LogSafe.upstream(resp.statusCode(), resp.body(), null));
             return null;
         } catch (Exception e) {
+            networkBlock = CompanyNetworkBlock.of(e);
             log.warn("手机同步：桥接异常", e);
             return null;
         }
@@ -3050,7 +3186,7 @@ public class MobileRelayClientService {
         }
     }
 
-    private String deviceName() {
+    String deviceName() {
         String host = System.getenv().getOrDefault("HOSTNAME", "");
         if (host.isBlank()) {
             try {

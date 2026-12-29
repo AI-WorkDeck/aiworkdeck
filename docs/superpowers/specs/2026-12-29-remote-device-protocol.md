@@ -90,6 +90,8 @@
 
 重试要重新取 `ts` 和 `nonce` 并重新签。写操作重试时，`body` 里带业务自己的 `requestId`，由业务认出同一件事。时钟不自动校正：收到 `REQUEST_EXPIRED` 就显示 `message`，请用户校准时间。
 
+除此之外，每条请求从云端收下起只有 30 秒有效。云端把剩余时长（`remainingMs`）交给电脑，电脑取走后睡着、停住或网络耽搁超过这个时长，就不执行。这一项不在签名里：中转方改大也不会超过从电脑取件起的 30 秒，再往前由 `ts` 的 120 秒兜底。各端看到的是 `desktopStatus=TIMEOUT`，写操作要先查结果再决定重发。
+
 `WB_HELLO`（body `{}`）→ `{allowed:true}`，用来判断这台设备是否已允许。
 
 读取用的动作（只读；字段见 `mobile-v1.yaml` 的 `RemoteWorkbenchData`）：

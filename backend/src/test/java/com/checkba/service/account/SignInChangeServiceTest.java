@@ -303,7 +303,7 @@ class SignInChangeServiceTest {
         assertNull(tokens.resolve(phone));
         assertNull(tokens.resolve(older));
         assertTrue(sessions.findByTokenHash("own").isEmpty());
-        verify(accounts).deleteKeysConnectionsAndActivity(OWNER); // what it deletes: AccountClosureTest
+        verify(accounts).deleteClosedOnWebsite(OWNER); // what it deletes: AccountClosureTest
         verifyNoMoreInteractions(accounts);
         assertTrue(pushDevices.findAll().stream().noneMatch(d -> d.getUserId() == OWNER));
         assertNotNull(tokens.resolve(stranger));

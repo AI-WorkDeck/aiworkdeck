@@ -36,6 +36,31 @@
       · {{ $t('clientAgent.billingNote') }}
     </p>
 
+    <p v-if="remote && remote.exists && remote.noBalanceAt" class="ca-notice is-warning" role="status">
+      {{ noBalanceText }}
+    </p>
+    <p v-if="limitState === 'unsupported'" class="ca-notice is-warning" role="status">{{ $t('clientAgent.limit.unsupported') }}</p>
+    <p v-else-if="limitState === 'before'" class="ca-meta">{{ $t('clientAgent.limit.before', { amount: money(remote.limit.monthlyCents) }) }}</p>
+    <div v-else-if="limitState === 'on'" class="ca-card ca-limit">
+      <h3 class="ca-h3">{{ $t('clientAgent.limit.title') }}</h3>
+      <div class="ca-row ca-limit-form">
+        <component :is="'label'" for="ca-limit">{{ $t('clientAgent.limit.label') }}</component>
+        <bdi>{{ remote.limit.currency === 'CNY' ? '¥' : '$' }}</bdi>
+        <component :is="'input'" id="ca-limit" class="ca-input ca-limit-input" type="text" inputmode="decimal" dir="ltr" maxlength="9" :value="limitDraft" @input="limitDraft = $event.target.value" @keydown.enter="limitDraft !== savedLimit && saveLimit()" />
+        <component :is="'button'" type="button" class="ca-btn" :disabled="busy || limitDraft === savedLimit" @click="saveLimit">{{ $t('clientAgent.limit.save') }}</component>
+      </div>
+      <p class="ca-hint">{{ $t('clientAgent.limit.total', { count: remote.limit.clients, amount: money(remote.limit.monthlyCents * remote.limit.clients) }) }}</p>
+      <ul v-if="remote.limit.spent.length" class="ca-spent" :aria-label="$t('clientAgent.limit.thisMonth')">
+        <li v-for="(row, i) in remote.limit.spent" :key="i">
+          {{ $t('clientAgent.limit.spent', { name: row.clientName || $t('clientAgent.todo.unknownClient'), amount: money(row.cents) }) }}
+          <span v-if="row.heldCents" class="ca-meta">{{ $t('clientAgent.limit.held', { amount: money(row.heldCents) }) }}</span>
+          <span v-if="row.level" class="ca-chip is-open">{{ $t('clientAgent.limit.' + (row.level >= 100 ? 'reached' : row.level >= 90 ? 'short' : 'near')) }}</span>
+        </li>
+      </ul>
+      <p v-else class="ca-hint">{{ $t('clientAgent.limit.none') }}</p>
+      <p class="ca-hint">{{ $t('clientAgent.limit.hint') }}</p>
+    </div>
+
     <div class="ca-body">
       <div class="ca-col ca-interview">
         <nav class="ca-steps" :aria-label="$t('clientAgent.stepOf', { n: step + 1, total: steps.length })">
@@ -106,7 +131,7 @@
               <strong>{{ item.clientName || $t('clientAgent.todo.unknownClient') }}</strong>
               <time :datetime="item.createdAt">{{ formatTime(item.createdAt) }}</time>
               <span class="ca-chip" :class="item.status === 'DONE' ? 'is-done' : 'is-open'">{{ item.status === 'DONE' ? $t('clientAgent.todo.done') : $t('clientAgent.todo.open') }}</span>
-              <span class="ca-reason">{{ reasonText(item.reason) }}</span>
+              <span class="ca-reason">{{ reasonText(item.reasonCode || item.reason) }}</span>
             </div>
             <p class="ca-todo-q">{{ item.question }}</p>
             <p v-if="item.reply" class="ca-hint">{{ $t('clientAgent.todo.yourReply', { text: item.reply }) }}</p>
@@ -161,11 +186,13 @@
 import { personalName } from '@/utils/editorAuthor.js'
 import {
   clientAgentFolders, clientAgentProject, saveClientAgentDraft, testClientAgent, publishClientAgent,
-  setClientAgentStatus, deleteClientAgent, clientAgentEscalations, resolveClientAgentEscalation,
+  setClientAgentStatus, setClientAgentLimit, deleteClientAgent, clientAgentEscalations, resolveClientAgentEscalation,
 } from '@/services/clientAgent.js'
 import { reconnectOfficialCloud } from '@/services/api.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
+import { formatMoney } from '@/utils/assignmentFormat.js'
 import { errorText } from '@/utils/errorToast.js'
+import { topUpClosed } from '@/utils/siteLinks.js'
 import { requireCloudConsent } from '@/services/cloudAiConsent.js'
 import CloudAiConsentCard from '@/components/account/CloudAiConsentCard.vue'
 
@@ -181,15 +208,29 @@ export default {
   data: () => ({
     steps: STEPS, step: 0, def: EMPTY(), loaded: false, loadError: '', linked: false, remote: null, remoteError: '',
     folders: [], foldersLoading: false, foldersError: '', vaultName: '', busy: false, publishing: false, reconnecting: false,
-    testTurns: [], testDraft: '', testing: false, todos: [], replies: {}, savedJson: '', todoTimer: null, consentNeeded: false,
+    testTurns: [], testDraft: '', testing: false, todos: [], replies: {}, savedJson: '', todoTimer: null, consentNeeded: false, limitDraft: '',
   }),
   computed: {
+    // 站点不卖充值时换第二套说法：请联系运营方（与 TopUp.java 同一条规则）
+    noBalanceText() {
+      const closed = topUpClosed()
+      if (this.remote.publishedByMe) return this.$t(closed ? 'clientAgent.noBalanceNoTopUp' : 'clientAgent.noBalance')
+      const name = personalName(this.remote.publishedBy) || this.$t('account.defaultUserName')
+      return this.$t(closed ? 'clientAgent.noBalanceOtherNoTopUp' : 'clientAgent.noBalanceOther', { name })
+    },
     statusKey() { return this.remote && this.remote.exists ? this.remote.status : 'draft' },
     canPublish() { return this.linked && !this.remoteError && this.def.folders.length > 0 },
+    // An older case library sends no limit at all: say that nothing holds the cost back yet (dev-board#3010).
+    limitState() {
+      if (!this.remote) return ''
+      if (this.remote.limit) return this.remote.exists ? 'on' : 'before'
+      return this.remote.exists ? 'unsupported' : ''
+    },
+    savedLimit() { return this.remote && this.remote.limit ? String(this.remote.limit.monthlyCents / 100) : '' },
     openCount() { return this.todos.filter(t => t.status !== 'DONE').length },
     displayName() { return this.def.name || this.$t('clientAgent.portal.tab') },
   },
-  watch: { projectId() { this.load() } },
+  watch: { projectId() { this.load() }, savedLimit: { immediate: true, handler(value) { this.limitDraft = value } } },
   mounted() {
     this.load()
     this.agreed({ opening: true })
@@ -289,6 +330,20 @@ export default {
       try { this.remote = await setClientAgentStatus(this.projectId, this.remote.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE') }
       catch (e) { this.toastError(e) } finally { this.busy = false }
     },
+    money(cents) { return formatMoney(cents, this.remote.limit.currency) },
+    async saveLimit() {
+      if (this.busy) return
+      const text = this.limitDraft.trim().replace(',', '.')
+      const cents = /^\d+(\.\d{1,2})?$/.test(text) ? Math.round(Number(text) * 100) : -1
+      const max = this.remote.limit.maxCents
+      if (cents < 0 || cents > max) { uni.showToast({ title: this.$t('clientAgent.limit.invalid', { max: max / 100 }), icon: 'none' }); return }
+      this.busy = true
+      try {
+        this.remote = await setClientAgentLimit(this.projectId, cents)
+        this.limitDraft = this.savedLimit
+        uni.showToast({ title: this.$t('clientAgent.limit.saved'), icon: 'none' })
+      } catch (e) { this.toastError(e) } finally { this.busy = false }
+    },
     remove() {
       uni.showModal({
         title: this.$t('clientAgent.remove'), content: this.$t('clientAgent.removeConfirm'),
@@ -344,6 +399,9 @@ export default {
 .ca-q { margin: var(--awd-space-2) 0 0; font-weight: 600; }
 .ca-input { width: 100%; box-sizing: border-box; padding: var(--awd-space-2) var(--awd-space-3); font: inherit; color: var(--awd-text); background: var(--awd-surface); border: 1px solid var(--awd-border); border-radius: var(--awd-radius-sm); resize: vertical; }
 .ca-card-actions { display: flex; gap: var(--awd-space-2); justify-content: flex-end; flex-wrap: wrap; margin-top: var(--awd-space-2); }
+.ca-limit-form { flex-wrap: wrap; }
+.ca-limit-input { width: 8em; }
+.ca-spent { list-style: none; margin: 0; padding: 0; line-height: 1.6; overflow-wrap: anywhere; }
 .ca-folders { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow-y: auto; border: 1px solid var(--awd-border-subtle); border-radius: var(--awd-radius-sm); }
 .ca-folder { display: flex; gap: var(--awd-space-2); align-items: center; padding: var(--awd-space-1) var(--awd-space-2); cursor: pointer; }
 .ca-folder-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }

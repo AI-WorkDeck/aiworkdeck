@@ -760,6 +760,8 @@ cloud:
 
 mobile:
   relay:
+    # 手机与网页远程使用工作台（dev-board#1918）。默认关；远程发起的一轮只读，见 RemoteTurnPolicy。
+    workbench-enabled: ${MOBILE_RELAY_WORKBENCH_ENABLED:false}
     oss:
       enabled: ${MOBILE_RELAY_OSS_ENABLED:false}
       endpoint: ${MOBILE_RELAY_OSS_ENDPOINT:}

@@ -10,6 +10,7 @@
       <AwdSwitch :checked="info.enabled" :aria-label="$t('remoteAccess.toggle')" :disabled="busy" @change="onToggle" />
     </SettingsRow>
     <text class="ra-note">{{ $t('remoteAccess.signOutNote') }}</text>
+    <view class="ra-block"><ConnectionCheck /></view>
     <view v-if="info.enabled" class="ra-block">
       <view class="ra-item">
         <view class="ra-main" role="status">
@@ -49,6 +50,7 @@
 <script>
 import { getRemoteAccess, setRemoteAccessEnabled, startAddingRemoteDevice, decideRemoteDevice, revokeRemoteDevice } from '@/services/api.js'
 import AwdSwitch from '@/components/AwdSwitch.vue'
+import ConnectionCheck from '@/components/settings/ConnectionCheck.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import SettingsRow from '@/components/settings/SettingsRow.vue'
 import { formatDateTime } from '@/utils/projectHomeFormat.js'
@@ -59,7 +61,7 @@ const REFRESH_MS = 3000
 
 export default {
   name: 'RemoteAccessSetting',
-  components: { AwdSwitch, SettingsSection, SettingsRow },
+  components: { AwdSwitch, ConnectionCheck, SettingsSection, SettingsRow },
   data() {
     return { info: null, busy: false }
   },

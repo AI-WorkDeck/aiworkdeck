@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
  */
 @EnabledIf("pgBinAvailable")
 @DisplayName("ProjectTaskService on real PostgreSQL (#1388)")
-class ProjectTaskServicePostgresTest extends ProjectTaskServiceTest {
+public class ProjectTaskServicePostgresTest extends ProjectTaskServiceTest {
 
     private static Path pgBin;
     private static int port;
@@ -86,7 +86,7 @@ class ProjectTaskServicePostgresTest extends ProjectTaskServiceTest {
     }
 
     @DynamicPropertySource
-    static void postgres(DynamicPropertyRegistry registry) throws Exception {
+    public static void postgres(DynamicPropertyRegistry registry) throws Exception {
         startCluster();
         registry.add("spring.datasource.url", () -> "jdbc:postgresql://127.0.0.1:" + port + "/awd");
         registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");

@@ -76,8 +76,9 @@ public class EvidenceTools implements AgentToolComponent {
         if (ProjectContextHolder.getConversationId() != null) {
             accessContext.put("conversationId", ProjectContextHolder.getConversationId());
         }
+        boolean remote = com.checkba.service.mobile.RemoteTurnPolicy.inRemoteCall();
         EvidenceQuery evidenceQuery = new EvidenceQuery(
-                String.valueOf(projectId), query, null, List.of(), accessContext, limit);
+                String.valueOf(projectId), query, null, List.of(), accessContext, limit, remote);
 
         StringBuilder sb = new StringBuilder();
         int total = 0;
@@ -85,7 +86,12 @@ public class EvidenceTools implements AgentToolComponent {
         // 见下方 total==0 分支
         List<String> failedSources = new java.util.ArrayList<>();
         int sourceCount = 0;
+        int desktopOnly = 0;
         for (EvidenceRetriever retriever : evidenceRetrieverRegistry.all()) {
+            if (remote && !retriever.allowedInRemoteTurn()) {
+                desktopOnly++;
+                continue;
+            }
             sourceCount++;
             List<EvidenceItem> items;
             try {
@@ -115,6 +121,9 @@ public class EvidenceTools implements AgentToolComponent {
             }
         }
 
+        // 跳过的来源要说出来：没查过不等于没有
+        String skippedNote = desktopOnly == 0 ? ""
+                : "（另有 " + desktopOnly + " 个来源要在电脑上才能查，这次没有查：对话是从手机或网页发来的。请如实告诉用户，不要重试。）\n";
         if (total == 0) {
             // 一条都没查到、而且所有来源都失败了：这**不是**「查无此据」，是「根本没查成」。
             // 契约红线（docs/EVIDENCE_CONTRACT.md「缺证据≠矛盾」）针对的是真的没有证据；
@@ -123,18 +132,18 @@ public class EvidenceTools implements AgentToolComponent {
             if (!failedSources.isEmpty() && failedSources.size() == sourceCount) {
                 return "错误：证据检索未能完成——" + failedSources.size() + " 个来源全部失败（"
                         + String.join(", ", failedSources) + "）。"
-                        + "**这不代表查无此据**，不要据此断言缺少依据；请如实告知用户检索暂不可用，或稍后重试。";
+                        + "**这不代表查无此据**，不要据此断言缺少依据；请如实告知用户检索暂不可用，或稍后重试。" + skippedNote;
             }
             String partial = failedSources.isEmpty() ? ""
                     : "（注意：" + failedSources.size() + " 个来源检索失败："
                             + String.join(", ", failedSources) + "，结果可能不完整）";
             return "未检索到相关证据。" + partial
-                    + "注意：查无此据不等于结论矛盾——请如实向用户说明缺少依据，不要将缺失改写为反证。";
+                    + "注意：查无此据不等于结论矛盾——请如实向用户说明缺少依据，不要将缺失改写为反证。" + skippedNote;
         }
         String partialNote = failedSources.isEmpty() ? ""
                 : "（注意：" + failedSources.size() + " 个来源检索失败：" + String.join(", ", failedSources)
                         + "，以下结果可能不完整）\n";
-        return "检索到 " + total + " 条证据（引用时请带证据ID）:\n\n" + partialNote + sb;
+        return "检索到 " + total + " 条证据（引用时请带证据ID）:\n\n" + partialNote + skippedNote + sb;
     }
 
     @ToolMeta(displayName = "勾稽核查", category = "document", access = ToolMeta.Access.WRITE)
