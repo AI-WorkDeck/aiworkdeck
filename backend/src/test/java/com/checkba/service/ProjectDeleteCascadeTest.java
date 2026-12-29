@@ -80,6 +80,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ProjectDeleteCascadeTest {
 
     @Autowired private ProjectService projectService;
+    @Autowired private ProjectCleanupService cleanups;
+    @Autowired private com.checkba.repository.ProjectCleanupRepository cleanupRecords;
     @Autowired private SystemSettingService systemSettings;
     @Autowired private com.checkba.service.mobile.MobileDirectoryPurgeMarkers directoryPurgeMarkers;
     @Autowired private ProjectRepository projectRepository;
@@ -454,7 +456,7 @@ class ProjectDeleteCascadeTest {
     }
 
     @Test
-    void objectDeletionFailureKeepsProjectRowAndNeverFollowsExternalLink() throws IOException {
+    void objectDeletionFailureIsRetriedAndNeverFollowsExternalLink() throws IOException {
         Long projectId = seedProject();
         Path objectRoot = projectRepoService.objects().projectRoot(projectId);
         Path outside = Files.createTempDirectory("awd-delete-protected-");
@@ -465,15 +467,23 @@ class ProjectDeleteCascadeTest {
             catch (UnsupportedOperationException | IOException e) {
                 org.junit.jupiter.api.Assumptions.assumeTrue(false, "Symbolic links unavailable");
             }
-            org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
-                    () -> projectService.deleteProject(projectId));
-            assertTrue(projectRepository.existsById(projectId));
-            org.junit.jupiter.api.Assertions.assertEquals("do not delete", Files.readString(outside.resolve("keep.txt")));
+            projectService.deleteProject(projectId);
+
+            assertFalse(projectRepository.existsById(projectId));
+            assertTrue(cleanupRecords.existsById(projectId), "没删成的要记着再删");
+            assertTrue(Files.exists(objectRoot, java.nio.file.LinkOption.NOFOLLOW_LINKS));
+            assertEquals("do not delete", Files.readString(outside.resolve("keep.txt")));
+
+            Files.delete(objectRoot);
+            Files.createDirectories(objectRoot);
+            Files.writeString(objectRoot.resolve("left"), "left over");
+            cleanups.sweep();
+            assertFalse(Files.exists(objectRoot), "修好之后下一次清扫要删掉它");
+            assertEquals("do not delete", Files.readString(outside.resolve("keep.txt")));
         } finally {
-            Files.deleteIfExists(objectRoot);
+            ProjectCleanupService.deleteTree(objectRoot);
             Files.deleteIfExists(outside.resolve("keep.txt"));
             Files.deleteIfExists(outside);
-            projectService.deleteProject(projectId);
         }
     }
 

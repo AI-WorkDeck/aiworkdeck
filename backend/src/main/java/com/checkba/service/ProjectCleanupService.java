@@ -193,7 +193,7 @@ public class ProjectCleanupService {
             throw new IllegalStateException(e);
         }
         row.setCreatedAt(LocalDateTime.now());
-        entityManager.persist(row);
+        entityManager.merge(row);
         inDeletion.put(id, left);
     }
 

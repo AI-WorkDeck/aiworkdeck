@@ -59,12 +59,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 删案卷：库外的内容（目录、设置、向量、内存缓存）一样不留，删除同时进来的写入不留孤儿、不把目录建回来，
  * 中途出错什么都不丢，没删成的记着再删（dev-board#3020）。
  */
-@SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:project-delete-cleanup;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1",
-        "storage.local.root-path=target/test-storage-delete-cleanup"
-})
+@SpringBootTest(properties =
+        "spring.datasource.url=jdbc:h2:mem:project-delete-cleanup;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1")
 @ActiveProfiles("desktop")
 class ProjectDeleteCleanupTest {
+    /** 案卷编号每次从头数，存储目录不能和上一次运行、也不能和同时在跑的 PostgreSQL 那一遍共用。 */
+    @org.springframework.test.context.DynamicPropertySource
+    static void ownStorage(org.springframework.test.context.DynamicPropertyRegistry registry) throws Exception {
+        Path root = Files.createDirectories(Path.of("target")).toAbsolutePath();
+        Path own = Files.createTempDirectory(root, "delete-cleanup-");
+        registry.add("storage.local.root-path", own::toString);
+    }
+
+    /** 每分钟的清扫和自动任务由用例自己叫，不让它们插进来。 */
+    @org.springframework.test.context.bean.override.mockito.MockitoBean(name = "taskScheduler") org.springframework.scheduling.TaskScheduler clock;
+
     @Autowired ProjectService projectService;
     @Autowired ProjectCleanupService cleanups;
     @Autowired ProjectFileService fileService;
