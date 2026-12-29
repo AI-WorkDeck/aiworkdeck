@@ -107,6 +107,8 @@ export default {
     "savedPendingAck": "Enregistré · confirmation en cours",
     "error_project": "Le projet cible est indisponible. L'original reste dans le stockage cloud. Vérifiez l'ID du projet.",
     "error_connection": "Échec de la connexion. Nouvelle tentative automatique.",
+    "error_proxyPassword": "Connexion impossible : le proxy du réseau de l’entreprise demande un mot de passe, ce qui n’est pas encore pris en charge. Demandez à votre service informatique d’autoriser {host} sans mot de passe, ou utilisez un autre réseau.",
+    "error_inspected": "Connexion impossible : le réseau de l’entreprise inspecte les connexions chiffrées. Demandez à votre service informatique d’ajouter une exception pour {host}, ou utilisez un autre réseau.",
     "error_download": "Échec du téléchargement. L'original reste dans le stockage cloud. Nouvelle tentative.",
     "error_save": "Impossible d'enregistrer. Vérifiez l'espace disque local et le répertoire du projet, puis réessayez.",
     "needsAttention": "Nécessite votre attention",
