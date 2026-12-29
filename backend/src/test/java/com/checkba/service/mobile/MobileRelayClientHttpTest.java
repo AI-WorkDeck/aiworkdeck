@@ -1331,7 +1331,7 @@ class MobileRelayClientHttpTest {
     @DisplayName("document 类型：落「插件文档/<原名>」固定路径，temp save → 原子 move → 建/更库 → ACK 的顺序")
     void documentMirrorLandsWithAtomicOverwrite() {
         inboxJson = "[{\"id\":21,\"projectKey\":\"42\",\"clientMediaId\":\"" + MEDIA_ID + "\","
-                + "\"fileName\":\"股权转让协议.docx\",\"mediaType\":\"document\",\"fileSize\":9}]";
+                + "\"fileName\":\"股权转让协议.docx\",\"mediaType\":\"document\",\"fileSize\":10}]";
         when(storageService.exists("projects/42/插件文档/股权转让协议.docx")).thenReturn(false);
         when(storageService.load(anyString())).thenReturn(new ByteArrayResource("JPEG-BYTES".getBytes(StandardCharsets.UTF_8)));
         service().pollInbox();

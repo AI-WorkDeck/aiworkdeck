@@ -47,6 +47,7 @@ public class LocalFileStorageService implements StorageService {
 
     @Override
     public String save(String fileId, InputStream inputStream) throws StorageException {
+        refuseDeletedProject(fileId);
         Path filePath = resolveFilePath(fileId);
         requireMutable(fileId, filePath);
         
@@ -77,6 +78,7 @@ public class LocalFileStorageService implements StorageService {
                 Files.deleteIfExists(pending);
             }
             
+            undoIfProjectDeleted(fileId, filePath);
             log.info("文件保存成功: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath));
 
             // 返回存储 key 本身（调用方把返回值继续当 key 用：getSize/RAG/打标签。
@@ -114,6 +116,7 @@ public class LocalFileStorageService implements StorageService {
     /** 新建文档时物化模板文件；已存在则原样不动（幂等）。 */
     @Override
     public void createFromTemplate(String fileId) throws StorageException {
+        refuseDeletedProject(fileId);
         Path filePath = resolveFilePath(fileId);
         if (Files.exists(filePath)) {
             return;
@@ -140,6 +143,7 @@ public class LocalFileStorageService implements StorageService {
                 }
                 log.info("从随包模板创建新文件: fileId={}, template={}", LogSafe.chars(fileId), resource);
             }
+            undoIfProjectDeleted(fileId, filePath);
         } catch (IOException e) {
             log.error("创建文件失败: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath), e);
             throw new StorageException("创建文件失败: " + e.getMessage(), e);
@@ -186,6 +190,7 @@ public class LocalFileStorageService implements StorageService {
 
     @Override
     public void moveNew(String fromId, String toId) throws StorageException {
+        refuseDeletedProject(toId);
         rejectExternalStructureChange(fromId);
         rejectExternalStructureChange(toId);
         requireMutable(fromId, resolveFilePath(fromId));
@@ -195,6 +200,7 @@ public class LocalFileStorageService implements StorageService {
             Files.createDirectories(target.getParent());
             // 不用 ATOMIC_MOVE：该选项对已存在目标的行为由 provider 决定，可能覆盖。
             Files.move(resolveFilePath(fromId), target);
+            undoIfProjectDeleted(toId, target);
         } catch (IOException e) {
             throw new StorageException("Failed to publish new file", e);
         }
@@ -220,6 +226,7 @@ public class LocalFileStorageService implements StorageService {
     /** 原子 move（同卷）：覆盖式落盘的收尾步。ATOMIC_MOVE 不支持时退化为普通 REPLACE move。 */
     @Override
     public void move(String fromId, String toId) throws StorageException {
+        refuseDeletedProject(toId);
         rejectExternalStructureChange(fromId);
         rejectExternalStructureChange(toId);
         Path from = resolveFilePath(fromId);
@@ -233,6 +240,7 @@ public class LocalFileStorageService implements StorageService {
             } catch (java.nio.file.AtomicMoveNotSupportedException e) {
                 Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
             }
+            undoIfProjectDeleted(toId, to);
         } catch (IOException e) {
             log.error("文件移动失败: {} -> {}", LogSafe.chars(from), LogSafe.chars(to), e);
             throw new StorageException("文件移动失败: " + e.getMessage(), e);
@@ -247,6 +255,32 @@ public class LocalFileStorageService implements StorageService {
     private Path resolveFilePath(String fileId) {
         String relative = (fileId.contains("/") || fileId.contains("\\")) ? fileId : fileId + ".docx";
         return storageResolver.resolve(relative);
+    }
+
+    /** 案卷删掉以后，晚到的写入不能把它的目录建回来（dev-board#3020）。 */
+    private void refuseDeletedProject(String key) {
+        if (storageResolver.belongsToDeletedProject(key)) {
+            var gone = new com.checkba.exception.ProjectDeletedException();
+            throw new StorageException(gone.getMessage(), gone);
+        }
+    }
+
+    /**
+     * 写的过程中案卷被删：清目录的那一遍可能已经走过，自己把刚写的收走。
+     * 只动应用自己的 {@code projects/<编号>}；写进用户本机文件夹的留在原处。
+     */
+    private void undoIfProjectDeleted(String key, Path written) {
+        if (!storageResolver.belongsToDeletedProject(key)) return;
+        Path projects = storageResolver.globalRoot().resolve("projects").normalize();
+        if (written.startsWith(projects)) {
+            try {
+                Files.deleteIfExists(written);
+                for (Path dir = written.getParent(); dir != null && !dir.equals(projects); dir = dir.getParent()) Files.deleteIfExists(dir);
+            } catch (IOException e) {
+                log.debug("已删除案卷的目录还有别的内容，留给清扫: {}", e.toString());
+            }
+        }
+        refuseDeletedProject(key);
     }
 
     private void requireMutable(String key, Path path) {
@@ -289,6 +323,7 @@ public class LocalFileStorageService implements StorageService {
 
     @Override
     public String append(String fileId, InputStream inputStream) throws StorageException {
+        refuseDeletedProject(fileId);
         Path filePath = resolveFilePath(fileId);
         requireMutable(fileId, filePath);
 
@@ -312,6 +347,7 @@ public class LocalFileStorageService implements StorageService {
                 inputStream.transferTo(outputStream);
             }
 
+            undoIfProjectDeleted(fileId, filePath);
             log.debug("文件追加成功: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath));
 
             // 同 save()：原样返回存储 key

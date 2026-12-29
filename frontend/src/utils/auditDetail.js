@@ -7,7 +7,7 @@
 // Pure module: node --test runs it with a stub translator.
 
 // Internal ids: useful in the export, meaningless on screen.
-const HIDDEN = new Set(['actorAccountId', 'teamId', 'conversationId', 'deviceTokenId', 'removedUserId'])
+const HIDDEN = new Set(['actorAccountId', 'teamId', 'conversationId', 'deviceTokenId', 'removedUserId', 'fromCommitteeId', 'toCommitteeId'])
 
 function roleText(t, role) {
   const key = 'auditLog.detail.roleName.' + String(role)
@@ -26,6 +26,13 @@ export function auditDetailSentence(t, detail, formatDate = (v) => String(v)) {
   const d = { ...detail }
   const parts = []
   const take = (k) => { const v = d[k]; delete d[k]; return v }
+  if (d.reviewWithdrawn === true) {
+    parts.push(t('auditLog.detail.reviewWithdrawn', { from: take('fromReviewer') || '—' }))
+    take('toReviewer')
+  } else if (d.fromReviewer != null || d.toReviewer != null) {
+    parts.push(t('auditLog.detail.reviewerChanged', { from: take('fromReviewer') || '—', to: take('toReviewer') || '—' }))
+  }
+  take('reviewWithdrawn')
   if (d.fromRole != null && d.toRole != null) {
     parts.push(t('auditLog.detail.roleChanged', { from: roleText(t, take('fromRole')), to: roleText(t, take('toRole')) }))
   }

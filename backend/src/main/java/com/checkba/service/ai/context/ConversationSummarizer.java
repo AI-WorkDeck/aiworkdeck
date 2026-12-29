@@ -121,6 +121,15 @@ public class ConversationSummarizer {
      * 生成快速摘要（用于即时压缩）
      */
     public String generateQuickSummary(List<ChatMessage> messages) {
+        return quickSummary(messages, true);
+    }
+
+    /** The same without any model reading the messages (dev-board#3009). */
+    public String quickSummaryWithoutModel(List<ChatMessage> messages) {
+        return quickSummary(messages, false);
+    }
+
+    private String quickSummary(List<ChatMessage> messages, boolean askModel) {
         log.info("Generating quick summary for {} messages", messages.size());
         
         // 首先提取法律关键信息
@@ -138,6 +147,8 @@ public class ConversationSummarizer {
             }
         }
         
+        if (!askModel) return generateFallbackQuickSummary(messages, legalRefs, amounts, dates);
+
         // 构建简化内容用于摘要
         String content = formatMessagesCompact(messages);
         

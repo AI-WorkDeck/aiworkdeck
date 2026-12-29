@@ -1564,4 +1564,55 @@ class AgentOrchestratorFailoverFlowTest {
             assertFalse(AgentOrchestrator.mayHaveChanged(new ToolRegistry.ToolResult(output, null, true)), output);
         assertFalse(AgentOrchestrator.mayHaveChanged(new ToolRegistry.ToolResult("ok", null, false)), "没有这个工具");
     }
+
+    /** The mark is saved while this turn's history is being read, after the check made when the turn started. */
+    private java.util.concurrent.atomic.AtomicBoolean markDuringTheHistoryRead(String conversationId) {
+        var marked = new java.util.concurrent.atomic.AtomicBoolean();
+        when(messages.localOnly(conversationId)).thenAnswer(i -> marked.get());
+        ContextAssemblerService assembler = (ContextAssemblerService) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "contextAssemblerService");
+        when(assembler.assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(i -> {
+            marked.set(true);
+            return new ArrayList<ChatMessage>(List.of(SystemMessage.from("system"), AiMessage.from("SYNTHETIC-NOTE-3009"), UserMessage.from("继续")));
+        });
+        return marked;
+    }
+
+    @Test
+    @DisplayName("dev-board#3009: the last turn saves an answer from closed notes while this one reads the chat: no cloud model is asked, the backup included")
+    void historyMarkedWhileItIsReadReachesNoCloudModel() {
+        var marked = markDuringTheHistoryRead("conv-late-mark");
+        var check = mock(LocalModelCheck.class);
+        when(check.require(any(), any())).thenThrow(new LocalModelCheck.NotLocalException());
+        org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "localModelCheck", check);
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        var model = continuationModel(asked);
+        when(chatModelFactory.getStreamingChatModel(any())).thenReturn(model);
+
+        run("conv-late-mark");
+
+        assertTrue(marked.get());
+        assertEquals(0, asked.get());
+        verify(chatModelFactory, never()).getStreamingChatModel(BACKUP);
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-late-mark").status());
+    }
+
+    @Test
+    @DisplayName("dev-board#3009: the model on this computer fails: the turn ends there, it does not move to a cloud backup")
+    void aLocalTurnThatFailsIsNotRetriedOnACloudModel() {
+        when(messages.localOnly("conv-local-fails")).thenReturn(true);
+        var check = mock(LocalModelCheck.class);
+        when(check.isLocal(PRIMARY)).thenReturn(true);
+        when(check.require(eq(PRIMARY), any())).thenAnswer(i -> ((java.util.function.Supplier<?>) i.getArgument(1)).get());
+        when(check.require(eq(BACKUP), any())).thenThrow(new LocalModelCheck.NotLocalException());
+        org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "localModelCheck", check);
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        var backup = continuationModel(asked);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY)).thenReturn(new FailingModel(new RuntimeException("status code: 404 - model not found")));
+        when(chatModelFactory.getStreamingChatModel(BACKUP)).thenReturn(backup);
+
+        run("conv-local-fails");
+
+        assertEquals(0, asked.get());
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-local-fails").status());
+    }
 }

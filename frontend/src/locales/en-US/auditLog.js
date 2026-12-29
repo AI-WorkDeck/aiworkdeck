@@ -54,6 +54,8 @@ export default {
     ACCESS: 'Access Denied',
   },
   action: {
+    FIRM_WORKFLOW_REASSIGNED: "Reassign conflict review",
+    FIRM_WORKFLOW_WITHDRAWN: "Withdraw conflict application",
     LOGIN: 'Sign-in',
     LOGIN_FAILED: 'Sign-in',
     DEVICE_TOKEN_ISSUED: 'Device connected (device token issued)',
@@ -91,6 +93,8 @@ export default {
     ACCOUNT_API_KEY_REVOKED: 'Account key revoked',
   },
   detail: {
+    reviewerChanged: "Reviewer changed from {from} to {to}",
+    reviewWithdrawn: "Application withdrawn; previous reviewer: {from}",
     sep: '; ',
     roleChanged: 'Changed from {from} to {to}',
     role: 'Role: {role}',
