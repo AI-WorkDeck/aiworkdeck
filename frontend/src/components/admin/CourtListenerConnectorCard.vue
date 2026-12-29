@@ -4,16 +4,16 @@
   <section class="courtlistener-connector" :aria-label="$t('courtlistener.title')">
     <header><h3>{{ $t('courtlistener.title') }}</h3><span>{{ $t(state.enabled ? 'courtlistener.enabled' : 'mcp.disabled') }}</span></header>
     <p>{{ $t('courtlistener.description') }}</p>
-    <form @submit.prevent="saveToken">
+    <div>
       <label for="courtlistener-token">{{ $t('courtlistener.token') }}</label>
-      <input id="courtlistener-token" v-model="token" type="password" autocomplete="new-password" spellcheck="false" maxlength="512" dir="ltr" :disabled="!!busy || !state.scopeToken" :placeholder="state.configured ? $t('mcp.tokenHint') : ''" />
+      <input id="courtlistener-token" v-model="token" type="password" autocomplete="new-password" spellcheck="false" maxlength="512" dir="ltr" :disabled="!!busy || !state.scopeToken" :placeholder="state.configured ? $t('mcp.tokenHint') : ''" @confirm="saveToken" @keydown.enter="onTokenEnter" />
       <div class="connector-actions">
-        <component class="connector-button" :is="'button'" type="submit" :disabled="!!busy || !token.trim() || !state.scopeToken">{{ $t('common.save') }}</component>
+        <component class="connector-button" :is="'button'" type="button" :disabled="!!busy || !token.trim() || !state.scopeToken" @click="saveToken">{{ $t('common.save') }}</component>
         <component class="connector-button" :is="'button'" type="button" :disabled="!!busy || !state.configured" @click="run('toggle')">{{ $t(state.enabled ? 'mcp.disable' : 'mcp.enable') }}</component>
         <component class="connector-button" :is="'button'" type="button" :disabled="!!busy || !state.enabled || !state.configured" @click="run('test')">{{ $t('mcp.test') }}</component>
         <component class="connector-button" :is="'button'" type="button" :disabled="!!busy || !state.configured" @click="run('clear')">{{ $t('courtlistener.clear') }}</component>
       </div>
-    </form>
+    </div>
     <component class="connector-button token-link" :is="'button'" type="button" @click="openTokenPage">{{ $t('courtlistener.getToken') }} ↗</component>
     <p v-if="busy || notice" role="status">{{ busy ? $t(busy === 'test' ? 'mcp.testing' : 'common.loading') : $t(notice) }}</p>
     <p v-if="error" class="connector-error" role="alert">{{ $t(error) }}</p>
@@ -51,7 +51,8 @@ export default {
       catch (e) { if (this.current(owner, version)) this.error = 'common.failed' }
       finally { if (this.current(owner, version)) this.busy = '' }
     },
-    saveToken() { return this.run('save') },
+    onTokenEnter(event) { if (!event?.isComposing && event?.keyCode !== 229) this.saveToken() },
+    saveToken() { if (!this.token.trim()) return; return this.run('save') },
     async run(action) {
       if (!this.checkIdentity() || this.busy || !this.state.scopeToken) return
       const owner = this._identity, version = ++this._version, scope = this.state.scopeToken
@@ -79,7 +80,6 @@ header { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
 h3 { margin: 0; font-size: 14px; font-weight: 600; }
 header span, p { color: var(--awd-text-2); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 p { margin: 4px 0 0; }
-form { margin-block-start: 12px; }
 label { display: block; margin-block-end: 4px; font-size: 12px; }
 input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 8px; background: var(--awd-surface); color: var(--awd-text); border: 1px solid var(--awd-border); border-radius: 4px; font: inherit; }
 .connector-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 8px; }
