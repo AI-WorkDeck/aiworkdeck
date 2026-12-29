@@ -33,6 +33,7 @@ class OpenRouterTurnTagHeaderTest {
     private static final String TAG = java.util.UUID.randomUUID().toString().replace("-", "");
     private ServerSocket server;
     private final List<String> turnHeaders = new CopyOnWriteArrayList<>();
+    private final List<String> countries = new CopyOnWriteArrayList<>();
 
     private TurnGenerations.Listener listenerBefore;
 
@@ -63,13 +64,15 @@ class OpenRouterTurnTagHeaderTest {
                         matched = b == end[matched] ? matched + 1 : (b == '\r' ? 1 : 0);
                     }
                     int length = 0;
-                    String tag = "absent";
+                    String tag = "absent", country = "absent";
                     for (String line : head.toString(StandardCharsets.ISO_8859_1).split("\r\n")) {
                         String lower = line.toLowerCase(Locale.ROOT);
                         if (lower.startsWith("content-length:")) length = Integer.parseInt(line.substring(15).trim());
                         if (lower.startsWith("x-awd-turn:")) tag = line.substring(11).trim();
+                        if (lower.startsWith("x-awd-person-country:")) country = line.substring(21).trim();
                     }
                     turnHeaders.add(tag);
+                    countries.add(country);
                     in.readNBytes(length);
                     byte[] payload = ("data: {\"id\":\"gen-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"好\"},"
                             + "\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n").getBytes(StandardCharsets.UTF_8);
@@ -87,9 +90,11 @@ class OpenRouterTurnTagHeaderTest {
         return "http://127.0.0.1:" + server.getLocalPort() + "/api/v1";
     }
 
-    private void run(String baseUrl, String apiKey, String tag) throws Exception {
+    private void run(String baseUrl, String apiKey, String tag) throws Exception { run(baseUrl, apiKey, tag, null); }
+
+    private void run(String baseUrl, String apiKey, String tag, java.util.function.Supplier<String> personCountries) throws Exception {
         CountDownLatch done = new CountDownLatch(1);
-        new OpenRouterStreamingChatModel(apiKey, baseUrl, "deepseek/deepseek-v4-flash", Duration.ofSeconds(20)).withPlatformChannel()
+        new OpenRouterStreamingChatModel(apiKey, baseUrl, "deepseek/deepseek-v4-flash", Duration.ofSeconds(20)).withPlatformChannel().withPersonCountries(personCountries)
                 .generate(List.of(UserMessage.from("你好")), (List<dev.langchain4j.agent.tool.ToolSpecification>) null,
                         new ReasoningStreamingHandler() {
                             @Override public void onNext(String token) { }
@@ -104,6 +109,15 @@ class OpenRouterTurnTagHeaderTest {
     void platformChannelSendsTheTurnTag() throws Exception {
         run(startServer(), "awdai_synthetic", TAG);
         assertEquals(List.of(TAG), turnHeaders);
+    }
+
+    @Test
+    void theCountriesAreReadForEverySendAndLeftOutOtherwise() throws Exception {
+        String url = startServer();
+        run(url, "awdai_synthetic", TAG, () -> "US");
+        run(url, "awdai_synthetic", TAG, () -> null);
+        run(url, "awdai_synthetic", TAG);
+        assertEquals(List.of("US", "absent", "absent"), countries);
     }
 
     @Test

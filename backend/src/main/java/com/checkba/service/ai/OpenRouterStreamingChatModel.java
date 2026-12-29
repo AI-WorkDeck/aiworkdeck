@@ -448,6 +448,14 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
         return this;
     }
 
+    /** Gateway calls of a closed-weight model on a server: whom the call is for, by country (X-AWD-Person-Country). Null = no header. */
+    private volatile java.util.function.Supplier<String> personCountries;
+
+    OpenRouterStreamingChatModel withPersonCountries(java.util.function.Supplier<String> countries) {
+        this.personCountries = countries;
+        return this;
+    }
+
     /** The check refused a call that had waited its turn; nothing was sent. */
     private static final class SendRefused extends IOException {
         SendRefused(RuntimeException why) { super(why); }
@@ -832,6 +840,8 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
         }
         if (requestId != null) rb.header("X-Request-Id", requestId);
         if (turnTag != null) rb.header("X-AWD-Turn", turnTag);
+        String countries = personCountries == null ? null : personCountries.get();
+        if (countries != null) rb.header(com.checkba.service.account.AccountService.PERSON_COUNTRY_HEADER, countries);
         Request request = rb.build();
         session.sentAtNanos = System.nanoTime();
         session.requestChars = body.length();
