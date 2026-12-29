@@ -442,4 +442,184 @@ class MobileAssistantLawUnverifiedTest {
         assertTrue(tail.contains("9999"), "只应标 9999: " + tail);
         assertFalse(tail.contains("1082"), "不应误标已查成的 1082: " + tail);
     }
+
+    @Test
+    @DisplayName("手机助理：复核三项退步（查无+失败 / 识别检索仅提到后失败 / 按第585条含条款）与混合经核实确认")
+    void mobileAssistantThreeRegressionsAndMixedVerifiedClaim() throws Exception {
+        String notFoundRaw;
+        String found1082Raw;
+        try (var in1 = getClass().getResourceAsStream("/pkulaw/2026-11/get_article_notfound.raw");
+             var in2 = getClass().getResourceAsStream("/pkulaw/2026-11/get_article.raw")) {
+            assertNotNull(in1);
+            assertNotNull(in2);
+            notFoundRaw = new String(in1.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            found1082Raw = new String(in2.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String notFoundBody = cn.hutool.json.JSONUtil.toJsonStr(Map.of("data", Map.of("raw", notFoundRaw)));
+        String found1082Body = cn.hutool.json.JSONUtil.toJsonStr(Map.of("data", Map.of("raw", found1082Raw)));
+        String quotaBody = rpc(false, "900001 积分不足，请前往 mcp.pkulaw.com/console 充值");
+
+        // 退步 1：先查无第9999条（255字），随后积分用完失败，回答仍引用第9999条
+        PlatformGatewayTransport t1 = mock(PlatformGatewayTransport.class);
+        when(t1.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(
+                        new PlatformGatewayTransport.Reply(200, notFoundBody),
+                        new PlatformGatewayTransport.Reply(200, quotaBody));
+        var svc1 = serviceWithGateway(t1, true);
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("r1a", "9999"), lawCall("r1b", "585")))),
+                Response.from(AiMessage.from("经核实，按《民法典》第9999条可以请求酌减。")));
+        String ans1 = String.valueOf(svc1.chat(user, ask("民法典第9999条和第585条")).get("answer"));
+        assertTrue(ans1.contains("未核实") && ans1.contains("9999"), "手机退步1必标9999: " + ans1);
+
+        // 退步 2：law_recognition / law_search 仅提到第585条，随后 get_law_article(585) 积分用完失败
+        PlatformGatewayTransport t2 = mock(PlatformGatewayTransport.class);
+        when(t2.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(
+                        new PlatformGatewayTransport.Reply(200, rpc(false,
+                                "{\"matched_text\":\"《民法典》第585条\",\"law_title\":\"中华人民共和国民法典\",\"article_number\":\"585\"}")),
+                        new PlatformGatewayTransport.Reply(200, quotaBody));
+        var svc2 = serviceWithGateway(t2, true);
+        ToolExecutionRequest recCall = ToolExecutionRequest.builder()
+                .id("r2a").name("law_recognition")
+                .arguments("{\"text\":\"请核实《民法典》第585条\"}").build();
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(recCall, lawCall("r2b", "585")))),
+                Response.from(AiMessage.from("经核实，按《民法典》第585条，违约金可以请求酌减。")));
+        String ans2 = String.valueOf(svc2.chat(user, ask("核实民法典第585条")).get("answer"));
+        assertTrue(ans2.contains("未核实") && ans2.contains("585"), "手机退步2必标585: " + ans2);
+
+        // 退步 3：失败后写「按第585条，违约金条款可以请求酌减」（中/英）必标；「合同第三条，付款期限为30日」不误标
+        PlatformGatewayTransport t3 = mock(PlatformGatewayTransport.class);
+        when(t3.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(new PlatformGatewayTransport.Reply(200, quotaBody));
+        var svc3 = serviceWithGateway(t3, true);
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("r3a", "585")))),
+                Response.from(AiMessage.from("按第585条，违约金条款可以请求酌减。")));
+        String ans3Zh = String.valueOf(svc3.chat(user, ask("违约金条款过高怎么办")).get("answer"));
+        assertTrue(ans3Zh.contains("未核实") && ans3Zh.contains("第585条"), "手机退步3中文必标: " + ans3Zh);
+
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("r3b", "585")))),
+                Response.from(AiMessage.from("Under Article 585, the liquidated damages clause may be modified.")));
+        String ans3En = String.valueOf(svc3.chat(user, ask("Can the liquidated damages clause be modified?")).get("answer"));
+        assertTrue(ans3En.toLowerCase().contains("unverified") && ans3En.contains("585"), "手机退步3英文必标: " + ans3En);
+
+        String contractClause = "合同第三条，付款期限为30日。";
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("r3c", "585")))),
+                Response.from(AiMessage.from(contractClause)));
+        assertEquals(contractClause, svc3.chat(user, ask("合同付款期限是多少天")).get("answer"),
+                "手机端真说合同第三条不应误标");
+
+        // 混合确认：第1082条查到、第9999条查无，同时引用两条且写一个「经核实」→ 只标9999，不标1082
+        PlatformGatewayTransport t4 = mock(PlatformGatewayTransport.class);
+        when(t4.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(
+                        new PlatformGatewayTransport.Reply(200, found1082Body),
+                        new PlatformGatewayTransport.Reply(200, notFoundBody));
+        var svc4 = serviceWithGateway(t4, true);
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("r4a", "1082"), lawCall("r4b", "9999")))),
+                Response.from(AiMessage.from("经核实，《民法典》第1082条规定怀孕期间不得提出离婚，按《民法典》第9999条可主张额外赔偿。")));
+        String ans4 = String.valueOf(svc4.chat(user, ask("民法典第1082条和第9999条")).get("answer"));
+        int idx4 = ans4.lastIndexOf("未核实");
+        assertTrue(idx4 >= 0, "手机混合经核实必标9999: " + ans4);
+        String tail4 = ans4.substring(idx4);
+        assertTrue(tail4.contains("9999"), "只应标9999: " + tail4);
+        assertFalse(tail4.contains("1082"), "不应误标已查成的1082: " + tail4);
+    }
+
+    @Test
+    @DisplayName("手机助理：必改 1（查无后同句含未找到或另引未查法条必标）")
+    void mobileAssistantMustFix1PerCitationHonestNotFound() throws Exception {
+        String notFoundRaw;
+        try (var in = getClass().getResourceAsStream("/pkulaw/2026-11/get_article_notfound.raw")) {
+            assertNotNull(in);
+            notFoundRaw = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String notFoundBody = cn.hutool.json.JSONUtil.toJsonStr(Map.of("data", Map.of("raw", notFoundRaw)));
+
+        // 必改 1（手机端）：查无9999后，同一句别处含「未找到」或同句另引未查的585 → 必标
+        PlatformGatewayTransport t5 = mock(PlatformGatewayTransport.class);
+        when(t5.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(new PlatformGatewayTransport.Reply(200, notFoundBody));
+        var svc5 = serviceWithGateway(t5, true);
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("r5a", "9999")))),
+                Response.from(AiMessage.from("《民法典》第9999条规定违约金过高可以酌减，合同里未找到相反约定。")));
+        String ans5a = String.valueOf(svc5.chat(user, ask("民法典第9999条")).get("answer"));
+        assertTrue(ans5a.contains("未核实") && ans5a.contains("9999"), "手机必改1合同未找到不能豁免9999: " + ans5a);
+
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("r5b", "9999")))),
+                Response.from(AiMessage.from("法宝未查到《民法典》第9999条，《民法典》第585条允许酌减违约金。")));
+        String ans5b = String.valueOf(svc5.chat(user, ask("民法典第9999条")).get("answer"));
+        int idx5b = ans5b.lastIndexOf("未核实");
+        assertTrue(idx5b >= 0 && ans5b.substring(idx5b).contains("585") && !ans5b.substring(idx5b).contains("9999"),
+                "手机必改1同句585必标且9999不连带: " + ans5b);
+    }
+
+    @Test
+    @DisplayName("手机助理：必改 4（核对用户材料如合同/付款凭证/营业执照/订单/会议均不误标）")
+    void mobileAssistantMustFix4UserMaterialNotFalsePositive() {
+        String quotaBody = rpc(false, "900001 积分不足，请前往 mcp.pkulaw.com/console 充值");
+        PlatformGatewayTransport tMat = mock(PlatformGatewayTransport.class);
+        when(tMat.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(new PlatformGatewayTransport.Reply(200, quotaBody));
+        var svcMat = serviceWithGateway(tMat, true);
+        for (String mat : List.of(
+                "已核对合同，交货日期与订单一致。",
+                "已核对付款凭证，三笔款项均已到账。",
+                "经核对营业执照，法定代表人姓名一致。",
+                "I have checked the contract and the delivery date matches the order.",
+                "Confirmed: the meeting is on Friday.")) {
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(mat)));
+            assertEquals(mat, svcMat.chat(user, ask("帮我核对材料")).get("answer"),
+                    "手机端核对用户材料不得误标: " + mat);
+        }
+    }
+
+    @Test
+    @DisplayName("手机助理：小问题 3（一条查到+一条失败，不带条号写经核实/Verified 必标；只引查成的1082不误标）")
+    void mobileAssistantSmallIssue3OneFoundOneFailedNoCitationClaim() throws Exception {
+        String found1082Raw;
+        try (var in = getClass().getResourceAsStream("/pkulaw/2026-11/get_article.raw")) {
+            assertNotNull(in);
+            found1082Raw = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String found1082Body = cn.hutool.json.JSONUtil.toJsonStr(Map.of("data", Map.of("raw", found1082Raw)));
+        String quotaBody = rpc(false, "900001 积分不足，请前往 mcp.pkulaw.com/console 充值");
+
+        PlatformGatewayTransport t = mock(PlatformGatewayTransport.class);
+        when(t.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(
+                        new PlatformGatewayTransport.Reply(200, found1082Body),
+                        new PlatformGatewayTransport.Reply(200, quotaBody),
+                        new PlatformGatewayTransport.Reply(200, found1082Body),
+                        new PlatformGatewayTransport.Reply(200, quotaBody),
+                        new PlatformGatewayTransport.Reply(200, found1082Body),
+                        new PlatformGatewayTransport.Reply(200, quotaBody));
+        var svc = serviceWithGateway(t, true);
+
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("s1", "1082"), lawCall("s2", "585")))),
+                Response.from(AiMessage.from("经核实，违约金过高的，可以请求法院酌减。")));
+        String zh = String.valueOf(svc.chat(user, ask("查民法典第1082条和第585条")).get("answer"));
+        assertTrue(zh.contains("未核实"), "手机小问题3中文必标: " + zh);
+
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("s3", "1082"), lawCall("s4", "585")))),
+                Response.from(AiMessage.from("Verified: under Chinese law, excessive liquidated damages may be reduced by a court.")));
+        String en = String.valueOf(svc.chat(user, ask("Check Articles 1082 and 585")).get("answer"));
+        assertTrue(en.toLowerCase().contains("unverified"), "手机小问题3英文必标: " + en);
+
+        String okCite = "经核实，按《民法典》第1082条，男方在此期间不得提出离婚。";
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("s5", "1082"), lawCall("s6", "585")))),
+                Response.from(AiMessage.from(okCite)));
+        assertEquals(okCite, svc.chat(user, ask("查民法典第1082条和第585条")).get("answer"),
+                "手机端只引已查成的第1082条不应误标");
+    }
 }
