@@ -18,7 +18,7 @@
   所以本功能排在 Boot 升级之后合并），不要在 pom 里单独钉回旧版。
   回归：`mvn test -Dtest=OpsHealthMetricsTest,DesktopContextSmokeTest`；巡检脚本 `python3 -I deploy/ops/awd-health-check_test.py`。
   pom 加了依赖 → 只能随大版本（`patch-gate`）。
-- **`deploy/publish-lowa-engine.sh` — 换 LOWA 引擎必须走它，别手工传**（issue #310）。
+- **`deploy/publish-lowa-engine.sh` — 换 LOWA 引擎必须走它，别手工传**（issue #310）。发完、改版本指针之前，还要在 GitHub 建 `lowa-engine-<版本>` 副本，步骤见 `desktop/lowa-build/README.md`「换引擎版本的顺序」（dev-board#2971）。
   `check-build <目录>` 只在本地验产物；`publish <目录> <版本号>` 发到两台机；`verify <版本号>` 切指针前必跑。
   它把三件必须同时做对的事绑在一起：按形态判定该压不该压、**两台机都同步**（新加坡是本地镜像直出、
   不回源北京，而 CI 从境外解析走新加坡——只传北京会让境内 curl 全 200 而 CI 报 404）、

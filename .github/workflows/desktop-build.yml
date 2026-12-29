@@ -205,6 +205,8 @@ jobs:
           # immutable; wasm/data served brotli so the installer stays small).
           # Unset -> upstream CDN (English UI). Build recipe: desktop/lowa-build/.
           LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r17/
+          # Checks only, not release tags: tried first, LOWA_BASE_URL is the fallback (dev-board#2971).
+          LOWA_ENGINE_COPY: ${{ !startsWith(github.ref, 'refs/tags/') && 'https://github.com/AI-WorkDeck/aiworkdeck/releases/download/lowa-engine-' || '' }}
         run: |
           # Track A (Epic #43): download the LibreOffice WASM runtime (soffice.*)
           # into dist/zetaoffice/lowa and an OFL-licensed CJK font (Noto Sans SC)
