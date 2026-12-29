@@ -36,6 +36,24 @@ public interface MobileTransferRequestRepository extends JpaRepository<MobileTra
     List<MobileTransferRequest> findByStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNull(
             List<String> statuses);
 
+    /** 同上，只取这段时间里结束的，供几分钟一次的补退。 */
+    List<MobileTransferRequest> findByStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNullAndUpdatedAtBetween(
+            List<String> statuses, LocalDateTime from, LocalDateTime to);
+
+    /** 同一份文件没办完的拉取（预览不算），新的在前；{@code askedAt} 以后才送达的也算没办完。 */
+    @Query("select t from MobileTransferRequest t where t.userId = :userId and t.kind = 'PULL'"
+            + " and t.deviceId = :deviceId and t.projectKey = :projectKey and t.remoteFileId = :fileId"
+            + " and (t.previewOnly is null or t.previewOnly = false)"
+            + " and (t.status in ('PENDING', 'STAGED') or (t.status = 'DELIVERED' and t.updatedAt >= :askedAt))"
+            + " order by t.id desc")
+    List<MobileTransferRequest> findSamePull(@Param("userId") Long userId, @Param("deviceId") String deviceId,
+                                             @Param("projectKey") String projectKey, @Param("fileId") String fileId,
+                                             @Param("askedAt") LocalDateTime askedAt);
+
+    @Modifying
+    @Query("update MobileTransferRequest t set t.payloadJson = :mark where t.id = :id")
+    int markShared(@Param("id") Long id, @Param("mark") String mark);
+
     /** 未投递 blob 的字节总和，与 MobileMediaInbox 同口径，两表之和才是配额共池的真实占用。 */
     @Query("select coalesce(sum(t.fileSize), 0) from MobileTransferRequest t"
             + " where t.userId = :userId and t.storagePath is not null")

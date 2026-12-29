@@ -105,6 +105,7 @@ class MobilePullIntoProjectIntegrationTest {
     @Autowired MobileTransferService transferService;
     @Autowired MobileBillingService mobileBillingService;
     @SpyBean MobileRelayBlobStore relayed;
+    @SpyBean DesktopStreamService doorbell;
     @MockBean TransferBillingClient billing;
     @MockBean MobileBillingClient mobileBilling;
     @MockBean WebTools webTools;
@@ -116,11 +117,39 @@ class MobilePullIntoProjectIntegrationTest {
     /** One synthetic account: signed in to the cloud, with a cloud project and one online desktop. */
     private record Account(long id, String session, String externalId, Project project, String deviceId) {}
 
+    /** The website's books for one test: a key charges once, a ledger entry is refunded once, as on the real website. */
+    private static final class Website {
+        long balance = 500;
+        final java.util.List<String> entries = new java.util.ArrayList<>();
+        private final Map<String, TransferBillingClient.ChargeResult> charged = new LinkedHashMap<>();
+        private final java.util.Set<String> refunded = new java.util.HashSet<>();
+
+        synchronized TransferBillingClient.ChargeResult charge(String key) {
+            return charged.computeIfAbsent(key, k -> {
+                balance -= 2;
+                entries.add("charge");
+                return new TransferBillingClient.ChargeResult(2, "ledger-" + k);
+            });
+        }
+
+        synchronized void refund(String ledgerId) {
+            assertTrue(charged.values().stream().anyMatch(c -> c.ledgerId().equals(ledgerId)), "refund of an unknown entry");
+            if (!refunded.add(ledgerId)) return;
+            balance += 2;
+            entries.add("refund");
+        }
+    }
+
+    private Website website;
+
     @BeforeEach
     void website() {
+        transfers.deleteAll(); // the clean-up jobs look at every account's rows
+        website = new Website();
         when(billing.quote(anyString(), anyLong())).thenReturn(new TransferBillingClient.QuoteResult(2, 500L));
-        when(billing.charge(anyString(), anyLong(), anyString(), anyString()))
-                .thenAnswer(call -> new TransferBillingClient.ChargeResult(2, "ledger-" + call.getArgument(3)));
+        when(billing.charge(anyString(), anyLong(), anyString(), anyString())).thenAnswer(call -> website.charge(call.getArgument(2)));
+        doAnswer(call -> { website.refund(call.getArgument(1)); return null; })
+                .when(billing).refund(anyString(), anyString(), anyString());
     }
 
     @Test
@@ -311,6 +340,190 @@ class MobilePullIntoProjectIntegrationTest {
         assertEquals(1, two.get(15, TimeUnit.SECONDS).path("code").asInt());
         verify(billing, times(1)).refund(anyString(), anyString(), anyString());
         assertEquals("FAILED", transfers.findById(id).orElseThrow().getStatus());
+    }
+
+    // ---- a pane that was open before the update, request by request, checked against the balance and the entries
+
+    @Test
+    void oldPaneWithoutCloudSpaceEndsWithTheBalanceItStartedWith() throws Exception {
+        assertOldPaneRefusedAtNoCost(account(null), "NO_CLOUD_SPACE");
+    }
+
+    @Test
+    void oldPaneWithFullCloudSpaceEndsWithTheBalanceItStartedWith() throws Exception {
+        assertOldPaneRefusedAtNoCost(account(pro("2099-01-01T00:00:00Z", 10)), "QUOTA_FULL");
+    }
+
+    @Test
+    void oldPaneConfirmingTwiceAtOncePaysOnceAndBothRunsFinish() throws Exception {
+        Account pro = account(pro("2099-01-01T00:00:00Z", 3 * GB));
+        CompletableFuture<Long> one = CompletableFuture.supplyAsync(() -> unchecked(() -> oldPaneConfirms(pro)));
+        CompletableFuture<Long> two = CompletableFuture.supplyAsync(() -> unchecked(() -> oldPaneConfirms(pro)));
+        long id = one.get(15, TimeUnit.SECONDS);
+        assertEquals(id, two.get(15, TimeUnit.SECONDS));
+        upload(pro, id);
+        assertEquals(id, oldPaneConfirms(pro), "the file has arrived and is about to be saved: still the same pull");
+        JsonNode first = oldPaneFinishes(pro, id);
+        assertEquals(0, first.path("code").asInt(), first.toString());
+        // the other run still polls; the old pane knows STAGED only, DELIVERED would leave it waiting for half an hour
+        JsonNode second = oldPaneFinishes(pro, id);
+        assertEquals(first.path("fileId"), second.path("fileId"), second.toString());
+        assertDeliveredOnceUnrefunded(pro, id);
+        assertEquals(498, website.balance);
+        assertEquals(java.util.List.of("charge"), website.entries);
+    }
+
+    @Test
+    void oldPaneConfirmingAgainWhileTheFileIsBeingSavedPaysOnce() throws Exception {
+        Account pro = account(pro("2099-01-01T00:00:00Z", 3 * GB));
+        long id = stagedByOldPane(pro);
+        Map<String, Object> again = pullBody(pro, UUID.randomUUID().toString());
+        again.remove("saveProjectId");
+        JsonNode[] both = whileTheFirstWindowIsSaving(pro, id, () -> json("POST", "/api/mobile/transfer/pull", pro, again));
+        assertEquals(id, both[1].path("id").asLong(), both[1].toString());
+        assertEquals(both[0].path("fileId"), oldPaneFinishes(pro, id).path("fileId"));
+        assertEquals(java.util.List.of("charge"), website.entries);
+    }
+
+    @Test
+    void oldPaneRetryingAfterALostAnswerPaysOnce() throws Exception {
+        Account pro = account(pro("2099-01-01T00:00:00Z", 3 * GB));
+        oldPaneConfirms(pro); // the answer never reaches the pane; the user confirms again, under a new request id
+        long id = oldPaneConfirms(pro);
+        assertEquals(1, transfers.findByUserId(pro.id()).size());
+        upload(pro, id);
+        doThrow(new IOException("synthetic")).doCallRealMethod().when(relayed).open(anyString());
+        send("POST", "/api/mobile/transfer/" + id + "/save-to-project", pro, "application/json",
+                mapper.writeValueAsBytes(Map.of("projectId", pro.project().getId())));
+        assertEquals("STAGED", transfers.findById(id).orElseThrow().getStatus());
+        assertEquals(id, oldPaneConfirms(pro), "the save broke off; the paid file is still there");
+        assertEquals(0, oldPaneFinishes(pro, id).path("code").asInt());
+        assertEquals(498, website.balance);
+        assertEquals(java.util.List.of("charge"), website.entries);
+    }
+
+    /** The relayed copy may be older than the file on the desktop by now: relay it again, but the user pays once. */
+    @Test
+    void aPullLeftUnsavedIsReplacedAndRefundedWhenTheFileIsPulledAgain() throws Exception {
+        Account pro = account(pro("2099-01-01T00:00:00Z", 3 * GB));
+        long left = stagedByOldPane(pro);
+        String original = transfers.findById(left).orElseThrow().getStoragePath();
+        lastTouched(left, LocalDateTime.now().minusMinutes(10));
+        long fresh = oldPaneConfirms(pro);
+        assertNotEquals(left, fresh);
+        MobileTransferRequest closed = transfers.findById(left).orElseThrow();
+        assertEquals("FAILED", closed.getStatus());
+        assertNotNull(closed.getRefundedAt());
+        assertFalse(relayed.exists(original));
+        upload(pro, fresh);
+        assertEquals(0, oldPaneFinishes(pro, fresh).path("code").asInt());
+        assertEquals(498, website.balance);
+        assertEquals(java.util.List.of("charge", "refund", "charge"), website.entries);
+    }
+
+    @Test
+    void anotherFileOrAFinishedPullIsANewCharge() throws Exception {
+        Account pro = account(pro("2099-01-01T00:00:00Z", 3 * GB));
+        long id = stagedByOldPane(pro);
+        Map<String, Object> other = pullBody(pro, UUID.randomUUID().toString());
+        other.put("remoteFileId", "43");
+        assertNotEquals(id, json("POST", "/api/mobile/transfer/pull", pro, other).path("id").asLong());
+        assertEquals(0, save(pro, id).path("code").asInt());
+        assertNotEquals(id, oldPaneConfirms(pro), "pulled again after it was saved: the file may have changed");
+        assertEquals(494, website.balance);
+    }
+
+    // ---- the refund does not go through at once
+
+    @Test
+    void aRefundCutOffByARestartIsMadeByTheNextQuickRetry() throws Exception {
+        Account free = account(null);
+        long id = stagedByOldPane(free);
+        // an Error is caught nowhere on this path: like the process ending between closing the pull and refunding it
+        doThrow(new StackOverflowError("synthetic")).doAnswer(call -> { website.refund(call.getArgument(1)); return null; })
+                .when(billing).refund(anyString(), anyString(), anyString());
+        send("POST", "/api/mobile/transfer/" + id + "/save-to-project", free, "application/json",
+                mapper.writeValueAsBytes(Map.of("projectId", free.project().getId())));
+        assertEquals("FAILED", transfers.findById(id).orElseThrow().getStatus());
+        assertNull(transfers.findById(id).orElseThrow().getRefundedAt());
+        assertEquals(498, website.balance);
+        assertQuickRetryRefundsOnce(id);
+    }
+
+    @Test
+    void aRefundTheWebsiteDidNotAnswerIsMadeByTheNextQuickRetry() throws Exception {
+        Account free = account(null);
+        long id = stagedByOldPane(free);
+        doThrow(new TransferBillingClient.TransferBillingException(
+                TransferBillingClient.TransferBillingException.Kind.UNAVAILABLE, "synthetic timeout"))
+                .doAnswer(call -> { website.refund(call.getArgument(1)); return null; })
+                .when(billing).refund(anyString(), anyString(), anyString());
+        assertEquals("NO_CLOUD_SPACE", save(free, id).path("reason").asText());
+        assertEquals(498, website.balance);
+        assertQuickRetryRefundsOnce(id);
+    }
+
+    @Test
+    void aChargeWhosePullCouldNotBeRecordedIsRefundedAtOnce() throws Exception {
+        Account pro = account(pro("2099-01-01T00:00:00Z", 3 * GB));
+        doThrow(new StackOverflowError("synthetic")).when(doorbell).nudge(anyLong(), anyString(), anyString());
+        send("POST", "/api/mobile/transfer/pull", pro, "application/json",
+                mapper.writeValueAsBytes(pullBody(pro, UUID.randomUUID().toString())));
+        assertTrue(transfers.findByUserId(pro.id()).isEmpty());
+        assertEquals(500, website.balance);
+        assertEquals(java.util.List.of("charge", "refund"), website.entries);
+    }
+
+    private void assertQuickRetryRefundsOnce(long id) {
+        transferService.retryRecentRefunds();
+        assertEquals(498, website.balance, "just closed: the request itself may still be refunding");
+        lastTouched(id, LocalDateTime.now().minusMinutes(2));
+        transferService.retryRecentRefunds();
+        assertEquals(500, website.balance);
+        assertNotNull(transfers.findById(id).orElseThrow().getRefundedAt());
+        transferService.retryRecentRefunds();
+        lastTouched(id, LocalDateTime.now().minusDays(8));
+        transferService.cleanupExpired();
+        assertEquals(500, website.balance);
+        assertEquals(java.util.List.of("charge", "refund"), website.entries);
+        verify(billing, times(2)).refund(anyString(), anyString(), anyString());
+    }
+
+    private void lastTouched(long id, LocalDateTime at) {
+        MobileTransferRequest row = transfers.findById(id).orElseThrow();
+        row.setUpdatedAt(at);
+        transfers.save(row);
+    }
+
+    private void assertOldPaneRefusedAtNoCost(Account who, String reason) throws Exception {
+        long id = oldPaneConfirms(who);
+        upload(who, id);
+        JsonNode refused = oldPaneFinishes(who, id);
+        assertEquals(1, refused.path("code").asInt(), refused.toString());
+        assertEquals(reason, refused.path("reason").asText());
+        assertEquals(500, website.balance, "refunded before the pane hears of the refusal");
+        assertEquals(java.util.List.of("charge", "refund"), website.entries);
+        lastTouched(id, LocalDateTime.now().minusDays(8));
+        transferService.retryRecentRefunds();
+        transferService.cleanupExpired();
+        assertEquals(500, website.balance);
+        verify(billing, times(1)).refund(anyString(), anyString(), anyString());
+    }
+
+    /** The old pane's quote and confirm: neither says where the file will be saved. */
+    private long oldPaneConfirms(Account who) throws Exception {
+        assertEquals(0, json("GET", "/api/mobile/transfer/quote?bytes=" + CONTENT.length, who, null).path("code").asInt());
+        Map<String, Object> body = pullBody(who, UUID.randomUUID().toString());
+        body.remove("saveProjectId");
+        JsonNode created = json("POST", "/api/mobile/transfer/pull", who, body);
+        assertEquals(0, created.path("code").asInt(), created.toString());
+        return created.path("id").asLong();
+    }
+
+    /** The old pane's next poll, then its save. It goes on to the save only when the poll says STAGED. */
+    private JsonNode oldPaneFinishes(Account who, long id) throws Exception {
+        assertEquals("STAGED", json("GET", "/api/mobile/transfer/" + id, who, null).path("transfer").path("status").asText());
+        return save(who, id);
     }
 
     private void assertRefusedSaveIsRefunded(Account who, Map<String, Object> planAtSave, String reason) throws Exception {

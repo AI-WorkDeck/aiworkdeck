@@ -106,6 +106,15 @@ public class MobileTransferService {
     /** /commands 的 hot 窗口：5 分钟内有活跃行即让 B 进入短轮询档。 */
     private static final Duration HOT_WINDOW = Duration.ofMinutes(5);
 
+    /** 已中转好的一笔，多久以内算「正在办」：窗格每 3 秒问一次，问到就存。过了这个时间，中转的那份可能已经旧了。 */
+    private static final Duration STAGED_IN_PROGRESS = Duration.ofMinutes(2);
+
+    /** 刚结束的行先让结束它的那次请求自己退款，过了这个时间还没退成的才补退。 */
+    private static final Duration REFUND_IN_PROGRESS = Duration.ofMinutes(1);
+
+    /** 同一笔交给了第二次请求的记号，写在 PULL 行本来不用的 payloadJson 里。 */
+    private static final String SHARED_PULL = "{\"shared\":true}";
+
     /** save-to-project 落盘根目录名。 */
     private static final String TRANSFER_ROOT_FOLDER = "跨设备文件";
 
@@ -214,7 +223,10 @@ public class MobileTransferService {
         Map<String, Object> t = new LinkedHashMap<>();
         t.put("id", row.getId());
         t.put("kind", row.getKind());
-        t.put("status", row.getStatus());
+        // 两次请求共用一笔时，先存好的那次让它成了 DELIVERED，另一次还在等 STAGED（旧窗格不认 DELIVERED，会空等半小时）。
+        // 报 STAGED 让它去存：存是幂等的，拿到的是同一份文件
+        t.put("status", KIND_PULL.equals(row.getKind()) && STATUS_DELIVERED.equals(row.getStatus())
+                && SHARED_PULL.equals(row.getPayloadJson()) ? STATUS_STAGED : row.getStatus());
         t.put("fileName", row.getFileName());
         t.put("fileSize", row.getFileSize());
         t.put("credits", row.getChargedCredits());
@@ -232,34 +244,99 @@ public class MobileTransferService {
     /**
      * 建 PULL 请求：在线检查 → 大小上限 →（要存进云项目的）云空间检查 → 扣费（幂等键 xfer-requestId）→ 建行。
      * requestId 撞既有行 = 幂等返回既有行（不重复扣费——既有行早已带着当初扣费的结果）。
+     * requestId 不同、但同一份文件还有一笔没办完，也不再扣（{@link #pullOnce}）。
      */
-    @org.springframework.transaction.annotation.Transactional
     public MobileTransferRequest pull(Long userId, String deviceId, String projectKey, String remoteFileId,
                                        String fileName, long fileSize, String requestId) {
-        requireCloudPublication(userId);
-        return pull(userId, deviceId, projectKey, remoteFileId, fileName, fileSize, requestId, false);
+        return pullOnce(userId, deviceId, projectKey, remoteFileId, fileName, fileSize, requestId, null);
     }
 
-    @org.springframework.transaction.annotation.Transactional
     public MobileTransferRequest pull(Long userId, String deviceId, String projectKey, String remoteFileId,
             String fileName, long fileSize, String requestId, boolean previewOnly) {
-        return createPull(userId, deviceId, projectKey, remoteFileId, fileName, fileSize, requestId, previewOnly, null);
+        if (!previewOnly) return pullOnce(userId, deviceId, projectKey, remoteFileId, fileName, fileSize, requestId, null);
+        return new TransactionTemplate(cloudTransactions).execute(status -> createPull(userId, deviceId, projectKey,
+                remoteFileId, fileName, fileSize, requestId, true, null, null));
     }
 
     /**
      * 拉取后要存进云项目 saveProjectId 的那一种（Office/WPS 窗格）：存不进就在扣费之前拒绝。
      * 手机和桌面端直接取字节（content + ack），不占云空间，不走这里。
      */
-    @org.springframework.transaction.annotation.Transactional
     public MobileTransferRequest pullIntoProject(Long userId, String deviceId, String projectKey, String remoteFileId,
             String fileName, long fileSize, String requestId, Long saveProjectId) {
-        return createPull(userId, deviceId, projectKey, remoteFileId, fileName, fileSize, requestId, false, saveProjectId);
+        return pullOnce(userId, deviceId, projectKey, remoteFileId, fileName, fileSize, requestId, saveProjectId);
+    }
+
+    /** 一次拉取在各个事务之间要带着的东西。 */
+    private static final class PullAttempt {
+        final LocalDateTime askedAt = LocalDateTime.now();
+        /** 要先结束并退款、再重新扣的旧一笔。 */
+        final List<MobileTransferRequest> replaced = new ArrayList<>();
+        TransferBillingClient.ChargeResult charge;
+    }
+
+    /**
+     * 同一账户、同一台电脑的同一份文件，没办完之前只扣一笔，请求来自新窗格还是旧窗格都一样：
+     * 正在办的（{@link #inProgress}）直接返回那一笔；早就中转好却一直没存的，结束它并退款，再重新扣一笔、重新中转，
+     * 不把可能已经旧了的内容当新的给出去。
+     * 扣了费而这一笔没能记下来的，当场退。
+     */
+    private MobileTransferRequest pullOnce(Long userId, String deviceId, String projectKey, String remoteFileId,
+            String fileName, long fileSize, String requestId, Long saveProjectId) {
+        PullAttempt attempt = new PullAttempt();
+        var tx = new TransactionTemplate(cloudTransactions);
+        try {
+            MobileTransferRequest row = null;
+            while (row == null) {
+                row = tx.execute(status -> createPull(userId, deviceId, projectKey, remoteFileId, fileName, fileSize,
+                        requestId, false, saveProjectId, attempt));
+                // 旧的先提交「失败」再退：中途停机也有记录可以补退
+                for (MobileTransferRequest old : attempt.replaced) {
+                    releaseOriginal(old.getId());
+                    refundClosed(old);
+                }
+                attempt.replaced.clear();
+            }
+            return row;
+        } catch (RuntimeException | Error failed) {
+            if (attempt.charge != null) refundUnrecorded(userId, attempt.charge.ledgerId(), requestId);
+            throw failed;
+        }
+    }
+
+    /** 扣了费、那一行却没提交成：当场退。库里查得到这一行就不退；连查都查不了，留下日志由人工核对。 */
+    private void refundUnrecorded(Long userId, String ledgerId, String requestId) {
+        try {
+            if (repository.findByUserIdAndRequestId(userId, requestId).isEmpty()) refundChargeQuietly(userId, ledgerId, requestId);
+        } catch (RuntimeException e) {
+            log.error("跨设备传输：扣费后没能记下这一笔，也没能退款（需要人工介入）: requestId={}, ledgerId={}", requestId, ledgerId, e);
+        }
+    }
+
+    /**
+     * 同一份文件还没办完的那一笔。等待上传的；中转好不久、正要存的；以及这次请求到达时正在存、等到账户锁时刚存好的。
+     * 早就中转好却没人存的记进 {@code attempt.replaced}，由调用方结束。调用前须持有账户锁。
+     */
+    private MobileTransferRequest inProgress(Long userId, String deviceId, String projectKey, String remoteFileId,
+            PullAttempt attempt) {
+        if (remoteFileId == null || remoteFileId.isBlank()) return null;
+        LocalDateTime stagedSince = attempt.askedAt.minus(STAGED_IN_PROGRESS);
+        MobileTransferRequest found = null;
+        for (MobileTransferRequest row : repository.findSamePull(userId, deviceId, truncate(projectKey.trim(), 64),
+                remoteFileId, attempt.askedAt)) {
+            boolean unusable = STATUS_STAGED.equals(row.getStatus()) && (row.getUpdatedAt().isBefore(stagedSince)
+                    || row.getStoragePath() == null || !blobStore.exists(row.getStoragePath()));
+            if (unusable) attempt.replaced.add(row);
+            else if (found == null) found = row;
+        }
+        return found;
     }
 
     private MobileTransferRequest createPull(Long userId, String deviceId, String projectKey, String remoteFileId,
-            String fileName, long fileSize, String requestId, boolean previewOnly, Long saveProjectId) {
+            String fileName, long fileSize, String requestId, boolean previewOnly, Long saveProjectId, PullAttempt attempt) {
         requireCloudPublication(userId);
         requireRequestId(requestId);
+        if (attempt != null) lockAccount(userId);
         Optional<MobileTransferRequest> existing = repository.findByUserIdAndRequestId(userId, requestId);
         if (existing.isPresent()) {
             MobileTransferRequest row = existing.get();
@@ -281,7 +358,27 @@ public class MobileTransferService {
         requireSizeLimit(size);
         if (saveProjectId != null) requireSavable(userId, saveProjectId, size);
 
+        if (attempt != null) {
+            MobileTransferRequest same = inProgress(userId, deviceId, projectKey, remoteFileId, attempt);
+            if (same != null) {
+                attempt.replaced.clear();
+                // 只写这一列：上传和取消不拿账户锁，存整行会盖掉它们刚写的状态
+                repository.markShared(same.getId(), SHARED_PULL);
+                return same;
+            }
+            if (!attempt.replaced.isEmpty()) {
+                for (MobileTransferRequest old : attempt.replaced) {
+                    old.setStatus(STATUS_FAILED);
+                    old.setErrorMessage(LangText.of("这个文件已重新拉取", "This file was pulled again"));
+                    old.setUpdatedAt(LocalDateTime.now());
+                    repository.save(old);
+                }
+                return null;
+            }
+        }
+
         TransferBillingClient.ChargeResult charge = charge(userId, size, "xfer-" + requestId, requestId);
+        if (attempt != null) attempt.charge = charge;
 
         MobileTransferRequest row = new MobileTransferRequest();
         row.setUserId(userId);
@@ -324,7 +421,7 @@ public class MobileTransferService {
 
     /**
      * 存不进的那一笔：先提交「失败」，再退款，最后记下已退。提交之后谁也不能再存或再取它，所以不会白拿文件；
-     * 退款没成功（或在这中间停了机）的由 {@link #cleanupExpired} 按同一个幂等键再退。
+     * 退款没成功（或在这中间停了机）的由 {@link #retryRecentRefunds} 按同一个幂等键再退。
      * 等锁期间别的窗口已经存成功或已经结束的，不动。
      */
     private void closeRefusedSave(Long userId, Long id, String reason) {
@@ -820,6 +917,18 @@ public class MobileTransferService {
             repository.findByStatusAndStoragePathIsNotNull(finished).forEach(row -> releaseOriginal(row.getId()));
         }
         retryPendingRefunds();
+    }
+
+    /**
+     * 每两分钟一次：一天以内结束、已扣还没退成的，再退一次（官网没有应答、退款前服务停了）。
+     * 更早的留给每小时的 {@link #cleanupExpired}，免得长期退不掉的（账户已解绑）把日志刷满。
+     */
+    @Scheduled(initialDelay = 60 * 1000, fixedDelay = 2 * 60 * 1000)
+    public void retryRecentRefunds() {
+        LocalDateTime now = LocalDateTime.now();
+        repository.findByStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNullAndUpdatedAtBetween(
+                List.of(STATUS_EXPIRED, STATUS_FAILED), now.minusDays(1), now.minus(REFUND_IN_PROGRESS))
+                .forEach(this::refundClosed);
     }
 
     /** Each expiry holds one owner lock; storage samples and locator retirement commit together. */
