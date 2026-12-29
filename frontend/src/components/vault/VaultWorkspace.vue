@@ -932,6 +932,8 @@ export default {
 .vault-sync-issues { margin: 0 8px 6px; display: flex; flex-direction: column; gap: 2px; }
 .vault-sync-issue { font-size: 11px; color: var(--awd-text-2); cursor: pointer; word-break: normal; overflow-wrap: anywhere; }
 .vault-sync-issue.warn { color: var(--awd-warning-text); cursor: default; }
+.vault-sync-issue > :first-child { margin-inline-end: 6px; }
+.vault-sync-issue .vault-link-btn { display: inline-block; margin-inline-end: 10px; }
 .vault-row-lock { display: flex; color: var(--awd-text-3); }
 .vault-aside-tabs { display: flex; gap: 10px; margin-bottom: 4px; }
 .vault-aside-tab { font-size: 12px; color: var(--awd-text-3); cursor: pointer; padding-bottom: 2px; }
