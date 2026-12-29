@@ -243,6 +243,9 @@ class RemoteToolSurfaceTest {
         assertTrue(r.checkpointFileIds().isEmpty());
         assertTrue(r.sseEvents().toString().contains("这一步要在电脑上做"));
         assertTrue(String.join("\n", r.promptTexts()).contains("从手机或网页发来的"));
+        String told = String.join("\n", r.promptTexts());
+        assertTrue(told.contains("Status: FAILURE"));
+        assertFalse(told.contains("fix the call"), "a refusal is final, the model must not be told to try again");
 
         EvalHarness.RunResult desktop = EvalHarness.run(chat(false, WRITE, "<final>ok</final>"));
         assertEquals(1, desktop.dispatches().size(), "the same call runs in a desktop turn");

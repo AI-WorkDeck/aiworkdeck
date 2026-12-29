@@ -8,7 +8,7 @@
 
 `EntitlementService` 缓存逐项到期时间与账户指纹，离线宽限不能延长订阅权益，单独购买的永久权益仍保留（`clipboard.unlimited` / `stage.unlimited` 仍会从官网同步下来，但 dev-board#2827 起桌面端不再用它们限制任何功能）。Pro 派生 `plan.pro`、`clipboard.unlimited`、`stage.unlimited`、`cloud.storage.3gb`；旧缓存的 Pro 无到期时间时须刷新。
 
-`CloudStorageQuotaService` 通过当前云用户的 MobileBilling 绑定查询权益，不能借机器管理员账户。官方 cloud profile 开启普通项目写入配额校验；desktop/self-host 默认关闭。Pro 为 3GiB 持久空间，免费账户无持久空间；到期已有文件仍能读、删。云写入以所属用户行锁串行计量，复制、编辑、AI 产物和模板都计入；优先核算实际磁盘字节，回收站中仍在磁盘上的文件继续占用。所有账户临时中转池为 200MiB，同时包含手机上传及桌面取件暂存，ACK 后释放，不是每月流量。
+`CloudStorageQuotaService` 通过当前云用户的 MobileBilling 绑定查询权益，不能借机器管理员账户。官方 cloud profile 开启普通项目写入配额校验；desktop/self-host 默认关闭。Pro 为 3GiB 持久空间，免费账户无持久空间；到期已有文件仍能读、删（含手机备份，读写分别用 `canReadBackups` / `requireBackupWrite`，dev-board#2265）。云写入以所属用户行锁串行计量，复制、编辑、AI 产物和模板都计入；优先核算实际磁盘字节，回收站中仍在磁盘上的文件继续占用。所有账户临时中转池为 200MiB，同时包含手机上传及桌面取件暂存，ACK 后释放，不是每月流量。
 
 验证入口：`EntitlementServiceTest`、`HttpMobileBillingClientTest`、`CloudStorageQuotaServiceTest`、`ProjectFileServiceCloudQuotaTest`、`MobileRelayStoreServiceTest`、`MobileTransferServiceTest`；官网独立空目录脚本 `verify-subscription-allowance.mts`。跨仓细节及经营测算见 `docs/handoffs/2026-10-11-subscription-project-unification.md`。合并不等于部署。
 

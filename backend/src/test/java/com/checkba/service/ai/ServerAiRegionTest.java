@@ -361,11 +361,12 @@ class ServerAiRegionTest {
         for (String next : List.of("JP", "CN")) {
             told.clear();
             build();
-            region.pool = java.util.concurrent.ForkJoinPool.commonPool();
-            CountDownLatch release = new CountDownLatch(1);
+            var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+            region.pool = pool;
+            CountDownLatch release = new CountDownLatch(1), second = new CountDownLatch(1);
             org.mockito.Mockito.doAnswer(i -> {
                 told.add(i.getArgument(0) + " " + i.getArgument(1));
-                if (!"US".equals(i.getArgument(1))) return Set.of();
+                if (!"US".equals(i.getArgument(1))) { second.countDown(); return Set.of(); }
                 release.await();
                 return Set.of(Family.ANTHROPIC);
             }).when(keys).alignRegion(any(), any());
@@ -375,6 +376,11 @@ class ServerAiRegionTest {
             traffic(ANN, next);
             release.countDown();
             assertEquals("CN".equals(next) ? REGION : SWITCH_OFF, waiting.get(4, java.util.concurrent.TimeUnit.SECONDS), next);
+            // The request about both countries starts only after the answer above. A call to the mock from another thread
+            // while the next round sets its answer takes that answer, so this round has to be over first.
+            assertTrue(second.await(4, java.util.concurrent.TimeUnit.SECONDS), next);
+            pool.shutdown();
+            assertTrue(pool.awaitTermination(4, java.util.concurrent.TimeUnit.SECONDS), next);
         }
     }
 
