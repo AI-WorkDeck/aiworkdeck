@@ -223,6 +223,26 @@ class ProjectFilePdfServiceTest {
     }
 
     @Test
+    @DisplayName("dev-board#2485：没带进度号的合并结束时，不清掉别的合并的进度")
+    void mergeWithoutProgressIdLeavesOtherProgressAlone() throws Exception {
+        byte[] pdf;
+        try (var document = new PDDocument(); var out = new ByteArrayOutputStream()) {
+            document.addPage(new org.apache.pdfbox.pdmodel.PDPage()); document.save(out); pdf = out.toByteArray();
+        }
+        var first = registerFile("a.pdf", "pdf", pdf);
+        var second = registerFile("b.pdf", "pdf", pdf);
+        var word = registerFile("contract.docx", "docx", createSampleDocx("合同"));
+        var seen = new java.util.ArrayList<Integer>();
+        when(converter.convert(any(), anyString())).thenAnswer(inv -> {
+            service.mergeFilesToPdf(1L, List.of(first.getId(), second.getId()), 9L);
+            seen.add(service.mergeProgress(1L, "null", 9L));
+            return pdf;
+        });
+        service.mergeFilesToPdfReport(1L, List.of(first.getId(), word.getId()), 9L, "null");
+        assertEquals(List.of(2), seen);
+    }
+
+    @Test
     void imagesAndExistingPdfMergeWithoutLibreOffice() throws Exception {
         var image = registerFile("scan.png", "png", createSamplePng());
         byte[] pdf;

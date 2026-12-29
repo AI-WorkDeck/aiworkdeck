@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "PDF में मिलाएँ",
   "convertingToPdf": "PDF में बदला जा रहा है",
   "mergingToPdf": "PDF मिलाया जा रहा है: फ़ाइल {n} / {total}",
+  "mergeBusy": "एक मर्ज अभी चल रहा है। कृपया उसके पूरा होने तक प्रतीक्षा करें।",
   "convertToPdfSuccess": "PDF में रूपांतरित: {name}",
   "pdfFinalViewNote": "(अंतिम संस्करण: Word फ़ाइल के {n} लंबित ट्रैक किए गए परिवर्तनों के चिह्न नहीं दिखाए गए)",
   "mergeToPdfSuccess": "PDF में मर्ज किया गया: {name}",

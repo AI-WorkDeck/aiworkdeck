@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "Combinar en PDF",
   "convertingToPdf": "Convirtiendo a PDF",
   "mergingToPdf": "Combinando PDF: archivo {n} de {total}",
+  "mergeBusy": "Todavía hay una combinación en curso. Espera a que termine.",
   "convertToPdfSuccess": "Convertido a PDF: {name}",
   "pdfFinalViewNote": "(versión final: no se muestran las marcas de {n} cambios pendientes del archivo Word)",
   "mergeToPdfSuccess": "Combinado en PDF: {name}",

@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "Zu PDF zusammenführen",
   "convertingToPdf": "Wird in PDF umgewandelt",
   "mergingToPdf": "PDF wird zusammengeführt: Datei {n} von {total}",
+  "mergeBusy": "Eine Zusammenführung läuft noch. Bitte warten Sie, bis sie abgeschlossen ist.",
   "convertToPdfSuccess": "In PDF umgewandelt: {name}",
   "pdfFinalViewNote": "(Endfassung: Markierungen für {n} offene Änderungen in der Word-Datei werden nicht angezeigt)",
   "mergeToPdfSuccess": "Zu PDF zusammengeführt: {name}",

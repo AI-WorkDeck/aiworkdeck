@@ -932,6 +932,7 @@ import { getCloudLocalOnly } from '@/services/api.js'
 import { nativeEvent, nativeDataTransfer, isExternalFileDrag, compatibleDropEffect, claimExternalDrop, captureDroppedFiles, importDroppedFile, savedUnderAnotherName } from '@/utils/fileTreeExternalDrop.js'
 import { prefetchLocalFilePath, startExternalFileDrag, clearLocalPathCache } from '@/utils/fileLocalDrag.js'
 import { isTranscribableMedia as isTranscribableMediaItem } from '@/utils/audioAttachment.js'
+import { t as t$ } from '@/i18n'
 import { canConvertItemToPdf, canMergeItemsToPdf, pdfConversionRecoveryOptions, pdfDoneTitle, builtInPdfFallbackTarget, trackMergeProgress } from '@/utils/fileTreePdfActions.js'
 import { canPrintItem, canExtractItem, canMoveItems, canCompressItems, printPdfBlob } from '@/utils/fileTreeExtraActions.js'
 import { isWithinSubmenuAim } from '@/utils/menuAim.js'
@@ -1420,6 +1421,7 @@ export default {
         const key = newVal != null ? String(newVal) : ''
         const prevKey = oldVal != null ? String(oldVal) : ''
         if (key !== prevKey) {
+          this.stopMergeProgress()
           this.$refs?.createMenu?.close()
           this.refCounts = {}
           this.tagView = false
@@ -1503,6 +1505,7 @@ export default {
     if (typeof window !== 'undefined') window.addEventListener('keydown', this._onTagDialogKeydown, true)
   },
   beforeUnmount() {
+    this.stopMergeProgress()
     if (this._stopRevisionRefresh) this._stopRevisionRefresh()
     this._fileChangesMounted = false
     this.tagsRequest++
@@ -3263,43 +3266,61 @@ export default {
       }
     },
 
+    /** 收起本面板的合并进度。换项目、卸载时合并请求照常跑完，只是不再改提示。 */
+    stopMergeProgress() {
+      if (!this._mergeRun) return
+      this._mergeRun.stop()
+      this._mergeRun = null
+      uni.hideLoading()
+    },
+
     async handleContextMergeToPdf() {
       const items = this.contextTargetItems()
       this.closeContextMenu()
       if (!Array.isArray(items) || items.length < 2 || !this.projectId) return
       const projectId = typeof this.projectId === 'string' ? Number(this.projectId) : this.projectId
+      // 进度提示全局只有一条：两次合并同时跑，份数会互相覆盖（dev-board#2485）
+      if (this._mergeRun) {
+        uni.showToast({ title: this.$t('fileTree.mergeBusy'), icon: 'none' })
+        return
+      }
       const fileIds = items.map(f => f.id)
       const progressId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
-      const stopProgress = trackMergeProgress({
+      // 合并可能在离开项目后才结束，那时 this.$t 已随组件卸载被删，结果提示用全局的 t$
+      const run = {}
+      const current = () => this._mergeRun === run
+      this._mergeRun = run
+      run.stop = trackMergeProgress({
         total: fileIds.length,
         show: (n, total) => uni.showLoading({ title: this.$t('fileTree.mergingToPdf', { n, total }) }),
         read: () => getMergePdfProgress(projectId, progressId).then(res => res.data.current),
       })
       try {
-        const res = await mergeFilesToPdf(projectId, fileIds, progressId).finally(stopProgress)
+        const res = await mergeFilesToPdf(projectId, fileIds, progressId).finally(run.stop)
         const created = res && (res.data || res)
-        await this.loadFiles()
-        this.$emit('files-changed')
-        if (created && created.id != null) {
+        if (current()) {
+          await this.loadFiles()
+          this.$emit('files-changed')
+        }
+        if (current() && created && created.id != null) {
           this.revealFile(created.id)
         }
         uni.showToast({
-          title: pdfDoneTitle(res, (k, p) => this.$t(k, p), 'fileTree.mergeToPdfSuccess'),
+          title: pdfDoneTitle(res, t$, 'fileTree.mergeToPdfSuccess'),
           icon: 'none',
           duration: res && res.revisionsHidden ? 5000 : 1500
         })
       } catch (e) {
         console.error('合并为 PDF 失败:', e)
-        uni.hideLoading()
+        const canRecover = current() && this.builtInPdfExport
+        if (current()) this.stopMergeProgress()
         uni.showModal(pdfConversionRecoveryOptions({
-          error: e, items, t: (key) => this.$t(key), canRecover: this.builtInPdfExport,
+          error: e, items, t: t$, canRecover,
           openFile: (file) => this.$emit('file-open', file),
           exportFile: (file) => { if (this.projectId === projectId) this.$emit('file-export-pdf', file) },
         }))
       } finally {
-        if (typeof uni !== 'undefined' && typeof uni.hideLoading === 'function') {
-          uni.hideLoading()
-        }
+        if (current()) this.stopMergeProgress()
       }
     },
 

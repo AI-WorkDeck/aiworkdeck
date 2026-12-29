@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "دمج في PDF",
   "convertingToPdf": "جارٍ التحويل إلى PDF",
   "mergingToPdf": "جارٍ دمج PDF: الملف {n} من {total}",
+  "mergeBusy": "لا تزال عملية دمج قيد التنفيذ. يُرجى الانتظار حتى تنتهي.",
   "convertToPdfSuccess": "تم التحويل إلى PDF: {name}",
   "pdfFinalViewNote": "(النسخة النهائية: لا تظهر علامات {n} من التغييرات المعلقة في ملف Word)",
   "mergeToPdfSuccess": "تم الدمج في PDF: {name}",

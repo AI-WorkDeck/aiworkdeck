@@ -88,7 +88,14 @@ test('进度文字：合并写第 n / N 份，单个文件不写份数（dev-boa
   assert.equal(zh.pdfConverting, '正在转为 PDF：“{name}”')
 })
 
-test('转 PDF 的进度条浮在工作台上方，不占位（dev-board#2486）', () => {
-  const scss = readFileSync(new URL('../src/pages/project-overview/project-overview.scss', import.meta.url), 'utf8')
-  assert.match(scss, /\.pdf-export-recovery \{\s*position: fixed;/)
+test('转 PDF 的进度条在编辑区内贴底、不占位，外壳常驻，按钮是原生 button（dev-board#2486）', () => {
+  const read = ext => readFileSync(new URL('../src/pages/project-overview/project-overview.' + ext, import.meta.url), 'utf8')
+  assert.match(read('scss'), /\.pdf-export-recovery-host \{\s*position: absolute;/)
+  const vue = read('vue')
+  const at = vue.indexOf('class="pdf-export-recovery-host"')
+  assert.ok(at > vue.indexOf('class="editors-container"') && at < vue.indexOf('class="bottom-panel"'))
+  const bar = vue.slice(at, vue.indexOf('class="bottom-panel"'))
+  assert.match(bar, /^class="pdf-export-recovery-host" role="status" aria-live="polite" aria-atomic="true">/)
+  assert.doesNotMatch(bar, /<button/)
+  assert.equal(bar.match(/<component :is="'button'"/g).length, 2)
 })

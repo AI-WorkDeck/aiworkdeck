@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "合併為 PDF",
   "convertingToPdf": "正在轉為 PDF",
   "mergingToPdf": "正在合併 PDF：第 {n} / {total} 份",
+  "mergeBusy": "上一次合併尚未完成，請等它完成後再合併",
   "convertToPdfSuccess": "已轉為 PDF：{name}",
   "pdfFinalViewNote": "（最終稿：未顯示 Word 檔案中 {n} 處未處理修訂的標記）",
   "mergeToPdfSuccess": "已合併為 PDF：{name}",

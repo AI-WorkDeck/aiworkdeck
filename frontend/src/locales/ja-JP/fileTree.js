@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "PDFに結合",
   "convertingToPdf": "PDFに変換しています",
   "mergingToPdf": "PDFを結合しています：{total} 件中 {n} 件目",
+  "mergeBusy": "前回の結合がまだ終わっていません。完了してからもう一度お試しください。",
   "convertToPdfSuccess": "PDFに変換しました: {name}",
   "pdfFinalViewNote": "（最終版：Word ファイル内の未処理の変更履歴 {n} 件の表示は含まれていません）",
   "mergeToPdfSuccess": "PDFに結合しました: {name}",

@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "PDF olarak birleştir",
   "convertingToPdf": "PDF'e dönüştürülüyor",
   "mergingToPdf": "PDF birleştiriliyor: dosya {n} / {total}",
+  "mergeBusy": "Bir birleştirme hâlâ sürüyor. Lütfen bitmesini bekleyin.",
   "convertToPdfSuccess": "PDF'ye dönüştürüldü: {name}",
   "pdfFinalViewNote": "(son sürüm: Word dosyasındaki {n} bekleyen izlenen değişikliğin işaretleri gösterilmez)",
   "mergeToPdfSuccess": "PDF olarak birleştirildi: {name}",

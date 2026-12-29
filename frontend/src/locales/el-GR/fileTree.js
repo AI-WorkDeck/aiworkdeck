@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "Συγχώνευση σε PDF",
   "convertingToPdf": "Μετατροπή σε PDF",
   "mergingToPdf": "Συγχώνευση PDF: αρχείο {n} από {total}",
+  "mergeBusy": "Μια συγχώνευση βρίσκεται ακόμη σε εξέλιξη. Περιμένετε να ολοκληρωθεί.",
   "convertToPdfSuccess": "Μετατράπηκε σε PDF: {name}",
   "pdfFinalViewNote": "(τελική έκδοση: δεν εμφανίζεται η σήμανση {n} εκκρεμών αλλαγών του αρχείου Word)",
   "mergeToPdfSuccess": "Συγχωνεύτηκαν σε PDF: {name}",

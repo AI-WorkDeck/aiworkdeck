@@ -124,6 +124,7 @@ export default {
   mergeToPdf: 'Merge to PDF',
   convertingToPdf: 'Converting to PDF',
   mergingToPdf: 'Merging PDF: file {n} of {total}',
+  mergeBusy: 'A merge is still running. Please wait for it to finish.',
   convertToPdfSuccess: 'Converted to PDF: {name}',
   pdfFinalViewNote: '(final version: markup for {n} pending tracked changes in the Word file is not shown)',
   mergeToPdfSuccess: 'Merged to PDF: {name}',

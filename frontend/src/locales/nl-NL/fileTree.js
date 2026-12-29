@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "Samenvoegen naar PDF",
   "convertingToPdf": "Converteren naar PDF",
   "mergingToPdf": "PDF samenvoegen: bestand {n} van {total}",
+  "mergeBusy": "Er loopt nog een samenvoeging. Wacht tot deze klaar is.",
   "convertToPdfSuccess": "Geconverteerd naar PDF: {name}",
   "pdfFinalViewNote": "(definitieve versie: markeringen van {n} openstaande wijzigingen in het Word-bestand worden niet getoond)",
   "mergeToPdfSuccess": "Samengevoegd naar PDF: {name}",

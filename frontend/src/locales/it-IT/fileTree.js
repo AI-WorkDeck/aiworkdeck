@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "Unisci in PDF",
   "convertingToPdf": "Conversione in PDF",
   "mergingToPdf": "Unione PDF: file {n} di {total}",
+  "mergeBusy": "Un’unione è ancora in corso. Attendi che finisca.",
   "convertToPdfSuccess": "Convertito in PDF: {name}",
   "pdfFinalViewNote": "(versione finale: il markup di {n} revisioni in sospeso nel file Word non è mostrato)",
   "mergeToPdfSuccess": "Unito in PDF: {name}",

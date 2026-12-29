@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "Fusionner en PDF",
   "convertingToPdf": "Conversion en PDF",
   "mergingToPdf": "Fusion du PDF : fichier {n} sur {total}",
+  "mergeBusy": "Une fusion est encore en cours. Veuillez attendre qu’elle se termine.",
   "convertToPdfSuccess": "Converti en PDF : {name}",
   "pdfFinalViewNote": "(version finale : le marquage de {n} modifications en attente dans le fichier Word n’est pas affiché)",
   "mergeToPdfSuccess": "Fusionné en PDF : {name}",

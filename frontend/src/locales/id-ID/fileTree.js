@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "Gabungkan ke PDF",
   "convertingToPdf": "Mengonversi ke PDF",
   "mergingToPdf": "Menggabungkan PDF: file {n} dari {total}",
+  "mergeBusy": "Penggabungan sebelumnya masih berjalan. Tunggu hingga selesai.",
   "convertToPdfSuccess": "Dikonversi ke PDF: {name}",
   "pdfFinalViewNote": "(versi final: markah {n} perubahan terlacak yang tertunda di file Word tidak ditampilkan)",
   "mergeToPdfSuccess": "Digabungkan ke PDF: {name}",

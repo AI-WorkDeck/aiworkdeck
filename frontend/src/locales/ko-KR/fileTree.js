@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "PDF로 병합",
   "convertingToPdf": "PDF로 변환하는 중",
   "mergingToPdf": "PDF 병합 중: {total}개 중 {n}번째 파일",
+  "mergeBusy": "이전 병합이 아직 진행 중입니다. 완료된 후 다시 시도하세요.",
   "convertToPdfSuccess": "PDF로 변환됨: {name}",
   "pdfFinalViewNote": "(최종본: Word 파일에 있는 미처리 변경 내용 {n}건의 표시는 포함되지 않음)",
   "mergeToPdfSuccess": "PDF로 병합됨: {name}",

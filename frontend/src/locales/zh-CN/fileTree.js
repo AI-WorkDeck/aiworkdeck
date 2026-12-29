@@ -124,6 +124,7 @@ export default {
   mergeToPdf: '合并为 PDF',
   convertingToPdf: '正在转为 PDF',
   mergingToPdf: '正在合并 PDF：第 {n} / {total} 份',
+  mergeBusy: '上一次合并还没完成，请等它完成后再合并',
   convertToPdfSuccess: '已转为 PDF：{name}',
   pdfFinalViewNote: '（最终稿：未显示 Word 文件中 {n} 处未处理修订的痕迹）',
   mergeToPdfSuccess: '已合并为 PDF：{name}',

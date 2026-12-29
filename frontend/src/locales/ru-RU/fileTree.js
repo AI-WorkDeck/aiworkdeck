@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "Объединить в PDF",
   "convertingToPdf": "Конвертация в PDF",
   "mergingToPdf": "Объединение PDF: файл {n} из {total}",
+  "mergeBusy": "Предыдущее объединение ещё выполняется. Дождитесь его завершения.",
   "convertToPdfSuccess": "Конвертировано в PDF: {name}",
   "pdfFinalViewNote": "(окончательная версия: пометки {n} непринятых исправлений из файла Word не показаны)",
   "mergeToPdfSuccess": "Объединено в PDF: {name}",

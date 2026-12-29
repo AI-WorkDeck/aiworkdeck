@@ -154,8 +154,6 @@ export default {
 }
 /* 助理页的头部（名字、分页条）在这个高度：提示落到分页条下面，不盖住名字 */
 body:has(.ast-page) .awd-toast-stack { top: 188px; }
-/* 转 PDF 的浮条在顶栏下方：提示落到它下面，不盖住「取消」（dev-board#2486） */
-body:has(.pdf-export-recovery) .awd-toast-stack { top: 136px; }
 
 .awd-toast {
   display: flex;

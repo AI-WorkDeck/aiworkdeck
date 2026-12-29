@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "รวมเป็น PDF",
   "convertingToPdf": "กำลังแปลงเป็น PDF",
   "mergingToPdf": "กำลังรวม PDF: ไฟล์ที่ {n} จาก {total}",
+  "mergeBusy": "การรวมครั้งก่อนยังไม่เสร็จ โปรดรอให้เสร็จก่อน",
   "convertToPdfSuccess": "แปลงเป็น PDF แล้ว: {name}",
   "pdfFinalViewNote": "(ฉบับสุดท้าย: ไม่แสดงเครื่องหมายของการแก้ไขที่ยังค้างอยู่ {n} รายการในไฟล์ Word)",
   "mergeToPdfSuccess": "รวมเป็น PDF แล้ว: {name}",

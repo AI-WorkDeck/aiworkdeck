@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "Gộp thành PDF",
   "convertingToPdf": "Đang chuyển đổi sang PDF",
   "mergingToPdf": "Đang gộp PDF: tệp {n} / {total}",
+  "mergeBusy": "Lần gộp trước vẫn đang chạy. Vui lòng chờ hoàn tất.",
   "convertToPdfSuccess": "Đã chuyển đổi sang PDF: {name}",
   "pdfFinalViewNote": "(bản cuối: không hiển thị đánh dấu của {n} thay đổi đang chờ trong tệp Word)",
   "mergeToPdfSuccess": "Đã gộp thành PDF: {name}",

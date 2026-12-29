@@ -184,7 +184,9 @@ public class ProjectFilePdfService {
                     "合并 PDF 失败: " + e.getMessage(),
                     "Failed to merge PDFs: " + e.getMessage()), e);
         } finally {
-            mergeProgress.remove(progressKey(projectId, progressId, userId));
+            if (StringUtils.hasText(progressId)) {
+                mergeProgress.remove(progressKey(projectId, progressId, userId));
+            }
             for (PDDocument d : opened) {
                 try {
                     d.close();

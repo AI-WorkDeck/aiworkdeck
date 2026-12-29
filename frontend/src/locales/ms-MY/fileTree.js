@@ -117,6 +117,7 @@ export default {
   "mergeToPdf": "Gabungkan ke PDF",
   "convertingToPdf": "Menukar ke PDF",
   "mergingToPdf": "Menggabungkan PDF: fail {n} daripada {total}",
+  "mergeBusy": "Penggabungan sebelumnya masih berjalan. Sila tunggu sehingga selesai.",
   "convertToPdfSuccess": "Ditukar ke PDF: {name}",
   "pdfFinalViewNote": "(versi akhir: tanda {n} perubahan terjejak yang belum selesai dalam fail Word tidak dipaparkan)",
   "mergeToPdfSuccess": "Digabungkan ke PDF: {name}",
