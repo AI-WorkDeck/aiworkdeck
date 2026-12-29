@@ -866,6 +866,7 @@
   "access.workflow.revoke": "委員の指名を取り消す",
   "access.workflow.revokeCount": "この委員には審査待ちが {0} 件あります。指名取消し後に担当を変更してください。",
   "access.workflow.revokeUnknown": "取消し後、この委員は審査できなくなります。審査待ち案件を確認し、担当を変更してください。",
+  "access.workflow.revokeOnly": "取消し後、この委員は審査できなくなります。現在のバージョンでは担当変更ができないため、審査待ち案件は止まります。更新後に取り消すことをお勧めします。",
   "access.workflow.withdraw": "申請を取り下げる",
   "access.workflow.withdrawConfirm": "取下げにより今回の審査を停止します。元の申請と提出済みの意見は保存されます。"
 }

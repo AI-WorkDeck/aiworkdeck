@@ -150,8 +150,8 @@ test('administrator can reassign all displayed pending applications using their 
   h.data.committee.push({ id: 'replacement', version: 1, member: { userId: 44, name: '合成接任委员' }, state: 'ACCEPTED' });
   h.data.committee[0].state = 'REVOKED';
   h.data.reassignmentQueue = [
-    { id, version: 3, title: '合成待批甲', status: 'PENDING_COMMITTEE_REVIEW', applicantId: 22, leadId: 22, committeeId: 33 },
-    { id: '22345678-1234-1234-1234-123456789012', version: 5, title: '合成待批乙', status: 'PENDING_LAWYER_CLEARANCE', applicantId: 22, leadId: 22, committeeId: 33 }
+    { id, version: 3, title: '合成待批甲', status: 'PENDING_COMMITTEE_REVIEW', committeeId: 33, eligibleCommitteeIds: [44] },
+    { id: '22345678-1234-1234-1234-123456789012', version: 5, title: '合成待批乙', status: 'PENDING_LAWYER_CLEARANCE', committeeId: 33, eligibleCommitteeIds: [44, 55] }
   ];
   await h.refresh();
   const queue = h.dom.window.document.querySelector('[data-role="reassignment-queue"]');
@@ -197,7 +197,10 @@ test('new host with an older cloud does not expose unsupported recovery controls
   await h.refresh();
   assert.equal(h.dom.window.document.querySelector('[data-role="reassignment-queue"]'), null);
   assert.equal(h.dom.window.document.querySelector('[data-action="withdraw"]'), null);
-  assert.ok([...h.$('workflow-appointments').querySelectorAll('button')].some(b => b.textContent === '撤销委员指派'));
+  const revoke = [...h.$('workflow-appointments').querySelectorAll('button')].find(b => b.textContent === '撤销委员指派');
+  assert.ok(revoke);revoke.click();
+  const message = h.$('workflow-appointments').querySelector('[data-role="revoke-confirm"] p').textContent;
+  assert.match(message, /不支持改派/, 'the confirmation does not send the administrator to a control that is not there');
 });
 
 test('withdrawn application can prefill a fresh submission without restoring consent or reusing its ID', async t => {
@@ -215,11 +218,11 @@ test('withdrawn application can prefill a fresh submission without restoring con
   assert.notEqual(h.calls.find(c => c.action === 'workflowSubmit').params.requestId, id);
 });
 
-test('single reassignment filters applicants, lead lawyers and consulted lawyers; cancelling revocation sends nothing', async t => {
+test('single reassignment offers only the reviewers the server lists; cancelling revocation sends nothing', async t => {
   const h = await harness({ self: { userId: 11, name: '合成管理员', firmAdmin: true } });t.after(() => h.dom.window.close());
   h.data.capabilities = ['workflowReassign', 'workflowWithdraw'];
   for (const userId of [22, 44, 55, 66]) h.data.committee.push({ id: String(userId), state: 'ACCEPTED', member: { userId, name: `Synthetic ${userId}` } });
-  h.data.reassignmentQueue = [{ id, version: 2, title: '合成申请', status: 'PENDING_LAWYER_CLEARANCE', applicantId: 22, leadId: 55, committeeId: 33, consultedIds: [66] }];
+  h.data.reassignmentQueue = [{ id, version: 2, title: '合成申请', status: 'PENDING_LAWYER_CLEARANCE', committeeId: 33, eligibleCommitteeIds: [44, 77] }];
   await h.refresh();
   const row = h.dom.window.document.querySelector('.workflow-assignment-row');
   assert.deepEqual([...row.querySelector('select').options].map(o => o.value), ['44']);
@@ -229,4 +232,16 @@ test('single reassignment filters applicants, lead lawyers and consulted lawyers
   const box = h.$('workflow-appointments').querySelector('[data-role="revoke-confirm"]');
   box.querySelector('button').click();await tick();
   assert.equal(h.calls.some(c => c.action === 'workflowAppoint'), false);
+});
+
+test('resubmission keeps the practice choice valid and names the lead lawyer', async t => {
+  const h = await harness();t.after(() => h.dom.window.close());
+  h.data.capabilities = ['workflowReassign', 'workflowWithdraw'];
+  h.data.records = [{ id, version: 5, title: '撤回的合成申请', clientName: '合成客户', practiceArea: '', status: 'WITHDRAWN', risk: 'GREEN',
+    applicantId: 11, leadId: 88, leadName: '合成主办', committeeId: 33, clearances: [] }];
+  await h.refresh();
+  h.$('workflow-records').querySelector('[data-action="resubmit"]').click();await tick();
+  assert.notEqual(h.$('workflow-practice').selectedIndex, -1);
+  assert.equal(h.$('workflow-lead').value, '88');
+  assert.equal(h.$('workflow-lead').selectedOptions[0].textContent, '合成主办');
 });

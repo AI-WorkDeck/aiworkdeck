@@ -866,6 +866,7 @@
   "access.workflow.revoke": "Cabut penunjukan anggota",
   "access.workflow.revokeCount": "Anggota ini memiliki {0} permohonan tertunda. Alihkan setelah penunjukannya dicabut.",
   "access.workflow.revokeUnknown": "Anggota ini tidak dapat meninjau lagi. Periksa dan alihkan permohonannya yang tertunda.",
+  "access.workflow.revokeOnly": "Anggota ini tidak dapat meninjau lagi. Versi ini tidak mendukung pengalihan, sehingga permohonannya yang tertunda akan terhenti. Sebaiknya perbarui sebelum mencabut.",
   "access.workflow.withdraw": "Tarik permohonan",
   "access.workflow.withdrawConfirm": "Penarikan menghentikan peninjauan ini. Permohonan asli dan pendapat yang telah diberikan tetap disimpan."
 }

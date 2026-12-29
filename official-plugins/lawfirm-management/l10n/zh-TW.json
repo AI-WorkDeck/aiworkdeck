@@ -866,6 +866,7 @@
   "access.workflow.revoke": "撤銷委員指派",
   "access.workflow.revokeCount": "該委員名下有 {0} 件待批，撤銷後請改派。",
   "access.workflow.revokeUnknown": "撤銷後，該成員將不能再審批。請核對其待批事項並安排改派。",
+  "access.workflow.revokeOnly": "撤銷後，該成員將不能再審批。目前版本不支援改派，其名下待批事項會停住，建議升級後再撤銷。",
   "access.workflow.withdraw": "撤回申請",
   "access.workflow.withdrawConfirm": "撤回後停止本次審批，原申請和已作出的意見會保留。"
 }

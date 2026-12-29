@@ -887,6 +887,7 @@ test('an intake linked to a withdrawn Firm cloud application can be linked to th
   t.after(() => p.dom.window.close());
   const card = () => p.$('intake-list').querySelector('.item-card');
   assert.match(card().textContent, /已关联律所云端利冲：已撤回/);
+  assert.equal([...card().querySelectorAll('.cloud-link button')].some(b => /取回云端终审结论/.test(b.textContent)), false, 'a withdrawn application has no conclusion to fetch');
   [...card().querySelectorAll('.cloud-link button')].find(b => /关联律所云端利冲/.test(b.textContent)).click(); await tick();
   assert.deepEqual([...card().querySelector('.cloud-link select').options].map(o => o.value), [next], 'the withdrawn application is not offered again');
   [...card().querySelectorAll('.cloud-link button')].find(b => /关联并取回结论/.test(b.textContent)).click(); await tick();

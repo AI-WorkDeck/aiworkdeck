@@ -917,9 +917,9 @@ manifest 与 contributes/settings 里的 `name`/`description`/`label` 值**整�
 
 `lawfirm.request` 的方法签名不变。握手 `context.capabilities` 中的 `lawfirm.workflowRecovery` 表示桌面宿主能转发新动作；`workflowOverview.capabilities` 中的 `workflowReassign`、`workflowWithdraw` 表示云端支持相应动作。插件必须同时检查两层能力，旧宿主或旧云端缺少任一声明时隐藏新动作，保留旧流程。
 
-- 管理员：`workflowReassign {committeeId, records:[{recordId,expectedVersion}]}`，一件或批量改派本所待批审批，返回 `{reassigned}`；列表取管理员专用 `reassignmentQueue`，其中不包含案件正文或征询内容。
+- 管理员：`workflowReassign {committeeId, records:[{recordId,expectedVersion}]}`，一件或批量改派本所待批审批，返回 `{reassigned}`；列表取管理员专用 `reassignmentQueue`，其中不包含案件正文、征询内容，也不包含申请人、主办和被征询人；每件的 `eligibleCommitteeIds` 是可接任的委员编号，插件按它给选项，提交时服务端会再核验。
 - 提交人：`workflowWithdraw {recordId,expectedVersion}`，返回状态 `WITHDRAWN` 的原记录；再次提交使用新 `requestId`，不覆盖原申请。
-- `workflowOverview.committee[].pendingCount` 是管理员读取时的待批数，撤销前展示提醒，不作为允许撤销的条件。旧字段和动作保持兼容；`workflowReview.expectedVersion` 为新增可选字段，新插件应传入，旧插件仍按当前权限校验。
+- `workflowOverview.committee[].pendingCount` 是管理员读取时的待批数，撤销前展示提醒，不作为允许撤销的条件。旧字段和动作保持兼容；`workflowReview.expectedVersion` 为新增可选字段，新插件应传入，旧插件仍按当前权限校验。已有结论后，内容相同且版本号正好是上一版的请求按重发处理，其余带版本号的请求一律按已变更拒绝。
 
 ## 15. 能力槽与能力包（contributes.capabilities，v2.10）
 

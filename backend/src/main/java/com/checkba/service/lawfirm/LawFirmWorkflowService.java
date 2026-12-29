@@ -92,13 +92,13 @@ public class LawFirmWorkflowService {
 
     private Map<String,Object> overview(LawFirmAuthority.Member me) {
         var all=workflows.findByFirmIdOrderByCreatedAtDesc(me.firmId());
-        List<Map<String,Object>> committee=new ArrayList<>();
+        List<Map<String,Object>> committee=new ArrayList<>();List<Long> accepted=new ArrayList<>();
         for (LawFirmCommitteeAppointment a:appointments.findByFirmId(me.firmId())) {
             if (!me.firmAdmin() && !Objects.equals(a.getUserId(),me.userId()) && !"ACCEPTED".equals(a.getState())) continue;
             try {
                 var row=new LinkedHashMap<>(appointmentView(a,authority.requireMember(me.userId(),a.getUserId())));
                 if(me.firmAdmin()) row.put("pendingCount",all.stream().filter(w->PENDING.contains(w.getStatus())&&Objects.equals(w.getCommitteeId(),a.getUserId())).count());
-                committee.add(row);
+                committee.add(row);if("ACCEPTED".equals(a.getState())) accepted.add(a.getUserId());
             }
             catch (IllegalArgumentException revoked) { /* A departed member is no longer selectable. */ }
         }
@@ -106,16 +106,17 @@ public class LawFirmWorkflowService {
         for(LawFirmWorkflow w:all) if (visible(w,me)) records.add(view(w,me));
         return Map.of("self",me,"committee",committee,"records",records,
                 "capabilities",List.of("workflowReassign","workflowWithdraw"),
-                "reassignmentQueue",me.firmAdmin()?all.stream().filter(w->PENDING.contains(w.getStatus())).map(w->assignmentView(w,me)).toList():List.of());
+                "reassignmentQueue",me.firmAdmin()?all.stream().filter(w->PENDING.contains(w.getStatus())).map(w->assignmentView(w,me,accepted)).toList():List.of());
     }
 
-    /** Administrators manage routing without acquiring access to the application's contents or consultations. */
-    private Map<String,Object> assignmentView(LawFirmWorkflow w,LawFirmAuthority.Member me) {
+    /** Administrators manage routing without acquiring access to the application's contents, participants or consultations. */
+    private Map<String,Object> assignmentView(LawFirmWorkflow w,LawFirmAuthority.Member me,List<Long> accepted) {
+        Set<Long> excluded=new HashSet<>(List.of(w.getApplicantId(),w.getLeadId(),w.getCommitteeId()));
+        clearances.findByWorkflowId(w.getId()).forEach(c->excluded.add(c.getTargetId()));
         Map<String,Object> row=new LinkedHashMap<>();
         row.put("id",w.getId());row.put("title",w.getTitle());row.put("status",w.getStatus());row.put("version",w.getVersion());
-        row.put("applicantId",w.getApplicantId());row.put("leadId",w.getLeadId());row.put("committeeId",w.getCommitteeId());
-        row.put("committeeName",displayName(me,w.getCommitteeId()));
-        row.put("consultedIds",clearances.findByWorkflowId(w.getId()).stream().map(LawFirmWorkflowClearance::getTargetId).toList());
+        row.put("committeeId",w.getCommitteeId());row.put("committeeName",displayName(me,w.getCommitteeId()));
+        row.put("eligibleCommitteeIds",accepted.stream().filter(id->!excluded.contains(id)).toList());
         return row;
     }
 
@@ -294,9 +295,10 @@ public class LawFirmWorkflowService {
         return view(w,me);
     }
 
+    /** Rejected and withdrawn applications stay on record but never became matters, so the scan skips both. */
     private LawFirmMatterIntake projection(LawFirmWorkflow w,String title,String client,String counter,String practice,Long lead,Long applicant) {
         return LawFirmMatterIntake.builder().title(title).clientName(client).counterpartyName(counter).practiceArea(practice)
-                .leadLawyerUserId(lead).applicantUserId(applicant).status(w==null?"DRAFT":"REJECTED".equals(w.getStatus())?"REJECTED_CONFLICT":"APPROVED_FILED").build();
+                .leadLawyerUserId(lead).applicantUserId(applicant).status(w==null?"DRAFT":Set.of("REJECTED","WITHDRAWN").contains(w.getStatus())?"REJECTED_CONFLICT":"APPROVED_FILED").build();
     }
 
     private Map<String,Object> decideClearance(LawFirmAuthority.Member me,Map<String,Object> p) {
@@ -309,6 +311,7 @@ public class LawFirmWorkflowService {
             if(decision.equals(c.getDecision()) && Objects.equals(comment,c.getComment())) return view(w,me);
             throw new IllegalStateException(LangText.of("该征询已处理，请刷新查看", "This consultation has already been processed; please refresh"));
         }
+        if("WITHDRAWN".equals(w.getStatus())) throw workflowChanged();
         if(!"PENDING_LAWYER_CLEARANCE".equals(w.getStatus())) throw new IllegalStateException(LangText.of("申请已结束或进入终审，不能继续放行", "This application has concluded or entered final review and cannot be cleared"));
         c.setDecision(decision);c.setComment(comment);c.setDecidedAt(Instant.now());clearances.saveAndFlush(c);
         notices.updateBusinessState("lawfirm","workflow/"+w.getId()+"/clearance/"+me.userId(),List.of(me.userId()),"done",LangText.of("已确认：","Confirmed: ")+w.getTitle());
@@ -326,20 +329,22 @@ public class LawFirmWorkflowService {
     private Map<String,Object> review(LawFirmAuthority.Member me,Map<String,Object> p) {
         var current=workflows.findById(uuid(p,"recordId")).orElseThrow(LawFirmAuthority::denied);
         if(!current.getFirmId().equals(me.firmId())) throw LawFirmAuthority.denied();
-        // Old plugins omit expectedVersion. They still get a useful message if reassignment removed their access.
-        if(!visible(current,me)) throw LawFirmAuthority.denied(WorkflowText.get("changed"));
+        // Only a current committee member may have lost this review to reassignment. Everyone else gets the same answer as for a missing record.
+        if(!visible(current,me)) throw accepted(me.firmId(),me.userId())?LawFirmAuthority.denied(WorkflowText.get("changed")):LawFirmAuthority.denied();
         LawFirmWorkflow w=requireWorkflow(me,uuid(p,"recordId"),true);
         if(!Objects.equals(w.getCommitteeId(),me.userId()) || Objects.equals(w.getApplicantId(),me.userId()) || Objects.equals(w.getLeadId(),me.userId())) throw LawFirmAuthority.denied();
         requireAcceptedCommittee(me,me.userId());
+        Long expected=p.containsKey("expectedVersion")?workflowVersion(p):null; // Released plugins send none.
         if("WITHDRAWN".equals(w.getStatus())) throw workflowChanged();
         String decision=text(p,"decision",20,true),comment=text(p,"comment",2000,true);
         if(!Set.of("APPROVED","REJECTED").contains(decision)) throw new IllegalArgumentException(LangText.of("终审决定无效", "Invalid final review decision"));
         if(Set.of("APPROVED","REJECTED").contains(w.getStatus())) {
-            if(decision.equals(w.getStatus()) && Objects.equals(comment,w.getDecisionComment())) return view(w,me);
+            // The decision advanced exactly one version, so only that request may be a resend after a lost reply.
+            if(decision.equals(w.getStatus()) && Objects.equals(comment,w.getDecisionComment()) && (expected==null || expected==w.getVersion()-1)) return view(w,me);
+            if(expected!=null) throw workflowChanged();
             throw new IllegalStateException(LangText.of("该申请已终结，请刷新查看", "This application has already concluded; please refresh"));
         }
-        // Checked after the repeat-request branch above, so resending a decision whose reply was lost still succeeds.
-        if(p.containsKey("expectedVersion")&&w.getVersion()!=workflowVersion(p)) throw workflowChanged();
+        if(expected!=null&&w.getVersion()!=expected) throw workflowChanged();
         if(!"PENDING_COMMITTEE_REVIEW".equals(w.getStatus())) throw new IllegalStateException(LangText.of("关联律师尚未全部放行", "Not all related lawyers have granted clearance yet"));
         w.setStatus(decision);w.setDecisionComment(comment);w.setUpdatedAt(Instant.now());workflows.saveAndFlush(w);
         notices.updateBusinessState("lawfirm",committeeNoticeKey(w),List.of(me.userId()),"done",LangText.of("已终审：","Reviewed: ")+w.getTitle());
@@ -391,7 +396,7 @@ public class LawFirmWorkflowService {
                 ||(Objects.equals(w.getCommitteeId(),me.userId())&&accepted(me.firmId(),me.userId()));
         Map<String,Object> out=new LinkedHashMap<>();out.put("id",w.getId());out.put("title",w.getTitle());out.put("status",w.getStatus());out.put("risk",w.getRisk());out.put("version",w.getVersion());
         out.put("applicantId",w.getApplicantId());out.put("leadId",w.getLeadId());out.put("committeeId",w.getCommitteeId());
-        if(full){out.put("clientName",w.getClientName());out.put("counterpartyName",w.getCounterpartyName());out.put("decisionComment",w.getDecisionComment());out.put("practiceArea",w.getPracticeArea());}
+        if(full){out.put("clientName",w.getClientName());out.put("counterpartyName",w.getCounterpartyName());out.put("decisionComment",w.getDecisionComment());out.put("practiceArea",w.getPracticeArea());out.put("leadName",displayName(me,w.getLeadId()));}
         var relevantClearances=clearances.findByWorkflowId(w.getId());
         if(relevantClearances.stream().anyMatch(c->Objects.equals(c.getTargetId(),me.userId())))
             out.put("consultationContext",Map.of("title",w.getTitle(),"clientName",w.getClientName(),"counterpartyName",Objects.toString(w.getCounterpartyName(),"")));

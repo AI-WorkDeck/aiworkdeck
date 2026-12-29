@@ -866,6 +866,7 @@
   "access.workflow.revoke": "Üye atamasını iptal et",
   "access.workflow.revokeCount": "Bu üyenin {0} bekleyen başvurusu var. Atamayı iptal ettikten sonra yeniden atayın.",
   "access.workflow.revokeUnknown": "Bu üye artık inceleme yapamayacak. Bekleyen başvurularını kontrol edip yeniden atayın.",
+  "access.workflow.revokeOnly": "Bu üye artık inceleme yapamayacak. Bu sürüm yeniden atamayı desteklemediğinden bekleyen başvuruları askıda kalır. İptal etmeden önce güncellemenizi öneririz.",
   "access.workflow.withdraw": "Başvuruyu geri çek",
   "access.workflow.withdrawConfirm": "Geri çekme bu incelemeyi durdurur. İlk başvuru ve verilmiş görüşler saklanır."
 }

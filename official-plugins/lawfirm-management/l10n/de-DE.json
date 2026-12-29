@@ -866,6 +866,7 @@
   "access.workflow.revoke": "Ernennung widerrufen",
   "access.workflow.revokeCount": "Dieses Mitglied hat {0} offene Anträge. Weisen Sie diese nach dem Widerruf neu zu.",
   "access.workflow.revokeUnknown": "Dieses Mitglied kann danach nicht mehr prüfen. Prüfen Sie die offenen Anträge und weisen Sie sie neu zu.",
+  "access.workflow.revokeOnly": "Dieses Mitglied kann danach nicht mehr prüfen. Diese Version unterstützt keine Neuzuweisung, offene Anträge bleiben daher liegen. Aktualisieren Sie am besten vor dem Widerruf.",
   "access.workflow.withdraw": "Antrag zurückziehen",
   "access.workflow.withdrawConfirm": "Der Rückzug beendet diese Prüfung. Der ursprüngliche Antrag und bereits abgegebene Stellungnahmen bleiben erhalten."
 }

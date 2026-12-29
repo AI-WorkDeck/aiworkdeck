@@ -866,6 +866,7 @@
   "access.workflow.revoke": "Revoke committee appointment",
   "access.workflow.revokeCount": "This member has {0} pending applications. Reassign them after revoking the appointment.",
   "access.workflow.revokeUnknown": "This member will no longer be able to review. Check and reassign their pending applications.",
+  "access.workflow.revokeOnly": "This member will no longer be able to review. This version cannot reassign applications, so any still pending with them will stall. We suggest updating before you revoke.",
   "access.workflow.withdraw": "Withdraw application",
   "access.workflow.withdrawConfirm": "Withdrawal stops this review. The original application and opinions already given will be retained."
 }

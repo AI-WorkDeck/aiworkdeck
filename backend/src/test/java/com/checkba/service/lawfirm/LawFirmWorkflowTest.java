@@ -192,7 +192,7 @@ class LawFirmWorkflowTest {
         assertEquals("WITHDRAWN",records.findById(id).orElseThrow().getStatus());
         assertEquals("PENDING",clearances(call(applicant,"workflowDetail",Map.of("recordId",id))).get(0).get("decision"));
         assertTrue(inbox(lawyer).stream().filter(n->"CONFLICT_CLEARANCE".equals(n.get("kind"))).allMatch(n->"cancelled".equals(n.get("actionState"))));
-        assertThrows(IllegalStateException.class,()->call(lawyer,"workflowClearance",Map.of("recordId",id,"decision","APPROVED","comment","已撤回")));
+        assertEquals(WorkflowText.get("changed"),assertThrows(IllegalStateException.class,()->call(lawyer,"workflowClearance",Map.of("recordId",id,"decision","APPROVED","comment","已撤回"))).getMessage());
         payload.put("requestId",UUID.randomUUID().toString());
         var replacement=call(applicant,"workflowSubmit",payload);
         assertNotEquals(id,replacement.get("id"));assertTrue(records.existsById(id));
@@ -272,6 +272,86 @@ class LawFirmWorkflowTest {
         Long another=acceptedColleague();
         assertThrows(IllegalStateException.class,()->call(admin,"workflowReassign",reassignment(another,finalRecord)));
         assertThrows(IllegalStateException.class,()->call(applicant,"workflowWithdraw",Map.of("recordId",id,"expectedVersion",finalRecord.get("version"))));
+    }
+
+    /** A withdrawn application never became a matter of the firm: like a rejected one, it is kept but not scanned. */
+    @Test void swappingThePartiesAfterAWithdrawalDoesNotConflictWithTheWithdrawnApplication() {
+        accept();var payload=draft();payload.put("leadId",lawyer);payload.put("related",List.of());
+        var first=call(applicant,"workflowSubmit",payload);String id=(String)first.get("id");
+        call(applicant,"workflowWithdraw",Map.of("recordId",id,"expectedVersion",first.get("version")));
+        payload.put("requestId",UUID.randomUUID().toString());payload.put("clientName","合成乙方");payload.put("counterpartyName","合成甲方");
+        var second=call(applicant,"workflowSubmit",payload);
+        assertEquals("GREEN",second.get("risk"));assertEquals("PENDING_COMMITTEE_REVIEW",second.get("status"));
+        assertTrue(clearances(second).isEmpty(),"the lead lawyer is not consulted about their own withdrawn draft");
+        assertEquals("合成甲方",call(applicant,"workflowDetail",Map.of("recordId",id)).get("clientName"));
+    }
+
+    @Test void anUnrelatedNewCaseIsNotAffectedByAWithdrawnApplicationWhoseOpinionsAreKept() {
+        accept();Long other=user(false,firm);var lead=call(admin,"workflowAppoint",Map.of("userId",lawyer));
+        call(lawyer,"workflowAppointmentDecision",Map.of("recordId",lead.get("id"),"expectedVersion",lead.get("version"),"decision","ACCEPTED"));
+        var payload=draft();payload.put("leadId",lawyer);
+        payload.put("related",List.of(Map.of("userId",other,"summary","合成摘要")));
+        String id=(String)call(applicant,"workflowSubmit",payload).get("id");
+        var answered=call(other,"workflowClearance",Map.of("recordId",id,"decision","APPROVED","comment","已作出的意见"));
+        call(applicant,"workflowWithdraw",Map.of("recordId",id,"expectedVersion",answered.get("version")));
+        var unrelated=draft();unrelated.put("leadId",other);unrelated.put("related",List.of());unrelated.put("committeeId",lawyer);
+        unrelated.put("clientName","无关第三方");unrelated.put("counterpartyName","合成甲方");
+        var result=call(other,"workflowSubmit",unrelated);
+        assertEquals("GREEN",result.get("risk"));assertEquals("PENDING_COMMITTEE_REVIEW",result.get("status"));
+        assertEquals("已作出的意见",clearances(call(applicant,"workflowDetail",Map.of("recordId",id))).get(0).get("comment"));
+    }
+
+    @Test void reassignmentQueueOffersEligibleReviewersWithoutNamingTheParticipants() {
+        accept();Long replacement=acceptedColleague();Long lead=user(false,firm);
+        for(Long id:List.of(applicant,lawyer,lead)) {
+            var invitation=call(admin,"workflowAppoint",Map.of("userId",id));
+            call(id,"workflowAppointmentDecision",Map.of("recordId",invitation.get("id"),"expectedVersion",invitation.get("version"),"decision","ACCEPTED"));
+        }
+        call(admin,"workflowAppoint",Map.of("userId",user(false,firm))); // Invited, has not accepted.
+        Long departed=acceptedColleague();membership.put("account-"+departed,new OrgMembership("departed","other-firm",false));
+        var payload=draft();payload.put("leadId",lead);call(applicant,"workflowSubmit",payload);
+        var row=rows(call(admin,"workflowOverview",Map.of()),"reassignmentQueue").get(0);
+        assertEquals(Set.of("id","title","status","version","committeeId","committeeName","eligibleCommitteeIds"),row.keySet());
+        assertEquals(List.of(replacement),row.get("eligibleCommitteeIds"));
+    }
+
+    @Test void onlyACurrentCommitteeMemberLearnsThatAReviewChanged() {
+        accept();Long replacement=acceptedColleague();Long revoked=acceptedColleague();Long colleague=user(false,firm);
+        call(admin,"workflowAppoint",Map.of("userId",revoked,"decision","REVOKE"));
+        var payload=draft();payload.put("related",List.of());payload.put("leadId",lawyer);
+        var record=call(applicant,"workflowSubmit",payload);
+        call(admin,"workflowReassign",reassignment(replacement,record));
+        var real=Map.<String,Object>of("recordId",record.get("id"),"decision","APPROVED","comment","合成意见");
+        var missing=Map.<String,Object>of("recordId",UUID.randomUUID().toString(),"decision","APPROVED","comment","合成意见");
+        assertTrue(assertThrows(LawFirmAuthority.AccessDenied.class,()->call(committee,"workflowReview",real)).getMessage().contains("刷新"));
+        call(admin,"workflowAppoint",Map.of("userId",committee,"decision","REVOKE"));
+        for(Long id:List.of(colleague,outsider,revoked,committee,admin,applicant,lawyer)) {
+            var absent=assertThrows(LawFirmAuthority.AccessDenied.class,()->call(id,"workflowReview",missing));
+            var denied=assertThrows(LawFirmAuthority.AccessDenied.class,()->call(id,"workflowReview",real));
+            assertEquals(absent.getMessage(),denied.getMessage());assertFalse(denied.getMessage().contains("刷新"));
+        }
+    }
+
+    @Test void aRepeatedFinalReviewIsRecognisedOnlyFromTheImmediatelyPrecedingVersion() {
+        accept();var payload=draft();payload.put("related",List.of());
+        var record=call(applicant,"workflowSubmit",payload);String id=(String)record.get("id");
+        long seen=((Number)record.get("version")).longValue();
+        var decision=new LinkedHashMap<String,Object>(Map.of("recordId",id,"decision","APPROVED","comment","已核查","expectedVersion","not-a-number"));
+        assertChanged(decision);assertEquals("PENDING_COMMITTEE_REVIEW",records.findById(id).orElseThrow().getStatus());
+        decision.put("expectedVersion",seen);assertEquals("APPROVED",call(committee,"workflowReview",decision).get("status"));
+        assertEquals("APPROVED",call(committee,"workflowReview",decision).get("status"));
+        for(Object wrong:Arrays.asList("not-a-number",null,-1,seen+1,99999)) {decision.put("expectedVersion",wrong);assertChanged(decision);}
+        decision.put("expectedVersion",seen);decision.put("comment","另一份意见");assertChanged(decision);
+        decision.remove("expectedVersion");decision.put("comment","已核查");
+        assertEquals("APPROVED",call(committee,"workflowReview",decision).get("status"),"released plugins send no version");
+    }
+    private void assertChanged(Map<String,Object> decision) {
+        assertEquals(WorkflowText.get("changed"),assertThrows(IllegalStateException.class,()->call(committee,"workflowReview",decision)).getMessage());
+    }
+
+    @Test void theApplicantSeesTheLeadLawyerByNameForResubmission() {
+        accept();var payload=draft();payload.put("leadId",lawyer);payload.put("related",List.of());
+        assertEquals("合成律师 account-"+lawyer,call(applicant,"workflowSubmit",payload).get("leadName"));
     }
 
     private Object auditField(Object event,String field) {return org.springframework.test.util.ReflectionTestUtils.getField(event,field);}

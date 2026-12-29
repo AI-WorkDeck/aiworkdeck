@@ -866,6 +866,7 @@
   "access.workflow.revoke": "Revogar indicação",
   "access.workflow.revokeCount": "Este membro tem {0} solicitações pendentes. Reatribua-as após a revogação.",
   "access.workflow.revokeUnknown": "Este membro não poderá mais analisar solicitações. Confira e reatribua as pendentes.",
+  "access.workflow.revokeOnly": "Este membro não poderá mais analisar solicitações. Esta versão não permite reatribuição, e as pendentes ficarão paradas. Recomendamos atualizar antes de revogar.",
   "access.workflow.withdraw": "Retirar solicitação",
   "access.workflow.withdrawConfirm": "A retirada interrompe esta análise. A solicitação original e os pareceres já emitidos serão mantidos."
 }

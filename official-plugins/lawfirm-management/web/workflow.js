@@ -46,10 +46,8 @@
     });
     box.append(element('p', message), cancel, ok);container.append(box);button.disabled = true;cancel.focus();
   }
-  function eligible(record) {
-    return (data.committee || []).filter(a => a.state === 'ACCEPTED' &&
-      ![record.applicantId, record.leadId, record.committeeId, ...(record.consultedIds || [])].includes(a.member.userId)).map(a => a.member);
-  }
+  // The server decides who may take over; it does not tell the administrator who takes part in the application.
+  const eligible = record => (data.committee || []).filter(a => (record.eligibleCommitteeIds || []).includes(a.member.userId)).map(a => a.member);
   function assignmentControl(container, records, all) {
     const candidates = eligible(records[0]).filter(m => records.every(r => eligible(r).some(other => other.userId === m.userId)));
     if (!candidates.length) { container.append(element('p', L('access.workflow.noReviewer', '暂无可接任的委员，请先指派另一位同事并由其接受。'), 'hint'));return; }
@@ -95,11 +93,12 @@
     if (pending) { status(L('access.workflow.pendingSend', '请先确认当前申请是否已发送，再重新填写。'));return; }
     draftId = null;selectedId = ''; $('workflow-form').reset();
     for (const input of $('workflow-form').querySelectorAll('input,textarea,select')) input.disabled = false;
-    for (const [field, key] of [['title', 'title'], ['client', 'clientName'], ['counterparty', 'counterpartyName'], ['practice', 'practiceArea']])
+    for (const [field, key] of [['title', 'title'], ['client', 'clientName'], ['counterparty', 'counterpartyName']])
       $(`workflow-${field}`).value = record[key] || '';
+    if ([...$('workflow-practice').options].some(o => o.value === record.practiceArea)) $('workflow-practice').value = record.practiceArea;
     if (record.leadId) {
       if (![...$('workflow-lead').options].some(o => o.value === String(record.leadId))) {
-        const option = element('option', name(record.leadId));option.value = record.leadId;$('workflow-lead').append(option);
+        const option = element('option', name(record.leadId, record.leadName));option.value = record.leadId;$('workflow-lead').append(option);
       }
       $('workflow-lead').value = record.leadId;
     }
@@ -172,7 +171,8 @@
       if (data.self.firmAdmin && ['PENDING', 'ACCEPTED'].includes(a.state)) {
         const button = element('button', L('access.workflow.revoke', '撤销委员指派'));button.type = 'button';card.append(button);
         button.addEventListener('click', () => confirmAction(button, card, 'revoke-confirm',
-          Number.isFinite(a.pendingCount) ? L('access.workflow.revokeCount', '该委员名下有 {0} 件待批，撤销后请改派。', a.pendingCount)
+          !supports('workflowReassign') ? L('access.workflow.revokeOnly', '撤销后，该成员将不能再审批。当前版本不支持改派，其名下待批事项会停住，建议升级后再撤销。')
+            : Number.isFinite(a.pendingCount) ? L('access.workflow.revokeCount', '该委员名下有 {0} 件待批，撤销后请改派。', a.pendingCount)
             : L('access.workflow.revokeUnknown', '撤销后，该成员将不能再审批。请核对其待批事项并安排改派。'),
           L('access.workflow.revoke', '撤销委员指派'), async started => {
             await request('workflowAppoint', { userId: a.member.userId, decision: 'REVOKE' });

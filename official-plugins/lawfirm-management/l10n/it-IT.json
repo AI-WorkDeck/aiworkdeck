@@ -866,6 +866,7 @@
   "access.workflow.revoke": "Revoca la nomina",
   "access.workflow.revokeCount": "Questo membro ha {0} richieste in attesa. Riassegnale dopo la revoca.",
   "access.workflow.revokeUnknown": "Questo membro non potrà più esaminare le richieste. Controlla e riassegna quelle in attesa.",
+  "access.workflow.revokeOnly": "Questo membro non potrà più esaminare le richieste. Questa versione non consente la riassegnazione, quindi quelle in attesa resteranno ferme. Conviene aggiornare prima di revocare.",
   "access.workflow.withdraw": "Ritira richiesta",
   "access.workflow.withdrawConfirm": "Il ritiro interrompe questa verifica. La richiesta originale e i pareri già espressi restano conservati."
 }

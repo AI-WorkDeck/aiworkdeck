@@ -866,6 +866,7 @@
   "access.workflow.revoke": "Revocar designación",
   "access.workflow.revokeCount": "Este miembro tiene {0} solicitudes pendientes. Reasígnelas tras revocar la designación.",
   "access.workflow.revokeUnknown": "Este miembro ya no podrá revisar solicitudes. Compruebe y reasigne las pendientes.",
+  "access.workflow.revokeOnly": "Este miembro ya no podrá revisar solicitudes. Esta versión no permite reasignarlas, por lo que las pendientes quedarán detenidas. Conviene actualizar antes de revocar.",
   "access.workflow.withdraw": "Retirar solicitud",
   "access.workflow.withdrawConfirm": "La retirada detiene esta revisión. Se conservan la solicitud original y las opiniones ya emitidas."
 }

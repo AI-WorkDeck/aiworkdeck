@@ -472,14 +472,15 @@
     const box = node('div', null, 'cloud-link');
     if (item.cloudWorkflowId) {
       box.append(node('p', L('panel.t.cloudLinked', '已关联律所云端利冲：{0}', cloudStatusText(item.cloudWorkflowStatus)), 'hint'));
-      if (open) {
+      const withdrawn = item.cloudWorkflowStatus === 'WITHDRAWN';
+      if (open && !withdrawn) {
         const sync = node('button', L('panel.t.cloudSync', '取回云端终审结论'));
         sync.type = 'button';
         sync.addEventListener('click', () => linkCloud(sync, item.id));
         box.append(sync);
       }
       // 云端申请撤回后会重新提交成一条新记录，本机收案要能改关联过去
-      if (!open || item.cloudWorkflowStatus !== 'WITHDRAWN') return box;
+      if (!open || !withdrawn) return box;
     }
     const pick = node('button', L('panel.t.cloudLinkPick', '关联律所云端利冲'));
     pick.type = 'button';

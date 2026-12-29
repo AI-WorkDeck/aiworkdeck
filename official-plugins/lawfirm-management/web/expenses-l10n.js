@@ -865,6 +865,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "إلغاء تعيين العضو",
     "access.workflow.revokeCount": "لدى هذا العضو {0} طلبات معلقة. أعد إسنادها بعد إلغاء التعيين.",
     "access.workflow.revokeUnknown": "لن يتمكن هذا العضو من المراجعة بعد الإلغاء. تحقق من طلباته المعلقة وأعد إسنادها.",
+    "access.workflow.revokeOnly": "لن يتمكن هذا العضو من المراجعة بعد الإلغاء. لا يدعم هذا الإصدار إعادة الإسناد، لذا ستتوقف طلباته المعلقة. ننصح بالتحديث قبل الإلغاء.",
     "access.workflow.withdraw": "سحب الطلب",
     "access.workflow.withdrawConfirm": "يوقف السحب هذه المراجعة. يُحتفظ بالطلب الأصلي والآراء المقدمة بالفعل."
   },
@@ -1731,6 +1732,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "Ernennung widerrufen",
     "access.workflow.revokeCount": "Dieses Mitglied hat {0} offene Anträge. Weisen Sie diese nach dem Widerruf neu zu.",
     "access.workflow.revokeUnknown": "Dieses Mitglied kann danach nicht mehr prüfen. Prüfen Sie die offenen Anträge und weisen Sie sie neu zu.",
+    "access.workflow.revokeOnly": "Dieses Mitglied kann danach nicht mehr prüfen. Diese Version unterstützt keine Neuzuweisung, offene Anträge bleiben daher liegen. Aktualisieren Sie am besten vor dem Widerruf.",
     "access.workflow.withdraw": "Antrag zurückziehen",
     "access.workflow.withdrawConfirm": "Der Rückzug beendet diese Prüfung. Der ursprüngliche Antrag und bereits abgegebene Stellungnahmen bleiben erhalten."
   },
@@ -2597,6 +2599,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "Ανάκληση ορισμού μέλους",
     "access.workflow.revokeCount": "Το μέλος έχει {0} εκκρεμείς αιτήσεις. Αναθέστε τες εκ νέου μετά την ανάκληση.",
     "access.workflow.revokeUnknown": "Το μέλος δεν θα μπορεί πλέον να εξετάζει αιτήσεις. Ελέγξτε και αναθέστε εκ νέου τις εκκρεμείς.",
+    "access.workflow.revokeOnly": "Το μέλος δεν θα μπορεί πλέον να εξετάζει αιτήσεις. Αυτή η έκδοση δεν υποστηρίζει εκ νέου ανάθεση, οπότε οι εκκρεμείς θα παγώσουν. Προτείνουμε ενημέρωση πριν από την ανάκληση.",
     "access.workflow.withdraw": "Απόσυρση αίτησης",
     "access.workflow.withdrawConfirm": "Η απόσυρση σταματά την εξέταση. Η αρχική αίτηση και οι ήδη δοθείσες γνώμες διατηρούνται."
   },
@@ -3463,6 +3466,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "Revoke committee appointment",
     "access.workflow.revokeCount": "This member has {0} pending applications. Reassign them after revoking the appointment.",
     "access.workflow.revokeUnknown": "This member will no longer be able to review. Check and reassign their pending applications.",
+    "access.workflow.revokeOnly": "This member will no longer be able to review. This version cannot reassign applications, so any still pending with them will stall. We suggest updating before you revoke.",
     "access.workflow.withdraw": "Withdraw application",
     "access.workflow.withdrawConfirm": "Withdrawal stops this review. The original application and opinions already given will be retained."
   },
@@ -4329,6 +4333,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "Revocar designación",
     "access.workflow.revokeCount": "Este miembro tiene {0} solicitudes pendientes. Reasígnelas tras revocar la designación.",
     "access.workflow.revokeUnknown": "Este miembro ya no podrá revisar solicitudes. Compruebe y reasigne las pendientes.",
+    "access.workflow.revokeOnly": "Este miembro ya no podrá revisar solicitudes. Esta versión no permite reasignarlas, por lo que las pendientes quedarán detenidas. Conviene actualizar antes de revocar.",
     "access.workflow.withdraw": "Retirar solicitud",
     "access.workflow.withdrawConfirm": "La retirada detiene esta revisión. Se conservan la solicitud original y las opiniones ya emitidas."
   },
@@ -5195,6 +5200,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "Révoquer la nomination",
     "access.workflow.revokeCount": "Ce membre a {0} demandes en attente. Réattribuez-les après la révocation.",
     "access.workflow.revokeUnknown": "Ce membre ne pourra plus examiner les demandes. Vérifiez et réattribuez ses demandes en attente.",
+    "access.workflow.revokeOnly": "Ce membre ne pourra plus examiner les demandes. Cette version ne permet pas la réattribution : ses demandes en attente resteront bloquées. Mieux vaut mettre à jour avant de révoquer.",
     "access.workflow.withdraw": "Retirer la demande",
     "access.workflow.withdrawConfirm": "Le retrait arrête cet examen. La demande initiale et les avis déjà rendus sont conservés."
   },
@@ -6061,6 +6067,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "सदस्य की नियुक्ति रद्द करें",
     "access.workflow.revokeCount": "इस सदस्य के पास {0} लंबित आवेदन हैं। नियुक्ति रद्द करने के बाद इन्हें दोबारा सौंपें।",
     "access.workflow.revokeUnknown": "यह सदस्य अब समीक्षा नहीं कर सकेगा। उनके लंबित आवेदनों की जाँच कर दोबारा सौंपें।",
+    "access.workflow.revokeOnly": "यह सदस्य अब समीक्षा नहीं कर सकेगा। यह संस्करण दोबारा सौंपने की सुविधा नहीं देता, इसलिए उनके लंबित आवेदन रुक जाएँगे। रद्द करने से पहले अपडेट करना बेहतर है।",
     "access.workflow.withdraw": "आवेदन वापस लें",
     "access.workflow.withdrawConfirm": "वापस लेने से यह समीक्षा रुक जाएगी। मूल आवेदन और पहले दी गई राय सुरक्षित रहेंगी।"
   },
@@ -6927,6 +6934,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "Cabut penunjukan anggota",
     "access.workflow.revokeCount": "Anggota ini memiliki {0} permohonan tertunda. Alihkan setelah penunjukannya dicabut.",
     "access.workflow.revokeUnknown": "Anggota ini tidak dapat meninjau lagi. Periksa dan alihkan permohonannya yang tertunda.",
+    "access.workflow.revokeOnly": "Anggota ini tidak dapat meninjau lagi. Versi ini tidak mendukung pengalihan, sehingga permohonannya yang tertunda akan terhenti. Sebaiknya perbarui sebelum mencabut.",
     "access.workflow.withdraw": "Tarik permohonan",
     "access.workflow.withdrawConfirm": "Penarikan menghentikan peninjauan ini. Permohonan asli dan pendapat yang telah diberikan tetap disimpan."
   },
@@ -7793,6 +7801,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "Revoca la nomina",
     "access.workflow.revokeCount": "Questo membro ha {0} richieste in attesa. Riassegnale dopo la revoca.",
     "access.workflow.revokeUnknown": "Questo membro non potrà più esaminare le richieste. Controlla e riassegna quelle in attesa.",
+    "access.workflow.revokeOnly": "Questo membro non potrà più esaminare le richieste. Questa versione non consente la riassegnazione, quindi quelle in attesa resteranno ferme. Conviene aggiornare prima di revocare.",
     "access.workflow.withdraw": "Ritira richiesta",
     "access.workflow.withdrawConfirm": "Il ritiro interrompe questa verifica. La richiesta originale e i pareri già espressi restano conservati."
   },
@@ -8659,6 +8668,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "委員の指名を取り消す",
     "access.workflow.revokeCount": "この委員には審査待ちが {0} 件あります。指名取消し後に担当を変更してください。",
     "access.workflow.revokeUnknown": "取消し後、この委員は審査できなくなります。審査待ち案件を確認し、担当を変更してください。",
+    "access.workflow.revokeOnly": "取消し後、この委員は審査できなくなります。現在のバージョンでは担当変更ができないため、審査待ち案件は止まります。更新後に取り消すことをお勧めします。",
     "access.workflow.withdraw": "申請を取り下げる",
     "access.workflow.withdrawConfirm": "取下げにより今回の審査を停止します。元の申請と提出済みの意見は保存されます。"
   },
@@ -9525,6 +9535,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "위원 지명 취소",
     "access.workflow.revokeCount": "이 위원에게 대기 중인 신청이 {0}건 있습니다. 지명 취소 후 담당자를 변경하세요.",
     "access.workflow.revokeUnknown": "취소 후 이 위원은 더 이상 심사할 수 없습니다. 대기 중인 신청을 확인하고 담당자를 변경하세요.",
+    "access.workflow.revokeOnly": "취소 후 이 위원은 더 이상 심사할 수 없습니다. 현재 버전은 담당자 변경을 지원하지 않아 대기 중인 신청이 멈춥니다. 업데이트 후 취소하는 것이 좋습니다.",
     "access.workflow.withdraw": "신청 철회",
     "access.workflow.withdrawConfirm": "철회하면 이번 심사가 중단됩니다. 원래 신청과 이미 제출된 의견은 보존됩니다."
   },
@@ -10391,6 +10402,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "Batalkan pelantikan ahli",
     "access.workflow.revokeCount": "Ahli ini mempunyai {0} permohonan tertunda. Tugaskan semula selepas membatalkan pelantikannya.",
     "access.workflow.revokeUnknown": "Ahli ini tidak lagi boleh menyemak. Semak dan tugaskan semula permohonannya yang tertunda.",
+    "access.workflow.revokeOnly": "Ahli ini tidak lagi boleh menyemak. Versi ini tidak menyokong penugasan semula, jadi permohonannya yang tertunda akan terhenti. Sebaiknya kemas kini sebelum membatalkan.",
     "access.workflow.withdraw": "Tarik balik permohonan",
     "access.workflow.withdrawConfirm": "Penarikan balik menghentikan semakan ini. Permohonan asal dan pendapat yang telah diberikan dikekalkan."
   },
@@ -11257,6 +11269,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "Benoeming intrekken",
     "access.workflow.revokeCount": "Dit lid heeft {0} openstaande aanvragen. Wijs deze na de intrekking opnieuw toe.",
     "access.workflow.revokeUnknown": "Dit lid kan niet langer beoordelen. Controleer de openstaande aanvragen en wijs ze opnieuw toe.",
+    "access.workflow.revokeOnly": "Dit lid kan niet langer beoordelen. Deze versie kan aanvragen niet opnieuw toewijzen, dus openstaande aanvragen blijven liggen. Werk bij voorkeur eerst bij voordat u intrekt.",
     "access.workflow.withdraw": "Aanvraag intrekken",
     "access.workflow.withdrawConfirm": "Intrekken stopt deze beoordeling. De oorspronkelijke aanvraag en eerdere adviezen blijven bewaard."
   },
@@ -12123,6 +12136,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "Revogar indicação",
     "access.workflow.revokeCount": "Este membro tem {0} solicitações pendentes. Reatribua-as após a revogação.",
     "access.workflow.revokeUnknown": "Este membro não poderá mais analisar solicitações. Confira e reatribua as pendentes.",
+    "access.workflow.revokeOnly": "Este membro não poderá mais analisar solicitações. Esta versão não permite reatribuição, e as pendentes ficarão paradas. Recomendamos atualizar antes de revogar.",
     "access.workflow.withdraw": "Retirar solicitação",
     "access.workflow.withdrawConfirm": "A retirada interrompe esta análise. A solicitação original e os pareceres já emitidos serão mantidos."
   },
@@ -12989,6 +13003,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "Отозвать назначение",
     "access.workflow.revokeCount": "У этого члена комиссии {0} ожидающих заявок. После отзыва назначения передайте их другому члену.",
     "access.workflow.revokeUnknown": "Этот член комиссии больше не сможет рассматривать заявки. Проверьте и передайте его ожидающие заявки.",
+    "access.workflow.revokeOnly": "Этот член комиссии больше не сможет рассматривать заявки. Эта версия не поддерживает передачу заявок, поэтому ожидающие заявки остановятся. Рекомендуем сначала обновить версию.",
     "access.workflow.withdraw": "Отозвать заявку",
     "access.workflow.withdrawConfirm": "Отзыв прекращает это рассмотрение. Исходная заявка и уже высказанные мнения сохранятся."
   },
@@ -13855,6 +13870,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "เพิกถอนการแต่งตั้งกรรมการ",
     "access.workflow.revokeCount": "กรรมการรายนี้มีคำขอรอพิจารณา {0} รายการ โปรดมอบหมายใหม่หลังเพิกถอนการแต่งตั้ง",
     "access.workflow.revokeUnknown": "กรรมการรายนี้จะไม่สามารถพิจารณาได้อีก โปรดตรวจสอบและมอบหมายคำขอที่ค้างอยู่ใหม่",
+    "access.workflow.revokeOnly": "กรรมการรายนี้จะไม่สามารถพิจารณาได้อีก เวอร์ชันนี้ไม่รองรับการมอบหมายใหม่ คำขอที่ค้างอยู่จึงจะหยุดชะงัก แนะนำให้อัปเดตก่อนเพิกถอน",
     "access.workflow.withdraw": "ถอนคำขอ",
     "access.workflow.withdrawConfirm": "การถอนจะหยุดการพิจารณาครั้งนี้ โดยเก็บคำขอเดิมและความเห็นที่ให้ไว้แล้ว"
   },
@@ -14721,6 +14737,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "Üye atamasını iptal et",
     "access.workflow.revokeCount": "Bu üyenin {0} bekleyen başvurusu var. Atamayı iptal ettikten sonra yeniden atayın.",
     "access.workflow.revokeUnknown": "Bu üye artık inceleme yapamayacak. Bekleyen başvurularını kontrol edip yeniden atayın.",
+    "access.workflow.revokeOnly": "Bu üye artık inceleme yapamayacak. Bu sürüm yeniden atamayı desteklemediğinden bekleyen başvuruları askıda kalır. İptal etmeden önce güncellemenizi öneririz.",
     "access.workflow.withdraw": "Başvuruyu geri çek",
     "access.workflow.withdrawConfirm": "Geri çekme bu incelemeyi durdurur. İlk başvuru ve verilmiş görüşler saklanır."
   },
@@ -15587,6 +15604,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "Hủy chỉ định thành viên",
     "access.workflow.revokeCount": "Thành viên này có {0} yêu cầu chờ duyệt. Hãy giao lại sau khi hủy chỉ định.",
     "access.workflow.revokeUnknown": "Thành viên này sẽ không thể xét duyệt nữa. Hãy kiểm tra và giao lại các yêu cầu đang chờ.",
+    "access.workflow.revokeOnly": "Thành viên này sẽ không thể xét duyệt nữa. Phiên bản này không hỗ trợ giao lại, nên các yêu cầu đang chờ sẽ bị dừng. Nên cập nhật trước khi thu hồi.",
     "access.workflow.withdraw": "Rút yêu cầu",
     "access.workflow.withdrawConfirm": "Việc rút sẽ dừng xét duyệt này. Yêu cầu gốc và các ý kiến đã đưa ra vẫn được giữ lại."
   },
@@ -16453,6 +16471,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "撤销委员指派",
     "access.workflow.revokeCount": "该委员名下有 {0} 件待批，撤销后请改派。",
     "access.workflow.revokeUnknown": "撤销后，该成员将不能再审批。请核对其待批事项并安排改派。",
+    "access.workflow.revokeOnly": "撤销后，该成员将不能再审批。当前版本不支持改派，其名下待批事项会停住，建议升级后再撤销。",
     "access.workflow.withdraw": "撤回申请",
     "access.workflow.withdrawConfirm": "撤回后停止本次审批，原申请和已作出的意见会保留。"
   },
@@ -17319,6 +17338,7 @@ window.AWD_LAWFIRM_EXPENSE_L10N = {
     "access.workflow.revoke": "撤銷委員指派",
     "access.workflow.revokeCount": "該委員名下有 {0} 件待批，撤銷後請改派。",
     "access.workflow.revokeUnknown": "撤銷後，該成員將不能再審批。請核對其待批事項並安排改派。",
+    "access.workflow.revokeOnly": "撤銷後，該成員將不能再審批。目前版本不支援改派，其名下待批事項會停住，建議升級後再撤銷。",
     "access.workflow.withdraw": "撤回申請",
     "access.workflow.withdrawConfirm": "撤回後停止本次審批，原申請和已作出的意見會保留。"
   }

@@ -866,6 +866,7 @@
   "access.workflow.revoke": "Benoeming intrekken",
   "access.workflow.revokeCount": "Dit lid heeft {0} openstaande aanvragen. Wijs deze na de intrekking opnieuw toe.",
   "access.workflow.revokeUnknown": "Dit lid kan niet langer beoordelen. Controleer de openstaande aanvragen en wijs ze opnieuw toe.",
+  "access.workflow.revokeOnly": "Dit lid kan niet langer beoordelen. Deze versie kan aanvragen niet opnieuw toewijzen, dus openstaande aanvragen blijven liggen. Werk bij voorkeur eerst bij voordat u intrekt.",
   "access.workflow.withdraw": "Aanvraag intrekken",
   "access.workflow.withdrawConfirm": "Intrekken stopt deze beoordeling. De oorspronkelijke aanvraag en eerdere adviezen blijven bewaard."
 }

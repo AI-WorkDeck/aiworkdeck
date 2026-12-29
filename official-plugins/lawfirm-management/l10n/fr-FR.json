@@ -866,6 +866,7 @@
   "access.workflow.revoke": "Révoquer la nomination",
   "access.workflow.revokeCount": "Ce membre a {0} demandes en attente. Réattribuez-les après la révocation.",
   "access.workflow.revokeUnknown": "Ce membre ne pourra plus examiner les demandes. Vérifiez et réattribuez ses demandes en attente.",
+  "access.workflow.revokeOnly": "Ce membre ne pourra plus examiner les demandes. Cette version ne permet pas la réattribution : ses demandes en attente resteront bloquées. Mieux vaut mettre à jour avant de révoquer.",
   "access.workflow.withdraw": "Retirer la demande",
   "access.workflow.withdrawConfirm": "Le retrait arrête cet examen. La demande initiale et les avis déjà rendus sont conservés."
 }

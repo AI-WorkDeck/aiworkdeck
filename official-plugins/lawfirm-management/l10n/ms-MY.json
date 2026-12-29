@@ -866,6 +866,7 @@
   "access.workflow.revoke": "Batalkan pelantikan ahli",
   "access.workflow.revokeCount": "Ahli ini mempunyai {0} permohonan tertunda. Tugaskan semula selepas membatalkan pelantikannya.",
   "access.workflow.revokeUnknown": "Ahli ini tidak lagi boleh menyemak. Semak dan tugaskan semula permohonannya yang tertunda.",
+  "access.workflow.revokeOnly": "Ahli ini tidak lagi boleh menyemak. Versi ini tidak menyokong penugasan semula, jadi permohonannya yang tertunda akan terhenti. Sebaiknya kemas kini sebelum membatalkan.",
   "access.workflow.withdraw": "Tarik balik permohonan",
   "access.workflow.withdrawConfirm": "Penarikan balik menghentikan semakan ini. Permohonan asal dan pendapat yang telah diberikan dikekalkan."
 }
