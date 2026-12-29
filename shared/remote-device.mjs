@@ -43,6 +43,8 @@ const encoder = new TextEncoder()
 export const REQUEST_WINDOW_MS = 120_000
 export const MAX_BODY_CHARS = 64 * 1024
 export const MAX_NAME_CHARS = 64
+export const PAIRING_WINDOW_MS = 10 * 60_000
+export const MAX_PAIRINGS_PER_WINDOW = 5
 
 // ---------------------------------------------------------------- bytes
 
@@ -112,19 +114,49 @@ export async function requestMessage({ deviceId, action, body, ts, nonce }) {
 
 // ---------------------------------------------------------------- pairing and requests
 
+/** The name to send: both sides hash its UTF-8, so no broken characters, and an emoji is never cut in half. */
+export function cleanDeviceName(name) {
+  const whole = String(name ?? '').replace(/\p{Cs}/gu, '')
+  return whole.slice(0, MAX_NAME_CHARS).replace(/\p{Cs}$/u, '')
+}
+
+/**
+ * Counts one more try, before anything is sent; null, or the moment the next one is possible.
+ * One count for the whole browser, not per computer: the server names the computer and is not trusted.
+ */
+async function takePairingTry(store, now) {
+  let retryAt = null
+  await store.update('pairing-tries', (record) => {
+    const recent = (record?.times ?? []).filter((at) => Math.abs(now - at) < PAIRING_WINDOW_MS)
+    if (recent.length >= MAX_PAIRINGS_PER_WINDOW) {
+      retryAt = Math.min(...recent) + PAIRING_WINDOW_MS
+      return undefined
+    }
+    return { id: 'pairing-tries', times: [...recent, now] }
+  })
+  return retryAt
+}
+
 /**
  * Pairs this browser with one computer. `call(action, params)` sends one relay action and resolves to its data.
- * Resolves once the computer has the request: show `code` and wait with WB_PAIR_STATUS.
+ * `store` is the key store. Resolves once the computer has the request: show `code` until `expiresAt` and wait
+ * with WB_PAIR_STATUS. Resolves to `{ limited: true, retryAt }`, with nothing sent, after 5 tries in 10 minutes:
+ * every try gives a dishonest server another chance at a matching number. Never call it again by itself after a
+ * failure; only the person may start another try.
  * Every run uses a new clientNonce, and the reveal answers exactly one desktopNonce.
  */
-export async function startPairing({ key, deviceId, name, call }) {
+export async function startPairing({ store, key, deviceId, name: givenName, call, now = Date.now() }) {
+  const retryAt = await takePairingTry(store, now)
+  if (retryAt !== null) return { limited: true, retryAt }
+  const name = cleanDeviceName(givenName)
   const publicKey = decodeCanonicalBase64(key.publicKey, 32)
   const clientNonce = crypto.getRandomValues(new Uint8Array(32))
   const commitment = await pairingCommitment({ deviceId, publicKey, clientNonce, name })
   const started = await call('WB_PAIR_START', { commitment: bytesToBase64(commitment) })
   const desktopNonce = decodeCanonicalBase64(started?.desktopNonce, 32)
   const pairingId = started?.pairingId
-  if (!desktopNonce || typeof pairingId !== 'string' || !/^[0-9a-f]{32}$/.test(pairingId)) {
+  if (!desktopNonce || typeof pairingId !== 'string' || !/^[0-9a-f]{32}$/.test(pairingId)
+      || !Number.isFinite(started.expiresAt)) {
     throw new Error('invalid pairing answer')
   }
   const sig = await sign(key, pairingMessage({ deviceId, pairingId, commitment, desktopNonce }))
@@ -133,7 +165,7 @@ export async function startPairing({ key, deviceId, name, call }) {
   })
   return {
     pairingId,
-    expiresAt: started.expiresAt,
+    expiresAt: Math.min(started.expiresAt, now + PAIRING_WINDOW_MS),
     code: await pairingCode({ deviceId, publicKey, clientNonce, name, pairingId, desktopNonce })
   }
 }
@@ -230,6 +262,17 @@ export function createIndexedDbDeviceKeyStore(factory = globalThis.indexedDB) {
         throw error
       }
     },
+    // One transaction for read and write, so tabs cannot both take the last try. Rejects if it was not stored.
+    update: async (id, change) => {
+      await run('readwrite', (store) => {
+        const request = store.get(id)
+        request.addEventListener('success', () => {
+          const next = change(request.result)
+          if (next) store.put(next)
+        })
+        return request
+      })
+    },
     remove: async (id) => { await run('readwrite', (store) => store.delete(id)) }
   }
 }
@@ -243,6 +286,10 @@ export function createMemoryDeviceKeyStore() {
       if (records.has(record.id)) return false
       records.set(record.id, record)
       return true
+    },
+    update: async (id, change) => {
+      const next = change(records.get(id))
+      if (next) records.set(id, next)
     },
     remove: async (id) => { records.delete(id) }
   }

@@ -46,6 +46,13 @@ public class RemoteAccessController {
         return reply();
     }
 
+    @PostMapping("/adding")
+    public Map<String, Object> startAdding(@RequestHeader(value = "X-Session-Id", required = false) String session) {
+        requireUser(session);
+        service.startAdding();
+        return reply();
+    }
+
     @PostMapping("/pending/{id}")
     public Map<String, Object> decide(@PathVariable("id") String id, @RequestBody Map<String, Object> body,
                                       @RequestHeader(value = "X-Session-Id", required = false) String session) {

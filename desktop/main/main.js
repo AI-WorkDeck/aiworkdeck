@@ -150,7 +150,11 @@ function configureBackendSupervision(startupFailed = false) {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('checkba:backend-health-changed', health)
     }
-  }, { onStartupFailure: (launch, reason) => recordBackendBoot(false, launch, reason) })
+  }, {
+    onStartupFailure: (launch, reason) => recordBackendBoot(false, launch, reason),
+    // The cloud connection may have died without a sign while the computer slept; have the backend rebuild it now.
+    onResume: () => require('./services/backend-service').requestOwnedBackend(services, 'POST', '/api/desktop/resumed')
+  })
   backendSupervisor.bindPowerMonitor(powerMonitor)
   if (startupFailed) backendSupervisor.publish('failed', 'startup-failed')
   backendSupervisor.start()

@@ -17,16 +17,19 @@
 - `mobile.relay.assignments-enabled=false` 时电脑整条不取件，远程访问也跟着停。
 - 新动作加在 `RemoteDeviceService.execute`：走到那里的请求已核对过。写操作不需要自己防重复，同一个请求只会进来一次；浏览器重试是新的请求，要靠业务自己的 `requestId` 认。
 - `/api/mobile/**` 连设备令牌（`awdt_`）都能到，所以允许、撤销放在 `/api/remote-access`，只认启动凭证。`LocalAccessTokenTest` 守着。
-- 发起核对的次数上限（10 分钟 5 次、一天 20 次）是安全的一部分，不是限流优化：没有它，中转方可以反复发起直到碰上同一个 6 位数。
 - 保持唤醒跟着远程访问走：关掉远程访问或换账户后回到 off，要主人再选。远程来的动作只能读，不能改。不改系统电源计划；占用都挂在应用进程上，应用被强制结束时系统自己解除。
 - Windows 不能只靠 Electron 的 `powerSaveBlocker`：Win11 上实测它只有「执行」或「显示」请求，没有「系统」请求。组件缺失时才退回它。只有现代待机的电脑会连带保持屏幕亮。
+- 新设备只在主人点「添加设备」后的 10 分钟内接受，最多 5 次，允许一台就结束；设备一侧（`startPairing`）另限 10 分钟 5 次。两边的次数都是安全的一部分，不是限流优化：没有它们，中转方可以反复发起直到碰上同一个 6 位数。不要加每日上限：别人用光会把本人挡在外面。
+- `RemoteDeviceService.handle` 从核对到执行都在一把锁里，撤销、开关、退出登录同一把，所以撤销返回后不会再有那台设备的动作。`execute` 里只做很快的事；A4 的发消息、停止只在里面发起，不能在里面等 AI 回答，否则撤销和设置页会一起卡住。
+- 退出登录（`AccountSwitchCleanup.afterDisconnect`、`SiteSwitchService.switchTo`）调 `signedOut()` 关掉并清空名单；`afterConnect` 调 `accountConnected()` 只清别的账户。`billingAccountOrNull()` 为 null 可能只是登录临时失效，绝不能拿它当退出来清。先拿本服务的锁再查账户，所以不要在持有 `AccountService` 的锁时调这两个。
+- 中转取件的失败日志只写异常类型：解析异常的文字里带着请求正文片段。
 - 撤销是删行；更新「最后使用」只用 `touch`，整行 `save` 会把刚撤销的写回来。
 - 等电脑回应的接口必须在 `OpenEntityManagerInViewConfig` 的排除名单里。
 
 ## 验证
 
 ```
-mvn -Dtest='RemoteDevice*Test,DesktopKeepAwakeControllerTest,MobileWorkbenchControllerTest,MobileRelayClientAssignmentTest,LocalAccessTokenTest,MobileAssistantOsivTest' test
+mvn -Dtest='RemoteDevice*Test,DesktopKeepAwakeControllerTest,MobileWorkbenchControllerTest,MobileRelayClientAssignmentTest,AccountSwitchCleanupTest,SiteSwitchServiceTest,LocalAccessTokenTest,MobileAssistantOsivTest' test
 node --test shared/tests/remote-device.test.mjs
 cd frontend && npm run test:account && npm run check:locales
 cd desktop && node --test tests/keep-awake.test.js tests/build-windows-power.test.js tests/quit-lifecycle.test.js

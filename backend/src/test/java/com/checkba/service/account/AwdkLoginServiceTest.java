@@ -221,6 +221,23 @@ class AwdkLoginServiceTest {
     }
 
     @Test
+    @DisplayName("dev-board#2701 第 4 轮：写绑定时等锁失败，给登录方「稍后重试」而不是服务器内部错误")
+    void lockFailureWhileWritingBindingIsASignInError() {
+        transport.enqueue(200, ME_OK);
+        AwdkLoginService svc = service(true);
+        AccountBindingOwnership ownership = mock(AccountBindingOwnership.class);
+        when(ownership.underUserLock(anyLong(), any())).thenThrow(
+                new org.springframework.dao.CannotAcquireLockException("synthetic lock timeout"));
+        org.springframework.test.util.ReflectionTestUtils.setField(svc, "ownership", ownership);
+
+        AccountException e = assertThrows(AccountException.class, () -> svc.login(KEY));
+
+        assertEquals(AccountException.Kind.CONFLICT, e.getKind());
+        assertEquals("account_busy", e.getReason());
+        assertTrue(bindingsByAccountId.isEmpty(), "锁没拿到，不得写绑定");
+    }
+
+    @Test
     @DisplayName("同 accountId 再登：复用映射同一用户，不再建号")
     void repeatLoginReusesBinding() {
         transport.enqueue(200, ME_OK).enqueue(200, ME_OK);

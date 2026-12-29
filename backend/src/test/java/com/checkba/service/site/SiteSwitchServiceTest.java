@@ -106,6 +106,20 @@ class SiteSwitchServiceTest {
     }
 
     @Test
+    @DisplayName("切站也是退出登录：账户断开之后关掉远程访问；切到当前站不动它（dev-board#1918）")
+    void switchingTurnsRemoteAccessOff() {
+        Fixture f = fixture(true, true);
+        com.checkba.service.mobile.RemoteDeviceService remote = mock(com.checkba.service.mobile.RemoteDeviceService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(f.service(), "remoteDevices", remote);
+        f.service().switchTo("cn");
+        verifyNoInteractions(remote);
+        f.service().switchTo("intl");
+        org.mockito.InOrder order = inOrder(f.account(), remote);
+        order.verify(f.account()).disconnect();
+        order.verify(remote).signedOut();
+    }
+
+    @Test
     @DisplayName("切站时没连账户：不发吊销")
     void switchingWithoutAccountRevokesNothing() {
         Fixture f = fixture(false, false);

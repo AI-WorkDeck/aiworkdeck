@@ -21,6 +21,10 @@
 
 ## 本机磁盘对账完成通知（dev-board#1381）
 
+插件文档回传（dev-board#3003）用本服务的 `withReconciliationLock` 与导入/对账串行：目录登记和文件最终发布各为一段，
+下载不持锁。顺序为目录锁 → `withFileContentWriteLock`；不能从已持版本锁的路径反向等目录锁。
+这样对账看到的文件大小/修改时刻已经登记，不会把接收本身当成 Finder 编辑；真正的外部修改仍经 `onDiskScanSignal` 开段。
+
 `LocalRootWatchService.scheduleReconcile` 等整轮 `LocalProjectService.reconcileProject` 返回且 `changed()>0` 后，由 `LocalProjectFileChangeService` 通知订阅的文件树；对账各项独立事务此时已提交。无变化、不可达根目录与失败不广播，不靠 AI 会话的 `EditorBridgeService` ThreadLocal 发 `refresh_files`。
 
 `GET /api/projects/{projectId}/files/changes` 是本机项目专用 SSE（`LocalProjectFileChangeController`）：仅 local-mode，校验当前身份、项目读取权限、非 CLIENT 角色及 localRoot。事件 `ready` / `files_changed` / `ping` 只携带 projectId，不携带文件名或绝对路径；发事件前重查权限，撤权后关流；15 秒心跳，完成/异常/停止时释放订阅。`OpenEntityManagerInViewConfig` 的排除路径必须包含 `/api/projects/*/files/changes`，不得让长连接占住 JDBC 连接。

@@ -21,6 +21,13 @@
     "soffice.data.js.metadata": "039b303830498fa9575ce8108358de71c0a891391f0ff60432953c0262f41078",
     ".encodings.json": "f876ceaa0c3379115340d6a1dd323db8d929705ce0431709ff77019ffc0990e7"
   },
+  "lowa-engine/24.2.8-zh-r17": {
+    "soffice.js": "14b01460ed5000ef91797be16ec36d78312d1f21d5f3af154775ad2747181de2",
+    "soffice.wasm": "3acec110ea81501491804a61a4b55bf8a7236d1eac7164d1b25ccc466d963470",
+    "soffice.data": "07b1bd263cd60d2642afdccfc1132ab3180b32e6e4d185c12b290349efab5582",
+    "soffice.data.js.metadata": "6fd7800375ec59dc6e1b4ac9a155ac35ad28a3cfcc0666739bda82024e3e5675",
+    ".encodings.json": "f876ceaa0c3379115340d6a1dd323db8d929705ce0431709ff77019ffc0990e7"
+  },
   "lowa-engine/24.2.8-zh-r17-1g": {
     "soffice.js": "234d7185b695102715f15fbed6b33c1ccf6946ff7982217a2c44abf6d7dc02a6",
     "soffice.wasm": "3c2982d0618ffe2a6f1540cbf14318932417079fff198fe1948e7ec6d2bd730b",

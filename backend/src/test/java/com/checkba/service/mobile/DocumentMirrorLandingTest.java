@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -87,6 +88,7 @@ class DocumentMirrorLandingTest {
     @Autowired private WorkSessionService sessions;
     @Autowired private WorkSessionRepository sessionRows;
     @Autowired private ProjectRepoService repo;
+    @Autowired private com.checkba.service.LocalProjectService localProjects;
     @TempDir Path stateDir;
 
     private HttpServer server;
@@ -167,6 +169,7 @@ class DocumentMirrorLandingTest {
         relay = new MobileRelayClientService(true, true, "http://127.0.0.1:" + server.getAddress().getPort(),
                 "https://www.aiworkdeck.com", stateDir.toString(), account, identity, projects, files, storage,
                 mock(ProjectAiMessageService.class), mock(DesktopRefHandler.class));
+        ReflectionTestUtils.setField(relay, "localProjects", localProjects);
         restart();
     }
 
@@ -233,7 +236,7 @@ class DocumentMirrorLandingTest {
                 .map(i -> String.valueOf(((Map<?, ?>) i).get("phase"))).reduce((a, b) -> b).orElseThrow();
     }
 
-    /** 首次收到的那份会照旧发信号；等它处理完，再开版本记录，工作区与主线一致、没有工作段。 */
+    /** 等既有信号处理完，再开版本记录，工作区与主线一致、没有工作段。 */
     private void enableVersions() throws Exception {
         awaitSignals();
         sessions.enableVersionRecording(projectId, "陆知微", "lawyer@example.test");
@@ -774,6 +777,88 @@ class DocumentMirrorLandingTest {
 
     // ==================== 工作段与自动上传 ====================
 
+    @Test
+    void localReconciliationWaitsForMirrorRegistration() throws Exception {
+        Project project = projects.findById(projectId).orElseThrow();
+        project.setLocalRoot(Files.createDirectory(stateDir.resolve("local-project")).toString());
+        projects.save(project);
+        assertTrue(land("first snapshot"));
+        enableVersions();
+        var diskStorage = org.mockito.Mockito.spy(storage.getStorageService());
+        CountDownLatch moved = new CountDownLatch(1), release = new CountDownLatch(1), scanning = new CountDownLatch(1);
+        org.mockito.Mockito.doAnswer(inv -> {
+            inv.callRealMethod();
+            moved.countDown();
+            assertTrue(release.await(10, TimeUnit.SECONDS));
+            return null;
+        }).when(diskStorage).move(any(), any());
+        StorageServiceFactory watched = mock(StorageServiceFactory.class);
+        when(watched.getStorageService()).thenReturn(diskStorage);
+        ReflectionTestUtils.setField(relay, "documentMirror", new DocumentMirrorWriter(watched, sessions));
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var receiving = executor.submit(() -> land("second snapshot with a different size"));
+            assertTrue(moved.await(5, TimeUnit.SECONDS));
+            var scan = executor.submit(() -> {
+                scanning.countDown();
+                return localProjects.reconcileProject(projectId);
+            });
+            assertTrue(scanning.await(5, TimeUnit.SECONDS));
+            // Let the old, uncoordinated scanner finish while publication is paused. The fixed scanner waits.
+            try { scan.get(250, TimeUnit.MILLISECONDS); }
+            catch (java.util.concurrent.TimeoutException expected) { }
+            release.countDown();
+            assertTrue(receiving.get(5, TimeUnit.SECONDS));
+            var scanned = scan.get(5, TimeUnit.SECONDS);
+            awaitSignals();
+            assertAll(
+                    () -> assertEquals(0, scanned.changed(), "the received bytes are already registered"),
+                    () -> assertTrue(sessions.activeSession(projectId).isEmpty(), "a scan of a mirror must not start work"),
+                    () -> assertEquals("second snapshot with a different size", onDisk()));
+        } finally {
+            release.countDown();
+            executor.shutdown();
+            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    void firstAndLaterSnapshotsDoNotStartWorkWithVersionsAlreadyEnabled(boolean localFolder, boolean folderExists) throws Exception {
+        if (localFolder) {
+            Project project = projects.findById(projectId).orElseThrow();
+            project.setLocalRoot(Files.createDirectory(stateDir.resolve("local-project")).toString());
+            projects.save(project);
+        }
+        if (folderExists) files.createFolderQuietly(projectId, null, "插件文档", USER);
+        enableVersions();
+        String head = repo.resolveRef(projectId, "HEAD");
+        for (String text : List.of("first snapshot", "second snapshot", "third snapshot")) {
+            assertTrue(land(text));
+            if (localFolder) assertEquals(0, localProjects.reconcileProject(projectId).changed());
+            awaitSignals();
+            assertEquals(text, onDisk());
+            assertTrue(sessions.activeSession(projectId).isEmpty(), "receiving a snapshot must not open work");
+            assertFalse(map("idleTimers").containsKey(projectId));
+            assertFalse(map("pending").containsKey(projectId));
+            assertEquals(head, repo.resolveRef(projectId, "HEAD"));
+            assertEquals(1, sessions.changedCountLocked(projectId), "version panel still reports the received difference");
+        }
+        assertFalse(repo.pendingChanges(projectId).isEmpty(), "received content remains visible as an unsaved difference");
+
+        // Receiving must not disable ordinary editing, including external changes discovered by a scan.
+        if (localFolder) {
+            Files.writeString(disk(), "a desktop edit with a different size");
+            assertTrue(localProjects.reconcileProject(projectId).changed() > 0);
+        } else if (folderExists) {
+            files.createFile(projectId, null, "desktop-edit.txt", "txt", 0L, null, null, USER);
+        } else {
+            files.createFolder(projectId, null, "user-created-folder", USER);
+        }
+        awaitSignals();
+        assertTrue(sessions.activeSession(projectId).isPresent());
+    }
+
     /** 更新快照前后，工作段、闲置结束计时、自动存档计时、主线都不变。 */
     @Test
     void updatingASnapshotDoesNotStartWork() throws Exception {
@@ -798,9 +883,10 @@ class DocumentMirrorLandingTest {
         assertEquals(branch, repo.currentBranch(projectId));
     }
 
-    @Test
-    void updatingASnapshotLeavesWorkInProgressAsItIs() throws Exception {
-        land("快照一");
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void updatingASnapshotLeavesWorkInProgressAsItIs(boolean firstSnapshot) throws Exception {
+        if (!firstSnapshot) land("快照一");
         enableVersions();
         sessions.onChangeSignal(projectId, USER, "陆知微");
         WorkSession work = sessions.activeSession(projectId).orElseThrow();
@@ -812,7 +898,7 @@ class DocumentMirrorLandingTest {
         assertNotNull(idleTimer);
         assertNotNull(autosave);
         String head = repo.resolveRef(projectId, "HEAD");
-        Files.writeString(disk(), "律师在桌面改的");
+        if (!firstSnapshot) Files.writeString(disk(), "律师在桌面改的");
 
         land("快照二");
         awaitSignals();
@@ -823,7 +909,7 @@ class DocumentMirrorLandingTest {
         assertSame(idleTimer, map("idleTimers").get(projectId), "闲置结束的时刻不变");
         assertSame(autosave, map("pending").get(projectId));
         assertEquals(head, repo.resolveRef(projectId, "HEAD"));
-        assertEquals("律师在桌面改的", kept());
+        if (!firstSnapshot) assertEquals("律师在桌面改的", kept());
     }
 
     /** 收件途中正好存版：临时文件不进版本。 */

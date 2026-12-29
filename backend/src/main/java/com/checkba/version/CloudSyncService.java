@@ -287,16 +287,65 @@ public class CloudSyncService {
      * 撤不掉最多是远端多一枚不再有人用的令牌，不值得为它让断开或改名失败。
      */
     void revokeRemoteToken(String serverUrl, Long tokenId, String sessionToken) {
-        if (tokenId == null) return;
-        try {
-            JSONObject resp = JSONUtil.parseObj(httpPost(
-                    serverUrl + "/api/auth/device-token/" + tokenId + "/revoke", "{}", sessionToken));
-            if (resp.getInt("code", 1) != 0) {
-                log.warn("远端撤销设备令牌未成功: server={}, tokenId={}, message={}",
-                        serverUrl, tokenId, resp.getStr("message"));
+        revokeRemoteTokenReporting(serverUrl, tokenId, sessionToken);
+    }
+
+    /** 去对方服务器作废设备令牌的结果。除 {@link #REVOKED} 外都是固定的失败类别，可以落库、记日志。 */
+    public enum RevokeOutcome {
+        /** 远端已作废，或远端已不认这枚令牌（4010）。 */
+        REVOKED,
+        /** 本机没有记远端令牌行 id（旧连接），无从作废。 */
+        NO_REMOTE_TOKEN_ID,
+        /** 远端回了非 0 的业务码。 */
+        REJECTED,
+        /** 连不上、非 200 或回包读不懂。 */
+        UNREACHABLE,
+        /** 本机没有可用的云端同步服务。 */
+        NOT_ATTEMPTED
+    }
+
+    /**
+     * 同上，但把结果交给调用方。注销账号用它，失败要告诉用户并留记录（dev-board#2701）。
+     * 日志只记 {@link #serverIdentifier} 与失败类别：不记完整地址、对方回包的说明或异常文字——
+     * 那些可能带着租户名、凭据、手机号或令牌（dev-board#2701 复审 P2）。
+     */
+    public RevokeOutcome revokeRemoteTokenReporting(String serverUrl, Long tokenId, String sessionToken) {
+        RevokeOutcome outcome;
+        if (tokenId == null) {
+            outcome = RevokeOutcome.NO_REMOTE_TOKEN_ID;
+        } else {
+            try {
+                JSONObject resp = JSONUtil.parseObj(httpPost(
+                        serverUrl + "/api/auth/device-token/" + tokenId + "/revoke", "{}", sessionToken));
+                int code = resp.getInt("code", 1);
+                outcome = code == 0 || code == com.checkba.config.GlobalExceptionHandler.CODE_UNAUTHENTICATED
+                        ? RevokeOutcome.REVOKED : RevokeOutcome.REJECTED;
+            } catch (Exception e) {
+                outcome = RevokeOutcome.UNREACHABLE;
             }
-        } catch (Exception e) {
-            log.warn("远端撤销设备令牌失败: server={}, tokenId={}", serverUrl, tokenId, e);
+        }
+        if (outcome != RevokeOutcome.REVOKED && outcome != RevokeOutcome.NO_REMOTE_TOKEN_ID) {
+            log.warn("远端撤销设备令牌未成功: server={}, tokenId={}, kind={}", serverIdentifier(serverUrl), tokenId, outcome);
+        }
+        return outcome;
+    }
+
+    /**
+     * 可以落库、记日志、给用户看的服务器标识：只留 scheme://host[:port]，去掉用户名口令、路径、查询与片段。
+     * 不是 http/https 或读不出主机名的，一律 {@code unknown}。
+     */
+    public static String serverIdentifier(String serverUrl) {
+        if (serverUrl == null) return "unknown";
+        try {
+            java.net.URI uri = new java.net.URI(serverUrl.trim());
+            String scheme = uri.getScheme(), host = uri.getHost();
+            if (scheme == null || host == null) return "unknown";
+            scheme = scheme.toLowerCase(java.util.Locale.ROOT);
+            if (!scheme.equals("http") && !scheme.equals("https")) return "unknown";
+            String id = scheme + "://" + host.toLowerCase(java.util.Locale.ROOT) + (uri.getPort() >= 0 ? ":" + uri.getPort() : "");
+            return id.length() > 255 ? "unknown" : id;
+        } catch (java.net.URISyntaxException e) {
+            return "unknown";
         }
     }
 

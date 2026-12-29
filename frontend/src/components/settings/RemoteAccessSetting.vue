@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
-  设置 → 远程访问（dev-board#1918）：总开关、保持电脑唤醒、等待允许的新设备（名称 + 6 位核对码）、已允许的设备。
+  设置 → 远程访问（dev-board#1918）：总开关、保持电脑唤醒、「添加设备」、等待允许的新设备（名称 + 6 位核对码）、已允许的设备。
   核对码由电脑自己算出，只在这里显示；名称是对方报的，不可信，以核对码为准。
 -->
 <template>
@@ -9,12 +9,22 @@
     <SettingsRow :label="$t('remoteAccess.toggle')">
       <AwdSwitch :checked="info.enabled" :aria-label="$t('remoteAccess.toggle')" :disabled="busy" @change="onToggle" />
     </SettingsRow>
+    <text class="ra-note">{{ $t('remoteAccess.signOutNote') }}</text>
     <view v-if="info.enabled" class="ra-block">
       <SettingsRow :label="$t('remoteAccess.keepAwake')">
         <AwdSelect :range="awakeLabels" :value="awakeIndex" :aria-label="$t('remoteAccess.keepAwake')" :disabled="busy" @change="onKeepAwake" />
       </SettingsRow>
       <text v-for="key in awakeNotes" :key="key" class="ra-note">{{ $t(`remoteAccess.${key}`) }}</text>
-      <text v-if="awakeFailed" class="ra-note ra-warn" role="alert">{{ $t('remoteAccess.keepAwakeFailed') }}</text>
+      <text v-if="awakeFailed" class="ra-note ra-failed" role="alert">{{ $t('remoteAccess.keepAwakeFailed') }}</text>
+    </view>
+    <view v-if="info.enabled" class="ra-block">
+      <view class="ra-item">
+        <view class="ra-main" role="status">
+          <text v-if="info.addingUsedUp" class="ra-warn">{{ $t('remoteAccess.addingUsedUp') }}</text>
+          <text v-else class="ra-note">{{ info.addingUntil ? $t('remoteAccess.addingOpen', { time: formatDateTime(info.addingUntil) }) : $t('remoteAccess.addNote') }}</text>
+        </view>
+        <component :is="'button'" type="button" class="awd-btn awd-btn-secondary" :disabled="busy" @click="onAdd">{{ $t('remoteAccess.add') }}</component>
+      </view>
     </view>
     <view v-if="info.enabled && info.pending.length" class="ra-block" role="status">
       <text class="ra-heading">{{ $t('remoteAccess.pendingTitle') }}</text>
@@ -44,7 +54,7 @@
 </template>
 
 <script>
-import { getRemoteAccess, setRemoteAccessEnabled, setRemoteKeepAwake, decideRemoteDevice, revokeRemoteDevice } from '@/services/api.js'
+import { getRemoteAccess, setRemoteAccessEnabled, setRemoteKeepAwake, startAddingRemoteDevice, decideRemoteDevice, revokeRemoteDevice } from '@/services/api.js'
 import AwdSelect from '@/components/AwdSelect.vue'
 import AwdSwitch from '@/components/AwdSwitch.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
@@ -136,6 +146,9 @@ export default {
         this.awake = null
       }
     },
+    onAdd() {
+      return this.run(() => startAddingRemoteDevice())
+    },
     onDecide(pending, allow) {
       return this.run(() => decideRemoteDevice(pending.id, allow))
     },
@@ -155,7 +168,8 @@ export default {
 .ra-block { margin-top: 16px; }
 .ra-heading { display: block; font-size: 13px; font-weight: 600; color: var(--awd-text); }
 .ra-note { display: block; font-size: 12px; line-height: 1.5; color: var(--awd-text-3); }
-.ra-warn { color: var(--awd-danger); }
+.ra-failed { color: var(--awd-danger); }
+.ra-warn { display: block; font-size: 13px; line-height: 1.5; color: var(--awd-text); }
 .ra-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--awd-border); }
 .ra-item:last-child { border-bottom: none; padding-bottom: 0; }
 .ra-main { flex: 1 1 200px; min-width: 0; }
