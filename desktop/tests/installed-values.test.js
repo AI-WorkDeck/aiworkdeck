@@ -27,10 +27,10 @@ function installedApp(t, { change = (brand) => brand } = {}) {
     fs.mkdirSync(path.join(app, to), { recursive: true })
     for (const file of filter) fs.copyFileSync(path.join(DESKTOP, from, file), path.join(app, to, file))
   }
-  const env = { ...process.env, AWD_BRAND_DIR: '', AWD_BRAND_BUILD_OUT_DIR: buildOut }
-  for (const key of ['BUILD_PROFILE', 'AWD_BUILD_PROFILE', 'CLEAN_UPDATE_MANIFEST_URL', 'NODE_TEST_CONTEXT']) delete env[key]
-  // The configuration as electron-builder loads it; it writes the brand.json that is packaged
-  const config = JSON.parse(execFileSync(process.execPath, ['-e', `console.log(JSON.stringify(require('./${build.extends}')()))`], { cwd: DESKTOP, env, encoding: 'utf8' }))
+  const env = { ...process.env, AWD_BRAND_DIR: '' }
+  for (const key of ['BUILD_PROFILE', 'AWD_BUILD_PROFILE', 'CLEAN_UPDATE_MANIFEST_URL', 'AWD_BRAND_BUILD_OUT_DIR', 'NODE_TEST_CONTEXT']) delete env[key]
+  // The configuration as electron-builder loads it, written into an isolated directory so parallel tests never race
+  const config = JSON.parse(execFileSync(process.execPath, ['-e', `console.log(JSON.stringify(require('./${build.extends}').loadForOutDir(process.argv[1])))`, buildOut], { cwd: DESKTOP, env, encoding: 'utf8' }))
   const { from, to } = build.extraResources.find((r) => r.to === 'brand.json')
   const brand = JSON.parse(fs.readFileSync(path.join(buildOut, from), 'utf8'))
   fs.writeFileSync(path.join(resources, to), JSON.stringify(change(brand)))

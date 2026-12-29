@@ -150,12 +150,35 @@ function write(file, text) {
   }
 }
 
-module.exports = () => {
+function buildAndWrite(outDir = __dirname) {
   const loaded = loadBrand()
-  const out = process.env.AWD_BRAND_BUILD_OUT_DIR ? path.resolve(process.env.AWD_BRAND_BUILD_OUT_DIR) : __dirname
-  write(path.join(out, 'bundled/brand/brand.json'), JSON.stringify(packagedBrand(loaded), null, 2))
-  write(path.join(out, 'build/win/generated/brand.nsh'), nsisDefines(loaded.brand))
-  return { ...builderConfig(loaded), beforePack: () => drawMissingArt(loaded) }
+  const resolved = path.resolve(outDir)
+  write(path.join(resolved, 'bundled/brand/brand.json'), JSON.stringify(packagedBrand(loaded), null, 2))
+  write(path.join(resolved, 'build/win/generated/brand.nsh'), nsisDefines(loaded.brand))
+  return {
+    ...builderConfig(loaded),
+    beforePack: () => {
+      if (resolved !== __dirname) {
+        throw new Error(`Cannot package with redirected brand output (${resolved}); electron-builder reads desktop/bundled/brand/brand.json and desktop/build/win/generated/brand.nsh.`)
+      }
+      return drawMissingArt(loaded)
+    },
+  }
+}
+
+module.exports = () => {
+  if (process.env.AWD_BRAND_BUILD_OUT_DIR) {
+    throw new Error(
+      'AWD_BRAND_BUILD_OUT_DIR cannot be set during packaging: desktop/package.json extraResources and ' +
+      'desktop/build/installer.nsh always read desktop/bundled/brand/brand.json and desktop/build/win/generated/brand.nsh. ' +
+      'Unset AWD_BRAND_BUILD_OUT_DIR before running electron-builder.'
+    )
+  }
+  return buildAndWrite(__dirname)
+}
+module.exports.loadForOutDir = (outDir) => {
+  if (!outDir) throw new Error('loadForOutDir requires an output directory')
+  return buildAndWrite(outDir)
 }
 module.exports.builderConfig = builderConfig
 module.exports.nsisDefines = nsisDefines
