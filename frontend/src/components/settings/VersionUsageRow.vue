@@ -25,7 +25,7 @@
         <text class="version-usage-size">{{ sizeText(project.bytes, project.upTo, usage.approximate) }}</text>
       </view>
     </view>
-    <text v-if="usage.upTo" class="version-usage-note">{{ $t('admin.versionUsageUpToNote') }}</text>
+    <text v-if="usage.upTo && usage.projects.length" class="version-usage-note">{{ $t('admin.versionUsageUpToNote') }}</text>
     <text v-if="usage.incomplete" class="version-usage-note">{{ $t('admin.versionUsageIncomplete') }}</text>
     <VersionSpaceRow :size-text="sizeText" @checked="load(true)" @released="load(true)" />
   </view>
