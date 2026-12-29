@@ -731,6 +731,29 @@ public class ProjectFileController {
     }
 
     /**
+     * 编辑器自己导出的 PDF 不经后端，源文件的 AIGC 标识会丢；下载前由这里补上（dev-board#3049）。不落文件，只要读权限。
+     * POST /api/projects/{projectId}/files/{fileId}/pdf-label  body: PDF 字节；204 = 不用补，照原样用
+     */
+    @PostMapping("/{fileId}/pdf-label")
+    public ResponseEntity<byte[]> labelExportedPdf(
+            @PathVariable Long projectId,
+            @PathVariable Long fileId,
+            @RequestBody byte[] pdf,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) throw new UnauthorizedException("请先登录");
+        checkFileTreeAccess(projectId, userId);
+        checkFileInProject(fileId, projectId);
+        byte[] labelled = projectFilePdfService.labelExportedPdf(projectId, fileId, userId, pdf);
+        if (labelled == null) return ResponseEntity.noContent().build();
+        return ResponseEntity.ok()
+                .header("Content-Type", "application/pdf")
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Cache-Control", "private, no-store")
+                .body(labelled);
+    }
+
+    /**
      * 右键「压缩为 ZIP」：把选中的文件/文件夹（文件夹连子孙）打成一个 zip，存在首项所在目录。
      * POST /api/projects/{projectId}/files/batch/zip
      */

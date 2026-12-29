@@ -105,6 +105,7 @@ public class PptxMissingPagesService {
             }
             ProjectFile file;
             try {
+                pptxTools.labelRegeneratedDeck(original, temp, userId, conversationId);
                 file = pptxTools.saveRegeneratedDeck(temp, projectId, original.getParentId(), name, serviceProjectId, language);
             } catch (Exception e) {
                 // 异常文字里有服务器路径，不回给用户（#2649 同款）

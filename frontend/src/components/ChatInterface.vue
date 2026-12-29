@@ -555,7 +555,7 @@
                @approve="handleArtifactApprove"
                @open-review="handleArtifactOpenReview"
                @answer-question="handleQuestionAnswer"
-               @message-action="$emit('message-action', $event)"
+               @message-action="$emit('message-action', { ...$event, conversationId: currentConversationId })"
                @regenerate="openRegenerateDialog(index)"
                @retry-failed="retryFailedTurn(index)"
                @continue-answer="continueAnswer(msg)"

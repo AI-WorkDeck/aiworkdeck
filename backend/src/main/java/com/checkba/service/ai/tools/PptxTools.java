@@ -90,6 +90,12 @@ public class PptxTools implements AgentToolComponent {
     @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
     private boolean localMode;
 
+    /** dev-board#3049: the implicit label of files the AI makes. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcFileLabels aigcLabels;
+
+    public void setAigcLabelsForTest(com.checkba.service.aigc.AigcFileLabels labels) { this.aigcLabels = labels; }
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.own.OwnAiRouting ownAiRouting;
 
@@ -465,6 +471,7 @@ public class PptxTools implements AgentToolComponent {
             ProjectFileService.NewFilePlace place;
             long fileSize;
             try {
+                if (aigcLabels != null) aigcLabels.stamp(temp, "pptx", "pptx-generate", userId, conversationId);
                 fileSize = Files.size(temp);
                 place = publish(temp, projectId, parentId, requestedName);
             } catch (Exception e) {
@@ -650,6 +657,13 @@ public class PptxTools implements AgentToolComponent {
         Path folder = storageResolver.resolve(projectFileService.availablePlace(projectId, parentId, name).filePath()).getParent();
         Files.createDirectories(folder);
         return folder.resolve("~$awd-pptx-" + UUID.randomUUID() + ".tmp");
+    }
+
+    /** 补好的那份沿用原文件的 AIGC 标识；原文件没有（旧版本生成的）就按新生成的文件算（dev-board#3049）。 */
+    void labelRegeneratedDeck(com.checkba.model.entity.ProjectFile original, Path temp, Long userId, String conversationId) {
+        if (aigcLabels == null) return;
+        aigcLabels.carry(storageResolver.resolve(original.getFilePath()), "pptx", temp, "pptx");
+        aigcLabels.stamp(temp, "pptx", "pptx-complete", userId, conversationId);
     }
 
     /**
@@ -1024,6 +1038,7 @@ public class PptxTools implements AgentToolComponent {
             boolean published = false;
             try {
                 pptxServiceClient.downloadPptx(serviceUrl, temp.toString());
+                if (aigcLabels != null) aigcLabels.stamp(temp, "pptx", "pptx-export");
                 Files.move(temp, localPath);
                 published = true;
                 projectFileService.createOrUpdateFile(projectId, null, name, "pptx",

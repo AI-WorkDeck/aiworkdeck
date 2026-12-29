@@ -8720,13 +8720,13 @@ export default {
         this.aiContextLoading = false
       }
     },
-    handleChatInterfaceAction({ type, msg }) {
+    handleChatInterfaceAction({ type, msg, conversationId }) {
       if (type === 'insert') {
         this.insertAiMessageToDoc(msg)
       } else if (type === 'replace') {
         this.applyAiMessageToSelection(msg)
       } else if (type === 'export') {
-        this.openExportDialog(msg)
+        this.openExportDialog(msg, conversationId)
       } else if (type === 'save-vault') {
         this.openVaultSave({ markdown: (msg && msg.content) || '' }, vaultNoteNameFromMarkdown(msg && msg.content))
       }
@@ -9683,7 +9683,7 @@ export default {
     },
 
     // --- AI 导出为 Word ---
-    async openExportDialog(message) {
+    async openExportDialog(message, conversationId) {
       if (!this.projectId) {
         uni.showToast({ title: this.$t('workbench.projectNotReady'), icon: 'none' })
         return
@@ -9692,7 +9692,7 @@ export default {
         uni.showToast({ title: this.$t('workbench.noExportContent'), icon: 'none' })
         return
       }
-      this.exportSourceMessage = message
+      this.exportSourceMessage = { content: message.content, conversationId }
       // 默认文件名：项目名 + 时间
       const baseName = this.project.name || this.$t('workbench.aiReplyBaseName')
       const ts = new Date()
@@ -9820,7 +9820,8 @@ export default {
           projectId,
           parentId,
           fileName: name,
-          markdown: this.exportSourceMessage.content
+          markdown: this.exportSourceMessage.content,
+          conversationId: this.exportSourceMessage.conversationId
         })
 
         this.showExportDialog = false

@@ -46,6 +46,12 @@ public class DocumentEditTools implements AgentToolComponent {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.DdOriginalGuard ddOriginalGuard;
 
+    /** dev-board#3049: the implicit label of files the AI makes. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcFileLabels aigcLabels;
+
+    public void setAigcLabelsForTest(com.checkba.service.aigc.AigcFileLabels labels) { this.aigcLabels = labels; }
+
     private final ProjectFileService projectFileService;
     private final ProjectFileRepository projectFileRepository;
     private final EditorBridgeService editorBridgeService;
@@ -273,6 +279,7 @@ public class DocumentEditTools implements AgentToolComponent {
                 java.nio.file.Files.createDirectories(targetPath.getParent());
             }
             writer.write(targetPath);
+            if (aigcLabels != null) aigcLabels.stamp(targetPath, fileType, "create-file");
         } catch (Exception e) {
             // 行已建好、内容没写成：别在项目里留一份空模板
             NewFileFailure.discard(projectFileService, file, AGENT_USER_ID);
@@ -857,6 +864,14 @@ public class DocumentEditTools implements AgentToolComponent {
         String denied = ToolFileGuard.rejectIfOutsideProject(source);
         if (denied != null) {
             return denied;
+        }
+        // 源文件带 AIGC 标识，导出的 PDF 也带（dev-board#3049）
+        if (aigcLabels != null) {
+            try {
+                bytes = aigcLabels.carry(projectFileService.getFileBytes(source.getId()), org.springframework.util.StringUtils.getFilenameExtension(source.getName()), bytes, "pdf");
+            } catch (java.io.IOException e) {
+                log.warn("[AIGC] source of the exported pdf not readable: {}", e.getClass().getSimpleName());
+            }
         }
         String name = exportPdfName(fileName, source.getName());
         java.nio.file.Path temp = null;

@@ -66,6 +66,13 @@ public class ProjectAiMessageService {
     private com.checkba.service.ai.AgentInboxService agentInboxService;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.InlineContentCache inlineContentCache;
+    /** dev-board#3049: which conversation a marked file came from. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcLabelLedger aigcLabelLedger;
+
+    void setAigcLabelLedgerForTest(com.checkba.service.aigc.AigcLabelLedger ledger) {
+        this.aigcLabelLedger = ledger;
+    }
     /** dev-board#2604: the AI-edit ledger's records go with the conversation. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.EditLedgerFiles editLedgerFiles;
@@ -1033,6 +1040,7 @@ public class ProjectAiMessageService {
         if (conversationSummaries != null) conversationSummaries.deleteByConversationId(conversationId);
         if (inlineContentCache != null) inlineContentCache.evict(conversationId);
         if (editLedgerFiles != null) editLedgerFiles.deleteConversation(conversationId);
+        if (aigcLabelLedger != null) aigcLabelLedger.deleteConversation(conversationId);
         repository.deleteByConversationId(conversationId);
     }
 

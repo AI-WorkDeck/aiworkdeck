@@ -42,6 +42,12 @@ public class ImageAssetTools implements AgentToolComponent {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.own.OfficialImagePermits officialImagePermits;
 
+    /** dev-board#3049: the implicit label of files the AI makes. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcFileLabels aigcLabels;
+
+    public void setAigcLabelsForTest(com.checkba.service.aigc.AigcFileLabels labels) { this.aigcLabels = labels; }
+
     private String currentConversationId() {
         ToolContext ctx = ToolContextHolder.get();
         if (ctx != null && ctx.conversationId() != null && !ctx.conversationId().isBlank()) {
@@ -162,6 +168,12 @@ public class ImageAssetTools implements AgentToolComponent {
             task.setState("SUBMISSION_UNKNOWN");
             tasks.saveAndFlush(task);
             persisted = true;
+            if (aigcLabels != null) {
+                String id = task.getId();
+                java.util.function.Supplier<Void> reserve = () -> { aigcLabels.reserve(id, "image-asset"); return null; };
+                if (useOfficialPermit) com.checkba.service.ai.own.OfficialImagePermits.callAuthorizedOfficial(reserve);
+                else reserve.get();
+            }
             task.setServiceProjectId(client.createProject("Presentation image asset"));
             tasks.saveAndFlush(task);
             task.setServiceTaskId(
@@ -252,6 +264,7 @@ public class ImageAssetTools implements AgentToolComponent {
             javax.imageio.ImageIO.write(image, "png", out);
             image.flush();
             data = out.toByteArray();
+            if (aigcLabels != null) data = aigcLabels.stampReserved(task.getId(), data, "png");
             if (data.length > 12 * 1024 * 1024) throw new IllegalStateException();
             String name = "asset-" + task.getId() + ".png",
                     key = pptx.buildPhysicalPath(project(), task.getParentFolderId(), name);

@@ -1501,7 +1501,8 @@ export function exportAiDocx(payload) {
       projectId: String(payload.projectId),
       parentId: payload.parentId,
       fileName: payload.fileName,
-      markdown: payload.markdown || payload.content
+      markdown: payload.markdown || payload.content,
+      conversationId: payload.conversationId
     },
     header: {
       'Content-Type': 'application/json',
@@ -2758,6 +2759,21 @@ export async function fetchPrintablePdf(projectId, fileId) {
     throw new Error(message || `HTTP ${res.status}`)
   }
   return res.blob()
+}
+
+// 编辑器导出的 PDF 补上源文件的 AIGC 标识（dev-board#3049）。不用补或没补成都返回原字节，不耽误导出
+export async function labelExportedPdf(projectId, fileId, bytes) {
+  try {
+    const res = await fetch(`${getApiBaseUrl()}/api/projects/${projectId}/files/${fileId}/pdf-label`, {
+      method: 'POST',
+      headers: { ...(getAuthHeaders() || {}), 'Content-Type': 'application/octet-stream' },
+      body: bytes,
+      signal: AbortSignal.timeout(20000),
+    })
+    return res.status === 200 ? new Uint8Array(await res.arrayBuffer()) : bytes
+  } catch (e) {
+    return bytes
+  }
 }
 
 // 右键「压缩为 ZIP」：选中的文件/文件夹打成一个 zip，存在首项所在目录
