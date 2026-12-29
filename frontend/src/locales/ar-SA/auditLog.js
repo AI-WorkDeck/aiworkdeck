@@ -54,6 +54,8 @@ export default {
     "ACCESS": "تم رفض الوصول"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "إعادة إسناد مراجعة التعارض",
+    "FIRM_WORKFLOW_WITHDRAWN": "سحب طلب التعارض",
     "LOGIN": "تسجيل الدخول",
     "LOGIN_FAILED": "تسجيل الدخول",
     "DEVICE_TOKEN_ISSUED": "تم اتصال جهاز (إصدار رمز الجهاز)",
@@ -90,6 +92,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "تم إلغاء مفتاح الحساب"
   },
   "detail": {
+    "reviewerChanged": "تغير المراجع من {from} إلى {to}",
+    "reviewWithdrawn": "تم سحب الطلب؛ المراجع السابق: {from}",
     "sep": "؛ ",
     "roleChanged": "تم التغيير من {from} إلى {to}",
     "role": "الدور: {role}",
