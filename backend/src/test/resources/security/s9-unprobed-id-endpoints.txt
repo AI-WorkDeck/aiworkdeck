@@ -89,6 +89,7 @@ GET /api/plugins/{id}/mcp/servers
 GET /api/plugins/{id}/settings
 GET /api/plugins/{pluginId}/ai/status
 GET /api/projects/{id}
+GET /api/projects/{id}/also-deleted
 GET /api/projects/{id}/local-path
 GET /api/public/tabular-share/{token}/meta
 GET /api/shareholder-meeting/{checkId}
