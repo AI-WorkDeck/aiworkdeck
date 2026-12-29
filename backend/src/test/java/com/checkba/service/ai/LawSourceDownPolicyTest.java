@@ -204,4 +204,48 @@ class LawSourceDownPolicyTest {
         assertNotNull(policy.finalAnswerReminder("《民法典》第1082条规定：女方在怀孕期间，男方不得提出离婚。"),
                 "kind=" + kind + " 应要求未核实标注");
     }
+
+    @Test
+    void hiddenNotSignedInPolicyTriggersReminderAndDeterministicFallbackWithoutCappingWeb() {
+        LawSourceDownPolicy zh = new LawSourceDownPolicy();
+        zh.noteToolsNotOfferedNotSignedIn();
+        assertFalse(zh.isDown(), "未登录隐藏法宝不应进入网页2次封顶态");
+        assertTrue(zh.isNotOfferedNotSignedIn());
+        for (int i = 0; i < 4; i++) assertNull(zh.admit("search_web"), "未登录不封网页检索");
+
+        // 未引法条不触发
+        assertNull(zh.finalAnswerReminder("好的，请把合同发给我。"));
+        assertNull(zh.finalNotice("好的，请把合同发给我。"));
+
+        // 中文：凭记忆写「经核实」触发补标轮；若模型补标轮拒不配合，finalNotice 兜底附未核实及未登录原因
+        String rem = zh.finalAnswerReminder("经核实，按《民法典》第585条可以酌减。");
+        assertNotNull(rem);
+        assertTrue(rem.contains("未登录") && rem.contains("未核实"), rem);
+        String fallback = zh.finalNotice("好的，维持原回答。");
+        assertNotNull(fallback);
+        assertTrue(fallback.contains("未核实") && fallback.contains("未登录"), fallback);
+
+        // 中文：首轮已标「未核实」但没说未登录原因 -> 不补一轮，但 finalNotice 补明未登录原因
+        LawSourceDownPolicy zhMarkedNoReason = new LawSourceDownPolicy();
+        zhMarkedNoReason.noteToolsNotOfferedNotSignedIn();
+        assertNull(zhMarkedNoReason.finalAnswerReminder("按《民法典》第585条（未核实），可以酌减。"));
+        String reasonFallback = zhMarkedNoReason.finalNotice("按《民法典》第585条（未核实），可以酌减。");
+        assertNotNull(reasonFallback);
+        assertTrue(reasonFallback.contains("未核实") && reasonFallback.contains("未登录"), reasonFallback);
+
+        // 中文：已标未核实且已说明未登录 -> 不重复补
+        LawSourceDownPolicy zhComplete = new LawSourceDownPolicy();
+        zhComplete.noteToolsNotOfferedNotSignedIn();
+        assertNull(zhComplete.finalAnswerReminder("当前未登录账户，按《民法典》第585条（未核实）可以酌减。"));
+        assertNull(zhComplete.finalNotice("当前未登录账户，按《民法典》第585条（未核实）可以酌减。"));
+
+        // 英文：凭记忆写 Verified 触发补标轮；拒不配合时 finalNotice 兜底英文 Unverified + not signed in
+        LawSourceDownPolicy en = new LawSourceDownPolicy();
+        en.noteToolsNotOfferedNotSignedIn();
+        assertNotNull(en.finalAnswerReminder("Verified: under Article 585 of the Civil Code, it can be reduced."));
+        String enFallback = en.finalNotice("No changes.");
+        assertNotNull(enFallback);
+        assertTrue(enFallback.toLowerCase(java.util.Locale.ROOT).contains("unverified")
+                && enFallback.toLowerCase(java.util.Locale.ROOT).contains("not signed in"), enFallback);
+    }
 }

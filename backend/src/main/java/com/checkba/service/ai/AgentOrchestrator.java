@@ -265,6 +265,30 @@ public class AgentOrchestrator {
         }
     }
 
+    private String lawSourceFinalReminder(RunGuard guard, String conversationId, String content) {
+        if (!guard.lawSource.isDown() && guard.lawSource.isNotOfferedNotSignedIn()
+                && !LawSourceDownPolicy.claimsVerified(content) && allCitedBackedByFiles(conversationId, content)) {
+            return null;
+        }
+        return guard.lawSource.finalAnswerReminder(content);
+    }
+
+    private String lawSourceFinalNotice(RunGuard guard, String conversationId, String content) {
+        if (!guard.lawSource.isDown() && guard.lawSource.isNotOfferedNotSignedIn()
+                && !LawSourceDownPolicy.claimsVerified(content) && allCitedBackedByFiles(conversationId, content)) {
+            return null;
+        }
+        return guard.lawSource.finalNotice(content);
+    }
+
+    private static boolean allCitedBackedByFiles(String conversationId, String content) {
+        var basis = FileReadLedger.legal(conversationId);
+        if (basis == null || basis.given().isEmpty()) return false;
+        var items = LegalSourceCheck.find(content);
+        if (items.isEmpty()) return false;
+        return items.stream().allMatch(i -> LegalSourceCheck.known(i, basis, Map.of()));
+    }
+
     /**
      * 给律师看的提醒，不进正文（见 RunGuard.amountNote）；没有就是空串：回答里有文件里找不到的违约金、利息金额（dev-board#2810），
      * 回答里、这一轮写进文件的字里有找不到出处的法条或利率（dev-board#2969）。两样共用一遍文件扫描，各说各的，换行隔开。
@@ -5029,6 +5053,10 @@ public class AgentOrchestrator {
             // 运行期不可用的工具也在同一处算定（dev-board#750）：账户没连时那些工具每次都只会回
             // 一句「尚未连接 本产品 账户」，而模型会为此白花一整轮（3~5 秒）
             guard.unusableTools = toolRegistry.unusableToolNames();
+            if (guard.unusableTools != null
+                    && guard.unusableTools.containsAll(com.checkba.service.ai.tools.LegalTools.pkulawToolNames())) {
+                guard.lawSource.noteToolsNotOfferedNotSignedIn();
+            }
             if (guard.assignmentRun) {
                 java.util.Set<String> hidden = new java.util.HashSet<>(guard.unusableTools);
                 hidden.addAll(com.checkba.service.ai.tools.AssignmentTools.hiddenInScope(ConversationIssuanceService.ASSIGNMENT_SCOPE));
@@ -6330,7 +6358,7 @@ public class AgentOrchestrator {
             // 具体条文却没标「未核实」或自称已核实 → 补一轮简短说明，每轮最多一次。已流给用户的正文并进执行日志
             // （历史与用户实时所见一致：正文 → 补充说明），提醒本身只进模型上下文。
             if (!summaryOnly) {
-                String lawSourceReminder = guard.lawSource.finalAnswerReminder(content);
+                String lawSourceReminder = lawSourceFinalReminder(guard, conversationId, content);
                 if (lawSourceReminder != null) {
                     log.warn("[LawSourceDown] final answer cites statutes without an unverified marker in {}, "
                             + "injecting one corrective round", conversationId);
@@ -6386,6 +6414,14 @@ public class AgentOrchestrator {
 
             // 3.7 纠正后仍是口头完成（office-tier1）：如实补一句「没改成」，不再追问
             if (!summaryOnly) {
+                // 法源不可用或未登录未下发法宝工具时，补标轮后仍漏标/自称已核实/漏写未登录原因：由服务端兜底附上说明
+                String lawSourceNotice = lawSourceFinalNotice(guard, conversationId, content);
+                if (lawSourceNotice != null) {
+                    log.warn("[LawSourceDown] final answer still lacks required unverified notice in {}, appending notice",
+                            conversationId);
+                    sendTextDelta(guard, lawSourceNotice);
+                    content = content + lawSourceNotice;
+                }
                 // 更正轮之后算式仍不一致（dev-board#1922）：把代码复算结果如实附上
                 String figuresNotice = guard.figures.finalNotice(content);
                 if (figuresNotice != null) {

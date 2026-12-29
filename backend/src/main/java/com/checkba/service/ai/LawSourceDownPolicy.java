@@ -58,14 +58,22 @@ final class LawSourceDownPolicy {
             "未核实|待核实|未经核实|无法核实|未能核实|尚未核实|需核实|需要核实|有待核实|请核实|建议核实|非权威来源"
                     + "|(?:未|未能|无法|没有)从权威"
                     + "|(?i)unverified|not\\s+(?:been\\s+)?verified|to\\s+be\\s+verified|non-authoritative");
-    /** 自称已核实。 */
+    /** 自称已核实（排除否定表达及补标轮里引用前文措辞的更正句）。 */
     private static final Pattern VERIFIED_CLAIM = Pattern.compile(
-            "(?<!不得声称|不能声称|不得称|不能称|不得写成|不得|不能|不应|并非|不是|未|没有|不)(?:已|均已|已经|都已|经)(?:逐条|全部)?(?:核实|核验|验证)"
-                    + "|(?i)\\b(?:all|fully|have|has been|were|was)\\s+verified\\b");
+            "(?<!不得声称|不能声称|不得称|不能称|不得写成|不得|不能|不应|并非|不是|未|没有|不|「|『|“|\")(?:已|均已|已经|都已|经)(?:逐条|全部)?(?:核实|核验|验证)"
+                    + "|(?i)\\b(?:all|fully|have|has\\s+been|were|was|is|are)\\s+verified\\b"
+                    + "|(?i)(?<!not\\s|never\\s)\\bverified\\s*:");
+    /** 已说明原因是未登录。 */
+    private static final Pattern NOT_SIGNED_IN_REASON = Pattern.compile(
+            "未登录|没登录|没有登录|尚未登录|未连接账户|没连账户|登录账户|登录后"
+                    + "|(?i)not\\s+(?:signed|logged)\\s+in|sign\\s+in|log\\s+in|signed\\s+out|without\\s+signing\\s+in|unauthenticated");
 
     private boolean down;
+    private boolean notOfferedNotSignedIn;
     private int webLookups;
     private boolean finalReminded;
+    private boolean pendingCorrection;
+    private String pendingLanguageSample = "";
     private boolean articleAttempted;
 
     // Only a direct, single-article request, not a citation inside supplied material or an instruction
@@ -151,6 +159,19 @@ final class LawSourceDownPolicy {
         return down;
     }
 
+    /** 开场因未登录整组隐藏了法宝工具：不封网页替代查询，但收尾引用法条仍须标未核实并说明原因。 */
+    synchronized void noteToolsNotOfferedNotSignedIn() {
+        notOfferedNotSignedIn = true;
+    }
+
+    synchronized boolean isNotOfferedNotSignedIn() {
+        return notOfferedNotSignedIn;
+    }
+
+    static boolean claimsVerified(String answer) {
+        return answer != null && VERIFIED_CLAIM.matcher(answer).find();
+    }
+
     /**
      * 网页查询准入。返回 null = 放行（并计数）；非 null = 不执行，把返回文本当作工具结果回给模型。
      * 未进入不可用态或不是网页查询工具时恒放行、不计数。
@@ -204,14 +225,31 @@ final class LawSourceDownPolicy {
     }
 
     /**
-     * 收尾检查：不可用态下，回答提到具体条文却没有未核实标注、或自称已核实时，返回一次性提醒并置位；其余 null。
+     * 收尾检查：不可用态或开场因未登录未下发法宝工具时，回答提到具体条文却没有未核实标注、
+     * 或自称已核实时，返回一次性提醒并置位；其余 null。
      */
     synchronized String finalAnswerReminder(String answer) {
-        if (!down || finalReminded || answer == null || !citesStatute(answer)) return null;
+        if ((!down && !notOfferedNotSignedIn) || finalReminded || answer == null || !citesStatute(answer)) return null;
         boolean marked = UNVERIFIED_MARK.matcher(answer).find();
-        boolean claimsVerified = VERIFIED_CLAIM.matcher(answer).find();
+        boolean claimsVerified = claimsVerified(answer);
         if (marked && !claimsVerified) return null;
         finalReminded = true;
+        pendingCorrection = true;
+        pendingLanguageSample = answer;
+        if (!down) {
+            return LangText.of(
+                    "[系统提醒] 当前未登录账户，本轮未下发北大法宝法规检索工具，未能查询核实任何法条。你的回答引用了具体条文，但没有标明哪些条文内容未经权威来源核实"
+                            + (claimsVerified ? "，还写了「已核实 / 经核实」类说法" : "") + "。不要重写整段回答，也不要再调用工具："
+                            + "只用 <final> 补一段简短说明——说明因当前未登录账户未能查询权威法源，列出没有从权威来源取得原文的条文并标注「未核实」（用户文件里写着的，注明文件即可，不标），"
+                            + "前文若有「已核实 / 经核实 / 已核对」之类说法要明确更正；原文确实取自国家法律法规数据库等权威来源的，注明出处即可。",
+                    "[System reminder] The user is not signed in, so PKULaw statute lookup tools were not offered in this run and no statute could be verified against PKULaw. "
+                            + "Your answer cites specific statute articles without saying which texts were not verified against an authoritative source"
+                            + (claimsVerified ? ", and it claims they were verified" : "") + ". Do not rewrite the answer "
+                            + "and do not call tools: reply only with a short <final> note explaining that statute lookup was unavailable because the user is not signed in, "
+                            + "listing the articles whose text was not retrieved from an authoritative source and marking them \"unverified\" (what stands in the user's files is not marked; name the file), "
+                            + "and explicitly correcting any earlier claim of verification; for text actually taken from an authoritative "
+                            + "source such as the national laws database, just name the source.");
+        }
         return LangText.of(
                 "[系统提醒] 本轮北大法宝法源不可用，你的回答引用了具体条文，但没有标明哪些条文内容未经权威来源核实"
                         + (claimsVerified ? "，还写了「已核实」类说法" : "") + "。不要重写整段回答，也不要再调用工具："
@@ -224,5 +262,47 @@ final class LawSourceDownPolicy {
                         + "was not retrieved from an authoritative source and marks them \"unverified\" (what stands in the user's files is not marked; name the file), and explicitly "
                         + "correct any earlier claim of verification; for text actually taken from an authoritative "
                         + "source such as the national laws database, just name the source.");
+    }
+
+    /**
+     * 3.7 服务端兜底（不靠模型自己说）：
+     * <ul>
+     *   <li>3.5 触发补标轮后，若模型仍未标「未核实」、仍自称已核实，或未登录场景仍未说明未登录原因，由服务端追加说明；</li>
+     *   <li>开场因未登录未下发法宝工具时，即使模型首轮自标了「未核实」但未说明未登录原因，也由服务端补明未登录原因。</li>
+     * </ul>
+     */
+    synchronized String finalNotice(String answer) {
+        if (answer == null) return null;
+        if (pendingCorrection) {
+            pendingCorrection = false;
+            boolean marked = UNVERIFIED_MARK.matcher(answer).find();
+            boolean claimsVerified = claimsVerified(answer);
+            boolean hasLoginReason = down || NOT_SIGNED_IN_REASON.matcher(answer).find();
+            if (marked && !claimsVerified && hasLoginReason) return null;
+            return fallbackNotice(pendingLanguageSample.isEmpty() ? answer : pendingLanguageSample, !down && notOfferedNotSignedIn);
+        }
+        if (!down && notOfferedNotSignedIn && citesStatute(answer) && !NOT_SIGNED_IN_REASON.matcher(answer).find()) {
+            return fallbackNotice(answer, true);
+        }
+        return null;
+    }
+
+    private static String fallbackNotice(String languageSample, boolean notSignedIn) {
+        boolean zh = hasHan(languageSample);
+        if (notSignedIn) {
+            return zh
+                    ? "\n\n未核实：当前未登录账户，本轮未下发法规检索工具，以上引用的法条未经权威法源核实，引用前请登录并核对原文。"
+                    : "\n\nUnverified: you are not signed in, so statute lookup tools were not available in this run; "
+                            + "the cited statute provisions above have not been verified against an authoritative legal source—please sign in and check the official text before use.";
+        }
+        return zh
+                ? "\n\n未核实：本轮法规检索不可用，以上引用的法条未经权威法源核实，引用前请核对原文。"
+                : "\n\nUnverified: statute lookup was unavailable in this run; "
+                        + "the cited statute provisions above have not been verified against an authoritative legal source—please check the official text before use.";
+    }
+
+    private static boolean hasHan(String text) {
+        if (text == null || text.isBlank()) return !LangText.isEnglish();
+        return text.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
     }
 }
