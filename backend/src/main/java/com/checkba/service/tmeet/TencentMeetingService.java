@@ -94,6 +94,10 @@ public class TencentMeetingService {
      * 且异常抛出会把 catch 块回写的 FAILED 状态一并回滚。单条 save 由 Repository 短事务独立提交。
      */
     public SyncSummary syncMeetings(Long userId, Long projectId, boolean force) {
+        return syncMeetings(userId, projectId, force, false);
+    }
+
+    public SyncSummary syncMeetings(Long userId, Long projectId, boolean force, boolean reimport) {
         TmeetAuthStatus auth = tmeetCliService.getAuthStatus();
         if (!auth.isLoggedIn()) {
             throw new IllegalStateException(LangText.of("腾讯会议未登录，请先在插件界面扫码登录", "Tencent Meeting is not signed in; please scan the QR code in the plugin panel first"));
@@ -466,6 +470,8 @@ public class TencentMeetingService {
     public static class SyncSummary {
         private int addedCount;
         private int skippedCount;
+        /** 随案卷删掉、这次没有导回来的场数（也算在 skippedCount 里）。 */
+        private int deletedCount;
         private int totalFound;
         private String message;
     }

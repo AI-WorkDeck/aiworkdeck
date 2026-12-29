@@ -8,6 +8,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
+import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -22,12 +23,19 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static com.checkba.service.ProjectDeletionRetention.KEPT;
@@ -105,6 +113,9 @@ class ProjectDeleteCoverageTest {
         // 改成对自己所有案件生效的规则与记忆，是本人的，不跟着案卷走。
         kept.put(row(HarnessEvolutionEntry.class, Map.of("projectId", deleted, "scope", "user")), "HarnessEvolutionEntry");
         kept.put(row(MemoryEntry.class, Map.of("projectId", deleted, "scope", "user")), "MemoryEntry");
+        // 和案卷无关的群聊、私聊，以及没归到任何案卷的会议记录。
+        chat(Map.of(), kept);
+        kept.put(row(TencentMeetingRecord.class, Map.of()), "TencentMeetingRecord");
 
         projectService.deleteProject(deleted);
 
@@ -217,6 +228,49 @@ class ProjectDeleteCoverageTest {
         return out;
     }
 
+    /** 发消息只锁会话行：正在提交的那一条，删案卷要等它提交完再一起删，不能留成没有会话的消息。 */
+    @Test
+    void aMessageBeingSentWhileTheCaseIsDeletedDoesNotStayBehind() throws Exception {
+        Long pid = project();
+        String conversation = chat(Map.of("projectId", pid), new LinkedHashMap<>());
+        CountDownLatch written = new CountDownLatch(1);
+        CountDownLatch deleting = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> send = pool.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                em.createQuery("select c from ImConversation c where c.id = :id", ImConversation.class).setParameter("id", conversation)
+                        .setLockMode(LockModeType.PESSIMISTIC_WRITE).getSingleResult();
+                ImMessage message = new ImMessage();
+                message.setUid(UUID.randomUUID().toString());
+                message.setConversationId(conversation);
+                message.setSenderId(1L);
+                message.setClientMessageId("in-flight");
+                message.setText("synthetic");
+                message.setCreatedAt(Instant.now());
+                em.persist(message);
+                em.flush();
+                written.countDown();
+                try {
+                    assertTrue(deleting.await(10, TimeUnit.SECONDS));
+                    Thread.sleep(700);
+                } catch (InterruptedException e) {
+                    throw new AssertionError(e);
+                }
+            }));
+            assertTrue(written.await(10, TimeUnit.SECONDS));
+            Future<?> delete = pool.submit(() -> {
+                deleting.countDown();
+                projectService.deleteProject(pid);
+            });
+            send.get(20, TimeUnit.SECONDS);
+            delete.get(20, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(0L, em.createQuery("select count(m) from ImMessage m where m.conversationId = :id", Long.class)
+                .setParameter("id", conversation).getSingleResult());
+    }
+
     /** @param money what the case cost: stays when the case goes */
     private void contents(Long pid, Map<Object, String> rows, Map<Object, String> money) throws Exception {
         Object file = row(ProjectFile.class, Map.of("projectId", pid));
@@ -247,6 +301,20 @@ class ProjectDeleteCoverageTest {
         add(rows, MemoryDocument.class, Map.of("spaceId", id(space)));
         add(rows, MemoryEntry.class, Map.of("projectId", pid, "scope", "file"));
         add(rows, HarnessEvolutionEntry.class, Map.of("projectId", pid, "scope", "project"));
+        add(rows, TencentMeetingRecord.class, Map.of("projectId", pid));
+        chat(Map.of("projectId", pid), rows);
+        chat(Map.of("agentProjectId", pid), rows);
+    }
+
+    /** 一个会话和它的五张子表：子表都只有会话编号（dev-board#3032）。附件正文就在 im_attachment 行里，没有另外的文件。 */
+    private String chat(Map<String, Object> owner, Map<Object, String> rows) throws Exception {
+        String id = UUID.randomUUID().toString();
+        Map<String, Object> conversation = new HashMap<>(owner);
+        conversation.put("id", id);
+        add(rows, ImConversation.class, conversation);
+        for (Class<?> child : List.of(ImMessage.class, ImMember.class, ImAttachment.class, ImAgentTurn.class, ImInvitation.class))
+            add(rows, child, Map.of("conversationId", id));
+        return id;
     }
 
     private void add(Map<Object, String> rows, Class<?> type, Map<String, Object> values) throws Exception {

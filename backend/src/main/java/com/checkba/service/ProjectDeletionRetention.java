@@ -40,9 +40,5 @@ public final class ProjectDeletionRetention {
             Map.entry("MobileCaptureRemoval.projectId", "手机移动文件的崩溃恢复记录，防止误删后来的同名文件"),
             // 指向别处的对应关系，由那一侧更新
             Map.entry("AddinProjectLink.cloudProjectId", "插件与桌面项目的对应关系，云端项目没了会重建并改指新的"),
-            Map.entry("MobileProjectDir.cloudProjectId", "桌面推上来的项目目录，由桌面整批更新或撤下"),
-            // 该删、还没做：dev-board#3032 做完就从这里去掉
-            Map.entry("ImConversation.projectId", "项目群的聊天和附件；要删，由 dev-board#3032 处理"),
-            Map.entry("ImConversation.agentProjectId", "绑定到项目的助手会话；要删，由 dev-board#3032 处理"),
-            Map.entry("TencentMeetingRecord.projectId", "腾讯会议逐字稿；要删且不能在下次同步时再导回来，由 dev-board#3032 处理"));
+            Map.entry("MobileProjectDir.cloudProjectId", "桌面推上来的项目目录，由桌面整批更新或撤下"));
 }

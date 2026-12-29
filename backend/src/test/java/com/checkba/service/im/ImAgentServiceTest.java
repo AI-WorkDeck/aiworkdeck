@@ -121,6 +121,33 @@ class ImAgentServiceTest {
         assertEquals(projectId,conversations.findById(id).orElseThrow().getAgentProjectId()); return id;
     }
 
+    /** 权限刚核对完，案卷就被删了：不能再把私聊绑到一个已经不在的案卷上（dev-board#3032）。 */
+    @Test void aCaseDeletedJustAfterTheAccessCheckIsNeverBound() {
+        Long projectId=boundProject();
+        when(projectPermissions.hasReadPermission(projectId,owner)).thenAnswer(call -> {
+            if (projectRepository.existsById(projectId)) projectRepository.deleteById(projectId);
+            return true;
+        });
+        assertThrows(IllegalArgumentException.class,()->call(owner,"ensureAgent",Map.of("scope","project","scopeKey",project,"title","绑定私聊","private",true,"projectId",projectId)));
+        assertTrue(conversations.findAll().stream().noneMatch(c->projectId.equals(c.getAgentProjectId())));
+    }
+
+    /** 模型还在回答时案卷连同会话一起删掉：回答丢弃，什么都不写回来（dev-board#3032）。 */
+    @Test void anAnswerWhoseCaseIsDeletedMeanwhileWritesNothing() {
+        Long projectId=boundProject(); String id=(String)call(owner,"projectGroup",Map.of("projectId",projectId)).get("id");
+        when(model.generate(any(ChatMessage[].class))).thenAnswer(call -> {
+            new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> {
+                turns.deleteAll(turns.findAll().stream().filter(t->id.equals(t.getConversationId())).toList());
+                messages.deleteAll(messages.findAll().stream().filter(m->id.equals(m.getConversationId())).toList());
+                members.deleteAll(members.findByConversationId(id)); conversations.deleteById(id); projectRepository.deleteById(projectId);
+            });
+            return Response.from(AiMessage.from("不得送达"));
+        });
+        long source=send(owner,id,"请总结"); reply(owner,id,source); jobs.remove().run();
+        assertFalse(conversations.existsById(id)); assertTrue(turns.findById(source).isEmpty());
+        assertTrue(messages.findAll().stream().noneMatch(m->id.equals(m.getConversationId())));
+    }
+
     @Test void realProjectGroupIncludesAssistantAndClientsCanOnlyReadSharedReplies() {
         Long projectId=boundProject(); String id=(String)call(owner,"projectGroup",Map.of("projectId",projectId)).get("id");
         assertEquals(id,ensure(owner,"project","project:"+projectId,false).get("id"));
