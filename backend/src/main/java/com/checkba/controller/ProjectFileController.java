@@ -790,6 +790,7 @@ public class ProjectFileController {
         if (userId == null) {
             throw new UnauthorizedException("请先登录");
         }
+        checkFileWriteAccess(projectId, userId);
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
         result.put("data", Map.of("current", projectFilePdfService.mergeProgress(projectId, progressId, userId)));

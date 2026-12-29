@@ -5193,7 +5193,7 @@ $color-accent: var(--awd-mint); // Mint Green
   width: max-content;
   max-width: min(640px, calc(100vw - 32px));
   border: 1px solid var(--awd-border);
-  border-radius: 10px;
+  border-radius: var(--awd-radius-lg);
   box-shadow: var(--awd-shadow-md);
   overflow-wrap: anywhere;
 }
