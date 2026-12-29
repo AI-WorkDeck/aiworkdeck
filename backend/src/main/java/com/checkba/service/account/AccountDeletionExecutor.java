@@ -80,6 +80,7 @@ public class AccountDeletionExecutor {
         steps.put("own conversations", shared::deleteOwnConversations);
         steps.put("access", shared::endAccess);
         steps.put("accounts", shared::keepOnlyAccounts);
+        steps.put("shared content", shared::leaveSharedContent);
         steps.put("projects", this::deleteProjects);
     }
 

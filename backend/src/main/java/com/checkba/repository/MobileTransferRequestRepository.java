@@ -32,11 +32,15 @@ public interface MobileTransferRequestRepository extends JpaRepository<MobileTra
     /** 已送达或已失败、中转原件还没删掉的行，TTL 清扫每轮再删一次。 */
     List<MobileTransferRequest> findByStatusAndStoragePathIsNotNull(String status);
 
-    /** 已扣未退的行（EXPIRED/FAILED 且退款失败过或还没退），TTL 清扫每轮兜底重试一次。 */
+    /** 已扣未退的行（EXPIRED/FAILED 且退款失败过或还没退），TTL 清扫每轮兜底重试一次。账户已注销的不取：没有可退的账户。 */
+    @Query("select t from MobileTransferRequest t where t.status in ?1 and t.chargedCredits is not null and t.refundedAt is null"
+            + " and not exists (select 1 from AccountDeletionJob j where j.userId = t.userId and j.status not in ('PREPARING', 'ABORTED'))")
     List<MobileTransferRequest> findByStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNull(
             List<String> statuses);
 
     /** 同上，只取这段时间里结束的，供几分钟一次的补退。 */
+    @Query("select t from MobileTransferRequest t where t.status in ?1 and t.chargedCredits is not null and t.refundedAt is null"
+            + " and t.updatedAt between ?2 and ?3 and not exists (select 1 from AccountDeletionJob j where j.userId = t.userId and j.status not in ('PREPARING', 'ABORTED'))")
     List<MobileTransferRequest> findByStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNullAndUpdatedAtBetween(
             List<String> statuses, LocalDateTime from, LocalDateTime to);
 

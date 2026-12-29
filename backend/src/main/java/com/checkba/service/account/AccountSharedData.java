@@ -4,6 +4,7 @@ package com.checkba.service.account;
 
 import com.checkba.model.entity.AccountDeletionJob;
 import com.checkba.repository.MobileTransferRequestRepository;
+import com.checkba.service.ai.ConversationIssuanceService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.springframework.stereotype.Component;
@@ -90,6 +91,49 @@ class AccountSharedData {
             run("update LawFirmTimekeeper x set x.displayName = null, x.level = null where x.userId = :user", user);
         });
         return true;
+    }
+
+    /** In a project others keep: what only this person could see goes, what was still running ends, the project's own content stays. */
+    boolean leaveSharedContent(AccountDeletionJob job) {
+        Map<String, Object> user = Map.of("user", job.getUserId());
+        Map<String, Object> now = Map.of("user", job.getUserId(), "now", LocalDateTime.now());
+        Map<String, Object> instant = Map.of("user", job.getUserId(), "now", Instant.now());
+        transaction.executeWithoutResult(status -> {
+            deleteHiddenConversations(user);
+            for (String unattached : List.of("ConversationSummary", "PluginJob", "PluginAgentSession"))
+                run("delete from " + unattached + " x where x.userId = :user and x.projectId is null", user);
+            run("delete from HarnessEvolutionEntry x where x.userId = :user and (x.scope = 'user' or x.projectId is null)", user);
+            run("delete from CompletionEntry x where x.scopeKey = :key", Map.of("key", "u:" + job.getUserId()));
+            run("delete from MessageCenterNotice x where x.recipientId = :user", user);
+            run("delete from TabularRowAssignment x where x.assigneeUserId = :user", user);
+            run("update ProjectTask x set x.assigneeId = null where x.assigneeId = :user", user);
+            run("update PitchSharedEntry x set x.withdrawnAt = coalesce(x.withdrawnAt, :now), x.payloadJson = null, x.ownerName = null, "
+                    + "x.updatedAt = :now, x.version = x.version + 1 where x.ownerUserId = :user", instant);
+            run("update PitchEntryUse x set x.usedByName = null where x.usedByUserId = :user", user);
+
+            run("delete from DdAiJob x where x.userId = :user and x.status in ('QUEUED', 'RUNNING')", user);
+            run("delete from AgentInboxItem x where x.userId = :user and x.state <> 'applied'", user);
+            run("update AgentRunRecord x set x.status = 'ERROR', x.updatedAt = :now where x.userId = :user and x.status not in ('FINISHED', 'ERROR')", now);
+            run("update PluginJob x set x.status = 'cancelled', x.updatedAt = :now where x.userId = :user and x.status in ('queued', 'running')", now);
+            run("update ImAgentTurn x set x.status = 'failed', x.updatedAt = :now where x.requestedBy = :user and x.status in ('queued', 'running')", instant);
+            // It answered clients at this person's expense. Whoever takes the matter over publishes it again as their own.
+            run("update ClientAgent x set x.status = 'PAUSED', x.updatedAt = :now where x.ownerUserId = :user and x.status = 'ACTIVE'", instant);
+        });
+        return true;
+    }
+
+    /** What an assignment did on its own is in no list of the project's conversations; only the person who gave it could open it. */
+    private void deleteHiddenConversations(Map<String, Object> user) {
+        List<String> hidden = entityManager.createQuery("select distinct m.conversationId from ProjectAiMessage m where m.userId = :user and m.conversationScope = '"
+                + ConversationIssuanceService.ASSIGNMENT_SCOPE + "'", String.class).setParameter("user", user.get("user")).getResultList();
+        for (String id : hidden) {
+            Map<String, Object> conversation = Map.of("id", id);
+            run("delete from ProjectAiMessageAttachment x where x.messageId in (select m.id from ProjectAiMessage m where m.conversationId = :id)", conversation);
+            for (String part : List.of("ConversationSummary", "ConversationFileChange", "AgentTodoList", "AgentRunRecord", "AgentInboxItem"))
+                run("delete from " + part + " x where x.conversationId = :id", conversation);
+            run("delete from MemoryEntry x where x.conversationId = :id and x.scope = 'conversation'", conversation);
+            run("delete from ProjectAiMessage x where x.conversationId = :id", conversation);
+        }
     }
 
     private void run(String statement, Map<String, Object> values) {

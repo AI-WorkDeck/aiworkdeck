@@ -4,6 +4,7 @@ package com.checkba.service.account;
 
 import com.checkba.model.entity.*;
 import com.checkba.model.entity.lawfirm.*;
+import com.checkba.model.entity.pitch.*;
 import com.checkba.repository.*;
 import com.checkba.service.ProjectCleanupService;
 import com.checkba.service.lawfirm.LawFirmAuthority;
@@ -75,6 +76,7 @@ public class AccountDeletionExecutorTest {
     @Autowired AccountBindingRepository bindings;
     @Autowired ProjectRepository projects;
     @Autowired ProjectMemberRepository members;
+    @Autowired MobileTransferRequestRepository transferRows;
     @Autowired EntityManager em;
     @Autowired JdbcTemplate jdbc;
     @Autowired com.checkba.service.SystemSettingService settings;
@@ -458,6 +460,8 @@ public class AccountDeletionExecutorTest {
         assertEquals("EXPIRED", kept.getStatus());
         assertEquals(3, kept.getChargedCredits());
         assertEquals("ledger", kept.getChargeLedgerId());
+        assertTrue(transferRows.findByStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNull(List.of("EXPIRED")).stream()
+                .noneMatch(r -> r.getUserId().equals(p.id)), "there is no account left to refund to");
         // One that arrived late.
         Path late = write(root.resolve("mobile-relay/" + p.id + "/late"));
         Object second = save(blank(MobileTransferRequest.class), Map.of("userId", p.id, "kind", "PUSH", "status", "STAGED", "fileName", "matter.docx",
@@ -514,7 +518,131 @@ public class AccountDeletionExecutorTest {
         assertEquals(500L, kept.getStandardRateCents());
     }
 
+    // ---------- what is private in a shared project ----------
+
+    @Test
+    void privatePartsOfASharedProjectGoAndTheProjectsOwnContentStays() {
+        Person p = person();
+        Person colleague = person();
+        Long shared = project(p.id, "CASE");
+        member(shared, colleague.id, "PARTICIPANT");
+        List<Object> gone = new ArrayList<>(), stays = new ArrayList<>();
+        hiddenConversation(p, shared, "assignment", gone);
+        hiddenConversation(colleague, shared, "assignment", stays);
+        hiddenConversation(p, shared, "litigation-visual", stays);
+        hiddenConversation(p, shared, null, stays);
+        for (Person who : List.of(p, colleague)) {
+            List<Object> mine = who == p ? gone : stays;
+            mine.add(save(blank(HarnessEvolutionEntry.class), Map.of("userId", who.id, "projectId", shared, "scope", "user")));
+            stays.add(save(blank(HarnessEvolutionEntry.class), Map.of("userId", who.id, "projectId", shared, "scope", "project")));
+            mine.add(save(blank(TabularRowAssignment.class), Map.of("projectId", shared, "assigneeUserId", who.id, "assignedBy", colleague.id)));
+            mine.add(save(blank(MessageCenterNotice.class), Map.of("recipientId", who.id, "senderId", colleague.id)));
+            for (Class<?> type : List.of(ConversationSummary.class, PluginJob.class, PluginAgentSession.class)) {
+                // Neither has to be in a project.
+                if (type != PluginAgentSession.class) mine.add(save((Object) blank(type), Map.of("userId", who.id)));
+                stays.add(save((Object) blank(type), Map.of("userId", who.id, "projectId", shared)));
+            }
+            mine.add(save(blank(CompletionEntry.class), Map.of("scopeKey", "u:" + who.id)));
+        }
+        stays.add(save(blank(TabularRowAssignment.class), Map.of("projectId", shared, "assigneeUserId", colleague.id, "assignedBy", p.id)));
+        stays.add(save(blank(MessageCenterNotice.class), Map.of("recipientId", colleague.id, "senderId", p.id)));
+        stays.add(save(blank(TabularTemplate.class), Map.of("projectId", shared, "createdBy", p.id)));
+        stays.add(save(blank(ProjectTranscriptConsent.class), Map.of("projectId", shared, "enabledBy", p.id)));
+        stays.add(save(blank(MeetingRecording.class), Map.of("projectId", shared, "createdBy", p.id)));
+        stays.add(save(blank(RememberedAiMark.class), Map.of("projectId", shared)));
+        ProjectTask task = save(blank(ProjectTask.class), Map.of("projectId", shared, "userId", p.id, "assigneeId", p.id));
+        ProjectTask theirs = save(blank(ProjectTask.class), Map.of("projectId", shared, "userId", p.id, "assigneeId", colleague.id));
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        for (Object o : gone) assertNull(stored(o), o.getClass().getSimpleName());
+        for (Object o : stays) assertNotNull(stored(o), o.getClass().getSimpleName());
+        assertNull(((ProjectTask) stored(task)).getAssigneeId());
+        assertEquals(colleague.id, ((ProjectTask) stored(theirs)).getAssigneeId());
+    }
+
+    @Test
+    void nothingTheClosedAccountStartedGoesOnRunning() {
+        Person p = person();
+        Person colleague = person();
+        Long shared = project(p.id, "CASE");
+        member(shared, colleague.id, "PARTICIPANT");
+        Map<Person, Map<String, Object>> rows = new LinkedHashMap<>();
+        for (Person who : List.of(p, colleague)) {
+            Map<String, Object> mine = new HashMap<>();
+            for (String state : List.of("QUEUED", "RUNNING", "DONE"))
+                mine.put("dd " + state, save(blank(DdAiJob.class), Map.of("projectId", shared, "userId", who.id, "status", state)));
+            for (String state : List.of("pending", "remote_pending", "applied"))
+                mine.put("inbox " + state, save(blank(AgentInboxItem.class), Map.of("projectId", shared, "userId", who.id, "state", state)));
+            for (String state : List.of("RUNNING", "AWAITING_INPUT", "FINISHED"))
+                mine.put("run " + state, save(blank(AgentRunRecord.class), Map.of("projectId", shared, "userId", who.id, "status", state)));
+            for (String state : List.of("queued", "running", "done"))
+                mine.put("plugin " + state, save(blank(PluginJob.class), Map.of("projectId", shared, "userId", who.id, "status", state)));
+            for (String state : List.of("queued", "completed"))
+                mine.put("turn " + state, save(blank(ImAgentTurn.class), Map.of("requestedBy", who.id, "status", state)));
+            mine.put("agent", save(blank(ClientAgent.class), Map.of("projectId", who == p ? shared : project(who.id, "CASE"), "ownerUserId", who.id, "status", "ACTIVE")));
+            rows.put(who, mine);
+        }
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        Map<String, Object> mine = rows.get(p), theirs = rows.get(colleague);
+        for (String gone : List.of("dd QUEUED", "dd RUNNING", "inbox pending", "inbox remote_pending")) assertNull(stored(mine.get(gone)), gone);
+        for (String stays : List.of("dd DONE", "inbox applied")) assertNotNull(stored(mine.get(stays)), stays);
+        Map<String, String> ended = Map.of("run RUNNING", "ERROR", "run AWAITING_INPUT", "ERROR", "run FINISHED", "FINISHED",
+                "plugin queued", "cancelled", "plugin running", "cancelled", "plugin done", "done",
+                "turn queued", "failed", "turn completed", "completed", "agent", "PAUSED");
+        ended.forEach((row, status) -> assertEquals(status, status(mine.get(row)), row));
+        theirs.forEach((row, before) -> {
+            if (row.startsWith("inbox")) assertNotNull(stored(before), row);
+            else assertEquals(ReflectionTestUtils.getField(before, "status"), status(before), row);
+        });
+    }
+
+    @Test
+    void aSharedPitchEntryIsWithdrawnAndItsTextRemoved() {
+        Person p = person();
+        Person colleague = person();
+        Map<String, Object> entry = Map.of("ownerName", "synthetic", "payloadJson", "{}", "teamIds", "t");
+        List<PitchSharedEntry> entries = new ArrayList<>();
+        List<PitchEntryUse> uses = new ArrayList<>();
+        for (Person who : List.of(p, colleague)) {
+            Map<String, Object> values = new HashMap<>(entry);
+            values.put("ownerUserId", who.id);
+            entries.add(save(blank(PitchSharedEntry.class), values));
+            uses.add(save(blank(PitchEntryUse.class), Map.of("usedByUserId", who.id, "usedByName", "synthetic")));
+        }
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        PitchSharedEntry mine = (PitchSharedEntry) stored(entries.get(0)), theirs = (PitchSharedEntry) stored(entries.get(1));
+        assertNotNull(field(mine, "withdrawnAt"));
+        assertTrue(field(mine, "payloadJson") == null && field(mine, "ownerName") == null);
+        assertTrue(field(theirs, "withdrawnAt") == null && field(theirs, "payloadJson") != null);
+        assertNull(field(stored(uses.get(0)), "usedByName"));
+        assertNotNull(field(stored(uses.get(1)), "usedByName"));
+    }
+
     // ---------- fixtures ----------
+
+    private static Object field(Object entity, String name) { return ReflectionTestUtils.getField(entity, name); }
+
+    private Object status(Object entity) { return field(stored(entity), "status"); }
+
+    /** A question and its answer, and one of everything kept beside a conversation. */
+    private void hiddenConversation(Person who, Long project, String scope, List<Object> all) {
+        String id = UUID.randomUUID().toString();
+        for (String role : List.of("USER", "ASSISTANT")) {
+            Map<String, Object> values = new HashMap<>(Map.of("projectId", project, "userId", who.id, "role", role, "conversationId", id));
+            values.put("conversationScope", scope);
+            Object message = save(blank(ProjectAiMessage.class), values);
+            all.add(message);
+            all.add(save(blank(ProjectAiMessageAttachment.class), Map.of("messageId", id(message))));
+        }
+        all.add(save(blank(ConversationSummary.class), Map.of("conversationId", id, "projectId", project, "userId", who.id)));
+        all.add(save(blank(ConversationFileChange.class), Map.of("conversationId", id, "projectId", project)));
+        all.add(save(blank(AgentTodoList.class), Map.of("conversationId", id)));
+        all.add(save(blank(AgentRunRecord.class), Map.of("conversationId", id, "projectId", project, "userId", who.id, "status", "FINISHED")));
+        all.add(save(blank(AgentInboxItem.class), Map.of("conversationId", id, "projectId", project, "userId", who.id, "state", "applied")));
+        all.add(save(blank(MemoryEntry.class), Map.of("conversationId", id, "projectId", project, "userId", who.id, "scope", "conversation")));
+    }
 
     private Object stored(Object entity) { return em.find(entity.getClass(), id(entity)); }
 
@@ -658,7 +786,7 @@ public class AccountDeletionExecutorTest {
         return rows.get(0);
     }
 
-    private static Object id(Object entity) { return ReflectionTestUtils.getField(entity, "id"); }
+    private static Object id(Object entity) { return ReflectionTestUtils.getField(entity, entity instanceof ImAgentTurn ? "sourceMessageId" : "id"); }
 
     private <T> T save(T entity, Map<String, Object> values) {
         values.forEach((k, v) -> ReflectionTestUtils.setField(entity, k, v));
