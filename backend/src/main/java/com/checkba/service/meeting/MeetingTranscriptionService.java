@@ -435,7 +435,7 @@ public class MeetingTranscriptionService {
             meeting.setError(recoveryNotice());
             meeting.setLastPolledAt(null);
             meeting.setTranscribingStartedAt(LocalDateTime.now());
-            meetingRepository.saveExisting(meeting);
+            meeting = meetingRepository.saveExisting(meeting);
             return refreshIfNeeded(meeting);
         }
         // IllegalArgumentException：GlobalExceptionHandler 只对它透传 message，其余异常一律「服务器内部错误」
@@ -490,6 +490,11 @@ public class MeetingTranscriptionService {
         // 先登记再落库：中间那一瞬前端刚好来轮询的话，没有这一步会被判成「上次被打断」
         inFlight.add(meetingId);
         MeetingRecording saved = meetingRepository.saveExisting(meeting);
+        if (!MeetingRecording.STATUS_TRANSCRIBING.equals(saved.getStatus())
+                || !java.util.Objects.equals(saved.getTranscribingStartedAt(), meeting.getTranscribingStartedAt())) {
+            inFlight.remove(meetingId);
+            return saved;
+        }
 
         switch (tier) {
             case LOCAL -> executor.submit(() -> transcribeLocally(meetingId));
@@ -624,12 +629,8 @@ public class MeetingTranscriptionService {
                 throw new IllegalStateException("平台未返回转写任务号");
             }
 
-            MeetingRecording fresh = meetingRepository.findById(meetingId).orElse(null);
-            if (fresh == null) return;
             // taskId 必须落库：预扣的钱挂在网关那边，重启后没有它就没人去把结算跑完
-            fresh.setGatewayTaskId(taskId);
-            fresh.setLastPolledAt(LocalDateTime.now());
-            meetingRepository.saveExisting(fresh);
+            if (meetingRepository.recordSubmittedTask(meeting, taskId, true) == null) return;
             log.info("平台转写任务已提交: meetingId={}, taskId={}, 预扣={}分",
                     meetingId, taskId, submitted.path("heldCents").asInt(0));
         } catch (GatewayException e) {
@@ -723,14 +724,10 @@ public class MeetingTranscriptionService {
             String signedUrl = ossClient.uploadAndSign(settings, objectKey, prepared, URL_TTL);
             String taskId = tingwuClient.submitTask(settings, signedUrl);
 
-            MeetingRecording fresh = meetingRepository.findById(meetingId).orElse(null);
-            if (fresh == null) {
+            if (meetingRepository.recordSubmittedTask(meeting, taskId, false) == null) {
                 ossClient.deleteQuietly(settings, objectKey);
                 return;
             }
-            fresh.setTingwuTaskId(taskId);
-            fresh.setLastPolledAt(LocalDateTime.now());
-            meetingRepository.saveExisting(fresh);
             log.info("听悟任务已提交: meetingId={}, taskId={}", meetingId, taskId);
         } catch (Exception e) {
             log.warn("转写提交失败: meetingId={}", meetingId, LogSafe.trace(e));
@@ -778,7 +775,10 @@ public class MeetingTranscriptionService {
                 return fresh;
             }
             fresh.setLastPolledAt(LocalDateTime.now());
-            meetingRepository.saveExisting(fresh);
+            fresh = meetingRepository.saveExisting(fresh);
+            if (!MeetingRecording.STATUS_TRANSCRIBING.equals(fresh.getStatus())) return fresh;
+            viaPlatform = fresh.getGatewayTaskId() != null;
+            if (!viaPlatform && fresh.getTingwuTaskId() == null) return interruptedOrPending(fresh);
 
             // 先取最终结果：用户可能关闭面板数小时，不能把早已完成的任务先判死。
             MeetingRecording refreshed = viaPlatform ? refreshViaPlatform(fresh) : refreshViaTingwu(fresh);
@@ -1053,6 +1053,7 @@ public class MeetingTranscriptionService {
                     textOrNull(res, "meetingAssistance"));
         } catch (Exception e) {
             MeetingRecording failed = failFromResults(meeting, e);
+            if (!MeetingRecording.STATUS_FAILED.equals(failed.getStatus())) return failed;
             failed.setError(failed.getError() + " " + gatewayChargeNotice(res, sites == null ? "¥" : sites.profile().currencySymbol()));
             return meetingRepository.saveExisting(failed);
         }

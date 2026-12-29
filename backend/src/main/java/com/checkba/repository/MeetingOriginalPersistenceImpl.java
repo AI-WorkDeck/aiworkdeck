@@ -66,6 +66,18 @@ public class MeetingOriginalPersistenceImpl implements MeetingOriginalPersistenc
                 : m.getTranscribingStartedAt().truncatedTo(ChronoUnit.MILLIS));
     }
 
+    @Override public MeetingRecording recordSubmittedTask(MeetingRecording expected, String taskId, boolean platform) {
+        String attempt = attemptKey(expected);
+        MeetingRecording current = locked(expected.getId());
+        if (current == null || !MeetingRecording.STATUS_TRANSCRIBING.equals(current.getStatus())
+                || !Objects.equals(attemptKey(current), attempt)) return null;
+        // A concurrent rename must not lose the upstream task ID (and its existing charge).
+        if (platform) current.setGatewayTaskId(taskId); else current.setTingwuTaskId(taskId);
+        current.setLastPolledAt(java.time.LocalDateTime.now());
+        em.flush();
+        return current;
+    }
+
     @Override public MeetingRecording publishTranscript(MeetingRecording attempt, String transcript, String summary, boolean empty) {
         String requestedAttempt = attemptKey(attempt);
         MeetingRecording current = locked(attempt.getId());

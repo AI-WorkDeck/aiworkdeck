@@ -64,6 +64,14 @@ class MeetingRecordingServiceTest {
         assertTrue(prompt.contains("\"3\":\"Alice\""));
     }
 
+    @Test void deleteImportedMeetingRemovesOriginalsButKeepsTheUsersAudio() {
+        var m = new MeetingRecording(); m.setId(91L); m.setAudioFileId(42L); m.setOwnsAudioFile(false);
+        when(meetingRepository.findById(91L)).thenReturn(Optional.of(m));
+        service.delete(91L, 3L);
+        verify(meetingRepository).deleteWithOriginals(91L);
+        verifyNoInteractions(projectFileService);
+    }
+
     /** LangText 是静态指针，登记过就必须清掉，否则污染后面的测试类。 */
     @AfterEach
     void resetLanguage() {

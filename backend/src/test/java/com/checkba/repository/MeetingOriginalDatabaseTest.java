@@ -229,4 +229,16 @@ abstract class MeetingOriginalDatabaseTest {
         assertNull(meetings.updateAutoInterview(retry, MeetingRecording.AUTO_FAILED));
         assertFalse(meetings.existsById(old.getId()));
     }
+
+    @Test void taskIdSurvivesConcurrentMetadataChangeButNeverAttachesToAnotherAttempt() {
+        var submitted = recording(null);
+        var renamed = meetings.findById(submitted.getId()).orElseThrow();
+        renamed.setTitle("New title"); meetings.saveExisting(renamed);
+        var saved = meetings.recordSubmittedTask(submitted, "paid-task", true);
+        assertNotNull(saved); assertEquals("New title", saved.getTitle());
+        assertEquals("paid-task", meetings.findById(submitted.getId()).orElseThrow().getGatewayTaskId());
+        assertNull(meetings.recordSubmittedTask(submitted, "late-task", true));
+        meetings.deleteWithOriginals(saved.getId());
+        assertNull(meetings.recordSubmittedTask(saved, "deleted-task", true));
+    }
 }

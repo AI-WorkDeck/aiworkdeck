@@ -12,6 +12,13 @@ final class MeetingTranscriptionTestPersistence {
     static MeetingRecordingRepository repository() {
         var repo = mock(MeetingRecordingRepository.class);
         when(repo.saveExisting(any())).thenAnswer(inv -> repo.save(inv.getArgument(0)));
+        when(repo.recordSubmittedTask(any(), anyString(), anyBoolean())).thenAnswer(inv -> {
+            MeetingRecording m = inv.getArgument(0);
+            if ((boolean) inv.getArgument(2)) m.setGatewayTaskId(inv.getArgument(1));
+            else m.setTingwuTaskId(inv.getArgument(1));
+            m.setLastPolledAt(java.time.LocalDateTime.now());
+            return repo.save(m);
+        });
         when(repo.publishTranscript(any(), anyString(), nullable(String.class), anyBoolean())).thenAnswer(inv -> {
             MeetingRecording m = inv.getArgument(0);
             m.setTranscriptJson(inv.getArgument(1)); m.setSummaryJson(inv.getArgument(2));
