@@ -1074,6 +1074,9 @@
             </view>
           </SettingsSection>
         </scroll-view>
+        <scroll-view v-else-if="activeNav === 'remote_access'" scroll-y class="config-scroll">
+          <RemoteAccessSetting />
+        </scroll-view>
         <!-- 律所审计日志（S20）：只有服务端确认是律所管理员时这一栏才出现（firmAuditAvailable） -->
         <scroll-view v-else-if="activeNav === 'audit_log'" scroll-y class="config-scroll">
           <FirmAuditLogPanel />
@@ -1113,6 +1116,7 @@ import {
   getPlatformServices, getPlatformServiceRemote, savePlatformBudget,
   packUninstall,
   firmCloudAction,
+  getRemoteAccess,
 } from '@/services/api.js'
 import { cachedIsAdmin, getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
@@ -1153,6 +1157,7 @@ import BuiltinWorkflowEditor from '@/components/BuiltinWorkflowEditor.vue'
 import LanguagePicker from '@/components/LanguagePicker.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import DocGeneratorSetting from '@/components/settings/DocGeneratorSetting.vue'
+import RemoteAccessSetting from '@/components/settings/RemoteAccessSetting.vue'
 import VaultLocationSetting from '@/components/settings/VaultLocationSetting.vue'
 import SettingsRow from '@/components/settings/SettingsRow.vue'
 import VersionUsageRow from '@/components/settings/VersionUsageRow.vue'
@@ -1172,6 +1177,7 @@ const NAV_LABEL_KEYS = {
   personal_settings: 'admin.navPersonalSettings',
   team: 'team.navTeam',
   audit_log: 'auditLog.nav',
+  remote_access: 'remoteAccess.title',
   memory: 'chat.memoryButton',
   workflows: 'chat.builtinWorkflowsFoldEntry',
   mcp: 'mcp.title',
@@ -1207,6 +1213,7 @@ export default {
   components: {
     AvatarInitial,
     DocGeneratorSetting,
+    RemoteAccessSetting,
     VaultLocationSetting,
     VersionUsageRow,
     OcrRoutingSettings,
@@ -1256,6 +1263,7 @@ export default {
       isAdminUser: cachedIsAdmin(),
       // 律所审计日志一栏是否出现：服务端确认当前账户是律所管理员后才置 true（见 probeFirmAudit）
       firmAuditAvailable: false,
+      remoteAccessAvailable: false,
       // 非管理员进来时默认落「个人资料与登录」——落在一个自己看不见的面板上等于空白页
       activeNav: cachedIsAdmin() ? 'ai' : 'personal_settings',
       /** 服务端记录的同意时间戳；空 = 未同意或告知文本已改版需重新征求 */
@@ -1286,6 +1294,8 @@ export default {
         // 律所审计日志（S20）：律所管理员才有。是否显示由服务端说了算（cloud.settings.get 的 firmAdmin），
         // 不是闸门——读日志的接口自己按账户名录拒绝非管理员。
         { key: 'audit_log', label: this.$t('auditLog.nav'), group: 'personal', firmAdminOnly: true },
+        // 远程访问（dev-board#1918）：本机后端说开放了才有
+        { key: 'remote_access', label: this.$t('remoteAccess.title'), group: 'personal', remoteAccessOnly: true },
         { key: 'mcp', label: this.$t('mcp.title'), group: 'personal' },
         { key: 'memory', label: this.$t('chat.memoryButton'), group: 'personal' },
         { key: 'workflows', label: this.$t('chat.builtinWorkflowsFoldEntry'), group: 'personal' },
@@ -1506,6 +1516,7 @@ export default {
           if (n.macOnly && !this.permissionsSupported) return false
           if (n.group === 'system' && !this.isAdminUser) return false
           if (n.firmAdminOnly && !this.firmAuditAvailable) return false
+          if (n.remoteAccessOnly && !this.remoteAccessAvailable) return false
           return true
         })
         .map((n) => ({
@@ -1760,6 +1771,7 @@ export default {
   mounted() {
     this.loadUserInfo()
     this.probeFirmAudit()
+    this.probeRemoteAccess()
     // 深链定位面板（顶栏「已连接账户」chip → ?nav=account）；只认当前可见的本页面板
     const nav = resolveAdminNavKey(this.initialNav)
     if (nav && this.visibleNavItems.some((n) => n.key === nav)) {
@@ -1905,6 +1917,13 @@ export default {
       firmCloudAction('cloud.settings.get')
         .then((d) => { this.firmAuditAvailable = !!(d && d.firmAdmin) })
         .catch(() => { this.firmAuditAvailable = false })
+    },
+    /** 没开放、旧后端都只是不显示这一栏。 */
+    probeRemoteAccess() {
+      if (!this.isDesktop) return
+      getRemoteAccess()
+        .then((d) => { this.remoteAccessAvailable = !!(d && d.available) })
+        .catch(() => { this.remoteAccessAvailable = false })
     },
     // 本机用量统计：事项类别存的是后端中文类别名、工具是内部代号，按界面语言显示（英文 QA 2026-11-14 第 4 条）
     matterTypeLabel,

@@ -218,6 +218,7 @@ export default {
   emptyHomeTitle: '知识库还是空的',
   emptyHomeText: '放进范本、办案指引和备忘录，之后在这里提问，AI 按这些材料回答并注明出处。',
   emptyHomeProjectHint: '只查一个项目里的文件？直接在那个项目里问 AI 助手。',
+  cloudAiNotice: '用云端 AI 提问时，笔记目录（含每篇的摘要或第一句）和相关笔记的内容会发给所用的模型；笔记不多时，可能发送全部笔记。在项目对话里提问也一样。',
   metaSaved: '{name} 存入 · {time}',
   metaChecked: '{name} 核 · {time}',
   namesReplacedTag: '客户名称已替换',
