@@ -26,6 +26,11 @@ public class MobileAssistantContentSafetyService {
     public static final String RULES_VERSION = "mobile-assistant-text-rules-2026-11-09";
     public static final String ACTION_TYPE = "mobile_assistant_content";
 
+    /** Blocked or sent to human review; the message is for the user. */
+    public static class Rejected extends IllegalArgumentException {
+        Rejected(String message) { super(message); }
+    }
+
     private enum Stage { INPUT, OUTPUT }
     private enum Action { ALLOW, BLOCK, REVIEW }
     private record Rule(String category, Pattern pattern) {}
@@ -78,12 +83,12 @@ public class MobileAssistantContentSafetyService {
                 ? reviewTicket(userId, conversationId, requestId, stage, category, sha256(text)) : null;
         audit(userId, conversationId, requestId, stage, action, category, sha256(text), reviewId, metadata);
         if (action == Action.BLOCK) {
-            throw new IllegalArgumentException(LangText.of(
+            throw new Rejected(LangText.of(
                     "内容未通过安全检查，本次未继续处理。请调整输入后重试。",
                     "The content did not pass the safety check and was not processed. Please revise it and try again."));
         }
         if (action == Action.REVIEW) {
-            throw new IllegalArgumentException(LangText.of(
+            throw new Rejected(LangText.of(
                     "内容已转入人工复核，本次未继续生成或展示回答。可在反馈记录中查看处理进展。",
                     "The content was routed for human review and no answer was generated or displayed. Track it in your feedback history."));
         }

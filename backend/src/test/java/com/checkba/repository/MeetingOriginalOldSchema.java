@@ -8,10 +8,14 @@ import org.hibernate.boot.MetadataSources;
 import org.hibernate.boot.registry.StandardServiceRegistryBuilder;
 import java.util.Map;
 
-/** Reconstruct bfc1df2f2 schema: existing entities, without the new snapshot table or row_version column.
+/** Reconstruct bfc1df2f2 schema: existing entities, without the tables and columns added since.
  * seed synthetic data, close the database, then let the new JPA application upgrade it. */
 final class MeetingOriginalOldSchema {
-    private static final String MeetingTranscriptOriginalName = "com.checkba.model.entity.MeetingTranscriptOriginal";
+    private static final java.util.Set<String> NEW_TABLES = java.util.Set.of(
+            "com.checkba.model.entity.MeetingTranscriptOriginal",
+            "com.checkba.model.entity.MeetingTranscriptAttempt",
+            "com.checkba.model.entity.ProjectTranscriptVocabulary",
+            "com.checkba.model.entity.ProjectTranscriptConsent");
     static void create(String url, String driver, String dialect, String user) throws Exception {
         var registry = new StandardServiceRegistryBuilder().applySettings(Map.of(
                 "hibernate.connection.url", url, "hibernate.connection.driver_class", driver,
@@ -23,7 +27,7 @@ final class MeetingOriginalOldSchema {
         scan.addIncludeFilter(new org.springframework.core.type.filter.AnnotationTypeFilter(jakarta.persistence.Entity.class));
         int entityCount = 0;
         for (var bean : scan.findCandidateComponents("com.checkba")) {
-            if (MeetingTranscriptOriginalName.equals(bean.getBeanClassName())) continue;
+            if (NEW_TABLES.contains(bean.getBeanClassName())) continue;
             try { sources.addAnnotatedClass(Class.forName(bean.getBeanClassName())); entityCount++; }
             catch (ClassNotFoundException e) { throw new IllegalStateException(e); }
         }
@@ -40,7 +44,8 @@ final class MeetingOriginalOldSchema {
             session.persist(m); tx.commit();
         } finally { StandardServiceRegistryBuilder.destroy(registry); }
         try (var connection = java.sql.DriverManager.getConnection(url, user, ""); var sql = connection.createStatement()) {
-            sql.execute("alter table meeting_recording drop column row_version");
+            for (String column : java.util.List.of("row_version", "attempt_id", "transcript_attempt_id"))
+                sql.execute("alter table meeting_recording drop column " + column);
         }
     }
 }

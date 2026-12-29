@@ -2788,17 +2788,26 @@ export function convertFileToPdf(projectId, fileId) {
 }
 
 // 多个文件分别转 PDF 后合并为一个 PDF（dev-board#1291）
-export function mergeFilesToPdf(projectId, fileIds) {
+// progressId：合并期间凭它用 getMergePdfProgress 读正在处理第几份（dev-board#2485）
+export function mergeFilesToPdf(projectId, fileIds, progressId) {
   return request({
     url: `/api/projects/${projectId}/files/batch/merge-pdf`,
     method: 'POST',
     timeout: 180000,
     data: {
       fileIds,
+      progressId,
     },
     header: {
       'Content-Type': 'application/json',
     },
+  });
+}
+
+export function getMergePdfProgress(projectId, progressId) {
+  return request({
+    url: `/api/projects/${projectId}/files/batch/merge-pdf/progress?progressId=${encodeURIComponent(progressId)}`,
+    method: 'GET',
   });
 }
 
@@ -5373,6 +5382,13 @@ export function getMobileBackupConsent({ retry = false } = {}) {
 export function setMobileBackupConsent(data) {
   return request({ url: '/api/mobile-receive/backup-consent', method: 'PUT', data })
 }
+/** 电脑上找不到、云端备份还在的文件（dev-board#3025）：先列给用户看，删不删由用户定。 */
+export function getMissingMobileBackups() {
+  return request({ url: '/api/mobile-receive/missing-backups', method: 'GET', timeout: 120000 })
+}
+export function deleteMissingMobileBackups(data) {
+  return request({ url: '/api/mobile-receive/missing-backups/delete', method: 'POST', data, timeout: 600000 })
+}
 
 export async function requestPluginIm(pluginId, projectId, action, params) {
   // 会话助理在云端用 AI：第一次叫它时先问（dev-board#2650）；人与人的消息不受影响
@@ -5563,6 +5579,7 @@ function remoteAccessCall(url = '', method = 'GET', data) {
 }
 export const getRemoteAccess = () => remoteAccessCall()
 export const setRemoteAccessEnabled = (enabled) => remoteAccessCall('', 'PUT', { enabled })
+export const setRemoteKeepAwake = (mode) => remoteAccessCall('/keep-awake', 'PUT', { mode })
 export const startAddingRemoteDevice = () => remoteAccessCall('/adding', 'POST')
 export const decideRemoteDevice = (id, allow) => remoteAccessCall(`/pending/${encodeURIComponent(id)}`, 'POST', { allow })
 export const revokeRemoteDevice = (id) => remoteAccessCall(`/devices/${encodeURIComponent(id)}`, 'DELETE')
@@ -5626,6 +5643,11 @@ export const getVaultHistory = (path, before) =>
 export const revertVaultFile = (path, revision) => vaultCall('/sync/revert', 'POST', { path, revision });
 export const setVaultFolderLock = (folder, locked) => vaultCall('/sync/lock', 'POST', { folder, locked: !!locked });
 // 内置公开合同模板库（dev-board#2563）：目录、只读预览、幂等导入、安全本机路径解析
+// Folders only AI on this computer may read (dev-board#3009)
+export const getVaultLocalAiFolders = () => vaultCall('/local-ai-folders');
+export const setVaultLocalAiFolder = (folder, on) => vaultCall('/local-ai-folders', 'POST', { folder, on });
+export const rewriteVaultLocalAiFolders = () => vaultCall('/local-ai-folders', 'POST', { rewrite: true });
+export const getVaultLocalAiSetup = () => vaultCall('/local-ai');
 export const getVaultStarterTemplates = () => vaultCall('/starter-templates');
 export const previewVaultStarterTemplate = (id) =>
   vaultCall(`/starter-templates/preview?id=${encodeURIComponent(id)}`);

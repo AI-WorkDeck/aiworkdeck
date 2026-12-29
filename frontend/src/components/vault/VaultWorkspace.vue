@@ -21,6 +21,7 @@
           <view v-if="moreMenuOpen" class="vault-more-menu awd-float" role="menu" @tap.stop>
             <component :is="'button'" type="button" role="menuitem" class="vault-more-item" @click="openStarterTemplates">{{ $t('vault.addStarterTemplates') }}</component>
             <component :is="'button'" type="button" role="menuitem" class="vault-more-item" @click="openImportFolderFromMenu">{{ $t('vault.importFolder') }}</component>
+            <component :is="'button'" type="button" role="menuitem" class="vault-more-item" @click="openLocalAiSetup">{{ $t('vault.localAiSetup') }}</component>
           </view>
         </view>
       </view>
@@ -38,6 +39,25 @@
         <view v-for="p in syncStatus.problems" :key="'p:' + p.path" class="vault-sync-issue warn">
           <text>{{ $t(problemKey(p.reason), { name: displayPath(p.path) }) }}</text>
         </view>
+      </view>
+      <!-- Folders for local AI only (dev-board#3009): what changed without anyone here confirming it. Cloud AI stays out until then. -->
+      <view v-if="localAi.unreadable || localAi.unlisted.length || localAi.missing.length" class="vault-sync-issues" data-vault-local-ai>
+        <view v-if="localAi.unreadable" class="vault-sync-issue warn">
+          <text>{{ $t('vault.localAiUnreadable') }} </text>
+          <text v-if="localAi.canRewrite" class="vault-link-btn" role="button" tabindex="0" @tap="rewriteLocalAi" @keydown.enter="rewriteLocalAi">{{ $t('vault.localAiRewrite') }}</text>
+        </view>
+        <view v-for="f in localAi.unlisted" :key="'u:' + f" class="vault-sync-issue warn">
+          <text>{{ $t('vault.localAiUnlisted', { name: f }) }} </text>
+          <template v-if="localAi.canChange">
+            <text class="vault-link-btn" role="button" tabindex="0" @tap="applyLocalAi(f, true)" @keydown.enter="applyLocalAi(f, true)">{{ $t('vault.localAiKeep') }}</text>
+            <text class="vault-link-btn" role="button" tabindex="0" @tap="allowCloudAi(f)" @keydown.enter="allowCloudAi(f)">{{ $t('vault.localAiOff') }}</text>
+          </template>
+        </view>
+        <view v-for="f in localAi.missing" :key="'m:' + f" class="vault-sync-issue warn">
+          <text>{{ $t('vault.localAiMissing', { name: f }) }} </text>
+          <text v-if="localAi.canChange" class="vault-link-btn" role="button" tabindex="0" @tap="applyLocalAi(f, false)" @keydown.enter="applyLocalAi(f, false)">{{ $t('vault.localAiGone') }}</text>
+        </view>
+        <view v-if="!localAi.canChange && !(localAi.unreadable && localAi.canRewrite)" class="vault-sync-issue warn"><text>{{ $t('vault.localAiAskAdmin') }}</text></view>
       </view>
       <input
         v-model="query"
@@ -74,7 +94,11 @@
             <text class="vault-row-icon">{{ row.dir ? (collapsed[row.path] ? '▸' : '▾') : (isNote(row.path) ? '·' : '▫') }}</text>
             <text class="vault-row-name">{{ displayName(row) }}</text>
             <view v-if="rowLocked(row)" class="vault-row-lock" :title="$t('vault.lockedHint')"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></view>
+            <view v-if="rowLocalAi(row)" class="vault-row-lock" :title="$t('vault.localAiHint')" :aria-label="$t('vault.localAiOnly')" data-vault-local-ai-row><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg></view>
             <view class="vault-row-actions">
+              <view v-if="row.dir && localAi.canChange && !localAi.unreadable && (folderLocalAi(row.path) || !inLocalAi(row.path))" class="vault-row-act" role="button"
+                :title="folderLocalAi(row.path) ? $t('vault.localAiOff') : $t('vault.localAiOnly')" data-vault-local-ai-toggle
+                @tap.stop="toggleLocalAi(row.path)"><template v-if="folderLocalAi(row.path)"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M4 21L20 2"/></svg></template><template v-else><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg></template></view>
               <view v-if="row.dir && isAdmin" class="vault-row-act" role="button"
                 :title="folderLocked(row.path) ? $t('vault.unlockFolder') : $t('vault.lockFolder')"
                 @tap.stop="toggleLock(row.path)"><template v-if="folderLocked(row.path)"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg></template><template v-else><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></template></view>
@@ -136,6 +160,7 @@
         @import-folder="openImportFolder"
         @open-starter-templates="openStarterTemplates"
         @new-note="newNote('')"
+        @local-ai-setup="openLocalAiSetup"
       />
       </template>
     </view>
@@ -199,10 +224,11 @@ import {
   deleteVaultEntry, getVaultBacklinks, resolveVaultLink, suggestVaultLinks, searchVault, vaultRawUrl,
   subscribeVaultEvents, getVaultSyncStatus, syncVaultNow, setVaultSyncPaused, getVaultHistory, revertVaultFile,
   setVaultFolderLock, getVaultOnboarding, getVaultNoteReview, markVaultNoteChecked, getVaultDiskPath,
+  getVaultLocalAiFolders, setVaultLocalAiFolder, rewriteVaultLocalAiFolders, getVaultLocalAiSetup,
 } from '@/services/api.js'
 import { vaultErrorText, buildVaultRows, noteFileName, vaultEntryLabel, vaultDisplayPath } from './vaultTree.js'
 import { createVaultNoteAdapter } from './vaultNoteAdapter.js'
-import { syncStateKey, syncActive, lockedFolderOf, isFolderLocked, historyRows } from './vaultSync.js'
+import { syncStateKey, syncActive, lockedFolderOf, isFolderLocked, localAiLocks, historyRows } from './vaultSync.js'
 import { shortDate, stripFrontMatter } from './vaultHome.js'
 import { isOpenableVaultDocument } from './vaultStarterTemplates.js'
 
@@ -210,7 +236,7 @@ export default {
   name: 'VaultWorkspace',
   components: { PlainTextEditor, VaultOnboarding, VaultHome, VaultStarterTemplatesModal, VaultLearnMore },
   // 宿主（工作台）把本编辑器登记进 flushDirtyEditors：切项目、退出登录、退出应用时一并落盘
-  inject: { registerVaultEditor: { default: null }, askVaultAi: { default: null }, openVaultSourceFile: { default: null } },
+  inject: { registerVaultEditor: { default: null }, askVaultAi: { default: null }, openVaultSourceFile: { default: null }, openSettingsTab: { default: null } },
   props: {
     // 从外部（存入 vault 后「打开」）要求打开的笔记；变化即打开
     navigationTarget: { type: Object, default: null },
@@ -243,6 +269,7 @@ export default {
       checking: false,
       moreMenuOpen: false,
       starterOpen: false,
+      localAi: { folders: [], unlisted: [], missing: [], unreadable: false, team: false, canChange: false },
     }
   },
   computed: {
@@ -455,6 +482,7 @@ export default {
         this.info = await getVaultInfo(refreshTeam === true)
         this.entries = (await getVaultTree()) || []
         this.loaded = true
+        this.loadLocalAi()
       } catch (e) {
         this.loadError = this.errText(e)
       }
@@ -462,6 +490,7 @@ export default {
     async refreshTree() {
       try {
         this.entries = (await getVaultTree()) || []
+        this.loadLocalAi()
         // 运行中越过文件数上限时「知识库过大」要跟着出现
         this.info = await getVaultInfo(false)
       } catch (_) { /* 下次事件再试 */ }
@@ -636,6 +665,72 @@ export default {
         this.toast(e)
       }
     },
+    // ---- Folders only AI on this computer may read (dev-board#3009) ----
+    async loadLocalAi() {
+      try { this.localAi = await getVaultLocalAiFolders() } catch (_) { /* the backend keeps cloud AI out by itself; the next event reads again */ }
+    },
+    rowLocalAi(row) {
+      // A list that cannot be read, or a folder that cannot be found, closes the whole vault
+      return this.localAi.unreadable || this.localAi.missing.length > 0 || this.inLocalAi(row.path)
+    },
+    inLocalAi(path) {
+      return !!lockedFolderOf(path, localAiLocks(this.localAi))
+    },
+    folderLocalAi(folder) {
+      return isFolderLocked(folder, localAiLocks(this.localAi))
+    },
+    async toggleLocalAi(folder) {
+      if (this.folderLocalAi(folder)) return this.allowCloudAi(folder)
+      const r = await showDialog({
+        title: this.$t('vault.localAiOnTitle', { name: folder }),
+        content: this.$t('vault.localAiOnBody') + (this.localAi.team ? '\n' + this.$t('vault.localAiOnTeam') : ''),
+        confirmText: this.$t('vault.localAiOnly'),
+      })
+      if (!r || !r.confirm) return
+      const first = !this.localAi.folders.length
+      if (!(await this.applyLocalAi(folder, true)) || !first) return
+      // The first folder: without a local model no AI can read it, so say what is still to be done
+      const setup = await getVaultLocalAiSetup().catch(() => null)
+      if (setup && setup.state !== 'ready') this.showLocalAiSetup(setup.state)
+    },
+    async allowCloudAi(folder) {
+      const r = await showDialog({
+        title: this.$t('vault.localAiOff'), content: this.$t('vault.localAiOffBody', { name: folder }), confirmText: this.$t('vault.localAiOff'), danger: true,
+      })
+      if (r && r.confirm) await this.applyLocalAi(folder, false)
+    },
+    async applyLocalAi(folder, on) {
+      return this.changeLocalAi(() => setVaultLocalAiFolder(folder, on))
+    },
+    async rewriteLocalAi() {
+      return this.changeLocalAi(rewriteVaultLocalAiFolders)
+    },
+    async changeLocalAi(call) {
+      try {
+        this.localAi = await call()
+        this.homeKey++
+        return true
+      } catch (e) {
+        showDialog({ title: this.$t('vault.localAiOnly'), content: this.errText(e), showCancel: false })
+        this.loadLocalAi()
+        return false
+      }
+    },
+    async openLocalAiSetup() {
+      this.moreMenuOpen = false
+      try { await this.showLocalAiSetup((await getVaultLocalAiSetup()).state) } catch (e) { this.toast(e) }
+    },
+    async showLocalAiSetup(state) {
+      const key = { ready: 'vault.localAiReady', no_model: 'vault.localAiNoModel', not_chosen: 'vault.localAiNotChosen' }[state] || 'vault.localAiNoService'
+      const settings = state !== 'ready' && !!this.openSettingsTab
+      const r = await showDialog({
+        title: this.$t('vault.localAiSetup'),
+        content: this.$t(key, { tab: this.$t('admin.ownAi.customOllamaTab') }),
+        showCancel: settings,
+        ...(settings ? { confirmText: this.$t('vault.localAiOpenSettings') } : {}),
+      })
+      if (settings && r && r.confirm) this.openSettingsTab({ nav: 'ai', service: 'own-ai:custom' })
+    },
     formatTime(t) {
       const d = new Date(t)
       return Number.isNaN(d.getTime()) ? '' : d.toLocaleString()
@@ -674,6 +769,7 @@ export default {
     async onVaultEvent(event, data) {
       if (event === 'vault_sync') {
         this.loadSyncStatus()
+        this.loadLocalAi()
         return
       }
       if (event === 'vault_reset') {
@@ -841,6 +937,8 @@ export default {
 .vault-sync-issues { margin: 0 8px 6px; display: flex; flex-direction: column; gap: 2px; }
 .vault-sync-issue { font-size: 11px; color: var(--awd-text-2); cursor: pointer; word-break: normal; overflow-wrap: anywhere; }
 .vault-sync-issue.warn { color: var(--awd-warning-text); cursor: default; }
+.vault-sync-issue > :first-child { margin-inline-end: 6px; }
+.vault-sync-issue .vault-link-btn { display: inline-block; margin-inline-end: 10px; }
 .vault-row-lock { display: flex; color: var(--awd-text-3); }
 .vault-aside-tabs { display: flex; gap: 10px; margin-bottom: 4px; }
 .vault-aside-tab { font-size: 12px; color: var(--awd-text-3); cursor: pointer; padding-bottom: 2px; }
