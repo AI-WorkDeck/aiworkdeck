@@ -31,6 +31,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -82,8 +83,8 @@ class MobileRelayClientDoorbellTest {
 
     private final List<String> refResultPaths = new CopyOnWriteArrayList<>();
     private final AtomicInteger logins = new AtomicInteger();
-    private volatile String refRequestsJson =
-            "{\"code\":0,\"requests\":[{\"id\":\"r1\",\"kind\":\"READ\",\"projectKey\":\"42\",\"path\":\"说明.txt\"}]}";
+    private final AtomicReference<String> refRequestsJson = new AtomicReference<>(
+            "{\"code\":0,\"requests\":[{\"id\":\"r1\",\"kind\":\"READ\",\"projectKey\":\"42\",\"path\":\"说明.txt\"}]}");
 
     private volatile boolean stopping = false;
 
@@ -141,8 +142,8 @@ class MobileRelayClientDoorbellTest {
                 respond(ex, 200, "{\"code\":0}");
                 return;
             }
-            String json = refRequestsJson;
-            refRequestsJson = "{\"code\":0,\"requests\":[]}"; // 同一条不下发第二次（服务端语义）
+            // 同一条不下发第二次（服务端语义）；连上补取与门铃取件会同时到，取出和清空必须是一步
+            String json = refRequestsJson.getAndSet("{\"code\":0,\"requests\":[]}");
             respond(ex, 200, json);
         });
 

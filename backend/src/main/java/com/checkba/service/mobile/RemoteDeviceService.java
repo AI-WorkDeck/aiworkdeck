@@ -274,21 +274,27 @@ public class RemoteDeviceService {
         return !available ? null : enabled() ? MobileAssignmentRelayStore.ON : MobileAssignmentRelayStore.OFF;
     }
 
+    /** 刚收到、没有耽搁过的请求。 */
+    Map<String, Object> handle(String action, Map<String, Object> params) {
+        return handle(action, params, RelayDeadline.startingNow());
+    }
+
     /**
-     * 所有 {@code WB_*} 动作的唯一入口，返回回传云端的 body。不抛异常。
+     * 所有 {@code WB_*} 动作的唯一入口，返回回传云端的 body。不抛异常。过期的不执行，等锁花掉的时间也算在内。
      * 从核对到执行都在这把锁里，和撤销、开关、退出登录同一把：撤销一返回，就不会再有核对过、还没执行的请求。
      * 所以执行里只做很快的事；要等 AI 回答的动作只在这里发起，不要在这里等。
      */
-    synchronized Map<String, Object> handle(String action, Map<String, Object> params) {
+    synchronized Map<String, Object> handle(String action, Map<String, Object> params, RelayDeadline deadline) {
         try {
+            deadline.check();
             String scope = enabledScope();
             if (!available) throw new RemoteAccessException(REMOTE_DISABLED);
             if (scope == null) throw new RemoteAccessException(REMOTE_OFF);
             return ok(switch (action) {
-                case "WB_PAIR_START" -> pairStart(scope, params);
-                case "WB_PAIR_REVEAL" -> pairReveal(scope, params);
+                case "WB_PAIR_START" -> pairStart(scope, params, deadline);
+                case "WB_PAIR_REVEAL" -> pairReveal(scope, params, deadline);
                 case "WB_PAIR_STATUS" -> pairStatus(scope, params);
-                default -> execute(authenticate(scope, action, params), action, (String) params.get("body"));
+                default -> execute(authenticate(scope, action, params), action, (String) params.get("body"), deadline);
             });
         } catch (MobileAssistantRelayException e) {
             log.info("远程访问：拒绝 kind={}", e.getKind());
@@ -306,8 +312,9 @@ public class RemoteDeviceService {
         this.workbench = workbench;
     }
 
-    /** 已核对过的请求。新的工作台动作加在这里，不要绕开 {@link #authenticate}。 */
-    private Map<String, Object> execute(RemoteDevice device, String action, String body) {
+    /** 已核对过的请求。新的工作台动作加在这里，不要绕开 {@link #authenticate}；会改东西的，写之前再 check 一次有效期。 */
+    private Map<String, Object> execute(RemoteDevice device, String action, String body, RelayDeadline deadline) {
+        deadline.check(); // 核对身份可能等过数据库
         if ("WB_HELLO".equals(action)) return Map.of("allowed", true);
         if (workbench != null && DesktopWorkbenchRelayService.ACTIONS.contains(action)) return workbench.handle(action, body);
         throw new MobileAssistantRelayException(MobileAssistantRelayException.UNKNOWN_ACTION, null);
@@ -352,7 +359,8 @@ public class RemoteDeviceService {
 
     // ---------------------------------------------------------------- 新设备核对：先摘要，再换随机数，最后公开原值
 
-    private Map<String, Object> pairStart(String scope, Map<String, Object> params) {
+    private Map<String, Object> pairStart(String scope, Map<String, Object> params, RelayDeadline deadline) {
+        deadline.check();
         byte[] commitment = RemoteDeviceProof.decodeCanonicalBase64(params.get("commitment"), 32);
         if (commitment == null) throw new RemoteAccessException(REQUEST_INVALID);
         dropExpiredPairings();
@@ -370,7 +378,8 @@ public class RemoteDeviceService {
     }
 
     /** 公开的原值要对得上先前的摘要；对不上就作废，不能换一组再试。核对码只在本机显示，不回传。 */
-    private Map<String, Object> pairReveal(String scope, Map<String, Object> params) {
+    private Map<String, Object> pairReveal(String scope, Map<String, Object> params, RelayDeadline deadline) {
+        deadline.check();
         Pairing p = pairing(scope, params);
         byte[] publicKey = RemoteDeviceProof.decodeCanonicalBase64(params.get("publicKey"), RemoteDeviceProof.KEY_BYTES);
         byte[] clientNonce = RemoteDeviceProof.decodeCanonicalBase64(params.get("clientNonce"), RemoteDeviceProof.PAIRING_NONCE_BYTES);
