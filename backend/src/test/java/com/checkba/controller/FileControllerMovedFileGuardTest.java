@@ -13,6 +13,7 @@ import com.checkba.storage.StorageServiceFactory;
 import com.checkba.version.WorkSessionService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -21,6 +22,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -67,9 +70,16 @@ class FileControllerMovedFileGuardTest {
 
     private static final String FILE_PATH = "projects/245/C4-tmp/C4-long80.docx";
 
+    @TempDir Path temporary;
+
+    private byte[] office(String folder) throws Exception {
+        return Files.readAllBytes(Path.of(getClass().getResource("/office-loss-2891/" + folder + "/contract.docx").toURI()));
+    }
+
     private ProjectFile row(boolean deleted) {
         ProjectFile pf = new ProjectFile();
         pf.setId(16L);
+        pf.setUid("moved-file-guard");
         pf.setProjectId(245L);
         pf.setName("C4-long80.docx");
         pf.setFileType("docx");
@@ -150,8 +160,15 @@ class FileControllerMovedFileGuardTest {
         when(storageServiceFactory.getStorageService()).thenReturn(storageService);
         when(storageService.exists(FILE_PATH)).thenReturn(true);
         when(storageService.save(any(), any())).thenReturn(FILE_PATH);
+        // An Office save is compared with the file it replaces, so both sides are real documents.
+        Path original = temporary.resolve("C4-long80.docx");
+        Files.write(original, office("source"));
+        when(storageResolver.resolve(FILE_PATH)).thenReturn(original);
+        when(storageResolver.globalRoot()).thenReturn(temporary.toRealPath());
+        MockHttpServletRequest request = multipart(true);
+        request.setContent(office("exported"));
 
-        ResponseEntity<Map<String, Object>> resp = upload(multipart(true));
+        ResponseEntity<Map<String, Object>> resp = upload(request);
 
         assertEquals(200, resp.getStatusCode().value());
         assertEquals(0, resp.getBody().get("code"));
@@ -164,12 +181,12 @@ class FileControllerMovedFileGuardTest {
         when(projectFileRepository.findById(16L)).thenReturn(java.util.Optional.of(row(false)));
         when(projectFileRepository.sumSizeByProjectId(245L)).thenReturn(0L);
         when(storageServiceFactory.getStorageService()).thenReturn(storageService);
+        when(storageService.exists(FILE_PATH)).thenReturn(false); // The original-file check asks; the upload must not depend on it.
         when(storageService.save(any(), any())).thenReturn(FILE_PATH);
 
         ResponseEntity<Map<String, Object>> resp = upload(multipart(false));
 
         assertEquals(200, resp.getStatusCode().value());
-        verify(storageService, never()).exists(any());
         verify(storageService).save(eq(FILE_PATH), any(InputStream.class));
     }
 }

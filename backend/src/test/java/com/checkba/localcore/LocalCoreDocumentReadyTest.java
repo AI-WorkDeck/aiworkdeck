@@ -31,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
 import java.util.function.Supplier;
+import static com.checkba.testsupport.OfficeFixtures.docx;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -82,16 +83,17 @@ class LocalCoreDocumentReadyTest {
                         .timeout(Duration.ofMillis(200)).header("Content-Type", "application/json")
                         .PUT(HttpRequest.BodyPublishers.ofString("{\"enabled\":false}")).header("X-AWD-Local-Token", "synthetic-gateway-token").build(), HttpResponse.BodyHandlers.ofString()));
                 var contentUri = URI.create("http://127.0.0.1:" + gateway.port() + "/api/local-core/projects/101/files/1001/content");
-                var download = client.send(HttpRequest.newBuilder(contentUri).header(LocalCoreContentHttp.PROTOCOL, "1").header("X-AWD-Local-Token", "synthetic-gateway-token").build(), HttpResponse.BodyHandlers.ofString());
-                assertEquals(200, download.statusCode()); assertEquals("before", download.body());
+                var download = client.send(HttpRequest.newBuilder(contentUri).header(LocalCoreContentHttp.PROTOCOL, "1").header("X-AWD-Local-Token", "synthetic-gateway-token").build(), HttpResponse.BodyHandlers.ofByteArray());
+                assertEquals(200, download.statusCode()); assertArrayEquals(docx("before"), download.body());
                 var put = HttpRequest.newBuilder(contentUri).timeout(Duration.ofSeconds(1))
                         .header(LocalCoreContentHttp.PROTOCOL, "1").header(LocalCoreContentHttp.UID, "file-1001")
                         .header(LocalCoreContentHttp.ACTOR, "11").header(LocalCoreContentHttp.OPERATION, UUID.randomUUID().toString())
                         .header(LocalCoreContentHttp.EXPECTED_SHA256, download.headers().firstValue(LocalCoreContentHttp.SHA256).orElseThrow())
-                        .header("Content-Type", "application/octet-stream").PUT(HttpRequest.BodyPublishers.ofString("after long save"))
+                        .header("Content-Type", "application/octet-stream").PUT(HttpRequest.BodyPublishers.ofByteArray(docx("after long save")))
                         .header("X-AWD-Local-Token", "synthetic-gateway-token").build();
-                assertEquals(200, client.send(put, HttpResponse.BodyHandlers.ofString()).statusCode());
-                assertEquals("after long save", Files.readString(document));
+                var saved = client.send(put, HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, saved.statusCode(), saved.body());
+                assertArrayEquals(docx("after long save"), Files.readAllBytes(document));
                 assertEquals(403, client.send(HttpRequest.newBuilder(contentUri).header(LocalCoreContentHttp.PROTOCOL, "1")
                         .header("X-Forwarded-For", "127.0.0.1").header("X-AWD-Local-Token", "synthetic-gateway-token").build(), HttpResponse.BodyHandlers.ofString()).statusCode());
                 assertEquals(org.springframework.boot.availability.ReadinessState.REFUSING_TRAFFIC,
@@ -112,7 +114,7 @@ class LocalCoreDocumentReadyTest {
         Path journal = Files.createDirectory(temporary.resolve("journal")).toRealPath();
         Path snapshots = Files.createDirectory(journal.resolve("downloads"));
         Path document = Files.createDirectories(storage.resolve("projects/101")).resolve("contract.docx");
-        Files.writeString(document, "before");
+        Files.write(document, docx("before"));
         database = new org.h2.jdbcx.JdbcDataSource();
         database.setURL("jdbc:h2:mem:document-ready-" + UUID.randomUUID() + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1");
         try (var c = database.getConnection(); var s = c.createStatement()) {
@@ -124,7 +126,7 @@ class LocalCoreDocumentReadyTest {
             s.execute("CREATE TABLE dd_submission(project_id BIGINT, file_ids_json VARCHAR)");
             s.execute("INSERT INTO app_users(id,username,display_name,role) VALUES(11,'owner','Owner','USER')");
             s.execute("INSERT INTO project(id,name,project_type,user_id,uid) VALUES(101,'Project','CASE',11,'project-101')");
-            s.execute("INSERT INTO project_file(id,project_id,is_folder,name,file_type,file_size,file_path,user_id,is_deleted,uid) VALUES(1001,101,FALSE,'contract.docx','docx',6,'projects/101/contract.docx',11,FALSE,'file-1001')");
+            s.execute("INSERT INTO project_file(id,project_id,is_folder,name,file_type,file_size,file_path,user_id,is_deleted,uid) VALUES(1001,101,FALSE,'contract.docx','docx'," + Files.size(document) + ",'projects/101/contract.docx',11,FALSE,'file-1001')");
         }
         var store = new LocalCoreStore(database, storage); store.selectIdentity(11);
         var content = new LocalCoreContentService(database, store, journal, "document-ready", 1048576);
@@ -162,8 +164,10 @@ class LocalCoreDocumentReadyTest {
             var settings = mock(DocumentGeneratorSettings.class); when(settings.enabled()).thenReturn(true);
             return new DocumentGeneratorController(settings, null);
         }
-        @Bean com.checkba.controller.LocalCoreContentController contents(org.springframework.beans.factory.ObjectProvider<LocalCoreApplication> application) {
-            return new com.checkba.controller.LocalCoreContentController(application);
+        @Bean com.checkba.controller.LocalCoreContentController contents(org.springframework.beans.factory.ObjectProvider<LocalCoreApplication> application,
+                javax.sql.DataSource dataSource) {
+            return new com.checkba.controller.LocalCoreContentController(application, dataSource,
+                    mock(com.checkba.storage.ProjectStorageResolver.class));
         }
         @Bean com.checkba.controller.DesktopHealthController health(javax.sql.DataSource dataSource,
                 org.springframework.boot.availability.ApplicationAvailability availability) {

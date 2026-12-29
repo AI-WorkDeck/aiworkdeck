@@ -1680,15 +1680,18 @@ function countRedlines() {
 function hasAnyRedline() {
   try { return !!xModel.getRedlines().createEnumeration().hasMoreElements(); } catch (e) { return true; }
 }
-// 两个文本区间的起点是否重合——list_revisions 用它判断相邻修订是否首尾相接。
-// 跨 XText（正文 vs 表格单元格）比较时引擎抛 IllegalArgumentException：那本来
-// 也不算相接，吞掉当 false。
-function rangeStartsEqual(a, b, body) {
+// Revision adjacency only exists within one story (body, cell, footnote, etc.).
+// Do not probe a foreign range with compareRegionStarts: this WASM build leaks 368 bytes of
+// native stack on that exception, even when caught. Save-time listings made it accumulate (PR #2758).
+function rangeStartsEqual(a, b) {
   if (!a || !b) return false;
-  if (body) {
-    try { return body.compareRegionStarts(a, b) === 0; } catch (e) { /* Compare foreign ranges in their own story. */ }
-  }
-  try { return a.getText().compareRegionStarts(a, b) === 0; } catch (e) { return false; }
+  let aText = null, bText = null;
+  try {
+    aText = a.getText(); bText = b.getText();
+    if (!zetajs.sameUnoObject(aText, bText)) return false;
+    return aText.compareRegionStarts(a, b) === 0;
+  } catch (e) { return false; }
+  finally { releaseUno(aText, bText); }
 }
 // ---- 批注↔修订的可比坐标（dev-board#377）-----------------------------------
 // 审阅面板要判「这条批注是不是在解释这条修订」。判定本身放在宿主的纯函数里做
@@ -9065,7 +9068,24 @@ const EXEC = {
         if (ch === '\n') keys.push({ key: 'RETURN', ch: '\r' });
         else keys.push({ ch: ch });
       });
-      return Object.assign(postNativeKeys(keys), { inserted: text });
+      let inputLocation;
+      try {
+        if (isCalcDoc()) {
+          const selected = ctrl.getSelection();
+          let address = null;
+          if (selected && typeof selected.getCellAddress === 'function') address = selected.getCellAddress();
+          else if (selected && typeof selected.getRangeAddress === 'function') {
+            const range = selected.getRangeAddress();
+            if (range.StartColumn === range.EndColumn && range.StartRow === range.EndRow)
+              address = { Sheet: range.Sheet, Column: range.StartColumn, Row: range.StartRow };
+          }
+          if (address && Number.isInteger(address.Column) && address.Column >= 0 && Number.isInteger(address.Row) && address.Row >= 0) {
+            inputLocation = { cell: colLetterOf(address.Column) + (address.Row + 1) };
+            try { inputLocation.sheet = String(xModel.getSheets().getByIndex(address.Sheet).getName()); } catch (_) {}
+          }
+        }
+      } catch (_) { /* Unknown location is omitted, never inferred. */ }
+      return Object.assign(postNativeKeys(keys), { inserted: text, inputLocation: inputLocation });
     }
     const vc = ctrl.getViewCursor();
     const text = String(p.text || '');
@@ -11020,6 +11040,7 @@ const EXEC = {
     // dev-board#2237: in the user's Final view the docx body is the All Markup one, but word/settings.xml says
     // <w:revisionView w:insDel="0"/> (Word would open with every revision hidden). The executor client takes that element
     // out of the bytes; showing the changes for the export instead would pull the page to the caret on every autosave.
+    const officeFeatures = officeModelFeatures();
     const revisionsHiddenInSettings = ext === 'docx' && isWriterDoc() && layoutHidesChanges() && !(p && p.showChanges);
     try {
       const store = function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); }); };
@@ -11053,7 +11074,7 @@ const EXEC = {
     for (const c of chunks) { u8.set(c, off); off += c.length; }
     const done = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
-      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen, officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
     };
     let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {
@@ -17224,6 +17245,48 @@ function formatReadOnlyAllows(action, params) {
     || ['sheet_select_range', 'sheet_search', 'set_host_context_menu', 'set_style_profile', 'cancel'].includes(action);
 }
 
+// Model evidence, read independently of the exported package. Unknown/large lists grant no allowance.
+function officeModelFeatures() {
+  if (isCalcDoc() || isImpressDoc()) {
+    let pages = null;
+    try {
+      const calc = isCalcDoc();
+      pages = calc ? xModel.getSheets() : xModel.getDrawPages();
+      const count = pages.getCount();
+      if (count > 500) return null;
+      let comments = 0;
+      for (let index = 0; index < count; index++) {
+        let page = null, annotations = null;
+        try {
+          page = pages.getByIndex(index);
+          annotations = calc ? page.getAnnotations() : page.getAnnotationEnumeration();
+          if (calc) comments += annotations.getCount();
+          else while (annotations.hasMoreElements()) {
+            releaseUno(annotations.nextElement());
+            if (++comments > 500) return null;
+          }
+        } finally { releaseUno(annotations, page); }
+        if (comments > 500) return null;
+      }
+      return { revisions: 0, comments: comments };
+    } catch (_) { return null; }
+    finally { releaseUno(pages); }
+  }
+  if (!isWriterDoc()) return null;
+  try {
+    if (countRedlines() > 500 || countComments() > 500) return null;
+    const result = EXEC.list_revisions({ limit: 500, locate: false });
+    if (!result || !result.success || !Array.isArray(result.revisions)) return null;
+    let revisions = 0, previous = null;
+    for (const item of result.revisions) {
+      if (item.type !== 'Insert' && item.type !== 'Delete') { previous = null; continue; }
+      if (!previous || !item.contiguous || item.type !== previous.type || item.author !== previous.author) revisions++;
+      previous = item;
+    }
+    return { revisions: revisions, comments: countComments() };
+  } catch (_) { return null; }
+}
+
 function execCommand(reqId, action, params) {
   // 原语可以是 async（分批的 find_replace / apply_house_style）：返回 Promise 就等它，
   // 期间 worker 事件循环继续处理别的命令；同步原语路径与从前完全一样。
@@ -17231,6 +17294,7 @@ function execCommand(reqId, action, params) {
   const finish = function (result) {
     delete CANCELLED[reqId];
     delete INFLIGHT[reqId];
+    if (action === 'load_document' && result && result.success && params && params.bytes) result.officeFeatures = officeModelFeatures();
     if (action === 'get_review_context' && result && result.success) result.cursorRectRaw = EXEC.get_cursor_rect();
     // dev-board#2262: an AI write advances the generation when it has finished (async ones included), and every AI
     // command result reports the document's session and generation; the host passes it to the backend unchanged.

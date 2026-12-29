@@ -19,7 +19,7 @@ const CALC = () => ({ kind: 'calc', sheet: 0, cell: 'A1', text: 'typed' })
 function run({ ext, drained = true, expectation }) {
   const xModel = { isModified: () => true, setModified() {}, storeToURL() {} }
   const env = {
-    drainNativeKeys: () => drained, impressSaveStart: () => null, impressSaveDone() {},
+    officeModelFeatures: () => null, drainNativeKeys: () => drained, impressSaveStart: () => null, impressSaveDone() {},
     xModel, editReceipt: () => ({ editSession: 's', editGen: 1 }), p: { saveSnapshotId: 7 },
     post() {}, ext, isWriterDoc: () => ext === 'doc' || ext === 'docx', layoutHidesChanges: () => false,
     withoutAiAnchors: f => f(), repairMoveRangeBookmarks() {}, props: [], withInlineMarkupForExport: f => f(),

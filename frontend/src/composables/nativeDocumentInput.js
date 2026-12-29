@@ -31,11 +31,13 @@
    */
   function createDocumentInput({ canvas, request, viewport, onError = () => {},
     onState = () => {}, onChanged = () => {}, onEnsureVisible = () => {}, onSave = () => {},
-    onCommitted = () => {}, onAssistanceKey = () => false, writeClipboard }) {
+    onCommitted = () => {}, onRecovery = () => {}, onAssistanceKey = () => false, writeClipboard }) {
     if (!canvas?.parentElement || typeof request !== 'function' || typeof viewport !== 'function') {
       throw new TypeError('canvas, request and viewport are required');
     }
     const document = canvas.ownerDocument, window = document.defaultView, listeners = [];
+    const recover = event => { try { Promise.resolve(onRecovery(event)).catch(() => {}); } catch {} };
+    let recoveryCell = null, recoverySequence = 0;
     const make = (tag, styles, parent) => {
       const element = document.createElement(tag); Object.assign(element.style, styles);
       if (parent) parent.append(element); return element;
@@ -183,11 +185,15 @@
     function commit(text) {
       if (!composing) input.value = '';
       if (!text || !model || model.readOnly || !caretRect || disposed || failure || suspended || permissionPending) return;
-      const owner = model, policy = permissionEpoch;
+      const owner = model, policy = permissionEpoch, cell = recoveryCell, id = ++recoverySequence;
+      recover({ kind: 'text', text, id, pending: true, location: cell ? { cell } : undefined });
       send(enqueue('input_text', { text }, true, true).then(result => {
-        if (result.applied && owner === model && policy === permissionEpoch) onCommitted(text);
+        if (result.applied && owner === model && policy === permissionEpoch) {
+          recover({ kind: 'applied', id });
+          onCommitted(text);
+        } else recover({ kind: 'failed', id });
         return result;
-      }));
+      }).catch(error => { recover({ kind: 'failed', id }); throw error; }));
     }
     function listen(target, type, callback, options) {
       target.addEventListener(type, callback, options); listeners.push(() => target.removeEventListener(type, callback, options));
@@ -278,7 +284,14 @@
       event.preventDefault();
       const keyCode = code | modifiers(event), id = event.code || event.key;
       pressedKeys.set(id, keyCode);
-      send(enqueue('input_key', { eventType: 0, charCode: 0, keyCode }, true, !model?.readOnly && !/^Arrow|^(Home|End|PageUp|PageDown|Escape)$/.test(event.key)));
+      const owner = model;
+      send(enqueue('input_key', { eventType: 0, charCode: 0, keyCode }, true, !model?.readOnly && !/^Arrow|^(Home|End|PageUp|PageDown|Escape)$/.test(event.key)).then(result => {
+        if (result.applied && owner === model) {
+          if (event.key === 'Escape') recover({ kind: 'discard' });
+          else if (event.key === 'Enter' || event.key === 'Tab') recover({ kind: 'submit' });
+        }
+        return result;
+      }));
     });
     listen(input, 'keyup', event => {
       const id = event.code || event.key, keyCode = pressedKeys.get(id);
@@ -327,6 +340,10 @@
 
     function handleCallback(event) {
       if (disposed || !model || event.documentEpoch !== model.documentEpoch || event.viewId !== model.viewId) return false;
+      if (event.callbackType === 34) {
+        recoveryCell = typeof event.payload === 'string' && event.payload.length <= 128 ? event.payload : null;
+        return true;
+      }
       if (event.callbackType === 1) {
         // New LOK callbacks can embed viewId as well as the outer envelope.
         let payload = event.payload;
@@ -346,6 +363,7 @@
       if (disposed) throw problem('DOCUMENT_CLOSED', 'Document input is closed');
       if (composing) throw problem('COMPOSITION_ACTIVE', 'Finish or cancel composition before changing document');
       if (!Number.isInteger(next?.documentEpoch) || !Number.isInteger(next?.viewId)) throw new TypeError('Document epoch and viewId are required');
+      recoveryCell = null;
       model = { documentEpoch: next.documentEpoch, viewId: next.viewId, readOnly: next.readOnly===true };
       permissionPending = false; permissionEpoch++;
       input.readOnly=model.readOnly;

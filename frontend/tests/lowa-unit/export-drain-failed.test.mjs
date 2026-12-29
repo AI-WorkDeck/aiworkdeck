@@ -19,7 +19,7 @@ function run({ drained, saveSnapshotId = 7, modified = true }) {
     storeToURL: () => { st.modified = true },
   }
   const env = {
-    drainNativeKeys: () => drained, impressSaveStart: () => null, impressSaveDone() {},
+    officeModelFeatures: () => null, drainNativeKeys: () => drained, impressSaveStart: () => null, impressSaveDone() {},
     xModel, editReceipt: () => ({ editSession: 's', editGen: 1 }), p: { saveSnapshotId },
     post: (m, d) => st.posts.push(m), ext: 'pptx', isWriterDoc: () => false, layoutHidesChanges: () => false,
     withoutAiAnchors: f => f(), repairMoveRangeBookmarks() {}, props: [], withInlineMarkupForExport: f => f(),

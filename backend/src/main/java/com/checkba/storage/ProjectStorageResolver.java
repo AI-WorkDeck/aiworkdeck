@@ -176,6 +176,17 @@ public class ProjectStorageResolver {
                 && isLooseFileWorkspace(Long.parseLong(matcher.group(1)));
     }
 
+    /** The stable file UID survives both display-name changes and external-path reconciliation. */
+    public void retainExternalOriginal(String storageKey, Path source) throws java.io.IOException {
+        if (!isExternalFileKey(storageKey) || projectFileRepository == null)
+            throw new java.io.IOException("ORIGINAL_FILE_UNAVAILABLE");
+        long projectId = Long.parseLong(storageKey.split("/", 3)[1]);
+        var files = projectFileRepository.findByProjectIdAndFilePathAndIsDeletedFalse(projectId, storageKey);
+        if (files.size() != 1 || !StringUtils.hasText(files.get(0).getUid()))
+            throw new java.io.IOException("ORIGINAL_FILE_UNAVAILABLE");
+        RetainedOriginalStore.forProject(globalRoot(), projectId).retain(files.get(0).getUid(), source);
+    }
+
     /** localRoot 变更（重新定位/新建）后必须调用，否则解析继续走旧缓存。 */
     public void invalidate(long projectId) {
         localRootCache.remove(projectId);
