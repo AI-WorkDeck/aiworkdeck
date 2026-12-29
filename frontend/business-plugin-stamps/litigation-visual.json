@@ -108,7 +108,7 @@
     "29898d7c8b1f9625782057a22d2fa28a431fa6486e6cf2b0459fa2f8fb9414b9  frontend/src/utils/packFailureText.js",
     "a58524034ccf5230bcc584e60c264c069d4716e5163d666efb3667a17cfe38d4  frontend/src/utils/requireAccountCore.js",
     "89a6cb65b64f6d20c2099edf437dc6db187278580f9a2e9420211d6840190e8e  frontend/src/utils/toolDisplayNames.js",
-    "9ee4cbad853bc306ac14960242ee45298aff1502b2361b82258f1123d461bbf0  frontend/src/utils/userMessage.js",
+    "0f3934b9dc393c2cfbf2d40b5329720e7d7d03ffe627f58a4b09c31e20d5085e  frontend/src/utils/userMessage.js",
     "368824b7464f092dec46e71e5e704effd0135aa999191eab8817fc9499753eae  frontend/vite.business-plugins.config.js",
     "e0fb272850466140ee5974ee2532978496ff0047274d9d0ba6127e097e58a79a  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
@@ -127,10 +127,10 @@
   },
   "outputs": [
     "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/litigation-visual/web/assets/index-B0ekNl3o.css",
-    "ef4d3556b0bec617280252aeb0f19f3f89d9915c6833149eb27f4c5c3db12489  official-plugins/litigation-visual/web/assets/index-EY69J5Ij.js",
-    "4e98e182565e8b3c9bf8319035b2eb3d313994c3fa866ba39546307b21ad873a  official-plugins/litigation-visual/web/assets/pages-panel.Do9JiHrl.js",
+    "a2252752eed942cefc3f4942baf85cb95efacea83a39504aa5aeaa0cb40ed12a  official-plugins/litigation-visual/web/assets/index-C5TKRS9b.js",
+    "ff8493c6639ed38d0bad34414d10dced09f2f93e1f6a6561122ea07064ff8dec  official-plugins/litigation-visual/web/assets/pages-panel.BTFnvgy2.js",
     "9d08c2bf111502588a20ee7b1765feafd2734acd92b84439e75ae0936b0b208c  official-plugins/litigation-visual/web/assets/panel-AvbKI9XI.css",
     "e2209341f39bc535dbc514cc44aa31d8cff5507df6ee8c127e048cf98db4d170  official-plugins/litigation-visual/web/assets/uni.9c374c3b.css",
-    "275c6b146c25938e4bb30de566ae151d7f90f7d8a5351c73abae8afff79c4fbb  official-plugins/litigation-visual/web/index.html"
+    "ecf7db49ea6cac8137c2afab1f2c8f6f800c8c6302d932af6f7fcbb22260f76f  official-plugins/litigation-visual/web/index.html"
   ]
 }

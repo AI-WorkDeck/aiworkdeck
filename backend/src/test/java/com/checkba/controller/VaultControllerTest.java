@@ -58,7 +58,7 @@ class VaultControllerTest {
     void onlyATeamAdministratorChangesTheFoldersForLocalAi() throws Exception {
         VaultReviewService review = mock(VaultReviewService.class);
         VaultLocalAiFolders folders = mock(VaultLocalAiFolders.class);
-        var state = new VaultLocalAiFolders.State(List.of("Matters"), List.of(), List.of(), false);
+        var state = new VaultLocalAiFolders.State(List.of("Matters"), List.of(), List.of(), false, false);
         when(folders.state()).thenReturn(state);
         when(folders.set("Matters", true)).thenReturn(state);
         VaultController vault = new VaultController(null, null, null, null, null, null, null, review, null, null, null, null, null);
@@ -70,10 +70,21 @@ class VaultControllerTest {
             auth.when(() -> AuthController.getUserIdFromSession(null)).thenReturn(null);
             when(review.team()).thenReturn(new VaultReviewService.Team(true, "T", "F", 2, "member", "u", "U"));
             assertEquals("forbidden", vault.setLocalAiFolder("s", on).getBody().get("error"));
-            assertEquals("forbidden", vault.setLocalAiFolder("s", Map.of("rewrite", true)).getBody().get("error"));
             assertEquals(false, ((Map<?, ?>) vault.localAiFolders("s").getBody().get("data")).get("canChange"));
             verify(folders, never()).set(anyString(), anyBoolean());
-            verify(folders, never()).rewrite();
+            verify(folders, never()).rewrite(anyBoolean());
+
+            // Only this computer's own memory is damaged: any member may clear it, and the team's list stays as it is
+            var forgotten = new VaultLocalAiFolders.State(List.of(), List.of(), List.of(), true, false);
+            var damaged = new VaultLocalAiFolders.State(List.of(), List.of(), List.of(), true, true);
+            when(folders.rewrite(false)).thenReturn(state);
+            when(folders.state()).thenReturn(damaged);
+            assertEquals("forbidden", vault.setLocalAiFolder("s", Map.of("rewrite", true)).getBody().get("error"));
+            assertEquals(false, ((Map<?, ?>) vault.localAiFolders("s").getBody().get("data")).get("canRewrite"));
+            when(folders.state()).thenReturn(forgotten);
+            assertEquals(true, ((Map<?, ?>) vault.localAiFolders("s").getBody().get("data")).get("canRewrite"));
+            assertEquals(0, vault.setLocalAiFolder("s", Map.of("rewrite", true)).getBody().get("code"));
+            verify(folders, never()).rewrite(true);
 
             when(review.team()).thenReturn(new VaultReviewService.Team(true, "T", "F", 2, "admin", "u", "U"));
             assertEquals(0, vault.setLocalAiFolder("s", on).getBody().get("code"));

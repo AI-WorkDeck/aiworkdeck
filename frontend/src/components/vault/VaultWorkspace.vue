@@ -44,7 +44,7 @@
       <view v-if="localAi.unreadable || localAi.unlisted.length || localAi.missing.length" class="vault-sync-issues" data-vault-local-ai>
         <view v-if="localAi.unreadable" class="vault-sync-issue warn">
           <text>{{ $t('vault.localAiUnreadable') }} </text>
-          <text v-if="localAi.canChange" class="vault-link-btn" role="button" tabindex="0" @tap="rewriteLocalAi" @keydown.enter="rewriteLocalAi">{{ $t('vault.localAiRewrite') }}</text>
+          <text v-if="localAi.canRewrite" class="vault-link-btn" role="button" tabindex="0" @tap="rewriteLocalAi" @keydown.enter="rewriteLocalAi">{{ $t('vault.localAiRewrite') }}</text>
         </view>
         <view v-for="f in localAi.unlisted" :key="'u:' + f" class="vault-sync-issue warn">
           <text>{{ $t('vault.localAiUnlisted', { name: f }) }} </text>

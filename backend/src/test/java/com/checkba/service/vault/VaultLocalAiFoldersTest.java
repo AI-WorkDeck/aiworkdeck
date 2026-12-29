@@ -26,6 +26,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /** Folders only AI on this computer may read (dev-board#3009): whatever happens to the list, it never opens a folder by itself. */
@@ -108,13 +109,15 @@ class VaultLocalAiFoldersTest {
     @Test
     void aDamagedListClosesTheWholeVaultUntilItIsWrittenAnew() throws Exception {
         folders.set("Matters", true);
-        for (String damaged : List.of("", "{", "{}", "[]", "{\"folders\":\"Matters\"}", "{\"folders\":[1]}", "{\"folders\":[\"\"]}")) {
+        for (String damaged : List.of("", "{", "{}", "[]", "{\"folders\":\"Matters\"}", "{\"folders\":[1]}", "{\"folders\":[\"\"]}",
+                "{\"folders\":[\"../Matters\"]}", "{\"folders\":[]} x", "{\"folders\":[],\"folders\":[]}", "{\"version\":2,\"folders\":[]}",
+                "{\"revision\":-1,\"folders\":[]}", "{\"revision\":\"9\",\"folders\":[]}", "{\"folders\":[],\"released\":\"Matters\"}", "{\"folders\":[],\"gone\":[3]}")) {
             write(damaged);
             assertTrue(folders.state().unreadable(), damaged);
             assertTrue(closed("Public/Guide.md"), damaged);
             assertEquals("local_ai_list_unreadable", assertThrows(VaultService.VaultException.class, () -> folders.set("Public", false)).code());
         }
-        assertFalse(folders.rewrite().unreadable());
+        assertFalse(folders.rewrite(true).unreadable());
         assertEquals(List.of("Matters"), folders.state().folders(), "from what this computer remembers");
         assertTrue(closed("Matters/Acme/Retainer.md"));
         assertFalse(closed("Public/Guide.md"));
@@ -151,6 +154,186 @@ class VaultLocalAiFoldersTest {
         assertTrue(closed("Renamed outside/Acme/Retainer.md"));
         assertTrue(closed("Public/Guide.md"));
         folders.set("Matters", false);
+        assertFalse(closed("Public/Guide.md"));
+    }
+
+    private void lose(String folder) throws Exception {
+        try (var all = Files.walk(root.resolve(folder))) {
+            for (Path p : all.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(p);
+        }
+    }
+
+    /** What a colleague's computer makes of the list it is sent: its own memory, the same files. */
+    private Map<String, String> colleague() {
+        return new HashMap<>(store);
+    }
+
+    private void on(Map<String, String> computer) {
+        store.keySet().removeIf(k -> k.equals(VaultLocalAiFolders.SEEN_KEY));
+        String seen = computer.get(VaultLocalAiFolders.SEEN_KEY);
+        if (seen != null) store.put(VaultLocalAiFolders.SEEN_KEY, seen);
+        restart();
+    }
+
+    @Test
+    void offTheListAndOffTheDiskItStaysClosedUntilTheLawyerSaysItIsGone() throws Exception {
+        folders.set("Matters", true);
+        String full = Files.readString(list());
+        // Renamed in the file manager, and an older list from sync no longer names it
+        Files.move(root.resolve("Matters"), root.resolve("Renamed outside"));
+        write("{\"folders\":[]}");
+        for (int look = 0; look < 3; look++) {
+            assertEquals(List.of("Matters"), folders.state().missing());
+            assertTrue(folders.state().unlisted().isEmpty());
+            assertTrue(closed("Renamed outside/Acme/Retainer.md"));
+            assertTrue(folders.current().covers("Renamed outside/Acme/Retainer.md"));
+            if (look == 0) Files.delete(list()); // the list is lost as well
+            restart();
+        }
+        Files.writeString(list(), full); // and comes back
+        restart();
+        assertTrue(closed("Renamed outside/Acme/Retainer.md"));
+
+        folders.set("Matters", false);
+        assertFalse(closed("Renamed outside/Acme/Retainer.md"));
+        restart();
+        assertFalse(closed("Renamed outside/Acme/Retainer.md"));
+        assertTrue(folders.state().missing().isEmpty());
+
+        vault.create("Matters", null, true); // it turns up after all
+        restart();
+        assertEquals(List.of("Matters"), folders.state().unlisted());
+        assertTrue(closed("Matters/x.md"));
+        assertFalse(closed("Public/Guide.md"));
+    }
+
+    @Test
+    void theShortCacheDoesNotForgetEither() throws Exception {
+        folders.set("Matters", true);
+        assertTrue(closed("Matters/Acme/Retainer.md"));
+        lose("Matters");
+        Files.delete(list());
+        Thread.sleep(2_100);
+        assertTrue(closed("Public/Guide.md"), "same run of the program, next look");
+        assertEquals(List.of("Matters"), folders.state().missing());
+    }
+
+    @Test
+    void whatTheLawyerDidReachesTheOtherComputersWithTheList() throws Exception {
+        folders.set("Matters/Acme", true);
+        folders.set("Public", true);
+        var other = colleague();
+        vault.rename("Matters", "Cases", true);
+        folders.set("Public", false);
+        var mine = colleague();
+
+        on(other); // moved and lifted on another computer: nothing to confirm here
+        assertEquals(List.of("Cases/Acme"), folders.state().folders());
+        assertTrue(folders.state().missing().isEmpty() && folders.state().unlisted().isEmpty(), folders.state().toString());
+        assertTrue(closed("Cases/Acme/Retainer.md"));
+        assertFalse(closed("Public/Guide.md"));
+
+        on(other); // the list arrives before the files: the old place is still closed
+        vault.create("Matters/Acme", null, true);
+        restart();
+        assertTrue(closed("Matters/Acme/Retainer.md"));
+
+        on(mine);
+        folders.set("Public", true);
+        folders.set("Public", false);
+        String lifted = Files.readString(list());
+        folders.set("Public", true);
+        write(lifted); // an older list comes back: what it lifted then no longer counts
+        assertEquals(List.of("Public"), folders.state().unlisted().stream().filter("Public"::equals).toList());
+        assertTrue(closed("Public/Guide.md"));
+    }
+
+    @Test
+    void aDeletedFolderThatComesBackIsAskedAbout() throws Exception {
+        folders.set("Matters", true);
+        vault.delete("Matters");
+        restart();
+        assertFalse(closed("Public/Guide.md"));
+        store.remove(VaultLocalAiFolders.SEEN_KEY); // even on a computer that never saw it
+        vault.create("Matters/Acme", null, true);
+        restart();
+        assertEquals(List.of("Matters"), folders.state().unlisted());
+        assertTrue(closed("Matters/Acme/x.md"));
+    }
+
+    @Test
+    void aMissingFolderIsNotTakenAlongWhenItsParentIsMoved() throws Exception {
+        folders.set("Matters/Acme", true);
+        Files.move(root.resolve("Matters/Acme"), root.resolve("Matters/Elsewhere"));
+        restart();
+        vault.rename("Matters", "Cases", true);
+        restart();
+        assertEquals(List.of("Matters/Acme"), folders.state().missing());
+        assertTrue(closed("Cases/Elsewhere/Retainer.md"));
+    }
+
+    @Test
+    void aDamagedMemoryIsNotAnEmptyOne() throws Exception {
+        for (String damaged : List.of(" ", "x", "[]", "{\"a\":1}", "{\"/v\":{\"folders\":{}}}", "{\"/v\":{\"revision\":1,\"folders\":{\"M\":true}}}",
+                "{\"/v\":{\"revision\":1,\"folders\":{\"M\":\"MAYBE\"}}}", "{} {}")) {
+            store.put(VaultLocalAiFolders.SEEN_KEY, damaged);
+            restart();
+            assertTrue(folders.state().unreadable(), damaged);
+            assertFalse(folders.state().listDamaged(), damaged);
+            assertTrue(closed("Public/Guide.md"), damaged);
+            assertTrue(folders.current().all(), damaged);
+            assertTrue(folders.concerns(1L) && folders.overlaps(1L), damaged);
+        }
+        assertFalse(folders.rewrite(false).unreadable(), "this computer's own memory: no administrator needed");
+        assertFalse(closed("Public/Guide.md"));
+        Files.writeString(list(), "x");
+        restart();
+        assertEquals("forbidden", assertThrows(VaultService.VaultException.class, () -> folders.rewrite(false)).code());
+    }
+
+    @Test
+    void aCheckThatFailsCountsAsClosed() throws Exception {
+        ProjectFile row = folder(1L, null, "a.md");
+        row.setFilePath("projects/5/a.md");
+        when(storage.projectRoot(5L)).thenReturn(Files.createDirectories(tmp.resolve("case")));
+        when(storage.resolve("projects/5/a.md")).thenReturn(tmp.resolve("case/a.md"));
+        assertFalse(folders.covers(row) || folders.concerns(5L) || folders.overlaps(5L));
+
+        when(storage.resolve("projects/5/a.md")).thenThrow(new IllegalStateException("synthetic"));
+        assertTrue(folders.covers(row));
+        when(storage.hasLocalRootForVersionLock(5L)).thenThrow(new IllegalStateException("database away"));
+        assertTrue(folders.covers(row) && folders.concerns(5L) && folders.overlaps(5L));
+
+        // A row without any place on this computer is not a failed check, unless something is listed
+        doThrow(new com.checkba.storage.StorageException("no such project")).when(storage).hasLocalRootForVersionLock(5L);
+        assertFalse(folders.covers(row) || folders.concerns(5L) || folders.overlaps(5L));
+        folders.set("Matters", true);
+        assertTrue(folders.covers(row) && folders.concerns(5L) && folders.overlaps(5L));
+        folders.set("Matters", false);
+
+        // The settings cannot be read or written
+        when(settings.get(eq(VaultLocalAiFolders.SEEN_KEY), any())).thenThrow(new IllegalStateException("database away"));
+        restart();
+        assertTrue(closed("Public/Guide.md") && folders.current().all() && folders.state().unreadable());
+    }
+
+    @Test
+    void aVaultThatCannotBeLookedAtIsClosed() throws Exception {
+        VaultService broken = mock(VaultService.class);
+        when(broken.rootIfPresent()).thenThrow(new java.io.IOException("disk away"));
+        var other = new VaultLocalAiFolders(broken, settings, storage, true);
+        assertTrue(other.current().all());
+        assertTrue(other.state().unreadable());
+        reset(broken);
+        when(broken.rootIfPresent()).thenReturn(null);
+        assertTrue(other.current().isEmpty(), "no vault at all is an answer");
+    }
+
+    @Test
+    void failingToRememberDoesNotOpenAnything() throws Exception {
+        write("{\"folders\":[\"Matters\"]}");
+        doThrow(new IllegalStateException("database away")).when(settings).set(anyString(), anyString());
+        assertTrue(closed("Matters/Acme/Retainer.md"));
         assertFalse(closed("Public/Guide.md"));
     }
 

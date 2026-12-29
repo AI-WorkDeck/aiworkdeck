@@ -84,7 +84,19 @@ class VaultLocalAiEgressTest {
     private static String previousHome;
     private static HttpServer ai;
     private static final List<String> received = new CopyOnWriteArrayList<>();
+    /** The part of it that came to the address that stands for a cloud service. */
+    private static final List<String> toCloud = new CopyOnWriteArrayList<>();
     private static final ObjectMapper JSON = new ObjectMapper();
+    /** A subtask has no script of its own: a question with this word asks for a search of the vault. */
+    private static final String SUBTASK = "ZQSUBTASKQZ";
+    private static final String CATALOGUE = "{\"data\":[" + String.join(",", java.util.stream.Stream.of("deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-flash", "qwen/qwen3.7-flash",
+            "moonshotai/kimi-k3", "z-ai/glm-5.3").map(id -> "{\"id\":\"" + id + "\",\"context_length\":200000,\"architecture\":{\"input_modalities\":[\"text\"],"
+            + "\"output_modalities\":[\"text\"]},\"supported_parameters\":[\"tools\"],\"pricing\":{\"prompt\":\"0.000001\",\"completion\":\"0.000002\"}}").toList()) + "]}";
+    /** What goes wrong with the next streamed answer: "gone" and "long" refuse it for good, "busy" once. */
+    private static volatile String fault = "";
+    private static volatile String goneModel = "";
+    /** Runs once, when the service on this computer has the next streamed question in hand and has not answered yet. */
+    private static volatile Runnable meanwhile;
 
     @DynamicPropertySource
     static void storage(DynamicPropertyRegistry registry) {
@@ -143,18 +155,33 @@ class VaultLocalAiEgressTest {
     private static void answer(HttpExchange exchange) throws IOException {
         String raw = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         received.add(raw);
+        if (String.valueOf(exchange.getRequestHeaders().getFirst("Host")).startsWith("0.0.0.0")) toCloud.add(raw);
         String path = exchange.getRequestURI().getPath();
         if (!path.endsWith("/chat/completions")) {
-            boolean tags = path.equals("/api/tags");
+            boolean tags = path.equals("/api/tags"), catalogue = path.endsWith("/models");
             byte[] reply = (tags ? "{\"models\":[{\"name\":\"test-main:latest\"},{\"name\":\"test-aux:latest\"},"
-                    + "{\"name\":\"test-remote:latest\",\"remote_model\":\"big\",\"remote_host\":\"https://ollama.com:443\"}]}" : "{}").getBytes(StandardCharsets.UTF_8);
+                    + "{\"name\":\"test-remote:latest\",\"remote_model\":\"big\",\"remote_host\":\"https://ollama.com:443\"}]}" : catalogue ? CATALOGUE : "{}").getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(tags ? 200 : 404, reply.length);
+            exchange.sendResponseHeaders(tags || catalogue ? 200 : 404, reply.length);
             exchange.getResponseBody().write(reply);
             exchange.close();
             return;
         }
         JsonNode body = raw.startsWith("{") ? JSON.readTree(raw) : JSON.createObjectNode();
+        if (body.path("stream").asBoolean()) {
+            Runnable now = meanwhile;
+            if (now != null && exchange.getRequestHeaders().getFirst("Host").startsWith("127.0.0.1")) {
+                meanwhile = null;
+                now.run();
+            }
+            String model = body.path("model").asText(), wrong = fault;
+            if (wrong.equals("gone") && goneModel.isEmpty()) goneModel = model;
+            if (!wrong.isEmpty() && (!wrong.equals("gone") || goneModel.equals(model))) {
+                if (!wrong.equals("gone")) fault = "";
+                refuse(exchange, wrong);
+                return;
+            }
+        }
         JsonNode messages = body.path("messages");
         Map<String, Object> call = null;
         String lastUser = "";
@@ -170,6 +197,10 @@ class VaultLocalAiEgressTest {
         if (!answered && body.has("tools") && script.find()) {
             call = Map.of("index", 0, "id", "call1", "type", "function",
                     "function", Map.of("name", script.group(1), "arguments", script.group(2)));
+        }
+        if (call == null && !answered && body.has("tools") && lastUser.contains(SUBTASK) && !lastUser.contains("TOOL:")) {
+            call = Map.of("index", 0, "id", "call1", "type", "function",
+                    "function", Map.of("name", "vault_search", "arguments", "{\"query\":\"indemnity cap\"}"));
         }
         // An answer written after reading the notes carries its own marker, so what a conversation takes along is visible
         String said = raw.contains(TEXT) || raw.contains(ANSWER) ? "The cap is agreed " + ANSWER : "fine";
@@ -192,6 +223,17 @@ class VaultLocalAiEgressTest {
                     "usage", Map.of("prompt_tokens", 1, "completion_tokens", 1, "total_tokens", 2)));
         }
         exchange.sendResponseHeaders(200, out.length);
+        exchange.getResponseBody().write(out);
+        exchange.close();
+    }
+
+    private static void refuse(HttpExchange exchange, String why) throws IOException {
+        int status = why.equals("gone") ? 404 : why.equals("long") ? 400 : 503;
+        String message = why.equals("gone") ? "No endpoints found for this model"
+                : why.equals("long") ? "This model's maximum context length is 1000 tokens" : "Service unavailable";
+        byte[] out = JSON.writeValueAsBytes(Map.of("error", Map.of("message", message, "code", status)));
+        exchange.getResponseHeaders().add("Content-Type", "application/json");
+        exchange.sendResponseHeaders(status, out.length);
         exchange.getResponseBody().write(out);
         exchange.close();
     }
@@ -249,12 +291,17 @@ class VaultLocalAiEgressTest {
 
     /** The marker words the service received while {@code step} ran, and how many requests came. */
     private Set<String> sent(String route, Map<String, Set<String>> table, Step step) throws Exception {
+        return sent(route, table, received, step);
+    }
+
+    private Set<String> sent(String route, Map<String, Set<String>> table, List<String> seen, Step step) throws Exception {
         received.clear();
+        toCloud.clear();
         step.run();
         quiet();
         Set<String> found = new TreeSet<>();
-        for (String request : received.stream().map(VaultLocalAiEgressTest::withoutQuestion).toList()) for (String marker : List.of(TEXT, FILE, FOLDER, WORD, OPEN, ANSWER)) if (request.contains(marker)) found.add(marker);
-        System.out.println("EGRESS " + route + " | requests=" + received.size() + " | " + found);
+        for (String request : seen.stream().map(VaultLocalAiEgressTest::withoutQuestion).toList()) for (String marker : List.of(TEXT, FILE, FOLDER, WORD, OPEN, ANSWER)) if (request.contains(marker)) found.add(marker);
+        System.out.println("EGRESS " + route + " | requests=" + seen.size() + " | " + found);
         assertFalse(table.containsKey(route), route);
         table.put(route, found);
         return found;
@@ -281,6 +328,7 @@ class VaultLocalAiEgressTest {
         String address = "http://0.0.0.0:" + ai.getAddress().getPort();
         Mockito.doReturn(new PlatformAiKeyService.Resolved("synthetic", "f", null, "openrouter", address, null)).when(platform).connection();
         Mockito.doReturn("synthetic").when(platform).apiKey();
+        Mockito.doReturn(false).when(platform).isBailian(); // the domestic channel never changes the model
         Mockito.doReturn(address).when(platform).baseUrl(Mockito.any());
         Mockito.doReturn(false).when(platform).usesMachineKey(Mockito.any());
         Mockito.doAnswer(call -> { // what a published client assistant uploads, without a website
@@ -313,6 +361,7 @@ class VaultLocalAiEgressTest {
                 .map(e -> () -> assertTrue(e.getValue().stream().anyMatch(SECRET::contains), "open: " + e.getKey() + " sent nothing")));
         assertTrue(closed.get("chat: excerpts and list added to a question").contains(OPEN), "other notes are still used");
         assertTrue(closed.get("vault page: ask").contains(OPEN), "other notes are still used");
+        assertTrue(closed.get("chat: backup model after a refusal").contains(OPEN), "the backup model was asked");
         assertEquals(Set.of(), outside, "nothing here may leave this computer");
     }
 
@@ -332,13 +381,69 @@ class VaultLocalAiEgressTest {
         System.out.println("  fork: " + copy);
         String copied = copy.findPath("conversationId").asText();
         assertFalse(copied.isEmpty());
+        accountChangesMeanwhile(closed, matter);
         sent("copy of the conversation: goes on in the cloud", closed, () -> ask(matter, copied, "Hello again.", Map.of()));
+    }
+
+    /**
+     * The question starts with an AI on this computer and the lawyer changes to a cloud account before the answer is
+     * there: the retry after a failure, the title, the summary kept of a long chat and the next step must not follow.
+     */
+    private void accountChangesMeanwhile(Map<String, Set<String>> table, long matter) throws Exception {
+        String busy = fresh(), refused = fresh(), many = fresh();
+        use("127.0.0.1");
+        sent("account changed meanwhile: retry after a failure", table, toCloud, () -> {
+            fault = "busy";
+            meanwhile = () -> use("0.0.0.0");
+            ask(matter, busy, "What is the indemnity cap?", Map.of());
+        });
+        use("127.0.0.1");
+        sent("account changed meanwhile: refused, then asked again", table, toCloud, () -> {
+            fault = "gone";
+            goneModel = "";
+            meanwhile = () -> use("0.0.0.0");
+            ask(matter, refused, "What is the indemnity cap?", Map.of());
+            fault = "";
+            ask(matter, refused, "What is the indemnity cap?", Map.of());
+        });
+        use("127.0.0.1");
+        for (int i = 0; i < 8; i++) ask(matter, many, "What is the indemnity cap? Part " + i, Map.of());
+        sent("account changed meanwhile: summary of a long chat", table, toCloud, () -> {
+            meanwhile = () -> use("0.0.0.0");
+            ask(matter, many, "What is the indemnity cap, in short?", Map.of());
+            api(HttpMethod.POST, "/api/ai/suggestions", Map.of("conversationId", many, "modelId", "test-main"));
+        });
+        assertEquals(null, meanwhile, "the account was changed while the answer was under way");
+        use("0.0.0.0");
     }
 
     private void walk(String run, Map<String, Set<String>> cloud, long matter, Path matterDir) throws Exception {
         sent("chat: excerpts and list added to a question", cloud, () -> ask(matter, fresh(), "What is the indemnity cap?", Map.of()));
         sent("chat: vault_search", cloud, () -> ask(matter, fresh(), tool("vault_search", Map.of("query", "indemnity cap")), Map.of()));
         sent("chat: vault_read", cloud, () -> ask(matter, fresh(), tool("vault_read", Map.of("path", NOTE)), Map.of()));
+        sent("chat: subtask", cloud, () -> ask(matter, fresh(), tool("dispatch_subtask",
+                Map.of("task_description", "Find the indemnity cap " + SUBTASK, "tool_scope", "vault_search")), Map.of()));
+        assertTrue(received.stream().anyMatch(q -> q.contains(SUBTASK) && !q.contains("TOOL:")), "the subtask ran");
+        String many = fresh();
+        for (int i = 0; i < 7; i++) ask(matter, many, "What is the indemnity cap? Part " + i + " " + "A long passage. ".repeat(200), Map.of());
+        sent("chat: shortened after the model finds it too long", cloud, () -> {
+            fault = "long";
+            ask(matter, many, "What is the indemnity cap, in short?", Map.of());
+        });
+        List<Integer> sizes = received.stream().filter(q -> q.contains("\"stream\":true") || q.contains("\"stream\" : true")).map(String::length).toList();
+        assertTrue(sizes.size() >= 2 && sizes.get(1) < sizes.get(0), "sent again, shorter: " + sizes);
+        sent("chat: summary kept of a long chat", cloud, () -> ask(matter, many, "What is the indemnity cap, once more?", Map.of()));
+        selection.setActive(null); // the backup models belong to the official account
+        sent("chat: backup model after a refusal", cloud, () -> {
+            fault = "gone";
+            goneModel = "";
+            ask(matter, fresh(), "What is the indemnity cap?", Map.of());
+            fault = "";
+        });
+        List<String> asked = received.stream().filter(q -> q.contains("\"stream\":true") || q.contains("\"stream\" : true")).map(q -> q.replaceAll("(?s).*?\"model\"\\s*:\\s*\"([^\"]+)\".*", "$1")).distinct().toList();
+        System.out.println("  models asked: " + asked);
+        assertTrue(asked.size() >= 2, "the backup model was asked: " + asked);
+        use("0.0.0.0");
         sent("vault page: ask", cloud, () -> System.out.println("  " + api(HttpMethod.POST, "/api/vault/ask", Map.of("question", "What is the indemnity cap?"))));
 
         // A Word file of the vault opened on its own, then used in the chat
@@ -408,6 +513,7 @@ class VaultLocalAiEgressTest {
 
         // Asked on this computer first, then the same conversation goes on with the cloud
         if (run.equals("closed")) return;
+        accountChangesMeanwhile(cloud, matter);
         String moved = fresh();
         use("127.0.0.1");
         sent("same conversation: first on this computer", new LinkedHashMap<>(), () -> ask(matter, moved, "What is the indemnity cap?", Map.of()));

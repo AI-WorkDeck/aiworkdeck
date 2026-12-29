@@ -259,4 +259,29 @@ class SessionTitleSuggesterTest {
         }
         assertTrue(prompts.isEmpty());
     }
+
+    /** dev-board#3009: the folder is closed while its changes are being read. */
+    @Test
+    void nothingIsSentWhenAFolderIsClosedDuringTheRead() throws Exception {
+        long pid = 34L;
+        Files.createDirectories(project(pid));
+        Files.writeString(project(pid).resolve("笔记.md"), "一");
+        svc.enableVersionRecording(pid, "陆知微", "lawyer@example.test");
+        Files.writeString(project(pid).resolve("笔记.md"), "SYNTHETIC-NOTE-3009");
+        SessionTitleSuggester s = suggester();
+        assertTrue(s.digest(pid).contains("SYNTHETIC-NOTE-3009"), "it would have been sent");
+        var closed = new java.util.concurrent.atomic.AtomicBoolean();
+        var racing = spy(s);
+        doAnswer(i -> { Object read = i.callRealMethod(); closed.set(true); return read; }).when(racing).digest(pid);
+        var places = mock(com.checkba.service.ProjectFileAccessService.LocalAiPlaces.class);
+        when(places.overlaps(pid)).thenAnswer(i -> closed.get());
+        com.checkba.service.ProjectFileAccessService.setLocalAiPlaces(places);
+        try {
+            assertThrows(VersionException.class, () -> racing.suggest(pid, 1L));
+        } finally {
+            com.checkba.service.ProjectFileAccessService.clearLocalAiPlaces(places);
+        }
+        assertTrue(closed.get());
+        assertTrue(prompts.isEmpty());
+    }
 }

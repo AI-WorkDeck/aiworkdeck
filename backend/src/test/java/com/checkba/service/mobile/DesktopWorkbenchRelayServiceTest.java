@@ -383,4 +383,41 @@ class DesktopWorkbenchRelayServiceTest {
         call("WB_CONVERSATIONS", Map.of("projectId", id));
         assertEquals(before, rows.count());
     }
+
+    /** dev-board#3009: a folder closed to cloud AI, or a chat that read one, while the remote page is being read. */
+    @Test
+    void whatIsClosedDuringTheReadIsNotSent(@TempDir Path dir) {
+        Project p = mine("Closing");
+        p.setLocalRoot(dir.toString());
+        p = projects.saveAndFlush(p);
+        say(p, me, "closing", "USER", "hello", BASE);
+        Object id = p.getId();
+        java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean marked = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.atomic.AtomicBoolean> flips = new java.util.concurrent.atomic.AtomicReference<>(closed);
+        ProjectAiMessageService racing = mock(ProjectAiMessageService.class, org.mockito.AdditionalAnswers.delegatesTo(messageService));
+        org.mockito.Mockito.doAnswer(i -> marked.get()).when(racing).localOnly("closing");
+        org.mockito.Mockito.doAnswer(i -> { flips.get().set(true); return messageService.listByConversationIdPage(i.getArgument(0), i.getArgument(1), i.getArgument(2)); }).when(racing)
+                .listByConversationIdPage(org.mockito.ArgumentMatchers.eq("closing"), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyInt());
+        org.mockito.Mockito.doAnswer(i -> { flips.get().set(true); return messageService.listConversations(i.getArgument(0), i.getArgument(1)); }).when(racing)
+                .listConversations(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        service = new DesktopWorkbenchRelayService(identity, projectService, memberService, files, remotes, racing, orchestrator, inbox, vault);
+        ProjectFileAccessService.LocalAiPlaces before = (ProjectFileAccessService.LocalAiPlaces)
+                ReflectionTestUtils.getField(ProjectFileAccessService.class, "localAiPlaces");
+        ProjectFileAccessService.LocalAiPlaces places = mock(ProjectFileAccessService.LocalAiPlaces.class);
+        when(places.overlaps(p.getId())).thenAnswer(i -> closed.get());
+        ProjectFileAccessService.setLocalAiPlaces(places);
+        try {
+            refused("CONTENT_WITHHELD", "WB_HISTORY", Map.of("projectId", id, "conversationId", "closing"));
+            closed.set(false);
+            refused("CONTENT_WITHHELD", "WB_CONVERSATIONS", Map.of("projectId", id));
+            closed.set(false);
+            flips.set(marked);
+            refused("CONVERSATION_GONE", "WB_HISTORY", Map.of("projectId", id, "conversationId", "closing"));
+            marked.set(false);
+            assertTrue(list(call("WB_CONVERSATIONS", Map.of("projectId", id)), "conversations").isEmpty());
+        } finally {
+            ProjectFileAccessService.setLocalAiPlaces(before);
+        }
+    }
 }

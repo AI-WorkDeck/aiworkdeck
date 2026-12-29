@@ -839,7 +839,7 @@ public class VaultService {
             w.watchAsync(watchExecutor);
         } catch (Exception e) {
             // 监听起不来只降级：外部改动在重新打开 vault 时全量重扫可见
-            log.warn("vault: watcher unavailable for {}: {}", LogSafe.chars(r), e.toString());
+            log.warn("vault: watcher unavailable for {}: {}", LogSafe.chars(r), LogSafe.why(e));
             watcher = null;
         }
     }
@@ -881,7 +881,7 @@ public class VaultService {
                 try {
                     rebuildIndex();
                 } catch (IOException e) {
-                    log.warn("vault: rebuild failed: {}", e.toString());
+                    log.warn("vault: rebuild failed: {}", LogSafe.why(e));
                 }
                 changed = List.of();
             } else {

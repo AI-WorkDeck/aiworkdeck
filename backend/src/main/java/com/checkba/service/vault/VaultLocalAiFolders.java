@@ -9,6 +9,9 @@ import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.SystemSettingService;
 import com.checkba.storage.ProjectStorageResolver;
 import com.checkba.util.LogSafe;
+import com.checkba.storage.StorageException;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
@@ -18,10 +21,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -39,9 +46,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * Vault folders whose notes only an AI running on this computer may read (dev-board#3009).
  *
  * <p>The list is an ordinary file at the vault root, so a team vault carries it to every colleague. A synced file can be
- * lost, damaged or shortened, so each computer also remembers the folders it has seen on the list: one that disappears
- * from the list while the folder is still there stays closed until the lawyer confirms. When it cannot be told which
- * folders are meant, the whole vault counts as listed.
+ * lost, damaged or shortened, so each computer also remembers the folders it has seen on the list. One leaves that memory
+ * only by something a lawyer did in the program, which the list records for the other computers: a move, a deletion, or
+ * lifting the setting. Without such a record it stays closed, and if the folder is nowhere to be found, so does the whole
+ * vault, until the lawyer confirms. A check that fails counts as closed, never as "nothing listed".
  *
  * <p>Never call the vault while holding this object's lock: the vault calls {@link #moving} under its own.
  */
@@ -59,11 +67,15 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
     private static final long FRESH_NANOS = 2_000_000_000L;
     private static final long ABOVE_NANOS = 30_000_000_000L;
     private static final int ABOVE_MAX = 5_000;
+    /** Older records are dropped; a computer that missed one keeps the folder closed and asks. */
+    private static final int RECORDS_MAX = 200;
+    private static final long REVISION_MAX = 1_000_000_000L;
 
     /** What is closed to cloud AI in one vault. Equal for as long as nothing changes, so caches can compare it. */
     public record Folders(boolean all, Set<String> keys) {
 
         public static final Folders NONE = new Folders(false, Set.of());
+        static final Folders ALL = new Folders(true, Set.of());
 
         /** @param rel path inside the vault, a folder or a file */
         public boolean covers(String rel) {
@@ -86,13 +98,37 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
      *
      * @param folders    on the list
      * @param unlisted   no longer on the list, but the folder is still here: closed until confirmed
-     * @param missing    on the list and seen here before, now gone: the whole vault is closed until confirmed
-     * @param unreadable the list itself cannot be read: the whole vault is closed until it is written anew
+     * @param missing    seen here before, now nowhere to be found, on the list or not: the whole vault is closed until confirmed
+     * @param unreadable the list, or what this computer remembers, cannot be read: the whole vault is closed until written anew
+     * @param listDamaged it is the list, which is the team's, and not only this computer's memory
      */
-    public record State(List<String> folders, List<String> unlisted, List<String> missing, boolean unreadable) {}
+    public record State(List<String> folders, List<String> unlisted, List<String> missing, boolean unreadable, boolean listDamaged) {}
 
-    /** ever: this computer has had a folder on the list here, so the trash may hold notes from one. */
+    /** ever: a folder has been on the list here, so the trash may hold notes from one. */
     private record Vault(State state, Folders folders, boolean ever, long at) {}
+
+    /** How this computer knows a folder: it has lain here, it was only on the list so far, or it was moved away or deleted. */
+    private enum Known { HERE, LISTED, GONE }
+
+    /** revision: the highest one seen, so that an older list coming back cannot lift anything. */
+    private record Memory(long revision, Map<String, Known> folders) {}
+
+    /**
+     * What the list files say together.
+     *
+     * @param folders  by key
+     * @param released the lawyer lifted the setting while the folder was here
+     * @param gone     moved or deleted in the program, or confirmed as gone: should one lie here again, it is closed
+     * @param expired  records of an older list: they lift nothing
+     */
+    private record Listed(Map<String, String> folders, Map<String, String> released, Map<String, String> gone,
+                          Map<String, String> expired, long revision, boolean any) {}
+
+    private enum Place { HERE, ABSENT, UNKNOWN }
+
+    private static final class MemoryUnreadable extends RuntimeException {
+        MemoryUnreadable(Throwable cause) { super("remembered folders unreadable", cause); }
+    }
 
     private record Above(List<Path> roots, long at) {}
 
@@ -100,13 +136,14 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
     private final SystemSettingService settings;
     private final ProjectStorageResolver storage;
     private final boolean localMode;
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = new ObjectMapper()
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
 
     @Autowired(required = false)
     private ProjectFileRepository files;
 
     private final Map<Path, Vault> vaults = new ConcurrentHashMap<>();
-    private volatile Map<Path, Map<String, Boolean>> remembered;
+    private volatile Map<Path, Memory> remembered;
     private final Map<Path, Above> above = new ConcurrentHashMap<>();
 
     public VaultLocalAiFolders(VaultService vault, SystemSettingService settings, ProjectStorageResolver storage,
@@ -133,40 +170,91 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
 
     /** Of the open vault. */
     public Folders current() {
-        Path root = openRoot();
-        return root == null ? Folders.NONE : of(root).folders();
+        try {
+            Path root = openRoot();
+            return root == null ? Folders.NONE : of(root).folders();
+        } catch (IOException | RuntimeException failed) {
+            return failed("open vault", failed) ? Folders.ALL : Folders.NONE;
+        }
     }
 
     public State state() {
-        Path root = openRoot();
-        return root == null ? new State(List.of(), List.of(), List.of(), false) : of(root).state();
+        try {
+            Path root = openRoot();
+            return root == null ? new State(List.of(), List.of(), List.of(), false, false) : of(root).state();
+        } catch (IOException | RuntimeException failed) {
+            failed("state", failed);
+            return new State(List.of(), List.of(), List.of(), true, true);
+        }
+    }
+
+    /** Always true: nobody can tell, so it counts as closed. */
+    private static boolean failed(String what, Exception e) {
+        log.warn("Could not check for folders for AI on this computer only ({}); treated as closed", what, LogSafe.trace(e));
+        return true;
     }
 
     /** Whether a place on the disk is in a listed folder of any vault: the open one, one used before, or one nobody opened here. */
     @Override
     public boolean covers(Path path) {
-        if (path == null) return false;
-        Path real = ProjectFileAccessService.real(path);
-        Set<Path> roots = new LinkedHashSet<>(known().keySet());
-        Path open = openRoot();
-        if (open != null) roots.add(open);
-        roots.addAll(rootsAbove(real));
-        Path asGiven = path.toAbsolutePath().normalize();
-        for (Path root : roots) {
-            if (coveredIn(root, real) || !asGiven.equals(real) && coveredIn(root, asGiven)) return true;
+        if (path == null || !localMode) return false;
+        try {
+            Path real = realOf(path);
+            Path asGiven = path.toAbsolutePath().normalize();
+            for (Path root : roots(real)) {
+                if (coveredIn(root, real) || !asGiven.equals(real) && coveredIn(root, asGiven)) return true;
+            }
+            return false;
+        } catch (IOException | RuntimeException e) {
+            return failed("place", e);
         }
-        return false;
+    }
+
+    /** Every vault that may have a say about this place. */
+    private Set<Path> roots(Path real) {
+        Set<Path> roots = new LinkedHashSet<>(known().keySet());
+        try {
+            Path open = openRoot();
+            if (open != null) roots.add(open);
+        } catch (IOException | RuntimeException closedVault) {
+            // One with listed folders is remembered or has its list at its root, so the others below find it
+        }
+        roots.addAll(rootsAbove(real));
+        return roots;
+    }
+
+    /** Where it really lies. Nothing there is an answer; any other failure is not. */
+    private static Path realOf(Path path) throws IOException {
+        try {
+            return path.toRealPath();
+        } catch (NoSuchFileException absent) {
+            return path.toAbsolutePath().normalize();
+        }
     }
 
     @Override
     public boolean covers(ProjectFile file) {
+        if (!localMode) return false;
         String outside = file.getExternalPath();
         try {
             if (outside != null && !outside.isBlank()) return covers(Path.of(outside));
+            if (file.getProjectId() != null) storage.hasLocalRootForVersionLock(file.getProjectId()); // a failed lookup must not pass for "no folder of its own"
             if (file.getFilePath() != null && !file.getFilePath().isBlank()) return covers(storage.resolve(file.getFilePath()));
             return Boolean.TRUE.equals(file.getIsFolder()) && file.getName() != null && concerns(file.getProjectId()) && covers(folderPlace(file));
-        } catch (RuntimeException unresolved) {
-            return false; // nothing at that place on this computer
+        } catch (StorageException | InvalidPathException nowhere) {
+            // It has no place on this computer that could be read; a lookup that broke off is something else
+            return nowhere.getCause() != null ? failed("file", nowhere) : anywhere();
+        } catch (RuntimeException e) {
+            return failed("file", e);
+        }
+    }
+
+    /** Whether this computer knows of any listed folder. */
+    private boolean anywhere() {
+        try {
+            return !known().isEmpty() || !current().isEmpty();
+        } catch (RuntimeException e) {
+            return failed("memory", e);
         }
     }
 
@@ -187,32 +275,34 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
 
     @Override
     public boolean concerns(Long projectId) {
-        if (projectId == null) return false;
-        if (!known().isEmpty() || !current().isEmpty()) return true;
+        if (projectId == null || !localMode) return false;
+        if (anywhere()) return true;
         try {
-            return !rootsAbove(ProjectFileAccessService.real(storage.projectRoot(projectId)).resolve(FILE)).isEmpty();
-        } catch (RuntimeException unresolved) {
-            return false;
+            storage.hasLocalRootForVersionLock(projectId);
+            return !rootsAbove(realOf(storage.projectRoot(projectId)).resolve(FILE)).isEmpty();
+        } catch (StorageException | InvalidPathException nowhere) {
+            return false; // no such project, and no listed folder anywhere
+        } catch (IOException | RuntimeException e) {
+            return failed("project", e);
         }
     }
 
     @Override
     public boolean overlaps(Long projectId) {
-        if (projectId == null) return false;
+        if (projectId == null || !localMode) return false;
         try {
-            Path project = ProjectFileAccessService.real(storage.projectRoot(projectId));
-            Set<Path> roots = new LinkedHashSet<>(known().keySet());
-            Path open = openRoot();
-            if (open != null) roots.add(open);
-            roots.addAll(rootsAbove(project.resolve(FILE)));
-            for (Path root : roots) {
+            storage.hasLocalRootForVersionLock(projectId);
+            Path project = realOf(storage.projectRoot(projectId));
+            for (Path root : roots(project.resolve(FILE))) {
                 if (!root.startsWith(project) && !project.startsWith(root)) continue;
                 Vault v = of(root);
                 if (v.ever() || !v.folders().isEmpty()) return true;
             }
             return false;
-        } catch (RuntimeException unresolved) {
-            return false;
+        } catch (StorageException | InvalidPathException nowhere) {
+            return anywhere();
+        } catch (IOException | RuntimeException e) {
+            return failed("project", e);
         }
     }
 
@@ -228,13 +318,9 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
         return v.folders().covers(rel.toString().replace('\\', '/'));
     }
 
-    private Path openRoot() {
-        if (!localMode) return null;
-        try {
-            return vault.rootIfPresent();
-        } catch (IOException | RuntimeException unavailable) {
-            return null; // then no note can be read from it either
-        }
+    /** Null when there is no vault on this computer; a vault that cannot be looked at is a failure. */
+    private Path openRoot() throws IOException {
+        return localMode ? vault.rootIfPresent() : null;
     }
 
     /** Vaults that this place lies in, told by the list file at their root. */
@@ -245,11 +331,22 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
         if (hit != null && System.nanoTime() - hit.at() < ABOVE_NANOS) return hit.roots();
         List<Path> roots = new ArrayList<>();
         for (Path p = dir; p != null; p = p.getParent()) {
-            if (Files.exists(p.resolve(FILE), LinkOption.NOFOLLOW_LINKS)) roots.add(p);
+            if (mayHoldList(p)) roots.add(p);
         }
         if (above.size() >= ABOVE_MAX) above.clear();
         above.put(dir, new Above(List.copyOf(roots), System.nanoTime()));
         return roots;
+    }
+
+    private static boolean mayHoldList(Path dir) {
+        if (Files.notExists(dir.resolve(FILE), LinkOption.NOFOLLOW_LINKS)) return false;
+        if (Files.exists(dir.resolve(FILE), LinkOption.NOFOLLOW_LINKS)) return true;
+        try (DirectoryStream<Path> open = Files.newDirectoryStream(dir)) {
+            return true; // the folder can be read and still this cannot be told
+        } catch (IOException e) {
+            // A folder the system keeps from this program altogether, such as a parent of iCloud Drive, is no vault of it
+            return !(e instanceof AccessDeniedException) && !String.valueOf(e.getMessage()).contains("Operation not permitted");
+        }
     }
 
     private Vault of(Path root) {
@@ -263,63 +360,121 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
     }
 
     private Vault compute(Path root) {
-        Map<String, String> listed = readList(root);
-        Map<Path, Map<String, Boolean>> known = known();
-        Map<String, Boolean> before = known.get(root);
-        Map<String, Boolean> seen = before == null ? new TreeMap<>() : new TreeMap<>(before);
+        Map<Path, Memory> known;
+        try {
+            known = known();
+        } catch (MemoryUnreadable e) {
+            failed("memory", e);
+            return new Vault(new State(List.of(), List.of(), List.of(), true, readList(root, 0) == null), Folders.ALL, true, System.nanoTime());
+        }
+        Memory before = known.get(root);
+        Map<String, Known> seen = before == null ? new TreeMap<>() : new TreeMap<>(before.folders());
+        Listed listed = readList(root, before == null ? 0 : before.revision());
+        if (listed == null) {
+            return new Vault(new State(List.of(), List.of(), List.of(), true, true), Folders.ALL, true, System.nanoTime());
+        }
         Set<String> keys = new HashSet<>();
         List<String> folders = new ArrayList<>();
         List<String> unlisted = new ArrayList<>();
         List<String> missing = new ArrayList<>();
-        if (listed != null) {
-            for (Map.Entry<String, String> e : listed.entrySet()) {
-                boolean here = isFolder(root, e.getValue());
-                boolean seenBefore = seen.entrySet().stream().anyMatch(s -> s.getValue() && key(s.getKey()).equals(e.getKey()));
-                keys.add(e.getKey());
-                if (here || seenBefore) folders.add(e.getValue());
-                if (!here && seenBefore) missing.add(e.getValue());
-                seen.keySet().removeIf(s -> key(s).equals(e.getKey()));
-                seen.put(e.getValue(), here || seenBefore);
+        for (Map.Entry<String, String> e : listed.folders().entrySet()) {
+            boolean here = place(root, e.getValue()) == Place.HERE;
+            boolean seenBefore = seen.entrySet().stream().anyMatch(s -> s.getValue() == Known.HERE && key(s.getKey()).equals(e.getKey()));
+            keys.add(e.getKey());
+            if (here || seenBefore) folders.add(e.getValue());
+            if (!here && seenBefore) missing.add(e.getValue());
+            seen.keySet().removeIf(s -> key(s).equals(e.getKey()));
+            seen.put(e.getValue(), here || seenBefore ? Known.HERE : Known.LISTED);
+        }
+        Map<String, String> others = new LinkedHashMap<>(); // no longer on the list
+        seen.keySet().forEach(path -> others.putIfAbsent(key(path), path));
+        listed.gone().forEach(others::putIfAbsent);
+        listed.expired().forEach(others::putIfAbsent);
+        listed.folders().keySet().forEach(others::remove);
+        others.forEach((key, path) -> {
+            if (listed.released().containsKey(key)) {
+                seen.remove(path);
+            } else if (place(root, path) != Place.ABSENT) {
+                keys.add(key);
+                unlisted.add(path);
+                seen.put(path, Known.HERE);
+            } else if (listed.gone().containsKey(key) || seen.get(path) == Known.GONE) {
+                seen.put(path, Known.GONE);
+            } else if (seen.containsKey(path)) {
+                missing.add(path); // gone, and nobody here or on the list says how
             }
-            for (String path : List.copyOf(seen.keySet())) {
-                if (listed.containsKey(key(path))) continue;
-                if (isFolder(root, path)) {
-                    keys.add(key(path));
-                    unlisted.add(path);
-                } else {
-                    seen.remove(path); // off the list and gone: a colleague moved or deleted it
-                }
+        });
+        boolean ever = before != null || listed.any() || !seen.isEmpty();
+        Memory now = new Memory(Math.max(listed.revision(), before == null ? 0 : before.revision()), seen);
+        if (ever && !now.equals(before)) {
+            Map<Path, Memory> next = new LinkedHashMap<>(known);
+            next.put(root, now);
+            try {
+                remember(next);
+            } catch (RuntimeException e) {
+                failed("remember", e); // the result below holds; the next look tries again
             }
         }
-        boolean ever = before != null || !seen.isEmpty();
-        if (ever && !seen.equals(before)) {
-            known.put(root, seen);
-            remember(known);
-        }
-        boolean all = listed == null || !missing.isEmpty();
-        return new Vault(new State(List.copyOf(folders), List.copyOf(unlisted), List.copyOf(missing), listed == null),
-                all ? new Folders(true, Set.of()) : new Folders(false, Set.copyOf(keys)), ever || listed == null, System.nanoTime());
+        return new Vault(new State(List.copyOf(folders), List.copyOf(unlisted), List.copyOf(missing), false, false),
+                missing.isEmpty() ? new Folders(false, Set.copyOf(keys)) : Folders.ALL, ever, System.nanoTime());
     }
 
-    /** The listed folders by key; null when a list is there but cannot be read. A sync conflict leaves a second list: both count. */
-    private Map<String, String> readList(Path root) {
-        Map<String, String> found = new LinkedHashMap<>();
+    /**
+     * Null when a list is there but cannot be read, or is not one. A sync conflict leaves a second list: both count.
+     *
+     * @param seen the highest revision this computer knows
+     */
+    private Listed readList(Path root, long seen) {
+        Listed all = new Listed(new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(), 0, false);
         try {
             for (Path file : lists(root)) {
                 if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return null;
-                JsonNode folders = mapper.readTree(Files.readAllBytes(file)).path("folders");
-                if (!folders.isArray()) return null;
-                for (JsonNode folder : folders) {
-                    String path = folder.isTextual() ? clean(folder.asText()) : "";
-                    if (path.isEmpty()) return null;
-                    found.putIfAbsent(key(path), path);
+                JsonNode body = mapper.readTree(Files.readAllBytes(file));
+                JsonNode version = body.path("version"), revision = body.path("revision");
+                if (!body.isObject() || !body.path("folders").isArray()
+                        || !version.isMissingNode() && !(version.isInt() && version.asInt() == 1)
+                        || !revision.isMissingNode() && !isRevision(revision)) return null;
+                long at = revision.asLong(0);
+                Map<String, String> folders = paths(body.path("folders")), released = paths(body.path("released")), gone = paths(body.path("gone"));
+                if (folders == null || released == null || gone == null) return null;
+                folders.forEach(all.folders()::putIfAbsent);
+                if (at >= seen) {
+                    all.released().putAll(released);
+                    all.gone().putAll(gone);
+                } else {
+                    all.expired().putAll(gone);
                 }
+                all = new Listed(all.folders(), all.released(), all.gone(), all.expired(), Math.max(all.revision(), at), true);
             }
-            return found;
+            return all;
         } catch (IOException | RuntimeException unreadable) {
             log.warn("The list of folders for AI on this computer only cannot be read", LogSafe.trace(unreadable));
             return null;
         }
+    }
+
+    private static boolean isRevision(JsonNode n) {
+        return n.isIntegralNumber() && n.canConvertToLong() && n.asLong() >= 0 && n.asLong() <= REVISION_MAX;
+    }
+
+    /** By key; null when this is not a list of folders. */
+    private static Map<String, String> paths(JsonNode list) {
+        Map<String, String> found = new LinkedHashMap<>();
+        if (list.isMissingNode()) return found;
+        if (!list.isArray()) return null;
+        for (JsonNode folder : list) {
+            String path = folder.isTextual() ? clean(folder.asText()) : "";
+            if (!wellFormed(path)) return null;
+            found.putIfAbsent(key(path), path);
+        }
+        return found;
+    }
+
+    /** Could be a folder of a vault, by its spelling alone. */
+    private static boolean wellFormed(String path) {
+        if (path.isEmpty() || path.indexOf('\0') >= 0 || path.indexOf('\\') >= 0) return false;
+        for (String part : path.split("/", -1)) if (part.isEmpty() || part.startsWith(".")) return false;
+        return true;
     }
 
     private static List<Path> lists(Path root) throws IOException {
@@ -335,11 +490,14 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
         return name.startsWith(FILE_STEM) && name.endsWith(".json") || name.equals("." + FILE + ".icloud");
     }
 
-    private static boolean isFolder(Path root, String rel) {
+    private static Place place(Path root, String rel) {
         try {
-            return Files.isDirectory(VaultPaths.resolve(root, rel, false), LinkOption.NOFOLLOW_LINKS);
-        } catch (RuntimeException notInVault) {
-            return false;
+            return Files.readAttributes(VaultPaths.resolve(root, rel, false), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
+                    .isDirectory() ? Place.HERE : Place.UNKNOWN;
+        } catch (NoSuchFileException absent) {
+            return Place.ABSENT;
+        } catch (IOException | RuntimeException cannotTell) {
+            return Place.UNKNOWN;
         }
     }
 
@@ -349,50 +507,93 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
     public State set(String folder, boolean on) throws IOException {
         String path = clean(folder);
         Path root = vault.root();
-        if (path.isEmpty() || on && !isFolder(root, path)) throw new VaultService.VaultException("not_found", "no such folder");
+        if (path.isEmpty() || on && place(root, path) != Place.HERE) throw new VaultService.VaultException("not_found", "no such folder");
         if (on) refuseTeamMemory(path);
         synchronized (this) {
-            Map<String, String> listed = readList(root);
+            Listed listed = readList(root, revision(root));
             if (listed == null) throw new VaultService.VaultException("local_ai_list_unreadable", "list unreadable");
             if (on) {
-                listed.putIfAbsent(key(path), path);
+                listed.folders().putIfAbsent(key(path), path);
             } else {
-                listed.remove(key(path));
-                forget(root, path);
+                State now = of(root).state();
+                if (!listed.folders().containsKey(key(path)) && !now.unlisted().contains(path) && !now.missing().contains(path)) return now;
+                takeOff(listed, path, place(root, path) == Place.ABSENT);
             }
             writeList(root, listed);
             return of(root).state();
         }
     }
 
-    /** Writes the list anew from what this computer remembers, when the file itself cannot be read. */
-    public State rewrite() throws IOException {
+    /** @param gone the folder is not here, so what may turn up in its place later is asked about again */
+    private static void takeOff(Listed listed, String path, boolean gone) {
+        String key = key(path);
+        listed.folders().remove(key);
+        listed.released().remove(key);
+        listed.gone().remove(key);
+        (gone ? listed.gone() : listed.released()).put(key, path);
+    }
+
+    /**
+     * Writes anew what cannot be read: the list, from what this computer remembers, or this computer's memory, from the list.
+     *
+     * @param mayChangeList whether the caller may change the team's list; this computer's memory is always theirs
+     */
+    public State rewrite(boolean mayChangeList) throws IOException {
         Path root = vault.root();
         synchronized (this) {
-            if (readList(root) != null) return of(root).state();
-            Map<String, String> listed = new LinkedHashMap<>();
-            for (String path : known().getOrDefault(root, Map.of()).keySet()) listed.put(key(path), path);
-            writeList(root, listed);
+            Map<Path, Memory> known = null;
+            try {
+                known = known();
+            } catch (MemoryUnreadable e) {
+                failed("memory", e);
+            }
+            Memory memory = known == null ? null : known.get(root);
+            if (readList(root, 0) == null) {
+                if (!mayChangeList) throw new VaultService.VaultException("forbidden", "team list");
+                Listed anew = new Listed(new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(), 0, true);
+                if (memory != null) memory.folders().forEach((path, how) -> (how == Known.GONE ? anew.gone() : anew.folders()).put(key(path), path));
+                writeList(root, anew);
+            }
+            if (known == null) {
+                remember(Map.of());
+                vaults.clear();
+            }
             return of(root).state();
+        }
+    }
+
+    private long revision(Path root) {
+        try {
+            Memory memory = known().get(root);
+            return memory == null ? 0 : memory.revision();
+        } catch (MemoryUnreadable e) {
+            return 0;
         }
     }
 
     /**
      * The vault is about to move or delete something. The new place is closed before anything lies there; the returned
-     * step opens the old one and runs once the move is done.
+     * step takes the old one off the list and runs once the move is done.
      *
      * @param to null when it goes to the trash
      */
     Runnable moving(String from, String to) {
-        Path root = openRoot();
+        Path root;
+        try {
+            root = openRoot();
+        } catch (IOException | RuntimeException e) {
+            failed("move", e);
+            return () -> { };
+        }
         if (root == null) return () -> { };
         synchronized (this) {
-            Map<String, String> listed = readList(root);
+            Listed listed = readList(root, revision(root));
             if (listed == null) return () -> { };
-            of(root); // a folder that has just come onto the list is remembered first
+            State state = of(root).state(); // a folder that has just come onto the list is remembered first
+            Set<String> all = new LinkedHashSet<>(listed.folders().values());
+            all.addAll(state.unlisted());
+            all.removeAll(state.missing()); // not moved along: nobody knows where it is
             Map<String, String> moved = new LinkedHashMap<>();
-            Set<String> all = new LinkedHashSet<>(listed.values());
-            all.addAll(known().getOrDefault(root, Map.of()).keySet());
             String prefix = key(from);
             for (String path : all) {
                 if (key(path).equals(prefix) || key(path).startsWith(prefix + "/")) {
@@ -403,19 +604,18 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
             for (String target : moved.values()) {
                 if (target == null) continue;
                 refuseTeamMemory(target); // nothing has moved yet
-                listed.putIfAbsent(key(target), target);
+                listed.folders().putIfAbsent(key(target), target);
             }
             writeQuietly(root, listed);
             return () -> {
                 synchronized (this) {
-                    Map<String, String> now = readList(root);
+                    Listed now = readList(root, revision(root));
                     if (now == null) return;
                     moved.forEach((old, target) -> {
                         if (target != null && key(target).equals(key(old))) {
-                            now.put(key(old), target); // only the letter case changed
+                            now.folders().put(key(old), target); // only the letter case changed
                         } else {
-                            now.remove(key(old));
-                            forget(root, old);
+                            takeOff(now, old, true);
                         }
                     });
                     writeQuietly(root, now);
@@ -431,7 +631,7 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
         }
     }
 
-    private void writeQuietly(Path root, Map<String, String> listed) {
+    private void writeQuietly(Path root, Listed listed) {
         try {
             writeList(root, listed);
         } catch (IOException | RuntimeException e) {
@@ -440,62 +640,70 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
         }
     }
 
-    private void writeList(Path root, Map<String, String> listed) throws IOException {
+    private void writeList(Path root, Listed listed) throws IOException {
         List<Path> old = lists(root);
-        Path main = root.resolve(FILE);
-        if (!listed.isEmpty() || !old.isEmpty()) {
-            Map<String, Object> body = new LinkedHashMap<>();
-            body.put("version", 1);
-            body.put("folders", listed.values().stream().sorted().toList());
-            VaultService.atomicWrite(main, mapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(body));
-        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("version", 1);
+        body.put("revision", Math.min(REVISION_MAX, Math.max(listed.revision(), revision(root)) + 1));
+        body.put("folders", listed.folders().values().stream().sorted().toList());
+        Map<String, String> gone = new LinkedHashMap<>(listed.expired());
+        gone.keySet().removeAll(listed.released().keySet());
+        gone.putAll(listed.gone());
+        body.put("released", records(listed, listed.released()));
+        body.put("gone", records(listed, gone));
+        VaultService.atomicWrite(root.resolve(FILE), mapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(body));
         for (Path other : old) if (!other.getFileName().toString().equals(FILE)) Files.deleteIfExists(other); // merged into the main one
         vaults.clear();
         above.clear();
     }
 
+    private static List<String> records(Listed listed, Map<String, String> records) {
+        List<String> kept = records.entrySet().stream().filter(e -> !listed.folders().containsKey(e.getKey())).map(Map.Entry::getValue).toList();
+        return kept.subList(Math.max(0, kept.size() - RECORDS_MAX), kept.size());
+    }
+
     // ---------------------------------------------------------------- what this computer remembers
 
-    /** A copy, free to change; {@link #remember} makes the change last. */
-    private Map<Path, Map<String, Boolean>> known() {
-        Map<Path, Map<String, Boolean>> hit = remembered;
+    /** Not to be changed; {@link #remember} takes the next one. Fails rather than answer "nothing" when it cannot be read. */
+    private Map<Path, Memory> known() {
+        Map<Path, Memory> hit = remembered;
         if (hit == null) remembered = hit = load();
-        Map<Path, Map<String, Boolean>> copy = new LinkedHashMap<>();
-        hit.forEach((root, folders) -> copy.put(root, new TreeMap<>(folders)));
-        return copy;
+        return hit;
     }
 
-    private Map<Path, Map<String, Boolean>> load() {
-        Map<Path, Map<String, Boolean>> found = new LinkedHashMap<>();
-        String saved = localMode ? settings.get(SEEN_KEY, "") : "";
-        if (saved == null || saved.isBlank()) return found;
+    private Map<Path, Memory> load() {
+        if (!localMode) return Map.of();
         try {
-            mapper.readTree(saved).fields().forEachRemaining(root -> {
-                Map<String, Boolean> folders = new TreeMap<>();
-                root.getValue().fields().forEachRemaining(f -> folders.put(f.getKey(), f.getValue().asBoolean()));
-                found.put(Path.of(root.getKey()), folders);
-            });
-        } catch (IOException e) {
-            throw new IllegalStateException("remembered folders unreadable", e);
+            String saved = settings.get(SEEN_KEY, "");
+            if (saved == null || saved.isEmpty()) return Map.of();
+            JsonNode body = mapper.readTree(saved);
+            if (!body.isObject()) throw new IOException("not a memory");
+            Map<Path, Memory> found = new LinkedHashMap<>();
+            for (Map.Entry<String, JsonNode> root : body.properties()) {
+                JsonNode revision = root.getValue().path("revision"), folders = root.getValue().path("folders");
+                if (!isRevision(revision) || !folders.isObject()) throw new IOException("not a memory");
+                Map<String, Known> seen = new TreeMap<>();
+                for (Map.Entry<String, JsonNode> f : folders.properties()) {
+                    if (!wellFormed(f.getKey()) || !f.getValue().isTextual()) throw new IOException("not a memory");
+                    seen.put(f.getKey(), Known.valueOf(f.getValue().asText()));
+                }
+                found.put(Path.of(root.getKey()), new Memory(revision.asLong(), seen));
+            }
+            return found;
+        } catch (IOException | RuntimeException e) {
+            throw new MemoryUnreadable(e);
         }
-        return found;
     }
 
-    private void remember(Map<Path, Map<String, Boolean>> known) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        known.forEach((root, folders) -> body.put(root.toString(), folders));
+    private void remember(Map<Path, Memory> known) {
+        Map<String, Memory> body = new LinkedHashMap<>();
+        known.forEach((root, memory) -> body.put(root.toString(), memory));
         try {
             settings.set(SEEN_KEY, mapper.writeValueAsString(body));
-            remembered = known;
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    private void forget(Path root, String path) {
-        Map<Path, Map<String, Boolean>> known = known();
-        Map<String, Boolean> folders = known.get(root);
-        if (folders != null && folders.keySet().removeIf(p -> key(p).equals(key(path)))) remember(known);
+        remembered = known;
     }
 
     /** One spelling per folder: neither letter case nor the Unicode form may open a second way in. */

@@ -526,6 +526,7 @@ public class VaultController {
         out.put("unreadable", state.unreadable());
         out.put("team", team.team());
         out.put("canChange", mayChangeLocalAi(team));
+        out.put("canRewrite", !state.listDamaged() || mayChangeLocalAi(team)); // only this computer's memory: no one else's business
         return out;
     }
 
@@ -543,11 +544,13 @@ public class VaultController {
     public ResponseEntity<Map<String, Object>> setLocalAiFolder(@RequestHeader(value = "X-Session-Id", required = false) String sid,
                                                                 @RequestBody Map<String, Object> body) {
         return handle(sid, u -> {
-            if (!mayChangeLocalAi(review.team())) {
+            boolean may = mayChangeLocalAi(review.team());
+            boolean rewrite = Boolean.TRUE.equals(body.get("rewrite"));
+            if (!may && !(rewrite && !localAiFolders.state().listDamaged())) {
                 throw new VaultService.VaultException("forbidden",
                         LangText.of("只有团队管理员能更改这项设置", "Only a team administrator can change this setting"));
             }
-            if (Boolean.TRUE.equals(body.get("rewrite"))) return localAi(localAiFolders.rewrite());
+            if (rewrite) return localAi(localAiFolders.rewrite(may));
             if (!(body.get("on") instanceof Boolean on)) throw new VaultService.VaultException("invalid_request", "on");
             return localAi(localAiFolders.set(str(body, "folder"), on));
         });

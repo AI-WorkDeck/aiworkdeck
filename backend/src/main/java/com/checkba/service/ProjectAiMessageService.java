@@ -1140,7 +1140,7 @@ public class ProjectAiMessageService {
     }
 
     private void recordRollbackEvolutionSignalQuietly(String conversationId, Long targetId, Long userId) {
-        if (harnessEvolutionService == null || conversationId == null || targetId == null || localOnly(conversationId)) {
+        if (harnessEvolutionService == null || conversationId == null || targetId == null) {
             return;
         }
         try {
@@ -1169,6 +1169,7 @@ public class ProjectAiMessageService {
                     break;
                 }
             }
+            if (localOnly(conversationId)) return; // 读完再看（dev-board#3009）：这些话之后会交给别的模型
             harnessEvolutionService.recordRollbackSignal(
                     conversationId, userId, target.getProjectId(), rolledBackUser, rolledBackAssistant);
         } catch (Exception e) {

@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static com.checkba.service.mobile.RemoteAccessException.*;
@@ -75,10 +76,17 @@ class DesktopWorkbenchRelayService {
         JsonNode in = parse(body);
         return switch (action) {
             case "WB_PROJECTS" -> projects(userId);
-            case "WB_CONVERSATIONS" -> conversations(userId, readable(userId, in), text(in, "cursor"));
-            case "WB_HISTORY" -> history(userId, readable(userId, in), text(in, "conversationId"), text(in, "before"));
+            case "WB_CONVERSATIONS" -> stillOpen(readable(userId, in), p -> conversations(userId, p, text(in, "cursor")));
+            case "WB_HISTORY" -> stillOpen(readable(userId, in), p -> history(userId, p, text(in, "conversationId"), text(in, "before")));
             default -> throw new MobileAssistantRelayException(MobileAssistantRelayException.UNKNOWN_ACTION, null);
         };
+    }
+
+    /** 读的时候文件夹可能刚被设为「只用本机 AI」：读完再看一次，不行就不发。 */
+    private Map<String, Object> stillOpen(Project project, Function<Project, Map<String, Object>> read) {
+        Map<String, Object> out = read.apply(project);
+        if (contentWithheld(project)) throw new RemoteAccessException(CONTENT_WITHHELD);
+        return out;
     }
 
     private static JsonNode parse(String body) {

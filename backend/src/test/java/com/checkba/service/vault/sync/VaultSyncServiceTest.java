@@ -264,4 +264,46 @@ class VaultSyncServiceTest {
         assertEquals("off", sync.syncNow().state());
         assertTrue(server.livePaths().isEmpty());
     }
+
+    /**
+     * dev-board#3009: feedback sends the end of the backend log as it is, so no vault failure may write a note's name
+     * or folder there. Every failure below carries one in its message, as the file system's own errors do.
+     */
+    @Test
+    void feedbackCarriesNoNotePathsFromVaultFailures() throws Exception {
+        String mark = com.checkba.util.CapturedLogs.MARK;
+        String note = mark + "/" + com.checkba.util.CapturedLogs.ENGLISH + " v Acme.md";
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba.service.vault")) {
+            vault.create(note, "x", false);
+
+            sync.setApiForTest(mock(VaultSyncApi.class, i -> {
+                throw new java.io.UncheckedIOException(new java.nio.file.NoSuchFileException(vault.root().resolve(note).toString()));
+            }));
+            sync.runOnce(true);
+            sync.runOnce(true);
+
+            AccountService account = mock(AccountService.class);
+            when(account.fetchTeam()).thenThrow(new IllegalStateException("no answer about " + note));
+            ObjectProvider<AccountService> accounts = mock(ObjectProvider.class);
+            when(accounts.getIfAvailable()).thenReturn(account);
+            new com.checkba.service.vault.VaultReviewService(vault, accounts).team();
+
+            Files.writeString(vault.root().resolve("awd-local-ai-folders.json"), "{\"version\":1,\"folders\":[\"" + note + "\"],}");
+            var folders = new com.checkba.service.vault.VaultLocalAiFolders(vault, mock(SystemSettingService.class), null, true);
+            assertTrue(folders.state().unreadable());
+
+            // the folder named after the note disappears between two scans
+            Path gone = vault.root().resolve(note);
+            org.springframework.test.util.ReflectionTestUtils.setField(vault, "root", gone.resolveSibling("missing"));
+            org.springframework.test.util.ReflectionTestUtils.setField(vault, "pendingRebuild", true);
+            org.springframework.test.util.ReflectionTestUtils.invokeMethod(vault, "flushPending");
+
+            logs.assertClean("vault sync failed", "vault sync failed again", "team lookup failed", "rebuild failed", "cannot be read",
+                    "java.nio.file.NoSuchFileException");
+            Path log = Files.writeString(tmp.resolve("backend.log"), logs.text());
+            String sent = new com.checkba.service.feedback.FeedbackContextCollector("test", log.toString()).backendLogTail();
+            assertTrue(sent.contains("vault sync failed"), sent);
+            assertFalse(sent.contains(mark) || sent.contains(com.checkba.util.CapturedLogs.ENGLISH) || sent.contains(".md"), sent);
+        }
+    }
 }

@@ -219,7 +219,7 @@
     "2fb7504e58645a460fe9afa7c712114b8ac34f0affc9d8418296a32509b8347a  frontend/src/utils/ttsSystemReader.js",
     "57d698aa7ca81bdaea05c7cb166835b3c3c11b7857a4402b2730ab37096b8422  frontend/src/utils/ttsText.js",
     "6d7ac18b247a0665148683afb15a12a1409f0df5c803067c829de9973b5a2f45  frontend/src/utils/ttsWav.js",
-    "9ee4cbad853bc306ac14960242ee45298aff1502b2361b82258f1123d461bbf0  frontend/src/utils/userMessage.js",
+    "0f3934b9dc393c2cfbf2d40b5329720e7d7d03ffe627f58a4b09c31e20d5085e  frontend/src/utils/userMessage.js",
     "368824b7464f092dec46e71e5e704effd0135aa999191eab8817fc9499753eae  frontend/vite.business-plugins.config.js",
     "e0fb272850466140ee5974ee2532978496ff0047274d9d0ba6127e097e58a79a  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
@@ -237,11 +237,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
+    "d136b79126660998d90f77b92b8ad1d623d3ae40bbb59aef6bc441a7063843ad  official-plugins/voice/web/assets/index-B0Db-pbO.js",
     "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/voice/web/assets/index-B0ekNl3o.css",
-    "57b450d9e666f194f8a001912d3fc549798adb7e73b8c6505ec178a0212c4332  official-plugins/voice/web/assets/index-CP-qrQ2r.js",
-    "992beebbb8bcf15752d0d9c633eba94fd25820fbc9524ee79c014d30bec89575  official-plugins/voice/web/assets/pages-panel.BbgG5yQ3.js",
+    "ecd720cd5a75ef9aa3ee9fcc23a09b6ec4caafad53b14bcc15219e5e4f27fcae  official-plugins/voice/web/assets/pages-panel.DcVq2CqO.js",
     "04a512ff61a7ce02f46341f7182fbf89865b2033bd26777855502d603263a5db  official-plugins/voice/web/assets/panel-KVix6THv.css",
     "f018971312b7d872b368202f6fa190567df9aaf1bc2906317fb6e834037a46bd  official-plugins/voice/web/assets/uni.96623763.css",
-    "daaf6d1dc9151db6e7d2273d5dc922c0da36047f588ea589a14eac72a7013407  official-plugins/voice/web/index.html"
+    "618cfe9ea15bf11732a1ad479f3b8f83d966f49da981bb2439f34aac9840c293  official-plugins/voice/web/index.html"
   ]
 }

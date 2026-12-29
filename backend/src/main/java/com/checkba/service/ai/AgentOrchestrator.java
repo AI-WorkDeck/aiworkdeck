@@ -476,6 +476,16 @@ public class AgentOrchestrator {
 
     private static final class AttachmentsRequireTools extends RuntimeException {}
 
+    /** Whether this chat stays on this computer; asked again after its messages were read, since the mark is saved before what it covers. */
+    private boolean staysLocal(RunGuard guard) {
+        if (guard == null) return false;
+        if (!guard.localOnly && guard.conversationId != null && messageService.localOnly(guard.conversationId)) {
+            guard.localOnly = true;
+            guard.abandonDecision();
+        }
+        return guard.localOnly;
+    }
+
     /** The chat used notes set to local AI only and the model in use is not on this computer (dev-board#3009). */
     private void finishLocalOnly(RunGuard guard, String projectId, Long userId, StringBuilder executionLog) {
         finishWithError(guard, projectId, userId,
@@ -1838,7 +1848,7 @@ public class AgentOrchestrator {
         public boolean onThisComputer() { return localModelCheck != null && localModelCheck.isLocal(modelId); }
 
         @Override
-        public boolean localOnly() { return guard.localOnly; }
+        public boolean localOnly() { return staysLocal(guard); }
 
         @Override
         public boolean useLocalOnly() {
@@ -4859,9 +4869,7 @@ public class AgentOrchestrator {
             }
             String effectiveModelId = routeDecision.effectiveModelId();
             guard.requestedModelId = request.getModel();
-            guard.localOnly = messageService.localOnly(conversationId);
-            if (guard.localOnly) {
-                guard.abandonDecision();
+            if (staysLocal(guard)) {
                 if (localModelCheck == null || !localModelCheck.isLocal(effectiveModelId)) {
                     finishLocalOnly(guard, projectId, userId, null);
                     return;
@@ -6785,7 +6793,8 @@ public class AgentOrchestrator {
                     .toList();
         }
         // 不带工具（dev-board#3009）：工具的参数会把笔记里的内容带到别处
-        if (guard != null && guard.localOnly) registered = List.of();
+        // 每一次发给模型之前都重看标记：历史是起跑之后才读的，上一轮的收尾可能刚写进内容
+        if (staysLocal(guard)) registered = List.of();
         // list_tools 要列的是「本轮本来能用、只是没下发」的工具，所以记的是收窄之前的候选集。
         if (guard != null) {
             guard.roundCandidates = registered;
