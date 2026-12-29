@@ -712,6 +712,11 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
     }
 
     private static String clean(String path) {
-        return path == null ? "" : VaultPaths.nfc(path.trim()).replaceAll("^/+|/+$", "");
+        if (path == null) return "";
+        String text = VaultPaths.nfc(path.trim());
+        int from = 0, to = text.length();
+        while (from < to && text.charAt(from) == '/') from++;
+        while (to > from && text.charAt(to - 1) == '/') to--;
+        return text.substring(from, to);
     }
 }
