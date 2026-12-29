@@ -384,16 +384,17 @@ class DocInsightServiceTest {
     void lookupsStopWhenTheCaseIsDeletedMeanwhile() throws Exception {
         com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
         svc.setPresence(cases.presence);
-        when(qichacha.queryEciInfoJson(anyString())).thenAnswer(inv -> {
+        // 正文里正则扫得到的法规排在前面，先查的是它；企业排在后面，不该再查
+        when(mcp.callTool(anyString(), anyString(), anyMap())).thenAnswer(inv -> {
             deleteCase(cases);
-            return QCC_FULL;
+            return "[]";
         });
 
         svc.startParse(UID, PID, DOC);
         awaitIdle();
 
-        verify(qichacha, org.mockito.Mockito.times(1)).queryEciInfoJson(anyString());
-        verifyNoInteractions(mcp);
+        verify(mcp, org.mockito.Mockito.atLeastOnce()).callTool(anyString(), anyString(), anyMap());
+        verifyNoInteractions(qichacha);
         assertNothingLeft();
     }
 

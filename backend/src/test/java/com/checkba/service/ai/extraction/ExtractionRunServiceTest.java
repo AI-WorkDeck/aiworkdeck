@@ -1907,7 +1907,14 @@ class ExtractionRunServiceTest {
         java.util.concurrent.atomic.AtomicBoolean once = new java.util.concurrent.atomic.AtomicBoolean(true);
         Mockito.doAnswer(inv -> {
             if (once.getAndSet(false)) {
-                deleteCase(project);
+                // 这次写库拿着案卷行，删除要等它回滚完才进得来；在同一个事务里删会被一起回滚掉
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCompletion(int status) {
+                                java.util.concurrent.CompletableFuture.runAsync(() -> deleteCase(project)).join();
+                            }
+                        });
                 throw new IllegalStateException("合成的写库失败");
             }
             return cells.saveAll(inv.<List<ExtractionCell>>getArgument(0));
