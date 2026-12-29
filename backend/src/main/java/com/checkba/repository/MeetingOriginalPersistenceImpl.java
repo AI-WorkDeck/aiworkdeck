@@ -120,11 +120,17 @@ public class MeetingOriginalPersistenceImpl implements MeetingOriginalPersistenc
         return current;
     }
 
+    /**
+     * Whatever is on screen must have an original before it can be replaced. Text written while an older version was
+     * running (after a rollback) is not among the originals, so having some originals is not enough.
+     */
     private void preserve(MeetingRecording m) {
-        if (m.getTranscriptJson() == null) return;
-        Long count = em.createQuery("select count(o) from MeetingTranscriptOriginal o where o.meetingId=:id", Long.class)
-                .setParameter("id", m.getId()).getSingleResult();
-        if (count == 0) em.persist(MeetingTranscriptOriginal.capture(m, "legacy", m.getTranscriptJson(), true));
+        String text = m.getTranscriptJson();
+        if (text == null) return;
+        var originals = readOriginals(m.getId());
+        if (originals.stream().anyMatch(o -> text.equals(o.getTranscriptJson()))) return;
+        long legacy = originals.stream().filter(o -> o.getAttemptKey().startsWith("legacy")).count();
+        em.persist(MeetingTranscriptOriginal.capture(m, legacy == 0 ? "legacy" : "legacy:" + (legacy + 1), text, true));
     }
 
     @Override public void preserveLegacy(Long id) {

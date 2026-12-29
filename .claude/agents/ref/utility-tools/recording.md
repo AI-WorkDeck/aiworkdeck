@@ -158,7 +158,7 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
 
 ## 转写原稿留存（dev-board#484，PR A）
 
-`meeting_transcript_original` 保存不可修改的标准化原稿；历史标记为 `historical_standardized`，缺失的服务商、模型、音频摘要和生成时间留空，不从当前配置推断。`MeetingOriginalPersistence` 仓库片段统一按项目→录音锁顺序，在同一事务内先保存原稿再发布当前稿；重复任务不覆写。转写状态写入走 `saveExisting`，迟到回调不得重建已删除记录。不得恢复为裸 `save`。
+`meeting_transcript_original` 保存不可修改的标准化原稿；历史标记为 `historical_standardized`，缺失的服务商、模型、音频摘要和生成时间留空，不从当前配置推断。`MeetingOriginalPersistence` 仓库片段统一按项目→录音锁顺序，在同一事务内先保存原稿再发布当前稿；重复任务不覆写。屏上正文与已有原稿都不同时（退回旧版期间写入的），发布新稿前先另存一份 `legacy:<n>`，不丢旧字。转写状态写入走 `saveExisting`，迟到回调不得重建已删除记录。不得恢复为裸 `save`。
 
 `MeetingOriginalBackfill` 启动一分钟后按主键每批25条，每行独立提交；失败重试，不在启动迁移里做整表更新。`GET /api/meetings/{meetingId}/originals` 复用录音的源文件可见权限，只有查看，没有改字端点或新增界面。原稿只在当前部署数据库，不挂到 meeting DTO、不写项目文件树/版本树，因此文件云备份和团队文件同步不默认携带；主动导出转写文件仍按既有文件策略。
 

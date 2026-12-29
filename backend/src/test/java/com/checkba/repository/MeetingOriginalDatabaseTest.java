@@ -307,6 +307,20 @@ abstract class MeetingOriginalDatabaseTest {
         assertEquals(MeetingRecording.STATUS_TRANSCRIBED, meetings.findById(first.getId()).orElseThrow().getStatus());
     }
 
+    @Test void textWrittenByAnOlderVersionIsPreservedBeforeItIsReplaced() {
+        var m = begin(recording(null));
+        meetings.publishTranscript(m, "[[]]", null, true);
+        for (String written : java.util.List.of("[{\"text\":\"after rollback\"}]", "[{\"text\":\"after another rollback\"}]")) {
+            new TransactionTemplate(transactions).executeWithoutResult(tx -> // an older version knows nothing about originals
+                    em.createQuery("update MeetingRecording r set r.transcriptJson=:text where r.id=:id")
+                            .setParameter("text", written).setParameter("id", m.getId()).executeUpdate());
+            meetings.preserveLegacy(m.getId()); meetings.preserveLegacy(m.getId());
+        }
+        meetings.publishTranscript(begin(meetings.findById(m.getId()).orElseThrow()), "[{\"text\":\"new\"}]", null, false);
+        assertEquals(java.util.List.of("[[]]", "[{\"text\":\"after rollback\"}]", "[{\"text\":\"after another rollback\"}]", "[{\"text\":\"new\"}]"),
+                meetings.readOriginals(m.getId()).stream().map(MeetingTranscriptOriginal::getTranscriptJson).toList());
+    }
+
     @Test void restartingKeepsTheSourceOfTheTextStillOnScreen() {
         var first = begin(recording(null));
         meetings.publishTranscript(first, "[{\"text\":\"first\"}]", null, false);
