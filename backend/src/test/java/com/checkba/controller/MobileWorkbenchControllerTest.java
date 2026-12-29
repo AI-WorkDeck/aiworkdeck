@@ -15,6 +15,7 @@ import com.checkba.service.UserSessionService;
 import com.checkba.service.mobile.DesktopStreamService;
 import com.checkba.service.mobile.MobileAssignmentInboxService;
 import com.checkba.service.mobile.MobileAssignmentRelayStore;
+import com.checkba.service.mobile.MobileAssistantsRelayService;
 import com.checkba.service.mobile.MobileWorkbenchRelayService;
 import com.checkba.service.mobile.RemoteDeviceService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -54,6 +55,7 @@ class MobileWorkbenchControllerTest {
     DesktopStreamService stream;
     MobileAssignmentRelayStore store;
     MobileDeviceStateRepository devices;
+    MobileAssistantsRelayService sends;
     Object sessionsBefore;
     Object identityBefore;
 
@@ -88,7 +90,7 @@ class MobileWorkbenchControllerTest {
     private MockMvc cloud(boolean enabled) {
         MobileAssignmentInboxService inbox = new MobileAssignmentInboxService(false, null, null, null, null, null,
                 stream, store, devices, mock(MobileProjectDirRepository.class), Clock.systemDefaultZone(), 5_000);
-        return MockMvcBuilders.standaloneSetup(new MobileWorkbenchController(new MobileWorkbenchRelayService(inbox, enabled)),
+        return MockMvcBuilders.standaloneSetup(new MobileWorkbenchController(new MobileWorkbenchRelayService(inbox, sends = new MobileAssistantsRelayService(false, inbox, null, true), enabled)),
                         new MobileAssignmentInboxController(inbox, store))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
@@ -204,13 +206,62 @@ class MobileWorkbenchControllerTest {
         stream.connect(OWNER, DEVICE);
         MockMvc mvc = cloud(true);
         for (String kind : List.of("DEVICE_NOT_ALLOWED", "REQUEST_EXPIRED", "REQUEST_REPEATED", "REQUEST_INVALID", "ADDING_CLOSED", "PAIRING_LIMIT", "PAIRING_GONE",
-                "PROJECT_GONE", "CONVERSATION_GONE", "CONTENT_WITHHELD")) {
+                "PROJECT_GONE", "CONVERSATION_GONE", "CONTENT_WITHHELD", "AI_BUSY", "ANSWER_ON_COMPUTER", "CONVERSATION_CHANGED",
+                "MESSAGE_ID_REUSED", "CONVERSATION_READ_ONLY", "ACCOUNT_ON_COMPUTER", "COMPUTER_NOT_READY")) {
             MvcResult waiting = send(mvc, "owner", body(DEVICE, "WB_HELLO", Map.of("body", "{}")));
             giveBack(mvc, poll(mvc, "on").path(0).path("id").asText(), "?deviceId=" + DEVICE, "{\"ok\":false,\"code\":\"" + kind + "\",\"error\":\"x\"}");
             JsonNode b = answer(mvc, waiting);
             assertEquals(List.of("1", kind), List.of(b.path("code").asText(), b.path("kind").asText()));
             assertTrue(b.path("message").asText().length() > 4, b.toString());
         }
+    }
+
+    /** 发一条并由电脑收下（refusal 为空）或拒绝；被云端限次挡下时电脑什么也收不到。 */
+    private JsonNode turn(MockMvc mvc, String action, String requestId, String refusal) throws Exception {
+        MvcResult waiting = send(mvc, "owner", body(DEVICE, action, Map.of("body", "{\"text\":\"canary\",\"requestId\":\"" + requestId + "\"}")));
+        JsonNode taken = poll(mvc, "on").path(0);
+        if (taken.isMissingNode()) return answer(mvc, waiting);
+        giveBack(mvc, taken.path("id").asText(), "?deviceId=" + DEVICE, refusal == null ? "{\"ok\":true,\"data\":{\"accepted\":true}}"
+                : "{\"ok\":false,\"code\":\"" + refusal + "\",\"error\":\"x\"}");
+        return answer(mvc, waiting);
+    }
+
+    @Test
+    void sendingIsLimitedButStoppingAndResendingAreNot() throws Exception {
+        stream.connect(OWNER, DEVICE);
+        MockMvc mvc = cloud(true);
+        for (int i = 0; i < 8; i++) assertEquals("AI_BUSY", turn(mvc, "WB_SEND", "refused-" + i, "AI_BUSY").path("kind").asText(), "a refusal costs nothing");
+        for (int i = 0; i < 6; i++) assertEquals(0, turn(mvc, i % 2 == 0 ? "WB_SEND" : "WB_ANSWER", "accepted-" + i, null).path("code").asInt());
+        assertEquals("RATE_LIMITED", turn(mvc, "WB_SEND", "accepted-6", null).path("kind").asText());
+        assertTrue(turn(mvc, "WB_SEND", "accepted-3", null).path("data").path("accepted").asBoolean(), "the same number again takes no place");
+        for (int i = 0; i < 40; i++) assertEquals(0, turn(mvc, "WB_STOP", "stopping-" + i, null).path("code").asInt());
+        assertEquals("RATE_LIMITED", turn(mvc, "WB_ANSWER", "accepted-7", null).path("kind").asText());
+        // 重发也算在每分钟的总次数里
+        int more = 0;
+        while (more < 40 && turn(mvc, "WB_SEND", "accepted-3", null).path("code").asInt() == 0) more++;
+        assertTrue(more > 0 && more < 30, "resending is bounded too: " + more);
+        assertEquals(0, turn(mvc, "WB_STOP", "stopping-x", null).path("code").asInt());
+    }
+
+    @Test
+    void theAssistantsAndTheWorkbenchShareOneAllowance() throws Exception {
+        stream.connect(OWNER, DEVICE);
+        MockMvc mvc = cloud(true);
+        for (int i = 0; i < 6; i++) ReflectionTestUtils.invokeMethod(sends, "reserveSend", OWNER);
+        assertEquals("RATE_LIMITED", turn(mvc, "WB_SEND", "accepted-0", null).path("kind").asText());
+    }
+
+    @Test
+    void whatNeverReachedTheComputerTakesNoPlaceAndWhatMayHaveDoes() throws Exception {
+        MockMvc mvc = cloud(true);
+        for (int i = 0; i < 8; i++) assertEquals("OFFLINE", turn(mvc, "WB_SEND", "offline-" + i, null).path("data").path("desktopStatus").asText());
+        stream.connect(OWNER, DEVICE);
+        MvcResult silent = send(mvc, "owner", body(DEVICE, "WB_SEND", Map.of("body", "{\"requestId\":\"silent-1\"}")));
+        assertEquals(1, poll(mvc, "on").size());
+        assertEquals("TIMEOUT", answer(mvc, silent).path("data").path("desktopStatus").asText());
+        for (int i = 0; i < 5; i++) assertEquals(0, turn(mvc, "WB_SEND", "accepted-" + i, null).path("code").asInt());
+        assertEquals("RATE_LIMITED", turn(mvc, "WB_SEND", "accepted-5", null).path("kind").asText());
+        assertEquals(0, turn(mvc, "WB_SEND", "silent-1", null).path("code").asInt(), "asking again about the uncertain one is free");
     }
 
     @Test
@@ -241,6 +292,7 @@ class MobileWorkbenchControllerTest {
             MvcResult waiting = send(mvc, "owner", body(DEVICE, "WB_HELLO", Map.of("body", BODY, "sig", "canary-sig", "keyId", "canary-key", "name", "canary-name")));
             giveBack(mvc, poll(mvc, "on").path(0).path("id").asText(), "?deviceId=" + DEVICE, "{\"ok\":false,\"code\":\"DEVICE_NOT_ALLOWED\",\"error\":\"canary-reply\"}");
             answer(mvc, waiting);
+            for (int i = 0; i < 8; i++) turn(mvc, "WB_SEND", "canary-id-" + i, i == 0 ? "AI_BUSY" : null);
             answer(mvc, send(mvc, "owner", "{\"params\": canary}"));
         } finally {
             root.detachAppender(log);

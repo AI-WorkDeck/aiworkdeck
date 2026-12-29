@@ -736,4 +736,112 @@ class RemoteDeviceServiceTest {
         assertEquals(0, jdbc.queryForObject("select count(*) from remote_device_nonce", Integer.class));
         data(service.handle("WB_HELLO", q));
     }
+
+    // ---------------------------------------------------------------- 发消息：查账户时放开锁，回来重新核对
+
+    /** 会发消息的工作台替身；whileChecking 在查账户那一会儿执行，那时没有拿锁。 */
+    private DesktopWorkbenchRelayService sending(Runnable whileChecking) {
+        DesktopWorkbenchRelayService workbench = mock(DesktopWorkbenchRelayService.class);
+        when(workbench.prepare(anyString(), anyString())).thenAnswer(i -> {
+            assertTrue(Thread.holdsLock(service));
+            return new RemoteChatTurns.Turn(1L, 2L, null, null, "x", "request-1");
+        });
+        doAnswer(i -> {
+            assertFalse(Thread.holdsLock(service), "no network while holding the lock");
+            whileChecking.run();
+            return null;
+        }).when(workbench).checkAccount(any());
+        when(workbench.start(any(), anyString(), any())).thenAnswer(i -> {
+            assertTrue(Thread.holdsLock(service));
+            return Map.of("accepted", true);
+        });
+        service.setWorkbench(workbench);
+        return workbench;
+    }
+
+    private Map<String, Object> sendOne() {
+        return service.handle("WB_SEND", phone.request("WB_SEND", "{}"));
+    }
+
+    @Test
+    void theAccountIsCheckedWithoutTheLockAndTheMessageStartedWithIt() {
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        DesktopWorkbenchRelayService workbench = sending(() -> { });
+        assertEquals(true, data(sendOne()).get("accepted"));
+        verify(workbench, times(1)).start(any(), anyString(), any());
+    }
+
+    @Test
+    void whateverIsTurnedOffDuringTheAccountCheckStopsTheMessage() {
+        String first = scope;
+        Map<String, Runnable> off = new LinkedHashMap<>();
+        off.put("switched off", () -> service.setEnabled(false));
+        off.put("off and on again", () -> { service.setEnabled(false); service.setEnabled(true); });
+        off.put("signed out", () -> service.signedOut());
+        off.put("another account", () -> scope = "cn:account-2");
+        off.forEach((what, change) -> {
+            scope = first;
+            service.setEnabled(true);
+            phone.allowedAs("Test Phone");
+            DesktopWorkbenchRelayService workbench = sending(change);
+            refused("REMOTE_OFF", sendOne());
+            verify(workbench, never()).start(any(), anyString(), any());
+        });
+        scope = first;
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        DesktopWorkbenchRelayService workbench = sending(() -> service.revoke(phone.keyId()));
+        refused("DEVICE_NOT_ALLOWED", sendOne());
+        verify(workbench, never()).start(any(), anyString(), any());
+    }
+
+    @Test
+    void aMessageThatExpiresDuringTheAccountCheckIsNotStarted() {
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        AtomicLong wakes = new AtomicLong();
+        DesktopWorkbenchRelayService workbench = sending(wakes::incrementAndGet);
+        refused("COMMAND_EXPIRED", service.handle("WB_SEND", phone.request("WB_SEND", "{}"), RelayDeadline.startingNow(() -> 0, () -> 0, wakes::get)));
+        verify(workbench).checkAccount(any());
+        verify(workbench, never()).start(any(), anyString(), any());
+    }
+
+    @Test
+    void aResentMessageDoesNotAskAboutTheAccountAgain() {
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        DesktopWorkbenchRelayService workbench = sending(() -> { });
+        RemoteChatTurns.Turn again = mock(RemoteChatTurns.Turn.class);
+        when(again.resent()).thenReturn(true);
+        doReturn(again).when(workbench).prepare(anyString(), anyString());
+        data(sendOne());
+        verify(workbench, never()).checkAccount(any());
+    }
+
+    /** 关开关、退出登录、换账户都停掉手机发起的回答；只撤销一台设备不停。停不掉也不挡住清理。 */
+    @Test
+    void closingRemoteAccessStopsWhatPhonesStarted() {
+        DesktopWorkbenchRelayService workbench = mock(DesktopWorkbenchRelayService.class);
+        doThrow(new IllegalStateException("x")).when(workbench).stopRemoteTurns();
+        service.setWorkbench(workbench);
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        service.revoke(phone.keyId());
+        service.accountConnected();
+        verify(workbench, never()).stopRemoteTurns();
+        service.setEnabled(false);
+        verify(workbench, times(1)).stopRemoteTurns();
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        service.signedOut();
+        verify(workbench, times(2)).stopRemoteTurns();
+        assertEquals(0, devices.count());
+        assertFalse(service.enabled());
+        service.setEnabled(true);
+        scope = "cn:account-2";
+        service.accountConnected();
+        verify(workbench, times(3)).stopRemoteTurns();
+        assertTrue(stored.values().stream().noneMatch("cn:account-1"::equals));
+    }
 }

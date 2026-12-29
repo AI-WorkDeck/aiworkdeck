@@ -31,6 +31,7 @@ description: 手机端同步领域。任务涉及手机端项目目录镜像、�
 - `assistant-relay.md`：手机「待你决定」、助理中转、确认卡、状态表。红线：桌面离线时 `pendingCount=null`，绝不伪报 0；加新动作要加新的能力值；给手机的时间一律 UTC 且不带时区；确认卡只认服务端；云端不落库、不记内容；先看 `desktopOnline` 再当成功；会改东西的动作写之前要 `deadline.check()`，过期不执行；nginx 必须关请求缓冲。
 - `remote-access.md`：远程工作台的允许名单、核对码、请求核对（`WB_*`）。红线：新动作只能加在 `RemoteDeviceService.execute`，不得绕开 `authenticate`；`body` 是签过的字符串，云端不得解析后重新生成；允许与撤销的接口不放进 `/api/mobile/**`；钥匙、核对码、名称不进日志。
 - `remote-workbench-read.md`：远程看项目、对话列表和历史（`WB_PROJECTS` / `WB_CONVERSATIONS` / `WB_HISTORY`）。红线：只读，参数只放在签过的 `body` 里，不加 GET 接口；项目不存在与无权不区分；「只用本机 AI」的项目只列名称，查不清也不给内容；翻页看 `nextBefore`，不看条数。
+- `remote-workbench-send.md`：远程发消息、回答提问、停止（`WB_SEND` / `WB_ANSWER` / `WB_STOP`）。红线：只从 `RemoteChatTurns` 收消息，不另开入口；拿着锁不联网，放开锁再拿回来要全部重查；对话和提问编号对不上就拒绝，不猜；停止不限次；打开总开关前先更新云端。
 - `personal-assistant.md`：手机个人助理、日程镜像、APNs 提醒、对话转存、内容审核。红线：`truncated` 的快照不当完整历史；APNs key 必须与主体匹配，不声称严格一次送达；转存目标必须匹配并证明本人拥有；审计里不写正文；客户端不得自报来源 IP。
 
 **计费**
