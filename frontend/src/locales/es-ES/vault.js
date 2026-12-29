@@ -217,6 +217,7 @@ export default {
   emptyHomeTitle: 'La base está vacía',
   emptyHomeText: 'Añade plantillas, guías de práctica y memorandos y pregunta aquí. La IA responde con ellos y cita la fuente.',
   emptyHomeProjectHint: '¿Solo necesitas archivos de un asunto? Pregunta al asistente de IA dentro de ese asunto.',
+  cloudAiNotice: 'Al preguntar a una IA en la nube, la lista de notas (con el resumen o la primera línea de cada una) y las notas relacionadas se envían al modelo que se usa. Si hay pocas notas, es posible que se envíen todas. Lo mismo ocurre en los chats de proyecto.',
   metaSaved: 'Guardada por {name} · {time}',
   metaChecked: 'Revisada por {name} · {time}',
   namesReplacedTag: 'Nombres de clientes sustituidos',
