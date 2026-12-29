@@ -48,6 +48,8 @@
 
 - 前端 `FileTree.vue` 与 `utils/fileTreePdfActions.js`：单选可转 PDF 文件（`doc/docx/ppt/pptx/xls/xlsx` 及图片）右键菜单显示「转为 PDF」；多选（含已有 `pdf`）2 个及以上文件时右键菜单显示「合并为 PDF」。
 - 后端 `ProjectFileController`（`POST /api/projects/{projectId}/files/{fileId}/convert-pdf`、`POST /api/projects/{projectId}/files/batch/merge-pdf`）与 `ProjectFilePdfService`：Office 文档优先调本机 LibreOffice，不可用时走内置 POI + PDFBox 中文字体渲染兜底，在原目录生成同名（自动递增序号）PDF 并刷新文件树。回归：`ProjectFilePdfServiceTest`、`fileTreePdfActions.test.mjs`。
+- 进度文字（dev-board#2485、#2486）：单个文件写「正在转为 PDF」，不写份数；合并写「正在合并 PDF：第 n / N 份」，N 是全部份数（已是 PDF 的也算，与结果文件名一致）。n 是真实进度：合并请求带随机 `progressId`，`ProjectFilePdfService` 每开始一份就在内存里记下序号，前端 `trackMergeProgress` 定时读 `GET …/files/batch/merge-pdf/progress`（按用户和项目隔离，合并结束即清）。
+- 内置引擎转 PDF 的进度条 `.pdf-export-recovery` 是 `position: fixed` 的浮条，**不占位**：出现、消失都不许改变编辑器高度。它出现时 `AwdToastHost` 的提示往下让。
 
 ## 资源管理器右键：打印 / 移动到… / 压缩为 ZIP / 解压到此处（2026-11-10）
 

@@ -5181,6 +5181,22 @@ $color-accent: var(--awd-mint); // Mint Green
   color: var(--awd-text-2);
   font-size: 12px;
 }
+// 转 PDF 的进度条浮在工作台上方、不占位：编辑器高度全程不变（dev-board#2486）。
+// 层级低于顶栏菜单（200）；提示（AwdToastHost）在它出现时往下让，不盖住「取消」。
+.pdf-export-recovery {
+  position: fixed;
+  top: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 190;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(640px, calc(100vw - 32px));
+  border: 1px solid var(--awd-border);
+  border-radius: 10px;
+  box-shadow: var(--awd-shadow-md);
+  overflow-wrap: anywhere;
+}
 .restart-recovery-action {
   margin: 0;
   padding: 3px 8px;

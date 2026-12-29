@@ -194,6 +194,35 @@ class ProjectFilePdfServiceTest {
     }
 
     @Test
+    @DisplayName("dev-board#2485：合并进度按全部份数计（已是 PDF 的也算一份），只有本人读得到，结束或失败后清掉")
+    void mergeReportsWhichFileItIsOnCountingExistingPdfs() throws Exception {
+        byte[] pdf;
+        try (var document = new PDDocument(); var out = new ByteArrayOutputStream()) {
+            document.addPage(new org.apache.pdfbox.pdmodel.PDPage()); document.save(out); pdf = out.toByteArray();
+        }
+        var existing = registerFile("existing.pdf", "pdf", pdf);
+        var word = registerFile("contract.docx", "docx", createSampleDocx("合同"));
+        var sheet = registerFile("ledger.xlsx", "xlsx", createSampleXlsx("期次", "100"));
+        var seen = new java.util.ArrayList<Integer>();
+        when(converter.convert(any(), anyString())).thenAnswer(inv -> {
+            seen.add(service.mergeProgress(1L, "p1", 9L));
+            assertEquals(0, service.mergeProgress(1L, "p1", 8L), "another user sees nothing");
+            return pdf;
+        });
+        var ids = List.of(existing.getId(), word.getId(), sheet.getId());
+
+        var merged = service.mergeFilesToPdfReport(1L, ids, 9L, "p1");
+        assertEquals(List.of(2, 3), seen, "the PDF in front counts as file 1");
+        assertEquals("existing等3份合并.pdf", merged.file().getName());
+        assertEquals(0, service.mergeProgress(1L, "p1", 9L));
+
+        when(converter.convert(any(), anyString())).thenThrow(new LibreOfficePdfConverter.ConversionException(
+                LibreOfficePdfConverter.Failure.NOT_INSTALLED, "LibreOffice missing"));
+        assertThrows(RuntimeException.class, () -> service.mergeFilesToPdfReport(1L, ids, 9L, "p1"));
+        assertEquals(0, service.mergeProgress(1L, "p1", 9L));
+    }
+
+    @Test
     void imagesAndExistingPdfMergeWithoutLibreOffice() throws Exception {
         var image = registerFile("scan.png", "png", createSamplePng());
         byte[] pdf;

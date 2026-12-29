@@ -765,7 +765,8 @@ public class ProjectFileController {
         }
         checkFileWriteAccess(projectId, userId);
         List<Long> fileIds = request == null ? null : request.getFileIds();
-        var conversion = projectFilePdfService.mergeFilesToPdfReport(projectId, fileIds, userId);
+        var conversion = projectFilePdfService.mergeFilesToPdfReport(projectId, fileIds, userId,
+                request == null ? null : request.getProgressId());
         ProjectFile created = conversion.file();
         triggerPostFileCreationHooks(projectId, created, userId);
         Map<String, Object> result = new HashMap<>();
@@ -773,6 +774,25 @@ public class ProjectFileController {
         result.put("message", com.checkba.service.LangText.of("已合并为 PDF", "Merged into PDF"));
         result.put("data", created);
         result.put("revisionsHidden", conversion.revisionsHidden());
+        return result;
+    }
+
+    /**
+     * 进行中的合并正在处理第几份（dev-board#2485）；没有这个进度号或已结束时为 0。
+     * GET /api/projects/{projectId}/files/batch/merge-pdf/progress
+     */
+    @GetMapping("/batch/merge-pdf/progress")
+    public Map<String, Object> mergeToPdfProgress(
+            @PathVariable Long projectId,
+            @RequestParam String progressId,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) {
+            throw new UnauthorizedException("请先登录");
+        }
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 0);
+        result.put("data", Map.of("current", projectFilePdfService.mergeProgress(projectId, progressId, userId)));
         return result;
     }
 

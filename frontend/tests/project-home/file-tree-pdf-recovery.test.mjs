@@ -103,8 +103,8 @@ test('a host without the built-in engine gets no dead button after a failed merg
   let modal
   const emitted = []
   const uni = { showLoading() {}, hideLoading() {}, showModal: o => { modal = o } }
-  const run = new Function('uni', 'mergeFilesToPdf', 'pdfConversionRecoveryOptions', `return async function () { ${body} }`)(
-    uni, async () => { throw new Error('failed') }, pdfConversionRecoveryOptions)
+  const run = new Function('uni', 'mergeFilesToPdf', 'pdfConversionRecoveryOptions', 'trackMergeProgress', `return async function () { ${body} }`)(
+    uni, async () => { throw new Error('failed') }, pdfConversionRecoveryOptions, () => () => {})
   const items = [{ id: 1, name: 'a.docx' }, { id: 2, name: 'b.docx' }]
   await run.call({ contextTargetItems: () => items, projectId: 1, builtInPdfExport: false, closeContextMenu() {}, $t: k => k, $emit: (...args) => emitted.push(args) })
   assert.equal(modal.showCancel, false)

@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   canConvertItemToPdf,
   canMergeItemsToPdf,
   resolveFileExtension,
+  trackMergeProgress,
 } from '../src/utils/fileTreePdfActions.js'
 
 test('单文件转 PDF：支持 Word / PPT / Excel / 图片，拒绝文件夹、已读只读、回收站和已是 PDF 的文件（dev-board#1291）', () => {
@@ -56,4 +58,37 @@ test('转 PDF / 合并 PDF 成功提示：有隐去的修订时写明数量，�
   assert.equal(pdfDoneTitle({ code: 0, data: { name: '草稿.pdf' }, revisionsHidden: 8 }, t, 'fileTree.mergeToPdfSuccess'),
     'fileTree.mergeToPdfSuccess{"name":"草稿.pdf"} fileTree.pdfFinalViewNote{"n":8}')
   assert.equal(pdfDoneTitle(null, t, 'fileTree.convertToPdfSuccess'), 'fileTree.convertToPdfSuccess{"name":"PDF"}')
+})
+
+// dev-board#2485：N 是全部份数；n 只跟着后端走，读不到就不动，停止后迟到的回复不再改提示
+test('合并 PDF 的进度：从第 1 份起，跟着后端走，停止后不再出现', async () => {
+  const shown = []
+  const replies = [0, new Error('offline'), 2, 2, 4]
+  let late
+  const stop = trackMergeProgress({
+    total: 4, interval: 1, show: (n, total) => shown.push(`${n}/${total}`),
+    read: async () => {
+      if (!replies.length) return new Promise(resolve => { late = resolve })
+      const r = replies.shift()
+      if (r instanceof Error) throw r
+      return r
+    },
+  })
+  while (!late) await new Promise(resolve => setTimeout(resolve, 2))
+  assert.deepEqual(shown, ['1/4', '2/4', '4/4'])
+  stop(); late(3)
+  await new Promise(resolve => setTimeout(resolve, 5))
+  assert.equal(shown.length, 3)
+})
+
+test('进度文字：合并写第 n / N 份，单个文件不写份数（dev-board#2485、#2486）', async () => {
+  const zh = (await import('../src/locales/zh-CN/fileTree.js')).default
+  assert.equal(zh.mergingToPdf, '正在合并 PDF：第 {n} / {total} 份')
+  assert.equal(zh.convertingToPdf, '正在转为 PDF')
+  assert.equal(zh.pdfConverting, '正在转为 PDF：“{name}”')
+})
+
+test('转 PDF 的进度条浮在工作台上方，不占位（dev-board#2486）', () => {
+  const scss = readFileSync(new URL('../src/pages/project-overview/project-overview.scss', import.meta.url), 'utf8')
+  assert.match(scss, /\.pdf-export-recovery \{\s*position: fixed;/)
 })

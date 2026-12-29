@@ -369,7 +369,7 @@
     </view>
 
     <view v-if="pdfRecovery" class="restart-recovery pdf-export-recovery" role="status" aria-live="polite">
-      <text>{{ $t(pdfRecovery.phase === 'failed' ? 'fileTree.pdfResumeFailed' : (pdfRecovery.phase === 'exporting' ? 'fileTree.pdfResumeExporting' : 'fileTree.pdfResumeOpening'), { name: pdfRecovery.name }) }}</text>
+      <text>{{ $t(pdfRecovery.phase === 'failed' ? 'fileTree.pdfResumeFailed' : 'fileTree.pdfConverting', { name: pdfRecovery.name }) }}</text>
       <button v-if="pdfRecovery.phase === 'failed'" class="restart-recovery-action" @click="retryFileTreePdfExport">{{ $t('common.retry') }}</button>
       <button class="restart-recovery-action" @click="cancelFileTreePdfExport">{{ $t('common.cancel') }}</button>
     </view>

@@ -916,7 +916,7 @@
 
 <script>
 import { errorText } from '@/utils/errorToast.js'
-import { subscribeLocalProjectFileChanges, getProjectFiles, createFolder, createFile, renameFile, deleteFile, deleteFilePerm, getFilePermDiskPaths, restoreFile as restoreFileApi, getRecycleBinFiles, moveFile, batchDeleteFiles, batchMoveFiles, batchCopyFiles, getContributedTemplates, createFileFromContributedTemplate, importLocalFile, getProjectFileAccess, updateProjectFileAccess, convertFileToPdf, mergeFilesToPdf, fetchPrintablePdf, compressFilesToZip, extractArchive, getFileLocalPath, getApiBaseUrl } from '@/services/api.js'
+import { subscribeLocalProjectFileChanges, getProjectFiles, createFolder, createFile, renameFile, deleteFile, deleteFilePerm, getFilePermDiskPaths, restoreFile as restoreFileApi, getRecycleBinFiles, moveFile, batchDeleteFiles, batchMoveFiles, batchCopyFiles, getContributedTemplates, createFileFromContributedTemplate, importLocalFile, getProjectFileAccess, updateProjectFileAccess, convertFileToPdf, mergeFilesToPdf, getMergePdfProgress, fetchPrintablePdf, compressFilesToZip, extractArchive, getFileLocalPath, getApiBaseUrl } from '@/services/api.js'
 import { getAuthHeaders } from '@/utils/auth.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { showDialog } from '@/utils/dialog.js'
@@ -932,7 +932,7 @@ import { getCloudLocalOnly } from '@/services/api.js'
 import { nativeEvent, nativeDataTransfer, isExternalFileDrag, compatibleDropEffect, claimExternalDrop, captureDroppedFiles, importDroppedFile, savedUnderAnotherName } from '@/utils/fileTreeExternalDrop.js'
 import { prefetchLocalFilePath, startExternalFileDrag, clearLocalPathCache } from '@/utils/fileLocalDrag.js'
 import { isTranscribableMedia as isTranscribableMediaItem } from '@/utils/audioAttachment.js'
-import { canConvertItemToPdf, canMergeItemsToPdf, pdfConversionRecoveryOptions, pdfDoneTitle, builtInPdfFallbackTarget } from '@/utils/fileTreePdfActions.js'
+import { canConvertItemToPdf, canMergeItemsToPdf, pdfConversionRecoveryOptions, pdfDoneTitle, builtInPdfFallbackTarget, trackMergeProgress } from '@/utils/fileTreePdfActions.js'
 import { canPrintItem, canExtractItem, canMoveItems, canCompressItems, printPdfBlob } from '@/utils/fileTreeExtraActions.js'
 import { isWithinSubmenuAim } from '@/utils/menuAim.js'
 import { copyToClipboard } from '@/utils/chatClipboard.js'
@@ -3269,11 +3269,14 @@ export default {
       if (!Array.isArray(items) || items.length < 2 || !this.projectId) return
       const projectId = typeof this.projectId === 'string' ? Number(this.projectId) : this.projectId
       const fileIds = items.map(f => f.id)
-      if (typeof uni !== 'undefined' && typeof uni.showLoading === 'function') {
-        uni.showLoading({ title: this.$t('fileTree.mergingToPdf') })
-      }
+      const progressId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const stopProgress = trackMergeProgress({
+        total: fileIds.length,
+        show: (n, total) => uni.showLoading({ title: this.$t('fileTree.mergingToPdf', { n, total }) }),
+        read: () => getMergePdfProgress(projectId, progressId).then(res => res.data.current),
+      })
       try {
-        const res = await mergeFilesToPdf(projectId, fileIds)
+        const res = await mergeFilesToPdf(projectId, fileIds, progressId).finally(stopProgress)
         const created = res && (res.data || res)
         await this.loadFiles()
         this.$emit('files-changed')
