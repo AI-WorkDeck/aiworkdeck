@@ -41,6 +41,7 @@ public class AiAgentController {
     private final com.checkba.service.ai.AgentInboxService agentInboxService;
     private final com.checkba.service.ai.ChatModelFactory chatModelFactory;
     private final com.checkba.service.ProjectFileAccessService fileAccess;
+    private final com.checkba.service.ai.ChatTurnGuard chatTurnGuard;
     /** Q24：手工装配的控制器测试里为 null（该端点回 available:false）。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.TurnCostService turnCostService;
@@ -88,7 +89,8 @@ public class AiAgentController {
                             com.checkba.service.ai.subagent.SubAgentService subAgentService,
                             com.checkba.service.ai.AgentInboxService agentInboxService,
                             com.checkba.service.ai.ChatModelFactory chatModelFactory,
-                            com.checkba.service.ProjectFileAccessService fileAccess) {
+                            com.checkba.service.ProjectFileAccessService fileAccess,
+                            com.checkba.service.ai.ChatTurnGuard chatTurnGuard) {
         this.sseEmitterService = sseEmitterService;
         this.agentOrchestrator = agentOrchestrator;
         this.messageService = messageService;
@@ -102,6 +104,7 @@ public class AiAgentController {
         this.agentInboxService = agentInboxService;
         this.chatModelFactory = chatModelFactory;
         this.fileAccess = fileAccess;
+        this.chatTurnGuard = chatTurnGuard;
     }
 
     /**
@@ -231,47 +234,9 @@ public class AiAgentController {
             return chatError(401, LangText.of("请先登录", "Please sign in first"));
         }
         if (rateLimiter != null) rateLimiter.check(com.checkba.service.UserRateLimiter.Kind.CHAT, userId);
-        if (request.getProjectId() == null || !projectMemberService.hasReadPermission(request.getProjectId(), userId)) {
-            return chatError(403, LangText.of("无权访问该项目", "You do not have access to this project"));
-        }
-        // The full workbench includes project-wide disk and Python tools. Customers use the
-        // DD/IM file access paths; a file-level grant does not grant this staff tool workspace.
-        if (fileAccess.isClient(request.getProjectId(), userId)) {
-            return chatError(403, com.checkba.service.ProjectFileAccessService.UNAVAILABLE_MESSAGE);
-        }
-        if (!canUseConversation(request.getConversationId(), userId)) {
-            return chatError(403, LangText.of("无权操作该会话", "You do not have permission for this conversation"));
-        }
-        AuthController.personAsks(userId);
-        // 会话只在它所属的项目里续写（dev-board#2094）：项目读权限 + 会话作者两道闸都过了，
-        // 也不能把项目 A 的会话带到项目 B 里接着跑
-        if (messageService.isConversationOfAnotherProject(request.getConversationId(), request.getProjectId())) {
-            return chatError(403, LangText.of("该对话属于另一个项目，请在原项目中继续",
-                    "This conversation belongs to another project; continue it there"));
-        }
-        String scope;
-        try {
-            scope = com.checkba.service.ai.ConversationIssuanceService.normalizeScope(request.getConversationScope());
-        } catch (IllegalArgumentException e) {
-            return chatError(400, e.getMessage());
-        }
-        if (!java.util.Objects.equals(scope, messageService.conversationScopeOf(request.getConversationId()))) {
-            return chatError(409, LangText.of("请在诉讼可视化中继续此对话",
-                    "Continue this conversation in Litigation Visualization"));
-        }
-        // 插件镜像会话只读（dev-board#298）：镜像那头（插件端）还在续写同一条时间线，
-        // 桌面端直接续写会双头交错。前端已把输入区换成「另起分支继续」，这里是防旁路的
-        // 服务端护栏——续聊必须走 fork（POST /api/ai/conversation/{id}/fork）。
-        if (messageService.isMirroredConversation(request.getConversationId())) {
-            return chatError(409, LangText.of("插件同步的会话为只读，请「另起分支」后继续",
-                    "Plugin-synced conversations are read-only; fork it to continue"));
-        }
-        // message 为空/纯空白必须在入口拒绝：一旦落库，ContextAssemblerService 回放历史时
-        // langchain4j 的 UserMessage.from(text) 会对空白文本抛异常——存量脏数据已经在
-        // ContextAssemblerService 里加了容错，但新请求应该在这里就被挡下，不该先污染会话。
-        if (request.getMessage() == null || request.getMessage().isBlank()) {
-            return chatError(400, LangText.of("消息内容不能为空", "Message cannot be empty"));
-        }
+        // 项目、会话、消息的检查在 ChatTurnGuard，各入口共用（dev-board#1918）
+        com.checkba.service.ai.ChatTurnGuard.Refusal refused = chatTurnGuard.refusal(request, userId);
+        if (refused != null) return chatError(refused.status(), refused.message());
         // X39：只能续写本会话最后一条中途断开的回答；其余情况在入口就拒绝，不进收件箱
         if (request.isContinueTurn() && !agentOrchestrator.canContinue(request.getConversationId())) {
             return chatError(409, LangText.of("这条回答不能接着写，请点「重试」重新生成",
@@ -298,11 +263,7 @@ public class AiAgentController {
             return inlineContentCacheMiss();
         }
         try {
-            chatModelFactory.requireConsentForModel(userId, request.getModel());
-            // 用着自己的账户、点了「用官方 AI 这一次」：同意要在收下这条消息之前问，同意后原样重发就能接上
-            agentOrchestrator.requireOfficialImageConsent(request.getConversationId(), request.getProjectId(), userId,
-                    request.getMessage(), request.getAgentMode());
-            chatModelFactory.ensurePaidAccess(userId);
+            chatTurnGuard.requireConsentAndPayment(request, userId);
         } catch (com.checkba.service.account.AccountException e) {
             // 旧版插件不看 200 回包里的 code，会一直等下去；它认 SSE 的 error，所以同一句话也从那条路发（dev-board#2650）。
             // 会话里还有别的回合在跑时不发：旧窗格会把它当成那一回合的终态。refused 让新窗格忽略它（以回包为准）
