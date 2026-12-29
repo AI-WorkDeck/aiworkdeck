@@ -3,18 +3,23 @@
 
 package com.checkba.service;
 
+import com.checkba.model.entity.MeetingRecording;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.UserRepository;
+import com.checkba.service.meeting.TranscriptSources;
 import com.checkba.service.sensitive.SensitiveRecoveryKit;
 import com.checkba.storage.ProjectStorageResolver;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -30,6 +35,9 @@ public class ProjectFileAccessService {
     private final ProjectMemberService members;
     private final UserRepository users;
     private final ProjectFileRepository files;
+    /** Absent only in tests; then a file or transcript that depends on an attempt is refused. */
+    @Autowired(required = false)
+    private TranscriptSources transcripts;
 
     public static class FileAccessDeniedException extends IllegalArgumentException {
         public FileAccessDeniedException() { super(UNAVAILABLE_MESSAGE); }
@@ -50,8 +58,13 @@ public class ProjectFileAccessService {
                 || !members.hasReadPermission(file.getProjectId(), userId)) return false;
         if (!isClient(file.getProjectId(), userId)) return true;
         // dev-board#2084: AI 助手文件（计划/任务清单）对客户一律不可读，即使被标过客户可见。
-        return (Objects.equals(file.getUserId(), userId) || Boolean.TRUE.equals(file.getClientVisible()))
-                && !AiAssistantFiles.contains(file, files);
+        Predicate<ProjectFile> open = openToClient(userId);
+        return open.test(file) && sourcesOpen(file.getProjectId(), transcriptSources(file), open);
+    }
+
+    private Predicate<ProjectFile> openToClient(Long userId) {
+        return f -> (Objects.equals(f.getUserId(), userId) || Boolean.TRUE.equals(f.getClientVisible()))
+                && !AiAssistantFiles.contains(f, files);
     }
 
     /** Resolve project membership and role once for a single list/search request, never across requests. */
@@ -59,11 +72,92 @@ public class ProjectFileAccessService {
         boolean readable = projectId != null && userId != null && members.hasReadPermission(projectId, userId);
         boolean client = readable && isClient(projectId, userId);
         Set<Long> aiAssistant = client ? AiAssistantFiles.subtreeIds(projectId, files) : Set.of();
+        Predicate<ProjectFile> open = file -> (Objects.equals(file.getUserId(), userId)
+                || Boolean.TRUE.equals(file.getClientVisible())) && !aiAssistant.contains(file.getId());
         return file -> readable && file != null && Objects.equals(projectId, file.getProjectId())
                 && !Boolean.TRUE.equals(file.getIsDeleted())
-                && (!client || ((Objects.equals(file.getUserId(), userId)
-                    || Boolean.TRUE.equals(file.getClientVisible()))
-                    && !aiAssistant.contains(file.getId())));
+                && (!client || open.test(file) && sourcesOpen(projectId, transcriptSources(file), open));
+    }
+
+    // ---- dev-board#484: a transcript may hold names taken from case materials, so it is only as open as they are. ----
+
+    /** Every material behind these attempts, and behind those materials, still exists in this project and passes. */
+    private boolean sourcesOpen(Long projectId, Collection<String> attemptIds, Predicate<ProjectFile> open) {
+        return sourcesOpen(projectId, attemptIds, open, new HashSet<>());
+    }
+
+    private boolean sourcesOpen(Long projectId, Collection<String> attemptIds, Predicate<ProjectFile> open, Set<Long> seen) {
+        if (attemptIds.isEmpty()) return true;
+        Set<Long> ids = transcripts == null ? null : transcripts.materials(projectId, attemptIds).orElse(null);
+        if (ids == null) return false;
+        for (Long id : ids) {
+            if (!seen.add(id)) continue;
+            ProjectFile source = files.findById(id).orElse(null);
+            if (source == null || Boolean.TRUE.equals(source.getIsDeleted()) || !Objects.equals(projectId, source.getProjectId())
+                    || !open.test(source) || !sourcesOpen(projectId, transcriptSources(source), open, seen)) return false;
+        }
+        return true;
+    }
+
+    private static Set<String> transcriptSources(ProjectFile file) {
+        String stored = file.getTranscriptSources();
+        return stored == null || stored.isBlank() ? Set.of() : new LinkedHashSet<>(List.of(stored.split(",")));
+    }
+
+    /** Whether this reader may see text from this attempt; null is text from before attempts, which used no names. */
+    public boolean canReadTranscript(Long projectId, String attemptId, Long userId) {
+        return attemptId == null || !isClient(projectId, userId)
+                || sourcesOpen(projectId, Set.of(attemptId), openToClient(userId));
+    }
+
+    /** {@link #canRead} for callers that hand out a file's text: for a recording that is its transcript. */
+    public boolean canReadText(ProjectFile file, Long userId) {
+        return canRead(file, userId) && (!isClient(file.getProjectId(), userId)
+                || sourcesOpen(file.getProjectId(), mediaAttempts(file), openToClient(userId)));
+    }
+
+    public void requireReadText(ProjectFile file, Long userId) {
+        if (!canReadText(file, userId)) throw new FileAccessDeniedException();
+    }
+
+    private Set<String> mediaAttempts(ProjectFile file) {
+        return transcripts == null ? Set.of() : transcripts.attemptsOfMedia(file);
+    }
+
+    /** Call for every file written from a recording's transcript, in the transaction that creates it. */
+    public void recordTranscriptSources(ProjectFile file, MeetingRecording meeting) {
+        String attemptId = meeting.getTranscriptAttemptId();
+        if (attemptId == null) return;
+        Set<String> attempt = Set.of(attemptId);
+        if (transcripts != null && transcripts.materials(meeting.getProjectId(), attempt).filter(Set::isEmpty).isPresent()) return;
+        addTranscriptSources(file, attempt);
+        files.updateTranscriptSources(file.getId(), file.getTranscriptSources());
+        if (!sourcesOpen(meeting.getProjectId(), attempt, ProjectFileAccessService::canAiRead)) keepFromAi(file);
+    }
+
+    private static boolean addTranscriptSources(ProjectFile file, Collection<String> attemptIds) {
+        Set<String> all = new LinkedHashSet<>(transcriptSources(file));
+        if (!all.addAll(attemptIds)) return false;
+        file.setTranscriptSources(String.join(",", all));
+        return true;
+    }
+
+    private void keepFromAi(ProjectFile file) {
+        file.setAiBlocked(true);
+        file.setAiBlockedAt(java.time.LocalDateTime.now());
+        storeAiBlock(file, files);
+    }
+
+    /** A material was just kept from the AI: so is every file that may hold a name taken from it. */
+    private void keepDerivedFromAi(ProjectFile source) {
+        for (ProjectFile file : files.findByProjectIdAndTranscriptSourcesIsNotNull(source.getProjectId())) {
+            if (!canAiRead(file)) continue;
+            Set<Long> ids = transcripts == null ? null
+                    : transcripts.materials(file.getProjectId(), transcriptSources(file)).orElse(null);
+            if (ids != null && !ids.contains(source.getId())) continue;
+            keepFromAi(file);
+            keepDerivedFromAi(file);
+        }
     }
 
     public void requireRead(ProjectFile file, Long userId) {
@@ -94,6 +188,17 @@ public class ProjectFileAccessService {
         }
         if (visible && AiAssistantFiles.contains(file, files)) {
             throw new IllegalArgumentException(AiAssistantFiles.refusal());
+        }
+        if (visible) {
+            Set<String> attempts = new HashSet<>(transcriptSources(file));
+            attempts.addAll(mediaAttempts(file));
+            // "Visible" is for every client of the case, so a client's own private upload does not count as open
+            if (!sourcesOpen(file.getProjectId(), attempts,
+                    f -> Boolean.TRUE.equals(f.getClientVisible()) && !AiAssistantFiles.contains(f, files))) {
+                throw new IllegalArgumentException(LangText.of(
+                        "这份文件或它的转写稿用到了客户看不到的案卷材料里的名字。请先确认那些材料可以给客户看，再设置这份文件。",
+                        "This file or its transcript uses names from case materials the client cannot see. First make sure the client may see those materials, then set this file."));
+            }
         }
         file.setClientVisible(visible);
         return files.save(file);
@@ -144,6 +249,21 @@ public class ProjectFileAccessService {
         if (audioFileId == null) return null;
         if (access == null) return noRecordNotice();
         return access.transcriptRefusal(audioFileId);
+    }
+
+    /** The same for a recording's current text, which also depends on the materials its names came from. */
+    public static String aiRefusalOfTranscript(ProjectFileAccessService access, MeetingRecording meeting) {
+        String refusal = aiRefusalOfTranscript(access, meeting.getAudioFileId());
+        if (refusal != null || meeting.getTranscriptAttemptId() == null) return refusal;
+        if (access == null) return noRecordNotice();
+        return access.transcriptSourceRefusal(meeting.getProjectId(), meeting.getTranscriptAttemptId());
+    }
+
+    /** On the bean itself, like {@link #transcriptRefusal}. */
+    public String transcriptSourceRefusal(Long projectId, String attemptId) {
+        return sourcesOpen(projectId, Set.of(attemptId), ProjectFileAccessService::canAiRead) ? null : LangText.of(
+                "这份转写稿用过的案卷材料里，有不给 AI 看的，或者已经找不到的，所以转写稿也先不给 AI 看。",
+                "This transcript used names from case materials that are not for the AI or can no longer be found, so it is not given to the AI either.");
     }
 
     /** On the bean itself: seen from outside, a proxied bean's own fields are empty. */
@@ -326,17 +446,22 @@ public class ProjectFileAccessService {
 
     /** {@link #inheritAiBlock(ProjectFile, ProjectFile...)} for a file that already has its row. */
     public static void inheritAiBlock(ProjectFileRepository files, ProjectFile derived, ProjectFile... sources) {
-        if (java.util.Arrays.stream(sources).allMatch(s -> s == null || canAiRead(s))) return;
+        String before = derived.getTranscriptSources();
         inheritAiBlock(derived, sources);
+        if (!Objects.equals(before, derived.getTranscriptSources())) {
+            files.updateTranscriptSources(derived.getId(), derived.getTranscriptSources());
+        }
+        if (java.util.Arrays.stream(sources).allMatch(s -> s == null || canAiRead(s))) return;
         storeAiBlock(derived, files);
     }
 
     /**
      * Copies, comparisons, conversions and archives carry the same words as their sources. For a file not stored yet:
-     * the mark goes in with the new row.
+     * the mark goes in with the new row, and so do the transcripts the words came from.
      */
     public static void inheritAiBlock(ProjectFile derived, ProjectFile... sources) {
         for (ProjectFile source : sources) {
+            if (source != null) addTranscriptSources(derived, transcriptSources(source));
             if (source == null || canAiRead(source)) continue;
             derived.setAiBlocked(true);
             derived.setAiBlockedAt(source.getAiBlockedAt()); // a moved conversation read the original before then
@@ -371,6 +496,7 @@ public class ProjectFileAccessService {
         file.setAiBlocked(blocked);
         file.setAiBlockGuessed(null); // a lawyer has decided
         storeAiBlock(file, files);
+        if (blocked) keepDerivedFromAi(file);
         return file;
     }
 }

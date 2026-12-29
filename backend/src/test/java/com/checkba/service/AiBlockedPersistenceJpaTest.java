@@ -104,6 +104,20 @@ class AiBlockedPersistenceJpaTest {
 
     private static byte[] text(String s) { return s.getBytes(StandardCharsets.UTF_8); }
 
+    /** dev-board#484 */
+    @Test void transcriptSourcesSurviveSavesAndReachCopiesAndArchives() {
+        ProjectFile stale = stored(null, "transcript.txt", text("names"));
+        em.detach(stale);
+        files.updateTranscriptSources(stale.getId(), "a1");
+        stale.setSortOrder(3); files.saveAndFlush(stale); // read before the sources were recorded
+        assertEquals("a1", reload(stale.getId()).getTranscriptSources());
+        assertEquals(1, files.findByProjectIdAndTranscriptSourcesIsNotNull(project).size());
+        Long zip = service.compressToZip(project, List.of(stale.getId()), 9L).getId();
+        assertEquals("a1", reload(zip).getTranscriptSources()); assertNull(reload(zip).getAiBlocked());
+        service.rename(stale.getId(), "renamed.txt", 9L);
+        assertEquals("a1", reload(stale.getId()).getTranscriptSources());
+    }
+
     @Test void theMarkSurvivesReloadRenameMoveAndTheRecycleBin() {
         Long folder = service.createFolder(project, null, "folder", 9L).getId();
         Long id = blocked(null, "a.txt", text("secret")).getId();

@@ -140,6 +140,17 @@ public class ProjectFile {
     public Long getAiRedactedFileId() { return aiRedactedFileId; }
     public void setAiRedactedFileId(Long aiRedactedFileId) { this.aiRedactedFileId = aiRedactedFileId; }
 
+    /**
+     * Transcription attempts whose names may be in this file, comma separated (dev-board#484): exports and everything made
+     * from them. Null when there are none. Not in any response; changes only through updateTranscriptSources.
+     */
+    @Column(columnDefinition = "TEXT", updatable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String transcriptSources;
+
+    public String getTranscriptSources() { return transcriptSources; }
+    public void setTranscriptSources(String transcriptSources) { this.transcriptSources = transcriptSources; }
+
     /** TRUE: marked because it may be a marked file that was renamed and edited outside the app; nobody has confirmed it yet. */
     @Column(updatable = false)
     @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)

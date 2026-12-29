@@ -58,6 +58,14 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
             + "WHERE f.id = :id AND (:undecidedOnly = false OR f.aiBlocked IS NULL)")
     int updateAiBlock(Long id, Boolean blocked, java.time.LocalDateTime at, Long copyId, Boolean guessed, boolean undecidedOnly);
 
+    /** The only way the transcript sources of a stored row change (dev-board#484). */
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE ProjectFile f SET f.transcriptSources = :sources WHERE f.id = :id")
+    int updateTranscriptSources(Long id, String sources);
+
+    List<ProjectFile> findByProjectIdAndTranscriptSourcesIsNotNull(Long projectId);
+
     /**
      * 根据项目 ID 和父文件夹 ID 查询文件列表（按排序序号排序，排除已删除）
      */

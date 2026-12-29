@@ -40,7 +40,7 @@ class ImSharedProjectContextTest {
         ProjectFile file = new ProjectFile(); file.setId(id); file.setProjectId(projectId); file.setName("材料" + id + ".txt");
         file.setIsFolder(false); file.setIsDeleted(false); file.setClientVisible(visible); file.setFileSize(100L);
         file.setFilePath("projects/" + projectId + "/材料" + id + ".txt");
-        when(files.findById(id)).thenReturn(Optional.of(file)); when(access.canRead(eq(file), anyLong())).thenReturn(true);
+        when(files.findById(id)).thenReturn(Optional.of(file)); when(access.canReadText(eq(file), anyLong())).thenReturn(true);
         return file;
     }
 
@@ -58,7 +58,7 @@ class ImSharedProjectContextTest {
         var shared = file(1, 2, true); var internal = file(2, 2, false); var other = file(4, 9, true);
         when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(List.of(internal, shared, other));
         when(access.isClient(2L, 8L)).thenReturn(true);
-        when(access.canRead(internal, 8L)).thenReturn(false);           // the client may not read internal files
+        when(access.canReadText(internal, 8L)).thenReturn(false);           // the client may not read internal files
         when(extractor.extract(shared)).thenReturn("起诉状记载：李某为原告。");
         var prepared = context.prepare(2L, List.of(7L, 8L), List.of(), "");
         assertTrue(prepared.text().contains("李某为原告")); assertEquals(List.of(1L), prepared.fileIds());
@@ -94,9 +94,9 @@ class ImSharedProjectContextTest {
         var shared = file(1, 2, false); when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(List.of(shared));
         when(extractor.extract(shared)).thenReturn("共同材料");
         var prepared = context.prepare(2L, List.of(7L, 8L), List.of(), "");
-        when(access.canRead(shared, 8L)).thenReturn(false);
+        when(access.canReadText(shared, 8L)).thenReturn(false);
         assertThrows(IllegalArgumentException.class, () -> context.recheck(prepared));
-        when(access.canRead(shared, 8L)).thenReturn(true); when(members.hasReadPermission(2L, 8L)).thenReturn(false);
+        when(access.canReadText(shared, 8L)).thenReturn(true); when(members.hasReadPermission(2L, 8L)).thenReturn(false);
         assertThrows(IllegalArgumentException.class, () -> context.recheck(prepared));
     }
 

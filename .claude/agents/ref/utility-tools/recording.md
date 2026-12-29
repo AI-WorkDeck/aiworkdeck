@@ -176,7 +176,7 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
 
 `ProjectTranscriptVocabulary` / `ProjectTranscriptConsent` 只在本机业务数据库保存，不属于 ProjectFile，也不加入云同步/手机目录。项目彻底删除在现有事务清理两表。`TranscriptConsentService` 只保存案卷、实际服务商、告知版本、来源规则及操作者的一次选择；默认关闭，相同范围不重复写入，撤回立即失效。选择记录不是发送许可。
 
-这一块没有 HTTP 入口或前端开关；`Preview.sendingAvailable` 固定为 false，既有转写不读这份名单，也不会标“已用词”。`rememberChoice` 暂为包内方法，只供后续受控接线。实际发送记录见下面「提交尝试」；分享/撤权后对派生转写正文的全入口检查在再下一块补齐；统一发送判定须等 #2844 合入后接最终 `LocalAiPlaces`，不能自行增加本机判断。隐私文字上线且 B/F 有实际发送能力后才能开放开关。
+这一块没有 HTTP 入口或前端开关；`Preview.sendingAvailable` 固定为 false，既有转写不读这份名单，也不会标“已用词”。`rememberChoice` 暂为包内方法，只供后续受控接线。实际发送记录见下面「提交尝试」；分享/撤权后对派生转写正文的检查见「转写稿跟着来源材料走」；统一发送判定须等 #2844 合入后接最终 `LocalAiPlaces`，不能自行增加本机判断。隐私文字上线且 B/F 有实际发送能力后才能开放开关。
 
 验证：`TranscriptVocabularyServiceTest`、`TranscriptConsentServiceTest`；`MeetingOriginalH2FileTest`/`MeetingOriginalPostgres14Test` 同时验证新增表及回滚，`ProjectDeleteCascadeTest` 验证两表的项目删除与事务回滚。专项 CI 收录这些测试；存储与模拟权限检查不代表真实上游已使用名单。
 
@@ -191,3 +191,18 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
 - 删录音、删案卷与原稿同一事务删 attempt（`deleteWithOriginals`、`PROJECT_SCOPED_ENTITIES`）。
 
 验证：`MeetingOriginalDatabaseTest`（H2 与 PG14 共用）、`MeetingTranscriptionLocalPathTest`、`ProjectDeleteCascadeTest`。
+
+## 转写稿跟着来源材料走（dev-board#484，C＋D，0.101.0）
+
+转写稿可能带有取自案卷材料的名字，所以**它对谁可见，不能宽过那些材料**。规则都在 `ProjectFileAccessService`，由 `TranscriptSources` 从 attempt 冻结的词单读出来源文件；查不清（attempt 缺失、案卷不符、词单坏、材料词没有文件号）一律按不可读处理。人工词、公司名和 `NOT_SENT` 不构成限制。
+
+- 由转写稿写出的文件在 `project_file.transcript_sources` 记下 attemptId（逗号分隔，`updatable=false`，只走 `updateTranscriptSources`）。**新增任何「把转写稿写成文件」的地方，都要在同一事务里经 `keepFromAiLike` → `recordTranscriptSources`**；复制、转换、压缩经 `inheritAiBlock` 自动带上。
+- 客户：来源材料撤回、进回收站、彻底删或移到别的案卷后，转写稿、原稿和导出文件都读不到；来源重新可见后恢复。`setClientVisible(true)` 先检查来源，不满足就拒绝并说明。案卷成员律师不受影响。
+- 录音文件本身仍按文件权限给；**凡是把文件变成文字的读取，用 `canReadText` / `requireReadText`，不用 `canRead`**。
+- AI：来源材料标为不给 AI 看时，已导出的文件和它们的再派生文件一起标上；读正文时再查一次来源。取消标记不会自动放开派生文件，由律师逐个决定。来源在回收站时 AI 也不读。
+- 本机内核（`LocalCoreStore`）不重复判断来源，客户遇到带来源的文件一律拒绝。
+- 录音、视频不能当词的来源材料：它的文字本身就是转写稿。
+
+开放发送前还要处理：清单重建的行、应用外改名、本地文件夹批量补 AI 标记（`ProjectTreeManifestService`、`LocalFolderAiMarks`）不会推到派生文件；AI 自己写的纪要不追踪来源。目前没有发送能力，没有数据受影响。
+
+验证：`TranscriptSourceRulesTest`、`MeetingRecordingFileAccessTest`、`AiBlockedPersistenceJpaTest`、`LocalCoreStoreTest`。

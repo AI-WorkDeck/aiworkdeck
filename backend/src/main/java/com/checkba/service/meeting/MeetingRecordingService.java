@@ -63,6 +63,8 @@ public class MeetingRecordingService {
     private final ProjectFileService projectFileService;
     private final com.checkba.storage.StorageServiceFactory storageServiceFactory;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
     /**
      * 开始录音：建会议记录 + 在「会议录音」文件夹下建音频文件占位（前端拿 audioFileId 分片追加上传）。
@@ -467,8 +469,9 @@ public class MeetingRecordingService {
         return file;
     }
 
-    /** What is written from a recording holds its words, so it follows the recording's mark (dev-board#2801). */
+    /** What is written from a recording holds its words, so it follows the recording's mark (dev-board#2801) and the materials its names came from (#484). */
     private void keepFromAiLike(MeetingRecording meeting, ProjectFile file) {
+        if (fileAccess != null) fileAccess.recordTranscriptSources(file, meeting);
         if (meeting.getAudioFileId() == null) return;
         projectFileRepository.findById(meeting.getAudioFileId()).ifPresent(audio ->
                 com.checkba.service.ProjectFileAccessService.inheritAiBlock(projectFileRepository, file, audio));

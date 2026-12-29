@@ -160,7 +160,7 @@ public class ImSharedProjectContext {
     }
     /** The AI and every reader may read the file and, with {@code sharedFilesOnly}, it is shared with clients and not one of the assistant's own. */
     private boolean usable(ProjectFile file, List<Long> audience, boolean sharedFilesOnly) {
-        return ProjectFileAccessService.canAiRead(file) && audience.stream().allMatch(user -> access.canRead(file, user))
+        return ProjectFileAccessService.canAiRead(file) && audience.stream().allMatch(user -> access.canReadText(file, user))
                 && (!sharedFilesOnly || Boolean.TRUE.equals(file.getClientVisible()) && !AiAssistantFiles.contains(file, files));
     }
     private static String clip(String value, int limit) { return value == null ? "" : value.substring(0, Math.min(value.length(), limit)); }
