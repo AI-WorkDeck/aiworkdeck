@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.assistant;
 
+import com.checkba.exception.ProjectDeletedException;
 import com.checkba.model.entity.*;
 import com.checkba.repository.*;
 import com.checkba.service.ProjectAiMessageService;
@@ -184,15 +185,24 @@ class AssistantDeleteAndSaveIntegrationTest {
         Long[] answer = new Long[2];
         doAnswer(i -> {
             i.callRealMethod();
-            // 与「先查过项目还在、删完行才插入」同样的结果：绕过检查直接落一行
+            // 与「先查过项目还在、删完行才插入」同样的结果：经 JPA 新增会被拒绝（dev-board#3020），所以先落在别处再改编号
+            ProjectAiMessage refused = new ProjectAiMessage();
+            refused.setProjectId(a.getHomeProjectId());
+            refused.setUserId(lawyer);
+            refused.setRole("USER");
+            refused.setContent("refused " + MARKER);
+            refused.setConversationId(late);
+            refused.setCreatedAt(LocalDateTime.now());
+            assertNotNull(ProjectDeletedException.in(assertThrows(RuntimeException.class, () -> messageRows.save(refused))));
             ProjectAiMessage early = new ProjectAiMessage();
-            early.setProjectId(a.getHomeProjectId());
+            early.setProjectId(-1L);
             early.setUserId(lawyer);
             early.setRole("USER");
             early.setContent("early " + MARKER);
             early.setConversationId(late);
             early.setCreatedAt(LocalDateTime.now());
             messageRows.save(early);
+            moveTo(a.getHomeProjectId(), "ProjectAiMessage", late);
             // 掐断后的收尾：状态打点不带项目编号
             runStates.mark(late, AgentRunStateService.RunStatus.CANCELLED);
             answer[0] = messages.saveMessage(home, lawyer, late, "USER", "late " + MARKER);
@@ -223,6 +233,13 @@ class AssistantDeleteAndSaveIntegrationTest {
     }
 
     /** 待办清单只认会话、没有项目编号：没有消息幸存时也要清掉，项目没了以后不再写。 */
+    /** 不经过实体新增，写入前的核对看不见。 */
+    private void moveTo(Long project, String entity, String conversation) {
+        new TransactionTemplate(transactions).executeWithoutResult(status -> assertEquals(1,
+                em.createQuery("update " + entity + " e set e.projectId = :p where e.conversationId = :c")
+                        .setParameter("p", project).setParameter("c", conversation).executeUpdate()));
+    }
+
     @Test
     void aLateTodoListWithoutAnyMessageIsNotLeftBehind() {
         assistants.ensureDefault(lawyer);
@@ -241,11 +258,13 @@ class AssistantDeleteAndSaveIntegrationTest {
                 em.persist(row);
                 AgentRunRecord run = new AgentRunRecord();
                 run.setConversationId(early);
-                run.setProjectId(home);
+                run.setProjectId(-1L);
                 run.setStatus("RUNNING");
                 run.setUpdatedAt(LocalDateTime.now());
                 em.persist(run);
             });
+            moveTo(home, "AgentRunRecord", early);
+            assertFalse(tablesContaining(early).isEmpty());
             return null;
         }).when(chats).cancelAll(home);
 

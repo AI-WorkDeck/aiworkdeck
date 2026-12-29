@@ -63,7 +63,6 @@ public final class ProjectDeletionRetention {
             // 不归 JPA 管的表
             Map.entry("表 memory_embedding_store", "删：ProjectCleanupService 按案卷删向量，本人的留下"),
             Map.entry("表 project_doc_embedding", "空的：建了表，没有任何地方往里写；文档检索用进程内的缓存，删案卷时一起失效"),
-            Map.entry("表 remote_device_nonce", "没有案卷内容：防重放的一次性编号，几分钟后过期"),
             // 用别的名字指向案卷的列
             Map.entry("列 CompletionEntry.scopeKey", "删：p:<编号> 随案卷删，u: 开头的是本人的"),
             Map.entry("列 MemoryDocumentSpace.ownerKey", "删：scope=project 的随案卷删，其余是本人的"),
@@ -84,7 +83,7 @@ public final class ProjectDeletionRetention {
             Map.entry("列 MobileTransferRequest.projectKey", "未随案卷删：设备之间传文件的记录，注销账户时删"),
             Map.entry("列 MobileCaptureReceipt.projectKey", "留：手机拍摄的回执，没有内容，注销账户时删"),
             Map.entry("列 MobileCaptureOrganization.projectKey", "未随案卷删：手机拍摄的命名结果，注销账户时删"),
-            Map.entry("列 MobileVersionObject.projectKey", "未随案卷删：版本历史的云端备份，由云端按账户清理"),
+            Map.entry("列 MobileVersionObject.projectKey", "删：版本历史的云端备份，桌面删案卷时留清除标记，联网后通知云端删（LocalVersionObjectStore）"),
             Map.entry("列 AddinProjectLink.projectKey", "留：插件与桌面案卷的对应关系，理由同 KEPT"),
             Map.entry("列 MobileAssistantDesktopCopy.targetProjectUid", "留：手机对话存到电脑的交接记录，属于本人"),
             Map.entry("列 MobileAssistantDesktopCopy.targetProjectKey", "留：同上"),
