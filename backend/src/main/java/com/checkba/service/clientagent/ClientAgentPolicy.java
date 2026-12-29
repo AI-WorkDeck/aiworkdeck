@@ -43,17 +43,22 @@ public final class ClientAgentPolicy {
      */
     static final List<String> URGENT_TERMS = List.of(
             "传票", "传飘", "开庭通知", "开庭传票", "开庭时间", "开庭日期",
-            "拘留", "逮捕", "被抓", "带走", "查封", "冻结", "冻住", "被封", "扣押", "保全", "强制执行", "判决书", "裁定书", "起诉状", "应诉通知",
-            "上诉期", "举证期限", "答辩期", "最后期限", "截止日期", "明天到期", "今天到期", "律师函", "仲裁通知", "限期", "自杀", "威胁",
-            "summons", "subpoena", "arrested", "detained", "deadline", "court date", "hearing date", "served with", "was served", "been served", "police",
-            "warrant", "seized", "frozen", "froze", "suicide", "threat");
+            "拘留", "拘留所", "看守所", "派出所", "监狱", "刑拘", "批捕", "传唤",
+            "逮捕", "被抓", "带走", "查封", "冻结", "冻住", "被封", "扣押", "保全", "强制执行", "判决书", "裁定书", "起诉状", "应诉通知",
+            "上诉期", "举证期限", "答辩期", "最后期限", "截止日期", "明天到期", "今天到期", "律师函", "仲裁通知", "限期",
+            "自杀", "不想活", "轻生", "跳楼", "割腕", "弄死", "杀了我", "杀我", "打死", "砍死", "威胁",
+            "summons", "subpoena", "arrested", "detained", "in jail", "in prison", "into custody", "in custody",
+            "deadline", "court date", "courtdate", "hearing date", "i have court", "my court is", "in court on",
+            "served with", "was served", "been served", "police",
+            "warrant", "seized", "frozen", "froze",
+            "suicide", "kill myself", "end my life", "want to die", "hurt myself", "will kill", "kill me", "going to kill", "threat");
 
     /**
-     * Hearing/trial terms (including plurals and common typos) default to URGENT escalation (dev-board#1999).
+     * Hearing/trial terms and direct court-appearance synonyms default to URGENT escalation (dev-board#1999).
      * Only a pure general procedure/duration question whose entire text stays within the narrow allowlist passes.
      */
     private static final Pattern HEARING_OR_TRIAL = Pattern.compile(
-            "开庭|开厅|庭审|\\b(?:hearings?|haerings?|trials?)\\b");
+            "开庭|开厅|庭审|出庭|上庭|去法庭|庭期|庭前会议|排期|\\b(?:hearings?|haerings?|trials?)\\b");
 
     private static final Pattern GENERAL_PROCEDURE_MARKER = Pattern.compile(
             "一般|通常|大概多久|大约多久|多久能|多长时间|流程|步骤|怎么走|大致"
@@ -62,21 +67,24 @@ public final class ClientAgentPolicy {
     /**
      * Chinese allowlist for general hearing procedure/duration questions (longest-first so matched tokens are
      * replaced by spaces without gluing leftover characters; any non-blank remainder triggers URGENT escalation).
+     * Standalone "案子"/"案件"/"怎么走"/"吗" are intentionally omitted because they match case-specific queries.
      */
     private static final List<String> GENERAL_ZH_ALLOWLIST = List.of(
+            "普通案子", "普通案件", "一般案子", "一般案件", "民事案子", "民事案件", "商事案件",
+            "流程大概怎么走", "流程怎么走", "程序怎么走",
             "起诉以后", "民事诉讼", "行政诉讼", "商事仲裁", "多长时间", "正常情况", "大概多久", "大约多久",
-            "起诉后", "立案后", "多久能", "有哪些", "怎么走", "怎样的", "怎么样", "是什么",
-            "立案", "起诉", "以后", "之后", "民事", "商事", "诉讼", "仲裁", "普通", "案子", "案件",
+            "起诉后", "立案后", "多久能", "有哪些", "怎样的", "怎么样", "是什么",
+            "立案", "起诉", "以后", "之后", "民事", "商事", "诉讼", "仲裁", "普通",
             "开庭", "庭审", "审理", "一般", "通常", "大致", "大概", "大约", "正常", "多久",
             "流程", "程序", "步骤", "环节", "经过", "包括", "哪些", "怎样", "怎么", "什么", "需要", "请问",
-            "从", "到", "能", "会", "要", "的", "是", "在", "和", "与", "啊", "呢", "吗");
+            "从", "到", "能", "会", "要", "的", "是", "在", "和", "与", "啊", "呢");
 
-    /** English whole-word allowlist for general hearing procedure/duration questions. */
+    /** English whole-word allowlist for general hearing procedure/duration questions ("until" omitted intentionally). */
     private static final Set<String> GENERAL_EN_ALLOWLIST = Set.of(
             "how", "long", "does", "do", "a", "an", "the",
             "civil", "commercial", "lawsuit", "litigation", "arbitration", "case", "cases",
             "usually", "generally", "typically", "normally", "general", "usual", "typical", "rough", "roughly",
-            "take", "takes", "before", "until", "to", "get", "reach", "for", "of", "in", "at",
+            "take", "takes", "before", "to", "get", "reach", "for", "of", "in", "at",
             "hearing", "trial", "process", "procedure", "step", "steps", "stage", "stages",
             "what", "is", "are", "there", "filing", "suing");
 
@@ -88,17 +96,59 @@ public final class ClientAgentPolicy {
 
     /** Escalation decided without the model, or null. Lawyer topics are matched as whole phrases. */
     public static Result precheck(ClientAgentDefinition def, String question) {
-        String q = normalizeWhitespace(question);
-        for (String t : URGENT_TERMS) if (q.contains(t)) return Result.escalate(Reason.URGENT, t);
+        String q = normalizeWhitespace(com.checkba.util.ZhHantConverter.toSimplified(question));
+        String compact = removeGapsBetweenHan(q);
+        for (String t : URGENT_TERMS) {
+            if (q.contains(t) || compact.contains(t)) return Result.escalate(Reason.URGENT, t);
+        }
         Matcher hearing = HEARING_OR_TRIAL.matcher(q);
-        if (hearing.find() && !isPureGeneralProcedureQuestion(q)) {
+        if (!hearing.find()) hearing = HEARING_OR_TRIAL.matcher(compact);
+        else hearing.reset();
+        if (hearing.find() && !isPureGeneralProcedureQuestion(compact)) {
             return Result.escalate(Reason.URGENT, hearing.group());
         }
         String caseUrgent = caseSpecificUrgentMatch(q);
         if (caseUrgent != null) return Result.escalate(Reason.URGENT, caseUrgent);
-        for (String t : LAWYER_REQUEST_TERMS) if (q.contains(t)) return Result.escalate(Reason.ASKED_FOR_LAWYER, t);
-        for (String t : lawyerTopics(def)) if (q.contains(normalizeWhitespace(t))) return Result.escalate(Reason.LAWYER_TOPIC, t);
+        for (String t : LAWYER_REQUEST_TERMS) {
+            if (q.contains(t) || compact.contains(t)) return Result.escalate(Reason.ASKED_FOR_LAWYER, t);
+        }
+        for (String t : lawyerTopics(def)) {
+            String nt = normalizeWhitespace(com.checkba.util.ZhHantConverter.toSimplified(t));
+            if (q.contains(nt) || compact.contains(nt)) return Result.escalate(Reason.LAWYER_TOPIC, t);
+        }
         return null;
+    }
+
+    /**
+     * Remove whitespace and punctuation inserted directly between two Han characters (e.g. "开 庭", "开-庭",
+     * "传 票", "冻 结") while preserving spaces around Latin/digit tokens and sentence boundaries elsewhere.
+     */
+    private static String removeGapsBetweenHan(String s) {
+        if (s == null || s.isEmpty()) return "";
+        int[] cps = s.codePoints().toArray();
+        StringBuilder out = new StringBuilder(s.length());
+        int n = cps.length;
+        int i = 0;
+        while (i < n) {
+            int cp = cps[i];
+            if (isHan(cp) || Character.isLetterOrDigit(cp)) {
+                out.appendCodePoint(cp);
+                i++;
+                continue;
+            }
+            int runStart = i;
+            while (i < n && !Character.isLetterOrDigit(cps[i])) i++;
+            boolean prevHan = runStart > 0 && isHan(cps[runStart - 1]);
+            boolean nextHan = i < n && isHan(cps[i]);
+            if (!(prevHan && nextHan)) {
+                for (int k = runStart; k < i; k++) out.appendCodePoint(cps[k]);
+            }
+        }
+        return out.toString();
+    }
+
+    private static boolean isHan(int cp) {
+        return Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN;
     }
 
     /** Lowercase and collapse consecutive whitespace runs into a single ASCII space. */
@@ -139,6 +189,7 @@ public final class ClientAgentPolicy {
             }
             return rest.isBlank();
         }
+        if (stripped.contains("the case") || stripped.contains("is there a")) return false;
         String[] words = stripped.strip().split(" ");
         boolean sawWord = false;
         for (String w : words) {
@@ -217,6 +268,12 @@ public final class ClientAgentPolicy {
                     || containsAnyWord(words, "today", "tomorrow", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
                     || hasOrdinalDay(words))) {
                 return "go to court";
+            }
+            if (s.contains("court is")
+                    && (s.contains("next week") || s.contains("this week")
+                    || containsAnyWord(words, "today", "tomorrow", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+                    || hasOrdinalDay(words))) {
+                return "court date";
             }
             if (s.contains("last day")
                     && (s.contains("hand in") || containsAnyWord(words, "evidence", "file", "filing", "submit", "send", "appeal", "respond"))) {

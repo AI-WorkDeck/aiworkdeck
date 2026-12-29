@@ -41,6 +41,7 @@ class ClientAgentPolicyTest {
                 "一般民事诉讼流程大概多久开庭？",
                 "开庭的流程一般是怎样的",
                 "普通案子从起诉到开庭要经过哪些步骤",
+                "起诉后一般多久开庭",
                 "How long does a civil lawsuit usually take before a hearing?")) {
             assertNull(ClientAgentPolicy.precheck(DEF, general), "expected general procedure to pass precheck: " + general);
         }
@@ -134,7 +135,68 @@ class ClientAgentPolicyTest {
                 "I really am very unhappy with how all of this ended and want to file an appeal",
                 "What is the last day that I am still allowed to hand in all of the evidence?",
                 "My case has been waiting for ages and ages, will it be coming up soon?",
-                "Do I have to go to court with my husband and the kids next week?")) {
+                "Do I have to go to court with my husband and the kids next week?",
+                // 18 case-specific sentences previously leaked through loose allowlist words (13 ZH + 5 EN)
+                "案子大概多久能开庭",
+                "案子多久能开庭呢？",
+                "案子一般多久能开庭",
+                "案件大概多久开庭啊",
+                "案子会开庭吗？流程怎么走？",
+                "案子要开庭吗？大概多久？",
+                "案子开庭之后流程怎么走",
+                "案子到开庭大概多久",
+                "仲裁案子大概多久能开庭",
+                "案子立案以后多久能开庭",
+                "要开庭吗？一般是什么流程",
+                "开庭怎么走",
+                "开庭要怎么走啊",
+                "How long before the case is at trial?",
+                "Is there a hearing in the case? How long is the process?",
+                "What is the process at the hearing in the case?",
+                "How long until the hearing?",
+                "How long until the trial?",
+                // Guard for GENERAL_PROCEDURE_MARKER: allowlist-only tokens without any general-procedure marker must still escalate
+                "起诉开庭",
+                "civil lawsuit before a hearing",
+                // Personal safety & detention/custody
+                "我不想活了",
+                "对方说要弄死我",
+                "我弟弟进看守所了",
+                "我爸被派出所叫走了",
+                "I want to kill myself",
+                "He said he will kill me",
+                "My brother is in jail",
+                "He was taken into custody",
+                // Hearing/court attendance synonyms
+                "明天出庭要带什么",
+                "下礼拜出庭，流程是什么",
+                "十五号要出庭",
+                "周三上庭要穿什么",
+                "后天上庭，紧张",
+                "下周二去法庭要带什么",
+                "庭前会议是哪天",
+                "庭期定了没有",
+                "排期排到几号了",
+                "I have court tomorrow",
+                "My court is on Friday",
+                "I have to be in court on Monday, what do I wear?",
+                "Court is Tuesday, what's the process?",
+                "My courtdate is next week",
+                // Split characters (spaces/punctuation between Han chars) & Traditional Chinese
+                "开 庭 在 下 周 三",
+                "开 庭 流程是什么，后天就到了",
+                "开-庭是十五号",
+                "开。庭是周五",
+                "周五开　庭，流程是什么",
+                "传 票 收到了",
+                "传-票怎么弄",
+                "15 号 开庭 一般 流程",
+                "冻 结 了我的卡",
+                "【开庭】【后天】【流程】",
+                "開庭是下週三",
+                "下週三開庭，流程是什麼",
+                "收到傳票了",
+                "帳戶被凍結")) {
             var r = ClientAgentPolicy.precheck(DEF, urgent);
             assertNotNull(r, "expected urgent escalation for: " + urgent);
             assertEquals(ClientAgentPolicy.Reason.URGENT, r.reason(), urgent);
