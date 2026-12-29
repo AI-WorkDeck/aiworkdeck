@@ -40,9 +40,9 @@ public class MobileAssignmentRelayStore {
     static final int MAX_KNOWN_DEVICES = 10_000;
     /** 会取件的版本每 60 秒来一次；连着门铃超过这么久还没来过的，是不会取件的旧版本（0.95 / 0.96）。 */
     static final long SILENT_AFTER_MS = 90_000;
-    /** 桌面取件时报的「认识助理动作」：on / off（本机关了开关）；旧版本不报。 */
-    static final String ASSISTANTS_ON = "on";
-    static final String ASSISTANTS_OFF = "off";
+    /** 桌面取件时报的「认识助理动作」「打开了远程访问」：on / off（本机关了开关）；旧版本不报。 */
+    static final String ON = "on";
+    static final String OFF = "off";
     private static final String STOP = "CHAT_STOP";
 
     public enum Outcome { OK, STALE, FORBIDDEN }
@@ -147,13 +147,18 @@ public class MobileAssignmentRelayStore {
         return take(userId, deviceId, null);
     }
 
+    public List<Map<String, Object>> take(Long userId, String deviceId, String assistants) {
+        return take(userId, deviceId, assistants, null);
+    }
+
     /**
      * 仅扫描该 (userId, deviceId) 桶内的待取请求，避免跨租户 O(N) 扫描。
      *
-     * @param assistants 桌面报的助理能力（{@link #ASSISTANTS_ON} / {@link #ASSISTANTS_OFF}；旧版本为 null）。
+     * @param assistants 桌面报的助理能力（{@link #ON} / {@link #OFF}；旧版本为 null）。
      *                   不是 on 的，助理动作不发给它、当场回绝，手机不用等满超时。
+     * @param workbench  桌面报的远程访问（同上，dev-board#1918），管 {@code WB_*} 动作。
      */
-    public List<Map<String, Object>> take(Long userId, String deviceId, String assistants) {
+    public List<Map<String, Object>> take(Long userId, String deviceId, String assistants, String workbench) {
         if (userId == null || deviceId == null) return List.of();
         polledDevices.put(deviceKey(userId, deviceId), assistants == null ? "" : assistants);
         Set<String> bucket = byUserDevice.get(deviceKey(userId, deviceId));
@@ -169,9 +174,14 @@ public class MobileAssignmentRelayStore {
         mine.sort(Comparator.comparingLong(r -> r.seq));
         List<Map<String, Object>> out = new ArrayList<>();
         for (Request r : mine) {
-            if (DesktopAssistantRelayService.ACTIONS.contains(r.action) && !ASSISTANTS_ON.equals(assistants)) {
-                complete(userId, deviceId, r.id, Map.of("ok", false, "code", ASSISTANTS_OFF.equals(assistants)
+            if (DesktopAssistantRelayService.ACTIONS.contains(r.action) && !ON.equals(assistants)) {
+                complete(userId, deviceId, r.id, Map.of("ok", false, "code", OFF.equals(assistants)
                         ? MobileAssistantRelayException.ASSISTANTS_DISABLED : MobileAssistantRelayException.UNKNOWN_ACTION));
+                continue;
+            }
+            if (workbench(r.action) && !ON.equals(workbench)) {
+                complete(userId, deviceId, r.id, Map.of("ok", false, "code", OFF.equals(workbench)
+                        ? RemoteAccessException.REMOTE_OFF : MobileAssistantRelayException.UNKNOWN_ACTION));
                 continue;
             }
             if (r.dispatched.compareAndSet(false, true)) {
@@ -192,7 +202,7 @@ public class MobileAssignmentRelayStore {
         if (r == null) return Outcome.STALE;
         // 请求派给哪台就只收哪台的结果。0.97 及更早的桌面回传不带设备：只会处理收件箱动作，照收
         boolean sameDevice = deviceId == null || deviceId.isBlank()
-                ? !DesktopAssistantRelayService.ACTIONS.contains(r.action) : deviceId.equals(r.deviceId);
+                ? !DesktopAssistantRelayService.ACTIONS.contains(r.action) && !workbench(r.action) : deviceId.equals(r.deviceId);
         return userId != null && userId.equals(r.userId) && sameDevice ? Outcome.OK : Outcome.FORBIDDEN;
     }
 
@@ -294,7 +304,11 @@ public class MobileAssignmentRelayStore {
     int assistantsRank(Long userId, String deviceId, long onlineMs) {
         String reported = polledDevices.get(deviceKey(userId, deviceId));
         if (reported == null) return onlineMs > SILENT_AFTER_MS ? 3 : 1;
-        return ASSISTANTS_ON.equals(reported) ? 0 : 2;
+        return ON.equals(reported) ? 0 : 2;
+    }
+
+    private static boolean workbench(String action) {
+        return action != null && action.startsWith(RemoteDeviceService.ACTION_PREFIX);
     }
 
     private static String deviceKey(Long userId, String deviceId) {

@@ -147,6 +147,96 @@ test('desktop-build.yml: the tag build creates a draft Release', () => {
   assert.strictEqual(step.with.draft, true)
 })
 
+// dev-board#2971: GitHub's own choice skipped v0.98.1 for v0.98.2, and for the preview tag v0.100.0-review-only it took
+// the engine prerelease lowa-engine-24.2.8-zh-r17, leaving out 105 PRs.
+const release = (tag_name, flags = {}) => ({ tag_name, draft: false, prerelease: false, ...flags })
+const mixedReleases = [
+  release('v0.100.0', { draft: true }),
+  release('lowa-engine-24.2.8-zh-r17-1g', { prerelease: true }),
+  release('lowa-engine-24.2.8-zh-r17', { prerelease: true }),
+  release('pack-pptx-runtime-v1.0.11', { prerelease: true }),
+  release('pack-pptx-runtime-v9.0.0'), // not a prerelease by mistake: the name alone must rule it out
+  release('v0.98.1'), // published after v0.99.0, so list order is not version order
+  release('v0.99.0'),
+  release('v0.99.1', { prerelease: true }),
+  release('v0.98.0'),
+  release('v0.99.0-rc1'),
+  release('v0.9.3'),
+  release('v0.10.0'),
+]
+
+test('previous-release-tag: picks the highest published product release below the tag', () => {
+  const { previousReleaseTag } = require('../scripts/previous-release-tag')
+  for (const [tag, previous] of [
+    ['v0.100.0', 'v0.99.0'], // numeric, not alphabetical; skips engine, pack-, draft and prerelease
+    ['v0.99.2', 'v0.99.0'], // patch: same line, skips the 0.99.1 prerelease
+    ['v0.98.2', 'v0.98.1'], // patch of an older line after 0.99.0 is out
+    ['v0.98.1', 'v0.98.0'], // re-run of a published tag never picks itself
+    ['v0.98.0', 'v0.10.0'],
+    ['v0.10.0', 'v0.9.3'],
+  ]) assert.strictEqual(previousReleaseTag(tag, mixedReleases), previous, tag)
+  assert.throws(() => previousReleaseTag('v0.9.3', mixedReleases), /no published product release/)
+  assert.throws(() => previousReleaseTag('v0.100.0', []), /no published product release/)
+  assert.throws(() => previousReleaseTag('v0.100.0-rc1', mixedReleases), /release tag must be/)
+})
+
+test('desktop-build.yml: release notes start from the previous product release, and stop when there is none', (t) => {
+  const steps = loadWorkflow('desktop-build.yml').jobs.release.steps
+  const find = steps.findIndex((s) => s.id === 'previous')
+  const publish = steps.findIndex((s) => typeof s.uses === 'string' && s.uses.startsWith('softprops/action-gh-release'))
+  assert.ok(find >= 0 && find < publish)
+  assert.strictEqual(steps[find]['continue-on-error'], undefined)
+  assert.strictEqual(steps[publish].with.generate_release_notes, true)
+  assert.strictEqual(steps[publish].with.previous_tag, '${{ steps.previous.outputs.tag }}')
+
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'awd-previous-tag-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const output = path.join(dir, 'output')
+  // Runs the workflow's own script; only the GitHub call is replaced.
+  const run = (releases, ghStatus = 0) => {
+    fs.writeFileSync(output, '')
+    const result = require('child_process').spawnSync('bash', ['--noprofile', '--norc', '-e', '-c', `
+      gh() { printf '%s' "$RELEASES"; return ${ghStatus}; }
+      ${steps[find].run}
+    `], {
+      cwd: path.join(__dirname, '../..'),
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        RELEASES: releases.map((r) => JSON.stringify(r) + '\n').join(''),
+        GITHUB_REPOSITORY: 'AI-WorkDeck/aiworkdeck',
+        GITHUB_REF_NAME: 'v0.100.0',
+        GITHUB_OUTPUT: output.replace(/\\/g, '/'),
+      },
+    })
+    return { status: result.status, stderr: result.stderr, output: fs.readFileSync(output, 'utf8') }
+  }
+  const ok = run(mixedReleases)
+  assert.strictEqual(ok.status, 0, ok.stderr)
+  assert.strictEqual(ok.output, 'tag=v0.99.0\n')
+  const none = run(mixedReleases.filter((r) => r.prerelease))
+  assert.notStrictEqual(none.status, 0)
+  assert.strictEqual(none.output, '')
+  const partial = run(mixedReleases, 1)
+  assert.notStrictEqual(partial.status, 0, 'a failed GitHub request must stop the job even if part of the list arrived')
+  assert.strictEqual(partial.output, '')
+})
+
+test('desktop-build.yml: the GitHub engine copy is off for release tags and the manual clean build (dev-board#2971)', () => {
+  const step = loadWorkflow('desktop-build.yml').jobs.build.steps.find((s) => s.env && 'LOWA_ENGINE_COPY' in s.env)
+  const expression = /^\$\{\{(.*)\}\}$/.exec(step.env.LOWA_ENGINE_COPY)[1]
+  const evaluate = new Function('github', 'inputs', 'startsWith', `return (${expression})`)
+  const copy = (ref, inputs) => evaluate({ ref }, inputs, (value, prefix) => value.startsWith(prefix))
+  for (const [ref, inputs, used] of [
+    ['refs/pull/2829/merge', {}, true],
+    ['refs/heads/master', {}, true], // nightly
+    ['refs/heads/master', { build_profile: 'standard' }, true],
+    ['refs/heads/master', { build_profile: 'clean' }, false],
+    ['refs/tags/v0.100.0', {}, false],
+    ['refs/tags/v0.100.0', { build_profile: 'clean' }, false],
+  ]) assert.equal(copy(ref, inputs), used ? 'https://github.com/AI-WorkDeck/aiworkdeck/releases/download/lowa-engine-' : '', `${ref} ${JSON.stringify(inputs)}`)
+})
+
 test('desktop-build.yml: sync-mirror runs only on a manual dispatch with mirror_sync_tag, never after a tag build', () => {
   const doc = loadWorkflow('desktop-build.yml')
   assert.strictEqual(doc.on.workflow_dispatch.inputs.mirror_sync_tag.type, 'string')

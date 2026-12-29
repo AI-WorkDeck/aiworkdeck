@@ -569,7 +569,7 @@ class MobileAssistantsControllerTest {
     @Test
     void theSampleProxyConfigNeverSpoolsAConversationToDisk() throws Exception {
         String conf = java.nio.file.Files.readString(java.nio.file.Path.of("../deploy/cloud/nginx-addin.conf.example"));
-        for (String path : List.of("/api/mobile/assignments/relay/", "/api/mobile/assistants")) {
+        for (String path : List.of("/api/mobile/assignments/relay/", "/api/mobile/assistants", "/api/mobile/workbench/")) {
             int at = conf.indexOf("location " + path + " {");
             assertTrue(at > 0, path);
             String block = conf.substring(at, conf.indexOf("}", at));

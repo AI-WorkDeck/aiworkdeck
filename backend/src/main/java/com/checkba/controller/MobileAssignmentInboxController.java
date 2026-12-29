@@ -117,17 +117,22 @@ public class MobileAssignmentInboxController {
         return takeRelayRequests(deviceId, null, sessionId);
     }
 
-    /** assistants：桌面是否处理助理动作（on / off，dev-board#2588）；旧版本不带。 */
+    public Map<String, Object> takeRelayRequests(String deviceId, String assistants, String sessionId) {
+        return takeRelayRequests(deviceId, assistants, null, sessionId);
+    }
+
+    /** assistants：桌面是否处理助理动作（on / off，dev-board#2588）；workbench：是否打开了远程访问（dev-board#1918）。旧版本不带。 */
     @GetMapping("/relay/requests")
     public Map<String, Object> takeRelayRequests(
             @RequestParam(value = "deviceId", required = false) String deviceId,
             @RequestParam(value = "assistants", required = false) String assistants,
+            @RequestParam(value = "workbench", required = false) String workbench,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = requireUser(sessionId);
         if (!validDeviceId(deviceId)) {
             throw new IllegalArgumentException(LangText.of("缺少设备标识", "Missing device id"));
         }
-        List<Map<String, Object>> taken = relayStore.take(userId, deviceId, assistants);
+        List<Map<String, Object>> taken = relayStore.take(userId, deviceId, assistants, workbench);
         if (!taken.isEmpty()) {
             log.debug("桌面端取走交办手机中转请求 {} 条：deviceId={}", taken.size(), deviceId);
         }

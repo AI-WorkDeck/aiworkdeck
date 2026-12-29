@@ -88,7 +88,7 @@ class MobileBackupServiceTest {
         when(backups.findByUserId(1L)).thenReturn(List.of(row));
         service.consent(1L,false,MobileBackupService.CONSENT_VERSION);
         assertTrue(row.isPendingDeletion());assertThrows(IllegalArgumentException.class,()->service.requireEligible(1L));
-        when(backups.findByPendingDeletionTrue()).thenReturn(List.of(row));when(backups.findById(9L)).thenReturn(Optional.of(row));
+        when(backups.findDueForDeletion(any())).thenReturn(List.of(row));when(backups.findById(9L)).thenReturn(Optional.of(row));
         when(blobs.exists("backup-object")).thenReturn(true);service.cleanDeleted();verify(backups,never()).delete(row);
         when(blobs.exists("backup-object")).thenReturn(false);service.cleanDeleted();verify(backups).delete(row);
     }

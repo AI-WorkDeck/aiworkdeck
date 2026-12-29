@@ -43,6 +43,18 @@ public class DesktopAssignmentRelayHandler {
         return assistants != null && assistants.enabled();
     }
 
+    private RemoteDeviceService remoteDevices;
+
+    @Autowired(required = false)
+    void setRemoteDevices(RemoteDeviceService remoteDevices) {
+        this.remoteDevices = remoteDevices;
+    }
+
+    /** 本机的远程访问（dev-board#1918）：on / off；这个版本没开放时为 null，取件时不报。 */
+    public String workbenchCapability() {
+        return remoteDevices == null ? null : remoteDevices.capability();
+    }
+
     /** 处理一条中转请求，返回直接回传云端的 body（{ok, data?, error?}）。永不抛异常。 */
     public Map<String, Object> handle(Map<String, Object> request) {
         if (request == null) {
@@ -55,6 +67,10 @@ public class DesktopAssignmentRelayHandler {
         Long localUserId = localIdentityService.localUserId();
         if (localUserId == null) {
             return fail(LangText.of("桌面端尚未初始化本地用户", "Desktop user is not ready"));
+        }
+        // 动作名在签名里，照原样交过去
+        if (remoteDevices != null && request.get("action") instanceof String raw && raw.startsWith(RemoteDeviceService.ACTION_PREFIX)) {
+            return remoteDevices.handle(raw, params);
         }
         if (assistants != null && DesktopAssistantRelayService.ACTIONS.contains(action)) {
             return assistants.handle(localUserId, action, params);

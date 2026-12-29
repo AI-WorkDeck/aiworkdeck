@@ -252,6 +252,7 @@ public class CloudStorageQuotaService {
             total = Math.addExact(total, measuredBytes(file));
         }
         if (mobileBackups != null) for (var backup : mobileBackups.findByUserId(userId)) {
+            if (backup.isHeld()) continue; // dev-board#3025: kept for recovery only, at our cost
             total = Math.addExact(total, backup.getSize());
         }
         if (versionObjects != null) for (var object : versionObjects.findByUserId(userId)) {
