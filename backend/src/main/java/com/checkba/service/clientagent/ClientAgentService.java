@@ -307,7 +307,7 @@ public class ClientAgentService {
         out.put("publishedAt", a.getPublishedAt().toString());
         out.put("docCount", a.getDocCount());
         out.put("totalChars", a.getTotalChars());
-        out.put("definition", read(a.getDefinitionJson()));
+        out.put("definition", definition(a).toMap());
         out.put("publishedBy", displayName(a.getOwnerUserId()));
         out.put("publishedByMe", Objects.equals(a.getOwnerUserId(), viewer));
         out.put("openEscalations", escalations.countByProjectIdAndStatus(a.getProjectId(), "OPEN"));
@@ -608,6 +608,7 @@ public class ClientAgentService {
         Loaded hit = cache.get(key);
         if (hit != null) return hit;
         List<ClientAgentKnowledge.Doc> list = docs.findByAgentIdOrderByPathAsc(agent.getId()).stream()
+                .filter(d -> !ClientAgentDefinition.isInternalMemoryPath(d.getPath()))
                 .map(d -> new ClientAgentKnowledge.Doc(d.getPath(), d.getContent())).toList();
         Loaded loaded = new Loaded(definition(agent), new ClientAgentKnowledge(list), ClientAgentKnowledge.titles(list, 60));
         cache.keySet().removeIf(k -> k.startsWith(agent.getId() + ":"));
@@ -653,7 +654,7 @@ public class ClientAgentService {
         for (Object o : list) {
             if (!(o instanceof Map<?, ?> m) || !(m.get("path") instanceof String path) || !(m.get("content") instanceof String content)) continue;
             String p = path.strip();
-            if (p.isEmpty() || p.length() > MAX_DOC_PATH || !seen.add(p)) continue;
+            if (p.isEmpty() || p.length() > MAX_DOC_PATH || ClientAgentDefinition.isInternalMemoryPath(p) || !seen.add(p)) continue;
             total += content.length();
             if (total > ClientAgentKnowledge.MAX_TOTAL_CHARS)
                 throw new IllegalArgumentException(LangText.of("资料总量超过上限（200 万字），请少选几个文件夹", "The notes exceed the 2-million-character limit; please select fewer folders"));

@@ -45,14 +45,16 @@ public class ClientAgentBuilderService {
             throw new ClientAgentService.Forbidden();
     }
 
-    /** Folders of the current vault, with how many notes each holds (subfolders included). */
+    /** Folders of the current vault, with how many notes each holds (subfolders included). Excludes AI Memory (dev-board#2000). */
     public Map<String, Object> folders() throws IOException {
         VaultService.Info info = vault.info(false);
         Map<String, Integer> notes = new TreeMap<>();
         List<VaultService.Entry> tree = vault.tree();
-        for (VaultService.Entry e : tree) if (e.dir()) notes.put(e.path(), 0);
         for (VaultService.Entry e : tree) {
-            if (e.dir() || !isNote(e.path())) continue;
+            if (e.dir() && !ClientAgentDefinition.isInternalMemoryPath(e.path())) notes.put(e.path(), 0);
+        }
+        for (VaultService.Entry e : tree) {
+            if (e.dir() || !isNote(e.path()) || ClientAgentDefinition.isInternalMemoryPath(e.path())) continue;
             for (String folder : notes.keySet()) if (e.path().startsWith(folder + "/")) notes.merge(folder, 1, Integer::sum);
         }
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -65,16 +67,17 @@ public class ClientAgentBuilderService {
         return out;
     }
 
-    /** Markdown notes under the selected folders, in path order, within the publishing caps. */
+    /** Markdown notes under the selected folders, in path order, within the publishing caps. Never reads AI Memory (dev-board#2000). */
     public Snapshot snapshot(ClientAgentDefinition def) throws IOException {
-        List<String> folders = def.folders();
+        List<String> folders = def.folders().stream().filter(f -> !ClientAgentDefinition.isInternalMemoryPath(f)).toList();
         List<ClientAgentKnowledge.Doc> out = new ArrayList<>();
         int skipped = 0;
         long chars = 0;
         if (folders.isEmpty()) return new Snapshot(out, 0, 0);
         VaultAiMarks.Marks marks = aiMarks.current();
         for (VaultService.Entry e : vault.tree()) {
-            if (e.dir() || !isNote(e.path()) || folders.stream().noneMatch(f -> e.path().startsWith(f + "/"))) continue;
+            if (e.dir() || !isNote(e.path()) || ClientAgentDefinition.isInternalMemoryPath(e.path())
+                    || folders.stream().noneMatch(f -> e.path().startsWith(f + "/"))) continue;
             VaultService.NoteView note;
             try { note = vault.read(e.path()); } catch (IOException | RuntimeException unreadable) { skipped++; continue; }
             if (marks.blocks(note)) { skipped++; continue; }

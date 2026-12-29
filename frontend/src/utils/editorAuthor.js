@@ -33,9 +33,29 @@ export const PLACEHOLDER_AUTHOR_NAMES = Object.freeze([
   'स्थानीय उपयोगकर्ता', 'مستخدم محلي',
 ])
 
+// One explicit character set per class, aligned with mobile PersonalName (dev-board#2256, #2267):
+// SPACE is JavaScript's \s plus U+0085 (NEL); DIGIT is ASCII plus the digit sets of shipped locales
+// (full-width, Arabic-Indic, Persian, Devanagari, Thai).
+const SPACE = '\\t\\n\\u000b\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff'
+const DIGIT = '0-9\\uff10-\\uff19\\u0660-\\u0669\\u06f0-\\u06f9\\u0966-\\u096f\\u0e50-\\u0e59'
+const IS_SPACE = new RegExp(`^[${SPACE}]$`)
+const EMAIL = new RegExp(`^[^${SPACE}@]+@[^${SPACE}@]+$`)
+const SEPARATORS = new RegExp(`[${SPACE}\\-()+]`, 'g')
+const PHONE_LIKE = new RegExp(`^[${DIGIT}*]{7,}$`)
+const DIGITS = new RegExp(`[${DIGIT}]`, 'g')
+
+function trimSpace(name) {
+  const s = String(name == null ? '' : name)
+  let start = 0
+  let end = s.length
+  while (start < end && IS_SPACE.test(s[start])) start++
+  while (end > start && IS_SPACE.test(s[end - 1])) end--
+  return s.slice(start, end)
+}
+
 /** 这个署名是不是免登占位名（不是用户自己的名字）。 */
 export function isPlaceholderAuthor(name) {
-  return PLACEHOLDER_AUTHOR_NAMES.includes(String(name == null ? '' : name).trim())
+  return PLACEHOLDER_AUTHOR_NAMES.includes(trimSpace(name))
 }
 
 /**
@@ -44,20 +64,21 @@ export function isPlaceholderAuthor(name) {
  */
 export function needsAuthorPrompt({ override, resolvedName, dismissed }) {
   if (dismissed) return false
-  if (String(override || '').trim()) return false
-  return !String(resolvedName || '').trim() || isPlaceholderAuthor(resolvedName)
+  if (trimSpace(override)) return false
+  return !trimSpace(resolvedName) || isPlaceholderAuthor(resolvedName)
 }
 
 /**
- * 这个「展示名」其实是邮箱或手机号（含官网打码后的 l*****@… / 138****1234）。
+ * 这个「展示名」其实是邮箱或手机号（含官网打码后的 l*****@… / 138****1234，及全角/阿拉伯-印度/波斯/天城文/泰文数字）。
  * 署名会落进交给对方的文档，联系方式（打码也一样）永远不当署名用：没有真名就走 D8 问一次
- * （QA N6, rc-0.94.0；负责人决定 2026-12-08）。
+ * （QA N6, rc-0.94.0；负责人决定 2026-12-08；多脚本数字对齐手机端 dev-board#2267）。
  */
 export function isContactIdentifier(name) {
-  const v = String(name == null ? '' : name).trim()
-  if (/^[^\s@]+@[^\s@]+$/.test(v)) return true
-  const compact = v.replace(/[\s\-()+]/g, '')
-  return /^[\d*]{7,}$/.test(compact) && (compact.match(/\d/g) || []).length >= 4
+  const v = trimSpace(name)
+  if (!v) return false
+  if (EMAIL.test(v)) return true
+  const compact = v.replace(SEPARATORS, '')
+  return PHONE_LIKE.test(compact) && (compact.match(DIGITS) || []).length >= 4
 }
 
 /**
@@ -66,7 +87,7 @@ export function isContactIdentifier(name) {
  * 同一个账户在各处显示同一个名字（dev-board#2054）。
  */
 export function personalName(name) {
-  const v = String(name == null ? '' : name).trim()
+  const v = trimSpace(name)
   if (!v || isContactIdentifier(v) || isPlaceholderAuthor(v)) return ''
   return v
 }
@@ -76,7 +97,7 @@ export function pickAuthorName(...sources) {
   for (const s of sources) {
     if (!s || typeof s !== 'object') continue
     for (const k of NAME_KEYS) {
-      const v = String(s[k] == null ? '' : s[k]).trim()
+      const v = trimSpace(s[k])
       if (v && !isContactIdentifier(v)) return v
     }
   }
