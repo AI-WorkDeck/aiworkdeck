@@ -19,6 +19,29 @@ import static org.junit.jupiter.api.Assertions.*;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 abstract class MeetingOriginalDatabaseTest {
+    @Autowired ProjectTranscriptVocabularyRepository vocabularies;
+    @Autowired ProjectTranscriptConsentRepository consents;
+
+    @Test void vocabularyAndDefaultOffConsentRoundTripAndRollbackOnBothDatabases() {
+        var words = new ProjectTranscriptVocabulary(); words.setProjectId(987654L);
+        words.setTermsJson("[{\"text\":\"林青\",\"source\":\"MANUAL\"}]");
+        var stored = vocabularies.saveAndFlush(words);
+        assertEquals(words.getTermsJson(), vocabularies.findByProjectId(987654L).orElseThrow().getTermsJson());
+        var consent = new ProjectTranscriptConsent(); consent.setProjectId(987654L);
+        consents.saveAndFlush(consent);
+        assertFalse(consents.findByProjectId(987654L).orElseThrow().isEnabled());
+        assertThrows(IllegalStateException.class, () -> new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            var pending = vocabularies.findById(stored.getId()).orElseThrow();
+            pending.setTermsJson("[]"); vocabularies.saveAndFlush(pending);
+            throw new IllegalStateException("synthetic rollback");
+        }));
+        assertEquals(words.getTermsJson(), vocabularies.findById(stored.getId()).orElseThrow().getTermsJson());
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> {
+            var duplicate = new ProjectTranscriptVocabulary(); duplicate.setProjectId(987654L);
+            vocabularies.saveAndFlush(duplicate);
+        });
+        vocabularies.deleteById(stored.getId()); consents.deleteById(consent.getId());
+    }
     @Autowired MeetingRecordingRepository meetings;
     @Autowired ProjectRepository projects;
     @Autowired EntityManager em;
