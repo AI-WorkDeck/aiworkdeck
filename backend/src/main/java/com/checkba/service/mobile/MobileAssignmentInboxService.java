@@ -605,7 +605,7 @@ public class MobileAssignmentInboxService {
                     return AppLanguageScope.call(language, () -> view.apply(outcomeOf(late == null ? reply : null)));
                 });
         boolean nudged = stream != null && stream.nudge(userId, target.deviceId(), NUDGE_KIND);
-        if (!nudged && !stream.isOnline(userId, target.deviceId()) && relayStore.withdrawAsOffline(pending.id())) {
+        if (!nudged && stream != null && !stream.isOnline(userId, target.deviceId()) && relayStore.withdrawAsOffline(pending.id())) {
             log.debug("按门铃时发现桌面已断开，按离线作答：id={}, action={}", pending.id(), action);
         } else if (!nudged) {
             log.debug("交办手机中转门铃未直达，等待轮询兜底：id={}, action={}", pending.id(), action);
