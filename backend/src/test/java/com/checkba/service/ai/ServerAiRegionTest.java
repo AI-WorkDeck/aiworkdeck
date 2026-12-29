@@ -3,8 +3,7 @@
 package com.checkba.service.ai;
 
 import com.checkba.config.AiRegionProperties;
-import com.checkba.model.entity.PlatformAiKey;
-import com.checkba.repository.PlatformAiKeyRepository;
+import com.checkba.service.ai.AiRegionPolicy.Family;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -28,7 +27,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 
 import static com.checkba.service.ai.AiRegionPolicy.Verdict.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -43,8 +44,9 @@ class ServerAiRegionTest {
 
     @TempDir Path dir;
     private final AiRegionProperties properties = new AiRegionProperties();
-    private final PlatformAiKeyRepository keys = mock(PlatformAiKeyRepository.class);
-    private final PlatformAiKey stored = new PlatformAiKey();
+    private final PlatformAiKeyService keys = mock(PlatformAiKeyService.class);
+    /** What the website was told, in order: "user countries". */
+    private final List<String> told = new CopyOnWriteArrayList<>();
     private Instant now = Instant.parse("2026-12-28T00:00:00Z");
     private ServerAiRegion region;
     private AiRegionPolicy policy;
@@ -53,17 +55,32 @@ class ServerAiRegionTest {
     void setUp() throws Exception {
         properties.getServer().setFamilies(List.of("anthropic"));
         properties.getServer().setCountryDb(CountryMmdb.write(dir.resolve("c.mmdb"), now.minus(Duration.ofDays(3))).toString());
-        stored.setClosedWeight("anthropic");
-        when(keys.findByUserId(any())).thenReturn(Optional.of(stored));
+        when(keys.fingerprintOrNull(any())).thenReturn("key-1");
+        when(keys.alignRegion(any(), any())).thenAnswer(i -> website(i.getArgument(0), i.getArgument(1)));
         build();
     }
 
     private void build() {
         region = new ServerAiRegion(properties, keys);
+        region.pool = Runnable::run;
         region.clock = () -> now;
         policy = AiRegionPolicy.withDefaults();
         policy.setLocalModeForTest(false);
         policy.setServerRegionForTest(region);
+    }
+
+    /** The website: Claude, unless a country is unknown or on no list. */
+    private Set<Family> website(Long user, String countries) {
+        told.add(user + " " + countries);
+        boolean fine = !countries.matches(".*(unknown|CN|HK|MO|RU).*");
+        return fine ? Set.of(Family.ANTHROPIC) : Set.of();
+    }
+
+    /** Waits for the background requests. */
+    private void toldInTheEnd(String... expected) throws Exception {
+        for (int i = 0; i < 200 && told.size() < expected.length; i++) Thread.sleep(10);
+        Thread.sleep(30);
+        assertEquals(List.of(expected), told);
     }
 
     @AfterEach
@@ -244,28 +261,203 @@ class ServerAiRegionTest {
     }
 
     @Test
-    @DisplayName("the website must have allowed Claude for the key; an unreadable record is a no")
+    @DisplayName("the website must allow Claude for the person's countries; no answer, no key or an error is a no")
     void theWebsiteDecidesToo() {
         visit(ANN, "US");
-        for (String none : new String[]{null, "", "openai", "anthropic-x"}) {
-            stored.setClosedWeight(none);
+        assertEquals(ALLOWED, asks(ANN));
+        for (Set<Family> none : new java.util.ArrayList<>(java.util.Arrays.asList(null, Set.<Family>of(), Set.of(Family.OPENAI)))) {
+            build();
+            org.mockito.Mockito.doReturn(none).when(keys).alignRegion(any(), any());
+            visit(ANN, "US");
             assertEquals(SWITCH_OFF, asks(ANN), String.valueOf(none));
         }
-        when(keys.findByUserId(any())).thenReturn(Optional.empty());
+        build();
+        org.mockito.Mockito.doThrow(new IllegalStateException("website")).when(keys).alignRegion(any(), any());
+        visit(ANN, "US");
         assertEquals(SWITCH_OFF, asks(ANN));
-        when(keys.findByUserId(any())).thenThrow(new IllegalStateException("database"));
+        org.mockito.Mockito.doReturn(Set.of(Family.ANTHROPIC)).when(keys).alignRegion(any(), any());
+        assertEquals(SWITCH_OFF, asks(ANN), "not asked again at once");
+        now = now.plus(Duration.ofMinutes(1));
+        assertEquals(ALLOWED, asks(ANN), "asked again after a minute");
+        when(keys.fingerprintOrNull(any())).thenReturn(null);
+        assertEquals(SWITCH_OFF, asks(ANN), "no key");
+        when(keys.fingerprintOrNull(any())).thenThrow(new IllegalStateException("database"));
+        assertEquals(SWITCH_OFF, asks(ANN));
+        visit(ANN, "US"); // must not throw either
+    }
+
+    @Test
+    @DisplayName("the key follows the person: told at the question, again when a country is added, a new key or ten minutes later")
+    void theKeyFollowsThePerson() throws Exception {
+        visit(ANN, "US");
+        toldInTheEnd("7 US");
+        visit(ANN, "US");
+        assertEquals(ALLOWED, asks(ANN));
+        toldInTheEnd("7 US");
+        traffic(ANN, "CN"); // another device, no question asked
+        toldInTheEnd("7 US", "7 CN,US");
+        now = now.plus(Duration.ofHours(6));
+        visit(ANN, "US");
+        assertEquals(ALLOWED, asks(ANN));
+        toldInTheEnd("7 US", "7 CN,US", "7 US");
+        now = now.plus(Duration.ofMinutes(10));
+        assertEquals(ALLOWED, asks(ANN));
+        toldInTheEnd("7 US", "7 CN,US", "7 US", "7 US");
+        when(keys.fingerprintOrNull(any())).thenReturn("key-2");
+        assertEquals(ALLOWED, asks(ANN));
+        toldInTheEnd("7 US", "7 CN,US", "7 US", "7 US", "7 US");
+    }
+
+    @Test
+    @DisplayName("an unknown country is told as unknown, never left out")
+    void unknownIsTold() throws Exception {
+        visit(ANN, "US");
+        visit(ANN, "not in the file");
+        toldInTheEnd("7 US", "7 unknown");
+    }
+
+    @Test
+    @DisplayName("every family off: earlier keys still follow the person, nothing is kept beyond the answer; without a country file nothing is sent")
+    void offStillCorrectsEarlierKeys() throws Exception {
+        properties.getServer().setFamilies(List.of());
+        build();
+        traffic(ANN, "US");
+        visit(ANN, "CN");
+        toldInTheEnd("7 CN");
+        now = now.plus(Duration.ofMinutes(15));
+        region.sweep();
+        assertEquals(0, region.kept());
+        properties.getServer().setCountryDb("");
+        build();
+        visit(ANN, "US");
+        toldInTheEnd("7 CN");
+        during(from("US"), () -> assertEquals("unknown", policy.personCountries(ANN)));
+    }
+
+    @Test
+    @DisplayName("a slow older request cannot take effect after a newer one, and one that was overtaken is not sent")
+    void inOrder() throws Exception {
+        region.pool = java.util.concurrent.ForkJoinPool.commonPool();
+        CountDownLatch release = new CountDownLatch(1);
+        org.mockito.Mockito.doAnswer(i -> {
+            if (told.isEmpty()) { told.add("slow"); release.await(); return Set.of(Family.ANTHROPIC); }
+            return website(i.getArgument(0), i.getArgument(1));
+        }).when(keys).alignRegion(any(), any());
+        visit(ANN, "US");
+        toldInTheEnd("slow");
+        visit(ANN, "JP");
+        visit(ANN, "CN");
+        now = now.plus(Duration.ofHours(1));
+        region.sweep(); // keeps the queue
+        toldInTheEnd("slow");
+        release.countDown();
+        toldInTheEnd("slow", "7 CN,JP,US");
+        assertEquals(REGION, asks(ANN));
+    }
+
+    @Test
+    @DisplayName("an answer that was replaced while a check waited for it does not count, and neither does where the person was before")
+    void replacedWhileWaiting() throws Exception {
+        for (String next : List.of("JP", "CN")) {
+            told.clear();
+            build();
+            region.pool = java.util.concurrent.ForkJoinPool.commonPool();
+            CountDownLatch release = new CountDownLatch(1);
+            org.mockito.Mockito.doAnswer(i -> {
+                told.add(i.getArgument(0) + " " + i.getArgument(1));
+                if (!"US".equals(i.getArgument(1))) return Set.of();
+                release.await();
+                return Set.of(Family.ANTHROPIC);
+            }).when(keys).alignRegion(any(), any());
+            visit(ANN, "US");
+            var waiting = java.util.concurrent.CompletableFuture.supplyAsync(() -> asks(ANN));
+            Thread.sleep(200);
+            traffic(ANN, next);
+            release.countDown();
+            assertEquals("CN".equals(next) ? REGION : SWITCH_OFF, waiting.get(4, java.util.concurrent.TimeUnit.SECONDS), next);
+        }
+    }
+
+    @Test
+    @DisplayName("a key handed out again, even the same one, is asked about again and the earlier answer does not count meanwhile")
+    void aKeyHandedOutAgain() throws Exception {
+        policy.record(ANN, null);
+        toldInTheEnd(); // nothing was asked before, nothing to correct
+        visit(ANN, "US");
+        assertEquals(ALLOWED, asks(ANN));
+        org.mockito.Mockito.doAnswer(i -> { website(i.getArgument(0), i.getArgument(1)); return Set.of(); }).when(keys).alignRegion(any(), any());
+        policy.record(ANN, AiRegionFixtures.aiRegion("US"));
+        toldInTheEnd("7 US", "7 US");
         assertEquals(SWITCH_OFF, asks(ANN));
     }
 
     @Test
-    @DisplayName("what is kept of the website's answer: the allowed families, nothing for a refused country")
-    void theStoredAnswer() {
-        assertEquals("anthropic", ServerAiRegion.allowedFamilies(AiRegionFixtures.aiRegion("SG", "anthropic")));
-        assertEquals("anthropic,openai", ServerAiRegion.allowedFamilies(AiRegionFixtures.aiRegion("SG", "openai", "anthropic")));
-        assertNull(ServerAiRegion.allowedFamilies(AiRegionFixtures.aiRegion("CN", "anthropic")));
-        assertNull(ServerAiRegion.allowedFamilies(AiRegionFixtures.aiRegion("SG")));
-        assertNull(ServerAiRegion.allowedFamilies(null));
-        assertNull(ServerAiRegion.allowedFamilies("US"));
+    @DisplayName("while a renewal is on its way the earlier answer counts, but no longer than fifteen minutes in all")
+    void anEarlierAnswerEnds() {
+        visit(ANN, "US");
+        List<Runnable> queue = new java.util.ArrayList<>();
+        region.pool = queue::add;
+        now = now.plus(Duration.ofMinutes(10));
+        assertEquals(ALLOWED, asks(ANN));
+        now = now.plus(Duration.ofMinutes(4));
+        assertEquals(ALLOWED, asks(ANN));
+        now = now.plus(Duration.ofMinutes(1));
+        assertEquals(SWITCH_OFF, asks(ANN));
+        assertEquals(1, queue.size());
+        queue.get(0).run();
+        assertEquals(ALLOWED, asks(ANN));
+    }
+
+    @Test
+    @DisplayName("an earlier answer does not count either once the renewal it belongs to was replaced")
+    void replacedWhileTheEarlierAnswerIsRead() {
+        visit(ANN, "US");
+        region.pool = work -> { }; // the renewal stays on its way
+        now = now.plus(Duration.ofMinutes(10));
+        assertEquals(ALLOWED, asks(ANN));
+        boolean[] moved = {false};
+        region.clock = () -> {
+            String reader = StackWalker.getInstance().walk(calls -> calls.skip(1).findFirst().orElseThrow().getMethodName());
+            if (!moved[0] && reader.equals("allowedByWebsite")) { // it has the answer and looks at the time
+                moved[0] = true;
+                traffic(ANN, "JP");
+            }
+            return now;
+        };
+        assertEquals(SWITCH_OFF, asks(ANN));
+        assertTrue(moved[0]);
+    }
+
+    @Test
+    @DisplayName("what the website is told: at sign-in the request counts, for a firm's call everyone behind it; a desktop says nothing")
+    void statements() {
+        during(from("US"), () -> assertEquals("US", policy.personCountries(ANN), "first sign-in"));
+        assertEquals("unknown", policy.personCountries(ANN), "no request and nothing known");
+        visit(ANN, "US");
+        during(from("JP"), () -> assertEquals("JP,US", policy.personCountries(ANN)));
+        assertEquals("unknown", policy.personCountriesForCall(), "nobody");
+        assertEquals("US", PlatformAiUserScope.call(ANN, policy::personCountriesForCall));
+        java.util.function.Supplier<String> forBen = () -> PlatformAiUserScope.callAskedBy(BEN, () -> PlatformAiUserScope.call(ANN, policy::personCountriesForCall));
+        assertEquals("unknown", forBen.get(), "nothing is known about the client who asks");
+        visit(BEN, "CN");
+        assertEquals("CN,US", forBen.get());
+        during(from("HK"), () -> assertEquals("HK,US", PlatformAiUserScope.call(ANN, policy::personCountriesForCall)));
+        during(from("??"), () -> assertEquals("unknown", PlatformAiUserScope.call(ANN, policy::personCountriesForCall)));
+        policy.setServerRegionForTest(null);
+        assertEquals("unknown", policy.personCountries(ANN));
+        policy.setLocalModeForTest(true);
+        assertNull(policy.personCountries(ANN));
+        assertNull(policy.personCountriesForCall());
+    }
+
+    @Test
+    @DisplayName("what is read from the website's answer: switched on and allowed")
+    void theWebsitesAnswer() {
+        assertEquals(Set.of(Family.ANTHROPIC), AiRegionPolicy.allowedFamilies(AiRegionFixtures.aiRegion("SG", "anthropic")));
+        assertEquals(Set.of(), AiRegionPolicy.allowedFamilies(AiRegionFixtures.aiRegion("CN", "anthropic")));
+        assertEquals(Set.of(), AiRegionPolicy.allowedFamilies(AiRegionFixtures.aiRegion("SG")));
+        assertEquals(Set.of(), AiRegionPolicy.allowedFamilies(null));
+        assertEquals(Set.of(), AiRegionPolicy.allowedFamilies("US"));
     }
 
     @Test
