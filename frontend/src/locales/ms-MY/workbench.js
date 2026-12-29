@@ -107,6 +107,8 @@ export default {
     "savedPendingAck": "Disimpan · menyahkan",
     "error_project": "Projek sasaran tidak tersedia. Fail asal kekal dalam storan awan. Semak ID projek.",
     "error_connection": "Sambungan gagal. Akan dicuba semula secara automatik.",
+    "error_proxyPassword": "Tidak dapat menyambung: proksi rangkaian syarikat meminta kata laluan, dan ini belum disokong. Minta pasukan IT membenarkan {host} tanpa kata laluan, atau gunakan rangkaian lain.",
+    "error_inspected": "Tidak dapat menyambung: rangkaian syarikat sedang memeriksa sambungan yang disulitkan. Minta pasukan IT mengecualikan {host}, atau gunakan rangkaian lain.",
     "error_download": "Muat turun gagal. Fail asal kekal dalam storan awan. Akan dicuba semula.",
     "error_save": "Tidak dapat menyimpan. Semak ruang cakera setempat dan direktori projek, kemudian cuba lagi.",
     "needsAttention": "Perlu perhatian",

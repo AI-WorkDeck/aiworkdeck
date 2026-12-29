@@ -6,7 +6,7 @@
 
 - 浏览器一侧：`shared/remote-device.mjs`；两端共用的固定数据 `shared/remote-device-vectors.json`。改了算法必须两边一起改，并换协议名里的版本号。
 - 电脑一侧：`RemoteDeviceProof`（算什么、签什么）、`RemoteDeviceService`（开关、名单、新设备核对、每个请求的核对）、表 `remote_device` / `remote_device_nonce`（Hibernate 自动建，只在电脑上用）。
-- 设置页：`RemoteAccessController`（`/api/remote-access`，只在 local-mode 注册）→ `RemoteAccessSetting.vue`，AdminPane 的 `remote_access` 一栏，后端回 `available=true` 才出现。
+- 设置页：`RemoteAccessController`（`/api/remote-access`，只在 local-mode 注册）→ `RemoteAccessSetting.vue`，AdminPane 的 `remote_access` 一栏，后端回 `available=true` 才出现。里面的「检查连接」开关关着也在，说明见 `desktop-reference.md`。
 - 云端：`MobileWorkbenchController`（`POST /api/mobile/workbench/call`）→ `MobileWorkbenchRelayService` → `MobileAssignmentInboxService.relayWorkbench` → 原有的中转队列。云端只核形状、只转交，不存名单。
 - 提示文字：`resources/i18n/remote-access.json`（按 kind）、前端 `locales/*/remoteAccess.js`。不出现「签名」「公钥」这类词，有测试守。
 

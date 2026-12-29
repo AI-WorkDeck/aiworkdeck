@@ -51,9 +51,7 @@ final class AccountLoginExchange {
         }
         AccountTransport.Reply reply = transport.send("POST", baseUrl + path, null, json);
         if (reply.networkFailure()) {
-            throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.branded("无法连接 [[brand]] 服务器，请检查网络后重试",
-                            "Could not connect to the [[brand]] server, please check your network and retry"));
+            throw reply.networkError();
         }
         int status = reply.status();
         if (status >= 500) {
@@ -95,9 +93,7 @@ final class AccountLoginExchange {
                                    String baseUrl, String path, String pollToken) {
         AccountTransport.Reply reply = transport.send("GET", baseUrl + path, pollToken, null);
         if (reply.networkFailure()) {
-            throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.branded("无法连接 [[brand]] 服务器，请检查网络后重试",
-                            "Could not connect to the [[brand]] server, please check your network and retry"));
+            throw reply.networkError();
         }
         int status = reply.status();
         if (status >= 500) {

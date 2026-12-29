@@ -107,6 +107,8 @@ export default {
     "savedPendingAck": "Đã lưu · đang xác nhận",
     "error_project": "Dự án đích không khả dụng. Bản gốc vẫn còn trong bộ nhớ đám mây. Hãy kiểm tra ID dự án.",
     "error_connection": "Kết nối thất bại. Sẽ tự động thử lại.",
+    "error_proxyPassword": "Không thể kết nối: proxy của mạng công ty yêu cầu mật khẩu, loại proxy này hiện chưa được hỗ trợ. Hãy nhờ bộ phận IT cho phép {host} đi qua mà không cần mật khẩu hoặc dùng mạng khác.",
+    "error_inspected": "Không thể kết nối: mạng công ty đang kiểm tra các kết nối được mã hóa. Hãy nhờ bộ phận IT đặt {host} làm ngoại lệ hoặc dùng mạng khác.",
     "error_download": "Tải xuống thất bại. Bản gốc vẫn còn trong lưu trữ đám mây. Sẽ thử lại.",
     "error_save": "Không thể lưu. Hãy kiểm tra dung lượng đĩa cục bộ và thư mục dự án, sau đó thử lại.",
     "needsAttention": "Cần được chú ý",
