@@ -1,6 +1,7 @@
 # Account deletion registration (dev-board#2715, PR A)
 
-PR A adds `AccountDeletionJob` / `AccountDeletionItem` and an explicit inventory in
+PR A adds `AccountDeletionJob` (one row per account and instance, progress in
+`checkpointJson`, no child table) and an explicit inventory in
 `backend/src/main/resources/account-deletion-policies.json`. It does not call a new
 handler from either deletion entry point, schedule work, count production data,
 or expose a new endpoint. Existing account deletion and lock ordering are unchanged.
@@ -16,13 +17,23 @@ existing account-balance/self-healing paths to this plan.
 
 The registry contains a separate decision and source for every entity, including
 children without user IDs. `DeletionPolicyRegistryTest` scans production entity
-classes and rejects missing tables and changed identity fields. Add each new entity
+classes and rejects missing tables, changed identity fields and changed parent links
+(`*Id`/`*Key`/`*Scope`), unknown actions, and accounting actions without a review date. Add each new entity
 explicitly; never add a catch-all rule to pass coverage. MeetingTranscriptOriginal
 from PR #2850 must be registered after that PR reaches master, and A must remain draft
 until then. Its recordings/originals follow the verified project's deletion/retention.
 
 Accounting records are RESTRICT_ACCOUNTING with review date 2027-06-30; this is an
-interim restriction, not a claimed statutory retention period. Generation/trial
+interim restriction, not a claimed statutory retention period. Law-firm billing
+terms and extraction usage links are accounting records too.
+SPLIT_CONTENT_AND_ACCOUNTING marks tables that are only partly accounting; the rule text
+says which part stays. By column: `assistant_assignment_run`, `extraction_run`,
+`mobile_transfer_request`, `lawfirm_timekeeper`. By row: time entries that reached a bill
+(`billId` / `billNo`) and their audit stay, unbilled entries follow the normal rule.
+**Known conflicts, not changed by PR A:** `AccountDeletionService` still deletes whole
+`mobile_transfer_request` rows including the refund ledger, and
+`ProjectService.PROJECT_SCOPED_ENTITIES` still deletes `ClientAgentSpend` / `ClientAgentHold`.
+Generation/trial
 records without accounting purpose remain DELETE_PERSONAL. Registry text is internal
 policy documentation, not UI copy or a user-visible translated response.
 

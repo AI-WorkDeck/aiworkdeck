@@ -7,7 +7,10 @@ import lombok.Getter;
 import lombok.Setter;
 import java.time.Instant;
 
-/** Registration only. No cascade to accounts or projects, and no automatic executor. */
+/**
+ * Registration only. No cascade to accounts or projects, and no automatic executor.
+ * One row per closed account and instance; there is no per-record child table (12-29 decision 7).
+ */
 @Entity
 @Table(name = "account_deletion_job", uniqueConstraints = @UniqueConstraint(
         name = "uq_deletion_event_instance", columnNames = {"site_id", "instance_id", "event_id"}))
@@ -24,6 +27,8 @@ public class AccountDeletionJob {
     private Instant closedAt;
     @Column(nullable = false, length = 32) private String policyVersion;
     @Column(nullable = false, length = 32) private String status = "REGISTERED";
+    /** Finished phases, exact target locators and items to retry. Never content, credentials or exception text. */
+    @Column(columnDefinition = "TEXT") private String checkpointJson;
     private Instant lastCoveredBackupExpiresAt;
     private Instant identityRemovalDueAt;
     @Column(length = 64) private String failureKind;

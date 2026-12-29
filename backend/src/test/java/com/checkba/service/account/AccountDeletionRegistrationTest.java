@@ -3,7 +3,6 @@
 package com.checkba.service.account;
 
 import com.checkba.model.entity.AccountDeletionJob;
-import com.checkba.model.entity.AccountDeletionItem;
 import org.hibernate.cfg.Configuration;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
@@ -14,10 +13,12 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class AccountDeletionRegistrationTest {
+    /** Longer than a default varchar column, so a truncating or too-short column fails. */
+    private static final String CHECKPOINT = "{\"projectIds\":[" + "101,".repeat(400) + "102]}";
     @TempDir Path directory;
 
     private SessionFactory database(String url, String user, String password, String ddl) {
-        return new Configuration().addAnnotatedClass(AccountDeletionJob.class).addAnnotatedClass(AccountDeletionItem.class)
+        return new Configuration().addAnnotatedClass(AccountDeletionJob.class)
                 .setProperty("hibernate.connection.url", url)
                 .setProperty("hibernate.connection.username", user)
                 .setProperty("hibernate.connection.password", password)
@@ -35,12 +36,10 @@ class AccountDeletionRegistrationTest {
     private void write(SessionFactory factory) {
         try (var session = factory.openSession()) {
             var tx = session.beginTransaction();
-            session.persist(job("one", "site-a"));
+            var first = job("one", "site-a"); first.setCheckpointJson(CHECKPOINT);
+            session.persist(first);
             session.persist(job("two", "site-b")); // same account/event on another site must remain distinct
-            var item = new AccountDeletionItem();
-            item.setId("item"); item.setJobId("one"); item.setHandlerId("memory_entry");
-            item.setTargetRef("synthetic-memory-1"); item.setAction("DELETE_PERSONAL"); item.setBasisRef("C1");
-            session.persist(item); tx.commit();
+            tx.commit();
         }
     }
 
@@ -49,7 +48,7 @@ class AccountDeletionRegistrationTest {
             assertEquals(2L, session.createQuery("select count(j) from AccountDeletionJob j", Long.class).getSingleResult());
             assertEquals("REGISTERED", session.find(AccountDeletionJob.class, "one").getStatus());
             assertNull(session.find(AccountDeletionJob.class, "one").getIdentityRemovalDueAt());
-            assertEquals("PLANNED", session.find(AccountDeletionItem.class, "item").getStatus());
+            assertEquals(CHECKPOINT, session.find(AccountDeletionJob.class, "one").getCheckpointJson());
         }
         // Duplicate delivery cannot create another registration for the same site/instance/event.
         assertThrows(RuntimeException.class, () -> {
