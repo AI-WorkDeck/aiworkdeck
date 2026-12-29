@@ -38,6 +38,9 @@ export default {
     count: 'Catatan yang berubah sejak dipublikasikan: {count}. Klien masih melihat versi yang dipublikasikan {time}.',
     blocked: 'Catatan terpublikasi yang kini tidak ditampilkan ke AI: {count}. Klien mungkin masih melihat konten lama itu. Setelah diperbarui, asisten tidak lagi memakai catatan ini; Anda juga dapat menjedanya terlebih dahulu.',
     unknown: "Tidak dapat mengetahui apakah catatan telah berubah. Perbarui sekali dari komputer ini dengan basis pengetahuan saat ini, lalu perubahan akan dibandingkan sejak itu.",
+    unreadable: "Catatan yang saat ini tidak dapat dibaca: {count}. Tidak diketahui apakah catatan itu berubah; perbandingan diulang otomatis setelah catatan dapat dibaca.",
+    failed: "Kali ini perubahan catatan tidak dapat diperiksa. Akan dicoba lagi otomatis sebentar lagi.",
+    failedKept: "Kali ini perubahan catatan tidak dapat diperiksa. Yang tampil di atas adalah hasil sebelumnya. Akan dicoba lagi otomatis sebentar lagi.",
   },
   limit: {
     title: 'Batas biaya AI bulanan per klien',

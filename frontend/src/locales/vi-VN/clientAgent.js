@@ -38,6 +38,9 @@ export default {
     count: 'Số ghi chú thay đổi sau khi xuất bản: {count}. Khách hàng vẫn thấy phiên bản xuất bản lúc {time}.',
     blocked: 'Số ghi chú đã xuất bản nhưng nay không cho AI xem: {count}. Khách hàng vẫn có thể thấy nội dung cũ này. Sau khi cập nhật, trợ lý sẽ không dùng các ghi chú này nữa; bạn cũng có thể tạm dừng trợ lý trước.',
     unknown: "Không thể xác định ghi chú có thay đổi hay không. Hãy cập nhật một lần từ máy tính này bằng kho kiến thức hiện tại, sau đó các thay đổi sẽ được so sánh.",
+    unreadable: "Ghi chú hiện không đọc được: {count}. Không thể biết chúng có thay đổi hay không; khi đọc được, hệ thống sẽ tự động so sánh lại.",
+    failed: "Lần này không kiểm tra được ghi chú có thay đổi hay không. Hệ thống sẽ sớm tự động thử lại.",
+    failedKept: "Lần này không kiểm tra được ghi chú có thay đổi hay không. Kết quả ở trên là của lần trước. Hệ thống sẽ sớm tự động thử lại.",
   },
   limit: {
     title: 'Giới hạn chi phí AI hằng tháng cho mỗi khách hàng',

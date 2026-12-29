@@ -120,17 +120,20 @@ class ClientAgentMessageCenterSourceTest {
     static final String PUBLISHED = "2026-12-20T04:00:00.123456Z";
 
     /** The notes of case 10 moved on, and the case library answers {@code agent} for its assistant. */
-    void outdated(int updates, int blocked, String readAt, String agent) throws Exception {
+    void outdated(int updates, int blocked, String readAt, String agent) throws Exception { outdated(new ClientAgentPublishedCopy.Changes(updates, blocked, 0), readAt, agent); }
+
+    void outdated(ClientAgentPublishedCopy.Changes changes, String readAt, String agent) throws Exception {
         when(cloud.clientAgentEscalationsMine(conn)).thenReturn(json(200, "{\"code\":0,\"data\":[]}"));
-        var changes = new ClientAgentPublishedCopy.Changes(updates, blocked);
         when(builder.changesSinceMyVersion(10L)).thenReturn(changes);
-        when(builder.changesSince(10L, PUBLISHED)).thenReturn(changes);
-        when(builder.remind(10L, changes)).thenReturn(new ClientAgentBuilderService.Reminder("2026-12-28T01:00:00Z", blocked, readAt));
+        when(builder.isMyVersion(10L, 4, PUBLISHED)).thenReturn(true);
+        when(builder.remind(10L, changes)).thenReturn(changes.found() ? new ClientAgentBuilderService.Reminder("2026-12-28T01:00:00Z", changes.updates(), changes.blocked(), readAt) : null);
         when(cloud.proxyClientAgent(eq(10L), eq("GET"), eq(""), any())).thenReturn(json(200, "{\"code\":0,\"data\":" + agent + "}"));
     }
 
-    static String agent(String status, String publishedAt) {
-        return "{\"exists\":true,\"status\":\"" + status + "\",\"publishedAt\":\"" + publishedAt + "\"}";
+    static String agent(String status, String publishedAt) { return agent(status, 4, publishedAt); }
+
+    static String agent(String status, long version, String publishedAt) {
+        return "{\"exists\":true,\"status\":\"" + status + "\",\"version\":" + version + ",\"publishedAt\":\"" + publishedAt + "\"}";
     }
 
     @Test
@@ -164,6 +167,8 @@ class ClientAgentMessageCenterSourceTest {
         assertEquals(List.of(), source.list(1L, 50).items());
         outdated(1, 0, null, agent("ACTIVE", "2026-12-27T04:00:00Z"));
         assertEquals(List.of(), source.list(1L, 50).items(), "someone else published since");
+        outdated(1, 0, null, agent("ACTIVE", 5, PUBLISHED));
+        assertEquals(List.of(), source.list(1L, 50).items(), "in the same second");
         verify(builder, never()).remind(any(), any());
 
         outdated(0, 0, null, agent("ACTIVE", PUBLISHED));
@@ -171,6 +176,33 @@ class ClientAgentMessageCenterSourceTest {
         assertEquals(List.of(), source.list(1L, 50).items());
         verify(builder).reminderOver(10L);
         verify(cloud, never()).proxyClientAgent(anyLong(), any(), any(), any());
+    }
+
+    @Test
+    void notesThatCannotBeReadAreSaidAndNeverClearAReminder() throws Exception {
+        outdated(new ClientAgentPublishedCopy.Changes(2, 0, 1), "2026-12-28T02:00:00Z", agent("ACTIVE", PUBLISHED));
+        var snap = source.list(1L, 50);
+        assertEquals(0, snap.unread());
+        var both = snap.items().get(0);
+        assertTrue(both.title().contains("2 处更新") && both.toString().contains("1 篇笔记这次读不出"), both.toString());
+
+        outdated(new ClientAgentPublishedCopy.Changes(0, 0, 3), null, agent("ACTIVE", PUBLISHED));
+        snap = source.list(1L, 50);
+        assertEquals(0, snap.unread(), "listed, but nothing certain to read");
+        var only = snap.items().get(0);
+        assertTrue(only.title().contains("3 篇笔记这次读不出"), only.toString());
+        assertFalse(only.toString().contains("处更新"), only.toString());
+        verify(builder, never()).reminderOver(any());
+    }
+
+    @Test
+    void aFailedComparisonMarksTheSourceUnavailableAndKeepsTheOtherCases() throws Exception {
+        outdated(2, 0, null, agent("ACTIVE", PUBLISHED));
+        when(builder.changesSinceMyVersion(11L)).thenThrow(new java.io.IOException("vault gone"));
+        var snap = source.list(1L, 50);
+        assertEquals(List.of("10:knowledge"), snap.items().stream().map(i -> i.id()).toList());
+        assertEquals(List.of("client-agent:3"), snap.unavailableSources());
+        verify(builder, never()).reminderOver(any());
     }
 
     @Test

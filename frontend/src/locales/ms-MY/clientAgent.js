@@ -38,6 +38,9 @@ export default {
     count: 'Nota yang berubah sejak diterbitkan: {count}. Klien masih melihat versi yang diterbitkan pada {time}.',
     blocked: 'Nota diterbitkan yang kini tidak ditunjukkan kepada AI: {count}. Klien mungkin masih melihat kandungan lama itu. Selepas dikemas kini, pembantu tidak lagi menggunakan nota ini; anda juga boleh menjedanya dahulu.',
     unknown: "Tidak dapat dipastikan sama ada nota telah berubah. Kemas kini sekali dari komputer ini dengan pangkalan pengetahuan semasa, dan selepas itu perubahan akan dibandingkan.",
+    unreadable: "Nota yang tidak dapat dibaca sekarang: {count}. Tidak diketahui sama ada nota itu berubah; perbandingan dibuat semula secara automatik apabila nota dapat dibaca.",
+    failed: "Kali ini perubahan nota tidak dapat disemak. Percubaan semula dibuat secara automatik sebentar lagi.",
+    failedKept: "Kali ini perubahan nota tidak dapat disemak. Yang dipaparkan di atas ialah hasil sebelumnya. Percubaan semula dibuat secara automatik sebentar lagi.",
   },
   limit: {
     title: 'Had kos AI bulanan bagi setiap klien',

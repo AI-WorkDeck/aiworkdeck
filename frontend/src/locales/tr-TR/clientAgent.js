@@ -38,6 +38,9 @@ export default {
     count: 'Yayımlandıktan sonra değişen not sayısı: {count}. Müvekkiller hâlâ {time} tarihinde yayımlanan sürümü görüyor.',
     blocked: 'Yayımlanan ve artık yapay zekâya gösterilmeyen not sayısı: {count}. Müvekkiller bu eski içeriği hâlâ görebilir. Güncelledikten sonra asistan bu notları kullanmaz; isterseniz önce asistanı duraklatabilirsiniz.',
     unknown: "Notların değişip değişmediği anlaşılamıyor. Bu bilgisayardan geçerli bilgi bankasıyla bir kez güncelleyin; bundan sonra değişiklikler karşılaştırılır.",
+    unreadable: "Şu anda okunamayan notlar: {count}. Değişip değişmedikleri bilinmiyor; okunabildiklerinde otomatik olarak yeniden karşılaştırılacaklar.",
+    failed: "Bu kez notların değişip değişmediği denetlenemedi. Kısa süre sonra otomatik olarak yeniden denenecek.",
+    failedKept: "Bu kez notların değişip değişmediği denetlenemedi. Yukarıda önceki sonuç görünüyor. Kısa süre sonra otomatik olarak yeniden denenecek.",
   },
   limit: {
     title: 'Müvekkil başına aylık yapay zekâ sınırı',

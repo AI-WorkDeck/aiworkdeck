@@ -215,9 +215,9 @@ test('notes changed after publishing: the lawyer sees how many, and what is kept
   let answer = { known: true, updates: 0, blocked: 0 }
   const asked = []
   const { vm } = await builder({
-    project: async () => ({ linked: true, draft: { folders: ['客户须知'] }, remote: { exists: true, status: 'ACTIVE', publishedAt: PUBLISHED } }),
-    updates: async (id, at) => { asked.push(at); return answer },
-    publish: async () => { answer = { known: true, updates: 0, blocked: 0 }; return { exists: true, status: 'ACTIVE', publishedAt: AGAIN } },
+    project: async () => ({ linked: true, draft: { folders: ['客户须知'] }, remote: { exists: true, status: 'ACTIVE', version: 1, publishedAt: PUBLISHED } }),
+    updates: async (id, version, at) => { asked.push([version, at]); return answer },
+    publish: async () => { answer = { known: true, updates: 0, blocked: 0 }; return { exists: true, status: 'ACTIVE', version: 2, publishedAt: AGAIN } },
   })
   const settle = () => new Promise(resolve => setTimeout(resolve))
   await vm.load(); await settle()
@@ -229,7 +229,7 @@ test('notes changed after publishing: the lawyer sees how many, and what is kept
   assert.equal(vm.outdated, false, 'clients see nothing while it is paused')
   vm.remote.status = 'ACTIVE'
   await vm.publish(); await settle()
-  assert.deepEqual(asked, [PUBLISHED, PUBLISHED, AGAIN], 'compared with the version clients see')
+  assert.deepEqual(asked, [[1, PUBLISHED], [1, PUBLISHED], [2, AGAIN]], 'compared with the version clients see')
   assert.equal(vm.outdated, false)
   answer = { known: false }
   await vm.loadUpdates()
@@ -242,6 +242,47 @@ test('notes changed after publishing: the lawyer sees how many, and what is kept
   assert.ok(notice.indexOf('updates.blocked') > 0 && notice.indexOf('updates.blocked') < notice.indexOf('updates.count'))
   assert.match(notice, /@click="publish"/)
   assert.match(text, /!updates\.known"[^>]*>\{\{ \$t\('clientAgent\.updates\.unknown'\)/)
+})
+
+test('notes that cannot be read and a failed comparison are each said, and the last result stays (dev-board#3010)', async () => {
+  let answer = async () => ({ known: true, updates: 2, blocked: 0, unreadable: 1 })
+  const { vm } = await builder({
+    project: async () => ({ linked: true, draft: { folders: ['客户须知'] }, remote: { exists: true, status: 'ACTIVE', version: 1, publishedAt: 'a' } }),
+    updates: () => answer(),
+    publish: async () => ({ exists: true, status: 'ACTIVE', version: 2, publishedAt: 'b' }),
+  })
+  const settle = () => new Promise(resolve => setTimeout(resolve))
+  await vm.load(); await settle()
+  assert.deepEqual([vm.outdated, vm.unreadable, vm.updatesFailed], [true, 1, false])
+  answer = async () => { throw new Error('offline') }
+  await vm.loadUpdates()
+  assert.deepEqual([vm.outdated, vm.updates.updates, vm.updatesFailed], [true, 2, true], 'the earlier result stays, and the failure is said')
+  answer = async () => ({ known: true, updates: 0, blocked: 0, unreadable: 0 })
+  await vm.loadUpdates()
+  assert.deepEqual([vm.outdated, vm.unreadable, vm.updatesFailed], [false, 0, false])
+  answer = async () => { throw new Error('offline') }
+  await vm.loadUpdates()
+  assert.equal(vm.updatesFailed, true)
+  answer = () => new Promise(() => {})
+  await vm.publish()
+  assert.deepEqual([vm.updates, vm.updatesFailed], [null, false], 'a new version starts clean')
+
+  const text = source('components/client-agent/ClientAgentBuilder.vue')
+  assert.match(text, /v-if="unreadable"[^>]*role="status"[^>]*>\{\{ \$t\('clientAgent\.updates\.unreadable'/)
+  assert.match(text, /v-if="updatesFailed"[^>]*role="status"[^>]*>\{\{ outdated \|\| unreadable \? \$t\('clientAgent\.updates\.failedKept'\) : \$t\('clientAgent\.updates\.failed'\)/)
+  assert.match(vm.$t('clientAgent.updates.failed'), /这次没能比对/)
+  assert.match(vm.$t('clientAgent.updates.failedKept'), /这次没能比对.*之前查到的结果/)
+})
+
+test('a failure about an earlier version is not shown for the new one', async () => {
+  let fail
+  const { vm } = await builder({ updates: () => new Promise((resolve, reject) => { fail = reject }) })
+  vm.remote = { exists: true, status: 'ACTIVE', version: 1, publishedAt: 'a' }
+  const waiting = vm.loadUpdates()
+  vm.remote = { exists: true, status: 'ACTIVE', version: 2, publishedAt: 'b' }
+  fail(new Error('late'))
+  await waiting
+  assert.equal(vm.updatesFailed, false)
 })
 
 test('an answer about an earlier version or another case is dropped', async () => {

@@ -18,6 +18,10 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -115,9 +119,11 @@ class ClientAgentBuilderServiceTest {
 
     static final String AT = "2026-12-20T04:00:00.123456789Z", AT_FROM_THE_DATABASE = "2026-12-20T04:00:00.123457Z";
 
-    void publish() throws Exception {
+    void publish() throws Exception { publish(1); }
+
+    void publish(long version) throws Exception {
         when(cloud.proxyClientAgent(eq(5L), eq("PUT"), eq(""), any())).thenReturn(new CloudSyncService.RawResponse(200, "application/json", null,
-                ("{\"code\":0,\"data\":{\"exists\":true,\"publishedAt\":\"" + AT + "\"}}").getBytes()));
+                ("{\"code\":0,\"data\":{\"exists\":true,\"version\":" + version + ",\"publishedAt\":\"" + AT + "\"}}").getBytes()));
         builder.publish(5L, Map.of("folders", List.of("客户须知")));
     }
 
@@ -130,10 +136,20 @@ class ClientAgentBuilderServiceTest {
 
     ClientAgentPublishedCopy.Changes since() throws Exception {
         reopen();
-        return builder.changesSince(5L, AT_FROM_THE_DATABASE);
+        return builder.changesSince(5L, 1, AT_FROM_THE_DATABASE);
     }
 
-    static ClientAgentPublishedCopy.Changes changes(int updates, int blocked) { return new ClientAgentPublishedCopy.Changes(updates, blocked); }
+    static ClientAgentPublishedCopy.Changes changes(int updates, int blocked) { return changes(updates, blocked, 0); }
+
+    static ClientAgentPublishedCopy.Changes changes(int updates, int blocked, int unreadable) { return new ClientAgentPublishedCopy.Changes(updates, blocked, unreadable); }
+
+    /** The real vault, except that {@code path} cannot be read. */
+    VaultService unreadable(String path) throws Exception {
+        VaultService flaky = spy(vault);
+        doThrow(new java.io.IOException("busy")).when(flaky).read(path);
+        builder = new ClientAgentBuilderService(flaky, marks, settings, permissions, cloud, runner);
+        return flaky;
+    }
 
     @Test
     void anEditedAddedDeletedOrRenamedNoteIsOneUpdateEach() throws Exception {
@@ -181,8 +197,10 @@ class ClientAgentBuilderServiceTest {
     void itDoesNotGuessWhenThisComputerDidNotPublishThatVersion() throws Exception {
         assertNull(since(), "published before this version, or elsewhere");
         publish();
-        assertNull(builder.changesSince(5L, "2026-12-21T04:00:00Z"), "someone published since");
-        assertNull(builder.changesSince(5L, null));
+        assertNull(builder.changesSince(5L, 2, AT), "someone published since, within the same second");
+        assertNull(builder.changesSince(5L, 1, "2026-12-21T04:00:00Z"), "deleted and published anew elsewhere: version 1 again");
+        assertNull(builder.changesSince(5L, 0, AT), "a case library that does not tell the version");
+        assertNull(builder.changesSince(5L, 1, null));
         store.replaceAll((k, v) -> k.startsWith(ClientAgentBuilderService.PUBLISHED_KEY) ? v.replace(root.toString(), root + "-other") : v);
         assertNull(since(), "another vault is open");
         publish();
@@ -212,19 +230,143 @@ class ClientAgentBuilderServiceTest {
         VaultService counted = spy(vault);
         builder = new ClientAgentBuilderService(counted, com.checkba.service.vault.VaultAiMarksTest.nothing(), settings, permissions, cloud, runner);
         publish();
-        builder.changesSince(5L, AT);
+        builder.changesSince(5L, 1, AT);
         clearInvocations(counted);
-        assertEquals(changes(0, 0), builder.changesSince(5L, AT));
+        assertEquals(changes(0, 0), builder.changesSince(5L, 1, AT));
         verify(counted, never()).read(any());
     }
 
     @Test
-    void aNoteThatCannotBeReadNowIsNotReportedAsDeleted() throws Exception {
-        VaultService flaky = spy(vault);
-        builder = new ClientAgentBuilderService(flaky, com.checkba.service.vault.VaultAiMarksTest.nothing(), settings, permissions, cloud, runner);
+    void aNoteThatCannotBeReadNowIsNeitherDeletedNorUnchanged() throws Exception {
         publish();
-        doThrow(new java.io.IOException("busy")).when(flaky).read("客户须知/试用期.md");
-        assertEquals(changes(0, 0), builder.changesSince(5L, AT));
+        VaultService flaky = unreadable("客户须知/试用期.md");
+        assertEquals(changes(0, 0, 1), builder.changesSince(5L, 1, AT));
+        assertFalse(changes(0, 0, 1).none(), "not the same as nothing changed");
+        doCallRealMethod().when(flaky).read("客户须知/试用期.md");
+        assertEquals(changes(0, 0), builder.changesSince(5L, 1, AT), "not remembered once it can be read");
+
+        Files.writeString(root.resolve("客户须知/年假.md"), "# 年假");
+        reopen();
+        unreadable("客户须知/试用期.md");
+        assertEquals(changes(1, 0, 1), builder.changesSince(5L, 1, AT), "what is certain is still counted");
+    }
+
+    @Test
+    void aNoteAlreadyUnreadableWhenPublishingIsNothingNew() throws Exception {
+        VaultService flaky = unreadable("客户须知/试用期.md");
+        publish();
+        assertEquals(changes(0, 0), builder.changesSince(5L, 1, AT));
+        doCallRealMethod().when(flaky).read("客户须知/试用期.md");
+        reopen();
+        assertEquals(changes(1, 0), builder.changesSince(5L, 1, AT), "readable now: clients do not have it yet");
+    }
+
+    @Test
+    void aReminderAlreadyReadStaysReadWhileANoteCannotBeReadAndAfter() throws Exception {
+        String uid = com.checkba.service.vault.VaultReview.SOURCE_UID;
+        Files.writeString(root.resolve("客户须知/证据.md"), "---\n" + uid + ": u1\n---\n证据");
+        reopen();
+        publish();
+        marks = com.checkba.service.vault.VaultAiMarksTest.keeping("u1");
+        assertEquals(changes(0, 1), since());
+        builder.remind(5L, changes(0, 1));
+        builder.reminderRead(5L);
+
+        unreadable("客户须知/证据.md");
+        var unsure = builder.changesSince(5L, 1, AT);
+        assertEquals(changes(0, 1, 1), unsure, "what was found stands until the note can be read");
+        assertNotNull(builder.remind(5L, unsure).readAt());
+        assertNotNull(builder.remind(5L, since()).readAt(), "the same finding again is not news");
+        assertNull(builder.remind(5L, changes(0, 2)).readAt(), "one more is");
+    }
+
+    @Test
+    void nothingCertainMakesNoReminder() throws Exception {
+        assertNull(builder.remind(5L, changes(0, 0, 2)));
+        assertFalse(store.containsKey(ClientAgentBuilderService.REMINDER_KEY + 5));
+    }
+
+    /** The reviewer's case: same length, same modification time, other text. */
+    @Test
+    void anotherTextWithTheSameSizeAndTimeIsSeen() throws Exception {
+        publish();
+        VaultService[] now = {vault};
+        VaultService switching = mock(VaultService.class, i -> i.getMethod().invoke(now[0], i.getArguments()));
+        builder = new ClientAgentBuilderService(switching, marks, settings, permissions, cloud, runner);
+        Instant start = Instant.parse("2026-12-20T05:00:00Z");
+        builder.clock = Clock.fixed(start, ZoneOffset.UTC);
+        assertEquals(changes(0, 0), builder.changesSince(5L, 1, AT));
+
+        Path f = root.resolve("客户须知/试用期.md");
+        var time = Files.getLastModifiedTime(f);
+        long size = Files.size(f);
+        Files.writeString(f, "# 试用期\n最长三个月");
+        Files.setLastModifiedTime(f, time);
+        assertEquals(size, Files.size(f));
+        // What the vault does after a file event: a new listing, here with exactly the same entries.
+        now[0] = new VaultService(settings, accounts, mock(VaultEventService.class));
+        try { assertEquals(changes(1, 0), builder.changesSince(5L, 1, AT)); }
+        finally { now[0].shutdown(); }
+    }
+
+    /** Replaced with its old time there may be no file event at all: the comparison is made again after a while. */
+    @Test
+    void withoutAFileEventItIsComparedAgainAfterAWhile() throws Exception {
+        publish();
+        VaultService noEvents = spy(vault);
+        doReturn(vault.tree()).when(noEvents).tree();
+        builder = new ClientAgentBuilderService(noEvents, marks, settings, permissions, cloud, runner);
+        Instant start = Instant.parse("2026-12-20T05:00:00Z");
+        builder.clock = Clock.fixed(start, ZoneOffset.UTC);
+        assertEquals(changes(0, 0), builder.changesSince(5L, 1, AT));
+        Files.writeString(root.resolve("客户须知/试用期.md"), "# 试用期\n最长三个月");
+        builder.clock = Clock.fixed(start.plus(ClientAgentBuilderService.COMPARE_AGAIN).minus(Duration.ofSeconds(1)), ZoneOffset.UTC);
+        assertEquals(changes(0, 0), builder.changesSince(5L, 1, AT));
+        builder.clock = Clock.fixed(start.plus(ClientAgentBuilderService.COMPARE_AGAIN), ZoneOffset.UTC);
+        assertEquals(changes(1, 0), builder.changesSince(5L, 1, AT));
+    }
+
+    @Test
+    void lineEndingsAloneAreNoUpdate() throws Exception {
+        publish();
+        Path f = root.resolve("客户须知/试用期.md");
+        Files.writeString(f, "# 试用期\r\n最长六个月");
+        assertEquals(changes(0, 0), since());
+        Files.writeString(f, "# 试用期\r最长六个月");
+        assertEquals(changes(0, 0), since());
+        Files.writeString(f, "# 试用期\n\n最长六个月");
+        assertEquals(changes(1, 0), since(), "an added line is");
+    }
+
+    /** dev-board#3009 will refuse to publish some folders; what clients already have must still be compared. */
+    @Test
+    void aRuleThatRefusesToPublishDoesNotStopTheComparison() throws Exception {
+        String uid = com.checkba.service.vault.VaultReview.SOURCE_UID;
+        Files.writeString(root.resolve("客户须知/证据.md"), "---\n" + uid + ": u1\n---\n证据");
+        reopen();
+        publish();
+        marks = com.checkba.service.vault.VaultAiMarksTest.keeping("u1");
+        builder = new ClientAgentBuilderService(vault, marks, settings, permissions, cloud, runner) {
+            @Override public Snapshot snapshot(ClientAgentDefinition def) { throw new IllegalArgumentException("local AI only"); }
+        };
+        assertThrows(IllegalArgumentException.class, () -> builder.publish(5L, Map.of("folders", List.of("客户须知"))));
+        assertThrows(IllegalArgumentException.class, () -> builder.test(1L, Map.of("definition", Map.of("folders", List.of("客户须知")), "question", "q")));
+        assertEquals(changes(0, 1), builder.changesSince(5L, 1, AT));
+    }
+
+    @Test
+    void deletingTheCaseForgetsTheComparisonInMemory() throws Exception {
+        VaultService counted = spy(vault);
+        builder = new ClientAgentBuilderService(counted, marks, settings, permissions, cloud, runner);
+        publish();
+        builder.changesSince(5L, 1, AT);
+        builder.onProjectDeleted(new com.checkba.service.ProjectService.ProjectDeletedEvent(6L));
+        clearInvocations(counted);
+        builder.changesSince(5L, 1, AT);
+        verify(counted, never()).read(any());
+        builder.onProjectDeleted(new com.checkba.service.ProjectService.ProjectDeletedEvent(5L));
+        builder.changesSince(5L, 1, AT);
+        verify(counted, atLeastOnce()).read(any());
     }
 
     @Test

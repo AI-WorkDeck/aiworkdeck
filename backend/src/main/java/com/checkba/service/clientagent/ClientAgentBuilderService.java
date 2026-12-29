@@ -4,16 +4,20 @@ package com.checkba.service.clientagent;
 
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectMemberService;
+import com.checkba.service.ProjectService;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.vault.VaultAiMarks;
 import com.checkba.service.vault.VaultService;
 import com.checkba.version.CloudSyncService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,6 +44,7 @@ public class ClientAgentBuilderService {
     private final ClientAgentRunner runner;
     private final ObjectMapper json = new ObjectMapper();
     private final Map<Long, Compared> compared = new ConcurrentHashMap<>();
+    Clock clock = Clock.systemUTC();
 
     public ClientAgentBuilderService(VaultService vault, VaultAiMarks aiMarks, SystemSettingService settings, ProjectMemberService permissions,
                                      CloudSyncService cloud, ClientAgentRunner runner) {
@@ -49,11 +54,18 @@ public class ClientAgentBuilderService {
     /** {@code blocked}: notes kept from AI, path to fingerprint; {@code unreadable}: paths that could not be read just now. */
     public record Snapshot(List<ClientAgentKnowledge.Doc> docs, int skipped, long chars, Map<String, String> blocked, Set<String> unreadable) {}
 
-    /** The last comparison, reused while the published copy, the AI marks and the files on disk are the same. */
-    private record Compared(List<Object> of, ClientAgentPublishedCopy.Changes changes) {}
+    /**
+     * The last comparison. {@code tree} is compared by identity: the vault hands out a new list after every file event,
+     * while size and time can stay the same when the text did not.
+     */
+    private record Compared(ClientAgentPublishedCopy copy, VaultAiMarks.Marks marks, List<VaultService.Entry> tree, Instant at,
+                            ClientAgentPublishedCopy.Changes changes) {}
 
-    /** When the lawyer was first told, and about how many published notes that are now kept from AI. */
-    public record Reminder(String since, int blocked, String readAt) {}
+    /** A file replaced with its old timestamp raises no file event, nor does anything when watching is unavailable: look again after this. */
+    static final Duration COMPARE_AGAIN = Duration.ofMinutes(10);
+
+    /** When the lawyer was first told, and what was found then or since. */
+    public record Reminder(String since, int updates, int blocked, String readAt) {}
 
     public void requireLawyer(Long projectId, Long userId) {
         if (projectId == null || userId == null || permissions.isClient(projectId, userId) || !permissions.hasWritePermission(projectId, userId))
@@ -80,8 +92,14 @@ public class ClientAgentBuilderService {
         return out;
     }
 
-    /** Markdown notes under the selected folders, in path order, within the publishing caps. */
-    public Snapshot snapshot(ClientAgentDefinition def) throws IOException {
+    /**
+     * What publishing or testing with {@code def} would send. Any rule that refuses to publish or test belongs here and not
+     * in {@link #collect}: notes already published still have to be compared (dev-board#3010).
+     */
+    public Snapshot snapshot(ClientAgentDefinition def) throws IOException { return collect(def); }
+
+    /** Markdown notes under the selected folders, in path order, within the publishing caps. Reads and filters, never refuses. */
+    private Snapshot collect(ClientAgentDefinition def) throws IOException {
         List<String> folders = def.folders();
         List<ClientAgentKnowledge.Doc> out = new ArrayList<>();
         int skipped = 0;
@@ -169,10 +187,11 @@ public class ClientAgentBuilderService {
     private void rememberPublished(Long projectId, ClientAgentDefinition def, Snapshot snap, CloudSyncService.RawResponse r) {
         try {
             forgetPublished(projectId);
-            String at = Objects.toString(asMap(json.readValue(r.body(), new TypeReference<Map<String, Object>>() {}).get("data")).get("publishedAt"), "");
+            Map<String, Object> agent = asMap(json.readValue(r.body(), new TypeReference<Map<String, Object>>() {}).get("data"));
+            String at = Objects.toString(agent.get("publishedAt"), "");
             Path root = vault.rootIfPresent();
-            if (at.isEmpty() || root == null) return;
-            settings.set(PUBLISHED_KEY + projectId, json.writeValueAsString(ClientAgentPublishedCopy.of(root.toString(), at, def.folders(), snap)));
+            if (!(agent.get("version") instanceof Number version) || at.isEmpty() || root == null) return;
+            settings.set(PUBLISHED_KEY + projectId, json.writeValueAsString(ClientAgentPublishedCopy.of(root.toString(), version.longValue(), at, def.folders(), snap)));
         } catch (IOException | RuntimeException e) { log.warn("client agent: published copy of project {} not remembered: {}", projectId, e.toString()); }
     }
 
@@ -182,13 +201,25 @@ public class ClientAgentBuilderService {
         compared.remove(projectId);
     }
 
+    /** What this computer keeps for one case; ProjectService deletes it together with the case. */
+    public static List<String> settingKeys(Long projectId) {
+        return List.of(DRAFT_KEY + projectId, PUBLISHED_KEY + projectId, REMINDER_KEY + projectId);
+    }
+
+    @EventListener
+    public void onProjectDeleted(ProjectService.ProjectDeletedEvent event) { compared.remove(event.projectId()); }
+
     /**
-     * What changed in the notes since {@code publishedAt}, the version clients see now; null when this computer cannot
-     * tell: it did not publish that version, or another vault is open.
+     * What changed in the notes since the version clients see now; null when this computer cannot tell: it did not publish
+     * that version, or another vault is open.
      */
-    public ClientAgentPublishedCopy.Changes changesSince(Long projectId, String publishedAt) throws IOException {
+    public ClientAgentPublishedCopy.Changes changesSince(Long projectId, long version, String publishedAt) throws IOException {
+        return isMyVersion(projectId, version, publishedAt) ? changesSinceMyVersion(projectId) : null;
+    }
+
+    public boolean isMyVersion(Long projectId, long version, String publishedAt) {
         ClientAgentPublishedCopy copy = published(projectId);
-        return copy == null || !copy.isVersion(publishedAt) ? null : changes(projectId, copy);
+        return copy != null && copy.isVersion(version, publishedAt);
     }
 
     /** Same, for the version this computer published last; the caller still has to ask whether clients see that one. */
@@ -204,29 +235,34 @@ public class ClientAgentBuilderService {
     private ClientAgentPublishedCopy.Changes changes(Long projectId, ClientAgentPublishedCopy copy) throws IOException {
         Path root = vault.rootIfPresent();
         if (root == null || !root.toString().equals(copy.vault())) return null;
-        List<Object> of = List.of(copy, aiMarks.current(), notesIn(copy.folders()));
+        List<VaultService.Entry> tree = vault.tree();
+        VaultAiMarks.Marks marks = aiMarks.current();
+        Instant at = clock.instant();
         Compared last = compared.get(projectId);
-        if (last != null && last.of().equals(of)) return last.changes();
-        Snapshot now = snapshot(ClientAgentDefinition.from(Map.of("folders", copy.folders())));
-        ClientAgentPublishedCopy.Changes changes = copy.changes(now);
-        if (now.unreadable().isEmpty()) compared.put(projectId, new Compared(of, changes));
-        return changes;
+        if (last != null && last.tree() == tree && last.copy().equals(copy) && last.marks().equals(marks)
+                && at.isBefore(last.at().plus(COMPARE_AGAIN))) return last.changes();
+        ClientAgentPublishedCopy.Changes changes = copy.changes(collect(ClientAgentDefinition.from(Map.of("folders", copy.folders()))));
+        if (changes.unreadable() == 0) { compared.put(projectId, new Compared(copy, marks, tree, at, changes)); return changes; }
+        // What was found before may be in the notes that cannot be read now: it stands until they can be.
+        Reminder told = stored(REMINDER_KEY + projectId, Reminder.class);
+        return told == null ? changes : new ClientAgentPublishedCopy.Changes(Math.max(told.updates(), changes.updates()),
+                Math.max(told.blocked(), changes.blocked()), changes.unreadable());
     }
 
-    /** One reminder per assistant; it turns unread again only when more published notes are now kept from AI. */
+    /** One reminder per assistant, null when nothing certain was found; it turns unread again only when more published notes are now kept from AI. */
     public synchronized Reminder remind(Long projectId, ClientAgentPublishedCopy.Changes changes) throws IOException {
         Reminder before = stored(REMINDER_KEY + projectId, Reminder.class);
-        if (before != null && before.blocked() == changes.blocked()) return before;
+        if (!changes.found() || (before != null && before.blocked() == changes.blocked() && before.updates() == changes.updates())) return before;
         Reminder now = before == null || changes.blocked() > before.blocked()
-                ? new Reminder(Instant.now().toString(), changes.blocked(), null)
-                : new Reminder(before.since(), changes.blocked(), before.readAt());
+                ? new Reminder(Instant.now().toString(), changes.updates(), changes.blocked(), null)
+                : new Reminder(before.since(), changes.updates(), changes.blocked(), before.readAt());
         settings.set(REMINDER_KEY + projectId, json.writeValueAsString(now));
         return now;
     }
 
     public synchronized void reminderRead(Long projectId) throws IOException {
         Reminder r = stored(REMINDER_KEY + projectId, Reminder.class);
-        if (r != null && r.readAt() == null) settings.set(REMINDER_KEY + projectId, json.writeValueAsString(new Reminder(r.since(), r.blocked(), Instant.now().toString())));
+        if (r != null && r.readAt() == null) settings.set(REMINDER_KEY + projectId, json.writeValueAsString(new Reminder(r.since(), r.updates(), r.blocked(), Instant.now().toString())));
     }
 
     /** The notes are as published again. */

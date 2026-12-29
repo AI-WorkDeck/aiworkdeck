@@ -26,6 +26,8 @@
       <p v-if="updates.updates">{{ $t('clientAgent.updates.count', { count: updates.updates, time: formatTime(remote.publishedAt) }) }}</p>
       <component :is="'button'" type="button" class="ca-btn" :disabled="busy || !canPublish" @click="publish">{{ publishing ? $t('clientAgent.publishing') : $t('clientAgent.republish') }}</component>
     </div>
+    <p v-if="unreadable" class="ca-notice is-warning" role="status">{{ $t('clientAgent.updates.unreadable', { count: unreadable }) }}</p>
+    <p v-if="updatesFailed" class="ca-notice is-warning" role="status">{{ outdated || unreadable ? $t('clientAgent.updates.failedKept') : $t('clientAgent.updates.failed') }}</p>
     <p v-if="!linked && loaded" class="ca-notice">{{ $t('clientAgent.notLinked') }}</p>
     <p v-else-if="remoteError === 'unsupported'" class="ca-notice">{{ $t('clientAgent.remoteUnsupported') }}</p>
     <p v-else-if="remoteError" class="ca-notice">{{ $t('clientAgent.remoteUnreachable') }}</p>
@@ -213,7 +215,7 @@ export default {
   data: () => ({
     steps: STEPS, step: 0, def: EMPTY(), loaded: false, loadError: '', linked: false, remote: null, remoteError: '',
     folders: [], foldersLoading: false, foldersError: '', vaultName: '', busy: false, publishing: false, reconnecting: false,
-    testTurns: [], testDraft: '', testing: false, todos: [], replies: {}, savedJson: '', todoTimer: null, consentNeeded: false, limitDraft: '', updates: null,
+    testTurns: [], testDraft: '', testing: false, todos: [], replies: {}, savedJson: '', todoTimer: null, consentNeeded: false, limitDraft: '', updates: null, updatesFailed: false,
   }),
   computed: {
     statusKey() { return this.remote && this.remote.exists ? this.remote.status : 'draft' },
@@ -226,6 +228,7 @@ export default {
     },
     // Notes changed after publishing while clients still get the old copy (dev-board#3010); a paused assistant shows them nothing.
     outdated() { return !!(this.remote && this.remote.exists && this.remote.status === 'ACTIVE' && this.updates && this.updates.known && (this.updates.updates || this.updates.blocked)) },
+    unreadable() { return (this.remote && this.remote.exists && this.remote.status === 'ACTIVE' && this.updates && this.updates.known && this.updates.unreadable) || 0 },
     savedLimit() { return this.remote && this.remote.limit ? String(this.remote.limit.monthlyCents / 100) : '' },
     openCount() { return this.todos.filter(t => t.status !== 'DONE').length },
     displayName() { return this.def.name || this.$t('clientAgent.portal.tab') },
@@ -254,7 +257,7 @@ export default {
         const source = r.draft || (r.remote && r.remote.definition) || null
         this.def = { ...EMPTY(), ...(source || {}), folders: [...((source && source.folders) || [])] }
         this.savedJson = JSON.stringify(this.def)
-        this.updates = null
+        this.updates = null; this.updatesFailed = false
         if (this.remote && this.remote.exists) { this.loadTodos(); this.loadUpdates() }
       } catch (e) {
         this.loadError = errorText(e, this.$t('clientAgent.errors.loadFailed'))
@@ -272,10 +275,12 @@ export default {
       try { this.todos = await clientAgentEscalations(this.projectId) || [] } catch (e) { /* the next refresh says what's wrong */ }
     },
     async loadUpdates() {
-      const projectId = this.projectId, publishedAt = this.remote.publishedAt
+      const projectId = this.projectId, { version, publishedAt } = this.remote
       let updates = null
-      try { updates = await clientAgentUpdates(projectId, publishedAt) } catch (e) { return /* the next refresh tries again */ }
-      if (projectId === this.projectId && this.remote && publishedAt === this.remote.publishedAt) this.updates = updates
+      try { updates = await clientAgentUpdates(projectId, version, publishedAt) } catch (e) { /* said below; the next refresh tries again */ }
+      if (projectId !== this.projectId || !this.remote || publishedAt !== this.remote.publishedAt) return
+      this.updatesFailed = !updates
+      if (updates) this.updates = updates
     },
     depth(path) { return (path.split('/').length - 1) * 1.2 },
     leaf(path) { return path.split('/').pop() },
@@ -314,7 +319,7 @@ export default {
         this.remote = await publishClientAgent(this.projectId, this.def)
         this.savedJson = JSON.stringify(this.def)
         uni.showToast({ title: this.$t('clientAgent.publishedToast'), icon: 'none' })
-        this.updates = null
+        this.updates = null; this.updatesFailed = false
         this.loadTodos(); this.loadUpdates()
       } catch (e) { this.toastError(e) } finally { this.busy = false; this.publishing = false }
     },

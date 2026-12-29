@@ -38,6 +38,9 @@ export default {
     count: 'Notes modifiées depuis la publication : {count}. Les clients voient toujours la version publiée le {time}.',
     blocked: 'Notes publiées désormais non montrées à l’IA : {count}. Les clients peuvent encore voir cet ancien contenu. Après la mise à jour, l’assistant n’utilisera plus ces notes ; vous pouvez aussi le mettre d’abord en pause.',
     unknown: "Impossible de savoir si les notes ont changé. Mettez à jour une fois depuis cet ordinateur avec la base de connaissances actuelle ; les modifications seront ensuite comparées.",
+    unreadable: "Notes illisibles pour le moment : {count}. Impossible de savoir si elles ont changé ; elles seront de nouveau comparées automatiquement dès qu’elles pourront être lues.",
+    failed: "Impossible cette fois de vérifier si les notes ont changé. Nouvelle tentative automatique sous peu.",
+    failedKept: "Impossible cette fois de vérifier si les notes ont changé. Le résultat ci-dessus est le précédent. Nouvelle tentative automatique sous peu.",
   },
   limit: {
     title: 'Limite mensuelle d’IA par client',
