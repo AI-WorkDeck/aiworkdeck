@@ -551,6 +551,8 @@ export const EN = {
   transferPriceUnavailable: 'The price isn\'t available right now. You have not been charged.',
   transferBackendUnreachable: 'Could not reach the backend server; check your network',
   transferPollTimeout: 'Timed out waiting; please try again later',
+  transferNoCloudSpace: 'This account has no cloud storage yet, so this file can’t be saved to a project. Open it on the computer that has it.',
+  transferCloudSpaceFull: 'Cloud storage is full, so this file doesn’t fit. Permanently delete cloud files you no longer need (files in the Recycle Bin still take up space), then select it again.',
 
   // ---- TransferPanel.vue（dev-board#251）----
   menuTransfer: 'Cross-device file',

@@ -66,7 +66,8 @@ class AiAgentControllerRollbackTest {
                 mock(SubAgentService.class),
                 mock(com.checkba.service.ai.AgentInboxService.class),
                 mock(com.checkba.service.ai.ChatModelFactory.class),
-                mock(com.checkba.service.ProjectFileAccessService.class));
+                mock(com.checkba.service.ProjectFileAccessService.class),
+                mock(com.checkba.service.ai.ChatTurnGuard.class));
     }
 
     private AiAgentController.RollbackRequest req(String conv, String messageId, String clientRequestId) {
