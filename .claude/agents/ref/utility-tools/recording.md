@@ -155,3 +155,15 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
 **录音文件页后处理（dev-board#1670）**：`media/MediaPlayer.vue` 仅在工作台两栏显式开启 recordingActionsEnabled 且音频转写 ready 时挂 `RecordingActions.vue`，通过 `FilePreview` 的 `ai-prompt` 事件接工作台两栏的 `handleMeetingMinutesStart`。纪要复用 minutes-prompt，待办使用 todos-prompt（writer + 源录音可读 + TRANSCRIBED 校验；真实 task_list/task_create，不是 todo_write；负责人沿用日历 @ 成员关联语义，不新增对外通知），导出复用会议 export 接口保存 DOCX 并发 files-changed→extracted 刷新资源树。请求期间互斥，切文件/卸载使迟到结果失效。音频播放与转写的计费流程未改变；视频、Word/PPT/Excel/PDF预览不挂此入口。回归：`node --test frontend/tests/media/*.test.mjs`。
 
 **访谈笔录（问题 31，dev-board#1713）**：会议录音面板「生成会议纪要」旁与 `RecordingActions` 各有「生成访谈笔录」，走同一个 `POST /api/meetings/{id}/minutes-prompt`，加 query `format=interview` 时改调 `MeetingRecordingService.buildInterviewKickoffPrompt`（缺省仍是纪要）。kick-off 以「访谈笔录生成任务」/ "Interview record generation task." 开头，对应 `backend/skills/meeting-recorder/skill.yml` 的 `访谈笔录` / `interview record` 触发词；问答体格式在 `prompt.md` / `prompt.en.md` 末节，产物由 AI 用 write_docx 存为「访谈笔录-<原标题>.docx」（英文 "Interview Record-<title>.docx"）。改开头要同步触发词，`MeetingRecordingServiceTest`、`BuiltinSkillsTest`、`MeetingRecordingFileAccessTest.interviewFormatUsesInterviewPrompt` 两端锁着。
+
+## 转写原稿留存（dev-board#484，PR A）
+
+`meeting_transcript_original` 保存不可修改的标准化原稿；历史标记为 `historical_standardized`，缺失的服务商、模型、音频摘要和生成时间留空，不从当前配置推断。`MeetingOriginalPersistence` 仓库片段统一按项目→录音锁顺序，在同一事务内先保存原稿再发布当前稿；重复任务不覆写。转写状态写入走 `saveExisting`，迟到回调不得重建已删除记录。不得恢复为裸 `save`。
+
+`MeetingOriginalBackfill` 启动一分钟后按主键每批25条，每行独立提交；失败重试，不在启动迁移里做整表更新。`GET /api/meetings/{meetingId}/originals` 复用录音的源文件可见权限，只有查看，没有改字端点或新增界面。原稿只在当前部署数据库，不挂到 meeting DTO、不写项目文件树/版本树，因此文件云备份和团队文件同步不默认携带；主动导出转写文件仍按既有文件策略。
+
+删录音用 `deleteWithOriginals`；删案卷的 `PROJECT_SCOPED_ENTITIES` 明确先 `MeetingTranscriptOriginal` 后 `MeetingRecording`，不能指望JPA批量删除触发级联。自选本地文件夹保留不等于数据库转写稿保留。旧孤儿行只统计、不自动清理。
+
+`MeetingRecording.rowVersion` 给旧整行写入统一加乐观锁；`saveExisting` 只接受读到的版本，且不得发布正文。自动笔录用 `updateAutoInterview` 在项目/录音锁下比较原工作流状态和 attempt，只更新自动状态，不合并长任务读到的旧稿。损坏历史 JSON 原字节保留，`contentState=NEEDS_REVIEW`；有效空数组标 `EMPTY`，新成功静音也留一份原稿。历史上游任务号分别保留为 gateway/tingwu 字段，不据此猜服务商或生成时间。
+
+验证：`MeetingOriginalH2FileTest` 用旧应用实体集（排除新增快照表、移除新 row_version 列）创建实际文件库、关闭重开后升级；`MeetingOriginalPostgres14Test` 对专用本机PG14库执行相同事务用例，CI独立服务不依赖可跳过的系统PG探测。`MeetingRecordingFileAccessTest` 守原稿ACL，`ProjectDeleteCascadeTest` 守实际案卷删除链。

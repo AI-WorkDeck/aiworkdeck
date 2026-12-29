@@ -48,9 +48,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @ActiveProfiles("desktop")
 class ProjectDeleteCoverageTest {
 
-    /** 由另一个 PR 加进清单（dev-board#484）。两个 PR 先后合并时都不红；那边合并后这一条可以去掉。 */
-    private static final Set<String> HANDLED_ELSEWHERE = Set.of("MeetingRecording.projectId");
-
     @Autowired private ProjectService projectService;
     @Autowired private EntityManager em;
     @Autowired private PlatformTransactionManager transactions;
@@ -90,7 +87,6 @@ class ProjectDeleteCoverageTest {
         assertEquals(Set.of(), takenFromTheOtherCase, "别的项目的行也被删了");
         Set<String> missed = new TreeSet<>(left);
         missed.removeAll(KEPT.keySet());
-        missed.removeAll(HANDLED_ELSEWHERE);
         assertEquals(Set.of(), missed, "删项目后这些表还有它的行。属于案卷内容就加进 ProjectService 的清单，要留就在 ProjectDeletionRetention 写明理由");
         Set<String> stale = new TreeSet<>(KEPT.keySet());
         stale.removeAll(left);

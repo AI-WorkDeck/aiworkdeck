@@ -101,7 +101,7 @@ public class ProjectService {
      * 漏了 {@code ProjectDeleteCoverageTest} 会红；确实要留的，在 {@link ProjectDeletionRetention#KEPT} 写明理由。
      */
     private static final List<String> PROJECT_SCOPED_ENTITIES = List.of(
-            "ProjectMember", "ProjectFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
+            "MeetingTranscriptOriginal", "MeetingRecording", "ProjectMember", "ProjectFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
             "ProjectMemory", "ProjectInvitation", "ProjectRemote", "ProjectTask",
             "ProjectAiMessage", "EvidenceLink", "WorkSession",
             "ContractReviewRun", "ContractReviewStandard", "DdSubmission", "DdNotification", "DdAiJob", "DdMaterialMirror", "DdRequest",
