@@ -68,9 +68,10 @@ public final class LawSourceDownPolicy {
                     + "(?:law|code|act|regulations?|rules|constitution|interpretation))\\b"
                     + "|(?i)\\b(?<law2>(?:[\\w'’-]+\\s+){0,5}?"
                     + "(?:law|code|act|regulations?|rules|constitution|interpretation))\\s*,?\\s+article\\s+(?<num2>\\d+(?:\\.\\d+)?)\\b");
-    /** 回答在说合同 / 协议本身：裸条号多半是合同条款（「第三条 保密期限」），不当法条。 */
+    /** 回答在说合同 / 协议 / 文稿修改本身：裸条号多半是合同或文稿条款（「第三条」「第77条」），不当法条；带法名的法条仍照算。 */
     private static final Pattern CONTRACT_CONTEXT = Pattern.compile(
-            "合同|协议|(?i)\\b(?:agreement|contract|nda)s?\\b");
+            "合同|协议|条款|修订|改写|改为|修改|批注|全文|术语|前\\s*\\d+\\s*条"
+                    + "|(?i)\\b(?:agreement|contract|nda|clause|revision|draft|terminology)s?\\b");
     /** 已有「未核实」类标注。 */
     static final Pattern UNVERIFIED_MARK = Pattern.compile(
             "未核实|待核实|未经核实|无法核实|未能核实|尚未核实|需核实|需要核实|有待核实|请核实|建议核实|非权威来源"
@@ -98,8 +99,8 @@ public final class LawSourceDownPolicy {
             "法律|法规|法条|法源|司法解释|法律依据|法律规定|现行法|法定|条文|判例|案例|法宝|民法典|刑法|公司法|劳动法|劳动合同法|民事诉讼法|行政法|证券法|破产法|违约金|诉讼时效|约束力|合法性|合规|构成要件|裁判规则|解约|解除合同"
                     + "|(?i)\\b(?:law|laws|legal|statut(?:e|es|ory)|regulation(?:s)?|provision(?:s)?|article(?:s)?|code|case\\s+law|precedent|jurisprudence|judicial\\s+interpretation|authority|authorities|pkulaw|liquidated\\s+damages|limitation\\s+period|liability|enforceable|enforceability|binding)\\b");
     private static final Pattern NON_LEGAL_OBJECT_SIGNAL = Pattern.compile(
-            "案卷|卷宗|文件|附件|文档|合同文本|合同原件|原件|表格|账单|发票|流水|收据|邮件|聊天记录|日程|待办|会议纪要|会议记录|工商信息|股权结构|企查查|财务数据|财报|清单|台账|目录|页码|版本号|文件名|付款日期|签收|签名|盖章"
-                    + "|(?i)\\b(?:case\\s+file|dossier|file(?:s)?|document(?:s)?|attachment(?:s)?|contract\\s+text|spreadsheet|invoice(?:s)?|receipt(?:s)?|bank\\s+statement|email(?:s)?|chat\\s+log|calendar|schedule|to-?do|meeting\\s+minutes|transcript|company\\s+registry|corporate\\s+filing|financial\\s+statement|ledger|folder|page\\s+number|version|signature|seal)\\b");
+            "案卷|卷宗|文件|附件|文档|合同文本|合同原件|原件|表格|账单|发票|流水|收据|邮件|聊天记录|日程|待办|会议纪要|会议记录|工商信息|股权结构|企查查|财务数据|财报|清单|台账|目录|页码|版本号|文件名|付款日期|签收|签名|盖章|修订|修改|改稿|文稿|正文|交付|收尾核验|核验发现|条款|术语|格式|排版|批注|段落|草稿"
+                    + "|(?i)\\b(?:case\\s+file|dossier|file(?:s)?|document(?:s)?|attachment(?:s)?|contract\\s+text|spreadsheet|invoice(?:s)?|receipt(?:s)?|bank\\s+statement|email(?:s)?|chat\\s+log|calendar|schedule|to-?do|meeting\\s+minutes|transcript|company\\s+registry|corporate\\s+filing|financial\\s+statement|ledger|folder|page\\s+number|version|signature|seal|revision(?:s)?|draft(?:s)?|edit(?:s|ed)?|deliverable(?:s)?|formatting|clause(?:s)?|terminology|redline|comment(?:s)?|paragraph(?:s)?)\\b");
     /** 数据库正常返回但查无结果的短文案：不算已核实来源，也不触发法源不可用。 */
     private static final Pattern NOT_FOUND_RESULT = Pattern.compile(
             "未找到|查无|无相关|没有找到|未查询到|暂无相关|(?i)\\b(?:no\\s+matching|not\\s+found|no\\s+results?)\\b");
