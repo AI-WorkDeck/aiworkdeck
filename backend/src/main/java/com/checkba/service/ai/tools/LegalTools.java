@@ -79,12 +79,12 @@ public class LegalTools implements AgentToolComponent {
     private static final java.util.regex.Pattern PKULAW_900001_JSON =
             java.util.regex.Pattern.compile("\"(?:code|error_code|errcode)\"\\s*:\\s*\"?900001\"?(?!\\d)");
     private static final java.util.regex.Pattern PKULAW_POINTS_HINT =
-            java.util.regex.Pattern.compile("积分|余额|额度|充值|欠费|冻结|pkulaw|(?i:points?|credits?|quota|balance|insufficient|exhausted)");
+            java.util.regex.Pattern.compile("充值|欠费|冻结|pkulaw|积分|余额|额度|(?i:points?|credits?|quota|balance|insufficient|exhausted)");
     private static final java.util.regex.Pattern PKULAW_BRAND =
             java.util.regex.Pattern.compile("(?i)mcp\\.pkulaw\\.com|pkulaw|北大法宝|法宝");
     private static final java.util.regex.Pattern PKULAW_EXHAUSTED_PHRASE =
             java.util.regex.Pattern.compile(
-                    "积分(?:不足|用完|已用完|耗尽|余额不足|不够)|可用积分不足|请(?:前往[^。\\n]{0,40})?充值"
+                    "请(?:前往[^。\\n]{0,40})?充值|积分(?:不足|用完|已用完|耗尽|余额不足|不够)|可用积分不足"
                             + "|(?i:insufficient\\s+points|checking\\s+remaining\\s+points|points?\\s+(?:exhausted|depleted|insufficient))");
     private static final java.util.regex.Pattern PKULAW_LEADING_EXHAUSTED =
             java.util.regex.Pattern.compile(
