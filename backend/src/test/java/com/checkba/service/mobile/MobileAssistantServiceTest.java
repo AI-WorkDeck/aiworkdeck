@@ -146,6 +146,43 @@ class MobileAssistantServiceTest {
         when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(read))),Response.from(AiMessage.from(raw)));
         assertEquals(raw,service.chat(user,chat("看看函里怎么写的")).get("answer"));
     }
+    /** PR #2872 复核必改：余额用完、没登录、登录失效以及无错误标记的法宝 900001 积分用完，手机端回答都须附「未核实」；正常查到不误标。 */
+    @Test void blockedAccountAndUnmarkedPkulawCreditExhaustionAppendUnverifiedNoteOnMobile() throws Exception {
+        enable();
+        String raw="按《民法典》第585条可以酌减。";
+        String note="\n\n未核实：下列法条或利率在能读到的文件和法律数据库结果里没有找到出处，引用前请核对。（《民法典》第585条）";
+        String args="{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}";
+        var spec=ToolSpecification.builder().name("get_law_article").description("Synthetic existing tool").build();
+        when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(),null,spec,null,false)));
+        var lookup=ToolExecutionRequest.builder().id("law").name("get_law_article").arguments(args).build();
+
+        for (var kind : List.of(com.checkba.service.platform.GatewayException.Kind.NO_CREDITS,
+                com.checkba.service.platform.GatewayException.Kind.NOT_CONNECTED,
+                com.checkba.service.platform.GatewayException.Kind.UNAUTHORIZED)) {
+            var channel=mock(com.checkba.service.legal.PkulawChannel.class);
+            when(channel.callTool(anyString(),anyString(),anyMap()))
+                    .thenThrow(new com.checkba.service.platform.GatewayException(kind,"synthetic"));
+            var realRegistry=new ToolRegistry(List.of(new com.checkba.service.ai.tools.LegalTools(null,channel,null)),
+                    new com.checkba.service.ai.PluginService(),new com.checkba.service.ai.ClientCapabilityService());
+            org.springframework.test.util.ReflectionTestUtils.setField(realRegistry,"sseEmitterService",mock(com.checkba.service.ai.SseEmitterService.class));
+            realRegistry.init();
+            var realResult=realRegistry.execute("get_law_article",args,new com.checkba.service.ai.tools.ToolContext(1L,"m-blocked",7L,null));
+            when(tools.execute(anyString(),anyString(),any())).thenReturn(realResult);
+            when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(lookup))),Response.from(AiMessage.from(raw)));
+            assertEquals(raw+note,service.chat(user,chat("违约金能调低吗")).get("answer"),"kind="+kind+" 应附未核实");
+        }
+
+        // 法宝积分用完但返回里没带 isError 错误标记
+        when(tools.execute(anyString(),anyString(),any()))
+                .thenReturn(new ToolRegistry.ToolResult("900001 积分不足，请前往 mcp.pkulaw.com/console 充值",null,true));
+        when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(lookup))),Response.from(AiMessage.from(raw)));
+        assertEquals(raw+note,service.chat(user,chat("违约金能调低吗")).get("answer"),"无错误标记的法宝 900001 也应附未核实");
+
+        // 对照：正常查到不误标
+        when(tools.execute(anyString(),anyString(),any())).thenReturn(new ToolRegistry.ToolResult("当事人可以约定违约金。",null,true));
+        when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(lookup))),Response.from(AiMessage.from(raw)));
+        assertEquals(raw,service.chat(user,chat("违约金能调低吗")).get("answer"),"正常查到不能误标");
+    }
     @Test void aFollowUpKeepsTheWeekdayThatStandsInItsSource() throws Exception {
         enable();var file=source("2027年1月5日（周一）");service.snapshot(user,snapshot("项目资料"));
         String id=String.valueOf(service.search(user,"").get(0).get("id")),raw="开庭时间是2027年1月5日（周一）。";

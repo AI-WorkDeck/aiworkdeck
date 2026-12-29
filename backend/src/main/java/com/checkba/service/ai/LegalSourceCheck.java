@@ -308,7 +308,7 @@ public final class LegalSourceCheck {
 
     /** 法律数据库工具的结果；没查到、不可用时返回 null——那时回执里的条号只是把查询词又念了一遍。 */
     public static Doc fromDatabase(String tool, String argsJson, String output) {
-        if (output == null || LegalTools.isVendorUnavailable(output)) return null;
+        if (output == null || LegalTools.isVendorUnavailable(output) || LegalTools.isPkulawCreditsExhausted(output)) return null;
         String head = output.strip();
         Object json = null;
         if (machineRead(head) || head.matches("\\[\\s*]")) try {
@@ -346,7 +346,10 @@ public final class LegalSourceCheck {
         }
         if (!(v instanceof CharSequence)) return false;
         String t = v.toString().strip();
-        return !t.isEmpty() && !t.startsWith("Error") && !t.startsWith("错误") && !t.startsWith("法规检索本次不可用")
+        return !t.isEmpty() && !t.startsWith("Error") && !t.startsWith("错误")
+                && !t.startsWith("法规检索本次不可用")
+                && !t.startsWith("Statute lookup is unavailable")
+                && !LegalTools.isPkulawCreditsExhausted(t)
                 && !NOTHING_FOUND.matcher(t.length() < 400 ? t : t.substring(0, 30)).find();
     }
 

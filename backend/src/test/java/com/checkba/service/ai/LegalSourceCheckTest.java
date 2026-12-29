@@ -148,7 +148,22 @@ class LegalSourceCheckTest {
     void legalDatabases() {
         String args = "{\"title\":\"民法典\",\"number\":\"第五百八十五条\"}";
         assertTrue(backed("《民法典》第585条", LegalSourceCheck.fromDatabase("get_law_article", args, "当事人可以约定一方违约时应当支付一定数额的违约金。")));
-        for (String none : List.of("未找到《民法典》第585条", "Error: 《民法典》第585条", "法规检索本次不可用：《民法典》第585条", "[]", "")) assertNull(LegalSourceCheck.fromDatabase("get_law_article", args, none), none);
+        String longEnSkip = "Statute lookup is unavailable this time: " + "detail ".repeat(80);
+        for (String none : List.of(
+                "未找到《民法典》第585条",
+                "Error: 《民法典》第585条",
+                "法规检索本次不可用：《民法典》第585条",
+                "Statute lookup is unavailable this time: This task has reached the spending cap you set.",
+                longEnSkip,
+                "900001 积分不足，请前往 mcp.pkulaw.com/console 充值",
+                "{\"code\":900001,\"message\":\"积分不足，请前往 mcp.pkulaw.com/console 充值\"}",
+                "积分不足，请前往 mcp.pkulaw.com/console 充值",
+                "[]", "")) {
+            assertNull(LegalSourceCheck.fromDatabase("get_law_article", args, none), none);
+        }
+        // 正文里偶然提到「会员积分不足」或金额「900001元」的真实法条/案例不能误判成法宝积分用完
+        assertTrue(backed("《民法典》第585条", LegalSourceCheck.fromDatabase("get_law_article", args,
+                "案情：原告主张其会员积分不足无法兑换，请求赔偿900001元，本院援引《民法典》第五百八十五条予以酌减。")));
         for (String t : List.of("law_search", "get_law_article", "law_recognition", "case_search", "courtlistener_search", "mcp__legal__find")) assertTrue(LegalSourceCheck.isLegalDatabase(t), t);
         for (String t : List.of("search_web", "browse_url", "qichacha_query", "extract_file_text")) assertFalse(LegalSourceCheck.isLegalDatabase(t), t);
     }

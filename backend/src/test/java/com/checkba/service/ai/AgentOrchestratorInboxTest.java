@@ -938,6 +938,68 @@ class AgentOrchestratorInboxTest {
         assertEquals("", lawTurn("law-open", said, matterWith(true), answer));
     }
 
+    /** PR #2872 复核必改：余额用完、没登录、登录失效时，get_law_article 没查到法条，回答未标或写「经核实」必须补一轮，且不算出处、本轮下线法宝工具。 */
+    @Test
+    void blockedAccountGetLawArticleTriggersCorrectionRoundAndDisablesPkulawTools() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.getAllSpecifications(any(), any())).thenReturn(
+                List.of("get_law_article", "law_search", "search_web").stream()
+                        .map(name -> ToolSpecification.builder().name(name).description(name).build()).toList());
+        String args = "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}";
+        AiMessage call = AiMessage.from(List.of(ToolExecutionRequest.builder().id("g").name("get_law_article").arguments(args).build()));
+
+        int n = 0;
+        for (var kind : List.of(com.checkba.service.platform.GatewayException.Kind.NO_CREDITS,
+                com.checkba.service.platform.GatewayException.Kind.NOT_CONNECTED,
+                com.checkba.service.platform.GatewayException.Kind.UNAUTHORIZED)) {
+            var channel = mock(com.checkba.service.legal.PkulawChannel.class);
+            when(channel.callTool(anyString(), anyString(), anyMap()))
+                    .thenThrow(new com.checkba.service.platform.GatewayException(kind, "synthetic"));
+            ToolRegistry realRegistry = new ToolRegistry(
+                    List.of(new com.checkba.service.ai.tools.LegalTools(null, channel, null)),
+                    new PluginService(), new ClientCapabilityService());
+            org.springframework.test.util.ReflectionTestUtils.setField(realRegistry, "sseEmitterService", mock(SseEmitterService.class));
+            realRegistry.init();
+            ToolRegistry.ToolResult realResult = realRegistry.execute("get_law_article", args, new com.checkba.service.ai.tools.ToolContext(1L, "blocked-real", 7L, null));
+            when(tools.execute(eq("get_law_article"), any(), any())).thenReturn(realResult);
+
+            for (String draft : List.of(
+                    "按《民法典》第585条可以酌减。",
+                    "经核实，按《民法典》第585条可以酌减。",
+                    "经核实，按《民法典》第585条可以酌减（其他条文未核实）。")) {
+                int reqBefore = modelRequests.size();
+                int offeredBefore = modelToolNames.size();
+                String note = lawTurn("blocked-" + kind.name() + "-" + n++, "违约金会不会被调低", matterWith(true),
+                        call, AiMessage.from(draft), AiMessage.from("补充说明：《民法典》第585条未核实。"));
+                assertEquals(3, modelRequests.size() - reqBefore,
+                        "余额/登录受阻后回答「" + draft + "」必须触发补标一轮（kind=" + kind + "）");
+                assertTrue(modelRequests.get(modelRequests.size() - 1).stream()
+                        .anyMatch(m -> m instanceof UserMessage && text(m).contains("未核实")),
+                        "补标提醒应注入模型上下文（kind=" + kind + "）");
+                List<String> afterCallOffered = modelToolNames.get(offeredBefore + 1);
+                assertFalse(afterCallOffered.contains("get_law_article"),
+                        "受阻后本轮不应再下发 get_law_article: " + afterCallOffered);
+                assertFalse(afterCallOffered.contains("law_search"),
+                        "受阻后本轮不应再下发 law_search: " + afterCallOffered);
+                // 即使模型在补标轮之后原答案没标，账本里也不能把没查到的条文当出处
+                assertTrue(FileReadLedger.legal(CONV) != null
+                        && LegalSourceCheck.find("按《民法典》第585条可以酌减。").stream()
+                                .noneMatch(i -> LegalSourceCheck.known(i, FileReadLedger.legal(CONV), Map.of())),
+                        "没查到的条文不能记成出处（kind=" + kind + "）");
+                assertNotNull(note);
+            }
+        }
+
+        // 对照：正常查到时不补一轮、不误标
+        when(tools.execute(eq("get_law_article"), any(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。", null, true));
+        int reqBefore = modelRequests.size();
+        String okNote = lawTurn("blocked-normal", "违约金会不会被调低", matterWith(true),
+                call, AiMessage.from("按《民法典》第585条可以酌减。"));
+        assertEquals(2, modelRequests.size() - reqBefore, "正常查到不应触发补标轮");
+        assertEquals("", okNote, "正常查到不应误标未核实");
+    }
+
     /** 重启后账本空了：历史里引着的法律数据库结果仍算出处；历史里别的工具读回来的、助理自己说过的不算。 */
     @Test
     void anArticleFoundInAnEarlierTurnHasASource() {

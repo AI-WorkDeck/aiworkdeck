@@ -3388,6 +3388,10 @@ public class AgentOrchestrator {
         // 法源不可用态（gap P8）：任何工具输出带法宝不可用标记即进入；放行的替代查询附「第几次 / 须标未核实」
         if (guard != null) {
             guard.lawSource.noteResult(result.success() ? toolName : null, result.output());
+            if (com.checkba.service.ai.tools.LegalTools.isVendorUnavailable(result.output())) {
+                java.util.Set<String> merged = new java.util.HashSet<>(guard.unusableTools);
+                if (merged.addAll(com.checkba.service.ai.tools.LegalTools.pkulawToolNames())) guard.unusableTools = merged;
+            }
             guard.figures.noteResult(toolName, result.success(), result.output());
             String lookupNotice = guard.lawSource.lookupNotice(toolName);
             if (lookupNotice != null) {

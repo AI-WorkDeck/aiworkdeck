@@ -60,7 +60,7 @@ final class LawSourceDownPolicy {
                     + "|(?i)unverified|not\\s+(?:been\\s+)?verified|to\\s+be\\s+verified|non-authoritative");
     /** 自称已核实。 */
     private static final Pattern VERIFIED_CLAIM = Pattern.compile(
-            "(?<!不得声称|不能声称|不得称|不能称|不得写成|不得|不能|不应|并非|不是|未|没有)(?:已|均已|已经|都已)(?:逐条|全部)?(?:核实|核验|验证)"
+            "(?<!不得声称|不能声称|不得称|不能称|不得写成|不得|不能|不应|并非|不是|未|没有|不)(?:已|均已|已经|都已|经)(?:逐条|全部)?(?:核实|核验|验证)"
                     + "|(?i)\\b(?:all|fully|have|has been|were|was)\\s+verified\\b");
 
     private boolean down;
