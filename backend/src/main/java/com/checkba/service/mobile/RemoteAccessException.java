@@ -25,6 +25,20 @@ public class RemoteAccessException extends MobileAssistantRelayException {
     public static final String CONVERSATION_GONE = "CONVERSATION_GONE";
     /** 设为「只用本机 AI」的内容，远程只列项目名称。 */
     public static final String CONTENT_WITHHELD = "CONTENT_WITHHELD";
+    /** 电脑正在回答这段对话。 */
+    public static final String AI_BUSY = "AI_BUSY";
+    /** 有提问在等而没说是回答它、或回答的不是现在这一个：先刷新。 */
+    public static final String CONVERSATION_CHANGED = "CONVERSATION_CHANGED";
+    /** 确认、付款、审批停在那里，只能在电脑上处理。 */
+    public static final String ANSWER_ON_COMPUTER = "ANSWER_ON_COMPUTER";
+    /** 要先在电脑上登录、同意条款或处理余额；没有启动 AI。 */
+    public static final String ACCOUNT_ON_COMPUTER = "ACCOUNT_ON_COMPUTER";
+    /** 同一个 requestId 带着另一段话。 */
+    public static final String MESSAGE_ID_REUSED = "MESSAGE_ID_REUSED";
+    /** 正在重启、连不上网：没有收下，稍后再试。 */
+    public static final String COMPUTER_NOT_READY = "COMPUTER_NOT_READY";
+    /** Office / WPS 插件同步来的对话，只能看。 */
+    public static final String CONVERSATION_READ_ONLY = "CONVERSATION_READ_ONLY";
     /** 只在本机设置页出现。 */
     static final String ACCOUNT_NEEDED = "ACCOUNT_NEEDED";
 

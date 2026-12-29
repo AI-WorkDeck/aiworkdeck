@@ -54,6 +54,8 @@ export default {
     "ACCESS": "Доступ запрещён"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Передать проверку конфликта",
+    "FIRM_WORKFLOW_WITHDRAWN": "Отозвать заявку о конфликте",
     "LOGIN": "Вход",
     "LOGIN_FAILED": "Вход",
     "DEVICE_TOKEN_ISSUED": "Устройство подключено (выдан токен устройства)",
@@ -90,6 +92,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Ключ учётной записи отозван"
   },
   "detail": {
+    "reviewerChanged": "Проверяющий изменён с {from} на {to}",
+    "reviewWithdrawn": "Заявка отозвана; прежний проверяющий: {from}",
     "sep": "; ",
     "roleChanged": "Изменено с {from} на {to}",
     "role": "Роль: {role}",

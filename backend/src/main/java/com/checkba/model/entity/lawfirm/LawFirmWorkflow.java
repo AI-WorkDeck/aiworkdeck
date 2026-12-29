@@ -21,6 +21,8 @@ public class LawFirmWorkflow {
     @Column(nullable=false,length=40) private String status;
     @Column(nullable=false,length=16) private String risk;
     @Column(length=2000) private String decisionComment;
+    /** Null keeps the pre-reassignment notification key for existing records. */
+    @Column(length=160) private String committeeNoticeKey;
     private Instant createdAt;
     private Instant updatedAt;
     @Version private long version;

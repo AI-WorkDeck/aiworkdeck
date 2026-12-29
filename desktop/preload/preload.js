@@ -413,6 +413,10 @@ if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
     save: (provider, { apiKey, baseUrl } = {}) => ipcRenderer.invoke('checkba:own-ai-save', { provider, apiKey, baseUrl }),
     clear: (provider) => ipcRenderer.invoke('checkba:own-ai-clear', { provider })
   },
+  // Keep this computer awake (dev-board#1918): apply a changed setting now -> { mode, active }, active = really held
+  keepAwake: {
+    refresh: () => ipcRenderer.invoke('checkba:keep-awake-refresh')
+  },
   // macOS 系统权限引导与拖拽授权浮窗（dev-board#1433）：
   // 排查完全磁盘访问（微信沙盒容器拖入必需）、屏幕录制、麦克风、辅助功能，
   // 打开对应系统设置页并弹出可原生拖出 <应用名>.app 的悬浮小窗。

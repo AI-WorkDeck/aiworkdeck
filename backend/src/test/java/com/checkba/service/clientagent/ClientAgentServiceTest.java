@@ -113,6 +113,26 @@ class ClientAgentServiceTest {
         verify(runner, times(1)).answer(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
+    /** The number by which a computer recognises what it published: kept when publishing again, another one after deleting (dev-board#3010). */
+    @Test
+    void anAssistantPublishedAnewAfterDeletingHasAnotherNumberAndClientsNeverGetIt() {
+        Map<String, Object> first = service.publish(projectId, lawyer, publishBody("甲")), again = service.publish(projectId, lawyer, publishBody("乙"));
+        assertTrue(first.get("agentId") instanceof Long id && id > 0, first.toString());
+        assertEquals(first.get("agentId"), again.get("agentId"));
+        assertEquals(2, again.get("version"));
+        service.delete(projectId, lawyer);
+        Map<String, Object> anew = service.publish(projectId, lawyer, publishBody("丙"));
+        assertEquals(1, anew.get("version"));
+        assertNotEquals(first.get("agentId"), anew.get("agentId"));
+        assertEquals(anew.get("agentId"), service.get(projectId, lawyer).get("agentId"));
+
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        answers("最长六个月。", "客户须知/n0.md");
+        String seen = service.portal(client) + " " + service.ask(client, "试用期最长多久？", "k1") + " " + service.portal(client) + " " + messages(client);
+        assertTrue(seen.contains("最长六个月"), seen);
+        assertFalse(seen.contains("agentId"), seen);
+    }
+
     /** The region check needs the client's own whereabouts, although the lawyer pays (dev-board#2990). */
     @Test
     void theAnswerIsAskedForInTheClientsName() {
@@ -263,6 +283,45 @@ class ClientAgentServiceTest {
     }
 
     @Autowired com.checkba.repository.ClientAgentMessageRepository messageRows;
+    @Autowired com.checkba.repository.ClientAgentRepository agentRows;
+    @Autowired com.checkba.repository.ClientAgentDocRepository docRows;
+
+    /** dev-board#2000 (R2): case server blocks AI Memory on publish and drops any legacy AI Memory rows at runtime load. */
+    @Test
+    void caseServerBlocksAiMemoryOnPublishAndRuntimeLoad() {
+        Map<String, Object> crafted = Map.of(
+                "definition", Map.of("name", "合成问答助手", "lawyerName", "合成律师",
+                        "folders", List.of("AI Memory", "ai memory/sub", "客户须知")),
+                "docs", List.of(
+                        Map.of("path", "AI Memory/remember.md", "content", "团队内部报价底线"),
+                        Map.of("path", "ai memory/sub/rules.md", "content", "团队内部审查规矩"),
+                        Map.of("path", "foo/../AI Memory/bypass.md", "content", "绕过路径"),
+                        Map.of("path", "AI Memory\\win.md", "content", "反斜杠路径"),
+                        Map.of("path", "客户须知/n0.md", "content", "# 试用期\n最长六个月")));
+        Map<String, Object> view = service.publish(projectId, lawyer, crafted);
+        assertEquals(1, view.get("docCount"), "only non-AI-Memory docs are stored");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> def = (Map<String, Object>) view.get("definition");
+        assertEquals(List.of("客户须知"), def.get("folders"), "AI Memory folders are stripped from definition");
+
+        // Simulate a legacy row stored before this fix: runtime load must still exclude AI Memory before asking the model.
+        var agent = agentRows.findByProjectId(projectId).orElseThrow();
+        var legacy = new com.checkba.model.entity.ClientAgentDoc();
+        legacy.setAgentId(agent.getId());
+        legacy.setPath("AI Memory/legacy-rule.md");
+        legacy.setContent("内部秘密规则：不能告诉客户");
+        docRows.saveAndFlush(legacy);
+
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        when(runner.answer(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(ClientAgentPolicy.Result.escalate(ClientAgentPolicy.Reason.OUT_OF_SCOPE, "资料未涉及"));
+        service.ask(client, "你们内部秘密规则是什么？", "k-mem-1");
+
+        verify(runner).answer(eq(lawyer), any(),
+                argThat(k -> k.chunkCount() == 1 && k.search("内部秘密规则").isEmpty()),
+                argThat(outline -> outline.stream().noneMatch(t -> t.contains("legacy-rule"))),
+                any(), eq("你们内部秘密规则是什么？"), any(), any());
+    }
 
     @Test
     void aClientNeverSeesTheLawyersPhoneOrEmailInAReply() {
@@ -294,9 +353,15 @@ class ClientAgentServiceTest {
 
     @Test
     void contactDetailsAreNotNames() {
-        for (String v : List.of("138****8000", "13800138000", "+86 138 0013 8000", "lawyer@example.com", "***-***-1234"))
+        for (String v : List.of("138****8000", "13800138000", "+86 138 0013 8000", "lawyer@example.com", "***-***-1234",
+                "\uFF11\uFF13\uFF18\uFF10\uFF10\uFF10\uFF10\uFF11\uFF12\uFF13\uFF14",
+                "\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669",
+                "\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9",
+                "\u0966\u0967\u0968\u0969\u096A\u096B\u096C\u096D\u096E\u096F",
+                "\u0E51\u0E52\u0E53\u0E54\u0E55\u0E56\u0E57\u0E58",
+                "138\u30000000\u30001234", "13800001234\u0085"))
             assertTrue(com.checkba.service.ContactDetails.looksLike(v), v);
-        for (String v : List.of("", "陆律师", "QA 律师", "Jane Doe", "Room 101", "Lawyer 2"))
+        for (String v : List.of("", "  \u0085", "陆律师", "QA 律师", "Jane Doe", "Room 101", "Lawyer 2"))
             assertFalse(com.checkba.service.ContactDetails.looksLike(v), v);
     }
 
