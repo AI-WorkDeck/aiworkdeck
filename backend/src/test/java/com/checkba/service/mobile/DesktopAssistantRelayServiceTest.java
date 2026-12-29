@@ -980,6 +980,30 @@ class DesktopAssistantRelayServiceTest {
         assertEquals(Set.of(kept), active.keySet(), "the other assistant goes on answering");
     }
 
+    /** dev-board#3009: the next turn marks the chat and saves its answer while the phone is reading it. */
+    @Test
+    void anAnswerFromClosedNotesSavedDuringTheReadIsNotSentToThePhone() {
+        String conversation = send("req-1", null, "看一下笔记");
+        finish(conversation, "先前的回答", AgentRunStateService.RunStatus.FINISHED);
+        ProjectAiMessageService real = messages;
+        ProjectAiMessageService racing = spy(real);
+        java.util.concurrent.atomic.AtomicBoolean marked = new java.util.concurrent.atomic.AtomicBoolean();
+        doAnswer(i -> marked.get()).when(racing).localOnly(conversation);
+        doAnswer(i -> {
+            if (marked.compareAndSet(false, true)) finish(conversation, "SYNTHETIC-NOTE-3009", AgentRunStateService.RunStatus.FINISHED);
+            return i.callRealMethod();
+        }).when(racing).listByConversationIdPage(eq(conversation), any(), anyInt());
+        ReflectionTestUtils.setField(service, "messages", racing);
+        for (Object[] call : new Object[][]{{"CHAT_HISTORY", "conversationId", conversation},
+                {"CHAT_ANSWER", "conversationId", conversation, "questionId", "q", "optionId", "approve"}}) {
+            marked.set(false);
+            JsonNode r = reply((String) call[0], Arrays.copyOfRange(call, 1, call.length));
+            assertTrue(marked.get(), "the read did happen: " + call[0]);
+            assertFalse(r.path("ok").asBoolean(), r.toString());
+            assertFalse(r.toString().contains("SYNTHETIC-NOTE-3009"), r.toString());
+        }
+    }
+
     // ---------------------------------------------------------------- expiry (dev-board#1918)
 
     /** 前 n 次核对都来得及，之后就过期了：等于电脑恰好在那一步睡着。 */

@@ -260,6 +260,18 @@ public class ContextAssemblerService {
         return FALLBACK_BASE_PROMPT;
     }
 
+    /** The knowledge base part of the context; notes set to local AI only go in when the turn stays on this computer (dev-board#3009). */
+    private String vaultContext(String userPrompt, boolean english, ContextTurnSink ledger) {
+        var context = vaultKnowledgeService.context(userPrompt, english, ledger::onThisComputer);
+        if (context.usesLocalOnly() && !ledger.useLocalOnly()) {
+            context = vaultKnowledgeService.context(userPrompt, english, () -> false);
+        }
+        if (context.withheld() > 0) {
+            ledger.notice(ContextTurnSink.LOCAL_ONLY_WITHHELD, null, null, String.valueOf(context.withheld()));
+        }
+        return context.text();
+    }
+
     /**
      * 把一段独立的读取提交到 {@link #contextExecutor}，返回一个「到注入点再等」的取值器。
      *
@@ -630,7 +642,7 @@ public class ContextAssemblerService {
         // 团队知识库那一段要模型去调 vault_search / vault_read，助理对话里没有这两个工具；
         // 交办运行同样没有，而且知识库里的「AI Memory」就是团队记忆，整段不给
         java.util.function.Supplier<String> vaultTask = vaultKnowledgeService != null && !assistantWorkspace && !assignmentRun
-                ? () -> vaultKnowledgeService.contextBlock(userPrompt, english) : null;
+                ? () -> vaultContext(userPrompt, english, ledger) : null;
         java.util.function.Supplier<String> memIndexFuture = fanOut(memIndexTask, projectId, conversationId, userId);
         java.util.function.Supplier<String> vaultFuture = fanOut(vaultTask, projectId, conversationId, userId);
         java.util.function.Supplier<Optional<ProjectMemory>> projectMemoryFuture =
@@ -1474,12 +1486,11 @@ public class ContextAssemblerService {
             // 执行压缩
             // dev-board#2280：压缩时的摘要替本轮会话模型干活，零留存会话走零留存辅助模型
             final java.util.List<dev.langchain4j.data.message.ChatMessage> toCompress = historyMessages;
-            historyMessages = HelperModelScope.call(modelKey, () -> contextCompressor.compress(
-                    toCompress,
-                    pm,
-                    existingSummary,
-                    contextCompressor.getAvailableTokensForHistory(modelKey)
-            ));
+            int target = contextCompressor.getAvailableTokensForHistory(modelKey);
+            // 用过「只用本机 AI」笔记的对话不交给摘要模型（dev-board#3009）：它可能是云端的
+            historyMessages = HelperModelScope.call(modelKey, () -> ledger.localOnly()
+                    ? contextCompressor.compressWithoutModel(toCompress, pm, existingSummary, target)
+                    : contextCompressor.compress(toCompress, pm, existingSummary, target));
 
             log.info("Context compressed: {} messages, estimated {} tokens",
                     historyMessages.size(), contextCompressor.estimateTokens(historyMessages));
