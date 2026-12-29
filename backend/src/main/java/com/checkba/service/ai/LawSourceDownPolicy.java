@@ -101,9 +101,31 @@ public final class LawSourceDownPolicy {
     private static final Pattern NON_LEGAL_OBJECT_SIGNAL = Pattern.compile(
             "案卷|卷宗|文件|附件|文档|合同文本|合同原件|原件|表格|账单|发票|流水|收据|邮件|聊天记录|日程|待办|会议纪要|会议记录|工商信息|股权结构|企查查|财务数据|财报|清单|台账|目录|页码|版本号|文件名|付款日期|签收|签名|盖章|修订|修改|改稿|文稿|正文|交付|收尾核验|核验发现|条款|术语|格式|排版|批注|段落|草稿"
                     + "|(?i)\\b(?:case\\s+file|dossier|file(?:s)?|document(?:s)?|attachment(?:s)?|contract\\s+text|spreadsheet|invoice(?:s)?|receipt(?:s)?|bank\\s+statement|email(?:s)?|chat\\s+log|calendar|schedule|to-?do|meeting\\s+minutes|transcript|company\\s+registry|corporate\\s+filing|financial\\s+statement|ledger|folder|page\\s+number|version|signature|seal|revision(?:s)?|draft(?:s)?|edit(?:s|ed)?|deliverable(?:s)?|formatting|clause(?:s)?|terminology|redline|comment(?:s)?|paragraph(?:s)?)\\b");
-    /** 数据库正常返回但查无结果的短文案：不算已核实来源，也不触发法源不可用。 */
-    private static final Pattern NOT_FOUND_RESULT = Pattern.compile(
-            "未找到|查无|无相关|没有找到|未查询到|暂无相关|(?i)\\b(?:no\\s+matching|not\\s+found|no\\s+results?)\\b");
+    /** 数据库正常返回但查无结果的首行/头部判据（不设字数上限，只认头部，避免正文里恰好出现「未找到」被误判）。 */
+    private static final Pattern NOT_FOUND_HEADER = Pattern.compile(
+            "^(?:(?:CourtListener|北大法宝|法规库|案例库)\\s*)?"
+                    + "(?:未找到|没有找到|未能找到|找不到|未查到|未查询到|未检索到|未识别到|未命中|没有查到|没有检索到|未匹配到|查无|无相关|无匹配|暂无相关|暂无匹配|暂无符合|无符合条件)"
+                    + "|^(?:共)?命中(?:约)?\\s*0\\s*[部条篇件个]"
+                    + "|^本次检索共返回\\s*0\\s*[条部篇件个]"
+                    + "|^(?:共)?(?:检索|查询|找|返回)到?\\s*0\\s*[条部篇件个]"
+                    + "|(?i)^(?:no\\s+(?:matching|relevant|statute|article|law|case|results?|records?|provisions?)|not\\s+found|nothing\\s+found|0\\s+(?:results?|matches?|items?|articles?|cases?)\\b)");
+    /** 仅在「法宝正常返回查无结果且未发生法源故障」时，如实说明未查到（且不作为法律依据引用）视为已披露，不误标。 */
+    private static final Pattern HONEST_NOT_FOUND_DISCLOSURE = Pattern.compile(
+            "(?:法规库|权威法源|数据库|法宝|系统|库中)?[^。！？\\n]{0,8}(?:未查到|未找到|未能查到|未能找到|没有查到|没有找到|查无|未检索到|暂无)"
+                    + "|(?:未|未能|没有|没)(?:在|从)[^。！？\\n]{0,12}(?:查到|找到|检索到|查询到)"
+                    + "|(?i)\\b(?:no\\s+(?:provision|article|statute|law|record|result)s?\\s+(?:matching\\s+[^.!?\\n]{0,80})?(?:was|were)\\s+found|not\\s+found\\s+in\\s+the\\s+(?:database|legal\\s+source)|could\\s+not\\s+be\\s+found)\\b");
+    private static final Pattern CITATION_RELIANCE = Pattern.compile(
+            "(?:按|按照|依据|根据|依照|依)[\\s「『\"']{0,2}《"
+                    + "|(?i)\\b(?:under|pursuant\\s+to|according\\s+to)\\s+(?:article|section)\\s+\\d+");
+    private static final Set<String> JSON_CONTAINER_KEYS = Set.of(
+            "articles", "result", "results", "items", "Data", "data", "records",
+            "authoritative_cases", "ordinary_cases", "laws");
+    private static final Set<String> JSON_CONTENT_KEYS = Set.of(
+            "article_content", "content", "text", "original_text", "article", "matched_text");
+    private static final Set<String> JSON_NON_CONTENT_KEYS = Set.of(
+            "message", "msg", "error", "detail", "details", "reason", "hint", "status", "code",
+            "query", "keywords", "keyword", "tool", "request_id", "total_count", "has_more",
+            "next_cursor", "isError", "success", "citation", "law_title", "article_number", "article_label");
     private static final Pattern EN_LEADING_NOISE = Pattern.compile(
             "^(?:the|a|an|under|of|in|per|by|from|to|and|or|prc|chinese|people's\\s+republic\\s+of\\s+china)\\s+");
 
@@ -163,6 +185,7 @@ public final class LawSourceDownPolicy {
     private boolean offeredObserved;
     private boolean pkulawEverOffered;
     private boolean anyLawLookupSucceeded;
+    private boolean anyLawLookupNotFound;
     private int webLookups;
     private boolean finalReminded;
     private boolean pendingClaimOnly;
@@ -255,11 +278,28 @@ public final class LawSourceDownPolicy {
     }
 
     private boolean guardActive() {
-        return down || pkulawHiddenNotLoggedIn || (offeredObserved && !pkulawEverOffered);
+        return down || pkulawHiddenNotLoggedIn || anyLawLookupNotFound || (offeredObserved && !pkulawEverOffered);
+    }
+
+    private boolean isHonestNotFoundReport(String answer) {
+        if (down || pkulawHiddenNotLoggedIn || !anyLawLookupNotFound || answer == null) return false;
+        if (!HONEST_NOT_FOUND_DISCLOSURE.matcher(answer).find() || CITATION_RELIANCE.matcher(answer).find()) {
+            return false;
+        }
+        String[] segments = answer.split(
+                "[。！？；;\\n!?]+|(?<=\\D)\\.(?=\\s|$)|[，,](?=\\s*(?:但是?|不过|然而|另外|此外))");
+        for (String seg : segments) {
+            if (unverifiedCitations(seg).isEmpty()) continue;
+            if (!HONEST_NOT_FOUND_DISCLOSURE.matcher(seg).find()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
      * 记录本轮工具执行结果：遇到 {@link LegalTools#VENDOR_UNAVAILABLE_MARKER} 即进入不可用态；
+     * 法宝工具或其他权威法源返回「没查到/空结果」时不记入已查成并记下 {@code anyLawLookupNotFound}；
      * 法宝工具、其他权威法律数据库工具，或打开官方权威网址（如 {@code flk.npc.gov.cn} 等 {@code *.gov.cn}）
      * 成功取回真实条文时记录已查成条文，供「用其他来源真查到」「先败后成」与「一成一败」去误标。
      */
@@ -270,7 +310,13 @@ public final class LawSourceDownPolicy {
             return;
         }
         if (success && "get_law_article".equals(toolName)) articleAttempted = true;
-        if (!success || toolName == null || isEmptyOrNotFoundResult(output)) {
+        if (!success || toolName == null) {
+            return;
+        }
+        if (isEmptyOrNotFoundResult(output)) {
+            if (LegalTools.pkulawToolNames().contains(toolName) || isOtherLegalDatabaseTool(toolName)) {
+                anyLawLookupNotFound = true;
+            }
             return;
         }
         if (LegalTools.pkulawToolNames().contains(toolName)) {
@@ -395,7 +441,7 @@ public final class LawSourceDownPolicy {
         boolean claimWithoutLookup = (active || offeredObserved) && !anyLawLookupSucceeded
                 && hasUnverifiedLegalClaim(answer);
         if (unverified.isEmpty() && !claimWithoutLookup) return null;
-        boolean marked = UNVERIFIED_MARK.matcher(answer).find();
+        boolean marked = UNVERIFIED_MARK.matcher(answer).find() || isHonestNotFoundReport(answer);
         boolean claimsVerified = VERIFIED_CLAIM.matcher(answer).find() || claimWithoutLookup;
         if (!unverified.isEmpty() && marked && !claimsVerified) return null;
         finalReminded = true;
@@ -415,6 +461,9 @@ public final class LawSourceDownPolicy {
         if (!down && pkulawHiddenNotLoggedIn) {
             reasonZh = "当前未登录平台账户，本轮未下发北大法宝法源工具，";
             reasonEn = "The user is not signed in to the platform account so PKULaw legal source tools were not offered in this run, and ";
+        } else if (!down && anyLawLookupNotFound) {
+            reasonZh = "本轮法宝检索未查到相关条文，";
+            reasonEn = "The legal source lookup found no matching provision in this run, and ";
         } else if (!down && active) {
             reasonZh = "本轮未下发权威法源检索工具，";
             reasonEn = "Authoritative legal source tools were not offered in this run, and ";
@@ -487,7 +536,7 @@ public final class LawSourceDownPolicy {
         boolean claimWithoutLookup = (active || offeredObserved) && !anyLawLookupSucceeded
                 && hasUnverifiedLegalClaim(answer);
         if (unverified.isEmpty() && !claimWithoutLookup) return null;
-        boolean marked = UNVERIFIED_MARK.matcher(answer).find();
+        boolean marked = UNVERIFIED_MARK.matcher(answer).find() || isHonestNotFoundReport(answer);
         boolean claimsVerified = VERIFIED_CLAIM.matcher(answer).find() || claimWithoutLookup;
         if (!unverified.isEmpty() && marked && !claimsVerified) return null;
         return formatUnverifiedNotice(answer, unverified);
@@ -572,14 +621,97 @@ public final class LawSourceDownPolicy {
         }
     }
 
-    private static boolean isEmptyOrNotFoundResult(String output) {
+    /**
+     * 判断工具返回是否为「没查到 / 空结果 / 报错」（不设字数上限）：
+     * <ul>
+     *   <li>JSON 返回按字段检查容器（{@code articles/items/result/Data/authoritative_cases/ordinary_cases} 等）
+     *       与正文键（{@code article_content/content/text/article} 等），空数组/空串/仅提示字段判为没查到；</li>
+     *   <li>纯文本仅看首个非空行头部是否命中法宝/法源固定的「未找到……」「命中 0 部」「本次检索共返回 0 条案例」
+     *       「未识别到……」等开头，绝不因正文里恰好出现「未找到」三字而误判正常条文。</li>
+     * </ul>
+     */
+    static boolean isEmptyOrNotFoundResult(String output) {
         if (output == null || output.isBlank()) return true;
         String t = output.strip();
         if ("[]".equals(t) || "{}".equals(t) || "null".equalsIgnoreCase(t)) return true;
         if (t.startsWith("Error") || t.startsWith("错误") || t.startsWith("{\"error\"")) return true;
         if (t.startsWith("法规检索本次不可用")
                 || t.toLowerCase(Locale.ROOT).startsWith("statute lookup is unavailable")) return true;
-        return t.length() < 200 && NOT_FOUND_RESULT.matcher(t).find();
+        if (t.startsWith("{") || t.startsWith("[")) {
+            try {
+                Object parsed = cn.hutool.json.JSONUtil.parse(t);
+                return !jsonHasResultContent(parsed);
+            } catch (RuntimeException ignored) {
+                // 非完整 JSON（如被截断文本）：退回首行判据
+            }
+        }
+        String firstLine = firstNonBlankLine(t);
+        if (firstLine.isEmpty()) return true;
+        firstLine = firstLine.replaceFirst("^(?:\\[[^\\]]{1,12}\\]|【[^】]{1,12}】|提示[:：]|说明[:：])\\s*", "");
+        return NOT_FOUND_HEADER.matcher(firstLine).find();
+    }
+
+    private static String firstNonBlankLine(String text) {
+        int start = 0;
+        int len = text.length();
+        while (start < len) {
+            int nl = text.indexOf('\n', start);
+            String line = (nl < 0 ? text.substring(start) : text.substring(start, nl)).strip();
+            if (!line.isEmpty()) return line;
+            if (nl < 0) break;
+            start = nl + 1;
+        }
+        return "";
+    }
+
+    private static boolean jsonHasResultContent(Object node) {
+        if (node == null || node == cn.hutool.json.JSONNull.NULL) return false;
+        if (node instanceof cn.hutool.json.JSONArray arr) {
+            for (Object item : arr) {
+                if (jsonHasResultContent(item)) return true;
+            }
+            return false;
+        }
+        if (node instanceof cn.hutool.json.JSONObject obj) {
+            String err = obj.getStr("error", "");
+            String status = obj.getStr("status", "").toLowerCase(Locale.ROOT);
+            if (!Set.of("", "null", "false", "{}", "[]").contains(err)
+                    || "false".equalsIgnoreCase(obj.getStr("success", ""))
+                    || "true".equalsIgnoreCase(obj.getStr("isError", ""))
+                    || Set.of("error", "failed", "failure", "not_found").contains(status)) {
+                return false;
+            }
+            boolean hasContainer = false;
+            for (String key : JSON_CONTAINER_KEYS) {
+                if (obj.containsKey(key)) {
+                    hasContainer = true;
+                    if (jsonHasResultContent(obj.get(key))) return true;
+                }
+            }
+            if (hasContainer) return false;
+
+            boolean hasContentKey = false;
+            for (String key : JSON_CONTENT_KEYS) {
+                if (obj.containsKey(key)) {
+                    hasContentKey = true;
+                    if (jsonHasResultContent(obj.get(key))) return true;
+                }
+            }
+            if (hasContentKey) return false;
+
+            for (Map.Entry<String, Object> entry : obj.entrySet()) {
+                if (JSON_NON_CONTENT_KEYS.contains(entry.getKey())) continue;
+                if (jsonHasResultContent(entry.getValue())) return true;
+            }
+            return false;
+        }
+        if (node instanceof CharSequence cs) {
+            String s = cs.toString().strip();
+            if (s.isEmpty() || "null".equalsIgnoreCase(s)) return false;
+            if (s.startsWith("Error") || s.startsWith("错误")) return false;
+            return !NOT_FOUND_HEADER.matcher(firstNonBlankLine(s)).find();
+        }
+        return false;
     }
 
     private static boolean overlapsAny(int start, int end, List<int[]> spans) {
@@ -745,7 +877,10 @@ public final class LawSourceDownPolicy {
                 if (!down && pkulawHiddenNotLoggedIn) {
                     return "未核实：当前未登录平台账户，本轮未成功查询权威法源，上述有关法律依据的「经核实/已查证/经查询」表述未经法源核实，引用前请核对。";
                 }
-                if (!down && guardActive()) {
+                if (!down && anyLawLookupNotFound) {
+                    return "未核实：本轮未从权威法源查到相关条文，上述有关法律依据的「经核实/已查证/经查询」表述未经法源核实，引用前请核对。";
+                }
+                if (!down && offeredObserved && !pkulawEverOffered) {
                     return "未核实：本轮未启用权威法源检索工具且未成功查询法源，上述有关法律依据的「经核实/已查证/经查询」表述未经核实，引用前请核对。";
                 }
                 return "未核实：本轮未成功查询权威法源，上述有关法律依据的「经核实/已查证/经查询」表述未经法源核实，引用前请核对。";
@@ -754,7 +889,11 @@ public final class LawSourceDownPolicy {
                 return "Unverified: not signed in to the platform account and no authoritative legal source lookup succeeded in this turn; "
                         + "claims that legal grounds were verified or checked above are unverified—please check before use.";
             }
-            if (!down && guardActive()) {
+            if (!down && anyLawLookupNotFound) {
+                return "Unverified: no authoritative legal provision was found in this turn; "
+                        + "claims that legal grounds were verified or checked above are unverified—please check before use.";
+            }
+            if (!down && offeredObserved && !pkulawEverOffered) {
                 return "Unverified: authoritative legal source tools were not available and no legal source lookup succeeded in this turn; "
                         + "claims that legal grounds were verified or checked above are unverified—please check before use.";
             }
@@ -769,7 +908,7 @@ public final class LawSourceDownPolicy {
             if (!down && pkulawHiddenNotLoggedIn) {
                 return "未核实：当前未登录平台账户，未能从权威法源核实下列法条，引用前请核对（" + list + "）。";
             }
-            if (!down) {
+            if (!down && !anyLawLookupNotFound && offeredObserved && !pkulawEverOffered) {
                 return "未核实：本轮未启用权威法源检索工具，下列法条未能核实，引用前请核对（" + list + "）。";
             }
             return "未核实：下列法条未能从权威法源核实，引用前请核对（" + list + "）。";
@@ -779,7 +918,7 @@ public final class LawSourceDownPolicy {
             return "Unverified: not signed in to the platform account, so the following provisions could not be verified "
                     + "against an authoritative legal source; please check before use (" + list + ").";
         }
-        if (!down) {
+        if (!down && !anyLawLookupNotFound && offeredObserved && !pkulawEverOffered) {
             return "Unverified: authoritative legal source tools were not available in this turn, so the following "
                     + "provisions could not be verified; please check before use (" + list + ").";
         }
