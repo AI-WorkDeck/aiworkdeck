@@ -227,7 +227,10 @@ class MobileTransferLoopbackIntegrationTest {
         when(handDeleted.findAll()).thenReturn(java.util.List.of(byHand));
         desktop.syncFileBackups();
         assertEquals(1,json("GET",preview,session,null).path("code").asInt());
-        backupService.cleanDeleted();assertTrue(backupRepository.findByUserId(userId).isEmpty());
+        // dev-board#3025: gone from the phone at once, but the server holds it for 30 days; switching backup off clears it.
+        backupService.cleanDeleted();
+        assertTrue(backupRepository.findByUserId(userId).stream().allMatch(com.checkba.model.entity.MobileFileBackup::isHeld));
+        assertEquals(1,backupRepository.findByUserId(userId).size());assertTrue(Files.exists(Path.of(saved.get(0).getStoragePath())));
         assertFalse(json("PUT","/api/mobile/backup-consent",session,Map.of("enabled",false,"consentVersion",MobileBackupService.CONSENT_VERSION)).path("enabled").asBoolean());
         assertEquals(1,json("GET",preview,session,null).path("code").asInt());
         backupService.cleanDeleted();assertTrue(backupRepository.findByUserId(userId).isEmpty());

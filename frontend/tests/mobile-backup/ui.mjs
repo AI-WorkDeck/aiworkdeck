@@ -19,7 +19,7 @@ async function fixture(initial = {}) {
   const respond = (req, body, status = 200) => req.respond({ status, contentType: 'application/json', headers, body: JSON.stringify(body) })
   page.on('pageerror', error => errors.push(error.message))
   await page.evaluateOnNewDocument(() => {
-    if (location.protocol !== 'about:') localStorage.setItem('awd_app_language', 'zh-CN')
+    if (location.protocol !== 'about:') localStorage.setItem('app_language', 'zh-CN')
     window.checkbaDesktop = { ocr: {}, shell: { openExternal() {} } }
   })
   await page.setRequestInterception(true)
