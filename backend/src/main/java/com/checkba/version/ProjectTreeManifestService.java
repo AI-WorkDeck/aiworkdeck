@@ -325,6 +325,20 @@ public class ProjectTreeManifestService {
                 }
             }
 
+            // 并集时可以沿用的行：在用、有路径、清单里没有哪个节点已经认它（dev-board#3044）
+            Map<String, ProjectFile> registeredByPath = new HashMap<>();
+            if (!syncDeletions) {
+                Set<Long> claimed = new HashSet<>();
+                for (TreeManifest.Node n : ordered) {
+                    ProjectFile f = current.get(n.id());
+                    if (f != null && sameNode(f, n)) claimed.add(f.getId());
+                }
+                for (ProjectFile f : current.values()) {
+                    if (!Boolean.TRUE.equals(f.getIsFolder()) && !Boolean.TRUE.equals(f.getIsDeleted())
+                            && f.getFilePath() != null && !claimed.contains(f.getId())) registeredByPath.put(f.getFilePath(), f);
+                }
+            }
+
             Map<Long, Long> remap = new LinkedHashMap<>();
             int created = 0, updated = 0;
 
@@ -391,11 +405,7 @@ public class ProjectTreeManifestService {
                 // Hibernate 6.6 起 merge 一个库里不存在的生成型 id 会抛 StaleObjectState；
                 // 若该 id 恰是别的项目的行，merge 还会把那一行改写到本项目名下。
                 // 合并先写盘再写清单，文件夹对账可能已经登记了同一路径：沿用那一条，不另建（dev-board#3044）
-                ProjectFile onDisk = syncDeletions || node.isFolder() || node.isDeleted() || node.filePath() == null ? null
-                        : current.values().stream().filter(f -> !Boolean.TRUE.equals(f.getIsFolder())
-                                && !Boolean.TRUE.equals(f.getIsDeleted()) && node.filePath().equals(f.getFilePath())
-                                && ordered.stream().noneMatch(n -> f.getId().equals(n.id()) && sameNode(f, n)))
-                        .findFirst().orElse(null);
+                ProjectFile onDisk = node.isFolder() || node.isDeleted() ? null : registeredByPath.remove(node.filePath());
                 Boolean markBefore = onDisk == null ? null : onDisk.getAiBlocked();
                 ProjectFile fresh = onDisk != null ? onDisk : new ProjectFile();
                 fresh.setProjectId(projectId);

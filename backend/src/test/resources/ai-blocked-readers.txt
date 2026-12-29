@@ -24,7 +24,7 @@ ImAgentService 1
 InternalRefController 2
 LitigationTimelineTools 7
 LocalFolderAiMarks 2
-LocalProjectService 6
+LocalProjectService 7
 MobileAssistantService 2
 MobileRelayClientService 8
 OfficeEditTools 4

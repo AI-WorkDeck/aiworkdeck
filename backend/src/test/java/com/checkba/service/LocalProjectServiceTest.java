@@ -1179,7 +1179,7 @@ class LocalProjectServiceTest {
         projectFileRepository.saveAndFlush(second);
         check(pid);
         assertEquals(1, projectFileRepository.findByProjectId(pid).size());
-        assertEquals(first.getId(), row(pid, "orig.txt").getId());
+        assertEquals(second.getId(), row(pid, "orig.txt").getId(), "the marked row is the one that stays (dev-board#3044)");
         assertFalse(ProjectFileAccessService.canAiRead(row(pid, "orig.txt")));
         assertEquals(MARKED_AT, row(pid, "orig.txt").getAiBlockedAt());
     }

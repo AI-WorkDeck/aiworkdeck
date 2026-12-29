@@ -7,6 +7,7 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.service.LocalProjectService;
+import com.checkba.service.LocalRootWatchService;
 import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectFileService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -21,6 +22,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -37,7 +39,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * 本地文件夹项目：应用写盘还没提交时，文件夹对账已经看得到磁盘上的新文件。同一位置只能有一条登记，
- * 「不给 AI 看」的标记一刻也不能丢（dev-board#3044）。对账与监听都是真的，不打桩。
+ * 「不给 AI 看」的标记一刻也不能丢（dev-board#3044）。对账与监听都是真的。
  */
 @SpringBootTest(properties = {
         "AWD_BACKEND_ACCESS_TOKEN=synthetic-test-launch",
@@ -65,6 +67,7 @@ class LocalFolderSingleRowTest {
     @Autowired ProjectRepository projects;
     @Autowired ProjectFileService service;
     @Autowired LocalProjectService localProjects;
+    @Autowired LocalRootWatchService watch;
     @Autowired PlatformTransactionManager transactions;
 
     private static int matters;
@@ -186,6 +189,7 @@ class LocalFolderSingleRowTest {
     @Test void aRolledBackFolderStillGetsRegisteredFromDisk() throws Exception {
         newRoot();
         open();
+        watch.stopWatch(project); // 只剩「让开后补一轮」能登记它
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
             service.createFolder(project, null, "半途", user);
             try {
@@ -199,6 +203,40 @@ class LocalFolderSingleRowTest {
         settle();
         assertNotNull(rowAt("半途/留下.txt"));
         assertSingleRows();
+    }
+
+    /** 对账读完清单之后、落库之前，应用整套写完并提交：对账手里的清单是旧的。 */
+    @Test void rowsCommittedAfterTheReconcileReadItsListAreNotAddedAgain() throws Exception {
+        newRoot();
+        open();
+        int[] reads = {0};
+        ProjectFileRepository writingAfterEachRead = (ProjectFileRepository) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[]{ProjectFileRepository.class}, (proxy, method, args) -> {
+                    Object result;
+                    try { result = method.invoke(files, args); }
+                    catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
+                    if (method.getName().equals("findByProjectId")) {
+                        int n = ++reads[0];
+                        other.submit(() -> {
+                            long folder = service.createFolder(project, null, "新夹" + n, user).getId();
+                            for (Long parent : Arrays.asList(null, folder)) {
+                                block(service.createFileWithContent(project, parent, "甲" + n + ".txt", "txt", user,
+                                        ProjectFileService.ConflictPolicy.FAIL, "甲".getBytes(StandardCharsets.UTF_8), null).getId());
+                            }
+                            return null;
+                        }).get(30, TimeUnit.SECONDS);
+                    }
+                    return result;
+                });
+        ReflectionTestUtils.setField(localProjects, "projectFileRepository", writingAfterEachRead);
+        try {
+            localProjects.reconcileProject(project);
+        } finally {
+            ReflectionTestUtils.setField(localProjects, "projectFileRepository", files);
+        }
+        assertTrue(reads[0] > 0);
+        assertSingleRows();
+        assertTrue(live().stream().filter(f -> !f.getIsFolder()).noneMatch(ProjectFileAccessService::canAiRead));
     }
 
     // ---- 对账抢先登记了，应用随后登记同一份 ----
