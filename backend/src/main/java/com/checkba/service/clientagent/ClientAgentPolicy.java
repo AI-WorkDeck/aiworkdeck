@@ -57,22 +57,22 @@ public final class ClientAgentPolicy {
 
     private static final Pattern GENERAL_PROCEDURE_MARKER = Pattern.compile(
             "一般|通常|大概多久|大约多久|多久能|多长时间|流程|步骤|怎么走|大致"
-                    + "|\\b(?:usually|generally|typically|normally|how\\s+long|process|procedure|steps?)\\b");
+                    + "|\\b(?:usually|generally|typically|normally|how\\s{1,4}long|process|procedure|steps?)\\b");
 
     private static final Pattern CASE_SPECIFIC_MARKER = Pattern.compile(
             "我|咱们|本案|这个|那个|这件|那件|该案|本人|自己|二审"
-                    + "|\\d+\\s*[月日号天周]"
+                    + "|\\d{1,4}\\s{0,2}[月日号天周]"
                     + "|星期[一二三四五六日天末]|周[一二三四五六日天末]|礼拜"
                     + "|今天|明天|后天|昨天|昨晚|本周|这周|下周|本月|下月|下个月|马上|快了|来得及"
                     + "|几点|哪天|几号|啥时候|什么时候|何时|排到|定了吗|通知|传票|传飘|当天|改期|改时间|延期|推迟"
                     + "|前[一二三四五六七八九十\\d]{1,3}天|等了"
                     + "|法院|法官|收到|寄到|短信|打电话|电话|不去|不到场|请不了假|请假|带什么|准备什么|怎么回|怎么办|怎么弄"
-                    + "|\\b(?:i|me|my|mine|we|our|ours|this\\s+case|the\\s+case)\\b"
+                    + "|\\b(?:i|me|my|mine|we|our|ours|this\\s{1,4}case|the\\s{1,4}case)\\b"
                     + "|\\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday"
                     + "|january|february|march|april|may|june|july|august|september|october|november|december"
-                    + "|today|tomorrow|yesterday|next\\s+week|this\\s+week|coming\\s+up|soon"
-                    + "|postpone|postponed|reschedule|rescheduled|moved|skip|attend|bring|what\\s+time"
-                    + "|when\\s+(?:is|will|was)|when's|has\\s+my|court\\s+called|got\\s+papers|served)\\b"
+                    + "|today|tomorrow|yesterday|next\\s{1,4}week|this\\s{1,4}week|coming\\s{1,4}up|soon"
+                    + "|postpone|postponed|reschedule|rescheduled|moved|skip|attend|bring|what\\s{1,4}time"
+                    + "|when\\s{1,4}(?:is|will|was)|when's|has\\s{1,4}my|court\\s{1,4}called|got\\s{1,4}papers|served)\\b"
                     + "|\\b\\d{1,2}(?:st|nd|rd|th)\\b");
 
     /**
@@ -88,15 +88,15 @@ public final class ClientAgentPolicy {
                     + "|判决[^。！？?!\\n]{0,8}下来"
                     + "|(?:最晚|最后)[^。！？?!\\n]{0,10}(?:交|提交|递交|举证)"
                     + "|证据[^。！？?!\\n]{0,12}(?:最晚|什么时候|哪天|几号|截止)"
-                    + "|\\d+\\s*[日号]的庭"
+                    + "|\\d{1,4}\\s{0,2}[日号]的庭"
                     + "|的庭[^。！？?!\\n]{0,10}(?:改时间|改期|延期|推迟)"
-                    + "|\\bcourt\\s+called\\b"
-                    + "|\\bpapers?\\s+from\\s+(?:the\\s+)?court\\b|\\bgot\\s+papers?\\b"
-                    + "|\\b(?:do\\s+i|i|my|our|we)\\b[^.!?\\n]{0,20}\\bappeal\\b"
-                    + "|\\b(?:is\\s+mine|my\\s+case)\\b[^.!?\\n]{0,25}\\b(?:coming\\s+up|soon|scheduled|next)\\b"
-                    + "|\\bput\\s+a\\s+hold\\s+on\\b|\\bhold\\s+on\\s+(?:my|our)\\s+(?:house|home|account|bank|car|property|assets?)\\b"
-                    + "|\\bgo\\s+to\\s+court\\b[^.!?\\n]{0,20}\\b(?:today|tomorrow|next\\s+week|this\\s+week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\\d{1,2}(?:st|nd|rd|th)?)\\b"
-                    + "|\\blast\\s+day\\b[^.!?\\n]{0,25}\\b(?:evidence|file|filing|submit|send|appeal|respond)\\b");
+                    + "|\\bcourt\\s{1,4}called\\b"
+                    + "|\\bpapers?\\s{1,4}from\\s{1,4}(?:the\\s{1,4})?court\\b|\\bgot\\s{1,4}papers?\\b"
+                    + "|\\b(?:do\\s{1,4}i|i|my|our|we)\\b[^.!?\\n]{0,20}\\bappeal\\b"
+                    + "|\\b(?:is\\s{1,4}mine|my\\s{1,4}case)\\b[^.!?\\n]{0,25}\\b(?:coming\\s{1,4}up|soon|scheduled|next)\\b"
+                    + "|\\bput\\s{1,4}a\\s{1,4}hold\\s{1,4}on\\b|\\bhold\\s{1,4}on\\s{1,4}(?:my|our)\\s{1,4}(?:house|home|account|bank|car|property|assets?)\\b"
+                    + "|\\bgo\\s{1,4}to\\s{1,4}court\\b[^.!?\\n]{0,20}\\b(?:today|tomorrow|next\\s{1,4}week|this\\s{1,4}week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\\d{1,2}(?:st|nd|rd|th)?)\\b"
+                    + "|\\blast\\s{1,4}day\\b[^.!?\\n]{0,25}\\b(?:evidence|file|filing|submit|send|appeal|respond)\\b");
 
     static final List<String> LAWYER_REQUEST_TERMS = List.of(
             "转人工", "人工客服", "找律师", "真人", "律师本人", "联系律师", "请律师", "跟律师说", "转律师",
