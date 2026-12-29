@@ -26,7 +26,7 @@ LitigationTimelineTools 7
 LocalFolderAiMarks 2
 LocalProjectService 6
 MobileAssistantService 2
-MobileRelayClientService 8
+MobileRelayClientService 10
 OfficeEditTools 4
 PdfTools 3
 PdfVisualTools 1

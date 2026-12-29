@@ -28,12 +28,12 @@ public class MobileBackupController {
         return backupRead==null && agent!=null && agent.startsWith("Java-http-client");
     }
     @GetMapping("/backup-consent") public Map<String,Object> consent(@RequestHeader(value="X-Session-Id",required=false) String session,
-            @RequestHeader(value="User-Agent",required=false) String agent,@RequestParam(required=false) String backupRead) {
+            @RequestHeader(value=org.springframework.http.HttpHeaders.USER_AGENT,required=false) String agent,@RequestParam(required=false) String backupRead) {
         Long id=user(session);
         return earlierDesktop(agent,backupRead) ? backups.consentForEarlierDesktop(id) : backups.consent(id);
     }
     @PutMapping("/backup-consent") public Map<String,Object> consent(@RequestHeader(value="X-Session-Id",required=false) String session,
-            @RequestHeader(value="User-Agent",required=false) String agent,@RequestParam(required=false) String backupRead,
+            @RequestHeader(value=org.springframework.http.HttpHeaders.USER_AGENT,required=false) String agent,@RequestParam(required=false) String backupRead,
             @RequestBody ConsentRequest request) {
         if(request.enabled()==null) throw new IllegalArgumentException(com.checkba.service.LangText.of("缺少备份决定", "Missing backup decision"));
         Long id=user(session);
