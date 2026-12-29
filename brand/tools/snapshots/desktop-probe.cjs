@@ -67,14 +67,20 @@ const merge = (base, over) => (base && over && typeof base === 'object' && typeo
   ? Object.fromEntries([...new Set([...Object.keys(base), ...Object.keys(over)])].map((k) => [k, k in over ? merge(base[k], over[k]) : base[k]]))
   : over)
 const { extends: base, ...own } = pkg.build
+// Keep probe-generated files inside the caller's temporary home so parallel probes never clobber each other or the checkout.
+const buildOut = path.join(home, 'builder-out')
+const loadBase = base ? require(path.join(root, 'desktop', base)) : null
+const baseConfig = loadBase ? (typeof loadBase.loadForOutDir === 'function' ? loadBase.loadForOutDir(buildOut) : loadBase()) : null
 const builder = base
-  ? JSON.parse(JSON.stringify(merge(require(path.join(root, 'desktop', base))(), own)).replaceAll(JSON.stringify(root + path.sep).slice(1, -1), ''))
+  ? JSON.parse(JSON.stringify(merge(baseConfig, own)).replaceAll(JSON.stringify(root + path.sep).slice(1, -1), ''))
   : own
 // electron-builder shows author.name as company and publisher in Windows; text set here it does not read
 if (builder.extraMetadata) builder.extraMetadata.author = builder.extraMetadata.author?.name
 const now = Date.parse('2026-12-23T00:00:00Z')
 // Loading the configuration wrote the brand.json that is packaged; an installed app reads that file, not the folder.
-const packagedFile = path.join(root, 'desktop/bundled/brand/brand.json')
+// Fall back to the checkout path when snapshotting older commits (--against) that predate loadForOutDir.
+const isolatedPackaged = path.join(buildOut, 'bundled/brand/brand.json')
+const packagedFile = fs.existsSync(isolatedPackaged) ? isolatedPackaged : path.join(root, 'desktop/bundled/brand/brand.json')
 const packaged = base ? (({ ids, update, keys, features }) => ({ dataDir: ids.dataDirName, ports: ids.ports, manifestUrls: update.manifestUrls, publicKey: keys.update, buildProfile: features.buildProfile }))(JSON.parse(fs.readFileSync(packagedFile, 'utf8'))) : undefined
 process.stdout.write(JSON.stringify({
   strings,
