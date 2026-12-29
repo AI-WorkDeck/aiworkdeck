@@ -34,7 +34,7 @@ import static org.mockito.Mockito.*;
 /** 真转码 + 三档编排，所有上传与 ASR 均为本机 mock，不使用真实凭证或产生云调用。 */
 class MeetingQtaTranscriptionTest {
     @TempDir Path tempDir;
-    private final MeetingRecordingRepository meetings = mock(MeetingRecordingRepository.class);
+    private final MeetingRecordingRepository meetings = MeetingTranscriptionTestPersistence.repository();
     private final ProjectFileRepository files = mock(ProjectFileRepository.class);
     private final ProjectStorageResolver storage = mock(ProjectStorageResolver.class);
     private final SystemSettingService settings = mock(SystemSettingService.class);

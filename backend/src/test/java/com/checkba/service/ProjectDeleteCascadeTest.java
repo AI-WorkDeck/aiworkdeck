@@ -103,6 +103,42 @@ class ProjectDeleteCascadeTest {
     @Autowired private com.checkba.repository.UserRepository users;
     @Autowired private com.checkba.repository.AccountBindingRepository bindings;
 
+    @Autowired private com.checkba.repository.MeetingRecordingRepository meetings;
+
+    @Test void failedProjectDeleteRestoresOriginalAndRecording() throws IOException {
+        Long project = seedProject();
+        var m = new com.checkba.model.entity.MeetingRecording();
+        m.setProjectId(project); m.setTitle("Synthetic rollback"); m.setCreatedBy(9000L);
+        m.setStatus("TRANSCRIBING"); m.setGatewayTaskId("synthetic-rollback");
+        var saved = meetings.saveAndFlush(m);
+        meetings.publishTranscript(saved, "[]", null, true);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                    projectService.deleteProject(project);
+                    throw new IllegalStateException("synthetic deletion failure");
+                }));
+        assertTrue(projectRepository.existsById(project));
+        assertTrue(meetings.existsById(saved.getId()));
+        org.junit.jupiter.api.Assertions.assertEquals(1, meetings.readOriginals(saved.getId()).size());
+    }
+
+    @Test void projectDeleteRemovesOriginalsAndRejectsLateTranscription() throws IOException {
+        Long project = seedProject();
+        var m = new com.checkba.model.entity.MeetingRecording();
+        m.setProjectId(project); m.setTitle("Synthetic original"); m.setCreatedBy(9000L);
+        m.setStatus("TRANSCRIBING"); m.setGatewayTaskId("synthetic-task");
+        m = meetings.saveAndFlush(m);
+        meetings.publishTranscript(m, "[]", null, true);
+        assertFalse(meetings.readOriginals(m.getId()).isEmpty());
+        projectService.deleteProject(project);
+        assertFalse(meetings.existsById(m.getId()));
+        assertTrue(meetings.readOriginals(m.getId()).isEmpty());
+        meetings.publishTranscript(m, "[]", null, true);
+        meetings.saveExisting(m);
+        assertFalse(meetings.existsById(m.getId()));
+        assertTrue(meetings.readOriginals(m.getId()).isEmpty());
+    }
+
     @Test
     void deleteProject_removesReviewRulesAndQuotedContractSnapshots() throws IOException {
         Long projectId = seedProject();

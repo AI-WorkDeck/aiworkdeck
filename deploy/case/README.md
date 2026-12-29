@@ -409,6 +409,8 @@ du -sh /data/aiworkdeck-case/store/repos              # 盘占用（长得最快
   判据同插件云后端：`git diff v<上一版>..v<本版> -- backend/` 非空就要更新。
   **两个实例是各自独立的 jar 文件，更新一个不会更新另一个**——很容易只发了 addin
   忘了 case，发版清单里要分两行写。
+  第一次换到带「云端备份删除保留 30 天」的版本（dev-board#3025）：先给 `aiworkdeck_case` 库加两列再换包，换过之后不能退回旧版，
+  步骤见 `deploy/cloud/README.md`（服务名 `aiworkdeck-case`、端口 9797）。
 - **仓库 GC**：`RepoMaintenanceJob` 每天 03:30 自动跑（重打包 + 清不可达对象），
   不做任何历史清理。它跟备份的 cron 时间要错开。
 

@@ -1599,6 +1599,20 @@ class MobileRelayClientHttpTest {
         verify(objects).clearCloudPurge(7L);
     }
 
+    /** dev-board#3025: large version files that are only missing here are never deleted from the cloud; that takes an explicit history deletion. */
+    @Test
+    void versionObjectsMissingOnThisComputerAreNeverDeletedFromTheCloud() throws Exception {
+        server.createContext("/api/mobile/backup-consent", ex -> respond(ex,200,"{\"enabled\":true,\"subscriptionActive\":true}"));
+        List<String> calls=java.util.Collections.synchronizedList(new ArrayList<>());
+        server.createContext("/api/mobile/backup/version-objects", ex->{calls.add(ex.getRequestMethod());respond(ex,200,"{\"parts\":[],\"complete\":true}");});
+        var objects=mock(com.checkba.version.objects.LocalVersionObjectStore.class);
+        when(objects.list(42L)).thenReturn(List.of(new com.checkba.version.objects.LocalVersionObjectStore.ObjectRef("a".repeat(64),3)),List.of());
+        var client=service();org.springframework.test.util.ReflectionTestUtils.setField(client,"versionObjectStore",objects);
+        client.syncVersionObjectBackups();client.syncVersionObjectBackups();
+        assertEquals(List.of("GET"),calls);
+        assertEquals("synced",client.backupConsent().path("objectBackup").path("state").asText());
+    }
+
     /** dev-board#2240 review F1: one account's full quota must not pause or label another account's backups. */
     @Test
     void aFullQuotaPauseDoesNotCarryOverToAnotherAccount() throws Exception {
