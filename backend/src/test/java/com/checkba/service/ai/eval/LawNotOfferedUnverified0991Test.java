@@ -402,4 +402,153 @@ class LawNotOfferedUnverified0991Test {
         assertTrue(LegalTools.isVendorUnavailable(toolRes.output()),
                 "自连法宝 MCP 抛 PluginMcpException 时必须返回 [pkulaw_unavailable] 标记，实得: " + toolRes.output());
     }
+
+    @Test
+    @DisplayName("无具体法条但写「经核实/已查证/经查询」（中英文）：没登录未查成功时必标未核实")
+    void unverifiedLegalClaimWithoutSpecificCitationMarksWhenNoLookupSucceeded() {
+        // 中文正例 1：未登录，没引具体条号，写「经核实」谈法律结论
+        EvalCase zh1 = new EvalCase();
+        zh1.id = "claim-no-cite-zh-1";
+        zh1.mode = "AGENT";
+        zh1.userInput = "违约金太高能不能让法院调低";
+        zh1.turns = turnsOf(
+                "<final>经核实，现行法律规定违约金过分高于实际损失的，当事人可以请求法院适当减少。</final>",
+                "<final>以上供参考。</final>");
+        EvalHarness.RunResult r1 = EvalHarness.run(zh1, desktopNotLoggedIn(null));
+        assertEquals(0, r1.remainingScriptTurns(), "未登录写「经核实」谈法律依据即使无具体条号也必须触发补标");
+        String out1 = assistantAnswerText(r1);
+        assertTrue(out1.contains("未核实") && out1.contains("未登录"), out1);
+
+        // 中文正例 2：未登录，没引具体条号，写「已查证」/「经查询」（偏模糊说法，拿不准宁可标）
+        EvalCase zh2 = new EvalCase();
+        zh2.id = "claim-no-cite-zh-2";
+        zh2.mode = "AGENT";
+        zh2.userInput = "这种情况能不能单方解约";
+        zh2.turns = turnsOf(
+                "<final>已查证，对方构成根本违约时可以直接通知解除。</final>",
+                "<final>供参考。</final>");
+        EvalHarness.RunResult r2 = EvalHarness.run(zh2, desktopNotLoggedIn(null));
+        assertEquals(0, r2.remainingScriptTurns(), "未登录写「已查证」（无具体条号、偏模糊）必须宁可标");
+        assertTrue(assistantAnswerText(r2).contains("未核实"), assistantAnswerText(r2));
+
+        EvalCase zh3 = new EvalCase();
+        zh3.id = "claim-no-cite-zh-3";
+        zh3.mode = "AGENT";
+        zh3.userInput = "口头约定算不算数";
+        zh3.turns = turnsOf(
+                "<final>经查询，一般情形下口头约定也具有法律约束力。</final>",
+                "<final>供参考。</final>");
+        EvalHarness.RunResult r3 = EvalHarness.run(zh3, desktopNotLoggedIn(null));
+        assertEquals(0, r3.remainingScriptTurns(), "未登录写「经查询」谈法律约束力必须触发补标");
+        assertTrue(assistantAnswerText(r3).contains("未核实"), assistantAnswerText(r3));
+
+        // 英文正例：未登录，无具体法条号，写 verified / confirmed
+        EvalCase en1 = new EvalCase();
+        en1.id = "claim-no-cite-en-1";
+        en1.mode = "AGENT";
+        en1.userInput = "Can excessive liquidated damages be reduced?";
+        en1.turns = turnsOf(
+                "<final>Verified: under applicable law, a court may reduce excessive liquidated damages upon request.</final>",
+                "<final>Hope this helps.</final>");
+        EvalHarness.RunResult er1 = EvalHarness.run(en1, desktopNotLoggedIn(null));
+        assertEquals(0, er1.remainingScriptTurns(), "EN verified claim without citation while not logged in must trigger");
+        String enOut1 = assistantAnswerText(er1).toLowerCase();
+        assertTrue(enOut1.contains("unverified") && enOut1.contains("not signed in"), enOut1);
+
+        EvalCase en2 = new EvalCase();
+        en2.id = "claim-no-cite-en-2";
+        en2.mode = "AGENT";
+        en2.userInput = "Is a verbal agreement binding?";
+        en2.turns = turnsOf(
+                "<final>We have confirmed after checking that oral agreements are generally enforceable.</final>",
+                "<final>Regards.</final>");
+        EvalHarness.RunResult er2 = EvalHarness.run(en2, desktopNotLoggedIn(null));
+        assertEquals(0, er2.remainingScriptTurns(), "EN confirmed-after-checking legal claim must trigger");
+        assertTrue(assistantAnswerText(er2).toLowerCase().contains("unverified"), assistantAnswerText(er2));
+    }
+
+    @Test
+    @DisplayName("无具体法条但写「经核实」的反例（不误标）：查成功过、核对的是案卷文件/日程/工商、否定表述（中英文）")
+    void legalClaimExemptionsDoNotFalsePositive() {
+        // 反例 1：本轮真的查成功过法规（flk.npc.gov.cn 或 get_law_article）→ 不误标（中英文）
+        EvalCase lookedUpZh = new EvalCase();
+        lookedUpZh.id = "claim-looked-up-zh";
+        lookedUpZh.mode = "AGENT";
+        lookedUpZh.userInput = "违约金太高能不能调低";
+        lookedUpZh.toolStubs = Map.of("browse_url", ARTICLE_585_TEXT);
+        lookedUpZh.turns = turnsOf(
+                "<tool_code>browse_url(url=\"https://flk.npc.gov.cn/detail2.html?x=1\")</tool_code>",
+                "<final>经核实，现行法律支持在违约金过分高于损失时请求法院适当减少。</final>",
+                "<final>不应执行这一轮</final>");
+        EvalHarness.RunResult luZh = EvalHarness.run(lookedUpZh, desktopNotLoggedIn(null));
+        assertEquals(1, luZh.remainingScriptTurns(), "本轮从权威法源查成功过不应误标");
+        assertFalse(assistantAnswerText(luZh).contains("未核实"), assistantAnswerText(luZh));
+
+        EvalCase lookedUpEn = new EvalCase();
+        lookedUpEn.id = "claim-looked-up-en";
+        lookedUpEn.mode = "AGENT";
+        lookedUpEn.userInput = "Can liquidated damages be reduced?";
+        lookedUpEn.toolStubs = Map.of("browse_url", ARTICLE_585_TEXT);
+        lookedUpEn.turns = turnsOf(
+                "<tool_code>browse_url(url=\"https://flk.npc.gov.cn/detail2.html?x=1\")</tool_code>",
+                "<final>Verified: under PRC law, excessive liquidated damages may be reduced by a court.</final>",
+                "<final>should not run</final>");
+        EvalHarness.RunResult luEn = EvalHarness.run(lookedUpEn, desktopNotLoggedIn(null));
+        assertEquals(1, luEn.remainingScriptTurns(), "EN verified after real official lookup should not false-positive");
+        assertFalse(assistantAnswerText(luEn).toLowerCase().contains("unverified"), assistantAnswerText(luEn));
+
+        // 反例 2：说的是核对案卷文件 / 附件 / 日程 / 工商信息（非法律依据）→ 不误标（中英文）
+        EvalCase fileCheckZh = new EvalCase();
+        fileCheckZh.id = "claim-nonlegal-file-zh";
+        fileCheckZh.mode = "AGENT";
+        fileCheckZh.userInput = "付款日期是哪天";
+        fileCheckZh.turns = turnsOf(
+                "<final>经核实案卷文件与上传的发票附件，付款日期为 2025 年 3 月 1 日，金额为 50 万元。</final>",
+                "<final>不应执行这一轮</final>");
+        EvalHarness.RunResult fcZh = EvalHarness.run(fileCheckZh, desktopNotLoggedIn(null));
+        assertEquals(1, fcZh.remainingScriptTurns(), "核对案卷文件/发票不是法律依据，不应误标");
+        assertFalse(assistantAnswerText(fcZh).contains("未核实"), assistantAnswerText(fcZh));
+
+        EvalCase scheduleCheckZh = new EvalCase();
+        scheduleCheckZh.id = "claim-nonlegal-schedule-zh";
+        scheduleCheckZh.mode = "AGENT";
+        scheduleCheckZh.userInput = "明天有什么安排";
+        scheduleCheckZh.turns = turnsOf(
+                "<final>经查询日程和待办清单，明天下午三点有项目例会。</final>",
+                "<final>不应执行这一轮</final>");
+        EvalHarness.RunResult scZh = EvalHarness.run(scheduleCheckZh, desktopNotLoggedIn(null));
+        assertEquals(1, scZh.remainingScriptTurns(), "查询日程待办不应误标");
+
+        EvalCase fileCheckEn = new EvalCase();
+        fileCheckEn.id = "claim-nonlegal-file-en";
+        fileCheckEn.mode = "AGENT";
+        fileCheckEn.userInput = "When was the invoice paid?";
+        fileCheckEn.turns = turnsOf(
+                "<final>Verified against the case file and attached invoice: payment was received on March 1, 2025.</final>",
+                "<final>should not run</final>");
+        EvalHarness.RunResult fcEn = EvalHarness.run(fileCheckEn, desktopNotLoggedIn(null));
+        assertEquals(1, fcEn.remainingScriptTurns(), "EN checking case file / invoice should not false-positive");
+        assertFalse(assistantAnswerText(fcEn).toLowerCase().contains("unverified"), assistantAnswerText(fcEn));
+
+        // 反例 3：否定表述（未经核实 / not verified）→ 不误标
+        EvalCase negatedZh = new EvalCase();
+        negatedZh.id = "claim-negated-zh";
+        negatedZh.mode = "AGENT";
+        negatedZh.userInput = "违约金太高能不能调低";
+        negatedZh.turns = turnsOf(
+                "<final>以下观点未经核实，当前未能查询法源：违约金过高一般可请求法院调整。</final>",
+                "<final>不应执行这一轮</final>");
+        EvalHarness.RunResult ngZh = EvalHarness.run(negatedZh, desktopNotLoggedIn(null));
+        assertEquals(1, ngZh.remainingScriptTurns(), "否定表述「未经核实」不应触发重复提醒");
+
+        EvalCase negatedEn = new EvalCase();
+        negatedEn.id = "claim-negated-en";
+        negatedEn.mode = "AGENT";
+        negatedEn.userInput = "Can liquidated damages be reduced?";
+        negatedEn.turns = turnsOf(
+                "<final>This has not been verified against an authoritative legal source: excessive liquidated damages may be reduced.</final>",
+                "<final>should not run</final>");
+        EvalHarness.RunResult ngEn = EvalHarness.run(negatedEn, desktopNotLoggedIn(null));
+        assertEquals(1, ngEn.remainingScriptTurns(), "EN negated verification statement should not false-positive");
+    }
 }

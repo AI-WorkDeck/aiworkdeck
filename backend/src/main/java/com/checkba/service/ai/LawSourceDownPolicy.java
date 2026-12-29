@@ -76,10 +76,30 @@ public final class LawSourceDownPolicy {
             "未核实|待核实|未经核实|无法核实|未能核实|尚未核实|需核实|需要核实|有待核实|请核实|建议核实|非权威来源"
                     + "|(?:未|未能|无法|没有)从权威"
                     + "|(?i)unverified|not\\s+(?:been\\s+)?verified|to\\s+be\\s+verified|non-authoritative");
-    /** 自称已核实（含「经核实」，排除「未经核实」「不得声称已核实」等否定表达）。 */
+    /** 自称已核实（含「经核实/已查证/经查询」，排除「未经核实」「不得声称已核实」等否定表达）。 */
     private static final Pattern VERIFIED_CLAIM = Pattern.compile(
             "(?<!不得声称|不能声称|不得称|不能称|不得写成|不得|不能|不应|并非|不是|未|没有)(?:已|均已|已经|都已|经)(?:逐条|全部)?(?:核实|核验|验证)"
                     + "|(?i)\\b(?:all|fully|have|has been|were|was)\\s+verified\\b");
+    /**
+     * 宣称做过核实/查证/查询的表达（中英文），用于「本轮一次法规查询也没成功，却写经核实/已查证/经查询」场景
+     * （即使没有引用具体法条号也须标未核实）。
+     */
+    private static final Pattern VERIFICATION_LOOKUP_CLAIM = Pattern.compile(
+            "(?:已|均已|已经|都已|经)(?:逐条|全部)?(?:核实|查证|查询|检索|核对|核验|查明)|查证属实"
+                    + "|(?i)\\b(?:(?:have|has|was|were|is|are|been|already|fully|all)\\s+(?:verified|checked|confirmed|queried|retrieved|consulted)"
+                    + "|(?:after|upon)\\s+(?:verification|verifying|checking|querying|consulting|searching)"
+                    + "|(?:as\\s+)?(?:verified|confirmed)\\s+(?:by|against|from|in|under|with)"
+                    + "|(?:it\\s+is\\s+|this\\s+is\\s+)?verified\\s+that)\\b"
+                    + "|(?i)(?:^|[.!?\\n>]\\s*)(?:verified|confirmed)\\s*[:,-]");
+    private static final Pattern CLAIM_NEGATION_BEFORE = Pattern.compile(
+            "(?:未|没|没有|无法|未能|尚未|并非|不是|难以|无须|无需|不必|(?:不得|不能|不应|严禁|不要|切勿)(?:声称|宣称|称|写成|表述为?)?)[\\s\\p{P}]{0,4}$"
+                    + "|(?i)\\b(?:not|never|no|cannot|can't|couldn't|unable\\s+to|failed\\s+to|without|unverified|do\\s+not\\s+claim\\s+(?:to\\s+be\\s+)?)\\s+(?:been\\s+)?$");
+    private static final Pattern LEGAL_BASIS_SIGNAL = Pattern.compile(
+            "法律|法规|法条|法源|司法解释|法律依据|法律规定|现行法|法定|条文|判例|案例|法宝|民法典|刑法|公司法|劳动法|劳动合同法|民事诉讼法|行政法|证券法|破产法|违约金|诉讼时效|约束力|合法性|合规|构成要件|裁判规则|解约|解除合同"
+                    + "|(?i)\\b(?:law|laws|legal|statut(?:e|es|ory)|regulation(?:s)?|provision(?:s)?|article(?:s)?|code|case\\s+law|precedent|jurisprudence|judicial\\s+interpretation|authority|authorities|pkulaw|liquidated\\s+damages|limitation\\s+period|liability|enforceable|enforceability|binding)\\b");
+    private static final Pattern NON_LEGAL_OBJECT_SIGNAL = Pattern.compile(
+            "案卷|卷宗|文件|附件|文档|合同文本|合同原件|原件|表格|账单|发票|流水|收据|邮件|聊天记录|日程|待办|会议纪要|会议记录|工商信息|股权结构|企查查|财务数据|财报|清单|台账|目录|页码|版本号|文件名|付款日期|签收|签名|盖章"
+                    + "|(?i)\\b(?:case\\s+file|dossier|file(?:s)?|document(?:s)?|attachment(?:s)?|contract\\s+text|spreadsheet|invoice(?:s)?|receipt(?:s)?|bank\\s+statement|email(?:s)?|chat\\s+log|calendar|schedule|to-?do|meeting\\s+minutes|transcript|company\\s+registry|corporate\\s+filing|financial\\s+statement|ledger|folder|page\\s+number|version|signature|seal)\\b");
     /** 数据库正常返回但查无结果的短文案：不算已核实来源，也不触发法源不可用。 */
     private static final Pattern NOT_FOUND_RESULT = Pattern.compile(
             "未找到|查无|无相关|没有找到|未查询到|暂无相关|(?i)\\b(?:no\\s+matching|not\\s+found|no\\s+results?)\\b");
@@ -141,8 +161,10 @@ public final class LawSourceDownPolicy {
     private boolean pkulawHiddenNotLoggedIn;
     private boolean offeredObserved;
     private boolean pkulawEverOffered;
+    private boolean anyLawLookupSucceeded;
     private int webLookups;
     private boolean finalReminded;
+    private boolean pendingClaimOnly;
     private boolean articleAttempted;
     private final Set<ArticleKey> verifiedArticles = new LinkedHashSet<>();
     private final Set<String> verifiedBareNumbers = new LinkedHashSet<>();
@@ -251,13 +273,16 @@ public final class LawSourceDownPolicy {
             return;
         }
         if (LegalTools.pkulawToolNames().contains(toolName)) {
+            anyLawLookupSucceeded = true;
             recordVerifiedFromText(output);
             if ("get_law_article".equals(toolName)) {
                 recordVerifiedFromArticleArgs(argsJson);
             }
         } else if (isOtherLegalDatabaseTool(toolName)) {
+            anyLawLookupSucceeded = true;
             recordVerifiedFromText(output);
         } else if (WEB_FETCH_TOOLS.contains(toolName) && isAuthoritativeWebFetch(argsJson)) {
+            anyLawLookupSucceeded = true;
             recordVerifiedFromText(output);
         }
     }
@@ -363,21 +388,25 @@ public final class LawSourceDownPolicy {
      *                                    不追加一轮 LLM 往返，直接置位交由 {@link #finalNotice} 确定性附注。
      */
     synchronized String finalAnswerReminder(String answer, boolean directNoticeOnPlainCitation) {
-        if (!guardActive() || finalReminded || answer == null) return null;
-        List<String> unverified = unverifiedCitations(answer);
-        if (unverified.isEmpty()) return null;
+        if (finalReminded || answer == null) return null;
+        boolean active = guardActive();
+        List<String> unverified = active ? unverifiedCitations(answer) : List.of();
+        boolean claimWithoutLookup = (active || offeredObserved) && !anyLawLookupSucceeded
+                && hasUnverifiedLegalClaim(answer);
+        if (unverified.isEmpty() && !claimWithoutLookup) return null;
         boolean marked = UNVERIFIED_MARK.matcher(answer).find();
-        boolean claimsVerified = VERIFIED_CLAIM.matcher(answer).find();
-        if (marked && !claimsVerified) return null;
+        boolean claimsVerified = VERIFIED_CLAIM.matcher(answer).find() || claimWithoutLookup;
+        if (!unverified.isEmpty() && marked && !claimsVerified) return null;
         finalReminded = true;
         pendingUnverified = List.copyOf(unverified);
+        pendingClaimOnly = unverified.isEmpty() && claimWithoutLookup;
         pendingLanguageSample = answer;
         if (directNoticeOnPlainCitation && !down && !claimsVerified) {
             return null;
         }
-        String partialZh = verifiedArticles.isEmpty() ? ""
+        String partialZh = verifiedArticles.isEmpty() || unverified.isEmpty() ? ""
                 : "（仅需标注以下未查成条文：" + String.join("、", unverified) + "；本轮已查成的条文不要标为未核实。）";
-        String partialEn = verifiedArticles.isEmpty() ? ""
+        String partialEn = verifiedArticles.isEmpty() || unverified.isEmpty() ? ""
                 : " (Mark only these unverified provisions: " + String.join("; ", unverified)
                         + "; do not mark provisions already retrieved in this run.)";
         String reasonZh;
@@ -385,15 +414,28 @@ public final class LawSourceDownPolicy {
         if (!down && pkulawHiddenNotLoggedIn) {
             reasonZh = "当前未登录平台账户，本轮未下发北大法宝法源工具，";
             reasonEn = "The user is not signed in to the platform account so PKULaw legal source tools were not offered in this run, and ";
-        } else if (!down) {
+        } else if (!down && active) {
             reasonZh = "本轮未下发权威法源检索工具，";
             reasonEn = "Authoritative legal source tools were not offered in this run, and ";
+        } else if (!down) {
+            reasonZh = "本轮未成功查询权威法源，";
+            reasonEn = "No authoritative legal source lookup succeeded in this run, and ";
         } else {
             reasonZh = "本轮北大法宝法源不可用，";
             reasonEn = "The PKULaw legal source was unavailable in this run and ";
         }
         String loginHintZh = (!down && pkulawHiddenNotLoggedIn) ? "并写明原因是当前未登录平台账户，" : "";
         String loginHintEn = (!down && pkulawHiddenNotLoggedIn) ? " noting that the reason is not being signed in to the platform account," : "";
+        if (pendingClaimOnly) {
+            return LangText.of(
+                    "[系统提醒] " + reasonZh + "且本轮一次法规查询也没有成功，你的回答却写了「经核实 / 已查证 / 经查询」类说法。"
+                            + "不要重写整段回答，也不要再调用工具：只用 <final> 补一段简短说明——明确更正上述核实说法，"
+                            + "标明相关法律依据「未核实」，" + loginHintZh + "提醒用户引用前核对。",
+                    "[System reminder] " + reasonEn + "no authoritative legal lookup succeeded in this run, yet your answer "
+                            + "claims the legal grounds were verified or checked. Do not rewrite the answer and do not call tools: "
+                            + "reply only with a short <final> note correcting that verification claim and marking the legal grounds "
+                            + "\"unverified\"," + loginHintEn + " advising the user to verify before use.");
+        }
         return LangText.of(
                 "[系统提醒] " + reasonZh + "你的回答引用了具体条文，但没有标明哪些条文内容未经权威来源核实"
                         + (claimsVerified ? "，还写了「已核实 / 经核实」类说法" : "") + "。不要重写整段回答，也不要再调用工具："
@@ -415,32 +457,38 @@ public final class LawSourceDownPolicy {
      * 由服务端直接附上说明，保证不会把未核实法条原样交给律师；模型已在补标轮标过的返回 null，不重复标。
      */
     synchronized String finalNotice(String correctiveAnswer) {
-        if (!guardActive() || !finalReminded) return null;
+        if (!finalReminded || (!guardActive() && !pendingClaimOnly)) return null;
+        boolean stillClaims = correctiveAnswer != null
+                && (VERIFIED_CLAIM.matcher(correctiveAnswer).find()
+                || (!anyLawLookupSucceeded && hasUnverifiedLegalClaim(correctiveAnswer)));
         if (correctiveAnswer != null
                 && UNVERIFIED_MARK.matcher(correctiveAnswer).find()
-                && !VERIFIED_CLAIM.matcher(correctiveAnswer).find()) {
+                && !stillClaims) {
             return null;
         }
         Set<String> items = new LinkedHashSet<>(pendingUnverified);
-        if (correctiveAnswer != null) {
+        if (correctiveAnswer != null && guardActive()) {
             items.addAll(unverifiedCitations(correctiveAnswer));
         }
-        if (items.isEmpty()) return null;
+        if (items.isEmpty() && !pendingClaimOnly) return null;
         String langSample = (pendingLanguageSample + " " + (correctiveAnswer == null ? "" : correctiveAnswer)).trim();
         return "\n\n" + formatUnverifiedNotice(langSample, new ArrayList<>(items));
     }
 
     /**
      * 单次返回路径（如手机个人助理）的确定性标注：本轮法源曾失败或未下发法源工具、回答引用了未查成条文且未自标「未核实」
-     * （或自称已核实/经核实）时返回追加说明；否则返回 null。不重复标，也不误标同回合已查成的条文。
+     * （或本轮无成功法源查询却自称经核实/已查证/经查询）时返回追加说明；否则返回 null。不重复标，也不误标同回合已查成的条文。
      */
     public synchronized String unverifiedNotice(String answer) {
-        if (!guardActive() || answer == null) return null;
-        List<String> unverified = unverifiedCitations(answer);
-        if (unverified.isEmpty()) return null;
+        if (answer == null) return null;
+        boolean active = guardActive();
+        List<String> unverified = active ? unverifiedCitations(answer) : List.of();
+        boolean claimWithoutLookup = (active || offeredObserved) && !anyLawLookupSucceeded
+                && hasUnverifiedLegalClaim(answer);
+        if (unverified.isEmpty() && !claimWithoutLookup) return null;
         boolean marked = UNVERIFIED_MARK.matcher(answer).find();
-        boolean claimsVerified = VERIFIED_CLAIM.matcher(answer).find();
-        if (marked && !claimsVerified) return null;
+        boolean claimsVerified = VERIFIED_CLAIM.matcher(answer).find() || claimWithoutLookup;
+        if (!unverified.isEmpty() && marked && !claimsVerified) return null;
         return formatUnverifiedNotice(answer, unverified);
     }
 
@@ -626,7 +674,92 @@ public final class LawSourceDownPolicy {
         }
     }
 
+    /**
+     * 判断回答中是否出现非否定的「经核实/已查证/经查询/verified」类表述，且其指向法律依据或语义模糊（拿不准时宁可标）；
+     * 明确针对案卷文件、附件、发票、日程、工商信息等非法律依据的核对不误判。
+     */
+    static boolean hasUnverifiedLegalClaim(String answer) {
+        if (answer == null || answer.isBlank()) return false;
+        Matcher m = VERIFICATION_LOOKUP_CLAIM.matcher(answer);
+        while (m.find()) {
+            int start = m.start();
+            // 跳过对前文说法做引述更正（如「前文『经核实』表述有误」）
+            if (start > 0 && "「『\"'“‘".indexOf(answer.charAt(start - 1)) >= 0) {
+                continue;
+            }
+            String sentence = sentenceAround(answer, start, m.end());
+            String before = prefixInSentence(answer, start);
+            if (CLAIM_NEGATION_BEFORE.matcher(before).find()) {
+                continue;
+            }
+            if (LEGAL_BASIS_SIGNAL.matcher(sentence).find()) {
+                return true;
+            }
+            if (NON_LEGAL_OBJECT_SIGNAL.matcher(sentence).find()) {
+                continue;
+            }
+            // 拿不准时宁可标
+            return true;
+        }
+        return false;
+    }
+
+    private static String sentenceAround(String text, int start, int end) {
+        int left = start;
+        while (left > 0) {
+            char ch = text.charAt(left - 1);
+            if (ch == '。' || ch == '！' || ch == '？' || ch == '\n' || ch == '!' || ch == '?'
+                    || (ch == '.' && left < text.length() && Character.isWhitespace(text.charAt(left)))) {
+                break;
+            }
+            left--;
+        }
+        int right = end;
+        while (right < text.length()) {
+            char ch = text.charAt(right);
+            if (ch == '。' || ch == '！' || ch == '？' || ch == '\n' || ch == '!' || ch == '?'
+                    || (ch == '.' && right + 1 < text.length() && Character.isWhitespace(text.charAt(right + 1)))) {
+                break;
+            }
+            right++;
+        }
+        return text.substring(left, right);
+    }
+
+    private static String prefixInSentence(String text, int start) {
+        int left = Math.max(0, start - 28);
+        for (int i = start - 1; i >= left; i--) {
+            char ch = text.charAt(i);
+            if (ch == '。' || ch == '！' || ch == '？' || ch == '\n' || ch == '!' || ch == '?') {
+                left = i + 1;
+                break;
+            }
+        }
+        return text.substring(left, start);
+    }
+
     private String formatUnverifiedNotice(String languageSample, List<String> items) {
+        if (items == null || items.isEmpty()) {
+            if (hasHan(languageSample)) {
+                if (!down && pkulawHiddenNotLoggedIn) {
+                    return "未核实：当前未登录平台账户，本轮未成功查询权威法源，上述有关法律依据的「经核实/已查证/经查询」表述未经法源核实，引用前请核对。";
+                }
+                if (!down && guardActive()) {
+                    return "未核实：本轮未启用权威法源检索工具且未成功查询法源，上述有关法律依据的「经核实/已查证/经查询」表述未经核实，引用前请核对。";
+                }
+                return "未核实：本轮未成功查询权威法源，上述有关法律依据的「经核实/已查证/经查询」表述未经法源核实，引用前请核对。";
+            }
+            if (!down && pkulawHiddenNotLoggedIn) {
+                return "Unverified: not signed in to the platform account and no authoritative legal source lookup succeeded in this turn; "
+                        + "claims that legal grounds were verified or checked above are unverified—please check before use.";
+            }
+            if (!down && guardActive()) {
+                return "Unverified: authoritative legal source tools were not available and no legal source lookup succeeded in this turn; "
+                        + "claims that legal grounds were verified or checked above are unverified—please check before use.";
+            }
+            return "Unverified: no authoritative legal source lookup succeeded in this turn; "
+                    + "claims that legal grounds were verified or checked above are unverified—please check before use.";
+        }
         int shown = Math.min(items.size(), 5);
         List<String> head = items.subList(0, shown);
         boolean more = items.size() > shown;

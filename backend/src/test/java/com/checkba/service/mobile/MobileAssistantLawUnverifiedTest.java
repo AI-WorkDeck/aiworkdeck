@@ -361,4 +361,27 @@ class MobileAssistantLawUnverifiedTest {
         when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(noCite)));
         assertEquals(noCite, svc.chat(user, ask("违约金怎么谈")).get("answer"));
     }
+
+    @Test
+    @DisplayName("手机助理：无具体法条但写「经核实/已查证/verified」（未查成功必标，核对案卷不误标）")
+    void mobileAssistantUnverifiedLegalClaimWithoutCitation() {
+        ToolRegistry noLawTools = new ToolRegistry(List.of(), new PluginService(), new ClientCapabilityService());
+        noLawTools.init();
+        var svc = buildService(noLawTools);
+
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from("经核实，现行法律支持在违约金过分高于损失时请求法院适当减少。")));
+        String zh = String.valueOf(svc.chat(user, ask("违约金太高能不能调低")).get("answer"));
+        assertTrue(zh.contains("未核实"), "手机助理无具体法条但写「经核实」必须标未核实: " + zh);
+
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from("Verified: under applicable law, excessive liquidated damages may be reduced.")));
+        String en = String.valueOf(svc.chat(user, ask("Can liquidated damages be reduced?")).get("answer"));
+        assertTrue(en.toLowerCase().contains("unverified"), "EN mobile assistant legal claim without lookup must mark unverified: " + en);
+
+        String fileCheck = "经核实案卷文件与发票附件，付款日期为 2025 年 3 月 1 日。";
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(fileCheck)));
+        assertEquals(fileCheck, svc.chat(user, ask("付款日期哪天")).get("answer"),
+                "手机助理核对案卷文件不应误标");
+    }
 }
