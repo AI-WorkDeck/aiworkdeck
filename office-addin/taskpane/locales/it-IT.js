@@ -203,6 +203,7 @@ export default {
   "modelSelectTitle": "Modello per questo turno",
   "modelNoVisionTag": "Nessuna lettura delle immagini",
   "modelNoteLongFiles": "Adatto a fascicoli lunghi",
+  "modelNoteSafetyRetention": "Il fornitore può conservare parte dei contenuti per verifiche di sicurezza",
   "visionDowngradeTag": "saranno lette come testo",
   "visionModelPicked": "Questo modello non può leggere le immagini direttamente; le immagini saranno elaborate come testo riconosciuto.",
   "visionImagesDowngraded": "Il modello corrente non può leggere le immagini direttamente; le immagini allegate saranno elaborate come testo riconosciuto.",

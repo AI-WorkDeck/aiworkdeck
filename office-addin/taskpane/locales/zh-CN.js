@@ -240,6 +240,7 @@ export const ZH = {
   // 字段缺失（旧后端）一律不提示
   modelNoVisionTag: '不支持读图',
   modelNoteLongFiles: '适合长案卷',
+  modelNoteSafetyRetention: '供应商可能为安全审查保留部分内容',
   visionDowngradeTag: '将按文字识别处理',
   visionModelPicked: '该模型不支持直接读图，图片将按文字识别处理。',
   visionImagesDowngraded: '当前模型不支持直接读图，已附的图片将按文字识别处理。',

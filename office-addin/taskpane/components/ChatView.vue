@@ -291,6 +291,7 @@
             <span class="row-stack">
               <span class="row-label">{{ m.name }}</span>
               <span v-if="m.note === 'long_files'" class="row-meta">{{ t('modelNoteLongFiles') }}</span>
+              <span v-else-if="m.note === 'safety_retention'" class="row-meta">{{ t('modelNoteSafetyRetention') }}</span>
             </span>
             <span v-if="m.vision === false" class="row-tag">{{ t('modelNoVisionTag') }}</span>
             <span v-if="selectedModel === m.id" class="row-check">✓</span>

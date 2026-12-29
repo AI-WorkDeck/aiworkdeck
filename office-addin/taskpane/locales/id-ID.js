@@ -203,6 +203,7 @@ export default {
   "modelSelectTitle": "Model untuk giliran ini",
   "modelNoVisionTag": "Tidak dapat membaca gambar",
   "modelNoteLongFiles": "Cocok untuk berkas perkara panjang",
+  "modelNoteSafetyRetention": "Penyedia mungkin menyimpan sebagian konten untuk peninjauan keamanan",
   "visionDowngradeTag": "akan dibaca sebagai teks",
   "visionModelPicked": "Model ini tidak dapat membaca gambar secara langsung; gambar akan diproses sebagai teks hasil pengenalan.",
   "visionImagesDowngraded": "Model saat ini tidak dapat membaca gambar secara langsung; gambar yang dilampirkan akan diproses sebagai teks hasil pengenalan.",

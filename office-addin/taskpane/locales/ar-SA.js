@@ -203,6 +203,7 @@ export default {
   "modelSelectTitle": "نموذج هذا الدور",
   "modelNoVisionTag": "لا يوجد دعم لقراءة الصور",
   "modelNoteLongFiles": "مناسب لملفات القضايا الطويلة",
+  "modelNoteSafetyRetention": "قد يحتفظ المزوّد ببعض المحتوى لمراجعة السلامة",
   "visionDowngradeTag": "ستُقرأ كنص",
   "visionModelPicked": "لا يمكن لهذا النموذج قراءة الصور مباشرة؛ ستتم معالجة الصور كنص مُتعرف عليه.",
   "visionImagesDowngraded": "لا يمكن للنموذج الحالي قراءة الصور مباشرة؛ ستتم معالجة الصور المرفقة كنص مُتعرف عليه.",

@@ -89,6 +89,18 @@ public class PlatformModelCatalog {
 
     void setRegionPolicyForTest(AiRegionPolicy p) { this.regionPolicy = p; }
 
+    /** The website's list of offered models. Field-injected; null = only {@code platform.intl.unserved-models} is left out. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformOfferedModels offeredModels;
+
+    void setOfferedModelsForTest(PlatformOfferedModels m) { this.offeredModels = m; }
+
+    /** International platform channel: no host we may use serves this model. Models stay in {@link #current()}: internal calls name them. */
+    private boolean unserved(Catalog catalog, String id) {
+        return "openrouter".equals(catalog.provider())
+                && (intl().isUnserved(id) || offeredModels != null && offeredModels.lacks(id));
+    }
+
     private AiRegionPolicy region() {
         AiRegionPolicy p = regionPolicy;
         if (p == null) regionPolicy = p = AiRegionPolicy.withDefaults();
@@ -358,7 +370,7 @@ public class PlatformModelCatalog {
      */
     Model mainModel(Catalog catalog) {
         String id = "openrouter".equals(catalog.provider()) ? intl().getMainModel() : catalog.mainModel();
-        if (id == null || id.isBlank() || !region().allowsPlatform(id.trim())) return null;
+        if (id == null || id.isBlank() || !region().allowsPlatform(id.trim()) || unserved(catalog, id.trim())) return null;
         Model main = find(catalog, id.trim());
         return main != null && main.supportsTools() ? main : null;
     }
@@ -440,7 +452,7 @@ public class PlatformModelCatalog {
             // intl: a model no approved host serves would only be refused
             List<Model> candidates = catalog.models().stream().filter(Model::supportsTools)
                     .filter(m -> !needsVision || m.supportsVision())
-                    .filter(m -> !"openrouter".equals(catalog.provider()) || !intl().isUnserved(m.id())).toList();
+                    .filter(m -> !unserved(catalog, m.id())).toList();
             exact = candidates.stream().filter(m -> m.id().equals(catalog.defaultModel())).findFirst()
                     .orElse(candidates.isEmpty() ? null : candidates.get(0));
         }
