@@ -92,8 +92,7 @@ function backendSaysInUse(ctx, packId) {
 function createPptxDescriptor() {
   return {
     name: 'pptx-service',
-    // Phase 1 有意 eager（轻量 Flask；lazy 机制随 Phase 2 mineru 落地，见设计文档 §2.1）
-    eager: true,
+    eager: false, // starts on first use, stops when idle (service-ensure.js / service-idle.js, dev-board#2226)
     logName: 'pptx-service',
     // 0.38.0 起 pptx 也是可选组件（设计 §3）：runtime pack 没装就不启动，
     // AI 侧的 pptx_* 工具会发 component_required 引导下载，而不是报「稍后重试」。

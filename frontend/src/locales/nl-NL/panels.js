@@ -422,6 +422,7 @@ export default {
   "evNoMatchVoice": "Geen overeenkomende stem",
   "evRateLabel": "Afspeelsnelheid",
   "evLoadingVoices": "Stemmen worden geladen…",
+  "evStartingEngine": "Spraakengine wordt gestart. Dit kan even duren…",
   "evFemaleVoice": "Vrouwelijk",
   "evMaleVoice": "Mannelijk",
   "evVoiceNextRead": "Wijzigingen in de stem worden toegepast wanneer u een nieuwe lezing start.",

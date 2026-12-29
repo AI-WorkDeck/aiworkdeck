@@ -64,6 +64,7 @@ export default {
   "fileMoveOccupied": "ไฟล์นี้อาจกำลังถูกใช้งานอยู่ จึงไม่สามารถย้ายได้",
   "filesMoveOccupiedCount": "มี {count} ไฟล์ที่อาจกำลังถูกใช้งานอยู่ จึงไม่สามารถย้ายได้",
   "ocrProgress": "กำลังรู้จำ {index}/{total}",
+  "ocrStartingEngine": "กำลังเริ่มการรู้จำในเครื่อง…",
   "ocrCancel": "ยกเลิก",
   "ocrCancelling": "กำลังยกเลิก…",
   "ocrBatchBusy": "มีการรู้จำชุดหนึ่งกำลังทำงาน โปรดรอหรือยกเลิก",

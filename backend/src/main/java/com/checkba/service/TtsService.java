@@ -4,6 +4,7 @@
 package com.checkba.service;
 
 import com.checkba.exception.FeatureNotConfiguredException;
+import com.checkba.service.pack.LocalServiceStarter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -34,6 +35,10 @@ public class TtsService {
 
     @Value("${external.tts.local-base-url:}")
     private String defaultLocalBaseUrl;
+
+    /** dev-board#2226: starts kokoro-service on first use; a no-op outside the desktop app. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private LocalServiceStarter starter = LocalServiceStarter.NONE;
 
     private final RestTemplate restTemplate = buildRestTemplate();
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -76,6 +81,11 @@ public class TtsService {
         return systemSettingService.get("external.tts.localBaseUrl", defaultLocalBaseUrl);
     }
 
+    /** Null, or the sentence for the user saying that the component could not start. A custom address is not ours to start. */
+    private String startFailure(String base) {
+        return base.equals(defaultLocalBaseUrl) ? starter.ensure("kokoro-service") : null;
+    }
+
     // rate 容错解析成 Kokoro 的 speed：支持 "1.2" / "1.2x"，解析失败回 1.0
     static double parseSpeed(String rate) {
         if (rate == null || rate.isBlank()) return 1.0;
@@ -96,7 +106,12 @@ public class TtsService {
             logger.warn("TTS local base url is empty; speech component is not ready");
             return new ArrayList<>();
         }
-        try {
+        try (var lease = starter.use("kokoro-service")) {
+            String failure = startFailure(base);
+            if (failure != null) {
+                logger.warn("Speech component could not start; no voices to list");
+                return new ArrayList<>();
+            }
             ResponseEntity<String> response = restTemplate.getForEntity(base + "/v1/audio/voices", String.class);
             List<VoiceOption> result = new ArrayList<>();
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
@@ -143,7 +158,10 @@ public class TtsService {
                     LangText.of("本地语音组件未就绪：请在「系统管理 → 组件管理」下载语音组件",
                             "Local speech component is not ready: download it in Admin → Components."));
         }
-        try {
+        try (var lease = starter.use("kokoro-service")) {
+            String failure = startFailure(base);
+            // Installed but not starting: say that, not "download the component".
+            if (failure != null) throw new FeatureNotConfiguredException("tts", failure);
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
 

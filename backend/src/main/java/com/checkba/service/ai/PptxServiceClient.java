@@ -4,6 +4,7 @@
 package com.checkba.service.ai;
 
 import com.checkba.util.LogSafe;
+import com.checkba.service.pack.LocalServiceStarter;
 import com.checkba.service.pack.OptionalComponents;
 import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
@@ -98,11 +99,78 @@ public class PptxServiceClient {
      */
     private final java.util.concurrent.atomic.AtomicInteger inUse = new java.util.concurrent.atomic.AtomicInteger();
 
-    public boolean inUse() { return inUse.get() > 0; }
+    /** dev-board#2226: starts pptx-service / mineru-service on first use; a no-op outside the desktop app. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private LocalServiceStarter starter = LocalServiceStarter.NONE;
+
+    void setStarter(LocalServiceStarter starter) { this.starter = starter; }
+
+    /** A generation or export that pptx-service runs in the background after it answered the start request. */
+    private record BackgroundTask(String projectId, long deadline) {}
+
+    private static final long BACKGROUND_TASK_LIMIT_MS = 60 * 60 * 1000L;
+    private final Map<String, BackgroundTask> backgroundTasks = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * A call is running, or a background task nobody is polling at the moment has not finished. The desktop
+     * neither restarts nor stops the service while this is true. It asks with a 3 s limit, hence the short timeout.
+     */
+    public boolean inUse() {
+        if (inUse.get() > 0) return true;
+        for (Map.Entry<String, BackgroundTask> entry : backgroundTasks.entrySet()) {
+            if (stillRunning(entry.getKey(), entry.getValue())) return true;
+            backgroundTasks.remove(entry.getKey());
+        }
+        return false;
+    }
+
+    private boolean stillRunning(String taskId, BackgroundTask task) {
+        if (System.currentTimeMillis() > task.deadline()) return false;
+        try (HttpResponse resp = HttpRequest.get(baseUrl + "/api/projects/" + task.projectId() + "/tasks/" + taskId)
+                .timeout(1500).execute()) {
+            if (resp.getStatus() == 404) return false;
+            return resp.getStatus() != 200 || !isTaskOver(JSONUtil.parseObj(resp.body()).getJSONObject("data"));
+        } catch (Exception e) {
+            // Not reachable at all: the process and the task in it are gone. Too slow to answer: it is working.
+            return cn.hutool.core.exceptions.ExceptionUtil.isCausedBy(e, java.net.SocketTimeoutException.class);
+        }
+    }
+
+    private static boolean isTaskOver(JSONObject status) {
+        String state = status == null ? null : status.getStr("status");
+        return "COMPLETED".equals(state) || "FAILED".equals(state);
+    }
+
+    private String started(String projectId, String taskId) {
+        if (taskId != null) {
+            backgroundTasks.put(taskId, new BackgroundTask(projectId, System.currentTimeMillis() + BACKGROUND_TASK_LIMIT_MS));
+        }
+        return taskId;
+    }
+
+    /**
+     * The address of a running pptx-service; {@code alsoNeeded} lists services the request needs behind it.
+     *
+     * @throws IllegalStateException with a sentence for the user when one of them could not start
+     */
+    private String service(String... alsoNeeded) {
+        String[] names = java.util.Arrays.copyOf(alsoNeeded, alsoNeeded.length + 1);
+        names[alsoNeeded.length] = "pptx-service";
+        String failure = starter.ensure(names);
+        if (failure != null) throw new IllegalStateException(failure);
+        return baseUrl;
+    }
+
+    /** Why the service is not healthy, as a sentence for the user; null when the desktop has no reason on record. */
+    public String startFailure() {
+        return starter.ensure(OptionalComponents.byService("pptx-service").excluded() ? "mineru-service" : "pptx-service");
+    }
 
     public void setMineruBaseUrl(String url) { this.mineruBaseUrl = url; }
 
     private com.checkba.service.ocr.MineruOcrClient mineruOcr() {
+        String failure = starter.ensure("mineru-service");
+        if (failure != null) throw new IllegalStateException(failure);
         return new com.checkba.service.ocr.MineruOcrClient(mineruBaseUrl, 600);
     }
 
@@ -111,7 +179,13 @@ public class PptxServiceClient {
      * mineru-service itself in the clean build.
      */
     public boolean isLocalOcrHealthy() {
-        if (OptionalComponents.byService("pptx-service").excluded()) return mineruOcr().isHealthy();
+        if (OptionalComponents.byService("pptx-service").excluded()) {
+            try {
+                return mineruOcr().isHealthy();
+            } catch (IllegalStateException e) {
+                return false; // could not start; startFailure() has the sentence
+            }
+        }
         return isHealthy();
     }
 
@@ -122,7 +196,7 @@ public class PptxServiceClient {
         // 企业洁净版不含 pptx-service：不去探测端口（开发态默认 5001），一律视为不可用
         if (OptionalComponents.byService("pptx-service").excluded()) return false;
         try {
-            HttpResponse resp = HttpRequest.get(baseUrl + "/health")
+            HttpResponse resp = HttpRequest.get(service() + "/health")
                     .timeout(5000)
                     .execute();
             return resp.getStatus() == 200;
@@ -166,7 +240,7 @@ public class PptxServiceClient {
 
     private Boolean capability(String name) {
         if (OptionalComponents.byService("pptx-service").excluded()) return Boolean.FALSE;
-        try (HttpResponse resp = HttpRequest.get(baseUrl + "/health").timeout(5000).execute()) {
+        try (HttpResponse resp = HttpRequest.get(service() + "/health").timeout(5000).execute()) {
             if (resp.getStatus() != 200) return null;
             JSONObject caps = JSONUtil.parseObj(resp.body()).getJSONObject("capabilities");
             return caps != null && caps.getBool(name, false);
@@ -194,7 +268,7 @@ public class PptxServiceClient {
         body.set("idea_prompt", topic);
         body.set("template_style", presentationStyle(templateStyle));
         
-        HttpResponse resp = HttpRequest.post(baseUrl + "/api/projects")
+        HttpResponse resp = HttpRequest.post(service() + "/api/projects")
                 .header("Content-Type", "application/json")
                 .body(body.toString())
                 .timeout(timeoutSeconds * 1000)
@@ -246,7 +320,7 @@ public class PptxServiceClient {
             body.set("model_config", modelConfig.toJson());
         }
         
-        HttpResponse resp = HttpRequest.post(baseUrl + "/api/projects/" + projectId + "/generate/outline")
+        HttpResponse resp = HttpRequest.post(service() + "/api/projects/" + projectId + "/generate/outline")
                 .header("Content-Type", "application/json")
                 .body(body.toString())
                 .timeout(timeoutSeconds * 1000)
@@ -283,7 +357,7 @@ public class PptxServiceClient {
             body.set("model_config", modelConfig.toJson());
         }
         
-        HttpResponse resp = HttpRequest.post(baseUrl + "/api/projects/" + projectId + "/generate/descriptions")
+        HttpResponse resp = HttpRequest.post(service() + "/api/projects/" + projectId + "/generate/descriptions")
                 .header("Content-Type", "application/json")
                 .body(body.toString())
                 .timeout(timeoutSeconds * 1000)
@@ -296,7 +370,7 @@ public class PptxServiceClient {
         JSONObject result = JSONUtil.parseObj(resp.body());
         String taskId = result.getJSONObject("data").getStr("task_id");
         log.info("Description generation started, task_id: {}", taskId);
-        return taskId;
+        return started(projectId, taskId);
     }
 
     /**
@@ -327,7 +401,7 @@ public class PptxServiceClient {
             body.set("model_config", modelConfig.toJson());
         }
         
-        HttpResponse resp = HttpRequest.post(baseUrl + "/api/projects/" + projectId + "/generate/images")
+        HttpResponse resp = HttpRequest.post(service() + "/api/projects/" + projectId + "/generate/images")
                 .header("Content-Type", "application/json")
                 .body(body.toString())
                 .timeout(timeoutSeconds * 1000)
@@ -340,18 +414,18 @@ public class PptxServiceClient {
         JSONObject result = JSONUtil.parseObj(resp.body());
         String taskId = result.getJSONObject("data").getStr("task_id");
         log.info("Image generation started, task_id: {}", taskId);
-        return taskId;
+        return started(projectId, taskId);
     }
 
     public String startAsset(String projectId, String prompt, String ratio, ModelConfig config) {
         JSONObject body = new JSONObject();
         body.set("prompt", prompt); body.set("aspect_ratio", ratio); body.set("model_config", config.toJson());
-        try (HttpResponse response = HttpRequest.post(baseUrl + "/api/projects/" + projectId + "/materials/generate")
+        try (HttpResponse response = HttpRequest.post(service() + "/api/projects/" + projectId + "/materials/generate")
                 .header("Content-Type", "application/json").body(body.toString()).timeout(30000).execute()) {
             if (response.getStatus() != 202) throw new IllegalStateException("Material request was not accepted");
             String id = JSONUtil.parseObj(response.body()).getJSONObject("data").getStr("task_id");
             if (id == null || id.isBlank()) throw new IllegalStateException("Missing material task ID");
-            return id;
+            return started(projectId, id);
         }
     }
 
@@ -361,7 +435,7 @@ public class PptxServiceClient {
         if (relativeUrl == null || !relativeUrl.startsWith("/files/" + serviceProjectId + "/materials/")
                 || relativeUrl.contains("..") || relativeUrl.contains("?") || relativeUrl.contains("%"))
             throw new IllegalArgumentException("Invalid material URL");
-        try (HttpResponse response = HttpRequest.get(baseUrl + relativeUrl).setFollowRedirects(false).timeout(30000).executeAsync()) {
+        try (HttpResponse response = HttpRequest.get(service() + relativeUrl).setFollowRedirects(false).timeout(30000).executeAsync()) {
             if (response.getStatus() != 200) throw new IllegalStateException("Material download failed");
             byte[] data;
             try (var stream = response.bodyStream()) { data = stream.readNBytes(12 * 1024 * 1024 + 1); }
@@ -380,7 +454,7 @@ public class PptxServiceClient {
      * @return 任务状态对象
      */
     public JSONObject getTaskStatus(String projectId, String taskId) {
-        HttpResponse resp = HttpRequest.get(baseUrl + "/api/projects/" + projectId + "/tasks/" + taskId)
+        HttpResponse resp = HttpRequest.get(service() + "/api/projects/" + projectId + "/tasks/" + taskId)
                 .timeout(10000)
                 .execute();
         
@@ -388,7 +462,9 @@ public class PptxServiceClient {
             throw new RuntimeException("Failed to get task status: " + resp.body());
         }
         
-        return JSONUtil.parseObj(resp.body()).getJSONObject("data");
+        JSONObject status = JSONUtil.parseObj(resp.body()).getJSONObject("data");
+        if (isTaskOver(status)) backgroundTasks.remove(taskId);
+        return status;
     }
 
     /** waitForTask* 系列的 status 是否为 FAILED（区别于「无结构化信息」的 null）。 */
@@ -495,7 +571,7 @@ public class PptxServiceClient {
         inUse.incrementAndGet(); try {
         log.info("Exporting PPTX for project: {}", projectId);
         
-        String url = baseUrl + "/api/projects/" + projectId + "/export/pptx";
+        String url = service() + "/api/projects/" + projectId + "/export/pptx";
         if (filename != null && !filename.isEmpty()) {
             url += "?filename=" + filename;
         }
@@ -535,7 +611,7 @@ public class PptxServiceClient {
         }
         log.info("Downloading PPTX from {} to {}", LogSafe.chars(downloadUrl), LogSafe.chars(localPath));
 
-        String fullUrl = baseUrl + downloadUrl;
+        String fullUrl = service() + downloadUrl;
         
         HttpResponse resp = HttpRequest.get(fullUrl)
                 .timeout(timeoutSeconds * 1000)
@@ -1043,7 +1119,7 @@ public class PptxServiceClient {
     public JSONObject getProjectWithPages(String projectId) {
         log.info("Getting project with pages: {}", projectId);
         
-        HttpResponse resp = HttpRequest.get(baseUrl + "/api/projects/" + projectId)
+        HttpResponse resp = HttpRequest.get(service() + "/api/projects/" + projectId)
                 .timeout(timeoutSeconds * 1000)
                 .execute();
         
@@ -1071,7 +1147,7 @@ public class PptxServiceClient {
         JSONObject body = new JSONObject();
         body.set("pptx_path", pptxFilePath);
 
-        HttpResponse resp = HttpRequest.post(baseUrl + "/api/pptx/inspect")
+        HttpResponse resp = HttpRequest.post(service() + "/api/pptx/inspect")
                 .header("Content-Type", "application/json")
                 .body(body.toString())
                 .timeout(timeoutSeconds * 1000)
@@ -1108,7 +1184,7 @@ public class PptxServiceClient {
                     modelConfig.getProvider(), modelConfig.getTextModel());
         }
 
-        HttpResponse resp = HttpRequest.post(baseUrl + "/api/projects/" + projectId + "/refine/outline")
+        HttpResponse resp = HttpRequest.post(service() + "/api/projects/" + projectId + "/refine/outline")
                 .header("Content-Type", "application/json")
                 .body(body.toString())
                 .timeout(timeoutSeconds * 1000)
@@ -1162,7 +1238,9 @@ public class PptxServiceClient {
                     modelConfig.getProvider(), modelConfig.getImageModel());
         }
         
-        HttpResponse resp = HttpRequest.post(baseUrl + "/api/projects/" + projectId + "/export/editable-pptx")
+        // MinerU finds the text regions; without it the export falls back to picture slides, so a failed start is no error.
+        starter.ensure("mineru-service");
+        HttpResponse resp = HttpRequest.post(service() + "/api/projects/" + projectId + "/export/editable-pptx")
                 .header("Content-Type", "application/json")
                 .body(body.toString())
                 .timeout(timeoutSeconds * 1000)
@@ -1175,7 +1253,7 @@ public class PptxServiceClient {
         JSONObject result = JSONUtil.parseObj(resp.body());
         String taskId = result.getJSONObject("data").getStr("task_id");
         log.info("Editable export started, task_id: {}", taskId);
-        return taskId;
+        return started(projectId, taskId);
     }
 
     /** "Image generation failed[ (kind=busy)][: detail]" — PptOutcome reads the kind. */
@@ -1401,7 +1479,7 @@ public class PptxServiceClient {
         body.set("pdf_path", pdfFilePath);
         body.set("output_path", outputDocxPath);
 
-        HttpResponse resp = HttpRequest.post(baseUrl + "/api/pdf/to-docx")
+        HttpResponse resp = HttpRequest.post(service() + "/api/pdf/to-docx")
                 .header("Content-Type", "application/json")
                 .body(body.toString())
                 .timeout(timeoutSeconds * 3 * 1000)
@@ -1434,7 +1512,7 @@ public class PptxServiceClient {
         body.set("pdf_path", pdfFilePath);
 
         // 旧资源包的同名 OCR 接口可能隐式转云；新端点不存在时必须停止，不能回落旧接口。
-        HttpResponse resp = HttpRequest.post(baseUrl + "/api/pdf/ocr-markdown-local")
+        HttpResponse resp = HttpRequest.post(service("mineru-service") + "/api/pdf/ocr-markdown-local")
                 .header("Content-Type", "application/json")
                 .body(body.toString())
                 .timeout(600 * 1000) // 本地 CPU OCR 大文件可达数分钟
@@ -1465,7 +1543,7 @@ public class PptxServiceClient {
         JSONObject body = new JSONObject();
         body.set("pdf_path", pdfFilePath);
         if (layout) body.set("layout", true);
-        HttpResponse resp = HttpRequest.post(baseUrl + "/api/pdf/ocr-markdown-local")
+        HttpResponse resp = HttpRequest.post(service("mineru-service") + "/api/pdf/ocr-markdown-local")
                 .header("Content-Type", "application/json")
                 .body(body.toString())
                 .timeout(600 * 1000)

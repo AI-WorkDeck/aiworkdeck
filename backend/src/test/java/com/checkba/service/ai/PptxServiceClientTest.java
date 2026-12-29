@@ -425,4 +425,55 @@ class PptxServiceClientTest {
         assertEquals("IMAGES_BUSY", com.checkba.service.ai.PptOutcome.payload("错误：PPTX 生成失败: " + result.getError(), "x").get("code"));
         assertEquals(java.util.List.of(1), result.getMissingPages());
     }
+
+    /** dev-board#2226: the component is started before the first request, and its failure reaches the caller as a sentence. */
+    @Test
+    void asksTheDesktopToStartTheServicesARequestNeeds() throws Exception {
+        try (var desktop = new com.checkba.testsupport.FakeDesktopServices()) {
+            server.createContext("/api/pdf/ocr-markdown-local", ex -> respond(ex, 200, "{\"data\":{\"markdown\":\"text\"}}"));
+            startServer();
+            client.setStarter(desktop.starter());
+            assertEquals("text", client.ocrPdfToMarkdown("/synthetic.pdf"));
+            assertEquals(java.util.List.of("mineru-service", "pptx-service"), desktop.asked);
+
+            desktop.failsToStart("mineru-service", "MinerU could not start.");
+            assertEquals("MinerU could not start.", assertThrows(IllegalStateException.class,
+                    () -> client.ocrPdfToMarkdown("/synthetic.pdf")).getMessage());
+
+            desktop.failsToStart("pptx-service", "PPT could not start.");
+            assertFalse(client.isHealthy());
+            assertEquals("PPT could not start.", client.startFailure());
+        }
+    }
+
+    /** dev-board#2226: MinerU only improves the editable export; the export runs without it. */
+    @Test
+    void editableExportStartsWithoutMineru() throws Exception {
+        try (var desktop = new com.checkba.testsupport.FakeDesktopServices()) {
+            server.createContext("/api/projects/P/export/editable-pptx", ex -> respond(ex, 202, "{\"data\":{\"task_id\":\"T\"}}"));
+            startServer();
+            client.setStarter(desktop.starter());
+            desktop.failsToStart("mineru-service", "MinerU could not start.");
+            assertEquals("T", client.startExportEditable("P", "deck.pptx", null));
+        }
+    }
+
+    /** dev-board#2226: a background task counts as work even while nobody polls it, until the service says it ended. */
+    @Test
+    void aStartedBackgroundTaskIsInUseUntilItEnds() {
+        var state = new java.util.concurrent.atomic.AtomicReference<>("PROCESSING");
+        server.createContext("/api/projects/P/export/editable-pptx", ex -> respond(ex, 202, "{\"data\":{\"task_id\":\"T\"}}"));
+        server.createContext("/api/projects/P/tasks/T", ex -> respond(ex, 200, "{\"data\":{\"status\":\"" + state.get() + "\"}}"));
+        startServer();
+        client.startExportEditable("P", "deck.pptx", null);
+        assertTrue(client.inUse());
+        state.set("COMPLETED");
+        assertFalse(client.inUse());
+
+        state.set("PROCESSING");
+        client.startExportEditable("P", "deck.pptx", null);
+        assertTrue(client.inUse());
+        server.stop(0);
+        assertFalse(client.inUse(), "the process is gone, and the task with it");
+    }
 }

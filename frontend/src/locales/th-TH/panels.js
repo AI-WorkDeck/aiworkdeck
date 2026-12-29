@@ -422,6 +422,7 @@ export default {
   "evNoMatchVoice": "ไม่พบเสียงที่ตรงกัน",
   "evRateLabel": "ความเร็วในการเล่น",
   "evLoadingVoices": "กำลังโหลดเสียง…",
+  "evStartingEngine": "กำลังเริ่มเอนจินเสียงพูด อาจใช้เวลาสักครู่…",
   "evFemaleVoice": "หญิง",
   "evMaleVoice": "ชาย",
   "evVoiceNextRead": "การเปลี่ยนเสียงจะมีผลเมื่อคุณเริ่มการอ่านใหม่",

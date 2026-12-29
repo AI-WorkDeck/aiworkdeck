@@ -422,6 +422,7 @@ export default {
   "evNoMatchVoice": "Tidak ada suara yang cocok",
   "evRateLabel": "Kecepatan pemutaran",
   "evLoadingVoices": "Memuatkan suara…",
+  "evStartingEngine": "Memulai mesin suara. Ini mungkin memerlukan waktu sebentar…",
   "evFemaleVoice": "Perempuan",
   "evMaleVoice": "Laki-laki",
   "evVoiceNextRead": "Perubahan suara akan diterapkan saat Anda memulai pembacaan baru.",

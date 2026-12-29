@@ -422,6 +422,7 @@ export default {
   "evNoMatchVoice": "Eşleşen ses yok",
   "evRateLabel": "Oynatma hızı",
   "evLoadingVoices": "Sesler yükleniyor…",
+  "evStartingEngine": "Konuşma motoru başlatılıyor. Bu biraz sürebilir…",
   "evFemaleVoice": "Kadın",
   "evMaleVoice": "Erkek",
   "evVoiceNextRead": "Ses değişiklikleri yeni bir okuma başlattığınızda uygulanır.",

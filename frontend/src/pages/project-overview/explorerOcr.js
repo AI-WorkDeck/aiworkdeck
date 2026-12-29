@@ -22,7 +22,7 @@ const OUTPUTS = {
 
 export default {
   data() {
-    return { explorerOcr: { running: false, index: 0, total: 0, name: '', cancelling: false, jobId: '' } }
+    return { explorerOcr: { running: false, index: 0, total: 0, name: '', cancelling: false, starting: false, jobId: '' } }
   },
   methods: {
     async onExplorerOcr({ action, items } = {}) {
@@ -40,9 +40,12 @@ export default {
       // services (0.79.0 device test: every local job came back local_failed). Best effort: a missing
       // component reports disabled at once and never downloads; failures leave the cloud/consent path as is.
       if (host && host.services && host.services.ensure) {
+        this.explorerOcr.starting = true
         for (const name of ['pptx-service', 'mineru-service']) {
+          if (this.explorerOcr.cancelling) break
           try { await host.services.ensure(name) } catch (e) { /* not installed or failed to start */ }
         }
+        this.explorerOcr.starting = false
       }
       let batch, payer // 用户看价格时的付款账户，随每个文件带给后端
       try {

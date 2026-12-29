@@ -202,6 +202,11 @@ public class PptxTools implements AgentToolComponent {
                 + "在此之前只能导出纯图片版 PPT。";
     }
 
+    /** dev-board#2226: the desktop tried to start the component and could not; its sentence tells the user what to do. */
+    private static String startFailed(String sentence) {
+        return "错误：" + sentence + "（这只影响 PPT 生成，不影响读文件与 OCR）";
+    }
+
     // 管线前置步骤跟随收尾工具声明 LOWA（dev-board#1065 T-10）：这条管线的交付物是
     // pptx_generate 生成的演示文稿，而收尾那一步声明了 requiresHost = LOWA；大纲、改大纲、
     // 取页面、导出可编辑版这几步（后三个要的 serviceProjectId 只能来自 pptx_generate）
@@ -216,6 +221,8 @@ public class PptxTools implements AgentToolComponent {
             }
             String prompt = promptComponentIfMissing("pptx_check_service");
             if (prompt != null) return prompt;
+            String failure = pptxServiceClient.startFailure();
+            if (failure != null) return startFailed(failure);
             return "PPTX 生成服务当前不可用（本机的 PPT 服务组件没有就绪）。请稍后重试；这只影响 PPT 生成，不影响读文件与 OCR。";
         } catch (Exception e) {
             log.error("Failed to check PPTX service", LogSafe.trace(e));
@@ -380,6 +387,8 @@ public class PptxTools implements AgentToolComponent {
         try {
             // 检查服务
             if (!pptxServiceClient.isHealthy()) {
+                String failure = pptxServiceClient.startFailure();
+                if (failure != null) return startFailed(failure);
                 return "错误：PPTX 生成服务当前不可用（本机的 PPT 服务组件没有就绪）。请稍后重试；这只影响 PPT 生成，不影响读文件与 OCR。";
             }
             
@@ -725,6 +734,8 @@ public class PptxTools implements AgentToolComponent {
         try {
             // 检查服务
             if (!pptxServiceClient.isHealthy()) {
+                String failure = pptxServiceClient.startFailure();
+                if (failure != null) return startFailed(failure);
                 return "错误：PPTX 生成服务当前不可用（本机的 PPT 服务组件没有就绪）。请稍后重试。";
             }
             

@@ -67,4 +67,50 @@ class TtsServiceTest {
                 new org.springframework.web.client.ResourceAccessException(
                         "I/O error", new java.io.IOException("broken pipe"))));
     }
+
+    private static TtsService service(String configured, String builtIn, com.checkba.service.pack.LocalServiceStarter starter) {
+        SystemSettingService settings = org.mockito.Mockito.mock(SystemSettingService.class);
+        org.mockito.Mockito.when(settings.get("external.tts.localBaseUrl", builtIn)).thenReturn(configured);
+        TtsService tts = new TtsService(settings);
+        org.springframework.test.util.ReflectionTestUtils.setField(tts, "defaultLocalBaseUrl", builtIn);
+        org.springframework.test.util.ReflectionTestUtils.setField(tts, "starter", starter);
+        return tts;
+    }
+
+    /** dev-board#2226: started on first use, counted as in use for the whole call, and never "download it" when it is installed. */
+    @Test
+    void startsTheSpeechServiceOnFirstUse() throws Exception {
+        var kokoro = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        try (var desktop = new com.checkba.testsupport.FakeDesktopServices()) {
+            var starter = desktop.starter();
+            kokoro.createContext("/v1/audio/speech", ex -> {
+                assertEquals(java.util.List.of("kokoro-service"), desktop.asked);
+                byte[] body = (starter.inUse("kokoro-service") ? "busy" : "idle").getBytes();
+                ex.sendResponseHeaders(200, body.length);
+                ex.getResponseBody().write(body);
+                ex.close();
+            });
+            kokoro.start();
+            String base = "http://127.0.0.1:" + kokoro.getAddress().getPort();
+            TtsService tts = service(base, base, starter);
+            java.io.File audio = tts.generateAudio("synthetic", "v", "1.0");
+            assertEquals("busy", java.nio.file.Files.readString(audio.toPath()));
+            assertTrue(audio.delete());
+            assertFalse(starter.inUse("kokoro-service"));
+
+            desktop.failsToStart("kokoro-service", "Speech could not start.");
+            assertEquals("Speech could not start.", org.junit.jupiter.api.Assertions.assertThrows(
+                    com.checkba.exception.FeatureNotConfiguredException.class,
+                    () -> tts.generateAudio("synthetic", "v", "1.0")).getMessage());
+            assertTrue(tts.getVoices().isEmpty());
+            assertFalse(starter.inUse("kokoro-service"));
+
+            // An address the user set is another server: nothing to start here.
+            desktop.asked.clear();
+            service(base, "http://127.0.0.1:1", starter).getVoices();
+            assertTrue(desktop.asked.isEmpty());
+        } finally {
+            kokoro.stop(0);
+        }
+    }
 }

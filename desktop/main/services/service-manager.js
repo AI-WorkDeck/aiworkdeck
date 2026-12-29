@@ -61,6 +61,7 @@ function findFreePort() {
  *   prepare?: (ctx) => Promise<void>   // spawn 前置（dev 构建 jar / 打包态跑 DB 迁移）
  *   commands: (ctx) => [{cmd, args, env, cwd}]           // 候选命令，按序轮试
  *   moreCommandsAfterFailure?: (ctx) => [{...}]          // 首个候选失败后追加（系统 JDK 回退）
+ *   inUse?: (ctx) => Promise<boolean>  // 有任务在跑；true 时不因换 pack 重启、不因空闲停止（dev-board#2266 / #2226）
  * }
  * ctx = { packaged, appVersion, resourcesPath, dataDir, projectRoot, ports }
  */
@@ -116,6 +117,11 @@ class ServiceManager {
   isOwned(name) { return this.managed.has(name) }
   isBusy(name) { return this.operations.has(name) }
   getLaunch(name) { return this.launches.get(name) }
+  /** A child this manager started is alive (a reused foreign instance is not ours to stop). */
+  isRunning(name) {
+    const p = this.procs.get(name)
+    return !!p && p.exitCode == null && p.signalCode == null
+  }
   isBound(name) {
     const launch = this.launches.get(name)
     return !this.closing && this.procs.get(name) === launch?.process && isLaunchBound(launch)
@@ -394,6 +400,25 @@ class ServiceManager {
     }
     await this.restart(name)
     return { restarted: true }
+  }
+
+  /**
+   * dev-board#2226: stop a service nobody has used for a while (service-idle.js). The in-use question is asked inside
+   * the exclusive operation: a caller counts itself in use first and asks for the service second, so either this sees
+   * the caller, or the caller's start is queued behind the stop and brings the service back.
+   * @param stillIdle () => boolean  re-checked after waiting for the operation and the answer
+   */
+  async stopIfIdle(name, stillIdle = () => true) {
+    if (this.closing || this.isBusy(name) || !this.isRunning(name)) return { stopped: false }
+    const d = this.descriptors.get(name)
+    return this.runExclusive(name, 'idle-stop', async () => {
+      let busy = true
+      try { busy = d.inUse ? await d.inUse(this.ctx) : false } catch (e) { busy = true }
+      if (busy) return { stopped: false, busy: true }
+      if (this.closing || !stillIdle()) return { stopped: false }
+      await this._stop(name)
+      return { stopped: true }
+    })
   }
 
   restart(name) {

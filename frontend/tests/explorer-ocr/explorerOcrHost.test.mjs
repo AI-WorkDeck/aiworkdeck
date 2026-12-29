@@ -237,3 +237,19 @@ test('cloud recognition after the price was shown names the account that saw it 
   await vm.onExplorerOcr({ action: 'copy', items: [pdf(1)] })
   assert.deepEqual(calls.filter(c => c[0] === 'api').map(c => c[3].payer), [undefined, 'cn:a#1'])
 })
+
+test('while the local services start the progress card says so, and a cancel then recognizes nothing (dev-board#2226)', async () => {
+  const names = [], seen = []
+  let vmRef
+  const host = { services: { ensure: async name => { names.push(name); seen.push(vmRef.explorerOcr.starting); await vmRef.cancelExplorerOcr() } } }
+  const { vm, calls } = fixture({ host, server: () => ({ status: 'done', text: 'T' }) })
+  vmRef = vm
+  await vm.onExplorerOcr({ action: 'copy', items: [pdf(1)] })
+  assert.deepEqual(names, ['pptx-service'], 'the second service is not started after a cancel')
+  assert.deepEqual(seen, [true])
+  assert.equal(vm.explorerOcr.starting, false)
+  assert.equal(vm.explorerOcr.running, false)
+  assert.equal(calls.filter(c => c[0] === 'api').length, 0)
+  const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  assert.match(page, /explorerOcr\.starting \? \$t\('workbenchOps\.ocrStartingEngine'\)/)
+})
