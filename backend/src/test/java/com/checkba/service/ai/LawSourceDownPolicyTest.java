@@ -179,4 +179,22 @@ class LawSourceDownPolicyTest {
                 || out.contains("at most " + LawSourceDownPolicy.MAX_WEB_LOOKUPS_AFTER_DOWN + " more times"), out);
         assertTrue(out.contains("未核实") || out.contains("unverified"), out);
     }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(
+            value = com.checkba.service.platform.GatewayException.Kind.class,
+            names = {"UPSTREAM_FAILED", "GATEWAY_UNREACHABLE", "MALFORMED", "SERVICE_DISABLED"})
+    void gateway5xxTimeoutAndUnreachableEnterSourceDownStateAndRequireUnverifiedMark(
+            com.checkba.service.platform.GatewayException.Kind kind) {
+        PkulawChannel channel = mock(PkulawChannel.class);
+        when(channel.callTool(any(), any(), any()))
+                .thenThrow(new com.checkba.service.platform.GatewayException(kind, "gateway failure"));
+        String out = new LegalTools(null, channel, null).get_law_article("中华人民共和国民法典", "1082");
+
+        LawSourceDownPolicy policy = new LawSourceDownPolicy();
+        policy.noteResult(out);
+        assertTrue(policy.isDown(), "kind=" + kind + " out=" + out);
+        assertNotNull(policy.finalAnswerReminder("《民法典》第1082条规定：女方在怀孕期间，男方不得提出离婚。"),
+                "kind=" + kind + " 应要求未核实标注");
+    }
 }

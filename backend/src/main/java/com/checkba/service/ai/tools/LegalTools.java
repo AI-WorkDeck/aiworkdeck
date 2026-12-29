@@ -284,7 +284,9 @@ public class LegalTools implements AgentToolComponent {
      * {@link com.checkba.service.legal.PkulawChannel}（依据窗格与本工具共用，dev-board#395）。
      *
      * <p>账户错误保留机器分类，由 ToolRegistry 通知前端登录或充值，再回喂跳过说明。
-     * 其余网关失败直接返回文本，让模型基于已有信息继续（licensing-billing 地雷 27）。
+     * 网关 5xx、超时、不可达与上游不可用统一走 {@link #vendorUnavailable}，带 {@link #VENDOR_UNAVAILABLE_MARKER}，
+     * 触发本轮停用法宝工具与「未核实」收尾护栏（dev-board#3047）。
+     * 其余非上游故障（如用户预算上限、请求不合法）返回跳过说明，让模型基于已有信息继续（licensing-billing 地雷 27）。
      */
     private String callPkulaw(String server, String tool, Map<String, Object> args) {
         try {
@@ -297,9 +299,14 @@ public class LegalTools implements AgentToolComponent {
         } catch (com.checkba.service.platform.GatewayException e) {
             switch (e.getKind()) {
                 case NOT_CONNECTED, UNAUTHORIZED, NO_CREDITS -> throw e;
+                case UPSTREAM_FAILED, GATEWAY_UNREACHABLE, MALFORMED, SERVICE_DISABLED -> {
+                    log.warn("平台法规检索上游不可用 kind={}: {}", e.getKind(), LogSafe.chars(e.getMessage()));
+                    String detail = StringUtils.hasText(e.getMessage()) ? e.getMessage() : e.getKind().name();
+                    return vendorUnavailable(detail);
+                }
                 default -> { }
             }
-            log.warn("平台法规检索失败 kind={}: {}", e.getKind(), e.getMessage());
+            log.warn("平台法规检索失败 kind={}: {}", e.getKind(), LogSafe.chars(e.getMessage()));
             // 刻意不带 Error / 错误 前缀（dev-board#1065 T-11 裁决）：这是「跳过法规检索、继续干活」的
             // 软失败，判成失败会让连续失败纠正回路催模型换思路，而正确的下一步正是照常把任务做完。
             // ToolFailureClassificationTest 的源码扫描把这一处列在白名单里，改文案时同步那里。
