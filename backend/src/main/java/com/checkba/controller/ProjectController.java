@@ -61,6 +61,9 @@ public class ProjectController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ProjectCreationPolicy projectCreationPolicy;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.audit.FirmAuditLog firmAudit;
+
     public ProjectController(ProjectService projectService, ProjectMemberService projectMemberService,
                              com.checkba.service.LocalProjectService localProjectService,
                              com.checkba.storage.ProjectStorageResolver storageResolver) {
@@ -344,6 +347,9 @@ public class ProjectController {
         }
 
         projectService.deleteProject(id);
+        // Only the owner gets here, so this lands in the firm of the case; numbers only, no name of the case (dev-board#3020).
+        if (firmAudit != null) firmAudit.record(com.checkba.service.audit.FirmAuditLog.event("DATA", "PROJECT_DELETED")
+                .actor(userId).project(id).target("PROJECT", id, null));
 
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);

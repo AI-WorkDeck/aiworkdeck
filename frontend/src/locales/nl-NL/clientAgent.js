@@ -160,6 +160,7 @@ export default {
     you: "U",
     failed: "Deze vraag is niet beantwoord; stel haar opnieuw",
     unavailable: "De AI-assistent is nu niet beschikbaar",
+    caseClosed: 'Dit dossier is gesloten en de AI-assistent is niet meer beschikbaar. Neem rechtstreeks contact op met uw advocaat.',
     tooLong: "Een vraag mag maximaal {count} tekens bevatten",
   },
 }

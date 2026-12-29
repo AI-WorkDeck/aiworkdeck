@@ -392,14 +392,17 @@ public class ClientInvitationService {
         /** The shared code is closed to new sign-ins, but this person keeps their place in the project. */
         SHARED_CODE,
         /** Expired, or no longer valid for another reason. */
-        CODE_INACTIVE
+        CODE_INACTIVE,
+        /** Nothing is left of the code: codes only disappear together with their case. */
+        CASE_DELETED
     }
 
     /** For a client with no {@link #activeInvitationFor active code}. */
     @Transactional(readOnly = true)
     public InactiveCodeReason inactiveCodeReason(User user) {
         ProjectInvitation code = invitationsOf(user).stream().min(java.util.Comparator.comparing(ProjectInvitation::getId)).orElse(null);
-        if (code == null || code.getRevokedAt() == null) return InactiveCodeReason.CODE_INACTIVE;
+        if (code == null) return InactiveCodeReason.CASE_DELETED;
+        if (code.getRevokedAt() == null) return InactiveCodeReason.CODE_INACTIVE;
         boolean stillMember = projectMemberRepository.findByProjectIdAndUserId(code.getProjectId(), user.getId()).isPresent();
         if (!stillMember) return InactiveCodeReason.ACCESS_REVOKED;
         return "CLIENT_NAMED".equals(code.getType()) ? InactiveCodeReason.ACCESS_REVOKED : InactiveCodeReason.SHARED_CODE;

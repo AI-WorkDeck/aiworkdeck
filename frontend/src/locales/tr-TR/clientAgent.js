@@ -160,6 +160,7 @@ export default {
     you: "Siz",
     failed: "Bu soru yanıtlanamadı; lütfen tekrar sorun",
     unavailable: "Yapay zekâ asistanı şu anda kullanılamıyor",
+    caseClosed: 'Bu dosya kapatıldı, yapay zekâ asistanı artık kullanılamıyor. Lütfen doğrudan avukatınızla iletişime geçin.',
     tooLong: "Bir soru en fazla {count} karakter olabilir",
   },
 }

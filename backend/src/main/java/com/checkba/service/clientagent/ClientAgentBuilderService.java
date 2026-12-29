@@ -193,8 +193,9 @@ public class ClientAgentBuilderService {
         if (snap.docs().isEmpty()) throw new IllegalArgumentException(LangText.of("所选文件夹里没有笔记", "The selected folders contain no notes"));
         List<Map<String, Object>> docs = snap.docs().stream().map(d -> Map.<String, Object>of("path", d.path(), "content", d.content())).toList();
         byte[] body = json.writeValueAsBytes(Map.of("definition", def.toMap(), "docs", docs));
+        String library = cloud.libraryAddress(projectId);   // before sending: a case moved meanwhile is then unknown, not mistaken
         CloudSyncService.RawResponse r = cloud.proxyClientAgent(projectId, "PUT", "", body);
-        if (r.status() == 200) rememberPublished(projectId, def, snap, r);
+        if (r.status() == 200) rememberPublished(projectId, library, def, snap, r);
         return r;
     }
 
@@ -207,13 +208,13 @@ public class ClientAgentBuilderService {
     // ------------------------------------------------------- updates since publishing (dev-board#3010)
 
     /** Published already: whatever goes wrong here only costs the reminder, never the lawyer's publishing. */
-    private void rememberPublished(Long projectId, ClientAgentDefinition def, Snapshot snap, CloudSyncService.RawResponse r) {
+    private void rememberPublished(Long projectId, String library, ClientAgentDefinition def, Snapshot snap, CloudSyncService.RawResponse r) {
         try {
             forgetPublished(projectId);
             Map<String, Object> agent = asMap(json.readValue(r.body(), new TypeReference<Map<String, Object>>() {}).get("data"));
             Path root = vault.rootIfPresent();
             if (!(agent.get("agentId") instanceof Number agentId) || !(agent.get("version") instanceof Number version) || root == null) return;
-            settings.set(PUBLISHED_KEY + projectId, json.writeValueAsString(ClientAgentPublishedCopy.of(root.toString(), agentId.longValue(), version.longValue(), def.folders(), snap)));
+            settings.set(PUBLISHED_KEY + projectId, json.writeValueAsString(ClientAgentPublishedCopy.of(root.toString(), library, agentId.longValue(), version.longValue(), def.folders(), snap)));
         } catch (IOException | RuntimeException e) { log.warn("client agent: published copy of project {} not remembered: {}", projectId, LogSafe.why(e)); }
     }
 
@@ -233,7 +234,7 @@ public class ClientAgentBuilderService {
 
     /**
      * What changed in the notes since the version clients see now; null when this computer cannot tell: it did not publish
-     * that version, or another vault is open.
+     * that version, another vault is open, or the case is in another case library now.
      */
     public ClientAgentPublishedCopy.Changes changesSince(Long projectId, long agentId, long version) throws IOException {
         return isMyVersion(projectId, agentId, version) ? changesSinceMyVersion(projectId) : null;
@@ -250,8 +251,10 @@ public class ClientAgentBuilderService {
         return copy == null ? null : changes(projectId, copy);
     }
 
+    /** Null as well when it went to another case library than the one the case is in now, or when nobody recorded which. */
     private ClientAgentPublishedCopy published(Long projectId) {
-        return stored(PUBLISHED_KEY + projectId, ClientAgentPublishedCopy.class);
+        ClientAgentPublishedCopy copy = stored(PUBLISHED_KEY + projectId, ClientAgentPublishedCopy.class);
+        return copy != null && copy.isIn(cloud.libraryAddress(projectId)) ? copy : null;
     }
 
     private ClientAgentPublishedCopy.Changes changes(Long projectId, ClientAgentPublishedCopy copy) throws IOException {
