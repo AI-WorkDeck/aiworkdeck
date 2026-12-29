@@ -84,6 +84,7 @@ class MeetingRecordingControllerByFileTest {
         when(projectMemberService.hasReadPermission(eq(1L), anyLong())).thenReturn(true);
         when(projectMemberService.hasWritePermission(eq(1L), anyLong())).thenReturn(true);
         when(fileAccess.canRead(org.mockito.ArgumentMatchers.any(), anyLong())).thenReturn(true);
+        when(fileAccess.canReadTranscript(eq(1L), org.mockito.ArgumentMatchers.isNull(), anyLong())).thenReturn(true);
         when(fileAccess.transcriptRefusal(42L)).thenReturn("kept");
         for (String format : new String[]{null, "interview"})
             org.junit.jupiter.api.Assertions.assertEquals("kept",
@@ -124,7 +125,10 @@ class MeetingRecordingControllerByFileTest {
         when(projectMemberService.hasReadPermission(eq(1L), anyLong())).thenReturn(true);
         MeetingRecording m = new MeetingRecording();
         m.setId(9L);
+        m.setProjectId(1L);
         m.setAudioFileId(42L);
+        when(fileAccess.canRead(org.mockito.ArgumentMatchers.any(), anyLong())).thenReturn(true);
+        when(fileAccess.canReadTranscript(eq(1L), org.mockito.ArgumentMatchers.isNull(), anyLong())).thenReturn(true);
         when(meetingService.findByAudioFile(1L, 42L)).thenReturn(Optional.of(m));
         when(transcriptionService.attachProgress(m)).thenReturn(m);
 
