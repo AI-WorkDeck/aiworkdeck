@@ -390,10 +390,17 @@ public class ProjectTreeManifestService {
                 // 新行一律走 IDENTITY 生成 id，清单 id 只经 remap 映射。不能把清单 id 塞进新实体：
                 // Hibernate 6.6 起 merge 一个库里不存在的生成型 id 会抛 StaleObjectState；
                 // 若该 id 恰是别的项目的行，merge 还会把那一行改写到本项目名下。
-                ProjectFile fresh = new ProjectFile();
+                // 合并先写盘再写清单，文件夹对账可能已经登记了同一路径：沿用那一条，不另建（dev-board#3044）
+                ProjectFile onDisk = syncDeletions || node.isFolder() || node.isDeleted() || node.filePath() == null ? null
+                        : current.values().stream().filter(f -> !Boolean.TRUE.equals(f.getIsFolder())
+                                && !Boolean.TRUE.equals(f.getIsDeleted()) && node.filePath().equals(f.getFilePath())
+                                && ordered.stream().noneMatch(n -> f.getId().equals(n.id()) && sameNode(f, n)))
+                        .findFirst().orElse(null);
+                Boolean markBefore = onDisk == null ? null : onDisk.getAiBlocked();
+                ProjectFile fresh = onDisk != null ? onDisk : new ProjectFile();
                 fresh.setProjectId(projectId);
                 fresh.setUserId(userId);
-                fresh.setCreatedAt(LocalDateTime.now());
+                if (onDisk == null) fresh.setCreatedAt(LocalDateTime.now());
                 // 新建的行本来就不存在，照清单原样落地（含回收站状态），
                 // 「并集只加不减」只约束已经存在的行，复活守卫同理不适用。
                 for (RememberedAiMark mark : purged) {
@@ -410,6 +417,10 @@ public class ProjectTreeManifestService {
                     ProjectFileAccessService.inheritAiBlock(fresh, markedByPath.get(ProjectFileAccessService.pathKey(fresh.getFilePath())));
                 }
                 ProjectFile saved = projectFileRepository.save(fresh);
+                if (onDisk != null) {
+                    if (!Objects.equals(markBefore, fresh.getAiBlocked())) ProjectFileAccessService.storeAiBlock(fresh, projectFileRepository);
+                    current.remove(onDisk.getId());
+                }
                 if (!Objects.equals(saved.getId(), node.id())) {
                     remap.put(node.id(), saved.getId());
                 }

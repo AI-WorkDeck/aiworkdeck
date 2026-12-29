@@ -2367,6 +2367,14 @@ public class WorkSessionService {
             return;
         }
 
+        // 文件已经写在盘上，文件夹对账可能先登记了它：沿用那一条（dev-board#3044）
+        ProjectFile registered = fileRepository.findByProjectIdAndFilePathAndIsDeletedFalse(
+                projectId, "projects/" + projectId + "/" + copyRel).stream().findFirst().orElse(null);
+        if (registered != null) {
+            com.checkba.service.ProjectFileAccessService.inheritAiBlock(fileRepository, registered, origin);
+            return;
+        }
+
         ProjectFile copy = new ProjectFile();
         copy.setProjectId(projectId);
         copy.setParentId(origin.getParentId());

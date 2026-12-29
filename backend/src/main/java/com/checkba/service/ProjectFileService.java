@@ -136,6 +136,7 @@ public class ProjectFileService {
      * C23：尽调材料的目录由系统按清单建出来，不是这个人在「改案卷」——不发版本变更信号，否则客户一上传就以
      * 客户名义开出工作段。材料本身由 {@code WorkSessionService.recordSubmission} 单独存版。
      */
+    @Transactional
     public ProjectFile createFolderQuietly(Long projectId, Long parentId, String name, Long userId) {
         return createFolder(projectId, parentId, name, userId, false);
     }
@@ -149,9 +150,11 @@ public class ProjectFileService {
             throw new IllegalArgumentException(LangText.of("文件夹名称不能为空", "Folder name must not be empty"));
         }
         validateNodeName(name);
+        name = name.trim();
         if (userId == null) {
             throw new IllegalArgumentException(LangText.of("用户 ID 不能为空", "User ID must not be empty"));
         }
+        requirePath(buildPhysicalPath(projectId, parentId, name));
 
         // 检查同名文件夹是否存在
         if (projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, name, -1L)) {
@@ -165,7 +168,7 @@ public class ProjectFileService {
         folder.setProjectId(projectId);
         folder.setParentId(parentId);
         folder.setIsFolder(true);
-        folder.setName(name.trim());
+        folder.setName(name);
         folder.setSortOrder((maxSortOrder == null ? -1 : maxSortOrder) + 1);
         folder.setUserId(userId);
         folder.setCreatedAt(LocalDateTime.now());
@@ -297,6 +300,7 @@ public class ProjectFileService {
 
     private ProjectFile createOrUpdateFile(Long projectId, Long parentId, String name, String fileType,
                                            Long fileSize, String filePath, String wpsFileId, Long userId, boolean signal) {
+        if (StringUtils.hasText(filePath)) requirePath(requireProjectScopedPath(projectId, filePath));
         Optional<ProjectFile> existing = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parentId, name);
         if (existing.isPresent()) {
             ProjectFile f = existing.get();
@@ -478,6 +482,20 @@ public class ProjectFileService {
         if (cloudStorageQuota != null) cloudStorageQuota.requireProjectCapacity(projectId, fileSize == null ? 0 : fileSize);
 
         String finalName = name.trim();
+        if (policy == ConflictPolicy.FAIL && StringUtils.hasText(filePath)) {
+            ProjectFile found = registeredFromDisk(projectId, parentId, finalName, requireProjectScopedPath(projectId, filePath));
+            if (found != null) {
+                found.setFileType(fileType);
+                found.setFileSize(fileSize);
+                found.setUserId(userId);
+                if (!StringUtils.hasText(found.getWpsFileId())) found.setWpsFileId(wpsFileId);
+                if (metaJson != null) found.setMetaJson(metaJson);
+                found.setUpdatedAt(LocalDateTime.now());
+                ProjectFile kept = projectFileRepository.save(found);
+                if (signal) signalChange(projectId, userId);
+                return kept;
+            }
+        }
         if (policy == ConflictPolicy.RENAME) {
             finalName = resolveConflictingName(projectId, parentId, finalName);
         } else if (!StringUtils.hasText(filePath) && !claimPath(buildPhysicalPath(projectId, parentId, finalName))
@@ -553,6 +571,19 @@ public class ProjectFileService {
 
         if (signal) signalChange(projectId, userId);
         return savedFile;
+    }
+
+    /**
+     * 调用方先把文件写到 filePath 再来登记，这中间文件夹对账可能已经替它登记了一条（dev-board#3044）：沿用那一条，
+     * 编号与「不给 AI 看」都不变。对账建的行没有 metaJson；带着的是别处登记过的文件，照旧按同名处理。
+     */
+    private ProjectFile registeredFromDisk(Long projectId, Long parentId, String name, String filePath) {
+        if (cloudStorageQuota != null && cloudStorageQuota.isEnabled()) return null; // 官方云没有本地文件夹对账
+        requirePath(filePath);
+        return projectFileRepository.findByProjectIdAndFilePathAndIsDeletedFalse(projectId, filePath).stream()
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !StringUtils.hasText(f.getMetaJson())
+                        && Objects.equals(f.getParentId(), parentId) && name.equals(f.getName()))
+                .findFirst().orElse(null);
     }
 
     /**
@@ -1177,6 +1208,9 @@ public class ProjectFileService {
             }
         }
 
+        requirePath(physicalKey(file));
+        requirePath(buildPhysicalPath(file.getProjectId(), file.getParentId(), finalNewName));
+
         // 检查同名文件是否存在。必须用补完后缀的最终名字来查——用户只填主名时后缀会被自动补回，
         // 拿裸名字查重会放过与既有同后缀文件的碰撞，物理路径又由名字派生，会覆盖掉对方的内容。
         if (projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(
@@ -1236,9 +1270,19 @@ public class ProjectFileService {
         ProjectFile file = projectFileRepository.findById(fileId)
                 .orElseThrow(() -> new IllegalArgumentException(LangText.of("文件不存在: ", "File not found: ") + fileId));
         requireManagedFile(file);
+        String newPath = requireProjectScopedPath(file.getProjectId(), logicalPath);
+        if (pathBusy(file.getProjectId(), file.getFilePath()) || pathBusy(file.getProjectId(), newPath)) {
+            throw new PathBusyException();
+        }
+        // 对账读完清单之后应用自己改过这一行，或新位置已经有登记：不是外部改名
+        var storage = storageServiceFactory.getStorageService();
+        if (Boolean.TRUE.equals(file.getIsDeleted()) || storage != null && storage.exists(file.getFilePath())
+                || projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(file.getProjectId(), newParentId, newName, fileId)) {
+            throw new IllegalArgumentException("File is no longer missing or its new place is already registered: " + fileId);
+        }
         file.setParentId(newParentId);
         file.setName(newName);
-        file.setFilePath(requireProjectScopedPath(file.getProjectId(), logicalPath));
+        file.setFilePath(newPath);
         file.setUpdatedAt(LocalDateTime.now());
         ProjectFile saved = projectFileRepository.save(file);
         log.info("外部改名/移动已对齐: fileId={}, newPath={}", fileId, LogSafe.chars(saved.getFilePath()));
@@ -1370,6 +1414,20 @@ public class ProjectFileService {
         purgeRecursive(file, false);
         signalChange(file.getProjectId(), userId);
         return true;
+    }
+
+    /**
+     * 同上，但先占住对账看到的那条路径，再读最新的行判一次（dev-board#3044）：对账读完清单之后，应用自己可能正在、
+     * 或已经把它改了名、移走。先占后读，读到的就是对方提交之后的样子。没有移除时回 false。
+     */
+    @Transactional
+    public boolean forgetVanished(Long projectId, Long fileId, String path, Long userId,
+                                  java.util.function.Predicate<ProjectFile> stillMissing) {
+        if (pathBusy(projectId, path)) return false;
+        ProjectFile file = projectFileRepository.findById(fileId).orElse(null);
+        if (file == null || Boolean.TRUE.equals(file.getIsDeleted())
+                || !path.equals(physicalKey(file)) || !stillMissing.test(file)) return false;
+        return forgetVanished(fileId, userId);
     }
 
     /** 递归移除行（子孙含已软删除的，否则删不干净）；deletePhysical=false 时一个字节都不碰磁盘。 */
@@ -1703,6 +1761,9 @@ public class ProjectFileService {
             }
         }
 
+        requirePath(physicalKey(file));
+        requirePath(buildPhysicalPath(file.getProjectId(), newParentId, file.getName()));
+
         // 检查目标文件夹下是否存在同名文件
         // 注意：newParentId 为 null 表示移动到根目录
         Long targetParentId = newParentId;
@@ -1954,6 +2015,11 @@ public class ProjectFileService {
         return saved;
     }
 
+    /** 只差大小写或 Unicode 组合写法的名字，在 Mac 与 Windows 上通常是同一个磁盘文件：占用时算同一个，实际路径与名字不变。 */
+    private static String pathKey(String path) {
+        return java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFC).toLowerCase(java.util.Locale.ROOT);
+    }
+
     /** 正在被某个未结束的事务使用的新文件路径（归一后的键）→ 占用它的事务。 */
     private final java.util.concurrent.ConcurrentMap<String, PathClaims> pathClaims = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -1971,16 +2037,90 @@ public class ProjectFileService {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(mine);
             mine.resume();
         }
-        // 只差大小写或 Unicode 组合写法的名字，在 Mac 与 Windows 上通常是同一个磁盘文件：占用时算同一个，实际路径与名字不变
-        String key = java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFC).toLowerCase(java.util.Locale.ROOT);
+        String key = pathKey(path);
         PathClaims holder = pathClaims.putIfAbsent(key, mine);
         if (holder == null) mine.keys.add(key);
         return holder == null || holder == mine;
     }
 
+    /** 另一个事务正占着这条路径时最多等多久。 */
+    private static final long PATH_WAIT_MILLIS = 3_000;
+
+    /**
+     * 同 {@link #claimPath}，但占不到时稍等：名字已经定了、不能换个编号的操作用（建文件夹、改名、移动、登记已写好的文件）。
+     * 等到之后再查登记，就看得到对方提交的行。等不到就报错，不另建一条。
+     */
+    private void requirePath(String path) {
+        long deadline = System.nanoTime() + PATH_WAIT_MILLIS * 1_000_000;
+        while (!claimPath(path)) {
+            if (System.nanoTime() - deadline > 0) throw pathInUse(path);
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw pathInUse(path);
+            }
+        }
+    }
+
+    private static IllegalArgumentException pathInUse(String path) {
+        return new IllegalArgumentException(LangText.of("「" + path.substring(path.lastIndexOf('/') + 1) + "」正被另一个操作使用，请稍后再试",
+                "\"" + path.substring(path.lastIndexOf('/') + 1) + "\" is being used by another operation; please try again shortly"));
+    }
+
+    /** 自己写文件、自己存行的服务，在写盘之前占住位置：到本事务结束为止，文件夹对账不会另外登记它。 */
+    public void reserveNewPath(String path) {
+        requirePath(path);
+    }
+
+    /**
+     * 对账用（dev-board#3044）：这条路径或它上面的文件夹，正被另一个没提交的事务使用。磁盘上已经看得到、登记里还查不到，
+     * 不能当成外部放进来的文件。回 true 时已经登记好：那个事务一结束就再对账一次，提交与回滚都算。
+     */
+    public boolean pathHeld(Long projectId, String path) {
+        if (pathClaims.isEmpty() || path == null) return false;
+        Object mine = org.springframework.transaction.support.TransactionSynchronizationManager.getResource(this);
+        String root = "projects/" + projectId;
+        for (String key = pathKey(path); key.length() > root.length(); key = key.substring(0, Math.max(0, key.lastIndexOf('/')))) {
+            PathClaims holder = pathClaims.get(key);
+            if (holder != null && holder != mine && holder.reconcileAfter(projectId)) return true;
+        }
+        return false;
+    }
+
+    /** 对账在自己的事务里落库之前用：占住这条路径，占不到（见 {@link #pathHeld}）回 true。 */
+    public boolean pathBusy(Long projectId, String path) {
+        while (!claimPath(path)) {
+            if (pathHeld(projectId, path)) return true;
+            Thread.onSpinWait(); // 对方刚结束，正在释放
+        }
+        return pathHeld(projectId, path);
+    }
+
+    /** 对账要改的路径正被另一个事务使用，留给它结束后的那次对账。 */
+    static final class PathBusyException extends RuntimeException {}
+
+    /** 对账让开过的事务结束了，这个项目要再对一次账。 */
+    public record ReconcileDeferred(long projectId) {}
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher events;
+
     /** 一个事务占住的路径。嵌套的新事务是另一个占用者，所以挂起时要解绑。 */
     private final class PathClaims implements org.springframework.transaction.support.TransactionSynchronization {
         private final List<String> keys = new ArrayList<>();
+        private final java.util.Set<Long> waitingProjects = new java.util.HashSet<>();
+        private boolean done;
+
+        /** false = 已经结束，路径正在释放，不会再有人通知。 */
+        synchronized boolean reconcileAfter(long projectId) {
+            if (!done) waitingProjects.add(projectId);
+            return !done;
+        }
+        private synchronized java.util.Set<Long> finish() {
+            done = true;
+            return waitingProjects;
+        }
 
         @Override public void resume() {
             org.springframework.transaction.support.TransactionSynchronizationManager.bindResource(ProjectFileService.this, this);
@@ -1990,7 +2130,9 @@ public class ProjectFileService {
         }
         @Override public void afterCompletion(int status) {
             suspend();
+            java.util.Set<Long> waiting = finish();
             keys.forEach(key -> pathClaims.remove(key, this));
+            if (events != null) waiting.forEach(id -> events.publishEvent(new ReconcileDeferred(id)));
         }
     }
 
@@ -2284,6 +2426,7 @@ public class ProjectFileService {
                                            Long fileSize, String filePath, String wpsFileId, Long userId) {
         ProjectFile created = createFile(projectId, parentId, name, fileType, fileSize, filePath, wpsFileId, userId);
         created.setAiBlocked(true);
+        created.setAiBlockGuessed(null);
         ProjectFileAccessService.storeAiBlock(created, projectFileRepository);
         return created;
     }
@@ -2512,6 +2655,7 @@ public class ProjectFileService {
 
         // 3. 保存文件
         String finalName = filename.endsWith(".md") ? filename : filename + ".md";
+        requirePath(buildPhysicalPath(projectId, convFolder.getId(), finalName));
         if (nameHeldByAnotherLiveFile(projectId, convFolder.getId(), finalName)) {
             throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件: ", "A file with this name already exists: ") + finalName);
         }
@@ -2575,8 +2719,16 @@ public class ProjectFileService {
         }
     }
 
+    /** 查这个名字的在用行；没有就占住路径再查一次——刚才可能正有另一个事务在建它。 */
+    private Optional<ProjectFile> findOrReserve(Long projectId, Long parentId, String name) {
+        Optional<ProjectFile> found = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parentId, name);
+        if (found.isPresent()) return found;
+        requirePath(buildPhysicalPath(projectId, parentId, name));
+        return projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parentId, name);
+    }
+
     private ProjectFile ensureFolder(Long projectId, Long parentId, String name, Long userId) {
-        Optional<ProjectFile> folderOpt = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parentId, name);
+        Optional<ProjectFile> folderOpt = findOrReserve(projectId, parentId, name);
         if (folderOpt.isPresent()) {
             return folderOpt.get();
         }
@@ -2600,8 +2752,7 @@ public class ProjectFileService {
             for (String raw : segments) {
                 String seg = raw == null ? "" : raw.trim();
                 if (seg.isEmpty()) continue;
-                Optional<ProjectFile> existing = projectFileRepository
-                        .findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parentId, seg);
+                Optional<ProjectFile> existing = findOrReserve(projectId, parentId, seg);
                 if (existing.isPresent()) {
                     if (!Boolean.TRUE.equals(existing.get().getIsFolder())) {
                         throw new IllegalArgumentException(LangText.of(
@@ -2631,7 +2782,7 @@ public class ProjectFileService {
         }
         
         // 2. Try by Name (Fallback / Initial creation if wpsId wasn't set)
-        Optional<ProjectFile> byName = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parentId, conversationId);
+        Optional<ProjectFile> byName = findOrReserve(projectId, parentId, conversationId);
         if (byName.isPresent()) {
             // Found by name. Let's update wpsFileId for future robustness if empty
             ProjectFile f = byName.get();

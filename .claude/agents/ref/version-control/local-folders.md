@@ -19,6 +19,18 @@
   - **监听状态必须可观测**（2026-08-17）：`ensureWatch` 返回 boolean、另有 `isWatching(projectId)`，两者都以「事件循环还活着」为准。`DirectoryWatcher.watchAsync` 把注册（`registerPaths`）**同步跑在调用线程上**、只把事件循环丢给执行器，注册异常与事件循环中途死亡**都只体现在它返回的 future 上**；早先把这个 future 丢掉，于是 inotify 名额耗尽、权限被拒、目录刚好被移走这类失败全都静默——日志照打「已监听项目文件夹」，用户在 Finder 里的改动从此不再同步且毫无线索。现在 future 的完成会打 WARN 并按实例清除已注册状态（不误伤已重建的新监听），因此下次 `ensureWatch` 能重建。**推论：挂载不需要 sleep 等**——`watchAsync` 返回即已在监听，测试里拿返回值断言就行。
   - **启动注册不阻塞 Ready**（2026-10-25，dev-board#1472）：存量 localRoot 注册是 `watchExecutor` 上唯一可取消的后台任务；不得占用防抖/对账专用单线程，否则一个大目录扫描会阻塞另一项目的 Finder 通知。明确打开同一项目仍等待那一次注册，其他项目不共用扫描锁。stop/shutdown 使迟到注册失效；`ProjectService.ProjectDeletedEvent` 仅在删除事务提交后发出，已删除 ID 的迟到打开不可复活，回滚保持原监听。注册成功后另做本代补偿对账，捕捉排队期间成为监听初始基线的文件变化。权限查库/SSE 发送不持生命周期锁；macOS 注册与关闭共用底层 monitor，未注册完成时只撤代，交由注册 finally 关闭。`LocalRootWatchStartupTest` 与真实 H2/HTTP/文件变动测试覆盖这些竞争；这不代表 JPA 已移出启动链。
 
+## 同一路径只登记一条（dev-board#3044）
+
+病灶：应用的操作先写盘、后提交登记（解压、复制文件夹可长达数秒），对账在中间看到「盘上有、库里没有」，就另建一套行，「不给 AI 看」的标记不在新行上，直到下一次对账才合并。规则：
+
+- **对账让开应用正在用的路径**。应用写盘前经 `claimPath` / `requirePath` / `reserveNewPath` 占住路径到事务结束。对账新建行、认外部改名、出索引之前先问 `ProjectFileService.pathBusy` / `pathHeld`（含上级文件夹）；被占就跳过，并在占用者身上登记，对方提交或回滚后发 `ReconcileDeferred`，`LocalRootWatchService` 再对一次账。**新增「先写盘后登记」的路径，不占住就会重复。**
+- **落库前重查**。`saveFilesBatchSafely` / `saveFoldersBatchSafely` 在自己的事务里先占路径再查同一位置的在用行，已有就不建；文件夹用已有那条继续往下走。出索引用五参 `forgetVanished`：先占路径，再读最新的行判一次。
+- **文件已写好再来登记**（`createFile` / `createAiBlockedFile` / `registerFile` 带 `filePath`）：对账先登记了的，沿用那一条（编号与标记不变）。只认 `metaJson` 为空、同父同名同路径的行；带着 `metaJson` 的仍按同名报错。
+- **已经多出来的旧行**：`healExistingRows` 与 `OrphanParentReconciler` 留下的顺序是律师标的 → 推测标的 → 最早的，多出来的行出索引或进回收站，标记不丢；都不碰磁盘。
+- 占用只在本进程内有效。版本操作（采纳、退回、并列副本）不占路径，改为建行前先沿用同路径的在用行；剩下的毫秒级间隙由下一次对账按上一条收拢。官方云没有文件夹对账，占用一律放行。
+
+回归 `LocalFolderSingleRowTest`（真监听、真库、真磁盘；`-Dsingle.row.rounds=N` 加轮数）、`OrphanParentReconcilerTest`。
+
 ## 本机磁盘对账完成通知（dev-board#1381）
 
 插件文档回传（dev-board#3003）用本服务的 `withReconciliationLock` 与导入/对账串行：目录登记和文件最终发布各为一段，

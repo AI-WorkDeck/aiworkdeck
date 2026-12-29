@@ -349,6 +349,7 @@ public class DdService {
         // 救不回已经落盘的字节，孤儿对象永久留在存储里（存储 key 带时间戳，永不覆盖，
         // 重试一次多漏一个）。
         String displayName = fileName; // C23：树上的名字 = 磁盘上的名字
+        projectFileService.reserveNewPath(storagePath);
 
         try {
             // A storage failure may leave a partial object too; clean it up with DB failures.

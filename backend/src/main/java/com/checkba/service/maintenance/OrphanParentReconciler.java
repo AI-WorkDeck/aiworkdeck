@@ -5,6 +5,7 @@ package com.checkba.service.maintenance;
 
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
+import com.checkba.service.ProjectFileAccessService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -131,7 +132,8 @@ public class OrphanParentReconciler {
                 changed += mergeFolderInto(orphan, twin);
             } else {
                 // 文件孤儿与根下同名文件指向同一份字节（路径断链后算出的是同一个字符串），
-                // 保留根下那条真行，孤儿这条进回收站；字节不动。
+                // 保留根下那条真行，孤儿这条进回收站；字节不动。「不给 AI 看」跟着留下的走。
+                ProjectFileAccessService.inheritAiBlock(projectFileRepository, twin, orphan);
                 changed += softDelete(orphan, "与根下同名文件重复（file_path 相同）");
             }
         }
@@ -173,9 +175,12 @@ public class OrphanParentReconciler {
                 projectFileRepository.findByProjectIdAndParentIdOrderBySortOrderAsc(target.getProjectId(), target.getId()));
         for (ProjectFile child : projectFileRepository.findByParentId(orphan.getId())) {
             if (Boolean.TRUE.equals(child.getIsDeleted())) continue;
-            boolean taken = targetChildren.stream().anyMatch(
-                    t -> t.getName() != null && t.getName().equals(child.getName()));
-            if (taken) {
+            ProjectFile kept = targetChildren.stream().filter(
+                    t -> t.getName() != null && t.getName().equals(child.getName())).findFirst().orElse(null);
+            if (kept != null) {
+                if (!Boolean.TRUE.equals(kept.getIsFolder()) && !Boolean.TRUE.equals(child.getIsFolder())) {
+                    ProjectFileAccessService.inheritAiBlock(projectFileRepository, kept, child);
+                }
                 changed += softDeleteRecursively(child, "并档时与目标文件夹里已有的同名项重复");
             } else {
                 child.setParentId(target.getId());
@@ -203,7 +208,9 @@ public class OrphanParentReconciler {
             List<ProjectFile> rows = new ArrayList<>(
                     projectFileRepository.findByProjectIdAndFilePathAndIsDeletedFalse(projectId, filePath));
             rows.removeIf(f -> Boolean.TRUE.equals(f.getIsFolder()));
-            rows.sort(Comparator.comparing(ProjectFile::getId));
+            // 留下标了「不给 AI 看」的那条（律师标的优先于推测的），都没标就留最早的
+            rows.sort(Comparator.comparingInt((ProjectFile f) -> ProjectFileAccessService.canAiRead(f) ? 2
+                    : Boolean.TRUE.equals(f.getAiBlockGuessed()) ? 1 : 0).thenComparing(ProjectFile::getId));
             for (int i = 1; i < rows.size(); i++) {
                 changed += softDelete(rows.get(i),
                         "与文件行 " + rows.get(0).getId() + " 指向同一份字节 " + filePath);

@@ -220,7 +220,8 @@ public class SensitiveController {
         String content = mapping.encrypt(password);
         if (existing != null) return projectFileService.overwriteTextContent(existing.getProjectId(), existing.getId(), content, userId);
         Path folder = storageServiceFactory.getStorageService().load(anchor.getFilePath()).getFile().toPath().toAbsolutePath().getParent();
-        Path temp = Files.createTempFile(folder, "[mapping]-", ".awd-recovery");
+        // 点号开头：处理到一半时文件夹对账不登记它
+        Path temp = Files.createTempFile(folder, ".[mapping]-", ".awd-recovery");
         Files.writeString(temp, content, java.nio.charset.StandardCharsets.UTF_8);
         Path named;
         try {

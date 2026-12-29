@@ -92,6 +92,9 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
     /** 少量标签恢复只读取给定 ID，不加载完整项目文件清单。 */
     List<ProjectFile> findByProjectIdAndIdInAndIsDeletedFalse(Long projectId, List<Long> fileIds);
 
+    /** 对账落库前重查：这些名字里已经登记过的在用行（文件与文件夹）。 */
+    List<ProjectFile> findByProjectIdAndNameInAndIsDeletedFalse(Long projectId, java.util.Collection<String> names);
+
     /** 交办的新文件扫描（dev-board#2509）：某时刻之后进项目、未删除的文件行。 */
     List<ProjectFile> findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndCreatedAtAfter(
             Long projectId, java.time.LocalDateTime after);

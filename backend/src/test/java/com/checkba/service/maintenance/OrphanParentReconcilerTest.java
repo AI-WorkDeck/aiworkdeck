@@ -124,6 +124,51 @@ class OrphanParentReconcilerTest {
                 "两个文件夹同名，物理路径不变——对账一个字节都不搬");
     }
 
+    private ProjectFile markedRow(Long parentId, String name, String path, Boolean guessed) {
+        ProjectFile f = row(parentId, false, name, path);
+        f.setAiBlocked(true);
+        f.setAiBlockGuessed(guessed);
+        com.checkba.service.ProjectFileAccessService.storeAiBlock(f, repo);
+        return f;
+    }
+
+    /** dev-board#3044：重复里有一条标了「不给 AI 看」，留下的必须是它，不论先后。 */
+    @Test
+    void duplicateFilePathKeepsTheMarkedRow() {
+        String path = "projects/" + PROJECT_ID + "/合同.docx";
+        ProjectFile unmarked = row(null, false, "合同.docx", path);
+        ProjectFile guessed = markedRow(null, "合同.docx", path, true);
+        ProjectFile marked = markedRow(null, "合同.docx", path, null);
+
+        reconciler.reconcile();
+
+        assertTrue(deleted(unmarked));
+        assertTrue(deleted(guessed));
+        assertFalse(deleted(marked));
+        assertEquals(true, reload(marked).getAiBlocked());
+    }
+
+    /** dev-board#3044：孤儿让位给根下那条时，标记跟过去。 */
+    @Test
+    void aMarkOnTheDroppedRowMovesToTheKeptOne() {
+        String base = "projects/" + PROJECT_ID + "/";
+        ProjectFile orphan = markedRow(0L, "底稿.docx", base + "底稿.docx", null);
+        ProjectFile twin = row(null, false, "底稿.docx", base + "底稿.docx");
+        ProjectFile orphanFolder = row(0L, true, "证据", null);
+        ProjectFile orphanChild = markedRow(orphanFolder.getId(), "聊天记录.pdf", base + "证据/聊天记录.pdf", null);
+        ProjectFile rootFolder = row(null, true, "证据", null);
+        ProjectFile keptChild = row(rootFolder.getId(), false, "聊天记录.pdf", base + "证据/聊天记录.pdf");
+
+        reconciler.reconcile();
+
+        assertTrue(deleted(orphan));
+        assertTrue(deleted(orphanChild));
+        assertFalse(deleted(twin));
+        assertFalse(deleted(keptChild));
+        assertEquals(true, reload(twin).getAiBlocked());
+        assertEquals(true, reload(keptChild).getAiBlocked());
+    }
+
     /** (c) 同一项目内指向同一份字节的多条存活文件行，只留 id 最小的一条。 */
     @Test
     void duplicateFilePathKeepsTheOldestRow() {

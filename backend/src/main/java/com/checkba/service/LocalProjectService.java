@@ -413,6 +413,7 @@ public class LocalProjectService {
         Map<Long, ProjectFile> byId = new HashMap<>(rows.size() * 2);
         for (ProjectFile f : rows) byId.put(f.getId(), f);
         java.util.List<ProjectFile> gone = new java.util.ArrayList<>();
+        Map<Long, String> gonePaths = new HashMap<>();
         for (ProjectFile f : rows) {
             if (Boolean.TRUE.equals(f.getIsDeleted())) continue;
             // 文件缓存区是应用内部文件夹，空着的时候磁盘上本就没有目录——不能判成「律师删了它」，
@@ -420,44 +421,34 @@ public class LocalProjectService {
             // .awd/tree.json 里已经攒了两条）。
             if (ProjectFileService.isRootStagingFolder(f)) continue;
             Path physical;
-            boolean isFolder = Boolean.TRUE.equals(f.getIsFolder());
-            if (isFolder) {
-                physical = root.resolve(relativeFolderPath(f, byId));
+            String path;
+            if (Boolean.TRUE.equals(f.getIsFolder())) {
+                String rel = relativeFolderPath(f, byId);
+                path = "projects/" + projectId + "/" + rel;
+                physical = root.resolve(rel);
             } else if (StringUtils.hasText(f.getFilePath())) {
+                path = f.getFilePath();
                 try {
-                    physical = storageResolver.resolve(f.getFilePath());
+                    physical = storageResolver.resolve(path);
                 } catch (Exception e) {
                     continue; // 路径异常的行不动
                 }
             } else {
                 continue; // 无物理路径的行（历史遗留）不动
             }
-            boolean missing = !Files.exists(physical);
-            if (!missing && isFolder) {
-                // macOS 默认的 APFS/HFS+ 等大小写不敏感、大小写保留的文件系统上，仅改大小写的
-                // 重命名（"Docs" -> "docs"）之后，旧大小写路径的 Files.exists 依然为 true
-                // （不敏感匹配命中了同一个物理目录），这一行永远不会被判定为缺失——importFolder
-                // 那侧因为 rowKey 按大小写敏感比对，已经在同一轮对账里为新大小写建了一个新行，
-                // 于是旧行成为再也清不掉的永久幽灵行。toRealPath() 能拿到磁盘上的真实大小写；
-                // 与库里存的名字不一致，说明这一行对应的物理目录已经不是"这个大小写"了，
-                // 按缺失处理，交给下面的出索引（新大小写那行成为唯一存活的行）。
-                try {
-                    String realName = physical.toRealPath().getFileName().toString();
-                    if (!realName.equals(f.getName())) {
-                        missing = true;
-                    }
-                } catch (IOException ignored) {
-                    // 拿不到真实路径（权限/竞态）时保持原判断，不误伤
-                }
+            // 应用正在改名或移动它、还没提交：不是律师删了（dev-board#3044）
+            if (missingOnDisk(f, physical) && !projectFileService.pathHeld(projectId, path)) {
+                gone.add(f);
+                gonePaths.put(f.getId(), path);
             }
-            if (missing) gone.add(f);
         }
         // 先把「不给 AI 看」记下来再出索引：文件离开又回到原处时要接回来（dev-board#2801）
         if (aiMarks != null && !gone.isEmpty()) aiMarks.remember(projectId, gone, byId);
         for (ProjectFile f : gone) {
             // 父级已先出索引的行会随递归一起带走，这里再调一次回 false（幂等）
             try {
-                if (projectFileService.forgetVanished(f.getId(), ownerId)) {
+                if (projectFileService.forgetVanished(projectId, f.getId(), gonePaths.get(f.getId()), ownerId,
+                        row -> missingOnDisk(row, storageResolver.resolve(gonePaths.get(row.getId()))))) {
                     changed++;
                 }
             } catch (Exception e) {
@@ -468,6 +459,29 @@ public class LocalProjectService {
             log.info("对账完成: project={}, changed={}", projectId, changed);
         }
         return new ReconcileResult(changed, false, stats.truncated, stats.truncatedCount, stats.truncatedCountCapped);
+    }
+
+    /** 这一行对应的文件或文件夹在磁盘上已经不在了。 */
+    private static boolean missingOnDisk(ProjectFile f, Path physical) {
+        boolean missing = !Files.exists(physical);
+        if (!missing && Boolean.TRUE.equals(f.getIsFolder())) {
+            // macOS 默认的 APFS/HFS+ 等大小写不敏感、大小写保留的文件系统上，仅改大小写的
+            // 重命名（"Docs" -> "docs"）之后，旧大小写路径的 Files.exists 依然为 true
+            // （不敏感匹配命中了同一个物理目录），这一行永远不会被判定为缺失——importFolder
+            // 那侧因为 rowKey 按大小写敏感比对，已经在同一轮对账里为新大小写建了一个新行，
+            // 于是旧行成为再也清不掉的永久幽灵行。toRealPath() 能拿到磁盘上的真实大小写；
+            // 与库里存的名字不一致，说明这一行对应的物理目录已经不是"这个大小写"了，
+            // 按缺失处理，交给下面的出索引（新大小写那行成为唯一存活的行）。
+            try {
+                String realName = physical.toRealPath().getFileName().toString();
+                if (!realName.equals(f.getName())) {
+                    missing = true;
+                }
+            } catch (IOException ignored) {
+                // 拿不到真实路径（权限/竞态）时保持原判断，不误伤
+            }
+        }
+        return missing;
     }
 
     private String relativeFolderPath(ProjectFile folder, Map<Long, ProjectFile> byId) {
@@ -750,7 +764,7 @@ public class LocalProjectService {
 
     private record DirLevelNode(Path dir, Long folderId, int depth) {}
     private record DiskEntry(Path path, String name, BasicFileAttributes attrs) {}
-    private record PendingFolder(Path dir, int depth, ProjectFile entity) {}
+    private record PendingFolder(Path dir, int depth, ProjectFile entity, String path) {}
 
     /**
      * 把文件夹现有内容按广度优先（层序）批量登记进数据库文件树（dev-board#1427）。幂等：
@@ -877,6 +891,8 @@ public class LocalProjectService {
                             stats.imported++;
                             stats.changed++;
                             continue;
+                        } catch (ProjectFileService.PathBusyException busy) {
+                            continue; // 应用正在动这两个位置之一，等它结束后的那次对账
                         } catch (Exception e) {
                             log.warn("外部改名对齐失败，按新文件导入: {} ({})", LogSafe.chars(entry.path()), e.getMessage());
                         }
@@ -897,7 +913,7 @@ public class LocalProjectService {
 
             if (!filesToSave.isEmpty()) {
                 if (aiCheck != null) filesToSave.stream().filter(f -> f.getId() == null).forEach(aiCheck::mark);
-                saveFilesBatchSafely(filesToSave);
+                saveFilesBatchSafely(projectId, filesToSave, stats);
             }
 
             List<PendingFolder> foldersToCreate = new java.util.ArrayList<>();
@@ -935,14 +951,15 @@ public class LocalProjectService {
                 }
                 ProjectFile createdFolder = buildNewFolderEntity(
                         projectId, parentId, dirName, nextSortOrder(parentId, maxSortByParent), userId);
-                foldersToCreate.add(new PendingFolder(entry.path(), childDepth, createdFolder));
+                foldersToCreate.add(new PendingFolder(entry.path(), childDepth, createdFolder,
+                        "projects/" + projectId + "/" + root.relativize(entry.path()).toString().replace('\\', '/')));
                 rowIndex.put(rowKey(parentId, dirName), createdFolder);
                 stats.imported++;
                 stats.changed++;
             }
 
             if (!foldersToCreate.isEmpty()) {
-                nextLevel.addAll(saveFoldersBatchSafely(foldersToCreate));
+                nextLevel.addAll(saveFoldersBatchSafely(projectId, foldersToCreate, stats));
             }
             currentLevel = nextLevel;
         }
@@ -1018,7 +1035,9 @@ public class LocalProjectService {
             }
 
             for (List<ProjectFile> group : liveGroups.values()) {
-                group.sort(java.util.Comparator.comparing(ProjectFile::getId));
+                // 留下标了「不给 AI 看」的那条（律师标的优先于推测的），都没标就留最早的
+                group.sort(java.util.Comparator.comparingInt((ProjectFile f) -> ProjectFileAccessService.canAiRead(f) ? 2
+                        : Boolean.TRUE.equals(f.getAiBlockGuessed()) ? 1 : 0).thenComparing(ProjectFile::getId));
                 ProjectFile canonical = group.get(0);
                 if (group.size() > 1) {
                     for (int i = 1; i < group.size(); i++) {
@@ -1076,16 +1095,26 @@ public class LocalProjectService {
                 .toList();
     }
 
-    private void saveFilesBatchSafely(List<ProjectFile> files) {
+    private void saveFilesBatchSafely(Long projectId, List<ProjectFile> files, ImportStats stats) {
         for (int i = 0; i < files.size(); i += BATCH_SAVE_CHUNK_SIZE) {
             List<ProjectFile> chunk = files.subList(i, Math.min(i + BATCH_SAVE_CHUNK_SIZE, files.size()));
+            List<ProjectFile> isNew = chunk.stream().filter(f -> f.getId() == null).toList();
             try {
-                transactionTemplate.executeWithoutResult(status -> projectFileRepository.saveAll(chunk));
+                stats.changed -= transactionTemplate.execute(status -> {
+                    List<ProjectFile> toSave = withoutRegistered(projectId, chunk, ProjectFile::getFilePath, new HashMap<>());
+                    projectFileRepository.saveAll(toSave);
+                    return chunk.size() - toSave.size();
+                });
             } catch (Exception batchEx) {
                 log.warn("批量保存文件块失败，退回逐条保存: size={} ({})", chunk.size(), batchEx.getMessage());
+                isNew.forEach(f -> f.setId(null)); // 回滚掉的编号
                 for (ProjectFile f : chunk) {
                     try {
-                        transactionTemplate.executeWithoutResult(status -> projectFileRepository.save(f));
+                        stats.changed -= transactionTemplate.execute(status -> {
+                            List<ProjectFile> toSave = withoutRegistered(projectId, List.of(f), ProjectFile::getFilePath, new HashMap<>());
+                            toSave.forEach(projectFileRepository::save);
+                            return 1 - toSave.size();
+                        });
                     } catch (Exception singleEx) {
                         log.warn("导入文件失败，跳过: {} ({})", LogSafe.chars(f.getName()), singleEx.getMessage());
                     }
@@ -1094,26 +1123,18 @@ public class LocalProjectService {
         }
     }
 
-    private List<DirLevelNode> saveFoldersBatchSafely(List<PendingFolder> folders) {
+    private List<DirLevelNode> saveFoldersBatchSafely(Long projectId, List<PendingFolder> folders, ImportStats stats) {
         List<DirLevelNode> savedNodes = new java.util.ArrayList<>(folders.size());
         for (int i = 0; i < folders.size(); i += BATCH_SAVE_CHUNK_SIZE) {
             List<PendingFolder> chunk = folders.subList(i, Math.min(i + BATCH_SAVE_CHUNK_SIZE, folders.size()));
-            List<ProjectFile> entities = chunk.stream().map(PendingFolder::entity).toList();
             try {
-                transactionTemplate.executeWithoutResult(status -> projectFileRepository.saveAll(entities));
-                for (PendingFolder pf : chunk) {
-                    if (pf.entity().getId() != null) {
-                        savedNodes.add(new DirLevelNode(pf.dir(), pf.entity().getId(), pf.depth()));
-                    }
-                }
+                savedNodes.addAll(saveFolders(projectId, chunk, stats));
             } catch (Exception batchEx) {
                 log.warn("批量保存文件夹块失败，退回逐条保存: size={} ({})", chunk.size(), batchEx.getMessage());
                 for (PendingFolder pf : chunk) {
+                    pf.entity().setId(null); // 回滚掉的编号
                     try {
-                        ProjectFile saved = transactionTemplate.execute(status -> projectFileRepository.save(pf.entity()));
-                        if (saved != null && saved.getId() != null) {
-                            savedNodes.add(new DirLevelNode(pf.dir(), saved.getId(), pf.depth()));
-                        }
+                        savedNodes.addAll(saveFolders(projectId, List.of(pf), stats));
                     } catch (Exception singleEx) {
                         log.warn("导入文件夹失败，跳过子树: {} ({})", LogSafe.chars(pf.dir()), singleEx.getMessage());
                     }
@@ -1121,6 +1142,46 @@ public class LocalProjectService {
             }
         }
         return savedNodes;
+    }
+
+    /** 一个事务存一批；已经登记过的文件夹用原来那条接着往下看，正被占用的连同子树留给下一次对账。 */
+    private List<DirLevelNode> saveFolders(Long projectId, List<PendingFolder> chunk, ImportStats stats) {
+        Map<ProjectFile, String> paths = new java.util.IdentityHashMap<>();
+        for (PendingFolder pf : chunk) paths.put(pf.entity(), pf.path());
+        Map<String, ProjectFile> registered = new HashMap<>();
+        List<ProjectFile> saved = transactionTemplate.execute(status -> {
+            List<ProjectFile> toSave = withoutRegistered(projectId, chunk.stream().map(PendingFolder::entity).toList(), paths::get, registered);
+            projectFileRepository.saveAll(toSave);
+            return toSave;
+        });
+        stats.changed -= chunk.size() - saved.size();
+        List<DirLevelNode> nodes = new java.util.ArrayList<>(chunk.size());
+        for (PendingFolder pf : chunk) {
+            ProjectFile row = pf.entity().getId() != null ? pf.entity()
+                    : registered.get(rowKey(pf.entity().getParentId(), pf.entity().getName()));
+            if (row != null && row.getId() != null && Boolean.TRUE.equals(row.getIsFolder())) {
+                nodes.add(new DirLevelNode(pf.dir(), row.getId(), pf.depth()));
+            }
+        }
+        return nodes;
+    }
+
+    /**
+     * 在落库的事务里调用：去掉不该再新建的行（dev-board#3044）。开头读的清单到这时可能已经旧了——应用自己写的文件先出现在
+     * 磁盘上、后提交登记。先占住路径（占不到的留给对方结束后的那次对账），再查同一位置有没有在用的行；查到的放进 registered。
+     */
+    private List<ProjectFile> withoutRegistered(Long projectId, List<ProjectFile> rows,
+                                                java.util.function.Function<ProjectFile, String> pathOf,
+                                                Map<String, ProjectFile> registered) {
+        List<ProjectFile> free = rows.stream()
+                .filter(f -> f.getId() != null || !projectFileService.pathBusy(projectId, pathOf.apply(f))).toList();
+        List<String> names = free.stream().filter(f -> f.getId() == null).map(ProjectFile::getName).distinct().toList();
+        if (names.isEmpty()) return free;
+        for (ProjectFile f : projectFileRepository.findByProjectIdAndNameInAndIsDeletedFalse(projectId, names)) {
+            registered.put(rowKey(normalizeParentId(f.getParentId()), f.getName()), f);
+        }
+        return free.stream()
+                .filter(f -> f.getId() != null || !registered.containsKey(rowKey(f.getParentId(), f.getName()))).toList();
     }
 
     private static Long normalizeParentId(Long parentId) {

@@ -268,6 +268,7 @@ public class ScratchTransferService {
             MessageDigest stored = MessageDigest.getInstance("SHA-256");
             try (InputStream input = new java.security.DigestInputStream(storage.load(staging).getInputStream(), stored)) { input.transferTo(OutputStream.nullOutputStream()); }
             if (storage.getSize(staging) != size || !Arrays.equals(original.digest(), stored.digest())) throw new IOException("Copy verification failed");
+            fileService.reserveNewPath(path);
             storage.moveNew(staging, path);
             newPaths.add(path);
             ProjectFile newFile = new ProjectFile();
