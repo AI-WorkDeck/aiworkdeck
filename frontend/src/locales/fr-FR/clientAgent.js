@@ -36,6 +36,14 @@ export default {
   noBalanceOther: 'Le solde du compte de l’éditeur, {name}, est insuffisant : les questions des clients sont désormais transmises à l’avocat. Après un rechargement, les réponses reprennent dès la question suivante.',
   noBalanceNoTopUp: "Le solde du compte de l’éditeur est insuffisant : les questions des clients vous sont désormais transmises. Veuillez contacter l’exploitant de ce service.",
   noBalanceOtherNoTopUp: "Le solde du compte de l’éditeur, {name}, est insuffisant : les questions des clients sont désormais transmises à l’avocat. Veuillez contacter l’exploitant de ce service.",
+  updates: {
+    count: 'Notes modifiées depuis la publication : {count}. Les clients voient toujours la version publiée le {time}.',
+    blocked: 'Notes publiées désormais non montrées à l’IA dans le cloud : {count}. Les clients peuvent encore voir cet ancien contenu. Après la mise à jour, l’assistant n’utilisera plus ces notes ; vous pouvez aussi le mettre d’abord en pause. Les dossiers réglés sur « IA locale uniquement » doivent être désélectionnés avant la mise à jour.',
+    unknown: "Impossible de savoir si les notes ont changé. Mettez à jour une fois depuis cet ordinateur avec la base de connaissances actuelle ; les modifications seront ensuite comparées.",
+    unreadable: "Notes illisibles pour le moment : {count}. Impossible de savoir si elles ont changé ; elles seront de nouveau comparées automatiquement dès qu’elles pourront être lues.",
+    failed: "Impossible cette fois de vérifier si les notes ont changé. Nouvelle tentative automatique sous peu.",
+    failedKept: "Impossible cette fois de vérifier si les notes ont changé. Le résultat ci-dessus est le précédent. Nouvelle tentative automatique sous peu.",
+  },
   limit: {
     title: 'Limite mensuelle d’IA par client',
     label: 'Par client, au maximum environ',

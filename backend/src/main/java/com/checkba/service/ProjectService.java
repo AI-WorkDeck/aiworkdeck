@@ -668,6 +668,8 @@ public class ProjectService {
         entityManager.createQuery("delete from AddinGitRepoLink l where l.cloudProjectId = :pid")
                 .setParameter("pid", id).executeUpdate();
         completionEntryRepository.deleteByScopeKey("p:" + id);
+        entityManager.createQuery("delete from SystemSetting s where s.key in (:keys)")
+                .setParameter("keys", com.checkba.service.clientagent.ClientAgentBuilderService.settingKeys(id)).executeUpdate();
         projectRepository.deleteById(id);
         storageResolver.invalidate(id);
 
