@@ -142,7 +142,7 @@ class OfficialImageConsentFlowsTest {
         controller = new AiAgentController(mock(SseEmitterService.class), mock(AgentOrchestrator.class), messages,
                 mock(BackgroundTaskService.class), deckTools, mock(TodoListService.class), mock(AgentRunStateService.class),
                 members, mock(ClientCapabilityService.class), mock(SubAgentService.class), mock(AgentInboxService.class),
-                factory, mock(ProjectFileAccessService.class));
+                factory, mock(ProjectFileAccessService.class), mock(ChatTurnGuard.class));
         ReflectionTestUtils.setField(controller, "pptxMissingPagesService", missingPages);
         ReflectionTestUtils.setField(controller, "taskExecutor", (Executor) Runnable::run);
         ReflectionTestUtils.setField(controller, "ownAiRouting", routing);
