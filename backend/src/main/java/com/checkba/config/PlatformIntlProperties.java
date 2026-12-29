@@ -53,9 +53,11 @@ public class PlatformIntlProperties {
     /**
      * Models no host we may use serves (Alibaba and ByteDance only, no zero-retention endpoint; checked 2026-12-26): a request
      * for them is always refused, so they are not offered for choosing on intl (dev-board#2835). Variants ({@code :batch}) included.
+     * Gemini 3.6 Flash is on the list because every host left for it may keep requests for safety review (checked 2026-12-29,
+     * dev-board#2286).
      */
     private List<String> unservedModels = new ArrayList<>(List.of(
-            "qwen/qwen3.8-max-0902", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite"));
+            "qwen/qwen3.8-max-0902", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite", "google/gemini-3.6-flash"));
     /**
      * Off by default: price caps come from the list shipped with the app and OpenRouter's list is never requested.
      * On: it is read once a day, see {@link com.checkba.service.ai.OpenRouterStandardPrices}.

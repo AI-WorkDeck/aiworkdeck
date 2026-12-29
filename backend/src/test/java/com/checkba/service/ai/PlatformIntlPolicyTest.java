@@ -237,11 +237,12 @@ class PlatformIntlPolicyTest {
     }
 
     @Test
-    @DisplayName("没有任何可用主机的三个模型：国际站平台通道不提供，保存成默认时回到真正的默认模型；国内站、自备 Key 不受影响")
+    @DisplayName("没有可用主机的四个模型：国际站平台通道不提供，保存成默认时回到真正的默认模型；国内站、自备 Key 不受影响")
     void modelsWithoutAnUsableHostAreNotOfferedOnIntlOnly() {
-        List<String> gone = List.of("qwen/qwen3.8-max-0902", "qwen/qwen3.8-max", "qwen/qwen3.8-max-0902:batch", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite");
+        List<String> gone = List.of("qwen/qwen3.8-max-0902", "qwen/qwen3.8-max", "qwen/qwen3.8-max-0902:batch", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite",
+                "google/gemini-3.6-flash", "google/gemini-3.6-flash:batch");
         for (String id : gone) assertTrue(factory.notOffered(id), id);
-        for (String id : List.of("qwen/qwen3.8-max-prime", "deepseek/deepseek-v4-pro", "moonshotai/kimi-k3", "x-ai/grok-4.3")) assertFalse(factory.notOffered(id), id);
+        for (String id : List.of("qwen/qwen3.8-max-prime", "google/gemini-3.5-flash", "deepseek/deepseek-v4-pro", "moonshotai/kimi-k3", "x-ai/grok-4.3")) assertFalse(factory.notOffered(id), id);
 
         org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalogServing(FULL));
         when(channel.availableFor(any())).thenReturn(true);
@@ -262,10 +263,10 @@ class PlatformIntlPolicyTest {
     @Test
     @DisplayName("已存的下架模型：对话回到站点默认，常设交办原样保留；设置里不能再选；国内站不变")
     void aStoredModelNoLongerOfferedFallsBackInChatAndIsKeptInAnAssignment() {
-        List<String> gone = List.of("qwen/qwen3.8-max-0902", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite");
+        List<String> gone = List.of("qwen/qwen3.8-max-0902", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite", "google/gemini-3.6-flash");
         String kept = "moonshotai/kimi-k3";
         org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalogServing(listing(
-                row("deepseek/deepseek-v4-pro", false), row(kept, true), row(gone.get(0), true), row(gone.get(1), true), row(gone.get(2), true))));
+                row("deepseek/deepseek-v4-pro", false), row(kept, true), row(gone.get(0), true), row(gone.get(1), true), row(gone.get(2), true), row(gone.get(3), true))));
         for (String id : gone) {
             assertFalse(factory.isAvailableModel(id), id);
             assertEquals("deepseek/deepseek-v4-pro", factory.adaptPlatformRoute(picked(id), false).effectiveModelId(), id);
@@ -310,7 +311,7 @@ class PlatformIntlPolicyTest {
         channel = new PlatformAiChannel(account, mock(PlatformAiKeyService.class), true, state.toString());
         when(settings.get(eq("ai.activeProvider"), any())).thenReturn(provider);
         ChatModelFactory f = newFactory();
-        for (String id : List.of("qwen/qwen3.8-max-0902", "qwen/qwen3.8-max", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite")) {
+        for (String id : List.of("qwen/qwen3.8-max-0902", "qwen/qwen3.8-max", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite", "google/gemini-3.6-flash")) {
             assertEquals(notOffered, f.notOffered(id), id);
         }
         if (chinaSite || !gatewayKey) return;
