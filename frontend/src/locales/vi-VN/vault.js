@@ -217,6 +217,7 @@ export default {
   emptyHomeTitle: 'Kho kiến thức đang trống',
   emptyHomeText: 'Thêm mẫu, hướng dẫn nghiệp vụ và bản ghi nhớ, rồi hỏi tại đây. AI trả lời dựa trên các tài liệu đó và ghi nguồn.',
   emptyHomeProjectHint: 'Chỉ cần tệp của một vụ việc? Hãy hỏi trợ lý AI trong vụ việc đó.',
+  cloudAiNotice: 'Khi bạn hỏi AI trên đám mây, nội dung các ghi chú liên quan và danh mục của toàn bộ kho tri thức sẽ được gửi đến mô hình AI đang dùng. Nếu có ít ghi chú, tất cả ghi chú có thể được gửi. Khi bạn hỏi trong cuộc trò chuyện của dự án cũng vậy.',
   metaSaved: '{name} lưu · {time}',
   metaChecked: '{name} duyệt · {time}',
   namesReplacedTag: 'Đã thay tên khách hàng',

@@ -217,6 +217,7 @@ export default {
   emptyHomeTitle: 'Basis pengetahuan masih kosong',
   emptyHomeText: 'Tambahkan templat, panduan praktik, dan memo, lalu bertanya di sini. AI menjawab dari bahan itu dan menyebut sumbernya.',
   emptyHomeProjectHint: 'Hanya perlu file dari satu perkara? Tanyakan ke asisten AI di perkara itu.',
+  cloudAiNotice: 'Saat Anda bertanya kepada AI cloud, isi catatan yang terkait dan daftar semua catatan di basis pengetahuan dikirim ke model AI yang digunakan. Jika catatannya sedikit, semua catatan mungkin dikirim. Hal yang sama berlaku saat Anda bertanya di obrolan proyek.',
   metaSaved: 'Disimpan oleh {name} · {time}',
   metaChecked: 'Ditinjau oleh {name} · {time}',
   namesReplacedTag: 'Nama klien diganti',

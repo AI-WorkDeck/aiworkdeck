@@ -217,6 +217,7 @@ export default {
   emptyHomeTitle: 'Bilgi bankası boş',
   emptyHomeText: 'Şablonları, uygulama kılavuzlarını ve notları ekleyin, sonra burada sorun. Yapay zekâ bunlara dayanarak kaynak göstererek yanıtlar.',
   emptyHomeProjectHint: 'Yalnızca bir dosyanın belgeleri mi lazım? O dosyada yapay zekâ asistanına sorun.',
+  cloudAiNotice: 'Bulut yapay zekasına soru sorduğunuzda ilgili notların içeriği ve bilgi tabanındaki tüm notların listesi, kullanılan yapay zeka modeline gönderilir. Not sayısı azsa tüm notlar gönderilebilir. Bir projenin sohbetinde soru sorduğunuzda da aynısı geçerlidir.',
   metaSaved: '{name} kaydetti · {time}',
   metaChecked: '{name} kontrol etti · {time}',
   namesReplacedTag: 'Müvekkil adları değiştirildi',

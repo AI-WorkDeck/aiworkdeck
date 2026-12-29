@@ -217,6 +217,7 @@ export default {
   emptyHomeTitle: '지식 베이스가 비어 있습니다',
   emptyHomeText: '서식, 업무 지침, 메모를 넣으면 여기서 질문할 수 있고 AI가 출처와 함께 답합니다.',
   emptyHomeProjectHint: '한 사건의 파일만 찾나요? 그 사건에서 AI 어시스턴트에게 물어보세요.',
+  cloudAiNotice: '클라우드 AI에 질문하면 관련 노트의 내용과 지식 베이스 전체 목차가 사용 중인 AI 모델로 전송됩니다. 노트가 적으면 모든 노트가 전송될 수 있습니다. 프로젝트 대화에서 질문할 때도 마찬가지입니다.',
   metaSaved: '{name} 저장 · {time}',
   metaChecked: '{name} 검토 · {time}',
   namesReplacedTag: '고객명 대체됨',

@@ -217,6 +217,7 @@ export default {
   emptyHomeTitle: 'The vault is empty',
   emptyHomeText: 'Add your templates, practice guides and memos, then ask questions here. AI answers from them and cites the source.',
   emptyHomeProjectHint: 'Only need files from one matter? Ask the AI assistant inside that matter.',
+  cloudAiNotice: 'When you ask a cloud AI, the content of related notes and the list of all notes in the vault are sent to the AI model you use. If the vault is small, every note may be sent. The same applies when you ask in a project chat.',
   metaSaved: 'Saved by {name} · {time}',
   metaChecked: 'Reviewed by {name} · {time}',
   namesReplacedTag: 'Client names replaced',

@@ -217,6 +217,7 @@ export default {
   emptyHomeTitle: '知識庫還是空的',
   emptyHomeText: '放進範本、辦案指引和備忘錄，之後在這裡提問，AI 依這些資料回答並註明出處。',
   emptyHomeProjectHint: '只查一個專案裡的檔案？直接在那個專案裡問 AI 助手。',
+  cloudAiNotice: '用雲端 AI 提問時，相關筆記的內容和整個知識庫的目錄會傳送給所用的 AI 模型；筆記不多時，可能傳送全部筆記。在專案對話裡提問也一樣。',
   metaSaved: '{name} 存入 · {time}',
   metaChecked: '{name} 核 · {time}',
   namesReplacedTag: '客戶名稱已替換',

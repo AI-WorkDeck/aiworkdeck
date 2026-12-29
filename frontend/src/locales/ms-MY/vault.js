@@ -217,6 +217,7 @@ export default {
   emptyHomeTitle: 'Pangkalan pengetahuan masih kosong',
   emptyHomeText: 'Tambah templat, panduan amalan dan memo, kemudian tanya di sini. AI menjawab berdasarkannya dan menyebut sumber.',
   emptyHomeProjectHint: 'Hanya perlukan fail satu perkara? Tanya pembantu AI dalam perkara itu.',
+  cloudAiNotice: 'Apabila anda bertanya kepada AI awan, kandungan nota yang berkaitan dan senarai semua nota dalam pangkalan pengetahuan dihantar kepada model AI yang digunakan. Jika nota tidak banyak, semua nota mungkin dihantar. Perkara yang sama berlaku apabila anda bertanya dalam sembang projek.',
   metaSaved: 'Disimpan oleh {name} · {time}',
   metaChecked: 'Disemak oleh {name} · {time}',
   namesReplacedTag: 'Nama klien diganti',
