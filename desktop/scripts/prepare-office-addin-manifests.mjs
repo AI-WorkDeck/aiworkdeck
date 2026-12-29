@@ -5,6 +5,7 @@
 // desktop/bundled/office-addin/manifest-<siteId>.xml, reusing office-addin/scripts/build-manifest.mjs
 // so the desktop app bundles the exact same manifest as the standalone installers (dev-board#71).
 
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,10 +17,51 @@ const REPO_DIR = path.resolve(DESKTOP_DIR, '..')
 const TEMPLATE_PATH = path.join(REPO_DIR, 'office-addin', 'manifest.xml')
 const DEFAULT_OUT_DIR = path.join(DESKTOP_DIR, 'bundled', 'office-addin')
 
+function sleepWinRetry(attempt) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5 * (attempt + 1))
+}
+
+function writeAtomic(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
+  try {
+    fs.writeFileSync(tmp, text, 'utf8')
+    for (let attempt = 0; ; attempt++) {
+      try {
+        fs.renameSync(tmp, file)
+        break
+      } catch (err) {
+        if (process.platform !== 'win32' || (err.code !== 'EPERM' && err.code !== 'EACCES' && err.code !== 'EBUSY') || attempt >= 15) {
+          throw err
+        }
+        sleepWinRetry(attempt)
+      }
+    }
+  } catch (err) {
+    try { fs.unlinkSync(tmp) } catch {}
+    throw err
+  }
+}
+
+function removeQuiet(file) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.rmSync(file, { force: true })
+      return
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return
+      if (process.platform !== 'win32' || (err.code !== 'EPERM' && err.code !== 'EACCES' && err.code !== 'EBUSY') || attempt >= 15) {
+        throw err
+      }
+      sleepWinRetry(attempt)
+    }
+  }
+}
+
 /**
  * Render and write manifest-<siteId>.xml for every enabled site of `loaded`.
- * Removes stale manifest-*.xml files first so switching from a two-site brand to a one-site brand
- * never leaves an extra site file behind.
+ * Writes atomically (safe under concurrent writers on Windows, dev-board#3013) and removes stale
+ * manifest-*.xml files for sites no longer enabled so switching brands never leaves extra files.
  */
 export function prepareOfficeAddinManifests({
   loaded = loadBrand(),
@@ -28,12 +70,8 @@ export function prepareOfficeAddinManifests({
 } = {}) {
   const manifestSrc = fs.readFileSync(templatePath, 'utf8')
   fs.mkdirSync(outDir, { recursive: true })
-  for (const name of fs.readdirSync(outDir)) {
-    if (/^manifest-[a-z0-9_-]+\.xml$/i.test(name)) {
-      fs.rmSync(path.join(outDir, name), { force: true })
-    }
-  }
   const written = []
+  const expectedNames = new Set()
   for (const siteId of enabledSites(loaded)) {
     const site = loaded.brand.sites[siteId]
     const cloudBackend = site && site.hosts && site.hosts.cloudBackend
@@ -41,9 +79,16 @@ export function prepareOfficeAddinManifests({
     const baseUrl = `${cloudBackend.replace(/\/+$/, '')}/office-addin`
     const brandUrl = (site.web && site.web.origin) || ''
     const { xml } = renderManifestXml({ manifestSrc, loaded, baseUrl, brandUrl })
-    const file = path.join(outDir, `manifest-${siteId}.xml`)
-    fs.writeFileSync(file, xml, 'utf8')
+    const fileName = `manifest-${siteId}.xml`
+    const file = path.join(outDir, fileName)
+    writeAtomic(file, xml)
+    expectedNames.add(fileName)
     written.push({ siteId, file, baseUrl })
+  }
+  for (const name of fs.readdirSync(outDir)) {
+    if (/^manifest-[a-z0-9_-]+\.xml$/i.test(name) && !expectedNames.has(name)) {
+      removeQuiet(path.join(outDir, name))
+    }
   }
   return written
 }
