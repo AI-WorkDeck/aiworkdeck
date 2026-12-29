@@ -8,6 +8,7 @@ import com.checkba.service.ProjectService;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.vault.VaultAiMarks;
 import com.checkba.service.vault.VaultService;
+import com.checkba.util.LogSafe;
 import com.checkba.version.CloudSyncService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -98,7 +99,10 @@ public class ClientAgentBuilderService {
      * What publishing or testing with {@code def} would send. Any rule that refuses to publish or test belongs here and not
      * in {@link #collect}: notes already published still have to be compared (dev-board#3010).
      */
-    public Snapshot snapshot(ClientAgentDefinition def) throws IOException { return collect(def); }
+    public Snapshot snapshot(ClientAgentDefinition def) throws IOException {
+        refuseLocalAiFolders(def.folders());
+        return collect(def);
+    }
 
     /** Markdown notes under the selected folders, in path order, within the publishing caps. Never reads AI Memory (dev-board#2000). */
     private Snapshot collect(ClientAgentDefinition def) throws IOException {
@@ -126,6 +130,21 @@ public class ClientAgentBuilderService {
         return vault.tree().stream().filter(e -> !e.dir() && isNote(e.path())
                 && !ClientAgentDefinition.isInternalMemoryPath(e.path())
                 && folders.stream().anyMatch(f -> e.path().startsWith(f + "/"))).toList();
+    }
+
+    /** The assistant always answers with a cloud AI, for the test question too (dev-board#3009). */
+    private void refuseLocalAiFolders(List<String> folders) throws IOException {
+        VaultAiMarks.Marks marks = aiMarks.current();
+        if (marks.localOnly().isEmpty()) return;
+        if (marks.localOnly().all()) throw new IllegalArgumentException(LangText.of(
+                "知识库的“只用本机 AI”名单读不出，或有文件夹等你确认，现在不能试答或发布。请先到知识库页处理。",
+                "The list of folders for local AI only cannot be read, or a folder is waiting for you to confirm, so testing and publishing are not possible now. Please sort this out in the vault first."));
+        String closed = folders.stream().filter(marks.localOnly()::covers).findFirst().orElse(null);
+        if (closed == null) closed = vault.tree().stream().map(VaultService.Entry::path)
+                .filter(p -> folders.stream().anyMatch(f -> p.startsWith(f + "/")) && marks.localOnly().covers(p)).findFirst().orElse(null);
+        if (closed != null) throw new IllegalArgumentException(LangText.of(
+                "「" + closed + "」设为“只用本机 AI”，不能用于客户助手。请取消选择后再试。",
+                "\"" + closed + "\" is set to local AI only, so a client assistant cannot use it. Leave it out and try again."));
     }
 
     public Map<String, Object> draft(Long projectId) {
@@ -195,7 +214,7 @@ public class ClientAgentBuilderService {
             Path root = vault.rootIfPresent();
             if (!(agent.get("agentId") instanceof Number agentId) || !(agent.get("version") instanceof Number version) || root == null) return;
             settings.set(PUBLISHED_KEY + projectId, json.writeValueAsString(ClientAgentPublishedCopy.of(root.toString(), agentId.longValue(), version.longValue(), def.folders(), snap)));
-        } catch (IOException | RuntimeException e) { log.warn("client agent: published copy of project {} not remembered: {}", projectId, e.toString()); }
+        } catch (IOException | RuntimeException e) { log.warn("client agent: published copy of project {} not remembered: {}", projectId, LogSafe.why(e)); }
     }
 
     private void forgetPublished(Long projectId) {

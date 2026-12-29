@@ -106,3 +106,11 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 用 `service/FirstCreate.run(transactions, work)` 把整段放进新事务重跑，第二遍就能查到。已在外层事务里时它加入外层、不重跑（只有外层能重来）；
 不要改成 `REQUIRES_NEW` 绕开：外层占着一条连接再要一条，连接池会被占满，外层回滚时记录也留了下来。已用：个人与项目记忆空间及索引、标签、系统设置。
 回归：`FirstCreateConcurrencyTest`（6 个线程同时起步）。
+
+## 只用本机 AI 的对话（dev-board#3009，2026-12-28）
+一轮用到了知识库「只用本机 AI」文件夹里的笔记，从那一轮的用户消息起，每一行都带 `ProjectAiMessage.localOnly`；对话里有这样的行就算带标记（`ProjectAiMessageService.localOnly`）。文件夹规则见 `team-vault.md`。
+- 先记标记再放进内容（`markLocalOnly` 记不上就抛，这一轮不放）。分叉、存档、临时对话转案件按行复制；从那一轮之前分叉的是普通对话。回退删掉那些行，标记随之消失。
+- 编排器两处拦云端：开轮时一次，每次发给模型前再取一次模型、再查一次（`LocalModelCheck.require`），中途换模型也拦得住。拦下时回 `[AI_NOTICE:localOnlyChat]`，前后端文字要一致（`ai-failure-notices.json` 与 `userMessage.js`）。
+- **标记只经 `ProjectAiMessageRepository.markLocalOnly` 写到已有的行**，列是 `updatable = false`：起标题与本轮并行，会把早先读出的整行存回来，曾经冲掉标记（`ProjectAiMessageLocalOnlyTest`）。
+- 带标记的一轮不带任何工具，也不从它生成别的东西：长期记忆、摘要、进化学习、「存入知识」、下一步建议、手机中转、插件镜像都跳过，压缩历史不调模型。**新加一处把对话内容交给辅助模型或发出本机的代码，先查 `localOnly`。**
+- 回归：`VaultLocalAiEgressTest`、`ProjectAiMessageImportForkTest`、`LocalModelCheckTest`。

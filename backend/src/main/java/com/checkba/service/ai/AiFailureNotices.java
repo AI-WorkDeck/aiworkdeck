@@ -148,6 +148,9 @@ public final class AiFailureNotices {
     /** 这台服务器没有配置任何模型（dev-board#2611）。 */
     public static final String MODEL_NOT_CONFIGURED = "modelNotConfigured";
 
+    /** 用过「只用本机 AI」的知识库笔记的对话，不能换成云端模型继续（dev-board#3009）。 */
+    static final String LOCAL_ONLY_CHAT = "localOnlyChat";
+
     /** 模型没有给出回答（dev-board#2894）；后一个用于本轮已经改过文件、日程等的情形。 */
     public static final String EMPTY_ANSWER = "emptyAnswer";
     public static final String EMPTY_ANSWER_AFTER_CHANGE = "emptyAnswerAfterChange";

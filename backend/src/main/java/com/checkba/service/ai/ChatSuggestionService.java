@@ -73,6 +73,8 @@ public class ChatSuggestionService {
         try {
             suggestions.deleteByCreatedAtBefore(LocalDateTime.now().minusDays(30));
             var history = messages.listByConversationIdPage(conversationId, null, 6);
+            // 用过「只用本机 AI」的笔记（dev-board#3009）：不拿这段对话去生成建议。读完再看：标记总是先于用到笔记的回答落库
+            if (messages.localOnly(conversationId)) return null;
             if (history.isEmpty()) return null;
             var source = history.get(history.size() - 1);
             if (!"ASSISTANT".equals(source.getRole()) || source.getId() == null) return null;
@@ -136,7 +138,7 @@ public class ChatSuggestionService {
             ChatSuggestion now = latestMark(userId, withdrawalKey(source));
             if (now != null && !startsAfter(now, history.get(fresh))) return null; // withdrawn while this was being generated
             var latest = messages.listByConversationIdPage(conversationId, null, 1);
-            if (latest.isEmpty() || !source.getId().equals(latest.get(0).getId())) return null;
+            if (latest.isEmpty() || !source.getId().equals(latest.get(0).getId()) || messages.localOnly(conversationId)) return null;
             ChatSuggestion item = new ChatSuggestion();
             item.setId(UUID.randomUUID().toString()); item.setUserId(userId); item.setConversationId(conversationId);
             item.setSourceMessageId(source.getId()); item.setModelId(effective); item.setText(text);

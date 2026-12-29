@@ -3,6 +3,7 @@
 
 package com.checkba.service.vault;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.account.AccountService;
 import org.springframework.beans.factory.ObjectProvider;
@@ -71,7 +72,7 @@ public class VaultReviewService {
             }
         } catch (Exception e) {
             // 离线或未连接：沿用上次的；从没拿到过就只显示「团队可见」，没人能标已核
-            log.debug("vault review: team lookup failed: {}", e.toString());
+            log.debug("vault review: team lookup failed: {}", LogSafe.why(e));
             if (c != null && same(c.me(), me)) return c;
         }
         Team t = new Team(true, name, firm, members, role, me, myName);

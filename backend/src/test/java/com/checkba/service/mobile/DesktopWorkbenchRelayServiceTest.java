@@ -15,6 +15,7 @@ import com.checkba.repository.ProjectRemoteRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectService;
 import com.checkba.service.ai.AgentInboxService;
@@ -94,7 +95,11 @@ class DesktopWorkbenchRelayServiceTest {
     }
 
     private RemoteChatTurns turns(ChatTurnGuard guard) {
-        return new RemoteChatTurns(new RemoteTurnPolicy(true), guard, issuance, messageService, inbox, inboxRows, orchestrator, runStates, runRecords, models);
+        return turns(guard, messageService);
+    }
+
+    private RemoteChatTurns turns(ChatTurnGuard guard, ProjectAiMessageService messages) {
+        return new RemoteChatTurns(new RemoteTurnPolicy(true), guard, issuance, messages, inbox, inboxRows, orchestrator, runStates, runRecords, models);
     }
 
     private Project project(String name, Long owner, String type) {
@@ -330,10 +335,68 @@ class DesktopWorkbenchRelayServiceTest {
         refused("CONTENT_WITHHELD", "WB_CONVERSATIONS", Map.of("projectId", p.getId()));
         refused("CONTENT_WITHHELD", "WB_HISTORY", Map.of("projectId", p.getId(), "conversationId", "kept"));
 
-        Files.delete(library.resolve(DesktopWorkbenchRelayService.LOCAL_AI_LIST));
-        assertEquals(1, list(history(p, "kept", null), "messages").size(), "no list, nothing withheld");
+        Project open = mine("Open here");
+        open.setLocalRoot(dir.resolve("elsewhere").toString());
+        projects.saveAndFlush(open);
+        say(open, me, "open", "USER", "hello", BASE);
+        assertEquals(1, list(history(open, "open", null), "messages").size(), "no list, nothing withheld");
         when(vault.rootIfPresent()).thenThrow(new java.io.IOException("unreadable"));
-        refused("CONTENT_WITHHELD", "WB_HISTORY", Map.of("projectId", p.getId(), "conversationId", "kept"));
+        refused("CONTENT_WITHHELD", "WB_HISTORY", Map.of("projectId", open.getId(), "conversationId", "open"));
+    }
+
+    /** 只有占位文件、冲突副本或大小写不同的名单时，同样不给。 */
+    @Test
+    void anyFormOfTheListKeepsTheContentHere(@TempDir Path dir) throws Exception {
+        int n = 0;
+        for (String name : List.of(".awd-local-ai-folders.json.icloud", ".awd-local-ai-folders (conflict).json.icloud",
+                "awd-local-ai-folders (conflict).json", "AWD-Local-AI-Folders.JSON")) {
+            Path library = dir.resolve("library" + n++);
+            Project p = mine("Matter");
+            p.setLocalRoot(Files.createDirectories(library.resolve("Case A")).toString());
+            assertFalse(service.contentWithheld(p), "no list yet");
+            Files.writeString(library.resolve(name), "x");
+            p.setLocalRoot(Files.createDirectories(library.resolve("Case B")).toString());
+            assertTrue(service.contentWithheld(p), name);
+        }
+    }
+
+    /** 普通项目里用过「只用本机 AI」笔记的对话（dev-board#3009）：列表里没有，直接给编号也读不到，翻页不漏别的。 */
+    @Test
+    void conversationsThatUsedNotesForAiOnThisComputerAreNotSent() {
+        Project p = mine("Ordinary matter");
+        for (int i = 0; i < 60; i++) {
+            ProjectAiMessage m = say(p, me, "n%02d".formatted(i), "USER", "question " + i, BASE.plusMinutes(i));
+            if (i % 10 == 9) messageService.markLocalOnly(m.getId());
+        }
+        say(p, me, "n59", "ASSISTANT", "secret answer", BASE.plusHours(2));
+        Map<String, Object> first = call("WB_CONVERSATIONS", Map.of("projectId", p.getId()));
+        assertEquals(50, list(first, "conversations").size());
+        Map<String, Object> second = call("WB_CONVERSATIONS", Map.of("projectId", p.getId(), "cursor", first.get("nextCursor")));
+        List<Object> ids = new ArrayList<>(each(list(first, "conversations"), "id"));
+        ids.addAll(each(list(second, "conversations"), "id"));
+        assertEquals(54, new HashSet<>(ids).size());
+        assertEquals(54, ids.size());
+        assertTrue(ids.stream().noneMatch(id -> id.toString().endsWith("9")), ids.toString());
+        assertEquals(1, list(history(p, "n58", null), "messages").size());
+        refused("CONVERSATION_GONE", "WB_HISTORY", Map.of("projectId", p.getId(), "conversationId", "n59"));
+    }
+
+    /** 名单文件被删了，这台电脑还记得上次的名单：照样不给。 */
+    @Test
+    void aDeletedListDoesNotOpenTheProject(@TempDir Path dir) {
+        Project p = mine("Remembered");
+        p.setLocalRoot(dir.toString());
+        assertFalse(service.contentWithheld(p));
+        ProjectFileAccessService.LocalAiPlaces before = (ProjectFileAccessService.LocalAiPlaces)
+                ReflectionTestUtils.getField(ProjectFileAccessService.class, "localAiPlaces");
+        ProjectFileAccessService.LocalAiPlaces places = mock(ProjectFileAccessService.LocalAiPlaces.class);
+        when(places.overlaps(p.getId())).thenReturn(true);
+        ProjectFileAccessService.setLocalAiPlaces(places);
+        try {
+            assertTrue(service.contentWithheld(p));
+        } finally {
+            ProjectFileAccessService.setLocalAiPlaces(before);
+        }
     }
 
     @Test
@@ -354,5 +417,43 @@ class DesktopWorkbenchRelayServiceTest {
         history(p, "odd", null);
         call("WB_CONVERSATIONS", Map.of("projectId", id));
         assertEquals(before, rows.count());
+    }
+
+    /** dev-board#3009: a folder closed to cloud AI, or a chat that read one, while the remote page is being read. */
+    @Test
+    void whatIsClosedDuringTheReadIsNotSent(@TempDir Path dir) {
+        Project p = mine("Closing");
+        p.setLocalRoot(dir.toString());
+        p = projects.saveAndFlush(p);
+        say(p, me, "closing", "USER", "hello", BASE);
+        Object id = p.getId();
+        java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean marked = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicReference<java.util.concurrent.atomic.AtomicBoolean> flips = new java.util.concurrent.atomic.AtomicReference<>(closed);
+        ProjectAiMessageService racing = mock(ProjectAiMessageService.class, org.mockito.AdditionalAnswers.delegatesTo(messageService));
+        org.mockito.Mockito.doAnswer(i -> marked.get()).when(racing).localOnly("closing");
+        org.mockito.Mockito.doAnswer(i -> { flips.get().set(true); return messageService.listByConversationIdPage(i.getArgument(0), i.getArgument(1), i.getArgument(2)); }).when(racing)
+                .listByConversationIdPage(org.mockito.ArgumentMatchers.eq("closing"), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyInt());
+        org.mockito.Mockito.doAnswer(i -> { flips.get().set(true); return messageService.listConversations(i.getArgument(0), i.getArgument(1)); }).when(racing)
+                .listConversations(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        service = new DesktopWorkbenchRelayService(identity, projectService, memberService, files, remotes, racing, orchestrator, inbox, vault,
+                turns(mock(ChatTurnGuard.class), racing));
+        ProjectFileAccessService.LocalAiPlaces before = (ProjectFileAccessService.LocalAiPlaces)
+                ReflectionTestUtils.getField(ProjectFileAccessService.class, "localAiPlaces");
+        ProjectFileAccessService.LocalAiPlaces places = mock(ProjectFileAccessService.LocalAiPlaces.class);
+        when(places.overlaps(p.getId())).thenAnswer(i -> closed.get());
+        ProjectFileAccessService.setLocalAiPlaces(places);
+        try {
+            refused("CONTENT_WITHHELD", "WB_HISTORY", Map.of("projectId", id, "conversationId", "closing"));
+            closed.set(false);
+            refused("CONTENT_WITHHELD", "WB_CONVERSATIONS", Map.of("projectId", id));
+            closed.set(false);
+            flips.set(marked);
+            refused("CONVERSATION_GONE", "WB_HISTORY", Map.of("projectId", id, "conversationId", "closing"));
+            marked.set(false);
+            assertTrue(list(call("WB_CONVERSATIONS", Map.of("projectId", id)), "conversations").isEmpty());
+        } finally {
+            ProjectFileAccessService.setLocalAiPlaces(before);
+        }
     }
 }
