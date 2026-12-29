@@ -1009,6 +1009,69 @@ class MobileTransferServiceTest {
     }
 
     @Test
+    @DisplayName("案卷删除：目录已撤、传输还没结束的空当里交来的清单也不收")
+    void aFileListSentBetweenTheTwoStepsIsRefused() {
+        relayStore.touchDevice(USER_A, "dev-a");
+        MobileTransferRequest row = service.list(USER_A, "dev-a", "42", newRequestId());
+        relayStore.removeDirectoryEntry(USER_A, "dev-a", "42");
+
+        assertThrows(IllegalArgumentException.class, () -> service.submitFiles(USER_A, row.getId(),
+                List.of(Map.of("id", "1", "name", "secret.pdf", "path", "secret.pdf", "size", 1)), 1));
+
+        assertTrue(manifests.findByUserIdAndDeviceIdAndProjectKey(USER_A, "dev-a", "42").isEmpty());
+    }
+
+    @Test
+    @DisplayName("案卷删除：正在删时到的查清单、拉取和清单应答都等它删完，再说项目不存在，不扣费")
+    void whatArrivesDuringTheDeletionWaitsForItAndIsRefused() throws Exception {
+        User user = new User();
+        user.setUsername("deleting-" + UUID.randomUUID());
+        user.setPassword("x");
+        user.setDisplayName("Synthetic");
+        Long userId = userRepository.save(user).getId();
+        bindAccount(userId, "acct-deleting");
+        directory(userId, "dev-a", "42", "1");
+        relayStore.touchDevice(userId, "dev-a");
+        when(billing.charge(any(), anyLong(), anyString(), anyString()))
+                .thenReturn(new TransferBillingClient.ChargeResult(2, "ledger-none"));
+        Long listing = service.list(userId, "dev-a", "42", newRequestId()).getId();
+        var deleting = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            var deletion = pool.submit(() -> new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> {
+                relayStore.removeDirectoryEntry(userId, "dev-a", "42");
+                deleting.countDown();
+                try {
+                    release.await(8, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+            }));
+            assertTrue(deleting.await(20, java.util.concurrent.TimeUnit.SECONDS));
+            Map<String, java.util.concurrent.Future<?>> late = new java.util.LinkedHashMap<>();
+            late.put("list", pool.submit(() -> service.list(userId, "dev-a", "42", newRequestId())));
+            late.put("pull", pool.submit(() -> service.pull(userId, "dev-a", "42", "file-1", "secret.pdf", 10, newRequestId())));
+            late.put("submit", pool.submit(() -> service.submitFiles(userId, listing,
+                    List.of(Map.of("id", "1", "name", "secret.pdf", "path", "secret.pdf", "size", 1)), 1)));
+            Thread.sleep(700);
+            late.forEach((what, call) -> assertFalse(call.isDone(), what + " 没有等案卷删完"));
+            release.countDown();
+            deletion.get(20, java.util.concurrent.TimeUnit.SECONDS);
+            for (var call : late.values()) {
+                var refused = assertThrows(java.util.concurrent.ExecutionException.class, () -> call.get(20, java.util.concurrent.TimeUnit.SECONDS));
+                assertEquals("项目不存在", refused.getCause().getMessage());
+            }
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+        assertEquals(1, transferRepository.findByUserId(userId).size());
+        assertTrue(manifests.findByUserIdAndDeviceIdAndProjectKey(userId, "dev-a", "42").isEmpty());
+        verify(billing, never()).charge(any(), anyLong(), anyString(), anyString());
+    }
+
+    @Test
     @DisplayName("案卷删除：已经不在电脑目录里的案卷，查清单、拉取、投送都在扣费之前拒绝")
     void nothingNewStartsForACaseThatIsGone() throws Exception {
         relayStore.touchDevice(USER_A, "dev-a");

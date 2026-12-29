@@ -102,6 +102,41 @@ class OcrResultCacheTest {
     }
 
     @Test
+    void oneEntryThatCannotBeDeletedDoesNotKeepTheOthers() throws Exception {
+        OcrResultCache cache = new OcrResultCache(dir, 10);
+        for (byte n = 1; n <= 6; n++) cache.put(CASE, new byte[]{n}, "v", "text");
+        Path stuck = entries().get(0);
+        Files.delete(stuck);
+        Files.createDirectories(stuck.resolve("in-the-way"));
+
+        assertThrows(java.io.IOException.class, () -> cache.release(CASE));
+
+        assertEquals(java.util.List.of(stuck), entries());
+    }
+
+    @Test
+    void aLinkInPlaceOfTheRecordIsNotFollowed() throws Exception {
+        Path outside = Files.createDirectories(dir.resolve("somewhere-else")), theirs = Files.write(outside.resolve("theirs"), new byte[]{1});
+        Files.createDirectories(dir.resolve("used-by"));
+        Files.createSymbolicLink(dir.resolve("used-by").resolve(Long.toString(CASE)), outside);
+        new OcrResultCache(dir, 10).release(CASE);
+        assertTrue(Files.exists(theirs));
+    }
+
+    @Test
+    void whatWasReadLastIsEvictedLast() throws Exception {
+        OcrResultCache cache = new OcrResultCache(dir, 2);
+        cache.put(CASE, new byte[]{1}, "v", "a");
+        age(entries().get(0), 2);
+        cache.put(CASE, new byte[]{2}, "v", "b");
+        for (Path entry : entries()) if (Files.getLastModifiedTime(entry).toInstant().isAfter(java.time.Instant.now().minusSeconds(3600))) age(entry, 1);
+        assertEquals("a", cache.get(CASE, new byte[]{1}, "v"));
+        cache.put(CASE, new byte[]{3}, "v", "c");
+        assertEquals("a", cache.get(CASE, new byte[]{1}, "v"));
+        assertNull(cache.get(CASE, new byte[]{2}, "v"));
+    }
+
+    @Test
     void whatCannotBeTiedToTheCaseIsNotKept() throws Exception {
         Files.write(dir.resolve("used-by"), new byte[]{1}); // the record of who uses it cannot be written
         OcrResultCache cache = new OcrResultCache(dir, 10);
@@ -112,7 +147,7 @@ class OcrResultCacheTest {
     @Test
     void entriesFromBeforeAreKeptWhileInUseAndDroppedAfterAMonth() throws Exception {
         OcrResultCache cache = new OcrResultCache(dir, 10);
-        Path unused = legacy(new byte[]{1}, 31), recent = legacy(new byte[]{2}, 29);
+        Path unused = legacy(new byte[]{1}, 30), recent = legacy(new byte[]{2}, 29);
         legacy(new byte[]{3}, 31);
         assertEquals("old", cache.get(CASE, new byte[]{3}, "v")); // used again, and now known to be CASE's
 
