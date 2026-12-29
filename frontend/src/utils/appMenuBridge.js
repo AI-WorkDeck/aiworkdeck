@@ -47,7 +47,7 @@ function currentLang() {
 function stateWithBrandFlags() {
   return {
     ...state,
-    flags: { ...state.flags, hasOfficeAddin: HAS_OFFICE_ADDIN },
+    flags: { ...state.flags, hasOfficeAddin: typeof HAS_OFFICE_ADDIN === 'boolean' ? HAS_OFFICE_ADDIN : true },
   }
 }
 
