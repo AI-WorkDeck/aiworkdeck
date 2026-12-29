@@ -17,11 +17,14 @@ function compile(arch) {
   return path.join(SOURCE, 'build', 'Release', ADDON)
 }
 
-/** Take and release a real request, so a build that loads but does not work never ships. */
+/**
+ * Take and release a real request, so a build that loads but does not work never ships. In a process of its own:
+ * Windows keeps a loaded file locked, and this one still has to be signed.
+ */
 function check(file) {
-  const addon = require(file)
-  addon.isModernStandbyCapable()
-  addon.releasePowerRequest(addon.acquirePowerRequest('build check', 1 | 4))
+  execFileSync(process.execPath, ['-e', `const addon = require(process.argv[1])
+addon.isModernStandbyCapable()
+addon.releasePowerRequest(addon.acquirePowerRequest('build check', 1 | 4))`, file], { stdio: 'inherit' })
 }
 
 /**
