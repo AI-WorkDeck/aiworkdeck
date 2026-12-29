@@ -409,6 +409,26 @@ class ServerAiRegionTest {
     }
 
     @Test
+    @DisplayName("an earlier answer does not count either once the renewal it belongs to was replaced")
+    void replacedWhileTheEarlierAnswerIsRead() {
+        visit(ANN, "US");
+        region.pool = work -> { }; // the renewal stays on its way
+        now = now.plus(Duration.ofMinutes(10));
+        assertEquals(ALLOWED, asks(ANN));
+        boolean[] moved = {false};
+        region.clock = () -> {
+            String reader = StackWalker.getInstance().walk(calls -> calls.skip(1).findFirst().orElseThrow().getMethodName());
+            if (!moved[0] && reader.equals("allowedByWebsite")) { // it has the answer and looks at the time
+                moved[0] = true;
+                traffic(ANN, "JP");
+            }
+            return now;
+        };
+        assertEquals(SWITCH_OFF, asks(ANN));
+        assertTrue(moved[0]);
+    }
+
+    @Test
     @DisplayName("what the website is told: at sign-in the request counts, for a firm's call everyone behind it; a desktop says nothing")
     void statements() {
         during(from("US"), () -> assertEquals("US", policy.personCountries(ANN), "first sign-in"));

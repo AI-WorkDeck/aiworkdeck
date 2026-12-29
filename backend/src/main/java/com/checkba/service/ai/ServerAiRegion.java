@@ -290,16 +290,20 @@ public class ServerAiRegion {
         try {
             Answer answer = ask(user, statement(user, false), false);
             if (answer == null) return Set.of();
-            if (!answer.families().isDone() && answer.before() != null && answer.beforeEnds().isAfter(clock.get())) return answer.before();
+            if (!answer.families().isDone() && answer.before() != null && answer.beforeEnds().isAfter(clock.get())) return present(user, answer, answer.before());
             long wait = Math.max(0, Duration.between(clock.get(), answer.at().plus(WAIT)).toMillis());
-            Set<AiRegionPolicy.Family> families = answer.families().get(wait, TimeUnit.MILLISECONDS);
-            return families == null || answers.get(user) != answer ? Set.of() : families; // replaced while we waited: no longer counts
+            return present(user, answer, answer.families().get(wait, TimeUnit.MILLISECONDS));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (TimeoutException | ExecutionException | RuntimeException e) {
             log.warn("Closed-weight check: no answer yet ({})", e.getClass().getSimpleName());
         }
         return Set.of();
+    }
+
+    /** An answer that was replaced meanwhile no longer counts, and neither does the earlier one it kept. */
+    private Set<AiRegionPolicy.Family> present(Long user, Answer answer, Set<AiRegionPolicy.Family> families) {
+        return families == null || answers.get(user) != answer ? Set.of() : families;
     }
 
     private static HttpServletRequest request() {
