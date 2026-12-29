@@ -5570,6 +5570,7 @@ function remoteAccessCall(url = '', method = 'GET', data) {
 }
 export const getRemoteAccess = () => remoteAccessCall()
 export const setRemoteAccessEnabled = (enabled) => remoteAccessCall('', 'PUT', { enabled })
+export const setRemoteKeepAwake = (mode) => remoteAccessCall('/keep-awake', 'PUT', { mode })
 export const startAddingRemoteDevice = () => remoteAccessCall('/adding', 'POST')
 export const decideRemoteDevice = (id, allow) => remoteAccessCall(`/pending/${encodeURIComponent(id)}`, 'POST', { allow })
 export const revokeRemoteDevice = (id) => remoteAccessCall(`/devices/${encodeURIComponent(id)}`, 'DELETE')
