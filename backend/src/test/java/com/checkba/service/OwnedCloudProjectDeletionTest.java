@@ -39,6 +39,7 @@ class OwnedCloudProjectDeletionTest {
   service=new ProjectService(projects,members,users,files,mock(ProjectProfileFieldRepository.class),mock(TushareService.class),mock(ProjectVariableService.class),mock(com.checkba.service.telemetry.TelemetryService.class),resolver,repo,memory,mock(MemoryRemoteRepository.class),mock(CompletionEntryRepository.class),events);
   var sessions=mock(WorkSessionService.class);doAnswer(c->{c.<Runnable>getArgument(1).run();return null;}).when(sessions).runProjectDeletion(anyLong(),any());
   var em=mock(EntityManager.class);var query=mock(Query.class);when(em.createQuery(anyString())).thenReturn(query);when(query.setParameter(anyString(),any())).thenReturn(query);
+  var rows=mock(TypedQuery.class,RETURNS_SELF);when(em.createQuery(anyString(),any(Class.class))).thenReturn(rows); // no chats, no meetings
   var storage=mock(StorageService.class);doAnswer(c->{Files.deleteIfExists(cloud.resolve(c.<String>getArgument(0)));return null;}).when(storage).delete(anyString());
   var factory=mock(StorageServiceFactory.class);when(factory.getStorageService()).thenReturn(storage);
   ReflectionTestUtils.setField(service,"workSessions",sessions);ReflectionTestUtils.setField(service,"entityManager",em);ReflectionTestUtils.setField(service,"cloudStorageQuota",quota);ReflectionTestUtils.setField(service,"storageServiceFactory",factory);ReflectionTestUtils.setField(service,"cloudProjectRemotes",remotes);
