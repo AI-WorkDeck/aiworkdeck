@@ -7,6 +7,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import java.lang.reflect.Modifier;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -15,17 +17,29 @@ public final class DeletionPolicyRegistry {
     public record Policy(String table, String entity, List<String> identityFields, List<String> parentFields,
                          String personalAction, String sharedAction, String personalRule, String sharedRule,
                          String basis, String reviewDate) {}
-    /** Names a person, device or account. Deliberately broad: a false hit only costs one inventory line. */
+    /**
+     * Names a person, device or account, or opens access for one. Deliberately broad: a false hit only costs one inventory line.
+     * Token counts (tokensIn, tokenCount, tokenUsageId) are amounts, not credentials.
+     */
     private static final Pattern IDENTITY = Pattern.compile(
             "(user|owner|account|author|actor|recipient|sender|assignee|applicant|lawyer|partner|creator|reviewer|member"
-                    + "|contact|phone|email|avatar|installId|displayName|timekeeper|handlerName|deviceId|scopeKey"
-                    + "|conversationScope|convKey|speakerNames|clientName|buyerName|payerName|repoKey|By(Id|Name|UserId)?$)",
+                    + "|contact|phone|email|avatar|displayName|timekeeper|handler|leadId|committee|targetId|scopeKey"
+                    + "|conversationScope|convKey|clientName|buyer|payer|repoKey"
+                    + "|install(ation)?Id|desktopId|device|mobile|realName|nickName|fullName|firstName|lastName|participant|speaker"
+                    + "|sourceName|partyName|parties|idCard|idNumber|passport|openId|unionId|weChat|birth|gender|address"
+                    + "|(source|client|remote|login|last)Ip$|^ip$"
+                    + "|token(?!s|Usage|Count)|secret|passcode|password|keyEnc|accessCode|By(Id|Name|UserId)?$)",
             Pattern.CASE_INSENSITIVE);
-    private static final Pattern PARENT = Pattern.compile(".+(Id|Key|Scope)$");
+    private static final Pattern PARENT = Pattern.compile(".+(Id|Uid|Key|Scope)$");
     /** SPLIT: part of the table is accounting (some columns, or only billed rows); the rule text says which part stays. */
     private static final Set<String> ACCOUNTING = Set.of("RESTRICT_ACCOUNTING", "SPLIT_CONTENT_AND_ACCOUNTING");
+    /**
+     * REVOKE_PERSONAL_ACCESS: end only the closing person's own link, invitation, membership or appointment; others keep theirs.
+     * SPLIT_ORDINARY_AND_SAFETY: ordinary feedback loses its personal data at closure, system review cases keep their own retention.
+     */
     private static final Set<String> ACTIONS = Set.of("DELETE_PERSONAL", "REVIEW_CONTENT", "EXISTING_RETENTION",
-            "EXECUTION_RECORD", "RESTRICT_ACCOUNTING", "SPLIT_CONTENT_AND_ACCOUNTING");
+            "EXECUTION_RECORD", "RESTRICT_ACCOUNTING", "SPLIT_CONTENT_AND_ACCOUNTING",
+            "REVOKE_PERSONAL_ACCESS", "SPLIT_ORDINARY_AND_SAFETY");
     private final List<Policy> policies;
 
     public DeletionPolicyRegistry(List<Policy> policies) {
@@ -39,8 +53,15 @@ public final class DeletionPolicyRegistry {
                     || (blank(policy.reviewDate()) && (ACCOUNTING.contains(policy.personalAction())
                             || ACCOUNTING.contains(policy.sharedAction()))))
                 throw new IllegalStateException("Invalid deletion inventory entry");
+            if (!blank(policy.reviewDate())) requireDate(policy);
         }
         this.policies = List.copyOf(policies);
+    }
+    private static void requireDate(Policy policy) {
+        try { LocalDate.parse(policy.reviewDate()); }
+        catch (DateTimeParseException e) {
+            throw new IllegalStateException("Invalid review date: " + policy.table() + " " + policy.reviewDate(), e);
+        }
     }
     private static boolean blank(String value) { return value == null || value.isBlank(); }
     public List<Policy> policies() { return policies; }

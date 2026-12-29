@@ -3,7 +3,10 @@
 package com.checkba.service.account;
 
 import com.checkba.model.entity.AccountDeletionJob;
+import com.checkba.model.entity.User;
+import org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy;
 import org.hibernate.cfg.Configuration;
+import org.hibernate.exception.ConstraintViolationException;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -17,69 +20,87 @@ class AccountDeletionRegistrationTest {
     private static final String CHECKPOINT = "{\"projectIds\":[" + "101,".repeat(400) + "102]}";
     @TempDir Path directory;
 
-    private SessionFactory database(String url, String user, String password, String ddl) {
-        return new Configuration().addAnnotatedClass(AccountDeletionJob.class)
-                .setProperty("hibernate.connection.url", url)
+    /** Same column naming and schema mode as a deployed instance. */
+    private SessionFactory database(String url, String user, String password, String ddl, boolean withRegistration) throws Exception {
+        var configuration = new Configuration();
+        for (Class<?> type : DeletionPolicyRegistryTest.entities())
+            if (withRegistration || type != AccountDeletionJob.class) configuration.addAnnotatedClass(type);
+        configuration.setPhysicalNamingStrategy(new CamelCaseToUnderscoresNamingStrategy());
+        return configuration.setProperty("hibernate.connection.url", url)
                 .setProperty("hibernate.connection.username", user)
                 .setProperty("hibernate.connection.password", password)
                 .setProperty("hibernate.hbm2ddl.auto", ddl).buildSessionFactory();
     }
 
-    private AccountDeletionJob job(String id, String site) {
+    private AccountDeletionJob job(String id, String site, Long userId) {
         var job = new AccountDeletionJob();
         job.setId(id); job.setSiteId(site); job.setInstanceId("synthetic-instance"); job.setEventId("synthetic-event");
-        job.setUserId(101L); job.setExternalAccountId("synthetic-account");
+        job.setUserId(userId); job.setExternalAccountId("synthetic-account");
         job.setRequestedAt(Instant.parse("2026-12-29T00:00:00Z")); job.setPolicyVersion("2026-12-29");
         return job;
     }
 
-    private void write(SessionFactory factory) {
+    private void persist(SessionFactory factory, Object... rows) {
         try (var session = factory.openSession()) {
             var tx = session.beginTransaction();
-            var first = job("one", "site-a"); first.setCheckpointJson(CHECKPOINT);
-            session.persist(first);
-            session.persist(job("two", "site-b")); // same account/event on another site must remain distinct
-            tx.commit();
+            try { for (Object row : rows) { session.persist(row); } tx.commit(); }
+            catch (RuntimeException e) {
+                if (tx.isActive()) { tx.rollback(); }
+                throw e;
+            }
         }
+    }
+
+    private void write(SessionFactory factory) {
+        var first = job("one", "site-a", 101L); first.setCheckpointJson(CHECKPOINT);
+        persist(factory, first,
+                job("two", "site-b", 101L),    // same account and event on another site must remain distinct
+                job("three", "site-a", 202L)); // one website account can be bound to several local accounts
     }
 
     private void verify(SessionFactory factory) {
         try (var session = factory.openSession()) {
-            assertEquals(2L, session.createQuery("select count(j) from AccountDeletionJob j", Long.class).getSingleResult());
+            assertEquals("synthetic-old-row", session.createQuery("select u.username from User u", String.class).getSingleResult());
+            assertEquals(3L, session.createQuery("select count(j) from AccountDeletionJob j", Long.class).getSingleResult());
             assertEquals("REGISTERED", session.find(AccountDeletionJob.class, "one").getStatus());
             assertNull(session.find(AccountDeletionJob.class, "one").getIdentityRemovalDueAt());
-            assertEquals(CHECKPOINT, session.find(AccountDeletionJob.class, "one").getCheckpointJson());
+            assertEquals(CHECKPOINT, session.createNativeQuery(
+                    "select checkpoint_json from account_deletion_job where user_id = 101 and site_id = 'site-a'", String.class).getSingleResult());
         }
-        // Duplicate delivery cannot create another registration for the same site/instance/event.
-        assertThrows(RuntimeException.class, () -> {
-            try (var session = factory.openSession()) {
-                var tx = session.beginTransaction();
-                try { session.persist(job("duplicate", "site-a")); tx.commit(); }
-                catch (RuntimeException e) {
-                    if (tx.isActive()) { tx.rollback(); }
-                    throw e;
-                }
-            }
-        });
+        // Duplicate delivery cannot create another registration for the same site, instance, event and local account.
+        assertThrows(ConstraintViolationException.class, () -> persist(factory, job("duplicate", "site-a", 101L)));
+        // NULLs never collide in a unique constraint, so a row without a local account would escape the check above.
+        assertThrows(RuntimeException.class, () -> persist(factory, job("nobody", "site-a", null)));
         try (var session = factory.openSession()) {
-            assertEquals(2L, session.createQuery("select count(j) from AccountDeletionJob j", Long.class).getSingleResult());
+            assertEquals(3L, session.createQuery("select count(j) from AccountDeletionJob j", Long.class).getSingleResult());
         }
     }
 
-    @Test void registrationSurvivesH2FileReopenAndSchemaUpdate() {
-        String url = "jdbc:h2:file:" + directory.resolve("deletion-registration") + ";DB_CLOSE_ON_EXIT=FALSE";
-        try (var factory = database(url, "sa", "", "update")) { write(factory); }
-        try (var factory = database(url, "sa", "", "update")) { verify(factory); }
+    /** An existing database without the table, the first start with it, then a second start. */
+    private void upgradeAndRestart(String url, String user, String password) throws Exception {
+        try (var old = database(url, user, password, "create", false)) {
+            var row = new User();
+            row.setUsername("synthetic-old-row"); row.setDisplayName("synthetic"); row.setPassword("synthetic");
+            persist(old, row);
+        }
+        try (var factory = database(url, user, password, "update", true)) { write(factory); }
+        try (var factory = database(url, user, password, "update", true)) { verify(factory); }
     }
 
-    @Test void registrationOnRealPostgres14() {
+    /** The URL options of application-desktop.yml. */
+    @Test void registrationSurvivesH2UpgradeAndRestart() throws Exception {
+        upgradeAndRestart("jdbc:h2:file:" + directory.resolve("deletion-registration") + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;"
+                + "DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;AUTO_SERVER=FALSE;OPTIMIZE_REUSE_RESULTS=FALSE;WRITE_DELAY=100", "sa", "");
+    }
+
+    @Test void registrationSurvivesPostgres14UpgradeAndRestart() throws Exception {
         assumeTrue("true".equals(System.getenv("DELETION_TEST_POSTGRES")), "Dedicated synthetic PG14 CI service only");
         String url = "jdbc:postgresql://127.0.0.1:5432/deletion_registry_test";
-        try (var factory = database(url, "awd_fixture", "synthetic-only", "create-drop")) {
-            try (var session = factory.openSession()) {
-                assertTrue(session.createNativeQuery("show server_version", String.class).getSingleResult().startsWith("14."));
-            }
-            write(factory); verify(factory);
+        try (var connection = java.sql.DriverManager.getConnection(url, "awd_fixture", "synthetic-only");
+             var version = connection.createStatement().executeQuery("show server_version")) {
+            assertTrue(version.next());
+            assertTrue(version.getString(1).startsWith("14."));
         }
+        upgradeAndRestart(url, "awd_fixture", "synthetic-only");
     }
 }
