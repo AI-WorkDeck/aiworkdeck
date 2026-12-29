@@ -31,6 +31,7 @@ const browser = await puppeteer.launch({
 })
 
 async function openWorkbench({ scenario, platform }) {
+  const full = scenario === 'busy' || scenario === 'client', role = scenario === 'client' ? 'CLIENT' : 'USER'
   const page = await (await browser.createBrowserContext()).newPage()
   page.on('pageerror', error => errors.push(`${scenario}-${platform}: ${error.message}`))
   await page.setRequestInterception(true)
@@ -46,31 +47,31 @@ async function openWorkbench({ scenario, platform }) {
     let body = []
     if (url.pathname === '/api/projects/42') body = project
     else if (url.pathname === '/api/projects/my') body = [project]
-    else if (url.pathname === '/api/auth/me') body = { id: 7, username: 'synthetic', role: 'USER' }
+    else if (url.pathname === '/api/auth/me') body = { id: 7, username: 'synthetic', role }
     else if (url.pathname === '/api/plugins/market/list') body = { plugins: [], accountConnected: false }
     else if (url.pathname === '/api/plugins/bundled') body = { plugins: [] }
     else if (url.pathname.includes('/license/status')) body = { mode: 'none', accountConnected: false }
     else if (url.pathname === '/api/account/status') body = { connected: false }
-    else if (/\/cloud\/projects\/\d+\/(status|check)$/.test(url.pathname)) body = { code: 200, data: { linked: scenario !== 'scratch', offline: scenario === 'busy' } }
+    else if (/\/cloud\/projects\/\d+\/(status|check)$/.test(url.pathname)) body = { code: 200, data: { linked: scenario !== 'scratch', offline: full } }
     else if (url.pathname.includes('/version/status')) body = { enabled: false }
     else if (url.pathname.includes('/profile') || url.pathname.includes('/admin/config')) body = {}
     else if (url.pathname.includes('/telemetry/settings')) body = { enabled: false }
     return req.respond({ status: 200, headers, contentType: 'application/json', body: JSON.stringify(body) })
   })
-  await page.evaluateOnNewDocument(() => {
+  await page.evaluateOnNewDocument(role => {
     if (window !== window.top) return // sandboxed preview frames have no storage
-    localStorage.setItem('checkba_user', JSON.stringify({ type: 'object', data: { id: 7, username: 'synthetic', role: 'USER' } }))
+    localStorage.setItem('checkba_user', JSON.stringify({ type: 'object', data: { id: 7, username: 'synthetic', role } }))
     localStorage.setItem('app_language', 'zh-CN')
     localStorage.setItem('awd_app_language', 'zh-CN')
     localStorage.setItem('awd_theme', 'light')
     localStorage.setItem('awd_work_log_recording', JSON.stringify({ type: 'boolean', data: true }))
-  })
+  }, role)
   await page.setViewport({ width: 1920, height: 700 })
   await page.goto(base + '/#/pages/project-overview/project-overview?id=42', { waitUntil: 'networkidle2', timeout: 90000 })
-  await page.waitForSelector('.project-name-edit', { visible: true, timeout: 60000 })
+  await page.waitForSelector('.project-header .project-name', { visible: true, timeout: 60000 })
   // Final layout only: transitions are not what is measured here
   await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important;animation:none!important}' })
-  await page.evaluate((scenario, platform) => {
+  await page.evaluate((scenario, platform, full) => {
     if (platform !== 'web') document.documentElement.classList.add('is-desktop', 'is-' + platform)
     let node = document.querySelector('.page-project-overview').__vueParentComponent
     while (!node.proxy.openBrowserTab) node = node.parent
@@ -78,7 +79,7 @@ async function openWorkbench({ scenario, platform }) {
     window.__root = root
     root.openBrowserTab() // a real non-welcome tab: the chat view gets its extra canvas button
     if (scenario === 'scratch') uni.$emit('awd:account-changed', { connected: false })
-    if (scenario === 'busy') {
+    if (full) {
       uni.$emit('awd:account-changed', { connected: false, authExpired: true })
       const find = node => {
         if (!node) return null
@@ -90,9 +91,9 @@ async function openWorkbench({ scenario, platform }) {
       updater.desktop = true
       updater.update = { phase: 'ready', available: { version: '9.9.9' } }
     }
-  }, scenario, platform)
+  }, scenario, platform, full)
   await page.waitForFunction(() => window.__root.chatHasCanvasTabs)
-  if (scenario !== 'scratch') await page.waitForSelector('.project-header .collab-chip', { timeout: 20000 })
+  if (['team', 'busy'].includes(scenario)) await page.waitForSelector('.project-header .collab-chip', { timeout: 20000 })
   return page
 }
 
@@ -113,7 +114,7 @@ const measure = (page, platform) => page.evaluate(platform => {
   const header = document.querySelector('.project-header')
   const seen = el => el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().width > 0
   const label = el => (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.className).trim()
-  const controls = [...header.querySelectorAll('.project-name, .project-switcher, .scratch-promote-btn, .collab-chip, .mode-switch-item, .update-trigger, .awd-lang-trigger, .top-bar-btn, .account-entry-btn')].filter(seen)
+  const controls = [...header.querySelectorAll('.project-name, .project-switcher, .scratch-promote-btn, .collab-chip, .mode-switch-item, .update-trigger, .awd-lang-trigger, .top-bar-btn, .icon-btn, .signed-out-settings, .account-entry-btn')].filter(seen)
   const problems = [], w = innerWidth
   const boxes = controls.map(el => ({ el, r: el.getBoundingClientRect(), name: label(el) }))
   for (const { el, r, name } of boxes) {
@@ -150,14 +151,14 @@ const measure = (page, platform) => page.evaluate(platform => {
     if (Math.min(c.right, meta.right) - Math.max(c.left, meta.left) > 0.5) problems.push(`team status covers the case facts by ${(Math.min(c.right, meta.right) - Math.max(c.left, meta.left)).toFixed(1)}px`)
     if (l.left < meta.left - 0.5 || l.right > meta.right + 0.5) problems.push('the case lead label is cut')
   }
-  const nameEl = header.querySelector('.project-name'), nameBox = nameEl.getBoundingClientRect()
+  const nameEl = header.querySelector('.project-name'), capsule = header.querySelector('.mode-switch-capsule'), nameBox = nameEl.getBoundingClientRect()
   if (nameBox.width < 120) problems.push(`project name has ${nameBox.width.toFixed(0)}px`)
   const at = el => { const r = el.getBoundingClientRect(); return { x: r.x, w: r.width, cx: r.x + r.width / 2, cy: r.y + r.height / 2 } }
   return {
     problems, name: nameBox.width,
-    switch: [header.querySelector('.mode-switch-capsule'), ...header.querySelectorAll('.mode-switch-item')].map(at),
+    switch: [...(capsule ? [capsule] : []), ...header.querySelectorAll('.mode-switch-item')].map(at),
     visible: controls.map(label),
-    all: [...header.querySelectorAll('.scratch-promote-btn, .awd-lang-trigger, .top-bar-btn:not(.header-more-btn), .account-entry-btn')].map(label),
+    all: [...header.querySelectorAll('.scratch-promote-btn, .awd-lang-trigger, .top-bar-btn:not(.header-more-btn), .icon-btn, .signed-out-settings, .account-entry-btn')].map(label),
   }
 }, platform)
 
@@ -214,7 +215,11 @@ async function runJob(job) {
         await settle(page)
         if ((await inChat(page)) !== wantChat) fail('the second press changed the view')
         const now = await measure(page, job.platform)
-        if (wantChat) { chat = now; now.problems.forEach(p => fail(`chat: ${p}`)); await shot('chat') }
+        if (wantChat) {
+          chat = now; now.problems.forEach(p => fail(`chat: ${p}`)); await shot('chat')
+          const items = (await moreMenu(page)).items
+          for (const name of now.all) if (!now.visible.includes(name) && !items.some(item => name.startsWith(item))) fail(`chat: "${name}" is neither in the bar nor in ⋯`)
+        }
         const moved = Math.max(...now.switch.map((s, i) => Math.max(Math.abs(s.x - ide.switch[i].x), Math.abs(s.w - ide.switch[i].w))))
         if (moved > 0.5) fail(`the switch moves ${moved.toFixed(1)}px after pressing ${wantChat ? 'Chat' : 'Workbench'}`)
       }
@@ -256,14 +261,47 @@ async function runMenuActions(lang) {
   await page.close()
 }
 
+// A client has no switch and no ⋯: whatever the width, everything stays in the bar. Sign-in expired + update ready = fullest
+async function runClientView(platform) {
+  const page = await openWorkbench({ scenario: 'client', platform })
+  assert.equal(await page.$('.project-header .mode-switch-capsule'), null, 'this must be the client view')
+  for (const width of WIDTHS) {
+    await page.setViewport({ width, height: 700 })
+    for (const lang of LANGS) {
+      await setLanguage(page, lang)
+      const now = await measure(page, platform)
+      now.problems.forEach(p => failures.push(`client-${platform}-${lang}-${width}: ${p}`))
+      for (const name of now.all) if (!now.visible.includes(name)) failures.push(`client-${platform}-${lang}-${width}: "${name}" is gone`)
+      clientCases++
+    }
+  }
+  await page.browserContext().close()
+}
+
+// The window narrows while the keyboard is on a button that then moves into ⋯
+async function runFocusFollows() {
+  const page = await openWorkbench({ scenario: 'scratch', platform: 'win' })
+  await setLanguage(page, 'de-DE')
+  await page.setViewport({ width: 1920, height: 700 })
+  await settle(page)
+  await page.focus('.project-header .awd-lang-trigger')
+  await page.setViewport({ width: 760, height: 700 })
+  await settle(page)
+  const got = await page.evaluate(() => ({ folded: !document.querySelector('.awd-lang-trigger').checkVisibility(), onMore: document.activeElement.matches('.header-more-btn') }))
+  if (!got.folded) failures.push('focus: the language button is expected to fold here')
+  if (!got.onMore) failures.push('focus: lost when the focused button moved into ⋯')
+  await page.browserContext().close()
+}
+
+let clientCases = 0
 try {
-  const queue = [...jobs.map(job => () => runJob(job)), ...LANGS.filter(l => SHOT_LANGS.includes(l)).map(lang => () => runMenuActions(lang))]
+  const queue = [...jobs.map(job => () => runJob(job)), ...PLATFORMS.map(platform => () => runClientView(platform)), runFocusFollows, ...LANGS.filter(l => SHOT_LANGS.includes(l)).map(lang => () => runMenuActions(lang))]
   await Promise.all(Array.from({ length: Number(process.env.TOPBAR_WORKERS || 9) }, async () => { for (let next; (next = queue.shift());) await next() }))
 } finally { await browser.close() }
 if (out) await writeFile(`${out}/report.json`, JSON.stringify({ results, failures, errors }, null, 1))
 const kinds = {}
 for (const f of failures) { const k = f.replace(/^[^:]*: /, '').replace(/"[^"]*"/g, '"…"').replace(/[\d.]+/g, 'N'); kinds[k] = (kinds[k] || 0) + 1 }
-console.log(JSON.stringify({ cases: results.length, failures: failures.length, kinds, errors: errors.slice(0, 5) }, null, 1))
+console.log(JSON.stringify({ cases: results.length, clientCases, failures: failures.length, kinds, errors: errors.slice(0, 5) }, null, 1))
 if (failures.length) console.log(failures.slice(0, 40).join('\n'))
 assert.deepEqual(errors, [], 'the workbench must render without page errors')
 assert.equal(failures.length, 0, 'the top bar must hold still and nothing in it may be cut or covered')

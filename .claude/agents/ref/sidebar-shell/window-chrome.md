@@ -17,7 +17,7 @@ Windows 顶栏（dev-board#1370）由 `App.vue` 平台样式分成菜单行与�
 顶栏对齐（dev-board#1567）：普通与 compact 模式共用 40px 内容高度，避免窗口缩窄时相对 macOS 交通灯下移；项目名保留 block 单行省略，以控件高度减边框作为行高，箭头与状态内容显式居中。768px 以下中央模式组进入正常横向布局，不再把固定高度标题栏改成纵向堆叠。`tests/project-home/titlebar-alignment-ui.mjs` 用合成 API 在真实 H5 上检查中英、四种宽度及三种平台 CSS；平台 CSS 模拟不等于 Windows 原生验收。
 
 **顶栏切换不位移、放不下就收进「⋯」（dev-board#3030）**：`.header-left` 与 `.header-right` 都是 `flex: 1 1 0` 且能缩到比内容窄，两段永远等宽，「对话 | 工作台」的位置只由窗口宽度和语言决定；给任何一段加 `flex-shrink: 0` 或按内容撑开，切换模式时开关就会横跳（Windows 实测 28–52px）。选中项是粗体，`.mode-switch-label::after` 按粗体预留宽度。
-放不下的内容由 `pages/project-overview/headerFold.js` 实测后逐步收起（ResizeObserver + MutationObserver，不看窗口断点，因为 20 种语言的字长差很多），已收的步骤写在 `.project-header` 的 `data-fold`，`project-overview.scss` 按它隐藏。**顶栏新增按钮要同时做三件事**：在 `START_STEPS` / `END_STEPS` 排好次序、在 scss 的 `data-fold` 表里加一行、在 `headerMoreItems` 里加对应菜单项；只缩短文字的步骤（语言名、协作状态文字等）不进菜单，全文留在 title / aria-label。协作标签剩不到 60px 文字时只留圆点。
+放不下的内容由 `pages/project-overview/headerFold.js` 实测后逐步收起（ResizeObserver + MutationObserver，不看窗口断点，因为 20 种语言的字长差很多），已收的步骤写在 `.project-header` 的 `data-fold`，`project-overview.scss` 按它隐藏。**顶栏新增按钮要同时做三件事**：在 `START_STEPS` / `END_STEPS` 排好次序、在 scss 的 `data-fold` 表里加一行、在 `headerMoreItems` 里加对应菜单项；只缩短文字的步骤（语言名、协作状态文字等）不进菜单，全文留在 title / aria-label。协作标签剩不到 60px 文字时只留圆点。进菜单的步骤写 `menu: true`：客户视角没有「⋯」，这些步骤在那里一律跳过，否则「设置」「语言」会无处可找。收起的按钮若正有焦点，焦点移到「⋯」。
 回归：`tests/project-home/topbar-switch-steady-ui.mjs`（真实浏览器，20 种语言 × 6 档宽度 × 三种平台样式，量位移、遮挡、切字、菜单可达；先起本地 H5，用 `TOPBAR_BASE` 指过去）与 `narrow-topbar-rail.test.mjs`。
 
 ## 窗口外壳与菜单栏（2026-08-16）

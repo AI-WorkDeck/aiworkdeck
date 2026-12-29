@@ -9,22 +9,23 @@
 import { themeMenuKeyAction } from './themeMenuKeys.js'
 
 // In give-way order. `sel`: what the step hides (a step with nothing to hide is skipped).
+// `menu`: its function moves into 「⋯」, so it is skipped where there is no 「⋯」 (client view).
 const START_STEPS = [
-  { key: 'copy', sel: '.scratch-copy-btn' },
-  { key: 'promote', sel: '.scratch-promote-btn' },
+  { key: 'copy', sel: '.scratch-copy-btn', menu: true },
+  { key: 'promote', sel: '.scratch-promote-btn', menu: true },
   { key: 'collab-text', sel: '.collab-chip-text' },
 ]
 const END_STEPS = [
   { key: 'lang-name', sel: '.header-lang-picker .awd-lang-current' },
   { key: 'update-label', sel: '.update-label' },
-  { key: 'tools', sel: '.header-tools-optional' },
-  { key: 'settings', sel: '.signed-out-settings' },
+  { key: 'tools', sel: '.header-tools-optional', menu: true },
+  { key: 'settings', sel: '.signed-out-settings', menu: true },
   { key: 'expired-label', sel: '.header-login-btn.is-expired .account-entry-label' },
-  { key: 'split', sel: '.split-btn' },
-  { key: 'bottom', sel: '.bottom-panel-btn' },
-  { key: 'lang', sel: '.header-lang-picker .awd-lang-trigger' },
-  { key: 'theme', sel: '.theme-btn' },
-  { key: 'panels', sel: '.side-panel-btn' },
+  { key: 'split', sel: '.split-btn', menu: true },
+  { key: 'bottom', sel: '.bottom-panel-btn', menu: true },
+  { key: 'lang', sel: '.header-lang-picker .awd-lang-trigger', menu: true },
+  { key: 'theme', sel: '.theme-btn', menu: true },
+  { key: 'panels', sel: '.side-panel-btn', menu: true },
   { key: 'login-label', sel: '.header-login-btn .account-entry-label' },
 ]
 const NAME_MIN = 160 // px the case name keeps before the buttons beside it give way (less if the name is shorter)
@@ -85,12 +86,13 @@ export const headerFoldMethods = {
     if (!shown(header)) return // another page is on top: sizes are 0
     const start = header.querySelector('.header-left')
     const end = header.querySelector('.header-right')
+    const hasMenu = !!header.querySelector('.header-more-btn')
     const folded = []
     const write = () => { header.dataset.fold = folded.join(' ') }
     const fold = (steps, fits) => {
-      for (const { key, sel } of steps) {
+      for (const { key, sel, menu } of steps) {
         if (fits()) return
-        if (!shown(header.querySelector(sel))) continue
+        if ((menu && !hasMenu) || !shown(header.querySelector(sel))) continue
         folded.push(key)
         write()
       }
@@ -115,6 +117,8 @@ export const headerFoldMethods = {
       this.headerFolded = folded
       if (!this.headerMoreItems.length) this.headerMoreOpen = false
     }
+    // The button the keyboard was on has just moved into 「⋯」
+    if (header.contains(document.activeElement) && !shown(document.activeElement)) this.focusHeaderMore()
   },
 
   // The case name is readable, and nothing in its row sticks out of the start side
