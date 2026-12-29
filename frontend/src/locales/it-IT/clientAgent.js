@@ -36,6 +36,14 @@ export default {
   noBalanceOther: 'Il saldo dell’account di {name}, che ha pubblicato l’assistente, è insufficiente, quindi le domande dei clienti ora vanno all’avvocato. Dopo la ricarica, le risposte riprendono dalla domanda successiva.',
   noBalanceNoTopUp: "Il saldo dell’account di chi pubblica è insufficiente, quindi le domande dei clienti ora arrivano a te. Contatta il gestore di questo servizio.",
   noBalanceOtherNoTopUp: "Il saldo dell’account di {name}, che ha pubblicato l’assistente, è insufficiente, quindi le domande dei clienti ora vanno all’avvocato. Contatta il gestore di questo servizio.",
+  updates: {
+    count: 'Note modificate dopo la pubblicazione: {count}. I clienti vedono ancora la versione pubblicata il {time}.',
+    blocked: 'Note pubblicate che ora non vengono mostrate all’IA: {count}. I clienti potrebbero vedere ancora quel contenuto precedente. Dopo l’aggiornamento l’assistente non userà più queste note; puoi anche metterlo prima in pausa.',
+    unknown: "Impossibile sapere se le note sono cambiate. Aggiorna una volta da questo computer con la knowledge base attuale: da allora le modifiche verranno confrontate.",
+    unreadable: "Note che al momento non si possono leggere: {count}. Non si sa se siano cambiate; verranno confrontate di nuovo automaticamente quando saranno leggibili.",
+    failed: "Questa volta non è stato possibile verificare se le note sono cambiate. Nuovo tentativo automatico a breve.",
+    failedKept: "Questa volta non è stato possibile verificare se le note sono cambiate. Sopra è riportato il risultato precedente. Nuovo tentativo automatico a breve.",
+  },
   limit: {
     title: 'Limite IA mensile per cliente',
     label: 'Per cliente, al massimo circa',

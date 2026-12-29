@@ -521,7 +521,7 @@ $color-accent: var(--awd-mint); // Mint Green
 .theme-menu {
   position: absolute;
   top: calc(100% + 8px);
-  right: 0;
+  inset-inline-end: 0;
   min-width: 196px;
   background: var(--awd-surface);
   border: 1px solid var(--awd-border);
@@ -3204,10 +3204,7 @@ $color-accent: var(--awd-mint); // Mint Green
 
   .mode-switch-capsule .mode-switch-item { padding: 0 6px; }
 
-  .header-right {
-    flex-shrink: 0;
-    gap: 8px;
-  }
+  .header-right { gap: 8px; }
 }
 
 /* 工具菜单样式 */
@@ -5290,8 +5287,20 @@ $color-accent: var(--awd-mint); // Mint Green
 }
 
 .mode-switch-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   font-size: var(--awd-panel-fs-meta);
   line-height: 1;
+
+  /* 选中的一项是粗体：两项都按粗体的宽度占位，切换时宽度不变（dev-board#3030） */
+  &::after {
+    content: attr(data-label);
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 600;
+  }
 }
 
 .mode-switch-item.active .mode-switch-label {
@@ -5299,13 +5308,9 @@ $color-accent: var(--awd-mint); // Mint Green
 }
 
 .scratch-promote-btn {
-  /* 窄窗时可以缩、省略（全文在 title 里）：不缩的话两枚按钮溢出 .header-left，
-     盖住中段的「对话 | 工作台」开关，点上去落在按钮上（Windows 760px 实测）。 */
+  /* 不缩、不省略：放不下时整枚收进「⋯」（headerFold.js） */
   display: block;
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: 0 0 auto;
   box-sizing: border-box;
   height: 22px;
   line-height: 20px;
@@ -5467,9 +5472,9 @@ $color-accent: var(--awd-mint); // Mint Green
 }
 .explorer-ocr-progress-cancel:disabled { opacity: .6; cursor: default; }
 
-/* 顶栏三段式（Q28 / X-S10）：左（项目名，先缩、省略到 120px）—中（对话/工作台，不缩、不再绝对定位）—右（工具）。
-   原来中间的开关是绝对居中压在顶栏上的，窄窗时 800px 下「工作台」压在语言选择上（firstday-1125 截图 25）。
-   左右各 flex: 1 1 0 让开关在放得下时仍居中；右侧内容放不下时左侧让出，三者永不重叠。
+/* 顶栏三段式（Q28 / X-S10，dev-board#3030）：左（项目名）—中（对话/工作台）—右（工具）。
+   左右两段永远等宽（flex: 1 1 0 且都能缩到比内容窄），所以中段的位置只由窗口宽度和语言决定，切换模式时不动。
+   放不下的内容由 headerFold.js 实测后按序收进「⋯」，不靠挤压、省略或让另一段让位；段内各项因此一律不缩。
    Windows 布局同样显示中段（菜单独占第一行，三段在第二行，App.vue html.is-win）。 */
 .project-header .header-left {
   flex: 1 1 0;
@@ -5477,7 +5482,6 @@ $color-accent: var(--awd-mint); // Mint Green
   max-width: none;
 }
 .project-header .header-center {
-  /* 放不下时（如阿拉伯语 + 临时项目 + 760px 最小窗宽）左段内容会溢出到中段；开关叠在上面，始终点得到。 */
   position: relative;
   z-index: 1;
   inset: auto; /* 撤掉基础规则里绝对居中用的 top/left: 50% */
@@ -5485,23 +5489,61 @@ $color-accent: var(--awd-mint); // Mint Green
   flex: 0 0 auto;
   margin: 0 12px;
 }
+@media (max-width: 768px) { .project-header .header-center { margin: 0; } } /* 最窄时留给项目名 */
 .project-header .header-right {
   flex: 1 1 0;
+  min-width: 0;
   justify-content: flex-end;
 }
+.project-header .header-right > :deep(*),
+.project-header .header-tools > :deep(*) { flex-shrink: 0; }
+.project-header .header-tools { position: relative; } /* 从「⋯」打开的语言、外观下拉以它为锚 */
 .header-more-btn { display: none; position: relative; }
 .header-more-dots { font-size: var(--awd-font-size-title); line-height: 1; }
 .header-tools-optional { display: flex; align-items: center; gap: 4px; }
-/* 窄于 1000px：语言选择只留地球图标（语言名在 tooltip 里，菜单不变） */
-@media (max-width: 999px) {
-  .header-lang-picker :deep(.awd-lang-current),
-  .header-lang-picker :deep(.awd-lang-caret) { display: none; }
+
+/* data-fold 里列着收起了哪几步，次序与判据在 headerFold.js */
+.project-header[data-fold~='copy'] .scratch-copy-btn,
+.project-header[data-fold~='promote'] .scratch-promote-btn,
+.project-header[data-fold~='collab-text'] .collab-chip-text,
+.project-header[data-fold~='lang-name'] .header-lang-picker :deep(.awd-lang-current),
+.project-header[data-fold~='lang-name'] .header-lang-picker :deep(.awd-lang-caret),
+.project-header[data-fold~='update-label'] :deep(.update-label),
+.project-header[data-fold~='tools'] .header-tools-optional,
+.project-header[data-fold~='settings'] :deep(.signed-out-settings),
+.project-header[data-fold~='expired-label'] :deep(.header-login-btn .account-entry-label),
+.project-header[data-fold~='split'] .split-btn,
+.project-header[data-fold~='split'] .top-bar-divider,
+.project-header[data-fold~='bottom'] .bottom-panel-btn,
+.project-header[data-fold~='lang'] .header-lang-picker:not(.is-open),
+.project-header[data-fold~='theme'] .theme-btn:not(.active),
+.project-header[data-fold~='panels'] .side-panel-btn,
+.project-header[data-fold~='login-label'] :deep(.header-login-btn .account-entry-label) { display: none; }
+.project-header:is([data-fold~='copy'], [data-fold~='tools'], [data-fold~='settings']) .header-more-btn { display: flex; }
+/* 协作状态只剩圆点：状态文字在 title / aria-label 里 */
+.project-header[data-fold~='collab-text'] .collab-chip {
+  flex: 0 0 auto;
+  min-width: 22px; /* fitHeaderChip 按它算这一行的底线；写 0 圆点会盖住旁边「负责人」的头一个字 */
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  justify-content: center;
 }
-/* 窄于 880px：截图 / 新网页 / 工作记录收进「⋯」 */
-@media (max-width: 879px) {
-  .header-tools-optional { display: none; }
-  .header-more-btn { display: flex; }
+/* 按钮已收起、下拉从「⋯」打开：只剩下拉，靠工具区末端展开 */
+.project-header[data-fold~='lang'] .header-lang-picker.is-open,
+.project-header[data-fold~='theme'] .theme-btn.active {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  height: auto;
+  border: 0;
+  background: none;
 }
+.project-header[data-fold~='lang'] .header-lang-picker.is-open :deep(.awd-lang-trigger),
+.project-header[data-fold~='theme'] .theme-btn.active > .tool-icon-svg { display: none; }
 /* rail「更多」（Q28 / X-S10） */
 .rail-more-dots { font-size: var(--awd-font-size-title); line-height: 20px; }
 .rail-more-menu {
