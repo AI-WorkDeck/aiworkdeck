@@ -61,6 +61,21 @@ public interface MobileTransferRequestRepository extends JpaRepository<MobileTra
             + " where t.id = :id and t.status = 'PENDING'")
     int failIfPending(@Param("id") Long id, @Param("now") LocalDateTime now);
 
+    /**
+     * 存不进、又没能当场结束的拉取：把拒绝原因记在 payloadJson 上（拉取行别处不用这一列）。
+     * 不拿账户锁，只改仍是 STAGED 的；已经存成或已经结束的不动。
+     */
+    @org.springframework.transaction.annotation.Transactional
+    @Modifying
+    @Query("update MobileTransferRequest t set t.payloadJson = :reason, t.updatedAt = :now"
+            + " where t.id = :id and t.kind = 'PULL' and t.status = 'STAGED'")
+    int markSaveRefused(@Param("id") Long id, @Param("reason") String reason, @Param("now") LocalDateTime now);
+
+    /** 带着上面那个记号、还没结束的拉取。 */
+    @Query("select t from MobileTransferRequest t"
+            + " where t.kind = 'PULL' and t.status = 'STAGED' and t.payloadJson is not null")
+    List<MobileTransferRequest> findRefusedButOpen();
+
     /** 退款成功后只记这一列；已经记过的不改。 */
     @org.springframework.transaction.annotation.Transactional
     @Modifying

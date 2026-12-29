@@ -158,7 +158,7 @@ test('createPull：撞既有 requestId 时服务端幂等回既有行，客户�
 })
 
 test('拉取要存进云项目：报价和建请求都带上目标项目，投送的报价不带', async () => {
-  const f = stubFetch(() => jsonReply({ code: 0, id: 'xfer-1', credits: 2 }))
+  const f = stubFetch(() => jsonReply({ code: 0, id: 'xfer-1', credits: 2, currency: 'CNY' }))
   try {
     const cfg = { serverUrl: 'https://addin.example.com', token: 't' }
     await fetchQuote(cfg, 1024, 7)
@@ -312,14 +312,18 @@ test('传输面板：换了文件之后，上一个文件晚到的价格或错�
     const names = ['SelectedFile', 'Quote', 'QuoteLoading', 'QuoteError'].map((n) => side.toLowerCase() + n)
     const refs = names.map((_, i) => ({ value: i === 0 ? { size: 1 } : null }))
     const calls = []
-    const load = new Function('fetchQuote', 'props', 'errorText', 't', ...names,
-      `return ${panel.slice(start, panel.indexOf('\n}', start) + 2)}`)(() => new Promise((resolve, reject) => calls.push({ resolve, reject })), {}, (e) => e.message, t, ...refs)
+    const target = { value: null }
+    let asked = 0
+    const load = new Function('fetchQuote', 'props', 'errorText', 't', 'resolvePullTarget', 'pullTargetProjectId', ...names,
+      `return ${panel.slice(start, panel.indexOf('\n}', start) + 2)}`)(() => new Promise((resolve, reject) => calls.push({ resolve, reject })), {}, (e) => e.message, t, async () => ++asked, target, ...refs)
     const runs = [load()]
     for (const size of [2, 3]) { refs[0].value = { size }; runs.push(load()) }
+    await new Promise((resolve) => setImmediate(resolve)) // 拉取要先定下目标项目才报价
     calls[0].resolve({ priceText: 'old' }); calls[1].reject(new Error('old')); await runs[0]; await runs[1]
     assert.deepEqual(refs.slice(1).map((r) => r.value), [null, true, ''], side)
     calls[2].resolve({ priceText: 'new' }); await runs[2]
     assert.deepEqual(refs.slice(1).map((r) => r.value), [{ priceText: 'new' }, false, ''], side)
+    if (side === 'Pull') assert.equal(target.value, 3) // 存进去的是最后那次报价用的项目
   }
 })
 
