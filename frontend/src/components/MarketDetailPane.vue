@@ -1817,8 +1817,7 @@ export default {
 .mdp-kv {
   display: grid;
   grid-template-columns: minmax(96px, auto) minmax(0, 1fr);
-  gap: 6px 14px;
-  align-items: baseline;
+  gap: 6px 12px;
 }
 
 .mdp-kv > .mdp-kv-row {
@@ -1833,7 +1832,6 @@ export default {
 
 .mdp-kv-row {
   display: flex;
-  align-items: baseline;
   gap: 12px;
 }
 
