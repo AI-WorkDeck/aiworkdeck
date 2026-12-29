@@ -13,7 +13,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { offersLibraryRemoval, colleagueCount, libraryOption, assistantState, confirmProjectDelete, deleteProjectWithLibrary } from '../../src/utils/caseLibraryDelete.js'
+import { offersLibraryRemoval, colleagueCount, libraryOption, assistantState, confirmProjectDelete, deleteProjectWithLibrary, deleteProjectAndTell } from '../../src/utils/caseLibraryDelete.js'
 import { normalizeModalOptions } from '../../src/utils/dialogCore.js'
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src')
@@ -211,6 +211,43 @@ test('the confirm says recording transcripts go too, only when the case has reco
 })
 
 // dev-board#3020: on a server's own web pages the case is the library copy itself, so its assistant is read there.
+// A case that only has Tencent Meeting transcripts has no recordings of its own (dev-board#3032).
+test('the confirm says transcripts go too when they came from Tencent Meeting, asking the server once', async () => {
+  const ask = async (also, meetings = []) => {
+    let shown
+    let asked = 0
+    await confirmProjectDelete(7, { getStatus: async () => ({ data: { linked: false } }), getMeetings: async () => ({ meetings }), getProject: async () => ({ localRoot: '/synthetic/folder' }), getAlsoDeleted: async () => { asked++; return also() }, dialog: async (o) => { shown = o; return { confirm: true } }, t })
+    assert.equal(asked, 1)
+    return shown.content.split('\n').map((k) => k.replace('projects.delete', ''))
+  }
+  assert.deepEqual(await ask(async () => ({ data: { assessments: false, transcripts: true } })), ['ConfirmContent', 'RecordingsAlso', 'Keeps'])
+  assert.deepEqual(await ask(async () => ({ data: { assessments: true, transcripts: true } }), [{ id: 1 }]), ['ConfirmContent', 'RecordingsAlso', 'AssessmentsAlso', 'Keeps'], 'said once')
+  assert.deepEqual(await ask(async () => ({ data: { assessments: false, transcripts: false } })), ['ConfirmContent', 'Keeps'])
+  assert.deepEqual(await ask(async () => { throw new Error('offline') }), ['ConfirmContent', 'AssessmentsMaybe', 'Keeps'])
+})
+
+test('when files a plugin kept for the case could not be removed yet, the lawyer is told before moving on', async () => {
+  const run = async (answer) => {
+    const steps = []
+    const r = await deleteProjectAndTell(7, {
+      deleteProject: async (id) => { steps.push(`delete ${id}`); return answer },
+      dialog: async (o) => { steps.push(o); return { confirm: true } },
+      t,
+    })
+    return { r, steps }
+  }
+  for (const nothingLeft of [{ code: 0 }, { data: { pluginFilesLater: false } }, null]) {
+    const { r, steps } = await run(nothingLeft)
+    assert.deepEqual([r, steps], [true, ['delete 7']])
+  }
+  const left = await run({ data: { pluginFilesLater: true } })
+  assert.equal(left.r, true, 'the case itself is deleted')
+  assert.equal(left.steps.length, 2)
+  assert.equal(left.steps[1].content, 'projects.deletePluginFilesLater')
+  assert.equal(left.steps[1].showCancel, false)
+  await assert.rejects(deleteProjectAndTell(7, { deleteProject: async () => { throw new Error('refused') }, dialog: async () => assert.fail('nothing to tell'), t }), /refused/)
+})
+
 test('deleting on the server itself says the assistant goes too', async () => {
   const on = async (status, getServerAssistant) => {
     let shown
@@ -309,4 +346,10 @@ test('both delete entry points and the Clients list use the library removal', ()
   assert.match(collab, /version\.removeFromLibraryConfirm'\) \+ '\\n' \+ this\.\$t\('projects\.deleteChatsAlso'\)/)
   assert.match(collab, /assistant\.state === 'none' \? '' : [^)]*projects\.deleteAssistantAlso/)
   assert.match(read('services/api.js'), /\/api\/cloud\/projects\/\$\{projectId\}\/remove-from-library`, method: 'POST'/)
+  // Every deletion in the app goes through the wrapper that tells about files left behind (dev-board#3032).
+  assert.match(read('components/project-list/ProjectListPane.vue'), /deleteLocal: \(id\) => deleteProjectAndTell\(id, \{ deleteProject, dialog: showDialog,/)
+  const workspace = read('pages/project-overview/project-overview.vue')
+  for (const src of [read('components/project-list/ProjectListPane.vue'), workspace]) assert.match(src, /import \{[^}]*\bdeleteProjectAndTell\b[^}]*\} from '@\/utils\/caseLibraryDelete\.js'/)
+  assert.equal(workspace.match(/deleteProjectAndTell\(id, \{ deleteProject, dialog: showDialog,/g)?.length, 1)
+  assert.doesNotMatch(workspace, /(=> |await )deleteProject\(id\)/)
 })

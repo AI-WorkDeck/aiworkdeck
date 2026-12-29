@@ -709,8 +709,10 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 run.setError(text(ctx, "抽取没能开始，请重试", "The run could not start; please try again"));
                 run.setFinishedAt(LocalDateTime.now());
                 run.setUpdatedAt(LocalDateTime.now());
-                revertUnfinished(run, "model_error", null);
-                saveUnlessCaseDeleted(run);
+                whileCaseExists(run.getProjectId(), () -> {
+                    revertUnfinished(run, "model_error", null);
+                    return runs.save(run);
+                });
             } catch (Exception e) {
                 log.warn("extraction run {}: could not record the failed start: {}", ctx.run.getId(), LogSafe.why(e));
             }
@@ -1363,7 +1365,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             // 停下之后醒来的旧线程不再落库：「继续」可能已经用同一个 runId 接手了这些格子
             if (ctx.cancelled) return;
             fw.row.setStatus(t.failed() ? ExtractionFile.FAILED : ExtractionFile.RUNNING);
-            setCellStatus(ctx, fw, ExtractionCell.RUNNING);
+            if (!setCellStatus(ctx, fw, ExtractionCell.RUNNING)) return;
         }
         if (t.failed()) {
             writeFailure(ctx, fw, t.failureClass(), t.reason(), false);
@@ -1516,17 +1518,12 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         int windowsDone = 0;
         for (boolean ok : windowOk) if (ok) windowsDone++;
         synchronized (ctx) {
-            if (ctx.cancelled || !writeCells(ctx, fw, cellsOut)) return;
+            if (ctx.cancelled) return;
             fw.row.setWindowsTotal(wins.size());
             fw.row.setWindowsDone(windowsDone);
             boolean failedSome = !allIncomplete.isEmpty();
-            fw.row.setStatus(ExtractionFile.DONE);
-            if (failedSome) {
-                fw.row.setFailureClass("model_error");
-                fw.row.setFailureDetail(cap(text(ctx, "部分段落 AI 没有答复", "AI did not answer for some parts"), 200));
-            }
-            fw.row.setUpdatedAt(LocalDateTime.now());
-            fw.row = runFiles.save(fw.row);
+            if (!writeCells(ctx, fw, cellsOut, ExtractionFile.DONE, failedSome ? "model_error" : fw.row.getFailureClass(),
+                    failedSome ? text(ctx, "部分段落 AI 没有答复", "AI did not answer for some parts") : fw.row.getFailureDetail())) return;
             ctx.run.setFilesDone(ctx.run.getFilesDone() + 1);
             if (failedSome) ctx.run.setFilesFailed(ctx.run.getFilesFailed() + 1);
             releaseText(fw);
@@ -1864,14 +1861,41 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         return m;
     }
 
-    /** 在 synchronized(ctx) 里：一份文件的格子写库（upsert，seq++）。案卷已删就停下这次运行，什么都不写，返回 false。 */
-    private boolean writeCells(RunCtx ctx, FileWork fw, Map<String, Map<String, Object>> out) {
+    private record Written(List<com.checkba.service.tabular.TabularAuditHook.ExtractedCellEvent> events, ExtractionFile row) {}
+
+    /**
+     * 在 synchronized(ctx) 里：一份文件的格子（upsert，seq++）和这份文件的结果一起写库，要么都成要么都不成。
+     * 案卷已删就停下这次运行，什么都不写，返回 false。
+     */
+    private boolean writeCells(RunCtx ctx, FileWork fw, Map<String, Map<String, Object>> out,
+                               String status, String failureClass, String failureDetail) {
         ExtractionRun run = ctx.run;
-        var events = whileCaseExists(run.getProjectId(), () -> saveCells(ctx, fw, out));
-        if (events == null) {
+        ExtractionFile row = fw.row;
+        String oldStatus = row.getStatus(), oldClass = row.getFailureClass(), oldDetail = row.getFailureDetail();
+        Written written = null;
+        try {
+            written = whileCaseExists(run.getProjectId(), () -> {
+                var found = saveCells(ctx, fw, out);
+                row.setStatus(status);
+                row.setFailureClass(failureClass);
+                row.setFailureDetail(cap(failureDetail, 200));
+                row.setUpdatedAt(LocalDateTime.now());
+                return new Written(found, runFiles.save(row));
+            });
+        } finally {
+            if (written == null) {
+                // 没写进去：内存里也不能算这份已经答完
+                row.setStatus(oldStatus);
+                row.setFailureClass(oldClass);
+                row.setFailureDetail(oldDetail);
+            }
+        }
+        if (written == null) {
             stop(ctx);
             return false;
         }
+        fw.row = written.row();
+        var events = written.events();
         if (!events.isEmpty()) {
             // 单独一个事务：审阅动态没记成，不能连累已经写好的格子
             whileCaseExists(run.getProjectId(), () -> {
@@ -1978,12 +2002,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     null, null, failure)));
         }
         synchronized (ctx) {
-            if (ctx.cancelled || !writeCells(ctx, fw, out)) return;
-            fw.row.setStatus(ExtractionFile.FAILED);
-            fw.row.setFailureClass(cls);
-            fw.row.setFailureDetail(cap(detail, 200));
-            fw.row.setUpdatedAt(LocalDateTime.now());
-            fw.row = runFiles.save(fw.row);
+            if (ctx.cancelled || !writeCells(ctx, fw, out, ExtractionFile.FAILED, cls, detail)) return;
             ctx.run.setFilesDone(ctx.run.getFilesDone() + 1);
             flush(ctx, false);
         }
@@ -1997,20 +2016,24 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
     }
 
-    private void setCellStatus(RunCtx ctx, FileWork fw, String status) {
+    /** 在 synchronized(ctx) 里。案卷已删就停下这次运行，返回 false。 */
+    private boolean setCellStatus(RunCtx ctx, FileWork fw, String status) {
         ExtractionRun run = ctx.run;
-        List<ExtractionCell> list = cells.findByPluginIdAndProjectIdAndTableRefAndFileIdIn(run.getPluginId(), run.getProjectId(),
-                run.getTableRef(), List.of(fw.row.getFileId()));
         Set<String> ids = new HashSet<>();
         for (ExtractionColumn c : fw.cols) ids.add(c.id());
-        List<ExtractionCell> save = new ArrayList<>();
-        for (ExtractionCell c : list) {
-            if (!ids.contains(c.getColumnId()) || !run.getId().equals(c.getRunId())) continue;
-            c.setStatus(status);
-            c.setSeq(nextSeq(ctx.key()));
-            save.add(c);
-        }
-        saveInBatches(cells, save, SAVE_BATCH_SIZE);
+        List<ExtractionCell> saved = whileCaseExists(run.getProjectId(), () -> {
+            List<ExtractionCell> save = new ArrayList<>();
+            for (ExtractionCell c : cells.findByPluginIdAndProjectIdAndTableRefAndFileIdIn(run.getPluginId(), run.getProjectId(),
+                    run.getTableRef(), List.of(fw.row.getFileId()))) {
+                if (!ids.contains(c.getColumnId()) || !run.getId().equals(c.getRunId())) continue;
+                c.setStatus(status);
+                c.setSeq(nextSeq(ctx.key()));
+                save.add(c);
+            }
+            return saveInBatches(cells, save, SAVE_BATCH_SIZE);
+        });
+        if (saved == null) stop(ctx);
+        return saved != null;
     }
 
     /** 跑完：都读全读到了是 done，有失败或只读了一部分的是 partial；整次被停下（余额等）且一份没完成是 failed。 */
@@ -2025,7 +2048,6 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         run.setFilesFailed(failed);
         run.setFilesPartial(partial);
         if (ctx.fatal != null) {
-            revertUnfinished(run, "model_error", ctx.fatal);
             run.setError(cap(ctx.fatal, 500));
             run.setStatus(run.getFilesDone() == 0 ? ExtractionRun.FAILED : ExtractionRun.PARTIAL);
         } else {
@@ -2033,7 +2055,8 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
         run.setFinishedAt(LocalDateTime.now());
         releaseTexts(ctx);
-        flush(ctx, true);
+        if (ctx.fatal != null) flush(ctx, true, () -> revertUnfinished(run, "model_error", ctx.fatal));
+        else flush(ctx, true);
         live.remove(run.getId());
         if (tabularAuditHook != null && !ctx.cancelled) {
             try { tabularAuditHook.onRunCompleted(run); }
@@ -2057,6 +2080,11 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
 
     /** 在 synchronized(ctx) 里：最多每 500 ms 落一次计数（PluginJobService 的做法）。 */
     private void flush(RunCtx ctx, boolean force) {
+        flush(ctx, force, () -> { });
+    }
+
+    /** force 时各文件的状态和 {@code also} 与运行同一个事务。 */
+    private void flush(RunCtx ctx, boolean force, Runnable also) {
         long now = System.currentTimeMillis();
         // 停下之后在途线程的收尾不再落库：停止时已写了最终状态，「继续」可能已经接手了这次运行
         if (!force && ctx.cancelled) return;
@@ -2064,7 +2092,11 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         ctx.lastFlush = now;
         ctx.run.setUpdatedAt(LocalDateTime.now());
         try {
-            if (!saveUnlessCaseDeleted(ctx.run)) {
+            if (whileCaseExists(ctx.run.getProjectId(), () -> {
+                also.run();
+                if (force) for (FileWork fw : ctx.files.values()) fw.row = runFiles.save(fw.row);
+                return runs.save(ctx.run);
+            }) == null) {
                 // 案卷已删，删除时这一行已经结束并清空：停下，什么都不写回去
                 stop(ctx);
                 return;
@@ -2073,10 +2105,6 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             // 顺带的计数没写成就等下一次；抛出去会让已经答完的那次调用被当成失败重问，多花一次钱
             if (force) throw e;
             log.warn("extraction run {}: progress not saved: {}", ctx.run.getId(), LogSafe.why(e));
-            return;
-        }
-        if (force) {
-            for (FileWork fw : ctx.files.values()) fw.row = runFiles.save(fw.row);
         }
     }
 
@@ -2160,9 +2188,11 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             if (r == null || !r.isActive()) throw invalidState();
             r.setStatus(ExtractionRun.CANCELLED);
             r.setFinishedAt(LocalDateTime.now());
-            markFilesStopped(r, "cancelled");
-            revertUnfinished(r, "cancelled", null);
-            saveUnlessCaseDeleted(r);
+            whileCaseExists(projectId, () -> {
+                markFilesStopped(r, "cancelled");
+                revertUnfinished(r, "cancelled", null);
+                return runs.save(r);
+            });
         }
     }
 
@@ -2181,8 +2211,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             }
             ctx.run.setStatus(ExtractionRun.CANCELLED);
             ctx.run.setFinishedAt(LocalDateTime.now());
-            revertUnfinished(ctx.run, "cancelled", null);
-            flush(ctx, true);
+            flush(ctx, true, () -> revertUnfinished(ctx.run, "cancelled", null));
         }
     }
 
@@ -2212,6 +2241,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             Set<String> lockedKeys = tabularAuditHook == null ? Set.of()
                     : tabularAuditHook.lockedCellKeys(pluginId, projectId, r.getTableRef(), ctx.files.keySet());
             List<FileWork> redo = new ArrayList<>();
+            List<ExtractionFile> allLocked = new ArrayList<>();
             for (FileWork fw : ctx.files.values()) {
                 ExtractionFile row = fw.row;
                 boolean again = !ExtractionFile.DONE.equals(row.getStatus())
@@ -2232,7 +2262,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                                 row.setStatus(ExtractionFile.DONE);
                                 row.setFailureClass(null);
                                 row.setFailureDetail(null);
-                                runFiles.save(row);
+                                allLocked.add(row);
                                 continue;
                             }
                         }
@@ -2244,7 +2274,10 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     redo.add(fw);
                 }
             }
-            if (redo.isEmpty()) throw invalidState();
+            if (redo.isEmpty()) {
+                if (whileCaseExists(projectId, () -> runFiles.saveAll(allLocked)) == null) throw caseGone();
+                throw invalidState();
+            }
             for (FileWork fw : ctx.files.values()) fw.todo = redo.contains(fw);
             ctx.run.setStatus(ExtractionRun.QUEUED);
             ctx.run.setFinishedAt(null);
@@ -2254,7 +2287,10 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             Map<Long, FileWork> keep = new LinkedHashMap<>(ctx.files);
             ctx.files.clear();
             for (FileWork fw : redo) ctx.files.put(fw.row.getFileId(), fw);
-            if (whileCaseExists(projectId, () -> markPending(ctx)) == null) throw caseGone();
+            if (whileCaseExists(projectId, () -> {
+                runFiles.saveAll(allLocked);
+                return markPending(ctx);
+            }) == null) throw caseGone();
             ctx.files.clear();
             ctx.files.putAll(keep);
             live.put(runId, ctx);
@@ -2318,7 +2354,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 row.setStatus(ExtractionFile.FAILED);
                 row.setFailureClass("no_permission");
                 row.setFailureDetail(cap(LangText.of("文件已删除", "the file was deleted"), 200));
-                runFiles.save(row);
+                if (whileCaseExists(r.getProjectId(), () -> runFiles.save(row)) == null) throw caseGone();
                 continue;
             }
             List<ProjectFile> members = new ArrayList<>();
@@ -2404,9 +2440,11 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 if (live.containsKey(r.getId())) continue;
                 r.setStatus(ExtractionRun.INTERRUPTED);
                 r.setUpdatedAt(LocalDateTime.now());
-                markFilesStopped(r, "cancelled");
-                revertUnfinished(r, "cancelled", LangText.of("应用重启，抽取中断", "the app restarted and the run was interrupted"));
-                if (!saveUnlessCaseDeleted(r)) {
+                if (whileCaseExists(r.getProjectId(), () -> {
+                    markFilesStopped(r, "cancelled");
+                    revertUnfinished(r, "cancelled", LangText.of("应用重启，抽取中断", "the app restarted and the run was interrupted"));
+                    return runs.save(r);
+                }) == null) {
                     // 案卷不在了：没有人再写这一行，重读一遍只改状态。这之前删的案卷留下的行也在这里结束，不占名额
                     ExtractionRun left = runs.findById(r.getId()).orElse(null);
                     if (left == null || !left.isActive()) continue;

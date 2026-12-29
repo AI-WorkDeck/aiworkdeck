@@ -10,6 +10,8 @@ import com.checkba.repository.ProjectRepository;
 import com.checkba.service.ai.DocumentCheckpointService;
 import com.checkba.service.ai.EditLedgerFiles;
 import com.checkba.service.ai.ProjectRagService;
+import com.checkba.service.meeting.MeetingOssClient;
+import com.checkba.service.meeting.MeetingTranscriptionService;
 import com.checkba.service.mobile.DocumentMirrorWriter;
 import com.checkba.service.mobile.MobileDirectoryPurgeMarkers;
 import com.checkba.service.plugin.PluginCaseFiles;
@@ -118,9 +120,10 @@ public class ProjectCleanupService {
      * @param directoryMark 通知云端把这个案卷从账号目录里去掉
      * @param quiet         注销授权的清理：不算普通删除，不通知本地监听
      * @param keys          案卷目录之外的存储对象
+     * @param relays        用自备钥匙转写时，放在用户自己存储空间里的录音；null 是旧版本登记的
      */
     record Leftovers(boolean ownFiles, boolean ownsHistory, boolean directoryMark, boolean quiet, List<String> keys,
-                     Map<Parent, List<String>> ids) {
+                     Map<Parent, List<String>> ids, List<String> relays) {
         Set<String> conversations() {
             Set<String> all = new HashSet<>(ids.getOrDefault(Parent.CONVERSATION, List.of()));
             all.addAll(ids.getOrDefault(Parent.RUN_CONVERSATION, List.of()));
@@ -143,6 +146,8 @@ public class ProjectCleanupService {
     private final ObjectProvider<DocumentCheckpointService> checkpoints;
     private final ObjectProvider<ProjectRagService> rag;
     private final ObjectProvider<MobileDirectoryPurgeMarkers> directoryMarkers;
+    private final ObjectProvider<MeetingTranscriptionService> transcription;
+    private final ObjectProvider<MeetingOssClient> bucket;
     @Autowired
     @Qualifier("memoryEmbeddingStore")
     private ObjectProvider<EmbeddingStore<TextSegment>> vectors;
@@ -153,6 +158,7 @@ public class ProjectCleanupService {
     /** 已经通知过云端的，不再重写标记：对方清完会把标记删掉。 */
     private final Set<String> notified = ConcurrentHashMap.newKeySet();
     private final Map<Long, Integer> failures = new ConcurrentHashMap<>();
+    private final Set<Long> pluginFilesLeft = ConcurrentHashMap.newKeySet();
 
     /** 拿到案卷行锁之后、删任何东西之前：挡住别的写入，直到这个事务结束。 */
     public void begin(long id) {
@@ -186,17 +192,28 @@ public class ProjectCleanupService {
                     .stream().map(String::valueOf).toList();
             if (!found.isEmpty()) ids.put(parent, found);
         }
-        Leftovers left = new Leftovers(ownFiles, ownsHistory, directoryMark, quiet, keys, ids);
+        Leftovers left = new Leftovers(ownFiles, ownsHistory, directoryMark, quiet, keys, ids, relays(id));
         ProjectCleanup row = new ProjectCleanup();
         row.setProjectId(id);
-        try {
-            row.setPayload(JSON.writeValueAsString(left));
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException(e);
-        }
+        row.setPayload(payload(left));
         row.setCreatedAt(LocalDateTime.now());
         entityManager.merge(row);
         inDeletion.put(id, left);
+    }
+
+    /** 只认走过自备钥匙的那些录音，按编号逐个删：存储空间是用户自己的，不列举也不整段删。 */
+    private List<String> relays(long id) {
+        List<String> keys = new ArrayList<>();
+        for (Object[] row : entityManager.createQuery("select m.id, f.filePath from MeetingRecording m left join ProjectFile f on f.id = m.audioFileId "
+                + "where m.projectId = :pid and (m.tingwuTaskId is not null "
+                + "or exists (select a.id from MeetingTranscriptAttempt a where a.meetingId = m.id and a.provider = 'BYOK'))", Object[].class)
+                .setParameter("pid", id).getResultList()) {
+            // 转码成功是 mp3；没转成就是录音原来的格式
+            Set<String> types = new java.util.LinkedHashSet<>(List.of("mp3", "webm"));
+            if (row[1] != null) types.add(MeetingTranscriptionService.audioFormat(new java.io.File((String) row[1])));
+            for (String type : types) keys.add("awd-meetings/" + id + "/" + row[0] + "." + type);
+        }
+        return keys;
     }
 
     /** 主目录、版本库和记忆库之外还存着案卷内容的目录；要在 {@link #register} 之后取。 */
@@ -214,6 +231,52 @@ public class ProjectCleanupService {
         return all;
     }
 
+    /** 插件替这个已删除的案卷存在本机的那一份还没清掉（文件被占用等），会接着再试。 */
+    public boolean pluginFilesLeft(long id) { return pluginFilesLeft.contains(id); }
+
+    /** 案卷删完以后才写完的插件任务：把它写回来的清掉，并从现在起再照看 {@link #WATCH}。 */
+    public synchronized void cameLate(long id) {
+        if (projects.existsById(id)) return;
+        remember(id, null);
+        if (!wipePluginFiles(id)) failed(id, null);
+    }
+
+    /** 案卷删完以后才传完的录音中转对象，当场没删成：记下来接着删。 */
+    public synchronized void recordingLeft(long id, String objectKey) {
+        if (!projects.existsById(id)) remember(id, objectKey);
+    }
+
+    /** 从现在起再照看 {@link #WATCH}；{@code relay} 不为空时一并记下。 */
+    private void remember(long id, String relay) {
+        ProjectCleanup row = records.findById(id).orElse(null);
+        Leftovers left = row == null ? new Leftovers(false, false, false, true, List.of(), Map.of(), List.of()) : read(row);
+        if (row == null) {
+            row = new ProjectCleanup();
+            row.setProjectId(id);
+        }
+        Set<String> relays = new java.util.LinkedHashSet<>(left.relays() == null ? List.of() : left.relays());
+        if (relay != null) relays.add(relay);
+        row.setPayload(payload(new Leftovers(left.ownFiles(), left.ownsHistory(), left.directoryMark(), left.quiet(), left.keys(), left.ids(), List.copyOf(relays))));
+        row.setCreatedAt(LocalDateTime.now());
+        records.save(row);
+    }
+
+    private static Leftovers read(ProjectCleanup row) {
+        try {
+            return JSON.readValue(row.getPayload(), Leftovers.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String payload(Leftovers left) {
+        try {
+            return JSON.writeValueAsString(left);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** 每分钟把登记过的再清一遍；启动后也从这里接着清。 */
     @Scheduled(initialDelay = 60_000, fixedDelay = 60_000)
     public synchronized void sweep() {
@@ -226,8 +289,8 @@ public class ProjectCleanupService {
                     continue;
                 }
                 gone(id);
-                Leftovers left = JSON.readValue(row.getPayload(), Leftovers.class);
-                boolean done = wipe(id, left) & deleteKeys(id, left.keys());
+                Leftovers left = read(row);
+                boolean done = wipe(id, left) & deleteKeys(id, left.keys()) & deleteRelays(id, left.relays());
                 new TransactionTemplate(transactions).executeWithoutResult(status -> deleteLateRows(id, left));
                 if (!done) {
                     failed(id, null);
@@ -235,7 +298,7 @@ public class ProjectCleanupService {
                     failures.remove(id);
                     if (row.getCreatedAt().isBefore(LocalDateTime.now().minus(WATCH))) records.deleteById(id);
                 }
-            } catch (IOException | RuntimeException e) {
+            } catch (RuntimeException e) {
                 failed(id, e);
             }
         }
@@ -288,7 +351,7 @@ public class ProjectCleanupService {
         if (left.ownFiles()) done &= step(id, "files", () -> deleteTree(root.resolve("projects").resolve(number)));
         for (Path dir : List.of(root.resolve(DocumentMirrorWriter.KEPT_ROOT).resolve(number), root.resolve("retained-originals").resolve(number)))
             done &= step(id, "originals", () -> deleteTree(dir));
-        done &= step(id, "plugin files", () -> { for (Path dir : PluginCaseFiles.of(BrandConfig.get().dataDir(), id)) deleteTree(dir); });
+        done &= wipePluginFiles(id);
         if (left.ownsHistory()) {
             done &= step(id, "history", () -> deleteTree(repos.gitDir(id)));
             done &= step(id, "versions", () -> {
@@ -322,6 +385,13 @@ public class ProjectCleanupService {
         return done;
     }
 
+    private boolean wipePluginFiles(long id) {
+        boolean done = step(id, "plugin files", () -> { for (Path dir : PluginCaseFiles.of(BrandConfig.get().dataDir(), id)) deleteTree(dir); });
+        if (done) pluginFilesLeft.remove(id);
+        else pluginFilesLeft.add(id);
+        return done;
+    }
+
     /** 对本人所有案件生效的记忆（scope=user）留着。不要写成 isNotEqualTo：pgvector 0.36 生成的 or 没有括号，会删掉所有案卷的。 */
     static Filter vectorsOf(long id) {
         return metadataKey("projectId").isEqualTo(Long.toString(id)).and(new Not(metadataKey("scope").isEqualTo("user")));
@@ -331,6 +401,24 @@ public class ProjectCleanupService {
         boolean done = true;
         for (String key : keys) done &= step(id, "stored object", () -> storages.getObject().getStorageService().delete(key));
         return done;
+    }
+
+    /** 用现在的钥匙删；钥匙清掉了或换了就删不成，留着记录。连不上时别每分钟都让后面的案卷等。 */
+    private boolean deleteRelays(long id, List<String> keys) {
+        if (keys == null || keys.isEmpty()) return true;
+        int before = failures.getOrDefault(id, 0);
+        if (before >= 10 && before % 60 != 0) return false;
+        return step(id, "recordings in the own bucket", () -> {
+            var settings = transcription.getObject().loadSettings();
+            if (!settings.configured()) throw new IOException("no keys");
+            try {
+                bucket.getObject().delete(settings, keys);
+            } catch (IOException | RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IOException(e);
+            }
+        });
     }
 
     private boolean step(long id, String what, Step step) {

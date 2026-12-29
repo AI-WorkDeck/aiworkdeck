@@ -28,7 +28,7 @@
 
 归在案卷下的逐字稿（`tencent_meeting_record`）随案卷删；同一事务里 `ProjectService.rememberDeletedMeetings` 把「用户 + recordFileId」记进 `tencent_meeting_deletion`，之后的自动和手动同步都跳过，回包 `deletedCount` 说明有几场。只有 `/sync?reimport=true` 才导回来，成功入库就去掉记号；面板目前没有这个入口。没归到案卷的记录不动。同步边下载边写，写库一律走 `store()`：在案卷锁内核对案卷和这一行都还在。`linkProject`、`exportToProjectDoc` 在权限检查之后还要 `requireStillThere`；后者放在 `createFile` 之后（它在云端先锁所有者再锁案卷）。已知边界：导入进行到一半时案卷被删，那一场没有记号，下次自动同步会当作「未归案卷」导入。回归 `TencentMeetingDeletionTest`、`TencentMeetingDeletionPostgresTest`。
 
-市场插件另在本机数据目录存会议列表和同步设置：`plugin-data/tencent-meeting/users/<用户>/projects/<案卷>/state.json`。删案卷时由宿主的 `MeetingPluginFiles` 只删这个案卷那一层；同步任务可能在删完后才写完，`PluginJobService` 在任务结束时核对案卷，不在就再清一次。插件改 `statePath` 时要一起改 `MeetingPluginFiles`。回归 `ProjectDeleteCoverageTest`、`PluginJobServiceTest`。
+市场插件另在本机数据目录存会议列表和同步设置：`plugin-data/tencent-meeting/users/<用户>/projects/<案卷>/state.json`。删案卷时由宿主的 `PluginCaseFiles` 找到这个案卷那一层（途中任何一层是软链接都不进去），`ProjectCleanupService` 在提交后删，删不掉的留记录、每分钟再试，删除接口回 `data.pluginFilesLater`，界面告诉用户；同步任务可能在删完后才写完，`PluginJobService` 在任务结束时核对案卷，不在就调 `ProjectCleanupService.cameLate` 清掉并再照看十分钟。插件改 `statePath` 时要一起改 `PluginCaseFiles`。回归 `ProjectDeleteCoverageTest`、`PluginJobServiceTest`。
 
 ## 会议与侧栏面板体验（2026-10-27，#1534/#1535/#1537）（节选）
 

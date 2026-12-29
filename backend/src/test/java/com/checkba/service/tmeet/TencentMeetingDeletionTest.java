@@ -219,6 +219,106 @@ class TencentMeetingDeletionTest {
         assertThrows(IllegalArgumentException.class, () -> service.linkProject(record, pid, user));
     }
 
+    /** 两位同事参加同一场会议，录制编号相同：各有各的一行，谁导入、谁删案卷都不动对方的。 */
+    @Test
+    void colleaguesWhoAttendedTheSameMeetingKeepTheirOwnRows() {
+        Long lawyer = user, colleague = user();
+        Long pid = project();
+        service.syncMeetings(lawyer, pid, false);
+        assertEquals(1, service.syncMeetings(colleague, null, false).getAddedCount());
+        projectService.deleteProject(pid);
+
+        Long next = project();
+        assertEquals(1, service.syncMeetings(lawyer, next, true, true).getAddedCount());
+        assertEquals(next, mine().get(0).getProjectId());
+        TencentMeetingRecord theirs = records.findByUserIdOrderByStartTimeDesc(colleague).get(0);
+        assertEquals(null, theirs.getProjectId());
+
+        projectService.deleteProject(next);
+        assertTrue(mine().isEmpty());
+        assertEquals(theirs.getId(), records.findByUserIdOrderByStartTimeDesc(colleague).get(0).getId());
+        assertTrue(deletions.findByUserId(colleague).isEmpty());
+    }
+
+    /** 刷新还在下载，本人把这一场归进了案卷：写入时留住这个选择，之后随案卷一起删、也不再导回来。 */
+    @Test
+    void aCaseChosenDuringARefreshIsKept() {
+        service.syncMeetings(user, null, false);
+        Long chosen = project();
+        when(cli.getTranscript(any(), eq(file))).thenAnswer(call -> {
+            service.linkProject(mine().get(0).getId(), chosen, user);
+            return List.of(TmeetParagraph.builder().startTime("00:02").speakerName("Synthetic").text("Newer words").build());
+        });
+        service.syncMeetings(user, null, true);
+        assertEquals(chosen, mine().get(0).getProjectId());
+        assertTrue(mine().get(0).getTranscriptJson().contains("Newer words"));
+
+        projectService.deleteProject(chosen);
+        assertTrue(mine().isEmpty());
+        assertEquals(1, service.syncMeetings(user, null, false).getDeletedCount());
+    }
+
+    /** 同步时指定了案卷，下载期间本人改归到另一个案卷：听后来的。 */
+    @Test
+    void aCaseChosenDuringTheDownloadWinsOverTheOneTheSyncStartedWith() {
+        service.syncMeetings(user, null, false);
+        Long started = project(), chosen = project();
+        when(cli.getTranscript(any(), eq(file))).thenAnswer(call -> {
+            service.linkProject(mine().get(0).getId(), chosen, user);
+            return transcript();
+        });
+        service.syncMeetings(user, started, true);
+        assertEquals(chosen, mine().get(0).getProjectId());
+    }
+
+    /** 正往案卷里导入时删了案卷：那一场也算随案卷删掉，下一次自动同步不会冒出来；还没开始的那一场不受影响。 */
+    @Test
+    void aMeetingBeingImportedWhenItsCaseIsDeletedDoesNotComeBack() {
+        Long pid = project();
+        when(cli.getTranscript(any(), eq(file))).thenAnswer(call -> {
+            projectService.deleteProject(pid);
+            return transcript();
+        });
+        service.syncMeetings(user, pid, false);
+        String next = recordedNext();
+        when(cli.getTranscript(any(), eq(file))).thenReturn(transcript());
+
+        var summary = service.syncMeetings(user, null, false);
+
+        assertEquals(1, summary.getDeletedCount());
+        assertEquals(List.of(next), mine().stream().map(TencentMeetingRecord::getRecordFileId).toList());
+        assertEquals(1, service.syncMeetings(user, project(), false, true).getAddedCount(), "本人要它回来时仍可以导回来");
+    }
+
+    /** 归进案卷的那一场原来就在列表里：案卷删了它照旧留在列表里，不算删掉。 */
+    @Test
+    void refreshingAnUnfiledMeetingIntoADeletedCaseLeavesItUnfiled() {
+        service.syncMeetings(user, null, false);
+        Long pid = project();
+        when(cli.getTranscript(any(), eq(file))).thenAnswer(call -> {
+            projectService.deleteProject(pid);
+            return transcript();
+        });
+        service.syncMeetings(user, pid, true);
+        assertEquals(null, mine().get(0).getProjectId());
+        assertTrue(deletions.findByUserId(user).isEmpty());
+    }
+
+    /** AI 读逐字稿时顺手归进当前案卷：案卷已删、或本人已归进别处，都不动。 */
+    @Test
+    void readingATranscriptFilesItOnlyInACaseThatStillExists() {
+        service.syncMeetings(user, null, false);
+        Long record = mine().get(0).getId(), gone = project(), first = project(), second = project();
+        projectService.deleteProject(gone);
+
+        service.fileIfUnfiled(record, gone);
+        assertEquals(null, mine().get(0).getProjectId());
+        service.fileIfUnfiled(record, first);
+        assertEquals(first, mine().get(0).getProjectId());
+        service.fileIfUnfiled(record, second);
+        assertEquals(first, mine().get(0).getProjectId());
+    }
+
     /** 第二场录制，排在第一场之后。 */
     private String recordedNext() {
         String next = "file-" + UUID.randomUUID();

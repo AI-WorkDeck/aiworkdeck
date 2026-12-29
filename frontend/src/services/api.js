@@ -2452,6 +2452,7 @@ export async function getTaskProjectOptions() {
 }
 
 // 删除项目
+// data.pluginFilesLater 为真：案卷已删，插件为它存的文件还没清掉，后端稍后再清。界面一律走 deleteProjectAndTell
 export function deleteProject(projectId) {
   return request({
     url: `/api/projects/${projectId}`,
@@ -2467,7 +2468,7 @@ export function getProject(projectId) {
   });
 }
 
-// 删这个案卷时还会一起删的、别处问不到的内容；回 { data: { assessments } }（只有负责人能问，dev-board#3020）
+// 删这个案卷时还会一起删的、别处问不到的内容；回 { data: { assessments, transcripts } }（评估材料、腾讯会议逐字稿；只有负责人能问，dev-board#3020、#3032）
 export function getProjectAlsoDeleted(projectId) {
   return request({
     url: `/api/projects/${projectId}/also-deleted`,

@@ -290,12 +290,11 @@ class PluginJobServiceTest {
     }
 
     @Test
-    @DisplayName("a meeting sync that writes its list after the case was deleted leaves no file behind")
-    void aSyncEndingAfterTheDeletionLeavesNoMeetingList() throws Exception {
+    @DisplayName("a job that ends after its case was deleted has what it wrote removed; a job of another case does not")
+    void aJobEndingAfterTheDeletionIsCleanedUpAfter() throws Exception {
         svc.setPresence(cases.presence);
-        var projects = com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data/tencent-meeting/users/7/projects");
-        var mine = projects.resolve("880001/state.json");
-        var other = projects.resolve("880002/state.json");
+        var cleanups = org.mockito.Mockito.mock(com.checkba.service.ProjectCleanupService.class);
+        svc.setCleanups(cleanups);
         for (long id : new long[]{880001L, 880002L}) {
             CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1), written = new CountDownLatch(1);
             svc.start("tencent-meeting", "sync", "t", new ToolCall(id, null, 7L, null), ctx -> {
@@ -303,9 +302,7 @@ class PluginJobServiceTest {
                 while (release.getCount() > 0) {
                     try { release.await(); } catch (InterruptedException e) { /* already past its last check */ }
                 }
-                var file = projects.resolve(id + "/state.json");
-                java.nio.file.Files.createDirectories(file.getParent());
-                java.nio.file.Files.writeString(file, "{}");
+                org.mockito.Mockito.verify(cleanups, org.mockito.Mockito.never()).cameLate(id);
                 written.countDown();
             });
             assertTrue(started.await(5, TimeUnit.SECONDS));
@@ -316,11 +313,9 @@ class PluginJobServiceTest {
             release.countDown();
             assertTrue(written.await(5, TimeUnit.SECONDS));
         }
-        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (java.nio.file.Files.exists(mine.getParent()) && System.nanoTime() < end) Thread.sleep(20);
-        assertTrue(java.nio.file.Files.notExists(mine.getParent()), "the folder of the deleted case came back");
+        org.mockito.Mockito.verify(cleanups, org.mockito.Mockito.timeout(5000)).cameLate(880001L);
         svc.shutdown();
-        assertTrue(java.nio.file.Files.exists(other));
+        org.mockito.Mockito.verifyNoMoreInteractions(cleanups);
     }
 
     @Test

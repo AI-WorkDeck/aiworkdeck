@@ -14,7 +14,7 @@
 // 案件库那份带着给客户用的 AI 助手时（dev-board#3020）：移除会连客户的提问和已发布的笔记一起删，确认框写明；
 // 不移除而助手还开着时，客户仍可继续提问，删本机前再问一次要不要先停用。
 // 在服务器自己的网页上删，删的就是案件库那一份：助手直接向这台服务器问，有就写明一起删。
-// 案卷里有录音转写时（不论连没连案件库）也写明：转写稿只在库里，留着本地文件夹也留不住没导出的。
+// 案卷里有录音转写时（不论连没连案件库）也写明：转写稿只在库里，留着本地文件夹也留不住没导出的；腾讯会议同步来的逐字稿也算。
 // 数据保护评估插件给这个案卷存的材料也一起删，有就写明；读不到时说「如果有」。
 // 删完实际会留下的（费用记录）用一句话说明，两种网页都有。
 // 依赖全部注入，node 测试直接导入。
@@ -67,7 +67,7 @@ async function serverAssistantState(projectId, getServerAssistant) {
 
 /**
  * 弹删除确认框。deps：{ getStatus(id), check(id)（在线复核，取回 myRole）, getMembers(id)（案件库名单）,
- * getAssistant(id)（案件库那份的 AI 助手，clientAgentProject）, getServerAssistant(id)（本服务器上的助手，serverClientAgent）, getProject(id)（案卷是不是用户自己选的文件夹，删案卷不动它；有录音时才问）, getMeetings(id)（本案卷的录音，getMeetingRecordings，回 { meetings }）, getAlsoDeleted(id)（会一起删的评估材料，getProjectAlsoDeleted，回 { data: { assessments } }）, dialog(opts) → Promise<{ confirm, option? }>, t(key, params) }。getStatus / check / getMembers 都回 { data }。
+ * getAssistant(id)（案件库那份的 AI 助手，clientAgentProject）, getServerAssistant(id)（本服务器上的助手，serverClientAgent）, getProject(id)（案卷是不是用户自己选的文件夹，删案卷不动它；有录音时才问）, getMeetings(id)（本案卷的录音，getMeetingRecordings，回 { meetings }）, getAlsoDeleted(id)（会一起删的评估材料和腾讯会议逐字稿，getProjectAlsoDeleted，回 { data: { assessments, transcripts } }）, dialog(opts) → Promise<{ confirm, option? }>, t(key, params) }。getStatus / check / getMembers 都回 { data }。
  * 本机状态里的角色是内存缓存，软件重启后要等一次在线复核才有，所以连着案件库又没有角色时先 check 一次。
  * 返回 { confirm, removeFromLibrary }，助手还开着时另带 assistantOpen: true。读不到状态时按「不连案件库」处理（照原来的确认框）。
  */
@@ -93,15 +93,15 @@ export async function confirmProjectDelete(projectId, { getStatus, check, getMem
     confirmText: t('projects.confirm'),
   }
   const inLibrary = !!(status && status.linked && !status.removed)
-  const [assistant, here, members, recordings, assessments] = await Promise.all([
+  const [assistant, here, members, recordings, also] = await Promise.all([
     getAssistant && inLibrary ? assistantState(projectId, getAssistant) : { state: 'none', mine: false },
     inLibrary ? 'none' : serverAssistantState(projectId, getServerAssistant),
     offer ? readMembers(projectId, getMembers) : null,
     hasRecordings(projectId, getMeetings),
-    getAlsoDeleted ? assessmentState(projectId, getAlsoDeleted) : 'none',
+    getAlsoDeleted ? alsoDeleted(projectId, getAlsoDeleted) : { assessments: 'none', transcripts: false },
   ])
-  if (recordings) opts.content += '\n' + t(await hasOwnFolder(projectId, getProject) ? 'projects.deleteRecordingsAlso' : 'projects.deleteRecordingsHere')
-  if (assessments !== 'none') opts.content += '\n' + t(assessments === 'some' ? 'projects.deleteAssessmentsAlso' : 'projects.deleteAssessmentsMaybe')
+  if (recordings || also.transcripts) opts.content += '\n' + t(await hasOwnFolder(projectId, getProject) ? 'projects.deleteRecordingsAlso' : 'projects.deleteRecordingsHere')
+  if (also.assessments !== 'none') opts.content += '\n' + t(also.assessments === 'some' ? 'projects.deleteAssessmentsAlso' : 'projects.deleteAssessmentsMaybe')
   if (here !== 'none') opts.content += '\n' + t(here === 'here' ? 'projects.deleteAssistantHere' : 'projects.deleteAssistantHereMaybe')
   if (offer) {
     opts.content += '\n' + t('projects.deleteChatsAlso')
@@ -138,13 +138,13 @@ async function hasRecordings(projectId, getMeetings) {
   }
 }
 
-/** 这个案卷的评估材料：'some' | 'none' | 'unknown'（读不到）。 */
-async function assessmentState(projectId, getAlsoDeleted) {
+/** 这个案卷的评估材料（'some' | 'none' | 'unknown' 读不到）和有没有腾讯会议逐字稿（读不到当没有，同 hasRecordings）。 */
+async function alsoDeleted(projectId, getAlsoDeleted) {
   try {
-    const { assessments } = (await getAlsoDeleted(projectId)).data
-    return assessments ? 'some' : 'none'
+    const { assessments, transcripts } = (await getAlsoDeleted(projectId)).data
+    return { assessments: assessments ? 'some' : 'none', transcripts: transcripts === true }
   } catch (e) {
-    return 'unknown'
+    return { assessments: 'unknown', transcripts: false }
   }
 }
 
@@ -196,4 +196,16 @@ export async function deleteProjectWithLibrary(projectId, removeFromLibrary, { r
     }
   }
   return deleteLocal(projectId)
+}
+
+/**
+ * 删案卷。案卷已删、但插件为它存的文件当时没清掉时（dev-board#3032，后端稍后自动再清），先告诉用户，点了「知道了」再往下走。
+ * deps：{ deleteProject(id), dialog, t }。
+ */
+export async function deleteProjectAndTell(projectId, { deleteProject, dialog, t }) {
+  const res = await deleteProject(projectId)
+  if (res && res.data && res.data.pluginFilesLater) {
+    await dialog({ title: t('projects.deleteSuccess'), content: t('projects.deletePluginFilesLater'), showCancel: false, confirmText: t('workbench.gotIt') })
+  }
+  return true
 }
