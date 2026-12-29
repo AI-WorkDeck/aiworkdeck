@@ -72,6 +72,8 @@ public class ChatSuggestionService {
         if (!"FINISHED".equals(runs.statusName(conversationId)) || !generation.tryAcquire()) return null;
         try {
             suggestions.deleteByCreatedAtBefore(LocalDateTime.now().minusDays(30));
+            // 用过「只用本机 AI」的笔记（dev-board#3009）：不拿这段对话去生成建议
+            if (messages.localOnly(conversationId)) return null;
             var history = messages.listByConversationIdPage(conversationId, null, 6);
             if (history.isEmpty()) return null;
             var source = history.get(history.size() - 1);

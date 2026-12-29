@@ -133,6 +133,7 @@ public class DocumentEditTools implements AgentToolComponent {
         List<ProjectFile> folders = allFiles.stream()
                 .filter(f -> Boolean.TRUE.equals(f.getIsFolder()))
                 .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()))
+                .filter(f -> !com.checkba.service.ProjectFileAccessService.inLocalAiPlace(f))
                 .collect(Collectors.toList());
         if (folders.isEmpty()) {
             return "项目中没有文件夹。可传 parentId=0 明确保存到项目根目录。";

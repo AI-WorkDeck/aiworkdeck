@@ -246,4 +246,17 @@ class SessionTitleSuggesterTest {
         assertEquals("调整付款期限", SessionTitleSuggester.cleanTitle("<final>调整付款期限</final>"));
         assertEquals(SessionTitleSuggester.MAX_TITLE_CHARS, SessionTitleSuggester.cleanTitle("长".repeat(200)).length());
     }
+
+    @Test
+    void nothingIsSentWhereAFolderIsForAiOnThisComputerOnly() { // dev-board#3009
+        var places = mock(com.checkba.service.ProjectFileAccessService.LocalAiPlaces.class);
+        when(places.overlaps(7L)).thenReturn(true);
+        com.checkba.service.ProjectFileAccessService.setLocalAiPlaces(places);
+        try {
+            assertThrows(VersionException.class, () -> suggester().suggest(7L, 1L));
+        } finally {
+            com.checkba.service.ProjectFileAccessService.clearLocalAiPlaces(places);
+        }
+        assertTrue(prompts.isEmpty());
+    }
 }

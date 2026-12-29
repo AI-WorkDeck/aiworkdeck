@@ -29,7 +29,7 @@ class AiBlockedReadersTest {
             + "|readBlobAtCommit\\(|torage\\.resolve\\(|extract(?:Plain|Reading)?TextForUser\\(|extractReadingText\\("
             + "|\\bFiles\\.(?:read\\w*|newInputStream|newBufferedReader|lines|walk\\w*|list|newDirectoryStream)\\("
             + "|readArchiveEntry\\(|getFile\\(\\)\\.toPath\\(\\)|new FileInputStream\\(");
-    private static final Pattern CHECKS = Pattern.compile("canAiRead|aiRefusal|aiBlocked|keptFromAi|[tT]oolFileGuard");
+    private static final Pattern CHECKS = Pattern.compile("canAiRead|isAiMarked|aiRefusal|aiBlocked|keptFromAi|[tT]oolFileGuard");
     private static final String CHECKED = "[checks the mark]";
 
     @Test void everyReadingCallIsCountedAndEitherChecksTheMarkOrSaysWhyNot() throws Exception {

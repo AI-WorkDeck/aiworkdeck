@@ -146,4 +146,29 @@ class ProjectAiMessageImportForkTest {
         service.importExternalMessage(1L, 9L, "conv-x", "ASSISTANT", "改写", null, "office-word", 1L, ts, null);
         assertNull(rows.get(0).getAmountNote());
     }
+
+    /** dev-board#3009: once a note from a folder closed to cloud AI came in, what follows and what is copied stays marked. */
+    @Test
+    void theLocalAiMarkIsCarriedByLaterMessagesAndByBranches() {
+        when(repository.existsByConversationIdAndLocalOnlyTrue(anyString())).thenAnswer(inv -> rows.stream()
+                .anyMatch(m -> inv.getArgument(0).equals(m.getConversationId()) && Boolean.TRUE.equals(m.getLocalOnly())));
+        when(repository.findById(any())).thenAnswer(inv -> rows.stream().filter(m -> m.getId().equals(inv.getArgument(0))).findFirst());
+        when(repository.markLocalOnly(any())).thenAnswer(inv -> (int) rows.stream()
+                .filter(m -> m.getId().equals(inv.getArgument(0))).peek(m -> m.setLocalOnly(true)).count());
+        LocalDateTime ts = LocalDateTime.of(2026, 12, 28, 10, 0, 0);
+        service.importExternalMessage(1L, 9L, "conv-l", "USER", "before", null, "office-word", 1L, ts);
+        service.importExternalMessage(1L, 9L, "conv-l", "USER", "asks", null, "office-word", 2L, ts.plusSeconds(1));
+        assertFalse(service.localOnly("conv-l"));
+        assertFalse(service.localOnly(null));
+
+        service.markLocalOnly(rows.get(1).getId());
+        service.importExternalMessage(1L, 9L, "conv-l", "ASSISTANT", "answers", null, "office-word", 3L, ts.plusSeconds(2));
+        assertTrue(service.localOnly("conv-l"));
+        assertEquals(Boolean.TRUE, rows.get(2).getLocalOnly());
+
+        assertTrue(service.localOnly(service.forkConversation("conv-l", 9L)));
+        String earlier = service.forkConversation("conv-l", 9L, "", "conv-l", rows.get(0).getId(), rows.get(0).getId());
+        assertFalse(service.localOnly(earlier), "a branch from before the note is an ordinary conversation");
+        assertThrows(java.util.NoSuchElementException.class, () -> service.markLocalOnly(999L), "a mark that cannot be kept is not passed over");
+    }
 }

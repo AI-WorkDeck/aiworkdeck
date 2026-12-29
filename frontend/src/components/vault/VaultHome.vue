@@ -58,6 +58,10 @@
         </view>
         <view v-else-if="answer" class="vh-answer" aria-live="polite">
           <text class="vh-coverage">{{ coverage }}</text>
+          <view v-if="answer.withheld > 0" class="vh-coverage" data-vault-withheld>
+            <text>{{ $t('vault.localAiWithheld', { count: answer.withheld }) }} </text>
+            <text class="vh-link" role="button" tabindex="0" @tap="$emit('local-ai-setup')" @keydown.enter="$emit('local-ai-setup')">{{ $t('vault.localAiSetup') }}</text>
+          </view>
           <text v-if="answer.answer" class="vh-answer-text">{{ answer.answer }}</text>
           <view v-if="answer.sources.length" class="vh-sources">
             <text class="vh-section">{{ $t('vault.sourcesTitle') }}</text>
@@ -124,7 +128,7 @@ export default {
     // 树一变（本机写、同步、Obsidian）宿主就加一，首页跟着重读
     refreshKey: { type: Number, default: 0 },
   },
-  emits: ['open-note', 'open-file', 'import-folder', 'new-note', 'open-starter-templates'],
+  emits: ['open-note', 'open-file', 'import-folder', 'new-note', 'open-starter-templates', 'local-ai-setup'],
   data() {
     return { home: null, loaded: false, loadError: '', question: '', asking: false, askError: '', answer: null }
   },

@@ -476,6 +476,13 @@ public class AgentOrchestrator {
 
     private static final class AttachmentsRequireTools extends RuntimeException {}
 
+    /** The chat used notes set to local AI only and the model in use is not on this computer (dev-board#3009). */
+    private void finishLocalOnly(RunGuard guard, String projectId, Long userId, StringBuilder executionLog) {
+        finishWithError(guard, projectId, userId,
+                "This chat stays with a local AI" + AiFailureNotices.tag(AiFailureNotices.LOCAL_ONLY_CHAT),
+                executionLog, AiFailureNotices.text(AiFailureNotices.LOCAL_ONLY_CHAT), true);
+    }
+
     private void requireAttachmentTools(TurnContextLedger ledger, String modelId) {
         if (ledger.deferred && (chatModelFactory.usesProviderCatalog() || chatModelFactory.usesOwnAccount())
                 && !chatModelFactory.effectiveModelSupportsTools(modelId)) throw new AttachmentsRequireTools();
@@ -575,6 +582,8 @@ public class AgentOrchestrator {
         private volatile boolean restartRequested;
         private volatile String restartAttemptId;
         private volatile boolean restartUnsafe;
+        /** 对话用到了「只用本机 AI」的笔记（dev-board#3009）：只能发给本机的模型，不带工具，也不拿它生成别的东西。 */
+        private volatile boolean localOnly;
         private AiAgentController.AgentChatRequest originalRequest;
         private FileChangeTurn fileChangeTurn = new FileChangeTurn();
         /** 本轮的取消标志。只有 {@link AgentOrchestrator#setCancelled} 解析到的那一轮会被置位。 */
@@ -1043,6 +1052,10 @@ public class AgentOrchestrator {
         t.setDaemon(true);
         return t;
     });
+
+    /** Null means no model can be told to be local. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private LocalModelCheck localModelCheck;
 
     private final ChatModelFactory chatModelFactory;
     private final ProjectAiMessageService messageService;
@@ -1792,6 +1805,7 @@ public class AgentOrchestrator {
         private int total;
         private volatile boolean sealed;
         private volatile boolean deferred;
+        private final String modelId;
         /** 运行中插进来的一句：只有用户消息本身（与直送的图）进消息栈，附件正文没有，模型得自己去读。 */
         private boolean steering;
 
@@ -1814,9 +1828,31 @@ public class AgentOrchestrator {
             }
         }
 
-        TurnContextLedger(RunGuard guard, Long messageId) {
+        TurnContextLedger(RunGuard guard, Long messageId, String modelId) {
             this.guard = guard;
             this.messageId = messageId;
+            this.modelId = modelId;
+        }
+
+        @Override
+        public boolean onThisComputer() { return localModelCheck != null && localModelCheck.isLocal(modelId); }
+
+        @Override
+        public boolean localOnly() { return guard.localOnly; }
+
+        @Override
+        public boolean useLocalOnly() {
+            if (guard.localOnly) return true;
+            if (messageId == null || cancelled()) return false;
+            try {
+                messageService.markLocalOnly(messageId);
+            } catch (RuntimeException e) {
+                log.warn("Could not mark {} as local AI only; those notes stay out", guard.conversationId, LogSafe.trace(e));
+                return false;
+            }
+            guard.localOnly = true;
+            guard.abandonDecision();
+            return true;
         }
 
         @Override
@@ -2151,7 +2187,7 @@ public class AgentOrchestrator {
             try {
                 // 插话也带附件，账本同一条路——两个落库口少一个，刷新之后插话那条消息
                 // 就变成「什么都没带」，而它恰恰是最容易带材料的一条
-                TurnContextLedger ledger = new TurnContextLedger(guard, steeredMessageId);
+                TurnContextLedger ledger = new TurnContextLedger(guard, steeredMessageId, modelId);
                 ledger.steering = true;
                 var contextItems = request.getContextItems() != null ? request.getContextItems()
                         : convertFileIdsToContextItems(request.getFileIds());
@@ -4293,6 +4329,8 @@ public class AgentOrchestrator {
                     request.getOfficeHost(), request.getOfficeFamily());
             guard.assignmentRun = ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(messageService.conversationScopeOf(conversationId));
             enterAssistantChat(guard, projectId, request);
+            guard.localOnly = messageService.localOnly(conversationId);
+            if (guard.localOnly) guard.abandonDecision();
             guard.asksToKeep = asksToKeep(guard, projectId);
             rememberKeptLines(guard, projectId, userId);
             agentRunStateService.mark(conversationId, AgentRunStateService.RunStatus.RUNNING, projectId, userId);
@@ -4821,6 +4859,14 @@ public class AgentOrchestrator {
             }
             String effectiveModelId = routeDecision.effectiveModelId();
             guard.requestedModelId = request.getModel();
+            guard.localOnly = messageService.localOnly(conversationId);
+            if (guard.localOnly) {
+                guard.abandonDecision();
+                if (localModelCheck == null || !localModelCheck.isLocal(effectiveModelId)) {
+                    finishLocalOnly(guard, projectId, userId, null);
+                    return;
+                }
+            }
             if (firstTurn && !guard.assignmentRun) { // Only the user message we just saved
                 submitConversationTitle(conversationId, request.getMessage(), effectiveModelId, request.getProjectId());
             }
@@ -4850,7 +4896,7 @@ public class AgentOrchestrator {
             String taskListId = null; 
             String planId = null;
             
-            TurnContextLedger ledger = new TurnContextLedger(guard, userMessageId);
+            TurnContextLedger ledger = new TurnContextLedger(guard, userMessageId, effectiveModelId);
             ledger.seed(resolvedContextItems);
             java.util.List<dev.langchain4j.data.message.ChatMessage> messages;
             try {
@@ -5542,7 +5588,7 @@ public class AgentOrchestrator {
                     if (replyTagCall) {
                         result = replyTagCallCorrection(req.name());
                         success = false;
-                    } else if (agentMode == AgentMode.ASK && !askAllows(guard, req.name())) {
+                    } else if (guard.localOnly || agentMode == AgentMode.ASK && !askAllows(guard, req.name())) {
                         result = guard.assignmentRun && ScheduleConfirmation.TOOL.equals(req.name())
                                 ? ScheduleConfirmation.unattendedRefusal() : askModeRefusal(guard.assignmentRun);
                         success = false;
@@ -5781,7 +5827,7 @@ public class AgentOrchestrator {
                     if (call.parseError() != null) {
                         result = call.parseError();
                         xmlToolSuccess = false;
-                    } else if (agentMode == AgentMode.ASK && !askAllows(guard, call.toolName())) {
+                    } else if (guard.localOnly || agentMode == AgentMode.ASK && !askAllows(guard, call.toolName())) {
                         result = guard.assignmentRun && ScheduleConfirmation.TOOL.equals(call.toolName())
                                 ? ScheduleConfirmation.unattendedRefusal() : askModeRefusal(guard.assignmentRun);
                         xmlToolSuccess = false;
@@ -6340,7 +6386,7 @@ public class AgentOrchestrator {
             // dev-board#1097：法律意见书实质修订的正常收尾由系统安排一次独立只读核验，
             // 把发现接回主助手核对后续一轮；门控与边界见 runOpinionCompletionCheckOnce。
             // 反问/审批/暂停/取消各有自己的终态分支、走不到这里；返回 true 表示已接管收尾。
-            if (!summaryOnly && runOpinionCompletionCheckOnce(model, messages, conversationId, projectId, userId,
+            if (!summaryOnly && !guard.localOnly && runOpinionCompletionCheckOnce(model, messages, conversationId, projectId, userId,
                     modelId, depth, executionLog, agentMode, guard, content)) {
                 return;
             }
@@ -6423,7 +6469,7 @@ public class AgentOrchestrator {
             // 交办的后台运行不写项目/用户记忆（dev-board#2509）
             String memoryTurnTag = PlatformTurnScope.current();
             // 助理对话也不写：那会记进它的空壳项目（dev-board#2588）
-            if (guard == null || (!guard.assignmentRun && !guard.assistantChat)) try {
+            if (guard == null || (!guard.assignmentRun && !guard.assistantChat && !guard.localOnly)) try {
                 // Q24：摘要在后台跑完之前，这一轮的费用查询回 pending，页脚不先给一个偏少的数
                 PlatformTurnScope.beginWork(memoryTurnTag);
                 memoryPipelineService.onConversationTurnCompleted(
@@ -6494,6 +6540,10 @@ public class AgentOrchestrator {
                 log.info("Stream of run {} ended after cancellation, finishing as cancelled: {}",
                         guard.runId, LogSafe.why(err));
                 handleCancellation(guard, projectId, userId, executionLog);
+                return;
+            }
+            if (err instanceof LocalModelCheck.NotLocalException) {
+                finishLocalOnly(guard, projectId, userId, executionLog);
                 return;
             }
             LlmErrorClassifier.Kind kind = LlmErrorClassifier.classify(err);
@@ -6734,6 +6784,8 @@ public class AgentOrchestrator {
                     .filter(s -> !guard.unusableTools.contains(s.name()))
                     .toList();
         }
+        // 不带工具（dev-board#3009）：工具的参数会把笔记里的内容带到别处
+        if (guard != null && guard.localOnly) registered = List.of();
         // list_tools 要列的是「本轮本来能用、只是没下发」的工具，所以记的是收窄之前的候选集。
         if (guard != null) {
             guard.roundCandidates = registered;
@@ -6789,6 +6841,7 @@ public class AgentOrchestrator {
         if (guard != null && guard.assignmentRun) {
             visible = visible.stream().filter(spec -> assignmentRunAllows(guard, spec.name())).toList();
         }
+        if (guard != null && guard.localOnly) visible = List.of();
         if (guard != null) {
             java.util.Set<String> offeredNames = new java.util.HashSet<>();
             for (ToolSpecification spec : visible) {
@@ -6839,7 +6892,11 @@ public class AgentOrchestrator {
             // 不补这一下那次请求就永远没人去掐。
             // Re-resolve on every round: logout/zero balance must stop continuation, and an
             // account switch must never keep spending the previous model instance's key.
-            StreamingChatLanguageModel currentModel = chatModelFactory.getStreamingChatModel(modelId);
+            // A chat that used notes set to local AI only: the one door every round leaves through (dev-board#3009)
+            if (guard != null && guard.localOnly && localModelCheck == null) throw new LocalModelCheck.NotLocalException();
+            StreamingChatLanguageModel currentModel = guard != null && guard.localOnly
+                    ? localModelCheck.require(modelId, () -> chatModelFactory.getStreamingChatModel(modelId))
+                    : chatModelFactory.getStreamingChatModel(modelId);
             // Reading attachments and compacting take time: a region lost since the start of the round gives another model
             // here under the old name. Answered in onError, which switches openly (dev-board#2989).
             if (chatModelFactory.regionReplacement(modelId, com.checkba.service.ai.context.ChatMessageText.containsImage(messages)) != null) {
@@ -7780,7 +7837,7 @@ public class AgentOrchestrator {
             Long userId) {
         com.checkba.service.ai.harness.HarnessEvolutionService evoSvc = this.harnessEvolutionService;
         // 交办的后台运行不沉淀记忆、不注册技能（dev-board#2509）
-        if (evoSvc == null || guard == null || guard.assignmentRun || guard.assistantChat) {
+        if (evoSvc == null || guard == null || guard.assignmentRun || guard.assistantChat || guard.localOnly) {
             return;
         }
         try {
@@ -9336,7 +9393,7 @@ public class AgentOrchestrator {
 
     /** 这一轮律师自己说了「以后都这样」。 */
     static boolean keepWanted(RunGuard guard) {
-        return guard != null && guard.asksToKeep && com.checkba.service.ai.keep.KeepRequest.in(keepSaid(guard));
+        return guard != null && guard.asksToKeep && !guard.localOnly && com.checkba.service.ai.keep.KeepRequest.in(keepSaid(guard));
     }
 
     /** 律师的原话：提问卡之前的那一句、这一轮的、中途插话的（重启后也在），续写时还有被打断的那一条。 */

@@ -13,6 +13,7 @@ import com.checkba.repository.ProjectRemoteRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectService;
 import com.checkba.service.ai.AgentInboxService;
@@ -315,10 +316,52 @@ class DesktopWorkbenchRelayServiceTest {
         refused("CONTENT_WITHHELD", "WB_CONVERSATIONS", Map.of("projectId", p.getId()));
         refused("CONTENT_WITHHELD", "WB_HISTORY", Map.of("projectId", p.getId(), "conversationId", "kept"));
 
-        Files.delete(library.resolve(DesktopWorkbenchRelayService.LOCAL_AI_LIST));
-        assertEquals(1, list(history(p, "kept", null), "messages").size(), "no list, nothing withheld");
+        Project open = mine("Open here");
+        open.setLocalRoot(dir.resolve("elsewhere").toString());
+        projects.saveAndFlush(open);
+        say(open, me, "open", "USER", "hello", BASE);
+        assertEquals(1, list(history(open, "open", null), "messages").size(), "no list, nothing withheld");
         when(vault.rootIfPresent()).thenThrow(new java.io.IOException("unreadable"));
-        refused("CONTENT_WITHHELD", "WB_HISTORY", Map.of("projectId", p.getId(), "conversationId", "kept"));
+        refused("CONTENT_WITHHELD", "WB_HISTORY", Map.of("projectId", open.getId(), "conversationId", "open"));
+    }
+
+    /** 普通项目里用过「只用本机 AI」笔记的对话（dev-board#3009）：列表里没有，直接给编号也读不到，翻页不漏别的。 */
+    @Test
+    void conversationsThatUsedNotesForAiOnThisComputerAreNotSent() {
+        Project p = mine("Ordinary matter");
+        for (int i = 0; i < 60; i++) {
+            ProjectAiMessage m = say(p, me, "n%02d".formatted(i), "USER", "question " + i, BASE.plusMinutes(i));
+            if (i % 10 == 9) messageService.markLocalOnly(m.getId());
+        }
+        say(p, me, "n59", "ASSISTANT", "secret answer", BASE.plusHours(2));
+        Map<String, Object> first = call("WB_CONVERSATIONS", Map.of("projectId", p.getId()));
+        assertEquals(50, list(first, "conversations").size());
+        Map<String, Object> second = call("WB_CONVERSATIONS", Map.of("projectId", p.getId(), "cursor", first.get("nextCursor")));
+        List<Object> ids = new ArrayList<>(each(list(first, "conversations"), "id"));
+        ids.addAll(each(list(second, "conversations"), "id"));
+        assertEquals(54, new HashSet<>(ids).size());
+        assertEquals(54, ids.size());
+        assertTrue(ids.stream().noneMatch(id -> id.toString().endsWith("9")), ids.toString());
+        assertEquals(1, list(history(p, "n58", null), "messages").size());
+        refused("CONVERSATION_GONE", "WB_HISTORY", Map.of("projectId", p.getId(), "conversationId", "n59"));
+    }
+
+    /** 名单文件被删了，这台电脑还记得上次的名单：照样不给。 */
+    @Test
+    void aDeletedListDoesNotOpenTheProject(@TempDir Path dir) {
+        Project p = mine("Remembered");
+        p.setLocalRoot(dir.toString());
+        assertFalse(service.contentWithheld(p));
+        ProjectFileAccessService.LocalAiPlaces before = (ProjectFileAccessService.LocalAiPlaces)
+                ReflectionTestUtils.getField(ProjectFileAccessService.class, "localAiPlaces");
+        ProjectFileAccessService.LocalAiPlaces places = mock(ProjectFileAccessService.LocalAiPlaces.class);
+        when(places.overlaps(p.getId())).thenReturn(true);
+        ProjectFileAccessService.setLocalAiPlaces(places);
+        try {
+            assertTrue(service.contentWithheld(p));
+        } finally {
+            ProjectFileAccessService.setLocalAiPlaces(before);
+        }
     }
 
     @Test

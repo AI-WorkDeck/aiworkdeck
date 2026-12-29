@@ -3,6 +3,12 @@
 
 package com.checkba.controller;
 
+import java.util.Map;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.mockito.MockedStatic;
+import com.checkba.service.vault.VaultReviewService;
+import com.checkba.service.vault.VaultLocalAiFolders;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
@@ -45,5 +51,35 @@ class VaultControllerTest {
         assertEquals("回函.docx", ReflectionTestUtils.invokeMethod(vault, "sourceLabel", file));
         file.setProjectId(2L);
         assertEquals("甲案 / 回函.docx", ReflectionTestUtils.invokeMethod(vault, "sourceLabel", file));
+    }
+
+    /** dev-board#3009: in a team only an administrator decides which folders cloud AI may read. */
+    @Test
+    void onlyATeamAdministratorChangesTheFoldersForLocalAi() throws Exception {
+        VaultReviewService review = mock(VaultReviewService.class);
+        VaultLocalAiFolders folders = mock(VaultLocalAiFolders.class);
+        var state = new VaultLocalAiFolders.State(List.of("Matters"), List.of(), List.of(), false);
+        when(folders.state()).thenReturn(state);
+        when(folders.set("Matters", true)).thenReturn(state);
+        VaultController vault = new VaultController(null, null, null, null, null, null, null, review, null, null, null, null, null);
+        ReflectionTestUtils.setField(vault, "localMode", true);
+        ReflectionTestUtils.setField(vault, "localAiFolders", folders);
+        Map<String, Object> on = Map.of("folder", "Matters", "on", true);
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            auth.when(() -> AuthController.getUserIdFromSession(null)).thenReturn(null);
+            when(review.team()).thenReturn(new VaultReviewService.Team(true, "T", "F", 2, "member", "u", "U"));
+            assertEquals("forbidden", vault.setLocalAiFolder("s", on).getBody().get("error"));
+            assertEquals("forbidden", vault.setLocalAiFolder("s", Map.of("rewrite", true)).getBody().get("error"));
+            assertEquals(false, ((Map<?, ?>) vault.localAiFolders("s").getBody().get("data")).get("canChange"));
+            verify(folders, never()).set(anyString(), anyBoolean());
+            verify(folders, never()).rewrite();
+
+            when(review.team()).thenReturn(new VaultReviewService.Team(true, "T", "F", 2, "admin", "u", "U"));
+            assertEquals(0, vault.setLocalAiFolder("s", on).getBody().get("code"));
+            assertEquals("invalid_request", vault.setLocalAiFolder("s", Map.of("folder", "Matters", "on", "yes")).getBody().get("error"));
+            assertEquals(HttpStatus.UNAUTHORIZED, vault.setLocalAiFolder(null, on).getStatusCode());
+            verify(folders, times(1)).set("Matters", true);
+        }
     }
 }

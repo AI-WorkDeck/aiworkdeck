@@ -73,6 +73,7 @@ public class ClientAgentBuilderService {
         long chars = 0;
         if (folders.isEmpty()) return new Snapshot(out, 0, 0);
         VaultAiMarks.Marks marks = aiMarks.current();
+        refuseLocalAiFolders(folders, marks);
         for (VaultService.Entry e : vault.tree()) {
             if (e.dir() || !isNote(e.path()) || folders.stream().noneMatch(f -> e.path().startsWith(f + "/"))) continue;
             VaultService.NoteView note;
@@ -84,6 +85,17 @@ public class ClientAgentBuilderService {
             chars += content.length();
         }
         return new Snapshot(out, skipped, chars);
+    }
+
+    /** The assistant always answers with a cloud AI, for the test question too (dev-board#3009). */
+    private void refuseLocalAiFolders(List<String> folders, VaultAiMarks.Marks marks) throws IOException {
+        if (marks.localOnly().isEmpty()) return;
+        String closed = folders.stream().filter(marks.localOnly()::covers).findFirst().orElse(null);
+        if (closed == null) closed = vault.tree().stream().map(VaultService.Entry::path)
+                .filter(p -> folders.stream().anyMatch(f -> p.startsWith(f + "/")) && marks.localOnly().covers(p)).findFirst().orElse(null);
+        if (closed != null) throw new IllegalArgumentException(LangText.of(
+                "「" + closed + "」设为“只用本机 AI”，不能用于客户助手。请取消选择后再试。",
+                "\"" + closed + "\" is set to local AI only, so a client assistant cannot use it. Leave it out and try again."));
     }
 
     public Map<String, Object> draft(Long projectId) {

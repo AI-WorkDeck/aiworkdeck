@@ -457,6 +457,7 @@ public class DesktopAssistantRelayService {
 
     private String latestConversation(Long userId, UserAssistant a) {
         return messages.listConversations(a.getHomeProjectId(), userId).stream()
+                .filter(row -> !messages.localOnly((String) row.get("conversationId"))) // 不经手机中转（dev-board#3009）
                 .max(Comparator.comparing(row -> (LocalDateTime) row.get("updatedAt"), Comparator.nullsFirst(Comparator.naturalOrder())))
                 .map(row -> (String) row.get("conversationId")).orElse(null);
     }
@@ -466,7 +467,7 @@ public class DesktopAssistantRelayService {
         boolean stored = messages.isConversationOwnedBy(conversation, userId);
         boolean issued = !stored && userId.equals(issuance.ownerOf(conversation))
                 && Objects.equals(a.getHomeProjectId(), issuance.projectOf(conversation));
-        if (!stored && !issued || messages.isConversationOfAnotherProject(conversation, a.getHomeProjectId())) {
+        if (!stored && !issued || messages.isConversationOfAnotherProject(conversation, a.getHomeProjectId()) || messages.localOnly(conversation)) {
             throw new IllegalArgumentException(LangText.of("这段对话不存在，或不是这个助理的", "This conversation doesn't exist, or isn't with this assistant"));
         }
         return conversation;

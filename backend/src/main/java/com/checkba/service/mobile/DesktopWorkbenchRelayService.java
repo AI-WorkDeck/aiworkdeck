@@ -9,6 +9,7 @@ import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectRemoteRepository;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectService;
 import com.checkba.service.ai.AgentInboxService;
@@ -139,11 +140,12 @@ class DesktopWorkbenchRelayService {
      *
      * <p>项目文件夹与设过名单的知识库有重叠就算：在知识库里面，或者把知识库包在里面。不去读名单里具体是哪几个文件夹，
      * 宁可多拦。查不清也算。没有自选文件夹的项目由程序存放，不会与知识库重叠。
-     * #3009 做「读过敏感内容的对话」的标记时，要在 {@link #history} 和 {@link #conversations} 里一起核对。
+     * 名单文件不在了，按这台电脑记住的上次名单算。项目之外用到这类笔记的对话，见 {@link #history} 和 {@link #conversations}。
      */
     boolean contentWithheld(Project project) {
         String folder = project.getLocalRoot();
         if (folder == null || folder.isBlank()) return false;
+        if (ProjectFileAccessService.hasLocalAiPlace(project.getId())) return true;
         try {
             Path root = real(Path.of(folder));
             for (Path at = root; at != null; at = at.getParent()) if (listed(at)) return true;
@@ -194,6 +196,7 @@ class DesktopWorkbenchRelayService {
         List<Map<String, Object>> rows = messages.listConversations(project.getId(), userId).stream()
                 .filter(row -> after == null || Place.ORDER.compare(Place.of(row), after) > 0)
                 .sorted(Comparator.comparing(Place::of, Place.ORDER))
+                .filter(row -> !messages.localOnly((String) row.get("conversationId"))) // 排在后面：只查这一页用得到的
                 .limit(PAGE_SIZE + 1).toList();
         List<Map<String, Object>> shown = new ArrayList<>();
         for (Map<String, Object> row : rows.subList(0, Math.min(PAGE_SIZE, rows.size()))) {
@@ -222,6 +225,8 @@ class DesktopWorkbenchRelayService {
         // 先看在不在跑、再读消息、再看一次：两次都没在跑，读到的才是写完的回答
         String runId = orchestrator.activeRunId(conversation);
         List<ProjectAiMessage> rows = messages.listByConversationIdPage(conversation, before == null ? null : Long.valueOf(before), PAGE_SIZE);
+        // 读完消息再看标记：标记总是先于用到笔记的回答落库
+        if (messages.localOnly(conversation)) throw new RemoteAccessException(CONVERSATION_GONE);
         boolean running = runId != null || orchestrator.hasActiveRun(conversation);
         // 正在写的回答只会在最近一页，写完才给
         int unfinished = running && before == null

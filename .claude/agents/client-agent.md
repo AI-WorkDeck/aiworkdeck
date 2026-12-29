@@ -26,6 +26,7 @@ description: 客户问答助手领域（dev-board#1896）。任务涉及律师�
 ## 契约
 
 - **知识只走「发布快照」**：案件库没有 vault。改了笔记要重新发布；客户只看得到律师明确发布过的内容。
+- **「只用本机 AI」的文件夹不能选**（dev-board#3009）：所选文件夹在里面、或含有这样的子文件夹，试答和发布都拒绝（`refuseLocalAiFolders`），不悄悄少发几篇。已发布的快照不会收回。
 - **谁付钱**：发布人（`owner_user_id`）在案件库上的 per-user 平台密钥。发布人已不是该案卷可写成员 / 密钥不可用 / 模型失败 → 问题转律师（`UNAVAILABLE`），不报错给客户、不回退机器密钥。每案卷每天最多 300 次作答，超出直接转律师。
 - **客户闸**：每次请求重验访问码（同项目沟通）；只认 `CLIENT_NAMED`；客户只看到自己的对话。律师路由对客户一律 403。新增路由必须进 `ClientAgentRouteClassificationTest` 两张表之一。
 - **律师署名（dev-board#2142）**：客户永远看不到律师的手机号或邮箱（官网桥接账号的显示名就是脱敏手机号）。律师回复按 助手 `lawyerName` → 律师显示名（`ContactDetails.looksLike` 为假时）→ 空 存；门户空名显示中性「律师/Lawyer」（`clientAgent.portal.lawyerOnly`），`portal` 返回 `lawyerSignature`。读取时把旧行里像手机号/邮箱的律师名清空；项目沟通给客户看的非客户发送者同样处理。

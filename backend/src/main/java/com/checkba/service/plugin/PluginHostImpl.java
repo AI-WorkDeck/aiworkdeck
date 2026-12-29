@@ -474,7 +474,7 @@ class PluginHostImpl implements PluginHost {
         @Override
         public FileInfo move(long projectId, long fileId, Long newParentId) {
             ToolCall c = requireWrite(projectId);
-            requireProjectFile(projectId, fileId);
+            ProjectFileAccessService.requireNotLocalAiPlace(requireProjectFile(projectId, fileId));
             if (newParentId != null) {
                 ProjectFile target = requireProjectFile(projectId, newParentId);
                 if (!Boolean.TRUE.equals(target.getIsFolder())) {
@@ -488,7 +488,7 @@ class PluginHostImpl implements PluginHost {
         @Override
         public FileInfo rename(long projectId, long fileId, String newName) {
             ToolCall c = requireWrite(projectId);
-            requireProjectFile(projectId, fileId);
+            ProjectFileAccessService.requireNotLocalAiPlace(requireProjectFile(projectId, fileId));
             ProjectFile renamed = f.projectFileService.rename(fileId, newName, c.userId());
             return info(renamed, index(projectId));
         }

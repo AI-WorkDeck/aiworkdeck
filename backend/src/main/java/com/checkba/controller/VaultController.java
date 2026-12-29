@@ -6,6 +6,7 @@ package com.checkba.controller;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
+import com.checkba.service.ai.LocalModelCheck;
 import com.checkba.service.ProjectFileAccessService;
 import com.checkba.model.entity.Project;
 import com.checkba.repository.ProjectRepository;
@@ -17,12 +18,14 @@ import com.checkba.service.vault.VaultDocumentConverter;
 import com.checkba.service.vault.VaultReview;
 import com.checkba.service.vault.VaultReviewService;
 import com.checkba.service.vault.VaultEventService;
+import com.checkba.service.vault.VaultLocalAiFolders;
 import com.checkba.service.vault.VaultOnboardingService;
 import com.checkba.service.vault.VaultPaths;
 import com.checkba.service.vault.VaultService;
 import com.checkba.service.vault.VaultStarterTemplatesService;
 import com.checkba.service.vault.sync.VaultSyncApi;
 import com.checkba.service.vault.sync.VaultSyncService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.HttpHeaders;
@@ -67,6 +70,11 @@ public class VaultController {
     private final VaultStarterTemplatesService starterTemplates;
     private final VaultAiMarks aiMarks;
     private final ProjectCatalogService catalog;
+
+    @Autowired(required = false)
+    private VaultLocalAiFolders localAiFolders;
+    @Autowired(required = false)
+    private LocalModelCheck localModel;
 
     @Value("${security.local-mode:false}")
     private boolean localMode;
@@ -305,17 +313,18 @@ public class VaultController {
             boolean team = review.team().team();
             VaultClientNames.Scrubbed clean = VaultClientNames.scrub(markdown, str(body, "name"), file.getName(),
                     sourceLabel(file), parties, projectNames(file), team, replace, english);
-            String summary = asker.summary(u, clean.markdown());
+            String category = category(body);
+            String folder = folderFor(body, category);
+            String summary = asker.summary(u, clean.markdown(), folder);
             if (clean.replaced() && summary != null) summary = VaultClientNames.replace(summary, clean.bodyParties(), english);
             String summaryLine = summary == null || summary.isBlank() ? null
                     : "> " + LangText.of("**AI 摘要**：", "**AI summary**: ") + summary.replace("\n", " ").replace("\r", " ");
-            String category = category(body);
             // 先加属性再把摘要插到 front-matter 之后：源文件是带 front-matter 的 .md 时，摘要不会把它挤进正文
             String content = VaultReview.withProps(clean.markdown(),
                     review.savedProps(category, clean.source(), file.getId(), file.getProjectId(),
                             catalog.ensureFileUid(file), clean.replaced()));
             if (summaryLine != null) content = VaultReview.insertAfterProps(content, summaryLine);
-            return vault.createUnique(folderFor(body, category), clean.name(), content);
+            return vault.createUnique(folder, clean.name(), content);
         });
     }
 
@@ -504,6 +513,50 @@ public class VaultController {
     public ResponseEntity<Map<String, Object>> lockFolder(@RequestHeader(value = "X-Session-Id", required = false) String sid,
                                                           @RequestBody Map<String, Object> body) {
         return handle(sid, u -> sync.lockFolder(str(body, "folder"), !Boolean.FALSE.equals(body.get("locked"))));
+    }
+
+    // ---------------------------------------------------------------- 只用本机 AI 的文件夹（dev-board#3009）
+
+    private Map<String, Object> localAi(VaultLocalAiFolders.State state) {
+        VaultReviewService.Team team = review.team();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("folders", state.folders());
+        out.put("unlisted", state.unlisted());
+        out.put("missing", state.missing());
+        out.put("unreadable", state.unreadable());
+        out.put("team", team.team());
+        out.put("canChange", mayChangeLocalAi(team));
+        return out;
+    }
+
+    private static boolean mayChangeLocalAi(VaultReviewService.Team team) {
+        return !team.team() || "admin".equals(team.myRole());
+    }
+
+    @GetMapping("/local-ai-folders")
+    public ResponseEntity<Map<String, Object>> localAiFolders(@RequestHeader(value = "X-Session-Id", required = false) String sid) {
+        return handle(sid, u -> localAi(localAiFolders.state()));
+    }
+
+    /** {folder, on} closes or opens one folder; {rewrite:true} replaces a list that cannot be read. */
+    @PostMapping("/local-ai-folders")
+    public ResponseEntity<Map<String, Object>> setLocalAiFolder(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                                @RequestBody Map<String, Object> body) {
+        return handle(sid, u -> {
+            if (!mayChangeLocalAi(review.team())) {
+                throw new VaultService.VaultException("forbidden",
+                        LangText.of("只有团队管理员能更改这项设置", "Only a team administrator can change this setting"));
+            }
+            if (Boolean.TRUE.equals(body.get("rewrite"))) return localAi(localAiFolders.rewrite());
+            if (!(body.get("on") instanceof Boolean on)) throw new VaultService.VaultException("invalid_request", "on");
+            return localAi(localAiFolders.set(str(body, "folder"), on));
+        });
+    }
+
+    /** What the lawyer still has to do before the AI on this computer can answer. */
+    @GetMapping("/local-ai")
+    public ResponseEntity<Map<String, Object>> localAiSetup(@RequestHeader(value = "X-Session-Id", required = false) String sid) {
+        return handle(sid, u -> Map.of("state", localModel.setup().name().toLowerCase(java.util.Locale.ROOT)));
     }
 
     // ---------------------------------------------------------------- 内置公开合同模板库（dev-board#2563）
