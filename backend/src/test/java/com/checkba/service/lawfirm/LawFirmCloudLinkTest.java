@@ -24,8 +24,6 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /** C19：本机收案关联律所云端利冲后，本机进度跟随云端终审结论；只认本人能看到全文的云端记录。 */
@@ -44,6 +42,7 @@ import static org.mockito.Mockito.*;
 })
 class LawFirmCloudLinkTest {
     private static final String RECORD = "12345678-1234-1234-1234-123456789012";
+    private static final String RESUBMITTED = "22345678-1234-1234-1234-123456789012";
 
     @Autowired private LawFirmManagementService service;
     @Autowired private UserRepository users;
@@ -74,9 +73,17 @@ class LawFirmCloudLinkTest {
     }
 
     private void cloud(String status, boolean full) {
-        Map<String, Object> view = new HashMap<>(Map.of("id", RECORD, "title", "合成案件", "status", status));
+        cloud(RECORD, status, full);
+    }
+
+    private void cloud(String record, String status, boolean full) {
+        Map<String, Object> view = new HashMap<>(Map.of("id", record, "title", "合成案件", "status", status));
         if (full) { view.put("clientName", "合成委托人"); view.put("decisionComment", "委员核查后通过"); }
-        doReturn(view).when(gateway).execute(eq(partner.getId()), eq("workflowDetail"), any());
+        doReturn(view).when(gateway).execute(partner.getId(), "workflowDetail", Map.of("recordId", record));
+    }
+
+    private void link(Long id, String record) {
+        service.execute(partner.getId(), null, "linkCloudClearance", Map.of("intakeId", id, "recordId", record));
     }
 
     @Test
@@ -112,5 +119,33 @@ class LawFirmCloudLinkTest {
         var intake = intakes.findById(id).orElseThrow();
         assertEquals("PENDING_COMMITTEE_REVIEW", intake.getStatus());
         assertNull(intake.getCloudWorkflowId());
+    }
+
+    @Test
+    void aWithdrawnCloudRecordCannotBeNewlyLinked() {
+        Long id = pendingIntake("合成案件丁");
+        cloud("WITHDRAWN", true);
+        assertThrows(IllegalStateException.class, () -> link(id, RECORD));
+        assertNull(intakes.findById(id).orElseThrow().getCloudWorkflowId());
+    }
+
+    @Test
+    void theLinkMovesToAnotherRecordOnlyAfterTheLinkedOneWasWithdrawn() {
+        Long id = pendingIntake("合成案件戊");
+        cloud("PENDING_COMMITTEE_REVIEW", true);
+        cloud(RESUBMITTED, "APPROVED", true);
+        link(id, RECORD);
+        assertThrows(IllegalStateException.class, () -> link(id, RESUBMITTED));
+        var intake = intakes.findById(id).orElseThrow();
+        assertEquals(RECORD, intake.getCloudWorkflowId());
+        assertEquals("PENDING_COMMITTEE_REVIEW", intake.getStatus());
+
+        cloud("WITHDRAWN", true);
+        service.execute(partner.getId(), null, "linkCloudClearance", Map.of("intakeId", id));
+        assertEquals("WITHDRAWN", intakes.findById(id).orElseThrow().getCloudWorkflowStatus());
+        link(id, RESUBMITTED);
+        intake = intakes.findById(id).orElseThrow();
+        assertEquals(RESUBMITTED, intake.getCloudWorkflowId());
+        assertEquals("APPROVED_FILED", intake.getStatus());
     }
 }

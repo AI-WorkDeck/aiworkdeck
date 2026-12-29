@@ -34,3 +34,10 @@ test('C7: the panel uses the sentences on screen and keeps the raw form for CSV'
   assert.match(panel, /return auditDetailSentence\(this\.\$t\.bind\(this\), detail/)
   assert.match(panel, /\{ label: this\.\$t\('auditLog\.colDetail'\), value: \(e\) => detailText\(e\.detail\) \}/)
 })
+
+test('workflow recovery shows reviewer names and withdrawal in readable audit details', () => {
+  assert.equal(auditDetailSentence(tr(zh), { fromCommitteeId: 1, toCommitteeId: 2, fromReviewer: '合成甲', toReviewer: '合成乙', reviewWithdrawn: false }), '审批人由合成甲改为合成乙')
+  assert.equal(auditDetailSentence(tr(en), { fromCommitteeId: 2, fromReviewer: 'Synthetic Reviewer', reviewWithdrawn: true }), 'Application withdrawn; previous reviewer: Synthetic Reviewer')
+  assert.equal(zh.action.FIRM_WORKFLOW_REASSIGNED, '改派利冲审批')
+  assert.equal(en.action.FIRM_WORKFLOW_WITHDRAWN, 'Withdraw conflict application')
+})

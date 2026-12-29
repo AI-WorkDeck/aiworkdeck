@@ -54,6 +54,8 @@ export default {
     "ACCESS": "एक्सेस अस्वीकृत"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "हितों के टकराव की समीक्षा दोबारा सौंपें",
+    "FIRM_WORKFLOW_WITHDRAWN": "हितों के टकराव का आवेदन वापस लें",
     "LOGIN": "साइन-इन",
     "LOGIN_FAILED": "साइन-इन",
     "DEVICE_TOKEN_ISSUED": "डिवाइस कनेक्ट हुआ (डिवाइस टोकन जारी)",
@@ -90,6 +92,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "खाता कुंजी रद्द की गई"
   },
   "detail": {
+    "reviewerChanged": "समीक्षक {from} से बदलकर {to} हुए",
+    "reviewWithdrawn": "आवेदन वापस लिया गया; पूर्व समीक्षक: {from}",
     "sep": "; ",
     "roleChanged": "{from} से बदलकर {to} किया गया",
     "role": "भूमिका: {role}",
