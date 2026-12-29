@@ -21,7 +21,9 @@
   function name(id, resolved) { return resolved || members.get(Number(id))?.name || L('access.colleague', '同所同事'); }
   const riskLabel = risk => L(`access.risk.${risk}`, risk);
   const supports = action => recoveryHost && data?.capabilities?.includes(action);
-  const stateLabel = state => state === 'WITHDRAWN' ? L('access.workflow.withdrawn', '已撤回') : labels[state] || state;
+  const stateKeys = { WITHDRAWN: ['access.workflow.withdrawn', '已撤回'], PENDING_LAWYER_CLEARANCE: ['panel.t.cloudPendingLawyer', labels.PENDING_LAWYER_CLEARANCE],
+    PENDING_COMMITTEE_REVIEW: ['panel.t.cloudPendingCommittee', labels.PENDING_COMMITTEE_REVIEW] };
+  const stateLabel = state => stateKeys[state] ? L(...stateKeys[state]) : labels[state] || state;
   function recoveryButton(label, actionName, run) {
     const button = element('button', label); button.type = 'button'; button.dataset.action = actionName;
     button.addEventListener('click', () => action(button, async started => {
@@ -104,6 +106,7 @@
     $('workflow-consent').checked = false;$('workflow-revise').hidden = true;
     $('workflow-submit').textContent = L('access.workflow.resubmit', '重新提交');
     status(L('access.workflow.resubmitHint', '请重新选择委员、核对征询对象和内容后提交。原申请保留。'));
+    $('workflow-form').closest('details').open = true; // collapsed by default: without this the button appears to do nothing
     $('workflow-title').scrollIntoView?.({ block: 'nearest' });$('workflow-title').focus();
   }
   async function action(button, fn) {

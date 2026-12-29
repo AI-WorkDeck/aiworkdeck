@@ -128,7 +128,7 @@ class LawFirmWorkflowTest {
         var appointment=rows(overview,"committee").stream().filter(a->"ACCEPTED".equals(a.get("state"))).findFirst().orElseThrow();
         assertEquals(1L,((Number)appointment.get("pendingCount")).longValue());
         call(admin,"workflowAppoint",Map.of("userId",committee,"decision","REVOKE"));
-        assertEquals("REVOKED",appointments.findByFirmIdAndUserId(firm,committee).orElseThrow().getState());
+        assertEquals("REVOKED",appointments.findById((String)appointment.get("id")).orElseThrow().getState());
         var queue=rows(call(admin,"workflowOverview",Map.of()),"reassignmentQueue");
         assertEquals(1,queue.size());assertEquals(record.get("id"),queue.get(0).get("id"));
         assertFalse(queue.get(0).containsKey("clientName"));assertFalse(queue.get(0).containsKey("clearances"));

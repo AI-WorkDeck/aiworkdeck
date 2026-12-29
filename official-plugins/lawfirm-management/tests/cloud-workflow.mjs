@@ -145,6 +145,7 @@ test('revoking a committee member confirms the pending count without forcing rea
 test('administrator can reassign all displayed pending applications using their observed versions', async t => {
   const h = await harness({ self: { userId: 11, name: '合成管理员', firmAdmin: true } });
   t.after(() => h.dom.window.close());
+  h.dom.window.AWD_LAWFIRM_T = key => key === 'panel.t.cloudPendingLawyer' ? 'Awaiting lawyer' : key;
   h.data.capabilities = ['workflowReassign', 'workflowWithdraw'];
   h.data.committee.push({ id: 'replacement', version: 1, member: { userId: 44, name: '合成接任委员' }, state: 'ACCEPTED' });
   h.data.committee[0].state = 'REVOKED';
@@ -155,6 +156,7 @@ test('administrator can reassign all displayed pending applications using their 
   await h.refresh();
   const queue = h.dom.window.document.querySelector('[data-role="reassignment-queue"]');
   assert.ok(queue);assert.match(queue.textContent, /合成待批甲/);
+  assert.match(queue.textContent, /合成待批乙 · Awaiting lawyer/, 'the state follows the interface language');
   const target = queue.querySelector('[data-role="reassign-target"]');
   assert.deepEqual([...target.options].filter(o => o.value).map(o => o.value), ['44']);
   target.value = '44';
@@ -205,6 +207,7 @@ test('withdrawn application can prefill a fresh submission without restoring con
     status: 'WITHDRAWN', risk: 'GREEN', applicantId: 11, leadId: 11, committeeId: 33, clearances: [] }];
   await h.refresh();h.$('workflow-consent').checked = true;
   h.$('workflow-records').querySelector('[data-action="resubmit"]').click();await tick();
+  assert.equal(h.$('workflow-form').closest('details').open, true, 'the prefilled form must be visible');
   assert.equal(h.$('workflow-title').value, '撤回的合成申请');assert.equal(h.$('workflow-client').value, '合成客户');
   assert.equal(h.$('workflow-consent').checked, false);assert.equal(h.calls.some(c => c.action === 'workflowSubmit'), false);
   h.$('workflow-consent').checked = true;
