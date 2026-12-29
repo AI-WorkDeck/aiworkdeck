@@ -6,7 +6,7 @@
     <p>{{ $t('courtlistener.description') }}</p>
     <div>
       <label for="courtlistener-token">{{ $t('courtlistener.token') }}</label>
-      <input id="courtlistener-token" v-model="token" type="password" autocomplete="new-password" spellcheck="false" maxlength="512" dir="ltr" :disabled="!!busy || !state.scopeToken" :placeholder="state.configured ? $t('mcp.tokenHint') : ''" @confirm="saveToken" @keydown.enter="onTokenEnter" />
+      <input id="courtlistener-token" v-model="token" type="password" autocomplete="new-password" spellcheck="false" maxlength="512" dir="ltr" :disabled="!!busy || !state.scopeToken" :placeholder="state.configured ? $t('mcp.tokenHint') : ''" @keydown.enter="onTokenEnter" />
       <div class="connector-actions">
         <component class="connector-button" :is="'button'" type="button" :disabled="!!busy || !token.trim() || !state.scopeToken" @click="saveToken">{{ $t('common.save') }}</component>
         <component class="connector-button" :is="'button'" type="button" :disabled="!!busy || !state.configured" @click="run('toggle')">{{ $t(state.enabled ? 'mcp.disable' : 'mcp.enable') }}</component>
@@ -51,7 +51,7 @@ export default {
       catch (e) { if (this.current(owner, version)) this.error = 'common.failed' }
       finally { if (this.current(owner, version)) this.busy = '' }
     },
-    onTokenEnter(event) { if (!event?.isComposing && event?.keyCode !== 229) this.saveToken() },
+    onTokenEnter(event) { if (!event?.isComposing && event?.keyCode !== 229 && !event?.repeat) this.saveToken() },
     saveToken() { if (!this.token.trim()) return; return this.run('save') },
     async run(action) {
       if (!this.checkIdentity() || this.busy || !this.state.scopeToken) return

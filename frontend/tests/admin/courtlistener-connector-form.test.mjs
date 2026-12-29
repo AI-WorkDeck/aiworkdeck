@@ -87,12 +87,12 @@ function mountAsUniH5() {
   return { root, calls, flush, unmount: () => app.unmount() }
 }
 
-test('CourtListenerConnectorCard does not rely on <form> or type="submit" (broken under uni-app H5)', () => {
+test('CourtListenerConnectorCard does not rely on <form>, type="submit", or unguarded @confirm (broken under uni-app H5)', () => {
   const tpl = descriptor.template.content
   assert.doesNotMatch(tpl, /<form\b/)
   assert.doesNotMatch(tpl, /type="submit"/)
+  assert.doesNotMatch(tpl, /@confirm=/)
   assert.match(tpl, /<component[^>]*:is="'button'"[^>]*type="button"[^>]*@click="saveToken"/)
-  assert.match(tpl, /<input[^>]*@confirm="saveToken"/)
   assert.match(tpl, /<input[^>]*@keydown\.enter=/)
 })
 
@@ -124,28 +124,34 @@ test('CourtListenerConnectorCard saves token on Save click and Enter under uni-f
     await flush()
     assert.equal(calls.length, 1, 'Enter with blank token must not trigger save')
 
-    // 3. Pressing Enter while IME composing must not save
+    // 3. Pressing Enter to commit IME composition must not save — neither on keydown (isComposing / 229)
+    // nor on the subsequent confirm event that uni-input emits on keyup(Enter).
     input.value = 'synthetic-token-ime'
+    input.dispatchEvent(new dom.window.Event('compositionstart', { bubbles: true }))
+    input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true, bubbles: true }))
+    input.dispatchEvent(new dom.window.Event('compositionend', { bubbles: true }))
     input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-    await flush()
-    input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }))
-    await flush()
-    assert.equal(calls.length, 1, 'Enter during IME composition must not trigger save')
-
-    // 4. Pressing Enter with non-empty token saves (both native keydown.enter and uni-input confirm)
-    input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-    await flush()
-    assert.equal(calls.length, 2, 'Enter with non-empty token must call saveCourtListener')
-    assert.deepEqual(calls[1], { update: { token: 'synthetic-token-ime' }, scope: 'st-synth-1' })
-
-    // 5. uni-input confirm event saves as well
-    input.value = 'synthetic-token-confirm'
-    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-    await flush()
+    input.dispatchEvent(new dom.window.KeyboardEvent('keyup', { key: 'Enter', bubbles: true }))
     input.dispatchEvent(new dom.window.Event('confirm', { bubbles: true }))
     await flush()
-    assert.equal(calls.length, 3, 'uni-input confirm event must call saveCourtListener')
-    assert.deepEqual(calls[2], { update: { token: 'synthetic-token-confirm' }, scope: 'st-synth-1' })
+    assert.equal(calls.length, 1, 'Enter committing IME composition (plus uni-input keyup confirm) must not trigger save')
+    assert.equal(input.value, 'synthetic-token-ime', 'unsubmitted text stays in the input after IME commit')
+
+    // 4. Holding Enter down (repeat: true) must not trigger a save
+    input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true }))
+    await flush()
+    assert.equal(calls.length, 1, 'repeated keydown Enter must not trigger save')
+
+    // 5. Normal Enter after IME commit saves once (and trims whitespace)
+    input.value = '  synthetic-token-enter  '
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    await flush()
+    input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    input.dispatchEvent(new dom.window.KeyboardEvent('keyup', { key: 'Enter', bubbles: true }))
+    input.dispatchEvent(new dom.window.Event('confirm', { bubbles: true }))
+    await flush()
+    assert.equal(calls.length, 2, 'normal Enter must call saveCourtListener exactly once')
+    assert.deepEqual(calls[1], { update: { token: 'synthetic-token-enter' }, scope: 'st-synth-1' })
   } finally {
     unmount()
   }
