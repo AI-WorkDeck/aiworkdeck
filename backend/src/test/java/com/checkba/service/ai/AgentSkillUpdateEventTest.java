@@ -487,6 +487,29 @@ class AgentSkillUpdateEventTest {
     }
 
     @Test
+    @DisplayName("点名的模型被官网名单去掉（dev-board#2286）：正文先说换成了哪个；没被换、交办运行都不说")
+    void aReplacedPickIsAnnouncedInTheAnswer() {
+        when(chatModelFactory.usesProviderCatalog()).thenReturn(true);
+        when(chatModelFactory.adaptPlatformRoute(any(), anyBoolean())).thenAnswer(inv -> new SmartModelRouter.RouteDecision(
+                "x/gone", "deepseek/deepseek-v4-pro", "DeepSeek V4 Pro", SmartModelRouter.Tier.BALANCED, "medium", false));
+        when(chatModelFactory.knownModelName("deepseek/deepseek-v4-pro")).thenReturn("DeepSeek V4 Pro");
+        when(chatModelFactory.getStreamingChatModel(eq("deepseek/deepseek-v4-pro"), any())).thenReturn(new OneShotModel());
+        for (boolean replaced : new boolean[]{true, false}) {
+            when(chatModelFactory.pickReplaced("x/gone")).thenReturn(replaced);
+            sseData.clear();
+            AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+            request.setProjectId(1L);
+            request.setConversationId("conv-replaced-" + replaced);
+            request.setMessage("Hi, what does force majeure mean?");
+            request.setModel("x/gone");
+            request.setMode(AgentMode.ASK.name());
+            orchestrator.handleUserMessage(request, 7L);
+            String said = String.join("\n", sseData);
+            assertEquals(replaced, said.contains("DeepSeek V4 Pro") && said.contains("> "), said);
+        }
+    }
+
+    @Test
     @DisplayName("境内站平台 AI：智能模式不改成 Claude（dev-board#1951）")
     void domesticPlatformAutoKeepsRoutingRules() {
         when(chatModelFactory.usesProviderCatalog()).thenReturn(true);

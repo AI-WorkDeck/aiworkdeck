@@ -1049,4 +1049,17 @@ class MobileAssistantServiceTest {
         judged("BLOCK","BLOCK");service.setSwitches(true,true);
         assertEquals("ready",service.snapshot(user,snapshot("被告人制造毒品一案的资料")).get("status"));verify(platform,never()).contentCheck(any(),any());
     }
+
+    /** dev-board#3020: the desktop deleted the project while its summary was being checked; the summary must not come back. */
+    @Test void aProjectRemovedWhileItsSummaryIsMadeGetsNone() {
+        enable();
+        var safety=mock(MobileAssistantContentSafetyService.class);
+        doAnswer(call -> {directories.deleteAll(directories.findByUserIdAndDeviceId(user,device));return null;})
+                .when(safety).checkSummary(any(),any(),any(),any());
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"contentSafety",safety);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"checkSummaries",true);
+        assertThrows(IllegalArgumentException.class,() -> service.snapshot(user,snapshot("项目资料")));
+        verify(safety).checkSummary(any(),any(),any(),any());
+        assertTrue(summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key).isEmpty());
+    }
 }

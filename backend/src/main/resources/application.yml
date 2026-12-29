@@ -658,9 +658,6 @@ tool-call-records:
 
 # 用户反馈（桌面端右下角浮窗）。设计见 docs/FEEDBACK_OPTIMIZER_DESIGN.md
 feedback:
-  # 附在反馈里的后端日志尾巴取自这些文件（逗号分隔，取第一个存在且非空的）。
-  # 留空 = 用默认：${awd.data-dir}/logs/backend.log（打包态）与 app.log（dev 态）
-  log-files: ""
   # 上传到云端收件箱：本机先落库，再异步补传（断网/关机不丢，节奏同 telemetry）。
   # 反馈是用户主动提交给我们的内容，默认开；不想外发把 enabled 置 false 即可，
   # 本机后台仍然看得到自己报过什么。

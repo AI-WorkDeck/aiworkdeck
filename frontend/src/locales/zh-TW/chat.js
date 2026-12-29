@@ -251,6 +251,7 @@ export default {
   "tieredPricing": "長上下文單價更高",
   "noVisionTag": "不支援讀圖",
   "modelNoteLongFiles": "適合長篇案卷",
+  "modelNoteSafetyRetention": "供應商可能為安全審查保留部分內容",
   "modelNoVisionToast": "該模型不支援直接讀圖，圖片將按文字識別（OCR）處理",
   "noModels": "暫無可用模型。登入 [[brand]] 帳戶後即可使用 AI。",
   "modelsLoading": "正在載入模型…",

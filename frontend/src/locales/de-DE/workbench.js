@@ -120,6 +120,8 @@ export default {
     "error_proxyPassword": "Keine Verbindung: Der Proxy des Firmennetzwerks verlangt ein Passwort, das wird derzeit nicht unterstützt. Bitten Sie Ihre IT, {host} ohne Passwort zuzulassen, oder nutzen Sie ein anderes Netzwerk.",
     "error_inspected": "Keine Verbindung: Das Firmennetzwerk prüft verschlüsselte Verbindungen. Bitten Sie Ihre IT, für {host} eine Ausnahme einzurichten, oder nutzen Sie ein anderes Netzwerk.",
     "error_download": "Download fehlgeschlagen. Das Original bleibt im Cloud-Speicher. Wiederholungsversuch.",
+    "error_incomplete": "Die Datei kam unvollständig an und wurde nicht gespeichert. Das Original bleibt im Cloud-Speicher. Sie wird nach einiger Zeit erneut abgerufen; mit „Jetzt prüfen“ sofort.",
+    "error_gone": "Die Datei kam nie vollständig an und ist in der Cloud nicht mehr verfügbar. Hier wurde nichts gespeichert. Prüfen Sie das Original auf dem sendenden Gerät und senden Sie es erneut.",
     "error_save": "Speichern nicht möglich. Überprüfen Sie den lokalen Speicherplatz und das Projektverzeichnis und versuchen Sie es erneut.",
     "needsAttention": "Erfordert Aufmerksamkeit",
     "needsActionHint": "Einige Dateien wurden nicht empfangen. Gründe siehe unten.",

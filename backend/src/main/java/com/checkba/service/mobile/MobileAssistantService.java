@@ -220,6 +220,8 @@ public class MobileAssistantService {
         MobileProjectSummary row=tx.execute(s -> {
             users.lockStorageOwner(user).orElseThrow();quota.requireCloudWrite(user);
             checkConsent(consents.lockByUserId(user).orElseThrow(),revision);
+            // The desktop may have deleted the project since the check above; its removal takes this same user lock.
+            directory(user,device,key);
             var current=summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key).orElseGet(MobileProjectSummary::new);
             if(current.getSourceUpdatedAt()!=null && sourceTime.isBefore(Instant.parse(current.getSourceUpdatedAt()))) throw bad("已有较新的项目快照","A newer project snapshot is already available");
             current.setUserId(user);current.setDeviceId(device);current.setProjectKey(key);current.setProjectName(dir.getName());

@@ -160,6 +160,7 @@ export default {
     you: "Usted",
     failed: "Esta pregunta no se respondió; vuelva a formularla",
     unavailable: "El asistente de IA no está disponible en este momento",
+    caseClosed: 'Este expediente se ha cerrado y el asistente de IA ya no está disponible. Póngase en contacto directamente con su abogado.',
     tooLong: "Una pregunta puede tener como máximo {count} caracteres",
   },
 }
