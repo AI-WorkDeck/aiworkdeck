@@ -799,7 +799,7 @@ class ExtractionRunServiceTest {
     }
 
     @Test
-    @DisplayName("passage：从核验用的同一份正文里取引文前后文；删表连同运行与结果一起删")
+    @DisplayName("passage：从核验用的同一份正文里取引文前后文；删表连同结果一起删，运行只留下花费")
     @SuppressWarnings("unchecked")
     void passageAndCascade() throws Exception {
         String clause = "第九条 本合同适用新加坡法律。";
@@ -814,9 +814,12 @@ class ExtractionRunServiceTest {
         assertTrue(((String) p.get("before")).endsWith("第九条 "));
         assertEquals("\n后面的", p.get("after"));
         docService.delete(PLUGIN, PROJECT, table);
-        assertTrue(runs.findAll().isEmpty());
         assertEquals(0, cells.count());
-        assertEquals(0, usages.count());
+        assertEquals(0, runFiles.count());
+        assertEquals(0, runColumns.count());
+        ExtractionRun left = runs.findById(runId).orElseThrow();
+        assertEquals("done null null null", left.getStatus() + " " + left.getTableInstructions() + " " + left.getColumnsJson() + " " + left.getScopeJson());
+        assertEquals(1, usages.findByRunId(runId).size());
     }
 
     @Test
@@ -1846,18 +1849,147 @@ class ExtractionRunServiceTest {
         assertClosedWithoutContent(r.getId());
     }
 
+    // ------------------------------------------------------------------ 只删一张审阅表（dev-board#3020）
+
+    @Test
+    @DisplayName("删一张审阅表：花了多少照样算得出，内容清空；没跑完的结束，不占名额；运行编号查不到也继续不了；别的表不动")
+    void deletingATableKeepsWhatItCost() throws Exception {
+        file(310, "a.docx", "本合同适用香港法律。\n");
+        String table = table(), other = table();
+        String gone = start(table, List.of(310L), List.of(col("law", "text", "适用法律？")));
+        awaitFinished(gone);
+        String stays = start(other, List.of(310L), List.of(col("law", "text", "适用法律？")));
+        awaitFinished(stays);
+        ExtractionRun open = activeRunNotInMemory(PROJECT);
+        open.setTableRef(table);
+        runs.save(open);
+        ExtractionCostService.Rate rate = new ExtractionCostService.Rate("byok", "USD", 1.0);
+        LocalDateTime later = LocalDateTime.now().plusHours(2);
+        Object before = cost.settledCents(gone, rate, later);
+        assertNotNull(before);
+
+        docService.delete(PLUGIN, PROJECT, table);
+
+        assertEquals(before, cost.settledCents(gone, rate, later));
+        assertClosedWithoutContent(open.getId());
+        for (String id : List.of(gone, open.getId())) {
+            assertEquals("not_found", assertThrows(PluginBridgeException.class, () -> service.status(PLUGIN, PROJECT, id)).code());
+            assertEquals("not_found", assertThrows(PluginBridgeException.class, () -> service.resume(PLUGIN, PROJECT, USER, id)).code());
+        }
+        assertNotNull(runs.findById(stays).orElseThrow().getColumnsJson());
+        assertEquals(1, cells.count());
+        assertEquals(stays, ((Map<?, ?>) service.status(PLUGIN, PROJECT, stays).get("run")).get("id"));
+    }
+
+    @Test
+    @DisplayName("抽取跑到一半删掉审阅表：迟到的结果不写回内容和格子，已经花的那一次照记")
+    void aRunWhoseTableIsDeletedMeanwhileStaysClosed() throws Exception {
+        long project = realCase();
+        model.gate = new CountDownLatch(1);
+        Map<String, Object> body = bodyIn(project, 311L);
+        String runId = (String) service.start(PLUGIN, project, USER, body).get("runId");
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (model.calls.get() == 0 && System.currentTimeMillis() < deadline) Thread.sleep(10);
+        int asked = model.calls.get();
+        assertTrue(asked > 0);
+
+        docService.delete(PLUGIN, project, (String) body.get("tableId"));
+        assertClosedWithoutContent(runId);
+        Thread.sleep(600); // 过了合并落库的间隔，下一次计数会真的写
+        model.gate.countDown();
+        while (usages.findByRunId(runId).size() < asked && System.currentTimeMillis() < deadline + 10_000) Thread.sleep(20);
+        Thread.sleep(300);
+
+        assertClosedWithoutContent(runId);
+        assertEquals(0, cells.count());
+        assertTrue(usages.findByRunId(runId).size() >= asked, "已经花的没有记下");
+    }
+
+    @Test
+    @DisplayName("停止时刚读到运行，审阅表就被删：不把清空的内容写回来")
+    void stoppingARunWhoseTableIsDeletedWritesNothingBack() {
+        long project = realCase();
+        ExtractionRun r = activeRunNotInMemory(project);
+        ExtractionRunRepository hooked = Mockito.mock(ExtractionRunRepository.class, org.mockito.AdditionalAnswers.delegatesTo(runs));
+        java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
+        Mockito.doAnswer(inv -> {
+            java.util.Optional<ExtractionRun> read = runs.findById(inv.getArgument(0));
+            if (reads.incrementAndGet() == 2) docService.delete(PLUGIN, project, r.getTableRef());
+            return read;
+        }).when(hooked).findById(anyString());
+        ExtractionRunService other = newService(hooked, cells, cost);
+        other.setPresence(new com.checkba.service.ProjectPresence(projects, tx));
+        try {
+            other.cancel(PLUGIN, project, r.getId());
+        } finally {
+            other.shutdown();
+        }
+        assertEquals(2, reads.get());
+        assertClosedWithoutContent(r.getId());
+    }
+
+    @Test
+    @DisplayName("开始抽取的检查之后审阅表才被删：开不了，也不留下一行")
+    void aRunCannotStartOnATableDeletedMeanwhile() {
+        long project = realCase();
+        Map<String, Object> body = bodyIn(project, 312L);
+        ExtractionRunRepository hooked = Mockito.mock(ExtractionRunRepository.class, org.mockito.AdditionalAnswers.delegatesTo(runs));
+        Mockito.doAnswer(inv -> {
+            docService.delete(PLUGIN, project, (String) body.get("tableId"));
+            return 0L;
+        }).when(hooked).countByUserIdAndStatusIn(any(), any());
+        ExtractionRunService other = newService(hooked, cells, cost);
+        other.setPresence(new com.checkba.service.ProjectPresence(projects, tx));
+        try {
+            PluginBridgeException refused = assertThrows(PluginBridgeException.class, () -> other.start(PLUGIN, project, USER, body));
+            assertEquals("not_found", refused.code());
+            assertTrue(refused.getMessage().contains("文档"), "案卷还在，不能说项目不存在: " + refused.getMessage());
+        } finally {
+            other.shutdown();
+        }
+        assertEquals(0, runs.count());
+        assertEquals(0, model.calls.get());
+    }
+
+    @Test
+    @DisplayName("删审阅表先等正在写这个案卷的那一次写完")
+    void deletingATableWaitsForWhoeverIsWritingToTheCase() throws Exception {
+        long project = realCase();
+        String table = (String) docService.create(PLUGIN, project, USER, "审阅表", "tabular-review.table").get("id");
+        var presence = new com.checkba.service.ProjectPresence(projects, tx);
+        CountDownLatch writing = new CountDownLatch(1), written = new CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var writer = pool.submit(() -> presence.write(project, null, () -> {
+                writing.countDown();
+                try { return written.await(10, java.util.concurrent.TimeUnit.SECONDS); }
+                catch (InterruptedException e) { throw new IllegalStateException(e); }
+            }));
+            assertTrue(writing.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            var deletion = pool.submit(() -> docService.delete(PLUGIN, project, table));
+            assertThrows(java.util.concurrent.TimeoutException.class, () -> deletion.get(400, java.util.concurrent.TimeUnit.MILLISECONDS));
+            written.countDown();
+            writer.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            deletion.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            written.countDown();
+            pool.shutdownNow();
+        }
+    }
+
     /** 库里还在进行、内存里没有的一次运行（上一次启动留下的）。 */
     private ExtractionRun activeRunNotInMemory(long project) {
         ExtractionRun r = new ExtractionRun();
         r.setId("01DELETEDCASERUN0000000000");
         r.setPluginId(PLUGIN);
         r.setProjectId(project);
-        r.setTableRef("t-deleted");
+        r.setTableRef((String) docService.create(PLUGIN, project, USER, "审阅表", "tabular-review.table").get("id"));
         r.setUserId(USER);
         r.setLanguage("zh-CN");
         r.setStatus(ExtractionRun.RUNNING);
         r.setTableInstructions("合成的整表说明");
         r.setColumnsJson("law");
+        r.setError("合成的报错");
         r.setCreatedAt(LocalDateTime.now());
         return runs.save(r);
     }
