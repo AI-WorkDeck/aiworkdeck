@@ -24,7 +24,7 @@
     "electron": "45.1.0",
     "electron-builder": "^26.18.0",
     "node-addon-api": "8.9.2",
-    "node-gyp": "^12.4.0"
+    "node-gyp": "^13.2.0"
   },
   "overrides": {
     "@xmldom/xmldom": "^0.8.15",
