@@ -67,8 +67,8 @@ jobs:
       - name: "Record signature / recheck"
         if: >-
           github.event_name == 'issue_comment' && github.event.issue.pull_request &&
-          (github.event.comment.body == 'recheck' ||
-           github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA')
+          (startsWith(github.event.comment.body, 'recheck') ||
+           startsWith(github.event.comment.body, 'I have read the CLA Document and I hereby sign the CLA'))
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
@@ -78,7 +78,13 @@ jobs:
             const path = 'signatures/version1/cla.json';
             const branch = 'cla-signatures';
 
-            if (comment.body !== 'recheck' && comment.user.type !== 'Bot') {
+            // 评论常带尾随空行（如 \r\n\r\n），上面的 if 只做前缀粗筛，这里去掉首尾空白后再精确比对
+            const body = comment.body.trim();
+            if (body !== 'recheck' && body !== 'I have read the CLA Document and I hereby sign the CLA') {
+              core.info('评论不是签署语句或 recheck，跳过。');
+              return;
+            }
+            if (body !== 'recheck' && comment.user.type !== 'Bot') {
               for (let attempt = 0; attempt < 5; attempt++) {
                 let sha, data = { signedContributors: [] };
                 try {
