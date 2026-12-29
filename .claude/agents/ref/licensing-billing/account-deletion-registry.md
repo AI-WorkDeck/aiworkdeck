@@ -25,14 +25,13 @@ explicitly; never add a catch-all rule to pass coverage.
 
 Open PRs that touch this inventory; whichever merges second adds the missing lines:
 
-- #2864: register `meeting_transcript_attempt` (parent fields `attemptId`, `meetingId`, `projectId`)
-  and add `attemptId`, `transcriptAttemptId` to `meeting_recording`.
 - #2879: add `aigcProduceId` to the parent fields of `mobile_assistant_turn`.
 - #2873: register `tencent_meeting_deletion` as the user's own data.
 
 `meeting_transcript_attempt`, like `meeting_transcript_original` (#2850),
 `project_transcript_vocabulary` and `project_transcript_consent` (#2857), is case content: these follow the verified project's deletion/retention and are never
 deleted because one member closes an account.
+Wherever a recording is deleted, its originals and attempts go first in the same transaction; wherever it is kept, they are kept too.
 The consent row stores user ids only; show a closed account as the deleted-user placeholder.
 
 REVOKE_PERSONAL_ACCESS covers share links, project and chat invitations, memberships and

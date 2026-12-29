@@ -97,7 +97,8 @@ class AccountDeletionRegistrationTest {
         assumeTrue("true".equals(System.getenv("DELETION_TEST_POSTGRES")), "Dedicated synthetic PG14 CI service only");
         String url = "jdbc:postgresql://127.0.0.1:5432/deletion_registry_test";
         try (var connection = java.sql.DriverManager.getConnection(url, "awd_fixture", "synthetic-only");
-             var version = connection.createStatement().executeQuery("show server_version")) {
+             var statement = connection.createStatement();
+             var version = statement.executeQuery("show server_version")) {
             assertTrue(version.next());
             assertTrue(version.getString(1).startsWith("14."));
         }
