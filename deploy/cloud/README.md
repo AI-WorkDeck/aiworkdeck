@@ -175,13 +175,15 @@
   4. **换包**：`systemctl stop`（不要只杀进程，`Restart=always` 5 秒后会拉起来），确认已退出，再覆盖 jar、启动：
      ```bash
      systemctl stop aiworkdeck-cloud
-     systemctl show -p ActiveState -p MainPID aiworkdeck-cloud   # 必须是 inactive 和 0
+     systemctl show -p ActiveState -p MainPID -p ExecMainStatus aiworkdeck-cloud   # MainPID 必须是 0
      ss -ltnp | grep ':9696 '                                    # 必须没有输出
      install -m 644 <新包> /opt/aiworkdeck/cloud/backend.jar
      systemctl start aiworkdeck-cloud
      curl -fsS http://127.0.0.1:9696/api/health/ready            # 起来前会失败，每 5 秒重试
      ```
-     再跑一次第 3 步，类型不变。
+     停下后显示 `failed` 且 `ExecMainStatus=143` 是正常退出（Java 收到停止信号就回 143），跑一次 `systemctl reset-failed aiworkdeck-cloud` 再继续；
+     是别的数字就先看日志。再跑一次第 3 步，类型不变。
+     **这一次不要用带自动退回的换包脚本**（`awd-deploy-jar.py`、`swap-host.py`）：核对不过时它们会自己启动旧版，正好触发第 5 步说的清除。
   5. **退回**：新版启动过以后，**停服务，不启动旧版，向前修**。旧版每 60 秒清理一次待删备份，间隔写死在代码里，没有配置能停或拉长；
      它不认识这两列，一启动就会把保留中的备份全部清掉，取不回来。只加了列、还没启动过新版时，继续用旧版没有问题，两列留着不删。
 - 更新后端（第一次换到带「保留 30 天」的版本见上一条）：本地重新 package → scp 覆盖 backend.jar → `systemctl restart aiworkdeck-cloud`
