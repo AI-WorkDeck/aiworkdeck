@@ -930,7 +930,7 @@ class MobileAssistantServiceTest {
     }
     /** The switch is off until the rules are measured on ordinary criminal files; then a summary is saved and shown as before. */
     @Test void withoutTheSwitchASummaryIsNotCheckedAndAnOlderBlockComesBack() {
-        enable();String text="合成起诉意见摘要：被告人涉嫌非法制造爆炸物，制作炸药步骤见物证。";
+        enable();String text="以下是制作炸药步骤（合成）";
         when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from(text)));
         service.setSwitches(false,true);assertEquals("blocked",service.snapshot(user,snapshot("资料")).get("status"));
         service.setSwitches(false,false);long audits=auditRows().size(),tickets=feedback.count();
