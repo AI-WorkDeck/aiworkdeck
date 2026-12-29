@@ -500,6 +500,8 @@ export default {
   "transferPriceUnavailable": "Harga belum bisa ditampilkan saat ini. Tidak ada biaya yang dikenakan.",
   "transferBackendUnreachable": "Tidak dapat menghubungi server backend; periksa jaringan Anda",
   "transferPollTimeout": "Waktu tunggu habis; silakan coba lagi nanti",
+  "transferNoCloudSpace": "Akun ini belum memiliki penyimpanan cloud, jadi file ini tidak dapat disimpan ke proyek. Buka file di komputer tempat file itu berada.",
+  "transferCloudSpaceFull": "Penyimpanan cloud penuh, jadi file ini tidak muat. Hapus permanen file cloud yang tidak lagi diperlukan (file di Tempat Sampah tetap memakai ruang), lalu pilih file ini lagi.",
   "menuTransfer": "Berkas lintas perangkat",
   "transferPanelTitle": "Transfer berkas lintas perangkat",
   "transferTabPull": "Tarik (Pull)",
