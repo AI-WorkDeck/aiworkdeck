@@ -54,9 +54,10 @@ RESTORE_DAYS = 14
 STALE_HOURS = 26
 RENEW_SLACK = 6 * 3600                # a run that starts a little earlier than last time still renews
 TRIES = 3
-HEX64 = re.compile(r"^[0-9a-f]{64}$")
-SNAP_ID = re.compile(r"^\d{8}T\d{6}Z$")
+HEX64 = re.compile(r"[0-9a-f]{64}\Z")  # \Z, not $: "$" also matches before a trailing newline
+SNAP_ID = re.compile(r"[0-9]{8}T[0-9]{6}Z\Z")
 SNAP_FILES = ("manifest.json", "blobs.idx", "DONE")
+VERSION_ID = re.compile(r"[A-Za-z0-9][!-~]*\Z")
 
 now = time.time
 sleep = time.sleep
@@ -161,6 +162,18 @@ class OSSError(BackupError):
         self.code = code
 
 
+def parse_xml(data):
+    """Root element with the namespace taken off every tag: OSS answers with a default xmlns, and a lookup by plain
+    name would find nothing and raise nothing."""
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError:
+        raise BackupError("XML 解析不了")
+    for el in root.iter():
+        el.tag = el.tag.split("}")[-1]
+    return root
+
+
 def norm_etag(etag):
     return (etag or "").strip().strip('"').upper()
 
@@ -197,13 +210,12 @@ class OSS:
         sig = sign_v4(method, "/%s/%s" % (self.bucket, key), query, h, self.sk, self.region, stamp)
         h["authorization"] = "OSS4-HMAC-SHA256 Credential=%s/%s/%s/oss/aliyun_v4_request,Signature=%s" % (
             self.ak, stamp[:8], self.region, sig)
-        h["content-length"] = str(len(body or b""))
         if not self.conn:
             cls = http.client.HTTPSConnection if self.https else http.client.HTTPConnection
             self.conn = cls(self.host, timeout=120)
         q = canonical_query(query)
         path = "/" + urllib.parse.quote(key, safe="-_.~/") + ("?" + q if q else "")
-        self.conn.request(method, path, body=body or b"", headers=h)
+        self.conn.request(method, path, body=body, headers=h)  # adds Content-Length, except to a GET
         return self.conn.getresponse()
 
     def open(self, method, key, query=(), body=None, headers=None):
@@ -244,7 +256,7 @@ class OSS:
     @staticmethod
     def _check_crc(r, crc, what):
         got = r.getheader("x-oss-hash-crc64ecma")
-        if got is None or int(got) != crc:
+        if got != str(crc):
             raise BackupError("%s：OSS 返回的 CRC64 与本机不符（%s / %s）" % (what, got, crc))
 
     def put_bytes(self, key, data):
@@ -258,7 +270,9 @@ class OSS:
     def put_multipart(self, key, f, size, sha):
         """Uploads f in fixed parts. Completes only if what was sent hashes to `sha`."""
         _, body = self.call("POST", key, [("uploads", None)], headers={"content-type": "application/octet-stream"})
-        upload = ET.fromstring(body).findtext("UploadId")
+        upload = parse_xml(body).findtext("UploadId")
+        if not upload:
+            raise BackupError("OSS 没有返回 UploadId")
         digest, crc, parts, sent = hashlib.sha256(), 0, [], 0
         while sent < size:
             data = f.read(min(PART_SIZE, size - sent))
@@ -277,7 +291,7 @@ class OSS:
             "<Part><PartNumber>%d</PartNumber><ETag>%s</ETag></Part>" % (i + 1, e) for i, e in enumerate(parts))
         r, body = self.call("POST", key, [("uploadId", upload)], xml.encode(), {"content-type": "application/xml"})
         self._check_crc(r, crc, "分片合并")
-        return crc, norm_etag(r.getheader("ETag") or ET.fromstring(body).findtext("ETag"))
+        return crc, norm_etag(r.getheader("ETag") or parse_xml(body).findtext("ETag"))
 
     def put_path(self, key, path):
         size = os.path.getsize(path)
@@ -301,7 +315,9 @@ class OSS:
             if version_marker:
                 q.append(("version-id-marker", version_marker))
             _, body = self.call("GET", "", q)
-            root = ET.fromstring(body)
+            root = parse_xml(body)
+            if root.findtext("IsTruncated") not in ("true", "false"):
+                raise BackupError("列版本的返回认不出来")  # never take it for an empty bucket
             for e in root:
                 if e.tag in ("Version", "DeleteMarker"):
                     yield {"key": urllib.parse.unquote(e.findtext("Key")), "version": e.findtext("VersionId"),
@@ -332,9 +348,7 @@ def check_rules(xml, prefix, expire, keep, assume_enabled=False):
     """Problems with the rules that apply to `prefix`/ ; an empty list means they are right."""
     base = prefix.rstrip("/") + "/"
     problems, expires, keeps, aborts, marker = [], set(), set(), [], False
-    root = ET.fromstring(xml)
-    for el in root.iter():
-        el.tag = el.tag.split("}")[-1]
+    root = parse_xml(xml)
     for rule in root.iter("Rule"):
         rid, rp = rule.findtext("ID") or "?", rule.findtext("Prefix") or ""
         covers = base.startswith(rp)
@@ -386,6 +400,10 @@ def load_config(path):
     else:
         raise BackupError("正式桶只允许 20/4/5 或 19/4/4")
     os.makedirs(c["state_dir"], mode=0o700, exist_ok=True)
+    if os.stat(c["state_dir"]).st_mode & 0o077:
+        raise BackupError("state_dir 只能让自己读写（chmod 700）")
+    # Dumps, manifests and samples are customer data: never the system's /tmp.
+    c["work_dir"] = c.get("work_dir") or c["state_dir"]
     return c
 
 
@@ -397,6 +415,12 @@ def single_run(state_dir, name):
         except BlockingIOError:
             raise BackupError("上一次还没跑完")
         yield
+
+
+def open_db(path):
+    os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
+    os.chmod(path, 0o600)  # -wal and -shm take over this mode
+    return sqlite3.connect(path)
 
 
 class State:
@@ -420,7 +444,7 @@ class State:
             self.fresh = True
 
     def _open(self, path):
-        self.db = sqlite3.connect(path)
+        self.db = open_db(path)
         self.db.execute("pragma journal_mode=wal")
         self.db.execute("pragma synchronous=normal")
         self.db.execute("create table if not exists meta(k text primary key, v text)")
@@ -437,9 +461,9 @@ class State:
 
 # ---------------------------------------------------------------- backup
 
-def excluded(rel, patterns):
+def matches(rel, patterns):
     """Patterns are anchored at the source's base and matched segment by segment, so a user's file that merely
-    has the same name somewhere deeper is never skipped."""
+    has the same name somewhere deeper is never meant."""
     parts = rel.decode("utf-8", "surrogateescape").split("/")
     for p in patterns:
         pp = p.strip("/").split("/")
@@ -467,7 +491,7 @@ class Backup:
         with single_run(c["state_dir"], "backup"):
             self.state = State(os.path.join(c["state_dir"], "backup-state.db"),
                                json.dumps([1, c["endpoint"], c["bucket"], c["prefix"]]))
-            work = tempfile.mkdtemp(prefix="awd-inc-backup.", dir=c.get("work_dir"))
+            work = tempfile.mkdtemp(prefix="awd-inc-backup.", dir=c["work_dir"])
             try:
                 return self._run(work)
             finally:
@@ -493,7 +517,7 @@ class Backup:
         if len({s["name"] for s in sources}) != len(sources):
             raise BackupError("sources 的 name 重复")
         for s in sources:
-            self.patterns = s.get("exclude", [])
+            self.patterns, self.allow_unstable = s.get("exclude", []), s.get("allow_unstable", [])
             base = os.fsencode(s["base"])
             for m in s["members"]:
                 rel = b"" if m == "." else os.fsencode(m.strip("/"))
@@ -530,7 +554,7 @@ class Backup:
         self.add(rel, st, "d")
         for name in sorted(names):
             child_rel = rel + b"/" + name if rel else name
-            if excluded(child_rel, self.patterns):
+            if matches(child_rel, self.patterns):
                 self.skipped += 1
                 continue
             try:
@@ -552,13 +576,15 @@ class Backup:
 
     def repo(self, path, rel):
         """References first, objects after, loose objects before packs: whatever a reference names was already
-        stored, and an object that moves from loose into a pack meanwhile is still seen. Start over if anything
-        listed vanishes or the packs change."""
+        stored, and an object that moves from loose into a pack meanwhile is still seen. For the same reason refs/
+        comes before packed-refs: `git pack-refs` moves branches from the first to the second. Start over if
+        anything listed vanishes or the packs change."""
         for attempt in range(TRIES):
-            mark, skipped = len(self.entries), self.skipped
+            mark, skipped, unstable = len(self.entries), self.skipped, self.unstable
             try:
                 self.add(rel, os.lstat(path), "d")
-                self.repo_tree(path, rel, b"", lambda r: r != b"objects")
+                self.repo_tree(path, rel, b"", lambda r: r.split(b"/")[0] == b"refs")
+                self.repo_tree(path, rel, b"", lambda r: r not in (b"refs", b"objects"))
                 obj = os.path.join(path, b"objects")
                 obj_rel = rel + b"/objects" if rel else b"objects"
                 self.add(obj_rel, os.lstat(obj), "d")
@@ -575,7 +601,7 @@ class Backup:
                 return
             except (FileNotFoundError, NotADirectoryError, Changed):
                 del self.entries[mark:]
-                self.skipped = skipped
+                self.skipped, self.unstable = skipped, unstable
                 if not os.path.lexists(path):
                     raise FileNotFoundError()  # the whole repository was deleted meanwhile
                 sleep(attempt + 1)
@@ -623,8 +649,10 @@ class Backup:
                 if st.st_size <= PART_THRESHOLD:
                     data = f.read(PART_THRESHOLD + 1)
                     stable = file_sig(os.fstat(fd)) == file_sig(st) and len(data) == st.st_size
-                    if stable or (attempt == TRIES - 1 and len(data) <= PART_THRESHOLD):
-                        # A log being written to is kept as read; hash and content still match each other.
+                    if stable or (attempt == TRIES - 1 and len(data) <= PART_THRESHOLD
+                                  and matches(rel, self.allow_unstable)):
+                        # Only what the config names, such as a log: a half-written file is kept as it was read,
+                        # counted in DONE and reported by `verify`.
                         self.unstable += not stable
                         sha = hashlib.sha256(data).hexdigest()
                         if not self.is_fresh(sha):
@@ -642,7 +670,10 @@ class Backup:
                         except Changed:
                             pass
             sleep(attempt + 1)
-        raise BackupError("一个大文件连续 %d 次在读取时变化（来源 %s）" % (TRIES, self.source.decode()))
+        name = os.path.join(self.c["state_dir"], "unsettled-file.txt")
+        with open(name, "wb") as f:  # the log goes further than this folder, so the name stays out of it
+            f.write(spath + b"\n")
+        raise BackupError("一个文件连续 %d 次在读取时变化（来源 %s），文件名记在 %s" % (TRIES, self.source.decode(), name))
 
     def uploaded(self, sha, size, put):
         at = now()
@@ -666,11 +697,13 @@ class Backup:
         manifest, idx = os.path.join(work, "manifest.json"), os.path.join(work, "blobs.idx")
         with open(manifest, "w", encoding="ascii") as f:
             json.dump({"format": 1, "id": self.id, "repos": self.repos, "entries": self.entries}, f)
+        # Not all of self.used: a repository that was started over leaves content behind that nothing names.
+        used = {e["h"]: self.used[e["h"]] for e in self.entries if e["t"] == "f"}
         with open(idx, "w", encoding="ascii") as f:
-            for sha in sorted(self.used):
-                f.write("%s\t%d\t%s\t%s\n" % ((sha,) + tuple(self.used[sha])))
+            for sha in sorted(used):
+                f.write("%s\t%d\t%s\t%s\n" % ((sha,) + tuple(used[sha])))
         done = {"format": 1, "id": self.id, "finished": iso(now()), "files": sum(e["t"] == "f" for e in self.entries),
-                "blobs": len(self.used), "bytes": sum(v[0] for v in self.used.values()),
+                "blobs": len(used), "bytes": sum(v[0] for v in used.values()), "unstable": self.unstable,
                 "expire_days": self.c["expire_days"], "keep_days": self.c["keep_days"], "renew_days": self.c["renew_days"]}
         for name, path in (("manifest", manifest), ("idx", idx)):
             with open(path, "rb") as f:
@@ -711,7 +744,7 @@ class Restore:
         first = min(self.snaps[sid], key=lambda v: v["mtime"])
         self.done = json.loads(self.oss.get(first["key"], first["version"], 1 << 20).decode())
         self.done_at = first["mtime"]
-        with tempfile.TemporaryDirectory(prefix="awd-inc-restore.") as tmp:
+        with tempfile.TemporaryDirectory(prefix="awd-inc-restore.", dir=self.c["work_dir"]) as tmp:
             path = os.path.join(tmp, "manifest")
             want = self.done["manifest"]
             if not self.fetch("%s/snapshots/%s/manifest.json" % (self.c["prefix"], sid), want["sha256"], want["size"], path):
@@ -817,14 +850,14 @@ class Restore:
         if count and count < len(blobs):
             blobs = random.sample(blobs, count)
         bad = 0
-        with tempfile.TemporaryDirectory(prefix="awd-inc-sample.") as tmp:
+        with tempfile.TemporaryDirectory(prefix="awd-inc-sample.", dir=self.c["work_dir"]) as tmp:
             for sha, size in blobs:
                 bad += not self._try("%s/blobs/%s" % (self.c["prefix"], sha), None, sha, size, os.path.join(tmp, "b"))
         log("抽查 %s：%d 块，%d 块不符" % (sid, len(blobs), bad))
         return bad
 
 
-def check_restored(out, manifest, only=None):
+def check_restored(out, manifest, work_dir, only=None):
     """Drill checks on restored files: every Git repository and the SQLite snapshots."""
     bad, root = [], os.path.abspath(out)
     prefix = only.rstrip("/") + "/" if only else ""
@@ -845,7 +878,7 @@ def check_restored(out, manifest, only=None):
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if name.endswith(".db.gz"):
             dbs += 1
-            with tempfile.NamedTemporaryFile(suffix=".db") as t:
+            with tempfile.NamedTemporaryFile(suffix=".db", dir=work_dir) as t:
                 with gzip.open(os.path.join(folder, name)) as z:
                     shutil.copyfileobj(z, t)
                 t.flush()
@@ -890,7 +923,7 @@ class Verify:
 
     def run(self, overdue_out=None):
         with single_run(self.c["state_dir"], "verify"):
-            self.db = sqlite3.connect(os.path.join(self.c["state_dir"], "verify-state.db"))
+            self.db = open_db(os.path.join(self.c["state_dir"], "verify-state.db"))
             try:
                 self.db.execute("create table if not exists baseline(sha text primary key, size int, etag text)")
                 self.db.execute("create table if not exists meta(k text primary key, v text)")
@@ -909,26 +942,33 @@ class Verify:
 
     def _run(self, overdue_out):
         prefix, t = self.c["prefix"] + "/", now()
-        blobs, snaps, every, odd = {}, {}, [], 0
+        blobs, snaps, every, odd, written = {}, {}, [], 0, {}
+        testing = "test" in self.c["bucket"]
         for v in self.oss.versions(prefix):
             every.append(v)
             parts = v["key"][len(prefix):].split("/")
             if len(parts) == 2 and parts[0] == "blobs" and HEX64.match(parts[1]):
                 blobs.setdefault(parts[1], []).append(v)
             elif len(parts) == 3 and parts[0] == "snapshots" and SNAP_ID.match(parts[1]) and parts[2] in SNAP_FILES:
+                if not v["marker"]:
+                    written.setdefault(tuple(parts[1:]), set()).add((v["size"], v["etag"]))
                 if v["latest"] and not v["marker"]:
                     snaps.setdefault(parts[1], {})[parts[2]] = v
-            elif len(parts) > 1 and parts[0].startswith("lag"):
+            elif testing and len(parts) > 1 and parts[0] in ("lag", "lag-renewed"):
                 pass
             else:
                 odd += 1
         if odd:
             self.alerts.append("目录里有 %d 个不认识的对象" % odd)
+        # Written once per snapshot. A repeated upload after a lost answer has the same content, so it is no alarm.
+        rewritten = sorted(k for k, contents in written.items() if len(contents) > 1)
+        if rewritten:
+            self.alerts.append("【最高级】%d 个快照文件被改写过，例如 %s" % (len(rewritten), "/".join(rewritten[0])))
         snaps = {k: v for k, v in snaps.items() if "DONE" in v}
         self.check_newest(snaps, blobs, t)
         self.check_baseline(blobs)
         self.check_window(snaps, blobs, t)
-        self.check_age(every, snaps, blobs, t, overdue_out)
+        self.check_age(every, snaps, blobs, t, overdue_out, bool(odd or rewritten))
         self.check_lifecycle(t)
 
     def check_newest(self, snaps, blobs, t):
@@ -944,6 +984,8 @@ class Verify:
         except (ValueError, KeyError, TypeError, OSSError) as e:
             self.alerts.append("最近一套备份 %s 核不过：%s" % (sid, e))
             return
+        if done.get("unstable"):
+            self.alerts.append("%s 有 %d 个文件一直在变，存下的可能是写到一半的内容" % (sid, done["unstable"]))
         current = {s: v for s, vs in blobs.items() for v in vs if v["latest"] and not v["marker"]}
         missing = [s for s in idx if s not in current]
         wrong = [s for s in idx if s in current and (current[s]["size"], current[s]["etag"]) != idx[s]]
@@ -995,8 +1037,9 @@ class Verify:
             self.alerts.append("最早应能恢复的一套 %s 已缺 %d 块，例如 %s" % (sid, len(lost), lost[0][:12]))
         self.notes.append("最早应能恢复的一套 %s" % sid)
 
-    def check_age(self, every, snaps, blobs, t, overdue_out):
-        """All versions, the current one too: if the first expiry step hangs, nothing becomes noncurrent."""
+    def check_age(self, every, snaps, blobs, t, overdue_out, distrust):
+        """All versions, the current one too: if the first expiry step hangs, nothing becomes noncurrent.
+        distrust = the bucket holds something this tool did not write: then the list offers nothing for deletion."""
         limit = t - MAX_AGE_DAYS * DAY
         old = [v for v in every if v["mtime"] < limit and not v["marker"]]
         markers = sum(v["marker"] and v["mtime"] < limit for v in every)
@@ -1008,7 +1051,7 @@ class Verify:
         if markers:
             self.alerts.append("有 %d 个删除标记超过 %d 天没清掉" % (markers, MAX_AGE_DAYS))
         if overdue_out:
-            needed, unread = set(), False
+            needed, unread = set(), distrust
             for sid in snaps:
                 if t - snap_time(sid) <= RESTORE_DAYS * DAY + 12 * 3600:
                     try:
@@ -1019,21 +1062,27 @@ class Verify:
                 f.write("key\tversionId\tlast_modified\tcurrent\tdeletable\n")
                 for v in old:
                     # Without every index of the restore window we cannot tell what is unused: nothing is deletable.
-                    # A blob still needed may lose an overdue version only if it was uploaded again since.
-                    newer = any(b["latest"] and not b["marker"] and b["mtime"] >= limit
-                                for b in blobs.get(v["key"].split("/")[-1], []))
-                    ok = not unread and (newer or v["key"].split("/")[-1] not in needed)
-                    f.write("%s\t%s\t%s\t%s\t%s\n" % (v["key"], v["version"], iso(v["mtime"]),
+                    # A blob still needed may lose an overdue version only if the same content was uploaded again since.
+                    parts = v["key"][len(self.c["prefix"]) + 1:].split("/")
+                    own = VERSION_ID.match(v["version"]) and (
+                        (len(parts) == 2 and parts[0] == "blobs" and HEX64.match(parts[1])) or
+                        (len(parts) == 3 and parts[0] == "snapshots" and SNAP_ID.match(parts[1]) and parts[2] in SNAP_FILES))
+                    newer = any(b["latest"] and not b["marker"] and b["mtime"] >= limit and
+                                (b["size"], b["etag"]) == (v["size"], v["etag"]) for b in blobs.get(parts[-1], []))
+                    ok = own and not unread and (newer or parts[-1] not in needed)
+                    # Whoever may write to the bucket chooses the names in it: quoted, one cannot forge a column or a row.
+                    f.write("%s\t%s\t%s\t%s\t%s\n" % (v["key"] if own else quote(v["key"]),
+                                                     v["version"] if own else quote(v["version"]), iso(v["mtime"]),
                                                      "yes" if v["latest"] else "no", "yes" if ok else "NO"))
 
     def check_lifecycle(self, t):
         try:
             _, xml = self.oss.call("GET", "", [("lifecycle", None)])
-        except OSSError as e:
+            args = (xml, self.c["prefix"], self.c["expire_days"], self.c["keep_days"])
+            problems = check_rules(*args)
+        except BackupError as e:
             self.alerts.append("读不到过期规则：%s" % e)
             return
-        args = (xml, self.c["prefix"], self.c["expire_days"], self.c["keep_days"])
-        problems = check_rules(*args)
         if not problems:
             self.set_meta("disabled_since", None)
             self.notes.append("过期规则正常")
@@ -1082,14 +1131,19 @@ def lag_put(conf, oss, count=20):
 
 def lag_observe(conf, oss):
     path = os.path.join(conf["state_dir"], "lag.json")
-    seen = {}
+    data = {"objects": {}, "renewed": {}}
     if os.path.exists(path):
         with open(path) as f:
-            seen = json.load(f)
-    t, present, renewed = now(), set(), False
+            data = json.load(f)
+    seen, renewed = data["objects"], data["renewed"]
+    t, present, alive, ended = now(), set(), False, now()
     for v in oss.versions(conf["prefix"] + "/lag"):
         if "/lag-renewed/" in v["key"]:
-            renewed = renewed or (v["latest"] and not v["marker"])
+            if v["marker"]:
+                ended = min(ended, v["mtime"]) if v["latest"] else ended
+            else:
+                alive = alive or v["latest"]
+                renewed["uploaded"] = max(v["mtime"], renewed.get("uploaded", 0))
             continue
         k = v["key"]
         rec = seen.get(k)
@@ -1103,19 +1157,22 @@ def lag_observe(conf, oss):
     for k, rec in seen.items():
         if k not in present and not rec.get("gone"):
             rec["gone"] = t  # first look that no longer finds it, so the lag is never understated
+    # Some time after the last batch it expires as it should; before that, renewing did not protect it.
+    if not alive and "uploaded" in renewed and ended - renewed["uploaded"] < conf["expire_days"] * DAY:
+        renewed["lost"] = ended
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
-        json.dump(seen, f)
+        json.dump(data, f)
     os.replace(tmp, path)
     log("观察 %s：还在 %d，已彻底清除 %d，续期的那个%s" % (
-        iso(t), len(present), sum(bool(r.get("gone")) for r in seen.values()), "还在" if renewed else "不在了"))
-    return seen
+        iso(t), len(present), sum(bool(r.get("gone")) for r in seen.values()), "还在" if alive else "不在了"))
+    return data
 
 
-def lag_report(seen):
+def lag_report(data):
     """Returns (worst lag in days or None, retention or None, reasons why it is not decidable yet)."""
     batches = {}
-    for k, r in seen.items():
+    for k, r in data["objects"].items():
         batches.setdefault(k.split("/")[-2], []).append(r)
     worst, open_batches, after_midnight = None, 0, False
     for name in sorted(batches):
@@ -1138,6 +1195,8 @@ def lag_report(seen):
         why.append("还有 %d 批没清完" % open_batches)
     if not after_midnight:
         why.append("缺一批在北京时间 08:00–09:00（刚过 UTC 零点）上传的")
+    if data["renewed"].get("lost") or not data["renewed"].get("uploaded"):
+        why.append("续期的对照对象提前消失，或从没观察到：续期不可靠，停下来报协调方")
     if why:
         log("还不能定参数：" + "；".join(why))
         return worst, None, why
@@ -1210,7 +1269,7 @@ def main(argv=None):
             raise BackupError("缺 --out")
         result = r.run(a.snapshot, a.out, a.path)
         if a.check:
-            result.update(check_restored(a.out, r.manifest, a.path))
+            result.update(check_restored(a.out, r.manifest, conf["work_dir"], a.path))
         if a.report:
             with open(a.report, "w", encoding="ascii") as f:
                 json.dump(result, f, indent=1)

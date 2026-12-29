@@ -14,9 +14,10 @@ import urllib.parse
 from xml.sax.saxutils import escape
 
 DAY = 86400
+XMLNS = ' xmlns="http://doc.oss-cn-hangzhou.aliyuncs.com"'  # the default namespace shown in the API reference
 
 RULES = """<?xml version="1.0" encoding="UTF-8"?>
-<LifecycleConfiguration>
+<LifecycleConfiguration{xmlns}>
   <Rule><ID>inc</ID><Prefix>{prefix}/</Prefix><Status>{status}</Status>
     <Expiration><Days>{expire}</Days></Expiration>
     <NoncurrentVersionExpiration><NoncurrentDays>{keep}</NoncurrentDays></NoncurrentVersionExpiration>
@@ -27,7 +28,7 @@ RULES = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def rules(prefix="inc", expire=20, keep=4, status="Enabled"):
-    return RULES.format(prefix=prefix, expire=expire, keep=keep, status=status)
+    return RULES.format(xmlns=XMLNS, prefix=prefix, expire=expire, keep=keep, status=status)
 
 
 def next_midnight(ts):
@@ -49,8 +50,9 @@ class FakeOSS:
         self.uploads = {}      # id -> {key, at, parts}
         self.lifecycle_xml = rules()
         self.expire, self.keep, self.lag = 20, 4, 0.0
-        self.fault = None      # callable(identity, method, key, query) -> None | "drop" | "truncate" | "badcrc" | status
+        self.fault = None      # callable(identity, method, key, query) -> None | "drop" | "truncate" | "badcrc" | {header: value} | status
         self.log = []          # (identity, method, key, query, status)
+        self.lengths = []      # (method, Content-Length as sent)
         self.serial = 0
         self.page = 999
         self.lock = threading.RLock()
@@ -131,7 +133,10 @@ class FakeOSS:
                 status, headers, out = self.serve(h, key, q, body)
         if fault == "badcrc" and "x-oss-hash-crc64ecma" in headers:
             headers["x-oss-hash-crc64ecma"] = str(int(headers["x-oss-hash-crc64ecma"]) ^ 1)
+        if isinstance(fault, dict):
+            headers.update(fault)
         self.log.append((who, h.command, key, q, status))
+        self.lengths.append((h.command, h.headers.get("Content-Length")))
         n = out.n if isinstance(out, Zeros) else len(out)
         h.send_response(status)
         for k, v in headers.items():
@@ -192,7 +197,7 @@ class FakeOSS:
             self.serial += 1
             uid = "U%06d" % self.serial
             self.uploads[uid] = {"key": key, "at": self.time, "parts": {}}
-            return 200, {}, ("<InitiateMultipartUploadResult><UploadId>%s</UploadId></InitiateMultipartUploadResult>" % uid).encode()
+            return 200, {}, ("<InitiateMultipartUploadResult%s><UploadId>%s</UploadId></InitiateMultipartUploadResult>" % (XMLNS, uid)).encode()
         if h.command == "POST" and "uploadId" in q:
             up = self.uploads.pop(q["uploadId"], None)
             if not up:
@@ -209,7 +214,8 @@ class FakeOSS:
                 b"".join(b"\0" * d.n if isinstance(d, Zeros) else d for d in data)
             etag = "%s-%d" % (hashlib.md5("".join(e for _, e in listed).encode()).hexdigest().upper(), len(listed))
             self.put(key, joined, etag, crc)
-            return 200, {"ETag": '"%s"' % etag, "x-oss-hash-crc64ecma": str(crc)}, b"<CompleteMultipartUploadResult/>"
+            return 200, {"ETag": '"%s"' % etag, "x-oss-hash-crc64ecma": str(crc)}, \
+                ("<CompleteMultipartUploadResult%s><ETag>&quot;%s&quot;</ETag></CompleteMultipartUploadResult>" % (XMLNS, etag)).encode()
         versions = self.objects.get(key, [])
         found = [v for v in versions if v["id"] == q["versionId"]] if "versionId" in q else versions[-1:]
         if not found or found[0]["marker"]:
@@ -234,7 +240,7 @@ class FakeOSS:
             rows = rows[ids.index((q["key-marker"], q["version-id-marker"])) + 1:]
         limit = min(int(q["max-keys"]), self.page)
         page, more = rows[:limit], len(rows) > limit
-        out = ["<ListVersionsResult><IsTruncated>%s</IsTruncated>" % str(more).lower()]
+        out = ["<ListVersionsResult%s><IsTruncated>%s</IsTruncated>" % (XMLNS, str(more).lower())]
         if more:
             out.append("<NextKeyMarker>%s</NextKeyMarker><NextVersionIdMarker>%s</NextVersionIdMarker>" % (
                 urllib.parse.quote(page[-1][0]), page[-1][1]["id"]))

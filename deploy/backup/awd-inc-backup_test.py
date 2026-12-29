@@ -180,8 +180,12 @@ class Basics(unittest.TestCase):
 class Rules(unittest.TestCase):
     def test_good(self):
         self.assertEqual(B.check_rules(F.rules(), "inc", 20, 4), [])
-        self.assertEqual(B.check_rules(F.rules().replace("<LifecycleConfiguration>",
-                         '<LifecycleConfiguration xmlns="http://doc.oss.example">'), "inc", 20, 4), [])
+        self.assertIn(F.XMLNS, F.rules())
+        self.assertEqual(B.check_rules(F.rules().replace(F.XMLNS, ""), "inc", 20, 4), [])
+
+    def test_damaged_xml(self):
+        with self.assertRaisesRegex(B.BackupError, "XML"):
+            B.check_rules(F.rules()[:-20], "inc", 20, 4)
 
     def bad(self, xml, word):
         got = "；".join(B.check_rules(xml, "inc", 20, 4))
@@ -350,6 +354,29 @@ class BackupRestore(Case):
             state.close()
             os.unlink(path)
 
+    def test_odd_crc_header_is_a_clean_failure(self):
+        self.write("projects/1/f", b"x")
+        for value in ("", "not-a-number", "\u00b2".encode("utf-8").decode("latin-1")):
+            self.fake.fault = lambda who, m, k, q: {"x-oss-hash-crc64ecma": value}
+            with self.assertRaisesRegex(B.BackupError, "CRC64"):
+                self.backup()
+
+    def test_multipart_answers(self):
+        self.small_parts()
+        data = os.urandom(2000)
+        self.write("projects/1/big", data)
+        self.fake.fault = lambda who, m, k, q: {"ETag": ""} if m == "POST" else None  # then it is read from the XML
+        self.backup()
+        self.assertEqual(self.last.used[self.blob(data)[10:]][2], self.fake.objects[self.blob(data)][-1]["etag"])
+        self.fake.fault = None
+        real = self.fake.serve
+        self.fake.serve = lambda h, key, q, body: (200, {}, b"<InitiateMultipartUploadResult/>") \
+            if "uploads" in q else real(h, key, q, body)
+        self.write("projects/1/big2", os.urandom(2000))
+        self.fake.time += 60
+        with self.assertRaisesRegex(B.BackupError, "UploadId"):
+            self.backup()
+
     def test_big_file_changing_while_sent_is_not_completed(self):
         B.PART_THRESHOLD = B.PART_SIZE = 1 << 20  # larger than Python's read buffer
         path = self.write("projects/1/big", os.urandom(3 << 20))
@@ -444,6 +471,112 @@ class BackupRestore(Case):
         self.assertTrue(os.path.exists(out + "/cloud/data/projects/late"))
         self.assertNotIn("OSS_", open(out + "/db/env").read())
 
+    def restless(self, path):
+        """Makes the file look changed after every single read."""
+        ino, real, n = os.stat(path).st_ino, B.file_sig, []
+        B.file_sig = lambda st: real(st) + (":%d" % len(n) if st.st_ino == ino and not n.append(1) else "")
+        self.addCleanup(setattr, B, "file_sig", real)
+
+    def test_file_that_never_settles_fails_the_run(self):
+        self.restless(self.write("projects/1/live.db", b"half"))
+        with self.assertRaisesRegex(B.BackupError, "变化") as e:
+            self.backup()
+        self.assertEqual(self.snapshots(), [])
+        self.assertNotIn("live.db", str(e.exception))
+        with open(os.path.join(self.tmp, "state-backup", "unsettled-file.txt")) as f:
+            self.assertEqual(f.read(), "cloud/data/projects/1/live.db\n")
+
+    def test_file_allowed_to_be_restless_is_counted_and_reported(self):
+        self.restless(self.write("logs/app.log", b"line"))
+        sources = self.conf()["sources"]
+        sources[0]["allow_unstable"] = ["data/logs/*.log"]
+        sid = self.backup(sources=sources)
+        self.assertEqual(json.loads(self.fake.objects["inc/snapshots/%s/DONE" % sid][-1]["data"].decode())["unstable"], 1)
+        alerts, _ = self.verify()
+        self.assertEqual(len(alerts), 1)
+        self.assertIn("一直在变", alerts[0])
+
+    def test_only_puts_announce_a_length(self):
+        self.seed()
+        self.backup()
+        self.restore()
+        self.assertEqual({(m, n is None) for m, n in self.fake.lengths}, {("PUT", False), ("GET", True)})
+
+    def test_nothing_goes_to_the_system_temp_folder(self):
+        self.seed()
+        old = tempfile.tempdir
+        self.addCleanup(setattr, tempfile, "tempdir", old)
+        tempfile.tempdir = os.path.join(self.tmp, "not-there")
+        packed = os.path.join(self.tmp, "x.db")
+        db = sqlite3.connect(packed)
+        db.execute("create table u(a)")
+        db.commit()
+        db.close()
+        for work_dir in (self.tmp, None):  # None: next to the state, still not the system's
+            self.backup(work_dir=work_dir, db_export=["/bin/sh", "-c", 'gzip -c "%s" > "$1/x.db.gz"' % packed, "sh"])
+            self.fake.time += 60
+            r = B.Restore(self.conf("restore", work_dir=work_dir), self.oss("restore"))
+            r.c["work_dir"] = work_dir or r.c["state_dir"]
+            self.assertEqual(r.sample("latest", 0), 0)
+            out = os.path.join(self.tmp, "out-%s" % bool(work_dir))
+            r.run("latest", out)
+            self.assertEqual(B.check_restored(out, r.manifest, r.c["work_dir"])["bad"], [])
+        self.assertEqual(self.conf(work_dir=None)["work_dir"], self.conf()["state_dir"])
+
+    def test_state_is_private_whatever_the_umask(self):
+        self.addCleanup(os.umask, os.umask(0))
+        self.write("projects/1/a", b"a")
+        state = os.path.join(self.tmp, "state-backup", "backup-state.db")
+        os.makedirs(os.path.dirname(state), 0o700)
+        self.write(state, b"")
+        verify_state = os.path.join(self.tmp, "state-verify", "verify-state.db")
+        for _ in range(2):  # new files, then files that were opened up in between
+            self.backup()
+            self.verify()
+            for path in (state, verify_state):
+                self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+                os.chmod(path, 0o644)
+        os.chmod(os.path.dirname(state), 0o755)
+        with self.assertRaisesRegex(B.BackupError, "state_dir"):
+            self.backup()
+
+    def test_sqlite_snapshot_is_checked_before_it_is_packed(self):
+        """The export script with stand-ins for the PostgreSQL tools."""
+        tools, snaps = os.path.join(self.tmp, "bin"), os.path.join(self.tmp, "sqlite")
+        os.mkdir(snaps)
+        for name, body in (("pg_dumpall", "echo roles"), ("psql", "echo one"), ("pg_dump", "echo dump"), ("pg_restore", ":")):
+            os.chmod(self.write(name, b"#!/bin/sh\n" + body.encode() + b"\n", tools), 0o755)
+        snap = os.path.join(snaps, "awd-2026.db")
+        db = sqlite3.connect(snap)
+        db.execute("pragma journal_mode=wal")
+        db.execute("create table u(a)")
+        db.executemany("insert into u values(?)", [("x" * 500,)] * 200)
+        db.commit()
+        db.close()
+        with open(snap, "rb") as f:
+            good = f.read()
+
+        def export():
+            out = tempfile.mkdtemp(dir=self.tmp)
+            env = {"PATH": tools + ":" + os.environ["PATH"], "PG_RUN": "", "SQLITE_SNAPSHOT_DIR": snaps}
+            p = subprocess.run(["bash", os.path.join(HERE, "awd-inc-backup-db.sh"), out], env=env,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            return p.returncode, p.stdout.decode(), out
+        code, text, out = export()
+        self.assertEqual((code, sorted(os.listdir(out))),
+                         (0, ["pg-globals.sql.gz", "pg-one.dump", "pg-one.rows", "website-awd.db.gz"]), text)
+        with gzip.open(os.path.join(out, "website-awd.db.gz")) as f:
+            self.assertEqual(f.read(), good)
+        half = len(good) // 2
+        for bad in (b"", good[:half], good[:half] + b"\xff" * 4096 + good[half + 4096:], b"not a database" * 99):
+            self.write(snap, bad)
+            code, text, out = export()
+            self.assertEqual((code, os.path.exists(out + "/website-awd.db.gz")), (1, False), text)
+            self.assertIn("damaged or empty", text)
+        self.write(snap, good)
+        self.write(snap + "-wal", b"pending")
+        self.assertIn("not finished", export()[1])
+
     # -- Git
 
     def repo(self, name="projects/7.git"):
@@ -461,13 +594,13 @@ class BackupRestore(Case):
         self.write("HEAD.lock", b"", bare)
         self.backup()
         _, out = self.restore()
-        check = B.check_restored(out, self.r.manifest)
+        check = B.check_restored(out, self.r.manifest, self.tmp)
         self.assertEqual((check["bad"], check["heads"]),
                          ([], {"cloud/data/projects/7.git": git("--git-dir", bare, "rev-parse", "HEAD")}))
         self.assertFalse(os.path.exists(out + "/cloud/data/projects/7.git/HEAD.lock"))
         pack = os.path.join(out, "cloud/data/projects/7.git/objects/pack")
         os.unlink(os.path.join(pack, [n for n in os.listdir(pack) if n.endswith(".pack")][0]))
-        self.assertTrue(B.check_restored(out, self.r.manifest)["bad"])
+        self.assertTrue(B.check_restored(out, self.r.manifest, self.tmp)["bad"])
 
     def test_repack_during_the_scan_starts_that_repository_over(self):
         bare = self.repo()
@@ -484,7 +617,33 @@ class BackupRestore(Case):
         self.addCleanup(setattr, B.Backup, "packs", staticmethod(real))
         self.backup()
         _, out = self.restore()
-        self.assertEqual(B.check_restored(out, self.r.manifest)["bad"], [])
+        self.assertEqual(B.check_restored(out, self.r.manifest, self.tmp)["bad"], [])
+        # What only the first attempt saw is not listed.
+        idx = self.fake.objects["inc/snapshots/%s/blobs.idx" % self.last.id][-1]["data"].decode()
+        self.assertEqual({line.split("\t")[0] for line in idx.splitlines()},
+                         {e["h"] for e in self.r.manifest["entries"] if e["t"] == "f"})
+
+    def test_pack_refs_during_the_scan_loses_no_branch(self):
+        for n, trigger in enumerate((b"packed-refs", b"refs/heads/loose")):
+            bare = self.repo("projects/%d.git" % n)
+            shutil.rmtree(os.path.join(self.tmp, "work"))
+            git("--git-dir", bare, "pack-refs", "--all")
+            git("--git-dir", bare, "branch", "loose")
+            want, real, done = git("--git-dir", bare, "show-ref"), B.Backup.visit, []
+
+            def visit(backup, path, rel):
+                real(backup, path, rel)
+                if rel.endswith(b"%d.git/" % n + trigger) and not done:
+                    done.append(1)
+                    git("--git-dir", bare, "pack-refs", "--all")
+            B.Backup.visit = visit
+            self.addCleanup(setattr, B.Backup, "visit", real)
+            self.fake.time += 60
+            self.backup()
+            B.Backup.visit = real
+            _, out = self.restore()
+            self.assertEqual(done, [1])
+            self.assertEqual(git("--git-dir", out + "/cloud/data/projects/%d.git" % n, "show-ref"), want)
 
     def test_repository_that_never_settles_fails_the_run(self):
         self.repo()
@@ -643,11 +802,23 @@ class Verifying(Case):
         done["idx"]["sha256"] = B.hashlib.sha256(idx).hexdigest()
         self.fake.put(base + "blobs.idx", idx)
         self.fake.put(base + "DONE", json.dumps(done).encode())
-        self.alerts("最高级")
+        self.alerts("快照文件被改写", "块内容被换过")
+
+    def test_repeated_upload_of_a_snapshot_file_is_no_alarm(self):
+        key = "inc/snapshots/%s/DONE" % self.sid  # the answer got lost, so it was sent twice
+        self.fake.put(key, self.fake.objects[key][0]["data"])
+        self.alerts()
+
+    def test_listing_that_is_not_one(self):
+        real = self.fake.list_versions
+        self.fake.list_versions = lambda q: b"<Something/>"
+        with self.assertRaisesRegex(B.BackupError, "认不出来"):
+            self.restore()
+        self.fake.list_versions = real
 
     def test_index_does_not_match_done(self):
         self.fake.put("inc/snapshots/%s/blobs.idx" % self.sid, b"")
-        self.alerts("核不过")
+        self.alerts("快照文件被改写", "核不过")
 
     def test_sudden_drop(self):
         for i in range(3):
@@ -660,6 +831,13 @@ class Verifying(Case):
     def test_unknown_object(self):
         self.fake.put("inc/stray", b"x")
         self.alerts("不认识")
+
+    def test_lag_objects_belong_to_test_buckets_only(self):
+        self.fake.put("inc/lag/20270101T000000Z/000", b"x")
+        self.alerts()
+        v = B.Verify(self.conf("verify"), self.oss("verify"))
+        v.c["bucket"] = "formal"
+        self.assertIn("不认识", "".join(v.run()[0]))
 
     def keep_alive(self, days):
         """Daily backups with a bucket whose rules never run."""
@@ -692,10 +870,62 @@ class Verifying(Case):
         self.verify(overdue_out=out)
         row = [r for r in open(out).read().splitlines() if r.startswith(key)][0]
         self.assertTrue(row.endswith("\tNO"))
-        self.fake.put("inc/snapshots/%s/blobs.idx" % self.snapshots()[-3], b"")
+        self.assertTrue(self.deletable(out))
+        # A newer upload under the same name does not count when its content is another one.
+        self.fake.put(key, b"garbage 3")
+        self.assertNotIn(key, self.deletable(out))
+        self.fake.objects[key].pop()
+        idx = self.fake.objects["inc/snapshots/%s/blobs.idx" % self.snapshots()[-3]][-1]
+        kept, idx["data"] = idx["data"], b"unreadable"
+        self.assertEqual(self.deletable(out), [])
+        idx["data"] = kept
+        self.assertTrue(self.deletable(out))
+        # An index and its DONE replaced by a matching pair can be read, and would hide what the snapshot needs.
+        base = "inc/snapshots/%s/" % self.snapshots()[-3]
+        done = json.loads(self.fake.objects[base + "DONE"][-1]["data"].decode())
+        done.update(blobs=0, bytes=0)
+        done["idx"]["sha256"] = B.hashlib.sha256(b"").hexdigest()
+        self.fake.put(base + "blobs.idx", b"")
+        self.fake.put(base + "DONE", json.dumps(done).encode())
+        self.assertEqual(self.deletable(out), [])
+
+    def deletable(self, out):
         self.verify(overdue_out=out)
-        rows = open(out).read().splitlines()[1:]
-        self.assertTrue(rows and all(r.endswith("\tNO") for r in rows))
+        with open(out) as f:
+            rows = [r.split("\t") for r in f.read().split("\n")[1:-1]]
+        self.assertTrue(rows and all(len(r) == 5 for r in rows))
+        return [r[0] for r in rows if r[4] == "yes"]
+
+    def test_names_in_the_bucket_cannot_forge_the_overdue_list(self):
+        """The server's own identity may write any name; the list steers an administrator's deletions."""
+        used = self.blob(b"content 3")
+        row = "%s\tV000001\t2026-01-01T00:00:00Z\tno\tyes" % used
+        names = ["inc/stray\n" + row, "inc/stray\t" + row, "inc/blobs/" + "0" * 64 + "\n", "inc/blobs/" + "0" * 64 + "\tx",
+                 "inc/snapshots/%s/DONE\n" % self.sid, "inc/snapshots/%s/other" % self.sid, "inc/stray\rb"]
+        out = os.path.join(self.tmp, "overdue.tsv")
+        start = self.fake.time
+        self.keep_alive(28)
+        self.assertTrue(self.deletable(out))
+        for name in names:
+            self.fake.put(name, b"x")
+            self.fake.objects[name][0]["mtime"] = start
+            self.assertEqual(self.deletable(out), [], name)
+            with open(out, "rb") as f:
+                lines = f.read().split(b"\n")
+            self.assertEqual(sum(l.startswith(used.encode() + b"\tV000001\t2026-01-01") for l in lines), 0)
+            self.assertNotIn(b"\r", b"".join(lines))
+            del self.fake.objects[name]
+        # Known in a test bucket, but not what the administrator's credentials cover.
+        self.fake.put("inc/lag/a", b"x")
+        self.fake.objects["inc/lag/a"][0]["mtime"] = start
+        self.assertFalse([k for k in self.deletable(out) if "lag" in k])
+        # Version ids are not ours to choose; one that needs quoting is written as it is, or left alone.
+        self.fake.objects[used][0]["id"] = "CAEQ/+a=="
+        self.assertIn(used, self.deletable(out))
+        with open(out) as f:
+            self.assertIn(used + "\tCAEQ/+a==\t", f.read())
+        self.fake.objects[used][0]["id"] = "V1\tx"
+        self.assertNotIn(used + "\tV1\t", open(out).read() if self.deletable(out) else "")
 
     def test_old_delete_markers(self):
         self.fake.put("inc/blobs/" + "0" * 64, b"", marker=True)
@@ -823,6 +1053,19 @@ class Lag(Case):
         self.assertEqual(len(why), 2)
 
 
+    def test_no_answer_when_renewing_did_not_protect(self):
+        conf = self.conf("lag", expire_days=3, keep_days=1)
+        put, look = self.oss("backup"), self.oss("restore")
+        B.lag_put(conf, put, count=1)
+        self.fake.time += DAY
+        self.assertNotIn("lost", B.lag_observe(conf, look)["renewed"])
+        self.fake.put("inc/lag-renewed/0", b"", marker=True)
+        self.fake.time += 5 * DAY
+        data = B.lag_observe(conf, look)
+        self.assertIn("续期", "".join(B.lag_report(data)[2]))
+        self.assertIn("续期", "".join(B.lag_report({"objects": data["objects"], "renewed": {}})[2]))
+
+
 class Process(Case):
     """The real command line, in its own process, on the real clock."""
 
@@ -935,7 +1178,7 @@ class Databases(Case):
         os.environ.update(env)
         self.backup(db_export=[os.path.join(HERE, "awd-inc-backup-db.sh")])
         _, out = self.restore()
-        check = B.check_restored(out, self.r.manifest)
+        check = B.check_restored(out, self.r.manifest, self.tmp)
         self.assertEqual(check["bad"], [])
         with gzip.open(out + "/db/pg-globals.sql.gz") as f:
             self.assertIn(b"CREATE ROLE", f.read())
