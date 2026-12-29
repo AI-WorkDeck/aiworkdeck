@@ -92,6 +92,31 @@ test('the portal shows the assistant tab only while the lawyer has it open, and 
   assert.equal(vm.agentAvailable, false)
 })
 
+test('a case the lawyer deleted: the portal says the assistant is closed, and an open chat stops (dev-board#3020)', async () => {
+  const closed = Object.assign(new Error('server words'), { status: 403, reason: 'CASE_CLOSED' })
+  let refusal = closed
+  const vm = instance(options('components/dd/DdClientWorkspace.vue', {
+    DdClientChecklist: null, ClientPortalChat: null, ClientAgentChat: null, listCloudConnections: async () => [],
+    isClientPortalBuild: () => true, connectDdClient: null, listDdClientConnections: async () => [], removeDdClientConnection: null,
+    ddClientRead: async () => [], ddClientWrite: null, ddClientIdentity: () => '', pollDdClientNotifications: null,
+    ddNotificationPermission: () => 'unavailable', enableDdNotifications: null,
+    portalAgentInfo: async () => { throw refusal },
+  }), { $t: await translator() })
+  vm.connections = [{ id: 'portal-1', projectId: 2 }]
+  vm.selectedId = 'portal-1'
+  await vm.loadAgentInfo()
+  assert.deepEqual([vm.caseClosed, vm.agentAvailable], [true, false])
+  refusal = Object.assign(new Error('x'), { status: 500 })
+  await vm.loadAgentInfo()
+  assert.equal(vm.caseClosed, false, 'any other failure only hides the tab')
+  assert.match(source('components/dd/DdClientWorkspace.vue'), /v-if="caseClosed"[^>]*>\{\{ \$t\('clientAgent\.portal\.caseClosed'\)/)
+
+  const { vm: open } = await chat({ messages: async () => { throw closed } })
+  await open.poll()
+  assert.equal(open.stopped, true)
+  assert.equal(open.error, '这份案卷已停用，不能再向 AI 助手提问，请直接联系律师。')
+})
+
 test('joining with a code shows the assistant tab even though the selection is set before the project list loads', async () => {
   const opts = options('components/dd/DdClientWorkspace.vue', {
     DdClientChecklist: null, ClientPortalChat: null, ClientAgentChat: null, listCloudConnections: async () => [],

@@ -143,8 +143,9 @@ public class FileTools implements AgentToolComponent {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
                     String pathStr = file.toAbsolutePath().toString();
+                    String fileName = file.getFileName().toString();
                     if (pathStr.contains("/.git/") || pathStr.contains("/target/") || pathStr.contains("/node_modules/")
-                            || file.getFileName().toString().startsWith("~$")) {
+                            || fileName.startsWith("~$") || fileName.startsWith(".pptx-export-")) {
                         return FileVisitResult.CONTINUE;
                     }
 

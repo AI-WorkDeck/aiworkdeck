@@ -182,8 +182,9 @@ public class AiModelCatalogController {
         ModelPriceDisplayService.ChargedRate rate = domestic || priceDisplayService == null ? null : priceDisplayService.currentRate();
         double factor = domestic ? catalog.marginMultiplier() : rate == null ? 1 : rate.factor();
         List<Map<String, Object>> models = new ArrayList<>();
+        var offered = chatModelFactory.offeredForMenu();   // international platform: the website's list (dev-board#2286)
         for (var m : catalog.models()) {
-            if (chatModelFactory.notOffered(m.id())) continue;
+            if (offered != null && offered.lacks(m.id()) || chatModelFactory.notOffered(m.id())) continue;
             Map<String, Object> dto = new LinkedHashMap<>();
             dto.put("id", m.id()); dto.put("name", m.name()); dto.put("vendor", m.vendor());
             dto.put("aliases", List.of()); dto.put("region", "GLOBAL");
@@ -193,7 +194,8 @@ public class AiModelCatalogController {
             dto.put("tiered", m.tiered());
             // 名单为空 = 阿里云还没有确认任何一个：界面照旧，不显示处理地点（dev-board#2650）
             if (!catalog.mainlandModels().isEmpty()) dto.put("mainland", catalog.mainlandModels().contains(m.id()));
-            if (m.note() != null) dto.put("note", m.note());
+            String note = m.note() != null || offered == null ? m.note() : offered.note(m.id());
+            if (note != null) dto.put("note", note);
             // Claude keeps what it read in the prompt cache, and storing costs 1.25 times the input price: show the most that
             // text can cost (dev-board#2989). Reading it again costs far less.
             double input = !domestic && m.id().startsWith("anthropic/") ? m.inputPricePerMillion() * 1.25 : m.inputPricePerMillion();
@@ -222,6 +224,8 @@ public class AiModelCatalogController {
         body.put("models", models);
         // platform catalogue only: the picker shows "Some models aren't available in your region." (item 302)
         body.put("regionLimited", catalog.regionHidden() > 0);
+        // a saved pick of one of these is replaced without a message; any other replacement is announced (dev-board#2286)
+        body.put("regionHiddenVendors", catalog.regionHidden() > 0 ? chatModelFactory.regionHiddenVendors() : List.of());
         return ResponseEntity.ok(body);
     }
 
