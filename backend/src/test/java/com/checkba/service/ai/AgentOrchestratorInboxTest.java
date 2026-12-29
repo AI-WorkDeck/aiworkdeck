@@ -1093,6 +1093,92 @@ class AgentOrchestratorInboxTest {
         assertEquals("", okNote, "已登录正常查到不应误标");
     }
 
+    /** PR #2872 发布负责人追加：没登录且一次法规查询也没成功时，写「经核实/已查证/经查询/Verified」即使未引具体法条也须标未核实；查成功过的与说案卷文件的不误标。 */
+    @Test
+    void verificationClaimWithoutStatuteCitationRequiresUnverifiedWhenNoLawLookupSucceeded() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.unusableToolNames()).thenReturn(com.checkba.service.ai.tools.LegalTools.pkulawToolNames());
+
+        // 1. 中文无条号但写「经核实」「已查证」「经查询」-> 必须补标，模型拒不补标时服务端兜底标未核实并说明未登录
+        for (String claim : List.of(
+                "经核实，违约金过高可以请求法院酌减。",
+                "已查证，根据现行法律规定，逾期利息不得超过法定上限。",
+                "经查询，该约定在现行法下无效。",
+                "经核实，可以支持。")) {
+            int reqBefore = modelRequests.size();
+            lawTurn("claim-zh-" + claim.hashCode(), "违约金约定过高怎么办", matterWith(true),
+                    AiMessage.from(claim), AiMessage.from("维持上述结论。"));
+            assertEquals(2, modelRequests.size() - reqBefore, "无条号但写「" + claim + "」必须触发补标一轮");
+            String saved = mockingDetails(messageService).getInvocations().stream()
+                    .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                    .map(i -> i.getArgument(4, String.class))
+                    .reduce((a, b) -> b).orElse("");
+            assertTrue(saved.contains("未核实") && saved.contains("未登录"),
+                    "无条号但写「" + claim + "」服务端必须兜底标未核实并说明未登录，实际：" + saved);
+        }
+
+        // 2. 英文无条号但写 Verified / I have verified -> 必须补标并兜底英文 Unverified + not signed in
+        for (String claim : List.of(
+                "Verified: under Chinese law, excessive liquidated damages may be reduced.",
+                "I have checked and confirmed that the court may reduce the penalty.")) {
+            int reqBefore = modelRequests.size();
+            lawTurn("claim-en-" + claim.hashCode(), "Can liquidated damages be reduced?", matterWith(true),
+                    AiMessage.from(claim), AiMessage.from("No changes."));
+            assertEquals(2, modelRequests.size() - reqBefore, "English claim without article must trigger corrective round: " + claim);
+            String saved = mockingDetails(messageService).getInvocations().stream()
+                    .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                    .map(i -> i.getArgument(4, String.class))
+                    .reduce((a, b) -> b).orElse("");
+            assertTrue(saved.toLowerCase(java.util.Locale.ROOT).contains("unverified")
+                            && saved.toLowerCase(java.util.Locale.ROOT).contains("not signed in"),
+                    "English claim fallback must include unverified + not signed in: " + saved);
+        }
+
+        // 3. 反例（说的是案卷文件/合同原件/工商信息，不是法律依据）-> 不能误标
+        for (String other : List.of(
+                "经核对案卷文件，甲方已于3月5日签收。",
+                "经核实合同原件，交货期约定为15日。",
+                "经查询企查查工商信息，该公司注册资本为1000万元。",
+                "I verified the case files and confirmed the contract was signed on March 5.",
+                "After checking the company registry, the registered capital is 10M.")) {
+            int reqBefore = modelRequests.size();
+            lawTurn("claim-other-" + other.hashCode(), "帮我核对一下材料", matterWith(true), AiMessage.from(other));
+            assertEquals(1, modelRequests.size() - reqBefore, "核对非法律依据事项不应触发补标轮：" + other);
+            String saved = mockingDetails(messageService).getInvocations().stream()
+                    .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                    .map(i -> i.getArgument(4, String.class))
+                    .reduce((a, b) -> b).orElse("");
+            assertFalse(saved.contains("未核实") || saved.toLowerCase(java.util.Locale.ROOT).contains("unverified"),
+                    "核对非法律依据事项不应误标：" + saved);
+        }
+
+        // 4. 反例（已登录且本轮法规查询成功过）-> 写「经核实」/ Verified 不能误标
+        when(tools.unusableToolNames()).thenReturn(java.util.Set.of());
+        when(tools.execute(eq("law_search"), any(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("《中华人民共和国民法典》第五百八十五条 当事人可以约定一方违约时应当支付一定数额的违约金。", null, true));
+        AiMessage searchCall = AiMessage.from(List.of(ToolExecutionRequest.builder().id("s").name("law_search")
+                .arguments("{\"query\":\"违约金过高酌减\"}").build()));
+        int reqBefore = modelRequests.size();
+        lawTurn("claim-after-success-zh", "违约金过高怎么办", matterWith(true),
+                searchCall, AiMessage.from("经核实，根据现行法律规定，违约金过高可以请求法院酌减。"));
+        assertEquals(2, modelRequests.size() - reqBefore, "查成功过后写经核实不应触发补标轮");
+        String afterSuccessZh = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertFalse(afterSuccessZh.contains("未核实"), afterSuccessZh);
+
+        reqBefore = modelRequests.size();
+        lawTurn("claim-after-success-en", "Can liquidated damages be reduced?", matterWith(true),
+                searchCall, AiMessage.from("Verified: under Chinese law, excessive liquidated damages may be reduced."));
+        assertEquals(2, modelRequests.size() - reqBefore, "English Verified after successful lookup must not trigger corrective round");
+        String afterSuccessEn = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertFalse(afterSuccessEn.toLowerCase(java.util.Locale.ROOT).contains("unverified"), afterSuccessEn);
+    }
+
     /** 重启后账本空了：历史里引着的法律数据库结果仍算出处；历史里别的工具读回来的、助理自己说过的不算。 */
     @Test
     void anArticleFoundInAnEarlierTurnHasASource() {

@@ -42,9 +42,9 @@ final class LawSourceDownPolicy {
 
     static final Set<String> WEB_LOOKUP_TOOLS = Set.of("search_web", "browse_url");
 
-    /** 没写法名的条号（第N条 / Article N）。 */
+    /** 没写法名的条号（第N条 / Article N），排除中文量词「第N条批注/建议/意见/消息…」等非条文用法。 */
     private static final Pattern BARE_ARTICLE = Pattern.compile(
-            "第\\s*[0-9０-９一二三四五六七八九十百千零〇两]+\\s*条|(?i)\\barticle\\s+\\d+");
+            "第\\s*[0-9０-９一二三四五六七八九十百千零〇两]+\\s*条(?!\\s*(?:批注|评论|意见|建议|消息|记录|事项|任务|待办|线索|提醒|问题|回复|备注|理由))|(?i)\\barticle\\s+\\d+");
     /** 英文里带法名的条文（Article 577 of the Civil Code / Civil Code, Article 577）。 */
     private static final Pattern NAMED_ARTICLE_EN = Pattern.compile(
             "(?i)\\barticle\\s+\\d+\\s+of\\s+(?:the\\s+)?(?:[\\w'’-]+\\s+){0,8}?"
@@ -63,6 +63,26 @@ final class LawSourceDownPolicy {
             "(?<!不得声称|不能声称|不得称|不能称|不得写成|不得|不能|不应|并非|不是|未|没有|不|「|『|“|\")(?:已|均已|已经|都已|经)(?:逐条|全部)?(?:核实|核验|验证)"
                     + "|(?i)\\b(?:all|fully|have|has\\s+been|were|was|is|are)\\s+verified\\b"
                     + "|(?i)(?<!not\\s|never\\s)\\bverified\\s*:");
+    /** 无具体条号时的核实/查证/查询宣称（中英文，排除否定式与引用前文更正句）。 */
+    private static final Pattern LOOKUP_OR_VERIFY_CLAIM = Pattern.compile(
+            "(?<!不得声称|不能声称|不得称|不能称|不得写成|不得|不能|不应|并非|不是|未|没有|不|无|无需|尚未|「|『|“|\")"
+                    + "(?:(?:已|均已|已经|都已|经|经过)(?:逐条|全部|权威|官方|法律|法规|法条)?(?:核实|核验|验证|查证|查验|查询|检索|核对)|经查(?![看明]?无))"
+                    + "|(?i)(?<!not\\s|never\\s|un|without\\s|no\\s|cannot\\s|can't\\s|could\\s+not\\s|didn't\\s|did\\s+not\\s|haven't\\s|have\\s+not\\s|hasn't\\s|has\\s+not\\s)"
+                    + "(?:\\b(?:all|fully|have|has\\s+been|were|was|is|are)\\s+(?:verified|confirmed|checked)\\b"
+                    + "|\\bverified\\s*:"
+                    + "|\\b(?:i|we)\\s+(?:have\\s+)?(?:verified|checked|queried|confirmed|looked\\s+up)\\b"
+                    + "|\\b(?:upon|after)\\s+(?:verification|checking|querying|searching|consulting)\\b"
+                    + "|\\bas\\s+verified\\b)");
+    /** 明确在说案卷文件、合同原件、工商信息、批注、日程等非法律依据事项。 */
+    private static final Pattern NON_LEGAL_MATTER = Pattern.compile(
+            "案卷|卷宗|文件|文档|合同|协议|附件|证据|材料|邮件|纪要|笔录|清单|表格|账目|发票|回执|原件|副本|起诉状|答辩状|函件|催告函|通知书|批注|日程|日历|会议|录音|转写稿|工商|企查查|企业信息|股东|财报|金额|算式|日期|签章|页码"
+                    + "|(?i)\\b(?:case\\s+files?|project\\s+files?|files?|documents?|contracts?|agreements?|nda|attachments?|exhibits?|evidence|materials?|emails?|minutes|transcripts?|spreadsheets?|tables?|invoices?|receipts?|originals?|copies|pleadings?|letters?|comments?|calendar|schedule|meetings?|recordings?|company|corporate|enterprise|registry|shareholders?|qichacha|financial|figures?|amounts?|numbers?|calculations?|dates?|deadlines?|signatures?|page\\s+numbers?)\\b");
+    /** 明确在说法律依据/法规/现行法/效力。 */
+    private static final Pattern LEGAL_BASIS_TOPIC = Pattern.compile(
+            "法律|法规|法条|条文|司法解释|规章|条例|现行有效|现行法|依法|法定|法律依据|法律规定|法源|法宝|权威来源|裁判规则|司法实践|民法典|刑法|公司法|劳动法|合同法|民诉法|刑诉法|行政法|宪法"
+                    + "|(?i)\\b(?:statutes?|statutory|prc\\s+law|chinese\\s+law|under\\s+law|by\\s+law|legal\\s+(?:basis|provisions?|rules?|authority|requirements?|standards?|effect|validity|liability)|enforceable|unenforceable|regulations?|judicial\\s+interpretations?|civil\\s+code|criminal\\s+law|company\\s+law|labor\\s+law|labour\\s+law|contract\\s+law|pkulaw|authoritative\\s+source)\\b");
+    private static final Pattern SENTENCE_SPLIT = Pattern.compile(
+            "[。！？!?\\n]+|(?<!\\b(?:Art|Sec|No|Mr|Ms|Dr|vs|Inc|Ltd|Co|p\\.a))\\.(?=\\s|$)");
     /** 已说明原因是未登录。 */
     private static final Pattern NOT_SIGNED_IN_REASON = Pattern.compile(
             "未登录|没登录|没有登录|尚未登录|未连接账户|没连账户|登录账户|登录后"
@@ -70,9 +90,11 @@ final class LawSourceDownPolicy {
 
     private boolean down;
     private boolean notOfferedNotSignedIn;
+    private boolean lawLookupSucceeded;
     private int webLookups;
     private boolean finalReminded;
     private boolean pendingCorrection;
+    private boolean pendingClaimOnly;
     private String pendingLanguageSample = "";
     private boolean articleAttempted;
 
@@ -168,8 +190,33 @@ final class LawSourceDownPolicy {
         return notOfferedNotSignedIn;
     }
 
+    /** 本轮至少成功完成过一次法规数据库查询或官方权威法源访问。 */
+    synchronized void noteLawLookupSucceeded() {
+        lawLookupSucceeded = true;
+    }
+
+    synchronized boolean hasLawLookupSucceeded() {
+        return lawLookupSucceeded;
+    }
+
     static boolean claimsVerified(String answer) {
         return answer != null && VERIFIED_CLAIM.matcher(answer).find();
+    }
+
+    /**
+     * 无具体条号时，回答里是否写了「经核实 / 已查证 / 经查询 / Verified / I have verified」这类核实宣称，
+     * 且不是在说案卷文件/合同原件/工商信息等非法律依据事项。
+     * {@code strictAmbiguous=true}（未登录或法源不可用态）下，拿不准的宣称宁可标。
+     */
+    static boolean hasUnverifiedLegalClaim(String answer, boolean strictAmbiguous) {
+        if (answer == null || answer.isBlank()) return false;
+        for (String sentence : SENTENCE_SPLIT.split(answer)) {
+            if (sentence.isBlank() || !LOOKUP_OR_VERIFY_CLAIM.matcher(sentence).find()) continue;
+            if (LEGAL_BASIS_TOPIC.matcher(sentence).find()) return true;
+            if (NON_LEGAL_MATTER.matcher(sentence).find()) continue;
+            if (strictAmbiguous) return true;
+        }
+        return false;
     }
 
     /**
@@ -225,43 +272,71 @@ final class LawSourceDownPolicy {
     }
 
     /**
-     * 收尾检查：不可用态或开场因未登录未下发法宝工具时，回答提到具体条文却没有未核实标注、
-     * 或自称已核实时，返回一次性提醒并置位；其余 null。
+     * 收尾检查：
+     * <ol>
+     *   <li>不可用态或开场因未登录未下发法宝工具时，回答提到具体条文却没有未核实标注、或自称已核实；</li>
+     *   <li>本轮一次法规查询也没成功时，即使没引具体条文，回答写了「经核实 / 已查证 / 经查询 / Verified」这类涉及法律依据（或拿不准）的宣称；</li>
+     * </ol>
+     * 返回一次性提醒并置位；其余 null。
      */
     synchronized String finalAnswerReminder(String answer) {
-        if ((!down && !notOfferedNotSignedIn) || finalReminded || answer == null || !citesStatute(answer)) return null;
-        boolean marked = UNVERIFIED_MARK.matcher(answer).find();
-        boolean claimsVerified = claimsVerified(answer);
-        if (marked && !claimsVerified) return null;
-        finalReminded = true;
-        pendingCorrection = true;
-        pendingLanguageSample = answer;
-        if (!down) {
+        if (finalReminded || answer == null) return null;
+        if ((down || notOfferedNotSignedIn) && citesStatute(answer)) {
+            boolean marked = UNVERIFIED_MARK.matcher(answer).find();
+            boolean claimsVerified = claimsVerified(answer);
+            if (marked && !claimsVerified) return null;
+            finalReminded = true;
+            pendingCorrection = true;
+            pendingClaimOnly = false;
+            pendingLanguageSample = answer;
+            if (!down) {
+                return LangText.of(
+                        "[系统提醒] 当前未登录账户，本轮未下发北大法宝法规检索工具，未能查询核实任何法条。你的回答引用了具体条文，但没有标明哪些条文内容未经权威来源核实"
+                                + (claimsVerified ? "，还写了「已核实 / 经核实」类说法" : "") + "。不要重写整段回答，也不要再调用工具："
+                                + "只用 <final> 补一段简短说明——说明因当前未登录账户未能查询权威法源，列出没有从权威来源取得原文的条文并标注「未核实」（用户文件里写着的，注明文件即可，不标），"
+                                + "前文若有「已核实 / 经核实 / 已核对」之类说法要明确更正；原文确实取自国家法律法规数据库等权威来源的，注明出处即可。",
+                        "[System reminder] The user is not signed in, so PKULaw statute lookup tools were not offered in this run and no statute could be verified against PKULaw. "
+                                + "Your answer cites specific statute articles without saying which texts were not verified against an authoritative source"
+                                + (claimsVerified ? ", and it claims they were verified" : "") + ". Do not rewrite the answer "
+                                + "and do not call tools: reply only with a short <final> note explaining that statute lookup was unavailable because the user is not signed in, "
+                                + "listing the articles whose text was not retrieved from an authoritative source and marking them \"unverified\" (what stands in the user's files is not marked; name the file), "
+                                + "and explicitly correcting any earlier claim of verification; for text actually taken from an authoritative "
+                                + "source such as the national laws database, just name the source.");
+            }
             return LangText.of(
-                    "[系统提醒] 当前未登录账户，本轮未下发北大法宝法规检索工具，未能查询核实任何法条。你的回答引用了具体条文，但没有标明哪些条文内容未经权威来源核实"
-                            + (claimsVerified ? "，还写了「已核实 / 经核实」类说法" : "") + "。不要重写整段回答，也不要再调用工具："
-                            + "只用 <final> 补一段简短说明——说明因当前未登录账户未能查询权威法源，列出没有从权威来源取得原文的条文并标注「未核实」（用户文件里写着的，注明文件即可，不标），"
-                            + "前文若有「已核实 / 经核实 / 已核对」之类说法要明确更正；原文确实取自国家法律法规数据库等权威来源的，注明出处即可。",
-                    "[System reminder] The user is not signed in, so PKULaw statute lookup tools were not offered in this run and no statute could be verified against PKULaw. "
-                            + "Your answer cites specific statute articles without saying which texts were not verified against an authoritative source"
+                    "[系统提醒] 本轮北大法宝法源不可用，你的回答引用了具体条文，但没有标明哪些条文内容未经权威来源核实"
+                            + (claimsVerified ? "，还写了「已核实」类说法" : "") + "。不要重写整段回答，也不要再调用工具："
+                            + "只用 <final> 补一段简短说明——列出没有从权威来源取得原文的条文并标注「未核实」（用户文件里写着的，注明文件即可，不标），"
+                            + "前文若有「已核实 / 已核对」之类说法要明确更正；原文确实取自国家法律法规数据库等权威来源的，注明出处即可。",
+                    "[System reminder] The PKULaw legal source was unavailable in this run and your answer cites specific "
+                            + "statute articles without saying which texts were not verified against an authoritative source"
                             + (claimsVerified ? ", and it claims they were verified" : "") + ". Do not rewrite the answer "
-                            + "and do not call tools: reply only with a short <final> note explaining that statute lookup was unavailable because the user is not signed in, "
-                            + "listing the articles whose text was not retrieved from an authoritative source and marking them \"unverified\" (what stands in the user's files is not marked; name the file), "
-                            + "and explicitly correcting any earlier claim of verification; for text actually taken from an authoritative "
+                            + "and do not call tools: reply only with a short <final> note that lists the articles whose text "
+                            + "was not retrieved from an authoritative source and marks them \"unverified\" (what stands in the user's files is not marked; name the file), and explicitly "
+                            + "correct any earlier claim of verification; for text actually taken from an authoritative "
                             + "source such as the national laws database, just name the source.");
         }
-        return LangText.of(
-                "[系统提醒] 本轮北大法宝法源不可用，你的回答引用了具体条文，但没有标明哪些条文内容未经权威来源核实"
-                        + (claimsVerified ? "，还写了「已核实」类说法" : "") + "。不要重写整段回答，也不要再调用工具："
-                        + "只用 <final> 补一段简短说明——列出没有从权威来源取得原文的条文并标注「未核实」（用户文件里写着的，注明文件即可，不标），"
-                        + "前文若有「已核实 / 已核对」之类说法要明确更正；原文确实取自国家法律法规数据库等权威来源的，注明出处即可。",
-                "[System reminder] The PKULaw legal source was unavailable in this run and your answer cites specific "
-                        + "statute articles without saying which texts were not verified against an authoritative source"
-                        + (claimsVerified ? ", and it claims they were verified" : "") + ". Do not rewrite the answer "
-                        + "and do not call tools: reply only with a short <final> note that lists the articles whose text "
-                        + "was not retrieved from an authoritative source and marks them \"unverified\" (what stands in the user's files is not marked; name the file), and explicitly "
-                        + "correct any earlier claim of verification; for text actually taken from an authoritative "
-                        + "source such as the national laws database, just name the source.");
+        if (!lawLookupSucceeded && hasUnverifiedLegalClaim(answer, down || notOfferedNotSignedIn)) {
+            finalReminded = true;
+            pendingCorrection = true;
+            pendingClaimOnly = true;
+            pendingLanguageSample = answer;
+            if (!down && notOfferedNotSignedIn) {
+                return LangText.of(
+                        "[系统提醒] 当前未登录账户，本轮未下发北大法宝法规检索工具，一次法规查询也没有成功。你的回答写了「经核实 / 已查证 / 经查询」类说法，但所涉法律依据并未经权威法源核实。"
+                                + "不要重写整段回答，也不要再调用工具：只用 <final> 补一段简短说明——更正前文已核实类说法，说明因当前未登录账户未能查询权威法源，上述法律依据标为「未核实」（用户文件里写着的，注明文件即可，不标）。",
+                        "[System reminder] The user is not signed in, so PKULaw statute lookup tools were not offered in this run and no statute lookup succeeded. "
+                                + "Your answer claims verification or lookup of legal basis without retrieving an authoritative source. Do not rewrite the answer and do not call tools: "
+                                + "reply only with a short <final> note correcting the earlier verification claim, explaining that statute lookup was unavailable because the user is not signed in, "
+                                + "and marking the legal basis as \"unverified\" (what stands in the user's files is not marked; name the file).");
+            }
+            return LangText.of(
+                    "[系统提醒] 本轮没有成功完成任何法规检索，你的回答却写了「经核实 / 已查证 / 经查询」类说法。不要重写整段回答，也不要再调用工具："
+                            + "只用 <final> 补一段简短说明——明确更正前文已核实类说法，并将未经权威法源核实的法律依据标为「未核实」（用户文件里写着的，注明文件即可，不标）。",
+                    "[System reminder] No statute lookup succeeded in this run, yet your answer claims legal verification. Do not rewrite the answer and do not call tools: "
+                            + "reply only with a short <final> note correcting the earlier verification claim and marking the legal basis not retrieved from an authoritative source as \"unverified\" (what stands in the user's files is not marked; name the file).");
+        }
+        return null;
     }
 
     /**
@@ -275,30 +350,39 @@ final class LawSourceDownPolicy {
         if (answer == null) return null;
         if (pendingCorrection) {
             pendingCorrection = false;
+            boolean claimOnly = pendingClaimOnly;
+            pendingClaimOnly = false;
             boolean marked = UNVERIFIED_MARK.matcher(answer).find();
-            boolean claimsVerified = claimsVerified(answer);
-            boolean hasLoginReason = down || NOT_SIGNED_IN_REASON.matcher(answer).find();
-            if (marked && !claimsVerified && hasLoginReason) return null;
-            return fallbackNotice(pendingLanguageSample.isEmpty() ? answer : pendingLanguageSample, !down && notOfferedNotSignedIn);
+            boolean stillClaims = claimOnly ? hasUnverifiedLegalClaim(answer, true) : claimsVerified(answer);
+            boolean hasLoginReason = down || !notOfferedNotSignedIn || NOT_SIGNED_IN_REASON.matcher(answer).find();
+            if (marked && !stillClaims && hasLoginReason) return null;
+            return fallbackNotice(pendingLanguageSample.isEmpty() ? answer : pendingLanguageSample,
+                    !down && notOfferedNotSignedIn, !down && !notOfferedNotSignedIn);
         }
         if (!down && notOfferedNotSignedIn && citesStatute(answer) && !NOT_SIGNED_IN_REASON.matcher(answer).find()) {
-            return fallbackNotice(answer, true);
+            return fallbackNotice(answer, true, false);
         }
         return null;
     }
 
-    private static String fallbackNotice(String languageSample, boolean notSignedIn) {
+    private static String fallbackNotice(String languageSample, boolean notSignedIn, boolean neverQueried) {
         boolean zh = hasHan(languageSample);
         if (notSignedIn) {
             return zh
-                    ? "\n\n未核实：当前未登录账户，本轮未下发法规检索工具，以上引用的法条未经权威法源核实，引用前请登录并核对原文。"
+                    ? "\n\n未核实：当前未登录账户，本轮未下发法规检索工具，以上涉及的法条与法律依据未经权威法源核实，引用前请登录并核对原文。"
                     : "\n\nUnverified: you are not signed in, so statute lookup tools were not available in this run; "
-                            + "the cited statute provisions above have not been verified against an authoritative legal source—please sign in and check the official text before use.";
+                            + "the cited statute provisions and legal basis above have not been verified against an authoritative legal source—please sign in and check the official text before use.";
+        }
+        if (neverQueried) {
+            return zh
+                    ? "\n\n未核实：本轮未成功完成法规检索，以上涉及的法条与法律依据未经权威法源核实，引用前请核对原文。"
+                    : "\n\nUnverified: no statute lookup succeeded in this run; "
+                            + "the cited statute provisions and legal basis above have not been verified against an authoritative legal source—please check the official text before use.";
         }
         return zh
-                ? "\n\n未核实：本轮法规检索不可用，以上引用的法条未经权威法源核实，引用前请核对原文。"
+                ? "\n\n未核实：本轮法规检索不可用，以上涉及的法条与法律依据未经权威法源核实，引用前请核对原文。"
                 : "\n\nUnverified: statute lookup was unavailable in this run; "
-                        + "the cited statute provisions above have not been verified against an authoritative legal source—please check the official text before use.";
+                        + "the cited statute provisions and legal basis above have not been verified against an authoritative legal source—please check the official text before use.";
     }
 
     private static boolean hasHan(String text) {

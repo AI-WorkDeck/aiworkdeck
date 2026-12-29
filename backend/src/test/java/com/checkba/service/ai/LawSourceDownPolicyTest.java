@@ -248,4 +248,38 @@ class LawSourceDownPolicyTest {
         assertTrue(enFallback.toLowerCase(java.util.Locale.ROOT).contains("unverified")
                 && enFallback.toLowerCase(java.util.Locale.ROOT).contains("not signed in"), enFallback);
     }
+
+    @Test
+    void verificationClaimWithoutStatuteCitationFlaggedUnlessLookupSucceededOrAboutNonLegalMatter() {
+        for (String claim : java.util.List.of(
+                "经核实，违约金过高可以请求法院酌减。",
+                "已查证，根据现行法律规定，逾期利息不得超过法定上限。",
+                "经查询，该约定在现行法下无效。",
+                "经核实，该合同条款不符合法律规定，属于无效条款。",
+                "经核实，可以支持。",
+                "Verified: under PRC law, excessive liquidated damages can be reduced.",
+                "I have verified and confirmed that this penalty can be reduced by the court.")) {
+            LawSourceDownPolicy p = new LawSourceDownPolicy();
+            p.noteToolsNotOfferedNotSignedIn();
+            assertNotNull(p.finalAnswerReminder(claim), "未登录且无条号时写「" + claim + "」应触发补标");
+            String fallback = p.finalNotice("维持原判。");
+            assertNotNull(fallback, "模型拒不补标时应由服务端兜底：" + claim);
+            boolean en = !claim.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+            assertTrue(en ? fallback.toLowerCase(java.util.Locale.ROOT).contains("unverified") : fallback.contains("未核实"), fallback);
+        }
+
+        for (String nonLegal : java.util.List.of(
+                "经核对案卷文件，甲方已于3月5日签收。",
+                "经核实合同原件，交货期约定为15日，违约金为每日千分之三。",
+                "经查询企查查工商信息，该公司注册资本为1000万元。",
+                "已查证邮件附件和付款回执，共支付50万元。",
+                "已回复第一条批注，内容为「已核实」。",
+                "I verified the case files and confirmed the contract was signed on March 5.",
+                "After checking the company registry, the registered capital is 10M.")) {
+            LawSourceDownPolicy p = new LawSourceDownPolicy();
+            p.noteToolsNotOfferedNotSignedIn();
+            assertNull(p.finalAnswerReminder(nonLegal), "核对非法律依据事项不应误标：" + nonLegal);
+            assertNull(p.finalNotice(nonLegal), "核对非法律依据事项不应误标：" + nonLegal);
+        }
+    }
 }
