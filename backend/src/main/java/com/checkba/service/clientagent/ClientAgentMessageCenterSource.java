@@ -21,6 +21,7 @@ import java.util.*;
  * Lawyer to-dos from client Q&A agents (dev-board#1896) in the desktop message center: every open escalation on the
  * case libraries this lawyer is connected to, one request per connection, shown as a pending item that opens the
  * case's 「客户问答助手」 tab, plus the reminders about money (limits, balance). Read state lives on the case server; the to-do is closed only in the builder.
+ * The reminder to publish again (dev-board#3010) is worked out on this computer, and its read state stays here.
  */
 @Component
 public class ClientAgentMessageCenterSource implements MessageCenterSource {
@@ -29,6 +30,7 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
 
     /** A newer case library may send kinds this desktop has no words for: those are left out. */
     private static final Set<String> KINDS = Set.of("LIMIT_NEAR", "LIMIT_SHORT", "LIMIT_REACHED", "NO_CREDITS", "DEFAULT_LIMIT");
+    private static final String OUTDATED = "knowledge";
 
     private final ProjectRepository projects;
     private final ProjectRemoteRepository remotes;
@@ -36,12 +38,14 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
     private final ProjectMemberService permissions;
     private final AccountService account;
     private final CloudSyncService cloud;
+    private final ClientAgentBuilderService builder;
     private final ObjectMapper json = new ObjectMapper();
 
     public ClientAgentMessageCenterSource(ProjectRepository projects, ProjectRemoteRepository remotes, CloudConnectionRepository connections,
-                                          ProjectMemberService permissions, AccountService account, CloudSyncService cloud) {
+                                          ProjectMemberService permissions, AccountService account, CloudSyncService cloud,
+                                          ClientAgentBuilderService builder) {
         this.projects = projects; this.remotes = remotes; this.connections = connections; this.permissions = permissions;
-        this.account = account; this.cloud = cloud;
+        this.account = account; this.cloud = cloud; this.builder = builder;
     }
 
     @Override public String id() { return "client-agent"; }
@@ -68,6 +72,14 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
                     Long local = group.getValue().get(String.valueOf(n.get("projectId")));
                     if (local != null && KINDS.contains(String.valueOf(n.get("kind")))) notices.add(notice(local, n));
                 }
+                boolean compared = true;
+                for (Long local : group.getValue().values()) {
+                    try {
+                        Entry e = outdated(local);
+                        if (e != null) notices.add(e);
+                    } catch (java.io.IOException | RuntimeException e) { compared = false; log.warn("client agent: updates of project {} not compared: {}", local, e.toString()); }
+                }
+                if (!compared) throw new IllegalStateException("updates not compared");
             } catch (RuntimeException e) { unavailable.add("client-agent:" + group.getKey().getId()); }
         }
         int pending = rows.size();
@@ -82,6 +94,9 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
         String[] parts = parts(itemId);
         Long projectId = Long.valueOf(parts[0]);
         requireAccess(userId, projectId);
+        if (parts[1].equals(OUTDATED)) {
+            try { builder.reminderRead(projectId); return; } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+        }
         cloud.proxyClientAgent(projectId, "POST", (parts[1].matches("[0-9]+") ? "/escalations/" : "/notices/") + parts[1] + "/read", "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
@@ -145,6 +160,45 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
                 "none", target(localProjectId));
     }
 
+    /** The notes moved on since this computer published them; null when not, when this computer did not publish them, or when no client sees that copy. */
+    private Entry outdated(Long localProjectId) throws java.io.IOException {
+        ClientAgentPublishedCopy.Changes changes = builder.changesSinceMyVersion(localProjectId);
+        if (changes == null) return null;
+        if (changes.none()) { builder.reminderOver(localProjectId); return null; }
+        CloudSyncService.RawResponse r = cloud.proxyClientAgent(localProjectId, "GET", "", null);
+        if (r.status() == 403 || r.status() == 404) return null;   // no longer this lawyer's case there
+        if (r.status() != 200) throw new IllegalStateException("HTTP " + r.status());
+        Map<String, Object> body = json.readValue(r.body(), new TypeReference<Map<String, Object>>() {});
+        if (!(body.get("data") instanceof Map<?, ?> agent) || !Boolean.TRUE.equals(agent.get("exists")) || !"ACTIVE".equals(agent.get("status"))) return null;
+        if (!(agent.get("agentId") instanceof Number agentId) || !(agent.get("version") instanceof Number version)
+                || !builder.isMyVersion(localProjectId, agentId.longValue(), version.longValue())) return null;
+        String publishedAt = Objects.toString(agent.get("publishedAt"), "");
+        ClientAgentBuilderService.Reminder reminder = builder.remind(localProjectId, changes);
+        String day = Instant.parse(publishedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString();
+        String how = LangText.of("要让客户看到新内容，请打开「客户问答助手」点「更新发布」。", "To give clients the new content, open Client Q&A Assistant and click Update.");
+        String title, text;
+        if (changes.blocked() > 0) {
+            title = LangText.of("已发布给客户的笔记里，有 " + changes.blocked() + " 篇后来设为不给 AI 看", "Published notes now kept from AI: " + changes.blocked());
+            text = LangText.of("助手用的仍是 " + day + " 发布的版本，客户仍可能看到这部分旧内容。请打开「客户问答助手」点「更新发布」，或先暂停助手。",
+                    "The assistant still uses the version published on " + day + ", so clients may still see that content. Open Client Q&A Assistant and click Update, or pause the assistant first.");
+        } else if (changes.updates() > 0) {
+            title = LangText.of("客户问答助手的资料有 " + changes.updates() + " 处更新，尚未发布", "Client Q&A Assistant: updates not published yet: " + changes.updates());
+            text = LangText.of("客户看到的仍是 " + day + " 的版本。" + how, "Clients still see the version of " + day + ". " + how);
+        } else {
+            title = LangText.of("客户问答助手有 " + changes.unreadable() + " 篇笔记这次读不出，判断不了有没有更新", "Client Q&A Assistant: notes that can't be read, so updates are unknown: " + changes.unreadable());
+            text = LangText.of("客户看到的仍是 " + day + " 的版本。请看看这些笔记能不能在知识库里打开；能读出后会自动再比对。",
+                    "Clients still see the version of " + day + ". Check that these notes open in your vault; they are compared again once they can be read.");
+        }
+        if (changes.found() && changes.unreadable() > 0) text += LangText.of("另外，有 " + changes.unreadable() + " 篇笔记这次读不出，判断不了有没有变化，标题里的数字可能不准。",
+                " Notes that can't be read right now: " + changes.unreadable() + ". Whether they changed is unknown, so the number in the title may be off.");
+        // Nothing certain and nothing said before: listed, but not as something new to read.
+        String since = reminder == null ? publishedAt : reminder.since(), readAt = reminder == null ? publishedAt : reminder.readAt();
+        String name = projects.findById(localProjectId).map(Project::getName).orElse("");
+        return new Entry(localProjectId + ":" + OUTDATED, id(), LangText.of("客户问答助手", "Client Q&A Assistant"), "CLIENT_AGENT_OUTDATED",
+                title, text, localProjectId, "local-project:" + localProjectId, name, instant(since), instant(readAt),
+                "none", target(localProjectId));
+    }
+
     private static String money(Object cents, Object currency) {
         if (!(cents instanceof Number n)) return "";
         String amount = java.math.BigDecimal.valueOf(n.longValue(), 2).stripTrailingZeros().toPlainString();
@@ -193,7 +247,7 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
     }
 
     private static String[] parts(String value) {
-        if (value == null || !value.matches("[1-9][0-9]{0,18}:([1-9][0-9]{0,18}|balance|default|spend-[1-9][0-9]{0,17})"))
+        if (value == null || !value.matches("[1-9][0-9]{0,18}:([1-9][0-9]{0,18}|balance|default|" + OUTDATED + "|spend-[1-9][0-9]{0,17})"))
             throw new IllegalArgumentException(LangText.of("这条待办暂不可用", "This to-do is unavailable"));
         return value.split(":", 2);
     }
