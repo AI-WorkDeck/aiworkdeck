@@ -573,7 +573,7 @@ public class MobileRelayClientService {
     private DirectPart directPart(CatalogSession session,String path,List<String> hosts,long expected,OutputStream output) throws IOException {
         String site=tokenBaseUrl(session.token());
         if(!directDownloads.mayTry(site)) return DirectPart.NOT_OFFERED;
-        Path part=Files.createTempFile("awd-version-part-",".part");
+        Path part=null;
         try {
             try {
                 HttpResponse<String> response=catalogExchange(session,"GET",path,null);
@@ -581,6 +581,7 @@ public class MobileRelayClientService {
                 JsonNode offer=versionObjectResponse(response);
                 if(!offer.path("direct").asBoolean()) return DirectPart.NOT_OFFERED;
                 if(offer.path("size").asLong(-1)!=expected) throw new IOException("Direct download offer does not match");
+                part=directDownloads.newPart();
                 directDownloads.fetch(offer.path("url").asText(),hosts,part,expected,offer.path("sha256").asText(),
                         ()->requireCatalogAccountScope(session.scope()));
                 directDownloads.succeeded(site);
@@ -592,7 +593,7 @@ public class MobileRelayClientService {
             requireCatalogAccountScope(session.scope());
             Files.copy(part,output);
             return DirectPart.WRITTEN;
-        } finally {Files.deleteIfExists(part);}
+        } finally {if(part!=null) Files.deleteIfExists(part);}
     }
 
     /**

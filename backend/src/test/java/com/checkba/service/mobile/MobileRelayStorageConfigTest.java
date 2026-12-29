@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -27,6 +28,10 @@ class MobileRelayStorageConfigTest {
             assertThrows(IllegalStateException.class, () -> store(true, true, host, ""));
             assertThrows(IllegalStateException.class, () -> store(true, true, "other.acmedesk.example", "cn-beijing"));
             assertThrows(IllegalStateException.class, () -> store(true, true, "", "cn-beijing"));
+            for (String region : List.of("oss-cn-beijing", " cn-beijing", "cn-beijing ", "cn beijing", "cn-beijing\t")) {
+                var e = assertThrows(IllegalStateException.class, () -> store(true, true, host, region), region);
+                assertTrue(e.getMessage().contains("MOBILE_RELAY_OSS_DIRECT_REGION") && e.getMessage().contains("cn-beijing"), e.getMessage());
+            }
             var store = assertInstanceOf(MobileRelayOssBlobStore.class, store(true, true, host, "cn-beijing"));
             store.close();
         });

@@ -41,6 +41,11 @@ public class MobileRelayStorageConfig {
             throw new IllegalStateException("mobile.relay.oss.direct.enabled=true 但配置不完整——需要 MOBILE_RELAY_OSS_ENABLED=true、"
                     + "MOBILE_RELAY_OSS_DIRECT_REGION，且 MOBILE_RELAY_OSS_DIRECT_HOST 必须写在品牌的 sites.<id>.hosts.fileDownloads 里");
         }
+        if (directEnabled && !directRegion.matches("(?!oss-)[a-z0-9-]+")) {
+            // 填错了启动时看不出来，要到每次下载被拒（403）才知道
+            throw new IllegalStateException("MOBILE_RELAY_OSS_DIRECT_REGION 填写有误：只写地域本身，例如 cn-beijing，"
+                    + "不要带 oss- 前缀、空白或其他字符");
+        }
         if (!ossEnabled) {
             return new MobileRelayLocalBlobStore(storageRoot);
         }

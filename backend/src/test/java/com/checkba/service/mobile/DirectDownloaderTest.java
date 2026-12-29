@@ -2,13 +2,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.mobile;
 
+import com.checkba.util.LogSafe;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.net.ConnectException;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.http.HttpHeaders;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.MessageDigest;
@@ -17,6 +25,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /** dev-board#2939：直连地址的核对、响应的核对，以及「哪个站点暂时别再试」。 */
 class DirectDownloaderTest {
@@ -76,6 +86,45 @@ class DirectDownloaderTest {
             assertFalse(e.toString().contains("SECRET"), e.toString());
         }
         assertThrows(IOException.class, () -> real.address(GOOD, List.of()), "清单为空时哪里都不连");
+        assertThrows(IOException.class, () -> real.address(null, HOSTS), "没有地址");
+    }
+
+    @Test void aConnectionFailureNeverShowsTheAddressButKeepsItsKind() {
+        var broken = new DirectDownloader() {
+            @Override HttpResponse<InputStream> send(HttpRequest request) throws IOException {
+                throw new ConnectException("Connection refused: " + request.uri());
+            }
+        };
+        IOException e = assertThrows(IOException.class,
+                () -> broken.fetch(GOOD, HOSTS, dir.resolve("part"), BYTES.length, sha(BYTES), () -> { }));
+        assertNoAddress(e);
+        assertTrue(LogSafe.why(e).contains("ConnectException"), LogSafe.why(e));
+    }
+
+    @Test void aFailureWhileReadingNeverShowsTheAddress() {
+        InputStream torn = new InputStream() {
+            @Override public int read() throws IOException { throw new IOException("Connection reset: " + GOOD); }
+            @Override public int read(byte[] b, int off, int len) throws IOException { return read(); }
+        };
+        var broken = new DirectDownloader() {
+            @Override @SuppressWarnings("unchecked") HttpResponse<InputStream> send(HttpRequest request) {
+                HttpResponse<InputStream> response = mock(HttpResponse.class);
+                when(response.statusCode()).thenReturn(200);
+                when(response.headers()).thenReturn(HttpHeaders.of(Map.of("Content-Type", List.of("application/octet-stream"),
+                        "Content-Length", List.of(String.valueOf(BYTES.length))), (k, v) -> true));
+                when(response.body()).thenReturn(torn);
+                return response;
+            }
+        };
+        assertNoAddress(assertThrows(IOException.class,
+                () -> broken.fetch(GOOD, HOSTS, dir.resolve("part"), BYTES.length, sha(BYTES), () -> { })));
+    }
+
+    /** 说明、逐层原因与完整调用栈里都没有地址。 */
+    private static void assertNoAddress(Throwable e) {
+        var out = new StringWriter();
+        e.printStackTrace(new PrintWriter(out, true));
+        assertFalse(out.toString().contains("SYNTHETIC-SIGNATURE") || out.toString().contains(HOSTS.get(0)), out.toString());
     }
 
     @Test void acceptsOnlyTheExactBytes() throws Exception {

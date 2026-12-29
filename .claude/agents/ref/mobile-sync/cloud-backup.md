@@ -112,9 +112,10 @@
   按量账户必须经服务器，字节数才计得准费。地址就是凭证：不进日志、报错、前端；`SignedDownload.toString` 不带它。
   桌面端 `restoreVersionObject` 逐块现取现下，经 `DirectDownloader`：独立 HttpClient、不带会话头、不跟随跳转、域名精确等于品牌清单
   （`hosts.fileDownloads`，默认品牌为空，不发任何新请求）。每块先落自己的临时文件，长度和 `sha256` 都对才接进总文件，否则走原来的下载口。
-  404 按站点记住到重启；同一站点连续失败 3 次停 30 分钟。**新增直连入口一律复用 `DirectDownloader`，签发一律走 `signDownload`**；
+  确认可以直连后才建临时文件，建不了也走原来的下载口。404 按站点记住到重启；同一站点连续失败 3 次停 30 分钟。**新增直连入口一律复用 `DirectDownloader`，签发一律走 `signDownload`**；
   `/inbox/{id}/content` 不许 302 的红线不变。护栏 `DirectDownloaderTest`、`MobileRelayClientHttpTest.versionObjectDirect*`、`MobileRelayOssBlobStoreTest`、
   `MobileVersionObjectServiceTest`、`MobileRelayStorageConfigTest`；OSS SDK 3.17.1 的预签名设了 V4 也照签 V1，所以 `MobileRelayDirectSigner` 自己算；没有在真实桶上验证过，打开前的步骤见 `deploy/cloud/README.md`。
+  已知未改：影子计量在签发时就记一次，直连失败改经服务器会再记一次（只影响 `storage.postpaid.shadow` 的统计，不影响计费），打开前要处理。
 
 ### #1703 云按量能力与清理后的备份暂停
 

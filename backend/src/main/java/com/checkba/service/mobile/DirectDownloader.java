@@ -5,6 +5,7 @@ package com.checkba.service.mobile;
 
 import com.checkba.util.DeadlineInputStream;
 import com.checkba.util.ExactLengthInputStream;
+import com.checkba.util.LogSafe;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -90,10 +91,12 @@ class DirectDownloader {
         HttpRequest request = HttpRequest.newBuilder(address(url, allowedHosts)).timeout(HEADERS_TIMEOUT).GET().build();
         HttpResponse<InputStream> response;
         try {
-            response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            response = send(request);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("Direct download interrupted");
+        } catch (IOException e) {
+            throw withoutAddress(e);
         }
         MessageDigest digest = sha256();
         try (InputStream body = new ExactLengthInputStream(new DeadlineInputStream(response.body(), BODY_TIMEOUT), size)) {
@@ -105,7 +108,7 @@ class DirectDownloader {
             try (OutputStream output = Files.newOutputStream(target)) {
                 byte[] buffer = new byte[65536];
                 int n;
-                while ((n = body.read(buffer)) != -1) {
+                while ((n = read(body, buffer)) != -1) {
                     stillAllowed.run();
                     digest.update(buffer, 0, n);
                     output.write(buffer, 0, n);
@@ -117,8 +120,31 @@ class DirectDownloader {
         }
     }
 
+    private static int read(InputStream body, byte[] buffer) throws IOException {
+        try {
+            return body.read(buffer);
+        } catch (IOException e) {
+            throw withoutAddress(e);
+        }
+    }
+
+    /** 网络库的报错可能带着地址，只留类型与固定说法。 */
+    private static IOException withoutAddress(IOException e) {
+        return new IOException("Direct download failed", LogSafe.trace(e));
+    }
+
+    HttpResponse<InputStream> send(HttpRequest request) throws IOException, InterruptedException {
+        return http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+    }
+
+    /** 一块的临时文件，由调用方删除。 */
+    Path newPart() throws IOException {
+        return Files.createTempFile("awd-version-part-", ".part");
+    }
+
     /** 只认 https、清单里的域名（精确相等）、默认端口。解析失败的异常自带原文，所以不作为 cause 带出去。 */
     URI address(String url, Collection<String> allowedHosts) throws IOException {
+        if (url == null || url.isBlank()) throw new IOException("Direct download address is missing");
         URI uri;
         try {
             uri = new URI(url);

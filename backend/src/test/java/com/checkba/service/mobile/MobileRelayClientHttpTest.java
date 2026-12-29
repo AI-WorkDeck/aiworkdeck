@@ -1996,7 +1996,8 @@ class MobileRelayClientHttpTest {
         final com.checkba.version.objects.LocalVersionObjectStore store;
         final com.checkba.version.objects.LocalVersionObjectStore.ObjectRef ref;
         final MobileRelayClientService client;
-        final AtomicInteger asked = new AtomicInteger(), relayed = new AtomicInteger();
+        final AtomicInteger asked = new AtomicInteger(), relayed = new AtomicInteger(), partFiles = new AtomicInteger();
+        volatile boolean tempFull;
         final List<com.sun.net.httpserver.Headers> bucketRequests = new CopyOnWriteArrayList<>();
         final AtomicLong now = new AtomicLong(1_000);
         volatile int offerStatus = 200;
@@ -2047,6 +2048,12 @@ class MobileRelayClientHttpTest {
                 @Override java.net.URI address(String url, java.util.Collection<String> hosts) throws java.io.IOException {
                     var real = super.address(url, hosts);
                     return java.net.URI.create(baseUrl + real.getRawPath() + "?" + real.getRawQuery());
+                }
+
+                @Override java.nio.file.Path newPart() throws java.io.IOException {
+                    if (tempFull) throw new java.io.IOException("No space left on device");
+                    partFiles.incrementAndGet();
+                    return super.newPart();
                 }
             });
         }
@@ -2122,6 +2129,18 @@ class MobileRelayClientHttpTest {
             for (int i = 0; i < 3; i++) rig.restore();
             assertEquals(5, rig.asked.get(), "旧服务器只问一次");
             assertEquals(7, rig.relayed.get());
+            assertEquals(0, rig.bucketRequests.size());
+            assertEquals(0, rig.partFiles.get(), "确认可以直连以后才建临时文件");
+        });
+    }
+
+    @Test
+    void versionObjectDirectUsesTheServerWhenItsTemporaryFileCannotBeCreated() throws Exception {
+        withDirectHost(() -> {
+            var rig = new DirectRig(40);
+            rig.tempFull = true;
+            rig.restore();
+            assertEquals(1, rig.relayed.get());
             assertEquals(0, rig.bucketRequests.size());
         });
     }
