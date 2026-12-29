@@ -1812,6 +1812,10 @@ class ExtractionRunServiceTest {
         long project = realCase();
         model.gate = new CountDownLatch(1);
         String runId = (String) service.start(PLUGIN, project, USER, bodyIn(project, 303L)).get("runId");
+        // 等到模型那一次已经在途：再早一点，后台自己就会发现案卷没了先停下
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (model.calls.get() == 0 && System.currentTimeMillis() < deadline) Thread.sleep(10);
+        assertTrue(model.calls.get() > 0);
         deleteCase(project);
         service.cancel(PLUGIN, project, runId);
         assertClosedWithoutContent(runId);
