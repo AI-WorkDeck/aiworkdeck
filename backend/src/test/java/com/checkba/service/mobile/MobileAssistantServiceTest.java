@@ -858,8 +858,9 @@ class MobileAssistantServiceTest {
     }
     @Test void onlyTheMainlandSiteOfTheBrandNamesTheProvider() throws Exception {
         enable();service.setSwitches(true,false);
-        for(var other:List.of(site("","https://ai.lawfirm.example"),site("cn","https://ai.lawfirm.example"),site("cn","https://stg.aiworkdeck.com"),site("","http://127.0.0.1:3000"),site("cn","http://localhost:3000"),
-                site("intl","https://www.workdeck.ai"),site("","https://www.workdeck.ai"),site("intl","https://www.aiworkdeck.com"),site("cn","https://www.workdeck.ai"))) {
+        // six questions a minute is the limit of the product; AigcProviderTest has the full list of addresses
+        for(var other:List.of(site("cn","https://ai.lawfirm.example"),site("cn","https://stg.aiworkdeck.com"),site("cn","http://localhost:3000"),
+                site("intl","https://www.workdeck.ai"),site("cn","https://www.workdeck.ai"))) {
             service.setSites(other);var result=service.chat(user,chat("synthetic question"));
             assertFalse(result.containsKey("aigc"));assertFalse(historyOf(result.get("conversationId")).get(1).containsKey("aigc"));
         }
