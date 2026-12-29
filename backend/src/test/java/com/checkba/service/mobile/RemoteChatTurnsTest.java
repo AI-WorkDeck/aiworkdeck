@@ -419,6 +419,20 @@ class RemoteChatTurnsTest {
         refused("MESSAGE_ID_REUSED", "WB_ANSWER", reply(conversation, "q1", "hello", "request-13"));
     }
 
+    /** 回答提问的重发要是同一道题；没等到结果时，那道题在电脑上可能已经答过、换了下一道。 */
+    @Test
+    void aResentAnswerMustBeForTheSameQuestion() {
+        String question = asked("mine", QUESTION);
+        run("WB_ANSWER", reply("mine", question, "Zhang", "request-17"), RelayDeadline.startingNow());
+        String id = only().getId();
+        inbox.claim(id, "run-1", false);
+        String next = asked("mine", QUESTION);
+        refused("MESSAGE_ID_REUSED", "WB_ANSWER", reply("mine", next, "Zhang", "request-17"));
+        refused("MESSAGE_ID_REUSED", "WB_SEND", message("mine", "Zhang", "request-17"));
+        assertEquals("mine", run("WB_ANSWER", reply("mine", question, "Zhang", "request-17"), RelayDeadline.startingNow()).get("conversationId"));
+        assertEquals(id, only().getId());
+    }
+
     /** 两次几乎同时到：第二次在查账户时第一次已收下，也只有一条。 */
     @Test
     void twoCopiesThatOverlapStillMakeOneMessage() throws Exception {

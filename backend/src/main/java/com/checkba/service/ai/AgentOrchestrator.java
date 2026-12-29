@@ -5959,6 +5959,8 @@ public class AgentOrchestrator {
                         modelStatus = "UNKNOWN";
                         instruction = OUTCOME_UNKNOWN_INSTRUCTION;
                     }
+                    // 远程一轮的拒绝自己写明了不可重试，不再教模型改参数（dev-board#1918）
+                    if (com.checkba.service.mobile.RemoteTurnPolicy.isToolRefusal(result)) instruction = "";
                     String feedbackMsg = String.format("[System Tool Execution Log]\nTool: %s\nStatus: %s\nOutput: %s\n\n%s",
                         code, modelStatus, modelCopy(guard, call.toolName(), call.argsJson(), result, conversationId), instruction);
 

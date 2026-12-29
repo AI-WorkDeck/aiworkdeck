@@ -15,7 +15,6 @@ import com.checkba.service.account.AccountException;
 import com.checkba.service.ai.AgentInboxService;
 import com.checkba.service.ai.AgentOrchestrator;
 import com.checkba.service.ai.AgentRunStateService;
-import com.checkba.service.ai.AskUserQuestion;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.ChatTurnGuard;
 import com.checkba.service.ai.ConversationIssuanceService;
@@ -149,6 +148,7 @@ class RemoteChatTurns {
         request.setModel(model(turn.userId));
         request.setAppLanguage(LangText.localeCode());
         turn.request = policy.prepare(request);
+        turn.request.setRemoteQuestionId(turn.questionId);
         check(turn);
     }
 
@@ -223,9 +223,8 @@ class RemoteChatTurns {
     private AgentInboxItem earlier(Turn turn) {
         AgentInboxItem row = inboxRows.findFirstByUserIdAndProjectIdAndClientRequestId(turn.userId, turn.projectId, turn.key).orElse(null);
         if (row == null) return null;
-        boolean answered = AskUserQuestion.isAnswerMessage(row.getMessage()) || row.getDisplayText() != null;
         String text = row.getDisplayText() != null ? row.getDisplayText() : row.getMessage();
-        if (!turn.text.equals(text) || answered != (turn.questionId != null)
+        if (!turn.text.equals(text) || !Objects.equals(turn.questionId, inbox.requestMetadataOf(row).getRemoteQuestionId())
                 || turn.requested != null && !turn.requested.equals(row.getConversationId())) {
             throw new RemoteAccessException(MESSAGE_ID_REUSED);
         }

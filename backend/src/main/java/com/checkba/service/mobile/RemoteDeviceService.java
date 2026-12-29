@@ -171,13 +171,17 @@ public class RemoteDeviceService {
         }
     }
 
-    /** 刚连上账户：没退出就直接换了人的，清掉上一个账户的；还是同一个人、或账户编号还没取到，都不动。 */
+    /** 刚连上账户：没退出就直接换了人的，清掉上一个账户的；还是同一个人的不动。账户编号还没取到时，名单和开关先留着，只停下手机发起的回答。 */
     public synchronized void accountConnected() {
         String scope = account.billingAccountOrNull();
-        if (scope == null) return;
-        devices.deleteOfOtherAccounts(scope);
         String enabledFor = settings.get(ENABLED_FOR, "");
-        if (enabledFor == null || enabledFor.isEmpty() || enabledFor.equals(scope)) return;
+        boolean on = enabledFor != null && !enabledFor.isEmpty();
+        if (scope == null) {
+            if (on) stopRemoteTurns();
+            return;
+        }
+        devices.deleteOfOtherAccounts(scope);
+        if (!on || enabledFor.equals(scope)) return;
         stopAdding();
         pairings.clear();
         settings.remove(ENABLED_FOR);

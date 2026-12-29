@@ -471,6 +471,27 @@ class RemoteDeviceServiceTest {
         data(hello());
     }
 
+    /** 连上了却还不知道是谁：可能换了人，先停下手机发起的回答；名单和开关等认出来再说。 */
+    @Test
+    void connectingBeforeTheAccountIsKnownStopsWhatPhonesStarted() {
+        DesktopWorkbenchRelayService workbench = mock(DesktopWorkbenchRelayService.class);
+        service.setWorkbench(workbench);
+        scope = null;
+        service.accountConnected();
+        verify(workbench, never()).stopRemoteTurns();
+        scope = "cn:account-1";
+        service.setEnabled(true);
+        phone.allowedAs("Test Phone");
+        scope = null;
+        service.accountConnected();
+        verify(workbench, times(1)).stopRemoteTurns();
+        assertEquals(1, devices.count());
+        scope = "cn:account-1";
+        service.accountConnected();
+        verify(workbench, times(1)).stopRemoteTurns();
+        assertTrue(service.enabled());
+    }
+
     @Test
     void connectingAsSomeoneElseForgetsTheOldDevices() {
         service.setEnabled(true);

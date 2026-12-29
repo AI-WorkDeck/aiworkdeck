@@ -216,9 +216,17 @@ class MobileWorkbenchControllerTest {
         }
     }
 
+    private String asking(String action, String project, String requestId) throws Exception {
+        return body(DEVICE, action, Map.of("body", "{" + project + "\"text\":\"canary\",\"requestId\":\"" + requestId + "\"}"));
+    }
+
     /** 发一条并由电脑收下（refusal 为空）或拒绝；被云端限次挡下时电脑什么也收不到。 */
     private JsonNode turn(MockMvc mvc, String action, String requestId, String refusal) throws Exception {
-        MvcResult waiting = send(mvc, "owner", body(DEVICE, action, Map.of("body", "{\"text\":\"canary\",\"requestId\":\"" + requestId + "\"}")));
+        return turn(mvc, action, "\"projectId\":1,", requestId, refusal);
+    }
+
+    private JsonNode turn(MockMvc mvc, String action, String project, String requestId, String refusal) throws Exception {
+        MvcResult waiting = send(mvc, "owner", asking(action, project, requestId));
         JsonNode taken = poll(mvc, "on").path(0);
         if (taken.isMissingNode()) return answer(mvc, waiting);
         giveBack(mvc, taken.path("id").asText(), "?deviceId=" + DEVICE, refusal == null ? "{\"ok\":true,\"data\":{\"accepted\":true}}"
@@ -243,6 +251,58 @@ class MobileWorkbenchControllerTest {
         assertEquals(0, turn(mvc, "WB_STOP", "stopping-x", null).path("code").asInt());
     }
 
+    /** 编号只在一个项目里认：换个项目就是另一条消息。读不出项目的也照常占一条。 */
+    @Test
+    void theSameNumberInAnotherProjectIsAnotherMessage() throws Exception {
+        stream.connect(OWNER, DEVICE);
+        MockMvc mvc = cloud(true);
+        for (int i = 1; i <= 6; i++) assertEquals(0, turn(mvc, "WB_SEND", "\"projectId\":" + i + ",", "one-number", null).path("code").asInt());
+        assertEquals("RATE_LIMITED", turn(mvc, "WB_SEND", "\"projectId\":7,", "one-number", null).path("kind").asText());
+        assertEquals(0, turn(mvc, "WB_SEND", "\"projectId\":6,", "one-number", null).path("code").asInt());
+        // 2^64+1 取成 long 就是 1，不能和项目 1 混在一起
+        for (String unreadable : List.of("", "\"projectId\":\"1\",", "\"projectId\":1.0,", "\"projectId\":null,", "\"projectId\":18446744073709551617,")) {
+            MockMvc fresh = cloud(true);
+            assertEquals(0, turn(fresh, "WB_SEND", "one-number", null).path("code").asInt());
+            for (int i = 0; i < 5; i++) assertEquals(0, turn(fresh, "WB_SEND", unreadable, "one-number", null).path("code").asInt());
+            assertEquals("RATE_LIMITED", turn(fresh, "WB_SEND", unreadable, "one-number", null).path("kind").asText(), unreadable);
+        }
+    }
+
+    /** 两份同时在路上，一份被拒、一份被收下：仍占一条；两份都被拒才退还。 */
+    @Test
+    void twoCopiesOnTheWayTakeOnePlaceUntilBothAreRefused() throws Exception {
+        stream.connect(OWNER, DEVICE);
+        for (boolean secondAccepted : List.of(true, false)) {
+            MockMvc mvc = cloud(true);
+            String asked = asking("WB_SEND", "\"projectId\":1,", "two-copies");
+            MvcResult a = send(mvc, "owner", asked), b = send(mvc, "owner", asked);
+            JsonNode taken = poll(mvc, "on");
+            assertEquals(2, taken.size());
+            String busy = "{\"ok\":false,\"code\":\"AI_BUSY\",\"error\":\"x\"}";
+            giveBack(mvc, taken.path(0).path("id").asText(), "?deviceId=" + DEVICE, busy);
+            giveBack(mvc, taken.path(1).path("id").asText(), "?deviceId=" + DEVICE, secondAccepted ? "{\"ok\":true,\"data\":{\"accepted\":true}}" : busy);
+            answer(mvc, a);
+            answer(mvc, b);
+            for (int i = 0; i < (secondAccepted ? 5 : 6); i++) assertEquals(0, turn(mvc, "WB_SEND", "accepted-" + i, null).path("code").asInt());
+            assertEquals("RATE_LIMITED", turn(mvc, "WB_SEND", "accepted-6", null).path("kind").asText(), "second accepted: " + secondAccepted);
+        }
+    }
+
+    /** 别的请求占满名额时，也要停得下正在写的回答。 */
+    @Test
+    void stoppingGetsThroughWhenEverythingElseIsWaiting() throws Exception {
+        stream.connect(OWNER, DEVICE);
+        MockMvc mvc = cloud(true);
+        for (int i = 0; i < MobileAssignmentRelayStore.MAX_PENDING_PER_USER; i++) send(mvc, "owner", body(DEVICE, "WB_HISTORY", Map.of("body", "{}")));
+        assertEquals("RELAY_BUSY", answer(mvc, send(mvc, "owner", body(DEVICE, "WB_HISTORY", Map.of("body", "{}")))).path("kind").asText());
+        MvcResult stopping = send(mvc, "owner", body(DEVICE, "WB_STOP", Map.of("body", "{}")));
+        String id = null;
+        for (JsonNode r : poll(mvc, "on")) if ("WB_STOP".equals(r.path("action").asText())) id = r.path("id").asText();
+        assertNotNull(id, "the computer must be told to stop");
+        giveBack(mvc, id, "?deviceId=" + DEVICE, "{\"ok\":true,\"data\":{\"stopped\":true}}");
+        assertTrue(answer(mvc, stopping).path("data").path("stopped").asBoolean());
+    }
+
     @Test
     void theAssistantsAndTheWorkbenchShareOneAllowance() throws Exception {
         stream.connect(OWNER, DEVICE);
@@ -256,7 +316,7 @@ class MobileWorkbenchControllerTest {
         MockMvc mvc = cloud(true);
         for (int i = 0; i < 8; i++) assertEquals("OFFLINE", turn(mvc, "WB_SEND", "offline-" + i, null).path("data").path("desktopStatus").asText());
         stream.connect(OWNER, DEVICE);
-        MvcResult silent = send(mvc, "owner", body(DEVICE, "WB_SEND", Map.of("body", "{\"requestId\":\"silent-1\"}")));
+        MvcResult silent = send(mvc, "owner", body(DEVICE, "WB_SEND", Map.of("body", "{\"projectId\":1,\"requestId\":\"silent-1\"}")));
         assertEquals(1, poll(mvc, "on").size());
         assertEquals("TIMEOUT", answer(mvc, silent).path("data").path("desktopStatus").asText());
         for (int i = 0; i < 5; i++) assertEquals(0, turn(mvc, "WB_SEND", "accepted-" + i, null).path("code").asInt());
