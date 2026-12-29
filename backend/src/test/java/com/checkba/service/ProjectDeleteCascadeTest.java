@@ -114,6 +114,21 @@ class ProjectDeleteCascadeTest {
     @Autowired private com.checkba.repository.ProjectTranscriptVocabularyRepository transcriptVocabularies;
     @Autowired private com.checkba.repository.ProjectTranscriptConsentRepository transcriptConsents;
 
+    @Autowired private com.checkba.repository.HandDeletedFileRepository handDeletedFiles;
+
+    /** The whole case's cloud backup goes by its own purge marker; these notes about single files are of no further use. */
+    @Test void projectDeleteForgetsWhichFilesWereDeletedByHand() throws IOException {
+        Long project = seedProject(), other = seedProject();
+        for (Long id : new Long[]{project, other}) {
+            var row = new com.checkba.model.entity.HandDeletedFile();
+            row.setProjectId(id); row.setFileUid("uid-" + id); row.setDeletedAt(java.time.LocalDateTime.now());
+            handDeletedFiles.saveAndFlush(row);
+        }
+        projectService.deleteProject(project);
+        assertTrue(handDeletedFiles.findByProjectId(project).isEmpty());
+        org.junit.jupiter.api.Assertions.assertEquals(1, handDeletedFiles.findByProjectId(other).size());
+    }
+
     @Test void projectDeleteIncludesVocabularyAndConsentInTheSameTransaction() throws IOException {
         Long project = seedProject();
         var vocabulary = new com.checkba.model.entity.ProjectTranscriptVocabulary(); vocabulary.setProjectId(project);

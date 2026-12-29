@@ -102,7 +102,7 @@ public class ProjectService {
      */
     private static final List<String> PROJECT_SCOPED_ENTITIES = List.of(
             "ProjectTranscriptVocabulary", "ProjectTranscriptConsent",
-            "MeetingTranscriptOriginal", "MeetingRecording", "ProjectMember", "ProjectFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
+            "MeetingTranscriptOriginal", "MeetingRecording", "ProjectMember", "ProjectFile", "HandDeletedFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
             "ProjectMemory", "ProjectInvitation", "ProjectRemote", "ProjectTask",
             "ProjectAiMessage", "EvidenceLink", "WorkSession",
             "ContractReviewRun", "ContractReviewStandard", "DdSubmission", "DdNotification", "DdAiJob", "DdMaterialMirror", "DdRequest",
