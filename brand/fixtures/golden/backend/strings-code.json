@@ -48,26 +48,28 @@
  },
  "backend/src/main/java/com/checkba/service/account/AccountLoginExchange.java": {
   "410d617fd626": "This account has no linked mobile number and the deadline has passed. Please email hi@aiworkdeck.com",
-  "d1a4308c1daa": "无法连接 AI WorkDeck 服务器，请检查网络后重试",
   "d947499dc5f5": "该账户尚未绑定手机号，且已超过绑定期限。请邮件联系 hi@aiworkdeck.com 处理",
   "ee9d75f8bc7d": "AI WorkDeck 服务器暂时不可用，请稍后重试",
-  "f239706b7104": "The AI WorkDeck server is temporarily unavailable, please retry shortly",
-  "f7ba4f23f0d3": "Could not connect to the AI WorkDeck server, please check your network and retry"
+  "f239706b7104": "The AI WorkDeck server is temporarily unavailable, please retry shortly"
  },
  "backend/src/main/java/com/checkba/service/account/AccountService.java": {
   "16a0cbad2086": "尚未連接 AI WorkDeck 帳戶，可點右上角的帳戶按鈕連接",
   "8e73b9692162": "No AI WorkDeck account connected yet. Use Sign in at the top right.",
   "9e64c4ea3baa": "尚未连接 AI WorkDeck 账户，可点右上角的账户按钮连接",
-  "d1a4308c1daa": "无法连接 AI WorkDeck 服务器，请检查网络后重试",
   "ee9d75f8bc7d": "AI WorkDeck 服务器暂时不可用，请稍后重试",
-  "f239706b7104": "The AI WorkDeck server is temporarily unavailable, please retry shortly",
+  "f239706b7104": "The AI WorkDeck server is temporarily unavailable, please retry shortly"
+ },
+ "backend/src/main/java/com/checkba/service/account/AccountTransport.java": {
+  "4182ff62c426": "无法连接 AI WorkDeck 服务器：公司网络在检查加密连接。请让网管把它设为例外，或换一个网络后重试",
+  "78f1c302a36d": "Could not connect to the AI WorkDeck server: the company network's proxy asks for a password, which is not supported yet. Ask your IT team to let it through, or retry on another network",
+  "d1a4308c1daa": "无法连接 AI WorkDeck 服务器，请检查网络后重试",
+  "dc2a802e9f69": "无法连接 AI WorkDeck 服务器：公司网络的代理需要密码，目前不支持这种代理。请让网管放行，或换一个网络后重试",
+  "f0d53e0bd6e1": "Could not connect to the AI WorkDeck server: the company network is inspecting encrypted connections. Ask your IT team to make it an exception, or retry on another network",
   "f7ba4f23f0d3": "Could not connect to the AI WorkDeck server, please check your network and retry"
  },
  "backend/src/main/java/com/checkba/service/account/AwdkLoginService.java": {
-  "d1a4308c1daa": "无法连接 AI WorkDeck 服务器，请检查网络后重试",
   "ee9d75f8bc7d": "AI WorkDeck 服务器暂时不可用，请稍后重试",
-  "f239706b7104": "The AI WorkDeck server is temporarily unavailable, please retry shortly",
-  "f7ba4f23f0d3": "Could not connect to the AI WorkDeck server, please check your network and retry"
+  "f239706b7104": "The AI WorkDeck server is temporarily unavailable, please retry shortly"
  },
  "backend/src/main/java/com/checkba/service/ai/ChatModelFactory.java": {
   "49c90fbf9076": "本次沟通助手未连接可用的平台账户，请连接 AI WorkDeck 账户后重试",
