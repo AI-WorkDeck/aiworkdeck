@@ -251,7 +251,7 @@ class AssistantContextAssemblyTest {
     void aRunCarriesNoKnowledgeBaseExcerpt() {
         var vault = mock(com.checkba.service.vault.VaultKnowledgeService.class);
         String block = "\n\n# 团队知识库\n<vault_note path=\"AI Memory/remember.md\">催告函已发出</vault_note>\n";
-        when(vault.contextBlock("你好", false)).thenReturn(block);
+        when(vault.context(eq("你好"), eq(false), any())).thenReturn(new com.checkba.service.vault.VaultKnowledgeService.Context(block, false, 0));
         assembler.setVaultKnowledgeServiceForTest(vault);
         when(messages.conversationScopeOf("run-conv")).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
         assertFalse(assemble("run-conv", AgentMode.ASK).contains("vault_note"));

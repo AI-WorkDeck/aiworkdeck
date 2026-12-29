@@ -322,4 +322,59 @@ class ChatSuggestionServiceTest {
             assertTrue(ChatSuggestionService.endsWithAssignment(java.util.List.of(msg("USER", "x"), msg("ASSISTANT", reply))), reply);
         }
     }
+
+    private static final String NOTE = "SYNTHETIC-NOTE-3009";
+    /** dev-board#3009: a turn that reads a closed note marks the chat first and saves its answer after. */
+    private void nextTurnAnswers(java.util.concurrent.atomic.AtomicBoolean marked) {
+        marked.set(true);
+        assistant.setContent("答：" + NOTE);
+    }
+    /** The next turn starts right after the last one and saves its answer while this one is being read. */
+    @Test void anAnswerSavedWhileTheChatIsReadNeverReachesTheModel() {
+        var marked = new java.util.concurrent.atomic.AtomicBoolean();
+        when(messages.localOnly("c")).thenAnswer(i -> marked.get());
+        when(messages.listByConversationIdPage(eq("c"), isNull(), anyInt())).thenAnswer(i -> { nextTurnAnswers(marked); return List.of(assistant); });
+        assertNull(service.suggest(7L, "c", "chosen"));
+        verifyNoInteractions(model);
+        verify(repo, never()).save(any());
+    }
+    /** The suggestion was already being written when the next turn read a closed note: it is not kept. */
+    @Test void aSuggestionWrittenWhileTheNextTurnStartsIsDropped() {
+        var marked = new java.util.concurrent.atomic.AtomicBoolean();
+        when(messages.localOnly("c")).thenAnswer(i -> marked.get());
+        when(model.generate(any(dev.langchain4j.data.message.ChatMessage[].class))).thenAnswer(i -> {
+            marked.set(true);
+            return Response.from(AiMessage.from("请逐条列出修改建议。"), new TokenUsage(10, 5));
+        });
+        assertNull(service.suggest(7L, "c", "chosen"));
+        verify(repo, never()).save(any());
+    }
+    /** Both really run at once, many times, in whatever order the machine gives. */
+    @Test void suggestingWhileTheNextTurnRunsNeverSendsItsAnswer() throws Exception {
+        var marked = new java.util.concurrent.atomic.AtomicBoolean();
+        var store = new java.util.concurrent.CopyOnWriteArrayList<ProjectAiMessage>();
+        var sent = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+        when(messages.localOnly("c")).thenAnswer(i -> marked.get());
+        when(messages.listByConversationIdPage(eq("c"), isNull(), anyInt())).thenAnswer(i -> List.copyOf(store));
+        when(model.generate(any(dev.langchain4j.data.message.ChatMessage[].class))).thenAnswer(i -> {
+            sent.add(Arrays.toString(i.getArguments()));
+            return Response.from(AiMessage.from("请逐条列出修改建议。"), new TokenUsage(10, 5));
+        });
+        var next = new ProjectAiMessage(); next.setId(11L); next.setRole("ASSISTANT"); next.setProjectId(1L); next.setContent("答：" + NOTE);
+        var random = new Random(3009);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 300; round++) {
+                marked.set(false); store.clear(); store.add(assistant);
+                int early = random.nextInt(400), late = random.nextInt(400);
+                var go = new java.util.concurrent.CyclicBarrier(2);
+                var suggestion = pool.submit(() -> { go.await(); java.util.concurrent.locks.LockSupport.parkNanos(early * 1000L); return service.suggest(7L, "c", "chosen"); });
+                var turn = pool.submit(() -> { go.await(); java.util.concurrent.locks.LockSupport.parkNanos(late * 1000L); marked.set(true); store.add(next); return null; });
+                suggestion.get(30, java.util.concurrent.TimeUnit.SECONDS); turn.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            }
+        } finally { pool.shutdownNow(); }
+        assertTrue(sent.stream().noneMatch(text -> text.contains(NOTE)));
+        assertFalse(sent.isEmpty(), "some rounds do ask the model, or this proves nothing");
+        assertTrue(sent.size() < 300, "and some are stopped");
+    }
 }

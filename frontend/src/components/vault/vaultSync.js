@@ -34,6 +34,11 @@ export function lockedFolderOf(path, locks) {
   return null
 }
 
+/** The folders only AI on this computer may read, in the shape of the locks above; one that left the list still counts (dev-board#3009). */
+export function localAiLocks(state) {
+  return [...((state && state.folders) || []), ...((state && state.unlisted) || [])].map((folder) => ({ folder }))
+}
+
 /** 某个文件夹本身被锁（用于管理员的锁定/解锁开关）。 */
 export function isFolderLocked(folder, locks) {
   const f = String(folder || '').toLowerCase()

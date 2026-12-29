@@ -31,6 +31,15 @@ public interface ProjectAiMessageRepository extends JpaRepository<ProjectAiMessa
      */
     long countByConversationId(String conversationId);
 
+    /** 这段对话里有没有「只用本机 AI」的内容（dev-board#3009）。 */
+    boolean existsByConversationIdAndLocalOnlyTrue(String conversationId);
+
+    /** 唯一能给已有的行写上「只用本机 AI」的地方；返回写到的行数。 */
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query(value = "UPDATE project_ai_message SET local_only = TRUE WHERE id = :id", nativeQuery = true)
+    int markLocalOnly(@org.springframework.data.repository.query.Param("id") Long id);
+
     /** 这个案件里所有对话最新一条消息的 id；没有消息为 null。 */
     @org.springframework.data.jpa.repository.Query("SELECT MAX(m.id) FROM ProjectAiMessage m WHERE m.projectId = :projectId")
     Long findLatestIdByProjectId(@org.springframework.data.repository.query.Param("projectId") Long projectId);

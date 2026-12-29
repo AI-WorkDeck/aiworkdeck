@@ -25,6 +25,7 @@
       <p v-if="updates.blocked" class="ca-blocked">{{ $t('clientAgent.updates.blocked', { count: updates.blocked }) }}</p>
       <p v-if="updates.updates">{{ $t('clientAgent.updates.count', { count: updates.updates, time: formatTime(remote.publishedAt) }) }}</p>
       <component :is="'button'" type="button" class="ca-btn" :disabled="busy || !canPublish" @click="publish">{{ publishing ? $t('clientAgent.publishing') : $t('clientAgent.republish') }}</component>
+      <component :is="'button'" v-if="updates.blocked" type="button" class="ca-btn" :disabled="busy" @click="toggleStatus">{{ $t('clientAgent.pause') }}</component>
     </div>
     <p v-if="unreadable" class="ca-notice is-warning" role="status">{{ $t('clientAgent.updates.unreadable', { count: unreadable }) }}</p>
     <p v-if="updatesFailed" class="ca-notice is-warning" role="status">{{ outdated || unreadable ? $t('clientAgent.updates.failedKept') : $t('clientAgent.updates.failed') }}</p>

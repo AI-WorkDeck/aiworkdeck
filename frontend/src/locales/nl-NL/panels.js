@@ -165,7 +165,6 @@ export default {
   "deStepReview": "2 Controle",
   "deStepCreate": "3 Kopie aanmaken",
   "deSelectedStrategies": "{count} geselecteerd",
-  "deReviewNotice": "Controleer het voorbeeld en de kennisgevingen voordat u een kopie aanmaakt.",
   "deWorkflow": "Selecteer origineel → Voorbeeld bekijken en kopie aanmaken → Kopie bewerken → Lokaal herstellen. Documenttabbladen schakelen de zijbalk niet om.",
   "deResultEditing": "De geanonimiseerde kopie staat open voor bewerking. De hier geselecteerde invoer volgt documenttabbladwijzigingen niet automatisch.",
   "dePdfResult": "De geanonimiseerde PDF staat open voor controle. Deze gerasteriseerde kopie kan niet direct worden bewerkt of hersteld.",
