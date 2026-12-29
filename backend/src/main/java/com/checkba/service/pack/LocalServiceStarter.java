@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <p>The desktop side (desktop/main/services/service-ensure.js) owns the process, the health check and the
  * backoff after a failed start; a request made during the backoff comes back at once with the recorded reason.
+ * {@link #userAsked} ends that backoff when a person asks again.
  * Without the desktop address (server deployments, development) everything here is a no-op.
  */
 @Slf4j
@@ -100,6 +101,27 @@ public class LocalServiceStarter {
             log.warn("Could not ask the desktop app to start local services: {}", e.toString());
         }
         return null;
+    }
+
+    /**
+     * The user just asked for something that needs these services: an earlier failed start must not answer for this
+     * one, so the next {@link #ensure} really starts them. Call it where the click arrives, not in retries,
+     * polling or other work that goes on by itself. Best effort, never throws.
+     */
+    public void userAsked(String... services) {
+        if (!enabled()) return;
+        try {
+            client.send(HttpRequest.newBuilder(URI.create(url).resolve("clicked"))
+                    .timeout(Duration.ofSeconds(3))
+                    .header("Content-Type", "application/json")
+                    .header("X-AWD-Service-Ensure-Token", token)
+                    .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(Map.of("names", services))))
+                    .build(), HttpResponse.BodyHandlers.discarding());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            log.warn("Could not tell the desktop app about a click: {}", e.toString());
+        }
     }
 
     /** Counts a request to the service as work in progress until the lease is closed. Take it before {@link #ensure}. */

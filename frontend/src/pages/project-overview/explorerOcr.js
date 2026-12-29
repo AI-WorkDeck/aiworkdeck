@@ -41,9 +41,14 @@ export default {
       // component reports disabled at once and never downloads; failures leave the cloud/consent path as is.
       if (host && host.services && host.services.ensure) {
         this.explorerOcr.starting = true
+        // A start can take minutes or never answer. Cancel ends this batch here; the start itself goes on (others
+        // may be waiting for it) and nothing reads its late result.
+        let stopped = false
+        const stop = new Promise(resolve => { this._stopOcrStart = () => { stopped = true; resolve() } })
         for (const name of ['pptx-service', 'mineru-service']) {
-          if (this.explorerOcr.cancelling) break
-          try { await host.services.ensure(name) } catch (e) { /* not installed or failed to start */ }
+          const started = (async () => { try { await host.services.ensure(name) } catch (e) { /* not installed or failed to start */ } })()
+          await Promise.race([started, stop])
+          if (stopped) return
         }
         this.explorerOcr.starting = false
       }
@@ -109,6 +114,11 @@ export default {
 
     async cancelExplorerOcr() {
       if (!this.explorerOcr.running || this.explorerOcr.cancelling) return
+      if (this.explorerOcr.starting) { // nothing sent to the server yet
+        Object.assign(this.explorerOcr, { running: false, starting: false })
+        this._stopOcrStart()
+        return
+      }
       this.explorerOcr.cancelling = true
       // Stops the in-flight file before its next page upload; files not started are skipped locally.
       try { await cancelProjectFileOcr(this.projectId, this.explorerOcr.jobId) } catch (e) { /* local cancel still applies */ }

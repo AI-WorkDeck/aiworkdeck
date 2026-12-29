@@ -469,11 +469,84 @@ class PptxServiceClientTest {
         assertTrue(client.inUse());
         state.set("COMPLETED");
         assertFalse(client.inUse());
+    }
 
-        state.set("PROCESSING");
+    private final java.util.concurrent.atomic.AtomicLong nowMs = new java.util.concurrent.atomic.AtomicLong(1_000_000);
+
+    /** Starts a background task whose status request is answered by {@code status}, and freezes the client's clock. */
+    private void startBackgroundTask(com.sun.net.httpserver.HttpHandler status) {
+        server.createContext("/api/projects/P/export/editable-pptx", ex -> respond(ex, 202, "{\"data\":{\"task_id\":\"T\"}}"));
+        server.createContext("/api/projects/P/tasks/T", status);
+        startServer();
+        client.clock = nowMs::get;
         client.startExportEditable("P", "deck.pptx", null);
-        assertTrue(client.inUse());
-        server.stop(0);
-        assertFalse(client.inUse(), "the process is gone, and the task with it");
+    }
+
+    private boolean inUseAfterMinutes(long minutes) {
+        nowMs.addAndGet(minutes * 60_000);
+        return client.inUse();
+    }
+
+    @Test
+    void aQueuedBackgroundTaskIsInUse() {
+        startBackgroundTask(ex -> respond(ex, 200, "{\"data\":{\"status\":\"PENDING\"}}"));
+        for (int i = 0; i < 9; i++) assertTrue(inUseAfterMinutes(10));
+    }
+
+    /** Hours are fine as long as pages keep coming. */
+    @Test
+    void aBackgroundTaskStaysInUseForAsLongAsItMakesProgress() {
+        var page = new java.util.concurrent.atomic.AtomicInteger();
+        startBackgroundTask(ex -> respond(ex, 200,
+                "{\"data\":{\"status\":\"PROCESSING\",\"progress\":{\"completed\":" + page.get() / 6 + "}}}"));
+        for (int i = 0; i < 36; i++) {
+            page.incrementAndGet();
+            assertTrue(inUseAfterMinutes(10), "after " + (i + 1) * 10 + " minutes");
+        }
+    }
+
+    @Test
+    void anUnclearAnswerKeepsTheBackgroundTask() {
+        var answer = new java.util.concurrent.atomic.AtomicReference<>("busy");
+        startBackgroundTask(ex -> {
+            switch (answer.get()) {
+                case "busy" -> respond(ex, 500, "{}");
+                case "unknown" -> respond(ex, 404, "{}");
+                case "garbled" -> respond(ex, 200, "<html>");
+                case "dropped" -> ex.close();
+                default -> respond(ex, 200, "{\"data\":{\"status\":\"" + answer.get() + "\"}}");
+            }
+        });
+        for (String unclear : java.util.List.of("busy", "unknown", "garbled", "dropped")) {
+            answer.set(unclear);
+            assertTrue(inUseAfterMinutes(10), unclear);
+            answer.set("PROCESSING");
+            assertTrue(inUseAfterMinutes(10), "recovered after " + unclear);
+        }
+        answer.set("FAILED");
+        assertFalse(inUseAfterMinutes(10));
+    }
+
+    @Test
+    void aServiceThatNeverAnswersIsLetGoAfterHalfAnHour() {
+        startBackgroundTask(ex -> respond(ex, 500, "{}"));
+        assertTrue(inUseAfterMinutes(10));
+        assertTrue(inUseAfterMinutes(10));
+        assertFalse(inUseAfterMinutes(10));
+    }
+
+    @Test
+    void aTaskThatStopsMovingIsLetGoAfterThreeHours() {
+        startBackgroundTask(ex -> respond(ex, 200, "{\"data\":{\"status\":\"PROCESSING\"}}"));
+        assertTrue(inUseAfterMinutes(10), "the first answer is news");
+        for (int i = 0; i < 17; i++) assertTrue(inUseAfterMinutes(10));
+        assertFalse(inUseAfterMinutes(10));
+    }
+
+    /** A night asleep is one question late, not eight hours without an answer. */
+    @Test
+    void aSleepingComputerDoesNotUseUpTheLimits() {
+        startBackgroundTask(ex -> respond(ex, 500, "{}"));
+        assertTrue(inUseAfterMinutes(8 * 60));
     }
 }

@@ -57,6 +57,18 @@ class LocalServiceStarterTest {
     }
 
     @Test
+    void aClickIsReportedWithTheTokenAndStartsNothing() {
+        LocalServiceStarter starter = desktop.starter();
+        starter.userAsked("asr-service");
+        assertEquals(List.of("asr-service"), desktop.clicked);
+        assertEquals(List.of("launch-token"), desktop.tokens);
+        assertEquals(List.of(), desktop.asked);
+        desktop.close();
+        assertDoesNotThrow(() -> starter.userAsked("asr-service"), "the request itself then says what is wrong");
+        assertDoesNotThrow(() -> LocalServiceStarter.NONE.userAsked("asr-service"));
+    }
+
+    @Test
     void withoutTheDesktopAppNothingIsAsked() {
         assertFalse(LocalServiceStarter.NONE.enabled());
         assertNull(LocalServiceStarter.NONE.ensure("pptx-service"));

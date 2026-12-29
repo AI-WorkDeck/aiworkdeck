@@ -105,45 +105,104 @@ public class PptxServiceClient {
 
     void setStarter(LocalServiceStarter starter) { this.starter = starter; }
 
-    /** A generation or export that pptx-service runs in the background after it answered the start request. */
-    private record BackgroundTask(String projectId, long deadline) {}
+    /**
+     * Generations and exports that pptx-service runs in the background after it answered the start request:
+     * task id -> what is known about it. A record goes away when the service says COMPLETED or FAILED. An unclear
+     * answer (timeout, refused connection, HTTP error, unreadable body) keeps it: a busy service answers late, and
+     * a stop would lose the work. When the process really is gone the record costs nothing, there is nothing left
+     * to stop, and pptx-service marks the interrupted task FAILED on its next start.
+     */
+    private static final class BackgroundTask {
+        final String projectId;
+        volatile String lastAnswer;
+        BackgroundTask(String projectId) { this.projectId = projectId; }
+    }
 
-    private static final long BACKGROUND_TASK_LIMIT_MS = 60 * 60 * 1000L;
     private final Map<String, BackgroundTask> backgroundTasks = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * The two ways a hung service is let go, so that it does not stay in memory until the app quits. Neither is a
+     * limit on how long a task may take: any readable answer resets the first, any change in any task the second.
+     */
+    static final long NO_ANSWER_LIMIT_MS = 30 * 60 * 1000L;
+    static final long NO_PROGRESS_LIMIT_MS = 3 * 60 * 60 * 1000L;
+    /** The desktop asks about every ten minutes. A longer gap is a sleeping computer and must not count in full. */
+    private static final long MAX_STEP_MS = 15 * 60 * 1000L;
+
+    /** Replaced in tests. */
+    java.util.function.LongSupplier clock = System::currentTimeMillis;
+    private long lastAsked;
+    private long noAnswerMs;
+    private long noProgressMs;
 
     /**
      * A call is running, or a background task nobody is polling at the moment has not finished. The desktop
      * neither restarts nor stops the service while this is true. It asks with a 3 s limit, hence the short timeout.
      */
-    public boolean inUse() {
-        if (inUse.get() > 0) return true;
-        for (Map.Entry<String, BackgroundTask> entry : backgroundTasks.entrySet()) {
-            if (stillRunning(entry.getKey(), entry.getValue())) return true;
-            backgroundTasks.remove(entry.getKey());
+    public synchronized boolean inUse() {
+        long now = clock.getAsLong();
+        long step = Math.max(0, Math.min(now - lastAsked, MAX_STEP_MS));
+        lastAsked = now;
+        if (inUse.get() > 0 || backgroundTasks.isEmpty()) {
+            noAnswerMs = 0;
+            noProgressMs = 0;
+            return inUse.get() > 0;
         }
-        return false;
+        List<String> asked = List.copyOf(backgroundTasks.keySet());
+        boolean answered = false;
+        boolean changed = false;
+        for (String taskId : asked) {
+            BackgroundTask task = backgroundTasks.get(taskId);
+            JSONObject status;
+            try {
+                status = backgroundTaskStatus(taskId, task);
+            } catch (Exception e) {
+                break; // the service does not answer; asking about the other tasks would only add their timeouts
+            }
+            if (status == null) continue;
+            answered = true;
+            if (isTaskOver(status)) {
+                backgroundTasks.remove(taskId);
+                changed = true;
+            } else if (!status.toString().equals(task.lastAnswer)) {
+                task.lastAnswer = status.toString();
+                changed = true;
+            }
+        }
+        noAnswerMs = answered ? 0 : noAnswerMs + step;
+        noProgressMs = changed ? 0 : noProgressMs + step;
+        if (noAnswerMs >= NO_ANSWER_LIMIT_MS || noProgressMs >= NO_PROGRESS_LIMIT_MS) {
+            log.warn("pptx-service looks hung ({} min without an answer, {} min without progress); no longer waiting for {}",
+                    noAnswerMs / 60_000, noProgressMs / 60_000, asked);
+            asked.forEach(backgroundTasks::remove);
+        }
+        return !backgroundTasks.isEmpty();
     }
 
-    private boolean stillRunning(String taskId, BackgroundTask task) {
-        if (System.currentTimeMillis() > task.deadline()) return false;
-        try (HttpResponse resp = HttpRequest.get(baseUrl + "/api/projects/" + task.projectId() + "/tasks/" + taskId)
+    /** The task as the service reports it; null when the answer says nothing usable about it. */
+    private JSONObject backgroundTaskStatus(String taskId, BackgroundTask task) {
+        try (HttpResponse resp = HttpRequest.get(baseUrl + "/api/projects/" + task.projectId + "/tasks/" + taskId)
                 .timeout(1500).execute()) {
-            if (resp.getStatus() == 404) return false;
-            return resp.getStatus() != 200 || !isTaskOver(JSONUtil.parseObj(resp.body()).getJSONObject("data"));
-        } catch (Exception e) {
-            // Not reachable at all: the process and the task in it are gone. Too slow to answer: it is working.
-            return cn.hutool.core.exceptions.ExceptionUtil.isCausedBy(e, java.net.SocketTimeoutException.class);
+            JSONObject status = resp.getStatus() == 200 ? JSONUtil.parseObj(resp.body()).getJSONObject("data") : null;
+            return status == null || status.getStr("status") == null ? null : status;
         }
     }
 
     private static boolean isTaskOver(JSONObject status) {
-        String state = status == null ? null : status.getStr("status");
+        String state = status.getStr("status");
         return "COMPLETED".equals(state) || "FAILED".equals(state);
     }
 
     private String started(String projectId, String taskId) {
         if (taskId != null) {
-            backgroundTasks.put(taskId, new BackgroundTask(projectId, System.currentTimeMillis() + BACKGROUND_TASK_LIMIT_MS));
+            synchronized (this) {
+                if (backgroundTasks.isEmpty()) { // the time before the first task counts for neither limit
+                    lastAsked = clock.getAsLong();
+                    noAnswerMs = 0;
+                    noProgressMs = 0;
+                }
+                backgroundTasks.put(taskId, new BackgroundTask(projectId));
+            }
         }
         return taskId;
     }

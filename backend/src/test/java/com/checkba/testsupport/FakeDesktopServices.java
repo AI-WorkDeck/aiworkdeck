@@ -20,6 +20,8 @@ public final class FakeDesktopServices implements AutoCloseable {
     private final Map<String, String> answers = new ConcurrentHashMap<>();
     /** Service names in the order they were asked for. */
     public final List<String> asked = new CopyOnWriteArrayList<>();
+    /** Service names the backend reported a click for. */
+    public final List<String> clicked = new CopyOnWriteArrayList<>();
     public final List<String> tokens = new CopyOnWriteArrayList<>();
     public volatile int status = 200;
     public volatile Runnable beforeAnswer = () -> {};
@@ -41,6 +43,13 @@ public final class FakeDesktopServices implements AutoCloseable {
             byte[] body = ("{\"results\":{" + results + "}}").getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(status, body.length);
             ex.getResponseBody().write(body);
+            ex.close();
+        });
+        server.createContext("/clicked", ex -> {
+            tokens.add(String.valueOf(ex.getRequestHeaders().getFirst("X-AWD-Service-Ensure-Token")));
+            clicked.addAll(cn.hutool.json.JSONUtil.parseObj(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8))
+                    .getJSONArray("names").toList(String.class));
+            ex.sendResponseHeaders(status, -1);
             ex.close();
         });
         server.start();

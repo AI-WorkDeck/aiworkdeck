@@ -5,6 +5,7 @@
 //   - the renderer (a person clicked): IPC checkba:service-ensure, `manual: true`, never held back by a backoff;
 //   - the backend (LocalServiceStarter.java, before its requests): POST to a loopback-only endpoint with a
 //     per-launch token, handed over as AWD_SERVICE_ENSURE_URL / AWD_SERVICE_ENSURE_TOKEN (backend-service.js).
+//     Those count as automatic; when a click led to them, the backend says so first with POST /clicked.
 // service-idle.js stops them again after a quiet period.
 const http = require('http')
 const crypto = require('crypto')
@@ -23,6 +24,7 @@ const MAX_BODY = 4096
 function createServiceEnsurer({ services, onFailure, onUse = () => {}, health = waitForServiceHealth, now = Date.now }) {
   const failures = new Map() // name -> { count, until, result }
   const inFlight = new Map() // name -> promise: callers that arrive during a start share it (and its one failure)
+  const clickedDuringStart = new Set() // names a person asked for while a start was in flight
   const healthyLaunches = new WeakSet()
 
   async function start(mgr, name, manual) {
@@ -43,12 +45,13 @@ function createServiceEnsurer({ services, onFailure, onUse = () => {}, health = 
       if (mgr.closing) return { ok: false, message: String(e && e.message ? e.message : e) }
       const count = (failures.get(name)?.count || 0) + 1
       const result = { ok: false, message: onFailure(name, e) }
-      failures.set(name, { count, until: now() + BACKOFF_MS[Math.min(count, BACKOFF_MS.length) - 1], result })
+      const wait = clickedDuringStart.has(name) ? 0 : BACKOFF_MS[Math.min(count, BACKOFF_MS.length) - 1]
+      failures.set(name, { count, until: now() + wait, result })
       return result
     }
   }
 
-  return async function ensure(name, { manual = false } = {}) {
+  async function ensure(name, { manual = false } = {}) {
     const mgr = services()
     if (!mgr) return { ok: false, message: 'services not ready' }
     // The backend asks before every request. A child that already passed its health check is taken as it is: a
@@ -61,13 +64,21 @@ function createServiceEnsurer({ services, onFailure, onUse = () => {}, health = 
     const failed = failures.get(name)
     if (!manual && failed && now() < failed.until) return failed.result
     onUse(name)
-    const promise = start(mgr, name, manual).finally(() => { inFlight.delete(name); onUse(name) })
+    const promise = start(mgr, name, manual).finally(() => { inFlight.delete(name); clickedDuringStart.delete(name); onUse(name) })
     inFlight.set(name, promise)
     return promise
   }
+
+  /** A person clicked in a place that reaches the service through the backend: its next request starts for real. */
+  ensure.clicked = (name) => {
+    const failed = failures.get(name)
+    if (failed) failed.until = 0
+    if (inFlight.has(name)) clickedDuringStart.add(name)
+  }
+  return ensure
 }
 
-/** Loopback endpoint for the backend: only POST /ensure, only with the launch token, only the four Python services. */
+/** Loopback endpoint for the backend: only POST /ensure and /clicked (ends the backoff, starts nothing), only with the launch token, only the four Python services. */
 function startEnsureServer(ensure) {
   const token = crypto.randomBytes(32).toString('hex')
   const expected = Buffer.from(token)
@@ -78,7 +89,7 @@ function startEnsureServer(ensure) {
     }
     const given = Buffer.from(String(req.headers[TOKEN_HEADER] || ''))
     if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return reply(403, {})
-    if (req.method !== 'POST' || req.url !== '/ensure') return reply(404, {})
+    if (req.method !== 'POST' || !['/ensure', '/clicked'].includes(req.url)) return reply(404, {})
     let raw = ''
     req.setEncoding('utf8')
     req.on('data', (chunk) => {
@@ -90,6 +101,10 @@ function startEnsureServer(ensure) {
       try { names = JSON.parse(raw).names } catch (e) { names = null }
       if (!Array.isArray(names) || !names.length || names.some((n) => !Object.hasOwn(PACK_ID_BY_SERVICE, n))) {
         return reply(400, {})
+      }
+      if (req.url === '/clicked') {
+        names.forEach(ensure.clicked)
+        return reply(200, {})
       }
       const results = {}
       await Promise.all([...new Set(names)].map(async (name) => {

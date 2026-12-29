@@ -87,6 +87,44 @@ test('failed starts are retried with growing pauses; a click is never held back;
   assert.strictEqual(mgr.starts, n + 1, 'the first pause applies again after a success')
 })
 
+test('a click reported by the backend ends the pause at once; without one the pause holds (dev-board#2226)', async () => {
+  const mgr = fakeManager()
+  mgr.start = async () => { mgr.starts++; throw new Error('boom') }
+  const { ensure, clock } = setup(mgr)
+  for (const wait of BACKOFF_MS) { await ensure('asr-service'); clock.t += wait }
+  await ensure('asr-service') // 300 s pause from here
+  clock.t += 1000
+  const n = mgr.starts
+  await ensure('asr-service')
+  assert.strictEqual(mgr.starts, n)
+  ensure.clicked('kokoro-service')
+  await ensure('asr-service')
+  assert.strictEqual(mgr.starts, n, 'a click for another service changes nothing')
+  ensure.clicked('asr-service')
+  await ensure('asr-service')
+  assert.strictEqual(mgr.starts, n + 1)
+  clock.t += BACKOFF_MS.at(-1) - 1
+  await ensure('asr-service')
+  assert.strictEqual(mgr.starts, n + 1, 'the pause after that failure is the long one again')
+})
+
+test('a click during a start that then fails: the next request starts again', async () => {
+  const mgr = fakeManager()
+  const fail = []
+  mgr.start = () => { mgr.starts++; return new Promise((_, reject) => fail.push(() => reject(new Error('boom')))) }
+  const { ensure } = setup(mgr)
+  const first = ensure('asr-service')
+  ensure.clicked('asr-service')
+  fail.shift()()
+  assert.strictEqual((await first).ok, false)
+  const second = ensure('asr-service')
+  assert.strictEqual(mgr.starts, 2)
+  fail.shift()()
+  await second
+  await ensure('asr-service')
+  assert.strictEqual(mgr.starts, 2, 'the click counted once')
+})
+
 test('callers during one start share it and its single failure', async () => {
   const mgr = fakeManager()
   mgr.start = async () => { mgr.starts++; await new Promise((r) => setTimeout(r, 10)); throw new Error('boom') }
@@ -122,10 +160,11 @@ test('only a click checks for an upgraded pack', async () => {
 
 test('the loopback endpoint needs the token, the path and a known service', async (t) => {
   const asked = []
-  const server = await startEnsureServer(async (name) => {
+  const clicked = []
+  const server = await startEnsureServer(Object.assign(async (name) => {
     asked.push(name)
     return name === 'asr-service' ? { ok: false, disabled: true } : { ok: false, message: '该组件无法启动' }
-  })
+  }, { clicked: (name) => clicked.push(name) }))
   t.after(server.close)
   assert.match(server.url, /^http:\/\/127\.0\.0\.1:\d+\/ensure$/)
   const post = (body, token = server.token, url = server.url) => fetch(url, { method: 'POST', body,
@@ -138,6 +177,12 @@ test('the loopback endpoint needs the token, the path and a known service', asyn
     assert.strictEqual((await post(bad)).status, 400, bad)
   }
   await assert.rejects(post('x'.repeat(5000)))
+  const clickUrl = server.url.replace(/ensure$/, 'clicked')
+  assert.strictEqual((await post(ok, 'wrong', clickUrl)).status, 403)
+  assert.strictEqual((await post('{"names":["backend"]}', server.token, clickUrl)).status, 400)
+  assert.deepStrictEqual([clicked, asked], [[], []])
+  assert.strictEqual((await post(ok, server.token, clickUrl)).status, 200)
+  assert.deepStrictEqual([clicked, asked], [['pptx-service'], []], 'a click starts nothing by itself')
   assert.deepStrictEqual(asked, [])
   const res = await post(JSON.stringify({ names: ['pptx-service', 'asr-service', 'pptx-service'] }))
   assert.deepStrictEqual((await res.json()).results, {
