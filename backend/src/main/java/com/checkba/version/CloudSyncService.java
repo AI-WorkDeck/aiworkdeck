@@ -428,6 +428,14 @@ public class CloudSyncService {
         }
     }
 
+    /**
+     * 移除之前先问：案件库那份还有哪些别处问不到的内容会一起删，{@code {assessments}}（dev-board#3020）。
+     * 连不上、老版本没有这个接口、或回的不是这个形状都抛错：不知道，不能说成没有。
+     */
+    public Map<String, Object> libraryAlsoDeleted(long projectId, Long userId) {
+        return Map.of();
+    }
+
     public java.util.List<CloudConnection> listConnections(Long userId) {
         return connectionRepository.findByUserId(userId);
     }

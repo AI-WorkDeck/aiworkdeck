@@ -69,6 +69,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "spring.datasource.url=jdbc:h2:mem:project-delete-cleanup;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1")
 @ActiveProfiles("desktop")
 class ProjectDeleteCleanupTest {
+    private static String previousHome;
+
+    /** 插件材料在 user.home 下的数据目录里：换成这次运行自己的，在 IDE 里跑也删不到真实用户的。 */
+    @org.junit.jupiter.api.BeforeAll static void ownHome() throws Exception {
+        previousHome = System.getProperty("user.home");
+        System.setProperty("user.home", Files.createTempDirectory(Files.createDirectories(Path.of("target")).toAbsolutePath(), "home-").toString());
+    }
+
+    @org.junit.jupiter.api.AfterAll static void restoreHome() { System.setProperty("user.home", previousHome); }
+
     /** 案卷编号每次从头数，存储目录不能和上一次运行、也不能和同时在跑的 PostgreSQL 那一遍共用。 */
     @org.springframework.test.context.DynamicPropertySource
     static void ownStorage(org.springframework.test.context.DynamicPropertyRegistry registry) throws Exception {
