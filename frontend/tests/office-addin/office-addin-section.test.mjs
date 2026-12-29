@@ -54,10 +54,13 @@ function loadMenuBridge({ hasOfficeAddin, role = 'LAWYER' }) {
 }
 
 function loadOfficeAddinComponent({ hasOfficeAddin, officeAddinApi }) {
-  const vueSrc = read('src/components/settings/OfficeAddinSection.vue')
-  const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(vueSrc)
-  assert.ok(scriptMatch, 'OfficeAddinSection.vue must have a <script> block')
-  const body = scriptMatch[1]
+  const vueSrc = read('src/components/settings/OfficeAddinSection.vue').replace(/\r\n/g, '\n')
+  const openTag = '\n<script>\n'
+  const closeTag = '\n</script>'
+  const startIdx = vueSrc.indexOf(openTag)
+  const endIdx = startIdx >= 0 ? vueSrc.indexOf(closeTag, startIdx + openTag.length) : -1
+  assert.ok(startIdx >= 0 && endIdx > startIdx, 'OfficeAddinSection.vue must have a <script> block')
+  const body = vueSrc.slice(startIdx + openTag.length, endIdx)
     .replace(/^import .*$/gm, '')
     .replace(/export\s+default\s+/, 'return ')
   const toasts = []
