@@ -28,6 +28,11 @@ public interface AccountTransport {
      */
     Reply send(String method, String url, String bearerKey, String jsonBody);
 
+    /** As above, with extra request headers. By default they are dropped: most stubs only care about the four values. */
+    default Reply send(String method, String url, String bearerKey, String jsonBody, java.util.Map<String, String> headers) {
+        return send(method, url, bearerKey, jsonBody);
+    }
+
     /** multipart 里的那一个文件部件（头像上传只有一个，没必要做成通用多部件）。 */
     record Multipart(String fieldName, String filename, String contentType, byte[] content) {}
 
