@@ -30,12 +30,18 @@ public class TranscriptSources {
     private final MeetingRecordingRepository meetings;
     private final ObjectMapper mapper;
 
-    /** Ids of the materials behind these attempts; empty when that cannot be told, which callers must treat as a refusal. */
-    public Optional<Set<Long>> materials(Long projectId, Collection<String> attemptIds) {
-        Set<Long> ids = new HashSet<>();
+    /** A material and the case it was in when the transcript took a name from it. */
+    public record Material(Long projectId, Long fileId) {}
+
+    /**
+     * The materials behind these attempts; empty when that cannot be told, which callers must treat as a refusal. With a
+     * project, an attempt of another one is refused; null is for a file that may have been copied from another case.
+     */
+    public Optional<Set<Material>> materials(Long projectId, Collection<String> attemptIds) {
+        Set<Material> found = new HashSet<>();
         for (String attemptId : attemptIds) {
             MeetingTranscriptAttempt attempt = attempts.findByAttemptId(attemptId).orElse(null);
-            if (attempt == null || !Objects.equals(projectId, attempt.getProjectId())) return Optional.empty();
+            if (attempt == null || projectId != null && !Objects.equals(projectId, attempt.getProjectId())) return Optional.empty();
             // Names that never left are in no transcript; an unconfirmed delivery may have used them
             if (MeetingTranscriptAttempt.NOT_SENT.equals(attempt.getDelivery())) continue;
             List<TranscriptVocabularyService.Term> terms;
@@ -49,18 +55,22 @@ public class TranscriptSources {
                 if (term == null || term.source() == null) return Optional.empty();
                 if (term.source() != TranscriptVocabularyService.Source.MATERIAL) continue;
                 if (term.fileId() == null) return Optional.empty();
-                ids.add(term.fileId());
+                found.add(new Material(attempt.getProjectId(), term.fileId()));
             }
         }
-        return Optional.of(ids);
+        return Optional.of(found);
     }
 
-    /** The attempts behind the text shown for a recording file; empty for other files and for text from before attempts. */
-    public Set<String> attemptsOfMedia(ProjectFile file) {
+    /**
+     * The attempts behind the text shown for a recording file; empty for other files and for text from before attempts.
+     * {@code upcoming} adds the one under way, whose text replaces the present one without anyone being asked again.
+     */
+    public Set<String> attemptsOfMedia(ProjectFile file, boolean upcoming) {
         if (Boolean.TRUE.equals(file.getIsFolder()) || !MeetingRecordingService.isTranscribableMediaName(file.getName())) return Set.of();
         Set<String> ids = new HashSet<>();
         for (MeetingRecording meeting : meetings.findByProjectIdAndAudioFileIdOrderByCreatedAtDesc(file.getProjectId(), file.getId())) {
             if (meeting.getTranscriptAttemptId() != null) ids.add(meeting.getTranscriptAttemptId());
+            if (upcoming && meeting.getAttemptId() != null && MeetingRecording.STATUS_TRANSCRIBING.equals(meeting.getStatus())) ids.add(meeting.getAttemptId());
         }
         return ids;
     }

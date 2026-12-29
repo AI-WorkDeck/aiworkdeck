@@ -151,6 +151,17 @@ public class ProjectFile {
     public String getTranscriptSources() { return transcriptSources; }
     public void setTranscriptSources(String transcriptSources) { this.transcriptSources = transcriptSources; }
 
+    /**
+     * File ids of the recordings this file was written from, comma separated (dev-board#484), kept by the same rules as
+     * transcriptSources. Only the AI rule looks at it: a lawyer may share the text without the recording.
+     */
+    @Column(columnDefinition = "TEXT", updatable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String transcriptRecordings;
+
+    public String getTranscriptRecordings() { return transcriptRecordings; }
+    public void setTranscriptRecordings(String transcriptRecordings) { this.transcriptRecordings = transcriptRecordings; }
+
     /** TRUE: marked because it may be a marked file that was renamed and edited outside the app; nobody has confirmed it yet. */
     @Column(updatable = false)
     @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)

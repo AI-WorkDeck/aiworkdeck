@@ -593,6 +593,10 @@ public class ProjectService {
             }
         }
 
+        // dev-board#484: transcripts of its recordings may have been copied into other cases
+        ProjectFileAccessService.aiBlockedFiles(id, projectFileRepository)
+                .forEach(file -> ProjectFileAccessService.beforePurge(file, projectFileRepository));
+
         // Whole-project deletion is authorized by its existing controller. Remove evidence references
         // in this transaction before storage deletion; any failure rolls the references back too.
         entityManager.createQuery("delete from DdSubmission s where s.projectId = :pid")

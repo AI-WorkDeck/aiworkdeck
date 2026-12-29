@@ -109,7 +109,7 @@ class MeetingRecordingFileAccessTest {
         var sources = mock(com.checkba.service.meeting.TranscriptSources.class);
         org.springframework.test.util.ReflectionTestUtils.setField(access, "transcripts", sources);
         when(sources.materials(eq(10L), any())).thenReturn(Optional.of(java.util.Set.of()));
-        when(sources.materials(10L, java.util.Set.of("a1"))).thenReturn(Optional.of(java.util.Set.of(3L)));
+        when(sources.materials(10L, java.util.Set.of("a1"))).thenReturn(Optional.of(java.util.Set.of(new com.checkba.service.meeting.TranscriptSources.Material(10L, 3L))));
         ProjectFile material = new ProjectFile(); material.setId(3L); material.setProjectId(10L); material.setUserId(2L);
         when(files.findById(3L)).thenReturn(Optional.of(material));
         audio.setClientVisible(true); meeting.setTranscriptAttemptId("a1");

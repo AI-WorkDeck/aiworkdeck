@@ -12,6 +12,7 @@ import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.UserRepository;
 import com.checkba.service.meeting.TranscriptSources;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -37,6 +38,7 @@ class TranscriptSourceRulesTest {
     final Map<Long, ProjectFile> rows = new HashMap<>();
     final MeetingRecording meeting = new MeetingRecording();
     ProjectFile material, audio, export;
+    ProjectFileAccessService before;
 
     @BeforeEach void setup() {
         ReflectionTestUtils.setField(access, "transcripts", new TranscriptSources(attempts, meetings, new ObjectMapper()));
@@ -48,8 +50,9 @@ class TranscriptSourceRulesTest {
         when(members.hasWritePermission(10L, LAWYER)).thenReturn(true);
         when(files.findById(any())).thenAnswer(i -> Optional.ofNullable(rows.get(i.<Long>getArgument(0))));
         when(files.save(any())).thenAnswer(i -> i.getArgument(0));
-        when(files.findByProjectIdAndTranscriptSourcesIsNotNull(10L)).thenAnswer(i ->
-                rows.values().stream().filter(f -> f.getTranscriptSources() != null).toList());
+        when(files.findMadeFromTranscripts(10L)).thenAnswer(i -> rows.values().stream().filter(f -> f.getProjectId() == 10L
+                && (f.getTranscriptSources() != null || f.getTranscriptRecordings() != null)).toList());
+        before = ProjectFileAccessService.decideSources(access);
         material = file(1, "名单.docx"); audio = file(2, "会议.m4a"); export = file(3, "转写稿.docx");
         meeting.setId(20L); meeting.setProjectId(10L); meeting.setAudioFileId(2L);
         ReflectionTestUtils.setField(meeting, "transcriptAttemptId", "a1");
@@ -57,6 +60,8 @@ class TranscriptSourceRulesTest {
         attempt("a1", MeetingTranscriptAttempt.ACCEPTED, fromMaterial(1));
         export.setTranscriptSources("a1");
     }
+
+    @AfterEach void restore() { ProjectFileAccessService.decideSources(before); }
 
     ProjectFile file(long id, String name) {
         ProjectFile f = new ProjectFile(); f.setId(id); f.setProjectId(10L); f.setUserId(LAWYER); f.setName(name);
@@ -149,9 +154,9 @@ class TranscriptSourceRulesTest {
         assertEquals("a1", copy.getTranscriptSources()); assertNull(copy.getAiBlocked());
         ProjectFile zip = file(5, "打包.zip"); zip.setTranscriptSources("a0");
         ProjectFileAccessService.inheritAiBlock(files, zip, export);
-        verify(files).updateTranscriptSources(5L, "a0,a1");
+        verify(files).updateTranscriptSources(5L, "a0,a1", null);
         ProjectFileAccessService.inheritAiBlock(files, zip, export, material);
-        verify(files, times(1)).updateTranscriptSources(any(), any());
+        verify(files, times(1)).updateTranscriptSources(any(), any(), any());
         verify(files, never()).updateAiBlock(any(), any(), any(), any(), any(), anyBoolean());
     }
 
@@ -160,7 +165,7 @@ class TranscriptSourceRulesTest {
         attempt("a1", MeetingTranscriptAttempt.NOT_SENT, fromMaterial(1)); access.recordTranscriptSources(fresh, meeting);
         assertNull(fresh.getTranscriptSources());
         attempt("a1", MeetingTranscriptAttempt.ACCEPTED, fromMaterial(1)); access.recordTranscriptSources(fresh, meeting);
-        verify(files).updateTranscriptSources(6L, "a1"); assertNull(fresh.getAiBlocked());
+        verify(files).updateTranscriptSources(6L, "a1", "2"); assertNull(fresh.getAiBlocked());
         material.setAiBlocked(true);
         ProjectFile later = file(7, "更晚.docx"); access.recordTranscriptSources(later, meeting);
         assertTrue(later.getAiBlocked()); verify(files).updateAiBlock(eq(7L), eq(true), any(), any(), any(), eq(false));
@@ -184,6 +189,134 @@ class TranscriptSourceRulesTest {
         assertFalse(ProjectFileAccessService.canAiRead(export), "a lawyer opens the export again, not the program");
         rows.remove(1L); assertNotNull(ProjectFileAccessService.aiRefusalOfTranscript(access, meeting));
         assertNotNull(ProjectFileAccessService.aiRefusalOfTranscript(null, meeting));
+    }
+
+    // ---- one check for sharing with clients, also for a chat that takes only shared files ----
+
+    @Test void aSharedFileIsOpenToEveryClientOnlyWhileItsMaterialsAre() {
+        material.setClientVisible(true); export.setClientVisible(true); audio.setClientVisible(true);
+        assertTrue(access.openToEveryClient(export)); assertTrue(access.openToEveryClient(audio));
+        material.setClientVisible(false);
+        assertFalse(access.openToEveryClient(export)); assertFalse(access.openToEveryClient(audio));
+        material.setUserId(CLIENT); // what one client uploaded for himself is not open to the others
+        assertFalse(access.openToEveryClient(export));
+        ProjectFile folder = file(30, AiAssistantFiles.FOLDER_NAME); folder.setIsFolder(true);
+        ProjectFile plan = file(31, "计划.docx"); plan.setParentId(30L); plan.setClientVisible(true);
+        assertFalse(access.openToEveryClient(plan));
+    }
+
+    @Test void aRecordingBeingTranscribedAgainCannotBeSharedOnTheOldTranscript() {
+        attempt("a1", MeetingTranscriptAttempt.ACCEPTED, "[]"); attempt("a2", MeetingTranscriptAttempt.ACCEPTED, fromMaterial(1));
+        audio.setClientVisible(true); assertTrue(access.openToEveryClient(audio));
+        meeting.setAttemptId("a2"); meeting.setStatus(MeetingRecording.STATUS_TRANSCRIBING);
+        assertFalse(access.openToEveryClient(audio));
+        assertThrows(IllegalArgumentException.class, () -> access.setClientVisible(audio, LAWYER, true));
+        assertTrue(access.canReadText(audio, CLIENT), "the old transcript, already shared, uses no such name");
+    }
+
+    @Test void someoneOutsideTheCaseReadsNoTranscript() {
+        assertFalse(access.canReadTranscript(10L, null, 99L)); assertFalse(access.canReadTranscript(10L, "a1", 99L));
+        User outsider = new User(); outsider.setId(99L); outsider.setRole("LAWYER");
+        when(users.findById(99L)).thenReturn(Optional.of(outsider));
+        assertFalse(access.canReadTranscript(10L, null, 99L)); assertFalse(access.canReadTranscript(10L, "a1", 99L));
+    }
+
+    // ---- the AI: decided when the file is read, whatever was or was not written down ----
+
+    @Test void theAiReadsAnExportOnlyWhileItMayReadTheMaterials() {
+        ProjectFile copy = file(5, "副本.docx"), pdf = file(6, "转写稿.pdf"), zip = file(9, "打包.zip"), elsewhere = file(12, "别的案卷.docx");
+        elsewhere.setProjectId(11L);
+        for (ProjectFile derived : List.of(copy, pdf, zip, elsewhere)) ProjectFileAccessService.inheritAiBlock(derived, export);
+        List<ProjectFile> all = List.of(export, copy, pdf, zip, elsewhere);
+        all.forEach(f -> assertTrue(ProjectFileAccessService.canAiRead(f), f.getName()));
+        Map<String, Runnable> refused = new java.util.LinkedHashMap<>();
+        refused.put("kept from the AI", () -> material.setAiBlocked(true));
+        refused.put("in the recycle bin", () -> material.setIsDeleted(true));
+        refused.put("in another case now", () -> material.setProjectId(11L));
+        refused.put("no longer there", () -> rows.remove(1L));
+        refused.put("attempt unknown", () -> when(attempts.findByAttemptId("a1")).thenReturn(Optional.empty()));
+        refused.forEach((why, change) -> {
+            change.run();
+            all.forEach(f -> { assertFalse(ProjectFileAccessService.canAiRead(f), why + ": " + f.getName());
+                assertNotNull(access.aiRefusal(f)); });
+            assertNotEquals(ProjectFileAccessService.localAiPlaceNotice(), access.aiRefusal(export));
+            rows.put(1L, material); material.setAiBlocked(null); material.setIsDeleted(false); material.setProjectId(10L);
+            attempt("a1", MeetingTranscriptAttempt.ACCEPTED, fromMaterial(1));
+            all.forEach(f -> assertTrue(ProjectFileAccessService.canAiRead(f), why + " no more: " + f.getName()));
+        });
+        elsewhere.setClientVisible(true); material.setClientVisible(true);
+        when(members.hasReadPermission(11L, CLIENT)).thenReturn(true);
+        assertFalse(access.canRead(elsewhere, CLIENT), "a client reads no copy whose materials are in another case");
+    }
+
+    @Test void theAiReadsNoExportWhenNobodyCanDecide() {
+        ProjectFileAccessService.decideSources(null);
+        assertFalse(ProjectFileAccessService.canAiRead(export)); assertTrue(ProjectFileAccessService.canAiRead(material));
+    }
+
+    @Test void anExportIsNotOpenedToTheAiBeforeItsMaterialAndTheLawyerIsToldWhich() {
+        access.setAiBlocked(material, LAWYER, true, null); assertTrue(export.getAiBlocked());
+        String why = refusal(() -> access.setAiBlocked(export, LAWYER, false, null));
+        assertTrue(why.contains("名单.docx"), why); assertTrue(export.getAiBlocked());
+        material.setIsDeleted(true);
+        why = refusal(() -> access.setAiBlocked(export, LAWYER, false, null));
+        assertTrue(why.contains("名单.docx") && why.contains("回收站"), why);
+        rows.remove(1L); why = refusal(() -> access.setAiBlocked(export, LAWYER, false, null));
+        assertTrue(why.contains("找不到"), why); rows.put(1L, material); material.setIsDeleted(false);
+        access.setAiBlocked(material, LAWYER, false, null);
+        assertFalse(access.setAiBlocked(export, LAWYER, false, null).getAiBlocked());
+        assertTrue(ProjectFileAccessService.canAiRead(export));
+    }
+
+    @Test void aMaterialOfACaseTheLawyerIsNotInIsNotNamed() {
+        ProjectFile elsewhere = file(12, "别的案卷.docx"); elsewhere.setProjectId(11L);
+        ProjectFileAccessService.inheritAiBlock(elsewhere, export); elsewhere.setAiBlocked(true); material.setAiBlocked(true);
+        when(members.hasReadPermission(11L, LAWYER)).thenReturn(true); when(members.hasWritePermission(11L, LAWYER)).thenReturn(true);
+        when(members.hasReadPermission(10L, LAWYER)).thenReturn(false);
+        String why = refusal(() -> access.setAiBlocked(elsewhere, LAWYER, false, null));
+        assertFalse(why.contains("名单"), why); assertTrue(why.contains("另一个案卷"), why);
+    }
+
+    String refusal(org.junit.jupiter.api.function.Executable change) {
+        return assertThrows(IllegalArgumentException.class, change).getMessage();
+    }
+
+    // ---- the recording itself: the AI rule follows it, the client rule does not ----
+
+    @Test void theAiFollowsTheRecordingWheneverItWasMarkedAlsoWithoutAnyMaterial() {
+        attempt("a1", MeetingTranscriptAttempt.ACCEPTED, "[]");
+        ProjectFile fresh = file(6, "新稿.docx"); access.recordTranscriptSources(fresh, meeting);
+        assertEquals("2", fresh.getTranscriptRecordings()); assertNull(fresh.getTranscriptSources());
+        ProjectFile old = file(9, "旧转写.docx"); meeting.setTranscriptAttemptId(null); access.recordTranscriptSources(old, meeting);
+        assertEquals("2", old.getTranscriptRecordings());
+        ProjectFile copy = file(12, "副本.docx"); copy.setProjectId(11L); ProjectFileAccessService.inheritAiBlock(copy, fresh);
+        List<ProjectFile> all = List.of(fresh, old, copy);
+        all.forEach(f -> assertTrue(ProjectFileAccessService.canAiRead(f), f.getName()));
+        access.setAiBlocked(audio, LAWYER, true, null);
+        assertTrue(fresh.getAiBlocked()); assertTrue(old.getAiBlocked());
+        all.forEach(f -> assertFalse(ProjectFileAccessService.canAiRead(f), f.getName()));
+        String why = refusal(() -> access.setAiBlocked(fresh, LAWYER, false, null)); assertTrue(why.contains("会议.m4a"), why);
+        access.setAiBlocked(audio, LAWYER, false, null);
+        assertTrue(ProjectFileAccessService.canAiRead(copy));
+        access.setAiBlocked(fresh, LAWYER, false, null); assertTrue(ProjectFileAccessService.canAiRead(fresh));
+        audio.setAiBlocked(true); audio.setIsDeleted(true); // in the recycle bin it is as it was
+        assertFalse(ProjectFileAccessService.canAiRead(fresh));
+        audio.setAiBlocked(false); assertTrue(ProjectFileAccessService.canAiRead(fresh));
+        rows.remove(2L); assertTrue(ProjectFileAccessService.canAiRead(fresh), "deleting a recording the AI could read changes nothing");
+    }
+
+    /** A lawyer may give the client the text without the recording; taking the recording back later does not take the text back. */
+    @Test void theClientSideDoesNotFollowTheRecording() {
+        attempt("a1", MeetingTranscriptAttempt.ACCEPTED, "[]");
+        ProjectFile fresh = file(6, "新稿.docx"); access.recordTranscriptSources(fresh, meeting);
+        assertNotEquals(Boolean.TRUE, fresh.getClientVisible()); assertFalse(access.canRead(fresh, CLIENT), "an export starts closed");
+        audio.setClientVisible(false);
+        access.setClientVisible(fresh, LAWYER, true); assertTrue(access.canRead(fresh, CLIENT)); assertFalse(access.canRead(audio, CLIENT));
+        access.setClientVisible(audio, LAWYER, true); access.setClientVisible(audio, LAWYER, false);
+        assertTrue(access.canRead(fresh, CLIENT));
+        audio.setIsDeleted(true); assertTrue(access.canRead(fresh, CLIENT));
+        rows.remove(2L); assertTrue(access.canRead(fresh, CLIENT)); assertTrue(access.openToEveryClient(fresh));
+        assertTrue(access.readFilterForProject(10L, CLIENT).test(fresh));
     }
 
     @Test void withoutTheSourceRecordsADependentTranscriptIsRefused() {

@@ -198,13 +198,16 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
 
 转写稿可能带有取自案卷材料的名字，所以**它对谁可见，不能宽过那些材料**。规则都在 `ProjectFileAccessService`，由 `TranscriptSources` 从 attempt 冻结的词单读出来源文件；查不清（attempt 缺失、案卷不符、词单坏、材料词没有文件号）一律按不可读处理。人工词、公司名和 `NOT_SENT` 不构成限制。
 
-- 由转写稿写出的文件在 `project_file.transcript_sources` 记下 attemptId（逗号分隔，`updatable=false`，只走 `updateTranscriptSources`）。**新增任何「把转写稿写成文件」的地方，都要在同一事务里经 `keepFromAiLike` → `recordTranscriptSources`**；复制、转换、压缩经 `inheritAiBlock` 自动带上。
-- 客户：来源材料撤回、进回收站、彻底删或移到别的案卷后，转写稿、原稿和导出文件都读不到；来源重新可见后恢复。`setClientVisible(true)` 先检查来源，不满足就拒绝并说明。案卷成员律师不受影响。
+- 由转写稿写出的文件在 `project_file.transcript_sources` 记下 attemptId，在 `transcript_recordings` 记下来源录音的文件 id（没用到材料的转写也记；都是逗号分隔、`updatable=false`，只走 `updateTranscriptSources`）。**新增任何「把转写稿写成文件」的地方，都要在同一事务里经 `keepFromAiLike` → `recordTranscriptSources`**；复制、转换、压缩经 `inheritAiBlock` 自动带上。
+- 客户：来源材料撤回、进回收站、彻底删或移到别的案卷后，转写稿、原稿和导出文件都读不到；来源重新可见后恢复。`setClientVisible(true)` 和只收客户可见文件的群聊（`ImSharedProjectContext`）共用 `openToEveryClient` 检查来源，不另写一份。案卷成员律师不受影响。
 - 录音文件本身仍按文件权限给；**凡是把文件变成文字的读取，用 `canReadText` / `requireReadText`，不用 `canRead`**。
-- AI：来源材料标为不给 AI 看时，已导出的文件和它们的再派生文件一起标上；读正文时再查一次来源。取消标记不会自动放开派生文件，由律师逐个决定。来源在回收站时 AI 也不读。
+- AI：**以读时核对为准**。静态 `canAiRead(file)` 对带来源的文件当场核来源：材料不给 AI 看、在回收站、查不到，或来源录音不给 AI 看，都不读；复制到别的案卷的按原案卷里那份材料现在的状态判断。它经静态持有者调用 bean，没有 bean 时带来源的文件一律拒绝（单测里用 `decideSources` 设定并还原）。只看文件自身标记用 `isAiMarked`；案卷外的副本（知识库、IM 附件）用 `isKeptFromAi`。
+- 来源材料或录音标为不给 AI 看时，本案卷里由它写出的文件也写上标记。取消标记不会自动放开，由律师逐个决定；来源还没放开时，`setAiBlocked(false)` 拒绝并点名是哪份（律师无权看的案卷不点名）。
+- **来源录音两侧规则不同**。给 AI 看：导出稿和访谈笔录跟着录音走，先标后标一样；录音删掉时按删之前的状态留住。**任何永久删除 `project_file` 行的地方，删行前都要调 `ProjectFileAccessService.beforePurge`**，它给所有案卷里的导出稿写标记，并在 `meeting_recording.audio_kept_from_ai` 记下。给客户看：录音「仅本人」、收回或删除都不影响导出的 Word，只给文字不给录音是正常做法；材料的限制照旧。
+- 锁：写出文件前先 `cloudStorageQuota.lockProjectForWrite`（锁账户行），再 `lockSources`（锁案卷行）；`setAiBlocked` 也锁案卷行。次序与删案卷一致（账户 → 案卷 → 文件行），不要反过来。
 - 本机内核（`LocalCoreStore`）不重复判断来源，客户遇到带来源的文件一律拒绝。
 - 录音、视频不能当词的来源材料：它的文字本身就是转写稿。
 
-开放发送前还要处理：清单重建的行、应用外改名、本地文件夹批量补 AI 标记（`ProjectTreeManifestService`、`LocalFolderAiMarks`）不会推到派生文件；AI 自己写的纪要不追踪来源。目前没有发送能力，没有数据受影响。
+开放发送前还要处理：清单重建的行、应用外改名会丢来源列；这两列之前导出的文件没有录音关联；AI 自己写的纪要不追踪来源。目前没有发送能力，没有数据受影响。
 
-验证：`TranscriptSourceRulesTest`、`MeetingRecordingFileAccessTest`、`AiBlockedPersistenceJpaTest`、`LocalCoreStoreTest`。
+验证：`TranscriptSourceRulesTest`、`TranscriptSourceDatabaseTest`（H2 与 PG14 共用，含并发）、`MeetingRecordingFileAccessTest`、`AiBlockedPersistenceJpaTest`、`LocalCoreStoreTest`。

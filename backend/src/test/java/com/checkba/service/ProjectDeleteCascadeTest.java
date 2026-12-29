@@ -189,6 +189,31 @@ class ProjectDeleteCascadeTest {
         assertFalse(reviewRuns.existsById(run.getId()));
     }
 
+    /** dev-board#484: a transcript copied into another case stays kept from the AI when its recording goes with this one. */
+    @Test
+    void deleteProject_leavesTranscriptsInOtherCasesAsTheirRecordingWas() throws IOException {
+        Long projectId = seedProject(), other = seedProject();
+        ProjectFile kept = caseFile(projectId, "不给看.m4a"), open = caseFile(projectId, "可以看.m4a");
+        fileRepository.updateAiBlock(kept.getId(), true, LocalDateTime.now(), null, null, false);
+        ProjectFile first = caseFile(other, "甲.docx"), second = caseFile(other, "乙.docx");
+        fileRepository.updateTranscriptSources(first.getId(), null, String.valueOf(kept.getId()));
+        fileRepository.updateTranscriptSources(second.getId(), null, String.valueOf(open.getId()));
+
+        projectService.deleteProject(projectId);
+
+        assertTrue(fileRepository.findById(kept.getId()).isEmpty());
+        assertEquals(Boolean.TRUE, fileRepository.findById(first.getId()).orElseThrow().getAiBlocked());
+        assertNull(fileRepository.findById(second.getId()).orElseThrow().getAiBlocked());
+        projectService.deleteProject(other);
+    }
+
+    private ProjectFile caseFile(Long projectId, String name) {
+        ProjectFile f = new ProjectFile();
+        f.setProjectId(projectId); f.setUserId(9000L); f.setName(name); f.setIsFolder(false); f.setIsDeleted(false);
+        f.setSortOrder(0); f.setCreatedAt(LocalDateTime.now()); f.setUpdatedAt(LocalDateTime.now());
+        return fileRepository.saveAndFlush(f);
+    }
+
     /** What this computer keeps about a client assistant goes with the case, and only with that case (dev-board#3010). */
     @Test
     void deleteProject_removesWhatIsKeptAboutItsClientAssistant() throws IOException {

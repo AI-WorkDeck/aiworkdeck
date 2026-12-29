@@ -41,6 +41,7 @@ class ImSharedProjectContextTest {
         file.setIsFolder(false); file.setIsDeleted(false); file.setClientVisible(visible); file.setFileSize(100L);
         file.setFilePath("projects/" + projectId + "/材料" + id + ".txt");
         when(files.findById(id)).thenReturn(Optional.of(file)); when(access.canReadText(eq(file), anyLong())).thenReturn(true);
+        when(access.openToEveryClient(file)).thenReturn(visible);
         return file;
     }
 
@@ -66,11 +67,23 @@ class ImSharedProjectContextTest {
         assertFalse(prepared.text().contains("材料2")); assertFalse(prepared.text().contains("买卖合同纠纷"), "no profile with a client");
     }
 
+    /** dev-board#484: shared, but written with names from a material no client may see; the readers here are all lawyers. */
+    @Test void sharedFilesOnlyAlsoAsksWhatASharedFileWasMadeFrom() throws Exception {
+        var shared = file(1, 2, true); var export = file(2, 2, true);
+        when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(List.of(shared, export));
+        when(extractor.extract(any())).thenReturn("正文");
+        when(access.openToEveryClient(export)).thenReturn(false);
+        var prepared = context.prepare(2L, List.of(7L), List.of(8L), "");
+        assertEquals(List.of(1L), prepared.fileIds()); verify(extractor, never()).extract(export);
+        when(access.openToEveryClient(shared)).thenReturn(false); // its material was taken back while the answer was written
+        assertThrows(IllegalArgumentException.class, () -> context.recheck(prepared));
+    }
+
     /** A client of the group without project access at this moment: no profile, and only files shared with clients, never the assistant's own. */
     @Test void aClientInTheGroupCountsWithoutProjectAccess() throws Exception {
         var shared = file(1, 2, true); var internal = file(2, 2, false); var plan = file(3, 2, true);
         ProjectFile folder = file(5, 2, false); folder.setIsFolder(true); folder.setName(com.checkba.service.AiAssistantFiles.FOLDER_NAME);
-        plan.setParentId(5L);
+        plan.setParentId(5L); when(access.openToEveryClient(plan)).thenReturn(false);
         when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(List.of(shared, internal, plan));
         when(extractor.extract(any())).thenReturn("正文");
         assertEquals(List.of(1L), context.prepare(2L, List.of(7L), List.of(8L), "").fileIds());

@@ -108,10 +108,10 @@ class AiBlockedPersistenceJpaTest {
     @Test void transcriptSourcesSurviveSavesAndReachCopiesAndArchives() {
         ProjectFile stale = stored(null, "transcript.txt", text("names"));
         em.detach(stale);
-        files.updateTranscriptSources(stale.getId(), "a1");
+        files.updateTranscriptSources(stale.getId(), "a1", "7");
         stale.setSortOrder(3); files.saveAndFlush(stale); // read before the sources were recorded
         assertEquals("a1", reload(stale.getId()).getTranscriptSources());
-        assertEquals(1, files.findByProjectIdAndTranscriptSourcesIsNotNull(project).size());
+        assertEquals(1, files.findMadeFromTranscripts(project).size());
         Long zip = service.compressToZip(project, List.of(stale.getId()), 9L).getId();
         assertEquals("a1", reload(zip).getTranscriptSources()); assertNull(reload(zip).getAiBlocked());
         service.rename(stale.getId(), "renamed.txt", 9L);

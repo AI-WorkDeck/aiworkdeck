@@ -1523,7 +1523,7 @@ public class ProjectFileService {
 
         // dev-board#2801: earlier versions still hold the file, and going back to one must bring it back marked
         if (rememberedAiMarks != null && filePath != null && !Boolean.TRUE.equals(file.getIsFolder())
-                && ProjectFileAccessService.isAiMarked(file)) {
+                && ProjectFileAccessService.isKeptFromAi(file)) {
             com.checkba.model.entity.RememberedAiMark mark = new com.checkba.model.entity.RememberedAiMark();
             mark.setProjectId(file.getProjectId());
             mark.setFilePath(filePath);
@@ -1533,6 +1533,7 @@ public class ProjectFileService {
             rememberedAiMarks.save(mark);
         }
 
+        ProjectFileAccessService.beforePurge(file, projectFileRepository);
         // 删除数据库记录
         projectFileRepository.deleteById(fileId);
 
@@ -3137,7 +3138,7 @@ public class ProjectFileService {
             }
             return;
         }
-        if (!ProjectFileAccessService.canAiRead(node) || node.getTranscriptSources() != null) blocked.add(node);
+        if (!ProjectFileAccessService.canAiRead(node) || node.getTranscriptSources() != null || node.getTranscriptRecordings() != null) blocked.add(node);
         zos.putNextEntry(new java.util.zip.ZipEntry(entryName));
         if (StringUtils.hasText(node.getFilePath())) {
             try (java.io.InputStream in = storageServiceFactory.getStorageService().load(node.getFilePath()).getInputStream()) {
