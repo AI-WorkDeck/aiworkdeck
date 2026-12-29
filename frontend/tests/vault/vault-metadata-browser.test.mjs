@@ -302,6 +302,7 @@ test('collapsed metadata protects frontmatter in real Chromium across SelectAll+
   assert.equal(await flushAndRead(), FM + '开头' + BODY, 'typing immediately after focus must go to start of body')
 
   // 12) Expand -> edit metadata -> collapse -> Undo: hidden metadata cannot be reverted while collapsed
+  //     (even with focus inside body and keyboard/beforeinput Undo, despite history's filter:false).
   await mount(FM + BODY)
   await page.click('.cm-vault-metadata')
   await sleep(60)
@@ -313,11 +314,27 @@ test('collapsed metadata protects frontmatter in real Chromium across SelectAll+
   await sleep(60)
   const afterCollapse = await flushAndRead()
   assert.ok(afterCollapse.includes('tags: [合同已改]'))
+  // First while focus is still on the collapse toggle button, then with focus inside body:
   await page.keyboard.down(MOD)
-  await page.keyboard.press('z')
+  await page.keyboard.press('z', { commands: ['Undo'] })
+  await page.keyboard.up(MOD)
+  await sleep(80)
+  assert.equal(await flushAndRead(), afterCollapse, 'Undo while focus is on collapsed toggle must not mutate hidden frontmatter')
+  await clickLineEnd('第一行')
+  await page.keyboard.down(MOD)
+  await page.keyboard.press('z', { commands: ['Undo'] })
   await page.keyboard.up(MOD)
   await sleep(80)
   assert.equal(await flushAndRead(), afterCollapse, 'Undo while collapsed must not mutate hidden frontmatter')
+  // Expanding again restores normal Undo on frontmatter
+  await page.click('.cm-vault-metadata')
+  await sleep(60)
+  await clickLineEnd('tags: [合同已改]')
+  await page.keyboard.down(MOD)
+  await page.keyboard.press('z', { commands: ['Undo'] })
+  await page.keyboard.up(MOD)
+  await sleep(80)
+  assert.ok((await flushAndRead()).includes('tags: [合同]'), 'Undo after re-expanding must still work normally')
 
   assert.deepEqual(pageErrors, [])
 })

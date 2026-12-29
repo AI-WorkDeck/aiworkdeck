@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { redo, redoSelection, undo, undoSelection } from '@codemirror/commands'
 import { EditorSelection, EditorState, Prec, StateEffect, StateField, Transaction } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap } from '@codemirror/view'
 
@@ -196,6 +197,42 @@ export function vaultMetadataExtensions(label) {
     return tr
   })
 
+  // @codemirror/commands undo/redo dispatch transactions with `filter: false`, which bypasses
+  // EditorState.transactionFilter. Probe the history command first when collapsed and block any
+  // step that would mutate hidden frontmatter [0, guard), while still allowing body undo/redo.
+  const runGuardedHistory = (view, command) => {
+    const info = collapsedGuard(view.state)
+    if (!info) return false
+    const captured = []
+    const handled = command({
+      state: view.state,
+      dispatch(tr) { captured.push(tr) },
+    })
+    if (!handled || !captured.length) return true
+    for (const tr of captured) {
+      let touchesProtected = false
+      if (tr.docChanged) {
+        tr.changes.iterChanges((fromA) => {
+          if (fromA < info.guard) touchesProtected = true
+        })
+      }
+      if (touchesProtected) return true
+    }
+    for (const tr of captured) {
+      view.dispatch(tr)
+      const post = collapsedGuard(view.state)
+      if (post) {
+        const main = view.state.selection.main
+        if (main.anchor < post.guard || main.head < post.guard) {
+          view.dispatch({
+            selection: EditorSelection.range(Math.max(post.guard, main.anchor), Math.max(post.guard, main.head)),
+          })
+        }
+      }
+    }
+    return true
+  }
+
   const protectKeys = Prec.high(keymap.of([
     {
       key: 'Mod-a',
@@ -209,6 +246,11 @@ export function vaultMetadataExtensions(label) {
         return true
       },
     },
+    { key: 'Mod-z', run: (view) => runGuardedHistory(view, undo), preventDefault: true },
+    { key: 'Mod-y', mac: 'Mod-Shift-z', run: (view) => runGuardedHistory(view, redo), preventDefault: true },
+    { linux: 'Ctrl-Shift-z', run: (view) => runGuardedHistory(view, redo), preventDefault: true },
+    { key: 'Mod-u', run: (view) => runGuardedHistory(view, undoSelection), preventDefault: true },
+    { key: 'Alt-u', mac: 'Mod-Shift-u', run: (view) => runGuardedHistory(view, redoSelection), preventDefault: true },
     {
       key: 'Backspace',
       run(view) {
@@ -254,7 +296,7 @@ export function vaultMetadataExtensions(label) {
     }
   })
 
-  const focusClamp = EditorView.domEventHandlers({
+  const focusClamp = Prec.high(EditorView.domEventHandlers({
     focus(_event, view) {
       const info = collapsedGuard(view.state)
       if (!info) return false
@@ -266,7 +308,20 @@ export function vaultMetadataExtensions(label) {
       }
       return false
     },
-  })
+    beforeinput(event, view) {
+      if (event.inputType === 'historyUndo' && collapsedGuard(view.state)) {
+        event.preventDefault()
+        runGuardedHistory(view, undo)
+        return true
+      }
+      if (event.inputType === 'historyRedo' && collapsedGuard(view.state)) {
+        event.preventDefault()
+        runGuardedHistory(view, redo)
+        return true
+      }
+      return false
+    },
+  }))
 
   return [
     // The default splitter consumes CRLF and bare CR. Splitting only on LF preserves all bytes.
