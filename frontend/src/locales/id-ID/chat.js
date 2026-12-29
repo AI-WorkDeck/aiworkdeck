@@ -251,6 +251,7 @@ export default {
   "tieredPricing": "Tarif lebih tinggi untuk konteks panjang",
   "noVisionTag": "Tidak ada input gambar",
   "modelNoteLongFiles": "Cocok untuk berkas perkara panjang",
+  "modelNoteSafetyRetention": "Penyedia mungkin menyimpan sebagian konten untuk peninjauan keamanan",
   "modelNoVisionToast": "Model ini tidak dapat membaca gambar secara langsung. Gambar akan diproses sebagai teks yang dikenali (OCR).",
   "noModels": "Belum ada model. Masuk ke akun [[brand]] Anda untuk menggunakan AI.",
   "modelsLoading": "Memuat model…",
