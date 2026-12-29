@@ -1,0 +1,66 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.service.account;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
+import java.lang.reflect.Modifier;
+import java.util.*;
+import java.util.regex.Pattern;
+
+/** Explicit inventory, not SQL and not authorization to delete. No catch-all policy. */
+public final class DeletionPolicyRegistry {
+    public record Policy(String table, String entity, List<String> identityFields, List<String> parentFields,
+                         String personalAction, String sharedAction, String personalRule, String sharedRule,
+                         String basis, String reviewDate) {}
+    private static final Pattern IDENTITY = Pattern.compile(
+            "(?i).*(user|owner|account|author|actor|recipient|sender|assignee|createdBy|modifiedBy|updatedBy|handledBy|reviewedBy|declaredBy|uploadedBy|requestedBy|approvedBy|cancelledBy).*" );
+    private final List<Policy> policies;
+
+    public DeletionPolicyRegistry(List<Policy> policies) {
+        var tables = new HashSet<String>();
+        for (var policy : policies) {
+            if (policy.table() == null || !tables.add(policy.table()) || policy.entity() == null
+                    || policy.identityFields() == null || policy.parentFields() == null
+                    || blank(policy.personalAction()) || blank(policy.sharedAction()) || blank(policy.basis())
+                    || blank(policy.personalRule()) || blank(policy.sharedRule()))
+                throw new IllegalStateException("Invalid deletion inventory entry");
+        }
+        this.policies = List.copyOf(policies);
+    }
+    private static boolean blank(String value) { return value == null || value.isBlank(); }
+    public List<Policy> policies() { return policies; }
+
+    public static DeletionPolicyRegistry load() {
+        try (var input = DeletionPolicyRegistry.class.getResourceAsStream("/account-deletion-policies.json")) {
+            if (input == null) throw new IllegalStateException("Missing deletion inventory");
+            return new DeletionPolicyRegistry(new ObjectMapper().readValue(input, new TypeReference<List<Policy>>() {}));
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Invalid deletion inventory", e);
+        }
+    }
+
+    /** CI supplies the complete entity set; also detects new identity columns on an existing entity. */
+    public void validate(Set<Class<?>> entities) {
+        var byTable = new HashMap<String, Policy>();
+        policies.forEach(p -> byTable.put(p.table(), p));
+        for (var type : entities) {
+            var annotation = type.getAnnotation(Table.class);
+            if (annotation == null) throw new IllegalStateException("Entity has no explicit table: " + type.getName());
+            var policy = byTable.remove(annotation.name());
+            if (policy == null || !policy.entity().equals(type.getName()))
+                throw new IllegalStateException("Unregistered entity: " + type.getName());
+            var actual = new TreeSet<String>();
+            for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass())
+                for (var field : c.getDeclaredFields())
+                    if (!Modifier.isStatic(field.getModifiers()) && !Modifier.isTransient(field.getModifiers())
+                            && !field.isAnnotationPresent(Transient.class) && IDENTITY.matcher(field.getName()).matches())
+                        actual.add(field.getName());
+            if (!actual.equals(new TreeSet<>(policy.identityFields())))
+                throw new IllegalStateException("Identity fields changed: " + annotation.name() + " " + actual);
+        }
+        if (!byTable.isEmpty()) throw new IllegalStateException("Stale inventory entries: " + byTable.keySet());
+    }
+}
