@@ -773,27 +773,53 @@ class NewFileCloudSpaceTest {
 
     @ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({"Contract.txt,contract.txt", "R\u00e9sum\u00e9.txt,Re\u0301sume\u0301.txt"})
-    @DisplayName("同时新建两个只差大小写、或只差 Unicode 组合写法的名字：磁盘不区分时也各占各的文件")
+    @DisplayName("同时新建两个只差大小写、或只差 Unicode 组合写法的名字：磁盘不区分时也各占各的文件（Linux 同样执行不跳过）")
     void namesTheDiskTreatsAsOneKeepBothContents(String first, String second) throws Exception {
         assertNotEquals(first, second);
         Path probe = Files.createFile(dir.resolve(first));
         boolean oneFile = Files.exists(dir.resolve(second));
         Files.delete(probe);
-        org.junit.jupiter.api.Assumptions.assumeTrue(oneFile, "这块盘把两种写法当成两个文件");
-        inBothDeployments(() -> {
-            for (int k = 0; k < ROUNDS; k++) {
-                if (!quotaService.isEnabled()) bothWriteBeforeEitherCommits();
-                List<Object> made = together(() -> create(first, "0", ProjectFileService.ConflictPolicy.RENAME),
-                        () -> create(second, "1", ProjectFileService.ConflictPolicy.RENAME));
-                for (int n = 0; n < 2; n++) {
-                    ProjectFile one = assertInstanceOf(ProjectFile.class, made.get(n), "第 " + k + " 轮：" + made.get(n));
-                    assertEquals("" + n, new String(service.getFileBytes(one.getId()), StandardCharsets.UTF_8), "第 " + k + " 轮内容被盖掉");
+        // 在区分大小写的 Linux 盘上用 storage 替身模拟“大小写/Unicode 组合等价即同一物理文件”，使两条用例在 Linux CI 中真实执行而不跳过（dev-board#2706）
+        if (!oneFile) {
+            String firstKey = "projects/" + project + "/" + first;
+            String secondKey = "projects/" + project + "/" + second;
+            doAnswer(inv -> {
+                String k = inv.getArgument(0);
+                if (firstKey.equals(k) || secondKey.equals(k)) {
+                    return Boolean.TRUE.equals(inv.callRealMethod())
+                            || Files.exists(root.resolve(firstKey.equals(k) ? second : first));
                 }
-                assertEquals(2, rows().size());
-                assertEveryRowHasItsOwnFile();
-                clearFiles();
-            }
-        });
+                return inv.callRealMethod();
+            }).when(storage).exists(anyString());
+            doAnswer(inv -> {
+                String a = inv.getArgument(0), b = inv.getArgument(1);
+                if ((firstKey.equals(a) && secondKey.equals(b)) || (secondKey.equals(a) && firstKey.equals(b))) return true;
+                return inv.callRealMethod();
+            }).when(storage).isSameFile(anyString(), anyString());
+        }
+        try {
+            inBothDeployments(() -> {
+                for (int k = 0; k < ROUNDS; k++) {
+                    if (!quotaService.isEnabled()) bothWriteBeforeEitherCommits();
+                    List<Object> made = together(() -> create(first, "0", ProjectFileService.ConflictPolicy.RENAME),
+                            () -> create(second, "1", ProjectFileService.ConflictPolicy.RENAME));
+                    for (int n = 0; n < 2; n++) {
+                        ProjectFile one = assertInstanceOf(ProjectFile.class, made.get(n), "第 " + k + " 轮：" + made.get(n));
+                        assertEquals("" + n, new String(service.getFileBytes(one.getId()), StandardCharsets.UTF_8), "第 " + k + " 轮内容被盖掉");
+                    }
+                    assertEquals(2, rows().size());
+                    // 两条登记即使按 NFC + 小写归一也必须是不同路径（证明 claimPath 在区分大小写的盘上同样防止碰撞）
+                    var folded = rows().stream()
+                            .map(r -> java.text.Normalizer.normalize(r.getFilePath(), java.text.Normalizer.Form.NFC).toLowerCase(java.util.Locale.ROOT))
+                            .collect(java.util.stream.Collectors.toSet());
+                    assertEquals(2, folded.size(), "归一路径发生碰撞：" + rows().stream().map(ProjectFile::getFilePath).toList());
+                    assertEveryRowHasItsOwnFile();
+                    clearFiles();
+                }
+            });
+        } finally {
+            if (!oneFile) reset(storage);
+        }
     }
 
     @ParameterizedTest

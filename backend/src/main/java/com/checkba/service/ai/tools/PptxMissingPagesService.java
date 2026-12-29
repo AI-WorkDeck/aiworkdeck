@@ -80,6 +80,14 @@ public class PptxMissingPagesService {
         if (original == null) return "错误：PPTX 已生成但找不到这份演示文稿的生成记录";
         String recorded = languageOf(projectId, fileId);
         String language = recorded != null ? recorded : requestedLanguage != null && !requestedLanguage.isBlank() ? requestedLanguage : "zh";
+        try {
+            projectFileService.requireCloudSpaceForNewFile(projectId);
+        } catch (Exception e) {
+            if (NewFileFailure.outOfSpace(e)) {
+                return NewFileFailure.error(e);
+            }
+            throw e;
+        }
         String taskId = conversationId == null ? null
                 : backgroundTaskService.registerTask(conversationId, userId, TaskInfo.TaskType.PPTX_GENERATE, 10 * 60);
         Path temp = null;
@@ -109,14 +117,30 @@ public class PptxMissingPagesService {
             } catch (Exception e) {
                 // 异常文字里有服务器路径，不回给用户（#2649 同款）
                 log.warn("Completed PPTX could not be saved in project {}", projectId, LogSafe.trace(e));
+                if (NewFileFailure.outOfSpace(e)) {
+                    String reason = NewFileFailure.error(e);
+                    if (taskId != null) backgroundTaskService.failTask(taskId, reason);
+                    return reason;
+                }
                 String reason = com.checkba.service.LangText.of("PPT 已生成，但补好的文件没能存进项目文件夹，原文件没有改动。请再试一次。",
                         "The presentation was generated, but the completed file could not be saved to the project folder. The original file was not changed. Try again.");
                 if (taskId != null) backgroundTaskService.failTask(taskId, reason);
                 return com.checkba.service.LangText.of("错误：", "Error: ") + reason;
             }
-            // 本次请求的会话刷新文件列表：这里在后台线程上，不能从线程取会话（#2649 同款）
-            editorBridgeService.sendClientAction("refresh_files", conversationId, null);
-            if (taskId != null) backgroundTaskService.completeTask(taskId, serviceProjectId);
+            // 本次请求的会话刷新文件列表：这里在后台线程上，不能从线程取会话（#2649 同款）；
+            // 登记已成功，通知前端失败不得把成功说成失败（dev-board#2706）
+            try {
+                editorBridgeService.sendClientAction("refresh_files", conversationId, null);
+            } catch (Exception e) {
+                log.warn("Completed PPTX saved (id={}), but file list refresh failed", file.getId(), LogSafe.trace(e));
+            }
+            if (taskId != null) {
+                try {
+                    backgroundTaskService.completeTask(taskId, serviceProjectId);
+                } catch (Exception e) {
+                    log.warn("Completed PPTX saved (id={}), but completeTask failed", file.getId(), LogSafe.trace(e));
+                }
+            }
             StringBuilder out = new StringBuilder(com.checkba.service.ai.PptOutcome.partialHeader(result));
             if (!result.isPartial()) out.append("PPTX 生成成功！缺的页已补上。\n");
             out.append("- 文件名: ").append(file.getName()).append("\n")

@@ -447,18 +447,36 @@ public class ProjectFileService {
     /**
      * write_file：同名已登记就就地覆盖内容，否则一次建好带内容的文件。两条路都先查空间再写盘；
      * 失败时整笔回滚，不留没有登记的文件。磁盘上有同名但没有登记的文件时换个序号，不碰那一份。
+     * 同名与大小写/组合写法冲突判断在同一事务内完成，消除事务外先查、事务内再查的并发窗口（dev-board#2706）。
      */
     @Transactional
     public ProjectFile writeFileContent(Long projectId, Long parentId, String name, String fileType, byte[] content,
                                         Long userId) {
         parentId = resolveParentId(projectId, parentId);
+        String trimmed = name.trim();
+        if (cloudStorageQuota != null && cloudStorageQuota.isEnabled()) {
+            cloudStorageQuota.requireProjectCapacity(projectId, 0);
+        }
         Optional<ProjectFile> existing = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(
-                projectId, parentId, name.trim());
+                projectId, parentId, trimmed);
         if (existing.isPresent()) {
             requireManagedFile(existing.get());
             return overwriteBinaryContent(projectId, existing.get().getId(), content, userId);
         }
-        return createFileWithContent(projectId, parentId, name, fileType, userId, ConflictPolicy.RENAME, content, null);
+        if (diskNameUsedByLiveRow(projectId, parentId, trimmed, null)) {
+            throw new IllegalArgumentException(LangText.of(
+                    "已存在同名文件：“" + trimmed + "”与另一个在用的文件只差大小写或写法，这次没有写入，原来的文件没有改动。请换一个文件名。",
+                    "a file with this name already exists: \"" + trimmed + "\" differs from another file only in letter case or spelling. Nothing was written and that file was not changed. Use another file name."));
+        }
+        return createFileWithContent(projectId, parentId, trimmed, fileType, userId, ConflictPolicy.RENAME, content, null);
+    }
+
+    /** 生成耗时文件（如 PPT）前预检云端空间：无空间或已满时当场拒绝，免得生成完才登记失败（dev-board#2706）。 */
+    @Transactional
+    public void requireCloudSpaceForNewFile(Long projectId) {
+        if (cloudStorageQuota != null && projectId != null) {
+            cloudStorageQuota.requireProjectCapacity(projectId, 1L);
+        }
     }
 
     private ProjectFile createFileInternal(Long projectId, Long parentId, String name, String fileType,
@@ -2023,17 +2041,24 @@ public class ProjectFileService {
      * 登记里查不到，按「名字已被占用」处理；不等待，所以不会与数据库锁、版本锁互相等死，也不占着连接排队。
      * 官方云由所有者行锁排队，不走这里。只在本进程内有效：自托管与桌面都是一个后端进程、文件在本机磁盘。
      */
+    private static String claimKey(String path) {
+        return java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFC).toLowerCase(java.util.Locale.ROOT);
+    }
+
     private boolean claimPath(String path) {
-        if (cloudStorageQuota != null && cloudStorageQuota.isEnabled()
-                || !org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) return true;
+        if (cloudStorageQuota != null && cloudStorageQuota.isEnabled()) return true;
+        // 只差大小写或 Unicode 组合写法的名字，在 Mac 与 Windows 上通常是同一个磁盘文件：占用时算同一个，实际路径与名字不变
+        String key = claimKey(path);
+        // 即使调用方当前不在事务里（如 availablePlace），也必须看见活跃事务已占住的路径（dev-board#2706）
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            return !pathClaims.containsKey(key);
+        }
         PathClaims mine = (PathClaims) org.springframework.transaction.support.TransactionSynchronizationManager.getResource(this);
         if (mine == null) {
             mine = new PathClaims();
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(mine);
             mine.resume();
         }
-        // 只差大小写或 Unicode 组合写法的名字，在 Mac 与 Windows 上通常是同一个磁盘文件：占用时算同一个，实际路径与名字不变
-        String key = java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFC).toLowerCase(java.util.Locale.ROOT);
         PathClaims holder = pathClaims.putIfAbsent(key, mine);
         if (holder == null) mine.keys.add(key);
         return holder == null || holder == mine;
