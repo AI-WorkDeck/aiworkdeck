@@ -412,7 +412,7 @@ class ServiceManager {
     if (this.closing || this.isBusy(name) || !this.isRunning(name)) return { stopped: false }
     const d = this.descriptors.get(name)
     return this.runExclusive(name, 'idle-stop', async () => {
-      let busy = true
+      let busy
       try { busy = d.inUse ? await d.inUse(this.ctx) : false } catch (e) { busy = true }
       if (busy) return { stopped: false, busy: true }
       if (this.closing || !stillIdle()) return { stopped: false }
