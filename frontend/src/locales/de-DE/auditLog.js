@@ -66,6 +66,7 @@ export default {
     "PROJECT_MEMBER_ADDED": "Projektmitglied hinzugefügt",
     "PROJECT_MEMBER_REMOVED": "Projektmitglied entfernt",
     "PROJECT_MEMBER_ROLE_CHANGED": "Rolle eines Projektmitglieds geändert",
+    "PROJECT_OWNER_CHANGED": "Projektverantwortung geändert",
     "CLIENT_INVITE_ISSUED": "Zugangscode für Mandanten ausgestellt",
     "CLIENT_PORTAL_LOGIN": "Anmeldung im Mandantenportal",
     "CLIENT_PORTAL_CHAT_JOINED": "Mandant ist dem Projektchat im Portal beigetreten",

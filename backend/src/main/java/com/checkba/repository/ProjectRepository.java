@@ -27,6 +27,15 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
     @org.springframework.data.jpa.repository.Query("SELECT p.ownerState FROM Project p WHERE p.id = :id")
     String readOwnerState(Long id);
 
+    @org.springframework.data.jpa.repository.Query("SELECT p.firmId FROM Project p WHERE p.id = :id")
+    String readFirmId(Long id);
+
+    @org.springframework.data.jpa.repository.Query("SELECT p FROM Project p WHERE p.firmId = :firm AND p.ownerState = 'OWNERLESS' ORDER BY p.id")
+    java.util.List<Project> findOwnerlessOfFirm(String firm);
+
+    @org.springframework.data.jpa.repository.Query("SELECT p FROM Project p WHERE p.userId = :owner AND (p.projectType IS NULL OR p.projectType NOT IN :hidden) ORDER BY p.id")
+    org.springframework.data.domain.Page<Project> findListedOfOwner(Long owner, java.util.Collection<String> hidden, org.springframework.data.domain.Pageable page);
+
     /**
      * 1 when nobody currently owns the project: the state says so, or the owner's account no longer exists
      * (dev-board#2715). A scalar, so an entity loaded earlier in the request can't hide a closure that has committed.

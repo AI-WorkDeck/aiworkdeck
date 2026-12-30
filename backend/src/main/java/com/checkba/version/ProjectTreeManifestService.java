@@ -166,6 +166,34 @@ public class ProjectTreeManifestService {
         return paths;
     }
 
+    /**
+     * 那一版里不给 AI 看的文件会落在哪（相对仓库的原写法），判定同 {@link #aiBlockedPaths}；行自己还没标的，现在的路径也算。
+     * 那一版没有清单时回 null，清单读坏时抛 {@link VersionException}（dev-board#3044）。
+     */
+    public Set<String> keptFromAiAt(long projectId, String ref) {
+        TreeManifest manifest = readAtRef(projectId, ref);
+        if (manifest == null || manifest.nodes() == null) return null;
+        Map<String, ProjectFile> byUid = new HashMap<>();
+        Map<Long, ProjectFile> byId = new HashMap<>();
+        for (ProjectFile f : projectFileRepository.findByProjectId(projectId)) {
+            byId.put(f.getId(), f);
+            if (f.getUid() != null) byUid.put(f.getUid(), f);
+        }
+        Set<String> purged = purgedMarks(projectId).stream().map(RememberedAiMark::getFileUid).collect(Collectors.toSet());
+        Set<String> paths = new HashSet<>();
+        for (TreeManifest.Node n : manifest.nodes()) {
+            if (n.isFolder() || n.isDeleted()) continue;
+            ProjectFile f = n.uid() != null ? byUid.get(n.uid()) : byId.get(n.id());
+            boolean undecided = f == null || f.getAiBlocked() == null && !ProjectFileAccessService.isAiMarked(f);
+            if (undecided ? !Boolean.TRUE.equals(n.aiBlocked()) && !(f == null && purged.contains(n.uid()))
+                    : !ProjectFileAccessService.isAiMarked(f)) continue;
+            paths.add(n.relPath() != null ? n.relPath() : repoRelative(projectId, n.filePath()));
+            if (f != null && undecided && !Boolean.TRUE.equals(f.getIsDeleted())) paths.add(repoRelative(projectId, f.getFilePath()));
+        }
+        paths.remove(null);
+        return paths;
+    }
+
     /** The paths a manifest from a linked remote repository keeps from the AI; there are no rows to ask there. */
     public static Set<String> aiBlockedIn(byte[] manifest) throws IOException {
         Set<String> paths = new HashSet<>();
@@ -325,6 +353,25 @@ public class ProjectTreeManifestService {
                 }
             }
 
+            // 并集时可以沿用的行：在用、有路径、清单里没有哪个节点已经认它（dev-board#3044）
+            Map<String, ProjectFile> registeredByPath = new HashMap<>();
+            Map<Long, Map<String, ProjectFile>> foldersByParent = new HashMap<>(); // 根下的父是 null
+            if (!syncDeletions) {
+                Set<Long> claimed = new HashSet<>();
+                for (TreeManifest.Node n : ordered) {
+                    ProjectFile f = current.get(n.id());
+                    if (f != null && sameNode(f, n)) claimed.add(f.getId());
+                }
+                for (ProjectFile f : current.values()) {
+                    if (Boolean.TRUE.equals(f.getIsDeleted()) || claimed.contains(f.getId())) continue;
+                    if (!Boolean.TRUE.equals(f.getIsFolder())) {
+                        if (f.getFilePath() != null) registeredByPath.put(f.getFilePath(), f);
+                    } else if (!ProjectFileService.isRootStagingFolder(f)) {
+                        foldersByParent.computeIfAbsent(f.getParentId(), k -> new HashMap<>()).putIfAbsent(f.getName(), f);
+                    }
+                }
+            }
+
             Map<Long, Long> remap = new LinkedHashMap<>();
             int created = 0, updated = 0;
 
@@ -390,10 +437,14 @@ public class ProjectTreeManifestService {
                 // 新行一律走 IDENTITY 生成 id，清单 id 只经 remap 映射。不能把清单 id 塞进新实体：
                 // Hibernate 6.6 起 merge 一个库里不存在的生成型 id 会抛 StaleObjectState；
                 // 若该 id 恰是别的项目的行，merge 还会把那一行改写到本项目名下。
-                ProjectFile fresh = new ProjectFile();
+                // 合并先写盘再写清单，文件夹对账可能已经登记了同一路径：沿用那一条，不另建（dev-board#3044）
+                ProjectFile onDisk = node.isDeleted() ? null : !node.isFolder() ? registeredByPath.remove(node.filePath())
+                        : foldersByParent.getOrDefault(targetParentId, new HashMap<>()).remove(node.name());
+                Boolean markBefore = onDisk == null ? null : onDisk.getAiBlocked();
+                ProjectFile fresh = onDisk != null ? onDisk : new ProjectFile();
                 fresh.setProjectId(projectId);
                 fresh.setUserId(userId);
-                fresh.setCreatedAt(LocalDateTime.now());
+                if (onDisk == null) fresh.setCreatedAt(LocalDateTime.now());
                 // 新建的行本来就不存在，照清单原样落地（含回收站状态），
                 // 「并集只加不减」只约束已经存在的行，复活守卫同理不适用。
                 for (RememberedAiMark mark : purged) {
@@ -410,6 +461,10 @@ public class ProjectTreeManifestService {
                     ProjectFileAccessService.inheritAiBlock(fresh, markedByPath.get(ProjectFileAccessService.pathKey(fresh.getFilePath())));
                 }
                 ProjectFile saved = projectFileRepository.save(fresh);
+                if (onDisk != null) {
+                    if (!Objects.equals(markBefore, fresh.getAiBlocked())) ProjectFileAccessService.storeAiBlock(fresh, projectFileRepository);
+                    current.remove(onDisk.getId());
+                }
                 if (!Objects.equals(saved.getId(), node.id())) {
                     remap.put(node.id(), saved.getId());
                 }

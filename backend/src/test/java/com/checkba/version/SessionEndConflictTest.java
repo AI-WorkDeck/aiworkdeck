@@ -48,6 +48,7 @@ class SessionEndConflictTest {
     private long nextSessionId;
     private Map<Long, ProjectFile> db;
     private long nextFileId;
+    private ProjectFileRepository fileRepo;
 
     @BeforeEach
     void setUp(@TempDir Path tmp) throws Exception {
@@ -65,7 +66,7 @@ class SessionEndConflictTest {
 
         db = new HashMap<>();
         nextFileId = 100L;
-        ProjectFileRepository fileRepo = mock(ProjectFileRepository.class);
+        fileRepo = mock(ProjectFileRepository.class);
         when(fileRepo.findByProjectId(any())).thenAnswer(i -> {
             Long pid = i.getArgument(0);
             List<ProjectFile> out = new ArrayList<>();
@@ -196,6 +197,44 @@ class SessionEndConflictTest {
         // 裁决结果落进提交尾注（spec 2026-09-14 §2.2）
         assertEquals(List.of(new VersionEntry.Resolution("合同.txt", "BOTH")),
                 repoSvc.log(7L, done.sha(), 1).get(0).resolutions());
+    }
+
+    /** dev-board#3044：另存的那份刚写到盘上，文件夹对账就先登记了它：沿用那一条，标记跟过去。 */
+    @Test
+    void theSideBySideCopyReusesTheRowTheFolderCheckAlreadyAdded(@TempDir Path peer) throws Exception {
+        ProjectFile origin = row(501L, "合同.txt");
+        origin.setAiBlocked(true);
+        when(fileRepo.findByProjectIdAndFilePathAndIsDeletedFalse(any(), any())).thenAnswer(i -> {
+            String path = i.getArgument(1);
+            return List.of(db.computeIfAbsent(900L, id -> row(id, path.substring(path.lastIndexOf('/') + 1))));
+        });
+        enableAndStartSession();
+        writeAndCommit("合同.txt", "我这边的第二稿");
+        advanceMasterFromPeer(peer, "同事的第二稿");
+        WorkSessionService.SessionEndResult r = svc.endSession(7L, 1L, "陆知微", "撞车的工作");
+
+        svc.resolveSessionEnd(7L, r.conflict().sessionId(),
+                Map.of("合同.txt", WorkSessionService.Resolution.BOTH), 1L, "陆知微");
+
+        List<ProjectFile> copies = db.values().stream().filter(f -> f.getName().contains("来自")).toList();
+        assertEquals(1, copies.size(), copies.toString());
+        assertEquals(900L, copies.get(0).getId());
+        assertEquals(true, copies.get(0).getAiBlocked());
+    }
+
+    private ProjectFile row(long id, String name) {
+        ProjectFile f = new ProjectFile();
+        f.setId(id);
+        f.setProjectId(7L);
+        f.setUserId(1L);
+        f.setName(name);
+        f.setIsFolder(false);
+        f.setIsDeleted(false);
+        f.setFileType("txt");
+        f.setSortOrder(0);
+        f.setFilePath("projects/7/" + name);
+        if (id < 900) db.put(id, f);
+        return f;
     }
 
     @Test

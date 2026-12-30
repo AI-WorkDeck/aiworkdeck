@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "{who} đã thêm {name} vào hồ sơ vụ việc",
   "eventMemberRemoved": "{who} đã xóa {name} khỏi hồ sơ vụ việc",
   "eventMemberRoleChanged": "{who} đã đổi vai trò của {name} thành {role}",
+  "eventOwnerTaken": "{who} đã tiếp quản dự án",
+  "eventOwnerAssigned": "{who} đã chỉ định {name} làm người phụ trách",
   "mergeTabName": "Rà soát hợp nhất: {name}",
   "mergeHeadline": "Rà soát hợp nhất · {name} · {main} đã sửa {mainCount} vị trí · {other} đã sửa {otherCount} vị trí · {conflicts} đoạn văn được sửa ở cả hai bên",
   "mergeHeadlineReadonly": "Bản thảo hợp nhất (chỉ đọc) · {name}",

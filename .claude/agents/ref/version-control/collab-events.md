@@ -8,7 +8,7 @@
 git 历史只记得「产出了哪一版」，记不住「谁交了稿」「谁签出了一份」「谁被加进来了」。
 表落在服务端，桌面端经 `GET /api/cloud/projects/{id}/events` 代理读（`CloudSyncService.proxyCollabEvents`）。
 **只增不改**（删整个项目时随项目一起删，dev-board#3020），`CollabEventService.record` 整段吞异常——事件是旁白，
-不能为一行旁白让 push / 加人 / 建项目失败。七种 kind 与各自的记录点：
+不能为一行旁白让 push / 加人 / 建项目失败。八种 kind 与各自的记录点：
 
 | kind | 记在哪 | 要点 |
 |---|---|---|
@@ -18,6 +18,7 @@ git 历史只记得「产出了哪一版」，记不住「谁交了稿」「谁�
 | `PULLED` | `CollabEventController` 的 `POST`，客户端上报（`CloudSyncService.reportPulled`） | **唯一由客户端上报的 kind**：取回这件事服务端那一侧就是一次普通的 upload-pack，跟日常轮询分不开。`POST` 因此**只收 PULLED**，其余一律 400——这是一个写别人历史的口子，放开 kind 等于让任何有写权限的成员伪造「某某交了稿」 |
 | `MEMBER_ADDED` / `MEMBER_REMOVED` | `ProjectMemberService`（字段注入 `collabEventService`，可为 null） | 成员事件没有设备，`tokenId` 为 null |
 | `MEMBER_ROLE_CHANGED` | **目前没有写入口** | 枚举里先留着（库里存 `Enum.name()` 不存序号，加值不会错位既有行）；改角色的路径还没接上来，读侧与前端已经能渲染它 |
+| `OWNER_CHANGED` | `ProjectHandoverService.change`（接手、律所指定、同意邀请） | 操作人与新负责人是同一人时前端说「接手」，否则说「指定」（`historyRows.js`） |
 
 读端点权限只要求项目成员（**CLIENT 也可读**，与只读成员同口径：谁能看这份案卷，谁就该知道它被谁动过）。
 `device.name` **只对事件本人下发**（`CollabEventController.toDto` 比 `actorUserId == callerId`）——

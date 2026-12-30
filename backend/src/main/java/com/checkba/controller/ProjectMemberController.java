@@ -25,6 +25,8 @@ import java.util.stream.Collectors;
 public class ProjectMemberController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.account.AccountNames accountNames;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.ProjectHandoverService handover;
 
     private final ProjectMemberService projectMemberService;
     private final ClientInvitationService clientInvitationService;
@@ -37,7 +39,8 @@ public class ProjectMemberController {
         
         // 越权校验：此前无成员校验，可枚举任意项目的成员名单/用户名
         Long callerId = AuthController.getUserIdFromSession(sessionId);
-        if (callerId == null || !projectMemberService.hasReadPermission(projectId, callerId)) {
+        if (callerId == null || !projectMemberService.hasReadPermission(projectId, callerId)
+                && !projectMemberService.managesMembers(projectId, callerId)) {
             throw new IllegalArgumentException(com.checkba.service.LangText.of("无权访问该项目成员", "You do not have access to this project's members"));
         }
         // 客户（访问码进来的 CLIENT）不读名单：门户与客户工作区都不用这张表，而它带着律师的
@@ -118,6 +121,12 @@ public class ProjectMemberController {
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
         result.put("data", resultList);
+        // The desktop app reads this list anyway; without an invitation the field is left out (dev-board#2715)
+        var asked = handover == null ? null : handover.askedOf(projectId, callerId);
+        if (asked != null) result.put("handoverInvitation", asked);
+        // Said only when there is no owner to turn to; their account may still be in the list for a while
+        String ownerState = handover == null ? null : handover.ownerState(projectId);
+        if (ownerState != null && !com.checkba.model.entity.Project.OWNER_ACTIVE.equals(ownerState)) result.put("ownerState", ownerState);
         return result;
     }
 

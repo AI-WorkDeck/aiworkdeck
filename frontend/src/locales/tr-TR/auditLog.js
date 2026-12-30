@@ -66,6 +66,7 @@ export default {
     "PROJECT_MEMBER_ADDED": "Proje üyesi eklendi",
     "PROJECT_MEMBER_REMOVED": "Proje üyesi çıkarıldı",
     "PROJECT_MEMBER_ROLE_CHANGED": "Proje üyesinin rolü değiştirildi",
+    "PROJECT_OWNER_CHANGED": "Proje sorumlusu değişti",
     "CLIENT_INVITE_ISSUED": "Müvekkil erişim kodu verildi",
     "CLIENT_PORTAL_LOGIN": "Müvekkil portalında oturum açıldı",
     "CLIENT_PORTAL_CHAT_JOINED": "Müvekkil portaldaki proje sohbetine katıldı",
