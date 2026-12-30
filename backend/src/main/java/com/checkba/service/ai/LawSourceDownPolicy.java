@@ -72,14 +72,18 @@ public final class LawSourceDownPolicy {
     private static final Pattern DOCUMENT_DRAFTING_CONTEXT = Pattern.compile(
             "合同|协议|保密协议|公司章程|章程|修订v\\d|批注|审阅|审核|已审|未审|改写|改了措辞|术语|合同文本|草案"
                     + "|(?i)\\b(?:agreement|contract|nda|articles?\\s+of\\s+association|bylaws?|charter|redline|draft\\s+agreement|contract\\s+review)\\b");
-    /** 裸条号紧邻前文是合同/协议/章程/文稿名或修改动词 → 合同/文稿条款，不当法条。 */
+    /** 裸条号紧邻前文是明确合同/协议/章程名或明确文稿编辑动词（不含「把/将/对」「文件」「reviewed」）→ 合同/文稿条款，不当法条。 */
     private static final Pattern BARE_CONTRACT_BEFORE = Pattern.compile(
-            "(?:(?:本|该|上述|涉案|这份|此)?(?:合同|协议|保密协议|股东协议|采购合同|租赁合同|劳动合同|借款合同|公司章程|章程|草案|文稿|正文|附件|清单|政策|文件)[》」』的\\s]{0,3}"
-                    + "|(?:把|将|对|改写了?|修改了?|修订了?|删除了?|删改了?|调整了?|补写了?|审阅了?|审核了?|审查了?|已审的?前?)[\\s]{0,3})$"
-                    + "|(?i)(?:(?:the\\s+|this\\s+)?(?:contract|agreement|nda|articles?\\s+of\\s+association|bylaws?|charter|draft|document|schedule|annex|exhibit|policy)(?:'s)?|\\b(?:revised?|modified?|edited?|updated?|amended?|rewrote|deleted?|reviewed?))\\s+$");
-    /** 裸条号紧邻后文是英文合同归属或文稿编辑/审阅进度谓语 → 合同/文稿条款，不当法条。 */
+            "(?:(?:本|该|上述|涉案|这份|此)?(?:合同|协议|保密协议|股东协议|采购合同|租赁合同|劳动合同|借款合同|公司章程|章程|草案|文稿|正文|附件|清单|政策)[》」』的\\s]{0,3}"
+                    + "|(?:改写了?|修改了?|修订了?|删除了?|删改了?|补写了?|审阅了?|审核了?|审查了?|已审的?前?)[\\s]{0,3})$"
+                    + "|(?i)(?:(?:the\\s+|this\\s+)?(?:contract|agreement|nda|articles?\\s+of\\s+association|bylaws?|charter|draft|document|schedule|annex|exhibit|policy)(?:'s)?|\\b(?:revised?|modified?|edited?|updated?|amended?|rewrote|deleted?))\\s+$");
+    /** 「把/将/对」仅在后文紧跟「改为/修改为/删除」等编辑动作时才算合同条款（「将第585条适用于本案」「对第585条规定的违约金」仍算法条）。 */
+    private static final Pattern BARE_CONTRACT_OBJECT_PREP = Pattern.compile("(?:把|将|对)[\\s]{0,3}$");
+    private static final Pattern BARE_CONTRACT_EDIT_ACTION_AFTER = Pattern.compile(
+            "^[^，,。！？；;\\n]{0,12}(?:改为|修改为|修订为|调整为|删除|删去|删改|改写)");
+    /** 裸条号紧邻后文是英文合同归属或文稿编辑/审阅进度谓语（不含单独的「违约责任」）→ 合同/文稿条款，不当法条。 */
     private static final Pattern BARE_CONTRACT_AFTER = Pattern.compile(
-            "^[\\s]{0,2}(?:以后未审|之后未审|保留不动|修改为|改为|修订为|调整为|的[^，,。！？；;\\n]{0,12}(?:改为|修改为|修订为|调整为|删除|删去|措辞|保密期限|管辖法院|签署人|付款期限)|(?:保密期限|违约责任|违约金\\s*\\d|管辖法院|签署人|付款期限))"
+            "^[\\s]{0,2}(?:以后未审|之后未审|保留不动|修改为|改为|修订为|调整为|的[^，,。！？；;\\n]{0,12}(?:改为|修改为|修订为|调整为|删除|删去|措辞|保密期限|管辖法院|签署人|付款期限)|(?:保密期限|违约金\\s*\\d|管辖法院|签署人|付款期限))"
                     + "|(?i)^\\s+of\\s+(?:the\\s+|this\\s+)?(?:contract|agreement|nda|articles?\\s+of\\s+association|bylaws?|charter|draft|document|schedule|annex|exhibit|policy)\\b");
     /** 裸条号紧邻法条引述介词或法定规则动词 → 明确法条引用（即使同句出现「条款」「修改」「clause」也照标）。 */
     private static final Pattern BARE_STATUTE_BEFORE = Pattern.compile(
@@ -89,10 +93,8 @@ public final class LawSourceDownPolicy {
             "^[\\s]{0,2}(?:规定|明确|确立|要求|赋予|禁止|允许|之规定|的规定|第[一二三四五六七八九十0-9]+款|第[一二三四五六七八九十0-9]+项)"
                     + "|(?i)^\\s+(?:provides?|stipulates?|requires?|states?\\s+that|allows?|permits?|prohibits?|mandates?|paragraph\\s+\\d+|\\(\\d+\\))");
     private static final Pattern BARE_SENTENCE_LEGAL_CONCLUSION = Pattern.compile(
-            "规定|可以请求|可请求|有权请求|酌减|适当减少|可以调低|可调低|无效|违法|法院|仲裁机构|法律责任"
+            "规定|适用|可以请求|可请求|有权请求|酌减|适当减少|可以调低|可调低|无效|违法|法院|仲裁机构|法律责任"
                     + "|(?i)\\b(?:court|judicial|statutory|reduced|adjustable|invalid|void|unlawful|liable)\\b");
-    private static final Pattern BARE_SENTENCE_CONTRACT_NAME = Pattern.compile(
-            "合同|协议|章程|(?i)\\b(?:contract|agreement|nda|articles?\\s+of\\s+association|charter)\\b");
     /** 已有「未核实」类标注。 */
     static final Pattern UNVERIFIED_MARK = Pattern.compile(
             "未核实|待核实|未经核实|无法核实|未能核实|尚未核实|需核实|需要核实|有待核实|请核实|建议核实|非权威来源"
@@ -116,7 +118,7 @@ public final class LawSourceDownPolicy {
                     + "|(?:as\\s+)?(?:verified|confirmed)\\s+(?:by|against|from|in|under|with)"
                     + "|(?:according\\s+to|per)\\s+(?:pkulaw|pku\\s*law|the\\s+statute\\s+database)"
                     + "|(?:it\\s+is\\s+|this\\s+is\\s+)?verified\\s+that)\\b"
-                    + "|(?i)(?:^|[.!?\\n>]\\s*)(?:verified|confirmed)\\s*(?:[:,-]|\\.(?:\\s|$))");
+                    + "|(?i)(?:^|[.!?\\n>]\\s*)(?:verified|confirmed)\\s*(?:[:,-]|\\.(?:\\s|<|$))");
     private static final Pattern CLAIM_NEGATION_BEFORE = Pattern.compile(
             "(?:未|没|没有|无法|未能|尚未|并非|不是|难以|无须|无需|不必|(?:不得|不能|不应|严禁|不要|切勿)(?:声称|宣称|称|写成|表述为?)?)[\\s\\p{P}]{0,4}$"
                     + "|(?i)\\b(?:not|never|no|cannot|can't|couldn't|unable\\s+to|failed\\s+to|without|unverified|do\\s+not\\s+claim\\s+(?:to\\s+be\\s+)?)\\s+(?:been\\s+)?$");
@@ -137,14 +139,17 @@ public final class LawSourceDownPolicy {
                     + "|^本次检索共返回\\s*0\\s*[条部篇件个]"
                     + "|^(?:共)?(?:检索|查询|找|返回)到?\\s*0\\s*[条部篇件个]"
                     + "|(?i)^(?:no\\s+(?:matching|relevant|statute|article|law|case|results?|records?|provisions?)|not\\s+found|nothing\\s+found|0\\s+(?:results?|matches?|items?|articles?|cases?)\\b)");
-    /** 逐条引用的如实「未查到」直述（仅限同一分句直接修饰本条，绝不跨逗号豁免别条或合同里未找到）。 */
+    /** 逐条引用的如实「未查到」直述（仅限同一分句直接修饰本条；「不存在」须在分句末，「未找到推翻第N条的判例 / 未找到与第N条相反的规定」不豁免）。 */
     private static final Pattern DIRECT_NOT_FOUND_BEFORE = Pattern.compile(
-            "(?:(?:未查到|未找到|未能查到|未能找到|没有查到|没有找到|查无|未检索到|未收录)[^，,。！？；;\\n]{0,12}"
-                    + "|(?:未|未能|没有|没)(?:在|从)[^，,。！？；;\\n]{0,12}(?:查到|找到|检索到|查询到)[^，,。！？；;\\n]{0,6})$"
+            "(?:(?:未查到|未找到|未能查到|未能找到|没有查到|没有找到|查无|未检索到|未收录)"
+                    + "|(?:未|未能|没有|没)(?:在|从)[^，,。！？；;\\n]{0,12}(?:查到|找到|检索到|查询到))[\\s「『\"']{0,2}$"
                     + "|(?i)(?:no\\s+(?:provision|article|statute|law|record|result)s?\\s+(?:matching\\s+)?|could\\s+not\\s+find\\s+)$");
+    private static final Pattern DIRECT_NOT_FOUND_BEFORE_ALLOWED_AFTER = Pattern.compile(
+            "^(?:[」』\"']?\\s*(?:的?(?:正文|原文|条文|内容|规定|相关规定|具体规定|相关条文))?\\s*$"
+                    + "|(?i)\\s*(?:in\\s+the\\s+(?:database|legal\\s+source)|(?:was|were)\\s+found(?:\\s+in\\s+the\\s+(?:database|legal\\s+source))?)?\\s*$)");
     private static final Pattern DIRECT_NOT_FOUND_AFTER = Pattern.compile(
-            "^[^，,。！？；;\\n]{0,12}(?:未查到|未找到|未能查到|未能找到|没有查到|没有找到|查无|未检索到|不存在|未收录)"
-                    + "|(?i)^[^,;\\.\\n]{0,25}\\b(?:was|were|is|are)?\\s*(?:not\\s+found|could\\s+not\\s+be\\s+found|does\\s+not\\s+exist)\\b");
+            "^[^，,。！？；;\\n]{0,12}(?:未查到|未找到|未能查到|未能找到|没有查到|没有找到|查无|未检索到|不存在|未收录)\\s*$"
+                    + "|(?i)^[^,;\\.\\n]{0,25}\\b(?:was|were|is|are)?\\s*(?:not\\s+found|could\\s+not\\s+be\\s+found|does\\s+not\\s+exist)(?:\\s+in\\s+the\\s+(?:database|legal\\s+source))?\\s*$");
     private static final Pattern DIRECT_CITATION_RELIANCE_BEFORE = Pattern.compile(
             "(?:按|按照|依据|根据|依照|依)[\\s「『\"']{0,3}$"
                     + "|(?i)\\b(?:under|pursuant\\s+to|according\\s+to)\\s+$");
@@ -661,7 +666,8 @@ public final class LawSourceDownPolicy {
                 || DIRECT_CITATION_RELIANCE_AFTER.matcher(after).find()) {
             return false;
         }
-        return DIRECT_NOT_FOUND_BEFORE.matcher(before).find()
+        return (DIRECT_NOT_FOUND_BEFORE.matcher(before).find()
+                && DIRECT_NOT_FOUND_BEFORE_ALLOWED_AFTER.matcher(after).find())
                 || DIRECT_NOT_FOUND_AFTER.matcher(after).find();
     }
 
@@ -670,15 +676,15 @@ public final class LawSourceDownPolicy {
         int cEnd = clauseEnd(answer, end);
         String before = answer.substring(cStart, start);
         String after = answer.substring(end, cEnd);
-        if (BARE_CONTRACT_BEFORE.matcher(before).find() || BARE_CONTRACT_AFTER.matcher(after).find()) {
+        if (BARE_CONTRACT_BEFORE.matcher(before).find()
+                || (BARE_CONTRACT_OBJECT_PREP.matcher(before).find() && BARE_CONTRACT_EDIT_ACTION_AFTER.matcher(after).find())
+                || BARE_CONTRACT_AFTER.matcher(after).find()) {
             return false;
         }
-        if (BARE_STATUTE_BEFORE.matcher(before).find() || BARE_STATUTE_AFTER.matcher(after).find()) {
-            return true;
-        }
         String sentence = sentenceAround(answer, start, end);
-        if (BARE_SENTENCE_LEGAL_CONCLUSION.matcher(sentence).find()
-                && !BARE_SENTENCE_CONTRACT_NAME.matcher(sentence).find()) {
+        if (BARE_STATUTE_BEFORE.matcher(before).find()
+                || BARE_STATUTE_AFTER.matcher(after).find()
+                || BARE_SENTENCE_LEGAL_CONCLUSION.matcher(sentence).find()) {
             return true;
         }
         return !DOCUMENT_DRAFTING_CONTEXT.matcher(answer).find();
@@ -689,7 +695,7 @@ public final class LawSourceDownPolicy {
         while (i > 0) {
             char ch = text.charAt(i - 1);
             if (ch == '，' || ch == ',' || ch == '；' || ch == ';' || ch == '。' || ch == '！' || ch == '？'
-                    || ch == '!' || ch == '?' || ch == '\n'
+                    || ch == '!' || ch == '?' || ch == '\n' || ch == '>'
                     || (ch == '.' && i < text.length() && Character.isWhitespace(text.charAt(i)))) {
                 break;
             }
@@ -703,8 +709,9 @@ public final class LawSourceDownPolicy {
         while (i < text.length()) {
             char ch = text.charAt(i);
             if (ch == '，' || ch == ',' || ch == '；' || ch == ';' || ch == '。' || ch == '！' || ch == '？'
-                    || ch == '!' || ch == '?' || ch == '\n'
-                    || (ch == '.' && (i + 1 >= text.length() || Character.isWhitespace(text.charAt(i + 1))))) {
+                    || ch == '!' || ch == '?' || ch == '\n' || ch == '<'
+                    || (ch == '.' && (i + 1 >= text.length()
+                    || Character.isWhitespace(text.charAt(i + 1)) || text.charAt(i + 1) == '<'))) {
                 break;
             }
             i++;
@@ -1038,10 +1045,11 @@ public final class LawSourceDownPolicy {
                 continue;
             }
             String evalText = sentence;
-            if (sentence.strip().length() <= 24 && !USER_MATERIAL_SIGNAL.matcher(sentence).find()) {
+            String plainSentence = sentence.replaceAll("<[^>]+>", "").strip();
+            if (plainSentence.length() <= 24 && !USER_MATERIAL_SIGNAL.matcher(plainSentence).find()) {
                 String prev = previousSentenceBefore(answer, start);
                 if (!prev.isEmpty()) {
-                    evalText = prev + " " + sentence;
+                    evalText = prev + " " + plainSentence;
                 }
             }
             if (EXPLICIT_LAW_OR_CONCLUSION_SIGNAL.matcher(evalText).find() || citesStatute(evalText)) {

@@ -622,4 +622,69 @@ class MobileAssistantLawUnverifiedTest {
         assertEquals(okCite, svc.chat(user, ask("查民法典第1082条和第585条")).get("answer"),
                 "手机端只引已查成的第1082条不应误标");
     }
+
+    @Test
+    @DisplayName("手机助理：二轮复核必改 1（对/将/违约责任/文件/reviewed 裸条号）")
+    void mobileAssistantReviewRound2MustFix1() {
+        String noCredBody = "{\"error\":\"no_credits\",\"message\":\"balance exhausted\"}";
+        PlatformGatewayTransport t = mock(PlatformGatewayTransport.class);
+        when(t.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(new PlatformGatewayTransport.Reply(402, noCredBody));
+        var svc = serviceWithGateway(t, true);
+
+        for (String ans : List.of(
+                "对第585条规定的违约金，法院可以酌减。",
+                "将第585条适用于本案，可以请求酌减。",
+                "第577条 违约责任：继续履行、采取补救措施或者赔偿损失。",
+                "第577条违约责任的规定适用于本案。",
+                "依据文件第585条可以酌减。",
+                "I reviewed Article 585, and excessive damages may be reduced by a court.")) {
+            when(model.generate(anyList(), anyList())).thenReturn(
+                    Response.from(AiMessage.from(List.of(lawCall("r2-" + Math.abs(ans.hashCode()), "585")))),
+                    Response.from(AiMessage.from(ans)));
+            String out = String.valueOf(svc.chat(user, ask("违约金怎么处理")).get("answer"));
+            boolean isEn = !ans.chars().anyMatch(ch -> Character.UnicodeScript.of(ch) == Character.UnicodeScript.HAN);
+            assertTrue(out.toLowerCase().contains(isEn ? "unverified" : "未核实"),
+                    "手机端二轮必改1漏标: " + ans + " -> " + out);
+        }
+    }
+
+    @Test
+    @DisplayName("手机助理：二轮复核必改 2（查无后不存在争议/未找到相反规定）与必改 3（句尾 Verified.）")
+    void mobileAssistantReviewRound2MustFix2And3() throws Exception {
+        String notFoundRaw;
+        try (var in = getClass().getResourceAsStream("/pkulaw/2026-11/get_article_notfound.raw")) {
+            assertNotNull(in);
+            notFoundRaw = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
+                    .replace("第9999条", "第585条");
+        }
+        String notFoundBody = cn.hutool.json.JSONUtil.toJsonStr(Map.of("data", Map.of("raw", notFoundRaw)));
+        PlatformGatewayTransport tNf = mock(PlatformGatewayTransport.class);
+        when(tNf.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(new PlatformGatewayTransport.Reply(200, notFoundBody));
+        var svcNf = serviceWithGateway(tNf, true);
+
+        for (String ans : List.of(
+                "《民法典》第585条不存在争议，违约金过高可以酌减。",
+                "《民法典》第585条适用上不存在争议，法院可以酌减。",
+                "没有找到推翻《民法典》第585条的判例，可以请求酌减。",
+                "未找到与《民法典》第585条相反的规定，因此可以酌减。")) {
+            when(model.generate(anyList(), anyList())).thenReturn(
+                    Response.from(AiMessage.from(List.of(lawCall("nf-" + Math.abs(ans.hashCode()), "585")))),
+                    Response.from(AiMessage.from(ans)));
+            String out = String.valueOf(svcNf.chat(user, ask("查民法典第585条")).get("answer"));
+            assertTrue(out.contains("未核实") && out.contains("585"), "手机端二轮必改2漏标: " + ans + " -> " + out);
+        }
+
+        String noCredBody = "{\"error\":\"no_credits\",\"message\":\"balance exhausted\"}";
+        PlatformGatewayTransport tNc = mock(PlatformGatewayTransport.class);
+        when(tNc.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(new PlatformGatewayTransport.Reply(402, noCredBody));
+        var svcNc = serviceWithGateway(tNc, true);
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(lawCall("vd1", "585")))),
+                Response.from(AiMessage.from("Excessive damages may be reduced under Chinese law. Verified.")));
+        String enOut = String.valueOf(svcNc.chat(user, ask("Can damages be reduced?")).get("answer"));
+        assertTrue(enOut.toLowerCase().contains("unverified"), "手机端句尾 Verified. 必标: " + enOut);
+    }
 }
