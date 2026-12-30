@@ -1,13 +1,10 @@
-# Account deletion registration (dev-board#2715, PR A)
+# Account deletion registry (dev-board#2715)
 
-PR A adds `AccountDeletionJob` (one row per closed local account and instance, progress in
-`checkpointJson`, no child table) and an explicit inventory in
-`backend/src/main/resources/account-deletion-policies.json`. It does not call a new
-handler from either deletion entry point, schedule work, count production data,
-or expose a new endpoint. Existing account deletion and lock ordering are unchanged.
+`AccountDeletionJob` is one row per closed local account and instance, with progress in
+`checkpointJson` and no child table. The explicit inventory is
+`backend/src/main/resources/account-deletion-policies.json`. How a closure runs, what the executor
+does and who may write to a matter without an owner: `account-closure.md`.
 
-`account.deletion.execution-enabled` defaults to false. There is no executor in A,
-so setting it true does not start deletion. Follow-up PRs must check this gate.
 `AccountDeletionCountPlan` only returns the inventory and candidate identity/parent
 fields for future read-only counting; these fields are **not ownership predicates**.
 All counts are null / NOT_COUNTED_REQUIRES_VERIFIED_SCOPE. No SQL is generated or run.
@@ -29,11 +26,15 @@ deleted because one member closes an account.
 Wherever a recording is deleted, its originals and attempts go first in the same transaction; wherever it is kept, they are kept too.
 The consent row stores user ids only; show a closed account as the deleted-user placeholder.
 
+`tencent_meeting_deletion` (#2873) holds only a user id, a meeting's record number and a time, so that a deleted
+recording is not imported again. It is personal and goes with the person's rows (`AccountPersonalData`).
+Plugin folders of a project come in two forms: `<plugin>/u7/p12` and `tencent-meeting/users/7/projects/12`.
+`ProjectService.sortPluginFiles` has to know both, or the second is taken for somebody else's and kept for review.
+
 REVOKE_PERSONAL_ACCESS covers share links, project and chat invitations, memberships and
 committee appointments: closure ends the closing person's own access and leaves everyone
 else's row alone. SPLIT_ORDINARY_AND_SAFETY covers feedback: system review cases keep
-their existing retention, ordinary feedback loses its personal data. **Current code does
-not handle ordinary feedback at closure**; the unified deletion (PR B) must add it.
+their existing retention, ordinary feedback loses its personal data (`AccountLeftoverData`).
 
 Accounting records are RESTRICT_ACCOUNTING with review date 2027-06-30; this is an
 interim restriction, not a claimed statutory retention period. Law-firm billing
@@ -42,8 +43,7 @@ SPLIT_CONTENT_AND_ACCOUNTING marks tables that are only partly accounting; the r
 says which part stays. By column: `assistant_assignment_run`, `extraction_run`,
 `mobile_transfer_request`, `lawfirm_timekeeper`. By row: time entries that reached a bill
 (`billId` / `billNo`) and their audit stay, unbilled entries follow the normal rule.
-**Known conflict, not changed by PR A:** `AccountDeletionService` still deletes whole
-`mobile_transfer_request` rows including the refund ledger.
+`mobile_transfer_request` rows are never deleted whole: they carry the refund ledger.
 Deleting a case follows the same split (dev-board#3020): content goes, accounting stays;
 what stays and why is in `ProjectDeletionRetention`.
 Generation/trial

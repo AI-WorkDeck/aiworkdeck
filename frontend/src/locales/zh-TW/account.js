@@ -220,6 +220,8 @@ export default {
   "docGeneratorHint": "開啟後，儲存或匯出的文件在「屬性 - 應用程式」裡顯示 [[brand]] 與版本號。這是 Word 與 WPS 都會寫的標準欄位，不含任何個人資訊（不寫作者、單位、機器名）。關掉只會去掉這一項；「作者」和「上次修改者」（即修訂署名）不受這個開關影響，交付前如需清空，請在文件屬性裡檢查。",
   "docGeneratorCurrent": "目前寫入：{application}",
   "docGeneratorSaveFailed": "設定儲存失敗，請稍後重試",
+  "aigcLabelTitle": "AI 產生檔案的標識",
+  "aigcLabelHint": "AI 從頭寫出的 Word、PPT、Excel、PDF 和 PNG 圖片，檔案屬性裡有一筆名為 AIGC 的記錄，表示檔案由 AI 產生。對方在 Word 裡點「檔案 → 資訊 → 摘要資訊 → 進階摘要資訊 → 自訂」就能看到，內容是服務公司的名稱和一串隨機編號。裡面沒有案卷名稱、客戶名稱、您的姓名，也沒有您的提問，對方也不能憑編號查到這些。內文和列印件上看不到它。檔案經您修改後，這筆記錄仍會保留；AI 只是修改您已有的檔案時，不會新加。用您自己的金鑰或本機模型產生的檔案沒有這筆記錄。",
   "logoutGroupTitle": "登入",
   "logoutGroupHint": "退出後這台電腦不再關聯帳戶，可換一個帳戶登入。本機的專案與檔案保留在原處。",
   "languageGroupTitle": "語言 / Language",

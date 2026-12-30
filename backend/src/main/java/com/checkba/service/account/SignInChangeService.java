@@ -80,6 +80,9 @@ public class SignInChangeService {
     private com.checkba.repository.DroppedAccountBindingRepository droppedBindings;
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
+    /** 注销登记（dev-board#2715）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AccountClosureRegister closures;
     private final AccountDeletionService accounts;
     private final TransactionTemplate transaction;
     private boolean failing;
@@ -260,14 +263,21 @@ public class SignInChangeService {
     private void closeAccount(SignInChange change) {
         String account = change.accountId();
         Long userId = ownerNow(account, false);
-        if (userId == null) return;
+        if (userId == null) {
+            // 应用内注销已经删完：官网这条通知与那一行登记是同一件事
+            if (closures != null) closures.claim(change);
+            return;
+        }
         boolean alive = entityManager == null || AccountBindingOwnership.lock(entityManager, userId);
         // 先账号行、后绑定行、再留底行：与登录、自愈、改绑同一顺序
         Long bound = ownerNow(account, true);
         Long copied = entityManager == null ? copyOf(account).map(DroppedAccountBinding::getUserId).orElse(null)
                 : AccountBindingOwnership.copyOwner(entityManager, account).orElse(null);
         Long owner = bound != null ? bound : copied;
-        if (owner == null) return;
+        if (owner == null) {
+            if (closures != null) closures.claim(change);
+            return;
+        }
         if (!owner.equals(userId)) {
             throw new IllegalStateException("account owner changed while waiting for the lock; retry next round");
         }
@@ -276,6 +286,7 @@ public class SignInChangeService {
         Optional<DroppedAccountBinding> copy = copyOf(account);
         if (!alive && binding.isEmpty()) {
             copy.ifPresent(c -> droppedBindings.delete(c));
+            if (closures != null) closures.claim(change);
             log.info("官网注销的账户在本机的账号已不在，只清掉遗留的留底 userId={}", userId);
             return;
         }
@@ -297,6 +308,10 @@ public class SignInChangeService {
                 return;
             }
             if (consentRecords != null) consentRecords.close(userId, change.at());
+        }
+        if (closures != null) {
+            if (alive) closures.register(userId, account, change);
+            else closures.claim(change);
         }
         int ended = deleteClosedAccount(userId);
         if (!alive) {

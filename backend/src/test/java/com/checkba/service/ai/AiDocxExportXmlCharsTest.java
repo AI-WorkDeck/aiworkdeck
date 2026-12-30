@@ -5,6 +5,7 @@ package com.checkba.service.ai;
 
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.service.ProjectFileService;
+import com.checkba.service.aigc.AigcTestLabels;
 import com.checkba.util.style.StyleProfiles;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,7 @@ import java.util.zip.ZipInputStream;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -114,5 +116,66 @@ class AiDocxExportXmlCharsTest {
         assertEquals(null, AiDocxExportService.stripXmlInvalidChars(null));
         String clean = "普通正文，无需改动。";
         assertTrue(clean == AiDocxExportService.stripXmlInvalidChars(clean), "干净文本应原样返回同一实例");
+    }
+
+    @Test
+    @DisplayName("dev-board#3049：AI 写的 Word 带 AIGC 标识；转换来的文字不带；对话回答只有平台生成的才带")
+    void onlyWhatTheAiWroteCarriesTheAigcRecord(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        AtomicReference<byte[]> saved = new AtomicReference<>();
+        AiDocxExportService service = service(saved);
+        service.setAigcLabelsForTest(AigcTestLabels.mainland(dir, true));
+
+        service.exportMarkdownToDocx(3L, null, 1L, "out.docx", "# 甲", StyleProfiles.houseDefault());
+        AigcTestLabels.entryOf(saved.get(), "docx", dir, "write-docx");
+
+        service.exportMarkdownToDocx(3L, null, 1L, "out.docx", "# 识别出来的文字");
+        assertNull(AigcTestLabels.record(saved.get(), "docx"), "converted text is not the AI's");
+
+        service.exportAnswerToDocx(3L, null, 1L, "out.docx", "回答", "conv-9");
+        assertEquals("conv-9", AigcTestLabels.entryOf(saved.get(), "docx", dir, "export-answer").conversationId());
+        service.exportAnswerToDocx(3L, null, 1L, "out.docx", "回答", null);
+        assertNull(AigcTestLabels.record(saved.get(), "docx"));
+    }
+
+    @Test
+    @DisplayName("dev-board#3049：整篇重写沿用原编号；原来没有标识的，按这次生成新盖")
+    void rewritingAWholeDocumentKeepsItsNumber(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        ProjectFileService files = mock(ProjectFileService.class);
+        AtomicReference<byte[]> saved = new AtomicReference<>();
+        when(files.overwriteBinaryContent(anyLong(), anyLong(), any(byte[].class), any())).thenAnswer(inv -> {
+            saved.set(inv.getArgument(2, byte[].class));
+            ProjectFile pf = new ProjectFile(); pf.setId(11L); pf.setFilePath("p/x.docx"); return pf;
+        });
+        AiDocxExportService service = new AiDocxExportService(files, mock(ProjectRagService.class), mock(StyleProfileResolver.class));
+        service.setAigcLabelsForTest(AigcTestLabels.mainland(dir, true));
+        String id = "0123456789abcdef0123456789abcdef";
+        when(files.getFileBytes(11L)).thenReturn(AigcTestLabels.marked("docx", id), AigcTestLabels.sample("docx"));
+
+        service.overwriteMarkdownDocx(3L, 11L, 1L, "# 新稿", StyleProfiles.houseDefault());
+        assertEquals(id, AigcTestLabels.numberIn(saved.get(), "docx"));
+        service.overwriteMarkdownDocx(3L, 11L, 1L, "# 新稿", StyleProfiles.houseDefault());
+        AigcTestLabels.entryOf(saved.get(), "docx", dir, "write-docx");
+    }
+
+    @Test
+    @DisplayName("dev-board#3049：交办草稿在后台写，编号仍能对回那位用户的那次对话")
+    void anAssignmentDraftLeadsBackToItsRun(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        ProjectFileService files = mock(ProjectFileService.class);
+        AtomicReference<byte[]> saved = new AtomicReference<>();
+        ProjectFile pf = new ProjectFile(); pf.setId(11L); pf.setFilePath("p/x.docx");
+        when(files.createFileWithContent(any(), any(), any(), any(), any(), any(), any(byte[].class), any()))
+                .thenAnswer(inv -> { saved.set(inv.getArgument(6, byte[].class)); return pf; });
+        when(files.overwriteBinaryContent(anyLong(), anyLong(), any(byte[].class), any()))
+                .thenAnswer(inv -> { saved.set(inv.getArgument(2, byte[].class)); return pf; });
+        when(files.getFileBytes(11L)).thenReturn(AigcTestLabels.sample("docx"));
+        AiDocxExportService service = new AiDocxExportService(files, mock(ProjectRagService.class), mock(StyleProfileResolver.class));
+        service.setAigcLabelsForTest(AigcTestLabels.mainland(dir, true));
+
+        service.exportMarkdownToDocxComplete(3L, null, 1L, "a.docx", "# 草稿", "{}", 7L, "run-1");
+        var made = AigcTestLabels.entryOf(saved.get(), "docx", dir, "assignment");
+        assertEquals("run-1", made.conversationId());
+        assertEquals(7L, made.userId());
+        service.overwriteMarkdownDocx(3L, 11L, 1L, "# 草稿", 7L, "run-2");
+        assertEquals("run-2", AigcTestLabels.entryOf(saved.get(), "docx", dir, "assignment").conversationId());
     }
 }

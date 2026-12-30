@@ -54,6 +54,8 @@ public class MemoryDocumentService {
 
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.ProjectMemoryRepository projectMemories;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.service.ProjectOwnershipGuard ownership;
 
     private final long organizationTimeoutMillis;
     private final ExecutorService organizationExecutor = Executors.newFixedThreadPool(2, task -> {
@@ -110,11 +112,16 @@ public class MemoryDocumentService {
             }
             Project project = projects.findById(projectId)
                     .orElseThrow(() -> bad(LangText.of("项目不存在", "Project not found")));
+            boolean ownerless = withoutOwner("project", String.valueOf(projectId));
+            if (ownerless && spaces.findByScopeAndOwnerKey("project", String.valueOf(projectId)).isEmpty()) {
+                result.add(MemorySpaceView.unavailable("project", projectMemoryLabel(), "project_ownerless"));
+                return result;
+            }
             MemoryDocumentSpace projectSpace = ensureSpace("project", String.valueOf(projectId),
                     project.getName() == null || project.getName().isBlank() ? projectMemoryLabel() : project.getName());
             // The label is set when the space is created; follow later renames so Settings and
             // the model's "## <matter> [project]" heading use the current name (patrol 1205-0310).
-            if (project.getName() != null && !project.getName().isBlank()
+            if (!ownerless && project.getName() != null && !project.getName().isBlank()
                     && !project.getName().equals(projectSpace.getLabel())) {
                 projectSpace.setLabel(project.getName());
                 projectSpace = spaces.save(projectSpace);
@@ -130,7 +137,7 @@ public class MemoryDocumentService {
         if (organizations.handles(spaceId)) return organizations.listFiles(requireUser(userId), spaceId);
         return required(FirstCreate.run(transactions, () -> {
             LocalAccess access = requireLocalAccess(userId, spaceId, false, true);
-            ensureIndex(access.space());
+            if (!access.ownerless()) ensureIndex(access.space());
             return documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(spaceId).stream()
                     .map(d -> toView(d, access.writable(), false)).toList();
         }));
@@ -141,7 +148,11 @@ public class MemoryDocumentService {
         if (organizations.handles(spaceId)) return organizations.read(requireUser(userId), spaceId, path);
         return required(FirstCreate.run(transactions, () -> {
             LocalAccess access = requireLocalAccess(userId, spaceId, false, INDEX_PATH.equals(path));
-            if (INDEX_PATH.equals(path)) ensureIndex(access.space());
+            if (INDEX_PATH.equals(path)) {
+                if (access.ownerless() && documents.findBySpaceIdAndPath(spaceId, path).filter(d -> !d.isDeleted()).isEmpty())
+                    return toView(emptyIndex(access.space(), new MemoryDocument()), false, true);
+                if (!access.ownerless()) ensureIndex(access.space());
+            }
             MemoryDocument document = documents.findBySpaceIdAndPath(spaceId, path)
                     .filter(d -> !d.isDeleted()).orElseThrow(() -> bad(LangText.of("记忆文件不存在", "Memory file not found")));
             return toView(document, access.writable(), true);
@@ -308,6 +319,7 @@ public class MemoryDocumentService {
                 || MemoryEntry.MemoryScope.GLOBAL.equals(scope);
         Long owner = userScope ? entry.getUserId() : entry.getProjectId();
         if (owner == null) return null;
+        if (!userScope && ownership != null) ownership.requireWritable(owner);
         beginMutation(userScope ? "user" : "project", String.valueOf(owner));
         if (entry.getUid() == null || entry.getUid().isBlank()) {
             entry.setUid(UUID.randomUUID().toString());
@@ -577,7 +589,17 @@ public class MemoryDocumentService {
         beginMutation(space.getScope(), space.getOwnerKey());
         current = documents.findLockedBySpaceIdAndPath(space.getId(), INDEX_PATH).orElse(null);
         if (current != null && !current.isDeleted()) return current;
-        MemoryDocument index = current == null ? new MemoryDocument() : current;
+        MemoryDocument saved = documents.saveAndFlush(emptyIndex(space, current == null ? new MemoryDocument() : current));
+        if (saved.getSourceMemoryUid() == null) {
+            saved.setSourceMemoryUid(UUID.randomUUID().toString());
+            saved = documents.saveAndFlush(saved);
+        }
+        syncLegacyIndex(saved, space);
+        finishMutation(space);
+        return saved;
+    }
+
+    private static MemoryDocument emptyIndex(MemoryDocumentSpace space, MemoryDocument index) {
         index.setSpaceId(space.getId());
         index.setPath(INDEX_PATH);
         // The heading follows the UI language at creation (the stored space label may be from
@@ -586,16 +608,17 @@ public class MemoryDocumentService {
         index.setTitle(heading);
         index.setContent("# " + heading + "\n\n" + LINKS_START + "\n" + LINKS_END + "\n");
         index.setDeleted(false);
-        index.setRevision(current == null ? 1 : current.getRevision() + 1);
+        index.setRevision(index.getRevision() + 1); // 1 for a new one
         index.setUpdatedAt(LocalDateTime.now());
-        MemoryDocument saved = documents.saveAndFlush(index);
-        if (saved.getSourceMemoryUid() == null) {
-            saved.setSourceMemoryUid(UUID.randomUUID().toString());
-            saved = documents.saveAndFlush(saved);
-        }
-        syncLegacyIndex(saved, space);
-        finishMutation(space);
-        return saved;
+        return index;
+    }
+
+    /**
+     * 负责人已注销、还没有人接手的项目（dev-board#2715）：成员照常读，不问余额、不锁谁的账户，也不补建任何东西；
+     * 写入由 hasWritePermission 与 {@link com.checkba.service.ProjectWriteGate} 拒绝。
+     */
+    private boolean withoutOwner(String scope, String key) {
+        return "project".equals(scope) && ownership != null && !ownership.hasActiveOwner(parseLong(key));
     }
 
     private void refreshIndex(MemoryDocumentSpace space, Long userId) { refreshIndex(space,userId,false); }
@@ -641,13 +664,15 @@ public class MemoryDocumentService {
         if (!readable || (write && !writable)) throw denied(write
                 ? LangText.of("无权修改这个记忆空间", "No permission to modify this memory space")
                 : LangText.of("无权读取这个记忆空间", "No permission to read this memory space"));
+        boolean ownerless = withoutOwner(space.getScope(), space.getOwnerKey());
+        if (ownerless && !write) return new LocalAccess(space, writable, true);
         // 读时要补建索引的（复审第 7 轮）：问云端状态可能先锁所有者写绑定，补建又要锁操作人，所以先整组锁住
         if(mayCreateIndex && documents.findBySpaceIdAndPath(space.getId(),INDEX_PATH).filter(d->!d.isDeleted()).isEmpty())
             lockSpaceWriteSet(space.getScope(),space.getOwnerKey());
         // 写入不在这里问云端状态：它可能顺带锁所有者写绑定，须等 beginMutation/beginReduction 先整组锁住（dev-board#2701）
         if(!write && cloudEnabled(space.getScope(),space.getOwnerKey()) && !cloudQuota.canRead(billingOwner(space.getScope(),space.getOwnerKey())))
             throw denied(com.checkba.service.mobile.CloudBillingText.get("readUnavailable"));
-        return new LocalAccess(space, writable);
+        return new LocalAccess(space, writable, ownerless);
     }
 
     private MemoryDocumentSpace ensureSpace(String scope, String ownerKey, String label) {
@@ -703,7 +728,7 @@ public class MemoryDocumentService {
         if(spaces.findByScopeAndOwnerKey("user",String.valueOf(userId)).isEmpty())owners.add(userId);
         if(projectId!=null && spaces.findByScopeAndOwnerKey("project",String.valueOf(projectId)).isEmpty()
                 && projectMembers.hasReadPermission(projectId,userId) && !projectMembers.isClient(projectId,userId)) {
-            Long owner=spaceOwner("project",String.valueOf(projectId));
+            Long owner=withoutOwner("project",String.valueOf(projectId))?null:spaceOwner("project",String.valueOf(projectId));
             if(owner!=null)owners.add(owner);
         }
         if(!owners.isEmpty())cloudQuota.lockWriteSet(owners);
@@ -1088,6 +1113,6 @@ public class MemoryDocumentService {
     private static MemoryDocumentException bad(String message) { return new MemoryDocumentException(400, message); }
     private static MemoryDocumentException denied(String message) { return new MemoryDocumentException(403, message); }
     private static MemoryDocumentException conflict(String message) { return new MemoryDocumentException(409, message); }
-    private record LocalAccess(MemoryDocumentSpace space, boolean writable) {}
+    private record LocalAccess(MemoryDocumentSpace space, boolean writable, boolean ownerless) {}
     private record OrganizationIndex(MemorySpaceView space, MemoryFileView file) {}
 }

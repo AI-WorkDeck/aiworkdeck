@@ -51,6 +51,8 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 @Service
 public class FirmAuditLog {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     private static final Logger log = LoggerFactory.getLogger(FirmAuditLog.class);
     private static final ObjectMapper JSON = new ObjectMapper().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
@@ -434,7 +436,8 @@ public class FirmAuditLog {
         return result;
     }
 
-    private static Map<String, Object> view(FirmAuditEvent r) {
+    /** Names of closed accounts are hidden here only; the record and its hash chain stay as written (dev-board#2715). */
+    private Map<String, Object> view(FirmAuditEvent r) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", r.getId());
         m.put("occurredAt", r.getOccurredAt() == null ? null : r.getOccurredAt().toString());
@@ -442,10 +445,11 @@ public class FirmAuditLog {
         m.put("action", r.getAction());
         m.put("outcome", r.getOutcome());
         m.put("actorUserId", r.getActorUserId());
-        m.put("actorName", r.getActorName());
+        m.put("actorName", com.checkba.service.account.AccountNames.shown(accountNames, r.getActorUserId(), r.getActorName()));
         m.put("targetType", r.getTargetType());
         m.put("targetId", r.getTargetId());
-        m.put("targetLabel", r.getTargetLabel());
+        m.put("targetLabel", "USER".equals(r.getTargetType()) && r.getTargetId() != null && r.getTargetId().matches("\\d{1,18}")
+                ? com.checkba.service.account.AccountNames.shown(accountNames, Long.valueOf(r.getTargetId()), r.getTargetLabel()) : r.getTargetLabel());
         m.put("projectId", r.getProjectId());
         m.put("projectName", r.getProjectName());
         m.put("sourceIp", r.getSourceIp());

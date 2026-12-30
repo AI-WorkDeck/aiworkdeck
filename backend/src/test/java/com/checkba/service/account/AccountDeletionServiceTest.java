@@ -164,7 +164,7 @@ class AccountDeletionServiceTest {
         verify(f.inbox()).deleteByUserId(7L);
         verify(f.dirs()).deleteByUserId(7L);
         verify(f.devices()).deleteByUserId(7L);
-        verify(f.transfers()).deleteByUserId(7L);
+        verify(f.transfers()).closeByUserId(eq(7L), any());
         verify(f.sessions()).deleteByUserId(7L);
         verify(f.bindings()).deleteByUserId(7L);
         verify(f.tokens()).deleteByUserId(7L);
@@ -295,5 +295,18 @@ class AccountDeletionServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(f.svc(),"versionObjects",objects);
         f.svc().deleteAccount(7L);
         InOrder order=inOrder(objects,f.users());order.verify(objects).revoke(7L);order.verify(f.users()).deleteById(7L);
+    }
+
+    @Test
+    void removesTheAccountsAigcNumbersWhenDeletingAccount(@org.junit.jupiter.api.io.TempDir java.nio.file.Path home) throws Exception {
+        // dev-board#3049: which conversation a marked file came from goes with the account
+        Fixture f = fixture(List.of());
+        var ledger = com.checkba.service.aigc.AigcTestLabels.ledger(home);
+        f.svc().setAigcLabelLedgerForTest(ledger);
+        ledger.add("mine", 7L, "c1", "write-docx");
+        ledger.add("other", 8L, "c2", "write-docx");
+        f.svc().deleteAccount(7L);
+        assertNull(ledger.find("mine"));
+        assertNotNull(ledger.find("other"));
     }
 }

@@ -220,6 +220,8 @@ export default {
   "docGeneratorHint": "Khi bật, các tài liệu bạn lưu hoặc xuất sẽ hiển thị [[brand]] và phiên bản trong phần Thuộc tính - Ứng dụng. Đây là trường chuẩn mà Word và WPS cũng ghi; trường này không chứa thông tin cá nhân (không có tên tác giả, tổ chức hay tên máy). Tắt tùy chọn này chỉ xóa trường này; trường Tác giả và Người sửa đổi cuối (tên của bạn trong theo dõi thay đổi) không chịu ảnh hưởng, vì vậy hãy kiểm tra thuộc tính tài liệu trước khi bàn giao nếu cần để trống.",
   "docGeneratorCurrent": "Hiện đang ghi: {application}",
   "docGeneratorSaveFailed": "Không thể lưu cài đặt, vui lòng thử lại",
+  "aigcLabelTitle": "Nhãn trong tệp do AI tạo",
+  "aigcLabelHint": "Các tệp Word, PowerPoint, Excel, PDF và PNG do AI viết từ đầu có một thuộc tính tên là AIGC, cho biết tệp do AI tạo. Trong Word, người nhận có thể xem tại Tệp → Thông tin → Thuộc tính → Thuộc tính Nâng cao → Tùy chỉnh. Thuộc tính này gồm tên công ty cung cấp dịch vụ và một số ngẫu nhiên. Trong đó không có tên hồ sơ, tên khách hàng, tên của bạn hay câu hỏi của bạn, và người nhận cũng không thể tra ra những thông tin này từ con số đó. Thuộc tính không hiển thị trong nội dung hay bản in. Khi bạn chỉnh sửa tệp, thuộc tính vẫn được giữ lại; khi AI chỉ chỉnh sửa tệp bạn đã có, thuộc tính không được thêm vào. Tệp tạo bằng khóa của riêng bạn hoặc bằng mô hình trên máy tính này không có thuộc tính đó.",
   "logoutGroupTitle": "Đăng nhập",
   "logoutGroupHint": "Máy tính này sẽ ngừng liên kết với tài khoản của bạn, nhờ đó bạn có thể đăng nhập bằng tài khoản khác. Các dự án và tệp cục bộ của bạn vẫn giữ nguyên tại chỗ.",
   "languageGroupTitle": "Ngôn ngữ",

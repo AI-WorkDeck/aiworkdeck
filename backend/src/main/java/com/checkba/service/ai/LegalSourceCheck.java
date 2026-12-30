@@ -185,7 +185,7 @@ public final class LegalSourceCheck {
     private static final Pattern SENTENCE_END = Pattern.compile("[。！？!?\\n]|(?<!\\b(?:[Aa]rt|[Ss]ec|p\\.a|No))\\.(?=\\s)");
 
     /** 我们自己的那句提醒（{@code AssignmentTexts.legalSourceNotice}；繁体已换成简体），模型会照抄进回答：里面点着的不是要核对的内容。 */
-    private static final Pattern OWN_NOTICE = Pattern.compile("(?:未核实：下列法条或利率在能读到的文件|Not verified: no source was found in the files that could be read)[^\\n]*");
+    private static final Pattern OWN_NOTICE = Pattern.compile("(?:未核实：下列法条或利率在能读到的文件|Not verified: no source was found in the files that could be read|请核对条文内容：回答中以下内容与本轮查到的条文原文对不上|Please check the statute text: the following details in the answer do not match)[^\\n]*");
 
     /** 文字里要核对的法条、利率和 LPR 倍数，按出现顺序；模型自己标了未核实的、合同条款、款项比例都不在内。 */
     public static List<Item> find(String text) {
@@ -796,7 +796,7 @@ public final class LegalSourceCheck {
     }
 
     /** 全角数字、繁体字和台湾用词（「網路安全法」）换成常用写法；字数一样，位置不变。 */
-    private static String plain(String text) {
+    static String plain(String text) {
         StringBuilder b = new StringBuilder(text);
         for (int i = 0; i < b.length(); i++) {
             Character c = PLAIN.get(b.charAt(i));

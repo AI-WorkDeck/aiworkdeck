@@ -102,6 +102,7 @@ public final class ProjectDeletionRetention {
             Map.entry("目录 avatars", "没有案卷内容：头像"),
             // 数据目录下的目录
             Map.entry("数据 edit-ledger", "删：按这个案卷的会话"),
+            Map.entry("数据 aigc-labels", "删：按这个案卷的会话；不在会话里生成的（会议、尽调）只有编号、时间、哪个功能的第几号任务和用户编号，没有案卷内容，注销账户时删"),
             Map.entry("数据 vault-sync", "留：本人知识库的同步状态"),
             Map.entry("数据 vault-onboarding", "留：本人建知识库的进度"),
             Map.entry("数据 plugin-data", "删：插件按案卷存的材料（PluginCaseFiles）"));
