@@ -18,6 +18,7 @@ function setup(initial = '30日', around = { before: '', after: '' }, paragraph 
     }, selectVisibly: () => selected, contextAround: () => around,
     paragraphTextOf: () => paragraph ?? text, finalParagraphTextOf: () => paragraph ?? text,
     shownString: range => String(range.getString()),   // dev-board#2305: no layout hiding in these fixtures
+    tableCellOf: () => null,   // dev-board#3097: these fixtures have no tables
     applyMinimalRedline: (_, value) => { writes++; text = value; return true },
     finalViewTracked: () => false, isWriterDoc: () => false,
   })

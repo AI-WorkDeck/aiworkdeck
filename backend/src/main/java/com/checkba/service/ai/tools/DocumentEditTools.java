@@ -589,7 +589,7 @@ public class DocumentEditTools implements AgentToolComponent {
             params.put("text", text);
             // 核对放在 worker 一侧与替换同一条命令里完成，核对与改写之间没有空隙
             if (expectedText != null && !expectedText.isEmpty()) params.put("expectedText", expectedText);
-            return editorBridgeService.executeEditorCommand("replace_selection", params);
+            return withClearedCellNote(editorBridgeService.executeEditorCommand("replace_selection", params));
         } catch (Exception e) {
             log.error("Failed to replace selection", e);
             return "Error: " + e.getMessage();
@@ -1053,13 +1053,28 @@ public class DocumentEditTools implements AgentToolComponent {
     /**
      * 整段删除后修订模式只标删文字、段落标记保留成空段落；模型曾因此反复找/选/替换空段落，
      * 空转 13–42 轮（g16「删除第三条」）。回执为空段落时明确告知这是完成状态。
+     * 清空的是表格里的一格时说的是另一句：整行还在（dev-board#3097，AI 只划掉品名就说整行已删）。
      */
     static String withEmptyParagraphNote(String result) {
         if (result == null || !result.contains("\"paragraphAfterEdit\":\"\"")) return result;
+        if (result.contains(TABLE_CELL_KEY)) return withClearedCellNote(result);
         int end = result.lastIndexOf('}');
         if (end < 0) return result;
         return result.substring(0, end)
                 + ",\"note\":\"整段文字已标删。修订模式下段落标记保留为一个空段落，这是正常结果、没有工具能单独删除它；不要再查找、选中或替换空段落，直接向用户汇报完成。\"}";
+    }
+
+    private static final String TABLE_CELL_KEY = "\"tableCell\":{";
+
+    /** 编辑器回执带 tableCell 且该段已空：只清空了表格的一格，不许当成整行已删。其他回执原样返回。 */
+    static String withClearedCellNote(String result) {
+        if (result == null || !result.contains("\"paragraphAfterEdit\":\"\"") || !result.contains(TABLE_CELL_KEY)) return result;
+        int end = result.lastIndexOf('}');
+        if (end < 0) return result;
+        return result.substring(0, end)
+                + ",\"note\":\"只清空了表格里 tableCell 这一格的文字，整行还在，同一行其他格没有动。用户要删的是整行时还没有完成："
+                + "接着用 doc_table_delete(axis=row, target=tableCell.row, tableIndex=tableCell.tableIndex) 删整行（会先请用户确认）；"
+                + "用户只要清空这一格时，如实说只清空了这一格，不要说整行已删。\"}";
     }
 
     @ToolMeta(displayName = "删除选区", category = "document", fileEffect = "MODIFIED", access = ToolMeta.Access.WRITE)
@@ -1067,7 +1082,7 @@ public class DocumentEditTools implements AgentToolComponent {
     public String doc_delete_selection() {
         log.info("Tool: doc_delete_selection called");
         try {
-            return editorBridgeService.executeEditorCommand("delete_selection", null);
+            return withClearedCellNote(editorBridgeService.executeEditorCommand("delete_selection", null));
         } catch (Exception e) {
             log.error("Failed to delete selection", e);
             return "Error: " + e.getMessage();
