@@ -64,6 +64,7 @@ export async function collectPartRevisions(xml, out, pause = () => new Promise((
     if (skip) continue
     if (closing) {
       stack.pop()
+      if (name === 'fldSimple') fields.pop()
       if (name in REVISION_KIND && marks.length && !propertyParent(stack)) marks.pop()
       else if (name === 'p') { const kind = paras.pop(); pending = kind || null }
       else if (STORIES.has(name)) pending = null
@@ -86,6 +87,8 @@ export async function collectPartRevisions(xml, out, pause = () => new Promise((
       if (type === 'begin') fields.push({ instr: '', result: false })
       else if (type === 'separate' && fields.length) fields[fields.length - 1].result = true
       else if (type === 'end') fields.pop()
+    } else if (name === 'fldSimple') {
+      if (!selfClosing) fields.push({ instr: attr(tok, 'instr'), result: true })
     } else if ((name === 'br' && ['', 'textWrapping'].includes(attr(tok, 'type')) || name === 'cr') && marks.length) {
       out[(marks.includes('del') ? 'del' : 'ins') + 'Marks']++
     }
@@ -161,25 +164,22 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
  * cannot be told (unreadable part, engine error, another document by now). Never throws.
  *
  * `execute(action, params)` talks to the engine, `isCurrent()` says whether this document is still the one shown and
- * `isEdited()` whether the user changed it. An edit can take an insertion or a row away, so after one only the
- * deletions are compared; a revision count that went down means some were accepted or rejected, and nothing is said.
+ * `isEdited()` whether the user changed it. Accepting, rejecting or typing takes revisions away, so once the document
+ * was changed before the first complete answer, nothing is compared any more and nothing is said.
  */
 export async function findRevisionsNotShown({ bytes, execute, isCurrent = () => true, isEdited = () => false, retryMs = 1500, retries = 4 }) {
   try {
     const file = await readDocxRevisions(bytes)
     if (!file || !isCurrent()) return null
-    let count = 0
     for (let i = 0; i <= retries; i++) {
       if (i) await wait(retryMs)
-      if (!isCurrent()) return null
+      if (!isCurrent() || isEdited()) return null
       const shown = await execute('get_opened_revisions', { rows: file.rows > 0 })
-      if (!isCurrent()) return null
-      if (shown?.count < count) return null
-      count = shown?.count || count
+      if (!isCurrent() || isEdited()) return null
       // a long document keeps the engine busy with layout after it opens: the read can time out before its turn
       if (shown?.code === 'REVIEW_READ_SUPERSEDED' || shown?.code === 'EDITOR_RESULT_TIMEOUT') continue
       if (!shown?.success || shown.unreadable) return null
-      return revisionsNotShown(isEdited() ? { ...empty(), del: file.del, delMarks: file.delMarks } : file, shown)
+      return revisionsNotShown(file, shown)
     }
   } catch (e) { /* a missing notice is better than an error about it */ }
   return null
