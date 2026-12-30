@@ -285,6 +285,9 @@ jobs:
       - name: Saved text after scoped AI edits (every PR)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/saved-text-preservation.mjs
+      - name: Text and tracked changes nobody touched survive opening and saving (every PR, dev-board#3141)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-untouched-text.mjs
       - name: Revision round trip on the real engine
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
