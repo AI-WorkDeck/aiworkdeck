@@ -34,5 +34,11 @@
 
 界面计数在 `utils/executionErrors.js` 的 `unwrittenEdits`：同一处后来写成功的不算；摘要的「已执行 N 项操作」不含没写进的，文件卡与明细同时标出。新增写入类工具若以 `doc_ / sheet_ / slide_ / text_` 开头会自动计入，只读的要能被 `NOT_EDIT` 认出。
 
+## 没执行之后：写进了哪几处由程序说
+真模型实测：4 处只写进 1 处就关了文件，模型接着只做读取、读不到就收尾，把第 2 处也说成「已改」。所以不靠模型回忆：
+- **给模型**：`TurnWrites` 按成功回执记下每一处（`fileEffect` 非空、`fileChanged()`、不是 `replaced: 0`、不是 `list` / `get` 动作）。任何一步回 `EDITOR_NOT_EXECUTED`（读取也算），`dispatchTool` 和 `SubAgentService.executeScoped` 都在回执末尾附上这份清单。清单随重启快照保存。会改文件的新工具要标 `fileEffect`，漏标就会被清单说成「没有写入」；新的定位参数要加进 `TurnWrites.PLACE_ARGS`，否则只显示工具名。
+- **给用户**：`utils/executionErrors.js` 的 `interruptedWrites`，气泡里写明写进几处、是哪几处、其余没有写进；文件卡同时标出。只在有步骤没执行、之后也没补上时出现；流式中不显示。
+- 两边各算各的，规则要一起改。取舍：程序不知道用户原本要改几处，全部写完后最后一次核对没读成，也会说「其余没有写进」；普通报错（没找到文字等）不触发；派过子任务的一轮界面不报处数。撤销类步骤（`doc_undo`）按一处记。
+
 ## 验证
-`cd frontend && node --test tests/project-home/agent-edits-while-away.test.mjs tests/chat/unwritten-edits.test.mjs`；后端 `EditorBridgeClaimTest`、`AgentOrchestratorDocumentSummaryTest`。
+`cd frontend && node --test tests/project-home/agent-edits-while-away.test.mjs tests/chat/unwritten-edits.test.mjs tests/chat/turn-writes.test.mjs`；后端 `EditorBridgeClaimTest`、`AgentOrchestratorTurnWritesTest`、`AgentOrchestratorDocumentSummaryTest`。
