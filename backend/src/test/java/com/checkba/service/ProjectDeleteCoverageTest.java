@@ -9,10 +9,13 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.LockModeType;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -55,6 +58,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "spring.datasource.url=jdbc:h2:mem:project-delete-coverage;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1")
 @ActiveProfiles("desktop")
 class ProjectDeleteCoverageTest {
+
+    private static ProjectFileAccessService.LocalAiPlaces previousLocalAiPlaces;
+
+    @BeforeAll
+    static void rememberLocalAiPlaces() {
+        previousLocalAiPlaces = (ProjectFileAccessService.LocalAiPlaces)
+                ReflectionTestUtils.getField(ProjectFileAccessService.class, "localAiPlaces");
+    }
+
+    @AfterAll
+    static void restoreLocalAiPlaces() {
+        ProjectFileAccessService.setLocalAiPlaces(previousLocalAiPlaces);
+    }
 
     @org.springframework.test.context.DynamicPropertySource
     static void ownStorage(org.springframework.test.context.DynamicPropertyRegistry registry) throws Exception {
