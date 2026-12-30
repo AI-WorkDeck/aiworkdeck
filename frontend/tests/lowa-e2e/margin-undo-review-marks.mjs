@@ -6,116 +6,18 @@
 //  - #2183: deleting all the text of a comment keeps the comment's range; undo gives the original file back. The range
 //    also survives opening in and switching to the views that move deleted text beside the page;
 //  - #2212: there, undo then redo after another reviewer's deletion must come back, with the caret at the edit;
+//  - an edit made in one view and undone or redone in another comes back whole, other reviewers' deletions included;
 //  - fast typing, Backspace, bold and a table cell selection give in Balloons and Margin what they give inline;
 //  - #2247: Delete before a paragraph whose mark another lawyer deleted takes one paragraph mark and no text.
 //
 // Run:  npm run test:lowa-margin-undo-review-marks   (from frontend/). ONLY=<regex> runs some cases, OUT=<dir> keeps the files.
-import { createRequire } from 'node:module'
-import fs from 'node:fs'
-import path from 'node:path'
-import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
-const AdmZip = createRequire(import.meta.url)('adm-zip')
+import { WHO, run, del, ins, para, comment, docx, plain, check, ok, select, load, saved, same, diff, keys, roundTrip, scenario, finish } from './_review-marks.mjs'
 
-const DEBUG = String.raw`
-  debug_mur_select(p) {   // paragraph and character offsets; -1 = end of the paragraph
-    const text = xModel.getText(), en = text.createEnumeration(); let k = 0; const at = {};
-    while (en.hasMoreElements()) { const el = en.nextElement(); if (el.supportsService('com.sun.star.text.Paragraph')) { if (k === p.a) at.a = el; if (k === p.b) { at.b = el; break; } k++; } }
-    const put = (el, n) => { const c = text.createTextCursorByRange(el.getStart()); c.gotoStartOfParagraph(false); if (n < 0) c.gotoEndOfParagraph(false); else if (n > 0) c.goRight(n, false); return c; };
-    const a = put(at.a, p.ao), b = put(at.b, p.bo), vc = ctrl.getViewCursor();
-    vc.gotoRange(a, false); if (p.a !== p.b || p.ao !== p.bo) vc.gotoRange(b, true);
-    return { success: true, view: String(vc.getString()) };
-  },
-  debug_mur_cells(p) { ctrl.select(xModel.getTextTables().getByIndex(0).getCellRangeByName(p.range)); return { success: true }; },
-`
-function patchServed(u, c) {
-  // a selection made by the test is not an edit: keep it out of the undo stack
-  if (u === '/office_thread.js') return Buffer.from(c.toString('utf8').replace('const EXEC = {', 'const EXEC = {\n' + DEBUG).replace("new Set(['undo', 'redo', 'set_track_changes', 'cancel'", "$&, 'debug_mur_select', 'debug_mur_cells'"), 'utf8')
-  if (/^\/assets\/editor-.*\.js$/.test(u)) return Buffer.from(c.toString('utf8').replace(/(['"])get_hyperlink_at_cursor\1/, '$&,"debug_mur_select","debug_mur_cells"'), 'utf8')
-  return c
-}
-
-// ---- fixtures
-const WHO = '审阅人', D = `w:author="${WHO}" w:date="2026-12-01T00:00:00Z"`
-let id = 900
-const run = (t, tag = 't') => `<w:r><w:${tag} xml:space="preserve">${t}</w:${tag}></w:r>`
-const del = (t) => `<w:del w:id="${id++}" ${D}>${run(t, 'delText')}</w:del>`, ins = (t) => `<w:ins w:id="${id++}" ${D}>${run(t)}</w:ins>`
-const para = (x, markDeleted) => `<w:p>${markDeleted ? `<w:pPr><w:rPr><w:del w:id="${id++}" ${D}/></w:rPr></w:pPr>` : ''}${x}</w:p>`
-const comment = (n, x) => `<w:commentRangeStart w:id="${n}"/>${x}<w:commentRangeEnd w:id="${n}"/><w:r><w:commentReference w:id="${n}"/></w:r>`
-function docx(paras, comments = 0) {
-  const z = new AdmZip(), add = (n, s) => z.addFile(n, Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + s))
-  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"', PK = 'http://schemas.openxmlformats.org/package/2006', OD = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', WM = 'application/vnd.openxmlformats-officedocument.wordprocessingml'
-  add('[Content_Types].xml', `<Types xmlns="${PK}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="${WM}.document.main+xml"/><Override PartName="/word/comments.xml" ContentType="${WM}.comments+xml"/></Types>`)
-  add('_rels/.rels', `<Relationships xmlns="${PK}/relationships"><Relationship Id="r1" Type="${OD}/officeDocument" Target="word/document.xml"/></Relationships>`)
-  add('word/_rels/document.xml.rels', `<Relationships xmlns="${PK}/relationships"><Relationship Id="r1" Type="${OD}/comments" Target="comments.xml"/></Relationships>`)
-  add('word/document.xml', `<w:document ${W}><w:body>${paras.join('')}<w:sectPr/></w:body></w:document>`)
-  add('word/comments.xml', `<w:comments ${W}>${Array.from({ length: comments }, (_, n) => `<w:comment w:id="${n}" ${D} w:initials="S"><w:p>${run('批注' + n)}</w:p></w:comment>`).join('')}</w:comments>`)
-  return Array.from(z.toBuffer())
-}
 const COMMENT = docx([para(run('第一段正文。')), para(run('前文') + comment(0, run('被批注文字')) + run('后文')), para(run('第三段正文。'))], 1)
 const ON_DELETED = docx([para(run('首段')), para(run('前') + comment(0, del('全删')) + run('中') + comment(1, run('半') + del('删')) + run('后')), para(run('末段'))], 2)
 const PRICE = docx([para(run('买卖合同')), para(run('第一条 标的')), para(run('出卖人应交付') + del('五百') + ins('六百') + run('把约定型号的办公椅。')), para(run('第二条 价款')), para(run('买受人应付') + del('十') + ins('八') + run('万元。'))])
 const TABLE = docx([para(run('表前') + del('删去') + run('文字')), `<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid>${'<w:gridCol w:w="2000"/>'.repeat(3)}</w:tblGrid>${['一', '二', '三'].map((r) => `<w:tr>${['甲', '乙', '丙'].map((c) => `<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>${para(run(c + r))}</w:tc>`).join('')}</w:tr>`).join('')}</w:tbl>`, para(run('表后'))])
 const MARK = docx([para(run('第一段')), para(run('第二段交货')), para(run('第三段争议提交仲裁'), true), para(run('第四段自签署生效'))])
-
-// ---- the exported file as one string per paragraph: {del:who|text}, {ins:who|text}, [n and n] comment range, *n reference
-function read(bytes) {
-  const xml = new AdmZip(Buffer.from(Array.isArray(bytes) ? bytes : Object.values(bytes))).readAsText('word/document.xml')
-  return (xml.match(/<w:p[ >][\s\S]*?<\/w:p>/g) || []).map((p) => {
-    const ppr = (p.match(/<w:pPr>[\s\S]*?<\/w:pPr>/) || [''])[0], mark = ppr.match(/<w:(ins|del) [^>]*w:author="([^"]*)"/)
-    let out = '', open = null, last = null
-    for (const m of p.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, '').matchAll(/<w:(del|ins) [^>]*?w:author="([^"]*)"[^>]*?(\/?)>|<\/w:(del|ins)>|<w:(?:t|delText)(?: [^>]*)?>([^<]*)<|<w:commentRange(Start|End) [^>]*?w:id="(\d+)"|<w:commentReference [^>]*?w:id="(\d+)"|<w:b\/>/g)) {
-      if (m[1]) { if (!m[3]) open = `${m[1]}:${m[2]}` } else if (m[4]) open = null
-      else if (m[5]) { if (open !== last) { out += (last ? '}' : '') + (open ? `{${open}|` : ''); last = open } out += m[5] }
-      else if (m[6]) out += m[6] === 'Start' ? `[${m[7]}` : `${m[7]}]`
-      else if (m[8]) out += `*${m[8]}`
-      else if (m[0] === '<w:b/>') out += '•'
-    }
-    return out + (last ? '}' : '') + (mark ? ` ¶${mark[1]}:${mark[2]}` : '')
-  })
-}
-const plain = (paras) => paras.map((p) => p.replace(/\{del:[^|]*\|[^}]*\}/g, '').replace(/\{ins:[^|]*\||\}|\[\d|\d\]|\*\d|•/g, ''))
-
-preflight()
-const server = await startServer({ patchServed })
-const browser = await launchBrowser(await loadPuppeteer())
-let failures = 0, ran = 0, page = null, current = ''
-const check = (label, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${current}: ${label}${!ok && detail ? '  — ' + detail : ''}`); if (!ok) failures++ }
-const exec = (a, p = {}) => page.evaluate((a2, p2) => window.__loExecutor.executeCommand(a2, p2), a, p)
-const ok = async (a, p) => { const r = await exec(a, p); if (!r || r.success === false) throw new Error(`${a} ${JSON.stringify(r).slice(0, 200)}`); return r }
-const select = (a, ao, b = a, bo = ao) => ok('debug_mur_select', { a, ao, b, bo })
-const load = async (bytes, view) => { await ok('load_document', { name: 'review.docx', bytes }); await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view }) }
-let files = 0
-const saved = async (step) => {
-  const { bytes } = await ok('export_document', { name: 'saved.docx' })
-  if (process.env.OUT) { const dir = path.join(process.env.OUT, current.replace(/[^\p{L}\p{N}]+/gu, '-')); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, `${++files}-${step}.docx`), Buffer.from(Array.isArray(bytes) ? bytes : Object.values(bytes))) }
-  return read(bytes)
-}
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
-const diff = (want, got) => { const i = [...Array(Math.max(want.length, got.length)).keys()].find((k) => want[k] !== got[k]); return `paragraph ${i}: want ${want[i]} got ${got[i]}` }
-const keys = async (list) => { await page.bringToFront(); await page.focus('[data-lo-ime]'); for (const k of list) await page.keyboard.press(k); await new Promise((r) => setTimeout(r, 600)); await ok('get_doc_kind') }
-// edit, then undo to the original file and redo to the edited one; returns the edited file
-async function roundTrip(edit, steps = 1) {
-  const before = await saved('before')
-  await edit()
-  const after = await saved('after')
-  check('the edit is in the file', !same(before, after))
-  for (let i = 0; i < steps; i++) await ok('undo')
-  const undone = await saved('undone')
-  check(`${steps} undo gives the original file`, same(before, undone), diff(before, undone))
-  for (let i = 0; i < steps; i++) await ok('redo')
-  const redone = await saved('redone')
-  check(`${steps} redo gives the edited file`, same(after, redone), diff(after, redone))
-  return after
-}
-async function scenario(name, fn) {
-  if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return
-  current = name; ran++
-  try { if (!page) page = await openEditor(browser); await fn() } catch (e) {
-    check('the editor answers to the end', false, String(e.message).slice(0, 200))
-    if (page) await Promise.race([page.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))])   // a hung engine takes its page with it
-    page = null
-  }
-}
 
 for (const view of ['balloons', 'margin', 'final', 'all']) {
   for (const [how, edit] of [['Backspace', () => keys(['Backspace'])], ['paste over', () => ok('replace_selection', { text: '甲方', clipboard: true })]]) {
@@ -185,7 +87,93 @@ for (const view of ['balloons', 'margin']) await scenario(`${view}, comments on 
   check('opening in the view keeps the file', same(want, opened), diff(want, opened))
 })
 
-await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 5000))]); server.close()
-if (!ran) { console.log('no case ran'); failures++ }
-console.log(failures ? `\n${failures} FAILED` : `\nall passed (${ran} cases)`)
-process.exit(failures ? 1 : 0)
+const ACROSS = docx([para(run('首') + del('他删一', '李四') + run('段落')), para(run('前文') + comment(0, run('被批注') + del('他删', '李四') + run('文字')) + run('后文')), para(run('中') + ins('他增', '张三') + run('段')), para(run('末段'))], 1)
+const VIEWS = ['all', 'final', 'balloons', 'margin']
+for (const from of VIEWS) for (const to of VIEWS) if (from !== to) {
+  for (const [name, at, list] of [['typing', [2, 1], ['x', 'y']], ["Backspace over a comment's text", [1, 2, 1, 5], ['Backspace']]]) {
+    await scenario(`${name} in ${from}, undone in ${to}`, async () => {
+      await load(ACROSS, from)
+      await select(...at)
+      const before = await saved('before')
+      await keys(list)
+      const after = await saved('after')
+      check('the edit is in the file', !same(before, after))
+      await ok('set_revision_view', { mode: to })
+      let steps = 0, now = after
+      while (steps < list.length && !same(before, now)) { await ok('undo'); steps++; now = await saved('undone') }
+      check('undo gives the original file', same(before, now), diff(before, now))
+      for (let i = 0; i < steps; i++) await ok('redo')
+      now = await saved('redone')
+      check('redo gives the edited file', same(after, now), diff(after, now))
+    })
+  }
+}
+// Undone before the switch, redone after it (review of PR 2904): the entry waits on the redo stack while the view changes.
+const step = async (what, kind, want) => { await ok(kind); const now = await saved(kind); check(what, same(want, now), diff(want, now)) }
+for (const from of ['all', 'final']) for (const to of ['balloons', 'margin']) {
+  for (const [name, at, list] of [['typing', [2, 1], ['x', 'y']], ["Backspace over a comment's text", [1, 2, 1, 5], ['Backspace']]]) {
+    await scenario(`${name} in ${from}, undone there, redone in ${to}`, async () => {
+      await load(ACROSS, from)
+      await select(...at)
+      const before = await saved('before')
+      await keys(list)
+      const after = await saved('after')
+      check('the edit is in the file', !same(before, after))
+      let steps = 0, now = after
+      while (steps < list.length && !same(before, now)) { await ok('undo'); steps++; now = await saved('undone') }
+      check('undo gives the original file', same(before, now), diff(before, now))
+      await ok('set_revision_view', { mode: to })
+      for (let i = 0; i < steps; i++) await ok('redo')
+      now = await saved('redone')
+      check('redo gives the edited file', same(after, now), diff(after, now))
+      for (let i = 0; i < steps; i++) await ok('undo')
+      now = await saved('undone-again')
+      check('undo again gives the original file', same(before, now), diff(before, now))
+    })
+  }
+  await scenario(`two edits in ${from}, both undone, one redone, then ${to}`, async () => {
+    await load(ACROSS, from)
+    const before = await saved('before')
+    await select(2, 1); await keys(['x'])
+    const first = await saved('first')
+    await select(1, 2, 1, 5); await keys(['Backspace'])
+    const second = await saved('second')
+    check('both edits are in the file', !same(before, first) && !same(first, second))
+    await step('undo in the first view takes back the second edit', 'undo', first)
+    await step('undo in the first view takes back the first edit', 'undo', before)
+    await step('redo in the first view brings the first edit back', 'redo', first)
+    await ok('set_revision_view', { mode: to })
+    await step('redo brings the second edit back', 'redo', second)
+    await step('undo takes back the second edit', 'undo', first)
+    await step('undo takes back the first edit', 'undo', before)
+    await step('redo brings the first edit back again', 'redo', first)
+    await select(3, 0, 3, 2)
+    await roundTrip(() => ok('debug_mur_native', { url: '.uno:Bold' }))
+    await step('undo takes back the new edit', 'undo', first)
+    await step('undo takes back the first edit under it', 'undo', before)
+  })
+  await scenario(`typing in ${from}, undone there, then a new edit in ${to}`, async () => {
+    await load(ACROSS, from)
+    const before = await saved('before')
+    await select(2, 1); await keys(['x'])
+    await step('undo gives the original file', 'undo', before)
+    await ok('set_revision_view', { mode: to })
+    await select(3, 0, 3, 2)
+    await roundTrip(() => ok('debug_mur_native', { url: '.uno:Bold' }))
+    await step('undo takes back the new edit', 'undo', before)
+  })
+}
+// the entry Writer's own menu records in the margin view itself, above one recorded before the switch
+const ORIGINAL = ['首{del:李四|他删一}段落', '前文[0被批注{del:李四|他删}文字0]*0后文', '中{ins:张三|他增}段', '末段']
+for (const view of ['balloons', 'margin']) await scenario(`${view}, Bold in Writer's own menu after typing in all`, async () => {
+  await load(ACROSS, 'all')
+  await select(2, 1); await keys(['x'])
+  await ok('set_revision_view', { mode: view })
+  await select(3, 0, 3, 2)
+  await roundTrip(() => ok('debug_mur_native', { url: '.uno:Bold' }))
+  await ok('undo'); await ok('undo')
+  const now = await saved('undone')
+  check('undoing the typing too gives the original file', same(ORIGINAL, now), diff(ORIGINAL, now))
+})
+
+await finish()

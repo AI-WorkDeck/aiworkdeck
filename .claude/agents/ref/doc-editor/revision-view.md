@@ -2,6 +2,13 @@
 
 从 `.claude/agents/doc-editor.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
 
+## 删掉批注的全部文字（dev-board#2182、#2183）
+
+- 与 Word 一致：**修订关闭**时，删除、剪切、打字或粘贴替换掉批注的全部文字，批注一起删，一步撤销两样都回来；**修订开启**时文字只是划掉，批注和范围都留着（AI 的写入一律留痕，所以批注也留着）。批注里还有字（含他人待定的隐藏删除）就不删。
+- 原因：批注的字段字符在文字之后、选区之外，引擎删完文字会留下一个没有范围的空批注。worker 在 `SINGLE_EDIT_ACTIONS` / `tab_key` 的派发处包 `takingEmptiedSelectionComments`，`writeRangeTracked` 包 `takingEmptiedComments`；新增会删选区文字的命令放进 `SINGLE_EDIT_ACTIONS` 即可。选中单元格时由引擎自己清格，批注一起走。
+- Writer 自己右键菜单里的「剪切 / 粘贴」不经 worker 命令，在派发拦截点（`installReviewCommentInterceptor`）走同一套：带走空批注，页边 / 气泡视图里行内录制。再拦新命令时，URL 要同时加进 `getInterceptedURLs`，漏了就静默不生效。
+- 回归：`npm run test:lowa-review-selection`（修订关闭）、`test:lowa-margin-undo-review-marks`（修订开启）。
+
 ## 批注范围底色（dev-board#2199，r14 起）
 
 - 产品藏了 Writer 的批注窗口，Writer 只从那里给批注范围上底色，所以从来没有底色。r14 引擎在 `AwdReviewGeometry` 里给每条带范围批注的行矩形（`"commentRects": true`），worker `get_comment_shading` 读、页面 `zetaOfficeCommentShading.js` 画一层不截点击的框。r12/r13 或非 Writer 文档：层不画、不再问，换文档才重问。
@@ -80,10 +87,11 @@ Writer 的 `ShowTextBoundaries` 与格式标记联动：打开 ¶ 时会把文�
 - **页边/气泡视图里会改文档的命令，一律在内联里录、在内联里撤销和重做（dev-board#2212、#2183）**。根因在引擎：`ShowChangesInMargin` 开着时，被删文字搬进正文之前的隐藏节，正文节点号跟着变（每条约 +3）；`SwUndoDelete`/`unredln.cxx` 的 `RedoImpl` 先 `AppendRedline`（文字搬走），再按旧节点号 `SetPaM`，光标落到前面的段，落到正文之外就卡死，之后所有命令都超时。所以在那里录下的**任何**条目（加粗也算）遇到隐藏节数变化都会对不上。现行规则：
   - `execCommand` 的 `route()` 前由 `mustRecordInline(action, p)` 判定，默认**要**；只有 `NOT_RECORDED_ACTIONS`（只读、视图、撤销/重做、整体处置类）和 `UI_COMMANDS_NOT_EDITING` 不要。**新命令只读就把名字加进 `NOT_RECORDED_ACTIONS`**，漏加只是慢，不会坏文件。
   - `recordInline` 切内联、保住选区、执行、切回，整条包一个撤销组，标题末尾带 `INLINE_UNDO_MARK`（`\u2060`，看不见，不进文件）；`undoStep`（含拦截的 `.uno:Undo/.uno:Redo`）看栈顶标题有没有这个字符决定要不要同样切内联。不要改回按「标题+栈深」记：撤销栈满 100 条会丢最旧的。自己会开撤销组的命令在 `SELF_GROUPED` 里，用 `enterUndoGroup` 开组，外面不再包（外层组没关时 `undo()` 会抛错）。
-  - **会中途让路的长命令（`SLICED_EDITS`：`find_replace`、`apply_house_style`、`apply_style_profile`）跑着时，后到的命令一律在 `execCommand` 入口由 `afterSlicedEdit` 排队**，四种视图都一样，不要放回 `mustRecordInline` 里判断（长命令已把视图切成 `all`，那里会判成不用录）。否则用户的字落进还没关的撤销组，撤销替换时一起没了。放行的只有 `runsBetweenSlices` 列的：取消、打开文档、自动保存、纯读；`get_doc_kind` 带 `settle` 时要排队。右键菜单的撤销/重做同样包 `afterSlicedEdit`。新增会让路的命令要加进 `SLICED_EDITS`。排队的命令在用户下命令时的光标处执行（`holdPlace`；替换结束会选中第一处命中，直接打字会盖掉它），批与批之间 `batchBreak` 把光标放回用户那里。放回光标只能 `gotoRange(x, false)`，再补一句 `gotoRange(x, true)` 会留下空选区，引擎的退格就去删这个空选区，等于没按。让路时的自动保存由 `withInlineMarkupForExport` 自己切到全部修订再存，版面隐藏与模型视图分开判断。右键菜单里的其他写命令（加粗、接受修订等）直接进引擎，还没排队。回归：`tests/revision-view/sliced-edit-queue.test.mjs`、`npm run test:lowa-sliced-replace-interleave`。
+  - **会中途让路的长命令（`SLICED_EDITS`：`find_replace`、`apply_house_style`、`apply_style_profile`）跑着时，后到的命令一律在 `execCommand` 入口由 `afterSlicedEdit` 排队**，四种视图都一样，不要放回 `mustRecordInline` 里判断（长命令已把视图切成 `all`，那里会判成不用录）。否则用户的字落进还没关的撤销组，撤销替换时一起没了。放行的只有 `runsBetweenSlices` 列的：取消、打开文档、自动保存、纯读；`get_doc_kind` 带 `settle` 时要排队。右键菜单的撤销/重做、剪切/粘贴同样包 `afterSlicedEdit`。新增会让路的命令要加进 `SLICED_EDITS`。排队的命令在用户下命令时的光标处执行（`holdPlace`；替换结束会选中第一处命中，直接打字会盖掉它），批与批之间 `batchBreak` 把光标放回用户那里。放回光标只能 `gotoRange(x, false)`，再补一句 `gotoRange(x, true)` 会留下空选区，引擎的退格就去删这个空选区，等于没按。让路时的自动保存由 `withInlineMarkupForExport` 自己切到全部修订再存，版面隐藏与模型视图分开判断。右键菜单里的其他写命令（加粗、接受修订等）直接进引擎，还没排队。回归：`tests/revision-view/sliced-edit-queue.test.mjs`、`npm run test:lowa-sliced-replace-interleave`。
   - 出错也要恢复：`holdPainting` 抛错先恢复修改监听（否则自动保存停掉）；`recordInline` 的恢复每一步各自保护，记下的选区一定释放。
   - 切换期间 `holdPainting()` 锁控制器，只在最后画一次，连按时合并重画（`PAINT_WAIT_MS` 上限）。**锁着时不许碰单元格选区**：`SwTableCursor` 靠版面认格子，锁着会把 A1:B2 当成 A1 到 B2 的连续格，误清别的格；单元格选区与非按键命令先放开再执行。
-  - 没有标记的旧条目仍原地撤销。残余：格式刷的原生鼠标路径、合并/比较类命令仍在页边里录。
+  - 用户切进页边/气泡**之前**录的条目没有标记，也要切内联撤（原地撤会吃掉他人删除里的字）：`noteMarginEntered` 在切入时记栈深，**撤销栈和重做栈都要算**（只算撤销栈时，先撤销再切视图再重做会原地重做，字打进他人的删除里），`topEntryIsInline` 按栈深判，并记住上一次撤销/重做停在哪一层：新编辑会清掉重做栈，从那一层往上才是新条目。其后没有标记的，是原生命令在页边里录的，原地撤。
+  - 残余：格式刷的原生鼠标路径、右键菜单里的格式类命令、合并/比较类命令仍在页边里录；录完切回内联或最终稿再撤，仍有错位风险。撤销栈满 100 条后不再增长，没有标记的一律按旧条目处理。
   - 回归：`npm run test:lowa-margin-undo-review-marks`、`test:lowa-final-view-joined-delete`，单测 `tests/revision-view/inline-undo-detour.test.mjs`。
 - **打开页边前先藏删除（dev-board#2183）**：直接开 `ShowChangesInMargin` 会对每条可见删除跑 `SwRangeRedline::MoveToSection`，它没有 r14 给 `CopyToSection` 补的批注范围记录，整段批注文字都被删掉的批注从此丢了 `commentRangeStart/End`，存盘也没有。`applyRevisionView` 先写 `ShowChanges=false`（走 `CopyToSection`）再开页边；顺序别换。
 - **定点取样的像素断言会被显示模式挪掉**：显示模式改变纸在画布里的落位（页边模式在纸侧留出那条边，内联不留），lowa-e2e 组 30 的 `set_app_theme` 探针原本定点取画布左缘中部那一小块当「纸外工作区」——把默认切成内联试跑时那一点变成纸白，深浅两态都读 255、断言必红（跟主题毫无关系；缩到 50% 再取也一样红）。探针已改成**整幅前后对比**：同一块画布在深/浅两态各截一张，逐像素比亮度，变暗超过阈值的像素占比 >5% 即判定重绘——纸和文字两态不变、天然不参与计数，不用再猜纸在哪。新的像素断言照这个路子写，别再定点取样。

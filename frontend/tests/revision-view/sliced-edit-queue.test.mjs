@@ -21,6 +21,7 @@ function rig(view) {
     leaveUndoContext() { const g = state.group; state.group = null; if (g.writes.length) { state.undo.unshift(g); state.redo = [] } },
     getCurrentUndoActionTitle() { if (!state.undo.length) throw new Error('EmptyUndoStackException'); return state.undo[0].title },
     getCurrentRedoActionTitle() { if (!state.redo.length) throw new Error('EmptyUndoStackException'); return state.redo[0].title },
+    getAllUndoActionTitles: () => state.undo.map(g => g.title), getAllRedoActionTitles: () => state.redo.map(g => g.title),
     undo() {
       if (state.group) throw new Error('UndoContextNotClosedException')
       if (!state.undo.length) throw new Error('EmptyUndoStackException')
@@ -52,6 +53,7 @@ function rig(view) {
     isWriterDoc: () => true, isImpressDoc: () => false, isCalcDoc: () => false, isReviewWritable: () => true, hasAnyRedline: () => true, hasParagraphSpanningDeletion: () => false,
     log: noop, errStr: String, tableFail: message => ({ success: false, message }), post: (kind, data) => { if (kind === 'result') state.results[data.reqId] = data.result },
     agentAuthor: () => 'AI', setRedlineAuthor: noop, noteRedlinesMayHaveBeenRemoved: noop, releaseRetiredParaRanges: noop, markSlideWriteModified: noop, bulkFinalTextPlan: () => null, editReceipt: () => ({}), agentMayWrite: () => true, keepsSpanningAnswer: () => false, refusedByLawyer: () => null,
+    takingEmptiedSelectionComments: (title, fn) => fn(),
     withViewOnlyChange: fn => fn(), invalidateParaIndex: noop, inUndoStep: (title, fn) => { um.enterUndoContext(title); try { return fn() } finally { um.leaveUndoContext() } },
     readShowChanges: () => state.mode !== 'final', readShowChangesInMargin: () => state.mode === 'margin' || state.mode === 'balloons',
     revisionViewState: () => ({ mode: state.mode }), applyRevisionView: mode => { state.mode = mode; return { mode } }, applyUserRevisionView: mode => { state.hidden = mode === 'final'; state.mode = mode === 'final' ? 'all' : mode },
