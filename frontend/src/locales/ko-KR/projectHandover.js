@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+export default {
+  "deletedUser": "탈퇴한 사용자",
+  "needsOwner": "이 프로젝트에 새 책임자가 필요합니다",
+  "claim": "이 프로젝트 인계받기",
+  "confirmTitle": "“{project}”을(를) 인계받을까요?",
+  "confirmBody": "인계받으면 프로젝트 책임자가 되고, 프로젝트 저장 공간은 내 계정에 합산됩니다. 다른 구성원에게 알림이 전송됩니다.",
+  "confirm": "인계 확인",
+  "cancel": "취소",
+  "working": "처리 중…",
+  "firm": "이 사건의 책임자는 로펌 관리자가 지정합니다.",
+  "success": "프로젝트를 인계받았습니다",
+  "unsynced": "변경 내용이 이 컴퓨터에 저장되었으며 아직 동기화되지 않았습니다",
+  "unsyncedClaim": "인계받으면 계속 편집할 수 있습니다",
+  "firmTitle": "책임자 지정이 필요한 사건",
+  "firmHint": "이전 책임자가 탈퇴했습니다. 새 책임자를 지정하면 구성원이 다시 편집할 수 있습니다.",
+  "assign": "책임자로 지정",
+  "assignTitle": "{name} 님을 “{project}” 책임자로 지정할까요?",
+  "assignBody": "{name} 님이 책임자가 되고, 사건 저장 공간은 해당 계정에 합산됩니다. 다른 구성원에게 알림이 전송됩니다.",
+  "assignConfirm": "지정 확인",
+  "assigned": "이제 {name} 님이 책임자입니다",
+  "noCandidate": "이 사건에는 책임자가 될 수 있는 내부 구성원이 없습니다. 먼저 추가하세요.",
+  "addMember": "구성원 추가",
+  "addPlaceholder": "전화번호 또는 이메일",
+  "added": "구성원을 추가했습니다",
+  "roleAdmin": "관리자",
+  "roleEditor": "편집 가능",
+}

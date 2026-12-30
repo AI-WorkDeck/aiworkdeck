@@ -367,6 +367,7 @@ import { getAppLanguage } from '@/utils/appLanguage.js'
 import { siteBaseUrl } from '@/utils/siteLinks.js'
 import { inviteLinkFor, notFoundPresentation } from '@/utils/memberLookup.js'
 import { remoteAheadText } from '@/utils/collabWording.js'
+import { ownerlessText } from '@/utils/projectHandover.js'
 import { submitNeedsGuide, submitFailedOffline } from '@/utils/submitGuide.js'
 import LibraryConnectionList from './LibraryConnectionList.vue'
 import AwdSelect from '@/components/AwdSelect.vue'
@@ -476,6 +477,9 @@ export default {
       // C50: same wording as the header chip while a queued 交稿 waits for the network
       if (this.cloud.offline) return this.$t(this.queued ? 'workbench.collabQueuedOffline' : 'version.libraryUnreachable')
       if (this.cloud.myRole === 'READ_ONLY' && !this.cloud.remoteAhead) return this.$t('version.readOnlyMemberState')
+      if (this.cloud.ownerState === 'OWNERLESS' && !this.cloud.remoteAhead) {
+        return ownerlessText((k) => this.$t(k), this.cloud, this.cloud.pendingUpload || this.working)
+      }
       // 「同事交了新稿」四处同源（utils/collabWording.js）
       if (this.cloud.remoteAhead) {
         return remoteAheadText((k, p) => this.$t(k, p), this.cloud, { fallbackKey: 'version.colleagueSubmittedNew' })
@@ -487,6 +491,7 @@ export default {
     stateClass() {
       if (this.conflictPending) return 'collab-dot-amber'
       if (!this.cloud) return ''
+      if (this.cloud.ownerState === 'OWNERLESS' && !this.cloud.offline && !this.cloud.remoteAhead) return 'collab-dot-amber'
       if (!this.cloud.removed && this.queued && (this.cloud.offline || this.cloud.pendingUpload)) return 'collab-dot-blue'
       if (this.cloud.removed || this.cloud.offline) return 'collab-dot-amber'
       if (this.cloud.remoteAhead || this.cloud.pendingUpload || this.working) return 'collab-dot-blue'

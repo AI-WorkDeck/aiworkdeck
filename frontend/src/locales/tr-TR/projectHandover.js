@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+export default {
+  "deletedUser": "Silinmiş kullanıcı",
+  "needsOwner": "Bu projenin yeni bir sorumluya ihtiyacı var",
+  "claim": "Bu projeyi devral",
+  "confirmTitle": "“{project}” devralınsın mı?",
+  "confirmBody": "Projenin sorumlusu siz olacaksınız ve depolama alanı hesabınıza sayılacak. Diğer üyelere bildirim gönderilecek.",
+  "confirm": "Devralmayı onayla",
+  "cancel": "İptal",
+  "working": "İşleniyor…",
+  "firm": "Bu dosyanın sorumlusunu büro yöneticisi belirler.",
+  "success": "Proje devralındı",
+  "unsynced": "Değişiklikleriniz bu bilgisayara kaydedildi, henüz eşitlenmedi",
+  "unsyncedClaim": "Düzenlemeye devam etmek için projeyi devralın",
+  "firmTitle": "Sorumlusu olmayan dosyalar",
+  "firmHint": "Önceki sorumlu hesabını sildi. Yeni bir sorumlu belirlediğinizde üyeler yeniden düzenleyebilir.",
+  "assign": "Sorumlu yap",
+  "assignTitle": "“{project}” için sorumlu {name} olsun mu?",
+  "assignBody": "{name} sorumlu olacak ve dosyanın depolama alanı onun hesabına sayılacak. Diğer üyelere bildirim gönderilecek.",
+  "assignConfirm": "Onayla",
+  "assigned": "Yeni sorumlu: {name}",
+  "noCandidate": "Bu dosyada sorumlu olabilecek bir iç üye yok. Önce bir üye ekleyin.",
+  "addMember": "Üye ekle",
+  "addPlaceholder": "Telefon numarası veya e-posta",
+  "added": "Üye eklendi",
+  "roleAdmin": "Yönetici",
+  "roleEditor": "Düzenleyebilir",
+}

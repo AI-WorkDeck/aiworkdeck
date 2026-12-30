@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+export default {
+  "deletedUser": "退会済みユーザー",
+  "needsOwner": "このプロジェクトには新しい責任者が必要です",
+  "claim": "このプロジェクトを引き継ぐ",
+  "confirmTitle": "「{project}」を引き継ぎますか？",
+  "confirmBody": "引き継ぐと、あなたがプロジェクトの責任者になり、使用容量はあなたのアカウントに計上されます。ほかのメンバーに通知されます。",
+  "confirm": "引き継ぎを確定",
+  "cancel": "キャンセル",
+  "working": "処理しています…",
+  "firm": "この案件の責任者は、事務所の管理者が指定します。",
+  "success": "プロジェクトを引き継ぎました",
+  "unsynced": "変更はこのコンピューターに保存されていますが、まだ同期されていません",
+  "unsyncedClaim": "引き継ぐと編集を続けられます",
+  "firmTitle": "責任者の指定が必要な案件",
+  "firmHint": "以前の責任者は退会しました。新しい責任者を指定すると、メンバーは再び編集できます。",
+  "assign": "責任者に指定",
+  "assignTitle": "{name} を「{project}」の責任者にしますか？",
+  "assignBody": "{name} が責任者になり、案件の使用容量はそのアカウントに計上されます。ほかのメンバーに通知されます。",
+  "assignConfirm": "指定を確定",
+  "assigned": "{name} が責任者になりました",
+  "noCandidate": "この案件には、責任者になれる内部メンバーがいません。先に追加してください。",
+  "addMember": "メンバーを追加",
+  "addPlaceholder": "電話番号またはメールアドレス",
+  "added": "メンバーを追加しました",
+  "roleAdmin": "管理者",
+  "roleEditor": "編集可",
+}

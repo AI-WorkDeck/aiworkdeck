@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+export default {
+  "deletedUser": "Usuario eliminado",
+  "needsOwner": "Este proyecto necesita un nuevo responsable",
+  "claim": "Asumir este proyecto",
+  "confirmTitle": "¿Asumir «{project}»?",
+  "confirmBody": "Pasará a ser responsable del proyecto y su almacenamiento se contará en su cuenta. Se avisará a los demás miembros.",
+  "confirm": "Confirmar",
+  "cancel": "Cancelar",
+  "working": "Procesando…",
+  "firm": "Un administrador del despacho asigna al responsable de este asunto.",
+  "success": "Proyecto asumido",
+  "unsynced": "Los cambios están guardados en este equipo y aún no se han sincronizado",
+  "unsyncedClaim": "Asuma el proyecto para seguir editando",
+  "firmTitle": "Asuntos sin responsable",
+  "firmHint": "El responsable anterior eliminó su cuenta. Los miembros podrán volver a editar cuando asigne un nuevo responsable.",
+  "assign": "Asignar como responsable",
+  "assignTitle": "¿Asignar a {name} como responsable de «{project}»?",
+  "assignBody": "{name} pasará a ser responsable y el almacenamiento del asunto se contará en su cuenta. Se avisará a los demás miembros.",
+  "assignConfirm": "Confirmar",
+  "assigned": "{name} es ahora responsable",
+  "noCandidate": "Este asunto no tiene ningún miembro interno que pueda ser responsable. Añada uno primero.",
+  "addMember": "Añadir miembro",
+  "addPlaceholder": "Teléfono o correo electrónico",
+  "added": "Miembro añadido",
+  "roleAdmin": "Administrador",
+  "roleEditor": "Puede editar",
+}

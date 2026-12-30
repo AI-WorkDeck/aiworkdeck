@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+export default {
+  "deletedUser": "Utente eliminato",
+  "needsOwner": "Questo progetto ha bisogno di un nuovo responsabile",
+  "claim": "Prendi in carico il progetto",
+  "confirmTitle": "Prendere in carico «{project}»?",
+  "confirmBody": "Diventerai responsabile del progetto e il suo spazio di archiviazione sarà conteggiato sul tuo account. Gli altri membri riceveranno una notifica.",
+  "confirm": "Conferma",
+  "cancel": "Annulla",
+  "working": "Elaborazione in corso…",
+  "firm": "Il responsabile di questa pratica viene assegnato da un amministratore dello studio.",
+  "success": "Progetto preso in carico",
+  "unsynced": "Le modifiche sono salvate su questo computer e non sono ancora sincronizzate",
+  "unsyncedClaim": "Prendi in carico il progetto per continuare a modificarlo",
+  "firmTitle": "Pratiche senza responsabile",
+  "firmHint": "Il responsabile precedente ha eliminato il proprio account. I membri potranno riprendere le modifiche quando assegnerai un nuovo responsabile.",
+  "assign": "Assegna come responsabile",
+  "assignTitle": "Assegnare {name} come responsabile di «{project}»?",
+  "assignBody": "{name} diventerà responsabile e lo spazio della pratica sarà conteggiato sul suo account. Gli altri membri riceveranno una notifica.",
+  "assignConfirm": "Conferma",
+  "assigned": "{name} è ora responsabile",
+  "noCandidate": "In questa pratica non c’è un membro interno che possa esserne responsabile. Aggiungine prima uno.",
+  "addMember": "Aggiungi membro",
+  "addPlaceholder": "Numero di telefono o e-mail",
+  "added": "Membro aggiunto",
+  "roleAdmin": "Amministratore",
+  "roleEditor": "Può modificare",
+}

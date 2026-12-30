@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+export default {
+  "deletedUser": "Utilisateur supprimé",
+  "needsOwner": "Ce projet a besoin d’un nouveau responsable",
+  "claim": "Reprendre ce projet",
+  "confirmTitle": "Reprendre « {project} » ?",
+  "confirmBody": "Vous deviendrez responsable du projet et son espace de stockage sera imputé à votre compte. Les autres membres seront informés.",
+  "confirm": "Confirmer la reprise",
+  "cancel": "Annuler",
+  "working": "Traitement en cours…",
+  "firm": "Un administrateur du cabinet désigne le responsable de ce dossier.",
+  "success": "Projet repris",
+  "unsynced": "Vos modifications sont enregistrées sur cet ordinateur et ne sont pas encore synchronisées",
+  "unsyncedClaim": "Reprenez le projet pour continuer à le modifier",
+  "firmTitle": "Dossiers sans responsable",
+  "firmHint": "L’ancien responsable a supprimé son compte. Les membres pourront de nouveau modifier le dossier lorsque vous aurez désigné un responsable.",
+  "assign": "Désigner comme responsable",
+  "assignTitle": "Désigner {name} comme responsable de « {project} » ?",
+  "assignBody": "{name} deviendra responsable et l’espace de stockage du dossier sera imputé à son compte. Les autres membres seront informés.",
+  "assignConfirm": "Confirmer",
+  "assigned": "{name} est maintenant responsable",
+  "noCandidate": "Aucun membre interne de ce dossier ne peut en être responsable. Ajoutez-en un d’abord.",
+  "addMember": "Ajouter un membre",
+  "addPlaceholder": "Numéro de téléphone ou e-mail",
+  "added": "Membre ajouté",
+  "roleAdmin": "Administrateur",
+  "roleEditor": "Peut modifier",
+}

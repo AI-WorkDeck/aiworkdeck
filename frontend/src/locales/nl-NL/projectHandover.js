@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+export default {
+  "deletedUser": "Verwijderde gebruiker",
+  "needsOwner": "Dit project heeft een nieuwe eigenaar nodig",
+  "claim": "Dit project overnemen",
+  "confirmTitle": "“{project}” overnemen?",
+  "confirmBody": "U wordt eigenaar van het project en de opslag telt mee voor uw account. Andere leden krijgen bericht.",
+  "confirm": "Overname bevestigen",
+  "cancel": "Annuleren",
+  "working": "Bezig…",
+  "firm": "Een kantoorbeheerder wijst de eigenaar van dit dossier aan.",
+  "success": "Project overgenomen",
+  "unsynced": "Uw wijzigingen zijn op deze computer opgeslagen en nog niet gesynchroniseerd",
+  "unsyncedClaim": "Neem het project over om verder te werken",
+  "firmTitle": "Dossiers zonder eigenaar",
+  "firmHint": "De vorige eigenaar heeft het account verwijderd. Leden kunnen weer bewerken zodra u een nieuwe eigenaar aanwijst.",
+  "assign": "Eigenaar maken",
+  "assignTitle": "{name} eigenaar maken van “{project}”?",
+  "assignBody": "{name} wordt eigenaar en de opslag van het dossier telt mee voor het account van deze persoon. Andere leden krijgen bericht.",
+  "assignConfirm": "Bevestigen",
+  "assigned": "{name} is nu eigenaar",
+  "noCandidate": "Dit dossier heeft geen intern lid dat eigenaar kan zijn. Voeg er eerst een toe.",
+  "addMember": "Lid toevoegen",
+  "addPlaceholder": "Telefoonnummer of e-mail",
+  "added": "Lid toegevoegd",
+  "roleAdmin": "Beheerder",
+  "roleEditor": "Kan bewerken",
+}

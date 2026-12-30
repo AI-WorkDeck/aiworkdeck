@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+export default {
+  "deletedUser": "已註銷使用者",
+  "needsOwner": "此專案需要新的負責人",
+  "claim": "接手這個專案",
+  "confirmTitle": "接手「{project}」？",
+  "confirmBody": "接手後，您將成為專案負責人，專案空間將計入您的名下。其他成員會收到通知。",
+  "confirm": "確認接手",
+  "cancel": "取消",
+  "working": "正在處理…",
+  "firm": "此案卷由律所管理員指定負責人。",
+  "success": "已接手專案",
+  "unsynced": "變更已儲存在此電腦，尚未同步",
+  "unsyncedClaim": "接手後就能繼續編輯",
+  "firmTitle": "需要指定負責人的案卷",
+  "firmHint": "原負責人已註銷。指定新的負責人後，成員才能繼續編輯。",
+  "assign": "指定為負責人",
+  "assignTitle": "讓 {name} 負責「{project}」？",
+  "assignBody": "{name} 將成為負責人，案卷空間將計入其名下。其他成員會收到通知。",
+  "assignConfirm": "確認指定",
+  "assigned": "{name} 現在是負責人",
+  "noCandidate": "案卷裡還沒有可以擔任負責人的內部成員，請先新增。",
+  "addMember": "新增成員",
+  "addPlaceholder": "手機號碼或電子郵件",
+  "added": "已新增成員",
+  "roleAdmin": "管理員",
+  "roleEditor": "可編輯",
+}

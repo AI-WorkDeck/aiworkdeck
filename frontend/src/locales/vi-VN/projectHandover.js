@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+export default {
+  "deletedUser": "Người dùng đã xóa tài khoản",
+  "needsOwner": "Dự án này cần người phụ trách mới",
+  "claim": "Tiếp nhận dự án này",
+  "confirmTitle": "Tiếp nhận “{project}”?",
+  "confirmBody": "Bạn sẽ là người phụ trách dự án và dung lượng của dự án sẽ được tính vào tài khoản của bạn. Các thành viên khác sẽ được thông báo.",
+  "confirm": "Xác nhận tiếp nhận",
+  "cancel": "Hủy",
+  "working": "Đang xử lý…",
+  "firm": "Quản trị viên của hãng luật chỉ định người phụ trách hồ sơ này.",
+  "success": "Đã tiếp nhận dự án",
+  "unsynced": "Thay đổi đã được lưu trên máy tính này và chưa được đồng bộ",
+  "unsyncedClaim": "Tiếp nhận dự án để tiếp tục chỉnh sửa",
+  "firmTitle": "Hồ sơ cần người phụ trách",
+  "firmHint": "Người phụ trách trước đã xóa tài khoản. Các thành viên có thể chỉnh sửa lại sau khi bạn chỉ định người phụ trách mới.",
+  "assign": "Chỉ định phụ trách",
+  "assignTitle": "Chỉ định {name} phụ trách “{project}”?",
+  "assignBody": "{name} sẽ là người phụ trách và dung lượng của hồ sơ sẽ được tính vào tài khoản của người này. Các thành viên khác sẽ được thông báo.",
+  "assignConfirm": "Xác nhận",
+  "assigned": "{name} hiện là người phụ trách",
+  "noCandidate": "Hồ sơ này chưa có thành viên nội bộ nào có thể phụ trách. Hãy thêm thành viên trước.",
+  "addMember": "Thêm thành viên",
+  "addPlaceholder": "Số điện thoại hoặc email",
+  "added": "Đã thêm thành viên",
+  "roleAdmin": "Quản trị viên",
+  "roleEditor": "Có thể chỉnh sửa",
+}

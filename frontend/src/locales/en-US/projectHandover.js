@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+export default {
+  "deletedUser": "Deleted user",
+  "needsOwner": "This project needs a new owner",
+  "claim": "Take over this project",
+  "confirmTitle": "Take over “{project}”?",
+  "confirmBody": "You will become the project owner and its storage will count toward your account. Other members will be notified.",
+  "confirm": "Confirm takeover",
+  "cancel": "Cancel",
+  "working": "Working…",
+  "firm": "A firm administrator assigns the owner of this matter.",
+  "success": "Project taken over",
+  "unsynced": "Your changes are saved on this computer and not synced yet",
+  "unsyncedClaim": "Take over the project to continue editing",
+  "firmTitle": "Matters that need an owner",
+  "firmHint": "The previous owner deleted their account. Members can edit again once you assign a new owner.",
+  "assign": "Make owner",
+  "assignTitle": "Make {name} the owner of “{project}”?",
+  "assignBody": "{name} will become the owner, and the matter's storage will count toward their account. Other members will be notified.",
+  "assignConfirm": "Confirm",
+  "assigned": "{name} is now the owner",
+  "noCandidate": "This matter has no internal member who can be its owner. Add one first.",
+  "addMember": "Add member",
+  "addPlaceholder": "Phone number or email",
+  "added": "Member added",
+  "roleAdmin": "Administrator",
+  "roleEditor": "Can edit",
+}

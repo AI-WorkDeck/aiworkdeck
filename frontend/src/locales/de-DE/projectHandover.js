@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+export default {
+  "deletedUser": "Gelöschter Benutzer",
+  "needsOwner": "Dieses Projekt braucht einen neuen Verantwortlichen",
+  "claim": "Dieses Projekt übernehmen",
+  "confirmTitle": "„{project}“ übernehmen?",
+  "confirmBody": "Sie werden für das Projekt verantwortlich, und sein Speicherplatz wird Ihrem Konto angerechnet. Andere Mitglieder werden benachrichtigt.",
+  "confirm": "Übernahme bestätigen",
+  "cancel": "Abbrechen",
+  "working": "Wird bearbeitet…",
+  "firm": "Der Verantwortliche für diese Akte wird von einem Kanzleiadministrator bestimmt.",
+  "success": "Projekt übernommen",
+  "unsynced": "Ihre Änderungen sind auf diesem Computer gespeichert und noch nicht synchronisiert",
+  "unsyncedClaim": "Übernehmen Sie das Projekt, um weiterzuarbeiten",
+  "firmTitle": "Akten ohne Verantwortlichen",
+  "firmHint": "Der bisherige Verantwortliche hat sein Konto gelöscht. Mitglieder können erst wieder bearbeiten, wenn Sie einen neuen Verantwortlichen bestimmen.",
+  "assign": "Als Verantwortlichen festlegen",
+  "assignTitle": "{name} für „{project}“ verantwortlich machen?",
+  "assignBody": "{name} wird verantwortlich, und der Speicherplatz der Akte wird dem Konto dieser Person angerechnet. Andere Mitglieder werden benachrichtigt.",
+  "assignConfirm": "Bestätigen",
+  "assigned": "{name} ist jetzt verantwortlich",
+  "noCandidate": "In dieser Akte gibt es kein internes Mitglied, das verantwortlich sein kann. Fügen Sie zuerst eines hinzu.",
+  "addMember": "Mitglied hinzufügen",
+  "addPlaceholder": "Telefonnummer oder E-Mail",
+  "added": "Mitglied hinzugefügt",
+  "roleAdmin": "Administrator",
+  "roleEditor": "Kann bearbeiten",
+}

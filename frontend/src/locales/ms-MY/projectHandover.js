@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+export default {
+  "deletedUser": "Pengguna yang dipadamkan",
+  "needsOwner": "Projek ini memerlukan penanggungjawab baharu",
+  "claim": "Ambil alih projek ini",
+  "confirmTitle": "Ambil alih “{project}”?",
+  "confirmBody": "Anda akan menjadi penanggungjawab projek dan storannya akan dikira dalam akaun anda. Ahli lain akan dimaklumkan.",
+  "confirm": "Sahkan",
+  "cancel": "Batal",
+  "working": "Sedang diproses…",
+  "firm": "Penanggungjawab kes ini ditetapkan oleh pentadbir firma guaman.",
+  "success": "Projek telah diambil alih",
+  "unsynced": "Perubahan anda disimpan pada komputer ini dan belum disegerakkan",
+  "unsyncedClaim": "Ambil alih projek untuk terus menyunting",
+  "firmTitle": "Kes tanpa penanggungjawab",
+  "firmHint": "Penanggungjawab sebelum ini telah memadamkan akaunnya. Ahli boleh menyunting semula selepas anda menetapkan penanggungjawab baharu.",
+  "assign": "Jadikan penanggungjawab",
+  "assignTitle": "Jadikan {name} penanggungjawab “{project}”?",
+  "assignBody": "{name} akan menjadi penanggungjawab dan storan kes akan dikira dalam akaunnya. Ahli lain akan dimaklumkan.",
+  "assignConfirm": "Sahkan",
+  "assigned": "{name} kini penanggungjawab",
+  "noCandidate": "Tiada ahli dalaman yang boleh menjadi penanggungjawab kes ini. Tambah seorang dahulu.",
+  "addMember": "Tambah ahli",
+  "addPlaceholder": "Nombor telefon atau e-mel",
+  "added": "Ahli ditambah",
+  "roleAdmin": "Pentadbir",
+  "roleEditor": "Boleh menyunting",
+}
