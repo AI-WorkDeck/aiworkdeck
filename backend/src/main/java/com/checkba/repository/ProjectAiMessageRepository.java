@@ -133,6 +133,23 @@ public interface ProjectAiMessageRepository extends JpaRepository<ProjectAiMessa
             @org.springframework.data.repository.query.Param("pattern") String pattern);
 
     /**
+     * 判断本项目其他会话的历史消息（content 或 displayContent）中是否出现过指定一级会话夹路径
+     * （{@code AI 助手文件/<夹名>/} 或 {@code AI Assistant Files/<夹名>/}，大小写不敏感，LIKE 通配符由调用方以 '!' 转义）。
+     * 通过 Pageable（LIMIT 1）只取最多 1 条主键，不把项目消息加载进内存（dev-board#2117）。
+     */
+    @org.springframework.data.jpa.repository.Query(
+        "SELECT m.id FROM ProjectAiMessage m WHERE m.projectId = :projectId " +
+        "AND (m.conversationId IS NULL OR m.conversationId <> :excludeConversationId) " +
+        "AND (LOWER(m.content) LIKE :zhPattern ESCAPE '!' OR LOWER(m.content) LIKE :enPattern ESCAPE '!' " +
+        "OR LOWER(m.displayContent) LIKE :zhPattern ESCAPE '!' OR LOWER(m.displayContent) LIKE :enPattern ESCAPE '!')")
+    List<Long> findFirstOtherConversationMessageMatchingFolderPath(
+            @org.springframework.data.repository.query.Param("projectId") Long projectId,
+            @org.springframework.data.repository.query.Param("excludeConversationId") String excludeConversationId,
+            @org.springframework.data.repository.query.Param("zhPattern") String zhPattern,
+            @org.springframework.data.repository.query.Param("enPattern") String enPattern,
+            org.springframework.data.domain.Pageable pageable);
+
+    /**
      * 一批会话的标题素材（dev-board#779 K18）：给「分支自 &lt;父标题&gt;」角标解析父会话的标题。
      *
      * <p>为什么要单独一条：父会话不一定在当前这页列表里（可能是别人发起的、可能已经滚出视野），

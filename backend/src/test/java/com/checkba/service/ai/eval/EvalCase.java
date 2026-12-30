@@ -182,8 +182,8 @@ public class EvalCase {
         public Integer maxOfferedToolsLaterCalls;
         /** 第一次携带工具的 LLM 调用下发的 schema token 上限（o200k，口径见 ToolSurfaceMetrics；null = 不断言） */
         public Integer maxOfferedTokensFirstCall;
-        /** 会话文件夹重命名（<title> 协议）应包含的子串（null = 不断言） */
-        public String renamedTitleContains;
+        /** dev-board#2117: AI 回复带 <title> 时也不得重命名会话文件夹 */
+        public Boolean expectNoFolderRename;
         /** 应在某次 LLM 调用的上下文中出现的子串（断言编排器回喂了某条系统提醒；空 = 不断言） */
         public List<String> promptContains = new ArrayList<>();
         /** 不应在任何一次 LLM 调用的上下文中出现的子串（断言编排器<b>没有</b>追加某条提醒；空 = 不断言） */
