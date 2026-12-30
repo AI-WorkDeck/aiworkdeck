@@ -334,6 +334,18 @@ public final class AssignmentTexts {
                         + " (Amounts: " + String.join("; ", shown) + (more ? "; and others.)" : ".)"));
     }
 
+    /** 同上，但文件没有查完或查的时候出了错（inMatter），或对话不在项目里：那时不能说「能读到的文件里没有找到」。 */
+    public static String uncheckedLateChargeNotice(String text, java.util.List<String> named, boolean inMatter) {
+        boolean more = named.size() > 3;
+        java.util.List<String> shown = more ? named.subList(0, 3) : named;
+        String zh = "（指：" + String.join("、", shown) + (more ? "等）" : "）");
+        return inTextLanguage(text, "文中有的违约金或利息金额，没有在这次读到的内容里找到，可能是 AI 自己算的" + (inMatter ? "；项目里还有文件没有查完，请核对后再用。" : "，请核对后再用。") + zh,
+                "文中有的違約金或利息金額，沒有在這次讀到的內容裡找到，可能是 AI 自己算的" + (inMatter ? "；專案裡還有文件沒有查完，請核對後再用。" : "，請核對後再用。") + zh,
+                "Some penalty or interest amounts were not found in what was read this time and may have been calculated by AI."
+                        + (inMatter ? " Some files in the project have not been checked yet. Please check the amounts before use." : " Please check them before use.")
+                        + " (Amounts: " + String.join("; ", shown) + (more ? "; and others.)" : ".)"));
+    }
+
     /**
      * 结果里有找不到出处的法条、利率时给律师的那一句（dev-board#2969），点出最多五处、总长有限（回报那一列只有 1000 字）。
      * inFiles：只出现在这一轮写入的文件里的。用哪种语言看 text；只进回报与对话，**绝不写进草稿文件或修订建议的改动**。
