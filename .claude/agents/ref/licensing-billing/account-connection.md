@@ -62,8 +62,8 @@ TRANSCRIBING/FAILED 时异步复核账户，覆盖内置面板、播放器和 vo
 - **`currentKeyOrNull()` 的消费方现在有三处，不再是「只有广场付费项下载」**（dev-board#439）：广场付费项下载（`Authorization: Bearer awdk_` 直发官网）、`MobileRelayClientService` 的手机中转桥接、`com.checkba.version.OfficialCloudService` 的官方团队案件库桥接。后两者形状完全相同——拿 Key POST `{base}/api/auth/awdk-login` 换一枚 awdt_ 长期设备令牌存在本机，用 `accountFingerprintOrNull()` 判「还是不是同一个账户」，换了人就重桥。新增第四条这类通道时照抄这个形状，别自己发明一套令牌缓存。
 - `AccountService.accountFingerprintOrNull()` — 账户指纹（Key 的 SHA-256 前 12 位）的**唯一定义**。
   机器级缓存都是账户级内容，换账号必须作废；指纹单向、可比对可进日志，不受「别把 Key 拿出去传」的限制。
-- 前端：`frontend/src/pages/admin/admin.vue` 的「账户与用量」分区（连接/断开、余额、AI 额度、最近用量、
-  本机工作区切换、文件缓存区存储位置）；顶栏 chip 在 `project-overview.vue`（已连接账户优先于试用版标识）。
+- 前端：`frontend/src/pages/admin/admin.vue` 的「账户与余额」分区（连接/断开、余额、AI 额度、最近用量、
+  本机工作区切换；文件缓存区存储位置、版本记录占用与重复占用空间已移至系统组独立「存储空间」分区 `nav=storage`，dev-board#3061）；顶栏 chip 在 `project-overview.vue`（已连接账户优先于试用版标识）。
 
 ### 换账户提示与断开回退（2026-09-29，dev-board#1046，设计 §5.5）
 

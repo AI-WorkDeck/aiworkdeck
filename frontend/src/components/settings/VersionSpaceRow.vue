@@ -1,12 +1,14 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
-  "Free Up Space" (dev-board#2792): lets unchanged files share disk space with their stored versions. Checking only
-  reads; the button that changes something appears after the number does. The work goes on in the backend when
-  Settings is closed, and this row picks it up again. Not shown on disks where sharing is impossible.
+  "Duplicate Space" (dev-board#2792, #3058, #3059, #3060, #3061): lets unchanged large files share disk space with
+  their stored versions without deleting any version. Upfront copy states both the non-destructive promise and the
+  backup reminder before checking; checking only reads, and the action button appears after the number does.
+  The work goes on in the backend when Settings is closed, and this row picks it up again. Not shown on disks where
+  sharing is impossible.
 -->
 <template>
-  <view v-if="space && (space.available || space.problems.length)">
+  <view v-if="space && (space.available || space.problems.length)" class="version-space-wrap">
     <SettingsRow v-if="space.available" :label="$t('admin.versionSpaceLabel')" :hint="$t('admin.versionSpaceHint')">
       <view class="version-space-control">
         <text v-if="message" class="version-space-text">{{ message }}</text>
@@ -30,7 +32,7 @@
         <text class="version-space-size">{{ sizeText(project.bytes, true) }}</text>
       </view>
     </view>
-    <text v-if="offered" class="version-space-note">{{ $t('admin.versionSpaceBackupNote') }}</text>
+    <text v-if="space.available" class="version-space-note">{{ $t('admin.versionSpaceBackupNote') }}</text>
     <text v-for="(problem, index) in space.problems" :key="index" class="version-space-note">{{ problemText(problem) }}</text>
   </view>
 </template>
@@ -53,7 +55,7 @@ export default {
   name: 'VersionSpaceRow',
   components: { SettingsRow },
   props: { sizeText: { type: Function, required: true } },
-  emits: ['released'],
+  emits: ['checked', 'released'],
   data() {
     return { space: null, open: false, busy: false, timer: null, turn: 0, gone: false }
   },
@@ -65,6 +67,7 @@ export default {
     message() {
       const { phase, stopping, position, total, bytes } = this.space
       if (this.running && stopping) return this.$t('admin.versionSpaceStopping')
+      if (this.running && !(position > 0 && total > 0)) return this.$t('admin.versionSpacePreparing')
       if (phase === 'CHECKING') return this.$t('admin.versionSpaceChecking', { position, total })
       if (phase === 'RELEASING') return this.$t('admin.versionSpaceReleasing', { position, total })
       if (phase === 'CHECKED') {
@@ -109,7 +112,12 @@ export default {
       if (this.running || this.resuming) {
         this.timer = setTimeout(() => this.ask(getVersionSpace), this.running ? 1500 : 10000)
       }
-      if (!this.running && before && before.phase === 'RELEASING') this.$emit('released')
+      if (!this.running && ((before && before.phase === 'CHECKING') || request === this.checkVersionSpace)) {
+        this.$emit('checked')
+      }
+      if (!this.running && ((before && before.phase === 'RELEASING') || request === this.releaseVersionSpace)) {
+        this.$emit('released')
+      }
     },
     problemText(problem) {
       // A name can run in the other direction than the sentence around it
@@ -120,14 +128,16 @@ export default {
 </script>
 
 <style scoped>
+.version-space-wrap { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--awd-border); }
+.version-space-wrap :deep(.awd-set-row) { border-bottom: none; padding-bottom: 0; }
 .version-space-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .version-space-text { font-size: var(--awd-panel-fs); line-height: 1.5; color: var(--awd-text); }
 .version-space-btn { margin: 0; height: 28px; line-height: 26px; padding: 0 12px; font-size: var(--awd-panel-fs); border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md); background: var(--awd-surface); color: var(--awd-text); font-family: inherit; cursor: pointer; }
 .version-space-btn[disabled] { opacity: 0.5; cursor: default; }
 .version-space-toggle { font-size: var(--awd-panel-fs); color: var(--awd-accent); cursor: pointer; }
-.version-space-projects { max-height: 240px; overflow-y: auto; padding-block: 4px; }
+.version-space-projects { max-height: 240px; overflow-y: auto; padding-block: 6px; }
 .version-space-project { display: flex; justify-content: space-between; gap: 16px; padding-block: 4px; }
 .version-space-name { min-width: 0; font-size: var(--awd-panel-fs); color: var(--awd-text-2); overflow-wrap: anywhere; unicode-bidi: isolate; }
 .version-space-size { font-size: var(--awd-panel-fs); color: var(--awd-text); white-space: nowrap; unicode-bidi: isolate; }
-.version-space-note { display: block; margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--awd-text-3); }
+.version-space-note { display: block; margin-top: 6px; font-size: 12px; line-height: 1.5; color: var(--awd-text-3); }
 </style>
