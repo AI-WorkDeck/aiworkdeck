@@ -43,79 +43,244 @@ final class DestructiveConfirmation {
     }
 
     /**
-     * toolName = move_to_trash 且给了 fileName 解析器时，摘要按人话写文件名与数量（dev-board#2109：
-     * 原来是「targetsJson=1 项（143）」）。解析不到的 id 显示为「#id」。
+     * 内置的受控工具各有一句人话问题（dev-board#3111）；其余（插件工具等）写「确认执行某工具：参数值」，不写参数名。
+     * move_to_trash 给了 fileName 解析器时写文件名与数量（dev-board#2109）；解析不到的 id 显示为「#id」。
      */
     static AskUserQuestion question(String displayName, String argsJson, String id, String toolName,
                                     java.util.function.LongFunction<String> fileName) {
-        String summary = "move_to_trash".equals(toolName) && fileName != null
-                ? trashSummary(argsJson, fileName) : summarizeArgs(argsJson);
-        String q = LangText.of(
-                "确认执行「" + displayName + "」" + (summary.isEmpty() ? "" : "：" + summary) + "？",
-                "Confirm running \"" + displayName + "\"" + (summary.isEmpty() ? "" : ": " + summary) + "?");
+        String q = sentence(toolName, argsJson, fileName);
+        if (q == null) {
+            // 表格删除与 PDF 脱敏的参数读不出来时不猜、也不露出从 0 起的下标，只问工具名
+            String summary = "doc_table_delete".equals(toolName) || "office_table_delete".equals(toolName)
+                    || "pdf_redact".equals(toolName) ? ""
+                    : "move_to_trash".equals(toolName) && fileName != null
+                            ? trashSummary(argsJson, fileName) : summarizeArgs(argsJson);
+            q = LangText.of(
+                    "确认执行「" + displayName + "」" + (summary.isEmpty() ? "" : "：" + summary) + "？",
+                    "Confirm running \"" + displayName + "\"" + (summary.isEmpty() ? "" : ": " + summary) + "?");
+        }
         // 编辑器删表格行、列不留修订（dev-board#2839）：点「执行」之前就说清楚
         if ("doc_table_delete".equals(toolName)) q += "\n" + UntrackedEdits.text("tableDelete");
         JSONArray options = new JSONArray();
         options.add(new JSONObject().set("label", LangText.of(RUN_ZH, RUN_EN))
-                .set("description", LangText.of("按上述参数执行一次", "Run once with the arguments above")));
+                .set("description", LangText.of("按上面说的执行一次", "Run once as described above")));
         options.add(new JSONObject().set("label", LangText.of(CANCEL_ZH, CANCEL_EN))
                 .set("description", LangText.of("不执行", "Do not run")));
         return AskUserQuestion.of(q, options.toString(), false, LangText.of(HEADER_ZH, HEADER_EN), id).withoutOther();
     }
 
+    /** 工具的专属问句；不认识的工具、或参数读不出来时为 null。 */
+    private static String sentence(String toolName, String argsJson, java.util.function.LongFunction<String> fileName) {
+        if (toolName == null) return null;
+        JSONObject args = parse(argsJson);
+        if (args == null) return null;
+        return switch (toolName) {
+            // 桌面端行列号从 1 起、不传表号就是光标所在表；Office 插件从 0 起、缺省第一张表
+            case "doc_table_delete" -> tableDeletion(args, "target", 0, null);
+            case "office_table_delete" -> tableDeletion(args, "at", 1, 0);
+            case "office_ppt_delete_slide" -> {
+                Integer n = number(args, "slideNumber");
+                yield n == null || n < 1 ? null : LangText.of("删除第 " + n + " 张幻灯片？", "Delete slide " + n + "?");
+            }
+            case "doc_restore_checkpoint" -> {
+                String reason = string(args, "reason");
+                yield LangText.of(
+                        "丢弃本轮全部修改，恢复文档？" + (reason == null ? "" : "原因：" + reason),
+                        "Discard all changes made in this turn and restore the document?"
+                                + (reason == null ? "" : " Reason: " + reason));
+            }
+            case "version_restore" -> {
+                String ref = string(args, "ref");
+                if (ref == null) yield null;
+                String shortRef = ref.substring(0, Math.min(8, ref.length()));
+                yield LangText.of("恢复到历史版本 " + shortRef + "？", "Restore version " + shortRef + "?");
+            }
+            case "memory_delete" -> {
+                String path = string(args, "path");
+                if (path == null) yield null;
+                String scope = String.valueOf(string(args, "scope")).toLowerCase(java.util.Locale.ROOT);
+                String zh = switch (scope) {
+                    case "user" -> "个人";
+                    case "project" -> "项目";
+                    case "team" -> "团队";
+                    case "firm" -> "律所";
+                    default -> "";
+                };
+                String en = switch (scope) {
+                    case "user" -> "personal ";
+                    case "project", "team", "firm" -> scope + " ";
+                    default -> "";
+                };
+                yield LangText.of("删除" + zh + "记忆文件「" + path + "」？", "Delete the " + en + "memory file \"" + path + "\"?");
+            }
+            case "pdf_redact" -> redaction(args, fileName);
+            default -> null;
+        };
+    }
+
+    private static String tableDeletion(JSONObject args, String positionKey, int offset, Integer defaultTable) {
+        String axis = String.valueOf(string(args, "axis")).toLowerCase(java.util.Locale.ROOT);
+        boolean row = "row".equals(axis);
+        if (!row && !"col".equals(axis)) return null;
+
+        String raw = string(args, positionKey);
+        Integer n = number(args, positionKey);
+        String position;
+        boolean letter = false;
+        if (n != null && n + offset >= 1) {
+            position = String.valueOf(n + offset);
+        } else if (!row && offset == 0 && raw != null && raw.matches("[A-Za-z]{1,3}")) {
+            position = raw.toUpperCase(java.util.Locale.ROOT);
+            letter = true;
+        } else {
+            return null;
+        }
+
+        String zhTable;
+        String enTable;
+        // Office 插件的工具没有 tableName，传了也不生效
+        String name = offset == 0 ? string(args, "tableName") : null;
+        Integer index = string(args, "tableIndex") == null ? defaultTable : number(args, "tableIndex");
+        if (name != null) {
+            zhTable = "表格「" + name + "」";
+            enTable = "table \"" + name + "\"";
+        } else if (index != null && index >= 0) {
+            zhTable = "第 " + (index + 1) + " 个表格";
+            enTable = "table " + (index + 1);
+        } else if (string(args, "tableIndex") == null) {
+            zhTable = "当前表格";
+            enTable = "the current table";
+        } else {
+            return null;
+        }
+
+        Integer requested = number(args, "count");
+        int count = requested == null ? 1 : Math.max(1, requested);
+        String zhUnit = row ? "行" : "列";
+        String enUnit = row ? "row" : "column";
+        // 「B 列」与「第 2 列」
+        String zhPosition = letter ? " " + position + " 列" : "第 " + position + " " + zhUnit;
+        if (count == 1) {
+            return LangText.of("删除" + zhTable + "的" + zhPosition + "？",
+                    "Delete " + enUnit + " " + position + " from " + enTable + "?");
+        }
+        return LangText.of("删除" + zhTable + zhPosition + "起的 " + count + " " + zhUnit + "？",
+                "Delete " + count + " " + enUnit + "s starting at " + enUnit + " " + position + " from " + enTable + "?");
+    }
+
+    private static String redaction(JSONObject args, java.util.function.LongFunction<String> fileName) {
+        // 读原值：string() 会截断到单值显示上限，数组就解析不出来了
+        Object raw = args.get("textsJson");
+        if (raw == null) return null;
+        JSONArray texts;
+        try {
+            texts = raw instanceof JSONArray a ? a : JSONUtil.parseArray(String.valueOf(raw).strip());
+        } catch (Exception e) {
+            return null;
+        }
+        if (texts.isEmpty()) return null;
+        String items = describeList(texts);
+        String fileId = string(args, "fileId");
+        if (fileId == null || !fileId.matches("\\d{1,18}")) return null;
+        String name = fileName == null ? null : fileName.apply(Long.parseLong(fileId));
+        // pageIndex 从 0 起
+        Integer page = number(args, "pageIndex");
+        boolean onePage = page != null && page >= 0;
+        if (!onePage && string(args, "pageIndex") != null) return null;
+        String zhFile = name == null || name.isBlank() ? "文件 #" + fileId + " " : "「" + name + "」";
+        String enFile = name == null || name.isBlank() ? "file #" + fileId : "\"" + name + "\"";
+        return LangText.of(
+                "永久涂黑" + zhFile + (onePage ? "第 " + (page + 1) + " 页" : "") + "中的 " + items + "？此操作无法撤销。",
+                "Permanently redact " + items + " in " + enFile + (onePage ? ", page " + (page + 1) : "")
+                        + "? This cannot be undone.");
+    }
+
+    private static JSONObject parse(String argsJson) {
+        try {
+            return argsJson == null || argsJson.isBlank() ? new JSONObject() : JSONUtil.parseObj(argsJson);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String string(JSONObject args, String key) {
+        Object v = args.get(key);
+        if (v == null || v instanceof cn.hutool.json.JSONNull) return null;
+        String s = oneLine(String.valueOf(v)).strip();
+        return s.isEmpty() || "null".equalsIgnoreCase(s) ? null : cut(s, MAX_VALUE_CHARS);
+    }
+
+    private static Integer number(JSONObject args, String key) {
+        String s = string(args, key);
+        return s != null && s.matches("-?\\d{1,6}") ? Integer.valueOf(s) : null;
+    }
+
     /**
-     * 关键标识的短摘要：文件名/路径/项目名/数量，截断；大段正文只报字数。
+     * 没有专属问句的工具：只列参数值（文件名/路径/项目名/编号），不带参数名；大段正文只报字数。
      * 不原样回显 JSON，避免把整篇内容塞进确认卡。
      */
     static String summarizeArgs(String argsJson) {
-        JSONObject args;
-        try {
-            args = argsJson == null || argsJson.isBlank() ? new JSONObject() : JSONUtil.parseObj(argsJson);
-        } catch (Exception e) {
-            return "";
-        }
+        JSONObject args = parse(argsJson);
+        if (args == null) return "";
         StringBuilder sb = new StringBuilder();
         for (String key : args.keySet()) {
             if (sb.length() >= MAX_SUMMARY_CHARS) break;
-            Object v = args.get(key);
-            if (v == null) continue;
-            String shown = describe(key, v);
-            if (shown == null) continue;
-            if (sb.length() > 0) sb.append("，");
+            if ("conversationId".equals(key)) continue;
+            String shown = describe(key, args.get(key));
+            if (shown == null || shown.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(LangText.of("，", ", "));
             sb.append(shown);
         }
         return cut(sb.toString(), MAX_SUMMARY_CHARS);
     }
 
+    /** 开关值离开参数名就没有意思，不显示；编号类写成「#5」。 */
     private static String describe(String key, Object v) {
-        if (v instanceof String s) {
-            String t = s.strip();
-            if (t.startsWith("[")) {
-                try {
-                    return describeList(key, JSONUtil.parseArray(t));
-                } catch (Exception ignored) {
-                    // 不是数组，按普通字符串处理
-                }
+        if (v == null || v instanceof cn.hutool.json.JSONNull || v instanceof Boolean) return null;
+        if (v instanceof JSONArray arr) return describeList(arr);
+        if (v instanceof JSONObject obj) return describeObject(obj);
+        String t = String.valueOf(v).strip();
+        if (t.startsWith("[")) {
+            try {
+                return describeList(JSONUtil.parseArray(t));
+            } catch (Exception ignored) {
+                // 不是数组，按普通字符串处理
             }
-            if (BULK_KEYS.contains(key.toLowerCase(java.util.Locale.ROOT)) || t.length() > 200) {
-                return key + "=" + LangText.of(t.length() + " 字", t.length() + " chars");
-            }
-            return key + "=" + cut(oneLine(t), MAX_VALUE_CHARS);
         }
-        if (v instanceof JSONArray arr) return describeList(key, arr);
-        if (v instanceof JSONObject obj) return key + "=" + LangText.of("{" + obj.size() + " 项}", "{" + obj.size() + " fields}");
-        return key + "=" + v;
+        if (BULK_KEYS.contains(key.toLowerCase(java.util.Locale.ROOT)) || t.length() > 200) {
+            return LangText.of(t.length() + " 字的内容", t.length() + " characters of text");
+        }
+        boolean id = "id".equals(key) || "ids".equals(key) || key.endsWith("Id") || key.endsWith("Ids");
+        if (id && t.matches("\\d{1,18}")) return "#" + t;
+        return cut(oneLine(t), MAX_VALUE_CHARS);
     }
 
-    private static String describeList(String key, JSONArray arr) {
+    private static String describeObject(JSONObject obj) {
+        StringBuilder sb = new StringBuilder();
+        for (String key : obj.keySet()) {
+            String shown = describe(key, obj.get(key));
+            if (shown == null || shown.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(shown);
+        }
+        return cut(sb.toString(), MAX_VALUE_CHARS);
+    }
+
+    private static String describeList(JSONArray arr) {
         StringBuilder items = new StringBuilder();
         for (int i = 0; i < Math.min(arr.size(), MAX_ITEMS_SHOWN); i++) {
-            if (i > 0) items.append("、");
             Object item = arr.get(i);
-            items.append(cut(oneLine(item instanceof JSONObject o ? o.toString() : String.valueOf(item)), MAX_VALUE_CHARS));
+            String part = item instanceof JSONObject o ? describeObject(o) : cut(oneLine(String.valueOf(item)), MAX_VALUE_CHARS);
+            if (part.isEmpty()) continue;
+            if (items.length() > 0) items.append(LangText.of("、", ", "));
+            items.append(part);
         }
-        String more = arr.size() > MAX_ITEMS_SHOWN ? LangText.of(" 等", " etc.") : "";
-        return key + "=" + LangText.of(arr.size() + " 项（" + items + more + "）", arr.size() + " item(s) (" + items + more + ")");
+        return items.length() == 0 ? "" : withTotal(items.toString(), arr.size());
+    }
+
+    private static String withTotal(String shown, int n) {
+        if (n <= MAX_ITEMS_SHOWN) return shown;
+        return LangText.of(shown + " 等 " + n + " 项", shown + " and " + (n - MAX_ITEMS_SHOWN) + " more (" + n + " items)");
     }
 
     /** move_to_trash 的 targetsJson：「合同.docx、证据清单.xlsx 等 3 项」；解析失败退回通用摘要。 */
@@ -133,9 +298,7 @@ final class DestructiveConfirmation {
             if (i > 0) names.append(LangText.of("、", ", "));
             names.append(cut(oneLine(targetName(targets.get(i), fileName)), MAX_VALUE_CHARS));
         }
-        int n = targets.size();
-        if (n <= MAX_ITEMS_SHOWN) return names.toString();
-        return LangText.of(names + " 等 " + n + " 项", names + " and " + (n - MAX_ITEMS_SHOWN) + " more (" + n + " items)");
+        return withTotal(names.toString(), targets.size());
     }
 
     private static String targetName(Object target, java.util.function.LongFunction<String> fileName) {
