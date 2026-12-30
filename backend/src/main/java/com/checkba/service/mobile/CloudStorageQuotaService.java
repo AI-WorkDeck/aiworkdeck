@@ -60,6 +60,7 @@ public class CloudStorageQuotaService {
         return plans == null || projectId == null ? 0 : plans.completedFreeBytes(projectId);
     }
     @Value("${storage.postpaid.enabled:false}") private boolean postpaidEnabled;
+    @Value("${" + com.checkba.config.RestoreIsolation.PROPERTY + ":false}") private boolean isolated;
     @Value("${storage.postpaid.safety-limit-bytes:107374182400}") private long safetyLimitBytes;
     @org.springframework.beans.factory.annotation.Autowired private org.springframework.beans.factory.ObjectProvider<CloudStorageMeterService> meters;
     private final MobileBillingService billing;
@@ -160,7 +161,10 @@ public class CloudStorageQuotaService {
         }
     }
     public void storageChanging(Long userId) {
-        if(postpaidEnabled && meters!=null && postpaidFor(userId)) meters.getObject().changing(userId);
+        if(!postpaidEnabled || meters==null) return;
+        // dev-board#2715: a server carrying closures out again after a restore can't ask the website. Changes of accounts
+        // metered already are noted here and charged for once it can; anyone else gets a first sample then.
+        if(isolated ? meters.getObject().isMetered(userId) : postpaidFor(userId)) meters.getObject().changing(userId);
     }
     public boolean canWrite(Long userId) { return can(userId,"canWrite"); }
     public boolean canRead(Long userId) { return can(userId,"canRead"); }

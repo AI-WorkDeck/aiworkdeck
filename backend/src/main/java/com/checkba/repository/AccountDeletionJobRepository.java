@@ -57,4 +57,13 @@ public interface AccountDeletionJobRepository extends JpaRepository<AccountDelet
     @Query("select count(j) > 0 from AccountDeletionJob j where j.siteId = :site and j.instanceId = :instance "
             + "and j.userId = :user and j.status not in ('PREPARING', 'ABORTED')")
     boolean isClosing(String site, String instance, Long user);
+
+    /** Closures whose data is gone from here, for as long as the register keeps them. */
+    @Query("select j.id from AccountDeletionJob j where j.siteId = :site and j.instanceId = :instance and j.status in ('ONLINE_DONE', 'COMPLETED')")
+    List<String> finished(String site, String instance);
+
+    /** Moves the version past the one written down outside the database. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update AccountDeletionJob j set j.version = :version where j.id = :id")
+    int moveVersion(String id, long version);
 }

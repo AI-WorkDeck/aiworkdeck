@@ -51,6 +51,8 @@ VaultOnboardingService 2
 WebVerifyTools 1
 
 [not a project file: settings, skills, fonts, providers, addresses, uploads handed over as they are]
+AccountClosureLedger 2
+AccountRestoreReplay 1
 AccountService 1
 AigcLabelLedger 2
 ArchiveSigningKeyService 2
