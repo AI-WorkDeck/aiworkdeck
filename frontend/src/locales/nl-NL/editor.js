@@ -46,6 +46,8 @@ export default {
     switchDroppedFailed: "Tekst die tijdens het wisselen van bestand is getypt, kon niet in dit document worden geschreven: {text}",
     switchDroppedFailedNoText: "Toetsen die tijdens het wisselen van bestand zijn ingedrukt, konden niet op dit document worden toegepast. Probeer opnieuw.",
     switchDroppedStale: "Een toets die vóór het wisselen van bestand werd ingedrukt is geblokkeerd en niet in dit document geschreven. Controleer het vorige bestand of typ opnieuw.",
+    switchDroppedStaleText: "Tekst die vóór het wisselen van bestand is getypt, is geblokkeerd en niet in dit document geschreven: {text}. Controleer het vorige bestand of typ de tekst opnieuw.",
+    inputNotTaken: "De zojuist getypte tekst is niet in het document geschreven: {text}. Klik op de gewenste plek en probeer het opnieuw.",
     switchDroppedComposition: "Onbevestigde IME-samenstelling vóór het verlaten van \"{name}\" is in geen enkel bestand geschreven: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "De selectie beslaat meerdere tabelcellen terwijl verwijderingen van anderen verborgen zijn. Bewerk één cel tegelijk of schakel over naar de weergave ‘Inline-opmaak’." },

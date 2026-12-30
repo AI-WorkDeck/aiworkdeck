@@ -46,6 +46,8 @@ export default {
     switchDroppedFailed: "El texto escrito durante el cambio de archivo no se pudo escribir en este documento: {text}",
     switchDroppedFailedNoText: "Las teclas pulsadas durante el cambio de archivo no se pudieron aplicar en este documento. Inténtelo de nuevo.",
     switchDroppedStale: "Se bloqueó una tecla pulsada antes de cambiar de archivo y no se escribió en este documento. Revise el archivo anterior o vuelva a escribir.",
+    switchDroppedStaleText: "El texto escrito antes de cambiar de archivo se bloqueó y no se escribió en este documento: {text}. Revise el archivo anterior o vuelva a escribirlo.",
+    inputNotTaken: "El texto que acaba de escribir no se guardó en el documento: {text}. Haga clic donde quiera escribir e inténtelo de nuevo.",
     switchDroppedComposition: "La composición IME sin confirmar antes de salir de \"{name}\" no se escribió en ningún archivo: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "La selección abarca varias celdas de la tabla mientras las eliminaciones de otras personas están ocultas. Edite una celda cada vez o cambie a la vista «Marcado integrado»." },

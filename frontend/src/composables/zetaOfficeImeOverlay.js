@@ -369,10 +369,10 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     trailingCommit = text || null
     trailingTimer = trailingCommit ? setTimeout(() => { trailingCommit = null }, 0) : null
   }
-  const reportError = error => {
+  const reportError = (error, text) => {
     const message = String(error?.error || error?.message || error || '编辑未完成，请重试')
     log('overlay input error: ' + message)
-    if (typeof onError === 'function') onError(message, error?.code, error?.refused === true)
+    if (typeof onError === 'function') onError(message, error?.code, error?.refused === true, text)
   }
   const checked = result => {
     if (result?.undone === 0 || result?.redone === 0) return result   // nothing left to undo: no edit failed (V01)
@@ -402,8 +402,8 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       if (result?.success !== false && typeof onInputCommitted === 'function') onInputCommitted(t)
       await reposition('commit')
       if (result?.success !== false && typeof onCommitted === 'function') onCommitted(t)
-    }).catch(error => { recover({ kind: 'failed', id, context }); reportError(error) }) }
-    catch (e) { recover({ kind: 'failed', id, context }); reportError(e) }
+    }).catch(error => { recover({ kind: 'failed', id, context }); reportError(error, t) }) }
+    catch (e) { recover({ kind: 'failed', id, context }); reportError(e, t) }
   }
   input.addEventListener('compositionstart', (e) => {
     if (!active || disposed || isStaleEvent(e)) {
@@ -490,7 +490,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       if (action === 'ui_command' && params?.name === 'escape') recover({ kind: 'discard', context })
       else if (action === 'tab_key') recover({ kind: 'submit', context })
       return reposition(result)
-    }).catch(reportError) }
+    }).catch(error => reportError(error)) }
     catch (err) { reportError(err) }
   }
   const ARROW_DIR = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
@@ -532,7 +532,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
           if (cut) return Promise.resolve(sendCommand('delete_backward', { clipboard: true })).then(checked).then(reposition)
         })
       })
-      .catch(reportError)
+      .catch(error => reportError(error))
   }
   const pasteClipboard = () => {
     const context = getRecoveryContext?.()
@@ -546,7 +546,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
           recover({ kind: 'applied', id, location: result?.inputLocation, context }); return reposition(result)
         }).catch(error => { recover({ kind: 'failed', id, context }); throw error })
       })
-      .catch(reportError)
+      .catch(error => reportError(error))
   }
 
   // Control keys -> UNO (NOT into the single-line input). Only when NOT composing:
@@ -603,7 +603,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       if (typeof onEnter !== 'function') return
       const context = getRecoveryContext?.()
       log('IME 覆盖层 → 回车换行 / paragraph break')
-      try { Promise.resolve(onEnter()).then(checked).then(result => { recover({ kind: 'submit', context }); return reposition(result) }).catch(reportError) }
+      try { Promise.resolve(onEnter()).then(checked).then(result => { recover({ kind: 'submit', context }); return reposition(result) }).catch(error => reportError(error)) }
       catch (err) { reportError(err) }
       return
     }
@@ -754,9 +754,11 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
 
   // Recovery guard (dev-board#3089): clicking the visible canvas must ALWAYS
   // restore typing even if a host set-active(true) message was lost or delayed.
-  const recoverFromCanvasClick = () => {
+  // A stalled page handles the click late, so the time of the click counts, not the time it is handled: keys typed
+  // after the click belong to this document.
+  const recoverFromCanvasClick = (e) => {
     if (disposed || active) return
-    setActive(true, { focus: false })
+    setActive(true, { focus: false, activatedAtWallMs: eventWall(e) || 0 })
     if (typeof onActiveRecovered === 'function') {
       try { onActiveRecovered() } catch (_) { /* ignore */ }
     }
@@ -773,7 +775,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       clearClickHandoff()
       return
     }
-    recoverFromCanvasClick()
+    recoverFromCanvasClick(e)
     if (!nativeMenuOpen) armClickHandoff(250)
   }
   canvas.addEventListener('mousedown', onMouseDown)
@@ -786,7 +788,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       clearClickHandoff()
       return
     }
-    recoverFromCanvasClick()
+    recoverFromCanvasClick(e)
     if (!active) return
     const cx = e.clientX, cy = e.clientY
     const wasMenuOpen = nativeMenuOpen
