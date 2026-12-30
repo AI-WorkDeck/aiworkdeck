@@ -167,6 +167,35 @@ class FirmAuditLogTest {
         assertTrue(events(otherAdmin, Map.of()).isEmpty(), "the actor's own firm does not get the owner's matter");
     }
 
+    /** dev-board#3020: the case is gone, the firm still sees who deleted which one and when — by number, without its name. */
+    @Test
+    void deletingACaseLeavesWhoWhenAndWhichNumberAndNothingElse() {
+        Long id = project(lawyer, "合成案卷名");
+        var deletion = org.mockito.Mockito.mock(com.checkba.service.ProjectService.class);
+        when(deletion.getProject(id)).thenAnswer(c -> projects.findById(id).orElseThrow());
+        var controller = new com.checkba.controller.ProjectController(deletion, null, null, null);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "firmAudit", audit);
+        try (var auth = org.mockito.Mockito.mockStatic(com.checkba.controller.AuthController.class)) {
+            auth.when(() -> com.checkba.controller.AuthController.getUserIdFromSession("s")).thenReturn(lawyer);
+            org.mockito.Mockito.doThrow(new IllegalStateException("synthetic failure")).when(deletion).deleteProject(id);
+            assertThrows(IllegalStateException.class, () -> controller.deleteProject(id, "s"));
+            assertEquals(List.of(), events(admin, Map.of()), "nothing was deleted");
+            org.mockito.Mockito.doAnswer(c -> { projects.deleteById(id); return null; }).when(deletion).deleteProject(id);
+            controller.deleteProject(id, "s");
+        }
+        List<Map<String, Object>> rows = events(admin, Map.of());
+        assertEquals(1, rows.size());
+        Map<String, Object> row = rows.get(0);
+        assertEquals("PROJECT_DELETED", row.get("action"));
+        assertEquals("SUCCESS", row.get("outcome"));
+        assertEquals("律师甲", row.get("actorName"));
+        assertEquals(id.longValue(), ((Number) row.get("projectId")).longValue());
+        assertEquals(String.valueOf(id), row.get("targetId"));
+        assertNotNull(row.get("occurredAt"));
+        assertFalse(row.toString().contains("合成案卷名"), row.toString());
+        assertEquals(List.of(), events(otherAdmin, Map.of()));
+    }
+
     @Test
     void rolledBackActionsLeaveNoTrace() {
         new TransactionTemplate(tx).executeWithoutResult(status -> {

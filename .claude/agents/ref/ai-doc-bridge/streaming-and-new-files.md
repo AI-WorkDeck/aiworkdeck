@@ -23,7 +23,7 @@
 - **规则**：AI 从零写出一整份 docx / pptx / xlsx / pdf / png 时盖一次；AI 改律师已有的文件、OCR 与纯格式转换、没有 AI 段落的导出都不盖。已有标识的文件不改、不加第二份，也不提供去除入口。
 - **判断**（`service/aigc/AigcFileLabels`）：桌面端（`security.local-mode=true`）+ `AigcProvider.nameFor(sites)` 非空 + 当前走平台模型。自带钥匙和本机模型不写：不能写一个没有提供这次生成的公司名。服务器一律不写。拿不准就不写，且任何失败都原样返回文件，绝不影响保存。
 - **写法**（`AigcFileMark`）：Office 三种写 `docProps/custom.xml` 的 `AIGC` 属性，PDF 写 Info `/AIGC`，PNG 写 XMP `TC260:AIGC`；正文字节不碰。内容只有公司名和随机编号，**不许加案卷名、用户、对话号或提问**。
-- **编号对回哪次生成**（`AigcLabelLedger`）：只在本机品牌数据目录 `aigc-labels/labels.jsonl`（0600）。**不许挪进数据库或 `metaJson`**，那些会随同步、备份、分享出去。删对话、删账户时删掉对应的行。
+- **编号对回哪次生成**（`AigcLabelLedger`）：只在本机品牌数据目录 `aigc-labels/labels.jsonl`（0600）。**不许挪进数据库或 `metaJson`**，那些会随同步、备份、分享出去。删对话、删案卷（`ProjectCleanupService`）、删账户时删掉对应的行。
 - **新增一条「AI 写整份文件」的路径就要接上**：新建用 `stamp`；由已有文件派生用 `carry`；整份重写同一个文件用 `rewrite`（编号不变）；先建空文件再写用 `reserve` / `stampReserved`。文件落盘与记账都在这几个方法里，不要自己拼。
 - **转 PDF 会丢标识**：引擎、LibreOffice、Word 都不带过去，所以后端导出由 `ProjectFilePdfService` 抄，编辑器里的导出由 `LibreOfficeEditor.exportPdf` 调 `POST /api/projects/{pid}/files/{fid}/pdf-label` 补（不用补时回 204）。
 - 给律师看的说明在设置「隐私与数据」的「文档属性」下（`DocGeneratorSetting.vue`，词条 `account.aigcLabel*`），由 `GET /api/document/generator/settings` 的 `aigcLabel` 决定显示，没有开关。

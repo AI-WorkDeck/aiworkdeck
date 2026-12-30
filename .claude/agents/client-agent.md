@@ -17,7 +17,7 @@ description: 客户问答助手领域（dev-board#1896）。任务涉及律师�
 | 共享 | `ClientAgentRunner.java` | 一次作答：`PlatformAiUserScope.call(付费人, getPlatformAnswerModel(60s,1500,空回用量))`，记 `recordPlatformUsage`；`ClientAgentService.generate` 外面套 `PlatformAiUserScope.callAskedBy(客户)`，国际站服务器的地区闸要看客户和付费律师两个人（dev-board#2990） |
 | 案件库 | `ClientAgentBudget.java`、`ClientAgentCost.java` | 每位客户每月的 AI 费用上限（dev-board#3010）：提问前按最高可能预留（每次模型调用一行 `client_agent_hold`）、答完按用量结清、没人管的由 `tidy()` 收拾；价格与系数来自 `PlatformModelCatalog` 和付费人的平台密钥 |
 | 案件库 | `ClientAgentService.java` + `controller/ClientAgentController.java` | 发布/暂停/删除、客户提问（异步作答、限流）、请律师处理、待办与回复；仅 server 模式（本机回 404） |
-| 案件库 | `model/entity/ClientAgent*.java`、`repository/ClientAgent*Repository.java` | 表 `client_agent`（每案卷一个，`owner_user_id` = 最近一次发布人 = 付费人）、`client_agent_doc`（知识快照）、`client_agent_message`、`client_agent_escalation`、`client_agent_spend`（案卷 + 客户 + 月，费用与提醒状态）、`client_agent_hold`（逐次调用的预留、单价与计入金额）。删除助手不删后两张，否则删了重发就能清零；删案卷时一起删（`ProjectService.PROJECT_SCOPED_ENTITIES`，与 `legal/PRIVACY.md` 一致） |
+| 案件库 | `model/entity/ClientAgent*.java`、`repository/ClientAgent*Repository.java` | 表 `client_agent`（每案卷一个，`owner_user_id` = 最近一次发布人 = 付费人）、`client_agent_doc`（知识快照）、`client_agent_message`、`client_agent_escalation`、`client_agent_spend`（案卷 + 客户 + 月，费用与提醒状态）、`client_agent_hold`（逐次调用的预留、单价与计入金额）。删除助手不删后两张，否则删了重发就能清零；删案卷时前四张同一事务一起删，后两张留着核对花费（`ProjectDeletionRetention.KEPT`；只有编号、模型、时间和金额，没结清的由 `ClientAgentBudget.tidy` 照常结清，不要往里加问答内容）（`ProjectService.PROJECT_SCOPED_ENTITIES`，`client_agent_doc` 没有案卷列、在循环前单独按助手删；与 `legal/PRIVACY.md` 一致，dev-board#3020） |
 | 桌面 | `ClientAgentBuilderService.java` + `controller/ClientAgentBuilderController.java` | `/api/client-agent-builder/*`：文件夹（当前 vault）、草稿（`SystemSettingService` 键 `clientAgent.draft.<projectId>`）、测试对话（律师自己的账户）、发布与待办经 `CloudSyncService.proxyClientAgent` 转案件库 |
 | 桌面 | `ClientAgentPublishedCopy.java` | 本机记下最近一次发布的笔记路径与内容指纹（不含正文），比对发布后的更新（dev-board#3010） |
 | 桌面 | `ClientAgentMessageCenterSource.java` | 消息中心：每个案件库连接一次 `GET /api/client-agent/escalations/mine`（待处理）和一次 `/notices/mine`（费用提醒，不计入待处理数；旧案件库 404 = 没有提醒；读不到时待办照常显示），target `{kind:'client-agent', projectId}` |
@@ -28,9 +28,11 @@ description: 客户问答助手领域（dev-board#1896）。任务涉及律师�
 ## 契约
 
 - **知识只走「发布快照」**：案件库没有 vault。改了笔记要重新发布；客户只看得到律师明确发布过的内容。`AI Memory/`（团队内部记忆，dev-board#2000）在服务端多层拦截（`ClientAgentDefinition.isInternalMemoryPath`）：搭建页目录列表不返回、草稿/定义解析剔除、桌面快照/比对不读取、案件库发布 `docsFrom` 与运行期 `load` 一并过滤，绝不暴露给客户。
+- **删案卷 = 彻底删，助手跟着没**（dev-board#3020，没有「最近删除」）：凡是往一个案卷里写助手内容的事务，先 `lockCase()`（与删案卷同一把 `project` 行锁），锁不到就什么都不写；漏一处，删除同时答完的问题就会留下没人管的行。服务器网页上的删除确认框用 `serverClientAgent` 问本服务器有没有助手，有就写明一起删。正在回答的那次模型请求收不回来，回答丢弃，不再问备用模型。客户再打开拿到 `reason: CASE_CLOSED`（门户显示 `clientAgent.portal.caseClosed`）。
+  律师只删本机时案件库那份的助手照常开着：两个删除入口都走 `frontend/src/utils/caseLibraryDelete.js`，会写明后果并可先停用；助手状态读不到时用「如果有……」的说法，不当作没有。
 - **「只用本机 AI」的文件夹不能选**（dev-board#3009）：所选文件夹在里面、或含有这样的子文件夹，试答和发布都拒绝（`refuseLocalAiFolders`），不悄悄少发几篇；名单读不出或有待确认的文件夹时一律拒绝。已发布的快照不会收回：里面的受限笔记（整个文件夹、只有子文件夹受限、名单读不出都一样）经 `collect` 计入「不给云端 AI 看」的篇数，搭建页与消息中心都排在最前，搭建页的提醒里直接给「暂停」。
 - **发布后资料有更新的提醒（dev-board#3010）**：发布成功后在本机存 `clientAgent.published.<projectId>`；`GET /api/client-agent-builder/projects/{id}/updates?agentId=&version=` 拿「现在发布会发出的内容」（同一个 `collect`，上限与「不给 AI 看」的判断一致）与它比对，改、增、删、改名各算一处，发布后才设为不给 AI 看或「只用本机 AI」的单独计数并排在最前。只提醒，不自动发布。
-  - **判断不了就说判断不了**：没有本机记录、换了知识库、案件库的 `agentId` + `version` 与本机记录不完全相同（别人又发布过，或删掉后重新发布，版本号又从 1 开始）、任何一边缺 `agentId`（较旧的案件库或本机记录）一律 `known:false`，不能当成「没有更新」。`agentId` 是案件库里助手记录的自增编号，删后重建必变，只给律师侧接口，不进客户侧返回；不要用发布时间认版本，相隔几十毫秒就会认错。请求失败是另一回事：搭建页写「这次没能比对」并保留上次结果，消息中心把该来源记为不可用。
+  - **判断不了就说判断不了**：没有本机记录、换了知识库、换了案件库（本机记录里的 `library` 是发布时的案件库地址，由 `CloudSyncService.libraryAddress` 去掉账号、密钥和参数；每台案件库的编号都从 1 排起，地址不同或旧记录没有这一项就不认）、案件库的 `agentId` + `version` 与本机记录不完全相同（别人又发布过，或删掉后重新发布，版本号又从 1 开始）、任何一边缺 `agentId`（较旧的案件库或本机记录）一律 `known:false`，不能当成「没有更新」。`agentId` 是案件库里助手记录的自增编号，删后重建必变，只给律师侧接口，不进客户侧返回；不要用发布时间认版本，相隔几十毫秒就会认错。案件库还没升级（不回每月上限）时，搭建页只写「案件库还没有升级」，不再叫律师更新发布。请求失败是另一回事：搭建页写「这次没能比对」并保留上次结果，消息中心把该来源记为不可用。
   - **读不出的笔记单独计数（`unreadable`）**，不报成删除，也不算没变；能确定的变化照报，之前提醒过的数字保留到能读出为止，读取恢复后已读的不会变回未读。发布时就读不出的不算。有读不出的结果不缓存。
   - **`snapshot` 与 `collect` 分两层**：`collect` 只读取和筛选，比对只用它；「不许发布 / 测试」的规则一律加在 `snapshot`，否则已发布的内容后来被禁时反而比不出来。
   - **缓存靠 `vault.tree()` 的列表实例失效**（文件事件后换新实例），不看大小和修改时间；保留原时间的替换不触发文件事件，所以另有 10 分钟过期。指纹先统一换行，LF / CRLF 不算变化。
@@ -39,7 +41,7 @@ description: 客户问答助手领域（dev-board#1896）。任务涉及律师�
 - **谁付钱**：发布人（`owner_user_id`）在案件库上的 per-user 平台密钥。发布人已不是该案卷可写成员 / 密钥不可用 / 模型失败 → 问题转律师（`UNAVAILABLE`；付费人余额不足是 `NO_CREDITS`），不报错给客户、不回退机器密钥。每案卷每天最多 300 次作答，超出直接转律师。
 - **每位客户每月上限（dev-board#3010）**：默认 ¥30 / US$5（`client_monthly_limit_cents` 为空 = 默认，已发布的旧助手同样执行），律师在搭建页改，立即生效；0 = 全部转律师、不提醒。剩余额度不够一次最贵的作答时**不问模型**，原因 `BUDGET`。月份按站点时区（国内北京时间，国际 UTC）。
   - **预留三态**：`HELD`（没发给模型）→ `SENT`（发出前先提交，主、备模型各一行）→ `SETTLED`。启动时和每 5 分钟 `tidy()` 收拾超过 10 分钟的：`HELD` 退回，`SENT` 按最高计入并标 `estimated`；全靠带起始状态的条件更新，多台同时跑、迟到的结算都不会重复算。价格在预留时固定，结算不再查目录。
-  - **锁的先后固定**：月账行 → 预留行 → 助手行（改上限、结算、收拾都一样），反过来在 PostgreSQL 上会死锁；清余额提醒单独一个事务。
+  - **锁的先后固定**：（用户行）→ 案卷行 → 月账行 → 预留行 → 助手行（改上限、结算、收拾都一样），反过来在 PostgreSQL 上会死锁；清余额提醒单独一个事务。
   - **提醒按现在的状态算**：`recompute` 每次按已结清的金额重定档位，不再成立就撤掉；仅仅暂计的钱不触发提醒。
   - **估算保守，对外只说「按模型用量保守估算，未完成的请求可能暂计预估费用」**，不要写「只会偏高」：缺价格、缺系数、没有用量、超时或网关错误一律按最高算；只有 `LlmErrorClassifier.isSurelyUncharged` 认定没扣费的才不计。换模型、加备用模型或改作答长度时，`ClientAgentRunner` 的预留要一起改。
   - **客户什么都看不到**：客户接口的原始返回里不能有金额、上限、余额，也不能有 `BUDGET` / `NO_CREDITS`，一律显示 `UNAVAILABLE`（`ClientAgentBudgetTest.theClientSeesNoTraceOfTheLimit` 守着）。

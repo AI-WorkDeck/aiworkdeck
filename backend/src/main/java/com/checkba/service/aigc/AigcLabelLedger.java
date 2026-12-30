@@ -26,7 +26,7 @@ import java.util.function.Predicate;
  * Which generation the number in a marked file belongs to (dev-board#3049). It says which conversation a file came
  * from, so it stays on this computer: one file in the data folder of the brand ({@code aigc-labels/labels.jsonl}),
  * outside the project folders, the database, the version records and the logs, which are what sync, backup, sharing and
- * feedback read. Desktop local mode only. The lines of a deleted conversation or account are removed.
+ * feedback read. Desktop local mode only. The lines of a deleted conversation, case or account are removed.
  */
 @Component
 public class AigcLabelLedger {
@@ -83,32 +83,46 @@ public class AigcLabelLedger {
     }
 
     public void deleteConversation(String conversationId) {
+        try {
+            deleteConversationOrFail(conversationId);
+        } catch (IOException e) {
+            notDeleted(e);
+        }
+    }
+
+    /** Same, for the deletion of a case, which tries again when something is left. */
+    public void deleteConversationOrFail(String conversationId) throws IOException {
         if (conversationId != null) remove(e -> conversationId.equals(e.conversationId()));
     }
 
     public void deleteUser(Long userId) {
-        if (userId != null) remove(e -> userId.equals(e.userId()));
+        if (userId == null) return;
+        try {
+            remove(e -> userId.equals(e.userId()));
+        } catch (IOException e) {
+            notDeleted(e);
+        }
     }
 
-    private synchronized void remove(Predicate<Entry> gone) {
+    private static void notDeleted(IOException e) {
+        log.warn("[AIGC] could not delete label records: {}", e.getClass().getSimpleName());
+    }
+
+    private synchronized void remove(Predicate<Entry> gone) throws IOException {
         if (file == null || !Files.isRegularFile(file)) return;
-        try {
-            List<String> kept = new ArrayList<>();
-            boolean changed = false;
-            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                Entry e = parse(line);
-                if (e != null && gone.test(e)) changed = true;
-                else if (!line.isBlank()) kept.add(line);
-            }
-            if (!changed) return;
-            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.deleteIfExists(tmp);
-            createPrivate(tmp);
-            Files.write(tmp, kept, StandardCharsets.UTF_8);
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException e) {
-            log.warn("[AIGC] could not delete label records: {}", e.getClass().getSimpleName());
+        List<String> kept = new ArrayList<>();
+        boolean changed = false;
+        for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+            Entry e = parse(line);
+            if (e != null && gone.test(e)) changed = true;
+            else if (!line.isBlank()) kept.add(line);
         }
+        if (!changed) return;
+        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+        Files.deleteIfExists(tmp);
+        createPrivate(tmp);
+        Files.write(tmp, kept, StandardCharsets.UTF_8);
+        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
     private static Entry parse(String line) {

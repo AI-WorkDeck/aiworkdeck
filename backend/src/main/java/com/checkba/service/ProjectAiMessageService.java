@@ -120,6 +120,7 @@ public class ProjectAiMessageService {
             return;
         }
         try {
+            if (projects != null && !repository.existsById(messageId)) return; // 案卷删掉时消息已经一起删了
             List<com.checkba.model.entity.ProjectAiMessageAttachment> rows = new java.util.ArrayList<>();
             LocalDateTime now = LocalDateTime.now();
             for (AttachmentRecord r : records) {
@@ -171,6 +172,7 @@ public class ProjectAiMessageService {
         } catch (NumberFormatException e) {
             return;
         }
+        if (projectGone(projectId)) return;
         LocalDateTime now = LocalDateTime.now();
 
         ProjectAiMessage userMsg = new ProjectAiMessage();

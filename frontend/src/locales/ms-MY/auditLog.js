@@ -62,6 +62,7 @@ export default {
     "DEVICE_TOKEN_REVOKED": "Token peranti dibatalkan",
     "PROJECT_SHARED": "Projek ditambah ke Pustaka Kes",
     "PROJECT_CHECKOUT": "Fail kes dimuat turun ke peranti buat kali pertama",
+    "PROJECT_DELETED": "Projek dipadamkan",
     "PROJECT_MEMBER_ADDED": "Ahli projek ditambah",
     "PROJECT_MEMBER_REMOVED": "Ahli projek dibuang",
     "PROJECT_MEMBER_ROLE_CHANGED": "Peranan ahli projek diubah",

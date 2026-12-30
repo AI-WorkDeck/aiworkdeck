@@ -30,7 +30,7 @@ public class DocumentGeneratorController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.aigc.AigcFileLabels aigcLabels;
 
-    void setAigcLabelsForTest(com.checkba.service.aigc.AigcFileLabels labels) { this.aigcLabels = labels; }
+    public void setAigcLabelsForTest(com.checkba.service.aigc.AigcFileLabels labels) { this.aigcLabels = labels; }
 
     @GetMapping("/settings")
     public Map<String, Object> getSettings() {

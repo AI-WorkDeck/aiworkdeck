@@ -120,6 +120,9 @@ A key under `sites.<id>.hosts` that is absent means the service is not offered o
 nothing is derived from another address. Without `registry` there is no marketplace.
 `firmPortals` lists the firm portals that may receive the phone's session, as host plus path
 (`portal.example.com/all`, no `https://`, no wildcard); when it is absent the phone sends its session to no portal.
+`fileDownloads` lists hosts of your own (host names only) from which the desktop app may fetch file bytes directly, through
+an address that `cloudBackend` signs for 90 seconds; when it is absent every file comes through `cloudBackend`. Name such a
+host in the privacy texts of the site before you add it. For the default brand `tools/tests/download-hosts.test.mjs` checks this.
 
 ### Pictures
 

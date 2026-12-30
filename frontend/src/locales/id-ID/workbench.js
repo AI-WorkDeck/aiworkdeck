@@ -120,6 +120,8 @@ export default {
     "error_proxyPassword": "Tidak dapat terhubung: proxy jaringan perusahaan meminta kata sandi, dan ini belum didukung. Minta tim TI mengizinkan {host} tanpa kata sandi, atau gunakan jaringan lain.",
     "error_inspected": "Tidak dapat terhubung: jaringan perusahaan memeriksa koneksi terenkripsi. Minta tim TI mengecualikan {host}, atau gunakan jaringan lain.",
     "error_download": "Unduhan gagal. File asli tetap ada di penyimpanan awan. Akan dicoba ulang.",
+    "error_incomplete": "File yang diterima tidak lengkap dan tidak disimpan. File asli tetap ada di penyimpanan awan. File akan diambil lagi beberapa saat kemudian; pilih “Periksa sekarang” untuk langsung mencoba.",
+    "error_gone": "File tidak pernah diterima dengan lengkap dan tidak lagi tersedia di awan. Tidak ada yang disimpan di sini. Periksa file asli di perangkat pengirim lalu kirim lagi.",
     "error_save": "Tidak dapat menyimpan. Periksa ruang disk lokal dan direktori proyek, lalu coba lagi.",
     "needsAttention": "Perlu perhatian",
     "needsActionHint": "Beberapa file tidak diterima. Lihat alasannya di bawah.",
