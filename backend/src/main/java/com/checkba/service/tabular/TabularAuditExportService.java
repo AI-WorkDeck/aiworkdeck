@@ -22,6 +22,8 @@ public class TabularAuditExportService {
     private final TabularAuditEventRepository events;
     private final PluginProjectGate gate;
     private final ObjectMapper json;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
     public TabularAuditExportService(TabularAuditEventRepository events, PluginProjectGate gate, ObjectMapper json) {
         this.events = events; this.gate = gate; this.json = json;
     }
@@ -36,7 +38,7 @@ public class TabularAuditExportService {
         boolean more = rows.size() > limit;
         var visible = more ? rows.subList(0, limit) : rows;
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("events", visible.stream().map(TabularCollabService::auditView).toList());
+        result.put("events", visible.stream().map(e -> TabularCollabService.auditView(e, accountNames)).toList());
         result.put("next", more ? visible.get(visible.size() - 1).getId() : null);
         return result;
     }

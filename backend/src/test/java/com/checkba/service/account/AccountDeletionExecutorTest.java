@@ -80,6 +80,7 @@ public class AccountDeletionExecutorTest {
     @Autowired MobileTransferRequestRepository transferRows;
     @Autowired EntityManager em;
     @Autowired JdbcTemplate jdbc;
+    @Autowired com.checkba.controller.UserController avatars;
     @Autowired com.checkba.service.SystemSettingService settings;
     @Autowired com.checkba.version.memory.MemoryRepoService memoryRepos;
     @Autowired @org.springframework.beans.factory.annotation.Qualifier("memoryEmbeddingStore")
@@ -266,6 +267,37 @@ public class AccountDeletionExecutorTest {
         assertTrue(only(q).getCheckpointJson().contains("plugin-data/dpia-workbench/u" + q.id + "/p" + older));
     }
 
+    /** The meeting plugin names its folders another way: users/7/projects/12, state.json in it. */
+    @Test
+    void theMeetingListGoesWithTheProjectAndNoNoteOfTheMeetingsStays() throws IOException {
+        Path users = com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data/tencent-meeting/users");
+        assertTrue(users.toString().contains("test-home"), users.toString());
+        org.springframework.util.FileSystemUtils.deleteRecursively(users);
+        Person p = person(), q = person();
+        Long mine = project(p.id, "CASE"), older = project(q.id, "CASE");
+        Path own = write(users.resolve(p.id + "/projects/" + mine + "/state.json"));
+        Path somebodyElses = write(users.resolve("9" + p.id + "/projects/" + mine + "/state.json"));
+        Path before = write(users.resolve(q.id + "/projects/" + older + "/state.json"));
+        Files.setLastModifiedTime(before, java.nio.file.attribute.FileTime.from(Instant.now().minus(java.time.Duration.ofDays(400))));
+        for (Long user : List.of(p.id, 900_000_000L + p.id))
+            save(new com.checkba.model.entity.TencentMeetingDeletion(), Map.of("userId", user, "recordFileId", "rec-" + p.id, "deletedAt", java.time.LocalDateTime.now()));
+
+        deletion.deleteAccount(p.id, List.of(mine));
+        deletion.deleteAccount(q.id, List.of(older));
+        later();
+        cleanedUp(mine);
+        cleanedUp(older);
+        later();
+
+        assertFalse(projects.existsById(mine) || projects.existsById(older));
+        assertFalse(Files.exists(own.getParent()));
+        assertTrue(Files.exists(somebodyElses));
+        assertTrue(Files.exists(before));
+        assertTrue(only(q).getCheckpointJson().contains("plugin-data/tencent-meeting/users/" + q.id + "/projects/" + older));
+        assertEquals(List.of(900_000_000L + p.id), em.createQuery("select d.userId from TencentMeetingDeletion d where d.recordFileId = :id", Long.class)
+                .setParameter("id", "rec-" + p.id).getResultList(), "only the closed person's notes go");
+    }
+
     @Test
     void contentThatCouldNotBeMovedAsideStopsTheDeletion() throws IOException {
         Person p = person();
@@ -346,6 +378,59 @@ public class AccountDeletionExecutorTest {
         jdbc.update("delete from mobile_file_backup where user_id = ?", p.id);
         later();
         assertEquals("ONLINE_DONE", only(p).getStatus());
+    }
+
+    /** A backup the phone deleted waits thirty days; one that turns up after the closure does not get them (PR review). */
+    @Test
+    void aBackupInItsThirtyDaysThatArrivesLateGoesAtOnce() {
+        Person p = person();
+        deletion.deleteAccount(p.id, List.of());
+        MobileFileBackup late = blank(MobileFileBackup.class);
+        late.hold(LocalDateTime.now().plusDays(30));
+        save(late, Map.of("userId", p.id));
+        assertTrue(late.isHeld());
+        later();
+        MobileFileBackup now = em.find(MobileFileBackup.class, id(late));
+        assertTrue(now.isPendingDeletion());
+        assertFalse(now.getPurgeAfter().isAfter(LocalDateTime.now()), "due now, not in thirty days");
+        assertEquals("RUNNING", only(p).getStatus());
+        jdbc.update("delete from mobile_file_backup where user_id = ?", p.id);
+        later();
+        assertEquals("ONLINE_DONE", only(p).getStatus());
+    }
+
+    @Test
+    void everyPictureOfThePersonGoesAndCanNoLongerBeFetched() throws IOException {
+        Person p = person(), other = person();
+        String first = p.id + ".png", second = p.id + "_1700000000000.webp";
+        String near = p.id + "1.png", theirs = other.id + "_1700000000000.jpg", odd = p.id + "_notes.txt";
+        for (String name : List.of(first, second, near, theirs, odd)) write(root.resolve("avatars/" + name));
+        for (String name : List.of(first, second, theirs)) assertEquals(200, avatars.getAvatar(name).getStatusCode().value());
+
+        deletion.deleteAccount(p.id, List.of());
+        // Whoever knows the address gets nothing from the moment the account is closed, before any file is removed.
+        for (String name : List.of(first, second)) assertEquals(404, avatars.getAvatar(name).getStatusCode().value());
+        assertTrue(Files.exists(root.resolve("avatars/" + first)));
+        later();
+        assertFalse(Files.exists(root.resolve("avatars/" + first)) || Files.exists(root.resolve("avatars/" + second)));
+        for (String name : List.of(near, theirs, odd)) assertTrue(Files.exists(root.resolve("avatars/" + name)), name);
+        assertEquals(200, avatars.getAvatar(theirs).getStatusCode().value());
+        assertEquals(404, avatars.getAvatar("99999999999999999999999.png").getStatusCode().value());
+        assertEquals("ONLINE_DONE", only(p).getStatus());
+    }
+
+    /** Account numbers start over when a database is replaced; an older picture under this number is somebody else's. */
+    @Test
+    void aPictureFromBeforeTheAccountExistedIsLeftAndNoted() throws IOException {
+        Person p = person();
+        Path older = write(root.resolve("avatars/" + p.id + ".jpg")), mine = write(root.resolve("avatars/" + p.id + "_1700000000000.jpg"));
+        Files.setLastModifiedTime(older, java.nio.file.attribute.FileTime.from(Instant.now().minus(Duration.ofDays(30))));
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        assertTrue(Files.exists(older));
+        assertFalse(Files.exists(mine));
+        assertTrue(only(p).getCheckpointJson().contains("avatars/" + p.id + ".jpg"));
+        assertEquals(404, avatars.getAvatar(p.id + ".jpg").getStatusCode().value());
     }
 
     @Test
@@ -889,7 +974,7 @@ public class AccountDeletionExecutorTest {
         member(shared, colleague.id, "PARTICIPANT");
         MeetingRecording mine = save(blank(MeetingRecording.class), Map.of("projectId", own, "createdBy", p.id));
         save(blank(MeetingRecording.class), Map.of("projectId", shared, "createdBy", p.id));
-        doThrow(new IllegalStateException("synthetic")).doNothing().when(meetingUploads).delete(any(), anyString());
+        doThrow(new IllegalStateException("synthetic")).doNothing().when(meetingUploads).deleteAndCheck(any(), anyString());
         deletion.deleteAccount(p.id, List.of(own));
         later();
         cleanedUp(own);
@@ -898,9 +983,9 @@ public class AccountDeletionExecutorTest {
         assertEquals("BLOCKED", only(p).getStatus());
         later();
         assertEquals("ONLINE_DONE", only(p).getStatus());
-        verify(meetingUploads, atLeastOnce()).delete(any(), eq("awd-meetings/" + own + "/" + mine.getId() + ".mp3"));
-        verify(meetingUploads, atLeastOnce()).delete(any(), eq("awd-meetings/" + own + "/" + mine.getId() + ".webm"));
-        verify(meetingUploads, never()).delete(any(), startsWith("awd-meetings/" + shared + "/"));
+        verify(meetingUploads, atLeastOnce()).deleteAndCheck(any(), eq("awd-meetings/" + own + "/" + mine.getId() + ".mp3"));
+        verify(meetingUploads, atLeastOnce()).deleteAndCheck(any(), eq("awd-meetings/" + own + "/" + mine.getId() + ".webm"));
+        verify(meetingUploads, never()).deleteAndCheck(any(), startsWith("awd-meetings/" + shared + "/"));
     }
 
     @Test
@@ -961,13 +1046,20 @@ public class AccountDeletionExecutorTest {
         MemoryEntry entry = save(blank(MemoryEntry.class), values);
         dev.langchain4j.data.segment.TextSegment text = dev.langchain4j.data.segment.TextSegment.from("synthetic");
         text.metadata().put("memoryId", entry.getId().toString()).put("scope", scope);
-        vectors.add(dev.langchain4j.data.embedding.Embedding.from(new float[]{1, 0, 0}), text);
+        vectors.add(dev.langchain4j.data.embedding.Embedding.from(direction()), text);
         return entry;
+    }
+
+    /** As long as the vectors the product stores, which PostgreSQL checks. */
+    private static float[] direction() {
+        float[] v = new float[1536];
+        v[0] = 1;
+        return v;
     }
 
     private boolean indexed(MemoryEntry entry) {
         return vectors.search(dev.langchain4j.store.embedding.EmbeddingSearchRequest.builder().maxResults(1)
-                .queryEmbedding(dev.langchain4j.data.embedding.Embedding.from(new float[]{1, 0, 0}))
+                .queryEmbedding(dev.langchain4j.data.embedding.Embedding.from(direction()))
                 .filter(dev.langchain4j.store.embedding.filter.MetadataFilterBuilder.metadataKey("memoryId").isEqualTo(entry.getId().toString()))
                 .build()).matches().size() == 1;
     }

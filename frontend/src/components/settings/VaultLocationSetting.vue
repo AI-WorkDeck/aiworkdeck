@@ -6,10 +6,12 @@
 -->
 <template>
   <SettingsSection v-if="visible" :title="$t('vault.settingsTitle')" :description="$t('vault.settingsDescription')">
-    <SettingsRow :label="$t('vault.settingsCurrent')">
-      <text class="vault-setting-path">{{ info ? info.path : '…' }}</text>
-    </SettingsRow>
-    <text v-if="info && !info.custom" class="vault-setting-note">{{ $t('vault.settingsDefaultNote') }}</text>
+    <view v-if="info && info.path" class="vault-setting-loc">
+      <text class="vault-setting-label">{{ $t('vault.settingsCurrent') }}</text>
+      <text class="vault-setting-path">{{ info.path }}</text>
+      <text v-if="!info.custom" class="vault-setting-note">{{ $t('vault.settingsDefaultNote') }}</text>
+    </view>
+    <VaultLearnMore />
     <!-- 首次引导（dev-board#2007）：先问有没有知识库。有 → 选文件夹原样使用；没有 → 打开知识库标签里的 AI 整理引导 -->
     <text class="vault-setting-ask">{{ $t('vault.obAskTitle') }}</text>
     <view class="vault-setting-actions">
@@ -24,13 +26,13 @@
 import { getVaultInfo, setVaultLocation } from '@/services/api.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
-import SettingsRow from '@/components/settings/SettingsRow.vue'
+import VaultLearnMore from '@/components/vault/VaultLearnMore.vue'
 import { vaultErrorText } from '@/components/vault/vaultTree.js'
 import { showDialog } from '@/utils/dialog.js'
 
 export default {
   name: 'VaultLocationSetting',
-  components: { SettingsSection, SettingsRow },
+  components: { SettingsSection, VaultLearnMore },
   // 工作台里的设置标签才有注入（整页设置没有工作台，也就没有打开的笔记）
   inject: { flushVaultEditor: { default: null }, openVaultOnboarding: { default: null } },
   data() {
@@ -87,8 +89,10 @@ export default {
 </script>
 
 <style scoped>
-.vault-setting-path { font-size: 12px; color: var(--awd-text-2); word-break: break-all; direction: ltr; unicode-bidi: isolate; }
-.vault-setting-note { display: block; font-size: 12px; color: var(--awd-text-3); margin-top: 4px; }
+.vault-setting-loc { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+.vault-setting-label { display: block; font-size: 12px; color: var(--awd-text-2); }
+.vault-setting-path { display: block; font-size: 12px; color: var(--awd-text); overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; }
+.vault-setting-note { display: block; font-size: 12px; color: var(--awd-text-3); margin-top: 2px; }
 .vault-setting-actions { display: flex; gap: 8px; margin-top: 8px; }
 .vault-setting-ask { display: block; font-size: var(--awd-panel-fs); color: var(--awd-text); margin-top: 10px; }
 .vault-setting-btn { display: inline-block; margin: 0; height: 28px; line-height: 26px; font-size: var(--awd-panel-fs); padding: 0 12px; border-radius: var(--awd-radius-md); border: 1px solid var(--awd-border); background: var(--awd-surface); color: var(--awd-text); }

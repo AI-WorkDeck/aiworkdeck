@@ -4,14 +4,18 @@ package com.checkba.service.account;
 
 import com.checkba.controller.FeedbackController;
 import com.checkba.controller.ProjectMemberController;
+import com.checkba.controller.ProjectVariableController;
 import com.checkba.model.entity.*;
 import com.checkba.model.entity.lawfirm.LawFirmCloudMatter;
 import com.checkba.model.entity.lawfirm.LawFirmCloudTimeEntry;
+import com.checkba.model.entity.pitch.PitchEntryUse;
+import com.checkba.model.entity.pitch.PitchSharedEntry;
 import com.checkba.repository.*;
 import com.checkba.service.*;
 import com.checkba.service.audit.FirmAuditLog;
 import com.checkba.service.clientagent.ClientAgentService;
 import com.checkba.service.collab.AccountDirectoryClient;
+import com.checkba.service.evidence.Ulid;
 import com.checkba.service.im.ImService;
 import com.checkba.service.lawfirm.LawFirmAuthority;
 import com.checkba.service.lawfirm.LawFirmCloudBillingService;
@@ -36,6 +40,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -75,6 +80,14 @@ public class ClosedAccountNamesTest {
     @Autowired LawFirmCloudBillingService hours;
     @Autowired LawFirmWorkflowService workflows;
     @Autowired ProjectRepoService repos;
+    @Autowired ProjectVariableController variables;
+    @Autowired PluginDocRepository pluginDocRows;
+    @Autowired com.checkba.service.pitch.PitchCloudFeature pitch;
+    @Autowired com.checkba.repository.pitch.PitchSharedEntryRepository pitchEntries;
+    @Autowired com.checkba.repository.pitch.PitchEntryUseRepository pitchUses;
+    @Autowired TabularAuditEventRepository audits;
+    @Autowired com.checkba.service.tabular.TabularAuditExportService auditExports;
+    @Autowired ClientAgentEscalationRepository escalations;
     @Autowired JdbcTemplate jdbc;
     @MockBean AccountTransport transport;
     @MockBean AccountDirectoryClient directory;
@@ -152,6 +165,164 @@ public class ClosedAccountNamesTest {
         assertEquals(GONE, call(clientAgents, "displayName", gone));
         assertEquals(GONE, ((Map<?, ?>) call(collabEvents, "person", gone, new HashMap<Long, User>())).get("displayName"));
         assertEquals("Colleague", ((Map<?, ?>) call(collabEvents, "person", colleague, new HashMap<Long, User>())).get("displayName"));
+    }
+
+    /** Shared pages that show a name written down when it happened (PR review). */
+    @Test
+    void namesRecordedOnSharedPages() {
+        Long gone = user("张三敏感真实姓名"), here = user("李四");
+        String goneName = "张三敏感真实姓名";
+        remove(gone);
+        Map<Long, String> expected = new LinkedHashMap<>();
+        expected.put(gone, GONE);
+        expected.put(here, "李四");
+        expected.forEach((who, name) -> {
+            String recorded = who.equals(gone) ? goneName : "李四";
+
+            TabularCellComment comment = new TabularCellComment();
+            comment.setAuthorUserId(who);
+            comment.setAuthorName(recorded);
+            comment.setResolved(true);
+            comment.setResolvedBy(who);
+            comment.setResolvedByName(recorded);
+            comment.setCreatedAt(LocalDateTime.now());
+            comment.setUpdatedAt(LocalDateTime.now());
+            Map<?, ?> shown = call(tables, "commentView", comment);
+            assertEquals(name, shown.get("authorName"));
+            assertEquals(name, shown.get("resolvedByName"));
+
+            TabularTemplate template = new TabularTemplate();
+            template.setId("t");
+            template.setProjectId(1L);
+            template.setName("synthetic");
+            template.setColumnsJson("[]");
+            template.setCreatedBy(who);
+            template.setCreatedByName(recorded);
+            template.setUpdatedBy(who);
+            template.setUpdatedByName(recorded);
+            template.setCreatedAt(LocalDateTime.now());
+            template.setUpdatedAt(LocalDateTime.now());
+            assertNames(name, recorded, call(templates, "toView", template, 1L, here));
+
+            ProjectVariable variable = new ProjectVariable();
+            variable.setProjectId(1L);
+            variable.setName("synthetic");
+            variable.setCreatorId(who);
+            variable.setCreatorName(recorded);
+            assertEquals(name, call(variables, "view", variable) instanceof ProjectVariableController.VariableView v ? v.creatorName() : null);
+
+            ClientAgentEscalation asked = new ClientAgentEscalation();
+            asked.setAgentId(1L);
+            asked.setProjectId(1L);
+            asked.setClientUserId(who);
+            asked.setClientName(recorded);
+            asked.setQuestionMessageId(1L);
+            asked.setQuestion("synthetic");
+            asked.setReason("ASKED_FOR_LAWYER");
+            asked.setStatus("DONE");
+            asked.setHandledBy(who);
+            asked.setCreatedAt(Instant.now());
+            asked.setHandledAt(Instant.now());
+            assertEquals(name, ((Map<?, ?>) call(clientAgents, "escalationView", asked)).get("clientName"));
+            ClientAgentMessage answer = new ClientAgentMessage();
+            answer.setRole("LAWYER");
+            answer.setText("synthetic");
+            answer.setStatus("done");
+            answer.setAuthorName(recorded);
+            answer.setEscalationId(escalations.saveAndFlush(asked).getId());
+            answer.setCreatedAt(Instant.now());
+            assertEquals(name, ((Map<?, ?>) call(clientAgents, "messageView", answer)).get("authorName"));
+        });
+    }
+
+    /** The table's history is also exported as a file. */
+    @Test
+    void namesInATablesHistoryAndItsExport() {
+        Long gone = user("张三敏感真实姓名"), here = user("李四"), owner = user("Owner");
+        Long project = project(owner, here);
+        remove(gone);
+        for (Long who : List.of(gone, here)) {
+            TabularAuditEvent e = new TabularAuditEvent();
+            e.setId(Ulid.next());
+            e.setPluginId("synthetic");
+            e.setProjectId(project);
+            e.setTableRef("names");
+            e.setEventType("ASSIGNEE_CHANGED");
+            e.setActorType("USER");
+            e.setActorUserId(who);
+            e.setActorName(who.equals(gone) ? "张三敏感真实姓名" : "李四");
+            e.setOldValue("张三敏感真实姓名");
+            e.setNewValue("李四");
+            e.setDetailJson("{\"oldAssigneeUserId\":\"" + gone + "\",\"newAssigneeUserId\":\"" + here + "\"}");
+            e.setCreatedAt(LocalDateTime.now());
+            audits.saveAndFlush(e);
+        }
+        PluginDoc table = new PluginDoc();
+        table.setId("names");
+        table.setPluginId("synthetic");
+        table.setProjectId(project);
+        table.setKind("review");
+        table.setName("synthetic");
+        table.setCreatedAt(LocalDateTime.now());
+        table.setUpdatedAt(LocalDateTime.now());
+        pluginDocRows.saveAndFlush(table);
+        // The plugin itself is not installed here; what it may read is tested elsewhere.
+        ReflectionTestUtils.setField(AopTestUtils.<Object>getTargetObject(auditExports), "gate", org.mockito.Mockito.mock(com.checkba.service.plugin.PluginProjectGate.class));
+        for (List<Map<String, Object>> events : List.of(
+                rows(tables.listAudit("synthetic", project, "names", null, null, 10), "events"),
+                rows(auditExports.page("synthetic", project, here, "names", null, null, 10, null), "events"))) {
+            assertEquals(Set.of(GONE, "李四"), new HashSet<>(events.stream().map(e -> e.get("actorName")).toList()));
+            for (Map<String, Object> e : events) {
+                assertEquals(GONE, e.get("oldValue"));
+                assertEquals("李四", e.get("newValue"));
+            }
+        }
+    }
+
+    @Test
+    void namesOnSharedPitchExperience() {
+        Long gone = user("张三敏感真实姓名"), here = user("李四");
+        remove(gone);
+        LawFirmAuthority.Member me = org.mockito.Mockito.mock(LawFirmAuthority.Member.class);
+        when(me.firmId()).thenReturn("synthetic-firm");
+        when(me.userId()).thenReturn(here);
+        PitchSharedEntry entry = new PitchSharedEntry();
+        entry.setId(UUID.randomUUID().toString());
+        entry.setFirmId("synthetic-firm");
+        entry.setOwnerUserId(here);
+        entry.setOwnerName("李四");
+        entry.setLocalId("l1");
+        entry.setKind("lawyer");
+        entry.setScope("firm");
+        entry.setPayloadJson("{}");
+        entry.setCreatedAt(Instant.now());
+        entry.setUpdatedAt(Instant.now());
+        pitchEntries.saveAndFlush(entry);
+        // The deletion clears the recorded name; the page still has to say who it was: somebody whose account is gone.
+        for (String recorded : Arrays.asList("张三敏感真实姓名", null)) used(entry, gone, recorded);
+        used(entry, here, "李四");
+        List<Map<String, Object>> uses = rows(pitch.execute(me, "pitch.usage", Map.of("id", entry.getId())), "uses");
+        assertEquals(List.of("已注销用户", "已注销用户", "李四"), uses.stream().map(u -> String.valueOf(u.get("by"))).sorted().toList());
+        assertEquals("李四", ((Map<?, ?>) call(pitch, "view", entry)).get("owner"));
+        entry.setOwnerUserId(gone);
+        entry.setOwnerName("张三敏感真实姓名");
+        assertEquals(GONE, ((Map<?, ?>) call(pitch, "view", entry)).get("owner"));
+    }
+
+    private void used(PitchSharedEntry entry, Long who, String recorded) {
+        PitchEntryUse u = new PitchEntryUse();
+        u.setFirmId(entry.getFirmId());
+        u.setEntryId(entry.getId());
+        u.setUsedByUserId(who);
+        u.setUsedByName(recorded);
+        u.setUsedAt(Instant.now());
+        pitchUses.saveAndFlush(u);
+    }
+
+    private static void assertNames(String expected, String recorded, Object view) {
+        String text = String.valueOf(view);
+        assertTrue(text.contains(expected), text);
+        if (!expected.equals(recorded)) assertFalse(text.contains(recorded), text);
     }
 
     // ------------------------------------------------------------------ versions

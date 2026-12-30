@@ -561,7 +561,7 @@ export default {
       ])
       const r = await showDialog({
         title: this.$t('version.removeFromLibrary'),
-        content: this.$t('version.removeFromLibraryConfirm') + (assistant.state === 'none' ? '' : '\n' + this.$t(assistant.state === 'unknown' ? 'projects.deleteAssistantMaybe' : 'projects.deleteAssistantAlso')) + (assessments ? '\n' + this.$t(assessments) : ''),
+        content: this.$t('version.removeFromLibraryConfirm') + '\n' + this.$t('projects.deleteChatsAlso') + (assistant.state === 'none' ? '' : '\n' + this.$t(assistant.state === 'unknown' ? 'projects.deleteAssistantMaybe' : 'projects.deleteAssistantAlso')) + (assessments ? '\n' + this.$t(assessments) : ''),
         confirmText: this.$t('version.removeFromLibrary'),
         danger: true,
       })

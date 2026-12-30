@@ -158,6 +158,14 @@ async function runAppCommand(verb, arg) {
       }
       uni.navigateTo({ url: '/pages/admin/admin?nav=account' })
       return
+    case 'openStorage':
+      // 「存储空间」分区（dev-board#3061）：工作台里开设置标签并定位，其余页面走薄壳页的 ?nav=storage
+      if (state.page === 'workbench') {
+        uni.$emit(COMMAND_EVENT, { verb: 'openSettings', arg: 'storage' })
+        return
+      }
+      uni.navigateTo({ url: '/pages/admin/admin?nav=storage' })
+      return
     case 'logout': {
       // 自带确认框；退出后停在当前页面、广播 awd:account-changed（见 utils/signOut.js）
       const { signOut } = await import('@/utils/signOut.js')

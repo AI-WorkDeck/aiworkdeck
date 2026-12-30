@@ -416,6 +416,7 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
     public Map<String, Object> resolveComment(String pluginId, Long projectId, String tableRef,
                                               String commentId, Long actorUserId, boolean resolved) {
         docService.require(pluginId, projectId, tableRef);
+        memberService.requireActiveOwner(projectId);
         if (commentId == null || commentId.isBlank()) {
             throw PluginBridgeException.invalid(LangText.of("缺少评论 ID", "Missing commentId"));
         }
@@ -473,7 +474,7 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
                 oldValue, newValue,
                 jsonOrNull(detail), now);
         auditEvents.save(ev);
-        return Map.of("event", auditView(ev));
+        return Map.of("event", auditView(ev, accountNames));
     }
 
     /** Internal helper used by TabularShareService to append share lifecycle events. */
@@ -501,7 +502,7 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
             rows = auditEvents.findTableTimeline(pluginId, projectId, tableRef, PageRequest.of(0, limit));
         }
         List<Map<String, Object>> out = new ArrayList<>(rows.size());
-        for (TabularAuditEvent e : rows) out.add(auditView(e));
+        for (TabularAuditEvent e : rows) out.add(auditView(e, accountNames));
         return Map.of("events", out);
     }
 
@@ -624,24 +625,24 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
         return m;
     }
 
-    private static Map<String, Object> commentView(TabularCellComment c) {
+    private Map<String, Object> commentView(TabularCellComment c) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", c.getId());
         m.put("fileId", String.valueOf(c.getFileId()));
         m.put("columnId", c.getColumnId());
         m.put("parentId", c.getParentId());
         m.put("authorUserId", c.getAuthorUserId());
-        m.put("authorName", LocalIdentityService.displayNameOf(c.getAuthorName()));
+        m.put("authorName", com.checkba.service.account.AccountNames.shown(accountNames, c.getAuthorUserId(), LocalIdentityService.displayNameOf(c.getAuthorName())));
         m.put("body", c.getBody());
         m.put("resolved", c.isResolved());
         m.put("resolvedBy", c.getResolvedBy());
-        m.put("resolvedByName", LocalIdentityService.displayNameOf(c.getResolvedByName()));
+        m.put("resolvedByName", com.checkba.service.account.AccountNames.shown(accountNames, c.getResolvedBy(), LocalIdentityService.displayNameOf(c.getResolvedByName())));
         m.put("resolvedAt", iso(c.getResolvedAt()));
         m.put("createdAt", iso(c.getCreatedAt()));
         return m;
     }
 
-    static Map<String, Object> auditView(TabularAuditEvent e) {
+    static Map<String, Object> auditView(TabularAuditEvent e, com.checkba.service.account.AccountNames accountNames) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", e.getId());
         m.put("projectId", e.getProjectId());
@@ -655,20 +656,28 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
         m.put("eventType", e.getEventType());
         m.put("actorType", e.getActorType());
         m.put("actorUserId", e.getActorUserId());
-        m.put("actorName", LocalIdentityService.displayNameOf(e.getActorName()));
+        m.put("actorName", com.checkba.service.account.AccountNames.shown(accountNames, e.getActorUserId(), LocalIdentityService.displayNameOf(e.getActorName())));
         m.put("modelName", e.getModelName());
         boolean names = TabularAuditEvent.ASSIGNEE_CHANGED.equals(e.getEventType());
-        m.put("oldValue", names ? LocalIdentityService.displayNameOf(e.getOldValue()) : e.getOldValue());
-        m.put("newValue", names ? LocalIdentityService.displayNameOf(e.getNewValue()) : e.getNewValue());
+        JsonNode detail = null;
         if (e.getDetailJson() != null) {
             try {
-                m.put("detail", JSON.readValue(e.getDetailJson(), Object.class));
+                detail = JSON.readTree(e.getDetailJson());
+                m.put("detail", JSON.convertValue(detail, Object.class));
             } catch (Exception ignored) {
                 // omit unparseable detail
             }
         }
+        m.put("oldValue", names ? assigneeName(accountNames, detail, "oldAssigneeUserId", e.getOldValue()) : e.getOldValue());
+        m.put("newValue", names ? assigneeName(accountNames, detail, "newAssigneeUserId", e.getNewValue()) : e.getNewValue());
         m.put("createdAt", iso(e.getCreatedAt()));
         return m;
+    }
+
+    /** Who a table row was given to; the number is in the detail, as text, empty for nobody. */
+    private static String assigneeName(com.checkba.service.account.AccountNames accountNames, JsonNode detail, String field, String recorded) {
+        String id = detail == null ? "" : detail.path(field).asText("");
+        return com.checkba.service.account.AccountNames.shown(accountNames, id.matches("\\d{1,18}") ? Long.valueOf(id) : null, LocalIdentityService.displayNameOf(recorded));
     }
 
     private static TabularAuditEvent newAudit(String pluginId, Long projectId, String tableRef,

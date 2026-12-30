@@ -18,6 +18,7 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 | 后端 | `service/vault/VaultDocumentConverter.java` | 「存入知识库」的文档→Markdown：docx 用 POI（标题/列表/表格/粗斜体），PDF 走 `PdfEditService.extractMarkdown`，其余走既有纯文本抽取 |
 | 后端 | `controller/VaultController.java` | `/api/vault/*`，仅 `security.local-mode`；错误回 `{code:-1,error:<机器码>}` |
 | 前端 | `components/vault/VaultWorkspace.vue` | 标签内容：树 + `PlainTextEditor`（`vault` 适配器）+ 反向链接栏 |
+| 前端 | `utils/vaultMetadata.js` / `components/vault/VaultLearnMore.vue` | 属性原文折叠为「标签和来源」（只改显示，保留 BOM/换行字节）；格式与本机路径收进「了解更多」（dev-board#2005） |
 | 前端 | `utils/vaultLinks.js` | `[[` 补全、链接样式、Cmd/Ctrl+点击、markdown-it 的 wiki 链接/图片嵌入插件 |
 | 前端 | `pages/project-overview/vaultTab.js` | 单例标签 `tabType:'vault'`、id `'vault'`；rail 键 `vault` 是启动器（`panelSwitching` 直接 `openVaultTab()`） |
 | 前端 | `components/vault/VaultSaveDialog.vue` | 存入知识库（AI 回答 `message-action: save-vault`；文件树右键 `save-to-vault`） |
@@ -28,6 +29,7 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 - **位置**：`SystemSettingService` 键 `vault.path.<scope>`（空=默认）；`vault.scope` 缓存 `<scopeKey>\n<团队名>`。scope 为 `team:<id>` 或 `personal`，只在 `GET /api/vault/info?refresh=true` 经既有 `AccountService.fetchTeam()` 刷新，失败沿用缓存。默认 `${user.home}/AI WorkDeck Vault/<团队名|Personal>`——桌面端给后端 `-Duser.home=<AWD_HOME>`，隔离自动成立。
 - **版本号** = 文件字节的 SHA-256（不用 mtime：exFAT/SMB 只有 2 秒精度）。已存在的文件必须带 `expectedRevision` 才能写（不带 = 409，禁止盲写）；大小写不同的同名文件视为同一个（`caseVariant`）。冲突回 409 `conflict`（`revision`，文件已删时 `exists:false`），前端给「载入磁盘版本 / 保留我的修改」。
 - **前端适配器**：每篇笔记一个 `vaultNoteAdapter`，路径与版本在创建时绑定；`PlainTextEditor` 在 mounted 里把 `vault` prop 存成 `_vault`。卸载兜底保存因此永远写回它自己那篇；「载入磁盘版本」先 `discard()` 旧适配器。编辑器经 `registerVaultEditor` 登记到 `_plainTextRefs.vault`，切项目/退出登录/退出应用随 `flushDirtyEditors` 落盘。
+- **显示名称**（#2005）：`vaultTree.js` 只将根目录 `AI Memory` 显示成「团队规矩」/「Team rules」，嵌套的用户同名文件夹不映射；存储、同步、链接和提示词路径不变。笔记标题隐藏 `.md`，重命名仍经 `noteFileName` 补后缀。属性折叠不得解析重写原文；`vault-wording-2005.test.mjs` 逐字节守 BOM、CRLF、混合换行与撤销后的保存。
 - **编码**：只改写严格 UTF-8 的笔记（保留 BOM）；GBK 等非 UTF-8 笔记只读（`readOnly`/`not_utf8`），重命名改链接时跳过并在 `skipped` 里报告。
 - **位置护栏**：拒绝文件系统根、主目录本身及其上级、`~/Library`、`~/.Trash`、`~/.aiworkdeck`、`/System`、`/Library` 等（按 realpath、大小写不敏感比较）；非空文件夹要 `confirmed:true`（前端先确认）；vault 的 `.trash` 不得解析到系统废纸篓。
 - **大 vault**：索引按有序集合做前缀删除；`tree()` 结果缓存到下次变化；超过上限 `Info.truncated=true`，前端提示。
