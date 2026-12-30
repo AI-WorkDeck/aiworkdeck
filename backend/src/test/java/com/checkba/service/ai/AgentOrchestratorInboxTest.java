@@ -1091,6 +1091,18 @@ class AgentOrchestratorInboxTest {
         assertTrue(lastSavedAnswer().contains("<question>"), "the question is kept: " + lastSavedAnswer());
     }
 
+    /** #3050 第六轮复核：法条写在前面一段（之后调了工具），最后一轮没有正文：照样告诉律师这一条没核实。 */
+    @Test
+    void anArticleFollowedByAnEmptyLastRoundIsMarked() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        AiMessage withTool = AiMessage.from("按《民法典》第585条可以酌减。我再核对一下。", List.of(tool("calculate", "c")));
+        AiMessage empty = AiMessage.from(List.of(tool("final", "f")));
+        String shown = lawTurn("r6-empty-last", "违约金会不会被调低", matterWith(true), withTool, empty);
+        assertTrue(shown.contains("585") || (lastSavedAnswer().contains("585") && lastSavedAnswer().contains("未核实")),
+                "empty last round: shown=" + shown + " saved=" + lastSavedAnswer());
+    }
+
     @Test
     void anArticleReadThisTurnHasASource() {
         String said = "违约金会不会被调低", text = "《民法典》第五百八十五条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。";

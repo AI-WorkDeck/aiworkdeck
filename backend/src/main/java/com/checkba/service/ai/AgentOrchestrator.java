@@ -6715,9 +6715,12 @@ public class AgentOrchestrator {
             } else if (content.isEmpty()) {
                 // 最后一轮没有正文：前面给过的金额照样提醒，已存的正文不动
                 noteAmountsBeforeStop(guard, projectId);
-                if (guard.amountNote != null) {
-                    saveAssistantMessage(guard, projectId, userId,
-                            guard.savedContent != null ? guard.savedContent : executionLog + guard.streamSnapshot());
+                String before = guard.savedContent != null ? guard.savedContent : executionLog + guard.streamSnapshot();
+                // 前面一段引了法条：这一轮不走出处提醒与补标，同停机一样当场补「未核实」（#3050 第六轮复核）
+                String lawNote = lawNoteBeforeStop(guard, before);
+                if (lawNote != null) sendTextDelta(guard, lawNote);
+                if (guard.amountNote != null || lawNote != null) {
+                    saveAssistantMessage(guard, projectId, userId, lawNote == null ? before : before + lawNote);
                 }
             }
             // 交给出处提醒、它却没拿定的带条号引用：在正文补「未核实」（#3050 第五轮 B3）
