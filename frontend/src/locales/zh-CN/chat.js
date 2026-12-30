@@ -724,6 +724,8 @@ export default {
   undoRunDoneLabel: '已撤销本次 AI 修改',
   undoRunPartial: '已恢复 {files}。以下文档未能恢复：{failures}',
   undoRunFailed: '撤销没有完成：{error}',
+  undoRunNotUndone: '撤销没有成功，文件还是 AI 改过的样子。{error}',
+  undoRunUnconfirmed: '没有确认撤销是否完成。请打开 {files} 核对内容。',
   undoRunFailureItem: '{name}（{error}）',
   undoRunUnavailable: '这次修改的快照已不可用（超过 24 小时、应用重启过或已开始新一轮），无法撤销',
   undoRunBusy: 'AI 仍在运行，等它停下后再撤销',
