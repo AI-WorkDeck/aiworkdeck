@@ -478,6 +478,22 @@ class AgentInboxServiceTest {
                 service.takePendingCallByQuestionId(conv, project, 7L, "ask-2"));
     }
 
+    /** dev-board#3111：删表格的卡存下的指纹跟着落库，重启后仍能核对；升级前出的卡没有这一项，照样取得出来。 */
+    @Test
+    void theTableSnapshotIsStoredWithTheCard() {
+        var row = started("delete the row", "k1", "run-1");
+        var call = new AgentInboxService.PendingCall("doc_table_delete", "{}", null, null, null, "0/6x3/abc");
+        service.rememberPendingCall("run-1", "ask-1", call);
+        assertEquals(call, service.takePendingCallByQuestionId(row.getConversationId(), row.getProjectId(), 7L, "ask-1"));
+
+        service.rememberPendingCall("run-1", "ask-2", new AgentInboxService.PendingCall("doc_table_delete", "{}"));
+        var stored = table.values().stream().filter(r -> r.getRequestJson().contains("_pendingCall")).findFirst().orElseThrow();
+        stored.setRequestJson(stored.getRequestJson().replace(",\"tableSnapshot\":null", ""));
+        assertFalse(stored.getRequestJson().contains("tableSnapshot"));
+        assertEquals(new AgentInboxService.PendingCall("doc_table_delete", "{}"),
+                service.takePendingCallByQuestionId(row.getConversationId(), row.getProjectId(), 7L, "ask-2"));
+    }
+
     @Test
     void aNewTurnDropsEveryUnansweredCardExceptTheOneItAnswers() {
         var row = started("delete it", "k1", "run-1");

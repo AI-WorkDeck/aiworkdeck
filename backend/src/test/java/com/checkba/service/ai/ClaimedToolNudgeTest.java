@@ -129,6 +129,18 @@ class ClaimedToolNudgeTest {
     }
 
     @Test
+    @DisplayName("「不用新建文件」不是要求改文件：只问金额的回答不催调工具；同一句里真要求改的照旧催")
+    void askingNotToCreateAFileIsNotAnEditRequest() {
+        String answer = "<final>合计 30,660 元。如实际已部分支付或存在其他减免情形，需据实调整。</final>";
+        for (String ask : java.util.List.of("截至2026年12月20日，每个月欠租的违约金是多少，合计多少？直接在对话里回答，不用新建文件。", "违约金是多少？不要另外生成文档。"))
+            assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(docGuard(ask), answer, AgentMode.AGENT, TOOLS), ask);
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(docGuard("How much is the late charge? No need to create a new file."),
+                "The amount has been updated to include December.", AgentMode.AGENT, TOOLS));
+        assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(docGuard("把第三条改成30天，不用新建文件"),
+                "<final>已将第三条修改为30天。</final>", AgentMode.AGENT, TOOLS));
+    }
+
+    @Test
     @DisplayName("dev-board#2136：「没改成」的说明跟用户本句的语言走（简体问简体答、繁体问繁体答、英文问英文答），不看全局语言")
     void noticeFollowsTheUserLanguage() {
         String claim = "<final>已将第二条删除。</final>";

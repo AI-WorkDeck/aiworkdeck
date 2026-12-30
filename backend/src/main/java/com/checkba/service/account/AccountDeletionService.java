@@ -223,6 +223,9 @@ public class AccountDeletionService {
         List<String> unrevoked = revokeCloudConnectionTokens(userId);
         String[] registered = new String[1];
         Result r = inTransaction(() -> {
+            // 一个网页请求从头到尾共用一个持久化上下文（OpenEntityManagerInViewConfig）：问官网之前读进来的账号行、登记行
+            // 这时都可能已经过期，拿着旧的去锁、去写会报乐观锁冲突。先清空，下面读到的才是库里现在的。
+            entityManager.clear();
             // 与 CompletionService.learn 的 scope 父行锁一致：等在途学习完成，再清词库与账号；
             // 此锁释放前新的学习也无法越过父行校验留下 u:<id> 孤儿。
             if (entityManager.find(com.checkba.model.entity.User.class, userId, LockModeType.PESSIMISTIC_WRITE) == null) {

@@ -13,6 +13,7 @@
 - 服务器回 `code: 0`、`data.status: "PROCESSING"`、「已受理，正在处理」；只有桌面本机账号回 `DONE`。旧客户端靠 `code: 0` 退回登录页，不能改。
 - 请求体可带 `confirmedProjectIds`：本人确认「没有别人参与过」的项目。没确认的进待核，不自动删。
 - `checkpointJson` 只放编号、对象定位符和步骤标记，不放正文和密钥值。
+- 网页请求从头到尾共用一个持久化上下文，`REQUIRES_NEW` 也不会换新的。问官网前后要各开事务时，后一段先 `entityManager.clear()` 再取锁，否则拿到的是旧行，报乐观锁冲突。直接调服务的测试测不出来，要走 `webAppContextSetup`。
 
 锁顺序：`AwdkLogin.exclusively` → 项目仓库锁 → 记忆仓库锁 → 账号行（id 升序）→ `account_deletion_job` → 项目行。持行锁时不出网。
 
