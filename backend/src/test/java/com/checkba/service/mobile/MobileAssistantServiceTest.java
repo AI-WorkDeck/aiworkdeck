@@ -412,6 +412,43 @@ class MobileAssistantServiceTest {
                     "手机端纯转述合同/诉状不应误标：" + reportOnly);
         }
     }
+
+    /** dev-board#3072（手机端，用录好的法宝回复实跑）：原话改字或期限写错在回答末尾提示；省略号节选与阿拉伯数字写法不误报。 */
+    @Test void statuteContentMismatchIsNotedOnMobileWithoutFalsePositives() throws Exception {
+        enable();
+        String found1082 = cn.hutool.json.JSONUtil.parseObj(
+                java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article.raw")))
+                .getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+        var spec = ToolSpecification.builder().name("get_law_article").description("Synthetic").build();
+        when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, spec, null, false)));
+        var call1082 = ToolExecutionRequest.builder().id("mc1082").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}").build();
+        when(tools.execute(eq("get_law_article"), anyString(), any())).thenReturn(new ToolRegistry.ToolResult(found1082, null, true));
+
+        // 1. 直接引用原话改字 -> 末尾提示
+        turns.deleteAll();
+        String quoteBad = "《民法典》第1082条规定：“女方在怀孕期间、分娩后一年内或者终止妊娠后六个月内，男方可以提出离婚。”";
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(List.of(call1082))), Response.from(AiMessage.from(quoteBad)));
+        String quoteOut = service.chat(user, chat("民法典第1082条")).get("answer").toString();
+        assertTrue(quoteOut.startsWith(quoteBad) && quoteOut.contains("原话") && quoteOut.contains("1082"), quoteOut);
+        assertFalse(quoteOut.contains("已核对") || quoteOut.contains("已核实"), quoteOut);
+
+        // 2. 期限写错（一年写成两年）-> 末尾提示并写明差异
+        turns.deleteAll();
+        String durBad = "《民法典》第1082条规定，女方分娩后两年内男方不得提出离婚。";
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(List.of(call1082))), Response.from(AiMessage.from(durBad)));
+        String durOut = service.chat(user, chat("分娩后多久不能提离婚")).get("answer").toString();
+        assertTrue(durOut.startsWith(durBad) && durOut.contains("1082") && durOut.contains("两年") && durOut.contains("一年"), durOut);
+
+        // 3. 正确省略号节选与阿拉伯数字写法 -> 原样返回、绝不误报
+        for (String ok : List.of(
+                "《民法典》第1082条规定：“女方在怀孕期间……男方不得提出离婚。”",
+                "《民法典》第1082条规定，女方分娩后1年内或终止妊娠后6个月内，男方不得提出离婚。")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(List.of(call1082))), Response.from(AiMessage.from(ok)));
+            assertEquals(ok, service.chat(user, chat("民法典第1082条")).get("answer"), "手机端不应误报：" + ok);
+        }
+    }
     @Test void aFollowUpKeepsTheWeekdayThatStandsInItsSource() throws Exception {
         enable();var file=source("2027年1月5日（周一）");service.snapshot(user,snapshot("项目资料"));
         String id=String.valueOf(service.search(user,"").get(0).get("id")),raw="开庭时间是2027年1月5日（周一）。";
