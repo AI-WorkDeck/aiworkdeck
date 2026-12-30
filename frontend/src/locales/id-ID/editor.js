@@ -33,6 +33,23 @@ export default {
     "tabular_batch_undo": "Urungkan edit massal",
     "tabular_generate_dd_report": "Buat laporan DD Word"
 },
+  diskConflict: {
+    title: "File telah diperbarui di tempat lain",
+    copySaved: "File tidak ditimpa. Perubahan Anda disimpan sebagai \"{name}\" di folder yang sama; editor kini menampilkan file yang diperbarui.",
+    notKept: "File tidak ditimpa. Perubahan Anda belum disimpan; simpan sebagai salinan.",
+  },
+  textLoss: {
+    title: "Menyimpan akan menghilangkan teks yang tidak Anda ubah",
+    copySaved: "File asli tidak diubah. Suntingan Anda ada di salinan \"{name}\" dalam folder yang sama, dan penyimpanan berikutnya masuk ke salinan itu. Salinan adalah hasil yang disimpan editor: salinan berbeda dari aslinya di {count} tempat yang tidak Anda sunting. Periksa sebelum memakai salinan:",
+    copySavedMore: "File asli tidak diubah. Suntingan Anda ada di salinan \"{name}\" dalam folder yang sama, dan penyimpanan berikutnya masuk ke salinan itu. Salinan adalah hasil yang disimpan editor: salinan berbeda dari aslinya di setidaknya {count} tempat yang tidak Anda sunting. Periksa sebelum memakai salinan:",
+    excerpt: "{place}: \"{before}\" menjadi \"{after}\"",
+    excerptGone: "{place}: \"{before}\" hilang",
+    excerptAdded: "{place}: \"{after}\" ditambahkan",
+    notesChanged: "Catatan kaki: jumlah catatan kaki berubah",
+    fieldsHeld: "Bidang: satu bidang tidak dipulihkan",
+    place: { body: "Isi", header: "Header", footer: "Footer", footnotes: "Catatan kaki", endnotes: "Catatan akhir", comments: "Komentar", other: "Dokumen" },
+    notKept: "File asli tidak berubah. Hasil simpanan kehilangan teks yang tidak Anda ubah, jadi tidak ada yang ditulis dan salinan juga tidak dapat disimpan. Suntingan Anda belum tersimpan. Biarkan dokumen terbuka dan gunakan \"Simpan Sebagai\" untuk menyimpan salinan.",
+  },
   notApplied: {
     title: "Perubahan ini tidak diterapkan",
     titleUnsure: "Perubahan ini mungkin belum diterapkan sepenuhnya",

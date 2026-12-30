@@ -1,0 +1,267 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// dev-board#2775 with #2732 installed: one save goes through the file check (malformed XML, at export, in the relay)
+// and then the text check (text nobody edited, at upload, in the backend). One save shows one prompt; a blocked save
+// leaves the edits marked unsaved so switching, closing or quitting asks first.
+import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
+import { observeLocalContentBackend } from '../../src/utils/localContentProtocol.js'
+import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
+import { test, afterEach } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import JSZip from 'jszip'
+import { flushDirtyEditors } from '../../src/pages/project-overview/flushDirtyEditors.js'
+
+const source = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
+const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
+  .replace(/^import OfficeNavigation .*$/m, 'const OfficeNavigation = {}')
+  .replace(/^import .*$/gm, '').replace(/export default \{/, 'return {')
+const emitted = []
+const options = new Function(...Object.keys(barriers), 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'getFileWriteUrl', 'getFileBytesUrl',
+  'getCloudWriteHeaders', 'stampApplication', 'documentStampApplication', 'observeLocalContentBackend', 'uni', body)(...Object.values(barriers),
+  null, null, null, id => '/upload/' + id, id => '/download/' + id, async () => ({}),
+  async (bytes) => bytes, async () => null, observeLocalContentBackend, { $emit(name, payload) { emitted.push(name) }, $on() {}, $off() {} })
+
+// The real closeFile (fileOpenTabs.js): its @/ imports are not loadable in node, so they become no-op stubs; closeFile
+// itself only reaches the instance registry, flushSave and uni's dialogs.
+const tabsSource = readFileSync(new URL('../../src/pages/project-overview/fileOpenTabs.js', import.meta.url), 'utf8')
+const tabsBody = tabsSource
+  .replace(/^import \{([^}]*)\} from .*$/gm, (_, names) => 'const {' + names.replace(/ as /g, ': ') + '} = __stubs')
+  .replace(/^import .*$/gm, '').replace('export const fileOpenTabsMethods = {', 'return {')
+const dialogs = []
+const tabsUni = { showModal: (o) => { dialogs.push('modal'); o.success({ confirm: false }) }, showToast: () => dialogs.push('toast') }
+const tabMethods = new Function('__stubs', 'uni', tabsBody)(new Proxy({}, { get: () => () => {} }), tabsUni)
+
+const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+const GOOD = `<w:document xmlns:w="${W}"><w:body><w:p><w:r><w:t>1. The buyer pays 100.</w:t></w:r></w:p></w:body></w:document>`
+const BROKEN = `<w:document xmlns:w="${W}"><w:body><w:p><w:r><w:t>1. The buyer pays 100.</w:t></w:r></w:p></w:body>`
+async function docx(xml) {
+  const zip = new JSZip()
+  zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/></Types>')
+  zip.file('word/document.xml', xml)
+  return zip.generateAsync({ type: 'uint8array' })
+}
+
+const live = []
+afterEach(() => { for (const vm of live.splice(0)) { vm._backendHealthDisposed = true; clearTimeout(vm._saveRetryTimer); clearTimeout(vm._saveTimer); vm.executor.dispose() } })
+
+// export: what the engine hands over (the relay then runs #2732's check); upload: the backend's answer (the text check)
+function makeVm({ exportXml, upload }) {
+  let receive
+  const executor = createRelayExecutor({ subscribe: fn => { receive = fn; return () => {} }, send: async msg => {
+    const result = msg.action === 'get_doc_kind' ? { success: true, kind: 'writer', settled: true }
+      : msg.action === 'export_document' ? { success: true, bytes: await docx(exportXml()), textGuard: { touched: [] } } : { success: true }
+    queueMicrotask(() => receive({ __lo: 'lo-relay', type: 'result', reqId: msg.reqId, result }))
+  } })
+  const uploads = []
+  const vm = {
+    ready: true, active: true, file: { id: 7, name: '合同.docx', fileType: 'docx' }, projectId: 3, statusKey: 'ready',
+    dirty: true, saving: false, _dirtySince: Date.now(), $t: (k, p) => p ? k + JSON.stringify(p) : k, executor,
+    inputError: '', diskConflictCopyName: '', textLossCopyName: '', diskConflictNotKept: false, localSaveReason: null,
+  }
+  for (const [k, fn] of Object.entries(options.methods)) vm[k] = fn.bind(vm)
+  Object.assign(vm, { appendLog() {}, scheduleAnchorCheck() {}, noteViewPosition() {}, $emit() {},
+    // textGuard is the last argument (master also passes the office intent before it; v0.99.0 does not)
+    uploadBytes: async (...args) => { uploads.push(args.length > 3 ? args[args.length - 1] : undefined); return upload() } })
+  vm._diskBase = { fileId: 7, sha: 'a'.repeat(64) }
+  live.push(vm)
+  return { vm, uploads }
+}
+
+// Everything that can say something about this save: the banner over the canvas (one v-if chain) and the save bar's
+// own message (the plain status words "saved" / "save failed" are not a message).
+function prompts(vm) {
+  const out = []
+  if (vm.inputError) out.push(vm.inputError)
+  else if (vm.diskConflictCopyName) out.push('editor.diskConflict.copySaved')
+  else if (vm.textLossCopyName) out.push('editor.textLoss.copySaved')
+  const bar = options.computed.localContentSaveText.call(vm)
+  if (bar) out.push(bar)
+  return out
+}
+
+const copied = () => JSON.stringify({ code: 0, textLoss: { first: true, copy: { fileId: 8, name: '合同 (副本).docx' }, differences: [{ before: 'The buyer pays 100.' }] } })
+const refused = () => { throw Object.assign(new Error('HTTP 409'), { status: 409, textLossRefused: true, reason: 'TEXT_LOSS_NOT_KEPT' }) }
+const fine = () => JSON.stringify({ code: 0 })
+
+test('only the file check fires: the upload never happens, one prompt, the edits stay unsaved', async () => {
+  const { vm, uploads } = makeVm({ exportXml: () => BROKEN, upload: fine })
+  assert.equal(await vm.saveDocument(), false)
+  assert.equal(uploads.length, 0, 'the text check is never reached')
+  assert.deepEqual(prompts(vm), ['editor.invalidDocxSave'])
+  assert.equal(vm.dirty, true); assert.equal(vm.statusKey, 'saveFailed')
+  assert.equal(await vm.saveDocument(), false, 'a later save is blocked again, never reported as saved')
+  assert.equal(vm.dirty, true)
+})
+
+test('only the text check fires and keeps a copy: one prompt that names the copy, the file itself is not saved', async () => {
+  const { vm, uploads } = makeVm({ exportXml: () => GOOD, upload: copied })
+  assert.equal(await vm.saveDocument(), false)
+  assert.equal(uploads.length, 1); assert.equal(typeof uploads[0], 'string', 'the session edits go with the upload')
+  assert.deepEqual(prompts(vm), ['editor.textLoss.copySaved'])
+  assert.equal(vm.textLossCopyName, '合同 (副本).docx')
+})
+
+test('only the text check fires and no copy could be made: one prompt in the save bar, edits stay unsaved', async () => {
+  const { vm } = makeVm({ exportXml: () => GOOD, upload: refused })
+  assert.equal(await vm.saveDocument(), false)
+  assert.deepEqual(prompts(vm), ['editor.textLoss.notKept'])
+  assert.equal(vm.dirty, true); assert.equal(vm.statusKey, 'saveFailed'); assert.equal(vm.diskConflictNotKept, true)
+  assert.equal(vm._saveRetryKind, null)
+  assert.equal(await vm.saveDocument(), false); assert.equal(vm.dirty, true)
+})
+
+test('both would fire on the same save: the file check comes first and is the only prompt', async () => {
+  const { vm, uploads } = makeVm({ exportXml: () => BROKEN, upload: refused })
+  assert.equal(await vm.saveDocument(), false)
+  assert.equal(uploads.length, 0)
+  assert.deepEqual(prompts(vm), ['editor.invalidDocxSave'])
+  assert.equal(vm.dirty, true)
+})
+
+test('a later save that hits the other check replaces the earlier prompt, never adds a second one', async () => {
+  let xml = GOOD, answer = copied
+  const { vm } = makeVm({ exportXml: () => xml, upload: () => answer() })
+  assert.equal(await vm.saveDocument(), false)
+  assert.deepEqual(prompts(vm), ['editor.textLoss.copySaved'])
+  xml = BROKEN; vm.dirty = true
+  assert.equal(await vm.saveDocument(), false)
+  assert.deepEqual(prompts(vm), ['editor.invalidDocxSave'])
+  xml = GOOD; answer = refused
+  assert.equal(await vm.saveDocument(), false)
+  assert.deepEqual(prompts(vm), ['editor.textLoss.notKept'])
+  answer = fine
+  assert.equal(await vm.saveDocument(), true)
+  assert.deepEqual(prompts(vm), [])
+})
+
+// closeFile, LRU eviction and quitting all go through flushSave and keep the tab when it answers false
+for (const [name, exportXml, upload] of [['file check', () => BROKEN, fine], ['text check without a copy', () => GOOD, refused],
+  ['text check with a copy', () => GOOD, copied]]) {
+  test('after a save stopped by the ' + name + ', the close/switch/quit flush answers false and the edits stay dirty', async () => {
+    const { vm } = makeVm({ exportXml, upload })
+    vm.settleEngineInput = async () => true
+    vm.waitImeCommitted = async () => true
+    await vm.autoSave()
+    assert.equal(vm.dirty, true)
+    assert.equal(await vm.flushSave({ final: true }), false)
+    assert.equal(vm.dirty, true)
+    assert.equal(prompts(vm).length, 1)
+  })
+}
+
+// B6: a save the text check kept in a copy did not save the file. The edits stay unsaved: no "saved" signal, the
+// recovery record is kept, autosave stays paused, and closing, quitting or switching ask first. Driven through the
+// real callers: closeFile (fileOpenTabs.js) and flushDirtyEditors, not flushSave alone.
+function withRecorder(vm) {
+  const record = { saved: 0 }
+  vm._inputRecorder = { snapshot: () => 1, saved() { record.saved++ }, event() {}, close() {} }
+  vm.settleEngineInput = async () => true
+  vm.waitImeCommitted = async () => true
+  return record
+}
+
+test('closing the tab after a save kept in a copy asks first and keeps the tab', async () => {
+  const { vm } = makeVm({ exportXml: () => GOOD, upload: copied })
+  const record = withRecorder(vm)
+  const file = vm.file
+  // the rest of closeFile (tab bookkeeping after the tab is gone) runs against no-op page methods
+  const page = new Proxy({ leftFiles: [file], rightFiles: [], activeFileIdLeft: 7, _libreRefs: { 'left:7': vm },
+    lastActiveIdsByMode: { left: {}, right: {} }, useLibreEditor: () => true, $t: k => k }, { get: (t, k) => k in t ? t[k] : () => {} })
+  emitted.length = 0; dialogs.length = 0
+  await tabMethods.closeFile.call(page, 7, 'left')
+  assert.deepEqual(dialogs, ['modal'], 'the unsaved-close question, not a silent close')
+  assert.deepEqual(page.leftFiles, [file], 'the tab stays (keep editing)')
+  assert.equal(vm.dirty, true); assert.equal(vm._savePaused, true); assert.equal(vm.statusKey, 'saveFailed')
+  assert.equal(emitted.includes('awd:file-saved'), false, 'no saved signal for the file')
+  assert.equal(record.saved, 0, 'the input-recovery record is not cleared')
+  assert.deepEqual(prompts(vm), ['editor.textLoss.copySaved'])
+  await vm.autoSave()
+  assert.equal(record.saved, 0); assert.equal(vm.dirty, true, 'autosave stays paused')
+})
+
+test('leaving the workbench or quitting after a save kept in a copy reports the editor as not saved', async () => {
+  const { vm } = makeVm({ exportXml: () => GOOD, upload: copied })
+  withRecorder(vm)
+  const result = await flushDirtyEditors({ 'left:7': vm }, [], { final: true })
+  assert.deepEqual(result, { flushed: 0, failed: 1 })
+  assert.equal(vm.dirty, true)
+})
+
+test('a lost response retried: the copy answer says first:false, the copy is still named once, edits stay unsaved', async () => {
+  const again = () => JSON.stringify({ code: 0, textLoss: { first: false, copy: { fileId: 8, name: '合同 (副本).docx' }, differences: [] } })
+  const { vm } = makeVm({ exportXml: () => GOOD, upload: again })
+  withRecorder(vm)
+  emitted.length = 0
+  assert.equal(await vm.saveDocument(), false)
+  assert.deepEqual(prompts(vm), ['editor.textLoss.copySaved'])
+  assert.equal(vm.textLossCopyName, '合同 (副本).docx')
+  assert.equal(vm.dirty, true); assert.equal(emitted.includes('awd:file-saved'), false)
+  vm.textLossCopyName = ''   // the user closes the message
+  assert.equal(await vm.saveDocument(), false)
+  assert.deepEqual(prompts(vm), [], 'the same copy is not announced twice')
+})
+
+test('a copy renamed between saves: the message shows its current name', async () => {
+  let name = '合同 (副本).docx', first = true
+  const { vm } = makeVm({ exportXml: () => GOOD, upload: () => JSON.stringify({ code: 0, textLoss: { first, copy: { fileId: 8, name }, differences: [] } }) })
+  assert.equal(await vm.saveDocument(), false)
+  assert.equal(vm.textLossCopyName, '合同 (副本).docx')
+  name = '合同-我的修改.docx'; first = false
+  assert.equal(await vm.saveDocument(), false)
+  assert.equal(vm.textLossCopyName, '合同-我的修改.docx')
+  assert.deepEqual(prompts(vm), ['editor.textLoss.copySaved'])
+})
+
+test('uploadBytes sends textGuard before the file and reads only TEXT_LOSS_NOT_KEPT as a text-check refusal', async () => {
+  const answers = [
+    { status: 409, body: { code: -1, reason: 'TEXT_LOSS_NOT_KEPT', writeState: 'not_started' } },
+    { status: 409, body: { code: -1, reason: 'FILE_MOVED' } },
+  ]
+  const fields = []
+  const saved = [globalThis.XMLHttpRequest, globalThis.FormData]
+  globalThis.FormData = class { append(name) { fields.push(name) } }
+  globalThis.XMLHttpRequest = class {
+    open() {} setRequestHeader() {}
+    send() { const a = answers.shift(); this.status = a.status; this.response = JSON.stringify(a.body); queueMicrotask(() => this.onload()) }
+  }
+  try {
+    const { vm } = makeVm({ exportXml: () => GOOD, upload: fine })
+    vm.officeLossConsent = () => []
+    const withIntent = /officeIntent/.test(String(options.methods.uploadBytes))   // master's signature; v0.99.0 has none
+    const guardArgs = withIntent ? [{}, '{"touched":[]}'] : ['{"touched":[]}']
+    const first = await options.methods.uploadBytes.call(vm, '/u', new Uint8Array([1]), 'a.docx', ...guardArgs).catch(e => e)
+    assert.equal(first.textLossRefused, true)
+    assert.ok(fields.indexOf('textGuard') >= 0 && fields.indexOf('textGuard') < fields.indexOf('file'), fields.join(','))
+    fields.length = 0
+    const second = await options.methods.uploadBytes.call(vm, '/u', new Uint8Array([1]), 'a.docx').catch(e => e)
+    assert.equal(second.textLossRefused, false)
+    assert.equal(fields.includes('textGuard'), false, 'no guard data, no field: an old editor saves as before')
+  } finally { [globalThis.XMLHttpRequest, globalThis.FormData] = saved }
+})
+
+test('the copy notice lists where the copy differs from the original, one line each, and never calls the copy clean', async () => {
+  const { vm } = makeVm({ exportXml: () => GOOD, upload: fine })
+  const reply = JSON.stringify({ code: 0, textLoss: { first: true, copy: { fileId: 8, name: '合同 (副本).docx' }, differences: [
+    { story: 'body', before: 'Governing law is Singapore.', after: '' },
+    { story: 'footnotes', before: 'Source A.', after: 'Source A. Source A.' },
+    { story: 'noteCount', before: 'unreferenced 0', after: 'unreferenced 4' },
+  ] } })
+  assert.equal(vm.noteTextLossCopy(reply, 7), true)
+  assert.equal(vm.textLossCopyName, '合同 (副本).docx')
+  assert.equal(vm.textLossDifferences.length, 3, 'three listed: the notice says "at least 3"')
+  assert.deepEqual(vm.textLossLines(), [
+    'editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"Governing law is Singapore."}',
+    'editor.textLoss.excerpt{"place":"editor.textLoss.place.footnotes","before":"Source A.","after":"Source A. Source A."}',
+    'editor.textLoss.notesChanged',
+  ])
+  // a later save of the same session to the same copy says nothing new
+  assert.equal(vm.noteTextLossCopy(JSON.stringify({ code: 0, textLoss: { first: false, copy: { fileId: 8, name: '合同 (副本).docx' }, differences: [{ story: 'body', before: 'x' }] } }), 7), true)
+  assert.equal(vm.textLossDifferences.length, 3)
+  for (const locale of ['en-US', 'zh-CN']) {
+    const { default: messages } = await import(`../../src/locales/${locale}/editor.js`)
+    const text = messages.textLoss.copySaved + messages.textLoss.copySavedMore
+    assert.ok(!/clean|干净/.test(text), locale)
+    assert.ok(text.includes('{name}') && text.includes('{count}'), locale)
+  }
+})

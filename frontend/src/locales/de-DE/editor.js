@@ -33,6 +33,23 @@ export default {
     "tabular_batch_undo": "Stapeländerung rückgängig machen",
     "tabular_generate_dd_report": "Word-DD-Bericht erstellen"
 },
+  diskConflict: {
+    title: "Die Datei wurde an anderer Stelle aktualisiert",
+    copySaved: "Sie wurde nicht überschrieben. Ihre Änderungen wurden als „{name}“ im selben Ordner gespeichert; der Editor zeigt jetzt die aktualisierte Datei.",
+    notKept: "Sie wurde nicht überschrieben. Ihre Änderungen sind noch nicht gespeichert; speichern Sie sie als Kopie.",
+  },
+  textLoss: {
+    title: "Beim Speichern ginge unveränderter Text verloren",
+    copySaved: "Die Originaldatei wurde nicht geändert. Ihre Änderungen stehen in der Kopie „{name}“ im selben Ordner, und spätere Speichervorgänge gehen in diese Kopie. Die Kopie ist das, was der Editor gespeichert hat: Sie weicht an {count} Stelle, die Sie nicht bearbeitet haben, vom Original ab. Prüfen Sie diese, bevor Sie die Kopie verwenden: | Die Originaldatei wurde nicht geändert. Ihre Änderungen stehen in der Kopie „{name}“ im selben Ordner, und spätere Speichervorgänge gehen in diese Kopie. Die Kopie ist das, was der Editor gespeichert hat: Sie weicht an {count} Stellen, die Sie nicht bearbeitet haben, vom Original ab. Prüfen Sie diese, bevor Sie die Kopie verwenden:",
+    copySavedMore: "Die Originaldatei wurde nicht geändert. Ihre Änderungen stehen in der Kopie „{name}“ im selben Ordner, und spätere Speichervorgänge gehen in diese Kopie. Die Kopie ist das, was der Editor gespeichert hat: Sie weicht an mindestens {count} Stellen, die Sie nicht bearbeitet haben, vom Original ab. Prüfen Sie diese, bevor Sie die Kopie verwenden:",
+    excerpt: "{place}: „{before}“ wurde zu „{after}“",
+    excerptGone: "{place}: „{before}“ fehlt",
+    excerptAdded: "{place}: „{after}“ wurde hinzugefügt",
+    notesChanged: "Fußnoten: Die Anzahl der Fußnoten hat sich geändert",
+    fieldsHeld: "Felder: Ein Feld wurde nicht wiederhergestellt",
+    place: { body: "Text", header: "Kopfzeile", footer: "Fußzeile", footnotes: "Fußnoten", endnotes: "Endnoten", comments: "Kommentare", other: "Dokument" },
+    notKept: "Die Originaldatei wurde nicht geändert. Im gespeicherten Ergebnis fehlte Text, den Sie nicht geändert haben; deshalb wurde nichts geschrieben, und auch eine Kopie konnte nicht gespeichert werden. Ihre Änderungen sind noch nicht gespeichert. Lassen Sie das Dokument geöffnet und speichern Sie mit „Speichern unter“ eine Kopie.",
+  },
   notApplied: {
     title: "Diese Änderung wurde nicht übernommen",
     titleUnsure: "Diese Änderung wurde möglicherweise nicht vollständig übernommen",

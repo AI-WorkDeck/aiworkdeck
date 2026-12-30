@@ -33,6 +33,23 @@ export default {
     "tabular_batch_undo": "Deshacer edición por lotes",
     "tabular_generate_dd_report": "Generar informe DD en Word"
 },
+  diskConflict: {
+    title: "El archivo se actualizó en otro lugar",
+    copySaved: "No se sobrescribió. Sus cambios se guardaron como «{name}» en la misma carpeta; el editor muestra ahora el archivo actualizado.",
+    notKept: "No se sobrescribió. Sus cambios aún no se han guardado; guárdelos como una copia.",
+  },
+  textLoss: {
+    title: "Al guardar se perdería texto que no ha modificado",
+    copySaved: "El archivo original no se ha modificado. Tus cambios están en la copia «{name}» de la misma carpeta, y los guardados posteriores van a esa copia. La copia es lo que guardó el editor: difiere del original en {count} lugar que no editaste. Revísalo antes de usar la copia: | El archivo original no se ha modificado. Tus cambios están en la copia «{name}» de la misma carpeta, y los guardados posteriores van a esa copia. La copia es lo que guardó el editor: difiere del original en {count} lugares que no editaste. Revísalos antes de usar la copia:",
+    copySavedMore: "El archivo original no se ha modificado. Tus cambios están en la copia «{name}» de la misma carpeta, y los guardados posteriores van a esa copia. La copia es lo que guardó el editor: difiere del original en al menos {count} lugares que no editaste. Revísalos antes de usar la copia:",
+    excerpt: "{place}: «{before}» pasó a ser «{after}»",
+    excerptGone: "{place}: falta «{before}»",
+    excerptAdded: "{place}: se añadió «{after}»",
+    notesChanged: "Notas al pie: cambió el número de notas",
+    fieldsHeld: "Campos: un campo no se restauró",
+    place: { body: "Cuerpo", header: "Encabezado", footer: "Pie de página", footnotes: "Notas al pie", endnotes: "Notas al final", comments: "Comentarios", other: "Documento" },
+    notKept: "El archivo original no ha cambiado. Al resultado guardado le faltaba texto que no ha modificado, así que no se ha escrito y tampoco se pudo guardar una copia. Sus cambios aún no están guardados. Mantenga el documento abierto y use «Guardar como» para guardar una copia.",
+  },
   notApplied: {
     title: "Este cambio no se ha aplicado",
     titleUnsure: "Es posible que este cambio no se haya aplicado por completo",

@@ -33,6 +33,23 @@ export default {
     "tabular_batch_undo": "Toplu düzenlemeyi geri al",
     "tabular_generate_dd_report": "Word DD raporu oluştur"
 },
+  diskConflict: {
+    title: "Dosya başka bir yerde güncellendi",
+    copySaved: "Üzerine yazılmadı. Değişiklikleriniz aynı klasöre \"{name}\" olarak kaydedildi; düzenleyici şimdi güncellenmiş dosyayı gösteriyor.",
+    notKept: "Üzerine yazılmadı. Değişiklikleriniz henüz kaydedilmedi; bunları bir kopya olarak kaydedin.",
+  },
+  textLoss: {
+    title: "Kaydetmek, değiştirmediğiniz metni kaybettirecekti",
+    copySaved: "Özgün dosya değiştirilmedi. Düzenlemeleriniz aynı klasördeki \"{name}\" kopyasında; sonraki kaydetmeler de bu kopyaya yazılır. Kopya, düzenleyicinin kaydettiği sonuçtur: düzenlemediğiniz {count} yerde özgün dosyadan farklıdır. Kopyayı kullanmadan önce bunları kontrol edin:",
+    copySavedMore: "Özgün dosya değiştirilmedi. Düzenlemeleriniz aynı klasördeki \"{name}\" kopyasında; sonraki kaydetmeler de bu kopyaya yazılır. Kopya, düzenleyicinin kaydettiği sonuçtur: düzenlemediğiniz en az {count} yerde özgün dosyadan farklıdır. Kopyayı kullanmadan önce bunları kontrol edin:",
+    excerpt: "{place}: \"{before}\", \"{after}\" oldu",
+    excerptGone: "{place}: \"{before}\" eksik",
+    excerptAdded: "{place}: \"{after}\" eklendi",
+    notesChanged: "Dipnotlar: dipnot sayısı değişti",
+    fieldsHeld: "Alanlar: bir alan geri yüklenmedi",
+    place: { body: "Gövde metni", header: "Üst bilgi", footer: "Alt bilgi", footnotes: "Dipnotlar", endnotes: "Son notlar", comments: "Açıklamalar", other: "Belge" },
+    notKept: "Özgün dosya değişmedi. Kaydedilen sonuçta değiştirmediğiniz metin eksikti; bu yüzden hiçbir şey yazılmadı ve kopya da kaydedilemedi. Düzenlemeleriniz henüz kaydedilmedi. Belgeyi açık tutun ve \"Farklı Kaydet\" ile bir kopya kaydedin.",
+  },
   notApplied: {
     title: "Bu değişiklik uygulanmadı",
     titleUnsure: "Bu değişiklik tam olarak uygulanmamış olabilir",
