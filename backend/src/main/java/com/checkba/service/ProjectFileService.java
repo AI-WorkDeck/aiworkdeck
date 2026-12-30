@@ -499,12 +499,13 @@ public class ProjectFileService {
         }
     }
 
-    /** 这个文件夹里叫这个名字的在用文件，只差大小写也算，完全同名的优先；没有回 null。 */
-    public ProjectFile liveFileNamed(Long projectId, Long parentId, String name) {
+    /** 这个位置上叫这个名字的在用文件或文件夹，只差大小写也算；文件优先，其次完全同名的优先；没有回 null。 */
+    public ProjectFile liveEntryNamed(Long projectId, Long parentId, String name) {
         return projectFileRepository.findByProjectIdAndParentId(projectId, parentId).stream()
-                .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()) && !Boolean.TRUE.equals(f.getIsFolder()))
+                .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()))
                 .filter(f -> foldPath(name).equals(foldPath(f.getName())))
-                .min(java.util.Comparator.comparing(f -> !name.equals(f.getName())))
+                .min(java.util.Comparator.comparing((ProjectFile f) -> Boolean.TRUE.equals(f.getIsFolder()))
+                        .thenComparing(f -> !name.equals(f.getName())))
                 .orElse(null);
     }
 

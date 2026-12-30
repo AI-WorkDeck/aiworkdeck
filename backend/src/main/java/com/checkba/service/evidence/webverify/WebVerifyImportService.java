@@ -46,8 +46,7 @@ import java.util.List;
  * </ol>
  *
  * <p>落盘用 {@link ProjectFileService.ConflictPolicy#RENAME}：同站点同日重复导入会得到「(1)」副本，
- * <b>不覆盖</b>——网核件是证据，覆盖等于毁证（与 {@code DdExportService} 的交付件「同名就地覆盖」相反，
- * 那边覆盖的是可随时重算的派生物）。
+ * <b>不覆盖</b>——网核件是证据，覆盖等于毁证。
  */
 @Service
 @Slf4j

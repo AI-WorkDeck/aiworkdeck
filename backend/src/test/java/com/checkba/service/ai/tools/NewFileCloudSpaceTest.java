@@ -1297,4 +1297,34 @@ class NewFileCloudSpaceTest {
             assertEquals(1, rows().size());
         });
     }
+
+    @Test
+    @DisplayName("write_file 撞上同名 csv：说清那份没动，不建议 mode=overwrite（那个方式不收 csv），中英文都是")
+    void aCsvIsNotOfferedAnOverwriteThatWouldBeRefused() throws Exception {
+        everywhere(parent -> {
+            String first = writeText(parent, "清单.csv", "a,b");
+            String id = String.valueOf(GeneratedFileLocation.createdId(first));
+            String said = json(writeText(parent, "清单.csv", "c,d")).path("message").asText();
+            assertTrue(said.contains("清单 (1).csv") && said.contains("fileId=" + id) && said.contains("没有改动"), said);
+            assertFalse(said.contains("overwrite"), said);
+            said = json(AppLanguageScope.call("en-US", () -> writeText(parent, "清单.csv", "e,f"))).path("message").asText();
+            assertTrue(said.contains("清单 (2).csv") && said.contains("was not changed"), said);
+            assertFalse(said.contains("overwrite"), said);
+            assertEquals("a,b", contentOf(first));
+        });
+    }
+
+    @Test
+    @DisplayName("write_file 与在用文件夹重名：回执如实说是文件夹，不说成回收站或没登记的旧文件，中英文都是")
+    void aFolderWithTheSameNameIsCalledAFolder() throws Exception {
+        inBothDeployments(() -> {
+            String said = json(writeText(null, "文书", "MARK0")).path("message").asText();
+            assertTrue(said.contains("文书 (1)") && said.contains("文件夹") && said.contains("没有改动"), said);
+            assertFalse(said.contains("回收站") || said.contains("没有登记") || said.contains("overwrite"), said);
+            said = json(AppLanguageScope.call("en-US", () -> writeText(null, "文书", "MARK1"))).path("message").asText();
+            assertTrue(said.contains("文书 (2)") && said.contains("a folder named") && said.contains("was not changed"), said);
+            assertFalse(said.contains("recycle bin") || said.contains("overwrite"), said);
+            clearFiles();
+        });
+    }
 }
