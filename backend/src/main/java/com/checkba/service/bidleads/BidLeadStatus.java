@@ -5,6 +5,7 @@ package com.checkba.service.bidleads;
 
 /**
  * Non-secret platform-gateway availability and dynamic pricing status for bid leads.
+ * {@code priceHint} is the price of one search, {@code detailPriceHint} of one announcement text; empty = not known, no paid call.
  */
 public record BidLeadStatus(
         boolean available,
@@ -14,7 +15,8 @@ public record BidLeadStatus(
         boolean platformGatewayEnabled,
         String priceHint,
         String message,
-        String connectionRevision
+        String connectionRevision,
+        String detailPriceHint
 ) {
     public BidLeadStatus {
         mode = mode == null ? "unavailable" : mode;
@@ -22,5 +24,6 @@ public record BidLeadStatus(
         priceHint = priceHint == null ? "" : priceHint;
         message = message == null ? "" : message;
         connectionRevision = connectionRevision == null ? "" : connectionRevision;
+        detailPriceHint = detailPriceHint == null ? "" : detailPriceHint;
     }
 }

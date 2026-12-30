@@ -45,6 +45,11 @@ test('整段插入类 action 在两张前端预算表里都是 120s', () => {
   }
 })
 
+// 万字长条款里几十处格式边界的改写会超过 30s 默认值（dev-board#3097）
+test('replace_at_position 三张表都是 120s', () => {
+  assert.deepEqual([backend.replace_at_position, ACTION_BUDGET_MS.replace_at_position, relay.replace_at_position], [120, 120000, 120000])
+})
+
 test('三处同表：键集合一致，且毫秒 = 秒 × 1000', () => {
   const keys = (t) => Object.keys(t).sort()
   // 前端多一个 load_document（宿主自发的装载），后端对应的是 doc_open_file_sync。

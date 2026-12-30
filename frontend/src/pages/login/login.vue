@@ -4,7 +4,6 @@
   <view class="login-page">
     <!-- Background Elements -->
     <view class="bg-gradient"></view>
-    <view class="bg-mesh"></view>
 
     <!-- Top Navigation -->
     <view class="top-nav top-bar">
@@ -404,16 +403,6 @@ export default {
   z-index: 0;
 }
 
-.bg-mesh {
-  position: absolute;
-  inset: 0;
-  // Subtle mesh pattern
-  background-image: linear-gradient(var(--awd-accent-wash) 1px, transparent 1px),
-  linear-gradient(90deg, var(--awd-accent-wash) 1px, transparent 1px);
-  background-size: 40px 40px;
-  z-index: 0;
-}
-
 .top-nav,
 .top-bar {
   position: relative;
@@ -428,6 +417,8 @@ export default {
   display: flex;
   align-items: center;
   gap: var(--awd-space-3);
+  flex-shrink: 0;
+  min-width: 0;
 }
 
 .back-btn,
@@ -456,15 +447,19 @@ export default {
 .brand-mark {
   height: 32px;
   width: auto;
+  flex-shrink: 0;
 }
 
 .nav-right {
   display: flex;
+  align-items: center;
   gap: 32px;
+  flex-shrink: 0;
 }
 .nav-item {
   font-size: var(--awd-font-size-body);
   color: var(--awd-text-2);
+  white-space: nowrap;
   cursor: pointer;
   transition: color 0.3s;
   &:hover { color: var(--awd-accent-text); }
@@ -664,5 +659,64 @@ export default {
 @keyframes swing-in-top-fwd {
   0% { transform: translateY(-10px); opacity: 0; }
   100% { transform: translateY(0); opacity: 1; }
+}
+
+@media (max-width: 768px) {
+  .top-nav,
+  .top-bar {
+    padding: var(--awd-space-3) var(--awd-space-4);
+    gap: var(--awd-space-3);
+  }
+
+  .nav-logo,
+  .brand-mark {
+    height: 24px;
+    max-width: 140px;
+  }
+
+  .nav-right {
+    gap: var(--awd-space-3);
+  }
+
+  .nav-item {
+    font-size: var(--awd-panel-fs);
+    white-space: nowrap;
+  }
+
+  .main-layout {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    padding: var(--awd-space-3) var(--awd-space-4) var(--awd-space-6);
+    gap: var(--awd-space-5);
+  }
+
+  .login-section {
+    order: 1;
+    flex: none;
+    width: 100%;
+    perspective: none;
+  }
+
+  .glass-card {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: var(--awd-space-5);
+  }
+
+  .card-header {
+    margin-bottom: var(--awd-space-5);
+  }
+
+  .card-logo {
+    height: 36px;
+  }
+
+  .showcase-section {
+    order: 2;
+    flex: none;
+    width: 100%;
+  }
 }
 </style>

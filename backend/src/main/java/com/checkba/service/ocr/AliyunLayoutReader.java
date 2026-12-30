@@ -93,8 +93,9 @@ public final class AliyunLayoutReader {
         List<Stamp> stamps = new ArrayList<>();
         boolean anyText = false;
         for (JsonNode image : root.path("subImages")) {
+            Iterator<String> lineTexts = OcrResult.blockTexts(image.path("blockInfo").path("blockDetails")).iterator();
             for (JsonNode b : image.path("blockInfo").path("blockDetails")) {
-                String text = OcrResult.digitGroups(b.path("blockContent").asText("").strip());
+                String text = lineTexts.next();
                 if (text.isEmpty()) continue;
                 anyText = true;
                 Box box = box(b.path("blockPoints"));
@@ -109,7 +110,7 @@ public final class AliyunLayoutReader {
                 for (JsonNode c : t.path("cellDetails")) {
                     CellSrc cell = new CellSrc(c.path("rowStart").asInt(), c.path("rowEnd").asInt(),
                             c.path("columnStart").asInt(), c.path("columnEnd").asInt(),
-                            OcrResult.digitGroups(c.path("cellContent").asText("").strip()), box(c.path("cellPoints")));
+                            OcrResult.commas(c.path("cellContent").asText("").strip(), ""), box(c.path("cellPoints")));
                     cells.add(cell);
                     rows = Math.max(rows, cell.r1() + 1);
                     cols = Math.max(cols, cell.c1() + 1);
@@ -381,7 +382,7 @@ public final class AliyunLayoutReader {
         int lines = 0;
         boolean gapAbove = true;
         List<Object[]> pending = new ArrayList<>(); // [Para builder state] finished paragraphs needing heading check
-        double linePitch = linePitch(ordered, lh);
+        List<double[]> wraps = wraps(ordered, lh);
 
         for (Row r : ordered) {
             if (r.table != null) {
@@ -401,8 +402,11 @@ public final class AliyunLayoutReader {
             boolean opens = prev != null && opensParagraph(prev.text(lh), r, rowText);
             // The box gap grows with the slant of a scan and with wide line spacing, so it only
             // counts when the line also starts lower than this page's wrapped lines do.
-            boolean spaced = sameColumn && gap > 0.8 * lh
-                    && (Double.isNaN(linePitch) || r.top() - prev.top() > linePitch + 0.25 * lh);
+            // Footnotes in small print have their own line height and spacing.
+            double height = prev == null ? lh : Math.max(prev.box.h(), r.box.h()), h = Math.min(lh, height);
+            double linePitch = linePitch(wraps, height);
+            boolean spaced = sameColumn && gap > 0.8 * h
+                    && (Double.isNaN(linePitch) || r.top() - prev.top() > linePitch + 0.25 * h);
             boolean newPara = prev == null || title || prev.box.h() >= 1.4 * lh
                     || a != Align.LEFT || align != Align.LEFT || indent
                     || opens || spaced || endsShort(prev, r, rowText, lh);
@@ -428,13 +432,30 @@ public final class AliyunLayoutReader {
 
     /** Opening of a numbered clause, a list item or an attachment list. */
     private static final Pattern CHAPTER = Pattern.compile(
-            "^(?:[一二三四五六七八九十百]+、|[(（][一二三四五六七八九十百]+[)）]|第[一二三四五六七八九十百0-9]+[章节条](?![的所约规中之第、，和或及至])"
+            "^(?:[一二三四五六七八九十百]+、|[(（][一二三四五六七八九十百]+[)）]|第[一二三四五六七八九十百0-9]+[章节条]"
+            // a sentence about the clause: 第三条明确要求…, 第三条载明的…
+            + "(?![的所约规中之第、，和或及至已亦仅均系并则还也]|明确(?!性)|[载写列注指表]明|说明(?!书)|要求|提[及到]|项下|适用于"
+            + "|未(?!尽)|不适用|不影响|确认了|对(?![价账外方赌]))"
             + "|附件[一二三四五六七八九十0-9]{0,3}(?:[：:]|$)).*");
-    private static final Pattern ITEM = Pattern.compile("^(?:[(（]?\\d{1,2}[)）]|\\d{1,2}(?:、|[.．](?!\\d))).*");
+    private static final Pattern ITEM = Pattern.compile("^(?:[(（]?\\d{1,2}[)）]|\\d{1,2}(?:、|[.．](?!\\d))"
+            // 1.1, 2.3.1, but not an amount (3.5%, 1.2 万元) or a reference (3.2条)
+            + "|\\d{1,2}(?:[.．]\\d{1,2})++[.．]?+(?!\\s*(?:[\\d,，%％‰万亿元倍米吨条款项]|(?:million|billion|percent)\\b))"
+            // (a), (ii), but not "(a) and (b) above"
+            + "|[(（](?:[A-Za-z]|[ivx]{2,5})[)）](?!\\s*(?:[,，、和或及]|(?:and|or|to)\\b))"
+            // Article 1 Price, Section 2.1. The Seller, but not "Section 2 provides"
+            + "|(?:Article|ARTICLE|Section|SECTION|Clause|CLAUSE)\\s+(?:\\d+(?:\\.\\d+)*+|[IVX]++)[.:：．]?+\\s*+(?:[-–—]\\s*+)?"
+            + "(?:$|[A-Z\"“\\p{IsHan}])).*");
+    /** "; and" before the last item of a list. */
+    private static final Pattern LIST_AND = Pattern.compile(".*[;；]\\s*(?:and|or)");
+    /** The full stop of "No." or "Sec." leaves the number to the next line. */
+    private static final Pattern REFERENCE = Pattern.compile(".*\\b(?i:nos?|secs?|arts?|cl|paras?)\\.");
 
     static boolean endsWithAny(String s, String marks) {
         return !s.isEmpty() && marks.indexOf(s.charAt(s.length() - 1)) >= 0;
     }
+
+    /** The text without the quotation marks and brackets that close it. */
+    static String unquoted(String s) { return s.replaceFirst("[”’\"'）)」』》】]++$", ""); }
 
     /**
      * Whether this line opens a paragraph although the line above reaches the margin: the text above
@@ -442,17 +463,23 @@ public final class AliyunLayoutReader {
      * label, signature, date).
      */
     static boolean opensParagraph(String above, Row r, String text) {
-        if (endsWithAny(above, "。；：.;:!?！？") && (CHAPTER.matcher(text).matches() || ITEM.matcher(text).matches())) return true;
+        boolean complete = endsWithAny(unquoted(above), "。；：.;:!?！？") && !REFERENCE.matcher(above).matches()
+                || LIST_AND.matcher(above).matches();
+        if (complete && (CHAPTER.matcher(text).matches() || ITEM.matcher(text).matches())) return true;
         return endsWithAny(above, "。.!?！？") && isShort(r)
                 && !endsWithAny(text, "。；，、.;,!?！？") && !Character.isLowerCase(text.charAt(0));
     }
 
     static boolean isShort(Row r) { return r.box.x1 < r.colRight - 0.3 * (r.colRight - r.colLeft); }
 
-    /** Whether the line above stopped although the first word of this line would still have fitted on it. */
+    /**
+     * Whether the line above stopped although the first word of this line would still have fitted on it.
+     * After a finished sentence a tenth of the line left empty is enough, however long the word is.
+     */
     static boolean endsShort(Row prev, Row r, String text, double lh) {
         double room = prev.colRight - prev.box.x1;
-        return room > Math.max(1.5 * lh, Math.min(firstWordWidth(r, text), 0.25 * (prev.colRight - prev.colLeft)));
+        double most = endsWithAny(unquoted(prev.text(lh)), "。.!?！？") ? 0.1 : 0.25;
+        return room > Math.max(1.5 * lh, Math.min(firstWordWidth(r, text), most * (prev.colRight - prev.colLeft)));
     }
 
     /** Estimated width of the part of the line that cannot be broken: a Latin word or number, or one CJK character. */
@@ -467,12 +494,11 @@ public final class AliyunLayoutReader {
     static double ems(String s) { return s.chars().mapToDouble(c -> c < 128 ? 0.5 : 1).sum(); }
 
     /**
-     * Distance between two lines of the same paragraph on this page, measured where the text cannot
-     * have ended: the line above reaches the margin without closing punctuation and this one starts
-     * at the margin. NaN when the page has no such pair.
+     * Pairs of lines on this page where the text cannot have ended: the line above reaches the margin
+     * without closing punctuation and this one starts at the margin. Each is {height, distance}.
      */
-    static double linePitch(List<Row> ordered, double lh) {
-        List<Double> found = new ArrayList<>();
+    static List<double[]> wraps(List<Row> ordered, double lh) {
+        List<double[]> found = new ArrayList<>();
         for (int i = 1; i < ordered.size(); i++) {
             Row a = ordered.get(i - 1), b = ordered.get(i);
             if (a.table != null || b.table != null || a.colLeft != b.colLeft || a.colRight != b.colRight
@@ -480,9 +506,19 @@ public final class AliyunLayoutReader {
                     || align(a, lh) != Align.LEFT || align(b, lh) != Align.LEFT
                     || b.box.x0 - b.colLeft > 1.2 * lh || a.box.x1 < a.colRight - 1.5 * lh
                     || endsWithAny(a.text(lh), "。；：.;:!?！？")) continue;
-            found.add(b.top() - a.top());
+            found.add(new double[]{Math.max(a.box.h(), b.box.h()), b.top() - a.top()});
         }
-        return found.isEmpty() ? Double.NaN : found.stream().sorted().toList().get(found.size() / 2);
+        return found;
+    }
+
+    /**
+     * Distance between two lines of the same paragraph in print of this height; other sizes only count
+     * when the page shows none of this size. NaN when there is nothing to measure, or only larger print.
+     */
+    static double linePitch(List<double[]> wraps, double height) {
+        List<double[]> same = wraps.stream().filter(w -> Math.min(w[0], height) >= 0.85 * Math.max(w[0], height)).toList();
+        if (same.isEmpty()) same = wraps.stream().filter(w -> w[0] < height).toList();
+        return same.isEmpty() ? Double.NaN : same.stream().map(w -> w[1]).sorted().toList().get(same.size() / 2);
     }
 
     /** Remembers where the paragraph just closed sat on the page (for anchoring seals). */
@@ -514,12 +550,26 @@ public final class AliyunLayoutReader {
 
     static boolean isAsciiWord(char c) { return c < 128 && Character.isLetterOrDigit(c); }
 
+    /** "致：…" / "To: …": short and set apart like a heading, but printed as body text. */
+    private static final java.util.regex.Pattern ADDRESSEE =
+            java.util.regex.Pattern.compile("(?i)(?:致|To)\\s*[:：].*|致[\\s　].*[:：]");
+
+    /**
+     * Clearly larger than the body, or centred and somewhat larger: Latin letters fill less of the line
+     * height than Chinese characters. Long centred lines do not count, their box grows with the slant.
+     */
+    static boolean isTitle(Row r, Align align, double lh) {
+        return r.box.h() >= 1.4 * lh
+                || (align == Align.CENTER && r.box.h() >= 1.2 * lh && r.box.w() <= 0.7 * (r.colRight - r.colLeft));
+    }
+
     static void closePara(List<Block> out, StringBuilder text, Row first, Row last, Align align, int lines,
                           boolean gapAbove, boolean gapBelow, double lh) {
         if (text == null || first == null) return;
         Kind kind = Kind.BODY;
         boolean indent = first.box.x0 - first.colLeft > 1.2 * lh && align == Align.LEFT;
-        if (first.box.h() >= 1.4 * lh) kind = Kind.TITLE;
+        if (isTitle(first, align, lh)) kind = Kind.TITLE;
+        else if (ADDRESSEE.matcher(text).matches()) kind = Kind.BODY;
         else if (lines == 1 && align == Align.LEFT && !indent && gapAbove && gapBelow
                 && isShort(first) && !isSentenceEnd(text.toString())) kind = Kind.HEADING;
         out.add(new Para(text.toString(), kind, align, indent));
@@ -528,7 +578,8 @@ public final class AliyunLayoutReader {
     /** A short line that finishes a sentence, e.g. one carried over from the previous page, is not a heading. */
     static boolean isSentenceEnd(String text) {
         return Character.isLowerCase(text.charAt(0))
-                || (endsWithAny(text, "。；，;,") && !CHAPTER.matcher(text).matches());
+                || (endsWithAny(text, "。；，;,") && !CHAPTER.matcher(text).matches())
+                || LIST_AND.matcher(text).matches() || (text.endsWith(".") && text.split(" ").length > 4);
     }
 
     static OcrLayout.Table table(TableSrc t, double sx) {

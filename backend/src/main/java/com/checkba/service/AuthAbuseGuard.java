@@ -25,7 +25,8 @@ import java.util.function.LongSupplier;
  *       团队服务器现状；closed 时注册返回业务错误。</li>
  *   <li><b>凭据失败锁定</b>：按 IP+用户名维度计失败次数，{@value #MAX_LOGIN_FAILURES} 次
  *       失败锁 {@code LOCKOUT} 分钟。锁定期内的请求在校验凭据之前就被拒绝，不再计数
- *       （否则轮询会把锁无限续期）。</li>
+ *       （否则轮询会把锁无限续期）。转发官网的入口、客户访问码、认证器绑定与解绑走
+ *       {@link #reserveAttempt}：先占名额再核对，上限与锁定时长相同。</li>
  *   <li><b>注册限频</b>：按 IP 每小时最多 {@value #MAX_REGISTRATIONS_PER_WINDOW} 个新账号。</li>
  *   <li><b>成员查询限频</b>：按发起的项目管理员，每 10 分钟最多
  *       {@value #MAX_MEMBER_LOOKUPS_PER_WINDOW} 次「按手机号找同事」——查人与加人
@@ -82,7 +83,8 @@ public class AuthAbuseGuard {
     private final Map<String, WindowCounter> captchaChallenges = new ConcurrentHashMap<>();
     private final Map<String, WindowCounter> codeSends = new ConcurrentHashMap<>();
     private final Map<String, WindowCounter> memberLookups = new ConcurrentHashMap<>();
-    private final WindowCounter clientCodeFailures = new WindowCounter();
+    private final Map<String, WindowCounter> clientCodeFailures = new ConcurrentHashMap<>();
+    private final FailedAttemptLimiter attempts;
 
     @Autowired
     public AuthAbuseGuard(
@@ -96,6 +98,7 @@ public class AuthAbuseGuard {
         this.localMode = localMode;
         this.registrationMode = registrationMode;
         this.nowMillis = nowMillis;
+        this.attempts = new FailedAttemptLimiter(MAX_LOGIN_FAILURES, FAILURE_WINDOW, LOCKOUT, nowMillis);
     }
 
     // ==================== 注册闸 ====================
@@ -115,11 +118,15 @@ public class AuthAbuseGuard {
         if (localMode) return;
         FailureState state = loginFailures.get(loginKey(ip, username));
         if (state != null && state.lockedUntil > nowMillis.getAsLong()) {
-            throw new IllegalArgumentException(LangText.of(
-                    "尝试次数过多，该账号已临时锁定，" + LOCKOUT.toMinutes() + " 分钟后自动解除",
-                    "Too many attempts. This account is temporarily locked and will unlock automatically in "
-                            + LOCKOUT.toMinutes() + " minutes"));
+            throw lockedOut();
         }
+    }
+
+    private static IllegalArgumentException lockedOut() {
+        return new IllegalArgumentException(LangText.of(
+                "尝试次数过多，该账号已临时锁定，" + LOCKOUT.toMinutes() + " 分钟后自动解除",
+                "Too many attempts. This account is temporarily locked and will unlock automatically in "
+                        + LOCKOUT.toMinutes() + " minutes"));
     }
 
     /** 同 ip+用户名的登录串行化用的监视器：让每次尝试都能看到上一次的失败记录。local-mode 不限流，不需要串行。 */
@@ -150,33 +157,52 @@ public class AuthAbuseGuard {
         loginFailures.remove(loginKey(ip, username));
     }
 
-    // ==================== 客户访问码全站上限 ====================
+    // ==================== 先占名额再核对（转发官网的入口、客户访问码、认证器） ====================
 
-    /** 全站访问码失败在窗口内达到上限时拒绝（在按 IP 锁定之后、校验访问码之前调用）。 */
-    public void checkClientCodeGlobalCeiling() {
-        if (localMode) return;
-        long now = nowMillis.getAsLong();
-        synchronized (clientCodeFailures) {
-            if (now - clientCodeFailures.windowStart <= CLIENT_CODE_GLOBAL_WINDOW.toMillis()
-                    && clientCodeFailures.count >= MAX_CLIENT_CODE_FAILURES_GLOBAL) {
-                // 文案红线（见类注释）：不含「登录」「未授权」「请先」
-                throw new IllegalArgumentException(LangText.of(
-                        "访问码尝试次数过多，请几分钟后再试",
-                        "Too many access code attempts. Please try again in a few minutes"));
-            }
-        }
+    /**
+     * 占一个尝试名额，上限与锁定时长同密码登录。核对放在拿到名额之后，结果交给 {@link ReservedAttempt}。
+     *
+     * @param ip      来源地址；按用户计数的入口传 null
+     * @param entry   入口的固定标识，不掺用户输入
+     * @param account 实际核对的账号；认不出账号的入口传 null
+     */
+    public ReservedAttempt reserveAttempt(String ip, String entry, String account) {
+        if (localMode) return ReservedAttempt.UNLIMITED;
+        return attempts.reserve(loginKey(ip, entry), account, AuthAbuseGuard::lockedOut,
+                () -> new IllegalArgumentException(LangText.branded("[[brand]] 服务器暂时不可用，请稍后重试",
+                        "The [[brand]] server is temporarily unavailable, please retry shortly")));
     }
 
-    public void recordClientCodeFailure() {
-        if (localMode) return;
+    // ==================== 客户访问码全站上限 ====================
+
+    /** 全站访问码失败在窗口内达到上限时拒绝（占到按 IP 的名额之后、校验访问码之前调用）。 */
+    public ReservedAttempt reserveClientCodeGlobal() {
+        if (localMode) return ReservedAttempt.UNLIMITED;
+        // 文案红线（见类注释）：不含「登录」「未授权」「请先」
+        return reserveInWindow(clientCodeFailures, "", CLIENT_CODE_GLOBAL_WINDOW, MAX_CLIENT_CODE_FAILURES_GLOBAL,
+                () -> new IllegalArgumentException(LangText.of("访问码尝试次数过多，请几分钟后再试",
+                        "Too many access code attempts. Please try again in a few minutes")));
+    }
+
+    /** 检查与计数一步完成；没有 keep 的退回到占它的那个窗口里，窗口已经翻篇就不用退。 */
+    private ReservedAttempt reserveInWindow(Map<String, WindowCounter> counters, String key, Duration window, int max,
+                                            java.util.function.Supplier<IllegalArgumentException> refused) {
+        purgeIfOversized();
         long now = nowMillis.getAsLong();
-        synchronized (clientCodeFailures) {
-            if (now - clientCodeFailures.windowStart > CLIENT_CODE_GLOBAL_WINDOW.toMillis()) {
-                clientCodeFailures.windowStart = now;
-                clientCodeFailures.count = 0;
+        WindowCounter mine = counters.compute(key, (k, counter) -> {
+            if (counter == null || now - counter.windowStart > window.toMillis()) {
+                counter = new WindowCounter();
+                counter.windowStart = now;
             }
-            clientCodeFailures.count++;
-        }
+            if (counter.count >= max) throw refused.get();
+            counter.count++;
+            return counter;
+        });
+        Runnable giveBack = () -> counters.computeIfPresent(key, (k, counter) -> {
+            if (counter == mine) counter.count--;
+            return counter;
+        });
+        return new ReservedAttempt(() -> { }, giveBack, giveBack);
     }
 
     // ==================== 注册限频 ====================
@@ -226,30 +252,12 @@ public class AuthAbuseGuard {
         });
     }
 
-    public void checkCodeSendRate(String ip) {
-        if (localMode) return;
-        WindowCounter counter = codeSends.get(ip);
-        long now = nowMillis.getAsLong();
-        if (counter != null
-                && now - counter.windowStart <= CODE_WINDOW.toMillis()
-                && counter.count >= MAX_CODE_SENDS_PER_WINDOW) {
-            throw new IllegalArgumentException(LangText.of("验证码发送过于频繁，请稍后再试",
-                    "Verification codes are being requested too often, please try again later"));
-        }
-    }
-
-    public void recordCodeSend(String ip) {
-        if (localMode) return;
-        purgeIfOversized();
-        long now = nowMillis.getAsLong();
-        codeSends.compute(ip, (k, counter) -> {
-            if (counter == null || now - counter.windowStart > CODE_WINDOW.toMillis()) {
-                counter = new WindowCounter();
-                counter.windowStart = now;
-            }
-            counter.count++;
-            return counter;
-        });
+    /** 占一条发码额度；发出去了就 keep，没发成就退回。 */
+    public ReservedAttempt reserveCodeSend(String ip) {
+        if (localMode) return ReservedAttempt.UNLIMITED;
+        return reserveInWindow(codeSends, ip, CODE_WINDOW, MAX_CODE_SENDS_PER_WINDOW,
+                () -> new IllegalArgumentException(LangText.of("验证码发送过于频繁，请稍后再试",
+                        "Verification codes are being requested too often, please try again later")));
     }
 
     // ==================== 成员查询限频（按发起的项目管理员，查人与加人共用） ====================
