@@ -172,7 +172,7 @@ export default {
     canReadText() { return hasTtsText(this.text) },
     startDisabled() { return this.reading.generating || !this.canReadText || !this.selectedVoiceId },
     startLabel() {
-      if (this.reading.generating) return this.$t('panels.evPreparing')
+      if (this.reading.generating) return this.$t(this.reading.generated ? 'panels.evPreparing' : 'panels.evPreparingFirst')
       if (this.reading.status === 'error') return this.$t('panels.evRetry')
       return this.$t(this.reading.segments.length ? 'panels.evRestart' : 'panels.evGenerate')
     },
@@ -182,7 +182,7 @@ export default {
     canPause() { return ['playing', 'buffering'].includes(this.reading.status) },
     readingStatus() {
       if (this.reading.status === 'playing') return this.$t('panels.evReadingSegment', { current: this.reading.currentIndex + 1, total: this.reading.segments.length })
-      const keys = { buffering: 'evPreparingAudio', paused: 'evPaused', complete: 'evReadComplete', error: 'evGenerateFailed' }
+      const keys = { buffering: this.reading.generated ? 'evPreparingAudio' : 'evPreparingFirst', paused: 'evPaused', complete: 'evReadComplete', error: 'evGenerateFailed' }
       return this.$t('panels.' + (keys[this.reading.status] || 'evClickToPlay'))
     },
     /** 拿不到音色 = 引擎没就绪。问过之后才判，免得加载中先闪一下红字。 */

@@ -450,6 +450,7 @@ export default {
   "evStop": "Dừng",
   "evPreparedSegments": "{done} / {total} đoạn đã sẵn sàng",
   "evReadingSegment": "Đang đọc {current} / {total}",
+  "evPreparingFirst": "Đang chuẩn bị âm thanh…",
   "evPreparingAudio": "Đang chuẩn bị đoạn tiếp theo…",
   "evPaused": "Đã tạm dừng",
   "evReadComplete": "Hoàn tất — sẵn sàng phát lại",

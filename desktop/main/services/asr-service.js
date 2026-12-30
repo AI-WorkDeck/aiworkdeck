@@ -3,7 +3,7 @@
 const path = require('path')
 const fs = require('fs')
 const { findFreePort } = require('./service-manager')
-const { resolveServiceRoot, libDirFor, appDirFor } = require('./pysvc-runtime')
+const { resolveServiceRoot, libDirFor, appDirFor, guardedPythonEnv } = require('./pysvc-runtime')
 const { isServiceExcluded } = require('./build-profile')
 const { backendSaysInUse } = require('./pptx-service')
 
@@ -34,7 +34,7 @@ function spawnEnv(ctx) {
     ...process.env,
     // 包内 Python 不写 .pyc：往已签名 .app 里落 __pycache__ 会破坏签名封印（问题 91）
     PYTHONDONTWRITEBYTECODE: '1',
-    PYTHONPATH: libDir(ctx),
+    ...guardedPythonEnv(ctx, libDir(ctx)),
     PORT: String(ctx.ports['asr-service']),
     // 模型缓存与 ModelManager 下载侧一致；运行时强制离线——本地档的全部意义就是零出网，
     // 少了这一行，模型缺文件时 huggingface_hub 会去联网补，音频虽然没走但已经破了承诺

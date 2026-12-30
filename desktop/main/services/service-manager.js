@@ -378,10 +378,13 @@ class ServiceManager {
   }
 
   // Round-9 P1: SIGTERM 硬超时兜底（<5s）触发时同步向仍存活的子进程发 SIGKILL，绝不留孤儿 JVM 进程。
+  // dev-board#3078: a Python service leads a process group on macOS, so its children go too. On Windows its job
+  // object does the same as soon as the service itself ends (pysvc-guard/sitecustomize.py).
   forceKillAll() {
     this.closing = true
     for (const [, p] of this.procs) {
       if (p && p.exitCode == null && p.signalCode == null) {
+        if (process.platform !== 'win32' && p.pid) try { process.kill(-p.pid, 'SIGKILL') } catch (e) { /* not a group leader */ }
         try { p.kill('SIGKILL') } catch (e) { /* ignore */ }
       }
     }

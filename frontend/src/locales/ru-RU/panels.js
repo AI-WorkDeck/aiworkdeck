@@ -450,6 +450,7 @@ export default {
   "evStop": "Остановить",
   "evPreparedSegments": "{done} / {total} сегментов готово",
   "evReadingSegment": "Чтение {current} / {total}",
+  "evPreparingFirst": "Подготовка аудио…",
   "evPreparingAudio": "Подготовка следующего сегмента…",
   "evPaused": "Приостановлено",
   "evReadComplete": "Завершено — доступно повторное воспроизведение",

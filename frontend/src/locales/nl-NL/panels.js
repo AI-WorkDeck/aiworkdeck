@@ -450,6 +450,7 @@ export default {
   "evStop": "Stoppen",
   "evPreparedSegments": "{done} / {total} segmenten gereed",
   "evReadingSegment": "Lezen {current} / {total}",
+  "evPreparingFirst": "Audio wordt voorbereid…",
   "evPreparingAudio": "Volgende segment wordt voorbereid…",
   "evPaused": "Gepauzeerd",
   "evReadComplete": "Voltooid — klaar om opnieuw af te spelen",
