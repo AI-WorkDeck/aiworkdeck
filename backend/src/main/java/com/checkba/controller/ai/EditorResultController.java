@@ -41,6 +41,20 @@ public class EditorResultController {
         }
     }
 
+    /** 页面执行一条编辑器命令之前来认领；mayRun=false 就不执行（见 EditorBridgeService.claimEditorAction）。 */
+    @PostMapping("/editor-claim")
+    public org.springframework.http.ResponseEntity<?> claimEditorCommand(@RequestBody EditorClaim claim,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = com.checkba.controller.AuthController.getUserIdFromSession(sessionId);
+        if (!messageService.canUseConversation(claim.conversationId(), userId)) {
+            return org.springframework.http.ResponseEntity.status(403).build();
+        }
+        return org.springframework.http.ResponseEntity.ok(java.util.Map.of(
+                "mayRun", editorBridgeService.claimEditorAction(claim.requestId(), claim.conversationId())));
+    }
+
+    public record EditorClaim(String requestId, String conversationId) {}
+
     /**
      * 接收编辑器操作结果
      * 

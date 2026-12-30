@@ -4008,6 +4008,33 @@ export function getCheckpointRestoreWriteState(conversationId, fileId, restoreId
 }
 
 /**
+ * 执行一条编辑器指令前向后端认领。返回 false = 不许执行：后端已经不等它了，或同一条已经认领过。
+ * 分不清（两次都没连上，或第一次没收到回答）时不执行，并告诉后端「没有写入」，免得它等到超时。
+ */
+export async function claimEditorCommand(conversationId, requestId) {
+  let unsure = false
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await request({
+        url: '/api/ai/agent/editor-claim',
+        method: 'POST',
+        data: { conversationId, requestId },
+        header: { 'Content-Type': 'application/json' }
+      })
+      if (res?.mayRun === true) return true
+      break
+    } catch (e) {
+      unsure = true
+    }
+  }
+  if (unsure) {
+    const error = t('agentStream.docStreamReasonBlocked')
+    sendEditorResult(conversationId, requestId, false, { error, code: 'EDITOR_NOT_EXECUTED', retryable: true }, error).catch(() => {})
+  }
+  return false
+}
+
+/**
  * 发送编辑器操作结果到后端（双轨迁移：新路由 /editor-result；后端同版本起
  * 保留旧路由 /wps-result 别名供旧前端使用，见 docs/AI_ARCHITECTURE.md Phase 3）
  * @param {string} conversationId - 会话 ID

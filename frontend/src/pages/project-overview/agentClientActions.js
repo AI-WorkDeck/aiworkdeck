@@ -162,7 +162,8 @@ export const agentClientActionMethods = {
         // Project operations do not require an active document or an executor.
         if (action.tool === 'editor_command' && action.action === 'project_version_action') return this.handleProjectVersionAction(action)
         if (this._projectVersionBusy && action.tool === 'editor_command') {
-            return sendEditorResult(action.conversationId, action.requestId, false, null, this.$t('version.aiActionBusy'))
+            const busy = this.$t('version.aiActionBusy')
+            return sendEditorResult(action.conversationId, action.requestId, false, this._notExecuted(busy), busy)
         }
         if (this._projectVersionBusy && ['doc_open_file', 'doc_reload_file', 'text_reload_file'].includes(action.action)) return
         console.log('[ProjectOverview] Client Action:', action)
@@ -237,6 +238,8 @@ export const agentClientActionMethods = {
         }
         // 后端流式写入数据（doc_start_stream 工具）：缓冲后经 LibreOffice 执行器落字
         else if (action.action === 'doc_stream_data') {
+            if (this._docStreamIsOther(action)) return
+            if (action.gap) this._docStreamFailReason = this._docStreamText('docStreamReasonBlocked', '内容没能写进文档')
             this.handleDocStreamData(action.content || '')
         }
         // 后端流式写入结束：冲掉本地缓冲后让 worker 收尾（写掉尾行/尾表并复位状态机）。
@@ -244,12 +247,31 @@ export const agentClientActionMethods = {
         // 这条链路中间隔着 ChatInterface 的 emit('client-action')，emit 恒返回 undefined，
         // 所以不能只靠返回值往回传；返回值仍保留，供直接接线的调用方（含测试）使用。
         else if (action.action === 'doc_stream_end') {
-            const done = this.handleDocStreamEnd(action.payload)
+            if (action.gap && !this._docStreamIsOther(action)) this._docStreamFailReason = this._docStreamText('docStreamReasonBlocked', '内容没能写进文档')
+            const done = this._docStreamIsOther(action) ? this._refuseOtherDocStream(action.payload)
+                : this.handleDocStreamEnd(action.payload)
             if (typeof action.report === 'function') {
                 done.then(action.report).catch(e => action.report((e && e.message) || String(e)))
             }
             return done
         }
+    },
+
+    /** 明确没有执行的回执：后端据此告诉模型「没有写入，可以重做」，而不是「结果未知」。 */
+    _notExecuted(msg) {
+        return { error: msg, code: 'EDITOR_NOT_EXECUTED', retryable: true }
+    },
+    /** 这段正文不属于此刻正在写的那份文档（切走期间两段对话都在写）：写进去就进了别人的文件。 */
+    _docStreamIsOther(action) {
+        return action.conversationId != null && this._docStreamConversationId != null &&
+            action.conversationId !== this._docStreamConversationId
+    },
+    async _refuseOtherDocStream(payload) {
+        const reason = this._docStreamText('docStreamReasonWrongTarget', '编辑器当前打开的不是本次写入的目标文档')
+        if (payload?.receiptId && payload.conversationId) {
+            sendEditorResult(payload.conversationId, payload.receiptId, false, null, reason).catch(() => {})
+        }
+        return reason
     },
 
     // --- 流式写入（#79：LibreOffice 消费端，替代原 useWpsBridge.handleWpsStreamData）---
@@ -497,6 +519,8 @@ export const agentClientActionMethods = {
                 return
             }
 
+            if (action.claim && !await action.claim()) return
+
             // 1. 刷新文件列表以获取最新文件
             if (this.$refs.fileTree && this.$refs.fileTree.loadFiles) {
                 await this.$refs.fileTree.loadFiles()
@@ -568,6 +592,7 @@ export const agentClientActionMethods = {
             // 这条流式会话正式绑定到这份文件——flushDocStreamBuffer 落字前必须核对
             // executor 此刻服务的还是不是它，见文件头 shouldFlushDocStream。
             this._docStreamTargetFileId = file.id
+            this._docStreamConversationId = conversationId
             this._projectVersionStreamInterrupted = false
             // worker 端 markdown 状态机也要硬清（上一条流若异常中断会留下半张表/半行）
             try { await streamExecutor.executeCommand('stream_flush', { discard: true }) } catch (e) {}
@@ -673,7 +698,9 @@ export const agentClientActionMethods = {
         if (assistantFile) this.$refs?.chatInterface?.addContextNotice?.({ kind: 'assistant_file' }, action.conversationId)
         const msg = assistantFile ? this.$t('assistants.file.notInMatter')
             : this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')
-        await sendEditorResult(action.conversationId, action.requestId, false, null, msg)
+        // 助理文件、不给 AI 看的文件重做也写不进，不说「可以重做」
+        const retry = msg === this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')
+        await sendEditorResult(action.conversationId, action.requestId, false, retry ? this._notExecuted(msg) : null, msg)
     },
     registerAgentOpenTarget(action) {
         const targets = this._agentOpenTargets || (this._agentOpenTargets = new Map())
@@ -754,7 +781,7 @@ export const agentClientActionMethods = {
         // A timed-out detail request must not later steal focus or enable a stale command.
         entry.status = 'failed'
         const msg = this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')
-        await sendEditorResult(action.conversationId, action.requestId, false, null, msg)
+        await sendEditorResult(action.conversationId, action.requestId, false, this._notExecuted(msg), msg)
         return false
     },
 
@@ -1038,6 +1065,7 @@ export const agentClientActionMethods = {
         const { conversationId, requestId } = action
         const params = action.params || {}
         const reply = (ok, data, err) => sendEditorResult(conversationId, requestId, ok, data, err)
+        if (action.claim && !await action.claim()) return
         if (!this.canWriteProject) return reply(false, null, this.$t('workbenchOps.compareNoWritePermission'))
         const projectId = this.projectId
         let handle = null
@@ -1098,7 +1126,8 @@ export const agentClientActionMethods = {
 
     async handleEditorCommand(action) {
         if (this._projectVersionBusy) {
-            await sendEditorResult(action.conversationId, action.requestId, false, null, this.$t('version.aiActionBusy'))
+            const busy = this.$t('version.aiActionBusy')
+            await sendEditorResult(action.conversationId, action.requestId, false, this._notExecuted(busy), busy)
             return
         }
         if (action.action === 'doc_checkpoint_restore') return this.handleCheckpointRestore(action)
@@ -1113,7 +1142,8 @@ export const agentClientActionMethods = {
         const currentFileId = typeof this.resolveLibreExecutorFileId === 'function'
             ? this.resolveLibreExecutorFileId(this.libreOfficeExecutor) : null
         if (this._checkpointRestores?.has(String(currentFileId))) {
-            await sendEditorResult(action.conversationId, action.requestId, false, null, this._docStreamText('checkpointRestoringStepSkippedError', '检查点正在恢复，这一步未执行，请等待恢复完成'))
+            const skipped = this._docStreamText('checkpointRestoringStepSkippedError', '检查点正在恢复，这一步未执行，请等待恢复完成')
+            await sendEditorResult(action.conversationId, action.requestId, false, this._notExecuted(skipped), skipped)
             return
         }
         console.log('[ProjectOverview] ========== Editor Command Start ==========')
@@ -1141,13 +1171,21 @@ export const agentClientActionMethods = {
                         { error: msg, code: 'EDITOR_BOOTING', retryable: true }, msg)
                 } else {
                     // 等待期间实例落了失败态 / 被关掉：不再是「启动中」，照旧回未就绪
-                    await sendEditorResult(conversationId, requestId, false, null, this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档'))
+                    const gone = this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')
+                    await sendEditorResult(conversationId, requestId, false, this._notExecuted(gone), gone)
                 }
                 return
             }
         }
 
         if (await this.replyIfEditorLoadFailed(conversationId, requestId)) return
+        // 用户在看别的对话时，编辑器里开着哪份不再说明 AI 要改哪份：指令没写明、也不是这段对话刚改过的那份，就不写
+        const openFileId = () => String(this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor) ?? '')
+        if (action.away && !openTarget && action.targetFileId == null &&
+            this._agentLastFiles?.get(conversationId) !== openFileId()) {
+            await this.rejectAgentEditorTarget(action)
+            return
+        }
         // The load-failure check awaits a reply; recheck ownership before dispatching any write.
         // A successful open in this run is newer than the tool context's source-document hint.
         const expectedTarget = openTarget ? openTarget.fileId : action.targetFileId
@@ -1160,10 +1198,20 @@ export const agentClientActionMethods = {
             this._latestAgentOpen !== openTarget || openTarget.status !== 'opened' ||
             this.agentOpenSelection() !== openTarget.selection ||
             String(this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor)) !== String(openTarget.fileId))) {
-            await sendEditorResult(conversationId, requestId, false, null,
-                this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档'))
+            const moved = this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')
+            await sendEditorResult(conversationId, requestId, false, this._notExecuted(moved), moved)
             return
         }
+        // 真要动文档了才认领：后端已经不等的、已经执行过的，都不许再执行
+        const fileToEdit = openFileId()
+        if (action.claim) {
+            if (!await action.claim()) return
+            if (!this.libreOfficeExecutor || openFileId() !== fileToEdit) {
+                await this.rejectAgentEditorTarget(action)
+                return
+            }
+        }
+        (this._agentLastFiles ||= new Map()).set(conversationId, fileToEdit)
 
         // doc_export_pdf（dev-board#1065 T-25）：worker 回的是 PDF 字节，不能按通用路径原样回传
         // （Uint8Array 会被 JSON 展开成巨大的对象）。编成 base64 连同源文件 id 交给后端，由后端存进项目。

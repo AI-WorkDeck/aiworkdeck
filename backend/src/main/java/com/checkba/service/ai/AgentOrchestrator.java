@@ -4865,6 +4865,7 @@ public class AgentOrchestrator {
                 } else {
                 String summary = documentSummaryReply(aiMessage, response.finishReason(), guard,
                         () -> awaitSummarySave(guard));
+                summary = withStreamWriteProblem(summary, editorBridgeService.streamWriteOutcome(conversationId));
                 sendTextDelta(guard, summary);
                 aiMessage = dev.langchain4j.data.message.AiMessage.from(summary);
                 }
@@ -6578,6 +6579,17 @@ public class AgentOrchestrator {
             text = documentSummaryFallback(guard, saved.getAsBoolean());
         }
         return "<final>" + text + "</final>";
+    }
+
+    /** 逐字写进文档的正文没写完整（或分不清）时，汇报第一句先说这件事：模型只管生成，不知道页面写成了没有。 */
+    static String withStreamWriteProblem(String summary, EditorBridgeService.StreamWrite outcome) {
+        if (outcome == null || outcome == EditorBridgeService.StreamWrite.WRITTEN) return summary;
+        String notice = outcome == EditorBridgeService.StreamWrite.INCOMPLETE
+                ? LangText.of("这次生成的正文没有完整写进文档，请打开文档核对，缺少的部分需要重新生成。",
+                        "The text generated this time was not fully written to the document. Please check the document; the missing part needs to be generated again.")
+                : LangText.of("不确定这次生成的正文是否已完整写进文档，请打开文档核对。",
+                        "It is not certain that the text generated this time was fully written to the document. Please check the document.");
+        return "<final>" + notice + "\n\n" + summary.substring("<final>".length());
     }
 
     /**
