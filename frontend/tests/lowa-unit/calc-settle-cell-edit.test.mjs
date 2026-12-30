@@ -37,6 +37,7 @@ function worker(status, opts = {}) {
   // a sheet whose cell reads as empty: what the model holds while the typed text is still in the cell editor
   const cell = { getType: () => 'EMPTY' }
   const xModel = {
+    isModified: () => false,
     getSheets: () => ({ getByIndex: () => ({ getCellByPosition: () => cell }) }),
     createInstance: name => { assert.equal(name, 'com.sun.star.sheet.SheetCellRanges'); return noSelection },
   }

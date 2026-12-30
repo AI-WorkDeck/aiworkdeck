@@ -344,9 +344,15 @@ function relayModified(d) {
     try { hostTransport.send({ __lo: 'lo-relay', type: 'structure-changed', documentSeq: d.documentSeq }) } catch (e) { /* ignore */ }
     return
   }
+  if (d.cmd === 'doc-loaded') {
+    if (relayModified._timer) { clearTimeout(relayModified._timer); relayModified._timer = 0 }
+    lastModifiedRelay = 0
+    return
+  }
   if (d.cmd === 'save-snapshot') {
     // The first edit after this export must reach the host even if the previous
     // edit was within the ordinary 500 ms throttle window.
+    if (relayModified._timer) { clearTimeout(relayModified._timer); relayModified._timer = 0 }
     lastModifiedRelay = 0
     try { hostTransport.send({ __lo: 'lo-relay', type: 'save-snapshot', saveSnapshotId: d.saveSnapshotId }) } catch (e) { /* ignore */ }
     return
@@ -374,7 +380,19 @@ function relayModified(d) {
   commentShading?.documentChanged()
   inlineReview?.documentChanged()
   const now = Date.now()
-  if (now - lastModifiedRelay < 500) return
+  const since = now - lastModifiedRelay
+  if (since < 500) {
+    // Trailing send: never silently drop a cell commit / edit that falls inside the 500 ms window (dev-board#3081).
+    if (!relayModified._timer) {
+      relayModified._timer = setTimeout(() => {
+        relayModified._timer = 0
+        lastModifiedRelay = Date.now()
+        try { hostTransport.send({ __lo: 'lo-relay', type: 'modified' }) } catch (e) { /* ignore */ }
+      }, 500 - since)
+    }
+    return
+  }
+  if (relayModified._timer) { clearTimeout(relayModified._timer); relayModified._timer = 0 }
   lastModifiedRelay = now
   try { hostTransport.send({ __lo: 'lo-relay', type: 'modified' }) } catch (e) { /* ignore */ }
 }
@@ -509,7 +527,7 @@ try {
           try { activeOverlay?.focus?.() } catch (_) {}
         }
       }
-      if (shouldFocus && focusGuard) focusGuard.allow(applyActive)
+      if (shouldFocus && typeof focusGuard !== 'undefined' && focusGuard) focusGuard.allow(applyActive)
       else applyActive()
       if (!editorActive) {
         try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur() } catch (_) {}
@@ -547,7 +565,7 @@ try {
       if (!subFocused) {
         try { window.focus() } catch (_) {}
         const take = () => activeOverlay?.focus?.()
-        try { focusGuard ? focusGuard.allow(take) : take() } catch (_) {}
+        try { typeof focusGuard !== 'undefined' && focusGuard ? focusGuard.allow(take) : take() } catch (_) {}
       }
       try {
         hostTransport.send({
@@ -770,7 +788,8 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       sendCommand: (action, params) => endpoint.executor.executeCommand(action, params),
       // 覆盖层每做完一个移动光标的动作就报一声，宿主据此刷新工具栏激活态
       onCursorMoved: (event) => { relaySelection(); writingAssistance?.cursorMoved(event); semanticWriting?.cursorMoved(event); inlineReview?.cursorMoved() },
-      onCommitted: (text) => { if (text) hostTransport.send({ __lo: 'lo-relay', type: 'input-committed' }); writingAssistance?.committed(text); semanticWriting?.committed(text); inlineReview?.committed(text) },
+      onInputCommitted: (text) => { if (text) hostTransport.send({ __lo: 'lo-relay', type: 'input-committed' }) },
+      onCommitted: (text) => { writingAssistance?.committed(text); semanticWriting?.committed(text); inlineReview?.committed(text) },
       onAssistanceKey: (event) => writingAssistance?.keydown(event) || false,
       onCommentRequested: () => relayCommentRequest(),
       onSaveRequested: () => hostTransport.send({ __lo: 'lo-relay', type: 'save-request' }),

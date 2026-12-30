@@ -584,6 +584,18 @@ export const librePoolMethods = {
             delete this._libreEvictRetryTimers[key]
         }
         if (this._libreEvictRetryCounts) delete this._libreEvictRetryCounts[key]
+        if (this._libreEvictNotified) delete this._libreEvictNotified[key]
+    },
+    notifyLibreEvictBlocked(key, inst) {
+        if (!this._libreEvictNotified) this._libreEvictNotified = {}
+        if (this._libreEvictNotified[key]) return
+        this._libreEvictNotified[key] = true
+        if (typeof uni === 'undefined' || typeof uni.showToast !== 'function' || typeof this.$t !== 'function') return
+        const name = (inst && inst.file && (inst.file.name || inst.file.fileName)) || ''
+        const title = inst && inst.calcCellEditing
+            ? this.$t('editor.status.calcCellEditing')
+            : this.$t('workbenchOps.saveFailedNamed', { msg: name })
+        try { uni.showToast({ title, icon: 'none', duration: 3500 }) } catch (e) { /* ignore */ }
     },
     // LRU 淘汰：先自动保存再出池（出池即卸载，走组件自身的 dispose 流程）。
     async evictLibreInstance(key) {
@@ -595,11 +607,13 @@ export const librePoolMethods = {
             try {
                 // final: unloading follows, so an open PPT text edit and pending keys are collected first (#2657)
                 if ((await inst.flushSave({ timeoutMs, final: true, allowQuestion: false })) === false) {
+                    this.notifyLibreEvictBlocked(key, inst)
                     this.scheduleLibreEvictRetry(key)
                     return
                 }
             } catch (e) {
                 console.warn('[ProjectOverview] evict auto-save failed:', e)
+                this.notifyLibreEvictBlocked(key, inst)
                 this.scheduleLibreEvictRetry(key)
                 return
             }
