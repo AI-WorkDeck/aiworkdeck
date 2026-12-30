@@ -6,6 +6,8 @@ import { PPT_RESULT_EVENT, isPptResultForConversation } from '@/utils/pptGenerat
 import { toUserMessage } from '@/utils/userMessage.js'
 import { parseOwnAiError } from '@/utils/ownAiAccounts.js'
 import { fetchAgentConnection } from './sharedAgentConnection.mjs'
+import { createBackgroundRunFollower, isFileWork } from './backgroundRunFollower.mjs'
+import { claimEditorCommand } from '@/services/api.js'
 import { isCreditsRequired, isAccountRequired } from '@/utils/requireAccountCore.js'
 import { bqtErrorCode, bqtErrorMessage } from '@/utils/bqtBilling.js'
 import { ref, reactive, nextTick, onUnmounted, getCurrentInstance } from 'vue'
@@ -494,6 +496,62 @@ export function useAgentStream() {
         bubbles.value.splice(0, bubbles.value.length)
     }
 
+    // --- 切走以后接着执行 AI 的编辑器指令 ---
+    // 编辑器指令只有页面能执行。主连接切到别的对话后，原对话还在跑的那一轮由 follower 接着听，
+    // 只转交动文件的事件（见 backgroundRunFollower.mjs）；切回来时停下它，主连接照旧从离开的位置补收，
+    // 补收到的编辑器指令里 follower 已经转交过的（序号不大于 actionsHandledThrough）跳过。
+    const runsEditorCommands = () => !!clientActionHandler.value && !conversationScope   // 诉讼图的后台会话不改文档
+    const leftAt = new Map()          // conversationId -> 离开时主连接收到的事件序号
+    let actionsHandledThrough = 0
+    const streamGaps = new Set()      // 正在逐字写文档、而中间缺了几段的对话
+    const follower = createBackgroundRunFollower({
+        open: (conversationId, cursor, signal) => fetchAgentConnection(connectUrl(conversationId),
+            { method: 'GET', headers: connectHeaders(cursor), signal }),
+        onEvent: (conversationId, evt, dataStr, { gap }) => {
+            if (gap) streamGaps.add(conversationId)
+            if (isFileEvent(evt, dataStr)) forwardFileEvent(conversationId, evt, dataStr)
+        },
+    })
+    const keepFollowing = (conversationId) => {
+        if (!conversationId || !runsEditorCommands() || !(isStreaming.value || !roundSettled)) return
+        const seq = lastSseEventConversationId === conversationId ? lastSseEventSeq : 0
+        leftAt.delete(conversationId)
+        leftAt.set(conversationId, seq)
+        if (leftAt.size > 20) leftAt.delete(leftAt.keys().next().value)
+        follower.follow(conversationId, Math.max(seq, actionsHandledThrough), sseServerRun)
+    }
+    const resumeFrom = (conversationId) => {
+        actionsHandledThrough = follower.stop(conversationId)
+        const seq = leftAt.get(conversationId)
+        leftAt.delete(conversationId)
+        if (!seq) return
+        lastSseEventSeq = seq
+        lastSseEventId = String(seq)
+        lastSseEventConversationId = conversationId
+    }
+    const withClaim = (d, conversationId) => d.tool === 'editor_command'
+        ? { ...d, claim: () => claimEditorCommand(d.conversationId || conversationId, d.requestId) } : d
+    const noteStreamOpened = (d, conversationId) => {
+        if (d.action === 'doc_open_file_sync') streamGaps.delete(conversationId)
+    }
+    // 没有气泡可更新时（用户在看别的对话，或刚切回来、气泡还没恢复），动文件的事件仍要交给页面执行
+    const forwardFileEvent = (conversationId, evt, dataStr) => {
+        if (!clientActionHandler.value) return
+        try {
+            const d = JSON.parse(dataStr || '{}') || {}
+            if (evt === 'client_action') {
+                if (!isFileWork(d)) return
+                noteStreamOpened(d, conversationId)
+                clientActionHandler.value({ ...withClaim(d, conversationId), away: true })
+                return
+            }
+            const body = evt === 'doc_stream_data' ? { content: d.content || '' } : { payload: d }
+            clientActionHandler.value({ action: evt, ...body, conversationId, gap: streamGaps.has(conversationId) })
+        } catch (e) {
+            console.error('Failed to forward ' + evt, e)
+        }
+    }
+
     // --- SET CONVERSATION ID (with auto-reset) ---
     const setConversationIdWithReset = (id) => {
         contextProgress.value = null
@@ -501,7 +559,9 @@ export function useAgentStream() {
         // Only reset if actually changing conversations
         if (currentConversationId.value !== id) {
             console.log('[AgentStream] Conversation changing:', currentConversationId.value, '->', id)
+            keepFollowing(currentConversationId.value)
             resetSSE()
+            resumeFrom(id)
             fileChanges.value = []
         }
         currentConversationId.value = id
@@ -645,6 +705,24 @@ export function useAgentStream() {
     }
 
     // --- SSE Connection ---
+    // editorClaim：告诉后端本页面执行编辑器指令，且执行前会先认领（POST /editor-claim），没认领的后端可以放心收回
+    const connectUrl = (conversationId) => {
+        const query = [
+            runsEditorCommands() && 'editorClaim=true',
+            conversationScope && 'conversationScope=' + encodeURIComponent(conversationScope),
+        ].filter(Boolean).join('&')
+        return `${getApiBaseUrl()}/api/agent/connect/${conversationId}${query ? '?' + query : ''}`
+    }
+    // X-Client-Instance / Last-Event-ID 与 Office 任务窗格同一口径
+    // （office-addin/taskpane/lib/sse.js 的 requestHeaders），见 dev-board#803。
+    // Last-Event-ID 为空（首连、或切完会话的第一次）时整个头不带，
+    // 后端 replaySince 对缺省值什么都不补，与改造前行为一致。
+    const connectHeaders = (cursor) => ({
+        'Content-Type': 'application/json',
+        'X-Session-Id': getSessionId() || '',
+        'X-Client-Instance': clientInstanceId(),
+        ...(cursor ? { 'Last-Event-ID': cursor } : {})
+    })
     const connectSSE = (conversationId) => {
         if (sseAbortController && isConnected.value) return Promise.resolve()
 
@@ -652,9 +730,7 @@ export function useAgentStream() {
         // 持有本次连接自己的 controller 引用：旧连接结束时的清理（catch/finally）
         // 只允许作用于"自己还是当前连接"的情况，否则会把新连接的状态清掉（切换会话竞态）
         const myController = sseAbortController
-        const baseUrl = getApiBaseUrl()
-        const url = `${baseUrl}/api/agent/connect/${conversationId}${conversationScope ? '?conversationScope=' + encodeURIComponent(conversationScope) : ''}`
-        const sessionId = getSessionId()
+        const url = connectUrl(conversationId)
 
         return new Promise(async (resolve, reject) => {
             let connectTimedOut = false
@@ -671,18 +747,7 @@ export function useAgentStream() {
             }, 15000)
             try {
                 console.log('[AgentStream] Connecting SSE:', url)
-                // X-Client-Instance / Last-Event-ID 与 Office 任务窗格同一口径
-                // （office-addin/taskpane/lib/sse.js 的 requestHeaders），见 dev-board#803。
-                // Last-Event-ID 为空（首连、或切完会话的第一次）时整个头不带，
-                // 后端 replaySince 对缺省值什么都不补，与改造前行为一致。
-                const headers = {
-                    'Content-Type': 'application/json',
-                    'X-Session-Id': sessionId || '',
-                    'X-Client-Instance': clientInstanceId()
-                }
-                if (lastSseEventId && lastSseEventConversationId === conversationId) {
-                    headers['Last-Event-ID'] = lastSseEventId
-                }
+                const headers = connectHeaders(lastSseEventConversationId === conversationId ? lastSseEventId : '')
                 const response = await fetchAgentConnection(url, {
                     method: 'GET',
                     headers,
@@ -1326,6 +1391,12 @@ export function useAgentStream() {
     }
 
     // --- PARSER LOGIC --- (Using currentAssistantBubble.value)\n
+    const isFileEvent = (evt, dataStr) => {
+        if (['doc_stream_data', 'doc_stream_end'].includes(evt)) return true
+        if (evt !== 'client_action') return false
+        try { return isFileWork(JSON.parse(dataStr)) } catch (e) { return false }
+    }
+
     const parseSSELineFull = (line) => {
         if (!line.trim()) {
             if (currentEventData) {
@@ -1340,6 +1411,12 @@ export function useAgentStream() {
                 if (Number.isFinite(seq)) {
                     if (seq <= lastSseEventSeq) duplicate = true
                     else {
+                        // 切走期间已经由 follower 转交给页面的，不能再执行一遍
+                        if (seq <= actionsHandledThrough) duplicate = isFileEvent(currentEventName, currentEventData)
+                        else {
+                            const previous = Math.max(lastSseEventSeq, actionsHandledThrough)
+                            if (previous > 0 && seq !== previous + 1) streamGaps.add(currentConversationId.value)
+                        }
                         lastSseEventSeq = seq
                         lastSseEventId = currentEventId
                         lastSseEventConversationId = currentConversationId.value
@@ -1397,7 +1474,7 @@ export function useAgentStream() {
         // 后端重启过：事件序号从头数起。不清游标，新来的 run_state（中断 → 「继续」入口）和之后每一轮的正文
         // 都会被当成「已经收过」丢掉，半截回答看着像写完了（dev-board#2588 走查）
         if (evt === 'connected') {
-            if (sseServerRun && sseServerRun !== dataStr) { lastSseEventId = ''; lastSseEventSeq = 0 }
+            if (sseServerRun && sseServerRun !== dataStr) { lastSseEventId = ''; lastSseEventSeq = 0; actionsHandledThrough = 0 }
             sseServerRun = dataStr
             return
         }
@@ -1835,6 +1912,11 @@ export function useAgentStream() {
         }
 
         if (!currentAssistantBubble.value) {
+            // 切回来时后端先补发积压的事件、后给气泡快照：编辑器指令此刻丢掉就是漏写
+            if (isFileEvent(evt, dataStr)) {
+                forwardFileEvent(currentConversationId.value, evt, dataStr)
+                return
+            }
             // 终态事件不能因气泡指针缺失而丢弃：重连落在"RUNNING 但快照未建"窗口时
             // 若把 bubble_end/error/cancelled 一并吞掉，isStreaming 永久锁死、输入框
             // 永久禁用（F-06/F-07 确定性 hang）。这里至少要解锁全局状态。
@@ -1934,7 +2016,8 @@ export function useAgentStream() {
                 }
                 // Trigger registered callbacks
                 if (clientActionHandler.value) {
-                    clientActionHandler.value(d)
+                    noteStreamOpened(d, currentConversationId.value)
+                    clientActionHandler.value(withClaim(d, currentConversationId.value))
                 }
             } catch (e) {
                 console.error('Failed to parse client_action', e)
@@ -1975,7 +2058,8 @@ export function useAgentStream() {
                     }
                 }
                 if (clientActionHandler.value) {
-                    clientActionHandler.value({ action: evt, content: d.content || '' })
+                    clientActionHandler.value({ action: evt, content: d.content || '', conversationId: currentConversationId.value,
+                        gap: streamGaps.has(currentConversationId.value) })
                 }
             }
         } else if (evt === 'doc_stream_end') {
@@ -2009,6 +2093,7 @@ export function useAgentStream() {
                 // emit('client-action')，emit 恒返回 undefined，返回值传不回来
                 const ret = clientActionHandler.value({
                     action: 'doc_stream_end', payload: streamEndPayload, report: surfaceDocStreamFailure,
+                    conversationId: currentConversationId.value, gap: streamGaps.has(currentConversationId.value),
                 })
                 if (ret && typeof ret.then === 'function') {
                     ret.then(surfaceDocStreamFailure).catch(e => {
@@ -3215,6 +3300,7 @@ export function useAgentStream() {
             currentConversationId.value = null
             stopHeartbeatMonitor()
             resetSSE()
+            follower.stopAll()
         })
     }
 
