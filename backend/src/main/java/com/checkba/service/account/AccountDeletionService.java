@@ -91,6 +91,13 @@ public class AccountDeletionService {
     private com.checkba.service.mobile.MobileVersionObjectService versionObjects;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.ChatSuggestionRepository chatSuggestions;
+    /** dev-board#3049: which conversation a marked file came from. */
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.service.aigc.AigcLabelLedger aigcLabelLedger;
+
+    void setAigcLabelLedgerForTest(com.checkba.service.aigc.AigcLabelLedger ledger) {
+        this.aigcLabelLedger = ledger;
+    }
     /** dev-board#2604: the AI-edit ledger's records of this account. */
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.service.ai.EditLedgerFiles editLedgerFiles;
@@ -283,6 +290,7 @@ public class AccountDeletionService {
         if (chatSuggestions != null) chatSuggestions.deleteByUserId(userId);
         if (assistantTurns != null) assistantTurns.deleteByUserId(userId);
         if (editLedgerFiles != null) editLedgerFiles.deleteUser(userId);
+        if (aigcLabelLedger != null) aigcLabelLedger.deleteUser(userId);
         if (assistantSummaries != null) assistantSummaries.deleteByUserId(userId);
         if (assistantConsents != null) assistantConsents.deleteById(userId);
         // 每次同意、撤回的留痕是证明：留下，从现在起算三年（dev-board#2650）；只删现状那一行

@@ -300,7 +300,8 @@ public class AgentOrchestrator {
             cited.addAll(LegalSourceCheck.find(answer));
             guard.writtenTexts.forEach(t -> written.addAll(LegalSourceCheck.find(t)));
         }
-        if (amounts.isEmpty() && cited.isEmpty() && written.isEmpty()) return "";
+        if (amounts.isEmpty() && cited.isEmpty() && written.isEmpty()
+                && (guard == null || guard.lawContent.notice(answer).isEmpty())) return "";
         guard.opinionInstructions.forEach(s -> {
             FileReadLedger.noteGiven(conversationId, s);
             FileReadLedger.noteLegal(conversationId, null, LegalSourceCheck.fromUser(s));
@@ -342,6 +343,10 @@ public class AgentOrchestrator {
         written.removeIf(w -> cited.stream().anyMatch(c -> c.key().equals(w.key())));
         if (!cited.isEmpty() || !written.isEmpty()) notes.add(com.checkba.service.assignment.AssignmentTexts.legalSourceNotice(
                 answer, LegalSourceCheck.named(cited), LegalSourceCheck.named(written)));
+        if (guard != null) {
+            String mismatch = guard.lawContent.notice(answer);
+            if (!mismatch.isEmpty()) notes.add(mismatch);
+        }
         return String.join("\n", notes);
     }
 
@@ -835,6 +840,8 @@ public class AgentOrchestrator {
         final RunBudget budget = new RunBudget();
         // 法源不可用收口（gap P8）：法宝回不可用标记后，网页替代查询封顶 + 收尾一次「未核实」提醒
         final LawSourceDownPolicy lawSource = new LawSourceDownPolicy();
+        // 本轮查到的条文原文与回答内容比对（dev-board#3072）：直接引用原话或数字/期限不一致时提示
+        final LawArticleContentCheck lawContent = new LawArticleContentCheck();
         // 企业数据问答（dev-board#1922）：企查查优先、算式复核、覆盖不全不给否定结论
         final EnterpriseFiguresPolicy figures = new EnterpriseFiguresPolicy();
         boolean lawSourceFirstAllowed;
@@ -3467,9 +3474,11 @@ public class AgentOrchestrator {
         // 法源不可用态（gap P8）：任何工具输出带法宝不可用标记即进入；记录每条查到/失败/查无结果；放行的替代查询附「第几次 / 须标未核实」
         if (guard != null) {
             guard.lawSource.noteResult(toolName, rawArgs, result.success(), result.output());
+            guard.lawContent.noteToolResult(toolName, rawArgs, result.success(), result.output());
             if (result.success() && "browse_url".equals(toolName)
                     && LegalSourceCheck.officialPage(argument(rawArgs, "url"))) {
                 guard.lawSource.noteOfficialPageRead(result.output());
+                guard.lawContent.noteOfficialPageRead(result.output());
             }
             if (com.checkba.service.ai.tools.LegalTools.isVendorUnavailable(result.output())) {
                 java.util.Set<String> merged = new java.util.HashSet<>(guard.unusableTools);

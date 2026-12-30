@@ -37,6 +37,12 @@ public class AiDocxExportService {
     private final ProjectRagService projectRagService;
     private final StyleProfileResolver styleProfileResolver;
 
+    /** dev-board#3049: the implicit label of files the AI makes. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcFileLabels aigcLabels;
+
+    public void setAigcLabelsForTest(com.checkba.service.aigc.AigcFileLabels labels) { this.aigcLabels = labels; }
+
     /** write_docx 两条路径共用的 flexmark 配置：表格扩展（GFM 管道表）必须开。 */
     public static MutableDataSet markdownOptions() {
         MutableDataSet options = new MutableDataSet();
@@ -297,16 +303,31 @@ public class AiDocxExportService {
         return c == 0x9 || c == 0xA || c == 0xD || (c >= 0x20 && c <= 0xFFFD);
     }
 
+    /** 转换来的文字（PDF 转 Word、扫描件识别）：内容不是 AI 写的，不带 AIGC 标识。AI 写的走带 profile 的那个。 */
     @Transactional
     public ProjectFile exportMarkdownToDocx(Long projectId,
                                             Long parentId,
                                             Long userId,
                                             String fileName,
                                             String markdownContent) {
-        return exportMarkdownToDocx(projectId, parentId, userId, fileName, markdownContent, null);
+        return export(projectId, parentId, userId, fileName, markdownContent, null, bytes -> bytes);
     }
 
     /**
+     * 把对话里的一条回答存成 Word。{@code conversationId} 只在这次对话全部由平台通道回答时传，
+     * 文件才带 AIGC 标识；null = 不带（可能是用户自己的钥匙写的）。
+     */
+    @Transactional
+    public ProjectFile exportAnswerToDocx(Long projectId, Long parentId, Long userId, String fileName,
+                                          String markdownContent, String conversationId) {
+        return export(projectId, parentId, userId, fileName, markdownContent, null,
+                bytes -> aigcLabels == null || conversationId == null ? bytes
+                        : aigcLabels.stamp(bytes, "docx", "export-answer", userId, conversationId));
+    }
+
+    /**
+     * AI 写的内容，国内版带 AIGC 标识（dev-board#3049）。
+     *
      * @param profile 样式画像；null 时按 {@link StyleProfileResolver} 的顺序解析
      *                （项目 _模板/画像.json → SystemSetting → house-default）
      */
@@ -317,6 +338,15 @@ public class AiDocxExportService {
                                             String fileName,
                                             String markdownContent,
                                             StyleProfile profile) {
+        return export(projectId, parentId, userId, fileName, markdownContent, profile, this::labelled);
+    }
+
+    private byte[] labelled(byte[] docx) {
+        return aigcLabels == null ? docx : aigcLabels.stamp(docx, "docx", "write-docx");
+    }
+
+    private ProjectFile export(Long projectId, Long parentId, Long userId, String fileName, String markdownContent,
+                               StyleProfile profile, java.util.function.UnaryOperator<byte[]> label) {
         if (projectId == null) {
             throw new IllegalArgumentException("项目 ID 不能为空");
         }
@@ -334,7 +364,7 @@ public class AiDocxExportService {
 
         byte[] bytes;
         try {
-            bytes = renderDocx(projectId, markdownContent, profile).toByteArray();
+            bytes = label.apply(renderDocx(projectId, markdownContent, profile).toByteArray());
         } catch (Exception e) {
             log.error("AI 导出 Word 生成失败", e);
             throw new RuntimeException("生成 Word 文件失败: " + e.getMessage(), e);
@@ -359,15 +389,19 @@ public class AiDocxExportService {
     /**
      * 先生成完整的 docx 字节，再一次建好文件行（带元数据）与磁盘文件（dev-board#2509 交办结果）：
      * 项目文件夹里不出现空白模板那一刻，文件夹监听看到的只会是完整的文件。其他调用方照旧用 {@link #exportMarkdownToDocx}。
+     *
+     * @param askedBy        交办的用户；{@code conversationId} 是这次运行的对话。这里不在工具调用里，
+     *                       AIGC 编号要靠它们对回那次生成（dev-board#3049）
      */
     public ProjectFile exportMarkdownToDocxComplete(Long projectId, Long parentId, Long userId, String fileName,
-                                                    String markdownContent, String metaJson) {
+                                                    String markdownContent, String metaJson, Long askedBy, String conversationId) {
         if (projectId == null) throw new IllegalArgumentException("项目 ID 不能为空");
         if (!StringUtils.hasText(fileName)) throw new IllegalArgumentException("文件名不能为空");
         String markdown = stripXmlInvalidChars(markdownContent == null ? "" : markdownContent);
         byte[] bytes;
         try {
             bytes = renderDocx(projectId, markdown, null).toByteArray();
+            if (aigcLabels != null) bytes = aigcLabels.stamp(bytes, "docx", "assignment", askedBy, conversationId);
         } catch (Exception e) {
             throw new RuntimeException("生成 Word 文件失败: " + e.getMessage(), e);
         }
@@ -387,20 +421,42 @@ public class AiDocxExportService {
      */
     public ProjectFile overwriteMarkdownDocx(Long projectId, Long fileId, Long userId,
                                              String markdownContent, StyleProfile profile) {
+        return overwrite(projectId, fileId, userId, markdownContent, profile,
+                (old, next) -> aigcLabels.rewrite(old, next, "docx", "write-docx"));
+    }
+
+    /** 交办结果覆盖自己没写完的那份；后两个参数同 {@link #exportMarkdownToDocxComplete}。 */
+    public ProjectFile overwriteMarkdownDocx(Long projectId, Long fileId, Long userId, String markdownContent,
+                                             Long askedBy, String conversationId) {
+        return overwrite(projectId, fileId, userId, markdownContent, null,
+                (old, next) -> aigcLabels.rewrite(old, next, "docx", "assignment", askedBy, conversationId));
+    }
+
+    private ProjectFile overwrite(Long projectId, Long fileId, Long userId, String markdownContent, StyleProfile profile,
+                                  java.util.function.BinaryOperator<byte[]> label) {
         String markdown = stripXmlInvalidChars(markdownContent == null ? "" : markdownContent);
-        ByteArrayOutputStream bos;
+        byte[] bytes;
         try {
-            bos = renderDocx(projectId, markdown, profile);
+            bytes = renderDocx(projectId, markdown, profile).toByteArray();
+            if (aigcLabels != null) bytes = label.apply(bytesOrNull(fileId), bytes);
         } catch (Exception e) {
             throw new RuntimeException("生成 Word 文件失败: " + e.getMessage(), e);
         }
-        ProjectFile file = projectFileService.overwriteBinaryContent(projectId, fileId, bos.toByteArray(), userId);
+        ProjectFile file = projectFileService.overwriteBinaryContent(projectId, fileId, bytes, userId);
         try {
             projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), file.getFilePath());
         } catch (Exception ragEx) {
             log.warn("刷新项目知识库失败: projectId={}, fileId={}", projectId, file.getId(), ragEx);
         }
         return file;
+    }
+
+    private byte[] bytesOrNull(Long fileId) {
+        try {
+            return projectFileService.getFileBytes(fileId);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** 供单测与导出路径共用：把 Markdown 渲染为应用过样式画像、分页符与元数据提示块的 OOXML 字节。 */

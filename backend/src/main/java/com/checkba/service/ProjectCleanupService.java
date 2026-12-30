@@ -147,6 +147,7 @@ public class ProjectCleanupService {
     private final ObjectProvider<ProjectService> projectService;
     private final ObjectProvider<StorageServiceFactory> storages;
     private final ObjectProvider<EditLedgerFiles> editLedger;
+    private final ObjectProvider<com.checkba.service.aigc.AigcLabelLedger> aigcLabels;
     private final ObjectProvider<DocumentCheckpointService> checkpoints;
     private final ObjectProvider<ProjectRagService> rag;
     private final ObjectProvider<MobileDirectoryPurgeMarkers> directoryMarkers;
@@ -404,6 +405,10 @@ public class ProjectCleanupService {
             done &= step(id, "edit records", () -> {
                 EditLedgerFiles files = editLedger.getIfAvailable();
                 if (files != null) files.deleteConversationOrFail(conversation);
+            });
+            done &= step(id, "label records", () -> {
+                var ledger = aigcLabels.getIfAvailable();
+                if (ledger != null) ledger.deleteConversationOrFail(conversation);
             });
         }
         done &= step(id, "recognized text", () -> {

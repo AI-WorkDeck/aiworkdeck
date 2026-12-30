@@ -10,7 +10,7 @@ DdExportService 2
 DesktopRefHandler 1
 DocCompareTools 1
 DocInsightService 3
-DocumentEditTools 5
+DocumentEditTools 6
 DocumentReadService 7
 DocumentTextService 10
 EditorBridgeService 1
@@ -31,7 +31,7 @@ PdfTools 3
 PdfVisualTools 1
 PluginDevService 3
 PluginHostImpl 3
-PptxTools 6
+PptxTools 7
 ProjectFileAccessService 2
 ProjectFileController 2
 ProjectFileService 22
@@ -53,6 +53,7 @@ WebVerifyTools 1
 AccountClosureLedger 2
 AccountRestoreReplay 1
 AccountService 1
+AigcLabelLedger 2
 ArchiveSigningKeyService 2
 BrandConfig 2
 CapabilityInstallService 1
@@ -103,11 +104,11 @@ VaultSyncService 2
 WebTools 1
 
 [loads only what the feature wrote itself, or the page layout without the text]
-AiDocxExportService 1
+AiDocxExportService 2
 DocxProfileReader 2
 ImageAssetTools 2
 LitigationPngService 1
-LitigationVisualPanelService 8
+LitigationVisualPanelService 11
 LitigationVisualService 1
 LitigationVisualTools 4
 StyleProfileResolver 1
@@ -147,7 +148,7 @@ PendingOfficeDraftStore 5
 ProjectFileCleanCopyService 1
 ProjectFileContentService 7
 ProjectFilePdfLocateController 1
-ProjectFilePdfService 2
+ProjectFilePdfService 3
 ProjectObjectTransferService 5
 ProjectRepoService 14
 PluginCaseFiles 1
@@ -204,3 +205,6 @@ FileContentExtractorService 2
 
 [its own record of what the AI itself last saw in the open document; the orchestrator quotes from it only when the open document is not kept from the AI]
 EditLedgerFiles 4
+
+[looks only for the label of AI-generated content in the file; no text comes out]
+AigcFileLabels 2

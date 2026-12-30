@@ -43,6 +43,10 @@ public class DdMaterialService {
     private final ObjectMapper json;
     private final TransactionTemplate transactions;
     private final Map<Long, Object> locks = new ConcurrentHashMap<>();
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcFileLabels aigcLabels;
+
+    void setAigcLabelsForTest(com.checkba.service.aigc.AigcFileLabels labels) { this.aigcLabels = labels; }
 
     public record Material(ProjectFile file, Long itemId, Long submissionId, int version, String title, String reviewStatus, String aiStatus) {}
     public record Snapshot(JsonNode request, List<JsonNode> items, List<Material> materials) {}
@@ -196,7 +200,10 @@ public class DdMaterialService {
                     "Working papers were modified during generation; please redraft with the latest materials (inconsistent report was not saved)"));
         requireCurrentApprovals(job, snapshot);
         String name = safeName(snapshot.request().path("name").asText()) + LangText.of("-尽调报告初稿.docx", "-DD-Report-Draft.docx");
-        byte[] bytes = render(job.getProjectId(), snapshot.request().path("name").asText(), paragraphs);
+        byte[] rendered = render(job.getProjectId(), snapshot.request().path("name").asText(), paragraphs);
+        // 只有留下了 AI 写的段落才盖 AIGC 标识；全是固定的「待核实」提示时，这份文件里没有 AI 的内容（dev-board#3049）
+        byte[] bytes = aigcLabels == null || paragraphs.stream().allMatch(p -> p.linkKey() == null) ? rendered
+                : aigcLabels.stamp(rendered, "docx", "dd-report-" + job.getId(), job.getUserId(), null);
         ProjectFile report = transactions.execute(tx -> {
             Long folder = folder(job.getProjectId(), job.getUserId(), null, "_交付件");
             ProjectFile created = jobs.saveFile(job.getProjectId(), job.getUserId(), name, "docx", bytes, folder);
