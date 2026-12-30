@@ -238,6 +238,7 @@ public final class LegalSourceCheck {
             Matcher after = Pattern.compile("^.?\\s?[(（][^()（）\\n]{1,40}[)）]").matcher(s.substring(in[1], Math.min(s.length(), in[1] + 45)));
             // 一句引了几条时，「前者未核实」只管前一条（#3050 第五轮 B6）
             boolean sentMarked;
+            int groupCount = 1, which = 0;
             if (h.article != null) {
                 List<String> arts = new ArrayList<>();
                 List<List<Integer>> groups = new ArrayList<>();
@@ -247,12 +248,17 @@ public final class LegalSourceCheck {
                     if (g < 0) { arts.add(o.article); groups.add(new ArrayList<>()); g = arts.size() - 1; }
                     groups.get(g).add(o.start);
                 }
-                sentMarked = LawSourceDownPolicy.markCovers(s, in, groups, arts.indexOf(h.article), MARKED);
+                groupCount = groups.size();
+                which = arts.indexOf(h.article);
+                sentMarked = LawSourceDownPolicy.markCovers(s, in, groups, which, MARKED);
             } else {
                 sentMarked = MARKED.matcher(sent).find();
             }
+            // 句后括号里的「前者 / 后者」也只管它指的那条（#3050 第六轮 B4）
+            boolean trailMarked = after.find() && MARKED.matcher(after.group()).find()
+                    && LawSourceDownPolicy.trailCovers(after.group(), groupCount, which);
             if (within(notices, h.start) || noticed.indexOf(written) >= 0
-                    || (!selfVerified && (sentMarked || after.find() && MARKED.matcher(after.group()).find()))) marked.add(item.key());
+                    || (!selfVerified && (sentMarked || trailMarked))) marked.add(item.key());
             else found.add(item);
         }
         found.removeIf(i -> marked.contains(i.key()));
@@ -318,10 +324,112 @@ public final class LegalSourceCheck {
         return List.copyOf(new java.util.LinkedHashSet<>(out.values()));
     }
 
-    /** 律师说的话：利率算出处；只有一大段贴进来的材料里的法条才算。 */
+    /**
+     * 律师说的话：利率算出处；法条只认一大段贴进来的材料里、条号后面紧跟着条文正文的那几条——
+     * 一大段案情加一句「请问第584条是否适用？」不算贴了条文（#3050 第六轮 B2）。
+     */
     public static Doc fromUser(String text) {
         Doc d = collect(text, false);
-        return text != null && text.length() > PASTED ? d : new Doc(Set.of(), Set.of(), Set.of(), Set.of(), d.rates(), d.lpr(), false);
+        if (text == null || text.length() <= PASTED) return new Doc(Set.of(), Set.of(), Set.of(), Set.of(), d.rates(), d.lpr(), false);
+        String s = plain((text.length() > MAX_TEXT ? text.substring(0, MAX_TEXT) : text).replace("*", "").replace("`", ""));
+        Set<String> pasted = new HashSet<>();
+        for (Hit h : articles(s, false)) if (LawSourceDownPolicy.provisionTextFollows(s.substring(h.end))) pasted.add(h.article);
+        Set<String> cites = new HashSet<>();
+        for (String c : d.cites()) if (pasted.contains(c.substring(c.lastIndexOf('#') + 1))) cites.add(c);
+        Set<String> articles = new HashSet<>(d.articles());
+        articles.retainAll(pasted);
+        return new Doc(cites, d.laws(), articles, Set.of(), d.rates(), d.lpr(), d.authority() && !articles.isEmpty());
+    }
+
+    // ---- 条文正文（#3050 第六轮 B1）：结果里要有这一条自己的条文措辞，只写条号、摘要、元数据都不算 ----
+
+    private static final Pattern ZH_ARTICLE_NO = Pattern.compile(
+            "第\\s*([零〇一二三四五六七八九十百千万两0-9０-９]{1,8})\\s*条(?:\\s*之\\s*([一二三四五六七八九十0-9]{1,3}))?");
+    private static final Pattern PROVISION_WORDING = Pattern.compile("应当|不得|可以|有权|的，|者，|(?i)\\b(?:shall|may|must|where)\\b");
+    /** 不是条文本身的说法：摘要、转述、元数据、链接。 */
+    private static final Pattern NOT_PROVISION = Pattern.compile(
+            "摘要|概要|概括|大意|概述|主要内容|规定了|原文|另查|请查阅|该条(?:规定|指出|明确|主要)|本条(?:规定了|主要|讲|是关于|涉及)"
+                    + "|施行日期|发布日期|公布日期|生效日期|效力级别|时效性|发布部门|制定机关|https?://|(?i:summar|see\\s+(?:art|sec))");
+    private static final Pattern PIECE_END = Pattern.compile("[。；;\\n]");
+    private static final Pattern PIECE_LEAD = Pattern.compile("^[\\s　:：，,、“\"「『\\[{]*(?:[（(][^）)\\n]{0,8}[）)])?[\\s　:：，,、“\"「『]*");
+
+    /** 一句（到句号、分号或换行）是不是条文措辞；fullStop：这一句以句号或分号收住。 */
+    private static boolean provisionPiece(String piece, boolean fullStop) {
+        String t = piece.replaceAll("【[^】\\n]{0,30}】|《[^《》\\n]{0,60}》", "");
+        t = ZH_ARTICLE_NO.matcher(t).replaceAll("");
+        t = PIECE_LEAD.matcher(t).replaceFirst("").strip();
+        // 节选到半句、以省略号收住的条文（「每满一年支付一个月工资……」）也算一句：要有逗号分句，标题式的「关于……的规定……」不算
+        if (!fullStop && (t.endsWith("…") || t.endsWith("...")) && t.indexOf('，') > 0) fullStop = true;
+        return t.length() >= 8 && (fullStop || PROVISION_WORDING.matcher(t).find()) && !NOT_PROVISION.matcher(t).find()
+                && !NOTHING_FOUND.matcher(t).lookingAt() && t.indexOf('？') < 0 && t.indexOf('?') < 0;
+    }
+
+    /** 文字里有没有一句是条文措辞。 */
+    static boolean holdsProvisionText(String text) {
+        if (text == null) return false;
+        int from = 0;
+        for (Matcher e = PIECE_END.matcher(text); ; ) {
+            boolean more = e.find();
+            int to = more ? e.start() : text.length();
+            if (provisionPiece(text.substring(from, to), more && text.charAt(e.start()) != '\n')) return true;
+            if (!more) return false;
+            from = e.end();
+        }
+    }
+
+    /** 条号后面（到下一个条号前）第一句有内容的话是不是条文措辞：「第五百八十五条（现行有效）\n施行日期：…」不是。 */
+    private static boolean provisionTextAfterNumber(String after) {
+        int from = 0;
+        for (Matcher e = PIECE_END.matcher(after); ; ) {
+            boolean more = e.find();
+            int to = more ? e.start() : after.length();
+            String piece = after.substring(from, to);
+            String clean = PIECE_LEAD.matcher(piece.replaceAll("【[^】\\n]{0,30}】|《[^《》\\n]{0,60}》", "")).replaceFirst("").strip();
+            if (!clean.isEmpty()) return provisionPiece(piece, more && after.charAt(e.start()) != '\n');
+            if (!more) return false;
+            from = e.end();
+        }
+    }
+
+    /** 结果里带了条文正文的中文条号（主条号）。 */
+    static Set<String> articlesWithText(String output) {
+        Set<String> out = new HashSet<>();
+        if (output == null) return out;
+        Matcher m = ZH_ARTICLE_NO.matcher(output);
+        List<int[]> spans = new ArrayList<>();
+        List<String> numbers = new ArrayList<>();
+        while (m.find()) {
+            spans.add(new int[]{m.start(), m.end()});
+            String half = m.group(1).replace('０', '0').replace('１', '1').replace('２', '2').replace('３', '3').replace('４', '4')
+                    .replace('５', '5').replace('６', '6').replace('７', '7').replace('８', '8').replace('９', '9');
+            Long n = ChineseNumerals.parse(half);
+            numbers.add(n == null ? null : String.valueOf(n));
+        }
+        for (int i = 0; i < spans.size(); i++) {
+            if (numbers.get(i) == null || out.contains(numbers.get(i))) continue;
+            int to = i + 1 < spans.size() ? spans.get(i + 1)[0] : output.length();
+            if (provisionTextAfterNumber(output.substring(spans.get(i)[1], Math.min(to, spans.get(i)[1] + 300)))) out.add(numbers.get(i));
+        }
+        return out;
+    }
+
+    /** 只留带了条文正文的条号；结果里没有中文条号（英文判例库等）的照旧。 */
+    static Doc onlyWithText(Doc doc, String output) {
+        if (doc == null || output == null || !ZH_ARTICLE_NO.matcher(output).find()) return doc;
+        Set<String> withText = articlesWithText(output);
+        java.util.function.Predicate<String> keep = a -> withText.contains(a.contains(".") ? a.substring(0, a.indexOf('.')) : a);
+        Set<String> cites = new HashSet<>();
+        for (String c : doc.cites()) if (keep.test(c.substring(c.lastIndexOf('#') + 1))) cites.add(c);
+        Set<String> articles = new HashSet<>();
+        for (String a : doc.articles()) if (keep.test(a)) articles.add(a);
+        Set<Range> ranges = new HashSet<>();
+        for (Range r : doc.ranges()) if (withText.contains(String.valueOf(r.from())) && withText.contains(String.valueOf(r.to()))) ranges.add(r);
+        return new Doc(cites, doc.laws(), articles, ranges, doc.rates(), doc.lpr(), doc.authority());
+    }
+
+    /** 官方法律网页：只认带了条文正文的条号，网页只列条号、目录的不算（#3050 第六轮 B1）。 */
+    public static Doc fromOfficialPage(String output) {
+        return onlyWithText(collect(output, true), output);
     }
 
     /** 法律数据库工具的结果；没查到、不可用时返回 null——那时回执里的条号只是把查询词又念了一遍。 */
@@ -335,6 +443,8 @@ public final class LegalSourceCheck {
             // 截断了的 JSON：按正文看
         }
         if (!holdsText(json == null ? head : json)) return null;
+        // 单条查询：结果里要有一句条文措辞；只回来一个「第五百八十四条」、施行日期这类的不算查到（#3050 第六轮 B1）
+        if ("get_law_article".equals(tool) && !holdsProvisionText(output)) return null;
         if ("get_law_article".equals(tool)) try {
             var args = cn.hutool.json.JSONUtil.parseObj(argsJson);
             String title = args.getStr("title", "").replaceAll("[《》]", "").strip();
@@ -348,7 +458,7 @@ public final class LegalSourceCheck {
         } catch (RuntimeException e) {
             // 参数读不出来：只看结果正文
         }
-        return collect(output, true);
+        return onlyWithText(collect(output, true), output);
     }
 
     private static final Pattern NOTHING_FOUND = Pattern.compile(
@@ -406,8 +516,11 @@ public final class LegalSourceCheck {
         if (NOTHING_FOUND.matcher(leadOf(t)).find()) return true;
         int nl = t.indexOf('\n');
         if (nl < 0 || nl > 160) return false;
+        // 条文标题在第一行，或第一行是供应商抬头、标题在第二行（#3050 第六轮 B3）
         Matcher h = ARTICLE_HEADING.matcher(t);
-        return h.find() && h.start() < nl && shortSaysNothing(t);
+        if (!h.find() || h.start() > 160) return false;
+        int line = t.lastIndexOf('\n', h.start()) + 1;
+        return (line == 0 || line == nl + 1) && shortSaysNothing(t.substring(line));
     }
 
     /** 标题与后文之间的空白、标点。 */

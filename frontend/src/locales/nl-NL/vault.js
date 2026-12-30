@@ -249,6 +249,7 @@ export default {
   errLocalAiMemory: "‘Teamregels’ bevat regels voor het hele team. Deze map kan niet op ‘Alleen lokale AI’ worden ingesteld en zulke mappen kunnen er niet naartoe worden verplaatst.",
   errLocalAiList: 'De lijst ‘Alleen lokale AI’ is niet leesbaar. Maak deze eerst opnieuw.',
   localAiOriginal: 'Alleen AI op deze computer mag deze kopie lezen. Cloud-AI kan het origineel in het project nog lezen; kies daarvoor ‘{hide}’ om dat te voorkomen.',
+  localAiOriginalOff: 'Alleen AI op deze computer mag deze kopie lezen. Cloud-AI kan het origineel in het project nog lezen.',
   metaSaved: 'Opgeslagen door {name} · {time}',
   metaChecked: 'Gecontroleerd door {name} · {time}',
   namesReplacedTag: 'Cliëntnamen vervangen',

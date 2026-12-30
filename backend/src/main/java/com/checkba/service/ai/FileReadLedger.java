@@ -226,7 +226,7 @@ public final class FileReadLedger {
     public static boolean noteLookup(String conversationId, String tool, String argsJson, String output) {
         if ("search_web".equals(tool)) return true;
         if ("browse_url".equals(tool)) {
-            if (LegalSourceCheck.officialPage(urlIn(argsJson))) noteLegal(conversationId, null, LegalSourceCheck.collect(output, true));
+            if (LegalSourceCheck.officialPage(urlIn(argsJson))) noteLegal(conversationId, null, LegalSourceCheck.fromOfficialPage(output));
             return true;
         }
         if (!LegalSourceCheck.isLegalDatabase(tool)) return false;

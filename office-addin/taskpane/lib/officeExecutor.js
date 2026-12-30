@@ -28,7 +28,7 @@ import { officeAvailable, detectHost, readExcelSheet, readPptSlides, excelRangeT
 import {
   parseLocator, sliceByHeading, capReferenceText, blankPageText, unsupportedLocatorError
 } from './referenceRead.js'
-import { minimalEdits, substringEdits } from './minimalEdit.js'
+import { lineEdits, substringEdits } from './minimalEdit.js'
 import { findAllNormalized, describeAnchorFailure } from './textMatch.js'
 import { normalizeBatchItems, sortByIndex } from './batchEdits.js'
 import { pageText } from './textPaging.js'
@@ -429,7 +429,7 @@ export async function locateInDocument(text) {
 /* ==================== Word 最小修订（minimal redline） ====================
  * TrackAll 下对整个命中 Range 直接 insertText(replace) 会记成「整段删除 +
  * 整段插入」——「我爱你」改「我恨你」在修订面板里读作删「我爱你」加
- * 「我恨你」。这里先用 minimalEdits 算出字符级差异段，再只对差异段落笔，
+ * 「我恨你」。这里先用 lineEdits 算出差异段，再只对差异段落笔，
  * 修订面板里就只剩删「爱」加「恨」（与桌面端 LOWA 的 applyMinimalRedline
  * 同口径，PR#188）。
  *
@@ -466,7 +466,15 @@ function hasLoneSurrogate(s) {
 
 /** Word 的 search 能安全吃下的查找串：非空、不超 255、不含特殊码前缀 ^、码元完整 */
 function searchable(s) {
-  return !!s && s.length <= WORD_SEARCH_MAX_CHARS && !s.includes('^') && !hasLoneSurrogate(s)
+  return !!s && s.length <= WORD_SEARCH_MAX_CHARS && !/[\^\v\r\n]/.test(s) && !hasLoneSurrogate(s)
+}
+
+/**
+ * 要连换行一起删的旧文的查找串：软换行写 ^l、段落符写 ^p（Word 查找框的写法，
+ * 在 Office.js 上未经真机验证）。查不到就定位不唯一，照旧回退整段替换。
+ */
+function breaksAsCodes(s) {
+  return s.replace(/\v/g, '^l').replace(/[\r\n]/g, '^p')
 }
 
 /**
@@ -484,6 +492,12 @@ function buildLocator(rangeText, edit) {
   const seg = edit.oldText
   const len = rangeText.length
   if (seg) {
+    if (/[\v\r\n]/.test(seg)) {
+      const needle = breaksAsCodes(seg)
+      const plain = seg.replace(/[\v\r\n]/g, '')
+      if (needle.length > WORD_SEARCH_MAX_CHARS || (plain && !searchable(plain)) || countOccurrences(rangeText, seg) !== 1) return null
+      return { mode: 'direct', needle }
+    }
     if (!searchable(seg)) return null
     if (countOccurrences(rangeText, seg) === 1) return { mode: 'direct', needle: seg }
     for (let pad = 1; ; pad++) {
@@ -510,6 +524,21 @@ function buildLocator(rangeText, edit) {
   return null
 }
 
+/** 旧文长过查找串上限的一段拆成几截来定位（新文跟最后一截走），免得整个命中区间跟着整段替换 */
+function inSearchableParts(edit) {
+  if (breaksAsCodes(edit.oldText).length <= WORD_SEARCH_MAX_CHARS) return [edit]
+  // 按码点切，不劈开代理对；一截最多 100 个码点，全是 ^l、^p 或代理对也不超上限
+  const chars = Array.from(edit.oldText)
+  const parts = []
+  let start = edit.start
+  for (let k = 0; k < chars.length; k += 100) {
+    const oldText = chars.slice(k, k + 100).join('')
+    parts.push({ start, end: start + oldText.length, oldText, newText: k + 100 < chars.length ? '' : edit.newText })
+    start += oldText.length
+  }
+  return parts
+}
+
 /**
  * 最小修订的**纯 JS 规划阶段**（不碰 Office.js，不排队任何请求）。
  * 拆出来是为了让批量改写（replace_batch）能把 N 处的定位排进同一次
@@ -520,13 +549,13 @@ function buildLocator(rangeText, edit) {
  *   plans 为空数组 = 新旧文一致，不必落笔。
  */
 function planMinimalRedline(rangeText, newText) {
-  const edits = minimalEdits(rangeText, newText)
+  const edits = lineEdits(rangeText, newText)
   if (!edits.length) return { plans: [] }
   // 差异覆盖整段：没有比整段替换更细的写法了
   if (edits.length === 1 && edits[0].start === 0 && edits[0].end === rangeText.length) return null
 
   const plans = []
-  for (const edit of edits) {
+  for (const edit of edits.flatMap(inSearchableParts)) {
     const loc = buildLocator(rangeText, edit)
     if (!loc) return null
     plans.push({ edit, loc })
@@ -948,7 +977,7 @@ const HANDLERS = {
       range.load('text')
       await context.sync()
       return withTracking(context, async () => {
-        const applied = /[\r\n]/.test(args.replaceText) ? null : await applyMinimalRedline(context, range, range.text, args.replaceText)
+        const applied = await applyMinimalRedline(context, range, range.text, args.replaceText)
         if (applied == null) { range.insertText(args.replaceText, Word.InsertLocation.replace); await context.sync() }
         return { replaced: 1, totalMatches: matches.length, matchIndex: args.matchIndex }
       })
@@ -1018,8 +1047,6 @@ const HANDLERS = {
         const targets = replaceAll ? items : [items[0]]
         for (const range of targets) range.load('text')
         await context.sync()
-        // 跨段（\r/\n）交给整段替换：段落结构不该被字符级差分拆着改
-        const multiline = /[\r\n]/.test(searchText) || /[\r\n]/.test(replaceText)
         let minimal = 0
         let fallbacks = 0
         let editSegments = 0
@@ -1027,7 +1054,7 @@ const HANDLERS = {
         for (let i = targets.length - 1; i >= 0; i--) {
           const range = targets[i]
           const rangeText = range.text == null ? '' : String(range.text)
-          const applied = multiline || !rangeText
+          const applied = !rangeText
             ? null
             : await applyMinimalRedline(context, range, rangeText, replaceText)
           if (applied == null) {
@@ -1123,8 +1150,7 @@ const HANDLERS = {
         for (const entry of located) {
           const rangeText = entry.range.text == null ? '' : String(entry.range.text)
           entry.rangeText = rangeText
-          const multiline = /[\r\n]/.test(entry.searchText) || /[\r\n]/.test(entry.replaceText)
-          const planned = multiline || !rangeText ? null : planMinimalRedline(rangeText, entry.replaceText)
+          const planned = !rangeText ? null : planMinimalRedline(rangeText, entry.replaceText)
           if (planned == null) { entry.mode = 'full'; continue }
           if (!planned.plans.length) { entry.mode = 'noop'; continue }
           entry.mode = 'minimal'
@@ -1706,8 +1732,7 @@ const HANDLERS = {
         body.load('text')
         await context.sync()
         const rangeText = String(body.text == null ? '' : body.text).replace(/\r$/, '')
-        const multiline = /[\r\n]/.test(text)
-        const applied = multiline || !rangeText ? null : await applyMinimalRedline(context, body, rangeText, text)
+        const applied = !rangeText ? null : await applyMinimalRedline(context, body, rangeText, text)
         let via
         if (applied == null) {
           body.insertText(text, Word.InsertLocation.replace)

@@ -73,7 +73,9 @@ public final class LawSourceDownPolicy {
     private static final Pattern BARE_CONTRACT_BEFORE = Pattern.compile(
             "(?:(?:[》〉]|合同|协议|协议书|章程|租约|约定|附件|清单|诉状|答辩状|申请书|判决书|[Aa]greement)(?:\\s*[(（][^()（）\\n]{0,30}[)）])?[”\"\\s]{0,3}[中的之]?"
                     // 「根据本合同，第一百二十条」「根据公司章程，第120条」「已将第120条修改为」：也是文件条款（dev-board#3050）
-                    + "|(?:合同|协议|协议书|章程|租约|约定)(?:\\s*[(（][^()（）\\n]{0,30}[)）])?\\s*[，,：:]|已将|已把)\\s*$");
+                    + "|(?:合同|协议|协议书|章程|租约|约定)(?:\\s*[(（][^()（）\\n]{0,30}[)）])?\\s*[，,：:]|已将|已把"
+                    // 「根据本合同的规定，第120条」（#3050 第六轮 SF1）
+                    + "|(?:合同|协议|协议书|章程|租约)(?:\\s*[(（][^()（）\\n]{0,30}[)）])?的?(?:规定|约定|条款|内容)\\s*[，,：:])\\s*$");
     private static final Pattern BARE_CONTRACT_AFTER_EN = Pattern.compile(
             "^\\s*(?:of|in|under)\\s+(?:the\\s+)?(?:[A-Za-z][\\w-]{0,20}\\s+){0,3}(?i:contract|agreement|lease|deed|nda|association|bylaws|charter)\\b");
     /** 已有「未核实」类标注。 */
@@ -162,7 +164,7 @@ public final class LawSourceDownPolicy {
 
     /** 明确说用户材料/合同/约定/判决书/凭证/改稿/案卷等非法律依据事项（复核要求含「约定」「判决书」「营业执照」「修订」「甲方」「付款凭证」「注册地址」）。 */
     private static final Pattern NON_LEGAL_MATTER = Pattern.compile(
-            "案卷|卷宗|文件|文档|资料|(?<!未签书面劳动|未签订书面劳动|未签劳动|未签订劳动|无书面劳动|未签书面|未签订书面|未签|未签订)合同|协议|约定|判决书|裁定书|裁决书|调解书|付款凭证|凭证|附件|证据|材料|邮件|纪要|笔录|清单|表格|账目|发票|回执|原件|副本|起诉状|起诉书|答辩状|申请书|委托书|声明书|承诺书|确认函|备忘录|函件|催告函|通知书|公证书|营业执照|注册地址|房产证|不动产权证|银行流水|对账单|往来函|聊天记录|微信记录|短信记录|章程|决议|名册|台账|台帐|底稿|草稿|修订|修改稿|甲方|批注|日程|日历|会议|录音|转写稿|工商|企查查|企业信息|股东|财报|金额|算式|日期|签章|公章|页码|排版|格式|改好|改完|已改|遗漏|\\d+\\s*处(?![^，。\\n]{0,6}(?:法律|法条|法规|条文|法定))"
+            "案卷|卷宗|文件|文档|资料|(?<!未签书面劳动|未签订书面劳动|未签劳动|未签订劳动|无书面劳动|未签书面|未签订书面|未签|未签订)合同|协议|约定|判决书|裁定书|裁决书|调解书|付款凭证|凭证|附件|证据|材料|邮件|纪要|笔录|清单|表格|账目|发票|回执|原件|副本|起诉状|起诉书|答辩状|申请书|委托书|声明书|承诺书|确认函|备忘录|函件|催告函|通知书|公证书|营业执照|注册地址|房产证|不动产权证|银行流水|对账单|往来函|聊天记录|微信记录|短信记录|章程|决议|名册|台账|台帐|底稿|草稿|修订|修改稿|甲方|批注|日程|日历|会议|录音|转写稿|工商|企查查|企业信息|股东|财报|金额|算式|日期|签章|公章|页码|排版|格式|改好|改完|已改|遗漏|\\d+\\s*处(?![^，。；\\n]{0,20}(?:法律|法条|法规|条文|法定))"
                     + "|(?i)\\b(?:case\\s+files?|project\\s+files?|files?|documents?|contracts?|agreements?|agreed|stipulat\\w*|judgments?|judgements?|rulings?|awards?|mediation\\s+statements?|payment\\s+vouchers?|vouchers?|nda|attachments?|exhibits?|evidence|materials?|emails?|minutes|transcripts?|spreadsheets?|tables?|invoices?|receipts?|bank\\s+statements?|originals?|copies|pleadings?|letters?|power\\s+of\\s+attorney|business\\s+licen[cs]e|registered\\s+address|party\\s+a|comments?|revisions?|drafts?|calendar|schedule|meetings?|recordings?|company|corporate|enterprise|registry|shareholders?|qichacha|financial|figures?|amounts?|numbers?|calculations?|dates?|deadlines?|signatures?|seals?|page\\s+numbers?|redlines?|clauses?|unchanged)\\b");
     /** 明确指向成文法/法律规定/法源（排除「法定代表人」「适用……法律」等非法律依据核实；即使句中提到合同或约定，如「该约定在现行法下无效」仍须标）。 */
     private static final Pattern EXPLICIT_STATUTE_BASIS = Pattern.compile(
@@ -338,13 +340,10 @@ public final class LawSourceDownPolicy {
 
         if (dbDoc != null) {
             lawLookupSucceeded = true;
-            recordVerifiedFromDoc(withProvisionTextOnly(dbDoc, output), false);
+            recordVerifiedFromDoc(dbDoc, false);   // fromDatabase 已只留带条文正文的条号（#3050 第六轮 B1）
         }
     }
 
-    /** 中文条号：「第五百八十五条」「第585条」「第一百二十条之一」。 */
-    private static final Pattern ZH_ARTICLE_NO = Pattern.compile(
-            "第\\s*([零〇一二三四五六七八九十百千万两0-9０-９]{1,8})\\s*条(?:\\s*之\\s*([一二三四五六七八九十0-9]{1,3}))?");
     /** 行首的条文标题（可带书名号法名、【…】抬头）：「第五百八十五条 当事人…」「《民法典》第一千零八十二条（现行有效）」。 */
     private static final Pattern ZH_ARTICLE_HEADING = Pattern.compile(
             "(?m)^[\\s　]*(?:【[^】\\n]{0,30}】)?[\\s　]*(?:《[^《》\\n]{1,60}》)?[\\s　]*第\\s*([零〇一二三四五六七八九十百千万两0-9０-９]{1,8})\\s*条");
@@ -364,44 +363,11 @@ public final class LawSourceDownPolicy {
         return any;
     }
 
-    /**
-     * 检索结果里只认带了条文正文的条号（「参见第五百八十五条」只是提了一下，不算查到原文，#3050 第五轮 B1）：
-     * 条号后面到下一个条号之前有至少 20 字、像条文措辞的正文。结果里没有中文条号（英文判例库等）的照旧。
-     */
-    private static LegalSourceCheck.Doc withProvisionTextOnly(LegalSourceCheck.Doc doc, String output) {
-        if (doc == null || output == null) return doc;
-        Matcher m = ZH_ARTICLE_NO.matcher(output);
-        List<int[]> spans = new ArrayList<>();
-        List<Long> numbers = new ArrayList<>();
-        while (m.find()) {
-            spans.add(new int[]{m.start(), m.end()});
-            numbers.add(parseNum(m.group(1)));
-        }
-        if (spans.isEmpty()) return doc;
-        Set<String> withText = new HashSet<>();
-        for (int i = 0; i < spans.size(); i++) {
-            if (numbers.get(i) == null) continue;
-            int to = i + 1 < spans.size() ? spans.get(i + 1)[0] : output.length();
-            String after = output.substring(spans.get(i)[1], Math.min(to, spans.get(i)[1] + 300))
-                    .replaceFirst("^[\\s　:：，,、。]*(?:[（(][^）)\\n]{0,8}[）)])?[\\s　:：，,]*", "");
-            if (after.length() >= 20 && PROVISION_WORDING.matcher(after).find()) withText.add(String.valueOf(numbers.get(i)));
-        }
-        java.util.function.Predicate<String> keep = art -> withText.contains(art.contains(".") ? art.substring(0, art.indexOf('.')) : art);
-        Set<String> cites = new LinkedHashSet<>();
-        for (String c : doc.cites()) {
-            int hash = c.lastIndexOf('#');
-            if (hash > 0 && keep.test(c.substring(hash + 1))) cites.add(c);
-        }
-        Set<String> articles = new LinkedHashSet<>();
-        for (String a : doc.articles()) if (keep.test(a)) articles.add(a);
-        return new LegalSourceCheck.Doc(cites, doc.laws(), articles, doc.ranges(), doc.rates(), doc.lpr(), doc.authority());
-    }
-
     /** 成功读取国家法律法规数据库等官方法律网页：记为查成功并收录其中的法条（不覆盖显式单条查询失败除非网页确实载有该条）。 */
     synchronized void noteOfficialPageRead(String output) {
         lawLookupSucceeded = true;
         if (output == null || output.isBlank()) return;
-        recordVerifiedFromDoc(LegalSourceCheck.collect(output, true), true);
+        recordVerifiedFromDoc(LegalSourceCheck.fromOfficialPage(output), true);   // 只列条号的网页不算（#3050 第六轮 B1）
     }
 
     private void recordVerifiedFromDoc(LegalSourceCheck.Doc doc, boolean clearFailed) {
@@ -543,7 +509,7 @@ public final class LawSourceDownPolicy {
     }
 
     /** 引文后面接着的是条文正文（至少 20 字、像条文措辞），不是提问或吩咐；条号单独一行时看下一行。 */
-    private static boolean provisionTextFollows(String after) {
+    static boolean provisionTextFollows(String after) {
         int nl = after.indexOf('\n');
         String rest = (nl < 0 ? after : after.substring(0, nl)).replaceFirst("^[\\s:：，,、—\\-]+", "");
         if (rest.isEmpty() && nl >= 0) {
@@ -861,7 +827,14 @@ public final class LawSourceDownPolicy {
     synchronized String finalNotice(String answer, boolean numberedLeftToSourceCheck) {
         if (answer == null) return null;
         String sample = pendingCorrection && !pendingLanguageSample.isEmpty() ? pendingLanguageSample : answer;
+        List<CitedArticle> deferredBefore = deferredCited;
         String main = mainNotice(answer, numberedLeftToSourceCheck);
+        if (deferredCited == deferredBefore && !deferredCited.isEmpty()) {
+            // 这次没有重新交给出处提醒（如改写语言后的回答）：只留最终回答里仍引着的那几条（#3050 第六轮 SF4）
+            List<CitedArticle> now = extractStatuteCitations(answer);
+            deferredCited = deferredCited.stream().filter(d -> now.stream().anyMatch(c -> equivalent(c.key(), d.key()))).toList();
+            deferredSample = answer;
+        }
         String attribution = ATTRIBUTED_TO_USER.matcher(answer).find() ? null : userTextAttribution(sample);
         if (main == null) return attribution;
         return attribution == null ? main : main + attribution;
@@ -1036,9 +1009,15 @@ public final class LawSourceDownPolicy {
         if (!claimsVerified(answer) && hasGlobalUnverifiedDisclaimer(answer, sentenceSpans(answer))) return List.of();
         List<ArticleKey> mentioned = extractStatuteCitations(answer).stream().map(CitedArticle::key).toList();
         List<ArticleKey> open = unverifiedCited(answer, false, false).stream().map(CitedArticle::key).toList();
-        return displays(pending.stream().filter(p -> !p.key().number().startsWith("quote@")
-                && (mentioned.stream().noneMatch(o -> equivalent(o, p.key())) || open.stream().anyMatch(o -> equivalent(o, p.key())))).toList());
+        // 没写条号的原文引用：更正里有一句既说未核实、又指明是所引条文 / 原文的，才算标了（#3050 第六轮 B6）
+        boolean quoteMarked = sentenceSpans(answer).stream().map(sp -> answer.substring(sp[0], sp[1]))
+                .anyMatch(t -> UNVERIFIED_MARK.matcher(t).find() && QUOTE_REFERENCE.matcher(t).find());
+        return displays(pending.stream().filter(p -> p.key().number().startsWith("quote@") ? !quoteMarked
+                : mentioned.stream().noneMatch(o -> equivalent(o, p.key())) || open.stream().anyMatch(o -> equivalent(o, p.key()))).toList());
     }
+
+    /** 指着原文引用说的：「所引条文」「引文」「原文」「quoted」。 */
+    private static final Pattern QUOTE_REFERENCE = Pattern.compile("所引|引文|引用的(?:条文|原文|规定)|原文|(?i:quot)");
 
     private List<String> unverifiedCitations(String answer, boolean onlyExplicitlyFailed, boolean ignoreSentenceMark) {
         return displays(unverifiedCited(answer, onlyExplicitlyFailed, ignoreSentenceMark));
@@ -1070,20 +1049,21 @@ public final class LawSourceDownPolicy {
                 String sent = answer.substring(span[0], span[1]);
                 Matcher trail = Pattern.compile("^.?\\s?[(（][^()（）\\n]{1,40}[)）]")
                         .matcher(answer.substring(span[1], Math.min(answer.length(), span[1] + 45)));
-                boolean trailMark = trail.find() && UNVERIFIED_MARK.matcher(trail.group()).find();
+                List<ArticleKey> keys = new ArrayList<>();
+                List<List<Integer>> groups = new ArrayList<>();
+                for (CitedArticle o : cited) {
+                    if (o.start() < span[0] || o.start() >= span[1]) continue;
+                    int g = 0;
+                    while (g < keys.size() && !equivalent(keys.get(g), o.key())) g++;
+                    if (g == keys.size()) { keys.add(o.key()); groups.add(new ArrayList<>()); }
+                    groups.get(g).add(o.start());
+                }
+                int which = 0;
+                while (which < keys.size() && !equivalent(keys.get(which), c.key())) which++;
+                boolean trailMark = trail.find() && UNVERIFIED_MARK.matcher(trail.group()).find()
+                        && trailCovers(trail.group(), groups.size(), which);
                 boolean contradicted = broadClaim || claimsVerified(sent);
                 if (!contradicted) {
-                    List<ArticleKey> keys = new ArrayList<>();
-                    List<List<Integer>> groups = new ArrayList<>();
-                    for (CitedArticle o : cited) {
-                        if (o.start() < span[0] || o.start() >= span[1]) continue;
-                        int g = 0;
-                        while (g < keys.size() && !equivalent(keys.get(g), o.key())) g++;
-                        if (g == keys.size()) { keys.add(o.key()); groups.add(new ArrayList<>()); }
-                        groups.get(g).add(o.start());
-                    }
-                    int which = 0;
-                    while (which < keys.size() && !equivalent(keys.get(which), c.key())) which++;
                     if (globalUnverified || trailMark || markCovers(answer, span, groups, which, UNVERIFIED_MARK)) continue;
                     if (honestlyNotFound(answer, span, c, cited)) continue;
                 }
@@ -1130,6 +1110,15 @@ public final class LawSourceDownPolicy {
      * 标注所在分句没引条文时，「前者 / 后者」只管它指的那条，没主语的（「，未核实。」「以上条文未核实」）管全部。
      * groups：句中引的每一条（按首次出现排）各处出现的起点；which：要看的那一条在 groups 里的序号。
      */
+    /** 句后括号（「。（前者未核实）」）管不管第 which 条：句里只引了一条或没写前者 / 后者的管全部（#3050 第六轮 B4）。 */
+    static boolean trailCovers(String trail, int groupCount, int which) {
+        if (groupCount <= 1) return true;
+        Matcher fl = FORMER_OR_LATTER.matcher(trail);
+        if (!fl.find()) return true;
+        boolean former = "前者".equals(fl.group(1)) || "former".equalsIgnoreCase(fl.group(2));
+        return which == (former ? 0 : groupCount - 1);
+    }
+
     static boolean markCovers(String text, int[] span, List<List<Integer>> groups, int which, Pattern mark) {
         String sent = text.substring(span[0], span[1]);
         if (!mark.matcher(sent).find()) return false;

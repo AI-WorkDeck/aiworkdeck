@@ -278,7 +278,7 @@
             </view>
             <text class="context-menu-text">{{ $t('fileTree.clientAccessTitle') }}</text>
           </view>
-          <view v-if="contextMenu.targetItem && !isContextMulti() && !contextMenu.targetItem.isFolder && !contextMenu.targetItem.readOnly && viewMode !== 'recycle'" class="context-menu-item" @tap="handleFileAiAccess(contextMenu.targetItem)">
+          <view v-if="aiBlockedOn() && contextMenu.targetItem && !isContextMulti() && !contextMenu.targetItem.isFolder && !contextMenu.targetItem.readOnly && viewMode !== 'recycle'" class="context-menu-item" @tap="handleFileAiAccess(contextMenu.targetItem)">
             <view class="context-menu-icon" style="display: flex; align-items: center; justify-content: center;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" stroke-linecap="round" stroke-linejoin="round"/>
@@ -597,7 +597,7 @@
             </text>
             <text v-if="isTagView && renamingId !== item.id" class="tag-file-location" :title="tagFileLocation(item)">{{ tagFileLocation(item) }}</text>
             <text
-              v-if="!item.isFolder && item.aiBlocked && viewMode !== 'recycle'"
+              v-if="aiBlockedOn() && !item.isFolder && item.aiBlocked && viewMode !== 'recycle'"
               class="tree-item-due"
               :title="$t('fileTree.aiAccessRefusal')"
             >{{ $t('fileTree.aiAccessBadge') }}</text>
@@ -747,7 +747,7 @@
             </text>
             <text v-if="isTagView && renamingId !== item.id" class="tag-file-location" :title="tagFileLocation(item)">{{ tagFileLocation(item) }}</text>
             <text
-              v-if="!item.isFolder && item.aiBlocked && viewMode !== 'recycle'"
+              v-if="aiBlockedOn() && !item.isFolder && item.aiBlocked && viewMode !== 'recycle'"
               class="tree-item-due"
               :title="$t('fileTree.aiAccessRefusal')"
             >{{ $t('fileTree.aiAccessBadge') }}</text>
@@ -920,7 +920,7 @@ import { subscribeLocalProjectFileChanges, getProjectFiles, createFolder, create
 import { getAuthHeaders } from '@/utils/auth.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { showDialog } from '@/utils/dialog.js'
-import { askGuessedFiles, changeAiAccess } from '@/utils/aiAccess.js'
+import { aiBlockedFeatureOn, askGuessedFiles, changeAiAccess, loadAiBlockedFeature } from '@/utils/aiAccess.js'
 import { findTopmostDeletedAncestor, summarizeDeleteResults, collapseToTopmostSelected, computeDisplayFiles, collectSubtreeIds } from '@/utils/fileTreeRecycle.js'
 import { groupByParent, buildTreeFromGroups } from '@/utils/fileTreeBuild.js'
 import { evidenceRefCounts } from '@/services/api.js'
@@ -1478,6 +1478,7 @@ export default {
   },
   mounted() {
     this._fileChangesMounted = true
+    loadAiBlockedFeature()
     this.subscribeLocalFileChanges()
     // 预加载拖拽 ghost 小徽标（dragstart 现场加载来不及，见 utils/dragImage.js）
     warmDragImage()
@@ -1566,6 +1567,7 @@ export default {
         if (current()) this.fileAccessBusy = false
       }
     },
+    aiBlockedOn() { return aiBlockedFeatureOn() },
     async handleFileAiAccess(item) {
       this.closeContextMenu()
       if (!item || item.isFolder || item.readOnly || this.viewMode === 'recycle' || this.fileAccessBusy) return

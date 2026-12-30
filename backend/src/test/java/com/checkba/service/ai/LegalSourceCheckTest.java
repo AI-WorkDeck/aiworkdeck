@@ -140,7 +140,9 @@ class LegalSourceCheckTest {
     void theUsersOwnWords() {
         assertTrue(backed("年利率24%", LegalSourceCheck.fromUser("按年利率24%算")));
         assertFalse(backed("《民法典》第585条", LegalSourceCheck.fromUser("按《民法典》第585条写")));
-        assertTrue(backed("《民法典》第585条", LegalSourceCheck.fromUser("《民法典》第585条" + "，双方对违约金有争议".repeat(60))));
+        // #3050 第六轮 B2：长长一段话里只点到条号、没贴条文，不算出处；贴了条文正文才算
+        assertFalse(backed("《民法典》第585条", LegalSourceCheck.fromUser("《民法典》第585条" + "，双方对违约金有争议".repeat(60))));
+        assertTrue(backed("《民法典》第585条", LegalSourceCheck.fromUser("《民法典》第585条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。" + "双方对违约金有争议，".repeat(60))));
     }
 
     @Test

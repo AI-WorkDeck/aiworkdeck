@@ -589,12 +589,12 @@ test('quickstart-prebuilt.yml：ubuntu 四平台 fat jar + 同提交源码包，
     assert.match(buildSection, new RegExp(`- ${plat}\\b`), `缺少平台 ${plat}`)
   }
   assert.match(buildSection, /uses: \.\/\.github\/actions\/maven-setup/)
-  assert.match(buildSection, /uses: actions\/upload-artifact@[0-9a-f]{40} # v4\./)
+  assert.match(buildSection, /uses: actions\/upload-artifact@[0-9a-f]{40} # v7\./)
 
   const pkgSection = raw.slice(raw.indexOf('  package-source:'))
   assert.match(pkgSection, /needs: \[build-backend\]/)
   assert.match(pkgSection, /runs-on: ubuntu-24\.04/)
   assert.match(pkgSection, /pack-source-tarball\.mjs/)
   assert.match(pkgSection, /check-package-contents\.mjs/)
-  assert.match(pkgSection, /uses: actions\/upload-artifact@[0-9a-f]{40} # v4\./)
+  assert.match(pkgSection, /uses: actions\/upload-artifact@[0-9a-f]{40} # v7\./)
 })

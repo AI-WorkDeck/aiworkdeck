@@ -710,6 +710,8 @@ export default {
   "pptRetryConfirmTitle": "欠けたページだけを再生成",
   "pptRetryConfirmBody": "画像のないページを描き直します（そのページは再度課金されます）。完成したデッキは名前に「(completed)」を付けた新しいファイルとして保存され、元のファイルは変更されません。",
   "restartAiBlocked": "この回答が始まった後に、AIに見せない設定になったファイルがあるため、続きを作成できません。もう一度質問してください。",
+  "restartAiBlockedOff": "この回答が始まった後に読み取れなくなったファイルがあるため、続きを作成できません。もう一度質問してください。",
+  "restartAiBlockedOffTitle": "この回答は続けられません",
   "pptRetrySavedAsNew": "新しいファイルとして保存しました。元のファイル「{original}」は変更されていません。",
   "pptRetryStartFailed": "再生成を開始できませんでした：{message}",
   officialImageRetryTitle: "公式 AI で不足ページを補完",

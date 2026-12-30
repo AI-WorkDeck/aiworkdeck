@@ -48,6 +48,7 @@ export default {
   "ownAiRateLimited": "Permintaan kepada {provider} terlalu kerap buat masa ini dan sedang dihadkan sementara. Cuba lagi sebentar lagi atau tukar akaun.",
   "ownAiBusy": "Perkhidmatan {provider} sedang sibuk dan tidak dapat membalas. Cuba lagi sebentar lagi atau tukar akaun.",
   "ownAiNetworkError": "Tidak dapat menghubungi perkhidmatan {provider}. Semak sambungan anda dan cuba lagi, atau tukar akaun.",
+  "ownAiOllamaUnreachable": "Tidak dapat menghubungi {provider}. Pastikan perkhidmatan sedang berjalan. Alamat mesti berakhir dengan /v1. Kemudian cuba lagi, atau tukar akaun.",
   "ownAiContextTooLong": "Kandungan melebihi had panjang model {provider} semasa. Tukar kepada model dengan konteks lebih panjang atau mulakan sembang baharu.",
   "ownAiModelUnavailable": "{provider} tidak dapat menggunakan model yang dipilih buat masa ini. Tukar ke model lain dan cuba lagi.",
   "ownAiRefused": "{provider} menolak untuk menjawab permintaan ini. Laraskan soalan anda dan cuba lagi, atau tukar akaun.",

@@ -39,7 +39,7 @@ class TrashConfirmSummaryTest {
     @DisplayName("别的工具、或没有解析器时，仍走原来的通用摘要")
     void otherToolsKeepGenericSummary() {
         String q = DestructiveConfirmation.question("永久删除", "{\"targetsJson\":\"[143]\"}", "q2", "perm_delete", NAMES).question();
-        assertTrue(q.contains("targetsJson"), q);
+        assertTrue(q.contains("143") && !q.contains("targetsJson"), q);
         String noResolver = DestructiveConfirmation.question("移入回收站", "{\"targetsJson\":\"[143]\"}", "q3").question();
         assertTrue(noResolver.contains("143"), noResolver);
     }

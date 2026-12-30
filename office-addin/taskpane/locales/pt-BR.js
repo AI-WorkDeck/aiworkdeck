@@ -570,6 +570,7 @@ export default {
   "ownAiRateLimited": "{provider} está limitando o ritmo devido a muitas solicitações no momento. Tente novamente em breve ou troque de conta.",
   "ownAiBusy": "O serviço {provider} está ocupado no momento e não pôde responder. Tente novamente em instantes ou troque de conta.",
   "ownAiNetworkError": "Não foi possível conectar ao serviço {provider}. Verifique sua conexão e tente novamente, ou troque de conta.",
+  "ownAiOllamaUnreachable": "Não foi possível conectar ao {provider}. Verifique se ele está em execução. O endereço deve terminar com /v1. Depois, tente novamente ou troque de conta.",
   "ownAiContextTooLong": "O conteúdo ultrapassa o limite de comprimento do modelo atual da {provider}. Troque para um modelo com contexto maior ou inicie um novo chat.",
   "ownAiModelUnavailable": "{provider} não pode usar o modelo selecionado no momento. Troque para outro modelo e tente novamente.",
   "ownAiRefused": "{provider} recusou responder a esta solicitação. Ajuste sua pergunta e tente novamente, ou troque de conta.",
