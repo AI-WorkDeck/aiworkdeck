@@ -38,6 +38,7 @@
 - `receive(from, refs)` 用于别人的版本：对方没有清单或清单读不出来，它要写的文件全部先挡住。`receiveOwn(refs)` 用于本机自己的历史：没有清单是正常的，只有读坏了才全部挡住。
 - 收尾一条规则：仓库还在合并中就全部留着；否则文件没动过或已不在的划掉，行自己有标记（含律师改回）的划掉，还没人决定过的记成推测的「不给 AI 看」再划掉（律师可以改回）；盘上有、还没有行的继续挡，等下一次对账末尾 `settleIfIdle`。
 - 「两份都留」另存的那一份写盘前调 `also`。
+- 每次判断 AI 能不能读都会问到它，所以**平时只看 `awd-incoming` 和 `MERGE_HEAD` 在不在，不许打开仓库**：仓库目录属于另一个项目时打开会抛错（dev-board#2204），那时文件必须照常可用。它挂在静态位置上，抛错会连累全部文件操作。
 - **新增会改写工作区的版本操作必须包在 `receive` / `receiveOwn` 里**，调用方先持版本锁；body 里不许联网。
 
 回归 `LocalFolderSingleRowTest`（真监听、真库、真磁盘；`-Dsingle.row.rounds=N` 加轮数）、`LocalFolderIncomingFilesTest`、`DuplicateFileRowsTest`、`OrphanParentReconcilerTest`。
