@@ -477,7 +477,6 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     if (isMenuKey(e)) {
       nativeMenuOpen = true
       clearClickHandoff()
-      return
     }
     // Option can change e.key to a printable symbol on macOS; code retains C.
     if ((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey
@@ -621,16 +620,14 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     if (isMenuKey(e)) {
       nativeMenuOpen = true
       clearClickHandoff()
-      return
     }
-    if (nativeMenuOpen) return
     onKeyDown(e)
     if (e.defaultPrevented) { e.stopPropagation(); return }
     // Only intercept plain printable keys during the brief post-left-click focus handoff
     // (when focus is still on #qtcanvas before mouseup hands it to the overlay input), or
-    // when focus fell onto document/body outside #qtcanvas. Never hijack keys belonging to
-    // native context menus, top dropdowns, or dialogs on #qtcanvas (dev-board#3081).
-    const canInterceptPrintable = e.target !== canvas || clickHandoff
+    // when focus fell onto document/body outside #qtcanvas with no menu active. Never hijack
+    // keys belonging to native context menus, top dropdowns, or dialogs on #qtcanvas (dev-board#3081).
+    const canInterceptPrintable = !nativeMenuOpen && (e.target !== canvas || clickHandoff)
     if (canInterceptPrintable && !composing && !e.isComposing && e.keyCode !== 229
       && !e.ctrlKey && !e.metaKey && !e.altKey
       && typeof e.key === 'string' && Array.from(e.key).length === 1) {
@@ -700,7 +697,15 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     const a = doc.activeElement
     if (!a || a === doc.body || a === doc.documentElement) focus()
   }
-  if (view) view.addEventListener('focus', onWindowFocus)
+  const onWindowBlur = () => {
+    if (disposed) return
+    nativeMenuOpen = false
+    clearClickHandoff()
+  }
+  if (view) {
+    view.addEventListener('focus', onWindowFocus)
+    view.addEventListener('blur', onWindowBlur)
+  }
   focus()
   armClickHandoff(0)
   reposition()
@@ -717,7 +722,10 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       disposed = true; positionSequence++; clearTimeout(trailingTimer); clearClickHandoff()
       canvas.removeEventListener('mousedown', onMouseDown)
       canvas.removeEventListener('mouseup', onMouseUp)
-      if (view) view.removeEventListener('focus', onWindowFocus)
+      if (view) {
+        view.removeEventListener('focus', onWindowFocus)
+        view.removeEventListener('blur', onWindowBlur)
+      }
       doc.removeEventListener('keydown', onDocKeyDownCapture, true)
       doc.removeEventListener('contextmenu', onContextMenu, true)
       input.removeEventListener('focus', onInputFocus)

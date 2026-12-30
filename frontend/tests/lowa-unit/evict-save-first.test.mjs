@@ -587,3 +587,147 @@ test('normal left-click focus handoff still intercepts rapid printable key and p
   await new Promise(r => setTimeout(r, 10))
   assert.deepEqual(committed, ['E', '你好'])
 })
+
+test('after right-click menu closed by Escape (without clicking body), Ctrl+S/C/V/B/Z, Backspace, Enter, and Arrows still work like 0.99.0', async (t) => {
+  const { doc, canvas, restore } = makeOverlayDom()
+  t.after(restore)
+  let clipboardText = 'pasted'
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      platform: 'Win32',
+      clipboard: {
+        writeText: async (text) => { clipboardText = text },
+        readText: async () => clipboardText,
+      },
+    },
+  })
+  const committed = []
+  const commands = []
+  let enters = 0
+  let saves = 0
+  const overlay = attachImeOverlay({
+    canvas,
+    commit: async (text) => { committed.push(text); return { success: true } },
+    onEnter: async () => { enters++; return { success: true } },
+    onSaveRequested: () => { saves++ },
+    sendCommand: async (action, params) => {
+      commands.push([action, params])
+      if (action === 'get_selection') return { success: true, text: '选中文字' }
+      return { success: true }
+    },
+  })
+  t.after(() => overlay.destroy())
+  await new Promise(r => setTimeout(r, 10))
+
+  // Open right-click menu on #qtcanvas, then close with Escape (focus stays on #qtcanvas)
+  doc.activeElement = canvas
+  canvas.dispatch('mousedown', { target: canvas, button: 2, ctrlKey: false, clientX: 120, clientY: 120 })
+  doc.dispatch('contextmenu', { target: canvas, button: 2 }, true)
+  canvas.dispatch('mouseup', { target: canvas, button: 2, ctrlKey: false, clientX: 120, clientY: 120 })
+  const esc = makeKeyEvent(canvas, { key: 'Escape', keyCode: 27 })
+  doc.dispatch('keydown', esc, true)
+  assert.equal(esc.defaultPrevented, false, 'Escape on canvas still bubbles to close native menu')
+
+  const ctrlKeys = [
+    ['s', 'KeyS', 83],
+    ['c', 'KeyC', 67],
+    ['v', 'KeyV', 86],
+    ['b', 'KeyB', 66],
+    ['z', 'KeyZ', 90],
+  ]
+  for (const [key, code, keyCode] of ctrlKeys) {
+    const ev = makeKeyEvent(canvas, { key, code, keyCode, ctrlKey: true })
+    doc.dispatch('keydown', ev, true)
+    assert.equal(ev.defaultPrevented, true, `Ctrl+${key.toUpperCase()} after menu+Esc must be handled by overlay`)
+    assert.equal(ev.stopped, true, `Ctrl+${key.toUpperCase()} after menu+Esc must not leak letter into Qt`)
+  }
+  const bs = makeKeyEvent(canvas, { key: 'Backspace', keyCode: 8 })
+  doc.dispatch('keydown', bs, true)
+  assert.equal(bs.defaultPrevented, true, 'Backspace after menu+Esc must delete via worker')
+  const ent = makeKeyEvent(canvas, { key: 'Enter', keyCode: 13 })
+  doc.dispatch('keydown', ent, true)
+  assert.equal(ent.defaultPrevented, true, 'Enter after menu+Esc must insert paragraph via overlay')
+  const arrow = makeKeyEvent(canvas, { key: 'ArrowDown', keyCode: 40 })
+  doc.dispatch('keydown', arrow, true)
+  assert.equal(arrow.defaultPrevented, true, 'ArrowDown after menu+Esc must move cursor via worker')
+
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(saves, 1, 'Ctrl+S must trigger onSaveRequested')
+  assert.equal(enters, 1, 'Enter must trigger onEnter')
+  assert.deepEqual(committed, [], 'no shortcut letter may be committed as text')
+  assert.ok(commands.some(([a, p]) => a === 'get_selection' && p.clipboard === true), 'Ctrl+C reads selection')
+  assert.ok(commands.some(([a, p]) => a === 'replace_selection' && p.clipboard === true), 'Ctrl+V pastes')
+  assert.ok(commands.some(([a, p]) => a === 'ui_command' && p.name === 'bold'), 'Ctrl+B toggles bold')
+  assert.ok(commands.some(([a]) => a === 'undo'), 'Ctrl+Z triggers undo')
+  assert.ok(commands.some(([a]) => a === 'delete_backward'), 'Backspace triggers delete_backward')
+  assert.ok(commands.some(([a, p]) => a === 'move_cursor' && p.dir === 'down'), 'ArrowDown triggers move_cursor')
+})
+
+test('shortcuts and Backspace keep working after every other menu close path (Enter, mnemonic letter, F10/Alt toggle, window blur/focus)', async (t) => {
+  const { doc, canvas, restore } = makeOverlayDom()
+  t.after(restore)
+  const committed = []
+  const commands = []
+  let saves = 0
+  const overlay = attachImeOverlay({
+    canvas,
+    commit: async (text) => { committed.push(text); return { success: true } },
+    onEnter: async () => ({ success: true }),
+    onSaveRequested: () => { saves++ },
+    sendCommand: async (action, params) => { commands.push([action, params]); return { success: true } },
+  })
+  t.after(() => overlay.destroy())
+  await new Promise(r => setTimeout(r, 10))
+
+  const openRightClick = () => {
+    doc.activeElement = canvas
+    canvas.dispatch('mousedown', { target: canvas, button: 2, ctrlKey: false, clientX: 100, clientY: 100 })
+    canvas.dispatch('mouseup', { target: canvas, button: 2, ctrlKey: false, clientX: 100, clientY: 100 })
+  }
+  const verifyShortcutsWork = (label) => {
+    const prevSaves = saves
+    const prevCmds = commands.length
+    const sEv = makeKeyEvent(canvas, { key: 's', code: 'KeyS', keyCode: 83, ctrlKey: true })
+    doc.dispatch('keydown', sEv, true)
+    assert.equal(sEv.defaultPrevented, true, `${label}: Ctrl+S must be handled`)
+    assert.equal(saves, prevSaves + 1, `${label}: Ctrl+S must fire save-request`)
+    const bsEv = makeKeyEvent(canvas, { key: 'Backspace', keyCode: 8 })
+    doc.dispatch('keydown', bsEv, true)
+    assert.equal(bsEv.defaultPrevented, true, `${label}: Backspace must be handled`)
+    assert.equal(commands.length, prevCmds + 1, `${label}: Backspace must forward delete_backward`)
+  }
+
+  // 1. Right-click -> Enter selects an item
+  openRightClick()
+  doc.dispatch('keydown', makeKeyEvent(canvas, { key: 'Enter', keyCode: 13 }), true)
+  verifyShortcutsWork('after menu+Enter')
+
+  // 2. Right-click -> mnemonic letter selects an item (letter itself is NOT committed!)
+  openRightClick()
+  const pEv = makeKeyEvent(canvas, { key: 'p', keyCode: 80 })
+  doc.dispatch('keydown', pEv, true)
+  assert.equal(pEv.defaultPrevented, false, 'mnemonic letter in open menu must pass to Qt')
+  verifyShortcutsWork('after menu+mnemonic')
+
+  // 3. F10 opens top menu -> F10 closes it
+  doc.activeElement = canvas
+  doc.dispatch('keydown', makeKeyEvent(canvas, { key: 'F10', keyCode: 121 }), true)
+  doc.dispatch('keydown', makeKeyEvent(canvas, { key: 'F10', keyCode: 121 }), true)
+  verifyShortcutsWork('after F10 toggle')
+
+  // 4. Alt opens top menu -> Alt closes it
+  doc.activeElement = canvas
+  doc.dispatch('keydown', makeKeyEvent(canvas, { key: 'Alt', keyCode: 18, altKey: true }), true)
+  doc.dispatch('keydown', makeKeyEvent(canvas, { key: 'Alt', keyCode: 18, altKey: false }), true)
+  verifyShortcutsWork('after Alt toggle')
+
+  // 5. Right-click -> switch to another window and return (blur + focus)
+  openRightClick()
+  doc.defaultView.dispatch('blur', {})
+  doc.defaultView.dispatch('focus', {})
+  verifyShortcutsWork('after window blur+focus')
+
+  await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual(committed, [], 'none of the menu close paths may commit stray letters')
+})
