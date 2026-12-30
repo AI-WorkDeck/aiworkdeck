@@ -59,7 +59,8 @@ test('没有任何实例在启动：保持原文案，立即回未就绪', async
   const sent = []
   const vm = makeVm(sent, null)
   await vm.handleEditorCommand({ action: 'get_document_text', params: {}, requestId: 'r0', conversationId: 'c' })
-  assert.deepEqual(sent, [{ requestId: 'r0', success: false, data: null, error: '编辑器未就绪，请先打开一个文档' }])
+  assert.deepEqual(sent, [{ requestId: 'r0', success: false,
+    data: { error: '编辑器未就绪，请先打开一个文档', code: 'EDITOR_NOT_EXECUTED', retryable: true }, error: '编辑器未就绪，请先打开一个文档' }])
 })
 
 test('实例在启动中：等它就绪后照常执行命令，不回未就绪', async () => {
@@ -108,7 +109,7 @@ test('等待期间实例落了失败态：提前收手，回未就绪而不是 E
     const t0 = Date.now()
     await vm.handleEditorCommand({ action: 'get_document_text', params: {}, requestId: 'r3', conversationId: 'c' })
     assert.equal(sent[0].error, '编辑器未就绪，请先打开一个文档')
-    assert.equal(sent[0].data, null)
+    assert.equal(sent[0].data.code, 'EDITOR_NOT_EXECUTED')
     assert.ok(Date.now() - t0 < 5000, '不许等满 120s')
   })
 })

@@ -137,6 +137,11 @@ public class AiAgentController {
         return connect(conversationId, sessionId, clientInstance, lastEventId, response, conversationScope, null);
     }
 
+    public ResponseEntity<SseEmitter> connect(String conversationId, String sessionId, String clientInstance,
+            String lastEventId, HttpServletResponse response, String conversationScope, String origin) {
+        return connect(conversationId, sessionId, clientInstance, lastEventId, response, conversationScope, origin, false);
+    }
+
     @GetMapping(value = "/connect/{conversationId}", produces = "text/event-stream")
     public ResponseEntity<SseEmitter> connect(@PathVariable String conversationId,
                               @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
@@ -144,7 +149,8 @@ public class AiAgentController {
                               @RequestHeader(value = "Last-Event-ID", required = false) String lastEventId,
                               HttpServletResponse response,
                               @RequestParam(required = false) String conversationScope,
-                              @RequestHeader(value = "Origin", required = false) String origin) {
+                              @RequestHeader(value = "Origin", required = false) String origin,
+                              @RequestParam(defaultValue = "false") boolean editorClaim) {
         // 归属校验：emitter 表只按 conversationId 索引且新连接直接覆盖旧连接，
         // 此前 userId 仅用于打日志，任何人猜到会话 ID 即可劫持他人的整条输出流
         Long userId = AuthController.getUserIdFromSession(sessionId);
@@ -179,6 +185,8 @@ public class AiAgentController {
         // clientInstance = 任务窗格实例身份（缺省 null：桌面端与旧版插件不上送，行为不变）。
         // 换了实例时后端做一次性移交而不是无声互顶，见 SseEmitterService.createConnection。
         // lastEventId = SSE 规范的断点续传游标（缺省 null：桌面端与旧版插件不上送，行为不变）。
+        // editorClaim = 这个页面执行编辑器命令之前会先认领（/editor-claim）；补发在建连里就开始，所以先登记
+        sseEmitterService.setClaimsEditorCommands(conversationId, editorClaim);
         SseEmitter emitter = sseEmitterService.createConnection(conversationId, clientInstance, lastEventId);
         
         // Check for active stream recovery
