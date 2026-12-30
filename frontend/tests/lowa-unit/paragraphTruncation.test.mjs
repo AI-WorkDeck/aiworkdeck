@@ -13,7 +13,7 @@ function workerMethods(paragraph) {
       findFirst: () => ({ getString: () => '旧' }), findNext: () => null, setPropertyValue() {} },
     anchorBookmark: () => 'anchor', contextAround: () => ({ before: '', after: '' }),
     paragraphTextOf: () => paragraph, finalParagraphTextOf: () => paragraph,   // dev-board#2305: the write's read-back
-    anchorRange: () => ({ getString: () => '旧' }), anchorEditError: () => null, outsideAnchorEcho: () => null, ANCHOR_PREFIX: '__ai_anchor_', selectVisibly: () => true, applyMinimalRedline: () => true, hiddenViewTracked: () => false,
+    anchorRange: () => ({ getString: () => '旧' }), anchorEditError: () => null, outsideAnchorEcho: () => null, ANCHOR_PREFIX: '__ai_anchor_', selectVisibly: () => true, applyMinimalRedline: () => true, finalViewTracked: () => false,
   })
   vm.runInContext(source.slice(source.indexOf('function rangeCrossesHiddenDeletion'), source.indexOf('// A failed or missing read counts as a break')), realm)   // real range writer, plain path (db#2244)
   const find = source.slice(source.indexOf('  find_text_locations(p) {'), source.indexOf('  // [verified-extend] replace the Nth'))

@@ -196,7 +196,7 @@ test('export_document 走 withInlineMarkupForExport：导出期间强制内联�
 test('__agent 命令按页边语义执行：内联态下临时切页边，跑完还原', () => {
   // AI 多轮改稿依赖「正文 = 改后的样子」与「只数可见匹配」。用户把视图切成内联后
   // 正文里混着被删的旧字——不兜住的话 AI 读到的就是错的（dev-board#369 的契约）。
-  assert.match(WORKER_SRC, /wantsFinalText\(action, p\) \? runAgentCommandInMarginView\(action, run\) : run\(\)/,
+  assert.match(WORKER_SRC, /!wantsFinalText\(action, p\) \? run\(\) : runAgentCommandInMarginView\(action, run\)/,
     'execCommand 必须把带 __agent 的命令套进守卫')
   const fn = WORKER_SRC.match(/function runAgentCommandInMarginView\(action, fn\) \{[\s\S]*?\n\}/)[0]
   assert.match(fn, /if \(AGENT_VIEW_EXEMPT\[action\] \|\| !isWriterDoc\(\)\) return fn\(\)/,

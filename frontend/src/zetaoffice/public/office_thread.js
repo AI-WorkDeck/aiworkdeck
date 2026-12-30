@@ -750,7 +750,7 @@ function deleteKey(forward, dispatch, anyStory) {
   if (target) {
     try { deleteInline(target, function () { textOnlyIf(inPara, dispatch); }); }
     finally { releaseUno(target.range); }
-  } else if (!ctrl.getViewCursor().isCollapsed()) return acrossHiddenMark(function () { textOnlyIf(inPara, dispatch); }, '删除', true, anyStory);
+  } else if (!ctrl.getViewCursor().isCollapsed()) return acrossHiddenMark(function () { textOnlyIf(inPara, dispatch); }, '删除', anyStory);
   else textOnlyIf(inPara, dispatch);
 }
 // dev-board#2237 (review of #2320): with changes NOT recorded, the user's Final view still holds another lawyer's
@@ -889,17 +889,13 @@ function deleteStepPastHidden(body, rest, vc, forward) {
 // The check reads only the text portions from that character to the paragraph end, never the document's redlines.
 // A Delete redline that starts after the character and does not end there is a candidate; Final view also drops the
 // end of a deletion that stops at the paragraph end, so the candidate's hidden text must hold a paragraph break.
-// A selection that reaches a hidden mark goes wrong in both hidden-redline views (QA R5, dev-board#2234): Final view
-// strikes only the text after the mark; Margin view accepts the other reviewer's pending mark deletion and can drop
-// earlier tracked deletions or file live text under that reviewer's name. Backspace/Delete/Cut, typing over the
-// selection, paste/replace and the editing tool's delete all take the same detour (acrossHiddenMark) and delete
+// A selection that reaches a hidden mark goes wrong there too (QA R5, dev-board#2234): only the text after the mark is
+// struck. (Margin and balloons, where it is worse, never edit in place: recordInline.) Backspace/Delete/Cut, typing over
+// the selection, paste/replace and the editing tool's delete all take the same detour (acrossHiddenMark) and delete
 // exactly the selected model range in the inline view; hidden text inside it is already a pending deletion and stays
 // one. The view the user was in comes back.
 function finalViewTracked() {
   return isWriterDoc() && recordChangesOn() && readShowChanges() === false && readShowChangesInMargin() !== true;
-}
-function hiddenViewTracked() {
-  return isWriterDoc() && recordChangesOn() && (readShowChanges() === false || readShowChangesInMargin() === true);
 }
 // Is the user's selection a table-cell range (a drag across cells: the engine's table cursor, not a text range)?
 function tableCellSelection() {
@@ -950,7 +946,7 @@ function editSelectedCells(text, title) {
         vc.collapseToEnd();
       } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
       return { success: true, text: text, deletedText: had };
-    }, title, !text, true);
+    }, title, true);
   } finally { releaseUno(first); }
 }
 // Text selected inside ONE table cell, as the controller's range (caller releases it). There the view cursor reads ''
@@ -1003,7 +999,7 @@ function charBeforeHiddenMark(forward) {
 // inside one table cell, header/footer, footnote or frame is gated too; one across table cells is refused
 // ({ refuse }). Without it (keys, typing over a selection): body text outside tables only, as before.
 function selectionBeforeHiddenMark(forward, anyStory) {
-  if (!hiddenViewTracked()) return null;
+  if (!finalViewTracked()) return null;
   let body = null, c = null, cStart = null, cEnd = null, keep = false, inCell = false;
   try {
     const vc = ctrl.getViewCursor();
@@ -1016,8 +1012,7 @@ function selectionBeforeHiddenMark(forward, anyStory) {
     try { c = body.createTextCursorByRange(vc); }
     catch (e) { if (inCell && anyDeleteRedline()) return { refuse: true }; throw e; }   // the selection leaves its cell
     cStart = c.getStart(); cEnd = c.getEnd();
-    const margin = readShowChangesInMargin() === true;
-    if (!hiddenMarkAfter(body, cStart, cEnd, margin ? 'any' : true, margin ? MARGIN_SCAN_PARAS : SELECTION_SCAN_PARAS)) return null;
+    if (!hiddenMarkAfter(body, cStart, cEnd, true, SELECTION_SCAN_PARAS)) return null;
     keep = true;
     return { range: c, ch: null, forward: forward };
   } catch (e) { return null; }
@@ -1028,12 +1023,8 @@ function selectionBeforeHiddenMark(forward, anyStory) {
 // deletion starting at the caret is the engine's); a selection may start right at it (Shift+Right from the join), and
 // any deletion whose hidden text holds a break is enough. In Final view the detour is correct for any selection and
 // costs only the view switch, so a selection over more than SELECTION_SCAN_PARAS paragraphs takes it without reading
-// them all. Margin views read up to MARGIN_SCAN_PARAS (~10 pages, ~0.2 s): an inline-recorded entry there shifts
-// margin undo, so a selection of a few pages without a mark stays a native edit (E review, dev-board#2234). Past that
-// (~0.9 ms per paragraph to read: 5.5 s for a 6,000-paragraph select-all) the inline detour takes it; it undoes exactly
-// there, where a native select-all undo hangs (dev-board#2237). selection === 'any' (margin views): any hidden deletion
-// counts, not only a mark; the engine drops another reviewer's hidden deletion inside a deleted range there (db#2244).
-const SELECTION_SCAN_PARAS = 40, MARGIN_SCAN_PARAS = 200;
+// them all.
+const SELECTION_SCAN_PARAS = 40;
 function hiddenMarkAfter(body, start, end, selection, cap) {
   let rest = null, paras = null;
   try {
@@ -1058,7 +1049,7 @@ function hiddenMarkAfter(body, start, end, selection, cap) {
             if (type !== 'Redline' || String(t.getPropertyValue('RedlineType')) !== 'Delete') continue;
             const id = String(t.getPropertyValue('RedlineIdentifier'));
             if (!t.getPropertyValue('IsStart')) { delete open[id]; continue; }
-            if (selection) { if (selection === 'any' || hiddenTextHoldsBreak(t)) return true; continue; }
+            if (selection) { if (hiddenTextHoldsBreak(t)) return true; continue; }
             if (seen > 0) open[id] = hiddenTextHoldsBreak(t);
           } finally { releaseUno(t); }
         }
@@ -1068,105 +1059,34 @@ function hiddenMarkAfter(body, start, end, selection, cap) {
     return false;
   } finally { releaseUno(paras, rest); }
 }
-// Runs a selection edit (fn) safely when the selection reaches a hidden deleted mark (Margin/balloons: any hidden
-// deletion, db#2244); else as is.
-// Final view: in the inline view (deleteInline). Margin/balloons: the engine deletes each piece of the selection between
-// hidden marks correctly there and undoes it in place, so the pieces are deleted in that view (deleteAroundMarks). An
-// inline-recorded entry among margin-recorded ones shifts their undo by the hidden text (QA: Cmd+Z replayed one
-// paragraph up and split it), and a margin-recorded entry undone inline hangs (#587). Only a selection over
-// MARGIN_SCAN_PARAS paragraphs, or an unreadable one (another story), takes the inline detour there. deleteOnly: the
-// pieces are the whole edit (a key); else fn runs after them at the caret they leave (type-over, paste/replace).
-// fn(true) = detoured: the selection was deleted around the hidden marks (caret collapsed) or re-selected in the inline
-// view, so fn must work on the view cursor, not on a range taken before.
-function acrossHiddenMark(fn, title, deleteOnly, anyStory) {
+// Runs a selection edit (fn) safely when the selection reaches a hidden deleted mark in the worker's own final-text view:
+// in the inline view (deleteInline); else as is. Margin/balloons never get here with changes recorded: the whole command
+// runs outside them (recordInline). fn(true) = detoured: the selection was re-selected in the inline view, so fn must
+// work on the view cursor, not on a range taken before.
+function acrossHiddenMark(fn, title, anyStory) {
   const target = selectionBeforeHiddenMark(false, anyStory);
   if (!target) return fn();
   if (target.refuse) return { success: false, code: 'EDIT_SPANS_CELLS', message: CELLS_REFUSED };   // host: editor.inputErrors
-  const detoured = function () { return fn(true); };
-  try {
-    if (readShowChangesInMargin() === true) {
-      const marks = marksInside(target.range);
-      if (marks && !marks.length) return fn();   // the mark only touches an edge: the engine handles that
-      if (marks) return deleteAroundMarks(target.range, marks, detoured, title, deleteOnly);
-    }
-    return deleteInline(target, detoured, title);
-  } finally { releaseUno(target.range); }
+  try { return deleteInline(target, function () { return fn(true); }, title); }
+  finally { releaseUno(target.range); }
 }
 const CELLS_REFUSED = 'the selection spans table cells while another reviewer\'s deletions are hidden; nothing was changed. Edit one cell at a time, or switch to the Inline markup view';
-// Starts of the hidden deletions (marks and text: a zero-width point in margin views) strictly inside `range`, or null
-// when it spans more than MARGIN_SCAN_PARAS paragraphs or cannot be read (the inline detour then takes it). Deleting a
-// range across such a point drops that deletion from the file, deleting up to or from it keeps it (db#2244).
-function marksInside(range) {
-  let body = null, cur = null, s = null, e = null, paras = null;
-  const marks = [];
-  try {
-    body = range.getText(); s = range.getStart(); e = range.getEnd();
-    cur = body.createTextCursorByRange(s); cur.gotoRange(e, true);
-    paras = cur.createEnumeration();
-    let n = 0;
-    while (paras.hasMoreElements()) {
-      let para = null, portions = null;
-      try {
-        para = paras.nextElement();
-        if (!para.supportsService('com.sun.star.text.Paragraph')) continue;
-        if (++n > MARGIN_SCAN_PARAS) { releaseUno.apply(null, marks); marks.length = 0; return null; }
-        portions = para.createEnumeration();
-        while (portions.hasMoreElements()) {
-          const t = portions.nextElement();
-          let at = null, keep = false;
-          try {
-            if (String(t.getPropertyValue('TextPortionType')) !== 'Redline' || String(t.getPropertyValue('RedlineType')) !== 'Delete'
-              || !t.getPropertyValue('IsStart')) continue;
-            at = t.getStart();
-            if (body.compareRegionStarts(s, at) === 0 || body.compareRegionStarts(e, at) === 0) continue;
-            marks.push(at); keep = true;
-          } finally { releaseUno(t); if (!keep) releaseUno(at); }
-        }
-      } finally { releaseUno(portions, para); }
-    }
-    return marks;
-  } catch (err) { releaseUno.apply(null, marks); return null; }
-  finally { releaseUno(paras, cur, e, s, body); }
-}
-// The boundaries are held as text cursors: a range anchor (portion/range getStart/End) does not survive a deletion
-// over other reviewers' redlines (probe: the selection end died after the last piece; the edit was done but reported
-// as failed and a type-over lost its text), a cursor is moved along by the engine.
-function deleteAroundMarks(range, marks, fn, title, deleteOnly) {
-  const body = range.getText(), vc = ctrl.getViewCursor();
-  const anchors = [range.getStart()].concat(marks, [range.getEnd()]);
-  const bounds = [];
-  let um = null;
-  try {
-    anchors.forEach(function (a) { bounds.push(body.createTextCursorByRange(a)); });
-    try { um = xModel.getUndoManager(); um.enterUndoContext(title || '删除'); } catch (e) { um = null; }
-    try {
-      for (let i = bounds.length - 1; i > 0; i--) {   // last piece first: earlier boundaries stay where they are
-        const c = body.createTextCursorByRange(bounds[i - 1]);
-        try { c.gotoRange(bounds[i], true); if (String(c.getString())) c.setString(''); } finally { releaseUno(c); }
-      }
-      // the deletion is done: placing the caret must not turn it into a reported failure
-      try { vc.gotoRange(bounds[bounds.length - 1], false); } catch (e) { try { vc.gotoRange(bounds[0], false); } catch (e2) {} }
-      return deleteOnly ? { success: true } : fn();
-    } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
-  } finally { releaseUno.apply(null, bounds.concat(anchors, [body])); }
-}
 // Writes newText over `range` as tracked edits (the commands that edit a found range: anchor replace, find/replace,
-// match delete, paragraph rewrite, review edit, table cell). In Final/margin views another reviewer's hidden deletion
+// match delete, paragraph rewrite, review edit, table cell). In the final-text view another reviewer's hidden deletion
 // is invisible, so a found range can run across it, and a plain range write there drops it from the file (QA AI-3:
 // doc_replace_at_anchor over 仲…四 lost a paragraph-mark deletion and two word deletions; db#2234/db#2244). There the
 // range is selected and written the way a selection edit is (acrossHiddenMark). Elsewhere: unchanged.
 // Same test as the selection gate (selectionBeforeHiddenMark), on a range, without moving the view, in the range's own
 // text (body, table cell, header/footer, footnote, frame: db#2259).
 function rangeCrossesHiddenDeletion(range) {
-  if (!hiddenViewTracked()) return false;
+  if (!finalViewTracked()) return false;
   let body = null, c = null, s = null, e = null;
   try {
     body = range.getText();
     c = body.createTextCursorByRange(range);
     if (c.isCollapsed()) return false;
     s = c.getStart(); e = c.getEnd();
-    const margin = readShowChangesInMargin() === true;
-    return !!hiddenMarkAfter(body, s, e, margin ? 'any' : true, margin ? MARGIN_SCAN_PARAS : SELECTION_SCAN_PARAS);
+    return !!hiddenMarkAfter(body, s, e, true, SELECTION_SCAN_PARAS);
   } catch (err) { return false; } finally { releaseUno(e, s, c, body); }
 }
 function writeRangeTracked(range, newText, title) {
@@ -1191,7 +1111,7 @@ function writeRangeTrackedStep(range, newText, title) {
     if (!vc.isCollapsed()) { if (!applyMinimalRedline(vc, txt)) vc.setString(txt); }
     else if (txt) insertTextAtCursor(vc, txt);
     return { success: true };
-  }, title || (txt ? '替换' : '删除'), !txt, true);
+  }, title || (txt ? '替换' : '删除'), true);
 }
 // A failed or missing read counts as a break: the detour deletes the same character either way.
 function hiddenTextHoldsBreak(portion) {
@@ -1239,16 +1159,11 @@ function deleteInline(target, fn, title) {
     const vc = ctrl.getViewCursor();
     let s = null, e = null;
     try { s = one.getStart(); e = one.getEnd(); vc.gotoRange(s, false); vc.gotoRange(e, true); } finally { releaseUno(s, e, one); }
-    // one undo entry for the whole edit (paste/replace writes a delete and an insert): margin views can only take an
-    // inline-recorded entry back through the inline view, and only the top entry is remembered
+    // one undo entry for the whole edit (paste/replace writes a delete and an insert)
     let um = null;
     try { um = xModel.getUndoManager(); um.enterUndoContext(title || '删除'); } catch (e) { um = null; }
     let out;
     try { out = fn(); } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
-    // margin views undo an entry recorded in the inline view in the inline view too (dev-board#587, undoStep)
-    // Inside a caller's own undo group (review edit, drag move, completion) the top entry is not this edit yet:
-    // the caller remembers it when its group closes (leaveUndoGroup), or margin undo detours the wrong entry.
-    if (back === 'margin' || back === 'balloons') { if (undoGroupDepth > 0) inlineUndoPending = true; else rememberInlineUndo(); }
     // a tracked deletion keeps its (now struck) text selected: leave a caret where the key leaves it
     if (!vc.isCollapsed()) { if (target.forward) vc.collapseToEnd(); else vc.collapseToStart(); }
     return out;
@@ -1381,8 +1296,10 @@ function invalidateParaIndex() {
   // 其他视图的索引只有在稿子里没有跨段删除（不会合并）时才存，否则用完即弃、下次重建。
   // 只有只读失效（视图切换/导出）才用得上：编辑引起的失效走下面的 else 分支，不停放索引。hasParagraphSpanningDeletion
   // 要逐条走修订，最终稿视图每次编辑会广播上千次 modified，每次都算一遍就是修订数 × 广播数（dev-board#2166）。
-  const mergedView = viewOnly && paraIndex.viewMode !== 'all' && hasParagraphSpanningDeletion();
-  if (viewOnly && paraIndex.ranges && paraIndex.model === xModel && paraIndex.revision === reviewRevision && !mergedView) {
+  // Only asked when there is an index to park. A command that is about to change the text takes the known answer:
+  // the edit retires the index anyway, and the scan is 8 s at 1,000 tracked changes (dev-board#2212).
+  if (viewOnly && paraIndex.ranges && paraIndex.model === xModel && paraIndex.revision === reviewRevision
+    && (paraIndex.viewMode === 'all' || !(inlineDetour > 0 ? knownSpanningOrYes() : hasParagraphSpanningDeletion()))) {
     const key = paraIndex.viewKey;
     retireRanges(parkedParaIndexes.has(key) ? parkedParaIndexes.get(key).ranges : null);
     parkedParaIndexes.set(key, { model: xModel, revision: reviewRevision, ranges: paraIndex.ranges, tables: paraIndex.tables });
@@ -6958,59 +6875,77 @@ function withViewOnlyChange(fn) {
 // undoing a rejected long deletion in that view hangs the engine for good, and
 // undoing an edit in a different view than it was recorded in hangs too
 // (both reproduced on r4 and r5, dev-board#587). Revision resolutions from the
-// margin views therefore run in the inline view (runRevisionResolution) and
-// their undo entries are remembered; undo/redo take the same inline detour
-// only while such an entry is on top. Every other entry undoes where it is.
-// A stack per side: several inline-recorded entries can sit on the stack at once (dev-board#2234: two detoured
-// selection edits in a row), and undoing any of them in the margin view is the #587 hang.
-const inlineUndoEntries = { undo: [], redo: [] };
+// margin views therefore run in the inline view (runRevisionResolution), and so
+// does every command there that edits (recordInline, dev-board#2212: a tracked
+// deletion recorded in the margin view hangs the engine on redo).
+// Undo/redo take the same inline detour only while such an entry is on top;
+// every other entry undoes where it is. Such an entry is known by its title: it
+// ends with a character that shows nothing (word joiner). A position in the
+// stack cannot tell it: the stack stops at 100 entries and drops the oldest.
+const INLINE_UNDO_MARK = '\u2060';
 function topUndoEntry(um, kind) {
   const titles = kind === 'undo' ? um.getAllUndoActionTitles() : um.getAllRedoActionTitles();
   return { model: xModel, depth: titles.length, title: titles.length ? String(titles[0]) : '' };
 }
 function sameUndoEntry(a, b) { return !!a && !!b && a.model === b.model && a.depth === b.depth && a.title === b.title; }
-// Entries for another document, or deeper than their side's stack now (a new edit cleared the redo stack, undos
-// went below them), are stale: one could later match a margin-recorded entry and detour it into the #587 hang.
-function pruneInlineUndo(um) {
-  ['undo', 'redo'].forEach(function (k) {
-    const n = (k === 'undo' ? um.getAllUndoActionTitles() : um.getAllRedoActionTitles()).length;
-    inlineUndoEntries[k] = inlineUndoEntries[k].filter(function (e) { return e.model === xModel && e.depth <= n; });
-  });
+let inlineRecording = 0;   // > 0 while recordInline runs a command from a margin view
+let inlineDetour = 0;      // > 0 while recordInline or undoStep has a margin view switched to the inline one
+function inlineUndoTitle(title) { return String(title) + INLINE_UNDO_MARK; }
+function topEntryIsInline(um, kind) {
+  try { return String(kind === 'undo' ? um.getCurrentUndoActionTitle() : um.getCurrentRedoActionTitle()).endsWith(INLINE_UNDO_MARK); }
+  catch (e) { return false; }   // an empty stack
 }
-let inlineUndoPending = false;
-// Open caller undo groups (completion, review edit, drag move). XUndoManager in this engine has no isInContext(),
-// so the callers count their own groups.
-let undoGroupDepth = 0;
-function enterUndoGroup(um, title) { um.enterUndoContext(title); undoGroupDepth++; }
-// Closes a caller's undo group; remembers an inline-recorded edit made inside it once the outermost group is closed.
-function leaveUndoGroup(um) {
-  try { um.leaveUndoContext(); } catch (e) {}
-  if (undoGroupDepth > 0) undoGroupDepth--;
-  if (inlineUndoPending && undoGroupDepth === 0) { inlineUndoPending = false; rememberInlineUndo(); }
+// A command's own undo group, for the commands recordInline must not wrap (SELF_GROUPED). Returns the title it opened.
+function enterUndoGroup(um, title) {
+  const t = inlineRecording > 0 ? inlineUndoTitle(title) : title;
+  um.enterUndoContext(t);
+  return t;
 }
-function rememberInlineUndo() {
-  try { pruneInlineUndo(xModel.getUndoManager()); inlineUndoEntries.undo.push(topUndoEntry(xModel.getUndoManager(), 'undo')); inlineUndoEntries.redo = []; } catch (e) {}
+function leaveUndoGroup(um) { try { um.leaveUndoContext(); } catch (e) {} }
+// The switch out of a margin view and back lays out and repaints the document several times, a second per key. With the
+// controllers locked it is painted once, at the end, and the inline view never shows. The returned release must run once.
+// That one painting is still most of a key's cost, so it waits for the keys already queued behind this one (a held
+// Backspace repeats faster than it paints), PAINT_WAIT_MS at most. Any other command paints first (execCommand).
+const PAINT_WAIT_MS = 250;
+let paintWaiting = null;   // { model, timer, since }: the edit is done and the view restored, only the painting is due
+function holdPainting() {
+  const model = xModel;
+  let since = Date.now();
+  suspendModifyListener();
+  if (paintWaiting && paintWaiting.model === model) {
+    since = paintWaiting.since; clearTimeout(paintWaiting.timer); paintWaiting = null;   // its lock is ours now
+  } else { paintNow(); model.lockControllers(); }
+  return function (now) {
+    try {
+      if (now || model !== xModel || paintWaiting || Date.now() - since > PAINT_WAIT_MS) model.unlockControllers();
+      else paintWaiting = { model: model, since: since, timer: setTimeout(paintNow, 0) };
+    } finally { resumeModifyListener(); }
+  };
+}
+function paintNow() {
+  const w = paintWaiting;
+  if (!w) return;
+  paintWaiting = null; clearTimeout(w.timer);
+  try { w.model.unlockControllers(); } catch (e) {}
 }
 // One undo or redo step through `run` (the UndoManager, or Writer's own command).
 function undoStep(um, kind, run) {
   noteRedlinesMayHaveBeenRemoved();
-  const other = kind === 'undo' ? 'redo' : 'undo';
-  try { pruneInlineUndo(um); } catch (e) {}
-  const top = isWriterDoc() && readShowChangesInMargin() === true ? topUndoEntry(um, kind) : null;
-  const at = top ? inlineUndoEntries[kind].findIndex(function (e) { return sameUndoEntry(e, top); }) : -1;
-  const detour = at >= 0;
+  const detour = isWriterDoc() && readShowChangesInMargin() === true && topEntryIsInline(um, kind);
   // dev-board#2173: one undo step can replay many document writes (a tracked edit in Final view
   // brings back each redline it touched), and each write calls back into the JS modify listener.
   // Take it off for the step and report one `modified` afterwards (resumeModifyListener), as the
   // batch commands do. Measured on tracked-1000 in Final view: undo 1.8 s -> 90 ms, heap +29 -> +14 MB.
   const step = function () { suspendModifyListener(); try { run(); } finally { resumeModifyListener(); } };
   if (!detour) { step(); return; }
-  const before = revisionViewState().mode;
-  withViewOnlyChange(function () { applyRevisionView('all'); try { xModel.refresh(); } catch (e) {} });
-  try { step(); }
-  finally { withViewOnlyChange(function () { applyRevisionView(before); try { xModel.refresh(); } catch (e) {} }); }
-  inlineUndoEntries[kind].splice(at, 1);
-  inlineUndoEntries[other].push(topUndoEntry(um, other));
+  const before = revisionViewState().mode, release = holdPainting();
+  inlineDetour++;
+  try {
+    applyRevisionView('all');
+    step();
+  } finally {
+    try { applyRevisionView(before); } finally { inlineDetour--; release(); }
+  }
 }
 
 // reserveGutter: only a user switch into balloons from another mode. Internal
@@ -7028,7 +6963,13 @@ function applyRevisionView(mode, reserveGutter) {
     // legacy left-margin text while the overlay is catching up.
     if (want === 'balloons' && reserveGutter && supportsReviewGeometry()
       && Number(ctrl.getPropertyValue('AwdReviewSidebarWidth')) !== 280) ctrl.setPropertyValue('AwdReviewSidebarWidth', 280);
-    const e1 = applyShowChangesInMargin(want === 'margin' || want === 'balloons');
+    const inMargin = want === 'margin' || want === 'balloons';
+    // dev-board#2183: turning the margin on moves every shown deletion out of the body, and that route does not write
+    // down the comment ranges inside it (SwRangeRedline::MoveToSection): an emptied comment range is lost for good,
+    // from the file too. Hiding through RedlineDisplayType does (CopyToSection), and the margin leaves what is
+    // already hidden alone, so hide first and turn the margin on after.
+    if (inMargin && readShowChangesInMargin() === false && readShowChanges() === true && hasAnyRedline()) applyShowChanges(false);
+    const e1 = applyShowChangesInMargin(inMargin);
     if (e1) warnings.push('ShowChangesInMargin: ' + e1);
     const e2 = applyShowChanges(want !== 'final');
     balloonModel = want === 'balloons' && !e1 && !e2 ? xModel : null;
@@ -8169,7 +8110,7 @@ function checkReviewRange(p) {
 function completionEdit(title, edit) {
   const um = xModel.getUndoManager();
   const undoCount = um.getAllUndoActionTitles().length;
-  enterUndoGroup(um, title);
+  const opened = enterUndoGroup(um, title);
   completionSnapshot = null;
   let failed = null, value;
   lockModel();
@@ -8177,7 +8118,7 @@ function completionEdit(title, edit) {
   finally { unlockModel(); leaveUndoGroup(um); }
   if (failed) {
     // 本组已有写入时撤回这一整组，避免表格写到半途残留。
-    try { if (um.getAllUndoActionTitles().length > undoCount && um.getCurrentUndoActionTitle() === title) um.undo(); } catch (e) {}
+    try { if (um.getAllUndoActionTitles().length > undoCount && um.getCurrentUndoActionTitle() === opened) um.undo(); } catch (e) {}
     throw failed;
   }
   return Object.assign({}, captureCompletion(120), { success: true }, value || {});
@@ -8883,7 +8824,7 @@ const EXEC = {
     const um = xModel.getUndoManager();
     const before = um.getAllUndoActionTitles().length;
     const title = '采用审校建议';
-    enterUndoGroup(um, title);
+    const opened = enterUndoGroup(um, title);
     let error = null;
     lockModel();
     try {
@@ -8894,7 +8835,7 @@ const EXEC = {
     } catch (e) { error = e; }
     finally { unlockModel(); leaveUndoGroup(um); }
     if (error) {
-      try { if (um.getAllUndoActionTitles().length > before && um.getCurrentUndoActionTitle() === title) um.undo(); } catch (e) {}
+      try { if (um.getAllUndoActionTitles().length > before && um.getCurrentUndoActionTitle() === opened) um.undo(); } catch (e) {}
       return completionUnavailable('edit-failed');
     }
     invalidateParaIndex();
@@ -9187,7 +9128,7 @@ const EXEC = {
       vc.collapseToEnd();
       return Object.assign({ success: true, text: String(p.text || '') }, verifySnapshot());
     } finally { unlockModel(); if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
-    }, title, false, true);
+    }, title, true);
   },
   // [verified] model-native search + redline (RFC §0.2: no integer offsets).
   // 全部替换走引擎原生 replaceAll（见 nativeTrackedReplaceAll：150 命中 0.2s）；
@@ -9229,8 +9170,8 @@ const EXEC = {
       // 颗粒度门槛（dev-board#365）：findText→replaceText 的差异不止一块时，原生
       // replaceAll 只能整块替换中段，会把两处改动之间没改的字一起删了重打；
       // 这种改走下面的逐命中路径，每处 applyMinimalRedline 按字符落修订。
-      // Final/margin views: the per-hit path, which keeps another reviewer's hidden deletions (writeRangeTracked)
-      const fast = !hiddenViewTracked() && replaceAllIsSingleBlock(p.findText, replaceText)
+      // final-text view: the per-hit path, which keeps another reviewer's hidden deletions (writeRangeTracked)
+      const fast = !finalViewTracked() && replaceAllIsSingleBlock(p.findText, replaceText)
         ? nativeTrackedReplaceAll(String(p.findText || ''), replaceText, !!p.matchCase)
         : null;
       if (fast) {
@@ -11314,7 +11255,7 @@ const EXEC = {
       const c = cellTextSelection(vc);
       // dev-board#2305: with the deletions hidden in the layout only, delete just the text shown
       try { if (!(layoutHidesChanges() && deleteShownOnly(c || vc))) (c || vc).setString(''); } finally { releaseUno(c); }
-    }, '删除', true, true);
+    }, '删除', true);
     if (r && r.success === false) return r;   // the selection moved: nothing was deleted, say so
     return Object.assign({ success: true, deletedText: had.slice(0, 200), deletedChars: had.length }, verifySnapshot());
   },
@@ -11840,7 +11781,7 @@ const EXEC = {
         const cur = cell.createTextCursor();
         cur.gotoStart(false);
         cur.gotoEnd(true);
-        // another reviewer's hidden deletion in the cell (Final/margin views): written as a selection edit, or refused
+        // another reviewer's hidden deletion in the cell (final-text view): written as a selection edit, or refused
         // (db#2259; a plain write drops it from the file)
         if (rangeCrossesHiddenDeletion(cur)) {
           const w = writeRangeTracked(cur, text, '写入单元格');
@@ -17140,6 +17081,107 @@ function runAgentCommandInMarginView(action, fn) {
   return out;
 }
 
+// dev-board#2212, #2183: in the margin and balloon views the engine cannot redo a tracked deletion. Its redo moves the
+// deleted text out of the body first and then places the cursor by the node number it had before, a few paragraphs off;
+// where that falls outside the body, the engine hangs for good. Deleting there also loses the range of a comment whose
+// whole text goes. Every other edit recorded there has the same weakness: its node numbers count the deletions moved in
+// front of the body, and undo can split a deletion in two. So every command that may edit runs in the state the user's
+// Final view has (every deletion in the model, hidden in the layout only), where recording, undo and redo are exact, as
+// ONE undo entry marked to be undone and redone outside the margin view too (undoStep). An entry that records nothing is
+// dropped by the engine. Listed are the commands that stay where they are; a new command counts as an edit.
+const NOT_RECORDED_ACTIONS = new Set(['undo', 'redo', 'set_track_changes', 'cancel', 'set_host_context_menu', 'set_style_profile', 'perf_load']);
+// These open their own undo group and may take it back (um.undo() is refused inside another group): enterUndoGroup marks it.
+const SELF_GROUPED = new Set(['apply_review_edit', 'accept_writing_suggestion', 'accept_completion', 'insert_completion_content', 'complete_selection_drag']);
+const UI_COMMANDS_NOT_EDITING = new Set(['select_all', 'page_up', 'page_down', 'line_start', 'line_end', 'line_start_sel', 'line_end_sel',
+  'word_left', 'word_right', 'word_left_sel', 'word_right_sel', 'escape', 'formatting_marks']);
+function mustRecordInline(action, p) {
+  if (!isWriterDoc() || readShowChangesInMargin() !== true) return false;
+  if (action === 'ui_command') return !UI_COMMANDS_NOT_EDITING.has(p && p.name) && !/^format_painter_/.test(p && p.name);
+  return !NOT_RECORDED_ACTIONS.has(action) && !agentOnlyReads(action) && !/^(merge|build|compare|resolve)_/.test(action);
+}
+// The user's selection, kept through the view switch. null: a caret (the engine keeps it).
+function holdSelection() {
+  const vc = ctrl.getViewCursor();
+  let sel = null, cell = null, body = null;
+  try {
+    if (tableCellSelection()) {
+      sel = ctrl.getSelection();
+      return { table: vc.getPropertyValue('TextTable'), cells: String(sel.getRangeName()) };
+    }
+    if (vc.isCollapsed()) return null;
+    cell = cellTextSelection(vc);
+    body = (cell || vc).getText();
+    return { range: body.createTextCursorByRange(cell || vc) };
+  } catch (e) { return null;   // a selected picture or frame has no text range; the engine keeps it
+  } finally { releaseUno(sel, cell, body); }
+}
+function reselect(held) {
+  if (!held) return;
+  let cells = null, s = null, e = null;
+  try {
+    if (held.table) { cells = held.table.getCellRangeByName(held.cells); ctrl.select(cells); return; }
+    const vc = ctrl.getViewCursor();
+    s = held.range.getStart(); e = held.range.getEnd();
+    vc.gotoRange(s, false); vc.gotoRange(e, true);
+  } finally { releaseUno(cells, s, e, held.table, held.range); }
+}
+// The keys: their edit reads no layout, so the painting stays held through it. Everything else gets the inline view laid
+// out first: with it held the engine takes a selection of cells A1:B2 for the run of cells from A1 to B2, and clears C1.
+const PAINT_HELD_ACTIONS = new Set(['insert_at_cursor', 'insert_paragraph', 'delete_backward', 'delete_forward', 'delete_selection', 'replace_selection']);
+function inlineTitle(action, p) {
+  if (/^delete_/.test(action)) return '删除';
+  if (action === 'find_replace') return '全部替换';
+  if (agentOnlyComments(action)) return '批注';
+  if (p && p.clipboard) return '粘贴';
+  if (/^(insert|add|stream)_|^tab_key$/.test(action)) return '输入';
+  return /format|style|numbering|ui_command|page_setup/.test(action) ? '格式' : '替换';
+}
+function recordInline(action, p, fn) {
+  const model = xModel;
+  if (agentViewPending) {
+    const resume = function () { return model === xModel ? fn() : tableFail('文档已切换，未执行排队的编辑命令'); };
+    return agentViewPending.then(resume, resume);
+  }
+  const back = revisionViewState().mode, held = holdSelection();
+  // Typing at a caret deletes nothing, so it does not matter that the inline view shows the deletions: no layout change
+  // and no reflow, which are most of the cost of a key.
+  const atCaret = !held && (action === 'insert_at_cursor' || action === 'insert_paragraph');
+  let um = null, release = holdPainting();
+  const restore = function () {
+    if (um) leaveUndoGroup(um);
+    inlineRecording--;
+    try {
+      if (model !== xModel) return;
+      if (!release) release = holdPainting();
+      if (!atCaret) withViewOnlyChange(function () { setLayoutShowChanges(true); });
+      applyRevisionView(back);
+    } finally { inlineDetour--; if (release) release(); }
+  };
+  inlineRecording++; inlineDetour++;
+  let out;
+  try {
+    applyRevisionView('all');
+    if (!atCaret) withViewOnlyChange(function () { setLayoutShowChanges(false); });
+    if (revisionViewState().mode !== 'all') throw new Error('the inline view is not available; nothing was changed');
+    if ((held && held.table) || !PAINT_HELD_ACTIONS.has(action)) { release(true); release = null; }
+    reselect(held);
+    if (!SELF_GROUPED.has(action)) {
+      const group = model.getUndoManager();
+      group.enterUndoContext(inlineUndoTitle(inlineTitle(action, p)));
+      um = group;
+    }
+    out = fn();
+  } catch (e) { restore(); throw e; }
+  if (out && typeof out.then === 'function') {
+    const pending = out.then(function (r) { restore(); return r; }, function (e) { restore(); throw e; })
+      .finally(function () { if (agentViewPending === pending) agentViewPending = null; });
+    agentViewPending = pending;
+    return pending;
+  }
+  restore();
+  return out;
+}
+
 const RESOLVE_REVISION_ACTIONS = new Set(['resolve_revision', 'resolve_revisions', 'resolve_all_revisions', 'resolve_revision_at_cursor']);
 // Keep an open comment draft usable across unrelated edits and delayed view
 // notifications. Its native identity, full state and document must still match.
@@ -17218,16 +17260,9 @@ function runRevisionResolution(fn, p, action) {
   let result = null;
   try {
     withViewOnlyChange(function () { switchTo('all'); xModel.refresh(); });
-    let um = null, top = null;
-    if (inMargin) try { um = xModel.getUndoManager(); top = topUndoEntry(um, 'undo'); } catch (e) {}
-    result = fn();
-    // Remember the entry this call left on the undo stack, whatever it returned: a failed dispatch can still record
-    // one (a stray empty insertion), and undoing that in the margin view is the #587 hang. A move-only call leaves none.
-    if (inMargin) {
-      let changed = !!(result && result.success === true);
-      try { if (um && !sameUndoEntry(top, topUndoEntry(um, 'undo'))) changed = true; } catch (e) {}
-      if (changed) rememberInlineUndo();
-    }
+    // The entry this call leaves on the undo stack is undone inline too, whatever the call returned: a failed dispatch
+    // can still record one. A move-only call leaves an empty group, which the engine drops.
+    result = inMargin ? inUndoStep(inlineUndoTitle('处理修订'), fn) : fn();
   } finally {
     withViewOnlyChange(function () { switchTo(before); try { xModel.refresh(); } catch (e) {} });
   }
@@ -17235,10 +17270,7 @@ function runRevisionResolution(fn, p, action) {
 }
 
 function formatReadOnlyAllows(action, params) {
-  if (action === 'ui_command') return [
-    'select_all', 'page_up', 'page_down', 'line_start', 'line_end', 'line_start_sel', 'line_end_sel',
-    'word_left', 'word_right', 'word_left_sel', 'word_right_sel', 'escape', 'formatting_marks',
-  ].includes(params && params.name);
+  if (action === 'ui_command') return UI_COMMANDS_NOT_EDITING.has(params && params.name);
   if (action === 'tab_key') return nativeKeyDoc();
   if (action === 'sheet_manage_sheets') return String(params && (params.op || params.action) || '').toLowerCase() === 'activate';
   return agentOnlyReads(action) || SLIDE_READ_ACTION_RE.test(action) || /^sheet_(get_|read_|list_)/.test(action)
@@ -17349,10 +17381,16 @@ function execCommand(reqId, action, params) {
       const body = function () { return trackWrite ? runTracked(function () { return fn(p); }, action, p.__untracked) : fn(p); };
       return SINGLE_EDIT_ACTIONS.has(action) && isWriterDoc() ? withModifySuspended(body, TEXT_ONLY_CAPABLE_ACTIONS.has(action), keepsSpanningAnswer(action, p, trackWrite)) : body();
     };
-    const finalPlan = fn ? bulkFinalTextPlan(action, p) : null;
-    if (finalPlan) p.__finalCuts = finalPlan.cuts;
+    if (paintWaiting && action !== 'undo' && action !== 'redo' && !mustRecordInline(action, p)) paintNow();
+    const route = function () {
+      if (RESOLVE_REVISION_ACTIONS.has(action)) return runRevisionResolution(run, p, action);
+      if (mustRecordInline(action, p)) return recordInline(action, p, route);
+      const finalPlan = bulkFinalTextPlan(action, p);
+      if (finalPlan) p.__finalCuts = finalPlan.cuts;
+      return finalPlan || !wantsFinalText(action, p) ? run() : runAgentCommandInMarginView(action, run);
+    };
     result = fn
-      ? (RESOLVE_REVISION_ACTIONS.has(action) ? runRevisionResolution(run, p, action) : finalPlan ? run() : wantsFinalText(action, p) ? runAgentCommandInMarginView(action, run) : run())
+      ? route()
       : { success: false, message: 'not implemented in LibreOffice worker yet: ' + action };
   } catch (e) {
     result = { success: false, message: errStr(e) };

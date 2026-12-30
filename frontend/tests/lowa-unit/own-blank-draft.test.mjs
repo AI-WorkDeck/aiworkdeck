@@ -55,7 +55,7 @@ function workerHarness({ recordChanges = false, writer = true, broken = null } =
   const results = []
   const model = makeModel(recordChanges)
   const ctx = vm.createContext({
-    formatReadOnlyModel: null, xModel: model, docSeq: 1, INFLIGHT: {}, CANCELLED: {}, AI_AUTHOR: 'AI WorkDeck', humanAuthor: 'Editor',
+    formatReadOnlyModel: null, paintWaiting: null, readShowChangesInMargin: () => false, xModel: model, docSeq: 1, INFLIGHT: {}, CANCELLED: {}, AI_AUTHOR: 'AI WorkDeck', humanAuthor: 'Editor',
     hasParagraphSpanningDeletion: () => false, setRedlineAuthor() {}, log() {}, errStr: String,
     post: (kind, data) => { if (kind === 'result') results.push(data) },
     isWriterDoc: () => writer, isImpressDoc: () => false, revisionViewState: () => ({ mode }), hasAnyRedline: () => true,
@@ -229,7 +229,7 @@ function realEdits(h) {
   })
   let hidden = false
   Object.assign(h.ctx, {
-    isCalcDoc: () => false, layoutHidesChanges: () => hidden, setLayoutShowChanges(on) { hidden = !on }, hiddenViewTracked: () => false, replaceAllIsSingleBlock: () => false, selectVisibly: () => true,
+    isCalcDoc: () => false, layoutHidesChanges: () => hidden, setLayoutShowChanges(on) { hidden = !on }, finalViewTracked: () => false, replaceAllIsSingleBlock: () => false, selectVisibly: () => true,
     lockModel() {}, unlockModel() {}, invalidateParaIndex() {}, paraAt: () => hit, anchorRange: () => hit, anchorEditError: () => null,
     ANCHOR_PREFIX: '__ai_anchor_', finalParagraphTextOf: () => doc.text, rangeCrossesHiddenDeletion: () => false, applyMinimalRedline: () => false,
   })

@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
+import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor, keepDebugReadsInPlace } from './_boot.mjs'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-final-view-delete-index-'))
 const basePath = path.join(dir, 'base.docx')
@@ -74,7 +74,7 @@ function patchServed(urlPath, content) {
   if (urlPath === '/office_thread.js') {
     const s = content.toString('utf8')
     if (!s.includes('const EXEC = {')) throw new Error('office_thread.js: anchor missing')
-    return Buffer.from(s.replace('const EXEC = {', SHOWN + 'const EXEC = {\n' + DEBUG), 'utf8')
+    return Buffer.from(keepDebugReadsInPlace(s, NAMES.filter(n => n !== 'debug_delete_mark_after')).replace('const EXEC = {', SHOWN + 'const EXEC = {\n' + DEBUG), 'utf8')
   }
   if (/^\/assets\/editor-.*\.js$/.test(urlPath)) {
     const list = NAMES.map(n => `'${n}'`).join(','), dq = NAMES.map(n => `"${n}"`).join(',')
