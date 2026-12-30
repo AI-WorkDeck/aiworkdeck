@@ -85,6 +85,18 @@ class PendingRevisionServiceTest {
     }
 
     @Test
+    void nothingIsProposedForACaseDeletedMeanwhile() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        service.setPresence(cases.presence);
+        when(repo.countByFileId(3L)).thenAnswer(i -> {
+            cases.delete(1L);   // after the access check, before the row is written
+            return 0L;
+        });
+        assertThrows(PendingRevisionService.RevisionException.class, this::propose);
+        verify(repo, never()).save(any());
+    }
+
+    @Test
     void baseVersionMismatchMarksStaleAndReturnsNoEdits() {
         PendingRevision r = propose();
         file.setFileSize(101L);

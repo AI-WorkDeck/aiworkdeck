@@ -89,9 +89,12 @@ class ProjectDeleteCleanupTest {
 
     /** 每分钟的清扫和自动任务由用例自己叫，不让它们插进来。 */
     @org.springframework.test.context.bean.override.mockito.MockitoBean(name = "taskScheduler") org.springframework.scheduling.TaskScheduler clock;
+    /** 自备钥匙那条路上的中转存储：不连真的。 */
+    @org.springframework.test.context.bean.override.mockito.MockitoBean com.checkba.service.meeting.MeetingOssClient bucket;
 
     @Autowired ProjectService projectService;
     @Autowired ProjectCleanupService cleanups;
+    @Autowired com.checkba.repository.ProjectCleanupRepository records;
     @Autowired ProjectFileService fileService;
     @Autowired ProjectAiMessageService messageService;
     @Autowired ProjectRepository projects;
@@ -99,6 +102,7 @@ class ProjectDeleteCleanupTest {
     @Autowired ProjectAiMessageRepository messages;
     @Autowired AgentTodoListRepository todos;
     @Autowired SystemSettingRepository settings;
+    @Autowired SystemSettingService systemSettings;
     @Autowired ProjectStorageResolver storage;
     @Autowired StorageServiceFactory storages;
     @Autowired ProjectRepoService repos;
@@ -159,6 +163,148 @@ class ProjectDeleteCleanupTest {
         cleanups.sweep();
         assertFalse(Files.exists(mine), "晚到的又留下了");
         assertTrue(Files.exists(other.resolve("state.json")));
+    }
+
+    /** 会议插件的本机清单删不掉时（文件被占用等）：删除照样成立，如实说还有一份，之后的清扫接着删（dev-board#3032）。 */
+    @Test void aMeetingListThatCannotBeRemovedYetIsReportedAndRetried() throws Exception {
+        long gone = project(), kept = project();
+        Path users = com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data/tencent-meeting/users");
+        Path held = Files.createDirectories(users.resolve("31/projects/" + gone)), other = Files.createDirectories(users.resolve("32/projects/" + kept));
+        for (Path dir : List.of(held, other)) Files.writeString(dir.resolve("state.json"), "{}");
+        var writable = Files.getPosixFilePermissions(held);
+        Files.setPosixFilePermissions(held, java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
+        try {
+            projectService.deleteProject(gone);
+            assertTrue(Files.exists(held.resolve("state.json")));
+            assertTrue(cleanups.pluginFilesLeft(gone));
+            cleanups.sweep();
+            assertTrue(cleanups.pluginFilesLeft(gone));
+        } finally {
+            Files.setPosixFilePermissions(held, writable);
+        }
+        cleanups.sweep();
+        assertFalse(Files.exists(held));
+        assertFalse(cleanups.pluginFilesLeft(gone));
+        assertTrue(Files.exists(other.resolve("state.json")));
+        projectService.deleteProject(kept);
+        assertFalse(cleanups.pluginFilesLeft(kept));
+    }
+
+    /** 插件任务比清扫的十分钟还晚写完：清掉写回来的，再照看十分钟；没删成的也会再试。 */
+    @Test void whatAPluginWritesLongAfterTheDeletionIsRemovedToo() throws Exception {
+        long gone = project();
+        projectService.deleteProject(gone);
+        records.deleteAll(); // the ten minutes are over
+        Path users = com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data/tencent-meeting/users");
+        Path late = Files.createDirectories(users.resolve("33/projects/" + gone));
+        Files.writeString(late.resolve("state.json"), "{}");
+
+        cleanups.cameLate(gone);
+
+        assertFalse(Files.exists(late));
+        Files.createDirectories(late);
+        cleanups.sweep();
+        assertFalse(Files.exists(late));
+        assertTrue(records.existsById(gone));
+    }
+
+    // ---- 自备钥匙转写时放在用户自己存储空间里的录音（dev-board#3032） ----
+
+    @Test void recordingsLeftInTheOwnBucketAreRemovedAndOnlyThose() throws Exception {
+        long gone = project(), kept = project();
+        long own = recording(gone, "BYOK", null), old = recording(gone, null, "task-1"), other = recording(gone, "PLATFORM", null);
+        recording(kept, "BYOK", null);
+        ownBucket(true);
+        try {
+            projectService.deleteProject(gone);
+            cleanups.sweep();
+
+            List<String> removed = removedFromTheBucket(gone);
+            assertTrue(removedFromTheBucket(kept).isEmpty(), "别的案卷的被误删");
+            for (long id : new long[]{own, old}) for (String type : List.of("mp3", "webm", "m4a"))
+                assertTrue(removed.contains("awd-meetings/" + gone + "/" + id + "." + type), type + " " + removed);
+            assertTrue(removed.stream().noneMatch(key -> key.startsWith("awd-meetings/" + gone + "/" + other + ".")), "没走过这条路的也去删了");
+        } finally {
+            ownBucket(false);
+        }
+    }
+
+    @Test void aRecordingThatCannotBeRemovedFromTheBucketIsTriedAgain() throws Exception {
+        long gone = project();
+        recording(gone, "BYOK", null);
+        ownBucket(true);
+        org.mockito.Mockito.doThrow(new java.io.IOException("offline")).when(bucket).delete(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        try {
+            projectService.deleteProject(gone);
+            overdue(gone);
+            cleanups.sweep();
+            assertEquals(1, registered(gone), "没删成却忘了");
+
+            org.mockito.Mockito.reset(bucket);
+            cleanups.sweep();
+            assertEquals(3, removedFromTheBucket(gone).size());
+            assertEquals(0, registered(gone));
+        } finally {
+            ownBucket(false);
+        }
+    }
+
+    /** 钥匙被清掉了就没法删：不去连，也不当作删完。 */
+    @Test void withoutTheKeysTheRecordingStaysOnTheList() throws Exception {
+        long gone = project();
+        recording(gone, "BYOK", null);
+        projectService.deleteProject(gone);
+        overdue(gone);
+        cleanups.sweep();
+        assertEquals(List.of(), removedFromTheBucket(gone));
+        assertEquals(1, registered(gone));
+    }
+
+    @Test void aCopyUploadedLongAfterTheDeletionIsRememberedToo() throws Exception {
+        long gone = project(), kept = project();
+        projectService.deleteProject(gone);
+        records.deleteAll(); // the ten minutes are over
+        ownBucket(true);
+        try {
+            cleanups.recordingLeft(kept, "awd-meetings/" + kept + "/1.mp3");
+            cleanups.recordingLeft(gone, "awd-meetings/" + gone + "/1.mp3");
+            cleanups.recordingLeft(gone, "awd-meetings/" + gone + "/2.mp3");
+            assertEquals(0, registered(kept), "案卷还在");
+            cleanups.sweep();
+            assertEquals(java.util.Set.of("awd-meetings/" + gone + "/1.mp3", "awd-meetings/" + gone + "/2.mp3"), java.util.Set.copyOf(removedFromTheBucket(gone)));
+            assertEquals(List.of(), removedFromTheBucket(kept));
+        } finally {
+            ownBucket(false);
+        }
+    }
+
+    private long recording(long project, String provider, String task) {
+        ProjectFile audio = files.save(file(project));
+        jdbc.update("update project_file set file_path = ? where id = ?", "projects/" + project + "/files/" + audio.getId() + ".m4a", audio.getId());
+        var meeting = new com.checkba.model.entity.MeetingRecording();
+        meeting.setProjectId(project);
+        meeting.setTitle("synthetic");
+        meeting.setStatus(com.checkba.model.entity.MeetingRecording.STATUS_RECORDED);
+        meeting.setCreatedBy(9000L);
+        meeting.setAudioFileId(audio.getId());
+        meeting.setTingwuTaskId(task);
+        return new TransactionTemplate(transactions).execute(status -> {
+            entityManager.persist(meeting);
+            if (provider != null) entityManager.persist(com.checkba.model.entity.MeetingTranscriptAttempt.start(meeting, provider, null));
+            return meeting.getId();
+        });
+    }
+
+    private void ownBucket(boolean on) {
+        for (String key : List.of("meeting.asr.access-key-id", "meeting.asr.access-key-secret", "meeting.asr.app-key", "meeting.oss.bucket", "meeting.oss.endpoint"))
+            systemSettings.set(key, on ? "synthetic" : "");
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> removedFromTheBucket(long project) {
+        return org.mockito.Mockito.mockingDetails(bucket).getInvocations().stream().filter(call -> call.getMethod().getName().equals("delete"))
+                .flatMap(call -> ((List<String>) call.getArgument(1)).stream())
+                .filter(key -> key.startsWith("awd-meetings/" + project + "/")).toList(); // 别的用例删掉的案卷也还在照看期里
     }
 
     private static Path assessment(Path root, long user, long project) throws Exception {
@@ -393,6 +539,33 @@ class ProjectDeleteCleanupTest {
         assertTrue(todos.findByConversationId(keptTalk).isPresent());
         assertEquals(0, jdbc.queryForObject("select count(*) from project_file_text_cache where file_id = ?", Integer.class, goneFile));
         assertEquals(1, registered(gone), "刚删完的案卷要再盯一阵");
+    }
+
+    /** 群聊和助手私聊的消息、附件、成员只记会话编号：删完以后才落库的，也凭登记删得到（dev-board#3032）。 */
+    @Test void lateRowsOfTheCasesChatsGoAndThoseOfOtherChatsStay() {
+        long gone = project(), kept = project();
+        List<String> goneChats = List.of(chat(gone, null), chat(null, gone)), keptChats = List.of(chat(kept, null), chat(null, kept), chat(null, null));
+        projectService.deleteProject(gone);
+        for (String chat : goneChats) member(chat);
+        for (String chat : keptChats) member(chat);
+        cleanups.sweep();
+        for (String chat : goneChats) assertEquals(0, members(chat));
+        for (String chat : keptChats) assertEquals(1, members(chat));
+    }
+
+    private String chat(Long projectId, Long agentProjectId) {
+        String id = java.util.UUID.randomUUID().toString();
+        jdbc.update("insert into im_conversation (id, title, type, owner_id, created_at, project_id, agent_project_id) values (?, 'synthetic', 'GROUP', 1, now(), ?, ?)",
+                id, projectId, agentProjectId);
+        return id;
+    }
+
+    private void member(String chat) {
+        jdbc.update("insert into im_member (conversation_id, user_id, role, last_read_id, joined_at) values (?, 1, 'OWNER', 0, now())", chat);
+    }
+
+    private int members(String chat) {
+        return jdbc.queryForObject("select count(*) from im_member where conversation_id = ?", Integer.class, chat);
     }
 
     /** 编号在删除时记下；之后同一段对话在别的案卷里又有了消息，它的东西就不再是被删案卷的。 */

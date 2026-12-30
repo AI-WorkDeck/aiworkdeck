@@ -88,9 +88,10 @@ public class TencentMeetingController {
     public Map<String, Object> syncMeetings(
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
             @RequestParam(required = false) Long projectId,
-            @RequestParam(defaultValue = "false") boolean force) {
+            @RequestParam(defaultValue = "false") boolean force,
+            @RequestParam(defaultValue = "false") boolean reimport) {
         Long userId = resolveUserId(sessionId);
-        TencentMeetingService.SyncSummary summary = tencentMeetingService.syncMeetings(userId, projectId, force);
+        TencentMeetingService.SyncSummary summary = tencentMeetingService.syncMeetings(userId, projectId, force, reimport);
         return Map.of("code", 0, "data", summary);
     }
 

@@ -612,6 +612,9 @@ public class VaultService {
      */
     public RenameResult rename(String from0, String to0, boolean updateLinks) throws IOException {
         String from = VaultPaths.nfc(from0);
+        if (isTeamMemoryRoot(from)) {
+            throw new VaultException("system_folder", "system folder cannot be renamed");
+        }
         synchronized (lock) {
             treeCache = null;
             Path r = ensureOpen();
@@ -682,6 +685,14 @@ public class VaultService {
             rewritten.forEach(index::put);
             return new RenameResult(to, updated, skipped);
         }
+    }
+
+    private static boolean isTeamMemoryRoot(String rel) {
+        if (rel == null) return false;
+        String clean = rel.replace('\\', '/');
+        while (clean.startsWith("/")) clean = clean.substring(1);
+        while (clean.endsWith("/")) clean = clean.substring(0, clean.length() - 1);
+        return "ai memory".equalsIgnoreCase(clean);
     }
 
     /** 删除 = 移进 vault 的 .trash/（与 Obsidian「移到 Obsidian 回收站」同一位置），重名加序号。 */

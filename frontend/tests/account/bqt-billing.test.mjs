@@ -71,7 +71,7 @@ test('member view converts cents to credits and flags failed deductions', () => 
 })
 
 const admin = read('../../src/components/admin/AdminPane.vue')
-const accountSection = admin.slice(admin.indexOf('<!-- 未连接：'), admin.indexOf('<!-- 文件缓存区存储位置。'))
+const accountSection = admin.slice(admin.indexOf('<!-- 未连接：'), admin.indexOf('<!-- 团队 vault 位置'))
 const renderAdmin = ssrRenderer(accountSection, 'admin-bqt')
 async function adminHtml(bqt, sells = { siteInUse: 'cn', codesOffered: true, showTiers: true, topUpOffered: true, plan: { title: 'admin.subscriptionTitle' } }) {
   const subscription = { active: true, monthlyUsedCents: 0, monthlyLimitCents: 74500, weeklyUsedCents: 0, weeklyLimitCents: 20000 }
