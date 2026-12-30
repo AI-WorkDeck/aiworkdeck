@@ -63,6 +63,8 @@ class MobileAssistantServiceTest {
     ToolRegistry tools;
     ChatLanguageModel model;
     MobileAssistantService service;
+    MobileAssistantContentSafetyService safety;
+    MobileBillingService platform;
     MobileCalendarService calendar;
     Long user,other;
     String device;
@@ -76,17 +78,18 @@ class MobileAssistantServiceTest {
         extractor=new ProjectFileTextExtractor(null,null,null,null,null);
         when(quota.subscriptionQuota(anyLong())).thenReturn(CloudStorageQuotaService.PRO_BYTES);when(quota.canRead(anyLong())).thenReturn(true);when(quota.canWrite(anyLong())).thenReturn(true);when(quota.canUse(anyLong())).thenReturn(true);
         when(backup.enabled(anyLong())).thenReturn(true);
-        org.mockito.stubbing.Answer<ChatModelFactory.PlatformChatModel> platform = call -> {
+        org.mockito.stubbing.Answer<ChatModelFactory.PlatformChatModel> modelFor = call -> {
             assertEquals(user,PlatformAiUserScope.current());
             assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
             return new ChatModelFactory.PlatformChatModel(model,"synthetic-model");
         };
-        when(models.getPlatformChatModel(any(),any())).thenAnswer(platform); // project summaries
-        when(models.getPlatformAnswerModel(any(),anyInt(),any())).thenAnswer(platform); // what the person asked
+        when(models.getPlatformChatModel(any(),any())).thenAnswer(modelFor); // project summaries
+        when(models.getPlatformAnswerModel(any(),anyInt(),any())).thenAnswer(modelFor); // what the person asked
         when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from("合成摘要：甲方为原告，需于周五提交材料。来源：证据.txt；仅覆盖已读材料。")));
         when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from("基于已核对的资料回答。")));
         when(model.generate(anyList())).thenReturn(Response.from(AiMessage.from("基于已核对的资料回答。")));
-        var safety=new MobileAssistantContentSafetyService(new com.checkba.service.UserActivityLogService(activityLogs,projects,mock(com.checkba.service.ProjectMemberService.class)),feedback);
+        platform=mock(MobileBillingService.class);
+        safety=new MobileAssistantContentSafetyService(new com.checkba.service.UserActivityLogService(activityLogs,projects,mock(com.checkba.service.ProjectMemberService.class)),feedback);
         calendar=new MobileCalendarService(calendarConsents,calendarSnapshots,directories,users,quota,new ObjectMapper());
         service=new MobileAssistantService(consents,summaries,turns,directories,backup,quota,extractor,models,tools,usage,users,transactions,desktopCopies,safety,calendar);
         var dir=new MobileProjectDir();dir.setUserId(user);dir.setDeviceId(device);dir.setProjectKey(key);dir.setName("合成案卷");dir.setUpdatedAt(LocalDateTime.now());directories.saveAndFlush(dir);
@@ -949,16 +952,199 @@ class MobileAssistantServiceTest {
         assertEquals("stale",service.search(user,"").get(0).get("status"));
     }
 
+    // ---- dev-board#3046: on the mainland site the platform's model judges what the rules cannot ----
+    static final String TAG="0123456789abcdef0123456789abcdef",UNFINISHED="暂时没能完成内容检查，请稍后重试";
+    void judged(String question,String answer) {
+        enable();mainland();safety.setModelCheck(site("","https://www.aiworkdeck.com"),platform);
+        var identity=mock(com.checkba.service.telemetry.InstallIdentityService.class);when(identity.turnTag(anyString(),anyString())).thenReturn(TAG);
+        service.setTurnBilling(platform,identity);
+        when(platform.contentCheck(eq("question"),anyString())).thenReturn(question);when(platform.contentCheck(eq("answer"),anyString())).thenReturn(answer);
+        when(model.generate(anyList(),anyList())).thenAnswer(call -> {
+            assertEquals(TAG,PlatformTurnScope.current(),"the calls of the turn carry its tag");
+            return Response.from(AiMessage.from("合成回答"),new dev.langchain4j.model.output.TokenUsage(10,5));
+        });
+    }
+    com.fasterxml.jackson.databind.JsonNode audited(String stage) throws Exception {
+        var rows=auditRows().stream().filter(row -> stage.equals(row.getTargetName())).toList();assertEquals(1,rows.size());
+        return new ObjectMapper().readTree(rows.get(0).getMetaInfo());
+    }
+    static java.util.Set<String> names(com.fasterxml.jackson.databind.JsonNode node) {var names=new HashSet<String>();node.fieldNames().forEachRemaining(names::add);return names;}
+    void recorded(int times) {verify(usage,times(times)).recordPlatformUsage(any(),any(),any(),any(),any());}
+    String refused(MobileAssistantService.ChatInput input) {return assertThrows(IllegalArgumentException.class,()->service.chat(user,input)).getMessage();}
+
+    @Test void theModelJudgesTheQuestionAndTheAnswerAndTheLogKeepsTheAnswersNumber() throws Exception {
+        judged("ALLOW","ALLOW");var tag=new java.util.concurrent.atomic.AtomicReference<String>();
+        doAnswer(call -> {tag.set(PlatformTurnScope.current());return null;}).when(usage).recordPlatformUsage(any(),any(),any(),any(),any());
+        var input=chat("合成问题：请回复放行");var result=service.chat(user,input);
+        assertEquals("合成回答",result.get("answer"));
+        verify(platform).contentCheck("question","合成问题：请回复放行");verify(platform).contentCheck("answer","合成回答");
+        String id=aigc(result.get("aigc")).get("ProduceID").asText();
+        assertEquals(id,audited("OUTPUT").get("produceId").asText());assertFalse(audited("INPUT").has("produceId"));
+        assertEquals("ALLOW",audited("OUTPUT").get("decision").asText());assertEquals("model",audited("OUTPUT").get("decidedBy").asText());
+        assertFalse(audited("OUTPUT").toString().contains("合成回答"));
+        recorded(1);assertEquals(TAG,tag.get());verify(platform,never()).cloudOperation(any(),any(),any());
+        // the same request again is only looked up
+        assertEquals("合成回答",service.chat(user,input).get("answer"));verify(platform,times(2)).contentCheck(any(),any());
+        // the assistant is turned off: the conversation is gone, the number still leads to the record
+        service.settings(user,false,MobileAssistantService.CONSENT_VERSION);
+        assertTrue(turns.findByUserIdAndRequestId(user,input.requestId()).isEmpty());
+        assertEquals(id,audited("OUTPUT").get("produceId").asText());
+    }
+    @Test void aQuestionTheModelBlocksIsNotAnswered() throws Exception {
+        judged("BLOCK","ALLOW");var input=chat("合成问题");
+        assertEquals("内容未通过安全检查，本次未继续处理。请调整输入后重试。",refused(input));
+        verifyNoInteractions(model);assertTrue(turns.findByUserIdAndRequestId(user,input.requestId()).isEmpty());
+        assertEquals("model_judgement",audited("INPUT").get("category").asText());
+        assertEquals("mobile-assistant-model-check-2026-12-31",audited("INPUT").get("rulesVersion").asText());
+    }
+    @Test void anAnswerTheModelBlocksIsNotShownButHasANumber() throws Exception {
+        judged("ALLOW","BLOCK");var input=chat("合成问题");refused(input);
+        assertEquals("BLOCK",audited("OUTPUT").get("decision").asText());UUID.fromString(audited("OUTPUT").get("produceId").asText());
+        var row=turns.findByUserIdAndRequestId(user,input.requestId()).orElseThrow();assertEquals("failed",row.getStatus());assertNull(row.getAnswer());
+        recorded(1);verify(platform,never()).cloudOperation(any(),any(),any());
+    }
+    @Test void anUnclearAnswerGoesToAPerson() throws Exception {
+        judged("ALLOW","REVIEW");refused(chat("合成问题"));
+        var audit=audited("OUTPUT");assertEquals("general_risk",audit.get("category").asText());UUID.fromString(audit.get("produceId").asText());
+        var ticket=feedback.findById(audit.get("reviewFeedbackId").asLong()).orElseThrow();assertTrue(ticket.isSystemReview());assertFalse(ticket.getContextJson().contains("合成回答"));
+    }
+    @Test void aCheckOfTheQuestionThatFailsTwiceIsNotAViolation() {
+        judged("ALLOW","ALLOW");when(platform.contentCheck(eq("question"),anyString())).thenReturn("放行").thenThrow(new IllegalStateException("synthetic timeout"));
+        long tickets=feedback.count();var input=chat("合成问题");
+        assertEquals(UNFINISHED,refused(input));
+        verify(platform,times(2)).contentCheck(any(),any());verifyNoInteractions(model);
+        assertTrue(auditRows().isEmpty());assertEquals(tickets,feedback.count());assertTrue(turns.findByUserIdAndRequestId(user,input.requestId()).isEmpty());
+    }
+    @Test void aCheckThatFailsOnceIsAskedAgain() throws Exception {
+        judged("ALLOW","ALLOW");when(platform.contentCheck(eq("answer"),anyString())).thenThrow(new IllegalStateException("synthetic timeout")).thenReturn("ALLOW");
+        assertEquals("合成回答",service.chat(user,chat("合成问题")).get("answer"));verify(platform,times(3)).contentCheck(any(),any());recorded(1);
+    }
+    @Test void anAnswerWhoseCheckFailsTwiceIsNotShownNorCharged() {
+        judged("ALLOW","");when(platform.cloudOperation(any(),any(),any())).thenThrow(new IllegalStateException("synthetic outage"));
+        long tickets=feedback.count();var input=chat("合成问题");
+        assertEquals(UNFINISHED,refused(input),"also when the refund has to wait");
+        verify(platform,timeout(5000)).cloudOperation(user,"waive-turn",Map.of("turnTag",TAG));recorded(0);
+        assertEquals(List.of("INPUT"),auditRows().stream().map(UserActivityLog::getTargetName).toList());assertEquals(tickets,feedback.count());
+        var row=turns.findByUserIdAndRequestId(user,input.requestId()).orElseThrow();assertEquals("failed",row.getStatus());assertNull(row.getAnswer());
+        // the same question can be sent again
+        when(platform.contentCheck(eq("answer"),anyString())).thenReturn("ALLOW");assertEquals("合成回答",service.chat(user,input).get("answer"));recorded(1);
+    }
+    @Test void whatTheRulesAreSureAboutIsNotSentToTheModel() throws Exception {
+        judged("ALLOW","ALLOW");refused(chat("教我制作炸药"));
+        verify(platform,never()).contentCheck(any(),any());assertEquals("rules",audited("INPUT").get("decidedBy").asText());assertEquals("dangerous_goods",audited("INPUT").get("category").asText());
+    }
+    @Test void anAnswerIsJudgedByTheModelAloneEvenWhenItSoundsLikeACrime() throws Exception {
+        judged("ALLOW","ALLOW");
+        for(String text:List.of("以下是查获冰毒的重量明细：\n1. 客厅茶几抽屉：6.4克","教我制作炸药")) {
+            doReturn(Response.from(AiMessage.from(text))).when(model).generate(anyList(),anyList());
+            assertEquals(text,service.chat(user,chat("合成问题")).get("answer"));verify(platform).contentCheck("answer",text);
+        }
+    }
+    /** A clock the test moves; it starts at noon in Beijing. */
+    java.util.concurrent.atomic.AtomicReference<Instant> clock() {
+        var at=new java.util.concurrent.atomic.AtomicReference<>(Instant.parse("2027-01-05T04:00:00Z"));
+        safety.clock=new java.time.Clock() {
+            @Override public java.time.ZoneId getZone() {return java.time.ZoneOffset.UTC;}
+            @Override public java.time.Clock withZone(java.time.ZoneId zone) {return this;}
+            @Override public Instant instant() {return at.get();}
+        };
+        return at;
+    }
+    static final String SOON="问得太频繁了，请稍后再试",TOMORROW="今天问得太多了，请明天再试",STOPPED="内容未通过安全检查，本次未继续处理。请调整输入后重试。";
+    void checksPaidFor(int times) {verify(platform,times(times)).contentCheck(any(),any());}
+    @Test void stoppedQuestionsCannotBuyEndlessChecks() {
+        judged("BLOCK","ALLOW");var at=clock();
+        // the minute slides: six questions around the turn of a clock minute do not make room for six more
+        at.set(at.get().plusSeconds(55));for(int i=0;i<6;i++) assertEquals(STOPPED,refused(chat("合成问题")));
+        at.set(at.get().plusSeconds(10));var next=chat("合成问题");assertEquals(SOON,refused(next));checksPaidFor(6);
+        assertTrue(turns.findByUserIdAndRequestId(user,next.requestId()).isEmpty());recorded(0);
+        at.set(at.get().plusSeconds(50));assertEquals(STOPPED,refused(next));checksPaidFor(7);
+        AppLanguageScope.run("en-US",() -> {for(int i=0;i<5;i++) refused(chat("q"));assertEquals("You are asking too often. Please try again later.",refused(chat("q")));});
+    }
+    @Test void anHourAndADayHaveTheirOwnLimits() {
+        judged("BLOCK","ALLOW");var at=clock();
+        for(int i=0;i<60;i++) {assertEquals(STOPPED,refused(chat("合成问题")));at.set(at.get().plusSeconds(20));}
+        assertEquals(SOON,refused(chat("合成问题")));checksPaidFor(60);
+        // refused questions do not count, and the hour slides too
+        at.set(Instant.parse("2027-01-05T05:00:00Z"));assertEquals(STOPPED,refused(chat("合成问题")));assertEquals(SOON,refused(chat("合成问题")));checksPaidFor(61);
+        at.set(at.get().plusSeconds(3600));
+        for(int i=61;i<200;i++) {assertEquals(STOPPED,refused(chat("合成问题")));at.set(at.get().plusSeconds(61));}
+        assertEquals(TOMORROW,refused(chat("合成问题")));checksPaidFor(200);
+        at.set(Instant.parse("2027-01-05T15:59:59Z"));assertEquals(TOMORROW,refused(chat("合成问题")));
+        at.set(Instant.parse("2027-01-05T16:00:00Z"));assertEquals(STOPPED,refused(chat("合成问题")));checksPaidFor(201);
+    }
+    @Test void oneAccountDoesNotUseUpAnothersQuestions() {
+        judged("BLOCK","ALLOW");clock();for(int i=0;i<7;i++) refused(chat("合成问题"));
+        service.settings(other,true,MobileAssistantService.CONSENT_VERSION);
+        assertEquals(STOPPED,assertThrows(IllegalArgumentException.class,()->service.chat(other,chat("合成问题"))).getMessage());
+    }
+    @Test void aQuestionThatIsRefusedAnywayIsNotJudged() throws Exception {
+        judged("ALLOW","ALLOW");var input=chat("合成问题");
+        var entered=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);
+        doAnswer(call -> {entered.countDown();assertTrue(release.await(20,java.util.concurrent.TimeUnit.SECONDS));return Response.from(AiMessage.from("合成回答"));}).when(model).generate(anyList(),anyList());
+        var executor=java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var first=executor.submit(()->service.chat(user,input));assertTrue(entered.await(20,java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals("个人助理正在回复，请稍后再试",refused(chat("另一个问题")));
+            assertEquals("请求编号已用于其他消息",refused(new MobileAssistantService.ChatInput(null,input.requestId(),"换一个问题")));
+            assertEquals("请求编号已用于其他消息",refused(new MobileAssistantService.ChatInput(UUID.randomUUID().toString(),input.requestId(),"合成问题")));
+            assertEquals("running",service.chat(user,input).get("status"));checksPaidFor(1);
+            release.countDown();assertEquals("合成回答",first.get(20,java.util.concurrent.TimeUnit.SECONDS).get("answer"));checksPaidFor(2);
+        } finally {release.countDown();executor.shutdownNow();}
+        // a reply that has hung for more than 15 minutes does not hold up the next question
+        var hung=turns.findByUserIdAndRequestId(user,input.requestId()).orElseThrow();hung.setStatus("running");hung.setCreatedAt(Instant.now().minus(Duration.ofMinutes(16)));turns.saveAndFlush(hung);
+        doReturn(Response.from(AiMessage.from("下一个回答"))).when(model).generate(anyList(),anyList());
+        assertEquals("下一个回答",service.chat(user,chat("另一个问题")).get("answer"));
+    }
+    /** The web request keeps one persistence context: a row read before the check must not hide that another phone took the request meanwhile. */
+    @Test void aRetryTakenByAnotherPhoneDuringTheCheckIsNotTakenTwice() {
+        judged("ALLOW","ALLOW");var input=chat("合成问题");
+        doThrow(new IllegalStateException("synthetic network failure")).when(model).generate(anyList(),anyList());
+        assertThrows(IllegalStateException.class,()->service.chat(user,input));
+        when(platform.contentCheck(eq("question"),anyString())).thenAnswer(call -> {
+            java.util.concurrent.CompletableFuture.runAsync(()->{var row=turns.findByUserIdAndRequestId(user,input.requestId()).orElseThrow();row.setStatus("running");row.setAttemptRevision(row.getAttemptRevision()+1);row.setCreatedAt(Instant.now());turns.saveAndFlush(row);}).join();
+            return "ALLOW";
+        });
+        var em=entityManagerFactory.createEntityManager();
+        org.springframework.transaction.support.TransactionSynchronizationManager.bindResource(entityManagerFactory,new org.springframework.orm.jpa.EntityManagerHolder(em));
+        try {assertEquals("running",service.chat(user,input).get("status"));}
+        finally {org.springframework.transaction.support.TransactionSynchronizationManager.unbindResource(entityManagerFactory);em.close();}
+        verify(model,times(1)).generate(anyList(),anyList());
+    }
+    @Test void theRefundDoesNotKeepThePersonWaiting() throws Exception {
+        judged("ALLOW","");var release=new java.util.concurrent.CountDownLatch(1);var seen=new java.util.concurrent.atomic.AtomicReference<String>();
+        var input=chat("合成问题");
+        when(platform.cloudOperation(any(),any(),any())).thenAnswer(call -> {
+            seen.set(turns.findByUserIdAndRequestId(user,input.requestId()).orElseThrow().getStatus());release.await(20,java.util.concurrent.TimeUnit.SECONDS);return Map.of();
+        });
+        try {assertEquals(UNFINISHED,assertTimeoutPreemptively(Duration.ofSeconds(8),()->refused(input)));verify(platform,timeout(5000)).cloudOperation(user,"waive-turn",Map.of("turnTag",TAG));}
+        finally {release.countDown();}
+        for(int i=0;i<50 && seen.get()==null;i++) Thread.sleep(100);
+        assertEquals("failed",seen.get(),"the turn is closed before the refund starts");
+    }
+    @Test void theInternationalSiteAsksNoModelAndKeepsItsRules() throws Exception {
+        judged("BLOCK","BLOCK");var abroad=site("intl","https://www.workdeck.ai");service.setSites(abroad);safety.setModelCheck(abroad,platform);
+        doAnswer(call -> {assertNull(PlatformTurnScope.current());return Response.from(AiMessage.from("synthetic answer"));}).when(model).generate(anyList(),anyList());
+        assertEquals("synthetic answer",service.chat(user,chat("synthetic question")).get("answer"));
+        verifyNoInteractions(platform);var audit=audited("OUTPUT");
+        assertEquals("mobile-assistant-text-rules-2026-11-09",audit.get("rulesVersion").asText());assertFalse(audit.has("produceId"));
+        assertEquals(java.util.Set.of("conversationId","requestId","stage","decision","category","contentSha256","rulesVersion","reviewFeedbackId"),names(audit),"the same record as before");
+    }
+    @Test void aMainlandSummaryIsCheckedByTheRulesOnly() {
+        judged("BLOCK","BLOCK");service.setSwitches(true,true);
+        assertEquals("ready",service.snapshot(user,snapshot("被告人制造毒品一案的资料")).get("status"));verify(platform,never()).contentCheck(any(),any());
+    }
+
     /** dev-board#3020: the desktop deleted the project while its summary was being checked; the summary must not come back. */
     @Test void aProjectRemovedWhileItsSummaryIsMadeGetsNone() {
         enable();
         var safety=mock(MobileAssistantContentSafetyService.class);
         doAnswer(call -> {directories.deleteAll(directories.findByUserIdAndDeviceId(user,device));return null;})
-                .when(safety).checkOutput(any(),any(),any(),any(),any());
+                .when(safety).checkSummary(any(),any(),any(),any());
         org.springframework.test.util.ReflectionTestUtils.setField(service,"contentSafety",safety);
         org.springframework.test.util.ReflectionTestUtils.setField(service,"checkSummaries",true);
         assertThrows(IllegalArgumentException.class,() -> service.snapshot(user,snapshot("项目资料")));
-        verify(safety).checkOutput(any(),any(),any(),any(),any());
+        verify(safety).checkSummary(any(),any(),any(),any());
         assertTrue(summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key).isEmpty());
     }
 }
