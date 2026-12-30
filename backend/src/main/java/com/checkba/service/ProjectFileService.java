@@ -127,6 +127,13 @@ public class ProjectFileService {
         return projectFileRepository.findByProjectIdOrderBySortOrderAsc(projectId);
     }
 
+    /** 项目里 AI 可以读的文件：不含文件夹、已删除的、不给 AI 看的和助手自己的草稿。 */
+    public List<ProjectFile> listAiReadableFiles(Long projectId) {
+        java.util.Set<Long> assistant = AiAssistantFiles.subtreeIds(projectId, projectFileRepository);
+        return projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(projectId).stream()
+                .filter(f -> !com.checkba.service.assignment.AssignmentRunFiles.excluded(f, assistant)).toList();
+    }
+
     /** 按需读取标签快照中的文件，范围约束由数据库执行，不扫描完整文件树。 */
     public List<ProjectFile> getFilesByIds(Long projectId, List<Long> fileIds) {
         if (projectId == null) {
