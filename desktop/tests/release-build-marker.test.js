@@ -13,7 +13,7 @@ const pkgPath = require.resolve('../package.json')
 const backend = require('../main/services/backend-service.js')
 
 test('every CI electron-builder invocation stamps the release marker', () => {
-  const calls = workflow.split('\n').filter(l => /npx electron-builder\b/.test(l) && !l.trim().startsWith('#'))
+  const calls = workflow.split('\n').filter(l => /\belectron-builder(\/cli\.js)? --/.test(l) && !l.trim().startsWith('#'))
   assert.ok(calls.length >= 3, 'expected the mac, windows and windows-arm64 builder calls')
   for (const line of calls) assert.match(line, /-c\.extraMetadata\.awdReleaseBuild=true\b/, line.trim())
 })

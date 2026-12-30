@@ -40,6 +40,7 @@ class OwnedCloudProjectDeletionTest {
   service=new ProjectService(projects,members,users,files,mock(ProjectProfileFieldRepository.class),mock(TushareService.class),mock(ProjectVariableService.class),mock(com.checkba.service.telemetry.TelemetryService.class),resolver,repo,memory,mock(MemoryRemoteRepository.class),mock(CompletionEntryRepository.class),events);
   var sessions=mock(WorkSessionService.class);doAnswer(c->{c.<Runnable>getArgument(1).run();return null;}).when(sessions).runProjectDeletion(anyLong(),any());
   em=mock(EntityManager.class);var query=mock(Query.class);when(em.createQuery(anyString())).thenReturn(query);when(query.setParameter(anyString(),any())).thenReturn(query);
+  var rows=mock(TypedQuery.class,RETURNS_SELF);when(em.createQuery(anyString(),any(Class.class))).thenReturn(rows); // no chats, no meetings
   storage=mock(StorageService.class);cleanups=mock(ProjectCleanupService.class);ReflectionTestUtils.setField(service,"cleanups",cleanups);
   doAnswer(c->{Files.deleteIfExists(cloud.resolve(c.<String>getArgument(0)));return null;}).when(storage).delete(anyString());
   var factory=mock(StorageServiceFactory.class);when(factory.getStorageService()).thenReturn(storage);
@@ -53,6 +54,15 @@ class OwnedCloudProjectDeletionTest {
   byte[] before=Files.readAllBytes(local);service.deleteOwnedCloudProject(1L,7L,"project-uid");
   for(Path p:List.of(projectDir,gitDir,memoryDir,memoryWork))assertFalse(Files.exists(p));
   assertArrayEquals(before,Files.readAllBytes(local));verify(projects).deleteById(1L);verifyNoInteractions(events);
+ }
+ /** 断掉的软链接也是这个案卷的，只删链接（dev-board#3020）。 */
+ @Test void aLinkThatLeadsNowhereIsRemovedToo() throws Exception {
+  Path link=Files.createSymbolicLink(cloud.resolve("p1"),cloud.resolve("gone"));
+  Path toFiles=Files.createSymbolicLink(cloud.resolve("p1-other"),Files.createDirectories(root.resolve("outside")));Files.writeString(root.resolve("outside/keep.txt"),"keep");
+  when(cleanups.otherDirectories(1L)).thenReturn(List.of(link,toFiles));
+  service.deleteOwnedCloudProject(1L,7L,"project-uid");
+  for(Path p:List.of(link,toFiles))assertFalse(Files.exists(p,LinkOption.NOFOLLOW_LINKS),p+" left");
+  assertEquals("keep",Files.readString(root.resolve("outside/keep.txt")));
  }
  /** 账户那边要等字节真没了才算完成，所以这条路提交之前就删；删不掉就留着案卷行再来。 */
  @Test void aStoredFileThatCannotBeDeletedKeepsTheCaseRow() {

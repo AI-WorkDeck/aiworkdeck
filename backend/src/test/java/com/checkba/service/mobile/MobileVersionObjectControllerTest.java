@@ -26,6 +26,7 @@ class MobileVersionObjectControllerTest {
             assertThrows(UnauthorizedException.class,()->controller.versionObjectPart(null,"a".repeat(64),0,"device","42",2,"b".repeat(64),new MockHttpServletRequest()));
             assertThrows(UnauthorizedException.class,()->controller.completeVersionObject(null,"a".repeat(64),"device","42",2));
             assertThrows(UnauthorizedException.class,()->controller.versionObjectContent(null,"a".repeat(64),0,"device","42"));
+            assertThrows(UnauthorizedException.class,()->controller.versionObjectDirect(null,"a".repeat(64),0,"device","42"));
             assertThrows(UnauthorizedException.class,()->controller.purgeVersionObjects(null,"device","42"));
             verifyNoInteractions(objects);
         }
@@ -77,6 +78,16 @@ class MobileVersionObjectControllerTest {
             when(objects.purgeProject(7L,"device","42")).thenReturn(3);
             assertEquals(Map.of("pendingDeletion",3),controller.purgeVersionObjects("session","device","42"));
             verify(objects).purgeProject(7L,"device","42");
+        }
+    }
+
+    @Test void directAddressIsScopedToTheSessionAndNeverCached() {
+        try(var auth=mockStatic(AuthController.class)) {
+            auth.when(()->AuthController.getUserIdFromSession("session")).thenReturn(7L);
+            when(objects.direct(7L,"device","42","a".repeat(64),0)).thenReturn(Map.of("direct",false));
+            var response=controller.versionObjectDirect("session","a".repeat(64),0,"device","42");
+            assertEquals("no-store",response.getHeaders().getCacheControl());
+            assertEquals(Map.of("direct",false),response.getBody());
         }
     }
 }

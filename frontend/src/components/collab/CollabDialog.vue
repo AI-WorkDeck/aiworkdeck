@@ -351,10 +351,10 @@ import {
   listCloudConnections,
   shareProjectToCloud, uploadToCloud, updateFromCloud, checkCloud, getVersionStatus,
   getCloudMembers, addCloudMember, lookupCloudMember, getOfficialCloud, removeCloudMember, changeCloudMemberRole,
-  reconnectOfficialCloud, unbindCloudProject, removeFromCaseLibrary,
+  reconnectOfficialCloud, unbindCloudProject, removeFromCaseLibrary, getLibraryAlsoDeleted,
 } from '@/services/api.js'
 import { showDialog } from '@/utils/dialog.js'
-import { assistantState } from '@/utils/caseLibraryDelete.js'
+import { assistantState, libraryAssessmentsKey } from '@/utils/caseLibraryDelete.js'
 import { clientAgentProject } from '@/services/clientAgent.js'
 import { showPulled } from '@/utils/pullNotice.js'
 import { roleLabel, ASSIGNABLE_ROLES } from '@/config/memberRoles.js'
@@ -550,10 +550,13 @@ export default {
       })
     },
     async onRemoveFromLibrary() {
-      const assistant = await assistantState(this.projectId, clientAgentProject)
+      const [assistant, assessments] = await Promise.all([
+        assistantState(this.projectId, clientAgentProject),
+        libraryAssessmentsKey(this.projectId, getLibraryAlsoDeleted),
+      ])
       const r = await showDialog({
         title: this.$t('version.removeFromLibrary'),
-        content: this.$t('version.removeFromLibraryConfirm') + (assistant.state === 'none' ? '' : '\n' + this.$t(assistant.state === 'unknown' ? 'projects.deleteAssistantMaybe' : 'projects.deleteAssistantAlso')),
+        content: this.$t('version.removeFromLibraryConfirm') + '\n' + this.$t('projects.deleteChatsAlso') + (assistant.state === 'none' ? '' : '\n' + this.$t(assistant.state === 'unknown' ? 'projects.deleteAssistantMaybe' : 'projects.deleteAssistantAlso')) + (assessments ? '\n' + this.$t(assessments) : ''),
         confirmText: this.$t('version.removeFromLibrary'),
         danger: true,
       })

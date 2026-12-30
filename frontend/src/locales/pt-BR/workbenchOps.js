@@ -64,6 +64,7 @@ export default {
   "fileMoveOccupied": "Este arquivo pode estar em uso e não pôde ser movido",
   "filesMoveOccupiedCount": "{count} arquivo(s) pode(m) estar em uso e não pôde(puderam) ser movido(s)",
   "ocrProgress": "Reconhecendo {index}/{total}",
+  "ocrStartingEngine": "Iniciando o reconhecimento local…",
   "ocrCancel": "Cancelar",
   "ocrCancelling": "Cancelando…",
   "ocrBatchBusy": "Já há um lote em andamento; aguarde ou cancele",

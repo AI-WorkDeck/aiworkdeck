@@ -92,8 +92,7 @@ function backendSaysInUse(ctx, packId) {
 function createPptxDescriptor() {
   return {
     name: 'pptx-service',
-    // Phase 1 有意 eager（轻量 Flask；lazy 机制随 Phase 2 mineru 落地，见设计文档 §2.1）
-    eager: true,
+    eager: false, // starts on first use, stops when idle (service-ensure.js / service-idle.js, dev-board#2226)
     logName: 'pptx-service',
     // 0.38.0 起 pptx 也是可选组件（设计 §3）：runtime pack 没装就不启动，
     // AI 侧的 pptx_* 工具会发 component_required 引导下载，而不是报「稍后重试」。
@@ -110,7 +109,8 @@ function createPptxDescriptor() {
       // dev 态固定 5001（对齐 application.yml 默认值与 docker 映射）；打包态动态挑空闲端口
       return ctx.packaged ? findFreePort() : 5001
     },
-    startTimeoutMs: () => 30000,
+    // dev-board#2226: measured on a 2-core 8 GB Windows machine, 28 s after the migration it was still importing
+    startTimeoutMs: () => 90000,
     prepare: async (ctx) => {
       if (!ctx.packaged) return
       fs.mkdirSync(dataDir(ctx), { recursive: true })

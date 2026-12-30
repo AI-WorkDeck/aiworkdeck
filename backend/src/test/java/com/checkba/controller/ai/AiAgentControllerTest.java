@@ -463,6 +463,31 @@ class AiAgentControllerTest {
         }
     }
 
+    /** dev-board#2226: what the user asks for by hand is not answered by an earlier failed start. */
+    @Test
+    void aMessageAndADeckEndTheWaitAfterAFailedStart() {
+        var starter = mock(com.checkba.service.pack.LocalServiceStarter.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "starter", starter);
+        var chat = new AiAgentController.AgentChatRequest();
+        chat.setProjectId(42L); chat.setConversationId("conv"); chat.setMessage("try again");
+        var deck = new AiAgentController.PptGenerationRequest();
+        deck.setProjectId(42L); deck.setConversationId("conv"); deck.setTopic("Synthetic");
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            when(projectMemberService.hasReadPermission(42L, 7L)).thenReturn(true);
+            when(projectMemberService.hasWritePermission(42L, 7L)).thenReturn(true);
+            when(messageService.canUseConversation("conv", 7L)).thenReturn(true);
+            var item = new com.checkba.model.entity.AgentInboxItem(); item.setId("item");
+            when(inboxService.submit(chat, 7L)).thenReturn(item);
+            assertEquals(200, controller.startSession(chat, "s", null).getStatusCode().value());
+            var order = org.mockito.Mockito.inOrder(starter, inboxService);
+            order.verify(starter).userAsked("pptx-service", "mineru-service", "asr-service");
+            order.verify(inboxService).submit(chat, 7L);
+            assertEquals(200, controller.performPptGeneration(deck, "s").getStatusCode().value());
+            verify(starter).userAsked("pptx-service", "mineru-service");
+        }
+    }
+
     @Test
     void pptAccountFailureAfterAcceptanceStillPromptsTheUser() {
         var req = new AiAgentController.PptGenerationRequest();

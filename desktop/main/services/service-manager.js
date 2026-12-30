@@ -3,7 +3,7 @@
 const path = require('path')
 const net = require('net')
 const fs = require('fs')
-const { spawn } = require('child_process')
+const { spawn, execFile } = require('child_process')
 const { randomUUID } = require('node:crypto')
 const { isLaunchBound, watchBackendBind } = require('./backend-bind-readiness')
 
@@ -42,6 +42,15 @@ function findFreePort() {
   })
 }
 
+// Windows: kill() ends only the process itself, its children stay (dev-board#2226). taskkill ends the children too.
+function killTree(p) {
+  const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe')
+  return new Promise((resolve) => execFile(exe, ['/F', '/T', '/PID', String(p.pid)], { windowsHide: true, timeout: 15000 }, (e) => {
+    if (e) try { p.kill() } catch (_) { /* already gone */ }
+    resolve()
+  }))
+}
+
 /**
  * 服务描述符（descriptor）契约：
  * {
@@ -57,10 +66,12 @@ function findFreePort() {
  *   startupHealth?: (ctx, port, build, launch) => Promise<boolean> // 可选的首屏就绪；不代替完整健康
  *   requestStop?: (ctx, port, controlToken) => Promise<boolean> // 本次 child 的优雅退出
  *   stopTimeoutMs?: number            // SIGKILL 前宽限；后端需要覆盖 Spring graceful 时间
+ *   stopTree?: boolean                // Windows：停止时连同它开的子进程一起结束
  *   startTimeoutMs: (ctx) => number
  *   prepare?: (ctx) => Promise<void>   // spawn 前置（dev 构建 jar / 打包态跑 DB 迁移）
  *   commands: (ctx) => [{cmd, args, env, cwd}]           // 候选命令，按序轮试
  *   moreCommandsAfterFailure?: (ctx) => [{...}]          // 首个候选失败后追加（系统 JDK 回退）
+ *   inUse?: (ctx) => Promise<boolean>  // 有任务在跑；true 时不因换 pack 重启、不因空闲停止（dev-board#2266 / #2226）
  * }
  * ctx = { packaged, appVersion, resourcesPath, dataDir, projectRoot, ports }
  */
@@ -116,6 +127,11 @@ class ServiceManager {
   isOwned(name) { return this.managed.has(name) }
   isBusy(name) { return this.operations.has(name) }
   getLaunch(name) { return this.launches.get(name) }
+  /** A child this manager started is alive (a reused foreign instance is not ours to stop). */
+  isRunning(name) {
+    const p = this.procs.get(name)
+    return !!p && p.exitCode == null && p.signalCode == null
+  }
   isBound(name) {
     const launch = this.launches.get(name)
     return !this.closing && this.procs.get(name) === launch?.process && isLaunchBound(launch)
@@ -308,6 +324,7 @@ class ServiceManager {
       let finished = false
       let killTimer = null
       let exitTimer = null
+      let tree = null
       const done = () => {
         if (finished) return
         finished = true
@@ -316,11 +333,12 @@ class ServiceManager {
         if (killTimer) { clearTimeout(killTimer); killTimer = null }
         if (exitTimer) clearTimeout(exitTimer)
         if (this.procs.get(name) === p) this.procs.delete(name)
-        resolve({ ok: true })
+        Promise.resolve(tree).then(() => resolve({ ok: true }))
       }
       p.once('exit', done)
       const terminate = () => {
         if (finished) return
+        if (process.platform === 'win32' && this.descriptors.get(name)?.stopTree) { tree = killTree(p); return }
         try { p.kill('SIGTERM') } catch (e) { p.removeListener('exit', done); reject(e) }
       }
       const requestStop = canRequestStop ? this.stopRequests.get(name) : null
@@ -394,6 +412,25 @@ class ServiceManager {
     }
     await this.restart(name)
     return { restarted: true }
+  }
+
+  /**
+   * dev-board#2226: stop a service nobody has used for a while (service-idle.js). The in-use question is asked inside
+   * the exclusive operation: a caller counts itself in use first and asks for the service second, so either this sees
+   * the caller, or the caller's start is queued behind the stop and brings the service back.
+   * @param stillIdle () => boolean  re-checked after waiting for the operation and the answer
+   */
+  async stopIfIdle(name, stillIdle = () => true) {
+    if (this.closing || this.isBusy(name) || !this.isRunning(name)) return { stopped: false }
+    const d = this.descriptors.get(name)
+    return this.runExclusive(name, 'idle-stop', async () => {
+      let busy
+      try { busy = d.inUse ? await d.inUse(this.ctx) : false } catch (e) { busy = true }
+      if (busy) return { stopped: false, busy: true }
+      if (this.closing || !stillIdle()) return { stopped: false }
+      await this._stop(name)
+      return { stopped: true }
+    })
   }
 
   restart(name) {
