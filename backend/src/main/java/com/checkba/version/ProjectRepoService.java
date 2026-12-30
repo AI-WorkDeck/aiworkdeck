@@ -296,19 +296,10 @@ public class ProjectRepoService {
             catch (IOException e) { throw new VersionException("删除版本对象失败", e); }
             return;
         }
-        try (java.util.stream.Stream<Path> walk = Files.walk(dir)) {
-            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException e) {
-                    log.warn("删除版本库文件失败: {}", p, e);
-                }
-            });
+        try {
+            com.checkba.storage.OwnedTree.delete(dir);
         } catch (IOException e) {
             throw new VersionException("删除版本库失败: project=" + projectId, e);
-        }
-        if (Files.exists(dir)) {
-            throw new VersionException("删除版本库失败（目录仍在）: project=" + projectId);
         }
         try { objectStore.deleteProject(projectId); }
         catch (IOException e) { throw new VersionException("删除版本对象失败", e); }
