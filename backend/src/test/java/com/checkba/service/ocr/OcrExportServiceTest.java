@@ -83,8 +83,8 @@ class OcrExportServiceTest {
         byte[] pdf = scan(false, false);
         when(ocr.recognizeGeneral(anyString(), eq(true)))
                 .thenReturn(new OcrResult("p1", fixture(1)), new OcrResult("p2", fixture(2)));
-        List<String> first = service.cloudPages(pdf, pdf, () -> {});
-        List<String> second = service.cloudPages(pdf, pdf, () -> {});
+        List<String> first = service.cloudPages(7L, pdf, pdf, () -> {});
+        List<String> second = service.cloudPages(7L, pdf, pdf, () -> {});
         assertEquals(2, first.size());
         assertEquals(first, second);
         verify(ocr, times(2)).recognizeGeneral(anyString(), eq(true));
@@ -96,10 +96,10 @@ class OcrExportServiceTest {
         byte[] pdf = scan(false, false, false);
         String noCoords = "{\"width\":1240,\"height\":1754,\"subImages\":[{\"blockInfo\":{\"blockDetails\":[{\"blockContent\":\"x\"}]}}]}";
         when(ocr.recognizeGeneral(anyString(), eq(true))).thenReturn(new OcrResult("x", noCoords));
-        var error = assertThrows(OcrExportService.LayoutUnsupportedException.class, () -> service.cloudPages(pdf, pdf, () -> {}));
+        var error = assertThrows(OcrExportService.LayoutUnsupportedException.class, () -> service.cloudPages(7L, pdf, pdf, () -> {}));
         assertTrue(error.getMessage().contains("第 1 页") || error.getMessage().contains("page 1"));
         verify(ocr, times(1)).recognizeGeneral(anyString(), eq(true));
-        assertThrows(OcrExportService.LayoutUnsupportedException.class, () -> service.cloudPages(pdf, pdf, () -> {}));
+        assertThrows(OcrExportService.LayoutUnsupportedException.class, () -> service.cloudPages(7L, pdf, pdf, () -> {}));
         verify(ocr, times(2)).recognizeGeneral(anyString(), eq(true));
     }
 
@@ -107,7 +107,7 @@ class OcrExportServiceTest {
     void blankPagesAreNeitherUploadedNorBilled() throws Exception {
         byte[] pdf = scan(true, false);
         when(ocr.recognizeGeneral(anyString(), eq(true))).thenReturn(new OcrResult("p", fixture(2)));
-        List<String> pages = service.cloudPages(pdf, pdf, () -> {});
+        List<String> pages = service.cloudPages(7L, pdf, pdf, () -> {});
         assertEquals("", pages.get(0));
         verify(ocr, times(1)).recognizeGeneral(anyString(), eq(true));
     }
@@ -116,7 +116,7 @@ class OcrExportServiceTest {
     void cancellationStopsBeforeAnyUpload() throws Exception {
         byte[] pdf = scan(false);
         assertThrows(CancellationException.class,
-                () -> service.cloudPages(pdf, pdf, () -> { throw new CancellationException("cancelled"); }));
+                () -> service.cloudPages(7L, pdf, pdf, () -> { throw new CancellationException("cancelled"); }));
         verifyNoInteractions(ocr);
     }
 
@@ -174,8 +174,8 @@ class OcrExportServiceTest {
         byte[] pdf = scan(false);
         when(pptx.isLocalOcrHealthy()).thenReturn(true);
         when(pptx.ocrPdfLocal(anyString(), eq(true))).thenReturn(localResponse(true));
-        var first = service.local(pdf, pdf, true);
-        var second = service.local(pdf, pdf, true);
+        var first = service.local(7L, pdf, pdf, true);
+        var second = service.local(7L, pdf, pdf, true);
         verify(pptx, times(1)).ocrPdfLocal(anyString(), eq(true));
         verifyNoInteractions(ocr);
         assertTrue(first.hasLayout());
@@ -193,7 +193,7 @@ class OcrExportServiceTest {
         byte[] pdf = scan(false);
         when(pptx.isLocalOcrHealthy()).thenReturn(true);
         when(pptx.ocrPdfLocal(anyString(), eq(true))).thenReturn(localResponse(false));
-        var result = service.local(pdf, pdf, true);
+        var result = service.local(7L, pdf, pdf, true);
         assertFalse(result.hasLayout());
         assertThrows(OcrExportService.ComponentOutdatedException.class, () -> service.searchablePdfFromLocal(pdf, result));
         assertNotNull(service.layoutDocxFromLocal(pdf, result), "layout Word still works, just without pictures");
@@ -203,7 +203,7 @@ class OcrExportServiceTest {
     void localServiceDownIsAClearFailure() throws Exception {
         when(pptx.isLocalOcrHealthy()).thenReturn(false);
         byte[] pdf = scan(false);
-        assertThrows(IllegalStateException.class, () -> service.local(pdf, pdf, false));
+        assertThrows(IllegalStateException.class, () -> service.local(7L, pdf, pdf, false));
     }
 
     @Test

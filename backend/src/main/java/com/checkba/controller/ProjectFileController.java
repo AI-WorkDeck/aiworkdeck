@@ -225,6 +225,14 @@ public class ProjectFileController {
         }
     }
 
+    /** 删除类操作：与写权限相同，但案卷没有负责人时仍可清理（dev-board#2715）。 */
+    private void checkFileCleanupAccess(Long projectId, Long userId) {
+        checkFileTreeAccess(projectId, userId);
+        if (!projectMemberService.hasCleanupPermission(projectId, userId)) {
+            throw new IllegalArgumentException(com.checkba.service.LangText.of("无权修改该项目的文件", "You do not have permission to modify files in this project"));
+        }
+    }
+
     /**
      * 校验目标文件确实属于当前 projectId，防止越权操作他人项目的文件（IDOR）。
      * checkFileTreeAccess 只校验用户是 URL 中 projectId 的成员；按全局 fileId 操作的接口
@@ -569,7 +577,7 @@ public class ProjectFileController {
         if (userId == null) {
             throw new UnauthorizedException("请先登录");
         }
-        checkFileWriteAccess(projectId, userId);
+        checkFileCleanupAccess(projectId, userId);
         checkFileInProject(fileId, projectId);
         projectFileService.deleteByHand(fileId, userId);
         Map<String, Object> result = new HashMap<>();
@@ -591,7 +599,7 @@ public class ProjectFileController {
         if (userId == null) {
             throw new UnauthorizedException("请先登录");
         }
-        checkFileWriteAccess(projectId, userId);
+        checkFileCleanupAccess(projectId, userId);
         projectFileService.batchDelete(projectId, request, userId);
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
@@ -728,6 +736,29 @@ public class ProjectFileController {
                 .header("Cache-Control", "private, no-store")
                 .contentLength(pdf.length)
                 .body(pdf);
+    }
+
+    /**
+     * 编辑器自己导出的 PDF 不经后端，源文件的 AIGC 标识会丢；下载前由这里补上（dev-board#3049）。不落文件，只要读权限。
+     * POST /api/projects/{projectId}/files/{fileId}/pdf-label  body: PDF 字节；204 = 不用补，照原样用
+     */
+    @PostMapping("/{fileId}/pdf-label")
+    public ResponseEntity<byte[]> labelExportedPdf(
+            @PathVariable Long projectId,
+            @PathVariable Long fileId,
+            @RequestBody byte[] pdf,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) throw new UnauthorizedException("请先登录");
+        checkFileTreeAccess(projectId, userId);
+        checkFileInProject(fileId, projectId);
+        byte[] labelled = projectFilePdfService.labelExportedPdf(projectId, fileId, userId, pdf);
+        if (labelled == null) return ResponseEntity.noContent().build();
+        return ResponseEntity.ok()
+                .header("Content-Type", "application/pdf")
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Cache-Control", "private, no-store")
+                .body(labelled);
     }
 
     /**
@@ -907,7 +938,7 @@ public class ProjectFileController {
         if (userId == null) {
             throw new UnauthorizedException("请先登录");
         }
-        checkFileWriteAccess(projectId, userId);
+        checkFileCleanupAccess(projectId, userId);
         // 记录已经不在 = 彻底删除的目标已经达成，回成功（幂等）。常见于回收站批量彻底删除：
         // 先删的父文件夹级联带走了子行，紧接着对子行的请求此前在 checkFileInProject 就抛
         // 「文件不存在」——全站 HTTP 恒 200 + code:1，前端等的 404 永远不来，于是 100/104 失败、
@@ -948,7 +979,7 @@ public class ProjectFileController {
             throw new IllegalArgumentException(com.checkba.service.LangText.of(
                     "当前部署不支持查询本机磁盘路径", "This deployment does not expose local disk paths"));
         }
-        checkFileWriteAccess(projectId, userId);
+        checkFileCleanupAccess(projectId, userId);
         List<String> paths = Collections.emptyList();
         if (projectFileService.findFile(fileId).isPresent()) {
             checkFileInProject(fileId, projectId);

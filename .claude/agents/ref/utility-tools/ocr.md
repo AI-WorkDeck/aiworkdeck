@@ -57,7 +57,10 @@
   发布版 MinerU 会输出跨空行的 `<details><summary>seal</summary>…</details>`（章面 OCR 乱码），
   `MineruLayoutReader` 整块丢弃、保留章图；以标签开头的其它块只取文本（夹具 `mineru-packaged.md`）。
   识别结果按文件内容 SHA-256 缓存在 `storage.local.root-path/.ocr-cache`（`OcrResultCache`，300 条），
-  两种导出只识别、只计费一次；无坐标的结果不入缓存。回归：`AliyunLayoutReaderTest`（真实返回夹具
+  两种导出只识别、只计费一次；无坐标的结果不入缓存。**结果跟着案卷删（dev-board#3063）**：每个用到它的案卷在
+  `.ocr-cache/used-by/<案卷编号>/` 下有一个同名空文件；删案卷时 `ProjectCleanupService` 叫 `OcrExportService.forgetProject`，
+  没有别的案卷在用的一起删，没删成每分钟再试。每天 `sweepRecognizedText` 再核一遍，删掉案卷已不在的，
+  以及旧版本留下、认不出案卷、30 天没用过的。新增读写缓存的地方必须带案卷编号。回归：`AliyunLayoutReaderTest`（真实返回夹具
   `src/test/resources/ocr/`）、`LayoutDocxWriterTest`、`SearchablePdfWriterTest`、`MineruLayoutReaderTest`、
   `OcrExportServiceTest`、`FileOcrServiceExportTest`、`OcrLayoutRequestTest`、`OcrResultCacheTest`；
   前端 `npm run test:explorer-ocr`；pptx-service `backend/tests/unit/test_ocr_layout.py`。

@@ -4,7 +4,9 @@
 package com.checkba.repository;
 
 import com.checkba.model.entity.MobileTransferRequest;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -32,11 +34,15 @@ public interface MobileTransferRequestRepository extends JpaRepository<MobileTra
     /** 已送达或已失败、中转原件还没删掉的行，TTL 清扫每轮再删一次。 */
     List<MobileTransferRequest> findByStatusAndStoragePathIsNotNull(String status);
 
-    /** 已扣未退的行（EXPIRED/FAILED 且退款失败过或还没退），TTL 清扫每轮兜底重试一次。 */
+    /** 已扣未退的行（EXPIRED/FAILED 且退款失败过或还没退），TTL 清扫每轮兜底重试一次。账户已注销的不取：没有可退的账户。 */
+    @Query("select t from MobileTransferRequest t where t.status in ?1 and t.chargedCredits is not null and t.refundedAt is null"
+            + " and not exists (select 1 from AccountDeletionJob j where j.userId = t.userId and j.status not in ('PREPARING', 'ABORTED'))")
     List<MobileTransferRequest> findByStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNull(
             List<String> statuses);
 
     /** 同上，只取这段时间里结束的，供几分钟一次的补退。 */
+    @Query("select t from MobileTransferRequest t where t.status in ?1 and t.chargedCredits is not null and t.refundedAt is null"
+            + " and t.updatedAt between ?2 and ?3 and not exists (select 1 from AccountDeletionJob j where j.userId = t.userId and j.status not in ('PREPARING', 'ABORTED'))")
     List<MobileTransferRequest> findByStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNullAndUpdatedAtBetween(
             List<String> statuses, LocalDateTime from, LocalDateTime to);
 
@@ -82,6 +88,22 @@ public interface MobileTransferRequestRepository extends JpaRepository<MobileTra
     @Query("update MobileTransferRequest t set t.refundedAt = :at where t.id = :id and t.refundedAt is null")
     int markRefunded(@Param("id") Long id, @Param("at") LocalDateTime at);
 
+    /** 电脑上这个案卷的全部传输，锁住再改：和正在进行的上传、取消互斥。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from MobileTransferRequest t"
+            + " where t.userId = :userId and t.deviceId = :deviceId and t.projectKey = :projectKey order by t.id")
+    List<MobileTransferRequest> lockOfProject(@Param("userId") Long userId, @Param("deviceId") String deviceId,
+                                              @Param("projectKey") String projectKey);
+
     List<MobileTransferRequest> findByUserId(Long userId);
-    long deleteByUserId(Long userId);
+
+    /**
+     * The account is gone: what was sent goes, what it cost and the numbers that match it to the ledger stay
+     * (dev-board#2715). Files in transit are deleted by the caller.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("update MobileTransferRequest t set t.deviceId = '', t.projectKey = '', t.remoteFileId = null, t.fileName = null,"
+            + " t.fileSize = null, t.storagePath = null, t.payloadJson = null, t.errorMessage = null, t.updatedAt = :now,"
+            + " t.status = case when t.status in ('PENDING', 'STAGED') then 'EXPIRED' else t.status end where t.userId = :userId")
+    int closeByUserId(@Param("userId") Long userId, @Param("now") LocalDateTime now);
 }

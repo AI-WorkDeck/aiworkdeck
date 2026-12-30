@@ -14,6 +14,7 @@ import com.checkba.service.meeting.MeetingOssClient;
 import com.checkba.service.meeting.MeetingTranscriptionService;
 import com.checkba.service.mobile.DocumentMirrorWriter;
 import com.checkba.service.mobile.MobileDirectoryPurgeMarkers;
+import com.checkba.service.ocr.OcrExportService;
 import com.checkba.service.plugin.PluginCaseFiles;
 import com.checkba.storage.ProjectStorageResolver;
 import com.checkba.storage.StorageServiceFactory;
@@ -123,9 +124,10 @@ public class ProjectCleanupService {
      * @param quiet         注销授权的清理：不算普通删除，不通知本地监听
      * @param keys          案卷目录之外的存储对象
      * @param relays        用自备钥匙转写时，放在用户自己存储空间里的录音；null 是旧版本登记的
+     * @param only          留底和插件材料里只删这几处（相对存储根，或绝对路径）；null 为整个目录。注销时用：同号旧案卷留下的不能一起删
      */
     record Leftovers(boolean ownFiles, boolean ownsHistory, boolean directoryMark, boolean quiet, List<String> keys,
-                     Map<Parent, List<String>> ids, List<String> relays) {
+                     Map<Parent, List<String>> ids, List<String> relays, List<String> only) {
         Set<String> conversations() {
             Set<String> all = new HashSet<>(ids.getOrDefault(Parent.CONVERSATION, List.of()));
             all.addAll(ids.getOrDefault(Parent.RUN_CONVERSATION, List.of()));
@@ -145,9 +147,11 @@ public class ProjectCleanupService {
     private final ObjectProvider<ProjectService> projectService;
     private final ObjectProvider<StorageServiceFactory> storages;
     private final ObjectProvider<EditLedgerFiles> editLedger;
+    private final ObjectProvider<com.checkba.service.aigc.AigcLabelLedger> aigcLabels;
     private final ObjectProvider<DocumentCheckpointService> checkpoints;
     private final ObjectProvider<ProjectRagService> rag;
     private final ObjectProvider<MobileDirectoryPurgeMarkers> directoryMarkers;
+    private final ObjectProvider<OcrExportService> recognized;
     private final ObjectProvider<MeetingTranscriptionService> transcription;
     private final ObjectProvider<MeetingOssClient> bucket;
     @Autowired
@@ -189,13 +193,17 @@ public class ProjectCleanupService {
 
     /** 在删除事务里、删行之前登记，和删除一起提交或一起作罢。 */
     public void register(long id, boolean ownFiles, boolean ownsHistory, boolean directoryMark, boolean quiet, List<String> keys) {
+        register(id, ownFiles, ownsHistory, directoryMark, quiet, keys, null);
+    }
+
+    void register(long id, boolean ownFiles, boolean ownsHistory, boolean directoryMark, boolean quiet, List<String> keys, List<String> only) {
         Map<Parent, List<String>> ids = new LinkedHashMap<>();
         for (Parent parent : Parent.values()) {
             List<String> found = entityManager.createQuery(parent.ids, Object.class).setParameter("pid", id).getResultList()
                     .stream().map(String::valueOf).toList();
             if (!found.isEmpty()) ids.put(parent, found);
         }
-        Leftovers left = new Leftovers(ownFiles, ownsHistory, directoryMark, quiet, keys, ids, relays(id));
+        Leftovers left = new Leftovers(ownFiles, ownsHistory, directoryMark, quiet, keys, ids, relays(id), only);
         ProjectCleanup row = new ProjectCleanup();
         row.setProjectId(id);
         row.setPayload(payload(left));
@@ -252,14 +260,14 @@ public class ProjectCleanupService {
     /** 从现在起再照看 {@link #WATCH}；{@code relay} 不为空时一并记下。 */
     private void remember(long id, String relay) {
         ProjectCleanup row = records.findById(id).orElse(null);
-        Leftovers left = row == null ? new Leftovers(false, false, false, true, List.of(), Map.of(), List.of()) : read(row);
+        Leftovers left = row == null ? new Leftovers(false, false, false, true, List.of(), Map.of(), List.of(), null) : read(row);
         if (row == null) {
             row = new ProjectCleanup();
             row.setProjectId(id);
         }
         Set<String> relays = new java.util.LinkedHashSet<>(left.relays() == null ? List.of() : left.relays());
         if (relay != null) relays.add(relay);
-        row.setPayload(payload(new Leftovers(left.ownFiles(), left.ownsHistory(), left.directoryMark(), left.quiet(), left.keys(), left.ids(), List.copyOf(relays))));
+        row.setPayload(payload(new Leftovers(left.ownFiles(), left.ownsHistory(), left.directoryMark(), left.quiet(), left.keys(), left.ids(), List.copyOf(relays), left.only())));
         row.setCreatedAt(LocalDateTime.now());
         records.save(row);
     }
@@ -307,6 +315,17 @@ public class ProjectCleanupService {
         }
     }
 
+    /** 识别过的扫描件文字：每天再核一遍，案卷已经不在的删掉（登记划掉以后才写完的也在这里），认不出案卷的旧结果 30 天没用过也删。 */
+    @Scheduled(initialDelay = 300_000, fixedDelay = 86_400_000)
+    public void sweepRecognizedText() {
+        try {
+            OcrExportService service = recognized.getIfAvailable();
+            if (service != null) service.dropUnusedResults(projects::existsById);
+        } catch (IOException | RuntimeException e) {
+            log.warn("识别结果没清完，明天再试: {}", e.toString());
+        }
+    }
+
     /** 每分钟都会再试，日志按 1、2、4、8…次记。 */
     private void failed(long id, Exception why) {
         int times = failures.merge(id, 1, Integer::sum);
@@ -350,7 +369,7 @@ public class ProjectCleanupService {
         Map<Parent, List<String>> ids = new LinkedHashMap<>(left.ids());
         for (Parent parent : List.of(Parent.CONVERSATION, Parent.RUN_CONVERSATION))
             ids.computeIfPresent(parent, (key, all) -> all.stream().filter(one -> !usedElsewhere(id, one)).toList());
-        return new Leftovers(left.ownFiles(), left.ownsHistory(), left.directoryMark(), left.quiet(), left.keys(), ids, left.relays());
+        return new Leftovers(left.ownFiles(), left.ownsHistory(), left.directoryMark(), left.quiet(), left.keys(), ids, left.relays(), left.only());
     }
 
     // ---- 库外的内容。提交后的回调里也跑，所以这里一律不碰数据库；那一次的会话名单刚在同一个事务里核过。 ----
@@ -362,9 +381,11 @@ public class ProjectCleanupService {
         String number = Long.toString(id);
         boolean done = true;
         if (left.ownFiles()) done &= step(id, "files", () -> deleteTree(root.resolve("projects").resolve(number)));
-        for (Path dir : List.of(root.resolve(DocumentMirrorWriter.KEPT_ROOT).resolve(number), root.resolve("retained-originals").resolve(number)))
+        List<Path> kept = left.only() != null ? left.only().stream().map(root::resolve).toList()
+                : List.of(root.resolve(DocumentMirrorWriter.KEPT_ROOT).resolve(number), root.resolve("retained-originals").resolve(number));
+        for (Path dir : kept)
             done &= step(id, "originals", () -> deleteTree(dir));
-        done &= wipePluginFiles(id);
+        if (left.only() == null) done &= wipePluginFiles(id);
         if (left.ownsHistory()) {
             done &= step(id, "history", () -> deleteTree(repos.gitDir(id)));
             done &= step(id, "versions", () -> {
@@ -385,7 +406,15 @@ public class ProjectCleanupService {
                 EditLedgerFiles files = editLedger.getIfAvailable();
                 if (files != null) files.deleteConversationOrFail(conversation);
             });
+            done &= step(id, "label records", () -> {
+                var ledger = aigcLabels.getIfAvailable();
+                if (ledger != null) ledger.deleteConversationOrFail(conversation);
+            });
         }
+        done &= step(id, "recognized text", () -> {
+            OcrExportService service = recognized.getIfAvailable();
+            if (service != null) service.forgetProject(id);
+        });
         done &= step(id, "vectors", () -> vectors.ifAvailable(store -> store.removeAll(vectorsOf(id))));
         done &= step(id, "search cache", () -> rag.ifAvailable(service -> service.refreshProjectKnowledge(number)));
         if (left.directoryMark() && !notified.contains("directory-" + id)) {

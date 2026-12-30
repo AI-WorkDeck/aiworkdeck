@@ -20,6 +20,8 @@ public final class AssignmentTexts {
     /** 本月花费算不出（币种折算不了、模型不在价目表），上限闸按算不出暂停（dev-board#2509 复审 4）。 */
     public static final String COST_UNKNOWN = "COST_UNKNOWN";
     public static final String NO_ACCESS = "NO_ACCESS";
+    /** 项目负责人已注销，还没有人接手（dev-board#2715）。 */
+    public static final String NO_OWNER = "NO_OWNER";
     public static final String USER = "USER";
     public static final String INTERRUPTED = "INTERRUPTED";
     public static final String TIMEOUT = "TIMEOUT";
@@ -174,6 +176,8 @@ public final class AssignmentTexts {
                     "This month's spending cannot be worked out yet, so it is not certain the limit is not reached. This did not run. It resumes on its own once the cost is settled.");
             case NO_ACCESS -> LangText.of("你已没有这个项目的权限，这次没有运行。",
                     "You no longer have access to this project, so this did not run.");
+            case NO_OWNER -> LangText.of("这个项目目前没有负责人，这次没有运行。有人接手后，可以在交办列表里恢复。",
+                    "This project has no owner at the moment, so this did not run. Once someone takes it over, you can resume it in the list.");
             case INTERRUPTED -> LangText.of("运行被中断（应用退出或重启），没有自动重跑。",
                     "This run was interrupted (the app closed or restarted). It was not rerun automatically.");
             // 「交办已暂停」由回报里单独那一行说（pausedAssignment），这里不重复
@@ -353,6 +357,39 @@ public final class AssignmentTexts {
                         + String.join("; ", some) + (more ? "; and others)" : ")"));
     }
 
+    /**
+     * 本轮查到的条文原文与 AI 回答里的直接引用原话或数字/期限不一致时，给律师的提示（dev-board#3072）。
+     * 用律师看得懂的话点明哪一条、哪里不一样；只进对话/回报，不改模型原文、不进草稿，也不写成「已核对」。
+     */
+    public static String lawContentMismatchNotice(String text, java.util.List<String> details) {
+        if (details == null || details.isEmpty()) return "";
+        String language = text == null || text.isBlank() ? String.join("", details) : text;
+        int shown = 0, length = 0;
+        while (shown < details.size() && shown < 5 && (shown == 0 || length + details.get(shown).length() <= 320)) {
+            length += details.get(shown++).length();
+        }
+        boolean more = shown < details.size();
+        java.util.List<String> some = details.subList(0, shown);
+        String zh = "（" + String.join("；", some) + (more ? "等）" : "）");
+        return inTextLanguage(language,
+                "请核对条文内容：回答中以下内容与本轮查到的条文原文对不上，请以原文为准。" + zh,
+                "請核對條文內容：回答中以下內容與本輪查到的條文原文對不上，請以原文為準。" + zh,
+                "Please check the statute text: the following details in the answer do not match the provisions retrieved in this run; please rely on the official text. ("
+                        + String.join("; ", some) + (more ? "; and others)" : ")"));
+    }
+
+    /** 判断文本语言（供条文内容比对构造单条差异说明使用）。 */
+    public static boolean isEnglishText(String text) {
+        if (text == null || text.isBlank()) return LangText.isEnglish();
+        return "en".equals(inTextLanguage(text, "zh", "tw", "en"));
+    }
+
+    /** 判断中文文本是否偏繁体（供条文内容比对构造单条差异说明使用）。 */
+    public static boolean isTraditionalChineseText(String text) {
+        if (text == null || text.isBlank()) return false;
+        return "tw".equals(inTextLanguage(text, "zh", "tw", "en"));
+    }
+
     /** 「未能读取：丁，本稿未包含其内容。」 */
     public static String couldNotRead(java.util.List<String> names, int total) {
         return LangText.of("未能读取：" + String.join("、", names) + moreZh(names.size(), total) + "，本稿未包含其内容。",
@@ -412,6 +449,7 @@ public final class AssignmentTexts {
             case MODEL_GONE -> LangText.of("所用模型已不可用", "The model is no longer available");
             case NOT_SIGNED_IN -> LangText.of("需要登录", "Sign-in needed");
             case NO_ACCESS -> LangText.of("没有这个项目的权限", "No access to this matter");
+            case NO_OWNER -> LangText.of("项目目前没有负责人", "This matter has no owner at the moment");
             case COST_UNKNOWN -> LangText.of("本月花费暂时算不出", "This month's spending is not known yet");
             case TIMEOUT -> LangText.of("运行超时，已停止", "Timed out and stopped");
             case SAVE_FAILED -> LangText.of("结果没能存成文件", "The result could not be saved");

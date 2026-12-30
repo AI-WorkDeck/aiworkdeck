@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "{who} hat {name} zur Akte hinzugefügt",
   "eventMemberRemoved": "{who} hat {name} aus der Akte entfernt",
   "eventMemberRoleChanged": "{who} hat die Rolle von {name} zu {role} geändert",
+  "eventOwnerTaken": "{who} hat das Projekt übernommen",
+  "eventOwnerAssigned": "{who} hat {name} die Verantwortung übertragen",
   "mergeTabName": "Zusammenführungsprüfung: {name}",
   "mergeHeadline": "Zusammenführungsprüfung · {name} · {main} hat {mainCount} Stelle(n) geändert · {other} hat {otherCount} Stelle(n) geändert · {conflicts} Absatz/Absätze auf beiden Seiten geändert",
   "mergeHeadlineReadonly": "Zusammengeführter Entwurf (schreibgeschützt) · {name}",

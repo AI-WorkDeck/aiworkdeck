@@ -44,4 +44,33 @@ class MeetingExportAiMarkTest {
         assertTrue(ProjectFileAccessService.canAiRead(recordings.exportTranscript(9L, 7L).file()));
         assertTrue(ProjectFileAccessService.canAiRead(recordings.saveInterviewDocx(m, 7L, "Q\nA")));
     }
+
+    @Test
+    void theInterviewRecordCarriesTheAigcRecordAndTheTranscriptDoesNot(@org.junit.jupiter.api.io.TempDir java.nio.file.Path home) throws Exception {
+        // dev-board#3049: the AI writes the interview record; the transcript is what was said
+        MeetingRecordingRepository meetings = mock(MeetingRecordingRepository.class);
+        ProjectFileService service = mock(ProjectFileService.class);
+        StorageServiceFactory factory = mock(StorageServiceFactory.class);
+        StorageService storage = mock(StorageService.class);
+        when(factory.getStorageService()).thenReturn(storage);
+        List<byte[]> saved = new ArrayList<>();
+        when(storage.save(anyString(), any())).thenAnswer(i -> { saved.add(i.getArgument(1, java.io.InputStream.class).readAllBytes()); return "p/x.docx"; });
+        ProjectFile folder = new ProjectFile(); folder.setId(100L); folder.setName("f"); folder.setIsFolder(true);
+        when(service.ensureFolderPath(anyLong(), anyLong(), any())).thenReturn(folder);
+        when(service.createFile(anyLong(), any(), anyString(), anyString(), anyLong(), any(), any(), anyLong(),
+                any(ProjectFileService.ConflictPolicy.class))).thenAnswer(i -> {
+            ProjectFile f = new ProjectFile(); f.setId(200L); f.setName(i.getArgument(2)); f.setFilePath("p/x.docx"); return f; });
+        MeetingRecording m = new MeetingRecording();
+        m.setId(9L); m.setProjectId(1L); m.setTitle("t"); m.setStatus(MeetingRecording.STATUS_TRANSCRIBED);
+        m.setTranscriptJson("[{\"speaker\":\"1\",\"start\":1,\"end\":2,\"text\":\"said\"}]");
+        when(meetings.findById(9L)).thenReturn(Optional.of(m));
+        MeetingRecordingService recordings = new MeetingRecordingService(meetings, mock(ProjectFileRepository.class), service, factory);
+        recordings.setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.mainland(home, true));
+
+        recordings.saveInterviewDocx(m, 7L, "Q\nA");
+        recordings.exportTranscript(9L, 7L);
+        assertEquals(2, saved.size());
+        assertEquals(7L, com.checkba.service.aigc.AigcTestLabels.entryOf(saved.get(0), "docx", home, "meeting-9").userId());
+        assertNull(com.checkba.service.aigc.AigcTestLabels.record(saved.get(1), "docx"));
+    }
 }

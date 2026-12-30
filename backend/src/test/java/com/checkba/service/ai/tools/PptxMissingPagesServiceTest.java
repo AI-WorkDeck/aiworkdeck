@@ -114,6 +114,7 @@ class PptxMissingPagesServiceTest {
     void theDeckIsWrittenInsideTheDestinationFolder() throws Exception {
         deck("{\"pptxServiceProjectId\":\"svc-1\"}");
         service.retry(42L, 7L, "conv", 5L, false, "zh");
+        verify(tools).labelRegeneratedDeck(any(), eq(projectFolder.resolve("~$awd-pptx-test.tmp")), eq(5L), eq("conv")); // dev-board#3049
         verify(tools).tempNextTo(42L, 3L, "汇报 (补全).pptx");
         verify(client).regenerateMissingPages(eq("svc-1"), eq("zh"), eq(projectFolder.resolve("~$awd-pptx-test.tmp").toString()),
                 any(), eq(false), any());

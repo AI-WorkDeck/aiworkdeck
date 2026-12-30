@@ -32,6 +32,8 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/projects/{projectId}/collab-events")
 public class CollabEventController {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     private final CollabEventService eventService;
     private final ProjectMemberService memberService;
@@ -147,7 +149,11 @@ public class CollabEventController {
         m.put("userId", userId);
         if (userId == null) return m;
         User u = cache.computeIfAbsent(userId, id -> userRepository.findById(id).orElse(null));
-        if (u == null) return m;
+        if (u == null) {
+            String deleted = com.checkba.service.account.AccountNames.shown(accountNames, userId, null);
+            if (deleted != null) m.put("displayName", deleted);
+            return m;
+        }
         m.put("username", u.getUsername());
         m.put("displayName", LocalIdentityService.displayNameOf(u.getDisplayName()));
         m.put("avatarUrl", memberService.avatarUrlFor(u));

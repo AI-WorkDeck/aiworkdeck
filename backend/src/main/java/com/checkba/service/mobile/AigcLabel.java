@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
  * the standard. Label "1" means "is AI-generated". The service that generates the content is also its first
  * distributor, so both names and both numbers are the same (note 1 there). The reserved values are optional: empty.
  */
-final class AigcLabel {
+public final class AigcLabel {
     /** Width of project_ai_message.aigc_label. */
     private static final int MAX = 1000;
     private static final List<String> FIELDS = List.of("Label", "ContentProducer", "ProduceID", "ReservedCode1", "ContentPropagator", "PropagateID", "ReservedCode2");
@@ -24,11 +24,24 @@ final class AigcLabel {
     /** null for an answer without a number: from before the label, or from a server that names no provider. */
     static String of(String producer, String produceId) {
         if (producer == null || produceId == null) return null;
-        var root = JSON.createObjectNode();
-        root.putObject("AIGC").put("Label", "1")
+        return "{\"AIGC\":" + content(producer, produceId) + "}";
+    }
+
+    /** The value of the key AIGC: what a file holds, where the key is the name of the property (dev-board#3049). */
+    public static String content(String producer, String produceId) {
+        return JSON.createObjectNode().put("Label", "1")
                 .put("ContentProducer", producer).put("ProduceID", produceId).put("ReservedCode1", "")
-                .put("ContentPropagator", producer).put("PropagateID", produceId).put("ReservedCode2", "");
-        return root.toString();
+                .put("ContentPropagator", producer).put("PropagateID", produceId).put("ReservedCode2", "").toString();
+    }
+
+    /** Is this the content of a label of generated content, by us or by another service? Decides what may be copied. */
+    public static boolean isContent(String value) {
+        if (value == null || value.length() > MAX) return false;
+        try {
+            return JSON.readTree(value).path("Label").isValueNode();
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            return false;
+        }
     }
 
     /** The label of a message copied from the cloud, null when it is not one that {@link #of} writes. */

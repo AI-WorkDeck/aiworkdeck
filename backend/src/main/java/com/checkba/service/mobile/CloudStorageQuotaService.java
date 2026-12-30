@@ -82,6 +82,20 @@ public class CloudStorageQuotaService {
         this.storage = storage;
     }
 
+    /**
+     * About how much one project takes up: its files with the trash, and its version objects. For showing to a person,
+     * not for charging. Null when it can't be read just now.
+     */
+    public Long projectBytes(Long projectId) {
+        try {
+            long bytes = files.sumStoredSizeByProjectId(projectId);
+            var objects = localVersionObjects == null ? null : localVersionObjects.getIfAvailable();
+            return objects == null ? bytes : Math.addExact(bytes, Math.max(0, objects.usageBytes(projectId)));
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
     public Map<String, Object> usage(Long userId) {
         Map<String, Object> result = new java.util.LinkedHashMap<>();
         try {
@@ -218,7 +232,8 @@ public class CloudStorageQuotaService {
     public void removeRolledBackFile(Long projectId, String path) {
         var project = projects.findById(projectId);
         if (project.isPresent()) {
-            users.lockStorageOwner(project.get().getUserId()).orElseThrow(() -> new IllegalArgumentException("User not found"));
+            // The owner may have closed their account since; the project row then keeps others out.
+            if (users.lockStorageOwner(project.get().getUserId()).isEmpty()) projects.lockForImWrite(projectId);
             if (files.findByProjectId(projectId).stream().anyMatch(file ->
                     path.equals(file.getFilePath()) || path.equals(file.getWpsFileId()))) return;
         }
@@ -405,6 +420,19 @@ public class CloudStorageQuotaService {
     public void lockFileForWrite(ProjectFile file) {
         if (!enabled) return;
         lockProjectForWrite(file.getProjectId());
+        if (entityManager != null && entityManager.contains(file)) entityManager.refresh(file);
+    }
+
+    /** For deleting: also works once the owner's account is gone, when nobody's storage is measured any more. */
+    @Transactional
+    public void lockFileForCleanup(ProjectFile file) {
+        if (!enabled) return;
+        Long owner = projects.findById(file.getProjectId()).map(com.checkba.model.entity.Project::getUserId).orElse(null);
+        if (owner == null || users.existsById(owner)) {
+            lockFileForWrite(file);
+            return;
+        }
+        projects.lockForImWrite(file.getProjectId());
         if (entityManager != null && entityManager.contains(file)) entityManager.refresh(file);
     }
 

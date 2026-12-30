@@ -120,6 +120,18 @@ public class CloudSyncService {
         this.pendingMergeStore = store;
     }
 
+    /** 取回时带进来的「不给 AI 看」的文件，写盘到登记、裁决期间 AI 读不到（dev-board#3044）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private IncomingFiles incomingFiles;
+
+    public void setIncomingFilesForTest(IncomingFiles incomingFiles) {
+        this.incomingFiles = incomingFiles;
+    }
+
+    private <T> T receive(long projectId, String from, List<String> refs, java.util.function.Supplier<T> body) {
+        return incomingFiles == null ? body.get() : incomingFiles.receive(projectId, from, refs, body);
+    }
+
     /**
      * 取回到自选文件夹（dev-board#1040）用的路径校验与监听挂载。惰性取用：LocalProjectService
      * 的依赖链很长，直接注入容易成环；手工 new 的测试取不到时整条「自选文件夹」路径不可用。
@@ -685,9 +697,13 @@ public class CloudSyncService {
                             "这份案卷在案件库里还是旧格式，请让共享它的人先交一次稿，再来取",
                             "This case file is still in an old format in the library — please have whoever shared it submit a draft first, then pull again"));
                 }
-                manifestService.applyToDatabase(localProjectId, manifest);
-                // C33：提交里有、清单里漏登的文件也要进文件树（dev-board#1866）
-                manifestService.indexTrackedFilesMissingFromTree(localProjectId, "HEAD");
+                long pulledProjectId = localProjectId;
+                receive(pulledProjectId, null, List.of("HEAD"), () -> {
+                    manifestService.applyToDatabase(pulledProjectId, manifest);
+                    // C33：提交里有、清单里漏登的文件也要进文件树（dev-board#1866）
+                    manifestService.indexTrackedFilesMissingFromTree(pulledProjectId, "HEAD");
+                    return null;
+                });
 
                 ProjectRemote remote = new ProjectRemote();
                 remote.setProjectId(localProjectId);
@@ -861,9 +877,12 @@ public class CloudSyncService {
                 lock.unlock();
             }
         } catch (VersionException e) {
+            // Asked outside the lock: a refusal may mean that the project has no owner (dev-board#2715)
+            RemoteRole ownerless = isAccessRefused(e) || refusalReason(e).contains("Object endpoint status 403")
+                    ? ownerlessOnLibrary(projectId, conn) : null;
             lock.lock();
             try {
-                return uploadFailed(projectId, background, e);
+                return ownerless != null ? waitForAnOwner(projectId, background, ownerless) : uploadFailed(projectId, background, e);
             } finally {
                 lock.unlock();
             }
@@ -962,6 +981,35 @@ public class CloudSyncService {
         return new UploadResult(UploadStatus.REMOTE_AHEAD, LangText.of("同事交了新稿，先结束手头这段工作再交稿", "A colleague submitted a new draft — please finish your current work session before submitting"));
     }
 
+    /** What the library says now, or null when the project has an owner or that cannot be told. */
+    private RemoteRole ownerlessOnLibrary(long projectId, CloudConnection conn) {
+        ProjectRemote remote = remoteRepository.findByProjectId(projectId).orElse(null);
+        if (remote == null) return null;
+        RemoteRole known = remoteRoleCache.remove(projectId);
+        describeMyRole(projectId, remote, conn, new HashMap<>());
+        RemoteRole now = remoteRoleCache.get(projectId);
+        if (now == null && known != null) remoteRoleCache.put(projectId, known);
+        return now != null && now.withoutOwner() ? now : null;
+    }
+
+    /** 持锁：这份案卷没有负责人，案件库谁的改动都不收。改动留在本机「待上传」，有了负责人再交。 */
+    private UploadResult waitForAnOwner(long projectId, boolean background, RemoteRole role) {
+        remoteRepository.findByProjectId(projectId).ifPresent(remote -> {
+            remote.setPendingUpload(true);
+            remoteRepository.save(remote);
+        });
+        log.info("交稿未上传：案件库上的项目没有负责人: project={}, state={}", projectId, role.ownerState());
+        if (background) return new UploadResult(UploadStatus.OFFLINE_PENDING, null);
+        if (!Project.OWNER_OWNERLESS.equals(role.ownerState())) throw VersionException.ownership(LangText.of("归属正在核对，改动已保存在本机。",
+                "Ownership is being checked. Your changes are saved on this computer."), VersionException.PROJECT_OWNERLESS);
+        throw VersionException.ownership(role.canClaim()
+                ? LangText.of("此项目需要新的负责人。改动已保存在此电脑，尚未同步。接手后就能继续编辑。",
+                        "This project needs a new owner. Your changes are saved on this computer and not synced yet. Take over the project to keep editing.")
+                : LangText.of("此项目需要新的负责人。改动已保存在此电脑，尚未同步。",
+                        "This project needs a new owner. Your changes are saved on this computer and not synced yet."),
+                VersionException.PROJECT_OWNERLESS);
+    }
+
     /** 持锁：上传/整合失败的统一收尾（行可能已被解绑）。 */
     private UploadResult uploadFailed(long projectId, boolean background, VersionException e) {
         if (isAccessRefused(e)) {
@@ -1043,6 +1091,7 @@ public class CloudSyncService {
             if (role != null && role.myRole() != null) m.put("myRole", role.myRole());
             if (role != null && role.ownerName() != null) m.put("ownerName", role.ownerName());
             if (role != null && role.membersVersion() != null) m.put("membersVersion", role.membersVersion());
+            if (role != null) role.describeOwner(m);
         }
         return m;
     }
@@ -1299,7 +1348,25 @@ public class CloudSyncService {
      * 取不到就不填字段，绝不因此把云端状态打成错误。
      */
     /** membersVersion (C48): a fingerprint of the member list (username + role), so the page re-reads members only on a change. */
-    record RemoteRole(String myRole, String ownerName, long expiresAt, String membersVersion) {}
+    record RemoteRole(String myRole, String ownerName, long expiresAt, String membersVersion,
+                      String ownerState, Long ownerRevision, boolean canClaim, boolean firmMatter,
+                      Map<String, Object> invitation) {
+        /** No owner, or not known yet whose it is: the library takes nobody's changes until that is settled. */
+        boolean withoutOwner() { return ownerState != null && !Project.OWNER_ACTIVE.equals(ownerState); }
+
+        /** Only for a project whose owner closed their account or asks this person to take over; older libraries never say (dev-board#2715). */
+        void describeOwner(Map<String, Object> m) {
+            if (invitation != null) {
+                m.put("handoverInvitation", invitation);
+                m.put("ownerState", Project.OWNER_ACTIVE); // only an owner can ask
+            }
+            if (ownerState == null) return;
+            m.put("ownerState", ownerState);
+            m.put("ownerRevision", ownerRevision);
+            m.put("canClaim", canClaim);
+            m.put("firmMatter", firmMatter);
+        }
+    }
 
     static final long REMOTE_ROLE_TTL_MS = 60_000L;
 
@@ -1316,12 +1383,16 @@ public class CloudSyncService {
                 JSONArray rows = resp.getJSONArray("data");
                 cacheRemoteDisplayNames(projectId, rows);
                 String mine = null, owner = null;
+                // The library says so itself; the row is what one that doesn't yet still shows
+                String said = resp.getStr("ownerState");
+                boolean ownerGone = said != null && !Project.OWNER_ACTIVE.equals(said);
                 java.util.TreeSet<String> who = new java.util.TreeSet<>();
                 if (rows != null) {
                     for (Object o : rows) {
                         if (!(o instanceof JSONObject row)) continue;
                         String r = row.getStr("role");
                         who.add(row.getStr("username") + "\u0000" + r);
+                        ownerGone |= row.getBool("owner", false) && row.getBool("deleted", false);
                         // C38: the library marks its owner with owner=true and role ADMIN; to this lawyer that is OWNER
                         if (conn.getUsername() != null && conn.getUsername().equals(row.getStr("username")))
                             mine = row.getBool("owner", false) ? "OWNER" : r;
@@ -1329,13 +1400,19 @@ public class CloudSyncService {
                         if ((row.getBool("owner", false) || "OWNER".equals(r)) && owner == null) owner = row.getStr("displayName");
                     }
                 }
+                JSONObject project = ownerGone ? JSONUtil.parseObj(httpGet(
+                        conn.getServerUrl() + "/api/projects/" + remote.getRemoteProjectId(), conn.getDeviceToken())) : new JSONObject();
                 role = new RemoteRole(mine, owner, System.currentTimeMillis() + REMOTE_ROLE_TTL_MS,
-                        Integer.toHexString(String.join("\n", who).hashCode()));
+                        Integer.toHexString(String.join("\n", who).hashCode()),
+                        project.getStr("ownerState"), project.getLong("ownerRevision"), project.getBool("canClaim", false),
+                        project.getBool("firmMatter", false),
+                        resp.getJSONObject("handoverInvitation") == null ? null : new java.util.LinkedHashMap<>(resp.getJSONObject("handoverInvitation")));
                 remoteRoleCache.put(projectId, role);
             }
             if (role.myRole() != null) m.put("myRole", role.myRole());
             if (role.ownerName() != null) m.put("ownerName", role.ownerName());
             if (role.membersVersion() != null) m.put("membersVersion", role.membersVersion());
+            role.describeOwner(m);
         } catch (Exception e) {
             log.warn("读取我在案件库里的角色失败（状态照常给）: project={}", projectId, e);
         }
@@ -1584,6 +1661,60 @@ public class CloudSyncService {
     }
 
     /**
+     * Take over a project without an owner (dev-board#2715). Whoever asks becomes the one whose permission the
+     * library checks, so this computer adopts it at once; other members reconnect explicitly, as after any change of it.
+     *
+     * @return the project's state on the library, as a fresh check shows it
+     */
+    public Map<String, Object> proxyClaimOwnership(long projectId, Long expectedOwnerRevision, boolean confirmed, Long userId) {
+        return askAboutOwner(projectId, "/claim-ownership", expectedOwnerRevision, confirmed, true, userId);
+    }
+
+    /** Answer the owner who asked this person to take the project over. Agreeing changes whose permission counts, as above. */
+    public Map<String, Object> proxyHandoverAnswer(long projectId, long inviteId, boolean accept, Long expectedOwnerRevision, boolean confirmed, Long userId) {
+        return askAboutOwner(projectId, "/handover-invitations/" + inviteId + (accept ? "/accept" : "/decline"), expectedOwnerRevision, confirmed, accept, userId);
+    }
+
+    private Map<String, Object> askAboutOwner(long projectId, String path, Long expectedOwnerRevision, boolean confirmed, boolean becomesOwner, Long userId) {
+        ProjectRemote remote = requireRemoteBinding(projectId);
+        CloudConnection conn = connectionOf(remote);
+        Map<String, Object> body = new HashMap<>();
+        body.put("expectedOwnerRevision", expectedOwnerRevision);
+        body.put("confirmed", confirmed);
+        RawResponse answer = httpRaw("POST", conn.getServerUrl() + "/api/projects/" + remote.getRemoteProjectId() + path,
+                JSONUtil.toJsonStr(body).getBytes(java.nio.charset.StandardCharsets.UTF_8), "application/json", conn.getDeviceToken());
+        remoteRoleCache.remove(projectId);
+        JSONObject resp;
+        try {
+            resp = JSONUtil.parseObj(new String(answer.body(), java.nio.charset.StandardCharsets.UTF_8));
+        } catch (RuntimeException notJson) {
+            resp = new JSONObject();
+        }
+        if (answer.status() != 200 || resp.getInt("code", 1) != 0) {
+            throw VersionException.ownership(resp.getStr("message", becomesOwner
+                            ? LangText.of("没能接手这个项目，请重试", "Couldn't take over the project. Please try again.")
+                            : LangText.of("没能送达你的答复，请重试", "Couldn't send your answer. Please try again.")),
+                    resp.getStr("errorKind"));
+        }
+        if (becomesOwner) {
+            ReentrantLock lock = sessionService.repoLock(projectId);
+            lock.lock();
+            try {
+                repoService.bindCloudEpoch(projectId, conn.getServerUrl() + "/git/" + remote.getRemoteProjectId() + ".git",
+                        conn.getUsername(), conn.getDeviceToken());
+            } catch (RuntimeException e) {
+                // The project is theirs already; the next sync asks them to reconnect
+                log.warn("接手后写门禁未换过来: project={}, err={}", projectId, LogSafe.why(e));
+            } finally {
+                lock.unlock();
+            }
+        }
+        Map<String, Object> status = lockedStatus(projectId, userId);
+        describeMyRole(projectId, remote, conn, status);
+        return status;
+    }
+
+    /**
      * 移出案件库上的一位参与人（dev-board#1050）：同事，或凭访问码进来的客户——案件库那一侧
      * 移出 CLIENT 时会连带作废他名下的访问码（{@code ProjectMemberService.removeMember}）。
      * {@code remoteUserId} 是**案件库那一侧**的 userId（参与人列表里的 userId），与本机
@@ -1813,17 +1944,20 @@ public class CloudSyncService {
         String tipBefore = repoService.resolveRef(projectId, repoService.mainBranch());
         if (repoService.isAncestor(projectId, repoService.mainBranch(), ORIGIN_MASTER)) {
             // 快进：目标状态即真相 → applyToDatabase 全量同步（切线/退回同口径）
-            repoService.fastForwardMainline(projectId, ORIGIN_MASTER);
-            var manifest = manifestService.readAtRef(projectId, "HEAD");
-            if (manifest != null) manifestService.applyToDatabase(projectId, manifest);
-            manifestService.indexTrackedFilesMissingFromTree(projectId, "HEAD"); // C33
+            receive(projectId, "HEAD", List.of(ORIGIN_MASTER), () -> {
+                repoService.fastForwardMainline(projectId, ORIGIN_MASTER);
+                var manifest = manifestService.readAtRef(projectId, "HEAD");
+                if (manifest != null) manifestService.applyToDatabase(projectId, manifest);
+                manifestService.indexTrackedFilesMissingFromTree(projectId, "HEAD"); // C33
+                return null;
+            });
             reportPulled(projectId, conn);
             return new UpdateResult(UpdateStatus.UPDATED, affectedSince(projectId, tipBefore), null, true,
                     keepBothNotes(projectId, tipBefore));
         }
         // 真合并：两条已分叉的线
-        MergeOutcome outcome = repoService.mergeNoCommit(projectId, ORIGIN_MASTER,
-                cloudMergeTitle(), userName, authorEmail(projectId, userId, userName));
+        MergeOutcome outcome = receive(projectId, "HEAD", List.of(ORIGIN_MASTER), () -> repoService.mergeNoCommit(projectId, ORIGIN_MASTER,
+                cloudMergeTitle(), userName, authorEmail(projectId, userId, userName)));
         if (outcome.mergeSha() != null) {
             // ALREADY_UP_TO_DATE：上面两次 isAncestor 判断之间仓库状态变化的边界情况，
             // 没有待提交的合并（mergeNoCommit 的契约，见其 Javadoc）。
@@ -1872,11 +2006,14 @@ public class CloudSyncService {
             String side = cloudSideName(projectId, cloudTip);
             String me = userName == null || userName.isBlank() ? LangText.of("取回的人", "the lawyer who pulled") : userName;
             List<String> kept = new ArrayList<>();
-            for (String path : conflicts) {
-                String copy = sessionService.applyResolution(projectId, path, choices.get(path),
-                        mainTip, cloudTip, side);
-                if (copy != null) kept.add(keptBothSentence(path, copy, me, side));
-            }
+            receive(projectId, "HEAD", List.of(mainTip, cloudTip), () -> {
+                for (String path : conflicts) {
+                    String copy = sessionService.applyResolution(projectId, path, choices.get(path),
+                            mainTip, cloudTip, side);
+                    if (copy != null) kept.add(keptBothSentence(path, copy, me, side));
+                }
+                return null;
+            });
             String title = kept.isEmpty() ? cloudMergeTitle()
                     : LangText.of("取回最新稿 · 两份都留：", "Pull Latest · Kept both: ") + String.join(LangText.of("；", "; "), kept);
             var remote = remoteRepository.findByProjectId(projectId).orElseThrow();
@@ -1901,7 +2038,10 @@ public class CloudSyncService {
                 throw VersionException.userFacing(LangText.of("现在没有等你做选择的文件", "There are no files waiting on your choice right now"));
             }
             requireCloudMergeWindow(projectId, repoService.mergeHeadRef(projectId));
-            repoService.abortMerge(projectId);
+            receive(projectId, "HEAD", List.of(), () -> {
+                repoService.abortMerge(projectId);
+                return null;
+            });
             // 待决记录与合并窗口同寿（同 WorkSessionService.abortAdopt）
             if (pendingMergeStore != null) pendingMergeStore.clear(projectId);
             return LangText.of("这次没有取回，你的内容分毫未动", "Nothing was pulled — your content is untouched");
@@ -1931,14 +2071,17 @@ public class CloudSyncService {
         var cloudManifest = manifestService.readAtRef(projectId, cloudTip);
         String baseSha = repoService.mergeBase(projectId, tipBefore, cloudTip);
         TreeManifest base = baseSha == null ? null : manifestService.readAtRef(projectId, baseSha);
-        if (cloudManifest != null) manifestService.unionApply(projectId, cloudManifest, base);
-        // C33：云端那一侧漏登的文件补成行，这一笔合并提交的清单也就带上了它们
-        manifestService.indexTrackedFilesMissingFromTree(projectId, cloudTip);
-        manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
-        repoService.commitMergeResolution(projectId, title, resolutions,
-                pendingMergeStore == null ? List.of() : pendingMergeStore.all(projectId),
-                ProjectRepoService.MERGE_CONTEXT_CLOUD,
-                userName, authorEmail(projectId, userId, userName));
+        receive(projectId, "HEAD", List.of(cloudTip), () -> {
+            if (cloudManifest != null) manifestService.unionApply(projectId, cloudManifest, base);
+            // C33：云端那一侧漏登的文件补成行，这一笔合并提交的清单也就带上了它们
+            manifestService.indexTrackedFilesMissingFromTree(projectId, cloudTip);
+            manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
+            repoService.commitMergeResolution(projectId, title, resolutions,
+                    pendingMergeStore == null ? List.of() : pendingMergeStore.all(projectId),
+                    ProjectRepoService.MERGE_CONTEXT_CLOUD,
+                    userName, authorEmail(projectId, userId, userName));
+            return null;
+        });
         // 提交成功之后才清：提交失败时记录还在，律师重试一次照样能收尾。
         if (pendingMergeStore != null) pendingMergeStore.clear(projectId);
         boolean landed = false;

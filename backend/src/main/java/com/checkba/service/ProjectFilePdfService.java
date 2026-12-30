@@ -80,6 +80,12 @@ public class ProjectFilePdfService {
     private final LibreOfficePdfConverter libreOfficePdfConverter;
     private final LitigationPngService litigationPngService;
 
+    /** dev-board#3049: the implicit label of files the AI makes. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcFileLabels aigcLabels;
+
+    public void setAigcLabelsForTest(com.checkba.service.aigc.AigcFileLabels labels) { this.aigcLabels = labels; }
+
     /** 进行中的合并 → 正在处理第几份（从 1 起，已是 PDF 的也算一份）。只在内存里，合并结束即移除（dev-board#2485）。 */
     private final Map<String, Integer> mergeProgress = new ConcurrentHashMap<>();
 
@@ -208,6 +214,18 @@ public class ProjectFilePdfService {
         return convertSingleFileToPdfBytes(requireValidProjectFile(projectId, fileId, userId, true));
     }
 
+    /** A PDF the editor made of this file, with the AIGC label the file has; null = nothing to add (dev-board#3049). */
+    public byte[] labelExportedPdf(Long projectId, Long fileId, Long userId, byte[] pdf) {
+        if (aigcLabels == null || !aigcLabels.enabled()) return null;
+        ProjectFile file = requireValidProjectFile(projectId, fileId, userId, true);
+        try {
+            byte[] labelled = aigcLabels.carry(projectFileService.getFileBytes(fileId), StringUtils.getFilenameExtension(file.getName()), pdf, "pdf");
+            return labelled == pdf ? null : labelled;
+        } catch (IOException e) {
+            return null; // the lawyer still gets the PDF
+        }
+    }
+
     private ProjectFile requireValidProjectFile(Long projectId, Long fileId, Long userId, boolean allowPdf) {
         if (fileId == null) {
             throw new IllegalArgumentException(LangText.of("文件 ID 不能为空", "File ID must not be empty"));
@@ -283,7 +301,9 @@ public class ProjectFilePdfService {
             finalView[0] += view.revisions();
             rawBytes = view.bytes();
         }
-        return convertBytesToPdf(rawBytes, ext, file.getName());
+        byte[] pdf = convertBytesToPdf(rawBytes, ext, file.getName());
+        // 转换会丢掉源文件的 AIGC 标识，补回来（dev-board#3049）
+        return aigcLabels == null ? pdf : aigcLabels.carry(rawBytes, ext, pdf, "pdf");
     }
 
     public byte[] convertBytesToPdf(byte[] rawBytes, String ext, String fileName) {

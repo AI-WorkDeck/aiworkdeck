@@ -43,6 +43,8 @@ public class Project {
     /** 不是用户的正式项目（独立文件 / 随手工作区 / 助理自有工作区）：不进项目列表，也不能作为案件被选中。 */
     @com.fasterxml.jackson.annotation.JsonIgnore
     public boolean isHiddenWorkspace() { return isLooseFileWorkspace() || isScratchWorkspace() || isAssistantWorkspace(); }
+    /** The same types, for queries. */
+    public static final java.util.List<String> HIDDEN_TYPES = java.util.List.of(LOOSE_FILES, SCRATCH, ASSISTANT);
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -100,6 +102,30 @@ public class Project {
     public void setCloudBillingOwnerId(Long value) { cloudBillingOwnerId = value; }
     public String getCloudOwnership() { return cloudOwnership; }
     public void setCloudOwnership(String value) { cloudOwnership = value; }
+
+    public static final String OWNER_ACTIVE = "ACTIVE";
+    /** The owner's account was closed and the project lives on: readable, not writable, waiting for a new owner. */
+    public static final String OWNER_OWNERLESS = "OWNERLESS";
+    /** The owner's account is gone and what happens to the project is not decided yet: readable, not writable, not claimable. */
+    public static final String OWNER_UNVERIFIED = "UNVERIFIED";
+
+    /** The law firm this matter belongs to. Written by the server only (dev-board#2715), never taken from a request. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(length = 128)
+    private String firmId;
+    /** ACTIVE / OWNERLESS / UNVERIFIED; null on rows from before dev-board#2715, see {@code ProjectOwnershipGuard}. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(length = 16)
+    private String ownerState;
+    /** Goes up by one every time the owner or the owner state changes; null counts as 0. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Long ownerRevision;
+    public String getFirmId() { return firmId; }
+    public void setFirmId(String value) { firmId = value; }
+    public String getOwnerState() { return ownerState; }
+    public void setOwnerState(String value) { ownerState = value; }
+    public Long getOwnerRevision() { return ownerRevision; }
+    public void setOwnerRevision(Long value) { ownerRevision = value; }
 
 
     /**

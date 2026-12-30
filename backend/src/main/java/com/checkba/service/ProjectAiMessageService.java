@@ -15,6 +15,8 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class ProjectAiMessageService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     /** C34 标题清理要去掉的中断标记（每种应用语言的写法，与写入同一来源，审查 2317 R3-1）。 */
     private static final String INTERRUPTION_MARKERS = java.util.stream.Stream.of(
@@ -66,6 +68,13 @@ public class ProjectAiMessageService {
     private com.checkba.service.ai.AgentInboxService agentInboxService;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.InlineContentCache inlineContentCache;
+    /** dev-board#3049: which conversation a marked file came from. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcLabelLedger aigcLabelLedger;
+
+    void setAigcLabelLedgerForTest(com.checkba.service.aigc.AigcLabelLedger ledger) {
+        this.aigcLabelLedger = ledger;
+    }
     /** dev-board#2604: the AI-edit ledger's records go with the conversation. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.EditLedgerFiles editLedgerFiles;
@@ -1060,6 +1069,7 @@ public class ProjectAiMessageService {
         if (conversationSummaries != null) conversationSummaries.deleteByConversationId(conversationId);
         if (inlineContentCache != null) inlineContentCache.evict(conversationId);
         if (editLedgerFiles != null) editLedgerFiles.deleteConversation(conversationId);
+        if (aigcLabelLedger != null) aigcLabelLedger.deleteConversation(conversationId);
         repository.deleteByConversationId(conversationId);
     }
 
@@ -1275,6 +1285,9 @@ public class ProjectAiMessageService {
                 if (name != null) {
                     nameByUserId.put(user.getId(), name);
                 }
+            }
+            for (Long id : ownerIds) {
+                if (!nameByUserId.containsKey(id)) nameByUserId.put(id, com.checkba.service.account.AccountNames.shown(accountNames, id, null));
             }
         }
 

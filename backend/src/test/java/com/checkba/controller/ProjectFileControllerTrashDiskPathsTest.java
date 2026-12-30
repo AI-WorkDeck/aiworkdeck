@@ -47,7 +47,7 @@ class ProjectFileControllerTrashDiskPathsTest {
         auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(1L);
         when(projectMemberService.hasReadPermission(1L, 1L)).thenReturn(true);
         when(fileAccess.isClient(1L, 1L)).thenReturn(false);
-        when(projectMemberService.hasWritePermission(1L, 1L)).thenReturn(true);
+        when(projectMemberService.hasCleanupPermission(1L, 1L)).thenReturn(true);
     }
 
     private void ownRow(long id) {

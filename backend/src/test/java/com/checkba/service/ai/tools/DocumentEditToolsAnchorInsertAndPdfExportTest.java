@@ -327,4 +327,38 @@ class DocumentEditToolsAnchorInsertAndPdfExportTest {
         InOrder order = inOrder(bridge);
         order.verify(bridge).executeEditorCommand(eq("export_pdf"), any());
     }
+
+    @Test
+    @DisplayName("dev-board#3049：AI 导出的 PDF 沿用源文件的 AIGC 编号；源文件没有的，PDF 也没有")
+    void exportedPdfKeepsTheAigcRecordOfTheSource(@TempDir Path root, @TempDir Path home) throws Exception {
+        ProjectContextHolder.setProjectId("5");
+        byte[] pdf = com.checkba.service.aigc.AigcTestLabels.sample("pdf");
+        EditorBridgeService bridge = Mockito.mock(EditorBridgeService.class);
+        when(bridge.executeEditorCommand(eq("export_pdf"), any())).thenReturn("{\"success\":true,\"size\":" + pdf.length
+                + ",\"base64\":\"" + Base64.getEncoder().encodeToString(pdf) + "\",\"sourceFileId\":42}");
+        ProjectFileService files = Mockito.mock(ProjectFileService.class);
+        ProjectStorageResolver storage = Mockito.mock(ProjectStorageResolver.class);
+        when(files.findFile(42L)).thenReturn(Optional.of(file(42, 5, 9L, "a.docx")));
+        ProjectFile created = file(77, 5, 9L, "a.pdf");
+        created.setFilePath("p5/a.pdf");
+        when(files.createFile(eq(5L), eq(9L), anyString(), eq("pdf"), anyLong(), any(), anyString(),
+                anyLong(), eq(ProjectFileService.ConflictPolicy.RENAME))).thenReturn(created);
+        when(storage.projectRoot(5L)).thenReturn(root);
+        when(storage.resolve("p5/a.pdf")).thenReturn(root.resolve("a.pdf"));
+        DocumentEditTools tools = new DocumentEditTools(files, Mockito.mock(ProjectFileRepository.class), bridge, storage, null, null, null, null);
+        // the user's own key now; the source was made by the platform earlier
+        tools.setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.mainland(home, false));
+        String id = "0123456789abcdef0123456789abcdef";
+
+        when(files.getFileBytes(42L)).thenReturn(com.checkba.service.aigc.AigcTestLabels.marked("docx", id));
+        String out = tools.doc_export_pdf(null);
+        assertFalse(out.startsWith("Error"), out);
+        byte[] labelled = Files.readAllBytes(root.resolve("a.pdf"));
+        assertEquals(id, com.checkba.service.aigc.AigcTestLabels.numberIn(labelled, "pdf"));
+        verify(files).createFile(eq(5L), eq(9L), anyString(), eq("pdf"), eq((long) labelled.length), any(), anyString(), anyLong(), any());
+
+        when(files.getFileBytes(42L)).thenReturn(com.checkba.service.aigc.AigcTestLabels.sample("docx"));
+        tools.doc_export_pdf(null);
+        assertArrayEquals(pdf, Files.readAllBytes(root.resolve("a.pdf")));
+    }
 }

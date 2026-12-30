@@ -885,6 +885,9 @@
             ref="projectHome"
             :project-id="Number(projectId)"
             :shared-member-count="overviewSharedMemberCount"
+            :project-name="(project && project.name) || ''"
+            :ownership="overviewOwnership"
+            :cloud="collabLinked"
             compact
             :can-edit="overviewCanEdit"
             :is-client="overviewIsClient"
@@ -892,6 +895,7 @@
             :identity-failed="overviewIdentityFailed && !showProjectNext"
             @access-refused="onOverviewAccessRefused"
             @retry="onOverviewRetry"
+            @ownership-changed="onOwnershipChanged"
             @open-conversation="openConversationInPanel"
             @view-versions="toggleLeftPane('version')"
           />
@@ -2895,6 +2899,7 @@ import { confirmPaidTranscription } from '@/utils/paidTranscribeGate.js'
 import { getCurrentUser, getSessionId } from '@/utils/auth.js'
 import { mergeMembers } from '@/utils/mergeMembers.js'
 import { remoteAheadText, collabAgeText, COLLAB_FRESH_MS } from '@/utils/collabWording.js'
+import { ownerlessText, withoutOwner } from '@/utils/projectHandover.js'
 import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
 import { showSheet, showDialog } from '@/utils/dialog.js'
@@ -3927,6 +3932,9 @@ export default {
           || this.projectId == null || this.projectId === '' || !this.project || this.project.id == null
           || !['USER', 'ADMIN'].includes(role)
           || String(this.project.id) !== String(this.projectId)) return false
+      // 负责人注销后，有人接手之前服务器不收任何改动（dev-board#2715）。只看这个项目自己：
+      // 案件库那边没有负责人时本机副本照常能改，只是暂时交不上去
+      if (this.project.ownerState === 'OWNERLESS') return false
       // C8：案件库说我是只读成员（或已被移出）时只**收紧**不放宽：本机副本照样能读，但不让改——
       // 改了也交不上去，律师会以为改动到了团队。云端角色从不用来授予写权限。
       if (this.collabMemberBlocked) return false
@@ -4100,6 +4108,9 @@ export default {
       // of switching to 「暂时连不上案件库」 once the offline check comes back (the lawyer thought it was lost)
       // C8 gate：只读成员的待上传记录永远交不上去——身份排在「有改动还没交稿」之前，与协作弹窗同序
       if (c.myRole === 'READ_ONLY' && !c.remoteAhead) return this.$t('version.readOnlyMemberState')
+      if (withoutOwner(c) && !c.remoteAhead) {
+        return ownerlessText((k) => this.$t(k), c, c.pendingUpload || this.versionUnsaved)
+      }
       if (this.collabRetryQueued && c.pendingUpload) return this.$t('workbench.collabQueuedOffline')
       // 「同事交了新稿」四处同源（utils/collabWording.js）：后端给得出作者时说清楚是
       // 本人的另一台电脑还是哪位同事、几版；给不出（老服务端）才落回这句老文案。
@@ -4125,6 +4136,7 @@ export default {
       if (this.documentMergeState.running) return 'blue'
       if (this.adoptConflictPending) return 'amber'
       const c = this.collabCloud || {}
+      if (withoutOwner(c) && !c.offline && !c.remoteAhead) return 'amber'
       if (!c.removed && this.collabRetryQueued && (c.offline || c.pendingUpload)) return 'blue' // C50: queued, not a warning
       if (c.removed || c.offline) return 'amber'
       if (c.remoteAhead || c.pendingUpload || this.versionUnsaved) return 'blue'
@@ -8726,13 +8738,13 @@ export default {
         this.aiContextLoading = false
       }
     },
-    handleChatInterfaceAction({ type, msg }) {
+    handleChatInterfaceAction({ type, msg, conversationId }) {
       if (type === 'insert') {
         this.insertAiMessageToDoc(msg)
       } else if (type === 'replace') {
         this.applyAiMessageToSelection(msg)
       } else if (type === 'export') {
-        this.openExportDialog(msg)
+        this.openExportDialog(msg, conversationId)
       } else if (type === 'save-vault') {
         const md = stripLeadingBlankLines((msg && msg.content) || '')
         this.openVaultSave({ markdown: md }, vaultNoteNameFromMarkdown(md))
@@ -9690,7 +9702,7 @@ export default {
     },
 
     // --- AI 导出为 Word ---
-    async openExportDialog(message) {
+    async openExportDialog(message, conversationId) {
       if (!this.projectId) {
         uni.showToast({ title: this.$t('workbench.projectNotReady'), icon: 'none' })
         return
@@ -9699,7 +9711,7 @@ export default {
         uni.showToast({ title: this.$t('workbench.noExportContent'), icon: 'none' })
         return
       }
-      this.exportSourceMessage = message
+      this.exportSourceMessage = { content: message.content, conversationId }
       // 默认文件名：项目名 + 时间
       const baseName = this.project.name || this.$t('workbench.aiReplyBaseName')
       const ts = new Date()
@@ -9827,7 +9839,8 @@ export default {
           projectId,
           parentId,
           fileName: name,
-          markdown: this.exportSourceMessage.content
+          markdown: this.exportSourceMessage.content,
+          conversationId: this.exportSourceMessage.conversationId
         })
 
         this.showExportDialog = false

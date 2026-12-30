@@ -79,7 +79,16 @@ class LocalCoreHttpReadsTest {
         var controller = new com.checkba.controller.DocumentGeneratorController(
                 new com.checkba.service.document.DocumentGeneratorSettings(new com.checkba.service.SystemSettingService(repository)), null);
         org.mockito.Mockito.when(repository.findByKey("document.generator.enabled")).thenReturn(java.util.Optional.empty());
-        assertEquals(controller.getSettings(), json(get(path, null)));
+        // The page keeps this answer, so the label of AI-made files (dev-board#3049) must be right this early too.
+        for (String chosen : new String[]{"intl", "cn"}) {
+            Path state = Files.createDirectories(directory.resolve("site-" + chosen));
+            com.checkba.service.site.SiteStateFile.write(state, new com.checkba.service.site.SiteStateFile.State(chosen, "2027-01-01T00:00:00Z", "test"));
+            site = new SiteProfileService(true, "cn".equals(chosen) ? "https://www.aiworkdeck.com" : "https://www.workdeck.ai", chosen, state.toString(), new SiteProperties());
+            reads = adapter(new LocalCoreHttpReads.AuthFlags(false, true, false));
+            controller.setAigcLabelsForTest(new com.checkba.service.aigc.AigcFileLabels(true, site, null, null));
+            assertEquals("cn".equals(chosen), json(get(path, null)).get("aigcLabel"));
+            assertEquals(controller.getSettings(), json(get(path, null)));
+        }
         for (String value : new String[]{"false", "TRUE", "", "invalid", null}) {
             execute("DELETE FROM system_setting");
             try (var c = database.getConnection(); var s = c.prepareStatement("INSERT INTO system_setting(config_key, \"value\") VALUES (?, ?)")) {

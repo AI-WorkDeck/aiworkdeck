@@ -103,6 +103,26 @@ public class ProjectStoreQuarantine {
         return new Outcome(id, record, moved, kept, failed);
     }
 
+    /**
+     * Whether something an older project of this number left may still lie in this project's own folders: it could not be
+     * moved aside, or there is no telling.
+     */
+    public boolean leftoversRemain(long projectId) {
+        if (!enabled) return true;
+        Path parking = storage.globalRoot().resolve("orphaned");
+        if (!Files.exists(parking)) return false;
+        var name = java.util.regex.Pattern.compile("\\d{8}-\\d{6}-project-" + projectId + "(-\\d+)?\\.json");
+        try (var entries = Files.list(parking)) {
+            for (Path record : entries.filter(p -> name.matcher(p.getFileName().toString()).matches()).toList()) {
+                var notMoved = new com.fasterxml.jackson.databind.ObjectMapper().readTree(record.toFile()).path("notMoved");
+                if (!notMoved.isArray() || !notMoved.isEmpty()) return true;
+            }
+            return false;
+        } catch (IOException | RuntimeException e) {
+            return true;
+        }
+    }
+
     /** Record which local-folder project a project memory repository belongs to (dev-board#2207). */
     public void stampMemoryOwner(long projectId) {
         if (!enabled) return;

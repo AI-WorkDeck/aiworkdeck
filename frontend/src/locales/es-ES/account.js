@@ -220,6 +220,8 @@ export default {
   "docGeneratorHint": "Cuando está activado, los documentos que guarde o exporte muestran [[brand]] y su versión en Propiedades - Aplicación. Este es el campo estándar que también escriben Word y WPS; no contiene información personal (ni autor, ni organización, ni nombre de equipo). Desactivarlo solo quita este campo; «Autor» y «Modificado por» (su nombre en los cambios controlados) no dependen de este ajuste, así que revise las propiedades del documento antes de la entrega si deben quedar vacíos.",
   "docGeneratorCurrent": "Actualmente escrito: {application}",
   "docGeneratorSaveFailed": "No se pudo guardar la configuración, inténtelo de nuevo",
+  "aigcLabelTitle": "Marca en los archivos generados por IA",
+  "aigcLabelHint": "Los archivos de Word, PowerPoint, Excel, PDF y PNG que la IA crea desde cero llevan una propiedad llamada AIGC, que indica que el archivo se generó con IA. En Word, el destinatario puede verla en Archivo → Información → Propiedades → Propiedades avanzadas → Personalizar. Contiene el nombre de la empresa que presta el servicio y un número aleatorio. No contiene el nombre del expediente, el del cliente, su nombre ni sus preguntas, y el destinatario no puede averiguarlos con el número. No se ve en el texto ni al imprimir. La propiedad se conserva cuando usted edita el archivo; si la IA solo edita un archivo que ya tenía, no se añade ninguna. Los archivos generados con su propia clave o con un modelo de este equipo no la llevan.",
   "logoutGroupTitle": "Inicio de sesión",
   "logoutGroupHint": "Este equipo deja de estar vinculado a su cuenta, lo que le permite iniciar sesión con otra. Sus proyectos y archivos locales permanecen donde están.",
   "languageGroupTitle": "Idioma",

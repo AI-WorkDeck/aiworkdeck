@@ -131,7 +131,7 @@ public class FileTools implements AgentToolComponent {
             if (!startDir.startsWith(root)) {
                 return "Error: Access denied. Path escapes project directory.";
             }
-            if (!Files.exists(startDir)) return "Error: Directory not found: " + dirPath;
+            if (!Files.exists(startDir) || isInternalPath(root, startDir)) return "Error: Directory not found: " + dirPath;
         }
 
         final Path searchStart = startDir;
@@ -206,6 +206,15 @@ public class FileTools implements AgentToolComponent {
         }
     }
 
+    /** Internal folders hold the names and old contents of every file, those kept from the AI too. */
+    private static boolean isInternalPath(Path root, Path path) {
+        for (Path part : root.relativize(path)) {
+            String folder = part.toString();
+            if (".awd".equalsIgnoreCase(folder) || ".git".equalsIgnoreCase(folder)) return true;
+        }
+        return false;
+    }
+
     @ToolMeta(displayName = "读取文件", category = "file")
     @Tool("Read a file's text BY PATH (absolute, or relative to the project root). "
             + "Use this only when you have a path and no database id — e.g. an entry list_files reported as "
@@ -221,11 +230,7 @@ public class FileTools implements AgentToolComponent {
             Path path = resolvePath(filePath);
             if (!Files.exists(path) || isTrashedPath(path)) return "Error: File does not exist.";
             if (Files.isDirectory(path)) return "Error: Path is a directory.";
-            // Internal folders hold the names and old contents of every file, those kept from the AI too
-            for (Path part : currentProjectRoot().relativize(path)) {
-                String folder = part.toString();
-                if (".awd".equalsIgnoreCase(folder) || ".git".equalsIgnoreCase(folder)) return "Error: File does not exist.";
-            }
+            if (isInternalPath(currentProjectRoot(), path)) return "Error: File does not exist.";
             if (SensitiveRecoveryKit.isRecoveryFile(path.getFileName().toString())) return SensitiveRecoveryKit.aiReadNotice();
             Long projectId = com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong();
             if (aiBlockedOnDisk(projectId).test(path)) {
@@ -295,7 +300,7 @@ public class FileTools implements AgentToolComponent {
                 }
             }
             
-            if (!Files.exists(dir)) return "Error: Directory not found: " + subPath;
+            if (!Files.exists(dir) || isInternalPath(projectDataDir.normalize(), dir.normalize())) return "Error: Directory not found: " + subPath;
             if (!Files.isDirectory(dir)) return "Error: Path is not a directory: " + subPath;
 
             String displayPath = subPath == null || subPath.isEmpty() || ".".equals(subPath) ?

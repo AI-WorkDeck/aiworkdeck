@@ -23,6 +23,9 @@
       {{ $t('account.docGeneratorCurrent', { application: docGeneratorApplication }) }}
     </text>
   </SettingsSection>
+  <SettingsSection v-if="aigcLabel" :title="$t('account.aigcLabelTitle')">
+    <text class="bind-tip">{{ $t('account.aigcLabelHint') }}</text>
+  </SettingsSection>
 </template>
 
 <script>
@@ -45,6 +48,8 @@ export default {
       docGeneratorEnabled: true,
       docGeneratorApplication: '',
       docGeneratorBusy: false,
+      // AI 生成的文件带 AIGC 标识（只在国内版桌面端，由后端判断）：没有开关，只说明（dev-board#3049）
+      aigcLabel: false,
     }
   },
   mounted() {
@@ -57,6 +62,7 @@ export default {
         if (res && res.code === 0) {
           this.docGeneratorEnabled = res.enabled !== false
           this.docGeneratorApplication = res.application || ''
+          this.aigcLabel = res.aigcLabel === true
         }
       } catch (e) {
         // 读不到就保持默认显示，不打扰用户：这个开关不影响任何正在进行的工作

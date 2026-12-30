@@ -444,6 +444,7 @@ class NewFileCloudSpaceTest {
         var members = mock(com.checkba.service.ProjectMemberService.class);
         when(members.hasReadPermission(any(), any())).thenReturn(true);
         when(members.hasWritePermission(any(), any())).thenReturn(true);
+        when(members.hasCleanupPermission(any(), any())).thenReturn(true);
         var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(
                 new com.checkba.controller.ProjectFileController(service, members,
                         mock(com.checkba.service.ProjectFileAccessService.class), null, null, null))
@@ -485,6 +486,23 @@ class NewFileCloudSpaceTest {
         assertEquals(0, rows().stream().filter(f -> !Boolean.TRUE.equals(f.getIsDeleted())).count(), "登记要撤掉");
         assertTheirsIntact(trashed, folder, "关系图.svg");
         assertEquals(1, onDisk().size(), "自己的占位文件不留");
+    }
+
+    @Test
+    @DisplayName("诉讼出图：AI 画的 PNG 带 AIGC 标识，占的空间按实际写的字节算（dev-board#3049）")
+    void aDiagramIsMarkedAsMadeByAi() throws Exception {
+        space(CloudStorageQuotaService.PRO_BYTES);
+        Path src = Files.write(Files.createDirectories(dir.resolve("work")).resolve("关系图.png"),
+                com.checkba.service.aigc.AigcTestLabels.sample("png"));
+        StorageProperties props = new StorageProperties();
+        props.getLocal().setRootPath(dir.toString());
+        ProjectStorageResolver resolver = new ProjectStorageResolver(props, null);
+        LitigationVisualTools diagrams = new LitigationVisualTools(null, null, service, files, resolver, null);
+        diagrams.setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.mainland(dir.resolve("home"), true));
+        var made = diagrams.registerArtifact(project, folder, src, "litviz");
+        byte[] saved = Files.readAllBytes(resolver.resolve(made.getFilePath()));
+        com.checkba.service.aigc.AigcTestLabels.entryOf(saved, "png", dir.resolve("home"), "litigation-visual");
+        assertEquals(saved.length, made.getFileSize());
     }
 
     @ParameterizedTest

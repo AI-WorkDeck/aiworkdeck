@@ -66,6 +66,7 @@ export default {
     "PROJECT_MEMBER_ADDED": "Ahli projek ditambah",
     "PROJECT_MEMBER_REMOVED": "Ahli projek dibuang",
     "PROJECT_MEMBER_ROLE_CHANGED": "Peranan ahli projek diubah",
+    "PROJECT_OWNER_CHANGED": "Penanggungjawab projek diubah",
     "CLIENT_INVITE_ISSUED": "Kod akses klien dikeluarkan",
     "CLIENT_PORTAL_LOGIN": "Log masuk portal klien",
     "CLIENT_PORTAL_CHAT_JOINED": "Anak guam menyertai sembang projek dalam portal",

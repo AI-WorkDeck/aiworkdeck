@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "أضاف {who} {name} إلى ملف القضية",
   "eventMemberRemoved": "أزال {who} {name} من ملف القضية",
   "eventMemberRoleChanged": "غيّر {who} دور {name} إلى {role}",
+  "eventOwnerTaken": "تولّى {who} مسؤولية المشروع",
+  "eventOwnerAssigned": "عيّن {who} {name} مسؤولًا",
   "mergeTabName": "مراجعة الدمج: {name}",
   "mergeHeadline": "مراجعة الدمج · {name} · عدّل {main} في {mainCount} موضع · وعدّل {other} في {otherCount} موضع · و{conflicts} فقرة عُدّلت من الطرفين",
   "mergeHeadlineReadonly": "مسودة مدمجة (للقراءة فقط) · {name}",

@@ -44,6 +44,9 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class LawFirmCloudClientService implements LawFirmCloudFeature {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
+
     public static final Set<String> ACTIONS = Set.of(
             "clients.list", "clients.get", "clients.save", "clients.saveRelation", "clients.deleteRelation",
             "clients.searchParties", "clients.import", "clients.conflictSearch", "clients.withdraw", "clients.purge");
@@ -742,7 +745,7 @@ public class LawFirmCloudClientService implements LawFirmCloudFeature {
                 try {
                     return authority.requireMember(me.userId(), id).name();
                 } catch (RuntimeException unresolved) {
-                    return null;
+                    return com.checkba.service.account.AccountNames.shown(accountNames, id, null);
                 }
             });
         }

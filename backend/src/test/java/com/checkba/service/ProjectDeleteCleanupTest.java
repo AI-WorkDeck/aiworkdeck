@@ -58,6 +58,7 @@ import java.util.concurrent.TimeoutException;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -107,9 +108,14 @@ class ProjectDeleteCleanupTest {
     @Autowired StorageServiceFactory storages;
     @Autowired ProjectRepoService repos;
     @Autowired EditLedgerFiles editLedger;
+    @Autowired com.checkba.service.aigc.AigcLabelLedger labels;
     @Autowired ProjectRagService rag;
     @Autowired MobileDirectoryPurgeMarkers purgeMarkers;
     @Autowired @Qualifier("memoryEmbeddingStore") EmbeddingStore<TextSegment> vectors;
+    @Autowired com.checkba.service.ocr.OcrExportService ocrExport;
+    @Autowired com.checkba.repository.MobileCaptureOrganizationRepository captures;
+    @Autowired com.checkba.service.mobile.MobileCaptureOrganizationService captureNames;
+    @Autowired com.checkba.repository.UserRepository users;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactions;
     @PersistenceContext EntityManager entityManager;
@@ -137,6 +143,164 @@ class ProjectDeleteCleanupTest {
         projectService.deleteProject(gone);
 
         for (Path file : ofTheTalk) assertTrue(Files.exists(file), file + " 被误删");
+    }
+
+    /** AI 生成的文件的编号对回哪段对话（dev-board#3049），也随案卷删；别处还在用的那段对话留着。 */
+    @Test void labelRecordsOfItsConversationsGoWithTheCase() throws Exception {
+        long gone = project(), kept = project();
+        String goneTalk = talk(gone), keptTalk = talk(kept), shared = talk(gone);
+        message(kept, shared);
+        String a = UUID.randomUUID().toString(), b = UUID.randomUUID().toString(), c = UUID.randomUUID().toString();
+        labels.add(a, 9000L, goneTalk, "write-docx");
+        labels.add(b, 9000L, keptTalk, "write-docx");
+        labels.add(c, 9000L, shared, "write-docx");
+
+        projectService.deleteProject(gone);
+
+        assertNull(labels.find(a));
+        assertEquals(keptTalk, labels.find(b).conversationId());
+        assertEquals(shared, labels.find(c).conversationId());
+    }
+
+    /** 识别过的扫描件文字按文件内容存一份，两个案卷有同一份扫描件时共用（dev-board#3063）。 */
+    @Test void recognizedTextGoesWithTheLastCaseThatUsesIt() {
+        long gone = project(), kept = project();
+        byte[] own = scan(), shared = scan();
+        recognized().put(gone, own, "v", "synthetic");
+        recognized().put(gone, shared, "v", "synthetic");
+        recognized().get(kept, shared, "v");
+
+        projectService.deleteProject(gone);
+        assertFalse(recognizedTextIsKept(own));
+        assertTrue(recognizedTextIsKept(shared), "另一个案卷还在用");
+
+        projectService.deleteProject(kept);
+        assertFalse(recognizedTextIsKept(shared));
+    }
+
+    @Test void recognizedTextThatCouldNotBeDeletedIsDeletedLater() throws Exception {
+        long id = project();
+        byte[] scan = scan();
+        recognized().put(id, scan, "v", "synthetic");
+        Path entry = recognizedFile(scan);
+        Files.delete(entry);
+        Files.createDirectories(entry.resolve("in-the-way"));
+
+        projectService.deleteProject(id);
+        overdue(id);
+        cleanups.sweep();
+        assertEquals(1, registered(id), "没删成却忘了");
+
+        Files.delete(entry.resolve("in-the-way"));
+        Files.delete(entry);
+        Files.writeString(entry, "synthetic");
+        overdue(id);
+        cleanups.sweep();
+        assertFalse(Files.exists(entry));
+        assertEquals(0, registered(id));
+    }
+
+    /** 识别要好几分钟：案卷删掉以后才写进来的，由每分钟的清扫和每天那一遍删。 */
+    @Test void recognizedTextThatArrivesLateIsSweptAway() {
+        long soon = project(), muchLater = project(), kept = project();
+        byte[] first = scan(), second = scan(), live = scan();
+        projectService.deleteProject(soon);
+        recognized().put(soon, first, "v", "synthetic");
+        cleanups.sweep();
+        assertFalse(recognizedTextIsKept(first));
+
+        projectService.deleteProject(muchLater);
+        overdue(muchLater);
+        cleanups.sweep();
+        assertEquals(0, registered(muchLater));
+        recognized().put(muchLater, second, "v", "synthetic");
+        recognized().put(kept, live, "v", "synthetic");
+        cleanups.sweepRecognizedText();
+        assertFalse(recognizedTextIsKept(second));
+        assertTrue(recognizedTextIsKept(live));
+    }
+
+    /** 手机把资料直接传进云端案卷时，取的名字、标签记在 deviceId 为 cloud 的行里（dev-board#3063）。 */
+    @Test void namesGivenToCapturesGoWithTheCloudCase() {
+        long gone = project(), kept = project();
+        capture("cloud", gone);
+        capture("cloud", kept);
+        capture("dev-a", gone); // 某台电脑上恰好同号的案卷
+
+        projectService.deleteProject(gone);
+
+        assertEquals(List.of("cloud " + kept, "dev-a " + gone), jdbc.queryForList(
+                "select device_id || ' ' || project_key from mobile_capture_organization where project_key in (?, ?) order by device_id",
+                String.class, String.valueOf(gone), String.valueOf(kept)));
+    }
+
+    /** 名字是边传边取的：案卷正在删时进来的，等删完再说「项目不存在」，不留下一行名字。 */
+    @Test void aCaptureNamedWhileItsCloudCaseIsBeingDeletedLeavesNothing() throws Exception {
+        var owner = new com.checkba.model.entity.User();
+        owner.setUsername("capture-" + UUID.randomUUID()); owner.setDisplayName("synthetic"); owner.setPassword("synthetic");
+        owner.setRole("USER"); owner.setSubscriptionType("FREE"); owner.setCreatedAt(LocalDateTime.now()); owner.setUpdatedAt(LocalDateTime.now());
+        owner = users.saveAndFlush(owner);
+        long user = owner.getId();
+        Project mine = projects.findById(project()).orElseThrow();
+        mine.setUserId(user);
+        long gone = projects.saveAndFlush(mine).getId();
+        var photo = new org.springframework.mock.web.MockMultipartFile("file", "source.jpg", "image/jpeg", scan());
+        // 这个账户没买云空间、也不真的叫模型：两样都换掉，只看案卷这一道
+        Object space = ReflectionTestUtils.getField(captureNames, "quota"), engine = ReflectionTestUtils.getField(captureNames, "engine");
+        ReflectionTestUtils.setField(captureNames, "quota", org.mockito.Mockito.mock(com.checkba.service.mobile.CloudStorageQuotaService.class));
+        ReflectionTestUtils.setField(captureNames, "engine", org.mockito.Mockito.mock(com.checkba.service.mobile.MobileCaptureOrganizationEngine.class,
+                call -> new com.checkba.service.mobile.MobileCaptureOrganizationEngine.Result("ready", "synthetic.jpg", List.of(), java.util.Map.of())));
+        CountDownLatch deleting = new CountDownLatch(1), release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> deletion = pool.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                projectService.deleteProject(gone);
+                entityManager.flush();
+                deleting.countDown();
+                try {
+                    assertTrue(release.await(8, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+            }));
+            assertTrue(deleting.await(20, TimeUnit.SECONDS));
+            Future<?> naming = pool.submit(() -> captureNames.prepare(user, "cloud", String.valueOf(gone),
+                    UUID.randomUUID().toString(), "source.jpg", "image", null, photo, true));
+            assertThrows(TimeoutException.class, () -> naming.get(700, TimeUnit.MILLISECONDS), "没有等案卷删完");
+            release.countDown();
+            deletion.get(20, TimeUnit.SECONDS);
+            var refused = assertThrows(java.util.concurrent.ExecutionException.class, () -> naming.get(20, TimeUnit.SECONDS));
+            assertEquals(LangText.of("项目不存在或无权限", "Project not found or access denied"), refused.getCause().getMessage());
+        } finally {
+            release.countDown();
+            ReflectionTestUtils.setField(captureNames, "quota", space);
+            ReflectionTestUtils.setField(captureNames, "engine", engine);
+            pool.shutdownNow();
+        }
+        assertEquals(0, jdbc.queryForObject("select count(*) from mobile_capture_organization where project_key = ?",
+                Integer.class, String.valueOf(gone)));
+    }
+
+    private void capture(String device, long project) {
+        var row = new com.checkba.model.entity.MobileCaptureOrganization();
+        row.setUserId(9000L); row.setClientMediaId(UUID.randomUUID().toString()); row.setDeviceId(device); row.setProjectKey(String.valueOf(project));
+        row.setOriginalName("source.m4a"); row.setFileName("synthetic.m4a"); row.setMediaType("audio"); row.setFileSize(3);
+        row.setState("ready"); row.setRuleVersion("test"); row.setStartedAt(LocalDateTime.now());
+        captures.save(row);
+    }
+
+    private com.checkba.service.ocr.OcrResultCache recognized() {
+        Object target = org.springframework.test.util.AopTestUtils.getTargetObject(ocrExport);
+        return (com.checkba.service.ocr.OcrResultCache) ReflectionTestUtils.getField(target, "cache");
+    }
+
+    private static byte[] scan() { return UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8); }
+
+    /** 直接看磁盘：读一次缓存会把读的案卷也记上。 */
+    private boolean recognizedTextIsKept(byte[] scan) { return Files.exists(recognizedFile(scan)); }
+
+    private Path recognizedFile(byte[] scan) {
+        return ReflectionTestUtils.invokeMethod(recognized(), "file", scan, "v");
     }
 
     /** 数据保护评估插件的材料；没删成的下一次清扫接着删，删除时还在跑的评估写回来的也删。 */

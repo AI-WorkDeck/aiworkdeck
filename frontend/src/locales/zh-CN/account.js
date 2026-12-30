@@ -251,6 +251,8 @@ export default {
   docGeneratorHint: '开启后，保存或导出的文档在“属性 - 应用程序”里显示 [[brand]] 与版本号。这是 Word 与 WPS 都会写的标准字段，不含任何个人信息（不写作者、单位、机器名）。关掉只会去掉这一项；“作者”和“最后修改者”（即修订署名）不受这个开关影响，交付前如需清空，请在文档属性里检查。',
   docGeneratorCurrent: '当前写入：{application}',
   docGeneratorSaveFailed: '设置保存失败，请稍后重试',
+  aigcLabelTitle: 'AI 生成文件的标识',
+  aigcLabelHint: 'AI 从头写出的 Word、PPT、Excel、PDF 和 PNG 图片，文件属性里有一条名为 AIGC 的记录，表示文件由 AI 生成。对方在 Word 里点“文件 → 信息 → 属性 → 高级属性 → 自定义”就能看到，内容是服务公司的名称和一串随机编号。里面没有案卷名、客户名、您的姓名，也没有您的提问，对方也不能凭编号查到这些。正文和打印件上看不到它。文件经您修改后，这条记录仍会保留；AI 只是修改您已有的文件时，不会新加。用您自己的密钥或本机模型生成的文件没有这条记录。',
   logoutGroupTitle: '登录',
   logoutGroupHint: '退出后这台电脑不再关联账户，可换一个账户登录。本机的项目与文件保留在原处。',
   languageGroupTitle: '语言 / Language',

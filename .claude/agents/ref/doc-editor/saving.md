@@ -77,6 +77,10 @@ FileTree 移入回收站（单个/批量）前按 `allFiles` 的 parentId 链算
 - 覆盖边界：lowa-e2e 跑的是 dist 的 editor-main.js，**打标那一步经不过来**——纯函数由 `tests/lowa-unit/docxAppProps.test.mjs` 守，宿主接线由 `tests/project-home/libre-save-generator-stamp.test.mjs` 守（删掉 saveDocument 里那一行即转红），真产物+真引擎回读由 lowa-e2e 组 32 第 5 项守。
 - 后端 POI 落盘路径同口径：`DocumentGeneratorStamp.apply(doc, documentGeneratorSettings)` 一行，已接 SensitiveService / MeetingRecordingService / LitigationTimelineTools / DdExportService(xlsx) / DocumentEditTools(xlsx)。**docx4j 的两条路径（`doc_start_stream` 建空白 docx、DdExportService 的 markdown→docx）没接**——docx4j 不走 POI 的属性 API，且前者随即由编辑器接管保存、自然会被宿主打上。
 
+### AIGC 隐藏标识（dev-board#3049）
+
+国内版 AI 新建的文件带自定义属性 `AIGC`，编辑器保存（`export_document`）会原样带着，不用宿主补，`npm run test:lowa-aigc-record` 守着（Word / Excel / PPT 各编辑、保存、重开、再保存）。**PDF 导出不带**，所以 `exportPdf` 在桌面端把字节交给 `labelExportedPdf` 补一次，失败就用原字节。规则见 `ref/ai-doc-bridge/streaming-and-new-files.md`。
+
 ### 检查点恢复的文件保存屏障（dev-board#1088）
 
 `utils/checkpointSaveBarrier.js` 按 projectId/fileId 登记从导出开始到实际 upload promise 结束的保存 lease。prepare 同步建立屏障并等待这些 lease（不依赖 Vue refs）；reload/abort 只能释放同一 restoreId。恢复期间新登记实例使本次恢复失败；文件 generation 同时拦截恢复结束后才登记的旧预取/旧模型，成功加载当前 generation 的后端字节才解除实例失效状态。

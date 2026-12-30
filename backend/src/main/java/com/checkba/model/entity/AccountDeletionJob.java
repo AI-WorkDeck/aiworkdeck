@@ -8,7 +8,7 @@ import lombok.Setter;
 import java.time.Instant;
 
 /**
- * Registration only. No cascade to accounts or projects, and no automatic executor.
+ * No cascade to accounts or projects. {@code AccountDeletionExecutor} works through it when switched on.
  * One row per closed local account and instance; there is no per-record child table (12-29 decision 7).
  * One website event can close several local accounts. userId is required because a unique constraint never matches NULLs.
  */
@@ -26,6 +26,8 @@ public class AccountDeletionJob {
     @Column(length = 128) private String externalAccountId;
     @Column(nullable = false) private Instant requestedAt;
     private Instant closedAt;
+    /** When every project this person owned had been decided on; null means the next round still has to do it. */
+    private Instant ownershipDecidedAt;
     @Column(nullable = false, length = 32) private String policyVersion;
     @Column(nullable = false, length = 32) private String status = "REGISTERED";
     /** Finished phases, exact target locators and items to retry. Never content, credentials or exception text. */
