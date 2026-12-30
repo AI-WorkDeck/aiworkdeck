@@ -177,12 +177,12 @@ public class OcrResultCache {
         }
     }
 
-    /** Drops every result kept for a file with this SHA-256. */
-    public void forget(String sha256) {
+    /** Drops the results for a file with this SHA-256 that no case is written down for; the others go with {@link #release}. */
+    public synchronized void forget(String sha256) {
         try {
             if (!Files.isDirectory(dir)) return;
             try (var files = Files.newDirectoryStream(dir, sha256 + "-*.json.gz")) {
-                for (Path file : files) Files.deleteIfExists(file);
+                for (Path file : files) if (marks(file).isEmpty()) Files.deleteIfExists(file);
             }
         } catch (java.io.IOException e) {
             throw new java.io.UncheckedIOException(e);

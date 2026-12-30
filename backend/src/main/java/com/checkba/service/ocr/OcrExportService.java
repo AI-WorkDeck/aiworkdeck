@@ -144,7 +144,7 @@ public class OcrExportService {
 
     // =================================================================== cloud
 
-    /** Drops the text recognised from a file with this SHA-256. */
+    /** Drops the text recognised from a file with this SHA-256, unless a case is known to use it. */
     public void forget(String sha256) { cache.forget(sha256); }
 
     /**

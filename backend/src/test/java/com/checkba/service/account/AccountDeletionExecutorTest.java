@@ -1006,6 +1006,27 @@ public class AccountDeletionExecutorTest {
         assertNotNull(recognised.get(own + 1_000_000, other, "cloud"));
     }
 
+    @Test
+    void recognisedTextStaysWhileAnotherProjectUsesItAndOldResultsWithoutAProjectGo() throws IOException {
+        Person p = person();
+        Long own = project(p.id, "CASE"), theirs = own + 1_000_000;
+        byte[] scan = Files.readAllBytes(write(file(own, "scan.pdf"), "shared scan " + own));
+        Path cache = root.toAbsolutePath().resolve(".ocr-cache");
+        var recognised = new com.checkba.service.ocr.OcrResultCache(cache, 300);
+        recognised.put(own, scan, "both", "synthetic text");
+        recognised.put(theirs, scan, "both", "synthetic text");
+        // as an earlier version left it: nothing says who used it
+        recognised.put(own, scan, "old", "synthetic text");
+        try (var marks = Files.list(cache.resolve("used-by/" + own))) {
+            for (Path mark : marks.filter(m -> m.toString().contains("-old")).toList()) Files.delete(mark);
+        }
+        deletion.deleteAccount(p.id, List.of(own));
+        later();
+        assertFalse(Files.exists(cache.resolve("used-by/" + own)));
+        assertNotNull(recognised.get(theirs, scan, "both"));
+        assertNull(recognised.get(theirs, scan, "old"));
+    }
+
     private UserFeedback feedback(Person who, String status, Map<String, Object> more) throws IOException {
         Map<String, Object> values = new HashMap<>();
         for (String text : List.of("clientRef", "voiceTranscript", "page", "platform", "contextJson", "triageJson", "lastError", "resolvedBy", "reporterResponse", "text"))
