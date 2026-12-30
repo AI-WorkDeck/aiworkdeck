@@ -266,14 +266,15 @@ class VaultSyncServiceTest {
     }
 
     /**
-     * dev-board#3009: feedback sends the end of the backend log as it is, so no vault failure may write a note's name
+     * dev-board#3009: feedback carries the end of the backend log, so no vault failure may write a note's name
      * or folder there. Every failure below carries one in its message, as the file system's own errors do.
      */
     @Test
     void feedbackCarriesNoNotePathsFromVaultFailures() throws Exception {
         String mark = com.checkba.util.CapturedLogs.MARK;
         String note = mark + "/" + com.checkba.util.CapturedLogs.ENGLISH + " v Acme.md";
-        try (var logs = new com.checkba.util.CapturedLogs("com.checkba.service.vault")) {
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba.service.vault");
+             var feedback = new com.checkba.service.feedback.RecordedFeedbackLog()) {
             vault.create(note, "x", false);
 
             sync.setApiForTest(mock(VaultSyncApi.class, i -> {
@@ -301,8 +302,7 @@ class VaultSyncServiceTest {
 
             logs.assertClean("vault sync failed", "vault sync failed again", "team lookup failed", "rebuild failed", "cannot be read",
                     "java.nio.file.NoSuchFileException");
-            Path log = Files.writeString(tmp.resolve("backend.log"), logs.text());
-            String sent = new com.checkba.service.feedback.FeedbackContextCollector("test", log.toString()).backendLogTail();
+            String sent = feedback.text();
             assertTrue(sent.contains("vault sync failed"), sent);
             assertFalse(sent.contains(mark) || sent.contains(com.checkba.util.CapturedLogs.ENGLISH) || sent.contains(".md"), sent);
         }

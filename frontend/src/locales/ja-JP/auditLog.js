@@ -62,6 +62,7 @@ export default {
     "DEVICE_TOKEN_REVOKED": "デバイストークンの失効",
     "PROJECT_SHARED": "プロジェクトをケースライブラリに追加",
     "PROJECT_CHECKOUT": "案件ファイルを初めてデバイスにダウンロード",
+    "PROJECT_DELETED": "プロジェクトを削除",
     "PROJECT_MEMBER_ADDED": "プロジェクトメンバーの追加",
     "PROJECT_MEMBER_REMOVED": "プロジェクトメンバーの削除",
     "PROJECT_MEMBER_ROLE_CHANGED": "プロジェクトメンバーの役割変更",

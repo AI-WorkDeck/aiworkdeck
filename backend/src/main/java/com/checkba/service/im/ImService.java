@@ -143,7 +143,7 @@ public class ImService {
                 throw portalDenied(userId, invited, switch (reason) {
                     case ACCESS_REVOKED -> DENIED_ACCESS_REVOKED;
                     case SHARED_CODE -> DENIED_GENERIC_CODE;
-                    case CODE_INACTIVE -> DENIED_CODE_INACTIVE;
+                    case CODE_INACTIVE, CASE_DELETED -> DENIED_CODE_INACTIVE;
                 });
             }
             portalProjectId = portalCode.getProjectId();

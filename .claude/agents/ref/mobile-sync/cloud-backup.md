@@ -98,7 +98,7 @@
   当前账户/本设备云项目目录→完整状态→分块下载到临时文件→`importObject` 整体验 hash/长度并原子发布；
   失败不覆盖现有对象、不更改工作区。没有保存/status自动下载；同名列表入口 GET
   `/backup/version-objects?deviceId=&projectKey=` 返回本范围完整对象 SHA/size，不能列其他账号。
-- **删除项目离开账户目录（dev-board#2189）**：桌面与服务端的空清单守卫都不推/不收空目录，所以删掉最后一个项目时目录行永远留着，「账户中的项目」仍显示「可获取」。本机删除（`ProjectService` local-mode）写持久标记 `<data>/.mobile-directory-purge/<projectId>`（`MobileDirectoryPurgeMarkers`）；`pushDirectory` 每次推送前（含目录「刷新」）对每个标记发 `DELETE /api/mobile/projects?deviceId=&projectKey=`，200 + code 0 才清标记，本地仍存在的 id 不发也不清（删除尚未提交）。服务端 `MobileRelayStoreService.removeDirectoryEntry` 删该设备该 key 的目录行与文件快照，并把该 key 的文件备份标待删（不看备份同意状态），日志带 `[audit]`；空清单守卫不变。旧云端回 404 时标记保留重试。护栏 `MobileRelayStoreServiceTest.deletedDesktopProjectLeavesTheDirectoryWithItsSnapshotAndBackupsWhateverTheConsent`、`MobileRelayClientHttpTest.deletedLastProjectLeavesTheCloudDirectoryAndAFailedRemovalIsRetried`、`ProjectDeleteCascadeTest.deleteProject_marksTheProjectForRemovalFromTheCloudDirectory`、`MobileTransferLoopbackIntegrationTest`（真实控制器端到端）。
+- **删除项目离开账户目录（dev-board#2189）**：桌面与服务端的空清单守卫都不推/不收空目录，所以删掉最后一个项目时目录行永远留着，「账户中的项目」仍显示「可获取」。本机删除（`ProjectService` local-mode）写持久标记 `<data>/.mobile-directory-purge/<projectId>`（`MobileDirectoryPurgeMarkers`）；`pushDirectory` 每次推送前（含目录「刷新」）对每个标记发 `DELETE /api/mobile/projects?deviceId=&projectKey=`，200 + code 0 才清标记，本地仍存在的 id 不发也不清（删除尚未提交）。服务端 `MobileRelayStoreService.removeDirectoryEntry` 删该设备该 key 的目录行与文件快照，删该 key 的助理摘要和日历快照里的事项，并把该 key 的文件备份标待删（不看备份同意状态），日志带 `[audit]`；空清单守卫不变。**清除、读列表、推列表必须在 `directoryTurn` 同一把锁里**（`pushDirectory` 与手机日程、个人助理的 `pushWorkspaceDirectory` 共用，dev-board#3020）：删除前读的列表若在清除之后才推，案卷会回到云端，而标记已经没了。`replaceDirectory` 里少掉的案卷**不**清备份：可能只是超过 1000 条被截断、名字为空，或别的实例共用同一身份，服务端分不清。本机案卷删空后不再推目录，个人助理的摘要以云端目录还有没有这个案卷为准来撤。旧云端回 404 时标记保留重试。护栏 `MobileRelayStoreServiceTest.deletedDesktopProjectLeavesTheDirectoryWithItsSnapshotAndBackupsWhateverTheConsent`、`MobileRelayClientHttpTest.deletedLastProjectLeavesTheCloudDirectoryAndAFailedRemovalIsRetried`、`ProjectDeleteCascadeTest.deleteProject_marksTheProjectForRemovalFromTheCloudDirectory`、`MobileTransferLoopbackIntegrationTest`（真实控制器端到端）、`MobileWorkspaceSyncHttpTest.aProjectDeletedDuring*`（推送途中删案卷）。
 - **没有云空间**：没有有效订阅（额度 0）时服务端抛 `CloudNoSpaceException`（`code:1, reason:"NO_CLOUD_SPACE"`，文案仍是 `storageLimit`），与下面的「已满」分开。
 - **云空间已满（dev-board#2240）**：套餐配额满时服务端抛 `CloudQuotaFullException`（`code:1, reason:"QUOTA_FULL", usedBytes, quotaBytes`），
   与「套餐未生效 / 按量安全上限」的 `storageLimit`、账务暂停的 `writesPaused` 分开；`ProjectObjectController` 仍回 409 `STORAGE_LIMIT`。
@@ -106,6 +106,16 @@
   或用户打开备份设置（`GET /api/mobile-receive/backup-consent?retry=true`，**60 秒轮询不许带**）时立即再试；刚清除过云端历史则 90 秒后再问，
   因为云端删字节最多晚一分钟。
 - **按项目清除云端历史（dev-board#2028）**：`DELETE /backup/version-objects?deviceId=&projectKey=` → `MobileVersionObjectService.purgeProject`，只动会话本人账号该设备该项目的行，标 pendingDeletion 后由 `cleanDeleted`（60 s）先删字节再删回执；刻意不查备份同意与目录行（关备份后、项目目录镜像已删后仍要能删），日志带 `[audit]`。桌面端：`LocalVersionObjectStore.deleteProject` 先写 `version-objects/.cloud-purge/<projectId>` 标记，`syncVersionObjectBackups` 在上传前逐个 DELETE，200 才清标记；失败保留重试、不阻塞其他上传（误删重新启用项目的新对象会被下一轮补传）。护栏 `MobileVersionObjectServiceTest.purgeProjectDeletesOnlyThatProjectsObjectsAndTheirBytes`、`MobileRelayClientHttpTest.deletedHistoryIsPurgedFromTheCloudAndAFailedPurgeIsRetriedWithoutBlockingUploads`。
+
+- **分块直连下载（dev-board#2939，默认关）**：`GET .../parts/{index}/direct` 与下载口同一套归属、同意与账务核对，回
+  `{direct:true,url,expiresAt,size,sha256}`（V4 签名、自定义域名、90 秒、`no-store`）或 `{direct:false}`（没开、太小、存量本地行、按量计费账户）。
+  按量账户必须经服务器，字节数才计得准费。地址就是凭证：不进日志、报错、前端；`SignedDownload.toString` 不带它。
+  桌面端 `restoreVersionObject` 逐块现取现下，经 `DirectDownloader`：独立 HttpClient、不带会话头、不跟随跳转、域名精确等于品牌清单
+  （`hosts.fileDownloads`，默认品牌为空，不发任何新请求）。每块先落自己的临时文件，长度和 `sha256` 都对才接进总文件，否则走原来的下载口。
+  确认可以直连后才建临时文件，建不了也走原来的下载口。404 按站点记住到重启；同一站点连续失败 3 次停 30 分钟。**新增直连入口一律复用 `DirectDownloader`，签发一律走 `signDownload`**；
+  `/inbox/{id}/content` 不许 302 的红线不变。护栏 `DirectDownloaderTest`、`MobileRelayClientHttpTest.versionObjectDirect*`、`MobileRelayOssBlobStoreTest`、
+  `MobileVersionObjectServiceTest`、`MobileRelayStorageConfigTest`；OSS SDK 3.17.1 的预签名设了 V4 也照签 V1，所以 `MobileRelayDirectSigner` 自己算；没有在真实桶上验证过，打开前的步骤见 `deploy/cloud/README.md`。
+  已知未改：影子计量在签发时就记一次，直连失败改经服务器会再记一次（只影响 `storage.postpaid.shadow` 的统计，不影响计费），打开前要处理。
 
 ### #1703 云按量能力与清理后的备份暂停
 

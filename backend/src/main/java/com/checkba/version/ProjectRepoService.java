@@ -344,6 +344,8 @@ public class ProjectRepoService {
             EXCLUDE_RULE_NESTED_METADATA,
             // Half-written comparison and archive files of ProjectFileService, left behind by a crash (dev-board#2792).
             "/.awd/*.tmp",
+            // Editable PPTX export staging files written next to the target before atomic move (dev-board#2706).
+            ".pptx-export-*",
             ".mobile-moves/", // Recoverable mobile-move originals are not version content.
             // The desktop shell's link to the installed backend (D21, desktop/main/services/backend-link.js).
             // Java on Windows walks a junction as a plain directory, so a project rooted at or above the
