@@ -687,4 +687,58 @@ class MobileAssistantLawUnverifiedTest {
         String enOut = String.valueOf(svcNc.chat(user, ask("Can damages be reduced?")).get("answer"));
         assertTrue(enOut.toLowerCase().contains("unverified"), "手机端句尾 Verified. 必标: " + enOut);
     }
+
+    @Test
+    @DisplayName("手机助理：三轮复核必改不误标（合同审阅 4 句）")
+    void mobileAssistantReviewRound3ContractSentencesNotFalsePositive() {
+        String noCredBody = "{\"error\":\"no_credits\",\"message\":\"balance exhausted\"}";
+        PlatformGatewayTransport t = mock(PlatformGatewayTransport.class);
+        when(t.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(new PlatformGatewayTransport.Reply(402, noCredBody));
+        var svc = serviceWithGateway(t, true);
+
+        for (String ans : List.of(
+                "这份合同里，第八条约定争议由甲方所在地法院管辖。",
+                "合同的付款安排在第三条，第八条写的是适用中国法。",
+                "本协议第三条和第五条适用于双方关联公司。",
+                "第三条保密期限写了三年，第五条违约责任没有写金额。")) {
+            when(model.generate(anyList(), anyList())).thenReturn(
+                    Response.from(AiMessage.from(List.of(lawCall("r3c-" + Math.abs(ans.hashCode()), "585")))),
+                    Response.from(AiMessage.from(ans)));
+            assertEquals(ans, svc.chat(user, ask("帮我审一下合同")).get("answer"),
+                    "手机端合同审阅句不应误标: " + ans);
+        }
+    }
+
+    @Test
+    @DisplayName("手机助理：三轮复核必改不误标（查无后如实说明 3 句）")
+    void mobileAssistantReviewRound3HonestNotFoundNotFalsePositive() throws Exception {
+        String notFoundRaw9999;
+        try (var in = getClass().getResourceAsStream("/pkulaw/2026-11/get_article_notfound.raw")) {
+            assertNotNull(in);
+            notFoundRaw9999 = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String notFoundRaw585 = notFoundRaw9999.replace("第9999条", "第585条");
+        String body9999 = cn.hutool.json.JSONUtil.toJsonStr(Map.of("data", Map.of("raw", notFoundRaw9999)));
+        String body585 = cn.hutool.json.JSONUtil.toJsonStr(Map.of("data", Map.of("raw", notFoundRaw585)));
+
+        PlatformGatewayTransport t = mock(PlatformGatewayTransport.class);
+        when(t.send(anyString(), anyString(), any(), any(), any(), anyInt()))
+                .thenReturn(
+                        new PlatformGatewayTransport.Reply(200, body9999),
+                        new PlatformGatewayTransport.Reply(200, body585),
+                        new PlatformGatewayTransport.Reply(200, body585));
+        var svc = serviceWithGateway(t, true);
+
+        for (String[] pair : List.of(
+                new String[]{"9999", "民法典第9999条查无此条，请核对条号。"},
+                new String[]{"585", "《民法典》第585条查无结果。"},
+                new String[]{"585", "《民法典》第585条在法宝中未查到相关内容。"})) {
+            when(model.generate(anyList(), anyList())).thenReturn(
+                    Response.from(AiMessage.from(List.of(lawCall("r3nf-" + Math.abs(pair[1].hashCode()), pair[0])))),
+                    Response.from(AiMessage.from(pair[1])));
+            assertEquals(pair[1], svc.chat(user, ask("查民法典第" + pair[0] + "条")).get("answer"),
+                    "手机端查无如实说明不应误标: " + pair[1]);
+        }
+    }
 }
