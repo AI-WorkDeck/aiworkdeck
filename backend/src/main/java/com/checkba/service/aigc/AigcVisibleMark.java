@@ -86,7 +86,7 @@ public final class AigcVisibleMark {
     }
 
     private static void attributes(Element e, Element body, String... pairs) {
-        for (int i = 0; i < pairs.length; i += 2) e.setAttributeNS(body.getNamespaceURI(), prefixed(body, pairs[i]), pairs[i + 1]);
+        for (int i = 0; i + 1 < pairs.length; i += 2) e.setAttributeNS(body.getNamespaceURI(), prefixed(body, pairs[i]), pairs[i + 1]);
     }
 
     private static String prefixed(Element body, String name) {
