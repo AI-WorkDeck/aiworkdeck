@@ -44,6 +44,8 @@ class ProjectReadOnlyEndpointsTest {
             Map.entry("MeetingRecordingController.minutesPrompt", READS),
             Map.entry("PluginDocController.get", READS),
             Map.entry("ProjectFileController.updateAiAccess", SERVICE),
+            // puts the label of the stored file into the PDF sent with the request and returns it; saves no file and no row
+            Map.entry("ProjectFileController.labelExportedPdf", READS),
             Map.entry("ProjectFileController.delete", CLEANING),
             Map.entry("ProjectFileController.batchDelete", CLEANING),
             Map.entry("ProjectFileController.permDelete", CLEANING),
