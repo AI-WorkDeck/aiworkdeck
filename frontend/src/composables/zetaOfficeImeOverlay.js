@@ -129,7 +129,7 @@ export function nativeCursorRectToPixels(raw, surface) {
  * @param {(msg:string)=>void} [options.onLog] optional progress/diagnostic log.
  * @returns {{element, focus, reposition, computeRect, destroy}}
  */
-export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCommand, onCursorMoved, onCommitted, onAssistanceKey, onCommentRequested, onSaveRequested, onError, onLog } = {}) {
+export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCommand, onCursorMoved, onInputCommitted, onCommitted, onAssistanceKey, onCommentRequested, onSaveRequested, onError, onLog } = {}) {
   if (!canvas) throw new Error('attachImeOverlay: canvas is required')
   if (typeof commit !== 'function') throw new Error('attachImeOverlay: commit(text) is required')
   const log = (m) => { if (onLog) onLog(m) }
@@ -354,6 +354,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       // Read the caret after insertion has completed, so suggestions follow the
       // new glyph/line instead of the position before the committed phrase.
       checked(result)
+      if (result?.success !== false && typeof onInputCommitted === 'function') onInputCommitted(t)
       await reposition('commit')
       if (result?.success !== false && typeof onCommitted === 'function') onCommitted(t)
     }).catch(reportError) }
@@ -593,7 +594,17 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     if (disposed) return
     if (e.target !== canvas && e.target !== doc && e.target !== doc.body && e.target !== doc.documentElement) return
     onKeyDown(e)
-    if (e.defaultPrevented) e.stopPropagation()
+    if (e.defaultPrevented) { e.stopPropagation(); return }
+    // Focus can remain on #qtcanvas right after a click or after Qt takes focus back:
+    // route plain printable keys through the overlay commit path so Calc/Impress/Writer
+    // do not bypass inputSinceExport and input-committed accounting (dev-board#3081).
+    if (!composing && !e.isComposing && e.keyCode !== 229 && !e.ctrlKey && !e.metaKey && !e.altKey
+      && typeof e.key === 'string' && Array.from(e.key).length === 1) {
+      e.preventDefault()
+      e.stopPropagation()
+      focus()
+      doCommit(e.key)
+    }
   }
   doc.addEventListener('keydown', onDocKeyDownCapture, true)
 
