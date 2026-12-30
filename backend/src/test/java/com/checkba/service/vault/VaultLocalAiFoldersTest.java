@@ -10,7 +10,7 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.account.AccountService;
-import com.checkba.service.feedback.FeedbackContextCollector;
+import com.checkba.service.feedback.RecordedFeedbackLog;
 import com.checkba.storage.ProjectStorageResolver;
 import com.checkba.util.CapturedLogs;
 import org.junit.jupiter.api.AfterEach;
@@ -513,15 +513,14 @@ class VaultLocalAiFoldersTest {
     @Test
     void aProblemReportAfterFailedLookUpsNamesNoFolder() throws Exception {
         Path vault = Files.createDirectories(tmp.resolve(CapturedLogs.ENGLISH));
-        Path log = tmp.resolve("backend.log");
-        try (var logs = new CapturedLogs("com.checkba")) {
+        String sent;
+        try (var logs = new CapturedLogs("com.checkba"); var feedback = new RecordedFeedbackLog()) {
             assertTrue(folders.covers(vault.resolve(CapturedLogs.MARK.repeat(40) + ".md")), "too long a name cannot be looked up");
             write("{\"folders\":[" + CapturedLogs.ENGLISH + "]}"); // the parser quotes the word it does not know
             assertTrue(folders.state().unreadable());
-            // The whole log, then without call stacks so both lines are within the end that is sent.
-            Files.writeString(log, logs.assertClean("treated as closed", "cannot be read").replaceAll("(?m)^\\s+(at |\\.\\.\\. ).*\\R?", ""));
+            logs.assertClean("treated as closed", "cannot be read");
+            sent = feedback.text();
         }
-        String sent = new FeedbackContextCollector("test", log.toString()).backendLogTail();
         assertTrue(sent.contains("treated as closed") && sent.contains("cannot be read"), sent);
         assertFalse(sent.contains(CapturedLogs.MARK) || sent.contains(CapturedLogs.ENGLISH), sent);
     }

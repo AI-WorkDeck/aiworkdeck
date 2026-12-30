@@ -3,6 +3,7 @@
 
 package com.checkba.service.mobile;
 
+import com.checkba.util.ExactLengthInputStream;
 import com.checkba.util.LogSafe;
 import com.checkba.model.entity.HandDeletedFile;
 import com.checkba.model.entity.Project;
@@ -523,18 +524,26 @@ public class MobileRelayClientService {
         JsonNode status=versionObjectJson(session,"GET",base+query+"&size="+ref.size());
         if(!status.path("complete").asBoolean() || !ref.sha256().equals(status.path("sha256").asText())
                 || status.path("size").asLong(-1)!=ref.size()) throw new IOException("Version object backup is incomplete");
+        List<String> directHosts=com.checkba.brand.BrandConfig.get().fileDownloadHosts(
+                com.checkba.version.OfficialCloudEndpoint.siteOf(accountService.connectionSnapshot().baseUrl()));
+        boolean tryDirect=!directHosts.isEmpty();
         Path temporary=Files.createTempFile("awd-version-restore-",".part");
         try {
             try(OutputStream output=Files.newOutputStream(temporary)) {
                 byte[] buffer=new byte[65536];
                 for(int index=0;index<MobileVersionObjectService.partCount(ref.size());index++) {
                     requireCatalogAccountScope(session.scope());
+                    long expected=Math.min(MobileVersionObjectService.PART_BYTES,ref.size()-index*MobileVersionObjectService.PART_BYTES);
+                    if(tryDirect) {
+                        DirectPart direct=directPart(session,base+"/parts/"+index+"/direct"+query,directHosts,expected,output);
+                        if(direct==DirectPart.WRITTEN) continue;
+                        tryDirect=direct!=DirectPart.NOT_OFFERED;
+                    }
                     HttpRequest request=request(session.token(), base+"/parts/"+index+query,Duration.ofMinutes(10))
                             .header("X-Session-Id",session.token()).GET().build();
                     HttpResponse<InputStream> response;
                     try {response=http.send(request,HttpResponse.BodyHandlers.ofInputStream());}
                     catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException(e);}
-                    long expected=Math.min(MobileVersionObjectService.PART_BYTES,ref.size()-index*MobileVersionObjectService.PART_BYTES);
                     try(InputStream input=new com.checkba.util.DeadlineInputStream(response.body(), Duration.ofSeconds(90))) {
                         requireCatalogAccountScope(session.scope());
                         if(response.statusCode()!=200 || !response.headers().firstValue("Content-Type").orElse("").startsWith("application/octet-stream")
@@ -553,6 +562,38 @@ public class MobileRelayClientService {
             requireCatalogAccountScope(session.scope());
             try(InputStream input=Files.newInputStream(temporary)){versionObjectStore.importObject(projectId,ref,input);}
         } finally {Files.deleteIfExists(temporary);}
+    }
+
+    private enum DirectPart { WRITTEN, FAILED, NOT_OFFERED }
+
+    /**
+     * dev-board#2939：先试从对象存储直接取这一块。落在自己的临时文件里，长度与校验和都对了才接到 output 后面；
+     * 没取成时 output 一个字节都没动，调用方照旧经服务器取。账户换了、接到 output 时写失败，都照样抛出。
+     */
+    private DirectPart directPart(CatalogSession session,String path,List<String> hosts,long expected,OutputStream output) throws IOException {
+        String site=tokenBaseUrl(session.token());
+        if(!directDownloads.mayTry(site)) return DirectPart.NOT_OFFERED;
+        Path part=null;
+        try {
+            try {
+                HttpResponse<String> response=catalogExchange(session,"GET",path,null);
+                if(response.statusCode()==404) {directDownloads.unsupported(site);return DirectPart.NOT_OFFERED;}
+                JsonNode offer=versionObjectResponse(response);
+                if(!offer.path("direct").asBoolean()) return DirectPart.NOT_OFFERED;
+                if(offer.path("size").asLong(-1)!=expected) throw new IOException("Direct download offer does not match");
+                part=directDownloads.newPart();
+                directDownloads.fetch(offer.path("url").asText(),hosts,part,expected,offer.path("sha256").asText(),
+                        ()->requireCatalogAccountScope(session.scope()));
+                directDownloads.succeeded(site);
+            } catch(IOException|IllegalStateException e) {
+                directDownloads.failed(site);
+                log.info("Direct download of a history part failed, using the server instead: {}",LogSafe.why(e));
+                return DirectPart.FAILED;
+            }
+            requireCatalogAccountScope(session.scope());
+            Files.copy(part,output);
+            return DirectPart.WRITTEN;
+        } finally {if(part!=null) Files.deleteIfExists(part);}
     }
 
     /**
@@ -946,6 +987,9 @@ public class MobileRelayClientService {
         return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     }
 
+    /** 凭短时签名地址直接从对象存储下载（dev-board#2939）；测试里换成允许本机地址的一份。 */
+    private DirectDownloader directDownloads = new DirectDownloader();
+
     /** 上次成功推送的目录哈希：清单没变就不重复出站。 */
     private volatile String lastPushedHash;
 
@@ -1054,6 +1098,12 @@ public class MobileRelayClientService {
     Duration inboxBodyDeadline = Duration.ofMinutes(30);
     private final Map<Long, Map<String, Object>> receiptItems = new LinkedHashMap<>();
     private String receiptAccount;
+    /** 没收全的件：影像与文档按云端编号，投送按负的命令编号（两种编号各数各的）。只在内存里，换账户清空。 */
+    private final Map<Long, Incomplete> incomplete = new HashMap<>();
+    /** 时间来源，测试用。 */
+    java.util.function.LongSupplier clock = System::currentTimeMillis;
+
+    private record Incomplete(int failures, long retryAt) {}
     private volatile String inboxAccount;
     private volatile long lastInboxCheck;
     private volatile String inboxError = "";
@@ -1096,14 +1146,62 @@ public class MobileRelayClientService {
         return out;
     }
 
+    /** 用户点「立即检查」：没收全、正在等下一次的件也马上再取一次。 */
     public void receiveNow() {
+        synchronized (this) { incomplete.replaceAll((id, before) -> new Incomplete(before.failures(), 0)); }
         if (active() && !inboxRunning.get()) dispatchNudge("media", this::pollInbox);
+    }
+
+    /**
+     * 这一件没收全，定下次什么时候再取：第一次下一轮就取（多半只是断网），之后等 5 分钟，每次翻倍，最长 6 小时。
+     * 一直收不全时不能每轮都整份重下。
+     *
+     * @param account 这一轮取件时的账户；下载途中换了账户就不记，不能算到后一个账户头上
+     */
+    private synchronized void recordIncomplete(String account, JsonNode item) {
+        if (!receiptsBelongTo(account)) return;
+        receipt(account, item, "failed", "incomplete", null);
+        long id = item.path("id").asLong();
+        int failures = incomplete.containsKey(id) ? incomplete.get(id).failures() + 1 : 1;
+        long wait = failures == 1 ? 0 : Math.min(Duration.ofMinutes(5).toMillis() << Math.min(failures - 2, 10), Duration.ofHours(6).toMillis());
+        incomplete.put(id, new Incomplete(failures, clock.getAsLong() + wait));
+    }
+
+    private synchronized boolean waitingToRetry(long id) {
+        resetReceiptsForAccount();
+        Incomplete before = incomplete.get(id);
+        return before != null && clock.getAsLong() < before.retryAt();
+    }
+
+    /** 云端清单里已经没有的件不会再有重取的机会：不再等，改成「没收下，云端已不再提供」，不能悄悄消失。 */
+    private synchronized void forgetIncompleteExcept(String account, JsonNode listed, boolean transfers) {
+        if (!receiptsBelongTo(account)) return;
+        Set<Long> ids = new HashSet<>();
+        for (JsonNode item : listed) ids.add(transfers ? -item.path("id").asLong() : item.path("id").asLong());
+        incomplete.keySet().removeIf(id -> {
+            if (id < 0 != transfers || ids.contains(id)) return false;
+            Map<String, Object> row = receiptItems.get(id);
+            if (row != null) {
+                row.put("message", "gone");
+                row.put("updatedAt", System.currentTimeMillis());
+            }
+            return true;
+        });
+    }
+
+    private synchronized boolean receiptShown(long id) { return receiptItems.containsKey(id); }
+
+    private static boolean receivedIncomplete(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause())
+            if (t instanceof ExactLengthInputStream.IncompleteException) return true;
+        return false;
     }
 
     private synchronized void resetReceiptsForAccount() {
         String fingerprint = accountService.accountFingerprintOrNull();
         if (!Objects.equals(receiptAccount, fingerprint)) {
             receiptItems.clear();
+            incomplete.clear();
             lastInboxCheck = 0;
             inboxError = "";
             inboxFailuresInARow = 0;
@@ -1111,9 +1209,14 @@ public class MobileRelayClientService {
         }
     }
 
-    private synchronized void updateInboxCheck(String account, Long checkedAt, String error) {
+    /** 换账户时先清掉前一个账户的收件状态，再看这一轮取件是不是当前账户的。 */
+    private synchronized boolean receiptsBelongTo(String account) {
         resetReceiptsForAccount();
-        if (!Objects.equals(account, receiptAccount)) return;
+        return Objects.equals(account, receiptAccount);
+    }
+
+    private synchronized void updateInboxCheck(String account, Long checkedAt, String error) {
+        if (!receiptsBelongTo(account)) return;
         if (checkedAt != null) { lastInboxCheck = checkedAt; inboxFailuresInARow = 0; }
         if (!error.isEmpty()) inboxFailuresInARow++;
         inboxError = error;
@@ -1207,10 +1310,16 @@ public class MobileRelayClientService {
 
     private void receipt(JsonNode item, String phase, String message) { receipt(item, phase, message, null); }
 
-    /** landed：实际登记的那一行，名字可能带编号；null 时按预定的名字显示。 */
-    private synchronized void receipt(JsonNode item, String phase, String message, ProjectFile landed) {
-        resetReceiptsForAccount();
-        if (!Objects.equals(inboxAccount, receiptAccount)) return;
+    private void receipt(JsonNode item, String phase, String message, ProjectFile landed) {
+        receipt(inboxAccount, item, phase, message, landed);
+    }
+
+    /**
+     * @param account 这一轮取件时的账户。投送可由门铃与热窗口直接触发，不经过收件轮询，所以不能看 {@link #inboxAccount}
+     * @param landed  实际登记的那一行，名字可能带编号；null 时按预定的名字显示
+     */
+    private synchronized void receipt(String account, JsonNode item, String phase, String message, ProjectFile landed) {
+        if (!receiptsBelongTo(account)) return;
         long id = item.path("id").asLong();
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", id);
@@ -1228,6 +1337,7 @@ public class MobileRelayClientService {
         row.put("updatedAt", System.currentTimeMillis());
         receiptItems.remove(id);
         receiptItems.put(id, row);
+        if (phase.startsWith("saved")) incomplete.remove(id);
         while (receiptItems.size() > 100) receiptItems.remove(receiptItems.keySet().iterator().next());
     }
 
@@ -1576,15 +1686,20 @@ public class MobileRelayClientService {
             }
             updateInboxCheck(inboxAccount, System.currentTimeMillis(), "");
             if (cameFromAPhone(items) && Objects.equals(inboxAccount, accountService.accountFingerprintOrNull())) recordPhoneUse();
-            for (JsonNode item : items) receipt(item, "pending", "");
-            for (JsonNode item : items) {
+            forgetIncompleteExcept(inboxAccount, items, false);
+            // 还没到重取时间的件，收件状态保持上次的「没收全」
+            List<JsonNode> due = new ArrayList<>();
+            for (JsonNode item : items) if (!waitingToRetry(item.path("id").asLong())) due.add(item);
+            for (JsonNode item : due) receipt(item, "pending", "");
+            for (JsonNode item : due) {
                 try {
                     receipt(item, "receiving", "");
                     landAndAck(item);
                 } catch (Exception e) {
-                    receipt(item, "failed", "save");
+                    if (receivedIncomplete(e)) recordIncomplete(inboxAccount, item);
+                    else receipt(item, "failed", "save");
                     log.warn("手机同步：影像 {} 落盘失败（留在中转区下轮重试）",
-                            item.path("id").asLong(), e);
+                            item.path("id").asLong(), LogSafe.trace(e));
                 }
             }
         } catch (Exception e) {
@@ -1714,9 +1829,9 @@ public class MobileRelayClientService {
             // 文件类型：image」，而字节本身完好无损——用户看到的是"证据丢了"。
             // 同一文件的其余三条落地路径（landDocumentAndAck / 传输 PUSH / MobileTransferService
             // .saveToProject）本来就落扩展名，只有这里落错。
-            try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) {
+            try (ExactLengthInputStream in = wholeBody(content, item)) {
                 landed = landReceived(projectId, rootFolderName, dateStr, landedName, fileTypeOf(landedName, mediaType),
-                        item.path("fileSize").asLong(0), ids, in, userId);
+                        in.expected(), ids, in, userId);
             }
             log.info("手机同步：影像 {} 已落盘 项目={} 文件名={}",
                     itemId, projectId, LogSafe.chars(landed.getName()));
@@ -1741,6 +1856,25 @@ public class MobileRelayClientService {
         if (!okEnvelope(ack)) {
             log.warn("手机同步：影像 {} ACK 失败（已落盘，下轮按编号认出后补发）", itemId);
         }
+    }
+
+    /**
+     * 要落盘的响应正文：读到末尾时字节数必须与已知的大小完全一致，否则抛出，这一份就写不成、不登记、不回执，以后重新取。
+     * 回执一到云端就删原件，所以列表里的大小与响应声明的长度有哪个就核对哪个；两样都没有就无从知道收全没有，直接拒收。
+     * （本产品的云端从第一版起两样都给，走到拒收说明中间的代理改过响应。）
+     */
+    private ExactLengthInputStream wholeBody(HttpResponse<InputStream> content, JsonNode listed) throws IOException {
+        java.util.OptionalLong declared = content.headers().firstValueAsLong("Content-Length");
+        JsonNode size = listed.path("fileSize");
+        boolean known = size.isIntegralNumber();
+        if (declared.isEmpty() && !known || declared.isPresent() && known && declared.getAsLong() != size.asLong()) {
+            content.body().close();
+            throw new ExactLengthInputStream.IncompleteException(
+                    "Response length " + declared + ", listed size " + (known ? size.asLong() : "-"), null);
+        }
+        return new ExactLengthInputStream(
+                new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline),
+                known ? size.asLong() : declared.getAsLong());
     }
 
     /**
@@ -1990,13 +2124,15 @@ public class MobileRelayClientService {
         int dot = landedName.lastIndexOf('.');
         String ext = dot > 0 && dot < landedName.length() - 1 ? landedName.substring(dot + 1).toLowerCase() : "";
         try {
-            try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) {
+            long size;
+            try (ExactLengthInputStream in = wholeBody(content, item)) {
+                size = in.expected();
                 storageServiceFactory.getStorageService().save(tmpPath, in);
             }
             // 与本机目录导入/对账同锁，顺序始终为目录锁 → 内容写入锁；下载已在锁外完成。
             localProjects.withReconciliationLock(projectId, () -> {
                 documentMirror.replace(projectId, tmpPath, finalPath, snapshot, () -> projectFileService.registerMirroredFile(
-                        projectId, root.getId(), landedName, ext, item.path("fileSize").asLong(0), finalPath, userId));
+                        projectId, root.getId(), landedName, ext, size, finalPath, userId));
                 return null;
             });
         } catch (Exception e) {
@@ -2008,7 +2144,8 @@ public class MobileRelayClientService {
             }
             // 版本记录正忙时下一轮自动再收，不提示用户去查空间与目录
             boolean busy = e instanceof com.checkba.version.VersionException v && "VERSION_BUSY".equals(v.getKind());
-            receipt(item, busy ? "pending" : "failed", busy ? "" : "save");
+            if (receivedIncomplete(e)) recordIncomplete(inboxAccount, item);
+            else receipt(item, busy ? "pending" : "failed", busy ? "" : "save");
             return;
         }
         log.info("手机同步：插件文档 {} 已镜像 项目={} 文件名={}", itemId, projectId,
@@ -2270,6 +2407,7 @@ public class MobileRelayClientService {
     void pollTransferCommands() {
         if (!active()) return;
         if (transferCommandsUnsupported) return;
+        String account = accountService.accountFingerprintOrNull();
         try {
             HttpResponse<String> resp = authed("GET",
                     "/api/mobile/transfer/commands?deviceId=" + deviceId(), null);
@@ -2285,9 +2423,12 @@ public class MobileRelayClientService {
             JsonNode commands = body.path("commands");
             boolean handledAny = false;
             if (commands.isArray()) {
+                forgetIncompleteExcept(account, commands, true);
                 for (JsonNode cmd : commands) {
+                    // 没收全、还在等下一次的投送不算「处理过」，否则热窗口一直续下去
+                    if (waitingToRetry(-cmd.path("id").asLong())) continue;
                     try {
-                        handleTransferCommand(cmd);
+                        handleTransferCommand(account, cmd);
                     } catch (Exception e) {
                         log.warn("手机同步：传输命令 {} 处理失败（不影响其余命令）",
                                 cmd.path("id").asLong(), e);
@@ -2303,7 +2444,7 @@ public class MobileRelayClientService {
         }
     }
 
-    private void handleTransferCommand(JsonNode cmd) throws IOException, InterruptedException {
+    private void handleTransferCommand(String account, JsonNode cmd) throws IOException, InterruptedException {
         long id = cmd.path("id").asLong();
         String kind = cmd.path("kind").asText("");
         switch (kind) {
@@ -2314,7 +2455,7 @@ public class MobileRelayClientService {
                 handlePullCommand(id, cmd);
                 break;
             case "PUSH":
-                handlePushCommand(id, cmd);
+                handlePushCommand(account, id, cmd);
                 break;
             default:
                 // 前向兼容：服务端以后加新 kind，旧桌面端不该炸，跳过就好
@@ -2449,7 +2590,7 @@ public class MobileRelayClientService {
      * 与 landAndAck 的现场影像不同：PUSH 有退款通道，项目确定不存在要 /fail 触发云端退款，
      * 不能像 media 那样只告警留置。
      */
-    private void handlePushCommand(long id, JsonNode cmd) throws IOException, InterruptedException {
+    private void handlePushCommand(String account, long id, JsonNode cmd) throws IOException, InterruptedException {
         Long userId = localIdentityService.localUserId();
         Long projectId = parseLongOrNull(cmd.path("projectKey").asText());
         Project project = projectId == null ? null : projectRepository.findById(projectId).orElse(null);
@@ -2488,13 +2629,17 @@ public class MobileRelayClientService {
         String ext = "";
         int dot = fileName.lastIndexOf('.');
         if (dot > 0 && dot < fileName.length() - 1) ext = fileName.substring(dot + 1).toLowerCase();
-        try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) {
+        // 投送平时不进收件状态，只有没收全时才显示，收全后随之改成已保存
+        ObjectNode shown = cmd.<ObjectNode>deepCopy().put("id", -id);
+        try (ExactLengthInputStream in = wholeBody(content, cmd)) {
             ProjectFile landed = landReceived(projectId, TRANSFER_ROOT_FOLDER, LocalDate.now().toString(), fileName, ext,
-                    cmd.path("fileSize").asLong(0), ids, in, userId);
+                    in.expected(), ids, in, userId);
             log.info("手机同步：投送命令 {} 已落盘 项目={} 文件名={}",
                     id, projectId, LogSafe.chars(landed.getName()));
+            if (receiptShown(-id)) receipt(account, shown, "saved", "", landed);
         } catch (Exception e) {
-            log.warn("手机同步：传输命令 {} 落盘失败，留待下轮重试", id, e);
+            log.warn("手机同步：传输命令 {} 落盘失败，留待下轮重试", id, LogSafe.trace(e));
+            if (receivedIncomplete(e)) recordIncomplete(account, shown);
             return;
         }
         ackTransfer(id);
