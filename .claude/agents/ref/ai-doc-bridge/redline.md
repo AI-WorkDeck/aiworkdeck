@@ -15,17 +15,21 @@
 
 ## 编辑器读取里的修订标注（2026-12）
 
-编辑器 `doc_*` 读取的正文是最终文本：修订插入的字看着和定稿一样；有些 Word 文件（例如表格单元格里的段落带 `w:framePr`）引擎打开时就认不出后面的修订，删掉的条款变回普通正文，`list_revisions` 还是空的。所以 `TrackedChangeNotes` 在读取成功后再要一次修订清单（`list_revisions`，limit 500），与磁盘上的文件（`DocxPendingRevisionText.pendingChanges`）对照，把结论写进结果 JSON 的 `trackedChanges`：
-- 段落、匹配、条款各自的 `trackedChanges` 逐条写明「修订插入，尚未接受」；最前面的 `notice` / `deletedNotShown` 说全文情况。
-- `uncertain` + `uncertainItems`：原文件里有、编辑器没列、而且字就在这次读到的内容里。可能是引擎没认出来，也可能是用户刚处理过还没存盘，分不清，所以要求回答里告诉用户「编辑器里看不到这几处修订，请用 Word 或 WPS 打开原文件核对」。编辑器正常显示的修订不写这句。
-- `warning`：清单读不到、与原文件核对不了、两次调用之间切了文档。
-- **正文一个字不改**（锚点与偏移契约不变），没有修订的文件结果原样返回。新增读编辑器正文的 AI 工具要套 `DocumentEditTools.withTrackedChanges`。
-- 清单靠前端附的 `sourceFileId` 认文件（`agentClientActions.js`，只有 `get_document_text` / `get_paragraph` / `list_revisions` 三个读命令带）；对照只按文件号，不猜。
-- `doc_list_revisions` 用 `annotateList`；`doc_audit_structure` 在报告前加 `uncertainLines`；随消息带上的选区与光标段落由 `ContextAssemblerService.trackedChangesIn` 按磁盘文件附 `<tracked_changes>`。
+编辑器 `doc_*` 读取的正文是最终文本：修订插入的字看着和定稿一样；有些 Word 文件（例如表格单元格里的段落带 `w:framePr`）引擎打开时就认不出后面的修订，删掉的条款变回普通正文，`list_revisions` 还是空的。所以 `TrackedChangeNotes` 在读取成功后再要一次修订清单（`list_revisions`，limit 500），与磁盘上的文件（`DocxPendingRevisionText.pendingChanges`）对照，把结论写在结果 JSON 最前面的 `trackedChanges`，能对上段号的再写到那一段上。
+
+**红线：不靠文字相同去猜修订在哪一段。** 合同里同一句话会出现多次，改动常常只有几个字；按文字匹配会把有效条款标成已删除，也会漏掉短的改动。
+- 编辑器列出的插入：只按 `paraKey` 标到 `paragraphs` / `outline` / `clauses` / 单段上（跨段插入逐段加一，段内换行不加）。文字只用来否决：那一段已经没有这些字，说明两次调用之间又改过，改列到最前面的 `inserted`。没有段号的读法（查找、光标、表格）、表格和页眉脚注里的插入都列在 `inserted`，写明段落号、哪一格或「正文以外」。查找结果的前后文不参与。
+- 编辑器列出的删除：`deletedNotShown` 说有几处，并说不要当作有效条款。
+- 只有原文件里才有的：列在 `uncertain` + `uncertainItems`，不标到任何一段。每条写「正文：删「20%」、加「5%」，前面是「…」，后面是「…」」，相邻的删和加并成一条，部件分正文、页眉、页脚、脚注、尾注。编辑器没认出来和用户刚处理过还没存盘在这里分不清，所以**说法中立**：两种可能都告诉用户，以 Word 或 WPS 里看到的为准；不许写「不要当作有效条款」（用户可能刚拒绝了那处删除）。
+- 清单与原文件逐条抵消，一条只抵一条；同样的字有好几处、只显示了一部分时，写明分不清是哪一处。清单满 500 条就可能被截断，对不上的不报成没显示，只写一句 `warning`。
+- `warning` 还用于：清单读不到、原文件读不出来或太大、文件号缺失。读和查清单之间换了文件（`sourceFileId` 不同，或只有一方带）时只提示重新读一次，另一份文件的修订一个字也不带进来。
+- **正文一个字不改**（锚点与偏移契约不变），没有修订的文件结果原样返回。新增读编辑器正文的 AI 工具要套 `DocumentEditTools.withTrackedChanges`，并把命令加进 `agentClientActions.js` 附 `sourceFileId` 的那张表（现在八个读命令都带）。
+- 「不给 AI 看」和别的项目的文件不去读原文件；读原文件一律用带上限的 `getFileBytes(id, max)`。
+- `doc_list_revisions` 用 `annotateList`；`doc_audit_structure` 分页读，页与页、页与清单之间都核对文件号，在报告前加 `recordedLines`；随消息带上的选区与光标段落由 `ContextAssemblerService.trackedChangesIn` 附 `<tracked_changes>`：手里只有原文件，所以只要文件里有修订就附整份清单（最多 20 条，写明还有几处），不判断命中没命中。
 - 救不回的：引擎存盘后磁盘里也没有那条修订，读取层就无从得知，要靠打开前改写与存盘保护。
 - 没覆盖：写入类工具回执里回显的段落、写作辅助与即时审校自己的编辑器读取、Office/WPS 任务窗格。
 - 跨格式：xlsx、pptx、PDF 没有 Word 这种修订，`sheet_*` / `slide_*` / `pdf_*` 不经过这里；`.doc` 不比对。
-- 回归：`TrackedChangeNotesTest`（样本 `TrackedDocx` 自造，编辑器回复照真编辑器实录）、`ContextAssemblerServiceTest.selectionAndCursorParagraphNameTheTrackedChangesInTheFile`、`frontend/tests/project-home/agent-read-source-file-id.test.mjs`。
+- 回归：`TrackedChangePlacementTest`（标在哪、不标在哪的反例）、`TrackedChangeNotesTest`（样本 `TrackedDocx` 自造，编辑器回复照真编辑器实录）、`TrackedChangeAiBlockedTest`、`ContextAssemblerServiceTest.selectionAndCursorParagraphCarryTheTrackedChangesOfTheFile`、`frontend/tests/project-home/agent-read-source-file-id.test.mjs`。
 
 ## 关键文件（节选）
 
