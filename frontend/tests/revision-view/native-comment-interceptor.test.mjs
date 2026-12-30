@@ -10,7 +10,7 @@ const begin = source.indexOf('// ---- Native comment requests')
 const end = source.indexOf('// ---- boot:', begin)
 class UnoAny { constructor(val) { this.val = val } }
 
-function environment({ width = 280, fails = false, canUndo = null } = {}) {
+function environment({ width = 280, fails = false, canUndo = null, pending = null } = {}) {
   const calls = [], events = [], status = [], registrations = [], releases = [], inline = []
   const delegate = {
     dispatch(url, args) { calls.push({ command: url.Complete, args }); inline.push('dispatch ' + url.Complete) },
@@ -33,6 +33,7 @@ function environment({ width = 280, fails = false, canUndo = null } = {}) {
     post: (cmd, payload) => events.push({ cmd, ...payload }), log() {}, errStr: e => e.message,
     xModel: { getUndoManager: () => (canUndo == null ? {} : { isUndoPossible: () => canUndo }) },
     undoStep: (_um, kind, run) => { inline.push('step ' + kind); run() },
+    afterSlicedEdit: fn => (pending ? pending.then(fn) : fn()),
   })
   assert.ok(begin >= 0 && end > begin, 'worker contains the native comment interception seam')
   vm.runInContext(source.slice(begin, end), realm)
@@ -186,4 +187,13 @@ test('an unavailable input interceptor cannot hide the native annotation editor'
   assert.deepEqual(writes, [])
   assert.equal(vm.runInContext('actions.set_review_balloons({enabled:false})', e.realm).available, true)
   assert.deepEqual(writes, [['AwdReviewSidebarWidth', 0]])
+})
+
+test("undo from Writer's own menu waits for a long replace that is still running", async () => {
+  let finish
+  const e = environment({ canUndo: true, pending: new Promise(resolve => { finish = resolve }) }); e.install()
+  e.query('.uno:Undo').dispatch({ Complete: '.uno:Undo' }, [])
+  assert.deepEqual(e.inline, []); assert.equal(e.events.length, 0)
+  finish(); await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(e.inline, ['step undo', 'dispatch .uno:Undo']); assert.deepEqual(e.events, [{ cmd: 'undone' }])
 })
