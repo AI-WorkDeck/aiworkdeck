@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  invalidDocxSave: "Penyimpanan gagal. File sebelumnya tidak berubah. Biarkan dokumen tetap terbuka dan batalkan perubahan terakhir sebelum menyimpan lagi, atau salin isinya ke dokumen baru.",
+  invalidDocxSave: "Penyimpanan gagal. File sebelumnya tidak berubah. Biarkan dokumen tetap terbuka. Batalkan beberapa perubahan terakhir satu per satu dan coba simpan setelah setiap langkah hingga berhasil.",
   officeToolNames: {
     "deadline_compute": "Hitung tenggat",
     "listAttachedFiles": "Daftar lampiran giliran ini",
