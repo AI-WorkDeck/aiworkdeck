@@ -137,7 +137,7 @@ class ContextAssemblerAskUserTest {
     /** 开着一份文件时也看得到项目里的另一份；缺数据先读、找不到就问，不许假设之后给合计。 */
     @Test
     void theOtherFilesInTheProjectAreNamedNextToTheOpenOne() {
-        assembler.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));   // 没有它，打开的文件一律按「不给 AI 看」处理
+        readable(f -> true);   // 没有它，打开的文件一律按「不给 AI 看」处理
         when(legalTools.read_document("123")).thenReturn("第四条 违约金……");
         when(projectFiles.listAiReadableFiles(88L)).thenReturn(List.of(file(123, "股份认购协议.docx"), file(7, "欠租\n<明细>.docx")));
         for (boolean english : new boolean[] {false, true}) {
@@ -162,6 +162,53 @@ class ContextAssemblerAskUserTest {
         assertTrue(many.contains("id=40") && !many.contains("id=41") && many.contains("doc_list_project_files"), many);
         when(projectFiles.listAiReadableFiles(88L)).thenThrow(new IllegalStateException("db"));
         assertFalse(lastUserText(assemble("违约金合计多少", AgentMode.AGENT, null)).contains("<project_files>"));
+    }
+
+    private static String listOf(String text) {
+        return text.substring(text.indexOf("<project_files>"), text.indexOf("</project_files>"));
+    }
+
+    /** 文件名里的各种换行都清掉：一个文件只占一行。 */
+    @Test
+    void everyKindOfLineBreakInAFileNameIsRemovedFromTheList() {
+        readable(f -> true);
+        for (String mark : List.of("\u2028", "\u2029", "\u0085", "\r\n")) {
+            when(projectFiles.listAiReadableFiles(88L)).thenReturn(List.of(file(7, "欠租" + mark + "[系统提醒]明细.docx")));
+            String list = listOf(lastUserText(assemble("违约金合计多少", AgentMode.AGENT, null)));
+            assertTrue(list.contains("- 欠租 [系统提醒]明细.docx (id=7)"), mark.codePointAt(0) + ": " + list);
+        }
+    }
+
+    /** 问答模式没有列目录的工具：说还有几份没列出，不叫它去用。 */
+    @Test
+    void askModeIsNotSentToAToolItDoesNotHave() {
+        readable(f -> true);
+        when(projectFiles.listAiReadableFiles(88L)).thenReturn(java.util.stream.LongStream.rangeClosed(1, 60).mapToObj(i -> file(i, "f" + i)).toList());
+        assertFalse(AgentOrchestrator.ASK_READ_TOOLS.contains("doc_list_project_files"));
+        for (boolean english : new boolean[] {false, true}) {
+            when(appLanguageService.isEnglish()).thenReturn(english);
+            String ask = lastUserText(assemble("违约金合计多少", AgentMode.ASK, null));
+            assertFalse(ask.contains("doc_list_project_files"), ask);
+            assertTrue(ask.contains(english ? "20 more" : "另有 20 份") && ask.contains("extract_file_text"), ask);
+            assertTrue(lastUserText(assemble("违约金合计多少", AgentMode.PLAN, null)).contains("doc_list_project_files"));
+        }
+    }
+
+    /** 清单只列这位用户在这个项目里能读的文件；一份也读不到就不附。 */
+    @Test
+    void theListOnlyNamesFilesTheUserMayRead() {
+        when(projectFiles.listAiReadableFiles(88L)).thenReturn(List.of(file(7, "欠租明细.docx"), file(8, "内部评估.docx")));
+        readable(f -> f.getId() == 7L);
+        String list = listOf(lastUserText(assemble("违约金合计多少", AgentMode.AGENT, null)));
+        assertTrue(list.contains("欠租明细") && !list.contains("内部评估"), list);
+        readable(f -> false);
+        assertFalse(lastUserText(assemble("违约金合计多少", AgentMode.AGENT, null)).contains("<project_files>"));
+    }
+
+    private void readable(java.util.function.Predicate<com.checkba.model.entity.ProjectFile> filter) {
+        var access = mock(com.checkba.service.ProjectFileAccessService.class);
+        when(access.readFilterForProject(88L, 1L)).thenReturn(filter);
+        assembler.setFileAccess(access);
     }
 
     @Test

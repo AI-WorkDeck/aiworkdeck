@@ -84,7 +84,7 @@
               </view>
             </view>
             <view v-if="isScratchWorkspace" class="scratch-promote-btn" :title="$t('workbench.chatMode.promoteAction')" @click="handlePromoteScratchWorkspace">{{ $t('workbench.chatMode.promoteAction') }}</view>
-            <view v-if="isScratchWorkspace" class="scratch-promote-btn scratch-copy-btn" :title="$t('workbench.scratchCopyTitle')" @click="openScratchTransfer">{{ $t('workbench.scratchCopyTitle') }}</view>
+            <view v-if="isScratchWorkspace" class="scratch-promote-btn scratch-copy-btn" :title="$t('workbench.scratchCopyAction')" @click="openScratchTransfer">{{ $t('workbench.scratchCopyAction') }}</view>
             <!-- 协作状态 chip：只在这份案卷真的放进过团队案件库时才渲染。
                  没连案件库的律师（绝大多数）在界面上看不到任何协作元素——
                  「以自己工作为主」的产品定位要求协作 UI 零打扰。 -->

@@ -188,6 +188,7 @@ def make_table(doc, widths_cm, header, row, T, split_cols=()):
             if ri == 0:
                 shade(c, T.th_fill)
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p.paragraph_format.keep_with_next = True  # 表头不单独留在页底
                 add_runs(p, v, T, size=10, bold=True, color=T.th_color, ea=T.head_ea)
             else:
                 add_runs(p, v, T, size=8.5, split=(ci in split_cols))
@@ -301,9 +302,9 @@ def build_bid(path, T):
 
     heading(doc, "一、致{{客户名称}}的函", T)
     body_p(doc, "尊敬的{{客户名称}}：", T, indent=False, split=True)
-    body_p(doc, "{{律所名称}}（以下简称“本所”）诚挚感谢贵方邀请我们参与“{{项目名称}}”。"
-                "本所已认真研读相关文件，并组建了经验丰富的服务团队，承诺以专业、审慎、及时的服务满足贵方的法律需求，"
-                "并严格遵守保密义务。现提交本投标文件，敬请审阅。", T)
+    # 只写事实和执业规范本来就要求的事，不写没有依据的自夸
+    body_p(doc, "{{律所名称}}（以下简称“本所”）已阅读“{{项目名称}}”的采购公告，现提交本投标文件，敬请审阅。"
+                "本所将按律师执业规范对贵方的信息保密。", T)
     body_p(doc, "此致", T, indent=False, before=6)
     body_p(doc, "敬礼！", T, indent=False)
 
@@ -321,7 +322,7 @@ def build_bid(path, T):
     body_p(doc, "{{律师.简介}}", T, after=6)
 
     heading(doc, "四、相关业绩", T)
-    make_table(doc, [2.0, 2.6, 2.4, 2.2, 2.2, 2.2, 2.8],
+    make_table(doc, [1.3, 2.8, 2.4, 1.9, 1.5, 1.7, 4.8],
                ["序号", "项目名称", "客户", "领域", "年份", "角色", "简介"],
                ["{{业绩.序号}}", "{{业绩.名称}}", "{{业绩.客户}}", "{{业绩.领域}}", "{{业绩.年份}}",
                 "{{业绩.角色}}", "{{业绩.简介}}"], T, split_cols=(1,))
@@ -337,10 +338,9 @@ def build_bid(path, T):
     body_p(doc, "{{报价说明}}", T, indent=False)
 
     heading(doc, "附件：资格与评分对照表", T, page_break=True)
-    make_table(doc, [2.0, 2.0, 2.8, 2.0, 2.0, 2.8, 2.8],
-               ["序号", "类型", "招标要求", "分值", "结论", "依据", "缺口"],
-               ["{{对照.序号}}", "{{对照.类型}}", "{{对照.要求}}", "{{对照.分值}}", "{{对照.结论}}",
-                "{{对照.依据}}", "{{对照.缺口}}"], T)
+    make_table(doc, [1.3, 2.2, 5.8, 1.5, 5.6],
+               ["序号", "类型", "招标要求", "分值", "响应材料"],
+               ["{{对照.序号}}", "{{对照.类型}}", "{{对照.要求}}", "{{对照.分值}}", "{{对照.依据}}"], T)
     doc.save(path)
     normalize_zip(path)
 

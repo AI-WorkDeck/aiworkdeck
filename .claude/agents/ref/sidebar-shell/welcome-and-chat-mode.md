@@ -73,7 +73,7 @@
 
 - **单壳正交双模（`对话 | 工作台`）**：`project-overview.vue` 顶栏 `.header-center` 提供 `.mode-switch-capsule`（`viewMode: 'chat' | 'ide'`，在 `App.vue` 登记 `no-drag`），纯逻辑在 `pages/project-overview/chatMode.js`（`STARTUP_ENTRY_MODE_KEY = 'awd_startup_entry_mode'` 默认 `'welcome'`，`VIEW_MODE_STORAGE_KEY = 'awd_last_view_mode'`）。切换模式只在 `project-overview.vue` 内改布局状态，不调 `uni.reLaunch`，不卸载 `ChatInterface`（SSE 流不断）与 `LibreOfficeEditor`（LOWA `<webview>` 保活）。
 - **欢迎页快速入口（`WelcomePane.vue`）**：保留欢迎页为默认首屏，顶部新增 `.welcome-quick-chat` 输入框与快捷胶囊（`进入随手对话` / `新建空白文稿` / `新建 Markdown`），emit `start-chat` / `quick-create-doc` 交宿主切入 `chat` 模式。**项目已打开时**（`currentProjectId != null`，即 `hasNamedProject`）按钮与占位改说「在本项目新建对话」，宿主 `handleWelcomeStartChat` 先 `handleChatSidebarNewChat()` 再发送，不续到项目里正在进行的对话（问题 13，dev-board#1713）。
-- **随手工作区（`Project.SCRATCH = "SCRATCH"`）**：无项目态切入 `chat` 模式时，宿主调 `ensureScratchProject()`（`POST /api/projects/scratch` → `ProjectService.getOrCreateScratchProject`）幂等获取每用户唯一的隐形托管项目（`versionOptOut = true`，在 `getUserProjects` / 律所目录 / 冲突检索中过滤隐藏），原地绑定 `projectId` 并拉取会话与文件。顶栏与侧栏提供「转为正式项目」（`POST /api/projects/{id}/promote` → `ProjectService.promoteScratchProject`），原地将 `SCRATCH` 转为 `BLANK` 并解除 `versionOptOut`，文件与对话历史零迁移保留。弹窗预填当前对话标题，取不到回落项目名，项目名只是临时项目默认名时留空（`chatMode.js` 的 `promoteScratchDefaultName`，问题 19）。
+- **随手工作区（`Project.SCRATCH = "SCRATCH"`）**：无项目态切入 `chat` 模式时，宿主调 `ensureScratchProject()`（`POST /api/projects/scratch` → `ProjectService.getOrCreateScratchProject`）幂等获取每用户唯一的隐形托管项目（`versionOptOut = true`，在 `getUserProjects` / 律所目录 / 冲突检索中过滤隐藏），原地绑定 `projectId` 并拉取会话与文件。顶栏与侧栏提供「整体转为新项目」（`POST /api/projects/{id}/promote` → `ProjectService.promoteScratchProject`），原地将 `SCRATCH` 转为 `BLANK` 并解除 `versionOptOut`，文件与对话历史零迁移保留。弹窗预填当前对话标题，取不到回落项目名，项目名只是临时项目默认名时留空（`chatMode.js` 的 `promoteScratchDefaultName`，问题 19）。
 - **轻量侧栏与按需画布（`ChatModeSidebar.vue`）**：`chat` 模式下隐藏 `.left-rail` 与 `.sidebar-left`，左侧挂载可折叠 `ChatModeSidebar.vue`（近期对话、当前工作区文稿 `+ Word` / `+ MD`、跨项目调取树 `getMyProjects` + 按需展开 `getProjectFiles(id, null, true)`）。`.workbench-main` 通过 CSS flex `order` 将 `.side-panel-ai` 置左、`.content-area` 置右：无打开文档时 `.side-panel-ai` 居中流式（`max-width: 840px`），`.content-area` 零宽隐藏保活；打开/新建文稿或 AI 产物时 `chatCanvasOpen = true` 自动展开右侧画布（标签栏附「收起画布」按钮）。
 - **验证**：`frontend/tests/project-home/chat-mode.test.mjs`、`npm --prefix frontend run check:nav`、`npm --prefix frontend run check:emits`、`Backend ScratchProjectAndCrossProjectReadTest`。
 
@@ -83,7 +83,7 @@
 
 ## 2026-11-03 临时项目转存（dev-board#1656）
 
-SCRATCH 展示统一为「临时项目」，复用既有对话模式身份。项目概览新增转存对话框，选择文件/对话及正式项目后复制，保留原件；成功后回执，失败保留选择以重试。原「转为正式项目」仍可用。Office 插件默认选择同账户 SCRATCH，不按名字迁移旧项目。前端项目主页套件 1981 条、插件 847 条及两者构建通过；复制服务接口与边界见 ref/mobile-sync/cloud-catalog.md。
+SCRATCH 展示统一为「临时项目」，复用既有对话模式身份。「复制到已有项目…」打开复制对话框，选择文件/对话及已有项目后复制，保留原件；成功后回执，失败保留选择以重试。「整体转为新项目」是另一件事：同一个临时项目原地改名、改类型，不复制。Office 插件默认选择同账户 SCRATCH，不按名字迁移旧项目。前端项目主页套件 1981 条、插件 847 条及两者构建通过；复制服务接口与边界见 ref/mobile-sync/cloud-catalog.md。
 
 ## 随手工作区转存弹窗（dev-board#1739）
 

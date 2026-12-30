@@ -128,7 +128,7 @@ class MobileApiLanguageTest {
             guard.recordLoginFailure("1.1.1.1", "alice@example.com");
         }
         for (int i = 0; i < AuthAbuseGuard.MAX_CODE_SENDS_PER_WINDOW; i++) {
-            guard.recordCodeSend("1.1.1.1");
+            guard.reserveCodeSend("1.1.1.1").keep();
         }
         AppLanguageScope.run("en-US", () -> {
             assertEquals("Too many attempts. This account is temporarily locked and will unlock "
@@ -137,11 +137,11 @@ class MobileApiLanguageTest {
                             () -> guard.checkLoginAttempt("1.1.1.1", "alice@example.com")).getMessage());
             assertEquals("Verification codes are being requested too often, please try again later",
                     assertThrows(IllegalArgumentException.class,
-                            () -> guard.checkCodeSendRate("1.1.1.1")).getMessage());
+                            () -> guard.reserveCodeSend("1.1.1.1")).getMessage());
         });
         // 不带头：逐字不变
         assertEquals("验证码发送过于频繁，请稍后再试", assertThrows(IllegalArgumentException.class,
-                () -> guard.checkCodeSendRate("1.1.1.1")).getMessage());
+                () -> guard.reserveCodeSend("1.1.1.1")).getMessage());
     }
 
     @Test

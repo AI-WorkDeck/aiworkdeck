@@ -13,6 +13,7 @@ import com.checkba.service.ProjectCreationPolicy;
 import com.checkba.service.ProjectService;
 import com.checkba.service.UserSessionService;
 import com.checkba.service.ai.PluginService;
+import com.checkba.service.ai.mcp.PluginMcpException;
 import com.checkba.service.bidleads.BidLeadSearchResult;
 import com.checkba.service.bidleads.BidLeadService;
 import com.checkba.service.bidleads.BidLeadStatus;
@@ -233,13 +234,13 @@ class PluginProjectAndBidLeadsControllerTest {
         verifyNoInteractions(bidLeadService);
 
         mockPlugin("pitch-materials", true, null, List.of("network"));
-        when(bidLeadService.status(USER_ID)).thenReturn(new BidLeadStatus(true, "platform-gateway", "platform-gateway:qichacha", true, true, "¥0.36 / 次", "标讯服务已就绪", "rev-1"));
-        when(bidLeadService.search(eq(USER_ID), any())).thenReturn(new BidLeadSearchResult(List.of(), 0, null, "", "platform-gateway:qichacha", false));
-        when(bidLeadService.detail(USER_ID, "lead-1")).thenReturn(new LeadRecord("lead-1", "T", "B", "", "", "", "", "", "", "", "", "body", "", List.of(), "platform-gateway:qichacha"));
+        when(bidLeadService.status(USER_ID)).thenReturn(new BidLeadStatus(true, "platform-gateway", "platform-gateway:qichacha", true, true, "¥0.36 / 次", "标讯服务已就绪", "rev-1", "¥0.36 / 次"));
+        when(bidLeadService.search(eq(USER_ID), any(), any())).thenReturn(new BidLeadSearchResult(List.of(), 0, null, "", "platform-gateway:qichacha", false));
+        when(bidLeadService.detail(USER_ID, "lead-1", "¥0.36 / 次")).thenReturn(new LeadRecord("lead-1", "T", "B", "", "", "", "", "", "", "", "", "body", "", List.of(), "platform-gateway:qichacha"));
 
         assertEquals(HttpStatus.OK, bidLeadsController.invoke("pitch-materials", "status", null, SESSION).getStatusCode());
         assertEquals(HttpStatus.OK, bidLeadsController.invoke("pitch-materials", "search", Map.of("keywords", List.of("法律顾问")), SESSION).getStatusCode());
-        assertEquals(HttpStatus.OK, bidLeadsController.invoke("pitch-materials", "detail", Map.of("leadId", "lead-1"), SESSION).getStatusCode());
+        assertEquals(HttpStatus.OK, bidLeadsController.invoke("pitch-materials", "detail", Map.of("leadId", "lead-1", "priceShown", "¥0.36 / 次"), SESSION).getStatusCode());
         assertEquals(HttpStatus.BAD_REQUEST, bidLeadsController.invoke("pitch-materials", "detail", Map.of(), SESSION).getStatusCode());
         assertEquals(HttpStatus.BAD_REQUEST, bidLeadsController.invoke("pitch-materials", "delete", Map.of(), SESSION).getStatusCode());
     }
@@ -258,7 +259,7 @@ class PluginProjectAndBidLeadsControllerTest {
                 GatewayException.Kind.UNAUTHORIZED, "NOT_CONNECTED"
         );
         for (var entry : expectedCodes.entrySet()) {
-            when(bidLeadService.search(eq(USER_ID), any()))
+            when(bidLeadService.search(eq(USER_ID), any(), any()))
                     .thenThrow(new GatewayException(entry.getKey(), "raw MCP Token Gateway 未授权 登录失效"));
             ResponseEntity<Map<String, Object>> resp = bidLeadsController.invoke(
                     "pitch-materials", "search", Map.of("keywords", List.of("法律顾问")), SESSION);
@@ -270,5 +271,44 @@ class PluginProjectAndBidLeadsControllerTest {
             assertFalse(msg.contains("未授权") || msg.contains("登录失效") || msg.contains("请重新登录"), "must not leak session-wipe wording: " + msg);
             assertFalse(msg.toLowerCase().contains("mcp") || msg.toLowerCase().contains("token") || msg.toLowerCase().contains("gateway"), "must not leak jargon: " + msg);
         }
+    }
+
+    @Test
+    void bidLeadsControllerPassesTheShownPriceAndReportsAMissingOne() {
+        mockPlugin("pitch-materials", true, null, List.of("network"));
+        when(bidLeadService.search(eq(USER_ID), any(), eq("¥0.36 / 次")))
+                .thenReturn(new BidLeadSearchResult(List.of(), 0, null, "", "platform-gateway:qichacha", false));
+        when(bidLeadService.search(eq(USER_ID), any(), isNull()))
+                .thenThrow(new PluginMcpException("price_not_shown", 409, "请先查看价格"));
+
+        assertEquals(HttpStatus.OK, bidLeadsController.invoke("pitch-materials", "search",
+                Map.of("keywords", List.of("法律"), "priceShown", "¥0.36 / 次"), SESSION).getStatusCode());
+        ResponseEntity<Map<String, Object>> refused = bidLeadsController.invoke("pitch-materials", "search",
+                Map.of("keywords", List.of("法律")), SESSION);
+        assertEquals(HttpStatus.CONFLICT, refused.getStatusCode());
+        assertEquals("price_not_shown", refused.getBody().get("errorCode"));
+    }
+
+    @Test
+    void paidBidLeadCallsAreTiedToTheAccountThatSawThePrice() {
+        mockPlugin("pitch-materials", true, null, List.of("network"));
+        java.util.List<String> payers = new java.util.ArrayList<>();
+        when(bidLeadService.payerSeen(USER_ID, "rev-1")).thenReturn("cn:acct-1#gen-1");
+        when(bidLeadService.payerSeen(USER_ID, null)).thenReturn("");
+        when(bidLeadService.search(eq(USER_ID), any(), any())).thenAnswer(i -> {
+            payers.add(com.checkba.service.platform.PaidCallScope.payer());
+            return new BidLeadSearchResult(List.of(), 0, null, "", "p", false);
+        });
+        when(bidLeadService.detail(eq(USER_ID), any(), any())).thenAnswer(i -> {
+            payers.add(com.checkba.service.platform.PaidCallScope.payer());
+            return null;
+        });
+
+        bidLeadsController.invoke("pitch-materials", "search", Map.of("keywords", List.of("法律"), "connectionRevision", "rev-1"), SESSION);
+        bidLeadsController.invoke("pitch-materials", "detail", Map.of("leadId", "L1", "connectionRevision", "rev-1"), SESSION);
+        bidLeadsController.invoke("pitch-materials", "search", Map.of("keywords", List.of("法律")), SESSION);
+
+        assertEquals(List.of("cn:acct-1#gen-1", "cn:acct-1#gen-1", ""), payers);
+        assertNull(com.checkba.service.platform.PaidCallScope.payer());
     }
 }
