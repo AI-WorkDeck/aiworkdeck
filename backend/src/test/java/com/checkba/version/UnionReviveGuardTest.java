@@ -251,6 +251,22 @@ class UnionReviveGuardTest {
                         + "不能因为加了基线判定反而堵死 v1 这条关键路径");
     }
 
+    /**
+     * dev-board#3044：合并先把对方的新文件写到盘上，文件夹对账在应用清单之前就登记了它。
+     * 清单里的同一份文件沿用那一条，不再多出一条；对方标的「不给 AI 看」落到它上面。
+     */
+    @Test
+    void aFileTheFolderCheckAlreadyRegisteredIsNotAddedAgain() {
+        db.put(900L, file(900L, "对方新增.txt"));
+
+        manifestSvc.unionApply(7L, new TreeManifest(1, List.of(
+                new TreeManifest.Node(501L, null, "对方新增.txt", false, "txt", 0,
+                        "projects/7/对方新增.txt", false, 1L, null, null, null, null, true))));
+
+        assertEquals(java.util.Set.of(900L), db.keySet());
+        assertEquals(true, db.get(900L).getAiBlocked());
+    }
+
     // ---- 4. 两参 unionApply（无基线）原样保留 v1 语义 -----------------------
 
     /**

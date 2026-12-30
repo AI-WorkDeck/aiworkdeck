@@ -9,11 +9,10 @@ import com.checkba.repository.RememberedAiMarkRepository;
 import com.checkba.storage.ProjectStorageResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.util.Collection;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -41,22 +40,50 @@ class LocalFolderAiMarks {
         return !Boolean.TRUE.equals(file.getIsDeleted()) && !Boolean.TRUE.equals(file.getIsFolder());
     }
 
-    /** Before the rows of these files are forgotten. {@code byId}: every row of the project as it was. */
-    @Transactional
-    public void remember(Long projectId, Collection<ProjectFile> gone, Map<Long, ProjectFile> byId) {
-        Set<Long> goneIds = new HashSet<>();
-        Set<String> places = new HashSet<>();
-        for (ProjectFile f : gone) {
-            goneIds.add(f.getId());
-            places.add(place(f.getFilePath()));
+    /** {@code byId}: every row of the project as it was when the folder was read. */
+    Vanishing vanishing(Long projectId, Map<Long, ProjectFile> byId) {
+        return new Vanishing(projectId, byId);
+    }
+
+    /** Rows that one check of a folder forgets. */
+    final class Vanishing {
+        private final Long projectId;
+        private final Map<Long, ProjectFile> byId;
+        private final Map<Long, List<ProjectFile>> originals = new HashMap<>();
+        private final Map<String, List<RememberedAiMark>> marks = new HashMap<>();
+
+        private Vanishing(Long projectId, Map<Long, ProjectFile> byId) {
+            this.projectId = projectId;
+            this.byId = byId;
+            for (ProjectFile f : byId.values()) {
+                if (live(f) && f.getAiRedactedFileId() != null) originals.computeIfAbsent(f.getAiRedactedFileId(), k -> new ArrayList<>()).add(f);
+            }
+            for (RememberedAiMark mark : remembered.findByProjectIdAndFileUidIsNull(projectId)) {
+                marks.computeIfAbsent(place(mark.getFilePath()), k -> new ArrayList<>()).add(mark);
+            }
         }
-        // What was last known about a place replaces what was known before, also when it was "the AI may read it"
-        List<RememberedAiMark> outdated = remembered.findByProjectIdAndFileUidIsNull(projectId).stream()
-                .filter(m -> places.contains(place(m.getFilePath()))).toList();
-        remembered.deleteAllInBatch(outdated);
-        for (ProjectFile f : byId.values()) {
-            if (!live(f) || f.getFilePath() == null || !ProjectFileAccessService.isAiMarked(f)) continue;
-            if (!goneIds.contains(f.getId()) && !goneIds.contains(f.getAiRedactedFileId())) continue;
+
+        /**
+         * In the transaction that forgets this row (and with a folder all rows under it), once it is certain that it
+         * goes: a mark remembered for a file that stays would come back after a lawyer has removed it.
+         */
+        void forget(ProjectFile gone) {
+            if (Boolean.TRUE.equals(gone.getIsFolder())) {
+                for (ProjectFile child : files.findByProjectIdAndParentId(projectId, gone.getId())) forget(child);
+                return;
+            }
+            // What was last known about a place replaces what was known before, also when it was "the AI may read it"
+            replace(gone, live(gone) && ProjectFileAccessService.isAiMarked(gone));
+            for (ProjectFile original : originals.getOrDefault(gone.getId(), List.of())) {
+                if (ProjectFileAccessService.isAiMarked(original)) replace(original, true);
+            }
+        }
+
+        private void replace(ProjectFile f, boolean marked) {
+            if (f.getFilePath() == null) return;
+            List<RememberedAiMark> outdated = marks.remove(place(f.getFilePath()));
+            if (outdated != null) remembered.deleteAllInBatch(outdated);
+            if (!marked) return;
             ProjectFile copy = byId.get(f.getAiRedactedFileId());
             RememberedAiMark mark = new RememberedAiMark();
             mark.setProjectId(projectId);
@@ -65,7 +92,7 @@ class LocalFolderAiMarks {
             mark.setBlockedAt(f.getAiBlockedAt());
             mark.setRedactedFileId(f.getAiRedactedFileId());
             mark.setRedactedPath(copy == null ? null : copy.getFilePath());
-            remembered.save(mark);
+            marks.computeIfAbsent(place(f.getFilePath()), k -> new ArrayList<>()).add(remembered.save(mark));
         }
     }
 

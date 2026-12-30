@@ -149,9 +149,36 @@ public class ProjectFileAccessService {
         return places != null && places.covers(path);
     }
 
+    /**
+     * Files a version brought into the folder that nobody has marked here yet (dev-board#3044): written first, registered
+     * later, and with a conflict only after the lawyer has decided. Kept from the AI until then.
+     */
+    public interface IncomingPlaces {
+        boolean covers(ProjectFile file);
+        boolean concerns(Long projectId);
+        /** Their storage paths; a file may lie there before it has a row. */
+        Set<String> paths(Long projectId);
+        Set<Long> projects();
+    }
+
+    private static volatile IncomingPlaces incomingPlaces;
+
+    public static void setIncomingPlaces(IncomingPlaces places) {
+        incomingPlaces = places;
+    }
+
+    public static void clearIncomingPlaces(IncomingPlaces places) {
+        if (incomingPlaces == places) incomingPlaces = null;
+    }
+
+    private static boolean isIncoming(ProjectFile file) {
+        IncomingPlaces places = incomingPlaces;
+        return places != null && places.covers(file);
+    }
+
     /** Independent of who is asking: a marked file, a mapping list and recovery material are never for the AI. */
     public static boolean canAiRead(ProjectFile file) {
-        return file != null && !isAiMarked(file) && !inLocalAiPlace(file);
+        return file != null && !isAiMarked(file) && !inLocalAiPlace(file) && !isIncoming(file);
     }
 
     /** The file's own mark, wherever it lies: for code that stores or carries marks. Whether the AI may read is {@link #canAiRead}. */
@@ -174,6 +201,17 @@ public class ProjectFileAccessService {
     public static String localAiPlaceNotice() {
         return LangText.of("这份文件在知识库里设为“只用本机 AI”的文件夹中，不给 AI 看。目前本机 AI 也只能读其中的笔记，不能读 Word、PDF 等文件。",
                 "This file is in a knowledge base folder set to local AI only, so it is not given to the AI. For now, a local AI can read only the notes there, not Word, PDF or other files.");
+    }
+
+    /** The same for a file a version brought in that is not settled yet. */
+    public static String incomingNotice() {
+        return LangText.of("这份文件是从另一个版本带进来的，来源那边设为不给 AI 看，或还没核对清楚，先不给 AI 看。处理完这次版本合并后再试，或在文件上改设置。",
+                "This file came in with another version, where it is set as not for the AI or could not be checked yet, so it is not given to the AI. Finish this version merge and try again, or change the setting on the file.");
+    }
+
+    /** The same for a file in a folder that is still being unpacked: its row, and any mark, is not there yet. */
+    public static String unpackingNotice() {
+        return LangText.of("这个文件夹还在解压，解压完再试。", "This folder is still being extracted. Try again when that is done.");
     }
 
     /** The same for the versions of a project that holds such a folder. */
@@ -236,7 +274,7 @@ public class ProjectFileAccessService {
 
     public static String aiRefusal(ProjectFile file, ProjectFileRepository files) {
         if (canAiRead(file)) return null;
-        if (file != null && !isAiMarked(file)) return localAiPlaceNotice();
+        if (file != null && !isAiMarked(file)) return inLocalAiPlace(file) ? localAiPlaceNotice() : incomingNotice();
         ProjectFile copy = redactedCopy(file, files);
         if (copy == null) return aiBlockedNotice();
         return aiBlockedNotice() + LangText.of("脱敏后的文件：" + copy.getName() + "（fileId=" + copy.getId() + "）",
@@ -264,7 +302,8 @@ public class ProjectFileAccessService {
 
     public static List<ProjectFile> aiBlockedFiles(Long projectId, ProjectFileRepository files) {
         LocalAiPlaces places = localAiPlaces;
-        if (places == null || !places.concerns(projectId)) return files.findAiBlockedCandidates(projectId).stream().filter(f -> !canAiRead(f)).toList();
+        IncomingPlaces incoming = incomingPlaces;
+        if ((places == null || !places.concerns(projectId)) && (incoming == null || !incoming.concerns(projectId))) return files.findAiBlockedCandidates(projectId).stream().filter(f -> !canAiRead(f)).toList();
         return files.findByProjectId(projectId).stream().filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !canAiRead(f)).toList(); // its files carry no mark
     }
 
@@ -327,11 +366,14 @@ public class ProjectFileAccessService {
                 }
             }
         }
+        IncomingPlaces incoming = incomingPlaces;
+        if (incoming != null) paths.addAll(incoming.paths(projectId)); // with or without a row
         return paths;
     }
 
     /** {@link #aiBlockedPaths} as a test for files found on disk: real paths, so letter case and links do not matter. */
     public Predicate<Path> aiBlockedOnDisk(Long projectId, ProjectStorageResolver storage) {
+        long asOf = System.nanoTime(); // before the rows are read: an unpack that ends after this has marks this list does not know
         Set<Path> blocked = new HashSet<>();
         for (String key : aiBlockedPaths(projectId)) {
             try {
@@ -341,11 +383,12 @@ public class ProjectFileAccessService {
             }
         }
         return path -> SensitiveRecoveryKit.isRecoveryFile(path.getFileName().toString()) || inLocalAiPlace(path)
-                || !blocked.isEmpty() && blocked.contains(real(path));
+                || ExtractionStaging.covers(path, asOf) || !blocked.isEmpty() && blocked.contains(real(path));
     }
 
     /** The same for every project on this computer, for a folder the lawyer picks from the disk. */
     public Predicate<Path> aiBlockedOnDisk(ProjectStorageResolver storage) {
+        long asOf = System.nanoTime();
         Predicate<Path> any = path -> false;
         Set<Path> loose = new HashSet<>();
         Set<Long> projects = new HashSet<>();
@@ -359,7 +402,11 @@ public class ProjectFileAccessService {
                 loose.add(real(Path.of(outside)));
             }
         }
-        return any.or(ProjectFileAccessService::inLocalAiPlace).or(path -> !loose.isEmpty() && loose.contains(real(path)));
+        IncomingPlaces incoming = incomingPlaces;
+        if (incoming != null) {
+            for (Long projectId : incoming.projects()) if (projects.add(projectId)) any = any.or(aiBlockedOnDisk(projectId, storage));
+        }
+        return any.or(ProjectFileAccessService::inLocalAiPlace).or(path -> ExtractionStaging.covers(path, asOf)).or(path -> !loose.isEmpty() && loose.contains(real(path)));
     }
 
     /** {@link #aiRefusal(ProjectFile)} for a blocked file found by its path. */
@@ -373,6 +420,7 @@ public class ProjectFileAccessService {
             }
         }
         if (inLocalAiPlace(path)) return localAiPlaceNotice();
+        if (ExtractionStaging.covers(path, System.nanoTime() - 5_000_000_000L)) return unpackingNotice();
         return aiBlockedNotice();
     }
 
@@ -417,6 +465,7 @@ public class ProjectFileAccessService {
             if (source == null || canAiRead(source)) continue;
             derived.setAiBlocked(true);
             derived.setAiBlockedAt(source.getAiBlockedAt()); // a moved conversation read the original before then
+            if (source.getAiBlockedAt() == null && isIncoming(source)) derived.setAiBlockedAt(java.time.LocalDateTime.now());
             if (derived.getAiRedactedFileId() == null && Objects.equals(derived.getProjectId(), source.getProjectId())) {
                 derived.setAiRedactedFileId(source.getAiRedactedFileId());
             }

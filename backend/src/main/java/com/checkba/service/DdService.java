@@ -349,6 +349,7 @@ public class DdService {
         // 救不回已经落盘的字节，孤儿对象永久留在存储里（存储 key 带时间戳，永不覆盖，
         // 重试一次多漏一个）。
         String displayName = fileName; // C23：树上的名字 = 磁盘上的名字
+        projectFileService.reserveNewPath(storagePath);
 
         try {
             // A storage failure may leave a partial object too; clean it up with DB failures.
@@ -375,6 +376,8 @@ public class DdService {
             if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
                 org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {
+                        /** 先删盘、再释放路径占用：反过来对账会把正要删的文件登记进来（dev-board#3044）。 */
+                        @Override public int getOrder() { return LOWEST_PRECEDENCE - 1; }
                         @Override public void afterCompletion(int status) {
                             if (status != STATUS_COMMITTED) {
                                 try { storageServiceFactory.getStorageService().delete(storagePath); }
