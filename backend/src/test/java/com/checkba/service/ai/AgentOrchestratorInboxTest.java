@@ -1376,6 +1376,36 @@ class AgentOrchestratorInboxTest {
         }
     }
 
+    /** dev-board#3072（桌面端，用录好的法宝回复实跑）：查到的条文和回答里的直接引用原话或期限/数字对不上时提示，正确节选与不同数字写法不误报。 */
+    @Test
+    void statuteContentMismatchIsNotedOnDesktopWithoutFalsePositives() throws Exception {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.unusableToolNames()).thenReturn(java.util.Set.of());
+        String found1082 = cn.hutool.json.JSONUtil.parseObj(
+                java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article.raw")))
+                .getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+        AiMessage call1082 = AiMessage.from(List.of(ToolExecutionRequest.builder().id("c1082").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}").build()));
+        when(tools.execute(eq("get_law_article"), any(), any())).thenReturn(new ToolRegistry.ToolResult(found1082, null, true));
+
+        // 1. 直接引用原话被改字 -> amountNote 提示并点名第1082条
+        String quoteMismatch = lawTurn("cm-quote-bad", "民法典第1082条是什么", matterWith(true), call1082,
+                AiMessage.from("《民法典》第1082条规定：“女方在怀孕期间、分娩后一年内或者终止妊娠后六个月内，男方可以提出离婚。”"));
+        assertTrue(quoteMismatch.contains("1082") && quoteMismatch.contains("原话"), quoteMismatch);
+        assertFalse(quoteMismatch.contains("已核对") || quoteMismatch.contains("已核实"), quoteMismatch);
+
+        // 2. 期限写错（一年写成两年）-> amountNote 提示并说清哪里不一样
+        String durationMismatch = lawTurn("cm-dur-bad", "分娩后多久男方不能提离婚", matterWith(true), call1082,
+                AiMessage.from("《民法典》第1082条规定，女方分娩后两年内男方不得提出离婚。"));
+        assertTrue(durationMismatch.contains("1082") && durationMismatch.contains("两年") && durationMismatch.contains("一年"), durationMismatch);
+
+        // 3. 对照：正确节选（省略号）与阿拉伯数字写法 -> 绝不误报
+        assertEquals("", lawTurn("cm-quote-ok", "民法典第1082条是什么", matterWith(true), call1082,
+                AiMessage.from("《民法典》第1082条规定：“女方在怀孕期间……男方不得提出离婚。”")));
+        assertEquals("", lawTurn("cm-dur-ok", "分娩后多久男方不能提离婚", matterWith(true), call1082,
+                AiMessage.from("《民法典》第1082条规定，女方分娩后1年内或终止妊娠后6个月内，男方不得提出离婚。")));
+    }
+
     /** 重启后账本空了：历史里引着的法律数据库结果仍算出处；历史里别的工具读回来的、助理自己说过的不算。 */
     @Test
     void anArticleFoundInAnEarlierTurnHasASource() {

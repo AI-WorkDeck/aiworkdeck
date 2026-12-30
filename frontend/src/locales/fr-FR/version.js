@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "{who} a ajouté {name} au dossier",
   "eventMemberRemoved": "{who} a retiré {name} du dossier",
   "eventMemberRoleChanged": "{who} a changé le rôle de {name} en {role}",
+  "eventOwnerTaken": "{who} a repris le projet",
+  "eventOwnerAssigned": "{who} a désigné {name} comme responsable",
   "mergeTabName": "Révision de fusion : {name}",
   "mergeHeadline": "Révision de fusion · {name} · {main} a modifié {mainCount} endroit(s) · {other} a modifié {otherCount} endroit(s) · {conflicts} paragraphe(s) modifié(s) des deux côtés",
   "mergeHeadlineReadonly": "Brouillon fusionné (lecture seule) · {name}",

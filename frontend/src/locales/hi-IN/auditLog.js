@@ -66,6 +66,7 @@ export default {
     "PROJECT_MEMBER_ADDED": "प्रोजेक्ट सदस्य जोड़ा गया",
     "PROJECT_MEMBER_REMOVED": "प्रोजेक्ट सदस्य हटाया गया",
     "PROJECT_MEMBER_ROLE_CHANGED": "प्रोजेक्ट सदस्य की भूमिका बदली गई",
+    "PROJECT_OWNER_CHANGED": "प्रोजेक्ट का ज़िम्मेदार व्यक्ति बदला गया",
     "CLIENT_INVITE_ISSUED": "क्लाइंट एक्सेस कोड जारी किया गया",
     "CLIENT_PORTAL_LOGIN": "क्लाइंट पोर्टल में साइन-इन",
     "CLIENT_PORTAL_CHAT_JOINED": "मुवक्किल पोर्टल में परियोजना चैट से जुड़ा",

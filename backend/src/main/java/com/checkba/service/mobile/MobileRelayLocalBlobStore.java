@@ -9,8 +9,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 本地盘实现：行为与抽象前的 MobileRelayStoreService 逐字一致
@@ -72,6 +75,29 @@ public final class MobileRelayLocalBlobStore implements MobileRelayBlobStore {
             return true;
         } catch(RuntimeException invalid) { return false; }
     }
+
+    /** Whatever lies there, also what the app would not have written itself: the caller decides by {@link #ownedLocator}. */
+    @Override
+    public List<StoredObject> stored(Long userId) {
+        List<StoredObject> found = new ArrayList<>();
+        for (Path root : List.of(relayRoot, relayRoot.resolveSibling("mobile-backup"))) {
+            Path own = root.resolve(userId.toString());
+            if (!Files.exists(own, LinkOption.NOFOLLOW_LINKS)) continue;
+            try (var files = Files.walk(own)) {
+                for (Path file : (Iterable<Path>) files.filter(f -> !Files.isDirectory(f, LinkOption.NOFOLLOW_LINKS))::iterator)
+                    found.add(new StoredObject(file.toString(), Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toInstant()));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        return found;
+    }
+
+    @Override
+    public void requireNoOldVersions() {}
+
+    @Override
+    public void abortUploads(Long userId) {}
 
     @Override
     public InputStream open(String locator) throws IOException {

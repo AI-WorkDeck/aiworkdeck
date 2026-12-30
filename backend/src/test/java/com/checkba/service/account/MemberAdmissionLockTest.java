@@ -277,6 +277,6 @@ public class MemberAdmissionLockTest {
     }
 
     private long blockedSessions() {
-        return jdbc.queryForObject("select count(*) from information_schema.sessions where blocker_id is not null", Long.class);
+        return com.checkba.testsupport.H2Sessions.blocked(jdbc);
     }
 }

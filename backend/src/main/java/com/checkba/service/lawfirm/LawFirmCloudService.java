@@ -32,8 +32,11 @@ public class LawFirmCloudService implements LawFirmCloudSwitches {
     /** 律所管理员审计日志（S20）：只给本所律所管理员，读本所的行；不受功能开关约束（审计一直开着）。 */
     public static final String AUDIT_LIST = "cloud.audit.list";
     public static final String AUDIT_VERIFY = "cloud.audit.verify";
+    /** 负责人注销后等律所指定负责人的案卷（dev-board#2715）：同样不受功能开关约束，也不开放给任何插件。 */
+    public static final String OWNERLESS = "cloud.ownerless.";
     /** 开关读写只给律所管理插件（唯一的开关界面）。 */
     public static final String SETTINGS_PLUGIN = "lawfirm-management";
+    private static final Set<String> OWNERLESS_ACTIONS = Set.of(OWNERLESS + "list", OWNERLESS + "addMember", OWNERLESS + "assign");
     /** 功能键：小写字母开头，2–24 位小写字母、数字或连字符；"cloud" 保留给开关读写本身。 */
     static final java.util.regex.Pattern FEATURE_KEY = java.util.regex.Pattern.compile("[a-z][a-z0-9-]{1,23}");
 
@@ -52,6 +55,11 @@ public class LawFirmCloudService implements LawFirmCloudSwitches {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setAudit(com.checkba.service.audit.FirmAuditLog audit) { this.audit = audit; }
 
+    private ObjectProvider<com.checkba.service.account.ProjectHandoverService> handover;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setHandover(ObjectProvider<com.checkba.service.account.ProjectHandoverService> handover) { this.handover = handover; }
+
     /** 已登记的功能（按功能键）。 */
     public Map<String, LawFirmCloudFeature> registry() {
         Map<String, LawFirmCloudFeature> out = new LinkedHashMap<>();
@@ -67,7 +75,8 @@ public class LawFirmCloudService implements LawFirmCloudSwitches {
     /** 动作名属于哪个功能；开关读写返回 "cloud"；不认识返回 null。供服务端分发与桌面端网关白名单共用。 */
     public String featureOf(String action) {
         if (action == null) return null;
-        if (SETTINGS_GET.equals(action) || SETTINGS_SET.equals(action) || AUDIT_LIST.equals(action) || AUDIT_VERIFY.equals(action)) return "cloud";
+        if (SETTINGS_GET.equals(action) || SETTINGS_SET.equals(action) || AUDIT_LIST.equals(action) || AUDIT_VERIFY.equals(action)
+                || OWNERLESS_ACTIONS.contains(action)) return "cloud";
         int dot = action.indexOf('.');
         if (dot <= 0 || dot == action.length() - 1) return null;
         String key = action.substring(0, dot);
@@ -77,7 +86,7 @@ public class LawFirmCloudService implements LawFirmCloudSwitches {
     /** 某插件能否经插件桥调用该动作：开关读写只给律所管理插件；功能动作只给该功能声明的插件。 */
     public boolean pluginMayCall(String pluginId, String action) {
         String feature = featureOf(action);
-        if (feature == null || pluginId == null) return false;
+        if (feature == null || pluginId == null || action.startsWith(OWNERLESS)) return false;
         if ("cloud".equals(feature)) return SETTINGS_PLUGIN.equals(pluginId);
         return registry().get(feature).pluginIds().contains(pluginId);
     }
@@ -100,6 +109,7 @@ public class LawFirmCloudService implements LawFirmCloudSwitches {
         Map<String, Object> p = raw == null ? Map.of() : raw;
         if ("cloud".equals(feature)) {
             if (AUDIT_LIST.equals(action) || AUDIT_VERIFY.equals(action)) return auditRead(me, action, p);
+            if (action.startsWith(OWNERLESS)) return handover.getObject().firmAction(userId, action.substring(OWNERLESS.length()), p);
             return SETTINGS_GET.equals(action) ? view(me) : set(me, p);
         }
         if (!enabled(row(me.firmId()), feature)) {

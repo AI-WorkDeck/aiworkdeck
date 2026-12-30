@@ -137,6 +137,19 @@ public class PluginBackgroundService {
         if (entries.removeIf(x -> x.sameSlot(e.pluginId(), e.userId(), e.projectId(), e.tool()))) write(entries);
     }
 
+    /** An account was closed. Unlike everywhere else, a list that cannot be read is an error here: it also holds other people's. */
+    public synchronized void forgetUser(Long userId) {
+        String raw = settings.get(SETTING_KEY, null);
+        if (raw == null || raw.isBlank()) return;
+        List<Entry> entries;
+        try {
+            entries = new ArrayList<>(JSON.readValue(raw, new TypeReference<List<Entry>>() {}));
+        } catch (Exception e) {
+            throw new IllegalStateException("plugin background registrations unreadable");
+        }
+        if (entries.removeIf(e -> Objects.equals(e.userId(), userId))) write(entries);
+    }
+
     private boolean declares(String pluginId, String tool) {
         PluginService ps = plugins.getIfAvailable();
         PluginService.PluginMetadata meta = ps == null ? null : ps.getPlugin(pluginId);

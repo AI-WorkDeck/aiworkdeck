@@ -185,6 +185,8 @@ cd /root/aiworkdeck/deploy/self-host
 - 只测试过单台服务器。多台、负载均衡、云数据库都没有测试。
 - 手机个人助理的回答默认不带 AI 标识（GB 45438-2025 附录 E）。你在国内向公众提供这项服务时，由你自己判断是否需要：品牌里填 `sites.cn.legal.aigcProducer`（你的公司），
   云后端设环境变量 `AWD_ASSISTANT_AIGC_LABEL_ENABLED=true`。安装脚本不会替你打开；不要用默认品牌打开，那样写的是我们的公司名。
+- 桌面端用平台模型新建的 Word、PPT、Excel、PDF、PNG，也按 `sites.cn.legal.aigcProducer` 在文件属性里写隐藏标识，不需要服务器开关。用默认品牌只改服务器地址时不会写；
+  填了你自己的公司名就会写。用户自带密钥或用本机模型生成的不写。
 - 手机中转只支持本机磁盘或阿里云 OSS，不支持 S3 协议的存储。
 - 没有在自建环境里测试过：真实的短信、验证码、支付、AI、OCR、语音转写，把第二份备份复制到另一台机器，换一台服务器，在 Word 里实际安装加载项。
 - 桌面端的组件包（PPT、解析、语音、诉讼图）需要另外构建和签名，见 [NATIVE_PACK_DISTRIBUTION.md](NATIVE_PACK_DISTRIBUTION.md)。

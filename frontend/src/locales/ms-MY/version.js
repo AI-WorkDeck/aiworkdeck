@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "{who} menambah {name} ke fail kes",
   "eventMemberRemoved": "{who} mengeluarkan {name} daripada fail kes",
   "eventMemberRoleChanged": "{who} menukar peranan {name} kepada {role}",
+  "eventOwnerTaken": "{who} mengambil alih projek",
+  "eventOwnerAssigned": "{who} melantik {name} sebagai penanggungjawab",
   "mergeTabName": "Semakan gabungan: {name}",
   "mergeHeadline": "Semakan gabungan · {name} · {main} mengubah {mainCount} tempat · {other} mengubah {otherCount} tempat · {conflicts} perenggan diubah di kedua-dua pihak",
   "mergeHeadlineReadonly": "Draf gabungan (baca sahaja) · {name}",

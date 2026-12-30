@@ -246,6 +246,7 @@ export default {
   memoryNoFirm: 'Team is not in a firm',
   memoryReasonNoProject: 'Open a project first',
   memoryReasonProjectForbidden: 'No access to this project',
+  memoryReasonProjectOwnerless: 'This project has no owner at the moment',
   memoryReasonTemporarilyUnavailable: 'Temporarily unavailable',
   memoryReasonNotConnected: 'Not signed in to an [[brand]] account',
   memoryReasonSharedUnconfigured: 'Not set up on this server',
