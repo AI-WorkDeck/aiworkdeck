@@ -232,6 +232,32 @@ public class AccountDeletionExecutorTest {
         assertTrue(only(p).getCheckpointJson().contains(sha("old-uid")));
     }
 
+    /** Both numbers in the folder's name start over with a new database, so they alone do not say whose it is. */
+    @Test
+    void assessmentFilesGoOnlyWhenTheyAreTheClosedPersonsAndNotOlderThanTheProject() throws IOException {
+        Path assessments = com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data").resolve("dpia-workbench");
+        Person p = person(), q = person();
+        Long mine = project(p.id, "CASE"), older = project(q.id, "CASE");
+        Path own = write(assessments.resolve("u" + p.id + "/p" + mine + "/state.json"));
+        Path somebodyElses = write(assessments.resolve("u9" + p.id + "/p" + mine + "/state.json"));
+        Path before = write(assessments.resolve("u" + q.id + "/p" + older + "/state.json"));
+        Files.setLastModifiedTime(before, java.nio.file.attribute.FileTime.from(Instant.now().minus(java.time.Duration.ofDays(400))));
+
+        deletion.deleteAccount(p.id, List.of(mine));
+        deletion.deleteAccount(q.id, List.of(older));
+        later();
+        cleanedUp(mine);
+        cleanedUp(older);
+        later();
+
+        assertFalse(projects.existsById(mine) || projects.existsById(older));
+        assertFalse(Files.exists(own.getParent()));
+        assertTrue(Files.exists(somebodyElses));
+        assertTrue(Files.exists(before));
+        for (Person one : List.of(p, q)) assertEquals("NEEDS_REVIEW", only(one).getStatus());
+        assertTrue(only(q).getCheckpointJson().contains("plugin-data/dpia-workbench/u" + q.id + "/p" + older));
+    }
+
     @Test
     void contentThatCouldNotBeMovedAsideStopsTheDeletion() throws IOException {
         Person p = person();

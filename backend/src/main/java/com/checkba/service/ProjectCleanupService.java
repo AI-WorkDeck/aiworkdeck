@@ -118,7 +118,7 @@ public class ProjectCleanupService {
      * @param directoryMark 通知云端把这个案卷从账号目录里去掉
      * @param quiet         注销授权的清理：不算普通删除，不通知本地监听
      * @param keys          案卷目录之外的存储对象
-     * @param only          留底目录里只删这几处（相对存储根）；null 为整个目录。注销时用：同号旧案卷留下的不能一起删
+     * @param only          留底和插件材料里只删这几处（相对存储根，或绝对路径）；null 为整个目录。注销时用：同号旧案卷留下的不能一起删
      */
     record Leftovers(boolean ownFiles, boolean ownsHistory, boolean directoryMark, boolean quiet, List<String> keys,
                      Map<Parent, List<String>> ids, List<String> only) {
@@ -306,7 +306,7 @@ public class ProjectCleanupService {
                 : List.of(root.resolve(DocumentMirrorWriter.KEPT_ROOT).resolve(number), root.resolve("retained-originals").resolve(number));
         for (Path dir : kept)
             done &= step(id, "originals", () -> deleteTree(dir));
-        done &= step(id, "plugin files", () -> { for (Path dir : PluginCaseFiles.of(BrandConfig.get().dataDir(), id)) deleteTree(dir); });
+        if (left.only() == null) done &= step(id, "plugin files", () -> { for (Path dir : PluginCaseFiles.of(BrandConfig.get().dataDir(), id)) deleteTree(dir); });
         if (left.ownsHistory()) {
             done &= step(id, "history", () -> deleteTree(repos.gitDir(id)));
             done &= step(id, "versions", () -> {

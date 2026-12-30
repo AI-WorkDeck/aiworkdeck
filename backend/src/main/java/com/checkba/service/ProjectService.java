@@ -618,6 +618,7 @@ public class ProjectService {
                     memoryRepoService.gitDir(memoryRepoKey), memoryRepoService.workTree(memoryRepoKey))) requireCloudPath(path);
             List<String> only = new java.util.ArrayList<>(), left = new java.util.ArrayList<>();
             sortKeptCopies(id, ownerId, only, left);
+            sortPluginFiles(project, only, left);
             if (!ownsHistory) left.add("repos/project-" + id + ".git");
             cleanups.begin(id);
             cleanups.register(id, true, ownsHistory, false, true, List.of(), only);
@@ -665,6 +666,27 @@ public class ProjectService {
                 java.util.regex.Matcher file = KEPT_ORIGINAL.matcher(name);
                 (file.matches() && files.contains(file.group(1)) ? own : others).add(path);
             }
+        }
+    }
+
+    /**
+     * A plugin's folder is named after the person's and the project's number, and both start over with a new database:
+     * it is this project's when it is the owner's and nothing in it is older than the project.
+     */
+    private void sortPluginFiles(Project project, List<String> own, List<String> others) {
+        Path data = com.checkba.brand.BrandConfig.get().dataDir();
+        try {
+            for (Path dir : com.checkba.service.plugin.PluginCaseFiles.of(data, project.getId())) {
+                boolean mine = dir.getParent().getFileName().toString().equals("u" + project.getUserId()) && project.getCreatedAt() != null;
+                if (mine) try (var all = Files.walk(dir)) {
+                    java.time.Instant created = project.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant();
+                    for (Path path : all.toList())
+                        mine &= !Files.getLastModifiedTime(path, LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(created);
+                }
+                if (mine) own.add(dir.toString()); else others.add(data.relativize(dir).toString().replace('\\', '/'));
+            }
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
         }
     }
 
