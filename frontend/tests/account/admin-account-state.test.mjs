@@ -12,7 +12,7 @@ import * as SSR from 'vue/server-renderer'
 import { personalName } from '../../src/utils/editorAuthor.js'
 import { modelFieldsToSave } from '../../src/utils/modelSettings.js'
 const source = readFileSync(new URL('../../src/components/admin/AdminPane.vue', import.meta.url), 'utf8')
-const section = source.slice(source.indexOf('<!-- 未连接：'), source.indexOf('<!-- 文件缓存区存储位置。'))
+const section = source.slice(source.indexOf('<!-- 未连接：'), source.indexOf('<!-- 团队 vault 位置'))
 const compiled = compileTemplate({ source: section, filename: 'AdminPane.vue', id: 'account-state', ssr: true, ssrCssVars: [] })
 assert.deepEqual(compiled.errors, [])
 const body = compiled.code.replace(/^import \{([\s\S]*?)\} from "vue"$/m, 'const {$1} = Vue').replace(/^import \{([\s\S]*?)\} from "vue\/server-renderer"$/m, 'const {$1} = SSR').replace(/\bas\b/g, ':').replace('export function ssrRender', 'function ssrRender')
