@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
@@ -299,21 +300,33 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
 
     @Override
     public boolean overlaps(Long projectId) {
+        try {
+            return overlapsOrThrow(projectId);
+        } catch (RuntimeException e) {
+            return failed("project", e);
+        }
+    }
+
+    @Override
+    public boolean overlapsOrThrow(Long projectId) {
         if (projectId == null || !localMode) return false;
+        boolean unreadable = false;
         try {
             storage.hasLocalRootForVersionLock(projectId);
             Path project = realOf(storage.projectRoot(projectId));
             for (Path root : roots(project.resolve(FILE))) {
                 if (!root.startsWith(project) && !project.startsWith(root)) continue;
                 Vault v = of(root);
-                if (v.ever() || !v.folders().isEmpty()) return true;
+                if (v.state().unreadable()) unreadable = true;
+                else if (v.ever() || !v.folders().isEmpty()) return true;
             }
-            return false;
         } catch (StorageException | InvalidPathException nowhere) {
-            return anywhere();
-        } catch (IOException | RuntimeException e) {
-            return failed("project", e);
+            unreadable = anywhere(); // where it lies is unknown, and there is a listed folder it could be in
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
+        if (unreadable) throw new IllegalStateException("cannot tell whether a listed folder lies there");
+        return false;
     }
 
     private boolean coveredIn(Path root, Path path) {
