@@ -42,6 +42,6 @@
 
 - 判定在 `utils/docxRevisionCheck.js`：原文件的插入/删除文字、被插入/删除的段落标记、整行修订，与只读命令 `get_opened_revisions` 读到的比。按字符的多重集比，**不比处数**：引擎会合并相邻的同作者修订，也会把同文字的删加插记成移动。
 - 不算丢：只有格式修订、只有空格/图片/域、单元格级 `cellIns`/`cellDel`、整行修订已在时单元格里重复的段落标记。存盘才丢而打开时还在的不提示。
-- **宁可不说也不误报**：有一条修订读不到、命令出错、文档已换，一律静默。长文件打开后引擎要忙几十秒排版，命令会先超时：`EDITOR_RESULT_TIMEOUT` 与 `REVIEW_READ_SUPERSEDED` 有限次重试。用户已动过文档时只比删除；修订总数变少（接受/拒绝过）就不说。
+- **宁可不说也不误报**：有一条修订读不到、命令出错、文档已换，一律静默。长文件打开后引擎要忙几十秒排版，命令会先超时：`EDITOR_RESULT_TIMEOUT` 与 `REVIEW_READ_SUPERSEDED` 有限次重试。第一次读到完整结果之前文档被改过（打字、接受、拒绝都算），就不再比、不说。域（复杂域与 `fldSimple`）里的修订不比，超链接和目录除外。
 - 不比的路径：首次装载超时后迟到成功（`onLateLoadResult`）、换引擎（`_engineRenewal`）、旧 `.doc`、Calc/Impress（没有这类修订）。
 - 改判定或命令后，除 `tests/lowa-unit/docx-revision-check.test.mjs` 和 `npm run test:lowa-revisions-not-shown` 外，还要在带修订的公开 docx 上重数「丢了且提示」「都在却提示」两个数，后者必须是 0。
