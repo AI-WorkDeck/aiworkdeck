@@ -122,7 +122,7 @@ class AccountSharedData {
         return true;
     }
 
-    /** What an assignment did on its own is in no list of the project's conversations; only the person who gave it could open it. */
+    /** What an assignment did on its own is in no list of the project's conversations; only the person who gave it could open it. Its memories went before (AccountLeftoverData). */
     private void deleteHiddenConversations(Map<String, Object> user) {
         List<String> hidden = entityManager.createQuery("select distinct m.conversationId from ProjectAiMessage m where m.userId = :user and m.conversationScope = '"
                 + ConversationIssuanceService.ASSIGNMENT_SCOPE + "'", String.class).setParameter("user", user.get("user")).getResultList();
@@ -131,7 +131,6 @@ class AccountSharedData {
             run("delete from ProjectAiMessageAttachment x where x.messageId in (select m.id from ProjectAiMessage m where m.conversationId = :id)", conversation);
             for (String part : List.of("ConversationSummary", "ConversationFileChange", "AgentTodoList", "AgentRunRecord", "AgentInboxItem"))
                 run("delete from " + part + " x where x.conversationId = :id", conversation);
-            run("delete from MemoryEntry x where x.conversationId = :id and x.scope = 'conversation'", conversation);
             run("delete from ProjectAiMessage x where x.conversationId = :id", conversation);
         }
     }

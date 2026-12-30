@@ -5,9 +5,7 @@ package com.checkba.service.mobile;
 
 import com.aliyun.oss.OSS;
 import com.aliyun.oss.OSSException;
-import com.aliyun.oss.model.OSSObject;
-import com.aliyun.oss.model.ObjectMetadata;
-import com.aliyun.oss.model.PutObjectResult;
+import com.aliyun.oss.model.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
@@ -17,6 +15,9 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -113,5 +114,62 @@ class MobileRelayOssBlobStoreTest {
             assertFalse(out.contains("awdk_synthetic_test_value"), out);
             assertTrue(out.contains("OSSException"), out);
         }
+    }
+
+    /** dev-board#2715: a bucket that never kept versions answers without a status. */
+    @Test
+    void onlyABucketThatNeverKeptVersionsCountsAsHavingNone() {
+        when(oss.getBucketVersioning("awd-mobile-relay")).thenReturn(new BucketVersioningConfiguration(null));
+        assertDoesNotThrow(store::requireNoOldVersions);
+        for (String status : List.of(BucketVersioningConfiguration.ENABLED, BucketVersioningConfiguration.SUSPENDED)) {
+            when(oss.getBucketVersioning("awd-mobile-relay")).thenReturn(new BucketVersioningConfiguration(status));
+            assertThrows(IllegalStateException.class, store::requireNoOldVersions, status);
+        }
+        when(oss.getBucketVersioning("awd-mobile-relay")).thenThrow(new OSSException("no permission"));
+        assertThrows(OSSException.class, store::requireNoOldVersions);
+    }
+
+    @Test
+    void oneAccountsObjectsAreListedToTheLastPageAndNoOtherAccounts() {
+        when(oss.listObjectsV2(any(ListObjectsV2Request.class))).thenAnswer(inv -> {
+            ListObjectsV2Request asked = inv.getArgument(0);
+            assertEquals("awd-mobile-relay", asked.getBucketName());
+            ListObjectsV2Result page = new ListObjectsV2Result();
+            boolean first = asked.getContinuationToken() == null;
+            OSSObjectSummary found = new OSSObjectSummary();
+            found.setKey(asked.getPrefix() + (first ? "a" : "b"));
+            found.setLastModified(new Date(5000));
+            page.addObjectSummary(found);
+            page.setTruncated(first);
+            page.setNextContinuationToken(first ? "more" : null);
+            return page;
+        });
+        assertEquals(List.of("mobile-relay/12/a", "mobile-relay/12/b", "mobile-backup/12/a", "mobile-backup/12/b"),
+                store.stored(12L).stream().map(MobileRelayBlobStore.StoredObject::locator).toList());
+        assertEquals(java.time.Instant.ofEpochMilli(5000), store.stored(12L).get(0).modifiedAt());
+    }
+
+    @Test
+    void uploadsNeverFinishedAreEndedAndCheckedAgain() {
+        List<MultipartUpload> open = new ArrayList<>();
+        for (String key : List.of("mobile-relay/12/a", "mobile-backup/12/b", "mobile-backup/123/c")) {
+            MultipartUpload upload = new MultipartUpload();
+            upload.setKey(key);
+            upload.setUploadId("upload-" + key);
+            open.add(upload);
+        }
+        when(oss.listMultipartUploads(any())).thenAnswer(inv -> {
+            MultipartUploadListing page = new MultipartUploadListing("awd-mobile-relay");
+            open.stream().filter(u -> u.getKey().startsWith(inv.getArgument(0, ListMultipartUploadsRequest.class).getPrefix())).forEach(page::addMultipartUpload);
+            return page;
+        });
+        assertThrows(IllegalStateException.class, () -> store.abortUploads(12L), "still listed afterwards");
+        when(oss.abortMultipartUpload(any())).thenAnswer(inv -> {
+            AbortMultipartUploadRequest asked = inv.getArgument(0);
+            open.removeIf(u -> u.getKey().equals(asked.getKey()) && u.getUploadId().equals(asked.getUploadId()));
+            return null;
+        });
+        store.abortUploads(12L);
+        assertEquals(List.of("mobile-backup/123/c"), open.stream().map(MultipartUpload::getKey).toList());
     }
 }

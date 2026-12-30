@@ -1196,7 +1196,18 @@ public class MeetingTranscriptionService {
 
     /** objectKey 由 meeting 派生（确定性），完成/失败后可无状态清理。 */
     private String ossObjectKey(MeetingRecording meeting, String ext) {
-        return "awd-meetings/" + meeting.getProjectId() + "/" + meeting.getId() + "." + ext;
+        return ossObjectKey(meeting.getProjectId(), meeting.getId(), ext);
+    }
+
+    private static String ossObjectKey(Long project, Long meeting, String ext) {
+        return "awd-meetings/" + project + "/" + meeting + "." + ext;
+    }
+
+    /** Deletes what a recording left with the transcription service, also when its row is already gone. Fails unless it is certain. */
+    public void deleteUploads(Long project, Long meeting) {
+        MeetingAsrSettings settings = loadSettings();
+        if (!settings.configured()) return;
+        for (String ext : List.of("mp3", "webm")) ossClient.delete(settings, ossObjectKey(project, meeting, ext));
     }
 
     private void cleanupOss(MeetingRecording meeting, MeetingAsrSettings settings) {

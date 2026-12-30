@@ -25,6 +25,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -53,6 +54,7 @@ public class AccountDeletionExecutor {
     private final AccountDeletionJobRepository jobs;
     private final AccountClosureRegister register;
     private final ProjectService projects;
+    private final AccountPersonalData personal;
     private final ProjectStoreQuarantine quarantine;
     private final ProjectCleanupRepository cleanups;
     private final TransactionTemplate transaction;
@@ -65,11 +67,12 @@ public class AccountDeletionExecutor {
 
     public AccountDeletionExecutor(AccountDeletionExecutionProperties properties, AccountDeletionJobRepository jobs, AccountClosureRegister register,
                                    ProjectService projects, ProjectStoreQuarantine quarantine, ProjectCleanupRepository cleanups,
-                                   AccountPersonalData personal, AccountSharedData shared, PlatformTransactionManager transactions, Environment environment, SiteProfileService site) {
+                                   AccountPersonalData personal, AccountSharedData shared, AccountLeftoverData leftovers, PlatformTransactionManager transactions, Environment environment, SiteProfileService site) {
         this.properties = properties;
         this.jobs = jobs;
         this.register = register;
         this.projects = projects;
+        this.personal = personal;
         this.quarantine = quarantine;
         this.cleanups = cleanups;
         this.transaction = new TransactionTemplate(transactions);
@@ -80,8 +83,19 @@ public class AccountDeletionExecutor {
         steps.put("own conversations", shared::deleteOwnConversations);
         steps.put("access", shared::endAccess);
         steps.put("accounts", shared::keepOnlyAccounts);
-        steps.put("shared content", shared::leaveSharedContent);
+        steps.put("memory", leftovers::deleteMemory);
+        // Its conversations tell which memories of a shared project are this person's.
+        steps.put("shared content", job -> isDone(job, "memory") && shared.leaveSharedContent(job));
+        steps.put("feedback", leftovers::deleteFeedback);
+        steps.put("settings", leftovers::deleteSettings);
         steps.put("projects", this::deleteProjects);
+        // Backup rows still name what the backup cleanup deletes one by one.
+        steps.put("stored objects", job -> isDone(job, "personal files") && isDone(job, "personal rows") && personal.deleteObjects(job));
+        steps.put("recording uploads", job -> {
+            if (!isDone(job, "projects")) return false;
+            personal.deleteRecordingUploads(job);
+            return true;
+        });
     }
 
     @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
@@ -167,6 +181,7 @@ public class AccountDeletionExecutor {
             if (!"DELETE".equals(project.path("outcome").asText())) continue;
             long id = project.path("id").asLong();
             try {
+                personal.forgetRecognisedText(id);
                 transaction.executeWithoutResult(status -> deleteProject(job.getId(), job.getUserId(), id, project.path("uid").asText(null)));
                 // The row stays until the files are gone and the time for late writes has passed.
                 all &= !cleanups.existsById(id);
@@ -180,12 +195,14 @@ public class AccountDeletionExecutor {
 
     private void deleteProject(String jobId, Long owner, long id, String uid) {
         AccountDeletionJob job = jobs.lockById(jobId).orElseThrow();
-        ClosureDeletion result = quarantine.leftoversRemain(id) ? new ClosureDeletion(false, java.util.List.of())
+        List<Long> recordings = personal.recordings(id);
+        ClosureDeletion result = quarantine.leftoversRemain(id) ? new ClosureDeletion(false, List.of())
                 : projects.deleteForClosedAccount(id, owner, uid, () -> !register.hasTraces(id, owner));
-        if (result.done() && result.left().isEmpty()) return;
+        if (result.done() && result.left().isEmpty() && recordings.isEmpty()) return;
         note(job, checkpoint -> checkpoint.path("projects").forEach(entry -> {
             if (entry.path("id").asLong() != id) return;
             if (!result.done()) ((ObjectNode) entry).put("outcome", "REVIEW");
+            else if (!recordings.isEmpty()) recordings.forEach(((ObjectNode) entry).putArray("recordings")::add);
             ArrayNode left = result.left().isEmpty() ? null : ((ObjectNode) entry).putArray("left");
             result.left().forEach(path -> left.add(path));
         }));

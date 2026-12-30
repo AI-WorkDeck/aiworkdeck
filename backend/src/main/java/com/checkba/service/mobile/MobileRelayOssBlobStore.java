@@ -4,6 +4,13 @@
 package com.checkba.service.mobile;
 
 import com.aliyun.oss.OSS;
+import com.aliyun.oss.model.AbortMultipartUploadRequest;
+import com.aliyun.oss.model.BucketVersioningConfiguration;
+import com.aliyun.oss.model.ListMultipartUploadsRequest;
+import com.aliyun.oss.model.ListObjectsV2Request;
+import com.aliyun.oss.model.ListObjectsV2Result;
+import com.aliyun.oss.model.MultipartUpload;
+import com.aliyun.oss.model.MultipartUploadListing;
 import com.aliyun.oss.model.ObjectMetadata;
 import lombok.extern.slf4j.Slf4j;
 
@@ -12,6 +19,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * OSS 实现（dev-board#236）：中转 blob 落平台自己的私有桶，locator = object key
@@ -81,6 +90,56 @@ public final class MobileRelayOssBlobStore implements MobileRelayBlobStore, Auto
             }
         }
         return false;
+    }
+
+    /** The slash at the end keeps account 12 apart from 123. */
+    private List<String> prefixes(Long userId) { return List.of(keyPrefix + userId + "/", "mobile-backup/" + userId + "/"); }
+
+    @Override
+    public List<StoredObject> stored(Long userId) {
+        List<StoredObject> found = new ArrayList<>();
+        for (String prefix : prefixes(userId)) {
+            String next = null;
+            do {
+                ListObjectsV2Request page = new ListObjectsV2Request(bucket, prefix);
+                page.setMaxKeys(1000);
+                page.setContinuationToken(next);
+                ListObjectsV2Result result = oss.listObjectsV2(page);
+                result.getObjectSummaries().forEach(o -> found.add(new StoredObject(o.getKey(), o.getLastModified().toInstant())));
+                next = result.isTruncated() ? result.getNextContinuationToken() : null;
+            } while (next != null);
+        }
+        return found;
+    }
+
+    /** A bucket that never kept versions answers without a status; one that stopped keeping them still has the old ones. */
+    @Override
+    public void requireNoOldVersions() {
+        String status = oss.getBucketVersioning(bucket).getStatus();
+        if (status != null && !BucketVersioningConfiguration.OFF.equals(status)) throw new IllegalStateException("the bucket keeps old versions");
+    }
+
+    @Override
+    public void abortUploads(Long userId) {
+        for (String prefix : prefixes(userId)) {
+            for (MultipartUpload upload : unfinished(prefix))
+                oss.abortMultipartUpload(new AbortMultipartUploadRequest(bucket, upload.getKey(), upload.getUploadId()));
+            if (!unfinished(prefix).isEmpty()) throw new IllegalStateException("unfinished uploads are still there");
+        }
+    }
+
+    private List<MultipartUpload> unfinished(String prefix) {
+        List<MultipartUpload> found = new ArrayList<>();
+        ListMultipartUploadsRequest page = new ListMultipartUploadsRequest(bucket);
+        page.setPrefix(prefix);
+        MultipartUploadListing result;
+        do {
+            result = oss.listMultipartUploads(page);
+            found.addAll(result.getMultipartUploads());
+            page.setKeyMarker(result.getNextKeyMarker());
+            page.setUploadIdMarker(result.getNextUploadIdMarker());
+        } while (result.isTruncated());
+        return found;
     }
 
     @Override

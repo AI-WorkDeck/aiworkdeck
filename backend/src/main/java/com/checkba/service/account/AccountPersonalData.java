@@ -3,7 +3,9 @@
 package com.checkba.service.account;
 
 import com.checkba.model.entity.*;
+import com.checkba.service.meeting.MeetingTranscriptionService;
 import com.checkba.service.mobile.MobileRelayBlobStore;
+import com.checkba.service.ocr.OcrExportService;
 import com.checkba.storage.StorageService;
 import com.checkba.storage.StorageServiceFactory;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -13,14 +15,20 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.apache.commons.codec.digest.DigestUtils;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.ReflectionUtils;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -51,6 +59,8 @@ class AccountPersonalData {
     private final AccountClosureRegister register;
     private final StorageServiceFactory storages;
     private final MobileRelayBlobStore relay;
+    private final OcrExportService ocr;
+    private final MeetingTranscriptionService meetings;
     private final ObjectMapper json;
     private final TransactionTemplate transaction;
     /** Entity name to the column that names the person. */
@@ -58,11 +68,14 @@ class AccountPersonalData {
     @PersistenceContext
     private EntityManager entityManager;
 
-    AccountPersonalData(AccountClosureRegister register, StorageServiceFactory storages, MobileRelayBlobStore relay, ObjectMapper json,
+    AccountPersonalData(AccountClosureRegister register, StorageServiceFactory storages, MobileRelayBlobStore relay, OcrExportService ocr,
+                        MeetingTranscriptionService meetings, ObjectMapper json,
                         PlatformTransactionManager transactions) {
         this.register = register;
         this.storages = storages;
         this.relay = relay;
+        this.ocr = ocr;
+        this.meetings = meetings;
         this.json = json;
         this.transaction = new TransactionTemplate(transactions);
         for (var policy : DeletionPolicyRegistry.load().policies()) {
@@ -93,7 +106,11 @@ class AccountPersonalData {
             noted[0] = saved;
         });
         ObjectNode checkpoint = noted[0];
-        for (JsonNode locator : checkpoint.path("inbox")) failures.attempt(() -> deleteFromRelay(job, locator.asText()));
+        failures.attempt(() -> {
+            if (checkpoint.path("inbox").isEmpty()) return;
+            relay.requireNoOldVersions();
+            for (JsonNode locator : checkpoint.path("inbox")) failures.attempt(() -> deleteFromRelay(job, locator.asText()));
+        });
         for (JsonNode moved : checkpoint.path("moved")) failures.attempt(() -> deleteMovedOriginal(job, moved));
         failures.rethrow();
         note(job, saved -> {
@@ -101,6 +118,53 @@ class AccountPersonalData {
             saved.remove("moved");
         });
         return true;
+    }
+
+    /**
+     * What storage still holds under this person's number although no row names it. Numbers can be given out again after a
+     * database was restored, so anything older than the account is left for somebody to look at.
+     */
+    boolean deleteObjects(AccountDeletionJob job) {
+        Long user = job.getUserId();
+        relay.requireNoOldVersions();
+        relay.abortUploads(user);
+        String created = register.read(job.getCheckpointJson()).path("accountCreatedAt").asText(null);
+        Failures failures = new Failures();
+        for (MobileRelayBlobStore.StoredObject object : relay.stored(user)) failures.attempt(() -> {
+            if (created == null || object.modifiedAt().isBefore(Instant.parse(created))) leave(job, object.locator());
+            else deleteFromRelay(job, object.locator());
+        });
+        failures.rethrow();
+        return true;
+    }
+
+    /** Text recognised from the project's scans is kept outside it, by the content of the file. */
+    void forgetRecognisedText(Long project) {
+        StorageService storage = storages.getStorageService();
+        for (String path : entityManager.createQuery("select f.filePath from ProjectFile f where f.projectId = :project and f.filePath is not null", String.class)
+                .setParameter("project", project).getResultList()) {
+            if (!path.toLowerCase(Locale.ROOT).matches(".*\\.(pdf|png|jpe?g|webp|bmp|gif|tiff?)") || !storage.exists(path)) continue;
+            try (InputStream in = storage.load(path).getInputStream()) {
+                ocr.forget(DigestUtils.sha256Hex(in));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+    }
+
+    List<Long> recordings(Long project) {
+        return entityManager.createQuery("select m.id from MeetingRecording m where m.projectId = :project", Long.class)
+                .setParameter("project", project).getResultList();
+    }
+
+    /** Recordings of the deleted projects that were still out for transcription. Their rows are gone; the register kept the numbers. */
+    void deleteRecordingUploads(AccountDeletionJob job) {
+        Failures failures = new Failures();
+        for (JsonNode project : register.read(job.getCheckpointJson()).path("projects"))
+            for (JsonNode recording : project.path("recordings"))
+                failures.attempt(() -> meetings.deleteUploads(project.path("id").asLong(), recording.asLong()));
+        failures.rethrow();
+        note(job, saved -> saved.path("projects").forEach(project -> ((ObjectNode) project).remove("recordings")));
     }
 
     private void deleteWithFile(AccountDeletionJob job, Class<?> type, Long id, String path, String own) {

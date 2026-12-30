@@ -46,6 +46,18 @@ public interface MobileRelayBlobStore {
     /** Lifecycle cleanup must independently prove the locator belongs to this cloud account. */
     default boolean ownedLocator(Long userId,String locator) { return false; }
 
+    /** One stored object, whether or not a row still names it. */
+    record StoredObject(String locator, java.time.Instant modifiedAt) {}
+
+    /** Everything under one account's own number, in transit and backed up. Fails when it cannot be read completely. */
+    default java.util.List<StoredObject> stored(Long userId) { throw new UnsupportedOperationException("Listing unavailable"); }
+
+    /** Fails unless deleting an object here leaves no older version of it behind. */
+    default void requireNoOldVersions() { throw new UnsupportedOperationException("Version state unavailable"); }
+
+    /** Ends the uploads one account never finished; the parts already sent go with them. */
+    default void abortUploads(Long userId) { throw new UnsupportedOperationException("Upload state unavailable"); }
+
     /** 删除失败只 warn 绝不抛——blob 删不掉不该挡住 ACK/TTL 的行级操作。 */
     void deleteQuietly(String locator);
 }

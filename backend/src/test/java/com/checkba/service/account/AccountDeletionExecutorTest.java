@@ -27,6 +27,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -53,7 +54,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 /** What the executor removes after an account was closed, and above all what it leaves alone (dev-board#2715). */
 @SpringBootTest(properties = {
@@ -80,9 +81,14 @@ public class AccountDeletionExecutorTest {
     @Autowired EntityManager em;
     @Autowired JdbcTemplate jdbc;
     @Autowired com.checkba.service.SystemSettingService settings;
+    @Autowired com.checkba.version.memory.MemoryRepoService memoryRepos;
+    @Autowired @org.springframework.beans.factory.annotation.Qualifier("memoryEmbeddingStore")
+    dev.langchain4j.store.embedding.EmbeddingStore<dev.langchain4j.data.segment.TextSegment> vectors;
     @Autowired PlatformTransactionManager transactionManager;
     @MockBean MobileBillingClient website;
     @MockBean LawFirmAuthority firms;
+    @MockBean com.checkba.service.meeting.MeetingOssClient meetingUploads;
+    @SpyBean com.checkba.service.mobile.MobileRelayBlobStore relay;
 
     @TempDir static Path root;
 
@@ -620,7 +626,264 @@ public class AccountDeletionExecutorTest {
         assertNotNull(field(stored(uses.get(1)), "usedByName"));
     }
 
+    // ---------- feedback, settings, memory ----------
+
+    @Test
+    void ordinaryFeedbackLosesThePersonAndAReviewCaseStaysWhole() throws IOException {
+        Person p = person();
+        Person colleague = person();
+        Map<String, UserFeedback> mine = new HashMap<>();
+        for (String status : List.of("NEW", "HELD", "FAILED", "EMAILED", "PR_OPENED", "SKIPPED", "RESOLVED")) mine.put(status, feedback(p, status, Map.of()));
+        UserFeedback review = feedback(p, "NEW", Map.of("source", "CLOUD", "platform", "system-content-review",
+                "installId", "mobile-assistant-" + p.id, "clientRef", "review-1"));
+        UserFeedback theirs = feedback(colleague, "NEW", Map.of());
+        deletion.deleteAccount(p.id, List.of());
+        later();
+
+        for (String status : mine.keySet()) {
+            UserFeedback row = mine.get(status);
+            UserFeedback now = (UserFeedback) stored(row);
+            assertFalse(Files.exists(root.resolve("feedback/" + row.getId())), status);
+            assertEquals(0, partsOf(row), status);
+            if (List.of("SKIPPED", "RESOLVED").contains(status)) {
+                assertNull(now, status);
+                continue;
+            }
+            assertEquals(List.of("EMAILED", "PR_OPENED").contains(status) ? status : "SKIPPED", now.getStatus(), "nothing is left to look into");
+            assertEquals("BUG", now.getKind());
+            assertEquals("1.0", now.getAppVersion());
+            for (String gone : List.of("userId", "installId", "clientRef", "projectId", "text", "voiceTranscript", "page", "platform", "contextJson",
+                    "triageJson", "lastError", "resolvedBy", "reporterResponse")) assertNull(field(now, gone), status + " " + gone);
+        }
+        for (UserFeedback kept : List.of(review, theirs)) {
+            assertEquals("synthetic", ((UserFeedback) stored(kept)).getText());
+            assertNotNull(((UserFeedback) stored(kept)).getUserId());
+            assertEquals(2, partsOf(kept));
+            assertTrue(Files.exists(root.resolve("feedback/" + kept.getId() + "/0.png")));
+        }
+        assertEquals("ONLINE_DONE", only(p).getStatus());
+    }
+
+    @Test
+    void settingsThatAreCertainlyThePersonsGoAndEveryOtherStays() {
+        Person p = person();
+        Person colleague = person();
+        save(blank(CloudConnection.class), Map.of("userId", p.id, "accountFingerprint", "aaaaaaaaaaaa"));
+        save(blank(TrialBalance.class), Map.of("userId", p.id, "accountFingerprint", "bbbbbbbbbbbb"));
+        Set<String> gone = new HashSet<>(), stay = new HashSet<>(Set.of("vault.local_ai_seen", "ai.crossBorder.recordHold", "synthetic.other"));
+        for (String account : List.of("local", "aaaaaaaaaaaa", "bbbbbbbbbbbb")) {
+            gone.addAll(credentials(p.id, account));
+            stay.addAll(credentials(colleague.id, account));
+            // The same number at the start of a longer one.
+            stay.addAll(credentials(p.id * 10, account));
+        }
+        for (Person who : List.of(p, colleague)) for (String end : List.of("", ".version", ".at"))
+            (who == p ? gone : stay).add("user." + who.id + ".ocr.fallback" + end);
+        for (Set<String> keys : List.of(gone, stay)) keys.forEach(key -> settings.set(key, "synthetic"));
+        settings.set("plugin-background.registrations", "[" + background(p) + "," + background(colleague) + "]");
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        gone.forEach(key -> assertNull(settings.get(key, null), key));
+        stay.forEach(key -> assertEquals("synthetic", settings.get(key, null), key));
+        assertEquals("[" + background(colleague) + "]", settings.get("plugin-background.registrations", null));
+        assertFalse(only(p).getCheckpointJson().contains("credentials\":"));
+        assertEquals("ONLINE_DONE", only(p).getStatus());
+    }
+
+    @Test
+    void anUnreadableListOfBackgroundCallsIsNotReplaced() {
+        Person p = person();
+        settings.set("plugin-background.registrations", "not json");
+        try {
+            deletion.deleteAccount(p.id, List.of());
+            later();
+            assertEquals("not json", settings.get("plugin-background.registrations", null));
+            assertEquals("BLOCKED", only(p).getStatus());
+        } finally {
+            settings.remove("plugin-background.registrations");
+        }
+    }
+
+    @Test
+    void whatWasRememberedAboutThePersonGoesAndWhatTheProjectRemembersStays() throws IOException {
+        Person p = person();
+        Person colleague = person();
+        Long shared = project(colleague.id, "CASE");
+        member(shared, p.id, "PARTICIPANT");
+        List<MemoryEntry> gone = new ArrayList<>(), stay = new ArrayList<>();
+        for (Person who : List.of(p, colleague)) {
+            List<MemoryEntry> own = who == p ? gone : stay;
+            own.add(remembered(who, "user", null));
+            own.add(remembered(who, "user", shared));
+            own.add(remembered(who, "global", null));
+            own.add(remembered(who, "conversation", null));
+            stay.add(remembered(who, "project", shared));
+            // In a conversation only this person could open, and in one the whole project reads.
+            for (String kind : List.of("assignment", "litigation-visual")) {
+                String conversation = UUID.randomUUID().toString();
+                Map<String, Object> message = new HashMap<>(Map.of("projectId", shared, "userId", who.id, "role", "USER", "conversationId", conversation));
+                message.put("conversationScope", kind);
+                save(blank(ProjectAiMessage.class), message);
+                (kind.equals("assignment") ? own : stay).add(remembered(who, "conversation", shared, conversation));
+            }
+        }
+        List<Object> goneToo = new ArrayList<>(), stayToo = new ArrayList<>();
+        for (Person who : List.of(p, colleague)) {
+            List<Object> rows = who == p ? goneToo : stayToo;
+            MemoryDocumentSpace space = save(blank(MemoryDocumentSpace.class), Map.of("scope", "user", "ownerKey", who.id.toString()));
+            rows.add(space);
+            rows.add(save(blank(MemoryDocument.class), Map.of("spaceId", space.getId())));
+            rows.add(save(blank(MemoryRemote.class), Map.of("repoKey", "user-" + who.id + "-memory")));
+            write(memoryRepos.gitDir("user-" + who.id + "-memory").resolve("HEAD"));
+        }
+        // A project with the same number as the person.
+        stayToo.add(save(blank(MemoryDocumentSpace.class), Map.of("scope", "project", "ownerKey", p.id.toString())));
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        gone.forEach(entry -> assertTrue(stored(entry) == null && !indexed(entry), entry.getScope()));
+        stay.forEach(entry -> assertTrue(stored(entry) != null && indexed(entry), entry.getScope()));
+        goneToo.forEach(row -> assertNull(stored(row), row.getClass().getSimpleName()));
+        stayToo.forEach(row -> assertNotNull(stored(row), row.getClass().getSimpleName()));
+        assertFalse(Files.exists(memoryRepos.gitDir("user-" + p.id + "-memory")));
+        assertTrue(Files.exists(memoryRepos.gitDir("user-" + colleague.id + "-memory")));
+        assertEquals("ONLINE_DONE", only(p).getStatus());
+    }
+
     // ---------- fixtures ----------
+
+    // ---------- stored objects ----------
+
+    /** Account numbers can come back after a database was restored, so what is older than the account is somebody else's. */
+    @Test
+    void whatStorageStillHoldsForThePersonGoesAndWhatIsOlderThanTheAccountStays() throws IOException {
+        Person p = person();
+        Path photo = write(root.resolve("mobile-relay/" + p.id + "/unlisted"));
+        Path backup = write(root.resolve("mobile-backup/" + p.id + "/unlisted"));
+        Path older = write(root.resolve("mobile-backup/" + p.id + "/older"));
+        Files.setLastModifiedTime(older, java.nio.file.attribute.FileTime.from(Instant.now().minus(Duration.ofDays(9))));
+        Path other = write(root.resolve("mobile-backup/" + p.id + "0/theirs"));
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        assertFalse(Files.exists(photo));
+        assertFalse(Files.exists(backup));
+        assertTrue(Files.exists(older));
+        assertTrue(Files.exists(other), "a longer number starting the same way");
+        assertEquals("NEEDS_REVIEW", only(p).getStatus());
+        assertTrue(only(p).getCheckpointJson().contains("older"));
+    }
+
+    @Test
+    void storageThatKeepsOldVersionsStopsBeforeAnythingIsDeletedThere() throws IOException {
+        Person p = person();
+        Path photo = write(root.resolve("mobile-relay/" + p.id + "/photo"));
+        Path unlisted = write(root.resolve("mobile-backup/" + p.id + "/unlisted"));
+        doThrow(new IllegalStateException("synthetic")).when(relay).requireNoOldVersions();
+        deletion.deleteAccount(p.id, List.of());
+        jdbc.update("update account_deletion_job set checkpoint_json = replace(checkpoint_json, '\"inbox\":[]', ?) where user_id = ?",
+                "\"inbox\":[\"" + photo.toAbsolutePath().normalize() + "\"]", p.id);
+        later();
+        assertEquals("BLOCKED", only(p).getStatus());
+        assertTrue(Files.exists(photo));
+        assertTrue(Files.exists(unlisted));
+        doNothing().when(relay).requireNoOldVersions();
+        later();
+        assertFalse(Files.exists(photo));
+        assertFalse(Files.exists(unlisted));
+        assertEquals("ONLINE_DONE", only(p).getStatus());
+    }
+
+    @Test
+    void recordingsSentOutForTranscriptionGoWithTheirProject() {
+        for (String key : List.of("meeting.asr.access-key-id", "meeting.asr.access-key-secret", "meeting.asr.app-key", "meeting.oss.bucket", "meeting.oss.endpoint"))
+            settings.set(key, "synthetic");
+        Person p = person();
+        Person colleague = person();
+        Long own = project(p.id, "CASE"), shared = project(p.id, "CASE");
+        member(shared, colleague.id, "PARTICIPANT");
+        MeetingRecording mine = save(blank(MeetingRecording.class), Map.of("projectId", own, "createdBy", p.id));
+        save(blank(MeetingRecording.class), Map.of("projectId", shared, "createdBy", p.id));
+        doThrow(new IllegalStateException("synthetic")).doNothing().when(meetingUploads).delete(any(), anyString());
+        deletion.deleteAccount(p.id, List.of(own));
+        later();
+        cleanedUp(own);
+        later();
+        assertNull(stored(mine));
+        assertEquals("BLOCKED", only(p).getStatus());
+        later();
+        assertEquals("ONLINE_DONE", only(p).getStatus());
+        verify(meetingUploads, atLeastOnce()).delete(any(), eq("awd-meetings/" + own + "/" + mine.getId() + ".mp3"));
+        verify(meetingUploads, atLeastOnce()).delete(any(), eq("awd-meetings/" + own + "/" + mine.getId() + ".webm"));
+        verify(meetingUploads, never()).delete(any(), startsWith("awd-meetings/" + shared + "/"));
+    }
+
+    @Test
+    void textRecognisedFromTheProjectsFilesGoesWithThem() throws IOException {
+        Person p = person();
+        Long own = project(p.id, "CASE");
+        byte[] mine = Files.readAllBytes(write(file(own, "scan.pdf"), "synthetic scan " + own)), other = ("another scan " + own).getBytes(StandardCharsets.UTF_8);
+        var recognised = new com.checkba.service.ocr.OcrResultCache(root.toAbsolutePath().resolve(".ocr-cache"), 300);
+        recognised.put(mine, "cloud", "synthetic text");
+        recognised.put(mine, "local", "synthetic text");
+        recognised.put(other, "cloud", "synthetic text");
+        deletion.deleteAccount(p.id, List.of(own));
+        later();
+        assertNull(recognised.get(mine, "cloud"));
+        assertNull(recognised.get(mine, "local"));
+        assertNotNull(recognised.get(other, "cloud"));
+    }
+
+    private UserFeedback feedback(Person who, String status, Map<String, Object> more) throws IOException {
+        Map<String, Object> values = new HashMap<>();
+        for (String text : List.of("clientRef", "voiceTranscript", "page", "platform", "contextJson", "triageJson", "lastError", "resolvedBy", "reporterResponse", "text"))
+            values.put(text, "synthetic");
+        values.putAll(Map.of("userId", who.id, "source", "LOCAL", "installId", "i" + SEQ.incrementAndGet(), "projectId", 1L, "kind", "BUG",
+                "appVersion", "1.0", "status", status));
+        values.putAll(more);
+        UserFeedback row = save(blank(UserFeedback.class), values);
+        save(blank(FeedbackAttachment.class), Map.of("feedbackId", row.getId(), "storedName", "0.png"));
+        save(FeedbackHandlingEvent.create(row.getId(), "PROGRESS", "synthetic", null, 1L, "synthetic", LocalDateTime.now(), null, null), Map.of());
+        write(root.resolve("feedback/" + row.getId() + "/0.png"));
+        return row;
+    }
+
+    private long partsOf(UserFeedback row) {
+        long found = 0;
+        for (String part : List.of("FeedbackAttachment", "FeedbackHandlingEvent"))
+            found += em.createQuery("select count(x) from " + part + " x where x.feedbackId = :id", Long.class).setParameter("id", row.getId()).getSingleResult();
+        return found;
+    }
+
+    /** One of each kind of key a connection is kept under, written the way its own service writes it. */
+    private static List<String> credentials(Long user, String account) {
+        String digest = sha(user + ":" + account).substring(0, 24);
+        return List.of("plugin.credentials." + user + "." + account + ".synthetic.main", "plugin.credentials.dd-client." + user + "." + account,
+                "mcp.user." + digest, "plugin.credentials.mcp." + digest + ".one", "connector.courtlistener." + digest,
+                "plugin.credentials.connector.courtlistener." + digest + ".token");
+    }
+
+    private static String background(Person who) {
+        return "{\"pluginId\":\"synthetic\",\"userId\":" + who.id + ",\"projectId\":1,\"tool\":\"t\",\"args\":\"{}\"}";
+    }
+
+    private MemoryEntry remembered(Person who, String scope, Long project) { return remembered(who, scope, project, null); }
+
+    private MemoryEntry remembered(Person who, String scope, Long project, String conversation) {
+        Map<String, Object> values = new HashMap<>(Map.of("userId", who.id, "scope", scope));
+        if (project != null) values.put("projectId", project);
+        if (conversation != null) values.put("conversationId", conversation);
+        MemoryEntry entry = save(blank(MemoryEntry.class), values);
+        dev.langchain4j.data.segment.TextSegment text = dev.langchain4j.data.segment.TextSegment.from("synthetic");
+        text.metadata().put("memoryId", entry.getId().toString()).put("scope", scope);
+        vectors.add(dev.langchain4j.data.embedding.Embedding.from(new float[]{1, 0, 0}), text);
+        return entry;
+    }
+
+    private boolean indexed(MemoryEntry entry) {
+        return vectors.search(dev.langchain4j.store.embedding.EmbeddingSearchRequest.builder().maxResults(1)
+                .queryEmbedding(dev.langchain4j.data.embedding.Embedding.from(new float[]{1, 0, 0}))
+                .filter(dev.langchain4j.store.embedding.filter.MetadataFilterBuilder.metadataKey("memoryId").isEqualTo(entry.getId().toString()))
+                .build()).matches().size() == 1;
+    }
 
     private static Object field(Object entity, String name) { return ReflectionTestUtils.getField(entity, name); }
 
@@ -744,6 +1007,7 @@ public class AccountDeletionExecutorTest {
         u.setUsername("closure-" + n);
         u.setPassword("synthetic");
         u.setDisplayName("synthetic " + n);
+        u.setCreatedAt(LocalDateTime.now().minusDays(1));
         Long id = users.saveAndFlush(u).getId();
         String account = "acc-" + n;
         if (bound) {

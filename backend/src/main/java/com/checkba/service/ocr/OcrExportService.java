@@ -134,6 +134,9 @@ public class OcrExportService {
 
     // =================================================================== cloud
 
+    /** Drops the text recognised from a file with this SHA-256. */
+    public void forget(String sha256) { cache.forget(sha256); }
+
     /**
      * One raw RecognizeAllText result per page ("" for a blank page that was not uploaded).
      * All-or-nothing like {@link PdfCloudOcrService#recognizePages}; cached only with coordinates.

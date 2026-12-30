@@ -67,6 +67,18 @@ public class OcrResultCache {
         }
     }
 
+    /** Drops every result kept for a file with this SHA-256. */
+    public void forget(String sha256) {
+        try {
+            if (!Files.isDirectory(dir)) return;
+            try (var files = Files.newDirectoryStream(dir, sha256 + "-*.json.gz")) {
+                for (Path file : files) Files.deleteIfExists(file);
+            }
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     private Path file(byte[] content, String variant) {
         if (variant == null || !VARIANT.matcher(variant).matches())
             throw new IllegalArgumentException("invalid cache variant");

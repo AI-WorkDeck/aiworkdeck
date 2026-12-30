@@ -9,6 +9,7 @@ import com.checkba.model.entity.Project;
 import com.checkba.model.entity.User;
 import com.checkba.repository.AccountDeletionJobRepository;
 import com.checkba.repository.ProjectRepository;
+import com.checkba.service.ai.mcp.UserMcpConnectionService;
 import com.checkba.service.lawfirm.LawFirmAuthority;
 import com.checkba.service.lawfirm.LawFirmAuthority.FirmLookup;
 import com.checkba.service.lawfirm.LawFirmAuthority.FirmStanding;
@@ -33,10 +34,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -67,6 +70,7 @@ public class AccountClosureRegister {
     private final AccountDeletionJobRepository jobs;
     private final ProjectRepository projects;
     private final LawFirmAuthority firms;
+    private final AccountService accounts;
     private final ObjectMapper json;
     private final TransactionTemplate transaction;
     private final boolean desktop;
@@ -78,11 +82,12 @@ public class AccountClosureRegister {
     @PersistenceContext
     private EntityManager entityManager;
 
-    public AccountClosureRegister(AccountDeletionJobRepository jobs, ProjectRepository projects, LawFirmAuthority firms, ObjectMapper json,
+    public AccountClosureRegister(AccountDeletionJobRepository jobs, ProjectRepository projects, LawFirmAuthority firms, AccountService accounts, ObjectMapper json,
                                   PlatformTransactionManager transactions, Environment environment, SiteProfileService site) {
         this.jobs = jobs;
         this.projects = projects;
         this.firms = firms;
+        this.accounts = accounts;
         this.json = json;
         this.transaction = new TransactionTemplate(transactions);
         this.transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -154,7 +159,11 @@ public class AccountClosureRegister {
         job.setStatus(REGISTERED);
         job.setClosedAt(Instant.now());
         ObjectNode checkpoint = read(job.getCheckpointJson());
+        User closing = entityManager.find(User.class, userId);
+        if (closing != null && closing.getCreatedAt() != null)
+            checkpoint.put("accountCreatedAt", closing.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant().toString());
         rememberFiles(checkpoint, userId);
+        rememberCredentials(checkpoint, userId);
         job.setCheckpointJson(checkpoint.toString());
         jobs.save(job);
         entityManager.flush();
@@ -181,6 +190,22 @@ public class AccountClosureRegister {
         entityManager.createQuery("select r from MobileCaptureRemoval r where r.accountScope = :scope and r.state <> 'DONE'", MobileCaptureRemoval.class)
                 .setParameter("scope", "cloud:" + user).getResultList()
                 .forEach(r -> moved.addObject().put("path", r.getQuarantinePath()).put("file", r.getFileId()).put("uid", r.getFileUid()));
+    }
+
+    /**
+     * Some connections are kept under a digest of the person and the website account they were made with, which cannot be
+     * computed any more once the rows naming that account are gone. CourtListenerConnectorService uses the same digest
+     * as UserMcpConnectionService.
+     */
+    private void rememberCredentials(ObjectNode checkpoint, Long user) {
+        Set<String> signedInWith = new TreeSet<>(Set.of("local"));
+        for (String table : List.of("CloudConnection", "TrialBalance"))
+            signedInWith.addAll(entityManager.createQuery("select x.accountFingerprint from " + table + " x where x.userId = :user "
+                    + "and x.accountFingerprint is not null", String.class).setParameter("user", user).getResultList());
+        String current = accounts.accountFingerprintOrNull();
+        if (current != null) signedInWith.add(current);
+        ArrayNode credentials = checkpoint.putArray("credentials");
+        signedInWith.forEach(account -> credentials.add(UserMcpConnectionService.ownerDigest(user, account)));
     }
 
     /** A notice about an account the app has already deleted here. Takes no account lock: there is no row left to lock. */
