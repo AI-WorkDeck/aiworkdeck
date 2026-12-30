@@ -123,6 +123,7 @@
       @not-applied="showEditNotApplied"
       @ui-state="onToolbarState"
       @focus-editor="focusEditor"
+      @return-focus="returnFocusFromToolbar"
       @ai-format="onToolbarAiFormat"
       @slideshow="onSlideshow"
     />
@@ -1768,7 +1769,9 @@ export default {
                 && !this._pendingReload
                 && !this.docLoadFailed,
               onApplied: () => {
+                const lostNotice = this.recentLostInputNotice()
                 if (this.inputError && this._activeEpoch === activeEpoch) this.inputError = ''
+                if (lostNotice) this.inputError = lostNotice
               },
             })
             this._handoffReplayPromise = replay
@@ -1787,19 +1790,33 @@ export default {
         this.focusEditorIfSafe()
       }
     },
+    // An edit that lands clears an older "not applied" notice. One naming lost characters stays a while: typing on
+    // would otherwise wipe it before it can be read. Returns that notice while it is showing, else ''.
+    recentLostInputNotice() {
+      const lost = this._lostInput
+      return lost && lost.msg === this.inputError && Date.now() - lost.at < 10000 ? lost.msg : ''
+    },
     notifyDroppedHandoffInput(info = {}) {
       const reason = info.reason || 'failed'
       if (reason === 'unresponsive') this._unresponsiveDroppedText = (this._unresponsiveDroppedText || '') + (info.text || '')
-      const text = String((reason === 'unresponsive' ? this._unresponsiveDroppedText : info.text) || '').trim()
+      const lost = this._lostInput
+      const continued = !!(lost && lost.msg === this.inputError && lost.reason === reason && lost.epoch === (this._activeEpoch || 0)
+        && Date.now() - lost.at < 10000)
+      const dropped = reason === 'unresponsive' ? this._unresponsiveDroppedText : (continued ? lost.text : '') + (info.text || '')
+      const text = String(dropped || '').trim() || (reason === 'notTaken' && dropped ? '␣' : '')
       const fileName = (this.file && (this.file.name || this.file.fileName)) || ''
-      const title = this.$t('editor.notApplied.switchDroppedTitle')
+      const title = this.$t(reason === 'notTaken' ? 'editor.notApplied.title' : 'editor.notApplied.switchDroppedTitle')
       let msg = ''
       if (reason === 'switched' || reason === 'unmount') {
         msg = text
           ? this.$t('editor.notApplied.switchDroppedSwitched', { name: fileName, text })
           : this.$t('editor.notApplied.switchDroppedSwitchedNoText', { name: fileName })
       } else if (reason === 'stale') {
-        msg = this.$t('editor.notApplied.switchDroppedStale')
+        msg = text
+          ? this.$t('editor.notApplied.switchDroppedStaleText', { text })
+          : this.$t('editor.notApplied.switchDroppedStale')
+      } else if (reason === 'notTaken') {
+        msg = this.$t('editor.notApplied.inputNotTaken', { text })
       } else if (reason === 'compositionAborted') {
         msg = this.$t('editor.notApplied.switchDroppedComposition', { name: fileName, text })
       } else {
@@ -1809,9 +1826,10 @@ export default {
       }
       this.inputErrorTitle = title
       this.inputError = msg
+      this._lostInput = { msg, reason, epoch: this._activeEpoch || 0, text: dropped, at: Date.now() }
       const firstUnresponsive = reason === 'unresponsive' && !this._unresponsiveNotified
       if (firstUnresponsive) this._unresponsiveNotified = true
-      if ((firstUnresponsive || reason === 'switched' || reason === 'unmount' || reason === 'stale' || reason === 'compositionAborted' || reason === 'needsFocus' || reason === 'unavailable' || (reason === 'failed' && (!this.isEditorInputActive() || this._flushFinal)))
+      if ((firstUnresponsive || (reason === 'notTaken' && (!continued || !this.isEditorInputActive())) || reason === 'switched' || reason === 'unmount' || reason === 'stale' || reason === 'compositionAborted' || reason === 'needsFocus' || reason === 'unavailable' || (reason === 'failed' && (!this.isEditorInputActive() || this._flushFinal)))
         && typeof uni !== 'undefined' && typeof uni.showToast === 'function') {
         try { uni.showToast({ title: msg, icon: 'none', duration: 4000 }) } catch (_) {}
       }
@@ -1839,6 +1857,12 @@ export default {
           this._transportSend(msg)
         }
       } catch (e) { /* ignore */ }
+    },
+    // A toolbar button did its work (dev-board#3109): typing goes on in the document. A text field keeps the keyboard.
+    returnFocusFromToolbar() {
+      const el = typeof document !== 'undefined' ? document.activeElement : null
+      if (el && el !== this.webviewEl && typeof el.closest === 'function' && el.closest('button, [role="button"]')) { try { el.blur() } catch (_) {} }
+      this.focusEditorIfSafe()
     },
     isInteractiveFocusOutsideEditor(el, opts = {}) {
       if (typeof isExternalInteractiveFocus === 'function') {
@@ -2496,6 +2520,7 @@ export default {
     subscribeHostEvents(transport) {
       this._eventUnsub = transport.subscribe((msg) => {
         if (!msg || msg.__lo !== 'lo-relay') return
+        const lostNotice = this.recentLostInputNotice()
         if (msg.type === 'inline-review-request') {
           if (msg.action === 'autocomplete') {
             if (msg.session === this._inlineReviewHost?.session && typeof msg.data?.enabled === 'boolean') {
@@ -2606,7 +2631,7 @@ export default {
             this._inputHandoff?.markGuestFocused(this._activeEpoch)
           }
         } else if (msg.type === 'stale-input') {
-          this.notifyDroppedHandoffInput({ reason: 'stale', text: msg.text || '' })
+          this.notifyDroppedHandoffInput({ reason: msg.late ? 'notTaken' : 'stale', text: msg.text || '' })
         } else if (msg.type === 'composition-aborted') {
           this.notifyDroppedHandoffInput({ reason: 'compositionAborted', text: msg.text || '' })
         } else if (msg.type === 'user-input') {
@@ -2628,12 +2653,14 @@ export default {
           if (msg.down) this._pointerDownAt = Date.now()
           else this._pointerUpAt = Date.now()
         } else if (msg.type === 'input-error') {
-          this.showEditNotApplied(msg, { sure: msg.refused === true })
+          if (msg.code === 'INPUT_NOT_TAKEN' && msg.text) this.notifyDroppedHandoffInput({ reason: 'notTaken', text: msg.text })
+          else this.showEditNotApplied(msg, { sure: msg.refused === true })
         } else if (msg.type === 'modified' || msg.type === 'input-committed') {
           // 之前某个键「等待编辑器结果超时」，但引擎又报改动落地了：那条提示已经过时（R3）
           // input-committed：输入法上屏成功（不节流）。PPT 的上屏走原生按键，引擎不报 modified，
           // 而 modified 的中继有 500ms 前沿节流，这里不能只等它（0.98.1）。
           if (this.inputError) this.inputError = ''
+          if (lostNotice) this.inputError = lostNotice
           // the cell being typed into was committed (Enter, another cell): the hint no longer applies, unless the engine
           // still reports a cell being typed into (dev-board#2825); an IME text commit alone does not commit the cell
           if (msg.type === 'modified' && this.calcCellEditing && !this._calcCellEditLive) this.calcCellEditing = false

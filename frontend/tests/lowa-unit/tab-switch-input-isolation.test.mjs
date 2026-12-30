@@ -452,6 +452,7 @@ test('editing keys (Backspace/Delete/Enter/Space/Ctrl+X/V/Z) replay in exact ord
   }
 })
 
+const CLICK = Symbol('click')
 function createPairedHostGuestHarness() {
   const hostDom = new JSDOM('<!doctype html><html><body><div id="mounts"></div><button id="toolbar-btn">Bold</button><div class="etb-find-box"><input id="find-input" /></div><input id="chat"><div class="file-tree" tabindex="0" id="tree"></div></body></html>', { url: 'https://host.test/' })
   const guestDom = new JSDOM('<!doctype html><html><body><div id="wrap"><canvas id="qtcanvas" tabindex="0"></canvas></div></body></html>', { url: 'https://guest.test/' })
@@ -493,7 +494,7 @@ function createPairedHostGuestHarness() {
     const endStall = () => {
       stallEndsAt = 0
       if (dead) return
-      for (const [key, at] of stalledKeys.splice(0)) guestKey(key, at)
+      for (const [key, at] of stalledKeys.splice(0)) (key === CLICK ? guestClick : guestKey)(key === CLICK ? at : key, at)
       for (const fn of stalledTasks.splice(0)) fn()
     }
     const guestKey = (key, timeStamp = performance.now()) => swap(gw, () => {
@@ -501,6 +502,13 @@ function createPairedHostGuestHarness() {
       const target = !input.disabled && gw.document.activeElement === input ? input : gw.document.body
       if (dispatchKey(gw, target, key, { timeStamp }).defaultPrevented || target !== input) return
       dispatchInput(gw, input, key, { timeStamp })
+    })
+    const guestClick = (timeStamp = performance.now()) => swap(gw, () => {
+      for (const type of ['mousedown', 'mouseup']) {
+        const ev = new gw.MouseEvent(type, { button: 0, bubbles: true, cancelable: true })
+        Object.defineProperty(ev, 'timeStamp', { value: timeStamp, configurable: true })
+        gw.document.getElementById('qtcanvas').dispatchEvent(ev)
+      }
     })
     const el = doc.createElement('iframe')
     el.tabIndex = 0
@@ -556,7 +564,7 @@ function createPairedHostGuestHarness() {
       const fn = new Function('window', 'document', 'q', 'hostTransport', 'mk',
         EDITOR_MAIN.slice(a0, a1)
         + '\nlet activeOverlay = null;\n'
-        + 'activeOverlay = mk({ onActiveRecovered(){ editorActive = true }, onStaleInput: i => hostTransport.send({__lo:"lo-relay",type:"stale-input",...i}), onCompositionAborted: i => hostTransport.send({__lo:"lo-relay",type:"composition-aborted",...i}), initialActive: editorActive });\n'
+        + 'activeOverlay = mk({ onActiveRecovered(){ editorActive = true; hostTransport.send({__lo:"lo-relay",type:"active-recovered",epoch:editorActiveEpoch}) }, onStaleInput: i => hostTransport.send({__lo:"lo-relay",type:"stale-input",...i}), onCompositionAborted: i => hostTransport.send({__lo:"lo-relay",type:"composition-aborted",...i}), initialActive: editorActive });\n'
         + 'return { overlay: activeOverlay, isActive: () => editorActive, onMsg(msg){\n' + EDITOR_MAIN.slice(s0, s1) + '\n} }')
       return fn(gw, gw.document, new URLSearchParams(active ? 'active=1' : 'active=0'), { send: toHost },
         o => attachImeOverlay({ canvas, commit: t => { ops.push(['guest-commit', t]); return { success: true } }, ...o }))
@@ -591,6 +599,12 @@ function createPairedHostGuestHarness() {
         if (doc.activeElement !== el || el.inert) this.hostKey(key)
         else if (guestBusy()) stalledKeys.push([key, performance.now()])
         else guestKey(key)
+      },
+      // The browser gives the clicked frame the keyboard at once; the click itself waits like a key while the guest is stalled.
+      userClick() {
+        el.focus()
+        if (guestBusy()) stalledKeys.push([CLICK, performance.now()])
+        else guestClick()
       },
       written: () => ops.filter(([a]) => a === 'guest-commit' || a === 'insert_at_cursor').map(([a, p]) => (a === 'guest-commit' ? p : p.text)).join(''),
       hostKey(key, target = doc.body) {
@@ -950,6 +964,175 @@ test('the editor frame is inert while buffered keys are replayed, and closing a 
       assert.match(c.toasts[0], /switchDroppedSwitched.*"bye"/)
     } finally {
       c.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
+test('stalled editor, click into its body, then type: the click is handled late, every key typed after it still goes in', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: false, stallMs: 1000 })
+    try {
+      e.setActive(true)
+      await new Promise(r => setTimeout(r, 250))
+      e.userClick()
+      await new Promise(r => setTimeout(r, 40))
+      for (const ch of 'QFJJDGDLLZ') {
+        e.userKey(ch)
+        await new Promise(r => setTimeout(r, 45))
+      }
+      await new Promise(r => setTimeout(r, 700))
+      assert.equal(e.written(), 'QFJJDGDLLZ', `notice=${e.vm.inputError}`)
+      assert.equal(e.vm.inputError, '')
+      assert.deepEqual(e.toasts, [])
+      e.userKey('k')
+      assert.equal(e.written(), 'QFJJDGDLLZk')
+    } finally {
+      e.destroy()
+    }
+
+    // Keys typed before the click were aimed at the old caret: still only reported, and named
+    const b = h.makePairedEditor({ active: false, stallMs: 900 })
+    try {
+      b.setActive(true)
+      await new Promise(r => setTimeout(r, 200))
+      for (const ch of 'abc') b.userKey(ch)
+      await new Promise(r => setTimeout(r, 40))
+      b.userClick()
+      await new Promise(r => setTimeout(r, 40))
+      for (const ch of 'def') b.userKey(ch)
+      await new Promise(r => setTimeout(r, 1000))
+      assert.equal(b.written(), 'def')
+      assert.match(b.vm.inputError, /"abc"/, 'the earlier keys are named, and typing on does not hide the notice at once')
+    } finally {
+      b.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
+test('the guest page recovers from a queued click with the time of the click, not the time it was handled', () => {
+  const src = EDITOR_MAIN.slice(EDITOR_MAIN.indexOf("let editorActive = q.get('active')"), EDITOR_MAIN.indexOf('// The app locale'))
+  const listeners = {}, calls = [], sent = []
+  const win = { addEventListener: (t, f) => { (listeners[t] = listeners[t] || []).push(f) } }
+  const doc = { addEventListener() {}, hasFocus: () => true, body: {}, documentElement: {}, activeElement: null }
+  const state = new Function('window', 'document', 'q', 'hostTransport', 'activeOverlay', src + '\nreturn () => ({ editorActive, editorActivatedAtWallMs })')(
+    win, doc, new URLSearchParams('active=0'), { send: m => sent.push(m) }, { setActive: (on, o) => calls.push([on, o]) })
+  const at = performance.now() - 400
+  listeners.pointerdown[0]({ isTrusted: true, timeStamp: at })
+  assert.equal(calls.length, 1)
+  assert.ok(Math.abs(calls[0][1].activatedAtWallMs - (performance.timeOrigin + at)) < 1, 'activation time must be the click time')
+  assert.ok(Math.abs(state().editorActivatedAtWallMs - (performance.timeOrigin + at)) < 1)
+  assert.equal(sent[0].type, 'active-recovered')
+})
+
+test('keys reaching a page already switched away are named to the host, never dropped in silence', () => {
+  const src = EDITOR_MAIN.slice(EDITOR_MAIN.indexOf("let editorActive = q.get('active')"), EDITOR_MAIN.indexOf('// The app locale'))
+  const listeners = {}, sent = []
+  const win = { addEventListener: (t, f) => { (listeners[t] = listeners[t] || []).push(f) } }
+  const doc = { addEventListener() {}, hasFocus: () => true, body: {}, documentElement: {}, activeElement: null }
+  new Function('window', 'document', 'q', 'hostTransport', 'activeOverlay', src)(win, doc, new URLSearchParams('active=0'), { send: m => sent.push(m) }, null)
+  const key = (k, init = {}) => { const e = { type: 'keydown', key: k, timeStamp: performance.now(), prevented: false, preventDefault() { this.prevented = true }, stopPropagation() {}, ...init }; listeners.keydown[0](e); return e }
+  assert.equal(key('m').prevented, true)
+  key('c', { metaKey: true }); key('Shift'); key('Enter')
+  assert.deepEqual(sent.map(m => [m.type, m.text, m.late]), [['stale-input', 'm', true]])
+})
+
+test('lost-text notices name the characters, add up while typing goes on, and are not wiped by the next successful key', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: false, docKind: 'calc' })
+    e.vm.onDocModified = e.vm.announceDocActivity = () => {} // saving is not part of this case
+    try {
+      e.setActive(true)
+      await new Promise(r => setTimeout(r, 200))
+      for (const text of ['a', 'b']) e.fromGuest({ __lo: 'lo-relay', type: 'stale-input', text })
+      await new Promise(r => setTimeout(r, 10))
+      assert.match(e.vm.inputError, /switchDroppedStaleText.*"ab"/)
+      e.fromGuest({ __lo: 'lo-relay', type: 'input-committed' })
+      e.fromGuest({ __lo: 'lo-relay', type: 'modified' })
+      await new Promise(r => setTimeout(r, 10))
+      assert.match(e.vm.inputError, /"ab"/, 'the user needs time to read which characters are missing')
+
+      e.vm.inputError = ''
+      e.toasts.length = 0
+      for (const text of ['x', 'y', 'z']) e.fromGuest({ __lo: 'lo-relay', type: 'input-error', message: 'm', code: 'INPUT_NOT_TAKEN', refused: true, text })
+      await new Promise(r => setTimeout(r, 10))
+      assert.match(e.vm.inputError, /inputNotTaken.*"xyz"/)
+      assert.equal(e.vm.inputErrorTitle, 'editor.notApplied.title')
+      assert.equal(e.toasts.length, 1, 'one toast for a run of keys')
+
+      e.vm.inputError = ''
+      e.fromGuest({ __lo: 'lo-relay', type: 'input-error', message: 'm', code: 'INPUT_NOT_TAKEN', refused: true, text: ' ' })
+      await new Promise(r => setTimeout(r, 10))
+      assert.match(e.vm.inputError, /inputNotTaken.*"␣"/, 'a lone space is named too')
+
+      // any other notice still goes away once an edit lands
+      e.vm.inputError = 'other'
+      e.fromGuest({ __lo: 'lo-relay', type: 'modified' })
+      await new Promise(r => setTimeout(r, 10))
+      assert.equal(e.vm.inputError, '')
+    } finally {
+      e.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
+test('a refused commit reports the text that was not written', async () => {
+  const errors = []
+  const env = mountOverlayInDom({ commit: () => ({ success: false, code: 'INPUT_NOT_TAKEN', error: 'no' }), onError: (...a) => errors.push(a) })
+  try {
+    dispatchInput(env.window, env.overlay.element, 'q')
+    await new Promise(r => setTimeout(r, 5))
+    assert.deepEqual(errors, [['no', 'INPUT_NOT_TAKEN', true, 'q']])
+  } finally {
+    env.cleanup()
+  }
+})
+
+test('keys lost in a file the user already left: its banner is hidden, so the toast itself names every character', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: true })
+    try {
+      e.setActive(false)
+      e.toasts.length = 0
+      for (const text of ['m', 'n', 'o']) e.fromGuest({ __lo: 'lo-relay', type: 'stale-input', text, late: true })
+      await new Promise(r => setTimeout(r, 10))
+      assert.match(JSON.stringify(e.toasts.at(-1)), /inputNotTaken.*mno/)
+    } finally {
+      e.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+test('after a toolbar button the keyboard goes back to the document, but never out of a text field', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: true })
+    const focus = el => Object.defineProperty(h.doc, 'activeElement', { value: el, configurable: true })
+    h.doc.getElementById('toolbar-btn').blur = () => focus(h.doc.body)
+    try {
+      e.setActive(true)
+      await new Promise(r => setTimeout(r, 200))
+      for (const el of [h.doc.body, h.doc.getElementById('toolbar-btn')]) {
+        focus(el)
+        e.vm.returnFocusFromToolbar()
+        assert.equal(h.doc.activeElement, e.el)
+      }
+      for (const id of ['chat', 'find-input']) {
+        focus(h.doc.getElementById(id))
+        e.vm.returnFocusFromToolbar()
+        assert.equal(h.doc.activeElement.id, id)
+      }
+    } finally {
+      e.destroy()
     }
   } finally {
     h.close()

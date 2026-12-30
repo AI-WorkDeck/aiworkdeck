@@ -19,7 +19,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve))
 function harness(kind = 'impress', operation = () => ({ success: true })) {
   const messages = [], relayed = []
   let receive
-  const editor = { ready: true, docKind: kind, navigationStructureKey: 0,
+  const editor = { ready: true, docKind: kind, navigationStructureKey: 0, recentLostInputNotice: () => '',
     $refs: { toolbar: { state: { documentSeq: 7 } } } }
   new Function('transport', subscribe).call(editor, { subscribe(fn) { receive = fn }, send() {} })
   const relayEvent = new Function('hostTransport', `let lastModifiedRelay = 0; ${relay}; return relayModified`)( {

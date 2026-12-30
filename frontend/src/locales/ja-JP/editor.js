@@ -46,6 +46,8 @@ export default {
     switchDroppedFailed: "ファイル切替中に入力した文字はこの文書に書き込まれませんでした：{text}",
     switchDroppedFailedNoText: "ファイル切替中のキー入力はこの文書に書き込まれませんでした。再度お試しください。",
     switchDroppedStale: "ファイル切替前に押されたキーをブロックしました。前のファイルを確認するか再入力してください。",
+    switchDroppedStaleText: "ファイル切替前に入力した文字をブロックし、この文書には書き込みませんでした：{text}。前のファイルを確認するか再入力してください。",
+    inputNotTaken: "入力した文字は文書に書き込まれませんでした：{text}。入力する位置をクリックして再度お試しください。",
     switchDroppedComposition: "「{name}」を離れる前の未確定IME変換文字はどのファイルにも書き込まれませんでした：{text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "選択範囲が複数の表のセルにまたがっており、他の人の削除が非表示になっています。セルを 1 つずつ編集するか、「インライン マークアップ」表示に切り替えてください。" },

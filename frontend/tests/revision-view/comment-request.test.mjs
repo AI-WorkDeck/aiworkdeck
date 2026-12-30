@@ -39,7 +39,7 @@ function hostFixture(t, execute) {
     $el: dom.window.document.querySelector('.toolbar'), $refs: { trig_insert: dom.window.document.querySelector('button') } }
   Object.assign(toolbar, Object.fromEntries(Object.entries(toolbarComponent.methods).map(([key, fn]) => [key, fn.bind(toolbar)])))
   Object.defineProperty(toolbar, 'noSelection', { get: () => toolbarComponent.computed.noSelection.call(toolbar) })
-  const vm = { ready: true, executor, file: { id: 7 }, _loadGen: 1, $refs: { toolbar },
+  const vm = { ready: true, recentLostInputNotice: () => '', executor, file: { id: 7 }, _loadGen: 1, $refs: { toolbar },
     $t: key => key, $nextTick: fn => Promise.resolve().then(fn) }
   for (const name of ['menuInsertComment', 'onCommentRequest', 'subscribeHostEvents']) vm[name] = editor.methods[name].bind(vm)
   return { vm, toolbar, calls, toasts, dom }
@@ -204,7 +204,7 @@ test('editor page relays Cmd/Ctrl+S as save-request and the host saves through r
   assert.match(main, /onSaveRequested: \(\) => hostTransport\.send\(\{ __lo: 'lo-relay', type: 'save-request' \}\)/)
   const editor = component('../../src/components/LibreOfficeEditor.vue', { ReviewPanel: null, EditorToolbar: null, EvidenceStaleBar: null })
   let event, retried = 0
-  const vm = { file: { id: 7 }, retrySave: async () => { retried++; return true }, saveDocument: async () => { throw new Error('must use retrySave') } }
+  const vm = { file: { id: 7 }, recentLostInputNotice: () => '', retrySave: async () => { retried++; return true }, saveDocument: async () => { throw new Error('must use retrySave') } }
   vm.subscribeHostEvents = editor.methods.subscribeHostEvents.bind(vm)
   vm.subscribeHostEvents({ subscribe(fn) { event = fn; return () => {} } })
   event({ __lo: 'lo-relay', type: 'save-request' })

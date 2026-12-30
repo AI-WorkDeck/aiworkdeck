@@ -46,6 +46,8 @@ export default {
     switchDroppedFailed: "O texto digitado durante a troca de arquivo não pôde ser gravado neste documento: {text}",
     switchDroppedFailedNoText: "As teclas pressionadas durante a troca de arquivo não puderam ser aplicadas neste documento. Tente novamente.",
     switchDroppedStale: "Uma tecla pressionada antes da troca de arquivo foi bloqueada e não gravada neste documento. Verifique o arquivo anterior ou digite novamente.",
+    switchDroppedStaleText: "O texto digitado antes da troca de arquivo foi bloqueado e não foi gravado neste documento: {text}. Verifique o arquivo anterior ou digite novamente.",
+    inputNotTaken: "O texto que você acabou de digitar não foi gravado no documento: {text}. Clique onde deseja digitar e tente novamente.",
     switchDroppedComposition: "A composição IME não confirmada antes de sair de \"{name}\" não foi gravada em nenhum arquivo: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "A seleção abrange várias células da tabela enquanto as exclusões de outras pessoas estão ocultas. Edite uma célula por vez ou mude para a visualização “Marcação embutida”." },

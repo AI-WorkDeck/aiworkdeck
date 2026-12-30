@@ -46,6 +46,8 @@ export default {
     switchDroppedFailed: "Il testo digitato durante il cambio file non è stato scritto in questo documento: {text}",
     switchDroppedFailedNoText: "I tasti premuti durante il cambio file non sono stati applicati a questo documento. Riprova.",
     switchDroppedStale: "Un tasto premuto prima del cambio file è stato bloccato e non scritto in questo documento. Controlla il file precedente o digita di nuovo.",
+    switchDroppedStaleText: "Il testo digitato prima del cambio di file è stato bloccato e non è stato scritto in questo documento: {text}. Controlla il file precedente o digitalo di nuovo.",
+    inputNotTaken: "Il testo appena digitato non è stato scritto nel documento: {text}. Fai clic nel punto in cui vuoi scrivere e riprova.",
     switchDroppedComposition: "La composizione IME non confermata prima di lasciare \"{name}\" non è stata scritta in alcun file: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "La selezione comprende più celle della tabella mentre le eliminazioni di altre persone sono nascoste. Modifica una cella alla volta oppure passa alla vista «Markup incorporato»." },

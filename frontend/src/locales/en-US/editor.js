@@ -47,6 +47,8 @@ export default {
     switchDroppedFailed: "Text typed during the file switch could not be written to this document: {text}",
     switchDroppedFailedNoText: "Keys pressed during the file switch could not be written to this document. Please try again.",
     switchDroppedStale: "A key pressed before switching files was blocked and not written to this document. Check the previous file or type again.",
+    switchDroppedStaleText: "Text typed before switching files was blocked and not written to this document: {text}. Check the previous file or type again.",
+    inputNotTaken: "The text you just typed was not written to the document: {text}. Click where you want to type and try again.",
     switchDroppedComposition: "Uncommitted IME composition before leaving \"{name}\" was not written to any file: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "The selection spans several table cells while other people's deletions are hidden. Edit one cell at a time, or switch to the “Inline markup” view." },
