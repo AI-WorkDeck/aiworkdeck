@@ -123,6 +123,38 @@ class ClientAccessConcurrencyTest {
         started.clear();
     }
 
+    // ------------------------------------------------ many people with one general code at the same moment
+
+    @Test
+    @DisplayName("通用访问码：四十个不同称呼同时进来，开出的账号不超过上限，已开的照常再进")
+    void aGeneralCodeKeepsItsNumberOfPeopleWhenManyArriveTogether() throws Exception {
+        projectId = project("合成项目", false);
+        String code = codes.issueClientCode(projectId, lawyer, null).code();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(40);
+        List<String> in = new ArrayList<>();
+        try {
+            var start = new java.util.concurrent.CyclicBarrier(40);
+            List<java.util.concurrent.Future<String>> replies = new ArrayList<>();
+            for (int i = 0; i < 40; i++) {
+                String name = "合成访客" + i;
+                replies.add(pool.submit(() -> {
+                    start.await();
+                    try {
+                        codes.signIn(codes.validateCode(code), name);
+                        return name;
+                    } catch (IllegalArgumentException full) {
+                        return null;
+                    }
+                }));
+            }
+            for (var r : replies) if (r.get(60, TimeUnit.SECONDS) != null) in.add(r.get());
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(20, in.size());
+        assertNotNull(codes.signIn(codes.validateCode(code), in.get(0)).sessionId());
+    }
+
     // ------------------------------------------------ validation done, then access taken back, then sign-in goes on
 
     @ParameterizedTest(name = "billing owner: {0}")

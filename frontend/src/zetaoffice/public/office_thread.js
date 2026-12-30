@@ -1089,11 +1089,12 @@ function rangeCrossesHiddenDeletion(range) {
     return !!hiddenMarkAfter(body, s, e, true, SELECTION_SCAN_PARAS);
   } catch (err) { return false; } finally { releaseUno(e, s, c, body); }
 }
-function writeRangeTracked(range, newText, title) {
+// asParagraphs: a line break is written as a new paragraph, as in applyMinimalRedline.
+function writeRangeTracked(range, newText, title, asParagraphs) {
   // one undo step, however many pieces the minimal redline writes (dev-board#2237, review of #2320)
   const name = title || (newText ? '替换' : '删除');
   return inUndoStep(name, function () {
-    return takingEmptiedComments(range, name, function () { return writeRangeTrackedStep(range, newText, title); });
+    return takingEmptiedComments(range, name, function () { return writeRangeTrackedStep(range, newText, title, asParagraphs); });
   });
 }
 // dev-board#2182, as in Word: an edit with changes NOT recorded that removes all the text of a comment removes the
@@ -1160,16 +1161,23 @@ function inUndoStep(title, fn) {
   try { um = xModel.getUndoManager(); um.enterUndoContext(title); } catch (e) { um = null; }
   try { return fn(); } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
 }
-function writeRangeTrackedStep(range, newText, title) {
+function writeRangeTrackedStep(range, newText, title, asParagraphs) {
   const txt = String(newText == null ? '' : newText);
-  const plain = function () { if (!applyMinimalRedline(range, txt)) range.setString(txt); return { success: true }; };
+  const write = function (r) {
+    if (applyMinimalRedline(r, txt, asParagraphs)) return;
+    if (!asParagraphs || !txt.includes('\n')) { r.setString(txt); return; }
+    r.setString('');
+    r.collapseToEnd();
+    insertTextAtCursor(r, txt);
+  };
+  const plain = function () { write(range); return { success: true }; };
   if (!rangeCrossesHiddenDeletion(range)) return plain();
   // a plain write here would drop the hidden deletion: refuse rather than write the lossy way
   if (!selectVisibly(range)) return { success: false, message: 'could not select the range; nothing was written (it crosses another reviewer\'s hidden deletion)' };
   const vc = ctrl.getViewCursor();
   return acrossHiddenMark(function (detoured) {
     if (!detoured) return plain();
-    if (!vc.isCollapsed()) { if (!applyMinimalRedline(vc, txt)) vc.setString(txt); }
+    if (!vc.isCollapsed()) write(vc);
     else if (txt) insertTextAtCursor(vc, txt);
     return { success: true };
   }, title || (txt ? '替换' : '删除'), true);
@@ -2321,6 +2329,124 @@ function wordEdits(oldStr, newStr) {
   }
   return wordPhraseEdits(oldStr, numericTokenEdits(oldStr, newStr, edits));
 }
+// When a stretch counts as rewritten and is replaced whole (dev-board#3097): the shorter text has at least 12 characters
+// and less than 20% of it is left in unchanged runs of 3 characters or more. Measured on sentences of contracts: of two
+// that have nothing to do with each other, 95 in 100 share no more than 20% that way by chance; of those with half their
+// text changed, 95 in 100 keep 30% or more. Runs of 1 or 2 characters (的, 应, 双方) say nothing. Under 12 characters
+// (a title, an amount) even shards are read at a glance, and one common word is already a third of the text.
+const REWRITTEN_FROM = 12, REWRITTEN_KEPT = 0.2;
+// a sentence up to its closing mark, or the rest of a line (a title, a number)
+const SENTENCE = /\S(?:[^\n]*?(?:[。！？；!?;]|\.(?=\s|$))|[^\n]*)/g;
+// The edits of a text that may hold soft line breaks (dev-board#3097: a bold clause title and its body are one paragraph
+// parted by such a break). Sentences and titles that are the same in both, in their order, are never part of an edit;
+// what stands between two of them is compared on its own. Same form as wordEdits: positions in oldStr, right to left.
+function lineEdits(oldStr, newStr) {
+  const x = Array.from(oldStr.matchAll(SENTENCE)), y = Array.from(newStr.matchAll(SENTENCE)), sum = [new Array(y.length + 1).fill(0)];
+  for (let i = 1; i <= x.length; i++) {   // the most characters in sentences the first i and the first j have in common
+    sum[i] = [0];
+    for (let j = 1; j <= y.length; j++) {
+      sum[i][j] = Math.max(sum[i - 1][j], sum[i][j - 1], x[i - 1][0] === y[j - 1][0] ? sum[i - 1][j - 1] + x[i - 1][0].length : 0);
+    }
+  }
+  const out = [];
+  let i = x.length, j = y.length, endO = oldStr.length, endN = newStr.length;
+  const between = function (fromO, fromN) {
+    for (const e of changedLineEdits(oldStr.slice(fromO, endO), newStr.slice(fromN, endN))) out.push({ start: fromO + e.start, delLen: e.delLen, insText: e.insText });
+  };
+  while (i && j) {
+    if (x[i - 1][0] === y[j - 1][0]) {
+      const same = x[--i], also = y[--j];
+      between(same.index + same[0].length, also.index + same[0].length);
+      endO = same.index; endN = also.index;
+    } else if (sum[i][j] === sum[i - 1][j]) i--;
+    else j--;
+  }
+  between(0, 0);
+  return out;
+}
+// The same for a stretch without a sentence in common. Lines are paired first and each pair is compared on its own, so no
+// edit reaches over a break: a title is never tied to words of the body. What keeps next to nothing is replaced whole.
+function changedLineEdits(oldStr, newStr) {
+  const o = oldStr.split('\n'), n = newStr.split('\n');
+  // unchanged characters, counting only stretches of at least min
+  const kept = function (line, edits, min) {
+    let sum = 0, end = line.length;
+    for (const e of edits.concat([{ start: 0, delLen: 0 }])) {
+      const gap = end - e.start - e.delLen;
+      if (gap >= min) sum += gap;
+      end = e.start;
+    }
+    return sum;
+  };
+  const compare = function (a, b) {
+    const edits = wordEdits(a, b), size = Math.min(a.length, b.length);
+    return size >= REWRITTEN_FROM && kept(a, edits, 3) < size * REWRITTEN_KEPT ? [{ start: 0, delLen: a.length, insText: b }] : edits;
+  };
+  if (o.length === 1 && n.length === 1) return compare(oldStr, newStr);
+  let head = 0, tail = 0;
+  const most = Math.min(o.length, n.length);
+  while (head < most && o[head] === n[head]) head++;
+  while (tail < most - head && o[o.length - 1 - tail] === n[n.length - 1 - tail]) tail++;
+  const rows = o.length - tail - head, cols = n.length - tail - head;
+  const alike = function (a, b) {
+    if (a === b) return 1;
+    if (!a || !b || rows * cols > 900) return 0;
+    const share = kept(a, minimalEdits(a, b), 1) / Math.max(a.length, b.length);
+    return share > 0.3 ? share : 0;
+  };
+  // best[i][j]: the most alike pairing of the changed lines from i and j on
+  const like = [], best = [];
+  for (let i = rows; i >= 0; i--) {
+    best[i] = new Array(cols + 1).fill(0);
+    like[i] = [];
+    for (let j = cols - 1; j >= 0 && i < rows; j--) {
+      like[i][j] = alike(o[head + i], n[head + j]);
+      best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], like[i][j] ? like[i][j] + best[i + 1][j + 1] : 0);
+    }
+  }
+  const pairs = [];
+  for (let k = 0; k < head; k++) pairs.push([k, k]);
+  let i = 0, j = 0, fromO = 0, fromN = 0;
+  // Lines between two pairs belong together in their order; with fewer new lines the first old ones are the dropped ones
+  const between = function () {
+    const count = Math.min(i - fromO, j - fromN);
+    for (let k = 0; k < count; k++) pairs.push([head + i - count + k, head + fromN + k]);
+  };
+  while (i < rows && j < cols) {
+    if (like[i][j] && best[i][j] === like[i][j] + best[i + 1][j + 1]) {
+      between();
+      pairs.push([head + i, head + j]);
+      fromO = ++i; fromN = ++j;
+    } else if (best[i][j] === best[i + 1][j]) i++;
+    else j++;
+  }
+  i = rows; j = cols;
+  between();
+  for (let k = tail; k > 0; k--) pairs.push([o.length - k, n.length - k]);
+  // A line that is still there, only joined to another or taken out of one: compared as one text
+  const oldLeft = o.filter(function (line, k) { return line && !pairs.some(function (p) { return p[0] === k; }); });
+  const newLeft = n.filter(function (line, k) { return line && !pairs.some(function (p) { return p[1] === k; }); });
+  if (oldLeft.some(function (line) { return newStr.includes(line); }) || newLeft.some(function (line) { return oldStr.includes(line); })) return wordEdits(oldStr, newStr);
+  const at = [0];
+  for (const line of o) at.push(at[at.length - 1] + line.length + 1);
+  const out = [];
+  const add = function (e) {   // left to right; edits that touch are one
+    const last = out[out.length - 1];
+    if (last && last.start + last.delLen === e.start) { last.delLen += e.delLen; last.insText += e.insText; } else out.push(e);
+  };
+  let doneO = 0, doneN = 0;
+  for (const pair of pairs) {
+    // lines dropped or added in front of a line that stays go with the break behind them
+    if (pair[0] > doneO) add({ start: at[doneO], delLen: at[pair[0]] - at[doneO], insText: '' });
+    if (pair[1] > doneN) add({ start: at[pair[0]], delLen: 0, insText: n.slice(doneN, pair[1]).join('\n') + '\n' });
+    for (const e of compare(o[pair[0]], n[pair[1]]).reverse()) add({ start: at[pair[0]] + e.start, delLen: e.delLen, insText: e.insText });
+    doneO = pair[0] + 1; doneN = pair[1] + 1;
+  }
+  // those behind the last line that stays go with the break before them
+  if (doneO < o.length) add({ start: at[doneO] - 1, delLen: oldStr.length - at[doneO] + 1, insText: '' });
+  if (doneN < n.length) add({ start: oldStr.length, delLen: 0, insText: '\n' + n.slice(doneN).join('\n') });
+  return out.reverse();
+}
 // A phrase that was rewritten reads as one replacement, not as word by word with an unchanged "the" or "of" in
 // between: two changes become one when fewer than 3 unchanged words or marks part them AND both changes are longer
 // than what parts them. Two single words changed in a sentence (Buyer shall pay Seller) stay two changes.
@@ -2502,6 +2628,8 @@ function isPlainPiece(piece) {
         // compareRegionStarts(a, b): 1 = a begins before b, 0 = same place, -1 = after
         const left = t.compareRegionStarts(stop, from), right = t.compareRegionStarts(to, start);
         if (left > 0 || right > 0) continue; // ends before the piece, or begins behind it
+        // the marker the AI's search left at the words it found is nothing of the lawyer's (dev-board#3097)
+        if (type === 'Bookmark' && (left === 0 || right === 0) && String(keep(p.getPropertyValue('Bookmark')).getName()).startsWith(ANCHOR_PREFIX)) continue;
         if (type !== 'Text') return false;
         const link = String(p.getPropertyValue('HyperLinkURL') || '');
         if (left === 0 || right === 0) { if (link) return false; continue; } // a neighbour
@@ -2513,6 +2641,98 @@ function isPlainPiece(piece) {
     return home === 1;
   } catch (e) { return false; } finally { releaseUno.apply(null, own); }
 }
+// The character format a lawyer sees, read from one place and given to new text (dev-board#3097). Written text takes the
+// format of the character before it, which is the title's where a bold title ends and the plain body begins.
+const CHAR_FORMAT = ['CharBackColor', 'CharCaseMap', 'CharColor', 'CharEscapement', 'CharEscapementHeight', 'CharFontName',
+  'CharFontNameAsian', 'CharHeight', 'CharHeightAsian', 'CharHighlight', 'CharPosture', 'CharPostureAsian', 'CharStrikeout',
+  'CharStyleName', 'CharUnderline', 'CharWeight', 'CharWeightAsian'];
+function plainValue(v) { return v && typeof v === 'object' && v.value !== undefined ? v.value : v; }
+// Read and written in one call each: a long clause has many places, and every call crosses into the engine.
+function charFormat(range) {
+  try {
+    const values = range.getPropertyValues(CHAR_FORMAT), states = range.getPropertyStates(CHAR_FORMAT);
+    if (values.length === CHAR_FORMAT.length && states.length === CHAR_FORMAT.length) {
+      return CHAR_FORMAT.map(function (name, k) {
+        return { name: name, value: values[k], inherited: plainValue(states[k]) === 1, key: String(plainValue(values[k])) };
+      });
+    }
+  } catch (e) { /* one by one below */ }
+  return CHAR_FORMAT.map(function (name) {
+    let value = null, inherited = false;
+    try { value = range.getPropertyValue(name); inherited = plainValue(range.getPropertyState(name)) === 1; } catch (e) {} // 1: com.sun.star.beans.PropertyState.DEFAULT_VALUE
+    return { name: name, value: value, inherited: inherited, key: String(plainValue(value)) };
+  });
+}
+function sameCharFormat(a, b) { return a.every(function (p, k) { return p.key === b[k].key; }); }
+function mixedCharFormat(range) {
+  try { return Array.from(range.getPropertyStates(CHAR_FORMAT)).some(function (s) { return plainValue(s) === 2; }); } catch (e) { /* one by one */ }
+  return CHAR_FORMAT.some(function (name) { try { return plainValue(range.getPropertyState(name)) === 2; } catch (e) { return false; } }); // 2: AMBIGUOUS_VALUE
+}
+function setCharFormat(range, format) {
+  const now = charFormat(range), differs = format.filter(function (p, k) { return p.key !== now[k].key; });
+  differs.forEach(function (p) {
+    if (p.inherited) try { range.setPropertyToDefault(p.name); } catch (e) { log('setCharFormat ' + p.name + ': ' + errStr(e)); }
+  });
+  writeCharFormat(range, differs.filter(function (p) { return !p.inherited; }));
+}
+function writeCharFormat(range, props) {
+  if (!props.length || setPropsBatch(range, props.map(function (p) { return p.name; }), props.map(function (p) { return p.value; }))) return;
+  props.forEach(function (p) {
+    try { range.setPropertyValue(p.name, p.value); } catch (e) { log('writeCharFormat ' + p.name + ': ' + errStr(e)); }
+  });
+}
+// Every AI command takes the struck text out of the document and puts it back (dev-board#2237); put back behind a bold
+// title, text that is plain only because nothing says otherwise turns bold, and rejecting the change leaves it so. Its
+// own format is therefore written out before it is struck. It looks the same, so that is not a change to track.
+// back: the text was not written after all, the pinned properties (all inherited before) go back to that.
+function pinCharFormat(pins, back) {
+  if (!pins.length || !recordChangesState(xModel)) return;
+  xModel.setPropertyValue('RecordChanges', false);
+  try {
+    for (const pin of pins) {
+      const props = pin.props.filter(function (p) { return p.name !== 'CharStyleName'; }); // no name for "no character style"
+      if (!back) writeCharFormat(pin.range, props);
+      else for (const p of props) try { pin.range.setPropertyToDefault(p.name); } catch (e) { log('pinCharFormat ' + p.name + ': ' + errStr(e)); }
+    }
+  } finally { xModel.setPropertyValue('RecordChanges', true); }
+  if (!recordChangesState(xModel)) throw new Error('tracked changes could not be turned on again; no text was changed');
+}
+// New text that replaces text in several formats: how much of it belongs to each of them. A format ends where the
+// punctuation it ended with stands in the new text (第二条 费用：); without such a mark the longest old part has it all.
+// parts: the old text by format. Returns the length of new text for each part.
+function splitByFormat(parts, insText) {
+  const out = parts.map(function () { return 0; });
+  let from = 0, k = 0;
+  for (; k + 1 < parts.length; k++) {
+    const last = parts[k].slice(-1), at = /[\p{P}\s]/u.test(last) ? insText.indexOf(last, from) : -1;
+    if (at < 0) break;
+    out[k] = at + 1 - from;
+    from = at + 1;
+  }
+  let longest = k;
+  for (let i = k; i < parts.length; i++) if (parts[i].length > parts[longest].length) longest = i;
+  out[longest] += insText.length - from;
+  return out;
+}
+// Is every line break in the range a soft one?
+function inOneParagraph(range) {
+  let c = null, paras = null;
+  try {
+    c = range.getText().createTextCursorByRange(range);
+    paras = c.createEnumeration();
+    releaseUno(paras.nextElement());
+    return !paras.hasMoreElements();
+  } catch (e) { return false; } finally { releaseUno(paras, c); }
+}
+// The character in front of the range in its own paragraph, which new text at the start of the range would look like
+function characterBefore(range) {
+  let c = null;
+  try {
+    c = range.getText().createTextCursorByRange(range.getStart());
+    if (!c.goLeft(1, true) || !inOneParagraph(c)) return null;
+    return { text: String(c.getString()), format: charFormat(c) };
+  } catch (e) { return null; } finally { releaseUno(c); }
+}
 // Apply newText onto range as char-granular tracked edits. Returns true when
 // handled (caller must NOT also setString), false when the caller should fall
 // back to its existing whole-range path. Callers ensure RecordChanges is on.
@@ -2521,7 +2741,10 @@ function isPlainPiece(piece) {
 // that the first N characters spell the text shown is not enough: 10[0]0 starts with 100, and 108 pasted over it gave
 // 1080. Every piece is placed before anything is written: a piece that cannot be placed (inside a field) leaves the text
 // untouched for the caller's whole-range path, and a write that fails half way throws instead of reporting success.
-function applyMinimalRedline(range, newText) {
+// Soft line breaks (dev-board#3097) are plain characters inside ONE paragraph: goRight counts each as one and
+// insertString writes "\n" as one, as the callers' own setString does. A caller that writes a line break as a new
+// paragraph (paste, writing suggestions) says asParagraphs and gets false when a break would have to be added.
+function applyMinimalRedline(range, newText, asParagraphs) {
   const txt = String(newText == null ? '' : newText);
   let oldText, shown = null;
   // (an AI command or a search runs with the deletions out of the model: its text is the text shown, straight)
@@ -2531,16 +2754,18 @@ function applyMinimalRedline(range, newText) {
     oldText = shown.text;
   } else { try { oldText = String(range.getString()); } catch (e) { return false; } }
   const plans = [];
-  let t = null, startCur = null;
+  let t = null, startCur = null, pins = [];
   try {
     // Fallbacks: paragraph breaks (getString/goRight 对段界的计数口径不一) and
     // surrogate pairs (goRight steps by engine chars, not JS code units).
-    if (/[\r\n\uD800-\uDFFF]/.test(oldText) || /[\r\n\uD800-\uDFFF]/.test(txt)) return false;
+    if (/[\r\uD800-\uDFFF]/.test(oldText) || /[\r\uD800-\uDFFF]/.test(txt)) return false;
+    if (oldText.includes('\n') && !inOneParagraph(range)) return false;
     if (oldText === txt) return true; // 无差异：不留任何修订痕迹
     if (!oldText.length) return false; // pure insert — caller's path is fine
     const whole = function (list) { return list.length === 1 && list[0].delLen === oldText.length && list[0].start === 0; };
-    const words = wordEdits(oldText, txt);
-    if (whole(words) && whole(minimalEdits(oldText, txt))) return false; // 全量替换，没有更细的
+    const words = lineEdits(oldText, txt);
+    if (asParagraphs && words.some(function (e) { return e.insText.includes('\n'); })) return false;
+    const rewritten = whole(words) && whole(minimalEdits(oldText, txt)); // 全量替换，没有更细的
     const edits = [];
     t = range.getText();
     startCur = t.createTextCursorByRange(range.getStart());
@@ -2590,21 +2815,77 @@ function applyMinimalRedline(range, newText) {
         for (const part of small) add({ start: e.start + part.start, delLen: part.delLen, insText: part.insText });
       }
     } catch (e) { log('applyMinimalRedline: ' + errStr(e) + ' (nothing written)'); return false; }
+    // Read before anything is written, null = nothing to do: insert = the formats of the new text [{ len, format }] where
+    // it must not simply go on in the format before it; pin = the struck text whose format must be written out.
+    const outside = characterBefore(range);
+    const formatsOf = function (e, cur) {
+      const at = function (from, len, read) { const c = place({ start: from, delLen: len }); try { return read(c); } finally { releaseUno(c); } };
+      const end = e.start + e.delLen, from = Math.max(0, e.start - 1), to = e.delLen ? end : Math.min(end + 1, oldText.length);
+      const lead = e.start ? null : outside;
+      if (!lead && (to - from < 2 || !at(from, to - from, mixedCharFormat))) return null;
+      const before = e.start ? at(from, 1, charFormat) : lead && lead.format;
+      if (!e.delLen) {   // at the start of a line, or behind punctuation or a space: the text that follows leads
+        if (!before || to === end || oldText.charAt(end) === '\n' || !/[\p{P}\s]/u.test(lead ? lead.text : oldText.charAt(from))) return null;
+        const next = at(end, 1, charFormat);
+        return sameCharFormat(next, before) ? null : { insert: [{ len: e.insText.length, format: next }], pin: [] };
+      }
+      const old = shownText(cur), parts = [];
+      if (!old) return null;
+      try {
+        for (const r of old.runs) {
+          const format = charFormat(r.range), last = parts[parts.length - 1], text = old.text.substr(r.shown, r.len);
+          if (last && sameCharFormat(last.format, format)) last.text += text; else parts.push({ text: text, format: format });
+        }
+      } finally { releaseUno(...old.runs.map(function (r) { return r.range; })); }
+      if (parts.map(function (p) { return p.text; }).join('') !== oldText.substr(e.start, e.delLen)) return null;
+      if (parts.length < 2 && (!before || sameCharFormat(before, parts[0].format))) return null;
+      const lens = splitByFormat(parts.map(function (p) { return p.text; }), e.insText), pin = [];
+      let done = e.start;
+      for (const p of parts) {
+        const props = before ? p.format.filter(function (x, k) { return x.inherited && x.key !== before[k].key; }) : [];
+        if (props.length) pin.push({ range: place({ start: done, delLen: p.text.length }), props: props });
+        done += p.text.length;
+      }
+      return { insert: parts.map(function (p, k) { return { len: lens[k], format: p.format }; }).filter(function (p) { return p.len; }), pin: pin };
+    };
+    const formats = edits.map(function (e, k) {
+      try { return formatsOf(e, plans[k]); } catch (err) { log('applyMinimalRedline: format not read: ' + errStr(err)); return null; }
+    });
+    if (rewritten && !formats[0]) return false; // the caller's own write does it
+    pins = [].concat(...formats.map(function (f) { return f ? f.pin : []; }));
+    pinCharFormat(pins);
+    const writeFormatted = function (e, cur, parts) {
+      const at = t.createTextCursorByRange(cur.getEnd());
+      let c = null;
+      try {
+        if (e.delLen) cur.setString('');
+        if (!e.insText) return;
+        t.insertString(at, e.insText, true);
+        if (String(at.getString()) !== e.insText) { log('applyMinimalRedline: new text not found, format left as it is'); return; }
+        c = t.createTextCursorByRange(at.getStart());
+        for (const part of parts) {
+          c.collapseToEnd();
+          c.goRight(part.len, true);
+          setCharFormat(c, part.format);
+        }
+      } finally { releaseUno(c, at); }
+    };
     let applied = 0;
     try {
       for (let k = 0; k < edits.length; k++) {
         const e = edits[k];
-        if (e.delLen > 0) plans[k].setString(e.insText); // 删差异段 + 插新段，一条替换型修订
+        if (formats[k]) writeFormatted(e, plans[k], formats[k].insert);
+        else if (e.delLen > 0) plans[k].setString(e.insText); // 删差异段 + 插新段，一条替换型修订
         else if (e.insText) t.insertString(plans[k], e.insText, false);
         applied++;
       }
     } catch (e) {
-      if (!applied) return false;
+      if (!applied) { pinCharFormat(pins, true); return false; }
       throw new Error('the edit was written only in part (' + applied + ' of ' + edits.length + ' pieces): ' + errStr(e));
     }
     return true;
   } finally {
-    releaseUno.apply(null, plans.concat([startCur]));
+    releaseUno.apply(null, plans.concat([startCur], pins.map(function (p) { return p.range; })));
     if (shown) releaseUno(...shown.runs.map(function (r) { return r.range; }));
   }
 }
@@ -9037,13 +9318,13 @@ const EXEC = {
       const vc = checked.cursor;
       let replaced = false;
       if (snap.selectedText && rangeCrossesHiddenDeletion(vc)) {   // db#2244
-        const w = writeRangeTracked(vc, text);
+        const w = writeRangeTracked(vc, text, undefined, true);
         if (w && w.success === false) throw new Error(w.message);
         replaced = true;
       }
       else if (snap.selectedText) {
         let tracked = false; try { tracked = !!xModel.getPropertyValue('RecordChanges'); } catch (e) {}
-        if (tracked) replaced = applyMinimalRedline(vc, text);
+        if (tracked) replaced = applyMinimalRedline(vc, text, true);
         if (!replaced) vc.setString('');
       }
       if (!replaced) {
@@ -9108,7 +9389,7 @@ const EXEC = {
           if (w && w.success === false) throw new Error(w.message);
           replaced = true;
         }
-        else if (tracked) replaced = applyMinimalRedline(vc, text);
+        else if (tracked) replaced = applyMinimalRedline(vc, text, true);
         if (!replaced) { vc.setString(''); vc.collapseToEnd(); insertTextAtCursor(vc, text); }
         try { vc.collapseToEnd(); } catch (e) { /* see accept_writing_suggestion */ }
         return { inserted: text, replaced: checked.snapshot.selectedText, operation: 'replace-selection' };
@@ -9272,7 +9553,7 @@ const EXEC = {
       const cell = cellTextSelection(vc);
       try {
         const sel = cell || vc;
-        if (rcOn && (sel.getString() || '').length > 0 && applyMinimalRedline(sel, p.text || '')) {
+        if (rcOn && (sel.getString() || '').length > 0 && applyMinimalRedline(sel, p.text || '', true)) {
           vc.collapseToEnd();
           return Object.assign({ success: true, text: String(p.text || '') }, verifySnapshot());
         }
@@ -9685,7 +9966,9 @@ const EXEC = {
     }
     if (!selectVisibly(range)) return { success: false, message: 'could not select anchor: ' + p.anchor };
     const newText = String(p.newText || '');
-    const done = writeRangeTracked(range, newText);
+    let done = null;
+    lockModel(); // as in modify_paragraph: without it every piece lays out the whole paragraph again
+    try { done = writeRangeTracked(range, newText); } finally { unlockModel(); }
     if (done && done.success === false) return done;
     // Keep the excerpt budget, but expose whether verification needs a full paragraph read.
     // (After a detour around a hidden deletion the anchor range can be dead: read the caret's paragraph.)
@@ -11931,8 +12214,11 @@ const EXEC = {
     try { oldText = String(cell.getString()); } catch (e) {}
     const rcState = recordChangesState(xModel), rcOn = rcState === true;
     let via = 'setString';
+    lockModel();
     try {
-      if (rcOn && oldText.length) {
+      // one undo step, however many pieces the minimal redline writes (dev-board#3097)
+      const refused = inUndoStep('写入单元格', function () {
+        if (!rcOn || !oldText.length) { cell.setString(text); return; }
         const cur = cell.createTextCursor();
         cur.gotoStart(false);
         cur.gotoEnd(true);
@@ -11944,10 +12230,9 @@ const EXEC = {
           via = 'trackedAcrossHidden';
         } else if (applyMinimalRedline(cur, text)) via = 'minimalRedline';
         else cell.setString(text);
-      } else {
-        cell.setString(text);
-      }
-    } catch (e) { return tableFail('写入单元格失败: ' + errStr(e)); }
+      });
+      if (refused) return refused;
+    } catch (e) { return tableFail('写入单元格失败: ' + errStr(e)); } finally { unlockModel(); }
     // 拟人：把视图光标停在刚改的格里，用户看得见改在哪，后续原语也能省掉 tableIndex。
     try { ctrl.getViewCursor().gotoRange(cell.getStart(), false); } catch (e) {}
     return {

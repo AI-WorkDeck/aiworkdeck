@@ -86,8 +86,8 @@ export default {
 .grid-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--awd-bg); color: var(--awd-text); }
 .grid-toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 16px 24px 12px; border-bottom: 1px solid var(--awd-border); }
 .grid-heading { min-width: 0; }
-.grid-title { margin: 0; font-size: var(--awd-font-size-title); font-weight: 600; line-height: 1.4; }
-.grid-coverage { margin: 4px 0 0; font-size: var(--awd-panel-fs-meta); line-height: 1.5; color: var(--awd-text-2); }
+.grid-title { margin: 0; font-size: var(--awd-font-size-title); font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.grid-coverage { margin: 4px 0 0; font-size: var(--awd-panel-fs-meta); line-height: 1.5; color: var(--awd-text-2); font-variant-numeric: tabular-nums; }
 .grid-copy::after, .grid-toggle::after, .grid-file::after { border: 0; }
 .grid-copy, .grid-toggle, .grid-file {
   margin: 0; padding: 0; border: 0; background: transparent; font: inherit; color: var(--awd-accent-text); text-align: start; cursor: pointer;

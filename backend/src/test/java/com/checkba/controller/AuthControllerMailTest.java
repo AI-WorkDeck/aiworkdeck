@@ -54,6 +54,20 @@ class AuthControllerMailTest {
                 mock(com.checkba.service.account.AccountDeletionService.class), null);
     }
 
+    /** 这个地址本小时还能发几条（问一次就用完，只在断言处调用）。 */
+    private static int sendsLeft(AuthAbuseGuard guard) {
+        int left = 0;
+        try {
+            while (left < 100) {
+                guard.reserveCodeSend("9.9.9.9").keep();
+                left++;
+            }
+        } catch (IllegalArgumentException full) {
+            return left;
+        }
+        return left;
+    }
+
     private static AuthController.MailSendCodeRequest sendCodeRequest(String scene, String email) {
         AuthController.MailSendCodeRequest r = new AuthController.MailSendCodeRequest();
         r.setScene(scene);
@@ -82,10 +96,9 @@ class AuthControllerMailTest {
                 .sendMailCode(sendCodeRequest("login", null), null, http());
 
         assertEquals(1, result.get("code"));
-        verify(guard).checkCodeSendRate("9.9.9.9");
         verify(guard).checkLoginAttempt("9.9.9.9", "alice");
         verify(guard).recordLoginFailure("9.9.9.9", "alice");
-        verify(guard, never()).recordCodeSend(anyString());
+        assertEquals(20, sendsLeft(guard));
         verify(mail, never()).sendLoginCode(any());
     }
 
@@ -103,7 +116,7 @@ class AuthControllerMailTest {
 
         assertEquals(0, result.get("code"));
         assertEquals("a***@gmail.com", ((Map<?, ?>) result.get("data")).get("emailMasked"));
-        verify(guard).recordCodeSend("9.9.9.9");
+        assertEquals(19, sendsLeft(guard));
     }
 
     @Test
@@ -118,7 +131,7 @@ class AuthControllerMailTest {
         assertEquals(4010, result.get("code"));
         assertEquals("未登录", result.get("message"));
         verify(mail, never()).sendBindCode(any(), anyString());
-        verify(guard, never()).recordCodeSend(anyString());
+        assertEquals(20, sendsLeft(guard));
     }
 
     @Test
@@ -146,8 +159,7 @@ class AuthControllerMailTest {
                 .mailLoginSendCode(loginRequest("alice@gmail.com", null), http());
 
         assertEquals(0, result.get("code"));
-        verify(guard).checkCodeSendRate("9.9.9.9");
-        verify(guard).recordCodeSend("9.9.9.9");
+        assertEquals(19, sendsLeft(guard));
         verify(mail).sendSigninCode("alice@gmail.com");
     }
 

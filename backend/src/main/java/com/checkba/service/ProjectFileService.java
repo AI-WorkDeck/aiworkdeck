@@ -131,11 +131,12 @@ public class ProjectFileService {
         return projectFileRepository.findByProjectIdOrderBySortOrderAsc(projectId);
     }
 
-    /** 项目里 AI 可以读的文件：不含文件夹、已删除的、不给 AI 看的和助手自己的草稿。 */
+    /** 项目里 AI 可以读的文件：不含文件夹、已删除的、不给 AI 看的和助手自己的草稿（挪出 AI 助手文件夹的也认得）。 */
     public List<ProjectFile> listAiReadableFiles(Long projectId) {
         java.util.Set<Long> assistant = AiAssistantFiles.subtreeIds(projectId, projectFileRepository);
         return projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(projectId).stream()
-                .filter(f -> !com.checkba.service.assignment.AssignmentRunFiles.excluded(f, assistant)).toList();
+                .filter(f -> !com.checkba.service.assignment.AssignmentRunFiles.excluded(f, assistant)
+                        && !com.checkba.service.assignment.AssignmentRunFiles.writtenByRun(f)).toList();
     }
 
     /** 按需读取标签快照中的文件，范围约束由数据库执行，不扫描完整文件树。 */
@@ -498,12 +499,13 @@ public class ProjectFileService {
         }
     }
 
-    /** 这个文件夹里叫这个名字的在用文件，只差大小写也算，完全同名的优先；没有回 null。 */
-    public ProjectFile liveFileNamed(Long projectId, Long parentId, String name) {
+    /** 这个位置上叫这个名字的在用文件或文件夹，只差大小写也算；文件优先，其次完全同名的优先；没有回 null。 */
+    public ProjectFile liveEntryNamed(Long projectId, Long parentId, String name) {
         return projectFileRepository.findByProjectIdAndParentId(projectId, parentId).stream()
-                .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()) && !Boolean.TRUE.equals(f.getIsFolder()))
+                .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()))
                 .filter(f -> foldPath(name).equals(foldPath(f.getName())))
-                .min(java.util.Comparator.comparing(f -> !name.equals(f.getName())))
+                .min(java.util.Comparator.comparing((ProjectFile f) -> Boolean.TRUE.equals(f.getIsFolder()))
+                        .thenComparing(f -> !name.equals(f.getName())))
                 .orElse(null);
     }
 
