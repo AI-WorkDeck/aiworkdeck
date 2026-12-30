@@ -90,7 +90,7 @@
 
       <!-- 右侧内容 -->
       <view class="admin-main awd-set-container">
-        <view class="narrow-back-bar" role="button" tabindex="0" @tap="narrowShowContent = false" @keydown.enter.stop.prevent="narrowShowContent = false">
+        <view class="narrow-back-bar" role="button" tabindex="0" @tap="narrowShowContent = false" @keydown.enter.stop.prevent="narrowShowContent = false" @keydown.space.stop.prevent="narrowShowContent = false">
           <text class="narrow-back-btn">‹ {{ $t('shell.back') }}</text>
           <text class="narrow-back-title">{{ activeNavLabel }}</text>
         </view>
@@ -1805,10 +1805,11 @@ export default {
     this.loadUserInfo()
     this.probeFirmAudit()
     this.probeRemoteAccess()
-    // 深链定位面板（顶栏「已连接账户」chip → ?nav=account）；只认当前可见的本页面板
+    // 深链定位面板（顶栏「已连接账户」chip → ?nav=account）；只认当前可见的本页面板。
+    // 明确带深链进来时窄屏也直接进目标项（与 initialNav 监听保持一致）；无深链时保持停在栏目列表。
     const nav = resolveAdminNavKey(this.initialNav)
     if (nav && this.visibleNavItems.some((n) => n.key === nav)) {
-      this.onNavTap({ key: nav, showContent: false })
+      this.onNavTap({ key: nav })
     }
     if (this.initialService === 'ocr') this.scrollToOcr()
     // 系统组的三条初始加载只有管理员打得动（/api/admin/* 对普通账号是 403，
@@ -2289,8 +2290,9 @@ export default {
       this.$nextTick(() => uni.$emit('awd:focus-display-name'))
     },
     onNavTap(nav) {
+      if (!nav || !nav.key) return
       this.activeNav = nav.key
-      if (!nav || nav.showContent !== false) this.narrowShowContent = true
+      this.narrowShowContent = true
       if (nav.key === 'account') {
         this.loadSite()
         this.loadAccount()
@@ -4989,6 +4991,10 @@ $brand-accent: $brand-mint;
 
   .narrow-back-bar {
     display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--awd-bg);
     align-items: center;
     gap: var(--awd-space-2);
     padding: var(--awd-space-2) 0 var(--awd-space-3);

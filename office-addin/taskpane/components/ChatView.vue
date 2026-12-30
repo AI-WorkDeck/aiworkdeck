@@ -1100,9 +1100,9 @@ async function confirmDelete(c) {
 /* 三态/结局未知要一眼可辨（dev-board#147/#2279）：running 有转圈、done 变主色勾边、unknown 琥珀色提示核对、failed 红 */
 .tool-chip.running { color: var(--awd-text); border-color: var(--awd-primary); }
 .tool-chip.done { color: var(--awd-primary); border-color: var(--awd-primary); background: var(--awd-user-bubble); }
-.tool-chip.unknown { color: var(--awd-danger); border-color: var(--awd-danger); }
+.tool-chip.unknown { color: var(--awd-warning); border-color: var(--awd-warning); }
 .tool-chip.failed { color: var(--awd-danger); border-color: var(--awd-danger); }
-.tool-unknown { font-size: 11px; color: var(--awd-danger); margin-bottom: 4px; word-break: break-word; }
+.tool-unknown { font-size: 11px; color: var(--awd-warning); margin-bottom: 4px; word-break: break-word; }
 
 .chip-spinner {
   display: inline-block;

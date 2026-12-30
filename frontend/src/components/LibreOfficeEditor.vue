@@ -4753,7 +4753,7 @@ export default {
 .libre-password-error { font-size: 12px; color: var(--awd-danger); }
 .libre-password-submit.busy { opacity: 0.6; cursor: progress; }
 .libre-password + .libre-loading-retry { margin-top: 6px; }
-.libre-preview-host { position: absolute; inset: 0; top: 34px; overflow-y: auto; background: var(--awd-surface-2); }
+.libre-preview-host { position: absolute; inset: 0; top: 34px; overflow-y: auto; background: var(--awd-surface-2); text-autospace: no-autospace; }
 /* 预览的是文件本身：版面方向跟文件走，不跟界面语言（阿拉伯语界面下中文合同不能被镜像成右对齐、表格列反序） */
 .libre-preview-host { direction: ltr; }
 /* docx-preview 生成的页面居中呈现（deep：内容是运行时注入的非 scoped DOM） */

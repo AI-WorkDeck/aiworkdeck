@@ -44,6 +44,8 @@
      形状与字体栈不属于配色体系，留在生成区段之外。 */
   --awd-radius-sm: 6px;
   --awd-radius-md: 10px;
+  /* 未知状态琥珀提示色（对齐主仓 roles.light.warning-text，避免与 --awd-danger 红色混淆） */
+  --awd-warning: #8A6320;
 
   /* AWD-TOKENS:BEGIN app-shape office-font */
   /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */

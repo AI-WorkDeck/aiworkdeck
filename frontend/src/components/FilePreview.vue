@@ -1203,6 +1203,8 @@ export default {
   display: flex;
   flex-direction: column;
   background-color: var(--awd-surface);
+  /* 文档预览正文、引文与标题一律不加中英文自动间距，保持原文断行 */
+  text-autospace: no-autospace;
 }
 
 .preview-placeholder {
