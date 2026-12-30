@@ -86,7 +86,7 @@ PluginContributionService 1
 PluginCredentialStore 1
 PluginMarketService 6
 PluginWebController 2
-ProjectStoreQuarantine 3
+ProjectStoreQuarantine 4
 QichachaService 2
 RepoIdentityGuard 4
 RepoState 12
@@ -114,6 +114,7 @@ StyleProfileResolver 1
 PythonTools 4
 
 [the lawyer's own viewing, storing, versions and exports; nothing goes to a model]
+AccountPersonalData 2
 ClipboardService 2
 CloudSyncService 2
 DdCloudMigrationService 1
@@ -135,7 +136,7 @@ MemoryRepoService 1
 MemorySyncService 5
 MergeAnalysisService 3
 OcrExportService 1
-OcrResultCache 2
+OcrResultCache 3
 OfficeInputRecoveryStore 1
 OfficeSaveGuard 2
 PendingMergeStore 1
@@ -148,7 +149,7 @@ ProjectObjectTransferService 5
 ProjectRepoService 14
 PluginCaseFiles 1
 ProjectCleanupService 1
-ProjectService 1
+ProjectService 3
 ProvenanceService 1
 RepoGcStamp 6
 RetainedOriginalStore 14
@@ -173,7 +174,7 @@ MobileCalendarPushGateway 1
 MobileCaptureMoveFiles 1 checked
 MobileDirectoryPurgeMarkers 1
 MobileRelayController 1
-MobileRelayLocalBlobStore 1
+MobileRelayLocalBlobStore 2
 MobileRelayOssBlobStore 1
 MobileTransferService 1
 ProjectCatalogService 1
