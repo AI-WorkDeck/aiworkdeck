@@ -2684,6 +2684,40 @@ public class AgentOrchestrator {
             "加|改|删|冻结|插入|设置|设成|设为|调(?!用|取|查|阅|研)|替换|写|填|排序|合并|移|挪|建|标红|标黄|加粗|拆|缩小|放大|修好|修一下"
                     + "|\\b(?:add|insert|delete|remove|freeze|update|change|replace|move|set|format|merge|sort|create|rename|resize|fix)\\b",
             java.util.regex.Pattern.CASE_INSENSITIVE);
+    /** 「哪些条款已经被删掉？」「对方改了什么？」：问的是文件里已有的改动，不是要改（dev-board#3140）。只在提问的分句里认。 */
+    private static final java.util.regex.Pattern PAST_EDIT = java.util.regex.Pattern.compile(
+            "(?:(?:已经|已|曾经|曾)被?(?:对方|客户)?|被(?:对方|客户|人)?|(?:对方|客户|他们|谁)都?)"
+                    + "(?:修改|改动|添加|增加|新增|插入|替换|调整|删除|删掉|删去|改|删|加)(?:掉|过|了)?");
+    /** 句子里有动手的人或「把 / 将」：是在说自己做了，不是转述。 */
+    private static final java.util.regex.Pattern CLAIMS_OWN_WORK = java.util.regex.Pattern.compile(
+            "我|本助手|[为帮替给按][你您]|按照|按要求|根据[你您]|[将把]");
+    private static final java.util.regex.Pattern RECORDED_BY = java.util.regex.Pattern.compile(
+            "对方|客户|(?:原文件|文件|文档|合同|原文)(?:里|中)");
+    /** 完成句后面紧跟的，说明它是文件里还没处理的修订。 */
+    private static final java.util.regex.Pattern STILL_PENDING = java.util.regex.Pattern.compile(
+            "^[^，,。！？；;\\n]{0,30}[，,（(]?\\s*(?:但|且|目前|均|都|也|还|仍)*(?:尚未|还未|没有|没|未|待)(?:被)?(?:接受|处理)");
+
+    /** 用户只是在问文件里已有的改动，没有要求改。 */
+    private static boolean onlyAsksAboutPastEdits(String userMessage) {
+        StringBuilder rest = new StringBuilder();
+        for (String clause : NO_NEW_FILE.matcher(userMessage).replaceAll(" ").split("(?<=[，,。；;！!？?\\n])")) {
+            rest.append(ASKS_ABOUT_EDIT.matcher(clause).find() ? PAST_EDIT.matcher(clause).replaceAll(" ") : clause);
+        }
+        return !EDIT_REQUEST.matcher(rest).find();
+    }
+
+    /** 这一处「已…删除」是在转述文件里已有的修订（「已标记删除，尚未接受」「第三条已被删除」），不是说自己改了文件。 */
+    private static boolean reportsRecordedChange(String prose, java.util.regex.Matcher claim) {
+        int from = claim.start();
+        while (from > 0 && "。！？；;\n".indexOf(prose.charAt(from - 1)) < 0) from--;
+        String before = prose.substring(from, claim.end()), after = prose.substring(claim.end());
+        if (CLAIMS_OWN_WORK.matcher(before).find()) return false;
+        String said = claim.group();
+        boolean state = after.isEmpty() || "的，,。；;、：:）)」”*\n".indexOf(after.charAt(0)) >= 0;   // no object: a state, not an action
+        return RECORDED_BY.matcher(before).find() || said.contains("被") || after.startsWith("的")
+                || state && (said.contains("修订") || said.contains("标记")) || STILL_PENDING.matcher(after).find();
+    }
+
     /** 「不用新建文件」「no need to create a file」：说的是别另建文件，不是要改文件。判断要不要改之前先去掉。 */
     private static final java.util.regex.Pattern NO_NEW_FILE = java.util.regex.Pattern.compile(
             "(?:不要|不用|别|勿|无需|不需要|不必)(?:再|另外|另|单独|给我|帮我)*(?:新建|创建|新增|生成|写|建)(?:成|任何|一个|一份|新的|新|个|份)*(?:文件|文档)(?!夹)"
@@ -2808,7 +2842,9 @@ public class AgentOrchestrator {
                 || forbidsTools(guard.userMessage) || forbidsEdits(guard.userMessage)) return false;
         String prose = CLAIM_NOISE.matcher(content).replaceAll(" ");
         java.util.regex.Matcher claim = EDIT_CLAIM.matcher(prose);
+        boolean onlyAsks = onlyAsksAboutPastEdits(guard.userMessage);
         while (claim.find()) {
+            if (onlyAsks && reportsRecordedChange(prose, claim)) continue;
             if (guard.activeDocKind != null) return true;
             java.util.regex.Matcher end = SENTENCE_END.matcher(prose);
             int stop = end.find(claim.end()) ? end.end() : prose.length();

@@ -104,6 +104,8 @@ class TrackedChangeNotesTest {
         assertTrue(read.at("/paragraphs/1/trackedChanges").toString().contains(DELETED), raw);
         assertTrue(read.at("/paragraphs/2/trackedChanges").toString().contains(INSERTED), raw);
         assertTrue(read.at("/trackedChanges/uncertain").asText().contains("以 Word 里看到的为准"), raw);
+        // a model answered "rely on what the editor shows", where the lost changes cannot be seen
+        assertTrue(read.at("/trackedChanges/uncertain").asText().contains("编辑器里看不到这几处修订，请用 Word 或 WPS 打开原文件核对"), raw);
         assertTrue(raw.indexOf("trackedChanges") < raw.indexOf("paragraphs"), "说明放在正文前面，截断时不丢");
         assertEquals(OLD, read.at("/paragraphs/1/text").asText(), "正文一个字不改");
         assertFalse(read.at("/paragraphs/0").has("trackedChanges"), raw);
@@ -121,6 +123,7 @@ class TrackedChangeNotesTest {
             assertTrue(read.at("/trackedChanges/deletedNotShown").asText().contains("doc_list_revisions"), read.toString());
             assertFalse(read.at("/trackedChanges").has("uncertain"), read.toString());
             assertFalse(read.toString().contains("20%"), read.toString());
+            assertFalse(read.toString().contains("编辑器里看不到"), "the editor does show them: " + read);
         }
     }
 

@@ -351,9 +351,9 @@ public final class TrackedChangeNotes {
 
     private static String uncertainNotice() {
         return LangText.of("下列文字在原文件里是修订，编辑器却没有显示为修订：可能是编辑器打开时没认出来，也可能是用户刚处理过还没存盘。"
-                        + "已用修订删除的不要当作有效条款；回答里要告诉用户这几处以 Word 里看到的为准。",
+                        + "已用修订删除的不要当作有效条款；回答里要告诉用户：编辑器里看不到这几处修订，请用 Word 或 WPS 打开原文件核对，以 Word 里看到的为准。不要让用户以编辑器里看到的为准。",
                 "The saved file records the words below as tracked changes, but the editor does not show them as such: the editor may have failed to recognise them, or the user has just accepted or rejected them without saving. "
-                        + "Do not treat words deleted as a tracked change as being in force, and tell the user that for these places what Word shows is authoritative.");
+                        + "Do not treat words deleted as a tracked change as being in force, and tell the user that the editor does not show these places as tracked changes, so they should open the original file in Word or WPS and rely on what it shows there. Do not tell the user to rely on what the editor shows.");
     }
 
     private static String uncertain(Change c) {
