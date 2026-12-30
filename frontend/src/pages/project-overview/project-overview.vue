@@ -2672,6 +2672,66 @@
     <!-- 底部状态条（IDE 化：常驻工具入口 + 真实状态信号，等宽字体） -->
     <view class="status-bar" v-if="!isClientView">
       <view
+        class="status-more-btn"
+        :class="{ active: statusMoreOpen }"
+        role="button"
+        tabindex="0"
+        aria-haspopup="menu"
+        :aria-expanded="statusMoreOpen ? 'true' : 'false'"
+        :aria-label="$t('workbench.moreTools')"
+        :title="$t('workbench.moreTools')"
+        @tap.stop="statusMoreOpen = !statusMoreOpen"
+      >
+        <view v-if="isRecording" class="status-dot recording"></view>
+        <view v-else-if="hasNamedProject && versionWorkStatus.enabled && (versionWorkStatus.working || versionWorkStatus.onDraft)" class="status-dot amber"></view>
+        <text class="status-more-dots" aria-hidden="true">⋯</text>
+        <text class="status-more-label">{{ $t('workbench.moreTools') }}</text>
+      </view>
+      <view v-if="statusMoreOpen" class="theme-menu status-more-menu" role="menu" :aria-label="$t('workbench.moreTools')" @tap.stop>
+        <view
+          v-for="t in bottomToolsList"
+          :key="'sbm-' + t.key"
+          class="theme-menu-item"
+          :class="{ on: showToolsPanel && activeToolKey === t.key }"
+          role="menuitem"
+          @tap="openToolFromStatusBar(t.key); statusMoreOpen = false"
+        >
+          <text class="theme-menu-text">{{ t.label }}</text>
+        </view>
+        <view
+          v-if="isRecording"
+          class="theme-menu-item"
+          role="menuitem"
+          @tap="openSettingsTab({ nav: 'work_log' }); statusMoreOpen = false"
+        >
+          <view class="status-dot recording"></view>
+          <text class="theme-menu-text">{{ $t('workbench.recordingActive') }}</text>
+        </view>
+        <view
+          v-if="hasNamedProject && versionWorkStatus.enabled && (versionWorkStatus.working || versionWorkStatus.onDraft)"
+          class="theme-menu-item"
+          role="menuitem"
+          @tap="goHandleAdoptConflict(); statusMoreOpen = false"
+        >
+          <view class="status-dot amber"></view>
+          <text class="theme-menu-text">{{ versionWorkStatusLabel }}</text>
+        </view>
+        <view
+          v-if="collabLinked"
+          class="theme-menu-item"
+          role="menuitem"
+          @tap="openCollab('casefile'); statusMoreOpen = false"
+        >
+          <view class="status-dot" :class="collabTone"></view>
+          <text class="theme-menu-text">{{ collabStateText }}</text>
+        </view>
+        <view v-if="dailyDigest" class="theme-menu-item status-more-readonly" role="status">
+          <view class="status-dot amber"></view>
+          <text class="theme-menu-text">{{ dailyDigest }}</text>
+        </view>
+      </view>
+      <view v-if="statusMoreOpen" class="theme-menu-mask" @tap="statusMoreOpen = false"></view>
+      <view
         v-for="t in bottomToolsList"
         :key="'sb-' + t.key"
         class="status-tool"

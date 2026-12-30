@@ -279,6 +279,29 @@ body,
 uni-modal,
 uni-toast {
     font-family: var(--awd-font-sans);
+    text-autospace: normal;
+}
+
+/* TYP-14: 中英文混排自动间距；正文编辑区、输入框、代码、路径与文件名排除 */
+code,
+pre,
+kbd,
+samp,
+input,
+textarea,
+[contenteditable='true'],
+.storage-path,
+.file-path,
+.file-name,
+.ptable-name,
+.tab-title,
+.switcher-item-name,
+.doc-pill,
+.ptx-editor,
+.monaco-editor,
+.cm-editor,
+.status-file {
+    text-autospace: no-autospace;
 }
 
 /* uni H5 把 <form> 渲染成 <uni-form><span>…</span></uni-form>：组件给 form 写的

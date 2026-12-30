@@ -1560,6 +1560,8 @@ export default {
   text-align: center;
   font-size: 22rpx;
   color: var(--awd-text-2);
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .img-tool-sep {

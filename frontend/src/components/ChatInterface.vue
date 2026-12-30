@@ -9041,7 +9041,8 @@ export default {
 
 /* 本轮用量是一句说明，不是要盯着看的数字面板：去掉等宽加粗，与左侧改动/新增同重 */
 .status-bar-right .token-value {
-  font-family: inherit;
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
   font-weight: 400;
   color: var(--awd-text-2);
 }
@@ -9165,7 +9166,8 @@ export default {
   color: var(--awd-text-2);
 }
 .token-value {
-  font-family: monospace;
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
 .token-usage-link { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }

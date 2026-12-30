@@ -1100,9 +1100,9 @@ async function confirmDelete(c) {
 /* 三态/结局未知要一眼可辨（dev-board#147/#2279）：running 有转圈、done 变主色勾边、unknown 琥珀色提示核对、failed 红 */
 .tool-chip.running { color: var(--awd-text); border-color: var(--awd-primary); }
 .tool-chip.done { color: var(--awd-primary); border-color: var(--awd-primary); background: var(--awd-user-bubble); }
-.tool-chip.unknown { color: var(--awd-warn, #b45309); border-color: var(--awd-warn, #b45309); }
+.tool-chip.unknown { color: var(--awd-danger); border-color: var(--awd-danger); }
 .tool-chip.failed { color: var(--awd-danger); border-color: var(--awd-danger); }
-.tool-unknown { font-size: 11px; color: var(--awd-warn, #b45309); margin-bottom: 4px; word-break: break-word; }
+.tool-unknown { font-size: 11px; color: var(--awd-danger); margin-bottom: 4px; word-break: break-word; }
 
 .chip-spinner {
   display: inline-block;
@@ -1139,6 +1139,8 @@ async function confirmDelete(c) {
 
 .done-line {
   margin-top: 3px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--awd-text-secondary);
 }
@@ -1212,7 +1214,7 @@ async function confirmDelete(c) {
 
 .quick-btn:disabled { opacity: 0.55; cursor: default; }
 
-.quick-note { margin: -2px 0 6px; font-size: 12px; color: var(--awd-text-3, #6b7571); }
+.quick-note { margin: -2px 0 6px; font-size: 12px; color: var(--awd-text-secondary); }
 
 .quick-btn:hover {
   border-color: var(--awd-accent);

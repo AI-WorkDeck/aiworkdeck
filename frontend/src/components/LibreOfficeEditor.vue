@@ -4720,7 +4720,7 @@ export default {
 @keyframes libre-shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
 .libre-loading-meta { display: flex; justify-content: space-between; width: 100%; }
 .libre-loading-stage { font-size: 12px; color: var(--awd-text-2); }
-.libre-loading-pct { font-size: 12px; color: var(--awd-accent-text); font-weight: 600; }
+.libre-loading-pct { font-size: 12px; color: var(--awd-accent-text); font-weight: 600; font-family: system-ui, var(--awd-font-sans); font-variant-numeric: tabular-nums; }
 .libre-loading-dl { font-size: 11px; color: var(--awd-text-2); }
 .libre-loading-hint { font-size: 11px; color: var(--awd-text-3); margin-top: 6px; }
 .libre-loading-error { font-size: 11px; color: var(--awd-danger); margin-top: 6px; text-align: center; }

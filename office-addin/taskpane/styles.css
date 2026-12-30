@@ -69,7 +69,21 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   font-size: 13px;
   line-height: 1.6;
+  text-autospace: normal;
   -webkit-font-smoothing: antialiased;
+}
+
+/* TYP-14: 排除输入框、代码与路径/文件名，保留原文字符间距 */
+code,
+pre,
+kbd,
+samp,
+input,
+textarea,
+[contenteditable='true'],
+.doc-pill,
+.file-name {
+  text-autospace: no-autospace;
 }
 
 /* body 改成纵向 flex：#app 占满剩余高度，AGPL 告示页脚固定在窗格底部。
@@ -86,7 +100,7 @@ body { display: flex; flex-direction: column; }
   flex: none;
   padding: 6px 10px 8px;
   border-top: 1px solid var(--awd-border);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.45;
   color: var(--awd-text-secondary);
   word-break: break-word;

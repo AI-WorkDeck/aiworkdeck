@@ -35,6 +35,7 @@ const shown = (el) => !!el && el.getClientRects().length > 0
 
 export const headerFoldData = () => ({
   headerMoreOpen: false, // 「⋯」菜单（Q28 / X-S10）
+  statusMoreOpen: false, // 窄屏底栏「⋯」菜单
   headerFolded: [],
 })
 
