@@ -315,6 +315,20 @@ test('notes that cannot be read and a failed comparison are each said, and the l
   assert.match(vm.$t('clientAgent.updates.failedKept'), /这次没能比对.*之前查到的结果/)
 })
 
+test('deleting the assistant takes its update reminder and a failed comparison with it', async () => {
+  let answer = async () => ({ known: true, updates: 2, blocked: 0, unreadable: 1 })
+  const { vm } = await builder({
+    project: async () => ({ linked: true, draft: { folders: ['客户须知'] }, remote: { exists: true, status: 'ACTIVE', version: 1, publishedAt: 'a' } }),
+    updates: () => answer(),
+  })
+  await vm.load(); await new Promise(resolve => setTimeout(resolve))
+  answer = async () => { throw new Error('offline') }
+  await vm.loadUpdates()
+  assert.deepEqual([vm.unreadable, vm.updatesFailed], [1, true])
+  vm.remove(); await new Promise(resolve => setTimeout(resolve))
+  assert.deepEqual([vm.remote, vm.updates, vm.updatesFailed], [{ exists: false }, null, false])
+})
+
 test('a failure about an earlier version is not shown for the new one', async () => {
   let fail
   const { vm } = await builder({ updates: () => new Promise((resolve, reject) => { fail = reject }) })
