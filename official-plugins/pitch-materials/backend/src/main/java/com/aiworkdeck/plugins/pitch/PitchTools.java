@@ -44,7 +44,7 @@ public class PitchTools implements HostAware {
             + "用户要找标讯、准备投标书、服务方案、提案 PPT 或对照招标文件时用。action 为 library.get / matrix.get / matrix.save / quote.compute / "
             + "templates.sample / notice.archive / generate（library.save、library.export 只能在面板里做）；json 是 JSON 对象参数。generate 参数：kind(docx|pptx)、"
             + "template(项目内模板路径，或 sample 用内置示例)、client、project、credentialIds、lawyerIds、qualificationIds、serviceIds、quoteId、"
-            + "outward(对外材料，默认 true，客户名换成对外称谓)、includeMatrix。业绩库是所内保密资料，对外材料必须保持 outward=true。")
+            + "quoteLimit(公告写明的最高限价，单位元，只在确定是总价时给；算出的合计高于它时稿子里的报价写成【待定】)、outward(对外材料，默认 true，客户名换成对外称谓)、includeMatrix。业绩库是所内保密资料，对外材料必须保持 outward=true。")
     public String pitch_materials_action(@P("操作名") String action, @P("JSON 参数对象，默认 {}") String json) {
         try {
             ToolCall call = identity();
@@ -621,12 +621,22 @@ public class PitchTools implements HostAware {
             String quoteId = text(args, "quoteId");
             if (!quoteId.isEmpty()) {
                 Quote.Result r = Quote.compute(byId(lib.path("quotes"), quoteId, "quote_missing"), zh);
-                lists.put("报价", Quote.rows(r, zh));
-                sc.put("报价方式", r.name());
-                sc.put("报价合计", Quote.money(r.total(), true));
-                sc.put("报价大写", r.upper());
-                sc.put("报价说明", r.note());
                 quoteView = quoteView(r, zh);
+                double limit = args.path("quoteLimit").asDouble(0);
+                if (limit > 0 && r.total() > Math.round(limit * 100)) {
+                    // 超过限价会废标：稿子里一个数都不写，由律师定
+                    String open = zh ? "【待定】" : "[To be decided]";
+                    lists.put("报价", new ArrayList<>(List.of(new LinkedHashMap<>(Map.of("项目", open)))));
+                    for (String k : List.of("报价方式", "报价合计", "报价大写")) sc.put(k, open);
+                    sc.put("报价说明", "");
+                    quoteView.put("pending", true);
+                } else {
+                    lists.put("报价", Quote.rows(r, zh));
+                    sc.put("报价方式", r.name());
+                    sc.put("报价合计", Quote.money(r.total(), true));
+                    sc.put("报价大写", r.upper());
+                    sc.put("报价说明", r.note());
+                }
             } else {
                 List<Map<String, String>> none = new ArrayList<>();
                 needRow("quote", none, "项目", "收费项目", "fee item");

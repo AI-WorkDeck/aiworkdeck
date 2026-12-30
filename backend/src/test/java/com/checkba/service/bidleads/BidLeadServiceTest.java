@@ -8,6 +8,7 @@ import com.checkba.service.ai.mcp.PluginMcpException;
 import com.checkba.service.platform.ExternalProviderResolver;
 import com.checkba.service.platform.ExternalServiceProvider;
 import com.checkba.service.platform.GatewayException;
+import com.checkba.service.platform.PaidCallScope;
 import com.checkba.service.platform.PaidServicePrices;
 import com.checkba.service.platform.PlatformGatewayClient;
 import com.checkba.service.site.SiteProfileService;
@@ -441,5 +442,85 @@ class BidLeadServiceTest {
 
         assertEquals("正文", service.detail(8L, "L1", null).fullText());
         verify(gateway, times(1)).call(eq("qichacha"), eq("get_tender_detail"), anyMap(), eq(60));
+    }
+
+    // ---- PR #2926 复核后补的几条 ----
+
+    private void livePrice(String price) {
+        PaidServicePrices.Quote quote = new PaidServicePrices.Quote("cn", List.of(), true, "cn:acct-1#gen-1");
+        when(prices.lookUp()).thenReturn(quote);
+        when(prices.exactOpPriceText(eq(quote), eq("qichacha"), anyString())).thenReturn(price);
+    }
+
+    @Test
+    void aPriceChangedOnTheWebsiteIsUsedEvenWhileTheStoredOneIsFresh() throws Exception {
+        livePrice("¥0.50 / 次");
+        when(gateway.call(eq("qichacha"), eq("search_tenders"), anyMap(), eq(60))).thenReturn(sseResult("{\"标讯列表\":[]}"));
+
+        assertEquals("¥0.50 / 次", service.status(8L).priceHint());
+        assertEquals("price_not_shown", assertThrows(PluginMcpException.class, () -> service.search(8L, QUERY, PRICE)).code());
+        assertEquals("price_not_shown", assertThrows(PluginMcpException.class, () -> service.detail(8L, "L1", PRICE)).code());
+        verify(gateway, never()).call(anyString(), anyString(), anyMap(), anyInt());
+
+        service.search(8L, QUERY, "¥0.50 / 次");
+        verify(gateway, times(1)).call(eq("qichacha"), eq("search_tenders"), anyMap(), eq(60));
+    }
+
+    @Test
+    void theAccountThatSawThePriceIsTheOneThatPays() throws Exception {
+        java.util.List<String> paidBy = new java.util.ArrayList<>();
+        when(gateway.call(eq("qichacha"), anyString(), anyMap(), eq(60))).thenAnswer(inv -> {
+            paidBy.add(PaidCallScope.payer());
+            return sseResult("{\"标讯列表\":[]}");
+        });
+        String seen = service.payerSeen(8L, service.status(8L).connectionRevision());
+        PaidCallScope.call(seen, () -> service.search(8L, QUERY, PRICE));
+        assertEquals(List.of("cn:acct-1#gen-1"), paidBy);
+
+        // 看价之后换了账户：旧界面带来的那次查询和详情都不发出去。
+        String before = service.status(8L).connectionRevision();
+        when(accountService.payer()).thenReturn("cn:acct-2#gen-2");
+        for (String revision : new String[]{before, null, "", "guess"}) {
+            String payer = service.payerSeen(8L, revision);
+            assertEquals("price_not_shown", assertThrows(PluginMcpException.class,
+                    () -> PaidCallScope.call(payer, () -> service.search(8L, QUERY, PRICE))).code());
+            assertEquals("price_not_shown", assertThrows(PluginMcpException.class,
+                    () -> PaidCallScope.call(payer, () -> service.detail(8L, "L1", PRICE))).code());
+        }
+        assertEquals(1, paidBy.size());
+    }
+
+    @Test
+    void identicalSearchesAtTheSameMomentAreChargedOnce() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger calls = new AtomicInteger();
+        when(gateway.call(eq("qichacha"), eq("search_tenders"), anyMap(), eq(60))).thenAnswer(inv -> {
+            calls.incrementAndGet();
+            entered.countDown();
+            assertTrue(release.await(5, TimeUnit.SECONDS));
+            return sseResult("{\"标讯列表\":[{\"标讯ID\":\"A\",\"标题\":\"T\"}]}");
+        });
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        try {
+            Future<BidLeadSearchResult> one = pool.submit(() -> service.search(8L, QUERY, PRICE));
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            Future<BidLeadSearchResult> two = pool.submit(() -> service.search(8L, QUERY, PRICE));
+            Thread.sleep(100);
+            assertEquals(1, calls.get());
+            // 条件不同就是另一次查询。
+            Future<BidLeadSearchResult> other = pool.submit(() ->
+                    service.search(8L, BidLeadService.queryFromMap(Map.of("keywords", List.of("争议解决"))), PRICE));
+            Thread.sleep(100);
+            release.countDown();
+            assertEquals(one.get(5, TimeUnit.SECONDS), two.get(5, TimeUnit.SECONDS));
+            other.get(5, TimeUnit.SECONDS);
+            assertEquals(2, calls.get());
+        } finally {
+            pool.shutdownNow();
+        }
+        // 做完以后再搜是新的一次。
+        service.search(8L, QUERY, PRICE);
+        assertEquals(3, calls.get());
     }
 }

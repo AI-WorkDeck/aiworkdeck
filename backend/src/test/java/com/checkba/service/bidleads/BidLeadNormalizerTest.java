@@ -356,4 +356,68 @@ class BidLeadNormalizerTest {
         assertEquals("联系人：" + BidLeadContactScrubber.MARK + "\n采购方式：竞争性磋商",
                 BidLeadContactScrubber.scrub("联系人：张 三\n采购方式：竞争性磋商"));
     }
+
+    @Test
+    void contactsInTheFormatsRealNoticesUseAreRemoved() {
+        java.util.Map<String, String> cases = new java.util.LinkedHashMap<>();
+        cases.put("联系人：张三，李四", "张三 李四");
+        cases.put("联系人：张三 李四\n采购方式：公开招标", "张三 李四");
+        cases.put("联系电话：87651234/87651235", "87651234 87651235");
+        cases.put("联系电话：87651234、87651235，87651236", "87651234 87651235 87651236");
+        cases.put("3.项目联系方式\n姓 名：王五\n电 话：13800138000", "王五 13800138000");
+        cases.put("手机：138—0013—8000", "138—0013—8000");
+        cases.put("王五 138–0013–8000", "王五 0013");
+        cases.put("请拨打 400 820 8820 咨询", "820");
+        cases.put("采购人代表：赵六（手机：13800138000）", "赵六 13800138000");
+        cases.put("采购人代表：赵六", "赵六");
+        cases.put("项目负责人：赵六，电话：0751-8765432", "赵六 8765432");
+        cases.put("联系人：Alice Wang", "Alice Wang");
+        cases.put("项目联系人(姓名)：孙七", "孙七");
+        cases.forEach((text, gone) -> {
+            String out = BidLeadContactScrubber.scrub(text);
+            for (String detail : gone.split(" ")) assertFalse(out.contains(detail), detail + " 还在：" + out);
+        });
+        for (String kept : List.of("联系人：\n职 务：\n地 址：韶关市", "姓名：\n职务：主任", "联系人：张三，法定代表人：见公告".replace("张三，", ""),
+                "采购人：韶关市司法局（地址：某某路）", "预算 400 万元，工期 820 天"))
+            assertEquals(kept, BidLeadContactScrubber.scrub(kept));
+        assertTrue(BidLeadContactScrubber.scrub("采购人：韶关司法局（电话：0751-8765432）").contains("韶关司法局"));
+        assertTrue(BidLeadContactScrubber.scrub("联系人：张三，法定代表人：见公告").contains("法定代表人：见公告"));
+    }
+
+    @Test
+    void numbersAreRemovedFromTitleBuyerAgencyAndAttachmentNamesButNamesOfOrganisationsStay() throws Exception {
+        String sixSection = """
+                {"基本信息":{"标讯ID":"L1","标题":"法律服务（咨询 13800138000）"},
+                 "参与单位":{"招采单位":[{"企业名称":"某市司法局 0751-8765432"}],"代理单位":[{"企业名称":"某某招标公司 a@b.cn"}]},
+                 "附件列表":[{"名称":"招标文件（李四 13900139000）.pdf","url":"https://e.cn/f?id=13900139000"}],
+                 "正文":{"正文内容":"正文"}}""";
+        String flat = """
+                {"标讯ID":"L1","标题":"法律服务（咨询 13800138000）","采购人":"某市司法局 0751-8765432","代理机构":"某某招标公司 a@b.cn",
+                 "附件":[{"名称":"招标文件（李四 13900139000）.pdf","url":"https://e.cn/f?id=13900139000"}],"公告正文":"正文"}""";
+        for (LeadRecord r : List.of(BidLeadNormalizer.normalizeDetail(sixSection, "L1", "p"), BidLeadNormalizer.normalizeDetail(flat, "L1", "p"),
+                BidLeadNormalizer.normalizeSearch("{\"标讯列表\":[" + flat + "]}", "p").leads().get(0))) {
+            for (String text : List.of(r.title(), r.buyer(), r.agency(), r.attachments().get(0).name()))
+                assertFalse(text.matches("(?s).*(1[38]\\d{9}|8765432|@).*"), text);
+            assertTrue(r.title().startsWith("法律服务（咨询"), r.title());
+            assertTrue(r.buyer().startsWith("某市司法局"), r.buyer());
+            assertTrue(r.agency().startsWith("某某招标公司"), r.agency());
+            assertEquals("https://e.cn/f?id=13900139000", r.attachments().get(0).url());
+        }
+    }
+
+    /** 真实返回（2026-12-30）：正文里只有一个网址。那不是公告正文，是原公告的地址。 */
+    @Test
+    void aBodyThatIsOnlyALinkIsTheSourceAddressNotTheNotice() {
+        String url = "https://ctbpsp.com/#/bulletinDetail?uuid=4b48c7b0&inpvalue=&dataSource=0&tenderAgency=";
+        for (String payload : List.of(
+                "{\"基本信息\":{\"标讯ID\":\"L1\",\"标题\":\"T\"},\"正文\":{\"正文内容\":\"信息来源：" + url + "\"}}",
+                "{\"标讯ID\":\"L1\",\"标题\":\"T\",\"公告正文\":\"信息来源：" + url + "\"}")) {
+            LeadRecord r = BidLeadNormalizer.normalizeDetail(payload, "L1", "p");
+            assertEquals("", r.fullText());
+            assertEquals("", r.summary());
+            assertEquals(url, r.sourceUrl());
+        }
+        assertEquals("采购需求见 " + url, BidLeadNormalizer.normalizeDetail(
+                "{\"标讯ID\":\"L1\",\"公告正文\":\"采购需求见 " + url + "\"}", "L1", "p").fullText());
+    }
 }

@@ -72,6 +72,24 @@
     return hit ? String(hit.name || '') : '';
   }
 
+  /** 审阅条要用的几项随对照表一起存，重开面板后还在。 */
+  function reviewOf(genRes, library, quoteId, ceiling) {
+    const quotes = (library && library.quotes) || [];
+    return {
+      auto: true,
+      missing: Array.isArray(genRes.missing) ? genRes.missing.slice(0, 20) : [],
+      quoteName: quoteName(library, quoteId),
+      quoteIndex: quotes.findIndex((q) => q.id === quoteId) + 1,
+      quoteCount: quotes.length,
+      quoteTotal: String((genRes.quote && genRes.quote.total) || ''),
+      quotePending: !!(genRes.quote && genRes.quote.pending),
+      ceiling: ceiling ? ceiling.amount : 0,
+      ceilingMax: ceiling ? ceiling.max : 0,
+      ceilingKind: ceiling ? ceiling.kind : '',
+      ceilingUnsure: !!(ceiling && ceiling.unsure)
+    };
+  }
+
   async function tryFetchSharedEntries(host, queryText) {
     try {
       if (!host.lawfirm || typeof host.lawfirm.request !== 'function') return [];
@@ -88,6 +106,11 @@
     return Object.assign(new Error(pitchCode), {
       pitchCode, causeCode: String((cause && (cause.code || cause.pitchCode)) || ''), cause: cause || null
     });
+  }
+
+  /** 查到了、也收了费，但企查查没有给出正文。 */
+  function noBodyError() {
+    return Object.assign(stepError('detail_missing', null), { noBody: true });
   }
 
   function stopIfCancelled(isCancelled) {
@@ -145,13 +168,31 @@
       ? matrix.items.filter((it) => !it.edited && (it.status === 'pending' || it.isNew))
       : matrix.items.filter((it) => !it.edited);
 
+    // 漏答的条目只再问一次；还是漏就停下，绝不带着没对照的要求写稿
+    const matchBatch = async (askFn, req, items) => {
+      const left = () => items.filter((it) => req.ids.includes(it.id) && it.status === 'pending');
+      items.forEach((it) => { if (req.ids.includes(it.id)) it.status = 'pending'; });
+      for (let n = 0; n < 2; n++) {
+        stopIfCancelled(isCancelled);
+        const next = n ? core.matchRequests(combinedLib, left(), locale, new Date().toISOString().slice(0, 10))[0] : req;
+        let reply;
+        try { reply = await askFn(next); } catch (e) {
+          if (e && e.code === 'cancelled') throw e;
+          throw stepError('match_failed', e);
+        }
+        core.applyMatch(matrix.items, reply, combinedLib, next.ids);
+        if (!left().length) return;
+      }
+      throw stepError('match_failed', null);
+    };
+
     if (toMatch.length) {
       const today = new Date().toISOString().slice(0, 10);
       const reqs = core.matchRequests(combinedLib, toMatch, locale, today);
       for (let i = 0; i < reqs.length; i++) {
         stopIfCancelled(isCancelled);
         if (onProgress) onProgress('match', { i: i + 1, n: reqs.length });
-        await askUntil(ask, reqs[i], (reply) => core.applyMatch(matrix.items, reply, combinedLib, reqs[i].ids), 'match_failed');
+        await matchBatch(ask, reqs[i], toMatch);
       }
     }
 
@@ -220,6 +261,7 @@
     skipProjectCreate = false,
     stopAfterHandoff = false,
     priceShown = '',
+    connectionRevision = '',
     onProgress,
     isCancelled
   }) {
@@ -234,6 +276,7 @@
     const projectName = leadsCore.buildProjectName(lead, locale, t);
     let compactLead = leadsCore.buildPendingHandoffLead(lead);
     let noticePath = '';
+    let noticeGone = false;
     let generatedDraftForRetry = null;
     let autoDraftForRetry = null;
 
@@ -262,6 +305,7 @@
           lead: compactLead,
           status: 'pending',
           priceShown: String(priceShown || '').slice(0, 80),
+          connectionRevision: String(connectionRevision || '').slice(0, 200),
           attempts: 0,
           createdAt: Date.now(),
           updatedAt: Date.now()
@@ -280,22 +324,44 @@
       let detailedLead = Object.assign({}, lead);
       let noticeMd = '';
       const lastTry = await readStorageJson(host, pendingKey, null);
-      if (lastTry && lastTry.noticePath && String(lastTry.projectId || '') === String(projectId)
-        && lastTry.lead && String(lastTry.lead.leadId || '') === String(lead.leadId)) {
+      // 收过一次费的不再收：没有正文的直接说明，归档过的读归档（待办记录可能已被另一条标讯占用）
+      const known = await leadMapping(host, accountKey, lead.leadId);
+      if (known && known.noBody) {
+        if (known.sourceUrl) compactLead = Object.assign({}, compactLead, { sourceUrl: known.sourceUrl });
+        throw noBodyError();
+      }
+      const kept = (lastTry && String(lastTry.projectId || '') === String(projectId)
+        && lastTry.lead && String(lastTry.lead.leadId || '') === String(lead.leadId) && lastTry.noticePath)
+        || (known && String(known.projectId) === String(projectId) && known.noticePath) || '';
+      if (kept) {
         try {
-          noticeMd = String(((await host.files.read(lastTry.noticePath)) || {}).content || '');
-          if (noticeMd) noticePath = lastTry.noticePath;
-        } catch (e) { /* 归档文件被删：重新取正文 */ }
+          noticeMd = String(((await host.files.read(kept)) || {}).content || '');
+          if (noticeMd) noticePath = kept;
+        } catch (e) { /* 当作文件不见了 */ }
+        // 重新读正文要再付一次费：先停下，让面板把价格显示出来，律师点了再读
+        if (!noticePath) {
+          noticeGone = true;
+          await saveLeadMapping(host, compactLead, projectId, leadsCore, accountKey, { noticePath: '' });
+          throw stepError('notice_gone', null);
+        }
       }
       if (!noticePath) {
         let detail;
         try {
-          detail = await host.services.request('bidLeads', 'detail', { leadId: String(lead.leadId), priceShown: String(priceShown || '') });
+          detail = await host.services.request('bidLeads', 'detail', {
+            leadId: String(lead.leadId), priceShown: String(priceShown || ''), connectionRevision: String(connectionRevision || '')
+          });
         } catch (e) {
           if (e && ['price_not_shown', 'price_unavailable', 'cancelled'].includes(e.code)) throw e;
           throw stepError('detail_missing', e);
         }
-        if (!detail || !String(detail.fullText || '').trim()) throw stepError('detail_missing', null);
+        if (!detail) throw stepError('detail_missing', null);
+        if (!leadsCore.hasNoticeBody(detail.fullText, detail.title || lead.title)) {
+          const link = leadsCore.sanitizeHttpsUrl(detail.sourceUrl);
+          if (link) compactLead = Object.assign({}, compactLead, { sourceUrl: link });
+          await saveLeadMapping(host, compactLead, projectId, leadsCore, accountKey, { noBody: true });
+          throw noBodyError();
+        }
         detailedLead = mergeLeadDetail(lead, detail);
         compactLead = leadsCore.buildPendingHandoffLead(detailedLead);
       }
@@ -313,6 +379,7 @@
           reuseExisting: true
         });
         noticePath = archived.path;
+        await saveLeadMapping(host, compactLead, projectId, leadsCore, accountKey, { noticePath });
         if (lastTry) await saveStorageJson(host, pendingKey, Object.assign({}, lastTry, { lead: compactLead, noticePath }));
       }
       const bidTitle = leadsCore.cleanBidTitle(detailedLead.title);
@@ -378,6 +445,7 @@
         ? prevPending.generatedDraft
         : null;
 
+      const ceiling = leadsCore.priceCeiling(noticeMd);
       let genRes;
       if (reusableDraft) {
         genRes = reusableDraft;
@@ -392,6 +460,7 @@
           qualificationIds: rec.qualifications,
           serviceIds: rec.services,
           quoteId,
+          quoteLimit: ceiling ? ceiling.amount : 0,
           outward: true,
           hideAmounts: false,
           includeMatrix: true,
@@ -406,10 +475,9 @@
         ? prevPending.autoDraft
         : await captureDraftSignature(host, genRes, leadsCore);
       autoDraftForRetry = autoDraft;
-      if (autoDraft) {
-        matrix.autoDraft = autoDraft;
-        await callTool('matrix.save', { matrix });
-      }
+      if (autoDraft) matrix.autoDraft = autoDraft;
+      matrix.draftReview = reviewOf(genRes, library, quoteId, ceiling);
+      await callTool('matrix.save', { matrix });
 
       const usedCloudIds = externalCredentials.concat(externalLawyers).map((x) => x.cloudId).filter(Boolean);
       if (!reusableDraft && usedCloudIds.length && host.lawfirm && typeof host.lawfirm.request === 'function') {
@@ -443,7 +511,7 @@
         recommendation: rec,
         templateUsed: wordTemplate,
         quoteId,
-        generated: Object.assign({ kind: 'docx', outward: true, auto: true, quoteName: quoteName(library, quoteId) }, genRes),
+        generated: Object.assign({ kind: 'docx', outward: true, auto: true }, genRes),
         opened,
         summary
       };
@@ -463,11 +531,12 @@
           code: String((err && err.code) || '').slice(0, 60),
           pitchCode: String((err && err.pitchCode) || '').slice(0, 60),
           causeCode: String((err && err.causeCode) || '').slice(0, 60),
+          noBody: !!(err && err.noBody),
           detail: String((err && err.detail) || '').slice(0, 200),
           createdAt: (prev && prev.createdAt) || Date.now(),
           updatedAt: Date.now()
         };
-        const keptNotice = noticePath || (prev && prev.lead && String(prev.lead.leadId) === String(lead.leadId) && prev.noticePath) || '';
+        const keptNotice = noticeGone ? '' : noticePath || (prev && prev.lead && String(prev.lead.leadId) === String(lead.leadId) && prev.noticePath) || '';
         if (keptNotice) failedRecord.noticePath = keptNotice;
         if (generatedDraftForRetry) failedRecord.generatedDraft = generatedDraftForRetry;
         else if (prev && prev.generatedDraft) failedRecord.generatedDraft = prev.generatedDraft;
@@ -533,6 +602,10 @@
     await callTool('matrix.save', { matrix: merged.matrix });
 
     let regenerated = null;
+    // 正式文件里没写限价时，沿用公告里的
+    const before = (existingMatrix && existingMatrix.draftReview) || {};
+    const ceiling = leadsCore.priceCeiling(text)
+      || { amount: before.ceiling || 0, max: before.ceilingMax || 0, kind: before.ceilingKind || '', unsure: !!before.ceilingUnsure };
     let autoDraft = merged.matrix.autoDraft || null;
     if (!draftManuallyEdited) {
       if (onProgress) onProgress('generate', {});
@@ -540,7 +613,7 @@
       const canReuse = existingGeneratedDraft && existingGeneratedDraft.path
         && files.some((f) => f && ((existingGeneratedDraft.fileId && String(f.id) === String(existingGeneratedDraft.fileId)) || f.path === existingGeneratedDraft.path));
       if (canReuse) {
-        regenerated = Object.assign({ kind: 'docx', outward: true, auto: true, quoteName: quoteName(normLib, resolveQuoteId(prefs, normLib)) }, existingGeneratedDraft);
+        regenerated = Object.assign({ kind: 'docx', outward: true, auto: true }, existingGeneratedDraft);
       } else {
         const rec = core.recommend(combinedLib, merged.matrix, project || merged.matrix.project || '');
         const wordTemplate = resolveRememberedTemplate(prefs, 'docx', files);
@@ -549,7 +622,7 @@
         const externalLawyers = combinedLib.lawyers.filter((l) => l.shared && rec.lawyers.includes(l.id));
         const fallbackBuyer = leadsCore.defaultBuyer(locale, t);
         // ConflictPolicy.RENAME inside PitchTools guarantees existing drafts are NEVER overwritten!
-        regenerated = Object.assign({ kind: 'docx', outward: true, auto: true, quoteName: quoteName(normLib, quoteId) }, await callTool('generate', {
+        regenerated = Object.assign({ kind: 'docx', outward: true, auto: true }, await callTool('generate', {
           kind: 'docx',
           template: wordTemplate,
           client: (client || merged.matrix.tenderer || fallbackBuyer).trim(),
@@ -559,6 +632,7 @@
           qualificationIds: rec.qualifications,
           serviceIds: rec.services,
           quoteId,
+          quoteLimit: ceiling.amount,
           outward: true,
           hideAmounts: false,
           includeMatrix: true,
@@ -569,6 +643,7 @@
       autoDraft = (canReuse && existingAutoDraft)
         ? existingAutoDraft
         : await captureDraftSignature(host, regenerated, leadsCore);
+      merged.matrix.draftReview = reviewOf(regenerated, normLib, resolveQuoteId(prefs, normLib), ceiling);
       if (autoDraft) {
         merged.matrix.autoDraft = autoDraft;
         // B1: Persistence failure on dropped-RFP signature MUST propagate with recoverable draft ref!
@@ -666,16 +741,30 @@
     }
   }
 
-  async function saveLeadMapping(host, lead, projectId, leadsCore, accountKey) {
+  async function leadMapping(host, accountKey, leadId) {
+    const map = await readStorageJson(host, acctStorageKey(accountKey, 'bidLeadProjects'), {});
+    const hit = map && typeof map === 'object' ? map[String(leadId)] : null;
+    return hit && typeof hit === 'object' ? hit : null;
+  }
+
+  /** paid：{ noBody } 查过没有正文；{ noticePath } 正文已归档在哪。两样都用来避免同一条再收费。 */
+  async function saveLeadMapping(host, lead, projectId, leadsCore, accountKey, paid) {
     const mapKey = acctStorageKey(accountKey, 'bidLeadProjects');
     const map = await readStorageJson(host, mapKey, {});
     const next = Object.assign({}, map && typeof map === 'object' ? map : {});
+    const old = next[String(lead.leadId)] || {};
+    const kept = Object.assign({
+      noBody: !!old.noBody,
+      noticePath: (String(old.projectId) === String(projectId) && old.noticePath) || ''
+    }, paid);
     next[String(lead.leadId)] = {
       projectId: String(projectId),
       title: String(lead.title || '').slice(0, 120),
-      sourceUrl: leadsCore.sanitizeHttpsUrl(lead.sourceUrl),
+      sourceUrl: leadsCore.sanitizeHttpsUrl(lead.sourceUrl) || leadsCore.sanitizeHttpsUrl(old.sourceUrl),
       createdAt: new Date().toISOString()
     };
+    if (kept.noBody) next[String(lead.leadId)].noBody = true;
+    if (kept.noticePath) next[String(lead.leadId)].noticePath = String(kept.noticePath).slice(0, 260);
     const keys = Object.keys(next);
     if (keys.length > 60) {
       keys.sort((a, b) => String(next[a].createdAt || '').localeCompare(String(next[b].createdAt || '')));

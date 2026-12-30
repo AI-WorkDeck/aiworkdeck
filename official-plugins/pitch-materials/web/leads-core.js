@@ -359,6 +359,73 @@
     return val;
   }
 
+  /**
+   * 有没有拿到公告正文：看内容，不看长短。先去掉网址、标题、附件文件名和「详见附件」一类的指路话，
+   * 剩下的要至少写了一样能照着做材料的内容：资格或评分、金额、服务范围或期限、报名或截止时间。
+   */
+  const POINTER_CLAUSE = /[^。；;，,\n]{0,40}(?:详见|参见|请见|见附件|查看|点击|下载|信息来源|公告来源|来源[:：])[^。；;，,\n]{0,40}/g;
+  const NOTICE_SUBSTANCE = [
+    /资格|资质|执业|业绩|具备|评审|评分|评标|经验|信誉|联合体|独立承担/,
+    /(?:预算|限价|控制价|金额|费用|报酬|服务费|报价)[^。\n]{0,20}\d|\d[\d,.]{0,20}\s{0,3}(?:亿|万)?元/,
+    /(?:服务|采购|工作|招标|合同履行)(?:内容|范围|需求|期限|期)[\s:：为是]{0,4}[^\s:：。；;，,]{2}/,
+    /(?:截止|开标|递交|报名|响应文件)[^。\n]{0,30}\d|\d[^。\n]{0,20}(?:截止|开标|递交|报名)/
+  ];
+  function hasNoticeBody(text, title) {
+    let rest = str(text).replace(/https?:\/\/\S+/gi, ' ');
+    if (str(title)) rest = rest.split(str(title)).join(' ');
+    if (!/[\u4e00-\u9fff]/.test(rest)) return rest.replace(/\s+/g, '').length >= 20;
+    rest = rest.replace(/[^\s。；;，,:：]{1,80}\.(?:pdf|docx?|xlsx?|zip|rar)/gi, ' ').replace(POINTER_CLAUSE, ' ');
+    return NOTICE_SUBSTANCE.some((re) => re.test(rest));
+  }
+
+  /**
+   * 公告写明的最高限价，没有就用预算。只有单位清楚、又是总价的才算数（amount，几处不同取最小，max 为最大）；
+   * 按年、按小时、单价、多年、比例、没写单位、只有大写的，一律 unsure，不猜。
+   */
+  const CN_AMOUNT = /[一二三四五六七八九十两壹贰叁肆伍陆柒捌玖拾][零〇一二三四五六七八九十百千壹贰叁肆伍陆柒捌玖拾佰仟万亿两]{0,20}\s{0,2}元整?/;
+  const NOT_TOTAL = /每|单价|[/／]\s{0,2}\d{0,2}(?:年|月|季|件|人|次|案|小时|标)|元\s{0,2}[/／]|按年|年均|费率|折扣|下浮|基准|[两二三四五六七八九十]\s?年|(?:^|[^\d])\d{1,2}\s?年/;
+  function priceCeiling(text) {
+    const sure = { cap: [], budget: [] };
+    const unsure = { cap: false, budget: false };
+    const src = str(text);
+    const label = /最高(?:投标|响应|磋商|采购)?(?:限价|报价|总价|限额)|控制价|拦标价|限价|预算/g;
+    for (const m of src.matchAll(label)) {
+      const kind = m[0] === '预算' ? 'budget' : 'cap';
+      const before = src.slice(Math.max(0, m.index - 14), m.index).split(/[。；;，,\n\s]/).pop().replace(/20\d\d\s?年度?/g, '').slice(-6);
+      // 到句读为止；数字里的千分位逗号不算句读。后面又出现别的价格名目时，只看到那里为止
+      let seg = src.slice(m.index + m[0].length, m.index + m[0].length + 70).split(/[。；;，\n]|,(?!\d{3})/)[0];
+      const nextLabel = seg.search(/最高|控制价|拦标价|限价|预算/);
+      if (nextLabel >= 0) seg = seg.slice(0, nextLabel);
+      const hit = seg.match(/^((?:20\d\d\s?年|[^0-9]){0,30}?)(\d[\d,]{0,20}(?:\.\d{1,4})?)\s{0,3}(亿元|万元|元|亿|万|[%％]|[年月日家个名人天条款包项])?([^\s]{0,14}|\s[/／(（][^\s]{0,12})/);
+      if (!hit) {
+        if (CN_AMOUNT.test(seg)) unsure[kind] = true;
+        continue;
+      }
+      const gap = hit[1].replace(CN_AMOUNT, '');
+      const after = hit[3] || '';
+      if (/[年月日家个名人天条款包项]/.test(after)) {
+        if (/\d\s{0,3}(?:亿|万)?元/.test(seg)) unsure[kind] = true;
+        continue;
+      }
+      const inGap = /亿元/.test(gap) ? '亿元' : /万元/.test(gap) ? '万元' : /元|[¥￥]/.test(gap.replace(/美元|欧元|港元/g, '')) ? '元' : '';
+      const written = after === '万' ? '万元' : after === '亿' ? '亿元' : after;
+      const basis = (before + '|' + gap + '|' + written + hit[4]).replace(/20\d\d\s?年度?/g, '');
+      const clash = inGap && written && inGap !== written && /[(（][^)）]*元/.test(gap);
+      const unit = written || inGap;
+      if (/[%％]/.test(unit) || !unit || clash || /^\s?[-~～—–至到]\s?\d/.test(hit[4]) || NOT_TOTAL.test(basis) || /年度/.test(basis) || /美元|欧元|港元/.test(basis)) {
+        unsure[kind] = true;
+        continue;
+      }
+      const amount = parseYuan(hit[2] + unit);
+      if (amount) sure[kind].push(amount);
+    }
+    const kind = sure.cap.length ? 'cap' : 'budget';
+    const amounts = sure[kind];
+    const doubt = unsure.cap || (!amounts.length && unsure.budget);
+    if (!amounts.length && !doubt) return null;
+    return { amount: amounts.length ? Math.min(...amounts) : 0, max: amounts.length ? Math.max(...amounts) : 0, kind, unsure: doubt };
+  }
+
   function parseDateMs(raw) {
     const s = str(raw);
     if (!s) return null;
@@ -824,6 +891,8 @@
     inferSearchProfile,
     normalizeQueryForMainlandSearch,
     parseYuan,
+    hasNoticeBody,
+    priceCeiling,
     scoreLead,
     rankLeads,
     buildPendingHandoffLead,

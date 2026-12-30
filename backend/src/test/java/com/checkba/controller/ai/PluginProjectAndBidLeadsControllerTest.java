@@ -288,4 +288,27 @@ class PluginProjectAndBidLeadsControllerTest {
         assertEquals(HttpStatus.CONFLICT, refused.getStatusCode());
         assertEquals("price_not_shown", refused.getBody().get("errorCode"));
     }
+
+    @Test
+    void paidBidLeadCallsAreTiedToTheAccountThatSawThePrice() {
+        mockPlugin("pitch-materials", true, null, List.of("network"));
+        java.util.List<String> payers = new java.util.ArrayList<>();
+        when(bidLeadService.payerSeen(USER_ID, "rev-1")).thenReturn("cn:acct-1#gen-1");
+        when(bidLeadService.payerSeen(USER_ID, null)).thenReturn("");
+        when(bidLeadService.search(eq(USER_ID), any(), any())).thenAnswer(i -> {
+            payers.add(com.checkba.service.platform.PaidCallScope.payer());
+            return new BidLeadSearchResult(List.of(), 0, null, "", "p", false);
+        });
+        when(bidLeadService.detail(eq(USER_ID), any(), any())).thenAnswer(i -> {
+            payers.add(com.checkba.service.platform.PaidCallScope.payer());
+            return null;
+        });
+
+        bidLeadsController.invoke("pitch-materials", "search", Map.of("keywords", List.of("法律"), "connectionRevision", "rev-1"), SESSION);
+        bidLeadsController.invoke("pitch-materials", "detail", Map.of("leadId", "L1", "connectionRevision", "rev-1"), SESSION);
+        bidLeadsController.invoke("pitch-materials", "search", Map.of("keywords", List.of("法律")), SESSION);
+
+        assertEquals(List.of("cn:acct-1#gen-1", "cn:acct-1#gen-1", ""), payers);
+        assertNull(com.checkba.service.platform.PaidCallScope.payer());
+    }
 }

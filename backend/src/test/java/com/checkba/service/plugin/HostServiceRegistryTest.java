@@ -445,17 +445,18 @@ class HostServiceRegistryTest {
         registry.setBidLeads(bidLeads);
         when(bidLeads.status(7L)).thenReturn(new com.checkba.service.bidleads.BidLeadStatus(
                 true, "platform-gateway", "platform-gateway:qichacha", true, true, "¥0.36 / 次", "ok", "rev-1", "¥0.36 / 次"));
-        when(bidLeads.search(eq(7L), any(), eq("¥0.36 / 次"))).thenReturn(new com.checkba.service.bidleads.BidLeadSearchResult(
-                List.of(), 0, null, "", "platform-gateway:qichacha", false));
-        when(bidLeads.detail(7L, "lead-5", "¥0.36 / 次")).thenReturn(new com.checkba.service.bidleads.LeadRecord(
-                "lead-5", "法律顾问招标", "甲公司", "", "", "", "", "", "", "", "", "正文", "", List.of(), "platform-gateway:qichacha"));
 
         assertTrue(registry.invoke("bidLeads", "status", 7L, null, Map.of("userId", 99)).contains("platform-gateway"));
-        assertTrue(registry.invoke("bidLeads", "search", 7L, null, Map.of("keywords", List.of("法律顾问"), "priceShown", "¥0.36 / 次")).contains("platform-gateway:qichacha"));
-        assertTrue(registry.invoke("bidLeads", "detail", 7L, null, Map.of("leadId", "lead-5", "priceShown", "¥0.36 / 次")).contains("法律顾问招标"));
+        // 搜索和读公告要花钱，这里没有界面给人看价：带着价格也不放行，只指路。
+        for (String op : List.of("search", "detail")) {
+            var refused = assertThrows(IllegalArgumentException.class, () -> registry.invoke("bidLeads", op, 7L, null,
+                    Map.of("keywords", List.of("法律顾问"), "leadId", "lead-5", "priceShown", "¥0.36 / 次")));
+            assertTrue(refused.getMessage().contains("案源与投标"), refused.getMessage());
+        }
         assertThrows(IllegalArgumentException.class, () -> registry.invoke("bidLeads", "detail", 7L, null, Map.of()));
         verify(bidLeads).status(7L);
-        verify(bidLeads).detail(7L, "lead-5", "¥0.36 / 次");
+        verify(bidLeads, never()).search(any(), any(), any());
+        verify(bidLeads, never()).detail(any(), any(), any());
     }
 
     /** dev-board#2801: a plugin may name another project than the open one, so the names are hidden here too. */

@@ -142,6 +142,7 @@
   function errText(e) {
     if (e && e.code === 'pending_persist_failed') return t('panel.auto.persistFailed');
     if (e && ['price_not_shown', 'price_unavailable'].includes(e.code)) return t('panel.err.' + e.code);
+    if (e && e.noBody) return t('panel.err.notice_empty');
     if (e && e.causeCode) {
       const step = t('panel.err.' + e.pitchCode);
       const why = errText({ code: e.causeCode, message: ' ' }).trim();
@@ -256,6 +257,13 @@
     if (!state.projectId) return;
     const hit = Object.values(state.leads.projectsByLead || {}).find((m) => m && String(m.projectId) === String(state.projectId));
     if (hit && hit.sourceUrl) state.leads.activeLeadSourceUrl = leadsCore.sanitizeHttpsUrl(hit.sourceUrl);
+  }
+
+  /** 这个项目的公告查过、没有正文，也还没写出别的：重开面板后照样说明，不再收费。 */
+  function noBodyJob() {
+    if (!state.projectId || state.matrix.items.length || state.results.length) return null;
+    const hit = Object.entries(state.leads.projectsByLead || {}).find(([, m]) => m && m.noBody && String(m.projectId) === String(state.projectId));
+    return hit ? { lead: { leadId: hit[0], title: hit[1].title, sourceUrl: hit[1].sourceUrl }, projectId: state.projectId, status: 'failed', pitchCode: 'detail_missing', noBody: true } : null;
   }
 
   function persistTemplatePrefs() {
@@ -384,16 +392,23 @@
 
     if (state.leads.failedPendingJob && !state.busy) {
       const job = state.leads.failedPendingJob;
+      const url = leadsCore.sanitizeHttpsUrl(job.lead && job.lead.sourceUrl);
+      const rfp = job.noBody ? state.files.find((f) => leadsCore.isCandidateRfpFile(f.path)) : null;
       view.appendChild(el('div', { className: 'pm-retry-bar', role: 'alert' }, [
-        el('span', { text: t('panel.auto.resumeFailed', { reason: job.status === 'pending' ? t('panel.err.price_not_shown') : errText(Object.assign({}, job, { message: job.lastError })) }) }),
+        el('span', { text: t('panel.auto.resumeFailed', { reason: job.status === 'pending' ? t('panel.auto.noticeNotRead') : errText(Object.assign({}, job, { message: job.lastError })) }) }),
         el('div', { className: 'pm-actions' }, [
-          job.noticePath ? null : detailPriceNode(),
-          btn(t('panel.auto.retryBtn'), () => {
+          job.pitchCode === 'detail_missing' ? sourceLink(url) : null,
+          job.noBody && !url ? el('span', { text: t('panel.rfp.noSourceLink') }) : null,
+          rfp ? btn(t('panel.auto.useRfp', { name: rfp.path.split('/').pop() }), () => triggerDroppedRfpAutoComplete(rfp.path), 'awd-btn-primary') : null,
+          job.noticePath || job.noBody ? null : detailPriceNode(),
+          job.noticePath || job.noBody || !detailPrice() ? null : el('span', { className: 'pm-lead-price-note', text: t('panel.leads.detailNote') }),
+          job.noBody ? null : btn(t('panel.auto.retryBtn'), () => {
             const target = state.leads.failedPendingJob;
             state.leads.failedPendingJob = null;
             if (target && target.lead) {
               const skipCreate = !!(target.projectId && state.projectId && String(target.projectId) === String(state.projectId));
-              prepareBidFromLead(target.lead, skipCreate, detailPrice());
+              // 有归档正文就不付费，也就不带价格
+              prepareBidFromLead(target.lead, skipCreate, target.noticePath ? '' : detailPrice());
             }
           }, 'awd-btn-primary', { disabled: !job.noticePath && !detailPrice() }),
           btn(t('panel.auto.dismissRetry'), () => {
@@ -505,6 +520,13 @@
   function detailPriceNode() {
     return detailPrice() ? el('span', { className: 'pm-lead-price' }, priced('panel.leads.detailPrice', detailPrice())) : null;
   }
+  function sourceLink(raw) {
+    const url = leadsCore.sanitizeHttpsUrl(raw);
+    return url ? el('button', {
+      type: 'button', className: 'pm-link', text: t('panel.rfp.openSourceBtn'),
+      onclick: () => awd.call('ui.openUrl', { url }).catch((e) => notice(errText(e), 'error'))
+    }) : null;
+  }
   function today() {
     const d = new Date();
     return [d.getFullYear(), d.getMonth() + 1, d.getDate()].join('-');
@@ -519,19 +541,49 @@
   }
   const scoreSource = () => (state.libraryLoaded ? state.library : (state.leads.profileCache || state.library));
 
+  const readAuto = async () => {
+    const saved = await autoBid.readStorageJson(awd, sKey('bidLeadAuto'), {});
+    return saved && typeof saved === 'object' ? saved : {};
+  };
+
+  /**
+   * 付费前先占住「今天已更新」，两个窗口同时打开也只有一个去搜。存储没有锁：写下自己的记号，
+   * 稍等再读回来，还是自己的才算占到。存不下就不自动付费，免得每次打开都扣一次。
+   */
+  async function claimAutoRefresh(price) {
+    const saved = await readAuto();
+    state.leads.auto = saved;
+    if (saved.off || saved.seenPrice !== price || saved.lastDate === today()) return false;
+    const claim = Math.random().toString(36).slice(2);
+    try {
+      await autoBid.saveStorageJsonStrict(awd, sKey('bidLeadAuto'), Object.assign({}, saved, { lastDate: today(), claim }));
+    } catch (e) { return false; }
+    await new Promise((r) => setTimeout(r, 30));
+    state.leads.auto = await readAuto();
+    return state.leads.auto.claim === claim && !state.leads.auto.off;
+  }
+
   /**
    * mode：'cache' 只看上次结果，绝不付费；'auto' 先看上次结果，律师按这个价格点过搜索、没有关掉、
    * 今天还没付费搜过时才更新一次；'user' 律师点了标着价格的按钮。
    */
   async function searchLeads(mode) {
     const shown = searchPrice();
+    const shownRevision = connectionContext().connectionRevision;
     // B3: Monotonic request sequence guarantees an older filter's late response can NEVER replace a newer filter's results.
     const mySeq = ++searchSeq;
     const reqAccount = state.accountKey;
     const reqEpoch = accountEpoch;
     // 低成本刷新连接状态（纯本地元数据，零外发/零扣费），避免断连或切换连接后命中旧缓存
     await probeBidLeadsStatus();
-    if (mySeq !== searchSeq || reqAccount !== state.accountKey || reqEpoch !== accountEpoch) return;
+    if (reqAccount !== state.accountKey || reqEpoch !== accountEpoch) return;
+    if (mode === 'user' && state.leads.status && state.leads.status.available && connectionContext().connectionRevision !== shownRevision) {
+      // 看价时和现在不是同一个账户：重新给价，再点才搜
+      notice(t('panel.err.price_not_shown'), 'warn');
+      render();
+      return;
+    }
+    if (mySeq !== searchSeq) return;
     if (!state.leads.status || !state.leads.status.available) { render(); return; }
     const price = searchPrice();
     if (mode === 'user' && (!price || price !== shown)) {
@@ -560,14 +612,8 @@
       }
       state.leads.loading = false;
       const auto = state.leads.auto;
-      if (mode !== 'auto' || !price || auto.off || auto.seenPrice !== price || auto.lastDate === today()) { render(); return; }
-    }
-    state.leads.auto = Object.assign({}, state.leads.auto, { seenPrice: price, lastDate: today() });
-    try {
-      await autoBid.saveStorageJsonStrict(awd, sKey('bidLeadAuto'), state.leads.auto);
-    } catch (e) {
-      // 记不下「今天已更新」就不自动付费，免得每次打开都扣一次
-      if (mode === 'auto') { render(); return; }
+      if (mode !== 'auto' || !price || auto.off || auto.seenPrice !== price || auto.lastDate === today()
+        || !(await claimAutoRefresh(price))) { render(); return; }
     }
     if (mySeq !== searchSeq || reqAccount !== state.accountKey || reqEpoch !== accountEpoch) return;
     const myGen = leadsGen;
@@ -576,7 +622,7 @@
     render();
     try {
       const outboundQuery = leadsCore.normalizeQueryForMainlandSearch ? leadsCore.normalizeQueryForMainlandSearch(q) : q;
-      const res = await awd.services.request('bidLeads', 'search', Object.assign({}, outboundQuery, { priceShown: price }));
+      const res = await awd.services.request('bidLeads', 'search', Object.assign({}, outboundQuery, { priceShown: price, connectionRevision: conn.connectionRevision }));
       // B3 + MF4: 丢弃过时代次/旧请求序号/旧连接/旧账号的迟到响应，防止旧筛选覆盖新筛选
       if (myGen !== leadsGen || mySeq !== searchSeq || reqAccount !== state.accountKey || reqEpoch !== accountEpoch || reqConnKey !== lastConnectionKey) return;
       const list = (res && Array.isArray(res.leads)) ? res.leads : [];
@@ -585,9 +631,18 @@
       leadCache.set(q, { leads: list, total, at }, at, conn);
       autoBid.saveStorageJson(awd, sKey('bidLeadSearchCache'), leadCache.snapshot());
       showLeads(list, total, at);
+      if (mode === 'user') {
+        // 搜成了才开始每天自动更新
+        state.leads.auto = Object.assign(await readAuto(), { seenPrice: price, lastDate: today() });
+        await autoBid.saveStorageJson(awd, sKey('bidLeadAuto'), state.leads.auto);
+      }
     } catch (e) {
       if (myGen !== leadsGen || mySeq !== searchSeq || reqAccount !== state.accountKey || reqEpoch !== accountEpoch) return;
       notice(errText(e), 'error');
+      // 价格或账户可能刚变：重新取一次（不扣费），按钮上的价格跟着换
+      state.leads.loading = false;
+      await probeBidLeadsStatus();
+      if (reqAccount === state.accountKey && reqEpoch === accountEpoch) render();
     } finally {
       if (myGen === leadsGen && mySeq === searchSeq && reqAccount === state.accountKey && reqEpoch === accountEpoch) {
         state.leads.loading = false;
@@ -664,8 +719,12 @@
         type: 'checkbox',
         checked: !state.leads.auto.off,
         onchange: (e) => {
-          state.leads.auto = Object.assign({}, state.leads.auto, { off: !e.target.checked });
-          autoBid.saveStorageJson(awd, sKey('bidLeadAuto'), state.leads.auto);
+          const off = !e.target.checked;
+          readAuto().then(async (saved) => {
+            const next = Object.assign({}, state.leads.auto, saved, { off });
+            await autoBid.saveStorageJsonStrict(awd, sKey('bidLeadAuto'), next);
+            state.leads.auto = next;
+          }).catch(() => notice(t('panel.leads.autoSaveFailed'), 'error')).then(render);
         }
       }),
       el('span', { text: t('panel.leads.autoRefresh') })
@@ -674,6 +733,7 @@
       ? el('span', { className: 'pm-leads-price' }, priced('panel.leads.priceHint', searchPrice()))
       : null;
     view.appendChild(el('div', { className: 'pm-leads-subbar' }, [forecastToggle, autoToggle, priceNode]));
+    if (detailPrice()) view.appendChild(el('p', { className: 'pm-leads-cap', text: t('panel.leads.detailNote') }));
     if (st && (!searchPrice() || !detailPrice())) {
       view.appendChild(el('div', { className: 'pm-retry-bar', role: 'alert' }, [el('span', { text: t('panel.err.price_unavailable') }), recheckBtn()]));
     }
@@ -710,7 +770,7 @@
       const existing = state.leads.projectsByLead[String(lead.leadId)];
       // 「继续准备」只是打开已有项目；同一项目里什么都还没写成时才会再读正文
       const pays = !existing || !existing.projectId || (String(existing.projectId) === String(state.projectId)
-        && !state.matrix.items.length && !state.results.length);
+        && !existing.noBody && !existing.noticePath && !state.matrix.items.length && !state.results.length);
       const why = ' · ' + entry.matchedTerms.slice(0, 2).join(sep());
       const matchBadge = entry.matchLevel === 'high'
         ? el('span', { className: 'pm-match pm-match-high', text: t('panel.leads.matchHigh') + why })
@@ -778,7 +838,9 @@
     });
   }
 
-  function prepareBidFromLead(lead, skipProjectCreate, priceShown) {
+  /** revision 是看价时的账户；只有接续别处交来的任务才另给，其余就是屏幕上这个。 */
+  function prepareBidFromLead(lead, skipProjectCreate, priceShown, revision) {
+    const connectionRevision = revision == null ? connectionContext().connectionRevision : revision;
     run(async () => {
       state.cancellable = true;
       state.leads.failedPendingJob = null;
@@ -797,6 +859,7 @@
           skipProjectCreate: !!skipProjectCreate,
           stopAfterHandoff: !skipProjectCreate,
           priceShown: priceShown || '',
+          connectionRevision,
           isCancelled: () => state.cancelled,
           onProgress: (step, info) => { state.progress = progressLabel(step, info); render(); }
         });
@@ -835,7 +898,7 @@
       } catch (e) {
         state.cancellable = false;
         const storedPending = await autoBid.readStorageJson(awd, sKey('pendingAutoBid'), null);
-        if (e && /^price_/.test(e.code || '')) await probeBidLeadsStatus();
+        if (e && (/^price_/.test(e.code || '') || e.pitchCode === 'detail_missing' || e.pitchCode === 'notice_gone')) await probeBidLeadsStatus();
         if (storedPending && storedPending.lead && String(storedPending.lead.leadId) === String(lead.leadId)) {
           state.leads.failedPendingJob = storedPending;
         } else {
@@ -892,6 +955,12 @@
         state.tenderPath = newFilePath;
         state.selection = null;
         state.leads.pendingManualUpdate = !!res.needsManualUpdateOffer;
+        // 没有公告正文、靠这份招标文件写成了：待办到此结束
+        if (state.leads.failedPendingJob && state.leads.failedPendingJob.noBody) {
+          state.leads.failedPendingJob = null;
+          const waiting = await autoBid.readStorageJson(awd, sKey('pendingAutoBid'), null);
+          if (waiting && waiting.noBody && String(waiting.projectId) === String(state.projectId)) await autoBid.saveStorageJson(awd, sKey('pendingAutoBid'), null);
+        }
         if (res.regenerated) {
           state.results.unshift(res.regenerated);
           state.results = state.results.slice(0, 4);
@@ -929,6 +998,8 @@
     const items = (state.matrix && state.matrix.items) || [];
     const isLeadProject = hasActiveLeadProject();
     if (!latest && !items.length && !state.leads.activeLeadSourceUrl && !isLeadProject) return null;
+    // 初稿的待补与报价提示随对照表存着，重开面板后还在
+    const review = (state.matrix && state.matrix.draftReview) || (latest ? { missing: latest.missing || [] } : { missing: [] });
     const sum = core.summary(items);
     const gaps = items.filter((it) => it.status === 'missing' || it.status === 'partial');
     const bar = el('div', { className: 'pm-review-bar' });
@@ -957,22 +1028,26 @@
       }
     }
 
-    if (latest && latest.missing && latest.missing.length) {
-      const labels = latest.missing.map((k) => t(/^firm/.test(k) ? 'panel.field.' + k : 'panel.section.' + (k === 'quote' ? 'quotes' : k)));
+    if (review.missing && review.missing.length) {
+      const labels = review.missing.map((k) => t(/^firm/.test(k) ? 'panel.field.' + k : 'panel.section.' + (k === 'quote' ? 'quotes' : k)));
       bar.appendChild(el('div', { className: 'pm-rfp-source-row' }, [
         el('span', { className: 'pm-warn', text: t('panel.review.missingHead', { list: labels.join(sep()) }) }),
         btn(t('panel.review.missingGo'), () => {
-          const first = latest.missing.map((k) => (k === 'quote' ? 'quotes' : k)).find((k) => core.SECTIONS.includes(k));
+          const first = review.missing.map((k) => (k === 'quote' ? 'quotes' : k)).find((k) => core.SECTIONS.includes(k));
           if (first) state.section = first;
           state.tab = 'library';
           render();
         })
       ]));
     }
-    if (latest && latest.auto && latest.quote && latest.quote.total) {
-      bar.appendChild(el('p', { className: 'pm-review-status pm-warn', text: t('panel.review.quoteCheck', { name: latest.quoteName || '', total: latest.quote.total }) }));
+    if (review.auto && review.quoteTotal && !review.quotePending) {
+      bar.appendChild(el('p', { className: 'pm-review-status pm-warn', text: t(review.quoteCount > 1 ? 'panel.review.quoteCheckMany' : 'panel.review.quoteCheck',
+        { name: review.quoteName, total: review.quoteTotal, n: review.quoteCount, i: review.quoteIndex }) }));
     }
-    if (latest && latest.auto && !items.length) {
+    core.quoteWarnings(review).forEach(([key, params, serious]) => {
+      bar.appendChild(el('p', { className: 'pm-review-status ' + (serious ? 'pm-error' : 'pm-warn'), text: t(key, params) }));
+    });
+    if (review.auto && !items.length) {
       bar.appendChild(el('p', { className: 'pm-review-status pm-warn', text: t('panel.review.noRequirements') }));
     }
 
@@ -1749,6 +1824,13 @@
       }
       state.results.unshift(Object.assign({ kind, outward: g.outward }, res));
       state.results = state.results.slice(0, 4);
+      if (kind === 'docx' && state.matrix.draftReview) {
+        const q = state.library.quotes.find((x) => x.id === params.quoteId);
+        state.matrix.draftReview = Object.assign({}, state.matrix.draftReview, {
+          auto: false, missing: res.missing || [], quoteName: q ? q.name : '', quoteTotal: String((res.quote && res.quote.total) || ''), quotePending: false
+        });
+        saveMatrixSoon(projectGen);
+      }
       await loadFiles(true);
       try { await awd.ui.openFile(res.path); } catch (e) { /* non-blocking */ }
       notice(t('panel.gen.done', { path: res.path }),
@@ -1877,7 +1959,11 @@
       state.tab = state.matrix.items.length ? 'tender' : 'generate';
       render();
     } else if (pendingMatches) {
-      prepareBidFromLead(pending.lead, true, pending.priceShown);
+      prepareBidFromLead(pending.lead, true, pending.priceShown, String(pending.connectionRevision || ''));
+    } else if (noBodyJob()) {
+      state.leads.failedPendingJob = noBodyJob();
+      if (!userPickedTab) state.tab = 'generate';
+      render();
     } else if (state.matrix.items.length && !userPickedTab) {
       state.tab = 'tender';
       render();
@@ -1947,6 +2033,7 @@
         state.leads.failedDroppedRfp = null;
         state.gen = { client: '', project: '', word: state.prefs.wordTemplate || 'sample', ppt: state.prefs.pptTemplate || 'sample', outward: true, hideAmounts: false, includeMatrix: true };
         await loadAll();
+        state.leads.failedPendingJob = noBodyJob();
         render();
       });
     } catch (e) { /* older host */ }

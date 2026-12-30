@@ -378,6 +378,7 @@ function createMockHost({
         const params = JSON.parse(args.json)
         calls.tools.push({ action: args.action, params })
         if (args.action === 'notice.archive') {
+          fileContents[params.filename] = params.content
           return JSON.stringify({ success: true, data: { path: params.filename, reused: false, bytes: params.content.length } })
         }
         if (args.action === 'library.get') {
@@ -745,4 +746,43 @@ test('UI-QA P0/P1/P2/Polish CSS contracts: dark-safe retry bar tokens, single-li
   assert.match(css, /\.pm-header\s*\{[^}]*border-bottom:\s*0/)
   assert.match(css, /\.pm-ltr\s*\{[^}]*direction:\s*ltr;[^}]*unicode-bidi:\s*isolate/)
   assert.match(css, /\.pm-check input\[type="checkbox"\]\s*\{[^}]*accent-color:\s*var\(--awd-accent/)
+})
+
+test('公告里的最高限价与预算：认单位，先看限价，几处不同取最小', () => {
+  const c = (s) => { const hit = leadsCore.priceCeiling(s); return hit && [hit.amount, hit.kind, hit.unsure] }
+  assert.deepEqual(c('预算金额（元）：200000 最高限价（元）：180000 采购需求：查看'), [180000, 'cap', false])
+  assert.deepEqual(c('- **预算金额**：50万元'), [500000, 'budget', false])
+  assert.deepEqual(c('采购预算：￥1,200,000.00'), [1200000, 'budget', false])
+  assert.deepEqual(c('最高限价：人民币贰拾万元整（¥200000）'), [200000, 'cap', false])
+  assert.deepEqual(c('预算（万元）：20'), [200000, 'budget', false])
+  assert.deepEqual(c('2027年度采购预算：20万元'), [200000, 'budget', false])
+  const two = leadsCore.priceCeiling('一包最高限价：10万元；二包最高限价：30万元')
+  assert.deepEqual([two.amount, two.max], [100000, 300000])
+  assert.equal(c('投标保证金2万元'), null)
+  assert.equal(c('不设最高限价。标书费500元'), null)
+  assert.equal(c(''), null)
+})
+
+test('限价认不准就说认不准：按年、按小时、单价、多年、比例、没写单位、只有大写、单位前后不一', () => {
+  for (const s of ['最高投标限价为人民币 35.5 万元/年', '年度预算20万元', '最高限价：每小时2000元', '单价最高限价：500元', '最高限价60万元（三年）',
+    '最高限价60万元/3年', '最高限价：基准价的95%，投标保证金2万元', '预算金额：200000', '最高限价：人民币贰拾万元整', '最高限价（万元）：200000元',
+    '最高限价为2027年1月起每年10万元', '预算金额：10万元-20万元']) {
+    const hit = leadsCore.priceCeiling(s)
+    assert.ok(hit && hit.unsure === true && !hit.amount, s + ' → ' + JSON.stringify(hit))
+  }
+  // 限价认不准而预算写得清楚：预算照用，同时说明限价没认准
+  const both = leadsCore.priceCeiling('最高限价：10万元/年。预算金额：30万元')
+  assert.deepEqual([both.amount, both.kind, both.unsure], [300000, 'budget', true])
+})
+
+test('有没有公告正文看内容不看长短：只有网址、标题、指路话的不算，很短但有内容的算', () => {
+  const title = '安徽建工建设投资集团有限公司建工建投2026-2027年度企业常年法律顾问采购标段3采购公告'
+  const url = 'https://ctbpsp.com/#/bulletinDetail?uuid=4b48c7b0-aaf3-4782-b56c-a5faa71c7abf&inpvalue=&dataSource=0&tenderAgency='
+  for (const s of ['', '信息来源：' + url, title + ' 信息来源：' + url, title + '\n发布时间：2026-12-30 22:25\n来源：全国公共资源交易平台\n查看原文：' + url,
+    '详见附件。', '资格要求、评分标准详见招标文件，具体内容请点击查看原文，附件：资格审查文件.docx']) {
+    assert.equal(leadsCore.hasNoticeBody(s, title), false, s)
+  }
+  for (const s of ['选聘法律顾问一名，预算5万元。', '律师须执业满5年。', '服务期限：两年', '2027年1月5日17时报名截止。', 'Official tender announcement text.']) {
+    assert.equal(leadsCore.hasNoticeBody(s, '法律顾问选聘公告'), true, s)
+  }
 })

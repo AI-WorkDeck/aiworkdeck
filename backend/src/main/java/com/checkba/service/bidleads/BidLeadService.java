@@ -75,6 +75,11 @@ public class BidLeadService {
                 "");
     }
 
+    /** Which account the price on the caller's screen belonged to; paid calls run inside a scope of that account only. */
+    public String payerSeen(Long userId, String revisionShown) {
+        return platformAdapter.payerSeen(userId, revisionShown);
+    }
+
     /** {@code priceShown}: the price text the user has on screen; without it the paid call is refused. */
     public BidLeadSearchResult search(Long userId, BidLeadSearchQuery query, String priceShown) {
         if (userId == null) {

@@ -108,9 +108,10 @@ public final class BidLeadNormalizer {
         }
 
         // Raw text / Markdown detail fallback
+        String link = extractFirstSafeHttpsUrl(raw);
         raw = BidLeadContactScrubber.scrub(raw);
-        String fullText = truncate(raw, MAX_FULL_TEXT_CHARS);
-        String summary = truncate(collapseWhitespace(raw), MAX_SUMMARY_CHARS);
+        String fullText = isOnlyALink(raw) ? "" : truncate(raw, MAX_FULL_TEXT_CHARS);
+        String summary = truncate(collapseWhitespace(fullText), MAX_SUMMARY_CHARS);
         String title = extractFirstHeadingOrLine(raw);
         return new LeadRecord(
                 fallbackId.isEmpty() ? "raw-" + shortHash(raw) : fallbackId,
@@ -118,7 +119,7 @@ public final class BidLeadNormalizer {
                 "", "", "", "", "", "", "", "",
                 summary,
                 fullText,
-                extractFirstSafeHttpsUrl(raw),
+                link,
                 List.of(),
                 provider
         );
@@ -190,7 +191,11 @@ public final class BidLeadNormalizer {
         if (fullText.isEmpty()) {
             fullText = firstNonBlank(node, "公告正文", "公告内容", "正文内容", "fullText", "content", "body");
         }
-        fullText = truncate(BidLeadContactScrubber.scrub(fullText), MAX_FULL_TEXT_CHARS);
+        String linkInBody = isOnlyALink(fullText) ? extractFirstSafeHttpsUrl(fullText) : "";
+        fullText = noticeText(fullText);
+        title = BidLeadContactScrubber.scrubNumbers(title);
+        buyer = BidLeadContactScrubber.scrubNumbers(buyer);
+        agency = BidLeadContactScrubber.scrubNumbers(agency);
 
         String summary = firstNonBlank(basic, "摘要", "公告摘要", "项目概况", "summary");
         if (summary.isEmpty()) {
@@ -206,6 +211,7 @@ public final class BidLeadNormalizer {
         if (sourceUrl.isEmpty()) {
             sourceUrl = sanitizeHttpsUrl(firstNonBlank(node, "来源链接", "原文链接", "公告链接", "sourceUrl", "url"));
         }
+        if (sourceUrl.isEmpty()) sourceUrl = linkInBody;
         List<LeadRecord.Attachment> attachments = extractAttachments(node);
 
         if (leadId.isEmpty()) {
@@ -257,7 +263,11 @@ public final class BidLeadNormalizer {
                     "正文", "公告正文", "公告内容", "内容", "正文内容", "原文正文", "详情", "详细内容",
                     "fullText", "content", "body", "noticeContent", "text");
         }
-        fullText = truncate(BidLeadContactScrubber.scrub(fullText), MAX_FULL_TEXT_CHARS);
+        String linkInBody = isOnlyALink(fullText) ? extractFirstSafeHttpsUrl(fullText) : "";
+        fullText = noticeText(fullText);
+        title = BidLeadContactScrubber.scrubNumbers(title);
+        buyer = BidLeadContactScrubber.scrubNumbers(buyer);
+        agency = BidLeadContactScrubber.scrubNumbers(agency);
 
         String summary = firstNonBlank(node,
                 "摘要", "公告摘要", "项目概况", "结果说明", "summary", "description");
@@ -273,6 +283,7 @@ public final class BidLeadNormalizer {
         }
         String sourceUrl = sanitizeHttpsUrl(firstNonBlank(node,
                 "来源链接", "原文链接", "公告链接", "链接", "sourceUrl", "originalUrl", "url", "link"));
+        if (sourceUrl.isEmpty()) sourceUrl = linkInBody;
         List<LeadRecord.Attachment> attachments = extractAttachments(node);
 
         if (leadId.isEmpty()) {
@@ -283,6 +294,21 @@ public final class BidLeadNormalizer {
                 leadId, title, buyer, agency, region, industry, budget, publishDate, deadline,
                 announcementType, summary, fullText, sourceUrl, attachments, provider,
                 budgetKey.endsWith("（元）") ? "元" : "");
+    }
+
+    /**
+     * Some notices carry nothing but the address of the original ({@code 信息来源：https://…}). That is where the notice
+     * is, not what it says: such a body counts as missing, and the address becomes the source link.
+     */
+    private static boolean isOnlyALink(String body) {
+        String rest = body.replaceAll("(?i)https?://[^\\s\\p{IsHan}]+", "");
+        return rest.length() < body.length() && rest
+                .replaceAll("信息|公告|原文|来源|链接|网址|地址|出处|详情|详见|请见|查看|点击|标题|正文|附件", "")
+                .replaceAll("[^\\p{L}\\p{N}]+", "").isEmpty();
+    }
+
+    private static String noticeText(String body) {
+        return isOnlyALink(body) ? "" : truncate(BidLeadContactScrubber.scrub(body), MAX_FULL_TEXT_CHARS);
     }
 
     private static String buildAnnouncementType(JsonNode node) {
@@ -500,7 +526,7 @@ public final class BidLeadNormalizer {
                     String url = sanitizeHttpsUrl(firstNonBlank(elem, "url", "link", "href", "下载地址", "链接", "文件链接"));
                     String name = firstNonBlank(elem, "name", "fileName", "title", "名称", "文件名");
                     if (!url.isEmpty()) {
-                        out.add(new LeadRecord.Attachment(name.isEmpty() ? url : name, url));
+                        out.add(new LeadRecord.Attachment(name.isEmpty() ? url : BidLeadContactScrubber.scrubNumbers(name), url));
                     }
                 }
             }

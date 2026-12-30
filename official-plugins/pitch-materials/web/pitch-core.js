@@ -465,6 +465,27 @@
 
   // ---------- 导出 Excel ----------
 
+  const yuanText = (n) => '¥' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  /** 初稿报价合计是否高于公告写的最高限价或预算。 */
+  function overCeiling(review) {
+    if (!review || !review.ceiling || !review.quoteTotal) return false;
+    return Number(String(review.quoteTotal).replace(/[^0-9.]/g, '')) > review.ceiling;
+  }
+
+  /** 报价要提醒律师的几句，审阅条与内部核对清单共用：[词条, 参数, 是否红字]。 */
+  function quoteWarnings(review) {
+    const r = review || {};
+    const params = { total: r.quoteTotal, limit: yuanText(r.ceiling || 0) };
+    const out = [];
+    const over = overCeiling(r);
+    const between = over && r.ceilingMax > r.ceiling && !overCeiling(Object.assign({}, r, { ceiling: r.ceilingMax }));
+    if (over && !between) out.push([r.ceilingKind === 'budget' ? 'panel.review.overBudget' : 'panel.review.overLimit', params, true]);
+    if (r.quoteTotal && (between || (r.ceilingUnsure && !over))) out.push(['panel.review.limitUnsure', params, false]);
+    if (r.quotePending) out.push(['panel.review.quotePending', params, true]);
+    return out;
+  }
+
   function exportSheets(matrix, library, t, locale) {
     const lib = normalizeLibrary(library);
     const names = new Map([['firm', lib.firm.name]]);
@@ -478,6 +499,13 @@
     ((matrix && matrix.items) || []).forEach((it, i) => rows.push([String(i + 1), t('panel.kind.' + it.kind), it.text, it.score || '',
       t('panel.status.' + it.status), (it.evidence || []).map((id) => names.get(id) || id).join(sep), it.note || '', it.gap || '',
       it.source ? it.source.excerpt : t('panel.matrix.unverified')]));
+    // 发出前要律师确认的报价事项写在最前面
+    const review = (matrix && matrix.draftReview) || null;
+    const quoteRow = (text) => ['', t('panel.section.quotes'), text, '', '', '', '', '', ''];
+    const notes = [];
+    if (review && review.quoteName && !review.quotePending) notes.push(quoteRow(t('panel.export.quoteFrom', { name: review.quoteName })));
+    quoteWarnings(review).forEach(([key, params]) => notes.push(quoteRow(t(key, params))));
+    rows.splice(1, 0, ...notes);
     return [{ name: t('panel.export.sheet'), rows }];
   }
 
@@ -486,7 +514,7 @@
     emptyLibrary, normalizeLibrary, newId, list, mergeLibrary, fromLawfirm, yuan,
     extractRequest, extractBudget, parseJson, collectItems,
     libraryDigest, maskClients, matchRequests, applyMatch, summary,
-    recommend, missingAliases, secretNames, nameVariants, exportSheets,
+    recommend, missingAliases, secretNames, nameVariants, exportSheets, quoteWarnings,
     SHARE_SCOPES, sharePayload, shareOf, fromShared, withShared, draftRequest, parseDraft
   };
 });

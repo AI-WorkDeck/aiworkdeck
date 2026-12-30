@@ -205,6 +205,28 @@ class PitchToolsTest {
     }
 
     @Test
+    void quoteAboveTheNoticeLimitIsLeftForTheLawyerToDecide() throws Exception {
+        long cents = call("quote.compute", "{\"quoteId\":\"p1\"}").path("data").path("totalCents").asLong();
+        String money = Quote.money(cents, true);
+        for (String lang : List.of("zh-CN", "en-US")) {
+            Map<String, Object> args = new java.util.HashMap<>(genArgs("docx", "sample", true));
+            args.put("lang", lang);
+            args.put("quoteLimit", cents / 100.0 - 1);
+            JsonNode over = call("generate", args).path("data");
+            String text = Ooxml.text(fake.read(over.path("path").asText()), false);
+            assertTrue(text.contains(lang.startsWith("zh") ? "【待定】" : "[To be decided]"), text);
+            assertFalse(text.contains(money) || text.contains(over.path("quote").path("upper").asText()), text);
+            for (JsonNode row : over.path("quote").path("rows")) assertFalse(text.contains(row.path("金额").asText("-")), row.toString());
+            assertTrue(over.path("quote").path("pending").asBoolean());
+            assertEquals(money, over.path("quote").path("total").asText());
+            args.put("quoteLimit", cents / 100.0); // 正好等于限价，照写
+            JsonNode same = call("generate", args).path("data");
+            assertTrue(Ooxml.text(fake.read(same.path("path").asText()), false).contains(money));
+            assertFalse(same.path("quote").path("pending").asBoolean());
+        }
+    }
+
+    @Test
     void lawyerWithoutDetailsGetsMarkedGaps() throws Exception {
         JsonNode lib = call("library.get", "{}").path("data").path("library");
         ((ObjectNode) lib.path("lawyers").get(0)).put("education", "").put("since", "");

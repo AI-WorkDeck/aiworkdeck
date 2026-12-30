@@ -9,6 +9,7 @@ import com.checkba.service.ai.mcp.PluginMcpException;
 import com.checkba.service.platform.ExternalProviderResolver;
 import com.checkba.service.platform.ExternalServiceProvider;
 import com.checkba.service.platform.GatewayException;
+import com.checkba.service.platform.PaidCallScope;
 import com.checkba.service.platform.PaidServicePrices;
 import com.checkba.service.platform.PlatformGatewayClient;
 import com.checkba.service.site.SiteProfileService;
@@ -35,6 +36,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -101,6 +103,7 @@ public class PlatformGatewayBidLeadAdapter implements BidLeadAdapter {
     private final LinkedHashMap<String, CachedDetail> detailCache = new LinkedHashMap<>(64, 0.75f, true);
     /** Per-key in-flight single-flight map so concurrent detail calls for the same (user, payer, leadId) share one billable call. */
     private final ConcurrentHashMap<String, CompletableFuture<LeadRecord>> inFlightDetails = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CompletableFuture<BidLeadSearchResult>> inFlightSearches = new ConcurrentHashMap<>();
     LongSupplier clock = System::currentTimeMillis;
 
     @Autowired
@@ -151,26 +154,60 @@ public class PlatformGatewayBidLeadAdapter implements BidLeadAdapter {
     public record Prices(String search, String detail) {}
 
     /**
-     * Prices from the official website's table (never hardcoded). When none is stored yet and {@code fetch} is set,
-     * asks the website first: that question is free and waits a few seconds at most.
+     * Prices from the official website's table (never hardcoded). With {@code fetch} the website is asked every time
+     * (free, waits a few seconds at most), so a changed price is seen at once; the stored table is used only when
+     * it cannot answer. Same rule as {@link PaidServicePrices#lookUp()}.
      */
     public Prices prices(boolean fetch) {
         if (paidServicePrices == null) return new Prices("", "");
         try {
-            String search = paidServicePrices.cachedExactOpPriceText(SERVICE, SEARCH_OP);
-            String detail = paidServicePrices.cachedExactOpPriceText(SERVICE, DETAIL_OP);
-            if (fetch && (search == null || detail == null)) {
-                PaidServicePrices.Quote quote = paidServicePrices.lookUp();
-                search = paidServicePrices.exactOpPriceText(quote, SERVICE, SEARCH_OP);
-                detail = paidServicePrices.exactOpPriceText(quote, SERVICE, DETAIL_OP);
-            }
+            PaidServicePrices.Quote quote = fetch ? paidServicePrices.lookUp() : null;
+            String search = quote != null ? paidServicePrices.exactOpPriceText(quote, SERVICE, SEARCH_OP)
+                    : paidServicePrices.cachedExactOpPriceText(SERVICE, SEARCH_OP);
+            String detail = quote != null ? paidServicePrices.exactOpPriceText(quote, SERVICE, DETAIL_OP)
+                    : paidServicePrices.cachedExactOpPriceText(SERVICE, DETAIL_OP);
             return new Prices(search == null ? "" : search, detail == null ? "" : detail);
         } catch (RuntimeException unknown) {
             return new Prices("", "");
         }
     }
 
-    /** No paid call unless the user has already seen today's price: {@code shown} is the price text on screen. */
+    private String payer() {
+        return accountService == null ? null : accountService.payer();
+    }
+
+    /**
+     * The account behind the price on the caller's screen, told by the {@code connectionRevision} that came with it.
+     * Empty (no account may pay) when that is no longer the current account, or when none was sent.
+     */
+    public String payerSeen(Long userId, String revisionShown) {
+        String payer = payer();
+        return payer != null && connectionRevision(userId, mode(), true).equals(revisionShown) ? payer : "";
+    }
+
+    private static PluginMcpException priceNotShown() {
+        return new PluginMcpException("price_not_shown", 409, LangText.of(
+                "价格还没有显示或已经变动，没有查询，也没有扣费。请看过价格后再点一次。",
+                "The price was not shown yet or has changed, so nothing was looked up and nothing was charged. Check the price and click again."));
+    }
+
+    /**
+     * One paid call: only when the user has already seen today's price ({@code shown} is the price text on screen),
+     * and only from the account that price was shown for. The gateway client checks the account once more as it sends.
+     */
+    private PlatformGatewayClient.Result payFor(String op, String shown, Map<String, Object> args) {
+        String payer = payer();
+        requirePriceShown(op, shown);
+        if (!java.util.Objects.equals(payer, payer())) throw priceNotShown();
+        return PaidCallScope.call(payer, () -> platformGatewayClient.call(SERVICE, op, args, GATEWAY_TIMEOUT_SECONDS));
+    }
+
+    /** Refuses a screen whose price belonged to another account. */
+    private void requireSameAccount() {
+        String seen = PaidCallScope.payer();
+        if (seen != null && !seen.equals(payer())) throw priceNotShown();
+    }
+
     private void requirePriceShown(String op, String shown) {
         Prices now = prices(true);
         String price = SEARCH_OP.equals(op) ? now.search() : now.detail();
@@ -179,11 +216,7 @@ public class PlatformGatewayBidLeadAdapter implements BidLeadAdapter {
                     "没有取到价格，没有查询，也没有扣费。请检查网络后重试。",
                     "The price could not be loaded, so nothing was looked up and nothing was charged. Check your connection and try again."));
         }
-        if (!price.equals(shown)) {
-            throw new PluginMcpException("price_not_shown", 409, LangText.of(
-                    "价格还没有显示或已经变动，没有查询，也没有扣费。请看过价格后再点一次。",
-                    "The price was not shown yet or has changed, so nothing was looked up and nothing was charged. Check the price and click again."));
-        }
+        if (!price.equals(shown)) throw priceNotShown();
     }
 
     /** Non-secret revision digest changing whenever signed-in account, site, or availability changes. */
@@ -217,11 +250,10 @@ public class PlatformGatewayBidLeadAdapter implements BidLeadAdapter {
                     "请至少提供一个检索关键词或筛选条件",
                     "Provide at least one search keyword or filter"));
         }
-        requirePriceShown(SEARCH_OP, priceShown);
-        PlatformGatewayClient.Result result =
-                platformGatewayClient.call(SERVICE, SEARCH_OP, args, GATEWAY_TIMEOUT_SECONDS);
-        String unwrapped = unwrapGatewayRaw(result);
-        return BidLeadNormalizer.normalizeSearch(unwrapped, providerId());
+        requireSameAccount();
+        // Two windows asking the same thing at the same moment share one billable call.
+        return once(inFlightSearches, userId + "|" + payer() + "|" + args, () ->
+                BidLeadNormalizer.normalizeSearch(unwrapGatewayRaw(payFor(SEARCH_OP, priceShown, args)), providerId()));
     }
 
     @Override
@@ -235,45 +267,43 @@ public class PlatformGatewayBidLeadAdapter implements BidLeadAdapter {
         }
         ensureGatewayReady();
 
+        requireSameAccount();
         String cacheKey = detailCacheKey(userId, cleanId);
         LeadRecord cached = getCachedDetail(cacheKey);
         if (cached != null) {
             return cached;
         }
 
-        CompletableFuture<LeadRecord> created = new CompletableFuture<>();
-        CompletableFuture<LeadRecord> existing = inFlightDetails.putIfAbsent(cacheKey, created);
-        if (existing != null) {
-            return awaitInFlight(existing);
-        }
-
-        try {
+        return once(inFlightDetails, cacheKey, () -> {
             // Double-check cache after acquiring single-flight ownership in case a prior owner just finished.
             LeadRecord recheck = getCachedDetail(cacheKey);
-            if (recheck != null) {
-                created.complete(recheck);
-                return recheck;
-            }
-            requirePriceShown(DETAIL_OP, priceShown);
+            if (recheck != null) return recheck;
             // Strict live schema: only pass required "id"; omit "userRequest" for privacy minimization.
-            PlatformGatewayClient.Result result =
-                    platformGatewayClient.call(SERVICE, DETAIL_OP, Map.of("id", cleanId), GATEWAY_TIMEOUT_SECONDS);
-            String unwrapped = unwrapGatewayRaw(result);
-            LeadRecord normalized = BidLeadNormalizer.normalizeDetail(unwrapped, cleanId, providerId());
+            LeadRecord normalized = BidLeadNormalizer.normalizeDetail(
+                    unwrapGatewayRaw(payFor(DETAIL_OP, priceShown, Map.of("id", cleanId))), cleanId, providerId());
             putCachedDetail(cacheKey, normalized);
-            created.complete(normalized);
             return normalized;
+        });
+    }
+
+    /** Runs {@code work}, or waits for the same work already running under {@code key}. */
+    private static <T> T once(ConcurrentHashMap<String, CompletableFuture<T>> inFlight, String key, Supplier<T> work) {
+        CompletableFuture<T> created = new CompletableFuture<>();
+        CompletableFuture<T> existing = inFlight.putIfAbsent(key, created);
+        if (existing != null) return awaitInFlight(existing);
+        try {
+            T done = work.get();
+            created.complete(done);
+            return done;
         } catch (Throwable t) {
             created.completeExceptionally(t);
-            if (t instanceof RuntimeException re) throw re;
-            if (t instanceof Error err) throw err;
-            throw upstreamFailed();
+            throw t;
         } finally {
-            inFlightDetails.remove(cacheKey, created);
+            inFlight.remove(key, created);
         }
     }
 
-    private static LeadRecord awaitInFlight(CompletableFuture<LeadRecord> future) {
+    private static <T> T awaitInFlight(CompletableFuture<T> future) {
         try {
             return future.get();
         } catch (InterruptedException ie) {
