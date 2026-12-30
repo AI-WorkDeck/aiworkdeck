@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.brand.BrandConfig;
 import com.checkba.model.entity.ProjectCleanup;
 import com.checkba.repository.ProjectCleanupRepository;
 import com.checkba.repository.ProjectRepository;
@@ -11,6 +12,7 @@ import com.checkba.service.ai.EditLedgerFiles;
 import com.checkba.service.ai.ProjectRagService;
 import com.checkba.service.mobile.DocumentMirrorWriter;
 import com.checkba.service.mobile.MobileDirectoryPurgeMarkers;
+import com.checkba.service.plugin.PluginCaseFiles;
 import com.checkba.storage.ProjectStorageResolver;
 import com.checkba.storage.StorageServiceFactory;
 import com.checkba.version.ProjectRepoService;
@@ -210,6 +212,11 @@ public class ProjectCleanupService {
         all.add(storage.globalRoot().resolve("retained-originals").resolve(Long.toString(id)));
         all.add(storage.globalRoot().resolve(DocumentMirrorWriter.KEPT_ROOT).resolve(Long.toString(id)));
         if (left != null) for (String conversation : left.conversations()) addCheckpoints(all, conversation);
+        try {
+            all.addAll(PluginCaseFiles.of(BrandConfig.get().dataDir(), id));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
         return all;
     }
 
@@ -299,6 +306,7 @@ public class ProjectCleanupService {
                 : List.of(root.resolve(DocumentMirrorWriter.KEPT_ROOT).resolve(number), root.resolve("retained-originals").resolve(number));
         for (Path dir : kept)
             done &= step(id, "originals", () -> deleteTree(dir));
+        done &= step(id, "plugin files", () -> { for (Path dir : PluginCaseFiles.of(BrandConfig.get().dataDir(), id)) deleteTree(dir); });
         if (left.ownsHistory()) {
             done &= step(id, "history", () -> deleteTree(repos.gitDir(id)));
             done &= step(id, "versions", () -> {

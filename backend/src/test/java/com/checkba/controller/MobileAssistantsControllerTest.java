@@ -188,7 +188,7 @@ class MobileAssistantsControllerTest {
             JsonNode gone = roundTrip(mvc, r, t -> "{\"ok\":false,\"code\":\"ASSISTANT_GONE\",\"error\":\"x\"}");
             assertEquals(List.of("ASSISTANT_GONE", "这个助理不存在"), List.of(gone.path("kind").asText(), gone.path("message").asText()));
         }
-        for (String kind : List.of("NO_BALANCE", "NOT_SIGNED_IN")) {
+        for (String kind : List.of("NO_BALANCE", "NOT_SIGNED_IN", "LOCAL_ONLY_CHAT", "LOCAL_ONLY_UNCHECKED")) {
             JsonNode account = roundTrip(mvc, send("你好"), t -> "{\"ok\":false,\"code\":\"" + kind + "\",\"error\":\"桌面的话\"}");
             assertEquals(List.of(kind, "桌面的话"), List.of(account.path("kind").asText(), account.path("message").asText()));
         }

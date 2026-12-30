@@ -15,6 +15,7 @@
 // 不移除而助手还开着时，客户仍可继续提问，删本机前再问一次要不要先停用。
 // 在服务器自己的网页上删，删的就是案件库那一份：助手直接向这台服务器问，有就写明一起删。
 // 案卷里有录音转写时（不论连没连案件库）也写明：转写稿只在库里，留着本地文件夹也留不住没导出的。
+// 数据保护评估插件给这个案卷存的材料也一起删，有就写明；读不到时说「如果有」。能移除案件库那份时，那里的也问一次：老版本案件库没有这个接口，算读不到。
 // 删完实际会留下的（费用记录）用一句话说明，两种网页都有。
 // 依赖全部注入，node 测试直接导入。
 
@@ -66,11 +67,11 @@ async function serverAssistantState(projectId, getServerAssistant) {
 
 /**
  * 弹删除确认框。deps：{ getStatus(id), check(id)（在线复核，取回 myRole）, getMembers(id)（案件库名单）,
- * getAssistant(id)（案件库那份的 AI 助手，clientAgentProject）, getServerAssistant(id)（本服务器上的助手，serverClientAgent）, getProject(id)（案卷是不是用户自己选的文件夹，删案卷不动它；有录音时才问）, getMeetings(id)（本案卷的录音，getMeetingRecordings，回 { meetings }）, dialog(opts) → Promise<{ confirm, option? }>, t(key, params) }。getStatus / check / getMembers 都回 { data }。
+ * getAssistant(id)（案件库那份的 AI 助手，clientAgentProject）, getServerAssistant(id)（本服务器上的助手，serverClientAgent）, getProject(id)（案卷是不是用户自己选的文件夹，删案卷不动它；有录音时才问）, getMeetings(id)（本案卷的录音，getMeetingRecordings，回 { meetings }）, getAlsoDeleted(id)（会一起删的评估材料，getProjectAlsoDeleted，回 { data: { assessments } }）, getLibraryAlsoDeleted(id)（案件库那份的，形状相同）, dialog(opts) → Promise<{ confirm, option? }>, t(key, params) }。getStatus / check / getMembers 都回 { data }。
  * 本机状态里的角色是内存缓存，软件重启后要等一次在线复核才有，所以连着案件库又没有角色时先 check 一次。
  * 返回 { confirm, removeFromLibrary }，助手还开着时另带 assistantOpen: true。读不到状态时按「不连案件库」处理（照原来的确认框）。
  */
-export async function confirmProjectDelete(projectId, { getStatus, check, getMembers, getAssistant, getServerAssistant, getMeetings, getProject, dialog, t }) {
+export async function confirmProjectDelete(projectId, { getStatus, check, getMembers, getAssistant, getServerAssistant, getMeetings, getAlsoDeleted, getLibraryAlsoDeleted, getProject, dialog, t }) {
   let status = null
   try {
     const res = await getStatus(projectId)
@@ -92,13 +93,18 @@ export async function confirmProjectDelete(projectId, { getStatus, check, getMem
     confirmText: t('projects.confirm'),
   }
   const inLibrary = !!(status && status.linked && !status.removed)
-  const [assistant, here, members, recordings] = await Promise.all([
+  const [assistant, here, members, recordings, assessments, libraryKey] = await Promise.all([
     getAssistant && inLibrary ? assistantState(projectId, getAssistant) : { state: 'none', mine: false },
     inLibrary ? 'none' : serverAssistantState(projectId, getServerAssistant),
     offer ? readMembers(projectId, getMembers) : null,
     hasRecordings(projectId, getMeetings),
+    getAlsoDeleted ? assessmentState(projectId, getAlsoDeleted) : 'none',
+    offer && getLibraryAlsoDeleted ? libraryAssessmentsKey(projectId, getLibraryAlsoDeleted) : '',
   ])
   if (recordings) opts.content += '\n' + t(await hasOwnFolder(projectId, getProject) ? 'projects.deleteRecordingsAlso' : 'projects.deleteRecordingsHere')
+  // 本机有就说一次「也会一起删除」，盖住两边；否则两边各说各的，「如果有」只说一遍。
+  const assessmentKeys = assessments === 'some' ? ['projects.deleteAssessmentsAlso'] : [assessments === 'none' ? '' : 'projects.deleteAssessmentsMaybe', libraryKey]
+  for (const key of new Set(assessmentKeys.filter(Boolean))) opts.content += '\n' + t(key)
   if (here !== 'none') opts.content += '\n' + t(here === 'here' ? 'projects.deleteAssistantHere' : 'projects.deleteAssistantHereMaybe')
   if (offer) {
     if (assistant.state === 'unknown') opts.content += '\n' + t('projects.deleteAssistantMaybe')
@@ -132,6 +138,24 @@ async function hasRecordings(projectId, getMeetings) {
   } catch (e) {
     return false
   }
+}
+
+/** 这个案卷的评估材料：'some' | 'none' | 'unknown'（读不到）。 */
+async function assessmentState(projectId, getAlsoDeleted) {
+  try {
+    const { assessments } = (await getAlsoDeleted(projectId)).data
+    if (typeof assessments !== 'boolean') return 'unknown'
+    return assessments ? 'some' : 'none'
+  } catch (e) {
+    return 'unknown'
+  }
+}
+
+/** 移除案件库那份时，关于那里的评估材料要说的那句（文案键）；没有就是空串。 */
+export async function libraryAssessmentsKey(projectId, getLibraryAlsoDeleted) {
+  const state = await assessmentState(projectId, getLibraryAlsoDeleted)
+  if (state === 'none') return ''
+  return state === 'some' ? 'projects.deleteAssessmentsInLibrary' : 'projects.deleteAssessmentsMaybe'
 }
 
 /** 读不到就不提文件夹。 */

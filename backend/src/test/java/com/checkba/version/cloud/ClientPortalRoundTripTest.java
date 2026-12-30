@@ -374,6 +374,17 @@ class ClientPortalRoundTripTest {
             String clientSession = login.getJSONObject("data").getStr("sessionId");
             assertEquals(1, JSONUtil.parseArray(clientCall(cn.hutool.http.Method.GET, "/api/projects/my", clientSession, null).body()).size());
 
+            // Asked before the removal: does the library hold assessments of this case? (dev-board#3020)
+            assertEquals(Map.of("assessments", false), cloudController.libraryAlsoDeleted(LOCAL_PROJECT, "s").getBody().get("data"));
+            String previousHome = System.getProperty("user.home");
+            System.setProperty("user.home", desktopRoot.resolve("library-home").toString());
+            try {
+                Files.createDirectories(com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data/dpia-workbench/u1/p" + rid));
+                assertEquals(Map.of("assessments", true), cloudController.libraryAlsoDeleted(LOCAL_PROJECT, "s").getBody().get("data"));
+            } finally {
+                System.setProperty("user.home", previousHome);
+            }
+
             // A refusal (here: a remote id that isn't ours) leaves everything as it was.
             ProjectRemoteRepository remotes = (ProjectRemoteRepository) org.springframework.test.util.ReflectionTestUtils.getField(cloud, "remoteRepository");
             ProjectRemote binding = remotes.findByProjectId(LOCAL_PROJECT).orElseThrow();

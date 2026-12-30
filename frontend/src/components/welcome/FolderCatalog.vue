@@ -16,7 +16,7 @@
 </template>
 <script>
 import { errorText } from '@/utils/errorToast.js'
-import { renameProject, getProject, getCloudStatus, checkCloud, getCloudMembers, removeFromCaseLibrary, getMeetingRecordings } from '@/services/api.js'
+import { renameProject, getProject, getCloudStatus, checkCloud, getCloudMembers, removeFromCaseLibrary, getMeetingRecordings, getProjectAlsoDeleted, getLibraryAlsoDeleted } from '@/services/api.js'
 import { showDialog, showSheet } from '@/utils/dialog.js'
 import { confirmProjectDelete, deleteProjectWithLibrary } from '@/utils/caseLibraryDelete.js'
 import { clientAgentProject, serverClientAgent, setClientAgentStatus } from '@/services/clientAgent.js'
@@ -47,7 +47,7 @@ export default {
     },
     async remove(project) {
       if (this.client || this.busy) return
-      const { confirm, removeFromLibrary, assistantOpen } = await confirmProjectDelete(project.id, { getStatus: getCloudStatus, check: checkCloud, getMembers: getCloudMembers, getAssistant: clientAgentProject, getServerAssistant: serverClientAgent, getProject, dialog: showDialog, getMeetings: getMeetingRecordings, t: (k, p) => this.$t(k, p) })
+      const { confirm, removeFromLibrary, assistantOpen } = await confirmProjectDelete(project.id, { getStatus: getCloudStatus, check: checkCloud, getMembers: getCloudMembers, getAssistant: clientAgentProject, getServerAssistant: serverClientAgent, getProject, dialog: showDialog, getMeetings: getMeetingRecordings, getAlsoDeleted: getProjectAlsoDeleted, getLibraryAlsoDeleted, t: (k, p) => this.$t(k, p) })
       if (!confirm || this.busy) return
       this.busy = true
       try {
