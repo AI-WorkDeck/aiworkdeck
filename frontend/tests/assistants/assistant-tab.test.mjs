@@ -422,6 +422,8 @@ function agent(fileId, tabs) {
     libreOfficeExecutor: { executeCommand: async action => { ran.push(action); return { success: true, text: '正文', bytes: new Uint8Array(1) } } },
     resolveLibreExecutorFileId: executor => (executor ? String(fileId) : null) }
   vm.$refs = { chatInterface: { addContextNotice: (...args) => notices.push(args) } }
+  // 用户点发送时开着的就是这一份
+  vm.noteAgentTurnFile({ action: 'agent_turn_sent', conversationId: 'c', requestId: 'sent', fileId })
   return { vm, ran, replies, notices }
 }
 for (const [name, actions] of Object.entries({

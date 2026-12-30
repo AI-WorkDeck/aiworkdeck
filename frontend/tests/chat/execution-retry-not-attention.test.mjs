@@ -39,5 +39,5 @@ test('no failure, no attention; wps_ aliases count as the same tool', () => {
 
 test('the chat bubble marks a turn red through this rule', () => {
   const src = readFileSync(new URL('../../src/components/AgentMessage/RootBubble.vue', import.meta.url), 'utf8')
-  assert.match(src, /const hasError = entry => entry\.type === 'execution' && hasUnrecoveredError\(entry\.procs\)/)
+  assert.match(src, /const hasError = entry => entry\.type === 'execution' && \(missedIn\(entry\)\.length > 0 \|\| hasUnrecoveredError\(entry\.procs\)\)/)
 })

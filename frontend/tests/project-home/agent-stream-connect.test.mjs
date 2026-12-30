@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../../src/composables/useAgentStream.js', import.meta.url), 'utf8')
-const code = source.slice(source.indexOf('    const connectSSE ='), source.indexOf('    // displayText（可选'))
+const code = source.slice(source.indexOf('    const connectUrl ='), source.indexOf('    // displayText（可选'))
 
 function setup(fetch, { lastEventId = '', cursorConversation = 'conv', conversationScope = null, onReconnect = () => {} } = {}) {
   let timer
@@ -19,6 +19,7 @@ function setup(fetch, { lastEventId = '', cursorConversation = 'conv', conversat
     const activeNetworkRecoveryHooks = new Set();
     const linkStatus = { value: {} };
     const currentConversationId = { value: 'conv' };
+    const runsEditorCommands = () => false;
     const getApiBaseUrl = () => '', getSessionId = () => 'sess', t = key => key;
     const clientInstanceId = () => 'instance-abc';
     const startHeartbeatMonitor = () => {}, stopHeartbeatMonitor = () => {},
