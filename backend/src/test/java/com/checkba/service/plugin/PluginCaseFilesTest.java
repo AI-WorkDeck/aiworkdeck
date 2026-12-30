@@ -15,7 +15,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** 插件按案卷存在本机的材料：只认这个案卷那一层，不跟随符号链接（dev-board#3020）。 */
+/** 插件按案卷存在本机的材料：只认这个案卷那一层，不跟随符号链接（dev-board#3020、#3032）。 */
 class PluginCaseFilesTest {
     @TempDir Path data;
 
@@ -59,6 +59,44 @@ class PluginCaseFilesTest {
         Path link = Files.createDirectories(data.resolve("plugin-data/dpia-workbench/u1")).resolve("p7");
         Files.createSymbolicLink(link, data.resolve("gone"));
         assertEquals(Set.of(link), found(7));
+    }
+
+    /** 腾讯会议插件的本机会议清单（dev-board#3032）：users/<用户>/projects/<案卷>。 */
+    @Test void findsTheMeetingListOfTheCaseUnderEveryUserAndNothingElse() throws Exception {
+        Path first = meetings("7", "7"), second = meetings("a b", "7"), assessment = assessment("u1", "p7");
+        meetings("7", "70");
+        meetings("7", "8");
+        meetings("9", "8");
+        Files.createDirectories(data.resolve("plugin-data/tencent-meeting/users/11"));
+        Files.writeString(data.resolve("plugin-data/tencent-meeting/users/12"), "a file, not a folder");
+        assertEquals(Set.of(first, second, assessment), found(7));
+        assertEquals(Set.of(), found(11));
+    }
+
+    @Test void aLinkOnTheWayToTheMeetingListIsNotFollowed() throws Exception {
+        Path elsewhere = Files.createDirectories(data.resolve("elsewhere"));
+        Files.createDirectories(elsewhere.resolve("tencent-meeting/users/1/projects/7"));
+        String[] layers = {"plugin-data", "tencent-meeting", "users", "1", "projects"};
+        for (int link = 0; link < layers.length; link++) {
+            Path root = Files.createDirectories(data.resolve("linked-" + link)), at = root, target = elsewhere;
+            for (int i = 0; i < link; i++) at = at.resolve(layers[i]);
+            for (int i = 1; i <= link; i++) target = target.resolve(layers[i]);
+            Files.createDirectories(at);
+            Files.createSymbolicLink(at.resolve(layers[link]), target);
+            assertEquals(List.of(), PluginCaseFiles.of(root, 7), layers[link]);
+        }
+    }
+
+    @Test void aLinkInPlaceOfTheMeetingListIsNamedEvenWhenItLeadsNowhere() throws Exception {
+        Path link = Files.createDirectories(data.resolve("plugin-data/tencent-meeting/users/1/projects")).resolve("7");
+        Files.createSymbolicLink(link, data.resolve("gone"));
+        assertEquals(Set.of(link), found(7));
+    }
+
+    private Path meetings(String user, String project) throws IOException {
+        Path dir = Files.createDirectories(data.resolve("plugin-data/tencent-meeting/users").resolve(user).resolve("projects").resolve(project));
+        Files.writeString(dir.resolve("state.json"), "{}");
+        return dir;
     }
 
     private Path assessment(String user, String project) throws IOException {

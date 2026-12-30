@@ -889,7 +889,7 @@ public class AccountDeletionExecutorTest {
         member(shared, colleague.id, "PARTICIPANT");
         MeetingRecording mine = save(blank(MeetingRecording.class), Map.of("projectId", own, "createdBy", p.id));
         save(blank(MeetingRecording.class), Map.of("projectId", shared, "createdBy", p.id));
-        doThrow(new IllegalStateException("synthetic")).doNothing().when(meetingUploads).delete(any(), anyString());
+        doThrow(new IllegalStateException("synthetic")).doNothing().when(meetingUploads).deleteAndCheck(any(), anyString());
         deletion.deleteAccount(p.id, List.of(own));
         later();
         cleanedUp(own);
@@ -898,9 +898,9 @@ public class AccountDeletionExecutorTest {
         assertEquals("BLOCKED", only(p).getStatus());
         later();
         assertEquals("ONLINE_DONE", only(p).getStatus());
-        verify(meetingUploads, atLeastOnce()).delete(any(), eq("awd-meetings/" + own + "/" + mine.getId() + ".mp3"));
-        verify(meetingUploads, atLeastOnce()).delete(any(), eq("awd-meetings/" + own + "/" + mine.getId() + ".webm"));
-        verify(meetingUploads, never()).delete(any(), startsWith("awd-meetings/" + shared + "/"));
+        verify(meetingUploads, atLeastOnce()).deleteAndCheck(any(), eq("awd-meetings/" + own + "/" + mine.getId() + ".mp3"));
+        verify(meetingUploads, atLeastOnce()).deleteAndCheck(any(), eq("awd-meetings/" + own + "/" + mine.getId() + ".webm"));
+        verify(meetingUploads, never()).deleteAndCheck(any(), startsWith("awd-meetings/" + shared + "/"));
     }
 
     @Test
