@@ -16,7 +16,7 @@ class ClientAgentBuilderControllerLogTest {
         ClientAgentBuilderController controller = mock(ClientAgentBuilderController.class, CALLS_REAL_METHODS);
         try (CapturedLogs logs = new CapturedLogs(ClientAgentBuilderController.class.getName())) {
             assertEquals(502, controller.onUnreachable(new IllegalStateException(CapturedLogs.MARK + " " + CapturedLogs.ENGLISH)).getStatusCode().value());
-            logs.assertClean("client agent builder: IllegalStateException");
+            logs.assertClean("client agent builder: java.lang.IllegalStateException");
         }
     }
 }
