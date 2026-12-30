@@ -67,7 +67,7 @@ function rig(view) {
   run(slice('function withInlineMarkupForExport(', '// 批注插入不该被记成修订'))
   run(slice('const FINAL_TEXT_ACTIONS = ', '\n// Model evidence, read independently of the exported package'))
   run(slice('function execCommand(', '// 在 RecordChanges 开着的情况下跑一条 AI 写命令'))
-  run('function runTracked(fn) { return fn() } function withModifySuspended(fn) { return fn() }')
+  run('function runTracked(fn) { return fn() } function withModifySuspended(fn) { return fn() } function resolveRevisionsNoted(fn, p, a) { return runRevisionResolution(fn, p, a) }')
   run(`Object.assign(EXEC, { ${slice('  export_document(p) {', '  // 导出当前文档为 PDF 字节')} })`)
   let finish
   Object.assign(ctx, { unlockModel: noop, lockModel: noop, postProgress: noop, yieldMacrotask: () => new Promise(resolve => { finish = resolve }) })

@@ -38,11 +38,21 @@ import java.util.zip.ZipFile;
  * still there". Spaces, tabs, line breaks and invisible characters are ignored, so re-wrapped or re-split
  * paragraphs are equal. Text inside tracked deletions counts as still there; added text is never a loss.
  *
+ * <p>Tracked changes and comments count too (0.99.1): each character's revision kind and author, the insert or
+ * delete mark on a paragraph mark or a whole table row, and where each comment's range starts and ends. Splitting
+ * or merging one revision changes nothing. Lost formatting revisions are only counted and logged. Footnote and
+ * endnote references the session did not add, notes nobody refers to and fields the save left held are losses.
+ *
  * <p>The editor sends what this session changed (see {@link SessionEdits}): a changed region of the file is
- * allowed when the session reports an edit in or next to it.
+ * allowed when the session reports an edit in or next to it. A reported paragraph that reads exactly like a
+ * paragraph of the file (edited, then undone) is not an edit.
+ *
+ * <p>The comparison base is always the file on disk: what the user opened, or this session's own last save that
+ * passed this check. Never the document as the engine loaded it.
  */
 public final class DocxTextGuard {
     private DocxTextGuard() {}
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(DocxTextGuard.class);
 
     /** Fields whose shown result changes by itself or on update: only their presence is compared. */
     static final Set<String> VOLATILE = Set.of("PAGE", "NUMPAGES", "SECTIONPAGES", "SECTION", "PAGEREF", "DATE", "TIME",
@@ -58,16 +68,31 @@ public final class DocxTextGuard {
         XML.setProperty(XMLInputFactory.IS_COALESCING, true);
     }
 
-    /** One paragraph: raw = readable text; all = normalized words incl. tracked text; base = without ins/del. */
-    record Para(String raw, String all, String base) {}
+    /** Fields whose result may legitimately be empty (an empty TOC shows nothing): their token needs content. */
+    static final Set<String> MAY_BE_EMPTY = Set.of("TOC", "INDEX", "TOA", "BIBLIOGRAPHY");
+    /** A field the editor held (dev-board#2964) and a save must release again. */
+    private static final java.util.regex.Pattern HELD = java.util.regex.Pattern.compile("^\\s*ADDIN\\s+awd\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * One paragraph: raw = readable text; all = normalized words incl. tracked text; base = without ins/del;
+     * rev = the words of all with revision kind and author marks, paragraph mark / table row marks and comment
+     * range starts and ends (see {@link #joinRev}).
+     */
+    record Para(String raw, String all, String base, String rev) {
+        Para(String raw, String all, String base) { this(raw, all, base, ""); }
+    }
 
     /**
      * story name -> paragraphs, in reading order. broken: why the file could not be read (an XML part that is not
      * well-formed, a damaged zip), or null. No verdict is given on such a file: whether a save can be opened is
      * decided by the editor's own XML check before upload (#2732, docxSaveGuard.js), not here.
+     * noteRefs: footnote and endnote references in the body; orphanNotes: notes nobody refers to; heldFields:
+     * fields left held by the editor; formatRevisions: tracked formatting changes (only logged).
      */
-    public record Snapshot(Map<String, List<Para>> stories, String broken) {
-        Snapshot(Map<String, List<Para>> stories) { this(stories, null); }
+    public record Snapshot(Map<String, List<Para>> stories, String broken, int noteRefs, int orphanNotes, int heldFields,
+                           int formatRevisions) {
+        Snapshot(Map<String, List<Para>> stories) { this(stories, null, 0, 0, 0, 0); }
+        Snapshot(Map<String, List<Para>> stories, String broken) { this(stories, broken, 0, 0, 0, 0); }
     }
 
     /** One place where text of the original is gone or different. before/after are readable excerpts. */
@@ -76,17 +101,37 @@ public final class DocxTextGuard {
     /**
      * What the editor session changed, sent with the save. touched: current text of paragraphs the user or AI
      * edited without track changes; removed: text deleted that way (and deleted comments);
-     * revisionsResolved: tracked changes were accepted/rejected; fieldsUpdated: the user updated fields.
+     * revisionsResolved: every tracked change was accepted/rejected (or a merge took sides; one change at a time
+     * the editor reports its paragraphs in touched instead); fieldsUpdated: fields were refreshed everywhere,
+     * fieldsUpdatedIn: only in these stories; notesAdded: the session inserted footnotes or endnotes. An edit
+     * the user undid is not reported.
      */
-    public record SessionEdits(List<String> touched, List<String> removed, boolean revisionsResolved, boolean fieldsUpdated) {
-        static final SessionEdits NONE = new SessionEdits(List.of(), List.of(), false, false);
+    public record SessionEdits(List<String> touched, List<String> removed, boolean revisionsResolved, boolean fieldsUpdated,
+                               boolean notesAdded, List<String> fieldsUpdatedIn) {
+        static final SessionEdits NONE = new SessionEdits(List.of(), List.of(), false, false, false, List.of());
+
+        SessionEdits(List<String> touched, List<String> removed, boolean revisionsResolved, boolean fieldsUpdated) {
+            this(touched, removed, revisionsResolved, fieldsUpdated, false, List.of());
+        }
+
+        SessionEdits(List<String> touched, List<String> removed, boolean revisionsResolved, boolean fieldsUpdated,
+                     boolean notesAdded) {
+            this(touched, removed, revisionsResolved, fieldsUpdated, notesAdded, List.of());
+        }
+
+        /** As seen in one story: fields updated there count as updated. */
+        SessionEdits inStory(String story) {
+            if (fieldsUpdated || fieldsUpdatedIn == null || !fieldsUpdatedIn.contains(story)) return this;
+            return new SessionEdits(touched, removed, revisionsResolved, true, notesAdded, fieldsUpdatedIn);
+        }
 
         static SessionEdits parse(String json) {
             if (json == null || json.isBlank()) return NONE;
             try {
                 JsonNode node = new ObjectMapper().readTree(json);
                 return new SessionEdits(strings(node.get("touched")), strings(node.get("removed")),
-                        node.path("revisionsResolved").asBoolean(false), node.path("fieldsUpdated").asBoolean(false));
+                        node.path("revisionsResolved").asBoolean(false), node.path("fieldsUpdated").asBoolean(false),
+                        node.path("notesAdded").asBoolean(false), strings(node.get("fieldsUpdatedIn")));
             } catch (IOException | RuntimeException bad) {
                 return NONE;
             }
@@ -123,7 +168,10 @@ public final class DocxTextGuard {
                 }
                 reading[0] = "word/document.xml";
                 Reader body = new Reader(evenAndOdd, liveRels(zip, "word/document.xml"));
+                body.anchors = true;
                 try (InputStream in = zip.getInputStream(main)) { body.read(in); }
+                body.finishAnchors();
+                int held = body.held, formatRevisions = body.formatRevisions, orphanNotes = 0;
                 Set<String> parsed = new java.util.HashSet<>(Set.of("word/document.xml"));
                 Map<String, List<Para>> stories = new LinkedHashMap<>();
                 stories.put("body", body.paragraphs);
@@ -144,8 +192,9 @@ public final class DocxTextGuard {
                         Reader reader = new Reader(false, liveRels(zip, target));
                         try (InputStream in = zip.getInputStream(part)) { reader.read(in); }
                         parsed.add(target);
+                        held += reader.held; formatRevisions += reader.formatRevisions;
                         Para joined = join(reader.paragraphs);
-                        if (!joined.all().isEmpty()) unique.putIfAbsent(joined.all(), joined);
+                        if (!joined.all().isEmpty()) unique.putIfAbsent(joined.all() + "\u0001" + joined.rev(), joined);
                     }
                     List<String> keys = new ArrayList<>(unique.keySet());
                     Collections.sort(keys);
@@ -157,19 +206,25 @@ public final class DocxTextGuard {
                     List<String> used = notes[1].equals("footnote") ? body.footnoteRefs : notes[1].equals("endnote") ? body.endnoteRefs : body.commentRefs;
                     ZipEntry part = zip.getEntry("word/" + notes[0] + ".xml");
                     List<Para> paras = new ArrayList<>();
-                    if (part != null && !used.isEmpty()) {
+                    if (part != null) {
                         reading[0] = "word/" + notes[0] + ".xml";
                         Reader reader = new Reader(false, liveRels(zip, "word/" + notes[0] + ".xml"));
                         reader.itemElement = notes[1];
                         try (InputStream in = zip.getInputStream(part)) { reader.read(in); }
                         parsed.add("word/" + notes[0] + ".xml");
+                        held += reader.held; formatRevisions += reader.formatRevisions;
                         for (String id : used) {
                             List<Para> item = reader.items.get(id);
                             if (item != null) paras.add(join(item));
                         }
+                        // random-45: the engine wrote notes the body no longer refers to.
+                        if (!notes[1].equals("comment")) {
+                            for (String id : reader.items.keySet()) if (!reader.separators.contains(id) && !used.contains(id)) orphanNotes++;
+                        }
                     }
                     stories.put(notes[0], paras);
                 }
+                int noteRefs = body.footnoteRefs.size() + body.endnoteRefs.size();
                 // dev-board#2775: Word refuses the whole file when any XML part is not well-formed (the engine has
                 // written mismatched tags into footnotes.xml and duplicate attributes into document.xml). Parts the
                 // reading above did not go through are only checked for being well-formed.
@@ -181,7 +236,7 @@ public final class DocxTextGuard {
                     try (InputStream in = zip.getInputStream(entry)) { wellFormed(in); }
                     catch (XMLStreamException bad) { return new Snapshot(Map.of(), name + ": " + where(bad)); }
                 }
-                return new Snapshot(stories);
+                return new Snapshot(stories, null, noteRefs, orphanNotes, held, formatRevisions);
             }
         } catch (XMLStreamException bad) {
             return new Snapshot(Map.of(), reading[0] + ": " + where(bad));
@@ -209,12 +264,37 @@ public final class DocxTextGuard {
 
     private static Para join(List<Para> paras) {
         StringBuilder raw = new StringBuilder(), all = new StringBuilder(), base = new StringBuilder();
+        List<String> revs = new ArrayList<>();
         for (Para p : paras) {
-            if (p.all().isEmpty()) continue;
+            if (p.all().isEmpty() && p.rev().isEmpty()) continue;
             if (raw.length() > 0) raw.append(" / ");
-            raw.append(p.raw()); all.append(p.all()); base.append(p.base());
+            raw.append(p.raw()); all.append(p.all()); base.append(p.base()); revs.add(p.rev());
         }
-        return new Para(raw.toString(), all.toString(), base.toString());
+        return new Para(raw.toString(), all.toString(), base.toString(), joinRev(revs));
+    }
+
+    /**
+     * Revision views of paragraphs, joined. A rev holds the paragraph's words, each run of them after a mark
+     * \uE006state\uE007 (revision kinds and authors, "" outside tracked changes); \uE00A..\uE00B marks the paragraph
+     * mark's or the table row's insertion/deletion, \uE008S|E n\uE009 the start or end of comment n's range. A mark
+     * repeating the state already in force is left out, so one revision split or merged reads the same.
+     */
+    static String joinRev(List<String> revs) {
+        StringBuilder out = new StringBuilder();
+        String state = null;
+        for (String rev : revs) {
+            for (int i = 0; i < rev.length(); i++) {
+                char c = rev.charAt(i);
+                if (c == '\uE006') {
+                    int close = rev.indexOf('\uE007', i);
+                    if (close < 0) break;
+                    String next = rev.substring(i + 1, close);
+                    if (!next.equals(state)) { out.append(rev, i, close + 1); state = next; }
+                    i = close;
+                } else out.append(c);
+            }
+        }
+        return out.toString();
     }
 
     private static boolean hasElement(InputStream in, String local) throws XMLStreamException {
@@ -284,20 +364,39 @@ public final class DocxTextGuard {
         final List<String> footnoteRefs = new ArrayList<>(), endnoteRefs = new ArrayList<>(), commentRefs = new ArrayList<>();
         String itemElement;
         final Map<String, List<Para>> items = new HashMap<>();
+        /** Note ids that are separators (footnote/endnote type other than normal), not notes anyone writes. */
+        final Set<String> separators = new java.util.HashSet<>();
+        /** Body only: write comment range starts and ends into rev. */
+        boolean anchors;
+        int held, formatRevisions;
         private String currentItem;
-        private final Deque<StringBuilder[]> stack = new ArrayDeque<>();
+        private final Deque<Frame> stack = new ArrayDeque<>();
         private Deque<Field> fields = new ArrayDeque<>();
         private final Deque<Deque<Field>> savedFields = new ArrayDeque<>();
         private int deleted, inserted;
+        /** Open tracked changes, innermost first: "I:author", "D:author", "MT:author", "MF:author". */
+        private final Deque<String> revs = new ArrayDeque<>();
         private int inObject;  // inside w:object (OLE): object and preview picture are one object
         private boolean objectCounted;
         // sectPr: which header/footer references are shown
         private boolean inSect, titlePg;
         private final List<String[]> sectRefs = new ArrayList<>();
+        // pPr depth, and the paragraph-mark (pPr/rPr) or table-row (trPr) properties being read for their ins/del
+        private int pPrDepth;
+        private String container;
+        private final Deque<String> rowMarks = new ArrayDeque<>(), cellMarks = new ArrayDeque<>();
+        private final StringBuilder pendingStarts = new StringBuilder();
 
         final Set<String> liveRels;
 
         Reader(boolean evenAndOdd, Set<String> liveRels) { this.evenAndOdd = evenAndOdd; this.liveRels = liveRels; }
+
+        /** One paragraph being read. state: revision state last written into rev (null = nothing yet). */
+        private static final class Frame {
+            final StringBuilder raw = new StringBuilder(), all = new StringBuilder(), base = new StringBuilder(), rev = new StringBuilder();
+            String state, mark = "";
+            boolean hasChar;
+        }
 
         /** The element points at data that is in the file (r:embed, r:link, r:id, r:dm). */
         private boolean live(XMLStreamReader r) {
@@ -308,7 +407,14 @@ public final class DocxTextGuard {
             return false;
         }
 
-        private static final class Field { boolean code = true; String kind = ""; final StringBuilder instr = new StringBuilder(); boolean simple, marked; }
+        private static final class Field { boolean code = true; String kind = ""; final StringBuilder instr = new StringBuilder(); boolean simple, marked; String pending; }
+
+        private static String revKind(String name) {
+            return switch (name) {
+                case "ins", "cellIns" -> "I"; case "del", "cellDel" -> "D"; case "moveTo" -> "MT"; case "moveFrom" -> "MF";
+                default -> null;
+            };
+        }
 
         void read(InputStream in) throws XMLStreamException {
             XMLStreamReader r = XML.createXMLStreamReader(in);
@@ -319,7 +425,24 @@ public final class DocxTextGuard {
                     int event = r.next();
                     if (event == XMLStreamConstants.START_ELEMENT) {
                         String name = r.getLocalName();
+                        if (name.endsWith("PrChange") || name.equals("numberingChange")) formatRevisions++;
                         if (skip > 0) { skip++; continue; }
+                        if (container != null) {
+                            // A direct child of a paragraph mark's or a table row's properties: only ins/del count.
+                            String kind = revKind(name);
+                            if (kind != null && wordNamespace(r)) {
+                                String mark = kind + ":" + String.valueOf(attr(r, "author"));
+                                Deque<String> marks = container.equals("row") ? rowMarks : cellMarks;
+                                if (container.equals("p")) { if (!stack.isEmpty()) stack.peek().mark = mark; }
+                                else if (!marks.isEmpty()) { marks.pop(); marks.push(mark); }
+                            }
+                            skip = 1;
+                            continue;
+                        }
+                        if (wordNamespace(r) && (name.equals("rPr") && pPrDepth > 0 || name.equals("trPr") || name.equals("tcPr"))) {
+                            container = name.equals("trPr") ? "row" : name.equals("tcPr") ? "cell" : "p";
+                            continue;
+                        }
                         if (SKIP.contains(name)) { skip = 1; continue; }
                         if (!wordNamespace(r)) {
                             // Pictures, charts, SmartArt and formulas: what the user would miss. Plain shapes are
@@ -338,6 +461,7 @@ public final class DocxTextGuard {
                     } else if (event == XMLStreamConstants.END_ELEMENT) {
                         String name = r.getLocalName();
                         if (skip > 0) { skip--; continue; }
+                        if (container != null) { container = null; continue; }
                         if (!wordNamespace(r)) continue;
                         if (inSect) { if (name.equals("sectPr")) sectEnd(); continue; }
                         if (name.equals(textElement)) textElement = null;
@@ -371,10 +495,17 @@ public final class DocxTextGuard {
         private void start(XMLStreamReader r, String name) {
             switch (name) {
                 case "sectPr" -> { inSect = true; titlePg = false; sectRefs.clear(); }
-                case "p" -> stack.push(new StringBuilder[]{new StringBuilder(), new StringBuilder(), new StringBuilder()});
+                case "p" -> {
+                    Frame frame = new Frame();
+                    if (anchors && pendingStarts.length() > 0) { frame.rev.append(pendingStarts); pendingStarts.setLength(0); }
+                    stack.push(frame);
+                }
+                case "pPr" -> pPrDepth++;
+                case "tr" -> rowMarks.push("");
+                case "tc" -> cellMarks.push("");
                 case "txbxContent" -> { savedFields.push(fields); fields = new ArrayDeque<>(); }
-                case "del", "moveFrom" -> deleted++;
-                case "ins", "moveTo" -> inserted++;
+                case "del", "moveFrom" -> { deleted++; revs.push(revKind(name) + ":" + attr(r, "author")); }
+                case "ins", "moveTo" -> { inserted++; revs.push(revKind(name) + ":" + attr(r, "author")); }
                 case "noBreakHyphen" -> emit("\u2011", false);
                 case "object" -> { if (inObject++ == 0) objectCounted = false; }
                 case "sym" -> {
@@ -388,6 +519,8 @@ public final class DocxTextGuard {
                 case "footnoteReference" -> ref(footnoteRefs, r);
                 case "endnoteReference" -> ref(endnoteRefs, r);
                 case "commentReference" -> ref(commentRefs, r);
+                case "commentRangeStart" -> { if (anchors) anchorStart(attr(r, "id")); }
+                case "commentRangeEnd" -> { if (anchors) anchorEnd(attr(r, "id")); }
                 case "fldChar" -> {
                     String kind = attr(r, "fldCharType");
                     if ("begin".equals(kind)) fields.push(new Field());
@@ -406,7 +539,12 @@ public final class DocxTextGuard {
                     openResult(field);
                 }
                 default -> {
-                    if (name.equals(itemElement)) { currentItem = attr(r, "id"); items.put(currentItem, new ArrayList<>()); }
+                    if (name.equals(itemElement)) {
+                        currentItem = attr(r, "id");
+                        items.put(currentItem, new ArrayList<>());
+                        String type = attr(r, "type");
+                        if (type != null && !type.equals("normal") && currentItem != null) separators.add(currentItem);
+                    }
                 }
             }
         }
@@ -414,17 +552,76 @@ public final class DocxTextGuard {
         private void end(String name) {
             switch (name) {
                 case "p" -> {
-                    StringBuilder[] p = stack.pop();
-                    Para para = new Para(p[0].toString().strip(), norm(p[1]), norm(p[2]));
+                    Frame p = stack.pop();
+                    // A range start at the end of a paragraph belongs to the next one (engines move it there).
+                    if (anchors) {
+                        java.util.regex.Matcher tail = TRAILING_STARTS.matcher(p.rev);
+                        if (tail.find()) { pendingStarts.insert(0, tail.group()); p.rev.setLength(tail.start()); }
+                    }
+                    // In a row or a column inserted/deleted as a whole the paragraph's own mark repeats the row's or
+                    // the cell's: the engine writes only the row/cell mark, which still has to be there.
+                    String row = rowMarks.isEmpty() ? "" : rowMarks.peek(), cell = cellMarks.isEmpty() ? "" : cellMarks.peek();
+                    if (!p.mark.isEmpty() && row.isEmpty() && cell.isEmpty()) p.rev.append('\uE00A').append('P').append(p.mark).append('\uE00B');
+                    if (!row.isEmpty()) p.rev.append('\uE00A').append('R').append(row).append('\uE00B');
+                    if (!cell.isEmpty()) p.rev.append('\uE00A').append('C').append(cell).append('\uE00B');
+                    Para para = new Para(p.raw.toString().strip(), norm(p.all), norm(p.base), p.rev.toString());
                     if (currentItem != null && items.containsKey(currentItem)) items.get(currentItem).add(para);
                     else paragraphs.add(para);
                 }
+                case "pPr" -> pPrDepth = Math.max(0, pPrDepth - 1);
+                case "tr" -> { if (!rowMarks.isEmpty()) rowMarks.pop(); }
+                case "tc" -> { if (!cellMarks.isEmpty()) cellMarks.pop(); }
                 case "txbxContent" -> fields = savedFields.isEmpty() ? new ArrayDeque<>() : savedFields.pop();
                 case "object" -> inObject = Math.max(0, inObject - 1);
-                case "del", "moveFrom" -> deleted = Math.max(0, deleted - 1);
-                case "ins", "moveTo" -> inserted = Math.max(0, inserted - 1);
+                case "del", "moveFrom" -> { deleted = Math.max(0, deleted - 1); if (!revs.isEmpty()) revs.pop(); }
+                case "ins", "moveTo" -> { inserted = Math.max(0, inserted - 1); if (!revs.isEmpty()) revs.pop(); }
                 case "fldSimple" -> { while (!fields.isEmpty() && !fields.peek().simple) fields.pop(); if (!fields.isEmpty()) closeResult(fields.pop()); }
                 default -> { if (name.equals(itemElement)) currentItem = null; }
+            }
+        }
+
+        private void anchorStart(String id) {
+            String token = "\uE008S" + id + "\uE009";
+            if (stack.isEmpty()) pendingStarts.append(token);
+            else stack.peek().rev.append(token);
+        }
+
+        /** An end before any text of a paragraph, or outside one, closes the range in the paragraph before. */
+        private void anchorEnd(String id) {
+            String token = "\uE008E" + id + "\uE009";
+            if (!stack.isEmpty() && stack.peek().hasChar) { stack.peek().rev.append(token); return; }
+            if (!stack.isEmpty() && paragraphs.isEmpty()) { stack.peek().rev.append(token); return; }
+            appendToLast(token);
+        }
+
+        private void appendToLast(String token) {
+            if (paragraphs.isEmpty()) { pendingStarts.append(token); return; }
+            Para last = paragraphs.get(paragraphs.size() - 1);
+            paragraphs.set(paragraphs.size() - 1, new Para(last.raw(), last.all(), last.base(), last.rev() + token));
+        }
+
+        /** After reading the body: starts left over go to the last paragraph; ids become the comment's order. */
+        void finishAnchors() {
+            if (pendingStarts.length() > 0) {
+                String left = pendingStarts.toString();
+                pendingStarts.setLength(0);
+                appendToLast(left);
+                pendingStarts.setLength(0);
+            }
+            Map<String, Integer> order = new HashMap<>();
+            for (String id : commentRefs) order.putIfAbsent(id, order.size());
+            for (int i = 0; i < paragraphs.size(); i++) {
+                Para p = paragraphs.get(i);
+                if (p.rev().indexOf('\uE008') < 0) continue;
+                java.util.regex.Matcher m = ANCHOR.matcher(p.rev());
+                StringBuilder out = new StringBuilder();
+                while (m.find()) {
+                    // A range whose comment is gone from the body shows nothing; the comment itself is compared apart.
+                    Integer at = order.get(m.group(2));
+                    m.appendReplacement(out, at == null ? "" : java.util.regex.Matcher.quoteReplacement("\uE008" + m.group(1) + at + "\uE009"));
+                }
+                m.appendTail(out);
+                paragraphs.set(i, new Para(p.raw(), p.all(), p.base(), out.toString()));
             }
         }
 
@@ -437,23 +634,39 @@ public final class DocxTextGuard {
             String[] words = field.instr.toString().trim().split("\\s+");
             field.kind = words.length == 0 ? "" : words[0].toUpperCase(java.util.Locale.ROOT);
             field.code = false;
+            if (HELD.matcher(field.instr).find()) held++;
             if (stack.isEmpty()) return;
             for (Field other : fields) if (other != field && (other.code || VOLATILE.contains(other.kind))) return;
-            StringBuilder[] p = stack.peek();
+            Frame p = stack.peek();
             if (!VOLATILE.contains(field.kind)) {
                 // Other fields' results are text, marked so a session that updated fields can leave them out.
                 field.marked = true;
-                p[1].append(RESULT_START); p[2].append(RESULT_START);
+                p.all.append(RESULT_START); p.base.append(RESULT_START); p.rev.append(RESULT_START);
                 return;
             }
             String token = "\uE000" + field.kind + "\uE001";
-            p[1].append(token); p[2].append(token);
+            // An empty TOC or index shows nothing: it is only "there" once it has content.
+            if (MAY_BE_EMPTY.contains(field.kind)) { field.pending = token; return; }
+            p.all.append(token); p.base.append(token); p.rev.append(token);
         }
 
         private void closeResult(Field field) {
             if (!field.marked || stack.isEmpty()) return;
-            StringBuilder[] p = stack.peek();
-            p[1].append(RESULT_END); p[2].append(RESULT_END);
+            Frame p = stack.peek();
+            p.all.append(RESULT_END); p.base.append(RESULT_END); p.rev.append(RESULT_END);
+        }
+
+        /** A pending TOC/index token is written once its result shows something. */
+        private boolean shown(Frame p) {
+            for (Field f : fields) if (f.code) return false;
+            for (Field f : fields) {
+                if (f.pending != null) {
+                    p.all.append(f.pending); p.base.append(f.pending); p.rev.append(f.pending);
+                    f.pending = null;
+                }
+            }
+            for (Field f : fields) if (VOLATILE.contains(f.kind)) return false;
+            return true;
         }
 
         /**
@@ -462,21 +675,46 @@ public final class DocxTextGuard {
          */
         private void emitObject() {
             if (stack.isEmpty()) return;
-            for (Field f : fields) if (f.code || VOLATILE.contains(f.kind)) return;
-            StringBuilder[] p = stack.peek();
-            p[1].append(OBJECT);
-            if (deleted == 0) p[2].append(OBJECT);
+            Frame p = stack.peek();
+            if (!shown(p)) return;
+            p.all.append(OBJECT);
+            if (deleted == 0) p.base.append(OBJECT);
         }
 
         private void emit(String text, boolean deletedText) {
             if (text.isEmpty() || stack.isEmpty()) return;
-            for (Field f : fields) if (f.code || VOLATILE.contains(f.kind)) return;
-            StringBuilder[] p = stack.peek();
+            Frame p = stack.peek();
+            boolean visible = false;
+            for (int i = 0; i < text.length() && !visible; i++) visible = !ignorable(text.charAt(i));
+            if (visible) { if (!shown(p)) return; }
+            else for (Field f : fields) if (f.code || VOLATILE.contains(f.kind)) return;
             boolean tracked = deletedText || deleted > 0 || inserted > 0;
-            if (p[0].length() < 400) p[0].append(text);
-            p[1].append(text);
-            if (!tracked) p[2].append(text);
+            if (p.raw.length() < 400) p.raw.append(text);
+            p.all.append(text);
+            if (!tracked) p.base.append(text);
+            if (!visible) return;
+            String state = revState();
+            if (!state.equals(p.state)) { p.rev.append('\uE006').append(state).append('\uE007'); p.state = state; }
+            for (int i = 0; i < text.length(); i++) { char c = text.charAt(i); if (!ignorable(c)) p.rev.append(c); }
+            p.hasChar = true;
         }
+
+        /** Revision kinds and authors around the current run, outermost first. */
+        private String revState() {
+            if (revs.isEmpty()) return "";
+            if (revs.size() == 1) return revs.peek();
+            StringBuilder s = new StringBuilder();
+            for (java.util.Iterator<String> it = revs.descendingIterator(); it.hasNext(); ) { if (s.length() > 0) s.append('>'); s.append(it.next()); }
+            return s.toString();
+        }
+    }
+
+    private static final java.util.regex.Pattern TRAILING_STARTS = java.util.regex.Pattern.compile("(\uE008S[^\uE009]*\uE009)+$");
+    private static final java.util.regex.Pattern ANCHOR = java.util.regex.Pattern.compile("\uE008([SE])([^\uE009]*)\uE009");
+
+    static boolean ignorable(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c) || c == '\u00AD' || c == '\uFEFF'
+                || c >= '\u200B' && c <= '\u200F' || c >= '\u2060' && c <= '\u2064';
     }
 
     static final String OBJECT = "\uE002OBJ\uE003";
@@ -497,8 +735,7 @@ public final class DocxTextGuard {
         StringBuilder out = new StringBuilder(text.length());
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
-            if (Character.isWhitespace(c) || Character.isSpaceChar(c) || c == '\u00AD' || c == '\uFEFF'
-                    || c >= '\u200B' && c <= '\u200F' || c >= '\u2060' && c <= '\u2064') continue;
+            if (ignorable(c)) continue;
             out.append(c);
         }
         return out.toString();
@@ -529,14 +766,89 @@ public final class DocxTextGuard {
         if (before == null || after == null || before.broken() != null || after.broken() != null) return losses;
         SessionEdits session = edits == null ? SessionEdits.NONE : edits;
         List<String> touched = new ArrayList<>(), removed = new ArrayList<>();
-        for (String t : session.touched()) { String n = norm(t); if (!n.isEmpty()) touched.add(n); }
+        Set<String> unchanged = new java.util.HashSet<>();
+        Original original = originalParagraphs(before);
+        for (String t : session.touched()) {
+            String n = norm(t).replace("\uFFFC", "");
+            if (n.isEmpty()) continue;
+            // Edited, then undone: the paragraph reads as it did in the file. It only covers paragraphs that still
+            // read like that (a tracked deletion keeps the words), not ones that lost words (sample A).
+            Set<String> like = undone(n, original);
+            if (like.isEmpty()) touched.add(n); else unchanged.addAll(like);
+        }
         for (String t : session.removed()) { String n = norm(t); if (!n.isEmpty()) removed.add(n); }
+        if (!session.notesAdded() && after.noteRefs() > before.noteRefs()) {
+            losses.add(new Loss("noteCount", String.valueOf(before.noteRefs()), String.valueOf(after.noteRefs())));
+        }
+        if (after.orphanNotes() > before.orphanNotes()) {
+            losses.add(new Loss("noteCount", "unreferenced " + before.orphanNotes(), "unreferenced " + after.orphanNotes()));
+        }
+        if (after.heldFields() > before.heldFields()) {
+            losses.add(new Loss("fields", "held " + before.heldFields(), "held " + after.heldFields()));
+        }
+        if (after.formatRevisions() < before.formatRevisions()) {
+            log.info("[docx-guard] tracked formatting changes {} -> {} (not blocking)", before.formatRevisions(), after.formatRevisions());
+        }
+        if (losses.size() >= max) return losses.subList(0, max);
         for (Map.Entry<String, List<Para>> entry : before.stories().entrySet()) {
             List<Para> old = entry.getValue(), now = after.stories().getOrDefault(entry.getKey(), List.of());
-            compareStory(entry.getKey(), old, now, session, touched, removed, losses, max);
+            compareStory(entry.getKey(), old, now, session.inStory(entry.getKey()), touched, removed, unchanged, losses, max);
             if (losses.size() >= max) break;
         }
         return losses;
+    }
+
+    /**
+     * The file's paragraphs as the editor shows them: plain texts, and patterns for paragraphs with a recalculating
+     * field (its token stands for whatever the field shows).
+     */
+    private record Original(Set<String> texts, List<Shown> fields) {}
+    private record Shown(int literal, java.util.regex.Pattern pattern, String skeleton) {}
+
+    private static Original originalParagraphs(Snapshot before) {
+        Set<String> texts = new java.util.HashSet<>();
+        List<Shown> fields = new ArrayList<>();
+        for (List<Para> paras : before.stories().values()) {
+            for (Para p : paras) {
+                for (String text : new String[]{p.all(), p.base()}) {
+                    String t = words(text).replace(RESULT_START, "").replace(RESULT_END, "");
+                    if (t.isEmpty() || !texts.add(t) || t.indexOf('\uE000') < 0) continue;
+                    StringBuilder regex = new StringBuilder();
+                    int literal = 0, at = 0;
+                    java.util.regex.Matcher m = FIELD_TOKEN.matcher(t);
+                    while (m.find()) {
+                        regex.append(java.util.regex.Pattern.quote(t.substring(at, m.start()))).append(".*?");
+                        literal += m.start() - at;
+                        at = m.end();
+                    }
+                    regex.append(java.util.regex.Pattern.quote(t.substring(at)));
+                    literal += t.length() - at;
+                    if (literal > 0) fields.add(new Shown(literal, java.util.regex.Pattern.compile(regex.toString(), java.util.regex.Pattern.DOTALL), t));
+                }
+            }
+        }
+        return new Original(texts, fields);
+    }
+
+    private static final java.util.regex.Pattern FIELD_TOKEN = java.util.regex.Pattern.compile("\uE000[^\uE001]*\uE001");
+
+    /**
+     * A reported paragraph that reads exactly like one of the file (edited, then undone, or only marks changed):
+     * the file's paragraphs it reads like (their words with field tokens), empty when it is a real edit.
+     */
+    private static Set<String> undone(String touched, Original original) {
+        Set<String> like = new java.util.HashSet<>();
+        if (original.texts().contains(touched)) like.add(touched);
+        for (Shown shown : original.fields()) {
+            // The field may show a few characters, not most of the paragraph.
+            if (shown.literal() * 2 >= touched.length() && shown.pattern().matcher(touched).matches()) like.add(shown.skeleton());
+        }
+        return like;
+    }
+
+    /** A paragraph's words with field tokens and without result marks: what {@link #undone} returns. */
+    private static String skeleton(String text) {
+        return words(text).replace(RESULT_START, "").replace(RESULT_END, "");
     }
 
     private static String plain(Para p, SessionEdits session) {
@@ -549,7 +861,7 @@ public final class DocxTextGuard {
     }
 
     private static void compareStory(String story, List<Para> oldParas, List<Para> newParas, SessionEdits session,
-                                     List<String> touched, List<String> removed, List<Loss> losses, int max) {
+                                     List<String> touched, List<String> removed, Set<String> unchanged, List<Loss> losses, int max) {
         List<Para> o = nonEmpty(oldParas), n = nonEmpty(newParas);
         // Two views. "all": every word incl. tracked insertions and deletions; none may go missing.
         // "plain": words outside tracked changes; may not change at all, else deleted text came back to life
@@ -570,11 +882,15 @@ public final class DocxTextGuard {
         boolean storyObjectsKept = storyOld <= storyNew;  // an anchor that moved to another paragraph is not a loss
         // Diff keys also carry the objects outside tracked changes: an object that went into a tracked
         // deletion leaves the words equal but would vanish when the changes are accepted.
+        // Revision marks and comment ranges: checked unless the session accepted or rejected changes.
+        String[] ra = new String[a.length], rb = new String[b.length];
+        for (int i = 0; i < a.length; i++) ra[i] = checkPlain ? fieldView(joinRev(List.of(o.get(i).rev())), session) : "";
+        for (int i = 0; i < b.length; i++) rb[i] = checkPlain ? fieldView(joinRev(List.of(n.get(i).rev())), session) : "";
         String[] ka = new String[a.length], kb = new String[b.length];
-        for (int i = 0; i < a.length; i++) ka[i] = a[i] + "\u0001" + (checkPlain ? pa[i] : "") + "\u0001" + ca[i];
-        for (int i = 0; i < b.length; i++) kb[i] = b[i] + "\u0001" + (checkPlain ? pb[i] : "") + "\u0001" + cb[i];
-        View view = new View(a, b, pa, pb, ca, cb, storyObjectsKept, checkPlain, String.join("", b),
-                String.join("\u0001", pa), String.join("\u0001", pb));
+        for (int i = 0; i < a.length; i++) ka[i] = a[i] + "\u0001" + (checkPlain ? pa[i] : "") + "\u0001" + ca[i] + "\u0001" + ra[i];
+        for (int i = 0; i < b.length; i++) kb[i] = b[i] + "\u0001" + (checkPlain ? pb[i] : "") + "\u0001" + cb[i] + "\u0001" + rb[i];
+        View view = new View(a, b, pa, pb, ca, cb, ra, rb, storyObjectsKept, checkPlain, String.join("", a), String.join("", b),
+                String.join("\u0001", pa), String.join("\u0001", pb), String.join("\u0001", ra), String.join("\u0001", rb));
         for (int[] region : diff(ka, kb)) {
             int i = region[0], j = region[1], k = region[2], m = region[3];
             List<Integer> olds = new ArrayList<>(), news = new ArrayList<>();
@@ -582,10 +898,11 @@ public final class DocxTextGuard {
             for (int x = k; x < m; x++) news.add(x);
             if (!view.fails(olds, news)) continue;
             // Leave out what the session changed, then look again at the rest of the region.
-            if (!touched.isEmpty() || !removed.isEmpty()) {
+            if (!touched.isEmpty() || !removed.isEmpty() || !unchanged.isEmpty()) {
                 int before = olds.size() + news.size();
-                olds.removeIf(x -> editedOld(stripTokens(o.get(x).all()), touched, removed));
-                news.removeIf(y -> editedNew(stripTokens(n.get(y).all()), touched));
+                olds.removeIf(x -> editedOld(stripTokens(o.get(x).all()), touched, removed)
+                        || unchanged.contains(skeleton(o.get(x).all())) || unchanged.contains(skeleton(o.get(x).base())));
+                news.removeIf(y -> editedNew(stripTokens(n.get(y).all()), touched) || unchanged.contains(skeleton(n.get(y).all())));
                 if (!view.fails(olds, news)) continue;
                 // Typing next to a text box's anchor puts the box's words into the tracked insertion:
                 // no word is lost, only fewer stay outside tracked changes.
@@ -593,7 +910,7 @@ public final class DocxTextGuard {
             }
             String beforeText = i < j ? o.get(i).raw() : "", afterText = k < m ? n.get(k).raw() : "";
             for (int x = i, y = k; x < j || y < m; x++, y++) {                         // show the first paragraph that differs
-                if (x < j && y < m && a[x].equals(b[y]) && pa[x].equals(pb[y])) continue;
+                if (x < j && y < m && a[x].equals(b[y]) && pa[x].equals(pb[y]) && ra[x].equals(rb[y])) continue;
                 beforeText = x < j ? o.get(x).raw() : ""; afterText = y < m ? n.get(y).raw() : "";
                 break;
             }
@@ -602,12 +919,13 @@ public final class DocxTextGuard {
         }
     }
 
-    /** The words of one story, old and new, in both views. */
-    private record View(String[] a, String[] b, String[] pa, String[] pb, int[] ca, int[] cb, boolean storyObjectsKept,
-                        boolean checkPlain, String newStory, String oldPlainStory, String newPlainStory) {
-        /** Old paragraphs {@code olds} became new paragraphs {@code news}: did words go missing or plain text change? */
+    /** The words of one story, old and new, in all three views. */
+    private record View(String[] a, String[] b, String[] pa, String[] pb, int[] ca, int[] cb, String[] ra, String[] rb,
+                        boolean storyObjectsKept, boolean checkPlain, String oldStory, String newStory,
+                        String oldPlainStory, String newPlainStory, String oldRevStory, String newRevStory) {
+        /** Old paragraphs {@code olds} became new paragraphs {@code news}: did words go missing, plain text or marks change? */
         boolean fails(List<Integer> olds, List<Integer> news) {
-            return lost(olds, news) || changed(olds, news);
+            return lost(olds, news) || changed(olds, news) || revChanged(olds, news);
         }
 
         boolean lost(List<Integer> olds, List<Integer> news) {
@@ -618,15 +936,34 @@ public final class DocxTextGuard {
             boolean objectsKept = oldObjects <= newObjects || storyObjectsKept;
             if (objectsKept && isSubsequence(oldText, newText)) return false;
             boolean moved = objectsKept;                                               // re-ordered (text boxes)?
-            for (int x : olds) if (moved) moved = a[x].isEmpty() || newStory.contains(a[x]);
+            for (int x : olds) if (moved) moved = a[x].isEmpty() || keptElsewhere(a[x], oldStory, newStory, olds.size());
             return !moved;
         }
 
         boolean changed(List<Integer> olds, List<Integer> news) {
             if (!checkPlain || plain(olds, pa).equals(plain(news, pb))) return false;
             boolean moved = true;
-            for (int x : olds) if (moved) moved = pa[x].isEmpty() || newPlainStory.contains(pa[x]);
-            for (int y : news) if (moved) moved = pb[y].isEmpty() || oldPlainStory.contains(pb[y]);
+            for (int x : olds) if (moved) moved = pa[x].isEmpty() || keptElsewhere(pa[x], oldPlainStory, newPlainStory, olds.size());
+            for (int y : news) if (moved) moved = pb[y].isEmpty() || keptElsewhere(pb[y], newPlainStory, oldPlainStory, news.size());
+            return !moved;
+        }
+
+        /**
+         * Revision kinds, authors, paragraph/row/cell marks or comment ranges differ. A tracked deletion plus
+         * insertion of the same text by one author written as a move is not a loss; a move written as deletion
+         * plus insertion is.
+         */
+        boolean revChanged(List<Integer> olds, List<Integer> news) {
+            if (!checkPlain) return false;
+            List<String> before = new ArrayList<>(), after = new ArrayList<>();
+            for (int x : olds) before.add(ra[x]);
+            for (int y : news) after.add(rb[y]);
+            String oldRev = joinRev(before), newRev = joinRev(after);
+            if (oldRev.equals(newRev)) return false;
+            if (unmoved(oldRev).equals(unmoved(newRev)) && moves(oldRev) <= moves(newRev)) return false;
+            boolean moved = true;
+            for (int x : olds) if (moved) moved = ra[x].isEmpty() || keptElsewhere(ra[x], oldRevStory, newRevStory, olds.size());
+            for (int y : news) if (moved) moved = rb[y].isEmpty() || keptElsewhere(rb[y], newRevStory, oldRevStory, news.size());
             return !moved;
         }
 
@@ -639,6 +976,30 @@ public final class DocxTextGuard {
             for (int x : at) out.append(views[x]);
             return out.toString();
         }
+    }
+
+    /**
+     * Text of a changed region still in the story elsewhere (a re-ordered paragraph): as often in {@code to} as in
+     * {@code from}, so one of two equal paragraphs going missing is not "elsewhere". Large regions: just present.
+     */
+    private static boolean keptElsewhere(String text, String from, String to, int regionSize) {
+        if (regionSize > 50) return to.contains(text);
+        return occurrences(to, text) >= occurrences(from, text);
+    }
+
+    static int occurrences(String in, String text) {
+        int count = 0;
+        for (int at = in.indexOf(text); at >= 0; at = in.indexOf(text, at + text.length())) count++;
+        return count;
+    }
+
+    private static String unmoved(String rev) {
+        return joinRev(List.of(rev.replace("\uE006MF:", "\uE006D:").replace(">MF:", ">D:").replace("\uE006MT:", "\uE006I:").replace(">MT:", ">I:")
+                .replace("PMF:", "PD:").replace("PMT:", "PI:")));
+    }
+
+    private static int moves(String rev) {
+        return occurrences(rev, "MF:") + occurrences(rev, "MT:");
     }
 
     /** An old paragraph the session edited (its text now is in touched) or deleted (in removed). */
@@ -685,7 +1046,7 @@ public final class DocxTextGuard {
 
     private static List<Para> nonEmpty(List<Para> paras) {
         List<Para> out = new ArrayList<>(paras.size());
-        for (Para p : paras) if (!p.all().isEmpty() || !p.base().isEmpty()) out.add(p);
+        for (Para p : paras) if (!p.all().isEmpty() || !p.base().isEmpty() || !p.rev().isEmpty()) out.add(p);
         return out;
     }
 

@@ -618,10 +618,51 @@ let sessionEdits = null;
 function sessionEditsNow() {
   if (!sessionEdits || sessionEdits.model !== xModel) {
     if (sessionEdits) { clearTimeout(sessionEdits.timer); releaseUno(sessionEdits.anchor); }
-    sessionEdits = { model: xModel, writer: isWriterDoc(), touched: [], removed: [], chars: 0,
-      revisionsResolved: false, fieldsUpdated: false, anchor: null, timer: 0 };
+    // Each entry and flag keeps the undo depth it was made at: an undo takes back the entries above the new depth
+    // (kept in `undone` for a redo), so an edit or resolution the user undid exempts nothing.
+    sessionEdits = { model: xModel, writer: isWriterDoc(), touched: [], touchedAt: [], removed: [], removedAt: [], chars: 0,
+      flags: { revisionsResolved: -1, fieldsUpdated: -1, headerFieldsUpdated: -1, notesAdded: -1 }, undone: [],
+      anchor: null, timer: 0 };
   }
   return sessionEdits;
+}
+// Writer keeps at most this many undo steps; at the cap the depth stops telling steps apart, so undo takes nothing back
+// there (the lenient side: an undone edit keeps its exemption).
+const SESSION_UNDO_CAP = 100;
+function sessionUndoDepth() {
+  try { const titles = xModel.getUndoManager().getAllUndoActionTitles(); return titles ? titles.length : 0; } catch (e) { return 0; }
+}
+function noteSessionFlag(name) {
+  const s = sessionEditsNow();
+  if (!s.writer) return;
+  if (s.flags[name] < 0) s.flags[name] = sessionUndoDepth();
+  s.undone = [];
+}
+// After one undo or redo step: depth before and after.
+function noteSessionUndo(kind, before, after) {
+  const s = sessionEdits;
+  if (!s || s.model !== xModel || !s.writer) return;
+  if (kind === 'undo' && after < before && before < SESSION_UNDO_CAP) {
+    for (const list of ['touched', 'removed']) {
+      const at = s[list + 'At'];
+      for (let i = s[list].length - 1; i >= 0; i--) {
+        if (at[i] <= after) continue;
+        s.undone.push({ list: list, text: s[list][i], depth: at[i] });
+        s.chars -= s[list][i].length;
+        s[list].splice(i, 1); at.splice(i, 1);
+      }
+    }
+    for (const name of Object.keys(s.flags)) {
+      if (s.flags[name] > after) { s.undone.push({ flag: name, depth: s.flags[name] }); s.flags[name] = -1; }
+    }
+  } else if (kind === 'redo' && after > before) {
+    s.undone = s.undone.filter(function (u) {
+      if (u.depth > after) return true;
+      if (u.flag) { if (s.flags[u.flag] < 0) s.flags[u.flag] = u.depth; }
+      else { s[u.list].push(u.text); s[u.list + 'At'].push(u.depth); s.chars += u.text.length; }
+      return false;
+    });
+  }
 }
 // Same paragraph at another moment of typing: one holds the other's characters in order, or only one place differs.
 function sameParagraphLater(a, b) {
@@ -642,9 +683,13 @@ function noteSessionText(kind, text) {
   const list = s[kind];
   const last = list.length ? list[list.length - 1] : null;
   if (last === text) return;
-  if (kind === 'touched' && last && sameParagraphLater(last, text)) { s.chars -= last.length; list.pop(); }
+  const depth = sessionUndoDepth();
+  if (kind === 'touched' && last && sameParagraphLater(last, text) && s.touchedAt[list.length - 1] === depth) {
+    s.chars -= last.length; list.pop(); s.touchedAt.pop();
+  }
+  s.undone = [];   // a new edit ends the redo stack
   if (s.chars + text.length > SESSION_EDIT_CHARS) return;
-  list.push(text); s.chars += text.length;
+  list.push(text); s[kind + 'At'].push(depth); s.chars += text.length;
 }
 // From the modify listener: remember where the edit is and read its paragraph a moment later (one read per burst
 // of typing, not one per key).
@@ -681,17 +726,68 @@ function sessionEditsPayload() {
   const s = sessionEditsNow();
   if (!s.writer) return null;
   flushSessionEdit();
-  return { touched: s.touched.slice(), removed: s.removed.slice(), revisionsResolved: s.revisionsResolved, fieldsUpdated: s.fieldsUpdated };
+  return { touched: s.touched.slice(), removed: s.removed.slice(), revisionsResolved: s.flags.revisionsResolved >= 0,
+    fieldsUpdated: s.flags.fieldsUpdated >= 0, fieldsUpdatedIn: s.flags.headerFieldsUpdated >= 0 ? ['header', 'footer'] : [],
+    notesAdded: s.flags.notesAdded >= 0 };
+}
+// Accepting or rejecting one change exempts only the paragraphs it covered: selectRedlineRange marks each change a
+// resolution dispatches on (resolutionMarks, open while a resolve command runs), read again once it has run.
+let resolutionMarks = null;
+function markResolution(rs, re) {
+  if (!resolutionMarks || resolutionMarks.length >= 50) return;
+  let t = null;
+  try {
+    t = rs.getText();
+    const c = t.createTextCursorByRange(rs);
+    try { c.gotoRange(re, true); } catch (e) { /* end in another story: the start paragraph only */ }
+    resolutionMarks.push(c);
+  } catch (e) { /* a change the marks cannot follow: its paragraph stays checked */ }
+  finally { releaseUno(t); }
+}
+function noteResolvedParagraphs(marks) {
+  for (const c of marks) {
+    let t = null, p = null, end = null;
+    try {
+      t = c.getText(); end = c.getEnd();
+      p = t.createTextCursorByRange(c.getStart());
+      for (let n = 0; n < 50; n++) {
+        p.gotoStartOfParagraph(false); p.gotoEndOfParagraph(true);
+        noteSessionText('touched', p.getString());
+        p.collapseToEnd();
+        if (!p.gotoNextParagraph(false) || t.compareRegionStarts(p, end) < 0) break;
+      }
+    } catch (e) { /* bookkeeping only */ }
+    finally { releaseUno(p, end, t, c); }
+  }
+}
+// A resolve command: the paragraphs each dispatched change covered, read once the command (and its undo group) is done.
+function resolveRevisionsNoted(fn, p, action) {
+  if (!isWriterDoc()) return runRevisionResolution(fn, p, action);
+  const outer = resolutionMarks, marks = resolutionMarks = [];
+  try { return runRevisionResolution(fn, p, action); }
+  finally { resolutionMarks = outer; try { noteResolvedParagraphs(marks); } catch (e) { /* bookkeeping only */ } }
+}
+// One undo or redo step (undoStep) with the session's exemptions following it.
+function undoStepNoted(um, kind, run) {
+  let depth = -1;
+  try { if (sessionEdits && sessionEdits.model === xModel) { flushSessionEdit(); depth = sessionUndoDepth(); } } catch (e) { depth = -1; }
+  try { undoStep(um, kind, run); }
+  finally { try { if (depth >= 0) noteSessionUndo(kind, depth, sessionUndoDepth()); } catch (e) { /* bookkeeping only */ } }
 }
 // Commands whose text the session wrote (AI and host): the strings they carry and the paragraph they report.
 const SESSION_TEXT_PARAM = /^(text|newText|replaceText|replace|content|markdown|value|title|body|after|paragraphAfterEdit|deletedText)$/;
 // Typing and keys: the modify listener reads their paragraph; their few characters say nothing here.
-const SESSION_KEY_ACTIONS = new Set(['insert_at_cursor', 'insert_paragraph', 'delete_backward', 'delete_forward', 'tab_key', 'ui_command']);
+// Undo and redo: noteSessionUndo; their read-back is the text as it was, not an edit.
+const SESSION_KEY_ACTIONS = new Set(['insert_at_cursor', 'insert_paragraph', 'delete_backward', 'delete_forward', 'tab_key', 'ui_command',
+  'undo', 'redo']);
 function noteCommandEdits(action, params, result) {
   const s = sessionEditsNow();
   if (!s.writer || !result || result.success === false || SESSION_KEY_ACTIONS.has(action)) return;
-  if (/^resolve_(revision|revisions|all_revisions|revision_at_cursor|merge_mechanics)$|^merge_take_other$/.test(action)) s.revisionsResolved = true;
-  if (action === 'resolve_all_revisions' || action === 'edit_header_footer') s.fieldsUpdated = true;
+  // One change at a time: its paragraphs (noteResolvedParagraphs). All of them, or a merge: every changed paragraph.
+  if (/^resolve_(all_revisions|merge_mechanics)$|^merge_take_other$/.test(action)) noteSessionFlag('revisionsResolved');
+  if (action === 'resolve_all_revisions') noteSessionFlag('fieldsUpdated');
+  if (action === 'edit_header_footer') noteSessionFlag('headerFieldsUpdated');
+  if (action === 'insert_footnote' || action === 'insert_endnote') noteSessionFlag('notesAdded');
   const seen = function (obj, kind) {
     if (!obj || typeof obj !== 'object') return;
     for (const k of Object.keys(obj)) {
@@ -1894,6 +1990,7 @@ function selectRedlineRange(r, forDispatch) {
     const vc = ctrl.getViewCursor();
     vc.gotoRange(rs, false);
     if (!collapse) vc.gotoRange(re, true);
+    if (forDispatch) markResolution(rs, re);   // dev-board#2775
     return true;
   } catch (e) { return false; }
 }
@@ -7440,7 +7537,7 @@ function installReviewCommentInterceptor(controller) {
               const um = xModel.getUndoManager();
               let undone = url.Complete === '.uno:Undo';
               try { undone = undone && um.isUndoPossible(); } catch (e) {} // nothing to undo: nothing was taken back
-              undoStep(um, url.Complete === '.uno:Undo' ? 'undo' : 'redo', function () { native.dispatch(command, args); });
+              undoStepNoted(um, url.Complete === '.uno:Undo' ? 'undo' : 'redo', function () { native.dispatch(command, args); });
               if (undone) post('undone');
             };
             const waiting = afterSlicedEdit(step);   // the engine refuses an undo while a long replace has its group open
@@ -12550,7 +12647,7 @@ const EXEC = {
     const want = Math.max(1, Math.min(Number(p && p.steps) || 1, 20));
     let done = 0;
     for (; done < want; done++) {
-      try { undoStep(um, 'undo', function () { um.undo(); }); } catch (e) { break; } // empty stack ends the loop
+      try { undoStepNoted(um, 'undo', function () { um.undo(); }); } catch (e) { break; } // empty stack ends the loop
     }
     invalidateParaIndex();
     return Object.assign({ success: done > 0, undone: done }, done > 0 ? verifySnapshot() : { message: 'nothing to undo' });
@@ -12560,7 +12657,7 @@ const EXEC = {
     const want = Math.max(1, Math.min(Number(p && p.steps) || 1, 20));
     let done = 0;
     for (; done < want; done++) {
-      try { undoStep(um, 'redo', function () { um.redo(); }); } catch (e) { break; }
+      try { undoStepNoted(um, 'redo', function () { um.redo(); }); } catch (e) { break; }
     }
     invalidateParaIndex();
     return Object.assign({ success: done > 0, redone: done }, done > 0 ? verifySnapshot() : { message: 'nothing to redo' });
@@ -17588,7 +17685,6 @@ function resolveSelectedRevisions(hits, action, hidden) {
   return Object.assign(done, hidden ? { hiddenSkipped: hidden } : {});
 }
 function runRevisionResolution(fn, p, action) {
-  if (!isWriterDoc()) return fn();
   if (!isReviewWritable()) return tableFail('文档为只读状态');
   if (p && p.expectedRevisions != null) {
     if (!matchRevisionSnapshot(p, action)) return tableFail('修订已变化，请刷新后重试');
@@ -17747,7 +17843,7 @@ function execCommand(reqId, action, params) {
       return SINGLE_EDIT_ACTIONS.has(action) && isWriterDoc() ? withModifySuspended(body, TEXT_ONLY_CAPABLE_ACTIONS.has(action), keepsSpanningAnswer(action, p, trackWrite)) : body();
     };
     const route = function () {
-      if (RESOLVE_REVISION_ACTIONS.has(action)) return runRevisionResolution(run, p, action);
+      if (RESOLVE_REVISION_ACTIONS.has(action)) return resolveRevisionsNoted(run, p, action);
       if (mustRecordInline(action, p)) return recordInline(action, p, route);
       const finalPlan = bulkFinalTextPlan(action, p);
       if (finalPlan) p.__finalCuts = finalPlan.cuts;
