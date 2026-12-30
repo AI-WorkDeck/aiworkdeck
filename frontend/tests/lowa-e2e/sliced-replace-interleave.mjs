@@ -7,7 +7,7 @@
 // of its own; a save in between must hold every revision and comment.
 //
 // Run:  npm run test:lowa-sliced-replace-interleave   (from frontend/). ONLY=<regex> runs some cases, OUT=<dir> keeps the files.
-import { WHO, run, del, ins, para, comment, docx, plain, check, ok, exec, together, select, load, saved, readFile, same, diff, scenario, finish } from './_review-marks.mjs'
+import { WHO, run, del, ins, para, comment, docx, plain, check, ok, together, select, load, saved, readFile, same, diff, scenario, finish } from './_review-marks.mjs'
 
 const HITS = 100
 const FILE = docx([
