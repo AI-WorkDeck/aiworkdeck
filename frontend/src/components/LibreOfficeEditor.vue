@@ -1811,8 +1811,9 @@ export default {
           // if keys arrived before editor focus rather than risking silent loss in native key dispatch.
           this._inputHandoff.failAndDrop('needsFocus', { keepArmed: !this.isHostFrameFocused() })
         } else {
+          let replay = null
           try {
-            const replay = this._inputHandoff.drainTo(this.executor, {
+            replay = this._inputHandoff.drainTo(this.executor, {
               isStillValid: (fid, ep) => !this._backendHealthDisposed
                 && this.isEditorInputActive()
                 && this.paneFocused !== false
@@ -1826,9 +1827,11 @@ export default {
                 if (this.inputError && this._activeEpoch === activeEpoch) this.inputError = ''
               },
             })
+            this._handoffReplayPromise = replay
             this.syncFrameInert() // after drainTo has started: the frame is inert only while isReplaying()
             await replay
           } finally {
+            if (this._handoffReplayPromise === replay) this._handoffReplayPromise = null
             if (!this._backendHealthDisposed) this.syncFrameInert()
           }
           if (this._backendHealthDisposed || !this.isEditorInputActive() || activeEpoch !== (this._activeEpoch || 0)) return
@@ -4405,11 +4408,21 @@ export default {
       try {
         return await Promise.race([
           pending,
-          new Promise((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs) }),
+          new Promise((resolve) => { timer = setTimeout(() => { if (final) this.markLatestUnsaved(); resolve(false) }, timeoutMs) }),
         ])
       } finally { clearTimeout(timer) }
     },
     async runFlush(final, commitCell = false, ime = null, allowQuestion = final) {
+      if (final && this._inputHandoff) {
+        // Before eviction or close confirms the model is saved, settle buffered/replaying tab-switch keys:
+        // inactive editors drop un-replayed keys with an explicit notice; any in-flight replay finishes or aborts
+        // before settleEngineInput runs so keys either land and save here or report dropped — never lost silently.
+        if (!this.isEditorInputActive()) this._inputHandoff.deactivate('switched')
+        if (this._handoffReplayPromise) {
+          try { await this._handoffReplayPromise } catch (_) { /* drainTo reports failures via onDropped */ }
+        }
+        if (this._inputHandoff.pendingCount() > 0) this._inputHandoff.failAndDrop('switched')
+      }
       while (this.saving && !this._saveDiscarded) await new Promise((r) => setTimeout(r, 100))
       if (this._saveDiscarded) return false
       if (this._anchorChecker) { try { await this._anchorChecker.flush() } catch (e) { /* 结账失败不拦保存 */ } }
@@ -4451,8 +4464,8 @@ export default {
         // input is not in the model, so nothing it holds is saved, even on a clean sheet. Not committed for the user
         // (Enter is theirs): the bar says so; closing or quitting keeps the editor (false) and is not silently lost.
         if (settleCode === 'CELL_EDIT_NOT_ENDED') this.calcCellEditing = true
-        // the engine could not say whether a cell or text is being typed into: never left showing saved
-        if (final || wasDirty || settleCode === 'TEXT_EDIT_UNKNOWN') this.markLatestUnsaved()
+        // the engine could not say whether a cell, text, or model is modified: never left showing saved
+        if (final || wasDirty || settleCode === 'TEXT_EDIT_UNKNOWN' || settleCode === 'MODIFIED_UNKNOWN') this.markLatestUnsaved()
         return false
       }
       // 上传期间新开的单元格编辑可能尚未报 modified；60 ms 的 cell-edit 定时器之前则只有 user-input 的序号。
