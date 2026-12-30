@@ -64,6 +64,7 @@ export default {
   "fileMoveOccupied": "이 파일이 사용 중일 수 있어 이동할 수 없습니다",
   "filesMoveOccupiedCount": "{count}개의 파일이 사용 중일 수 있어 이동할 수 없습니다",
   "ocrProgress": "인식 중 {index}/{total}",
+  "ocrStartingEngine": "로컬 인식 구성 요소를 시작하는 중…",
   "ocrCancel": "취소",
   "ocrCancelling": "취소 중…",
   "ocrBatchBusy": "이미 인식 작업이 진행 중입니다. 완료를 기다리거나 취소하세요",

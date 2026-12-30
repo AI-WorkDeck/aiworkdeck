@@ -83,8 +83,8 @@
     "js-yaml": "^4.3.2",
     "katex": "$katex",
     "minimatch": {
-      ".": "^11.0.1",
-      "brace-expansion": "^5.0.5"
+      ".": "^11.0.25",
+      "brace-expansion": "^5.1.6"
     },
     "nanoid": "^3.3.18",
     "picomatch": "^4.0.4",

@@ -16,7 +16,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import JSZip from 'jszip'
-import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
+import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor, keepDebugReadsInPlace } from './_boot.mjs'
 
 const PARAS = 200, EVERY = 4 // 50 ins+del pairs = 100 tracked changes
 const run = s => `<w:r><w:t xml:space="preserve">${s}</w:t></w:r>`
@@ -39,7 +39,7 @@ const DEBUG = `debug_edit_signals() { let m = null; try { m = !!xModel.isModifie
 preflight()
 const server = await startServer({ patchServed(url, bytes) {
   if (url === '/office_thread.js') {
-    let s = bytes.toString()
+    let s = keepDebugReadsInPlace(bytes.toString(), ['debug_edit_signals'])
     const one = (from, to) => { assert.equal(s.split(from).length, 2, 'anchor: ' + from); s = s.replace(from, to) }
     one('function post(cmd, data) {', "self.__sig = { posts: 0, calls: 0, scans: 0 };\nfunction post(cmd, data) { if (cmd === 'modified') self.__sig.posts++;")
     one('    modified() {', '    modified() { self.__sig.calls++;')

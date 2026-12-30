@@ -18,6 +18,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 
 - `webrtc-ports.md`：启动不在网卡上开端口、macOS 防火墙弹窗、preload 与 WebRTC 策略。红线：两个 preload 在子框架里删完构造器就 `return`，桥只给主框架；两份主世界脚本一字不差；不许为此收紧插件 CSP 或 sandbox。
 - `backend-process.md`：启动令牌、绑定就绪、运行期自检与重启，`quickstart.sh` 与预编译后端。红线：预编译后端的提交、校验和或大小对不上就回落本地 Maven 构建，绝不启动未校验的 jar；主进程调本地后端必须带 `X-AWD-Local-Token`；被占用的监听端口绝不复用或关闭；绑定就绪前不做健康探测；端口分配后固定；只有本壳自己的 child 才由监督器恢复；503 或超时不能当健康。
+- `on-demand-services.md`：四个 Python 服务用到才启动、空闲 10 分钟停；低内存启动档。红线：后端先登记在用再请桌面端启动；问不到在用数一律按忙；`AWD_BACKEND_MEMORY_MODE` 默认 `standard`，8 GB Windows 验收通过前不许改默认。
 - `startup-path.md`：首屏关键路径、启动回调、JPA lazy bootstrap、健康就绪。红线：旧任务恢复与禁用状态先于插件 JAR 执行；`everyRepositoryInitializesUnderTheLazyDesktopBootstrap` 不许删或跳过；不提前置就绪位；不靠改线程池补接线。
 - `local-core.md`：默认未启用的轻量启动候选 `desktop.local-core.enabled`。红线：失败不得回 CORE 形成双写；数据准备语义变化必须提升 `BOOTSTRAP_EPOCH`；有 journal 时先恢复再做 legacy DDL；验收未过不切默认；内部 launch 不进 renderer IPC。
 - `electron-runtime.md`：Electron 45、最低 macOS、四格式源码验收、安装包云端回归。红线：`test:clipboard-compat` 与云端回归会改系统剪贴板，只在 GitHub 托管 runner 跑；不得用跳过安装脚本掩盖缺少运行时。
@@ -37,7 +38,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 
 **测试与 CI**
 
-- `ci-details.md`：Maven 缓存与 Central 回退、字体来源、时序用例、drawio 跳过、Windows teardown。红线：不许把 `setup-java cache: maven` 或别的 `~/.m2` 保存加回来；不用固定等待或重跑碰绿代替完成信号；Windows 上删临时目录用异步 `fs.rm`；文字契约检查里的已知结果，故障修好时必须移除对应预期。
+- `ci-details.md`：外部 action 钉提交号与 Dependabot、Maven 缓存与 Central 回退、字体来源、时序用例、drawio 跳过、Windows teardown。红线：不许把 `setup-java cache: maven` 或别的 `~/.m2` 保存加回来；不用固定等待或重跑碰绿代替完成信号；Windows 上删临时目录用异步 `fs.rm`；文字契约检查里的已知结果，故障修好时必须移除对应预期；外部 action 只写 40 位提交号，不写 `@v4`。
 - `app-e2e.md`：冷启动全配方、J13 资源包、流式等待、陈旧断言。跑全应用测试前必读。红线：自起 dev server 必须同时指向同一个隔离后端；上传端点只用数字 `id`；发版前看 skip 清单有没有新面孔。
 - `electron-e2e.md`：桌面 e2e、CDP 输入、meeting-e2e、真机走查的环境地雷。红线：进程树整棵收，CDP 端口不写死；不退回页面内伪造点击；隔离一律用 `AWD_HOME`；断言中文的套件先写语言。
 - `backend-tests.md`：`@SpringBootTest`、H2 文件锁、常量内联、`@Table` 列名、`@ConditionalOnMissingBean`。红线：desktop profile 的测试必须覆盖 `spring.datasource.url`，不得指向真实库；H2 绝不退回 `AUTO_SERVER=TRUE`；`indexes` / `uniqueConstraints` 写 snake_case 物理列名；改跨类常量后 `mvn clean test`；删「零引用」的 bean 前先查条件装配。

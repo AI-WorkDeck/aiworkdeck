@@ -105,7 +105,7 @@ public class ProjectService {
             "ProjectTranscriptVocabulary", "ProjectTranscriptConsent",
             "MeetingTranscriptOriginal", "MeetingTranscriptAttempt", "MeetingRecording", "ProjectMember", "ProjectFile", "HandDeletedFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
             "ProjectMemory", "ProjectInvitation", "ProjectRemote", "ProjectTask",
-            "ProjectAiMessage", "EvidenceLink", "WorkSession",
+            "ProjectAiMessage", "EvidenceLink", "WorkSession", "TencentMeetingRecord",
             "ContractReviewRun", "ContractReviewStandard", "DdSubmission", "DdNotification", "DdAiJob", "DdMaterialMirror", "DdRequest",
             // The client assistant, the row its own code locks last at the end. What it cost stays (ProjectDeletionRetention).
             "ClientAgentMessage", "ClientAgentEscalation", "ClientAgent",
@@ -697,6 +697,8 @@ public class ProjectService {
         entityManager.createQuery(CLOSE_EXTRACTION_RUNS).setParameter("pid", id).setParameter("now", LocalDateTime.now()).executeUpdate();
         // client_agent_doc（dev-board#3020）只存助手编号，趁 client_agent 还在先删。
         deleteWhere("ClientAgentDoc d where d.agentId in (select a.id from ClientAgent a where a.projectId = :pid)", id);
+        deleteConversations(id);
+        rememberDeletedMeetings(id);
         for (String entity : PROJECT_SCOPED_ENTITIES) deleteWhere(entity + " e where e.projectId = :pid", id);
         entityManager.createQuery("delete from MemoryDocument d where d.spaceId in (select s.id from MemoryDocumentSpace s where s.scope = 'project' and s.ownerKey = :owner)")
                 .setParameter("owner",String.valueOf(id)).executeUpdate();
@@ -719,6 +721,36 @@ public class ProjectService {
     private static boolean overlaps(Path a, Path b) {
         Path x = a.toAbsolutePath().normalize(), y = b.toAbsolutePath().normalize();
         return x.startsWith(y) || y.startsWith(x);
+    }
+
+    /**
+     * 项目群和助手私聊（dev-board#3032）。先锁会话行：正在发送的消息要么已经提交、随下面一起删，
+     * 要么等删完后发现会话不在。附件正文就在 im_attachment 里，没有另存的文件。
+     */
+    private void deleteConversations(Long id) {
+        var ids = entityManager.createQuery("select c from ImConversation c where c.projectId = :pid or c.agentProjectId = :pid order by c.id",
+                        com.checkba.model.entity.ImConversation.class)
+                .setParameter("pid", id).setLockMode(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+                .getResultList().stream().map(com.checkba.model.entity.ImConversation::getId).toList();
+        if (ids.isEmpty()) return;
+        for (String entity : java.util.List.of("ImMessage", "ImAttachment", "ImAgentTurn", "ImInvitation", "ImMember")) {
+            entityManager.createQuery("delete from " + entity + " e where e.conversationId in :ids").setParameter("ids", ids).executeUpdate();
+        }
+        entityManager.createQuery("delete from ImConversation c where c.id in :ids").setParameter("ids", ids).executeUpdate();
+    }
+
+    /** 逐字稿随案卷删，记下会议编号，之后的同步不再把它导回来（dev-board#3032）。 */
+    private void rememberDeletedMeetings(Long id) {
+        for (Object[] row : entityManager.createQuery("select distinct r.userId, r.recordFileId from TencentMeetingRecord r "
+                        + "where r.projectId = :pid and not exists "
+                        + "(select d.id from TencentMeetingDeletion d where d.userId = r.userId and d.recordFileId = r.recordFileId)", Object[].class)
+                .setParameter("pid", id).getResultList()) {
+            var deletion = new com.checkba.model.entity.TencentMeetingDeletion();
+            deletion.setUserId((Long) row[0]);
+            deletion.setRecordFileId((String) row[1]);
+            deletion.setDeletedAt(java.time.LocalDateTime.now());
+            entityManager.persist(deletion);
+        }
     }
 
     private void requireCloudPath(Path path) {

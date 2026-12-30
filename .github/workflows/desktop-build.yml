@@ -83,7 +83,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: Enforce minor-release boundaries
@@ -100,7 +100,7 @@ jobs:
       required: ${{ steps.scope.outputs.required }}
       build: ${{ steps.scope.outputs.build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -150,14 +150,14 @@ jobs:
     # 尚未做迁移后签名发版验证。job 必须保留此 environment，tag / 分支共用主体。
     environment: windows-signing
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # 全量历史：Detect drawio changes 需要拿 PR base / push before 做 diff
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         id: jdk
         with:
           distribution: temurin
@@ -166,7 +166,7 @@ jobs:
       # everything from Maven Central, which answers HTTP 429 under load. Restore the nearest older cache instead
       # (same key scheme, so existing setup-java caches still count) and fall back to Google's Central mirror on throttled downloads (.github/actions/maven-setup).
       - name: Cache Maven repository
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.m2/repository
           key: setup-java-${{ runner.os }}-${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}-maven-${{ hashFiles('**/pom.xml') }}
@@ -193,7 +193,7 @@ jobs:
         # Fonts are sha256-pinned in fetch-lowa-assets.js (FONT_PINS), so the key
         # tracks that file; the script re-validates cached bytes and re-downloads
         # anything stale. Restored after the frontend build, which writes dist/.
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: frontend/dist/zetaoffice/cjk*
           key: ofl-fonts-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
@@ -304,7 +304,7 @@ jobs:
         run: npm run test:webrtc-no-listen
       - name: Upload runtime compatibility evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: runtime-compat-${{ runner.os }}
           path: |
@@ -352,7 +352,7 @@ jobs:
       - name: Cache python runtime / graphviz (mac-arm64)
         id: cache-pybundle-mac
         if: runner.os == 'macOS'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             desktop/bundled/mac-arm64/python
@@ -402,7 +402,7 @@ jobs:
       - name: Cache python runtime / graphviz (win-x64)
         id: cache-pybundle-win
         if: runner.os == 'Windows'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             desktop/bundled/win-x64/python
@@ -622,7 +622,7 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Azure login for code signing (Windows, OIDC)
         if: runner.os == 'Windows' && steps.winsign.outputs.enabled == 'true'
-        uses: azure/login@v2
+        uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2.3.2
         with:
           client-id: ${{ secrets.AZURE_SIGNING_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_SIGNING_TENANT_ID }}
@@ -674,7 +674,8 @@ jobs:
           # 未设 AZURE_SIGNING_*（普通 PR / fork PR）时钩子跳过，产物未签名。
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         # pwsh 会把未加引号的 -c.extraMetadata... 在点号处拆开（实测 ENOENT .extraMetadata...），必须整体加引号
-        run: npx electron-builder --publish never '-c.extraMetadata.awdReleaseBuild=true'
+        # makensis-limit.cjs: a slow runner needs more than electron-builder's fixed 4 minutes for makensis
+        run: node -r ./scripts/makensis-limit.cjs node_modules/electron-builder/cli.js --publish never '-c.extraMetadata.awdReleaseBuild=true'
       - name: Regress NSIS known-folder path copy
         if: runner.os == 'Windows'
         shell: pwsh
@@ -690,7 +691,7 @@ jobs:
           & ./desktop/scripts/test-file-associations.ps1 -InstallerPath $installers[0].FullName
       - name: Preserve failed Windows installer for diagnosis
         if: failure() && runner.os == 'Windows' && steps.file-associations.outcome == 'failure'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: failed-windows-installer-${{ github.run_attempt }}
           path: desktop/release/*.exe
@@ -740,7 +741,7 @@ jobs:
             --prev https://www.aiworkdeck.com/update/desktop/manifest.json \
             --out desktop/release/patch
           ls -la desktop/release/patch
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: github.event_name != 'pull_request'
         with:
           retention-days: 3
@@ -753,7 +754,7 @@ jobs:
 
       - name: Preserve unsigned PR installer for isolated dependency acceptance
         if: github.event_name == 'pull_request' && runner.os == 'Windows' && needs.dependency-scope.outputs.required == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-pr-dependency-installer
           path: desktop/release/*.exe
@@ -789,11 +790,11 @@ jobs:
     if: always() && !cancelled() && needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.repository_owner == 'AI-WorkDeck' && inputs.build_profile != 'clean'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: artifacts
           pattern: aiworkdeck-*
@@ -814,7 +815,7 @@ jobs:
           echo "release notes start from $tag"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Attach to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           # Draft first: nothing is public (GitHub latest/download, the mirror cron) until the release lead has
           # verified manifest.json.sig, the version and the checksums and published it by hand.

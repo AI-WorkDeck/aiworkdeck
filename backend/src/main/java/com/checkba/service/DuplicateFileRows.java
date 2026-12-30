@@ -80,6 +80,7 @@ public class DuplicateFileRows {
             Map.entry("MobileFileBackup.fileId", "别的设备上的编号"),
             Map.entry("MobileTransferRequest.remoteFileId", "手机端的编号"),
             Map.entry("TencentMeetingRecord.recordFileId", "腾讯会议的编号"),
+            Map.entry("TencentMeetingDeletion.recordFileId", "腾讯会议的编号"),
             Map.entry("MobileCaptureRemoval.fileId", "删除流水，崩溃恢复时要与 uid、路径一起核对"),
             Map.entry("MobileCaptureRemoval.fileUid", "同上"),
             Map.entry("MeetingTranscriptOriginal.audioFileId", "只写一次的原始留档"),

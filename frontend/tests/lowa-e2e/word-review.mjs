@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import JSZip from 'jszip'
-import { startServer, launchBrowser, loadPuppeteer, preflight, ORIGIN } from './_boot.mjs'
+import { startServer, launchBrowser, loadPuppeteer, preflight, keepDebugReadsInPlace, ORIGIN } from './_boot.mjs'
 import { groupRevisions } from '../../src/utils/reviewGrouping.js'
 
 const deleted = '这一条是完整的删除修订内容，需要保留删除线并允许完整阅读。'.repeat(16)
@@ -28,7 +28,7 @@ async function fixture({ dense = false, insertOnly = false } = {}) {
 }
 preflight()
 const server = await startServer({ patchServed(url,b) {
-  if(url==='/office_thread.js')return Buffer.from(b.toString().replace('    modified() {','    modified() { self.__modCount=(self.__modCount||0)+1;').replace('const READ_ONLY_ACTIONS = new Set([',"const READ_ONLY_ACTIONS = new Set(['debug_review_state', ").replace('const EXEC = {',`const EXEC = { debug_deleted_paragraph() { xModel.setPropertyValue('RecordChanges', false); const text=xModel.getText(); text.setString(''); const c=text.createTextCursor(); insertTextAtCursor(c, '一段\\n删除段\\n末段'); xModel.setPropertyValue('RecordChanges', true); c.gotoStart(false); c.goRight(3,false); c.goRight(4,true); c.setString(''); invalidateParaIndex(); return {success:true}; }, debug_review_state() { return {success:true, live:ctrl.getViewData(), selection:ctrl.getViewCursor().getString(), revision:currentReviewRevision(), showChanges:readShowChanges(), inMargin:readShowChangesInMargin(), notes:ctrl.getViewSettings().getPropertyValue('ShowAnnotations'), signature:reviewLayoutCache?.signature, broadcasts:self.__modCount||0}; },`))
+  if(url==='/office_thread.js')return Buffer.from(keepDebugReadsInPlace(b.toString(), ['debug_review_state']).replace('    modified() {','    modified() { self.__modCount=(self.__modCount||0)+1;').replace('const READ_ONLY_ACTIONS = new Set([',"const READ_ONLY_ACTIONS = new Set(['debug_review_state', ").replace('const EXEC = {',`const EXEC = { debug_deleted_paragraph() { xModel.setPropertyValue('RecordChanges', false); const text=xModel.getText(); text.setString(''); const c=text.createTextCursor(); insertTextAtCursor(c, '一段\\n删除段\\n末段'); xModel.setPropertyValue('RecordChanges', true); c.gotoStart(false); c.goRight(3,false); c.goRight(4,true); c.setString(''); invalidateParaIndex(); return {success:true}; }, debug_review_state() { return {success:true, live:ctrl.getViewData(), selection:ctrl.getViewCursor().getString(), revision:currentReviewRevision(), showChanges:readShowChanges(), inMargin:readShowChangesInMargin(), notes:ctrl.getViewSettings().getPropertyValue('ShowAnnotations'), signature:reviewLayoutCache?.signature, broadcasts:self.__modCount||0}; },`))
   if(/^\/assets\/editor-.*\.js$/.test(url))return Buffer.from(b.toString().replace(/(['"])get_hyperlink_at_cursor\1/,m=>m+',"debug_review_state","debug_deleted_paragraph"'))
   return b
 }, extraFiles: Object.fromEntries(['cjk.ttc','cjk-serif.otf','cjk-kai.ttf','cjk-fangsong.ttf'].map(f=>['/'+f,'/Applications/AI WorkDeck.app/Contents/Resources/frontend/dist/zetaoffice/'+f]).filter(([,file])=>existsSync(file))) })

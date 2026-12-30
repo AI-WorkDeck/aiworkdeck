@@ -228,31 +228,27 @@ test('工具条两次按下：第一次的 identifier 随第二次发回；toast
   assert.match(TOOLBAR, /resolveAtCursorPress\(\(a, p\) => this\.call\(a, p\), action, this\.pendingResolveIdentifier\)/)
 })
 
-// Review must-fix 2 (dev-board#2253): in the margin views a resolution runs inline and its undo entry must be
-// remembered whenever the undo stack changed, even if the call reports failure (a missed dispatch can leave a stray
-// empty insertion); a select-only press leaves no entry and must not be remembered.
-test('runRevisionResolution：页边视图下撤销栈顶变了就记 inline undo，不看返回值', () => {
+// Review must-fix 2 (dev-board#2253): in the margin views a resolution runs inline and the entry it leaves must be undone
+// there too, even if the call reports failure (a missed dispatch can leave a stray empty insertion). The whole call runs
+// in one undo group with the mark undoStep looks for; a select-only press leaves the group empty and the engine drops it.
+test('runRevisionResolution：页边视图下整条命令在带标记的撤销组里跑，不看返回值；行内视图不加', () => {
   const src = WORKER.slice(WORKER.indexOf('function runRevisionResolution('), WORKER.indexOf('function execCommand('))
-  const run = (fnResult, stackGrows) => {
-    let titles = ['old'], remembered = 0
-    const p = { action: 'reject' }
+  const run = (fnResult, inMargin = true) => {
+    const groups = [], p = { action: 'reject' }
     const runner = new Function('h', `const { isWriterDoc, isReviewWritable, readShowChangesInMargin, readShowChanges, revisionViewState,
-      withViewOnlyChange, applyRevisionView, layoutHidesChanges, applyUserRevisionView, xModel, topUndoEntry, sameUndoEntry, rememberInlineUndo, tableFail } = h; let atCursorPending = null; ${src}; return runRevisionResolution`)({
-      isWriterDoc: () => true, isReviewWritable: () => true, readShowChangesInMargin: () => true, readShowChanges: () => true,
-      revisionViewState: () => ({ mode: 'margin' }), withViewOnlyChange: (f) => f(), applyRevisionView() {}, applyUserRevisionView() {}, layoutHidesChanges: () => false,
-      formatReadOnlyModel: null, xModel: { refresh() {}, getUndoManager: () => ({}) },
-      topUndoEntry: () => ({ depth: titles.length, title: titles[0] }),
-      sameUndoEntry: (a, b) => a.depth === b.depth && a.title === b.title,
-      rememberInlineUndo: () => { remembered++ }, tableFail: (m) => ({ success: false, message: m }),
+      withViewOnlyChange, applyRevisionView, layoutHidesChanges, applyUserRevisionView, xModel, inUndoStep, inlineUndoTitle, tableFail } = h; let atCursorPending = null; ${src}; return runRevisionResolution`)({
+      isWriterDoc: () => true, isReviewWritable: () => true, readShowChangesInMargin: () => inMargin, readShowChanges: () => true,
+      revisionViewState: () => ({ mode: inMargin ? 'margin' : 'all' }), withViewOnlyChange: (f) => f(), applyRevisionView() {}, applyUserRevisionView() {}, layoutHidesChanges: () => false,
+      xModel: { refresh() {} }, inUndoStep: (title, f) => { groups.push(title); return f() }, inlineUndoTitle: (t) => t + '|marked', tableFail: (m) => ({ success: false, message: m }),
     })
-    const result = runner(() => { if (stackGrows) titles = ['Reject', ...titles]; return fnResult }, p, 'resolve_revision_at_cursor')
-    return { result, remembered, view: p.__revisionViewBefore }
+    return { result: runner(() => fnResult, p, 'resolve_revision_at_cursor'), groups, view: p.__revisionViewBefore }
   }
-  assert.equal(run({ success: false, message: '修订未被处置' }, true).remembered, 1, 'failed dispatch that left an entry: remembered')
-  assert.equal(run({ success: false, code: 'MOVED_TO_NEXT_REVISION' }, false).remembered, 0, 'select-only press: nothing remembered')
-  assert.equal(run({ success: true }, true).remembered, 1, 'resolution: remembered')
-  assert.equal(run({ success: true }, false).remembered, 1, 'resolution at the undo limit (stack top looks unchanged): still remembered')
-  assert.equal(run({ success: true }, true).view, 'margin', 'the user view is handed to the command')
+  for (const result of [{ success: true }, { success: false, message: '修订未被处置' }, { success: false, code: 'MOVED_TO_NEXT_REVISION' }]) {
+    const r = run(result)
+    assert.equal(r.groups.length, 1); assert.match(r.groups[0], /\|marked$/)
+    assert.deepEqual(r.result, result); assert.equal(r.view, 'margin', 'the user view is handed to the command')
+  }
+  assert.deepEqual(run({ success: true }, false).groups, [], 'the inline view needs no mark')
 })
 
 // Review r2 M1/S1/S4: the press-1 change is confirmed only while the caret, the undo top and the document are unchanged.
@@ -262,13 +258,13 @@ test('runRevisionResolution：记录第一次选中的修订，光标/撤销栈�
   const h = {
     isWriterDoc: () => true, isReviewWritable: () => true, readShowChangesInMargin: () => true, readShowChanges: () => true,
     revisionViewState: () => ({ mode: 'margin' }), withViewOnlyChange: (f) => f(), applyRevisionView() {}, applyUserRevisionView() {}, layoutHidesChanges: () => false,
-    topUndoEntry: () => ({ title: undoTop }), sameUndoEntry: (a, b) => a.title === b.title, rememberInlineUndo() {},
+    topUndoEntry: () => ({ title: undoTop }), sameUndoEntry: (a, b) => a.title === b.title, inUndoStep: (t, f) => f(), inlineUndoTitle: String,
     countRedlines: () => redlines,
     tableFail: (m) => ({ success: false, message: m }),
     get xModel() { return Object.assign(model, { refresh() {}, getUndoManager: () => ({}) }) },
   }
   const run = new Function('h', `const { isWriterDoc, isReviewWritable, readShowChangesInMargin, readShowChanges, revisionViewState,
-    withViewOnlyChange, applyRevisionView, layoutHidesChanges, applyUserRevisionView, topUndoEntry, sameUndoEntry, rememberInlineUndo, tableFail, countRedlines } = h;
+    withViewOnlyChange, applyRevisionView, layoutHidesChanges, applyUserRevisionView, topUndoEntry, sameUndoEntry, inUndoStep, inlineUndoTitle, tableFail, countRedlines } = h;
     let atCursorPending = null;
     const ctrl = { getViewCursor: () => ({ getText: () => ({ compareRegionStarts: (a, b) => Math.sign(b - a) }), getStart: () => h.caret(), getEnd: () => h.caret() }) };
     ${WORKER.slice(WORKER.indexOf('function atCursorState('), WORKER.indexOf('function selectionTouchesDeletion('))}

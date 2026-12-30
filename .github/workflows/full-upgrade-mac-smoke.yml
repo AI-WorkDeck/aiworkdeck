@@ -39,8 +39,8 @@ jobs:
     runs-on: macos-15
     timeout-minutes: ${{ inputs.feed == 'test' && 40 || 75 }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
       - name: Exercise genuine signed bundles, Squirrel, ordinary quit and manual reopen
@@ -56,7 +56,7 @@ jobs:
         run: node desktop/scripts/test-full-upgrade-mac.mjs
       - name: Preserve provenance, signatures, screenshots and ShipIt diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: full-upgrade-mac-quit-${{ inputs.feed }}-${{ github.run_attempt }}
           path: evidence/mac-upgrade/
