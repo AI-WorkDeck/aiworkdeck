@@ -45,7 +45,7 @@ export const headerFoldComputed = {
     const items = []
     const add = (key, label, run, on = false) => items.push({ key, label, run, on })
     if (folded('promote')) add('promote', this.$t('workbench.chatMode.promoteAction'), () => this.handlePromoteScratchWorkspace())
-    if (folded('copy')) add('copy', this.$t('workbench.scratchCopyTitle'), () => this.openScratchTransfer())
+    if (folded('copy')) add('copy', this.$t('workbench.scratchCopyAction'), () => this.openScratchTransfer())
     if (folded('lang')) add('language', this.$t('common.languagePickerLabel'), () => this.$refs.headerLangPicker.openDropdown())
     if (folded('theme')) add('appearance', this.$t('workbench.appearance'), () => this.openThemeMenu(this.themeCurrentIndex()))
     if (folded('panels')) add('sidebar', this.sidebarCollapsed ? this.$t('workbench.expandSidebar') : this.$t('workbench.collapseSidebar'), () => this.toggleSidebar(), !this.sidebarCollapsed)
