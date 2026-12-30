@@ -145,7 +145,7 @@ export const EDITOR_ACTIONS = [
   // 这一组同时也是文档能力矩阵 4.2 节 Word 待办里"包一层 AI 工具面"的落点：
   // doc_list_revisions/doc_accept(_all)_revision(s)/doc_reject(_all)_revision(s)、
   // doc_get_comments/doc_resolve_comment/doc_delete_comment 直接复用同一批 action。
-  'list_revisions', 'goto_revision', 'resolve_revision', 'resolve_revisions', 'resolve_all_revisions',
+  'list_revisions', 'get_opened_revisions', 'goto_revision', 'resolve_revision', 'resolve_revisions', 'resolve_all_revisions',
   // [#1088 / #66 PR-B] toolbar Accept/Reject current — worker has the action; whitelist was missed.
   'resolve_revision_at_cursor',
   'list_comments', 'goto_comment', 'set_comment_resolved', 'delete_comment',
