@@ -88,6 +88,8 @@ public class AccountDeletionExecutorTest {
     @MockBean MobileBillingClient website;
     @MockBean LawFirmAuthority firms;
     @MockBean com.checkba.service.meeting.MeetingOssClient meetingUploads;
+    /** Its timer would take up the queued rows made here. */
+    @MockBean com.checkba.service.dd.DdAiService ddJobs;
     @SpyBean com.checkba.service.mobile.MobileRelayBlobStore relay;
 
     @TempDir static Path root;
