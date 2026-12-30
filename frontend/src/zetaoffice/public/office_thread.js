@@ -7319,6 +7319,19 @@ function installReviewCommentInterceptor(controller) {
           removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
         });
       }
+      // Writer's own menu Cut and Paste take the route of our commands: an emptied comment goes with its text (dev-board#2182),
+      // and in the views that show deletions beside the page the edit is recorded inline (dev-board#2212).
+      if (native && (url.Complete === '.uno:Cut' || url.Complete === '.uno:Paste')) {
+        return zetajs.unoObject([css.frame.XDispatch], {
+          dispatch(command, args) {
+            const action = url.Complete === '.uno:Cut' ? 'native_cut' : 'native_paste';
+            const edit = function () { return takingEmptiedSelectionComments(inlineTitle(action), function () { native.dispatch(command, args); }); };
+            if (mustRecordInline(action)) recordInline(action, null, edit); else edit();
+          },
+          addStatusListener(listener, command) { native.addStatusListener(listener, command); },
+          removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
+        });
+      }
       // Writer's own context menu "Reject Change" (dev-board#2793). Our commands dispatch the same URLs and report
       // through the executor: while one is running they get the native object, unchanged.
       if (native && url.Complete.indexOf('.uno:Reject') === 0 && !Object.keys(INFLIGHT).length) {
@@ -7363,7 +7376,7 @@ function installReviewCommentInterceptor(controller) {
     };
     state.interceptor = zetajs.unoObject([css.frame.XDispatchProviderInterceptor, css.frame.XInterceptorInfo], {
       // Avoid a JS callback for every menu/toolbar command queried by Writer.
-      getInterceptedURLs() { return ['.uno:InsertAnnotation', '.uno:Undo', '.uno:Redo', '.uno:RejectTrackedChange', '.uno:RejectTrackedChangeToNext', '.uno:RejectAllTrackedChanges', '.uno:ExportDirectToPDF', '.uno:ExportToPDF'].concat(NATIVE_MENU_BLOCKED); },
+      getInterceptedURLs() { return ['.uno:InsertAnnotation', '.uno:Cut', '.uno:Paste', '.uno:Undo', '.uno:Redo', '.uno:RejectTrackedChange', '.uno:RejectTrackedChangeToNext', '.uno:RejectAllTrackedChanges', '.uno:ExportDirectToPDF', '.uno:ExportToPDF'].concat(NATIVE_MENU_BLOCKED); },
       queryDispatch: query,
       queryDispatches(requests) {
         return requests.map(function (r) { return query(r.FeatureURL, r.FrameName, r.SearchFlags); });
@@ -17241,9 +17254,10 @@ function reselect(held) {
 const PAINT_HELD_ACTIONS = new Set(['insert_at_cursor', 'insert_paragraph', 'delete_backward', 'delete_forward', 'delete_selection', 'replace_selection']);
 function inlineTitle(action, p) {
   if (/^delete_/.test(action)) return '删除';
+  if (action === 'native_cut') return '剪切';
   if (action === 'find_replace') return '全部替换';
   if (agentOnlyComments(action)) return '批注';
-  if (p && p.clipboard) return '粘贴';
+  if (action === 'native_paste' || (p && p.clipboard)) return '粘贴';
   if (/^(insert|add|stream)_|^tab_key$/.test(action)) return '输入';
   return /format|style|numbering|ui_command|page_setup/.test(action) ? '格式' : '替换';
 }

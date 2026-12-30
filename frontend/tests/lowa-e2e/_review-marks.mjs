@@ -19,11 +19,13 @@ const DEBUG = String.raw`
     return { success: true, view: String(vc.getString()) };
   },
   debug_mur_cells(p) { ctrl.select(xModel.getTextTables().getByIndex(0).getCellRangeByName(p.range)); return { success: true }; },
+  // what Writer's own context menu does: the frame's dispatch, interceptors included
+  debug_mur_native(p) { const h = { val: new css.util.URL({ Complete: p.url }) }; css.util.URLTransformer.create(context).parseStrict(h); const url = h.val, d = ctrl.getFrame().queryDispatch(url, '', 0); if (d) d.dispatch(url, []); return { success: !!d }; },
 `
 function patchServed(u, c) {
   // a selection made by the test is not an edit: keep it out of the undo stack
-  if (u === '/office_thread.js') return Buffer.from(c.toString('utf8').replace('const EXEC = {', 'const EXEC = {\n' + DEBUG).replace("new Set(['undo', 'redo', 'set_track_changes', 'cancel'", "$&, 'debug_mur_select', 'debug_mur_cells'"), 'utf8')
-  if (/^\/assets\/editor-.*\.js$/.test(u)) return Buffer.from(c.toString('utf8').replace(/(['"])get_hyperlink_at_cursor\1/, '$&,"debug_mur_select","debug_mur_cells"'), 'utf8')
+  if (u === '/office_thread.js') return Buffer.from(c.toString('utf8').replace('const EXEC = {', 'const EXEC = {\n' + DEBUG).replace("new Set(['undo', 'redo', 'set_track_changes', 'cancel'", "$&, 'debug_mur_select', 'debug_mur_cells', 'debug_mur_native'"), 'utf8')
+  if (/^\/assets\/editor-.*\.js$/.test(u)) return Buffer.from(c.toString('utf8').replace(/(['"])get_hyperlink_at_cursor\1/, '$&,"debug_mur_select","debug_mur_cells","debug_mur_native"'), 'utf8')
   return c
 }
 

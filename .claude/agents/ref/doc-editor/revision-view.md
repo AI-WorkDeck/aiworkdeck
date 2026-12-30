@@ -6,6 +6,7 @@
 
 - 与 Word 一致：**修订关闭**时，删除、剪切、打字或粘贴替换掉批注的全部文字，批注一起删，一步撤销两样都回来；**修订开启**时文字只是划掉，批注和范围都留着（AI 的写入一律留痕，所以批注也留着）。批注里还有字（含他人待定的隐藏删除）就不删。
 - 原因：批注的字段字符在文字之后、选区之外，引擎删完文字会留下一个没有范围的空批注。worker 在 `SINGLE_EDIT_ACTIONS` / `tab_key` 的派发处包 `takingEmptiedSelectionComments`，`writeRangeTracked` 包 `takingEmptiedComments`；新增会删选区文字的命令放进 `SINGLE_EDIT_ACTIONS` 即可。选中单元格时由引擎自己清格，批注一起走。
+- Writer 自己右键菜单里的「剪切 / 粘贴」不经 worker 命令，在派发拦截点（`installReviewCommentInterceptor`）走同一套：带走空批注，页边 / 气泡视图里行内录制。再拦新命令时，URL 要同时加进 `getInterceptedURLs`，漏了就静默不生效。
 - 回归：`npm run test:lowa-review-selection`（修订关闭）、`test:lowa-margin-undo-review-marks`（修订开启）。
 
 ## 批注范围底色（dev-board#2199，r14 起）

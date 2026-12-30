@@ -10,7 +10,7 @@ const begin = source.indexOf('// ---- Native comment requests')
 const end = source.indexOf('// ---- boot:', begin)
 class UnoAny { constructor(val) { this.val = val } }
 
-function environment({ width = 280, fails = false, canUndo = null } = {}) {
+function environment({ width = 280, fails = false, canUndo = null, beside = false } = {}) {
   const calls = [], events = [], status = [], registrations = [], releases = [], inline = []
   const delegate = {
     dispatch(url, args) { calls.push({ command: url.Complete, args }); inline.push('dispatch ' + url.Complete) },
@@ -33,6 +33,9 @@ function environment({ width = 280, fails = false, canUndo = null } = {}) {
     post: (cmd, payload) => events.push({ cmd, ...payload }), log() {}, errStr: e => e.message,
     xModel: { getUndoManager: () => (canUndo == null ? {} : { isUndoPossible: () => canUndo }) },
     undoStep: (_um, kind, run) => { inline.push('step ' + kind); run() },
+    inlineTitle: action => action, mustRecordInline: () => beside,
+    recordInline: (action, _p, run) => { inline.push('inline ' + action); run() },
+    takingEmptiedSelectionComments: (title, run) => { inline.push('comments ' + title); run() },
   })
   assert.ok(begin >= 0 && end > begin, 'worker contains the native comment interception seam')
   vm.runInContext(source.slice(begin, end), realm)
@@ -65,7 +68,7 @@ test('comments with supplied text and unrelated commands retain native dispatch 
   assert.deepEqual(e.calls, [{ command: '.uno:InsertAnnotation', args }, { command: '.uno:Bold', args: [] }])
   assert.deepEqual(e.status, [['add', listener, url], ['remove', listener, url]])
   assert.equal(e.events.length, 0)
-  assert.deepEqual(Array.from(e.registrations[0].getInterceptedURLs()), ['.uno:InsertAnnotation', '.uno:Undo', '.uno:Redo',
+  assert.deepEqual(Array.from(e.registrations[0].getInterceptedURLs()), ['.uno:InsertAnnotation', '.uno:Cut', '.uno:Paste', '.uno:Undo', '.uno:Redo',
     '.uno:RejectTrackedChange', '.uno:RejectTrackedChangeToNext', '.uno:RejectAllTrackedChanges', '.uno:ExportDirectToPDF', '.uno:ExportToPDF',
     '.uno:Quit', '.uno:OpenRemote', '.uno:WebHtml'])
 })
@@ -104,6 +107,16 @@ test("Writer's own undo/redo go through the worker's undo step; other commands d
   for (const command of ['.uno:Undo', '.uno:Redo']) e.query(command).dispatch({ Complete: command }, [])
   e.query('.uno:Bold').dispatch({ Complete: '.uno:Bold' }, [])
   assert.deepEqual(e.inline, ['step undo', 'dispatch .uno:Undo', 'step redo', 'dispatch .uno:Redo', 'dispatch .uno:Bold'])
+})
+
+// dev-board#2182, #2212
+test("Writer's own Cut and Paste take emptied comments along, and are recorded inline where deletions show beside the page", () => {
+  for (const beside of [false, true]) for (const [command, action] of [['.uno:Cut', 'native_cut'], ['.uno:Paste', 'native_paste']]) {
+    const e = environment({ beside }); e.install()
+    e.query(command).dispatch({ Complete: command }, ['arg'])
+    assert.deepEqual(e.inline, [...(beside ? ['inline ' + action] : []), 'comments ' + action, 'dispatch ' + command])
+    assert.deepEqual(e.calls, [{ command, args: ['arg'] }])
+  }
 })
 
 // dev-board#2793: earlier chat suggestions are void once the lawyer takes changes back from the engine's own menu or keys.

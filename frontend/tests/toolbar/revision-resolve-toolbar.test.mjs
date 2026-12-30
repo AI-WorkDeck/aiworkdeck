@@ -83,7 +83,7 @@ test('接受/拒绝当前能经过真实 executor 白名单到达 worker port', 
 
 test('当前修订命中：严格相交才算 hit，端点贴合的全部记入 touches，往后首个是 after；兼容反向原生端点与跨 story', () => {
   const source = WORKER.slice(WORKER.indexOf('function revisionIndexAtCursor()'), WORKER.indexOf('function selectionTouchesDeletion('))
-  const locate = new Function('ctrl', 'xModel', source + '; return revisionIndexAtCursor()')
+  const locate = new Function('ctrl', 'xModel', 'tableCellSelection = () => false', source + '; return revisionIndexAtCursor()')
   const text = { compareRegionStarts: (a, b) => Math.sign(b - a) }
   // [start, end, identifier, type, author]; a's native endpoints are reversed (r5); d is zero-width (Margin deletion).
   const ranges = [[4, 2, 'a', 'Delete', 'B'], [10, 12, 'b', 'Insert', 'A'], [12, 15, 'c', 'Delete', 'B'], [18, 18, 'd', 'Delete', 'me']]
@@ -91,21 +91,22 @@ test('当前修订命中：严格相交才算 hit，端点贴合的全部记入 
   const a = e(0), b = e(1), c = e(2), d = e(3)
   // dev-board#2253 review: a caret that only touches an endpoint is never a hit (P4 offset 0 next to P3's mark deletion);
   // review r2 S2: every touching change is listed, not only the first.
-  for (const [start, end, hit, touches, after] of [
+  // dev-board#2257: a selection lists every change it overlaps (hits); a caret has at most the one it is in.
+  for (const [start, end, hit, touches, after, hits = hit ? [hit] : []] of [
     [1, 1, null, [], a],
     [2, 2, null, [a], b],     // caret at the start of a
     [3, 3, a, [], null],      // strictly inside
     [4, 4, null, [a], b],     // caret at the end of a
     [5, 9, null, [], b],
-    [3, 11, a, [], null],     // selection overlapping a
+    [3, 11, a, [], c, [a, b]],  // selection overlapping a and b
     [11, 11, b, [], null],
     [12, 12, null, [b, c], d],// join point of b and c: both touch
     [18, 18, null, [d], null],// caret on a zero-width change
-    [13, 20, c, [], null],
+    [13, 20, c, [], null, [c, d]],
     [17, 19, d, [], null],    // selection around a zero-width change
     [19, 19, null, [], null],
   ]) {
-    const ctrl = { getViewCursor: () => ({ getText: () => text, getStart: () => start, getEnd: () => end }) }
+    const ctrl = { getViewCursor: () => ({ getText: () => text, getStart: () => start, getEnd: () => end, isCollapsed: () => start === end }) }
     const xModel = { getRedlines: () => ({ createEnumeration: () => {
       let next = 0
       return { hasMoreElements: () => next < ranges.length, nextElement: () => {
@@ -113,10 +114,10 @@ test('当前修订命中：严格相交才算 hit，端点贴合的全部记入 
         return { getPropertyValue: name => ({ RedlineStart: range[0], RedlineEnd: range[1], RedlineIdentifier: range[2], RedlineType: range[3], RedlineAuthor: range[4] })[name] }
       } }
     } }) }
-    assert.deepEqual(locate(ctrl, xModel), { hit, touches, after }, `selection [${start}, ${end}]`)
+    assert.deepEqual(locate(ctrl, xModel), { hit, hits, touches, after }, `selection [${start}, ${end}]`)
   }
   // 跨 story（正文光标 → 表格单元格内修订）：回退按表格锚点与正文光标顺序定位为 after
-  const crossCtrl = { getViewCursor: () => ({ getText: () => ({ compareRegionStarts() { throw new Error('cross-story') } }), getStart: () => 2, getEnd: () => 2 }) }
+  const crossCtrl = { getViewCursor: () => ({ getText: () => ({ compareRegionStarts() { throw new Error('cross-story') } }), getStart: () => 2, getEnd: () => 2, isCollapsed: () => true }) }
   const crossModel = {
     getText: () => text,
     getRedlines: () => ({ createEnumeration: () => {
@@ -134,7 +135,7 @@ test('当前修订命中：严格相交才算 hit，端点贴合的全部记入 
       }
     } }),
   }
-  assert.deepEqual(locate(crossCtrl, crossModel), { hit: null, touches: [], after: { index: 0, identifier: 't', type: 'Insert', author: 'A' } }, 'cross-story table revision after body cursor')
+  assert.deepEqual(locate(crossCtrl, crossModel), { hit: null, hits: [], touches: [], after: { index: 0, identifier: 't', type: 'Insert', author: 'A' } }, 'cross-story table revision after body cursor')
 })
 
 // dev-board#2253: the worker command's decision, with the native calls stubbed. `__atCursorConfirmed` is what

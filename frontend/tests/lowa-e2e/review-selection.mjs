@@ -22,13 +22,23 @@ const is = (got, want) => check('the file is as expected', same(want, got), diff
 for (const view of ['all', 'final', 'balloons', 'margin']) {
   for (const [how, edit, left] of [
     ['Backspace', () => keys(['Backspace']), ''], ['typing', () => keys(['x']), 'x'],
-    ['paste', () => ok('replace_selection', { text: '甲方', clipboard: true }), '甲方'], ['cut', () => ok('delete_selection'), '']]) {
+    ['paste', () => ok('replace_selection', { text: '甲方', clipboard: true }), '甲方'], ['cut', () => ok('delete_selection'), ''],
+    ["Cut in Writer's own menu", () => ok('debug_mur_native', { url: '.uno:Cut' }), ''],
+    ["Paste in Writer's own menu", () => ok('debug_mur_native', { url: '.uno:Paste' }), '段']]) {
     await scenario(`${view}, not recorded, ${how} over all the text of a comment`, async () => {
       await load(COMMENTS, view, false)
+      if (how.startsWith('Paste')) { await select(0, 1, 0, 2); await ok('debug_mur_native', { url: '.uno:Copy' }) }
       await select(1, 2, 1, 7)
       is(await roundTrip(edit), ['首段', `前文${left}后文`, second(0), '末段'])
     })
   }
+  for (const name of ['Cut', 'Paste']) await scenario(`${view}, recorded, ${name} in Writer's own menu over all the text of a comment`, async () => {
+    await load(COMMENTS, view)
+    await select(0, 1, 0, 2); await ok('debug_mur_native', { url: '.uno:Copy' })
+    await select(1, 2, 1, 7)
+    const after = await roundTrip(() => ok('debug_mur_native', { url: `.uno:${name}` }))
+    check('the comment keeps its range in the file', /\[0.*0\].*\*0/.test(after[1]), after[1])
+  })
   await scenario(`${view}, not recorded, Backspace over part of a comment's text`, async () => {
     await load(COMMENTS, view, false)
     await select(1, 2, 1, 5)
