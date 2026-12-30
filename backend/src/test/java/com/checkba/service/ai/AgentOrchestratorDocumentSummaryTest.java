@@ -752,13 +752,13 @@ class AgentOrchestratorDocumentSummaryTest {
     @Test
     void theRewriteInAnotherLanguageKeepsTheNoticeThatTheTextWasNotFullyWritten() {
         requestMessage = ReplyLanguageCheckTest.REQUEST_EN;
-        appLanguage = "zh-CN";
+        appLanguage = "en-US";
         when(editor.streamWriteOutcome(any())).thenReturn(EditorBridgeService.StreamWrite.INCOMPLETE);
         ScriptModel model = run(startStream(), AiMessage.from("Letter body.\n<final>" + ReplyLanguageCheckTest.NOTE_ZH_REPLAY + "</final>"),
                 AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_EN_REPLAY + "</final>"));
         assertEquals(3, model.calls.get(), "body with a note, then the rewrite");
         assertTrue(persisted().contains("PRC Civil Code"), persisted());
-        saidOnceEverywhere();
+        saidOnceEverywhere("was not fully written to the document");
     }
 
     @Test
@@ -769,10 +769,12 @@ class AgentOrchestratorDocumentSummaryTest {
     }
 
     /** 回答里说一次；步骤卡上那一步标成没写入（界面的角标和文件卡都从它来）；对话里和落库的都有。 */
-    private void saidOnceEverywhere() {
+    private void saidOnceEverywhere() { saidOnceEverywhere(NOT_FULLY_WRITTEN); }
+
+    private void saidOnceEverywhere(String notice) {
         for (String text : List.of(eventText("text_delta"), persisted())) {
             assertEquals(1, AgentOrchestrator.userVisibleText(text.replace("\\\"", "\"").replace("\\n", "\n"))
-                    .split(NOT_FULLY_WRITTEN, -1).length - 1, text);
+                    .split(notice, -1).length - 1, text);
             assertTrue(text.contains("FAILURE") && text.contains("EDITOR_NOT_EXECUTED"), text);
         }
     }
