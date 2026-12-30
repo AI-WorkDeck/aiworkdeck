@@ -342,8 +342,12 @@
     });
     lawyers = lawyers.sort((a, b) => seniority(lib, a) - seniority(lib, b));
     const qualifications = lib.qualifications.map((q) => q.id); // 资质荣誉通常全部列示
-    const services = rank(lib.services, (s) => [s.title, s.area, s.content].join(' '), 1);
-    return { credentials, lawyers, qualifications, services: services.length ? services : lib.services.slice(0, 1).map((s) => s.id) };
+    // 服务方案只用一份：先看名称、领域与项目名称对不对得上，对不上再看条款（条款里的常见字会带偏）
+    const ranked = rank(lib.services, (s) => [s.title, s.area, s.content].join(' '), lib.services.length);
+    const title = bigrams(str(extraText));
+    const fit = (id) => { const s = lib.services.find((x) => x.id === id); return overlap(title, s.title + ' ' + s.area); };
+    const services = (ranked.length ? ranked : lib.services.map((s) => s.id)).sort((x, y) => fit(y) - fit(x)).slice(0, 1);
+    return { credentials, lawyers, qualifications, services };
   }
 
   const RANKS = ['高级合伙人', '管理合伙人', '合伙人', '顾问', '资深律师', '律师', '律师助理', 'senior partner', 'partner', 'counsel', 'senior associate', 'associate', 'paralegal'];

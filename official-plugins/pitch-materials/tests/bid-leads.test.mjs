@@ -786,3 +786,15 @@ test('有没有公告正文看内容不看长短：只有网址、标题、指�
     assert.equal(leadsCore.hasNoticeBody(s, '法律顾问选聘公告'), true, s)
   }
 })
+
+test('服务方案先看项目名称：法律顾问项目不因条款里的常见字选成建设工程方案', () => {
+  const services = [
+    { id: 's1', title: '常年法律顾问服务方案', area: '常年顾问', content: '日常咨询、合同审查。' },
+    { id: 's2', title: '建设工程全过程法律服务', area: '建设工程', content: '协助完成招标投标合规审查、合同体系设计；竣工验收、结算审计、工程款支付。' }
+  ]
+  const items = [{ id: 'r1', kind: 'qualification', text: '招标投标合规审查，合同签订后按验收、结算、支付流程付款；完成项目工程款支付审计', status: 'met', evidence: ['s2'] }]
+  const pick = (title, list = items) => core.recommend({ services }, { items: list }, title).services
+  assert.deepEqual(pick('某县党政机关法律顾问选聘项目'), ['s1'])
+  assert.deepEqual(pick('某大桥建设工程专项法律服务'), ['s2'])
+  assert.deepEqual(pick('某单位选聘公告'), ['s2']) // 名称看不出来，才看条款
+})
