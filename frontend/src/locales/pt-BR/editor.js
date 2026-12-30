@@ -43,6 +43,13 @@ export default {
     reasonUnsure: "O editor não respondeu a tempo. Verifique o documento antes de tentar de novo.",
     reasonAi: "Veja o motivo no chat.",
     earlierSaved: "Alterações anteriores salvas",
+    switchDroppedTitle: "A entrada durante a troca de arquivo não foi gravada",
+    switchDroppedSwitched: "O texto digitado antes de sair de \"{name}\" não pôde ser gravado (descartado, não gravado em nenhum outro arquivo): {text}",
+    switchDroppedSwitchedNoText: "As teclas pressionadas antes de sair de \"{name}\" não puderam ser aplicadas (descartadas, não gravadas em nenhum outro arquivo). Verifique.",
+    switchDroppedFailed: "O texto digitado durante a troca de arquivo não pôde ser gravado neste documento: {text}",
+    switchDroppedFailedNoText: "As teclas pressionadas durante a troca de arquivo não puderam ser aplicadas neste documento. Tente novamente.",
+    switchDroppedStale: "Uma tecla pressionada antes da troca de arquivo foi bloqueada e não gravada neste documento. Verifique o arquivo anterior ou digite novamente.",
+    switchDroppedComposition: "A composição IME não confirmada antes de sair de \"{name}\" não foi gravada em nenhum arquivo: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "A seleção abrange várias células da tabela enquanto as exclusões de outras pessoas estão ocultas. Edite uma célula por vez ou mude para a visualização “Marcação embutida”." },
   sheetErrors: {

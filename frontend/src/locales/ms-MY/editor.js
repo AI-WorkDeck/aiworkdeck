@@ -43,6 +43,13 @@ export default {
     reasonUnsure: "Editor tidak memberi respons dalam masa yang ditetapkan. Semak dokumen sebelum mencuba lagi.",
     reasonAi: "Lihat sebabnya dalam sembang.",
     earlierSaved: "Perubahan terdahulu disimpan",
+    switchDroppedTitle: "Input semasa menukar fail tidak ditulis",
+    switchDroppedSwitched: "Teks yang ditaip sebelum meninggalkan \"{name}\" tidak dapat ditulis (dibatalkan, tidak ditulis ke fail lain): {text}",
+    switchDroppedSwitchedNoText: "Kekunci yang ditekan sebelum meninggalkan \"{name}\" tidak dapat digunakan (dibatalkan, tidak ditulis ke fail lain). Sila semak.",
+    switchDroppedFailed: "Teks yang ditaip semasa menukar fail tidak dapat ditulis ke dokumen ini: {text}",
+    switchDroppedFailedNoText: "Kekunci yang ditekan semasa menukar fail tidak dapat digunakan pada dokumen ini. Sila cuba lagi.",
+    switchDroppedStale: "Kekunci yang ditekan sebelum menukar fail telah disekat dan tidak ditulis ke dokumen ini. Semak fail sebelumnya atau taip semula.",
+    switchDroppedComposition: "Komposisi IME yang belum disahkan sebelum meninggalkan \"{name}\" tidak ditulis ke mana-mana fail: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "Pilihan merangkumi beberapa sel jadual sementara pemadaman orang lain disembunyikan. Edit satu sel pada satu masa, atau tukar ke paparan “Penanda sebaris”." },
   sheetErrors: {

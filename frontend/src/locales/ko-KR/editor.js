@@ -43,6 +43,13 @@ export default {
     reasonUnsure: "편집기가 제시간에 응답하지 않았습니다. 문서에 반영되었는지 확인한 뒤 다시 시도하세요.",
     reasonAi: "이유는 대화에서 확인하세요.",
     earlierSaved: "이전 내용은 저장됨",
+    switchDroppedTitle: "파일 전환 중 입력이 반영되지 않았습니다",
+    switchDroppedSwitched: "\"{name}\"을(를) 떠나기 전 입력한 텍스트가 반영되지 않았습니다(폐기됨, 다른 파일에 기록되지 않음): {text}",
+    switchDroppedSwitchedNoText: "\"{name}\"을(를) 떠나기 전 누른 키가 반영되지 않았습니다(폐기됨, 다른 파일에 기록되지 않음). 확인해 주세요.",
+    switchDroppedFailed: "파일 전환 중 입력한 텍스트가 현재 문서에 기록되지 않았습니다: {text}",
+    switchDroppedFailedNoText: "파일 전환 중 누른 키가 현재 문서에 기록되지 않았습니다. 다시 시도해 주세요.",
+    switchDroppedStale: "파일 전환 전에 눌린 키를 차단하여 현재 문서에 기록하지 않았습니다. 이전 파일을 확인하거나 다시 입력해 주세요.",
+    switchDroppedComposition: "\"{name}\"을(를) 떠나기 전 조합 중이던 IME 입력은 어떤 파일에도 기록되지 않았습니다: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "선택 영역이 여러 표 셀에 걸쳐 있고 다른 사람의 삭제 내용이 숨겨져 있습니다. 셀을 하나씩 편집하거나 “인라인 표시” 보기로 전환하세요." },
   sheetErrors: {

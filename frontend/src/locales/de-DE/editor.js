@@ -43,6 +43,13 @@ export default {
     reasonUnsure: "Der Editor hat nicht rechtzeitig geantwortet. Prüfen Sie das Dokument, bevor Sie es erneut versuchen.",
     reasonAi: "Den Grund finden Sie im Chat.",
     earlierSaved: "Frühere Änderungen gespeichert",
+    switchDroppedTitle: "Eingabe beim Dateiwechsel nicht übernommen",
+    switchDroppedSwitched: "Vor dem Verlassen von \"{name}\" eingegebener Text konnte nicht übernommen werden (verworfen, nicht in eine andere Datei geschrieben): {text}",
+    switchDroppedSwitchedNoText: "Vor dem Verlassen von \"{name}\" gedrückte Tasten konnten nicht übernommen werden (verworfen, nicht in eine andere Datei geschrieben). Bitte prüfen.",
+    switchDroppedFailed: "Während des Dateiwechsels eingegebener Text konnte nicht in dieses Dokument geschrieben werden: {text}",
+    switchDroppedFailedNoText: "Während des Dateiwechsels gedrückte Tasten konnten nicht in dieses Dokument geschrieben werden. Bitte erneut versuchen.",
+    switchDroppedStale: "Eine vor dem Dateiwechsel gedrückte Taste wurde blockiert und nicht in dieses Dokument geschrieben. Prüfen Sie die vorherige Datei oder tippen Sie erneut.",
+    switchDroppedComposition: "Nicht bestätigte IME-Eingabe vor dem Verlassen von \"{name}\" wurde in keine Datei geschrieben: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "Die Auswahl umfasst mehrere Tabellenzellen, während Löschungen anderer Personen ausgeblendet sind. Bearbeiten Sie die Zellen einzeln oder wechseln Sie zur Ansicht „Markierungen inline“." },
   sheetErrors: {
