@@ -32,6 +32,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 /**
  * 一次工作的生命周期（spec 5.2）。
@@ -224,6 +225,31 @@ public class WorkSessionService {
         this.pendingMergeStore = store;
     }
 
+    /** 写盘到登记、裁决这段时间，带进来的「不给 AI 看」的文件 AI 读不到（dev-board#3044）。字段注入理由同上。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private IncomingFiles incomingFiles;
+
+    public void setIncomingFilesForTest(IncomingFiles incomingFiles) {
+        this.incomingFiles = incomingFiles;
+    }
+
+    /** 把 refs 那几版写进工作区、登记好，见 {@link IncomingFiles#receive}。 */
+    private <T> T receive(long projectId, String from, List<String> refs, Supplier<T> body) {
+        return incomingFiles == null ? body.get() : incomingFiles.receive(projectId, from, refs, body);
+    }
+
+    /** 同上，写回来的是本机自己的历史，见 {@link IncomingFiles#receiveOwn}。 */
+    private <T> T receiveOwn(long projectId, List<String> refs, Supplier<T> body) {
+        return incomingFiles == null ? body.get() : incomingFiles.receiveOwn(projectId, refs, List.of(), body);
+    }
+
+    private void switchTo(long projectId, String branch) {
+        receiveOwn(projectId, List.of(branch), () -> {
+            repoService.checkoutBranch(projectId, branch);
+            return null;
+        });
+    }
+
     /**
      * 这次裁决里被标成「已经逐处合好」的那些文件（按路径排序）。收尾时写进
      * {@code X-AWD-Merges} 尾注，提交成功后由调用方 {@link #clearPendingMerges} 清掉。
@@ -352,7 +378,9 @@ public class WorkSessionService {
             Path awd = repoService.workTree(projectId).resolve(".awd");
             if (!Files.isDirectory(awd)) return;
             try (java.util.stream.Stream<Path> walk = Files.walk(awd)) {
-                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                // 正在解压的暂存目录不是清单，由解压自己清（ExtractionStaging）
+                walk.filter(p -> p.equals(awd) || !awd.relativize(p).getName(0).toString().matches("extract-.*\\.tmp"))
+                        .sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
                     try {
                         Files.deleteIfExists(p);
                     } catch (Exception e) {
@@ -529,7 +557,7 @@ public class WorkSessionService {
             requireNotMerging(projectId);
             WorkSession s = activeSession(projectId)
                     .orElseThrow(() -> VersionException.userFacing(LangText.of("当前没有未结束的工作", "No unfinished work session")));
-            repoService.checkoutBranch(projectId, s.getBranchName());
+            switchTo(projectId, s.getBranchName());
         } finally {
             lock.unlock();
         }
@@ -1227,11 +1255,15 @@ public class WorkSessionService {
             } else {
                 changes = repoService.diffNameStatus(projectId, newSha, oldSha);
             }
-            restoreWorkTreeFrom(projectId, newSha, changes);
-            // Receive moved master but not the index; without this, large objects read as server edits
-            // and dockDirtyMainlineForReceive commits a spurious 「自动存档」 before the next push.
-            repoService.resetIndexTo(projectId, newSha);
-            syncManifestFromRef(projectId, "HEAD");
+            String from = org.eclipse.jgit.lib.ObjectId.zeroId().name().equals(oldSha) ? null : oldSha;
+            receive(projectId, from, List.of(newSha), () -> {
+                restoreWorkTreeFrom(projectId, newSha, changes);
+                // Receive moved master but not the index; without this, large objects read as server edits
+                // and dockDirtyMainlineForReceive commits a spurious 「自动存档」 before the next push.
+                repoService.resetIndexTo(projectId, newSha);
+                syncManifestFromRef(projectId, "HEAD");
+                return null;
+            });
             pendingIngestBase.remove(projectId);
             log.info("push 落库完成: project={}, {} 个文件", projectId, changes.size());
         } catch (Exception e) {
@@ -1463,90 +1495,95 @@ public class WorkSessionService {
 
             cancelPending(projectId);
             commitNow(projectId, userId, userName, null);
+            return receive(projectId, "HEAD", List.of(repoService.mainBranch(), s.getBranchName()),
+                    () -> mergeSession(projectId, s, userId, userName, title));
+        } finally {
+            lock.unlock();
+        }
+    }
 
-            // 空工作段：整段工作分支 tip 跟 master tip 完全相同（一次提交都没有）。
-            // 走下去合并会是 ALREADY_UP_TO_DATE，静默"成功"却不会在时间线上留下
-            // 任何节点——律师起的名字凭空消失。这里必须在 checkout master 之前判断，
-            // 因为判断依据是"工作分支自己的 tip"，checkout 之后当前分支就变了。
-            String branchTip = repoService.resolveRef(projectId, s.getBranchName());
-            String mainTip = repoService.resolveRef(projectId, repoService.mainBranch());
-            if (branchTip != null && branchTip.equals(mainTip)) {
-                repoService.checkoutBranch(projectId, repoService.mainBranch());
-                repoService.deleteBranch(projectId, s.getBranchName(), true);
-                s.setStatus(WorkSession.Status.DISCARDED);
-                s.setEndedAt(LocalDateTime.now());
-                sessionRepository.save(s);
-                log.info("空工作段结束，未产生版本: project={}, branch={}", projectId, s.getBranchName());
-                retryPendingIngest(projectId);
-                return new SessionEndResult(null, LangText.of("本次工作没有任何改动，未生成版本", "This work session had no changes, so no version was created"), null);
-            }
-
-            String finalTitle = (title == null || title.isBlank())
-                    ? sessionTitle(projectId, s) : title.trim();
-
+    /** {@link #endSession} 存档之后的部分：切回主线、合并、收尾。调用方已持锁。 */
+    private SessionEndResult mergeSession(long projectId, WorkSession s, Long userId, String userName, String title) {
+        // 空工作段：整段工作分支 tip 跟 master tip 完全相同（一次提交都没有）。
+        // 走下去合并会是 ALREADY_UP_TO_DATE，静默"成功"却不会在时间线上留下
+        // 任何节点——律师起的名字凭空消失。这里必须在 checkout master 之前判断，
+        // 因为判断依据是"工作分支自己的 tip"，checkout 之后当前分支就变了。
+        String branchTip = repoService.resolveRef(projectId, s.getBranchName());
+        String mainTip = repoService.resolveRef(projectId, repoService.mainBranch());
+        if (branchTip != null && branchTip.equals(mainTip)) {
             repoService.checkoutBranch(projectId, repoService.mainBranch());
-            String mainTipNow = repoService.resolveRef(projectId, repoService.mainBranch());
-            boolean mainAdvanced = !repoService.isAncestor(
-                    projectId, repoService.mainBranch(), s.getBranchName());
-
-            if (!mainAdvanced) {
-                // v1 原路径一字不改：单人场景主线没动过，merge() 的 NO_FF 语义与
-                // 既有护栏（ProjectRepoBranchTest）全部照旧。
-                MergeOutcome outcome;
-                try {
-                    outcome = repoService.merge(
-                            projectId, s.getBranchName(), finalTitle, userName, email(projectId, userId, userName));
-                } catch (RuntimeException e) {
-                    restoreSessionCheckout(projectId, s, e);
-                    throw e;
-                }
-                if (!outcome.success()) {
-                    // 合并没成，把用户放回他的工作段，改动一个都不能丢
-                    repoService.checkoutBranch(projectId, s.getBranchName());
-                    throw VersionException.userFacing(LangText.of("本次工作还没能收尾，你的改动都还在", "This work session couldn't be wrapped up yet — your changes are still there"));
-                }
-                s.setStatus(WorkSession.Status.MERGED);
-                s.setEndedAt(LocalDateTime.now());
-                s.setTitle(finalTitle);
-                sessionRepository.save(s);
-                deleteMergedBranchQuietly(projectId, s.getBranchName());
-                log.info("结束一段工作: project={}, branch={}, title={}",
-                        projectId, s.getBranchName(), LogSafe.chars(finalTitle));
-                retryPendingIngest(projectId);
-                publishMainlineMerged(projectId);
-                return new SessionEndResult(outcome.mergeSha(), null, null);
-            }
-
-            // v2 路径：主线被同事推进（push），合并从快进降级为真合并。
-            // 干净也不自动提交——清单要按数据库重算后与内容进同一个双亲提交（地雷 #21）。
-            s.setTitle(finalTitle);
+            repoService.deleteBranch(projectId, s.getBranchName(), true);
+            s.setStatus(WorkSession.Status.DISCARDED);
+            s.setEndedAt(LocalDateTime.now());
             sessionRepository.save(s);
+            log.info("空工作段结束，未产生版本: project={}, branch={}", projectId, s.getBranchName());
+            retryPendingIngest(projectId);
+            return new SessionEndResult(null, LangText.of("本次工作没有任何改动，未生成版本", "This work session had no changes, so no version was created"), null);
+        }
+
+        String finalTitle = (title == null || title.isBlank())
+                ? sessionTitle(projectId, s) : title.trim();
+
+        repoService.checkoutBranch(projectId, repoService.mainBranch());
+        String mainTipNow = repoService.resolveRef(projectId, repoService.mainBranch());
+        boolean mainAdvanced = !repoService.isAncestor(
+                projectId, repoService.mainBranch(), s.getBranchName());
+
+        if (!mainAdvanced) {
+            // v1 原路径一字不改：单人场景主线没动过，merge() 的 NO_FF 语义与
+            // 既有护栏（ProjectRepoBranchTest）全部照旧。
             MergeOutcome outcome;
             try {
-                outcome = repoService.mergeNoCommit(
+                outcome = repoService.merge(
                         projectId, s.getBranchName(), finalTitle, userName, email(projectId, userId, userName));
             } catch (RuntimeException e) {
                 restoreSessionCheckout(projectId, s, e);
                 throw e;
             }
-            if (outcome.mergeSha() != null) {
-                // ALREADY_UP_TO_DATE：理论不可达（空段已在上面筛掉），防御性收尾
-                return closeMergedSession(projectId, s, outcome.mergeSha());
-            }
             if (!outcome.success()) {
-                // 冲突：仓库停在 MERGING，工作段保持 ACTIVE，HEAD 在主线。
-                // 凡是「改了状态还要报信」的路径都用返回值，不用异常（v1 契约）。
-                log.info("结束工作撞上云端新版本: project={}, session={}", projectId, s.getId());
-                return new SessionEndResult(null, null, new SessionEndConflict(
-                        s.getId(), finalTitle,
-                        userVisibleConflicts(repoService.conflictingPaths(projectId)),
-                        mainTipNow, branchTip));
+                // 合并没成，把用户放回他的工作段，改动一个都不能丢
+                repoService.checkoutBranch(projectId, s.getBranchName());
+                throw VersionException.userFacing(LangText.of("本次工作还没能收尾，你的改动都还在", "This work session couldn't be wrapped up yet — your changes are still there"));
             }
-            // 干净的真合并：没有任何裁决，不带 X-AWD-Resolutions 尾注。
-            return completeSessionMerge(projectId, s, mainTipNow, userId, userName, Map.of());
-        } finally {
-            lock.unlock();
+            s.setStatus(WorkSession.Status.MERGED);
+            s.setEndedAt(LocalDateTime.now());
+            s.setTitle(finalTitle);
+            sessionRepository.save(s);
+            deleteMergedBranchQuietly(projectId, s.getBranchName());
+            log.info("结束一段工作: project={}, branch={}, title={}",
+                    projectId, s.getBranchName(), LogSafe.chars(finalTitle));
+            retryPendingIngest(projectId);
+            publishMainlineMerged(projectId);
+            return new SessionEndResult(outcome.mergeSha(), null, null);
         }
+
+        // v2 路径：主线被同事推进（push），合并从快进降级为真合并。
+        // 干净也不自动提交——清单要按数据库重算后与内容进同一个双亲提交（地雷 #21）。
+        s.setTitle(finalTitle);
+        sessionRepository.save(s);
+        MergeOutcome outcome;
+        try {
+            outcome = repoService.mergeNoCommit(
+                    projectId, s.getBranchName(), finalTitle, userName, email(projectId, userId, userName));
+        } catch (RuntimeException e) {
+            restoreSessionCheckout(projectId, s, e);
+            throw e;
+        }
+        if (outcome.mergeSha() != null) {
+            // ALREADY_UP_TO_DATE：理论不可达（空段已在上面筛掉），防御性收尾
+            return closeMergedSession(projectId, s, outcome.mergeSha());
+        }
+        if (!outcome.success()) {
+            // 冲突：仓库停在 MERGING，工作段保持 ACTIVE，HEAD 在主线。
+            // 凡是「改了状态还要报信」的路径都用返回值，不用异常（v1 契约）。
+            log.info("结束工作撞上云端新版本: project={}, session={}", projectId, s.getId());
+            return new SessionEndResult(null, null, new SessionEndConflict(
+                    s.getId(), finalTitle,
+                    userVisibleConflicts(repoService.conflictingPaths(projectId)),
+                    mainTipNow, branchTip));
+        }
+        // 干净的真合并：没有任何裁决，不带 X-AWD-Resolutions 尾注。
+        return completeSessionMerge(projectId, s, mainTipNow, userId, userName, Map.of());
     }
 
     /**
@@ -1680,12 +1717,14 @@ public class WorkSessionService {
                 }
             }
             requireMergedHasPendingRecord(projectId, choices, conflicts);
-            for (String path : conflicts) {
-                applyResolution(projectId, path, choices.get(path),
-                        mainTip, sessionTip, s.getTitle());
-            }
-            return completeSessionMerge(projectId, s, mainTip, userId, userName,
-                    resolutionNames(choices, conflicts));
+            return receive(projectId, "HEAD", List.of(mainTip, sessionTip), () -> {
+                for (String path : conflicts) {
+                    applyResolution(projectId, path, choices.get(path),
+                            mainTip, sessionTip, s.getTitle());
+                }
+                return completeSessionMerge(projectId, s, mainTip, userId, userName,
+                        resolutionNames(choices, conflicts));
+            });
         } finally {
             lock.unlock();
         }
@@ -1698,11 +1737,14 @@ public class WorkSessionService {
         try {
             WorkSession s = activeSession(projectId)
                     .orElseThrow(() -> VersionException.userFacing(LangText.of("当前没有进行中的工作", "No work session in progress")));
-            repoService.abortMerge(projectId);
-            clearPendingMerges(projectId);   // 理由同 abortAdopt：记录与合并窗口同寿
-            if (!s.getBranchName().equals(repoService.currentBranch(projectId))) {
-                repoService.checkoutBranch(projectId, s.getBranchName());
-            }
+            receiveOwn(projectId, List.of(s.getBranchName()), () -> {
+                repoService.abortMerge(projectId);
+                clearPendingMerges(projectId);   // 理由同 abortAdopt：记录与合并窗口同寿
+                if (!s.getBranchName().equals(repoService.currentBranch(projectId))) {
+                    repoService.checkoutBranch(projectId, s.getBranchName());
+                }
+                return null;
+            });
             armIdleTimer(projectId, s.getId());
             log.info("中止一次工作收尾: project={}, session={}", projectId, s.getId());
             return LangText.of("本次工作还没能收尾，你的改动都还在", "This work session couldn't be wrapped up yet — your changes are still there");
@@ -1765,7 +1807,7 @@ public class WorkSessionService {
             // 一个署名「废弃的工作」的提交就永久污染了主线（历史永不重写，删不掉）。
             // 所以这里先确认当前分支就是这段工作自己的分支，不是的话切回去再继续。
             if (!s.getBranchName().equals(repoService.currentBranch(projectId))) {
-                repoService.checkoutBranch(projectId, s.getBranchName());
+                switchTo(projectId, s.getBranchName());
             }
 
             // 先把一切（含未提交、含 untracked 新文件）收进这条即将被删除的分支——
@@ -1782,9 +1824,12 @@ public class WorkSessionService {
             List<FileChange> changes = repoService.diffNameStatus(
                     projectId, "HEAD", repoService.mainBranch());
 
-            repoService.checkoutBranch(projectId, repoService.mainBranch());
-            repoService.deleteBranch(projectId, s.getBranchName(), true);
-            syncManifestFromRef(projectId, "HEAD");
+            receiveOwn(projectId, List.of(repoService.mainBranch()), () -> {
+                repoService.checkoutBranch(projectId, repoService.mainBranch());
+                repoService.deleteBranch(projectId, s.getBranchName(), true);
+                syncManifestFromRef(projectId, "HEAD");
+                return null;
+            });
             List<Long> affected = resolveAffectedFileIds(projectId, changes);
 
             s.setStatus(WorkSession.Status.DISCARDED);
@@ -1833,14 +1878,19 @@ public class WorkSessionService {
             List<FileChange> changes = repoService.diffNameStatus(projectId, ref, "HEAD");
             ProjectTreeManifestService.HistoricalMarks historical = manifestService.aiBlockedSince(projectId, ref, "HEAD");
 
-            restoreWorkTreeFrom(projectId, ref, changes);
-            TreeManifest earlier = manifestService.readAtRef(projectId, ref);
-            int aiBlockedCount = earlier != null
-                    ? manifestService.restoreToDatabase(projectId, earlier, historical).aiBlockedCount() : 0;
-            manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
-
-            String sha = repoService.commitAll(projectId,
-                    LangText.of("退回到早先的版本", "Reverted to an earlier version"), "session", null, userName, email(projectId, userId, userName));
+            int[] aiBlocked = {0};
+            Supplier<String> restore = () -> {
+                restoreWorkTreeFrom(projectId, ref, changes);
+                TreeManifest earlier = manifestService.readAtRef(projectId, ref);
+                if (earlier != null) aiBlocked[0] = manifestService.restoreToDatabase(projectId, earlier, historical).aiBlockedCount();
+                manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
+                return repoService.commitAll(projectId,
+                        LangText.of("退回到早先的版本", "Reverted to an earlier version"), "session", null, userName, email(projectId, userId, userName));
+            };
+            String root = "projects/" + projectId + "/";
+            String sha = incomingFiles == null ? restore.get() : incomingFiles.receiveOwn(projectId, List.of(ref),
+                    historical.paths().stream().filter(p -> p.startsWith(root)).map(p -> p.substring(root.length())).toList(), restore);
+            int aiBlockedCount = aiBlocked[0];
             log.info("退回: project={}, ref={}, newSha={}", projectId, ref, sha);
 
             List<Long> affectedFileIds = sha == null
@@ -1906,8 +1956,11 @@ public class WorkSessionService {
 
             String branch = "draft/" + System.currentTimeMillis();
             repoService.createBranch(projectId, branch, effectiveRef);
-            repoService.checkoutBranch(projectId, branch);
-            syncManifestFromRef(projectId, "HEAD");
+            receiveOwn(projectId, List.of(branch), () -> {
+                repoService.checkoutBranch(projectId, branch);
+                syncManifestFromRef(projectId, "HEAD");
+                return null;
+            });
             List<Long> affected = resolveAffectedFileIds(projectId, changes);
 
             WorkSession s = new WorkSession();
@@ -2044,57 +2097,63 @@ public class WorkSessionService {
             // 合并还没提交，HEAD 就是合并前的主线 tip；稿 tip 要在停靠之后才准。
             String mainTipBefore = repoService.resolveRef(projectId, "HEAD");
             String draftTip = repoService.resolveRef(projectId, draft.getBranchName());
-
-            // 干净路径也不让 JGit 自己提交（mergeNoCommit）：两条路都要以数据库为源
-            // 写清单、清单必须进同一个采纳提交，见 completeAdopt。
-            MergeOutcome outcome = repoService.mergeNoCommit(projectId,
-                    draft.getBranchName(), adoptMessage(draft), userName, email(projectId, userId, userName));
-
-            if (outcome.success()) {
-                if (outcome.mergeSha() != null) {
-                    // mergeNoCommit 的契约（见其 Javadoc）：干净合并永远不自己提交，
-                    // mergeSha 非空只可能来自 ALREADY_UP_TO_DATE 这一条路——稿 tip
-                    // 已经是主线的祖先，JGit 压根没进入合并流程，没有 MERGE_HEAD，
-                    // 无从「稍后提交」。典型场景：从旧版本另起一稿，一笔都没改就
-                    // 点了采纳。不能落到 completeAdopt：那边的 unionApply 会把稿
-                    // tip（旧版本）的清单当成「新内容」按 draft-wins 覆盖进当前
-                    // 数据库，把文件树静默改回旧版模样——磁盘、Git 历史都不动，
-                    // 纯数据库层面的静默损坏，且没有任何提交可供事后追查。
-                    return finishEmptyAdopt(projectId, draft);
-                }
-                // MERGED_NOT_COMMITTED：合并有实质内容，交给 completeAdopt 补齐
-                // 清单并落成采纳提交。
-                return completeAdopt(projectId, draft, draftTip, mainTipBefore,
-                        null, back.affectedFileIds(), userId, userName, Map.of());
-            }
-
-            List<String> conflicts = userVisibleConflicts(outcome.conflictingPaths());
-            if (!repoService.repositoryMerging(projectId)) {
-                // 合并没成、也没留下待裁决现场（FAILED / CHECKOUT_CONFLICT / ABORTED）。
-                // 这不是「有冲突等着律师三选一」——既没有 MERGE_HEAD 也没有冲突索引，
-                // 后面的自裁/裁决路径一步都走不通，必须显式失败，不能误当自裁路径。
-                log.warn("采纳没能开始: project={}, branch={}, conflicts={}",
-                        projectId, draft.getBranchName(), outcome.conflictingPaths().size());
-                throw VersionException.userFacing(LangText.of("这次采纳没能开始，请稍后重试", "This adoption couldn't get started — please try again later"));
-            }
-            if (conflicts.isEmpty()) {
-                // 只有内部的文件树清单冲突。律师不认识这个文件、也无从选择，
-                // 而清单并集本来就要按并集规则重写它——自己裁决掉，别去打扰他。
-                return completeAdopt(projectId, draft, draftTip, mainTipBefore,
-                        null, back.affectedFileIds(), userId, userName, Map.of());
-            }
-            log.info("采纳一稿遇到冲突，停在待裁决: project={}, branch={}, files={}",
-                    projectId, draft.getBranchName(), conflicts.size());
-            // 冲突合并同样会把**非冲突**的稿侧改动检出到工作区，这些文件的磁盘字节已经变了。
-            // 只带「回到主线侧」那一步的差异是不够的——律师本来就站在主线上按采纳时那一步
-            // 是空的，打开中的编辑器端着旧字节，一次 autosave 就把稿的改动写回去，随后
-            // commitMergeResolution 的 git add . 把它收进采纳提交，稿的改动无声丢失。
-            return new AdoptOutcome(false, null, conflicts,
-                    mergeAffected(projectId, back.affectedFileIds(), mainTipBefore, draftTip),
-                    null);
+            return receive(projectId, "HEAD", List.of(draftTip),
+                    () -> mergeDraft(projectId, draft, draftTip, mainTipBefore, back, userId, userName));
         } finally {
             lock.unlock();
         }
+    }
+
+    /** {@link #adoptDraft} 回到主线之后的部分：合并、收尾或停在待裁决。调用方已持锁。 */
+    private AdoptOutcome mergeDraft(long projectId, WorkSession draft, String draftTip, String mainTipBefore,
+                                    LineSwitchResult back, Long userId, String userName) {
+        // 干净路径也不让 JGit 自己提交（mergeNoCommit）：两条路都要以数据库为源
+        // 写清单、清单必须进同一个采纳提交，见 completeAdopt。
+        MergeOutcome outcome = repoService.mergeNoCommit(projectId,
+                draft.getBranchName(), adoptMessage(draft), userName, email(projectId, userId, userName));
+
+        if (outcome.success()) {
+            if (outcome.mergeSha() != null) {
+                // mergeNoCommit 的契约（见其 Javadoc）：干净合并永远不自己提交，
+                // mergeSha 非空只可能来自 ALREADY_UP_TO_DATE 这一条路——稿 tip
+                // 已经是主线的祖先，JGit 压根没进入合并流程，没有 MERGE_HEAD，
+                // 无从「稍后提交」。典型场景：从旧版本另起一稿，一笔都没改就
+                // 点了采纳。不能落到 completeAdopt：那边的 unionApply 会把稿
+                // tip（旧版本）的清单当成「新内容」按 draft-wins 覆盖进当前
+                // 数据库，把文件树静默改回旧版模样——磁盘、Git 历史都不动，
+                // 纯数据库层面的静默损坏，且没有任何提交可供事后追查。
+                return finishEmptyAdopt(projectId, draft);
+            }
+            // MERGED_NOT_COMMITTED：合并有实质内容，交给 completeAdopt 补齐
+            // 清单并落成采纳提交。
+            return completeAdopt(projectId, draft, draftTip, mainTipBefore,
+                    null, back.affectedFileIds(), userId, userName, Map.of());
+        }
+
+        List<String> conflicts = userVisibleConflicts(outcome.conflictingPaths());
+        if (!repoService.repositoryMerging(projectId)) {
+            // 合并没成、也没留下待裁决现场（FAILED / CHECKOUT_CONFLICT / ABORTED）。
+            // 这不是「有冲突等着律师三选一」——既没有 MERGE_HEAD 也没有冲突索引，
+            // 后面的自裁/裁决路径一步都走不通，必须显式失败，不能误当自裁路径。
+            log.warn("采纳没能开始: project={}, branch={}, conflicts={}",
+                    projectId, draft.getBranchName(), outcome.conflictingPaths().size());
+            throw VersionException.userFacing(LangText.of("这次采纳没能开始，请稍后重试", "This adoption couldn't get started — please try again later"));
+        }
+        if (conflicts.isEmpty()) {
+            // 只有内部的文件树清单冲突。律师不认识这个文件、也无从选择，
+            // 而清单并集本来就要按并集规则重写它——自己裁决掉，别去打扰他。
+            return completeAdopt(projectId, draft, draftTip, mainTipBefore,
+                    null, back.affectedFileIds(), userId, userName, Map.of());
+        }
+        log.info("采纳一稿遇到冲突，停在待裁决: project={}, branch={}, files={}",
+                projectId, draft.getBranchName(), conflicts.size());
+        // 冲突合并同样会把**非冲突**的稿侧改动检出到工作区，这些文件的磁盘字节已经变了。
+        // 只带「回到主线侧」那一步的差异是不够的——律师本来就站在主线上按采纳时那一步
+        // 是空的，打开中的编辑器端着旧字节，一次 autosave 就把稿的改动写回去，随后
+        // commitMergeResolution 的 git add . 把它收进采纳提交，稿的改动无声丢失。
+        return new AdoptOutcome(false, null, conflicts,
+                mergeAffected(projectId, back.affectedFileIds(), mainTipBefore, draftTip),
+                null);
     }
 
     /**
@@ -2142,13 +2201,15 @@ public class WorkSessionService {
             }
 
             requireMergedHasPendingRecord(projectId, choices, conflicts);
-            for (String path : conflicts) {
-                applyResolution(projectId, path, choices.get(path),
-                        mainTipBefore, draftTip, draft.getTitle());
-            }
+            return receive(projectId, "HEAD", List.of(mainTipBefore, draftTip), () -> {
+                for (String path : conflicts) {
+                    applyResolution(projectId, path, choices.get(path),
+                            mainTipBefore, draftTip, draft.getTitle());
+                }
 
-            return completeAdopt(projectId, draft, draftTip, mainTipBefore,
-                    null, List.of(), userId, userName, resolutionNames(choices, conflicts));
+                return completeAdopt(projectId, draft, draftTip, mainTipBefore,
+                        null, List.of(), userId, userName, resolutionNames(choices, conflicts));
+            });
         } finally {
             lock.unlock();
         }
@@ -2163,7 +2224,10 @@ public class WorkSessionService {
         ReentrantLock lock = repoLock(projectId);
         lock.lock();
         try {
-            repoService.abortMerge(projectId);
+            receiveOwn(projectId, List.of(), () -> {
+                repoService.abortMerge(projectId);
+                return null;
+            });
             // 待决记录与合并窗口同寿：留到下一次窗口，那条记录指的是别的一版的字节，
             // 会让下一次裁决把「这份已经合好了」认在一份没合过的文件上。
             clearPendingMerges(projectId);
@@ -2314,6 +2378,7 @@ public class WorkSessionService {
                 repoService.copyBlobAtCommit(projectId, mainTip, rel, work.resolve(rel));
                 if (draftSize >= 0) {
                     String copyRel = sideBySideRelPath(projectId, rel, draftName);
+                    if (incomingFiles != null) incomingFiles.also(projectId, rel, copyRel);
                     repoService.copyBlobAtCommit(projectId, draftTip, rel, work.resolve(copyRel));
                     createSideBySideRow(projectId, rel, copyRel, draftSize);
                     return copyRel;
@@ -2367,6 +2432,14 @@ public class WorkSessionService {
             return;
         }
 
+        // 文件已经写在盘上，文件夹对账可能先登记了它：沿用那一条（dev-board#3044）
+        ProjectFile registered = fileRepository.findByProjectIdAndFilePathAndIsDeletedFalse(
+                projectId, "projects/" + projectId + "/" + copyRel).stream().findFirst().orElse(null);
+        if (registered != null) {
+            com.checkba.service.ProjectFileAccessService.inheritAiBlock(fileRepository, registered, origin);
+            return;
+        }
+
         ProjectFile copy = new ProjectFile();
         copy.setProjectId(projectId);
         copy.setParentId(origin.getParentId());
@@ -2398,8 +2471,11 @@ public class WorkSessionService {
         dockCurrentLine(projectId, userId, userName);
         String beforeHead = repoService.resolveRef(projectId, "HEAD");
         List<FileChange> changes = repoService.diffNameStatus(projectId, beforeHead, targetBranch);
-        repoService.checkoutBranch(projectId, targetBranch);
-        syncManifestFromRef(projectId, "HEAD");
+        receiveOwn(projectId, List.of(targetBranch), () -> {
+            repoService.checkoutBranch(projectId, targetBranch);
+            syncManifestFromRef(projectId, "HEAD");
+            return null;
+        });
         List<Long> affected = resolveAffectedFileIds(projectId, changes);
         return new LineSwitchResult(targetBranch, affected);
     }
