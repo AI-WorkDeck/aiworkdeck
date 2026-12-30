@@ -120,3 +120,49 @@ test('the text undo and redo read back is not counted as an edit', () => {
   r.command('redo', {}, { success: true, paragraphAfterEdit: '重做后读回的段落文字' })
   assert.deepEqual(r.payload().touched, [])
 })
+
+// dev-board#2931 (0.99.1): Writer's own menu Cut and Paste (right-click on a long selection, Edit > Cut) record the
+// selection before the native command, or a cut across paragraphs with track changes off sends the save to a copy.
+function nativeMenuRig(selected) {
+  const calls = []
+  const delegate = { dispatch(url) { calls.push(url.Complete) }, addStatusListener() {}, removeStatusListener() {} }
+  let interceptor = null
+  const frame = {
+    registerDispatchProviderInterceptor(i) { interceptor = i; i.setSlaveDispatchProvider({ queryDispatch: () => delegate }) },
+    releaseDispatchProviderInterceptor() {},
+  }
+  const cursor = { gotoStartOfParagraph() {}, gotoRange() {}, gotoEndOfParagraph() {}, getString: () => selected }
+  const text = { compareRegionStarts: () => 1, createTextCursorByRange: () => cursor }
+  const viewCursor = { isCollapsed: () => !selected, getText: () => text, getStart: () => ({}), getEnd: () => ({}) }
+  const ctrl = { getFrame: () => frame, getPropertyValue: () => 0, getViewCursor: () => viewCursor }
+  const realm = vm.createContext({
+    xModel: { getUndoManager: () => ({ getAllUndoActionTitles: () => [] }) },
+    isWriterDoc: () => true, releaseUno() {}, ctrl, setTimeout: () => 1, clearTimeout() {},
+    paragraphTextOf: () => '', undoStep: (um, kind, run) => run(), docSeq: 1, INFLIGHT: {},
+    zetajs: { unoObject: (_i, impl) => impl, fromAny: v => v },
+    css: { frame: { XDispatch: 'd', XDispatchProviderInterceptor: 'i', XInterceptorInfo: 'n' } },
+    post() {}, log() {}, errStr: e => e.message,
+  })
+  vm.runInContext(helpers, realm)
+  vm.runInContext(slice('// ---- Native comment requests', '// ---- boot:'), realm)
+  vm.runInContext('installReviewCommentInterceptor(ctrl)', realm)
+  return {
+    calls,
+    intercepted: () => Array.from(interceptor.getInterceptedURLs()),
+    run(command) { interceptor.queryDispatch({ Complete: command }, '', 0).dispatch({ Complete: command }, []) },
+    payload: () => JSON.parse(JSON.stringify(vm.runInContext('sessionEditsPayload()', realm))),
+  }
+}
+test("Writer's own Cut and Paste record the paragraphs the selection removes before the native command", () => {
+  const selected = '第一条 甲方应于十日内付款。\n第二条 乙方收到后开具发票。\n第三条 本合同自签字之日起生效。'
+  for (const command of ['.uno:Cut', '.uno:Paste']) {
+    const r = nativeMenuRig(selected)
+    assert.ok(r.intercepted().includes(command), command + ' is intercepted')
+    r.run(command)
+    assert.deepEqual(r.calls, [command], 'the native command still runs, once')
+    assert.deepEqual(r.payload().removed, [selected], command)
+  }
+  const none = nativeMenuRig('')
+  none.run('.uno:Paste')
+  assert.deepEqual([none.calls, none.payload().removed], [['.uno:Paste'], []], 'paste at a caret removes nothing')
+})

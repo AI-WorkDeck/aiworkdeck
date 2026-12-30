@@ -7641,6 +7641,18 @@ function installReviewCommentInterceptor(controller) {
           removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
         });
       }
+      // Writer's own menu Cut and Paste (right-click on a long selection, Edit > Cut): the text guard's session list
+      // gets the selection's paragraphs before the native command removes them (dev-board#2775, #2931).
+      if (native && (url.Complete === '.uno:Cut' || url.Complete === '.uno:Paste')) {
+        return zetajs.unoObject([css.frame.XDispatch], {
+          dispatch(command, args) {
+            try { noteSelectionRemoved(); } catch (e) { /* dev-board#2775: bookkeeping never stops the edit */ }
+            native.dispatch(command, args);
+          },
+          addStatusListener(listener, command) { native.addStatusListener(listener, command); },
+          removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
+        });
+      }
       // Writer's own context menu "Reject Change" (dev-board#2793). Our commands dispatch the same URLs and report
       // through the executor: while one is running they get the native object, unchanged.
       if (native && url.Complete.indexOf('.uno:Reject') === 0 && !Object.keys(INFLIGHT).length) {
@@ -7685,7 +7697,7 @@ function installReviewCommentInterceptor(controller) {
     };
     state.interceptor = zetajs.unoObject([css.frame.XDispatchProviderInterceptor, css.frame.XInterceptorInfo], {
       // Avoid a JS callback for every menu/toolbar command queried by Writer.
-      getInterceptedURLs() { return ['.uno:InsertAnnotation', '.uno:Undo', '.uno:Redo', '.uno:RejectTrackedChange', '.uno:RejectTrackedChangeToNext', '.uno:RejectAllTrackedChanges', '.uno:ExportDirectToPDF', '.uno:ExportToPDF'].concat(NATIVE_MENU_BLOCKED); },
+      getInterceptedURLs() { return ['.uno:InsertAnnotation', '.uno:Cut', '.uno:Paste', '.uno:Undo', '.uno:Redo', '.uno:RejectTrackedChange', '.uno:RejectTrackedChangeToNext', '.uno:RejectAllTrackedChanges', '.uno:ExportDirectToPDF', '.uno:ExportToPDF'].concat(NATIVE_MENU_BLOCKED); },
       queryDispatch: query,
       queryDispatches(requests) {
         return requests.map(function (r) { return query(r.FeatureURL, r.FrameName, r.SearchFlags); });

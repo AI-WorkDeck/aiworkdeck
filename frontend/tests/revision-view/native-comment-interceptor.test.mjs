@@ -65,7 +65,7 @@ test('comments with supplied text and unrelated commands retain native dispatch 
   assert.deepEqual(e.calls, [{ command: '.uno:InsertAnnotation', args }, { command: '.uno:Bold', args: [] }])
   assert.deepEqual(e.status, [['add', listener, url], ['remove', listener, url]])
   assert.equal(e.events.length, 0)
-  assert.deepEqual(Array.from(e.registrations[0].getInterceptedURLs()), ['.uno:InsertAnnotation', '.uno:Undo', '.uno:Redo',
+  assert.deepEqual(Array.from(e.registrations[0].getInterceptedURLs()), ['.uno:InsertAnnotation', '.uno:Cut', '.uno:Paste', '.uno:Undo', '.uno:Redo',
     '.uno:RejectTrackedChange', '.uno:RejectTrackedChangeToNext', '.uno:RejectAllTrackedChanges', '.uno:ExportDirectToPDF', '.uno:ExportToPDF',
     '.uno:Quit', '.uno:OpenRemote', '.uno:WebHtml'])
 })
