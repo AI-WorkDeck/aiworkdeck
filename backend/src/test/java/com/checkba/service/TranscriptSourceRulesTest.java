@@ -335,9 +335,9 @@ class TranscriptSourceRulesTest {
         audio.setIsDeleted(true);
         assertTrue(access.sendRefusal(10L, 2L, LAWYER).contains("回收站"));
         audio.setIsDeleted(false);
-        access.setAiBlocked(audio, LAWYER, true);
+        access.setAiBlocked(audio, LAWYER, true, null);
         assertTrue(access.sendRefusal(10L, 2L, LAWYER).contains("不给 AI 看"));
-        access.setAiBlocked(audio, LAWYER, false);
+        access.setAiBlocked(audio, LAWYER, false, null);
         assertNull(access.sendRefusal(10L, 2L, LAWYER));
 
         audio.setProjectId(11L);

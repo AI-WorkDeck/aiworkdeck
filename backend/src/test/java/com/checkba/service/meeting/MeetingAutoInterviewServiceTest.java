@@ -96,10 +96,10 @@ class MeetingAutoInterviewServiceTest {
         when(meetingService.registerExisting(7L, 55L, 3L)).thenReturn(registered);
         service.onAudioLanded(7L, 55L, 3L);
         assertEquals(MeetingRecording.AUTO_PENDING, registered.getAutoInterview());
-        verify(transcription, times(1)).startTranscription(10L, 7L);
+        verify(transcription, times(1)).startTranscription(10L, 3L);
         // 落盘重试 / 下一轮轮询再次进来：同一条记录已有自动状态，不再提交（不重复计费）
         service.onAudioLanded(7L, 55L, 3L);
-        verify(transcription, times(1)).startTranscription(10L, 7L);
+        verify(transcription, times(1)).startTranscription(10L, 3L);
     }
 
     @Test
@@ -129,7 +129,7 @@ class MeetingAutoInterviewServiceTest {
         enable(7L);
         MeetingRecording registered = meeting(10, MeetingRecording.STATUS_RECORDED, null);
         when(meetingService.registerExisting(7L, 55L, 3L)).thenReturn(registered);
-        when(transcription.startTranscription(10L, 7L)).thenThrow(new IllegalArgumentException("余额不足"));
+        when(transcription.startTranscription(10L, 3L)).thenThrow(new IllegalArgumentException("余额不足"));
         assertDoesNotThrow(() -> service.onAudioLanded(7L, 55L, 3L));
         assertEquals(MeetingRecording.AUTO_FAILED, registered.getAutoInterview());
     }

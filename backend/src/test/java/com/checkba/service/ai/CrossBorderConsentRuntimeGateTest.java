@@ -185,9 +185,10 @@ class CrossBorderConsentRuntimeGateTest {
     void dictationIsGated() {
         VoiceDictationService dictation = new VoiceDictationService(platformAiChannel, mock(PlatformCreditsGate.class),
                 "https://openrouter.ai/api/v1", "m");
+        VoiceDictationServiceTest.sendable(dictation);
         dictation.setCrossBorderConsent((CrossBorderConsentService) ReflectionTestUtils.getField(factory, "crossBorderConsent"));
         String audio = java.util.Base64.getEncoder().encodeToString(new byte[2048]);
-        AccountException e = assertThrows(AccountException.class, () -> dictation.transcribe(1L, audio, "wav", 1000));
+        AccountException e = assertThrows(AccountException.class, () -> dictation.transcribe(1L, 5L, audio, "wav", 1000));
         assertEquals(CrossBorderConsentService.REASON, e.getReason());
         verify(platformAiChannel, never()).resolveFor(any());
     }
@@ -211,9 +212,10 @@ class CrossBorderConsentRuntimeGateTest {
             PlatformCreditsGate credits = mock(PlatformCreditsGate.class);
             doAnswer(inv -> { consent.withdraw(); return null; }).when(credits).ensureCredits(any());
             VoiceDictationService dictation = new VoiceDictationService(platformAiChannel, credits, base, "m");
+            VoiceDictationServiceTest.sendable(dictation);
             dictation.setCrossBorderConsent(consent);
             String audio = java.util.Base64.getEncoder().encodeToString(new byte[2048]);
-            AccountException e = assertThrows(AccountException.class, () -> dictation.transcribe(1L, audio, "wav", 1000));
+            AccountException e = assertThrows(AccountException.class, () -> dictation.transcribe(1L, 5L, audio, "wav", 1000));
             assertEquals(CrossBorderConsentService.REASON, e.getReason());
             assertEquals(0, sent.get());
         } finally {
