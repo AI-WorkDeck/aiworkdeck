@@ -396,11 +396,13 @@ function selectionTest() {
   };
 }
 // References and numbers: the engine updates all of them at once, so those outside the selection get their text back.
-function updateReferences(native, command, selected) {
+// `changed` takes the place and the old paragraph of every field that gets a new text (see reportFieldUpdates).
+function updateReferences(native, command, selected, changed) {
   restoreFieldTexts();
   const texts = heldFields(xModel);
   const before = texts.filter(function (f) { try { return selected(f[0].getAnchor()); } catch (e) { return false; } });
   if (!before.length) return;
+  const old = before.map(function (f) { return [f[0].getAnchor(), paragraphTextOf(f[0].getAnchor())]; });
   // The engine writes a number again only when its value changes, and it has counted them all along: forget the value.
   const numbers = before.filter(function (f) { return f[0].supportsService('com.sun.star.text.textfield.SetExpression'); });
   eachFieldQuietly(numbers, function (field) { field.setPropertyValue('Value', -1); });
@@ -416,7 +418,9 @@ function updateReferences(native, command, selected) {
     if (fieldTexts().length) fieldTexts().splice(0, Infinity, ...heldFields(xModel));
   };
   put(now);
-  if (now.every(function (v, i) { return v[1] === before[i][1]; })) return;
+  const news = old.filter(function (v, i) { return now[i][1] !== before[i][1]; });
+  if (!news.length) return;
+  changed.push(...news);
   // The engine keeps no undo of this. Without one, undo would take back the user's edit before it.
   xModel.getUndoManager().addUndoAction(zetajs.unoObject([css.document.XUndoAction], {
     getTitle() { return '更新域'; },
@@ -425,7 +429,7 @@ function updateReferences(native, command, selected) {
   }));
   xModel.setModified(true);
 }
-function updateHeldFields(selected) {
+function updateHeldFields(selected, changed) {
   const en = xModel.getTextFields().createEnumeration(), now = new Date(), tables = new Map();
   while (en.hasMoreElements()) {
     const field = en.nextElement();
@@ -450,6 +454,7 @@ function updateHeldFields(selected) {
         if (rows && text !== null) rows[row][column] = rows[row][column].replace(old, function () { return text; }); // later formulas add it up
       }
       if (text === null || text === old) continue;
+      changed.push([result, paragraphTextOf(result)]);
       // Inside the field: replacing its whole range would leave plain text behind.
       withRecordChangesOff(function () {
         const c = result.getText().createTextCursorByRange(result.getEnd());
@@ -464,6 +469,16 @@ function updateHeldFields(selected) {
   }
 }
 
+// The check of a save against the file (dev-board#2775) stops text that changed where the user did nothing: tell it
+// what F9 changed, after the undo step is closed, so that undoing it takes the exemption back too.
+function reportFieldUpdates(changed) {
+  if (typeof noteSessionText !== 'function') return; // that check is a change of its own
+  for (const [place, old] of changed) {
+    noteSessionText('removed', old);
+    noteSessionText('touched', paragraphTextOf(place));
+  }
+}
+
 // The user asks for new field results: these are the texts to keep from here on (see holdingFieldTexts).
 function fieldUpdateDispatch(native, url) {
   return zetajs.unoObject([css.frame.XDispatch], {
@@ -471,13 +486,15 @@ function fieldUpdateDispatch(native, url) {
       if (url.Complete === '.uno:UpdateFields') {
         if (!isReviewWritable()) return;
         const selected = selectionTest();
-        inUndoStep('更新域', function () { updateReferences(native, command, selected); updateHeldFields(selected); });
+        const changed = [];
+        inUndoStep('更新域', function () { updateReferences(native, command, selected, changed); updateHeldFields(selected, changed); });
+        reportFieldUpdates(changed);
         return;
       }
       native.dispatch(command, [mkProp('SynchronMode', true)]);
       if (url.Complete === '.uno:UpdateAll') {
         fieldTexts().splice(0, Infinity, ...heldFields(xModel));
-        inUndoStep('更新域', function () { updateHeldFields(function () { return true; }); });
+        inUndoStep('更新域', function () { updateHeldFields(function () { return true; }, []); });
       }
       restoreFieldTexts();
     },
