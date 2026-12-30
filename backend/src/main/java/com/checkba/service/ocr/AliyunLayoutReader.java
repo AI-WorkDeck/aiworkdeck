@@ -14,6 +14,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /**
  * Rebuilds reading order and structure from an Aliyun RecognizeAllText result requested with
@@ -28,7 +29,9 @@ import java.util.*;
  *   <li>blocks on the same line are joined, but never across the gutter;</li>
  *   <li>lines spanning the gutter, tables and one-sided lines with nothing beside them (section
  *       headings) cut the page into bands; each band is read left column first, then right;</li>
- *   <li>paragraphs break on indent, a short previous line, alignment change or a paragraph gap.</li>
+ *   <li>paragraphs break on indent, a previous line that had room for the next word, alignment
+ *       change, a line that opens a new item or heading, or more space than the page's own line
+ *       spacing.</li>
  * </ol>
  * All thresholds are in units of the median line height so they do not depend on render DPI.
  */
@@ -57,7 +60,8 @@ public final class AliyunLayoutReader {
         boolean vOverlaps(double a, double b) { return y0 < b && a < y1; }
     }
 
-    record Text(int id, String text, Box box) {}
+    /** @param top y of the line's top-left corner; unlike the box it does not move with the length of a slanted line */
+    record Text(int id, String text, Box box, double top) {}
 
     record Parsed(double width, double height, List<Text> blocks, List<TableSrc> tables, List<Stamp> stamps) {}
 
@@ -95,7 +99,8 @@ public final class AliyunLayoutReader {
                 anyText = true;
                 Box box = box(b.path("blockPoints"));
                 if (box == null) continue;
-                blocks.add(new Text(b.path("blockId").asInt(blocks.size()), text, box));
+                blocks.add(new Text(b.path("blockId").asInt(blocks.size()), text, box,
+                        b.path("blockPoints").path(0).path("y").asDouble()));
             }
             for (JsonNode t : image.path("tableInfo").path("tableDetails")) {
                 List<CellSrc> cells = new ArrayList<>();
@@ -170,6 +175,7 @@ public final class AliyunLayoutReader {
             }
             return sb.toString();
         }
+        double top() { return parts.stream().min(Comparator.comparingDouble(t -> t.box().x0)).orElseThrow().top(); }
     }
 
     /**
@@ -375,6 +381,7 @@ public final class AliyunLayoutReader {
         int lines = 0;
         boolean gapAbove = true;
         List<Object[]> pending = new ArrayList<>(); // [Para builder state] finished paragraphs needing heading check
+        double linePitch = linePitch(ordered, lh);
 
         for (Row r : ordered) {
             if (r.table != null) {
@@ -391,21 +398,25 @@ public final class AliyunLayoutReader {
             boolean title = r.box.h() >= 1.4 * lh;
             boolean sameColumn = prev != null && prev.colLeft == r.colLeft && prev.colRight == r.colRight;
             double gap = prev == null ? Double.MAX_VALUE : r.box.y0 - prev.box.y1;
+            boolean opens = prev != null && opensParagraph(prev.text(lh), r, rowText);
+            // The box gap grows with the slant of a scan and with wide line spacing, so it only
+            // counts when the line also starts lower than this page's wrapped lines do.
+            boolean spaced = sameColumn && gap > 0.8 * lh
+                    && (Double.isNaN(linePitch) || r.top() - prev.top() > linePitch + 0.25 * lh);
             boolean newPara = prev == null || title || prev.box.h() >= 1.4 * lh
                     || a != Align.LEFT || align != Align.LEFT || indent
-                    || prev.box.x1 < prev.colRight - 1.5 * lh
-                    || (sameColumn && gap > 0.8 * lh);
+                    || opens || spaced || endsShort(prev, r, rowText, lh);
             if (newPara) {
                 boolean gapBelowPrev = prev == null || !sameColumn || gap > 0.8 * lh || indent;
                 closePara(out, text, first, prev, align, lines, gapAbove, gapBelowPrev, lh);
                 record(out, paraBoxes, rowsOfPara);
-                gapAbove = prev == null || !sameColumn || gap > 0.8 * lh;
+                gapAbove = prev == null || !sameColumn || gap > 0.8 * lh || opens;
                 text = new StringBuilder(rowText);
                 first = r; align = a; lines = 1;
             } else {
                 appendLine(text, rowText);
                 lines++;
-                if (sameColumn) pitches.add(r.box.y0 - prev.box.y0);
+                if (sameColumn) pitches.add(r.top() - prev.top());
             }
             rowsOfPara.add(r.box);
             prev = r;
@@ -413,6 +424,65 @@ public final class AliyunLayoutReader {
         closePara(out, text, first, prev, align, lines, gapAbove, true, lh);
         record(out, paraBoxes, rowsOfPara);
         return out;
+    }
+
+    /** Opening of a numbered clause, a list item or an attachment list. */
+    private static final Pattern CHAPTER = Pattern.compile(
+            "^(?:[一二三四五六七八九十百]+、|[(（][一二三四五六七八九十百]+[)）]|第[一二三四五六七八九十百0-9]+[章节条](?![的所约规中之第、，和或及至])"
+            + "|附件[一二三四五六七八九十0-9]{0,3}(?:[：:]|$)).*");
+    private static final Pattern ITEM = Pattern.compile("^(?:[(（]?\\d{1,2}[)）]|\\d{1,2}(?:、|[.．](?!\\d))).*");
+
+    static boolean endsWithAny(String s, String marks) {
+        return !s.isEmpty() && marks.indexOf(s.charAt(s.length() - 1)) >= 0;
+    }
+
+    /**
+     * Whether this line opens a paragraph although the line above reaches the margin: the text above
+     * is complete, and this line is numbered or is a short line that is not a sentence's end (heading,
+     * label, signature, date).
+     */
+    static boolean opensParagraph(String above, Row r, String text) {
+        if (endsWithAny(above, "。；：.;:!?！？") && (CHAPTER.matcher(text).matches() || ITEM.matcher(text).matches())) return true;
+        return endsWithAny(above, "。.!?！？") && isShort(r)
+                && !endsWithAny(text, "。；，、.;,!?！？") && !Character.isLowerCase(text.charAt(0));
+    }
+
+    static boolean isShort(Row r) { return r.box.x1 < r.colRight - 0.3 * (r.colRight - r.colLeft); }
+
+    /** Whether the line above stopped although the first word of this line would still have fitted on it. */
+    static boolean endsShort(Row prev, Row r, String text, double lh) {
+        double room = prev.colRight - prev.box.x1;
+        return room > Math.max(1.5 * lh, Math.min(firstWordWidth(r, text), 0.25 * (prev.colRight - prev.colLeft)));
+    }
+
+    /** Estimated width of the part of the line that cannot be broken: a Latin word or number, or one CJK character. */
+    static double firstWordWidth(Row r, String text) {
+        int end = 0;
+        while (end < text.length() && text.charAt(end) > ' ' && text.charAt(end) < 128) end++;
+        if (end == 0) end = 1;
+        while (end < text.length() && "，。、；：！？）》」』”’".indexOf(text.charAt(end)) >= 0) end++;
+        return r.box.w() * ems(text.substring(0, end)) / ems(text);
+    }
+
+    static double ems(String s) { return s.chars().mapToDouble(c -> c < 128 ? 0.5 : 1).sum(); }
+
+    /**
+     * Distance between two lines of the same paragraph on this page, measured where the text cannot
+     * have ended: the line above reaches the margin without closing punctuation and this one starts
+     * at the margin. NaN when the page has no such pair.
+     */
+    static double linePitch(List<Row> ordered, double lh) {
+        List<Double> found = new ArrayList<>();
+        for (int i = 1; i < ordered.size(); i++) {
+            Row a = ordered.get(i - 1), b = ordered.get(i);
+            if (a.table != null || b.table != null || a.colLeft != b.colLeft || a.colRight != b.colRight
+                    || a.box.h() >= 1.4 * lh || b.box.h() >= 1.4 * lh
+                    || align(a, lh) != Align.LEFT || align(b, lh) != Align.LEFT
+                    || b.box.x0 - b.colLeft > 1.2 * lh || a.box.x1 < a.colRight - 1.5 * lh
+                    || endsWithAny(a.text(lh), "。；：.;:!?！？")) continue;
+            found.add(b.top() - a.top());
+        }
+        return found.isEmpty() ? Double.NaN : found.stream().sorted().toList().get(found.size() / 2);
     }
 
     /** Remembers where the paragraph just closed sat on the page (for anchoring seals). */
@@ -425,9 +495,21 @@ public final class AliyunLayoutReader {
     }
 
     static void appendLine(StringBuilder sb, String next) {
-        if (sb.length() > 0 && !next.isEmpty()
-                && isAsciiWord(sb.charAt(sb.length() - 1)) && isAsciiWord(next.charAt(0))) sb.append(' ');
+        if (sb.length() > 0 && !next.isEmpty() && needsSpace(sb, next)) sb.append(' ');
         sb.append(next);
+    }
+
+    /** The space a Latin text had at the line break; none inside a number such as 268,|000 or 3.|5. */
+    static boolean needsSpace(StringBuilder sb, String next) {
+        char last = sb.charAt(sb.length() - 1), start = next.charAt(0);
+        if (!isAsciiWord(start) && start != '(') return false;
+        if (isAsciiWord(last)) return true;
+        if (",.;:)!?".indexOf(last) < 0 || sb.length() < 2) return false;
+        char before = sb.charAt(sb.length() - 2);
+        if (Character.isDigit(before) && Character.isDigit(start)) {
+            return last == ',' ? !next.matches("\\d{3}(?!\\d).*") : last != '.' && last != ':';
+        }
+        return before < 128;
     }
 
     static boolean isAsciiWord(char c) { return c < 128 && Character.isLetterOrDigit(c); }
@@ -439,8 +521,14 @@ public final class AliyunLayoutReader {
         boolean indent = first.box.x0 - first.colLeft > 1.2 * lh && align == Align.LEFT;
         if (first.box.h() >= 1.4 * lh) kind = Kind.TITLE;
         else if (lines == 1 && align == Align.LEFT && !indent && gapAbove && gapBelow
-                && first.box.x1 < first.colRight - 0.3 * (first.colRight - first.colLeft)) kind = Kind.HEADING;
+                && isShort(first) && !isSentenceEnd(text.toString())) kind = Kind.HEADING;
         out.add(new Para(text.toString(), kind, align, indent));
+    }
+
+    /** A short line that finishes a sentence, e.g. one carried over from the previous page, is not a heading. */
+    static boolean isSentenceEnd(String text) {
+        return Character.isLowerCase(text.charAt(0))
+                || (endsWithAny(text, "。；，;,") && !CHAPTER.matcher(text).matches());
     }
 
     static OcrLayout.Table table(TableSrc t, double sx) {
