@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import JSZip from 'jszip'
+import { REPEATED } from './docxStuckLink.js'
 
 // Word fields the user has not touched keep the words of the file, on screen and
 // in the saved file (dev-board#3118).
@@ -145,9 +146,10 @@ export function releaseFields(zip, bytes) {
 //   link [W1 BEGIN [W2 P rest-of-field …   ->   link [W1 BEGIN rest-of-field] [W2 P …
 // Move only that rest back, give it BEGIN's format and W1's kind of text, and
 // close W1 (an insertion/deletion Writer left open). P, W2 and all that follows
-// stay as they are. P is one run of plain characters, or the BEGIN of the next
-// field. Anything else returns null or stays as it is, for the check to refuse.
-// A note mark, picture or formula as P is refused too: Writer then writes it
+// stay as they are. P is one run of plain characters, the BEGIN of the next
+// field, or floating pictures and shapes (the rest then has the format of what
+// follows them). Anything else returns null or stays as it is, for the check to refuse.
+// A note mark, inline picture or formula as P is refused too: Writer then writes it
 // again with every following run, so moving the field alone would add copies.
 const FORMAT = String.raw`<w:rPr/>|<w:rPr>(?:(?!<w:rPrChange|</w:rPr>)[\s\S])*(?:<w:rPrChange\s(?:(?!</w:rPrChange>)[\s\S])*</w:rPrChange>)?</w:rPr>`
 const CHARACTERS = String.raw`<w:(?:t|delText)(?:\s[^>]*)?>[^<]*</w:(?:t|delText)>|<w:(?:t|tab|br|cr|noBreakHyphen|softHyphen|sym|ptab)(?:\s[^>]*)?/>`
@@ -161,6 +163,8 @@ const FIELD = {
   code: fieldRun(String.raw`(?:<w:(?:instrText|delInstrText)(?:\s[^>]*)?>[^<]*</w:(?:instrText|delInstrText)>|<w:tab/>)+`),
   words: fieldRun(`(?:${CHARACTERS})+`),
   result: fieldRun(`(?:${CHARACTERS})*`),
+  float: fieldRun(['<w:drawing><wp:anchor', '<mc:AlternateContent(?: [^>]*)?><mc:Choice [^>]*><w:drawing><wp:anchor']
+    .map((open, i) => String.raw`${open}\s(?:(?!<w:(?:r|p|fldChar)[\s/>]|<mc:AlternateContent[\s>]|</w:r>)[\s\S])*${['</w:drawing>', '</mc:AlternateContent>'][i]}`).join('|')),
 }
 export function repairFieldStart(xml, deadline = Date.now() + 1500) {
   if (Date.now() >= deadline || xml.indexOf('xmlns:w=') !== xml.lastIndexOf('xmlns:w=') || !xml.includes('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"')) return null
@@ -187,7 +191,9 @@ export function repairFieldStart(xml, deadline = Date.now() + 1500) {
     const inner = take('change')
     while (take('anchor'));
     const next = take('begin')
-    const words = next || take('words')
+    const float = !next && !outer && !inner && take('float')
+    while (float && take('float'));
+    const words = next || float || take('words')
     if (!words && (!outer || inner)) continue // already whole, or not this defect
     const rest = at, parts = [take('code')]
     if (!parts[0]) continue
@@ -201,7 +207,9 @@ export function repairFieldStart(xml, deadline = Date.now() + 1500) {
     if (!parts.at(-1)) continue
     const tail = at, format = parts[0][1] || '', field = xml.slice(rest, tail)
     if (parts.some(part => (part[1] || '') !== format)) continue
-    if (words && format !== (words[1] || '').replace(/<w:rPrChange\s[\s\S]*<\/w:rPrChange>/, '')) continue
+    REPEATED.lastIndex = at
+    if (float && REPEATED.test(xml)) continue
+    if (!float && words && format !== (words[1] || '').replace(/<w:rPrChange\s[\s\S]*<\/w:rPrChange>/, '')) continue
     // Text inside a deletion has its own element names; a mix is not this defect.
     if (inner?.[1] === 'del' ? /<w:(?:t|instrText)[\s>]/.test(field) : /<w:del(?:Text|InstrText)[\s>]/.test(field)) continue
     if (next && !take('code')) continue
