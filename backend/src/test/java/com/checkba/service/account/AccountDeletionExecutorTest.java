@@ -609,6 +609,8 @@ public class AccountDeletionExecutorTest {
             assignments.add(assignment);
             runs.add(save(blank(AssistantAssignmentRun.class), Map.of("projectId", project, "userId", p.id, "assignmentId", id(assignment), "status", "QUEUED",
                     "did", "synthetic", "needs", "synthetic", "title", "synthetic", "costState", "SETTLED", "costMicros", 1200L, "costCurrency", "USD")));
+            // what started a run can name a file
+            jdbc.update("update assistant_assignment_run set idempotency_key = ? where id = ?", "file:synthetic statement.docx", id(runs.get(runs.size() - 1)));
         }
         deletion.deleteAccount(p.id, List.of(own));
         later();
@@ -618,6 +620,7 @@ public class AccountDeletionExecutorTest {
             AssistantAssignmentRun kept = (AssistantAssignmentRun) stored(run);
             assertNotNull(kept);
             assertTrue(kept.getDid() == null && kept.getNeeds() == null && kept.getTitle() == null);
+            assertEquals("deleted:" + kept.getId(), kept.getIdempotencyKey());
             assertEquals("FAILED", kept.getStatus());
             assertEquals(1200L, kept.getCostMicros());
         }
