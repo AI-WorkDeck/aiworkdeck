@@ -95,10 +95,16 @@ class OfficeBridgeServiceTest {
 
         String result = bridge.executeOfficeCommand("conv-1", "get_text", Map.of());
 
-        assertTrue(objectMapper.readTree(result).get("error").asText().contains("超时"));
+        var parsed = objectMapper.readTree(result);
+        assertTrue(parsed.get("error").asText().startsWith(OfficeBridgeService.TIMEOUT_PREFIX));
+        assertEquals("OFFICE_RESULT_TIMEOUT", parsed.get("code").asText());
+        assertTrue(parsed.get("outcomeUnknown").asBoolean(),
+                "dev-board#2279: Office/WPS bridge timeout must declare outcomeUnknown=true like EditorBridgeService");
+        assertFalse(parsed.get("retryable").asBoolean(true));
         String requestId = objectMapper.readTree(sentPayloads.get(0)).get("requestId").asText();
         assertNull(bridge.getPendingConversationId(requestId), "超时后挂起请求应被清理");
         assertFalse(new ToolRegistry.ToolResult(result, null, true).success());
+        assertTrue(AgentOrchestrator.outcomeUnknown(result));
     }
 
     @Test

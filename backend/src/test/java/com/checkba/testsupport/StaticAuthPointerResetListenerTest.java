@@ -5,7 +5,12 @@ package com.checkba.testsupport;
 
 import com.checkba.controller.AuthController;
 import com.checkba.repository.UserSessionRepository;
+import com.checkba.service.ProjectFileAccessService;
+import com.checkba.service.SystemSettingService;
 import com.checkba.service.UserSessionService;
+import com.checkba.service.vault.VaultLocalAiFolders;
+import com.checkba.service.vault.VaultService;
+import com.checkba.storage.ProjectStorageResolver;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,23 +21,31 @@ import org.springframework.test.util.ReflectionTestUtils;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-/** A closed test context must not stay behind in the static fields of AuthController; a living one stays. */
+/** A closed test context must not stay behind in the static fields of AuthController or ProjectFileAccessService; a living one stays. */
 class StaticAuthPointerResetListenerTest {
 
     private Object before;
+    private ProjectFileAccessService.LocalAiPlaces beforeLocalAiPlaces;
 
     @BeforeEach
     void remember() {
         before = pointer();
+        beforeLocalAiPlaces = localAiPlaces();
     }
 
     @AfterEach
     void restore() {
         AuthController.registerUserSessionService((UserSessionService) before);
+        ProjectFileAccessService.setLocalAiPlaces(beforeLocalAiPlaces);
     }
 
     private static Object pointer() {
         return ReflectionTestUtils.getField(AuthController.class, "staticUserSessionService");
+    }
+
+    private static ProjectFileAccessService.LocalAiPlaces localAiPlaces() {
+        return (ProjectFileAccessService.LocalAiPlaces)
+                ReflectionTestUtils.getField(ProjectFileAccessService.class, "localAiPlaces");
     }
 
     private static AnnotationConfigApplicationContext contextAfterATestMethod() {
@@ -43,6 +56,14 @@ class StaticAuthPointerResetListenerTest {
         when(test.getApplicationContext()).thenReturn(context);
         new StaticAuthPointerResetListener().beforeTestMethod(test);
         assertSame(context.getBean(UserSessionService.class), pointer());
+        return context;
+    }
+
+    private static AnnotationConfigApplicationContext localAiContext(boolean localMode) {
+        var context = new AnnotationConfigApplicationContext();
+        context.registerBean(VaultLocalAiFolders.class, () -> new VaultLocalAiFolders(
+                mock(VaultService.class), mock(SystemSettingService.class), mock(ProjectStorageResolver.class), localMode));
+        context.refresh();
         return context;
     }
 
@@ -58,6 +79,59 @@ class StaticAuthPointerResetListenerTest {
         try (var newer = contextAfterATestMethod()) {
             older.close();
             assertSame(newer.getBean(UserSessionService.class), pointer());
+        }
+    }
+
+    @Test
+    void localAiPlacesPinnedForDesktopContextAndClearedAfterClass() {
+        var listener = new StaticAuthPointerResetListener();
+        try (var desktop = localAiContext(true)) {
+            TestContext test = mock(TestContext.class);
+            when(test.hasApplicationContext()).thenReturn(true);
+            when(test.getApplicationContext()).thenReturn(desktop);
+
+            listener.beforeTestMethod(test);
+            assertSame(desktop.getBean(VaultLocalAiFolders.class), localAiPlaces());
+
+            listener.afterTestClass(test);
+            assertNull(localAiPlaces());
+        }
+    }
+
+    @Test
+    void closingContextClearsOwnLocalAiPlacesButLeavesNewerContextAlone() {
+        var listener = new StaticAuthPointerResetListener();
+        var older = localAiContext(true);
+        TestContext olderTest = mock(TestContext.class);
+        when(olderTest.getApplicationContext()).thenReturn(older);
+        listener.beforeTestMethod(olderTest);
+        assertSame(older.getBean(VaultLocalAiFolders.class), localAiPlaces());
+
+        try (var newer = localAiContext(true)) {
+            TestContext newerTest = mock(TestContext.class);
+            when(newerTest.getApplicationContext()).thenReturn(newer);
+            listener.beforeTestMethod(newerTest);
+            assertSame(newer.getBean(VaultLocalAiFolders.class), localAiPlaces());
+
+            older.close();
+            assertSame(newer.getBean(VaultLocalAiFolders.class), localAiPlaces());
+        }
+        assertNull(localAiPlaces());
+    }
+
+    @Test
+    void serverContextClearsLeftoverLocalAiPlaces() {
+        var listener = new StaticAuthPointerResetListener();
+        try (var desktop = localAiContext(true); var server = localAiContext(false)) {
+            TestContext desktopTest = mock(TestContext.class);
+            when(desktopTest.getApplicationContext()).thenReturn(desktop);
+            listener.beforeTestMethod(desktopTest);
+            assertSame(desktop.getBean(VaultLocalAiFolders.class), localAiPlaces());
+
+            TestContext serverTest = mock(TestContext.class);
+            when(serverTest.getApplicationContext()).thenReturn(server);
+            listener.beforeTestMethod(serverTest);
+            assertNull(localAiPlaces());
         }
     }
 }

@@ -75,6 +75,7 @@ public class ProjectCatalogService {
             location.put("projectUid", validUid(row.getProjectUid()));
             location.put("projectType", row.getProjectType());
             location.put("owned", row.getOwned());
+            if (Boolean.TRUE.equals(row.getDirectoryTruncated())) location.put("truncated", true);
             add(out, uid, cloud == null ? row.getName() : cloud.getName(), location);
         }
         for (Project project : owned) {

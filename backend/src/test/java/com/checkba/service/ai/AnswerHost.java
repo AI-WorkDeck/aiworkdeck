@@ -98,7 +98,7 @@ public final class AnswerHost {
         models.setAiRegionPolicyForTest(policy);
     }
 
-    public void reset() { asked.clear(); does.clear(); onAsk = model -> { }; tokens = new int[]{10, 2}; }
+    public void reset() { lastRequest = ""; asked.clear(); does.clear(); onAsk = model -> { }; tokens = new int[]{10, 2}; }
 
     public void close() { server.stop(0); }
 }

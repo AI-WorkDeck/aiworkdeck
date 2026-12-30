@@ -421,6 +421,7 @@ export default {
   "evNoMatchVoice": "Подходящий голос не найден",
   "evRateLabel": "Скорость воспроизведения",
   "evLoadingVoices": "Загрузка голосов…",
+  "evStartingEngine": "Запуск речевого движка. Это может занять некоторое время…",
   "evFemaleVoice": "Женский",
   "evMaleVoice": "Мужской",
   "evVoiceNextRead": "Изменение голоса вступает в силу при начале нового чтения.",

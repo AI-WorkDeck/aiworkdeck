@@ -182,10 +182,11 @@ test('export_document 走 withInlineMarkupForExport：导出期间强制内联�
   // 显示态都必须在导出期间临时切成内联全显。这是导出保真的唯一闸。
   // dev-board#2194：里层 withoutAiAnchors 摘掉 AI 锚点书签再存，存完挂回
   assert.match(WORKER_SRC, /const store = function \(\) \{ withoutAiAnchors\(function \(\) \{[^{}]*xModel\.storeToURL\('private:stream', props\); \}\); \};/)
-  // dev-board#2237: only a docx saved from the user's Final view skips the switch, and says so to the client
-  assert.match(WORKER_SRC, /if \(revisionsHiddenInSettings\) store\(\); else withInlineMarkupForExport\(store\);/)
+  // dev-board#2237: only for a docx saved from the user's Final view the layout stays as it is, and the client is told;
+  // the view the model is in is switched for it too (a save between two batches of a long replace, sliced-edit-queue)
+  assert.match(WORKER_SRC, /\n      withInlineMarkupForExport\(store, revisionsHiddenInSettings\);/)
   assert.match(WORKER_SRC, /revisionsHiddenInSettings = ext === 'docx' && isWriterDoc\(\) && layoutHidesChanges\(\) && !\(p && p\.showChanges\)/)
-  const fn = WORKER_SRC.match(/function withInlineMarkupForExport\(fn\) \{[\s\S]*?\n\}/)[0]
+  const fn = WORKER_SRC.match(/function withInlineMarkupForExport\(fn, layoutStays\) \{[\s\S]*?\n\}/)[0]
   assert.match(fn, /const before = revisionViewState\(\)\.mode/, '先记下用户所选的态')
   assert.match(fn, /if \(before === 'all'\) return fn\(\)/, '已经内联时直接导出')
   assert.match(fn, /applyRevisionView\('all'\)/)
@@ -196,7 +197,7 @@ test('export_document 走 withInlineMarkupForExport：导出期间强制内联�
 test('__agent 命令按页边语义执行：内联态下临时切页边，跑完还原', () => {
   // AI 多轮改稿依赖「正文 = 改后的样子」与「只数可见匹配」。用户把视图切成内联后
   // 正文里混着被删的旧字——不兜住的话 AI 读到的就是错的（dev-board#369 的契约）。
-  assert.match(WORKER_SRC, /wantsFinalText\(action, p\) \? runAgentCommandInMarginView\(action, run\) : run\(\)/,
+  assert.match(WORKER_SRC, /!wantsFinalText\(action, p\) \? run\(\) : runAgentCommandInMarginView\(action, run\)/,
     'execCommand 必须把带 __agent 的命令套进守卫')
   const fn = WORKER_SRC.match(/function runAgentCommandInMarginView\(action, fn\) \{[\s\S]*?\n\}/)[0]
   assert.match(fn, /if \(AGENT_VIEW_EXEMPT\[action\] \|\| !isWriterDoc\(\)\) return fn\(\)/,

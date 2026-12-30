@@ -64,6 +64,7 @@ export default {
   "fileMoveOccupied": "Questo file potrebbe essere in uso e non è stato possibile spostarlo",
   "filesMoveOccupiedCount": "{count} file potrebbero essere in uso e non è stato possibile spostarli",
   "ocrProgress": "Riconoscimento {index}/{total}",
+  "ocrStartingEngine": "Avvio del riconoscimento locale…",
   "ocrCancel": "Annulla",
   "ocrCancelling": "Annullamento…",
   "ocrBatchBusy": "È già in corso un riconoscimento; attendi o annullalo",

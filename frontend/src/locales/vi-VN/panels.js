@@ -421,6 +421,7 @@ export default {
   "evNoMatchVoice": "Không có giọng đọc phù hợp",
   "evRateLabel": "Tốc độ phát",
   "evLoadingVoices": "Đang tải giọng đọc…",
+  "evStartingEngine": "Đang khởi động công cụ giọng nói. Có thể mất một lúc…",
   "evFemaleVoice": "Nữ",
   "evMaleVoice": "Nam",
   "evVoiceNextRead": "Thay đổi giọng đọc sẽ được áp dụng khi bạn bắt đầu phiên đọc mới.",

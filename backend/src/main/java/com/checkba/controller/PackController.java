@@ -61,6 +61,7 @@ public class PackController {
     private final PluginService pluginService;
     /** dev-board#2266: lazy, so pack endpoints never depend on the AI PPT client being constructible. */
     private final org.springframework.beans.factory.ObjectProvider<com.checkba.service.ai.PptxServiceClient> pptxServiceClient;
+    private final com.checkba.service.pack.LocalServiceStarter localServiceStarter;
 
     @GetMapping("/list")
     public ResponseEntity<Map<String, Object>> list(
@@ -93,9 +94,10 @@ public class PackController {
     }
 
     /**
-     * dev-board#2266: is the component's service doing work right now (a deck being generated, a task polled, an
-     * export or conversion)? The desktop defers restarting the service onto an upgraded pack while this is true.
-     * Read-only, no network; only pptx-runtime reports work today, every other pack answers false.
+     * dev-board#2266: is the component's service doing work right now (a deck being generated, a scan being
+     * recognised, speech, a transcription)? The desktop neither restarts the service onto an upgraded pack nor
+     * stops it as idle (dev-board#2226) while this is true. mineru-service works for pptx-service, so both answer
+     * for the PPTX client.
      */
     @GetMapping("/{id}/in-use")
     public ResponseEntity<Map<String, Object>> inUse(
@@ -105,8 +107,15 @@ public class PackController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error(LangText.of("未登录", "Not signed in")));
         }
         Map<String, Object> result = ok();
-        com.checkba.service.ai.PptxServiceClient client = "pptx-runtime".equals(packId) ? pptxServiceClient.getIfAvailable() : null;
-        result.put("inUse", client != null && client.inUse());
+        result.put("inUse", switch (packId) {
+            case "pptx-runtime", "mineru-runtime" -> {
+                com.checkba.service.ai.PptxServiceClient client = pptxServiceClient.getIfAvailable();
+                yield client != null && client.inUse();
+            }
+            case "kokoro-runtime" -> localServiceStarter.inUse("kokoro-service");
+            case "asr-runtime" -> localServiceStarter.inUse("asr-service");
+            default -> false;
+        });
         return ResponseEntity.ok(result);
     }
 

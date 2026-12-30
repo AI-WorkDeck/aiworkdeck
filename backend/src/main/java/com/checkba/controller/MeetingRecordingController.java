@@ -56,6 +56,10 @@ public class MeetingRecordingController {
     private final java.util.concurrent.ConcurrentHashMap<Long, Object> startRecordingLocks =
             new java.util.concurrent.ConcurrentHashMap<>();
 
+    /** dev-board#2226: a click ends the wait after a failed start; a no-op outside the desktop app. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.pack.LocalServiceStarter starter = com.checkba.service.pack.LocalServiceStarter.NONE;
+
     private Object startRecordingLock(Long projectId) {
         return startRecordingLocks.computeIfAbsent(projectId, k -> new Object());
     }
@@ -246,6 +250,7 @@ public class MeetingRecordingController {
         boolean configured = transcriptionService.isConfigured();
         boolean noticePending = transcriptionService.recordingNoticePending();
         if (transcribable && configured && !noticePending) {
+            starter.userAsked("asr-service");
             meeting = transcriptionService.startTranscription(meeting.getId());
             submitted = true;
         }
@@ -265,6 +270,7 @@ public class MeetingRecordingController {
             @PathVariable Long meetingId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireWriterByMeeting(sessionId, meetingId);
+        starter.userAsked("asr-service");
         return transcriptionService.startTranscription(meetingId);
     }
 

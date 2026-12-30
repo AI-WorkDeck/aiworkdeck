@@ -91,6 +91,17 @@ class AssignmentOutputsTest {
     }
 
     @org.junit.jupiter.api.Test
+    void nothingIsSavedIntoADeletedCase() {
+        wire();
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        cases.delete(7L);
+        outputs.setPresence(cases.presence);
+        org.junit.jupiter.api.Assertions.assertNull(outputs.save(a4(), run77(),
+                new AssignmentPrompt.Entry("本案进展简报", "列了进展。", null, "正文"), java.time.LocalDateTime.of(2026, 12, 18, 7, 47)));
+        org.mockito.Mockito.verifyNoInteractions(fileService, docx);
+    }
+
+    @org.junit.jupiter.api.Test
     void aBlankFileLeftByAQuitIsOverwrittenWithTheFullOutputSoOneFullFileRemains() {
         wire();
         // the old flow's blank template, picked up by the folder watcher as an ordinary user-owned row, no marker

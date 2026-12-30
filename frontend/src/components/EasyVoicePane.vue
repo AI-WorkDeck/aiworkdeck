@@ -47,7 +47,7 @@
         <AwdSelect class="voice-select" :range="voiceLabels" :value="voiceIndex" :disabled="!voices.length"
           :aria-label="$t('panels.evSpeakerLabel')" searchable :search-label="$t('panels.evSearchVoicePlaceholder')"
           :search-placeholder="$t('panels.evSearchVoicePlaceholder')" :empty-text="$t('panels.evNoMatchVoice')" @change="selectVoiceIndex" />
-        <text v-if="!voicesLoaded" class="field-hint" role="status">{{ $t('panels.evLoadingVoices') }}</text>
+        <text v-if="!voicesLoaded" class="field-hint" role="status">{{ $t(engineStarting ? 'panels.evStartingEngine' : 'panels.evLoadingVoices') }}</text>
         <text v-else-if="reading.segments.length" class="field-hint">{{ $t('panels.evVoiceNextRead') }}</text>
       </view>
       <view class="form-item rate-field">
@@ -79,7 +79,7 @@
 
     <view v-if="reading.segments.length" class="section result-area">
       <view class="section-header"><text class="section-title">{{ $t('panels.evResultTitle') }}</text></view>
-      <text v-if="readingError" class="reading-error" role="alert">{{ $t(readingError === 'playback' ? 'panels.evPlaybackRetryHint' : 'panels.evGenerationRetryHint') }}</text>
+      <text v-if="readingError" class="reading-error" role="alert">{{ readingErrorText || $t(readingError === 'playback' ? 'panels.evPlaybackRetryHint' : 'panels.evGenerationRetryHint') }}</text>
       <view class="custom-player">
         <view class="player-info" role="status" aria-live="polite">
           <text class="player-status">{{ readingStatus }}</text>
@@ -144,8 +144,11 @@ export default {
       selectedVoiceId: '',  // 本机 Kokoro 的 voiceId
       selectedVoiceName: '',  // Display name
       readingError: '',
+      readingErrorText: '',
       reduceMotion: false,
       voicesLoaded: false,
+      engineStarting: false, // voices are taking long enough that the service is being started (dev-board#2226)
+      engineError: '', // why the last explicit start failed, in the user's language
       // 本机语音组件的状态：absent / downloading / installed（读自 host.model.status）
       modelState: '',
       modelPercent: 0,
@@ -209,7 +212,7 @@ export default {
       if (this.systemSpeech) return this.$t('components.notIncludedState')
       if (!host.model) return this.$t('panels.evNoVoicesNoticeWeb')
       if (!this.runtimeInstalled) return this.$t('panels.evRuntimeMissing')
-      if (this.modelState === 'installed') return this.$t('panels.evEngineNotRunning')
+      if (this.modelState === 'installed') return this.engineError || this.$t('panels.evEngineNotRunning')
       return this.$t('panels.evModelMissing')
     },
     downloadButtonText() {
@@ -282,7 +285,7 @@ export default {
           if (this._unmounted) return
           const previous = this.reading.currentIndex
           this.reading = state
-          if (state.status === 'playing') this.readingError = ''
+          if (state.status === 'playing') { this.readingError = ''; this.readingErrorText = '' }
           if (state.currentIndex !== previous) {
             if (state.currentIndex >= 0) this.$emit('highlight-sentence', state.segments[state.currentIndex].trim())
             else this.$emit('clear-highlight')
@@ -291,8 +294,10 @@ export default {
         onError: (error, phase) => {
           if (this._unmounted) return
           this.readingError = phase
+          const busyMessage = error && error.code === 4091 && error.message ? error.message : ''
+          this.readingErrorText = busyMessage
           if (error && error.featureNotConfigured) promptFeatureNotConfigured(error)
-          else uni.showToast({ title: this.$t(phase === 'playback' ? 'panels.evCannotPlay' : 'panels.evGenerateFailed'), icon: 'none' })
+          else uni.showToast({ title: busyMessage || this.$t(phase === 'playback' ? 'panels.evCannotPlay' : 'panels.evGenerateFailed'), icon: 'none' })
         }
       }
       if (this.systemSpeech) return createSystemSpeechReader({ synth: window.speechSynthesis, Utterance: window.SpeechSynthesisUtterance, ...callbacks })
@@ -303,6 +308,7 @@ export default {
       this._reader?.destroy()
       this._reader = this.createReader()
       this.voicesLoaded = false
+      this.engineStarting = false
       this.voices = []
       return this.fetchVoices()
     },
@@ -329,6 +335,7 @@ export default {
     stopAudio() {
       this._reader?.stop()
       this.readingError = ''
+      this.readingErrorText = ''
       this.$emit('clear-highlight')
     },
     togglePlay() {
@@ -345,6 +352,8 @@ export default {
       // a Kokoro answer that lands after the switch to system voices (clean build) is stale: drop it
       const system = this.systemSpeech
       const stale = () => system !== this.systemSpeech
+      const slow = !system && host.services
+        ? setTimeout(() => { if (!stale()) this.engineStarting = true }, 1500) : null
       try {
         console.log('[EasyVoicePane] Fetching voices...')
         const res = system
@@ -370,7 +379,11 @@ export default {
         uni.showToast({ title: this.$t('panels.evLoadVoicesFailed'), icon: 'none' })
       } finally {
         // 与「还没问过」区分开：空列表 = 引擎没起来，要在合成之前就说出来
-        if (!stale()) this.voicesLoaded = true
+        clearTimeout(slow)
+        if (!stale()) {
+          this.voicesLoaded = true
+          this.engineStarting = false
+        }
       }
     },
     onRateChange(e) {
@@ -466,8 +479,12 @@ export default {
      * service-manager 的 start() 每次都重新求值 enabled，此刻求值必然为真。
      */
     async startEngineThenRefresh() {
+      this.engineError = ''
       try {
-        if (host.services && host.services.ensure) await host.services.ensure('kokoro-service')
+        if (host.services && host.services.ensure) {
+          const res = await host.services.ensure('kokoro-service')
+          if (res && !res.ok && !res.disabled) this.engineError = res.message || ''
+        }
       } catch (e) {
         console.warn('[EasyVoicePane] 拉起本机语音服务失败', e)
       }

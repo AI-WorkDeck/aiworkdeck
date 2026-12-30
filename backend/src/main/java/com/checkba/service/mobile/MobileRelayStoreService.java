@@ -259,6 +259,7 @@ public class MobileRelayStoreService {
             }
             row.setProjectType(entry.projectType() == null ? null : truncate(entry.projectType(), 32));
             row.setOwned(entry.owned());
+            row.setDirectoryTruncated(truncated ? Boolean.TRUE : null);
             row.setUpdatedAt(now);
             dirRepository.save(row);
             stored++;

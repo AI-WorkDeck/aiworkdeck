@@ -47,6 +47,9 @@ class ProjectDeleteCloudQuotaTest {
         var query = mock(jakarta.persistence.Query.class, RETURNS_SELF);
         doReturn(1).when(query).executeUpdate();
         when(entityManager.createQuery(anyString())).thenReturn(query);
+        var noRows = mock(jakarta.persistence.TypedQuery.class, RETURNS_SELF);
+        doReturn(List.of()).when(noRows).getResultList();
+        when(entityManager.createQuery(anyString(), any(Class.class))).thenReturn(noRows);
         when(files.findByProjectId(1L)).thenReturn(List.of(file("projects/1/a.txt", false), file("legacy/b.txt", false),
                 file("projects/2/of-another-case.txt", false), file("legacy/folder", true)));
     }

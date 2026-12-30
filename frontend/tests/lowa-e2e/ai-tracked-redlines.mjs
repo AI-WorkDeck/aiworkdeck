@@ -115,14 +115,6 @@ const browser = await launchBrowser(await loadPuppeteer())
 // expected (expectFail), a listed row that PASSES is XPASS and fails the run, so the fix PR must delete its line here.
 const EXPECTED_FAIL = [
   // [card, row pattern, parts the card explains]; any other failing part is unexpected.
-  // margin/balloons: the edit itself is fixed (#2293, 3295d5cd1: the other reviewer's hidden w:del is kept); undo after
-  // it still fails there ('nothing to undo' or a wrong undo), as on master. 'op' is no longer allowed.
-  ['dev-board#2244', /^T-(mid-del|mid-repl|para-del|three-del|mid-anc-del|mid-anc-repl|para-anc-del|three-anc-del)\.(margin|balloons)\./, ['undo', 'redo', 'undo-error']],
-  // undo/redo of a multi-paragraph edit over existing redlines: redo hangs in margin/balloons, undo hangs or corrupts
-  ['dev-board#2237', /^J-(sel-del|sel-repl|para-del)\.(margin|balloons)\./, ['hang', 'redo-error']],
-  // all/final: fixed by dev-board#2305 (AI writes by anchor or selection keep the model intact under layout hiding)
-  // margin/balloons, anchor route: the AI edit takes over another reviewer's hidden paragraph-mark deletion
-  ['dev-board#2234', /^J-anc-(del|repl)\.(margin|balloons)\./, ['op', 'hang', 'redo-error']],
 ]
 const INTACT_OPS = new Set(['replace_at_position', 'replace_selection', 'delete_selection'])
 const expectedFail = (tag) => EXPECTED_FAIL.find(([, re]) => re.test(tag)) || null
