@@ -2606,6 +2606,7 @@ public class ProjectFileService {
         ProjectFile created = createFile(projectId, parentId, name, fileType, fileSize, filePath, wpsFileId, userId);
         created.setAiBlocked(true);
         created.setAiBlockGuessed(null);
+        created.setAiBlockRestored(true); // only the words of the refusal depend on it (dev-board#2801)
         ProjectFileAccessService.storeAiBlock(created, projectFileRepository);
         return created;
     }

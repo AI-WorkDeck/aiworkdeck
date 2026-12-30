@@ -72,6 +72,7 @@ import {
 import { host } from '@/services/host.js'
 import { panelBrand } from '@/config/brand.js'
 import { loadSiteLinks, siteLinks } from '@/utils/siteLinks.js'
+import { aiBlockedFeatureOn, aiRefusalKey } from '@/utils/aiAccess.js'
 import { createPluginCollectionServices } from '@/utils/pluginCollectionServices.js'
 import { subscribe as subscribeTaskChanges } from '@/utils/taskStore.js'
 import { createPluginInsightServices } from '@/utils/pluginInsightServices.js'
@@ -1225,7 +1226,7 @@ export default {
           }
           const ed = this.activeEditor()
           if (!ed) return this.noActiveDocument(L('没有打开的文档，doc.exec 只作用于当前聚焦的编辑器', 'No active document. doc.exec only operates on the currently focused editor.'))
-          if (ed.aiBlocked) return this.keptFromAi()
+          if (ed.aiBlocked) return this.keptFromAi(ed)
           // __agent: 修订署名 AI_AUTHOR、Writer 修订模式行为与 AI 管线一致——
           // 插件写入可被用户逐条接受/拒绝（executor 之后还有 EDITOR_ACTIONS 第二道既有闸）
           const docParams = params.params || {}
@@ -1388,7 +1389,7 @@ export default {
       if (typeof this.getActiveEditor !== 'function') return null
       const ed = this.getActiveEditor()
       if (!ed || typeof ed.executor !== 'function' || !ed.fileId) return null
-      return { executor: ed.executor, fileId: Number(ed.fileId), aiBlocked: ed.aiBlocked === true }
+      return { executor: ed.executor, fileId: Number(ed.fileId), aiBlocked: ed.aiBlocked === true, aiBlockRestored: ed.aiBlockRestored === true }
     },
 
     /** 一次拉全树，同时给出 path->id 与 id->path 两张表（evidence.* 都要双向查） */
@@ -1431,7 +1432,7 @@ export default {
       const L = (zh, enText) => (en ? enText : zh)
       const ed = this.activeEditor()
       if (!ed) return this.noActiveDocument()
-      if (ed.aiBlocked) return this.keptFromAi()
+      if (ed.aiBlocked) return this.keptFromAi(ed)
       const { idByPath } = await this.pathTables()
       if (params.docPath) {
         // 书签只能打在当前聚焦的编辑器里，docPath 指向别的文档无法代劳
@@ -1550,20 +1551,21 @@ export default {
         .filter(r => r && !r.isFolder)
         .map(r => ({ id: r.id, path: pathOf(r), name: r.name || '', size: r.fileSize || 0,
           updatedAt: r.updatedAt ? String(r.updatedAt) : '',
-          fileType: r.fileType || extOf(r.name), ...(r.aiBlocked === true ? { aiBlocked: true } : {}) }))
+          fileType: r.fileType || extOf(r.name), ...(r.aiBlocked === true ? { aiBlocked: true } : {}),
+          ...(r.aiBlockRestored === true ? { aiBlockRestored: true } : {}) }))
     },
 
     // 插件拿到的清单（dev-board#2801）：「不给 AI 看」的文件只留编号，名字和路径都不给；宿主自己的面板服务用上面那份全的
     async pluginFiles() {
       return (await this.listProjectFiles()).map(f => {
         if (!f.aiBlocked) return f
-        const name = this.$t('fileTree.aiAccessHiddenName', { id: f.id })
+        const name = this.$t(aiBlockedFeatureOn() ? 'fileTree.aiAccessHiddenName' : 'fileTree.aiAccessHiddenNameOff', { id: f.id })
         return { ...f, path: name, name }
       })
     },
 
-    keptFromAi() {
-      return { ok: false, error: { code: 'permission_denied', message: this.$t('fileTree.aiAccessRefusal') } }
+    keptFromAi(file) {
+      return { ok: false, error: { code: 'permission_denied', message: this.$t(aiRefusalKey(file)) } }
     },
 
     async readProjectFile(path) {
@@ -1576,7 +1578,7 @@ export default {
       if (!hit) {
         return { ok: false, error: { code: 'not_found', message: L('文件不存在：', 'File not found: ') + path } }
       }
-      if (hit.aiBlocked) return this.keptFromAi()
+      if (hit.aiBlocked) return this.keptFromAi(hit)
       if (!READABLE_EXTS.has(extOf(hit.name))) {
         return {
           ok: false,

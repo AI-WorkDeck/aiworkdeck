@@ -19,6 +19,7 @@ import { initGlass } from '@/utils/glass.js'
 import { installModalFocusGuard } from '@/utils/modalFocusGuard.js'
 import { getAppLanguageRemote, saveAppLanguageRemote, prepareAgentRestart, abortAgentRestart } from '@/services/api.js'
 import { confirmProjectExit } from '@/utils/projectExitDialog.js'
+import { setAiBlockedFeature } from '@/utils/aiAccess.js'
 import { confirmQuitWithDrafts } from '@/components/project-home/profileWrites.js'
 import { createDesktopQuitGuard, flushQuitWorkbenches } from '@/utils/desktopQuitGuard.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
@@ -53,8 +54,9 @@ export default {
       try {
         getAppLanguageRemote()
           .then((res) => {
-            if (isLanguageManuallyChosen()) return
             const payload = (res && res.data) || res || {}
+            setAiBlockedFeature(res?.aiBlockedFiles ?? payload.aiBlockedFiles)
+            if (isLanguageManuallyChosen()) return
             const remoteLang = normalizeLocaleCode(
               res && (res.language || res.appLanguage || payload.language || payload.geoLocale || res.geoLocale)
             )

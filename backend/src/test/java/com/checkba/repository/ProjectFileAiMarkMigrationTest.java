@@ -47,7 +47,7 @@ class ProjectFileAiMarkMigrationTest {
         });
         // Back to the tables as the earlier version left them
         try (Connection connection = data.getConnection(); Statement sql = connection.createStatement()) {
-            for (String column : new String[]{"ai_blocked", "ai_blocked_at", "ai_redacted_file_id", "ai_block_guessed"}) {
+            for (String column : new String[]{"ai_blocked", "ai_blocked_at", "ai_redacted_file_id", "ai_block_guessed", "ai_block_restored"}) {
                 sql.execute("alter table project_file drop column " + column);
             }
             sql.execute("drop table remembered_ai_mark");
@@ -61,6 +61,9 @@ class ProjectFileAiMarkMigrationTest {
             assertEquals(1, files.updateAiBlock(id[0], true, null, null, null, false));
             old.setFileSize(5L); files.save(old);
             assertFalse(ProjectFileAccessService.canAiRead(files.findById(id[0]).orElseThrow()));
+            assertEquals(1, files.markAiBlockRestored(id[0])); // dev-board#2801: the restored words survive a save of the row
+            old.setFileSize(6L); files.save(old);
+            assertEquals(Boolean.TRUE, files.findById(id[0]).orElseThrow().getAiBlockRestored());
             RememberedAiMark mark = new RememberedAiMark();
             mark.setProjectId(1L); mark.setFilePath("projects/1/a.docx");
             context.getBean(RememberedAiMarkRepository.class).save(mark);
