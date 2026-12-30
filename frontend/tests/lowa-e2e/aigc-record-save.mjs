@@ -5,7 +5,7 @@
 // （后端 AigcFileMark 写入）。律师在编辑器里改完保存、关闭重开再保存，这条属性必须原样还在、只有一条。
 //
 // Run:  npm run test:lowa-aigc-record   (from frontend/)
-//       AIGC_SAMPLE_DIR=<dir> 改用后端真实写出的 marked.docx / marked.pptx / marked.xlsx。
+//       AIGC_SAMPLE_DIR=<dir> 改用后端真实写出的 blank-marked.docx / marked.docx / marked.pptx / marked.xlsx / visible-blank.docx。
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -33,6 +33,21 @@ async function markedTemplate(file) {
   await edit('[Content_Types].xml', '</Types>', '<Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/>')
   await edit('_rels/.rels', '</Relationships>', '<Relationship Id="rIdAigc" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties" Target="docProps/custom.xml"/>')
   return zip.generateAsync({ type: 'nodebuffer' })
+}
+
+// 可见标识（dev-board#3062）：与 AigcVisibleMark 写出的首段一致，空白稿在它下面留一个空段
+async function labelledBlank() {
+  const zip = await JSZip.loadAsync(fs.readFileSync(path.join(templates, 'blank-a4.docx')))
+  const text = await zip.file('word/document.xml').async('string')
+  const body = text.match(/<w:body>[\s\S]*?(?=<w:sectPr)/)[0]
+  zip.file('word/document.xml', text.replace(body, '<w:body><w:p><w:pPr><w:spacing w:before="0" w:after="120" w:line="240" w:lineRule="auto"/><w:ind w:left="0" w:right="0" w:firstLineChars="0" w:firstLine="0"/><w:jc w:val="left"/></w:pPr><w:r><w:rPr><w:color w:val="595959"/><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr><w:t>AI生成内容</w:t></w:r></w:p><w:p/>'))
+  return zip.generateAsync({ type: 'nodebuffer' })
+}
+
+async function paragraphs(bytes) {
+  const zip = await JSZip.loadAsync(Buffer.from(bytes))
+  const text = await zip.file('word/document.xml').async('string')
+  return [...text.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)].map((m) => ({ xml: m[0], text: [...m[0].matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((t) => t[1]).join('') }))
 }
 
 async function records(bytes) {
@@ -91,6 +106,23 @@ try {
       const after = await records(bytes)
       check(`${c.what}：${round}，标识原样且只有一条`, after.length === 1 && after[0] === before[0], JSON.stringify(after))
     }
+  }
+
+  // 文首已有可见标识的空白稿：流式正文写在它下面，首个 # 仍是居中的主标题，标识那行原样
+  const blank = samples ? fs.readFileSync(path.join(samples, 'visible-blank.docx')) : await labelledBlank()
+  const answer = '# 法律意见书\n\n甲方应于十日内付款。\n'
+  for (const [way, write] of [
+    ['AI 流式写正文', async () => { for (const text of [answer.slice(0, 5), answer.slice(5)]) await exec('stream_insert', { text }); await exec('stream_flush') }],
+    ['插入整段回答', () => exec('stream_insert', { text: answer, complete: true })],
+  ]) {
+    await exec('load_document', { name: 'label.docx', bytes: Array.from(blank), authorName: '测试用户' })
+    await write()
+    const bytes = await saved('label.docx')
+    if (process.env.AIGC_OUT_DIR) fs.writeFileSync(path.join(process.env.AIGC_OUT_DIR, way + '.docx'), Buffer.from(bytes))
+    const [label, title, first] = await paragraphs(bytes)
+    check(way + '：标识仍单独占第一段', label.text === 'AI生成内容' && /w:color w:val="595959"/i.test(label.xml), label.text)
+    check(way + '：首个 # 仍是居中的主标题', title.text === '法律意见书' && /w:jc w:val="center"/.test(title.xml), title.xml.slice(0, 300))
+    check(way + '：正文不沿用标识的小灰字', first.text === '甲方应于十日内付款。' && !/595959|w:sz w:val="18"/i.test(title.xml + first.xml), first.xml.slice(0, 300))
   }
 
   // 没有标识的文件，编辑器保存不会凭空加一条

@@ -31,6 +31,7 @@
       <AwdSwitch :checked="!visibleLabel.off" :disabled="visibleLabelBusy" @change="onToggleVisibleLabel" />
     </SettingsRow>
     <text class="bind-tip">{{ $t('account.visibleLabelHint', { label: visibleLabel.text }) }}</text>
+    <text class="bind-tip">{{ $t('account.visibleLabelFilesNote', { label: visibleLabel.text }) }}</text>
   </SettingsSection>
 </template>
 

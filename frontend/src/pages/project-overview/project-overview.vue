@@ -2119,7 +2119,7 @@
                 @message-action="handleChatInterfaceAction"
                 @client-action="handleClientAction"
                 @refresh-history="fetchChatHistory"
-                @menu-state="pushMenuState(); noteFirstTaskProgress()"
+                @menu-state="pushMenuState(); noteFirstTaskProgress(); noteAiFilesDone()"
                 @artifact-open-tab="handleArtifactOpenTab"
                 @open-file="handleOpenFileFromChat"
                 @files-imported="onChatFilesImported"
@@ -2982,6 +2982,7 @@ import { panelSwitchingMethods } from './panelSwitching.js'
 import explorerRecordingMixin from './explorerRecording.js'
 import explorerOcrMixin from './explorerOcr.js'
 import firstTaskRunnerMixin from './firstTaskRunner.js'
+import aiMadeFilesMixin from './aiMadeFiles.js'
 import { menuCommandsMethods } from './menuCommands.js'
 import { agentClientActionMethods } from './agentClientActions.js'
 import { librePoolMethods } from './librePool.js'
@@ -3056,7 +3057,7 @@ const WEB_KEEPALIVE_MAX = 5
 let consentCheckedThisRun = false
 
 export default {
-  mixins: [explorerRecordingMixin, explorerOcrMixin, firstTaskRunnerMixin],
+  mixins: [explorerRecordingMixin, explorerOcrMixin, firstTaskRunnerMixin, aiMadeFilesMixin],
   setup() {
     return { requestLitigationGeneration: useLitigationGeneration() }
   },

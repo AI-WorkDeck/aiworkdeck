@@ -283,4 +283,17 @@ class DocumentEditToolsNewFileFolderTest {
         org.junit.jupiter.api.Assertions.assertArrayEquals(lawyers, Files.readAllBytes(dir.resolve("合同.docx")));
         assertFalse(Files.exists(home.resolve("aigc-labels")));
     }
+
+    @Test
+    @DisplayName("新文件带可见标识时告诉模型别动那一行；不带时不提（dev-board#3062）")
+    void theModelIsToldToLeaveTheLabel(@TempDir Path dir) throws Exception {
+        for (boolean platform : new boolean[]{true, false}) {
+            Path root = Files.createDirectories(dir.resolve("p" + platform));
+            Harness h = harness(root);
+            h.tools().setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.mainland(Files.createDirectories(dir.resolve("l" + platform)), platform));
+            assertEquals(platform, h.tools().doc_start_stream(null, "a.docx", PROJECT_ID, null).contains("AI生成内容"));
+            assertEquals(platform, h.tools().sheet_create_file("b", PROJECT_ID, null).contains("AI生成内容"));
+            assertEquals(platform, h.tools().slide_create_file("c", PROJECT_ID, null).contains("AI生成内容"));
+        }
+    }
 }
