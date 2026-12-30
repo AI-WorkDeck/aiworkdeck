@@ -199,6 +199,21 @@ class LocalFolderIncomingFilesTest {
         assertSingleRows();
     }
 
+    /** 原文件在文件树里没有行，另存的那一份就没有行可以继承标记，由后面的对账登记：照样不给看。 */
+    @Test void aCopyWhoseOriginalHasNoRowIsKeptToo() throws Exception {
+        var conflict = conflictWith(tree -> tree.withArray("nodes").forEach(n -> {
+            if (CONTRACT.equals(n.path("relPath").asText())) ((ObjectNode) n).put("aiBlocked", true);
+        }), Map.of());
+        files.delete(rowAt(CONTRACT));
+        versions.resolveSessionEnd(project, conflict.sessionId(), Map.of(CONTRACT, Resolution.BOTH), user, ME);
+        restart();
+        reconcileElsewhere();
+        List<String> copies = disk().stream().filter(p -> p.startsWith("合同")).toList();
+        assertEquals(2, copies.size());
+        for (String copy : copies) assertKept(copy);
+        assertSingleRows();
+    }
+
     @Test void aFolderTheReconcileAlreadyRegisteredIsUsedNotRepeated() throws Exception {
         var conflict = conflictWith(tree -> {
             long folder = node(tree, "同事的夹", null);
