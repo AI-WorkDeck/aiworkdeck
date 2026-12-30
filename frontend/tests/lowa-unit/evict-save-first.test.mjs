@@ -436,3 +436,154 @@ test('focus on #qtcanvas: IME composing, Dead keys, shortcuts, and Escape are no
 test('editor-main wires onInputCommitted to send input-committed immediately', () => {
   assert.match(editorMainSrc, /onInputCommitted:\s*\(text\)\s*=>\s*\{\s*if\s*\(text\)\s*hostTransport\.send\(\{\s*__lo:\s*'lo-relay',\s*type:\s*'input-committed'\s*\}\)\s*\}/)
 })
+
+function makeKeyEvent(target, props) {
+  return {
+    target,
+    ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, isComposing: false,
+    defaultPrevented: false, stopped: false,
+    preventDefault() { this.defaultPrevented = true },
+    stopPropagation() { this.stopped = true },
+    ...props,
+  }
+}
+
+test('right-click menu open on #qtcanvas: letters (Word t/x/a/l and Excel p) pass through to engine and never commit', async (t) => {
+  const { doc, canvas, restore } = makeOverlayDom()
+  t.after(restore)
+  const committed = []
+  const overlay = attachImeOverlay({
+    canvas,
+    commit: async (text) => { committed.push(text); return { success: true } },
+  })
+  t.after(() => overlay.destroy())
+  await new Promise(r => setTimeout(r, 10))
+
+  // Secondary click (button 2) opens native context menu; focus stays on #qtcanvas
+  doc.activeElement = canvas
+  canvas.dispatch('mousedown', { target: canvas, button: 2, ctrlKey: false, clientX: 120, clientY: 120 })
+  doc.dispatch('contextmenu', { target: canvas, button: 2 }, true)
+  canvas.dispatch('mouseup', { target: canvas, button: 2, ctrlKey: false, clientX: 120, clientY: 120 })
+  await new Promise(r => setTimeout(r, 10))
+
+  for (const [key, keyCode] of [['t', 84], ['x', 88], ['a', 65], ['l', 76], ['p', 80]]) {
+    const ev = makeKeyEvent(canvas, { key, keyCode })
+    doc.dispatch('keydown', ev, true)
+    assert.equal(ev.defaultPrevented, false, `right-click menu letter '${key}' must not be intercepted`)
+    assert.equal(ev.stopped, false, `right-click menu letter '${key}' must reach Qt`)
+    assert.equal(doc.activeElement, canvas, `focus must stay on #qtcanvas for menu letter '${key}'`)
+  }
+  await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual(committed, [], 'no letters may be written to Word body or Excel cell while right-click menu is open')
+})
+
+test('macOS Ctrl+click context menu open on #qtcanvas: letters pass through to engine', async (t) => {
+  const { doc, canvas, restore } = makeOverlayDom()
+  t.after(restore)
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { platform: 'MacIntel' } })
+  const committed = []
+  const overlay = attachImeOverlay({
+    canvas,
+    commit: async (text) => { committed.push(text); return { success: true } },
+  })
+  t.after(() => overlay.destroy())
+  await new Promise(r => setTimeout(r, 10))
+
+  doc.activeElement = canvas
+  canvas.dispatch('mousedown', { target: canvas, button: 0, ctrlKey: true, clientX: 100, clientY: 100 })
+  canvas.dispatch('mouseup', { target: canvas, button: 0, ctrlKey: true, clientX: 100, clientY: 100 })
+  const ev = makeKeyEvent(canvas, { key: 'p', keyCode: 80 })
+  doc.dispatch('keydown', ev, true)
+  assert.equal(ev.defaultPrevented, false)
+  assert.equal(doc.activeElement, canvas)
+  await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual(committed, [])
+})
+
+test('keyboard menu (ContextMenu, Shift+F10, F10, Alt) and native dropdown/dialog on #qtcanvas: letters pass through', async (t) => {
+  const { doc, canvas, restore } = makeOverlayDom()
+  t.after(restore)
+  const committed = []
+  const overlay = attachImeOverlay({
+    canvas,
+    commit: async (text) => { committed.push(text); return { success: true } },
+  })
+  t.after(() => overlay.destroy())
+  await new Promise(r => setTimeout(r, 10))
+
+  const openers = [
+    { key: 'ContextMenu', keyCode: 93 },
+    { key: 'F10', keyCode: 121, shiftKey: true },
+    { key: 'F10', keyCode: 121 },
+    { key: 'f', keyCode: 70, altKey: true },
+  ]
+  for (const opener of openers) {
+    overlay.element.dispatch('keydown', makeKeyEvent(overlay.element, opener))
+    doc.activeElement = canvas
+    const ev = makeKeyEvent(canvas, { key: 'p', keyCode: 80 })
+    doc.dispatch('keydown', ev, true)
+    assert.equal(ev.defaultPrevented, false, `letter after ${JSON.stringify(opener)} must not be intercepted`)
+  }
+
+  // Native dropdown / dialog after left-click handoff finishes: focus remains on #qtcanvas
+  canvas.dispatch('mousedown', { target: canvas, button: 0, ctrlKey: false, clientX: 80, clientY: 80 })
+  canvas.dispatch('mouseup', { target: canvas, button: 0, ctrlKey: false, clientX: 80, clientY: 80 })
+  await new Promise(r => setTimeout(r, 15))
+  doc.activeElement = canvas // Qt dialog/dropdown keeps or retakes canvas focus
+  const dialogKey = makeKeyEvent(canvas, { key: 'p', keyCode: 80 })
+  doc.dispatch('keydown', dialogKey, true)
+  assert.equal(dialogKey.defaultPrevented, false, 'dialog/dropdown letter after click handoff must pass through')
+
+  // Clicking a menu item inside an already-open right-click menu (may open a native dialog)
+  canvas.dispatch('mousedown', { target: canvas, button: 2, ctrlKey: false, clientX: 90, clientY: 90 })
+  canvas.dispatch('mouseup', { target: canvas, button: 2, ctrlKey: false, clientX: 90, clientY: 90 })
+  canvas.dispatch('mousedown', { target: canvas, button: 0, ctrlKey: false, clientX: 110, clientY: 140 })
+  doc.activeElement = canvas
+  const menuItemKey = makeKeyEvent(canvas, { key: 'a', keyCode: 65 })
+  doc.dispatch('keydown', menuItemKey, true)
+  assert.equal(menuItemKey.defaultPrevented, false, 'left-click inside open menu must not arm printable hijack')
+
+  await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual(committed, [])
+})
+
+test('normal left-click focus handoff still intercepts rapid printable key and preserves Chinese IME composition', async (t) => {
+  const { doc, canvas, restore } = makeOverlayDom()
+  t.after(restore)
+  const committed = []
+  const inputNotified = []
+  const overlay = attachImeOverlay({
+    canvas,
+    commit: async (text) => { committed.push(text); return { success: true } },
+    onInputCommitted: (text) => inputNotified.push(text),
+  })
+  t.after(() => overlay.destroy())
+  await new Promise(r => setTimeout(r, 10))
+
+  // Left-click on document/cell, then type immediately before mouseup setTimeout(0) hands focus to overlay
+  doc.activeElement = canvas
+  canvas.dispatch('mousedown', { target: canvas, button: 0, ctrlKey: false, clientX: 120, clientY: 120 })
+  const rapidKey = makeKeyEvent(canvas, { key: 'E', keyCode: 69 })
+  doc.dispatch('keydown', rapidKey, true)
+  assert.equal(rapidKey.defaultPrevented, true, 'rapid printable key during left-click handoff must be captured')
+  assert.equal(rapidKey.stopped, true)
+  assert.equal(doc.activeElement, overlay.element)
+  canvas.dispatch('mouseup', { target: canvas, button: 0, ctrlKey: false, clientX: 120, clientY: 120 })
+  await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual(committed, ['E'])
+  assert.deepEqual(inputNotified, ['E'])
+
+  // Chinese IME right after left-click: Process(229) during handoff is not turned into English; composition commits cleanly
+  doc.activeElement = canvas
+  canvas.dispatch('mousedown', { target: canvas, button: 0, ctrlKey: false, clientX: 130, clientY: 130 })
+  const imeProcess = makeKeyEvent(canvas, { key: 'Process', keyCode: 229 })
+  doc.dispatch('keydown', imeProcess, true)
+  assert.equal(imeProcess.defaultPrevented, false, 'IME Process(229) during handoff must not be intercepted')
+  canvas.dispatch('mouseup', { target: canvas, button: 0, ctrlKey: false, clientX: 130, clientY: 130 })
+  await new Promise(r => setTimeout(r, 10))
+  assert.equal(doc.activeElement, overlay.element)
+  overlay.element.dispatch('compositionstart', {})
+  overlay.element.dispatch('compositionend', { data: '你好' })
+  await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual(committed, ['E', '你好'])
+})
