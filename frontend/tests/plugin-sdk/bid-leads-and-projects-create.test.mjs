@@ -243,3 +243,41 @@ test('bidLeads propagates structured Gateway errorCode from HTTP non-200 rejecti
   assert.equal(res.error.code, 'NO_CREDITS')
   assert.match(res.error.message, /余额不足/)
 })
+
+// 面板里已经点过东西（比如「搜一次」）之后，第一次点「准备投标」不能被拒（dev-board#2934）。
+test('projects.create accepts the first click made while the plugin already holds the focus', async () => {
+  const h = mountPane()
+  h.vm._frameInputAt -= 10000
+  h.vm._frameFocusedAt -= 10000
+  const res = await h.vm.handleCall('projects.create', { name: '投标-焦点一直在面板里' })
+  assert.equal(res.ok, true)
+
+  // 同一次点击只能用一次
+  const again = await h.vm.handleCall('projects.create', { name: '重复' })
+  assert.equal(again.error.code, 'permission_denied')
+  assert.equal(h.calls.create.length, 1)
+})
+
+test('projects.create does not take a recent host click for a plugin click', async () => {
+  const h = mountPane()
+  h.vm._frameInputAt -= 10000
+  h.vm._frameFocusedAt -= 10000
+  h.vm.onHostInput()
+  const res = await h.vm.handleCall('projects.create', { name: '宿主点击' })
+  assert.equal(res.error.code, 'permission_denied')
+  assert.equal(h.calls.create.length, 0)
+})
+
+test('the plugin gives the focus back after a paid search so the next click counts at once', async () => {
+  const h = mountPane({ permissions: ['project_create', 'network'] })
+  h.vm._frameInputAt -= 3000
+  h.vm._frameFocusedAt -= 3000
+  await h.vm.handleCall('services.request', { service: 'bidLeads', operation: 'status', params: {} })
+  assert.equal(h.frame.blurred, 0)
+  await h.vm.handleCall('services.request', { service: 'bidLeads', operation: 'search', params: { keywords: ['法律'] } })
+  assert.equal(h.frame.blurred, 1)
+
+  h.doc.activeElement = h.frame
+  h.vm.onHostBlur()
+  assert.equal((await h.vm.handleCall('projects.create', { name: '投标-搜完就点' })).ok, true)
+})

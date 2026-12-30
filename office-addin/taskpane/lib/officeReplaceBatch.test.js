@@ -38,6 +38,8 @@ function installWord(initialText) {
     writeSyncs: [],
     trackingModeWrites: [],
     liveRanges: [],
+    /** 每次写入：被换掉的旧字、写进去的新字、写在哪一侧 */
+    writes: [],
     queue: []
   }
 
@@ -67,6 +69,7 @@ function installWord(initialText) {
             let from = r._start
             let to = r._end
             if (loc === 'after') { from = r._end; to = r._end } else if (loc === 'before') { from = r._start; to = r._start }
+            state.writes.push({ from, old: state.text.slice(from, to), value, loc })
             state.text = state.text.slice(0, from) + value + state.text.slice(to)
             shiftRanges(from, to, value.length)
             if (loc === 'replace') r._end = r._start + value.length
@@ -79,7 +82,9 @@ function installWord(initialText) {
     return r
   }
 
-  function makeCollection(needle, opts, scope) {
+  function makeCollection(searched, opts, scope) {
+    // Word 的查找串：软换行写 ^l，直接放控制字符查不到，最长 255
+    const needle = /[\v\r\n]/.test(searched) || searched.length > 255 ? '' : searched.replace(/\^l/g, '\v')
     const col = {
       items: [],
       load() {
@@ -106,7 +111,13 @@ function installWord(initialText) {
   const context = {
     document: {
       changeTrackingMode: 'Off',
-      get body() { return makeRange(0, state.text.length) },
+      get body() {
+        const body = makeRange(0, state.text.length)
+        // 整个正文当成唯一一张表的唯一一格
+        const cell = { isNullObject: false, body, load() {} }
+        body.tables = { items: [{ getCellOrNullObject: () => cell }], load() {} }
+        return body
+      },
       load(props) {
         void props // changeTrackingMode 在 mock 里始终是最新值
       }
@@ -286,6 +297,70 @@ test('replace_batch：空 items 与跨段 searchText 前置拒绝', async () => 
     })
     assert.equal(r.ok, false)
     assert.match(r.error, /跨段/)
+  } finally {
+    word.restore()
+  }
+})
+
+/* ==================== 段内软换行：没改的句子不进修订（dev-board#3097） ==================== */
+
+const CLAUSE = '第二条 服务费用\v本协议项下服务费总额为人民币300,000元（含税）。甲方应于三十日内付清。'
+const CLAUSE_NEW = '第二条 服务费用\n本协议项下服务费总额为人民币300,000元（含税）。甲方应于六十日内付清。'
+const WHOLE_BODY = CLAUSE.split('\v')[1]
+
+for (const [name, command, args] of [
+  ['replace_batch', 'replace_batch', (from, to) => ({ items: [{ searchText: from, replaceText: to }] })],
+  ['replace_text', 'replace_text', (from, to) => ({ searchText: from, replaceText: to })],
+  ['replace_nth_match', 'replace_nth_match', (from, to) => ({ findText: from, replaceText: to, matchIndex: 1 })]
+]) {
+  test(`${name}：新文带换行时也只写改了的字`, async () => {
+    const { executeOfficeCommand } = await import('./officeExecutor.js')
+    const word = installWord(CLAUSE)
+    try {
+      const to = '本协议项下服务费总额为人民币300,000元（含税）。甲方应于六十日内付清。\n逾期按日计息。'
+      const r = await executeOfficeCommand(command, args(WHOLE_BODY, to))
+      assert.equal(r.ok, true, r.error)
+      assert.equal(word.state.text, '第二条 服务费用\v' + to)
+      assert.deepEqual(word.state.writes.map((w) => [w.old, w.value]), [['', '\n逾期按日计息。'], ['三十', '六十']])
+    } finally {
+      word.restore()
+    }
+  })
+}
+
+test('table_set_cell：单元格里标题和正文隔着软换行，只写改了的字，换行原样留着', async () => {
+  const { executeOfficeCommand } = await import('./officeExecutor.js')
+  for (const [text, want, writes] of [
+    [CLAUSE_NEW, CLAUSE.replace('三十', '六十'), [['三十', '六十']]],
+    // 新加的一行写在后一行前面，不写在标题后面（写在标题后面会跟着加粗）
+    [CLAUSE_NEW.replaceAll('\n', '\n双方确认：\n').replace('六十', '三十'), CLAUSE.replace('\v', '\v双方确认：\n'), [['', '双方确认：\n']]],
+    // 删掉正文：连同前面的软换行
+    ['第二条 服务费用', '第二条 服务费用', [[CLAUSE.slice('第二条 服务费用'.length), '']]]
+  ]) {
+    const word = installWord(CLAUSE)
+    try {
+      const r = await executeOfficeCommand('table_set_cell', { tableIndex: 0, cell: 'A1', text })
+      assert.equal(r.ok, true, r.error)
+      assert.equal(r.data.via, 'minimalRedline')
+      assert.equal(word.state.text, want)
+      assert.deepEqual(word.state.writes.map((w) => [w.old, w.value]), writes)
+      if (!writes[0][0]) assert.equal(word.state.writes[0].loc, 'before')
+    } finally {
+      word.restore()
+    }
+  }
+})
+
+test('table_set_cell：重写的一句超过 255 字，旁边没改的句子仍不动', async () => {
+  const { executeOfficeCommand } = await import('./officeExecutor.js')
+  const keep = '本协议一式两份。'
+  const long = Array.from({ length: 300 }, (_, k) => String.fromCharCode(0x4e00 + k)).join('') + '。'
+  const word = installWord(keep + long)
+  try {
+    const r = await executeOfficeCommand('table_set_cell', { tableIndex: 0, cell: 'A1', text: keep + 'Rewritten.' })
+    assert.equal(r.ok, true, r.error)
+    assert.equal(word.state.text, keep + 'Rewritten.')
+    assert.equal(word.state.writes.map((w) => w.old).reverse().join(''), long)
   } finally {
     word.restore()
   }
