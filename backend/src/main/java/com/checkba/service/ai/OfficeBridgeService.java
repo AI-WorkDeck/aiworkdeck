@@ -162,7 +162,15 @@ public class OfficeBridgeService {
         if (conversationId == null || conversationId.isBlank()) {
             return errorJson("缺少会话上下文，无法下发 Office 命令。");
         }
-        return dispatch(conversationId, command, args, null);
+        return dispatch(conversationId, command, args, null, timeoutSecondsFor(command));
+    }
+
+    /** 同上，由调用方给等待上限（秒）：系统自己发起、用户没在等的只读命令用（出确认卡前读表格）。 */
+    public String executeOfficeCommand(String conversationId, String command, Map<String, Object> args, int timeoutSeconds) {
+        if (conversationId == null || conversationId.isBlank()) {
+            return errorJson("缺少会话上下文，无法下发 Office 命令。");
+        }
+        return dispatch(conversationId, command, args, null, timeoutSeconds);
     }
 
     /** 跨窗格下发的发起方（dev-board#717）：B 窗格据此强制标修订、记修订记录。 */
@@ -208,16 +216,16 @@ public class OfficeBridgeService {
         o.put("conversationId", origin.conversationId());
         log.info("Cross-pane office command: command={}, targetPane={}, originPane={}",
                 command, target.paneId(), origin.paneId());
-        return dispatch(target.conversationId(), command, args, Map.of("origin", o));
+        return dispatch(target.conversationId(), command, args, Map.of("origin", o), timeoutSecondsFor(command));
     }
 
     /**
      * 下发并阻塞等回传。extra 非空时并入载荷（跨窗格的 origin）。
      */
     private String dispatch(String conversationId, String command, Map<String, Object> args,
-                            Map<String, Object> extra) {
+                            Map<String, Object> extra, int waitSeconds) {
         String requestId = UUID.randomUUID().toString();
-        int timeoutSeconds = timeoutOverrideSeconds > 0 ? timeoutOverrideSeconds : timeoutSecondsFor(command);
+        int timeoutSeconds = timeoutOverrideSeconds > 0 ? timeoutOverrideSeconds : waitSeconds;
         CompletableFuture<OfficeActionResult> future = new CompletableFuture<>();
         pendingRequests.put(requestId, new PendingRequest(conversationId, future));
 
