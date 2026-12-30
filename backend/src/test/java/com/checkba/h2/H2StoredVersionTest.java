@@ -87,9 +87,14 @@ class H2StoredVersionTest {
     }
 
     private void storeWhileWriting(int position, boolean commitDuringStore, ExecutorService pool) throws Exception {
-        Connection c = open();
-        Connection writer = open();
-        Statement s = c.createStatement();
+        try (Connection c = open(); Connection writer = open();
+             Statement s = c.createStatement(); Statement w = writer.createStatement()) {
+            storeWhileWriting(position, commitDuringStore, pool, c, s, writer, w);
+        }
+    }
+
+    private void storeWhileWriting(int position, boolean commitDuringStore, ExecutorService pool,
+                                   Connection c, Statement s, Connection writer, Statement w) throws Exception {
         MVStore store = store(c);
         store.setAutoCommitDelay(1_000_000); // 只在下面手动落盘
         // 两份回滚日志先于表建好，与真实库文件的先后一致
@@ -97,7 +102,6 @@ class H2StoredVersionTest {
         c.setAutoCommit(false);
         writer.setAutoCommit(false);
         s.execute("insert into z0 values(1)");
-        Statement w = writer.createStatement();
         w.execute("insert into z0 values(2)");
         c.commit();
         writer.commit();
