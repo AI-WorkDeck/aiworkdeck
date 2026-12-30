@@ -148,6 +148,15 @@ class MobileCaptureOrganizationEngineTest {
         verify(usage).recordPlatformUsage(null,47L,"test/cheap-model",tokens,"mobile-capture-organization");
         verify(models,never()).getAuxChatModel();assertNull(PlatformAiUserScope.current());
     }
+    @Test void aMatterRestrictedMeanwhileGoesToNoModel() throws Exception {
+        var image=new MockMultipartFile("file",tinyPng());
+        assertEquals("skipped",engine.analyze(47L,image,"a.png","image",captured,()->false).state());
+        verifyNoInteractions(models,dictation,usage);
+        ChatLanguageModel model=mock(ChatLanguageModel.class);
+        when(models.getPlatformAuxChatModel(any(),eq(700),eq(true))).thenReturn(new ChatModelFactory.PlatformChatModel(model,"test/vision"));
+        when(model.generate(anyList())).thenAnswer(call->Response.from(AiMessage.from(extraction("contract","供货合同"))));
+        assertEquals("ready",engine.analyze(47L,image,"a.png","image",captured,()->true).state());
+    }
     @Test void imageIsActuallySubmittedAndDecodeAndSizeFailuresNeverCallModel() throws Exception {
         BufferedImage image=new BufferedImage(2600,1400,BufferedImage.TYPE_INT_RGB);
         var out=new ByteArrayOutputStream();ImageIO.write(image,"png",out);image.flush();

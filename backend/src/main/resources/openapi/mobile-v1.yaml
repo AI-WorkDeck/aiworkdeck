@@ -82,7 +82,7 @@ components:
         reason: { type: string, description: 账户密码操作的机器错误码 }
         kind:
           type: string
-          enum: [DISABLED, UNAVAILABLE, NOT_CONNECTED, NOT_FOUND, REJECTED, REVIEW_ACCOUNT, ALREADY_PAID, IDEMPOTENCY_CONFLICT, password_login_required, MOVE_NOT_REGISTERED]
+          enum: [DISABLED, UNAVAILABLE, NOT_CONNECTED, NOT_FOUND, REJECTED, REVIEW_ACCOUNT, ALREADY_PAID, IDEMPOTENCY_CONFLICT, password_login_required, MOVE_NOT_REGISTERED, UPLOAD_RESTRICTED, UPLOAD_POLICY_UNKNOWN, UPLOAD_PERMIT_REQUIRED]
           description: |
             code=1 时 /api/mobile/billing/* 附带的**机器可读判别位**（dev-board#425）。
             **四端一律按它分支，禁止匹配 message 措辞**——message 经服务端 LangText 在英文部署下
@@ -2645,7 +2645,10 @@ paths:
                   items:
                     type: object
                     required: [key, name]
-                    properties: { key: { type: string }, name: { type: string } }
+                    properties:
+                      key: { type: string }
+                      name: { type: string }
+                      uploadRestricted: { type: boolean, nullable: true, description: 案卷设为只用本机 AI，手机的照片和录音不能经云端上传。旧版桌面端不带；不带时云端沿用上次的答案，没有答案按未知处理。 }
       responses:
         "200":
           description: code 0 + count/totalCount/truncated
@@ -2661,11 +2664,49 @@ paths:
                       totalCount: { type: integer }
                       truncated: { type: boolean }
                   - $ref: '#/components/schemas/Envelope'
+  /api/mobile/media/permits:
+    post:
+      summary: 上传采集件之前先取许可
+      description: |
+        每次上传（含重试）前都要取，deviceId=cloud 也要。许可绑定当前账户、deviceId、projectKey、mediaType 与案卷当时的上传规则，
+        只用于随后那一次 POST /api/mobile/media，放在 X-Upload-Permit 请求头。许可只说明当时可以传，服务端在收文件前后还会重新判断。
+        code 1 且 kind 为 UPLOAD_RESTRICTED 或 UPLOAD_POLICY_UNKNOWN 时不要上传文件，也不要自动重试；原件留在手机上，显示 message。
+      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceId, projectKey, mediaType]
+              properties:
+                deviceId: { type: string, description: 目录里案卷所在电脑的 deviceId（不是手机自己的编号），云端案卷为 cloud }
+                projectKey: { type: string }
+                mediaType: { type: string, enum: [image, video, audio, document] }
+      responses:
+        "200":
+          description: code 0 附许可；不能上传或未登录为 Envelope
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [code, permit]
+                    properties:
+                      code: { type: integer, enum: [0] }
+                      permit: { type: string, description: 原样放进 X-Upload-Permit，不要解析 }
+                  - $ref: '#/components/schemas/Envelope'
   /api/mobile/media:
     post:
       summary: 手机采集归档（幂等键 clientMediaId）
       description: deviceId=cloud 时 projectKey 为目录返回的云项目编号，保存至订阅持久云空间并立即 delivered；其他设备走 ACK 即删的临时中转。organize=true 明确同意按账户现有额度调用低成本辅助模型预读（照片/视频30秒、录音60秒有界；录音仅前30秒抽样），按固定规则命名并打标签；不改变原字节。结果按账户和采集UUID持久化，重试不再次调用模型；失败/跳过保留原名上传，未知结果先重试同UUID，不承诺失败无费用。处理中并发重试返回业务错误，需稍后使用同UUID重试。
-      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+        - name: X-Upload-Permit
+          in: header
+          required: false
+          description: POST /api/mobile/media/permits 返回的许可。旧版客户端不带；服务端打开开关后，不带一律拒收。
+          schema: { type: string }
       requestBody:
         required: true
         content:
@@ -2684,7 +2725,7 @@ paths:
                 organize: { type: boolean, default: false, description: 明确开启本件照片、视频或录音的AI命名与标签；关闭不调用模型。document为既有插件镜像，不参与自动整理。 }
       responses:
         "200":
-          description: 成功 UploadResult；未登录 Envelope(4010)
+          description: 成功 UploadResult；未登录 Envelope(4010)；案卷不收手机上传或许可无效为 Envelope(1)，附 kind 与可直接显示的 message，原件须留在手机上
           content:
             application/json:
               schema:

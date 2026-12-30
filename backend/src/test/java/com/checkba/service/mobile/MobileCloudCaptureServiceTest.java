@@ -37,6 +37,12 @@ class MobileCloudCaptureServiceTest {
         assertEquals(receipt.getFileUid(),result.get("fileUid"));assertEquals(receipt.getProjectUid(),result.get("projectUid"));
         verifyNoInteractions(quota,bytes,files);
     }
+    @Test void aMatterRestrictedMeanwhileTakesNoBytes() {
+        var policy=mock(MobileUploadPolicyService.class);ReflectionTestUtils.setField(service,"uploadPolicy",policy);
+        doThrow(new MobileUploadPolicyService.RefusedException(new MobileUploadPolicyService.Refusal("UPLOAD_RESTRICTED","closed"))).when(policy).requireOpen(1L,"cloud","8","audio");
+        assertThrows(MobileUploadPolicyService.RefusedException.class,()->service.store(1L,"8",clientId,"x.m4a","audio",null,3,new ByteArrayInputStream(new byte[3])));
+        verifyNoInteractions(bytes,files,quota);verify(receipts,never()).saveAndFlush(any());
+    }
     @Test void quotaRejectionCannotWriteAnyBytesOrMetadata() {
         doThrow(new IllegalArgumentException("full")).when(quota).requirePersistentCapacity(1L,3);
         assertThrows(IllegalArgumentException.class,()->service.store(1L,"8",clientId,"x.m4a","audio",null,3,new ByteArrayInputStream(new byte[3])));

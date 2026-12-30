@@ -11,6 +11,7 @@ import com.checkba.repository.UserRepository;
 import com.checkba.service.meeting.TranscriptSources;
 import com.checkba.service.sensitive.SensitiveRecoveryKit;
 import com.checkba.storage.ProjectStorageResolver;
+import com.checkba.service.mobile.CaptureFolderNames;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
@@ -310,6 +311,8 @@ public class ProjectFileAccessService {
         boolean overlaps(Long projectId);
         /** Whether this project's folder itself lies in such a place, so that everything in the project does. */
         boolean coversProject(Long projectId);
+        /** Whether something new at this path in the project's folder would lie in such a place. */
+        boolean coversIn(Long projectId, String relative);
     }
 
     private static volatile LocalAiPlaces localAiPlaces;
@@ -332,6 +335,20 @@ public class ProjectFileAccessService {
     public static boolean inLocalAiPlace(ProjectFile file) {
         LocalAiPlaces places = localAiPlaces;
         return places != null && places.covers(file);
+    }
+
+    /**
+     * Whether photos and recordings from a phone would land in a place that only an AI on this computer may read, so
+     * they must not come through the cloud. Null when this computer cannot say.
+     */
+    public static Boolean capturesRestricted(Long projectId) {
+        LocalAiPlaces places = localAiPlaces;
+        if (places == null) return null;
+        if (places.coversProject(projectId)) return true;
+        for (var kind : List.of(CaptureFolderNames.Kind.MEDIA, CaptureFolderNames.Kind.AUDIO)) {
+            for (String folder : kind.aliases()) if (places.coversIn(projectId, folder + "/capture")) return true;
+        }
+        return false;
     }
 
     private static boolean inLocalAiPlace(Path path) {

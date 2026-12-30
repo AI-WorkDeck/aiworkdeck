@@ -28,6 +28,7 @@ import {
   sendPaneBye,
   postOfficeResult,
   postDictate,
+  uploadRelayDocument,
 } from './api.js'
 import { t } from './i18n.js'
 
@@ -513,4 +514,29 @@ test('createProjectFile：要求独占名字时才带 uniqueName，普通上传�
     await createProjectFile(cloud, 3, { name: 'a.pdf', fileType: 'pdf', size: 9 })
     assert.deepEqual(JSON.parse(f.calls.at(-1).options.body), { parentId: null, name: 'a.pdf', fileType: 'pdf', fileSize: 9 })
   } finally { f.restore() }
+})
+
+test('a document copy asks for an upload permit first and carries it (dev-board#484)', async () => {
+  const file = { bytes: new Uint8Array([1]), fileName: 'a.docx', deviceId: 'mac', projectKey: '42', clientMediaId: 'c1' }
+  const server = { serverUrl: 'https://addin.example.com', token: 'awdt_1' }
+  const run = async (answer) => {
+    const f = stubFetch((url) => url.endsWith('/permits') ? answer : jsonReply({ code: 0 }))
+    try {
+      const error = await uploadRelayDocument(server, file).then(() => null, (e) => e.message)
+      return { error, uploads: f.calls.filter((c) => c.url.endsWith('/api/mobile/media')), asked: f.calls.find((c) => c.url.endsWith('/permits')) }
+    } finally { f.restore() }
+  }
+  const given = await run(jsonReply({ code: 0, permit: 'P1' }))
+  assert.deepEqual(JSON.parse(given.asked.options.body), { deviceId: 'mac', projectKey: '42', mediaType: 'document' })
+  assert.equal(given.uploads.length, 1)
+  assert.equal(given.uploads[0].options.headers['X-Upload-Permit'], 'P1')
+
+  const refused = await run(jsonReply({ code: 1, kind: 'UPLOAD_RESTRICTED', message: 'no' }))
+  assert.equal(refused.error, 'no')
+  assert.equal(refused.uploads.length, 0, 'nothing is sent')
+
+  const older = await run(jsonReply({}, false, 404))
+  assert.equal(older.error, null)
+  assert.equal(older.uploads.length, 1)
+  assert.equal('X-Upload-Permit' in older.uploads[0].options.headers, false)
 })

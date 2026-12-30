@@ -118,6 +118,13 @@
   关掉后新回答不再带标识，已有的保留。
 - 手机项目摘要的内容审核：`AWD_ASSISTANT_SUMMARY_CHECK_ENABLED`（即 `mobile.assistant.summary-check-enabled`），默认关。
   **现行规则会误拦正常刑案摘要，用测试集校准之前任何服务器都不要打开**。核对启动日志「手机项目摘要的内容审核：打开 / 关闭」。
+- 手机上传许可：`AWD_MOBILE_UPLOAD_PERMIT_REQUIRED`（即 `mobile.upload-permit-required`），默认关。
+  关着时，已知「只用本机 AI」的案卷不收手机的照片和录音，其他案卷旧版手机照常上传；打开后，没有许可的上传一律拒收，旧版手机和旧版 Office/WPS 插件都不能再传。
+  **打开前两条都要满足**：手机四端和插件的新版都已上架；下面的数字说明还在用旧版上传的已经很少。只有数字，不含账号和文件名；鸿蒙计在 `other`，后端重启过的那天 `accounts` 可能偏多：
+  ```sql
+  SELECT count_date, platform, with_permit, uploads, accounts
+    FROM mobile_upload_count WHERE count_date > CURRENT_DATE - 14 ORDER BY 1, 2, 3;
+  ```
 - **核对「官网已注销、后端还留着」的账号（只读）**：`GET /api/admin/closed-accounts`，北京、新加坡、案件库三处用法相同，要管理员会话。
   在服务器上走回环，不经公网：
   ```bash

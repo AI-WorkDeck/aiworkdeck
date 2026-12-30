@@ -130,6 +130,8 @@ public class MobileRelayStoreService {
     }
 
     @Autowired(required = false)
+    private MobileUploadPolicyService uploadPolicy;
+    @Autowired(required = false)
     private com.checkba.repository.MobileProjectManifestRepository directoryManifests;
     @Autowired(required = false)
     private com.checkba.repository.MobileFileBackupRepository fileBackups;
@@ -150,6 +152,7 @@ public class MobileRelayStoreService {
         if (projectKey == null || projectKey.isBlank()) throw new IllegalArgumentException("projectKey required");
         if (cloudUsers != null) cloudUsers.lockStorageOwner(userId);
         dirRepository.deleteByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey);
+        if (uploadPolicy != null) uploadPolicy.projectRemoved(userId, deviceId, projectKey);
         if (directoryManifests != null)
             directoryManifests.findByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey).ifPresent(directoryManifests::delete);
         if (projectSummaries != null) projectSummaries.deleteByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey);
@@ -181,7 +184,12 @@ public class MobileRelayStoreService {
         }
     }
 
-    public record DirEntry(String key, String name, String projectUid, Long cloudProjectId, String projectType, Boolean owned) {
+    /** uploadRestricted: whether the matter stays with the AI on that computer; null from a computer that does not say (dev-board#484). */
+    public record DirEntry(String key, String name, String projectUid, Long cloudProjectId, String projectType, Boolean owned,
+                           Boolean uploadRestricted) {
+        public DirEntry(String key, String name, String projectUid, Long cloudProjectId, String projectType, Boolean owned) {
+            this(key, name, projectUid, cloudProjectId, projectType, owned, null);
+        }
         public DirEntry(String key, String name, String projectUid, Long cloudProjectId) { this(key, name, projectUid, cloudProjectId, null, null); }
         public DirEntry(String key, String name) { this(key, name, null, null, null, null); }
     }
@@ -222,6 +230,9 @@ public class MobileRelayStoreService {
                     userId, deviceId);
             return new DirectoryReplaceResult(0, 0, false);
         }
+
+        // The whole list, before it is cut to the limit: a restricted matter counts even when phones do not see it
+        if (uploadPolicy != null) uploadPolicy.record(userId, deviceId, projects);
 
         int totalCount = projects.size();
         boolean truncated = totalCount > MAX_DIR_ENTRIES;
@@ -500,6 +511,8 @@ public class MobileRelayStoreService {
             MobileMediaInbox receipt = mediaMoves.deliveredReplay(userId, deviceId, projectKey, clientMediaId);
             if (receipt != null) return receipt;
         }
+
+        if (uploadPolicy != null) uploadPolicy.requireOpen(userId, deviceId, projectKey, mediaType);
 
         // 配额检查在写盘之前、按声明大小做（controller 传 MultipartFile.getSize()，就是实际
         // 字节数）。只计未投递的 blob：桌面端收走（ACK）即释放，空间循环利用。

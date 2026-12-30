@@ -89,6 +89,8 @@ public class AccountDeletionService {
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileFileBackupRepository mobileBackups;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.repository.MobileUploadRestrictionRepository uploadRestrictions;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.service.mobile.MobileVersionObjectService versionObjects;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.ChatSuggestionRepository chatSuggestions;
@@ -247,6 +249,7 @@ public class AccountDeletionService {
         if (captureReceipts != null) captureReceipts.deleteByUserId(userId);
         long media = inboxRepository.deleteByUserId(userId);
         long projects = dirRepository.deleteByUserId(userId);
+        if (uploadRestrictions != null) uploadRestrictions.deleteByUserId(userId);
         long devices = deviceStateRepository.deleteByUserId(userId);
         long transfers = transferRepository.deleteByUserId(userId);
         long sessions = sessionRepository.deleteByUserId(userId);

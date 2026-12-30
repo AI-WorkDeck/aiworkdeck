@@ -319,6 +319,14 @@ public class GlobalExceptionHandler {
         return current.getRequest().getMethod() + " " + (pattern == null ? "-" : pattern);
     }
 
+    /** dev-board#484: the file stays on the phone; phones show the message as it is. */
+    @ExceptionHandler(com.checkba.service.mobile.MobileUploadPolicyService.RefusedException.class)
+    public ResponseEntity<Map<String, Object>> handleUploadRefused(
+            com.checkba.service.mobile.MobileUploadPolicyService.RefusedException e) {
+        log.info("Phone upload refused: {}", e.refusal().kind());
+        return ResponseEntity.ok(e.refusal().envelope());
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleIllegalArgumentException(IllegalArgumentException e) {
         if (phoneRequest()) log.warn("Phone request refused: {}", e.getClass().getSimpleName());

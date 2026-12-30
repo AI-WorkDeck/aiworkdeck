@@ -99,6 +99,15 @@ class AccountDeletionServiceTest {
         verify(calendarPushDevices).deleteByUserId(7L);verify(calendarDeliveries).deleteByUserId(7L);
     }
 
+    @Test
+    void removesWhatComputersSaidAboutPhoneUploads() {
+        Fixture f=fixture(List.of());
+        var restrictions=mock(com.checkba.repository.MobileUploadRestrictionRepository.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(f.svc(),"uploadRestrictions",restrictions);
+        f.svc().deleteAccount(7L);
+        verify(restrictions).deleteByUserId(7L);
+    }
+
     private record Fixture(AccountDeletionService svc, UserRepository users,
                            MobileMediaInboxRepository inbox, MobileRelayBlobStore blobs,
                            UserSessionRepository sessions, MobileProjectDirRepository dirs,

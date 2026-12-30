@@ -39,6 +39,7 @@ public final class ProjectDeletionRetention {
             // 防重复的回执：没有内容，删了会把同一份东西再收一遍
             Map.entry("DesktopAssistantCopyReceipt.projectId", "对话导入回执，防止同一段对话再导入一次"),
             Map.entry("MobileCloudReceipt.projectId", "手机上传回执，防止同一份文件再收一次"),
+            Map.entry("MobileUploadRestriction.cloudProjectId", "那台电脑最后一次说的「案卷收不收手机上传」；云端案卷删了，电脑上那份还在，删掉这行就把已知的受限忘了；只有编号和是否受限，注销账户时删"),
             Map.entry("MobileCaptureRemoval.projectId", "手机移动文件的崩溃恢复记录，防止误删后来的同名文件"),
             // 指向别处的对应关系，由那一侧更新
             Map.entry("AddinProjectLink.cloudProjectId", "插件与桌面项目的对应关系，云端项目没了会重建并改指新的"),
@@ -84,6 +85,8 @@ public final class ProjectDeletionRetention {
             Map.entry("列 MobileCaptureReceipt.projectKey", "留：手机拍摄的回执，没有内容，注销账户时删"),
             Map.entry("列 MobileCaptureOrganization.projectKey", "未随案卷删：手机拍摄的命名结果，注销账户时删"),
             Map.entry("列 MobileVersionObject.projectKey", "删：版本历史的云端备份，桌面删案卷时留清除标记，联网后通知云端删（LocalVersionObjectStore）"),
+            Map.entry("列 MobileUploadRestriction.projectKey", "留：那台电脑最后一次说的收不收手机上传，理由同 KEPT；桌面删案卷后标记已删，仍按最后一次的答案处理，注销账户时删"),
+            Map.entry("列 MobileUploadRestriction.projectUid", "留：同上"),
             Map.entry("列 AddinProjectLink.projectKey", "留：插件与桌面案卷的对应关系，理由同 KEPT"),
             Map.entry("列 MobileAssistantDesktopCopy.targetProjectUid", "留：手机对话存到电脑的交接记录，属于本人"),
             Map.entry("列 MobileAssistantDesktopCopy.targetProjectKey", "留：同上"),

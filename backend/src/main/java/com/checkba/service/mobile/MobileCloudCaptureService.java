@@ -28,6 +28,8 @@ public class MobileCloudCaptureService {
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private MobileMediaMoveService mediaMoves;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private MobileUploadPolicyService uploadPolicy;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
     private MobileCaptureOrganizationService captureOrganization;
 
     public List<Map<String,Object>> status(Long userId, List<String> ids) {
@@ -63,6 +65,7 @@ public class MobileCloudCaptureService {
         if (!Set.of("audio","image","video","document").contains(mediaType)) throw new IllegalArgumentException("Invalid media type");
         if (size<=0 || size>CloudStorageQuotaService.RELAY_BYTES) throw new IllegalArgumentException(
                 LangText.of("单文件上限为 200MB", "The file limit is 200MB"));
+        if (uploadPolicy != null) uploadPolicy.requireOpen(userId,"cloud",projectKey,mediaType);
         quota.requirePersistentCapacity(userId,size);
         String clean=Objects.toString(name,"capture").replace('\\','/');
         clean=clean.substring(clean.lastIndexOf('/')+1).replaceAll("[\\p{Cntrl}]", "_");

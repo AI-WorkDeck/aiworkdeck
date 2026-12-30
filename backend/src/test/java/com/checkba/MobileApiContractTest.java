@@ -108,6 +108,30 @@ class MobileApiContractTest {
     }
 
     @Test
+    void uploadPermitsAndRefusalsMatchTheContract() throws Exception {
+        String sid=register("permit_contract_"+System.nanoTime());
+        String directory="""
+                {"deviceId":"permit-mac","deviceName":"Mac","projects":[
+                  {"key":"42","name":"Open","uploadRestricted":false},{"key":"43","name":"Closed","uploadRestricted":true},{"key":"44","name":"Unknown"}]}""";
+        mvc.perform(put("/api/mobile/projects").header("X-Session-Id",sid).contentType(APPLICATION_JSON).content(directory))
+                .andExpect(jsonPath("$.code").value(0)).andExpect(openApi().isValid(validator));
+        for (var expected:Map.of("42","","43","UPLOAD_RESTRICTED","44","UPLOAD_POLICY_UNKNOWN").entrySet()) {
+            var asked=mvc.perform(post("/api/mobile/media/permits").header("X-Session-Id",sid).contentType(APPLICATION_JSON)
+                    .content("{\"deviceId\":\"permit-mac\",\"projectKey\":\""+expected.getKey()+"\",\"mediaType\":\"audio\"}"))
+                    .andExpect(status().isOk()).andExpect(openApi().isValid(validator)).andReturn();
+            var answer=om.readTree(asked.getResponse().getContentAsString(StandardCharsets.UTF_8));
+            org.junit.jupiter.api.Assertions.assertEquals(expected.getValue(),answer.path("kind").asText());
+            var upload=multipart("/api/mobile/media").file(new MockMultipartFile("file","a.m4a","audio/mp4",new byte[]{1}))
+                    .param("deviceId","permit-mac").param("projectKey",expected.getKey()).param("clientMediaId",java.util.UUID.randomUUID().toString())
+                    .param("fileName","a.m4a").param("mediaType","audio").header("X-Session-Id",sid);
+            if (answer.has("permit")) upload.header("X-Upload-Permit",answer.path("permit").asText());
+            mvc.perform(upload).andExpect(jsonPath("$.code").value("43".equals(expected.getKey())?1:0)).andExpect(openApi().isValid(validator));
+        }
+        mvc.perform(post("/api/mobile/media/permits").contentType(APPLICATION_JSON).content("{\"deviceId\":\"cloud\",\"projectKey\":\"1\",\"mediaType\":\"image\"}"))
+                .andExpect(jsonPath("$.code").value(4010)).andExpect(openApi().isValid(validator));
+    }
+
+    @Test
     void captureOrganizationIsOptInOwnedAndStableAcrossRetriesAndStatus() throws Exception {
         String sid=register("organize_"+System.nanoTime());
         Long user=com.checkba.controller.AuthController.getUserIdFromSession(sid);
@@ -119,7 +143,7 @@ class MobileApiContractTest {
                 .param("fileName","original.jpg").param("mediaType","image").header("X-Session-Id",sid);
         mvc.perform(disabled).andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.organization").doesNotExist()).andExpect(openApi().isValid(validator));
         org.mockito.Mockito.verifyNoInteractions(captureEngine);
-        when(captureEngine.analyze(eq(user),any(),eq("original.jpg"),eq("image"),any())).thenReturn(
+        when(captureEngine.analyze(eq(user),any(),eq("original.jpg"),eq("image"),any(),any())).thenReturn(
                 new com.checkba.service.mobile.MobileCaptureOrganizationEngine.Result("ready","营业执照_AB123_示例公司.jpg",List.of("营业执照"),Map.of("identifier","AB123","identifierKind","registration_number")));
         var enabled=multipart("/api/mobile/media").file(new MockMultipartFile("file","original.jpg","image/jpeg",bytes))
                 .param("deviceId","organize-device").param("projectKey","42").param("clientMediaId",id)
@@ -129,7 +153,7 @@ class MobileApiContractTest {
                 .andExpect(jsonPath("$.organization.tags[0]").value("营业执照")).andExpect(openApi().isValid(validator)).andReturn();
         long inboxId=om.readTree(reply.getResponse().getContentAsString()).path("id").asLong();
         mvc.perform(enabled).andExpect(jsonPath("$.id").value(inboxId)).andExpect(openApi().isValid(validator));
-        org.mockito.Mockito.verify(captureEngine,org.mockito.Mockito.times(1)).analyze(eq(user),any(),eq("original.jpg"),eq("image"),any());
+        org.mockito.Mockito.verify(captureEngine,org.mockito.Mockito.times(1)).analyze(eq(user),any(),eq("original.jpg"),eq("image"),any(),any());
         mvc.perform(get("/api/mobile/inbox").param("deviceId","organize-device").header("X-Session-Id",sid))
                 .andExpect(openApi().isValid(validator)).andExpect(jsonPath("$[1].organization.state").value("ready"));
         mvc.perform(get("/api/mobile/inbox/"+inboxId+"/content").header("X-Session-Id",sid)).andExpect(content().bytes(bytes));
@@ -141,7 +165,7 @@ class MobileApiContractTest {
                 .param("deviceId","organize-device").param("projectKey","42").param("clientMediaId",java.util.UUID.randomUUID().toString())
                 .param("fileName","original.jpg").param("mediaType","image").param("organize","true").header("X-Session-Id",other))
                 .andExpect(jsonPath("$.code").value(1)).andExpect(openApi().isValid(validator));
-        org.mockito.Mockito.verify(captureEngine,org.mockito.Mockito.times(1)).analyze(any(),any(),any(),any(),any());
+        org.mockito.Mockito.verify(captureEngine,org.mockito.Mockito.times(1)).analyze(any(),any(),any(),any(),any(),any());
     }
 
     @Test
@@ -151,7 +175,7 @@ class MobileApiContractTest {
         Long user=com.checkba.controller.AuthController.getUserIdFromSession(sid);
         String id=java.util.UUID.randomUUID().toString();
         relayStore.replaceDirectory(user,"zdr-device","Device",List.of(new MobileRelayStoreService.DirEntry("42","Fixture")));
-        when(captureEngine.analyze(eq(user),any(),eq("photo.jpg"),eq("image"),any())).thenReturn(
+        when(captureEngine.analyze(eq(user),any(),eq("photo.jpg"),eq("image"),any(),any())).thenReturn(
                 new com.checkba.service.mobile.MobileCaptureOrganizationEngine.Result("failed","photo.jpg",List.of(),Map.of(),
                         com.checkba.service.mobile.MobileCaptureOrganizationEngine.REASON_ZERO_RETENTION_VISION));
         String notice=com.checkba.service.ai.ChatModelFactory.captureNoVisionNotice();
@@ -167,7 +191,7 @@ class MobileApiContractTest {
                 .andExpect(jsonPath("$[0].organization.notice").value(notice)).andExpect(openApi().isValid(validator));
         // an ordinary failure stays without a notice
         String id2=java.util.UUID.randomUUID().toString();
-        when(captureEngine.analyze(eq(user),any(),eq("other.jpg"),eq("image"),any())).thenReturn(
+        when(captureEngine.analyze(eq(user),any(),eq("other.jpg"),eq("image"),any(),any())).thenReturn(
                 new com.checkba.service.mobile.MobileCaptureOrganizationEngine.Result("failed","other.jpg",List.of(),Map.of()));
         mvc.perform(multipart("/api/mobile/media").file(new MockMultipartFile("file","other.jpg","image/jpeg",new byte[]{1,1,1}))
                 .param("deviceId","zdr-device").param("projectKey","42").param("clientMediaId",id2)
@@ -183,7 +207,7 @@ class MobileApiContractTest {
         String id=java.util.UUID.randomUUID().toString();
         var file=new MockMultipartFile("file","source.m4a","audio/mp4",new byte[]{1,2,3});
         var entered=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);
-        when(captureEngine.analyze(eq(user),any(),any(),any(),any())).thenAnswer(call->{
+        when(captureEngine.analyze(eq(user),any(),any(),any(),any(),any())).thenAnswer(call->{
             entered.countDown();release.await(5,java.util.concurrent.TimeUnit.SECONDS);
             return new com.checkba.service.mobile.MobileCaptureOrganizationEngine.Result("failed","source.m4a",List.of(),Map.of());
         });
@@ -196,13 +220,13 @@ class MobileApiContractTest {
         org.junit.jupiter.api.Assertions.assertEquals("failed",captureOrganization.prepare(user,"device","42",id,"source.m4a","audio",null,file,true).get("state"));
         var renamedRetry=captureOrganization.prepare(user,"device","42",id,"现场录音.m4a","audio",null,file,true);
         org.junit.jupiter.api.Assertions.assertEquals("source.m4a",renamedRetry.get("originalName"),"语言切换不是采集身份变化，保留首次原名");
-        org.mockito.Mockito.verify(captureEngine,org.mockito.Mockito.times(1)).analyze(any(),any(),any(),any(),any());
+        org.mockito.Mockito.verify(captureEngine,org.mockito.Mockito.times(1)).analyze(any(),any(),any(),any(),any(),any());
         String interrupted=java.util.UUID.randomUUID().toString();
         var row=new com.checkba.model.entity.MobileCaptureOrganization();row.setUserId(user);row.setClientMediaId(interrupted);
         row.setDeviceId("device");row.setProjectKey("42");row.setOriginalName("source.m4a");row.setFileName("source.m4a");row.setMediaType("audio");row.setFileSize(3);
         row.setState("processing");row.setRuleVersion("2026-10-30");row.setStartedAt(LocalDateTime.now().minusMinutes(5));organizationRecords.saveAndFlush(row);
         org.junit.jupiter.api.Assertions.assertEquals("failed",captureOrganization.prepare(user,"device","42",interrupted,"source.m4a","audio",null,file,true).get("state"));
-        org.mockito.Mockito.verify(captureEngine,org.mockito.Mockito.times(1)).analyze(any(),any(),any(),any(),any());
+        org.mockito.Mockito.verify(captureEngine,org.mockito.Mockito.times(1)).analyze(any(),any(),any(),any(),any(),any());
         // Legacy plugin mirroring does not acquire a decision row or impose new UUID/name/size rules.
         org.junit.jupiter.api.Assertions.assertNull(captureOrganization.prepare(user,"device","42","legacy-document-id","draft.docx","document",null,file,true));
     }
@@ -217,7 +241,7 @@ class MobileApiContractTest {
                 .content("{\"projectType\":\"BLANK\",\"name\":\"Organized cloud fixture\"}")).andReturn();
         long projectId=om.readTree(project.getResponse().getContentAsString()).path("id").asLong();
         String id=java.util.UUID.randomUUID().toString();byte[] bytes="original unmodified recording".getBytes(StandardCharsets.UTF_8);
-        when(captureEngine.analyze(eq(user),any(),any(),eq("audio"),any())).thenReturn(new com.checkba.service.mobile.MobileCaptureOrganizationEngine.Result(
+        when(captureEngine.analyze(eq(user),any(),any(),eq("audio"),any(),any())).thenReturn(new com.checkba.service.mobile.MobileCaptureOrganizationEngine.Result(
                 "ready","设备交接_2026-10-30.m4a",List.of("录音","设备交接"),Map.of("coverage","audio_prefix_30s")));
         var upload=multipart("/api/mobile/media").file(new MockMultipartFile("file","recording.m4a","audio/mp4",bytes))
                 .param("deviceId","cloud").param("projectKey",String.valueOf(projectId)).param("clientMediaId",id)
@@ -232,7 +256,7 @@ class MobileApiContractTest {
         org.junit.jupiter.api.Assertions.assertEquals(2,fileTags.getTagsByFileId(fileId).size());
         mvc.perform(get("/api/mobile/catalog/"+body.path("projectUid").asText()+"/files/"+body.path("fileUid").asText()+"/content")
                 .header("X-Session-Id",sid)).andExpect(content().bytes(bytes));
-        org.mockito.Mockito.verify(captureEngine,org.mockito.Mockito.times(1)).analyze(any(),any(),any(),any(),any());
+        org.mockito.Mockito.verify(captureEngine,org.mockito.Mockito.times(1)).analyze(any(),any(),any(),any(),any(),any());
     }
 
     @Test
@@ -243,7 +267,7 @@ class MobileApiContractTest {
         byte[] bytes="organized move bytes".getBytes(StandardCharsets.UTF_8);
         String source=java.util.UUID.randomUUID().toString(),target=java.util.UUID.randomUUID().toString();
         var file=new MockMultipartFile("file","source.jpg","image/jpeg",bytes);
-        when(captureEngine.analyze(eq(user),any(),any(),any(),any())).thenReturn(new com.checkba.service.mobile.MobileCaptureOrganizationEngine.Result(
+        when(captureEngine.analyze(eq(user),any(),any(),any(),any(),any())).thenReturn(new com.checkba.service.mobile.MobileCaptureOrganizationEngine.Result(
                 "ready","现场照片_设备.jpg",List.of("现场照片"),Map.of("coverage","image")));
         var organized=captureOrganization.prepare(user,"source","41",source,"source.jpg","image",null,file,true);
         relayStore.storeMedia(user,"source","41",source,String.valueOf(organized.get("fileName")),"image",LocalDateTime.now(),bytes.length,new java.io.ByteArrayInputStream(bytes));
@@ -258,7 +282,7 @@ class MobileApiContractTest {
                 .andExpect(jsonPath("$.organization.archiveName").value("现场照片_设备-"+target.substring(0,8)+".jpg"))
                 .andExpect(openApi().isValid(validator));
         mvc.perform(upload).andExpect(jsonPath("$.organization.state").value("ready"));
-        org.mockito.Mockito.verify(captureEngine,org.mockito.Mockito.times(1)).analyze(any(),any(),any(),any(),any());
+        org.mockito.Mockito.verify(captureEngine,org.mockito.Mockito.times(1)).analyze(any(),any(),any(),any(),any(),any());
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,()->captureOrganization.prepare(user,"target","42",target,
                 "Site photo.jpg","image",null,new MockMultipartFile("file","source.jpg","image/jpeg",new byte[bytes.length]),false));
     }
