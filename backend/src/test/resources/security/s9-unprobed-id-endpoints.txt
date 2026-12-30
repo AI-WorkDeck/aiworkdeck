@@ -65,6 +65,7 @@ GET /api/mobile/assistants/{id}/assignments
 GET /api/mobile/assistants/{id}/chat
 GET /api/mobile/backup/version-objects/{sha}
 GET /api/mobile/backup/version-objects/{sha}/parts/{index}
+GET /api/mobile/backup/version-objects/{sha}/parts/{index}/direct
 GET /api/mobile/catalog/{uid}/files
 GET /api/mobile/catalog/{uid}/files/{fileUid}/content
 GET /api/mobile/inbox/{id}/content
@@ -89,6 +90,7 @@ GET /api/plugins/{id}/mcp/servers
 GET /api/plugins/{id}/settings
 GET /api/plugins/{pluginId}/ai/status
 GET /api/projects/{id}
+GET /api/projects/{id}/also-deleted
 GET /api/projects/{id}/local-path
 GET /api/public/tabular-share/{token}/meta
 GET /api/shareholder-meeting/{checkId}

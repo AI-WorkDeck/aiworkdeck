@@ -83,6 +83,25 @@ class CloudMemberProxyJsonTest {
         };
     }
 
+    /** 从案件库移除之前问那边有没有评估材料（dev-board#3020）；老版本没有这个接口，不能当成没有。 */
+    @Test
+    void whetherTheLibraryHoldsAssessmentsIsOnlyAnsweredWhenTheLibrarySaysSo() {
+        conn.setUserId(9L);
+        for (boolean there : new boolean[]{true, false}) {
+            canned = "{\"code\":0,\"data\":{\"assessments\":" + there + "}}";
+            assertEquals(Map.of("assessments", there), cloud.libraryAlsoDeleted(7L, 9L));
+        }
+        assertEquals("https://case.example.com/api/projects/55/also-deleted", gets.get(0));
+        for (String other : List.of("{\"code\":1,\"message\":\"无权删除此项目\"}", "{\"code\":1,\"data\":{\"assessments\":false}}", "{\"code\":0}", "{\"code\":0,\"data\":{}}",
+                "{\"code\":0,\"data\":{\"assessments\":null}}", "<html></html>", "")) {
+            canned = other;
+            assertThrows(RuntimeException.class, () -> cloud.libraryAlsoDeleted(7L, 9L), other);
+        }
+        gets.clear();
+        assertThrows(RuntimeException.class, () -> cloud.libraryAlsoDeleted(7L, 10L), "someone else's connection");
+        assertEquals(List.of(), gets);
+    }
+
     /** 本机连着某个官网账户；{@code accountId} 是两侧唯一对得上的键。 */
     private void localAccount(String accountId) {
         com.checkba.service.account.AccountService acc =

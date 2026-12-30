@@ -86,6 +86,13 @@ test('firm portals are host plus path, and never ours in another brand', () => {
   for (const v of ['aifirm.aiworkdeck.com/all', 'new.aiworkdeck.com/x', 'x.workdeck.ai/y']) assert.match(portal(v), /hosts\.firmPortals\.0: .* default brand/, v)
 })
 
+test('file download hosts are bare host names, and never ours in another brand', () => {
+  const host = (v) => broken(({ edit }) => edit('brand.json', (b) => { b.sites.cn.hosts.fileDownloads = [v] }))
+  assert.equal(host('files-dl.acmedesk.example'), '')
+  for (const v of ['https://files-dl.acmedesk.example', 'files-dl.acmedesk.example/', 'files-dl.acmedesk.example:443', '*.acmedesk.example', 'Files.acmedesk.example', '10.0.0.1', 'localhost']) assert.match(host(v), /fileDownloads\[0\].*does not match/, v)
+  assert.match(host('files-dl.aiworkdeck.com'), /hosts\.fileDownloads\.0: .* default brand/)
+})
+
 test('marketplace keys of the default brand equal the trusted ones: none lost, none left over', () => {
   const { registryKeys } = JSON.parse(fs.readFileSync(path.join(DEFAULT_BRAND_DIR, 'brand.json'), 'utf8')).trust
   const pem = (dir, rel) => fs.readFileSync(path.join(dir, rel), 'utf8').trim().split('\n').map((l) => `      ${l}`).join('\n')

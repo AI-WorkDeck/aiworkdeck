@@ -50,10 +50,11 @@ test('only actual saved receipts refresh the matching project, once', async () =
   await vm.refresh(); assert.equal(events.length, 1)
 })
 test('a failed receipt the user can fix turns red and opens a panel that says what', async () => {
-  for (const message of ['project', 'save']) {
+  for (const message of ['project', 'save', 'gone']) {
     const { vm } = create(async () => ({ active: true, error: '', items: [{ ...row('failed'), message }] }))
     await vm.refresh()
     assert.equal(vm.hasFailure, true); assert.equal(vm.visible, true); assert.equal(vm.summary, '需要处理')
+    assert.ok(zh.mobileReceive['error_' + message])
   }
 })
 // dev-board#2517: a signed-in account that never used the phone app saw 「检查中」 every minute,
@@ -95,11 +96,12 @@ test('the saved count does not blink to an orange 检查中 on each routine chec
   assert.match(source, /class="receive-dot" :class="\{ busy, failed: hasFailure, quiet \}"/)
 })
 test('files waiting to retry a download show a quiet grey count, never red', async () => {
-  for (const message of ['connection', 'download']) {
+  for (const message of ['connection', 'download', 'incomplete']) {
     const { vm } = create(async () => ({ active: true, error: '', items: [{ ...row('failed', 42, 1), message }, { ...row('failed', 42, 2), message }] }))
     await vm.refresh()
     assert.equal(vm.hasFailure, false, message); assert.equal(vm.visible, true, message); assert.equal(vm.quiet, true, message)
     assert.equal(vm.summary, '2 件待重试', message)
+    assert.ok(zh.mobileReceive['error_' + message], message)
   }
 })
 test('something the user must fix outranks the quiet states', async () => {
