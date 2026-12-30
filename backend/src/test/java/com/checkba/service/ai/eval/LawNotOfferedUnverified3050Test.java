@@ -283,6 +283,71 @@ class LawNotOfferedUnverified3050Test {
         assertTrue(blogOut.contains("未核实") && blogOut.contains("未登录"), blogOut);
     }
 
+    @Test
+    @DisplayName("要求 3：ASK 模式（未下发法宝工具）与交办模式（仅白名单读工具）引用法条均须标未核实（中英文）")
+    void askModeAndAssignmentRunWithoutPkulawToolsMarkUnverified() {
+        // ASK 模式中文（普通引用：直接由服务端确定性追加未核实，不浪费额外 LLM 轮次）
+        EvalCase askZh = new EvalCase();
+        askZh.id = "ask-mode-zh";
+        askZh.mode = "ASK";
+        askZh.userInput = "民法典第585条怎么规定的";
+        askZh.turns = turnsOf(
+                "<final>按《民法典》第585条，当事人可以请求法院适当减少违约金。</final>");
+        EvalHarness.RunResult askZhRes = EvalHarness.run(askZh);
+        assertFalse(askZhRes.toolNamesOfferedPerLlmCall().get(0).contains("get_law_article"),
+                "ASK 模式不应下发法宝工具");
+        assertEquals(0, askZhRes.remainingScriptTurns());
+        assertTrue(assistantAnswerText(askZhRes).contains("未核实"), assistantAnswerText(askZhRes));
+
+        // ASK 模式中文（写「经核实」：触发补标轮更正 + 兜底标未核实）
+        EvalCase askClaimZh = new EvalCase();
+        askClaimZh.id = "ask-mode-claim-zh";
+        askClaimZh.mode = "ASK";
+        askClaimZh.userInput = "民法典第585条怎么规定的";
+        askClaimZh.turns = turnsOf(
+                "<final>经核实，按《民法典》第585条可以请求酌减。</final>",
+                "<final>以上供参考。</final>");
+        EvalHarness.RunResult askClaimRes = EvalHarness.run(askClaimZh);
+        assertEquals(0, askClaimRes.remainingScriptTurns(), "ASK 模式写「经核实」必须触发补标轮");
+        assertTrue(assistantAnswerText(askClaimRes).contains("未核实"), assistantAnswerText(askClaimRes));
+
+        // ASK 模式英文（普通引用：直接由服务端确定性追加 Unverified）
+        EvalCase askEn = new EvalCase();
+        askEn.id = "ask-mode-en";
+        askEn.mode = "ASK";
+        askEn.userInput = "What does Article 585 of the Civil Code say?";
+        askEn.turns = turnsOf(
+                "<final>Under Article 585 of the Civil Code, excessive liquidated damages may be reduced.</final>");
+        EvalHarness.RunResult askEnRes = EvalHarness.run(askEn);
+        assertEquals(0, askEnRes.remainingScriptTurns());
+        assertTrue(assistantAnswerText(askEnRes).toLowerCase().contains("unverified"), assistantAnswerText(askEnRes));
+
+        // ASK 模式未引法条不误标
+        EvalCase askNoCite = new EvalCase();
+        askNoCite.id = "ask-mode-nocite";
+        askNoCite.mode = "ASK";
+        askNoCite.userInput = "合同违约金怎么谈判";
+        askNoCite.turns = turnsOf(
+                "<final>建议先明确违约损失的计算口径，再协商合理的违约金上限。</final>",
+                "<final>不应执行这一轮</final>");
+        EvalHarness.RunResult askNoCiteRes = EvalHarness.run(askNoCite);
+        assertEquals(1, askNoCiteRes.remainingScriptTurns(), "ASK 模式未引法条不应误标");
+
+        // 交办运行（ASSIGNMENT_RUN_TOOLS 不含法宝工具）
+        EvalCase assignZh = new EvalCase();
+        assignZh.id = "assignment-run-zh";
+        assignZh.mode = "AGENT";
+        assignZh.conversationScope = "assignment";
+        assignZh.userInput = "帮我审一下这份违约条款";
+        assignZh.turns = turnsOf(
+                "<final>根据《民法典》第585条，对方约定的违约金过高，可以请求酌减。</final>",
+                "<final>以上供参考。</final>");
+        EvalHarness.RunResult assignRes = EvalHarness.run(assignZh);
+        assertFalse(assignRes.toolNamesOfferedPerLlmCall().get(0).contains("get_law_article"),
+                "交办白名单不应下发法宝工具");
+        assertEquals(0, assignRes.remainingScriptTurns(), "交办运行未下发法宝工具且引用法条必须触发补标");
+        assertTrue(assistantAnswerText(assignRes).contains("未核实"), assistantAnswerText(assignRes));
+    }
 
     @Test
     @DisplayName("要求 3：桌面自带钥匙/本机模型未登录平台时隐藏法宝工具，引用法条须标未核实并写明未登录")
@@ -338,6 +403,69 @@ class LawNotOfferedUnverified3050Test {
                 "自连法宝 MCP 抛 PluginMcpException 时必须返回 [pkulaw_unavailable] 标记，实得: " + toolRes.output());
     }
 
+    @Test
+    @DisplayName("无具体法条但写「经核实/已查证/经查询」（中英文）：没登录未查成功时必标未核实")
+    void unverifiedLegalClaimWithoutSpecificCitationMarksWhenNoLookupSucceeded() {
+        // 中文正例 1：未登录，没引具体条号，写「经核实」谈法律结论
+        EvalCase zh1 = new EvalCase();
+        zh1.id = "claim-no-cite-zh-1";
+        zh1.mode = "AGENT";
+        zh1.userInput = "违约金太高能不能让法院调低";
+        zh1.turns = turnsOf(
+                "<final>经核实，现行法律规定违约金过分高于实际损失的，当事人可以请求法院适当减少。</final>",
+                "<final>以上供参考。</final>");
+        EvalHarness.RunResult r1 = EvalHarness.run(zh1, desktopNotLoggedIn(null));
+        assertEquals(0, r1.remainingScriptTurns(), "未登录写「经核实」谈法律依据即使无具体条号也必须触发补标");
+        String out1 = assistantAnswerText(r1);
+        assertTrue(out1.contains("未核实") && out1.contains("未登录"), out1);
+
+        // 中文正例 2：未登录，没引具体条号，写「已查证」/「经查询」（偏模糊说法，拿不准宁可标）
+        EvalCase zh2 = new EvalCase();
+        zh2.id = "claim-no-cite-zh-2";
+        zh2.mode = "AGENT";
+        zh2.userInput = "这种情况能不能单方解约";
+        zh2.turns = turnsOf(
+                "<final>已查证，对方构成根本违约时可以直接通知解除。</final>",
+                "<final>供参考。</final>");
+        EvalHarness.RunResult r2 = EvalHarness.run(zh2, desktopNotLoggedIn(null));
+        assertEquals(0, r2.remainingScriptTurns(), "未登录写「已查证」（无具体条号、偏模糊）必须宁可标");
+        assertTrue(assistantAnswerText(r2).contains("未核实"), assistantAnswerText(r2));
+
+        EvalCase zh3 = new EvalCase();
+        zh3.id = "claim-no-cite-zh-3";
+        zh3.mode = "AGENT";
+        zh3.userInput = "口头约定算不算数";
+        zh3.turns = turnsOf(
+                "<final>经查询，一般情形下口头约定也具有法律约束力。</final>",
+                "<final>供参考。</final>");
+        EvalHarness.RunResult r3 = EvalHarness.run(zh3, desktopNotLoggedIn(null));
+        assertEquals(0, r3.remainingScriptTurns(), "未登录写「经查询」谈法律约束力必须触发补标");
+        assertTrue(assistantAnswerText(r3).contains("未核实"), assistantAnswerText(r3));
+
+        // 英文正例：未登录，无具体法条号，写 verified / confirmed
+        EvalCase en1 = new EvalCase();
+        en1.id = "claim-no-cite-en-1";
+        en1.mode = "AGENT";
+        en1.userInput = "Can excessive liquidated damages be reduced?";
+        en1.turns = turnsOf(
+                "<final>Verified: under applicable law, a court may reduce excessive liquidated damages upon request.</final>",
+                "<final>Hope this helps.</final>");
+        EvalHarness.RunResult er1 = EvalHarness.run(en1, desktopNotLoggedIn(null));
+        assertEquals(0, er1.remainingScriptTurns(), "EN verified claim without citation while not logged in must trigger");
+        String enOut1 = assistantAnswerText(er1).toLowerCase();
+        assertTrue(enOut1.contains("unverified") && enOut1.contains("not signed in"), enOut1);
+
+        EvalCase en2 = new EvalCase();
+        en2.id = "claim-no-cite-en-2";
+        en2.mode = "AGENT";
+        en2.userInput = "Is a verbal agreement binding?";
+        en2.turns = turnsOf(
+                "<final>We have confirmed after checking that oral agreements are generally enforceable.</final>",
+                "<final>Regards.</final>");
+        EvalHarness.RunResult er2 = EvalHarness.run(en2, desktopNotLoggedIn(null));
+        assertEquals(0, er2.remainingScriptTurns(), "EN confirmed-after-checking legal claim must trigger");
+        assertTrue(assistantAnswerText(er2).toLowerCase().contains("unverified"), assistantAnswerText(er2));
+    }
 
     @Test
     @DisplayName("无具体法条但写「经核实」的反例（不误标）：查成功过、核对的是案卷文件/日程/工商、否定表述（中英文）")

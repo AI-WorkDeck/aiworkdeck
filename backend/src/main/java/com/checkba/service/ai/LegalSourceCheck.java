@@ -337,7 +337,7 @@ public final class LegalSourceCheck {
     }
 
     private static final Pattern NOTHING_FOUND = Pattern.compile(
-            "未找到|没有找到|未检索到|未查到|没有查到|未查询到|查无|未命中|无相关|暂无|共返回\\s*0\\s*条|不可用(?!于)|(?i:not\\sfound|no\\s(?:results?|match|records?)|unavailable)|^null$");
+            "未找到|没有找到|未检索到|未识别到|未查到|没有查到|未查询到|查无|未命中|无相关|暂无|共返回\\s*0\\s*条|不可用(?!于)|(?i:not\\sfound|no\\s(?:results?|match|records?)|unavailable)|^null$");
     /** 长回执开头（前 160 字）明确写明 0 条结果时也算没查到，不误伤长法条正文里偶然出现的「未找到」。 */
     private static final Pattern ZERO_RESULT_HEADER = Pattern.compile(
             "(?:本次检索)?共(?:返回|检索到|找到)\\s*0\\s*条|(?i)\\b(?:returned|found)\\s+0\\s+(?:results?|cases?|articles?|items?)\\b|\\btotal\\s*[:=]\\s*0\\b");
@@ -362,9 +362,22 @@ public final class LegalSourceCheck {
                 && !t.startsWith("法规检索本次不可用")
                 && !t.startsWith("Statute lookup is unavailable")
                 && !LegalTools.isPkulawCreditsExhausted(t)
-                && !NOTHING_FOUND.matcher(t.length() < 400 ? t : leadOf(t)).find()
+                && !NOTHING_FOUND.matcher(t.length() < 400 ? shortScope(t) : leadOf(t)).find()
                 && !ZERO_RESULT_HEADER.matcher(t.length() < 160 ? t : t.substring(0, 160)).find();
     }
+
+    /**
+     * 短回执一般看全文；首行是条文标题（写着「第N条」且首行本身不说查无）时只看首行，
+     * 免得法条正文里偶然出现的「未找到」把查到的条文误判成没查到（dev-board#3050）。
+     */
+    private static String shortScope(String t) {
+        int nl = t.indexOf('\n');
+        if (nl < 0) return t;
+        String first = t.substring(0, nl);
+        return ARTICLE_HEADING.matcher(first).find() && !NOTHING_FOUND.matcher(first).find() ? first : t;
+    }
+
+    private static final Pattern ARTICLE_HEADING = Pattern.compile("第\\s*[0-9０-９一二三四五六七八九十百千零〇两]+\\s*条");
 
     /**
      * 长回执只看开头：前 30 字；首行在 160 字内结束时看整个首行（查无的说法常在首行后半句，dev-board#3050）。

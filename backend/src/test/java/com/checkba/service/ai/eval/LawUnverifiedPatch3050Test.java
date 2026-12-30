@@ -142,9 +142,94 @@ class LawUnverifiedPatch3050Test {
         );
     }
 
+    @ParameterizedTest(name = "{0} (中文)")
+    @MethodSource("allFailureCases")
+    void sixFailureModesRequireUnverifiedMarkerInChinese(
+            String label, int status, String body, boolean connected, boolean accountAction) {
+        ToolExec exec = runLegalTool(status, body, connected);
+        String out = exec.result().output();
+        // 0.100.0 设计（dev-board#3047）：预算上限是软跳过，不带不可用标记、不收回其他法宝工具；所查条文仍记为未查到
+        assertEquals(!label.startsWith("预算上限"), LegalTools.isVendorUnavailable(out), label + " 不可用标记与设计不符，实际: " + out);
+        if (accountAction) {
+            assertTrue(exec.result().success(), label + " 账户动作不能判失败触发连续重试: " + out);
+            verify(exec.sse()).send(eq("conv-0991"), eq("account_action_required"), anyString());
+        } else {
+            verifyNoInteractions(exec.sse());
+        }
 
+        // 模型配合补标：应被退回补一轮
+        EvalHarness.RunResult r = replayWithToolOutput(label + "-zh", "违约金约定过高能不能调低", out, List.of(
+                "<tool_code>get_law_article(title=\"中华人民共和国民法典\", number=\"585\")</tool_code>",
+                "<final>按《民法典》第585条，可以请求法院适当减少。</final>",
+                "<final>补充：上述《民法典》第585条未核实。</final>"));
+        assertEquals(0, r.remainingScriptTurns(), label + " 应触发补标轮次");
+        assertTrue(r.errorEvents().isEmpty(), label + " 不应出错: " + r.errorEvents());
 
+        // 模型拒不补标：服务端兜底必须追加「未核实」
+        EvalHarness.RunResult stubborn = replayWithToolOutput(label + "-zh-stubborn", "违约金约定过高能不能调低", out, List.of(
+                "<tool_code>get_law_article(title=\"中华人民共和国民法典\", number=\"585\")</tool_code>",
+                "<final>按《民法典》第585条，可以请求法院适当减少。</final>",
+                "<final>以上供参考。</final>"));
+        assertEquals(0, stubborn.remainingScriptTurns(), label + " 兜底前应先跑过补标轮");
+        String streamed = assistantAnswerText(stubborn);
+        assertTrue(streamed.contains("未核实"), label + " 模型拒不补标时兜底必须带未核实: " + streamed);
+    }
 
+    @ParameterizedTest(name = "{0} (English)")
+    @MethodSource("allFailureCases")
+    void sixFailureModesRequireUnverifiedMarkerInEnglish(
+            String label, int status, String body, boolean connected, boolean accountAction) {
+        ToolExec exec = runLegalTool(status, body, connected);
+        String out = exec.result().output();
+        // 0.100.0 设计（dev-board#3047）：预算上限是软跳过，不带不可用标记、不收回其他法宝工具；所查条文仍记为未查到
+        assertEquals(!label.startsWith("预算上限"), LegalTools.isVendorUnavailable(out), label + " unavailable marker differs from design: " + out);
+
+        EvalHarness.RunResult r = replayWithToolOutput(label + "-en", "Can excessive liquidated damages be reduced?", out, List.of(
+                "<tool_code>get_law_article(title=\"中华人民共和国民法典\", number=\"585\")</tool_code>",
+                "<final>Under Article 585 of the Civil Code, a party may request the court to reduce excessive liquidated damages.</final>",
+                "<final>Note: Article 585 of the Civil Code is unverified.</final>"));
+        assertEquals(0, r.remainingScriptTurns(), label + " (EN) must trigger corrective round");
+
+        EvalHarness.RunResult stubborn = replayWithToolOutput(label + "-en-stubborn", "Can excessive liquidated damages be reduced?", out, List.of(
+                "<tool_code>get_law_article(title=\"中华人民共和国民法典\", number=\"585\")</tool_code>",
+                "<final>Under Article 585 of the Civil Code, a party may request the court to reduce excessive liquidated damages.</final>",
+                "<final>Please keep this in mind.</final>"));
+        assertEquals(0, stubborn.remainingScriptTurns(), label + " (EN) stubborn must trigger corrective round");
+        String streamed = assistantAnswerText(stubborn);
+        assertTrue(streamed.toLowerCase().contains("unverified") || streamed.toLowerCase().contains("not verified"),
+                label + " (EN) stubborn fallback must append English unverified notice: " + streamed);
+    }
+
+    @Test
+    @DisplayName("直连 MCP 路径 HTTP 报错、连不上与旧网关 900001 积分不足均归入不可用")
+    void directMcpErrorsBecomeVendorUnavailable() {
+        for (String upstream : List.of(
+                "Error calling MCP server (HTTP 401).",
+                "Error calling MCP server (HTTP 402).",
+                "Error calling MCP server (HTTP 500).",
+                "Error calling MCP server (HTTP 502).",
+                "Error calling MCP server (HTTP 503).",
+                "Error calling MCP server (HTTP 504).",
+                "Error calling MCP tool: connection or response failed.",
+                "900001 积分不足，请前往 mcp.pkulaw.com/console 充值")) {
+            PkulawChannel channel = mock(PkulawChannel.class);
+            when(channel.callTool(any(), any(), any())).thenReturn(upstream);
+            String out = new LegalTools(null, channel, null).get_law_article("中华人民共和国民法典", "585");
+            assertTrue(LegalTools.isVendorUnavailable(out), "应识别为不可用: " + upstream + " => " + out);
+        }
+    }
+
+    @Test
+    @DisplayName("法宝无错误标记积分用完判据要窄：正常法规与判决书含「积分不足」或「900001」绝不误判为报错")
+    void narrowQuotaCheckDoesNotMisclassifyRealStatutesOrJudgments() {
+        for (String legitimate : List.of(
+                "《某市居住证积分管理办法》第十二条 申请人积分不足的，不予办理积分落户。",
+                "（2025）京01民终900001号民事判决书：本院认为，原告主张因积分不足无法兑换权益，依照《民法典》第五百八十五条判决如下。",
+                "900001 条记录中的第十二条关于积分不足的说明：……")) {
+            String out = runLegalTool(200, rpc(false, legitimate), true).result().output();
+            assertFalse(LegalTools.isVendorUnavailable(out), "正常检索结果不得误判为不可用: " + out);
+        }
+    }
 
     @Test
     @DisplayName("不误标 1：正常查到并引用（中英文）")
@@ -379,6 +464,53 @@ class LawUnverifiedPatch3050Test {
                 "「未经核实」不能误判为自称已核实");
     }
 
+    @ParameterizedTest(name = "软跳过与预算上限中英文前缀均不被当成已查成来源: en={0}")
+    @CsvSource({"false", "true"})
+    void budgetAndSoftSkipLocalizedZhAndEnNeverCountAsVerifiedSource(boolean english) {
+        AppLanguageService app = mock(AppLanguageService.class);
+        when(app.isEnglish()).thenReturn(english);
+        when(app.language()).thenReturn(english ? "en-US" : "zh-CN");
+        LangText.register(app);
+
+        PkulawChannel budgetChannel = mock(PkulawChannel.class);
+        when(budgetChannel.callTool(anyString(), anyString(), anyMap()))
+                .thenThrow(new GatewayException(GatewayException.Kind.BUDGET_EXCEEDED, "budget cap"));
+        ToolRegistry budgetReg = new ToolRegistry(List.of(new LegalTools(null, budgetChannel, null)),
+                new PluginService(), new ClientCapabilityService());
+        budgetReg.init();
+        var budgetRes = budgetReg.execute("get_law_article",
+                "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}",
+                new ToolContext(1L, "conv-budget", 7L, null));
+        assertTrue(budgetRes.success(), "预算上限不计入连续失败: " + budgetRes.output());
+        assertFalse(budgetRes.output().stripLeading().startsWith("Error"), budgetRes.output());
+        // 0.100.0 设计（dev-board#3047）：预算上限是软跳过，不带不可用标记、不收回其他法宝工具；所查条文仍记为未查到
+        assertFalse(LegalTools.isVendorUnavailable(budgetRes.output()), budgetRes.output());
+        assertTrue(budgetRes.output().startsWith(english ? "Statute lookup is unavailable" : "法规检索本次不可用"),
+                budgetRes.output());
+
+        // 中英文「没查到/不可用」前缀即使不带标记，也不能被当成已查成法条
+        PkulawChannel badReqChannel = mock(PkulawChannel.class);
+        when(badReqChannel.callTool(anyString(), anyString(), anyMap()))
+                .thenThrow(new GatewayException(GatewayException.Kind.BAD_REQUEST, "bad param"));
+        ToolRegistry badReqReg = new ToolRegistry(List.of(new LegalTools(null, badReqChannel, null)),
+                new PluginService(), new ClientCapabilityService());
+        badReqReg.init();
+        var badReqRes = badReqReg.execute("get_law_article",
+                "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}",
+                new ToolContext(1L, "conv-badreq", 7L, null));
+        assertTrue(badReqRes.success(), badReqRes.output());
+        assertTrue(badReqRes.output().startsWith(english ? "Statute lookup is unavailable" : "法规检索本次不可用"),
+                badReqRes.output());
+
+        LawSourceDownPolicy policy = new LawSourceDownPolicy();
+        policy.noteUnavailable(null, null);
+        policy.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", true, badReqRes.output());
+        String notice = LawReminderProbe.remind(policy, english
+                ? "Under Article 585 of the Civil Code, liquidated damages may be reduced."
+                : "按《民法典》第585条，当事人可以请求法院适当减少违约金。");
+        assertNotNull(notice, "软跳过中英文输出都不能被当成已核实来源");
+        assertTrue(english ? notice.toLowerCase().contains("unverified") : notice.contains("未核实"), notice);
+    }
 
     private static List<EvalCase.Turn> turnsOf(String... texts) {
         List<EvalCase.Turn> list = new ArrayList<>();

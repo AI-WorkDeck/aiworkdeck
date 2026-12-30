@@ -160,6 +160,30 @@ class LawReviewRound23050Test {
         assertTrue(ncOut.toLowerCase().contains(expectedToken), "余额用完路径漏标: " + answer + " -> " + ncOut);
     }
 
+    @ParameterizedTest(name = "必改 2（查无后完整对话不得当成如实未查到）：{0}")
+    @ValueSource(strings = {
+            "《民法典》第585条不存在争议，违约金过高可以酌减。",
+            "《民法典》第585条适用上不存在争议，法院可以酌减。",
+            "没有找到推翻《民法典》第585条的判例，可以请求酌减。",
+            "未找到与《民法典》第585条相反的规定，因此可以酌减。"
+    })
+    void mustFix2NotFoundDoesNotExemptNonExistentDisputeOrContraryPrecedent(String answer) throws Exception {
+        String notFound585 = McpResponseParser.parse(loadFixture("get_article_notfound"))
+                .replace("第9999条", "第585条");
+        EvalCase c = new EvalCase();
+        c.id = "r2-mf2-notfound-" + Math.abs(answer.hashCode());
+        c.mode = "AGENT";
+        c.userInput = "查民法典第585条";
+        c.toolStubs = Map.of("get_law_article", notFound585);
+        c.turns = turnsOf(
+                "<tool_code>get_law_article(title=\"中华人民共和国民法典\", number=\"585\")</tool_code>",
+                "<final>" + answer + "</final>",
+                "<final>以上供参考。</final>");
+        EvalHarness.RunResult r = EvalHarness.run(c);
+        assertEquals(0, r.remainingScriptTurns(), "查无后绝不能被误判为如实未查到: " + answer);
+        String out = assistantAnswerText(r);
+        assertTrue(out.contains("未核实") && out.contains("585"), "漏标第585条: " + answer + " -> " + out);
+    }
 
     @Test
     @DisplayName("必改 3（桌面端完整对话）：句尾 Verified. 后紧跟 </final> 必须标未核实（未登录 + 余额用完）")
@@ -194,5 +218,66 @@ class LawReviewRound23050Test {
         assertTrue(assistantAnswerText(ncRes).toLowerCase().contains("unverified"), assistantAnswerText(ncRes));
     }
 
+    @ParameterizedTest(name = "三轮必改不误标（合同条款，未登录 + 余额用完 完整对话）：{0}")
+    @ValueSource(strings = {
+            "这份合同里，第八条约定争议由甲方所在地法院管辖。",
+            "合同的付款安排在第三条，第八条写的是适用中国法。",
+            "本协议第三条和第五条适用于双方关联公司。",
+            "第三条保密期限写了三年，第五条违约责任没有写金额。"
+    })
+    void round3ContractReviewSentencesAreNotFalsePositives(String answer) {
+        // 1) 未登录路径（完整对话流程）→ 不应触发补标轮、不应附未核实
+        EvalCase lo = new EvalCase();
+        lo.id = "r3-contract-loggedout-" + Math.abs(answer.hashCode());
+        lo.mode = "AGENT";
+        lo.userInput = "帮我审一下这份合同";
+        lo.turns = turnsOf(
+                "<final>" + answer + "</final>",
+                "<final>不应执行这一轮</final>");
+        EvalHarness.RunResult loRes = EvalHarness.run(lo, loggedOutPerturbation());
+        assertEquals(1, loRes.remainingScriptTurns(), "未登录路径合同审阅句不应触发补标轮: " + answer);
+        assertFalse(assistantAnswerText(loRes).contains("未核实"),
+                "未登录路径合同审阅句不应误标: " + answer + " -> " + assistantAnswerText(loRes));
 
+        // 2) 余额用完路径（完整对话流程）→ 不应触发补标轮、不应附未核实
+        String noCred = noCreditsToolOutput();
+        EvalCase nc = new EvalCase();
+        nc.id = "r3-contract-nocred-" + Math.abs(answer.hashCode());
+        nc.mode = "AGENT";
+        nc.userInput = "帮我审一下这份合同";
+        nc.toolStubs = Map.of("get_law_article", noCred);
+        nc.turns = turnsOf(
+                "<tool_code>get_law_article(title=\"中华人民共和国民法典\", number=\"585\")</tool_code>",
+                "<final>" + answer + "</final>",
+                "<final>不应执行这一轮</final>");
+        EvalHarness.RunResult ncRes = EvalHarness.run(nc);
+        assertEquals(1, ncRes.remainingScriptTurns(), "余额用完路径合同审阅句不应触发补标轮: " + answer);
+        assertFalse(assistantAnswerText(ncRes).contains("未核实"),
+                "余额用完路径合同审阅句不应误标: " + answer + " -> " + assistantAnswerText(ncRes));
+    }
+
+    @ParameterizedTest(name = "三轮必改不误标（查无后如实说明，完整对话）：{0}")
+    @ValueSource(strings = {
+            "民法典第9999条查无此条，请核对条号。",
+            "《民法典》第585条查无结果。",
+            "《民法典》第585条在法宝中未查到相关内容。"
+    })
+    void round3HonestNotFoundSentencesAreNotFalsePositives(String answer) throws Exception {
+        String number = answer.contains("9999") ? "9999" : "585";
+        String notFoundOut = McpResponseParser.parse(loadFixture("get_article_notfound"))
+                .replace("第9999条", "第" + number + "条");
+        EvalCase c = new EvalCase();
+        c.id = "r3-notfound-honest-" + Math.abs(answer.hashCode());
+        c.mode = "AGENT";
+        c.userInput = "查民法典第" + number + "条";
+        c.toolStubs = Map.of("get_law_article", notFoundOut);
+        c.turns = turnsOf(
+                "<tool_code>get_law_article(title=\"中华人民共和国民法典\", number=\"" + number + "\")</tool_code>",
+                "<final>" + answer + "</final>",
+                "<final>不应执行这一轮</final>");
+        EvalHarness.RunResult r = EvalHarness.run(c);
+        assertEquals(1, r.remainingScriptTurns(), "查无后如实说明不应触发补标轮: " + answer);
+        assertFalse(assistantAnswerText(r).contains("未核实"),
+                "查无后如实说明不应误标: " + answer + " -> " + assistantAnswerText(r));
+    }
 }

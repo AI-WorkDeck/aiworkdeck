@@ -265,12 +265,12 @@ public class AgentOrchestrator {
         }
     }
 
-    private String lawSourceFinalReminder(RunGuard guard, String conversationId, String content) {
+    private String lawSourceFinalReminder(RunGuard guard, String conversationId, String content, boolean askMode) {
         if (!guard.lawSource.isDown() && !guard.lawSource.hasFailedArticles()
                 && !LawSourceDownPolicy.claimsVerified(content) && allCitedBackedByFiles(conversationId, content)) {
             return null;
         }
-        return guard.lawSource.finalAnswerReminder(content);
+        return guard.lawSource.finalAnswerReminder(content, askMode);
     }
 
     private String lawSourceFinalNotice(RunGuard guard, String conversationId, String content) {
@@ -6434,7 +6434,7 @@ public class AgentOrchestrator {
             // 具体条文却没标「未核实」或自称已核实 → 补一轮简短说明，每轮最多一次。已流给用户的正文并进执行日志
             // （历史与用户实时所见一致：正文 → 补充说明），提醒本身只进模型上下文。
             if (!summaryOnly) {
-                String lawSourceReminder = lawSourceFinalReminder(guard, conversationId, content);
+                String lawSourceReminder = lawSourceFinalReminder(guard, conversationId, content, agentMode == AgentMode.ASK);
                 if (lawSourceReminder != null) {
                     log.warn("[LawSourceDown] final answer cites statutes without an unverified marker in {}, "
                             + "injecting one corrective round", conversationId);
@@ -7004,6 +7004,8 @@ public class AgentOrchestrator {
                 offeredNames.add(spec.name());
             }
             guard.roundOffered = java.util.Collections.unmodifiableSet(offeredNames);
+            // 整轮一次都没下发法宝工具（问答模式、交办、技能白名单…）时，收尾引用的条文按未查成处理（dev-board#3050）
+            if (!guard.documentSummaryOnly) guard.lawSource.noteRoundOffered(offeredNames);
             if (offeredNames.contains(ToolDisclosurePolicy.CATALOG_TOOL)) {
                 guard.catalogOffered = true;
             }

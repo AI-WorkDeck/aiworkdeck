@@ -292,7 +292,23 @@ class LawNotFoundUnverified3050Test {
         return Stream.of(
                 Arguments.of("get_law_article", "真实255字夹具", real255),
                 Arguments.of("get_law_article", "超长500+字未找到", extended500),
-                Arguments.of("get_law_article", "旧版空JSON", "{\"article\":\"\",\"content\":\"\",\"text\":\"\"}")
+                Arguments.of("get_law_article", "旧版空JSON", "{\"article\":\"\",\"content\":\"\",\"text\":\"\"}"),
+                Arguments.of("law_search", "长文本命中0部",
+                        "命中 0 部。本页 0 条，最多 5 页，一次最多 50 条。\n【本次调用需注意】\n- 未找到符合当前标题或发文字号条件的法规，请放宽关键词或去掉年份限定后重试。\n- 查无结果也是成功查询。\nrequest_id: 00000000-0000-0000-0000-000000000001"
+                                + " 附注：".repeat(30)),
+                Arguments.of("law_search", "长文本未找到相关法条",
+                        "未找到与「民法典第9999条」匹配的现行有效法条原文。这是做成了的查询。\n请检查关键词或尝试改用法规名检索，确认是否属于已废止或修订前条文号。\n"
+                                + "【说明】系统未回落到失效历史版本；如需查旧版条号请指明修正年份。".repeat(4)),
+                Arguments.of("law_search", "JSON空articles", "{\"articles\":[]}"),
+                Arguments.of("law_search", "JSON空items", "{\"total_count\":0,\"has_more\":false,\"items\":[]}"),
+                Arguments.of("law_search", "JSON message未检索到", "{\"message\":\"未检索到匹配法条\"}"),
+                Arguments.of("law_search_keyword", "JSON空Data", "{\"Data\":[]}"),
+                Arguments.of("law_recognition", "短文本未识别到", "未识别到法律条文引用"),
+                Arguments.of("law_recognition", "JSON空result", "{\"result\":[]}"),
+                Arguments.of("case_search", "长文本共返回0条案例",
+                        "本次检索共返回 0 条案例：权威案例 0 条，普通案例 0 条。\n呈报：普通与权威分列；当前筛选条件下未命中任何司法案例，请放宽案由、法院级别、审结日期或关键词后重试。\n"
+                                + "【本次调用需注意】查无结果也是成功，不要改条件悄悄再查。".repeat(4)),
+                Arguments.of("case_search", "JSON双空案例桶", "{\"authoritative_cases\":[],\"ordinary_cases\":[]}")
         );
     }
 
@@ -312,4 +328,36 @@ class LawNotFoundUnverified3050Test {
         assertTrue(claimNotice.contains("未核实"), claimNotice);
     }
 
+    @Test
+    @DisplayName("正常查到不误标：含真实 get_article.raw 与正文恰好包含「未找到」三字的法规原文，以及如实报告未查到")
+    void realFoundStatuteContainingNotFoundWordsAndHonestEmptyReplyAreNotFalsePositives() throws Exception {
+        // 1) 真实 get_article.raw（268 字）
+        String found1082 = McpResponseParser.parse(loadFixture("get_article"));
+        LawSourceDownPolicy p1 = new LawSourceDownPolicy();
+        p1.noteOfferedTools(LegalTools.pkulawToolNames());
+        p1.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}", true, found1082);
+        assertNull(LawReminderProbe.remind(p1, "按《民法典》第1082条，女方怀孕期间男方不得提出离婚。"),
+                "真实 get_article.raw 查成不应误标");
+
+        // 2) 正常查到的法规原文，正文里恰好出现「未找到」三字（>250 字）→ 绝不能误判成没查到
+        String statuteBodyWithNotFound = "《中华人民共和国民法典》第五百八十五条（现行有效）\n施行日期：2021-01-01\n\n"
+                + "第五百八十五条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。"
+                + "实务注记：即使守约方在合理期限内未找到替代交易对手，违约金过分高于造成损失的仍可请求人民法院或者仲裁机构予以适当减少。"
+                + "参考情形包括未能及时止损或市场未找到可比报价时的综合酌定。\n\ngid：aa00daaeb5a4fe4ebdfb";
+        LawSourceDownPolicy p2 = new LawSourceDownPolicy();
+        p2.noteOfferedTools(LegalTools.pkulawToolNames());
+        p2.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", true, statuteBodyWithNotFound);
+        assertNull(LawReminderProbe.remind(p2, "经核实，按《民法典》第585条当事人可以请求适当减少违约金。"),
+                "正文恰好含「未找到」三字的真实法规绝不能被误判成没查到");
+
+        // 3) 真实 255 字未找到 + 模型如实说明未查到（中英文）→ 不误标
+        String notFound255 = McpResponseParser.parse(loadFixture("get_article_notfound"));
+        LawSourceDownPolicy p3 = new LawSourceDownPolicy();
+        p3.noteOfferedTools(LegalTools.pkulawToolNames());
+        p3.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"9999\"}", true, notFound255);
+        assertNull(LawReminderProbe.remind(p3, "在法规库中未查到《民法典》第9999条的相关规定。"),
+                "如实说明未查到不应误标");
+        assertNull(LawReminderProbe.remind(p3, "No provision matching Article 9999 of the Civil Code was found in the database."),
+                "EN honest not-found answer should not false-positive");
+    }
 }

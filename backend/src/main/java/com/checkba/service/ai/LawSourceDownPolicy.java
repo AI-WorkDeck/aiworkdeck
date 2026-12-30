@@ -67,12 +67,12 @@ public final class LawSourceDownPolicy {
             "(?i)\\b(?:agreement|contract(?!\\s+law)|lease|deed|nda|governing\\s+law|applicable\\s+law|case\\s+law|common\\s+law)\\b");
     /** 回答在说合同 / 协议本身：小于 100 的裸条号多半是合同条款（「第三条 保密期限」），不当法条。 */
     private static final Pattern CONTRACT_CONTEXT = Pattern.compile(
-            "合同|协议|(?i)\\b(?:agreement|contract|nda)s?\\b");
+            "合同|协议|(?i)\\b(?:agreement|contract|nda|bylaw|charter)s?\\b|(?i)\\barticles\\s+of\\s+association\\b");
     /** 裸条号紧挨合同/协议/文书名：即使 >=100（「本合同第一百二十条」「Article 120 of the contract」）也是该文件条款。 */
     private static final Pattern BARE_CONTRACT_BEFORE = Pattern.compile(
             "(?:[》〉]|合同|协议|协议书|章程|租约|约定|附件|清单|诉状|答辩状|申请书|判决书|[Aa]greement)(?:\\s*[(（][^()（）\\n]{0,30}[)）])?[”\"\\s]{0,3}[中的之]?\\s*$");
     private static final Pattern BARE_CONTRACT_AFTER_EN = Pattern.compile(
-            "^\\s*(?:of|in|under)\\s+(?:the\\s+)?(?:[A-Za-z][\\w-]{0,20}\\s+){0,3}(?i:contract|agreement|lease|deed|nda)\\b");
+            "^\\s*(?:of|in|under)\\s+(?:the\\s+)?(?:[A-Za-z][\\w-]{0,20}\\s+){0,3}(?i:contract|agreement|lease|deed|nda|association|bylaws|charter)\\b");
     /** 已有「未核实」类标注。 */
     static final Pattern UNVERIFIED_MARK = Pattern.compile(
             "未核实|待核实|未经核实|无法核实|未能核实|尚未核实|需核实|需要核实|有待核实|请核实|建议核实|非权威来源"
@@ -84,8 +84,15 @@ public final class LawSourceDownPolicy {
                     + "|(?i)\\b(?:all|the|these|above)\\s+(?:[\\w-]{1,15}\\s+){0,4}?(?:provisions|articles|statutes|citations|authorities)\\b");
     /** 如实说明某条未查到（没有借口凭记忆继续断言条文内容）。 */
     private static final Pattern HONEST_NOT_FOUND = Pattern.compile(
-            "(?:未|未能|没有|无法)(?:查到|找到|检索到|查询到)|查无此?条"
+            "(?:未|未能|没有|无法)(?:(?:在|从)[^，,；;。！？\\n]{0,12}?)?(?:查到|找到|检索到|查询到)|查无"
                     + "|(?i)\\b(?:not\\s+found|could\\s+not\\s+find|no\\s+(?:matching\\s+)?(?:provision|article|statute))\\b");
+    /** 「没找到相反规定 / 推翻它的判例」说的不是这一条没查到，不能当如实说明（dev-board#3050）。 */
+    private static final Pattern NOT_FOUND_OTHER_THING = Pattern.compile(
+            "相反|推翻|判例|案例|反例|争议|约定|(?i)\\b(?:contrary|overturn\\w*|precedents?|cases?)\\b");
+    private static final Pattern CLAUSE_SPLIT = Pattern.compile("[，,；;]");
+    /** 汇报改稿或合同内容（「已将第三条修改为30日」「第三条写了三年」）：小于 100 的裸条号是文件条款，不是法条。 */
+    private static final Pattern DOCUMENT_EDIT_CONTEXT = Pattern.compile(
+            "已将|已把|修改为|改为|改成|保留不动|写了|没有写|没写|写明|写的是");
     private static final Pattern NOT_FOUND_BUT_ASSERTS = Pattern.compile(
             "但是?|不过|根据记忆|按该条|依据该条|(?i)\\b(?:however|but|from\\s+memory)\\b");
     /** 自称已核实（排除否定表达及补标轮里引用前文措辞的更正句，以及 to be verified 等待核实表达）。 */
@@ -147,16 +154,16 @@ public final class LawSourceDownPolicy {
 
     /** 明确说用户材料/合同/约定/判决书/凭证/改稿/案卷等非法律依据事项（复核要求含「约定」「判决书」「营业执照」「修订」「甲方」「付款凭证」「注册地址」）。 */
     private static final Pattern NON_LEGAL_MATTER = Pattern.compile(
-            "案卷|卷宗|文件|文档|资料|(?<!未签书面劳动|未签订书面劳动|未签劳动|未签订劳动|无书面劳动|未签书面|未签订书面|未签|未签订)合同|协议|约定|判决书|裁定书|裁决书|调解书|付款凭证|凭证|附件|证据|材料|邮件|纪要|笔录|清单|表格|账目|发票|回执|原件|副本|起诉状|起诉书|答辩状|申请书|委托书|声明书|承诺书|确认函|备忘录|函件|催告函|通知书|公证书|营业执照|注册地址|房产证|不动产权证|银行流水|对账单|往来函|聊天记录|微信记录|短信记录|章程|决议|名册|台账|台帐|底稿|草稿|修订|修改稿|甲方|批注|日程|日历|会议|录音|转写稿|工商|企查查|企业信息|股东|财报|金额|算式|日期|签章|公章|页码|排版|格式"
-                    + "|(?i)\\b(?:case\\s+files?|project\\s+files?|files?|documents?|contracts?|agreements?|agreed|stipulat\\w*|judgments?|judgements?|rulings?|awards?|mediation\\s+statements?|payment\\s+vouchers?|vouchers?|nda|attachments?|exhibits?|evidence|materials?|emails?|minutes|transcripts?|spreadsheets?|tables?|invoices?|receipts?|bank\\s+statements?|originals?|copies|pleadings?|letters?|power\\s+of\\s+attorney|business\\s+licen[cs]e|registered\\s+address|party\\s+a|comments?|revisions?|drafts?|calendar|schedule|meetings?|recordings?|company|corporate|enterprise|registry|shareholders?|qichacha|financial|figures?|amounts?|numbers?|calculations?|dates?|deadlines?|signatures?|seals?|page\\s+numbers?)\\b");
+            "案卷|卷宗|文件|文档|资料|(?<!未签书面劳动|未签订书面劳动|未签劳动|未签订劳动|无书面劳动|未签书面|未签订书面|未签|未签订)合同|协议|约定|判决书|裁定书|裁决书|调解书|付款凭证|凭证|附件|证据|材料|邮件|纪要|笔录|清单|表格|账目|发票|回执|原件|副本|起诉状|起诉书|答辩状|申请书|委托书|声明书|承诺书|确认函|备忘录|函件|催告函|通知书|公证书|营业执照|注册地址|房产证|不动产权证|银行流水|对账单|往来函|聊天记录|微信记录|短信记录|章程|决议|名册|台账|台帐|底稿|草稿|修订|修改稿|甲方|批注|日程|日历|会议|录音|转写稿|工商|企查查|企业信息|股东|财报|金额|算式|日期|签章|公章|页码|排版|格式|改好|改完|已改|遗漏|\\d+\\s*处"
+                    + "|(?i)\\b(?:case\\s+files?|project\\s+files?|files?|documents?|contracts?|agreements?|agreed|stipulat\\w*|judgments?|judgements?|rulings?|awards?|mediation\\s+statements?|payment\\s+vouchers?|vouchers?|nda|attachments?|exhibits?|evidence|materials?|emails?|minutes|transcripts?|spreadsheets?|tables?|invoices?|receipts?|bank\\s+statements?|originals?|copies|pleadings?|letters?|power\\s+of\\s+attorney|business\\s+licen[cs]e|registered\\s+address|party\\s+a|comments?|revisions?|drafts?|calendar|schedule|meetings?|recordings?|company|corporate|enterprise|registry|shareholders?|qichacha|financial|figures?|amounts?|numbers?|calculations?|dates?|deadlines?|signatures?|seals?|page\\s+numbers?|redlines?|clauses?|unchanged)\\b");
     /** 明确指向成文法/法律规定/法源（排除「法定代表人」「适用……法律」等非法律依据核实；即使句中提到合同或约定，如「该约定在现行法下无效」仍须标）。 */
     private static final Pattern EXPLICIT_STATUTE_BASIS = Pattern.compile(
             "现行法律|现行有效|现行法|法律规定|法律依据|法定(?:标准|上限|期限|条件|情形|程序|利率|时效|期间|退货|解除|顺延|赔偿|义务|权利)|法规|法条|条文|司法解释|规章|行政法规|法源|法宝|权威来源|裁判规则|司法实践|民法典|刑法|公司法|劳动合同法|劳动法|合同法|民事诉讼法|民诉法|刑事诉讼法|刑诉法|行政诉讼法|行政处罚法|证券法|破产法|仲裁法|宪法"
                     + "|(?i)\\b(?:statutes?|statutory|statute\\s+database|legal\\s+database|(?<!governed\\s+by\\s|subject\\s+to\\s|applies\\s|applying\\s|chooses\\s|specifies\\s|states\\s)(?:prc|chinese)\\s+law|under\\s+law|by\\s+law|legal\\s+(?:basis|provisions?|rules?|authority|requirements?|standards?|effect|validity|obligation|remedy)|regulations?|judicial\\s+interpretations?|civil\\s+code|criminal\\s+law|company\\s+law|labor\\s+law|labour\\s+law|contract\\s+law|pkulaw|authoritative\\s+source)\\b");
     /** 法律结论（优先于合同/协议/约定/文件等一般材料词；仅在转述判决书/裁定书/裁决书/调解书所载时让位）。 */
     private static final Pattern LEGAL_CONCLUSION = Pattern.compile(
-            "法院(?:一般|通常|往往)|竞业限制(?:期限)?(?:最长|最多|不得|不能|超过)|没有效力|不受保护|法院(?:会|将|可|可以|应当|应|有权|不予|不会|予以|支持|驳回|认定|判令|判决|裁定|酌减|调整)|(?:请求|诉请)(?:人民)?法院|最高法|最高院|可以请求|有权请求|可请求|有权解除|可以解除|有权主张|可主张|有权要求|可以要求|可以调低|可调低|会调低|酌减|适当减少|调低|调整违约金|违约金过高|自始无效|无效|可撤销|效力待定|不发生效力|不具有法律效力|具有法律效力|构成违约|构成侵权|构成犯罪|构成欺诈|承担(?:法律|违约|侵权|赔偿|连带|补充|民事|刑事|行政)?责任|赔偿损失|赔偿金|返还财产|诉讼时效|除斥期间|上诉期|举证期限|强制执行|专属管辖|无管辖权|有管辖权|依法|不予支持|应当支持|予以支持|支持诉请|驳回诉请|不得超过|受法律保护|不受法律保护|强制性规定|连带责任|善意取得|表见代理|无权代理|不安抗辩|同时履行抗辩|代位权|撤销权|缔约过失|不当得利|无因管理|举证责任|经济补偿金|违法解除|二倍工资|双倍工资|工伤认定|保证期间"
-                    + "|(?i)\\b(?:(?:courts?|tribunals?)\\s+(?:may|will|can|would|shall|generally|typically|usually)|may\\s+(?:request|claim|seek|demand|terminate|rescind|reduce|adjust|be\\s+(?:reduced|adjusted|voided|rescinded|terminated))|can\\s+(?:be\\s+)?(?:reduced|adjusted|voided|rescinded|terminated)|will\\s+(?:reduce|adjust|uphold|dismiss|void|be\\s+(?:reduced|voided))|entitled\\s+to|excessive|invalid|void|voidable|unenforceable|enforceable|null\\s+and\\s+void|breach\\s+of\\s+(?:contract|duty|fiduciary)|tort|liable|liability|claim\\s+damages|indemnif\\w+|statute\\s+of\\s+limitations?|limitation\\s+period|exclusive\\s+jurisdiction|mandatory\\s+(?:rule|provision|requirement)|joint\\s+and\\s+several|severance|wrongful\\s+termination|burden\\s+of\\s+proof|upheld|uphold|dismiss\\s+the\\s+claim|statutory\\s+cap|interest\\s+cap)\\b");
+            "法院(?:一般|通常|往往)|竞业限制(?:期限)?(?:最长|最多|不得|不能|超过)|没有效力|不受保护|法院(?:会|将|可|可以|应当|应|有权|不予|不会|予以|支持|驳回|认定|判令|判决|裁定|酌减|调整)|(?:请求|诉请)(?:人民)?法院|最高法|最高院|可以请求|有权请求|可请求|有权解除|可以解除|有权主张|可主张|有权要求|可以要求|可以调低|可调低|会调低|酌减|适当减少|调低|调整违约金|违约金过高|自始无效|无效|可撤销|效力待定|不发生效力|不具有法律效力|具有法律效力|法律约束力|构成违约|构成侵权|构成犯罪|构成欺诈|承担(?:法律|违约|侵权|赔偿|连带|补充|民事|刑事|行政)?责任|赔偿损失|赔偿金|返还财产|诉讼时效|除斥期间|上诉期|举证期限|强制执行|专属管辖|无管辖权|有管辖权|依法|不予支持|应当支持|予以支持|支持诉请|驳回诉请|不得超过|受法律保护|不受法律保护|强制性规定|连带责任|善意取得|表见代理|无权代理|不安抗辩|同时履行抗辩|代位权|撤销权|缔约过失|不当得利|无因管理|举证责任|经济补偿金|违法解除|二倍工资|双倍工资|工伤认定|保证期间"
+                    + "|(?i)\\b(?:(?:courts?|tribunals?)\\s+(?:may|will|can|would|shall|generally|typically|usually)|may\\s+(?:request|claim|seek|demand|terminate|rescind|reduce|adjust|be\\s+(?:reduced|adjusted|voided|rescinded|terminated))|can\\s+(?:be\\s+)?(?:reduced|adjusted|voided|rescinded|terminated)|will\\s+(?:reduce|adjust|uphold|dismiss|void|be\\s+(?:reduced|voided))|entitled\\s+to|legally\\s+binding|excessive|invalid|void|voidable|unenforceable|enforceable|null\\s+and\\s+void|breach\\s+of\\s+(?:contract|duty|fiduciary)|tort|liable|liability|claim\\s+damages|indemnif\\w+|statute\\s+of\\s+limitations?|limitation\\s+period|exclusive\\s+jurisdiction|mandatory\\s+(?:rule|provision|requirement)|joint\\s+and\\s+several|severance|wrongful\\s+termination|burden\\s+of\\s+proof|upheld|uphold|dismiss\\s+the\\s+claim|statutory\\s+cap|interest\\s+cap)\\b");
     private static final Pattern SENTENCE_SPLIT = Pattern.compile(
             "[。！？!?\\n]+|(?<!\\b(?:Art|Sec|No|Mr|Ms|Dr|vs|Inc|Ltd|Co|p\\.a))\\.(?=\\s|$|<)");
     private static final Pattern SENTENCE_END = Pattern.compile(
@@ -179,11 +186,15 @@ public final class LawSourceDownPolicy {
     private boolean down;
     private boolean notOfferedNotSignedIn;
     private boolean lawLookupAttempted;
+    /** 本轮记录过下发集合；整轮从未下发过法宝工具时按未查成从严（dev-board#3050）。 */
+    private boolean offeredObserved;
+    private boolean pkulawEverOffered;
     private boolean lawLookupSucceeded;
     private int webLookups;
     private boolean finalReminded;
     private boolean pendingCorrection;
     private boolean pendingClaimOnly;
+    private boolean pendingPartial;
     private List<String> pendingUnverified = List.of();
     private String pendingLanguageSample = "";
     private boolean articleAttempted;
@@ -405,6 +416,21 @@ public final class LawSourceDownPolicy {
         }
     }
 
+    /**
+     * 每个回合实际下发的工具集：任一回合下发过任一法宝工具即算下发过；整轮一次都没有（问答模式、交办、
+     * 技能白名单等）时，收尾引用的条文与核实宣称按未查成处理，提示语不说「未登录」。
+     */
+    public synchronized void noteRoundOffered(Set<String> offeredTools) {
+        offeredObserved = true;
+        if (offeredTools != null && offeredTools.stream().anyMatch(LegalTools.pkulawToolNames()::contains)) {
+            pkulawEverOffered = true;
+        }
+    }
+
+    private boolean lawToolsNeverOffered() {
+        return offeredObserved && !pkulawEverOffered;
+    }
+
     synchronized boolean isNotOfferedNotSignedIn() {
         return notOfferedNotSignedIn;
     }
@@ -420,7 +446,7 @@ public final class LawSourceDownPolicy {
 
     /** 无条号核实宣称是否按从严口径处理：法源不可用、未登录、或本轮查过法规但无一查到。 */
     public synchronized boolean isStrictAmbiguous() {
-        return down || notOfferedNotSignedIn || (lawLookupAttempted && !lawLookupSucceeded);
+        return down || notOfferedNotSignedIn || lawToolsNeverOffered() || (lawLookupAttempted && !lawLookupSucceeded);
     }
 
     public static boolean claimsVerified(String answer) {
@@ -529,8 +555,17 @@ public final class LawSourceDownPolicy {
      * </ol>
      */
     synchronized String finalAnswerReminder(String answer) {
+        return finalAnswerReminder(answer, false);
+    }
+
+    /**
+     * @param directNotice 问答模式（ASK）：只是引用了条文、没写「已核实」时不再补一轮，直接由 {@link #finalNotice} 附上说明。
+     */
+    synchronized String finalAnswerReminder(String answer, boolean directNotice) {
         if (finalReminded || answer == null) return null;
-        boolean strictCiteMode = down || notOfferedNotSignedIn;
+        // 查过法规但一条都没查到（查无 / 空结果）、或整轮没下发过法宝工具，与法源不可用同样从严：
+        // 凭记忆写出的条文都要标（dev-board#3050）
+        boolean strictCiteMode = isStrictAmbiguous();
         boolean claimsV = claimsVerified(answer);
         if (strictCiteMode || !failedArticles.isEmpty() || claimsV) {
             List<String> unverified = unverifiedCitations(answer, !strictCiteMode && !claimsV, false);
@@ -540,6 +575,7 @@ public final class LawSourceDownPolicy {
                 pendingClaimOnly = false;
                 pendingUnverified = List.copyOf(unverified);
                 pendingLanguageSample = answer;
+                if (directNotice && !down && !claimsV) return null;
                 String namedZh = formatNamedArticles(unverified, true);
                 String namedEn = formatNamedArticles(unverified, false);
                 if (!down && notOfferedNotSignedIn) {
@@ -582,10 +618,23 @@ public final class LawSourceDownPolicy {
                                 + "and explicitly correct any earlier claim of verification.");
             }
         }
-        if (!lawLookupSucceeded && hasUnverifiedLegalClaim(answer, isStrictAmbiguous())) {
+        // 查到了一部分、另一部分查询失败或查无，回答又没点出条号却写了「经核实」：也要更正（dev-board#3050）
+        boolean partial = lawLookupSucceeded && !failedArticles.isEmpty() && !citesStatute(answer);
+        if ((!lawLookupSucceeded || partial) && hasUnverifiedLegalClaim(answer, isStrictAmbiguous())) {
             finalReminded = true;
             pendingCorrection = true;
             pendingClaimOnly = true;
+            pendingPartial = partial;
+            if (partial) {
+                pendingUnverified = List.of();
+                pendingLanguageSample = answer;
+                return LangText.of(
+                        "[系统提醒] 本轮有法条未能从权威法源查到，你的回答却不点明条文就写了「经核实 / 已查证」类说法。不要重写整段回答，也不要再调用工具："
+                                + "只用 <final> 补一段简短说明——更正前文已核实类说法，点明哪些法律依据已查到原文、哪些未能查到，未查到的标为「未核实」（用户文件里写着的，注明文件即可，不标）。",
+                        "[System reminder] Some statute articles could not be retrieved from an authoritative source in this run, yet your answer claims verification without naming the articles. "
+                                + "Do not rewrite the answer and do not call tools: reply only with a short <final> note correcting the verification claim, stating which legal basis was retrieved and which was not, "
+                                + "and marking what was not retrieved as \"unverified\" (what stands in the user's files is not marked; name the file).");
+            }
             pendingUnverified = List.of();
             pendingLanguageSample = answer;
             if (!down && notOfferedNotSignedIn) {
@@ -619,12 +668,15 @@ public final class LawSourceDownPolicy {
             pendingCorrection = false;
             boolean claimOnly = pendingClaimOnly;
             pendingClaimOnly = false;
+            boolean partial = pendingPartial;
+            pendingPartial = false;
             List<String> unverified = pendingUnverified;
             pendingUnverified = List.of();
             boolean marked = UNVERIFIED_MARK.matcher(answer).find();
             boolean stillClaims = claimOnly ? hasUnverifiedLegalClaim(answer, true) : claimsVerified(answer);
             boolean hasLoginReason = down || !notOfferedNotSignedIn || NOT_SIGNED_IN_REASON.matcher(answer).find();
             if (marked && !stillClaims && hasLoginReason) return null;
+            if (partial) return partialFailureNotice(pendingLanguageSample.isEmpty() ? answer : pendingLanguageSample);
             return fallbackNotice(pendingLanguageSample.isEmpty() ? answer : pendingLanguageSample,
                     !down && notOfferedNotSignedIn, !down && !notOfferedNotSignedIn, unverified);
         }
@@ -640,6 +692,13 @@ public final class LawSourceDownPolicy {
     /** 手机端无具体条号但写了核实宣称时的末段提醒（按本轮未下发工具 / 法源不可用 / 未查成区分文案）。 */
     public synchronized String mobileClaimFallbackNotice(String languageSample) {
         return fallbackNotice(languageSample, !down && notOfferedNotSignedIn, !down && !notOfferedNotSignedIn, List.of()).stripLeading();
+    }
+
+    private static String partialFailureNotice(String languageSample) {
+        return hasHan(languageSample)
+                ? "\n\n未核实：本轮有法条未能从权威法源查到，以上未点明条文的法律依据未经逐条核实，引用前请核对原文。"
+                : "\n\nUnverified: some statute articles could not be retrieved from an authoritative source in this run; "
+                        + "the legal basis above that does not name its articles has not been verified article by article—please check the official text before use.";
     }
 
     private static String fallbackNotice(String languageSample, boolean notSignedIn, boolean neverQueried, List<String> unverified) {
@@ -701,7 +760,7 @@ public final class LawSourceDownPolicy {
                 boolean contradicted = broadClaim || claimsVerified(sent);
                 if (!contradicted) {
                     if (globalUnverified || UNVERIFIED_MARK.matcher(withTrail).find()) continue;
-                    if (HONEST_NOT_FOUND.matcher(withTrail).find() && !NOT_FOUND_BUT_ASSERTS.matcher(withTrail).find()) continue;
+                    if (honestlyNotFound(answer, span, c)) continue;
                 }
             }
             kept.add(c);
@@ -719,6 +778,20 @@ public final class LawSourceDownPolicy {
             dedup.putIfAbsent(k, c.display());
         }
         return List.copyOf(new LinkedHashSet<>(dedup.values()));
+    }
+
+    /** 引文所在分句如实说没查到这一条：分句里没有转折断言、法律结论，也不是在说「没找到相反规定 / 推翻它的判例」。 */
+    private static boolean honestlyNotFound(String answer, int[] span, CitedArticle c) {
+        int from = span[0], to = span[1];
+        Matcher m = CLAUSE_SPLIT.matcher(answer.substring(span[0], span[1]));
+        while (m.find()) {
+            int at = span[0] + m.start();
+            if (at < c.start()) from = span[0] + m.end();
+            else if (at >= c.end()) { to = at; break; }
+        }
+        String clause = answer.substring(from, to);
+        return HONEST_NOT_FOUND.matcher(clause).find() && !NOT_FOUND_BUT_ASSERTS.matcher(clause).find()
+                && !LEGAL_CONCLUSION.matcher(clause).find() && !NOT_FOUND_OTHER_THING.matcher(clause).find();
     }
 
     private boolean isVerified(CitedArticle c) {
@@ -758,7 +831,7 @@ public final class LawSourceDownPolicy {
                 out.add(new CitedArticle(new ArticleKey(LegalSourceCheck.norm(law), num), m.group().strip(), m.start(), m.end()));
             }
         }
-        boolean hasContractWord = CONTRACT_CONTEXT.matcher(answer).find();
+        boolean hasContractWord = CONTRACT_CONTEXT.matcher(answer).find() || DOCUMENT_EDIT_CONTEXT.matcher(answer).find();
         Matcher bare = BARE_ARTICLE.matcher(answer);
         while (bare.find()) {
             if (overlaps(out, bare.start(), bare.end())) continue;
