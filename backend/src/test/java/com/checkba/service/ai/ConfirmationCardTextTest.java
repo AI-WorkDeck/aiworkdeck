@@ -175,7 +175,7 @@ class ConfirmationCardTextTest {
         for (String name : registry.toolNamesLongestFirst()) {
             if (!registry.requiresConfirmation(name) || "create_assignment".equals(name)) continue;
             gated.add(name);
-            var params = registry.resolve(name).orElseThrow().spec().toolParameters();
+            var params = registry.resolve(name).orElseThrow().spec().parameters();
             for (String locale : List.of("zh-CN", "en-US")) {
                 String q = AppLanguageScope.call(locale, () -> card(name, args.get(name)));
                 assertFalse(q.contains("=") || q.startsWith("确认执行「") && !"move_to_trash".equals(name), name + ": " + q);
