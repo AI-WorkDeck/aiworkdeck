@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // PR#819, dev-board#2212: margin/balloon views make Writer's undo fragile, so revision
 // resolutions and every other command that edits run outside them, and their undo entry
-// carries a mark at the end of its title; undo/redo take the same inline detour only
-// while such an entry is on top of the stack.
+// carries a mark at the end of its title; undo/redo take the same inline detour while such
+// an entry, or one recorded before the margin view was turned on, is on top of the stack.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -64,9 +64,8 @@ test('a resolution taken in the inline view neither switches views nor marks an 
 function rig({ writer = true, mode = 'balloons', undo = [], redo = [], selection = null, cells = null } = {}) {
   const log = [], titles = { undo: [...undo], redo: [...redo] }
   const state = { mode, layout: true, locks: 0, listenerOff: 0, group: null, timers: new Map(), now: 1000, fail: null }
-  const top = kind => { if (!titles[kind].length) throw new Error('EmptyUndoStackException'); return titles[kind][0] }
   const um = {
-    getCurrentUndoActionTitle: () => top('undo'), getCurrentRedoActionTitle: () => top('redo'),
+    getAllUndoActionTitles: () => [...titles.undo], getAllRedoActionTitles: () => [...titles.redo],
     enterUndoContext(t) { assert.equal(state.group, null, 'no nested group in these fixtures'); state.group = t; log.push('group{') },
     leaveUndoContext() { titles.undo.unshift(state.group); titles.redo = []; state.group = null; log.push('}group') },
   }
@@ -83,7 +82,7 @@ function rig({ writer = true, mode = 'balloons', undo = [], redo = [], selection
     `let xModel = model0, agentViewPending = null;
      ${slice('const INLINE_UNDO_MARK', '// reserveGutter: only a user switch')}
      ${slice('const NOT_RECORDED_ACTIONS', '\nconst RESOLVE_REVISION_ACTIONS')}
-     return { undoStep, recordInline, mustRecordInline, holdPainting, paintNow, PAINT_WAIT_MS, NOT_RECORDED_ACTIONS, SELF_GROUPED, inlineTitle,
+     return { undoStep, noteMarginEntered, recordInline, mustRecordInline, holdPainting, paintNow, PAINT_WAIT_MS, NOT_RECORDED_ACTIONS, SELF_GROUPED, inlineTitle,
        waiting: () => paintWaiting, depth: () => inlineRecording + inlineDetour, pending: () => agentViewPending,
        switchTo(m) { xModel = m } }`)(
     makeModel(), () => writer, () => state.mode === 'margin' || state.mode === 'balloons', () => ({ mode: state.mode }),
@@ -130,6 +129,21 @@ test('an entry without the mark, an empty stack, the inline view and other docum
   const empty = rig()
   assert.throws(() => empty.undoStep(empty.um, 'undo', () => { throw new Error('nothing to undo') }), /nothing to undo/)
   assert.deepEqual(empty.settled(), REST)
+})
+
+// dev-board#2212: typed inline, undone in balloons: in place the undo took a character out of another reviewer's deletion.
+test('an unmarked entry recorded before the margin view was turned on is undone and redone inline, a newer one in place', () => {
+  const r = rig({ undo: ['b', 'a'] })
+  r.noteMarginEntered()
+  const where = kind => { r.log.length = 0; r.step(kind); r.tick(); return r.log.find(l => l.startsWith(kind)).split(':')[0] }
+  const add = t => { r.titles.undo.unshift(t); r.titles.redo = [] }
+  add('native')
+  assert.deepEqual(['undo', 'undo', 'undo', 'redo', 'redo', 'redo'].map(where), ['undo@balloons', 'undo@all', 'undo@all', 'redo@all', 'redo@all', 'redo@balloons'])
+  assert.deepEqual(['undo', 'undo'].map(where), ['undo@balloons', 'undo@all'], 'the same after a full round')
+  add('native 2')   // replaces 'b' at its depth
+  assert.deepEqual(['undo', 'undo', 'redo', 'redo'].map(where), ['undo@balloons', 'undo@all', 'redo@all', 'redo@balloons'])
+  r.switchTo(r.makeModel())
+  assert.equal(where('undo'), 'undo@balloons', 'another document: its own stack')
 })
 
 test('a failing step brings back the view, the painting and the listener', () => {

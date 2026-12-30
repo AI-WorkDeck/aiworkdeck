@@ -6939,8 +6939,9 @@ function withViewOnlyChange(fn) {
 // margin views therefore run in the inline view (runRevisionResolution), and so
 // does every command there that edits (recordInline, dev-board#2212: a tracked
 // deletion recorded in the margin view hangs the engine on redo).
-// Undo/redo take the same inline detour only while such an entry is on top;
-// every other entry undoes where it is. Such an entry is known by its title: it
+// Undo/redo take the same inline detour while such an entry is on top, or one
+// recorded before the margin view was turned on (topEntryIsInline); every other
+// entry undoes where it is. Such an entry is known by its title: it
 // ends with a character that shows nothing (word joiner). A position in the
 // stack cannot tell it: the stack stops at 100 entries and drops the oldest.
 const INLINE_UNDO_MARK = '\u2060';
@@ -6952,9 +6953,28 @@ function sameUndoEntry(a, b) { return !!a && !!b && a.model === b.model && a.dep
 let inlineRecording = 0;   // > 0 while recordInline runs a command from a margin view
 let inlineDetour = 0;      // > 0 while recordInline or undoStep has a margin view switched to the inline one
 function inlineUndoTitle(title) { return String(title) + INLINE_UNDO_MARK; }
+// The entries that were on the stack when the user turned a margin view on were recorded outside it and must be undone
+// there: in place, their undo takes characters out of other reviewers' deletions. They carry no mark, so their number is
+// kept. An unmarked entry above them was recorded in the margin view (Writer's own menu) and undoes in place. A stack at
+// its limit of 100 no longer grows, so there every unmarked entry counts as older.
+let olderThanMargin = null;   // { model, count, low }: low = the least depth undone to since the last new entry
+function noteMarginEntered() {
+  try { olderThanMargin = { model: xModel, count: xModel.getUndoManager().getAllUndoActionTitles().length, low: Infinity }; }
+  catch (e) { olderThanMargin = null; }
+}
 function topEntryIsInline(um, kind) {
-  try { return String(kind === 'undo' ? um.getCurrentUndoActionTitle() : um.getCurrentRedoActionTitle()).endsWith(INLINE_UNDO_MARK); }
-  catch (e) { return false; }   // an empty stack
+  try {
+    const undoing = kind === 'undo', done = um.getAllUndoActionTitles(), undone = um.getAllRedoActionTitles();
+    const title = (undoing ? done : undone)[0];
+    if (title === undefined) return false;
+    const older = olderThanMargin && olderThanMargin.model === xModel ? olderThanMargin : { count: 0, low: Infinity };
+    // nothing to redo: entries undone before were replaced by new ones
+    if (undoing && !undone.length) { older.count = Math.min(older.count, older.low); older.low = Infinity; }
+    const inline = String(title).endsWith(INLINE_UNDO_MARK) || done.length + (undoing ? 0 : 1) <= older.count;
+    if (undoing) older.low = Math.min(older.low, done.length - 1);
+    else if (undone.length === 1) older.low = Infinity;
+    return inline;
+  } catch (e) { return false; }
 }
 // A command's own undo group, for the commands recordInline must not wrap (SELF_GROUPED). Returns the title it opened.
 function enterUndoGroup(um, title) {
@@ -7105,7 +7125,9 @@ function applyUserRevisionView(mode, reserveGutter) {
       const e = setLayoutShowChanges(true);
       if (e) warnings.push('ShowTrackedChanges: ' + e);
     }
+    const wasInMargin = readShowChangesInMargin() === true;
     const st = applyRevisionView(want === 'final' ? 'all' : want, reserveGutter);
+    if (!wasInMargin && readShowChangesInMargin() === true) noteMarginEntered();
     if (st.warnings) warnings.push.apply(warnings, st.warnings);
     if (want === 'final' && st.mode === 'all' && !layoutHidesChanges()) {
       const e = setLayoutShowChanges(false);

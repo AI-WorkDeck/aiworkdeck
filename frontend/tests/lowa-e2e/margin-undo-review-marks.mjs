@@ -6,6 +6,7 @@
 //  - #2183: deleting all the text of a comment keeps the comment's range; undo gives the original file back. The range
 //    also survives opening in and switching to the views that move deleted text beside the page;
 //  - #2212: there, undo then redo after another reviewer's deletion must come back, with the caret at the edit;
+//  - an edit made in one view and undone or redone in another comes back whole, other reviewers' deletions included;
 //  - fast typing, Backspace, bold and a table cell selection give in Balloons and Margin what they give inline;
 //  - #2247: Delete before a paragraph whose mark another lawyer deleted takes one paragraph mark and no text.
 //
@@ -84,6 +85,40 @@ for (const view of ['balloons', 'margin']) await scenario(`${view}, comments on 
   await load(ON_DELETED, view)
   const opened = await saved('opened')
   check('opening in the view keeps the file', same(want, opened), diff(want, opened))
+})
+
+const ACROSS = docx([para(run('首') + del('他删一', '李四') + run('段落')), para(run('前文') + comment(0, run('被批注') + del('他删', '李四') + run('文字')) + run('后文')), para(run('中') + ins('他增', '张三') + run('段')), para(run('末段'))], 1)
+const VIEWS = ['all', 'final', 'balloons', 'margin']
+for (const from of VIEWS) for (const to of VIEWS) if (from !== to) {
+  for (const [name, at, list] of [['typing', [2, 1], ['x', 'y']], ["Backspace over a comment's text", [1, 2, 1, 5], ['Backspace']]]) {
+    await scenario(`${name} in ${from}, undone in ${to}`, async () => {
+      await load(ACROSS, from)
+      await select(...at)
+      const before = await saved('before')
+      await keys(list)
+      const after = await saved('after')
+      check('the edit is in the file', !same(before, after))
+      await ok('set_revision_view', { mode: to })
+      let steps = 0, now = after
+      while (steps < list.length && !same(before, now)) { await ok('undo'); steps++; now = await saved('undone') }
+      check('undo gives the original file', same(before, now), diff(before, now))
+      for (let i = 0; i < steps; i++) await ok('redo')
+      now = await saved('redone')
+      check('redo gives the edited file', same(after, now), diff(after, now))
+    })
+  }
+}
+// the entry Writer's own menu records in the margin view itself, above one recorded before the switch
+const ORIGINAL = ['首{del:李四|他删一}段落', '前文[0被批注{del:李四|他删}文字0]*0后文', '中{ins:张三|他增}段', '末段']
+for (const view of ['balloons', 'margin']) await scenario(`${view}, Bold in Writer's own menu after typing in all`, async () => {
+  await load(ACROSS, 'all')
+  await select(2, 1); await keys(['x'])
+  await ok('set_revision_view', { mode: view })
+  await select(3, 0, 3, 2)
+  await roundTrip(() => ok('debug_mur_native', { url: '.uno:Bold' }))
+  await ok('undo'); await ok('undo')
+  const now = await saved('undone')
+  check('undoing the typing too gives the original file', same(ORIGINAL, now), diff(ORIGINAL, now))
 })
 
 await finish()
