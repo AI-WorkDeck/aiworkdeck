@@ -25,12 +25,14 @@ import java.io.ByteArrayInputStream;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /**
  * 股东大会核查会话管理：建档、材料关联。
@@ -399,34 +401,53 @@ public class ShareholderMeetingService {
     }
 
     /**
-     * 把材料复制进底稿夹子目录（已在目录内的跳过），返回底稿夹内的有效文件列表。
+     * 把材料复制进底稿夹子目录，返回底稿夹内的有效文件列表。用户挂的是哪份就用哪份：已在目录内的直接用；
+     * 目录里有内容完全一样的同名副本才复用，否则复制一份，同名时由 batchCopy 加编号，原来那份不动（dev-board#3131）。
      */
     private List<ProjectFile> copyIntoFolder(ShareholderMeetingCheck check, List<Long> fileIds,
                                              Long targetFolderId, Long userId) {
-        List<ProjectFile> effective = new ArrayList<>();
-        List<Long> toCopy = new ArrayList<>();
+        Map<Long, ProjectFile> effective = new LinkedHashMap<>();
         for (ProjectFile f : findFiles(fileIds)) {
-            if (targetFolderId.equals(f.getParentId())) {
-                effective.add(f);
-            } else {
-                // 目标目录下已有同名文件（往期已复制过）则直接复用，避免重复副本
-                Optional<ProjectFile> existing = projectFileRepository
-                        .findByProjectIdAndParentIdAndNameAndIsDeletedFalse(
-                                check.getProjectId(), targetFolderId, f.getName());
-                if (existing.isPresent()) {
-                    effective.add(existing.get());
-                } else {
-                    toCopy.add(f.getId());
-                }
-            }
+            ProjectFile used = targetFolderId.equals(f.getParentId()) ? f
+                    : sameCopyIn(targetFolderId, f).orElseGet(() -> copyOne(f, targetFolderId, userId));
+            effective.put(used.getId(), used);
         }
-        if (!toCopy.isEmpty()) {
-            com.checkba.model.dto.ProjectFileBatchRequest req = new com.checkba.model.dto.ProjectFileBatchRequest();
-            req.setFileIds(toCopy);
-            req.setTargetParentId(targetFolderId);
-            effective.addAll(projectFileService.batchCopy(check.getProjectId(), req, userId));
+        return new ArrayList<>(effective.values());
+    }
+
+    private ProjectFile copyOne(ProjectFile file, Long targetFolderId, Long userId) {
+        com.checkba.model.dto.ProjectFileBatchRequest req = new com.checkba.model.dto.ProjectFileBatchRequest();
+        req.setFileIds(List.of(file.getId()));
+        req.setTargetParentId(targetFolderId);
+        return projectFileService.batchCopy(file.getProjectId(), req, userId).get(0);
+    }
+
+    /** 目录里与 file 同名（或同名加编号）、内容逐字节相同、且 AI 能不能看也相同的那份；file 自己读不出来时就回它。 */
+    private Optional<ProjectFile> sameCopyIn(Long folderId, ProjectFile file) {
+        int dot = file.getName().lastIndexOf('.');
+        String stem = dot > 0 ? file.getName().substring(0, dot) : file.getName();
+        String ext = dot > 0 ? file.getName().substring(dot) : "";
+        Pattern sameName = Pattern.compile(Pattern.quote(stem) + "( \\(\\d+\\))?" + Pattern.quote(ext));
+        byte[] content = null;
+        for (ProjectFile f : projectFileRepository.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(
+                file.getProjectId(), folderId)) {
+            if (Boolean.TRUE.equals(f.getIsFolder()) || !sameName.matcher(f.getName()).matches()
+                    || ProjectFileAccessService.canAiRead(f) != ProjectFileAccessService.canAiRead(file)) continue;
+            if (content == null) content = bytesOf(file);
+            if (content == null) return Optional.of(file); // 挂的那份读不出来：就用它，读取时如实报错；再复制只会多一行空登记
+            if (Arrays.equals(content, bytesOf(f))) return Optional.of(f);
         }
-        return effective;
+        return Optional.empty();
+    }
+
+    /** 读不出来（文件不在磁盘上等）回 null。 */
+    private byte[] bytesOf(ProjectFile file) {
+        try {
+            return projectFileService.getFileBytes(file.getId());
+        } catch (Exception e) {
+            log.warn("材料内容读取失败: fileId={}", file.getId(), e);
+            return null;
+        }
     }
 
     /**
