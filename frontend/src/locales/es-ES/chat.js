@@ -710,6 +710,7 @@ export default {
   "pptRetryConfirmTitle": "Regenerar solo las diapositivas que faltan",
   "pptRetryConfirmBody": "Se vuelven a dibujar las diapositivas sin imagen (esas diapositivas se cobran de nuevo). La presentación completa se guarda como un archivo nuevo con «(completed)» en el nombre. El archivo original no se modifica.",
   "restartAiBlocked": "Después de empezar esta respuesta, se marcó un archivo para no mostrarlo a la IA, por lo que no se puede continuar. Vuelva a hacer la pregunta.",
+  "restartAiBlockedOff": "Después de comenzar esta respuesta, un archivo dejó de poder leerse, así que la respuesta no puede continuar. Vuelva a preguntar.",
   "pptRetrySavedAsNew": "Guardado como un archivo nuevo; el original «{original}» no se ha modificado.",
   "pptRetryStartFailed": "No se pudo iniciar la regeneración: {message}",
   officialImageRetryTitle: "Completar diapositivas faltantes con la IA oficial",

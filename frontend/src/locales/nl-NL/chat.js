@@ -710,6 +710,7 @@ export default {
   "pptRetryConfirmTitle": "Alleen ontbrekende dia's opnieuw maken",
   "pptRetryConfirmBody": "De dia's zonder afbeelding worden opnieuw getekend (die dia's worden opnieuw in rekening gebracht). De aangevulde presentatie wordt opgeslagen als nieuw bestand met \"(completed)\" in de naam. Het originele bestand blijft ongewijzigd.",
   "restartAiBlocked": "Nadat dit antwoord begon, is een bestand ingesteld als niet zichtbaar voor de AI. Het antwoord kan daarom niet worden voortgezet. Stel uw vraag opnieuw.",
+  "restartAiBlockedOff": "Na het begin van dit antwoord kon een bestand niet meer worden gelezen, dus het antwoord kan niet worden voortgezet. Stel de vraag opnieuw.",
   "pptRetrySavedAsNew": "Opgeslagen als nieuw bestand; het origineel \"{original}\" is niet gewijzigd.",
   "pptRetryStartFailed": "Opnieuw maken kon niet worden gestart: {message}",
   officialImageRetryTitle: "Ontbrekende dia’s aanvullen met officiële AI",

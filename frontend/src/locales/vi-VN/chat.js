@@ -710,6 +710,7 @@ export default {
   "pptRetryConfirmTitle": "Chỉ tạo lại các trang chiếu còn thiếu",
   "pptRetryConfirmBody": "Các trang chiếu chưa có hình sẽ được vẽ lại (các trang đó sẽ bị tính phí lại). Bản trình bày hoàn chỉnh được lưu thành tệp mới có thêm \"(completed)\" trong tên. Tệp gốc không bị thay đổi.",
   "restartAiBlocked": "Sau khi câu trả lời này bắt đầu, có tệp được đặt là không cho AI xem, nên không thể viết tiếp. Vui lòng hỏi lại.",
+  "restartAiBlockedOff": "Sau khi câu trả lời này bắt đầu, có tệp không còn đọc được nên không thể viết tiếp. Vui lòng hỏi lại.",
   "pptRetrySavedAsNew": "Đã lưu thành tệp mới; tệp gốc \"{original}\" không bị thay đổi.",
   "pptRetryStartFailed": "Không bắt đầu tạo lại được: {message}",
   officialImageRetryTitle: "Bổ sung trang thiếu bằng AI chính thức",

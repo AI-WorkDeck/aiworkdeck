@@ -393,9 +393,9 @@ public class ContextAssemblerService {
     private static String openFileKeptNote(String refusal, boolean english) {
         if (refusal == null) return "";
         return english
-                ? "\n\n[System reminder] A file is open in the editor, but it is set as not for the AI. You were not given its text, selection or name, "
+                ? "\n\n[System reminder] A file is open in the editor, but " + (com.checkba.service.AiBlockedFeature.on() ? "it is set as not for the AI" : "it cannot be read") + ". You were not given its text, selection or name, "
                     + "and document tools do not work on it. If the user asks about it, tell them: \"" + refusal + "\" Do not say that no document is open."
-                : "\n\n[系统提醒] 编辑器里开着一份文件，它已设为不给 AI 看：正文、选中的文字和文件名都没有给你，文档工具对它也不起作用。"
+                : "\n\n[系统提醒] 编辑器里开着一份文件，" + (com.checkba.service.AiBlockedFeature.on() ? "它已设为不给 AI 看" : "它无法读取") + "：正文、选中的文字和文件名都没有给你，文档工具对它也不起作用。"
                     + "用户问到这份文件时，照实告诉用户：「" + refusal + "」不要说「没有打开的文档」。";
     }
 
@@ -889,7 +889,9 @@ public class ContextAssemblerService {
                               .append(attrSafe(refusal)).append("</file>\n");
                     ledger.attachment(item.getId(), item.getName(), item.getFileType(),
                             isVisionCandidate(item) ? "image" : "file", false);
-                    ledger.notice(ContextTurnSink.AI_BLOCKED, item.getId(), item.getName(),
+                    // aiRefusal gives these words only for a restored file with the feature switched off (dev-board#2801)
+                    ledger.notice(com.checkba.service.ProjectFileAccessService.restoredNotice().equals(refusal) ? ContextTurnSink.AI_BLOCKED_RESTORED : ContextTurnSink.AI_BLOCKED,
+                            item.getId(), item.getName(),
                             fileAccess == null ? null : fileAccess.redactedCopyRef(parseLongOrNull(item.getId().trim())));
                     continue;
                 }

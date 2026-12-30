@@ -249,6 +249,7 @@ export default {
   errLocalAiMemory: "「チームのルール」にはチーム全体で共有するルールがあるため、「ローカル AI のみ」に設定できません。該当するフォルダを移動して入れることもできません。",
   errLocalAiList: '「ローカル AI のみ」のリストを読み取れません。先に作り直してください。',
   localAiOriginal: 'このコピーを読めるのは、このパソコン上の AI だけです。案件内の原本はクラウド AI も読めます。避けるには、原本に「{hide}」を設定してください。',
+  localAiOriginalOff: 'このコピーを読めるのは、このパソコン上の AI だけです。案件内の原本はクラウド AI も読めます。',
   metaSaved: '{name} が保存 · {time}',
   metaChecked: '{name} が確認 · {time}',
   namesReplacedTag: 'クライアント名を置換済み',

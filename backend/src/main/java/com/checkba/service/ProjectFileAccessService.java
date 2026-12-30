@@ -421,8 +421,36 @@ public class ProjectFileAccessService {
 
     /** What the AI gets instead of the content; never names the original. */
     public static String aiBlockedNotice() {
+        if (!AiBlockedFeature.on()) return LangText.of("这份文件无法读取。", "This file cannot be read.");
         return LangText.of("这份文件已设为不给 AI 看，请用脱敏后的那份，或在文件上改回来。",
                 "This file is set as not for the AI. Use the redacted copy, or change the setting on the file.");
+    }
+
+    /** Switched off (dev-board#2801), for a restored file and its copies: the same words as the app, in every language. */
+    private static final java.util.Map<String, String> RESTORED_NOTICE = java.util.Map.ofEntries(
+            java.util.Map.entry("ar-SA", "يحتوي هذا الملف على معلومات حقيقية تمت استعادتها، لذا لم يقرأه الذكاء الاصطناعي. لكي يعمل الذكاء الاصطناعي عليه، استخدم النسخة المنقّحة."),
+            java.util.Map.entry("de-DE", "Diese Datei enthält wiederhergestellte echte Informationen, daher hat die KI sie nicht gelesen. Wenn die KI damit arbeiten soll, verwenden Sie die geschwärzte Kopie."),
+            java.util.Map.entry("el-GR", "Αυτό το αρχείο περιέχει πραγματικές πληροφορίες που έχουν αποκατασταθεί, γι' αυτό η AI δεν το διάβασε. Για να το επεξεργαστεί η AI, χρησιμοποιήστε το ανωνυμοποιημένο αντίγραφο."),
+            java.util.Map.entry("en-US", "This file contains restored real information, so the AI did not read it. To have the AI work on it, use the redacted copy."),
+            java.util.Map.entry("es-ES", "Este archivo contiene información real restaurada, por lo que la IA no lo ha leído. Para que la IA trabaje con él, use la copia anonimizada."),
+            java.util.Map.entry("fr-FR", "Ce fichier contient des informations réelles restaurées, l'IA ne l'a donc pas lu. Pour que l'IA travaille dessus, utilisez la copie anonymisée."),
+            java.util.Map.entry("hi-IN", "इस फ़ाइल में पुनर्स्थापित वास्तविक जानकारी है, इसलिए AI ने इसे नहीं पढ़ा। AI से इस पर काम करवाने के लिए रिडैक्टेड प्रति का उपयोग करें।"),
+            java.util.Map.entry("id-ID", "File ini berisi informasi asli yang telah dipulihkan, sehingga AI tidak membacanya. Agar AI dapat mengerjakannya, gunakan salinan yang tersensor."),
+            java.util.Map.entry("it-IT", "Questo file contiene informazioni reali ripristinate, quindi l'IA non l'ha letto. Per far lavorare l'IA su di esso, usa la copia oscurata."),
+            java.util.Map.entry("ja-JP", "このファイルには復元された実際の情報が含まれているため、AIは読み取っていません。AIに処理させる場合は、マスキング済みのファイルを使ってください。"),
+            java.util.Map.entry("ko-KR", "이 파일에는 복원된 실제 정보가 포함되어 있어 AI가 읽지 않았습니다. AI로 작업하려면 마스킹된 사본을 사용하세요."),
+            java.util.Map.entry("ms-MY", "Fail ini mengandungi maklumat sebenar yang telah dipulihkan, jadi AI tidak membacanya. Untuk meminta AI mengusahakannya, gunakan salinan yang disunting."),
+            java.util.Map.entry("nl-NL", "Dit bestand bevat herstelde echte gegevens, daarom heeft de AI het niet gelezen. Gebruik de geanonimiseerde kopie als de AI ermee moet werken."),
+            java.util.Map.entry("pt-BR", "Este arquivo contém informações reais restauradas, por isso a IA não o leu. Para que a IA trabalhe nele, use a cópia anonimizada."),
+            java.util.Map.entry("ru-RU", "Этот файл содержит восстановленные реальные сведения, поэтому ИИ его не читал. Чтобы ИИ работал с ним, используйте обезличенную копию."),
+            java.util.Map.entry("th-TH", "ไฟล์นี้มีข้อมูลจริงที่กู้คืนแล้ว AI จึงไม่ได้อ่าน หากต้องการให้ AI ทำงานกับไฟล์นี้ โปรดใช้สำเนาที่ลบข้อมูลลับแล้ว"),
+            java.util.Map.entry("tr-TR", "Bu dosya geri yüklenmiş gerçek bilgiler içerdiği için yapay zekâ onu okumadı. Yapay zekânın üzerinde çalışması için sansürlenmiş kopyayı kullanın."),
+            java.util.Map.entry("vi-VN", "Tệp này chứa thông tin thật đã được khôi phục, nên AI không đọc. Để AI xử lý, hãy dùng bản đã che giấu."),
+            java.util.Map.entry("zh-CN", "这份文件含有还原后的真实信息，AI 没有读取。需要 AI 处理时，请用脱敏后的那一份。"),
+            java.util.Map.entry("zh-TW", "這份檔案含有還原後的真實資訊，AI 沒有讀取。需要 AI 處理時，請用脫敏後的那一份。"));
+
+    public static String restoredNotice() {
+        return LangText.of(RESTORED_NOTICE);
     }
 
     /** The same for a file kept from the AI by its folder: there is nothing to change on the file. */
@@ -433,6 +461,8 @@ public class ProjectFileAccessService {
 
     /** The same for a file a version brought in that is not settled yet. */
     public static String incomingNotice() {
+        if (!AiBlockedFeature.on()) return LangText.of("这份文件是从另一个版本带进来的，还没处理完。处理完这次版本合并后再试。",
+                "This file came in with another version and is not settled yet. Finish this version merge and try again.");
         return LangText.of("这份文件是从另一个版本带进来的，来源那边设为不给 AI 看，或还没核对清楚，先不给 AI 看。处理完这次版本合并后再试，或在文件上改设置。",
                 "This file came in with another version, where it is set as not for the AI or could not be checked yet, so it is not given to the AI. Finish this version merge and try again, or change the setting on the file.");
     }
@@ -458,6 +488,7 @@ public class ProjectFileAccessService {
 
     /** What the AI gets when nobody can tell whether the file is kept from it. */
     public static String noRecordNotice() {
+        if (!AiBlockedFeature.on()) return LangText.of("找不到这份文件的记录，请刷新文件列表后重试。", "There is no record of this file. Refresh the file list and try again.");
         return LangText.of("找不到这份文件的记录，先不给 AI 看。请刷新文件列表后重试。",
                 "There is no record of this file, so it is not given to the AI. Refresh the file list and try again.");
     }
@@ -495,13 +526,16 @@ public class ProjectFileAccessService {
 
     /** On the bean itself, like {@link #transcriptRefusal}. */
     public String transcriptSourceRefusal(Long projectId, String attemptId) {
-        return aiBlocker(projectId, Set.of(attemptId), Set.of(), new HashSet<>()) == null ? null : LangText.of(
+        if (aiBlocker(projectId, Set.of(attemptId), Set.of(), new HashSet<>()) == null) return null;
+        if (!AiBlockedFeature.on()) return LangText.of("无法确认这份转写稿用过的案卷材料，转写稿暂时无法读取。", "The case materials this transcript used cannot be confirmed, so it cannot be read for now.");
+        return LangText.of(
                 "这份转写稿用过的案卷材料里，有不给 AI 看的，或者已经找不到的，所以转写稿也先不给 AI 看。",
                 "This transcript used names from case materials that are not for the AI or can no longer be found, so it is not given to the AI either.");
     }
 
     /** The same for a file made from a transcript that carries no mark itself. */
     private static String sourceNotice() {
+        if (!AiBlockedFeature.on()) return LangText.of("这份文件来自录音的转写稿，无法确认转写稿用过的案卷材料，暂时无法读取。", "This file comes from the transcript of a recording. The case materials the transcript used cannot be confirmed, so it cannot be read for now.");
         return LangText.of("这份文件来自录音的转写稿，那段录音或转写稿用过的案卷材料现在不给 AI 看，或者已经找不到，所以这份文件也先不给 AI 看。",
                 "This file comes from the transcript of a recording. The recording, or a case material the transcript took names from, is not for the AI or can no longer be found, so this file is not given to the AI either.");
     }
@@ -553,6 +587,8 @@ public class ProjectFileAccessService {
             return inLocalAiPlace(file) ? localAiPlaceNotice() : isIncoming(file) ? incomingNotice() : sourceNotice();
         }
         ProjectFile copy = redactedCopy(file, files);
+        if (!AiBlockedFeature.on() && file != null && isRecoveryMaterial(file)) return SensitiveRecoveryKit.aiReadNotice(); // as in 0.99
+        if (!AiBlockedFeature.on() && file != null && Boolean.TRUE.equals(file.getAiBlockRestored())) return restoredNotice();
         if (copy == null) return aiBlockedNotice();
         return aiBlockedNotice() + LangText.of("脱敏后的文件：" + copy.getName() + "（fileId=" + copy.getId() + "）",
                 " Redacted copy: " + copy.getName() + " (fileId=" + copy.getId() + ")");
@@ -626,6 +662,7 @@ public class ProjectFileAccessService {
 
     /** What stands in for the name of a file the AI may not read. */
     public static String aiBlockedName() {
+        if (!AiBlockedFeature.on()) return LangText.of("一份不可读取的文件", "a file that cannot be read");
         return LangText.of("一份不给 AI 看的文件", "a file kept from the AI");
     }
 
@@ -688,6 +725,7 @@ public class ProjectFileAccessService {
 
     /** {@link #aiRefusal(ProjectFile)} for a blocked file found by its path. */
     public String aiRefusalOnDisk(Long projectId, ProjectStorageResolver storage, Path path) {
+        if (!AiBlockedFeature.on() && SensitiveRecoveryKit.isRecoveryFile(path.getFileName().toString())) return SensitiveRecoveryKit.aiReadNotice(); // as in 0.99
         for (ProjectFile file : aiBlockedFiles(projectId)) {
             try {
                 if (file.getFilePath() != null && !Boolean.TRUE.equals(file.getIsDeleted())
@@ -724,6 +762,7 @@ public class ProjectFileAccessService {
     public static void storeAiBlock(ProjectFile file, ProjectFileRepository files) {
         files.updateAiBlock(file.getId(), file.getAiBlocked(), file.getAiBlockedAt(), file.getAiRedactedFileId(),
                 file.getAiBlockGuessed(), false);
+        if (Boolean.TRUE.equals(file.getAiBlockRestored())) files.markAiBlockRestored(file.getId());
     }
 
     /** {@link #inheritAiBlock(ProjectFile, ProjectFile...)} for a file that already has its row. */
@@ -746,6 +785,7 @@ public class ProjectFileAccessService {
             if (source != null) addSources(derived, transcriptSources(source), transcriptRecordings(source));
             if (source == null || ownAiRead(source)) continue; // what only its sources keep from the AI, they do for the copy too
             derived.setAiBlocked(true);
+            if (Boolean.TRUE.equals(source.getAiBlockRestored())) derived.setAiBlockRestored(true); // the same restored words
             derived.setAiBlockedAt(source.getAiBlockedAt()); // a moved conversation read the original before then
             if (source.getAiBlockedAt() == null && isIncoming(source)) derived.setAiBlockedAt(java.time.LocalDateTime.now());
             if (derived.getAiRedactedFileId() == null && Objects.equals(derived.getProjectId(), source.getProjectId())) {

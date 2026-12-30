@@ -11,9 +11,9 @@ const t = (key, params = {}) => Object.entries(params).reduce((s, [k, v]) => s.r
 
 function setup({ answers = [], facts = '', files = [{ path: 'remember.md', revision: 1 }], vaultCopies = { same: [], maybe: [] }, write, unread = 0 } = {}) {
   const calls = { writes: [], dialogs: [], toasts: [], settings: [], vault: [] }
-  const body = read('utils/aiAccess.js').replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\nreturn { changeAiAccess, askGuessedFiles, redactedCopyOf }'
-  const api = new Function('t', 'showDialog', 'errorText', 'getMemoryFacts', 'getMemoryFiles', 'getMemorySpaces', 'getVaultFileCopies', 'updateProjectFileAiAccess', 'uni', body)(
-    t, async options => { calls.dialogs.push(options); const a = answers.length ? answers.shift() : true; return typeof a === 'object' ? a : { confirm: a } },
+  const body = read('utils/aiAccess.js').replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\nsetAiBlockedFeature(true)\nreturn { changeAiAccess, askGuessedFiles, redactedCopyOf }'
+  const api = new Function('ref', 'getAppLanguageRemote', 't', 'showDialog', 'errorText', 'getMemoryFacts', 'getMemoryFiles', 'getMemorySpaces', 'getVaultFileCopies', 'updateProjectFileAiAccess', 'uni', body)(
+    value => ({ value }), async () => ({}), t, async options => { calls.dialogs.push(options); const a = answers.length ? answers.shift() : true; return typeof a === 'object' ? a : { confirm: a } },
     (_error, fallback) => fallback, async id => { if (unread-- > 0) throw new Error('offline'); return { content: id === 'project:1' ? facts : '' } }, async () => files,
     async () => [{ id: 'personal', scope: 'personal', available: true }, { id: 'project:1', scope: 'project', available: true }],
     async () => vaultCopies,
@@ -154,7 +154,7 @@ test('文件树：右键能设能改回，原件上有标记', async () => {
 
 test('20 个语种词条齐全', () => {
   const keys = Object.keys(zh).filter(key => /^ai(Access|Facts)/.test(key))
-  assert.equal(keys.length, 36)
+  assert.equal(keys.length, 40)
   for (const locale of readdirSync(new URL('../../src/locales/', import.meta.url)).filter(name => /^[a-z]{2}-[A-Z]{2}$/.test(name))) {
     const text = read(`locales/${locale}/fileTree.js`)
     for (const key of keys) assert.match(text, new RegExp(`"?${key}"?: ".+"`), locale + ' ' + key)
@@ -191,7 +191,7 @@ test('退回旧版本后若有文件仍不给 AI 看则提示数量', async () =
   const src = read('composables/useVersionActions.js')
     .replace(/^import .*$/gm, '')
     .replace('export function', 'function') + '\nreturn createVersionActions'
-  const create = new Function('revertToVersion', 'markVersionMilestone', 'createDraft', 'announceAiChangesWithdrawn', 'uni', src)
+  const create = new Function('revertToVersion', 'markVersionMilestone', 'createDraft', 'announceAiChangesWithdrawn', 'uni', 'aiBlockedFeatureOn', src)
   let modal
   const actions = create(
     async () => ({ data: { affectedFileIds: [7], aiBlockedCount: 2 } }),
@@ -199,6 +199,7 @@ test('退回旧版本后若有文件仍不给 AI 看则提示数量', async () =
     async () => ({}),
     () => {},
     { showModal: o => { modal = o }, showToast: o => toasts.push(o.title) },
+    () => true,
   )({ projectId: () => 1, t: vt, isBusy: () => false, setBusy: () => {}, emit: () => {} })
   actions.confirmRevert('abc123')
   await modal.success({ confirm: true })
