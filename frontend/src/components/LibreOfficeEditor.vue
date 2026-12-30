@@ -4112,6 +4112,7 @@ export default {
       const saveProjectId = this.projectId
       let uploadRecoverySeq = null
       let officeExport = null, officeInputCheck = null, officeInputKind = null
+      let textLossKept = false
       const inputRecorder = this._inputRecorder
       let inputRevision = 0
       this.backendFailedUpload = null
@@ -4245,7 +4246,7 @@ export default {
           for (let attempt = 0; ; attempt++) {
             safeToOverwrite = false
             try {
-              this.noteTextLossCopy(await this.uploadBytes(url, u8, name, res.officeIntent, textGuard), fileId)
+              textLossKept = this.noteTextLossCopy(await this.uploadBytes(url, u8, name, res.officeIntent, textGuard), fileId)
               break
             } catch (e) {
               // 本会话更新的一笔已经落盘（只可能比这份字节新），这笔不算失败。
@@ -4263,6 +4264,18 @@ export default {
           }
         }
         safeToOverwrite = true
+        // dev-board#2775 (B6): the save went to a copy; the file itself was not saved. The edits stay unsaved: no
+        // "saved" signal, the input-recovery record is kept, autosave stays paused, and closing, switching or quitting
+        // ask first. Saving again (the retry link, Cmd+S) writes to the same copy.
+        if (textLossKept) {
+          // the bar shows the plain "save failed" state with its retry link; the message over the canvas says why
+          this._saveRetryKind = null
+          this.statusKey = 'saveFailed'
+          this.dirty = true
+          if (!this._dirtySince) this._dirtySince = Date.now()
+          this._savePaused = true
+          return false
+        }
         this._officeModelBaseline = res.officeFeatures || null
         inputRecorder?.saved(inputRevision, check)
         this._savedOnce = true
@@ -4681,16 +4694,20 @@ export default {
     // contract: POST /api/files/{fileId}/upload, part name "file").
     // dev-board#2775: the save went to a copy (text nobody edited would have changed). Said once, on the save that
     // made the copy; later saves of this session go to the same copy quietly. The file on disk stays as it was.
+    // Answers whether the save went to a copy. The copy is named once per name: also when the answer to the save that
+    // made it was lost and the retry says first:false, and again when the copy was renamed since (its current name).
     noteTextLossCopy(response, fileId) {
       let reply = response
-      try { if (typeof reply === 'string') reply = JSON.parse(reply) } catch { return }
+      try { if (typeof reply === 'string') reply = JSON.parse(reply) } catch { return false }
       const kept = reply?.textLoss
-      if (!kept?.copy?.name || this.file?.id !== fileId) return
+      if (!kept?.copy?.name || this.file?.id !== fileId) return false
       this.appendLog('save kept as ' + kept.copy.name + ' (text check)')
-      if (!kept.first) return
+      if (!kept.first && this._textLossShownName === kept.copy.name) return true
       const first = Array.isArray(kept.differences) ? kept.differences[0] : null
+      this._textLossShownName = kept.copy.name
       this.textLossCopyName = kept.copy.name
-      this.textLossExample = String(first?.before || first?.after || '')
+      if (first || kept.first) this.textLossExample = String(first?.before || first?.after || '')
+      return true
     },
     async uploadBytes(url, u8, filename, officeIntent = {}, textGuard = null) {
       const fileId = this.file?.id
