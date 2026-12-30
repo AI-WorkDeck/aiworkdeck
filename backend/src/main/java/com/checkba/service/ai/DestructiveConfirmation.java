@@ -39,7 +39,7 @@ final class DestructiveConfirmation {
     /** 这些字段多半是整篇正文：只报字数，不进摘要。 */
     private static final Set<String> BULK_KEYS = Set.of("content", "text", "body", "html", "markdown", "data",
             "newtext", "replacement", "replace", "markup", "xml", "json", "payload", "prompt");
-    /** 表格卡：最多逐行（列）写几条、一条里最多几格、一格和一条各多少字；目标比 MAX_READ 还靠后就不读内容。 */
+    /** 表格卡：最多逐行（列）写几条、一条里最多几格、一格和一条各多少字；最多读 MAX_READ 行、列，读不全就不写内容。 */
     private static final int MAX_LINES = 5;
     private static final int MAX_CELLS = 8;
     private static final int MAX_CELL_CHARS = 30;
@@ -67,7 +67,7 @@ final class DestructiveConfirmation {
 
     /**
      * 同上，另给 tableReader（只读：table_read 的参数 → 编辑器或 Office 插件的原始回包）时，删表格行、列的卡
-     * 写出当前这几行（列）的内容。读不到、对不上一律只写位置，不猜；参数本身不改，执行仍用原调用。
+     * 写出当前这几行（列）的内容。读不到、对不上一律只写位置并请用户自己看一眼，不猜；参数本身不改，执行仍用原调用。
      */
     static AskUserQuestion question(String displayName, String argsJson, String id, String toolName,
                                     java.util.function.LongFunction<String> fileName,
@@ -100,9 +100,7 @@ final class DestructiveConfirmation {
         JSONObject args = parse(argsJson);
         if (args == null) return null;
         return switch (toolName) {
-            // 桌面端行列号从 1 起、不传表号就是光标所在表；Office 插件从 0 起、缺省第一张表
-            case "doc_table_delete" -> tableDeletion(args, "target", 0, null, tableReader);
-            case "office_table_delete" -> tableDeletion(args, "at", 1, 0, tableReader);
+            case "doc_table_delete", "office_table_delete" -> tableDeletion(args, toolName, tableReader);
             case "office_ppt_delete_slide" -> {
                 Integer n = number(args, "slideNumber");
                 yield n == null || n < 1 ? null : LangText.of("删除第 " + n + " 张幻灯片？", "Delete slide " + n + "?");
@@ -143,8 +141,14 @@ final class DestructiveConfirmation {
         };
     }
 
-    private static String tableDeletion(JSONObject args, String positionKey, int offset, Integer defaultTable,
-                                        Function<Map<String, Object>, String> tableReader) {
+    /** 要删的行（列）：start 从 1 起；position 是用户认得的写法（「5」或「B」）；name、index 都为空就是光标所在表格。 */
+    private record TableTarget(boolean row, int start, int count, String position, boolean letter, String name, Integer index) {}
+
+    /** 读不出来（执行时必然报错）时为 null。桌面端行列号从 1 起、不传表号就是光标所在表；Office 插件从 0 起、缺省第一张表。 */
+    private static TableTarget tableTarget(JSONObject args, String toolName) {
+        boolean desktop = "doc_table_delete".equals(toolName);
+        String positionKey = desktop ? "target" : "at";
+        int offset = desktop ? 0 : 1;
         String axis = String.valueOf(string(args, "axis")).toLowerCase(java.util.Locale.ROOT);
         boolean row = "row".equals(axis);
         if (!row && !"col".equals(axis)) return null;
@@ -155,80 +159,92 @@ final class DestructiveConfirmation {
         boolean letter = false;
         if (n != null && n + offset >= 1) {
             position = String.valueOf(n + offset);
-        } else if (!row && offset == 0 && raw != null && raw.matches("[A-Za-z]{1,3}")) {
+        } else if (!row && desktop && raw != null && raw.matches("[A-Za-z]{1,3}")) {
             position = raw.toUpperCase(java.util.Locale.ROOT);
             letter = true;
         } else {
             return null;
         }
+        // Office 插件的工具没有 tableName，传了也不生效
+        String name = desktop ? string(args, "tableName") : null;
+        boolean noIndex = string(args, "tableIndex") == null;
+        Integer index = noIndex ? (desktop ? null : Integer.valueOf(0)) : number(args, "tableIndex");
+        if (name == null && !noIndex && (index == null || index < 0)) return null;
+        Integer requested = number(args, "count");
+        return new TableTarget(row, letter ? columnNumber(position) : n + offset,
+                requested == null ? 1 : Math.max(1, requested), position, letter, name, index);
+    }
 
+    private static String tableDeletion(JSONObject args, String toolName, Function<Map<String, Object>, String> tableReader) {
+        TableTarget target = tableTarget(args, toolName);
+        if (target == null) return null;
+        boolean row = target.row();
+        boolean letter = target.letter();
+        int start = target.start();
+        int count = target.count();
+        String position = target.position();
+        TableRead now = readTable(args, target, tableReader);
         String zhTable;
         String enTable;
-        // Office 插件的工具没有 tableName，传了也不生效
-        String name = offset == 0 ? string(args, "tableName") : null;
-        Integer index = string(args, "tableIndex") == null ? defaultTable : number(args, "tableIndex");
-        if (name != null) {
-            zhTable = "表格「" + name + "」";
-            enTable = "table \"" + name + "\"";
-        } else if (index != null && index >= 0) {
-            zhTable = "第 " + (index + 1) + " 个表格";
-            enTable = "table " + (index + 1);
-        } else if (string(args, "tableIndex") == null) {
-            zhTable = "当前表格";
-            enTable = "the current table";
+        if (target.name() != null) {
+            zhTable = "表格「" + target.name() + "」";
+            enTable = "table \"" + target.name() + "\"";
+        } else if (target.index() != null) {
+            zhTable = "第 " + (target.index() + 1) + " 个表格";
+            enTable = "table " + (target.index() + 1);
         } else {
-            return null;
+            zhTable = "当前表格" + (now == null ? "" : "（第 " + (now.tableIndex() + 1) + " 个表格）");
+            enTable = "the current table" + (now == null ? "" : " (table " + (now.tableIndex() + 1) + ")");
         }
-
-        Integer requested = number(args, "count");
-        int count = requested == null ? 1 : Math.max(1, requested);
-        int start = letter ? columnNumber(position) : n + offset;
-        TableLines now = readTable(args, row, start, count, name, index, tableReader);
-        if (now != null && name == null && index == null) {
-            zhTable += "（第 " + (now.tableIndex() + 1) + " 个表格）";
-            enTable += " (table " + (now.tableIndex() + 1) + ")";
-        }
-        List<String> lines = now == null ? List.of() : now.lines();
         String zhUnit = row ? "行" : "列";
         String enUnit = row ? "row" : "column";
         // 「B 列」与「第 2 列」
         String zhPosition = letter ? " " + position + " 列" : "第 " + position + " " + zhUnit;
+        List<List<String>> content = now == null ? null : now.content();
+        // 没有内容可写：请用户自己看一眼
+        String look = content != null ? "" : "\n\n" + LangText.of(
+                "没能读到内容，请先看一眼这" + (count == 1 ? "一" : "几") + zhUnit + "再确认。",
+                "The content could not be read. Look at " + (count == 1 ? "this " + enUnit : "these " + enUnit + "s")
+                        + " in the document before you confirm.");
         if (count == 1) {
-            String zhText = lines.isEmpty() ? "" : lines.get(0).isEmpty() ? "（空" + zhUnit + "）" : "：" + lines.get(0);
-            String enText = lines.isEmpty() ? "" : lines.get(0).isEmpty() ? " (empty " + enUnit + ")" : ": " + lines.get(0);
+            String line = content == null ? null : tableLine(content.get(0));
+            String zhText = line == null ? "" : line.isEmpty() ? "（空" + zhUnit + "）" : "：" + line;
+            String enText = line == null ? "" : line.isEmpty() ? " (empty " + enUnit + ")" : ": " + line;
             return LangText.of("删除" + zhTable + "的" + zhPosition + zhText + "？",
-                    "Delete " + enUnit + " " + position + " from " + enTable + enText + "?");
+                    "Delete " + enUnit + " " + position + " from " + enTable + enText + "?") + look;
         }
         StringBuilder q = new StringBuilder(LangText.of("删除" + zhTable + zhPosition + "起的 " + count + " " + zhUnit + "？",
                 "Delete " + count + " " + enUnit + "s starting at " + enUnit + " " + position + " from " + enTable + "?"));
-        if (lines.isEmpty()) return q.toString();
+        if (content == null) return q + look;
         q.append('\n');
-        for (int i = 0; i < lines.size(); i++) {
+        for (int i = 0; i < Math.min(count, MAX_LINES); i++) {
             String at = letter ? columnLetters(start + i) : String.valueOf(start + i);
-            String text = lines.get(i);
+            String text = tableLine(content.get(i));
             q.append("\n- ").append(LangText.of(
                     (letter ? at + " 列" : "第 " + at + " " + zhUnit) + "：" + (text.isEmpty() ? "（空）" : text),
                     (row ? "Row " : "Column ") + at + ": " + (text.isEmpty() ? "(empty)" : text)));
         }
-        int more = count - lines.size();
+        int more = count - MAX_LINES;
         if (more > 0) q.append("\n- ").append(LangText.of("另有 " + more + " " + zhUnit, more + " more " + (more == 1 ? enUnit : enUnit + "s")));
         return q.toString();
     }
 
-    /** 读到的内容：表格实际是第几个（0 起），以及要删的前几行（列）各写成一条文字，空行（列）是空串。 */
-    private record TableLines(int tableIndex, List<String> lines) {}
+    /** 读到的表格：第几个（0 起）、几行几列；content 是要删的每一行（列）逐格的原文，拿不准时为 null；cells 是读到的全部格子。 */
+    private record TableRead(int tableIndex, int rows, int cols, List<List<String>> content, JSONArray cells) {}
 
-    /** 读一次当前表格，取出要删的行（列）；任何对不上的情况都返回 null。start 从 1 起。 */
-    private static TableLines readTable(JSONObject args, boolean row, int start, int count, String name, Integer index,
-                                        Function<Map<String, Object>, String> tableReader) {
-        int last = start + Math.min(count, MAX_LINES) - 1;
-        if (tableReader == null || last > MAX_READ) return null;
+    /** 读一次当前表格；读不到、回来的不是那张表时为 null。 */
+    private static TableRead readTable(JSONObject args, TableTarget target, Function<Map<String, Object>, String> tableReader) {
+        if (tableReader == null) return null;
+        String name = target.name();
+        Integer index = target.index();
+        int last = target.start() + target.count() - 1;
         try {
             Map<String, Object> params = new HashMap<>();
             if (index != null) params.put("tableIndex", index);
             if (name != null) params.put("tableName", args.getStr("tableName"));
-            params.put("maxRows", row ? last : MAX_CELLS);
-            params.put("maxCols", row ? MAX_CELLS : last);
+            // 列一定读全：有合并单元格时取不到的格子在行尾，只读前几列看不出来
+            params.put("maxRows", target.row() ? Math.min(last, MAX_READ) : MAX_READ);
+            params.put("maxCols", MAX_READ);
             JSONObject table = JSONUtil.parseObj(tableReader.apply(params));
             // 桌面编辑器回 rows / cols，Office 插件回 rowCount / colCount
             Integer rows = table.getInt("rows", table.getInt("rowCount"));
@@ -237,37 +253,73 @@ final class DestructiveConfirmation {
             JSONArray cells = table.getJSONArray("cells");
             if (rows == null || cols == null || readIndex == null || cells == null) return null;
             if (name == null && index != null && !index.equals(readIndex)) return null;
-            // 要删的范围超出表格：执行会报错，不写内容
-            if ((long) start + count - 1 > (row ? rows : cols)) return null;
-            if (!row) {
-                // 有合并单元格时格子对不上列
-                if (table.containsKey("note")) return null;
-                for (int r = 0; r < cells.size(); r++) {
-                    if (cells.getJSONArray(r).size() != cells.getJSONArray(0).size()) return null;
-                }
-            }
-            List<String> lines = new ArrayList<>();
-            for (int i = start - 1; i < last; i++) {
-                List<Object> line = new ArrayList<>();
-                if (row) line.addAll(cells.getJSONArray(i));
-                else for (int r = 0; r < cells.size(); r++) line.add(cells.getJSONArray(r).get(i));
-                lines.add(tableLine(line, row ? cols : rows));
-            }
-            return new TableLines(readIndex, lines);
+            return new TableRead(readIndex, rows, cols, targetContent(table, cells, rows, cols, target.row(), target.start(), last), cells);
         } catch (Exception unreadable) {
             return null;
         }
     }
 
-    /** 「饮水机 | 2 台 | 1,200 元」；全空返回空串。total 是这一行（列）实际的格数。 */
-    private static String tableLine(List<Object> cells, int total) {
-        List<String> texts = new ArrayList<>();
-        for (Object cell : cells.subList(0, Math.min(cells.size(), MAX_CELLS))) {
-            texts.add(cell == null || cell instanceof cn.hutool.json.JSONNull ? ""
-                    : shorten(oneLine(String.valueOf(cell)).strip(), MAX_CELL_CHARS));
+    /** 要删的每一行（列）逐格的原文；超出表格、没读全、有合并或拆分单元格（格子对不上行列）时为 null。 */
+    private static List<List<String>> targetContent(JSONObject table, JSONArray cells, int rows, int cols,
+                                                    boolean row, int start, int last) {
+        if (table.containsKey("note") || last > (row ? rows : cols) || cells.size() < (row ? last : rows)) return null;
+        List<List<String>> content = new ArrayList<>();
+        for (int i = start - 1; i < last; i++) {
+            List<String> line = new ArrayList<>();
+            for (int r = row ? i : 0; r < (row ? i + 1 : rows); r++) {
+                JSONArray cellsOfRow = cells.getJSONArray(r);
+                if (cellsOfRow.size() != cols) return null;
+                if (row) for (Object cell : cellsOfRow) line.add(cellText(cell));
+                else line.add(cellText(cellsOfRow.get(i)));
+            }
+            content.add(line);
         }
-        boolean more = total > texts.size();
-        if (texts.stream().allMatch(String::isEmpty)) return more ? "…" : "";
+        return content;
+    }
+
+    private static String cellText(Object cell) {
+        return cell == null || cell instanceof cn.hutool.json.JSONNull ? "" : String.valueOf(cell);
+    }
+
+    /**
+     * 要删的那几行（列）现在的样子：表号、行列数，加逐格原文的指纹（写不出内容的卡用读到的全部格子）。
+     * 出卡时存一份，点「执行」后用同样的参数再取一份，不相同就不删。读不到时为 null；不是删表格的工具也为 null。
+     * 只存指纹不存原文：挂起的调用随请求落库，而文档正文不落库。
+     */
+    static String tableSnapshot(String toolName, String argsJson, Function<Map<String, Object>, String> tableReader) {
+        if (!"doc_table_delete".equals(toolName) && !"office_table_delete".equals(toolName)) return null;
+        JSONObject args = parse(argsJson);
+        TableTarget target = args == null ? null : tableTarget(args, toolName);
+        TableRead now = target == null ? null : readTable(args, target, tableReader);
+        if (now == null) return null;
+        String text = now.content() != null ? "lines" + JSONUtil.toJsonStr(now.content()) : "cells" + now.cells();
+        return now.tableIndex() + "/" + now.rows() + "x" + now.cols() + "/" + cn.hutool.crypto.digest.DigestUtil.sha256Hex(text);
+    }
+
+    /** 点了「执行」、但表格和出卡时不一样：告诉用户的那一句。 */
+    static String tableChanged() {
+        return LangText.of("表格在确认期间变了，这次没有删。",
+                "The table changed while waiting for confirmation, so nothing was deleted.");
+    }
+
+    /** 同上，给模型的：先告诉用户，再重新读表、重新确认。 */
+    static String tableChangedNote(String toolName) {
+        String read = toolName.replace("_table_delete", "_table_read");
+        return tableChanged() + LangText.of("把这句话告诉用户。用户还要删的话，先用 " + read
+                        + " 重新读这张表，按现在的行列位置再发起一次删除，让用户重新确认；不要直接重试原来的调用。",
+                " Tell the user this. If they still want the deletion, read the table again with " + read
+                        + ", then request the deletion again using the current positions so that the user can confirm it. Do not repeat the original call.");
+    }
+
+    /** 「饮水机 | 2 台 | 1,200 元」；全空返回空串。 */
+    private static String tableLine(List<String> cells) {
+        List<String> texts = new ArrayList<>();
+        for (String cell : cells.subList(0, Math.min(cells.size(), MAX_CELLS))) {
+            texts.add(shorten(oneLine(cell).strip(), MAX_CELL_CHARS));
+        }
+        boolean more = cells.size() > texts.size();
+        if (cells.stream().allMatch(String::isBlank)) return "";
+        if (texts.stream().allMatch(String::isEmpty)) return "…";
         String line = shorten(String.join(" | ", texts), MAX_LINE_CHARS) + (more ? " | …" : "");
         return MARKDOWN.matcher(line).find() ? "`" + line.replace('`', '\'') + "`" : line;
     }

@@ -99,24 +99,54 @@ class ConfirmationCardTextTest {
     @DisplayName("读不到、读回来不对、行号超出、有合并单元格：只写第几个表格、第几行（列），不猜")
     void positionOnlyWhenTheContentIsNotCertain() {
         String args = "{\"axis\":\"row\",\"at\":4,\"tableIndex\":0}";
-        String bare = "删除第 1 个表格的第 5 行？";
+        String look = "\n\n没能读到内容，请先看一眼这一行再确认。";
+        String bare = "删除第 1 个表格的第 5 行？" + look;
         for (String bad : new String[]{"{\"error\":\"超时\"}", "", "not json", "[]", "{}", "{\"cells\":\"x\",\"tableIndex\":0}",
                 "{\"tableIndex\":1,\"rowCount\":6,\"colCount\":1,\"cells\":[[\"a\"],[\"a\"],[\"a\"],[\"a\"],[\"a\"],[\"a\"]]}"}) {
             doc.readFailure = bad;
             assertEquals(bare, card("office_table_delete", args), bad);
         }
         doc.readFailure = null;
-        assertEquals("删除第 1 个表格的第 9 行？", card("office_table_delete", "{\"axis\":\"row\",\"at\":8}"));
-        assertEquals("删除第 1 个表格第 5 行起的 5 行？", card("office_table_delete", "{\"axis\":\"row\",\"at\":4,\"count\":5}"));
+        assertEquals("删除第 1 个表格的第 9 行？" + look, card("office_table_delete", "{\"axis\":\"row\",\"at\":8}"));
+        assertEquals("删除第 1 个表格第 5 行起的 5 行？\n\n没能读到内容，请先看一眼这几行再确认。", card("office_table_delete", "{\"axis\":\"row\",\"at\":4,\"count\":5}"));
         // 读取直接抛异常、没有读取通道，卡照样出
         assertEquals(bare, DestructiveConfirmation.question("x", args, "q", "office_table_delete", null,
                 p -> { throw new IllegalStateException("bridge gone"); }).question());
         assertEquals(bare, DestructiveConfirmation.question("x", args, "q", "office_table_delete", null).question());
         // 合并过单元格：列对不齐，不写列的内容
         doc.merged = true;
-        assertTrue(card("doc_table_delete", "{\"axis\":\"col\",\"target\":\"B\",\"tableIndex\":0}").startsWith("删除第 1 个表格的 B 列？"));
+        assertTrue(card("doc_table_delete", "{\"axis\":\"col\",\"target\":\"B\",\"tableIndex\":0}").startsWith("删除第 1 个表格的 B 列？\n\n没能读到内容，请先看一眼这一列再确认。\n\n"));
         doc.tables.get(0).get(2).remove(1);
-        assertEquals("删除第 1 个表格的第 2 列？", card("office_table_delete", "{\"axis\":\"col\",\"at\":1}"));
+        assertEquals("删除第 1 个表格的第 2 列？\n\n没能读到内容，请先看一眼这一列再确认。", card("office_table_delete", "{\"axis\":\"col\",\"at\":1}"));
+    }
+
+    @Test
+    @DisplayName("有合并或拆分单元格：不把有字的行写成空行，不写别的列的内容")
+    void mergedCellsNeverShowWrongContent() {
+        // 桌面：第 3 行整行合并过，按名字取不到的格子都是空串
+        doc.readFailure = "{\"success\":true,\"tableIndex\":0,\"tables\":1,\"rows\":3,\"cols\":3,"
+                + "\"cells\":[[\"甲\",\"乙\",\"丙\"],[\"一\",\"二\",\"三\"],[\"\",\"\",\"\"]],\"note\":\"有 3 个网格位置取不到\"}";
+        String row = "{\"axis\":\"row\",\"target\":\"3\",\"tableIndex\":0}";
+        String zh = card("doc_table_delete", row);
+        assertTrue(zh.startsWith("删除第 1 个表格的第 3 行？\n\n没能读到内容，请先看一眼这一行再确认。\n\n") && !zh.contains("空行"), zh);
+        String en = english("doc_table_delete", row);
+        assertTrue(en.startsWith("Delete row 3 from table 1?\n\nThe content could not be read. "
+                + "Look at this row in the document before you confirm.\n\n"), en);
+        // WPS：两行都是 2 格，表格其实有 3 列
+        doc.readFailure = "{\"tableIndex\":0,\"tableCount\":1,\"rowCount\":2,\"colCount\":3,"
+                + "\"cells\":[[\"A1+B1\",\"C1\"],[\"A2\",\"B2+C2\"]]}";
+        assertEquals("删除第 1 个表格的第 2 列？\n\n没能读到内容，请先看一眼这一列再确认。",
+                card("office_table_delete", "{\"axis\":\"col\",\"at\":1}"));
+        assertEquals("Delete 2 columns starting at column 1 from table 1?\n\nThe content could not be read. "
+                + "Look at these columns in the document before you confirm.",
+                english("office_table_delete", "{\"axis\":\"col\",\"at\":0,\"count\":2}"));
+        assertEquals("删除第 1 个表格的第 2 行？\n\n没能读到内容，请先看一眼这一行再确认。",
+                card("office_table_delete", "{\"axis\":\"row\",\"at\":1}"));
+        // 桌面删 B 列：标题行前两格合并，缺的名字在 C 列；只读到 B 列就看不出来
+        doc.readFailure = null;
+        doc.tables.get(0).set(1, new ArrayList<>(List.of("合并的标题", "右边一格")));
+        String col = card("doc_table_delete", "{\"axis\":\"col\",\"target\":\"B\",\"tableIndex\":0}");
+        assertTrue(col.startsWith("删除第 1 个表格的 B 列？\n\n没能读到内容") && !col.contains("右边一格"), col);
     }
 
     @Test

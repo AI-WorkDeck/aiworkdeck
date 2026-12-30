@@ -1145,7 +1145,7 @@ public class AgentOrchestrator {
     @org.springframework.beans.factory.annotation.Autowired
     private com.checkba.service.ProjectMemberService projectMemberService;
 
-    /** 出确认卡前读一次表格，最多等这么久；读不到卡照样出，只是不写内容。 */
+    /** 出确认卡前、点「执行」后各读一次表格，每次最多等这么久。出卡时读不到卡照样出，只是不写内容。 */
     private static final int CARD_READ_SECONDS = 8;
 
     /** 出表格删除的确认卡前读一次表格（Office / WPS 对话）；手工装配的测试里为 null，卡上就只写位置。 */
@@ -9101,6 +9101,7 @@ public class AgentOrchestrator {
         // 交办落在哪个案件（dev-board#2588）：助理对话里是 matterId 那个，日程也按它查
         com.checkba.service.assistant.AssignmentTargets.Target target = assignment ? assignmentTarget(argsJson, project, userId) : null;
         final Long confirmProject = target != null ? target.projectId() : project;
+        String[] table = new String[1]; // 卡上写的内容和存下来核对的指纹出自同一次读取
         AskUserQuestion question = assignment
                 ? com.checkba.service.assignment.AssignmentConfirmation.question(argsJson, AskUserQuestion.newId(),
                         assignmentCost == null ? "$5.00" : assignmentCost.defaultCapLabel(),
@@ -9115,12 +9116,13 @@ public class AgentOrchestrator {
                         : projectFileService.findFile(fileId)
                                 .filter(f -> confirmProject.equals(f.getProjectId()) && !Boolean.TRUE.equals(f.getIsDeleted()))
                                 .map(com.checkba.model.entity.ProjectFile::getName).orElse(null),
-                        params -> readTableForCard(guard.conversationId, toolName, params));
+                        params -> table[0] = readTableForCard(guard.conversationId, toolName, params));
         AskUserQuestion.CardModel cardModel = assignment
                 ? com.checkba.service.assignment.AssignmentModels.forCard(guard.requestedModelId, chatModelFactory) : null;
         if (cardModel != null) question = question.withModel(cardModel);
         keepPendingCall(guard, question, new AgentInboxService.PendingCall(toolName, argsJson,
-                cardModel == null ? null : cardModel.id(), null, null));
+                cardModel == null ? null : cardModel.id(), null, null,
+                DestructiveConfirmation.tableSnapshot(toolName, argsJson, params -> table[0])));
         return question;
     }
 
@@ -9800,6 +9802,7 @@ public class AgentOrchestrator {
             return "[系统提醒] " + DestructiveConfirmation.cancelledNote(name);
         }
         boolean assignmentCall = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(pending.tool());
+        boolean tableChanged = false;
         ToolRegistry.ToolResult r;
         try {
             // An approval is handed to the tool through shared state: any failure from here on must take it back
@@ -9819,8 +9822,16 @@ public class AgentOrchestrator {
             // 重放发生在 runLoop 设当前会话之前：编辑器指令（恢复快照的 prepare/reload、doc_* 写入）按线程上的会话寻址，
             // 不先设就是「No active conversation」（dev-board#2531 真机复测：点「执行」后恢复仍失败）
             editorBridgeService.setCurrentConversationId(conversationId);
+            // 等确认期间用户可能改了表格或换了光标所在的表：和出卡时不一样就不删（dev-board#3111）
+            if (pending.tableSnapshot() != null) {
+                tableChanged = !pending.tableSnapshot().equals(DestructiveConfirmation.tableSnapshot(pending.tool(),
+                        pending.argsJson(), params -> readTableForCard(conversationId, pending.tool(), params)));
+                // 核对要等编辑器回话，这中间用户点了停止就不再删
+                if (guard.isCancelled()) return "[系统提醒] " + DestructiveConfirmation.cancelledNote(name);
+            }
             // 交办按卡上写的模型建（dev-board#2817），不是回答确认的这一轮的
-            r = dispatchTool(pending.tool(), pending.argsJson(),
+            r = tableChanged ? new ToolRegistry.ToolResult(DestructiveConfirmation.tableChanged(), null, false)
+                    : dispatchTool(pending.tool(), pending.argsJson(),
                     Long.parseLong(projectId), conversationId, userId, pending.modelIdOr(modelId), guard);
         } finally {
             if (assignmentCall) com.checkba.service.assignment.AssignmentConfirmation.withdraw(conversationId);
@@ -9835,6 +9846,7 @@ public class AgentOrchestrator {
                 "<process name=\"%s\"><tool_code>%s(%s)</tool_code><tool_output status=\"%s\">%s</tool_output></process>\n",
                 name.replace("\"", "'"), pending.tool(), AgentTagProtocol.escape(truncate(pending.argsJson(), limit)),
                 status, AgentTagProtocol.escape(truncate(out, limit))));
+        if (tableChanged) return "[系统提醒] " + DestructiveConfirmation.tableChangedNote(pending.tool());
         if (paid) {
             return "[系统提醒] 用户看过价格并同意，已按原参数调用「" + name + "」（" + (r.success() ? "成功" : "失败")
                     + "）。结果：\n" + out + "\n接着完成用户原来的要求；还需要时可以继续用这项服务，不必再问价格。";
