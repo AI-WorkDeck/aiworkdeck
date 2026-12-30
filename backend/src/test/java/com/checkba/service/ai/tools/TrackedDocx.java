@@ -18,6 +18,16 @@ public final class TrackedDocx {
     private TrackedDocx() {}
 
     public static byte[] of(String body) throws Exception {
+        return ofParts(java.util.Map.of("word/document.xml", part("document", "<w:body>" + body + "</w:body>")));
+    }
+
+    /** The content of one part: {@code root} is document, hdr, ftr, footnotes or endnotes. */
+    public static String part(String root, String inner) {
+        return "<w:" + root + " xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" + inner + "</w:" + root + ">";
+    }
+
+    /** A file made of these parts, whatever they hold. */
+    public static byte[] ofParts(java.util.Map<String, String> parts) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (ZipOutputStream z = new ZipOutputStream(out)) {
             put(z, "[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
@@ -26,8 +36,7 @@ public final class TrackedDocx {
                     + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>");
             put(z, "_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\""
                     + " Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
-            put(z, "word/document.xml", "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>"
-                    + body + "</w:body></w:document>");
+            for (var part : parts.entrySet()) put(z, part.getKey(), part.getValue());
         }
         return out.toByteArray();
     }
