@@ -1564,7 +1564,7 @@ public class PluginService {
                     }
                 }
             } catch (Exception e) {
-                log.error("Failed to load plugin: " + pluginDir.getName(), e);
+                log.error("Failed to load plugin: {}", pluginDir.getName(), e);
             }
         }
     }

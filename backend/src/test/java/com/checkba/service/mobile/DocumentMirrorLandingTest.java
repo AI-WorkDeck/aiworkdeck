@@ -387,7 +387,8 @@ class DocumentMirrorLandingTest {
 
     private String backlogItem(int id, String createdAt) {
         return "{\"id\":" + id + ",\"projectKey\":\"" + projectId + "\",\"clientMediaId\":\"" + UUID.randomUUID()
-                + "\",\"fileName\":\"" + NAME + "\",\"mediaType\":\"document\",\"fileSize\":6,\"createdAt\":\"" + createdAt + "\"}";
+                + "\",\"fileName\":\"" + NAME + "\",\"mediaType\":\"document\",\"fileSize\":" + utf8(contentById.get("" + id)).length
+                + ",\"createdAt\":\"" + createdAt + "\"}";
     }
 
     private static String ack(int id) { return "/api/mobile/inbox/" + id + "/ack"; }
