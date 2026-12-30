@@ -268,6 +268,16 @@ public final class BrandConfig {
                 .map(portal -> portal.split("/")[0]).distinct().toList();
     }
 
+    /** Hosts from which the desktop app may fetch file bytes through a signed address of this site; empty = never. */
+    public List<String> fileDownloadHosts(String siteId) {
+        return list("sites." + siteId + ".hosts.fileDownloads");
+    }
+
+    /** The same of all sites. */
+    public List<String> allFileDownloadHosts() {
+        return SITE_IDS.stream().flatMap(site -> fileDownloadHosts(site).stream()).distinct().toList();
+    }
+
     private List<String> sitesDefaultFirst() {
         String first = text("sites.default");
         return SITE_IDS.stream().sorted(java.util.Comparator.comparing(site -> !site.equals(first))).toList();

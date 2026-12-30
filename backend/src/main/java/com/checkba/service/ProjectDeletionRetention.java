@@ -110,6 +110,5 @@ public final class ProjectDeletionRetention {
             Map.entry("数据 edit-ledger", "删：按这个案卷的会话"),
             Map.entry("数据 vault-sync", "留：本人知识库的同步状态"),
             Map.entry("数据 vault-onboarding", "留：本人建知识库的进度"),
-            Map.entry("数据 logs", "留：运行日志，按大小轮换"),
             Map.entry("数据 plugin-data", "插件自己存的材料：尽职评估由后续的评估插件改动处理，腾讯会议由 dev-board#3032 处理"));
 }

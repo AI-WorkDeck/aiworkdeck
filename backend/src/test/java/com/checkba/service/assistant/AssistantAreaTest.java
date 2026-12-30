@@ -26,6 +26,7 @@ import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabas
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.orm.jpa.EntityManagerHolder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -35,18 +36,23 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.sql.Connection;
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -329,6 +335,136 @@ class AssistantAreaTest {
         assertTrue(home.getVersionOptOut());
         assertEquals("ADMIN", projectMembers.findByProjectIdAndUserId(home.getId(), alice).orElseThrow().getRole());
         assertEquals("我的助理", a.getName());
+    }
+
+    /**
+     * #3035: pin the H2 2.3.232 commit/cache-invalidation window instead of racing a start latch.
+     * A has inserted but not committed; B caches the empty query. After A's store commits and
+     * releases the owner lock, B must read the committed assistant even before H2 invalidates
+     * A's table result caches. Both services use real repositories and database transactions.
+     * PostgreSQL has no such result cache; there we pause just after the JDBC commit instead.
+     * Upstream mechanism: https://github.com/h2database/h2database/issues/4208
+     */
+    @Test
+    void firstVisitRechecksTheDatabaseAfterWaitingForTheOwnerLock() throws Exception {
+        CountDownLatch inserted = new CountDownLatch(1);
+        CountDownLatch readEmpty = new CountDownLatch(1);
+        CountDownLatch readerDone = new CountDownLatch(1);
+        AtomicBoolean storeCommitted = new AtomicBoolean();
+        UserAssistantRepository writerRows = mock(UserAssistantRepository.class, delegatesTo(assistantRows));
+        UserAssistantRepository readerRows = mock(UserAssistantRepository.class, delegatesTo(assistantRows));
+        AtomicBoolean firstRead = new AtomicBoolean(true);
+
+        doAnswer(call -> {
+            UserAssistant saved = assistantRows.save(call.getArgument(0));
+            Connection connection = DataSourceUtils.getConnection(Objects.requireNonNull(jdbc.getDataSource()));
+            try {
+                if (connection.isWrapperFor(org.h2.jdbc.JdbcConnection.class)) {
+                    org.h2.engine.SessionLocal session = (org.h2.engine.SessionLocal)
+                            connection.unwrap(org.h2.jdbc.JdbcConnection.class).getSession();
+                    org.h2.mvstore.tx.Transaction actual = session.getTransaction();
+                    org.h2.mvstore.tx.Transaction gated = mock(org.h2.mvstore.tx.Transaction.class, delegatesTo(actual));
+                    doAnswer(commit -> {
+                        actual.commit();
+                        storeCommitted.set(true);
+                        await(readerDone);
+                        return null;
+                    }).when(gated).commit();
+                    // Do not fabricate a query result or change a cache counter: delay only this
+                    // existing call boundary in SessionLocal.commit, before markUsedTablesAsUpdated.
+                    ReflectionTestUtils.setField(session, "transaction", gated);
+                } else {
+                    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                        @Override public void afterCommit() {
+                            storeCommitted.set(true);
+                            await(readerDone);
+                        }
+                    });
+                }
+            } finally {
+                DataSourceUtils.releaseConnection(connection, jdbc.getDataSource());
+            }
+            inserted.countDown();
+            await(readEmpty);
+            return saved;
+        }).when(writerRows).save(any(UserAssistant.class));
+        doAnswer(call -> {
+            var result = assistantRows.findFirstByUserIdAndIsDefaultTrueAndDeletedFalseOrderByIdAsc(call.getArgument(0));
+            if (firstRead.getAndSet(false)) {
+                assertTrue(result.isEmpty(), "B really read before A committed");
+                readEmpty.countDown();
+            }
+            return result;
+        }).when(readerRows).findFirstByUserIdAndIsDefaultTrueAndDeletedFalseOrderByIdAsc(alice);
+        AssistantService writer = anotherService(writerRows);
+        AssistantService reader = anotherService(readerRows);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Long> first = pool.submit(() -> writer.ensureDefault(alice).getId());
+            Future<Long> second = pool.submit(() -> {
+                try {
+                    await(inserted);
+                    // Keep B's physical connection: otherwise a pool may give its second query
+                    // a different, uncached connection and the test would miss the window.
+                    return new TransactionTemplate(transactions).execute(status -> reader.ensureDefault(alice).getId());
+                } finally {
+                    readerDone.countDown();
+                }
+            });
+            assertEquals(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
+            assertTrue(storeCommitted.get());
+            assertEquals(1, assistantRows.findByUserIdAndDeletedFalseOrderByIsDefaultDescIdAsc(alice).size());
+            assertEquals(1, projects.findByUserIdOrderByCreatedAtDesc(alice).size());
+        } finally {
+            readEmpty.countDown();
+            readerDone.countDown();
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(20, TimeUnit.SECONDS));
+        }
+    }
+
+    private AssistantService anotherService(UserAssistantRepository rows) {
+        return new AssistantService(rows, matterRows, memoryRows, assignments, runs, projects, users,
+                projectService, assignmentService, mock(AssignmentCost.class), transactions);
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(20, TimeUnit.SECONDS), "controlled transaction did not reach its barrier");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
+    void existingDuplicateDefaultsRemainAccessibleWithoutChangingTheirContent() {
+        UserAssistant first = service.ensureDefault(alice);
+        UserAssistant second = service.create(alice, "Second assistant", null, null, "Keep this persona", true, null);
+        jdbc.update("update user_assistant set is_default=true where id=?", second.getId());
+        Long matter = project(alice, "BLANK", "Synthetic matter");
+        assignment(alice, matter, AssistantAssignment.ACTIVE, first.getId());
+        assignment(alice, matter, AssistantAssignment.PAUSED, second.getId());
+        for (UserAssistant assistant : List.of(first, second)) {
+            jdbc.update("insert into project_ai_message (project_id,user_id,role,content,created_at) values (?,?,?,?,?)",
+                    assistant.getHomeProjectId(), alice, "USER", "Synthetic chat " + assistant.getId(), LocalDateTime.now());
+        }
+        List<String> tables = List.of("user_assistant", "project", "project_member", "project_ai_message", "assistant_assignment");
+        Map<String, List<Map<String, Object>>> before = new LinkedHashMap<>();
+        tables.forEach(table -> before.put(table, jdbc.queryForList("select * from " + table + " order by id")));
+        try {
+            migration.onStartup();
+            migration.onStartup();
+            assertEquals(first.getId(), service.ensureDefault(alice).getId());
+            assertEquals(first.getId(), service.ensureDefault(alice).getId());
+            assertEquals(first.getHomeProjectId(), service.requireOwnForChat(alice, first.getId()).getHomeProjectId());
+            assertEquals(second.getHomeProjectId(), service.requireOwnForChat(alice, second.getId()).getHomeProjectId());
+            tables.forEach(table -> assertEquals(before.get(table), jdbc.queryForList("select * from " + table + " order by id"), table));
+            assertEquals(1L, jdbc.queryForObject("select count(*) from (select user_id from user_assistant "
+                    + "where is_default=true and deleted=false group by user_id having count(*)>1) duplicate_users", Long.class));
+        } finally {
+            jdbc.update("delete from project_ai_message where user_id=?", alice);
+        }
     }
 
     /** 删助理与新建 / 转交并发：交办最后写下的是一个已删除的助理。 */
