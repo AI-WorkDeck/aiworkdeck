@@ -287,6 +287,10 @@ systemctl start awd-health-check && journalctl -u awd-health-check -n 30
   secret 位置见 EXTERNAL_SERVICES.md §1.1。
 - 开关与凭证 = env 里的 `MOBILE_RELAY_OSS_*` 五项（见 env.example）；不配即回落本地盘
   （desktop/团队服务器形态）。enabled=true 而配置不全会拒绝启动，属刻意设计。
+- 历史大文件分块可由桌面端直接从桶下载，省服务器出网流量（dev-board#2939，`MOBILE_RELAY_OSS_DIRECT_*`，默认关）。打开前依次做完：
+  桶绑自定义域名并配 https 证书；该域名写进该站全部隐私文件和品牌的 `sites.<id>.hosts.fileDownloads`，随桌面版发出；
+  在测试桶实测 V4 签名、响应头覆盖与子用户权限；影子计量对直连失败后改经服务器的同一块会记两次，先改掉。
+  `MOBILE_RELAY_OSS_DIRECT_REGION` 只写地域本身（`cn-beijing`），带 `oss-` 前缀会拒绝启动。已发布的旧版桌面端不认识这个接口，照旧经服务器下载。
 - 存量本地 blob 无需搬迁：storagePath 以 `/` 开头的旧行走双读兼容，最迟 30 天被
   ACK/TTL 消化。
   （会话已 DB 落库，重启不掉浏览器登录态）

@@ -78,7 +78,7 @@ export function brandValues(loaded) {
   // Websites before services, so that a hit is named after the address people know.
   const addresses = ['web', 'hosts'].flatMap((part) => enabledSites(loaded).flatMap((id) => leaves({ [part]: b.sites[id][part] }).map(([p, v]) => [id, p, v])))
   for (const [id, p, v] of addresses) {
-    if ((/^https:/.test(v) || p.startsWith('hosts.firmPortals.')) && !domains.has(registrableDomain(v))) domains.set(registrableDomain(v), `sites.${id}.${p}`)
+    if ((/^https:/.test(v) || /^hosts\.(firmPortals|fileDownloads)\./.test(p)) && !domains.has(registrableDomain(v))) domains.set(registrableDomain(v), `sites.${id}.${p}`)
   }
   for (const id of enabledSites(loaded)) {
     const s = b.sites[id]
