@@ -26,6 +26,7 @@ public class MobileVersionObjectService {
     private final MobileRelayBlobStore blobs;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private org.springframework.transaction.PlatformTransactionManager transactions;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private CloudPostpaidShadowService shadow;
     @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entityManager;
 
     public MobileVersionObjectService(UserRepository users,MobileProjectDirRepository directories,
@@ -187,13 +188,33 @@ public class MobileVersionObjectService {
         });
     }
     public ProjectCatalogService.Content content(Long user,String device,String project,String sha,int index) throws IOException {
+        var part=downloadablePart(user,device,project,sha,index);
+        return new ProjectCatalogService.Content(blobs.open(part.getStoragePath()),part.getSize());
+    }
+    /**
+     * dev-board#2939：同一块内容的短时直连地址；{direct:false} = 走 {@link #content}。
+     * 按量计费的账户一律走老路（字节经服务器才计得准费）；账务状态读不到时照样抛出，不签发。
+     */
+    public Map<String,Object> direct(Long user,String device,String project,String sha,int index) {
+        var part=downloadablePart(user,device,project,sha,index);
+        if(quota.postpaidFor(user)) return Map.of("direct",false);
+        var signed=blobs.signDownload(user,part.getStoragePath(),part.getSize()).orElse(null);
+        if(signed==null) return Map.of("direct",false);
+        // 字节不再经过服务器，签发时按整块记影子计量，与老路同一个资源标识
+        if(shadow!=null) shadow.egress(user,downloadResource(device,project,sha,index),part.getSize(),false);
+        return Map.of("direct",true,"url",signed.url(),"expiresAt",signed.expiresAt().toString(),
+                "size",part.getSize(),"sha256",part.getPartSha());
+    }
+    public static String downloadResource(String device,String project,String sha,int index) {
+        return "version-object:"+device+":"+project+":"+sha.toLowerCase(Locale.ROOT)+":"+index;
+    }
+    private MobileVersionObject downloadablePart(Long user,String device,String project,String sha,int index) {
         authorize(user,device,project);validate(sha,0);
         var receipt=objects.findByUserIdAndDeviceIdAndProjectKeyAndObjectShaAndPartIndex(user,device,project,sha,-1)
                 .filter(row->!row.isPendingDeletion()).orElseThrow(()->new IllegalArgumentException("Version object unavailable"));
-        var part=objects.findByUserIdAndDeviceIdAndProjectKeyAndObjectShaAndPartIndex(user,device,project,sha,index)
+        return objects.findByUserIdAndDeviceIdAndProjectKeyAndObjectShaAndPartIndex(user,device,project,sha,index)
                 .filter(row->index>=0 && !row.isPendingDeletion() && row.getObjectSize()==receipt.getObjectSize())
                 .orElseThrow(()->new IllegalArgumentException("Version object part unavailable"));
-        return new ProjectCatalogService.Content(blobs.open(part.getStoragePath()),part.getSize());
     }
     private static MessageDigest digest() {
         try{return MessageDigest.getInstance("SHA-256");}catch(NoSuchAlgorithmException e){throw new IllegalStateException(e);}

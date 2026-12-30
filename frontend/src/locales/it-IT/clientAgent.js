@@ -160,6 +160,7 @@ export default {
     you: "Tu",
     failed: "A questa domanda non è stata data risposta; riprova a farla",
     unavailable: "L’assistente IA al momento non è disponibile",
+    caseClosed: "Questo fascicolo è stato chiuso e l'assistente IA non è più disponibile. Contatta direttamente il tuo avvocato.",
     tooLong: "Una domanda può contenere al massimo {count} caratteri",
   },
 }

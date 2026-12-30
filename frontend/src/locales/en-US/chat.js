@@ -267,6 +267,7 @@ export default {
   tieredPricing: 'Higher rates for long context',
   noVisionTag: 'No image input',
   modelNoteLongFiles: 'Good for long case files',
+  modelNoteSafetyRetention: 'The provider may keep some content for safety review',
   modelNoVisionToast: 'This model cannot read images directly. Images will be processed as recognized text (OCR).',
   noModels: 'No models yet. Sign in to your [[brand]] account to use AI.',
   modelsLoading: 'Loading models…',

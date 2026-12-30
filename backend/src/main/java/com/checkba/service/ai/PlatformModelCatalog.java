@@ -89,6 +89,72 @@ public class PlatformModelCatalog {
 
     void setRegionPolicyForTest(AiRegionPolicy p) { this.regionPolicy = p; }
 
+    /** The website's list of offered models. Field-injected; null = only {@code platform.intl.unserved-models} is left out. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformOfferedModels offeredModels;
+
+    void setOfferedModelsForTest(PlatformOfferedModels m) { this.offeredModels = m; }
+
+    /** International platform channel: no host we may use serves this model. Models stay in {@link #current()}: internal calls name them. */
+    private boolean unserved(Catalog catalog, String id) {
+        if (!"openrouter".equals(catalog.provider())) return false;
+        if (intl().isUnserved(id)) return true;
+        PlatformOfferedModels.Offer offer = offered(catalog);
+        return offer != null && offer.lacks(id);
+    }
+
+    /**
+     * What the website's list leaves of this catalogue; null where no list applies. A list without any usable model of the
+     * catalogue would empty the menu, and ignoring it would offer every model again: the last usable list stays in use, and
+     * without one only our built-in models are offered (dev-board#2286).
+     */
+    PlatformOfferedModels.Offer offered(Catalog catalog) {
+        if (offeredModels == null || !"openrouter".equals(catalog.provider())) return null;
+        List<String> usable = usable(catalog);
+        if (usable.isEmpty()) return null;
+        PlatformOfferedModels.Offer offer = offeredModels.forCatalogue(usable);
+        if (offer == null || !offer.notes().isEmpty()) return offer;
+        Map<String, String> builtIn = new LinkedHashMap<>();
+        for (String id : Arrays.asList(intl().getDefaultModel(), intl().getFallbackModel(), intl().getMainModel(), intl().getDeepModel()))
+            if (id != null && usable.contains(id.trim())) builtIn.put(AllowedModels.canonicalModelId(id), "");
+        if (builtIn.isEmpty()) builtIn.put(AllowedModels.canonicalModelId(usable.get(0)), "");
+        return new PlatformOfferedModels.Offer(builtIn);
+    }
+
+    private List<String> usable(Catalog catalog) {
+        return catalog.models().stream().filter(Model::supportsTools).map(Model::id).filter(id -> !intl().isUnserved(id)).toList();
+    }
+
+    /** International platform channel: {@link #offered} leaves this model out. */
+    boolean leavesOut(String id) { return unserved(current(), id); }
+
+    /** The website's current list has a model of the catalogue. False also when the catalogue cannot be read. */
+    boolean offeredListFits() {
+        try { return offeredModels != null && offeredModels.fits(usable(current())); }
+        catch (RuntimeException unavailable) { return false; }
+    }
+
+    /** International platform channel: the models that can answer a question, in the order of the website's list if there is one. */
+    private List<Model> offeredToolModels(Catalog catalog, boolean vision) {
+        PlatformOfferedModels.Offer offer = offered(catalog);
+        List<Model> fit = catalog.models().stream().filter(Model::supportsTools).filter(m -> !vision || m.supportsVision())
+                .filter(m -> !intl().isUnserved(m.id()) && (offer == null || !offer.lacks(m.id()))).toList();
+        if (offer == null) return fit;
+        Map<String, Integer> place = new HashMap<>();
+        for (String id : offer.notes().keySet()) place.put(id, place.size());
+        return fit.stream().sorted(Comparator.comparing((Model m) -> place.get(AllowedModels.canonicalModelId(m.id())))).toList();
+    }
+
+    /** The default is a model the website offers: the backup, else the first on its list, where ours is not. */
+    private Catalog withOfferedDefault(Catalog catalog) {
+        if (catalog == null || !unserved(catalog, catalog.defaultModel())) return catalog;
+        List<Model> fit = offeredToolModels(catalog, false);
+        if (fit.isEmpty()) return catalog;
+        String id = firstToolModel(fit, intl().getFallbackModel()).orElse(fit.get(0).id());
+        return new Catalog(catalog.provider(), catalog.currency(), id, catalog.marginMultiplier(), catalog.models(),
+                catalog.regionHidden(), catalog.mainlandModels(), catalog.helperModels(), catalog.unreadable(), catalog.mainModel());
+    }
+
     private AiRegionPolicy region() {
         AiRegionPolicy p = regionPolicy;
         if (p == null) regionPolicy = p = AiRegionPolicy.withDefaults();
@@ -106,7 +172,9 @@ public class PlatformModelCatalog {
         this.openRouterBase = openRouterBase.replaceAll("/+$", "");
     }
 
-    public Catalog current() {
+    public Catalog current() { return withOfferedDefault(read()); }
+
+    private Catalog read() {
         PlatformAiKeyService.Resolved connection = channel.connection();
         String key = key(connection);
         Snapshot previous = cache.get(key);
@@ -330,8 +398,8 @@ public class PlatformModelCatalog {
     /** 当前账户的密钥最近读到的目录（过期的也算），不联网；没读过返回 null。看密钥不看站点：国际站的团队账户走百炼网关。 */
     Catalog known() {
         String key = ":" + channel.keyFingerprint();
-        return cache.entrySet().stream().filter(e -> e.getKey().endsWith(key)).map(Map.Entry::getValue)
-                .max(java.util.Comparator.comparingLong(Snapshot::expiresAt)).map(Snapshot::catalog).orElse(null);
+        return withOfferedDefault(cache.entrySet().stream().filter(e -> e.getKey().endsWith(key)).map(Map.Entry::getValue)
+                .max(java.util.Comparator.comparingLong(Snapshot::expiresAt)).map(Snapshot::catalog).orElse(null));
     }
 
     /**
@@ -358,7 +426,7 @@ public class PlatformModelCatalog {
      */
     Model mainModel(Catalog catalog) {
         String id = "openrouter".equals(catalog.provider()) ? intl().getMainModel() : catalog.mainModel();
-        if (id == null || id.isBlank() || !region().allowsPlatform(id.trim())) return null;
+        if (id == null || id.isBlank() || !region().allowsPlatform(id.trim()) || unserved(catalog, id.trim())) return null;
         Model main = find(catalog, id.trim());
         return main != null && main.supportsTools() ? main : null;
     }
@@ -410,8 +478,10 @@ public class PlatformModelCatalog {
 
     public SmartModelRouter.RouteDecision adapt(SmartModelRouter.RouteDecision route, boolean needsVision) {
         Catalog catalog = current();
-        Model exact = catalog.models().stream().filter(m -> m.id().equals(route.effectiveModelId()))
-                .filter(m -> !needsVision || m.supportsVision()).filter(Model::supportsTools).findFirst().orElse(null);
+        // intl: a model no approved host serves would only be refused
+        List<Model> candidates = "openrouter".equals(catalog.provider()) ? offeredToolModels(catalog, needsVision)
+                : catalog.models().stream().filter(Model::supportsTools).filter(m -> !needsVision || m.supportsVision()).toList();
+        Model exact = candidates.stream().filter(m -> m.id().equals(route.effectiveModelId())).findFirst().orElse(null);
         if ("bailian".equals(catalog.provider()) && route.routed()) {
             String preferred = route.tier() == SmartModelRouter.Tier.DEEP ? "qwen3.8-max" : "qwen3.8-flash";
             Model main = mainModel(catalog);
@@ -429,18 +499,12 @@ public class PlatformModelCatalog {
             Model preferred = mainModel(catalog);
             if (preferred != null && needsVision && !preferred.supportsVision()) preferred = null;
             for (String id : preferred != null ? Set.<String>of() : order) {
-                preferred = catalog.models().stream().filter(Model::supportsTools)
-                        .filter(m -> !needsVision || m.supportsVision())
-                        .filter(m -> m.id().equals(id)).findFirst().orElse(null);
+                preferred = candidates.stream().filter(m -> m.id().equals(id)).findFirst().orElse(null);
                 if (preferred != null) break;
             }
             if (preferred != null) exact = preferred;
         }
         if (exact == null) {
-            // intl: a model no approved host serves would only be refused
-            List<Model> candidates = catalog.models().stream().filter(Model::supportsTools)
-                    .filter(m -> !needsVision || m.supportsVision())
-                    .filter(m -> !"openrouter".equals(catalog.provider()) || !intl().isUnserved(m.id())).toList();
             exact = candidates.stream().filter(m -> m.id().equals(catalog.defaultModel())).findFirst()
                     .orElse(candidates.isEmpty() ? null : candidates.get(0));
         }
@@ -457,6 +521,7 @@ public class PlatformModelCatalog {
         if ("openrouter".equals(catalog.provider()) || catalog.mainModel() != null) {
             candidates = Arrays.asList(intl().getFallbackModel(), intl().getDefaultModel()); // an unset one is skipped below
         }
+        if (offered(catalog) != null) candidates = offeredBackups(catalog, candidates, vision);
         for (String candidate : candidates) {
             if (candidate == null || candidate.isBlank() || candidate.equalsIgnoreCase(currentModel)
                     || tried != null && tried.contains(candidate.toLowerCase(Locale.ROOT))) continue;
@@ -465,6 +530,18 @@ public class PlatformModelCatalog {
             if (model != null) return model.id();
         }
         return null;
+    }
+
+    /** One the website's list leaves out gives its place to the next model on that list, so the chain never gets longer. */
+    private List<String> offeredBackups(Catalog catalog, List<String> chain, boolean vision) {
+        List<String> listed = offeredToolModels(catalog, vision).stream().map(Model::id).toList();
+        Iterator<String> spare = listed.stream().filter(id -> !chain.contains(id)).iterator();
+        List<String> backups = new ArrayList<>();
+        for (String id : chain) {
+            if (listed.contains(id)) backups.add(id);
+            else if (spare.hasNext()) backups.add(spare.next());
+        }
+        return backups;
     }
 
     private static boolean validPrice(Object value) {

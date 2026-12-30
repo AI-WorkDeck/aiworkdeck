@@ -160,6 +160,7 @@ export default {
     you: "你",
     failed: "這個問題沒有回答完，請重新提問",
     unavailable: "AI 助理暫時無法使用",
+    caseClosed: '這份案卷已停用，不能再向 AI 助理提問，請直接聯絡律師。',
     tooLong: "問題不得超過 {count} 字",
   },
 }

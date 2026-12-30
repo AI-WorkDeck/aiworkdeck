@@ -160,6 +160,7 @@ export default {
     you: "Anda",
     failed: "Soalan ini tidak dijawab; sila tanya semula",
     unavailable: "Pembantu AI tidak tersedia sekarang",
+    caseClosed: 'Kes ini telah ditutup dan pembantu AI tidak lagi boleh digunakan. Sila hubungi peguam anda secara terus.',
     tooLong: "Satu soalan boleh mengandungi paling banyak {count} aksara",
   },
 }

@@ -451,18 +451,47 @@ public class ProjectFileService {
     /**
      * write_file：同名已登记就就地覆盖内容，否则一次建好带内容的文件。两条路都先查空间再写盘；
      * 失败时整笔回滚，不留没有登记的文件。磁盘上有同名但没有登记的文件时换个序号，不碰那一份。
+     * 拿所有者锁前先查一次精确同名：拿锁前已有才就地覆盖，拿锁前没有、拿锁后才出现说明并发新建，
+     * 走 RENAME 另存保留两份内容；只差大小写/组合写法的冲突判断仍放在锁内完成（dev-board#2706）。
      */
     @Transactional
     public ProjectFile writeFileContent(Long projectId, Long parentId, String name, String fileType, byte[] content,
                                         Long userId) {
         parentId = resolveParentId(projectId, parentId);
+        String trimmed = name.trim();
+        boolean existedBeforeLock = projectFileRepository
+                .findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parentId, trimmed)
+                .isPresent();
+        if (cloudStorageQuota != null && cloudStorageQuota.isEnabled()) {
+            cloudStorageQuota.requireProjectCapacity(projectId, 0);
+        }
         Optional<ProjectFile> existing = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(
-                projectId, parentId, name.trim());
-        if (existing.isPresent()) {
+                projectId, parentId, trimmed);
+        if (existedBeforeLock && existing.isPresent()) {
             requireManagedFile(existing.get());
             return overwriteBinaryContent(projectId, existing.get().getId(), content, userId);
         }
-        return createFileWithContent(projectId, parentId, name, fileType, userId, ConflictPolicy.RENAME, content, null);
+        if (existing.isEmpty() && nameHeldByAnotherLiveFile(projectId, parentId, trimmed)) {
+            throw new IllegalArgumentException(LangText.of(
+                    "已存在同名文件：“" + trimmed + "”与另一个在用的文件只差大小写或写法，这次没有写入，原来的文件没有改动。请换一个文件名。",
+                    "a file with this name already exists: \"" + trimmed + "\" differs from another file only in letter case or spelling. Nothing was written and that file was not changed. Use another file name."));
+        }
+        return createFileWithContent(projectId, parentId, trimmed, fileType, userId, ConflictPolicy.RENAME, content, null);
+    }
+
+    /** 生成耗时文件（如 PPT）前在事务外预检云端空间：不占所有者锁与数据库连接，无空间或已满时当场拒绝（dev-board#2706）。 */
+    public void requireCloudSpaceForNewFile(Long projectId) {
+        if (cloudStorageQuota != null && projectId != null) {
+            cloudStorageQuota.preflightProjectCapacity(projectId, 1L);
+        }
+    }
+
+    /** 官方云落盘登记事务内获取所有者写锁（不重复查余额，由随后的 createOrUpdateFile 校验容量）（dev-board#2706）。 */
+    @Transactional
+    public void lockProjectForNewFile(Long projectId) {
+        if (cloudStorageQuota != null && cloudStorageQuota.isEnabled() && projectId != null) {
+            cloudStorageQuota.requireProjectCapacity(projectId, 0L);
+        }
     }
 
     private ProjectFile createFileInternal(Long projectId, Long parentId, String name, String fileType,
@@ -2103,15 +2132,18 @@ public class ProjectFileService {
      */
     private boolean claimPath(String path) {
         if (!StringUtils.hasText(path)) return true; // 历史遗留的行没有路径，也就没有磁盘文件可占
-        if (cloudStorageQuota != null && cloudStorageQuota.isEnabled()
-                || !org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) return true;
+        if (cloudStorageQuota != null && cloudStorageQuota.isEnabled()) return true;
+        String key = pathKey(path);
+        // 即使调用方当前不在事务里（如 availablePlace），也必须看见活跃事务已占住的路径（dev-board#2706）
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            return !pathClaims.containsKey(key);
+        }
         PathClaims mine = (PathClaims) org.springframework.transaction.support.TransactionSynchronizationManager.getResource(this);
         if (mine == null) {
             mine = new PathClaims();
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(mine);
             mine.resume();
         }
-        String key = pathKey(path);
         PathClaims holder = pathClaims.putIfAbsent(key, mine);
         if (holder == null) mine.keys.add(key);
         return holder == null || holder == mine;

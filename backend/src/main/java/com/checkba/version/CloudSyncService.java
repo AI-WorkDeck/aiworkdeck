@@ -1652,6 +1652,25 @@ public class CloudSyncService {
         return remoteRepository.findByProjectId(projectId).isPresent();
     }
 
+    /** 这份案卷现在放在哪一台案件库：只有地址，不带账号、密钥；没放进案件库或地址认不出时为 null。 */
+    public String libraryAddress(long projectId) {
+        return remoteRepository.findByProjectId(projectId).flatMap(r -> connectionRepository.findById(r.getConnectionId()))
+                .map(c -> plainAddress(c.getServerUrl())).orElse(null);
+    }
+
+    /** 同一台案件库的几种写法（大小写、默认端口、末尾斜杠）归成一种，并去掉地址里的账号、密钥和参数。 */
+    static String plainAddress(String serverUrl) {
+        if (serverUrl == null) return null;
+        try {
+            java.net.URL url = new java.net.URI(serverUrl.trim()).toURL();
+            if (url.getHost().isEmpty()) return null;
+            String port = url.getPort() < 0 || url.getPort() == url.getDefaultPort() ? "" : ":" + url.getPort();
+            String path = url.getPath();
+            while (path.endsWith("/")) path = path.substring(0, path.length() - 1);
+            return url.getProtocol().toLowerCase(java.util.Locale.ROOT) + "://" + url.getHost().toLowerCase(java.util.Locale.ROOT) + port + path;
+        } catch (java.net.URISyntaxException | java.net.MalformedURLException | IllegalArgumentException e) { return null; }
+    }
+
     /** 原样转发的响应：状态码、类型、Content-Disposition 与字节都不动。 */
     public record RawResponse(int status, String contentType, String contentDisposition, byte[] body) {}
 
