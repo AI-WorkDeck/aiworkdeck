@@ -37,7 +37,8 @@ public class ProjectMemberController {
         
         // 越权校验：此前无成员校验，可枚举任意项目的成员名单/用户名
         Long callerId = AuthController.getUserIdFromSession(sessionId);
-        if (callerId == null || !projectMemberService.hasReadPermission(projectId, callerId)) {
+        if (callerId == null || !projectMemberService.hasReadPermission(projectId, callerId)
+                && !projectMemberService.managesMembers(projectId, callerId)) {
             throw new IllegalArgumentException(com.checkba.service.LangText.of("无权访问该项目成员", "You do not have access to this project's members"));
         }
         // 客户（访问码进来的 CLIENT）不读名单：门户与客户工作区都不用这张表，而它带着律师的

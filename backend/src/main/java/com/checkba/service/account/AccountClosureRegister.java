@@ -38,7 +38,9 @@ import java.time.ZoneId;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -261,7 +263,7 @@ public class AccountClosureRegister {
     private Decision decide(Long id, Long owner, FirmStanding standing, boolean confirmed) {
         // A failed query spoils a PostgreSQL transaction, so the traces are read in one of their own: failing counts as a trace.
         boolean traces = readOr(true, () -> hasTraces(id, owner));
-        boolean colleague = readOr(false, () -> hasColleague(id, owner));
+        boolean colleague = readOr(false, () -> !editors(id, owner).isEmpty());
         return transaction.execute(status -> {
             Project project = projects.lockForImWrite(id).orElse(null);
             if (project == null || !owner.equals(project.getUserId())) return null;
@@ -303,13 +305,25 @@ public class AccountClosureRegister {
         return false;
     }
 
-    /** Someone who could take the project over: can edit it, isn't a client, and isn't closing their own account. */
-    private boolean hasColleague(Long project, Long owner) {
-        return entityManager.createQuery("select m.userId from ProjectMember m, User u where u.id = m.userId and m.projectId = :project "
-                        + "and m.userId <> :owner and m.role in ('ADMIN', 'PARTICIPANT') and (u.role is null or upper(u.role) <> 'CLIENT')", Long.class)
-                .setParameter("project", project).setParameter("owner", owner).getResultList().stream()
-                .anyMatch(user -> !jobs.isClosing(site, instance, user));
+    /** Whoever could take the project over: can edit it, isn't a client, and isn't closing their own account. With their role. */
+    Map<Long, String> editors(Long project, Long owner) {
+        Map<Long, String> editors = new TreeMap<>();
+        entityManager.createQuery("select m.userId, m.role " + STAFF + "and m.userId <> :owner and m.role in ('ADMIN', 'PARTICIPANT')", Object[].class)
+                .setParameter("project", project).setParameter("owner", owner).getResultList()
+                .forEach(m -> { if (!isClosing((Long) m[0])) editors.put((Long) m[0], (String) m[1]); });
+        return editors;
     }
+
+    /** Everyone in the project who isn't a client. */
+    List<Long> staff(Long project) {
+        return entityManager.createQuery("select m.userId " + STAFF + "and m.role not like 'CLIENT%'", Long.class).setParameter("project", project).getResultList();
+    }
+
+    private static final String STAFF = "from ProjectMember m, User u where u.id = m.userId and m.projectId = :project "
+            + "and (u.role is null or upper(u.role) <> 'CLIENT') ";
+
+    /** Whether this person's account is being closed here. */
+    public boolean isClosing(Long user) { return !desktop && jobs.isClosing(site, instance, user); }
 
     private boolean readOr(boolean ifUnreadable, Supplier<Boolean> question) {
         try {

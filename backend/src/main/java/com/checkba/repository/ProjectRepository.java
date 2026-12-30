@@ -27,6 +27,9 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
     @org.springframework.data.jpa.repository.Query("SELECT p.ownerState FROM Project p WHERE p.id = :id")
     String readOwnerState(Long id);
 
+    @org.springframework.data.jpa.repository.Query("SELECT p.firmId FROM Project p WHERE p.id = :id")
+    String readFirmId(Long id);
+
     /**
      * 1 when nobody currently owns the project: the state says so, or the owner's account no longer exists
      * (dev-board#2715). A scalar, so an entity loaded earlier in the request can't hide a closure that has committed.
