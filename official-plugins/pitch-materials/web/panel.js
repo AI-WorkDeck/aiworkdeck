@@ -632,6 +632,7 @@
       autoBid.saveStorageJson(awd, sKey('bidLeadSearchCache'), leadCache.snapshot());
       showLeads(list, total, at);
       if (mode === 'user') {
+        notice('');
         // 搜成了才开始每天自动更新
         state.leads.auto = Object.assign(await readAuto(), { seenPrice: price, lastDate: today() });
         await autoBid.saveStorageJson(awd, sKey('bidLeadAuto'), state.leads.auto);
@@ -909,6 +910,10 @@
             lastError: errText(e)
           };
         }
+        // 切进新项目后列表是空的：读回上次搜到的（不付费），方便换一条
+        if (!state.leads.searchedOnce) await searchLeads('cache');
+        // 下面的提示条已经说明并给出下一步，顶上不再重复同一句
+        if (e && e.noBody) { notice(''); return; }
         if (state.leads.failedPendingJob.status === 'pending') state.leads.failedPendingJob = Object.assign({}, state.leads.failedPendingJob, { status: 'failed', lastError: errText(e) });
         throw e;
       }
@@ -1854,7 +1859,7 @@
         el('div', { className: 'pm-actions' }, [btn(t('panel.gen.open'), () => awd.ui.openFile(r.path).catch((e) => notice(errText(e), 'error'))),
           r.kind === 'pptx' ? btn(t('panel.gen.polish'), () => awd.chat.send(t('panel.gen.polishPrompt', { path: r.path })).catch((e) => notice(errText(e), 'error'))) : null])]),
       el('p', { className: 'pm-path', text: r.path }),
-      r.quote && r.quote.total ? el('p', { text: t('panel.quote.total', { total: r.quote.total, upper: r.quote.upper }) }) : null
+      r.quote && r.quote.total && !r.quote.pending ? el('p', { text: t('panel.quote.total', { total: r.quote.total, upper: r.quote.upper }) }) : null
     ]);
     if (r.outward) card.appendChild(el('p', { className: r.leaks.length ? 'pm-error' : 'pm-ok', text: r.leaks.length ? t('panel.gen.leaks', { list: r.leaks.join(sep2()) }) : t('panel.gen.noLeaks') }));
     else card.appendChild(el('p', { className: 'pm-warn', text: t('panel.gen.internal') }));
@@ -2010,6 +2015,11 @@
       });
     } catch (e) { /* older host */ }
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      // 宿主只在焦点刚移进面板时认得这次点击；先还回去，浏览器接着会把焦点移进来，
+      // 刚点过页签或勾选框的律师就不用点第二次「准备投标」（dev-board#2934）
+      document.addEventListener('pointerdown', (e) => {
+        if (e.target && e.target.closest && e.target.closest('button') && window.parent && window.parent !== window) window.parent.focus();
+      }, true);
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible' && state.tab === 'leads' && Date.now() - lastStatusProbeAt > 5000) {
           probeBidLeadsStatus().then(render);

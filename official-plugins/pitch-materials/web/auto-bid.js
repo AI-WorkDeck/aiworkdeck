@@ -357,7 +357,9 @@
         }
         if (!detail) throw stepError('detail_missing', null);
         if (!leadsCore.hasNoticeBody(detail.fullText, detail.title || lead.title)) {
-          const link = leadsCore.sanitizeHttpsUrl(detail.sourceUrl);
+          // 有时正文就是「信息来源＋网址」，那个网址就是原公告
+          const inBody = String(detail.fullText || '').match(/https:\/\/[^\s()<>"'（）【】，。；、]{1,2000}/i);
+          const link = leadsCore.sanitizeHttpsUrl(detail.sourceUrl) || leadsCore.sanitizeHttpsUrl(inBody && inBody[0]);
           if (link) compactLead = Object.assign({}, compactLead, { sourceUrl: link });
           await saveLeadMapping(host, compactLead, projectId, leadsCore, accountKey, { noBody: true });
           throw noBodyError();

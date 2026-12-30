@@ -105,7 +105,7 @@ function createMiniDom() {
       if (!docListeners.has(type)) docListeners.set(type, [])
       docListeners.get(type).push(fn)
     },
-    emit: (type) => { for (const fn of docListeners.get(type) || []) fn({}) }
+    emit: (type, ev = {}) => { for (const fn of docListeners.get(type) || []) fn(ev) }
   }
 
   function findAll(root, pred, out = []) {
@@ -355,6 +355,7 @@ function createSharedBackendEnv() {
       const button = (label) => dom.findAll(view(), (n) => n.tagName === 'BUTTON' && n.textContent.startsWith(label))[0]
       return {
         dom,
+        window: ctx,
         awd,
         text: () => view().textContent,
         button,
@@ -1430,4 +1431,57 @@ test('接续任务没带价格：说明是还没读正文，不说价格变了',
   await p.flush(80)
   assert.ok(!p.text().includes('价格已更新'), p.text())
   assert.ok(p.text().includes('还没有读取公告正文'), p.text())
+})
+
+test('搜索失败后再搜成功：红字提示消失', async () => {
+  const env = createSharedBackendEnv()
+  env.searchHandler = () => Promise.reject(Object.assign(new Error('x'), { code: 'UPSTREAM_FAILED' }))
+  const p = await searched(env)
+  assert.ok(p.dom.byId.get('notice').textContent)
+  env.searchHandler = null
+  env.searchLeads = [LEAD]
+  p.submitSearch()
+  await p.flush(60)
+  assert.ok(p.text().includes(LEAD.title))
+  assert.equal(p.dom.byId.get('notice').textContent, '')
+})
+
+test('按下按钮先把焦点还给主窗口：刚点过页签也能一次建成项目', async () => {
+  const env = createSharedBackendEnv()
+  const p = env.mountPanel({ accountKey: 'u1' })
+  await p.flush(20)
+  let focused = 0
+  p.window.parent = { focus: () => { focused++ } }
+  const down = (inButton) => p.dom.document.emit('pointerdown', { target: { closest: (sel) => (inButton && sel === 'button' ? {} : null) } })
+  down(false)
+  assert.equal(focused, 0)
+  down(true)
+  assert.equal(focused, 1)
+})
+
+test('正文是「信息来源＋网址」：把正文里的网址当原公告链接给律师', async () => {
+  const env = emptyNoticeEnv('915', { fullText: '信息来源：' + NOTICE_URL + '\n某采购平台', sourceUrl: '' })
+  const p = env.mountPanel({ projectId: '915', accountKey: 'u1' })
+  await p.flush(120)
+  assert.ok(p.button('打开原公告'), p.text())
+  // 同一句话只说一遍
+  assert.equal(p.text().split('企查查没有给出这条公告的正文').length + p.dom.byId.get('notice').textContent.split('企查查没有给出这条公告的正文').length, 3)
+})
+
+test('稿子里报价写成待定时，结果卡片不再写合计金额', async () => {
+  const { panels } = await draftWith('925', '最高限价（元）：200000', { total: '¥370,800.00', upper: '叁拾柒万零捌佰元整', pending: true })
+  assert.ok(!panels[0].text().includes('叁拾柒万零捌佰元整'), panels[0].text())
+})
+
+test('切进新项目后没做成：上次搜到的列表还在，不用再付费搜', async () => {
+  const env = emptyNoticeEnv('926', { fullText: '', sourceUrl: '' })
+  env.ensureProject('927')
+  await searched(env, { projectId: '927' })
+  assert.equal(env.calls.search.length, 1)
+  const p = env.mountPanel({ projectId: '926', accountKey: 'u1' })
+  p.dom.tabs.find((n) => n.dataset.tab === 'leads').click()
+  await p.flush(200)
+  assert.ok(p.text().includes('企查查没有给出这条公告的正文'), p.text())
+  assert.ok(p.text().includes(LEAD.buyer), p.text())
+  assert.equal(env.calls.search.length, 1)
 })

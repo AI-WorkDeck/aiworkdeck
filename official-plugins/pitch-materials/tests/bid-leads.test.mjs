@@ -597,6 +597,17 @@ test('没有命中本所词条的标讯不标匹配程度', () => {
   assert.deepEqual(one({ inferredAreas: ['常年法律顾问'] }).matchedTerms, ['常年法律顾问'])
 })
 
+test('标了匹配程度的排在没标的前面；本所做过的角色也算依据', () => {
+  const now = Date.parse('2026-12-30')
+  const own = { credentials: [{ title: '某集团诉讼', area: '诉讼', role: '常年法律顾问' }] }
+  const ranked = leadsCore.rankLeads([
+    { leadId: 'plain', title: '债券发行专项法律服务招标公告', budget: '500万元', deadline: '2027-01-05' },
+    { leadId: 'hit', title: '行政诉讼代理服务公告', budget: '', deadline: '' }
+  ], { credentials: [{ title: '债券发行专项法律服务', area: '诉讼' }] }, now)
+  assert.deepEqual(ranked.map((r) => r.lead.leadId), ['hit', 'plain'])
+  assert.deepEqual(leadsCore.scoreLead({ title: '某公司2027年度常年法律顾问采购公告' }, own, now).matchedTerms, ['常年法律顾问'])
+})
+
 test('two-stage dropped RFP detection ignores generated folders and localized announcement markdown, preserves lawyer-edited rows verbatim, and never overwrites edited drafts', async () => {
   assert.equal(leadsCore.isCandidateRfpFile('投标材料/投标文件.docx'), false)
   assert.equal(leadsCore.isCandidateRfpFile('投标模板/标准模板.docx'), false)
@@ -797,4 +808,11 @@ test('服务方案先看项目名称：法律顾问项目不因条款里的常�
   assert.deepEqual(pick('某县党政机关法律顾问选聘项目'), ['s1'])
   assert.deepEqual(pick('某大桥建设工程专项法律服务'), ['s2'])
   assert.deepEqual(pick('某单位选聘公告'), ['s2']) // 名称看不出来，才看条款
+})
+
+test('关键词先后不同算同一次搜索：在新项目里也能看到刚付过费的结果', () => {
+  const cache = leadsCore.createLeadCache(15 * 60 * 1000)
+  cache.set({ keywords: ['法律顾问', '国企合规'] }, 'hit', 1000)
+  assert.equal(cache.get({ keywords: ['国企合规', '法律顾问'] }, 1001), 'hit')
+  assert.equal(cache.get({ keywords: ['国企合规'] }, 1001), null)
 })

@@ -459,6 +459,7 @@
       const tags = splitTerms(c.tags, 8);
       if (area && leadText.includes(area)) { libraryScore += 28; recordTerm(area); }
       tags.forEach((tag) => { if (tag.length >= 2 && leadText.includes(tag)) { libraryScore += 18; recordTerm(tag); } });
+      if (str(c.role).length >= 4 && leadText.includes(str(c.role))) recordTerm(c.role);
       const titleOverlap = overlapCount(leadGrams, [c.title, c.area, c.role].join(' '));
       libraryScore += Math.min(20, titleOverlap * 2);
     });
@@ -525,10 +526,12 @@
 
   function rankLeads(leads, library, nowMs) {
     const arr = Array.isArray(leads) ? leads : [];
+    const tier = { high: 2, medium: 1, low: 0 };
     return arr
       .map((lead, idx) => Object.assign({ idx }, scoreLead(lead, library, nowMs)))
       .sort((a, b) => {
         if (a.expired !== b.expired) return a.expired ? 1 : -1;
+        if (a.matchLevel !== b.matchLevel) return tier[b.matchLevel] - tier[a.matchLevel];
         if (b.score !== a.score) return b.score - a.score;
         const aDl = a.daysLeft == null ? 9999 : a.daysLeft;
         const bDl = b.daysLeft == null ? 9999 : b.daysLeft;
@@ -674,7 +677,7 @@
       const q = query && typeof query === 'object' ? query : {};
       const c = connection && typeof connection === 'object' ? connection : {};
       return JSON.stringify({
-        keywords: splitTerms(q.keywords, 10),
+        keywords: splitTerms(q.keywords, 10).sort(),
         regions: splitTerms(q.regions, 20),
         infoTypes: splitTerms(q.infoTypes, 10),
         bidStatuses: splitTerms(q.bidStatuses, 10),
