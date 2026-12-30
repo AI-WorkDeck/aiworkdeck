@@ -1145,6 +1145,26 @@ public class AgentOrchestrator {
     @org.springframework.beans.factory.annotation.Autowired
     private com.checkba.service.ProjectMemberService projectMemberService;
 
+    /** 出确认卡前读一次表格，最多等这么久；读不到卡照样出，只是不写内容。 */
+    private static final int CARD_READ_SECONDS = 8;
+
+    /** 出表格删除的确认卡前读一次表格（Office / WPS 对话）；手工装配的测试里为 null，卡上就只写位置。 */
+    private OfficeBridgeService officeBridge;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setOfficeBridge(OfficeBridgeService officeBridge) {
+        this.officeBridge = officeBridge;
+    }
+
+    /** 删表格行、列的确认卡要写出那几行的内容：走与删除同一条通道、同一套定位规则，只读。 */
+    private String readTableForCard(String conversationId, String toolName, Map<String, Object> params) {
+        if (toolName.startsWith("office_")) {
+            return officeBridge == null ? null
+                    : officeBridge.executeOfficeCommand(conversationId, "table_read", params, CARD_READ_SECONDS);
+        }
+        return editorBridgeService.executeEditorCommand("table_read", params, CARD_READ_SECONDS);
+    }
+
     @org.springframework.beans.factory.annotation.Autowired
     void setInboxService(AgentInboxService inboxService) {
         this.inboxService = inboxService;
@@ -9094,7 +9114,8 @@ public class AgentOrchestrator {
                 fileId -> projectFileService == null || confirmProject == null ? null
                         : projectFileService.findFile(fileId)
                                 .filter(f -> confirmProject.equals(f.getProjectId()) && !Boolean.TRUE.equals(f.getIsDeleted()))
-                                .map(com.checkba.model.entity.ProjectFile::getName).orElse(null));
+                                .map(com.checkba.model.entity.ProjectFile::getName).orElse(null),
+                        params -> readTableForCard(guard.conversationId, toolName, params));
         AskUserQuestion.CardModel cardModel = assignment
                 ? com.checkba.service.assignment.AssignmentModels.forCard(guard.requestedModelId, chatModelFactory) : null;
         if (cardModel != null) question = question.withModel(cardModel);

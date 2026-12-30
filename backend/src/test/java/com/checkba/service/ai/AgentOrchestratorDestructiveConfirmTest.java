@@ -577,6 +577,89 @@ class AgentOrchestratorDestructiveConfirmTest {
         assertTrue(s.length() <= 125, s);
     }
 
+    // ---------------------------------------------------------------- 卡上写的行，就是执行时删的行
+
+    /** 用真实的删除工具跑：出卡 → 点「执行」，返回卡面文字；执行收到的参数必须与模型给的逐字相同。 */
+    private String deleteFromTable(String conv, String tool, String args, FakeTable doc) {
+        when(toolRegistry.requiresConfirmation(tool)).thenReturn(true);
+        when(editorBridge.executeEditorCommand(any(), any())).thenAnswer(i -> doc.editor(i.getArgument(0), i.getArgument(1)));
+        when(editorBridge.executeEditorCommand(any(), any(), org.mockito.ArgumentMatchers.anyInt())).thenAnswer(i -> {
+            doc.timeouts.add(i.getArgument(2));
+            return doc.editor(i.getArgument(0), i.getArgument(1));
+        });
+        OfficeBridgeService office = mock(OfficeBridgeService.class);
+        when(office.executeOfficeCommand(eq(conv), any(), any())).thenAnswer(i -> doc.office(i.getArgument(1), i.getArgument(2)));
+        when(office.executeOfficeCommand(eq(conv), any(), any(), org.mockito.ArgumentMatchers.anyInt())).thenAnswer(i -> {
+            doc.timeouts.add(i.getArgument(3));
+            return doc.office(i.getArgument(1), i.getArgument(2));
+        });
+        orchestrator.setOfficeBridge(office);
+        var desktopTools = new com.checkba.service.ai.tools.DocumentEditTools(null, null, editorBridge, null, null, null, null, null);
+        var officeTools = new com.checkba.service.ai.tools.OfficeEditTools(office, new com.fasterxml.jackson.databind.ObjectMapper(),
+                null, null, new InlineContentCache(), new OfficePassStateStore(), sse);
+        when(toolRegistry.execute(eq(tool), any(), any())).thenAnswer(i -> {
+            var a = cn.hutool.json.JSONUtil.parseObj((String) i.getArgument(1));
+            String out = tool.startsWith("office_")
+                    ? officeTools.office_table_delete(conv, a.getStr("axis"), a.getInt("at"), a.getInt("count"), a.getInt("tableIndex"))
+                    : desktopTools.doc_table_delete(a.getStr("axis"), a.getStr("target"), a.getInt("count"), a.getInt("tableIndex"), a.getStr("tableName"));
+            return new ToolRegistry.ToolResult(out, null, true);
+        });
+        sseEvents.clear();
+        sseData.clear();
+        run(conv, "删掉这一行", AiMessage.from(List.of(ToolExecutionRequest.builder().id("t").name(tool).arguments(args).build())));
+        String card = askUserEvent();
+        assertNotNull(card, "确认卡必须出得来");
+        assertTrue(doc.removed.isEmpty(), "点「执行」之前什么都不删");
+        run(conv, answer(card, "执行"), AiMessage.from("好"));
+        verify(toolRegistry, times(1)).execute(eq(tool), eq(args), any());
+        verify(toolRegistry, times(1)).execute(eq(tool), any(), any());
+        return cn.hutool.json.JSONUtil.parseObj(card).getStr("question");
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = ';', value = {
+            "doc_table_delete;    {\"axis\":\"row\",\"target\":\"5\",\"count\":1,\"tableIndex\":0}",
+            "doc_table_delete;    {\"axis\":\"row\",\"target\":3,\"count\":2,\"tableIndex\":0}",
+            "doc_table_delete;    {\"axis\":\"row\",\"target\":\"2\"}",
+            "doc_table_delete;    {\"axis\":\"col\",\"target\":\"C\",\"tableIndex\":0}",
+            "doc_table_delete;    {\"axis\":\"col\",\"target\":\"1\",\"count\":2,\"tableIndex\":0}",
+            "office_table_delete; {\"axis\":\"row\",\"at\":4,\"count\":1,\"tableIndex\":0}",
+            "office_table_delete; {\"axis\":\"row\",\"at\":1,\"count\":2,\"tableIndex\":0}",
+            "office_table_delete; {\"axis\":\"row\",\"at\":2,\"tableIndex\":1}",
+            "office_table_delete; {\"axis\":\"col\",\"at\":2}"})
+    @DisplayName("卡上写的行（列），就是执行时删的行（列），参数一字不变")
+    void theRowOnTheCardIsTheRowThatIsDeleted(String tool, String args) {
+        FakeTable doc = FakeTable.quote();
+        doc.cursorTable = 1;
+        List<String> all = new ArrayList<>();
+        for (var table : doc.tables) {
+            table.forEach(row -> all.add(String.join(" | ", row)));
+            for (int c = 0; c < table.get(0).size(); c++) {
+                int col = c;
+                all.add(String.join(" | ", table.stream().map(r -> r.get(col)).toList()));
+            }
+        }
+        String question = deleteFromTable("conv-tbl", tool, args, doc);
+        assertFalse(doc.removed.isEmpty());
+        List<String> removed = doc.removed.stream().map(r -> String.join(" | ", r)).toList();
+        for (String line : all) assertEquals(removed.contains(line), question.contains(line), line + " ⟵ " + question);
+        assertFalse(question.contains("=") || question.contains("axis") || question.contains("tableIndex"), question);
+        assertEquals(1, doc.timeouts.size(), "出卡前只读一次");
+        assertTrue(doc.timeouts.get(0) <= 10, "读取要有短超时，不能让卡一直不出来");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"doc_table_delete", "office_table_delete"})
+    @DisplayName("读不到表格内容：卡照样出，只写第几个表格第几行，点了照删")
+    void anUnreadableTableStillGetsACard(String tool) {
+        FakeTable doc = FakeTable.quote();
+        doc.readFailure = "{\"error\":\"编辑器没有响应\"}";
+        String question = deleteFromTable("conv-tbl2", tool, tool.startsWith("office_")
+                ? "{\"axis\":\"row\",\"at\":4,\"tableIndex\":0}" : "{\"axis\":\"row\",\"target\":\"5\",\"tableIndex\":0}", doc);
+        assertTrue(question.startsWith("删除第 1 个表格的第 5 行？"), question);
+        assertEquals(List.of(List.of("饮水机", "2 台", "1,200 元")), doc.removed);
+    }
+
     // ---------------------------------------------------------------- 交办（dev-board#2509 P1-1）
 
     /** dev-board#2588：「目标日期不能早于今天」按用户的今天判。北京 24 日凌晨 = UTC 23 日。 */
