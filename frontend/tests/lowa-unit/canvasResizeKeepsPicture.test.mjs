@@ -8,15 +8,16 @@ import vm from 'node:vm'
 import { keepCanvasPictureOnResize } from '../../src/composables/zetaOfficeCanvasResize.js'
 
 // A worker scope whose canvas behaves like the browser's: assigning a size clears an opaque canvas to black.
-function workerScope(theme = 'light') {
+// `quirk` is run before the install, to make a browser it cannot be installed in.
+function workerScope(theme = 'light', quirk = '') {
   return vm.runInNewContext(`
     var self = globalThis, __awdAppTheme = '${theme}', __awdEditorColours = { lightCanvas: 0xDEE6E1, darkCanvas: 0x101413 }
     var OffscreenCanvas = class {
       constructor(w, h) { this._w = w; this._h = h; this.picture = 'blank' }
       get width() { return this._w }
-      set width(v) { this._w = v; this.picture = 'black' }
+      set width(v) { this._w = Math.trunc(v); this.picture = 'black' }
       get height() { return this._h }
-      set height(v) { this._h = v; this.picture = 'black' }
+      set height(v) { this._h = Math.trunc(v); this.picture = 'black' }
       getContext(type) { return this.context ??= type === '2d' ? {} : new WebGLRenderingContext(this) }
     }
     var WebGLRenderingContext = class {
@@ -27,6 +28,7 @@ function workerScope(theme = 'light') {
       texImage2D() {}
       texSubImage2D(...args) { this.uploaded = args }
     }
+    ;${quirk}
     ;(${keepCanvasPictureOnResize})(globalThis)
     globalThis`)
 }
@@ -111,6 +113,70 @@ test('popups smaller than the pane keep their transparent pixels', () => {
   assert.equal(upload(gl, 2, 1, [0, PAPER]).copied, false)
 })
 
+// 1199 x 703 at 125 % is 1498.75 x 878.75: the canvas cuts that off, Qt rounds its texture.
+test('at a fractional display scale the pane is still recognised, one pixel off either way', () => {
+  for (const [w, h] of [[5, 5], [5, 4], [4, 5], [4, 4], [3, 3]]) {
+    const scope = workerScope()
+    const canvas = new scope.OffscreenCanvas(2, 2)
+    const gl = canvas.getContext('webgl')
+    canvas.width = 4.75
+    canvas.height = 4.75
+    gl.clear()
+    assert.deepEqual([canvas.width, canvas.height], [4, 4])
+    gl.texImage2D(3553, 0, 6408, w, h, 0, 6408, 5121, null)
+    const pixels = Array(w * h).fill(PAPER)
+    pixels[w - 1] = 0
+    assert.equal(upload(gl, w, h, pixels).sent[w - 1], 0xffdee6e1, `${w}x${h}`)
+  }
+})
+
+test('a popup two pixels smaller, or matching the pane on one side only, is not taken for the pane', () => {
+  for (const [w, h] of [[8, 8], [10, 8], [8, 10], [10, 3], [3, 10]]) {
+    const scope = workerScope()
+    const canvas = new scope.OffscreenCanvas(5, 5)
+    const gl = canvas.getContext('webgl')
+    canvas.width = 10
+    canvas.height = 10
+    gl.clear()
+    gl.texImage2D(3553, 0, 6408, w, h, 0, 6408, 5121, null)
+    assert.equal(upload(gl, w, h, Array(w * h).fill(0)).copied, false, `${w}x${h}, pane not armed`)
+    gl.texImage2D(3553, 0, 6408, 10, 10, 0, 6408, 5121, null)
+    assert.equal(upload(gl, w, h, Array(w * h).fill(0)).copied, false, `${w}x${h}, pane armed`)
+  }
+})
+
+test('a pane that never gets fully painted is given up after a few uploads, until the next resize', () => {
+  const { gl } = widened()
+  const copied = () => Array.from({ length: 12 }, () => upload(gl, 4, 1, [PAPER, 0, 0, 0]).copied)
+  const expected = Array.from({ length: 12 }, (_, i) => i < 8)
+  assert.deepEqual(copied(), expected)
+  gl.texImage2D(3553, 0, 6408, 4, 1, 0, 6408, 5121, null)
+  assert.deepEqual(copied(), expected)
+})
+
+test('where it cannot be installed, the browser is left exactly as it was', () => {
+  const members = `() => [OffscreenCanvas, WebGLRenderingContext].flatMap((type) =>
+    Object.values(Object.getOwnPropertyDescriptors(type.prototype)).flatMap((d) => [d.value, d.get, d.set]))`
+  for (const quirk of [
+    "Object.defineProperty(OffscreenCanvas.prototype, 'width', { configurable: false })",
+    "Object.defineProperty(OffscreenCanvas.prototype, 'height', { configurable: false })",
+    'delete OffscreenCanvas.prototype.height',
+    'delete OffscreenCanvas.prototype.getContext',
+    'Object.freeze(OffscreenCanvas.prototype)',
+    'Object.freeze(WebGLRenderingContext.prototype)',
+    "Object.defineProperty(WebGLRenderingContext.prototype, 'drawArrays', { writable: false })",
+    'delete WebGLRenderingContext.prototype.texSubImage2D',
+  ]) {
+    const scope = workerScope('light', `${quirk}; var members = ${members}; var before = members()`)
+    const after = scope.members()
+    assert.equal(after.length, scope.before.length, quirk)
+    assert.ok(after.every((member, i) => member === scope.before[i]), quirk)
+    const canvas = new scope.OffscreenCanvas(300, 150)
+    canvas.width = 800
+    assert.equal(canvas._w, 800, quirk)
+  }
+})
+
 test('canvases without a WebGL context are resized at once', () => {
   const { scope } = drawn()
   const canvas = new scope.OffscreenCanvas(300, 150)
@@ -130,4 +196,5 @@ test('the engine workers install it before the engine script runs', () => {
   const bootstrap = boot.slice(boot.indexOf('Module.mainScriptUrlOrBlob = new Blob('), boot.indexOf("soffice.js');\"]"))
   assert.ok(bootstrap.includes('keepCanvasPictureOnResize'), 'missing from the worker bootstrap')
   assert.ok(bootstrap.indexOf('keepCanvasPictureOnResize') < bootstrap.indexOf('importScripts('))
+  assert.match(bootstrap, /'try\{\(' \+ keepCanvasPictureOnResize \+ '\)\(self\);\}catch\(e\)\{\}'/, 'must not stop the engine from loading')
 })
