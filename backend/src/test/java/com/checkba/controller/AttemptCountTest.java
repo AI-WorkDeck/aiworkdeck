@@ -381,6 +381,31 @@ class AttemptCountTest {
         }
     }
 
+    /** 没有核对过验证码的请求，既不算失败，也不清掉已有的失败数。 */
+    @Test
+    void onlyACheckedCodeChangesTheAuthenticatorCount() {
+        User u = person(70L, "setup");
+        signedIn.put("link", u.getId());
+        signedIn.put("unlink", u.getId());
+        for (int i = 0; i < LIMIT + 1; i++) assertEquals(1, authenticator("link", 0, "000000").get("code"));
+        assertEquals(0, checks.get());
+
+        u.setTotpSecret(new TotpService().newSecret());
+        for (int i = 0; i < LIMIT; i++) {
+            assertEquals(1, authenticator("link", 0, "000000").get("code"));
+            authenticator("unlink", 0, "000000");
+        }
+        assertEquals(LIMIT, checks.get());
+        assertEquals(1, authenticator("link", 0, now(u)).get("code"));
+        assertEquals(LIMIT, checks.get());
+    }
+
+    @Test
+    void anEmptyCodeRequestUsesUpNothing() {
+        for (int i = 0; i < SENDS; i++) assertEquals(1, c.accountLoginSendCode(Map.of(), http(OFFICE)).get("code"));
+        assertEquals(0, sendCode("site-phone", 1, OFFICE).get("code"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"site-phone", "site-email", "reset", "sms-login", "mail-login"})
     void aCodeThatWasNotSentGivesItsPlaceBack(String entry) {

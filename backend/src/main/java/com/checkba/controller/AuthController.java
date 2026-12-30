@@ -472,6 +472,7 @@ public class AuthController {
             } else if (!email.isEmpty()) {
                 awdkLoginService.sendLoginCodeByEmail(email, captchaToken);
             } else {
+                send.close();
                 result.put("code", 1);
                 result.put("message", LangText.of("请填写手机号或邮箱", "Please enter a phone number or an email address"));
                 return result;
@@ -480,7 +481,8 @@ public class AuthController {
             result.put("message", LangText.of("验证码已发送", "Verification code sent"));
             result.put("data", Map.of("sent", true));
         } catch (com.checkba.service.account.AccountException | IllegalArgumentException e) {
-            if (e instanceof com.checkba.service.account.AccountException refused && codeNotSent(refused)) send.close();
+            // 不是官网回的错，就是出站之前拒绝的
+            if (!(e instanceof com.checkba.service.account.AccountException refused) || codeNotSent(refused)) send.close();
             result.put("code", 1);
             result.put("message", e.getMessage());
         } finally {
@@ -774,22 +776,24 @@ public class AuthController {
         Long userId = getUserIdFromSession(sessionId);
         if (userId == null) return Map.of("code", GlobalExceptionHandler.CODE_UNAUTHENTICATED, "message", LangText.of("未登录", "Not signed in"));
         try (var attempt = authAbuseGuard.reserveAttempt(null, TOTP_RATE_KEY + userId, String.valueOf(userId))) {
-            totpAttempt(attempt, () -> secondFactorService.activate(userId, body == null ? null : body.get("code")));
+            totpAttempt(attempt, () -> {
+                secondFactorService.activate(userId, body == null ? null : body.get("code"));
+                return true;
+            });
             return Map.of("code", 0, "message", LangText.of("认证器已绑定", "Authenticator linked"));
         } catch (IllegalArgumentException e) {
             return Map.of("code", 1, "message", e.getMessage());
         }
     }
 
-    /** 按用户限次核对认证器的码，绑定与解绑共用一个计数。 */
-    private static void totpAttempt(ReservedAttempt attempt, Runnable check) {
+    /** 按用户限次核对认证器的码，绑定与解绑共用一个计数。check 返回是否真的核对过；没有核对的只退回名额。 */
+    private static void totpAttempt(ReservedAttempt attempt, java.util.function.BooleanSupplier check) {
         try {
-            check.run();
-        } catch (IllegalArgumentException e) {
+            if (check.getAsBoolean()) attempt.succeed();
+        } catch (com.checkba.service.auth.SecondFactorService.WrongCodeException e) {
             attempt.keep();
             throw e;
         }
-        attempt.succeed();
     }
 
     /** 解绑认证器：必须带当前码（防止被借用的会话直接摘掉二次验证）。 */
