@@ -10,6 +10,7 @@ export default {
   "updatePreparingVerify": "กำลังเตรียมอัปเดต: กำลังตรวจสอบลายเซ็น (ปกติใช้เวลาไม่กี่นาที)…",
   "updateRestart": "รีสตาร์ทเพื่ออัปเดต",
   "updateRestarting": "กำลังบันทึกและเตรียมรีสตาร์ท…",
+  "updateWaitExtract": "กำลังแตกไฟล์บีบอัด โปรดอัปเดตเมื่อเสร็จแล้ว",
   "updateDownloading": "กำลังดาวน์โหลดอัปเดต",
   "updateProgress": "กำลังดาวน์โหลดอัปเดต {percent}%",
   "updateFailed": "อัปเดตไม่สมบูรณ์",

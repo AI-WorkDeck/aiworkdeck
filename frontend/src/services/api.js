@@ -2494,6 +2494,11 @@ export function extractArchive(projectId, fileId) {
   });
 }
 
+/** {running}: whether the local backend is extracting any archive, in any project. */
+export function getArchiveExtraction() {
+  return request({ url: '/api/desktop/archive-extraction', method: 'GET', timeout: 5000, logBody: false, accountPrompt: false });
+}
+
 // 创建文件
 // wpsFileId 由服务端生成（dev-board#1035），这里不再传
 export function createFile(projectId, parentId, name, fileType, fileSize, filePath) {

@@ -9,6 +9,7 @@ export default {
   updatePreparingVerify: "Preparing update: verifying signature (usually takes a few minutes)…",
   updateRestart: 'Restart to update',
   updateRestarting: 'Saving and preparing to restart…',
+  updateWaitExtract: 'Extracting an archive. Update once it finishes.',
   updateDownloading: 'Downloading update',
   updateProgress: 'Downloading update {percent}%',
   updateFailed: 'Update incomplete',

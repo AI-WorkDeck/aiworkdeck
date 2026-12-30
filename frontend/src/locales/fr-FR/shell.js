@@ -10,6 +10,7 @@ export default {
   "updatePreparingVerify": "Préparation de la mise à jour : vérification de la signature (prend généralement quelques minutes)…",
   "updateRestart": "Redémarrer pour mettre à jour",
   "updateRestarting": "Enregistrement et préparation du redémarrage…",
+  "updateWaitExtract": "Extraction d'une archive en cours. Faites la mise à jour une fois terminée.",
   "updateDownloading": "Téléchargement de la mise à jour",
   "updateProgress": "Téléchargement de la mise à jour {percent}%",
   "updateFailed": "Mise à jour incomplète",

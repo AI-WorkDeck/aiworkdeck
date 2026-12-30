@@ -10,6 +10,7 @@ export default {
   "updatePreparingVerify": "Подготовка обновления: проверка подписи (обычно занимает несколько минут)…",
   "updateRestart": "Перезапустить для обновления",
   "updateRestarting": "Сохранение и подготовка к перезапуску…",
+  "updateWaitExtract": "Идёт распаковка архива. Обновите после её завершения.",
   "updateDownloading": "Загрузка обновления",
   "updateProgress": "Загрузка обновления {percent}%",
   "updateFailed": "Обновление не завершено",

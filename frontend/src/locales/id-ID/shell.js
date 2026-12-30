@@ -10,6 +10,7 @@ export default {
   "updatePreparingVerify": "Menyiapkan pembaruan: memverifikasi tanda tangan (biasanya butuh beberapa menit)…",
   "updateRestart": "Mulai ulang untuk memperbarui",
   "updateRestarting": "Menyimpan dan menyiapkan mulai ulang…",
+  "updateWaitExtract": "Sedang mengekstrak arsip. Perbarui setelah selesai.",
   "updateDownloading": "Mengunduh pembaruan",
   "updateProgress": "Mengunduh pembaruan {percent}%",
   "updateFailed": "Pembaruan tidak selesai",

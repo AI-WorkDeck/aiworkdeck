@@ -10,6 +10,7 @@ export default {
   "updatePreparingVerify": "Preparando a atualização: verificando a assinatura (geralmente leva alguns minutos)…",
   "updateRestart": "Reiniciar para atualizar",
   "updateRestarting": "Salvando e preparando para reiniciar…",
+  "updateWaitExtract": "Extraindo um arquivo compactado. Atualize quando terminar.",
   "updateDownloading": "Baixando atualização",
   "updateProgress": "Baixando atualização {percent}%",
   "updateFailed": "Atualização incompleta",

@@ -3,7 +3,7 @@
 <template>
   <view v-if="visible" class="desktop-update" @keydown.esc.stop="closeDetails">
     <button ref="trigger" type="button" role="button" :tabindex="restarting ? -1 : 0" @keydown="onActionKey($event, 'activate')" class="update-trigger" :class="{ ready, failed }"
-      :disabled="restarting" :title="hint" :aria-label="hint"
+      :disabled="restarting || held" :title="hint" :aria-label="hint"
       :aria-expanded="ready ? undefined : String(expanded)" @click.stop="activate">
       <svg class="update-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true">
         <circle class="ring-track" cx="16" cy="16" r="13" />
@@ -22,7 +22,7 @@
         <button :title="$t('shell.updateClose')" type="button" role="button" tabindex="0" @keydown="onActionKey($event, 'closeDetails')" class="update-close" :aria-label="$t('shell.updateClose')" @click="closeDetails">×</button>
       </view>
       <text v-if="errorText" class="update-error">{{ errorText }}</text>
-      <text v-else class="update-hint">{{ ready ? hint : $t('shell.updateBackground') }}</text>
+      <text v-else-if="!held" class="update-hint">{{ ready ? hint : $t('shell.updateBackground') }}</text>
       <button v-if="failed" type="button" role="button" tabindex="0" @keydown="onActionKey($event, 'retry')" class="update-action" @click="retry">{{ $t('shell.updateRetry') }}</button>
       <button v-if="update.majorAvailable" type="button" role="button" tabindex="0" @keydown="onActionKey($event, 'openDownload')" class="update-action" @click="openDownload">{{ $t('shell.updateManual') }}</button>
     </view>
@@ -32,6 +32,7 @@
 <script>
 import { host, isDesktopHost } from '@/services/host.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
+import { restartForUpdate, updateHold } from '@/utils/updateHold.js'
 
 let indicatorSequence = 0
 // 整包「验证并准备」分阶段提示（问题 92）：壳在 progress.stage 报 mount / package / verify
@@ -39,11 +40,13 @@ const PREPARE_STAGE_KEYS = { mount: 'shell.updatePreparingMount', package: 'shel
 
 export default {
   data() {
-    return { desktop: isDesktopHost(), update: { phase: 'idle' }, expanded: false, restarting: false, actionError: '' }
+    return { desktop: isDesktopHost(), update: { phase: 'idle' }, expanded: false, restarting: false, actionError: '', updateHold }
   },
   computed: {
     overlayOpen() { return this.visible && this.expanded },
     ready() { return this.update.phase === 'ready' && !!this.update.available },
+    // Asked on click; clears by itself once the extraction is over.
+    held() { return this.ready && this.updateHold.extracting },
     failed() { return this.update.phase === 'error' || !!this.actionError },
     busy() { return ['checking', 'downloading', 'preparing'].includes(this.update.phase) },
     visible() { return this.desktop && !this.update.disabled && (this.busy || this.ready || this.failed || !!this.update.majorAvailable) },
@@ -54,6 +57,7 @@ export default {
     },
     statusLabel() {
       if (this.restarting) return this.$t('shell.updateRestarting')
+      if (this.held) return this.$t('shell.updateWaitExtract')
       if (this.failed) return this.$t('shell.updateFailed')
       if (this.ready) return this.$t('shell.updateRestart')
       if (this.update.phase === 'preparing') return this.$t(PREPARE_STAGE_KEYS[this.update.progress?.stage] || 'shell.updatePreparing')
@@ -62,10 +66,11 @@ export default {
       return this.$t('shell.updateManual')
     },
     label() { return this.update.phase === 'downloading' && this.percent !== null ? `${this.percent}%` : this.statusLabel },
-    hint() { return this.ready && !this.failed && !this.restarting ? this.$t('shell.updateReadyHint', { version: this.update.available.version }) : this.statusLabel },
+    hint() { return this.ready && !this.held && !this.failed && !this.restarting ? this.$t('shell.updateReadyHint', { version: this.update.available.version }) : this.statusLabel },
     errorText() { return this.actionError || this.update.error || '' },
   },
   watch: {
+    held(now) { if (!now) this.expanded = false },
     overlayOpen(open) {
       if (this._overlayHolder) setGlobalOverlay(open, this._overlayHolder)
     },
@@ -120,7 +125,12 @@ export default {
       this.restarting = true
       this.actionError = ''
       try {
-        const result = await host.update.restart()
+        const result = await restartForUpdate()
+        if (result?.held) {
+          this.restarting = false
+          this.expanded = true
+          return
+        }
         if (result?.ok === false) throw new Error(result.message || this.$t('shell.menuActionFailed'))
       } catch (error) {
         if (!this._alive) return
