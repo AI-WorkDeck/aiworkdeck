@@ -699,6 +699,9 @@ public class ProjectService {
                         "delete from ChatSuggestion s where s.conversationId in (select m.conversationId from ProjectAiMessage m where m.projectId = :pid) or s.conversationId = :mark")
                 .setParameter("pid", id).setParameter("mark", "project-" + id)
                 .executeUpdate();
+        // dev-board#484: transcripts of its recordings may have been copied into other cases
+        ProjectFileAccessService.aiBlockedFiles(id, projectFileRepository)
+                .forEach(file -> ProjectFileAccessService.beforePurge(file, projectFileRepository));
         for (String rows : PROJECT_CONTENT) deleteWhere(rows, id);
         for (String close : List.of(CLOSE_EXTRACTION_RUNS, CLOSE_ASSIGNMENT_RUNS))
             entityManager.createQuery(close).setParameter("pid", id).setParameter("now", LocalDateTime.now()).executeUpdate();

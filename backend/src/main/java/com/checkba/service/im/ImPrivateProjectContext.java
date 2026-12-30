@@ -54,7 +54,7 @@ public class ImPrivateProjectContext {
         }
         List<ProjectFile> readable = files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(projectId).stream()
                 .filter(f -> Objects.equals(projectId, f.getProjectId()) && !Boolean.TRUE.equals(f.getIsFolder()))
-                .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()) && access.canRead(f, userId) && ProjectFileAccessService.canAiRead(f))
+                .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()) && access.canReadText(f, userId) && ProjectFileAccessService.canAiRead(f))
                 .sorted(Comparator.<ProjectFile>comparingInt(f -> preferredFileIds.contains(f.getId()) ? 1 : 0).reversed()
                         .thenComparing(Comparator.comparingInt((ProjectFile f) -> ImContextRelevance.score(f.getName(), question)).reversed()))
                 .toList();
@@ -68,7 +68,7 @@ public class ImPrivateProjectContext {
             if (attempted >= MAX_FILES) break;
             if (file.getFileSize() != null && file.getFileSize() > 8L * 1024 * 1024) continue;
             attempted++;
-            access.requireRead(file, userId);
+            access.requireReadText(file, userId);
             try {
                 // Reference extraction never starts paid OCR or transcription.
                 String body = extractor.extract(file);
@@ -93,7 +93,7 @@ public class ImPrivateProjectContext {
         if (!checked.add(original.getId())) return;
         ProjectFile current = files.findById(original.getId()).orElseThrow(() -> new IllegalArgumentException(com.checkba.service.LangText.of("文件权限已变化", "File permissions have changed")));
         if (!Objects.equals(projectId, current.getProjectId())) throw new IllegalArgumentException(com.checkba.service.LangText.of("文件所属项目已变化", "File project ownership has changed"));
-        access.requireRead(current, userId);
+        access.requireReadText(current, userId);
         if (!ProjectFileAccessService.canAiRead(current)) throw new IllegalArgumentException(ProjectFileAccessService.aiBlockedNotice());
     }
 

@@ -58,6 +58,26 @@ class ProjectFileTextExtractorTest {
     private final MeetingRecordingService meetings = mock(MeetingRecordingService.class);
     private final ProjectFileTextExtractor extractor =
             new ProjectFileTextExtractor(documentTextService, ocr, fileService, null, meetings);
+    private final com.checkba.service.ProjectFileAccessService access = mock(com.checkba.service.ProjectFileAccessService.class);
+
+    @org.junit.jupiter.api.BeforeEach
+    void fileRules() {
+        org.springframework.test.util.ReflectionTestUtils.setField(extractor, "fileAccess", access);
+    }
+
+    /** dev-board#484: the recording may be read, but its text took names from a material kept from the AI. */
+    @Test
+    void transcriptWithNamesFromAMaterialKeptFromTheAiIsNotRead() {
+        ProjectFile mp3 = audio(16L, "庭审.mp3");
+        MeetingRecording m = meeting(MeetingRecording.STATUS_TRANSCRIBED, 16L);
+        m.setTranscriptAttemptId("a1");
+        when(meetings.findByAudioFile(7L, 16L)).thenReturn(Optional.of(m));
+        when(access.transcriptSourceRefusal(any(), org.mockito.ArgumentMatchers.eq("a1"))).thenReturn("先不给 AI 看");
+
+        assertThatThrownBy(() -> extractor.extractText(mp3))
+                .isInstanceOf(ProjectFileTextExtractor.AudioNotTranscribedException.class).hasMessage("先不给 AI 看");
+        verify(meetings, never()).renderTranscriptText(any());
+    }
 
     private static ProjectFile file(long id, String name, String type, String path, Long size) {
         ProjectFile pf = new ProjectFile();
@@ -290,6 +310,7 @@ class ProjectFileTextExtractorTest {
         ProjectFileTextCacheService cache = mock(ProjectFileTextCacheService.class);
         ProjectFileTextExtractor cached =
                 new ProjectFileTextExtractor(documentTextService, ocr, fileService, cache, meetings);
+        org.springframework.test.util.ReflectionTestUtils.setField(cached, "fileAccess", access);
         ProjectFile mp3 = audio(15L, "庭审.mp3");
         MeetingRecording m = meeting(MeetingRecording.STATUS_TRANSCRIBED, 15L);
         when(meetings.findByAudioFile(7L, 15L)).thenReturn(Optional.of(m));

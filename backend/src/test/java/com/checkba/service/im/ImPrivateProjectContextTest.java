@@ -48,7 +48,7 @@ class ImPrivateProjectContextTest {
     @Test void inaccessibleAndSiblingProjectFilesNeverEnterPromptOrExtractor() throws Exception {
         var allowed = file(1, 2, "可读合同.txt"); var denied = file(2, 2, "内部秘密.txt"); var sibling = file(3, 3, "别的项目.txt");
         when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(List.of(allowed, denied, sibling));
-        when(access.canRead(allowed, 7L)).thenReturn(true); when(access.canRead(sibling, 7L)).thenReturn(true);
+        when(access.canReadText(allowed, 7L)).thenReturn(true); when(access.canReadText(sibling, 7L)).thenReturn(true);
         when(extractor.extract(allowed)).thenReturn("明确合同内容");
         String result = context.build(7L, project);
         assertTrue(result.contains("明确合同内容"));
@@ -65,7 +65,7 @@ class ImPrivateProjectContextTest {
         List<ProjectFile> rows = new ArrayList<>();
         for (int i = 1; i <= 6; i++) {
             var file = file(i, 2, "材料" + i + ".txt"); rows.add(file);
-            when(access.canRead(file, 7L)).thenReturn(true); when(extractor.extract(file)).thenReturn("x".repeat(7000));
+            when(access.canReadText(file, 7L)).thenReturn(true); when(extractor.extract(file)).thenReturn("x".repeat(7000));
         }
         when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(rows);
         String result = context.build(7L, project);
@@ -85,9 +85,9 @@ class ImPrivateProjectContextTest {
         List<ProjectFile> rows = new ArrayList<>();
         for (int i = 1; i <= 7; i++) {
             var file = file(i, 2, i == 7 ? "李总民事起诉状.txt" : "项目材料" + i + ".txt");
-            rows.add(file); when(access.canRead(file, 7L)).thenReturn(true);
+            rows.add(file); when(access.canReadText(file, 7L)).thenReturn(true);
         }
-        var sibling = file(99, 3, "别的项目.txt"); rows.add(sibling); when(access.canRead(sibling, 7L)).thenReturn(true);
+        var sibling = file(99, 3, "别的项目.txt"); rows.add(sibling); when(access.canReadText(sibling, 7L)).thenReturn(true);
         when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(rows);
         var local = dir.resolve("李总民事起诉状.txt");
         java.nio.file.Files.writeString(local, "原告：李某。被告：合成公司。诉讼请求：支付租金。", java.nio.charset.StandardCharsets.UTF_8);
@@ -111,7 +111,7 @@ class ImPrivateProjectContextTest {
     @Test void privateContextLabelsFollowLanguageWithoutTranslatingProjectData() throws Exception {
         var file = file(1, 2, "起诉状.txt");
         when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(List.of(file));
-        when(access.canRead(file, 7L)).thenReturn(true); when(extractor.extract(file)).thenReturn("原告：合成公司".repeat(1000));
+        when(access.canReadText(file, 7L)).thenReturn(true); when(extractor.extract(file)).thenReturn("原告：合成公司".repeat(1000));
         String english = AppLanguageScope.call("en-US", () -> context.build(7L, project));
         assertTrue(english.contains("Project: 合成案件")); assertTrue(english.contains("客户：合成公司"));
         assertTrue(english.contains("Material: 起诉状.txt")); assertTrue(english.contains("原告：合成公司"));
@@ -126,7 +126,7 @@ class ImPrivateProjectContextTest {
         var original = file(1, 2, "青禾合同.docx"); original.setAiBlocked(true); var copy = file(2, 2, "文件（已脱敏）.docx");
         when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(List.of(original, copy));
         when(files.findAiBlockedCandidates(2L)).thenReturn(List.of(original));
-        when(access.canRead(any(), eq(7L))).thenReturn(true);
+        when(access.canReadText(any(), eq(7L))).thenReturn(true);
         when(profiles.getProfile(2L)).thenReturn(List.of(Map.of("label", "备注", "fieldValue", "见《青禾合同.docx》")));
         when(extractor.extract(copy)).thenReturn("正文");
         String result = context.build(7L, project, "青禾合同", List.of(1L));

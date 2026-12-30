@@ -48,6 +48,7 @@ class FileOcrServiceExportTest {
         when(access.canRead(any(), any())).thenReturn(true);
         when(storageFactory.getStorageService()).thenReturn(storage);
         when(members.hasWritePermission(7L, 1L)).thenReturn(true);
+        when(docx.exportMarkdownToDocx(anyLong(), anyLong(), anyLong(), anyString(), anyString())).thenReturn(new ProjectFile());
         prefer("ask");
         when(repository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(files.generateWpsFileId(7L)).thenReturn("w");
