@@ -479,6 +479,62 @@ class LawSourceDownPolicyTest {
         }
     }
 
+    /** PR #2872 复核必改：句子有法律结论时先标，不被「合同」「约定」「文件」压过；判决书记载、纯双方约定、合同付款期限仍不标；含 #2881 第585条句与 </final> 结尾 Verified.。 */
+    @Test
+    void legalConclusionOverridesContractWordsWhileJudgmentAndMaterialFactsStayUnflagged() {
+        java.util.List<String> mustFlag = java.util.List.of(
+                "已查证，合同约定的违约金过高可以调低。",
+                "经核实，合同约定的违约金过高，法院会酌减。",
+                "经核实，该协议约定的竞业限制期限超过两年无效。",
+                "经核实，本文件约定的标准明显偏高，法院一般会调低。",
+                "I have verified that the liquidated damages in the contract are excessive and the court will reduce them.",
+                "Verified: the non-compete clause in this agreement exceeds two years and is void.",
+                "<final>Excessive liquidated damages may be reduced by the court. Verified.</final>");
+
+        for (String s : mustFlag) {
+            LawSourceDownPolicy offered = new LawSourceDownPolicy();
+            assertNotNull(offered.finalAnswerReminder(s), "工具在未查时法律结论不能被合同/文件词压过：" + s);
+            assertNotNull(offered.finalNotice("维持原回答。"), "工具在未查时兜底漏标：" + s);
+
+            LawSourceDownPolicy notSignedIn = new LawSourceDownPolicy();
+            notSignedIn.noteToolsNotOfferedNotSignedIn();
+            assertNotNull(notSignedIn.finalAnswerReminder(s), "未登录时法律结论不能被合同/文件词压过：" + s);
+
+            LawSourceDownPolicy down = new LawSourceDownPolicy();
+            down.noteResult(DOWN);
+            assertNotNull(down.finalAnswerReminder(s), "法源不可用时法律结论不能被合同/文件词压过：" + s);
+
+            LawSourceDownPolicy notFound = new LawSourceDownPolicy();
+            notFound.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"9999\"}", true, "未找到该条文");
+            assertNotNull(notFound.finalAnswerReminder(s), "查无后法律结论不能被合同/文件词压过：" + s);
+        }
+
+        // 三句基准反例在所有状态下都保持不标
+        for (String keepUnflagged : java.util.List.of(
+                "经核实，判决书记载法院支持了违约金请求。",
+                "经核实，双方约定由北京仲裁委员会仲裁。",
+                "经核实合同第三条，付款期限为30日。")) {
+            assertNull(new LawSourceDownPolicy().finalAnswerReminder(keepUnflagged), "工具在时不应误标：" + keepUnflagged);
+
+            LawSourceDownPolicy notSignedIn = new LawSourceDownPolicy();
+            notSignedIn.noteToolsNotOfferedNotSignedIn();
+            assertNull(notSignedIn.finalAnswerReminder(keepUnflagged), "未登录时不应误标：" + keepUnflagged);
+
+            LawSourceDownPolicy down = new LawSourceDownPolicy();
+            down.noteResult(DOWN);
+            assertNull(down.finalAnswerReminder(keepUnflagged), "法源不可用时不应误标：" + keepUnflagged);
+        }
+
+        // 0.99.1 已知漏标句：「本合同的违约金过高，对第585条的适用没有障碍。」
+        String art585WithContract = "本合同的违约金过高，对第585条的适用没有障碍。";
+        LawSourceDownPolicy down585 = new LawSourceDownPolicy();
+        down585.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", false, DOWN);
+        String rem585 = down585.finalAnswerReminder(art585WithContract);
+        assertNotNull(rem585, "查询失败后该句必须标出第585条");
+        assertTrue(rem585.contains("585"), rem585);
+        assertEquals(java.util.List.of("第585条"), LegalSourceCheck.named(LegalSourceCheck.find(art585WithContract)));
+    }
+
     /** 核对 0.99.1（#2881）三处问题在本分支一并防护：查无后再失败、别处偶然提到但自身失败、带条款/修改/clause的裸大条号。 */
     @Test
     void pr2881ThreeEdgeCasesAreProtected() throws Exception {

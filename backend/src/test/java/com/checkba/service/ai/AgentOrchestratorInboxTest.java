@@ -1329,6 +1329,27 @@ class AgentOrchestratorInboxTest {
             lawTurn("issue2-desktop-" + mat.hashCode(), "帮我核对", matterWith(true), AiMessage.from(mat));
             assertEquals(1, modelRequests.size() - reqBefore, "未登录时材料句不应误标：" + mat);
         }
+
+        // 6. PR #2872 复核必改（桌面端）：含合同/协议/文件词但有法律结论必须标；三句反例保持不标；第585条句必须标
+        when(tools.unusableToolNames()).thenReturn(java.util.Set.of());
+        for (String mustFlag : List.of(
+                "已查证，合同约定的违约金过高可以调低。",
+                "经核实，合同约定的违约金过高，法院会酌减。",
+                "经核实，该协议约定的竞业限制期限超过两年无效。",
+                "经核实，本文件约定的标准明显偏高，法院一般会调低。")) {
+            reqBefore = modelRequests.size();
+            lawTurn("conclusion-over-contract-" + mustFlag.hashCode(), "违约金能调低吗", matterWith(true),
+                    AiMessage.from(mustFlag), AiMessage.from("维持上述结论。"));
+            assertEquals(2, modelRequests.size() - reqBefore, "桌面端法律结论不应被合同/文件词压过：" + mustFlag);
+            String saved = mockingDetails(messageService).getInvocations().stream()
+                    .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                    .map(i -> i.getArgument(4, String.class))
+                    .reduce((a, b) -> b).orElse("");
+            assertTrue(saved.contains("未核实"), "桌面端兜底应标未核实：" + saved);
+        }
+        String art585ContractNote = lawTurn("art585-with-contract-desktop", "违约金过高怎么办", matterWith(true),
+                AiMessage.from("本合同的违约金过高，对第585条的适用没有障碍。"));
+        assertTrue(art585ContractNote.contains("未核实") && art585ContractNote.contains("第585条"), art585ContractNote);
     }
 
     /** 重启后账本空了：历史里引着的法律数据库结果仍算出处；历史里别的工具读回来的、助理自己说过的不算。 */

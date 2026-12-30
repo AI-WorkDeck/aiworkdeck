@@ -347,6 +347,30 @@ class MobileAssistantServiceTest {
                 Response.from(AiMessage.from("经核实，按《民法典》第585条可以请求法院酌减。")));
         String issue6Out = service.chat(user, chat("查585")).get("answer").toString();
         assertTrue(issue6Out.contains("未核实") && issue6Out.substring(issue6Out.lastIndexOf("未核实")).contains("585"), issue6Out);
+
+        // 6. PR #2872 复核必改（手机端）：含合同/协议/文件词但有法律结论必须标；三句反例保持不标；第585条句必须标
+        for (String mustFlag : List.of(
+                "已查证，合同约定的违约金过高可以调低。",
+                "经核实，合同约定的违约金过高，法院会酌减。",
+                "经核实，该协议约定的竞业限制期限超过两年无效。",
+                "经核实，本文件约定的标准明显偏高，法院一般会调低。")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(mustFlag)));
+            String out = service.chat(user, chat("违约金能调低吗")).get("answer").toString();
+            assertTrue(out.contains("未核实"), "手机端法律结论不应被合同/文件词压过：" + out);
+        }
+        for (String keepUnflagged : List.of(
+                "经核实，判决书记载法院支持了违约金请求。",
+                "经核实，双方约定由北京仲裁委员会仲裁。",
+                "经核实合同第三条，付款期限为30日。")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(keepUnflagged)));
+            assertEquals(keepUnflagged, service.chat(user, chat("帮我核对一下")).get("answer"), "手机端三句反例不应误标：" + keepUnflagged);
+        }
+        turns.deleteAll();
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from("本合同的违约金过高，对第585条的适用没有障碍。")));
+        String m585 = service.chat(user, chat("违约金过高怎么办")).get("answer").toString();
+        assertTrue(m585.contains("未核实") && m585.contains("第585条"), m585);
     }
     @Test void aFollowUpKeepsTheWeekdayThatStandsInItsSource() throws Exception {
         enable();var file=source("2027年1月5日（周一）");service.snapshot(user,snapshot("项目资料"));

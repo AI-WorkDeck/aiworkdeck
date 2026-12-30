@@ -92,7 +92,7 @@ public final class LawSourceDownPolicy {
     private static final Pattern VERIFIED_CLAIM = Pattern.compile(
             "(?<!不得声称|不能声称|不得称|不能称|不得写成|不得|不能|不应|并非|不是|未|没有|不|「|『|“|\")(?:已|均已|已经|都已|经)(?:逐条|全部)?(?:核实|核验|验证)"
                     + "|(?i)(?<!not\\s|never\\s|un|be\\s|being\\s)\\b(?:all|fully|have|has\\s+been|were|was|is|are)\\s+verified\\b"
-                    + "|(?i)(?<!not\\s|never\\s|un|be\\s|being\\s)\\bverified\\s*(?:[:.!)]|$)");
+                    + "|(?i)(?<!not\\s|never\\s|un|be\\s|being\\s)\\bverified\\s*(?:[:.!)]|$|<)");
     /** 笼统宣称「以上/上述/全部/均已核实」（即使某条带了待核实括号也构成前后矛盾）。 */
     private static final Pattern BROAD_VERIFIED_CLAIM = Pattern.compile(
             "(?<!不得|不能|不应|并非|不是|未|没有|不|「|『|“|\")(?:(?:以上|上述|前述|所有)[^。！？!?\\n]{0,12}(?:均已|都已|已|已经)?(?:核实|核验|验证)|(?:均已|全部|逐条)(?:核实|核验|验证))"
@@ -108,14 +108,17 @@ public final class LawSourceDownPolicy {
                     + "|(?:根据|依据|据|按|经)(?:北大)?(?:法宝|权威法源|官方数据库|法规库)(?:检索|查询|核实|查证)(?:结果|显示|确认)?)"
                     + "|(?i)(?<!not\\s|never\\s|un|without\\s|no\\s|cannot\\s|can't\\s|could\\s+not\\s|didn't\\s|did\\s+not\\s|haven't\\s|have\\s+not\\s|hasn't\\s|has\\s+not\\s|be\\s|being\\s)"
                     + "(?:\\b(?:all|fully|have|has\\s+been|were|was|is|are)\\s+(?:verified|confirmed|checked)\\b"
-                    + "|\\bverified\\s*(?:[:.!)]|$)"
+                    + "|\\bverified\\s*(?:[:.!)]|$|<)"
                     + "|\\b(?:i|we)\\s+(?:have\\s+)?(?:verified|checked|queried|confirmed|looked\\s+up)\\b"
                     + "|\\b(?:upon|after)\\s+(?:verification|checking|querying|searching|consulting)\\b"
                     + "|\\bas\\s+verified\\b"
                     + "|\\b(?:according\\s+to|per|based\\s+on)\\s+(?:the\\s+)?(?:pkulaw|pku\\s*law|statute\\s+database|legal\\s+database)\\b"
                     + "|\\b(?:verified|confirmed|checked)\\s+(?:against|with|via|in|through)\\s+(?:the\\s+)?(?:pkulaw|pku\\s*law|statute\\s+database|legal\\s+database|authoritative\\s+source|official\\s+source)\\b)");
-    /** 句尾单独成句的「Verified.」/「Confirmed.」，须结合上一句判断是在说用户材料还是法律结论。 */
-    private static final Pattern STANDALONE_VERIFY_TAG = Pattern.compile("(?i)^\\s*(?:verified|confirmed)\\s*[.!)]?\\s*$");
+    /** 句尾单独成句的「Verified.」/「Confirmed.」（兼容 XML 路径紧跟 </final>），须结合上一句判断是在说用户材料还是法律结论。 */
+    private static final Pattern STANDALONE_VERIFY_TAG = Pattern.compile("(?i)^\\s*(?:verified|confirmed)\\s*[.!)]?(?:\\s*</final>)?\\s*$");
+    /** 司法/仲裁文书（如判决书、裁定书、裁决书、调解书）：句中述及法院支持/驳回等实为转述文书所载，不算法律结论。 */
+    private static final Pattern JUDICIAL_INSTRUMENT = Pattern.compile(
+            "判决书|裁定书|裁决书|调解书|(?i)\\b(?:judgments?|judgements?|rulings?|awards?|mediation\\s+statements?)\\b");
     /** 明确说用户材料/合同/约定/判决书/凭证/改稿/案卷等非法律依据事项（复核要求含「约定」「判决书」「营业执照」「修订」「甲方」「付款凭证」「注册地址」）。 */
     private static final Pattern NON_LEGAL_MATTER = Pattern.compile(
             "案卷|卷宗|文件|文档|资料|(?<!未签书面劳动|未签订书面劳动|未签劳动|未签订劳动|无书面劳动|未签书面|未签订书面|未签|未签订)合同|协议|约定|判决书|裁定书|裁决书|调解书|付款凭证|凭证|附件|证据|材料|邮件|纪要|笔录|清单|表格|账目|发票|回执|原件|副本|起诉状|起诉书|答辩状|申请书|委托书|声明书|承诺书|确认函|备忘录|函件|催告函|通知书|公证书|营业执照|注册地址|房产证|不动产权证|银行流水|对账单|往来函|聊天记录|微信记录|短信记录|章程|决议|名册|台账|台帐|底稿|草稿|修订|修改稿|甲方|批注|日程|日历|会议|录音|转写稿|工商|企查查|企业信息|股东|财报|金额|算式|日期|签章|公章|页码|排版|格式"
@@ -124,14 +127,14 @@ public final class LawSourceDownPolicy {
     private static final Pattern EXPLICIT_STATUTE_BASIS = Pattern.compile(
             "现行法律|现行有效|现行法|法律规定|法律依据|法定(?:标准|上限|期限|条件|情形|程序|利率|时效|期间|退货|解除|顺延|赔偿|义务|权利)|法规|法条|条文|司法解释|规章|行政法规|法源|法宝|权威来源|裁判规则|司法实践|民法典|刑法|公司法|劳动合同法|劳动法|合同法|民事诉讼法|民诉法|刑事诉讼法|刑诉法|行政诉讼法|行政处罚法|证券法|破产法|仲裁法|宪法"
                     + "|(?i)\\b(?:statutes?|statutory|statute\\s+database|legal\\s+database|(?<!governed\\s+by\\s|subject\\s+to\\s|applies\\s|applying\\s|chooses\\s|specifies\\s|states\\s)(?:prc|chinese)\\s+law|under\\s+law|by\\s+law|legal\\s+(?:basis|provisions?|rules?|authority|requirements?|standards?|effect|validity|obligation|remedy)|regulations?|judicial\\s+interpretations?|civil\\s+code|criminal\\s+law|company\\s+law|labor\\s+law|labour\\s+law|contract\\s+law|pkulaw|authoritative\\s+source)\\b");
-    /** 法律结论（折中规则：句中有法律结论且未提用户材料时标；若提了合同/判决书/约定等材料则不误标）。 */
+    /** 法律结论（优先于合同/协议/约定/文件等一般材料词；仅在转述判决书/裁定书/裁决书/调解书所载时让位）。 */
     private static final Pattern LEGAL_CONCLUSION = Pattern.compile(
-            "法院|人民法院|最高法|最高院|可以请求|有权请求|可请求|有权解除|可以解除|有权主张|可主张|有权要求|可以要求|酌减|适当减少|调低|调整违约金|违约金过高|自始无效|无效|可撤销|效力待定|不发生效力|不具有法律效力|具有法律效力|构成违约|构成侵权|构成犯罪|构成欺诈|承担(?:法律|违约|侵权|赔偿|连带|补充|民事|刑事|行政)?责任|赔偿损失|赔偿金|返还财产|诉讼时效|除斥期间|上诉期|举证期限|强制执行|管辖权|专属管辖|依法|不予支持|应当支持|予以支持|支持诉请|驳回诉请|不得超过|受法律保护|不受法律保护|强制性规定|连带责任|善意取得|表见代理|无权代理|不安抗辩|同时履行抗辩|代位权|撤销权|缔约过失|不当得利|无因管理|举证责任|经济补偿金|违法解除|二倍工资|双倍工资|工伤认定|竞业限制|保证期间"
-                    + "|(?i)\\b(?:courts?|tribunals?|may\\s+(?:request|claim|seek|demand|terminate|rescind|reduce|adjust)|entitled\\s+to|liquidated\\s+damages|excessive\\s+penalty|invalid|void|voidable|unenforceable|enforceable|null\\s+and\\s+void|breach\\s+of\\s+(?:contract|duty|fiduciary)|tort|liable|liability|claim\\s+damages|indemnif\\w+|statute\\s+of\\s+limitations?|limitation\\s+period|jurisdiction|exclusive\\s+jurisdiction|mandatory\\s+(?:rule|provision|requirement)|joint\\s+and\\s+several|severance|wrongful\\s+termination|burden\\s+of\\s+proof|upheld|uphold|dismiss\\s+the\\s+claim|statutory\\s+cap|interest\\s+cap)\\b");
+            "法院(?:一般|通常)?(?:会|将|可|可以|应当|应|有权|不予|不会|予以|支持|驳回|认定|判令|判决|裁定|酌减|调整)|(?:请求|诉请)(?:人民)?法院|最高法|最高院|可以请求|有权请求|可请求|有权解除|可以解除|有权主张|可主张|有权要求|可以要求|可以调低|可调低|会调低|酌减|适当减少|调低|调整违约金|违约金过高|自始无效|无效|可撤销|效力待定|不发生效力|不具有法律效力|具有法律效力|构成违约|构成侵权|构成犯罪|构成欺诈|承担(?:法律|违约|侵权|赔偿|连带|补充|民事|刑事|行政)?责任|赔偿损失|赔偿金|返还财产|诉讼时效|除斥期间|上诉期|举证期限|强制执行|专属管辖|无管辖权|有管辖权|依法|不予支持|应当支持|予以支持|支持诉请|驳回诉请|不得超过|受法律保护|不受法律保护|强制性规定|连带责任|善意取得|表见代理|无权代理|不安抗辩|同时履行抗辩|代位权|撤销权|缔约过失|不当得利|无因管理|举证责任|经济补偿金|违法解除|二倍工资|双倍工资|工伤认定|保证期间"
+                    + "|(?i)\\b(?:(?:courts?|tribunals?)\\s+(?:may|will|can|would|shall|generally|typically|usually)|may\\s+(?:request|claim|seek|demand|terminate|rescind|reduce|adjust|be\\s+(?:reduced|adjusted|voided|rescinded|terminated))|can\\s+(?:be\\s+)?(?:reduced|adjusted|voided|rescinded|terminated)|will\\s+(?:reduce|adjust|uphold|dismiss|void|be\\s+(?:reduced|voided))|entitled\\s+to|excessive\\s+(?:liquidated\\s+damages|penalty)|invalid|void|voidable|unenforceable|enforceable|null\\s+and\\s+void|breach\\s+of\\s+(?:contract|duty|fiduciary)|tort|liable|liability|claim\\s+damages|indemnif\\w+|statute\\s+of\\s+limitations?|limitation\\s+period|exclusive\\s+jurisdiction|mandatory\\s+(?:rule|provision|requirement)|joint\\s+and\\s+several|severance|wrongful\\s+termination|burden\\s+of\\s+proof|upheld|uphold|dismiss\\s+the\\s+claim|statutory\\s+cap|interest\\s+cap)\\b");
     private static final Pattern SENTENCE_SPLIT = Pattern.compile(
-            "[。！？!?\\n]+|(?<!\\b(?:Art|Sec|No|Mr|Ms|Dr|vs|Inc|Ltd|Co|p\\.a))\\.(?=\\s|$)");
+            "[。！？!?\\n]+|(?<!\\b(?:Art|Sec|No|Mr|Ms|Dr|vs|Inc|Ltd|Co|p\\.a))\\.(?=\\s|$|<)");
     private static final Pattern SENTENCE_END = Pattern.compile(
-            "[。！？!?\\n]|(?<!\\b(?:[Aa]rt|[Ss]ec|p\\.a|No))\\.(?=\\s|$)");
+            "[。！？!?\\n]|(?<!\\b(?:[Aa]rt|[Ss]ec|p\\.a|No))\\.(?=\\s|$|<)");
     /** 已说明原因是未登录。 */
     private static final Pattern NOT_SIGNED_IN_REASON = Pattern.compile(
             "未登录|没登录|没有登录|尚未登录|未连接账户|没连账户|登录账户|登录后"
@@ -424,11 +427,15 @@ public final class LawSourceDownPolicy {
                     continue;
                 }
                 if (EXPLICIT_STATUTE_BASIS.matcher(context).find()) return true;
-                if (NON_LEGAL_MATTER.matcher(context).find()) {
+                if (JUDICIAL_INSTRUMENT.matcher(context).find()) {
                     prevNonBlank = sentence;
                     continue;
                 }
                 if (LEGAL_CONCLUSION.matcher(context).find()) return true;
+                if (NON_LEGAL_MATTER.matcher(context).find()) {
+                    prevNonBlank = sentence;
+                    continue;
+                }
                 if (strictAmbiguous) return true;
             }
             prevNonBlank = sentence;
