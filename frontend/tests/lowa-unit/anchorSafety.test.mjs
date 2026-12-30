@@ -19,7 +19,7 @@ function setup(initial = '30日', around = { before: '', after: '' }, paragraph 
     paragraphTextOf: () => paragraph ?? text, finalParagraphTextOf: () => paragraph ?? text,
     shownString: range => String(range.getString()),   // dev-board#2305: no layout hiding in these fixtures
     applyMinimalRedline: (_, value) => { writes++; text = value; return true },
-    hiddenViewTracked: () => false,
+    finalViewTracked: () => false,
   })
   vm.runInContext(source.slice(source.indexOf('function rangeCrossesHiddenDeletion'), source.indexOf('// A failed or missing read counts as a break')), realm)   // real range writer, plain path (db#2244)
   vm.runInContext(source.slice(source.indexOf('const ANCHOR_PREFIX'), source.indexOf('// ---- EvidenceLink')), realm)

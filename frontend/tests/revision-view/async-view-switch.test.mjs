@@ -11,7 +11,7 @@ function harness(initial = 'all') {
   const results = []
   const switches = []
   const ctx = vm.createContext({
-    formatReadOnlyModel: null, xModel: recordingDoc(), docSeq: 1, INFLIGHT: {}, CANCELLED: {}, AI_AUTHOR: 'AI WorkDeck', humanAuthor: 'Editor',
+    formatReadOnlyModel: null, paintWaiting: null, readShowChangesInMargin: () => false, xModel: recordingDoc(), docSeq: 1, INFLIGHT: {}, CANCELLED: {}, AI_AUTHOR: 'AI WorkDeck', humanAuthor: 'Editor',
     setRedlineAuthor: value => { author = value }, log() {}, errStr: String,
     post: (kind, data) => { if (kind === 'result') results.push(data) },
     isWriterDoc: () => true, isImpressDoc: () => false, revisionViewState: () => ({ mode }), hasAnyRedline: () => true, hasParagraphSpanningDeletion: () => false, noteRedlinesMayHaveBeenRemoved() {}, releaseRetiredParaRanges() {}, bulkFinalTextPlan: () => null,
@@ -21,6 +21,7 @@ function harness(initial = 'all') {
     REVISION_VIEWS: ['all', 'balloons', 'margin', 'final'], supportsReviewGeometry: () => true,
     installReviewCommentInterceptor: () => true, tableFail: message => ({ success: false, message }),
     editGen: 0, agentMayWrite: () => false, editReceipt: () => ({}),
+    releaseUno() {},
   })
   const guard = source.slice(source.indexOf('const FINAL_TEXT_ACTIONS = '), source.indexOf('\nconst RESOLVE_REVISION_ACTIONS'))
   const command = source.slice(source.indexOf('  set_revision_view(p) {'), source.indexOf('  // [spike] Phase B:', source.indexOf('  set_revision_view(p) {')))

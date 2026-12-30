@@ -39,7 +39,7 @@ function view() {
     // These fixtures are all about documents that DO carry tracked changes; the
     // redline-free shortcut (dev-board#725) is covered by lowa-e2e.
     hasAnyRedline: () => true, hasParagraphSpanningDeletion: () => false,
-    agentViewPending: null,
+    agentViewPending: null, inUndoStep: (title, fn) => fn(), inlineUndoTitle: String,
     tableFail: message => ({ success: false, message }),
     // dev-board#2305: anchor/selection writes take the intact-model route; these fixtures only read
     AGENT_INTACT_WRITES: new Set(['replace_at_position', 'replace_selection', 'delete_selection']), layoutHidesChanges: () => false,

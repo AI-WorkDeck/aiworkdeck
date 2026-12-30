@@ -1668,23 +1668,38 @@ async function handleLocalAction(action, scope) {
       askBeforeUntracked(assistant, result.untracked, scope.documentKey)
     }
   }
-  chip.status = result.ok ? 'done' : 'failed'
+  const outcomeUnknown = !result.ok && result.partialResult?.outcomeUnknown === true
+  chip.status = result.ok ? 'done' : (outcomeUnknown ? 'unknown' : 'failed')
   if (!result.ok) chip.error = result.shown || result.error || ''
   else if (result.data?.textChanged === false) chip.command = 'add_comment'
   chip.tracked = result.data?.tracked === true && !wroteNothing(result.data)
   if (result.wroteUntracked || (result.ok && result.data?.tracked === false && !wroteNothing(result.data))) assistant.untracked = true
   // 文档镜像触发条件（dev-board#299）：本轮有成功的写入类命令。读命令不算——
   // 不在只读名单里的一律按写处理（多拍无害：内容哈希不变时上传会被跳过）
-  if (scope.generation === generation && result.ok && !documentChangedDuringTurn && !isReadOnlyCommand(action.command)) turnHadWrite = true
+  const readOnlyForMirror = isReadOnlyCommand(action.command)
+  const pureRead = readOnlyForMirror && !['file_save', 'file_export_pdf', 'file_create'].includes(action.command)
+  if (scope.generation === generation && result.ok && !documentChangedDuringTurn && !readOnlyForMirror) turnHadWrite = true
   try {
-    await postOfficeResult(scope.settings, {
+    const receipt = await postOfficeResult(scope.settings, {
       requestId: action.requestId,
       ok: result.ok,
       data: result.ok ? result.data : (result.partialResult || null),
       error: result.ok ? null : result.error
     })
+    // dev-board#2279: 后端已超时放弃等待（received=false）时，写入类命令在宿主端可能刚执行完或部分执行，
+    // 落成第三态 unknown（请核对文档），既不静默显示 done 也不误报 failed。
+    // 纯读取命令不改文档，回执迟到落 failed 即可，不必让用户核对文档。
+    if (receipt && receipt.received === false && (result.ok || outcomeUnknown)) {
+      if (pureRead) {
+        chip.status = 'failed'
+        chip.error = receipt.message || chip.error || ''
+      } else {
+        chip.status = 'unknown'
+        chip.error = receipt.message || chip.error || t('toolUnknownSuffix')
+      }
+    }
   } catch (e) {
-    chip.status = 'failed'
+    chip.status = (!pureRead && (result.ok || outcomeUnknown)) ? 'unknown' : 'failed'
     chip.error = t('resultSendFailedPrefix') + errorText(e, t('networkError'))
     if (scope.generation === generation) banner.value = t('toolResultSendFailed')
   }

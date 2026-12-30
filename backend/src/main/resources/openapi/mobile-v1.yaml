@@ -129,6 +129,7 @@ components:
         projectType: { type: string, nullable: true }
         owned: { type: boolean, nullable: true, description: 桌面发布的本人拥有标记；旧目录缺值不可用于对话转存 }
         online: { type: boolean }
+        truncated: { type: boolean, description: 该桌面设备最近一次目录推送因超过单设备上限被截断，较旧项目可能缺席（仅截断时出现） }
     CatalogProject:
       type: object
       required: [projectUid, name, locations]

@@ -4,6 +4,7 @@
 package com.checkba.config;
 
 import com.checkba.exception.FeatureNotConfiguredException;
+import com.checkba.exception.LocalServiceBusyException;
 import com.checkba.exception.UnauthorizedException;
 import com.checkba.service.LangText;
 import com.checkba.util.LogSafe;
@@ -34,6 +35,9 @@ public class GlobalExceptionHandler {
      * 且后端文案英文化后整条失效。
      */
     public static final int CODE_UNAUTHENTICATED = 4010;
+
+    /** 本地可选组件正在运行但响应超时（如首次加载模型），区别于 4001（组件未安装）。 */
+    public static final int CODE_LOCAL_SERVICE_BUSY = 4091;
 
     @ExceptionHandler(UnauthorizedException.class)
     public ResponseEntity<Map<String, Object>> handleUnauthorizedException(UnauthorizedException e) {
@@ -69,6 +73,19 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .header("Retry-After", String.valueOf(retryAfterSeconds))
                 .body(result);
+    }
+
+    /**
+     * 本地组件繁忙/冷启动超时：返回 code=4091 + feature，前端原样展示提示而不引导去重装组件。
+     */
+    @ExceptionHandler(LocalServiceBusyException.class)
+    public ResponseEntity<Map<String, Object>> handleLocalServiceBusy(LocalServiceBusyException e) {
+        log.warn("Local service busy [{}]: {}", e.getFeature(), e.getMessage());
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", CODE_LOCAL_SERVICE_BUSY);
+        result.put("feature", e.getFeature());
+        result.put("message", e.getMessage());
+        return ResponseEntity.ok().body(result);
     }
 
     /**
