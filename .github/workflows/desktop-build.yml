@@ -372,7 +372,7 @@ jobs:
           mvn -B -q -f backend/plugin-api/pom.xml install
           # Clean Enterprise Build: -Dawd.clean=true leaves out the MySQL driver (GPL-2.0 + FOSS exception).
           CLEAN_FLAG=""; if [ "$BUILD_PROFILE" = clean ]; then CLEAN_FLAG=-Dawd.clean=true; fi
-          mvn -B -q $CLEAN_FLAG -Dtest=MeetingAudioTranscoderVideoTest,MeetingAudioTranscoderQtaTest,UserMcpStdioClientTest,ProjectFileNameCaseTest -Djavacpp.platform=windows-x86_64 -f backend/pom.xml package
+          mvn -B -q $CLEAN_FLAG -Dtest=MeetingAudioTranscoderVideoTest,MeetingAudioTranscoderQtaTest,UserMcpStdioClientTest,ProjectFileNameCaseTest,OwnedTreeTest -Djavacpp.platform=windows-x86_64 -f backend/pom.xml package
           node desktop/scripts/prepare-backend.js \
             --jar backend/target/backend-0.0.1-SNAPSHOT.jar \
             --out desktop/bundled/win-x64 --native-platform windows-x86_64
