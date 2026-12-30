@@ -251,7 +251,7 @@ public class OwnAiRouting {
             return baseUrlOverrides.get(provider);
         }
         if (provider == OwnAiProvider.CUSTOM) {
-            return account.baseUrl();
+            return OwnAiProvider.completeOllamaBaseUrl(account.baseUrl());
         }
         return provider.defaultBaseUrl();
     }

@@ -13,6 +13,8 @@ import dev.langchain4j.model.output.Response;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -169,5 +171,58 @@ class OwnAiRoutingTest {
         // Custom with two distinct models -> automaticReviewModels returns both
         selection.setModels("custom", "local-main", "local-aux");
         assertEquals(List.of("local-main", "local-aux"), routing.automaticReviewModels());
+    }
+
+    /** Newly filled in, saved by 0.100.0 candidates without /v1, and typed by hand with a trailing slash. */
+    @ParameterizedTest
+    @ValueSource(strings = {"http://127.0.0.1:11434/v1", "http://127.0.0.1:11434", "http://127.0.0.1:11434/",
+            "http://localhost:11434", "http://127.0.0.1:11434/v1/"})
+    void localOllamaRequestsReachV1ChatCompletions(String savedAddress) throws IOException {
+        List<String> paths = new java.util.concurrent.CopyOnWriteArrayList<>();
+        HttpServer ollama;
+        try {
+            ollama = HttpServer.create(new InetSocketAddress("127.0.0.1", 11434), 0);
+        } catch (java.net.BindException busy) {
+            org.junit.jupiter.api.Assumptions.abort("Port 11434 is in use on this machine");
+            return;
+        }
+        // Like Ollama: the OpenAI-compatible API exists under /v1 only.
+        ollama.createContext("/", exchange -> {
+            paths.add(exchange.getRequestURI().getPath());
+            boolean found = "/v1/chat/completions".equals(exchange.getRequestURI().getPath());
+            byte[] body = (found
+                    ? "data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"hello-ollama\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                    : "404 page not found").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", found ? "text/event-stream" : "text/plain");
+            // The next case starts a new server on the same port; a kept-alive connection would be dead by then.
+            exchange.getResponseHeaders().add("Connection", "close");
+            exchange.sendResponseHeaders(found ? 200 : 404, body.length);
+            try (OutputStream out = exchange.getResponseBody()) { out.write(body); }
+        });
+        ollama.start();
+        try {
+            accounts.replaceAll(Map.of("custom", new OwnAiAccounts.Account("", savedAddress)));
+            selection.setModels("custom", "qwen3:8b", "");
+            selection.setActive("custom");
+
+            Response<AiMessage> answer = new OwnAiRouting(accounts, selection)
+                    .blocking(null, Duration.ofSeconds(10), null).generate(List.of(UserMessage.from("hi")));
+
+            assertEquals("hello-ollama", answer.content().text());
+            assertEquals(List.of("/v1/chat/completions"), paths);
+        } finally {
+            ollama.stop(0);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://api.example.com", "https://api.example.com:11434", "http://127.0.0.1:1234",
+            "http://127.0.0.1:11434/openai", "https://gateway.example.com/api/"})
+    void otherCustomAddressesStayExactlyAsSaved(String savedAddress) {
+        accounts.replaceAll(Map.of("custom", new OwnAiAccounts.Account("fake-key", savedAddress)));
+        selection.setModels("custom", "some-model", "");
+        selection.setActive("custom");
+
+        assertEquals(savedAddress, new OwnAiRouting(accounts, selection).connection().baseUrl());
     }
 }
