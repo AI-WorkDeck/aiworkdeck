@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { collabAgeText, COLLAB_FRESH_MS } from '../../src/utils/collabWording.js'
+import { withoutOwner } from '../../src/utils/projectHandover.js'
 
 const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
 function body(name) {
@@ -24,7 +25,7 @@ function chip(o) {
   const v = { documentMergeState: {}, adoptConflictPending: false, versionWorkStatus: {}, collabCloud: { linked: true },
     collabChecking: false, collabCheckedAt: 0, collabNow: 100000, $t: t, ...o }
   Object.defineProperty(v, 'collabFresh', { get: () => fn('collabFresh', { COLLAB_FRESH_MS }).call(v) })
-  return fn('collabStateText', { remoteAheadText: () => 'ahead', collabAgeText }).call(v)
+  return fn('collabStateText', { remoteAheadText: () => 'ahead', collabAgeText, withoutOwner }).call(v)
 }
 
 test('C5: 一致 only within 15 s of an online check; otherwise checking / not checked / as-of age', () => {

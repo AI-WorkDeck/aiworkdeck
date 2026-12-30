@@ -102,6 +102,10 @@ public class ProjectMemberService {
     @Autowired(required = false)
     private ProjectOwnershipGuard ownershipGuard;
 
+    /** Whose account is being closed (dev-board#2715); field-injected like the above. */
+    @Autowired(required = false)
+    private com.checkba.service.account.AccountClosureRegister closures;
+
     /** Which firm a person administers (dev-board#2715); field-injected like the above. */
     @Autowired(required = false)
     private com.checkba.service.lawfirm.LawFirmAuthority lawFirms;
@@ -202,7 +206,18 @@ public class ProjectMemberService {
         // 不持锁的预检：没权限就别去问官网名录
         String firm = requireMemberManager(projectId, requesterId);
         User user = resolveMemberUser(identifier, requesterId);
+        if (firm != null) requireFirmCandidate(user, role, requesterId);
         inTransaction(() -> admitResolvedMember(projectId, user.getId(), role, requesterId, firm));
+    }
+
+    /** 律所管理员只能给无主案卷补一位内部协作人：不能放自己进保密案卷，也不能给出更大的权限（dev-board#2715）。 */
+    private static void requireFirmCandidate(User user, String role, Long requesterId) {
+        if (user.getId().equals(requesterId)) throw new IllegalArgumentException(com.checkba.service.account.AccountClosureText.get("handover.notYourself", Map.of()));
+        if (!"PARTICIPANT".equals(assignableRole(role)) || "CLIENT".equalsIgnoreCase(user.getRole())) throw staffOnly();
+    }
+
+    private static IllegalArgumentException staffOnly() {
+        return new IllegalArgumentException(com.checkba.service.account.AccountClosureText.get("handover.staffOnly", Map.of()));
     }
 
     private void admitResolvedMember(Long projectId, Long candidateId, String role, Long requesterId, String firm) {
@@ -232,6 +247,8 @@ public class ProjectMemberService {
         else if (!ownershipGuard.isOwnerless(projectId) || !firm.equals(projectRepository.readFirmId(projectId))) {
             throw new IllegalArgumentException(LangText.of("项目刚发生变化，请重试", "The project just changed; please try again"));
         }
+
+        if (firm != null && closures != null && closures.isClosing(candidateId)) throw staffOnly();
 
         if (projectMemberRepository.findByProjectIdAndUserId(projectId, candidateId).isPresent()) {
             throw new IllegalArgumentException(LangText.of("用户已在项目中", "User is already in this project"));

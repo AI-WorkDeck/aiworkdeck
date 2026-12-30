@@ -27,6 +27,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -127,20 +128,38 @@ public class ProjectHandoverService {
         return new Standing(state, revision, eligible(project, user), false, false);
     }
 
+    /** Who the project belongs to, for a list its members read anyway; asks nobody else. */
+    public String ownerState(Long projectId) {
+        return desktop ? Project.OWNER_ACTIVE : projects.findById(projectId).map(this::state).orElse(Project.OWNER_ACTIVE);
+    }
+
     /** The matters without an owner of the firm this person administers; empty for everyone else. */
     public List<Ownerless> ownerlessOfFirm(Long user) {
-        if (desktop) return List.of();
-        LawFirmAuthority.Member member;
+        String firm = desktop ? null : firmOfAdministrator(user);
+        if (firm == null) return List.of();
+        Map<Long, Boolean> colleagues = new HashMap<>(); // the directory is asked once about each person
+        return projects.findOwnerlessOfFirm(firm).stream().map(p -> new Ownerless(p.getId(), p.getName(), revision(p),
+                closures.editors(p.getId(), p.getUserId()).entrySet().stream()
+                        .filter(e -> colleagues.computeIfAbsent(e.getKey(), id -> worksAt(firm, id)))
+                        .map(e -> new Candidate(e.getKey(), closures.nameOf(e.getKey()), e.getValue())).toList())).toList();
+    }
+
+    /** The firm this person administers, or null. */
+    private String firmOfAdministrator(Long user) {
         try {
-            member = firms.current(user);
+            LawFirmAuthority.Member member = firms.current(user);
+            return member != null && member.firmAdmin() ? member.firmId() : null;
         } catch (DirectoryUnavailableException e) {
             throw directoryUnavailable();
         } catch (IllegalArgumentException notInAFirm) {
-            return List.of();
+            return null;
         }
-        if (member == null || !member.firmAdmin() || member.firmId() == null) return List.of();
-        return projects.findOwnerlessOfFirm(member.firmId()).stream().map(p -> new Ownerless(p.getId(), p.getName(), revision(p),
-                closures.editors(p.getId(), p.getUserId()).entrySet().stream().map(e -> new Candidate(e.getKey(), closures.nameOf(e.getKey()), e.getValue())).toList())).toList();
+    }
+
+    private boolean worksAt(String firm, Long user) {
+        LawFirmAuthority.FirmLookup found = firms.firmOf(user);
+        if (found.standing() == LawFirmAuthority.FirmStanding.UNAVAILABLE_OR_UNKNOWN) throw directoryUnavailable();
+        return firm.equals(found.firmId());
     }
 
     /**
@@ -150,10 +169,13 @@ public class ProjectHandoverService {
     public Map<String, Object> firmAction(Long admin, String action, Map<String, Object> params) {
         try {
             Long project = number(params, "projectId");
-            if (!"list".equals(action) && (project == null || administeredFirm(project, admin) == null)) throw notEligible();
+            if (!"list".equals(action) && project == null) throw notEligible();
             switch (action) {
                 case "list" -> { return Map.of("projects", ownerlessOfFirm(admin)); }
-                case "addMember" -> permissions.addMember(project, String.valueOf(params.get("identifier")), "PARTICIPANT", admin);
+                case "addMember" -> {
+                    if (administeredFirm(project, admin) == null || !(params.get("identifier") instanceof String who) || who.isBlank()) throw notEligible();
+                    permissions.addMember(project, who, "PARTICIPANT", admin);
+                }
                 case "assign" -> {
                     Long expected = number(params, "expectedOwnerRevision");
                     if (!Boolean.TRUE.equals(params.get("confirmed")) || expected == null) throw notConfirmed();
@@ -178,9 +200,19 @@ public class ProjectHandoverService {
 
     /** An administrator of the matter's firm names a member who can already edit it as its owner. */
     public Standing assign(Long projectId, Long admin, Long target, long expectedRevision) {
+        if (desktop || target == null) throw notEligible();
         String firm = administeredFirm(projectId, admin);
-        if (firm == null || target == null) throw notEligible();
+        if (firm == null) return alreadyAssigned(projectId, admin, target, expectedRevision);
+        if (!worksAt(firm, target)) throw new HandoverException("not_eligible", HttpStatus.FORBIDDEN, "handover.firmColleague", Map.of());
         return change(projectId, admin, target, expectedRevision, firm, null);
+    }
+
+    /** The answer to the same request sent again: once the matter has an owner, the firm has no say over it any more. */
+    private Standing alreadyAssigned(Long projectId, Long admin, Long target, long expected) {
+        Project project = projects.findById(projectId).orElseThrow(ProjectHandoverService::notEligible);
+        if (project.getFirmId() == null || !Project.OWNER_ACTIVE.equals(state(project)) || !target.equals(project.getUserId())
+                || revision(project) != expected + 1 || !project.getFirmId().equals(firmOfAdministrator(admin))) throw notEligible();
+        return new Standing(Project.OWNER_ACTIVE, revision(project), false, false, false);
     }
 
     /** The owner asks a colleague. Asking the same person again gives the invitation already sent. */
@@ -315,28 +347,25 @@ public class ProjectHandoverService {
                     .filter(r -> r.getProjectId().equals(projectId) && r.getToUserId().equals(owner)).orElseThrow(ProjectHandoverService::notInvitable);
 
             ProjectMember member = members.findByProjectIdAndUserId(projectId, owner).orElse(null);
-            if (!Objects.equals(firm, project.getFirmId())) {
-                if (firm != null || member == null) throw notEligible();
-                throw firmDecides();
-            }
             if (member == null || !locked.contains(actor)) throw notEligible();
             String state = state(project);
-            if (Project.OWNER_ACTIVE.equals(state)) {
-                if (owner.equals(project.getUserId()) && revision(project) == expected + 1) return new Standing(state, revision(project), false, false, false);
-                // Who the owner is, is for colleagues only: a client isn't told.
-                if (request == null && firm == null && !closures.editors(projectId, project.getUserId()).containsKey(owner)) throw notEligible();
-                if (request == null)
-                    throw new HandoverException("owner_changed", HttpStatus.CONFLICT, "handover.taken", Map.of("name", closures.nameOf(project.getUserId())));
-            }
+            boolean owned = Project.OWNER_ACTIVE.equals(state), sameFirm = Objects.equals(firm, project.getFirmId());
+            if (owned && sameFirm && owner.equals(project.getUserId()) && revision(project) == expected + 1) return new Standing(state, revision(project), false, false, false);
+            // How the project stands is for colleagues who can edit it: a client or a reader isn't told.
+            if (request == null && !closures.editors(projectId, project.getUserId()).containsKey(owner)) throw notEligible();
+            if (!sameFirm) throw firm != null ? notEligible() : firmDecides();
+            if (owned && request == null)
+                throw new HandoverException("owner_changed", HttpStatus.CONFLICT, "handover.taken", Map.of("name", closures.nameOf(project.getUserId())));
             if (request != null) {
                 if (!stands(request, project, Instant.now())) throw ended();
             } else if (!Project.OWNER_OWNERLESS.equals(state)) {
                 throw new HandoverException("ownership_unverified", HttpStatus.CONFLICT, "handover.unverified", Map.of());
             }
-            if (revision(project) != expected) throw changed();
+            // former was read before the locks: the storage of someone else must not change.
+            if (revision(project) != expected || !former.equals(project.getUserId())) throw changed();
             if (request != null) {
                 if (!closures.editors(projectId, former).containsKey(owner)) throw notInvitable();
-            } else if (firm == null ? !eligible(project, owner) : !closures.editors(projectId, project.getUserId()).containsKey(owner)) throw notEligible();
+            } else if (firm == null && !eligible(project, owner)) throw notEligible();
 
             Long payer = project.getCloudBillingOwnerId();
             if (locked.contains(former)) quota.storageChanging(former);

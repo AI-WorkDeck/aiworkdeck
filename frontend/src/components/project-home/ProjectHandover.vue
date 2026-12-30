@@ -42,7 +42,7 @@
 import { claimProjectOwnership, claimCloudOwnership, answerProjectHandover, answerCloudHandover } from '@/services/api.js'
 import { errorText } from '@/utils/errorToast.js'
 import { formatBytes } from '@/utils/chatContextLimits.js'
-import { handoverFailure } from '@/utils/projectHandover.js'
+import { handoverFailure, withoutOwner } from '@/utils/projectHandover.js'
 
 export default {
   name: 'ProjectHandover',
@@ -64,7 +64,7 @@ export default {
       return !!this.ownership && this.ownership.ownerState === 'OWNERLESS'
     },
     invitation() {
-      return (this.ownership && this.ownership.ownerState === 'ACTIVE' && this.ownership.handoverInvitation) || null
+      return (this.ownership && !withoutOwner(this.ownership) && this.ownership.handoverInvitation) || null
     },
     spaceNotice() {
       const { bytes } = this.invitation

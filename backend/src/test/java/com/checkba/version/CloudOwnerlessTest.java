@@ -159,6 +159,7 @@ class CloudOwnerlessTest {
         Map<?, ?> asked = (Map<?, ?>) cloud.checkCloud(7L).get("handoverInvitation");
         assertEquals("林岚", asked.get("from"));
         assertEquals(asked, cloud.cloudStatus(7L, 42L).get("handoverInvitation"), "the local snapshot keeps what was last seen");
+        assertEquals("ACTIVE", cloud.checkCloud(7L).get("ownerState"), "the page shows it only for a project with an owner");
         assertEquals(0, detailReads, "no request more than before");
     }
 

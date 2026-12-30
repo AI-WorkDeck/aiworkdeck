@@ -19,6 +19,8 @@ export default {
   "decline": "Übernahme ablehnen",
   "unsynced": "Ihre Änderungen sind auf diesem Computer gespeichert und noch nicht synchronisiert",
   "unsyncedClaim": "Übernehmen Sie das Projekt, um weiterzuarbeiten",
+  "checking": "Die Zuständigkeit wird geprüft",
+  "checkingUnsynced": "Die Zuständigkeit wird geprüft. Ihre Änderungen sind auf diesem Computer gespeichert",
   "firmTitle": "Akten ohne Verantwortlichen",
   "firmHint": "Der bisherige Verantwortliche hat sein Konto gelöscht. Mitglieder können erst wieder bearbeiten, wenn Sie einen neuen Verantwortlichen bestimmen.",
   "assign": "Als Verantwortlichen festlegen",

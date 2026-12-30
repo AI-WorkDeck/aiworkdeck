@@ -2899,7 +2899,7 @@ import { confirmPaidTranscription } from '@/utils/paidTranscribeGate.js'
 import { getCurrentUser, getSessionId } from '@/utils/auth.js'
 import { mergeMembers } from '@/utils/mergeMembers.js'
 import { remoteAheadText, collabAgeText, COLLAB_FRESH_MS } from '@/utils/collabWording.js'
-import { ownerlessText } from '@/utils/projectHandover.js'
+import { ownerlessText, withoutOwner } from '@/utils/projectHandover.js'
 import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
 import { showSheet, showDialog } from '@/utils/dialog.js'
@@ -4107,7 +4107,7 @@ export default {
       // of switching to 「暂时连不上案件库」 once the offline check comes back (the lawyer thought it was lost)
       // C8 gate：只读成员的待上传记录永远交不上去——身份排在「有改动还没交稿」之前，与协作弹窗同序
       if (c.myRole === 'READ_ONLY' && !c.remoteAhead) return this.$t('version.readOnlyMemberState')
-      if (c.ownerState === 'OWNERLESS' && !c.remoteAhead) {
+      if (withoutOwner(c) && !c.remoteAhead) {
         return ownerlessText((k) => this.$t(k), c, c.pendingUpload || this.versionUnsaved)
       }
       if (this.collabRetryQueued && c.pendingUpload) return this.$t('workbench.collabQueuedOffline')
@@ -4135,7 +4135,7 @@ export default {
       if (this.documentMergeState.running) return 'blue'
       if (this.adoptConflictPending) return 'amber'
       const c = this.collabCloud || {}
-      if (c.ownerState === 'OWNERLESS' && !c.offline && !c.remoteAhead) return 'amber'
+      if (withoutOwner(c) && !c.offline && !c.remoteAhead) return 'amber'
       if (!c.removed && this.collabRetryQueued && (c.offline || c.pendingUpload)) return 'blue' // C50: queued, not a warning
       if (c.removed || c.offline) return 'amber'
       if (c.remoteAhead || c.pendingUpload || this.versionUnsaved) return 'blue'

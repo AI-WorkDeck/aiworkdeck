@@ -19,6 +19,8 @@ export default {
   "decline": "No asumir ahora",
   "unsynced": "Los cambios están guardados en este equipo y aún no se han sincronizado",
   "unsyncedClaim": "Asuma el proyecto para seguir editando",
+  "checking": "Se está comprobando quién es el responsable",
+  "checkingUnsynced": "Se está comprobando quién es el responsable. Los cambios están guardados en este equipo",
   "firmTitle": "Asuntos sin responsable",
   "firmHint": "El responsable anterior eliminó su cuenta. Los miembros podrán volver a editar cuando asigne un nuevo responsable.",
   "assign": "Asignar como responsable",

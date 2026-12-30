@@ -19,6 +19,8 @@ export default {
   "decline": "Chưa tiếp nhận",
   "unsynced": "Thay đổi đã được lưu trên máy tính này và chưa được đồng bộ",
   "unsyncedClaim": "Tiếp nhận dự án để tiếp tục chỉnh sửa",
+  "checking": "Đang kiểm tra người phụ trách",
+  "checkingUnsynced": "Đang kiểm tra người phụ trách. Thay đổi đã được lưu trên máy tính này",
   "firmTitle": "Hồ sơ cần người phụ trách",
   "firmHint": "Người phụ trách trước đã xóa tài khoản. Các thành viên có thể chỉnh sửa lại sau khi bạn chỉ định người phụ trách mới.",
   "assign": "Chỉ định phụ trách",

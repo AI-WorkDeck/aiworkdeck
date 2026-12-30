@@ -19,6 +19,8 @@ export default {
   "decline": "Şimdilik devralma",
   "unsynced": "Değişiklikleriniz bu bilgisayara kaydedildi, henüz eşitlenmedi",
   "unsyncedClaim": "Düzenlemeye devam etmek için projeyi devralın",
+  "checking": "Proje sorumlusu kontrol ediliyor",
+  "checkingUnsynced": "Proje sorumlusu kontrol ediliyor. Değişiklikleriniz bu bilgisayara kaydedildi",
   "firmTitle": "Sorumlusu olmayan dosyalar",
   "firmHint": "Önceki sorumlu hesabını sildi. Yeni bir sorumlu belirlediğinizde üyeler yeniden düzenleyebilir.",
   "assign": "Sorumlu yap",

@@ -1,0 +1,13 @@
+{
+  "linked": true,
+  "ownerState": "ACTIVE",
+  "myRole": "PARTICIPANT",
+  "ownerName": "林岚",
+  "handoverInvitation": {
+    "id": 9,
+    "from": "林岚",
+    "ownerRevision": 1,
+    "expiresAt": "2027-01-12T00:00:00Z",
+    "bytes": 0
+  }
+}
