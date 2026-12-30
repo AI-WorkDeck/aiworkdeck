@@ -398,6 +398,23 @@ public class AccountClosureRegisterTest {
         assertEquals("ACCOUNT_CLOSED", jdbc.queryForObject("select paused_reason from assistant_assignment where id = ?", String.class, id(myAssignment)));
     }
 
+    /** Nobody is left to pay for what a colleague had running in the project (PR review). */
+    @Test
+    void colleaguesAssignmentsInAProjectThatLosesItsOwnerStopToo() {
+        Person p = person(), other = person();
+        Long mine = project(p.id, "CASE"), theirs = project(other.id, "CASE");
+        Object here = save(blank(AssistantAssignment.class), Map.of("projectId", mine, "userId", other.id, "state", "ACTIVE"));
+        Object done = save(blank(AssistantAssignment.class), Map.of("projectId", mine, "userId", other.id, "state", "COMPLETED"));
+        Object elsewhere = save(blank(AssistantAssignment.class), Map.of("projectId", theirs, "userId", other.id, "state", "ACTIVE"));
+        Object my = save(blank(AssistantAssignment.class), Map.of("projectId", mine, "userId", p.id, "state", "ACTIVE"));
+
+        deletion.deleteAccount(p.id);
+
+        assertEquals(Arrays.asList("PAUSED/NO_OWNER", "COMPLETED/null", "ACTIVE/null", "PAUSED/ACCOUNT_CLOSED"), List.of(here, done, elsewhere, my).stream()
+                .map(a -> jdbc.queryForMap("select state, paused_reason from assistant_assignment where id = ?", id(a)))
+                .map(r -> r.get("state") + "/" + r.get("paused_reason")).toList());
+    }
+
     // ---------- fixtures ----------
 
     private record Person(Long id, String account) {}

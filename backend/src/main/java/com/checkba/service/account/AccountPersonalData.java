@@ -112,6 +112,9 @@ class AccountPersonalData {
             for (JsonNode locator : checkpoint.path("inbox")) failures.attempt(() -> deleteFromRelay(job, locator.asText()));
         });
         for (JsonNode moved : checkpoint.path("moved")) failures.attempt(() -> deleteMovedOriginal(job, moved));
+        String created = checkpoint.path("accountCreatedAt").asText(null);
+        for (String name : storages.getStorageService().list("avatars"))
+            if (name.matches(user + "(_\\d+)?\\.(png|jpe?g|gif|webp)")) failures.attempt(() -> deletePicture(job, "avatars/" + name, created));
         failures.rethrow();
         note(job, saved -> {
             saved.remove("inbox");
@@ -180,6 +183,18 @@ class AccountPersonalData {
         });
     }
 
+    /** No row lists the pictures, and numbers can be given out again: see {@link #deleteObjects} for the ones left alone. */
+    private void deletePicture(AccountDeletionJob job, String path, String created) {
+        long modified;
+        try {
+            modified = storages.getStorageService().load(path).lastModified();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        if (created == null || Instant.ofEpochMilli(modified).isBefore(Instant.parse(created).minusSeconds(1))) leave(job, path);
+        else deleteForCertain(path);
+    }
+
     private void deleteForCertain(String key) {
         StorageService storage = storages.getStorageService();
         if (!storage.exists(key)) return;
@@ -230,7 +245,7 @@ class AccountPersonalData {
                     .setParameter("user", user).executeUpdate());
             tables.forEach((entity, field) -> entityManager.createQuery("delete from " + entity + " x where x." + field + " = :whose")
                     .setParameter("whose", "accountScope".equals(field) ? "cloud:" + user : user).executeUpdate());
-            rows("MobileFileBackup", MobileFileBackup.class, user).stream().filter(row -> !row.isPendingDeletion()).forEach(MobileFileBackup::purgeNow);
+            rows("MobileFileBackup", MobileFileBackup.class, user).stream().filter(row -> !row.isPendingDeletion() || row.isHeld()).forEach(MobileFileBackup::purgeNow);
             rows("MobileVersionObject", MobileVersionObject.class, user).forEach(row -> row.setPendingDeletion(true));
         });
         return CLEANED_ELSEWHERE.stream().allMatch(type -> entityManager.createQuery(
@@ -265,6 +280,9 @@ class AccountPersonalData {
         note(job, checkpoint -> {
             ArrayNode left = checkpoint.withArray("left");
             for (JsonNode known : left) if (what.equals(known.asText())) return;
+            // After a replay it may be known by its digest only.
+            String digest = AccountClosureLedger.digest(what);
+            left.removeIf(known -> digest.equals(known.asText()));
             left.add(what);
         });
     }

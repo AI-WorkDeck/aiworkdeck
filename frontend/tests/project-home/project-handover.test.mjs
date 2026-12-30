@@ -151,6 +151,19 @@ test('被邀请的人看得到谁邀请、空间算谁的；占用读不到不�
   assert.equal(block({ ownership: { ...INVITED, ownerState: 'UNVERIFIED' } }).view.$('.project-handover'), null)
 })
 
+test('桌面收到邀请也看得见：照后端实测过的回包，不手工造字段', () => {
+  const said = JSON.parse(readFileSync(new URL('./fixtures/desktop-handover-invitation.json', import.meta.url), 'utf8'))
+  const { ownerState, ...older } = said
+  assert.equal(ownerState, 'ACTIVE')
+  for (const ownership of [said, older]) {
+    const { view } = block({ ownership, cloud: true })
+    assert.match(view.text(), /林岚 邀请你接手这个项目/)
+    assert.deepEqual(view.$$('button').map((b) => b.textContent.trim()), ['暂不接手', '同意接手'])
+    view.unmount()
+  }
+  for (const ownerState of ['OWNERLESS', 'UNVERIFIED']) assert.doesNotMatch(block({ ownership: { ...said, ownerState }, cloud: true }).view.text(), /邀请你/)
+})
+
 test('同意接手：先确认一次，带上邀请时的那一版；网页和桌面各走各的接口', async () => {
   for (const [cloud, name] of [[false, 'answerProjectHandover'], [true, 'answerCloudHandover']]) {
     const { app, view } = block({ ownership: INVITED, cloud, api: { [name]: async () => ({ code: 0, data: {} }) } })

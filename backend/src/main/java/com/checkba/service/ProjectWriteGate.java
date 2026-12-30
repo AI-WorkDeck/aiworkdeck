@@ -118,14 +118,16 @@ public class ProjectWriteGate implements PreInsertEventListener {
         session.getActionQueue().registerProcess(before -> refuseWithoutOwner(session, project));
     }
 
-    /** 走同一连接的原生查询：在 flush 途中不能再用会触发 flush 的 JPQL。案卷行不存在时不管。 */
+    /** 口径同 {@link com.checkba.repository.ProjectRepository#countWithoutOwner}：状态不是 ACTIVE，或负责人的账号已不在。走同一连接的原生查询：在 flush 途中不能再用会触发 flush 的 JPQL。案卷行不存在时不管。 */
     private static void refuseWithoutOwner(EventSource session, Long project) {
         boolean ownerless = session.doReturningWork(connection -> {
-            try (var query = connection.prepareStatement("select owner_state from project where id = ?")) {
+            try (var query = connection.prepareStatement("select p.owner_state, "
+                    + "(select count(*) from app_users u where u.id = p.user_id) from project p where p.id = ?")) {
                 query.setLong(1, project);
                 try (var row = query.executeQuery()) {
-                    String state = row.next() ? row.getString(1) : null;
-                    return state != null && !Project.OWNER_ACTIVE.equals(state);
+                    if (!row.next()) return false;
+                    String state = row.getString(1);
+                    return state != null && !Project.OWNER_ACTIVE.equals(state) || row.getLong(2) == 0;
                 }
             }
         });

@@ -19,6 +19,8 @@ export default {
   "decline": "Refuser la reprise",
   "unsynced": "Vos modifications sont enregistrées sur cet ordinateur et ne sont pas encore synchronisées",
   "unsyncedClaim": "Reprenez le projet pour continuer à le modifier",
+  "checking": "Vérification du responsable en cours",
+  "checkingUnsynced": "Vérification du responsable en cours. Vos modifications sont enregistrées sur cet ordinateur",
   "firmTitle": "Dossiers sans responsable",
   "firmHint": "L’ancien responsable a supprimé son compte. Les membres pourront de nouveau modifier le dossier lorsque vous aurez désigné un responsable.",
   "assign": "Désigner comme responsable",

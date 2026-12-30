@@ -19,6 +19,8 @@ export default {
   "decline": "Tolak pengambilalihan",
   "unsynced": "Perubahan anda disimpan pada komputer ini dan belum disegerakkan",
   "unsyncedClaim": "Ambil alih projek untuk terus menyunting",
+  "checking": "Penanggungjawab sedang disemak",
+  "checkingUnsynced": "Penanggungjawab sedang disemak. Perubahan anda disimpan pada komputer ini",
   "firmTitle": "Kes tanpa penanggungjawab",
   "firmHint": "Penanggungjawab sebelum ini telah memadamkan akaunnya. Ahli boleh menyunting semula selepas anda menetapkan penanggungjawab baharu.",
   "assign": "Jadikan penanggungjawab",

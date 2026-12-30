@@ -19,6 +19,8 @@ export default {
   "decline": "暂不接手",
   "unsynced": "改动已保存在此电脑，尚未同步",
   "unsyncedClaim": "接手后就能继续编辑",
+  "checking": "归属正在核对",
+  "checkingUnsynced": "归属正在核对，改动已保存在本机",
   "firmTitle": "需要指定负责人的案卷",
   "firmHint": "原负责人已注销。指定新的负责人后，成员才能继续编辑。",
   "assign": "指定为负责人",

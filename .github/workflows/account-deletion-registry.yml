@@ -36,6 +36,29 @@ jobs:
           java-version: '21'
       - uses: ./.github/actions/maven-setup
       - run: mvn -B -q -f backend/plugin-api/pom.xml install
+      - name: PostgreSQL 14 with pg_dump and psql
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-14
+          # Installing starts a cluster nobody needs here; the tests make their own.
+          sudo systemctl stop postgresql || true
+      - name: Carry closures out again after restoring a backup, on PostgreSQL 14
+        env:
+          PG_BIN: /usr/lib/postgresql/14/bin
+        run: |
+          set -euo pipefail
+          "$PG_BIN/pg_dump" --version
+          mvn -B -f backend/pom.xml test -Dtest=AccountRestoreReplayPostgresTest -Dsurefire.failIfNoSpecifiedTests=true
+          # Skipped is not passed.
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          suite = ET.parse(glob.glob('backend/target/surefire-reports/TEST-*AccountRestoreReplayPostgresTest.xml')[0]).getroot()
+          print(suite.attrib)
+          assert int(suite.get('tests')) > 0 and int(suite.get('skipped')) == 0
+          PY
       - name: Explicit registry, file H2 and real PostgreSQL 14
         env:
           DELETION_TEST_POSTGRES: 'true'

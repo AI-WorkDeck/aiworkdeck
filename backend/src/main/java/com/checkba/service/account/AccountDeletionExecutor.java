@@ -130,6 +130,7 @@ public class AccountDeletionExecutor {
     }
 
     private void work(String id) {
+        ledger.begin(id);
         update(id, job -> job.setStatus(RUNNING));
         boolean waiting = false;
         String failure = null;

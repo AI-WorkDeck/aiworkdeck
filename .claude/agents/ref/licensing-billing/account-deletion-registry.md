@@ -20,15 +20,16 @@ any review date that is not a real ISO date. Identity fields include names, cont
 addresses, devices and credentials (tokens, secrets, passcodes), not only user ids. Add each new entity
 explicitly; never add a catch-all rule to pass coverage.
 
-Open PRs that touch this inventory; whichever merges second adds the missing lines:
-
-- #2873: register `tencent_meeting_deletion` as the user's own data.
-
 `meeting_transcript_attempt`, like `meeting_transcript_original` (#2850),
 `project_transcript_vocabulary` and `project_transcript_consent` (#2857), is case content: these follow the verified project's deletion/retention and are never
 deleted because one member closes an account.
 Wherever a recording is deleted, its originals and attempts go first in the same transaction; wherever it is kept, they are kept too.
 The consent row stores user ids only; show a closed account as the deleted-user placeholder.
+
+`tencent_meeting_deletion` (#2873) holds only a user id, a meeting's record number and a time, so that a deleted
+recording is not imported again. It is personal and goes with the person's rows (`AccountPersonalData`).
+Plugin folders of a project come in two forms: `<plugin>/u7/p12` and `tencent-meeting/users/7/projects/12`.
+`ProjectService.sortPluginFiles` has to know both, or the second is taken for somebody else's and kept for review.
 
 REVOKE_PERSONAL_ACCESS covers share links, project and chat invitations, memberships and
 committee appointments: closure ends the closing person's own access and leaves everyone

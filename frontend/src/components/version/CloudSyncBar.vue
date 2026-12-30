@@ -36,7 +36,7 @@
  * （或成对更新 frontend/tests/app-e2e/run.mjs）。
  */
 import { remoteAheadText } from '@/utils/collabWording.js'
-import { ownerlessText } from '@/utils/projectHandover.js'
+import { ownerlessText, withoutOwner } from '@/utils/projectHandover.js'
 
 export default {
   name: 'CloudSyncBar',
@@ -67,14 +67,14 @@ export default {
       if (this.cloud.remoteAhead) {
         return remoteAheadText((k, p) => this.$t(k, p), this.cloud, { fallbackKey: 'version.colleagueSubmittedNew' })
       }
-      if (this.cloud.ownerState === 'OWNERLESS') return ownerlessText((k) => this.$t(k), this.cloud, this.cloud.pendingUpload || this.working)
+      if (withoutOwner(this.cloud)) return ownerlessText((k) => this.$t(k), this.cloud, this.cloud.pendingUpload || this.working)
       if (this.cloud.pendingUpload) return this.$t('version.pendingCloudUpload')
       if (this.working) return this.$t('version.cloudSubmitFirst')
       return this.$t('version.inSyncWithTeam')
     },
     stateClass() {
       if (this.conflictPending || this.cloud.offline) return 'cloud-dot-yellow'
-      if (this.cloud.ownerState === 'OWNERLESS' && !this.cloud.remoteAhead) return 'cloud-dot-yellow'
+      if (withoutOwner(this.cloud) && !this.cloud.remoteAhead) return 'cloud-dot-yellow'
       if (this.cloud.remoteAhead || this.cloud.pendingUpload || this.working) return 'cloud-dot-blue'
       return 'cloud-dot-green'
     },

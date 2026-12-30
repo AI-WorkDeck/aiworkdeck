@@ -28,6 +28,10 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import java.io.IOException;
+import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.SocketAddress;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -36,11 +40,13 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.TimeZone;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 /** An old copy of the database and the files is really put back here, then closures are carried out again (dev-board#2715). */
 @SpringBootTest(properties = {
@@ -73,6 +79,8 @@ public class AccountRestoreReplayTest {
     @MockBean MobileBillingClient website;
     @MockBean LawFirmAuthority firms;
     @MockBean com.checkba.service.meeting.MeetingOssClient meetingUploads;
+    /** The real one runs whatever is queued in the database the PostgreSQL tests share, also after this class is done. */
+    @MockBean com.checkba.service.dd.DdAiService ddJobs;
 
     @TempDir static Path root;
     @TempDir Path outside;
@@ -166,7 +174,108 @@ public class AccountRestoreReplayTest {
         assertThrows(IllegalStateException.class, ledger::sync);
     }
 
+    @Test
+    void theFileHoldsNoPathsBecauseTheyCanCarryNames() throws IOException {
+        Person p = person();
+        jdbc.update("insert into mobile_media_inbox (user_id, device_id, project_key, client_media_id, file_name, media_type, file_size, storage_path, created_at) "
+                + "values (?, 'd', 'k', ?, 'a.pdf', 'image', 100, ?, now())", p.id, "m" + p.id, root.resolve("elsewhere/张三_13800138000_离婚协议.pdf").toString());
+        favourite(p, "other-folder/wangwu@example.com_身份证.png");
+        deletion.deleteAccount(p.id, List.of());
+        ledger.sync();
+        assertTrue(only(p).getCheckpointJson().contains("张三"), "the database keeps it to find the file");
+        later();
+        ledger.sync();
+        assertTrue(only(p).getCheckpointJson().contains("wangwu"), "a person has to be able to find what was left");
+        String written = Files.readString(file);
+        for (String part : List.of("张三", "13800138000", "离婚", "wangwu", "example.com", "身份证", "elsewhere", "other-folder"))
+            assertFalse(written.contains(part), part);
+    }
+
     // ---------- opening ----------
+
+    @Test
+    void anOlderCopyOfTheFileIsRefused() throws IOException {
+        Person first = person(), second = person();
+        deletion.deleteAccount(first.id, List.of());
+        later();
+        ledger.sync();
+        String older = Files.readString(file);
+        deletion.deleteAccount(second.id, List.of());
+        ledger.sync();
+        String undone = Files.readString(file);
+        later();
+        ledger.sync();
+        for (String copy : List.of(older, undone)) {
+            Files.writeString(file, copy);
+            String why = assertThrows(IllegalStateException.class, ledger::requireComplete).getMessage();
+            assertTrue(why.contains(only(second).getId()) && !why.contains(only(first).getId()), why);
+            assertThrows(IllegalStateException.class, this::round, "nor is anything carried out from it");
+            assertEquals(copy, Files.readString(file), "and it isn't filled up as if nothing were wrong");
+        }
+    }
+
+    @Test
+    void aFileWithoutItsFirstLineIsRefused() throws IOException {
+        Person p = person();
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        ledger.sync();
+        String whole = Files.readString(file);
+        for (String copy : List.of("", "{\"kind\":\"ledger\",\"site\":\"elsew", whole.substring(0, whole.indexOf('\n')))) {
+            Files.writeString(file, copy);
+            assertThrows(IllegalStateException.class, ledger::requireComplete);
+            assertThrows(IllegalStateException.class, ledger::sync);
+            assertThrows(IllegalStateException.class, this::round);
+            assertEquals(copy, Files.readString(file));
+        }
+    }
+
+    @Test
+    void aServerThatLostPowerStartsAgainAndTheFileCatchesUp() throws IOException {
+        Person p = person();
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        assertEquals("ONLINE_DONE", only(p).getStatus());
+        assertFalse(Files.readString(file).contains("ONLINE_DONE"), "the next minute would have written it");
+        ledger.requireComplete();
+        ledger.sync();
+        assertTrue(Files.readString(file).contains("ONLINE_DONE"));
+        ledger.requireComplete();
+    }
+
+    @Test
+    void theFileSaysADeletionStartsBeforeTheDatabaseDoes() throws IOException {
+        Person p = person();
+        deletion.deleteAccount(p.id, List.of());
+        ledger.sync();
+        String registered = Files.readString(file);
+        later();
+        assertTrue(Files.readString(file).startsWith(registered));
+        assertTrue(Files.readString(file).substring(registered.length()).contains("\"status\":\"RUNNING\""));
+        // Power went between the two.
+        jdbc.update("update account_deletion_job set status = 'REGISTERED', version = 0 where user_id = ?", p.id);
+        Files.writeString(file, registered.replaceFirst("\"version\":\\d+", "\"version\":0") + registered.substring(registered.indexOf('\n') + 1)
+                .replaceFirst("\"version\":\\d+", "\"version\":0").replace("\"REGISTERED\"", "\"RUNNING\""));
+        ledger.requireComplete();
+        later();
+        ledger.sync();
+        ledger.requireComplete();
+        assertEquals("ONLINE_DONE", only(p).getStatus());
+    }
+
+    @Test
+    void aClosureThatIsOverMayBeGoneFromTheFileFirst() {
+        Person p = person();
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        ledger.sync();
+        ledger.forget(only(p).getId());
+        assertThrows(IllegalStateException.class, ledger::requireComplete, "not over yet");
+        var due = only(p);
+        due.setIdentityRemovalDueAt(Instant.now().minusSeconds(1));
+        jobs.saveAndFlush(due);
+        ledger.requireComplete();
+    }
 
     @Test
     void anOldCopyOfTheDatabaseIsNotOpened() throws Exception {
@@ -290,6 +399,158 @@ public class AccountRestoreReplayTest {
         assertTrue(users.existsById(p.id) && projects.existsById(project));
         assertEquals(1, replay.report().path("problems").size());
         assertThrows(IllegalStateException.class, ledger::requireComplete);
+    }
+
+    @Test
+    void anAccountWithoutATimeOfItsOwnCannotBeToldApartAndIsLeftAlone() throws Exception {
+        for (boolean hereToo : List.of(true, false)) {
+            Person p = person();
+            if (hereToo) jdbc.update("update app_users set created_at = null where id = ?", p.id);
+            Path copy = snapshot();
+            deletion.deleteAccount(p.id, List.of());
+            later();
+            restore(copy);
+            jdbc.update("update app_users set username = 'someone-else', created_at = null where id = ?", p.id);
+            assertFalse(round());
+            assertFalse(round());
+            assertTrue(users.existsById(p.id));
+            assertTrue(replay.report().path("problems").toString().contains("account " + p.id));
+            assertThrows(IllegalStateException.class, ledger::requireComplete);
+            jdbc.update("delete from account_deletion_job");
+            jdbc.update("delete from app_users where id = ?", p.id);
+            Files.delete(file);
+            org.springframework.test.util.ReflectionTestUtils.setField(replay, "applied", false);
+        }
+    }
+
+    @Test
+    void aNewOwnerWhoCannotBeToldApartGetsNothing() throws Exception {
+        Person p = person(), colleague = person();
+        jdbc.update("update app_users set created_at = null where id = ?", colleague.id);
+        Long shared = project(p.id);
+        member(shared, colleague.id);
+        Path copy = snapshot();
+        deletion.deleteAccount(p.id, List.of());
+        handover.claim(shared, colleague.id, revision(shared));
+        ledger.sync();
+        restore(copy);
+        round();
+        assertEquals(Project.OWNER_UNVERIFIED, projects.findById(shared).orElseThrow().getOwnerState());
+        assertTrue(replay.report().path("ownerless").toString().contains(shared.toString()));
+    }
+
+    /** H2 keeps the zone a connection was opened in; a server that starts in another one has none of those. */
+    private void startedIn(String zone) {
+        TimeZone.setDefault(TimeZone.getTimeZone(zone));
+        org.h2.util.DateTimeUtils.resetCalendar();
+        ((com.zaxxer.hikari.HikariDataSource) jdbc.getDataSource()).getHikariPoolMXBean().softEvictConnections();
+    }
+
+    @Test
+    void anotherTimeZoneOnTheNewServerChangesNothing() throws Exception {
+        TimeZone before = TimeZone.getDefault();
+        try {
+            startedIn("Asia/Shanghai");
+            Person p = person(), colleague = person();
+            Long shared = project(p.id);
+            member(shared, colleague.id);
+            Path copy = snapshot();
+            deletion.deleteAccount(p.id, List.of());
+            handover.claim(shared, colleague.id, revision(shared));
+            later();
+            ledger.sync();
+            restore(copy);
+            startedIn("UTC");
+            round();
+            assertFalse(users.existsById(p.id));
+            assertEquals(colleague.id, projects.findById(shared).orElseThrow().getUserId());
+        } finally {
+            startedIn(before.getID());
+        }
+    }
+
+    /** The runbook cuts the server off from everything but its database and its own object storage. */
+    @Test
+    void aWholeReplayAsksNobodyOutside() throws Exception {
+        Person p = person(), colleague = person(), bystander = person();
+        Long own = project(p.id), shared = project(p.id);
+        for (Long id : List.of(own, shared)) jdbc.update("update project set cloud_billing_owner_id = ?, cloud_ownership = 'PERSONAL' where id = ?", p.id, id);
+        member(shared, colleague.id);
+        file(own);
+        file(shared);
+        jdbc.update("update project_file set file_size = 9 where project_id in (?, ?)", own, shared);
+        favourite(p, "favorites/" + p.id + "/a.png");
+        for (Person metered : List.of(p, colleague))
+            jdbc.update("insert into cloud_storage_sample (user_id, observed_at, stored_bytes) values (?, now(), ?)", metered.id, metered == p ? 18 : 0);
+        Path copy = snapshot();
+        deletion.deleteAccount(p.id, List.of(own));
+        later();
+        cleanedUp(own);
+        later();
+        handover.claim(shared, colleague.id, revision(shared));
+        jdbc.update("update project set cloud_billing_owner_id = ? where id = ?", colleague.id, shared);
+        jdbc.update("update project set owner_revision = owner_revision + 1 where id = ?", shared);
+        ledger.sync();
+        restore(copy);
+
+        reset(website, firms);
+        when(website.cloudOperation(any(), any(), any())).thenThrow(new IllegalStateException("cut off"));
+        ASKED.clear();
+        cutOff = true;
+        postpaid(true);
+        try {
+            assertFalse(round());
+            cleanedUp(own);
+            assertTrue(round(), () -> replay.report().toString());
+        } finally {
+            postpaid(false);
+            cutOff = false;
+        }
+        verifyNoInteractions(website, firms);
+        assertEquals(List.of(), ASKED);
+        assertFalse(users.existsById(p.id) || projects.existsById(own));
+        assertEquals(colleague.id, projects.findById(shared).orElseThrow().getUserId());
+        assertEquals(9, jdbc.queryForObject("select stored_bytes from cloud_storage_sample where user_id = ? order by id desc limit 1", Long.class, colleague.id),
+                "noted here, to be charged for once the server may go out again");
+        assertEquals(0, jdbc.queryForObject("select count(*) from cloud_storage_sample where user_id = ?", Long.class, bystander.id));
+    }
+
+    @Test
+    void whatWasLeftForAPersonIsStillKnownAfterwards() throws Exception {
+        Person p = person();
+        Long own = project(p.id);
+        Path ownFile = file(own);
+        favourite(p, "other-folder/a.png");
+        deletion.deleteAccount(p.id, List.of(own));
+        later();
+        cleanedUp(own);
+        later();
+        var job = only(p);
+        String left = "projects/" + own + "/a.docx";
+        job.setCheckpointJson(job.getCheckpointJson().replace("\"outcome\":\"DELETE\"", "\"outcome\":\"DELETE\",\"left\":[\"" + left + "\"]"));
+        jobs.saveAndFlush(job);
+        ledger.sync();
+        assertFalse(Files.readString(file).contains(left));
+        write(ownFile);
+
+        assertTrue(round(), () -> replay.report().toString());
+        JsonNode kept = JSON.readTree(only(p).getCheckpointJson());
+        assertEquals("[\"" + left + "\"]", kept.path("projects").path(0).path("left").toString(), "the path itself where the database has it");
+        assertEquals("[\"other-folder/a.png\"]", kept.path("left").toString());
+
+        jdbc.update("delete from account_deletion_job");
+        assertTrue(round(), () -> "only the file knows it: " + replay.report());
+        assertEquals("NEEDS_REVIEW", only(p).getStatus());
+    }
+
+    @Test
+    void numbersGivenOutLaterThanTheClosedOnesStayTaken() throws Exception {
+        Person p = person();
+        for (int i = 0; i < 3; i++) person();
+        deletion.deleteAccount(p.id, List.of());
+        ledger.sync();
+        round();
+        person();
     }
 
     @Test
@@ -464,6 +725,35 @@ public class AccountRestoreReplayTest {
     }
 
     // ---------- fixtures ----------
+
+    private static final List<URI> ASKED = new CopyOnWriteArrayList<>();
+    private static volatile boolean cutOff;
+
+    /** Every HTTP client of the JDK asks here before it connects. Set before the server is built, as clients remember it. */
+    static {
+        ProxySelector usual = ProxySelector.getDefault();
+        ProxySelector.setDefault(new ProxySelector() {
+            @Override public List<Proxy> select(URI uri) {
+                if (cutOff) {
+                    ASKED.add(uri);
+                    throw new IllegalStateException("cut off from " + uri.getHost());
+                }
+                return usual.select(uri);
+            }
+            @Override public void connectFailed(URI uri, SocketAddress at, IOException e) { usual.connectFailed(uri, at, e); }
+        });
+    }
+
+    @Autowired com.checkba.service.mobile.CloudStorageQuotaService quota;
+
+    private void postpaid(boolean on) {
+        Object target = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(quota);
+        for (String field : List.of("postpaidEnabled", "isolated")) org.springframework.test.util.ReflectionTestUtils.setField(target, field, on);
+    }
+
+    private void favourite(Person p, String image) {
+        jdbc.update("insert into web_favorite (user_id, title, source_url, image_path, created_at) values (?, 't', 'https://example.invalid', ?, now())", p.id, image);
+    }
 
     /** taken, expires, taken, expires… */
     private void list(Instant at, boolean complete, String... times) throws IOException {

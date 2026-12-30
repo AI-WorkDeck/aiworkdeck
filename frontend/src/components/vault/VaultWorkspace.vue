@@ -34,10 +34,10 @@
       </view>
       <view v-if="syncOn && (syncStatus.conflicts.length || syncStatus.problems.length)" class="vault-sync-issues">
         <view v-for="c in syncStatus.conflicts" :key="'c:' + c" class="vault-sync-issue" @tap="openNote(c)">
-          <text>{{ $t('vault.conflictCopy', { name: c }) }}</text>
+          <text>{{ $t('vault.conflictCopy', { name: displayPath(c) }) }}</text>
         </view>
         <view v-for="p in syncStatus.problems" :key="'p:' + p.path" class="vault-sync-issue warn">
-          <text>{{ $t(problemKey(p.reason), { name: p.path }) }}</text>
+          <text>{{ $t(problemKey(p.reason), { name: displayPath(p.path) }) }}</text>
         </view>
       </view>
       <!-- Folders for local AI only (dev-board#3009): what changed without anyone here confirming it. Cloud AI stays out until then. -->
@@ -65,6 +65,7 @@
         :placeholder="$t('vault.searchPlaceholder')"
         @input="onQueryInput"
       />
+      <text class="vault-search-hint">{{ $t('vault.searchTagHint') }}</text>
       <scroll-view scroll-y class="vault-tree">
         <view v-if="loadError" class="vault-empty">
           <text>{{ loadError }}</text>
@@ -78,8 +79,8 @@
             <view class="vault-link-btn" role="button" tabindex="0" @tap="askByMeaning" @keydown.enter="askByMeaning">{{ $t('vault.askVaultByMeaning') }}</view>
           </view>
           <view v-for="hit in searchHits" :key="hit.path" class="vault-hit" @tap="openNote(hit.path)">
-            <text class="vault-hit-name">{{ hit.path }}</text>
-            <text v-if="hit.snippet" class="vault-hit-snip">{{ hit.snippet }}</text>
+            <text class="vault-hit-name">{{ displayPath(hit.path) }}</text>
+            <text v-if="hit.snippet && displaySnippet(hit.snippet)" class="vault-hit-snip">{{ displaySnippet(hit.snippet) }}</text>
           </view>
         </template>
         <template v-else>
@@ -91,8 +92,9 @@
             :style="{ paddingInlineStart: 8 + row.depth * 14 + 'px' }"
             @tap="onRowTap(row)"
           >
-            <text class="vault-row-icon">{{ row.dir ? (collapsed[row.path] ? '▸' : '▾') : (isNote(row.path) ? '·' : '▫') }}</text>
-            <text class="vault-row-name">{{ displayName(row) }}</text>
+            <text class="vault-row-icon">{{ row.dir ? (collapsed[row.path] ? (isRtl ? '◂' : '▸') : '▾') : (isNote(row.path) ? '·' : '▫') }}</text>
+            <text class="vault-row-name" :title="isSystemTeamRules(row) ? $t('vault.teamRulesHint') : undefined">{{ displayName(row) }}</text>
+            <view v-if="isSystemTeamRules(row)" class="vault-row-sys" :title="$t('vault.teamRulesHint')" :aria-label="$t('vault.teamRulesHint')" data-vault-system-rules><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></view>
             <view v-if="rowLocked(row)" class="vault-row-lock" :title="$t('vault.lockedHint')"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></view>
             <view v-if="rowLocalAi(row)" class="vault-row-lock" :title="$t('vault.localAiHint')" :aria-label="$t('vault.localAiOnly')" data-vault-local-ai-row><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg></view>
             <view class="vault-row-actions">
@@ -103,7 +105,7 @@
                 :title="folderLocked(row.path) ? $t('vault.unlockFolder') : $t('vault.lockFolder')"
                 @tap.stop="toggleLock(row.path)"><template v-if="folderLocked(row.path)"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg></template><template v-else><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></template></view>
               <view v-if="row.dir" class="vault-row-act" role="button" :title="$t('vault.newNote')" @tap.stop="newNote(row.path)">＋</view>
-              <view class="vault-row-act" role="button" :title="$t('vault.rename')" @tap.stop="renameEntry(row)">✎</view>
+              <view v-if="!isSystemTeamRules(row)" class="vault-row-act" role="button" :title="$t('vault.rename')" @tap.stop="renameEntry(row)">✎</view>
               <view class="vault-row-act" role="button" :title="$t('vault.delete')" @tap.stop="deleteEntry(row)">✕</view>
             </view>
           </view>
@@ -112,8 +114,8 @@
       <view v-if="info && info.truncated" class="vault-foot vault-warn">
         <text>{{ $t('vault.tooLarge') }}</text>
       </view>
-      <view v-if="info" class="vault-foot" :title="info.path">
-        <text class="vault-foot-path">{{ info.path }}</text>
+      <view v-if="info" class="vault-foot">
+        <VaultLearnMore :path="info.path" />
       </view>
     </view>
 
@@ -192,13 +194,13 @@
       <view v-if="!openPath" class="vault-empty">{{ $t('vault.noNoteOpen') }}</view>
       <view v-else-if="!backlinks.length" class="vault-empty">{{ $t('vault.noBacklinks') }}</view>
       <view v-for="(b, i) in backlinks" :key="b.source + ':' + i" class="vault-hit" @tap="openNote(b.source)">
-        <text class="vault-hit-name">{{ b.source }}</text>
-        <text class="vault-hit-snip">{{ b.context }}</text>
+        <text class="vault-hit-name">{{ displayPath(b.source) }}</text>
+        <text v-if="b.context && displaySnippet(b.context)" class="vault-hit-snip">{{ displaySnippet(b.context) }}</text>
       </view>
       <template v-if="unresolvedHere.length">
         <text class="vault-aside-title">{{ $t('vault.unresolvedLinks') }}</text>
         <view v-for="t in unresolvedHere" :key="t" class="vault-hit" :title="$t('vault.createFromLink')" @tap="openLink(t)">
-          <text class="vault-hit-name unresolved">{{ t }}</text>
+          <text class="vault-hit-name unresolved">{{ displayPath(t) }}</text>
         </view>
       </template>
       </template>
@@ -212,6 +214,8 @@ import PlainTextEditor from '@/components/PlainTextEditor.vue'
 import VaultOnboarding from './VaultOnboarding.vue'
 import VaultHome from './VaultHome.vue'
 import VaultStarterTemplatesModal from './VaultStarterTemplatesModal.vue'
+import VaultLearnMore from './VaultLearnMore.vue'
+import { vaultMetadataExtensions } from '@/utils/vaultMetadata.js'
 import { withExternalLinkAttrs } from '@/utils/markdownRenderer.js'
 import { taskListPlugin } from '@/utils/markdownTaskList.js'
 import { showDialog } from '@/utils/dialog.js'
@@ -224,7 +228,7 @@ import {
   setVaultFolderLock, getVaultOnboarding, getVaultNoteReview, markVaultNoteChecked, getVaultDiskPath,
   getVaultLocalAiFolders, setVaultLocalAiFolder, rewriteVaultLocalAiFolders, getVaultLocalAiSetup,
 } from '@/services/api.js'
-import { vaultErrorText, buildVaultRows, noteFileName } from './vaultTree.js'
+import { vaultErrorText, buildVaultRows, noteFileName, vaultEntryLabel, vaultDisplayPath, isSystemTeamRulesRow, vaultDisplaySnippet } from './vaultTree.js'
 import { createVaultNoteAdapter } from './vaultNoteAdapter.js'
 import { syncStateKey, syncActive, lockedFolderOf, isFolderLocked, localAiLocks, historyRows } from './vaultSync.js'
 import { shortDate, stripFrontMatter } from './vaultHome.js'
@@ -232,7 +236,7 @@ import { isOpenableVaultDocument } from './vaultStarterTemplates.js'
 
 export default {
   name: 'VaultWorkspace',
-  components: { PlainTextEditor, VaultOnboarding, VaultHome, VaultStarterTemplatesModal },
+  components: { PlainTextEditor, VaultOnboarding, VaultHome, VaultStarterTemplatesModal, VaultLearnMore },
   // 宿主（工作台）把本编辑器登记进 flushDirtyEditors：切项目、退出登录、退出应用时一并落盘
   inject: { registerVaultEditor: { default: null }, askVaultAi: { default: null }, openVaultSourceFile: { default: null }, openSettingsTab: { default: null } },
   props: {
@@ -293,7 +297,7 @@ export default {
       return buildVaultRows(this.entries, this.collapsed)
     },
     editorFile() {
-      return { id: null, name: this.openPath, fileType: 'md' }
+      return { id: null, name: this.displayPath(this.openPath), fileType: 'md' }
     },
     syncOn() {
       return syncActive(this.syncStatus)
@@ -314,6 +318,11 @@ export default {
     unresolvedHere() {
       return [...new Set(this.noteLinks.filter((l) => !l.resolved).map((l) => l.target))]
     },
+    isRtl() {
+      const locale = this.$i18n && this.$i18n.locale
+      if (locale === 'ar-SA') return true
+      return typeof document !== 'undefined' && document.documentElement?.dir === 'rtl'
+    },
   },
   watch: {
     navigationTarget(v) {
@@ -328,10 +337,11 @@ export default {
     this._embedCache = {}
     this._editor = null
     this._extras = {
-      extensions: vaultEditorExtensions({
+      extensions: [...vaultEditorExtensions({
         suggest: (q) => suggestVaultLinks(q),
         open: (target) => this.openLink(target),
-      }),
+        formatPath: (p) => this.displayPath(p),
+      }), ...vaultMetadataExtensions(() => this.$t('vault.metadata'))],
       // 阅读视图不显示 front-matter（已核 / 待核等属性在笔记头里显示；dev-board#2472）
       renderPreview: (text) => md.render(stripFrontMatter(text)),
       onPreviewClick: (event) => {
@@ -369,8 +379,17 @@ export default {
     isNote(path) {
       return /\.md$/i.test(path)
     },
+    isSystemTeamRules(row) {
+      return isSystemTeamRulesRow(row)
+    },
     displayName(row) {
-      return row.dir ? row.name : row.name.replace(/\.md$/i, '')
+      return vaultEntryLabel(row, this.$t)
+    },
+    displayPath(path) {
+      return vaultDisplayPath(path, this.$t)
+    },
+    displaySnippet(text) {
+      return vaultDisplaySnippet(text, this.$t)
     },
     errText(e) {
       return vaultErrorText(e, this.$t)
@@ -852,7 +871,8 @@ export default {
     },
 
     async renameEntry(row) {
-      const current = this.displayName(row)
+      if (this.isSystemTeamRules && this.isSystemTeamRules(row)) return
+      const current = row.dir ? row.name : this.displayName(row)
       const name = await this.askName(this.$t('vault.rename'), current)
       if (!name || name === current) return
       const parent = row.path.includes('/') ? row.path.slice(0, row.path.lastIndexOf('/') + 1) : ''
@@ -901,7 +921,7 @@ export default {
 
 <style scoped>
 .vault-ws { display: flex; height: 100%; width: 100%; background: var(--awd-surface); color: var(--awd-text); }
-.vault-side { width: 240px; flex-shrink: 0; display: flex; flex-direction: column; border-inline-end: 1px solid var(--awd-border-subtle); background: var(--awd-surface-2); }
+.vault-side { width: 272px; flex-shrink: 0; display: flex; flex-direction: column; border-inline-end: 1px solid var(--awd-border-subtle); background: var(--awd-surface-2); }
 .vault-side-head { display: flex; align-items: center; gap: 4px; padding: 10px 8px 6px; }
 .vault-title { flex: 1; font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vault-icon-btn { width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; border-radius: 4px; cursor: pointer; color: var(--awd-text-2); font-size: 13px; }
@@ -911,7 +931,8 @@ export default {
 .vault-more-item { font-family: inherit; width: 100%; text-align: start; padding: 6px 10px; margin: 0; border: none; border-radius: 4px; background: transparent; color: var(--awd-text); font-size: 12.5px; line-height: 1.4; cursor: pointer; white-space: nowrap; }
 .vault-more-item::after { border: none; }
 .vault-more-item:hover { background: var(--awd-accent-wash); color: var(--awd-accent-text); }
-.vault-search { margin: 0 8px 6px; padding: 4px 8px; height: 26px; font-size: 12px; border: 1px solid var(--awd-border-subtle); border-radius: 4px; background: var(--awd-surface); color: var(--awd-text); }
+.vault-search { margin: 0 8px 3px; padding: 4px 8px; height: 26px; font-size: 12px; border: 1px solid var(--awd-border-subtle); border-radius: 4px; background: var(--awd-surface); color: var(--awd-text); }
+.vault-search-hint { display: block; margin: 0 10px 6px; font-size: 11px; color: var(--awd-text-3); line-height: 1.35; }
 .vault-tree { flex: 1; min-height: 0; }
 .vault-row { display: flex; align-items: center; gap: 4px; height: 26px; padding-inline-end: 6px; cursor: pointer; font-size: 13px; }
 .vault-row:hover { background: var(--awd-accent-wash); }
@@ -934,12 +955,12 @@ export default {
 .vault-sync-issue.warn { color: var(--awd-warning-text); cursor: default; }
 .vault-sync-issue > :first-child { margin-inline-end: 6px; }
 .vault-sync-issue .vault-link-btn { display: inline-block; margin-inline-end: 10px; }
+.vault-row-sys { display: flex; color: var(--awd-accent-text); flex-shrink: 0; }
 .vault-row-lock { display: flex; color: var(--awd-text-3); }
 .vault-aside-tabs { display: flex; gap: 10px; margin-bottom: 4px; }
 .vault-aside-tab { font-size: 12px; color: var(--awd-text-3); cursor: pointer; padding-bottom: 2px; }
 .vault-aside-tab.active { color: var(--awd-text); border-bottom: 2px solid var(--awd-accent); }
 .vault-warn { color: var(--awd-warning-text); font-size: 11px; }
-.vault-foot-path { display: block; font-size: 11px; color: var(--awd-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; unicode-bidi: isolate; }
 .vault-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .vault-banner { display: flex; align-items: center; gap: 12px; padding: 6px 12px; font-size: 12px; background: var(--awd-warning-soft); color: var(--awd-warning-text); }
 .vault-placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--awd-text-2); padding: 24px; text-align: center; }

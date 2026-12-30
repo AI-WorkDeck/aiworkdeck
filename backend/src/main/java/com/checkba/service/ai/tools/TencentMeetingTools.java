@@ -100,8 +100,7 @@ public class TencentMeetingTools implements AgentToolComponent {
         TencentMeetingRecord record = opt.get();
         // 远程一轮只读（dev-board#1918）：照样读，不顺手把会议归到当前项目
         if (projectId != null && record.getProjectId() == null && !RemoteTurnPolicy.inRemoteCall()) {
-            record.setProjectId(projectId);
-            recordRepository.save(record);
+            tencentMeetingService.fileIfUnfiled(recordId, projectId);
         }
 
         StringBuilder sb = new StringBuilder();
