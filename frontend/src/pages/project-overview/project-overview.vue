@@ -2898,6 +2898,7 @@ import { remoteAheadText, collabAgeText, COLLAB_FRESH_MS } from '@/utils/collabW
 import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
 import { showSheet, showDialog } from '@/utils/dialog.js'
+import { deleteProjectAndTell } from '@/utils/caseLibraryDelete.js'
 import { changeAiAccess } from '@/utils/aiAccess.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { recordProjectVisit, getRecentProjectIds, syncRecentToMenuFetching } from '@/utils/recentProjects.js'
@@ -8101,13 +8102,13 @@ export default {
     // 当前目录删除前完成保存与版本确认，删除后不再重复可取消的离开检查。
     async deleteWorkspaceProject(id) {
       if (this.isClientView) return false
+      const remove = () => deleteProjectAndTell(id, { deleteProject, dialog: showDialog, t: (k, p) => this.$t(k, p) })
       if (Number(id) === Number(this.projectId)) {
         return this.leaveWorkbench('/pages/project-overview/project-overview', {
-          beforeNavigate: () => deleteProject(id),
+          beforeNavigate: remove,
         })
       }
-      await deleteProject(id)
-      return true
+      return remove()
     },
     // ---------- 欢迎标签与旧项目入口兼容 ----------
     /** 旧项目入口统一打开欢迎标签中的完整目录。 */
