@@ -204,6 +204,10 @@ public final class LawSourceDownPolicy {
             "[？?吗]|什么|为什么|如何|怎么|区别|是否|(?i)\\b(?:what|how|why|whether|explain)\\b");
     private static final Pattern PROVISION_WORDING = Pattern.compile(
             "应当|不得|可以|有权|的，|者，|(?i)\\b(?:shall|may|must|where)\\b");
+    /** 条号后面说的是本案、是在吩咐 AI：条文正文里不会有这些（「本案可以请求赔偿损失，请结合上述事实分析」，#3050 第七轮 B2）。 */
+    private static final Pattern PASTE_CASE_TALK = Pattern.compile(
+            "本案|此案|该案|上述(?:事实|情况|材料|案情)|我方|我司|我们|[你您]|帮我|请(?:结合|分析|根据|判断|说明|帮|写|核对|看|就)|分析"
+                    + "|(?i)\\b(?:this\\s+case|our\\s+client|please|analy[sz]e|you)\\b");
     /** 回答已写明是按用户提供的文本引用。 */
     private static final Pattern ATTRIBUTED_TO_USER = Pattern.compile(
             "按您提供|根据您提供|您提供的|您贴的|您给出的|(?i)per\\s+the\\s+text\\s+you\\s+provided|you\\s+provided|provided\\s+by\\s+you");
@@ -518,7 +522,7 @@ public final class LawSourceDownPolicy {
             rest = nl2 < 0 ? next : next.substring(0, nl2);
         }
         return rest.length() >= 20 && !PASTE_REQUEST.matcher(rest).find() && !PASTE_QUESTION.matcher(rest).find()
-                && PROVISION_WORDING.matcher(rest).find();
+                && !PASTE_CASE_TALK.matcher(rest).find() && PROVISION_WORDING.matcher(rest).find();
     }
 
     private boolean isUserProvided(ArticleKey key) {
@@ -1009,9 +1013,11 @@ public final class LawSourceDownPolicy {
         if (!claimsVerified(answer) && hasGlobalUnverifiedDisclaimer(answer, sentenceSpans(answer))) return List.of();
         List<ArticleKey> mentioned = extractStatuteCitations(answer).stream().map(CitedArticle::key).toList();
         List<ArticleKey> open = unverifiedCited(answer, false, false).stream().map(CitedArticle::key).toList();
-        // 没写条号的原文引用：更正里有一句既说未核实、又指明是所引条文 / 原文的，才算标了（#3050 第六轮 B6）
+        // 没写条号的原文引用：更正里有一句既说未核实、又指明是所引条文 / 原文的，才算标了（#3050 第六轮 B6）；
+        // 这一句点了条号的（「第585条原文未核实」）说的是那一条的原文，不算标了没写条号的引文（#3050 第七轮 B4）
         boolean quoteMarked = sentenceSpans(answer).stream().map(sp -> answer.substring(sp[0], sp[1]))
-                .anyMatch(t -> UNVERIFIED_MARK.matcher(t).find() && QUOTE_REFERENCE.matcher(t).find());
+                .anyMatch(t -> UNVERIFIED_MARK.matcher(t).find() && QUOTE_REFERENCE.matcher(t).find()
+                        && extractStatuteCitations(t).isEmpty());
         return displays(pending.stream().filter(p -> p.key().number().startsWith("quote@") ? !quoteMarked
                 : mentioned.stream().noneMatch(o -> equivalent(o, p.key())) || open.stream().anyMatch(o -> equivalent(o, p.key()))).toList());
     }
@@ -1113,10 +1119,21 @@ public final class LawSourceDownPolicy {
     /** 句后括号（「。（前者未核实）」）管不管第 which 条：句里只引了一条或没写前者 / 后者的管全部（#3050 第六轮 B4）。 */
     static boolean trailCovers(String trail, int groupCount, int which) {
         if (groupCount <= 1) return true;
-        Matcher fl = FORMER_OR_LATTER.matcher(trail);
-        if (!fl.find()) return true;
-        boolean former = "前者".equals(fl.group(1)) || "former".equalsIgnoreCase(fl.group(2));
-        return which == (former ? 0 : groupCount - 1);
+        Boolean refers = formerOrLatterCovers(trail, groupCount, which);
+        return refers == null || refers;
+    }
+
+    /**
+     * 「前者 / 后者」指不指第 which 条；一个都没写返回 null。「前者和后者均未核实」两个都写了，两条都管（#3050 第七轮 SF1）。
+     */
+    private static Boolean formerOrLatterCovers(String text, int groupCount, int which) {
+        Matcher fl = FORMER_OR_LATTER.matcher(text);
+        Boolean covers = null;
+        while (fl.find()) {
+            boolean former = "前者".equals(fl.group(1)) || "former".equalsIgnoreCase(fl.group(2));
+            covers = Boolean.TRUE.equals(covers) || which == (former ? 0 : groupCount - 1);
+        }
+        return covers;
     }
 
     static boolean markCovers(String text, int[] span, List<List<Integer>> groups, int which, Pattern mark) {
@@ -1138,13 +1155,8 @@ public final class LawSourceDownPolicy {
                 if (groups.get(which).stream().anyMatch(p -> p >= cl[0] && p < cl[1])) return true;
                 continue;
             }
-            Matcher fl = FORMER_OR_LATTER.matcher(clause);
-            if (fl.find()) {
-                boolean former = "前者".equals(fl.group(1)) || "former".equalsIgnoreCase(fl.group(2));
-                if (which == (former ? 0 : groups.size() - 1)) return true;
-                continue;
-            }
-            return true;
+            Boolean refers = formerOrLatterCovers(clause, groups.size(), which);
+            if (refers == null || refers) return true;
         }
         return false;
     }

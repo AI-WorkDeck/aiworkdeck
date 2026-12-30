@@ -353,13 +353,25 @@ public final class LegalSourceCheck {
     private static final Pattern PIECE_END = Pattern.compile("[。；;\\n]");
     private static final Pattern PIECE_LEAD = Pattern.compile("^[\\s　:：，,、“\"「『\\[{]*(?:[（(][^）)\\n]{0,8}[）)])?[\\s　:：，,、“\"「『]*");
 
+    /** 省略号收住的一句是在引出下文，不是条文节选：「关于经济补偿，具体内容如下……」（#3050 第七轮 B1.3）。 */
+    private static final Pattern LEAD_IN = Pattern.compile("^(?:关于|有关|对于|涉及)|如下|具体内容|详见|见下");
+
     /** 一句（到句号、分号或换行）是不是条文措辞；fullStop：这一句以句号或分号收住。 */
     private static boolean provisionPiece(String piece, boolean fullStop) {
+        return provisionPiece(piece, fullStop, false);
+    }
+
+    /**
+     * needWording：这一句只靠句号收住还不够，要有条文措辞。数据库给条文用中文条号；用阿拉伯数字写条号、后面一句话，
+     * 多半是摘要或转述（「第585条 损失赔偿范围包括直接损失和可得利益。」，#3050 第七轮 B1.2）。
+     */
+    private static boolean provisionPiece(String piece, boolean fullStop, boolean needWording) {
         String t = piece.replaceAll("【[^】\\n]{0,30}】|《[^《》\\n]{0,60}》", "");
         t = ZH_ARTICLE_NO.matcher(t).replaceAll("");
         t = PIECE_LEAD.matcher(t).replaceFirst("").strip();
         // 节选到半句、以省略号收住的条文（「每满一年支付一个月工资……」）也算一句：要有逗号分句，标题式的「关于……的规定……」不算
-        if (!fullStop && (t.endsWith("…") || t.endsWith("...")) && t.indexOf('，') > 0) fullStop = true;
+        if (!fullStop && (t.endsWith("…") || t.endsWith("...")) && t.indexOf('，') > 0 && !LEAD_IN.matcher(t).find()) fullStop = true;
+        if (needWording) fullStop = false;
         return t.length() >= 8 && (fullStop || PROVISION_WORDING.matcher(t).find()) && !NOT_PROVISION.matcher(t).find()
                 && !NOTHING_FOUND.matcher(t).lookingAt() && t.indexOf('？') < 0 && t.indexOf('?') < 0;
     }
@@ -378,14 +390,14 @@ public final class LegalSourceCheck {
     }
 
     /** 条号后面（到下一个条号前）第一句有内容的话是不是条文措辞：「第五百八十五条（现行有效）\n施行日期：…」不是。 */
-    private static boolean provisionTextAfterNumber(String after) {
+    private static boolean provisionTextAfterNumber(String after, boolean needWording) {
         int from = 0;
         for (Matcher e = PIECE_END.matcher(after); ; ) {
             boolean more = e.find();
             int to = more ? e.start() : after.length();
             String piece = after.substring(from, to);
             String clean = PIECE_LEAD.matcher(piece.replaceAll("【[^】\\n]{0,30}】|《[^《》\\n]{0,60}》", "")).replaceFirst("").strip();
-            if (!clean.isEmpty()) return provisionPiece(piece, more && after.charAt(e.start()) != '\n');
+            if (!clean.isEmpty()) return provisionPiece(piece, more && after.charAt(e.start()) != '\n', needWording);
             if (!more) return false;
             from = e.end();
         }
@@ -408,7 +420,8 @@ public final class LegalSourceCheck {
         for (int i = 0; i < spans.size(); i++) {
             if (numbers.get(i) == null || out.contains(numbers.get(i))) continue;
             int to = i + 1 < spans.size() ? spans.get(i + 1)[0] : output.length();
-            if (provisionTextAfterNumber(output.substring(spans.get(i)[1], Math.min(to, spans.get(i)[1] + 300)))) out.add(numbers.get(i));
+            boolean arabic = output.substring(spans.get(i)[0], spans.get(i)[1]).matches("第\\s*[0-9０-９]+\\s*条.*");
+            if (provisionTextAfterNumber(output.substring(spans.get(i)[1], Math.min(to, spans.get(i)[1] + 300)), arabic)) out.add(numbers.get(i));
         }
         return out;
     }
@@ -432,6 +445,40 @@ public final class LegalSourceCheck {
         return onlyWithText(collect(output, true), output);
     }
 
+    /**
+     * 单条查询：所查的那一条自己（条号后面到下一个条号前）有没有条文措辞——查第584条回来「第五百八十四条」
+     * 加第五百八十五条的正文不算查到（#3050 第七轮 B1.1）。结果里没有中文条号、或参数里的条号读不出来时看整段。
+     */
+    static boolean requestedArticleHasText(String argsJson, String output) {
+        Long n = null;
+        try {
+            String number = cn.hutool.json.JSONUtil.parseObj(argsJson).getStr("number", "").strip()
+                    .replaceAll("^第\\s*|\\s*条.*$", "").replaceAll("之.*$", "");
+            n = ChineseNumerals.parse(number);
+        } catch (RuntimeException e) {
+            // 参数读不出来：看整段
+        }
+        if (n == null || output == null) return holdsProvisionText(output);
+        // 结果按条排（行首就是条号）时只看所查那一条自己的一块；条号只是句中顺带提到的（判决摘录等），照旧看整段
+        Set<String> headed = new HashSet<>();
+        for (Matcher h = ARTICLE_LINE.matcher(output); h.find(); ) {
+            Long k = ChineseNumerals.parse(fullWidthDigits(h.group(1)));
+            if (k != null) headed.add(String.valueOf(k));
+        }
+        if (headed.isEmpty()) return holdsProvisionText(output);
+        return headed.contains(String.valueOf(n)) && articlesWithText(output).contains(String.valueOf(n));
+    }
+
+    /** 行首（可带【…】抬头、《法名》）的条号。 */
+    private static final Pattern ARTICLE_LINE = Pattern.compile(
+            "(?m)^[\\s　]*(?:【[^】\\n]{0,30}】)?[\\s　]*(?:《[^《》\\n]{0,60}》)?[\\s　]*第\\s*([零〇一二三四五六七八九十百千万两0-9０-９]{1,8})\\s*条");
+
+    private static String fullWidthDigits(String s) {
+        StringBuilder b = new StringBuilder(s.length());
+        for (char c : s.toCharArray()) b.append(c >= '０' && c <= '９' ? (char) ('0' + (c - '０')) : c);
+        return b.toString();
+    }
+
     /** 法律数据库工具的结果；没查到、不可用时返回 null——那时回执里的条号只是把查询词又念了一遍。 */
     public static Doc fromDatabase(String tool, String argsJson, String output) {
         if (output == null || LegalTools.isVendorUnavailable(output) || LegalTools.isPkulawCreditsExhausted(output)) return null;
@@ -444,7 +491,7 @@ public final class LegalSourceCheck {
         }
         if (!holdsText(json == null ? head : json)) return null;
         // 单条查询：结果里要有一句条文措辞；只回来一个「第五百八十四条」、施行日期这类的不算查到（#3050 第六轮 B1）
-        if ("get_law_article".equals(tool) && !holdsProvisionText(output)) return null;
+        if ("get_law_article".equals(tool) && !requestedArticleHasText(argsJson, output)) return null;
         if ("get_law_article".equals(tool)) try {
             var args = cn.hutool.json.JSONUtil.parseObj(argsJson);
             String title = args.getStr("title", "").replaceAll("[《》]", "").strip();
@@ -520,7 +567,8 @@ public final class LegalSourceCheck {
         Matcher h = ARTICLE_HEADING.matcher(t);
         if (!h.find() || h.start() > 160) return false;
         int line = t.lastIndexOf('\n', h.start()) + 1;
-        return (line == 0 || line == nl + 1) && shortSaysNothing(t.substring(line));
+        // 标题前面只有抬头、空行这类没有条文的几行（160 字内）也算：「【…查询结果】\n\n《民法典》第9999条\n未找到该条文。」（#3050 第七轮 B3）
+        return (line == 0 || !holdsProvisionText(t.substring(0, line))) && shortSaysNothing(t.substring(line));
     }
 
     /** 标题与后文之间的空白、标点。 */

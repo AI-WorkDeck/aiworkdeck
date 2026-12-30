@@ -932,6 +932,35 @@ class AgentOrchestratorInboxTest {
                 AiMessage.from("已新建文件《催款函》。违约金合计30,660元。"), empty));
     }
 
+    /**
+     * #3050 第七轮 B5：口头说建好了（被纠正一轮），纠正轮正文为空只调了工具（中间存了一次），最后一轮又空。
+     * 第一轮那段已经流给律师看过，每一次存下的正文都要留着它。
+     */
+    @Test
+    void textShownBeforeAClaimNudgeIsKeptThroughEmptyLaterRounds() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        String shownFirst = "已新建文件《催款函》。违约金合计30,660元。";
+        AiMessage empty = AiMessage.from(List.of(tool("final", "f")));
+        lateChargeTurn("keep-nudge", "新建一份催款函文件，再算一下违约金", matterWith(true),
+                AiMessage.from(shownFirst), AiMessage.from(List.of(tool("calculate", "c"))), empty);
+        assertShownTextKept(shownFirst);
+        // 变体：纠正之后连着两轮都只调工具
+        lateChargeTurn("keep-nudge-2", "新建一份催款函文件，再算一下违约金", matterWith(true),
+                AiMessage.from(shownFirst), AiMessage.from(List.of(tool("calculate", "c1"))), AiMessage.from(List.of(tool("calculate", "c2"))), empty);
+        assertShownTextKept(shownFirst);
+    }
+
+    private void assertShownTextKept(String shownFirst) {
+        StringBuilder streamed = new StringBuilder();
+        for (String e : sseEvents) if (e.startsWith("text_delta:")) streamed.append(cn.hutool.json.JSONUtil.parseObj(e.substring("text_delta:".length())).getStr("content", ""));
+        assertTrue(streamed.toString().contains(shownFirst), "the first round was shown: " + streamed);
+        var saved = mockingDetails(messageService).getInvocations().stream().filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class)).toList();
+        assertFalse(saved.isEmpty());
+        for (String s : saved) assertTrue(s.contains(shownFirst), "every save keeps what was shown: " + saved);
+    }
+
     /** 不在项目里的对话：照样提醒，不提项目里的文件。 */
     @Test
     void aChatOutsideAMatterGetsTheNoticeWithoutMentioningProjectFiles() {
@@ -1089,6 +1118,36 @@ class AgentOrchestratorInboxTest {
                 AiMessage.from("按《民法典》第585条可以请求酌减。<question>要我继续按这一条分析本案吗？</question>"));
         assertTrue(lastSavedAnswer().contains("585") && lastSavedAnswer().contains("未核实"), "stopping to ask: " + lastSavedAnswer());
         assertTrue(lastSavedAnswer().contains("<question>"), "the question is kept: " + lastSavedAnswer());
+    }
+
+    /** #3050 第七轮 SF2：停下来问（反问、ask_user）时补的「未核实」只出现一次，流给律师的与存下的是同一段。 */
+    @Test
+    void theStopNoteAppearsOnceAndIsStreamedAsSaved() {
+        lawTurn("r7-ask", "违约金会不会被调低", matterWith(true),
+                AiMessage.from("按《民法典》第585条可以请求酌减。<question>要我继续按这一条分析本案吗？</question>"));
+        assertStopNoteOnce();
+        when(tools.isReadOnlyTool("ask_user")).thenReturn(true);
+        when(tools.execute(eq("ask_user"), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        String args = cn.hutool.json.JSONUtil.createObj().set("question", "要我继续按这一条分析本案吗？")
+                .set("options", List.of(Map.of("label", "继续", "description", ""), Map.of("label", "先不", "description", ""))).toString();
+        lawTurn("r7-ask-user", "违约金会不会被调低", matterWith(true), AiMessage.from("按《民法典》第585条可以请求酌减。",
+                List.of(ToolExecutionRequest.builder().id("q").name("ask_user").arguments(args).build())));
+        assertStopNoteOnce();
+    }
+
+    private void assertStopNoteOnce() {
+        String saved = lastSavedAnswer();
+        assertTrue(saved.contains("585"), saved);
+        assertEquals(1, saved.split("未核实", -1).length - 1, "the note appears exactly once: " + saved);
+        StringBuilder streamed = new StringBuilder();
+        for (String e : sseEvents) if (e.startsWith("text_delta:")) streamed.append(cn.hutool.json.JSONUtil.parseObj(e.substring("text_delta:".length())).getStr("content", ""));
+        assertEquals(1, streamed.toString().split("未核实", -1).length - 1, "the note is streamed once: " + streamed);
+        // 工具过程块流出时与落库时的标签排法不同（流式先收 </process> 再发结果），这里只比过程块之外律师读到的文字
+        assertEquals(outsideProcess(saved), outsideProcess(streamed.toString()), "what the lawyer saw is what was stored");
+    }
+
+    private static String outsideProcess(String text) {
+        return text.replaceAll("(?s)<process\\b.*?</process>", "").replaceAll("(?s)<tool_output\\b.*?</tool_output>", "").replaceAll("\\s+", " ").strip();
     }
 
     /** #3050 第六轮复核：法条写在前面一段（之后调了工具），最后一轮没有正文：照样告诉律师这一条没核实。 */

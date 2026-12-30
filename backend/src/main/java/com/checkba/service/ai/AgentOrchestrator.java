@@ -6471,6 +6471,9 @@ public class AgentOrchestrator {
                         toolRegistry::hasTool, toolRegistry::isReadOnlyTool);
                 if (claimNudge != null) {
                     log.warn("Answer names tools that never ran in {}, injecting one corrective round", conversationId);
+                    // 这一段已经流给律师看过：并进执行日志，后面的保存不能丢了它（#3050 第七轮 B5）
+                    appendBoundedExecutionLog(executionLog, content + "\n");
+                    guard.takeStreamSnapshot();
                     messages.add(dev.langchain4j.data.message.UserMessage.from(claimNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -6483,6 +6486,9 @@ public class AgentOrchestrator {
                 String relistNudge = relistNudgeIfNeeded(guard, agentMode);
                 if (relistNudge != null) {
                     log.warn("Task list answered without task_list in {}, injecting one corrective round", conversationId);
+                    // 这一段已经流给律师看过：并进执行日志，后面的保存不能丢了它（#3050 第七轮 B5）
+                    appendBoundedExecutionLog(executionLog, content + "\n");
+                    guard.takeStreamSnapshot();
                     messages.add(dev.langchain4j.data.message.UserMessage.from(relistNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -6529,6 +6535,9 @@ public class AgentOrchestrator {
                 String rememberNudge = rememberNudgeIfNeeded(guard, agentMode);
                 if (rememberNudge != null) {
                     log.warn("Remember request without save_memory in {}, injecting one corrective round", conversationId);
+                    // 这一段已经流给律师看过：并进执行日志，后面的保存不能丢了它（#3050 第七轮 B5）
+                    appendBoundedExecutionLog(executionLog, content + "\n");
+                    guard.takeStreamSnapshot();
                     messages.add(dev.langchain4j.data.message.UserMessage.from(rememberNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
