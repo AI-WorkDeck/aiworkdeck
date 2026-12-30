@@ -150,25 +150,35 @@ public class EditorBridgeService {
      * <p>归属只能定一次（compareAndSet）：页面动手前先来认领，后端放弃等待时先作废。两边抢同一个状态，
      * 所以「后端已经放弃的指令」不可能再被执行，「页面已经开始的指令」也不会被说成没执行。
      * 不看任何一边的时钟。
+     *
+     * <p>holder：null = 还没人认领；DROPPED = 已作废；其余 = 认领方自带的凭证。凭证让两件事分得清：
+     * 网络闪断后同一方重试认领（同一张凭证，照样放行），与另一方来认领（不放行，它说的「没执行」也不算数）。
      */
     private record PendingAction(String conversationId, CompletableFuture<EditorActionResult> future,
-                                 java.util.concurrent.atomic.AtomicReference<Claim> claim) {
+                                 java.util.concurrent.atomic.AtomicReference<String> holder) {
         PendingAction(String conversationId, CompletableFuture<EditorActionResult> future) {
-            this(conversationId, future, new java.util.concurrent.atomic.AtomicReference<>(Claim.OPEN));
+            this(conversationId, future, new java.util.concurrent.atomic.AtomicReference<>());
         }
-        boolean drop() { return claim.compareAndSet(Claim.OPEN, Claim.DROPPED); }
+        boolean drop() { return holder.compareAndSet(null, DROPPED); }
+        boolean heldBy(String token) { return token != null && !DROPPED.equals(token) && token.equals(holder.get()); }
+        boolean take(String token) { return token != null && !DROPPED.equals(token) && (holder.compareAndSet(null, token) || heldBy(token)); }
     }
 
-    private enum Claim { OPEN, CLAIMED, DROPPED }
+    private static final String DROPPED = "";
 
     /**
      * 页面执行一条编辑器命令之前来认领。false = 不许执行：后端已经不等它了、它已经被认领过
-     * （同一条指令补发两次）、不属于这段对话，或后端重启过。
+     * （同一条指令补发两次）、不属于这段对话，或后端重启过。没带凭证的认领只能成功一次。
      */
     public boolean claimEditorAction(String requestId, String conversationId) {
+        return claimEditorAction(requestId, conversationId, java.util.UUID.randomUUID().toString());
+    }
+
+    /** 带凭证的认领：同一张凭证重试是同一次认领（前一次的回答在路上丢了），仍然放行。 */
+    public boolean claimEditorAction(String requestId, String conversationId, String claimToken) {
         PendingAction pending = requestId == null ? null : pendingRequests.get(requestId);
         boolean mayRun = pending != null && pending.conversationId().equals(conversationId)
-                && !pending.future().isDone() && pending.claim().compareAndSet(Claim.OPEN, Claim.CLAIMED);
+                && !pending.future().isDone() && pending.take(claimToken);
         if (!mayRun) log.info("Editor command not handed out: requestId={}, known={}", LogSafe.chars(requestId), pending != null);
         return mayRun;
     }
@@ -261,6 +271,7 @@ public class EditorBridgeService {
             Map.entry("insert_under_heading", 120),
             Map.entry("replace_selection", 120),
             Map.entry("modify_paragraph", 120),
+            Map.entry("replace_at_position", 120),
             // ===== 读取类（dev-board#729 ③）=====
             // 本机 telemetry 实测：219 次桥调用里 12 次超时、共空等 362 秒；后端日志 86 次超时
             // 里 79 次是读取类（find_text_locations 41、get_document_text 15 居前）。
@@ -1336,6 +1347,15 @@ public class EditorBridgeService {
      */
     public boolean completeEditorAction(String requestId, String conversationId,
                                         boolean success, Object data, String error) {
+        return completeEditorAction(requestId, conversationId, success, data, error, null);
+    }
+
+    /**
+     * 「没成功」只认两种来源：认领到它的那一方（凭证对得上），或还没有任何人认领——后者先作废再接受，
+     * 之后谁也领不走。别人正在执行时，没认领到的一方说「没有写入」不算数，否则模型会重做，写进两遍。
+     */
+    public boolean completeEditorAction(String requestId, String conversationId,
+                                        boolean success, Object data, String error, String claimToken) {
         PendingAction pending = pendingRequests.get(requestId);
         if (pending == null) {
             log.warn("No pending request found for requestId={}", requestId);
@@ -1343,6 +1363,10 @@ public class EditorBridgeService {
         }
         if (conversationId == null || !conversationId.equals(pending.conversationId())) {
             log.warn("Rejected editor result: requestId={} belongs to another conversation", requestId);
+            return false;
+        }
+        if (!success && !pending.heldBy(claimToken) && !pending.drop()) {
+            log.warn("Ignored editor failure from a page that does not hold the command: requestId={}", LogSafe.chars(requestId));
             return false;
         }
         pending.future().complete(new EditorActionResult(success, data, error));

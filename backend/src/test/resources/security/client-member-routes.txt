@@ -69,6 +69,7 @@ POST /api/projects/ensure-addin-default
 POST /api/projects/scratch
 POST /api/projects/{projectId}/files/ocr/cancel          # the caller's own job
 POST /api/activity/log                                   # the caller's own activity
+POST /api/account/closure-confirmations                  # closing the caller's own account; only projects they own are kept, the answer is empty
 POST /api/addin/panes/bye                                # the caller's own window
 POST /api/agent/office/result                            # answers a request of the caller's own conversation
 POST /api/ai/agent/editor-result                         # same

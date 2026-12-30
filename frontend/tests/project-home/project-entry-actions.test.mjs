@@ -3,7 +3,7 @@
 // 工作台几个入口动作（dev-board#1713）：
 //   问题 13：项目已打开时欢迎页提问 = 在本项目新建对话再发送，按钮如实叫「在本项目新建对话」；
 //   问题 14：项目切换器下拉底部有「关闭项目」，走菜单同一条 file.closeProject（app:closeProject）；
-//   问题 19：「转为正式项目」预填当前对话标题，取不到回落项目名，不再预填「临时项目」。
+//   问题 19：「整体转为新项目」预填当前对话标题，取不到回落项目名，不再预填「临时项目」。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -54,7 +54,7 @@ test('问题 14：切换器下拉底部有「关闭项目」，执行 file.close
   assert.match(read('src/config/commands/file.js'), /id: 'file\.closeProject',[\s\S]*?run: 'app:closeProject'/)
 })
 
-test('问题 19：转为正式项目的预填名', () => {
+test('问题 19：整体转为新项目的预填名', () => {
   assert.equal(promoteScratchDefaultName({ conversationTitle: '  股权转让协议审查 ', projectName: '临时项目' }), '股权转让协议审查')
   assert.equal(promoteScratchDefaultName({ conversationTitle: '', projectName: '临时项目' }), '')
   assert.equal(promoteScratchDefaultName({ conversationTitle: null, projectName: 'Temporary project' }), '')

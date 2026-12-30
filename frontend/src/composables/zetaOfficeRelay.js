@@ -76,7 +76,7 @@ const ACTION_BUDGET_MS = {
   // 整段插入类（dev-board#464）：一份十几页的报告经修订逐行落字远超 30s，超时后
   // 后端把「不再等」报成失败，模型重发一次 —— 同一份报告插了两遍。
   insert_at_cursor: 120000, insert_under_heading: 120000,
-  replace_selection: 120000, modify_paragraph: 120000,
+  replace_selection: 120000, modify_paragraph: 120000, replace_at_position: 120000,
   // 三方合并（合并比对稿）：与 libreofficeExecutorClient 同表。
   build_merge_draft: 180000,
   resolve_merge_mechanics: 180000,

@@ -485,8 +485,8 @@
             <!-- 本轮附件的降级/截断/丢弃（dev-board#801 K21 ⑦）。
                  一行小字，不弹 toast——它说的是既成事实，不需要用户点确认；
                  历史回灌不重放（刷新后再弹一次只是噪音）。 -->
-            <view v-if="msg.contextNotices && msg.contextNotices.length" class="context-notices">
-              <text v-for="(n, ni) in msg.contextNotices" :key="ni" class="context-notice">{{ contextNoticeText(n) }}
+            <view v-if="shownContextNotices(msg.contextNotices).length" class="context-notices">
+              <text v-for="(n, ni) in shownContextNotices(msg.contextNotices)" :key="ni" class="context-notice">{{ contextNoticeText(n) }}
                 <text v-if="redactedCopyOf(n)" class="context-notice-action" role="link" tabindex="0"
                       @click="$emit('open-file', { name: redactedCopyOf(n).name, fileId: redactedCopyOf(n).id })"
                       @keydown.enter="$emit('open-file', { name: redactedCopyOf(n).name, fileId: redactedCopyOf(n).id })">{{ $t('fileTree.aiAccessOpenCopy', { name: redactedCopyOf(n).name }) }}</text>
@@ -1161,7 +1161,7 @@
 import { newConversationId } from '@/utils/conversationId.js'
 import { showRegionNotice, announceSavedModelFallback } from '@/utils/modelRegion.js'
 import { errorText } from '@/utils/errorToast.js'
-import { redactedCopyOf } from '@/utils/aiAccess.js'
+import { aiBlockedFeatureOn, redactedCopyOf } from '@/utils/aiAccess.js'
 import { selectableChatSkills } from '@/utils/chatSelectableSkills.mjs'
 import { getPendingAgentRestarts, resumeAgentRestart, getCloudAccountGeneration, getTurnCost } from '@/services/api.js'
 import { pollTurnCost } from '@/utils/turnCost.js'
@@ -1425,6 +1425,9 @@ export default {
     const componentClaims = new Map()
     const backgroundedPacks = new Set()
     let chatAlive = true
+    // 装完组件、选完识别方式后自动重发的是原来那条，仍按那时开着的文件算
+    const openFileWhenAsked = () =>
+      [...bubbles.value].reverse().find(b => String(b?.role).toUpperCase() === 'USER')?.openFileId ?? null
     const userMessageCount = () =>
       bubbles.value.filter((b) => b && String(b.role).toUpperCase() === 'USER').length
     const releaseComponentClaim = (packId) => {
@@ -1484,6 +1487,7 @@ export default {
         uni.showToast({ title: t('components.chatResending'), icon: 'none' })
         await sendMessage({
           prompt: text,
+          fileId: openFileWhenAsked(),
           projectId: props.projectId,
           modelId: currentModelId.value,
           mode: currentModeId.value,
@@ -1533,7 +1537,7 @@ export default {
         return body => cancelOcrRouting(body, scope)
       },
       resend: async (prompt) => {
-        await sendMessage({ prompt, projectId: props.projectId, modelId: currentModelId.value,
+        await sendMessage({ prompt, fileId: openFileWhenAsked(), projectId: props.projectId, modelId: currentModelId.value,
           mode: currentModeId.value, skillIds: currentSkillIds() })
         scrollToBottom()
       },
@@ -1552,7 +1556,7 @@ export default {
       // 关掉卡片不撤销任何东西：服务端的这张卡 30 分钟后自行过期，没有在途的上传
       cancel: () => Promise.resolve(),
       resend: async (prompt) => {
-        await sendMessage({ prompt, projectId: props.projectId, modelId: currentModelId.value,
+        await sendMessage({ prompt, fileId: openFileWhenAsked(), projectId: props.projectId, modelId: currentModelId.value,
           mode: currentModeId.value, skillIds: currentSkillIds() })
         scrollToBottom()
       },
@@ -1666,6 +1670,8 @@ export default {
       return sendAgentMessage({
       // 眼前开着助理写的文件：每条发送路径都要带（有当前文档时 useAgentStream 会丢掉它，dev-board#2588）
       assistantFileOpen: props.assistantFileOpen,
+      // 此刻开着的那份，用户摘掉「当前文档」也照记：只用来核对编辑器指令，不发给后端
+      fileId: props.activeTab?.id ?? null,
       ...options,
       clientRequestId,
       decisionAssistEnabled: Object.prototype.hasOwnProperty.call(options, 'decisionAssistEnabled')
@@ -1997,6 +2003,8 @@ export default {
     })
     const dismissActiveSelection = () => { activeSelectionDismissed.value = true }
 
+    // 「不给 AI 看」开关关着时（dev-board#2801），「可能读过原件」那条不显示
+    const shownContextNotices = (list) => (list || []).filter(n => aiBlockedFeatureOn() || !n || n.kind !== 'ai_blocked_earlier')
     /**
      * 一条 context_notice 的人话（dev-board#801 K21 ⑦）。
      *
@@ -2025,9 +2033,11 @@ export default {
         // AI 脱敏读不到加密的项目映射表（dev-board#1897）：只说事实和去处，不带文件名
         case 'sensitive_mapping_not_applied': return t('chat.contextNoticeSensitiveMappingNotApplied')
         // 设为「不给 AI 看」的文件（dev-board#2801）：没有交给 AI
-        case 'ai_blocked': return t('fileTree.aiAccessChatNotice', { name })
+        case 'ai_blocked': return t(aiBlockedFeatureOn() ? 'fileTree.aiAccessChatNotice' : 'fileTree.aiAccessChatNoticeOff', { name })
         // 设标记以前这段对话可能已经读过原件：提示一次，由律师决定要不要新开
         case 'ai_blocked_earlier': return t('fileTree.aiAccessEarlier')
+        // 还原出来的文件（开关关着时）：说清楚含有真实信息、请用脱敏后的那一份
+        case 'ai_blocked_restored': return t('fileTree.aiAccessRefusalRestored')
         // Notes in local-AI-only folders that match the question (dev-board#3009): the detail is only a count
         case 'local_only_withheld': return t('vault.localAiWithheld', { count: n.detail })
         // 案件对话的编辑器命令被拦下：开着的是助理写的文件。与给模型的回执是同一句
@@ -3846,6 +3856,7 @@ export default {
     const confirmRollback = async () => {
       const resendDecisionAssist = syncDecisionAssistPreference()
       const resendDecisionAssistOwner = decisionAssistOwner
+      const openFileId = props.activeTab?.id ?? null
       const targetIndex = rollbackTargetIndex.value
       const locator = rollbackTargetId.value
       const content = rollbackTargetContent.value
@@ -3944,6 +3955,7 @@ export default {
             projectId: props.projectId,
             modelId: currentModelId.value,
             mode: currentModeId.value,
+            fileId: openFileId,
             skillIds: currentSkillIds(),
             activeContext: resendActiveContext,
             askedAs: askedId(source),
@@ -4010,6 +4022,7 @@ export default {
       const taskMessage = pendingTaskMessage.value
       pendingTaskMessage.value = null
       dropComponentPending()
+      const openFileId = props.activeTab?.id ?? null   // 点发送的这一刻；下面还要存盘、传图，其间可能换文件
       const canned = sendingCanned
       sendingCanned = false
       // 插件镜像会话只读（dev-board#298）：输入区已换成说明条，这里再拦一道
@@ -4271,6 +4284,7 @@ export default {
         mode: attempt.mode, // Agent 模式: ASK, PLAN, AGENT
         activeContext: attempt.activeContext, // NEW: Auto-detected active tab context
         assistantFileOpen: attempt.assistantFileOpen,
+        fileId: openFileId,
         // ASK 模式下 skill 不生效，一律不带——省得后端与面板的状态各说各话
         skillIds: attempt.skillIds,
         decisionAssistEnabled: attempt.decisionAssistEnabled,
@@ -6062,6 +6076,7 @@ export default {
         uni.showToast({ title: t('chat.busyToast'), icon: 'none' })
         return null
       }
+      const openFileId = props.activeTab?.id ?? null
       let activeContext = null
       const selectionText = options && typeof options.selectionText === 'string' ? options.selectionText.trim() : ''
       const chipTab = activeDocChip.value || (props.activeTab && isContextEligibleTab(props.activeTab)
@@ -6091,6 +6106,7 @@ export default {
         projectId: props.projectId,
         modelId: currentModelId.value,
         mode: 'AGENT',
+        fileId: openFileId,
         skillIds: currentSkillIds(),
         ...(activeContext ? { activeContext } : {})
       })
@@ -6240,7 +6256,7 @@ export default {
         const result = await resumeAgentRestart({ conversationId, projectId, activeFileId })
         if (result.reason === 'ai_blocked') {
           // 接不下去了：检查点已作废，说清楚后按处理完算，不留「可重试」的任务
-          uni.showModal({ title: t('fileTree.aiAccessBlock'), content: t('chat.restartAiBlocked'), showCancel: false, confirmText: t('chat.gotIt') })
+          uni.showModal({ title: t(aiBlockedFeatureOn() ? 'fileTree.aiAccessBlock' : 'chat.restartAiBlockedOffTitle'), content: t(aiBlockedFeatureOn() ? 'chat.restartAiBlocked' : 'chat.restartAiBlockedOff'), showCancel: false, confirmText: t('chat.gotIt') })
           return true
         }
         return result.resumed === true
@@ -6360,6 +6376,7 @@ export default {
        dismissActiveSelection,
        visionNotice,
        contextNoticeText,
+       shownContextNotices,
        redactedCopyOf,
        isUploadingPasted,
        handleSubmit,
@@ -9053,7 +9070,8 @@ export default {
 
 /* 本轮用量是一句说明，不是要盯着看的数字面板：去掉等宽加粗，与左侧改动/新增同重 */
 .status-bar-right .token-value {
-  font-family: inherit;
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
   font-weight: 400;
   color: var(--awd-text-2);
 }
@@ -9177,7 +9195,8 @@ export default {
   color: var(--awd-text-2);
 }
 .token-value {
-  font-family: monospace;
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
 .token-usage-link { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }

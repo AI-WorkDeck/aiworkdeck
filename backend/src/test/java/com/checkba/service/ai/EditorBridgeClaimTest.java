@@ -196,6 +196,51 @@ class EditorBridgeClaimTest {
     }
 
     @Test
+    @DisplayName("别人正在执行时，没有认领到的一方说「没有写入」不算数：不会让模型重做、写两遍")
+    void onlyTheHolderCanSayNotExecuted() throws Exception {
+        String body = "这是一段足够长的正文。".repeat(20);
+        Future<String> call = pool.submit(() -> {
+            bridge.setCurrentConversationId(CONV);
+            return bridge.executeEditorCommand("insert_at_cursor", Map.of("text", body), 30);
+        });
+        String id = nextRequestId();
+        assertTrue(bridge.claimEditorAction(id, CONV));
+        assertFalse(bridge.completeEditorAction(id, CONV, false,
+                Map.of("code", "EDITOR_NOT_EXECUTED", "retryable", true), "内容没能写进文档"));
+        assertFalse(call.isDone());
+        assertTrue(bridge.completeEditorAction(id, CONV, true, Map.of("count", 1), null));
+        assertEquals(1, answer(call).path("count").asInt());
+    }
+
+    @Test
+    @DisplayName("认领的回答丢在路上：同一张凭证重试照样放行，别的凭证不行；持有凭证的一方说没执行才算数")
+    void theSameTokenMayAskAgain() throws Exception {
+        Future<String> call = run("find_replace", 30);
+        String id = nextRequestId();
+        assertTrue(bridge.claimEditorAction(id, CONV, "page-1"));
+        assertTrue(bridge.claimEditorAction(id, CONV, "page-1"));
+        assertFalse(bridge.claimEditorAction(id, CONV, "page-2"));
+        assertFalse(bridge.claimEditorAction(id, CONV));
+        Map<String, Object> notDone = Map.of("code", "EDITOR_NOT_EXECUTED", "retryable", true);
+        assertFalse(bridge.completeEditorAction(id, CONV, false, notDone, "page-2 没写", "page-2"));
+        assertFalse(call.isDone());
+        assertTrue(bridge.completeEditorAction(id, CONV, false, notDone, "page-1 没写", "page-1"));
+        assertEquals("EDITOR_NOT_EXECUTED", answer(call).path("code").asText());
+    }
+
+    @Test
+    @DisplayName("还没人认领时说了「没有写入」：先作废，之后带任何凭证都领不走")
+    void afterARefusalNobodyCanTakeTheCommand() throws Exception {
+        Future<String> call = run("find_replace", 30);
+        String id = nextRequestId();
+        assertTrue(bridge.completeEditorAction(id, CONV, false,
+                Map.of("code", "EDITOR_NOT_EXECUTED", "retryable", true), "没连上", "page-1"));
+        assertFalse(bridge.claimEditorAction(id, CONV, "page-1"));
+        assertFalse(bridge.claimEditorAction(id, CONV, ""));
+        assertEquals("EDITOR_NOT_EXECUTED", answer(call).path("code").asText());
+    }
+
+    @Test
     @DisplayName("用户停止：没人认领的说没有写入且不重做，认领过的仍说结果未知")
     void stoppingTellsTheTwoCasesApart() throws Exception {
         Future<String> unclaimed = run("find_replace", 60);

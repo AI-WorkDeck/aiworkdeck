@@ -8,7 +8,6 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.ShareholderMeetingCheck;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ShareholderMeetingCheckRepository;
-import com.checkba.storage.StorageServiceFactory;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -21,9 +20,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
-import java.io.ByteArrayInputStream;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -57,7 +54,6 @@ public class ShareholderMeetingService {
     private final ShareholderMeetingCheckRepository checkRepository;
     private final ProjectFileRepository projectFileRepository;
     private final ProjectFileService projectFileService;
-    private final StorageServiceFactory storageServiceFactory;
     private final CninfoAnnouncementService cninfoService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -238,39 +234,12 @@ public class ShareholderMeetingService {
     }
 
     /**
-     * 把字节流保存为项目文件（幂等：同名同目录则覆盖更新）。
-     *
-     * createOrUpdateFile 自带 @Transactional，是独立于本类的一次提交；写字节失败时
-     * 行已经落库，不补偿就会在文件树里留一条有名有大小、内容不存在的僵尸文件。
-     * 只清理"这次新建的"行——如果 createOrUpdateFile 命中的是已有行（重复抓取覆盖
-     * 更新），那条行在写字节失败前还指向一份能打开的旧内容，删掉反而比"元数据先一步
-     * 被改成新值"更糟，所以只在确认是新建时才删除。
+     * 把字节流保存为项目文件，从不覆盖已有的：同名就另存带编号的一份（dev-board#3129），调用方以返回的那一行为准。
+     * 登记与写盘在同一笔事务里，写盘失败整笔回滚，不留没有内容的登记。
      */
     private ProjectFile saveBytesAsProjectFile(Long projectId, Long parentId, String fileName,
                                                String fileType, byte[] bytes, Long userId) {
-        String cleanName = sanitizeName(fileName);
-        boolean isNewFile = projectFileRepository
-                .findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parentId, cleanName)
-                .isEmpty();
-        ProjectFile file = projectFileService.createOrUpdateFile(
-                projectId, parentId, cleanName, fileType, (long) bytes.length, null, null, userId);
-        try {
-            String savedPath = storageServiceFactory.getStorageService()
-                    .save(file.getFilePath(), new ByteArrayInputStream(bytes));
-            file.setFilePath(savedPath);
-            file.setFileSize((long) bytes.length);
-            file.setUpdatedAt(LocalDateTime.now());
-            return projectFileRepository.save(file);
-        } catch (RuntimeException e) {
-            if (isNewFile) {
-                try {
-                    projectFileRepository.deleteById(file.getId());
-                } catch (Exception cleanupEx) {
-                    log.warn("写盘失败后清理孤儿文件行也失败: fileId={}", file.getId(), cleanupEx);
-                }
-            }
-            throw e;
-        }
+        return projectFileService.writeFileContent(projectId, parentId, sanitizeName(fileName), fileType, bytes, userId);
     }
 
     // ==================== 巨潮拉取 ====================

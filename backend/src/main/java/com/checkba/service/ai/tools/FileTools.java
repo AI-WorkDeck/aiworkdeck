@@ -599,8 +599,8 @@ public class FileTools implements AgentToolComponent {
     }
 
     @ToolMeta(displayName = "写入文件", category = "file", fileEffect = "ADDED", fileArg = "fileName", refreshFiles = true)
-    @Tool("在项目里写入或覆盖一个纯文本/代码文件，并登记进文件树，用户可在编辑器中打开。\n"
-            + "适用 txt / md / csv / json 等，返回 db_id。mode=create（缺省）新建，需 fileName（只写文件名，不带路径）；同一文件夹里的同名文件会被覆盖。"
+    @Tool("在项目里写入一个纯文本/代码文件，并登记进文件树，用户可在编辑器中打开。\n"
+            + "适用 txt / md / csv / json 等，返回 db_id。mode=create（缺省）新建，需 fileName（只写文件名，不带路径）；不覆盖已有文件：同一文件夹里已有同名的（只差大小写也算）就另存为带编号的一份，以返回的 file_name 为准。"
             + "不传 parentFolderId 则沿用本轮开始时打开文档所在的文件夹（没有则项目根），传 0 放项目根，"
             + "或传 doc_list_project_files(foldersOnly=true) / create_folder 得到的文件夹 ID（与 write_docx 的 parentFolderId 同义）。\n"
             + "mode=overwrite 整篇覆盖项目里已有的纯文本/代码文件（需 fileId 与完整新内容；写入即生效并进入版本记录）。\n"
@@ -629,10 +629,6 @@ public class FileTools implements AgentToolComponent {
         }
         if (fileName == null || fileName.isBlank()) {
             return "Error: fileName is required.";
-        }
-        if (projectId != null && projectFileService.nameHeldByAnotherLiveFile(projectId, parentFolderId, fileName.trim())) {
-            return LangText.of("Error: 已存在同名文件：“" + fileName + "”与另一个在用的文件只差大小写或写法，这次没有写入，原来的文件没有改动。请换一个文件名。",
-                    "Error: a file with this name already exists: \"" + fileName + "\" differs from another file only in letter case or spelling. Nothing was written and that file was not changed. Use another file name.");
         }
         // 名字里带目录：以前是写到磁盘上、不登记，再请模型去调 scan_files 补登记——而 scan_files
         // 只扫项目根目录，那一步根本补不上（dev-board#1065，审计 T-07）。现在子文件夹一律走
@@ -673,11 +669,38 @@ public class FileTools implements AgentToolComponent {
             ProjectFile written = projectFileService.writeFileContent(projectId, parentFolderId, fileName.trim(),
                     getFileType(fileName), (content == null ? "" : content).getBytes(StandardCharsets.UTF_8), AGENT_USER_ID);
             editorBridgeService.sendRefreshFilesAction();
-            return GeneratedFileLocation.createdResult(written, null);
+            return GeneratedFileLocation.createdResult(written, renamedNote(written, fileName.trim()));
         } catch (Exception e) {
             log.warn("write_file failed for {} (folder={})", LogSafe.chars(fileName), parentFolderId, LogSafe.trace(e));
             return NewFileFailure.writingError(e);
         }
+    }
+
+    /** 名字被占着、加了编号时告诉模型：实际叫什么、原来那份没动、要改原来那份怎么写。名字没变回 null。 */
+    private String renamedNote(ProjectFile written, String asked) {
+        String actual = written.getName();
+        if (actual == null || actual.equals(asked)) return null;
+        ProjectFile existing = projectFileService.liveEntryNamed(written.getProjectId(), written.getParentId(), asked);
+        if (existing == null) {
+            return LangText.of("「" + asked + "」这个名字被回收站里或没有登记的旧文件占着，旧文件没有改动；这次的内容另存为「" + actual
+                            + "」。请把实际文件名告诉用户。",
+                    "The name \"" + asked + "\" is held by an old file (in the recycle bin or not registered), which was not changed; "
+                            + "this content was saved as \"" + actual + "\". Tell the user the actual file name.");
+        }
+        if (Boolean.TRUE.equals(existing.getIsFolder())) {
+            return LangText.of("同一位置已有名为「" + existing.getName() + "」的文件夹，那个文件夹没有改动；这次的内容另存为「" + actual
+                            + "」。请把实际文件名告诉用户。",
+                    "There is already a folder named \"" + existing.getName() + "\" here, which was not changed; this content was saved as \""
+                            + actual + "\". Tell the user the actual file name.");
+        }
+        String note = LangText.of("同一文件夹里已有「" + existing.getName() + "」（fileId=" + existing.getId() + "），那份没有改动；这次的内容另存为「" + actual
+                        + "」。请把实际文件名告诉用户。",
+                "This folder already has \"" + existing.getName() + "\" (fileId=" + existing.getId() + "), which was not changed; this content was saved as \""
+                        + actual + "\". Tell the user the actual file name.");
+        // 只有 mode=overwrite 收的类型才这样建议（csv 不收）
+        return !TextFileEditTools.isPlainText(existing) ? note : note + LangText.of(
+                "要改的是原来那份，就用 write_file(mode=overwrite, fileId=" + existing.getId() + ")。",
+                " To change the existing file instead, call write_file(mode=overwrite, fileId=" + existing.getId() + ").");
     }
 
     @ToolMeta(displayName = "生成Word文档", category = "file", fileEffect = "ADDED", fileArg = "fileName", refreshFiles = true)

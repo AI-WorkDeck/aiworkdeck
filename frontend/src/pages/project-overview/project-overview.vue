@@ -84,7 +84,7 @@
               </view>
             </view>
             <view v-if="isScratchWorkspace" class="scratch-promote-btn" :title="$t('workbench.chatMode.promoteAction')" @click="handlePromoteScratchWorkspace">{{ $t('workbench.chatMode.promoteAction') }}</view>
-            <view v-if="isScratchWorkspace" class="scratch-promote-btn scratch-copy-btn" :title="$t('workbench.scratchCopyTitle')" @click="openScratchTransfer">{{ $t('workbench.scratchCopyTitle') }}</view>
+            <view v-if="isScratchWorkspace" class="scratch-promote-btn scratch-copy-btn" :title="$t('workbench.scratchCopyAction')" @click="openScratchTransfer">{{ $t('workbench.scratchCopyAction') }}</view>
             <!-- 协作状态 chip：只在这份案卷真的放进过团队案件库时才渲染。
                  没连案件库的律师（绝大多数）在界面上看不到任何协作元素——
                  「以自己工作为主」的产品定位要求协作 UI 零打扰。 -->
@@ -2676,6 +2676,43 @@
     <!-- 底部状态条（IDE 化：常驻工具入口 + 真实状态信号，等宽字体） -->
     <view class="status-bar" v-if="!isClientView">
       <view
+        class="status-more-btn"
+        :class="{ active: statusMoreOpen }"
+        role="button"
+        tabindex="0"
+        aria-haspopup="menu"
+        :aria-expanded="statusMoreOpen ? 'true' : 'false'"
+        :aria-label="statusMoreAriaLabel"
+        :title="statusMoreAriaLabel"
+        @tap.stop="statusMoreOpen = !statusMoreOpen"
+        @keydown="onStatusMoreKey"
+      >
+        <view v-if="isRecording" class="status-dot recording"></view>
+        <view v-else-if="hasNamedProject && versionWorkStatus.enabled && (versionWorkStatus.working || versionWorkStatus.onDraft)" class="status-dot amber"></view>
+        <text class="status-more-dots" aria-hidden="true">⋯</text>
+        <text class="status-more-label">{{ $t('workbench.moreTools') }}</text>
+      </view>
+      <view v-if="statusMoreOpen" class="theme-menu status-more-menu" role="menu" :aria-label="statusMoreAriaLabel" @tap.stop @keydown="onStatusMoreKey">
+        <view
+          v-for="item in statusMoreItems"
+          :key="'sbm-' + item.key"
+          class="theme-menu-item"
+          :class="{ on: item.on }"
+          :data-item="item.key"
+          role="menuitem"
+          tabindex="-1"
+          @tap="runStatusMoreItem(item)"
+        >
+          <view v-if="item.dot" class="status-dot" :class="item.dot"></view>
+          <text class="theme-menu-text">{{ item.label }}</text>
+        </view>
+        <view v-if="dailyDigest" class="theme-menu-item status-more-readonly" role="status">
+          <view class="status-dot amber"></view>
+          <text class="theme-menu-text">{{ dailyDigest }}</text>
+        </view>
+      </view>
+      <view v-if="statusMoreOpen" class="theme-menu-mask" @tap="statusMoreOpen = false"></view>
+      <view
         v-for="t in bottomToolsList"
         :key="'sb-' + t.key"
         class="status-tool"
@@ -2904,7 +2941,7 @@ import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
 import { showSheet, showDialog } from '@/utils/dialog.js'
 import { deleteProjectAndTell } from '@/utils/caseLibraryDelete.js'
-import { changeAiAccess } from '@/utils/aiAccess.js'
+import { aiBlockedFeatureOn, changeAiAccess } from '@/utils/aiAccess.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { recordProjectVisit, getRecentProjectIds, syncRecentToMenuFetching } from '@/utils/recentProjects.js'
 import { markdownToPlainText } from '@/utils/markdownPlain.js'
@@ -6633,6 +6670,7 @@ export default {
     },
     /** 脱敏副本刚生成（dev-board#2801）：问一次原件还给不给 AI 看，默认不给。 */
     async askAiAccessAfterRedaction(fileId, copy, exposedNames = []) {
+        if (!aiBlockedFeatureOn()) return
         const projectId = this.projectId
         const isCurrent = () => String(this.projectId) === String(projectId)
         try {
@@ -8433,6 +8471,7 @@ export default {
             changed = true
           }
           if (!!f.aiBlocked !== !!src.aiBlocked) f.aiBlocked = src.aiBlocked === true
+          if (!!f.aiBlockRestored !== !!src.aiBlockRestored) f.aiBlockRestored = src.aiBlockRestored === true
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'fileSize')) f.fileSize = src.fileSize
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'wpsFileId') && src.wpsFileId !== f.wpsFileId) {
             this.evictPdfKeepAlive(pane, f.id, { includeActive: false })
@@ -8824,6 +8863,7 @@ export default {
       return {
         fileId: Number(fileId),
         aiBlocked: this.editorHoldsAiBlockedFile(),
+        aiBlockRestored: this.aiBlockedEditorTab()?.aiBlockRestored === true,
         executor: (action, params) => ex.executeCommand(action, params || {})
       }
     },

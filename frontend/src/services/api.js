@@ -4217,30 +4217,32 @@ export function getCheckpointRestoreWriteState(conversationId, fileId, restoreId
   })
 }
 
+/** requestId -> 认领到它时用的凭证。之后回报这条指令的结果都要带上，后端只认持有凭证的一方说「没有写入」。 */
+const wonClaims = new Map()
+
 /**
  * 执行一条编辑器指令前向后端认领。返回 false = 不许执行：后端已经不等它了，或同一条已经认领过。
- * 分不清（两次都没连上，或第一次没收到回答）时不执行，并告诉后端「没有写入」，免得它等到超时。
+ * 两次尝试用同一张凭证，前一次其实认领到了、只是回答丢在路上，也分得清。
+ * 两次都没连上时不执行，并带着凭证告诉后端「没有写入」，免得它等到超时；后端明确说不许执行时
+ * 可能是别人正在执行，什么也不说。
  */
 export async function claimEditorCommand(conversationId, requestId) {
-  let unsure = false
+  const claimToken = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const res = await request({
         url: '/api/ai/agent/editor-claim',
         method: 'POST',
-        data: { conversationId, requestId },
+        data: { conversationId, requestId, claimToken },
         header: { 'Content-Type': 'application/json' }
       })
-      if (res?.mayRun === true) return true
-      break
-    } catch (e) {
-      unsure = true
-    }
+      if (res?.mayRun !== true) return false
+      wonClaims.set(requestId, claimToken)
+      return true
+    } catch (e) { /* 没连上，再试一次 */ }
   }
-  if (unsure) {
-    const error = t('agentStream.docStreamReasonBlocked')
-    sendEditorResult(conversationId, requestId, false, { error, code: 'EDITOR_NOT_EXECUTED', retryable: true }, error).catch(() => {})
-  }
+  const error = t('agentStream.docStreamReasonBlocked')
+  sendEditorResult(conversationId, requestId, false, { error, code: 'EDITOR_NOT_EXECUTED', retryable: true }, error, claimToken).catch(() => {})
   return false
 }
 
@@ -4252,9 +4254,10 @@ export async function claimEditorCommand(conversationId, requestId) {
  * @param {boolean} success - 是否成功
  * @param {Object} data - 结果数据
  * @param {string} error - 错误信息
+ * @param {string} claimToken - 认领凭证；默认用认领时记下的那张
  */
-export function sendEditorResult(conversationId, requestId, success, data, error = null) {
-  return request({
+export function sendEditorResult(conversationId, requestId, success, data, error = null, claimToken = wonClaims.get(requestId)) {
+  const sent = request({
     url: '/api/ai/agent/editor-result',
     method: 'POST',
     data: {
@@ -4262,10 +4265,14 @@ export function sendEditorResult(conversationId, requestId, success, data, error
       requestId,
       success,
       data,
-      error
+      error,
+      ...(claimToken ? { claimToken } : {})
     },
     header: { 'Content-Type': 'application/json' }
   })
+  // 后端收下以后凭证就没用了；没送到的留着，重发还要带
+  sent.then(() => wonClaims.delete(requestId), () => {})
+  return sent
 }
 
 // ==================== 标签管理 (Tag Management) =============}

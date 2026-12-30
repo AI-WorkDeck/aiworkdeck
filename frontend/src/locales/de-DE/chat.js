@@ -718,6 +718,8 @@ export default {
   "pptRetryConfirmTitle": "Nur fehlende Folien neu erzeugen",
   "pptRetryConfirmBody": "Die Folien ohne Bild werden neu gezeichnet (diese Folien werden erneut berechnet). Die vervollständigte Präsentation wird als neue Datei mit „(completed)“ im Namen gespeichert. Die Originaldatei bleibt unverändert.",
   "restartAiBlocked": "Nach Beginn dieser Antwort wurde eine Datei für die KI gesperrt. Die Antwort kann daher nicht fortgesetzt werden. Bitte stellen Sie die Frage erneut.",
+  "restartAiBlockedOff": "Nach Beginn dieser Antwort konnte eine Datei nicht mehr gelesen werden. Die Antwort kann daher nicht fortgesetzt werden. Bitte stellen Sie die Frage erneut.",
+  "restartAiBlockedOffTitle": "Diese Antwort kann nicht fortgesetzt werden",
   "pptRetrySavedAsNew": "Als neue Datei gespeichert; das Original „{original}“ wurde nicht geändert.",
   "pptRetryStartFailed": "Neuerstellung konnte nicht gestartet werden: {message}",
   officialImageRetryTitle: "Fehlende Folien mit offizieller KI ergänzen",

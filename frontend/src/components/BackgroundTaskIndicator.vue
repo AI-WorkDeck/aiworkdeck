@@ -331,6 +331,8 @@ html[data-theme='dark'] .background-task-indicator {
   font-size: 10px;
   font-weight: 700;
   color: var(--awd-mint);
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
   z-index: 1;
 }
 
@@ -489,6 +491,7 @@ html[data-theme='dark'] .background-task-indicator {
   color: var(--task-text-3);
   min-width: 30px;
   text-align: right;
+  font-family: system-ui, var(--awd-font-sans);
   font-variant-numeric: tabular-nums;
 }
 

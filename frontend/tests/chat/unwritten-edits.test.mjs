@@ -4,6 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { editProblem, editTargetStart, unwrittenEdits } from '../../src/utils/executionErrors.js'
+import { buildAgentStreamFactory } from '../_lib/agent-stream-factory.mjs'
 
 const MISSING = '{"error":"这一步没有写入文档","code":"EDITOR_NOT_EXECUTED","retryable":true}'
 const UNKNOWN = '{"error":"没有收到结果","code":"EDITOR_RESULT_TIMEOUT","outcomeUnknown":true}'
@@ -47,4 +48,20 @@ test('each one is tied to the file it was meant for', () => {
     { items: [step('doc_open_file({"fileId":8})', 'success'), step('doc_find_replace({"searchText":"乙"})', 'error', UNKNOWN)] },
   ])
   assert.deepEqual(found.map(e => [e.kind, e.fileId]), [['missing', '7'], ['unknown', '8']])
+})
+
+// 后端在收尾处补的那一步（AgentOrchestrator.streamWriteStep）：角标和文件卡靠它知道长文没写完整
+test('a streamed text that was not fully written shows up as a missing edit of the file being written', () => {
+  const s = buildAgentStreamFactory({ expose: 'handleEvent, createAssistantBubble, currentAssistantBubble' })
+  test.after(() => s.resetSSE())
+  const bubble = s.createAssistantBubble()
+  bubble.isStreaming = true
+  s.bubbles.value.push(bubble)
+  s.currentAssistantBubble.value = bubble
+  const send = content => s.handleEvent('text_delta', JSON.stringify({ content }))
+  send('<process name="W"><tool_code>doc_start_stream({"fileId":7})</tool_code></process>')
+  send('<tool_output status="SUCCESS">started</tool_output>')
+  send('正文。<final>已写好。</final>')
+  send('\n<process name="W"><tool_code>doc_start_stream()</tool_code></process><tool_output status="FAILURE">{"error":"没有完整写进文档","code":"EDITOR_NOT_EXECUTED"}</tool_output>\n\n\n没有完整写进文档')
+  assert.deepEqual(unwrittenEdits(bubble.processes).map(e => [e.kind, e.fileId]), [['missing', '7']])
 })

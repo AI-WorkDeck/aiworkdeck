@@ -35,6 +35,7 @@ public class AppLanguageController {
         r.put("code", 0);
         r.put("language", appLanguage.language());
         r.put("supportedLocales", AppLocale.catalogMetadata());
+        r.put("aiBlockedFiles", com.checkba.service.AiBlockedFeature.on()); // 「不给 AI 看」 switch, dev-board#2801
         String geoCountry = GeoIpLocaleResolver.extractCountryCode(httpRequest);
         if (geoCountry != null) {
             r.put("geoCountry", geoCountry);
