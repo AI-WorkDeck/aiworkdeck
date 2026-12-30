@@ -185,6 +185,8 @@ class IntlMainModelTest {
         catalog.setOfferedModelsForTest(offered);
         models.setOfferedModelsForTest(offered);
         models.offeredForMenu();
+        // With a list on disk the menu does not wait for the new one; this does, and is true only once it was read.
+        assertTrue(offered.certainlyLacks("on/no-list"), "the new list was read");
         return offered;
     }
 
