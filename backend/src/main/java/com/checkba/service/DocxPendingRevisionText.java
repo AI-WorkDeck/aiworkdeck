@@ -117,14 +117,86 @@ public final class DocxPendingRevisionText {
         }
     }
 
-    private static byte[] rewritePart(byte[] xml) throws Exception {
-        if (!HAS_REVISION.matcher(new String(xml, java.nio.charset.StandardCharsets.UTF_8)).find()) return xml;
+    /**
+     * One pending change of the file: the words, and the paragraph they stand in with deleted and inserted words both
+     * present. {@code start}/{@code end} are the words' place in {@code paragraph}.
+     */
+    public record Change(boolean deleted, String text, String paragraph, int start, int end) {}
+
+    /**
+     * The pending insertions and deletions the file itself records, in reading order; neighbouring runs of the same
+     * kind are one change. {@code null} = this is not a docx or it cannot be read, so nothing is known about it.
+     */
+    public static List<Change> pendingChanges(byte[] bytes) {
+        if (bytes == null || bytes.length < 4 || bytes[0] != 'P' || bytes[1] != 'K') return null;
+        List<Change> changes = new ArrayList<>();
+        boolean docx = false;
+        try (ZipInputStream zin = new ZipInputStream(new ByteArrayInputStream(bytes))) {
+            ZipEntry entry;
+            while ((entry = zin.getNextEntry()) != null) {
+                if (!TEXT_PART.matcher(entry.getName()).matches()) continue;
+                byte[] xml = zin.readNBytes(MAX_ENTRY_BYTES + 1);
+                if (xml.length > MAX_ENTRY_BYTES) return null;
+                docx |= "word/document.xml".equals(entry.getName());
+                if (!HAS_REVISION.matcher(new String(xml, java.nio.charset.StandardCharsets.UTF_8)).find()) continue;
+                Document doc = parseXml(xml);
+                for (String ns : new String[]{W_NS, W_NS_STRICT}) {
+                    NodeList paragraphs = doc.getElementsByTagNameNS(ns, "p");
+                    for (int i = 0; i < paragraphs.getLength(); i++) collectChanges((Element) paragraphs.item(i), changes);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Pending changes not read: {}", e.toString());
+            return null;
+        }
+        return docx ? changes : null;
+    }
+
+    private static void collectChanges(Element paragraph, List<Change> changes) {
+        StringBuilder text = new StringBuilder();
+        List<int[]> spans = new ArrayList<>();   // {kind, start, end}: 0 plain, 1 inserted, 2 deleted
+        collectSpans(paragraph, 0, text, spans);
+        for (int[] span : spans) {
+            if (span[0] == 0 || text.substring(span[1], span[2]).isBlank()) continue;
+            changes.add(new Change(span[0] == 2, text.substring(span[1], span[2]), text.toString(), span[1], span[2]));
+        }
+    }
+
+    private static void collectSpans(Node node, int kind, StringBuilder text, List<int[]> spans) {
+        for (Node n = node.getFirstChild(); n != null; n = n.getNextSibling()) {
+            if (n.getNodeType() != Node.ELEMENT_NODE) continue;
+            String name = n.getLocalName();
+            if ("Fallback".equals(name)) continue;   // the same text box a second time
+            if (!isW(n)) { collectSpans(n, kind, text, spans); continue; }
+            switch (name) {
+                case "p", "pPr", "rPr" -> { }        // a text box paragraph is read on its own
+                case "del", "moveFrom" -> collectSpans(n, 2, text, spans);
+                case "ins", "moveTo" -> collectSpans(n, Math.max(kind, 1), text, spans);
+                case "t", "delText" -> {
+                    String t = n.getTextContent();
+                    if (t.isEmpty()) break;
+                    int[] last = spans.isEmpty() ? null : spans.get(spans.size() - 1);
+                    if (last != null && last[0] == kind) last[2] += t.length();
+                    else spans.add(new int[]{kind, text.length(), text.length() + t.length()});
+                    text.append(t);
+                }
+                default -> collectSpans(n, kind, text, spans);
+            }
+        }
+    }
+
+    private static Document parseXml(byte[] xml) throws Exception {
         DocumentBuilderFactory f = DocumentBuilderFactory.newDefaultInstance();
         f.setNamespaceAware(true);
         f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
         f.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
         f.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-        Document doc = f.newDocumentBuilder().parse(new ByteArrayInputStream(xml));
+        return f.newDocumentBuilder().parse(new ByteArrayInputStream(xml));
+    }
+
+    private static byte[] rewritePart(byte[] xml) throws Exception {
+        if (!HAS_REVISION.matcher(new String(xml, java.nio.charset.StandardCharsets.UTF_8)).find()) return xml;
+        Document doc = parseXml(xml);
 
         List<Element> deletions = runLevel(doc, "del", "moveFrom");
         List<Element> insertions = runLevel(doc, "ins", "moveTo");
