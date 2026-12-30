@@ -105,7 +105,10 @@ public class AssistantService {
     public UserAssistant ensureDefault(Long userId) {
         UserAssistant existing = findDefault(userId).orElse(null);
         if (existing == null) {
-            existing = locked(userId, () -> findDefault(userId).orElseGet(() -> insert(userId,
+            // The owner lock serializes creators, including when no assistant row exists yet.
+            // Re-read with FOR UPDATE: H2 can otherwise reuse the empty result from before the wait.
+            existing = locked(userId, () -> assistants.findTopByUserIdAndIsDefaultTrueAndDeletedFalseOrderByIdAsc(userId)
+                    .orElseGet(() -> insert(userId,
                     AssistantTemplates.defaultName(), null, AssistantTemplates.BLANK,
                     AssistantTemplates.persona(AssistantTemplates.BLANK), true, true)));
         }
