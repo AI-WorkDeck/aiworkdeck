@@ -47,4 +47,25 @@ class CheckpointRestoreStateControllerTest {
             assertEquals(Map.of("mayRun", false), controller.claimEditorCommand(claim, "session").getBody());
         }
     }
+
+    @Test
+    void theClaimTokenReachesTheBridgeWithTheClaimAndWithTheResult() {
+        var bridge = mock(EditorBridgeService.class);
+        var messages = mock(ProjectAiMessageService.class);
+        var controller = new EditorResultController(bridge, mock(DocumentCheckpointService.class), messages);
+        when(messages.canUseConversation("conv", 7L)).thenReturn(true);
+        when(bridge.claimEditorAction("request", "conv", "page-1")).thenReturn(true);
+        var result = new EditorResultController.EditorResultPayload();
+        result.setConversationId("conv");
+        result.setRequestId("request");
+        result.setError("没写");
+        result.setClaimToken("page-1");
+        try (var auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("session")).thenReturn(7L);
+            assertEquals(Map.of("mayRun", true), controller.claimEditorCommand(
+                    new EditorResultController.EditorClaim("request", "conv", "page-1"), "session").getBody());
+            controller.receiveEditorResult(result, "session");
+        }
+        org.mockito.Mockito.verify(bridge).completeEditorAction("request", "conv", false, null, "没写", "page-1");
+    }
 }
