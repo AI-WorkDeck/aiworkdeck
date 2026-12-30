@@ -101,7 +101,7 @@ public class AccountRestoreReplayTest {
     void setUp() throws Exception {
         // The tests cut the register short and look at it. A scheduled job that fires meanwhile writes the missing
         // line back (dev-board#3128), so the jobs that write to it are cancelled; the tests call what they need.
-        for (Object job : List.of(ledger, executor, notices, retention)) scheduled.postProcessBeforeDestruction(job, "");
+        for (Object job : List.of(ledger, deletion, executor, notices, retention)) scheduled.postProcessBeforeDestruction(job, "");
         // This home outlives a test and a run, and the numbers start over: folders left there would be taken for older ones.
         Path plugins = com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data");
         assertTrue(plugins.toString().contains("test-home"), plugins.toString());
