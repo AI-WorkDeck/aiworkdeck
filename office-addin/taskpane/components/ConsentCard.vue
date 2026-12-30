@@ -51,7 +51,7 @@ const useMainland = () => press(useMainlandModel)
   border-radius: var(--awd-radius-sm);
   background: var(--awd-surface);
 }
-.consent-title { font-size: 12.5px; font-weight: 600; color: var(--awd-text); }
+.consent-title { font-size: 13px; font-weight: 600; color: var(--awd-text); }
 .consent-text { font-size: 12px; line-height: 1.55; color: var(--awd-text-secondary); }
 .consent-notice { padding: 8px; border-radius: var(--awd-radius-sm); background: var(--awd-bone); }
 .consent-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 2px; }
@@ -70,7 +70,7 @@ const useMainland = () => press(useMainlandModel)
 .consent-accept:hover { background: var(--awd-primary-hover); }
 .consent-accept.equal { border: 1px solid var(--awd-border-strong); background: var(--awd-surface); color: var(--awd-text); }
 .consent-accept.equal:hover { background: var(--awd-mint-pale); }
-.consent-once { font-size: 11.5px; }
+.consent-once { font-size: 12px; }
 .consent-accept:disabled { opacity: 0.6; cursor: default; }
 .consent-link { min-height: 28px; padding: 0; border: 0; background: none; color: var(--awd-accent); font: inherit; font-size: 12px; cursor: pointer; }
 .consent-error { font-size: 12px; color: var(--awd-danger); }

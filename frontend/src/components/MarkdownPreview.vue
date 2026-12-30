@@ -396,6 +396,7 @@ export default {
   border: 1px solid var(--awd-border);
   padding: 8px 12px;
   text-align: left;
+  font-variant-numeric: tabular-nums;
 }
 
 .markdown-body :deep(th) {

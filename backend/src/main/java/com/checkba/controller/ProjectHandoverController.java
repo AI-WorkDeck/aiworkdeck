@@ -3,6 +3,8 @@
 package com.checkba.controller;
 
 import com.checkba.exception.UnauthorizedException;
+import com.checkba.model.entity.AccountBinding;
+import com.checkba.repository.AccountBindingRepository;
 import com.checkba.service.account.AccountClosureRegister;
 import com.checkba.service.account.ProjectHandoverService;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -14,7 +16,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** What closing an account would mean for each project, and giving a project a new owner afterwards (dev-board#2715). */
 @RestController
@@ -23,12 +27,17 @@ public class ProjectHandoverController {
     /** @param expectedOwnerRevision the revision the person was looking at when they confirmed */
     public record Request(Long targetUserId, Long expectedOwnerRevision, Boolean confirmed) {}
 
+    /** @param projectIds projects the person said nobody else took part in */
+    public record Confirmation(List<Long> projectIds) {}
+
     private final ProjectHandoverService handover;
     private final AccountClosureRegister closures;
+    private final AccountBindingRepository bindings;
 
-    public ProjectHandoverController(ProjectHandoverService handover, AccountClosureRegister closures) {
+    public ProjectHandoverController(ProjectHandoverService handover, AccountClosureRegister closures, AccountBindingRepository bindings) {
         this.handover = handover;
         this.closures = closures;
+        this.bindings = bindings;
     }
 
     /** Changes nothing and asks no billing service. */
@@ -36,6 +45,19 @@ public class ProjectHandoverController {
     public Map<String, Object> closurePreview(@RequestParam(defaultValue = "0") int page,
                                               @RequestHeader(value = "X-Session-Id", required = false) String session) {
         return ok(closures.preview(user(session), page));
+    }
+
+    /**
+     * What the person confirmed on the website, kept for when the website closes the account a moment later. The last
+     * answer counts; nothing is closed or held back here.
+     */
+    @PostMapping("/account/closure-confirmations")
+    public Map<String, Object> confirm(@RequestBody Confirmation request,
+                                       @RequestHeader(value = "X-Session-Id", required = false) String session) {
+        Long user = user(session);
+        List<Long> ids = request.projectIds() == null ? List.of() : request.projectIds().stream().filter(Objects::nonNull).toList();
+        closures.prepare(user, bindings.findByUserId(user).map(AccountBinding::getExternalAccountId).orElse(null), ids);
+        return ok(Map.of());
     }
 
     @PostMapping("/projects/{id}/claim-ownership")

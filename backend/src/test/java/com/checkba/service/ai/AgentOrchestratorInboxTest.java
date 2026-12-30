@@ -896,6 +896,42 @@ class AgentOrchestratorInboxTest {
                 AiMessage.from("按全部未付算，违约金合计30,660元。<question>哪几个月没有付？</question>")));
     }
 
+    /** 金额只写在 ask_user 问题卡上（问题、选项、选项说明），卡片外一个字也没有：照样提醒。选项里只写一个金额，说的是什么在问题里。 */
+    @Test
+    void anAmountOnlyInTheQuestionCardGetsTheNotice() {
+        when(tools.isReadOnlyTool("ask_user")).thenReturn(true);
+        when(tools.execute(eq("ask_user"), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        assertEquals(LATE_ZH + "（指：30,660元）", askTurn("card-question", matterWith(true), "按全部未付算，违约金合计30,660元。请问哪几个月没有付？", "9月到11月", ""));
+        assertEquals(LATE_ZH + "（指：30,660元）", askTurn("card-option", matterWith(true), "违约金按哪个数写？", "30,660元", ""));
+        assertEquals(LATE_ZH + "（指：30,660元）", askTurn("card-description", matterWith(true), "哪几个月没有付？", "全部未付", "违约金合计30,660元"));
+        assertEquals("", askTurn("card-found", matterWith(true, "30660"), "违约金按哪个数写？", "30,660元", ""), "written in a file");
+        assertEquals("", askTurn("card-other", matterWith(true), "哪几个月没有付？", "全部未付", "欠付租金合计84,000元"), "not a late charge");
+    }
+
+    private String askTurn(String key, com.checkba.service.assignment.MatterAmounts matter, String question, String label, String description) {
+        String args = cn.hutool.json.JSONUtil.createObj().set("question", question).set("options", List.of(
+                Map.of("label", label, "description", description), Map.of("label", "先不写", "description", ""))).toString();
+        return lateChargeTurn(key, "帮我算一下", matter, AiMessage.from(List.of(ToolExecutionRequest.builder().id("q").name("ask_user").arguments(args).build())));
+    }
+
+    /** 前面已经给出金额，最后一轮却没有正文：照样提醒，也存得下来，而且不动已经存好的正文。 */
+    @Test
+    void anAmountFollowedByAnEmptyLastRoundGetsTheNotice() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        AiMessage withTool = AiMessage.from("违约金合计30,660元。我再核对一下。", List.of(tool("calculate", "c")));
+        AiMessage empty = AiMessage.from(List.of(tool("final", "f")));
+        assertEquals(LATE_ZH + "（指：30,660元）", lateChargeTurn("empty-tool", "违约金是多少", matterWith(true), withTool, empty));
+        var saved = mockingDetails(messageService).getInvocations().stream().filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class)).toList();
+        assertTrue(saved.get(saved.size() - 1).contains("违约金合计30,660元。我再核对一下。"), saved.toString());
+        assertEquals(saved.get(0), saved.get(saved.size() - 1), "the stored text stays as it was");
+        assertEquals("", lateChargeTurn("empty-found", "违约金是多少", matterWith(true, "30660"), withTool, empty));
+        // 前一段还没存过（口头说建好了、被纠正一轮），纠正后的那一轮又没有正文
+        assertEquals(LATE_ZH + "（指：30,660元）", lateChargeTurn("empty-nudge", "新建一份催款函文件，再算一下违约金", matterWith(true),
+                AiMessage.from("已新建文件《催款函》。违约金合计30,660元。"), empty));
+    }
+
     /** 不在项目里的对话：照样提醒，不提项目里的文件。 */
     @Test
     void aChatOutsideAMatterGetsTheNoticeWithoutMentioningProjectFiles() {

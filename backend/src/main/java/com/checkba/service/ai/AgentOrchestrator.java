@@ -377,7 +377,20 @@ public class AgentOrchestrator {
         guard.shownAmountText = text;
     }
 
-    /** 停下来等律师（提问、审批、暂停）之前：已经给出的金额照样提醒。 */
+    /** ask_user 问题卡上的金额：问题、选项、选项说明都看。问题说的是违约金时，选项里只写一个金额也算。 */
+    private static void noteAskedAmounts(RunGuard guard, AskUserQuestion q) {
+        if (guard.assignmentRun) return;
+        List<LateChargeAmounts.Amount> found = new java.util.ArrayList<>(LateChargeAmounts.find(q.question()));
+        for (var o : q.options()) {
+            found.addAll(LateChargeAmounts.inEdit(q.question(), o.label(), null));
+            found.addAll(LateChargeAmounts.inEdit(q.question() + " " + o.label(), o.description(), null));
+        }
+        if (found.isEmpty()) return;
+        guard.shownAmounts.addAll(found);
+        guard.shownAmountText = q.question();
+    }
+
+    /** 停下来等律师（提问、审批、暂停）之前：已经给出的金额照样提醒。最后一轮没有正文时也用它。 */
     private void noteAmountsBeforeStop(RunGuard guard, String projectId) {
         if (guard.amountNote != null || guard.shownAmounts.isEmpty()) return;
         String notice = sourceNotice(guard.conversationId, projectId, guard, "", true);
@@ -630,6 +643,8 @@ public class AgentOrchestrator {
         /** 这一轮显示过的文字里的违约金、利息金额，和最近一段含金额的文字（定提醒用哪种语言）。 */
         final List<LateChargeAmounts.Amount> shownAmounts = new java.util.concurrent.CopyOnWriteArrayList<>();
         volatile String shownAmountText;
+        /** 这一段最近一次存下的正文（未拼接续写前缀）：最后一轮没有正文、只补存提醒时原样再存。 */
+        String savedContent;
         /** 换到备用模型后，真正写出回答的那个模型的显示名：随 bubble_end 下发、单独存一列；没换过为 null。 */
         volatile String answeredModel;
         /** 本轮已流出的正文（断线重连恢复快照 / 取消与出错时保存半截内容）。 */
@@ -749,6 +764,7 @@ public class AgentOrchestrator {
 
         synchronized void startAssistantSegment() {
             assistantMessageId = null;
+            savedContent = null;
             notSavedLead = null;
             fileChangeTurn = new FileChangeTurn();
             // 新的一段是一条新消息、前端也是一个新气泡：回放与思考记录都从空开始
@@ -1516,6 +1532,7 @@ public class AgentOrchestrator {
 
     /** @param notice content 末尾那段只给用户看的失败提示（dev-board#2320），模型看不到；null = 没有 */
     private void saveAssistantMessage(RunGuard guard, String projectId, Long userId, String content, String notice) {
+        String own = content;
         content = joinContinuation(guard.continuationPrefix, content);
         if (guard.notSavedLead != null) content = guard.notSavedLead + content;
         synchronized (guard) {
@@ -1536,6 +1553,7 @@ public class AgentOrchestrator {
                             projectId, userId, guard.conversationId, guard.assistantMessageId, content, reasoning);
             if (id == null) return;
             guard.assistantMessageId = id;
+            guard.savedContent = own;
             // Bind queued effects only to the real persisted assistant row. A late child
             // retains this segment object even after startAssistantSegment replaces it.
             synchronized (guard.fileChangeTurn) {
@@ -6680,6 +6698,13 @@ public class AgentOrchestrator {
             if (!guard.assignmentRun && !content.isEmpty()) {
                 String notice = sourceNotice(conversationId, projectId, guard, userVisibleText(content), false);
                 guard.amountNote = notice.isEmpty() ? null : notice;
+            } else if (content.isEmpty()) {
+                // 最后一轮没有正文：前面给过的金额照样提醒，已存的正文不动
+                noteAmountsBeforeStop(guard, projectId);
+                if (guard.amountNote != null) {
+                    saveAssistantMessage(guard, projectId, userId,
+                            guard.savedContent != null ? guard.savedContent : executionLog + guard.streamSnapshot());
+                }
             }
             if (!content.isEmpty()) {
                 // Prepend execution log for history persistence
@@ -9108,6 +9133,7 @@ public class AgentOrchestrator {
         sendRunEvent(guard, AskUserQuestion.SSE_EVENT, question.toEventJson());
         log.info("ask_user {} for {}: {} option(s), multi={}", question.id(), guard.conversationId,
                 question.options().size(), question.multiSelect());
+        noteAskedAmounts(guard, question);
         stopForUserQuestion(guard, projectId, userId, persistedPrefix + markup);
     }
 

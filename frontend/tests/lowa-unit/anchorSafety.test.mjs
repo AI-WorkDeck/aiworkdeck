@@ -10,7 +10,7 @@ function setup(initial = '30日', around = { before: '', after: '' }, paragraph 
   const bookmarks = new Map()
   const range = { getString: () => text, getText: () => story }
   const story = { insertTextContent: (_, bm) => bookmarks.set(bm.getName(), bm), removeTextContent: bm => bookmarks.delete(bm.getName()) }
-  const realm = vm.createContext({ anchorSeq: 0, releaseUno() {},
+  const realm = vm.createContext({ anchorSeq: 0, releaseUno() {}, lockModel() {}, unlockModel() {},
     xModel: {
       createInstance: () => { let name; return { setName: n => { name = n }, getName: () => name, getAnchor: () => range } },
       getBookmarks: () => ({ hasByName: n => bookmarks.has(n), getByName: n => bookmarks.get(n), getElementNames: () => [...bookmarks.keys()] }),
@@ -18,6 +18,7 @@ function setup(initial = '30日', around = { before: '', after: '' }, paragraph 
     }, selectVisibly: () => selected, contextAround: () => around,
     paragraphTextOf: () => paragraph ?? text, finalParagraphTextOf: () => paragraph ?? text,
     shownString: range => String(range.getString()),   // dev-board#2305: no layout hiding in these fixtures
+    tableCellOf: () => null,   // dev-board#3097: these fixtures have no tables
     applyMinimalRedline: (_, value) => { writes++; text = value; return true },
     finalViewTracked: () => false, isWriterDoc: () => false,
   })
