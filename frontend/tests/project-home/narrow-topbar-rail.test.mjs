@@ -93,3 +93,78 @@ test('⋯ works by keyboard: arrows move, Enter runs, Esc closes and gives the f
     assert.deepEqual(calls, ['focus'])
   } finally { globalThis.document = before }
 })
+
+test('status bar ⋯ menu sits above its mask, opens panel on pick, supports keyboard & recording aria-label, and closes when widened', () => {
+  const maskZ = Number((scss.match(/\.theme-menu-mask\s*\{[^}]*z-index:\s*(\d+)/) || [])[1])
+  const menuZ = Number((scss.match(/\.status-more-menu\s*\{[^}]*z-index:\s*(\d+)/) || [])[1])
+  assert.ok(Number.isFinite(maskZ) && Number.isFinite(menuZ) && menuZ > maskZ, `status-more-menu z-index (${menuZ}) must exceed theme-menu-mask (${maskZ})`)
+  assert.match(page, /class="status-more-btn"[\s\S]*@keydown="onStatusMoreKey"/)
+  assert.match(page, /class="theme-menu status-more-menu"[\s\S]*@keydown="onStatusMoreKey"/)
+
+  let openedPanel = null
+  const calls = []
+  const v = {
+    statusMoreOpen: false,
+    bottomToolsList: [{ key: 'clipboard', label: '剪贴板' }, { key: 'favorites', label: '收藏夹' }],
+    showToolsPanel: false,
+    activeToolKey: '',
+    isRecording: true,
+    hasNamedProject: true,
+    versionWorkStatus: { enabled: true, working: true, onDraft: false },
+    versionWorkStatusLabel: '上个版本之后改动了 1 个文件',
+    collabLinked: false,
+    $t: (k) => k,
+    $nextTick: (fn) => fn(),
+    openToolFromStatusBar(key) { this.showToolsPanel = true; this.activeToolKey = key; openedPanel = key; calls.push('tool:' + key) },
+    openSettingsTab(opts) { calls.push('settings:' + opts.nav) },
+    goHandleAdoptConflict() { calls.push('version') },
+    openCollab(mode) { calls.push('collab:' + mode) },
+    focusStatusMore() { calls.push('focus') },
+    runStatusMoreItem: headerFoldMethods.runStatusMoreItem,
+  }
+  Object.defineProperty(v, 'statusMoreItems', { get: () => headerFoldComputed.statusMoreItems.call(v) })
+
+  // Screen reader label announces active recording state
+  assert.match(headerFoldComputed.statusMoreAriaLabel.call(v), /workbench\.recordingActive/)
+  v.isRecording = false
+  assert.equal(headerFoldComputed.statusMoreAriaLabel.call(v), 'workbench.moreTools')
+  v.isRecording = true
+
+  // Picking a menu item closes the menu and genuinely opens the target panel
+  const els = v.statusMoreItems.map(() => ({ focus() { globalThis.document.activeElement = this } }))
+  const beforeDoc = globalThis.document
+  const beforeWin = globalThis.window
+  globalThis.document = { activeElement: null }
+  globalThis.window = { innerWidth: 390 }
+  try {
+    v.$el = { querySelectorAll: () => els, querySelector: () => null }
+    const press = (key) => headerFoldMethods.onStatusMoreKey.call(v, { key, preventDefault() {} })
+    press('Enter')
+    assert.equal(v.statusMoreOpen, true)
+    assert.equal(document.activeElement, els[0])
+    press('Enter')
+    assert.equal(v.statusMoreOpen, false)
+    assert.equal(v.showToolsPanel, true)
+    assert.equal(openedPanel, 'clipboard')
+    assert.deepEqual(calls, ['focus', 'tool:clipboard'])
+
+    // ArrowDown -> recording item -> Escape closes without running
+    calls.length = 0
+    press('ArrowDown')
+    assert.equal(v.statusMoreOpen, true)
+    press('ArrowDown')
+    assert.equal(document.activeElement, els[1])
+    press('Escape')
+    assert.equal(v.statusMoreOpen, false)
+    assert.deepEqual(calls, ['focus'])
+
+    // Widening window past 768px closes an open status-more menu
+    v.statusMoreOpen = true
+    globalThis.window = { innerWidth: 1024 }
+    headerFoldMethods.fitHeader.call(v)
+    assert.equal(v.statusMoreOpen, false)
+  } finally {
+    globalThis.document = beforeDoc
+    globalThis.window = beforeWin
+  }
+})

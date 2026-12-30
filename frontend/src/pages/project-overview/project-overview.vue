@@ -2676,6 +2676,43 @@
     <!-- 底部状态条（IDE 化：常驻工具入口 + 真实状态信号，等宽字体） -->
     <view class="status-bar" v-if="!isClientView">
       <view
+        class="status-more-btn"
+        :class="{ active: statusMoreOpen }"
+        role="button"
+        tabindex="0"
+        aria-haspopup="menu"
+        :aria-expanded="statusMoreOpen ? 'true' : 'false'"
+        :aria-label="statusMoreAriaLabel"
+        :title="statusMoreAriaLabel"
+        @tap.stop="statusMoreOpen = !statusMoreOpen"
+        @keydown="onStatusMoreKey"
+      >
+        <view v-if="isRecording" class="status-dot recording"></view>
+        <view v-else-if="hasNamedProject && versionWorkStatus.enabled && (versionWorkStatus.working || versionWorkStatus.onDraft)" class="status-dot amber"></view>
+        <text class="status-more-dots" aria-hidden="true">⋯</text>
+        <text class="status-more-label">{{ $t('workbench.moreTools') }}</text>
+      </view>
+      <view v-if="statusMoreOpen" class="theme-menu status-more-menu" role="menu" :aria-label="statusMoreAriaLabel" @tap.stop @keydown="onStatusMoreKey">
+        <view
+          v-for="item in statusMoreItems"
+          :key="'sbm-' + item.key"
+          class="theme-menu-item"
+          :class="{ on: item.on }"
+          :data-item="item.key"
+          role="menuitem"
+          tabindex="-1"
+          @tap="runStatusMoreItem(item)"
+        >
+          <view v-if="item.dot" class="status-dot" :class="item.dot"></view>
+          <text class="theme-menu-text">{{ item.label }}</text>
+        </view>
+        <view v-if="dailyDigest" class="theme-menu-item status-more-readonly" role="status">
+          <view class="status-dot amber"></view>
+          <text class="theme-menu-text">{{ dailyDigest }}</text>
+        </view>
+      </view>
+      <view v-if="statusMoreOpen" class="theme-menu-mask" @tap="statusMoreOpen = false"></view>
+      <view
         v-for="t in bottomToolsList"
         :key="'sb-' + t.key"
         class="status-tool"

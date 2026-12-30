@@ -3050,7 +3050,7 @@ export default {
   background: var(--awd-surface); flex-shrink: 0; }
 .etb-step-b { width: 20px; text-align: center; font-size: var(--awd-font-size-reading); color: var(--awd-text-2); line-height: 24px; }
 .etb-step-b:hover { color: var(--awd-accent-text); background: var(--awd-surface-2); }
-.etb-step-v { min-width: 34px; text-align: center; font-size: var(--awd-panel-fs); color: var(--awd-text); }
+.etb-step-v { min-width: 34px; text-align: center; font-size: var(--awd-panel-fs); color: var(--awd-text); font-family: system-ui, var(--awd-font-sans); font-variant-numeric: tabular-nums; }
 .etb-step-v.z { min-width: 42px; }
 .w84 { width: 84px; }
 .etb-inline-row { display: flex; align-items: center; gap: 6px; }
