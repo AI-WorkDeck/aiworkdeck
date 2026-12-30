@@ -14,7 +14,8 @@
 
 - 规则：文件里原来显示什么，打开、排版、存盘后仍是什么；只有用户按 F9 才重算。PAGE、NUMPAGES、SECTION、SECTIONPAGES 仍随版面变。新插入的引用、题注、目录由引擎照常显示。
 - 打开前 `utils/docxFieldText.js` 的 `holdFields` 把引擎会算错或弄丢的域改名为 `ADDIN awd / awdx / awdw`，原代码存在名字后面；存盘时 `docxSaveGuard` 调 `releaseFields` 还原。读不回编码、或还原后仍有 `ADDIN awd` 留在文件里就拒存，不能放宽。代码前面没有空格的写法也要能还原。REF、PAGEREF、NOTEREF、SEQ 仍是活域，由 `office_thread.js` 记住原文字并在引擎重算后写回（`settleFieldTexts` / `restoreFieldTexts`）。
-- F9 经 `fieldUpdateDispatch` 先交引擎，再由 `updateHeldFields` 更新表格公式、日期和文档属性；算不准的保留原文字。一次 F9 只占一步撤销。四个「更新」命令由 `watchFieldUpdates` 自己的派发拦截器接，不要并进批注那条拦截器。全部接受/拒绝修订后，指向修订书签的引用取新结果，其余引用保留原文字。
+- 点进正文后几十毫秒，焦点就在输入法的隐藏输入框里，F9 由 `zetaOfficeImeOverlay.js` 转成 `ui_command update_fields`；焦点还在画布上时归引擎自己做，两处不能都做。测试按 F9 前要等焦点到输入框，否则测不出真人的情形。
+- F9 只更新光标处或选中的域（`selectionTest`），与 Word 一致：引用和题注编号引擎只能整份重算，算完把没选中的写回；表格公式、日期和文档属性由 `updateHeldFields` 更新；算不准的保留原文字。一次 F9 只占一步撤销。写回文字时必须锁住撤销管理器（`eachFieldQuietly`），否则每次存盘都多一步撤销，并清掉「重做」。四个「更新」命令由 `watchFieldUpdates` 自己的派发拦截器接，不要并进批注那条拦截器。全部接受/拒绝修订后，指向修订书签的引用取新结果，其余引用保留原文字。
 - 域代码区里出现普通文字（`w:t`）一律算坏文件（`fieldCodeCheck`），但原件打开时就有的（`readDocxBaseline` 按位置记下）不拦，只拦这次存盘新弄丢的。链接以域开头、后面的字被写进域代码区时由 `repairFieldStart` 移回；认不准的（例如两位作者的修订叠在同一处）拒存；页码后面紧跟浮动图片或图形的，引擎只写一份，移回即可；紧跟脚注号、嵌入式图片或公式的链接拒存，因为引擎会把它们重复写出，撤销也没用：`stuckLink` 把段落和链接随拒存结果带出（`link` 字段），提示改用 `editor.invalidDocxLink`，叫用户在页码后面加一个空格（真引擎逐种试过，开着修订且页码是别人插入的要先关修订）。紧跟浮动文本框的只有通用提示。
 - 目录、图表目录里的条目还没有保护。
 - 验证：`tests/lowa-unit/docx-field-text.test.mjs`、`docx-field-start.test.mjs`、`docx-field-float.test.mjs`；真引擎 `npm run test:lowa-field-text`（每个候选包都跑）；真引擎逐字比对 `node tests/lowa-e2e/docx-roundtrip.mjs <文件夹> --out <文件夹>`，只比两个文件用 `python3 tests/lowa-e2e/docx-full-text.py 改前.docx 改后.docx`。
