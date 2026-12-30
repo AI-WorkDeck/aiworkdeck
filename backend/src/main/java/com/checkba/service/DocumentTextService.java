@@ -224,7 +224,9 @@ public class DocumentTextService {
         boolean zip = in.read() == 'P' && in.read() == 'K';
         in.reset();
         if (!zip) return tika.parseToString(in);
-        return tika.parseToString(new java.io.ByteArrayInputStream(DocxPendingRevisionText.render(in.readAllBytes())));
+        DocxPendingRevisionText.Marked marked = DocxPendingRevisionText.mark(in.readAllBytes());
+        String text = tika.parseToString(new java.io.ByteArrayInputStream(marked.bytes()));
+        return marked.notice() == null ? text : "⟦注:" + marked.notice() + "⟧\n" + text;
     }
 
     /**
@@ -237,8 +239,10 @@ public class DocumentTextService {
         boolean zip = in.read() == 'P' && in.read() == 'K';
         in.reset();
         if (!zip) return parse(in);
-        return DocxPendingRevisionText.stripMarkers(
-                parse(new java.io.ByteArrayInputStream(DocxPendingRevisionText.withoutComments(in.readAllBytes()))));
+        byte[] bytes = DocxPendingRevisionText.withoutComments(in.readAllBytes());
+        String text = DocxPendingRevisionText.stripMarkers(parse(new java.io.ByteArrayInputStream(bytes)));
+        String notice = DocxPendingRevisionText.mark(bytes).notice();
+        return notice == null ? text : notice + "\n" + text;
     }
 
     /** {@link #extractText} 的朗读口径；不进缓存（只有导入这一处用，量小）。 */

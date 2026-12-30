@@ -3,9 +3,11 @@
 
 package com.checkba.service.ai.tools;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /** Small Word files with tracked changes, written the way Word writes them. */
@@ -20,11 +22,29 @@ public final class TrackedDocx {
         try (ZipOutputStream z = new ZipOutputStream(out)) {
             put(z, "[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
                     + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                    + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
                     + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>");
             put(z, "_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\""
                     + " Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
             put(z, "word/document.xml", "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>"
                     + body + "</w:body></w:document>");
+        }
+        return out.toByteArray();
+    }
+
+    /** The same file with one more part, above the size at which reading gives up on marking the changes. */
+    public static byte[] withOversizedPart(byte[] docx) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipInputStream zin = new ZipInputStream(new ByteArrayInputStream(docx)); ZipOutputStream z = new ZipOutputStream(out)) {
+            for (ZipEntry e; (e = zin.getNextEntry()) != null; z.closeEntry()) {
+                z.putNextEntry(new ZipEntry(e.getName()));
+                zin.transferTo(z);
+            }
+            z.putNextEntry(new ZipEntry("customXml/scan.xml"));
+            byte[] block = new byte[1024 * 1024];
+            new java.util.Random(1).nextBytes(block);
+            for (int i = 0; i < 65; i++) z.write(block);
+            z.closeEntry();
         }
         return out.toByteArray();
     }

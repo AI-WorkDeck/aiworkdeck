@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -155,5 +156,28 @@ class DocxPendingRevisionTextTest {
     void malformedZipFallsBackToOriginalBytes() {
         byte[] broken = "PK\u0003\u0004garbage".getBytes(StandardCharsets.ISO_8859_1);
         assertTrue(DocxPendingRevisionText.render(broken) == broken);
+    }
+
+    /** The marking step gives up on this file, although the text itself can be read. */
+    private static byte[] tooBigToMark(String bodyXml) throws Exception {
+        return com.checkba.service.ai.tools.TrackedDocx.withOversizedPart(docx(bodyXml));
+    }
+
+    /** dev-board#3140: when the changes cannot be marked, the text has to say so instead of reading "715" as one number. */
+    @Test
+    void textSaysWhenTheChangesCouldNotBeMarked() throws Exception {
+        byte[] big = tooBigToMark("<w:p>" + run("收到货物后 ") + del("7") + ins("15") + run(" 日内验收") + "</w:p>");
+        String text = service.parse(new ByteArrayInputStream(big)).trim();
+        assertTrue(text.startsWith("⟦注:这份文件的修订没能标出来"), text);
+        assertTrue(text.contains("以 Word 里看到的为准"), text);
+        assertTrue(text.contains("日内验收"), text);
+        assertFalse(DocxPendingRevisionText.stripMarkers(text).contains("没能标出来"), "the notice is not text of the document");
+        assertTrue(service.parseForReading(new ByteArrayInputStream(big)).contains("没能标出来"), "read-aloud and contract review are told too");
+    }
+
+    @Test
+    void noNoticeWithoutChangesOrWhenTheyWereMarked() throws Exception {
+        assertFalse(service.parse(new ByteArrayInputStream(tooBigToMark("<w:p>" + run("第一条 正文") + "</w:p>"))).contains("没能标出来"));
+        assertFalse(text("<w:p>" + del("7") + ins("15") + "</w:p>").contains("没能标出来"));
     }
 }

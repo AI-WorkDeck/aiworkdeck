@@ -34,13 +34,14 @@ import java.util.zip.ZipOutputStream;
  * <ul>
  *   <li>{@code 15⟦原:7⟧}：改写（删除紧邻插入），插入文字照常输出，后面跟被删原文；</li>
  *   <li>{@code ⟦删:7⟧}：单纯删除；</li>
- *   <li>{@code ⟦增:违约方…⟧}：单纯插入。</li>
+ *   <li>{@code ⟦增:违约方…⟧}：单纯插入；</li>
+ *   <li>{@code ⟦注:这份文件的修订没能标出来…⟧}：改写失败时放在正文最前面的说明（{@link #mark}）。</li>
  * </ul>
  * 编辑器里的 doc_* 读取本来就是最终文本、不带标记；标记只出现在后端抽取的正文
  *（活跃文档注入、附件、extract_file_text、read_file 等）。{@link #stripMarkers} 还原为最终文本，
  * 供 doc_find_text 与全文检索使用。
  *
- * <p>任何异常都退回原字节：抽取不能因为这一步失败。
+ * <p>任何异常都退回原字节：抽取不能因为这一步失败，但要在结果里写明修订没能标出来。
  */
 public final class DocxPendingRevisionText {
 
@@ -54,12 +55,12 @@ public final class DocxPendingRevisionText {
     private static final Pattern HAS_REVISION = Pattern.compile("<(\\w+:)?(ins|del|moveFrom|moveTo)[\\s>/]");
     private static final int MAX_ENTRY_BYTES = 64 * 1024 * 1024;
 
-    private static final Pattern REPLACED_OR_DELETED = Pattern.compile("⟦(?:原|删):[^⟧]*⟧");
+    private static final Pattern REPLACED_OR_DELETED = Pattern.compile("⟦(?:原|删):[^⟧]*⟧|⟦注:[^⟧]*⟧\\n*");
     private static final Pattern INSERTED = Pattern.compile("⟦增:([^⟧]*)⟧");
 
     private DocxPendingRevisionText() {}
 
-    /** 还原为接受修订后的文本：去掉 ⟦原:…⟧/⟦删:…⟧，⟦增:X⟧ 只留 X。 */
+    /** 还原为接受修订后的文本：去掉 ⟦原:…⟧/⟦删:…⟧/⟦注:…⟧，⟦增:X⟧ 只留 X。 */
     public static String stripMarkers(String text) {
         if (text == null || text.indexOf('⟦') < 0) return text;
         return INSERTED.matcher(REPLACED_OR_DELETED.matcher(text).replaceAll("")).replaceAll("$1");
@@ -67,7 +68,22 @@ public final class DocxPendingRevisionText {
 
     /** 不是 docx 或没有修订时原样返回同一个数组。 */
     public static byte[] render(byte[] bytes) {
-        return rewriteTextParts(bytes, DocxPendingRevisionText::rewritePart, "Pending-revision rendering");
+        return mark(bytes).bytes();
+    }
+
+    /** {@code notice} is null unless the file holds changes that could not be marked: its text then runs deleted and inserted words together. */
+    public record Marked(byte[] bytes, String notice) {}
+
+    /** {@link #render}, and a sentence for the reader when the changes could not be marked. */
+    public static Marked mark(byte[] bytes) {
+        byte[] marked = rewriteTextParts(bytes, DocxPendingRevisionText::rewritePart, "Pending-revision rendering");
+        if (marked != null) return new Marked(marked, null);
+        List<Change> changes = pendingChanges(bytes);
+        boolean affected = changes != null ? !changes.isEmpty()
+                : new String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1).contains("word/document.xml");
+        return new Marked(bytes, !affected ? null : LangText.of(
+                "这份文件的修订没能标出来：下面的正文里，已用修订删除的字和修订插入的字连在一起，分不出来。不要据此断定哪些条款、数字有效，请用 Word 或 WPS 打开原文件核对，以 Word 里看到的为准。",
+                "The tracked changes in this file could not be marked: in the text below, words deleted and words inserted as tracked changes run together and cannot be told apart. Do not conclude from it which clauses or figures are in force; open the original file in Word or WPS and rely on what it shows there."));
     }
 
     /**
@@ -75,11 +91,12 @@ public final class DocxPendingRevisionText {
      * 内联到段尾（「\tComment by …」）。朗读导入用（patrol 20261203-1110）；AI 口径保留批注。
      */
     public static byte[] withoutComments(byte[] bytes) {
-        return rewriteTextParts(bytes, xml -> {
+        byte[] stripped = rewriteTextParts(bytes, xml -> {
             String s = new String(xml, java.nio.charset.StandardCharsets.UTF_8);
             String t = COMMENT_ANCHOR.matcher(s).replaceAll("");
             return t.length() == s.length() ? xml : t.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         }, "Comment stripping");
+        return stripped == null ? bytes : stripped;
     }
 
     private static final Pattern COMMENT_ANCHOR =
@@ -87,6 +104,7 @@ public final class DocxPendingRevisionText {
 
     private interface PartRewriter { byte[] apply(byte[] xml) throws Exception; }
 
+    /** The same array when nothing had to change; {@code null} when the package could not be rewritten. */
     private static byte[] rewriteTextParts(byte[] bytes, PartRewriter rewriter, String what) {
         if (bytes == null || bytes.length < 4 || bytes[0] != 'P' || bytes[1] != 'K') return bytes;
         try {
@@ -97,7 +115,7 @@ public final class DocxPendingRevisionText {
                 ZipEntry entry;
                 while ((entry = zin.getNextEntry()) != null) {
                     byte[] data = zin.readNBytes(MAX_ENTRY_BYTES + 1);
-                    if (data.length > MAX_ENTRY_BYTES) return bytes;
+                    if (data.length > MAX_ENTRY_BYTES) return null;
                     if (TEXT_PART.matcher(entry.getName()).matches()) {
                         byte[] rewritten = rewriter.apply(data);
                         if (rewritten != data) {
@@ -113,7 +131,7 @@ public final class DocxPendingRevisionText {
             return changed ? out.toByteArray() : bytes;
         } catch (Exception e) {
             log.warn("{} skipped: {}", what, e.toString());
-            return bytes;
+            return null;
         }
     }
 
