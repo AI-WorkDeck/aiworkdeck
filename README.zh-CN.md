@@ -176,7 +176,7 @@ AWD_BRAND_DIR=~/my-brand desktop/scripts/build-app.sh 0.100.0-mybrand.1    # 桌
 | 网页面板、Java 工具、声明式模板与可复用 Skill | [插件指南](docs/plugin-guide.md) · [SDK](sdk/plugin-sdk/) · [Skill 规范](docs/SKILL_SPEC.md) · [开放技能库（MIT）](https://github.com/AI-WorkDeck/aiworkdeck-skills) · [示例](examples/) |
 | 内置工作流与进入现有工作的入口 | [Skills](backend/skills/) · [诉讼可视化](litviz/) · [桌面端](desktop/) · [Office/WPS 加载项](office-addin/) |
 
-<strong>开发插件。</strong>从[最小网页插件](examples/hello-web-plugin/)（普通 HTML 和 JavaScript，无需构建）或[声明式插件](examples/hello-declarative-plugin/)开始，也可以跟着[外部开发者完整指南](docs/plugin-developer-journey.md)让 Agent 帮你写。网页插件运行在沙箱 iframe 中，通过检查权限的桥接接口调用宿主；Java 插件在后端进程中运行，需要信任其代码。初期开发者申请不收费；基本资料审核不等于实名或机构资质认证，每个插件版本另行审核、签名。[插件指南](docs/plugin-guide.md)说明了这些边界和发布流程。
+<strong>开发插件。</strong>从[最小网页插件](examples/hello-web-plugin/)（普通 HTML 和 JavaScript，无需构建）或[声明式插件](examples/hello-declarative-plugin/)开始，也可以跟着[外部开发者完整指南](docs/plugin-developer-journey.zh-CN.md)让 Agent 帮你写。网页插件运行在沙箱 iframe 中，通过检查权限的桥接接口调用宿主；Java 插件在后端进程中运行，需要信任其代码。初期开发者申请不收费；基本资料审核不等于实名或机构资质认证，每个插件版本另行审核、签名。[插件指南](docs/plugin-guide.md)说明了这些边界和发布流程。
 
 <a id="参与贡献"></a>
 

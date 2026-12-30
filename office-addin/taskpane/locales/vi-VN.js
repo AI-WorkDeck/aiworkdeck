@@ -145,6 +145,7 @@ export default {
   "quickContractReviewText": "Please review the current contract using the built-in contract review workflow, identify key risk clauses, and apply revision suggestions as tracked changes or comments.",
   "thinkingProcess": "Thinking",
   "toolFailedSuffix": " (failed)",
+  "toolUnknownSuffix": " (chưa xác nhận — vui lòng kiểm tra tài liệu)",
   "colon": ": ",
   "planLabel": "Plan",
   "proceedWithPlan": "Proceed with this plan",

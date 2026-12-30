@@ -145,6 +145,7 @@ export default {
   "quickContractReviewText": "Rivedere il contratto corrente utilizzando il flusso di lavoro integrato per la revisione dei contratti, identificare le clausole di rischio principali e applicare i suggerimenti di revisione come revisioni o commenti.",
   "thinkingProcess": "Elaborazione",
   "toolFailedSuffix": " (fallito)",
+  "toolUnknownSuffix": " (non confermato — controlla il documento)",
   "colon": ": ",
   "planLabel": "Pianifica",
   "proceedWithPlan": "Procedi con questo piano",

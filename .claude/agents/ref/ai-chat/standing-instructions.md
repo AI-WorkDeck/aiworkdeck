@@ -63,6 +63,7 @@
 - 跑到一半额度用完：落库的提示只有文字，标记只随 SSE 下发，所以编排器对 assignment 会话另记失败键（`takeAssignmentFailureKey`），运行器据此或按额度提示原文判 NO_BALANCE 并暂停。
 - 确认闸（删除确认、交办确认）的 `AskUserQuestion.withoutOther()`：事件 `allowOther:false`、标记 `other="false"`，不给「其他」输入框。
 - `AssistantAssignmentRunRepository` 的批量 update 都带 `clearAutomatically/flushAutomatically`：open-in-view 下同一请求先 update 再读，不清缓存回包就是旧的 decision。
+- 删案卷后 `assistant_assignment_run` 的行还在（只剩费用，状态已结束），交办那一行没有了：读运行行的新代码要先核对交办或案卷权限，不能把它当成一条回报（dev-board#3020）。
 - `AskUserQuestion.MAX_HEADER_CHARS = 16`：确认卡英文标题只能用 "Instruction"。
 - 只在 local mode（桌面）可用：引擎与工具 `isAvailable()` 都看 `security.local-mode`；`WebClientToolSurface.DENIED_TOOLS` 已列入。`AssignmentController` 带 `@ConditionalOnProperty(security.local-mode=true)`，团队服务器 / 云端不注册；未登录抛 `UnauthorizedException`（code 4010）。
 - 前端 `scheduledFor` 是 `"yyyy-MM-dd HH:mm"`（本机时间、无时区）：`assignmentFormat.js` 的 `toDate` 自己解析这种形式与无时区的 LocalDateTime，不交给 `new Date(string)`（WebKit 解析失败）。带 `Z` 的（给手机的收件箱时间，UTC）走 `new Date`，换成本机时区。

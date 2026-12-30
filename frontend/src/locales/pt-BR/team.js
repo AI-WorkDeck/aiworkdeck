@@ -218,6 +218,7 @@ export default {
   "memoryNoFirm": "A equipe não pertence a um escritório",
   "memoryReasonNoProject": "Abra um projeto primeiro",
   "memoryReasonProjectForbidden": "Sem acesso a este projeto",
+  "memoryReasonProjectOwnerless": "Este projeto não tem proprietário no momento",
   "memoryReasonTemporarilyUnavailable": "Temporariamente indisponível",
   "memoryReasonNotConnected": "Não conectado a uma conta do [[brand]]",
   "memoryReasonSharedUnconfigured": "Não configurado neste servidor",

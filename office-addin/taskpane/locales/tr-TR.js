@@ -145,6 +145,7 @@ export default {
   "quickContractReviewText": "Lütfen geçerli sözleşmeyi yerleşik sözleşme inceleme iş akışını kullanarak inceleyin, kilit risk içeren maddeleri belirleyin ve revizyon önerilerini izlenen değişiklikler veya yorumlar olarak uygulayın.",
   "thinkingProcess": "Düşünüyor",
   "toolFailedSuffix": " (başarısız)",
+  "toolUnknownSuffix": " (doğrulanmadı — lütfen belgeyi kontrol edin)",
   "colon": ": ",
   "planLabel": "Plan",
   "proceedWithPlan": "Bu planla devam et",

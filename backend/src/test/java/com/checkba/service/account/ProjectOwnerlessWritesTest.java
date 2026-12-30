@@ -116,11 +116,10 @@ public class ProjectOwnerlessWritesTest {
                 });
             }
         });
-        Set<String> listed = new TreeSet<>(ProjectDeletionRetention.KEPT.keySet());
-        listed.retainAll(known);
-        assertTrue(Collections.disjoint(listed, ProjectWriteGate.WITHOUT_OWNER.keySet()), "listed twice");
-        listed.addAll(ProjectWriteGate.WITHOUT_OWNER.keySet());
-        assertEquals(listed, accepted);
+        // Outliving the project is no reason to be written to while nobody is responsible for it.
+        assertEquals(new TreeSet<>(ProjectWriteGate.WITHOUT_OWNER.keySet()), accepted);
+        assertTrue(known.containsAll(Set.of("AssistantAssignmentRun.projectId", "ExtractionRun.projectId")));
+        assertTrue(Collections.disjoint(accepted, Set.of("AssistantAssignmentRun.projectId", "ExtractionRun.projectId")));
         assertTrue(ProjectWriteGate.WITHOUT_OWNER.values().stream().noneMatch(String::isBlank));
         assertTrue(known.size() > 60, "found " + known.size());
     }

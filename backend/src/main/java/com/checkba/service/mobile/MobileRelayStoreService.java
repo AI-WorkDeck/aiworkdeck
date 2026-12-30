@@ -137,10 +137,12 @@ public class MobileRelayStoreService {
     private com.checkba.repository.MobileProjectSummaryRepository projectSummaries;
     @Autowired(required = false)
     private com.checkba.repository.MobileCalendarSnapshotRepository calendarSnapshots;
+    @Autowired(required = false)
+    private com.checkba.repository.MobileCaptureOrganizationRepository captureOrganizations;
 
     /**
-     * dev-board#2189: the desktop deleted this project. Its directory row, file snapshot, file backups, summary and
-     * calendar events go, so the account catalogue stops offering it. Targeted by key, so the empty-list guard in
+     * dev-board#2189: the desktop deleted this project. Its directory row, file snapshot, file backups, summary,
+     * calendar events and the names given to its captures go, so the account catalogue stops offering it. Targeted by key, so the empty-list guard in
      * replaceDirectory stays. Backups are queued for deletion whatever the consent state; the existing
      * cleaner deletes the bytes. Returns the number of backups queued.
      */
@@ -155,6 +157,7 @@ public class MobileRelayStoreService {
         if (projectSummaries != null) projectSummaries.deleteByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey);
         if (calendarSnapshots != null)
             calendarSnapshots.findByUserIdAndDeviceId(userId, deviceId).ifPresent(row -> removeCalendarEvents(row, projectKey));
+        if (captureOrganizations != null) captureOrganizations.deleteByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey);
         int queued = 0;
         if (fileBackups != null) for (var row : fileBackups.findByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey)) {
             // A null time is a mark by an older server that may still be read as a single deleted file: settle it here.
@@ -259,6 +262,7 @@ public class MobileRelayStoreService {
             }
             row.setProjectType(entry.projectType() == null ? null : truncate(entry.projectType(), 32));
             row.setOwned(entry.owned());
+            row.setDirectoryTruncated(truncated ? Boolean.TRUE : null);
             row.setUpdatedAt(now);
             dirRepository.save(row);
             stored++;
@@ -340,6 +344,13 @@ public class MobileRelayStoreService {
         row.setLastSeenAt(now);
         row.setDeviceName(name);
         deviceStateRepository.save(row);
+    }
+
+    /** 传输只对还在电脑目录里的案卷开始。调用方先锁账户：和 {@link #removeDirectoryEntry} 排队，删掉之后不会再有新的。 */
+    void requireDeviceProject(Long userId, String deviceId, String projectKey) {
+        if (!dirRepository.existsByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey)) {
+            throw new IllegalArgumentException(LangText.of("项目不存在", "Project not found"));
+        }
     }
 
     /** 在线判定：ONLINE_WINDOW 窗口内有心跳。没心跳记录（从没上过线）一律离线。 */

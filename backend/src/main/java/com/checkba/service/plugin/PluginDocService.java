@@ -131,6 +131,10 @@ public class PluginDocService {
         return out;
     }
 
+    public boolean exists(String docId) {
+        return docs.existsById(docId);
+    }
+
     /** 文档存在且属于 (插件, 项目)；否则 not_found（不区分「别人的」与「不存在」）。 */
     public PluginDoc require(String pluginId, Long projectId, String docId) {
         if (docId == null || !DOC_ID.matcher(docId).matches()) {

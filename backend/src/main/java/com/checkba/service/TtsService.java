@@ -4,11 +4,13 @@
 package com.checkba.service;
 
 import com.checkba.exception.FeatureNotConfiguredException;
+import com.checkba.exception.LocalServiceBusyException;
 import com.checkba.service.pack.LocalServiceStarter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
@@ -32,11 +34,12 @@ public class TtsService {
     private static final String TEMP_AUDIO_DIR = System.getProperty("java.io.tmpdir") + File.separator + "awd_tts_audio";
     /**
      * The first reading after kokoro-service starts also loads the model: 62-107 s on a Windows 11 PC, and an idle
-     * stop makes that happen again (dev-board#2226). Must stay below the frontend's TTS_TIMEOUT.
+     * stop makes that happen again (dev-board#2226 / #2248). Must stay below the frontend's TTS_TIMEOUT.
      */
     static final int READ_TIMEOUT_MS = 180_000;
 
     private final SystemSettingService systemSettingService;
+    private final int readTimeoutMs;
 
     @Value("${external.tts.local-base-url:}")
     private String defaultLocalBaseUrl;
@@ -45,21 +48,33 @@ public class TtsService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private LocalServiceStarter starter = LocalServiceStarter.NONE;
 
-    private final RestTemplate restTemplate = buildRestTemplate();
+    private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public TtsService(SystemSettingService systemSettingService) {
+    @Autowired
+    public TtsService(SystemSettingService systemSettingService,
+                      @Value("${external.tts.read-timeout-ms:180000}") int readTimeoutMs) {
         this.systemSettingService = systemSettingService;
+        this.readTimeoutMs = readTimeoutMs > 0 ? readTimeoutMs : READ_TIMEOUT_MS;
+        this.restTemplate = buildRestTemplate(this.readTimeoutMs);
         new File(TEMP_AUDIO_DIR).mkdirs();
     }
 
-    private static RestTemplate buildRestTemplate() {
-        // 显式超时：此前无 connect/read timeout，本地 Kokoro 网络卡死会无限期挂起并占满请求线程。
-        // TTS 合成可能较慢，read 超时给宽松值。
+    public TtsService(SystemSettingService systemSettingService) {
+        this(systemSettingService, READ_TIMEOUT_MS);
+    }
+
+    int readTimeoutMs() {
+        return readTimeoutMs;
+    }
+
+    private static RestTemplate buildRestTemplate(int readTimeoutMs) {
+        // 显式超时：本地 Kokoro 网络卡死不能无限期挂起占满请求线程，
+        // 同时给足冷启动加载语音模型的读超时预算。
         org.springframework.http.client.SimpleClientHttpRequestFactory factory =
                 new org.springframework.http.client.SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(10_000);
-        factory.setReadTimeout(READ_TIMEOUT_MS);
+        factory.setReadTimeout(readTimeoutMs);
         return new RestTemplate(factory);
     }
 
@@ -190,18 +205,18 @@ public class TtsService {
             return outputFile;
         } catch (org.springframework.web.client.ResourceAccessException e) {
             if (!isServiceUnreachable(e)) {
-                // 组件在跑，只是这次合成没在读超时内给出结果。报成「请去下载组件」
-                // 会把用户支到一个和故障完全无关的地方，而真正该做的是缩短文本或重试。
-                logger.warn("Local TTS timed out (component is running): {}", e.getMessage());
-                throw new RuntimeException(LangText.of(
-                        "本地语音合成超时：文本过长或组件繁忙，请缩短文本后重试",
-                        "Local speech synthesis timed out: shorten the text or try again."), e);
+                // 组件在跑，只是这次合成没在读超时内给出结果（典型如启动后首次加载模型）。
+                // 报成 code=4091 让面板原样展示提示，不把用户支去重装组件。
+                logger.warn("Local TTS timed out (component is running, timeout={}ms): {}", readTimeoutMs, e.getMessage());
+                throw new LocalServiceBusyException("tts", LangText.of(
+                        "语音组件响应较慢（启动后首次朗读要先加载语音模型），请稍候片刻再试",
+                        "The voice component is responding slowly (the first read-aloud after a start loads the voice model). Wait a moment and try again."), e);
             }
             // 连不上：组件未启动（未下载或被删除）
             throw new FeatureNotConfiguredException("tts",
                     LangText.of("本地语音组件未就绪：请在「系统管理 → 组件管理」下载并启用语音组件",
                             "Local speech component is not running: download & enable it in Admin → Components."));
-        } catch (FeatureNotConfiguredException e) {
+        } catch (FeatureNotConfiguredException | LocalServiceBusyException e) {
             throw e;
         } catch (Exception e) {
             logger.error("Failed to generate audio via local Kokoro", e);

@@ -39,6 +39,7 @@ function workerHarness() {
     keepsSpanningAnswer: () => false, runTracked: fn => fn(), bulkFinalTextPlan: () => null, runRevisionResolution: fn => fn(),
     runAgentCommandInMarginView: (_action, fn) => fn(), tableFail: message => ({ success: false, message }),
     markSlideWriteModified() {}, errStr: e => String(e), docSeq: 1,
+    paintWaiting: null, mustRecordInline: () => false, wantsFinalText: () => false, refusedByLawyer: () => null, SLICED_EDITS: new Set(), runsBetweenSlices: () => true,
   }
   const EXEC = {
     stream_flush: () => ({ success: true }),
