@@ -23,6 +23,8 @@ import {
   createTabInputHandoff,
   classifyHandoffKeyEvent,
   isInteractiveFocusOutsideEditor,
+  noteEditorKeyboardFocused,
+  clearEditorKeyboardFocused,
   eventWallTimeMs,
   isStaleWallEvent,
 } from '../../src/utils/editorInputHandoff.js'
@@ -849,7 +851,8 @@ test('focus retries stop silently when user moves focus to external controls, gu
     }
   }
 
-  // 2c) App window is backgrounded (document.hasFocus()=false) -> pauses silently, hands off once on foreground return
+  // 2c) App window is backgrounded (document.hasFocus()=false) -> stops retrying silently and keeps handoff armed;
+  //     returning to foreground does NOT steal focus, and the first key on BODY triggers handoff into the document.
   {
     const h = createPairedHostGuestHarness()
     try {
@@ -863,12 +866,18 @@ test('focus retries stop silently when user moves focus to external controls, gu
         assert.equal(e.focusCalls, 0, 'must not call webview.focus() while app window is in background')
         assert.equal(e.toasts.length, 0, 'must not alert while app window is in background')
         assert.equal(e.vm.inputError, '')
-        // App returns to foreground
+        assert.equal(e.vm._inputHandoff.getState().armed, true, 'handoff stays armed while backgrounded')
+        // App returns to foreground: must NOT proactively steal focus
         winFocused = true
-        e.vm.onHostWindowFocus()
         await new Promise(r => setTimeout(r, 150))
-        assert.equal(e.focusCalls, 1, 'must perform one handoff when app returns to foreground')
-        assert.equal(h.doc.activeElement, e.el, 'editor frame must receive focus on foreground return')
+        assert.equal(e.focusCalls, 0, 'returning to foreground must not proactively steal focus')
+        // First key pressed on host BODY triggers handoff delivery and focuses the editor
+        const ev = e.hostKey('k')
+        assert.equal(ev.defaultPrevented, true, 'first key on BODY after returning to foreground must be captured')
+        await new Promise(r => setTimeout(r, 150))
+        assert.ok(e.ops.some(([a, p]) => a === 'insert_at_cursor' && p.text === 'k'), 'first key must be delivered to document')
+        assert.equal(e.focusCalls, 1, 'first key triggers handoff focus once')
+        assert.equal(h.doc.activeElement, e.el, 'editor frame receives focus after first-key handoff')
       } finally {
         e.destroy()
       }
@@ -1115,6 +1124,124 @@ test('open failure states (openFailed, loadFailed, bootFailed, noWebGL) discard 
     } finally {
       h.close()
     }
+  }
+})
+
+test('new editor B takes focus when hidden/inert/standby old frame A still holds focus, while yielding to visible split sibling', () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="wrapA"><iframe id="frA"></iframe></div><div id="wrapB"><iframe id="frB"></iframe></div></body></html>')
+  const win = dom.window, doc = win.document
+  try {
+    const wrapA = doc.getElementById('wrapA')
+    const frA = doc.getElementById('frA')
+    const frB = doc.getElementById('frB')
+    frA.getClientRects = () => [{ width: 400, height: 300 }]
+    frB.getClientRects = () => [{ width: 400, height: 300 }]
+
+    // Visible, active sibling frame (split view) -> B MUST yield
+    assert.equal(isInteractiveFocusOutsideEditor(frA, frB, { document: doc, window: win, checkModal: false, respectSiblingFrame: true }), true)
+
+    // Old frame marked inert -> B MUST NOT yield
+    frA.inert = true
+    assert.equal(isInteractiveFocusOutsideEditor(frA, frB, { document: doc, window: win, checkModal: false, respectSiblingFrame: true }), false)
+    frA.inert = false
+
+    // Old frame disabled via tabindex=-1 -> B MUST NOT yield
+    frA.setAttribute('tabindex', '-1')
+    assert.equal(isInteractiveFocusOutsideEditor(frA, frB, { document: doc, window: win, checkModal: false, respectSiblingFrame: true }), false)
+    frA.removeAttribute('tabindex')
+
+    // Old frame inside .libre-standby wrapper (even before visibility style flushes) -> B MUST NOT yield
+    wrapA.className = 'libre-standby'
+    assert.equal(isInteractiveFocusOutsideEditor(frA, frB, { document: doc, window: win, checkModal: false, respectSiblingFrame: true }), false)
+    wrapA.className = ''
+
+    // Old frame hidden via display:none or visibility:hidden -> B MUST NOT yield
+    wrapA.style.visibility = 'hidden'
+    assert.equal(isInteractiveFocusOutsideEditor(frA, frB, { document: doc, window: win, checkModal: false, respectSiblingFrame: true }), false)
+    wrapA.style.visibility = ''
+    wrapA.style.display = 'none'
+    assert.equal(isInteractiveFocusOutsideEditor(frA, frB, { document: doc, window: win, checkModal: false, respectSiblingFrame: true }), false)
+  } finally {
+    dom.window.close()
+  }
+})
+
+test('guest ignores stale or inactive focus-editor when old editor was just switched away before focus-editor landed', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const eA = h.makePairedEditor({ active: false })
+    try {
+      eA.setActive(true)
+      await new Promise(r => setTimeout(r, 120))
+      const ep1 = eA.vm._activeEpoch
+      assert.ok(ep1 > 0)
+      assert.equal(eA.guest.isActive(), true)
+
+      // Switch A away right as an in-flight focus-editor(ep1) is about to land
+      eA.setActive(false)
+      await new Promise(r => setTimeout(r, 30))
+      assert.equal(eA.guest.isActive(), false)
+
+      const ackCountBefore = eA.sentToHost.filter(m => m.type === 'focus-ack').length
+      h.swap(h.gw, () => {
+        eA.guest.onMsg({ __lo: 'lo-relay', type: 'focus-editor', epoch: ep1 })
+      })
+      assert.equal(eA.guest.isActive(), false, 'stale focus-editor must NEVER reactivate an inactive guest')
+      assert.notEqual(h.gw.document.activeElement, eA.guest.overlay.element, 'stale focus-editor must NEVER steal focus to inactive guest overlay')
+      const focusAcks = eA.sentToHost.filter(m => m.type === 'focus-ack')
+      assert.equal(focusAcks.length, ackCountBefore + 1)
+      assert.equal(focusAcks.at(-1).focused, false, 'inactive guest must report focused=false on stale focus-editor')
+      assert.equal(focusAcks.at(-1).active, false, 'inactive guest must report active=false on stale focus-editor')
+
+      // Reactivate A on a newer epoch ep2, then deliver an obsolete focus-editor(ep1)
+      eA.setActive(true)
+      await new Promise(r => setTimeout(r, 120))
+      const ep2 = eA.vm._activeEpoch
+      assert.ok(ep2 > ep1)
+      h.swap(h.gw, () => {
+        eA.guest.overlay.element.blur()
+        const ackBeforeStale = eA.sentToHost.filter(m => m.type === 'focus-ack').length
+        eA.guest.onMsg({ __lo: 'lo-relay', type: 'focus-editor', epoch: ep1 })
+        assert.notEqual(h.gw.document.activeElement, eA.guest.overlay.element, 'obsolete epoch focus-editor must not focus overlay')
+        const acksAfter = eA.sentToHost.filter(m => m.type === 'focus-ack')
+        assert.equal(acksAfter.length, ackBeforeStale + 1)
+        assert.equal(acksAfter.at(-1).focused, false, 'obsolete epoch focus-editor must report focused=false')
+      })
+    } finally {
+      eA.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
+test('split view lastFocusedEditor yields to visible active right pane C even if host activeElement is stale, clears on host mousedown or same-pane deactivation', () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="tabB">B</div><iframe id="frA"></iframe><iframe id="frB"></iframe><iframe id="frC"></iframe></body></html>')
+  const win = dom.window, doc = win.document
+  try {
+    const frA = doc.getElementById('frA')
+    const frB = doc.getElementById('frB')
+    const frC = doc.getElementById('frC')
+    for (const f of [frA, frB, frC]) f.getClientRects = () => [{ width: 400, height: 300 }]
+
+    // User clicked right pane C -> guest reported guest-focused, while host activeElement still reports BODY (or stale frA)
+    let cActive = true
+    noteEditorKeyboardFocused(frC, () => cActive, win)
+    assert.equal(isInteractiveFocusOutsideEditor(doc.body, frB, { document: doc, window: win, checkModal: false, respectSiblingFrame: true }), true, 'B must yield to active visible right pane C')
+
+    // Host mousedown (e.g. clicking tab B) clears lastFocusedEditor -> B takes focus normally
+    win.dispatchEvent(new win.MouseEvent('mousedown', { bubbles: true }))
+    assert.equal(isInteractiveFocusOutsideEditor(doc.body, frB, { document: doc, window: win, checkModal: false, respectSiblingFrame: true }), false, 'host mousedown must clear lastFocusedEditor so tab click takes focus')
+
+    // Same-pane old editor A was last focused, then deactivated (isStillActive=false / inert) -> B MUST NOT yield
+    let aActive = true
+    noteEditorKeyboardFocused(frA, () => aActive, win)
+    aActive = false
+    assert.equal(isInteractiveFocusOutsideEditor(doc.body, frB, { document: doc, window: win, checkModal: false, respectSiblingFrame: true }), false, 'deactivated same-pane A must not block B')
+    clearEditorKeyboardFocused(frA)
+  } finally {
+    clearEditorKeyboardFocused()
+    dom.window.close()
   }
 })
 

@@ -97,6 +97,7 @@ const q = new URLSearchParams(location.search)
 // accept keyboard input or steal focus until activated by the host.
 let editorActive = q.get('active') !== '0'
 let editorActiveEpoch = 0
+let editorMaxEpoch = 0
 let editorActivatedAtWallMs = 0
 let editorDeactivatedAtWallMs = 0
 const guestHasFocus = () => (typeof document.hasFocus === 'function' ? !!document.hasFocus() : true)
@@ -155,6 +156,12 @@ window.addEventListener('pointerdown', (e) => {
   try { activeOverlay?.setActive?.(true, { epoch: editorActiveEpoch, focus: false }) } catch (_) {}
   try { hostTransport.send({ __lo: 'lo-relay', type: 'active-recovered', epoch: editorActiveEpoch }) } catch (_) {}
 }, true)
+const notifyHostGuestFocused = () => {
+  if (!editorActive) return
+  try { hostTransport.send({ __lo: 'lo-relay', type: 'guest-focused', epoch: editorActiveEpoch }) } catch (_) {}
+}
+window.addEventListener('focus', notifyHostGuestFocused)
+document.addEventListener('focusin', notifyHostGuestFocused, true)
 // The app locale's editor dictionary for self-drawn panels; resolves long before the engine boots and they attach.
 let guestEditorDictionary = null
 if (q.get('applang')) loadGuestEditorDictionary(q.get('applang')).then(d => { guestEditorDictionary = d })
@@ -458,8 +465,24 @@ try {
     if (msg.type === 'set-theme') { applyTheme(msg.theme); applySkinTokens(msg.tokens); return }
     if (msg.type === 'cover-right') { setCoverRight(msg.px); return }
     if (msg.type === 'set-active') {
-      editorActive = msg.active !== false
-      editorActiveEpoch = Number(msg.epoch) || 0
+      const nextActive = msg.active !== false
+      const incomingEpoch = Number(msg.epoch) || 0
+      if (nextActive && incomingEpoch > 0 && incomingEpoch < editorMaxEpoch) {
+        try {
+          hostTransport.send({
+            __lo: 'lo-relay',
+            type: 'active-ack',
+            epoch: incomingEpoch,
+            active: editorActive,
+            focused: false,
+            stale: true,
+          })
+        } catch (_) {}
+        return
+      }
+      editorActive = nextActive
+      editorActiveEpoch = nextActive ? incomingEpoch : 0
+      if (nextActive && incomingEpoch > editorMaxEpoch) editorMaxEpoch = incomingEpoch
       if (editorActive) {
         editorActivatedAtWallMs = Number.isFinite(msg.activatedAtWallMs) ? msg.activatedAtWallMs : 0
         editorDeactivatedAtWallMs = 0
@@ -494,12 +517,21 @@ try {
       return
     }
     if (msg.type === 'focus-editor') {
-      const epoch = msg.epoch != null ? (Number(msg.epoch) || 0) : editorActiveEpoch
-      if (!editorActive) {
-        editorActive = true
-        editorActiveEpoch = epoch
-        editorDeactivatedAtWallMs = 0
-        try { activeOverlay?.setActive?.(true, { epoch, focus: false }) } catch (_) {}
+      const hasEpoch = msg.epoch != null && Number(msg.epoch) > 0
+      const epoch = hasEpoch ? Number(msg.epoch) : editorActiveEpoch
+      const epochStale = hasEpoch && ((editorActiveEpoch > 0 && epoch !== editorActiveEpoch) || epoch < editorMaxEpoch)
+      if (!editorActive || epochStale) {
+        try {
+          hostTransport.send({
+            __lo: 'lo-relay',
+            type: 'focus-ack',
+            epoch,
+            active: editorActive,
+            focused: false,
+            stale: epochStale,
+          })
+        } catch (_) {}
+        return
       }
       const subFocused = hasGuestSubControlFocus(activeOverlay && activeOverlay.element)
       if (!subFocused) {

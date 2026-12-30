@@ -21,6 +21,34 @@
 import { activeModalLayer } from './modalFocusGuard.js'
 
 let switchEpochSeq = 0
+// Single host-side record of which embedded editor last actually acquired keyboard focus
+// (split-pane P1 protection: clicking right-pane C's canvas moves keyboard into C without
+// firing a host click, so a background script switch in left pane must yield to C).
+let lastFocusedEditor = null // { frameEl, isStillActive }
+const pointerClearWindows = new WeakSet()
+
+function ensureHostPointerClearListener(win) {
+  if (!win || typeof win.addEventListener !== 'function' || pointerClearWindows.has(win)) return
+  pointerClearWindows.add(win)
+  const clear = () => { lastFocusedEditor = null }
+  win.addEventListener('mousedown', clear, true)
+  win.addEventListener('pointerdown', clear, true)
+}
+
+export function noteEditorKeyboardFocused(frameEl, isStillActive = null, win = typeof window !== 'undefined' ? window : null) {
+  ensureHostPointerClearListener(win || frameEl?.ownerDocument?.defaultView || null)
+  if (!frameEl) return
+  lastFocusedEditor = {
+    frameEl,
+    isStillActive: typeof isStillActive === 'function' ? isStillActive : () => true,
+  }
+}
+
+export function clearEditorKeyboardFocused(frameEl = null) {
+  if (!frameEl || (lastFocusedEditor && lastFocusedEditor.frameEl === frameEl)) {
+    lastFocusedEditor = null
+  }
+}
 
 export function nextInputSwitchEpoch() {
   switchEpochSeq += 1
@@ -117,10 +145,22 @@ const BUTTON_CONTROL_SELECTOR = [
 ].join(', ')
 
 function isVisibleFrame(el, win) {
-  if (!el || el.inert) return false
+  if (!el || el.isConnected === false || el.inert || el.hidden) return false
   try {
+    if (typeof el.getAttribute === 'function') {
+      if (el.getAttribute('inert') != null || el.getAttribute('tabindex') === '-1') return false
+    }
+    if (typeof el.closest === 'function' && el.closest('[inert], [hidden], [aria-hidden="true"], .libre-standby')) return false
     if (typeof el.getClientRects === 'function' && !el.getClientRects().length) return false
-    if (win && typeof win.getComputedStyle === 'function' && win.getComputedStyle(el).visibility === 'hidden') return false
+    if (win && typeof win.getComputedStyle === 'function') {
+      let cur = el
+      while (cur && cur.nodeType === 1) {
+        if (cur.inert || cur.hidden) return false
+        const st = win.getComputedStyle(cur)
+        if (st && (st.display === 'none' || st.visibility === 'hidden')) return false
+        cur = cur.parentElement
+      }
+    }
   } catch (_) { /* ignore */ }
   return true
 }
@@ -133,11 +173,20 @@ function isVisibleFrame(el, win) {
 export function isInteractiveFocusOutsideEditor(el, editorFrameEl = null, opts = {}) {
   const doc = opts.document || (typeof document !== 'undefined' ? document : null)
   const win = opts.window || (typeof window !== 'undefined' ? window : null)
+  ensureHostPointerClearListener(win)
   if (opts.modalOpen === true) return true
   if (opts.checkModal !== false && doc && win) {
     try {
       if (activeModalLayer(doc, win)) return true
     } catch (_) { /* ignore */ }
+  }
+  // In split view, another visible, active, non-inert editor that actually owns keyboard
+  // focus must keep focus even when host `document.activeElement` is stale or BODY.
+  if (opts.respectSiblingFrame && lastFocusedEditor && lastFocusedEditor.frameEl && lastFocusedEditor.frameEl !== editorFrameEl) {
+    const sameDoc = !doc || !lastFocusedEditor.frameEl.ownerDocument || lastFocusedEditor.frameEl.ownerDocument === doc
+    if (sameDoc && lastFocusedEditor.isStillActive() && isVisibleFrame(lastFocusedEditor.frameEl, win)) {
+      return true
+    }
   }
   if (!el || (doc && (el === doc.body || el === doc.documentElement))) return false
   if (editorFrameEl && el === editorFrameEl) return false
@@ -279,6 +328,14 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
       if (!active) return
       armed = true
       guestFocused = false
+    },
+
+    noteEditorFocused(frameEl, isStillActive = null, win = typeof window !== 'undefined' ? window : null) {
+      noteEditorKeyboardFocused(frameEl, isStillActive, win)
+    },
+
+    clearEditorFocused(frameEl = null) {
+      clearEditorKeyboardFocused(frameEl)
     },
 
     markGuestFocused(ackEpoch) {
