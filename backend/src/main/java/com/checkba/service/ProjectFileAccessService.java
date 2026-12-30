@@ -308,6 +308,8 @@ public class ProjectFileAccessService {
         boolean concerns(Long projectId);
         /** Whether such a place lies in this project's folder, or the project's folder in such a vault. */
         boolean overlaps(Long projectId);
+        /** Whether this project's folder itself lies in such a place, so that everything in the project does. */
+        boolean coversProject(Long projectId);
     }
 
     private static volatile LocalAiPlaces localAiPlaces;
@@ -489,6 +491,86 @@ public class ProjectFileAccessService {
         return !files.wasRecordingKeptFromAi(audioFileId) ? null : LangText.of(
                 "这段录音删除之前设为不给 AI 看，所以它的转写稿也不给 AI 看。需要给 AI 看时，请先导出转写稿，再在导出的文件上改。",
                 "This recording was set as not for the AI before it was deleted, so its transcript is not given to the AI either. To let the AI see it, export the transcript and change the setting on that file.");
+    }
+
+    // ---- dev-board#484: what may leave for a transcription service. ----
+
+    /**
+     * Whether this recording may be handed to a transcription service now; null, or what to tell the lawyer. Ask again
+     * right before every send: a queue or a conversion can take minutes, and the answer then is the one that counts.
+     *
+     * <p>The answer is the same for every service, the one on this computer included: what the AI may not read is not
+     * transcribed. Whatever cannot be told is a refusal, and a refusal never means "send it somewhere else".
+     */
+    public String sendRefusal(Long projectId, Long audioFileId, Long operator) {
+        try {
+            if (!canAddFiles(projectId, operator)) {
+                return LangText.of("你现在没有修改这个案卷的权限，录音没有送去转写。",
+                        "You currently have no permission to change this matter, so the recording was not sent for transcription.");
+            }
+            ProjectFile audio = audioFileId == null ? null : files.findById(audioFileId).orElse(null);
+            if (audio == null || !Objects.equals(audio.getProjectId(), projectId)) {
+                return LangText.of("这个案卷里找不到这段录音，没有送去转写。请刷新文件列表后重试。",
+                        "This recording can no longer be found in this matter, so it was not sent for transcription. Refresh the file list and try again.");
+            }
+            if (Boolean.TRUE.equals(audio.getIsDeleted())) {
+                return LangText.of("这段录音在回收站里，没有送去转写。恢复录音后可以重试。",
+                        "This recording is in the recycle bin, so it was not sent for transcription. Restore it and try again.");
+            }
+            if (canAiRead(audio)) return null;
+            if (!isAiMarked(audio) && inLocalAiPlace(audio)) {
+                return LangText.of("这段录音在知识库里设为“只用本机 AI”的文件夹中，没有送去转写。目前这里的录音也还不能在本机转写；需要转写时，可以把它移到别的文件夹。",
+                        "This recording is in a knowledge base folder set to local AI only, so it was not sent for transcription. For now it cannot be transcribed on this computer either. To transcribe it, move it to another folder.");
+            }
+            return LangText.of("这段录音已设为不给 AI 看，没有送去转写。需要转写时，请先在录音上改为可以给 AI 看。",
+                    "This recording is set as not for the AI, so it was not sent for transcription. To transcribe it, first let the AI see the recording.");
+        } catch (RuntimeException unknown) {
+            return sendUnknown();
+        }
+    }
+
+    /** The same where the check itself may not be there; without it nothing is sent. */
+    public static String sendRefusal(ProjectFileAccessService access, Long projectId, Long audioFileId, Long operator) {
+        return access == null ? sendUnknown() : access.sendRefusal(projectId, audioFileId, operator);
+    }
+
+    /**
+     * Whether speech recorded for this project may go to the dictation service now; null, or what to tell the user. The
+     * project comes from the caller, so it counts only when this user is really in it. There is no file here to ask about.
+     */
+    public String dictationRefusal(Long projectId, Long userId) {
+        try {
+            if (projectId == null) {
+                return LangText.of("请先选择案卷，再用语音输入。", "Choose a matter first, then use voice input.");
+            }
+            if (!members.hasReadPermission(projectId, userId)) {
+                return LangText.of("你现在没有这个案卷的权限，语音没有送出。",
+                        "You currently have no access to this matter, so the speech was not sent.");
+            }
+            LocalAiPlaces places = localAiPlaces;
+            if (places != null && places.coversProject(projectId)) {
+                return LangText.of("这个案卷在知识库里设为“只用本机 AI”的文件夹中，语音没有送出。请直接打字。",
+                        "This matter is in a knowledge base folder set to local AI only, so the speech was not sent. Please type instead.");
+            }
+            return null;
+        } catch (RuntimeException unknown) {
+            return dictationUnknown();
+        }
+    }
+
+    /** The same where the check itself may not be there; without it nothing is sent. */
+    public static String dictationRefusal(ProjectFileAccessService access, Long projectId, Long userId) {
+        return access == null ? dictationUnknown() : access.dictationRefusal(projectId, userId);
+    }
+
+    private static String dictationUnknown() {
+        return LangText.of("现在无法确认这个案卷能不能用语音输入，所以语音没有送出。请稍后重试。",
+                "Whether voice input may be used in this matter cannot be confirmed right now, so the speech was not sent. Please try again later.");
+    }
+
+    private static String sendUnknown() {
+        return LangText.of("现在无法确认这段录音能不能送去转写，所以没有送出。请稍后重试。",
+                "Whether this recording may be sent for transcription cannot be confirmed right now, so it was not sent. Please try again later.");
     }
 
     /** Projects with a file that was kept from the AI at this time or later. */

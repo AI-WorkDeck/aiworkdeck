@@ -176,7 +176,7 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
 
 `ProjectTranscriptVocabulary` / `ProjectTranscriptConsent` 只在本机业务数据库保存，不属于 ProjectFile，也不加入云同步/手机目录。项目彻底删除在现有事务清理两表。`TranscriptConsentService` 只保存案卷、实际服务商、告知版本、来源规则及操作者的一次选择；默认关闭，相同范围不重复写入，撤回立即失效。选择记录不是发送许可。
 
-这一块没有 HTTP 入口或前端开关；`Preview.sendingAvailable` 固定为 false，既有转写不读这份名单，也不会标“已用词”。`rememberChoice` 暂为包内方法，只供后续受控接线。实际发送记录见下面「提交尝试」；分享/撤权后对派生转写正文的检查见「转写稿跟着来源材料走」；统一发送判定须等 #2844 合入后接最终 `LocalAiPlaces`，不能自行增加本机判断。隐私文字上线且 B/F 有实际发送能力后才能开放开关。
+这一块没有 HTTP 入口或前端开关；`Preview.sendingAvailable` 固定为 false，既有转写不读这份名单，也不会标“已用词”。`rememberChoice` 暂为包内方法，只供后续受控接线。实际发送记录见下面「提交尝试」；分享/撤权后对派生转写正文的检查见「转写稿跟着来源材料走」；录音能不能送出见「送去转写前的判定」；准备和发送词单接线时用同一个判定，不能自行增加本机判断。隐私文字上线且 B/F 有实际发送能力后才能开放开关。
 
 验证：`TranscriptVocabularyServiceTest`、`TranscriptConsentServiceTest`；`MeetingOriginalH2FileTest`/`MeetingOriginalPostgres14Test` 同时验证新增表及回滚，`ProjectDeleteCascadeTest` 验证两表的项目删除与事务回滚。专项 CI 收录这些测试；存储与模拟权限检查不代表真实上游已使用名单。
 
@@ -193,6 +193,23 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
 - 删录音、删案卷与原稿同一事务删 attempt（`deleteWithOriginals`、`PROJECT_SCOPED_ENTITIES`）。
 
 验证：`MeetingOriginalDatabaseTest`（H2 与 PG14 共用）、`MeetingTranscriptionLocalPathTest`、`ProjectDeleteCascadeTest`。
+
+## 送去转写前的判定（dev-board#484，C＋D，0.101.0）
+
+录音能不能送去转写只问一处：`ProjectFileAccessService.sendRefusal(projectId, audioFileId, operator)`，返回 null 才可送，否则是给律师看的整句原因。它依次核：操作人现在能不能改这个案卷、录音在不在这个案卷、在不在回收站、`canAiRead`（含「不给 AI 看」和「只用本机 AI」的文件夹）。**查不到、读不出、抛错、判定服务不在，都是拒绝**，不得 `catch` 后照常发送。
+
+- **每次即将送出前重判，不沿用开始时的结果**。`MeetingTranscriptionService` 在开始、后台出队、转码之后、取平台凭证之后、上传之后各问一次（`requireMaySend` / `sendableAttempt`）。新增任何把录音送出去的步骤，前面都要再调 `sendableAttempt`。
+- 拒绝就停：原因落到会议的 `error`，不换别的档重试。自备 Key 的，已上传的那份立即删；平台档没有删除接口，传完才被拦的由平台按 24 小时清理。
+- **本机转写档一视同仁拒绝**：不给 AI 看的录音也不送本机 Whisper。可信本机转写是事项 B，做之前不要在这里开口子。`LocalAsrClient` 另核地址：填的是外部地址就按送出这台电脑处理，不跟随跳转。
+- 已经提交的任务，恢复查询和取结果不再拦：没有新的录音送出，拦下只会让已付费的稿子丢掉。
+- 操作人是参数，不从线程里取：`startTranscription(meetingId, operator)`。
+- 录音结束后自动转写被拒，会议照常存下，`finish` 带 `sendRefusal`，`register-file` 带 `refusal`；面板显示原因，不当成报错。
+
+短听写没有文件可核，只核案卷：`POST /api/voice/dictate` **必须带 `projectId`**，由 `dictationRefusal` 核对本人确实在这个案卷、案卷目录不在「只用本机 AI」的文件夹里；每次发出请求前（含重发）各核一次。插件没选案卷时不开麦克风。
+
+手机上传、手机云整理和直接归档还没接这个判定（下一个 PR）。
+
+验证：`MeetingTranscriptionSendGateTest`（三档逐个问题改为拒绝，核停在哪一步、哪些请求没有发出）、`VoiceDictationSendGateTest`、`TranscriptSourceRulesTest`、`VaultLocalAiFoldersTest`、`LocalAsrClientTest`、`MeetingRecordingFileAccessTest`；前端 `tests/meeting-recorder/skip-silent-autotranscribe.test.mjs`，插件 `taskpane/lib/api.test.js`。
 
 ## 转写稿跟着来源材料走（dev-board#484，C＋D，0.101.0）
 

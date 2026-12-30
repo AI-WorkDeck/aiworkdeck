@@ -149,9 +149,10 @@ class CloudUserConsentTest {
         refused(() -> inTurn(7L, () -> factory.getChatModel("qwen3.8-max")));
         refused(() -> inTurn(7L, () -> factory.getPlatformChatModel(Duration.ofSeconds(3), 10)));
         VoiceDictationService dictation = new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, "m");
+        VoiceDictationServiceTest.sendable(dictation);
         dictation.setCrossBorderConsent(consent);
         String audio = java.util.Base64.getEncoder().encodeToString(new byte[2048]);
-        refused(() -> dictation.transcribe(7L, audio, "wav", 1000));
+        refused(() -> dictation.transcribe(7L, 5L, audio, "wav", 1000));
         verify(channel, never()).connection();
         verify(channel, never()).resolveFor(any());
         assertEquals(0, sent.get());

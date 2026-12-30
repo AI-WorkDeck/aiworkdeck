@@ -23,8 +23,11 @@ const finishArgList = []
 export const finishMeetingRecording = async (meetingId, durationMs, transcribe) => {
   finishCalls += 1
   finishArgList.push({ meetingId, durationMs, transcribe })
-  return { id: 'm1', status: 'RECORDED' }
+  return { id: 'm1', status: 'RECORDED', ...(sendRefusal ? { sendRefusal } : {}) }
 }
+// 后端说这段录音不能送去转写时，finish 照常返回会议并带上整句原因（dev-board#484）
+let sendRefusal = ''
+export const setSendRefusal = (reason) => { sendRefusal = reason }
 export const finishArgs = () => finishArgList
 export const finishCallCount = () => finishCalls
 // 断言里要能读出 attempt，所以把参数一起编进返回值

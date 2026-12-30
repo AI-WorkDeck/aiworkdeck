@@ -32,8 +32,12 @@ class LocalAsrClientTest {
     }
 
     private static LocalAsrClient client(String healthBody, boolean packReady) {
+        return client(healthBody, packReady, "http://127.0.0.1:8890");
+    }
+
+    private static LocalAsrClient client(String healthBody, boolean packReady, String base) {
         SystemSettingService settings = mock(SystemSettingService.class);
-        when(settings.get(eq(LocalAsrClient.SETTING_BASE_URL), anyString())).thenReturn("http://127.0.0.1:8890");
+        when(settings.get(eq(LocalAsrClient.SETTING_BASE_URL), anyString())).thenReturn(base);
         NativePackService packs = mock(NativePackService.class);
         when(packs.isReady("asr-runtime")).thenReturn(packReady);
         return new LocalAsrClient(settings, packs, "http://127.0.0.1:8890") {
@@ -130,5 +134,23 @@ class LocalAsrClientTest {
         assertEquals("http://127.0.0.1:8890", new LocalAsrClient(settings, packs, "").baseUrl());
         assertEquals("http://127.0.0.1:9001", new LocalAsrClient(settings, packs, "http://127.0.0.1:9001/").baseUrl(),
                 "尾斜杠要去掉，否则拼出 //health");
+    }
+
+    @Test
+    @DisplayName("dev-board#484：填了别处的地址，就不能再说录音不离开这台电脑")
+    void aServiceElsewhereIsNotCalledOnDevice() {
+        for (boolean modelReady : List.of(true, false)) {
+            String health = "{\"status\":\"ok\",\"model\":\"m\",\"modelReady\":" + modelReady + "}";
+            LocalAsrClient.ProbeResult here = client(health).probe(), elsewhere = client(health, true, "http://192.168.1.9:8890").probe();
+            String own = here.message() + here.nextStep(), other = elsewhere.message() + elsewhere.nextStep();
+            assertTrue(own.contains("本机") && (own.contains("不会离开这台电脑") || own.contains("不出本机")), own);
+            assertFalse(other.contains("不会离开") || other.contains("不出本机"), other);
+            assertEquals(modelReady, other.contains("录音会发到你填写的地址"), other);
+            assertNotMistakenForLogout(elsewhere);
+        }
+        for (String own : List.of("http://127.0.0.1:8890", "http://localhost:1", "http://LOCALHOST", "http://[::1]:8890", "http://127.8.0.1"))
+            assertTrue(LocalAsrClient.onThisComputer(own), own);
+        for (String other : List.of("http://127.0.0.1.example.com", "http://asr.example.com", "http://10.0.0.2:8890", "http://localhost.example.com",
+                "http://127.0.0.1@example.com", "http://[::2]", "not a url", "")) assertFalse(LocalAsrClient.onThisComputer(other), other);
     }
 }

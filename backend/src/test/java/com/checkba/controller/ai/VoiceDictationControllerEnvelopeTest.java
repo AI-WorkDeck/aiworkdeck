@@ -56,7 +56,7 @@ class VoiceDictationControllerEnvelopeTest {
     @Test
     @DisplayName("没有账户 → HTTP 200 + 4011（reason=dictation）")
     void noAccountIs4011() {
-        when(service.transcribe(anyLong(), anyString(), anyString(), anyLong()))
+        when(service.transcribe(anyLong(), any(), anyString(), anyString(), anyLong()))
                 .thenThrow(AccountRequired.exception(AccountRequired.REASON_DICTATION, "需要连接账户"));
         Map<String, Object> body = call();
         assertEquals(4011, body.get("code"));
@@ -67,7 +67,7 @@ class VoiceDictationControllerEnvelopeTest {
     @Test
     @DisplayName("通道故障（原 502 纯文本）→ HTTP 200 + code=1 JSON")
     void upstreamFailureIsJson() {
-        when(service.transcribe(anyLong(), anyString(), anyString(), anyLong()))
+        when(service.transcribe(anyLong(), any(), anyString(), anyString(), anyLong()))
                 .thenThrow(new IllegalStateException("听写服务暂时不可达"));
         Map<String, Object> body = call();
         assertEquals(1, body.get("code"));
@@ -77,9 +77,22 @@ class VoiceDictationControllerEnvelopeTest {
     @Test
     @DisplayName("参数问题（原 400 纯文本）→ HTTP 200 + code=1 JSON")
     void badInputIsJson() {
-        when(service.transcribe(anyLong(), anyString(), anyString(), anyLong()))
+        when(service.transcribe(anyLong(), any(), anyString(), anyString(), anyLong()))
                 .thenThrow(new IllegalArgumentException("音频格式仅支持 wav/mp3"));
         Map<String, Object> body = call();
         assertEquals(1, body.get("code"));
+    }
+
+    @Test
+    @DisplayName("dev-board#484：案卷号原样交给服务核对；没带或不是数字就当没有案卷")
+    void theProjectIsHandedToTheCheck() {
+        when(service.transcribe(anyLong(), any(), anyString(), anyString(), anyLong())).thenReturn(new VoiceDictationService.Dictation("ok"));
+        for (Object[] c : new Object[][]{{12, 12L}, {"12", 12L}, {"x", null}, {null, null}}) {
+            Map<String, Object> body = new java.util.HashMap<>(BODY);
+            if (c[0] != null) body.put("projectId", c[0]);
+            controller.dictate(body, null);
+            verify(service).transcribe(7L, (Long) c[1], "AAAA", "wav", 1000);
+            clearInvocations(service);
+        }
     }
 }

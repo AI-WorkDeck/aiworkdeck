@@ -947,7 +947,8 @@ export default {
           if (this._destroyed) return
           this._meetingSeq++
           this.applyMeeting(res && res.meeting)
-          if (res && res.configured === false) this.toast(this.$t('files.captions.notConfigured'))
+          if (res && res.refusal) this.toast(res.refusal)
+          else if (res && res.configured === false) this.toast(this.$t('files.captions.notConfigured'))
           else if (res && res.submitted) this.toast(this.$t('files.captions.submitted'))
           else if (this.captionState === 'pending') this.toast(this.$t('files.captions.noticePending'))
         } else {

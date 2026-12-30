@@ -45,4 +45,10 @@ final class MeetingTranscriptionTestPersistence {
         });
         return repo;
     }
+
+    /** The recording may be sent; what a refusal does is in MeetingTranscriptionSendGateTest. */
+    static MeetingTranscriptionService sendable(MeetingTranscriptionService service) {
+        service.fileAccess = mock(com.checkba.service.ProjectFileAccessService.class);
+        return service;
+    }
 }

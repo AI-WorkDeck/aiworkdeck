@@ -37,6 +37,7 @@ export const recorderState = reactive({
   // 最近一次结束录音时没有自动提交转写的原因：null | 'too-short' | 'silent'（BUG-57）
   // | 'declined'（平台档付费确认被取消，dev-board#968）
   autoTranscribeSkipped: null,
+  autoTranscribeRefusal: '', // 后端说这段录音不能送去转写时的整句原因（dev-board#484）
   // 本场录音已按项目开关进了「录音自动转写并生成笔录」流水线（后端建档时打的 PENDING，dev-board#1888）：
   // 费用与授权在开启开关时确认过一次，结束录音不再逐次弹付费确认
   autoInterview: false,
@@ -162,6 +163,7 @@ export async function startRecording(projectId, deviceId, options = {}) {
     recorderState.seconds = 0
     recorderState.uploadedBytes = 0
     recorderState.autoTranscribeSkipped = null
+    recorderState.autoTranscribeRefusal = ''
     recorderState.autoInterview = meeting.autoInterview === 'PENDING'
     peakLevel = 0
     meterAvailable = false
@@ -252,7 +254,9 @@ export async function stopRecording() {
   try {
     // 过短 / 全程无声 / 用户没确认付费：只不自动提交，会议留在「未转写」，用户可手动点「开始转写」
     meeting = await finishMeetingRecording(meetingId, durationMs, transcribe ? undefined : false)
-    recorderState.autoTranscribeSkipped = decision.transcribe && !transcribe ? 'declined' : decision.reason
+    recorderState.autoTranscribeRefusal = (meeting && meeting.sendRefusal) || ''
+    recorderState.autoTranscribeSkipped = recorderState.autoTranscribeRefusal ? 'refused'
+      : decision.transcribe && !transcribe ? 'declined' : decision.reason
   } catch (e) {
     console.error('[meeting] finish 失败', e)
     recorderState.error = t('meeting.finishWriteBackFailed', { message: errorText(e) })

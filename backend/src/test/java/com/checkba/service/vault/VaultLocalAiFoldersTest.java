@@ -541,6 +541,22 @@ class VaultLocalAiFoldersTest {
     }
 
     @Test
+    void aProjectIsCoveredWhenItsOwnFolderIs() throws Exception {
+        when(storage.projectRoot(1L)).thenReturn(root.resolve("Matters/Acme"));
+        when(storage.projectRoot(2L)).thenReturn(Files.createDirectories(tmp.resolve("case")));
+        when(storage.projectRoot(3L)).thenReturn(root);
+        assertFalse(folders.coversProject(1L) || folders.coversProject(2L) || folders.coversProject(3L));
+        folders.set("Matters", true);
+        assertTrue(folders.coversProject(1L));
+        assertFalse(folders.coversProject(2L));
+        assertFalse(folders.coversProject(3L), "only a folder of it is closed");
+        write("{");
+        assertTrue(folders.coversProject(1L) && folders.coversProject(3L), "the list cannot be read");
+        when(storage.hasLocalRootForVersionLock(2L)).thenThrow(new IllegalStateException("database away"));
+        assertTrue(folders.coversProject(2L));
+    }
+
+    @Test
     void onAServerThereIsNothingToCloseAndNoPlaceIsRegistered() {
         folders.disconnect();
         var server = new VaultLocalAiFolders(vault, settings, storage, false);

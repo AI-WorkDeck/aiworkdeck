@@ -5869,7 +5869,7 @@ export default {
         uni.showToast({
           title: res && res.submitted
             ? this.$t('fileTree.transcribeSubmitted')
-            : this.$t(res && res.noticePending ? 'fileTree.transcribeNoticePending' : 'fileTree.transcribeRegistered'),
+            : (res && res.refusal) || this.$t(res && res.noticePending ? 'fileTree.transcribeNoticePending' : 'fileTree.transcribeRegistered'),
           icon: 'none'
         })
       } catch (error) {

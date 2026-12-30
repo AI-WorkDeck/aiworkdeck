@@ -107,6 +107,22 @@ test('自动转写前先经付费确认：取消则不提交，并留下 decline
   }
 })
 
+// dev-board#484：录音不许送去转写时照常结束，把后端那句原因留给面板；下一场不带着上一场的原因
+test('后端不许送去转写：录音照常结束，留下整句原因', async () => {
+  stubs.setSendRefusal('synthetic reason')
+  try {
+    const { rec } = await recordAndStop('refused', { amplitude: 40, seconds: 7 })
+    assert.equal(rec.recorderState.autoTranscribeSkipped, 'refused')
+    assert.equal(rec.recorderState.autoTranscribeRefusal, 'synthetic reason')
+    stubs.setSendRefusal('')
+    await rec.startRecording('p1')
+    assert.equal(rec.recorderState.autoTranscribeRefusal, '')
+    await rec.stopRecording()
+  } finally {
+    stubs.setSendRefusal('')
+  }
+})
+
 // dev-board#1888：项目开了「录音自动转写并生成笔录」，开启时已一次性确认费用——结束录音不再逐次问，直接提交
 test('已开启自动转写并生成笔录：不再逐次确认，照常提交转写', async () => {
   stubs.setCreatedAutoInterview('PENDING')

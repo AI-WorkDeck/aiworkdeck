@@ -66,13 +66,13 @@ class MeetingTranscriptionServiceTest {
         ExternalProviderResolver resolver = mock(ExternalProviderResolver.class);
         when(resolver.resolve(anyString())).thenReturn(ExternalServiceProvider.BYOK);
         lastResolver = resolver;
-        return new MeetingTranscriptionService(
+        return MeetingTranscriptionTestPersistence.sendable(new MeetingTranscriptionService(
                 meetingRepository, mock(ProjectFileRepository.class), null, settingService,
                 mock(MeetingAudioTranscoder.class), tingwu, oss,
                 resolver, mock(PlatformGatewayClient.class), mock(LocalAsrClient.class),
                 fetcher, mock(MeetingTranscriptionService.BinaryUploader.class),
                 MeetingTranscriptionService.DEFAULT_TRANSCODE_TIMEOUT,
-                "", "", "", "", "");
+                "", "", "", "", ""));
     }
 
     private MeetingRecording meeting(String status) {
@@ -92,7 +92,7 @@ class MeetingTranscriptionServiceTest {
         when(meetingRepository.findById(7L)).thenReturn(Optional.of(m));
         // IllegalArgumentException 才会被 GlobalExceptionHandler 透传 message（可读降级文案的前提）
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> service(false).startTranscription(7L));
+                () -> service(false).startTranscription(7L, 10001L));
         assertTrue(e.getMessage().contains("未配置转写服务凭证"));
     }
 
@@ -101,7 +101,7 @@ class MeetingTranscriptionServiceTest {
     void startWhileRecording() {
         MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDING);
         when(meetingRepository.findById(7L)).thenReturn(Optional.of(m));
-        assertThrows(IllegalArgumentException.class, () -> service(true).startTranscription(7L));
+        assertThrows(IllegalArgumentException.class, () -> service(true).startTranscription(7L, 10001L));
     }
 
     @Test
@@ -109,7 +109,7 @@ class MeetingTranscriptionServiceTest {
     void startIdempotent() {
         MeetingRecording m = meeting(MeetingRecording.STATUS_TRANSCRIBED);
         when(meetingRepository.findById(7L)).thenReturn(Optional.of(m));
-        MeetingRecording out = service(true).startTranscription(7L);
+        MeetingRecording out = service(true).startTranscription(7L, 10001L);
         assertEquals(MeetingRecording.STATUS_TRANSCRIBED, out.getStatus());
         verifyNoInteractions(tingwu);
     }
@@ -161,7 +161,7 @@ class MeetingTranscriptionServiceTest {
         // 落库）时序不确定的干扰。
         Thread a = new Thread(() -> {
             threadA[0] = Thread.currentThread();
-            svc.startTranscription(7L);
+            svc.startTranscription(7L, 10001L);
         });
         a.start();
         assertTrue(aPaused.await(5, TimeUnit.SECONDS), "线程 A 应该先卡在 findById 里");
@@ -175,7 +175,7 @@ class MeetingTranscriptionServiceTest {
         AtomicReference<String> bStatus = new AtomicReference<>();
         Thread b = new Thread(() -> {
             threadB[0] = Thread.currentThread();
-            bStatus.set(svc.startTranscription(7L).getStatus());
+            bStatus.set(svc.startTranscription(7L, 10001L).getStatus());
         });
         b.start();
 
@@ -225,14 +225,14 @@ class MeetingTranscriptionServiceTest {
         });
         MeetingTranscriptionService svc = service(true);
 
-        svc.startTranscription(7L);
+        svc.startTranscription(7L, 10001L);
         assertTrue(failedSaved.await(5, TimeUnit.SECONDS), "A 的后台续程应该落 FAILED（桩里没有音频）");
         assertEquals(MeetingRecording.STATUS_TRANSCRIBING, savedStatuses.get(0), "A 先以 TRANSCRIBING 落库：" + savedStatuses);
         verify(lastResolver, times(1)).resolve(anyString());
 
         // B 在 FAILED 落库之后才进来：这正是 CI 上那次的交错
         int beforeB = savedStatuses.size();
-        svc.startTranscription(7L);
+        svc.startTranscription(7L, 10001L);
         assertTrue(secondFailedSaved.await(5, TimeUnit.SECONDS), "B 的后台续程同样落 FAILED");
         assertEquals(MeetingRecording.STATUS_TRANSCRIBING, savedStatuses.get(beforeB), "B 重新提交，先落 TRANSCRIBING：" + savedStatuses);
         verify(lastResolver, times(2)).resolve(anyString());
@@ -316,7 +316,7 @@ class MeetingTranscriptionServiceTest {
         assertEquals(MeetingRecording.STATUS_TRANSCRIBING, svc.refreshIfNeeded(m).getStatus());
         assertEquals("task-paid", m.getTingwuTaskId());
         verifyNoInteractions(oss);
-        svc.startTranscription(7L);
+        svc.startTranscription(7L, 10001L);
         verify(tingwu, never()).submitTask(any(), anyString());
         m.setLastPolledAt(LocalDateTime.now().minusSeconds(11));
         assertEquals(MeetingRecording.STATUS_TRANSCRIBED, svc.refreshIfNeeded(m).getStatus());
@@ -345,7 +345,7 @@ class MeetingTranscriptionServiceTest {
         });
         try {
             assertEquals(MeetingRecording.STATUS_TRANSCRIBING,
-                    service(true).startTranscription(7L).getStatus(),
+                    service(true).startTranscription(7L, 10001L).getStatus(),
                     "EMPTY 被当成幂等终态的话，界面上的「重试转写」点了没有任何反应");
         } finally {
             releaseBackground.countDown();

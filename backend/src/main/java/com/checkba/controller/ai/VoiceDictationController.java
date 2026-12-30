@@ -21,7 +21,7 @@ import java.util.Map;
 
 /**
  * 语音听写端点（dev-board#153，Office 插件麦克风输入）。
- * POST /api/voice/dictate {audioBase64, format:"wav"|"mp3", durationMs} → {code:0, text}
+ * POST /api/voice/dictate {projectId, audioBase64, format:"wav"|"mp3", durationMs} → {code:0, text}
  * 转写路径与计费口径见 {@link VoiceDictationService}。
  *
  * <p>失败形状与全站一致（登录后置，dev-board#1046）：HTTP 200 + JSON 信封。
@@ -52,8 +52,14 @@ public class VoiceDictationController {
         } catch (NumberFormatException e) {
             durationMs = 0;
         }
+        Long projectId;
         try {
-            VoiceDictationService.Dictation result = voiceDictationService.transcribe(userId, audioBase64, format, durationMs);
+            projectId = body == null ? null : Long.valueOf(String.valueOf(body.get("projectId")));
+        } catch (NumberFormatException e) {
+            projectId = null; // 说不出是哪个案卷，由服务拒绝
+        }
+        try {
+            VoiceDictationService.Dictation result = voiceDictationService.transcribe(userId, projectId, audioBase64, format, durationMs);
             return ResponseEntity.ok(Map.of("code", 0, "text", result.text()));
         } catch (AccountException e) {
             return ResponseEntity.ok(AccountRequired.envelope(e));

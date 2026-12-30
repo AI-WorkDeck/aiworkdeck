@@ -147,12 +147,12 @@ class MeetingTranscriptionPlatformPathTest {
                 site.baseUrl(), accountService.currentKeyOrNull(), "fixture", accountService.connectionVersion())).when(accountService).connectionSnapshot();
         when(accountService.isCurrentConnection(any())).thenReturn(true);
         PlatformGatewayClient gateway = new PlatformGatewayClient(transport, accountService, site);
-        return new MeetingTranscriptionService(
+        return MeetingTranscriptionTestPersistence.sendable(new MeetingTranscriptionService(
                 meetingRepository, projectFileRepository, storageResolver, settingService,
                 transcoder, tingwu, oss, resolver, gateway, mock(LocalAsrClient.class),
                 mock(MeetingTranscriptionService.UrlFetcher.class), uploader,
                 MeetingTranscriptionService.DEFAULT_TRANSCODE_TIMEOUT,
-                "", "", "", "", "");
+                "", "", "", "", ""));
     }
 
     private MeetingRecording meeting(String status) {
@@ -187,7 +187,7 @@ class MeetingTranscriptionPlatformPathTest {
                 "{\"taskId\":\"asr_abc\",\"heldCents\":100,\"estimatedUnits\":10,\"unit\":\"minute\",\"pollAfterSec\":10}"));
 
         MeetingRecording out = meeting(MeetingRecording.STATUS_RECORDED);
-        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, service().startTranscription(7L).getStatus());
+        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, service().startTranscription(7L, 10001L).getStatus());
         awaitUntil(() -> out.getGatewayTaskId() != null);
 
         // 这条是本批最重要的一条：两条路在编排层分叉，byok 的两个实现一次都不该被调到
@@ -232,7 +232,7 @@ class MeetingTranscriptionPlatformPathTest {
         doAnswer(inv -> { lost.countDown(); return null; }).when(meetingRepository).recordSubmittedTask(any(), anyString(), anyBoolean());
         transport.ticket.add(new PlatformGatewayTransport.Reply(200, TICKET));
         transport.submit.add(new PlatformGatewayTransport.Reply(200, "{\"taskId\":\"asr_lost\"}"));
-        service().startTranscription(7L);
+        service().startTranscription(7L, 10001L);
         assertTrue(lost.await(3, TimeUnit.SECONDS));
         String warned = service().refreshIfNeeded(after).getError();
         assertEquals(MeetingRecording.STATUS_FAILED, after.getStatus());
@@ -247,14 +247,14 @@ class MeetingTranscriptionPlatformPathTest {
             MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
             transport.ticket.add(new PlatformGatewayTransport.Reply(200, TICKET));
             transport.submit.add(new PlatformGatewayTransport.Reply(502, c.getKey()));
-            service().startTranscription(7L);
+            service().startTranscription(7L, 10001L);
             awaitUntil(() -> MeetingRecording.STATUS_FAILED.equals(m.getStatus()));
             assertEquals(c.getValue(), m.getError().contains("可能再次计费"), m.getError());
             assertNoSignOutWords(m.getError());
         }
         MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
         transport.ticket.add(new PlatformGatewayTransport.Reply(502, "{\"error\":\"upstream_failed\"}"));
-        service().startTranscription(7L);
+        service().startTranscription(7L, 10001L);
         awaitUntil(() -> MeetingRecording.STATUS_FAILED.equals(m.getStatus()));
         assertFalse(m.getError().contains("计费"), m.getError());
     }
@@ -266,7 +266,7 @@ class MeetingTranscriptionPlatformPathTest {
         transport.ticket.add(new PlatformGatewayTransport.Reply(200, TICKET));
         java.util.concurrent.CountDownLatch refused = new java.util.concurrent.CountDownLatch(1);
         doAnswer(inv -> { refused.countDown(); return false; }).when(meetingRepository).enterSubmission(any(), anyString());
-        service().startTranscription(7L);
+        service().startTranscription(7L, 10001L);
         assertTrue(refused.await(3, TimeUnit.SECONDS));
         TimeUnit.MILLISECONDS.sleep(100);
         assertTrue(transport.to("/asr/submit").isEmpty());
@@ -285,12 +285,12 @@ class MeetingTranscriptionPlatformPathTest {
             assertTrue(meetingRepository.mayHaveSubmitted(m.getAttemptId()));
             throw new IllegalStateException("read timed out");
         });
-        service().startTranscription(7L);
+        service().startTranscription(7L, 10001L);
         awaitUntil(() -> MeetingRecording.STATUS_FAILED.equals(m.getStatus()));
         assertTrue(m.getError().contains("read timed out") && m.getError().contains("可能再次计费"), m.getError());
 
         doReturn(false).when(meetingRepository).enterSubmission(any(), anyString());
-        service().startTranscription(7L);
+        service().startTranscription(7L, 10001L);
         verify(oss, timeout(3000)).deleteQuietly(any(), anyString());
         verify(tingwu, times(1)).submitTask(any(), anyString());
     }
@@ -302,7 +302,7 @@ class MeetingTranscriptionPlatformPathTest {
         MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
 
         com.checkba.service.account.AccountException e = assertThrows(
-                com.checkba.service.account.AccountException.class, () -> service().startTranscription(7L));
+                com.checkba.service.account.AccountException.class, () -> service().startTranscription(7L, 10001L));
 
         assertEquals(com.checkba.service.account.AccountException.Kind.NOT_CONNECTED, e.getKind());
         assertEquals("meeting", e.getReason());
@@ -318,7 +318,7 @@ class MeetingTranscriptionPlatformPathTest {
                 "{\"error\":\"no_credits\",\"message\":\"Credits 余额不足，到官网充值后即可继续\"}"));
 
         MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
-        service().startTranscription(7L);
+        service().startTranscription(7L, 10001L);
         awaitUntil(() -> MeetingRecording.STATUS_FAILED.equals(m.getStatus()));
 
         assertEquals(MeetingRecording.STATUS_FAILED, m.getStatus());
@@ -337,7 +337,7 @@ class MeetingTranscriptionPlatformPathTest {
 
         // 登录后置（dev-board#1046）：现在是 AccountException(NOT_CONNECTED) → 4011，文案约束照旧
         com.checkba.service.account.AccountException e = assertThrows(
-                com.checkba.service.account.AccountException.class, () -> service().startTranscription(7L));
+                com.checkba.service.account.AccountException.class, () -> service().startTranscription(7L, 10001L));
         for (String forbidden : List.of("登录", "未授权", "请先")) {
             assertFalse(e.getMessage().contains(forbidden),
                     "命中「" + forbidden + "」会被 api.js 判成掉线并清会话：" + e.getMessage());
@@ -554,7 +554,7 @@ class MeetingTranscriptionPlatformPathTest {
         meeting(MeetingRecording.STATUS_RECORDED);
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> service().startTranscription(7L));
+                () -> service().startTranscription(7L, 10001L));
 
         // 界面上的那块告知只挡得住走界面的人；真正把录音交出去的是 finish 自动提交的
         // 那一下，用户在那一刻没有任何动作。被录的是第三方，他不是我们的用户。

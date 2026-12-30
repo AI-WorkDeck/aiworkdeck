@@ -86,7 +86,7 @@ class MeetingAutoInterviewServiceTest {
         MeetingRecording panel = meeting(1, MeetingRecording.STATUS_RECORDING, null);
         assertNull(service.markIfEnabled(panel).getAutoInterview());
         verifyNoInteractions(meetingService);
-        verify(transcription, never()).startTranscription(any());
+        verify(transcription, never()).startTranscription(any(), any());
     }
 
     @Test
@@ -96,10 +96,10 @@ class MeetingAutoInterviewServiceTest {
         when(meetingService.registerExisting(7L, 55L, 3L)).thenReturn(registered);
         service.onAudioLanded(7L, 55L, 3L);
         assertEquals(MeetingRecording.AUTO_PENDING, registered.getAutoInterview());
-        verify(transcription, times(1)).startTranscription(10L);
+        verify(transcription, times(1)).startTranscription(10L, 3L);
         // 落盘重试 / 下一轮轮询再次进来：同一条记录已有自动状态，不再提交（不重复计费）
         service.onAudioLanded(7L, 55L, 3L);
-        verify(transcription, times(1)).startTranscription(10L);
+        verify(transcription, times(1)).startTranscription(10L, 3L);
     }
 
     @Test
@@ -107,7 +107,7 @@ class MeetingAutoInterviewServiceTest {
         enable(7L);
         when(meetingService.registerExisting(7L, 55L, 3L)).thenReturn(meeting(10, MeetingRecording.STATUS_TRANSCRIBED, null));
         service.onAudioLanded(7L, 55L, 3L);
-        verify(transcription, never()).startTranscription(any());
+        verify(transcription, never()).startTranscription(any(), any());
         verify(meetings, never()).save(any());
     }
 
@@ -119,7 +119,7 @@ class MeetingAutoInterviewServiceTest {
         when(meetingService.registerExisting(7L, 55L, 3L)).thenReturn(registered);
         assertDoesNotThrow(() -> service.onAudioLanded(7L, 55L, 3L));
         assertEquals(MeetingRecording.AUTO_FAILED, registered.getAutoInterview());
-        verify(transcription, never()).startTranscription(any());
+        verify(transcription, never()).startTranscription(any(), any());
         verify(center).publishAuthorizedBusiness(eq("meeting-auto-interview"), anyString(), eq(3L), eq(List.of(3L)), eq(7L),
                 eq("meeting-10-interview-failed"), eq("notification"), anyString(), anyString(), eq("none"), anyMap());
     }
@@ -129,7 +129,7 @@ class MeetingAutoInterviewServiceTest {
         enable(7L);
         MeetingRecording registered = meeting(10, MeetingRecording.STATUS_RECORDED, null);
         when(meetingService.registerExisting(7L, 55L, 3L)).thenReturn(registered);
-        when(transcription.startTranscription(10L)).thenThrow(new IllegalArgumentException("余额不足"));
+        when(transcription.startTranscription(10L, 3L)).thenThrow(new IllegalArgumentException("余额不足"));
         assertDoesNotThrow(() -> service.onAudioLanded(7L, 55L, 3L));
         assertEquals(MeetingRecording.AUTO_FAILED, registered.getAutoInterview());
     }

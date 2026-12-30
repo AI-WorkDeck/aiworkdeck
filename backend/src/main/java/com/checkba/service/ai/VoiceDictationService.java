@@ -124,6 +124,26 @@ public class VoiceDictationService {
 
     private CrossBorderConsentService crossBorderConsent;
 
+    /** Decides whether speech for a project may be sent (dev-board#484); without it nothing is sent. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
+    void setFileAccessForTest(com.checkba.service.ProjectFileAccessService fileAccess) { this.fileAccess = fileAccess; }
+
+    /** 这个案卷现在不许用语音输入；message 是给用户看的原因。 */
+    static class DictationRefusedException extends IllegalStateException {
+        DictationRefusedException(String reason) { super(reason); }
+    }
+
+    /** 录音预读没有案卷上下文，由它的调用方把关；其余听写每次送出前都按此刻的成员关系与设置重判。 */
+    private void requireMaySend(Long userId, Long projectId, boolean capture) {
+        if (!capture) {
+            String refusal = com.checkba.service.ProjectFileAccessService.dictationRefusal(fileAccess, projectId, userId);
+            if (refusal != null) throw new DictationRefusedException(refusal);
+        }
+        requireConsent(userId);
+    }
+
     /** 国内站听写用的模型，不在对话菜单里；官网名单标它留在内地时不需要同意。 */
     static final String DOMESTIC_MODEL = "qwen3.8-omni-flash";
 
@@ -133,12 +153,13 @@ public class VoiceDictationService {
     public record Dictation(String text) {}
 
     /**
+     * @param projectId 在哪个案卷里说的；调用方传来的不算数，服务端按 userId 核
      * @param format "wav" 或 "mp3"（OpenRouter input_audio 的合法值）
      * @throws IllegalArgumentException 参数问题（长度/格式），文案可直接给用户
      * @throws IllegalStateException    通道不可用/上游失败，文案可直接给用户
      */
-    public Dictation transcribe(Long userId, String audioBase64, String format, long durationMs) {
-        return new Dictation(transcribeBounded(userId, audioBase64, format, durationMs,
+    public Dictation transcribe(Long userId, Long projectId, String audioBase64, String format, long durationMs) {
+        return new Dictation(transcribeBounded(userId, projectId, audioBase64, format, durationMs,
                 Duration.ofSeconds(60), null, false).text());
     }
 
@@ -156,10 +177,10 @@ public class VoiceDictationService {
             throw new IllegalArgumentException("Invalid capture dictation budget");
         if (userId == null || platformAiChannel.usesMachineKey(userId) || usageAccountant == null)
             throw new IllegalStateException(LangText.of("采集预读需要账户平台通道", "Capture preview needs an account platform channel"));
-        return ConsentExemption.call(() -> transcribeBounded(userId, audioBase64, format, durationMs, timeout, maxOutputTokens, true));
+        return ConsentExemption.call(() -> transcribeBounded(userId, null, audioBase64, format, durationMs, timeout, maxOutputTokens, true));
     }
 
-    private SampleDictation transcribeBounded(Long userId, String audioBase64, String format, long durationMs,
+    private SampleDictation transcribeBounded(Long userId, Long projectId, String audioBase64, String format, long durationMs,
                                                Duration timeout, Integer maxOutputTokens, boolean capture) {
         long started = System.nanoTime();
         if (audioBase64 == null || audioBase64.isBlank()) {
@@ -182,7 +203,7 @@ public class VoiceDictationService {
         }
 
         // Dictation always uses the paid platform channel, even when chat uses local Ollama.
-        requireConsent(userId);
+        requireMaySend(userId, projectId, capture);
         platformCreditsGate.ensureCredits(userId);
         PlatformAiKeyService.Resolved resolved = platformAiChannel.resolveFor(userId);
         if (resolved == null) {
@@ -222,18 +243,18 @@ public class VoiceDictationService {
         inputAudio.put("format", format);
         content.addObject().put("type", "text").put("text", PROMPT);
 
-        SampleDictation result = send(userId, resolved, effectiveModel, body, mimo ? MIMO_PROVIDERS : java.util.List.of(), timeout, started, capture);
+        SampleDictation result = send(userId, projectId, resolved, effectiveModel, body, mimo ? MIMO_PROVIDERS : java.util.List.of(), timeout, started, capture);
         if (capture || !result.text().isEmpty()) return result;
         if (mimo) {
             platformCreditsGate.ensureCredits(userId);
             java.util.List<String> others = MIMO_PROVIDERS.stream().filter(p -> !p.equalsIgnoreCase(result.provider())).toList();
-            SampleDictation second = send(userId, resolved, effectiveModel, body, others.size() == 1 ? others : MIMO_PROVIDERS, timeout, started, false);
+            SampleDictation second = send(userId, projectId, resolved, effectiveModel, body, others.size() == 1 ? others : MIMO_PROVIDERS, timeout, started, false);
             if (!second.text().isEmpty()) return second;
         }
         throw new IllegalStateException(LangText.of("没有听清，请重试", "Sorry, I didn't catch that. Please try again"));
     }
 
-    private SampleDictation send(Long userId, PlatformAiKeyService.Resolved resolved, String effectiveModel, ObjectNode body,
+    private SampleDictation send(Long userId, Long projectId, PlatformAiKeyService.Resolved resolved, String effectiveModel, ObjectNode body,
                                  java.util.List<String> onlyProviders, Duration timeout, long started, boolean capture) {
         HttpRequest request;
         Object payer;
@@ -254,7 +275,7 @@ public class VoiceDictationService {
             throw new IllegalStateException(LangText.of("听写请求构造失败", "Failed to build the dictation request"));
         }
 
-        requireConsent(userId);   // the balance check and the key above can wait on the network; it may be withdrawn meanwhile
+        requireMaySend(userId, projectId, capture);   // the balance check and the key above can wait on the network; it may be withdrawn meanwhile
         HttpResponse<String> response;
         boolean capDropped = false;
         try {
@@ -264,7 +285,7 @@ public class VoiceDictationService {
             // Refused because of the cap sent: it may be out of date, see OpenRouterStandardPrices.afterRefusal
             if (OpenRouterStandardPrices.mayResend(effectiveModel, priceCap, response.statusCode(), response.body())) {
                 OpenRouterStandardPrices.Price newCap = standardPrices.afterRefusal(effectiveModel, priceCap);
-                requireConsent(userId);
+                requireMaySend(userId, projectId, capture);
                 capDropped = newCap == null;
                 response = httpClient.send(HttpRequest.newBuilder(request, (name, value) -> true)
                         .timeout(Duration.ofNanos(Math.max(1, timeout.toNanos() - (System.nanoTime() - started))))
@@ -272,8 +293,8 @@ public class VoiceDictationService {
                                 OpenRouterStreamingChatModel.withoutMaxPrice(sent), newCap))).build(),
                         HttpResponse.BodyHandlers.ofString());
             }
-        } catch (com.checkba.service.account.AccountException e) {
-            throw e;   // consent withdrawn before the second send
+        } catch (com.checkba.service.account.AccountException | DictationRefusedException e) {
+            throw e;   // consent withdrawn, or the project closed, before the second send
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(LangText.of("听写被中断", "Dictation was interrupted"));
