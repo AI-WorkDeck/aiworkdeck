@@ -146,6 +146,12 @@ public class LocalRootWatchService {
         ensureWatch(event.projectId(), event.localRoot());
     }
 
+    /** 上一轮对账让开了应用没提交的操作；它结束了，补一轮（dev-board#3044）。 */
+    @EventListener
+    public void onReconcileDeferred(ProjectFileService.ReconcileDeferred event) {
+        scheduleReconcile(event.projectId());
+    }
+
     @EventListener
     public void onProjectDeleted(ProjectService.ProjectDeletedEvent event) {
         WatchState state = watchers.computeIfAbsent(event.projectId(), id -> new WatchState());
