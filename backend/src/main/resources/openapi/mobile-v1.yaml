@@ -80,10 +80,9 @@ components:
         gatewayKind: { type: string, description: "code=1（平台网关失败）附带" }
         canUseOwnKey: { type: boolean, description: "code=1（平台网关失败）附带，是否可用自备 Key 绕过" }
         reason: { type: string, description: 账户密码操作的机器错误码 }
-        kind: { type: string, description: "code=1 附带的原因编号。上传采集件：UPLOAD_RESTRICTED 案卷只用本机 AI；UPLOAD_POLICY_UNKNOWN 电脑还没有报过这个案卷能不能上传；UPLOAD_PERMIT_REQUIRED 没有许可或许可已失效" }
         kind:
           type: string
-          enum: [DISABLED, UNAVAILABLE, NOT_CONNECTED, NOT_FOUND, REJECTED, REVIEW_ACCOUNT, ALREADY_PAID, IDEMPOTENCY_CONFLICT, password_login_required, MOVE_NOT_REGISTERED]
+          enum: [DISABLED, UNAVAILABLE, NOT_CONNECTED, NOT_FOUND, REJECTED, REVIEW_ACCOUNT, ALREADY_PAID, IDEMPOTENCY_CONFLICT, password_login_required, MOVE_NOT_REGISTERED, UPLOAD_RESTRICTED, UPLOAD_POLICY_UNKNOWN, UPLOAD_PERMIT_REQUIRED]
           description: |
             code=1 时 /api/mobile/billing/* 附带的**机器可读判别位**（dev-board#425）。
             **四端一律按它分支，禁止匹配 message 措辞**——message 经服务端 LangText 在英文部署下

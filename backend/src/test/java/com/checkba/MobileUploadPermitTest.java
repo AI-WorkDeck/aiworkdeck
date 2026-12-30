@@ -6,6 +6,7 @@ package com.checkba;
 import com.checkba.controller.AuthController;
 import com.checkba.model.entity.MobileUploadCount;
 import com.checkba.repository.MobileUploadCountRepository;
+import com.checkba.service.AuthAbuseGuard;
 import com.checkba.service.ai.tools.WebTools;
 import com.checkba.service.mobile.MobileCaptureOrganizationEngine;
 import com.checkba.service.mobile.MobileRelayStoreService;
@@ -53,6 +54,8 @@ class MobileUploadPermitTest {
     @Autowired private MobileUploadPolicyService policy;
     @Autowired private MobileUploadCountRepository counts;
     @MockBean private WebTools webTools;
+    /** Every test signs up its own account from the same address, which is more than an hour allows. */
+    @MockBean private AuthAbuseGuard signUps;
     @MockBean private MobileCaptureOrganizationEngine captureEngine;
 
     private final HttpClient http = HttpClient.newHttpClient();
