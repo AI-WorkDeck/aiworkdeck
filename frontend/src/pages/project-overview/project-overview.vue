@@ -6088,8 +6088,10 @@ export default {
         const result = await flushDirtyEditors(
           this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          if (Object.values(this._libreRefs || {}).some(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')) {
-            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'), content: this.$t('editor.invalidDocxSave'),
+          const refused = Object.values(this._libreRefs || {}).find(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')
+          if (refused) {
+            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'),
+              content: refused.invalidDocxLink ? this.$t('editor.invalidDocxLink', refused.invalidDocxLink) : this.$t('editor.invalidDocxSave'),
               showCancel: false, confirmText: this.$t('editor.keepEditing') })
           } else uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
@@ -8137,8 +8139,10 @@ export default {
         const result = await flushDirtyEditors(
           this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          if (Object.values(this._libreRefs || {}).some(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')) {
-            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'), content: this.$t('editor.invalidDocxSave'),
+          const refused = Object.values(this._libreRefs || {}).find(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')
+          if (refused) {
+            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'),
+              content: refused.invalidDocxLink ? this.$t('editor.invalidDocxLink', refused.invalidDocxLink) : this.$t('editor.invalidDocxSave'),
               showCancel: false, confirmText: this.$t('editor.keepEditing') })
           } else uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
