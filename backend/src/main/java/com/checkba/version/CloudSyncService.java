@@ -1331,11 +1331,13 @@ public class CloudSyncService {
      */
     /** membersVersion (C48): a fingerprint of the member list (username + role), so the page re-reads members only on a change. */
     record RemoteRole(String myRole, String ownerName, long expiresAt, String membersVersion,
-                      String ownerState, Long ownerRevision, boolean canClaim, boolean firmMatter) {
+                      String ownerState, Long ownerRevision, boolean canClaim, boolean firmMatter,
+                      Map<String, Object> invitation) {
         boolean ownerless() { return Project.OWNER_OWNERLESS.equals(ownerState); }
 
-        /** Only for a project whose owner closed their account; older libraries never say (dev-board#2715). */
+        /** Only for a project whose owner closed their account or asks this person to take over; older libraries never say (dev-board#2715). */
         void describeOwner(Map<String, Object> m) {
+            if (invitation != null) m.put("handoverInvitation", invitation);
             if (ownerState == null) return;
             m.put("ownerState", ownerState);
             m.put("ownerRevision", ownerRevision);
@@ -1379,7 +1381,8 @@ public class CloudSyncService {
                 role = new RemoteRole(mine, owner, System.currentTimeMillis() + REMOTE_ROLE_TTL_MS,
                         Integer.toHexString(String.join("\n", who).hashCode()),
                         project.getStr("ownerState"), project.getLong("ownerRevision"), project.getBool("canClaim", false),
-                        project.getBool("firmMatter", false));
+                        project.getBool("firmMatter", false),
+                        resp.getJSONObject("handoverInvitation") == null ? null : new java.util.LinkedHashMap<>(resp.getJSONObject("handoverInvitation")));
                 remoteRoleCache.put(projectId, role);
             }
             if (role.myRole() != null) m.put("myRole", role.myRole());
@@ -1640,12 +1643,21 @@ public class CloudSyncService {
      * @return the project's state on the library, as a fresh check shows it
      */
     public Map<String, Object> proxyClaimOwnership(long projectId, Long expectedOwnerRevision, boolean confirmed, Long userId) {
+        return askAboutOwner(projectId, "/claim-ownership", expectedOwnerRevision, confirmed, true, userId);
+    }
+
+    /** Answer the owner who asked this person to take the project over. Agreeing changes whose permission counts, as above. */
+    public Map<String, Object> proxyHandoverAnswer(long projectId, long inviteId, boolean accept, Long expectedOwnerRevision, boolean confirmed, Long userId) {
+        return askAboutOwner(projectId, "/handover-invitations/" + inviteId + (accept ? "/accept" : "/decline"), expectedOwnerRevision, confirmed, accept, userId);
+    }
+
+    private Map<String, Object> askAboutOwner(long projectId, String path, Long expectedOwnerRevision, boolean confirmed, boolean becomesOwner, Long userId) {
         ProjectRemote remote = requireRemoteBinding(projectId);
         CloudConnection conn = connectionOf(remote);
         Map<String, Object> body = new HashMap<>();
         body.put("expectedOwnerRevision", expectedOwnerRevision);
         body.put("confirmed", confirmed);
-        RawResponse answer = httpRaw("POST", conn.getServerUrl() + "/api/projects/" + remote.getRemoteProjectId() + "/claim-ownership",
+        RawResponse answer = httpRaw("POST", conn.getServerUrl() + "/api/projects/" + remote.getRemoteProjectId() + path,
                 JSONUtil.toJsonStr(body).getBytes(java.nio.charset.StandardCharsets.UTF_8), "application/json", conn.getDeviceToken());
         remoteRoleCache.remove(projectId);
         JSONObject resp;
@@ -1655,19 +1667,23 @@ public class CloudSyncService {
             resp = new JSONObject();
         }
         if (answer.status() != 200 || resp.getInt("code", 1) != 0) {
-            throw VersionException.ownership(resp.getStr("message", LangText.of("没能接手这个项目，请重试", "Couldn't take over the project. Please try again.")),
+            throw VersionException.ownership(resp.getStr("message", becomesOwner
+                            ? LangText.of("没能接手这个项目，请重试", "Couldn't take over the project. Please try again.")
+                            : LangText.of("没能送达你的答复，请重试", "Couldn't send your answer. Please try again.")),
                     resp.getStr("errorKind"));
         }
-        ReentrantLock lock = sessionService.repoLock(projectId);
-        lock.lock();
-        try {
-            repoService.bindCloudEpoch(projectId, conn.getServerUrl() + "/git/" + remote.getRemoteProjectId() + ".git",
-                    conn.getUsername(), conn.getDeviceToken());
-        } catch (RuntimeException e) {
-            // The project is theirs already; the next sync asks them to reconnect
-            log.warn("接手后写门禁未换过来: project={}, err={}", projectId, LogSafe.why(e));
-        } finally {
-            lock.unlock();
+        if (becomesOwner) {
+            ReentrantLock lock = sessionService.repoLock(projectId);
+            lock.lock();
+            try {
+                repoService.bindCloudEpoch(projectId, conn.getServerUrl() + "/git/" + remote.getRemoteProjectId() + ".git",
+                        conn.getUsername(), conn.getDeviceToken());
+            } catch (RuntimeException e) {
+                // The project is theirs already; the next sync asks them to reconnect
+                log.warn("接手后写门禁未换过来: project={}, err={}", projectId, LogSafe.why(e));
+            } finally {
+                lock.unlock();
+            }
         }
         Map<String, Object> status = lockedStatus(projectId, userId);
         describeMyRole(projectId, remote, conn, status);

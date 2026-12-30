@@ -13,7 +13,7 @@ export function ownerlessText(t, cloud, hasChanges) {
 }
 
 /** 手上那一版已经作废，重试没有意义，只能重新读 */
-const STALE = ['owner_changed', 'not_eligible', 'firm_assignment_required', 'ownership_unverified']
+const STALE = ['owner_changed', 'not_eligible', 'firm_assignment_required', 'ownership_unverified', 'invitation_ended']
 const KNOWN = [...STALE, 'directory_unavailable', 'not_confirmed']
 
 /** reason 为空 = 不是接手规则拒的（断网、超时……），由调用方按通用错误说 */

@@ -45,6 +45,36 @@ public class ProjectHandoverController {
         return ok(handover.claim(id, user, confirmed(request)));
     }
 
+    /** The owner asks a colleague to take the project over; nothing changes until they agree. */
+    @PostMapping("/projects/{id}/handover-invitations")
+    public Map<String, Object> invite(@PathVariable Long id, @RequestBody Request request,
+                                      @RequestHeader(value = "X-Session-Id", required = false) String session) {
+        Long user = user(session);
+        if (request.expectedOwnerRevision() == null) throw ProjectHandoverService.notConfirmed();
+        return ok(handover.invite(id, user, request.targetUserId(), request.expectedOwnerRevision()));
+    }
+
+    @PostMapping("/projects/{id}/handover-invitations/{inviteId}/accept")
+    public Map<String, Object> accept(@PathVariable Long id, @PathVariable Long inviteId, @RequestBody Request request,
+                                      @RequestHeader(value = "X-Session-Id", required = false) String session) {
+        Long user = user(session);
+        return ok(handover.accept(id, inviteId, user, confirmed(request)));
+    }
+
+    @PostMapping("/projects/{id}/handover-invitations/{inviteId}/decline")
+    public Map<String, Object> decline(@PathVariable Long id, @PathVariable Long inviteId,
+                                       @RequestHeader(value = "X-Session-Id", required = false) String session) {
+        handover.decline(id, inviteId, user(session));
+        return ok(Map.of());
+    }
+
+    @PostMapping("/projects/{id}/handover-invitations/{inviteId}/cancel")
+    public Map<String, Object> cancel(@PathVariable Long id, @PathVariable Long inviteId,
+                                      @RequestHeader(value = "X-Session-Id", required = false) String session) {
+        handover.cancel(id, inviteId, user(session));
+        return ok(Map.of());
+    }
+
     @GetMapping("/lawfirm/projects/ownerless")
     public Map<String, Object> ownerless(@RequestHeader(value = "X-Session-Id", required = false) String session) {
         return ok(handover.ownerlessOfFirm(user(session)));

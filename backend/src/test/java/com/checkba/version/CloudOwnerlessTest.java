@@ -150,6 +150,41 @@ class CloudOwnerlessTest {
         verify(repo, never()).bindCloudEpoch(anyLong(), any(), any(), any());
     }
 
+    // ---------- the owner asks this person to take over ----------
+
+    private static final String ASKED = MINE.replace("true}]}", "false}],\"handoverInvitation\":{\"id\":9,\"from\":\"林岚\",\"ownerRevision\":3,\"bytes\":1234}}");
+
+    @Test void anInvitationArrivesWithTheMemberList() {
+        members = ASKED;
+        Map<?, ?> asked = (Map<?, ?>) cloud.checkCloud(7L).get("handoverInvitation");
+        assertEquals("林岚", asked.get("from"));
+        assertEquals(asked, cloud.cloudStatus(7L, 42L).get("handoverInvitation"), "the local snapshot keeps what was last seen");
+        assertEquals(0, detailReads, "no request more than before");
+    }
+
+    @Test void agreeingGoesToTheLibraryAndAdoptsTheNewOwnersPermission() {
+        members = ASKED;
+        cloud.checkCloud(7L);
+        members = MINE;
+        Map<String, Object> st = answer("accept");
+        assertTrue(posts.get(0).startsWith("POST https://test.invalid/api/projects/5/handover-invitations/9/accept {"), posts.get(0));
+        assertTrue(posts.get(0).contains("\"expectedOwnerRevision\":3") && posts.get(0).contains("\"confirmed\":true"), posts.get(0));
+        verify(repo).bindCloudEpoch(7L, "https://test.invalid/git/5.git", "lu", "synthetic");
+        assertEquals("OWNER", st.get("myRole"));
+        assertFalse(st.containsKey("handoverInvitation"));
+    }
+
+    @Test void decliningChangesNoPermissionHere() {
+        members = MINE.replace("true}]}", "false}]}");
+        assertEquals("ADMIN", answer("decline").get("myRole"));
+        assertTrue(posts.get(0).startsWith("POST https://test.invalid/api/projects/5/handover-invitations/9/decline {"), posts.get(0));
+        verify(repo, never()).bindCloudEpoch(anyLong(), any(), any(), any());
+    }
+
+    private Map<String, Object> answer(String what) {
+        return cloud.proxyHandoverAnswer(7L, 9L, "accept".equals(what), 3L, true, 42L);
+    }
+
     private void refusePush() {
         when(repo.pushMainlineToOrigin(eq(7L), any(), any())).thenThrow(new VersionException("push failed",
                 new RuntimeException("https://test.invalid/git/5.git: git-receive-pack not permitted")));

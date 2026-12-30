@@ -33,6 +33,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -83,6 +84,9 @@ public class ProjectHandoverTest {
     @Autowired com.checkba.service.lawfirm.LawFirmCloudService firmCloud;
     @Autowired com.checkba.controller.ProjectHandoverController handoverController;
     @Autowired com.checkba.controller.ProjectController projectController;
+    @Autowired com.checkba.controller.ProjectMemberController memberController;
+    @Autowired AccountClosureRegister closures;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
     @Autowired com.checkba.config.GlobalExceptionHandler advice;
     @Autowired com.checkba.version.cloud.GitHttpController git;
     @Autowired com.checkba.service.DeviceTokenService devices;
@@ -528,12 +532,245 @@ public class ProjectHandoverTest {
         assertTrue(first.path("items").get(19).path("projectId").asLong() < second.path("items").get(0).path("projectId").asLong());
     }
 
+    // ---------- the owner asks a colleague to take over ----------
+
+    @Test
+    void anInvitationChangesNothingUntilTheColleagueAgrees() throws Exception {
+        Case c = project(null, null);
+        Long writer = member(c, "PARTICIPANT"), admin = member(c, "ADMIN");
+        member(c, "CLIENT");
+        jdbc.update("insert into project_file (project_id, user_id, name, file_size, is_folder, is_deleted, sort_order) values (?, ?, 'a.txt', 1234, false, false, 0)", c.project, c.owner);
+        long id = invite(c, writer);
+        assertEquals(c.owner, projects.readOwnerId(c.project));
+        assertEquals(c.owner, projects.readCloudBillingOwnerId(c.project));
+
+        JsonNode asked = as(writer, get("/api/projects/" + c.project), 200).path("handoverInvitation");
+        assertEquals(id, asked.path("id").asLong());
+        assertEquals("synthetic " + c.owner, asked.path("from").asText());
+        assertEquals(1, asked.path("ownerRevision").asLong());
+        assertEquals(1234, asked.path("bytes").asLong());
+        assertEquals(id, as(writer, get("/api/projects/" + c.project + "/members"), 200).path("handoverInvitation").path("id").asLong(), "the desktop app reads the member list");
+        for (Long other : List.of(admin, c.owner)) {
+            assertTrue(as(other, get("/api/projects/" + c.project), 200).path("handoverInvitation").isMissingNode(), "only the person asked can answer");
+            assertTrue(as(other, get("/api/projects/" + c.project + "/members"), 200).path("handoverInvitation").isMissingNode());
+        }
+        MessageCenterNotice sent = notice(c, writer);
+        assertEquals("pending", sent.getActionState());
+        assertTrue(sent.getTitle().contains("synthetic " + c.owner) && sent.getTitle().contains("synthetic matter"), sent.getTitle());
+
+        JsonNode done = answer(c, id, writer, "accept", 200).path("data");
+        assertEquals("ACTIVE", done.path("ownerState").asText());
+        assertEquals(2, done.path("ownerRevision").asLong());
+        assertEquals(writer, projects.readOwnerId(c.project));
+        assertEquals(writer, projects.readCloudBillingOwnerId(c.project));
+        verify(quota).storageChanging(c.owner);
+        verify(quota).storageChanging(writer);
+        assertTrue(permissions.hasWritePermission(c.project, c.owner), "the former owner stays a member");
+        assertEquals("done", notice(c, writer).getActionState());
+        for (Long told : List.of(c.owner, admin)) assertTrue(notice(c, told).getTitle().contains("synthetic " + writer), "colleagues and the former owner hear of it");
+        assertEquals(3, noticesOf(c).size(), "clients hear nothing");
+        answer(c, id, writer, "accept", 200);
+        assertEquals(3, noticesOf(c).size(), "asking again changes nothing");
+        assertEquals("ACCEPTED", invitationState(id));
+    }
+
+    @Test
+    void anOwnerWithoutAMemberRowKeepsAccessAfterHandingOver() throws Exception {
+        Case c = project(null, null);
+        jdbc.update("delete from project_member where project_id = ?", c.project);
+        Long writer = member(c, "PARTICIPANT");
+        answer(c, invite(c, writer), writer, "accept", 200);
+        assertTrue(permissions.hasWritePermission(c.project, c.owner));
+    }
+
+    @Test
+    void onlyTheOwnerInvitesAndOnlyColleaguesWhoCanEdit() throws Exception {
+        Case c = project(null, null);
+        Long admin = member(c, "ADMIN"), reader = member(c, "READ_ONLY"), client = member(c, "CLIENT"), leaving = member(c, "PARTICIPANT");
+        closing(leaving, "ACCEPTED");
+        assertEquals("not_eligible", ask(c, admin, admin, 1, 403).path("errorKind").asText());
+        for (Long who : List.of(reader, client, leaving, user(null), c.owner))
+            assertEquals("not_eligible", ask(c, c.owner, who, 1, 403).path("errorKind").asText());
+        assertEquals("owner_changed", ask(c, c.owner, admin, 7, 409).path("errorKind").asText());
+        Case matter = project(null, "firm-a");
+        assertEquals("firm_assignment_required", ask(matter, matter.owner, member(matter, "ADMIN"), 1, 403).path("errorKind").asText());
+        assertEquals(0, noticesOf(c).size());
+    }
+
+    @Test
+    void oneInvitationAtATime() throws Exception {
+        Case c = project(null, null);
+        Long first = member(c, "PARTICIPANT"), second = member(c, "ADMIN");
+        long id = invite(c, first);
+        assertEquals(id, invite(c, first), "asking the same person again is the same invitation");
+        assertEquals(1, noticesOf(c).size());
+        JsonNode refused = ask(c, c.owner, second, 1, 409);
+        assertEquals("invitation_pending", refused.path("errorKind").asText());
+        assertTrue(refused.path("message").asText().contains("synthetic " + first), refused.toString());
+        answer(c, id, c.owner, "cancel", 200);
+        answer(c, id, c.owner, "cancel", 200);
+        assertEquals("cancelled", notice(c, first).getActionState());
+        assertEquals("invitation_ended", answer(c, id, first, "accept", 409).path("errorKind").asText());
+        assertTrue(as(first, get("/api/projects/" + c.project), 200).path("handoverInvitation").isMissingNode());
+        answer(c, invite(c, second), second, "accept", 200);
+        assertEquals(second, projects.readOwnerId(c.project));
+    }
+
+    @Test
+    void theColleagueMayDeclineAndTheOwnerIsTold() throws Exception {
+        Case c = project(null, null);
+        Long writer = member(c, "PARTICIPANT");
+        long id = invite(c, writer);
+        answer(c, id, writer, "decline", 200);
+        answer(c, id, writer, "decline", 200);
+        assertEquals("DECLINED", invitationState(id));
+        assertEquals(c.owner, projects.readOwnerId(c.project));
+        assertEquals("done", notice(c, writer).getActionState());
+        assertTrue(notice(c, c.owner).getTitle().contains("synthetic " + writer));
+        assertEquals(2, noticesOf(c).size());
+        assertEquals("invitation_ended", answer(c, id, writer, "accept", 409).path("errorKind").asText());
+    }
+
+    @Test
+    void nobodyElseAnswersAnInvitation() throws Exception {
+        Case c = project(null, null), elsewhere = project(null, null);
+        Long writer = member(c, "PARTICIPANT"), admin = member(c, "ADMIN");
+        long id = invite(c, writer);
+        for (Long who : List.of(admin, c.owner, user(null))) for (String what : List.of("accept", "decline")) answer(c, id, who, what, 403);
+        for (Long who : List.of(admin, writer)) answer(c, id, who, "cancel", 403);
+        join(elsewhere, writer, "ADMIN");
+        answer(elsewhere, id, writer, "accept", 403);
+        as(writer, json(post("/api/projects/" + c.project + "/handover-invitations/" + id + "/accept"), "{\"expectedOwnerRevision\":1}"), 400);
+        assertEquals("PENDING", invitationState(id));
+    }
+
+    @Test
+    void agreeingChecksThePersonAgain() throws Exception {
+        Case c = project(null, null);
+        Long writer = member(c, "PARTICIPANT");
+        long id = invite(c, writer);
+        jdbc.update("update project_member set role = 'READ_ONLY' where project_id = ? and user_id = ?", c.project, writer);
+        assertTrue(as(writer, get("/api/projects/" + c.project), 200).path("handoverInvitation").isMissingNode());
+        assertEquals("not_eligible", answer(c, id, writer, "accept", 403).path("errorKind").asText());
+        assertEquals(c.owner, projects.readOwnerId(c.project));
+    }
+
+    @Test
+    void anInvitationRunsOutAfterFourteenDays() throws Exception {
+        Case c = project(null, null);
+        Long writer = member(c, "PARTICIPANT");
+        long id = invite(c, writer);
+        Instant ends = jdbc.queryForObject("select expires_at from project_handover_request where id = ?", java.sql.Timestamp.class, id).toInstant();
+        assertEquals(14, java.time.Duration.between(Instant.now(), ends.plusSeconds(60)).toDays());
+        expire(id, 1);
+        assertTrue(as(writer, get("/api/projects/" + c.project), 200).path("handoverInvitation").isMissingNode());
+        assertEquals("invitation_ended", answer(c, id, writer, "accept", 409).path("errorKind").asText());
+        assertNotEquals(id, invite(c, writer), "the owner can ask again");
+    }
+
+    @Test
+    void endedInvitationsAreForgottenAfterHalfAYear() throws Exception {
+        Case old = project(null, null), recent = project(null, null), open = project(null, null);
+        long forgotten = invite(old, member(old, "PARTICIPANT")), kept = invite(recent, member(recent, "PARTICIPANT")), pending = invite(open, member(open, "PARTICIPANT"));
+        expire(forgotten, 181);
+        expire(kept, 179);
+        ReflectionTestUtils.invokeMethod(handover, "tidyInvitations");
+        assertEquals(0, jdbc.queryForObject("select count(*) from project_handover_request where id = ?", Integer.class, forgotten));
+        assertEquals("EXPIRED", invitationState(kept));
+        assertEquals("cancelled", noticesOf(recent).get(0).getActionState());
+        assertEquals("PENDING", invitationState(pending));
+        assertEquals("pending", noticesOf(open).get(0).getActionState());
+    }
+
+    @Test
+    void closingEitherAccountEndsTheInvitation() throws Exception {
+        Case leaves = project(null, null), refused = project(null, null);
+        Long writer = member(leaves, "ADMIN"), going = member(refused, "ADMIN");
+        long first = invite(leaves, writer), second = invite(refused, going);
+        register(leaves.owner);
+        register(going);
+        assertEquals("CANCELLED", invitationState(first));
+        assertEquals("CANCELLED", invitationState(second));
+        assertEquals("cancelled", notice(leaves, writer).getActionState());
+        jdbc.update("update project set owner_state = 'OWNERLESS' where id = ?", leaves.project);
+        jdbc.update("delete from app_users where id = ?", leaves.owner);
+        assertEquals("invitation_ended", answer(leaves, first, writer, "accept", 409).path("errorKind").asText());
+        assertEquals("OWNERLESS", projects.readOwnerState(leaves.project), "from here on the ordinary takeover applies");
+    }
+
+    @Test
+    void theClosurePreviewOffersColleaguesAndShowsHowTheInvitationStands() throws Exception {
+        when(firms.firmOf(any())).thenReturn(new LawFirmAuthority.FirmLookup(LawFirmAuthority.FirmStanding.CONFIRMED_NO_FIRM, null));
+        Case c = project(null, null), matter = project(null, "firm-a");
+        jdbc.update("update project set user_id = ? where id = ?", c.owner, matter.project);
+        Long writer = member(c, "PARTICIPANT");
+        member(c, "READ_ONLY");
+        member(matter, "ADMIN");
+        JsonNode before = preview(as(c.owner, get("/api/account/closure-preview"), 200).path("data"), c.project);
+        assertEquals(1, before.path("candidates").size(), before.toString());
+        assertEquals(writer, before.path("candidates").get(0).path("userId").asLong());
+        assertEquals("synthetic " + writer, before.path("candidates").get(0).path("name").asText());
+        assertTrue(before.path("invitation").isNull(), before.toString());
+        assertEquals(0, preview(as(c.owner, get("/api/account/closure-preview"), 200).path("data"), matter.project).path("candidates").size(), "the firm decides");
+
+        long id = invite(c, writer);
+        assertEquals("PENDING", shownInvitation(c).path("state").asText());
+        assertEquals(id, shownInvitation(c).path("id").asLong());
+        assertEquals("synthetic " + writer, shownInvitation(c).path("name").asText());
+        expire(id, 1);
+        assertEquals("EXPIRED", shownInvitation(c).path("state").asText());
+        answer(c, invite(c, writer), writer, "decline", 200);
+        assertEquals("DECLINED", shownInvitation(c).path("state").asText());
+    }
+
+    private JsonNode shownInvitation(Case c) throws Exception {
+        return preview(as(c.owner, get("/api/account/closure-preview"), 200).path("data"), c.project).path("invitation");
+    }
+
+    private long invite(Case c, Long to) throws Exception {
+        JsonNode sent = ask(c, c.owner, to, 1, 200).path("data");
+        assertEquals("PENDING", sent.path("state").asText());
+        assertEquals(to, sent.path("toUserId").asLong());
+        return sent.path("id").asLong();
+    }
+
+    private JsonNode ask(Case c, Long who, Long to, long revision, int status) throws Exception {
+        return as(who, json(post("/api/projects/" + c.project + "/handover-invitations"), "{\"targetUserId\":" + to + ",\"expectedOwnerRevision\":" + revision + "}"), status);
+    }
+
+    private JsonNode answer(Case c, long id, Long who, String what, int status) throws Exception {
+        return as(who, json(post("/api/projects/" + c.project + "/handover-invitations/" + id + "/" + what), "{\"expectedOwnerRevision\":1,\"confirmed\":true}"), status);
+    }
+
+    private String invitationState(long id) { return jdbc.queryForObject("select state from project_handover_request where id = ?", String.class, id); }
+
+    private void expire(long id, int daysAgo) {
+        jdbc.update("update project_handover_request set expires_at = ? where id = ?", java.sql.Timestamp.from(Instant.now().minus(java.time.Duration.ofDays(daysAgo))), id);
+    }
+
+    private List<MessageCenterNotice> noticesOf(Case c) { return notices.findAll().stream().filter(n -> c.project.equals(n.getProjectId())).toList(); }
+
+    private MessageCenterNotice notice(Case c, Long to) {
+        List<MessageCenterNotice> found = noticesOf(c).stream().filter(n -> to.equals(n.getRecipientId())).toList();
+        assertEquals(1, found.size());
+        return found.get(0);
+    }
+
+    private void register(Long user) {
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> {
+            users.lockStorageOwner(user);
+            closures.register(user, null, null);
+        });
+        // Decided already, so the background pass leaves it alone.
+        jdbc.update("update account_deletion_job set ownership_decided_at = ? where user_id = ?", java.sql.Timestamp.from(Instant.now()), user);
+    }
+
     // ---------- fixtures ----------
 
     private JsonNode as(Long user, MockHttpServletRequestBuilder request, int status) throws Exception {
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("synthetic")).thenReturn(user);
-            var response = MockMvcBuilders.standaloneSetup(handoverController, projectController).setControllerAdvice(advice).build()
+            var response = MockMvcBuilders.standaloneSetup(handoverController, projectController, memberController).setControllerAdvice(advice).build()
                     .perform(request.header("X-Session-Id", "synthetic")).andReturn().getResponse();
             String body = response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
             assertEquals(status, response.getStatus(), body);

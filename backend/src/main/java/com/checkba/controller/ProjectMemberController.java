@@ -25,6 +25,8 @@ import java.util.stream.Collectors;
 public class ProjectMemberController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.account.AccountNames accountNames;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.ProjectHandoverService handover;
 
     private final ProjectMemberService projectMemberService;
     private final ClientInvitationService clientInvitationService;
@@ -119,6 +121,9 @@ public class ProjectMemberController {
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
         result.put("data", resultList);
+        // The desktop app reads this list anyway; without an invitation the field is left out (dev-board#2715)
+        var asked = handover == null ? null : handover.askedOf(projectId, callerId);
+        if (asked != null) result.put("handoverInvitation", asked);
         return result;
     }
 

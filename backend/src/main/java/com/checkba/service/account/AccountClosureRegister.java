@@ -6,9 +6,12 @@ import com.checkba.config.DesktopMode;
 import com.checkba.model.entity.AccountDeletionJob;
 import com.checkba.model.entity.MobileCaptureRemoval;
 import com.checkba.model.entity.Project;
+import com.checkba.model.entity.ProjectHandoverRequest;
 import com.checkba.model.entity.User;
 import com.checkba.repository.AccountDeletionJobRepository;
+import com.checkba.repository.ProjectHandoverRequestRepository;
 import com.checkba.repository.ProjectRepository;
+import com.checkba.service.LocalIdentityService;
 import com.checkba.service.ai.mcp.UserMcpConnectionService;
 import com.checkba.service.lawfirm.LawFirmAuthority;
 import com.checkba.service.lawfirm.LawFirmAuthority.FirmLookup;
@@ -74,6 +77,7 @@ public class AccountClosureRegister {
 
     private final AccountDeletionJobRepository jobs;
     private final ProjectRepository projects;
+    private final ProjectHandoverRequestRepository invitations;
     private final LawFirmAuthority firms;
     private final AccountService accounts;
     private final CloudStorageQuotaService quota;
@@ -88,10 +92,11 @@ public class AccountClosureRegister {
     @PersistenceContext
     private EntityManager entityManager;
 
-    public AccountClosureRegister(AccountDeletionJobRepository jobs, ProjectRepository projects, LawFirmAuthority firms, AccountService accounts, CloudStorageQuotaService quota, ObjectMapper json,
+    public AccountClosureRegister(AccountDeletionJobRepository jobs, ProjectRepository projects, ProjectHandoverRequestRepository invitations, LawFirmAuthority firms, AccountService accounts, CloudStorageQuotaService quota, ObjectMapper json,
                                   PlatformTransactionManager transactions, Environment environment, SiteProfileService site) {
         this.jobs = jobs;
         this.projects = projects;
+        this.invitations = invitations;
         this.firms = firms;
         this.accounts = accounts;
         this.quota = quota;
@@ -178,6 +183,8 @@ public class AccountClosureRegister {
         LocalDateTime now = LocalDateTime.now();
         entityManager.createQuery("update Project p set p.ownerState = 'UNVERIFIED', p.ownerRevision = coalesce(p.ownerRevision, 0) + 1 "
                 + "where p.userId = :user and (p.ownerState is null or p.ownerState = 'ACTIVE')").setParameter("user", userId).executeUpdate();
+        // Neither side can still answer; what the notices say keeps up without locking the other person's account.
+        invitations.end(invitations.openOf(userId), ProjectHandoverRequest.CANCELLED, Instant.now(), Instant.now());
         // Single columns, as every other status change beside a publish.
         entityManager.createQuery("update ClientAgent a set a.status = 'PAUSED', a.updatedAt = :now where a.status = 'ACTIVE' and "
                         + "(a.ownerUserId = :user or a.projectId in (select p.id from Project p where p.userId = :user))")
@@ -293,8 +300,13 @@ public class AccountClosureRegister {
         return colleague ? Outcome.OWNERLESS : Outcome.REVIEW;
     }
 
-    /** @param bytes null when it can't be read just now */
-    public record PreviewItem(Long projectId, String name, String group, long ownerRevision, Long bytes) {}
+    /**
+     * @param bytes null when it can't be read just now
+     * @param candidates colleagues who could be asked to take it over; none where that isn't the owner's to decide
+     * @param invitation how the last one sent for this owner stands, or null
+     */
+    public record PreviewItem(Long projectId, String name, String group, long ownerRevision, Long bytes,
+                              List<ProjectHandoverService.Candidate> candidates, ProjectHandoverService.Invitation invitation) {}
     public record Preview(List<PreviewItem> items, int page, int size, long total, boolean hasMore) {}
     static final int PREVIEW_SIZE = 20;
 
@@ -311,15 +323,33 @@ public class AccountClosureRegister {
         List<PreviewItem> items = found.getContent().stream().map(project -> {
             Long id = project.getId();
             boolean traces = readOr(true, () -> hasTraces(id, userId));
-            boolean colleague = readOr(false, () -> !editors(id, userId).isEmpty());
-            String group = switch (outcome(project, traces, colleague, firm.standing(), true)) {
+            Map<Long, String> editors = readOr(Map.of(), () -> editors(id, userId));
+            String group = switch (outcome(project, traces, !editors.isEmpty(), firm.standing(), true)) {
                 case DELETE -> "DELETE_WITH_ACCOUNT";
                 case OWNERLESS -> project.getFirmId() == null ? "SHARED" : "FIRM";
                 case REVIEW -> "REVIEW";
             };
-            return new PreviewItem(id, project.getName(), group, project.getOwnerRevision() == null ? 0 : project.getOwnerRevision(), quota.projectBytes(id));
+            long revision = project.getOwnerRevision() == null ? 0 : project.getOwnerRevision();
+            boolean asks = project.getFirmId() == null;
+            return new PreviewItem(id, project.getName(), group, revision, quota.projectBytes(id),
+                    asks ? editors.entrySet().stream().map(e -> new ProjectHandoverService.Candidate(e.getKey(), nameOf(e.getKey()), e.getValue())).toList() : List.of(),
+                    asks ? lastInvitation(id, userId, revision) : null);
         }).toList();
         return new Preview(items, at, PREVIEW_SIZE, found.getTotalElements(), found.hasNext());
+    }
+
+    private ProjectHandoverService.Invitation lastInvitation(Long project, Long owner, long revision) {
+        return invitations.findFirstByProjectIdAndFromUserIdAndExpectedRevisionOrderByIdDesc(project, owner, revision)
+                .filter(r -> !ProjectHandoverRequest.CANCELLED.equals(r.getState()))
+                .map(r -> new ProjectHandoverService.Invitation(r.getId(), r.getToUserId(), nameOf(r.getToUserId()),
+                        ProjectHandoverRequest.PENDING.equals(r.getState()) && !r.openAt(Instant.now()) ? ProjectHandoverRequest.EXPIRED : r.getState(), r.getExpiresAt()))
+                .orElse(null);
+    }
+
+    /** How this person is shown to others now. */
+    String nameOf(Long user) {
+        User found = entityManager.find(User.class, user);
+        return found == null ? AccountNames.deleted() : LocalIdentityService.displayNameOf(found.getDisplayName());
     }
 
     /** Any sign that somebody other than the owner has had to do with this project, whether or not they still do. */
@@ -359,9 +389,9 @@ public class AccountClosureRegister {
     /** Whether this person's account is being closed here. */
     public boolean isClosing(Long user) { return !desktop && jobs.isClosing(site, instance, user); }
 
-    private boolean readOr(boolean ifUnreadable, Supplier<Boolean> question) {
+    private <T> T readOr(T ifUnreadable, Supplier<T> question) {
         try {
-            return Boolean.TRUE.equals(transaction.execute(status -> question.get()));
+            return transaction.execute(status -> question.get());
         } catch (RuntimeException e) {
             log.warn("Could not check who took part in a project of a closed account: {}", e.getClass().getSimpleName());
             return ifUnreadable;

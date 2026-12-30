@@ -202,6 +202,10 @@ POST /api/plugins/{id}/tool-approval
 POST /api/plugins/{id}/tools/{tool}
 # Reviewed (dev-board#2715): ProjectHandoverTest covers outsiders, clients, read-only members, other firms and stale revisions.
 POST /api/projects/{id}/claim-ownership
+POST /api/projects/{id}/handover-invitations
+POST /api/projects/{id}/handover-invitations/{inviteId}/accept
+POST /api/projects/{id}/handover-invitations/{inviteId}/cancel
+POST /api/projects/{id}/handover-invitations/{inviteId}/decline
 POST /api/projects/{id}/promote
 POST /api/public/tabular-share/{token}/access
 POST /api/revisions/pending/{id}/accept

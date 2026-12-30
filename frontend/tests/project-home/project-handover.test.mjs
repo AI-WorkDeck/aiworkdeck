@@ -135,6 +135,85 @@ test('换了项目：上一个项目的对话框不留下，迟到的结果不�
   assert.deepEqual(app.toasts, [])
 })
 
+// ---- 负责人注销前先邀请同事接手 ----
+const INVITED = { ownerState: 'ACTIVE', ownerRevision: 3, canClaim: false, firmMatter: false,
+  handoverInvitation: { id: 21, from: '甲某', ownerRevision: 3, expiresAt: '2027-01-12T00:00:00Z', bytes: 5 * 1024 * 1024 } }
+
+test('被邀请的人看得到谁邀请、空间算谁的；占用读不到不拿 0 冒充', () => {
+  const { view } = block({ ownership: INVITED })
+  assert.match(view.text(), /甲某 邀请你接手这个项目/)
+  assert.match(view.text(), /这个项目的空间将算在你名下。当前占用 5 MB，以接手时实际占用为准/)
+  assert.doesNotMatch(view.text(), /已注销用户|需要新的负责人/)
+  assert.deepEqual(view.$$('button').map((b) => b.textContent.trim()), ['暂不接手', '同意接手'])
+  const unknown = block({ ownership: { ...INVITED, handoverInvitation: { ...INVITED.handoverInvitation, bytes: null } } }).view
+  assert.match(unknown.text(), /暂时无法读取当前占用/)
+  assert.doesNotMatch(unknown.text(), /0 MB|\{size\}/)
+  assert.equal(block({ ownership: { ...INVITED, ownerState: 'UNVERIFIED' } }).view.$('.project-handover'), null)
+})
+
+test('同意接手：先确认一次，带上邀请时的那一版；网页和桌面各走各的接口', async () => {
+  for (const [cloud, name] of [[false, 'answerProjectHandover'], [true, 'answerCloudHandover']]) {
+    const { app, view } = block({ ownership: INVITED, cloud, api: { [name]: async () => ({ code: 0, data: {} }) } })
+    await click(view, '.handover-accept')
+    assert.match(view.$('[role="dialog"]').textContent, /接手“甲案”？/)
+    assert.deepEqual(app.calls, [], '确认前不发请求')
+    assert.equal(document.activeElement, view.$('.handover-cancel'))
+    await click(view, '.handover-cancel')
+    assert.equal(document.activeElement, view.$('.handover-accept'), '焦点还给原来的按钮')
+    await click(view, '.handover-accept')
+    await click(view, '.handover-confirm')
+    assert.deepEqual(app.calls, [[name, 7, 21, true, 3]])
+    assert.deepEqual(app.toasts, ['已接手项目'])
+    assert.deepEqual(view.emitted, [['changed']])
+    view.unmount()
+  }
+})
+
+test('暂不接手：直接答复；没成就留下原因，可以再点', async () => {
+  let turn = 0
+  const { app, view } = block({ ownership: INVITED, api: { answerProjectHandover: async () => {
+    if (++turn === 1) throw failure('network down')
+    return { code: 0 }
+  } } })
+  await click(view, '.handover-decline')
+  assert.ok(view.$('[role="alert"]').textContent.trim())
+  assert.deepEqual(view.emitted, [])
+  await click(view, '.handover-decline')
+  assert.deepEqual(app.calls, [['answerProjectHandover', 7, 21, false], ['answerProjectHandover', 7, 21, false]])
+  assert.deepEqual(app.toasts, [], '没有接手，不说「已接手」')
+  assert.deepEqual(view.emitted, [['changed']])
+})
+
+test('邀请已经失效：说明原因，只给「刷新」', async () => {
+  for (const button of ['.handover-decline', '.handover-accept']) {
+    const { app, view } = block({ ownership: INVITED, api: { answerProjectHandover: async () => {
+      throw failure('这份邀请已经失效。', { status: 409, data: { errorKind: 'invitation_ended' } })
+    } } })
+    await click(view, button)
+    if (view.$('.handover-confirm')) await click(view, '.handover-confirm')
+    assert.match(view.$('[role="alert"]').textContent, /这份邀请已经失效/)
+    const refresh = view.$$('button').find((b) => /刷新/.test(b.textContent))
+    assert.equal(view.$('.handover-decline'), null)
+    refresh.click()
+    await settle()
+    assert.equal(app.calls.length, 1)
+    assert.deepEqual(view.emitted, [['changed']])
+    view.unmount()
+  }
+})
+
+test('答复邀请的两条接口：同意带版本和确认，拒绝不带', () => {
+  const api = readFileSync(new URL('../../src/services/api.js', import.meta.url), 'utf8')
+  for (const [name, base] of [['answerProjectHandover', '/api/projects/'], ['answerCloudHandover', '/api/cloud/projects/']]) {
+    const at = api.indexOf(`export function ${name}(`)
+    assert.ok(at > 0, name)
+    const source = api.slice(at + 7, api.indexOf('\n}', at) + 2)
+    const call = new Function('request', `${source}; return ${name}`)((o) => o)
+    assert.deepEqual(call(7, 21, true, 3), { url: `${base}7/handover-invitations/21/accept`, method: 'POST', data: { expectedOwnerRevision: 3, confirmed: true } })
+    assert.deepEqual(call(7, 21, false), { url: `${base}7/handover-invitations/21/decline`, method: 'POST', data: {} })
+  }
+})
+
 test('样式只用逻辑方向，窄栏能换行', () => {
   const css = readFileSync(new URL('../../src/components/project-home/project-handover.scss', import.meta.url), 'utf8')
   assert.doesNotMatch(css, /(margin|padding|border)-(left|right)|[^-]\b(left|right):/)

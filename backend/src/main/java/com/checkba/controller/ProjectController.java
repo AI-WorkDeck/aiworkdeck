@@ -208,9 +208,11 @@ public class ProjectController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.account.ProjectHandoverService handover;
 
-    /** The project's own fields with, beside them, who may give it a new owner (dev-board#2715). */
+    /** The project's own fields with, beside them, who may give it a new owner and what its owner asks of this person (dev-board#2715). */
     public record Details(@com.fasterxml.jackson.annotation.JsonUnwrapped Project project,
-                          @com.fasterxml.jackson.annotation.JsonUnwrapped com.checkba.service.account.ProjectHandoverService.Standing owner) {}
+                          @com.fasterxml.jackson.annotation.JsonUnwrapped com.checkba.service.account.ProjectHandoverService.Standing owner,
+                          @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                          com.checkba.service.account.ProjectHandoverService.Asked handoverInvitation) {}
 
     @GetMapping("/{id}")
     public Details getProject(
@@ -226,12 +228,12 @@ public class ProjectController {
         }
         Project project = projectService.getProject(id);
         var owner = handover == null ? null : handover.standing(id, userId);
-        if (!projectMemberService.isClient(id, userId)) return new Details(project, owner);
+        if (!projectMemberService.isClient(id, userId)) return new Details(project, owner, handover == null ? null : handover.askedOf(id, userId));
         // 客户不看律师电脑上的文件夹位置；返回副本，不改受管实体
         Project shown = new Project();
         org.springframework.beans.BeanUtils.copyProperties(project, shown);
         shown.setLocalRoot(null);
-        return new Details(shown, owner);
+        return new Details(shown, owner, null);
     }
 
     /**

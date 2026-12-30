@@ -3473,6 +3473,12 @@ export function claimProjectOwnership(projectId, expectedOwnerRevision) {
   })
 }
 
+// 负责人注销前邀请同事接手，被邀请的人在这里答复。同意时带上邀请那一版。
+export function answerProjectHandover(projectId, invitationId, accept, expectedOwnerRevision) {
+  return request({ url: `/api/projects/${projectId}/handover-invitations/${invitationId}/${accept ? 'accept' : 'decline'}`, method: 'POST',
+    data: accept ? { expectedOwnerRevision, confirmed: true } : {} })
+}
+
 // 本机轨的「先查人」。与云端轨的 lookupCloudMember 同一张卡片契约：
 // {found, displayName, avatarUrl, maskedContact, alreadyMember, currentRole, message}，
 // found=false 也是 code=0 的正常回包（message 是「让对方先登录一次再加」那句话），
@@ -5085,6 +5091,12 @@ export function getCloudEvents(projectId, opts = {}) {
 export function claimCloudOwnership(projectId, expectedOwnerRevision) {
   return request({ url: `/api/cloud/projects/${projectId}/claim-ownership`, method: 'POST',
     data: { expectedOwnerRevision, confirmed: true } })
+}
+
+// 答复案件库上的接手邀请，同样由本机后端转过去。
+export function answerCloudHandover(projectId, invitationId, accept, expectedOwnerRevision) {
+  return request({ url: `/api/cloud/projects/${projectId}/handover-invitations/${invitationId}/${accept ? 'accept' : 'decline'}`, method: 'POST',
+    data: accept ? { expectedOwnerRevision, confirmed: true } : {} })
 }
 
 // 先查人：回 {found, displayName, avatarUrl, maskedContact, alreadyMember, currentRole, message}。
