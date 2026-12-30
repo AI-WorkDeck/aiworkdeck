@@ -22,6 +22,7 @@ import org.springframework.util.StringUtils;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.Comparator;
@@ -732,7 +733,8 @@ public class ProjectService {
     }
 
     private void deleteDirectoryStrictly(Path dir) {
-        if (dir == null || !Files.exists(dir)) return;
+        // A link whose target is gone still has to go: ask about the entry itself, not where it leads.
+        if (dir == null || !Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) return;
         try (var walk = Files.walk(dir)) {
             for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
         } catch (IOException e) {

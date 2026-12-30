@@ -2468,6 +2468,14 @@ export function getProject(projectId) {
   });
 }
 
+// 删这个案卷时还会一起删的、别处问不到的内容；回 { data: { assessments } }（只有负责人能问，dev-board#3020）
+export function getProjectAlsoDeleted(projectId) {
+  return request({
+    url: `/api/projects/${projectId}/also-deleted`,
+    method: 'GET',
+  });
+}
+
 // 重命名项目
 export function renameProject(projectId, name) {
   return request({
@@ -4981,6 +4989,11 @@ export function acceptCloudProject(connectionId, remoteProjectId, localRoot) {
 // 本机文件不动。只有负责人能做；连不上或被拒时什么都不改，报错原样抛出
 export function removeFromCaseLibrary(projectId) {
   return request({ url: `/api/cloud/projects/${projectId}/remove-from-library`, method: 'POST' })
+}
+
+// dev-board#3020：移除之前先问案件库那份有没有评估材料，回 { data: { assessments } }；连不上或老版本案件库会报错
+export function getLibraryAlsoDeleted(projectId) {
+  return request({ url: `/api/cloud/projects/${projectId}/library-also-deleted`, method: 'GET' })
 }
 
 export function getCloudStatus(projectId) {

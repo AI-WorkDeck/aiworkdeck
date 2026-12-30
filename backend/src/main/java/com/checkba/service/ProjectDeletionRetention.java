@@ -108,5 +108,5 @@ public final class ProjectDeletionRetention {
             Map.entry("数据 aigc-labels", "删：按这个案卷的会话；不在会话里生成的（会议、尽调）只有编号、时间、哪个功能的第几号任务和用户编号，没有案卷内容，注销账户时删"),
             Map.entry("数据 vault-sync", "留：本人知识库的同步状态"),
             Map.entry("数据 vault-onboarding", "留：本人建知识库的进度"),
-            Map.entry("数据 plugin-data", "插件自己存的材料：尽职评估由后续的评估插件改动处理，腾讯会议由 dev-board#3032 处理"));
+            Map.entry("数据 plugin-data", "插件自己存的材料：数据保护评估随案卷删（PluginCaseFiles），腾讯会议由 dev-board#3032 处理"));
 }
