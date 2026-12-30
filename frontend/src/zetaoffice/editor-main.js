@@ -470,10 +470,14 @@ try {
     }
     if (msg.type === 'focus-editor') {
       const epoch = msg.epoch != null ? (Number(msg.epoch) || 0) : editorActiveEpoch
-      if (editorActive) {
-        try { window.focus() } catch (_) {}
-        try { activeOverlay?.focus?.() } catch (_) {}
+      if (!editorActive) {
+        editorActive = true
+        editorActiveEpoch = epoch
+        editorDeactivatedAtWallMs = 0
+        try { activeOverlay?.setActive?.(true, { epoch, focus: false }) } catch (_) {}
       }
+      try { window.focus() } catch (_) {}
+      try { activeOverlay?.focus?.() } catch (_) {}
       try {
         hostTransport.send({
           __lo: 'lo-relay',

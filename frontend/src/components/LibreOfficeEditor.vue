@@ -1454,7 +1454,7 @@ export default {
       }, delayMs)
     },
     isEditorInputActive() {
-      return this.active !== false && !!this.file
+      return this.active !== false && this.file !== null
     },
     syncFrameInert() {
       const el = this.webviewEl
@@ -1570,7 +1570,7 @@ export default {
         }
       }
       this.syncFrameInert()
-      this.pushGuestActive(true, { epoch: activeEpoch, focus: false })
+      if (activeEpoch) this.pushGuestActive(true, { epoch: activeEpoch, focus: false })
       this.focusEditorIfSafe()
     },
     notifyDroppedHandoffInput(info = {}) {
@@ -1609,13 +1609,25 @@ export default {
       try { if (this.webviewEl && this.webviewEl.focus) this.webviewEl.focus() } catch (e) { /* ignore */ }
       try {
         if (this._transportSend) {
-          this._transportSend({ __lo: 'lo-relay', type: 'set-active', active: true, epoch: this._activeEpoch || 0, focus: true })
-          this._transportSend({ __lo: 'lo-relay', type: 'focus-editor', epoch: this._activeEpoch || 0 })
+          const msg = this._activeEpoch
+            ? { __lo: 'lo-relay', type: 'focus-editor', epoch: this._activeEpoch }
+            : { __lo: 'lo-relay', type: 'focus-editor' }
+          this._transportSend(msg)
         }
       } catch (e) { /* ignore */ }
     },
     isInteractiveFocusOutsideEditor(el, opts = {}) {
-      return isExternalInteractiveFocus(el, this.webviewEl, opts)
+      if (typeof isExternalInteractiveFocus === 'function') {
+        const res = isExternalInteractiveFocus(el, this.webviewEl, opts)
+        if (typeof res === 'boolean') return res
+      }
+      if (!el || typeof document === 'undefined' || el === document.body || el === document.documentElement) return false
+      if (this.webviewEl && el === this.webviewEl) return false
+      const tag = String(el.tagName || '').toUpperCase()
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION'
+        || tag === 'UNI-INPUT' || tag === 'UNI-TEXTAREA' || el.isContentEditable) return true
+      if (typeof el.closest === 'function' && el.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"], [aria-modal="true"], .libre-review-overview, .awd-mask, .modal-mask, .awd-dlg-mask, .awd-dialog-mask, .awd-dialog, .as-dialog-mask, .compare-dialog-mask, .compare-dialog, .cp-mask, .dlp-card, .awdfb-mask, .chat-input, .chat-input-rich, .chat-composer, .etb-find-layer, .etb-find-box, .etb-find, .file-rename-input, .rename-input')) return true
+      return false
     },
     focusEditorIfSafe() {
       if (!this.isEditorInputActive() || this.paneFocused === false || !this.ready || this.loadingOverlayVisible || this.docLoadFailed) return
