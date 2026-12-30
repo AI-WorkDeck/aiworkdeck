@@ -414,6 +414,8 @@ const IME_LOST_END_MS = 15000
 // such an end from a phrase the user picked, so any end this close to the save is taken as not picked: the save answers
 // "cell still being edited, press Enter" and keeps the tab. A save a moment later commits as usual.
 const IME_END_COMMIT_GUARD_MS = 1500
+// Tab switch: how long typed keys wait for an editor that does not answer before they are reported as not written (dev-board#3089)
+const HANDOFF_WAIT_MS = 5000
 function pointerHoldsSave(downAt, upAt, now) {
   if (!downAt) return false
   if ((upAt || 0) < downAt) return now - downAt < POINTER_STUCK_MS
@@ -947,6 +949,7 @@ export default {
     uni.$off('file-drag-start', this._onEvidenceDragStart)
     uni.$off('file-drag-end', this._onEvidenceDragEnd)
     clearTimeout(this._activeAckTimer)
+    clearTimeout(this._handoffWaitTimer)
     clearTimeout(this._focusRetryTimer)
     this._inputHandoff?.clearEditorFocused?.(this.webviewEl)
     this._inputHandoff?.deactivate('unmount')
@@ -1497,6 +1500,7 @@ export default {
       clearTimeout(this._activeAckTimer)
       this._activeAckTimer = null
       this._awaitingActiveAck = false
+      this.stopHandoffWait?.()
       this._inputHandoff?.failAndDrop('unavailable')
     },
     syncFrameInert() {
@@ -1541,6 +1545,7 @@ export default {
       clearTimeout(this._activeAckTimer)
       this._activeAckTimer = null
       this._awaitingActiveAck = false
+      this.stopHandoffWait()
       this.stopFocusRetry()
       this._focusRetryCount = 0
       this._focusRetryExhaustedEpoch = 0
@@ -1583,8 +1588,8 @@ export default {
       if (this.ready && !this.loadingOverlayVisible) {
         // Wait for Vue DOM patch ($nextTick) so `.libre-standby` (`visibility: hidden`) is
         // removed before webview/iframe focus is requested (focus() on visibility:hidden no-ops).
-        // Keep _awaitingActiveAck true until active-ack (or 120ms fallback) so keys typed at t=0ms
-        // stay buffered instead of focusing a guest whose set-active(true) is still in flight.
+        // Keep _awaitingActiveAck true until active-ack so typed keys stay buffered here instead of
+        // focusing a guest whose set-active(true) is still in flight.
         this._awaitingActiveAck = true
         const startHandoff = () => {
           if (this._backendHealthDisposed || this._activeEpoch !== epoch || !this.isEditorInputActive() || !this.ready || this.loadingOverlayVisible) {
@@ -1592,17 +1597,63 @@ export default {
             return
           }
           this.syncFrameInert?.()
-          this._guestActiveSentCount = 1
-          this.pushGuestActive?.(true, { epoch, focus: false, activatedAtWallMs: switchedAtWallMs })
-          this._activeAckTimer = setTimeout(() => {
-            this._activeAckTimer = null
-            this._awaitingActiveAck = false
-            this.completeActivationHandoff(epoch)
-          }, 120)
+          this.requestGuestActive(epoch)
         }
         if (typeof this.$nextTick === 'function') this.$nextTick(startHandoff)
         else startHandoff()
       }
+    },
+    // The native surface shares this page and never sends active-ack.
+    needsGuestActiveAck(epoch) {
+      return !!(epoch && this._transportSend && !this._nativeSurface && this._guestActiveAckedEpoch !== epoch)
+    },
+    // Ask the guest to accept keys, and ask again until it answers (a lost message must not lock the editor).
+    // A stalled guest is still inactive when it recovers, and it runs queued keys before queued messages:
+    // giving it the keyboard before active-ack loses those keys silently (dev-board#3089).
+    requestGuestActive(epoch) {
+      clearTimeout(this._activeAckTimer)
+      this._activeAckTimer = null
+      if (this._backendHealthDisposed || !epoch || this._activeEpoch !== epoch) return
+      if (!this.isEditorInputActive() || this.paneFocused === false || !this.ready || this.loadingOverlayVisible || this.docLoadFailed) {
+        this._awaitingActiveAck = false
+        return
+      }
+      this._awaitingActiveAck = true
+      const sent = this._guestActiveSentCount || 0
+      this._guestActiveSentCount = sent + 1
+      this.pushGuestActive(true, { epoch, focus: false, activatedAtWallMs: this._inputHandoff?.getState().activatedAtWallMs })
+      this._activeAckTimer = setTimeout(() => {
+        this._activeAckTimer = null
+        if (this.needsGuestActiveAck(epoch)) {
+          this.requestGuestActive(epoch)
+          return
+        }
+        this._awaitingActiveAck = false
+        this.completeActivationHandoff(epoch)
+      }, [120, 400, 1000, 2000][sent] || 4000)
+    },
+    // Keys kept for a guest that has not answered: report them after HANDOFF_WAIT_MS, and from then on at once.
+    // Reported keys are never replayed, so a late Backspace cannot delete older text.
+    trackHandoffWait() {
+      if (!this._awaitingActiveAck || !(this._inputHandoff?.pendingCount() > 0)) return
+      if (this._guestUnresponsive) {
+        this._inputHandoff.failAndDrop('unresponsive', { keepArmed: true })
+        return
+      }
+      if (this._handoffWaitTimer) return
+      this._handoffWaitTimer = setTimeout(() => {
+        this._handoffWaitTimer = null
+        if (this._backendHealthDisposed || !this._awaitingActiveAck || !this.ready || this.loadingOverlayVisible) return
+        this._guestUnresponsive = true
+        this.trackHandoffWait()
+      }, HANDOFF_WAIT_MS)
+    },
+    stopHandoffWait() {
+      clearTimeout(this._handoffWaitTimer)
+      this._handoffWaitTimer = null
+      this._guestUnresponsive = false
+      this._unresponsiveDroppedText = ''
+      this._unresponsiveNotified = false
     },
     async completeActivationHandoff(epoch) {
       if (this._backendHealthDisposed) return
@@ -1613,6 +1664,15 @@ export default {
         return
       }
       const activeEpoch = this._activeEpoch || 0
+      if (this.needsGuestActiveAck?.(activeEpoch)) {
+        this.syncFrameInert()
+        if (!this._activeAckTimer) this.requestGuestActive(activeEpoch)
+        this.trackHandoffWait()
+        return
+      }
+      // One ack arrives per repeated set-active. The replay in progress takes later keys too and hands focus over
+      // when it ends; a second handoff meanwhile would focus an inert frame and send the keyboard back here.
+      if (this._inputHandoff?.isReplaying()) return
       const hasPending = !!(this._inputHandoff && this._inputHandoff.pendingCount() > 0)
       const alreadyCompleted = activeEpoch > 0 && this._handoffCompletedEpoch === activeEpoch
       if (alreadyCompleted && !hasPending) {
@@ -1652,12 +1712,6 @@ export default {
         }
       }
       this.syncFrameInert()
-      // Only send set-active if the guest has not acknowledged this epoch yet, bounded to at most 2 sends per epoch
-      // (initial send + at most one fallback retry) so active-ack can never trigger an infinite loop.
-      if (activeEpoch && this._guestActiveAckedEpoch !== activeEpoch && (this._guestActiveSentCount || 0) < 2) {
-        this._guestActiveSentCount = (this._guestActiveSentCount || 0) + 1
-        this.pushGuestActive(true, { epoch: activeEpoch, focus: false })
-      }
       if (activeEpoch) this._handoffCompletedEpoch = activeEpoch
       if (!alreadyCompleted || (hasPending && this._inputHandoff && !this._inputHandoff.getState().guestFocused)) {
         this.focusEditorIfSafe()
@@ -1665,7 +1719,8 @@ export default {
     },
     notifyDroppedHandoffInput(info = {}) {
       const reason = info.reason || 'failed'
-      const text = String(info.text || '').trim()
+      if (reason === 'unresponsive') this._unresponsiveDroppedText = (this._unresponsiveDroppedText || '') + (info.text || '')
+      const text = String((reason === 'unresponsive' ? this._unresponsiveDroppedText : info.text) || '').trim()
       const fileName = (this.file && (this.file.name || this.file.fileName)) || ''
       const title = this.$t('editor.notApplied.switchDroppedTitle')
       let msg = ''
@@ -1684,7 +1739,9 @@ export default {
       }
       this.inputErrorTitle = title
       this.inputError = msg
-      if ((reason === 'switched' || reason === 'stale' || reason === 'compositionAborted' || reason === 'needsFocus' || reason === 'unavailable')
+      const firstUnresponsive = reason === 'unresponsive' && !this._unresponsiveNotified
+      if (firstUnresponsive) this._unresponsiveNotified = true
+      if ((firstUnresponsive || reason === 'switched' || reason === 'stale' || reason === 'compositionAborted' || reason === 'needsFocus' || reason === 'unavailable')
         && typeof uni !== 'undefined' && typeof uni.showToast === 'function') {
         try { uni.showToast({ title: msg, icon: 'none', duration: 4000 }) } catch (_) {}
       }
@@ -1695,6 +1752,13 @@ export default {
     focusEditor() {
       if (typeof this.isEditorInputActive === 'function' && !this.isEditorInputActive()) return
       if (this._nativeSurface) { this._nativeSurface.setActive?.(true); this._nativeSurface.focus(); return }
+      if (this._awaitingActiveAck) {
+        // The guest cannot take keys yet: give the keyboard to the host buffer; focus follows active-ack.
+        const el = typeof document !== 'undefined' ? document.activeElement : null
+        if (el && el !== this.webviewEl) { try { el.blur?.() } catch (_) {} }
+        this._inputHandoff?.arm?.()
+        return
+      }
       if (typeof this.syncFrameInert === 'function') this.syncFrameInert()
       try { if (this.webviewEl && this.webviewEl.focus) this.webviewEl.focus() } catch (e) { /* ignore */ }
       try {
@@ -1802,6 +1866,8 @@ export default {
           event.stopPropagation()
           if (cap.queued && editorReady && !this._inputHandoff.isReplaying() && !this._awaitingActiveAck) {
             this.completeActivationHandoff(this._activeEpoch)
+          } else if (cap.queued) {
+            this.trackHandoffWait?.()
           }
           return
         }
@@ -2397,6 +2463,7 @@ export default {
           if (msg.active && msg.epoch === this._activeEpoch && this.isEditorInputActive()) {
             this._guestActiveAckedEpoch = msg.epoch
             this._awaitingActiveAck = false
+            this.stopHandoffWait()
             clearTimeout(this._activeAckTimer)
             this._activeAckTimer = null
             if (this.ready && !this.loadingOverlayVisible && !this.docLoadFailed) {
@@ -2449,6 +2516,9 @@ export default {
         } else if (msg.type === 'active-recovered') {
           if (this.isEditorInputActive()) {
             this._inputHandoff?.noteEditorFocused?.(this.webviewEl, () => this.isEditorInputActive())
+            // The user clicked into a guest that had not answered yet: the caret moved, so keys typed before
+            // the click must not land there. Report them.
+            if (this._awaitingActiveAck && !this._inputHandoff?.isReplaying()) this._inputHandoff?.failAndDrop('failed')
             this._inputHandoff?.markGuestFocused(this._activeEpoch)
           }
         } else if (msg.type === 'stale-input') {
@@ -2594,6 +2664,7 @@ export default {
       this._guestActiveAckedEpoch = 0
       this._guestActiveSentCount = 0
       this._handoffCompletedEpoch = 0
+      this.stopHandoffWait?.()
       this._focusRetryCount = 0
       this._focusRetryExhaustedEpoch = 0
       const activeForInput = typeof this.isEditorInputActive === 'function' ? this.isEditorInputActive() : (this.active !== false && this.file !== null)

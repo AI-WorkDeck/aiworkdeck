@@ -479,10 +479,29 @@ function createPairedHostGuestHarness() {
     .replace(/export default \{/, 'return {')
 
   let ep = 0
-  const makePairedEditor = ({ active = false, docKind = 'writer', execDelay = 1, dropSetActive = false, dropFirstSetActiveOnly = false } = {}) => {
+  const makePairedEditor = ({ active = false, docKind = 'writer', execDelay = 1, dropSetActive = false, dropFirstSetActiveOnly = false, stallMs = 0 } = {}) => {
     const toasts = [], ops = [], sentToGuest = [], sentToHost = []
     let setActiveDropCount = 0
     let dead = false
+    // Stalled guest (dev-board#3089): while busy, messages and keys wait in the guest. When it recovers,
+    // Chromium runs the queued keys before the queued messages, so keys can meet a still inactive guest.
+    let stallEndsAt = 0
+    let stallTimer = null
+    const stalledKeys = [], stalledTasks = []
+    const guestBusy = () => performance.now() < stallEndsAt
+    const inGuest = fn => (guestBusy() ? stalledTasks.push(fn) : fn())
+    const endStall = () => {
+      stallEndsAt = 0
+      if (dead) return
+      for (const [key, at] of stalledKeys.splice(0)) guestKey(key, at)
+      for (const fn of stalledTasks.splice(0)) fn()
+    }
+    const guestKey = (key, timeStamp = performance.now()) => swap(gw, () => {
+      const input = guest.overlay.element
+      const target = !input.disabled && gw.document.activeElement === input ? input : gw.document.body
+      if (dispatchKey(gw, target, key, { timeStamp }).defaultPrevented || target !== input) return
+      dispatchInput(gw, input, key, { timeStamp })
+    })
     const el = doc.createElement('iframe')
     el.tabIndex = 0
     el.getClientRects = () => [{ width: 100, height: 100 }]
@@ -518,7 +537,7 @@ function createPairedHostGuestHarness() {
     }
     for (const [k, f] of Object.entries(opts.methods)) vm[k] = f.bind(vm)
     vm._watch = opts.watch
-    vm.executor = { executeCommand: async (a, p) => { ops.push([a, p]); await new Promise(r => setTimeout(r, execDelay)); return { success: true } } }
+    vm.executor = { executeCommand: async (a, p) => { if (guestBusy()) await new Promise(r => stalledTasks.push(r)); ops.push([a, p]); await new Promise(r => setTimeout(r, execDelay)); return { success: true } } }
     vm._activeEpoch = 0
     vm._inputHandoff = createTabInputHandoff({ onDropped: i => vm.notifyDroppedHandoffInput(i) })
 
@@ -551,13 +570,29 @@ function createPairedHostGuestHarness() {
           if (dropSetActive) return
           if (dropFirstSetActiveOnly && setActiveDropCount === 0) { setActiveDropCount++; return }
         }
-        setTimeout(() => { if (!dead) swap(gw, () => guest.onMsg(m)) }, 0)
+        setTimeout(() => inGuest(() => { if (!dead) swap(gw, () => guest.onMsg(m)) }), 0)
       },
     })
     return {
       vm, el, ops, guest, sentToGuest, sentToHost, toasts,
       get focusCalls() { return focusCalls },
-      setActive(v) { vm.active = v; vm.onActiveStateChanged(v) },
+      setActive(v) {
+        if (v && stallMs) {
+          stallEndsAt = performance.now() + stallMs
+          if (Number.isFinite(stallMs)) stallTimer = setTimeout(endStall, stallMs)
+        }
+        vm.active = v
+        vm.onActiveStateChanged(v)
+      },
+      endStall,
+      fromGuest: toHost,
+      // A real key goes to whichever page owns the keyboard: the focused editor frame, else the host page.
+      userKey(key) {
+        if (doc.activeElement !== el || el.inert) this.hostKey(key)
+        else if (guestBusy()) stalledKeys.push([key, performance.now()])
+        else guestKey(key)
+      },
+      written: () => ops.filter(([a]) => a === 'guest-commit' || a === 'insert_at_cursor').map(([a, p]) => (a === 'guest-commit' ? p : p.text)).join(''),
       hostKey(key, target = doc.body) {
         const ev = new hw.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
         Object.defineProperty(ev, 'timeStamp', { value: performance.now(), configurable: true })
@@ -567,6 +602,8 @@ function createPairedHostGuestHarness() {
       },
       destroy() {
         dead = true
+        clearTimeout(stallTimer)
+        clearTimeout(vm._handoffWaitTimer)
         vm._backendHealthDisposed = true
         guest.overlay.destroy()
         clearTimeout(vm._activeAckTimer)
@@ -623,6 +660,133 @@ test('host and guest wired together settle after one handoff with bounded messag
       assert.equal(eRetry.sentToGuest.filter(m => m.type === 'set-active').length, retrySetActives, 'retry must settle with no further set-active')
     } finally {
       eRetry.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
+for (const stallMs of [1000, 2000]) {
+  test(`keys typed while the target editor is stalled for ${stallMs}ms all reach that file in order`, async () => {
+    const h = createPairedHostGuestHarness()
+    try {
+      const e = h.makePairedEditor({ active: false, stallMs })
+      try {
+        e.setActive(true)
+        await new Promise(r => setTimeout(r, 400))
+        for (const ch of 'abcdefghijklmnopqrst') { // runs on past the end of the 1 s stall
+          e.userKey(ch)
+          await new Promise(r => setTimeout(r, 45))
+        }
+        await new Promise(r => setTimeout(r, Math.max(0, stallMs - 1300) + 400))
+        assert.equal(e.written(), 'abcdefghijklmnopqrst', `stall ${stallMs}ms: every key must reach the target file in order, notice=${e.vm.inputError}`)
+        assert.equal(e.vm.inputError, '')
+        assert.equal(h.doc.activeElement, e.el, 'the editor owns the keyboard again after the stall')
+        e.userKey('Z')
+        assert.equal(e.written(), 'abcdefghijklmnopqrstZ', 'typing works natively after recovery')
+      } finally {
+        e.destroy()
+      }
+    } finally {
+      h.close()
+    }
+  })
+}
+
+test('repeated active-acks after a stall hand the keyboard over once, never while buffered keys are still being replayed', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: false, stallMs: 700, execDelay: 80 })
+    try {
+      const focusedWhileReplaying = []
+      const focus = e.el.focus
+      e.el.focus = () => { focusedWhileReplaying.push(e.vm._inputHandoff.isReplaying()); focus() }
+      e.setActive(true)
+      await new Promise(r => setTimeout(r, 200))
+      for (const ch of 'abc') e.userKey(ch)
+      await new Promise(r => setTimeout(r, 900))
+      assert.ok(e.sentToHost.filter(m => m.type === 'active-ack').length >= 2, 'the case needs more than one ack')
+      assert.deepEqual(focusedWhileReplaying, [false])
+      e.userKey('d')
+      assert.equal(e.written(), 'abcd')
+    } finally {
+      e.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
+test('a target editor that never answers: typed keys are reported on screen, never replayed late, and typing works once it recovers', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: false, stallMs: Infinity })
+    try {
+      e.setActive(true)
+      await new Promise(r => setTimeout(r, 400))
+      for (const ch of 'lost') e.userKey(ch)
+      await new Promise(r => setTimeout(r, 5400))
+      assert.match(e.vm.inputError, /switchDroppedFailed.*"lost"/, 'keys that could not be written must be named on screen')
+      e.userKey('Backspace')
+      e.userKey('!')
+      assert.match(e.vm.inputError, /switchDroppedFailed.*"lost!"/, 'later keys join the notice at once')
+      assert.equal(e.toasts.length, 1, 'one toast for the whole stall')
+      assert.equal(e.vm._inputHandoff.pendingCount(), 0)
+      assert.ok(e.sentToGuest.filter(m => m.type === 'set-active').length <= 8, 'asking the guest again must stay slow and bounded')
+      assert.equal(e.el.inert, false, 'the editor must stay clickable')
+
+      e.endStall()
+      await new Promise(r => setTimeout(r, 100))
+      assert.deepEqual(e.ops, [], 'reported keys (Backspace included) must not touch the file later')
+      e.userKey('o')
+      e.userKey('k')
+      assert.equal(e.written(), 'ok')
+    } finally {
+      e.destroy()
+    }
+
+    // Switching away while it is still stalled: named as not written, nothing lands anywhere
+    const s = h.makePairedEditor({ active: false, stallMs: Infinity })
+    try {
+      s.setActive(true)
+      await new Promise(r => setTimeout(r, 400))
+      for (const ch of 'gone') s.userKey(ch)
+      s.setActive(false)
+      assert.match(s.vm.inputError, /switchDroppedSwitched.*"gone"/)
+      s.endStall()
+      await new Promise(r => setTimeout(r, 100))
+      assert.deepEqual(s.ops, [])
+    } finally {
+      s.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
+test('clicking the body of a stalled editor: earlier keys are reported instead of landing at the new caret, later keys go in', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: false, dropSetActive: true })
+    try {
+      e.setActive(true)
+      await new Promise(r => setTimeout(r, 200))
+      for (const ch of 'abc') e.userKey(ch)
+      assert.equal(e.vm._inputHandoff.pendingCount(), 3, 'the host page keeps the keys while the guest has not answered')
+      h.swap(h.gw, () => {
+        const canvas = h.gw.document.getElementById('qtcanvas')
+        canvas.dispatchEvent(new h.gw.MouseEvent('mousedown', { button: 0, bubbles: true }))
+        canvas.dispatchEvent(new h.gw.MouseEvent('mouseup', { button: 0, bubbles: true }))
+      })
+      e.sentToHost.length = 0
+      e.fromGuest({ __lo: 'lo-relay', type: 'active-recovered', epoch: 0 })
+      e.el.focus()
+      await new Promise(r => setTimeout(r, 20))
+      assert.match(e.vm.inputError, /switchDroppedFailed.*"abc"/)
+      e.userKey('d')
+      assert.equal(e.written(), 'd')
+    } finally {
+      e.destroy()
     }
   } finally {
     h.close()
