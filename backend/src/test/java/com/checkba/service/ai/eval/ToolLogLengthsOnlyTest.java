@@ -149,6 +149,7 @@ class ToolLogLengthsOnlyTest {
         try {
             EvalHarness.RunResult result = EvalHarness.run(c);
             assertTrue(result.lastAssistantMessage().orElse("").contains(MARK), "the answer itself is saved in full");
+            assertTrue(result.folderRenames().isEmpty(), "AI <title> must not rename conversation folder");
             out = List.copyOf(logs.list).stream().map(ToolLogLengthsOnlyTest::text)
                     .collect(java.util.stream.Collectors.joining("\n"));
         } finally {
@@ -160,7 +161,7 @@ class ToolLogLengthsOnlyTest {
                 .collect(java.util.stream.Collectors.joining("\n"));
         assertEquals("", leaked);
         for (String line : List.of("Agent Loop Started", "Detected Native Tool Requests", "Parsed XML tool", "Response completed for",
-                "Updating Conversation Title to: [")) {
+                "Agent Loop Finished for")) {
             assertTrue(out.contains(line), line + " is still logged\n" + out);
         }
     }
