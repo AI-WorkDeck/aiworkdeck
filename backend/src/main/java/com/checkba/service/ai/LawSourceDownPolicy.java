@@ -83,7 +83,7 @@ public final class LawSourceDownPolicy {
             "^[^，,。！？；;\\n]{0,12}(?:改为|修改为|修订为|调整为|删除|删去|删改|改写)");
     /** 裸条号紧邻后文是英文合同归属或文稿编辑/审阅进度谓语（不含单独的「违约责任」）→ 合同/文稿条款，不当法条。 */
     private static final Pattern BARE_CONTRACT_AFTER = Pattern.compile(
-            "^[\\s]{0,2}(?:以后未审|之后未审|保留不动|修改为|改为|修订为|调整为|的[^，,。！？；;\\n]{0,12}(?:改为|修改为|修订为|调整为|删除|删去|措辞|保密期限|管辖法院|签署人|付款期限)|(?:保密期限|违约金\\s*\\d|管辖法院|签署人|付款期限))"
+            "^[\\s]{0,2}(?:以后未审|之后未审|保留不动|修改为|改为|修订为|调整为|的[^，,。！？；;\\n]{0,12}(?:改为|修改为|修订为|调整为|删除|删去|措辞|保密期限|管辖法院|签署人|付款期限)|(?:保密期限|违约责任(?:没有写|没写|未写|偏重|偏轻|过重|过轻)|违约金\\s*\\d|管辖法院|签署人|付款期限))"
                     + "|(?i)^\\s+of\\s+(?:the\\s+|this\\s+)?(?:contract|agreement|nda|articles?\\s+of\\s+association|bylaws?|charter|draft|document|schedule|annex|exhibit|policy)\\b");
     /** 裸条号紧邻法条引述介词或法定规则动词 → 明确法条引用（即使同句出现「条款」「修改」「clause」也照标）。 */
     private static final Pattern BARE_STATUTE_BEFORE = Pattern.compile(
@@ -95,6 +95,7 @@ public final class LawSourceDownPolicy {
     private static final Pattern BARE_SENTENCE_LEGAL_CONCLUSION = Pattern.compile(
             "规定|适用|可以请求|可请求|有权请求|酌减|适当减少|可以调低|可调低|无效|违法|法院|仲裁机构|法律责任"
                     + "|(?i)\\b(?:court|judicial|statutory|reduced|adjustable|invalid|void|unlawful|liable)\\b");
+    private static final Pattern BARE_SENTENCE_CONTRACT_NAME = Pattern.compile("合同|协议|章程|(?i)\\b(?:contract|agreement|nda|articles?\\s+of\\s+association|charter)\\b");
     /** 已有「未核实」类标注。 */
     static final Pattern UNVERIFIED_MARK = Pattern.compile(
             "未核实|待核实|未经核实|无法核实|未能核实|尚未核实|需核实|需要核实|有待核实|请核实|建议核实|非权威来源"
@@ -148,7 +149,7 @@ public final class LawSourceDownPolicy {
             "^(?:[」』\"']?\\s*(?:的?(?:正文|原文|条文|内容|规定|相关规定|具体规定|相关条文))?\\s*$"
                     + "|(?i)\\s*(?:in\\s+the\\s+(?:database|legal\\s+source)|(?:was|were)\\s+found(?:\\s+in\\s+the\\s+(?:database|legal\\s+source))?)?\\s*$)");
     private static final Pattern DIRECT_NOT_FOUND_AFTER = Pattern.compile(
-            "^[^，,。！？；;\\n]{0,12}(?:未查到|未找到|未能查到|未能找到|没有查到|没有找到|查无|未检索到|不存在|未收录)\\s*$"
+            "^[^，,。！？；;\\n]{0,12}(?:未查到|未找到|未能查到|未能找到|没有查到|没有找到|查无|未检索到|不存在|未收录)(?:此条|该条|结果|记录|相关内容|相关条文)?\\s*(?:（[^）]*）)?\\s*$"
                     + "|(?i)^[^,;\\.\\n]{0,25}\\b(?:was|were|is|are)?\\s*(?:not\\s+found|could\\s+not\\s+be\\s+found|does\\s+not\\s+exist)(?:\\s+in\\s+the\\s+(?:database|legal\\s+source))?\\s*$");
     private static final Pattern DIRECT_CITATION_RELIANCE_BEFORE = Pattern.compile(
             "(?:按|按照|依据|根据|依照|依)[\\s「『\"']{0,3}$"
@@ -684,7 +685,8 @@ public final class LawSourceDownPolicy {
         String sentence = sentenceAround(answer, start, end);
         if (BARE_STATUTE_BEFORE.matcher(before).find()
                 || BARE_STATUTE_AFTER.matcher(after).find()
-                || BARE_SENTENCE_LEGAL_CONCLUSION.matcher(sentence).find()) {
+                || (BARE_SENTENCE_LEGAL_CONCLUSION.matcher(sentence).find()
+                && !BARE_SENTENCE_CONTRACT_NAME.matcher(sentence).find())) {
             return true;
         }
         return !DOCUMENT_DRAFTING_CONTEXT.matcher(answer).find();
