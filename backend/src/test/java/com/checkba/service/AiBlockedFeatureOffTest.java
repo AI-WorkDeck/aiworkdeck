@@ -65,6 +65,21 @@ class AiBlockedFeatureOffTest {
         }
     }
 
+    /** The local-AI-only folder says the file, or the version history, was not given to the current AI (coordinator decision, 2026-12-30). */
+    @Test void theLocalAiOnlyFolderSaysWhatWasNotGivenToTheCurrentAi() {
+        for (boolean on : new boolean[]{false, true}) {
+            AiBlockedFeature.set(on);
+            assertEquals("这份文件在知识库里设为“只用本机 AI”的文件夹中，没有交给当前的 AI。目前本机 AI 也只能读其中的笔记，不能读 Word、PDF 等文件。",
+                    AppLanguageScope.call("zh-CN", ProjectFileAccessService::localAiPlaceNotice));
+            assertEquals("This file is in a knowledge base folder set to local AI only, so it was not given to the current AI. For now, a local AI can read only the notes there, not Word, PDF or other files.",
+                    AppLanguageScope.call("en-US", ProjectFileAccessService::localAiPlaceNotice));
+            assertEquals("这个项目里有知识库设为“只用本机 AI”的文件夹，版本记录没有交给当前的 AI。",
+                    AppLanguageScope.call("zh-CN", ProjectFileAccessService::localAiHistoryNotice));
+            assertEquals("This project holds a knowledge base folder set to local AI only, so its version history was not given to the current AI.",
+                    AppLanguageScope.call("en-US", ProjectFileAccessService::localAiHistoryNotice));
+        }
+    }
+
     // ---- restored (de-redacted) files keep their mark and say why (coordinator decision, 2026-12-30) ----
 
     static final String RESTORED_ZH = "这份文件含有还原后的真实信息，AI 没有读取。需要 AI 处理时，请用脱敏后的那一份。";

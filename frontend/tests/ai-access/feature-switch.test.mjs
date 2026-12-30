@@ -85,6 +85,8 @@ test('界面上的入口、角标、提示都看开关', () => {
   const chat = read('components/ChatInterface.vue')
   assert.match(chat, /case 'ai_blocked': return t\(aiBlockedFeatureOn\(\) \? 'fileTree\.aiAccessChatNotice' : 'fileTree\.aiAccessChatNoticeOff', \{ name \}\)/)
   assert.match(chat, /t\(aiBlockedFeatureOn\(\) \? 'chat\.restartAiBlocked' : 'chat\.restartAiBlockedOff'\)/)
+  // 关着时重启续跑被拦的弹窗也要有标题，只是不提这项功能
+  assert.match(chat, /title: t\(aiBlockedFeatureOn\(\) \? 'fileTree\.aiAccessBlock' : 'chat\.restartAiBlockedOffTitle'\)/)
   assert.match(read('composables/useVersionActions.js'), /aiBlockedCount > 0 && aiBlockedFeatureOn\(\)/)
   assert.match(read('components/PluginPane.vue'), /aiBlockedFeatureOn\(\) \? 'fileTree\.aiAccessHiddenName' : 'fileTree\.aiAccessHiddenNameOff'/)
   assert.match(read('components/vault/VaultSaveDialog.vue'), /vault\.localAiOriginalOff/)
@@ -97,7 +99,7 @@ test('关着时用的几句，20 个语种都有，且都不提这项功能', ()
   assert.equal(locales.length, 20)
   for (const locale of locales) {
     for (const [ns, key, param] of [['fileTree', 'aiAccessRefusalOff'], ['fileTree', 'aiAccessHiddenNameOff', '{id}'], ['fileTree', 'aiAccessChatNoticeOff', '{name}'],
-      ['chat', 'restartAiBlockedOff'], ['vault', 'localAiOriginalOff']]) {
+      ['chat', 'restartAiBlockedOff'], ['chat', 'restartAiBlockedOffTitle'], ['vault', 'localAiOriginalOff']]) {
       const line = read(`locales/${locale}/${ns}.js`).split('\n').find(l => new RegExp(`^\\s*"?${key}"?:`).test(l))
       assert.ok(line, `${locale} ${ns}.${key}`)
       if (param) assert.ok(line.includes(param), `${locale} ${ns}.${key} ${param}`)

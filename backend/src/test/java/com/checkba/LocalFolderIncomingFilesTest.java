@@ -7,6 +7,7 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.RememberedAiMarkRepository;
+import com.checkba.service.AiBlockedFeature;
 import com.checkba.service.LocalProjectService;
 import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectFileService;
@@ -170,6 +171,77 @@ class LocalFolderIncomingFilesTest {
         api(HttpMethod.PUT, "/api/projects/" + project + "/files/" + rowAt(SECRET).getId() + "/ai-access", Map.of("aiBlocked", false));
         reconcileElsewhere();
         assertReadable(SECRET);
+    }
+
+    // ---- 总开关关着（0.100.0，dev-board#2801）：只给同事清单里明确标了的文件留标记 ----
+
+    /** 同事那一版没有清单：处理完后不留永久标记，也不同步给同事。 */
+    @Test void switchedOffAMissingListLeavesNoMark() throws Exception {
+        boolean before = AiBlockedFeature.set(false);
+        try {
+            receiveFromPeer(MISSING_TREE);
+            assertNull(rowAt(SECRET).getAiBlocked());
+            assertReadable(SECRET);
+            assertNoMarkSynced();
+        } finally { AiBlockedFeature.set(before); }
+    }
+
+    /** 同事那一版的清单读不出来：同上。 */
+    @Test void switchedOffAnUnreadableListLeavesNoMark() throws Exception {
+        boolean before = AiBlockedFeature.set(false);
+        try {
+            receiveFromPeer(null);
+            assertNull(rowAt(SECRET).getAiBlocked());
+            assertReadable(SECRET);
+            assertNoMarkSynced();
+        } finally { AiBlockedFeature.set(before); }
+    }
+
+    /** 清单里明确标了的照样留标记，同一版带来的别的文件不标。 */
+    @Test void switchedOffOnlyWhatTheListMarksIsKept() throws Exception {
+        boolean before = AiBlockedFeature.set(false);
+        try {
+            session();
+            peer(tree -> node(tree, SECRET, true), Map.of(SECRET, "原告刘某", "普通.txt", "公开内容"));
+            context.getBean(IncomingFiles.class).receive(project, "HEAD", List.of("master"), () -> {
+                try { write(SECRET, "原告刘某"); write("普通.txt", "公开内容"); } catch (Exception e) { throw new IllegalStateException(e); }
+                return null;
+            });
+            reconcileElsewhere();
+            assertNoneIncoming();
+            assertEquals(Boolean.TRUE, rowAt(SECRET).getAiBlocked());
+            assertKept(SECRET);
+            assertNull(rowAt("普通.txt").getAiBlocked());
+            assertReadable("普通.txt");
+        } finally { AiBlockedFeature.set(before); }
+    }
+
+    /** 开着时照旧：没有清单的那一版带来的文件都留推测的标记。 */
+    @Test void switchedOnAMissingListStillEndsUpWithAGuessedMark() throws Exception {
+        boolean before = AiBlockedFeature.set(true);
+        try {
+            receiveFromPeer(MISSING_TREE);
+            assertEquals(Boolean.TRUE, rowAt(SECRET).getAiBlocked());
+            assertEquals(Boolean.TRUE, rowAt(SECRET).getAiBlockGuessed());
+            assertKept(SECRET);
+        } finally { AiBlockedFeature.set(before); }
+    }
+
+    private static final Consumer<ObjectNode> MISSING_TREE = tree -> { };
+
+    private void receiveFromPeer(Consumer<ObjectNode> change) throws Exception {
+        session();
+        peer(change, Map.of(SECRET, "原告刘某"));
+        context.getBean(IncomingFiles.class).receive(project, "HEAD", List.of("master"), () -> {
+            try { write(SECRET, "原告刘某"); } catch (Exception e) { throw new IllegalStateException(e); }
+            return null;
+        });
+        reconcileElsewhere();
+        assertNoneIncoming();
+    }
+
+    private void assertNoMarkSynced() {
+        assertTrue(manifests.capture(project).nodes().stream().noneMatch(n -> Boolean.TRUE.equals(n.aiBlocked())), "no mark goes to colleagues");
     }
 
     /** 律师自己点了「可以给 AI 看」，就按律师的。 */
@@ -452,6 +524,7 @@ class LocalFolderIncomingFilesTest {
             }
             Path tree = dir.resolve(".awd/tree.json");
             if (change == null) Files.writeString(tree, "{坏了");
+            else if (change == MISSING_TREE) git.rm().addFilepattern(".awd/tree.json").call();
             else {
                 ObjectNode json = (ObjectNode) om.readTree(Files.readAllBytes(tree));
                 change.accept(json);

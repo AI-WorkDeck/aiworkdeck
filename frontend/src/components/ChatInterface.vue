@@ -6232,7 +6232,7 @@ export default {
         const result = await resumeAgentRestart({ conversationId, projectId, activeFileId })
         if (result.reason === 'ai_blocked') {
           // 接不下去了：检查点已作废，说清楚后按处理完算，不留「可重试」的任务
-          uni.showModal({ title: aiBlockedFeatureOn() ? t('fileTree.aiAccessBlock') : '', content: t(aiBlockedFeatureOn() ? 'chat.restartAiBlocked' : 'chat.restartAiBlockedOff'), showCancel: false, confirmText: t('chat.gotIt') })
+          uni.showModal({ title: t(aiBlockedFeatureOn() ? 'fileTree.aiAccessBlock' : 'chat.restartAiBlockedOffTitle'), content: t(aiBlockedFeatureOn() ? 'chat.restartAiBlocked' : 'chat.restartAiBlockedOff'), showCancel: false, confirmText: t('chat.gotIt') })
           return true
         }
         return result.resumed === true

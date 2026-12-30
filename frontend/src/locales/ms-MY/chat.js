@@ -711,6 +711,7 @@ export default {
   "pptRetryConfirmBody": "Slaid tanpa gambar akan dilukis semula (slaid tersebut dicaj sekali lagi). Persembahan yang lengkap disimpan sebagai fail baharu dengan \"(completed)\" pada namanya. Fail asal tidak diubah.",
   "restartAiBlocked": "Selepas jawapan ini bermula, ada fail yang ditetapkan supaya tidak ditunjukkan kepada AI, jadi jawapan tidak dapat diteruskan. Sila tanya semula.",
   "restartAiBlockedOff": "Selepas jawapan ini bermula, sebuah fail tidak lagi dapat dibaca, jadi jawapan tidak dapat diteruskan. Sila tanya sekali lagi.",
+  "restartAiBlockedOffTitle": "Jawapan ini tidak dapat diteruskan",
   "pptRetrySavedAsNew": "Disimpan sebagai fail baharu; fail asal \"{original}\" tidak diubah.",
   "pptRetryStartFailed": "Penjanaan semula tidak dapat dimulakan: {message}",
   officialImageRetryTitle: "Lengkapkan slaid yang hilang dengan AI rasmi",

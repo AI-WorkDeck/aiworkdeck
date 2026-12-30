@@ -453,10 +453,31 @@ public class ProjectFileAccessService {
         return LangText.of(RESTORED_NOTICE);
     }
 
+    private static final java.util.Map<String, String> LOCAL_AI_PLACE_NOTICE = java.util.Map.ofEntries(
+            java.util.Map.entry("ar-SA", "يوجد هذا الملف في مجلد ضمن قاعدة المعرفة مضبوط على الذكاء الاصطناعي المحلي فقط، لذا لم يُقدَّم إلى الذكاء الاصطناعي الحالي. حاليًا لا يستطيع الذكاء الاصطناعي المحلي قراءة سوى الملاحظات هناك، وليس ملفات Word أو PDF أو غيرها."),
+            java.util.Map.entry("de-DE", "Diese Datei liegt in einem Ordner der Wissensdatenbank, der nur für lokale KI freigegeben ist, daher wurde sie der aktuellen KI nicht übergeben. Derzeit kann eine lokale KI dort nur die Notizen lesen, keine Word-, PDF- oder anderen Dateien."),
+            java.util.Map.entry("el-GR", "Αυτό το αρχείο βρίσκεται σε φάκελο της βάσης γνώσεων που έχει οριστεί μόνο για τοπική AI, γι' αυτό δεν δόθηκε στην τρέχουσα AI. Προς το παρόν, μια τοπική AI μπορεί να διαβάσει μόνο τις σημειώσεις εκεί, όχι αρχεία Word, PDF ή άλλα."),
+            java.util.Map.entry("en-US", "This file is in a knowledge base folder set to local AI only, so it was not given to the current AI. For now, a local AI can read only the notes there, not Word, PDF or other files."),
+            java.util.Map.entry("es-ES", "Este archivo está en una carpeta de la base de conocimiento configurada solo para IA local, por lo que no se ha entregado a la IA actual. Por ahora, una IA local solo puede leer las notas de esa carpeta, no archivos Word, PDF ni otros."),
+            java.util.Map.entry("fr-FR", "Ce fichier se trouve dans un dossier de la base de connaissances réservé à l'IA locale ; il n'a donc pas été transmis à l'IA actuelle. Pour l'instant, une IA locale ne peut lire que les notes de ce dossier, pas les fichiers Word, PDF ou autres."),
+            java.util.Map.entry("hi-IN", "यह फ़ाइल नॉलेज बेस के ऐसे फ़ोल्डर में है जो केवल स्थानीय AI के लिए सेट है, इसलिए इसे मौजूदा AI को नहीं दिया गया। अभी स्थानीय AI वहाँ केवल नोट्स पढ़ सकता है, Word, PDF या अन्य फ़ाइलें नहीं।"),
+            java.util.Map.entry("id-ID", "File ini berada di folder basis pengetahuan yang diatur hanya untuk AI lokal, sehingga tidak diberikan kepada AI saat ini. Untuk saat ini, AI lokal hanya dapat membaca catatan di sana, bukan file Word, PDF, atau lainnya."),
+            java.util.Map.entry("it-IT", "Questo file si trova in una cartella della knowledge base impostata solo per l'IA locale, quindi non è stato fornito all'IA attuale. Per ora un'IA locale può leggere solo le note presenti lì, non file Word, PDF o altri."),
+            java.util.Map.entry("ja-JP", "このファイルはナレッジベースの「ローカル AI のみ」に設定されたフォルダーにあるため、現在の AI には渡していません。現時点では、ローカル AI もそこにあるノートしか読めず、Word や PDF などのファイルは読めません。"),
+            java.util.Map.entry("ko-KR", "이 파일은 지식 베이스에서 ‘로컬 AI 전용’으로 설정된 폴더에 있어 현재 AI에 전달하지 않았습니다. 현재 로컬 AI도 그곳의 노트만 읽을 수 있으며 Word, PDF 등의 파일은 읽을 수 없습니다."),
+            java.util.Map.entry("ms-MY", "Fail ini berada dalam folder pangkalan pengetahuan yang ditetapkan untuk AI tempatan sahaja, jadi ia tidak diberikan kepada AI semasa. Buat masa ini, AI tempatan hanya boleh membaca nota di situ, bukan fail Word, PDF atau lain-lain."),
+            java.util.Map.entry("nl-NL", "Dit bestand staat in een map van de kennisbank die alleen voor lokale AI is ingesteld, daarom is het niet aan de huidige AI gegeven. Voorlopig kan een lokale AI daar alleen de notities lezen, geen Word-, pdf- of andere bestanden."),
+            java.util.Map.entry("pt-BR", "Este arquivo está em uma pasta da base de conhecimento definida apenas para IA local, por isso não foi entregue à IA atual. Por enquanto, uma IA local só consegue ler as notas dessa pasta, não arquivos Word, PDF ou outros."),
+            java.util.Map.entry("ru-RU", "Этот файл находится в папке базы знаний, доступной только для локального ИИ, поэтому он не был передан текущему ИИ. Пока локальный ИИ может читать там только заметки, но не файлы Word, PDF и другие."),
+            java.util.Map.entry("th-TH", "ไฟล์นี้อยู่ในโฟลเดอร์ของฐานความรู้ที่ตั้งค่าให้ใช้ AI ในเครื่องเท่านั้น จึงไม่ได้ส่งให้ AI ปัจจุบัน ขณะนี้ AI ในเครื่องอ่านได้เฉพาะบันทึกในโฟลเดอร์นั้น ยังอ่านไฟล์ Word, PDF หรือไฟล์อื่นไม่ได้"),
+            java.util.Map.entry("tr-TR", "Bu dosya, bilgi tabanında yalnızca yerel yapay zekâ için ayarlanmış bir klasörde olduğundan mevcut yapay zekâya verilmedi. Şimdilik yerel bir yapay zekâ orada yalnızca notları okuyabilir; Word, PDF veya diğer dosyaları okuyamaz."),
+            java.util.Map.entry("vi-VN", "Tệp này nằm trong một thư mục của cơ sở tri thức được đặt chỉ dùng AI cục bộ, nên chưa được giao cho AI hiện tại. Hiện tại, AI cục bộ cũng chỉ đọc được các ghi chú ở đó, không đọc được tệp Word, PDF hay tệp khác."),
+            java.util.Map.entry("zh-CN", "这份文件在知识库里设为“只用本机 AI”的文件夹中，没有交给当前的 AI。目前本机 AI 也只能读其中的笔记，不能读 Word、PDF 等文件。"),
+            java.util.Map.entry("zh-TW", "這份檔案在知識庫裡設為「只用本機 AI」的資料夾中，沒有交給目前的 AI。目前本機 AI 也只能讀其中的筆記，不能讀 Word、PDF 等檔案。"));
+
     /** The same for a file kept from the AI by its folder: there is nothing to change on the file. */
     public static String localAiPlaceNotice() {
-        return LangText.of("这份文件在知识库里设为“只用本机 AI”的文件夹中，不给 AI 看。目前本机 AI 也只能读其中的笔记，不能读 Word、PDF 等文件。",
-                "This file is in a knowledge base folder set to local AI only, so it is not given to the AI. For now, a local AI can read only the notes there, not Word, PDF or other files.");
+        return LangText.of(LOCAL_AI_PLACE_NOTICE);
     }
 
     /** The same for a file a version brought in that is not settled yet. */
@@ -472,10 +493,31 @@ public class ProjectFileAccessService {
         return LangText.of("这个文件夹还在解压，解压完再试。", "This folder is still being extracted. Try again when that is done.");
     }
 
+    private static final java.util.Map<String, String> LOCAL_AI_HISTORY_NOTICE = java.util.Map.ofEntries(
+            java.util.Map.entry("ar-SA", "يحتوي هذا المشروع على مجلد في قاعدة المعرفة مضبوط على الذكاء الاصطناعي المحلي فقط، لذا لم يُقدَّم سجل إصداراته إلى الذكاء الاصطناعي الحالي."),
+            java.util.Map.entry("de-DE", "Dieses Projekt enthält einen Ordner der Wissensdatenbank, der nur für lokale KI freigegeben ist, daher wurde sein Versionsverlauf der aktuellen KI nicht übergeben."),
+            java.util.Map.entry("el-GR", "Αυτό το έργο περιέχει φάκελο της βάσης γνώσεων που έχει οριστεί μόνο για τοπική AI, γι' αυτό το ιστορικό εκδόσεών του δεν δόθηκε στην τρέχουσα AI."),
+            java.util.Map.entry("en-US", "This project holds a knowledge base folder set to local AI only, so its version history was not given to the current AI."),
+            java.util.Map.entry("es-ES", "Este proyecto contiene una carpeta de la base de conocimiento configurada solo para IA local, por lo que su historial de versiones no se ha entregado a la IA actual."),
+            java.util.Map.entry("fr-FR", "Ce projet contient un dossier de la base de connaissances réservé à l'IA locale ; son historique des versions n'a donc pas été transmis à l'IA actuelle."),
+            java.util.Map.entry("hi-IN", "इस प्रोजेक्ट में नॉलेज बेस का ऐसा फ़ोल्डर है जो केवल स्थानीय AI के लिए सेट है, इसलिए इसका वर्ज़न इतिहास मौजूदा AI को नहीं दिया गया।"),
+            java.util.Map.entry("id-ID", "Proyek ini berisi folder basis pengetahuan yang diatur hanya untuk AI lokal, sehingga riwayat versinya tidak diberikan kepada AI saat ini."),
+            java.util.Map.entry("it-IT", "Questo progetto contiene una cartella della knowledge base impostata solo per l'IA locale, quindi la sua cronologia delle versioni non è stata fornita all'IA attuale."),
+            java.util.Map.entry("ja-JP", "このプロジェクトにはナレッジベースの「ローカル AI のみ」に設定されたフォルダーがあるため、バージョン履歴を現在の AI には渡していません。"),
+            java.util.Map.entry("ko-KR", "이 프로젝트에는 지식 베이스에서 ‘로컬 AI 전용’으로 설정된 폴더가 있어 버전 기록을 현재 AI에 전달하지 않았습니다."),
+            java.util.Map.entry("ms-MY", "Projek ini mengandungi folder pangkalan pengetahuan yang ditetapkan untuk AI tempatan sahaja, jadi sejarah versinya tidak diberikan kepada AI semasa."),
+            java.util.Map.entry("nl-NL", "Dit project bevat een map van de kennisbank die alleen voor lokale AI is ingesteld, daarom is de versiegeschiedenis niet aan de huidige AI gegeven."),
+            java.util.Map.entry("pt-BR", "Este projeto contém uma pasta da base de conhecimento definida apenas para IA local, por isso o histórico de versões não foi entregue à IA atual."),
+            java.util.Map.entry("ru-RU", "В этом проекте есть папка базы знаний, доступная только для локального ИИ, поэтому история его версий не была передана текущему ИИ."),
+            java.util.Map.entry("th-TH", "โปรเจกต์นี้มีโฟลเดอร์ของฐานความรู้ที่ตั้งค่าให้ใช้ AI ในเครื่องเท่านั้น จึงไม่ได้ส่งประวัติเวอร์ชันให้ AI ปัจจุบัน"),
+            java.util.Map.entry("tr-TR", "Bu projede bilgi tabanında yalnızca yerel yapay zekâ için ayarlanmış bir klasör olduğundan sürüm geçmişi mevcut yapay zekâya verilmedi."),
+            java.util.Map.entry("vi-VN", "Dự án này có một thư mục của cơ sở tri thức được đặt chỉ dùng AI cục bộ, nên lịch sử phiên bản chưa được giao cho AI hiện tại."),
+            java.util.Map.entry("zh-CN", "这个项目里有知识库设为“只用本机 AI”的文件夹，版本记录没有交给当前的 AI。"),
+            java.util.Map.entry("zh-TW", "這個專案裡有知識庫設為「只用本機 AI」的資料夾，版本記錄沒有交給目前的 AI。"));
+
     /** The same for the versions of a project that holds such a folder. */
     public static String localAiHistoryNotice() {
-        return LangText.of("这个项目里有知识库设为“只用本机 AI”的文件夹，版本记录不给 AI 看。",
-                "This project holds a knowledge base folder set to local AI only, so its version history is not given to the AI.");
+        return LangText.of(LOCAL_AI_HISTORY_NOTICE);
     }
 
     /** Moved out by an AI or a plugin, a file would lose the protection of its folder; renamed, the folder would be missing. */
