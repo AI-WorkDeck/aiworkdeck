@@ -31,6 +31,16 @@ test('text boxes written twice (mc:Fallback) count once; markup characters are d
   assert.equal((await read(p(`<mc:AlternateContent><mc:Choice>${box('A &amp; B')}</mc:Choice><mc:Fallback>${box('A &amp; B')}</mc:Fallback></mc:AlternateContent>`))).ins, 'A & B')
 })
 
+test('words inside a field are not compared, whichever way the field is written; links are', async () => {
+  const simple = (instr, x) => p(`<w:fldSimple w:instr="${instr}">${x}</w:fldSimple>${ins('后')}`)
+  const char = (type) => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`
+  assert.equal((await read(simple(' REF a ', ins('域内') + del('旧')))).ins, '后')
+  assert.equal((await read(simple(' REF a ', ins('域内') + del('旧')))).del, '')
+  assert.equal((await read(simple('HYPERLINK &quot;x&quot;', ins('链接')))).ins, '链接后')
+  assert.equal((await read(p(`<w:fldSimple w:instr=" REF a "/>${ins('后')}`))).ins, '后')
+  assert.equal((await read(p(`${char('begin')}<w:r><w:instrText> REF a </w:instrText></w:r>${char('separate')}${ins('域内')}${char('end')}${ins('后')}`))).ins, '后')
+})
+
 test('a header that is switched off and an unreferenced footnote do not count', async () => {
   const rels = '<Relationships><Relationship Id="r1" Target="header1.xml"/></Relationships>'
   const parts = { 'word/_rels/document.xml.rels': rels, 'word/header1.xml': doc(p(ins('页眉'))), 'word/footnotes.xml': doc(p(ins('脚注'))) }
@@ -74,11 +84,17 @@ test('asks again when the engine was still busy laying out the document', async 
   assert.deepEqual(await check([busy]), { lost: false, calls: 3 })
 })
 
-test('after an edit only deletions are compared, and accepted or rejected revisions are not missing', async () => {
-  const isEdited = () => true
-  assert.deepEqual(await check([superseded(9), shown({ del: '三十日' })], { isEdited }), { lost: false, calls: 2 })
-  assert.deepEqual(await check([superseded(9), shown()], { isEdited }), { lost: true, calls: 2 })
-  assert.deepEqual(await check([superseded(9), shown({ count: 8 })], { isEdited }), { lost: false, calls: 2 })
+test('says nothing when a deletion is accepted while the first read is timing out', async () => {
+  let edited = false
+  const replies = [{ success: false, code: 'EDITOR_RESULT_TIMEOUT' }, shown({ ins: '六十日', count: 8 })]
+  const execute = async () => { const reply = replies.shift(); edited = true; return reply }
+  assert.equal((await check([], { execute, isEdited: () => edited })).lost, false)
+})
+
+test('says nothing once the document was changed before or during the first complete read', async () => {
+  assert.deepEqual(await check([shown()], { isEdited: () => true }), { lost: false, calls: 0 })
+  let asked = 0
+  assert.deepEqual(await check([shown()], { isEdited: () => asked++ > 0 }), { lost: false, calls: 1 })
 })
 
 // The component's own method, run outside Vue.
@@ -109,4 +125,4 @@ test('an engine renewal of the same file neither repeats nor removes the notice'
   }
 })
 
-test('opening does not wait for the comparison', () => assert.match(vue, /\n {6}this\.checkRevisionsShown\(bytes\)\n {6}return true\n/))
+test('opening does not wait for the comparison', () => assert.match(vue, /\n {6}this\.checkRevisionsShown\?\.\(bytes\)\n {6}return true\n/))
