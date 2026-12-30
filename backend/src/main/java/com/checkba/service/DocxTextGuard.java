@@ -277,21 +277,24 @@ public final class DocxTextGuard {
      * Revision views of paragraphs, joined. A rev holds the paragraph's words, each run of them after a mark
      * \uE006state\uE007 (revision kinds and authors, "" outside tracked changes); \uE00A..\uE00B marks the paragraph
      * mark's or the table row's insertion/deletion, \uE008S|E n\uE009 the start or end of comment n's range. A mark
-     * repeating the state already in force is left out, so one revision split or merged reads the same.
+     * repeating the state already in force, or marking nothing, is left out, so one revision split or merged reads the same.
      */
     static String joinRev(List<String> revs) {
         StringBuilder out = new StringBuilder();
-        String state = null;
+        String state = null, pending = null;               // a state is written once something follows it
         for (String rev : revs) {
             for (int i = 0; i < rev.length(); i++) {
                 char c = rev.charAt(i);
                 if (c == '\uE006') {
                     int close = rev.indexOf('\uE007', i);
                     if (close < 0) break;
-                    String next = rev.substring(i + 1, close);
-                    if (!next.equals(state)) { out.append(rev, i, close + 1); state = next; }
+                    pending = rev.substring(i + 1, close);
                     i = close;
-                } else out.append(c);
+                } else {
+                    if (pending != null && !pending.equals(state)) { out.append('\uE006').append(pending).append('\uE007'); state = pending; }
+                    pending = null;
+                    out.append(c);
+                }
             }
         }
         return out.toString();
@@ -621,8 +624,23 @@ public final class DocxTextGuard {
                     m.appendReplacement(out, at == null ? "" : java.util.regex.Matcher.quoteReplacement("\uE008" + m.group(1) + at + "\uE009"));
                 }
                 m.appendTail(out);
-                paragraphs.set(i, new Para(p.raw(), p.all(), p.base(), out.toString()));
+                paragraphs.set(i, new Para(p.raw(), p.all(), p.base(), sortCoincident(out.toString())));
             }
+        }
+
+        /** Anchors at one place in any order mark the same ranges (the engine writes them sorted). */
+        private static String sortCoincident(String rev) {
+            java.util.regex.Matcher run = ANCHOR_RUN.matcher(rev);
+            StringBuilder out = new StringBuilder();
+            while (run.find()) {
+                List<String> tokens = new ArrayList<>();
+                java.util.regex.Matcher one = ANCHOR.matcher(run.group());
+                while (one.find()) tokens.add(one.group());
+                tokens.sort(null);
+                run.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(String.join("", tokens)));
+            }
+            run.appendTail(out);
+            return out.toString();
         }
 
         private void ref(List<String> refs, XMLStreamReader r) {
@@ -711,6 +729,7 @@ public final class DocxTextGuard {
 
     private static final java.util.regex.Pattern TRAILING_STARTS = java.util.regex.Pattern.compile("(\uE008S[^\uE009]*\uE009)+$");
     private static final java.util.regex.Pattern ANCHOR = java.util.regex.Pattern.compile("\uE008([SE])([^\uE009]*)\uE009");
+    private static final java.util.regex.Pattern ANCHOR_RUN = java.util.regex.Pattern.compile("(\uE008[SE][^\uE009]*\uE009){2,}");
 
     static boolean ignorable(char c) {
         return Character.isWhitespace(c) || Character.isSpaceChar(c) || c == '\u00AD' || c == '\uFEFF'
@@ -790,9 +809,10 @@ public final class DocxTextGuard {
             log.info("[docx-guard] tracked formatting changes {} -> {} (not blocking)", before.formatRevisions(), after.formatRevisions());
         }
         if (losses.size() >= max) return losses.subList(0, max);
+        Set<String> fileAuthors = authors(before);
         for (Map.Entry<String, List<Para>> entry : before.stories().entrySet()) {
             List<Para> old = entry.getValue(), now = after.stories().getOrDefault(entry.getKey(), List.of());
-            compareStory(entry.getKey(), old, now, session.inStory(entry.getKey()), touched, removed, unchanged, losses, max);
+            compareStory(entry.getKey(), old, now, session.inStory(entry.getKey()), touched, removed, unchanged, fileAuthors, losses, max);
             if (losses.size() >= max) break;
         }
         return losses;
@@ -861,7 +881,8 @@ public final class DocxTextGuard {
     }
 
     private static void compareStory(String story, List<Para> oldParas, List<Para> newParas, SessionEdits session,
-                                     List<String> touched, List<String> removed, Set<String> unchanged, List<Loss> losses, int max) {
+                                     List<String> touched, List<String> removed, Set<String> unchanged, Set<String> fileAuthors,
+                                     List<Loss> losses, int max) {
         List<Para> o = nonEmpty(oldParas), n = nonEmpty(newParas);
         // Two views. "all": every word incl. tracked insertions and deletions; none may go missing.
         // "plain": words outside tracked changes; may not change at all, else deleted text came back to life
@@ -888,25 +909,43 @@ public final class DocxTextGuard {
         for (int i = 0; i < b.length; i++) rb[i] = checkPlain ? fieldView(joinRev(List.of(n.get(i).rev())), session) : "";
         String[] ka = new String[a.length], kb = new String[b.length];
         for (int i = 0; i < a.length; i++) ka[i] = a[i] + "\u0001" + (checkPlain ? pa[i] : "") + "\u0001" + ca[i] + "\u0001" + ra[i];
-        for (int i = 0; i < b.length; i++) kb[i] = b[i] + "\u0001" + (checkPlain ? pb[i] : "") + "\u0001" + cb[i] + "\u0001" + rb[i];
+        // Marks the session's paragraphs made inserted do not change how a new paragraph lines up with the old one.
+        // A new empty paragraph keeps its mark, else it lines up with any old paragraph that shows no words.
+        boolean typed = !touched.isEmpty();
+        for (int i = 0; i < b.length; i++) kb[i] = b[i] + "\u0001" + (checkPlain ? pb[i] : "") + "\u0001" + cb[i] + "\u0001"
+                + (typed && !insertedEmptyParagraph(n.get(i)) ? withoutInsertedMarks(rb[i], fileAuthors) : rb[i]);
         View view = new View(a, b, pa, pb, ca, cb, ra, rb, storyObjectsKept, checkPlain, String.join("", a), String.join("", b),
-                String.join("\u0001", pa), String.join("\u0001", pb), String.join("\u0001", ra), String.join("\u0001", rb));
+                String.join("\u0001", pa), String.join("\u0001", pb), String.join("\u0001", ra), String.join("\u0001", rb),
+                typed, fileAuthors);
         for (int[] region : diff(ka, kb)) {
             int i = region[0], j = region[1], k = region[2], m = region[3];
             List<Integer> olds = new ArrayList<>(), news = new ArrayList<>();
             for (int x = i; x < j; x++) olds.add(x);
             for (int x = k; x < m; x++) news.add(x);
             if (!view.fails(olds, news)) continue;
+            // An empty paragraph whose mark is a tracked insertion (Enter pressed with track changes on) adds a
+            // paragraph and loses nothing. Only ones beyond those already in the file are left out.
+            int extraMarks = 0;
+            for (int y : news) if (insertedEmptyParagraph(n.get(y))) extraMarks++;
+            for (int x : olds) if (insertedEmptyParagraph(o.get(x))) extraMarks--;
+            if (extraMarks > 0) {
+                int[] left = {extraMarks};
+                news.removeIf(y -> left[0] > 0 && insertedEmptyParagraph(n.get(y)) && left[0]-- > 0);
+                if (!view.fails(olds, news)) continue;
+            }
             // Leave out what the session changed, then look again at the rest of the region.
             if (!touched.isEmpty() || !removed.isEmpty() || !unchanged.isEmpty()) {
                 int before = olds.size() + news.size();
+                List<Integer> regionNews = List.copyOf(news);
                 olds.removeIf(x -> editedOld(stripTokens(o.get(x).all()), touched, removed)
                         || unchanged.contains(skeleton(o.get(x).all())) || unchanged.contains(skeleton(o.get(x).base())));
-                news.removeIf(y -> editedNew(stripTokens(n.get(y).all()), touched) || unchanged.contains(skeleton(n.get(y).all())));
+                news.removeIf(y -> editedNew(symbolFontText(stripTokens(n.get(y).all()).replace(OBJECT, "")), touched) || unchanged.contains(skeleton(n.get(y).all())));
                 if (!view.fails(olds, news)) continue;
                 // Typing next to a text box's anchor puts the box's words into the tracked insertion:
-                // no word is lost, only fewer stay outside tracked changes.
-                if (olds.size() + news.size() < before && !view.lost(olds, news) && view.plainShrank(olds, news)) continue;
+                // no word is lost, only fewer stay outside tracked changes. Paragraph marks must still be there (a paragraph
+                // the session added may carry the mark of the one it was added after), and so must moves.
+                if (olds.size() + news.size() < before && !view.lost(olds, news) && view.plainShrank(olds, news)
+                        && view.marksKept(olds, regionNews) && view.movesKept(olds, regionNews)) continue;
             }
             String beforeText = i < j ? o.get(i).raw() : "", afterText = k < m ? n.get(k).raw() : "";
             for (int x = i, y = k; x < j || y < m; x++, y++) {                         // show the first paragraph that differs
@@ -922,7 +961,8 @@ public final class DocxTextGuard {
     /** The words of one story, old and new, in all three views. */
     private record View(String[] a, String[] b, String[] pa, String[] pb, int[] ca, int[] cb, String[] ra, String[] rb,
                         boolean storyObjectsKept, boolean checkPlain, String oldStory, String newStory,
-                        String oldPlainStory, String newPlainStory, String oldRevStory, String newRevStory) {
+                        String oldPlainStory, String newPlainStory, String oldRevStory, String newRevStory, boolean typed,
+                        Set<String> fileAuthors) {
         /** Old paragraphs {@code olds} became new paragraphs {@code news}: did words go missing, plain text or marks change? */
         boolean fails(List<Integer> olds, List<Integer> news) {
             return lost(olds, news) || changed(olds, news) || revChanged(olds, news);
@@ -960,11 +1000,45 @@ public final class DocxTextGuard {
             for (int y : news) after.add(rb[y]);
             String oldRev = joinRev(before), newRev = joinRev(after);
             if (oldRev.equals(newRev)) return false;
+            // A paragraph the session inserted makes the mark before it a tracked insertion, by an author
+            // the file does not have. Such marks are left out when the session typed.
+            if (typed) {
+                newRev = withoutInsertedMarks(newRev, fileAuthors);
+                if (oldRev.equals(newRev)) return false;
+            }
             if (unmoved(oldRev).equals(unmoved(newRev)) && moves(oldRev) <= moves(newRev)) return false;
             boolean moved = true;
             for (int x : olds) if (moved) moved = ra[x].isEmpty() || keptElsewhere(ra[x], oldRevStory, newRevStory, olds.size());
             for (int y : news) if (moved) moved = rb[y].isEmpty() || keptElsewhere(rb[y], newRevStory, oldRevStory, news.size());
             return !moved;
+        }
+
+        /** The same tracked paragraph marks (the session's inserted ones left out when it typed). */
+        boolean marksKept(List<Integer> olds, List<Integer> news) {
+            List<String> before = new ArrayList<>(), after = new ArrayList<>();
+            for (int x : olds) before.add(ra[x]);
+            for (int y : news) after.add(rb[y]);
+            String newRev = joinRev(after);
+            if (typed) newRev = withoutInsertedMarks(newRev, fileAuthors);
+            return paragraphMarks(joinRev(before)).equals(paragraphMarks(newRev));
+        }
+
+        /** No fewer moves than before. */
+        boolean movesKept(List<Integer> olds, List<Integer> news) {
+            int before = 0, after = 0;
+            for (int x : olds) before += moves(ra[x]);
+            for (int y : news) after += moves(rb[y]);
+            return after >= before;
+        }
+
+        private static List<String> paragraphMarks(String rev) {
+            List<String> out = new ArrayList<>();
+            for (int at = rev.indexOf('\uE00A'); at >= 0; at = rev.indexOf('\uE00A', at + 1)) {
+                int close = rev.indexOf('\uE00B', at);
+                if (close < 0) break;
+                out.add(rev.substring(at + 1, close));
+            }
+            return out;
         }
 
         boolean plainShrank(List<Integer> olds, List<Integer> news) {
@@ -1000,6 +1074,53 @@ public final class DocxTextGuard {
 
     private static int moves(String rev) {
         return occurrences(rev, "MF:") + occurrences(rev, "MT:");
+    }
+
+    private static final java.util.regex.Pattern INSERTED_MARK_TOKEN = java.util.regex.Pattern.compile("\uE00API:([^\uE00B]*)\uE00B");
+    private static final java.util.regex.Pattern REVISION_MARK = java.util.regex.Pattern.compile("[\uE006\uE00A]([^\uE007\uE00B]*)[\uE007\uE00B]");
+    private static final java.util.regex.Pattern AUTHOR = java.util.regex.Pattern.compile("[A-Z]+:([^>\uE007\uE00B]*)");
+
+    /** Inserted paragraph marks by authors not in the file (the session's) taken out. */
+    private static String withoutInsertedMarks(String rev, Set<String> fileAuthors) {
+        if (rev.indexOf('\uE00A') < 0) return rev;
+        java.util.regex.Matcher m = INSERTED_MARK_TOKEN.matcher(rev);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) m.appendReplacement(out, fileAuthors.contains(m.group(1)) ? java.util.regex.Matcher.quoteReplacement(m.group()) : "");
+        m.appendTail(out);
+        return joinRev(List.of(out.toString()));
+    }
+
+    /** Every revision author in the file. */
+    private static Set<String> authors(Snapshot snapshot) {
+        Set<String> out = new java.util.HashSet<>();
+        for (List<Para> paras : snapshot.stories().values()) {
+            for (Para p : paras) {
+                java.util.regex.Matcher state = REVISION_MARK.matcher(p.rev());
+                while (state.find()) {
+                    java.util.regex.Matcher a = AUTHOR.matcher(state.group(1));
+                    while (a.find()) out.add(a.group(1));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static final java.util.regex.Pattern INSERTED_MARK_ONLY = java.util.regex.Pattern.compile("(\uE00API:[^\uE00B]*\uE00B)+");
+
+    /** Text typed in a symbol font comes back as U+F020..U+F07E; as typed it was ASCII. */
+    private static String symbolFontText(String text) {
+        StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            out.append(c >= '\uF020' && c <= '\uF07E' ? (char) (c - 0xF000) : c);
+        }
+        return out.toString();
+    }
+
+    /** No words, no object, and only an inserted paragraph mark. */
+    private static boolean insertedEmptyParagraph(Para p) {
+        return p.base().isEmpty() && words(p.all()).isEmpty() && objectCount(p.all()) == 0
+                && INSERTED_MARK_ONLY.matcher(p.rev()).matches();
     }
 
     /** An old paragraph the session edited (its text now is in touched) or deleted (in removed). */

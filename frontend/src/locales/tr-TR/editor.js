@@ -39,7 +39,14 @@ export default {
   },
   textLoss: {
     title: "Kaydetmek, değiştirmediğiniz metni kaybettirecekti",
-    copySaved: "Özgün dosyanın üzerine yazılmadı: kaydedilen sonuçta değiştirmediğiniz metin eksikti (örneğin \"{text}\"). Değişiklikleriniz aynı klasöre \"{name}\" olarak kaydedildi; sonraki kayıtlar da bu kopyaya yazılacak.",
+    copySaved: "Özgün dosya değiştirilmedi. Düzenlemeleriniz aynı klasördeki \"{name}\" kopyasında; sonraki kaydetmeler de bu kopyaya yazılır. Kopya, düzenleyicinin kaydettiği sonuçtur: düzenlemediğiniz {count} yerde özgün dosyadan farklıdır. Kopyayı kullanmadan önce bunları kontrol edin:",
+    copySavedMore: "Özgün dosya değiştirilmedi. Düzenlemeleriniz aynı klasördeki \"{name}\" kopyasında; sonraki kaydetmeler de bu kopyaya yazılır. Kopya, düzenleyicinin kaydettiği sonuçtur: düzenlemediğiniz en az {count} yerde özgün dosyadan farklıdır. Kopyayı kullanmadan önce bunları kontrol edin:",
+    excerpt: "{place}: \"{before}\", \"{after}\" oldu",
+    excerptGone: "{place}: \"{before}\" eksik",
+    excerptAdded: "{place}: \"{after}\" eklendi",
+    notesChanged: "Dipnotlar: dipnot sayısı değişti",
+    fieldsHeld: "Alanlar: bir alan geri yüklenmedi",
+    place: { body: "Gövde metni", header: "Üst bilgi", footer: "Alt bilgi", footnotes: "Dipnotlar", endnotes: "Son notlar", comments: "Açıklamalar", other: "Belge" },
     notKept: "Özgün dosya değişmedi. Kaydedilen sonuçta değiştirmediğiniz metin eksikti; bu yüzden hiçbir şey yazılmadı ve kopya da kaydedilemedi. Düzenlemeleriniz henüz kaydedilmedi. Belgeyi açık tutun ve \"Farklı Kaydet\" ile bir kopya kaydedin.",
   },
   notApplied: {

@@ -39,7 +39,14 @@ export default {
   },
   textLoss: {
     title: "Il salvataggio perderebbe testo che non hai modificato",
-    copySaved: "Il file originale non è stato sovrascritto: nel risultato salvato mancava testo che non hai modificato (ad esempio \"{text}\"). Le tue modifiche sono state salvate come \"{name}\" nella stessa cartella e i salvataggi successivi andranno in questa copia.",
+    copySaved: "Il file originale non è stato modificato. Le tue modifiche sono nella copia \"{name}\" nella stessa cartella, e i salvataggi successivi vanno in quella copia. La copia è ciò che l’editor ha salvato: differisce dall’originale in {count} punto che non hai modificato. Controllalo prima di usare la copia: | Il file originale non è stato modificato. Le tue modifiche sono nella copia \"{name}\" nella stessa cartella, e i salvataggi successivi vanno in quella copia. La copia è ciò che l’editor ha salvato: differisce dall’originale in {count} punti che non hai modificato. Controllali prima di usare la copia:",
+    copySavedMore: "Il file originale non è stato modificato. Le tue modifiche sono nella copia \"{name}\" nella stessa cartella, e i salvataggi successivi vanno in quella copia. La copia è ciò che l’editor ha salvato: differisce dall’originale in almeno {count} punti che non hai modificato. Controllali prima di usare la copia:",
+    excerpt: "{place}: \"{before}\" è diventato \"{after}\"",
+    excerptGone: "{place}: manca \"{before}\"",
+    excerptAdded: "{place}: è stato aggiunto \"{after}\"",
+    notesChanged: "Note a piè di pagina: il numero di note è cambiato",
+    fieldsHeld: "Campi: un campo non è stato ripristinato",
+    place: { body: "Corpo del testo", header: "Intestazione", footer: "Piè di pagina", footnotes: "Note a piè di pagina", endnotes: "Note di chiusura", comments: "Commenti", other: "Documento" },
     notKept: "Il file originale non è stato modificato. Nel risultato salvato mancava testo che non hai modificato, quindi non è stato scritto nulla e non è stato possibile salvare nemmeno una copia. Le tue modifiche non sono ancora salvate. Tieni aperto il documento e usa \"Salva con nome\" per salvare una copia.",
   },
   notApplied: {

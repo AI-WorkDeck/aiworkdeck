@@ -239,3 +239,29 @@ test('uploadBytes sends textGuard before the file and reads only TEXT_LOSS_NOT_K
     assert.equal(fields.includes('textGuard'), false, 'no guard data, no field: an old editor saves as before')
   } finally { [globalThis.XMLHttpRequest, globalThis.FormData] = saved }
 })
+
+test('the copy notice lists where the copy differs from the original, one line each, and never calls the copy clean', async () => {
+  const { vm } = makeVm({ exportXml: () => GOOD, upload: fine })
+  const reply = JSON.stringify({ code: 0, textLoss: { first: true, copy: { fileId: 8, name: '合同 (副本).docx' }, differences: [
+    { story: 'body', before: 'Governing law is Singapore.', after: '' },
+    { story: 'footnotes', before: 'Source A.', after: 'Source A. Source A.' },
+    { story: 'noteCount', before: 'unreferenced 0', after: 'unreferenced 4' },
+  ] } })
+  assert.equal(vm.noteTextLossCopy(reply, 7), true)
+  assert.equal(vm.textLossCopyName, '合同 (副本).docx')
+  assert.equal(vm.textLossDifferences.length, 3, 'three listed: the notice says "at least 3"')
+  assert.deepEqual(vm.textLossLines(), [
+    'editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"Governing law is Singapore."}',
+    'editor.textLoss.excerpt{"place":"editor.textLoss.place.footnotes","before":"Source A.","after":"Source A. Source A."}',
+    'editor.textLoss.notesChanged',
+  ])
+  // a later save of the same session to the same copy says nothing new
+  assert.equal(vm.noteTextLossCopy(JSON.stringify({ code: 0, textLoss: { first: false, copy: { fileId: 8, name: '合同 (副本).docx' }, differences: [{ story: 'body', before: 'x' }] } }), 7), true)
+  assert.equal(vm.textLossDifferences.length, 3)
+  for (const locale of ['en-US', 'zh-CN']) {
+    const { default: messages } = await import(`../../src/locales/${locale}/editor.js`)
+    const text = messages.textLoss.copySaved + messages.textLoss.copySavedMore
+    assert.ok(!/clean|干净/.test(text), locale)
+    assert.ok(text.includes('{name}') && text.includes('{count}'), locale)
+  }
+})

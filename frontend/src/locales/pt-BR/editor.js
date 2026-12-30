@@ -39,7 +39,14 @@ export default {
   },
   textLoss: {
     title: "Salvar perderia texto que você não alterou",
-    copySaved: "O arquivo original não foi substituído: o resultado salvo estava sem texto que você não alterou (por exemplo, \"{text}\"). Suas alterações foram salvas como \"{name}\" na mesma pasta, e os próximos salvamentos irão para essa cópia.",
+    copySaved: "O arquivo original não foi alterado. Suas edições estão na cópia \"{name}\" na mesma pasta, e os salvamentos seguintes vão para essa cópia. A cópia é o que o editor salvou: ela difere do original em {count} ponto que você não editou. Confira-o antes de usar a cópia: | O arquivo original não foi alterado. Suas edições estão na cópia \"{name}\" na mesma pasta, e os salvamentos seguintes vão para essa cópia. A cópia é o que o editor salvou: ela difere do original em {count} pontos que você não editou. Confira-os antes de usar a cópia:",
+    copySavedMore: "O arquivo original não foi alterado. Suas edições estão na cópia \"{name}\" na mesma pasta, e os salvamentos seguintes vão para essa cópia. A cópia é o que o editor salvou: ela difere do original em pelo menos {count} pontos que você não editou. Confira-os antes de usar a cópia:",
+    excerpt: "{place}: \"{before}\" virou \"{after}\"",
+    excerptGone: "{place}: falta \"{before}\"",
+    excerptAdded: "{place}: \"{after}\" foi acrescentado",
+    notesChanged: "Notas de rodapé: o número de notas mudou",
+    fieldsHeld: "Campos: um campo não foi restaurado",
+    place: { body: "Corpo do texto", header: "Cabeçalho", footer: "Rodapé", footnotes: "Notas de rodapé", endnotes: "Notas de fim", comments: "Comentários", other: "Documento" },
     notKept: "O arquivo original não foi alterado. O resultado salvo estava sem texto que você não alterou, então nada foi gravado e também não foi possível salvar uma cópia. Suas edições ainda não foram salvas. Mantenha o documento aberto e use \"Salvar como\" para salvar uma cópia.",
   },
   notApplied: {

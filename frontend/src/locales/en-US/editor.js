@@ -40,7 +40,14 @@ export default {
   },
   textLoss: {
     title: "Saving would lose text you did not change",
-    copySaved: "The original file was not overwritten: the saved result was missing text you did not change (for example \"{text}\"). Your changes were saved as \"{name}\" in the same folder, and later saves go to that copy.",
+    copySaved: "The original file was not changed. Your edits are in the copy \"{name}\" in the same folder, and later saves go to that copy. The copy is what the editor saved: it differs from the original in {count} place you did not edit. Check it before you use the copy: | The original file was not changed. Your edits are in the copy \"{name}\" in the same folder, and later saves go to that copy. The copy is what the editor saved: it differs from the original in {count} places you did not edit. Check them before you use the copy:",
+    copySavedMore: "The original file was not changed. Your edits are in the copy \"{name}\" in the same folder, and later saves go to that copy. The copy is what the editor saved: it differs from the original in at least {count} places you did not edit. Check them before you use the copy:",
+    excerpt: "{place}: \"{before}\" became \"{after}\"",
+    excerptGone: "{place}: \"{before}\" is missing",
+    excerptAdded: "{place}: \"{after}\" was added",
+    notesChanged: "Footnotes: the number of footnotes changed",
+    fieldsHeld: "Fields: a field was not put back",
+    place: { body: "Body", header: "Header", footer: "Footer", footnotes: "Footnotes", endnotes: "Endnotes", comments: "Comments", other: "Document" },
     notKept: "The original file was not changed. The saved result was missing text you did not change, so it was not written and a copy could not be saved either. Your edits are not saved yet. Keep the document open and use Save As to save a copy.",
   },
   notApplied: {

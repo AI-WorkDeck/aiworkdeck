@@ -569,4 +569,73 @@ class DocxTextGuardTest {
         assertTrue(compare(before, after, "{\"touched\":[\"Keep this clause.\"]}").isEmpty());
         assertFalse(compare(before, after, "{}").isEmpty());
     }
+
+    // ---- Typing with track changes on, in a file that already has tracked changes (1979-file rescan) ----
+
+    private static String markIns(String author) { return "<w:pPr><w:rPr><w:ins w:id=\"4\" w:author=\"" + author + "\"/></w:rPr></w:pPr>"; }
+
+    @Test void paragraphTheSessionAddsMakesThePreviousMarkInserted() throws IOException {
+        // Enter at the end of a paragraph, then typing: the old paragraph's mark becomes the session's insertion.
+        String before = "<w:p>" + run("Clause one.") + ins("A", " Added by A.") + "</w:p>" + p("Clause two.");
+        String after = "<w:p>" + markIns("U") + run("Clause one.") + ins("A", " Added by A.") + "</w:p>"
+                + "<w:p>" + ins("U", "New clause.") + "</w:p>" + p("Clause two.");
+        assertTrue(compare(before, after, "{\"touched\":[\"New clause.\"]}").isEmpty());
+        // Without the session having typed, a mark nobody made is still a change.
+        assertFalse(compare(before, after, "{}").isEmpty());
+    }
+
+    @Test void insertedMarkOfAnAuthorInTheFileLostIsStillALoss() throws IOException {
+        String before = "<w:p>" + markIns("A") + run("First half") + "</w:p>" + p("Second clause.");
+        String after = p("First half") + p("Second clause.x");
+        assertFalse(compare(before, after, "{\"touched\":[\"Second clause.x\"]}").isEmpty());
+    }
+
+    @Test void anEmptyParagraphTheSessionAddedIsNotALoss() throws IOException {
+        String before = "<w:p>" + run("Clause one.") + ins("A", " Added by A.") + "</w:p>" + p("Clause two.");
+        String after = "<w:p>" + run("Clause one.") + ins("A", " Added by A.") + "</w:p>" + "<w:p>" + markIns("U") + "</w:p>"
+                + p("Clause two.x");
+        assertTrue(compare(before, after, "{\"touched\":[\"Clause two.x\"]}").isEmpty());
+    }
+
+    @Test void commentsStartingAtOnePointWrittenInAnotherOrderAreEqual() throws IOException {
+        // tdf160814: two comments on the same words; the engine writes their markers in the other order.
+        String refs = "<w:r><w:commentReference w:id=\"1\"/></w:r><w:r><w:commentReference w:id=\"2\"/></w:r>";
+        Path before = docxWith("<w:p><w:commentRangeStart w:id=\"1\"/><w:commentRangeStart w:id=\"2\"/>" + run("Price clause")
+                + "<w:commentRangeEnd w:id=\"1\"/><w:commentRangeEnd w:id=\"2\"/>" + refs + "</w:p>", "word/comments.xml", comments("One", "Two"));
+        Path after = docxWith("<w:p><w:commentRangeStart w:id=\"2\"/><w:commentRangeStart w:id=\"1\"/>" + run("Price clause")
+                + "<w:commentRangeEnd w:id=\"2\"/><w:commentRangeEnd w:id=\"1\"/>" + refs + "</w:p>", "word/comments.xml", comments("One", "Two"));
+        assertTrue(compare(before, after, "{}").isEmpty());
+        Path moved = docxWith("<w:p><w:commentRangeStart w:id=\"1\"/>" + run("Price ") + "<w:commentRangeStart w:id=\"2\"/>" + run("clause")
+                + "<w:commentRangeEnd w:id=\"1\"/><w:commentRangeEnd w:id=\"2\"/>" + refs + "</w:p>", "word/comments.xml", comments("One", "Two"));
+        assertFalse(compare(before, moved, "{}").isEmpty(), "a range that really moved");
+    }
+
+    @Test void anEmptyTrackedChangeThatWentAwayIsNotALoss() throws IOException {
+        // fdo78384: an insertion with no text in it is not written back.
+        String before = "<w:p>" + run("Clause one.") + "<w:ins w:id=\"7\" w:author=\"A\"></w:ins>" + ins("A", " Added.") + "</w:p>";
+        String after = "<w:p>" + run("Clause one.") + ins("A", " Added.") + "</w:p>";
+        assertTrue(compare(before, after, "{}").isEmpty());
+    }
+
+    @Test void aParagraphTheSessionTypedNextToAPictureIsTheSessions() throws IOException {
+        String before = "<w:p>" + run("Clause one.") + ins("A", " Added.") + "</w:p>";
+        String after = before + "<w:p>" + ins("U", "New clause.") + PICTURE + "</w:p>";
+        assertTrue(compare(before, after, "{\"touched\":[\"New clause.\"]}").isEmpty());
+    }
+
+    @Test void textTypedInASymbolFontIsTheSessions() throws IOException {
+        String before = "<w:p>" + run("Clause one.") + ins("A", " Added.") + "</w:p>";
+        String after = before + "<w:p>" + ins("U", "\uF041\uF042\uF043") + "</w:p>";
+        assertTrue(compare(before, after, "{\"touched\":[\"ABC\"]}").isEmpty());
+        assertFalse(compare(before, after, "{\"touched\":[\"XYZ\"]}").isEmpty());
+    }
+
+    @Test void aMoveOrMarkLostNextToAParagraphTheSessionTypedIsStillALoss() throws IOException {
+        String moved = "<w:p>" + run("Start ") + moveFrom("Clause nine.") + "</w:p><w:p>" + run("End ") + moveTo("Clause nine.") + "</w:p>";
+        String split = "<w:p>" + run("Start ") + del("A", "Clause nine.") + "</w:p><w:p>" + run("End ") + ins("A", "Clause nine.") + "</w:p>";
+        String typed = "<w:p>" + ins("U", "New clause.") + PICTURE + "</w:p>";
+        assertFalse(compare(moved, split + typed, "{\"touched\":[\"New clause.\"]}").isEmpty(), "move lost");
+        String marked = "<w:p>" + markIns("A") + run("First half") + "</w:p>" + p("Second clause.");
+        assertFalse(compare(marked, p("First half") + p("Second clause.") + typed, "{\"touched\":[\"New clause.\"]}").isEmpty(), "mark lost");
+    }
 }

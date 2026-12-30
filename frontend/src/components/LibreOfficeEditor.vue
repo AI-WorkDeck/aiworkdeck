@@ -210,7 +210,8 @@
         <view v-else-if="textLossCopyName" class="libre-not-applied libre-text-loss" role="alert">
           <view class="libre-not-applied-text">
             <text class="libre-not-applied-title">{{ $t('editor.textLoss.title') }}</text>
-            <text class="libre-not-applied-reason" user-select>{{ $t('editor.textLoss.copySaved', { name: textLossCopyName, text: textLossExample }) }}</text>
+            <text class="libre-not-applied-reason" user-select>{{ $t(textLossDifferences.length >= 3 ? 'editor.textLoss.copySavedMore' : 'editor.textLoss.copySaved', { name: textLossCopyName, count: textLossDifferences.length }, textLossDifferences.length) }}</text>
+            <text v-for="(line, i) in textLossLines()" :key="i" class="libre-not-applied-reason libre-text-loss-line" user-select>{{ line }}</text>
           </view>
           <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="textLossCopyName = ''">×</button>
         </view>
@@ -552,7 +553,7 @@ export default {
       // dev-board#2775: the file changed on disk, the refused save went to this copy; '' = hidden
       diskConflictCopyName: '',
       textLossCopyName: '', // dev-board#2775: this session's saves go to this copy (text check)
-      textLossExample: '',
+      textLossDifferences: [], // where the copy differs from the file (the server lists at most 3)
       diskConflictNotKept: false, // refused and no copy could be made: the edits are only in the editor
       inputErrorTitle: '',
       navigationContentKey: 0,
@@ -4703,11 +4704,24 @@ export default {
       if (!kept?.copy?.name || this.file?.id !== fileId) return false
       this.appendLog('save kept as ' + kept.copy.name + ' (text check)')
       if (!kept.first && this._textLossShownName === kept.copy.name) return true
-      const first = Array.isArray(kept.differences) ? kept.differences[0] : null
+      const differences = Array.isArray(kept.differences) ? kept.differences.filter(d => d && typeof d === 'object') : []
       this._textLossShownName = kept.copy.name
       this.textLossCopyName = kept.copy.name
-      if (first || kept.first) this.textLossExample = String(first?.before || first?.after || '')
+      if (differences.length || kept.first) this.textLossDifferences = differences
       return true
+    },
+    // One line per difference the server listed. The copy is the editor's saved result, not a clean version.
+    textLossLines() {
+      const places = ['body', 'header', 'footer', 'footnotes', 'endnotes', 'comments']
+      return this.textLossDifferences.map(d => {
+        if (d.story === 'noteCount') return this.$t('editor.textLoss.notesChanged')
+        if (d.story === 'fields') return this.$t('editor.textLoss.fieldsHeld')
+        const place = this.$t('editor.textLoss.place.' + (places.includes(d.story) ? d.story : 'other'))
+        const before = String(d.before || ''), after = String(d.after || '')
+        if (!after) return this.$t('editor.textLoss.excerptGone', { place, before })
+        if (!before) return this.$t('editor.textLoss.excerptAdded', { place, after })
+        return this.$t('editor.textLoss.excerpt', { place, before, after })
+      })
     },
     async uploadBytes(url, u8, filename, officeIntent = {}, textGuard = null) {
       const fileId = this.file?.id
@@ -4778,6 +4792,7 @@ export default {
 .libre-not-applied-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .libre-not-applied-title { font-weight: 600; color: var(--awd-danger-text); }
 .libre-not-applied-reason { color: var(--awd-text); }
+.libre-text-loss-line { margin-top: 2px; padding-inline-start: 12px; }
 .libre-not-applied button { flex-shrink: 0; margin: 0; padding: 0 6px; font-size: 18px; line-height: 20px; background: transparent; color: var(--awd-text-2); }
 .libre-body.review-overview-open .libre-not-applied { left: calc(50% - 160px); max-width: min(560px, calc(100% - 344px)); }
 .libre-body.review-overview-open.review-en .libre-not-applied { left: calc(50% - 216px); max-width: min(560px, calc(100% - 456px)); }

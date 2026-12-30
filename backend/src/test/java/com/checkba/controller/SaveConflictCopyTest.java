@@ -422,6 +422,99 @@ class SaveConflictCopyTest {
         assertEquals("from add-in", read());
     }
 
+    // ---- Full save of the 0.99.1 cases (random 41 / 45 / 110, sample A): upload -> guard -> copy kept ----
+    // Self-made packages with the same structure as the engine's output; the public samples stay out of the repo.
+
+    private static final String WNS = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+
+    private static String wrun(String text) { return "<w:r><w:t xml:space=\"preserve\">" + text + "</w:t></w:r>"; }
+
+    private static String noteRef(int id) { return "<w:r><w:footnoteReference w:id=\"" + id + "\"/></w:r>"; }
+
+    private static String notes(String... texts) {
+        StringBuilder out = new StringBuilder("<w:footnote w:id=\"-1\" w:type=\"separator\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>"
+                + "<w:footnote w:id=\"0\" w:type=\"continuationSeparator\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>");
+        for (int i = 0; i < texts.length; i++) out.append("<w:footnote w:id=\"").append(i + 2).append("\"><w:p>").append(wrun(texts[i])).append("</w:p></w:footnote>");
+        return out.toString();
+    }
+
+    /** Registers a hand-built .docx under {@code name}, so {@code save(name, ...)} and {@code sha(name)} use it. */
+    private String raw(String name, String body, String footnotes) throws Exception {
+        var out = new java.io.ByteArrayOutputStream();
+        try (var zip = new java.util.zip.ZipOutputStream(out)) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("[Content_Types].xml"));
+            zip.write(("<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                    + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+                    + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"
+                    + "</Types>").getBytes(StandardCharsets.UTF_8));
+            zip.putNextEntry(new java.util.zip.ZipEntry("word/document.xml"));
+            zip.write(("<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document " + WNS + "><w:body>" + body + "</w:body></w:document>")
+                    .getBytes(StandardCharsets.UTF_8));
+            if (!footnotes.isEmpty()) {
+                zip.putNextEntry(new java.util.zip.ZipEntry("word/footnotes.xml"));
+                zip.write(("<?xml version=\"1.0\"?><w:footnotes " + WNS + ">" + footnotes + "</w:footnotes>").getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        docs.put("docx:" + name, out.toByteArray());
+        return name;
+    }
+
+    /** The save went to a copy: the file is unchanged, the editor keeps its base, the copy holds the saved bytes. */
+    private void assertKeptInCopy(String opened, String saved, ResponseEntity<Map<String, Object>> response) throws Exception {
+        assertEquals(200, response.getStatusCode().value(), String.valueOf(response.getBody()));
+        assertNotNull(response.getBody().get("textLoss"), "the save is reported as a text loss: " + response.getBody());
+        assertNull(response.getBody().get("sha256"), "the file did not change, so the editor stays unsaved on its base");
+        assertEquals(opened, read(), "the original is not overwritten");
+        assertEquals(1, copies.size());
+        assertArrayEquals(doc(saved), Files.readAllBytes(copies.get(0)), "the copy holds exactly what the editor saved");
+    }
+
+    @Test void random41And110TheSameFootnoteTwiceGoesToACopy() throws Exception {
+        // The user typed in the clause; the engine also repeated its footnote.
+        String opened = raw("r41-opened", "<w:p>" + wrun("The buyer pays 100") + noteRef(2) + wrun(" within ten days.") + "</w:p>", notes("Invoice terms."));
+        String saved = raw("r41-saved", "<w:p>" + wrun("The buyer pays 200") + noteRef(2) + wrun(" within ten days.") + noteRef(3) + "</w:p>",
+                notes("Invoice terms.", "Invoice terms."));
+        Files.write(document, doc(opened));
+        var response = save(saved, sha(opened), "editor-a", "1", "{\"touched\":[\"The buyer pays 200 within ten days.\"]}");
+        assertKeptInCopy(opened, saved, response);
+    }
+
+    @Test void random45FootnotesNobodyRefersToGoToACopy() throws Exception {
+        // footnotes.xml goes from 2 to 6 notes; the body still refers to 2.
+        String body = "<w:p>" + wrun("Claim") + noteRef(2) + wrun(" and defence") + noteRef(3) + wrun(".") + "</w:p>";
+        String opened = raw("r45-opened", body, notes("Source A.", "Source B."));
+        String saved = raw("r45-saved", body + "<w:p>" + wrun("New paragraph.") + "</w:p>",
+                notes("Source A.", "Source B.", "Source A.", "Source A.", "Source A.", "Source B."));
+        Files.write(document, doc(opened));
+        var response = save(saved, sha(opened), "editor-a", "1", "{\"touched\":[\"New paragraph.\"]}");
+        assertKeptInCopy(opened, saved, response);
+    }
+
+    @Test void sampleAEditedThenUndoneGoesToACopy() throws Exception {
+        // The user edited the paragraph and undid it; the engine wrote the words after the PAGE field into its code.
+        String field = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> PAGE </w:instrText></w:r>%s"
+                + "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+        String opened = raw("a-opened", "<w:p>" + wrun("付款安排见 ") + field.formatted("") + wrun(" 页条款目录，以本合同为准。") + "</w:p>", "");
+        String saved = raw("a-saved", "<w:p>" + wrun("付款安排见 ") + field.formatted("<w:r><w:instrText>页条款目录</w:instrText></w:r>")
+                + wrun("，以本合同为准。") + "</w:p>", "");
+        Files.write(document, doc(opened));
+        var response = save(saved, sha(opened), "editor-a", "1", "{\"touched\":[\"付款安排见 1 页条款目录，以本合同为准。\"]}");
+        assertKeptInCopy(opened, saved, response);
+    }
+
+    @Test void theSameEditsWithoutTheEngineDamageAreSavedOverTheFile() throws Exception {
+        // Control for the three cases above: the user's own edits alone are saved normally.
+        String opened = raw("ok-opened", "<w:p>" + wrun("The buyer pays 100") + noteRef(2) + wrun(" within ten days.") + "</w:p>", notes("Invoice terms."));
+        String saved = raw("ok-saved", "<w:p>" + wrun("The buyer pays 200") + noteRef(2) + wrun(" within ten days.") + "</w:p>", notes("Invoice terms."));
+        Files.write(document, doc(opened));
+        var response = save(saved, sha(opened), "editor-a", "1", "{\"touched\":[\"The buyer pays 200 within ten days.\"]}");
+        assertEquals(200, response.getStatusCode().value());
+        assertNull(response.getBody().get("textLoss"), String.valueOf(response.getBody()));
+        assertEquals(sha(saved), response.getBody().get("sha256"));
+        assertEquals(saved, read());
+        assertTrue(copies.isEmpty());
+    }
+
     private String sha(String text) throws Exception {
         return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(doc(text)));
     }

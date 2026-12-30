@@ -39,7 +39,14 @@ export default {
   },
   textLoss: {
     title: "Lưu sẽ làm mất văn bản bạn không sửa",
-    copySaved: "Tệp gốc không bị ghi đè: kết quả lưu thiếu văn bản bạn không sửa (ví dụ \"{text}\"). Các thay đổi của bạn đã được lưu thành \"{name}\" trong cùng thư mục, và các lần lưu sau sẽ ghi vào bản sao này.",
+    copySaved: "Tệp gốc không bị thay đổi. Các chỉnh sửa của bạn nằm trong bản sao \"{name}\" ở cùng thư mục, và các lần lưu sau sẽ ghi vào bản sao đó. Bản sao là kết quả trình soạn thảo đã lưu: nó khác bản gốc ở {count} chỗ bạn không chỉnh sửa. Hãy kiểm tra trước khi dùng bản sao:",
+    copySavedMore: "Tệp gốc không bị thay đổi. Các chỉnh sửa của bạn nằm trong bản sao \"{name}\" ở cùng thư mục, và các lần lưu sau sẽ ghi vào bản sao đó. Bản sao là kết quả trình soạn thảo đã lưu: nó khác bản gốc ở ít nhất {count} chỗ bạn không chỉnh sửa. Hãy kiểm tra trước khi dùng bản sao:",
+    excerpt: "{place}: \"{before}\" thành \"{after}\"",
+    excerptGone: "{place}: thiếu \"{before}\"",
+    excerptAdded: "{place}: thêm \"{after}\"",
+    notesChanged: "Chú thích cuối trang: số chú thích đã thay đổi",
+    fieldsHeld: "Trường: có một trường chưa được khôi phục",
+    place: { body: "Nội dung", header: "Đầu trang", footer: "Chân trang", footnotes: "Chú thích cuối trang", endnotes: "Chú thích cuối tài liệu", comments: "Nhận xét", other: "Tài liệu" },
     notKept: "Tệp gốc không thay đổi. Kết quả lưu thiếu văn bản bạn không sửa nên chưa ghi gì, và cũng không lưu được bản sao. Các chỉnh sửa của bạn chưa được lưu. Hãy giữ tài liệu mở và dùng \"Lưu bản sao dưới dạng\" để lưu một bản sao.",
   },
   notApplied: {

@@ -39,7 +39,14 @@ export default {
   },
   textLoss: {
     title: "Menyimpan akan menghilangkan teks yang tidak Anda ubah",
-    copySaved: "File asli tidak ditimpa: hasil simpanan kehilangan teks yang tidak Anda ubah (misalnya \"{text}\"). Perubahan Anda disimpan sebagai \"{name}\" di folder yang sama, dan penyimpanan berikutnya masuk ke salinan itu.",
+    copySaved: "File asli tidak diubah. Suntingan Anda ada di salinan \"{name}\" dalam folder yang sama, dan penyimpanan berikutnya masuk ke salinan itu. Salinan adalah hasil yang disimpan editor: salinan berbeda dari aslinya di {count} tempat yang tidak Anda sunting. Periksa sebelum memakai salinan:",
+    copySavedMore: "File asli tidak diubah. Suntingan Anda ada di salinan \"{name}\" dalam folder yang sama, dan penyimpanan berikutnya masuk ke salinan itu. Salinan adalah hasil yang disimpan editor: salinan berbeda dari aslinya di setidaknya {count} tempat yang tidak Anda sunting. Periksa sebelum memakai salinan:",
+    excerpt: "{place}: \"{before}\" menjadi \"{after}\"",
+    excerptGone: "{place}: \"{before}\" hilang",
+    excerptAdded: "{place}: \"{after}\" ditambahkan",
+    notesChanged: "Catatan kaki: jumlah catatan kaki berubah",
+    fieldsHeld: "Bidang: satu bidang tidak dipulihkan",
+    place: { body: "Isi", header: "Header", footer: "Footer", footnotes: "Catatan kaki", endnotes: "Catatan akhir", comments: "Komentar", other: "Dokumen" },
     notKept: "File asli tidak berubah. Hasil simpanan kehilangan teks yang tidak Anda ubah, jadi tidak ada yang ditulis dan salinan juga tidak dapat disimpan. Suntingan Anda belum tersimpan. Biarkan dokumen terbuka dan gunakan \"Simpan Sebagai\" untuk menyimpan salinan.",
   },
   notApplied: {

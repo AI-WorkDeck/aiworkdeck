@@ -39,7 +39,14 @@ export default {
   },
   textLoss: {
     title: "儲存會遺失沒改過的文字",
-    copySaved: "原檔案沒有被覆寫：這次儲存的結果裡少了你沒改過的文字（例如「{text}」）。你的修改已存為「{name}」，在同一資料夾，之後的儲存也會寫到這份副本。",
+    copySaved: "原檔案沒有改動。你的修改在同一資料夾的副本「{name}」裡，之後的儲存也寫到這份副本。副本是編輯器存下的結果，在你沒改過的地方與原檔案有 {count} 處不同，使用前請核對：",
+    copySavedMore: "原檔案沒有改動。你的修改在同一資料夾的副本「{name}」裡，之後的儲存也寫到這份副本。副本是編輯器存下的結果，在你沒改過的地方與原檔案至少有 {count} 處不同，使用前請核對：",
+    excerpt: "{place}：「{before}」變成了「{after}」",
+    excerptGone: "{place}：少了「{before}」",
+    excerptAdded: "{place}：多了「{after}」",
+    notesChanged: "註腳：註腳的數量變了",
+    fieldsHeld: "功能變數：有一個功能變數沒有還原",
+    place: { body: "內文", header: "頁首", footer: "頁尾", footnotes: "註腳", endnotes: "章節附註", comments: "註解", other: "文件" },
     notKept: "原檔案沒有變動。這次儲存的結果裡少了你沒改過的文字，所以沒有寫入，副本也沒能存上，你的修改還沒有儲存。請保持文件開啟，點「另存為」存一份副本。",
   },
   notApplied: {
