@@ -167,9 +167,10 @@ public class LegalTools implements AgentToolComponent {
         if (t.contains("validation error for call[")) {
             return false;
         }
-        // 直连 MCP（StreamableHttpMcpProvider）的 HTTP 报错与连不上，同样是法源不可用（dev-board#3050）
+        // 直连 MCP（StreamableHttpMcpProvider）的 HTTP 报错、连不上、空响应与响应超限，同样是法源不可用（dev-board#3050）
         return t.startsWith("Error from MCP server") || t.startsWith("Error calling MCP server")
-                || t.startsWith("Error calling MCP tool") || t.contains("Unknown tool")
+                || t.startsWith("Error calling MCP tool") || t.startsWith("Error: empty MCP response")
+                || t.startsWith("Error: MCP response exceeds size limit") || t.contains("Unknown tool")
                 || t.contains("MCP server has no credential")
                 || isPkulawCreditsExhausted(t);
     }

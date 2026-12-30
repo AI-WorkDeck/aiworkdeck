@@ -190,7 +190,7 @@ class LawRegression3050Test {
         LawSourceDownPolicy pEn = new LawSourceDownPolicy();
         pEn.noteOfferedTools(LegalTools.pkulawToolNames());
         pEn.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"9999\"}", true, notFound9999);
-        String nEn = LawReminderProbe.remind(pEn, 
+        String nEn = LawReminderProbe.remind(pEn,
                 "Article 9999 of the Civil Code was not found in the database, and Article 585 of the Civil Code allows reduction.");
         assertNotNull(nEn, "EN unverified Article 585 in same sentence must be marked");
         assertTrue((nEn.toLowerCase().contains("unverified") || nEn.contains("未核实")) && nEn.contains("585"), nEn);

@@ -362,20 +362,32 @@ public final class LegalSourceCheck {
                 && !t.startsWith("法规检索本次不可用")
                 && !t.startsWith("Statute lookup is unavailable")
                 && !LegalTools.isPkulawCreditsExhausted(t)
-                && !NOTHING_FOUND.matcher(t.length() < 400 ? shortScope(t) : leadOf(t)).find()
+                && !(t.length() < 400 ? shortSaysNothing(t) : NOTHING_FOUND.matcher(leadOf(t)).find())
                 && !ZERO_RESULT_HEADER.matcher(t.length() < 160 ? t : t.substring(0, 160)).find();
     }
 
     /**
-     * 短回执一般看全文；首行是条文标题（写着「第N条」且首行本身不说查无）时只看首行，
-     * 免得法条正文里偶然出现的「未找到」把查到的条文误判成没查到（dev-board#3050）。
+     * 短回执一般看全文；首行是条文标题（写着「第N条」）时，只看标题和紧跟着的那一句：
+     * 标题后面直接说查无（「第9999条\n未找到该条文」「第9999条：未找到」），或紧跟的那一句很短、
+     * 或在说没找到条文本身的，算没查到；法条正文里偶然出现的「未找到替代交易对手」不算（dev-board#3050）。
      */
-    private static String shortScope(String t) {
+    private static boolean shortSaysNothing(String t) {
         int nl = t.indexOf('\n');
-        if (nl < 0) return t;
-        String first = t.substring(0, nl);
-        return ARTICLE_HEADING.matcher(first).find() && !NOTHING_FOUND.matcher(first).find() ? first : t;
+        Matcher h = ARTICLE_HEADING.matcher(t);
+        if (!h.find() || (nl >= 0 && h.start() > nl)) return NOTHING_FOUND.matcher(t).find();
+        if (NOTHING_FOUND.matcher(t.substring(0, h.end())).find()) return true;
+        String rest = HEADING_TAIL.matcher(t.substring(h.end())).replaceFirst("");
+        int end = rest.indexOf('\n');
+        String next = (end < 0 ? rest : rest.substring(0, end)).strip();
+        return NOTHING_FOUND.matcher(rest).lookingAt() || NOTHING_FOUND_ARTICLE.matcher(next).find()
+                || (next.length() <= 20 && NOTHING_FOUND.matcher(next).find());
     }
+
+    /** 标题与后文之间的空白、标点。 */
+    private static final Pattern HEADING_TAIL = Pattern.compile("^[\\s：:，,。.、\\-—）)》]*");
+    /** 说没找到的是条文本身（「未找到对应条文」「没有查到相关法条」）。 */
+    private static final Pattern NOTHING_FOUND_ARTICLE = Pattern.compile(
+            "(?:未找到|没有找到|未检索到|未查到|没有查到|未查询到|查无)[^，,。；;\\n]{0,8}(?:条文|法条|该条|本条|此条|相关|结果|记录|内容|数据)");
 
     private static final Pattern ARTICLE_HEADING = Pattern.compile("第\\s*[0-9０-９一二三四五六七八九十百千零〇两]+\\s*条");
 
