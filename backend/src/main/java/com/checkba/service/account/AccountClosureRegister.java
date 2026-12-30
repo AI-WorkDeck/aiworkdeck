@@ -40,7 +40,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -118,13 +117,15 @@ public class AccountClosureRegister {
         if (desktop) return null;
         FirmLookup firm = firms.firmOf(userId);
         return transaction.execute(status -> {
-            if (entityManager.find(User.class, userId, LockModeType.PESSIMISTIC_WRITE) == null) return null;
+            User closing = entityManager.find(User.class, userId, LockModeType.PESSIMISTIC_WRITE);
+            if (closing == null) return null;
             AccountDeletionJob job = jobs.lockOf(site, instance, userId, List.of(PREPARING, ACCEPTED)).stream().findFirst()
                     .orElseGet(() -> blank(userId, "app:" + UUID.randomUUID(), PREPARING, Instant.now()));
             job.setExternalAccountId(externalAccountId);
             Set<Long> own = new HashSet<>(entityManager.createQuery("select p.id from Project p where p.userId = :user", Long.class)
                     .setParameter("user", userId).getResultList());
             ObjectNode checkpoint = json.createObjectNode();
+            rememberWho(checkpoint, closing);
             checkpoint.put("firm", standing(job.getCheckpointJson(), firm.standing()).name());
             ArrayNode ids = checkpoint.putArray("confirmed");
             confirmed.stream().filter(own::contains).distinct().sorted().forEach(ids::add);
@@ -172,8 +173,7 @@ public class AccountClosureRegister {
         job.setClosedAt(Instant.now());
         ObjectNode checkpoint = read(job.getCheckpointJson());
         User closing = entityManager.find(User.class, userId);
-        if (closing != null && closing.getCreatedAt() != null)
-            checkpoint.put("accountCreatedAt", closing.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant().toString());
+        if (closing != null) rememberWho(checkpoint, closing);
         rememberFiles(checkpoint, userId);
         rememberCredentials(checkpoint, userId);
         job.setCheckpointJson(checkpoint.toString());
@@ -193,6 +193,12 @@ public class AccountClosureRegister {
                         + "a.updatedAt = :now, a.version = coalesce(a.version, 0) + 1 where a.userId = :user and a.state = 'ACTIVE'")
                 .setParameter("reason", PAUSED_BY_CLOSURE).setParameter("user", userId).setParameter("now", now).executeUpdate();
         return job.getId();
+    }
+
+    /** The number alone does not tell people apart once a backup was put back. */
+    private static void rememberWho(ObjectNode checkpoint, User closing) {
+        Instant created = AccountClosureLedger.instant(closing.getCreatedAt());
+        if (created != null) checkpoint.put("accountCreatedAt", created.toString());
     }
 
     /** Adds where files are that only a row about to be deleted or cleared names. */

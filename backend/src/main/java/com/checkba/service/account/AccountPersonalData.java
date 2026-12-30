@@ -237,6 +237,23 @@ class AccountPersonalData {
                 "select count(x) from " + type.getSimpleName() + " x where x.userId = :user", Long.class).setParameter("user", user).getSingleResult() == 0);
     }
 
+    /** How many rows of each table still belong to this person; tables without any are left out. */
+    Map<String, Long> remaining(Long user) {
+        Map<String, Long> left = new LinkedHashMap<>();
+        transaction.executeWithoutResult(status -> {
+            tables.forEach((entity, field) -> count(left, entity, "x." + field + " = :whose", "whose", "accountScope".equals(field) ? "cloud:" + user : user));
+            CHILDREN.forEach((type, whose) -> count(left, type.getSimpleName(), whose, "user", user));
+            for (Class<?> type : WITH_FILES) count(left, type.getSimpleName(), "x.userId = :user", "user", user);
+            for (Class<?> type : CLEANED_ELSEWHERE) count(left, type.getSimpleName(), "x.userId = :user", "user", user);
+        });
+        return left;
+    }
+
+    private void count(Map<String, Long> left, String entity, String whose, String name, Object value) {
+        long rows = entityManager.createQuery("select count(x) from " + entity + " x where " + whose, Long.class).setParameter(name, value).getSingleResult();
+        if (rows > 0) left.put(entity, rows);
+    }
+
     // ---------- shared ----------
 
     private <T> List<T> rows(String entity, Class<T> type, Long user) {

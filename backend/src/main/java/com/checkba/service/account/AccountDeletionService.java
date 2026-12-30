@@ -222,7 +222,7 @@ public class AccountDeletionService {
                 return new Result(0, 0, 0, 0, 0, unrevoked, closures != null);
             }
             if (closures != null) registered[0] = closures.register(userId, accountId, null);
-            return deleteLocalData(userId, unrevoked, registered[0] != null);
+            return deleteLocalData(userId, unrevoked, registered[0] != null, java.time.Instant.now());
         });
         log.info("账号已注销 userId={}：影像 {}、项目目录 {}、设备 {}、传输请求 {}、会话 {}、未作废的远端令牌 {}",
                 userId, r.media(), r.projects(), r.devices(), r.transfers(), r.sessions(), unrevoked.size());
@@ -265,13 +265,16 @@ public class AccountDeletionService {
     @Transactional
     public void deleteClosedOnWebsite(Long userId) {
         if (entityManager.find(com.checkba.model.entity.User.class, userId, LockModeType.PESSIMISTIC_WRITE) == null) return;
-        Result r = deleteLocalData(userId, List.of(), true);
+        Result r = deleteLocalData(userId, List.of(), true, java.time.Instant.now());
         log.info("官网已注销，本机账号已删除 userId={}：影像 {}、项目目录 {}、设备 {}、传输请求 {}、会话 {}",
                 userId, r.media(), r.projects(), r.devices(), r.transfers(), r.sessions());
     }
 
+    /** 恢复旧备份之后再删一次（{@link AccountRestoreReplay}）：不问官网、不撤远端令牌，各项期限从当初注销时算。调用方已锁住账号行。 */
+    void deleteAgain(Long userId, java.time.Instant closedAt) { deleteLocalData(userId, List.of(), true, closedAt); }
+
     /** 两条注销路共用：删本机属于这个人的数据，最后删账号行。调用方已锁住账号行。 */
-    private Result deleteLocalData(Long userId, List<String> unrevoked, boolean registered) {
+    private Result deleteLocalData(Long userId, List<String> unrevoked, boolean registered, java.time.Instant closedAt) {
         deleteKeysConnectionsAndActivity(userId);
         if (mobileBackups != null) for (var backup : mobileBackups.findByUserId(userId)) {
             backup.purgeNow();mobileBackups.save(backup);
@@ -283,7 +286,7 @@ public class AccountDeletionService {
         if (assistantSummaries != null) assistantSummaries.deleteByUserId(userId);
         if (assistantConsents != null) assistantConsents.deleteById(userId);
         // 每次同意、撤回的留痕是证明：留下，从现在起算三年（dev-board#2650）；只删现状那一行
-        if (crossBorderRecords != null) crossBorderRecords.close(userId, java.time.Instant.now());
+        if (crossBorderRecords != null) crossBorderRecords.close(userId, closedAt);
         if (crossBorderConsents != null) crossBorderConsents.deleteById(userId);
         if (calendarDeliveries != null) calendarDeliveries.deleteByUserId(userId);
         if (calendarPushDevices != null) calendarPushDevices.deleteByUserId(userId);

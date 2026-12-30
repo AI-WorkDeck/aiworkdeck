@@ -38,7 +38,8 @@ import java.util.function.Consumer;
  * hold up the others. ONLINE_DONE means everything here is gone; NEEDS_REVIEW that a person has to decide on what is
  * left, which is never deleted from here.
  *
- * <p>Does nothing unless {@code account.deletion.execution-enabled} is set, and never on the desktop.
+ * <p>Does nothing unless {@code account.deletion.execution-enabled} is set and the closures
+ * are also written down outside the database ({@link AccountClosureLedger}), and never on the desktop.
  */
 @Service
 public class AccountDeletionExecutor {
@@ -53,6 +54,7 @@ public class AccountDeletionExecutor {
     private final AccountDeletionExecutionProperties properties;
     private final AccountDeletionJobRepository jobs;
     private final AccountClosureRegister register;
+    private final AccountClosureLedger ledger;
     private final ProjectService projects;
     private final AccountPersonalData personal;
     private final ProjectStoreQuarantine quarantine;
@@ -64,13 +66,15 @@ public class AccountDeletionExecutor {
     private String instance;
     private final Map<String, Step> steps = new LinkedHashMap<>();
     private final Map<String, Integer> failures = new ConcurrentHashMap<>();
+    private String lastProblem;
 
-    public AccountDeletionExecutor(AccountDeletionExecutionProperties properties, AccountDeletionJobRepository jobs, AccountClosureRegister register,
+    public AccountDeletionExecutor(AccountDeletionExecutionProperties properties, AccountDeletionJobRepository jobs, AccountClosureRegister register, AccountClosureLedger ledger,
                                    ProjectService projects, ProjectStoreQuarantine quarantine, ProjectCleanupRepository cleanups,
                                    AccountPersonalData personal, AccountSharedData shared, AccountLeftoverData leftovers, PlatformTransactionManager transactions, Environment environment, SiteProfileService site) {
         this.properties = properties;
         this.jobs = jobs;
         this.register = register;
+        this.ledger = ledger;
         this.projects = projects;
         this.personal = personal;
         this.quarantine = quarantine;
@@ -102,7 +106,7 @@ public class AccountDeletionExecutor {
     public void run() { run(Instant.now()); }
 
     synchronized void run(Instant now) {
-        if (desktop || !properties.isExecutionEnabled()) return;
+        if (desktop || !properties.isExecutionEnabled() || !writtenDown()) return;
         for (String id : jobs.executable(site, instance, now.minus(SETTLING))) {
             try {
                 work(id);
@@ -110,6 +114,19 @@ public class AccountDeletionExecutor {
                 failed(id, "register", e);
             }
         }
+    }
+
+    /** A copy of the database put back later would not know what was removed, so that has to be on record outside it first. */
+    private boolean writtenDown() {
+        String problem = null;
+        try {
+            if (!ledger.sync()) problem = "account.deletion.ledger-file is not set";
+        } catch (RuntimeException e) {
+            problem = e.toString();
+        }
+        if (problem != null && !problem.equals(lastProblem)) log.error("Nothing is removed for closed accounts: {}", problem);
+        lastProblem = problem;
+        return problem == null;
     }
 
     private void work(String id) {
@@ -136,6 +153,10 @@ public class AccountDeletionExecutor {
         update(id, job -> {
             job.setStatus(status);
             job.setFailureKind(kind);
+            // Backups made up to here may still hold this person's data.
+            if (ONLINE_DONE.equals(status)) note(job, checkpoint -> {
+                if (!checkpoint.has("onlineDoneAt")) checkpoint.put("onlineDoneAt", Instant.now().toString());
+            });
         });
     }
 
