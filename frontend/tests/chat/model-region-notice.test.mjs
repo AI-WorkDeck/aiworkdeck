@@ -3,7 +3,7 @@
 
 // Item 302: closed-weight models the region rule hides do not appear in the picker; the model menu shows one line
 // "Some models aren't available in your region." only when something was hidden for that reason; a saved pick of
-// such a model falls back silently.
+// such a model falls back silently, any other lost pick is announced.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -27,10 +27,17 @@ test('the notice shows only when the backend says something was hidden for regio
   }
 })
 
-test('a saved closed-weight pick falls back silently; other lost picks keep the toast', () => {
-  assert.equal(announceSavedModelFallback('anthropic/claude-sonnet-5.5'), false)
-  assert.equal(announceSavedModelFallback('~google/gemini-flash-latest'), false)
-  assert.equal(announceSavedModelFallback('z-ai/glm-4'), true)
+test('only a pick the region rule hides falls back silently; every other lost pick gets the toast', () => {
+  const hidden = { regionLimited: true, regionHiddenVendors: ['anthropic', 'google'] }
+  assert.equal(announceSavedModelFallback('anthropic/claude-sonnet-5.5', hidden), false)
+  assert.equal(announceSavedModelFallback('~google/gemini-flash-latest', hidden), false)
+  assert.equal(announceSavedModelFallback('openai/gpt-5.6-terra', hidden), true)
+  assert.equal(announceSavedModelFallback('z-ai/glm-4', hidden), true)
+  // off the website's list, region fine; an older backend without the field
+  for (const res of [{ regionLimited: false, regionHiddenVendors: [] }, { regionLimited: true }, {}, null, undefined]) {
+    assert.equal(announceSavedModelFallback('google/gemini-3.6-flash', res), true, JSON.stringify(res))
+  }
+  assert.equal(announceSavedModelFallback('', hidden), false)
 })
 
 test('the line is wired from /api/ai/models through the ⋯ menu into the model menu', () => {
@@ -42,7 +49,7 @@ test('the line is wired from /api/ai/models through the ⋯ menu into the model 
   const chat = read('../../src/components/ChatInterface.vue')
   assert.match(chat, /:region-limited="modelsRegionLimited"/)
   assert.match(chat, /modelsRegionLimited\.value = showRegionNotice\(res\)/)
-  assert.match(chat, /if \(!announceSavedModelFallback\(saved\)\) return/)
+  assert.match(chat, /if \(!announceSavedModelFallback\(saved, res\)\) return/)
 })
 
 test('the line is tokenized in all 20 locales', async () => {

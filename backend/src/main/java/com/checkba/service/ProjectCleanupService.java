@@ -173,6 +173,7 @@ public class ProjectCleanupService {
                     }
                 }
                 wipe(id, left);
+                deleteKeys(id, left.keys());
             }
         });
     }
@@ -225,7 +226,7 @@ public class ProjectCleanupService {
                 }
                 gone(id);
                 Leftovers left = JSON.readValue(row.getPayload(), Leftovers.class);
-                boolean done = wipe(id, left) & deleteKeys(id, left.keys());
+                boolean done = wipe(id, withoutMovedConversations(id, left)) & deleteKeys(id, left.keys());
                 new TransactionTemplate(transactions).executeWithoutResult(status -> deleteLateRows(id, left));
                 if (!done) {
                     failed(id, null);
@@ -255,7 +256,7 @@ public class ProjectCleanupService {
         left.ids().forEach((parent, ids) -> {
             List<Object> values = new ArrayList<>(ids);
             if (parent == Parent.CONVERSATION || parent == Parent.RUN_CONVERSATION) {
-                values.removeIf(this::usedElsewhere);
+                values.removeIf(conversation -> usedElsewhere(id, conversation));
             } else if (!parent.text) {
                 values.replaceAll(value -> Long.valueOf((String) value));
             }
@@ -270,12 +271,22 @@ public class ProjectCleanupService {
         });
     }
 
-    private boolean usedElsewhere(Object conversation) {
-        return entityManager.createQuery("select count(m) from ProjectAiMessage m where m.conversationId = :c", Long.class)
-                .setParameter("c", conversation).getSingleResult() > 0;
+    /** 登记之后又在别处有了消息的会话。晚到的消息还记在被删案卷名下，不算。 */
+    private boolean usedElsewhere(long id, Object conversation) {
+        return entityManager.createQuery("select count(m) from ProjectAiMessage m where m.conversationId = :c "
+                        + "and (m.projectId is null or m.projectId <> :pid)", Long.class)
+                .setParameter("c", conversation).setParameter("pid", id).getSingleResult() > 0;
     }
 
-    // ---- 库外的内容。提交后的回调里也跑，所以这里一律不碰数据库。 ----
+    /** 检查点和编辑记录按会话存，会话去了别处就留给它。 */
+    private Leftovers withoutMovedConversations(long id, Leftovers left) {
+        Map<Parent, List<String>> ids = new LinkedHashMap<>(left.ids());
+        for (Parent parent : List.of(Parent.CONVERSATION, Parent.RUN_CONVERSATION))
+            ids.computeIfPresent(parent, (key, all) -> all.stream().filter(one -> !usedElsewhere(id, one)).toList());
+        return new Leftovers(left.ownFiles(), left.ownsHistory(), left.directoryMark(), left.quiet(), left.keys(), ids);
+    }
+
+    // ---- 库外的内容。提交后的回调里也跑，所以这里一律不碰数据库；那一次的会话名单刚在同一个事务里核过。 ----
 
     private interface Step { void run() throws IOException; }
 

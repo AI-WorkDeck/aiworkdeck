@@ -39,11 +39,20 @@ public final class MobileRelayOssBlobStore implements MobileRelayBlobStore, Auto
     private final OSS oss;
     private final String bucket;
     private final String keyPrefix;
+    /** null = 直连下载没有开。 */
+    private final MobileRelayDirectSigner signer;
+    private final long directMinBytes;
 
     public MobileRelayOssBlobStore(OSS oss, String bucket, String keyPrefix) {
+        this(oss, bucket, keyPrefix, null, 0);
+    }
+
+    MobileRelayOssBlobStore(OSS oss, String bucket, String keyPrefix, MobileRelayDirectSigner signer, long directMinBytes) {
         this.oss = oss;
         this.bucket = bucket;
         this.keyPrefix = keyPrefix;
+        this.signer = signer;
+        this.directMinBytes = directMinBytes;
     }
 
     @Override
@@ -140,6 +149,15 @@ public final class MobileRelayOssBlobStore implements MobileRelayBlobStore, Auto
             page.setUploadIdMarker(result.getNextUploadIdMarker());
         } while (result.isTruncated());
         return found;
+    }
+
+    /** 太小的不值得多一次往返；ownedLocator 已排除存量的本地路径。 */
+    @Override
+    public java.util.Optional<SignedDownload> signDownload(Long userId, String locator, long size) {
+        if (signer == null || size < directMinBytes || !ownedLocator(userId, locator) || !exists(locator)) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(signer.sign(locator));
     }
 
     @Override

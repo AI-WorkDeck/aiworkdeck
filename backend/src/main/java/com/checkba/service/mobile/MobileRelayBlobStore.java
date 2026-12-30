@@ -38,6 +38,19 @@ public interface MobileRelayBlobStore {
         throw new UnsupportedOperationException("Persistent backups unavailable");
     }
 
+    /** 一个短时有效的下载地址。地址本身就是凭证：不进日志、不进报错、不给前端。 */
+    record SignedDownload(String url, java.time.Instant expiresAt) {
+        @Override public String toString() { return "SignedDownload[expiresAt=" + expiresAt + "]"; }
+    }
+
+    /**
+     * 给本账户名下的一件内容签一个直连下载地址（dev-board#2939）；空 = 这里不提供直连，走原来的下载口。
+     * 归属与存在在这里核，签名本身不核。
+     */
+    default java.util.Optional<SignedDownload> signDownload(Long userId, String locator, long size) {
+        return java.util.Optional.empty();
+    }
+
     /** 打开内容流。调用方负责关闭。 */
     InputStream open(String locator) throws IOException;
 

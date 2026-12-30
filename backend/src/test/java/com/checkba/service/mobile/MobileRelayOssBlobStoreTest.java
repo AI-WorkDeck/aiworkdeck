@@ -172,4 +172,48 @@ class MobileRelayOssBlobStoreTest {
         store.abortUploads(12L);
         assertEquals(List.of("mobile-backup/123/c"), open.stream().map(MultipartUpload::getKey).toList());
     }
+
+    /** 固定值取自官方 SDK 3.18.5 的 V4 预签名（同样的合成密钥、对象与时刻）。 */
+    @Test
+    void directSignatureMatchesTheOfficialSdk() {
+        var signed = new MobileRelayDirectSigner("files-dl.example.com", "cn-beijing", "awd-mobile-relay", "synthetic-id", "synthetic-secret")
+                .sign("mobile-backup/1/part", java.time.Instant.parse("2026-12-29T18:16:16Z"));
+        assertTrue(signed.url().endsWith("&x-oss-signature=04f10c02ecbee8909d55406641e7ae7096d6b45ac8751923839c6fa25cc2eab8"), signed.url());
+    }
+
+    /** dev-board#2939：地址在本地签出，指向自定义域名，90 秒有效；归属、存在与大小先核。 */
+    @Test
+    void signedDownloadIsShortLivedOnTheOwnHostAndOnlyForTheOwnersStoredObjects(@TempDir Path dir) throws Exception {
+        when(oss.doesObjectExist(eq("awd-mobile-relay"), anyString())).thenAnswer(inv -> !inv.getArgument(1, String.class).endsWith("missing"));
+        var direct = new MobileRelayOssBlobStore(oss, "awd-mobile-relay", "mobile-relay/",
+                new MobileRelayDirectSigner("files-dl.example.com", "cn-beijing", "awd-mobile-relay", "synthetic-id", "synthetic-secret"), 100);
+        var signed = direct.signDownload(1L, "mobile-backup/1/part", 100).orElseThrow();
+        var uri = java.net.URI.create(signed.url());
+        assertEquals("https", uri.getScheme());
+        assertEquals("files-dl.example.com", uri.getHost());
+        assertEquals("/mobile-backup/1/part", uri.getPath());
+        var query = new java.util.HashMap<String, String>();
+        for (String pair : uri.getRawQuery().split("&")) {
+            String[] kv = pair.split("=", 2);
+            query.put(kv[0], java.net.URLDecoder.decode(kv.length > 1 ? kv[1] : "", StandardCharsets.UTF_8));
+        }
+        assertEquals("OSS4-HMAC-SHA256", query.get("x-oss-signature-version"), query.keySet().toString());
+        assertTrue(query.get("x-oss-credential").contains("/cn-beijing/oss/"));
+        assertFalse(query.get("x-oss-signature").isBlank());
+        long expires = Long.parseLong(query.get("x-oss-expires"));
+        assertTrue(expires > 80 && expires <= 90, "expires=" + expires);
+        assertEquals("application/octet-stream", query.get("response-content-type"));
+        assertEquals("no-store", query.get("response-cache-control"));
+        assertEquals("attachment", query.get("response-content-disposition"));
+        assertFalse(signed.url().contains("synthetic-secret"));
+        assertFalse(signed.toString().contains("http"), "toString 不带地址");
+
+        assertTrue(direct.signDownload(1L, "mobile-backup/1/part", 99).isEmpty(), "太小");
+        assertTrue(direct.signDownload(2L, "mobile-backup/1/part", 100).isEmpty(), "别人的");
+        assertTrue(direct.signDownload(1L, "mobile-backup/1/missing", 100).isEmpty(), "不存在");
+        Path legacy = Files.write(dir.resolve("blob"), new byte[200]);
+        assertTrue(direct.signDownload(1L, legacy.toString(), 200).isEmpty(), "存量本地文件");
+        assertTrue(store.signDownload(1L, "mobile-backup/1/part", 100).isEmpty(), "没开直连");
+        direct.close();
+    }
 }
