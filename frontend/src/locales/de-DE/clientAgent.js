@@ -36,6 +36,14 @@ export default {
   noBalanceOther: 'Das Guthaben von {name} (Veröffentlichung) reicht nicht aus, daher gehen Mandantenfragen jetzt an den Anwalt. Nach dem Aufladen antwortet der Assistent ab der nächsten Frage wieder.',
   noBalanceNoTopUp: "Das Guthaben der veröffentlichenden Person reicht nicht aus, daher gehen Mandantenfragen jetzt an Sie. Bitte wenden Sie sich an den Betreiber dieses Dienstes.",
   noBalanceOtherNoTopUp: "Das Guthaben von {name} (Veröffentlichung) reicht nicht aus, daher gehen Mandantenfragen jetzt an den Anwalt. Bitte wenden Sie sich an den Betreiber dieses Dienstes.",
+  updates: {
+    count: 'Seit der Veröffentlichung geänderte Notizen: {count}. Mandanten sehen weiterhin die Version vom {time}.',
+    blocked: 'Veröffentlichte Notizen, die inzwischen für Cloud-KI gesperrt sind: {count}. Mandanten sehen diese älteren Inhalte möglicherweise weiterhin. Nach dem Aktualisieren verwendet der Assistent diese Notizen nicht mehr; Sie können ihn auch zuerst pausieren. Ordner mit „Nur lokale KI“ müssen Sie vor dem Aktualisieren abwählen.',
+    unknown: "Ob sich die Notizen geändert haben, lässt sich nicht feststellen. Aktualisieren Sie einmal von diesem Computer aus mit der aktuellen Wissensdatenbank; danach werden Änderungen verglichen.",
+    unreadable: "Notizen, die gerade nicht gelesen werden können: {count}. Ob sie geändert wurden, ist unbekannt; sobald sie lesbar sind, werden sie automatisch erneut verglichen.",
+    failed: "Diesmal konnte nicht geprüft werden, ob sich die Notizen geändert haben. Es wird in Kürze automatisch erneut versucht.",
+    failedKept: "Diesmal konnte nicht geprüft werden, ob sich die Notizen geändert haben. Oben steht das frühere Ergebnis. Es wird in Kürze automatisch erneut versucht.",
+  },
   limit: {
     title: 'Monatliches KI-Limit pro Mandant',
     label: 'Pro Mandant höchstens etwa',
@@ -152,6 +160,7 @@ export default {
     you: "Sie",
     failed: "Diese Frage wurde nicht beantwortet; bitte stellen Sie sie erneut",
     unavailable: "Der KI-Assistent ist derzeit nicht verfügbar",
+    caseClosed: 'Diese Akte wurde geschlossen, der KI-Assistent kann nicht mehr genutzt werden. Bitte wenden Sie sich direkt an Ihren Anwalt.',
     tooLong: "Eine Frage darf höchstens {count} Zeichen haben",
   },
 }

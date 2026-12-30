@@ -70,6 +70,14 @@ public class ProjectFileService {
         this.rememberedAiMarks = rememberedAiMarks;
     }
 
+    /** Null only where a test builds this service by hand. */
+    private com.checkba.repository.HandDeletedFileRepository handDeletedFiles;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setHandDeletedFiles(com.checkba.repository.HandDeletedFileRepository handDeletedFiles) {
+        this.handDeletedFiles = handDeletedFiles;
+    }
+
     /** 手工 new 出来的实例（测试）补上解析器。 */
     void setStorageResolverForTest(com.checkba.storage.ProjectStorageResolver resolver) {
         this.storageResolver = resolver;
@@ -439,18 +447,47 @@ public class ProjectFileService {
     /**
      * write_file：同名已登记就就地覆盖内容，否则一次建好带内容的文件。两条路都先查空间再写盘；
      * 失败时整笔回滚，不留没有登记的文件。磁盘上有同名但没有登记的文件时换个序号，不碰那一份。
+     * 拿所有者锁前先查一次精确同名：拿锁前已有才就地覆盖，拿锁前没有、拿锁后才出现说明并发新建，
+     * 走 RENAME 另存保留两份内容；只差大小写/组合写法的冲突判断仍放在锁内完成（dev-board#2706）。
      */
     @Transactional
     public ProjectFile writeFileContent(Long projectId, Long parentId, String name, String fileType, byte[] content,
                                         Long userId) {
         parentId = resolveParentId(projectId, parentId);
+        String trimmed = name.trim();
+        boolean existedBeforeLock = projectFileRepository
+                .findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parentId, trimmed)
+                .isPresent();
+        if (cloudStorageQuota != null && cloudStorageQuota.isEnabled()) {
+            cloudStorageQuota.requireProjectCapacity(projectId, 0);
+        }
         Optional<ProjectFile> existing = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(
-                projectId, parentId, name.trim());
-        if (existing.isPresent()) {
+                projectId, parentId, trimmed);
+        if (existedBeforeLock && existing.isPresent()) {
             requireManagedFile(existing.get());
             return overwriteBinaryContent(projectId, existing.get().getId(), content, userId);
         }
-        return createFileWithContent(projectId, parentId, name, fileType, userId, ConflictPolicy.RENAME, content, null);
+        if (existing.isEmpty() && nameHeldByAnotherLiveFile(projectId, parentId, trimmed)) {
+            throw new IllegalArgumentException(LangText.of(
+                    "已存在同名文件：“" + trimmed + "”与另一个在用的文件只差大小写或写法，这次没有写入，原来的文件没有改动。请换一个文件名。",
+                    "a file with this name already exists: \"" + trimmed + "\" differs from another file only in letter case or spelling. Nothing was written and that file was not changed. Use another file name."));
+        }
+        return createFileWithContent(projectId, parentId, trimmed, fileType, userId, ConflictPolicy.RENAME, content, null);
+    }
+
+    /** 生成耗时文件（如 PPT）前在事务外预检云端空间：不占所有者锁与数据库连接，无空间或已满时当场拒绝（dev-board#2706）。 */
+    public void requireCloudSpaceForNewFile(Long projectId) {
+        if (cloudStorageQuota != null && projectId != null) {
+            cloudStorageQuota.preflightProjectCapacity(projectId, 1L);
+        }
+    }
+
+    /** 官方云落盘登记事务内获取所有者写锁（不重复查余额，由随后的 createOrUpdateFile 校验容量）（dev-board#2706）。 */
+    @Transactional
+    public void lockProjectForNewFile(Long projectId) {
+        if (cloudStorageQuota != null && cloudStorageQuota.isEnabled() && projectId != null) {
+            cloudStorageQuota.requireProjectCapacity(projectId, 0L);
+        }
     }
 
     private ProjectFile createFileInternal(Long projectId, Long parentId, String name, String fileType,
@@ -1265,6 +1302,57 @@ public class ProjectFileService {
         signalChange(file.getProjectId(), userId);
     }
 
+    /**
+     * The user deletes a file or folder in the app. Only the deletions made through these ByHand methods and
+     * {@link #batchDelete} take the cloud backup with them (dev-board#3025); the AI, clean-up code and the folder
+     * check use the plain ones.
+     */
+    @Transactional
+    public void deleteByHand(Long fileId, Long userId) {
+        rememberDeletedByHand(fileId, false);
+        delete(fileId, userId);
+    }
+
+    /** The user empties the recycle bin, see {@link #deleteByHand}. */
+    @Transactional
+    public void permDeleteByHand(Long fileId, Long userId, boolean diskHandled) {
+        rememberDeletedByHand(fileId, true);
+        permDelete(fileId, userId, diskHandled);
+    }
+
+    /** {@code recycled}: also what was already in the recycle bin below this folder. */
+    private void rememberDeletedByHand(Long fileId, boolean recycled) {
+        // The official cloud has no backups of its own files.
+        if (handDeletedFiles == null || cloudStorageQuota != null && cloudStorageQuota.isEnabled()) return;
+        ProjectFile top = fileId == null ? null : projectFileRepository.findById(fileId).orElse(null);
+        if (top == null) return;
+        List<ProjectFile> tree = new ArrayList<>();
+        collectSubtree(top, tree);
+        java.util.Set<String> known = new java.util.HashSet<>();
+        for (var row : handDeletedFiles.findByProjectId(top.getProjectId())) known.add(row.getFileUid());
+        for (ProjectFile file : tree) {
+            if (Boolean.TRUE.equals(file.getIsFolder()) || !StringUtils.hasText(file.getUid())
+                    || !recycled && Boolean.TRUE.equals(file.getIsDeleted()) || !known.add(file.getUid())) continue;
+            var row = new com.checkba.model.entity.HandDeletedFile();
+            row.setProjectId(file.getProjectId());
+            row.setFileUid(file.getUid());
+            row.setDeletedAt(LocalDateTime.now());
+            handDeletedFiles.save(row);
+        }
+    }
+
+    /** These files are back, or left the disk without the user deleting them. */
+    private void forgetDeletedByHand(ProjectFile top) {
+        if (handDeletedFiles == null) return;
+        var rows = handDeletedFiles.findByProjectId(top.getProjectId());
+        if (rows.isEmpty()) return;
+        List<ProjectFile> tree = new ArrayList<>();
+        collectSubtree(top, tree);
+        java.util.Set<String> live = new java.util.HashSet<>();
+        for (ProjectFile file : tree) if (!Boolean.TRUE.equals(file.getIsDeleted())) live.add(file.getUid());
+        handDeletedFiles.deleteAll(rows.stream().filter(row -> live.contains(row.getFileUid())).toList());
+    }
+
     private void softDeleteRecursive(ProjectFile file) {
         requireManagedFile(file);
         // 如果是文件夹，递归软删除子文件
@@ -1367,6 +1455,7 @@ public class ProjectFileService {
         if (file == null) {
             return false;
         }
+        forgetDeletedByHand(file);
         purgeRecursive(file, false);
         signalChange(file.getProjectId(), userId);
         return true;
@@ -1463,7 +1552,7 @@ public class ProjectFileService {
 
         // dev-board#2801: earlier versions still hold the file, and going back to one must bring it back marked
         if (rememberedAiMarks != null && filePath != null && !Boolean.TRUE.equals(file.getIsFolder())
-                && !ProjectFileAccessService.canAiRead(file)) {
+                && ProjectFileAccessService.isAiMarked(file)) {
             com.checkba.model.entity.RememberedAiMark mark = new com.checkba.model.entity.RememberedAiMark();
             mark.setProjectId(file.getProjectId());
             mark.setFilePath(filePath);
@@ -1541,11 +1630,16 @@ public class ProjectFileService {
      * 而且另一条活着的登记指着同一个。精确查重只比名字，不分大小写的磁盘上还要问这一句。
      */
     private boolean diskNameUsedByLiveRow(Long projectId, Long parentId, String name, Long selfId) {
+        return diskNameUsedByOtherLiveRow(projectId, parentId, name, r -> r.getId().equals(selfId));
+    }
+
+    private boolean diskNameUsedByOtherLiveRow(Long projectId, Long parentId, String name,
+                                               java.util.function.Predicate<ProjectFile> exclude) {
         var storage = storageServiceFactory.getStorageService();
         String path = buildPhysicalPath(projectId, parentId, name);
         if (!storage.exists(path)) return false;
         return projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(projectId).stream()
-                .filter(r -> !r.getId().equals(selfId))
+                .filter(r -> !exclude.test(r))
                 .anyMatch(r -> {
                     boolean folder = Boolean.TRUE.equals(r.getIsFolder());
                     if (folder && !foldPath(name).equals(foldPath(r.getName()))) return false;
@@ -1604,9 +1698,12 @@ public class ProjectFileService {
     /** 往这个位置写会不会落在另一份在用的文件身上。完全同名的那条登记不算：调用方把它当作更新同一份。 */
     public boolean nameHeldByAnotherLiveFile(Long projectId, Long parentId, String name) {
         Long parent = parentId == null || parentId == 0L ? null : parentId;
-        Long same = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parent, name)
-                .map(ProjectFile::getId).orElse(null);
-        return diskNameUsedByLiveRow(projectId, parent, name, same);
+        // 与查占用共用同一次查询，直接排除同一父目录下完全同名的存活文件行：
+        // 避免并发新建在「先查同名」与「再查占用」之间提交，把完全同名的文件误判成只差大小写或写法（dev-board#2907）。
+        return diskNameUsedByOtherLiveRow(projectId, parent, name,
+                r -> !Boolean.TRUE.equals(r.getIsFolder())
+                        && Objects.equals(r.getParentId(), parent)
+                        && Objects.equals(name, r.getName()));
     }
 
     private List<ProjectFile> getAllChildrenIncludingDeleted(Long projectId, Long parentId) {
@@ -1630,6 +1727,7 @@ public class ProjectFileService {
                      "A file or folder with this name already exists at the original location; rename it before restoring: ") + file.getName());
          }
          restoreRecursive(file);
+         forgetDeletedByHand(file);
          signalChange(file.getProjectId(), userId);
     }
     
@@ -1751,7 +1849,7 @@ public class ProjectFileService {
     }
 
     /**
-     * 批量删除（支持文件夹递归删除）
+     * 用户在界面里批量删除（支持文件夹递归删除），同 {@link #deleteByHand}
      */
     @Transactional
     public void batchDelete(Long projectId, com.checkba.model.dto.ProjectFileBatchRequest request, Long userId) {
@@ -1766,7 +1864,7 @@ public class ProjectFileService {
                 throw new IllegalArgumentException(LangText.of("跨项目删除不支持: ", "Cross-project deletion is not supported: ") + id);
             }
             try {
-                delete(id, userId);
+                deleteByHand(id, userId);
             } catch (IllegalArgumentException e) {
                 // 忽略文件不存在的错误，实现幂等删除（消息可能是中文或英文，两个都要匹配）
                 if (e.getMessage() != null && (e.getMessage().contains("文件不存在") || e.getMessage().contains("File not found"))) {
@@ -1962,17 +2060,24 @@ public class ProjectFileService {
      * 登记里查不到，按「名字已被占用」处理；不等待，所以不会与数据库锁、版本锁互相等死，也不占着连接排队。
      * 官方云由所有者行锁排队，不走这里。只在本进程内有效：自托管与桌面都是一个后端进程、文件在本机磁盘。
      */
+    private static String claimKey(String path) {
+        return java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFC).toLowerCase(java.util.Locale.ROOT);
+    }
+
     private boolean claimPath(String path) {
-        if (cloudStorageQuota != null && cloudStorageQuota.isEnabled()
-                || !org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) return true;
+        if (cloudStorageQuota != null && cloudStorageQuota.isEnabled()) return true;
+        // 只差大小写或 Unicode 组合写法的名字，在 Mac 与 Windows 上通常是同一个磁盘文件：占用时算同一个，实际路径与名字不变
+        String key = claimKey(path);
+        // 即使调用方当前不在事务里（如 availablePlace），也必须看见活跃事务已占住的路径（dev-board#2706）
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            return !pathClaims.containsKey(key);
+        }
         PathClaims mine = (PathClaims) org.springframework.transaction.support.TransactionSynchronizationManager.getResource(this);
         if (mine == null) {
             mine = new PathClaims();
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(mine);
             mine.resume();
         }
-        // 只差大小写或 Unicode 组合写法的名字，在 Mac 与 Windows 上通常是同一个磁盘文件：占用时算同一个，实际路径与名字不变
-        String key = java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFC).toLowerCase(java.util.Locale.ROOT);
         PathClaims holder = pathClaims.putIfAbsent(key, mine);
         if (holder == null) mine.keys.add(key);
         return holder == null || holder == mine;

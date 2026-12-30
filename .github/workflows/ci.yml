@@ -598,6 +598,9 @@ jobs:
       - name: No remote resources fetched by the built app at launch (D7)
         working-directory: frontend
         run: node scripts/check-dist-egress.mjs
+      - name: Lazily loaded languages of the built app name the brand (dev-board#2640)
+        working-directory: frontend
+        run: node scripts/check-dist-brand.mjs
 
   litviz:
     # Vendored litigation-visual engine (litviz/, ships in the native pack): our CLI contract tests, the AWD-PATCH

@@ -44,7 +44,7 @@ public class MobileAssignmentRelayStore {
     /** 桌面取件时报的「认识助理动作」「打开了远程访问」：on / off（本机关了开关）；旧版本不报。 */
     static final String ON = "on";
     static final String OFF = "off";
-    private static final String STOP = "CHAT_STOP";
+    private static final Set<String> STOPS = Set.of("CHAT_STOP", "WB_STOP");
 
     public enum Outcome { OK, STALE, FORBIDDEN }
 
@@ -145,9 +145,9 @@ public class MobileAssignmentRelayStore {
 
     /** 这个用户同类的等待数。「停止」单独计数：别的请求占满名额时，也要停得下正在花钱的回答。 */
     private long waitingLocked(Long userId, String action) {
-        boolean stop = STOP.equals(action);
+        boolean stop = STOPS.contains(action);
         return byUser.getOrDefault(userId, Set.of()).stream().map(requests::get)
-                .filter(r -> r != null && STOP.equals(r.action) == stop).count();
+                .filter(r -> r != null && STOPS.contains(r.action) == stop).count();
     }
 
     public List<Map<String, Object>> take(Long userId, String deviceId) {

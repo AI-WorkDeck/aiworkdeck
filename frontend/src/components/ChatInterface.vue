@@ -492,6 +492,8 @@
                       @keydown.enter="$emit('open-file', { name: redactedCopyOf(n).name, fileId: redactedCopyOf(n).id })">{{ $t('fileTree.aiAccessOpenCopy', { name: redactedCopyOf(n).name }) }}</text>
                 <text v-else-if="n.kind === 'ai_blocked_earlier'" class="context-notice-action" role="button" tabindex="0"
                       @click="startNewChat" @keydown.enter="startNewChat">{{ $t('chat.newConversation') }}</text>
+                <text v-else-if="n.kind === 'local_only_withheld'" class="context-notice-action" role="button" tabindex="0"
+                      @click="openAiAccountSettings('custom')" @keydown.enter="openAiAccountSettings('custom')">{{ $t('vault.localAiSetup') }}</text>
               </text>
             </view>
           </div>
@@ -2026,6 +2028,8 @@ export default {
         case 'ai_blocked': return t('fileTree.aiAccessChatNotice', { name })
         // 设标记以前这段对话可能已经读过原件：提示一次，由律师决定要不要新开
         case 'ai_blocked_earlier': return t('fileTree.aiAccessEarlier')
+        // Notes in local-AI-only folders that match the question (dev-board#3009): the detail is only a count
+        case 'local_only_withheld': return t('vault.localAiWithheld', { count: n.detail })
         // 案件对话的编辑器命令被拦下：开着的是助理写的文件。与给模型的回执是同一句
         case 'assistant_file': return t('assistants.file.notInMatter')
         default: return t('chat.contextNoticeGeneric', { name })
@@ -2273,8 +2277,8 @@ export default {
           return
         }
         persistModelId(fallbackId, false)
-        // item 302: a saved closed-weight pick the region rule removed falls back silently
-        if (!announceSavedModelFallback(saved)) return
+        // item 302: a saved closed-weight pick the region rule removed falls back silently; anything else is announced
+        if (!announceSavedModelFallback(saved, res)) return
         if (saved) {
           // 存过的模型已不在可用集合（被移出白名单，或换了网络区域后拿不到国际档）：
           // 换了模型就必须说一声，静默改计价对象是这次要修的老毛病

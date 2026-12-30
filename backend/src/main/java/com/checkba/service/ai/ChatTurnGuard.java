@@ -18,7 +18,18 @@ import java.util.Objects;
  * 项目对话收下一条消息之前的检查（dev-board#1918），各入口共用。
  *
  * <p>先 {@link #refusal}，再 {@link #requireConsentAndPayment}，都过了才能 {@code AgentInboxService.submit}：
- * 收件箱自己不查这些。登录与限频由入口负责，userId 必须是已登录用户。
+ * 收件箱自己不查这些。第二步可能联网，不要拿着锁调用。
+ *
+ * <p>这里没有查、由入口负责的：
+ * <ul>
+ * <li>登录与限频；userId 必须是已登录用户。</li>
+ * <li>「接着写」（{@code continueTurn}）能不能接；不支持的入口要保证请求里没有。</li>
+ * <li>助理是不是已经删除（助理工作区里的对话）。</li>
+ * <li>随请求带来的内联正文：大小、哈希、缓存失效。</li>
+ * <li>没有消息、也没有登记过的对话编号会放行：不该由客户端自造编号的入口要自己核对归属。</li>
+ * </ul>
+ * 手机、网页远程发来的消息只有一个入口：{@code service.mobile.RemoteChatTurns}；谁能直接收消息由
+ * {@code InboxSubmitCallersTest} 守着。
  */
 @Service
 @RequiredArgsConstructor

@@ -84,7 +84,7 @@
               </view>
             </view>
             <view v-if="isScratchWorkspace" class="scratch-promote-btn" :title="$t('workbench.chatMode.promoteAction')" @click="handlePromoteScratchWorkspace">{{ $t('workbench.chatMode.promoteAction') }}</view>
-            <view v-if="isScratchWorkspace" class="scratch-promote-btn" :title="$t('workbench.scratchCopyTitle')" @click="openScratchTransfer">{{ $t('workbench.scratchCopyTitle') }}</view>
+            <view v-if="isScratchWorkspace" class="scratch-promote-btn scratch-copy-btn" :title="$t('workbench.scratchCopyTitle')" @click="openScratchTransfer">{{ $t('workbench.scratchCopyTitle') }}</view>
             <!-- 协作状态 chip：只在这份案卷真的放进过团队案件库时才渲染。
                  没连案件库的律师（绝大多数）在界面上看不到任何协作元素——
                  「以自己工作为主」的产品定位要求协作 UI 零打扰。 -->
@@ -96,7 +96,8 @@
               class="collab-chip"
               :class="'collab-chip-' + collabTone"
               @tap.stop="openCommitHistoryTab({ focus: collabCloud && collabCloud.remoteAhead ? 'remote' : '' })"
-              :title="$t('version.historyTabName')"
+              :title="collabStateText + ' · ' + $t('version.historyTabName')"
+              :aria-label="collabStateText + ' · ' + $t('version.historyTabName')"
             >
               <view class="collab-chip-dot"></view>
               <text class="collab-chip-text">{{ collabStateText }}</text>
@@ -127,10 +128,10 @@
       <view class="header-center">
         <view v-if="!isClientView" class="mode-switch-capsule" role="tablist" :aria-label="$t('workbench.chatMode.modeSwitchLabel')">
           <view class="mode-switch-item" :class="{ active: viewMode === 'chat' }" :title="$t('workbench.chatMode.modeChatTitle')" role="tab" :aria-selected="viewMode === 'chat' ? 'true' : 'false'" @click="switchViewMode('chat')">
-            <text class="mode-switch-label">{{ $t('workbench.chatMode.modeChat') }}</text>
+            <text class="mode-switch-label" :data-label="$t('workbench.chatMode.modeChat')">{{ $t('workbench.chatMode.modeChat') }}</text>
           </view>
           <view class="mode-switch-item" :class="{ active: viewMode === 'ide' }" :title="$t('workbench.chatMode.modeIdeTitle')" role="tab" :aria-selected="viewMode === 'ide' ? 'true' : 'false'" @click="switchViewMode('ide')">
-            <text class="mode-switch-label">{{ $t('workbench.chatMode.modeIde') }}</text>
+            <text class="mode-switch-label" :data-label="$t('workbench.chatMode.modeIde')">{{ $t('workbench.chatMode.modeIde') }}</text>
           </view>
         </view>
       </view>
@@ -141,7 +142,7 @@
              （dev-board#1047 起不再单独占顶栏，spec 2026-09-29 §5.3；入口位置见 dev-board#1062）。 -->
         <!-- 顶部工具区（IDE 风格）：整理 / 分屏 / 浏览器 / 摘录 / AI / 工具 -->
         <view class="header-tools" v-if="!isClientView">
-          <LanguagePicker compact align="end" class="header-lang-picker" />
+          <LanguagePicker ref="headerLangPicker" compact align="end" class="header-lang-picker" @close="onHeaderLangClose" />
           <!-- 外观主题（dev-board#223）：浅色/深色/跟随系统三选一。
                图标显示的是**当前生效**的外观（跟随系统时也显示解析后的那个）。 -->
           <!-- 键盘/辅助技术可达（v0.49.0 BUG-53）：角色 + tabindex + 上下/Enter/Esc，见 themeSwitch.js -->
@@ -210,7 +211,7 @@
           <view v-if="themeMenuOpen" class="theme-menu-mask" @tap="themeMenuOpen = false"></view>
           <!-- 1. Left Sidebar -->
           <view
-            class="top-bar-btn"
+            class="top-bar-btn side-panel-btn"
             :class="{ active: !sidebarCollapsed }"
             @tap="toggleSidebar"
             :title="topBarTip(sidebarCollapsed ? $t('workbench.expandSidebar') : $t('workbench.collapseSidebar'), 'view.sidebar')" :aria-label="topBarTip(sidebarCollapsed ? $t('workbench.expandSidebar') : $t('workbench.collapseSidebar'), 'view.sidebar')" role="button"
@@ -224,7 +225,7 @@
                三个工具面板都被搬到左/右之后底栏没东西可显示，开关一并收起（dev-board#180） -->
           <view
             v-if="bottomToolsList.length"
-            class="top-bar-btn"
+            class="top-bar-btn bottom-panel-btn"
             :class="{ active: showToolsPanel }"
             @tap="toggleToolsPanel"
             :title="topBarTip($t('workbench.toolsPanel'), 'view.toolsPanel')" :aria-label="topBarTip($t('workbench.toolsPanel'), 'view.toolsPanel')" role="button"
@@ -237,7 +238,7 @@
           <!-- 3. Right Sidebar (AI Panel)：无项目态右栏 AI 不渲染（会话按项目隔离） -->
           <view
             v-if="hasProject"
-            class="top-bar-btn"
+            class="top-bar-btn side-panel-btn"
             :class="{ active: showAiPanel }"
             @tap="toggleAiPanel"
             :title="topBarTip($t('workbench.aiAssistant'), 'view.aiPanel')" :aria-label="topBarTip($t('workbench.aiAssistant'), 'view.aiPanel')" role="button"
@@ -250,7 +251,7 @@
           <!-- 3b. 对话模式的画布开关：收起画布后从这里展开（patrol 1203-0150：收起后没有回来的路） -->
           <view
             v-if="isChatMode && chatHasCanvasTabs"
-            class="top-bar-btn chat-canvas-toggle"
+            class="top-bar-btn side-panel-btn chat-canvas-toggle"
             :class="{ active: chatCanvasVisible }"
             @tap="toggleChatCanvas"
             :title="chatCanvasVisible ? $t('workbench.chatMode.closeCanvas') : $t('workbench.chatMode.showCanvas')" :aria-label="chatCanvasVisible ? $t('workbench.chatMode.closeCanvas') : $t('workbench.chatMode.showCanvas')" role="button"
@@ -275,8 +276,7 @@
           <!-- D16：版面开关（左/底/右栏、分屏）与工具（截图、网页、录制）分两组 -->
           <view class="top-bar-divider" aria-hidden="true"></view>
 
-          <!-- Q28 / X-S10：窄于 880px 时截图 / 新网页 / 工作记录三个按钮收进「⋯」菜单（header-more），
-               主题与布局开关留在顶栏。 -->
+          <!-- 右段放不下的按钮按序收进「⋯」（headerFold.js 实测宽度；先是语言名，再是这一组三个） -->
           <view class="header-tools-optional">
           <!-- 5. Screenshot (OCR)：摘录落在项目收藏里，无项目态不给 -->
           <view
@@ -316,17 +316,11 @@
             </svg>
           </view>
           </view>
-          <view class="top-bar-btn header-more-btn" :class="{ active: headerMoreOpen }" role="button" tabindex="0" aria-haspopup="menu" :aria-expanded="headerMoreOpen ? 'true' : 'false'" :aria-label="$t('workbench.moreTools')" :title="$t('workbench.moreTools')" @tap.stop="headerMoreOpen = !headerMoreOpen">
+          <view class="top-bar-btn header-more-btn" :class="{ active: headerMoreOpen }" role="button" tabindex="0" aria-haspopup="menu" :aria-expanded="headerMoreOpen ? 'true' : 'false'" :aria-label="$t('workbench.moreTools')" :title="$t('workbench.moreTools')" @tap.stop="headerMoreOpen = !headerMoreOpen" @keydown="onHeaderMoreKey">
             <text class="header-more-dots" aria-hidden="true">⋯</text>
             <view v-if="headerMoreOpen" class="theme-menu header-more-menu" role="menu" :aria-label="$t('workbench.moreTools')" @tap.stop>
-              <view v-if="hasProject" class="theme-menu-item" role="menuitem" tabindex="-1" @tap="headerMoreOpen = false; startOcrCapture()">
-                <text class="theme-menu-text">{{ $t('workbench.ocrCapture') }}</text>
-              </view>
-              <view class="theme-menu-item" role="menuitem" tabindex="-1" @tap="headerMoreOpen = false; openBrowserTab()">
-                <text class="theme-menu-text">{{ $t('workbench.browserNewTabHint') }}</text>
-              </view>
-              <view v-if="hasNamedProject" class="theme-menu-item" :class="{ on: isRecording }" role="menuitem" tabindex="-1" @tap="headerMoreOpen = false; toggleRecording()">
-                <text class="theme-menu-text">{{ recordingToggleLabel }}</text>
+              <view v-for="item in headerMoreItems" :key="item.key" class="theme-menu-item" :class="{ on: item.on }" :data-item="item.key" role="menuitem" tabindex="-1" @tap="runHeaderMoreItem(item)">
+                <text class="theme-menu-text">{{ item.label }}</text>
               </view>
             </view>
           </view>
@@ -368,11 +362,6 @@
       </view>
     </view>
 
-    <view v-if="pdfRecovery" class="restart-recovery pdf-export-recovery" role="status" aria-live="polite">
-      <text>{{ $t(pdfRecovery.phase === 'failed' ? 'fileTree.pdfResumeFailed' : (pdfRecovery.phase === 'exporting' ? 'fileTree.pdfResumeExporting' : 'fileTree.pdfResumeOpening'), { name: pdfRecovery.name }) }}</text>
-      <button v-if="pdfRecovery.phase === 'failed'" class="restart-recovery-action" @click="retryFileTreePdfExport">{{ $t('common.retry') }}</button>
-      <button class="restart-recovery-action" @click="cancelFileTreePdfExport">{{ $t('common.cancel') }}</button>
-    </view>
     <view v-if="restartPendingTasks.length" class="restart-recovery" role="status" aria-live="polite">
       <text>{{ restartRestoring ? $t('workbench.restartRestoring') : (restartRecoveryFailed ? $t('workbench.restartRestoreFailed') : $t('workbench.restartPending', { count: restartPendingTasks.length })) }}</text>
       <button v-if="restartRestoring" class="restart-recovery-action" @click="cancelRestartRecovery">{{ $t('workbench.restartCancel') }}</button>
@@ -1927,6 +1916,15 @@
                 </view>
               </view>
 
+              <!-- 转 PDF 的进度条（dev-board#2486）：在编辑区内贴底，不占位。外壳常驻，读屏才会念出里面后来出现的文字；
+                   按钮用原生 button，uni 的 <button> 编译成 <uni-button>，键盘到不了。 -->
+              <view class="pdf-export-recovery-host" role="status" aria-live="polite" aria-atomic="true">
+                <view v-if="pdfRecovery" class="restart-recovery pdf-export-recovery">
+                  <text class="pdf-export-recovery-text">{{ $t(pdfRecovery.phase === 'failed' ? 'fileTree.pdfResumeFailed' : 'fileTree.pdfConverting', { name: pdfRecovery.name }) }}</text>
+                  <component :is="'button'" v-if="pdfRecovery.phase === 'failed'" type="button" class="restart-recovery-action" @click="retryFileTreePdfExport">{{ $t('common.retry') }}</component>
+                  <component :is="'button'" type="button" class="restart-recovery-action" @click="cancelFileTreePdfExport">{{ $t('common.cancel') }}</component>
+                </view>
+              </view>
             </view>
 
             <!-- 底部常用工具面板（仅占中间工作区宽度；右侧 AI 面板优先完整显示） -->
@@ -2995,6 +2993,7 @@ import { loadLastConversation } from '@/utils/lastConversation.js'
 import { uniStorage } from '@/utils/uniStorage.js'
 import { HIDDEN_SYSTEM_FOLDER_NAMES } from '@/utils/fileTreeBuild.js'
 import { themeSwitchData, themeSwitchMethods, themeSwitchComputed } from './themeSwitch.js'
+import { headerFoldData, headerFoldComputed, headerFoldMethods } from './headerFold.js'
 import { fileOpenTabsMethods } from './fileOpenTabs.js'
 import { useDocumentMerge } from '@/composables/useDocumentMerge.js'
 import { fetchMergeInputs, buildMergeDraft } from '@/services/mergeDraft.js'
@@ -3287,7 +3286,6 @@ export default {
       showScratchTransfer: false,
       chatWorkspaceFiles: [],
       sidebarWidth: 260, // 侧边栏宽度
-      headerMoreOpen: false, // 窄顶栏的「⋯」菜单（Q28 / X-S10）
       // rail 一屏放得下几个插件图标（ResizeObserver 量 .rail-tools；Infinity = 都放得下）
       railFitCount: Infinity,
       railMoreOpen: false,
@@ -3501,6 +3499,7 @@ export default {
       ...panelDockingData(),
       ...railSortData(),
       ...themeSwitchData(),
+      ...headerFoldData(),
       // Desensitize Callback
       desensitizeFileSelectCallback: null,
       // 诉讼可视化面板的材料范围选择回调（复用同一个 FilePickerDialog）
@@ -3728,6 +3727,7 @@ export default {
     libreVisibleSpares() { return this.libreSpares.filter((sp) => !sp.hidden) },
     libreHiddenSpares() { return this.libreSpares.filter((sp) => sp.hidden) },
     ...themeSwitchComputed,
+    ...headerFoldComputed,
     GLYPHS() {
       return GLYPHS
     },
@@ -5755,6 +5755,7 @@ export default {
     ...railSortMethods,
     ...reviewsEntryMethods,
     ...themeSwitchMethods,
+    ...headerFoldMethods,
     // Phase 3a 外置的方法组
     ...clipboardBridgeMethods,
     // Phase 3b 外置的方法组
@@ -7375,10 +7376,11 @@ export default {
       }
       this._windowResizeHandler = () => this.handleResponsiveResize()
       window.addEventListener('resize', this._windowResizeHandler, { passive: true })
-      this.$nextTick(() => this.handleResponsiveResize())
+      this.$nextTick(() => { this.handleResponsiveResize(); this.setupHeaderFold() })
     },
     teardownResponsiveListener() {
       if (typeof window === 'undefined') return
+      this.teardownHeaderFold()
       if (this._railFitObserver) { this._railFitObserver.disconnect(); this._railFitObserver = null }
       if (this._windowResizeHandler) {
         window.removeEventListener('resize', this._windowResizeHandler)
@@ -7435,6 +7437,7 @@ export default {
       if (!dropped()) return
       others.forEach((e) => { e.style.display = 'none' })
       if (!dropped() || !chip) return
+      if (chip.offsetWidth <= 22) return // already a dot (headerFold.js): nothing left to give, it would only slide over the lead
       chip.style.minWidth = '0px'
       if (row) row.style.minWidth = ''
       meta.style.flexShrink = '0'

@@ -65,8 +65,7 @@ class SiteProfileServiceTest {
         SiteProfileService svc = service(true, CN, "", true);
         assertEquals("cn", svc.currentSite());
         assertEquals(CN, svc.baseUrl());
-        assertEquals(CN + "/api/registry/plugins", svc.profile().pluginRegistryUrl());
-        assertEquals(CN + "/api/registry/skills", svc.profile().skillRegistryUrl());
+        assertEquals(CN + "/api/registry", svc.profile().registryBaseUrl());
         assertEquals(CN + "/api/telemetry", svc.profile().telemetryIngestUrl());
         assertFalse(svc.isPinned());
     }

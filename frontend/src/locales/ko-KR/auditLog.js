@@ -54,12 +54,15 @@ export default {
     "ACCESS": "접근 거부"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "이해충돌 심사 담당자 변경",
+    "FIRM_WORKFLOW_WITHDRAWN": "이해충돌 신청 철회",
     "LOGIN": "로그인",
     "LOGIN_FAILED": "로그인",
     "DEVICE_TOKEN_ISSUED": "기기 연결(기기 토큰 발급)",
     "DEVICE_TOKEN_REVOKED": "기기 토큰 폐기",
     "PROJECT_SHARED": "프로젝트를 사건 라이브러리에 추가",
     "PROJECT_CHECKOUT": "사건 파일을 기기에 처음 다운로드",
+    "PROJECT_DELETED": "프로젝트 삭제",
     "PROJECT_MEMBER_ADDED": "프로젝트 구성원 추가",
     "PROJECT_MEMBER_REMOVED": "프로젝트 구성원 제거",
     "PROJECT_MEMBER_ROLE_CHANGED": "프로젝트 구성원 역할 변경",
@@ -90,6 +93,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "계정 키 폐기"
   },
   "detail": {
+    "reviewerChanged": "심사 담당자가 {from}에서 {to}(으)로 변경됨",
+    "reviewWithdrawn": "신청 철회됨. 이전 심사 담당자: {from}",
     "sep": "; ",
     "roleChanged": "{from}에서 {to}(으)로 변경",
     "role": "역할: {role}",

@@ -36,6 +36,14 @@ export default {
   noBalanceOther: 'Yayımlayanın ({name}) hesap bakiyesi yetersiz; bu yüzden müvekkil soruları şu anda avukata gidiyor. Bakiye yüklendikten sonra yanıtlar bir sonraki soruyla yeniden başlar.',
   noBalanceNoTopUp: "Yayımlayanın hesap bakiyesi yetersiz; bu yüzden müvekkil soruları şu anda size geliyor. Lütfen bu hizmetin işletmecisiyle iletişime geçin.",
   noBalanceOtherNoTopUp: "Yayımlayanın ({name}) hesap bakiyesi yetersiz; bu yüzden müvekkil soruları şu anda avukata gidiyor. Lütfen bu hizmetin işletmecisiyle iletişime geçin.",
+  updates: {
+    count: 'Yayımlandıktan sonra değişen not sayısı: {count}. Müvekkiller hâlâ {time} tarihinde yayımlanan sürümü görüyor.',
+    blocked: 'Yayımlanan ve artık bulut yapay zekâsına gösterilmeyen not sayısı: {count}. Müvekkiller bu eski içeriği hâlâ görebilir. Güncelledikten sonra asistan bu notları kullanmaz; isterseniz önce asistanı duraklatabilirsiniz. “Yalnızca yerel yapay zekâ” olarak ayarlanan klasörlerin seçimi, güncellemeden önce kaldırılmalıdır.',
+    unknown: "Notların değişip değişmediği anlaşılamıyor. Bu bilgisayardan geçerli bilgi bankasıyla bir kez güncelleyin; bundan sonra değişiklikler karşılaştırılır.",
+    unreadable: "Şu anda okunamayan notlar: {count}. Değişip değişmedikleri bilinmiyor; okunabildiklerinde otomatik olarak yeniden karşılaştırılacaklar.",
+    failed: "Bu kez notların değişip değişmediği denetlenemedi. Kısa süre sonra otomatik olarak yeniden denenecek.",
+    failedKept: "Bu kez notların değişip değişmediği denetlenemedi. Yukarıda önceki sonuç görünüyor. Kısa süre sonra otomatik olarak yeniden denenecek.",
+  },
   limit: {
     title: 'Müvekkil başına aylık yapay zekâ sınırı',
     label: 'Müvekkil başına en fazla yaklaşık',
@@ -152,6 +160,7 @@ export default {
     you: "Siz",
     failed: "Bu soru yanıtlanamadı; lütfen tekrar sorun",
     unavailable: "Yapay zekâ asistanı şu anda kullanılamıyor",
+    caseClosed: 'Bu dosya kapatıldı, yapay zekâ asistanı artık kullanılamıyor. Lütfen doğrudan avukatınızla iletişime geçin.',
     tooLong: "Bir soru en fazla {count} karakter olabilir",
   },
 }

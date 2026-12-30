@@ -251,6 +251,7 @@ export default {
   "tieredPricing": "Tarifas mais altas para contextos longos",
   "noVisionTag": "Sem entrada de imagens",
   "modelNoteLongFiles": "Indicado para autos longos",
+  "modelNoteSafetyRetention": "O provedor pode reter parte do conteúdo para análise de segurança",
   "modelNoVisionToast": "Este modelo não consegue ler imagens diretamente. As imagens serão processadas como texto reconhecido (OCR).",
   "noModels": "Ainda não há modelos. Entre na sua conta [[brand]] para usar IA.",
   "modelsLoading": "Carregando modelos…",

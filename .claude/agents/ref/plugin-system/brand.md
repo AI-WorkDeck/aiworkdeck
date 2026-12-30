@@ -11,6 +11,8 @@
   并加 `web/awd-brand.js`（`window.AWD_PACKAGED_BRAND`，面板里由 SDK 的 `awd.brandText()` 读取）。
 - 插件 JAR 用 `HostBrand` 取产品名与数据目录：0.98 起宿主给系统属性 `awd.host.*`；更早的宿主没有，由 `brand_zip.py` 写进 JAR 的 `awd-host.properties`。不要写死 `.aiworkdeck`。
 - zip 只含品牌提供的语言；`awd-account` 连接的主机取自品牌的 `firmPortals`，品牌没有就不出包。
+- `sites.<id>.hosts.fileDownloads` 是桌面端可以凭短时签名地址直接下载的域名（只写主机名），没有这一项就全部经服务器下载。
+  默认品牌里加域名前，先写进该站全部隐私文件，由 `brand/tools/tests/download-hosts.test.mjs` 守。契约见 `ref/mobile-sync/cloud-backup.md`。
 - 品牌可以用 `features.exclude{Services,Packs,Plugins}` 多拿掉几样，判断都走 `BuildProfile`。
 - 改了随包面板的内容要升 `manifest.json` 的版本号，已安装的副本只在版本更高时替换。
 

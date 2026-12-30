@@ -54,12 +54,15 @@ export default {
     "ACCESS": "Akses Ditolak"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Alihkan peninjauan konflik",
+    "FIRM_WORKFLOW_WITHDRAWN": "Tarik permohonan konflik",
     "LOGIN": "Login",
     "LOGIN_FAILED": "Login",
     "DEVICE_TOKEN_ISSUED": "Perangkat terhubung (token perangkat diterbitkan)",
     "DEVICE_TOKEN_REVOKED": "Token perangkat dicabut",
     "PROJECT_SHARED": "Proyek ditambahkan ke Pustaka Perkara",
     "PROJECT_CHECKOUT": "Berkas perkara pertama kali diunduh ke perangkat",
+    "PROJECT_DELETED": "Proyek dihapus",
     "PROJECT_MEMBER_ADDED": "Anggota proyek ditambahkan",
     "PROJECT_MEMBER_REMOVED": "Anggota proyek dihapus",
     "PROJECT_MEMBER_ROLE_CHANGED": "Peran anggota proyek diubah",
@@ -90,6 +93,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Kunci akun dicabut"
   },
   "detail": {
+    "reviewerChanged": "Peninjau berubah dari {from} menjadi {to}",
+    "reviewWithdrawn": "Permohonan ditarik; peninjau sebelumnya: {from}",
     "sep": "; ",
     "roleChanged": "Diubah dari {from} menjadi {to}",
     "role": "Peran: {role}",
