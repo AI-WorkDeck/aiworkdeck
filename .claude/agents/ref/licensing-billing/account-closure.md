@@ -37,6 +37,20 @@
 - 桌面端不受影响。
 - 律所归属用 `LawFirmAuthority.firmOf`（四种结果），不要用会把「查不到」和「不属于律所」混在一起的 `current()`。普通云端没配名录时，有官网绑定的账号一律进待核。
 
+## 接手、指定与邀请
+
+唯一实现是 `ProjectHandoverService`（`ProjectHandoverController`）。三种方式最后都走 `change()`，不要另写改 `project.userId` 的路径。
+
+- **接手**：项目无主、没有 `firmId`，本人是有效的内部成员且能编辑；有有效管理员时只有管理员能接手。能不能由服务器算成 `Standing.canClaim`，界面照着画。
+- **指定**：无主的律所案卷只由同一律所的管理员指定（`firmMatter`）。律所身份在事务外查名录，查不到回 503 `directory_unavailable`，不放行。律所管理员可看这类案卷的成员、加人，不能改角色、移除，也不因此成为负责人；项目详情读权限不放宽。
+- **邀请**：负责人注销前逐个项目邀请一位能编辑的同事（`project_handover_request`，14 日有效，结束后 180 日由 `tidyInvitations` 删行）。同一项目同时只有一份待答邀请。律所案卷不能邀请。对方点同意才换人；登记注销时把本人发出和收到的待答邀请作废。
+- 改动都带 `expectedOwnerRevision` 和 `confirmed: true`。版本不符回 409 `owner_changed`；「负责人已经是我且版本正好加一」当作重放，回成功。不另存请求编号。
+- 对方同意邀请后，原负责人在真正注销前仍是项目成员；空间从换人那一刻算在新负责人名下；案件库的交稿令牌换新纪元，接手的那台电脑立即换绑，其他成员重新连接。
+- 锁顺序在上面「流程」的项目行之后再加：`project_handover_request` → `ProjectInvitation`。收件人账号行要在发通知之前按 id 升序锁好。
+- 注销页用 `GET /api/account/closure-preview` 逐个列项目：`DELETE_WITH_ACCOUNT`（须本人确认才删）、`SHARED`、`FIRM`、`REVIEW`，带可邀请的同事和最近一份邀请。注销页在官网和手机仓，本仓没有。占用读不到回 null，界面不能当成 0。
+- 被邀请人在项目概览里答复（`handoverInvitation` 只随本人的项目详情 / 成员名单返回）；通知只提示，不带跳转目标。
+- 部署：这一部分不能晚于无主禁写上线，否则无主项目没有人能接手。
+
 ## 署名
 
 `AccountNames` 是唯一出口：账号不在了就显示「已注销用户」（令牌 `identity.deleted`，20 语种）。**界面或接口要显示存下来的姓名、用户名、版本作者时都经它**，不要直接返回快照列。
@@ -48,4 +62,4 @@
 
 ## 测试
 
-`AccountDeletionExecutorTest`、`AccountClosure*Test`、`ProjectOwner*Test`、`ClosedAccountNamesTest`、`DeletionPolicyRegistryTest`、`ProjectDeleteCoverageTest`。
+`ProjectHandoverTest`、`CloudOwnerlessTest`、`AccountDeletionExecutorTest`、`AccountClosure*Test`、`ProjectOwner*Test`、`ClosedAccountNamesTest`、`DeletionPolicyRegistryTest`、`ProjectDeleteCoverageTest`。
