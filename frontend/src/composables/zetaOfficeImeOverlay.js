@@ -129,6 +129,21 @@ export function nativeCursorRectToPixels(raw, surface) {
  * @param {(msg:string)=>void} [options.onLog] optional progress/diagnostic log.
  * @returns {{element, focus, reposition, computeRect, destroy}}
  */
+export function isGuestSubControlFocused(doc, overlayInput) {
+  if (!doc) return false
+  const a = doc.activeElement
+  if (!a || a === doc.body || a === doc.documentElement || a === overlayInput) return false
+  const tag = String(a.tagName || '').toUpperCase()
+  if (tag === 'CANVAS') return false
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION' || a.isContentEditable) return true
+  if (typeof a.getAttribute === 'function') {
+    const role = String(a.getAttribute('role') || '').toLowerCase()
+    if (role === 'textbox' || role === 'searchbox' || role === 'combobox' || role === 'spinbutton') return true
+  }
+  if (typeof a.closest === 'function' && a.closest('.awd-rb-card, .awd-rb-editor, .awd-rb-list')) return true
+  return false
+}
+
 export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCommand, onCursorMoved, onCommitted, onAssistanceKey, onCommentRequested, onSaveRequested, onError, onLog, initialActive = true, onStaleInput, onCompositionAborted, onActiveRecovered } = {}) {
   if (!canvas) throw new Error('attachImeOverlay: canvas is required')
   if (typeof commit !== 'function') throw new Error('attachImeOverlay: commit(text) is required')
@@ -724,7 +739,11 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
   }
   canvas.addEventListener('mouseup', onMouseUp)
 
-  const focus = () => { if (!active || disposed) return; try { input.focus() } catch (e) {} }
+  const focus = (opts = {}) => {
+    if (!active || disposed) return
+    if (!opts.force && isGuestSubControlFocused(doc, input)) return
+    try { input.focus() } catch (e) {}
+  }
   // 宿主把焦点还给编辑器框体（弹窗关掉后，dev-board#883 / AwdDialog 的焦点归还）时，
   // 客体页窗口拿回焦点但页内没有任何元素聚焦（activeElement 是 body），键盘无处可去，
   // 用户得再点一下画布才能接着打字。此时交给覆盖层——它是唯一的键盘入口。

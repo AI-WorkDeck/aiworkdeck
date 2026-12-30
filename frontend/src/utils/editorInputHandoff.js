@@ -101,6 +101,21 @@ const EXTERNAL_CONTAINER_SELECTOR = [
   '.rename-input',
 ].join(', ')
 
+const BUTTON_CONTROL_SELECTOR = [
+  '[role="button"]',
+  '[role="menuitem"]',
+  '[role="menuitemcheckbox"]',
+  '[role="menuitemradio"]',
+  '[role="checkbox"]',
+  '[role="radio"]',
+  '[role="switch"]',
+  '[role="tab"]',
+  '[role="slider"]',
+  '[role="toolbar"]',
+  '.etb',
+  '.editor-toolbar',
+].join(', ')
+
 function isVisibleFrame(el, win) {
   if (!el || el.inert) return false
   try {
@@ -129,6 +144,10 @@ export function isInteractiveFocusOutsideEditor(el, editorFrameEl = null, opts =
   const tag = String(el.tagName || '').toUpperCase()
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION'
     || tag === 'UNI-INPUT' || tag === 'UNI-TEXTAREA') return true
+  if (opts.includeButtons !== false) {
+    if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY' || tag === 'UNI-BUTTON') return true
+    if (typeof el.closest === 'function' && el.closest(BUTTON_CONTROL_SELECTOR)) return true
+  }
   if (el.isContentEditable) return true
   // In split view, another visible, non-inert editor frame holds live focus.
   if (opts.respectSiblingFrame && (tag === 'WEBVIEW' || tag === 'IFRAME') && isVisibleFrame(el, win)) return true
@@ -190,9 +209,11 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
   let armed = false
   let guestFocused = false
   let activatedAtWallMs = 0
-  let replaying = false
+  let replayingEpoch = 0
   let drainPromise = null
+  let drainPromiseEpoch = 0
   let queue = []
+  const isReplayingNow = () => active && replayingEpoch !== 0 && replayingEpoch === epoch
 
   const emitDropped = (reason, items, meta = {}) => {
     if (!items.length && reason !== 'stale') return
@@ -227,6 +248,7 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
     },
 
     captureKeyEvent(e, { isExternalFocus = false, editorReady = false } = {}) {
+      const replaying = isReplayingNow()
       if (!active || (!armed && !replaying) || isExternalFocus) return { handled: false }
       const allowEditShortcuts = !!(editorReady || queue.length > 0 || replaying)
       const item = classifyHandoffKeyEvent(e, { allowEditShortcuts })
@@ -249,11 +271,11 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
       if (!active) return
       if (ackEpoch != null && Number(ackEpoch) !== epoch) return
       guestFocused = true
-      if (queue.length === 0 && !replaying) armed = false
+      if (queue.length === 0 && !isReplayingNow()) armed = false
     },
 
     isReplaying() {
-      return replaying
+      return isReplayingNow()
     },
 
     pendingCount() {
@@ -267,14 +289,14 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
         epoch,
         armed,
         guestFocused,
-        replaying,
+        replaying: isReplayingNow(),
         activatedAtWallMs,
         pendingCount: queue.length,
       }
     },
 
     drainTo(executor, { isStillValid, onApplied, clipboard } = {}) {
-      if (drainPromise) return drainPromise
+      if (drainPromise && drainPromiseEpoch === epoch) return drainPromise
       if (!queue.length) return Promise.resolve({ ok: true, appliedCount: 0 })
       const startFileId = fileId
       const startEpoch = epoch
@@ -282,21 +304,27 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
         && (typeof isStillValid !== 'function' || isStillValid(startFileId, startEpoch))
       const clip = clipboard || (typeof navigator !== 'undefined' ? navigator.clipboard : null)
 
-      replaying = true
+      replayingEpoch = startEpoch
+      drainPromiseEpoch = startEpoch
       let appliedCount = 0
-      drainPromise = (async () => {
+      let myPromise = null
+      myPromise = (async () => {
         try {
           while (queue.length > 0) {
             if (!valid()) {
-              const leftover = queue
-              queue = []
-              emitDropped('switched', leftover, { fileId: startFileId, epoch: startEpoch })
+              if (epoch === startEpoch) {
+                const leftover = queue
+                queue = []
+                emitDropped('switched', leftover, { fileId: startFileId, epoch: startEpoch })
+              }
               return { ok: false, reason: 'switched', appliedCount }
             }
             if (!executor || typeof executor.executeCommand !== 'function') {
-              const leftover = queue
-              queue = []
-              emitDropped('unavailable', leftover, { fileId: startFileId, epoch: startEpoch })
+              if (epoch === startEpoch) {
+                const leftover = queue
+                queue = []
+                emitDropped('unavailable', leftover, { fileId: startFileId, epoch: startEpoch })
+              }
               return { ok: false, reason: 'unavailable', appliedCount }
             }
 
@@ -371,15 +399,15 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
                 result = await executor.executeCommand(action, params)
               }
             } catch (error) {
-              const leftover = batchItems.concat(queue)
-              queue = []
+              const leftover = epoch === startEpoch ? batchItems.concat(queue) : batchItems
+              if (epoch === startEpoch) queue = []
               emitDropped('failed', leftover, { fileId: startFileId, epoch: startEpoch, error })
               return { ok: false, reason: 'failed', appliedCount }
             }
 
             if ((result?.success === false && result?.undone !== 0 && result?.redone !== 0) || result?.truncated) {
-              const leftover = batchItems.concat(queue)
-              queue = []
+              const leftover = epoch === startEpoch ? batchItems.concat(queue) : batchItems
+              if (epoch === startEpoch) queue = []
               emitDropped('failed', leftover, { fileId: startFileId, epoch: startEpoch, error: result })
               return { ok: false, reason: 'failed', appliedCount }
             }
@@ -392,11 +420,15 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
           if (!valid()) return { ok: false, reason: 'switched', appliedCount }
           return { ok: true, appliedCount }
         } finally {
-          replaying = false
-          drainPromise = null
+          if (replayingEpoch === startEpoch) replayingEpoch = 0
+          if (drainPromise === myPromise) {
+            drainPromise = null
+            drainPromiseEpoch = 0
+          }
         }
       })()
-      return drainPromise
+      drainPromise = myPromise
+      return myPromise
     },
 
     deactivate(reason = 'switched') {

@@ -770,6 +770,9 @@ export default {
       }
       if (!newFile || oldFile) return
       this._adoptedSpare = true
+      if (typeof this.isEditorInputActive === 'function' && this.isEditorInputActive() && !this._activeEpoch) {
+        this.onActiveStateChanged?.(true)
+      }
       this._perfOpenAt = Date.now()
       this.prefetchBytes()
       // 备胎当初就因为没有 WebGL 没起来：过继来的文档同样只给只读预览（dev-board#2491）
@@ -1497,6 +1500,9 @@ export default {
       clearTimeout(this._focusRetryTimer)
       this._focusRetryTimer = null
       this._focusRetryEpoch = 0
+      this._guestActiveAckedEpoch = 0
+      this._guestActiveSentCount = 0
+      this._handoffCompletedEpoch = 0
       const switchedAtWallMs = nowWallMs()
       if (!nextActive || !this.file) {
         this._activeEpoch = 0
@@ -1535,13 +1541,12 @@ export default {
         const startHandoff = () => {
           if (this._backendHealthDisposed || this._activeEpoch !== epoch || !this.isEditorInputActive() || !this.ready || this.loadingOverlayVisible) return
           this.syncFrameInert?.()
+          this._guestActiveSentCount = 1
           this.pushGuestActive?.(true, { epoch, focus: false, activatedAtWallMs: switchedAtWallMs })
-          if (!this.isInteractiveFocusOutsideEditor(typeof document !== 'undefined' ? document.activeElement : null)) {
-            this._activeAckTimer = setTimeout(() => {
-              this._activeAckTimer = null
-              this.completeActivationHandoff(epoch)
-            }, 120)
-          }
+          this._activeAckTimer = setTimeout(() => {
+            this._activeAckTimer = null
+            this.completeActivationHandoff(epoch)
+          }, 120)
         }
         if (typeof this.$nextTick === 'function') this.$nextTick(startHandoff)
         else startHandoff()
@@ -1555,8 +1560,13 @@ export default {
         this.syncFrameInert()
         return
       }
-      const activeEpoch = this._activeEpoch
+      const activeEpoch = this._activeEpoch || 0
       const hasPending = !!(this._inputHandoff && this._inputHandoff.pendingCount() > 0)
+      const alreadyCompleted = activeEpoch > 0 && this._handoffCompletedEpoch === activeEpoch
+      if (alreadyCompleted && !hasPending) {
+        this.syncFrameInert()
+        return
+      }
       if (hasPending) {
         if (!this.canWrite || this.formatReadOnly) {
           this._inputHandoff.failAndDrop('unavailable')
@@ -1566,24 +1576,36 @@ export default {
           this._inputHandoff.failAndDrop('needsFocus')
         } else {
           this.syncFrameInert()
-          await this._inputHandoff.drainTo(this.executor, {
-            isStillValid: (fid, ep) => !this._backendHealthDisposed
-              && this.isEditorInputActive()
-              && this.paneFocused !== false
-              && String(this.file?.id) === String(fid)
-              && ep === this._activeEpoch
-              && this.ready
-              && !this.docLoadFailed,
-            onApplied: () => {
-              if (this.inputError) this.inputError = ''
-            },
-          })
-          if (this._backendHealthDisposed || !this.isEditorInputActive() || activeEpoch !== this._activeEpoch) return
+          try {
+            await this._inputHandoff.drainTo(this.executor, {
+              isStillValid: (fid, ep) => !this._backendHealthDisposed
+                && this.isEditorInputActive()
+                && this.paneFocused !== false
+                && String(this.file?.id) === String(fid)
+                && ep === this._activeEpoch
+                && this.ready
+                && !this.docLoadFailed,
+              onApplied: () => {
+                if (this.inputError) this.inputError = ''
+              },
+            })
+          } finally {
+            if (!this._backendHealthDisposed) this.syncFrameInert()
+          }
+          if (this._backendHealthDisposed || !this.isEditorInputActive() || activeEpoch !== (this._activeEpoch || 0)) return
         }
       }
       this.syncFrameInert()
-      if (activeEpoch) this.pushGuestActive(true, { epoch: activeEpoch, focus: false })
-      this.focusEditorIfSafe()
+      // Only send set-active if the guest has not acknowledged this epoch yet, bounded to at most 2 sends per epoch
+      // (initial send + at most one fallback retry) so active-ack can never trigger an infinite loop.
+      if (activeEpoch && this._guestActiveAckedEpoch !== activeEpoch && (this._guestActiveSentCount || 0) < 2) {
+        this._guestActiveSentCount = (this._guestActiveSentCount || 0) + 1
+        this.pushGuestActive(true, { epoch: activeEpoch, focus: false })
+      }
+      if (activeEpoch) this._handoffCompletedEpoch = activeEpoch
+      if (!alreadyCompleted || (hasPending && this._inputHandoff && !this._inputHandoff.getState().guestFocused)) {
+        this.focusEditorIfSafe()
+      }
     },
     notifyDroppedHandoffInput(info = {}) {
       const reason = info.reason || 'failed'
@@ -1638,6 +1660,10 @@ export default {
       const tag = String(el.tagName || '').toUpperCase()
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION'
         || tag === 'UNI-INPUT' || tag === 'UNI-TEXTAREA' || el.isContentEditable) return true
+      if (opts.includeButtons !== false) {
+        if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY' || tag === 'UNI-BUTTON') return true
+        if (typeof el.closest === 'function' && el.closest('[role="button"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"], [role="slider"], [role="toolbar"], .etb, .editor-toolbar')) return true
+      }
       if (typeof el.closest === 'function' && el.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"], [role="tree"], [role="treeitem"], [aria-modal="true"], .file-tree, .libre-review-overview, .awd-mask, .modal-mask, .awd-dlg-mask, .awd-dialog-mask, .awd-dialog, .as-dialog-mask, .compare-dialog-mask, .compare-dialog, .cp-mask, .dlp-card, .awdfb-mask, .chat-input, .chat-input-rich, .chat-composer, .etb-find-layer, .etb-find-box, .etb-find, .file-rename-input, .rename-input')) return true
       return false
     },
@@ -1668,7 +1694,7 @@ export default {
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
       if (this.active === false || this.paneFocused === false || !this.ready || this.loadingOverlayVisible || this.docLoadFailed || !this.executor) return
       const target = event.target || (typeof document !== 'undefined' ? document.activeElement : null)
-      if (this.isInteractiveFocusOutsideEditor(target, { respectSiblingFrame: true })) return
+      if (this.isInteractiveFocusOutsideEditor(target, { respectSiblingFrame: true, includeButtons: false })) return
       // 不截走侧栏（文件树/对话/审阅面板/设置面板等）里的翻页键，仅接管落空在根文档或本编辑器容器内的 PageDown/PageUp
       if (target && typeof document !== 'undefined' && target !== document.body && target !== document.documentElement) {
         const root = this.$el
@@ -2251,14 +2277,20 @@ export default {
             if (this._nativeSurface === owner && this.reviewOpen) this.reviewRefreshKey++
           }, 1000)
         } else if (msg.type === 'active-ack') {
-          if (msg.active && msg.epoch === this._activeEpoch && this.isEditorInputActive() && this.ready && !this.loadingOverlayVisible && !this.docLoadFailed) {
+          if (msg.active && msg.epoch === this._activeEpoch && this.isEditorInputActive()) {
+            this._guestActiveAckedEpoch = msg.epoch
             clearTimeout(this._activeAckTimer)
             this._activeAckTimer = null
-            this.completeActivationHandoff(msg.epoch)
+            if (this.ready && !this.loadingOverlayVisible && !this.docLoadFailed) {
+              const hasPending = !!(this._inputHandoff && this._inputHandoff.pendingCount() > 0)
+              if (this._handoffCompletedEpoch !== msg.epoch || hasPending) {
+                this.completeActivationHandoff(msg.epoch)
+              }
+            }
           }
         } else if (msg.type === 'focus-ack') {
           if (msg.active && msg.epoch === this._activeEpoch) {
-            if (msg.focused) {
+            if (msg.focused || msg.subControlFocused) {
               clearTimeout(this._focusRetryTimer)
               this._focusRetryTimer = null
               this._inputHandoff?.markGuestFocused(msg.epoch)
@@ -2416,7 +2448,12 @@ export default {
     async onEndpointReady() {
       if (!this.executor) return // unmounted during boot
       this._endpointUp = true
+      this._guestActiveAckedEpoch = 0
+      this._guestActiveSentCount = 0
+      this._handoffCompletedEpoch = 0
+      this._focusRetryEpoch = 0
       const activeForInput = typeof this.isEditorInputActive === 'function' ? this.isEditorInputActive() : (this.active !== false && this.file !== null)
+      if (activeForInput && this._activeEpoch) this._guestActiveSentCount = 1
       this.pushGuestActive?.(activeForInput, { epoch: this._activeEpoch || 0, focus: false })
       this.syncFrameInert?.()
       await this.finishDocLoad()

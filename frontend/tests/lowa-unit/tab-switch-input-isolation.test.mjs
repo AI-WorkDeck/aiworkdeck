@@ -450,6 +450,295 @@ test('editing keys (Backspace/Delete/Enter/Space/Ctrl+X/V/Z) replay in exact ord
   }
 })
 
+function createPairedHostGuestHarness() {
+  const hostDom = new JSDOM('<!doctype html><html><body><div id="mounts"></div><button id="toolbar-btn">Bold</button><div class="etb-find-box"><input id="find-input" /></div><input id="chat"><div class="file-tree" tabindex="0" id="tree"></div></body></html>', { url: 'https://host.test/' })
+  const guestDom = new JSDOM('<!doctype html><html><body><div id="wrap"><canvas id="qtcanvas" tabindex="0"></canvas></div></body></html>', { url: 'https://guest.test/' })
+  const hw = hostDom.window, doc = hw.document
+  const gw = guestDom.window
+  gw.focus = () => {}
+
+  const swap = (w, fn) => {
+    const prev = [globalThis.window, globalThis.document, Object.getOwnPropertyDescriptor(globalThis, 'navigator'), globalThis.getComputedStyle]
+    globalThis.window = w
+    globalThis.document = w.document
+    Object.defineProperty(globalThis, 'navigator', { value: w.navigator, configurable: true })
+    globalThis.getComputedStyle = w.getComputedStyle.bind(w)
+    try { return fn() } finally {
+      globalThis.window = prev[0]
+      globalThis.document = prev[1]
+      if (prev[2]) Object.defineProperty(globalThis, 'navigator', prev[2])
+      globalThis.getComputedStyle = prev[3]
+    }
+  }
+
+  const body = EDITOR_VUE.slice(EDITOR_VUE.indexOf('<script>') + 8, EDITOR_VUE.indexOf('</script>'))
+    .replace(/^import OfficeNavigation .*$/m, 'const OfficeNavigation = {}')
+    .replace(/^import .*$/gm, '')
+    .replace(/export default \{/, 'return {')
+
+  let ep = 0
+  const makePairedEditor = ({ active = false, execDelay = 1, dropSetActive = false, dropFirstSetActiveOnly = false } = {}) => {
+    const toasts = [], ops = [], sentToGuest = [], sentToHost = []
+    let setActiveDropCount = 0
+    let dead = false
+    const el = doc.createElement('iframe')
+    el.tabIndex = 0
+    el.getClientRects = () => [{ width: 100, height: 100 }]
+    doc.getElementById('mounts').appendChild(el)
+    let focusCalls = 0
+    el.focus = () => {
+      focusCalls++
+      if (!el.inert) Object.defineProperty(doc, 'activeElement', { value: el, configurable: true })
+    }
+    el.blur = () => {
+      Object.defineProperty(doc, 'activeElement', { value: doc.body, configurable: true })
+    }
+    const env = {
+      ReviewPanel: null, EditorToolbar: null, EvidenceStaleBar: null,
+      uni: { showToast: o => toasts.push(o.title), $emit() {}, $on() {}, $off() {} },
+      STATUS_OPEN_FAILED: 'openFailed',
+      nextInputSwitchEpoch: () => (++ep),
+      nowWallMs: () => performance.timeOrigin + performance.now(),
+      isExternalInteractiveFocus: (a, b, o = {}) => isInteractiveFocusOutsideEditor(a, b, { ...o, document: doc, window: hw, checkModal: false }),
+      createTabInputHandoff,
+      document: doc, window: hw,
+    }
+    const opts = new Function(...Object.keys(env), body)(...Object.values(env))
+    const vm = {
+      file: { id: 'doc-a', name: 'doc-a.docx' },
+      active, ready: true, loadingOverlayVisible: false, docLoadFailed: false, noWebGL: false,
+      statusKey: 'ready', docKind: 'writer', canWrite: true, formatReadOnly: false, paneFocused: true,
+      inputError: '', inputErrorTitle: '', webviewEl: el, $el: el,
+      $t: (k, p) => k + (p ? JSON.stringify(p) : ''),
+      $nextTick: f => Promise.resolve().then(f),
+      $emit() {},
+      $refs: { toolbar: { run: a => ops.push(['toolbar:' + a, {}]) } },
+    }
+    for (const [k, f] of Object.entries(opts.methods)) vm[k] = f.bind(vm)
+    vm.executor = { executeCommand: async (a, p) => { ops.push([a, p]); await new Promise(r => setTimeout(r, execDelay)); return { success: true } } }
+    vm._activeEpoch = 0
+    vm._inputHandoff = createTabInputHandoff({ onDropped: i => vm.notifyDroppedHandoffInput(i) })
+
+    const a0 = EDITOR_MAIN.indexOf("let editorActive = q.get('active')")
+    const a1 = EDITOR_MAIN.indexOf('// The app locale', a0)
+    const s0 = EDITOR_MAIN.indexOf("if (msg.type === 'set-active')")
+    const s1 = EDITOR_MAIN.indexOf("if (msg.type === 'paint-sync')", s0)
+    const hostSubs = []
+    const toHost = m => {
+      if (dead) return
+      sentToHost.push(m)
+      setTimeout(() => { if (!dead) hostSubs.forEach(h => h(m)) }, 0)
+    }
+    const guest = swap(gw, () => {
+      const canvas = gw.document.getElementById('qtcanvas')
+      const fn = new Function('window', 'document', 'q', 'hostTransport', 'mk',
+        EDITOR_MAIN.slice(a0, a1)
+        + '\nlet activeOverlay = null;\n'
+        + 'activeOverlay = mk({ onActiveRecovered(){ editorActive = true }, onStaleInput: i => hostTransport.send({__lo:"lo-relay",type:"stale-input",...i}), onCompositionAborted: i => hostTransport.send({__lo:"lo-relay",type:"composition-aborted",...i}), initialActive: editorActive });\n'
+        + 'return { overlay: activeOverlay, isActive: () => editorActive, onMsg(msg){\n' + EDITOR_MAIN.slice(s0, s1) + '\n} }')
+      return fn(gw, gw.document, new URLSearchParams(active ? 'active=1' : 'active=0'), { send: toHost },
+        o => attachImeOverlay({ canvas, commit: t => { ops.push(['guest-commit', t]); return { success: true } }, ...o }))
+    })
+    vm.subscribeHostEvents({
+      subscribe: h => { hostSubs.push(h); return () => {} },
+      send: m => {
+        if (dead) return
+        sentToGuest.push(m)
+        if (m.type === 'set-active') {
+          if (dropSetActive) return
+          if (dropFirstSetActiveOnly && setActiveDropCount === 0) { setActiveDropCount++; return }
+        }
+        setTimeout(() => { if (!dead) swap(gw, () => guest.onMsg(m)) }, 0)
+      },
+    })
+    return {
+      vm, el, ops, guest, sentToGuest, sentToHost, toasts,
+      get focusCalls() { return focusCalls },
+      setActive(v) { vm.active = v; vm.onActiveStateChanged(v) },
+      hostKey(key, target = doc.body) {
+        const ev = new hw.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+        Object.defineProperty(ev, 'timeStamp', { value: performance.now(), configurable: true })
+        Object.defineProperty(ev, 'target', { value: target, configurable: true })
+        vm.handleHostPageKeyDown(ev)
+        return ev
+      },
+      destroy() {
+        dead = true
+        vm._backendHealthDisposed = true
+        guest.overlay.destroy()
+        clearTimeout(vm._activeAckTimer)
+        clearTimeout(vm._focusRetryTimer)
+        el.remove()
+      },
+    }
+  }
+
+  return {
+    hw, doc, gw, swap, makePairedEditor,
+    close() { hostDom.window.close(); guestDom.window.close() },
+  }
+}
+
+test('host and guest wired together settle after one handoff with bounded messages and keep toolbar button focus', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e1 = h.makePairedEditor({ active: false })
+    try {
+      e1.setActive(true)
+      await new Promise(r => setTimeout(r, 400))
+      const setActiveAt400 = e1.sentToGuest.filter(m => m.type === 'set-active').length
+      const focusAt400 = e1.sentToGuest.filter(m => m.type === 'focus-editor').length
+      assert.ok(setActiveAt400 >= 1 && setActiveAt400 <= 2, `set-active count must be small & bounded, got ${setActiveAt400}`)
+      assert.ok(focusAt400 >= 1 && focusAt400 <= 2, `focus-editor count must be small & bounded, got ${focusAt400}`)
+
+      await new Promise(r => setTimeout(r, 650))
+      const setActiveAt1050 = e1.sentToGuest.filter(m => m.type === 'set-active').length
+      const focusAt1050 = e1.sentToGuest.filter(m => m.type === 'focus-editor').length
+      assert.equal(setActiveAt1050, setActiveAt400, `set-active must not keep firing after handoff settled (${setActiveAt400} -> ${setActiveAt1050})`)
+      assert.equal(focusAt1050, focusAt400, `focus-editor must not keep firing after handoff settled (${focusAt400} -> ${focusAt1050})`)
+
+      // Moving focus to a toolbar button must stick (never stolen back to editor) and allow Enter/Space
+      const btn = h.doc.getElementById('toolbar-btn')
+      Object.defineProperty(h.doc, 'activeElement', { value: btn, configurable: true })
+      await new Promise(r => setTimeout(r, 100))
+      assert.equal(h.doc.activeElement, btn, 'toolbar button focus must not be stolen back by editor')
+      const enterOnBtn = e1.hostKey('Enter', btn)
+      assert.equal(enterOnBtn.defaultPrevented, false, 'Enter on toolbar button must not be intercepted')
+    } finally {
+      e1.destroy()
+    }
+
+    // First set-active dropped: fallback retries once (bounded) and recovers guest activation
+    const eRetry = h.makePairedEditor({ active: false, dropFirstSetActiveOnly: true })
+    try {
+      eRetry.setActive(true)
+      await new Promise(r => setTimeout(r, 300))
+      assert.equal(eRetry.guest.isActive(), true, 'bounded fallback retry must activate guest when first set-active is dropped')
+      const retrySetActives = eRetry.sentToGuest.filter(m => m.type === 'set-active').length
+      assert.ok(retrySetActives >= 2 && retrySetActives <= 3, `dropped set-active retry count must be bounded, got ${retrySetActives}`)
+      await new Promise(r => setTimeout(r, 250))
+      assert.equal(eRetry.sentToGuest.filter(m => m.type === 'set-active').length, retrySetActives, 'retry must settle with no further set-active')
+    } finally {
+      eRetry.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
+test('comment balloon editor, AI rewrite input, and find box keep focus for 20 chars and resist set-active/focus-editor', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e1 = h.makePairedEditor({ active: false })
+    try {
+      e1.setActive(true)
+      await new Promise(r => setTimeout(r, 150))
+
+      const typeIntoGuestField = async (field, text) => {
+        const opsBefore = e1.ops.length
+        h.swap(h.gw, () => {
+          h.gw.document.body.appendChild(field)
+          field.focus()
+        })
+        assert.equal(h.gw.document.activeElement, field, `${field.className || field.tagName} must acquire focus`)
+        await new Promise(r => setTimeout(r, 70))
+        assert.equal(h.gw.document.activeElement, field, `${field.className || field.tagName} must retain focus after 70ms (not stolen by overlay)`)
+        for (const ch of text) {
+          h.swap(h.gw, () => {
+            const kd = new h.gw.KeyboardEvent('keydown', { key: ch, bubbles: true, cancelable: true })
+            Object.defineProperty(kd, 'timeStamp', { value: performance.now(), configurable: true })
+            field.dispatchEvent(kd)
+            assert.equal(kd.defaultPrevented, false, `guest field keydown '${ch}' must not be blocked`)
+            assert.equal(h.gw.document.activeElement, field, `focus must remain in guest field while typing '${ch}'`)
+            field.value += ch
+            field.dispatchEvent(new h.gw.InputEvent('input', { data: ch, bubbles: true }))
+          })
+        }
+        assert.equal(field.value, text)
+        assert.equal(e1.ops.length, opsBefore, 'typing 20 chars in guest field must not touch document body')
+        field.remove()
+      }
+
+      const commentBox = h.gw.document.createElement('textarea')
+      commentBox.className = 'awd-rb-editor'
+      await typeIntoGuestField(commentBox, 'comment-note-1234567')
+
+      const rewriteInput = h.gw.document.createElement('input')
+      rewriteInput.className = 'awd-sw-revise-input'
+      await typeIntoGuestField(rewriteInput, 'rewrite-req-12345678')
+
+      // Direct set-active & focus-editor (including retry) while a guest sub-control has focus MUST NOT steal focus
+      const commentBox2 = h.gw.document.createElement('textarea')
+      commentBox2.className = 'awd-rb-editor'
+      h.swap(h.gw, () => {
+        h.gw.document.body.appendChild(commentBox2)
+        commentBox2.focus()
+        e1.guest.onMsg({ __lo: 'lo-relay', type: 'set-active', active: true, epoch: e1.vm._activeEpoch, focus: true })
+        assert.equal(h.gw.document.activeElement, commentBox2, 'set-active must not steal focus from guest comment textarea')
+        e1.guest.onMsg({ __lo: 'lo-relay', type: 'focus-editor', epoch: e1.vm._activeEpoch })
+        assert.equal(h.gw.document.activeElement, commentBox2, 'focus-editor must not steal focus from guest comment textarea')
+      })
+      await new Promise(r => setTimeout(r, 80))
+      assert.equal(h.gw.document.activeElement, commentBox2, 'focus-editor retry must not steal focus from guest comment textarea')
+      commentBox2.remove()
+
+      // Host find box keeps focus and receives all 20 typed chars with 0 body edits
+      const findInput = h.doc.getElementById('find-input')
+      const opsBeforeFind = e1.ops.length
+      Object.defineProperty(h.doc, 'activeElement', { value: findInput, configurable: true })
+      await new Promise(r => setTimeout(r, 70))
+      assert.equal(h.doc.activeElement, findInput, 'host find input must retain focus')
+      const findText = 'find-query-123456789'
+      for (const ch of findText) {
+        const ev = e1.hostKey(ch, findInput)
+        assert.equal(ev.defaultPrevented, false, `host find input key '${ch}' must not be intercepted`)
+        findInput.value += ch
+      }
+      assert.equal(findInput.value, findText)
+      assert.equal(e1.ops.length, opsBeforeFind, 'typing 20 chars in host find input must not touch document body')
+    } finally {
+      e1.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
+test('A-B-A switch mid-replay never leaves editor stuck inert and canvas click always recovers', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    for (const dropSetActive of [false, true]) {
+      const e2 = h.makePairedEditor({ active: false, execDelay: 60, dropSetActive })
+      try {
+        e2.setActive(true)
+        e2.hostKey('x')
+        e2.hostKey('y')
+        await new Promise(r => setTimeout(r, 15))
+        e2.setActive(false)
+        await new Promise(r => setTimeout(r, 5))
+        e2.setActive(true)
+        await new Promise(r => setTimeout(r, 250))
+        assert.equal(e2.el.inert, false, `A-B-A (dropSetActive=${dropSetActive}) must never leave editor inert`)
+        if (!dropSetActive) {
+          assert.equal(e2.guest.isActive(), true, 'A-B-A normal must recover guest active state')
+        } else {
+          h.swap(h.gw, () => {
+            const canvas = h.gw.document.getElementById('qtcanvas')
+            canvas.dispatchEvent(new h.gw.MouseEvent('mousedown', { button: 0, bubbles: true }))
+            canvas.dispatchEvent(new h.gw.MouseEvent('mouseup', { button: 0, bubbles: true }))
+          })
+          await new Promise(r => setTimeout(r, 20))
+          assert.equal(e2.guest.isActive(), true, 'canvas click must always recover guest active state even when all set-active are dropped')
+        }
+      } finally {
+        e2.destroy()
+      }
+    }
+  } finally {
+    h.close()
+  }
+})
+
 test('LibreOfficeEditor, editor-main, and project-overview wire active cutoff, fallback recovery, and split-pane focus', () => {
   assert.match(EDITOR_VUE, /set-active/, 'LibreOfficeEditor must sync set-active to guest')
   assert.match(EDITOR_VUE, /\.inert\s*=/, 'LibreOfficeEditor must mark inactive webview/iframe inert')

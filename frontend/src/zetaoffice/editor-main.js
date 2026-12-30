@@ -99,6 +99,18 @@ let editorActive = q.get('active') !== '0'
 let editorActiveEpoch = 0
 let editorActivatedAtWallMs = 0
 let editorDeactivatedAtWallMs = 0
+const hasGuestSubControlFocus = (overlayInput) => {
+  const a = document.activeElement
+  if (!a || a === document.body || a === document.documentElement) return false
+  if (overlayInput && a === overlayInput) return false
+  const tag = String(a.tagName || '').toUpperCase()
+  if (tag === 'CANVAS') return false
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION' || a.isContentEditable) return true
+  const role = typeof a.getAttribute === 'function' ? String(a.getAttribute('role') || '').toLowerCase() : ''
+  if (role === 'textbox' || role === 'searchbox' || role === 'combobox' || role === 'spinbutton') return true
+  if (typeof a.closest === 'function' && a.closest('.awd-rb-card, .awd-rb-editor, .awd-rb-list')) return true
+  return false
+}
 const guestEventWallMs = (e) => {
   const ts = Number(e?.timeStamp)
   if (!Number.isFinite(ts) || ts <= 0) return null
@@ -443,15 +455,16 @@ try {
       } else {
         editorDeactivatedAtWallMs = Number.isFinite(msg.deactivatedAtWallMs) ? msg.deactivatedAtWallMs : Date.now()
       }
+      const subFocused = editorActive && hasGuestSubControlFocus(activeOverlay && activeOverlay.element)
       try {
         activeOverlay?.setActive?.(editorActive, {
           epoch: editorActiveEpoch,
-          focus: msg.focus !== false,
+          focus: msg.focus !== false && !subFocused,
           activatedAtWallMs: editorActivatedAtWallMs,
           deactivatedAtWallMs: editorDeactivatedAtWallMs,
         })
       } catch (_) {}
-      if (editorActive && msg.focus !== false) {
+      if (editorActive && msg.focus !== false && !subFocused) {
         try { window.focus() } catch (_) {}
         try { activeOverlay?.focus?.() } catch (_) {}
       } else if (!editorActive) {
@@ -464,6 +477,7 @@ try {
           epoch: editorActiveEpoch,
           active: editorActive,
           focused: editorActive && !!(activeOverlay && document.activeElement === activeOverlay.element),
+          subControlFocused: subFocused,
         })
       } catch (_) {}
       return
@@ -476,8 +490,11 @@ try {
         editorDeactivatedAtWallMs = 0
         try { activeOverlay?.setActive?.(true, { epoch, focus: false }) } catch (_) {}
       }
-      try { window.focus() } catch (_) {}
-      try { activeOverlay?.focus?.() } catch (_) {}
+      const subFocused = hasGuestSubControlFocus(activeOverlay && activeOverlay.element)
+      if (!subFocused) {
+        try { window.focus() } catch (_) {}
+        try { activeOverlay?.focus?.() } catch (_) {}
+      }
       try {
         hostTransport.send({
           __lo: 'lo-relay',
@@ -485,6 +502,7 @@ try {
           epoch,
           active: editorActive,
           focused: editorActive && !!(activeOverlay && document.activeElement === activeOverlay.element),
+          subControlFocused: subFocused,
         })
       } catch (_) {}
       return
