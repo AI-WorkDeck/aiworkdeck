@@ -680,18 +680,27 @@ public class FileTools implements AgentToolComponent {
     private String renamedNote(ProjectFile written, String asked) {
         String actual = written.getName();
         if (actual == null || actual.equals(asked)) return null;
-        ProjectFile existing = projectFileService.liveFileNamed(written.getProjectId(), written.getParentId(), asked);
+        ProjectFile existing = projectFileService.liveEntryNamed(written.getProjectId(), written.getParentId(), asked);
         if (existing == null) {
             return LangText.of("「" + asked + "」这个名字被回收站里或没有登记的旧文件占着，旧文件没有改动；这次的内容另存为「" + actual
                             + "」。请把实际文件名告诉用户。",
                     "The name \"" + asked + "\" is held by an old file (in the recycle bin or not registered), which was not changed; "
                             + "this content was saved as \"" + actual + "\". Tell the user the actual file name.");
         }
-        return LangText.of("同一文件夹里已有「" + existing.getName() + "」（fileId=" + existing.getId() + "），那份没有改动；这次的内容另存为「" + actual
-                        + "」。请把实际文件名告诉用户。要改的是原来那份，就用 write_file(mode=overwrite, fileId=" + existing.getId() + ")。",
+        if (Boolean.TRUE.equals(existing.getIsFolder())) {
+            return LangText.of("同一位置已有名为「" + existing.getName() + "」的文件夹，那个文件夹没有改动；这次的内容另存为「" + actual
+                            + "」。请把实际文件名告诉用户。",
+                    "There is already a folder named \"" + existing.getName() + "\" here, which was not changed; this content was saved as \""
+                            + actual + "\". Tell the user the actual file name.");
+        }
+        String note = LangText.of("同一文件夹里已有「" + existing.getName() + "」（fileId=" + existing.getId() + "），那份没有改动；这次的内容另存为「" + actual
+                        + "」。请把实际文件名告诉用户。",
                 "This folder already has \"" + existing.getName() + "\" (fileId=" + existing.getId() + "), which was not changed; this content was saved as \""
-                        + actual + "\". Tell the user the actual file name. To change the existing file instead, call "
-                        + "write_file(mode=overwrite, fileId=" + existing.getId() + ").");
+                        + actual + "\". Tell the user the actual file name.");
+        // 只有 mode=overwrite 收的类型才这样建议（csv 不收）
+        return !TextFileEditTools.isPlainText(existing) ? note : note + LangText.of(
+                "要改的是原来那份，就用 write_file(mode=overwrite, fileId=" + existing.getId() + ")。",
+                " To change the existing file instead, call write_file(mode=overwrite, fileId=" + existing.getId() + ").");
     }
 
     @ToolMeta(displayName = "生成Word文档", category = "file", fileEffect = "ADDED", fileArg = "fileName", refreshFiles = true)

@@ -849,6 +849,23 @@ def apply_replacement(range, new, tracked):
     insert_text(range, new)
 
 
+def table_cell(model, range):
+    # Where an emptied paragraph sits in a table, as office_thread.js tableCellOf reports it (dev-board#3097).
+    try:
+        cell, table = range.getPropertyValue('Cell'), range.getPropertyValue('TextTable')
+        if not cell or not table:
+            return None
+        name = cell.getPropertyValue('CellName')
+        result = dict(tableIndex=list(model.getTextTables().getElementNames()).index(table.getName()), cell=name)
+        plain = re.match(r'^[A-Za-z]+(\d+)$', name)
+        if plain:
+            result['row'] = int(plain.group(1))
+        return result
+    except Exception:
+        # The edit is done and verified: a missing location must not turn it into a failure.
+        return None
+
+
 class NativeDocumentEdits:
     def __init__(self, document_commands):
         self.document = document_commands
@@ -931,7 +948,7 @@ class NativeDocumentEdits:
                 raise RuntimeError('TRACKING_STATE_UNAVAILABLE')
             if old == new and not (force_tracking and not recording):
                 self.finish_selection(model, action, target)
-                return self.result(action, params, target, new, False)
+                return self.result(model, action, params, target, new, False)
             # Human commands retain their actual current-view editing semantics.
             # Only verification uses final text: an all-markup string still
             # contains deleted runs after a successful tracked replacement.
@@ -966,7 +983,7 @@ class NativeDocumentEdits:
                 # Keep the user cursor at the edited range; never report only
                 # the intended string as evidence that the native edit worked.
                 self.finish_selection(model, action, target)
-                return self.result(action, params, target, new, old != new, force_tracking and not recording)
+                return self.result(model, action, params, target, new, old != new, force_tracking and not recording)
 
     @staticmethod
     def review_edit(params, model, uno_mod, context, revision, agent):
@@ -1040,7 +1057,7 @@ class NativeDocumentEdits:
             raise RuntimeError('Post-edit selection was not verified')
 
     @staticmethod
-    def result(action, params, target, new, text_changed, tracking_changed=False):
+    def result(model, action, params, target, new, text_changed, tracking_changed=False):
         paragraph = document.paragraph_text(target)
         # These are internal, verified facts for the host undo guard. A state-only
         # tracking enablement may leave both stacks unchanged; it is not a text
@@ -1056,4 +1073,7 @@ class NativeDocumentEdits:
         else:
             result.update(paragraphAfterEdit=paragraph, selectedText=target.getString())
             result['inserted' if action == 'insert_at_cursor' else 'text'] = new
+        cell = table_cell(model, target) if not paragraph else None
+        if cell:
+            result['tableCell'] = cell
         return result

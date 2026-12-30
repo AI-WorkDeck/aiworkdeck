@@ -329,6 +329,7 @@
   "panel.leads.errBudgetExceeded": "تم بلوغ حد الاستخدام. حاول لاحقاً أو عدّل الحد المسموح.",
   "panel.leads.errUpstream": "خدمة المناقصات مشغولة حالياً. يُرجى المحاولة بعد قليل.",
   "panel.rfp.dropRfpHint": "أُعدّت المسودة من نص الإعلان. أسقط كراسة الشروط الرسمية لاستكمال معايير التقييم تلقائياً.",
+  "panel.rfp.dropRfpNoDraft": "ضع كراسة الشروط الرسمية في هذا المشروع لاستكمال معايير التقييم تلقائياً.",
   "panel.leads.searchOnce": "بحث مرة واحدة {price}",
   "panel.leads.autoRefresh": "تحديث تلقائي مرة يوميًا",
   "panel.leads.detailPrice": "قراءة الإعلان {price}",

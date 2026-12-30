@@ -329,6 +329,7 @@
   "panel.leads.errBudgetExceeded": "Kullanım sınırına ulaşıldı. Daha sonra deneyin veya sınırı güncelleyin.",
   "panel.leads.errUpstream": "İhale hizmeti şu anda yoğun. Lütfen kısa süre sonra tekrar deneyin.",
   "panel.rfp.dropRfpHint": "Taslak ilan metninden oluşturuldu. Puanlama kriterlerini tamamlamak için resmi ihale dosyasını sürükleyin.",
+  "panel.rfp.dropRfpNoDraft": "Puanlama kriterlerini otomatik tamamlamak için resmi ihale dosyasını bu projeye ekleyin.",
   "panel.leads.searchOnce": "Bir kez ara {price}",
   "panel.leads.autoRefresh": "Günde bir kez otomatik güncelle",
   "panel.leads.detailPrice": "İlanı oku {price}",

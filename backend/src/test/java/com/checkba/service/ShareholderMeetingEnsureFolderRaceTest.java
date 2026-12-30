@@ -7,7 +7,6 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.ShareholderMeetingCheck;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ShareholderMeetingCheckRepository;
-import com.checkba.storage.StorageServiceFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -48,7 +47,6 @@ class ShareholderMeetingEnsureFolderRaceTest {
     @Mock private ShareholderMeetingCheckRepository checkRepository;
     @Mock private ProjectFileRepository projectFileRepository;
     @Mock private ProjectFileService projectFileService;
-    @Mock private StorageServiceFactory storageServiceFactory;
     @Mock private CninfoAnnouncementService cninfoService;
 
     private ShareholderMeetingService svc;
@@ -56,7 +54,7 @@ class ShareholderMeetingEnsureFolderRaceTest {
     @BeforeEach
     void setUp() {
         svc = new ShareholderMeetingService(checkRepository, projectFileRepository,
-                projectFileService, storageServiceFactory, cninfoService);
+                projectFileService, cninfoService);
         // ensureFolder 现在经 self 转发到 REQUIRES_NEW 的 ensureFolderTx（同批另一条修复）。
         // 纯 Mockito 测试里没有 Spring 代理，把 self 指回自己：事务语义在这条用例里本来
         // 就测不到（它测的是互斥），但不接上 self 的话调用直接 NPE。
