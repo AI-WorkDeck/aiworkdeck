@@ -1389,7 +1389,7 @@ public class ProjectFileService {
         }
 
         // 权限检查已移至 Controller 层，这里不再检查创建者身份
-        if (cloudStorageQuota != null) cloudStorageQuota.lockFileForWrite(file);
+        if (cloudStorageQuota != null) cloudStorageQuota.lockFileForCleanup(file);
         purgeRecursive(file, true);
     }
 

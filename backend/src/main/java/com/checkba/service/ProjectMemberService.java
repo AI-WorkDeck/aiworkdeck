@@ -846,6 +846,25 @@ public class ProjectMemberService {
         Project project = projectRepository.findById(projectId).orElse(null);
         if (project == null) return false;
         if (!hasActiveOwner(projectId)) return false;
+        return isOwnerOrWriter(project, userId);
+    }
+
+    /** The same people as {@link #hasWritePermission} while the project has no owner too: for looking at what only they may see. */
+    public boolean hasWriteRole(Long projectId, Long userId) {
+        if (hasActiveOwner(projectId)) return hasWritePermission(projectId, userId);
+        if (userId == null || userRepository.findById(userId)
+                .map(user -> "CLIENT".equalsIgnoreCase(user.getRole())).orElse(true)) return false;
+        Project project = projectRepository.findById(projectId).orElse(null);
+        return project != null && !userId.equals(project.getUserId()) && isOwnerOrWriter(project, userId);
+    }
+
+    /** For writes that ask for less than write permission, such as a client's; everything else is refused by hasWritePermission. */
+    public void requireActiveOwner(Long projectId) {
+        if (ownershipGuard != null) ownershipGuard.requireWritable(projectId);
+    }
+
+    private boolean isOwnerOrWriter(Project project, Long userId) {
+        Long projectId = project.getId();
         if (project.getUserId().equals(userId)) return true;
 
         Optional<ProjectMember> memberOpt = projectMemberRepository.findByProjectIdAndUserId(projectId, userId);

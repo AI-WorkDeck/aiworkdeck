@@ -264,6 +264,7 @@ public class ImService {
             throw bad(com.checkba.service.LangText.of("项目不存在或无权访问", "Project does not exist or access denied"));
         ImConversation c = conversations.findByProjectId(projectId).orElse(null);
         if (c == null) {
+            projectPermissions.requireActiveOwner(projectId);
             c = new ImConversation(); c.setId(UUID.randomUUID().toString()); c.setType("GROUP");
             String title = Objects.toString(project.getName(), com.checkba.service.LangText.of("项目", "Project")) + com.checkba.service.LangText.of(" · 项目群", " · Project Group");
             c.setTitle(title.substring(0, Math.min(128, title.length()))); c.setOwnerId(project.getUserId());
@@ -408,6 +409,7 @@ public class ImService {
                 throw bad(com.checkba.service.LangText.of("消息重试标识已用于其他内容", "Message retry key has already been used for different content"));
             return messageView(old, me);
         }
+        requireActiveOwner(c);
         if (!attachmentId.isBlank()) {
             ImAttachment file = requireAttachment(c.getId(), attachmentId);
             if (!file.getUploadedBy().equals(me.getUserId())) throw bad(com.checkba.service.LangText.of("只能发送自己上传的文件", "You can only send files that you uploaded"));
@@ -419,6 +421,12 @@ public class ImService {
         message.setCreatedAt(Instant.now()); messages.saveAndFlush(message);
         c.setLastMessageAt(message.getCreatedAt()); conversations.save(c);
         return messageView(message, me);
+    }
+
+    /** A project's chat takes nothing new while the project has no owner; its history stays readable. */
+    private void requireActiveOwner(ImConversation c) {
+        Long projectId = ImAgentService.projectAssociation(c);
+        if (projectId != null && projectPermissions != null) projectPermissions.requireActiveOwner(projectId);
     }
 
     private Object markRead(ImConversation c, ImMember me, Map<String,Object> p) {
@@ -459,6 +467,7 @@ public class ImService {
                 return attachmentView(old, me);
             }
         }
+        requireActiveOwner(c);
         if (fromClient && attachments.totalSizeBy(c.getId(), me.getUserId()) + bytes.length > clientMaxTotalBytes())
             throw new ImLimitException(ImLimitException.QUOTA_FULL, clientMaxTotalBytes(), com.checkba.service.LangText.of(
                     "你在本项目上传的文件总量已达 " + mib(clientMaxTotalBytes()) + "MiB 上限，请联系律师",

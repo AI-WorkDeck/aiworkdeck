@@ -19,7 +19,17 @@ import org.springframework.stereotype.Service;
 public class ProjectOwnershipGuard {
     /** Nobody can add to this project until it has an owner again. */
     public static final class OwnerlessProjectException extends IllegalArgumentException {
+        public static final String REASON = "project_ownerless";
+
         OwnerlessProjectException() { super(AccountClosureText.get("projectWithoutOwner", java.util.Map.of())); }
+
+        /** The persistence layer wraps whatever is thrown while it saves. */
+        public static OwnerlessProjectException in(Throwable e) {
+            for (int depth = 0; e != null && depth < 20; depth++, e = e.getCause()) {
+                if (e instanceof OwnerlessProjectException found) return found;
+            }
+            return null;
+        }
     }
 
     private final ProjectRepository projects;

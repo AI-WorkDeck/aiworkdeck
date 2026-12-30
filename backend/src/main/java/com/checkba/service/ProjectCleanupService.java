@@ -283,7 +283,7 @@ public class ProjectCleanupService {
         Map<Parent, List<String>> ids = new LinkedHashMap<>(left.ids());
         for (Parent parent : List.of(Parent.CONVERSATION, Parent.RUN_CONVERSATION))
             ids.computeIfPresent(parent, (key, all) -> all.stream().filter(one -> !usedElsewhere(id, one)).toList());
-        return new Leftovers(left.ownFiles(), left.ownsHistory(), left.directoryMark(), left.quiet(), left.keys(), ids);
+        return new Leftovers(left.ownFiles(), left.ownsHistory(), left.directoryMark(), left.quiet(), left.keys(), ids, left.only());
     }
 
     // ---- 库外的内容。提交后的回调里也跑，所以这里一律不碰数据库；那一次的会话名单刚在同一个事务里核过。 ----
