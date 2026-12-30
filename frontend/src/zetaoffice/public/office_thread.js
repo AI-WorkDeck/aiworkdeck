@@ -10655,6 +10655,9 @@ const EXEC = {
       // 宿主若恰好已就绪就标脏、自动保存，把只是打开的原件按新格式写回磁盘。
       // The listener is per-model — the freshly-loaded component needs its own.
       try { installModifyListener(xModel); } catch (e) { log('XModifyListener 安装失败 / install failed: ' + errStr(e)); }
+      // Reset the guest's 500 ms modified throttle and drop any pending trailing timer from the previous model (#3081).
+      // Best-effort notification: a post failure must never turn a successful document open into DOC_REJECTED.
+      try { if (typeof post === 'function') post('doc-loaded'); } catch (e) { log('doc-loaded notify failed: ' + errStr(e)); }
       // _default keeps modified components alive. Close only after successful
       // replacement: 33 retained models exhausted LOWA's 1 GiB heap (#1121).
       paintViewFrame(); // 新文档的视图窗口是新建的，深色要重新上一次
@@ -16754,8 +16757,12 @@ const EXEC = {
   get_doc_kind(p) {
     if (p && p.settle) {
       const r = settleInput(!!p.endTextEdit, !!p.commitCell);
-      if (r.code) return { success: true, kind: docKindOf(), settled: false, code: r.code, committedCell: r.committedCell, changed: inputSinceExport };
-      return { success: true, kind: docKindOf(), settled: true, committedCell: r.committedCell, changed: inputSinceExport };
+      let modelModified = null;
+      try { if (xModel && typeof xModel.isModified === 'function') modelModified = !!xModel.isModified(); } catch (e) { modelModified = null; }
+      const code = r.code || (modelModified === null ? 'MODIFIED_UNKNOWN' : null);
+      const changed = inputSinceExport || modelModified === true;
+      if (code) return { success: true, kind: docKindOf(), settled: false, code: code, committedCell: r.committedCell, changed: changed };
+      return { success: true, kind: docKindOf(), settled: true, committedCell: r.committedCell, changed: changed };
     }
     return { success: true, kind: docKindOf() };
   },

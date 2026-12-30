@@ -129,7 +129,7 @@ export function nativeCursorRectToPixels(raw, surface) {
  * @param {(msg:string)=>void} [options.onLog] optional progress/diagnostic log.
  * @returns {{element, focus, reposition, computeRect, destroy}}
  */
-export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCommand, onCursorMoved, onCommitted, onAssistanceKey, onCommentRequested, onSaveRequested, onError, onLog } = {}) {
+export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCommand, onCursorMoved, onInputCommitted, onCommitted, onAssistanceKey, onCommentRequested, onSaveRequested, onError, onLog } = {}) {
   if (!canvas) throw new Error('attachImeOverlay: canvas is required')
   if (typeof commit !== 'function') throw new Error('attachImeOverlay: commit(text) is required')
   const log = (m) => { if (onLog) onLog(m) }
@@ -354,6 +354,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       // Read the caret after insertion has completed, so suggestions follow the
       // new glyph/line instead of the position before the committed phrase.
       checked(result)
+      if (result?.success !== false && typeof onInputCommitted === 'function') onInputCommitted(t)
       await reposition('commit')
       if (result?.success !== false && typeof onCommitted === 'function') onCommitted(t)
     }).catch(reportError) }
@@ -416,6 +417,26 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
   }
   const ARROW_DIR = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
   const isMac = /Mac/i.test((navigator && navigator.platform) || '')
+  let nativeMenuOpen = false
+  let clickHandoff = false
+  let clickHandoffTimer = null
+  const clearClickHandoff = () => {
+    clickHandoff = false
+    if (clickHandoffTimer) { clearTimeout(clickHandoffTimer); clickHandoffTimer = null }
+  }
+  const armClickHandoff = (ms = 250) => {
+    clearClickHandoff()
+    clickHandoff = true
+    clickHandoffTimer = setTimeout(() => { clickHandoffTimer = null; clickHandoff = false }, ms)
+  }
+  const isSecondaryClick = (e) => e.button !== 0 || (isMac && e.ctrlKey)
+  const isMenuKey = (e) => (
+    e.key === 'ContextMenu'
+    || e.key === 'F10'
+    || (!isMac && ((e.key === 'Alt' && !e.ctrlKey && !e.metaKey) || (e.altKey && !e.ctrlKey && !e.metaKey && !ARROW_DIR[e.key])))
+  )
+  const onInputFocus = () => { nativeMenuOpen = false; clearClickHandoff() }
+  input.addEventListener('focus', onInputFocus)
 
   // Clipboard: the document selection lives in LO (not the DOM), so native
   // copy/cut/paste can't see it — bridge through navigator.clipboard + the
@@ -453,6 +474,10 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     if (composing || e.isComposing || e.keyCode === 229) return
     // A real keystroke starts its own input; only an IME echo may repeat the commit.
     armTrailingCommit(null)
+    if (isMenuKey(e)) {
+      nativeMenuOpen = true
+      clearClickHandoff()
+    }
     // Option can change e.key to a printable symbol on macOS; code retains C.
     if ((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey
       && (e.code === 'KeyC' || String(e.key).toLowerCase() === 'c')
@@ -592,23 +617,66 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
   const onDocKeyDownCapture = (e) => {
     if (disposed) return
     if (e.target !== canvas && e.target !== doc && e.target !== doc.body && e.target !== doc.documentElement) return
+    if (isMenuKey(e)) {
+      nativeMenuOpen = true
+      clearClickHandoff()
+    }
     onKeyDown(e)
-    if (e.defaultPrevented) e.stopPropagation()
+    if (e.defaultPrevented) { e.stopPropagation(); return }
+    // Only intercept plain printable keys during the brief post-left-click focus handoff
+    // (when focus is still on #qtcanvas before mouseup hands it to the overlay input), or
+    // when focus fell onto document/body outside #qtcanvas with no menu active. Never hijack
+    // keys belonging to native context menus, top dropdowns, or dialogs on #qtcanvas (dev-board#3081).
+    const canInterceptPrintable = !nativeMenuOpen && (e.target !== canvas || clickHandoff)
+    if (canInterceptPrintable && !composing && !e.isComposing && e.keyCode !== 229
+      && !e.ctrlKey && !e.metaKey && !e.altKey
+      && typeof e.key === 'string' && Array.from(e.key).length === 1) {
+      e.preventDefault()
+      e.stopPropagation()
+      clearClickHandoff()
+      focus()
+      doCommit(e.key)
+    }
   }
   doc.addEventListener('keydown', onDocKeyDownCapture, true)
+  const onContextMenu = (e) => {
+    if (disposed) return
+    if (e.target !== canvas && e.target !== doc && e.target !== doc.body && e.target !== doc.documentElement) return
+    nativeMenuOpen = true
+    clearClickHandoff()
+  }
+  doc.addEventListener('contextmenu', onContextMenu, true)
 
   // FOCUS-RACE FIX (from the spike): a canvas click positions the LO cursor (Qt
   // handles it) but also steals keyboard focus, so the first keystroke after a
   // click would land on the canvas. Hand focus back after Qt processes the click
   // (mouseup), and at the same time re-anchor the live offset + move the box to
   // the freshly-set cursor so the candidate window shows up there.
+  const onMouseDown = (e) => {
+    if (disposed) return
+    if (isSecondaryClick(e)) {
+      nativeMenuOpen = true
+      clearClickHandoff()
+      return
+    }
+    if (!nativeMenuOpen) armClickHandoff(250)
+  }
+  canvas.addEventListener('mousedown', onMouseDown)
   const onMouseUp = (e) => {
     // A secondary click opens a menu without moving the document caret. Taking
     // focus or reporting a cursor move here closes that menu on button release.
-    if (e.button !== 0 || (isMac && e.ctrlKey)) return
+    if (isSecondaryClick(e)) {
+      nativeMenuOpen = true
+      clearClickHandoff()
+      return
+    }
     const cx = e.clientX, cy = e.clientY
+    const wasMenuOpen = nativeMenuOpen
+    if (!wasMenuOpen) armClickHandoff(250)
     setTimeout(() => {
       if (disposed) return
+      if (wasMenuOpen) nativeMenuOpen = false
+      clearClickHandoff()
       try { input.focus() } catch (err) {}
       // 光标映射不可用时就靠它摆输入框/预览条——所以每次点击都记，不看 phaseB。
       const r = host.getBoundingClientRect()
@@ -629,8 +697,17 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     const a = doc.activeElement
     if (!a || a === doc.body || a === doc.documentElement) focus()
   }
-  if (view) view.addEventListener('focus', onWindowFocus)
+  const onWindowBlur = () => {
+    if (disposed) return
+    nativeMenuOpen = false
+    clearClickHandoff()
+  }
+  if (view) {
+    view.addEventListener('focus', onWindowFocus)
+    view.addEventListener('blur', onWindowBlur)
+  }
   focus()
+  armClickHandoff(0)
   reposition()
   log(phaseB
     ? 'IME 覆盖层已挂载 (Phase B：点文档放光标→框贴光标+inline 预览) / overlay attached'
@@ -642,10 +719,16 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     reposition,
     computeRect,
     destroy() {
-      disposed = true; positionSequence++; clearTimeout(trailingTimer)
+      disposed = true; positionSequence++; clearTimeout(trailingTimer); clearClickHandoff()
+      canvas.removeEventListener('mousedown', onMouseDown)
       canvas.removeEventListener('mouseup', onMouseUp)
-      if (view) view.removeEventListener('focus', onWindowFocus)
+      if (view) {
+        view.removeEventListener('focus', onWindowFocus)
+        view.removeEventListener('blur', onWindowBlur)
+      }
       doc.removeEventListener('keydown', onDocKeyDownCapture, true)
+      doc.removeEventListener('contextmenu', onContextMenu, true)
+      input.removeEventListener('focus', onInputFocus)
       input.remove()
       preview.remove()
     },

@@ -3685,7 +3685,7 @@ export default {
       try {
         return await Promise.race([
           pending,
-          new Promise((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs) }),
+          new Promise((resolve) => { timer = setTimeout(() => { if (final) this.markLatestUnsaved(); resolve(false) }, timeoutMs) }),
         ])
       } finally { clearTimeout(timer) }
     },
@@ -3728,8 +3728,8 @@ export default {
         // input is not in the model, so nothing it holds is saved, even on a clean sheet. Not committed for the user
         // (Enter is theirs): the bar says so; closing or quitting keeps the editor (false) and is not silently lost.
         if (settleCode === 'CELL_EDIT_NOT_ENDED') this.calcCellEditing = true
-        // the engine could not say whether a cell or text is being typed into: never left showing saved
-        if (final || wasDirty || settleCode === 'TEXT_EDIT_UNKNOWN') this.markLatestUnsaved()
+        // the engine could not say whether a cell, text, or model is modified: never left showing saved
+        if (final || wasDirty || settleCode === 'TEXT_EDIT_UNKNOWN' || settleCode === 'MODIFIED_UNKNOWN') this.markLatestUnsaved()
         return false
       }
       // 上传期间新开的单元格编辑可能尚未报 modified；60 ms 的 cell-edit 定时器之前则只有 user-input 的序号。
