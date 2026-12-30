@@ -120,10 +120,14 @@ class UndoScopeTest {
 
     /** One turn in a conversation of my own project in which the model edits the file by its number. */
     private String turn(boolean asOpenDocument) throws Exception {
+        return turn(mine, asOpenDocument, ToolExecutionRequest.builder().id("t1").name(asOpenDocument ? "doc_insert_break" : "text_find_replace")
+                .arguments(asOpenDocument ? "{\"breakType\":\"page\"}" : "{\"fileId\":" + note + ",\"find\":\"old\",\"replace\":\"new\",\"replaceAll\":true}").build());
+    }
+
+    private String turn(Long project, boolean asOpenDocument, ToolExecutionRequest tool) throws Exception {
         String conversation = om.readTree(mvc.perform(post("/api/agent/conversations").header("X-Session-Id", me.session())
-                .contentType(APPLICATION_JSON).content("{\"projectId\":" + mine + "}")).andReturn().getResponse().getContentAsString()).path("conversationId").asText();
-        AiMessage call = AiMessage.from(List.of(ToolExecutionRequest.builder().id("t1").name(asOpenDocument ? "doc_insert_break" : "text_find_replace")
-                .arguments(asOpenDocument ? "{\"breakType\":\"page\"}" : "{\"fileId\":" + note + ",\"find\":\"old\",\"replace\":\"new\",\"replaceAll\":true}").build()));
+                .contentType(APPLICATION_JSON).content("{\"projectId\":" + project + "}")).andReturn().getResponse().getContentAsString()).path("conversationId").asText();
+        AiMessage call = AiMessage.from(List.of(tool));
         Iterator<AiMessage> script = List.of(call, AiMessage.from("<final>done</final>")).iterator();
         when(models.getStreamingChatModel(any())).thenReturn(new StreamingChatLanguageModel() {
             @Override public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
@@ -136,7 +140,7 @@ class UndoScopeTest {
         doReturn("{\"success\":true}").when(editor).executeEditorCommand(argThat(c -> !"doc_checkpoint_restore".equals(c)), any());
         // the server also asks with a time limit of its own; nobody answers here, so it would wait that long
         doReturn("{\"success\":true}").when(editor).executeEditorCommand(argThat(c -> !"doc_checkpoint_restore".equals(c)), any(), anyInt());
-        Map<String, Object> request = new HashMap<>(Map.of("projectId", mine, "conversationId", conversation, "message", "edit it",
+        Map<String, Object> request = new HashMap<>(Map.of("projectId", project, "conversationId", conversation, "message", "edit it",
                 "model", "test/model", "agentMode", "AGENT", "clientRequestId", UUID.randomUUID().toString()));
         if (asOpenDocument) request.put("activeContext", Map.of("id", String.valueOf(note), "fileType", "docx"));
         var sent = mvc.perform(post("/api/agent/chat").header("X-Session-Id", me.session()).contentType(APPLICATION_JSON)
@@ -234,5 +238,19 @@ class UndoScopeTest {
         String answer = undo(conversation);
         assertTrue(answer.contains(NAME), answer);
         assertEquals("old text", read());
+    }
+
+    /** write_file(mode=overwrite) replaces the whole file; undoing the turn brings the old bytes back (dev-board#3122). */
+    @Test void overwritingAFileCanBeUndone() throws Exception {
+        role("PARTICIPANT");
+        write("old text\r\n第一版\n");
+        String conversation = turn(theirs, false, ToolExecutionRequest.builder().id("t1").name("write_file")
+                .arguments("{\"mode\":\"overwrite\",\"fileId\":" + note + ",\"content\":\"rewritten\"}").build());
+        assertEquals("rewritten", read());
+        JsonNode list = undoList(conversation);
+        assertTrue(list.path("available").asBoolean() && list.toString().contains(NAME), list.toString());
+        String answer = undo(conversation);
+        assertTrue(answer.contains(NAME), answer);
+        assertEquals("old text\r\n第一版\n", read());
     }
 }

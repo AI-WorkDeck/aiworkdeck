@@ -249,6 +249,7 @@ export default {
   errLocalAiMemory: "‘팀 규칙’에는 팀 전체가 공유하는 규칙이 있어 ‘로컬 AI만’으로 설정할 수 없으며, 그렇게 설정된 폴더를 안으로 옮길 수도 없습니다.",
   errLocalAiList: '‘로컬 AI만’ 목록을 읽을 수 없습니다. 먼저 다시 만드세요.',
   localAiOriginal: '이 사본은 이 컴퓨터의 AI만 읽을 수 있습니다. 프로젝트에 있는 원본은 클라우드 AI가 여전히 읽을 수 있습니다. 이를 막으려면 원본에서 ‘{hide}’를 선택하세요.',
+  localAiOriginalOff: '이 사본은 이 컴퓨터의 AI만 읽을 수 있습니다. 프로젝트에 있는 원본은 클라우드 AI가 여전히 읽을 수 있습니다.',
   metaSaved: '{name} 저장 · {time}',
   metaChecked: '{name} 검토 · {time}',
   namesReplacedTag: '고객명 대체됨',

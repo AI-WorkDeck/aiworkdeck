@@ -219,7 +219,7 @@ export function snapshotHasAssistants(snapshot) {
 }
 
 // uid is never stored in the snapshot; input recovery needs it as soon as the tab mounts (dev-board#2891)
-const FRESH_FILE_FIELDS = ['name', 'fileType', 'wpsFileId', 'filePath', 'aiBlocked', 'uid']
+const FRESH_FILE_FIELDS = ['name', 'fileType', 'wpsFileId', 'filePath', 'aiBlocked', 'aiBlockRestored', 'uid']
 
 function keepTab(t, ctx) {
   const kind = tabKind(t)
