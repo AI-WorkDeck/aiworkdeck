@@ -467,34 +467,20 @@ public class ProjectFileService {
     }
 
     /**
-     * write_file：同名已登记就就地覆盖内容，否则一次建好带内容的文件。两条路都先查空间再写盘；
-     * 失败时整笔回滚，不留没有登记的文件。磁盘上有同名但没有登记的文件时换个序号，不碰那一份。
-     * 拿所有者锁前先查一次精确同名：拿锁前已有才就地覆盖，拿锁前没有、拿锁后才出现说明并发新建，
-     * 走 RENAME 另存保留两份内容；只差大小写/组合写法的冲突判断仍放在锁内完成（dev-board#2706）。
+     * write_file 新建：一次建好带内容的文件，从不覆盖已有的（dev-board#3122）。名字被占着就按 RENAME 规则加编号另存，
+     * 在用的、回收站里的、磁盘上没登记的都算占着，只差大小写或 Unicode 写法也算。先查空间再写盘；
+     * 失败时整笔回滚，不留没有登记的文件。改已有的文件走 {@link #overwriteBinaryContent}。
      */
     @Transactional
     public ProjectFile writeFileContent(Long projectId, Long parentId, String name, String fileType, byte[] content,
                                         Long userId) {
         parentId = resolveParentId(projectId, parentId);
-        String trimmed = name.trim();
-        boolean existedBeforeLock = projectFileRepository
-                .findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parentId, trimmed)
-                .isPresent();
-        if (cloudStorageQuota != null && cloudStorageQuota.isEnabled()) {
-            cloudStorageQuota.requireProjectCapacity(projectId, 0);
-        }
-        Optional<ProjectFile> existing = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(
-                projectId, parentId, trimmed);
-        if (existedBeforeLock && existing.isPresent()) {
-            requireManagedFile(existing.get());
-            return overwriteBinaryContent(projectId, existing.get().getId(), content, userId);
-        }
-        if (existing.isEmpty() && nameHeldByAnotherLiveFile(projectId, parentId, trimmed)) {
-            throw new IllegalArgumentException(LangText.of(
-                    "已存在同名文件：“" + trimmed + "”与另一个在用的文件只差大小写或写法，这次没有写入，原来的文件没有改动。请换一个文件名。",
-                    "a file with this name already exists: \"" + trimmed + "\" differs from another file only in letter case or spelling. Nothing was written and that file was not changed. Use another file name."));
-        }
-        return createFileWithContent(projectId, parentId, trimmed, fileType, userId, ConflictPolicy.RENAME, content, null);
+        // 先取得所有者锁再看有哪些名字：官方云里排在前面的那一笔已经提交，看得到
+        if (cloudStorageQuota != null) cloudStorageQuota.requireProjectCapacity(projectId, 0);
+        java.util.Set<String> used = getAllChildrenIncludingDeleted(projectId, parentId).stream()
+                .map(f -> foldPath(f.getName())).collect(java.util.stream.Collectors.toSet());
+        String free = resolveConflictingName(projectId, parentId, name.trim(), used);
+        return createFileWithContent(projectId, parentId, free, fileType, userId, ConflictPolicy.RENAME, content, null);
     }
 
     /** 生成耗时文件（如 PPT）前在事务外预检云端空间：不占所有者锁与数据库连接，无空间或已满时当场拒绝（dev-board#2706）。 */
@@ -510,6 +496,15 @@ public class ProjectFileService {
         if (cloudStorageQuota != null && cloudStorageQuota.isEnabled() && projectId != null) {
             cloudStorageQuota.requireProjectCapacity(projectId, 0L);
         }
+    }
+
+    /** 这个文件夹里叫这个名字的在用文件，只差大小写也算，完全同名的优先；没有回 null。 */
+    public ProjectFile liveFileNamed(Long projectId, Long parentId, String name) {
+        return projectFileRepository.findByProjectIdAndParentId(projectId, parentId).stream()
+                .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()) && !Boolean.TRUE.equals(f.getIsFolder()))
+                .filter(f -> foldPath(name).equals(foldPath(f.getName())))
+                .min(java.util.Comparator.comparing(f -> !name.equals(f.getName())))
+                .orElse(null);
     }
 
     private ProjectFile createFileInternal(Long projectId, Long parentId, String name, String fileType,
@@ -1120,7 +1115,13 @@ public class ProjectFileService {
      * </ul>
      */
     private String resolveConflictingName(Long projectId, Long parentId, String name) {
-        if (claimPath(buildPhysicalPath(projectId, parentId, name)) && !conflictingNameTaken(projectId, parentId, name)) {
+        return resolveConflictingName(projectId, parentId, name, java.util.Set.of());
+    }
+
+    /** 同上，另避开 used 里的名字（{@link #foldPath} 之后的写法）。 */
+    private String resolveConflictingName(Long projectId, Long parentId, String name, java.util.Set<String> used) {
+        if (!used.contains(foldPath(name)) && claimPath(buildPhysicalPath(projectId, parentId, name))
+                && !conflictingNameTaken(projectId, parentId, name)) {
             return name;
         }
         String base = name;
@@ -1132,7 +1133,8 @@ public class ProjectFileService {
         }
         for (int i = 1; i <= 1000; i++) {
             String candidate = base + " (" + i + ")" + ext;
-            if (claimPath(buildPhysicalPath(projectId, parentId, candidate)) && !conflictingNameTaken(projectId, parentId, candidate)) {
+            if (!used.contains(foldPath(candidate)) && claimPath(buildPhysicalPath(projectId, parentId, candidate))
+                    && !conflictingNameTaken(projectId, parentId, candidate)) {
                 return candidate;
             }
         }
