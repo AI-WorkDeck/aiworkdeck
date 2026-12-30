@@ -443,6 +443,36 @@ class TabularCollabServiceTest {
         assertEquals(1501, ((Map<?, ?>) last.get(0).get("target")).get("fileId"));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest(name = "case deleted meanwhile: {0}")
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    @DisplayName("抽取完成的通知：核对权限之后案卷才被删，不留下通知（dev-board#3032）")
+    void aFinishedRunOfACaseDeletedMeanwhileLeavesNoNotice(boolean deleted) {
+        var factory = new org.springframework.beans.factory.support.DefaultListableBeanFactory();
+        var center = new com.checkba.service.messagecenter.MessageCenterService(notices, users, projects, memberRepo, memberService,
+                factory.getBeanProvider(com.checkba.service.messagecenter.MessageCenterSource.class),
+                factory.getBeanProvider(com.checkba.service.messagecenter.MessageCenterAccessPolicy.class), new com.fasterxml.jackson.databind.ObjectMapper());
+        var permissions = org.mockito.Mockito.mock(ProjectMemberService.class, org.mockito.AdditionalAnswers.delegatesTo(memberService));
+        org.mockito.Mockito.doAnswer(inv -> {
+            if (deleted) java.util.concurrent.CompletableFuture.runAsync(() -> projects.deleteById(project.getId())).join();
+            return false;
+        }).when(permissions).isClient(project.getId(), owner.getId());
+        var notification = new TabularNotificationService(center, notices, permissions, memberRepo, projects, users,
+                notificationGate(), new com.fasterxml.jackson.databind.ObjectMapper());
+        var run = new com.checkba.model.entity.ExtractionRun();
+        run.setId("01SYNTHETICRUN000000000000");
+        run.setPluginId("tabular-review");
+        run.setProjectId(project.getId());
+        run.setTableRef(tableId);
+        run.setUserId(owner.getId());
+        run.setFilesTotal(10);
+        try {
+            new org.springframework.transaction.support.TransactionTemplate(tx).executeWithoutResult(status -> notification.completed(run));
+        } catch (RuntimeException e) {
+            assertTrue(deleted, "案卷还在，不该报错：" + e);
+        }
+        assertEquals(deleted ? 0 : 1, notices.count());
+    }
+
     @Test
     void clientAuditMetadataIsBoundedBeforePersistenceWithoutTruncatingValues() {
         String source = "s".repeat(1024), batch = "b".repeat(1024);

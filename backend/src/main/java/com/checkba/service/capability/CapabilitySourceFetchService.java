@@ -3,6 +3,7 @@
 
 package com.checkba.service.capability;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.util.ProductIdentity;
 import com.checkba.util.SsrfGuard;
@@ -119,7 +120,7 @@ public class CapabilitySourceFetchService {
             deleteTree(dir);
             throw e;
         }
-        log.info("能力包源码已拉取: {}/{}@{} files={} bytes={}", owner, repo, ref,
+        log.info("能力包源码已拉取: from={} files={} bytes={}", LogSafe.chars(owner + "/" + repo + "@" + ref),
                 extracted.files.size(), extracted.total);
         return new Source(owner, repo, ref, extracted.commit, dir, extracted.files, extracted.total);
     }

@@ -69,6 +69,21 @@ class PluginSpiEvidenceRetrieverTest {
     }
 
     @Test
+    @DisplayName("远程一轮（dev-board#1918）：标记随请求带进线程池，provider 不执行；电脑上照常")
+    void aRemoteQueryNeverReachesTheProvider() {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        EvidenceProvider counting = new EvidenceProvider() {
+            @Override public String sourceId() { return "demo.src"; }
+            @Override public List<com.checkba.plugin.api.evidence.EvidenceItem> retrieve(
+                    com.checkba.plugin.api.evidence.EvidenceQuery query) { calls.incrementAndGet(); return List.of(publicItem("e1")); }
+        };
+        var r = new PluginSpiEvidenceRetriever("demo.src", counting, () -> true);
+        assertEquals(List.of(), r.retrieve(new EvidenceQuery("42", "劳动合同", null, List.of(), Map.of(), 10, true)));
+        assertEquals(0, calls.get());
+        assertEquals(1, r.retrieve(query()).size());
+    }
+
+    @Test
     @DisplayName("provider 抛异常 / 返回 null：空列表降级，不炸编排")
     void degradesOnFailure() {
         EvidenceProvider throwing = provider("demo.src", null);

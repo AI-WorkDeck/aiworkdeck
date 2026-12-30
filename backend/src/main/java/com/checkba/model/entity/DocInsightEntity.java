@@ -26,7 +26,7 @@ import java.time.LocalDateTime;
  *
  * <p>NOT_FOUND 与 UNAVAILABLE 分开是因为用户的下一步完全不同：
  * 前者「文档里这家公司/这个条号可能写错了」，后者「过一会儿再试/去查账」。
- * 把「查无此企业」混进 UNAVAILABLE 会让窗格摆出一句「请联系 hi@aiworkdeck.com」——
+ * 把「查无此企业」混进 UNAVAILABLE 会让窗格摆出一句「请联系 客服邮箱」——
  * 对着一家虚构公司让用户去找客服（dev-board#395）。
  */
 @Entity

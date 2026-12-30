@@ -56,6 +56,7 @@ public class DdWorkflowService {
 
     public void requireContributor(Long projectId, Long userId) {
         requireMember(projectId, userId);
+        permissions.requireActiveOwner(projectId);
         if (members.findByProjectIdAndUserId(projectId, userId)
                 .map(m -> "READ_ONLY".equals(m.getRole())).orElse(false)
                 || (!fileAccess.isClient(projectId, userId) && !permissions.hasWritePermission(projectId, userId))) {

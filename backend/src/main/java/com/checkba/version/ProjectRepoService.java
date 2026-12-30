@@ -90,6 +90,8 @@ import java.util.TreeMap;
  */
 @Service
 public class ProjectRepoService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     private static final org.slf4j.Logger log =
             org.slf4j.LoggerFactory.getLogger(ProjectRepoService.class);
@@ -114,6 +116,7 @@ public class ProjectRepoService {
 
     private final ProjectStorageResolver storageResolver;
     private final LocalVersionObjectStore objectStore;
+    private DiskUsage diskUsage = DiskUsage.SYSTEM;
     private ICloudFileMaterializer iCloudFileMaterializer = new ICloudFileMaterializer();
     public static final String OBJECT_FORMAT_TRAILER = "X-AWD-Object-Format: 1";
 
@@ -262,6 +265,23 @@ public class ProjectRepoService {
     }
 
     /**
+     * What this project's history takes on this disk: the repository and the stored large files (dev-board#2792).
+     * Unlike {@link #repoSizeBytes} it counts the space given to the files, not their length, subtracts nothing,
+     * and reports an error instead of a number that is too small.
+     */
+    public long diskUsageBytes(long projectId) throws IOException {
+        // Only sha256/: the old copies that "free up space" keeps for a moment are not versions.
+        // Without this an unplugged disk would look like "no history".
+        Files.readAttributes(storageResolver.globalRoot(), java.nio.file.attribute.BasicFileAttributes.class);
+        return Math.addExact(diskUsage.bytes(gitDir(projectId)), diskUsage.bytes(objectStore.objectsRoot(projectId)));
+    }
+
+    /** True where the system cannot tell the space given to files, so {@link #diskUsageBytes} is an estimate. */
+    public boolean diskUsageIsEstimate() { return diskUsage.approximate(); }
+
+    void setDiskUsageForTest(DiskUsage diskUsage) { this.diskUsage = diskUsage; }
+
+    /**
      * 删掉整个版本库目录（关闭版本记录用，dev-board#438）。
      *
      * <p><b>只动 gitDir 与本项目版本对象目录，绝不碰工作区</b>——工作区里是律师自己的文件，关闭版本记录
@@ -324,6 +344,10 @@ public class ProjectRepoService {
     private static final List<String> DEFAULT_EXCLUDE_RULES = List.of(
             EXCLUDE_RULE_OFFICE_LOCK,
             EXCLUDE_RULE_NESTED_METADATA,
+            // Half-written comparison and archive files of ProjectFileService, left behind by a crash (dev-board#2792).
+            "/.awd/*.tmp",
+            // Editable PPTX export staging files written next to the target before atomic move (dev-board#2706).
+            ".pptx-export-*",
             ".mobile-moves/", // Recoverable mobile-move originals are not version content.
             // The desktop shell's link to the installed backend (D21, desktop/main/services/backend-link.js).
             // Java on Windows walks a junction as a plain directory, so a project rooted at or above the
@@ -945,6 +969,17 @@ public class ProjectRepoService {
         }
     }
 
+    private static List<String> filesOnDisk(Repository repo) throws IOException {
+        List<String> files = new ArrayList<>();
+        try (var walk = new org.eclipse.jgit.treewalk.TreeWalk(repo)) {
+            walk.addTree(new org.eclipse.jgit.treewalk.FileTreeIterator(repo));
+            walk.setFilter(new org.eclipse.jgit.treewalk.filter.NotIgnoredFilter(0));
+            walk.setRecursive(true);
+            while (walk.next()) files.add(walk.getPathString());
+        }
+        return files;
+    }
+
     private void stageAll(Git git) throws Exception {
         stageAll(git, null);
     }
@@ -983,6 +1018,7 @@ public class ProjectRepoService {
             }
             editor.commit();
         } finally { index.unlock(); }
+        VersionObjectFilters.addNewFiles(repo, changes == null ? filesOnDisk(repo) : changes.getUntracked());
         VersionObjectFilters.staging(() -> {
             if (paths == null) {
                 git.add().addFilepattern(".").call();
@@ -1458,7 +1494,9 @@ public class ProjectRepoService {
                 // 就是库里那个中文哨兵「本机用户」，英文界面的时间线会照原样显示中文
                 // （dev-board#351）；这里按当前界面语言替换后再交给 UI，真实用户名（含云端
                 // 协作方的署名）一个字都不动，Git 对象一字节都没碰。
-                LocalIdentityService.displayNameOf(c.getAuthorIdent().getName()),
+                // On the server, a colleague whose account is gone is shown as a deleted user (dev-board#2715).
+                com.checkba.service.account.AccountNames.author(accountNames, LocalIdentityService.displayNameOf(c.getAuthorIdent().getName()),
+                        c.getAuthorIdent().getEmailAddress()),
                 // 邮箱是账户级身份的唯一可靠线索（见 VersionAuthorResolver），原值直出：
                 // 它不是给人看的字符串，不做本地化、不做任何改写。
                 c.getAuthorIdent().getEmailAddress(),
@@ -2140,6 +2178,54 @@ public class ProjectRepoService {
         } catch (IOException e) { throw new VersionException("读取版本对象索引失败", e); }
     }
 
+    /** The project's own files, as version history sees them (dev-board#2792). */
+    List<Path> projectFiles(long projectId) throws IOException {
+        try (Repository repo = open(projectId)) {
+            Path root = repo.getWorkTree().toPath();
+            return filesOnDisk(repo).stream().map(root::resolve).toList();
+        }
+    }
+
+    /** False for a file that is only in iCloud and would have to be downloaded first. */
+    boolean isLocalFile(Path file) { return iCloudFileMaterializer.isLocal(file); }
+
+    /** Where every version can be reached from: all branches, drafts and other refs, and HEAD. */
+    List<String> historyTips(long projectId) throws IOException {
+        Set<String> tips = new java.util.TreeSet<>();
+        try (Repository repo = open(projectId); RevWalk walk = new RevWalk(repo)) {
+            List<ObjectId> ids = new ArrayList<>();
+            for (var ref : repo.getRefDatabase().getRefs()) if (ref.getObjectId() != null) ids.add(ref.getObjectId());
+            ObjectId head = repo.resolve("HEAD");
+            if (head != null) ids.add(head);
+            for (ObjectId id : ids) {
+                if (walk.peel(walk.parseAny(id)) instanceof RevCommit commit) tips.add(commit.name());
+            }
+        }
+        return List.copyOf(tips);
+    }
+
+    /** Every stored object that a version reachable from {@code tips} needs. Fails when a version cannot be read. */
+    List<LocalVersionObjectStore.ObjectRef> objectPointersFrom(long projectId, List<String> tips) throws IOException {
+        Set<LocalVersionObjectStore.ObjectRef> objects = new LinkedHashSet<>();
+        try (Repository repo = open(projectId); RevWalk walk = new RevWalk(repo)) {
+            for (String tip : tips) walk.markStart(walk.parseCommit(ObjectId.fromString(tip)));
+            Set<ObjectId> seen = new java.util.HashSet<>();   // most files are the same in most versions
+            for (RevCommit commit : walk) {
+                if (!hasObjectFormat(commit) || !seen.add(commit.getTree().getId())) continue;
+                try (TreeWalk tree = new TreeWalk(repo)) {
+                    tree.addTree(commit.getTree());
+                    tree.setRecursive(true);
+                    while (tree.next()) {
+                        if (tree.getFileMode(0).getObjectType() != Constants.OBJ_BLOB || !seen.add(tree.getObjectId(0))) continue;
+                        var pointer = pointerAt(repo, commit, repo.open(tree.getObjectId(0)));
+                        if (pointer != null) objects.add(pointer);
+                    }
+                }
+            }
+        }
+        return List.copyOf(objects);
+    }
+
     private Map<String, Set<LocalVersionObjectStore.ObjectRef>> pointerPathsAt(Repository repo, String ref) throws IOException {
         Map<String, Set<LocalVersionObjectStore.ObjectRef>> paths = new LinkedHashMap<>();
         try (RevWalk walk = new RevWalk(repo)) {
@@ -2228,7 +2314,7 @@ public class ProjectRepoService {
                     var commit = new org.eclipse.jgit.lib.CommitBuilder();
                     commit.setTreeId(filtered.writeTree(inserter));
                     commit.setParentId(previous);
-                    var author = new org.eclipse.jgit.lib.PersonIdent("AI WorkDeck", "system@aiworkdeck.local");
+                    var author = new org.eclipse.jgit.lib.PersonIdent(com.checkba.brand.BrandConfig.get().name(), "system@aiworkdeck.local");
                     commit.setAuthor(author);
                     commit.setCommitter(author);
                     commit.setMessage("整理项目记录\n\nX-AWD-Kind: auto\n"
@@ -2307,7 +2393,7 @@ public class ProjectRepoService {
     }
 
     /** C12：这个对象不在本机/案件库，而是共享人声明了「仅在本机」（大小一致）。 */
-    private boolean declaredLocalOnly(long projectId, LocalVersionObjectStore.ObjectRef object) {
+    boolean declaredLocalOnly(long projectId, LocalVersionObjectStore.ObjectRef object) {
         var plans = objectPlans == null ? null : objectPlans.getIfAvailable();
         if (plans == null || !plans.hasLocalOnly(projectId) || !plans.isDeclaredLocalOnly(projectId, object)) return false;
         // W note: never hash large objects on every status call — presence with the right size is enough here
@@ -3192,14 +3278,48 @@ public class ProjectRepoService {
         }
     }
 
+    private java.time.Clock gcClock = java.time.Clock.systemUTC();
+
+    void setGcClockForTest(java.time.Clock clock) { this.gcClock = clock; }
+
+    /** 重打包后磁盘上至少还要剩这么多，别的程序和下一次保存要用。 */
+    static final long GC_DISK_RESERVE_BYTES = 1024L * 1024 * 1024;
+
+    private java.util.function.ToLongFunction<java.io.File> gcFreeSpace = java.io.File::getUsableSpace;
+
+    void setGcFreeSpaceForTest(java.util.function.ToLongFunction<java.io.File> freeSpace) { this.gcFreeSpace = freeSpace; }
+
     /**
      * 重打包并清理不可达对象。
      * 只动不可达对象（失败的合并、已丢弃工作段的悬空提交）——
      * 可达历史一个不动，这是「历史永不重写」的一部分。
+     *
+     * <p>自上次重打包以来没有任何变化的仓库整个跳过（dev-board#2792）：重打包会把包文件从头写一遍，
+     * 含视频的老仓库每晚白写好几 GB。失败、JGit 因别的清理占着 {@code gc.pid} 而没做、
+     * 或磁盘放不下新包时都不落印记，下一晚照常再试。
      */
     public void gc(long projectId) {
-        try (Repository repo = open(projectId); Git git = new Git(repo)) {
-            git.gc().call();
+        try (Repository repo = open(projectId)) {
+            RepoGcStamp.deleteUnfinishedPacks(repo, gcClock.instant());
+            if (RepoGcStamp.isCurrent(repo, gcClock.instant())) return;
+            // Git.gc() 不说到底做没做；GC.gc() 在被 gc.pid 挡下时返回空列表。
+            var gc = new org.eclipse.jgit.internal.storage.file.GC(
+                    (org.eclipse.jgit.internal.storage.file.FileRepository) repo);
+            gc.setPackConfig(new org.eclipse.jgit.storage.pack.PackConfig(repo));
+            // 新包写完才删旧包，最多要多占一份仓库的大小。
+            var size = gc.getStatistics();
+            long needed = size.sizeOfPackedObjects + size.sizeOfLooseObjects + GC_DISK_RESERVE_BYTES;
+            long free = gcFreeSpace.applyAsLong(repo.getDirectory());
+            if (free < needed) {
+                log.warn("磁盘空间不够，跳过仓库维护: project={} 需要={} 可用={}", projectId, needed, free);
+                return;
+            }
+            var packsBefore = RepoGcStamp.packs(repo);
+            if (gc.gc().get().isEmpty()) {
+                log.info("仓库维护这次没有执行，下一晚再试: project={}", projectId);
+                return;
+            }
+            RepoGcStamp.write(repo, packsBefore, gcClock.instant());
         } catch (Exception e) {
             log.warn("仓库维护失败: project={}", projectId, e);
         }

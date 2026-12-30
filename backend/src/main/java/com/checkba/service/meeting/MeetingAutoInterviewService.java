@@ -3,6 +3,7 @@
 
 package com.checkba.service.meeting;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.MeetingRecording;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.MeetingRecordingRepository;
@@ -45,7 +46,7 @@ import java.util.Set;
 @Service
 public class MeetingAutoInterviewService {
 
-    static final String SETTING_PREFIX = "meeting.auto-interview.project.";
+    public static final String SETTING_PREFIX = "meeting.auto-interview.project.";
     /** 每段送给模型的转写稿上限（字符），长录音按段整理后顺序拼接，不截断。 */
     static final int CHUNK_CHARS = 12_000;
     private static final String SOURCE_ID = "meeting-auto-interview";
@@ -62,6 +63,9 @@ public class MeetingAutoInterviewService {
     private final SystemSettingService settings;
     private final ObjectProvider<MessageCenterService> messages;
     Drafter drafter;
+    /** The transcript is the text of the recording file, so the mark on that file covers it (dev-board#2801). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
     public MeetingAutoInterviewService(MeetingRecordingRepository meetings,
                                        MeetingRecordingService meetingService,
@@ -76,14 +80,15 @@ public class MeetingAutoInterviewService {
         this.settings = settings;
         this.messages = messages;
         this.drafter = (projectId, userId, system, user) -> {
-            Response<AiMessage> r = PlatformAiUserScope.call(userId, () -> models.getObject().getAuxChatModel()
-                    .generate(List.of(SystemMessage.from(system), UserMessage.from(user))));
+            var model = PlatformAiUserScope.call(userId, () -> models.getObject().getAuxChatModel());
+            Response<AiMessage> r = PlatformAiUserScope.call(userId, () -> model.generate(List.of(SystemMessage.from(system), UserMessage.from(user))));
             try {
                 TokenUsageService tokens = usage.getIfAvailable();
                 if (tokens != null && r.tokenUsage() != null)
-                    tokens.recordUsage(projectId, userId, models.getObject().auxModelIdInEffect(), r.tokenUsage(), null);
+                    tokens.recordUsage(projectId, userId,
+                            models.getObject().modelIdOf(model), r.tokenUsage(), null);
             } catch (Exception e) {
-                log.warn("auto interview usage record failed: {}", e.toString());
+                log.warn("auto interview usage record failed: {}", LogSafe.why(e));
             }
             return r.content() == null ? "" : r.content().text();
         };
@@ -100,8 +105,8 @@ public class MeetingAutoInterviewService {
     /** 面板录音建档后调用：开关开着就让这条记录走自动流水线。 */
     public MeetingRecording markIfEnabled(MeetingRecording meeting) {
         if (meeting == null || meeting.getAutoInterview() != null || !isEnabled(meeting.getProjectId())) return meeting;
-        meeting.setAutoInterview(MeetingRecording.AUTO_PENDING);
-        return meetings.save(meeting);
+        MeetingRecording updated = meetings.updateAutoInterview(meeting, MeetingRecording.AUTO_PENDING);
+        return updated == null ? meeting : updated;
     }
 
     /**
@@ -114,8 +119,8 @@ public class MeetingAutoInterviewService {
         try {
             meeting = meetingService.registerExisting(projectId, fileId, userId);
             if (meeting.getAutoInterview() != null || !MeetingRecording.STATUS_RECORDED.equals(meeting.getStatus())) return;
-            meeting.setAutoInterview(MeetingRecording.AUTO_PENDING);
-            meeting = meetings.save(meeting);
+            meeting = meetings.updateAutoInterview(meeting, MeetingRecording.AUTO_PENDING);
+            if (meeting == null) return;
             if (!transcriptionService.isConfigured() || transcriptionService.recordingNoticePending()) {
                 fail(meeting, LangText.of("转写服务未就绪（未配置或尚未确认转写告知），录音已保存，可在会议录音面板手动转写。",
                         "Transcription is not ready (not configured or the transcription notice is not confirmed). "
@@ -124,7 +129,7 @@ public class MeetingAutoInterviewService {
             }
             transcriptionService.startTranscription(meeting.getId());
         } catch (Exception e) {
-            log.warn("auto interview: landing hook failed project={} file={}: {}", projectId, fileId, e.toString());
+            log.warn("auto interview: landing hook failed project={} file={}: {}", projectId, fileId, LogSafe.why(e));
             if (meeting != null && meeting.getId() != null && MeetingRecording.AUTO_PENDING.equals(meeting.getAutoInterview())) {
                 fail(meetings.findById(meeting.getId()).orElse(meeting), brief(e));
             }
@@ -146,14 +151,14 @@ public class MeetingAutoInterviewService {
         try {
             pending = meetings.findByAutoInterviewIn(Set.of(MeetingRecording.AUTO_PENDING));
         } catch (Exception e) {
-            log.debug("auto interview tick skipped: {}", e.toString());
+            log.debug("auto interview tick skipped: {}", LogSafe.why(e));
             return;
         }
         for (MeetingRecording m : pending) {
             try {
                 advance(m);
             } catch (Exception e) {
-                log.warn("auto interview: meeting {} failed: {}", m.getId(), e.toString());
+                log.warn("auto interview: meeting {} failed: {}", m.getId(), LogSafe.why(e));
             }
         }
     }
@@ -161,8 +166,7 @@ public class MeetingAutoInterviewService {
     void advance(MeetingRecording m) {
         // 开关在途中关掉：不再继续（已提交的转写照常完成，只是不自动生成笔录）
         if (!isEnabled(m.getProjectId())) {
-            m.setAutoInterview(null);
-            meetings.save(m);
+            meetings.updateAutoInterview(m, null);
             return;
         }
         if (MeetingRecording.STATUS_TRANSCRIBING.equals(m.getStatus())) {
@@ -181,13 +185,16 @@ public class MeetingAutoInterviewService {
 
     private void generate(MeetingRecording m) {
         // 先认领再调模型：同一条记录只会被生成一次（进程中断后见 resetInterrupted）
-        m.setAutoInterview(MeetingRecording.AUTO_GENERATING);
-        m = meetings.save(m);
+        m = meetings.updateAutoInterview(m, MeetingRecording.AUTO_GENERATING);
+        if (m == null) return;
         try {
             List<String> chunks = chunks(meetingService.renderTranscriptText(m));
             if (chunks.isEmpty()) throw new IllegalStateException(LangText.of("暂无转写内容", "No transcript content"));
             StringBuilder body = new StringBuilder();
             for (int i = 0; i < chunks.size(); i++) {
+                if (!meetings.existsById(m.getId())) return; // 录音或案卷已删：不再发给模型
+                String refusal = com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, m);
+                if (refusal != null) throw new IllegalStateException(refusal);
                 String text = drafter.draft(m.getProjectId(), m.getCreatedBy(), systemPrompt(),
                         LangText.of("转写稿第 " + (i + 1) + "/" + chunks.size() + " 段：\n", "Transcript part " + (i + 1) + "/" + chunks.size() + ":\n")
                                 + chunks.get(i));
@@ -195,22 +202,23 @@ public class MeetingAutoInterviewService {
                 if (!body.isEmpty()) body.append('\n');
                 body.append(text.trim());
             }
+            if (!meetings.existsById(m.getId())) return;
             ProjectFile file = meetingService.saveInterviewDocx(m, m.getCreatedBy(), body.toString());
-            m.setAutoInterview(MeetingRecording.AUTO_DONE);
-            meetings.save(m);
+            MeetingRecording completed = meetings.updateAutoInterview(m, MeetingRecording.AUTO_DONE);
+            if (completed == null) return;
             notify(m, "done", LangText.of("访谈笔录已生成", "Interview record generated"),
                     LangText.of("「" + m.getTitle() + "」已自动转写并生成「" + file.getName() + "」，请核对后使用。",
                             "\"" + m.getTitle() + "\" was transcribed and \"" + file.getName() + "\" was generated. Please review it before use."));
         } catch (Exception e) {
-            log.warn("auto interview: generation failed meeting={}: {}", m.getId(), e.toString());
-            fail(meetings.findById(m.getId()).orElse(m), LangText.of("生成笔录失败：", "Interview record generation failed: ") + brief(e)
+            log.warn("auto interview: generation failed meeting={}: {}", m.getId(), LogSafe.why(e));
+            fail(m, LangText.of("生成笔录失败：", "Interview record generation failed: ") + brief(e)
                     + LangText.of(" 转写稿已保留，可在会议录音面板手动生成。", " The transcript is kept; generate it manually from the recording panel."));
         }
     }
 
     private void fail(MeetingRecording m, String reason) {
-        m.setAutoInterview(MeetingRecording.AUTO_FAILED);
-        meetings.save(m);
+        MeetingRecording failed = meetings.updateAutoInterview(m, MeetingRecording.AUTO_FAILED);
+        if (failed == null) return;
         notify(m, "failed", LangText.of("录音自动转写/笔录未完成", "Automatic transcription / interview record not completed"),
                 "「" + m.getTitle() + "」" + reason);
     }
@@ -223,7 +231,7 @@ public class MeetingAutoInterviewService {
                     List.of(m.getCreatedBy()), m.getProjectId(), "meeting-" + m.getId() + "-interview-" + outcome,
                     "notification", title, body.length() > 4000 ? body.substring(0, 4000) : body, "none", Map.of());
         } catch (Exception e) {
-            log.warn("auto interview: notification failed meeting={}: {}", m.getId(), e.toString());
+            log.warn("auto interview: notification failed meeting={}: {}", m.getId(), LogSafe.why(e));
         }
     }
 

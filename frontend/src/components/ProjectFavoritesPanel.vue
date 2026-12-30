@@ -41,7 +41,7 @@
                   <view class="favo-btn danger" @tap.stop="requestDelete(fav.id)" :title="$t('panels.pfDeleteTitle')">
                     <text class="icon">×</text>
                   </view>
-                  <view v-if="confirmDeleteId === fav.id" class="delete-popover" @tap.stop>
+                  <view v-if="confirmDeleteId === fav.id" class="delete-popover awd-float" @tap.stop>
                     <view class="pop-arrow"></view>
                     <text class="pop-text">{{ $t('panels.pfConfirmDeleteText') }}</text>
                     <view class="pop-row">
@@ -272,7 +272,7 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-/* Unified AI WorkDeck Palette */
+/* Shared palette */
 
 .favorites-panel {
   height: 100%;

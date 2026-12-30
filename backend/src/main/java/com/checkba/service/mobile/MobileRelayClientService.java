@@ -3,13 +3,18 @@
 
 package com.checkba.service.mobile;
 
+import com.checkba.util.ExactLengthInputStream;
+import com.checkba.util.LogSafe;
+import com.checkba.model.entity.HandDeletedFile;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.account.AccountService;
+import com.checkba.service.CompanyNetworkBlock;
 import com.checkba.service.LangText;
 import com.checkba.service.LocalIdentityService;
+import com.checkba.storage.StorageService;
 import com.checkba.storage.StorageServiceFactory;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,6 +44,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
@@ -48,16 +54,23 @@ import java.util.Objects;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 桌面侧手机同步客户端（spec：aiworkdeck_mobile docs/specs/2026-08-20-project-sync-relay.md）。
  *
  * <p>账户已连接（本机持有 awdk_）时自动工作，零配置：
  * <ul>
- *   <li>用 awdk_ 到云中转后端换 awdt_ 设备令牌（存 ~/.aiworkdeck/mobile-relay.json，0600）；</li>
+ *   <li>用 awdk_ 到云中转后端换 awdt_ 设备令牌（存 ${awd.data-dir}/mobile-relay.json，0600）；</li>
  *   <li>周期把本机项目清单 {key, name} 推到云端目录（手机端「选择项目」的数据源）；</li>
  *   <li>轮询中转区取回现场影像，落到项目「现场影像/YYYY-MM-DD/」，落盘成功即 ACK
  *       （云端 ACK 后立即删 blob——落地即删）。</li>
@@ -84,10 +97,12 @@ public class MobileRelayClientService {
     private final boolean localMode;
     private final String configuredBaseUrl;
     @Autowired(required = false) private ProjectCatalogService projectCatalog;
+    @Autowired(required = false) private com.checkba.repository.HandDeletedFileRepository handDeletedFiles;
     @Autowired(required = false) private com.checkba.repository.ProjectRemoteRepository projectRemotes;
     @Autowired(required = false) private com.checkba.repository.CloudConnectionRepository cloudConnections;
     @Autowired(required = false) private com.checkba.service.task.ProjectTaskService mobileTasks;
     @Autowired(required = false) private com.checkba.service.ProjectProfileService mobileProfiles;
+    @Autowired(required = false) private com.checkba.service.ProjectFileAccessService mobileFileAccess;
     @Autowired(required=false) private DesktopAssistantCopyImportService assistantCopyImporter;
     @Autowired(required=false) private com.checkba.repository.DesktopAssistantCopyReceiptRepository assistantCopyReceipts;
     private final AtomicBoolean assistantCopyRunning = new AtomicBoolean();
@@ -320,8 +335,14 @@ public class MobileRelayClientService {
         ProjectFile folder = projectFileService.getFilesByParent(targetProjectId, null).stream()
                 .filter(f -> Boolean.TRUE.equals(f.getIsFolder()) && "云端文件".equals(f.getName())).findFirst()
                 .orElseGet(() -> projectFileService.createFolder(targetProjectId, null, "云端文件", userId));
-        ProjectFile existing = projectFileService.getFilesByParent(targetProjectId, folder.getId()).stream()
-                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && landed.equals(f.getName())).findFirst().orElse(null);
+        Map<String, String> ids = Map.of("cloudFetchId", documentOrigin() + ":" + marker);
+        List<ProjectFile> fetched = projectFileService.getFilesByParent(targetProjectId, folder.getId()).stream()
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder())).toList();
+        // 早期取回的没有编号，只有名字
+        ProjectFile sameName = fetched.stream().filter(f -> landed.equals(f.getName()) && mayBeSame(f, ids)).findFirst().orElse(null);
+        ProjectFile existing = fetched.stream().filter(f -> sameIds(f, ids)).findFirst().orElse(null);
+        // 回执一发云端即删传输原件：只凭名字不补回执，下载后内容一致才算同一份
+        if (existing == null && (transferId == null || alreadyDelivered)) existing = sameName;
         if (existing != null) {
             requireCatalogAccountScope(scope);
             if (projectCatalog != null) projectCatalog.preserveImportedFileUid(existing, fileUid);
@@ -332,26 +353,33 @@ public class MobileRelayClientService {
         String storagePath = "projects/" + targetProjectId + "/云端文件/" + landed;
         String temp = "projects/" + targetProjectId + "/.catalog-" + UUID.randomUUID() + ".tmp";
         var store = storageServiceFactory.getStorageService();
-        boolean moved = false;
+        boolean handedOver = false;
         ProjectFile landedFile;
         try {
             requireCatalogAccountScope(scope);
+            MessageDigest digest = newSha256();
             HttpRequest request = request(session.token(), path, Duration.ofMinutes(10)).header("X-Session-Id", session.token()).GET().build();
             HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream content = response.body()) {
                 if (response.statusCode() != 200 || !response.headers().firstValue("Content-Type").orElse("").startsWith("application/octet-stream")) throw new IOException("Invalid file response");
-                store.save(temp, content);
+                store.save(temp, new java.security.DigestInputStream(content, digest));
                 if (store.load(temp).contentLength() != size) throw new IOException("File length mismatch");
             }
+            String received = HexFormat.of().formatHex(digest.digest());
+            // 核对账户放在移到位之前：不通过时项目里什么都没变
             requireCatalogAccountScope(scope);
-            store.move(temp, storagePath); moved = true;
-            requireCatalogAccountScope(scope);
-            landedFile = projectFileService.createFile(targetProjectId, folder.getId(), landed,
-                    fileTypeOf(landed, "bin"), size, storagePath, null, userId);
+            landedFile = sameName != null && holds(store, sameName.getFilePath(), received)
+                    ? claim(targetProjectId, sameName, ids) : null;
+            if (landedFile == null) {
+                handedOver = true;
+                landedFile = placeAndRegister(store, targetProjectId, folder.getId(), landed, storagePath,
+                        fileTypeOf(landed, "bin"), size, ids, temp, received, userId);
+            }
         } catch (IOException | InterruptedException | RuntimeException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            try { store.delete(moved ? storagePath : temp); } catch (Exception ignored) {}
             throw new IllegalStateException(LangText.of("取回失败，请重试", "Download failed; please retry"), e);
+        } finally {
+            if (!handedOver) deleteTemporary(store, temp);
         }
         requireCatalogAccountScope(scope);
         if (projectCatalog != null) projectCatalog.preserveImportedFileUid(landedFile, fileUid);
@@ -360,6 +388,22 @@ public class MobileRelayClientService {
     }
 
     /** Consent belongs to the connected account, never to this installation. */
+    /**
+     * 本账户在云端服务器上的 AI 单独同意（dev-board#2650）：GET 查、POST 同意、DELETE 不同意。没有连着账户返回 null。
+     * {@code scope} = 开始回答时的 {@link #catalogAccountScope()}：中途换了账户就抛，不把一个人的回答记到另一个人名下。
+     */
+    public JsonNode aiConsent(String method, String scope) {
+        if (!active()) return null;
+        try {
+            HttpResponse<String> response = catalogExchange(beginCatalogSession(scope), method, "/api/ai/cross-border-consent", null);
+            JsonNode data = response.statusCode() == 200 ? mapper.readTree(response.body()) : null;
+            if (data == null || !data.path("applies").isBoolean()) throw new IOException("Consent request failed");
+            return data;
+        } catch (IOException e) {
+            throw new IllegalStateException(LangText.of("云端请求失败", "Cloud request failed"), e);
+        }
+    }
+
     public JsonNode backupConsent() { return backupConsent(false); }
 
     /** {@code retry}: the user opened backup settings (not the 60 s background refresh). */
@@ -367,21 +411,34 @@ public class MobileRelayClientService {
         if (!active()) return mapper.createObjectNode().put("available", false);
         if (retry) retryCloudBackupNow();
         String scope = catalogAccountScope();
-        JsonNode result = backupJson(beginCatalogSession(scope), "GET", "/api/mobile/backup-consent", null);
+        JsonNode result = readConsent(beginCatalogSession(scope));
         ObjectNode out = (ObjectNode) result.deepCopy();
         out.put("accountScope", scope);
         out.put("available", true);
         out.set("objectBackup",mapper.valueToTree(scope.equals(versionBackupScope) ? versionBackupStatus
                 : Map.of("state","idle","pendingObjects",0,"lastError","")));
+        MissingBackups missing = missingBackups;
+        List<String> keys = missing != null && scope.equals(missing.scope()) && out.path("enabled").asBoolean()
+                ? missing.keys() : List.of();
+        out.put("missingBackups", keys.size());
+        out.put("missingBackupsKey", keys.isEmpty() ? "" : keys.size() + "-" + Integer.toHexString(keys.hashCode()));
         return out;
     }
 
+    /**
+     * Every read of the backup consent goes through here. Without {@code backupRead=1} the cloud takes this for an old
+     * desktop and answers {@code canWrite=false} on accounts that never connected usage billing, paid plan or not.
+     */
+    private JsonNode readConsent(CatalogSession session) {
+        return backupJson(session, "GET", "/api/mobile/backup-consent?backupRead=1", null);
+    }
+
     public JsonNode setBackupConsent(boolean enabled, String version, String scope) {
-        if (!enabled) versionBackupGeneration.incrementAndGet();
+        if (!enabled) { versionBackupGeneration.incrementAndGet(); missingBackups = null; }
         quotaPause = null;
         CatalogSession session = beginCatalogSession(scope);
         ObjectNode body = mapper.createObjectNode().put("enabled", enabled).put("consentVersion", version);
-        JsonNode result = backupJson(session, "PUT", "/api/mobile/backup-consent", body);
+        JsonNode result = backupJson(session, "PUT", "/api/mobile/backup-consent?backupRead=1", body);
         if (enabled) {
             dispatchNudge("backup", this::syncFileBackups);
             dispatchNudge("version-backup", this::syncVersionObjectBackups);
@@ -450,7 +507,7 @@ public class MobileRelayClientService {
     private void requireVersionBackupActive(CatalogSession session,long generation) {
         requireCatalogAccountScope(session.scope());
         if(generation!=versionBackupGeneration.get()) throw new java.util.concurrent.CancellationException();
-        JsonNode consent=backupJson(session,"GET","/api/mobile/backup-consent",null);
+        JsonNode consent=readConsent(session);
         if(!consent.path("enabled").asBoolean() || !cloudAllowed(consent,"canWrite")
                 || (session.epoch!=null && consent.path("cloudAccess").path("epoch").asLong(-1)!=session.epoch)
                 || generation!=versionBackupGeneration.get()) throw new java.util.concurrent.CancellationException();
@@ -467,18 +524,26 @@ public class MobileRelayClientService {
         JsonNode status=versionObjectJson(session,"GET",base+query+"&size="+ref.size());
         if(!status.path("complete").asBoolean() || !ref.sha256().equals(status.path("sha256").asText())
                 || status.path("size").asLong(-1)!=ref.size()) throw new IOException("Version object backup is incomplete");
+        List<String> directHosts=com.checkba.brand.BrandConfig.get().fileDownloadHosts(
+                com.checkba.version.OfficialCloudEndpoint.siteOf(accountService.connectionSnapshot().baseUrl()));
+        boolean tryDirect=!directHosts.isEmpty();
         Path temporary=Files.createTempFile("awd-version-restore-",".part");
         try {
             try(OutputStream output=Files.newOutputStream(temporary)) {
                 byte[] buffer=new byte[65536];
                 for(int index=0;index<MobileVersionObjectService.partCount(ref.size());index++) {
                     requireCatalogAccountScope(session.scope());
+                    long expected=Math.min(MobileVersionObjectService.PART_BYTES,ref.size()-index*MobileVersionObjectService.PART_BYTES);
+                    if(tryDirect) {
+                        DirectPart direct=directPart(session,base+"/parts/"+index+"/direct"+query,directHosts,expected,output);
+                        if(direct==DirectPart.WRITTEN) continue;
+                        tryDirect=direct!=DirectPart.NOT_OFFERED;
+                    }
                     HttpRequest request=request(session.token(), base+"/parts/"+index+query,Duration.ofMinutes(10))
                             .header("X-Session-Id",session.token()).GET().build();
                     HttpResponse<InputStream> response;
                     try {response=http.send(request,HttpResponse.BodyHandlers.ofInputStream());}
                     catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException(e);}
-                    long expected=Math.min(MobileVersionObjectService.PART_BYTES,ref.size()-index*MobileVersionObjectService.PART_BYTES);
                     try(InputStream input=new com.checkba.util.DeadlineInputStream(response.body(), Duration.ofSeconds(90))) {
                         requireCatalogAccountScope(session.scope());
                         if(response.statusCode()!=200 || !response.headers().firstValue("Content-Type").orElse("").startsWith("application/octet-stream")
@@ -497,6 +562,38 @@ public class MobileRelayClientService {
             requireCatalogAccountScope(session.scope());
             try(InputStream input=Files.newInputStream(temporary)){versionObjectStore.importObject(projectId,ref,input);}
         } finally {Files.deleteIfExists(temporary);}
+    }
+
+    private enum DirectPart { WRITTEN, FAILED, NOT_OFFERED }
+
+    /**
+     * dev-board#2939：先试从对象存储直接取这一块。落在自己的临时文件里，长度与校验和都对了才接到 output 后面；
+     * 没取成时 output 一个字节都没动，调用方照旧经服务器取。账户换了、接到 output 时写失败，都照样抛出。
+     */
+    private DirectPart directPart(CatalogSession session,String path,List<String> hosts,long expected,OutputStream output) throws IOException {
+        String site=tokenBaseUrl(session.token());
+        if(!directDownloads.mayTry(site)) return DirectPart.NOT_OFFERED;
+        Path part=null;
+        try {
+            try {
+                HttpResponse<String> response=catalogExchange(session,"GET",path,null);
+                if(response.statusCode()==404) {directDownloads.unsupported(site);return DirectPart.NOT_OFFERED;}
+                JsonNode offer=versionObjectResponse(response);
+                if(!offer.path("direct").asBoolean()) return DirectPart.NOT_OFFERED;
+                if(offer.path("size").asLong(-1)!=expected) throw new IOException("Direct download offer does not match");
+                part=directDownloads.newPart();
+                directDownloads.fetch(offer.path("url").asText(),hosts,part,expected,offer.path("sha256").asText(),
+                        ()->requireCatalogAccountScope(session.scope()));
+                directDownloads.succeeded(site);
+            } catch(IOException|IllegalStateException e) {
+                directDownloads.failed(site);
+                log.info("Direct download of a history part failed, using the server instead: {}",LogSafe.why(e));
+                return DirectPart.FAILED;
+            }
+            requireCatalogAccountScope(session.scope());
+            Files.copy(part,output);
+            return DirectPart.WRITTEN;
+        } finally {if(part!=null) Files.deleteIfExists(part);}
     }
 
     /**
@@ -523,7 +620,7 @@ public class MobileRelayClientService {
                         mapper.readTree(response.body()).path("pendingDeletion").asInt(-1));
             } catch(IOException|RuntimeException e) {
                 if(e instanceof java.util.concurrent.CancellationException c) throw c;
-                log.info("Cloud copies of deleted history not purged yet, will retry: project={} ({})",projectId,e.toString());
+                log.info("Cloud copies of deleted history not purged yet, will retry: project={} ({})",projectId,LogSafe.why(e));
             }
         }
     }
@@ -537,8 +634,10 @@ public class MobileRelayClientService {
         try {
             CatalogSession session=beginCatalogSession(catalogAccountScope());
             versionBackupScope=session.scope();
-            consent=backupJson(session,"GET","/api/mobile/backup-consent",null);
+            consent=readConsent(session);
             if(!consent.path("enabled").asBoolean() || !cloudAllowed(consent,"canWrite")) {
+                // dev-board#2265: after a plan ends nothing new is uploaded, but history deleted here still leaves the cloud.
+                if(consent.path("enabled").asBoolean()) purgeDeletedHistory(session);
                 versionBackupStatus=Map.of("state","disabled","pendingObjects",0,"lastError","");return;
             }
             if(quotaPaused(consent)) {
@@ -622,15 +721,14 @@ public class MobileRelayClientService {
         JsonNode consent = null;
         try {
             CatalogSession session = beginCatalogSession(catalogAccountScope());
-            consent = backupJson(session, "GET", "/api/mobile/backup-consent", null);
-            if (!consent.path("enabled").asBoolean() || !cloudAllowed(consent,"canWrite")) return;
-            if (quotaPaused(consent)) return;
+            consent = readConsent(session);
+            if (!consent.path("enabled").asBoolean()) return;
+            // Before the plan and quota checks: deleting needs neither, and it frees the space a paused upload waits for.
+            Map<String, JsonNode> previous = reconcileBackups(session);
+            if (!cloudAllowed(consent,"canWrite") || quotaPaused(consent)) return;
             pushDirectory();
             requireCatalogAccountScope(session.scope());
             String device = deviceId();
-            JsonNode remote = backupJson(session, "GET", "/api/mobile/backup/files?deviceId=" + queryValue(device), null);
-            Map<String, JsonNode> previous = new LinkedHashMap<>();
-            for (JsonNode file : remote.path("files")) previous.put(file.path("projectKey").asText() + ":" + file.path("id").asText(), file);
             for (Project project : projectRepository.findByUserIdOrderByCreatedAtDesc(localIdentityService.localUserId())) {
                 if (project.isLooseFileWorkspace() || project.isAssistantWorkspace()) continue;
                 requireCatalogAccountScope(session.scope());
@@ -650,6 +748,8 @@ public class MobileRelayClientService {
                     entry.put("path", listEntryPath(file, byId)); entry.put("isFolder", folder);
                     entry.put("parentId", file.getParentId() == null ? null : file.getParentId().toString());
                     entry.put("size", file.getFileSize() == null ? 0L : file.getFileSize());
+                    // The copy stays for the lawyer's phone; the phone assistant must not read it (dev-board#2801)
+                    if (!com.checkba.service.ProjectFileAccessService.canAiRead(file)) entry.put("aiBlocked", true);
                 }
                 manifest.put("totalCount", entries.size());
                 backupJson(session, "PUT", "/api/mobile/backup/manifest", manifest);
@@ -658,17 +758,17 @@ public class MobileRelayClientService {
                     if (file.getFilePath() == null) continue;
                     String identity = projectKey + ":" + file.getId();
                     // C12: e.g. a colleague's 「仅在 X 的电脑上」 placeholder has no bytes here. Skip it instead of
-                    // aborting the whole run every minute, and keep any earlier backup copy (never erased by absence).
+                    // aborting the whole run every minute.
                     // Ask first: load() logs an ERROR for a missing file (lane C r3: one per minute); the catch is
                     // only for a file removed between the two calls.
                     var storage = storageServiceFactory.getStorageService();
-                    if (!storage.exists(file.getFilePath())) { previous.remove(identity); continue; }
+                    if (!storage.exists(file.getFilePath())) continue;
                     org.springframework.core.io.Resource resource;
                     try { resource = storage.load(file.getFilePath()); }
-                    catch (com.checkba.storage.StorageException missing) { previous.remove(identity); continue; }
+                    catch (com.checkba.storage.StorageException missing) { continue; }
                     long size = resource.contentLength();
                     if (size > MobileTransferService.MAX_TRANSFER_BYTES) continue;
-                    JsonNode old = previous.remove(identity);
+                    JsonNode old = previous.get(identity);
                     MessageDigest digest = MessageDigest.getInstance("SHA-256");
                     try (InputStream input = resource.getInputStream()) {
                         byte[] buffer = new byte[65536]; int count;
@@ -701,17 +801,155 @@ public class MobileRelayClientService {
                     }
                 }
             }
-            // Only reconcile after every local project was read successfully; transient IO cannot erase backups.
-            for (JsonNode old : previous.values()) {
-                backupJson(session, "DELETE", "/api/mobile/backup/files?deviceId=" + queryValue(device)
-                        + "&projectKey=" + queryValue(old.path("projectKey").asText())
-                        + "&fileId=" + queryValue(old.path("id").asText()), null);
-            }
         } catch (Exception e) {
             if (e instanceof QuotaFullException full) { pauseForQuota(consent, full, 1); return; }
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             log.warn("Cloud file backup incomplete; will retry on next scheduled check ({})", e.getClass().getSimpleName());
         } finally { backupRunning.set(false); }
+    }
+
+    private void deleteFileBackup(CatalogSession session, String device, JsonNode backup) {
+        backupJson(session, "DELETE", "/api/mobile/backup/files?deviceId=" + queryValue(device)
+                + "&projectKey=" + queryValue(backup.path("projectKey").asText())
+                + "&fileId=" + queryValue(backup.path("id").asText()), null);
+    }
+
+    /** Backups nobody deleted in the app whose file is not on this computer. The user decides about them. */
+    private volatile MissingBackups missingBackups;
+
+    private record MissingBackups(String scope, List<String> keys) {}
+
+    /** {@code deletedByHand}: with the record that proves it. */
+    private record BackupScan(Map<String, JsonNode> all, Map<String, List<HandDeletedFile>> deletedByHand,
+                              List<HandDeletedFile> outdated, Map<String, String> missing) {}
+
+    private static String backupKey(JsonNode backup) {
+        return backup.path("projectKey").asText() + ":" + backup.path("id").asText();
+    }
+
+    /**
+     * dev-board#3025, with and without a plan: not on the disk is not the same as deleted. A drive can be unplugged, a
+     * folder half copied or moved to iCloud, an index rebuilt. So a backup leaves the cloud only if the user deleted the
+     * file in the app ({@link com.checkba.service.ProjectFileService#deleteByHand}); every other one stays and is
+     * reported as missing. One failed listing ends the run with nothing deleted. Deleting a whole project has its own
+     * purge marker ({@link #purgeDeletedDirectoryEntries}).
+     *
+     * @return the backups still in the cloud, by project and file number
+     */
+    private Map<String, JsonNode> reconcileBackups(CatalogSession session) throws IOException {
+        BackupScan scan = scanBackups(session);
+        if (!scan.outdated().isEmpty()) handDeletedFiles.deleteAll(scan.outdated());
+        for (var entry : scan.deletedByHand().entrySet()) {
+            deleteFileBackup(session, deviceId(), scan.all().remove(entry.getKey()));
+            // Done. Were the backup ever brought back in the cloud, it must not be deleted a second time.
+            handDeletedFiles.deleteAll(entry.getValue());
+            quotaPause = null;
+        }
+        missingBackups = new MissingBackups(session.scope(), scan.missing().keySet().stream().sorted().toList());
+        return scan.all();
+    }
+
+    private BackupScan scanBackups(CatalogSession session) throws IOException {
+        // Before the files: a file seen below was restored after the record was made, never the other way round.
+        List<HandDeletedFile> records = handDeletedFiles == null ? List.of() : handDeletedFiles.findAll();
+        Map<String, JsonNode> all = new LinkedHashMap<>();
+        for (JsonNode file : backupJson(session, "GET", "/api/mobile/backup/files?deviceId=" + queryValue(deviceId()), null).path("files"))
+            all.put(backupKey(file), file);
+        Map<String, Project> projects = new LinkedHashMap<>();
+        Map<String, List<ProjectFile>> byUid = new HashMap<>();
+        Map<String, ProjectFile> byKey = new HashMap<>();
+        Set<String> live = new HashSet<>();
+        for (Project project : projectRepository.findByUserIdOrderByCreatedAtDesc(localIdentityService.localUserId())) {
+            projects.put(project.getId().toString(), project);
+            for (ProjectFile file : projectFileService.filesIncludingRecycled(project.getId())) {
+                byKey.put(project.getId() + ":" + file.getId(), file);
+                if (file.getUid() == null) continue;
+                byUid.computeIfAbsent(file.getUid(), uid -> new ArrayList<>()).add(file);
+                if (!Boolean.TRUE.equals(file.getIsDeleted())) live.add(project.getId() + ":" + file.getUid());
+            }
+        }
+        Set<String> beingDeleted = new HashSet<>();
+        if (directoryPurgeMarkers != null) for (Long id : directoryPurgeMarkers.pending()) beingDeleted.add(id.toString());
+
+        Map<String, List<HandDeletedFile>> proof = new HashMap<>();
+        List<HandDeletedFile> outdated = new ArrayList<>();
+        for (HandDeletedFile record : records) {
+            String key = record.getProjectId() + ":" + record.getFileUid();
+            if (live.contains(key)) outdated.add(record);
+            else proof.computeIfAbsent(key, k -> new ArrayList<>()).add(record);
+        }
+        Map<String, List<HandDeletedFile>> deletedByHand = new LinkedHashMap<>();
+        Map<String, String> missing = new LinkedHashMap<>();
+        Map<String, Set<String>> pathsHere = new HashMap<>();
+        for (var entry : all.entrySet()) {
+            JsonNode backup = entry.getValue();
+            String projectKey = backup.path("projectKey").asText(), uid = backup.path("uid").asText("");
+            if (beingDeleted.contains(projectKey)) continue;
+            List<HandDeletedFile> byHand = uid.isEmpty() ? null : proof.get(projectKey + ":" + uid);
+            if (byHand != null) { deletedByHand.put(entry.getKey(), byHand); continue; }
+            ProjectFile numbered = byKey.get(entry.getKey());
+            if (uid.isEmpty() ? numbered != null && onDisk(numbered)
+                    : byUid.getOrDefault(uid, List.of()).stream().anyMatch(this::onDisk)) continue;
+            // A drive that was away comes back under new numbers: the same place in the same project.
+            Project project = projects.get(projectKey);
+            if (project != null && pathsHere.computeIfAbsent(projectKey, k -> livePaths(project)).contains(backup.path("path").asText())) continue;
+            missing.put(entry.getKey(), project == null ? "" : project.getName());
+        }
+        return new BackupScan(all, deletedByHand, outdated, missing);
+    }
+
+    private boolean onDisk(ProjectFile file) {
+        return file.getFilePath() != null && storageServiceFactory.getStorageService().exists(file.getFilePath());
+    }
+
+    private Set<String> livePaths(Project project) {
+        List<ProjectFile> tree = projectFileService.getFileTree(project.getId());
+        Map<Long, ProjectFile> byId = new HashMap<>();
+        for (ProjectFile file : tree) byId.put(file.getId(), file);
+        Set<String> paths = new HashSet<>();
+        for (ProjectFile file : tree) if (!Boolean.TRUE.equals(file.getIsFolder()) && onDisk(file)) paths.add(listEntryPath(file, byId));
+        return paths;
+    }
+
+    /** What the user is asked about, looked up now: a drive may have come back since the last run. */
+    public Map<String, Object> missingBackups() {
+        return missingBackups(beginCatalogSession(catalogAccountScope()));
+    }
+
+    private Map<String, Object> missingBackups(CatalogSession session) {
+        BackupScan scan = scanEnabledBackups(session);
+        missingBackups = new MissingBackups(session.scope(), scan.missing().keySet().stream().sorted().toList());
+        List<Map<String, Object>> files = new ArrayList<>();
+        scan.missing().forEach((key, projectName) -> {
+            JsonNode backup = scan.all().get(key);
+            files.add(Map.of("projectKey", backup.path("projectKey").asText(), "id", backup.path("id").asText(),
+                    "sha256", backup.path("sha256").asText(), "path", backup.path("path").asText(),
+                    "projectName", projectName, "size", backup.path("size").asLong()));
+        });
+        return Map.of("accountScope", session.scope(), "files", files);
+    }
+
+    private BackupScan scanEnabledBackups(CatalogSession session) {
+        try {
+            if (!readConsent(session).path("enabled").asBoolean())
+                return new BackupScan(Map.of(), Map.of(), List.of(), Map.of());
+            return scanBackups(session);
+        } catch (IOException e) {
+            throw new IllegalStateException(LangText.of("云端请求失败", "Cloud request failed"), e);
+        }
+    }
+
+    /** Deletes the listed backups, except those whose file has turned up or whose copy has changed since the user looked. */
+    public Map<String, Object> deleteMissingBackups(String scope, JsonNode files) {
+        CatalogSession session = beginCatalogSession(scope);
+        BackupScan scan = scanEnabledBackups(session);
+        for (JsonNode file : files) {
+            JsonNode backup = scan.missing().containsKey(backupKey(file)) ? scan.all().get(backupKey(file)) : null;
+            if (backup != null && backup.path("sha256").asText().equals(file.path("sha256").asText()))
+                deleteFileBackup(session, deviceId(), backup);
+        }
+        quotaPause = null;
+        return missingBackups(session);
     }
 
     private static String queryValue(String value) {
@@ -731,6 +969,8 @@ public class MobileRelayClientService {
     private final ProjectRepository projectRepository;
     private final ProjectFileService projectFileService;
     @Autowired(required=false) private MobileCaptureMoveFiles captureMoveFiles;
+    @Autowired private DocumentMirrorWriter documentMirror;
+    @Autowired private com.checkba.service.LocalProjectService localProjects;
     @Autowired(required=false) private MobileCaptureOrganizationService captureOrganization;
     /** 「录音自动转写并生成笔录」（dev-board#1888）：开关关闭时它什么都不做；@Lazy 免得把转写链路拉进本类的启动顺序。 */
     @Autowired(required=false) @org.springframework.context.annotation.Lazy
@@ -740,8 +980,15 @@ public class MobileRelayClientService {
     private final DesktopRefHandler desktopRefHandler;
     private final ObjectMapper mapper = new ObjectMapper();
     private final Path stateFile;
-    private final HttpClient http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10)).build();
+    /** 全类出站共用。换掉它（{@link #renewHttp}）就是丢开它名下已建的连接；在途请求留在旧的上面自己走完。 */
+    private volatile HttpClient http = newHttpClient();
+
+    private static HttpClient newHttpClient() {
+        return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    }
+
+    /** 凭短时签名地址直接从对象存储下载（dev-board#2939）；测试里换成允许本机地址的一份。 */
+    private DirectDownloader directDownloads = new DirectDownloader();
 
     /** 上次成功推送的目录哈希：清单没变就不重复出站。 */
     private volatile String lastPushedHash;
@@ -803,6 +1050,46 @@ public class MobileRelayClientService {
      * <p>取云端心跳间隔（15 秒）的两倍：低于它的连接一律当作短命连接继续翻倍退避。
      */
     static long DOORBELL_STABLE_MS = 30_000L;
+    /**
+     * 门铃流多久没有任何一行就当线已经断了（dev-board#1918）。云端每 15 秒一个 ping，留够连丢四个的余地；
+     * 睡眠、换网络、拔网线之后两头都收不到断线通知，不设这条线就会一直等下去。
+     */
+    static long DOORBELL_SILENT_MS = 75_000L;
+    /** 一个期限里检查几次：75 秒查 15 次，即每 5 秒一次，发现得最多晚 5 秒。 */
+    static final int DOORBELL_SILENT_CHECKS = 15;
+    /**
+     * 门铃流这么久没有动静，就当它暂时靠不住，改为主动取件，直到重新有动静（dev-board#1918）。
+     * 云端每 15 秒一个 ping；手机的一条请求只等 {@link MobileAssignmentRelayStore#TTL_MS} 30 秒，要在那之前取到。
+     */
+    static long DOORBELL_QUIET_MS = 20_000L;
+    /**
+     * 主动取件的间隔。每次取交办中转，每 {@link #POLL_REF_EVERY} 次再取一次参考请求：
+     * 门铃不通时每台电脑每分钟 12 + 3 = 15 次请求，门铃通着时 0 次。
+     */
+    static long POLL_MS = 5_000L;
+    static final int POLL_REF_EVERY = 4;
+    /** 主动取件连不上时间隔翻倍，最多到这么久。 */
+    static long POLL_MAX_MS = 60_000L;
+    private volatile ScheduledExecutorService doorbellWatch;
+    /** 正在读、已经收到 ready 的那条门铃流的动静；没有这样一条流时为 null。 */
+    private volatile DoorbellSilence doorbellHeard;
+    /** 被同一身份的另一个程序顶替，还没再连：那边在取件，这边不抢。 */
+    private volatile boolean doorbellTakenOver;
+    /** 有一次主动取件还没回来。 */
+    private final AtomicBoolean pollRunning = new AtomicBoolean();
+    /** 主动取件的间隔，连续失败时翻倍；nanoTime 到 pollNotBefore 之前不取。 */
+    private volatile long pollDelay;
+    private volatile long pollNotBefore = System.nanoTime();
+    private final AtomicInteger pollCount = new AtomicInteger();
+    /** 断开正在建或正在读的那条门铃流；没有时为 null。 */
+    private volatile Runnable doorbellAbort;
+    /** 每次系统唤醒加一：正在读的流被断开、正在等的退避被跳过，都靠它。 */
+    private final Semaphore doorbellWake = new Semaphore(0);
+    /** 系统唤醒过几次：取走之后机器睡过的指令不再执行，见 {@link RelayDeadline}。 */
+    private final AtomicLong wakes = new AtomicLong();
+    /** 单测可换。单位是毫秒与纳秒。 */
+    java.util.function.LongSupplier wallClock = System::currentTimeMillis;
+    java.util.function.LongSupplier monoClock = System::nanoTime;
 
     // 本次运行的收件记录：只保留最近 100 件，不持久化第二套文件台账。
     private final AtomicBoolean inboxRunning = new AtomicBoolean(false);
@@ -811,9 +1098,17 @@ public class MobileRelayClientService {
     Duration inboxBodyDeadline = Duration.ofMinutes(30);
     private final Map<Long, Map<String, Object>> receiptItems = new LinkedHashMap<>();
     private String receiptAccount;
+    /** 没收全的件：影像与文档按云端编号，投送按负的命令编号（两种编号各数各的）。只在内存里，换账户清空。 */
+    private final Map<Long, Incomplete> incomplete = new HashMap<>();
+    /** 时间来源，测试用。 */
+    java.util.function.LongSupplier clock = System::currentTimeMillis;
+
+    private record Incomplete(int failures, long retryAt) {}
     private volatile String inboxAccount;
     private volatile long lastInboxCheck;
     private volatile String inboxError = "";
+    /** 最近一次请求是不是被公司网络挡下的。等到有请求走通才清，重试进行中不清，面板不会来回变（dev-board#1918）。 */
+    private volatile CompanyNetworkBlock networkBlock;
     /** Inbox checks that failed in a row for the current account; the first success resets it (dev-board#2517). */
     private int inboxFailuresInARow;
     /** This many failed checks in a row (about five minutes) count as a broken connection, not a blip. */
@@ -843,19 +1138,70 @@ public class MobileRelayClientService {
         out.put("lastCheckedAt", lastInboxCheck);
         out.put("error", inboxError);
         out.put("connectionLost", inboxFailuresInARow >= CONNECTION_LOST_AFTER && usedPhone());
+        CompanyNetworkBlock block = networkBlock;
+        out.put("connectionReason", block == null ? "" : block.code);
+        out.put("connectionHost", block == null ? "" : relayHost());
         out.put("project", projectInfo(projectKey));
         out.put("items", receiptItems.values().stream().map(LinkedHashMap::new).toList());
         return out;
     }
 
+    /** 用户点「立即检查」：没收全、正在等下一次的件也马上再取一次。 */
     public void receiveNow() {
+        synchronized (this) { incomplete.replaceAll((id, before) -> new Incomplete(before.failures(), 0)); }
         if (active() && !inboxRunning.get()) dispatchNudge("media", this::pollInbox);
+    }
+
+    /**
+     * 这一件没收全，定下次什么时候再取：第一次下一轮就取（多半只是断网），之后等 5 分钟，每次翻倍，最长 6 小时。
+     * 一直收不全时不能每轮都整份重下。
+     *
+     * @param account 这一轮取件时的账户；下载途中换了账户就不记，不能算到后一个账户头上
+     */
+    private synchronized void recordIncomplete(String account, JsonNode item) {
+        if (!receiptsBelongTo(account)) return;
+        receipt(account, item, "failed", "incomplete", null);
+        long id = item.path("id").asLong();
+        int failures = incomplete.containsKey(id) ? incomplete.get(id).failures() + 1 : 1;
+        long wait = failures == 1 ? 0 : Math.min(Duration.ofMinutes(5).toMillis() << Math.min(failures - 2, 10), Duration.ofHours(6).toMillis());
+        incomplete.put(id, new Incomplete(failures, clock.getAsLong() + wait));
+    }
+
+    private synchronized boolean waitingToRetry(long id) {
+        resetReceiptsForAccount();
+        Incomplete before = incomplete.get(id);
+        return before != null && clock.getAsLong() < before.retryAt();
+    }
+
+    /** 云端清单里已经没有的件不会再有重取的机会：不再等，改成「没收下，云端已不再提供」，不能悄悄消失。 */
+    private synchronized void forgetIncompleteExcept(String account, JsonNode listed, boolean transfers) {
+        if (!receiptsBelongTo(account)) return;
+        Set<Long> ids = new HashSet<>();
+        for (JsonNode item : listed) ids.add(transfers ? -item.path("id").asLong() : item.path("id").asLong());
+        incomplete.keySet().removeIf(id -> {
+            if (id < 0 != transfers || ids.contains(id)) return false;
+            Map<String, Object> row = receiptItems.get(id);
+            if (row != null) {
+                row.put("message", "gone");
+                row.put("updatedAt", System.currentTimeMillis());
+            }
+            return true;
+        });
+    }
+
+    private synchronized boolean receiptShown(long id) { return receiptItems.containsKey(id); }
+
+    private static boolean receivedIncomplete(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause())
+            if (t instanceof ExactLengthInputStream.IncompleteException) return true;
+        return false;
     }
 
     private synchronized void resetReceiptsForAccount() {
         String fingerprint = accountService.accountFingerprintOrNull();
         if (!Objects.equals(receiptAccount, fingerprint)) {
             receiptItems.clear();
+            incomplete.clear();
             lastInboxCheck = 0;
             inboxError = "";
             inboxFailuresInARow = 0;
@@ -863,9 +1209,14 @@ public class MobileRelayClientService {
         }
     }
 
-    private synchronized void updateInboxCheck(String account, Long checkedAt, String error) {
+    /** 换账户时先清掉前一个账户的收件状态，再看这一轮取件是不是当前账户的。 */
+    private synchronized boolean receiptsBelongTo(String account) {
         resetReceiptsForAccount();
-        if (!Objects.equals(account, receiptAccount)) return;
+        return Objects.equals(account, receiptAccount);
+    }
+
+    private synchronized void updateInboxCheck(String account, Long checkedAt, String error) {
+        if (!receiptsBelongTo(account)) return;
         if (checkedAt != null) { lastInboxCheck = checkedAt; inboxFailuresInARow = 0; }
         if (!error.isEmpty()) inboxFailuresInARow++;
         inboxError = error;
@@ -957,9 +1308,18 @@ public class MobileRelayClientService {
         return out;
     }
 
-    private synchronized void receipt(JsonNode item, String phase, String message) {
-        resetReceiptsForAccount();
-        if (!Objects.equals(inboxAccount, receiptAccount)) return;
+    private void receipt(JsonNode item, String phase, String message) { receipt(item, phase, message, null); }
+
+    private void receipt(JsonNode item, String phase, String message, ProjectFile landed) {
+        receipt(inboxAccount, item, phase, message, landed);
+    }
+
+    /**
+     * @param account 这一轮取件时的账户。投送可由门铃与热窗口直接触发，不经过收件轮询，所以不能看 {@link #inboxAccount}
+     * @param landed  实际登记的那一行，名字可能带编号；null 时按预定的名字显示
+     */
+    private synchronized void receipt(String account, JsonNode item, String phase, String message, ProjectFile landed) {
+        if (!receiptsBelongTo(account)) return;
         long id = item.path("id").asLong();
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", id);
@@ -968,16 +1328,20 @@ public class MobileRelayClientService {
         row.put("phase", phase);
         row.put("message", message);
         String root = captureRootName(item.path("projectKey").asText(), item.path("mediaType").asText());
-        row.put("savedPath", "document".equals(item.path("mediaType").asText())
+        String prefix = "projects/" + item.path("projectKey").asText() + "/";
+        if (landed != null && landed.getFilePath() != null && landed.getFilePath().startsWith(prefix))
+            row.put("savedPath", landed.getFilePath().substring(prefix.length()));
+        else row.put("savedPath", "document".equals(item.path("mediaType").asText())
                 ? root + "/" + sanitizedDocName(item.path("fileName").asText())
                 : root + "/" + captureDate(item) + "/" + landedFileName(item.path("fileName").asText(), item.path("clientMediaId").asText()));
         row.put("updatedAt", System.currentTimeMillis());
         receiptItems.remove(id);
         receiptItems.put(id, row);
+        if (phase.startsWith("saved")) incomplete.remove(id);
         while (receiptItems.size() > 100) receiptItems.remove(receiptItems.keySet().iterator().next());
     }
 
-    /** 持久化结构：~/.aiworkdeck/mobile-relay.json */
+    /** 持久化结构：${awd.data-dir}/mobile-relay.json */
     public static class RelayState {
         public String deviceId;
         public String token;
@@ -990,8 +1354,8 @@ public class MobileRelayClientService {
             @Value("${mobile.relay.enabled:true}") boolean enabled,
             @Value("${security.local-mode:false}") boolean localMode,
             @Value("${mobile.relay.base-url:}") String configuredBaseUrl,
-            @Value("${ai.account.base-url:https://www.aiworkdeck.com}") String accountBaseUrl,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir,
+            @Value("${ai.account.base-url}") String accountBaseUrl,
+            @Value("${security.license.dir:${awd.data-dir}}") String stateDir,
             AccountService accountService,
             LocalIdentityService localIdentityService,
             ProjectRepository projectRepository,
@@ -1034,9 +1398,8 @@ public class MobileRelayClientService {
             CatalogSession session = beginCatalogSession(catalogAccountScope());
             JsonNode settings = workspaceJson(session, "GET", "/api/mobile/calendar/settings", null);
             if (!settings.path("enabled").asBoolean() || !cloudAllowed(settings,"canWrite")) return;
-            List<Project> projects = mobileWorkspaceProjects();
+            List<Project> projects = pushWorkspaceDirectory(session);
             if (projects.isEmpty()) return;
-            projects = pushWorkspaceDirectory(session, projects);
             requireCatalogAccountScope(session.scope());
             ObjectNode body = mapper.createObjectNode().put("deviceId", deviceId())
                     .put("timeZone", java.time.ZoneId.systemDefault().getId())
@@ -1092,20 +1455,27 @@ public class MobileRelayClientService {
             JsonNode status = workspaceJson(session, "GET", "/api/mobile/assistant/status", null);
             if (!status.path("enabled").asBoolean() || !cloudAllowed(status,"canWrite")
                     || !status.path("backupEnabled").asBoolean()) return;
-            List<Project> projects = mobileWorkspaceProjects();
-            if (projects.isEmpty()) return;
             // Cleanup candidates intentionally include summaries already hidden by the current
             // directory, so an independently scheduled directory push cannot strand deleted projects.
             JsonNode summaries = workspaceJson(session, "GET", "/api/mobile/assistant/summaries?includeRemoved=true", null);
-            projects = pushWorkspaceDirectory(session, projects);
+            List<Project> projects = pushWorkspaceDirectory(session);
             requireCatalogAccountScope(session.scope());
+            List<JsonNode> own = new ArrayList<>();
+            for (JsonNode summary : summaries.isArray() ? summaries : summaries.path("summaries"))
+                if (deviceId().equals(summary.path("deviceId").asText())) own.add(summary);
             Set<String> keys = projects.stream().map(p -> p.getId().toString()).collect(java.util.stream.Collectors.toSet());
+            // Nothing here: the last project was deleted, or this is an empty instance sharing a real computer's identity.
+            // The cloud directory tells which, because only a deletion takes a row out of it.
+            if (projects.isEmpty() && !own.isEmpty()) keys = cloudDirectoryKeys(session);
             for (Project project : projects) {
                 requireCatalogAccountScope(session.scope());
+                if (!projectRepository.existsById(project.getId())) continue; // deleted since the list was read
                 try {
                     StringBuilder context = new StringBuilder("Project: ").append(project.getName()).append('\n');
                     context.append("Profile: ").append(mobileProfiles.getProfileFor(localIdentityService.localUserId(), project.getId())).append('\n');
                     context.append("Tasks: ").append(mobileTasks.listByProjectFor(localIdentityService.localUserId(), project.getId(), null, null, null));
+                    if (mobileFileAccess != null)
+                        context = new StringBuilder(mobileFileAccess.hideBlockedNames(project.getId(), context.toString()));
                     if (context.length() > 23_900) context.setLength(23_900);
                     if (context.length() == 23_900) context.append("\n[Context truncated; consult source files for detail.]");
                     ObjectNode body = mapper.createObjectNode().put("deviceId", deviceId())
@@ -1118,9 +1488,7 @@ public class MobileRelayClientService {
                     log.warn("One mobile project summary pending retry ({})", e.getClass().getSimpleName());
                 }
             }
-            JsonNode list = summaries.isArray() ? summaries : summaries.path("summaries");
-            for (JsonNode summary : list) if (deviceId().equals(summary.path("deviceId").asText())
-                    && !keys.contains(summary.path("projectKey").asText()))
+            for (JsonNode summary : own) if (!keys.contains(summary.path("projectKey").asText()))
                 workspaceJson(session, "DELETE", "/api/mobile/assistant/snapshots?deviceId=" + queryValue(deviceId())
                         + "&projectKey=" + queryValue(summary.path("projectKey").asText()), null);
         } catch (Exception e) {
@@ -1134,8 +1502,27 @@ public class MobileRelayClientService {
                 .filter(p -> p.getId() != null && p.getName() != null && !p.isLooseFileWorkspace() && !p.isAssistantWorkspace()).toList();
     }
 
-    private List<Project> pushWorkspaceDirectory(CatalogSession session, List<Project> projects) throws IOException {
-        requireCatalogAccountScope(session.scope());
+    /** This computer's projects in the cloud directory. The endpoint answers with a bare array. */
+    private Set<String> cloudDirectoryKeys(CatalogSession session) throws IOException {
+        HttpResponse<String> response = catalogExchange(session, "GET", "/api/mobile/projects", null);
+        JsonNode rows = response.statusCode() == 200 ? mapper.readTree(response.body()) : null;
+        if (rows == null || !rows.isArray()) throw new IOException("Project directory unavailable");
+        Set<String> keys = new HashSet<>();
+        for (JsonNode row : rows) if (deviceId().equals(row.path("deviceId").asText())) keys.add(row.path("key").asText());
+        return keys;
+    }
+
+    /** Removes what was deleted here, then sends what is left; returns the projects the cloud accepted. */
+    private List<Project> pushWorkspaceDirectory(CatalogSession session) throws IOException {
+        synchronized (directoryTurn) {
+            purgeDeletedDirectoryEntries((method, path) -> catalogExchange(session, method, path, null));
+            requireCatalogAccountScope(session.scope());
+            List<Project> projects = mobileWorkspaceProjects();
+            return projects.isEmpty() ? projects : sendWorkspaceDirectory(session, projects);
+        }
+    }
+
+    private List<Project> sendWorkspaceDirectory(CatalogSession session, List<Project> projects) throws IOException {
         ObjectNode body = mapper.createObjectNode().put("deviceId", deviceId()).put("deviceName", deviceName());
         ArrayNode entries = body.putArray("projects");
         for (Project p : projects) {
@@ -1178,10 +1565,18 @@ public class MobileRelayClientService {
     }
 
     /**
+     * One turn at a time: remove what was deleted, read the list, send it (dev-board#3020). A list read before a deletion
+     * and sent after its removal would put the project back, with nothing left to remove it again.
+     */
+    private final Object directoryTurn = new Object();
+
+    private interface DirectoryCall { HttpResponse<String> send(String method, String path) throws Exception; }
+
+    /**
      * dev-board#2189: projects deleted here leave the cloud directory by key (the empty-list guard never lets the
      * last one go). Runs before every push, so the catalogue Refresh sees it at once. Failure keeps the marker.
      */
-    private void purgeDeletedDirectoryEntries() {
+    private void purgeDeletedDirectoryEntries(DirectoryCall call) {
         if (directoryPurgeMarkers == null) return;
         List<Long> pending;
         try { pending = directoryPurgeMarkers.pending(); }
@@ -1190,8 +1585,8 @@ public class MobileRelayClientService {
             try {
                 // Still here: the delete has not committed yet (or rolled back). Keep the marker, never clear it early.
                 if (projectRepository.existsById(projectId)) continue;
-                HttpResponse<String> response = authed("DELETE", "/api/mobile/projects?deviceId=" + queryValue(deviceId())
-                        + "&projectKey=" + projectId, null);
+                HttpResponse<String> response = call.send("DELETE", "/api/mobile/projects?deviceId=" + queryValue(deviceId())
+                        + "&projectKey=" + projectId);
                 if (!okEnvelope(response)) {
                     log.info("Deleted project not yet removed from the cloud directory (HTTP {}), will retry: project={}",
                             response == null ? -1 : response.statusCode(), projectId);
@@ -1202,7 +1597,7 @@ public class MobileRelayClientService {
                 log.info("Deleted project removed from the cloud directory: project={}", projectId);
             } catch (Exception e) {
                 if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                log.info("Deleted project not yet removed from the cloud directory, will retry: project={} ({})", projectId, e.toString());
+                log.info("Deleted project not yet removed from the cloud directory, will retry: project={} ({})", projectId, LogSafe.why(e));
             }
         }
     }
@@ -1211,8 +1606,12 @@ public class MobileRelayClientService {
     @Scheduled(initialDelay = 45_000, fixedDelay = 600_000)
     public void pushDirectory() {
         if (!active()) return;
+        synchronized (directoryTurn) { pushDirectoryInTurn(); }
+    }
+
+    private void pushDirectoryInTurn() {
         try {
-            purgeDeletedDirectoryEntries();
+            purgeDeletedDirectoryEntries((method, path) -> authed(method, path, null));
             Long userId = localIdentityService.localUserId();
             List<Project> projects = projectRepository.findByUserIdOrderByCreatedAtDesc(userId);
             ObjectNode body = mapper.createObjectNode();
@@ -1232,7 +1631,7 @@ public class MobileRelayClientService {
                 if (cloudId != null) e.put("cloudProjectId", cloudId);
             }
             // 空清单不推送：同一台机器上 e2e/dev/优化者等多个后端实例共享同一份
-            // ~/.aiworkdeck/mobile-relay.json 的 relay 身份，测试实例本地库是空的，
+            // ${awd.data-dir}/mobile-relay.json 的 relay 身份，测试实例本地库是空的，
             // 推空清单会把真桌面端的云端目录整批顶成 0 行（服务端也有守卫，这里从源头掐掉）。
             if (arr.isEmpty()) {
                 log.info("手机同步：本机项目清单为空，跳过目录推送（防空清单顶掉云端目录）");
@@ -1260,9 +1659,7 @@ public class MobileRelayClientService {
                     log.info("手机同步：项目目录已推送（{} 项）", arr.size());
                 }
             } else if (resp != null) {
-                log.warn("手机同步：目录推送失败 status={} body={}", resp.statusCode(),
-                        resp.body() != null && resp.body().length() > 200
-                                ? resp.body().substring(0, 200) : resp.body());
+                log.warn("手机同步：目录推送失败 {}", LogSafe.upstream(resp.statusCode(), resp.body(), null));
             }
         } catch (Exception e) {
             log.warn("手机同步：目录推送异常（下轮重试）", e);
@@ -1289,15 +1686,20 @@ public class MobileRelayClientService {
             }
             updateInboxCheck(inboxAccount, System.currentTimeMillis(), "");
             if (cameFromAPhone(items) && Objects.equals(inboxAccount, accountService.accountFingerprintOrNull())) recordPhoneUse();
-            for (JsonNode item : items) receipt(item, "pending", "");
-            for (JsonNode item : items) {
+            forgetIncompleteExcept(inboxAccount, items, false);
+            // 还没到重取时间的件，收件状态保持上次的「没收全」
+            List<JsonNode> due = new ArrayList<>();
+            for (JsonNode item : items) if (!waitingToRetry(item.path("id").asLong())) due.add(item);
+            for (JsonNode item : due) receipt(item, "pending", "");
+            for (JsonNode item : due) {
                 try {
                     receipt(item, "receiving", "");
                     landAndAck(item);
                 } catch (Exception e) {
-                    receipt(item, "failed", "save");
+                    if (receivedIncomplete(e)) recordIncomplete(inboxAccount, item);
+                    else receipt(item, "failed", "save");
                     log.warn("手机同步：影像 {} 落盘失败（留在中转区下轮重试）",
-                            item.path("id").asLong(), e);
+                            item.path("id").asLong(), LogSafe.trace(e));
                 }
             }
         } catch (Exception e) {
@@ -1386,25 +1788,22 @@ public class MobileRelayClientService {
         }
 
         String dateStr = captureDate(item);
-        // 根目录按类型分流：音频进「现场录音」，图片/视频照旧进「现场影像」。rootFolder 必须
-        // 从 mediaType 稳定推导——它同时参与幂等判据（同名文件查找）与 storagePath 拼接，
-        // 跨轮重试两处要落在同一棵目录下。
+        // 根目录按类型分流：音频进「现场录音」，图片/视频照旧进「现场影像」。
         String mediaType = item.path("mediaType").asText("image");
-        // X44：根目录名随界面语言起名，但项目里已有任一语言的同类根目录就沿用它（不改名、不另建、
-        // 换语言后的重试仍落同一棵目录，幂等判据不破）。storagePath 用同一个名字，与目录树同构。
+        // X44：根目录名随界面语言起名，但项目里已有任一语言的同类根目录就沿用它（不改名、不另建）。
         String rootFolderName = captureRootName(String.valueOf(projectId), mediaType);
-        ProjectFile root = ensureFolder(projectId, null, rootFolderName, userId);
-        ProjectFile day = ensureFolder(projectId, root.getId(), dateStr, userId);
-
         String landedName = landedFileName(item.path("fileName").asText(),
                 item.path("clientMediaId").asText());
-        // 幂等判据：数据库里有没有同名的 project_file 行。这条判据成立的前提是
-        // 「行存在 ⇒ 字节已经真的落好」——下面把 storage.save 挪到 createFile 之前正是为了
-        // 保住这个前提，不然中途失败会把"行已落库、字节没写对"的空壳当成已完成，下一轮直接
-        // 补 ACK，云端随之删除中转区原件，现场影像永久丢失却显示"已送达"。
-        boolean already = projectFileService.getFilesByParent(projectId, day.getId()).stream()
-                .anyMatch(f -> !Boolean.TRUE.equals(f.getIsFolder()) && landedName.equals(f.getName()));
-        if (!already) {
+        // 幂等判据：有没有登记着同一个影像编号、同一个云端来源的 project_file 行，含回收站、含改过名或挪过位置的，不看文件名。
+        // 影像编号由手机生成，云端只保证它在同一账号内唯一，所以来源也要对得上。
+        // 前提是「行存在 ⇒ 字节已经真的落好」（见 landReceived 的顺序）；回执一到，云端就删中转区原件，
+        // 所以认不准时必须另存一份，不能补回执。
+        String captureId = item.path("clientMediaId").asText();
+        Map<String, String> ids = new LinkedHashMap<>();
+        ids.put(CAPTURE_ID_KEY, captureId);
+        if (!captureId.isBlank()) ids.put(CAPTURE_SOURCE_KEY, documentOrigin());
+        ProjectFile landed = findReceived(projectFileService.filesIncludingRecycled(projectId), ids);
+        if (landed == null) {
             String token = currentToken();
             if (token == null) { receipt(item, "failed", "connection"); return; }
             HttpRequest req = request(token, "/api/mobile/inbox/" + itemId + "/content")
@@ -1422,21 +1821,6 @@ public class MobileRelayClientService {
                 return;
             }
 
-            // 字节先落盘、元数据后落库，顺序不能反：createFile 自带 @Transactional、本类没有
-            // 事务包裹它，一旦返回即已提交，此后任何失败都救不回来（旧实现先 createFile 再
-            // save，save 抛 IOException 时行已落库、ACK 没发，下一轮却只按"同名文件已在"的
-            // 幂等判据误判成功直接补 ACK）。storagePath 与 buildPhysicalPath 会算出的路径同构
-            // （两层目录名就是上面 ensureFolder 用的 rootFolderName 与 dateStr），显式传给
-            // createFile 而不是留空自动推导，为的是下面这行 save 能在建库之前先拿到确定的
-            // 存储 key；createFile 内部 createFromTemplate 见文件已存在会直接跳过，不会用
-            // 模板覆盖已经落好的真内容。真落盘失败（磁盘满/网络中断）时异常在 createFile 之前
-            // 抛出，本轮不落一条库记录，下一轮幂等判据自然判定"未落地"、重新下载，
-            // 不需要额外的补偿删除。
-            String storagePath = String.format("projects/%d/%s/%s/%s",
-                    projectId, rootFolderName, dateStr, landedName);
-            try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) {
-                storageServiceFactory.getStorageService().save(storagePath, in);
-            }
             // fileType 落**扩展名**，不是 mediaType（dev-board#417）。project_file.file_type
             // 在全仓的语义只有一个：文件扩展名。前端整条「这份文件能怎么用」的判定都读它——
             // isFileTypeSupported（白名单里是 jpg/png/mp4…，没有 image/video/audio）、
@@ -1445,52 +1829,262 @@ public class MobileRelayClientService {
             // 文件类型：image」，而字节本身完好无损——用户看到的是"证据丢了"。
             // 同一文件的其余三条落地路径（landDocumentAndAck / 传输 PUSH / MobileTransferService
             // .saveToProject）本来就落扩展名，只有这里落错。
-            ProjectFile record = projectFileService.createFile(
-                    projectId, day.getId(), landedName,
-                    fileTypeOf(landedName, mediaType),
-                    item.path("fileSize").asLong(0),
-                    storagePath, null, userId);
-            // storagePath 是照着 ProjectFileService.buildPhysicalPath 的格式手拼的，
-            // 两边一旦被改得对不上，字节就存在一个谁也不去读的位置、而行指向一个空路径——
-            // 那是无声失败。这里对一次账，失配就吼出来（字节已经写完，救不回来，
-            // 但至少不让它悄悄发生）。
-            if (record != null && !storagePath.equals(record.getFilePath())) {
-                log.error("手机同步：存储路径与文件行不一致，影像可能读不出来。saved={} row={}",
-                        storagePath, record.getFilePath());
+            try (ExactLengthInputStream in = wholeBody(content, item)) {
+                landed = landReceived(projectId, rootFolderName, dateStr, landedName, fileTypeOf(landedName, mediaType),
+                        in.expected(), ids, in, userId);
             }
-            log.info("手机同步：影像 {} 已落盘 项目={} 文件={}/{}/{}",
-                    itemId, projectId, rootFolderName, dateStr, landedName);
+            log.info("手机同步：影像 {} 已落盘 项目={} 文件名={}",
+                    itemId, projectId, LogSafe.chars(landed.getName()));
         }
-        if(captureMoveFiles!=null) captureMoveFiles.rememberCapture(projectId,
-                String.format("projects/%d/%s/%s/%s",projectId,rootFolderName,dateStr,landedName),item.path("clientMediaId").asText());
-        if(captureOrganization!=null && item.path("organization").isObject()) {
-            var archived=projectFileService.getFilesByParent(projectId,day.getId()).stream()
-                    .filter(f->!Boolean.TRUE.equals(f.getIsFolder()) && landedName.equals(f.getName())).findFirst().orElseThrow();
-            captureOrganization.attach(userId,projectId,archived.getId(),mapper.convertValue(item.path("organization"),
+        // 用户已经删进回收站的，只补回执：不写盘、不另存，也不再加标签或转写
+        boolean recycled = Boolean.TRUE.equals(landed.getIsDeleted());
+        if (!recycled && captureMoveFiles != null)
+            captureMoveFiles.rememberCapture(projectId, landed.getFilePath(), captureId);
+        if (!recycled && captureOrganization != null && item.path("organization").isObject()) {
+            captureOrganization.attach(userId,projectId,landed.getId(),mapper.convertValue(item.path("organization"),
                     new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>(){}));
         }
         // 录音落盘后按项目开关自动提交转写（幂等：同一文件只注册一条记录、只自动提交一次；不抛异常）
         // 只认「现场录音」（mediaType=audio）：手机视频不在开关范围内，不能顺手转写计费
-        if (autoInterview != null && "audio".equals(mediaType)
+        if (!recycled && autoInterview != null && "audio".equals(mediaType)
                 && com.checkba.service.meeting.MeetingRecordingService.isAudioFileName(landedName)
                 && autoInterview.isEnabled(projectId)) {
-            projectFileService.getFilesByParent(projectId, day.getId()).stream()
-                    .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && landedName.equals(f.getName())).findFirst()
-                    .ifPresent(f -> autoInterview.onAudioLanded(projectId, f.getId(), userId));
+            autoInterview.onAudioLanded(projectId, landed.getId(), userId);
         }
         HttpResponse<String> ack = authed("POST", "/api/mobile/inbox/" + itemId + "/ack", "{}");
-        receipt(item, okEnvelope(ack) ? "saved" : "savedPendingAck", "");
+        receipt(item, okEnvelope(ack) ? "saved" : "savedPendingAck", "", recycled ? null : landed);
         if (!okEnvelope(ack)) {
-            log.warn("手机同步：影像 {} ACK 失败（已落盘，下轮按同名幂等补发）", itemId);
+            log.warn("手机同步：影像 {} ACK 失败（已落盘，下轮按编号认出后补发）", itemId);
         }
     }
 
     /**
-     * 插件文档镜像落盘（dev-board#299）：「插件文档/<原名>」固定路径**覆盖**，历史交给版本记录。
+     * 要落盘的响应正文：读到末尾时字节数必须与已知的大小完全一致，否则抛出，这一份就写不成、不登记、不回执，以后重新取。
+     * 回执一到云端就删原件，所以列表里的大小与响应声明的长度有哪个就核对哪个；两样都没有就无从知道收全没有，直接拒收。
+     * （本产品的云端从第一版起两样都给，走到拒收说明中间的代理改过响应。）
+     */
+    private ExactLengthInputStream wholeBody(HttpResponse<InputStream> content, JsonNode listed) throws IOException {
+        java.util.OptionalLong declared = content.headers().firstValueAsLong("Content-Length");
+        JsonNode size = listed.path("fileSize");
+        boolean known = size.isIntegralNumber();
+        if (declared.isEmpty() && !known || declared.isPresent() && known && declared.getAsLong() != size.asLong()) {
+            content.body().close();
+            throw new ExactLengthInputStream.IncompleteException(
+                    "Response length " + declared + ", listed size " + (known ? size.asLong() : "-"), null);
+        }
+        return new ExactLengthInputStream(
+                new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline),
+                known ? size.asLong() : declared.getAsLong());
+    }
+
+    /**
+     * 登记行 metaJson 里「这一份是从哪来的」。影像写完整的 clientMediaId（移动影像也读它，值不能变）
+     * 与云端来源两项；投送写一项「云端来源:命令编号」。各项都相同才是同一份。
+     */
+    private static final String CAPTURE_ID_KEY = "mobileCaptureId";
+    private static final String CAPTURE_SOURCE_KEY = "mobileCaptureSource";
+    private static final String TRANSFER_ID_KEY = "mobileTransferId";
+
+    /** 已经收过的那一份（含回收站里的）；在用的优先。没有编号或没收过返回 null。 */
+    private ProjectFile findReceived(List<ProjectFile> files, Map<String, String> ids) {
+        if (!numbered(ids)) return null;
+        ProjectFile recycled = null;
+        for (ProjectFile file : files) {
+            if (!sameIds(file, ids)) continue;
+            if (!Boolean.TRUE.equals(file.getIsDeleted())) return file;
+            recycled = file;
+        }
+        return recycled;
+    }
+
+    private static boolean numbered(Map<String, String> ids) {
+        return ids.values().stream().noneMatch(String::isBlank);
+    }
+
+    private boolean sameIds(ProjectFile file, Map<String, String> ids) {
+        return ids.entrySet().stream().allMatch(e -> e.getValue().equals(metaValue(file, e.getKey())));
+    }
+
+    /** 这一行没有写着属于另一份：每一项要么没写，要么相同。 */
+    private boolean mayBeSame(ProjectFile file, Map<String, String> ids) {
+        return ids.entrySet().stream().allMatch(e -> {
+            String value = metaValue(file, e.getKey());
+            return value == null || value.equals(e.getValue());
+        });
+    }
+
+    private String metaValue(ProjectFile file, String key) {
+        String meta = file.getMetaJson();
+        if (meta == null || !meta.contains(key)) return null;
+        try {
+            return mapper.readTree(meta).path(key).asText(null);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** 给已有的登记行补上编号，返回读回来的那一行；没有补上（或行已不在）返回 null。 */
+    private ProjectFile claim(long projectId, ProjectFile file, Map<String, String> ids) {
+        if (numbered(ids)) ids.forEach((key, value) -> projectFileService.addMetaValue(file.getId(), key, value));
+        return projectFileService.filesIncludingRecycled(projectId).stream()
+                .filter(f -> f.getId().equals(file.getId()) && (!numbered(ids) || sameIds(f, ids)))
+                .findFirst().orElse(null);
+    }
+
+    /**
+     * 把收到的一份落进「根目录/日期/」并登记，返回登记的那一行。调用前已按编号查过，没有收过。
+     *
+     * <p>顺序不能反：字节先完整写进临时文件，再无覆盖地移到位，最后带着编号登记。登记一旦提交就救不回来，
+     * 此后「行存在」就等于「字节已落好」，回执一发云端即删原件。位置上原有的文件（回收站里的、没登记的、
+     * 另一份影像或投送的）一个字节都不动：
+     * <ul>
+     * <li>早期登记没有编号（同一根目录下同名），或有编号没有来源：内容与收到的一致，才算同一份，补齐后返回；</li>
+     * <li>位置上有没登记的文件且内容一致（上次写完盘、没来得及登记）：直接登记它；</li>
+     * <li>其余一律换带编号的名字另存。</li>
+     * </ul>
+     */
+    private ProjectFile landReceived(long projectId, String rootName, String dateStr, String name, String fileType,
+                                     long fileSize, Map<String, String> ids, InputStream content, Long userId)
+            throws IOException {
+        StorageService store = storageServiceFactory.getStorageService();
+        String rootPath = "projects/" + projectId + "/" + rootName + "/";
+        String wanted = rootPath + dateStr + "/" + name;
+        List<ProjectFile> files = projectFileService.filesIncludingRecycled(projectId);
+        List<ProjectFile> unsure = files.stream()
+                .filter(f -> f.getFilePath() != null && mayBeSame(f, ids)
+                        && (ids.keySet().stream().anyMatch(key -> metaValue(f, key) != null)
+                        || f.getFilePath().startsWith(rootPath) && f.getFilePath().endsWith("/" + name)))
+                .sorted(java.util.Comparator.comparing(f -> Boolean.TRUE.equals(f.getIsDeleted()))).toList();
+        // 可能只需补回执时先不建文件夹：用户已把整个日期文件夹删进回收站，不替他再建一个
+        ProjectFile day = unsure.isEmpty() ? ensureDayFolder(projectId, rootName, dateStr, userId) : null;
+        String temp = rootPath + dateStr + "/~$awd-receive-" + UUID.randomUUID() + ".tmp";
+        boolean handedOver = false;
+        try {
+            MessageDigest digest = newSha256();
+            store.save(temp, new java.security.DigestInputStream(content, digest));
+            String received = HexFormat.of().formatHex(digest.digest());
+            for (ProjectFile earlier : unsure) {
+                if (!holds(store, earlier.getFilePath(), received)) continue;
+                ProjectFile claimed = claim(projectId, earlier, ids);
+                if (claimed != null) return claimed;   // 编号没补上就另存，不凭它补回执
+            }
+            if (day == null) day = ensureDayFolder(projectId, rootName, dateStr, userId);
+            handedOver = true;
+            return placeAndRegister(store, projectId, day.getId(), name, wanted, fileType, fileSize, ids, temp, received, userId);
+        } finally {
+            if (!handedOver) deleteTemporary(store, temp);
+        }
+    }
+
+    /**
+     * 临时文件已写完整：无覆盖地移到位，再带着编号登记，返回登记的那一行。位置上原有的文件不动（规则见
+     * {@link #landReceived}）。不论成败，临时文件都由这里收走。
+     */
+    private ProjectFile placeAndRegister(StorageService store, long projectId, Long folderId, String name, String wanted,
+                                         String fileType, long fileSize, Map<String, String> ids, String temp,
+                                         String received, Long userId) throws IOException {
+        boolean moved = false;
+        try {
+            String meta = numbered(ids) ? mapper.writeValueAsString(ids) : null;
+            ProjectFileService.NewFilePlace place = projectFileService.availablePlace(projectId, folderId, name);
+            if (!name.equals(place.name())
+                    && projectFileService.filesIncludingRecycled(projectId).stream().noneMatch(f -> samePath(wanted, f.getFilePath()))
+                    && holds(store, wanted, received)) {
+                return projectFileService.registerFile(projectId, folderId, name, fileType, fileSize, wanted, meta, userId);
+            }
+            store.moveNew(temp, place.filePath());
+            moved = true;
+            try {
+                return projectFileService.registerFile(projectId, folderId, place.name(), fileType, fileSize,
+                        place.filePath(), meta, userId);
+            } catch (RuntimeException e) {
+                ProjectFile claimed = null;
+                try {
+                    claimed = afterFailedRegistration(store, projectId, place.filePath(), received, ids);
+                } catch (RuntimeException again) {
+                    e.addSuppressed(again);
+                }
+                if (claimed == null) throw e;
+                return claimed;
+            }
+        } finally {
+            if (!moved) deleteTemporary(store, temp);
+        }
+    }
+
+    private static void deleteTemporary(StorageService store, String temp) {
+        try {
+            store.delete(temp);
+        } catch (RuntimeException e) {
+            log.warn("手机同步：接收用的临时文件没有删掉（名字以 ~$ 或点开头，不进文件列表与版本记录）", e);
+        }
+    }
+
+    /**
+     * 文件已移到位、登记却失败。那个位置现在的内容仍是刚收到的，才轮得到处理：文件夹监听抢先登记了它就认下
+     * 那一行（用户随后删进回收站的也算）；没有任何一行指着它就删掉，免得每轮重试多留一份。
+     * 其他情况什么都不动，返回 null，由调用方抛出原异常，不补回执。
+     */
+    private ProjectFile afterFailedRegistration(StorageService store, long projectId, String path, String received,
+                                                Map<String, String> ids) {
+        if (!holds(store, path, received)) return null;
+        List<ProjectFile> rows = projectFileService.filesIncludingRecycled(projectId).stream()
+                .filter(f -> samePath(path, f.getFilePath()))
+                .sorted(java.util.Comparator.comparing(f -> Boolean.TRUE.equals(f.getIsDeleted()))).toList();
+        if (rows.isEmpty()) {
+            store.delete(path);
+            return null;
+        }
+        for (ProjectFile row : rows) {
+            // samePath 不分大小写，分大小写的磁盘上可能是另一个文件，所以按这一行自己的路径再核一次内容
+            if (!mayBeSame(row, ids) || !path.equals(row.getFilePath()) && !holds(store, row.getFilePath(), received)) continue;
+            ProjectFile claimed = claim(projectId, row, ids);
+            if (claimed != null) return claimed;
+        }
+        return null;
+    }
+
+    private ProjectFile ensureDayFolder(long projectId, String rootName, String dateStr, Long userId) {
+        ProjectFile root = ensureFolder(projectId, null, rootName, userId);
+        return ensureFolder(projectId, root.getId(), dateStr, userId);
+    }
+
+    /** 只差大小写或 Unicode 写法的路径，在 Mac 与 Windows 上通常是同一个文件。 */
+    static boolean samePath(String a, String b) {
+        return b != null && java.text.Normalizer.normalize(a, java.text.Normalizer.Form.NFC)
+                .equalsIgnoreCase(java.text.Normalizer.normalize(b, java.text.Normalizer.Form.NFC));
+    }
+
+    /** 这个位置现在的内容是不是刚收到的那一份；读不到就当不是（调用方会另存或重试，不丢内容）。 */
+    static boolean holds(StorageService store, String path, String sha256) {
+        try {
+            if (!store.exists(path)) return false;
+            MessageDigest digest = newSha256();
+            try (InputStream in = new java.security.DigestInputStream(store.load(path).getInputStream(), digest)) {
+                in.transferTo(OutputStream.nullOutputStream());
+            }
+            return HexFormat.of().formatHex(digest.digest()).equals(sha256);
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    static MessageDigest newSha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * 插件文档镜像落盘（dev-board#299）：「插件文档/<原名>」固定路径**覆盖**，覆盖前的旧内容由
+     * {@link DocumentMirrorWriter} 留一份。
      *
      * <p>与 media 的日期目录 + marker 文件名相反：镜像语义的锚点是路径唯一，同名新快照顶替旧内容。
      * 覆盖的原子化：字节先写同目录临时 key，再 {@code storage.move} 顶替（本地实现 Files.move
      * 同卷原子）——写失败旧文件完好、不 ACK、下轮重试；同字节重放（ACK 丢失的重试）无害。
+     * 临时名以 {@code ~$} 开头：文件夹监听、磁盘扫描与版本库都忽略它，带 UUID 不与 Office 锁文件重名。
      * 库侧 createOrUpdateFile：行已在则只更新 fileSize/updatedAt，不在则建行。顺序仍是
      * 字节先落、库后动（与 landAndAck 同一数据安全红线）。
      */
@@ -1498,7 +2092,18 @@ public class MobileRelayClientService {
             throws IOException, InterruptedException {
         String landedName = sanitizedDocName(item.path("fileName").asText());
         String docRoot = captureRootName(String.valueOf(projectId), "document");
-        ProjectFile root = ensureFolder(projectId, null, docRoot, userId);
+        String finalPath = String.format("projects/%d/%s/%s", projectId, docRoot, landedName);
+        DocumentMirrorWriter.Snapshot snapshot = DocumentMirrorWriter.Snapshot.of(itemId, item.path("createdAt").asText(""),
+                documentOrigin());
+        if (documentMirror.superseded(projectId, finalPath, snapshot)) {
+            // 每份快照都是整份文档：更新的已经落盘，这一份不下载、不落盘，照常回执，云端不再下发
+            log.info("手机同步：插件文档 {} 已被更新的快照取代，只回执 项目={}", itemId, projectId);
+            ackDocument(item, itemId);
+            return;
+        }
+        ProjectFile root = localProjects.withReconciliationLock(projectId, () -> projectFileService.getFilesByParent(projectId, null).stream()
+                .filter(f -> Boolean.TRUE.equals(f.getIsFolder()) && docRoot.equals(f.getName()))
+                .findFirst().orElseGet(() -> projectFileService.createFolderQuietly(projectId, null, docRoot, userId)));
 
         String token = currentToken();
         if (token == null) { receipt(item, "failed", "connection"); return; }
@@ -1515,37 +2120,51 @@ public class MobileRelayClientService {
             return;
         }
 
-        String finalPath = String.format("projects/%d/%s/%s", projectId, docRoot, landedName);
-        String marker = item.path("clientMediaId").asText("");
-        String tmpPath = String.format("projects/%d/%s/.tmp-%s-%s", projectId, docRoot,
-                marker.length() >= 8 ? marker.substring(0, 8) : "part", landedName);
+        String tmpPath = String.format("projects/%d/%s/~$awd-mirror-%s.tmp", projectId, docRoot, UUID.randomUUID());
+        int dot = landedName.lastIndexOf('.');
+        String ext = dot > 0 && dot < landedName.length() - 1 ? landedName.substring(dot + 1).toLowerCase() : "";
         try {
-            try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) {
+            long size;
+            try (ExactLengthInputStream in = wholeBody(content, item)) {
+                size = in.expected();
                 storageServiceFactory.getStorageService().save(tmpPath, in);
             }
-            storageServiceFactory.getStorageService().move(tmpPath, finalPath);
+            // 与本机目录导入/对账同锁，顺序始终为目录锁 → 内容写入锁；下载已在锁外完成。
+            localProjects.withReconciliationLock(projectId, () -> {
+                documentMirror.replace(projectId, tmpPath, finalPath, snapshot, () -> projectFileService.registerMirroredFile(
+                        projectId, root.getId(), landedName, ext, size, finalPath, userId));
+                return null;
+            });
         } catch (Exception e) {
-            log.warn("手机同步：插件文档 {} 落盘失败，留待下轮重试", itemId, e);
+            log.warn("手机同步：插件文档 {} 落盘失败，留待下轮重试", itemId, LogSafe.trace(e));
             try {
                 storageServiceFactory.getStorageService().delete(tmpPath);
             } catch (Exception ignored) {
                 // 临时文件残留无害，TTL/人工清理兜底
             }
-            receipt(item, "failed", "save");
+            // 版本记录正忙时下一轮自动再收，不提示用户去查空间与目录
+            boolean busy = e instanceof com.checkba.version.VersionException v && "VERSION_BUSY".equals(v.getKind());
+            if (receivedIncomplete(e)) recordIncomplete(inboxAccount, item);
+            else receipt(item, busy ? "pending" : "failed", busy ? "" : "save");
             return;
         }
-        String ext = "";
-        int dot = landedName.lastIndexOf('.');
-        if (dot > 0 && dot < landedName.length() - 1) ext = landedName.substring(dot + 1).toLowerCase();
-        projectFileService.createOrUpdateFile(projectId, root.getId(), landedName, ext,
-                item.path("fileSize").asLong(0), finalPath, null, userId);
-        log.info("手机同步：插件文档 {} 已镜像 项目={} 文件={}/{}", itemId, projectId,
-                docRoot, landedName);
+        log.info("手机同步：插件文档 {} 已镜像 项目={} 文件名={}", itemId, projectId,
+                LogSafe.chars(landedName));
+        ackDocument(item, itemId);
+    }
 
+    /** 哪个云端的哪个账号，只留哈希。账号编号重新登录不变；老连接没存下编号时退回指纹，至多重新登录后多落一次。 */
+    private String documentOrigin() {
+        String account = accountService.currentAccountIdOrNull();
+        return sha256(relayBaseUrl(accountService.connectionSnapshot().baseUrl()) + "\n"
+                + (account != null ? "account:" + account : "key:" + accountService.accountFingerprintOrNull()));
+    }
+
+    private void ackDocument(JsonNode item, long itemId) {
         HttpResponse<String> ack = authed("POST", "/api/mobile/inbox/" + itemId + "/ack", "{}");
         receipt(item, okEnvelope(ack) ? "saved" : "savedPendingAck", "");
         if (!okEnvelope(ack)) {
-            log.warn("手机同步：插件文档 {} ACK 失败（已落盘，重放覆盖无害）", itemId);
+            log.warn("手机同步：插件文档 {} ACK 失败（下轮只补回执，不再落盘）", itemId);
         }
     }
 
@@ -1591,7 +2210,7 @@ public class MobileRelayClientService {
         return fallback;
     }
 
-    /** 落盘文件名 = 原名 + clientMediaId 前 8 位：既可读，又是跨轮重试的幂等锚点。 */
+    /** 落盘文件名 = 原名 + clientMediaId 前 8 位，便于辨认；重收靠登记行里的完整编号认，不靠名字。 */
     static String landedFileName(String fileName, String clientMediaId) {
         String n = fileName == null ? "" : fileName.replace('\\', '/');
         n = n.substring(n.lastIndexOf('/') + 1).trim();
@@ -1670,7 +2289,8 @@ public class MobileRelayClientService {
                         row.path("displayContent").asText(null),
                         row.path("sourceChannel").asText(null),
                         row.path("sourceMessageId").isNumber() ? row.path("sourceMessageId").asLong() : null,
-                        createdAt);
+                        createdAt,
+                        row.path("amountNote").asText(null));
                 if (saved != null) {
                     imported++;
                     String title = row.path("title").asText(null);
@@ -1787,6 +2407,7 @@ public class MobileRelayClientService {
     void pollTransferCommands() {
         if (!active()) return;
         if (transferCommandsUnsupported) return;
+        String account = accountService.accountFingerprintOrNull();
         try {
             HttpResponse<String> resp = authed("GET",
                     "/api/mobile/transfer/commands?deviceId=" + deviceId(), null);
@@ -1802,9 +2423,12 @@ public class MobileRelayClientService {
             JsonNode commands = body.path("commands");
             boolean handledAny = false;
             if (commands.isArray()) {
+                forgetIncompleteExcept(account, commands, true);
                 for (JsonNode cmd : commands) {
+                    // 没收全、还在等下一次的投送不算「处理过」，否则热窗口一直续下去
+                    if (waitingToRetry(-cmd.path("id").asLong())) continue;
                     try {
-                        handleTransferCommand(cmd);
+                        handleTransferCommand(account, cmd);
                     } catch (Exception e) {
                         log.warn("手机同步：传输命令 {} 处理失败（不影响其余命令）",
                                 cmd.path("id").asLong(), e);
@@ -1820,7 +2444,7 @@ public class MobileRelayClientService {
         }
     }
 
-    private void handleTransferCommand(JsonNode cmd) throws IOException, InterruptedException {
+    private void handleTransferCommand(String account, JsonNode cmd) throws IOException, InterruptedException {
         long id = cmd.path("id").asLong();
         String kind = cmd.path("kind").asText("");
         switch (kind) {
@@ -1831,7 +2455,7 @@ public class MobileRelayClientService {
                 handlePullCommand(id, cmd);
                 break;
             case "PUSH":
-                handlePushCommand(id, cmd);
+                handlePushCommand(account, id, cmd);
                 break;
             default:
                 // 前向兼容：服务端以后加新 kind，旧桌面端不该炸，跳过就好
@@ -1966,12 +2590,18 @@ public class MobileRelayClientService {
      * 与 landAndAck 的现场影像不同：PUSH 有退款通道，项目确定不存在要 /fail 触发云端退款，
      * 不能像 media 那样只告警留置。
      */
-    private void handlePushCommand(long id, JsonNode cmd) throws IOException, InterruptedException {
+    private void handlePushCommand(String account, long id, JsonNode cmd) throws IOException, InterruptedException {
         Long userId = localIdentityService.localUserId();
         Long projectId = parseLongOrNull(cmd.path("projectKey").asText());
         Project project = projectId == null ? null : projectRepository.findById(projectId).orElse(null);
         if (project == null || !userId.equals(project.getUserId())) {
             failTransfer(id, LangText.of("项目不存在或已删除", "The project does not exist or has been deleted"));
+            return;
+        }
+        // 幂等判据同 landAndAck：按命令编号认，跨天、改名、删进回收站都认得出。命令编号只在同一个云端账号内唯一
+        Map<String, String> ids = Map.of(TRANSFER_ID_KEY, documentOrigin() + ":" + id);
+        if (findReceived(projectFileService.filesIncludingRecycled(projectId), ids) != null) {
+            ackTransfer(id);
             return;
         }
         String token = currentToken();
@@ -1996,42 +2626,33 @@ public class MobileRelayClientService {
         }
 
         String fileName = landedPushFileName(cmd.path("fileName").asText("file"), id);
-        String dateStr = LocalDate.now().toString();
-        ProjectFile root = ensureFolder(projectId, null, TRANSFER_ROOT_FOLDER, userId);
-        ProjectFile day = ensureFolder(projectId, root.getId(), dateStr, userId);
-
-        // 幂等判据同 landAndAck：同 parent 下同名已在 = 上轮字节已经落好，只是 ACK 丢了
-        boolean already = projectFileService.getFilesByParent(projectId, day.getId()).stream()
-                .anyMatch(f -> !Boolean.TRUE.equals(f.getIsFolder()) && fileName.equals(f.getName()));
-        if (!already) {
-            // 字节先落盘、元数据后落库，顺序同 landAndAck：createFile 一旦提交救不回来，
-            // 落盘失败必须在建库之前发生，下一轮才能按幂等判据正确判定"未落地"重新下载。
-            String storagePath = String.format("projects/%d/%s/%s/%s",
-                    projectId, TRANSFER_ROOT_FOLDER, dateStr, fileName);
-            try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) {
-                storageServiceFactory.getStorageService().save(storagePath, in);
-            } catch (Exception e) {
-                log.warn("手机同步：传输命令 {} 落盘失败，留待下轮重试", id, e);
-                return;
-            }
-            String ext = "";
-            int dot = fileName.lastIndexOf('.');
-            if (dot > 0 && dot < fileName.length() - 1) ext = fileName.substring(dot + 1).toLowerCase();
-            projectFileService.createFile(projectId, day.getId(), fileName, ext,
-                    cmd.path("fileSize").asLong(0), storagePath, null, userId);
-            log.info("手机同步：投送命令 {} 已落盘 项目={} 文件={}/{}/{}",
-                    id, projectId, TRANSFER_ROOT_FOLDER, dateStr, fileName);
-        } else {
-            try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) { in.transferTo(OutputStream.nullOutputStream()); }
+        String ext = "";
+        int dot = fileName.lastIndexOf('.');
+        if (dot > 0 && dot < fileName.length() - 1) ext = fileName.substring(dot + 1).toLowerCase();
+        // 投送平时不进收件状态，只有没收全时才显示，收全后随之改成已保存
+        ObjectNode shown = cmd.<ObjectNode>deepCopy().put("id", -id);
+        try (ExactLengthInputStream in = wholeBody(content, cmd)) {
+            ProjectFile landed = landReceived(projectId, TRANSFER_ROOT_FOLDER, LocalDate.now().toString(), fileName, ext,
+                    in.expected(), ids, in, userId);
+            log.info("手机同步：投送命令 {} 已落盘 项目={} 文件名={}",
+                    id, projectId, LogSafe.chars(landed.getName()));
+            if (receiptShown(-id)) receipt(account, shown, "saved", "", landed);
+        } catch (Exception e) {
+            log.warn("手机同步：传输命令 {} 落盘失败，留待下轮重试", id, LogSafe.trace(e));
+            if (receivedIncomplete(e)) recordIncomplete(account, shown);
+            return;
         }
+        ackTransfer(id);
+    }
 
+    private void ackTransfer(long id) {
         HttpResponse<String> ack = authed("POST", "/api/mobile/transfer/" + id + "/ack", "{}");
         if (!okEnvelope(ack)) {
-            log.warn("手机同步：传输命令 {} ACK 失败（已落盘，下轮按同名幂等补 ACK）", id);
+            log.warn("手机同步：传输命令 {} ACK 失败（已落盘，下轮按编号认出后补 ACK）", id);
         }
     }
 
-    /** PUSH 落盘文件名 = 原名 + t<命令 id>：命令没有 requestId，命令 id 本身就是稳定的跨轮幂等锚点。 */
+    /** PUSH 落盘文件名 = 原名 + t<命令 id>，便于辨认；重收靠登记行里的编号认，不靠名字。 */
     static String landedPushFileName(String fileName, long commandId) {
         String n = fileName == null ? "" : fileName.replace('\\', '/');
         n = n.substring(n.lastIndexOf('/') + 1).trim();
@@ -2117,6 +2738,34 @@ public class MobileRelayClientService {
         startDoorbell();
     }
 
+    /**
+     * 系统刚从睡眠醒来（dev-board#1918）：睡前的连接多半已经死了又没人通知，不等 {@link #DOORBELL_SILENT_MS}，
+     * 立即在新连接上重连；正在退避等待的也不等了。
+     */
+    public void reconnectAfterWake() {
+        wakes.incrementAndGet();
+        renewHttp();
+        if (doorbellStopped || !doorbellRunning.get()) return; // 没起门铃的，ensureDoorbell 会管
+        log.info("手机同步：系统已唤醒，重建桌面端常连");
+        pollDelay = 0;
+        pollNotBefore = System.nanoTime();
+        doorbellWake.release();
+        Runnable abort = doorbellAbort;
+        if (abort != null) abort.run();
+    }
+
+    /**
+     * 丢开已建的连接。HTTP/2 下门铃与取件共用一条连接，线断了却没人知道时，只重开门铃会又落回那条死连接上，
+     * 取件也一直超时。旧客户端不关：上面可能还有正在传的大文件，走完就由回收清理。
+     */
+    private void renewHttp() {
+        http = newHttpClient();
+    }
+
+    boolean takenOver() {
+        return doorbellTakenOver;
+    }
+
     /** 起门铃线程（已在跑则什么也不做）。 */
     void startDoorbell() {
         if (doorbellStopped || !doorbellRunning.compareAndSet(false, true)) return;
@@ -2143,6 +2792,19 @@ public class MobileRelayClientService {
         if (executor != null) executor.shutdownNow();
         ExecutorService nudges = nudgeExecutor;
         if (nudges != null) nudges.shutdownNow();
+        ExecutorService watch = doorbellWatch;
+        if (watch != null) watch.shutdownNow();
+    }
+
+    private synchronized ScheduledExecutorService doorbellWatch() {
+        if (doorbellWatch == null) {
+            doorbellWatch = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "mobile-relay-doorbell-watch");
+                t.setDaemon(true);
+                return t;
+            });
+        }
+        return doorbellWatch;
     }
 
     private synchronized ExecutorService doorbellExecutor() {
@@ -2157,7 +2819,7 @@ public class MobileRelayClientService {
     }
 
     /** 门铃流的一轮结果：决定下一轮要不要连、等多久。 */
-    enum Doorbell { CONNECTED, FAILED, SUPERSEDED, UNSUPPORTED, REBIND }
+    enum Doorbell { CONNECTED, FAILED, SUPERSEDED, UNSUPPORTED, REBIND, SILENT }
 
     /**
      * 断线重连循环：连上并活够 {@link #DOORBELL_STABLE_MS} 才把退避复位；被别的连接顶掉
@@ -2166,10 +2828,13 @@ public class MobileRelayClientService {
      */
     private void runDoorbell() {
         long backoff = DOORBELL_MIN_BACKOFF_MS;
+        java.util.concurrent.ScheduledFuture<?> poll = null;
         try {
+            poll = doorbellWatch().scheduleWithFixedDelay(this::pollWhileDoorbellIsDown, POLL_MS, POLL_MS, TimeUnit.MILLISECONDS);
             while (active() && !streamUnsupported && !doorbellStopped) {
                 Doorbell outcome;
                 long openedAt = System.currentTimeMillis();
+                doorbellTakenOver = false;
                 try {
                     outcome = openDoorbellStream();
                 } catch (InterruptedException ie) {
@@ -2180,16 +2845,58 @@ public class MobileRelayClientService {
                     log.debug("手机同步：门铃流断开（{}），稍后重连", e.getClass().getSimpleName());
                 }
                 if (outcome == Doorbell.UNSUPPORTED || doorbellStopped || !active()) return;
+                doorbellTakenOver = outcome == Doorbell.SUPERSEDED;
+                // 刚断开就去取一次：重连前的空档里云端照样算这台电脑在线，手机的请求也不用等
+                if (outcome == Doorbell.CONNECTED) pollWhileDoorbellIsDown();
                 backoff = nextDoorbellBackoff(backoff, outcome, System.currentTimeMillis() - openedAt);
                 try {
-                    Thread.sleep(backoff);
+                    if (doorbellWake.tryAcquire(backoff, TimeUnit.MILLISECONDS)) {
+                        doorbellWake.drainPermits();
+                        backoff = DOORBELL_MIN_BACKOFF_MS;
+                    }
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
                     return;
                 }
             }
         } finally {
+            if (poll != null) poll.cancel(false);
             doorbellRunning.set(false);
+        }
+    }
+
+    /**
+     * 门铃不通时隔 {@link #POLL_MS} 主动取一次件（dev-board#1918）：公司代理把门铃流攒住，或一到时间就切断它时，
+     * 手机的请求照样在期限内送到；一有动静就停。请求带 {@code polling=1}，云端据此把这台电脑算在线。
+     */
+    private void pollWhileDoorbellIsDown() {
+        DoorbellSilence heard = doorbellHeard;
+        if (doorbellTakenOver || heard != null && heard.ms() < DOORBELL_QUIET_MS) {
+            pollDelay = 0;
+            pollNotBefore = System.nanoTime();
+            pollCount.set(0);
+            return;
+        }
+        if (doorbellStopped || System.nanoTime() - pollNotBefore < 0 || !pollRunning.compareAndSet(false, true)) return;
+        try {
+            nudgeExecutor().submit(() -> {
+                try {
+                    boolean relay = assignmentRelayEnabled && desktopAssignmentRelayHandler != null && !assignmentRelayUnsupported;
+                    boolean reached = !relay || collectAssignmentRelayRequests(true);
+                    if (!relay) {
+                        reached = collectReferenceRequests(true);
+                    } else if (reached && pollCount.getAndIncrement() % POLL_REF_EVERY == 0) {
+                        // 读项目文件可能很久，不能挡住下一次取件
+                        dispatchNudge("ref", () -> collectReferenceRequests(true));
+                    }
+                    pollDelay = reached ? 0 : Math.min(Math.max(pollDelay, POLL_MS) * 2, POLL_MAX_MS);
+                    pollNotBefore = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(pollDelay);
+                } finally {
+                    pollRunning.set(false);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            pollRunning.set(false); // 关停中
         }
     }
 
@@ -2204,12 +2911,13 @@ public class MobileRelayClientService {
      * （relay 前的 nginx 对 SSE 配错/过载，头发完就关）同样会走到 CONNECTED，按它复位
      * 就是每秒一次重连、每秒一次令牌查库，而且永远不会自己好。短命连接一律继续翻倍。
      *
-     * <p>REBIND 是本机主动断开去换账号令牌的，不算故障，照常立刻重连。
+     * <p>REBIND 是本机主动断开去换账号令牌的，不算故障，照常立刻重连。SILENT 本身已经等满了
+     * {@link #DOORBELL_SILENT_MS}，再快也是 76 秒一次，不必再加码。
      */
     static long nextDoorbellBackoff(long current, Doorbell outcome, long livedMs) {
         long doubled = Math.min(Math.max(current, DOORBELL_MIN_BACKOFF_MS) * 2, DOORBELL_MAX_BACKOFF_MS);
         return switch (outcome) {
-            case REBIND -> DOORBELL_MIN_BACKOFF_MS;
+            case REBIND, SILENT -> DOORBELL_MIN_BACKOFF_MS;
             case CONNECTED -> livedMs >= DOORBELL_STABLE_MS ? DOORBELL_MIN_BACKOFF_MS : doubled;
             case SUPERSEDED -> DOORBELL_MAX_BACKOFF_MS;
             default -> doubled;
@@ -2219,9 +2927,9 @@ public class MobileRelayClientService {
     /**
      * 连一次门铃流并一直读到断开。
      *
-     * <p>刻意**不设请求超时**：这条流本来就要一直开着，设了超时等于给自己定时断线。代价是
-     * 对端无声消失时这里可能挂住不报错——可以接受，因为门铃从来只是「快一点」，
-     * {@link #pollInbox()} 的 60 秒轮询是兜底，挂住最多退回到今天的行为。
+     * <p>不设整条流的总时限（它本来就要一直开着），只设「多久没有动静」的期限：从发起请求算起，
+     * 每读到一行重新计时，满 {@link #DOORBELL_SILENT_MS} 就断开重连（dev-board#1918）。连响应头都等不到的也算。
+     * 计时取墙上时钟与单调时钟里走得多的那个：睡眠期间后者会停，用户改系统时间会让前者倒退。
      *
      * <p>换账号守卫：云端在**建连那一刻**把这条流登记在 (userId, deviceId) 名下，之后不再
      * 重新鉴权。用户换账号后其余出站都经 {@link #currentToken()} 自动改投新账号，唯独这条流
@@ -2237,9 +2945,60 @@ public class MobileRelayClientService {
                         URI.create(tokenBaseUrl(token) + "/api/mobile/desktop/stream?deviceId=" + deviceId()))
                 .header("X-Session-Id", token)
                 .header("Accept", "text/event-stream")
+                // 连上就让手机看得到是哪台电脑，不等目录推送；头里放不了中文，编码后再带
+                .header("X-Device-Name", java.net.URLEncoder.encode(deviceName(), StandardCharsets.UTF_8))
                 .GET().build();
-        HttpResponse<java.util.stream.Stream<String>> resp =
-                http.send(req, HttpResponse.BodyHandlers.ofLines());
+        CompletableFuture<HttpResponse<java.util.stream.Stream<String>>> pending =
+                http.sendAsync(req, HttpResponse.BodyHandlers.ofLines());
+        // 还没有响应的取消掉；已经在读的关掉响应体，读流的线程随即醒来
+        Runnable abort = () -> {
+            if (!pending.cancel(true)) pending.thenAccept(r -> r.body().close());
+        };
+        DoorbellSilence silence = new DoorbellSilence();
+        AtomicBoolean silent = new AtomicBoolean();
+        long every = Math.max(1, DOORBELL_SILENT_MS / DOORBELL_SILENT_CHECKS);
+        var watch = doorbellWatch().scheduleWithFixedDelay(() -> {
+            if (silence.ms() < DOORBELL_SILENT_MS || !silent.compareAndSet(false, true)) return;
+            log.info("手机同步：桌面端常连 {} 秒没有动静，断开重连", DOORBELL_SILENT_MS / 1000);
+            renewHttp();
+            abort.run();
+        }, every, every, TimeUnit.MILLISECONDS);
+        doorbellAbort = abort;
+        try {
+            if (doorbellWake.availablePermits() > 0) abort.run(); // 唤醒恰好落在发起与登记之间
+            Doorbell outcome = readDoorbellStream(pending.get(), boundFingerprint, silence);
+            return silent.get() ? Doorbell.SILENT : outcome;
+        } catch (InterruptedException e) {
+            abort.run(); // 关停：别把连接留在后面
+            throw e;
+        } catch (ExecutionException | RuntimeException e) {
+            if (silent.get()) return Doorbell.SILENT;
+            throw e instanceof ExecutionException && e.getCause() instanceof IOException io
+                    ? io : new IOException(e);
+        } finally {
+            watch.cancel(false);
+            doorbellAbort = null;
+            doorbellHeard = null;
+        }
+    }
+
+    /** 距上一次有动静多久。 */
+    private static final class DoorbellSilence {
+        private volatile long wall = System.currentTimeMillis();
+        private volatile long mono = System.nanoTime();
+
+        void reset() {
+            wall = System.currentTimeMillis();
+            mono = System.nanoTime();
+        }
+
+        long ms() {
+            return Math.max(System.currentTimeMillis() - wall, (System.nanoTime() - mono) / 1_000_000);
+        }
+    }
+
+    private Doorbell readDoorbellStream(HttpResponse<java.util.stream.Stream<String>> resp, String boundFingerprint,
+                                        DoorbellSilence silence) {
         Doorbell early = doorbellEarlyExit(resp.statusCode(), resp.body());
         if (early != null) return early;
 
@@ -2248,6 +3007,7 @@ public class MobileRelayClientService {
         try (java.util.stream.Stream<String> lines = resp.body()) {
             for (java.util.Iterator<String> it = lines.iterator(); it.hasNext(); ) {
                 String line = it.next();
+                silence.reset();
                 if (doorbellStopped || !active()) return Doorbell.CONNECTED;
                 if (accountSwitched(boundFingerprint)) {
                     log.info("手机同步：账户已切换，重建桌面端常连");
@@ -2257,6 +3017,10 @@ public class MobileRelayClientService {
                     event = line.substring("event:".length()).trim();
                     if ("ready".equals(event)) {
                         ready = true;
+                        doorbellHeard = silence;
+                        // 没连上那会儿来的请求没有门铃可按，补取一次
+                        if (assignmentRelayEnabled) dispatchNudge("assignment", this::pollAssignmentRelayRequests);
+                        dispatchNudge("ref", this::pollReferenceRequests);
                         log.info("手机同步：桌面端常连已建立");
                     } else if ("superseded".equals(event)) {
                         log.info("手机同步：桌面端常连被同设备的新连接顶替");
@@ -2269,6 +3033,9 @@ public class MobileRelayClientService {
                     event = null;
                 }
             }
+        } catch (java.io.UncheckedIOException e) {
+            // 代理到点硬切断：连上过就不算故障，否则活满一分钟的连接也会把重连间隔翻到上限（dev-board#1918）
+            if (!ready) throw e;
         }
         return ready ? Doorbell.CONNECTED : Doorbell.FAILED;
     }
@@ -2372,21 +3139,24 @@ public class MobileRelayClientService {
      * 逐条处理，单条失败不影响其余；结果必须回传，否则云端那一侧要白等 60 秒。
      */
     void pollReferenceRequests() {
-        if (!active()) return;
-        if (refUnsupported) return;
+        collectReferenceRequests(false);
+    }
+
+    /** @param polling 门铃不通时的主动取件；返回云端有没有正常答复 */
+    private boolean collectReferenceRequests(boolean polling) {
+        if (!active() || refUnsupported) return true;
         try {
             HttpResponse<String> resp = authed("GET",
-                    "/api/mobile/ref/requests?deviceId=" + deviceId(), null);
-            if (resp == null) return;
+                    "/api/mobile/ref/requests?deviceId=" + deviceId() + (polling ? "&polling=1" : ""), null);
+            if (resp == null) return false;
             if (resp.statusCode() == 404) {
                 refUnsupported = true;
                 log.info("手机同步：服务器未开通参考读取（/ref/requests 404），"
                         + "本次运行不再轮询（服务器升级后重启桌面端恢复）");
-                return;
+                return true;
             }
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) return;
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) return false;
             JsonNode requests = mapper.readTree(resp.body()).path("requests");
-            if (!requests.isArray() || requests.isEmpty()) return;
             for (JsonNode request : requests) {
                 try {
                     handleReferenceRequest(request);
@@ -2395,8 +3165,10 @@ public class MobileRelayClientService {
                             request.path("id").asText(""), e);
                 }
             }
+            return true;
         } catch (Exception e) {
             log.warn("手机同步：参考请求轮询异常（下轮重试）", e);
+            return false;
         }
     }
 
@@ -2460,37 +3232,50 @@ public class MobileRelayClientService {
 
     /** 手机「待你决定」实时中转取件（dev-board#2509 Slice 3 / Item 419）：默认开启，设 mobile.relay.assignments-enabled=false 可彻底关闭。 */
     void pollAssignmentRelayRequests() {
-        if (!assignmentRelayEnabled || desktopAssignmentRelayHandler == null || !active()) return;
-        if (assignmentRelayUnsupported) return;
+        collectAssignmentRelayRequests(false);
+    }
+
+    /** @param polling 门铃不通时的主动取件；返回云端有没有正常答复 */
+    private boolean collectAssignmentRelayRequests(boolean polling) {
+        if (!assignmentRelayEnabled || desktopAssignmentRelayHandler == null || !active()) return true;
+        if (assignmentRelayUnsupported) return true;
         try {
+            // 远程访问（dev-board#1918）：没打开时云端当场回绝，不把请求发过来
+            String workbench = desktopAssignmentRelayHandler.workbenchCapability();
+            // 从发请求之前起算，路上耽搁的也算；同一批里排在后面的，等前面几条的时间也算
+            RelayDeadline asked = RelayDeadline.startingNow(wallClock, monoClock, wakes::get);
             HttpResponse<String> resp = authed("GET",
                     "/api/mobile/assignments/relay/requests?deviceId=" + deviceId()
+                            + (workbench == null ? "" : "&workbench=" + workbench)
                             // 助理动作（dev-board#2588）：mobile.relay.assistants-enabled=false 时云端不会把它们发过来
                             + "&assistants=" + (desktopAssignmentRelayHandler.assistantsEnabled()
-                            ? MobileAssignmentRelayStore.ASSISTANTS_ON : MobileAssignmentRelayStore.ASSISTANTS_OFF), null);
-            if (resp == null) return;
+                            ? MobileAssignmentRelayStore.ON : MobileAssignmentRelayStore.OFF)
+                            + (polling ? "&polling=1" : ""), null);
+            if (resp == null) return false;
             if (resp.statusCode() == 404) {
                 assignmentRelayUnsupported = true;
                 log.info("手机同步：服务器未开通交办实时中转（/assignments/relay/requests 404），本次运行不再轮询");
-                return;
+                return true;
             }
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) return;
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) return false;
             JsonNode requests = mapper.readTree(resp.body()).path("requests");
-            if (!requests.isArray() || requests.isEmpty()) return;
             for (JsonNode request : requests) {
                 try {
-                    handleAssignmentRelayRequest(request);
+                    handleAssignmentRelayRequest(request, asked);
                 } catch (Exception e) {
-                    log.warn("手机同步：交办中转请求 {} 处理失败（不影响其余）",
-                            request.path("id").asText(""), e);
+                    log.warn("手机同步：交办中转请求 {} 处理失败（不影响其余）type={}",
+                            request.path("id").asText(""), e.getClass().getSimpleName());
                 }
             }
+            return true;
         } catch (Exception e) {
-            log.warn("手机同步：交办中转轮询异常（下轮重试）", e);
+            // 只记类型：解析出错时异常里带着请求正文的片段
+            log.warn("手机同步：交办中转轮询异常（下轮重试）type={}", e.getClass().getSimpleName());
+            return false;
         }
     }
 
-    private void handleAssignmentRelayRequest(JsonNode request) throws IOException {
+    private void handleAssignmentRelayRequest(JsonNode request, RelayDeadline asked) throws IOException {
         String id = request.path("id").asText("");
         String action = request.path("action").asText("");
         if (!REF_REQUEST_ID.matcher(id).matches()) {
@@ -2504,11 +3289,18 @@ public class MobileRelayClientService {
             payload.put("params", mapper.convertValue(request.get("params"),
                     new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}));
         }
+        // 旧版本云端不发 remainingMs：按它最多等的 30 秒，从取件起算。发了却不是整数的，说不准，不执行
+        JsonNode remaining = request.path("remainingMs");
+        RelayDeadline deadline = remaining.isMissingNode() ? asked
+                : asked.allowing(remaining.isIntegralNumber() ? remaining.asLong() : 0);
         Map<String, Object> result;
         try {
-            result = desktopAssignmentRelayHandler.handle(payload);
+            result = desktopAssignmentRelayHandler.handle(payload, deadline);
+            if (MobileAssistantRelayException.COMMAND_EXPIRED.equals(result.get("code"))) {
+                log.warn("手机同步：手机指令 {} 已过期，没有执行 action={}", id, action.matches("[A-Z_]{1,40}") ? action : "?");
+            }
         } catch (RuntimeException e) {
-            log.warn("手机同步：交办中转请求 {} 处理异常", id, e);
+            log.warn("手机同步：交办中转请求 {} 处理异常 type={}", id, e.getClass().getSimpleName());
             result = Map.of("ok", false, "error", "桌面端处理失败，可稍后重试。");
         }
         HttpResponse<String> resp = authed("POST", "/api/mobile/assignments/relay/" + id + "/result?deviceId=" + deviceId(),
@@ -2534,11 +3326,13 @@ public class MobileRelayClientService {
                 invalidateToken();
                 token = currentToken();
                 if (token == null) return resp;
-                return send(method, path, jsonBody, token);
+                resp = send(method, path, jsonBody, token);
             }
+            networkBlock = CompanyNetworkBlock.of(resp.statusCode());
             return resp;
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            else networkBlock = CompanyNetworkBlock.of(e);
             log.warn("手机同步：出站失败 {} {}", method, path, e);
             return null;
         }
@@ -2599,7 +3393,7 @@ public class MobileRelayClientService {
         try {
             return call.call();
         } catch (IOException e) {
-            if (!droppedByPeer(e)) throw e;
+            if (!droppedByPeer(e) || CompanyNetworkBlock.of(e) != null) throw e;
             log.debug("手机同步：连接被对端断开，立即重试一次: {}", e.toString());
             return call.call();
         }
@@ -2625,10 +3419,22 @@ public class MobileRelayClientService {
         return builder;
     }
 
+    /** 本产品自己的服务器：账户官网与手机中转。「检查连接」逐个去连，也是要请网管放行的全部地址；没登录也有。 */
+    public List<String> serverAddresses() {
+        String site = accountService.connectionSnapshot().baseUrl();
+        return java.util.stream.Stream.of(relayBaseUrl(site), site).distinct().toList();
+    }
+
+    /** 要请网管放行的那个地址。 */
+    private String relayHost() {
+        String host = URI.create(relayBaseUrl(accountService.connectionSnapshot().baseUrl())).getHost();
+        return host == null ? "" : host;
+    }
+
     private String relayBaseUrl(String accountBaseUrl) {
         if (!configuredBaseUrl.isBlank()) return configuredBaseUrl;
-        return com.checkba.version.OfficialCloudEndpoint.isInternationalSite(accountBaseUrl)
-                ? "https://addin.workdeck.ai" : "https://addin.aiworkdeck.com";
+        return com.checkba.brand.BrandConfig.get().host(
+                com.checkba.version.OfficialCloudEndpoint.siteOf(accountBaseUrl), "cloudBackend");
     }
 
     private String tokenBaseUrl(String token) {
@@ -2679,6 +3485,11 @@ public class MobileRelayClientService {
                     .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body), StandardCharsets.UTF_8))
                     .build();
             HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            networkBlock = CompanyNetworkBlock.of(resp.statusCode());
+            if (networkBlock != null) {
+                log.warn("手机同步：桥接失败，代理要密码");
+                return null;
+            }
             JsonNode json = mapper.readTree(resp.body());
             if (resp.statusCode() >= 200 && resp.statusCode() < 300 && json.path("code").asInt(-1) == 0) {
                 synchronized (accountService) {
@@ -2691,10 +3502,10 @@ public class MobileRelayClientService {
                 return s.token;
                 }
             }
-            log.warn("手机同步：桥接失败 status={} message={}", resp.statusCode(),
-                    json.path("message").asText(""));
+            log.warn("手机同步：桥接失败 {}", LogSafe.upstream(resp.statusCode(), resp.body(), null));
             return null;
         } catch (Exception e) {
+            networkBlock = CompanyNetworkBlock.of(e);
             log.warn("手机同步：桥接异常", e);
             return null;
         }
@@ -2708,7 +3519,7 @@ public class MobileRelayClientService {
         }
     }
 
-    private String deviceName() {
+    String deviceName() {
         String host = System.getenv().getOrDefault("HOSTNAME", "");
         if (host.isBlank()) {
             try {

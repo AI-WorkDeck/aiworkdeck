@@ -45,6 +45,16 @@ class VersionEndReceiptTest {
             return (Map<?, ?>) target.endSession(project, body, "session").getBody().get("data");
         }
     }
+    /** dev-board#2913: the save wraps the reason, and the receipt must still name the file. */
+    @Test
+    void aFileThatKeepsChangingIsNamedInTheReceipt() {
+        String id = requestId();
+        when(sessions.endSession(eq(7L), eq(1L), anyString(), eq("title")))
+                .thenThrow(new VersionException("wrapped", VersionException.fileChanging("interview.mp4")));
+        Map<?, ?> receipt = submit(controller, 1, 7, Map.of("requestId", id, "title", "title"));
+        assertEquals("FAILED", receipt.get("receiptState"));
+        assertTrue(receipt.get("message").toString().contains("interview.mp4"), receipt.toString());
+    }
     @Test
     void duplicateAndLateOriginalReplayOneReceiptAndPreserveConflict() {
         String id = requestId();

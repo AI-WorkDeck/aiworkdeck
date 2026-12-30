@@ -26,12 +26,14 @@ function harness(kind = 'impress', operation = () => ({ success: true })) {
     send(message) { relayed.push(message); receive(message) },
   })
   const state = {
-    xModel: {}, docSeq: 7, CANCELLED: {}, INFLIGHT: {},
+    formatReadOnlyModel: null, xModel: {}, docSeq: 7, CANCELLED: {}, INFLIGHT: {},
     EXEC: Object.fromEntries([...actions, 'insert_at_cursor', 'ui_command', 'get_ui_state'].map(action => [action, operation])),
     RESOLVE_REVISION_ACTIONS: new Set(), wantsFinalText: () => false,
     humanAuthor: 'Test', AI_AUTHOR: 'Test AI', setRedlineAuthor() {}, errStr: String, log() {}, noteRedlinesMayHaveBeenRemoved() {}, releaseRetiredParaRanges() {}, bulkFinalTextPlan: () => null,
     runAgentCommandInMarginView: (_action, run) => run(),
+    paintWaiting: false, mustRecordInline: () => false, SLICED_EDITS: new Set(), runsBetweenSlices: () => true,   // Writer's margin view only (margin-undo-review-marks.mjs)
     isImpressDoc: () => editor.docKind === 'impress',
+    noteImpressStructureChanged() {}, impressTextEditing: () => false,   // #2657 save bookkeeping (impress-save-settle.test.mjs)
     post(cmd, payload) { const event = { cmd, ...payload }; messages.push(event); relayEvent(event) },
   }
   vm.createContext(state); vm.runInContext(exec, state)

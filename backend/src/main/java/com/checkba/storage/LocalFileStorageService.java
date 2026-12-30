@@ -3,6 +3,7 @@
 
 package com.checkba.storage;
 
+import com.checkba.util.LogSafe;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.FileSystemResource;
@@ -41,11 +42,12 @@ public class LocalFileStorageService implements StorageService {
     public LocalFileStorageService(ProjectStorageResolver storageResolver) {
         this.storageResolver = storageResolver;
         this.templateDoc = storageResolver.templateDoc();
-        log.info("本地存储服务初始化完成，全局存储根: {}", storageResolver.globalRoot());
+        log.info("本地存储服务初始化完成，全局存储根: {}", LogSafe.chars(storageResolver.globalRoot()));
     }
 
     @Override
     public String save(String fileId, InputStream inputStream) throws StorageException {
+        refuseDeletedProject(fileId);
         Path filePath = resolveFilePath(fileId);
         requireMutable(fileId, filePath);
         
@@ -76,14 +78,15 @@ public class LocalFileStorageService implements StorageService {
                 Files.deleteIfExists(pending);
             }
             
-            log.info("文件保存成功: fileId={}, path={}", fileId, filePath);
+            undoIfProjectDeleted(fileId, filePath);
+            log.info("文件保存成功: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath));
 
             // 返回存储 key 本身（调用方把返回值继续当 key 用：getSize/RAG/打标签。
             // 旧实现 relativize(storageDir) 对托管项目等价于 key；localRoot 项目
             // 会退化成绝对路径、再当 key 解析必然越界，故改为原样返回）
             return fileId;
         } catch (IOException e) {
-            log.error("文件保存失败: fileId={}, path={}", fileId, filePath, e);
+            log.error("文件保存失败: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath), e);
             throw new StorageException("文件保存失败: " + e.getMessage(), e);
         }
     }
@@ -103,7 +106,7 @@ public class LocalFileStorageService implements StorageService {
 
         FileSystemResource resource = new FileSystemResource(filePath);
         if (!resource.exists()) {
-            log.error("文件不存在: fileId={}, path={}", fileId, filePath);
+            log.error("文件不存在: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath));
             throw new StorageException("文件不存在: " + fileId);
         }
 
@@ -113,6 +116,7 @@ public class LocalFileStorageService implements StorageService {
     /** 新建文档时物化模板文件；已存在则原样不动（幂等）。 */
     @Override
     public void createFromTemplate(String fileId) throws StorageException {
+        refuseDeletedProject(fileId);
         Path filePath = resolveFilePath(fileId);
         if (Files.exists(filePath)) {
             return;
@@ -127,7 +131,7 @@ public class LocalFileStorageService implements StorageService {
             } else if (fileName.endsWith(".docx") && Files.exists(templateDoc)) {
                 // 管理员显式配置的 Word 模板（服务器部署）优先；桌面安装包里没有它，走下面的随包模板。
                 Files.copy(templateDoc, filePath, StandardCopyOption.REPLACE_EXISTING);
-                log.info("从模板创建新文件: fileId={}, path={}", fileId, filePath);
+                log.info("从模板创建新文件: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath));
             } else {
                 // 随包模板（dev-board#2022）：纸张按用户地区 A4/Letter，演示文稿 16:9 带标题占位；
                 // Word 默认字号按界面语言：中文 10.5 磅，其余 11 磅（dev-board#2357）。
@@ -137,10 +141,11 @@ public class LocalFileStorageService implements StorageService {
                 try (InputStream in = NewDocumentTemplates.open(resource)) {
                     Files.copy(in, filePath, StandardCopyOption.REPLACE_EXISTING);
                 }
-                log.info("从随包模板创建新文件: fileId={}, template={}", fileId, resource);
+                log.info("从随包模板创建新文件: fileId={}, template={}", LogSafe.chars(fileId), resource);
             }
+            undoIfProjectDeleted(fileId, filePath);
         } catch (IOException e) {
-            log.error("创建文件失败: fileId={}, path={}", fileId, filePath, e);
+            log.error("创建文件失败: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath), e);
             throw new StorageException("创建文件失败: " + e.getMessage(), e);
         }
     }
@@ -173,18 +178,19 @@ public class LocalFileStorageService implements StorageService {
         try {
             if (Files.exists(filePath)) {
                 Files.delete(filePath);
-                log.info("文件删除成功: fileId={}, path={}", fileId, filePath);
+                log.info("文件删除成功: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath));
             } else {
-                log.warn("文件不存在，跳过删除: fileId={}, path={}", fileId, filePath);
+                log.warn("文件不存在，跳过删除: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath));
             }
         } catch (IOException e) {
-            log.error("文件删除失败: fileId={}, path={}", fileId, filePath, e);
+            log.error("文件删除失败: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath), e);
             throw new StorageException("文件删除失败: " + e.getMessage(), e);
         }
     }
 
     @Override
     public void moveNew(String fromId, String toId) throws StorageException {
+        refuseDeletedProject(toId);
         rejectExternalStructureChange(fromId);
         rejectExternalStructureChange(toId);
         requireMutable(fromId, resolveFilePath(fromId));
@@ -194,8 +200,20 @@ public class LocalFileStorageService implements StorageService {
             Files.createDirectories(target.getParent());
             // 不用 ATOMIC_MOVE：该选项对已存在目标的行为由 provider 决定，可能覆盖。
             Files.move(resolveFilePath(fromId), target);
+            undoIfProjectDeleted(toId, target);
         } catch (IOException e) {
             throw new StorageException("Failed to publish new file", e);
+        }
+    }
+
+    @Override
+    public boolean isSameFile(String a, String b) {
+        if (a.equals(b)) return true;
+        Path pa = resolveFilePath(a), pb = resolveFilePath(b);
+        try {
+            return Files.exists(pa) && Files.exists(pb) && Files.isSameFile(pa, pb);
+        } catch (IOException e) {
+            throw new StorageException("Could not compare two storage paths", e);
         }
     }
 
@@ -208,6 +226,7 @@ public class LocalFileStorageService implements StorageService {
     /** 原子 move（同卷）：覆盖式落盘的收尾步。ATOMIC_MOVE 不支持时退化为普通 REPLACE move。 */
     @Override
     public void move(String fromId, String toId) throws StorageException {
+        refuseDeletedProject(toId);
         rejectExternalStructureChange(fromId);
         rejectExternalStructureChange(toId);
         Path from = resolveFilePath(fromId);
@@ -221,8 +240,9 @@ public class LocalFileStorageService implements StorageService {
             } catch (java.nio.file.AtomicMoveNotSupportedException e) {
                 Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
             }
+            undoIfProjectDeleted(toId, to);
         } catch (IOException e) {
-            log.error("文件移动失败: {} -> {}", from, to, e);
+            log.error("文件移动失败: {} -> {}", LogSafe.chars(from), LogSafe.chars(to), e);
             throw new StorageException("文件移动失败: " + e.getMessage(), e);
         }
     }
@@ -235,6 +255,32 @@ public class LocalFileStorageService implements StorageService {
     private Path resolveFilePath(String fileId) {
         String relative = (fileId.contains("/") || fileId.contains("\\")) ? fileId : fileId + ".docx";
         return storageResolver.resolve(relative);
+    }
+
+    /** 案卷删掉以后，晚到的写入不能把它的目录建回来（dev-board#3020）。 */
+    private void refuseDeletedProject(String key) {
+        if (storageResolver.belongsToDeletedProject(key)) {
+            var gone = new com.checkba.exception.ProjectDeletedException();
+            throw new StorageException(gone.getMessage(), gone);
+        }
+    }
+
+    /**
+     * 写的过程中案卷被删：清目录的那一遍可能已经走过，自己把刚写的收走。
+     * 只动应用自己的 {@code projects/<编号>}；写进用户本机文件夹的留在原处。
+     */
+    private void undoIfProjectDeleted(String key, Path written) {
+        if (!storageResolver.belongsToDeletedProject(key)) return;
+        Path projects = storageResolver.globalRoot().resolve("projects").normalize();
+        if (written.startsWith(projects)) {
+            try {
+                Files.deleteIfExists(written);
+                for (Path dir = written.getParent(); dir != null && !dir.equals(projects); dir = dir.getParent()) Files.deleteIfExists(dir);
+            } catch (IOException e) {
+                log.debug("已删除案卷的目录还有别的内容，留给清扫: {}", e.toString());
+            }
+        }
+        refuseDeletedProject(key);
     }
 
     private void requireMutable(String key, Path path) {
@@ -260,6 +306,7 @@ public class LocalFileStorageService implements StorageService {
                 if (append) Files.copy(original, out);
                 input.transferTo(out);
             }
+            storageResolver.retainExternalOriginal(key, original);
             // An external rename/deletion while uploading must not resurrect the old path.
             if (!resolveFilePath(key).equals(original) || !Files.isRegularFile(original)) {
                 throw new IOException("原文件位置已变化，请重新打开文件");
@@ -276,6 +323,7 @@ public class LocalFileStorageService implements StorageService {
 
     @Override
     public String append(String fileId, InputStream inputStream) throws StorageException {
+        refuseDeletedProject(fileId);
         Path filePath = resolveFilePath(fileId);
         requireMutable(fileId, filePath);
 
@@ -299,12 +347,13 @@ public class LocalFileStorageService implements StorageService {
                 inputStream.transferTo(outputStream);
             }
 
-            log.debug("文件追加成功: fileId={}, path={}", fileId, filePath);
+            undoIfProjectDeleted(fileId, filePath);
+            log.debug("文件追加成功: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath));
 
             // 同 save()：原样返回存储 key
             return fileId;
         } catch (IOException e) {
-            log.error("文件追加失败: fileId={}, path={}", fileId, filePath, e);
+            log.error("文件追加失败: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath), e);
             throw new StorageException("文件追加失败: " + e.getMessage(), e);
         }
     }
@@ -317,8 +366,19 @@ public class LocalFileStorageService implements StorageService {
                 return Files.size(filePath);
             }
         } catch (IOException e) {
-            log.warn("获取文件大小失败: {}", fileId, e);
+            log.warn("获取文件大小失败: {}", LogSafe.chars(fileId), e);
         }
         return 0;
+    }
+
+    @Override
+    public java.util.List<String> list(String folder) {
+        Path dir = storageResolver.resolve(folder);
+        if (!Files.isDirectory(dir)) return java.util.List.of();
+        try (var files = Files.list(dir)) {
+            return files.filter(Files::isRegularFile).map(f -> f.getFileName().toString()).toList();
+        } catch (IOException e) {
+            throw new StorageException("Could not list a folder", e);
+        }
     }
 }

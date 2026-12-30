@@ -180,7 +180,7 @@ public class FileOcrService {
                     OcrExportService.LocalResult local;
                     try {
                         pdfBytes = OcrExportService.asPdf(bytes, pdf);
-                        local = exports.local(bytes, pdfBytes, layoutOutput);
+                        local = exports.local(projectId, bytes, pdfBytes, layoutOutput);
                     } catch (CancellationException e) {
                         return Outcome.of("cancelled");
                     } catch (Exception e) {
@@ -210,7 +210,7 @@ public class FileOcrService {
                     byte[] pdfBytes = OcrExportService.asPdf(bytes, pdf);
                     List<String> raws;
                     try {
-                        raws = exports.cloudPages(bytes, pdfBytes, guard);
+                        raws = exports.cloudPages(projectId, bytes, pdfBytes, guard);
                     } catch (CancellationException e) {
                         return Outcome.of("cancelled");
                     } catch (OcrExportService.LayoutUnsupportedException e) {
@@ -264,6 +264,7 @@ public class FileOcrService {
         } else if (output == Output.DOCX) {
             created = docxExport.exportMarkdownToDocx(projectId, file.getParentId(), userId,
                     suffixedName != null ? suffixedName : outputName(file.getName(), request.name(), ".docx"), toMarkdown(text));
+            ProjectFileAccessService.inheritAiBlock(repository, created, file);
         }
         return new Outcome("done", output == Output.TEXT ? text : null, created, source, pages.size(), null, null);
     }
@@ -332,6 +333,7 @@ public class FileOcrService {
         }
         created.setFileSize((long) data.length);
         created.setUpdatedAt(LocalDateTime.now());
+        ProjectFileAccessService.inheritAiBlock(repository, created, source);
         return repository.save(created);
     }
 

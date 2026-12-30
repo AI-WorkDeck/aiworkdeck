@@ -20,6 +20,7 @@ public final class AssignmentRunFiles {
     public static boolean excluded(ProjectFile f, Set<Long> aiSubtree) {
         return f == null || Boolean.TRUE.equals(f.getIsFolder()) || "folder".equalsIgnoreCase(f.getFileType())
                 || (aiSubtree != null && aiSubtree.contains(f.getId()))
+                || !com.checkba.service.ProjectFileAccessService.canAiRead(f)
                 || AssignmentEngine.underAssistantFolderByPath(f) || AssignmentEngine.sensitive(f);
     }
 

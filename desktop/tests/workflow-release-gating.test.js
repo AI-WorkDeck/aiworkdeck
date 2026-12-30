@@ -107,34 +107,172 @@ test('desktop-build.yml：发布已收口到独立 release job，且被 needs �
 
 // Evaluate only the boolean expression subset used by these two gates. This is
 // a local guard regression, not a reproduction of GitHub's scheduler.
-for (const [jobId, dependency] of [['release', 'build'], ['sync-mirror', 'release']]) {
+for (const [jobId, dependency] of [['release', 'build']]) {
   test(`desktop-build.yml: ${jobId} survives skipped ancestors but requires its direct dependency to succeed`, () => {
     const condition = String(loadWorkflow('desktop-build.yml').jobs[jobId].if || '')
     assert.match(condition, /always\s*\(\s*\)/, 'A skipped PR-only ancestor must not implicitly skip tag delivery')
-    const evaluate = new Function('always', 'cancelled', 'needs', 'github', 'startsWith', `return (${condition})`)
+    const evaluate = new Function('always', 'cancelled', 'needs', 'github', 'startsWith', 'inputs', `return (${condition})`)
     for (const result of ['success', 'failure', 'cancelled', 'skipped']) {
       for (const isCancelled of [false, true]) {
         for (const ref of ['refs/tags/v0.68.0', 'refs/heads/master', 'refs/pull/1176/merge']) {
-          const actual = evaluate(() => true, () => isCancelled,
-            { [dependency]: { result } }, { ref }, (value, prefix) => value.startsWith(prefix))
-          assert.equal(actual, result === 'success' && !isCancelled && ref.startsWith('refs/tags/v'),
-            `${jobId}: ${dependency}=${result}, cancelled=${isCancelled}, ref=${ref}`)
+          // A fork never publishes to our release page or servers
+          for (const owner of ['AI-WorkDeck', 'some-licensee']) {
+            const actual = evaluate(() => true, () => isCancelled,
+              { [dependency]: { result } }, { ref, repository_owner: owner }, (value, prefix) => value.startsWith(prefix), {})
+            assert.equal(actual, result === 'success' && !isCancelled && ref.startsWith('refs/tags/v') && owner === 'AI-WorkDeck',
+              `${jobId}: ${dependency}=${result}, cancelled=${isCancelled}, ref=${ref}, owner=${owner}`)
+          }
         }
       }
     }
   })
 }
 
-test('desktop-build.yml：镜像同步必须排在 release 之后（它是从 GitHub Release 拉资产的）', () => {
+test('desktop-build.yml：洁净版手动构建（哪怕跑在 v* tag 上）不得进发布 job（dev-board#1941）', () => {
+  const condition = String(loadWorkflow('desktop-build.yml').jobs.release.if || '')
+  const evaluate = new Function('always', 'cancelled', 'needs', 'github', 'startsWith', 'inputs', `return (${condition})`)
+  const run = (inputs) => evaluate(() => true, () => false, { build: { result: 'success' } },
+    { ref: 'refs/tags/v0.98.0', repository_owner: 'AI-WorkDeck' }, (value, prefix) => value.startsWith(prefix), inputs)
+  assert.equal(run({ build_profile: 'clean' }), false, '洁净版在 tag 上发布会顶掉公开安装包')
+  assert.equal(run({ build_profile: 'standard' }), true)
+  assert.equal(run({}), true, 'tag push 没有 inputs，照常发布')
+})
+
+// 0.98.0 release flow: the tag build leaves a DRAFT Release; the lead verifies manifest.json.sig, version and
+// checksums, publishes it, then runs the mirror sync by hand (workflow_dispatch, mirror_sync_tag=<tag>). The sync
+// uses the published Release's assets and builds nothing; the server script only sees published releases.
+test('desktop-build.yml: the tag build creates a draft Release', () => {
+  const step = loadWorkflow('desktop-build.yml').jobs.release.steps.find(
+    (s) => typeof s.uses === 'string' && s.uses.startsWith('softprops/action-gh-release'))
+  assert.strictEqual(step.with.draft, true)
+})
+
+// dev-board#2971: GitHub's own choice skipped v0.98.1 for v0.98.2, and for the preview tag v0.100.0-review-only it took
+// the engine prerelease lowa-engine-24.2.8-zh-r17, leaving out 105 PRs.
+const release = (tag_name, flags = {}) => ({ tag_name, draft: false, prerelease: false, ...flags })
+const mixedReleases = [
+  release('v0.100.0', { draft: true }),
+  release('lowa-engine-24.2.8-zh-r17-1g', { prerelease: true }),
+  release('lowa-engine-24.2.8-zh-r17', { prerelease: true }),
+  release('pack-pptx-runtime-v1.0.11', { prerelease: true }),
+  release('pack-pptx-runtime-v9.0.0'), // not a prerelease by mistake: the name alone must rule it out
+  release('v0.98.1'), // published after v0.99.0, so list order is not version order
+  release('v0.99.0'),
+  release('v0.99.1', { prerelease: true }),
+  release('v0.98.0'),
+  release('v0.99.0-rc1'),
+  release('v0.9.3'),
+  release('v0.10.0'),
+]
+
+test('previous-release-tag: picks the highest published product release below the tag', () => {
+  const { previousReleaseTag } = require('../scripts/previous-release-tag')
+  for (const [tag, previous] of [
+    ['v0.100.0', 'v0.99.0'], // numeric, not alphabetical; skips engine, pack-, draft and prerelease
+    ['v0.99.2', 'v0.99.0'], // patch: same line, skips the 0.99.1 prerelease
+    ['v0.98.2', 'v0.98.1'], // patch of an older line after 0.99.0 is out
+    ['v0.98.1', 'v0.98.0'], // re-run of a published tag never picks itself
+    ['v0.98.0', 'v0.10.0'],
+    ['v0.10.0', 'v0.9.3'],
+  ]) assert.strictEqual(previousReleaseTag(tag, mixedReleases), previous, tag)
+  assert.throws(() => previousReleaseTag('v0.9.3', mixedReleases), /no published product release/)
+  assert.throws(() => previousReleaseTag('v0.100.0', []), /no published product release/)
+  assert.throws(() => previousReleaseTag('v0.100.0-rc1', mixedReleases), /release tag must be/)
+})
+
+test('desktop-build.yml: release notes start from the previous product release, and stop when there is none', (t) => {
+  const steps = loadWorkflow('desktop-build.yml').jobs.release.steps
+  const find = steps.findIndex((s) => s.id === 'previous')
+  const publish = steps.findIndex((s) => typeof s.uses === 'string' && s.uses.startsWith('softprops/action-gh-release'))
+  assert.ok(find >= 0 && find < publish)
+  assert.strictEqual(steps[find]['continue-on-error'], undefined)
+  assert.strictEqual(steps[publish].with.generate_release_notes, true)
+  assert.strictEqual(steps[publish].with.previous_tag, '${{ steps.previous.outputs.tag }}')
+
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'awd-previous-tag-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const output = path.join(dir, 'output')
+  // Runs the workflow's own script; only the GitHub call is replaced.
+  const run = (releases, ghStatus = 0) => {
+    fs.writeFileSync(output, '')
+    const result = require('child_process').spawnSync('bash', ['--noprofile', '--norc', '-e', '-c', `
+      gh() { printf '%s' "$RELEASES"; return ${ghStatus}; }
+      ${steps[find].run}
+    `], {
+      cwd: path.join(__dirname, '../..'),
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        RELEASES: releases.map((r) => JSON.stringify(r) + '\n').join(''),
+        GITHUB_REPOSITORY: 'AI-WorkDeck/aiworkdeck',
+        GITHUB_REF_NAME: 'v0.100.0',
+        GITHUB_OUTPUT: output.replace(/\\/g, '/'),
+      },
+    })
+    return { status: result.status, stderr: result.stderr, output: fs.readFileSync(output, 'utf8') }
+  }
+  const ok = run(mixedReleases)
+  assert.strictEqual(ok.status, 0, ok.stderr)
+  assert.strictEqual(ok.output, 'tag=v0.99.0\n')
+  const none = run(mixedReleases.filter((r) => r.prerelease))
+  assert.notStrictEqual(none.status, 0)
+  assert.strictEqual(none.output, '')
+  const partial = run(mixedReleases, 1)
+  assert.notStrictEqual(partial.status, 0, 'a failed GitHub request must stop the job even if part of the list arrived')
+  assert.strictEqual(partial.output, '')
+})
+
+test('desktop-build.yml: the GitHub engine copy is off for release tags and the manual clean build (dev-board#2971)', () => {
+  const step = loadWorkflow('desktop-build.yml').jobs.build.steps.find((s) => s.env && 'LOWA_ENGINE_COPY' in s.env)
+  const expression = /^\$\{\{(.*)\}\}$/.exec(step.env.LOWA_ENGINE_COPY)[1]
+  const evaluate = new Function('github', 'inputs', 'startsWith', `return (${expression})`)
+  const copy = (ref, inputs) => evaluate({ ref }, inputs, (value, prefix) => value.startsWith(prefix))
+  for (const [ref, inputs, used] of [
+    ['refs/pull/2829/merge', {}, true],
+    ['refs/heads/master', {}, true], // nightly
+    ['refs/heads/master', { build_profile: 'standard' }, true],
+    ['refs/heads/master', { build_profile: 'clean' }, false],
+    ['refs/tags/v0.100.0', {}, false],
+    ['refs/tags/v0.100.0', { build_profile: 'clean' }, false],
+  ]) assert.equal(copy(ref, inputs), used ? 'https://github.com/AI-WorkDeck/aiworkdeck/releases/download/lowa-engine-' : '', `${ref} ${JSON.stringify(inputs)}`)
+})
+
+test('desktop-build.yml: sync-mirror runs only on a manual dispatch with mirror_sync_tag, never after a tag build', () => {
   const doc = loadWorkflow('desktop-build.yml')
+  assert.strictEqual(doc.on.workflow_dispatch.inputs.mirror_sync_tag.type, 'string')
   const sync = doc.jobs['sync-mirror']
-  assert.ok(sync, '应该存在 sync-mirror job')
-  const needs = Array.isArray(sync.needs) ? sync.needs : [sync.needs]
-  // 发布从 matrix 里挪走之后，sync-mirror 若仍只 needs:[build] 就会与 release
-  // 并行：服务器脚本从 GitHub Release 拉资产，Release 还没建出来就拉空，
-  // latest.json 停在上一版，本 job 末尾的校验必挂。
-  assert.ok(needs.includes('release'),
-    'sync-mirror 必须 needs: release，否则会和发布并行、拉不到 Release 资产')
+  assert.ok(sync, 'sync-mirror job must exist')
+  assert.strictEqual(sync.needs, undefined, 'sync-mirror must not hang off the build/release chain')
+  const evaluate = new Function('github', 'inputs', `return (${sync.if})`)
+  for (const event of ['push', 'workflow_dispatch', 'pull_request', 'schedule']) {
+    for (const tag of ['', 'v0.98.0']) {
+      // dev-board#1941: a clean build never reaches the public mirror, same as the release job
+      for (const profile of [undefined, 'standard', 'clean']) {
+        for (const owner of ['AI-WorkDeck', 'some-licensee']) {
+          assert.equal(Boolean(evaluate({ event_name: event, ref: 'refs/tags/v0.98.0', repository_owner: owner }, { mirror_sync_tag: tag, build_profile: profile })),
+            event === 'workflow_dispatch' && tag !== '' && profile !== 'clean' && owner === 'AI-WorkDeck', `${event} / '${tag}' / ${profile} / ${owner}`)
+        }
+      }
+    }
+  }
+  const steps = JSON.stringify(sync.steps)
+  assert.ok(!/download-artifact/.test(steps), 'sync-mirror must take the Release assets, not run artifacts')
+  assert.match(steps, /gh release download \\"\$TAG\\"/)
+  assert.match(steps, /releases\/tags\/\$TAG/)
+  assert.deepStrictEqual(sync.permissions, { contents: 'read' })
+})
+
+test('desktop-build.yml: a mirror-sync dispatch builds nothing', () => {
+  const doc = loadWorkflow('desktop-build.yml')
+  const condition = String(doc.jobs.build.if).replace(/needs\.([a-z-]+)\./g, "needs['$1'].")
+  const evaluate = new Function('always', 'needs', 'github', 'inputs', `return (${condition})`)
+  const needs = { 'patch-gate': { result: 'skipped' }, 'dependency-scope': { result: 'skipped', outputs: {} } }
+  const run = (event, tag) => evaluate(() => true, needs, { event_name: event }, { mirror_sync_tag: tag })
+  assert.equal(run('workflow_dispatch', 'v0.98.0'), false)
+  assert.equal(run('workflow_dispatch', ''), true)
+  assert.equal(run('push', undefined), true)
+  // release needs build success, so it is skipped as well
+  assert.match(String(doc.jobs.release.if), /needs\.build\.result == 'success'/)
 })
 
 // 0.38.0 起四个 Python 服务改走 native pack（设计 §3）：安装包链路里不再装 pip

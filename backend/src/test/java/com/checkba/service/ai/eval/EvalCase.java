@@ -43,11 +43,9 @@ public class EvalCase {
     public String conversationScope;
     /** 项目类型（Project.projectType，如 LOOSE_FILES / SCRATCH）；null = 普通项目。交办工具按它决定下不下发。 */
     public String projectType;
-    /** 测试自带的替身（不从 JSON 读）：助理对话不写记忆、不归类要看它们有没有被调（dev-board#2588）。 */
+    /** 测试自带的替身（不从 JSON 读）：助理对话不写记忆要看它有没有被调（dev-board#2588）。 */
     @com.fasterxml.jackson.annotation.JsonIgnore
     public com.checkba.service.ai.memory.MemoryPipelineService memoryPipeline;
-    @com.fasterxml.jackson.annotation.JsonIgnore
-    public com.checkba.service.telemetry.MatterClassifierService matterClassifier;
     /** 假装插件声明了这些 read 工具（见 RecordingToolRegistry#setFakeDeclaredReadTools）。 */
     public List<String> fakeDeclaredReadTools;
     /** 用户输入 */
@@ -67,6 +65,8 @@ public class EvalCase {
      * 写 "office" 才能断言 Office/WPS 任务窗格那一族的可见性（dev-board#818）。
      */
     public String clientCapability;
+    /** 从手机或网页远程发起的一轮（dev-board#1918）：只读。 */
+    public boolean remoteReadOnly;
     /** 可选：Office 会话的宿主（word / excel / powerpoint），仅 clientCapability=office 时有意义，缺省 word */
     public String officeHost;
     /**
@@ -182,8 +182,8 @@ public class EvalCase {
         public Integer maxOfferedToolsLaterCalls;
         /** 第一次携带工具的 LLM 调用下发的 schema token 上限（o200k，口径见 ToolSurfaceMetrics；null = 不断言） */
         public Integer maxOfferedTokensFirstCall;
-        /** 会话文件夹重命名（<title> 协议）应包含的子串（null = 不断言） */
-        public String renamedTitleContains;
+        /** dev-board#2117: AI 回复带 <title> 时也不得重命名会话文件夹 */
+        public Boolean expectNoFolderRename;
         /** 应在某次 LLM 调用的上下文中出现的子串（断言编排器回喂了某条系统提醒；空 = 不断言） */
         public List<String> promptContains = new ArrayList<>();
         /** 不应在任何一次 LLM 调用的上下文中出现的子串（断言编排器<b>没有</b>追加某条提醒；空 = 不断言） */

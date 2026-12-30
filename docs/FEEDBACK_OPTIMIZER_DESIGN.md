@@ -55,10 +55,10 @@ uni-h5 没导出 `Audio`；uni 的 `Input` 不支持 `type="file"`）。所以�
 
 **自动附带的现场**（用户可展开查看，`GET`/提交都不隐藏）
 - 服务端采（客户端说了不算）：应用版本、操作系统、Java 版本、堆占用、**后端日志尾巴**
-  （`~/.aiworkdeck/logs/backend.log` 或 dev 的 `app.log`，取末 16KB）
+  （本次启动以来末 16KB，来自进程内的 `SafeLogTail`：文件名、正文、令牌不带，只留写死的句子、编号与调用栈）
 - 客户端采：当前页面路由、窗口/屏幕尺寸与 DPR、UA、语言、在线状态、本地时间、
   **最近 20 条前端报错**（`utils/errorBuffer.js`，由 `main.js` 既有的全局
-  `error`/`unhandledrejection` 处理器顺手记下——用户点开反馈时那声报错早已翻不到了）
+  `error`/`unhandledrejection` 处理器顺手记下——用户点开反馈时那声报错早已翻不到了；说明只留浏览器与网络库的固定说法）
 
 **提交是一次 multipart**（正文 + 0..10 张图 + 0..1 段语音）。分步上传会在网络抖动时
 留下一堆没有正文的空反馈，而反馈恰恰是「出问题时」提交的。
@@ -70,7 +70,7 @@ uni-h5 没导出 `Audio`；uni 的 `Input` 不支持 `type="file"`）。所以�
 | `user_feedback` | 正文、语音转写、类别、页面、版本、平台、上下文 JSON、状态、分诊结论、PR 地址、尝试次数 |
 | `feedback_attachment` | 图片/语音，字节落在 `{globalRoot}/feedback/{id}/`，库里只存文件名 |
 
-**红线：行只改状态，永不删除。** 分诊结论与去向都回写同一行，便于事后复盘
+**红线：用户提交的行只改状态，永不删除**（系统发起的复核单结案后按期清理，见 `SafetyRecordRetention`）。分诊结论与去向都回写同一行，便于事后复盘
 「优化者当时凭什么这么判」。落盘文件名一律服务端生成，客户端文件名只作展示。
 
 状态机：`NEW → PR_OPENED | EMAILED | SKIPPED | FAILED`。没办成不会退成「已处理」——

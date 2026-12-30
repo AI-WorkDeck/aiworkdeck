@@ -473,3 +473,10 @@ test('clean build never downloads the model of an excluded service, even with a 
     if (saved === undefined) delete process.env.AWD_BUILD_PROFILE; else process.env.AWD_BUILD_PROFILE = saved
   }
 })
+
+test('the finished-download marker is the file the backend looks for', () => {
+  const { MARKER } = require('../main/services/model-inventory')
+  assert.strictEqual(MARKER, '.aiworkdeck-complete')
+  const java = fs.readFileSync(path.join(__dirname, '../../backend/src/main/java/com/checkba/service/pack/ModelPresence.java'), 'utf8')
+  assert.match(java, /"\.aiworkdeck-complete"|text\("ids\.dataDirName"\) \+ "-complete"/)
+})

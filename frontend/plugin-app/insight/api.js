@@ -11,3 +11,5 @@ export const saveReviewStandard = (_pid, payload) => insight('saveStandard', pay
 export const confirmReviewStandard = (_pid, id, version) => insight('confirmStandard', { id, version })
 export const getContractReview = (_pid, docFileId) => insight('review', { docFileId })
 export const runContractReview = (_pid, payload) => insight('runReview', payload)
+// 首次告知单价由宿主做（src/utils/pluginInsightServices.js），面板里不再问；客户取消时请求以 code: 'cancelled' 失败。
+export const tellPrice = async () => true

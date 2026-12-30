@@ -3,6 +3,7 @@
 
 package com.checkba.service.vault;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.account.AccountService;
 import org.springframework.beans.factory.ObjectProvider;
@@ -71,7 +72,7 @@ public class VaultReviewService {
             }
         } catch (Exception e) {
             // 离线或未连接：沿用上次的；从没拿到过就只显示「团队可见」，没人能标已核
-            log.debug("vault review: team lookup failed: {}", e.toString());
+            log.debug("vault review: team lookup failed: {}", LogSafe.why(e));
             if (c != null && same(c.me(), me)) return c;
         }
         Team t = new Team(true, name, firm, members, role, me, myName);
@@ -156,7 +157,7 @@ public class VaultReviewService {
     }
 
     /** 存入时写上的属性：分类、待核、存入人与时间、来源。 */
-    public Map<String, String> savedProps(String category, String source, Long sourceFileId, Long sourceProjectId,
+    public Map<String, String> savedProps(String category, String source, Long sourceFileId, Long sourceProjectId, String sourceUid,
                                           boolean namesReplaced) {
         Team team = team();
         Map<String, String> set = new LinkedHashMap<>();
@@ -168,6 +169,7 @@ public class VaultReviewService {
         if (source != null && !source.isBlank()) set.put(VaultReview.SOURCE, source);
         if (sourceFileId != null) set.put(VaultReview.SOURCE_FILE, String.valueOf(sourceFileId));
         if (sourceProjectId != null) set.put(VaultReview.SOURCE_PROJECT, String.valueOf(sourceProjectId));
+        if (sourceUid != null) set.put(VaultReview.SOURCE_UID, sourceUid);
         if (namesReplaced) set.put(VaultReview.NAMES_REPLACED, "true");
         return set;
     }
@@ -177,7 +179,7 @@ public class VaultReviewService {
         teamOverride = t;
     }
 
-    private static Long longOrNull(String v) {
+    static Long longOrNull(String v) {
         try {
             return v == null || v.isBlank() ? null : Long.valueOf(v.trim());
         } catch (NumberFormatException e) {

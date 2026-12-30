@@ -28,7 +28,9 @@ class ClientAgentRouteClassificationTest {
             "GET /api/projects/{projectId}/client-agent/escalations",
             "POST /api/projects/{projectId}/client-agent/escalations/{id}/resolve",
             "POST /api/projects/{projectId}/client-agent/escalations/{id}/read",
-            "GET /api/client-agent/escalations/mine");
+            "GET /api/client-agent/escalations/mine",
+            "POST /api/projects/{projectId}/client-agent/limit", "GET /api/client-agent/notices/mine",
+            "POST /api/projects/{projectId}/client-agent/notices/{key}/read");
     static final Set<String> CLIENT = Set.of(
             "GET /api/client-agent/portal", "GET /api/client-agent/portal/messages",
             "POST /api/client-agent/portal/ask", "POST /api/client-agent/portal/escalate");

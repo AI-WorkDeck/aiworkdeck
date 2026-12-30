@@ -101,6 +101,30 @@ public class Project {
     public String getCloudOwnership() { return cloudOwnership; }
     public void setCloudOwnership(String value) { cloudOwnership = value; }
 
+    public static final String OWNER_ACTIVE = "ACTIVE";
+    /** The owner's account was closed and the project lives on: readable, not writable, waiting for a new owner. */
+    public static final String OWNER_OWNERLESS = "OWNERLESS";
+    /** The owner's account is gone and what happens to the project is not decided yet: readable, not writable, not claimable. */
+    public static final String OWNER_UNVERIFIED = "UNVERIFIED";
+
+    /** The law firm this matter belongs to. Written by the server only (dev-board#2715), never taken from a request. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(length = 128)
+    private String firmId;
+    /** ACTIVE / OWNERLESS / UNVERIFIED; null on rows from before dev-board#2715, see {@code ProjectOwnershipGuard}. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(length = 16)
+    private String ownerState;
+    /** Goes up by one every time the owner or the owner state changes; null counts as 0. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Long ownerRevision;
+    public String getFirmId() { return firmId; }
+    public void setFirmId(String value) { firmId = value; }
+    public String getOwnerState() { return ownerState; }
+    public void setOwnerState(String value) { ownerState = value; }
+    public Long getOwnerRevision() { return ownerRevision; }
+    public void setOwnerRevision(Long value) { ownerRevision = value; }
+
 
     /**
      * IDE 化本地文件夹项目的物理根目录（绝对路径）。
@@ -130,8 +154,11 @@ public class Project {
     @Column(length = 36)
     private String uid;
 
+    /** 数据库 {@code create_request_id} 列宽上限，所有幂等键不得超长。 */
+    public static final int MAX_CREATE_REQUEST_ID_LENGTH = 100;
+
     /** 客户端建项目幂等键（桌面端 shareToCloud 超时重试去重用）；可空，不对外序列化。 */
-    @Column(name = "create_request_id", length = 100)
+    @Column(name = "create_request_id", length = MAX_CREATE_REQUEST_ID_LENGTH)
     @com.fasterxml.jackson.annotation.JsonIgnore
     private String createRequestId;
 

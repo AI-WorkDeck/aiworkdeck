@@ -38,9 +38,9 @@ export default {
   "acceptedImmutable": "已接受的項目不能再修改狀態。",
   "offline": {
     "offlineTitle": "桌面端目前未上線",
-    "offlineBody": "交辦在電腦上的 AI WorkDeck 執行。開啟桌面端後，在這裡點重新檢查即可查看並處理。",
+    "offlineBody": "交辦在電腦上的 [[brand]] 執行。開啟桌面端後，在這裡點重新檢查即可查看並處理。",
     "noDesktopTitle": "尚未連接桌面端",
-    "noDesktopBody": "在電腦上登入同一 AI WorkDeck 帳號並設定交辦後，執行結果會在這裡出現。",
+    "noDesktopBody": "在電腦上登入同一 [[brand]] 帳號並設定交辦後，執行結果會在這裡出現。",
     "timeoutTitle": "暫時連不上桌面端",
     "timeoutBody": "桌面端這次沒有及時回應。請確認電腦網路正常後重試。",
     "lastSeen": "上次上線：{time}"

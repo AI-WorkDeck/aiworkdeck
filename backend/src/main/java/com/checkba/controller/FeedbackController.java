@@ -42,6 +42,8 @@ import java.util.Map;
 @RequestMapping("/api/feedback")
 @RequiredArgsConstructor
 public class FeedbackController {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     private final FeedbackService feedbackService;
     private final com.checkba.service.feedback.FeedbackUploadService uploadService;
@@ -198,7 +200,7 @@ public class FeedbackController {
         m.put("eventType", event.getEventType());
         m.put("conclusion", event.getConclusion());
         m.put("actionTaken", event.getActionTaken());
-        m.put("handlerName", event.getHandlerName());
+        m.put("handlerName", com.checkba.service.account.AccountNames.shown(accountNames, event.getHandlerId(), event.getHandlerName()));
         m.put("occurredAt", event.getOccurredAt() == null ? null : event.getOccurredAt().toString());
         m.put("evidenceRef", event.getEvidenceRef());
         m.put("reporterResponse", event.getReporterResponse());
@@ -238,7 +240,8 @@ public class FeedbackController {
         m.put("userId", fb.getUserId());
         // 后台要能回答「哪个用户提的」；userId 对人没意义，这里解析成用户名
         m.put("username", fb.getUserId() == null ? "" : userRepository.findById(fb.getUserId())
-                .map(User::getUsername).orElse(LangText.of("用户 #", "User #") + fb.getUserId()));
+                .map(User::getUsername).orElseGet(() -> com.checkba.service.account.AccountNames.shown(accountNames, fb.getUserId(),
+                        LangText.of("用户 #", "User #") + fb.getUserId())));
         m.put("projectId", fb.getProjectId());
         m.put("kind", fb.getKind());
         m.put("text", fb.getText());
@@ -254,11 +257,17 @@ public class FeedbackController {
         m.put("createdAt", fb.getCreatedAt() == null ? null : fb.getCreatedAt().toString());
         m.put("handledAt", fb.getHandledAt() == null ? null : fb.getHandledAt().toString());
         m.put("resolvedAt", fb.getResolvedAt() == null ? null : fb.getResolvedAt().toString());
-        m.put("resolvedBy", fb.getResolvedBy());
+        m.put("resolvedBy", com.checkba.service.account.AccountNames.shownUsername(accountNames, fb.getResolvedBy()));
         m.put("reporterResponse", fb.getReporterResponse());
         m.put("responsePublishedAt", fb.getResponsePublishedAt() == null ? null : fb.getResponsePublishedAt().toString());
         m.put("version", fb.getVersion());
         m.put("aiContentReport", FeedbackAiReportService.isAiContentReport(fb));
+        // 由「系统发起」直接推出，不另存；结案后不再提示
+        boolean openReview = fb.isSystemReview() && !UserFeedback.STATUS_RESOLVED.equals(fb.getStatus());
+        m.put("priorityReview", openReview);
+        // 与每日提醒同一条线（SafetyRecordRetention.remindOpenReviews）
+        m.put("reviewOverdue", openReview && fb.getCreatedAt() != null && fb.getCreatedAt().isBefore(
+                java.time.LocalDateTime.now().minusDays(com.checkba.service.SafetyRecordRetention.REMIND_AFTER_DAYS)));
         return m;
     }
 
@@ -268,6 +277,8 @@ public class FeedbackController {
         m.remove("lastError");
         m.remove("resolvedBy");
         m.remove("version");
+        m.remove("priorityReview");
+        m.remove("reviewOverdue");
         m.put("uploaded", fb.isUploaded());
         return m;
     }

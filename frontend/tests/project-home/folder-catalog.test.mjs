@@ -16,6 +16,7 @@ function fixture() {
     confirmProjectDelete, deleteProjectWithLibrary,
     getCloudStatus: async () => ({ data: { linked: false } }), checkCloud: async () => ({}), getCloudMembers: async () => ({}),
     removeFromCaseLibrary: async (id) => calls.push(['library', id]), showSheet: async () => ({ tapIndex: -1 }),
+    clientAgentProject: async () => { throw new Error('not linked: not asked') }, getProject: async () => ({}), serverClientAgent: async () => null, setClientAgentStatus: async () => ({}), getMeetingRecordings: async () => ({ meetings: [] }), getProjectAlsoDeleted: async () => ({ data: { assessments: false } }), getLibraryAlsoDeleted: async () => { throw new Error('not linked: not asked') },
     showDialog: (opts) => new Promise((resolve) => { modal = { ...opts, answer: resolve } }),
   }
   const code = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>')).replace(/^import .*$/gm, '').replace('export default', 'globalThis.component =')
@@ -62,7 +63,7 @@ test('CLIENT cannot invoke mutation methods even outside the hidden controls', a
 const welcomeSource = readFileSync(new URL('../../src/components/welcome/WelcomePane.vue', import.meta.url), 'utf8')
 function welcomeFixture() {
   const code = welcomeSource.slice(welcomeSource.indexOf('<script>') + 8, welcomeSource.indexOf('</script>')).replace(/^import .*$/gm, '').replace('export default', 'globalThis.component =')
-  const context = { ModelSelectorDropdown: {}, CloudAcceptDialog: {}, FolderCatalog: {}, AccountProjectCatalog: {}, buildRecentProjects: list => list, getRecentProjectIds: () => [] }
+  const context = { ModelSelectorDropdown: {}, CloudAcceptDialog: {}, FolderCatalog: {}, AccountProjectCatalog: {}, FirstTasks: {}, firstTasksOver: () => true, closeFirstTasks: () => {}, uniStorage: {}, buildRecentProjects: list => list, getRecentProjectIds: () => [] }
   vm.runInNewContext(code, context)
   const state = { currentProjectId: 7, allProjects: [{id:7,name:'old'}], $emit: (...args) => events.push(args), leaveWorkbench: url => visits.push(url) }
   const visits = [], events = []

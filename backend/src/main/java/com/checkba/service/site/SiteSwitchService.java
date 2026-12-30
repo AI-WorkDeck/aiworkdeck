@@ -31,6 +31,7 @@ import java.util.Map;
  *   <tr><td>platform-ai-key.json</td><td>删</td><td>runtime key 由旧站 provision，额度记在旧站账上</td></tr>
  *   <tr><td>license.json（mode=account）</td><td>删</td><td>授权票据是旧站 verify-key 发的</td></tr>
  *   <tr><td>license.json（mode=trial）</td><td><b>留</b></td><td>试用码离线验签、站点无关；抹掉等于把人踢回未解锁</td></tr>
+ *   <tr><td>远程访问的开关与允许过的设备</td><td>删</td><td>允许的是旧站账户的设备</td></tr>
  *   <tr><td>storage-location</td><td>留</td><td>与站点无关</td></tr>
  *   <tr><td>项目数据库</td><td>留</td><td>与站点无关</td></tr>
  * </table>
@@ -49,6 +50,10 @@ public class SiteSwitchService {
     private final PlatformAiChannel platformAiChannel;
     private final PlatformUsageAccountant platformUsageAccountant;
     private final ChatModelFactory chatModelFactory;
+
+    /** 远程访问（只在桌面版存在，dev-board#1918）；非 final：不进构造器，单测可不设。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.mobile.RemoteDeviceService remoteDevices;
 
     public SiteSwitchService(SiteProfileService siteProfileService,
                              LicenseService licenseService,
@@ -111,6 +116,8 @@ public class SiteSwitchService {
             accountService.disconnect();
         }
         if (accountCleared) accountService.revokeOnSite(previous);
+        // 换站点也是退出登录；要在账户锁外面调（远程访问先拿自己的锁再查账户）
+        if (remoteDevices != null) remoteDevices.signedOut();
         entitlementService.clearAccountCache();
         platformAiChannel.clearCache();
         platformUsageAccountant.resetBaseline();
@@ -129,7 +136,7 @@ public class SiteSwitchService {
         if (fallback != null) {
             result.put("aiProviderFallback", fallback);
         }
-        // 广场已即时切站；统计在重启前暂停，重启后按新站投递（见 SiteProfileService）。
+        // 各项地址已即时切到新站（SiteProfileService#persistSelection）；这个字段保留给既有客户端。
         result.put("restartRecommended", true);
         return result;
     }

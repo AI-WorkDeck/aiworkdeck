@@ -107,7 +107,7 @@ class AllowedModelsTest {
                 "境内清单里出现 INTERNATIONAL 模型，用户点了必然 403 region");
 
         List<AllowedModels> international = AllowedModels.availableIn(AllowedModels.Region.INTERNATIONAL);
-        assertEquals(16, international.size(), "国际网络应能用全部白名单模型");
+        assertEquals(17, international.size(), "国际网络应能用全部白名单模型");
         assertEquals(AllowedModels.values().length, international.size());
     }
 

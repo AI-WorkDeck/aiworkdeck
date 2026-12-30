@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  productName: "[[brand]]",
   cloudAccessRefresh: "Η πρόσβαση στο cloud άλλαξε. Ανανεώστε τη σελίδα ή ανοίξτε ξανά την εφαρμογή για να συνεχίσετε. Τα τοπικά αρχεία δεν θα διαγραφούν.",
   workspaceSessionUnavailable: "Δεν ήταν δυνατή η επαναφορά της συνεδρίας του χώρου εργασίας",
   "confirm": "ΟΚ",
@@ -33,7 +34,6 @@ export default {
   "requestFailedWithStatus": "Το αίτημα απέτυχε ({status})",
   "tooManyRequests": "Πάρα πολλά αιτήματα. Περιμένετε λίγο και δοκιμάστε ξανά",
   "smsVerificationRequired": "Αυτή η ενέργεια απαιτεί επαλήθευση μέσω SMS",
-  "freeQuotaExceeded": "Έχετε χρησιμοποιήσει όλες τις δωρεάν πιστώσεις σας",
   "serviceErrorRetryLater": "Σφάλμα υπηρεσίας. Δοκιμάστε ξανά αργότερα",
   "loginExpired": "Η συνεδρία έληξε. Συνδεθείτε ξανά",
   "uploadFailed": "Η μεταφόρτωση απέτυχε",

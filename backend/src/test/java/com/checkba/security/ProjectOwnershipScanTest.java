@@ -4,9 +4,12 @@
 package com.checkba.security;
 
 import com.checkba.service.ai.tools.WebTools;
+import com.checkba.storage.PendingOfficeDraftStore;
+import com.checkba.storage.RetainedOriginalStore;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -27,7 +30,10 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -38,6 +44,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
+import static com.checkba.testsupport.OfficeFixtures.docx;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -58,7 +67,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * The test fails on any LEAK that is not in {@link #KNOWN_LEAKS}; each known leak gets its own fix PR and leaves
  * the list. Write probes use a fresh project each, so a leaking DELETE cannot hide later probes.
  *
- * <p>Endpoints with other id variables ({id}, {fileId}, …) are not probed yet. They are pinned in
+ * <p>The Office recovery endpoints ({@link #OFFICE_RECOVERY}) are probed against a real file with a retained original and
+ * a pending draft. Other endpoints with id variables ({id}, {fileId}, …) are not probed yet. They are pinned in
  * {@code security/s9-unprobed-id-endpoints.txt} (NOT a reviewed list): a new id-taking endpoint fails this test
  * until it is added there or covered by a probe, so the inventory cannot silently grow.
  *
@@ -84,9 +94,7 @@ class ProjectOwnershipScanTest {
             "GET /api/projects/{projectId}/favorites",
             "WebFavoriteService.searchProjectFavorites filters by projectId AND the caller's userId: a non-member sees only his own (empty) list",
             "POST /api/projects/{projectId}/files/ocr/cancel",
-            "FileOcrService.cancel keys on callerUserId:jobId, so a cancel only ever stops the caller's own batch",
-            "POST /api/projects/{projectId}/favorites",
-            "WebFavoriteService.createFavorite stores the row under the caller's userId; the project's members never see it (lists filter by userId)");
+            "FileOcrService.cancel keys on callerUserId:jobId, so a cancel only ever stops the caller's own batch");
 
     /** Valid inputs for handlers that validate the request before checking access, so the probe reaches the check. */
     private record Inputs(Map<String, String> params, String body, Map<String, String> headers, Map<String, String> vars) {}
@@ -100,6 +108,13 @@ class ProjectOwnershipScanTest {
             "PUT /git/{projectId}.git/awd-objects/{sha256}/parts/{part}", new Inputs(Map.of(), null, Map.of("X-AWD-Part-Sha256", "0".repeat(64)), Map.of()),
             "POST /api/projects/{projectId}/favorites", new Inputs(Map.of(), "{\"content\":\"s9\"}", Map.of(), Map.of()));
 
+    /** File-id endpoints probed by {@link #officeRecoveryEndpointsRefuseANonMember}, so they need no unprobed-list line. */
+    private static final Set<String> OFFICE_RECOVERY = Set.of(
+            "GET /api/files/{fileId}/original",
+            "POST /api/files/{fileId}/original/restore",
+            "GET /api/files/{fileId}/office-drafts",
+            "GET /api/files/{fileId}/office-drafts/{draftId}");
+
     private static final Pattern PROJECT_VAR = Pattern.compile("\\{projectId[:}]");
     private static final Pattern ANY_VAR = Pattern.compile("\\{\\*?[a-zA-Z]+[:}]");
     private static final Pattern DENIED = Pattern.compile(
@@ -109,6 +124,8 @@ class ProjectOwnershipScanTest {
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper om;
     @Autowired @Qualifier("requestMappingHandlerMapping") private RequestMappingHandlerMapping mappings;
+    @Autowired private com.checkba.repository.ProjectFileRepository projectFiles;
+    @Autowired private com.checkba.storage.ProjectStorageResolver storage;
 
     /** Real WebTools warms Playwright in @PostConstruct. */
     @MockBean private WebTools webTools;
@@ -175,11 +192,67 @@ class ProjectOwnershipScanTest {
         assertTrue(projectEndpoints.size() > 50, "the scan must find the project endpoints: " + projectEndpoints.size());
         assertTrue(leaks.isEmpty(), "a non-member got a success answer from another user's project:\n  " + String.join("\n  ", leaks));
 
+        assertTrue(unprobed.containsAll(OFFICE_RECOVERY), "a probed recovery endpoint no longer exists");
         Set<String> pinned = readPinned();
         Set<String> added = new TreeSet<>(unprobed);
+        added.removeAll(OFFICE_RECOVERY);
         added.removeAll(pinned);
         assertTrue(added.isEmpty(), "new id-taking endpoints are neither probed nor listed in " + UNPROBED_FILE
                 + " (add a probe, or add the line after checking it enforces ownership):\n  " + String.join("\n  ", added));
+    }
+
+    /** Every id, hash and session name is genuine and alice then succeeds with the same requests, so only membership can refuse. */
+    @Test
+    void officeRecoveryEndpointsRefuseANonMember(@TempDir Path temporary) throws Exception {
+        String alice = register("alice_" + System.nanoTime()), bob = register("bob_" + System.nanoTime());
+        long project = createProject(alice), bobsProject = createProject(bob);
+        MvcResult created = mvc.perform(post("/api/projects/" + project + "/files/file").header("X-Session-Id", alice)
+                .contentType(APPLICATION_JSON).content("{\"name\":\"recovery.docx\",\"fileType\":\"docx\"}")).andReturn();
+        long fileId = om.readTree(created.getResponse().getContentAsString()).path("id").asLong();
+        var file = projectFiles.findById(fileId).orElseThrow();
+        byte[] original = docx("alice original"), edited = docx("alice edited");
+        Path current = storage.resolve(file.getFilePath());
+        Files.createDirectories(current.getParent());
+        Files.write(current, edited);
+        var originals = RetainedOriginalStore.forProject(storage.globalRoot(), project);
+        originals.retain(file.getUid(), Files.write(temporary.resolve("original.docx"), original));
+        String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(edited));
+        var draft = new PendingOfficeDraftStore(originals).write(
+                new PendingOfficeDraftStore.Context(file.getUserId(), file.getUid(), "s9-session"), current, sha, List.of(), 1);
+
+        // Restore last: it changes the file the other requests describe.
+        Map<String, String> requests = new LinkedHashMap<>();
+        requests.put("GET /api/files/{fileId}/original", "");
+        requests.put("GET /api/files/{fileId}/office-drafts", "");
+        requests.put("GET /api/files/{fileId}/office-drafts/{draftId}", "&documentSession=s9-session&sha256=" + draft.sha256());
+        requests.put("POST /api/files/{fileId}/original/restore", "");
+        assertEquals(OFFICE_RECOVERY, requests.keySet());
+        String restore = om.writeValueAsString(Map.of("expectedSha256", sha, "fileUid", file.getUid()));
+
+        for (var entry : requests.entrySet()) {
+            String[] endpoint = entry.getKey().split(" ", 2);
+            String path = endpoint[1].replace("{fileId}", String.valueOf(fileId)).replace("{draftId}", draft.id());
+            record Caller(String name, String session, long projectId) {}
+            for (var caller : List.of(new Caller("non-member", bob, project), new Caller("own-project", bob, bobsProject),
+                    new Caller("anonymous", null, project))) {
+                var response = recovery(endpoint[0], path + "?projectId=" + caller.projectId() + entry.getValue(), caller.session(), restore);
+                System.out.printf("S9 office recovery: %s as %s -> %d%n", entry.getKey(), caller.name(), response.getStatus());
+                assertTrue(Set.of(401, 403).contains(response.getStatus()), entry.getKey() + " as " + caller.name() + " -> "
+                        + response.getStatus() + " " + response.getContentAsString());
+                assertArrayEquals(edited, Files.readAllBytes(current), entry.getKey() + " changed the file for " + caller.name());
+            }
+            var owner = recovery(endpoint[0], path + "?projectId=" + project + entry.getValue(), alice, restore);
+            System.out.printf("S9 office recovery: %s as owner -> %d%n", entry.getKey(), owner.getStatus());
+            assertEquals(200, owner.getStatus(), entry.getKey() + " as owner: " + owner.getContentAsString());
+        }
+        assertArrayEquals(original, Files.readAllBytes(current));
+    }
+
+    private org.springframework.mock.web.MockHttpServletResponse recovery(String method, String url, String session, String body) throws Exception {
+        var request = request(HttpMethod.valueOf(method), java.net.URI.create(url));
+        if ("POST".equals(method)) request.contentType(APPLICATION_JSON).content(body);
+        if (session != null) request.header("X-Session-Id", session);
+        return mvc.perform(request).andReturn().getResponse();
     }
 
     /** @return verdict, http status, code, message */

@@ -3,6 +3,7 @@
 
 package com.checkba.controller.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.controller.AuthController;
 import com.checkba.repository.UserRepository;
 import com.checkba.service.AdminAccessService;
@@ -298,8 +299,27 @@ public class PluginController {
                 argsJson, new ToolContext(projectId, null, userId, null), "plugin-ui");
         Map<String, Object> out = new HashMap<>();
         out.put("code", result.found() ? 0 : 1);
-        out.put("output", result.output());
+        out.put("output", "tencent_meeting_action".equals(toolName) && args instanceof Map<?, ?> m && "status".equals(m.get("action"))
+                && !isAdmin(sessionId) ? askAdministratorToSignIn(result.output()) : result.output());
         return ResponseEntity.ok(out);
+    }
+
+    /**
+     * 腾讯会议账号整台机器共用，登录要管理员。面板只在「连接不可用」时显示后端给的话、并把登录按钮置灰，
+     * 所以没有人登录时对普通账号这样回；已登录的原样返回。面板自己能识别管理员后删掉这一段。
+     */
+    static String askAdministratorToSignIn(String output) {
+        try {
+            cn.hutool.json.JSONObject json = cn.hutool.json.JSONUtil.parseObj(output);
+            cn.hutool.json.JSONObject data = json.getJSONObject("data");
+            if (data == null || data.getBool("loggedIn", false) || !data.getBool("cliAvailable", false)) return output;
+            data.set("cliAvailable", false).set("loginPending", false).set("message", LangText.of(
+                    "腾讯会议还没有登录。只有管理员可以登录，请联系管理员。",
+                    "Tencent Meeting is not signed in. Only an administrator can sign in; contact an administrator."));
+            return json.toString();
+        } catch (RuntimeException notJson) {
+            return output;
+        }
     }
 
     /** ai.request 的 prompt+system 合计上限（字符）：面板内一次性辅助推理，不是对话通道 */
@@ -360,7 +380,9 @@ public class PluginController {
             return ResponseEntity.ok(errorCoded("quota_exceeded", e.getMessage()));
         }
         try {
-            String modelId = chatModelFactory.auxModelIdInEffect();
+            dev.langchain4j.model.chat.ChatLanguageModel model =
+                    com.checkba.service.ai.PlatformAiUserScope.call(userId, () -> chatModelFactory.getAuxChatModel());
+            String modelId = chatModelFactory.modelIdOf(model);
             java.util.List<dev.langchain4j.data.message.ChatMessage> messages = new java.util.ArrayList<>();
             if (system != null && !system.isBlank()) {
                 messages.add(dev.langchain4j.data.message.SystemMessage.from(system));
@@ -368,14 +390,14 @@ public class PluginController {
             messages.add(dev.langchain4j.data.message.UserMessage.from(prompt));
             dev.langchain4j.model.output.Response<dev.langchain4j.data.message.AiMessage> r =
                     com.checkba.service.ai.PlatformAiUserScope.call(userId,
-                            () -> chatModelFactory.getAuxChatModel().generate(messages));
+                            () -> model.generate(messages));
             try {
                 if (r.tokenUsage() != null) {
                     tokenUsageService.recordUsage(projectId, userId, modelId, r.tokenUsage(), null);
                 }
             } catch (Exception e) {
                 org.slf4j.LoggerFactory.getLogger(PluginController.class)
-                        .warn("plugin {} ai.request usage record failed: {}", pluginId, e.getMessage());
+                        .warn("plugin {} ai.request usage record failed: {}", pluginId, LogSafe.why(e));
             }
             org.slf4j.LoggerFactory.getLogger(PluginController.class)
                     .info("plugin {} ai.request purpose={} model={} tokens={}", pluginId, purpose, modelId, r.tokenUsage());

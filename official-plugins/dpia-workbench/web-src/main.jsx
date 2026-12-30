@@ -9,11 +9,15 @@ import { EnvironmentPanel } from './environment-panel.jsx';
 const root = createRoot(document.getElementById('app'));
 const h = React.createElement;
 let isEnglishMode = false;
+const PAGE_TITLE = document.title + ' · [[brand]]';
+// Shown before the host has named itself: the name comes from the package, or is left out.
+const packedName = (language) => window.AWD_PACKAGED_BRAND?.[language]?.brand;
+const CONNECTING = packedName('zh-CN') ? `正在连接 ${packedName('zh-CN')}…` : '正在连接…';
 const EN_EXACT = {
-  'DPIA 工作台 · AI WorkDeck': 'DPIA Workbench · AI WorkDeck',
   'DPIA 工作台': 'DPIA Workbench',
   '材料、分析、补答、整改与报告，关联到同一评估版本。': 'Materials, analysis, Q&A follow-up, remediation, and reports linked to the same assessment revision.',
-  '正在连接 AI WorkDeck…': 'Connecting to AI WorkDeck…',
+  'DPIA 工作台 · [[brand]]': 'DPIA Workbench · [[brand]]',
+  [CONNECTING]: packedName('en-US') ? `Connecting to ${packedName('en-US')}…` : 'Connecting…',
   '正在处理，请稍候…': 'Processing, please wait…',
   '插件 SDK 未加载，请重新打开工作台': 'Plugin SDK not loaded; please reopen DPIA Workbench',
   '请先打开项目，再使用 DPIA 工作台': 'Please open a project first before using DPIA Workbench',
@@ -110,7 +114,6 @@ function maybeEnableEnglish(ctx) {
   if (!String(lang).toLowerCase().startsWith('en')) return;
   isEnglishMode = true;
   document.documentElement.lang = 'en-US';
-  document.title = trEn(document.title);
   walkAndTranslate(document.body);
   if (typeof MutationObserver !== 'undefined') {
     const obs = new MutationObserver((mutations) => {
@@ -133,6 +136,9 @@ function maybeEnableEnglish(ctx) {
   }
 }
 maybeEnableEnglish(null);
+function showTitle() {
+  document.title = (window.awd?.brandText || String)(trEn(PAGE_TITLE));
+}
 function WorkbenchFrame({ adapter, events }) {
   const [open, setOpen] = React.useState(false);
   return h(React.Fragment, null,
@@ -142,12 +148,13 @@ function WorkbenchFrame({ adapter, events }) {
 function message(text, error = false) {
   root.render(h('main', { className: 'boot-message', role: error ? 'alert' : 'status' }, trEn(text)));
 }
-message('正在连接 AI WorkDeck…');
+message(CONNECTING);
 async function start() {
   if (!window.awd) throw new Error('插件 SDK 未加载，请重新打开工作台');
   const awd = window.awd;
   const context = await awd.ready();
   maybeEnableEnglish(context);
+  showTitle();
   if (!context?.projectId) throw new Error('请先打开项目，再使用 DPIA 工作台');
   const adapter = createHostAdapter(awd);
   const onExternalLink = (event) => {

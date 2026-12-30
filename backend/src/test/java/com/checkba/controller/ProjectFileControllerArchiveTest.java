@@ -9,7 +9,6 @@ import com.checkba.service.FileTagService;
 import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.ProjectMemberService;
-import com.checkba.service.quota.StageQuotaService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -27,7 +26,6 @@ class ProjectFileControllerArchiveTest {
     @Mock private ProjectMemberService projectMemberService;
     @Mock private ProjectFileAccessService fileAccess;
     @Mock private FileTagService fileTagService;
-    @Mock private StageQuotaService stageQuotaService;
     @InjectMocks private ProjectFileController controller;
 
     private ProjectFile archive(long projectId) {

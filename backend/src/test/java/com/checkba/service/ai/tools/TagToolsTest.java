@@ -257,4 +257,31 @@ class TagToolsTest {
         assertTrue(out.startsWith("错误"), out);
         verify(tagService, never()).getProjectTags(any());
     }
+
+    @Test
+    @DisplayName("tag_list: a tag that sits only on a file kept from the AI is left out")
+    void tagListLeavesOutTagsOfFilesKeptFromTheAi() {
+        ProjectFile original = file(1L, PROJECT_ID);
+        original.setAiBlocked(true);
+        when(projectFileRepository.findAiBlockedCandidates(PROJECT_ID)).thenReturn(List.of(original));
+        when(tagService.getProjectTags(PROJECT_ID)).thenReturn(List.of(
+                tag(1L, "青禾示例有限公司", "PARTY", null), tag(2L, "合同", null, null), tag(3L, "待办", null, null)));
+        com.checkba.repository.FileTagRepository uses = mock(com.checkba.repository.FileTagRepository.class);
+        when(uses.findByTagId(1L)).thenReturn(List.of(use(1L, 1L)));
+        when(uses.findByTagId(2L)).thenReturn(List.of(use(1L, 2L), use(5L, 2L)));
+        when(uses.findByTagId(3L)).thenReturn(List.of());
+        FileTagService real = new FileTagService(uses, mock(com.checkba.repository.TagRepository.class));
+
+        String out = new TagTools(tagService, real, projectFileRepository).tag_list(PROJECT_ID);
+
+        assertFalse(out.contains("青禾"), out);
+        assertTrue(out.contains("合同") && out.contains("待办"), out);
+    }
+
+    private static com.checkba.model.entity.FileTag use(Long fileId, Long tagId) {
+        com.checkba.model.entity.FileTag use = new com.checkba.model.entity.FileTag();
+        use.setFileId(fileId);
+        use.setTagId(tagId);
+        return use;
+    }
 }

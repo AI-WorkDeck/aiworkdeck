@@ -367,21 +367,43 @@ public class UserMcpConnectionService {
         return resultText(result);
     }
     public synchronized boolean hasOverride(String presetId) {
-        Long user = currentUser();
-        if (user == null) return false;
-        Connection c = load(scope(user)).get(presetId);
+        return hasOverride(currentUser(), presetId);
+    }
+    public synchronized boolean hasOverride(Long userId, String presetId) {
+        if (userId == null || presetId == null || presetId.isBlank()) return false;
+        Connection c = load(scope(userId)).get(presetId);
         return c != null && c.enabled();
+    }
+    /** Non-secret metadata for a user's enabled connection (works in global project-less views). */
+    public synchronized Optional<Connection> findEnabledConnection(Long userId, String presetId) {
+        if (userId == null || presetId == null || presetId.isBlank()) return Optional.empty();
+        Connection c = load(scope(userId)).get(presetId);
+        return c != null && c.enabled() ? Optional.of(c) : Optional.empty();
+    }
+    /** Non-secret metadata for a configured (possibly disabled) connection. */
+    public synchronized Optional<Connection> findConnectionMetadata(Long userId, String presetId) {
+        if (userId == null || presetId == null || presetId.isBlank()) return Optional.empty();
+        return Optional.ofNullable(load(scope(userId)).get(presetId));
     }
     /** Legacy legal/enterprise tools use the same enabled user connection; no paid fallback on errors. */
     public String callPreset(String presetId, String toolName, Map<String, Object> args) {
-        Long user = currentUser(); String scope = scope(user);
+        return callPresetForUser(currentUser(), presetId, toolName, args);
+    }
+    /**
+     * Global-capable server-side invocation for an explicit user's enabled MCP preset.
+     * Credentials remain encrypted inside {@link PluginCredentialStore} and are never returned.
+     */
+    public String callPresetForUser(Long userId, String presetId, String toolName, Map<String, Object> args) {
+        String scope = scope(userId);
         Connection c;
         synchronized (this) { c = require(load(scope), presetId); }
         if (!c.enabled()) throw missing();
-        List<RemoteTool> matches = c.tools().stream().filter(t -> t.name().equals(toolName) || t.name().endsWith("." + toolName)).toList();
+        List<RemoteTool> matches = c.tools().stream()
+                .filter(t -> t.name().equals(toolName) || t.name().endsWith("." + toolName) || t.name().endsWith("__" + toolName))
+                .toList();
         if (matches.size() != 1) throw fail("tool_unavailable", "自配 MCP 没有此工具，请检查服务地址与工具清单。未改用官方收费通道。", "This tool is unavailable on the configured MCP. Check its endpoint and tool list. The paid official channel was not used.");
         RemoteTool tool = matches.get(0);
-        return resultText(call(user, c, tool, args, () -> true));
+        return resultText(call(userId, c, tool, args, () -> true));
     }
     public String callCompany(String searchKey) {
         Long user = currentUser(); Connection c;
@@ -403,6 +425,8 @@ public class UserMcpConnectionService {
         BooleanSupplier permitted = () -> allowed.getAsBoolean() && current.getAsBoolean();
         Map<String, Object> result;
         if ("stdio".equals(c.transport())) {
+            // 从手机或网页发起的一轮不在电脑上启动程序（dev-board#1918）
+            if (com.checkba.service.mobile.RemoteTurnPolicy.inRemoteCall()) throw new com.checkba.service.mobile.RemoteTurnPolicy.Refused();
             requireLocal(c); result = stdio.call(stdioConfig(c, secret), tool.name(), tool.inputSchema(), args, permitted);
         } else {
             String token = accessToken(scope, c, secret, permitted);
@@ -442,7 +466,7 @@ public class UserMcpConnectionService {
     }
     private String scope(Long user) {
         if (user == null) throw new PluginMcpException("not_authenticated", 401, LangText.of("请先登录。", "Sign in first."));
-        return digest(user + ":" + Objects.toString(account.accountFingerprintOrNull(), "local"));
+        return ownerDigest(user, account.accountFingerprintOrNull());
     }
     private String secretKey(String scope, String id) { return "mcp." + scope + "." + id; }
     private Map<String, Connection> load(String scope) {
@@ -451,6 +475,8 @@ public class UserMcpConnectionService {
     }
     private void persist(String scope, Map<String, Connection> rows) { settings.set("mcp.user." + scope, json(rows)); }
     private static String json(Object value) { try { return JSON.writeValueAsString(value); } catch (Exception e) { throw new IllegalArgumentException("Invalid MCP data"); } }
+    /** What one person's connections are kept under. An account closure needs it once the person can no longer be asked (AccountClosureRegister). */
+    public static String ownerDigest(Long user, String accountFingerprint) { return digest(user + ":" + Objects.toString(accountFingerprint, "local")); }
     private static String digest(String text) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))).substring(0, 24); }
         catch (Exception e) { throw new IllegalStateException(e); }

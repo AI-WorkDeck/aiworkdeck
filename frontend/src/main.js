@@ -4,6 +4,7 @@ import {
 	createSSRApp
 } from "vue";
 import App from "./App.vue";
+import OfficeRecoveryBar from "./components/OfficeRecoveryBar.vue";
 import PendingRevisionBar from "./components/PendingRevisionBar.vue";
 import AssignmentDraftBar from "./components/assignments/AssignmentDraftBar.vue";
 import AwdEmptyState from "./components/AwdEmptyState.vue";
@@ -17,6 +18,7 @@ import { codeFromHash } from "./utils/memberLookup.js";
 // 客户门户构建（dev-board#1050）：路由起来之前先把 #code= 取走并清掉，见 utils/clientPortal.js
 if (isClientPortalBuild()) capturePortalCode(null, codeFromHash);
 import { vAwdModal } from "./utils/modalEscape.js";
+import { vGlassThrough } from "./utils/glassThrough.js";
 // #ifdef H5
 import { installUniDialogBridge } from "./utils/dialog.js";
 import { installUniToastBridge } from "./utils/toast.js";
@@ -33,6 +35,7 @@ export function createApp() {
 	app.mount = (...args) => { localeReady.then(() => mountNow(...args)); };
 	// 编辑器顶栏的外部修订待审条（LibreOfficeEditor 模板内使用）
 	app.component("PendingRevisionBar", PendingRevisionBar);
+	app.component("OfficeRecoveryBar", OfficeRecoveryBar);
 	// 交办待处理草稿的文档内决定条（Round-5 P1 #4c；LibreOfficeEditor 模板内使用）
 	app.component("AssignmentDraftBar", AssignmentDraftBar);
 	// X-S1：统一的空 / 错误 / 加载态，全局注册，列表与面板直接用
@@ -42,6 +45,7 @@ export function createApp() {
 	// 自绘弹窗：Esc 关闭最上层、关闭后焦点回到打开它的元素（dev-board#2154，见 utils/modalEscape.js）。
 	// 单独 createApp 挂载的弹窗（requireAccount / feedbackWidget / permissionOnboarding）各自也注册一遍。
 	app.directive("awd-modal", vAwdModal);
+	app.directive("glass-through", vGlassThrough);
 	// #ifdef H5
 	// uni.showModal / uni.showActionSheet 转发到应用内对话框 AwdDialog（dev-board#849）：
 	// uni-h5 自带的弹窗缺省按钮是写死的英文 OK/Cancel、字体掉到衬线字。

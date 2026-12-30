@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const path = require('path')
-const { app, BrowserWindow, BrowserView, webContents, ipcMain, shell, desktopCapturer, screen, clipboard, Menu, globalShortcut, nativeTheme, powerMonitor, dialog } = require('electron')
+const { app, BrowserWindow, BrowserView, webContents, ipcMain, shell, desktopCapturer, screen, clipboard, Menu, globalShortcut, nativeTheme, powerMonitor, powerSaveBlocker, dialog } = require('electron')
 const { createServiceManager } = require('./services/service-manager')
 const { BackendSupervisor } = require('./services/backend-supervisor')
 const { createBackendDescriptor } = require('./services/backend-service')
@@ -19,7 +19,7 @@ const { relaunchApp } = require('./relaunch')
 //
 // 没有这把锁时，双击启动两次会各自独立走到 whenReady() 之后的
 // services.allocatePorts() → services.startEager()，两个进程都对着同一个
-// ~/.aiworkdeck 数据目录（H2 单机库）各起一套 Java 后端——真正撞上这条路径的不是
+// 数据目录（H2 单机库）各起一套 Java 后端——真正撞上这条路径的不是
 // "端口已被占用"那么简单（后面 backend-service.js 的端口链 + isOurBackend 复用探测
 // 本来就处理得了这种情况），而是两种更窄的时序竞态：① 首启瞬间两个进程的
 // allocateBackendPort() 几乎同时跑，各自 canBind() 探测到同一个端口"当下空闲"就都
@@ -40,7 +40,7 @@ if (!singleInstanceLock) {
 if (app.isPackaged && process.platform === 'win32' && require('./services/full-update').deferWindowsLaunch(require('./awd-home').dataDir(), undefined, () => {
   const { t: langT } = require('./app-language')
   require('electron').dialog.showErrorBox(
-    langT({ zh: 'AI WorkDeck 更新仍在进行', en: 'AI WorkDeck Update Still in Progress' }),
+    langT({ zh: '[[brand]] 更新仍在进行', en: '[[brand]] Update Still in Progress' }),
     langT({
       zh: '安装过程超过预期，请检查正在运行的安装程序后再打开应用。',
       en: 'Installation is taking longer than expected. Check the running installer before reopening the app.'
@@ -68,14 +68,14 @@ require('./services/build-profile').guardSpellcheckDictionaryDownloads(app)
 }
 // PDF 查看器的墨迹批注不落盘，启动期关掉（dev-board#1969，见 chromium-features.js）
 require('./chromium-features').applyChromiumSwitches(app)
-// WebRTC 不在网卡上开端口，免得 macOS 防火墙弹「AI WorkDeck Helper 想接受传入连接」（见 webrtc-policy.js）
+// WebRTC 不在网卡上开端口，免得 macOS 防火墙弹「<应用名> Helper 想接受传入连接」（见 webrtc-policy.js）
 const webrtcPolicy = require('./webrtc-policy')
 webrtcPolicy.installWebRtcPolicy(app)
 
 const DEV_SERVER_URL = process.env.CHECKBA_DEV_SERVER_URL || 'http://localhost:5173'
 const IS_DEV = process.env.AIWORKDECK_DESKTOP_DEV === '1'
 
-// 主进程自己的事件日志：~/.aiworkdeck/logs/desktop.log，JSONL 一行一条
+// 主进程自己的事件日志：<数据目录>/logs/desktop.log，JSONL 一行一条
 // （格式与路径都与 update-service 的 update.log 同源，不另起一套日志体系）。
 // 存在的理由是 dev-board#602：应用整体消失时，主进程这一侧一个字都没留下，
 // 事后只能去翻 macOS 统一日志反推。
@@ -145,11 +145,16 @@ function configureBackendSupervision(startupFailed = false) {
   if (startupFailed && (!services.isOwned('backend') || !services.ports.backend)) return
   backendSupervisor = new BackendSupervisor(services, (health, verifiedLaunch) => {
     if (health.ok && verifiedLaunch) recordBackendBoot(true, verifiedLaunch)
+    if (health.ok && verifiedLaunch) ownAiAccounts().backendReady().catch((e) => console.error('[own-ai]', e.code || e.name))
     logDesktopEvent('backend-health', health)
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('checkba:backend-health-changed', health)
     }
-  }, { onStartupFailure: (launch, reason) => recordBackendBoot(false, launch, reason) })
+  }, {
+    onStartupFailure: (launch, reason) => recordBackendBoot(false, launch, reason),
+    // The cloud connection may have died without a sign while the computer slept; have the backend rebuild it now.
+    onResume: () => require('./services/backend-service').requestOwnedBackend(services, 'POST', '/api/desktop/resumed')
+  })
   backendSupervisor.bindPowerMonitor(powerMonitor)
   if (startupFailed) backendSupervisor.publish('failed', 'startup-failed')
   backendSupervisor.start()
@@ -208,7 +213,7 @@ let clipboardWatchTimer = null
 let lastClipboardText = ''
 
 // checkba:fs-read-file 的读取授权表。渲染层可能被注入脚本控制（markdown v-html 等），
-// 路径黑名单挡不住 ~/.aiworkdeck/local.mv.db、~/Library、~/Documents 这些真正要害的位置，
+// 路径黑名单挡不住 <数据目录>/local.mv.db、~/Library、~/Documents 这些真正要害的位置，
 // 因此改为只读主进程登记过的路径——登记只发生在用户自己复制文件时，渲染层无法凭空构造。
 /** @type {Set<string>} */
 const grantedReadPaths = new Set()
@@ -466,12 +471,31 @@ ipcMain.handle('fs:actOnSavedDownload', (_evt, { action, path: filePath } = {}) 
   return require('./export-download').actOnSavedDownload(action, filePath, { shell })
 })
 
+// 毛玻璃窗口（dev-board#2764）：能不能透、何时必须转实底都在 window-glass.js。
+const windowGlass = require('./window-glass').createWindowGlass({
+  platform: process.platform,
+  release: require('node:os').release(),
+  nativeTheme,
+  powerMonitor,
+  execFile: require('node:child_process').execFile,
+  prefs: () => getPrefs(),
+  enabled: !!require('./brand').brand.theme?.glass,
+  // 取值与 the brand folder's palette.json 的 roles.light.bg / roles.dark.bg 一致。
+  solidColour: () => require('./brand').brand.palette[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'].bg,
+  getWindow: () => mainWindow,
+  onChange: (state) => {
+    syncTitleBarOverlay()
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('checkba:glass-state', state)
+  },
+})
+
 // 原生外观：把渲染层的主题 mode 写进 nativeTheme。
 // 'system' 必须原样传下去而不是自己解析成 light/dark——themeSource 一旦被设成
 // 非 'system'，Electron 会把**所有渲染进程**的 prefers-color-scheme 钉死成那个
 // 值，渲染层的 matchMedia 就永远读不到真实系统设置了（appTheme.js 依赖它）。
 function applyNativeTheme(mode) {
-  const m = ['light', 'dark', 'system'].includes(mode) ? mode : 'light'
+  // 只有浅色的品牌（features.darkMode: false）恒为浅色，也不跟随系统
+  const m = require('./brand').brand.features.darkMode !== false && ['light', 'dark', 'system'].includes(mode) ? mode : 'light'
   try { nativeTheme.themeSource = m } catch (e) { /* ignore */ }
   // Windows 右上角原生窗控不归 CSS 管，得跟着主题另推一次（dev-board#865）
   syncTitleBarOverlay()
@@ -497,7 +521,7 @@ function createMainWindow() {
   // 经 additionalArguments 同步注入 preload → window.checkbaDesktop.apiBaseUrl，
   // 渲染层 api.js 优先读它，取代原先写死的 9696。
   const backendPort = (services && services.ports && services.ports.backend)
-    || Number(process.env.CHECKBA_BACKEND_PORT || (app.isPackaged ? 5269 : 9696))
+    || Number(process.env.CHECKBA_BACKEND_PORT || (app.isPackaged ? require('./brand').brand.ids.ports[0] : 9696))
   // 出生尺寸夹在显示器工作区内（dev-board#459）：工作区窄于 1400x900 的屏上，
   // 裸常量会让窗口一出生就比屏幕大，只能靠「窗口 → 缩放」救回来。
   // workAreaSize 已经扣掉菜单栏/Dock，不要再自行减。
@@ -511,10 +535,10 @@ function createMainWindow() {
     // Q28 / X-S10：再窄顶栏连紧凑形态都放不下（工作台开关压到语言选择上）。
     minWidth: 760,
     minHeight: 520,
-    icon: path.join(__dirname, '../../frontend/src/static/icon.png'),
+    icon: require('./brand').appIconPath(),
     // 首屏白闪修复（dev-board#731）：Electron 默认白底，页面加载完成前会露出。
-    // 取值与 design/tokens/awd-palette.json 的 roles.light.bg / roles.dark.bg 一致。
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#151A19' : '#EDF2F0',
+    // 底色与毛玻璃材质都由 window-glass.js 给。
+    ...windowGlass.windowOptions(),
     // 无边框：窗口控件并进渲染层已有的 .project-header（42px），系统标题栏不再单占
     // 一条。设计见 docs/superpowers/specs/2026-08-16-desktop-chrome-and-command-menu.md。
     titleBarStyle: 'hidden',
@@ -553,6 +577,9 @@ function createMainWindow() {
       webviewTag: true
     }
   })
+
+  windowGlass.created()
+  for (const event of ['enter-full-screen', 'leave-full-screen']) mainWindow.on(event, () => windowGlass.changed())
 
   // dev-board#726：Windows 上单独按 Alt（用户报的「Ctrl」大概率是相邻键口误）
   // 会把 Menu.setApplicationMenu 挂的原生「每窗口顶部菜单」弹出来盖住内容——
@@ -665,6 +692,7 @@ function createMainWindow() {
   mainWindow.on('enter-full-screen', sendChromeState)
   mainWindow.on('leave-full-screen', sendChromeState)
   mainWindow.on('maximize', sendChromeState)
+  mainWindow.on('focus', () => windowGlass.readPower())
   mainWindow.on('unmaximize', sendChromeState)
   mainWindow.webContents.on('did-finish-load', sendChromeState)
 
@@ -761,15 +789,17 @@ function createMainWindow() {
 // 最小化/最大化/关闭三颗按钮由系统画在一块覆盖层上，不吃渲染层的 CSS——主题切到
 // 深色后顶栏变深，这一块若不跟着推就还是白底黑字。底色对齐顶栏 .project-header
 // 的 --awd-surface，符号色对齐顶栏图标的 --awd-text-2；深色取值必须与色源
-// design/tokens/awd-palette.json 的 roles.dark 一致（主进程读不到 CSS 变量，只能是
+// the brand folder's palette.json 的 roles.dark 一致（主进程读不到 CSS 变量，只能是
 // 字面量，desktop/tests/titlebar-overlay-theme.test.js 对拍色源）。浅色保持改造前的
 // 取值不动。mac 是交通灯、没有覆盖层，一律不碰。
 const TITLE_BAR_OVERLAY = {
   light: { color: '#ffffff', symbolColor: '#3c4043', height: 42 },
-  dark: { color: '#1C2221', symbolColor: '#B5BFBB', height: 42 },
+  dark: { color: require('./brand').brand.palette.dark.surface, symbolColor: require('./brand').brand.palette.dark['text-2'], height: 42 },
 }
 function titleBarOverlayFor(dark) {
-  return Object.assign({}, dark ? TITLE_BAR_OVERLAY.dark : TITLE_BAR_OVERLAY.light)
+  const overlay = Object.assign({}, dark ? TITLE_BAR_OVERLAY.dark : TITLE_BAR_OVERLAY.light)
+  // 玻璃顶栏：窗控那一块也要透，底色由页面顶栏画
+  return windowGlass.isGlass() ? { ...overlay, color: '#00000000' } : overlay
 }
 // 按 nativeTheme 的当前深浅刷新覆盖层。nativeTheme 是应用主题的镜像
 // （applyNativeTheme 写 themeSource），'system' 态下它就是系统真话，所以这里不必
@@ -807,6 +837,7 @@ ipcMain.handle('checkba:ocr-start-selection', async (_evt, payload) => {
   const reqId = `ocrsel_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   const resultChannel = `checkba:ocr-selection-done:${reqId}`
 
+  const { brand: { palette: { light } }, rgba } = require('./brand')
   // 提示条贴底居中，不压 macOS 左上角红绿灯；window 模式没有网页标签，文案不提「网页」（问题 67）
   const html = `<!doctype html>
 <html>
@@ -816,9 +847,9 @@ ipcMain.handle('checkba:ocr-start-selection', async (_evt, payload) => {
   <style>
     html, body { margin:0; padding:0; width:100%; height:100%; background: transparent; cursor: crosshair; user-select:none; }
     .layer { position: fixed; inset: 0; }
-    .hint { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); white-space: nowrap; padding: 6px 10px; background: rgba(249,251,250,0.88); border: 1px solid rgba(210,221,215,0.7); border-radius: 10px; font-size: 12px; color:#1E4D45; }
+    .hint { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); white-space: nowrap; padding: 6px 10px; background: ${rgba('light', 'surface', 0.88)}; border: 1px solid ${rgba('light', 'border', 0.7)}; border-radius: 10px; font-size: 12px; color:${light['accent-text']}; }
     .shade { position: fixed; inset: 0; background: rgba(0,0,0,0.12); }
-    .rect { position: fixed; border: 2px solid rgba(30,77,69,0.85); background: rgba(30,77,69,0.12); border-radius: 6px; pointer-events:none; display:none; }
+    .rect { position: fixed; border: 2px solid ${rgba('light', 'accent', 0.85)}; background: ${rgba('light', 'accent', 0.12)}; border-radius: 6px; pointer-events:none; display:none; }
   </style>
 </head>
 <body>
@@ -1404,7 +1435,7 @@ ipcMain.handle('checkba:fs-read-file', async (_evt, payload) => {
   const fs = require('fs')
   try {
     // 该接口只服务"用户复制的文件"这一条流程，路径由主进程在剪贴板事件里登记
-    // （grantReadPath）。此前是敏感路径黑名单，但黑名单挡不住 ~/.aiworkdeck、
+    // （grantReadPath）。此前是敏感路径黑名单，但黑名单挡不住 <数据目录>、
     // ~/Library、~/Documents，被注入的渲染脚本可据此读走本机任意文件，故改为白名单。
     // 大小上限继续保留，避免被诱导读超大文件撑爆内存。
     let real
@@ -1582,6 +1613,7 @@ ipcMain.handle('checkba:ui-confirm', async (_evt, payload) => {
 
   const reqId = `confirm_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   const resultChannel = `checkba:ui-confirm-result:${reqId}`
+  const { brand: { palette: { light } }, rgba } = require('./brand')
 
   const html = `<!doctype html>
 <html>
@@ -1592,12 +1624,12 @@ ipcMain.handle('checkba:ui-confirm', async (_evt, payload) => {
     html, body { margin:0; padding:0; width:100%; height:100%; background: transparent; font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; }
     /* 只保留小卡片本身：不要“黑色大框/遮罩” */
     body { display:flex; align-items:center; justify-content:center; }
-    .card { width: 420px; max-width: calc(100vw - 24px); background: rgba(249,251,250,0.98); border: 1px solid rgba(210,221,215,0.95); border-radius: 14px; box-shadow: none; overflow: hidden; }
-    .head { padding: 14px 16px 10px; font-weight: 800; font-size: 14px; color: #0B1F1C; }
-    .body { padding: 0 16px 14px; font-size: 13px; color: #465250; line-height: 1.55; white-space: pre-wrap; }
-    .foot { display:flex; gap:10px; padding: 12px; justify-content:flex-end; background: rgba(232,239,234,0.92); border-top: 1px solid rgba(210,221,215,0.9); }
-    button { height: 30px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(179,195,187,0.55); background: #F9FBFA; font-size: 12px; color: #1E4D45; cursor: pointer; }
-    button.primary { background: #1E4D45; border-color: transparent; color: #fff; }
+    .card { width: 420px; max-width: calc(100vw - 24px); background: ${rgba('light', 'surface', 0.98)}; border: 1px solid ${rgba('light', 'border', 0.95)}; border-radius: 14px; box-shadow: none; overflow: hidden; }
+    .head { padding: 14px 16px 10px; font-weight: 800; font-size: 14px; color: ${light.text}; }
+    .body { padding: 0 16px 14px; font-size: 13px; color: ${light['text-2']}; line-height: 1.55; white-space: pre-wrap; }
+    .foot { display:flex; gap:10px; padding: 12px; justify-content:flex-end; background: ${rgba('light', 'surface-2', 0.92)}; border-top: 1px solid ${rgba('light', 'border', 0.9)}; }
+    button { height: 30px; padding: 0 12px; border-radius: 10px; border: 1px solid ${rgba('light', 'border-strong', 0.55)}; background: ${light.surface}; font-size: 12px; color: ${light['accent-text']}; cursor: pointer; }
+    button.primary { background: ${light.accent}; border-color: transparent; color: ${light['text-on-accent']}; }
   </style>
 </head>
 <body>
@@ -1686,6 +1718,7 @@ ipcMain.handle('checkba:ui-confirm', async (_evt, payload) => {
 })
 
 // 组件 → 对应本地服务（下载完成自动拉起、「启用」按钮、删除前停服 都查这张表）
+const PYTHON_SERVICES = Object.keys(require('./services/pysvc-runtime').PACK_ID_BY_SERVICE)
 const COMPONENT_SERVICE = {
   'mineru-models': 'mineru-service',
   'kokoro-models': 'kokoro-service',
@@ -1709,9 +1742,32 @@ function retireFirstLaunchSplash() {
   }
 }
 
+// dev-board#2226: the four Python services start on first use and stop after a quiet period.
+let idleStopper = null
+const ensureService = require('./services/service-ensure').createServiceEnsurer({
+  services: () => services,
+  // dev-board#2420: full cause to the desktop log at error level; one readable sentence to the screen
+  onFailure: (name, e) => require('./component-start-error').componentStartFailure(name, e, { logEvent: logDesktopEvent }),
+  onUse: (name) => { if (idleStopper && PYTHON_SERVICES.includes(name)) idleStopper.touch(name) },
+})
+
+/** Before the backend starts: it gets the address where it can ask for a service (spawnEnv reads ctx.serviceEnsure). */
+async function prepareOnDemandServices(mgr) {
+  // Development runs these services in Docker or by hand; there is nothing to start or stop.
+  if (!mgr.ctx.packaged) return
+  const { createIdleStopper, CHECK_INTERVAL_MS } = require('./services/service-idle')
+  idleStopper = createIdleStopper({ services: mgr })
+  setInterval(() => { if (!quitInProgress) idleStopper.tick() }, CHECK_INTERVAL_MS).unref()
+  try {
+    mgr.ctx.serviceEnsure = await require('./services/service-ensure').startEnsureServer(ensureService)
+  } catch (e) {
+    logDesktopEvent('service-ensure-unavailable', { level: 'error', cause: String(e && e.stack ? e.stack : e).slice(0, 8000) })
+  }
+}
+
 function createServices() {
-  // 打包模式下 jar/JRE/python 从 resourcesPath 解析（Epic #18 T2），数据落 ~/.aiworkdeck；
-  // 四个 Python 服务的 lib/app 落 ~/.aiworkdeck/packs/<service>-runtime/<version>/（设计 §3.2）
+  // 打包模式下 jar/JRE/python 从 resourcesPath 解析（Epic #18 T2），数据落 <数据目录>；
+  // 四个 Python 服务的 lib/app 落 <数据目录>/packs/<service>-runtime/<version>/（设计 §3.2）
   const dataDir = require('./awd-home').dataDir()
   const projectRoot = path.join(__dirname, '..', '..')
   if (!modelManager) {
@@ -1791,29 +1847,10 @@ ipcMain.handle('checkba:model-remove', async (_evt, payload) => {
   }
   return modelManager.remove(payload && payload.id)
 })
-ipcMain.handle('checkba:service-ensure', async (_evt, payload) => {
-  if (!services) return { ok: false, message: 'services not ready' }
-  try {
-    const name = payload && payload.name
-    const res = { ...await services.start(name) }
-    // dev-board#2266: already running on an older pack (the user just updated it): restart onto the new one
-    if (res.ok && res.reused && (await services.restartIfPackChanged(name)).restarted) res.restarted = true
-    delete res.launch // Child-process/overlay evidence stays in the main process, never Electron IPC.
-    if (!res.ok) return { ...res, ok: false }
-    const { PACK_ID_BY_SERVICE, waitForServiceHealth } = require('./services/pysvc-runtime')
-    if (PACK_ID_BY_SERVICE[name] && !(await waitForServiceHealth(name, services.ports[name]))) {
-      // dev-board#2420: same record and same 20-language sentence as a start that throws
-      return { ok: false, message: require('./component-start-error').componentStartFailure(name,
-        new Error('the service did not pass its HTTP startup check'), { logEvent: logDesktopEvent }) }
-    }
-    return { ...res, ok: true, validation: 'service-started' }
-  } catch (e) {
-    // dev-board#2420: full cause to the desktop log at error level; one readable sentence to the screen
-    return { ok: false, message: require('./component-start-error').componentStartFailure(payload && payload.name, e, { logEvent: logDesktopEvent }) }
-  }
-})
+// A person clicked something that needs the component: never held back by an earlier failed start.
+ipcMain.handle('checkba:service-ensure', (_evt, payload) => ensureService(payload && payload.name, { manual: true }))
 
-// 本机偏好（~/.aiworkdeck/prefs.json）。目前只有「可选组件面板提示过没有」一个键，
+// 本机偏好（<数据目录>/prefs.json）。目前只有「可选组件面板提示过没有」一个键，
 // 键名与取值由渲染层决定，主进程只负责落盘。
 let prefs = null
 function getPrefs() {
@@ -1838,6 +1875,41 @@ ipcMain.handle('checkba:prefs-set', async (_evt, payload) => {
   }
 })
 
+// The user's own AI accounts (dev-board#2863): encrypted on this computer, handed to our backend child in memory.
+let ownAi = null
+function ownAiAccounts() {
+  if (!ownAi) {
+    const { createOwnAiAccounts, systemSecretStore } = require('./own-ai/accounts')
+    const { requestOwnedBackend } = require('./services/backend-service')
+    ownAi = createOwnAiAccounts({
+      dir: path.join(require('./awd-home').dataDir(), 'credentials'),
+      secretStore: systemSecretStore(),
+      control: (method, route, body) => requestOwnedBackend(services, method, route, body)
+    })
+  }
+  return ownAi
+}
+require('./own-ai/accounts').registerOwnAiIpc(ipcMain, ownAiAccounts,
+  (event) => !!mainWindow && event.senderFrame === mainWindow.webContents.mainFrame)
+
+// Keep this computer awake for remote access (dev-board#1918): off unless the owner chose otherwise in Settings.
+let keepAwake = null
+function startKeepAwake() {
+  const { createKeepAwake, registerKeepAwakeIpc, ROUTE } = require('./keep-awake')
+  const { requestOwnedBackend } = require('./services/backend-service')
+  keepAwake = createKeepAwake({
+    ask: async () => {
+      const response = await requestOwnedBackend(services, 'GET', ROUTE)
+      return response?.status === 200 ? response.body : null
+    },
+    reason: `${require('./brand').brand.name.full} remote access`,
+    powerMonitor, powerSaveBlocker
+  })
+  registerKeepAwakeIpc(ipcMain, keepAwake,
+    (event) => !!mainWindow && event.senderFrame === mainWindow.webContents.mainFrame)
+}
+app.whenReady().then(startKeepAwake)
+
 // 剪贴板「暂停记录」（dev-board#1713）：停掉系统轮询 + 应用内 copy 推送，并落 prefs
 ipcMain.handle('checkba:clipboard-get-paused', () => ({ ok: true, paused: clipboardCapturePaused === true }))
 ipcMain.handle('checkba:clipboard-set-paused', (_evt, payload) => {
@@ -1851,7 +1923,7 @@ ipcMain.handle('checkba:clipboard-set-paused', (_evt, payload) => {
 // 应用内更新 IPC 面（增量更新 P1）：状态查询 / 手动检查 / 重启生效。
 // 版本口径：appVersion = 壳（安装包）版本，effectiveVersion = 补丁生效版本。
 // 帮助菜单「查看日志」：在访达/资源管理器里高亮日志目录。
-// 路径固定为 ~/.aiworkdeck/logs（与 service-manager / update-service 同源），
+// 路径固定为 <数据目录>/logs（与 service-manager / update-service 同源），
 // 不接受渲染层传路径——那等于把任意目录揭示给渲染层。
 ipcMain.handle('checkba:reveal-logs', async () => {
   try {
@@ -1863,6 +1935,8 @@ ipcMain.handle('checkba:reveal-logs', async () => {
     return { ok: false, message: String((e && e.message) || e) }
   }
 })
+// Windows draws its own menu bar in the page; the native one, which has this entry, is hidden there
+ipcMain.handle('checkba:show-about', () => { require('./about-window').showAboutWindow(mainWindow) })
 ipcMain.handle('checkba:update-status', async () => {
   if (!updateService) {
     return { phase: 'idle', appVersion: app.getVersion(), effectiveVersion: app.getVersion(), disabled: true }
@@ -1896,7 +1970,7 @@ ipcMain.handle('checkba:zetaoffice-editor', async (event, options) => {
       && typeof options?.readOnly === 'boolean' && /\.docx$/i.test(options.name || '')
       && Number.isSafeInteger(options.size) && options.size >= 0 && options.size <= 64 * 1024 * 1024) {
     nativeEditorManager ||= require('./native/editor-ipc').createNativeEditorManager({
-      root: path.join(app.getPath('temp'), 'aiworkdeck-native-editors'),
+      root: path.join(app.getPath('temp'), `${require('./brand').brand.id}-native-editors`),
       configFile: process.env.AWD_NATIVE_EDITOR_CONFIG,
     })
     return nativeEditorManager.open(event.sender, options)
@@ -1958,6 +2032,11 @@ ipcMain.on('checkba:app-language', (_evt, lang) => {
 
 // 外观主题：渲染层是权威源，这里只把它写进 nativeTheme 并回报系统当前深浅
 // （system 态下渲染层拿不准——见 applyNativeTheme 的注释）。
+ipcMain.handle('checkba:set-glass', (_evt, mode) => {
+  const state = windowGlass.set(String(mode || 'off'))
+  syncTitleBarOverlay()
+  return state
+})
 ipcMain.handle('checkba:set-theme', (_evt, mode) => applyNativeTheme(String(mode || 'light')))
 
 // 系统文件打开请求由主进程排队，直到工作台明确 ready；每条处理后 ack 再发下一条。
@@ -1990,6 +2069,7 @@ app.whenReady().then(() => {
   applyNativeTheme('light')
   // 「跟随系统」时用户在系统设置里切深浅，渲染层靠 matchMedia 跟上，原生窗控靠这里
   try { nativeTheme.on('updated', () => syncTitleBarOverlay()) } catch (e) { /* ignore */ }
+  try { windowGlass.watch() } catch (e) { /* ignore */ }
   initLocalFileService()
   try {
     require('./permissions-service').initPermissionsService({
@@ -2021,12 +2101,13 @@ app.whenReady().then(() => {
   try { require('./services/overlay').cleanupStaleMajors(overlayCtx()) } catch (e) { console.error('[overlay]', e) }
   // 端口一分配好就建主窗口：页面（启动页）与 Java 后端并行加载，用户不再对着空白干等；
   // 后端没起来之前，发给它的请求由 backend-request-gate 暂扣（backendBooting）。
-  // 四个 Python 服务等后端就绪且主页面加载完才启动，避免模型加载与 Java/H5 首启争抢资源。
+  // 四个 Python 服务不在启动时拉起：第一次用到才启动（service-ensure.js），空闲后停掉（service-idle.js）。
   Promise.resolve()
     .then(() => {
       services = createServices()
       return services.allocatePorts()
     })
+    .then(() => prepareOnDemandServices(services))
     .then(() => {
       backendBooting = true
       mainWindowStartupReady = true
@@ -2113,7 +2194,7 @@ app.whenReady().then(() => {
               const { t: tL } = require('./app-language')
               if (evt.type === 'ready' && Notification.isSupported()) {
                 new Notification({
-                  title: tL({ zh: 'AI WorkDeck 更新已就绪', en: 'AI WorkDeck Update Ready' }),
+                  title: tL({ zh: '[[brand]] 更新已就绪', en: '[[brand]] Update Ready' }),
                   body: tL({
                     zh: `新版本 ${evt.version} 已下载完成，重启应用后生效。`,
                     en: `Version ${evt.version} has been downloaded. Restart the app to apply it.`,
@@ -2121,7 +2202,7 @@ app.whenReady().then(() => {
                 }).show()
               } else if (evt.type === 'major-available' && Notification.isSupported()) {
                 new Notification({
-                  title: tL({ zh: 'AI WorkDeck 新版本发布', en: 'New AI WorkDeck Release' }),
+                  title: tL({ zh: '[[brand]] 新版本发布', en: 'New [[brand]] Release' }),
                   body: tL({
                     zh: `大版本 ${evt.major} 已发布，请前往官网下载完整安装包。`,
                     en: `Major version ${evt.major} is available. Download the full installer from the website.`,
@@ -2464,6 +2545,7 @@ async function finishServicesShutdownAndExit({ signal = null } = {}) {
     logDesktopEvent('quit-begin', signal ? { pid: process.pid, signal } : { pid: process.pid })
     saveMainWindowState()
     backendSupervisor?.stop()
+    keepAwake?.dispose()
     // ② 立刻把窗口藏掉。preventDefault 之后停服务要好几秒，原来这段时间里窗口
     //    完全可用、还能建 SSE 发新请求，然后整个应用在同一瞬间消失——用户看到的
     //    就是「闪退」。先 hide 才是 Mac 应用按 ⌘Q 的正常观感：窗口立刻消失，

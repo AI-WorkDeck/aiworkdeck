@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.ai.context.ProjectContextHolder;
 import com.checkba.service.ai.evidence.EvidenceItem;
 import com.checkba.service.ai.evidence.EvidenceQuery;
@@ -58,7 +59,7 @@ public class EvidenceTools implements AgentToolComponent {
             @P("检索文本，描述要找依据的主张或问题") String query,
             @P(value = "返回结果数量，默认10", required = false) int limit
     ) {
-        log.info("Tool: retrieve_evidence called query='{}', limit={}", query, limit);
+        log.info("Tool: retrieve_evidence called query='{}', limit={}", LogSafe.chars(query), limit);
 
         Long projectId = ProjectContextHolder.getProjectIdAsLong();
         if (projectId == null) {
@@ -75,8 +76,9 @@ public class EvidenceTools implements AgentToolComponent {
         if (ProjectContextHolder.getConversationId() != null) {
             accessContext.put("conversationId", ProjectContextHolder.getConversationId());
         }
+        boolean remote = com.checkba.service.mobile.RemoteTurnPolicy.inRemoteCall();
         EvidenceQuery evidenceQuery = new EvidenceQuery(
-                String.valueOf(projectId), query, null, List.of(), accessContext, limit);
+                String.valueOf(projectId), query, null, List.of(), accessContext, limit, remote);
 
         StringBuilder sb = new StringBuilder();
         int total = 0;
@@ -84,13 +86,18 @@ public class EvidenceTools implements AgentToolComponent {
         // 见下方 total==0 分支
         List<String> failedSources = new java.util.ArrayList<>();
         int sourceCount = 0;
+        int desktopOnly = 0;
         for (EvidenceRetriever retriever : evidenceRetrieverRegistry.all()) {
+            if (remote && !retriever.allowedInRemoteTurn()) {
+                desktopOnly++;
+                continue;
+            }
             sourceCount++;
             List<EvidenceItem> items;
             try {
                 items = retriever.retrieve(evidenceQuery);
             } catch (Exception e) {
-                log.warn("retrieve_evidence: 来源 {} 检索失败: {}", retriever.sourceId(), e.getMessage());
+                log.warn("retrieve_evidence: 来源 {} 检索失败: {}", retriever.sourceId(), LogSafe.why(e));
                 failedSources.add(retriever.sourceId());
                 continue;
             }
@@ -114,6 +121,9 @@ public class EvidenceTools implements AgentToolComponent {
             }
         }
 
+        // 跳过的来源要说出来：没查过不等于没有
+        String skippedNote = desktopOnly == 0 ? ""
+                : "（另有 " + desktopOnly + " 个来源要在电脑上才能查，这次没有查：对话是从手机或网页发来的。请如实告诉用户，不要重试。）\n";
         if (total == 0) {
             // 一条都没查到、而且所有来源都失败了：这**不是**「查无此据」，是「根本没查成」。
             // 契约红线（docs/EVIDENCE_CONTRACT.md「缺证据≠矛盾」）针对的是真的没有证据；
@@ -122,21 +132,21 @@ public class EvidenceTools implements AgentToolComponent {
             if (!failedSources.isEmpty() && failedSources.size() == sourceCount) {
                 return "错误：证据检索未能完成——" + failedSources.size() + " 个来源全部失败（"
                         + String.join(", ", failedSources) + "）。"
-                        + "**这不代表查无此据**，不要据此断言缺少依据；请如实告知用户检索暂不可用，或稍后重试。";
+                        + "**这不代表查无此据**，不要据此断言缺少依据；请如实告知用户检索暂不可用，或稍后重试。" + skippedNote;
             }
             String partial = failedSources.isEmpty() ? ""
                     : "（注意：" + failedSources.size() + " 个来源检索失败："
                             + String.join(", ", failedSources) + "，结果可能不完整）";
             return "未检索到相关证据。" + partial
-                    + "注意：查无此据不等于结论矛盾——请如实向用户说明缺少依据，不要将缺失改写为反证。";
+                    + "注意：查无此据不等于结论矛盾——请如实向用户说明缺少依据，不要将缺失改写为反证。" + skippedNote;
         }
         String partialNote = failedSources.isEmpty() ? ""
                 : "（注意：" + failedSources.size() + " 个来源检索失败：" + String.join(", ", failedSources)
                         + "，以下结果可能不完整）\n";
-        return "检索到 " + total + " 条证据（引用时请带证据ID）:\n\n" + partialNote + sb;
+        return "检索到 " + total + " 条证据（引用时请带证据ID）:\n\n" + partialNote + skippedNote + sb;
     }
 
-    @ToolMeta(displayName = "勾稽核查", category = "document")
+    @ToolMeta(displayName = "勾稽核查", category = "document", access = ToolMeta.Access.WRITE)
     @Tool("【证据】勾稽核查：把报告里已建的底稿关联（EvidenceLink）逐条与底稿对账，"
             + "只核四类可机器校验的要素——统一社会信用代码（含校验位）、日期、金额与比例（自动换算万元/亿元与千分位）、"
             + "主体名（项目 PARTY 标签及其别名）。不做语义判断、不调模型。"
@@ -149,7 +159,7 @@ public class EvidenceTools implements AgentToolComponent {
             @P(value = "只核这一条链接的 linkKey（doc_list_evidence 返回的），可不传", required = false) String linkKey,
             @P(value = "章节前缀过滤，如 \"一/（二）\"，只在按 docFileId 核整篇时有效，可不传", required = false) String scope
     ) {
-        log.info("Tool: evidence_verify called docFileId={}, linkKey={}, scope={}", docFileId, linkKey, scope);
+        log.info("Tool: evidence_verify called docFileId={}, linkKey={}, scope={}", docFileId, LogSafe.chars(linkKey), LogSafe.chars(scope));
         Long projectId = ProjectContextHolder.getProjectIdAsLong();
         Long userId = ProjectContextHolder.getUserId();
         if (projectId == null || userId == null) {
@@ -192,7 +202,7 @@ public class EvidenceTools implements AgentToolComponent {
                     + "只有 contradictions 里的才是真冲突。");
             return VERIFY_JSON.writeValueAsString(out);
         } catch (Exception e) {
-            log.warn("evidence_verify failed docFileId={}, linkKey={}", docFileId, linkKey, e);
+            log.warn("evidence_verify failed docFileId={}, linkKey={}", docFileId, LogSafe.chars(linkKey), LogSafe.trace(e));
             return "Error: " + e.getMessage();
         }
     }

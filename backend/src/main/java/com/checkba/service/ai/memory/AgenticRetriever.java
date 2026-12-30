@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.memory;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.MemoryEntry;
 import com.checkba.service.ai.ChatModelFactory;
 import dev.langchain4j.data.message.SystemMessage;
@@ -97,7 +98,7 @@ public class AgenticRetriever {
      */
     public List<MemoryEntry> agenticRetrieve(Long projectId, String query, int limit, String conversationId) {
         log.info("Agentic retrieval started: projectId={}, query={}, limit={}", 
-                projectId, query, limit);
+                projectId, LogSafe.chars(query), limit);
         
         // 1. 首次混合检索
         List<MemoryEntry> initialResults = memoryManager.hybridSearch(projectId, query, limit, conversationId);
@@ -196,13 +197,13 @@ public class AgenticRetriever {
                     SystemMessage.from("你是一个专业的法律信息检索助手。"),
                     UserMessage.from(prompt)
             );
-            recordUsage(response, projectId);
+            recordUsage(response, chatModelFactory.modelIdOf(model), projectId);
 
             String responseText = response.content().text();
             return parseQueries(responseText, originalQuery);
             
         } catch (Exception e) {
-            log.error("Failed to generate supplementary queries: {}", e.getMessage());
+            log.error("Failed to generate supplementary queries: {}", LogSafe.why(e));
             // 降级：使用简单的规则生成
             return generateFallbackQueries(originalQuery);
         }
@@ -215,7 +216,7 @@ public class AgenticRetriever {
      * 分发 deep_search 时装填）；拿不到就退回平台身份作用域。记账失败绝不影响检索结果。
      */
     private void recordUsage(dev.langchain4j.model.output.Response<dev.langchain4j.data.message.AiMessage> response,
-                            Long projectId) {
+                            String modelId, Long projectId) {
         if (response == null || response.tokenUsage() == null) {
             return;
         }
@@ -227,9 +228,9 @@ public class AgenticRetriever {
                     : com.checkba.service.ai.PlatformAiUserScope.current();
             String conversationId = ctx != null ? ctx.conversationId() : null;
             tokenUsageService.recordUsage(projectId, userId,
-                    chatModelFactory.auxModelIdInEffect(), response.tokenUsage(), conversationId);
+                    modelId, response.tokenUsage(), conversationId);
         } catch (Exception e) {
-            log.warn("深度检索查询扩展 token 记账失败（不影响检索结果）: {}", e.getMessage());
+            log.warn("深度检索查询扩展 token 记账失败（不影响检索结果）: {}", LogSafe.why(e));
         }
     }
 
@@ -319,8 +320,8 @@ public class AgenticRetriever {
                     try {
                         return memoryManager.hybridSearch(projectId, query, limit, conversationId);
                     } catch (Exception e) {
-                        log.error("Supplementary retrieval failed for query '{}': {}",
-                                query, e.getMessage());
+                        log.error("Supplementary retrieval failed for query {}: {}",
+                                LogSafe.chars(query), LogSafe.why(e));
                         return Collections.emptyList();
                     }
                 }, retrievalExecutor);
@@ -341,7 +342,7 @@ public class AgenticRetriever {
                 log.warn("Supplementary retrieval interrupted");
                 Thread.currentThread().interrupt();
             } catch (ExecutionException e) {
-                log.error("Supplementary retrieval execution error: {}", e.getMessage());
+                log.error("Supplementary retrieval execution error: {}", LogSafe.why(e));
             }
             
             // 收集已完成的结果
@@ -370,7 +371,7 @@ public class AgenticRetriever {
      * 对于延迟敏感的场景，使用纯混合检索
      */
     public List<MemoryEntry> lightweightRetrieve(Long projectId, String query, int limit) {
-        log.info("Lightweight retrieval: projectId={}, query={}", projectId, query);
+        log.info("Lightweight retrieval: projectId={}, query={}", projectId, LogSafe.chars(query));
         return memoryManager.hybridSearch(projectId, query, limit);
     }
 

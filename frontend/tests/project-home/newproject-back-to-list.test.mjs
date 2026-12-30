@@ -12,6 +12,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { flushDirtyEditors } from '../../src/pages/project-overview/flushDirtyEditors.js'
 
 const src = readFileSync(new URL('../../src/pages/newproject/index.vue', import.meta.url), 'utf8')
 
@@ -68,9 +69,60 @@ test('菜单「文件 > 新建项目…」reLaunch 进向导（栈只有本页�
   assert.deepEqual(calls.navigateBack, [])
 })
 
-test('菜单源码确实是 reLaunch 进向导（上一条测试的前提）', () => {
+for (const saved of [true, false]) test(`工作台新建项目先等保存，保存结果 ${saved} 决定是否进入向导`, async () => {
   const bridge = readFileSync(new URL('../../src/utils/appMenuBridge.js', import.meta.url), 'utf8')
-  assert.match(bridge, /uni\.reLaunch\(\{ url: '\/pages\/newproject\/index' \}\)/)
+  const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  const menu = readFileSync(new URL('../../src/pages/project-overview/menuCommands.js', import.meta.url), 'utf8')
+    .replace(/^import .*$/gm, '').replace('export const menuCommandsMethods =', 'return')
+  const events = [], pages = [{ route: 'pages/project-overview/project-overview' }]
+  let finishSave, pending
+  const editor = { ready: true, dirty: true, file: { id: 1 }, async flushSave() {
+    events.push('save')
+    const result = await new Promise(resolve => { finishSave = resolve })
+    if (result) this.dirty = false
+    return result
+  } }
+  const uni = {
+    reLaunch: options => { events.push('go'); pages.splice(0, pages.length, { route: options.url.slice(1) }); options.success?.() },
+    showModal() {}, showToast() {},
+    $emit: (_event, command) => { pending = methods.runMenuCommand.call(vm, command) },
+  }
+  const from = page.indexOf('    async leaveWorkbench('), end = page.indexOf('    goAllProjects()', from)
+  const methods = new Function(menu)()
+  const vm = { _libreRefs: { editor }, $t: k => k, $nextTick() {},
+    ...new Function('flushDirtyEditors', 'uni', 'confirmLeaveWithDrafts', 'leaveAttempt', 'return {' + page.slice(from, end) + '}')(flushDirtyEditors, uni, async () => true, () => ({})) }
+  const run = new Function('state', 'uni', 'COMMAND_EVENT', bridge.slice(bridge.indexOf('function navigateFromMenu('), bridge.indexOf('async function handleAction(')) + ';return runAppCommand')({ page: 'workbench' }, uni, 'menu')
+  await run('newProject')
+  assert.deepEqual(events, ['save'], '保存完成前不能销毁工作台')
+  finishSave(saved)
+  await pending
+  assert.deepEqual(events, saved ? ['save', 'go'] : ['save'])
+  assert.equal(pages.length, 1)
+  assert.equal(pages[0].route, saved ? 'pages/newproject/index' : 'pages/project-overview/project-overview')
+  if (saved) {
+    const back = build(pages)
+    back.fn()
+    assert.deepEqual(back.calls.redirectTo, ['/pages/project-list/project-list'])
+    assert.deepEqual(back.calls.navigateTo, [], '返回不能再压入一个列表页')
+    assert.deepEqual(back.calls.navigateBack, [])
+  }
+})
+
+test('工作台外新建项目直接替换页面，返回列表不堆栈', async () => {
+  const bridge = readFileSync(new URL('../../src/utils/appMenuBridge.js', import.meta.url), 'utf8')
+  const pages = [{ route: 'pages/project-list/project-list' }]
+  const uni = {
+    $emit() { assert.fail('工作台外不应要求工作台保存') },
+    reLaunch: options => pages.splice(0, pages.length, { route: options.url.slice(1) }),
+  }
+  const run = new Function('state', 'uni', 'COMMAND_EVENT', bridge.slice(bridge.indexOf('function navigateFromMenu('), bridge.indexOf('async function handleAction(')) + ';return runAppCommand')({ page: 'project-list' }, uni, 'menu')
+  await run('newProject')
+  assert.deepEqual(pages, [{ route: 'pages/newproject/index' }])
+  const back = build(pages)
+  back.fn()
+  assert.deepEqual(back.calls.redirectTo, ['/pages/project-list/project-list'])
+  assert.deepEqual(back.calls.navigateTo, [])
+  assert.deepEqual(back.calls.navigateBack, [])
 })
 
 test('从助理的「负责的案件」进向导时，返回用 reLaunch 回到那个助理（工作台参与的跳转）', () => {

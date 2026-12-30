@@ -25,6 +25,8 @@ public final class VaultReview {
     public static final String SOURCE = "awd-source";
     public static final String SOURCE_FILE = "awd-source-file";
     public static final String SOURCE_PROJECT = "awd-source-project";
+    /** Same for a file on every computer, unlike the two ids above (dev-board#2801). A note drawn from several files lists them, comma-separated. */
+    public static final String SOURCE_UID = "awd-source-uid";
     public static final String NAMES_REPLACED = "awd-names-replaced";
 
     public static final String CHECKED = "checked";
@@ -101,6 +103,35 @@ public final class VaultReview {
         int len = VaultLinks.frontMatterLength(body);
         String rest = body.substring(len).replaceFirst("^\\r?\\n", "");
         return body.substring(0, len) + (len > 0 && !body.substring(0, len).endsWith("\n") ? "\n" : "") + block + "\n\n" + rest;
+    }
+
+    /**
+     * 去掉正文开头的空行（仅含空格/制表符的空行；保留首行非空正文前的缩进，dev-board#2018）。
+     * 若原文本自带 front-matter，则保留 front-matter 并去掉其后的空首行。
+     */
+    public static String stripLeadingBlankLines(String text) {
+        if (text == null || text.isEmpty()) return "";
+        int fmLen = VaultLinks.frontMatterLength(text);
+        if (fmLen > 0) {
+            return text.substring(0, fmLen) + trimLeadingBlankLines(text.substring(fmLen));
+        }
+        return trimLeadingBlankLines(text);
+    }
+
+    private static String trimLeadingBlankLines(String s) {
+        int i = 0;
+        int n = s.length();
+        while (i < n) {
+            int j = i;
+            while (j < n && (s.charAt(j) == ' ' || s.charAt(j) == '\t')) j++;
+            if (j < n && s.charAt(j) == '\r') j++;
+            if (j < n && s.charAt(j) == '\n') {
+                i = j + 1;
+            } else {
+                break;
+            }
+        }
+        return i == 0 ? s : s.substring(i);
     }
 
     public static boolean isChecked(Map<String, String> props) {

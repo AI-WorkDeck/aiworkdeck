@@ -104,6 +104,18 @@ class VersionToolActionServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.changes(null, null));
         assertTrue(sent.isEmpty(), "Read-only inspection never requests saves or mutations");
     }
+    @Test void pathsOfFilesKeptFromTheAiAreNotNamed() {
+        context();
+        String to = "b".repeat(40);
+        var manifests = mock(com.checkba.version.ProjectTreeManifestService.class);
+        when(manifests.aiBlockedPaths(1L, to, to + "^")).thenReturn(Set.of("青禾示例有限公司合同.docx"));
+        service.setManifests(manifests);
+        when(versions.changesForUser(1L, null, to, 7L)).thenReturn(ok(Map.of("enabled", true, "changes", List.of(
+                Map.of("path", "青禾示例有限公司合同.docx", "type", "DELETE"), Map.of("path", "备忘.docx", "type", "ADD")))));
+        String seen = service.changes(null, to).toString();
+        assertFalse(seen.contains("青禾"), seen);
+        assertTrue(seen.contains("备忘.docx") && seen.contains("DELETE"), seen);
+    }
     @Test void ticketBindsUserConversationAndArgumentsAndRechecksPermission() throws Exception {
         Future<?> tool = start("commit", Map.of("title", "Pinned title")); Map<String, Object> c = command();
         assertThrows(IllegalArgumentException.class, () -> service.execute(id(c), "conv", 8L, "s"));
@@ -332,5 +344,45 @@ class VersionToolActionServiceTest {
         Map<String,Object> done=step(p,"cloud-finish","finalize",null);
         assertEquals("succeeded",done.get("status")); assertEquals(false,result(done).get("landedOnCloud"));
         ack(p.command(),true); assertEquals(false,p.tool().get(5,TimeUnit.SECONDS).get("landedOnCloud"));
+    }
+
+    @Test void historyHidesEarlierFileNameInCommitTitle() {
+        context();
+        String oldSha = "1111111111111111111111111111111111111111";
+        String newSha = "2222222222222222222222222222222222222222";
+        var manifests = mock(com.checkba.version.ProjectTreeManifestService.class);
+        service.setManifests(manifests);
+        when(versions.historyForUser(1L, 20, null, null, null, null, null, null, false, 7L))
+                .thenReturn(ok(Map.of("enabled", true, "entries", List.of(
+                        Map.of("sha", newSha, "message", "修改了 新名字.docx"),
+                        Map.of("sha", oldSha, "message", "初稿 客户原件.docx（保留简称客户）")))));
+        when(manifests.aiBlockedPaths(eq(1L), any(String[].class)))
+                .thenReturn(Set.of("合同/客户原件.docx", "合同/新名字.docx"));
+
+        Map<String, Object> out = service.read("history", 20, null, false);
+        String text = out.toString();
+        assertFalse(text.contains("客户原件.docx"), text);
+        assertFalse(text.contains("新名字.docx"), text);
+        assertTrue(text.contains("保留简称客户"), "only full file names are hidden: " + text);
+        verify(manifests).aiBlockedPaths(eq(1L), eq("HEAD"), eq(newSha), eq(oldSha));
+    }
+
+    @Test void historyIsKeptFromTheAiWhereAFolderIsForAiOnThisComputerOnly() { // dev-board#3009
+        context();
+        var places = mock(com.checkba.service.ProjectFileAccessService.LocalAiPlaces.class);
+        when(places.overlaps(1L)).thenReturn(true);
+        when(versions.historyForUser(1L, 100, null, null, null, null, null, null, true, 7L))
+                .thenReturn(ok(Map.of("entries", List.of(Map.of("title", "Acme retainer")))));
+        when(versions.changesForUser(1L, null, null, 7L)).thenReturn(ok(Map.of("changes", List.of(Map.of("path", "Acme/retainer.md")))));
+        com.checkba.service.ProjectFileAccessService.setLocalAiPlaces(places);
+        try {
+            for (Map<String, Object> seen : List.of(service.read("history", 500, null, true), service.changes(null, null))) {
+                assertEquals("LOCAL_AI_ONLY", seen.get("code"));
+                assertFalse(seen.toString().toLowerCase(Locale.ROOT).contains("retainer"));
+            }
+        } finally {
+            com.checkba.service.ProjectFileAccessService.clearLocalAiPlaces(places);
+        }
+        assertFalse(service.changes(null, null).containsValue("LOCAL_AI_ONLY"));
     }
 }

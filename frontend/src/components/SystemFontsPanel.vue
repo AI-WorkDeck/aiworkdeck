@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-awd-modal v-if="visible" class="sfp-mask" @tap.self="cancel">
+  <view v-awd-modal v-if="visible" class="sfp-mask awd-scrim" @tap.self="cancel">
     <view class="sfp" role="dialog" aria-modal="true">
       <view class="sfp__head">
         <text class="sfp__title">{{ $t('editor.systemFonts.title') }}</text>
@@ -75,7 +75,7 @@
 
 <script>
 // 编辑器本机字体面板（仅桌面）：列出本机字体，勾选哪些在编辑器引擎启动时注入。
-// 数据与持久化在主进程 desktop/main/system-fonts.js（~/.aiworkdeck/editor-fonts.json），
+// 数据与持久化在主进程 desktop/main/system-fonts.js（数据目录/editor-fonts.json），
 // 经 preload 的 host.systemFonts.{list,setEnabled}。Web 版没有这组能力，只显示说明。
 // 每个文档是独立引擎实例、字体在引擎启动时注入，所以保存只影响之后新打开的文档。
 import { host } from '@/services/host.js'

@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -159,7 +160,7 @@ public class LitigationVisualService {
                     .map(p -> p.resolve("bin")).filter(Files::isDirectory).orElse(null);
             if (packBin != null) gv = packBin.toString();
         }
-        log.info("litviz runtime: dir={} python={} ({}) graphviz={}", dir, python, version, gv);
+        log.info("litviz runtime: dir={} python={} ({}) graphviz={}", LogSafe.home(dir), LogSafe.home(python), version, LogSafe.home(gv));
         return new Runtime(dir, python, version, gv);
     }
 
@@ -173,8 +174,8 @@ public class LitigationVisualService {
      * 依然成立。
      *
      * <p><b>2026-09 起 pack 提到了「cwd 目录爬升」之前</b>（dev-board#499）：pack 有了自动
-     * 追新，而爬升这一档在打包态是纯运气——cwd 是用户数据目录 {@code ~/.aiworkdeck}，
-     * 恰好存在一个 {@code ~/litviz} 或 {@code ~/.aiworkdeck/litviz} 就会把刚追新好的 pack
+     * 追新，而爬升这一档在打包态是纯运气——cwd 是用户数据目录 {@code ${awd.data-dir}}，
+     * 恰好存在一个 {@code ~/litviz} 或 {@code ${awd.data-dir}/litviz} 就会把刚追新好的 pack
      * 整个盖掉，且没有任何提示。爬升本来只为 dev 态（cwd={@code backend/}，命中
      * {@code ../litviz}）而存在，让它压过一个签过名、有版本号、会自动更新的资源包是错的。
      * 反过来说：dev 态一旦本机装了 pack，仓库里的 {@code litviz/} 就不再自动生效——
@@ -443,7 +444,7 @@ public class LitigationVisualService {
             return new Result(json.getBool("ok", false), json, stderr);
 
         } catch (Exception e) {
-            log.error("litviz 调用失败: {}", cmd, e);
+            log.error("litviz 调用失败: {} {} [{} args]", LogSafe.home(rt.python()), cliArgs.get(0), cliArgs.size(), LogSafe.trace(e));
             return new Result(false, JSONUtil.createObj().set("ok", false)
                     .set("error", e.getClass().getSimpleName() + ": " + e.getMessage()), "");
         } finally {

@@ -42,6 +42,8 @@ class ConversationBranchSummaryQueryTest {
 
     @Autowired
     private ProjectAiMessageRepository repository;
+    @Autowired
+    private ProjectAiMessageAttachmentRepository attachments;
 
     private void msg(String conversationId, String role, String content, String title,
                      String parentConversationId, Long branchFromMessageId, LocalDateTime createdAt) {
@@ -70,6 +72,21 @@ class ConversationBranchSummaryQueryTest {
         var lines = repository.findHistoryForAssembly("c-notice");
         assertEquals("shown", lines.get(0).modelText());
         assertEquals("", lines.get(1).modelText());
+        assertEquals(BASE, lines.get(0).createdAt());
+    }
+
+    /** dev-board#2801: was the file attached here while the AI could still read it? */
+    @Test
+    void anAttachmentCountsUpToTheMark() {
+        ProjectAiMessage m = new ProjectAiMessage();
+        m.setProjectId(1L); m.setUserId(7L); m.setConversationId("c-attached"); m.setRole("USER"); m.setContent("x"); m.setCreatedAt(BASE);
+        var attachment = new com.checkba.model.entity.ProjectAiMessageAttachment();
+        attachment.setMessageId(repository.save(m).getId()); attachment.setFileId("41"); attachment.setName("a.docx");
+        attachments.save(attachment);
+        assertEquals(true, attachments.attachedUntil("c-attached", List.of("40", "41"), BASE));
+        assertEquals(false, attachments.attachedUntil("c-attached", List.of("41"), BASE.minusSeconds(1)));
+        assertEquals(false, attachments.attachedUntil("c-attached", List.of("40"), BASE));
+        assertEquals(false, attachments.attachedUntil("c-other", List.of("41"), BASE));
     }
 
     @BeforeEach
@@ -119,5 +136,14 @@ class ConversationBranchSummaryQueryTest {
 
         assertEquals(1, rows.size());
         assertEquals("c-origin", rows.get(0)[0]);
+    }
+
+    @Test
+    void latestIdCoversEveryConversationOfTheProject() {
+        msg("latest-a", "USER", "一", null, null, null, BASE);
+        msg("latest-b", "USER", "二", null, null, null, BASE);
+        Long newest = repository.findAll().stream().map(ProjectAiMessage::getId).max(Long::compare).orElseThrow();
+        assertEquals(newest, repository.findLatestIdByProjectId(1L));
+        assertNull(repository.findLatestIdByProjectId(404L));
     }
 }

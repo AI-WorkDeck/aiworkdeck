@@ -52,16 +52,42 @@ public class VersionException extends RuntimeException {
 
     public String getRepoPath() { return repoPath; }
 
+    /** 大文件存版本时一直被另一个程序改写，这一次没有存（dev-board#2913）。 */
+    public static final String KIND_FILE_CHANGING = "FILE_CHANGING";
+
+    public static VersionException fileChanging(String fileName) {
+        return new VersionException(com.checkba.service.LangText.of(
+                "「" + fileName + "」正在被另一个程序改写，这次没有存成新版本。请等它写完再试",
+                "Another program is still changing \"" + fileName + "\", so no new version was saved this time. "
+                        + "Please try again when it has finished."), true, KIND_FILE_CHANGING);
+    }
+
+    /** 存版本的途中才冒出来的大文件：过滤器不知道它的路径，没法边复制边核对，这一次不存（dev-board#2913）。 */
+    public static VersionException fileAppeared() {
+        return new VersionException(com.checkba.service.LangText.of(
+                "存版本时有新文件正在写入，这次没有存成新版本。请等它写完再试",
+                "A new file was being written while the version was saved, so no new version was saved this time. "
+                        + "Please try again when it has finished."), true, KIND_FILE_CHANGING);
+    }
+
     /**
-     * 「版本库属于另一个项目」是律师唯一能自己处理的那句话（移走目录再重开），但打开仓库的调用链里
-     * 有不少 {@code catch (Exception) → new VersionException(...)} 的再包装，会把它吞成笼统的「请重试」。
-     * 回显前沿 cause 链找它；找不到原样返回 {@code e}。
+     * 「版本库属于另一个项目」（移走目录再重开）和「文件正在被改写」（等它写完）是律师自己能处理的话，但调用链里
+     * 有不少 {@code catch (Exception) → new VersionException(...)} 的再包装，会把它们吞成笼统的「请重试」。
+     * 回显前沿 cause 链找；找不到原样返回 {@code e}。
      */
-    public static VersionException surfaceForeignRepository(VersionException e) {
+    public static VersionException surfaceActionable(VersionException e) {
         for (Throwable t = e; t != null && t.getCause() != t; t = t.getCause()) {
-            if (t instanceof VersionException v && KIND_FOREIGN_REPOSITORY.equals(v.getKind())) return v;
+            if (t instanceof VersionException v && (KIND_FOREIGN_REPOSITORY.equals(v.getKind())
+                    || KIND_FILE_CHANGING.equals(v.getKind()))) return v;
         }
         return e;
+    }
+
+    /** What to tell the user about {@code e}: its own words where they are meant for the user, else {@code otherwise}. */
+    public static String userMessage(Exception e, String otherwise) {
+        if (!(e instanceof VersionException version)) return otherwise;
+        VersionException shown = surfaceActionable(version);
+        return shown.isUserFacing() ? shown.getMessage() : otherwise;
     }
 
     /**

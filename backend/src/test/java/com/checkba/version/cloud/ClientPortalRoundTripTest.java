@@ -324,6 +324,14 @@ class ClientPortalRoundTripTest {
 
     // ---- 案件库侧（客户直连） -------------------------------------------------
 
+    /** 旧会话已结束：按未登录拒绝（HTTP 401 或统一 200 + code 4010），不是「已登录但无权限」。 */
+    private static void assertSignedOut(HttpResponse response, String surface) {
+        String body = response.body();
+        boolean signedOut = response.getStatus() == 401
+                || (JSONUtil.isTypeJSONObject(body) && JSONUtil.parseObj(body).getInt("code", 0) == 4010);
+        assertTrue(signedOut, "被移出客户的旧会话不能再进入" + surface + ": " + response.getStatus() + " " + body);
+    }
+
     private HttpResponse clientCall(cn.hutool.http.Method method, String path, String session, String json) {
         HttpRequest req = HttpRequest.of(serverUrl() + path).method(method).header("X-Session-Id", session);
         if (json != null) req.header("Content-Type", "application/json").body(json);
@@ -365,6 +373,17 @@ class ClientPortalRoundTripTest {
             assertEquals(0, login.getInt("code"), login.toString());
             String clientSession = login.getJSONObject("data").getStr("sessionId");
             assertEquals(1, JSONUtil.parseArray(clientCall(cn.hutool.http.Method.GET, "/api/projects/my", clientSession, null).body()).size());
+
+            // Asked before the removal: does the library hold assessments of this case? (dev-board#3020)
+            assertEquals(Map.of("assessments", false), cloudController.libraryAlsoDeleted(LOCAL_PROJECT, "s").getBody().get("data"));
+            String previousHome = System.getProperty("user.home");
+            System.setProperty("user.home", desktopRoot.resolve("library-home").toString());
+            try {
+                Files.createDirectories(com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data/dpia-workbench/u1/p" + rid));
+                assertEquals(Map.of("assessments", true), cloudController.libraryAlsoDeleted(LOCAL_PROJECT, "s").getBody().get("data"));
+            } finally {
+                System.setProperty("user.home", previousHome);
+            }
 
             // A refusal (here: a remote id that isn't ours) leaves everything as it was.
             ProjectRemoteRepository remotes = (ProjectRemoteRepository) org.springframework.test.util.ReflectionTestUtils.getField(cloud, "remoteRepository");
@@ -637,31 +656,21 @@ class ClientPortalRoundTripTest {
             assertEquals(200, withdrawn.getStatus());
             assertEquals("UPLOADED", JSONUtil.parseObj(withdrawn.getContentAsString(StandardCharsets.UTF_8)).getStr("status"));
 
-            // ⑧ 撤销：案件库上移出客户 → 码失效、旧会话看不到案卷
+            // ⑧ 撤销：案件库上移出客户 → 码失效、旧会话立即结束（dev-board#2967），每个入口都按未登录拒绝
             ResponseEntity<Map<String, Object>> removed = cloudController.removeMember(LOCAL_PROJECT, clientUserId, "s");
             assertEquals(0, removed.getBody().get("code"));
             JSONObject again = clientLogin(code);
             assertEquals(1, again.getInt("code"));
             assertTrue(again.getStr("message").contains("失效") || again.getStr("message").contains("no longer"),
                     again.toString());
-            JSONArray afterRevoke = JSONUtil.parseArray(clientCall(cn.hutool.http.Method.GET, "/api/projects/my",
-                    clientSession, null).body());
-            assertEquals(0, afterRevoke.size());
-            JSONObject revokedRead = JSONUtil.parseObj(clientCall(cn.hutool.http.Method.GET,
-                    "/api/dd/requests/" + requestId, clientSession, null).body());
-            assertEquals(1, revokedRead.getInt("code"), "旧会话不能继续读取已撤销项目的清单");
-            // dev-board#2144: a removed client's lingering session reaches no other surface either. Before removal the
-            // same session reads the checklist and the assistant; after it, each path answers "revoked" / no access.
-            JSONObject files = JSONUtil.parseObj(clientCall(cn.hutool.http.Method.GET, "/api/projects/" + rid + "/files", clientSession, null).body());
-            assertEquals(1, files.getInt("code"), "旧会话不能列出案卷文件: " + files);
-            HttpResponse chat = clientCall(cn.hutool.http.Method.POST, "/api/im/action", clientSession,
-                    JSONUtil.toJsonStr(Map.of("action", "projectGroup", "projectId", rid)));
-            assertEquals("ACCESS_REVOKED", JSONUtil.parseObj(chat.body()).getStr("reason"), "旧会话不能进入项目沟通: " + chat.body());
-            HttpResponse agent = clientCall(cn.hutool.http.Method.GET, "/api/client-agent/portal", clientSession, null);
-            assertEquals(403, agent.getStatus(), "旧会话不能使用 AI 问答助手: " + agent.body());
-            assertEquals("ACCESS_REVOKED", JSONUtil.parseObj(agent.body()).getStr("reason"));
-            JSONObject ddProject = JSONUtil.parseObj(clientCall(cn.hutool.http.Method.GET, "/api/dd/projects/" + rid, clientSession, null).body());
-            assertEquals("ACCESS_REVOKED", ddProject.getStr("reason"), "旧会话不能读取尽调清单: " + ddProject);
+            // dev-board#2144 → #2967: the removed client's old session reaches no surface; it is no longer signed in.
+            assertSignedOut(clientCall(cn.hutool.http.Method.GET, "/api/projects/my", clientSession, null), "项目列表");
+            assertSignedOut(clientCall(cn.hutool.http.Method.GET, "/api/dd/requests/" + requestId, clientSession, null), "清单");
+            assertSignedOut(clientCall(cn.hutool.http.Method.GET, "/api/projects/" + rid + "/files", clientSession, null), "案卷文件");
+            assertSignedOut(clientCall(cn.hutool.http.Method.POST, "/api/im/action", clientSession,
+                    JSONUtil.toJsonStr(Map.of("action", "projectGroup", "projectId", rid))), "项目沟通");
+            assertSignedOut(clientCall(cn.hutool.http.Method.GET, "/api/client-agent/portal", clientSession, null), "AI 问答助手");
+            assertSignedOut(clientCall(cn.hutool.http.Method.GET, "/api/dd/projects/" + rid, clientSession, null), "尽调清单");
         }
     }
 }

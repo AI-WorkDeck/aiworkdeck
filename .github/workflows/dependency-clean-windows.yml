@@ -11,15 +11,15 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: windows-pr-dependency-installer
           path: installer
       # javac is preparation-only; the standard-user probe uses the installed trimmed JRE.
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: '21'
@@ -31,7 +31,7 @@ jobs:
           ./desktop/scripts/dependency-clean-windows/run.ps1 -Installer $installer[0].FullName -OutDir "$env:RUNNER_TEMP/dependency-evidence"
       - name: Preserve evidence even on failure
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: clean-windows-dependency-evidence
           path: ${{ runner.temp }}/dependency-evidence

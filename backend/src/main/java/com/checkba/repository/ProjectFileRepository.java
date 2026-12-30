@@ -5,7 +5,6 @@ package com.checkba.repository;
 
 import com.checkba.model.entity.ProjectFile;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
@@ -20,6 +19,12 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
 
     Optional<ProjectFile> findFirstByProjectIdAndExternalPathAndIsDeletedFalse(Long projectId, String externalPath);
 
+    Optional<ProjectFile> findFirstByExternalPathAndIsDeletedFalse(String externalPath);
+
+    /** Whether the file with this uid is kept from the AI in any project; for copies that only know the uid. */
+    @Query("SELECT COUNT(f) > 0 FROM ProjectFile f WHERE f.uid = :uid AND (f.aiBlocked = true OR f.sensitiveMapping = true)")
+    boolean isAiBlockedUid(@org.springframework.data.repository.query.Param("uid") String uid);
+
     @org.springframework.data.jpa.repository.Modifying
     @org.springframework.data.jpa.repository.Query("UPDATE ProjectFile p SET p.uid = :uid WHERE p.id = :id AND ((:previous IS NULL AND p.uid IS NULL) OR p.uid = :previous)")
     int assignCatalogUidIfUnchanged(Long id, String previous, String uid);
@@ -32,15 +37,57 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
      */
     List<ProjectFile> findByProjectId(Long projectId);
 
+    /** Rows that carry an AI mark or depend on a transcript's sources, recycle bin included; ProjectFileAccessService.canAiRead decides (dev-board#2801). */
+    @Query("SELECT f FROM ProjectFile f WHERE f.projectId = :projectId AND (f.aiBlocked = true OR f.sensitiveMapping = true "
+            + "OR f.transcriptSources IS NOT NULL OR f.transcriptRecordings IS NOT NULL)")
+    List<ProjectFile> findAiBlockedCandidates(@org.springframework.data.repository.query.Param("projectId") Long projectId);
+
+    /** The same in every project: the team vault belongs to none of them. */
+    @Query("SELECT f FROM ProjectFile f WHERE f.aiBlocked = true OR f.sensitiveMapping = true "
+            + "OR f.transcriptSources IS NOT NULL OR f.transcriptRecordings IS NOT NULL")
+    List<ProjectFile> findAllAiBlockedCandidates();
+
+    @Query("SELECT DISTINCT f.projectId FROM ProjectFile f WHERE f.aiBlocked = true AND f.aiBlockedAt >= :since")
+    List<Long> findProjectsMarkedSince(@org.springframework.data.repository.query.Param("since") java.time.LocalDateTime since);
+
     /**
-     * 悲观行锁读取（SELECT ... FOR UPDATE）。用于把「查当前用量 + 判断放行」钉进调用方
-     * 已经开着的那个事务里：行锁与事务同生命周期，提交/回滚前不释放——不像进程内锁那样
-     * 在方法返回时就提前释放，能正确堵住 check-then-act 竞态（见 StageQuotaService.checkAdmission
-     * 的用法与注释）。三个受支持的数据库（H2/PostgreSQL/MySQL）都支持 FOR UPDATE。
+     * The only way the AI mark of a stored row changes (dev-board#2801); saving the row leaves it alone.
+     * With {@code undecidedOnly} a row somebody has already set either way stays as it is.
      */
-    @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT pf FROM ProjectFile pf WHERE pf.id = :id")
-    Optional<ProjectFile> lockById(Long id);
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE ProjectFile f SET f.aiBlocked = :blocked, f.aiBlockedAt = :at, f.aiRedactedFileId = :copyId, f.aiBlockGuessed = :guessed "
+            + "WHERE f.id = :id AND (:undecidedOnly = false OR f.aiBlocked IS NULL)")
+    int updateAiBlock(Long id, Boolean blocked, java.time.LocalDateTime at, Long copyId, Boolean guessed, boolean undecidedOnly);
+
+    /** The only way the transcript sources of a stored row change (dev-board#484). */
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE ProjectFile f SET f.transcriptSources = :sources, f.transcriptRecordings = :recordings WHERE f.id = :id")
+    int updateTranscriptSources(Long id, String sources, String recordings);
+
+    /** This project's files that hold words of a transcript, recycle bin included. */
+    @Query("SELECT f FROM ProjectFile f WHERE f.projectId = :projectId AND (f.transcriptSources IS NOT NULL OR f.transcriptRecordings IS NOT NULL)")
+    List<ProjectFile> findMadeFromTranscripts(Long projectId);
+
+    @Query("SELECT f FROM ProjectFile f WHERE f.uid = :uid AND (f.transcriptSources IS NOT NULL OR f.transcriptRecordings IS NOT NULL)")
+    List<ProjectFile> findMadeFromTranscriptsByUid(String uid);
+
+    /** Marks what was written from a recording, in every project. {@code recording} is the id in a pattern: %,id,% */
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE ProjectFile f SET f.aiBlocked = true, f.aiBlockedAt = :at WHERE f.transcriptRecordings IS NOT NULL "
+            + "AND CONCAT(',', f.transcriptRecordings, ',') LIKE :recording AND (f.aiBlocked IS NULL OR f.aiBlocked = false)")
+    int keepMadeFromRecording(String recording, java.time.LocalDateTime at);
+
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE MeetingRecording m SET m.audioKeptFromAi = true WHERE m.audioFileId = :audioFileId")
+    int keepTranscriptsOfRecording(Long audioFileId);
+
+    /** Whether a recording that has no row any more was kept from the AI when it was deleted. */
+    @Query("SELECT COUNT(m) > 0 FROM MeetingRecording m WHERE m.audioFileId = :audioFileId AND m.audioKeptFromAi = true")
+    boolean wasRecordingKeptFromAi(Long audioFileId);
 
     /**
      * 根据项目 ID 和父文件夹 ID 查询文件列表（按排序序号排序，排除已删除）
@@ -68,6 +115,10 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
     @Query("select f.projectId, count(f), max(f.createdAt), max(f.updatedAt) from ProjectFile f where f.projectId in :projectIds and f.isDeleted = false "
             + "and (f.isFolder is null or f.isFolder = false) group by f.projectId")
     List<Object[]> countFilesByProjectIds(@org.springframework.data.repository.query.Param("projectIds") java.util.Collection<Long> projectIds);
+
+    /** 只要名字（文件与文件夹），不加载整行：建议语核对文件名用（dev-board#2821）。 */
+    @Query("select f.name from ProjectFile f where f.projectId = :projectId and f.isDeleted = false order by f.id desc")
+    List<String> findNames(@org.springframework.data.repository.query.Param("projectId") Long projectId, org.springframework.data.domain.Pageable page);
 
     /** 少量标签恢复只读取给定 ID，不加载完整项目文件清单。 */
     List<ProjectFile> findByProjectIdAndIdInAndIsDeletedFalse(Long projectId, List<Long> fileIds);
@@ -110,8 +161,9 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
     /**
      * 同名查重的「含回收站」变体：不过滤 isDeleted。RENAME 策略用它——软删只翻 isDeleted
      * 不动磁盘，回收站那份同名文件的字节仍在按名字算出的物理路径上，必须算冲突。
+     * 只差大小写也算同名：Mac / Windows 的磁盘不分大小写，项目又会在不同系统之间同步。
      */
-    @org.springframework.data.jpa.repository.Query("SELECT COUNT(pf) > 0 FROM ProjectFile pf WHERE pf.projectId = :projectId AND (:parentId IS NULL AND pf.parentId IS NULL OR pf.parentId = :parentId) AND pf.name = :name")
+    @org.springframework.data.jpa.repository.Query("SELECT COUNT(pf) > 0 FROM ProjectFile pf WHERE pf.projectId = :projectId AND (:parentId IS NULL AND pf.parentId IS NULL OR pf.parentId = :parentId) AND LOWER(pf.name) = LOWER(:name)")
     boolean existsByProjectIdAndParentIdAndNameIncludingDeleted(Long projectId, Long parentId, String name);
 
     /**
@@ -227,5 +279,13 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
 
     /** 上一条挑出来的路径对应的那几行（存活的文件行）。 */
     List<ProjectFile> findByProjectIdAndFilePathAndIsDeletedFalse(Long projectId, String filePath);
-}
 
+    /** 本项目里有没有一份文件的来源元数据带着这段内容（PPT 服务项目号的归属）。 */
+    boolean existsByProjectIdAndMetaJsonContaining(Long projectId, String fragment);
+
+    /** 别的项目里可能也存在这些键上的文件行（含回收站）；键是路径还是编号由调用方按行再判。 */
+    @org.springframework.data.jpa.repository.Query("SELECT pf FROM ProjectFile pf WHERE pf.projectId <> :projectId "
+            + "AND (pf.filePath IN :keys OR pf.wpsFileId IN :keys)")
+    List<ProjectFile> findOtherProjectsFilesStoredAt(@org.springframework.data.repository.query.Param("projectId") Long projectId,
+            @org.springframework.data.repository.query.Param("keys") java.util.Collection<String> keys);
+}

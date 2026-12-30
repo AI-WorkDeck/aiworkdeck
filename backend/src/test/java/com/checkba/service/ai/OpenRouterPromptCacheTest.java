@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -99,7 +100,7 @@ class OpenRouterPromptCacheTest {
                     + "data: [DONE]\n\n";
 
     /** 收集终态 + 缓存用量的 handler。 */
-    private static final class Collector implements ReasoningStreamingHandler {
+    private static class Collector implements ReasoningStreamingHandler {
         final AtomicReference<Response<AiMessage>> done = new AtomicReference<>();
         final AtomicReference<Throwable> error = new AtomicReference<>();
         final CountDownLatch settled = new CountDownLatch(1);
@@ -156,12 +157,10 @@ class OpenRouterPromptCacheTest {
                 "正文必须一字不改地搬进 block——改了就是另一段前缀，缓存永远不会命中");
         assertEquals("ephemeral", block.path("cache_control").path("type").asText(), rawRequestBody);
 
-        // 用户消息不许被顺手改形态：Anthropic 只有 4 个断点，本次预算全给 system
-        int firstMark = rawRequestBody.indexOf("cache_control");
-        assertEquals(firstMark, rawRequestBody.lastIndexOf("cache_control"),
-                "整个请求体里 cache_control 只许出现一次：" + rawRequestBody);
         JsonNode user = root.path("messages").path(1);
         assertEquals("user", user.path("role").asText());
+        assertEquals("这一条有什么风险？", user.path("content").path(0).path("text").asText(), "历史断点不改正文");
+        assertEquals(2, markers(rawRequestBody), "system 一个、历史一个（只有一条历史消息）：" + rawRequestBody);
     }
 
     @Test
@@ -293,9 +292,6 @@ class OpenRouterPromptCacheTest {
                 "每轮变化的时间戳必须落在易变块——留在稳定块里等于缓存永不命中");
         assertTrue(tail.path("cache_control").isMissingNode(), "易变块绝不能打断点：" + rawRequestBody);
 
-        // 断点仍然只有一个，标记本身不该出现在发出去的报文里
-        int first = rawRequestBody.indexOf("cache_control");
-        assertEquals(first, rawRequestBody.lastIndexOf("cache_control"), rawRequestBody);
         assertFalse(rawRequestBody.contains("awd:volatile"), "分隔标记是内部约定，不发给模型：" + rawRequestBody);
     }
 
@@ -783,5 +779,133 @@ class OpenRouterPromptCacheTest {
         assertFalse(rawRequestBody.contains("cache_control"), rawRequestBody);
         assertEquals("你是一名律师助理。\n<file>合同正文……</file>",
                 MAPPER.readTree(rawRequestBody).path("messages").path(0).path("content").asText(), "system 原样是字符串");
+    }
+
+    // ---------------- rolling markers on the conversation, session id (dev-board#2989) ----------------
+
+    private static int markers(String body) { return body.split("\"cache_control\"", -1).length - 1; }
+
+    private OpenRouterStreamingChatModel sessionModel(String modelId, boolean openRouter) {
+        return new OpenRouterStreamingChatModel("sk-test", baseUrl(), modelId, Duration.ofSeconds(5), 8, null,
+                openRouter ? new OpenRouterStreamingChatModel.ProviderRouting(null, List.of(), true, 0, true, List.of()) : null);
+    }
+
+    @Test
+    @DisplayName("要求先查资料的轮次：Claude 不点名工具（思考时会被拒绝，换来换去也会让缓存失效），none 照旧；别家不变")
+    void claudeIsNeverForcedToANamedTool() throws Exception {
+        serveStream(TRIVIAL_STREAM);
+        var tool = dev.langchain4j.agent.tool.ToolSpecification.builder().name("law_search").description("d").build();
+        for (String[] want : new String[][]{{"anthropic/claude-opus-5.5", "law_search", ""}, {"anthropic/claude-opus-5.5", "none", "none"}}) {
+            Collector c = new Collector();
+            sessionModel(want[0], true).consultRound(MESSAGES, List.of(tool), want[1], c);
+            c.await();
+            assertEquals(want[2], MAPPER.readTree(rawRequestBody).path("tool_choice").asText(), "not sent = auto: " + rawRequestBody);
+        }
+        Collector c = new Collector();
+        sessionModel("deepseek/deepseek-v4-pro", true).consultRound(MESSAGES, List.of(tool), "law_search", c);
+        c.await();
+        assertEquals("law_search", MAPPER.readTree(rawRequestBody).path("tool_choice").path("function").path("name").asText(), rawRequestBody);
+    }
+
+    @Test
+    @DisplayName("Claude：最后三条有正文的消息各打一个断点；空正文跳过；加上 system 正好是 Anthropic 的 4 个上限")
+    void claudeMarksTheLastThreeMessagesWithText() throws Exception {
+        String body = "{\"model\":\"m\",\"messages\":[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"zero\"},{\"role\":\"user\",\"content\":\"one\"},"
+                + "{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[]},{\"role\":\"tool\",\"tool_call_id\":\"t1\",\"content\":\"two\"},"
+                + "{\"role\":\"assistant\",\"content\":\"  \"},"
+                + "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"three\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:x\"}}]}]}";
+        String out = OpenRouterStreamingChatModel.markHistoryForCaching(body, Integer.MAX_VALUE);
+        JsonNode m = MAPPER.readTree(out).path("messages");
+        assertEquals(3, markers(out), out);
+        assertEquals("s", m.path(0).path("content").asText(), "system is marked elsewhere");
+        assertEquals("zero", m.path(1).path("content").asText(), "only the last three");
+        assertEquals("one", m.path(2).path("content").path(0).path("text").asText());
+        assertTrue(m.path(3).path("content").isNull(), "a message without text is left alone");
+        assertEquals("two", m.path(4).path("content").path(0).path("text").asText());
+        assertEquals("t1", m.path(4).path("tool_call_id").asText());
+        assertEquals("ephemeral", m.path(4).path("content").path(0).path("cache_control").path("type").asText());
+        assertEquals("  ", m.path(5).path("content").asText(), "blank text cannot carry a marker");
+        assertEquals("ephemeral", m.path(6).path("content").path(0).path("cache_control").path("type").asText());
+        assertTrue(m.path(6).path("content").path(1).path("cache_control").isMissingNode(), out);
+    }
+
+    @Test
+    @DisplayName("整个请求：Claude 带滚动断点；别家模型的历史消息还是普通字符串，没有断点")
+    void onlyClaudeRequestsCarryRollingMarkers() throws Exception {
+        List<ChatMessage> talk = List.of(SystemMessage.from(STABLE), UserMessage.from("q1"),
+                dev.langchain4j.data.message.AiMessage.from("a1"), UserMessage.from("q2"));
+        serveStream(TRIVIAL_STREAM);
+        for (String id : List.of("anthropic/claude-opus-5.5", "deepseek/deepseek-v4-pro", "moonshotai/kimi-k3")) {
+            Collector c = new Collector();
+            new OpenRouterStreamingChatModel("sk-test", baseUrl(), id, Duration.ofSeconds(5)).generate(talk, c);
+            c.await();
+            JsonNode m = MAPPER.readTree(rawRequestBody).path("messages");
+            if (id.startsWith("anthropic/")) {
+                assertEquals(4, markers(rawRequestBody), "Anthropic allows four: " + rawRequestBody);
+                assertEquals("q1", m.path(1).path("content").path(0).path("text").asText());
+                assertEquals("a1", m.path(2).path("content").path(0).path("text").asText());
+                assertEquals("q2", m.path(3).path("content").path(0).path("text").asText());
+            } else {
+                assertEquals("q1", m.path(1).path("content").asText(), id);
+                assertEquals("a1", m.path(2).path("content").asText(), id);
+                assertEquals("q2", m.path(3).path("content").asText(), id);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("只陪这一次请求的提示不占断点：三条都在时，断点仍落在下一次还会原样再发的消息上，总数不超过四个")
+    void markersStayBeforeNotesThatAreGoneInTheNextRequest() throws Exception {
+        var guard = new AgentOrchestrator.RunGuard("c", "r", 1);
+        guard.standingNote = UserMessage.from("standing note");
+        guard.standingSchedule = UserMessage.from("schedule");
+        guard.dateFilesNote = UserMessage.from("date files");
+        List<ChatMessage> first = List.of(SystemMessage.from(STABLE), UserMessage.from("q1"),
+                dev.langchain4j.data.message.AiMessage.from("a1"), UserMessage.from("q2"),
+                guard.standingNote, guard.standingSchedule, guard.dateFilesNote);
+        assertEquals(4, AgentOrchestrator.lastingMessages(guard, first));
+        serveStream(TRIVIAL_STREAM);
+        Collector c = new Collector() { @Override public int lastingMessages() { return AgentOrchestrator.lastingMessages(guard, first); } };
+        new OpenRouterStreamingChatModel("sk-test", baseUrl(), "anthropic/claude-opus-5.5", Duration.ofSeconds(5)).generate(first, c);
+        c.await();
+        assertEquals(4, markers(rawRequestBody), rawRequestBody);
+        JsonNode m = MAPPER.readTree(rawRequestBody).path("messages");
+        for (int i = 1; i <= 3; i++) assertTrue(m.path(i).path("content").isArray(), "marked: " + i);
+        for (int i = 4; i <= 6; i++) assertTrue(m.path(i).path("content").isTextual(), "no marker on a note: " + i);
+
+        // later rounds: the standing note is gone, the schedule stays for the turn, the date note is new each time
+        guard.standingNote = null;
+        List<ChatMessage> later = List.of(SystemMessage.from(STABLE), UserMessage.from("q2"), guard.standingSchedule,
+                dev.langchain4j.data.message.AiMessage.from("a2"), guard.dateFilesNote);
+        assertEquals(4, AgentOrchestrator.lastingMessages(guard, later));
+        guard.dateFilesNote = null;
+        assertEquals(5, AgentOrchestrator.lastingMessages(guard, later), "no notes: everything counts");
+    }
+
+    @Test
+    @DisplayName("会话编号：随机、同一对话不变、不含对话编号；没有对话就没有编号")
+    void theSessionIdIsRandomAndStablePerConversation() {
+        String conversation = "conv-" + java.util.UUID.randomUUID();
+        String id = PromptCacheSessions.of(conversation);
+        assertEquals(id, PromptCacheSessions.of(conversation));
+        assertNotEquals(id, PromptCacheSessions.of(conversation + "x"));
+        assertEquals(4, java.util.UUID.fromString(id).version(), "random, not derived from a name");
+        assertFalse(id.contains(conversation));
+        assertNull(PromptCacheSessions.of(null));
+    }
+
+    @Test
+    @DisplayName("session_id 只随 Claude、只发给 OpenRouter；别家模型、别的地址都不带")
+    void theSessionIdGoesOnlyWithClaudeToOpenRouter() throws Exception {
+        serveStream(TRIVIAL_STREAM);
+        for (boolean openRouter : new boolean[]{true, false}) {
+            for (String modelId : List.of("anthropic/claude-opus-5.5", "deepseek/deepseek-v4-pro")) {
+                Collector c = new Collector() { @Override public String promptSession() { return "random-1"; } };
+                sessionModel(modelId, openRouter).generate(MESSAGES, c);
+                c.await();
+                assertEquals(openRouter && modelId.startsWith("anthropic/") ? "random-1" : "",
+                        MAPPER.readTree(rawRequestBody).path("session_id").asText(), modelId + " " + openRouter);
+            }
+        }
     }
 }

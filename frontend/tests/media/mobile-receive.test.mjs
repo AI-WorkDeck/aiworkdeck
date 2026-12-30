@@ -9,7 +9,7 @@ import zh from '../../src/locales/zh-CN/workbench.js'
 const source = readFileSync(new URL('../../src/components/MobileReceiveStatus.vue', import.meta.url), 'utf8')
 const script = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>')).replace(/^import .*$/gm, '').replace('export default', 'return')
 function create(load, onEmit = () => {}) {
-  const component = new Function('getMobileReceiveStatus', 'checkMobileReceive', 'setTimeout', 'clearTimeout', script)(load, async () => {}, () => 1, () => {})
+  const component = new Function('getMobileReceiveStatus', 'checkMobileReceive', 'setTimeout', 'clearTimeout', 'CloudAiConsentCard', 'requireCloudConsent', script)(load, async () => {}, () => 1, () => {}, {}, async () => {})
   const events = []
   const vm = { ...component.data(), projectId: 42, $emit: (...args) => { events.push(args); onEmit(...args) }, $t: (key, params = {}) => key.split('.').slice(1).reduce((o, k) => o[k], zh).replace(/\{(\w+)\}/g, (_, k) => params[k]) }
   for (const [key, fn] of Object.entries(component.methods)) vm[key] = fn.bind(vm)
@@ -50,10 +50,11 @@ test('only actual saved receipts refresh the matching project, once', async () =
   await vm.refresh(); assert.equal(events.length, 1)
 })
 test('a failed receipt the user can fix turns red and opens a panel that says what', async () => {
-  for (const message of ['project', 'save']) {
+  for (const message of ['project', 'save', 'gone']) {
     const { vm } = create(async () => ({ active: true, error: '', items: [{ ...row('failed'), message }] }))
     await vm.refresh()
     assert.equal(vm.hasFailure, true); assert.equal(vm.visible, true); assert.equal(vm.summary, '需要处理')
+    assert.ok(zh.mobileReceive['error_' + message])
   }
 })
 // dev-board#2517: a signed-in account that never used the phone app saw 「检查中」 every minute,
@@ -95,11 +96,12 @@ test('the saved count does not blink to an orange 检查中 on each routine chec
   assert.match(source, /class="receive-dot" :class="\{ busy, failed: hasFailure, quiet \}"/)
 })
 test('files waiting to retry a download show a quiet grey count, never red', async () => {
-  for (const message of ['connection', 'download']) {
+  for (const message of ['connection', 'download', 'incomplete']) {
     const { vm } = create(async () => ({ active: true, error: '', items: [{ ...row('failed', 42, 1), message }, { ...row('failed', 42, 2), message }] }))
     await vm.refresh()
     assert.equal(vm.hasFailure, false, message); assert.equal(vm.visible, true, message); assert.equal(vm.quiet, true, message)
     assert.equal(vm.summary, '2 件待重试', message)
+    assert.ok(zh.mobileReceive['error_' + message], message)
   }
 })
 test('something the user must fix outranks the quiet states', async () => {
@@ -119,7 +121,23 @@ test('connection trouble is stated quietly when the user opens the panel', async
   const { vm } = create(async () => ({ active: true, error: 'connection', items: [] }))
   await vm.refresh(); vm.open = true
   assert.equal(vm.connectionTrouble, true); assert.equal(vm.hasFailure, false)
-  assert.match(source, /v-else-if="connectionTrouble"[^>]*>\{\{ \$t\('workbench\.mobileReceive\.error_connection'\) \}\}/)
+  assert.equal(vm.connectionText, '连接失败，稍后自动重试。')
+  assert.match(source, /v-else-if="connectionTrouble"[^>]*>\{\{ connectionText \}\}/)
+})
+// dev-board#1918: a company network in the way does not fix itself, so the panel names the cause and the address to allow
+test('the panel says which kind of company network is in the way, also while a retry is running', async () => {
+  let status = { active: true, error: 'connection', connectionReason: 'proxyPassword', connectionHost: 'relay.example.test', items: [] }
+  const { vm } = create(async () => status)
+  await vm.refresh()
+  assert.match(vm.connectionText, /代理需要密码/); assert.match(vm.connectionText, /relay\.example\.test/)
+  assert.equal(vm.visible, false, 'still never shows up uninvited'); assert.equal(vm.hasFailure, false)
+  status = { ...status, error: '', checking: true, connectionReason: 'inspected' }
+  await vm.refresh()
+  assert.equal(vm.connectionTrouble, true, 'the retry in progress does not read as healthy')
+  assert.match(vm.connectionText, /公司网络在检查加密连接/); assert.match(vm.connectionText, /relay\.example\.test/)
+  status = { ...status, connectionReason: 'somethingNewer', error: 'connection' }
+  await vm.refresh()
+  assert.equal(vm.connectionText, '连接失败，稍后自动重试。')
 })
 test('never set up: hidden even when the relay is unreachable (no red 需要处理 for a first-day user)', async () => {
   const offline = create(async () => { throw Error('offline') })

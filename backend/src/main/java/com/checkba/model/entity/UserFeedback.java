@@ -16,7 +16,8 @@ import java.time.LocalDateTime;
  * （{@code service/optimizer}）按天/周读取 status=NEW 的行做分诊，再分流到
  * 「开 PR」或「发邮件」两条出口。
  *
- * <p><b>红线：行绝不删除。</b>用户报过的问题永远留痕，
+ * <p><b>红线：用户提交的行绝不删除。</b>（系统发起的复核单例外，结案后按期清理，见
+ * {@code SafetyRecordRetention}。）用户报过的问题永远留痕，
  * 分诊结论（triageJson）、出口与当前结案摘要都回写到同一行，
  * 便于事后复盘「优化者当时凭什么这么判」。
  */
@@ -61,6 +62,26 @@ public class UserFeedback {
     public static final String SOURCE_LOCAL = "LOCAL";
     /** 别的安装上传上来的（只出现在云端收件箱） */
     public static final String SOURCE_CLOUD = "CLOUD";
+
+    /** 系统发起的内容安全复核单（{@code MobileAssistantContentSafetyService} 写入）的固定特征。 */
+    public static final String SYSTEM_REVIEW_PLATFORM = "system-content-review";
+    public static final String SYSTEM_REVIEW_INSTALL_PREFIX = "mobile-assistant-";
+    public static final String SYSTEM_REVIEW_REF_PREFIX = "review-";
+
+    /** 优化者从云端取来的行不带 userId/installId/clientRef，由云端判好带过来；不落库。 */
+    @Transient
+    private boolean systemReviewByInbox;
+
+    /**
+     * 是否系统发起的复核单。五项一起看：上传来的反馈没有 userId，登录用户提交的 source 是 LOCAL，
+     * 光写一个同名 platform 冒充不了。与 {@code UserFeedbackRepository.SYSTEM_REVIEW} 同一口径，改一处要改两处。
+     */
+    public boolean isSystemReview() {
+        return systemReviewByInbox || (SOURCE_CLOUD.equals(source) && userId != null
+                && SYSTEM_REVIEW_PLATFORM.equals(platform)
+                && (SYSTEM_REVIEW_INSTALL_PREFIX + userId).equals(installId)
+                && clientRef != null && clientRef.startsWith(SYSTEM_REVIEW_REF_PREFIX));
+    }
 
     /** 提交人（local-mode 下就是本机用户；云端收上来的没有用户，为 null） */
     @Column(name = "user_id")

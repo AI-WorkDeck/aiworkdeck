@@ -28,10 +28,12 @@ jobs:
     timeout-minutes: 30
     env:
       # Same engine as the installers: keep in step with LOWA_BASE_URL in desktop-build.yml.
-      LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r16/
+      LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r17/
+      # Tried first; LOWA_BASE_URL is the fallback (dev-board#2971, see fetch-lowa-assets.js).
+      LOWA_ENGINE_COPY: https://github.com/AI-WorkDeck/aiworkdeck/releases/download/lowa-engine-
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
           cache: npm
@@ -48,7 +50,7 @@ jobs:
         # cached bytes and reuses the runtime only when it is stamped with this same versioned
         # LOWA_BASE_URL (dev-board#2128); restore-keys keep the runtime across fetch-script edits.
         id: lowa-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             frontend/dist/zetaoffice/lowa
@@ -62,7 +64,7 @@ jobs:
       - name: Save LOWA runtime and fonts
         # Saved right after a good fetch, not at job end: a failing test must not throw the download away.
         if: steps.lowa-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             frontend/dist/zetaoffice/lowa
@@ -80,7 +82,7 @@ jobs:
           # so allow SwiftShader software WebGL (dev-board#2491; nightly 12-17 died on getParameter of a null context).
           xvfb-run -a npx electron --no-sandbox --disable-dev-shm-usage --enable-unsafe-swiftshader scripts/bench-lowa.js
           { echo '```json'; cat "$AWD_BENCH_OUTPUT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: lowa-bench-${{ github.run_id }}

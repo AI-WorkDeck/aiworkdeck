@@ -169,7 +169,6 @@ export default {
   deStepReview: '2 Review',
   deStepCreate: '3 Create copy',
   deSelectedStrategies: '{count} selected',
-  deReviewNotice: 'Review the preview and notices before creating a copy.',
   deWorkflow: 'Select original → Preview and create copy → Edit copy → Restore locally. Document tabs do not switch the sidebar.',
   deResultEditing: 'The redacted copy is open for editing. The selected input here does not follow document tab changes automatically.',
   dePdfResult: 'The redacted PDF is open for review. This rasterized copy cannot be directly edited or restored.',
@@ -443,6 +442,7 @@ export default {
   evNoMatchVoice: 'No matching voice',
   evRateLabel: 'Playback speed',
   evLoadingVoices: 'Loading voices…',
+  evStartingEngine: 'Starting the speech engine. This may take a moment…',
   evFemaleVoice: 'Female',
   evMaleVoice: 'Male',
   evVoiceNextRead: 'Voice changes apply when you start a new reading.',
@@ -489,7 +489,6 @@ export default {
   evGenerateFailed: 'Generation failed',
 
   // ClipboardPanel.vue
-  cpUnlockHint: '{count} more history items available — unlock the Unlimited edition to view them',
   cpLoading: 'Loading…',
   cpEmpty: 'No records yet',
   cpEmptyHint: 'Copy text, an image or a file and it will show up here',

@@ -20,7 +20,7 @@ export default {
   "refreshFailed": "다시 조회하지 못했습니다",
   "retry": "다시 시도",
   "goConnectAccount": "계정 연결하기",
-  "goRecharge": "크레딧 충전",
+  "goRecharge": "충전하기",
   "hint": {
     "NO_CREDENTIAL": "이 조회 채널의 자격 증명은 관리자가 서버에서 설정해야 합니다."
   },

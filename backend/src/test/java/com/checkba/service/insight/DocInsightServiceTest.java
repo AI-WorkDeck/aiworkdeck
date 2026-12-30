@@ -145,9 +145,11 @@ class DocInsightServiceTest {
         when(members.hasWritePermission(PID, UID)).thenReturn(true);
         when(files.findById(DOC)).thenReturn(Optional.of(doc()));
         when(docText.extractText(any())).thenReturn(TEXT);
-        when(chatModelFactory.getAuxChatModel()).thenReturn(model);
+        when(chatModelFactory.getSmallHelperModel()).thenReturn(model);
         when(chatModelFactory.getAuxChatModel(any(java.time.Duration.class))).thenReturn(model);
         when(chatModelFactory.auxModelIdInEffect()).thenReturn("qwen/qwen3.7-flash");
+        when(chatModelFactory.smallHelperModelIdInEffect()).thenReturn("qwen/qwen3.7-flash"); // label shown before the run
+        when(chatModelFactory.modelIdOf(model)).thenReturn("qwen/qwen3.7-flash");
         when(model.generate(anyList())).thenReturn(modelReply(MODEL_JSON));
 
         when(runs.save(any())).thenAnswer(inv -> {
@@ -334,6 +336,113 @@ class DocInsightServiceTest {
     private DocInsightEntity entityOf(String kind) {
         return entityStore.values().stream().filter(e -> kind.equals(e.getKind())).findFirst()
                 .orElseThrow(() -> new AssertionError("没有抽到 " + kind + " 实体"));
+    }
+
+    // ---------------------------------------------------------------- 解析到一半删案卷（dev-board#3032）
+
+    /** 删案卷：案卷行和这个案卷的解析记录在同一刻没了。 */
+    private void deleteCase(com.checkba.service.DeletedCases cases) {
+        cases.delete(PID);
+        runStore.clear();
+        entityStore.clear();
+        findingStore.clear();
+    }
+
+    private void awaitIdle() throws Exception {
+        java.util.Set<?> inFlight = (java.util.Set<?>) org.springframework.test.util.ReflectionTestUtils.getField(svc, "inFlight");
+        for (int i = 0; i < 200 && !inFlight.isEmpty(); i++) Thread.sleep(25);
+        assertTrue(inFlight.isEmpty(), "解析还没停");
+    }
+
+    private void assertNothingLeft() {
+        assertTrue(runStore.isEmpty(), "写回了解析记录");
+        assertTrue(entityStore.isEmpty(), "写回了实体");
+        assertTrue(findingStore.isEmpty(), "写回了发现");
+    }
+
+    @Test
+    void aParseWhoseCaseIsDeletedAsksNothingMoreAndWritesNothing() throws Exception {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        svc.setPresence(cases.presence);
+        props.setChunkChars(50);
+        props.setChunkOverlap(0);
+        when(model.generate(anyList())).thenAnswer(inv -> {
+            deleteCase(cases);
+            return modelReply(MODEL_JSON);
+        });
+
+        svc.startParse(UID, PID, DOC);
+        awaitIdle();
+
+        verify(model, org.mockito.Mockito.times(1)).generate(anyList());
+        verify(tokenUsageService).recordUsage(any(), any(), any(), any(), any());
+        verifyNoInteractions(qichacha, mcp);
+        assertNothingLeft();
+    }
+
+    @Test
+    void lookupsStopWhenTheCaseIsDeletedMeanwhile() throws Exception {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        svc.setPresence(cases.presence);
+        // 正文里正则扫得到的法规排在前面，先查的是它；企业排在后面，不该再查
+        when(mcp.callTool(anyString(), anyString(), anyMap())).thenAnswer(inv -> {
+            deleteCase(cases);
+            return "[]";
+        });
+
+        svc.startParse(UID, PID, DOC);
+        awaitIdle();
+
+        verify(mcp, org.mockito.Mockito.atLeastOnce()).callTool(anyString(), anyString(), anyMap());
+        verifyNoInteractions(qichacha);
+        assertNothingLeft();
+    }
+
+    @Test
+    void aDeletedCaseCannotBeParsed() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        svc.setPresence(cases.presence);
+        cases.delete(PID);
+        assertThrows(IllegalArgumentException.class, () -> svc.startParse(UID, PID, DOC));
+        verify(model, never()).generate(anyList());
+        assertNothingLeft();
+        assertTrue(((java.util.Set<?>) org.springframework.test.util.ReflectionTestUtils.getField(svc, "inFlight")).isEmpty());
+    }
+
+    @Test
+    void aFreshLookupIsNotWrittenIntoADeletedCase() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        svc.setPresence(cases.presence);
+        DocInsightEntity row = new DocInsightEntity();
+        row.setId(77L);
+        row.setRunId(1L);
+        row.setProjectId(PID);
+        row.setKind(DocInsightEntity.KIND_COMPANY);
+        row.setName("京微资易科技有限公司");
+        row.setNormKey("京微资易科技有限公司");
+        entityStore.put(77L, row);
+        when(qichacha.queryEciInfoJson(anyString())).thenAnswer(inv -> {
+            deleteCase(cases);
+            return QCC_FULL;
+        });
+        assertThrows(IllegalArgumentException.class, () -> svc.refreshEntity(UID, PID, 77L));
+        assertNothingLeft();
+    }
+
+    @Test
+    void aDeepReviewStopsAskingWhenTheCaseIsDeleted() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        svc.setPresence(cases.presence);
+        props.setChunkChars(50);
+        props.setChunkOverlap(0);
+        props.setDeepConcurrency(1);
+        when(model.generate(anyList())).thenAnswer(inv -> {
+            cases.delete(PID);
+            return modelReply("{\"claims\":[],\"issues\":[]}");
+        });
+        ReviewResult result = svc.review(UID, PID, DOC, List.of(new ParagraphInput(0, "甲方应当按期付款。\n".repeat(400))), true, false);
+        verify(model, org.mockito.Mockito.times(1)).generate(anyList());
+        assertEquals(false, result.summary().get("deepComplete"));
     }
 
     // ---------------------------------------------------------------- 中间态与单飞
@@ -1007,7 +1116,7 @@ class DocInsightServiceTest {
     @Test
     @DisplayName("辅助模型未配置 → 整轮 FAILED，把「去设置里选一个」原样透出")
     void 辅助模型未配置() throws Exception {
-        when(chatModelFactory.getAuxChatModel())
+        when(chatModelFactory.getSmallHelperModel())
                 .thenThrow(new com.checkba.exception.FeatureNotConfiguredException("ai-aux-model", "辅助模型不在可用清单内"));
         DocInsightRun r = awaitStatus(svc.startParse(UID, PID, DOC).runId(), DocInsightRun.STATUS_FAILED);
         assertTrue(r.getError().contains("辅助模型"), r.getError());
@@ -1019,14 +1128,14 @@ class DocInsightServiceTest {
         props.setChunkOverlap(500);
         when(docText.extractText(any())).thenReturn("文".repeat(30000));
         when(model.generate(anyList())).thenReturn(modelReply("{}"));
-        when(chatModelFactory.getAuxChatModel()).thenReturn(model).thenThrow(
+        when(chatModelFactory.getSmallHelperModel()).thenReturn(model).thenThrow(
                 new com.checkba.service.account.AccountException(
                         com.checkba.service.account.AccountException.Kind.CONFLICT, "请充值", "no_credits"));
 
         DocInsightRun run = awaitStatus(svc.startParse(UID, PID, DOC).runId(), DocInsightRun.STATUS_FAILED);
 
         assertTrue(run.getError().contains("请充值"), run.getError());
-        verify(chatModelFactory, org.mockito.Mockito.times(2)).getAuxChatModel();
+        verify(chatModelFactory, org.mockito.Mockito.times(2)).getSmallHelperModel();
         verify(model, org.mockito.Mockito.times(1)).generate(anyList());
         verify(qichacha, never()).queryEciInfoJson(anyString());
         verify(mcp, never()).callTool(anyString(), anyString(), anyMap());
@@ -1043,10 +1152,30 @@ class DocInsightServiceTest {
         DocInsightRun run = awaitStatus(svc.startParse(UID, PID, DOC).runId(), DocInsightRun.STATUS_FAILED);
 
         assertTrue(run.getError().contains("请登录"), run.getError());
-        verify(chatModelFactory, org.mockito.Mockito.times(1)).getAuxChatModel();
+        verify(chatModelFactory, org.mockito.Mockito.times(1)).getSmallHelperModel();
         verify(model, org.mockito.Mockito.times(1)).generate(anyList());
         verify(qichacha, never()).queryEciInfoJson(anyString());
         verify(mcp, never()).callTool(anyString(), anyString(), anyMap());
+    }
+
+    @Test
+    void aRawTabInsideAQuoteDoesNotLoseTheChunk() {
+        // dev-board#2910: replayed from the blind test, a quote copied out of a table
+        var parsed = DocInsightExtraction.parse(MODEL_JSON.replace("附表二：房产明细共 39 项", "房产明细\t39\t项"),
+                new com.fasterxml.jackson.databind.ObjectMapper());
+        assertTrue(parsed.valid());
+        assertEquals(2, parsed.claims().size());
+        assertEquals("房产明细\t39\t项", parsed.claims().get(1).quote());
+    }
+
+    @Test
+    void otherRawControlCharactersStillInvalidateTheChunk() {
+        var om = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (String control : List.of("\n", "\r", "\0")) {
+            assertFalse(DocInsightExtraction.parse("{\"companies\":[{\"name\":\"甲公司" + control
+                    + "乙公司\",\"quote\":\"甲\t公司\"}]}", om).valid());
+        }
+        assertTrue(DocInsightExtraction.parse("{\n\t\"companies\":\t[]\n}", om).valid(), "tabs between tokens");
     }
 
     @Test
@@ -1409,6 +1538,7 @@ class DocInsightServiceTest {
         assertTrue(result.findings().stream().anyMatch(f -> "PLACEHOLDER".equals(f.kind())
                 && f.paragraphIndex() == 8 && f.expectedParagraph().contains("____")));
         verify(chatModelFactory, never()).getAuxChatModel();
+        verify(chatModelFactory, never()).getSmallHelperModel();
         verify(chatModelFactory, never()).ensurePaidAccess(any());
         verify(gateway, never()).ensureConnected();
         verify(qichacha, never()).queryEciInfoJson(anyString());
@@ -2008,5 +2138,15 @@ class DocInsightServiceTest {
         org.junit.jupiter.api.Assertions.assertArrayEquals(expected, actual);
     }
 
+    @Test
+    @DisplayName("不给 AI 看的文件：解析和深入审校开始前就拒绝，不调模型；本地审校照常（dev-board#2801）")
+    void aFileKeptFromTheAiIsRefusedBeforeAnyModelCall() {
+        var kept = doc(); kept.setAiBlocked(true);
+        when(files.findById(DOC)).thenReturn(Optional.of(kept));
+        var body = List.of(new ParagraphInput(0, "正文"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> svc.startParse(UID, PID, DOC)).getMessage().contains("不给 AI 看"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> svc.review(UID, PID, DOC, body, true, false)).getMessage().contains("不给 AI 看"));
+        verifyNoInteractions(model);
+        assertNotNull(svc.review(UID, PID, DOC, body, false, false));
+    }
 }
-

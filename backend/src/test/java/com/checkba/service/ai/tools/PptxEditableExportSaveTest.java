@@ -51,10 +51,25 @@ class PptxEditableExportSaveTest {
         return client;
     }
 
+    private static void stubAvailablePlace(Path root, ProjectFileService files) {
+        when(files.availablePlace(anyLong(), any(), anyString())).thenAnswer(inv -> {
+            Long projectId = inv.getArgument(0);
+            String requested = inv.getArgument(2);
+            String base = requested.replaceAll("\\.[pP][pP][tT][xX]?$", "");
+            String ext = requested.substring(base.length());
+            String candidate = requested;
+            for (int i = 1; Files.exists(root.resolve("projects/" + projectId + "/" + candidate)); i++) {
+                candidate = base + " (" + i + ")" + ext;
+            }
+            return new ProjectFileService.NewFilePlace(candidate, "projects/" + projectId + "/" + candidate);
+        });
+    }
+
     @Test
     void savesIntoProjectRootAndReturnsRelativePath(@TempDir Path root) throws Exception {
         PptxServiceClient client = writingClient();
         ProjectFileService files = mock(ProjectFileService.class);
+        stubAvailablePlace(root, files);
         ProjectFileRepository repo = mock(ProjectFileRepository.class);
         EditorBridgeService bridge = mock(EditorBridgeService.class);
         when(repo.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(anyLong(), any(), anyString()))
@@ -76,6 +91,7 @@ class PptxEditableExportSaveTest {
         Files.createDirectories(root.resolve("projects/5"));
         Files.write(root.resolve("projects/5/报告.pptx"), new byte[] {1});
         ProjectFileService files = mock(ProjectFileService.class);
+        stubAvailablePlace(root, files);
         ProjectFileRepository repo = mock(ProjectFileRepository.class);
         when(repo.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(anyLong(), any(), anyString()))
                 .thenReturn(Optional.empty());
@@ -84,7 +100,7 @@ class PptxEditableExportSaveTest {
         String out = tools(root, writingClient(), files, repo, mock(EditorBridgeService.class))
                 .saveEditableExportToProject("/files/x/报告.pptx", "报告.pptx", null);
 
-        assertEquals("报告 (2).pptx", out);
+        assertEquals("报告 (1).pptx", out);
         assertArrayEquals(new byte[] {1}, Files.readAllBytes(root.resolve("projects/5/报告.pptx")));
     }
 
@@ -96,5 +112,48 @@ class PptxEditableExportSaveTest {
         assertTrue(out.startsWith("错误："));
         assertFalse(out.contains("下载"));
         verify(client, never()).downloadPptx(anyString(), anyString());
+    }
+
+    @Test
+    void failedRegistrationLeavesNoFileAndNoServerPath(@TempDir Path root) {
+        ProjectFileService files = mock(ProjectFileService.class);
+        stubAvailablePlace(root, files);
+        when(files.createOrUpdateFile(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("cannot save " + root.resolve("projects/5/报告.pptx")));
+        ProjectFileRepository repo = mock(ProjectFileRepository.class);
+        when(repo.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(anyLong(), any(), anyString()))
+                .thenReturn(Optional.empty());
+        ToolContextHolder.set(new ToolContext(5L, "conv-1", 1L, null));
+
+        String out = tools(root, writingClient(), files, repo, mock(EditorBridgeService.class))
+                .saveEditableExportToProject("/files/x/报告.pptx", "报告.pptx", null);
+
+        assertTrue(out.startsWith("错误："), out);
+        assertFalse(out.contains(root.toString()), out);
+        assertFalse(Files.exists(root.resolve("projects/5/报告.pptx")));
+    }
+
+    @Test
+    void aFileThatAppearsDuringTheDownloadIsNeverOverwrittenOrDeleted(@TempDir Path root) throws Exception {
+        Path target = root.resolve("projects/5/报告.pptx");
+        PptxServiceClient client = mock(PptxServiceClient.class);
+        when(client.downloadPptx(anyString(), anyString())).thenAnswer(inv -> {
+            Files.write(Path.of((String) inv.getArgument(1)), new byte[] {'P', 'K', 3, 4});
+            Files.write(target, new byte[] {9});
+            return "ok";
+        });
+        ProjectFileService files = mock(ProjectFileService.class);
+        stubAvailablePlace(root, files);
+        when(files.createOrUpdateFile(any(), any(), any(), any(), any(), any(), any(), any())).thenThrow(new IllegalStateException("db"));
+        ProjectFileRepository repo = mock(ProjectFileRepository.class);
+        when(repo.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(anyLong(), any(), anyString())).thenReturn(Optional.empty());
+        ToolContextHolder.set(new ToolContext(5L, "conv-1", 1L, null));
+
+        String out = tools(root, client, files, repo, mock(EditorBridgeService.class))
+                .saveEditableExportToProject("/files/x/报告.pptx", "报告.pptx", null);
+
+        assertTrue(out.startsWith("错误："), out);
+        assertArrayEquals(new byte[] {9}, Files.readAllBytes(target));
+        try (var left = Files.list(target.getParent())) { assertEquals(1, left.count()); }
     }
 }

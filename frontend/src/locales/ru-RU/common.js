@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  productName: "[[brand]]",
   cloudAccessRefresh: "Доступ к облаку изменился. Обновите страницу или заново откройте приложение. Локальные файлы не будут удалены.",
   workspaceSessionUnavailable: "Не удалось восстановить сеанс рабочего пространства",
   "confirm": "ОК",
@@ -33,7 +34,6 @@ export default {
   "requestFailedWithStatus": "Ошибка запроса ({status})",
   "tooManyRequests": "Слишком много запросов. Подождите немного и повторите попытку",
   "smsVerificationRequired": "Для этого действия требуется подтверждение по SMS",
-  "freeQuotaExceeded": "Вы использовали все бесплатные кредиты",
   "serviceErrorRetryLater": "Ошибка сервиса. Повторите попытку позже",
   "loginExpired": "Сессия истекла. Войдите снова",
   "uploadFailed": "Ошибка загрузки",

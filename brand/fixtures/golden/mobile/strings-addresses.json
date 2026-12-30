@@ -1,0 +1,30 @@
+{
+ "android": {
+  "https://addin.aiworkdeck.com": "https://addin.aiworkdeck.com",
+  "https://addin.workdeck.ai": "https://addin.workdeck.ai",
+  "https://aiworkdeck.com": "https://aiworkdeck.com",
+  "https://workdeck.ai": "https://workdeck.ai",
+  "https://www.aiworkdeck.com": "https://www.aiworkdeck.com"
+ },
+ "harmony": {
+  "https://addin.aiworkdeck.com": "https://addin.aiworkdeck.com",
+  "https://addin.workdeck.ai": "https://addin.workdeck.ai",
+  "https://aiworkdeck.com": "https://aiworkdeck.com",
+  "https://workdeck.ai": "https://workdeck.ai"
+ },
+ "ios": {
+  "https://addin.aiworkdeck.com": "https://addin.aiworkdeck.com",
+  "https://addin.workdeck.ai": "https://addin.workdeck.ai",
+  "https://aiworkdeck.com": "https://aiworkdeck.com",
+  "https://case.aiworkdeck.com": "https://case.aiworkdeck.com",
+  "https://workdeck.ai": "https://workdeck.ai",
+  "https://www.aiworkdeck.com": "https://www.aiworkdeck.com",
+  "sign-in: com.aiworkdeck.mobile.firm-trial": "sign-in: com.aiworkdeck.mobile.firm-trial",
+  "sign-in: com.aiworkdeck.mobile.session": "sign-in: com.aiworkdeck.mobile.session"
+ },
+ "miniprogram": {
+  "https://addin.aiworkdeck.com": "https://addin.aiworkdeck.com",
+  "https://aiworkdeck.com": "https://aiworkdeck.com",
+  "https://case.aiworkdeck.com": "https://case.aiworkdeck.com"
+ }
+}

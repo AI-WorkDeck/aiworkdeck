@@ -3,6 +3,7 @@
 
 package com.checkba.service.plugin;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.PluginJob;
 import com.checkba.plugin.api.JobBody;
 import com.checkba.plugin.api.JobContext;
@@ -68,6 +69,35 @@ public class PluginJobService {
         this.progressThrottleMs = progressThrottleMs;
     }
 
+    private com.checkba.service.ProjectPresence presence;
+
+    private com.checkba.service.ProjectCleanupService cleanups;
+
+    @Autowired(required = false)
+    public void setCleanups(com.checkba.service.ProjectCleanupService cleanups) {
+        this.cleanups = cleanups;
+    }
+
+    @Autowired(required = false)
+    public void setPresence(com.checkba.service.ProjectPresence presence) {
+        this.presence = presence;
+    }
+
+    /** 案卷删除已提交：停下它的任务。这时没有事务，不碰数据库；云端清理不发这个事件，靠写库前的核对停下（dev-board#3032）。 */
+    @org.springframework.context.event.EventListener
+    public void onProjectDeleted(com.checkba.service.ProjectService.ProjectDeletedEvent event) {
+        for (JobState s : jobs.values()) {
+            if (Long.valueOf(event.projectId()).equals(s.job.getProjectId())) drop(s);
+        }
+    }
+
+    private void drop(JobState s) {
+        s.cancelled.set(true);
+        jobs.remove(s.job.getId());
+        Future<?> f = s.future;
+        if (f != null) f.cancel(true);
+    }
+
     /** 一个在本进程生命周期内的任务：实体 + 取消标记 + 提交句柄。 */
     private static final class JobState {
         final PluginJob job;
@@ -88,13 +118,13 @@ public class PluginJobService {
                 j.setStatus(PluginJob.STATUS_FAILED);
                 j.setError(LangText.of("宿主重启，任务中断", "Host restarted; job interrupted"));
                 j.setUpdatedAt(LocalDateTime.now());
-                repo.save(j);
+                save(j);
             }
             if (!orphans.isEmpty()) {
                 log.warn("PluginJobService: marked {} orphan job(s) as failed after host restart", orphans.size());
             }
         } catch (Exception e) {
-            log.warn("PluginJobService: orphan recovery skipped: {}", e.getMessage());
+            log.warn("PluginJobService: orphan recovery skipped: {}", LogSafe.why(e));
         }
     }
 
@@ -126,7 +156,7 @@ public class PluginJobService {
         job.setUpdatedAt(now);
         JobState state = new JobState(job);
         jobs.put(job.getId(), state);
-        persist(state);
+        if (!persist(state)) throw new IllegalStateException(LangText.of("项目已删除", "Project has been deleted"));
 
         ToolCall snapshot = call != null ? call : new ToolCall(null, null, null, null);
         state.future = executorFor(pluginId).submit(() -> run(state, snapshot, body));
@@ -220,11 +250,22 @@ public class PluginJobService {
             if (s.cancelled.get() || cause instanceof InterruptedException) {
                 finish(s, PluginJob.STATUS_CANCELLED, null);
             } else {
-                log.warn("Plugin job {} ({}/{}) failed", s.job.getId(), s.job.getPluginId(), s.job.getKind(), cause);
+                log.warn("Plugin job {} ({}/{}) failed", s.job.getId(), s.job.getPluginId(), s.job.getKind(), LogSafe.trace(cause));
                 finish(s, PluginJob.STATUS_FAILED, cause.getClass().getSimpleName() + ": " + cause.getMessage());
             }
         } finally {
             Thread.interrupted();
+            forgetFilesOfDeletedCase(s.job);
+        }
+    }
+
+    /** 任务可能在案卷删完之后才写完它的本机文件：结束时再核对一次，案卷不在就清掉写回来的（dev-board#3032）。 */
+    private void forgetFilesOfDeletedCase(PluginJob job) {
+        if (presence == null || cleanups == null || job.getProjectId() == null) return;
+        try {
+            if (!presence.exists(job.getProjectId())) cleanups.cameLate(job.getProjectId());
+        } catch (RuntimeException e) {
+            log.warn("Plugin job {} could not check its case: {}", job.getId(), LogSafe.why(e));
         }
     }
 
@@ -258,14 +299,32 @@ public class PluginJobService {
                 .forEach(st -> jobs.remove(st.job.getId()));
     }
 
-    private void persist(JobState s) {
+    /** 案卷已删就不存；null 案卷（不属于任何案卷的任务）照常存。 */
+    private boolean save(PluginJob job) {
+        if (presence == null) {
+            repo.save(job);
+            return true;
+        }
+        return presence.write(job.getProjectId(), false, () -> {
+            repo.save(job);
+            return true;
+        });
+    }
+
+    /** 存进度或终态并推给对话；案卷已删就停下任务，不存也不推，返回 false。 */
+    private boolean persist(JobState s) {
         s.job.setUpdatedAt(LocalDateTime.now());
         try {
-            repo.save(s.job);
+            if (!save(s.job)) {
+                s.cancelled.set(true);
+                jobs.remove(s.job.getId());
+                return false;
+            }
         } catch (Exception e) {
-            log.warn("Plugin job {} persist failed: {}", s.job.getId(), e.getMessage());
+            log.warn("Plugin job {} persist failed: {}", s.job.getId(), LogSafe.why(e));
         }
         push(s.job);
+        return true;
     }
 
     private void push(PluginJob job) {
@@ -284,7 +343,7 @@ public class PluginJobService {
         try {
             editorBridge.sendClientAction(CLIENT_ACTION, job.getConversationId(), fields);
         } catch (Exception e) {
-            log.debug("Plugin job {} SSE push failed: {}", job.getId(), e.getMessage());
+            log.debug("Plugin job {} SSE push failed: {}", job.getId(), LogSafe.why(e));
         }
     }
 

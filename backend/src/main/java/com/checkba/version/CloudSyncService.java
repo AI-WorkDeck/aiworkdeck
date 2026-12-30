@@ -3,6 +3,7 @@
 
 package com.checkba.version;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
 import cn.hutool.json.JSONArray;
@@ -54,6 +55,8 @@ public class CloudSyncService {
     private final CloudConnectionRepository connectionRepository;
     private final ProjectRemoteRepository remoteRepository;
     private final ProjectRepository projectRepository;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.addin.GitRepoLinkStore gitRepoLinks;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.version.cloud.ProjectObjectSyncService objectSync;
@@ -284,16 +287,65 @@ public class CloudSyncService {
      * 撤不掉最多是远端多一枚不再有人用的令牌，不值得为它让断开或改名失败。
      */
     void revokeRemoteToken(String serverUrl, Long tokenId, String sessionToken) {
-        if (tokenId == null) return;
-        try {
-            JSONObject resp = JSONUtil.parseObj(httpPost(
-                    serverUrl + "/api/auth/device-token/" + tokenId + "/revoke", "{}", sessionToken));
-            if (resp.getInt("code", 1) != 0) {
-                log.warn("远端撤销设备令牌未成功: server={}, tokenId={}, message={}",
-                        serverUrl, tokenId, resp.getStr("message"));
+        revokeRemoteTokenReporting(serverUrl, tokenId, sessionToken);
+    }
+
+    /** 去对方服务器作废设备令牌的结果。除 {@link #REVOKED} 外都是固定的失败类别，可以落库、记日志。 */
+    public enum RevokeOutcome {
+        /** 远端已作废，或远端已不认这枚令牌（4010）。 */
+        REVOKED,
+        /** 本机没有记远端令牌行 id（旧连接），无从作废。 */
+        NO_REMOTE_TOKEN_ID,
+        /** 远端回了非 0 的业务码。 */
+        REJECTED,
+        /** 连不上、非 200 或回包读不懂。 */
+        UNREACHABLE,
+        /** 本机没有可用的云端同步服务。 */
+        NOT_ATTEMPTED
+    }
+
+    /**
+     * 同上，但把结果交给调用方。注销账号用它，失败要告诉用户并留记录（dev-board#2701）。
+     * 日志只记 {@link #serverIdentifier} 与失败类别：不记完整地址、对方回包的说明或异常文字——
+     * 那些可能带着租户名、凭据、手机号或令牌（dev-board#2701 复审 P2）。
+     */
+    public RevokeOutcome revokeRemoteTokenReporting(String serverUrl, Long tokenId, String sessionToken) {
+        RevokeOutcome outcome;
+        if (tokenId == null) {
+            outcome = RevokeOutcome.NO_REMOTE_TOKEN_ID;
+        } else {
+            try {
+                JSONObject resp = JSONUtil.parseObj(httpPost(
+                        serverUrl + "/api/auth/device-token/" + tokenId + "/revoke", "{}", sessionToken));
+                int code = resp.getInt("code", 1);
+                outcome = code == 0 || code == com.checkba.config.GlobalExceptionHandler.CODE_UNAUTHENTICATED
+                        ? RevokeOutcome.REVOKED : RevokeOutcome.REJECTED;
+            } catch (Exception e) {
+                outcome = RevokeOutcome.UNREACHABLE;
             }
-        } catch (Exception e) {
-            log.warn("远端撤销设备令牌失败: server={}, tokenId={}", serverUrl, tokenId, e);
+        }
+        if (outcome != RevokeOutcome.REVOKED && outcome != RevokeOutcome.NO_REMOTE_TOKEN_ID) {
+            log.warn("远端撤销设备令牌未成功: server={}, tokenId={}, kind={}", serverIdentifier(serverUrl), tokenId, outcome);
+        }
+        return outcome;
+    }
+
+    /**
+     * 可以落库、记日志、给用户看的服务器标识：只留 scheme://host[:port]，去掉用户名口令、路径、查询与片段。
+     * 不是 http/https 或读不出主机名的，一律 {@code unknown}。
+     */
+    public static String serverIdentifier(String serverUrl) {
+        if (serverUrl == null) return "unknown";
+        try {
+            java.net.URI uri = new java.net.URI(serverUrl.trim());
+            String scheme = uri.getScheme(), host = uri.getHost();
+            if (scheme == null || host == null) return "unknown";
+            scheme = scheme.toLowerCase(java.util.Locale.ROOT);
+            if (!scheme.equals("http") && !scheme.equals("https")) return "unknown";
+            String id = scheme + "://" + host.toLowerCase(java.util.Locale.ROOT) + (uri.getPort() >= 0 ? ":" + uri.getPort() : "");
+            return id.length() > 255 ? "unknown" : id;
+        } catch (java.net.URISyntaxException e) {
+            return "unknown";
         }
     }
 
@@ -374,6 +426,25 @@ public class CloudSyncService {
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * 移除之前先问：案件库那份还有哪些别处问不到的内容会一起删，{@code {assessments}}（dev-board#3020）。
+     * 连不上、老版本没有这个接口、或回的不是这个形状都抛错：不知道，不能说成没有。
+     */
+    public Map<String, Object> libraryAlsoDeleted(long projectId, Long userId) {
+        ProjectRemote remote = requireRemoteBinding(projectId);
+        CloudConnection conn = ownedConnection(remote.getConnectionId(), userId);
+        JSONObject resp = JSONUtil.parseObj(httpGet(
+                conn.getServerUrl() + "/api/projects/" + remote.getRemoteProjectId() + "/also-deleted",
+                conn.getDeviceToken()));
+        JSONObject data = resp.getInt("code", 1) == 0 ? resp.getJSONObject("data") : null;
+        if (data == null || !(data.get("assessments") instanceof Boolean assessments)) {
+            throw VersionException.userFacing(LangText.of(
+                    "没能从案件库读到会一起删除的内容，请重试",
+                    "Couldn't read from the case library what else would be deleted. Please try again."));
+        }
+        return Map.of("assessments", assessments);
     }
 
     public java.util.List<CloudConnection> listConnections(Long userId) {
@@ -651,7 +722,8 @@ public class CloudSyncService {
         try {
             // Preserve the project row if object cleanup fails, so the remaining bytes stay attributable.
             repoService.objects().deleteProject(localProjectId);
-            projectRepository.delete(project);
+            if (gitRepoLinks != null) gitRepoLinks.deleteWithProject(localProjectId);
+            else projectRepository.delete(project);
         } catch (Exception e) {
             log.warn("接入失败清理本地项目行失败: project={}", localProjectId, e);
         }
@@ -820,7 +892,7 @@ public class CloudSyncService {
             } catch (VersionException e) {
                 if (!background || isAccessRefused(e) || e.isUserFacing() || attempt >= backgroundRetryDelaysMs.length) throw e;
                 long delay = backgroundRetryDelaysMs[attempt++];
-                log.info("后台上传失败，{} ms 后重试（第 {} 次）: project={}, err={}", delay, attempt, projectId, e.toString());
+                log.info("后台上传失败，{} ms 后重试（第 {} 次）: project={}, err={}", delay, attempt, projectId, LogSafe.why(e));
                 try {
                     Thread.sleep(delay);
                 } catch (InterruptedException ie) {
@@ -1517,7 +1589,10 @@ public class CloudSyncService {
      * {@code remoteUserId} 是**案件库那一侧**的 userId（参与人列表里的 userId），与本机
      * user.id 是两个 id 空间。权限规则（不能移自己、参与者只能移只读与客户）都在案件库判。
      */
-    public void proxyRemoveMember(long projectId, long remoteUserId) {
+    /**
+     * @return 案件库是否回报「这是通用码客户，通用码已一并作废」（dev-board#2967）；老案件库不回这个字段，按 false。
+     */
+    public boolean proxyRemoveMember(long projectId, long remoteUserId) {
         ProjectRemote remote = requireRemoteBinding(projectId);
         CloudConnection conn = connectionOf(remote);
         JSONObject resp = JSONUtil.parseObj(withCloudEpoch(boundCloudEpoch(projectId,conn,remote),()->httpDelete(
@@ -1528,6 +1603,8 @@ public class CloudSyncService {
                     "没能移出：" + resp.getStr("message", "请重试"),
                     "Couldn't remove: " + resp.getStr("message", "please try again")));
         }
+        JSONObject data = resp.getJSONObject("data");
+        return data != null && data.getBool("sharedCodeRevoked", false);
     }
 
     /**
@@ -1578,6 +1655,26 @@ public class CloudSyncService {
         return remoteRepository.findByProjectId(projectId).isPresent();
     }
 
+    /** 这份案卷现在放在哪一台案件库：只有地址，不带账号、密钥；没放进案件库或地址认不出时为 null。 */
+    public String libraryAddress(long projectId) {
+        return remoteRepository.findByProjectId(projectId).flatMap(r -> connectionRepository.findById(r.getConnectionId()))
+                .map(c -> plainAddress(c.getServerUrl())).orElse(null);
+    }
+
+    /** 同一台案件库的几种写法（大小写、默认端口、末尾斜杠）归成一种，并去掉地址里的账号、密钥和参数。 */
+    static String plainAddress(String serverUrl) {
+        if (serverUrl == null) return null;
+        try {
+            java.net.URL url = new java.net.URI(serverUrl.trim()).toURL();
+            if (url.getHost().isEmpty()) return null;
+            if (!url.getProtocol().equalsIgnoreCase("http") && !url.getProtocol().equalsIgnoreCase("https")) return null;   // 与 serverIdentifier 同一口径
+            String port = url.getPort() < 0 || url.getPort() == url.getDefaultPort() ? "" : ":" + url.getPort();
+            String path = url.getPath();
+            while (path.endsWith("/")) path = path.substring(0, path.length() - 1);
+            return url.getProtocol().toLowerCase(java.util.Locale.ROOT) + "://" + url.getHost().toLowerCase(java.util.Locale.ROOT) + port + path;
+        } catch (java.net.URISyntaxException | java.net.MalformedURLException | IllegalArgumentException e) { return null; }
+    }
+
     /** 原样转发的响应：状态码、类型、Content-Disposition 与字节都不动。 */
     public record RawResponse(int status, String contentType, String contentDisposition, byte[] body) {}
 
@@ -1623,7 +1720,7 @@ public class CloudSyncService {
     }
 
     private static final java.util.regex.Pattern CLIENT_AGENT_SUFFIX =
-            java.util.regex.Pattern.compile("^(|/status|/escalations|/escalations/[1-9][0-9]{0,18}/(resolve|read))$");
+            java.util.regex.Pattern.compile("^(|/status|/limit|/escalations|/escalations/[1-9][0-9]{0,18}/(resolve|read)|/notices/(default|balance|spend-[1-9][0-9]{0,17})/read)$");
 
     /**
      * 客户问答助手（dev-board#1896）：律师在桌面端搭建、发布到案件库，客户在门户里用。本机只做转发：
@@ -1644,6 +1741,11 @@ public class CloudSyncService {
     /** 这个案件库连接上、本人能处理的所有客户问答待办（消息中心用，dev-board#1896）。 */
     public RawResponse clientAgentEscalationsMine(CloudConnection conn) {
         return httpRaw("GET", conn.getServerUrl() + "/api/client-agent/escalations/mine", null, null, conn.getDeviceToken());
+    }
+
+    /** 客户问答助手的费用提醒（dev-board#3010）；旧案件库没有这个接口，回 404。 */
+    public RawResponse clientAgentNoticesMine(CloudConnection conn) {
+        return httpRaw("GET", conn.getServerUrl() + "/api/client-agent/notices/mine", null, null, conn.getDeviceToken());
     }
 
     /** 结束工作 → 后台自动上传（spec 决策 3）。绝不能让上传异常反向影响已经结束的工作段。 */
@@ -2006,7 +2108,7 @@ public class CloudSyncService {
         java.net.URI origin=java.net.URI.create(server);
         return "https".equalsIgnoreCase(origin.getScheme()) && origin.getUserInfo()==null
                 && (origin.getPort()==-1 || origin.getPort()==443) && origin.getHost()!=null
-                && java.util.Set.of("case.aiworkdeck.com","case.workdeck.ai").contains(origin.getHost().toLowerCase(java.util.Locale.ROOT));
+                && com.checkba.brand.BrandConfig.get().caseLibraryHosts().contains(origin.getHost().toLowerCase(java.util.Locale.ROOT));
     }
 
     /** Explicit connection starts one permission snapshot; only a real 404 enables old servers. */

@@ -20,7 +20,7 @@ export default {
   "refreshFailed": "Impossible de relancer la recherche",
   "retry": "Réessayer",
   "goConnectAccount": "Connecter un compte",
-  "goRecharge": "Ajouter des crédits",
+  "goRecharge": "Recharger",
   "hint": {
     "NO_CREDENTIAL": "Ce canal de recherche nécessite des identifiants configurés sur le serveur par votre administrateur."
   },

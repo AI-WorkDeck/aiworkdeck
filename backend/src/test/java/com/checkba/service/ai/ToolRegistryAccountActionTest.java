@@ -75,6 +75,13 @@ class ToolRegistryAccountActionTest {
             assertTrue(result.found(), request[0]);
             assertTrue(result.success(), "账户动作不触发模型连续失败纠正: " + result.output());
             assertTrue(result.output().contains("基于已有信息继续"), result.output());
+            if ("law_search".equals(request[0])) {
+                assertTrue(LegalTools.isVendorUnavailable(result.output()), result.output());
+                assertTrue(result.output().contains("未核实"), result.output());
+            } else {
+                assertFalse(LegalTools.isVendorUnavailable(result.output()), "其他收费工具文字不变: " + request[0]);
+                assertTrue(result.output().contains("本次已跳过该操作"), "其他收费工具文字不变: " + request[0]);
+            }
         }
         ArgumentCaptor<Object> payloads = ArgumentCaptor.forClass(Object.class);
         verify(sse, times(5)).send(eq(context.conversationId()), eq("account_action_required"), payloads.capture());
@@ -98,6 +105,24 @@ class ToolRegistryAccountActionTest {
         public String paid_operation() {
             throw new AccountException(AccountException.Kind.CONFLICT, "请充值", "no_credits");
         }
+    }
+
+    public static class LeavesTheMainland implements AgentToolComponent {
+        @Tool("An operation that needs the consent")
+        public String leaving_operation() {
+            throw new AccountException(AccountException.Kind.CONFLICT, "需要同意", CrossBorderConsentService.REASON);
+        }
+    }
+
+    /** dev-board#2863: a tool refused for want of the consent must reach the window, or nobody is asked. */
+    @Test
+    void missingConsentReachesTheWindow() {
+        var result = registry(List.of(new LeavesTheMainland())).execute("leaving_operation", "{}", context);
+        assertTrue(result.success());
+        ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
+        verify(sse).send(eq(context.conversationId()), eq("account_action_required"), payload.capture());
+        assertEquals(CrossBorderConsentService.REASON,
+                cn.hutool.json.JSONUtil.parseObj(payload.getValue().toString()).getStr("reason"));
     }
 
     @Test

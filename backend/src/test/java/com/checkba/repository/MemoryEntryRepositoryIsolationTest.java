@@ -22,7 +22,7 @@ class MemoryEntryRepositoryIsolationTest {
     void projectRetrievalCannotLeakUserOrGlobalRowsThatCarryAProjectId() {
         MemoryEntry project = save("project", "可见事实");
         save("file", "可见文件事实");
-        save("conversation", "只在一次对话里的事实");
+        save("conversation", "可见对话事实");
         save("user", "私有偏好");
         save("global", "全局资料");
 

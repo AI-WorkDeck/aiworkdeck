@@ -15,7 +15,7 @@ function harness() {
   instance.initializeAuthorization = () => {}
   instance.verifyAuthorization = async () => true
   options.created.call(instance); options.mounted.call(instance)
-  return { instance, events, posted, destroy: () => options.beforeUnmount.call(instance) }
+  return { uni, instance, events, posted, destroy: () => options.beforeUnmount.call(instance) }
 }
 const flush = () => new Promise(resolve => setTimeout(resolve, 550))
 test('drawio saves refresh the subscribed gallery only for this project; unmount removes listener', async t => {
@@ -69,4 +69,19 @@ test('open plugin language changes use the theme channel and release the listene
   h.destroy()
   assert.equal(h.events.has('language'), false)
   assert.equal(h.events.has('theme'), false)
+})
+
+// dev-board#2863: the host's own cost question. On an own AI account it names who charges, never an amount.
+test('extraction cost question: own account names who charges; own key and official keep their wording', async t => {
+  const h = harness(); t.after(h.destroy)
+  let asked
+  h.uni.showModal = options => { asked = options; options.success({ confirm: true }) }
+  h.instance.$t = (key, vars) => key + JSON.stringify(vars || {})
+  const ask = async (channel, estimateCents) => {
+    assert.equal(await h.instance.confirmPluginSpend({ cost: { channel, estimateCents, currency: 'CNY' }, estimate: { calls: 40, cents: estimateCents, currency: 'CNY' } }), true)
+    return asked.content
+  }
+  assert.equal(await ask('own', null), 'pluginPlatform.extractSpendBodyOwn{"plugin":"litigation-visual","calls":40}')
+  assert.match(await ask('byok', null), /^pluginPlatform\.extractSpendBodyNoAmount\{/)
+  assert.match(await ask('platform', 120), /^pluginPlatform\.extractSpendBody\{.*"amount":"[^"]+"/)
 })

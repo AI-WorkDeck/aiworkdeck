@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  productName: "[[brand]]",
   cloudAccessRefresh: "クラウドへのアクセス権が変更されました。ページを再読み込みするか、アプリを開き直してから操作してください。ローカルファイルは削除されません。",
   workspaceSessionUnavailable: "ワークスペースのセッションを復元できません",
   "confirm": "確認",
@@ -33,7 +34,6 @@ export default {
   "requestFailedWithStatus": "リクエストに失敗しました({status})",
   "tooManyRequests": "操作が多すぎます。しばらくしてから再度お試しください",
   "smsVerificationRequired": "この操作にはSMS認証が必要です",
-  "freeQuotaExceeded": "無料クレジットをすべて使い切りました",
   "serviceErrorRetryLater": "サービスエラーです。後ほどもう一度お試しください",
   "loginExpired": "セッションの有効期限が切れました。再度サインインしてください",
   "uploadFailed": "アップロードに失敗しました",

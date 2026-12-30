@@ -111,16 +111,16 @@ public class OptimizerIssueNotifier implements OptimizerNotifier {
         String head = FeedbackTriageService.VERDICT_SUGGESTION.equals(triage.verdict()) ? "建议" : "待定夺";
         String t = (triage.title() == null || triage.title().isBlank())
                 ? "用户反馈 " + FeedbackRef.label(fb) : triage.title().trim();
-        return "[用户反馈] " + head + "：" + t;
+        return (fb.isSystemReview() ? "[系统复核] " : "[用户反馈] ") + head + "：" + t;
     }
 
     String body(UserFeedback fb, FeedbackTriageService.TriageResult triage,
                 List<FeedbackAttachment> attachments, OptimizerFeedbackSource source, String extraNote) {
         StringBuilder sb = new StringBuilder();
-        sb.append("> 由**优化者**从一条用户反馈自动开出，等你定夺要不要做、做到什么程度。\n")
+        sb.append(fb.isSystemReview() ? "> 由**优化者**从一条系统复核单自动开出，" : "> 由**优化者**从一条用户反馈自动开出，").append("等你定夺要不要做、做到什么程度。\n")
                 .append("> 不做就直接关掉；这条反馈在后台的状态已经是「已通知」，不会再被重复处理。\n\n");
 
-        sb.append("## 用户原话（反馈 ").append(FeedbackRef.label(fb)).append("）\n\n");
+        sb.append(fb.isSystemReview() ? "## 说明（反馈 " : "## 用户原话（反馈 ").append(FeedbackRef.label(fb)).append("）\n\n");
         String text = blank(fb.getText()) ? "（没写文字）" : fb.getText().trim();
         for (String line : text.split("\\R")) sb.append("> ").append(line).append('\n');
         if (!blank(fb.getVoiceTranscript())) {

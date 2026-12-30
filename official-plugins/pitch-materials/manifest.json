@@ -1,21 +1,23 @@
 {
   "id": "pitch-materials",
-  "name": "投标与提案",
-  "version": "0.2.6",
-  "minHostVersion": "0.81.0",
-  "description": "从所里的业绩、律师简历、资质荣誉、服务说明和报价模板中挑出相关材料，对照招标文件的资格要求和评分项标出满足与缺口，按所里的 Word / PPT 模板生成投标书或提案初稿，报价自动计算，对外材料默认脱敏。",
-  "author": "AI WorkDeck",
-  "homepage": "https://www.aiworkdeck.com/zh/marketplace/plugins",
+  "name": "案源与投标",
+  "version": "0.3.0",
+  "minHostVersion": "0.100.0",
+  "description": "发现匹配本所执业领域的招投标案源，一键创建投标项目、归档招标公告、对照资格与评分要求，并按所里的 Word / PPT 模板自动生成对外脱敏投标初稿与报价。",
+  "author": "[[brand]]",
+  "homepage": "[[web.origin]]/zh/marketplace/plugins",
   "permissions": [
     "file_read",
     "file_write",
     "ai",
     "lawfirm",
-    "worklog_read"
+    "worklog_read",
+    "network",
+    "project_create"
   ],
   "frontendEntry": "web/index.html",
   "backendJars": [
-    "pitch-materials-0.2.3.jar"
+    "pitch-materials-0.3.0.jar"
   ],
   "skills": [
     "skill"
@@ -23,13 +25,19 @@
   "tools": [
     {
       "name": "pitch_materials_action",
-      "description": "生成投标书或提案（按所里的 Word/PPT 模板），读写业绩与团队库和招标对照表，计算报价。",
+      "description": "案源与投标核心工具：生成投标书或提案（按所里的 Word/PPT 模板），归档招标公告，读写业绩与团队库和招标对照表，计算报价。",
       "permissions": [
         "file_read",
         "file_write"
       ],
       "access": "write",
       "keywords": [
+        "标讯",
+        "案源",
+        "招标公告",
+        "投标机会",
+        "招投标",
+        "中标",
         "投标",
         "投标书",
         "标书",
@@ -41,6 +49,7 @@
         "业绩",
         "律师简历",
         "报价",
+        "bid lead",
         "pitch",
         "bid",
         "tender",
@@ -54,10 +63,10 @@
     "views": [
       {
         "id": "main",
-        "name": "投标与提案",
+        "name": "案源与投标",
         "entry": "web/index.html",
         "placement": "workspace",
-        "scope": "project"
+        "scope": "global"
       }
     ]
   }

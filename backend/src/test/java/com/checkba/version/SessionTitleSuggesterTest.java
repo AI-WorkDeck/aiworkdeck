@@ -145,6 +145,38 @@ class SessionTitleSuggesterTest {
         assertFalse(digest.contains("备忘"), digest);
     }
 
+    /** dev-board#2801: neither the text nor any name of a file kept from the AI, the name before a rename included. */
+    @Test
+    void digestLeavesOutFilesKeptFromTheAi() throws Exception {
+        long pid = 33L;
+        Files.createDirectories(project(pid));
+        Files.writeString(project(pid).resolve("青禾示例有限公司合同.txt"), "甲方：青禾示例有限公司");
+        Files.writeString(project(pid).resolve("备忘.txt"), "一");
+        ProjectFile original = new ProjectFile();
+        original.setProjectId(pid);
+        original.setName("青禾示例有限公司合同.txt");
+        original.setFilePath("projects/33/青禾示例有限公司合同.txt");
+        original.setIsFolder(false);
+        fileRepo.save(original);
+        svc.enableVersionRecording(pid, "陆知微", "lawyer@example.test");
+
+        original.setAiBlocked(true);
+        original.setName("原件.txt");
+        original.setFilePath("projects/33/原件.txt");
+        Files.move(project(pid).resolve("青禾示例有限公司合同.txt"), project(pid).resolve("原件.txt"));
+        Files.writeString(project(pid).resolve("原件.txt"), "甲方：青禾示例有限公司\n第二条");
+        Files.writeString(project(pid).resolve("备忘.txt"), "二");
+
+        SessionTitleSuggester s = suggester();
+        s.setManifests(manifestSvc);
+        String digest = s.digest(pid);
+        assertTrue(digest.contains("+ 二"), digest);
+        assertFalse(digest.contains("青禾") || digest.contains("原件") || digest.contains("第二条"), digest);
+
+        original.setAiBlocked(false);
+        assertTrue(s.digest(pid).contains("青禾"), "switched back, it is summarised again");
+    }
+
     @Test
     void suggestCleansTheModelReplyAndRefusesWhenNothingChanged() throws Exception {
         long pid = 31L;
@@ -213,5 +245,43 @@ class SessionTitleSuggesterTest {
         assertEquals("调整付款期限", SessionTitleSuggester.cleanTitle("<think>\n先看改动……\n</think>\n\n调整付款期限"));
         assertEquals("调整付款期限", SessionTitleSuggester.cleanTitle("<final>调整付款期限</final>"));
         assertEquals(SessionTitleSuggester.MAX_TITLE_CHARS, SessionTitleSuggester.cleanTitle("长".repeat(200)).length());
+    }
+
+    @Test
+    void nothingIsSentWhereAFolderIsForAiOnThisComputerOnly() { // dev-board#3009
+        var places = mock(com.checkba.service.ProjectFileAccessService.LocalAiPlaces.class);
+        when(places.overlaps(7L)).thenReturn(true);
+        com.checkba.service.ProjectFileAccessService.setLocalAiPlaces(places);
+        try {
+            assertThrows(VersionException.class, () -> suggester().suggest(7L, 1L));
+        } finally {
+            com.checkba.service.ProjectFileAccessService.clearLocalAiPlaces(places);
+        }
+        assertTrue(prompts.isEmpty());
+    }
+
+    /** dev-board#3009: the folder is closed while its changes are being read. */
+    @Test
+    void nothingIsSentWhenAFolderIsClosedDuringTheRead() throws Exception {
+        long pid = 34L;
+        Files.createDirectories(project(pid));
+        Files.writeString(project(pid).resolve("笔记.md"), "一");
+        svc.enableVersionRecording(pid, "陆知微", "lawyer@example.test");
+        Files.writeString(project(pid).resolve("笔记.md"), "SYNTHETIC-NOTE-3009");
+        SessionTitleSuggester s = suggester();
+        assertTrue(s.digest(pid).contains("SYNTHETIC-NOTE-3009"), "it would have been sent");
+        var closed = new java.util.concurrent.atomic.AtomicBoolean();
+        var racing = spy(s);
+        doAnswer(i -> { Object read = i.callRealMethod(); closed.set(true); return read; }).when(racing).digest(pid);
+        var places = mock(com.checkba.service.ProjectFileAccessService.LocalAiPlaces.class);
+        when(places.overlaps(pid)).thenAnswer(i -> closed.get());
+        com.checkba.service.ProjectFileAccessService.setLocalAiPlaces(places);
+        try {
+            assertThrows(VersionException.class, () -> racing.suggest(pid, 1L));
+        } finally {
+            com.checkba.service.ProjectFileAccessService.clearLocalAiPlaces(places);
+        }
+        assertTrue(closed.get());
+        assertTrue(prompts.isEmpty());
     }
 }

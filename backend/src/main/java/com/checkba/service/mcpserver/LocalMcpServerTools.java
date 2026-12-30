@@ -10,6 +10,7 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.ContentSearchService;
 import com.checkba.service.LangText;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectService;
 import com.checkba.service.UserActivityLogService;
@@ -54,7 +55,7 @@ public class LocalMcpServerTools {
 
     public static final List<Definition> DEFINITIONS = List.of(
             new Definition("list_projects",
-                    "List the AI WorkDeck projects (matters) the local user can read. Returns id, name and type.",
+                    LangText.en("List the [[brand]] projects (matters) the local user can read. Returns id, name and type."),
                     schema(Map.of(), List.of()),
                     ToolMeta.Access.READ, "awd:project.read", List.of()),
             new Definition("list_project_files",
@@ -65,7 +66,7 @@ public class LocalMcpServerTools {
                     ToolMeta.Access.READ, "awd:project.read", List.of("list_files", "search_project_files")),
             new Definition("read_file",
                     "Read the plain text of one project file by fileId (Word/Excel/PowerPoint, text-layer PDF, "
-                            + "plain text). No OCR: scanned files that were never read in AI WorkDeck return no text. "
+                            + LangText.en("plain text). No OCR: scanned files that were never read in [[brand]] return no text. ")
                             + "Long files are paged: pass nextOffset back as offset to continue.",
                     schema(Map.of(
                             "fileId", prop("integer", "File id from list_project_files or search_project"),
@@ -84,7 +85,7 @@ public class LocalMcpServerTools {
                     ToolMeta.Access.READ, "awd:project.read", List.of("search_project_content")),
             new Definition("propose_revision",
                     "Propose edits to a Word document (.docx/.doc). Nothing is written to the file: the proposal "
-                            + "is queued and the lawyer reviews it in AI WorkDeck; on acceptance it lands as tracked "
+                            + LangText.en("is queued and the lawyer reviews it in [[brand]]; on acceptance it lands as tracked ")
                             + "changes (redlines). Pass the `version` returned by read_file as baseVersion; if the "
                             + "file changed since, the proposal is marked stale and not applied. Each edit replaces "
                             + "the first occurrence of `find` (copy it verbatim from read_file, make it unique); "
@@ -203,10 +204,11 @@ public class LocalMcpServerTools {
         ProjectFile pf = projectFileRepository.findById(fileId)
                 .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()))
                 .orElseThrow(() -> new ToolError(LangText.of("文件不存在：", "File not found: ") + fileId));
-        if (!fileAccess.canRead(pf, userId)) {
+        if (!fileAccess.canReadText(pf, userId)) {
             // 与「不存在」同一句：不向调用方透露别的项目里有哪些 id
             throw new ToolError(LangText.of("文件不存在：", "File not found: ") + fileId);
         }
+        if (!ProjectFileAccessService.canAiRead(pf)) throw new ToolError(refusal(pf));
         String text;
         try {
             text = textExtractor.extract(pf);
@@ -288,8 +290,8 @@ public class LocalMcpServerTools {
             out.put("proposalId", r.getId());
             out.put("status", r.getStatus());
             out.put("edits", edits.size());
-            out.put("note", LangText.of("已提交待审，未修改文件；等待用户在 AI WorkDeck 中审阅。",
-                    "Queued for review; the file was not changed. The user reviews it in AI WorkDeck."));
+            out.put("note", LangText.branded("已提交待审，未修改文件；等待用户在 [[brand]] 中审阅。",
+                    "Queued for review; the file was not changed. The user reviews it in [[brand]]."));
             return out;
         } catch (PendingRevisionService.RevisionException e) {
             throw new ToolError(e.getMessage());
@@ -335,11 +337,16 @@ public class LocalMcpServerTools {
         return projectId;
     }
 
+    private String refusal(ProjectFile f) {
+        String refusal = fileAccess.aiRefusal(f);
+        return refusal == null ? ProjectFileAccessService.aiBlockedNotice() : refusal;
+    }
+
     private static Map<String, Object> fileRow(ProjectFile f) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("fileId", f.getId());
-        row.put("name", f.getName());
-        row.put("path", f.getFilePath());
+        row.put("name", com.checkba.service.ai.tools.ToolFileGuard.listedName(f));
+        row.put("path", ProjectFileAccessService.canAiRead(f) ? f.getFilePath() : null);
         row.put("type", f.getFileType());
         row.put("size", f.getFileSize());
         return row;

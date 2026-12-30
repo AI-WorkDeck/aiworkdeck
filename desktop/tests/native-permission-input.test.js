@@ -91,3 +91,20 @@ test('late refusal from an older permission epoch cannot re-lock a confirmed new
   assert.equal(h.input.readOnly,false);h.type('新输入');await h.controller.flush();assert.equal(h.errors.length,0)
  }finally{h.close()}
 })
+test('local recovery keeps confirmed text, observed cell and explicit discard without preedit',async()=>{
+ const records=[];const h=harness(undefined,{onRecovery:event=>records.push(event)});
+ try{
+  h.controller.handleCallback({callbackType:34,documentEpoch:1,viewId:0,payload:'B7'});
+  h.input.dispatchEvent(new h.dom.window.CompositionEvent('compositionstart',{bubbles:true}));
+  h.input.dispatchEvent(new h.dom.window.InputEvent('input',{bubbles:true,data:'pinyin',inputType:'insertCompositionText',isComposing:true}));
+  await tick();assert.deepEqual(records,[]);
+  h.input.dispatchEvent(new h.dom.window.CompositionEvent('compositionend',{bubbles:true,data:'原文𠮷🙂'}));
+  await h.controller.flush();assert.equal(records[0].text,'原文𠮷🙂');assert.equal(records[0].location.cell,'B7');
+  h.input.dispatchEvent(new h.dom.window.KeyboardEvent('keydown',{bubbles:true,cancelable:true,key:'Escape'}));
+  await h.controller.flush();assert.equal(records.at(-1).kind,'discard');
+ }finally{h.close()}
+});
+test('recovery storage callback cannot poison native input queue',async()=>{
+ const h=harness(undefined,{onRecovery:()=>{throw Error('full')}});
+ try{h.type('继续');await h.controller.flush();assert.equal(h.controller.getState().failed,false);assert.deepEqual(h.errors,[])}finally{h.close()}
+});

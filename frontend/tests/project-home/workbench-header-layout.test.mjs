@@ -94,11 +94,27 @@ test('dev-board#1370: collaboration chip and project meta shrink and ellipsize o
   assert.match(metaItemBlock, /text-overflow:\s*ellipsis/)
 })
 
-test('dev-board#1370: Windows overrides .header-left max-width since .header-center logo is hidden', () => {
+test('dev-board#1370: Windows overrides .header-left max-width for its two-row header', () => {
   const appVue = fs.readFileSync(APP_VUE_PATH, 'utf8')
-  assert.match(appVue, /html\.is-win\s+\.project-header\s+\.header-center\s*\{\s*display:\s*none;\s*\}/)
   assert.match(
     appVue,
     /html\.is-win\s+\.project-header\s+\.header-left,\s*html\.is-win\s+\.project-header\s+\.project-info\s*\{[^}]*max-width:\s*none;/
   )
+})
+
+test('Windows keeps the chat/workbench switch (.header-center) visible', () => {
+  // The center section holds .mode-switch-capsule, the only direct chat <-> workbench toggle.
+  // A Windows-only display:none on it (added when the center held only a logo) hid the switch on every Windows build.
+  const appVue = stripComments(fs.readFileSync(APP_VUE_PATH, 'utf8'))
+  const winRules = [...appVue.matchAll(/([^{}]*html\.is-win[^{}]*)\{([^{}]*)\}/g)]
+  for (const [, selector, body] of winRules) {
+    if (!/\.header-center|\.mode-switch-capsule|\.mode-switch-item/.test(selector)) continue
+    assert.doesNotMatch(body, /display\s*:\s*none|visibility\s*:\s*hidden/, `${selector.trim()} must not hide the mode switch on Windows`)
+  }
+  // When the left section overflows (RTL + temporary project at 760px), the switch stays on top.
+  const scss = fs.readFileSync(SCSS_PATH, 'utf8')
+  assert.match(scss, /\.project-header \.header-center \{[^}]*position:\s*relative;[^}]*z-index:\s*1;/)
+  // It sits in the header's drag area, so it must stay clickable.
+  assert.match(appVue, /html\.is-desktop \.project-header \.mode-switch-capsule,/)
+  assert.match(appVue, /html\.is-desktop \.project-header \.mode-switch-item,/)
 })

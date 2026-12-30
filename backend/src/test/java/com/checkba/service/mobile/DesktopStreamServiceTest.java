@@ -127,4 +127,30 @@ class DesktopStreamServiceTest {
         svc.connect(7L, "dev1");
         assertThat(svc.onlineMs(7L, "dev1")).isZero();
     }
+
+    // ==================== 门铃不通时主动取件的电脑也算在线（dev-board#1918） ====================
+
+    @Test
+    void aDeviceThatJustCollectedByItselfIsOnlineForAShortWhile() {
+        var svc = new DesktopStreamService(now::get);
+        svc.polled(7L, "dev1");
+        assertThat(svc.isOnline(7L, "dev1")).isTrue();
+        assertThat(svc.isOnline(8L, "dev1")).isFalse();
+        assertThat(svc.lastSeenMs(7L, "dev1")).hasValue(now.get());
+        assertThat(svc.nudge(7L, "dev1", "ref")).isFalse(); // 没有门铃可按，等它自己来取
+        now.addAndGet(15_000);
+        assertThat(svc.isOnline(7L, "dev1")).isTrue();
+        now.addAndGet(1);
+        assertThat(svc.isOnline(7L, "dev1")).isFalse();
+    }
+
+    @Test
+    void pollingMarksDoNotPileUp() {
+        var svc = new DesktopStreamService(now::get);
+        for (int i = 0; i < DesktopStreamService.MAX_LAST_SEEN + 200; i++) svc.polled(7L, "dev-" + i);
+        assertThat(svc.lastSeenMs(7L, "dev-0")).isPresent().hasValue(now.get());
+        now.addAndGet(15_001);
+        svc.ping();
+        assertThat(svc.pollingCount()).isZero();
+    }
 }

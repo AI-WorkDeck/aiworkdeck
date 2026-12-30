@@ -13,9 +13,17 @@ class BoundedAttachmentReadTest {
         ExecutorService executor = Executors.newSingleThreadExecutor();
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch interrupted = new CountDownLatch(1);
+        CountDownLatch entered = new CountDownLatch(1);
+        // On a busy machine the worker can take longer than the 50 ms limit to start; the read would then be
+        // cancelled before it began and never see the interrupt this test is about.
+        Executor startsBeforeReturning = task -> {
+            executor.execute(task);
+            try { entered.await(); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        };
         try {
             assertTimeoutPreemptively(Duration.ofSeconds(2), () ->
-                    assertThrows(BoundedAttachmentRead.Unavailable.class, () -> BoundedAttachmentRead.await(executor, () -> {
+                    assertThrows(BoundedAttachmentRead.Unavailable.class, () -> BoundedAttachmentRead.await(startsBeforeReturning, () -> {
+                        entered.countDown();
                         while (release.getCount() != 0) {
                             try { release.await(); } catch (InterruptedException ignored) { interrupted.countDown(); }
                         }

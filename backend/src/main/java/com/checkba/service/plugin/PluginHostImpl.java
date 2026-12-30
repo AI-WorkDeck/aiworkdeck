@@ -5,6 +5,7 @@ package com.checkba.service.plugin;
 
 import com.checkba.model.entity.PluginJob;
 import com.checkba.model.entity.ProjectFile;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.model.entity.Tag;
 import com.checkba.plugin.api.ConflictPolicy;
 import com.checkba.plugin.api.Docs;
@@ -247,6 +248,9 @@ class PluginHostImpl implements PluginHost {
         if (f.assistantChatPolicy != null && f.assistantChatPolicy.isAssistantWorkspace(c.projectId())) {
             throw new IllegalArgumentException(LangText.of("助理对话里不能用插件", "Plugins can't be used from an assistant chat"));
         }
+        if (com.checkba.service.mobile.RemoteTurnPolicy.inRemoteCall()) {
+            throw new IllegalArgumentException(com.checkba.service.mobile.RemoteTurnPolicy.refusal());
+        }
         return c;
     }
 
@@ -277,6 +281,24 @@ class PluginHostImpl implements PluginHost {
             throw new IllegalArgumentException(LangText.of("文件不存在: ", "File not found: ") + fileId);
         }
         return pf;
+    }
+
+    /** A plugin may hand what it reads to a model, so files kept from the AI are refused here (dev-board#2801). */
+    private ProjectFile requireReadableFile(long projectId, long fileId) {
+        ProjectFile pf = requireProjectFile(projectId, fileId);
+        refuseIfKept(fileId);
+        return pf;
+    }
+
+    /** Links keep file ids for longer than the files live; a file without a record counts as kept. */
+    private boolean keptFromAi(Long fileId) {
+        return fileId != null && f.projectFileRepository.findById(fileId).filter(ProjectFileAccessService::canAiRead).isEmpty();
+    }
+
+    private void refuseIfKept(Long fileId) {
+        if (!keptFromAi(fileId)) return;
+        throw new IllegalArgumentException(f.fileAccess == null
+                ? ProjectFileAccessService.aiBlockedNotice() : f.fileAccess.aiRefusal(fileId));
     }
 
     private byte[] readBytes(ProjectFile pf) {
@@ -354,8 +376,12 @@ class PluginHostImpl implements PluginHost {
             return m;
         }
 
+        private String shownName(ProjectFile p) {
+            return ProjectFileAccessService.canAiRead(p) ? p.getName() : ProjectFileAccessService.aiBlockedName();
+        }
+
         private String pathOf(ProjectFile p, Map<Long, ProjectFile> idx) {
-            StringBuilder sb = new StringBuilder(p.getName());
+            StringBuilder sb = new StringBuilder(shownName(p));
             Long parent = p.getParentId();
             int guard = 0;
             while (parent != null && guard++ < 64) {
@@ -370,9 +396,9 @@ class PluginHostImpl implements PluginHost {
         private FileInfo info(ProjectFile p, Map<Long, ProjectFile> idx) {
             Map<String, Object> meta = readMeta(p);
             Object sha = meta.get("sha256");
-            return new FileInfo(p.getId(), p.getName(), p.getParentId(), Boolean.TRUE.equals(p.getIsFolder()),
+            return new FileInfo(p.getId(), shownName(p), p.getParentId(), Boolean.TRUE.equals(p.getIsFolder()),
                     p.getFileType(), p.getFileSize() == null ? 0L : p.getFileSize(), pathOf(p, idx),
-                    sha instanceof String s ? s : null, p.getMetaJson(),
+                    sha instanceof String s ? s : null, ProjectFileAccessService.canAiRead(p) ? p.getMetaJson() : null,
                     p.getUpdatedAt() == null ? null : p.getUpdatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());
         }
 
@@ -412,7 +438,7 @@ class PluginHostImpl implements PluginHost {
         @Override
         public InputStream open(long projectId, long fileId) {
             requireRead(projectId);
-            return new ByteArrayInputStream(readBytes(requireProjectFile(projectId, fileId)));
+            return new ByteArrayInputStream(readBytes(requireReadableFile(projectId, fileId)));
         }
 
         @Override
@@ -442,20 +468,16 @@ class PluginHostImpl implements PluginHost {
             ProjectFileService.ConflictPolicy p = policy == ConflictPolicy.RENAME
                     ? ProjectFileService.ConflictPolicy.RENAME : ProjectFileService.ConflictPolicy.FAIL;
             String type = ext(name);
-            ProjectFile created = f.projectFileService.createFile(projectId, parentId, name.trim(),
-                    type.isEmpty() ? "bin" : type, (long) data.length, null, null, c.userId(), p);
-            try {
-                f.storageServiceFactory.getStorageService().save(created.getFilePath(), new ByteArrayInputStream(data));
-            } catch (Exception e) {
-                throw new IllegalStateException(LangText.of("写入文件失败: ", "Failed to write file: ") + e.getMessage(), e);
-            }
+            // 登记与正文一次写成：写不进去就整笔撤回，不留空登记与空文件
+            ProjectFile created = f.projectFileService.createFileWithContent(projectId, parentId, name.trim(),
+                    type.isEmpty() ? "bin" : type, c.userId(), p, data, null);
             return info(created, index(projectId));
         }
 
         @Override
         public FileInfo move(long projectId, long fileId, Long newParentId) {
             ToolCall c = requireWrite(projectId);
-            requireProjectFile(projectId, fileId);
+            ProjectFileAccessService.requireNotLocalAiPlace(requireProjectFile(projectId, fileId));
             if (newParentId != null) {
                 ProjectFile target = requireProjectFile(projectId, newParentId);
                 if (!Boolean.TRUE.equals(target.getIsFolder())) {
@@ -469,7 +491,7 @@ class PluginHostImpl implements PluginHost {
         @Override
         public FileInfo rename(long projectId, long fileId, String newName) {
             ToolCall c = requireWrite(projectId);
-            requireProjectFile(projectId, fileId);
+            ProjectFileAccessService.requireNotLocalAiPlace(requireProjectFile(projectId, fileId));
             ProjectFile renamed = f.projectFileService.rename(fileId, newName, c.userId());
             return info(renamed, index(projectId));
         }
@@ -520,7 +542,7 @@ class PluginHostImpl implements PluginHost {
         @Override
         public String extract(long projectId, long fileId, int maxChars) {
             requireRead(projectId);
-            ProjectFile p = requireProjectFile(projectId, fileId);
+            ProjectFile p = requireReadableFile(projectId, fileId);
             String s;
             try {
                 s = f.documentTextService.extractText(p);
@@ -534,7 +556,7 @@ class PluginHostImpl implements PluginHost {
         @Override
         public OcrResult ocr(long projectId, long fileId, OcrOptions o) {
             ToolCall c = requireRead(projectId);
-            ProjectFile p = requireProjectFile(projectId, fileId);
+            ProjectFile p = requireReadableFile(projectId, fileId);
             // 每页都走云端 OCR：用户的「扫描件识别」不是「允许云端识别并计费」时不上传（dev-board#1901）
             String blocked = new com.checkba.service.ocr.OcrCloudConsent(f.systemSettingService).blockedReason(c.userId(), p.getName());
             if (blocked != null) throw new IllegalStateException(blocked);
@@ -587,7 +609,7 @@ class PluginHostImpl implements PluginHost {
         @Override
         public List<String> pdfPageTexts(long projectId, long fileId, int fromPage, int toPage) {
             requireRead(projectId);
-            ProjectFile p = requireProjectFile(projectId, fileId);
+            ProjectFile p = requireReadableFile(projectId, fileId);
             List<String> out = new ArrayList<>();
             Path tmp = copyToTemp(p);
             try (PDDocument doc = Loader.loadPDF(tmp.toFile())) {
@@ -639,7 +661,8 @@ class PluginHostImpl implements PluginHost {
         @Override
         public List<TagInfo> tagsOf(long projectId, long fileId) {
             requireRead(projectId);
-            requireProjectFile(projectId, fileId);
+            // tags can carry the parties' names
+            if (!ProjectFileAccessService.canAiRead(requireProjectFile(projectId, fileId))) return List.of();
             return f.fileTagService.getTagsByFileId(fileId).stream().map(this::info).toList();
         }
     }
@@ -667,19 +690,21 @@ class PluginHostImpl implements PluginHost {
         }
 
         private LinkView out(EvidenceLinkViews.LinkView v) {
+            boolean docKept = keptFromAi(v.docFileId());
             List<TargetView> ts = v.targets() == null ? List.of() : v.targets().stream().map(t -> new TargetView(
                     t.id() == null ? 0 : t.id(), t.fileId() == null ? 0 : t.fileId(),
-                    t.file() == null ? null : t.file().name(),
-                    t.locator() == null || t.locator().isNull() ? null : t.locator().toString(),
+                    t.file() == null ? null : keptFromAi(t.fileId()) ? ProjectFileAccessService.aiBlockedName() : t.file().name(),
+                    t.locator() == null || t.locator().isNull() || keptFromAi(t.fileId()) ? null : t.locator().toString(),
                     t.relation(), t.method())).toList();
             return new LinkView(v.id() == null ? 0 : v.id(), v.linkKey(), v.docFileId() == null ? 0 : v.docFileId(),
-                    v.anchorText(), v.sectionPath(), v.sectionTitle(), v.status(), ts);
+                    docKept ? null : v.anchorText(), docKept ? null : v.sectionPath(), docKept ? null : v.sectionTitle(), v.status(), ts);
         }
 
         @Override
         public LinkView create(long projectId, long docFileId, String linkKey, String anchorText, String sectionPath,
                                String sectionTitle, List<TargetInput> targets) {
             ToolCall c = requireWrite(projectId);
+            refuseIfKept(docFileId);
             return out(f.evidenceLinkService.create(c.userId(), projectId, docFileId, linkKey, anchorText,
                     sectionPath, sectionTitle, com.checkba.model.entity.EvidenceLink.KIND_PLUGIN, in(targets)));
         }
@@ -693,6 +718,7 @@ class PluginHostImpl implements PluginHost {
             if (targets == null || targets.isEmpty()) {
                 throw new IllegalArgumentException(LangText.of("至少要有一条底稿", "At least one evidence target is required"));
             }
+            refuseIfKept(docFileId);
             // 建链要走 worker，必须有会话；与 Docs.exec 同一套约束
             if (!StringUtils.hasText(c.conversationId())) throw new IllegalStateException("no active conversation");
             return withConversation(c.conversationId(), () -> out(f.evidenceAnchorService.linkAtQuote(
@@ -793,7 +819,17 @@ class PluginHostImpl implements PluginHost {
                 throw new IllegalArgumentException(LangText.of(
                         "编辑器原语不在白名单内: ", "Editor action not allowed: ") + action);
             }
+            // a background job has no tool context, so the bridge cannot check the file named here
+            if (params != null) refuseIfKept(fileIdOf(params.get("fileId")));
             return withConversation(conv, () -> f.editorBridgeService.executeEditorCommand(action, params == null ? Map.of() : params));
+        }
+
+        private static Long fileIdOf(Object id) {
+            try {
+                return Long.valueOf(String.valueOf(id).trim());
+            } catch (NumberFormatException notAnId) {
+                return null;
+            }
         }
 
         @Override
@@ -842,7 +878,7 @@ class PluginHostImpl implements PluginHost {
 
         @Override
         public void set(String key, String value) {
-            enter();
+            f.requireSettingWriter(pluginId, key, enter().userId());
             f.systemSettingService.set(key(key), value);
         }
 
@@ -866,14 +902,18 @@ class PluginHostImpl implements PluginHost {
         public String complete(String systemPrompt, String userPrompt, LlmOptions o) {
             ToolCall c = enter();
             if (!StringUtils.hasText(userPrompt)) throw new IllegalArgumentException("userPrompt required");
+            // 案卷已删：还在跑的插件任务不再花钱（dev-board#3032）
+            if (f.presence != null && !f.presence.exists(c.projectId())) {
+                throw new IllegalStateException(LangText.of("项目已删除", "Project has been deleted"));
+            }
             LlmOptions opt = o == null ? LlmOptions.cheap() : o;
             // 平台通道：modelId 为空走辅助模型（便宜档，与自动打标签同一条）；温度/最大 token 由通道侧模型配置决定
             // dev-board#2280：插件点名的模型也受零留存约束——名单外的改走零留存辅助模型
-            String modelId = StringUtils.hasText(opt.modelId())
-                    ? f.chatModelFactory.namedHelperModelId(opt.modelId(), f.chatModelFactory.helperKeyModel())
-                    : f.chatModelFactory.auxModelIdInEffect();
             ChatLanguageModel model = StringUtils.hasText(opt.modelId())
-                    ? f.chatModelFactory.getChatModel(modelId) : f.chatModelFactory.getAuxChatModel();
+                    ? f.chatModelFactory.getChatModel(
+                            f.chatModelFactory.namedHelperModelId(opt.modelId(), f.chatModelFactory.helperKeyModel()))
+                    : f.chatModelFactory.getAuxChatModel();
+            String modelId = f.chatModelFactory.modelIdOf(model);
             List<ChatMessage> messages = new ArrayList<>();
             if (StringUtils.hasText(systemPrompt)) messages.add(SystemMessage.from(systemPrompt));
             messages.add(UserMessage.from(userPrompt));

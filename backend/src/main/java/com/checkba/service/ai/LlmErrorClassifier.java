@@ -65,6 +65,9 @@ public final class LlmErrorClassifier {
      */
     public static final String DATA_POLICY_UNAVAILABLE_MARKER = "AI_DATA_POLICY_UNAVAILABLE";
 
+    /** 模型正常收了尾却没有给出回答（dev-board#2894，{@link Kind#EMPTY_ANSWER}）。 */
+    public static final String EMPTY_ANSWER_MARKER = "AI_EMPTY_ANSWER";
+
     private LlmErrorClassifier() {
     }
 
@@ -80,6 +83,11 @@ public final class LlmErrorClassifier {
          * （{@link #requiresZeroRetentionFailover}），一个都没有就终态提示，绝不落到会留存提示的模型上。
          */
         DATA_POLICY_UNAVAILABLE(0, 0),
+        /**
+         * 流正常结束、没有正文也没有工具调用（dev-board#2894，{@code EmptyResponseException}）：这一次照样计费，
+         * 所以不在同一模型上重试；编排器一轮只换一次模型，本轮已改过东西时不换。
+         */
+        EMPTY_ANSWER(0, 0),
         /** 地域拒绝（403 + 地域语义）：同一网络重试永远不会好，只能换到区域无关的模型 */
         REGION_BLOCKED(0, 0),
         /**
@@ -166,10 +174,11 @@ public final class LlmErrorClassifier {
                         "is currently unavailable (possibly retired)");
                 case DATA_POLICY_UNAVAILABLE -> com.checkba.service.LangText.of("暂时不可用",
                         "is temporarily unavailable");
+                case EMPTY_ANSWER -> com.checkba.service.LangText.of("没有给出回答", "gave no answer");
                 case REGION_BLOCKED -> com.checkba.service.LangText.of("在当前网络环境不可用（服务商按地域拒绝）",
                         "is unavailable on the current network (rejected by the provider for this region)");
-                case QUOTA_EXHAUSTED -> com.checkba.service.LangText.of("账户额度不足",
-                        "ran out of account credit");
+                case QUOTA_EXHAUSTED -> com.checkba.service.LangText.of("账户余额不足",
+                        "ran out of account balance");
                 case CONTEXT_OVERFLOW -> com.checkba.service.LangText.of("上下文超出模型窗口",
                         "exceeded the model's context window");
                 case NETWORK_UNREACHABLE -> com.checkba.service.LangText.of(
@@ -189,12 +198,16 @@ public final class LlmErrorClassifier {
      */
     public static String taggedErrorMessage(Kind kind, String raw) {
         String body = raw == null ? "" : raw;
+        if (body.startsWith(com.checkba.service.ai.own.OwnAiException.MARKER + ":")) {
+            return body;
+        }
         return switch (kind) {
             case REGION_BLOCKED -> REGION_BLOCKED_MARKER + ": " + body;
             case QUOTA_EXHAUSTED -> QUOTA_EXHAUSTED_MARKER + ": " + body;
             case CONTEXT_OVERFLOW -> CONTEXT_OVERFLOW_MARKER + ": " + body;
             case NETWORK_UNREACHABLE -> NETWORK_UNREACHABLE_MARKER + ": " + body;
             case DATA_POLICY_UNAVAILABLE -> DATA_POLICY_UNAVAILABLE_MARKER + ": " + body;
+            case EMPTY_ANSWER -> EMPTY_ANSWER_MARKER + ": " + body;
             default -> body;
         };
     }
@@ -210,6 +223,10 @@ public final class LlmErrorClassifier {
      * @param kind 可为 null（取消分支等拿不到分类的路径），此时只做传输类判定
      */
     public static String taggedErrorMessage(Kind kind, Throwable err) {
+        com.checkba.service.ai.own.OwnAiException own = findOwnAi(err);
+        if (own != null) {
+            return own.taggedMessage();
+        }
         String raw = err == null || err.getMessage() == null ? "" : err.getMessage();
         if (kind != null) {
             String tagged = taggedErrorMessage(kind, raw);
@@ -218,6 +235,26 @@ public final class LlmErrorClassifier {
             if (!tagged.equals(raw)) return tagged;
         }
         return isNetworkUnreachable(err) ? NETWORK_UNREACHABLE_MARKER + ": " + raw : raw;
+    }
+
+    static com.checkba.service.ai.own.OwnAiException findOwnAi(Throwable err) {
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof com.checkba.service.ai.own.OwnAiException own) return own;
+        }
+        return null;
+    }
+
+    private static Kind classifyOwnAi(com.checkba.service.ai.own.OwnAiException.Reason reason) {
+        return switch (reason) {
+            case RATE_LIMITED -> Kind.RATE_LIMITED;
+            case BUSY -> Kind.TRANSIENT;
+            case UNREACHABLE -> Kind.NETWORK_UNREACHABLE;
+            case CONTEXT -> Kind.CONTEXT_OVERFLOW;
+            case NO_BALANCE -> Kind.QUOTA_EXHAUSTED;
+            case REGION -> Kind.REGION_BLOCKED;
+            case MODEL_UNAVAILABLE -> Kind.MODEL_UNAVAILABLE;
+            case NO_KEY, NOT_READY, INVALID_KEY, NO_ACCESS, REFUSED, OTHER -> Kind.FATAL;
+        };
     }
 
     /**
@@ -304,10 +341,48 @@ public final class LlmErrorClassifier {
     }
 
     /**
+     * The balance of the account that pays for this request is too low: refused by the gateway (402) or already when its key
+     * was fetched (409 no_credits). Our own OpenRouter account running dry is not that, and no user can top it up (dev-board#3010).
+     */
+    public static boolean isPayerBalance(Throwable err) {
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof com.checkba.service.account.AccountException account) return "no_credits".equals(account.getReason());
+        }
+        return classify(err) == Kind.QUOTA_EXHAUSTED && !"openrouter_credits".equals(limitSource(err));
+    }
+
+    /**
+     * Surely nothing was charged for this failed request: it never left, or was refused before a model ran. False when in doubt
+     * (a timeout, a broken connection, a gateway error), because the model may have answered all the same (dev-board#3010).
+     */
+    public static boolean isSurelyUncharged(Throwable err) {
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof com.checkba.service.account.AccountException || t instanceof ChatModelFactory.RegionNotAllowedException) return true;
+            if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http)
+                return http.code() == 503 || http.code() >= 400 && http.code() < 500 && http.code() != 408;
+        }
+        return classify(err) == Kind.NETWORK_UNREACHABLE;
+    }
+
+    /** 异常链上的「没有给出回答」；没有返回 null。 */
+    static OpenRouterStreamingChatModel.EmptyResponseException emptyAnswer(Throwable err) {
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof OpenRouterStreamingChatModel.EmptyResponseException empty) return empty;
+        }
+        return null;
+    }
+
+    /**
      * 按异常链分类。就近优先：链上先出现的判定生效，避免外层包装异常的通用文案盖过内层状态码。
      */
     public static Kind classify(Throwable err) {
+        // 按类型认、整条链都看：外层包装异常的文案不许先把它判成别的
+        if (findOwnAi(err) == null && emptyAnswer(err) != null) return Kind.EMPTY_ANSWER;
         for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof com.checkba.service.ai.own.OwnAiException own) {
+                return classifyOwnAi(own.reason());
+            }
+            if (t instanceof ChatModelFactory.RegionNotAllowedException) return Kind.REGION_BLOCKED;
             // 结构化状态码优先：OpenAI 兼容通道（含 OpenRouter）的 message 是原始响应体，
             // 里面不一定出现「status code: NNN」字样，靠文本匹配会把 429 当未知错误直接终局
             if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http) {
@@ -353,6 +428,17 @@ public final class LlmErrorClassifier {
      * <p>配额判定先于 429：余额耗尽很多服务商也回 429（OpenRouter 则是 402），
      * 顺序反了会把「没钱了」当限流退避重试两轮、再换模型白探一次，用户最后才看到真实原因。
      */
+    /**
+     * 日志用：拒绝属于哪一种固定说法（评测脚本据此认出「这个模型在本出口用不了」，不当瞬时故障重跑）。
+     * 只给类别名，不带原文；都不是就是 "-"。
+     */
+    static String refusal(String body) {
+        String b = body == null ? "" : body.toLowerCase(Locale.ROOT);
+        if (b.contains("terms of service") || b.contains("prohibited due to a violation")) return "provider_terms";
+        if (b.contains("no endpoints")) return "no_endpoints";
+        return looksLikeRegionRejection(b) ? "region" : "-";
+    }
+
     public static Kind classifyStatusCode(int code, String body) {
         if (code == 402) return Kind.QUOTA_EXHAUSTED;
         if (code >= 400 && code < 500 && looksLikeQuotaExhaustion(body)) return Kind.QUOTA_EXHAUSTED;
@@ -399,7 +485,8 @@ public final class LlmErrorClassifier {
                 || b.contains("quota exceeded") || b.contains("quota exhausted")
                 || b.contains("exceeded your current quota")
                 || b.contains("out of credits") || b.contains("credits exhausted")
-                || b.contains("balance is insufficient") || b.contains("余额不足");
+                || b.contains("balance is insufficient") || b.contains("余额不足")
+                || com.checkba.service.account.TopUp.isUsedUp(b);
     }
 
     /**

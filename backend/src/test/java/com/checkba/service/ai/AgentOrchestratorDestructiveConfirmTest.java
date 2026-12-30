@@ -68,6 +68,7 @@ class AgentOrchestratorDestructiveConfirmTest {
     private List<String> sseData;
     private AgentOrchestrator orchestrator;
     private ProjectFileService projectFiles;
+    private EditorBridgeService editorBridge;
     private ProjectAiMessageService messageService;
 
     private static final AiMessage CONNECT_FAILS = AiMessage.from("<connect fails>");
@@ -90,7 +91,7 @@ class AgentOrchestratorDestructiveConfirmTest {
         org.junit.jupiter.api.Assertions.fail("run " + conversationId + " did not settle: " + model.calls.get() + " requests");
     }
 
-    private static final class ScriptModel implements StreamingChatLanguageModel {
+    private static class ScriptModel implements StreamingChatLanguageModel {
         private final List<AiMessage> script;
         final AtomicInteger calls = new AtomicInteger();
         volatile List<ChatMessage> lastMessages = List.of();
@@ -172,18 +173,26 @@ class AgentOrchestratorDestructiveConfirmTest {
         orchestrator = new AgentOrchestrator(
                 chatModelFactory, messageService, sse, mock(TokenUsageService.class), assembler,
                 toolRegistry, skillRouter, parser, mock(MemoryPipelineService.class),
-                projectFiles = mock(ProjectFileService.class), mock(EditorBridgeService.class),
+                projectFiles = mock(ProjectFileService.class), editorBridge = mock(EditorBridgeService.class),
                 mock(ConversationFileChangeService.class), mock(TodoListService.class),
                 mock(DocumentCheckpointService.class), runState,
                 mock(com.checkba.version.WorkSessionService.class), new AiFailoverProperties(),
                 new RunLoopCompactor(contextProperties, new ContextCompressor(null, null, contextProperties)),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.telemetry.TelemetryTurnTracker.class),
-                mock(com.checkba.service.telemetry.MatterClassifierService.class),
                 new com.checkba.service.ai.OfficePassStateStore());
     }
 
     private ScriptModel run(String conversationId, String message, AiMessage... script) {
+        return run(false, conversationId, message, script);
+    }
+
+    /** 从手机或网页发来的一条（dev-board#1918）。 */
+    private ScriptModel runRemote(String conversationId, String message, AiMessage... script) {
+        return run(true, conversationId, message, script);
+    }
+
+    private ScriptModel run(boolean remote, String conversationId, String message, AiMessage... script) {
         ScriptModel model = new ScriptModel(List.of(script));
         when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(model);
         AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
@@ -191,6 +200,7 @@ class AgentOrchestratorDestructiveConfirmTest {
         request.setConversationId(conversationId);
         request.setMessage(message);
         request.setModel(MODEL);
+        request.setRemoteReadOnly(remote);
         orchestrator.handleUserMessage(request, 7L);
         return model;
     }
@@ -306,6 +316,256 @@ class AgentOrchestratorDestructiveConfirmTest {
         assertNull(askUserEvent());
     }
 
+    // ---------------------------------------------------------------- 第一次用到按次收费的服务（dev-board#2827）
+
+    private static final String LAW_ARGS = "{\"query\":\"违约金过高\"}";
+    private final java.util.Map<String, String> settings = new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile String pricing = "{\"pricing\":[{\"service\":\"pkulaw\",\"op\":\"*\",\"unit\":\"call\",\"enabled\":true,\"creditsPerUnit\":60}]}";
+    private com.checkba.service.ai.mcp.UserMcpConnectionService ownConnections;
+
+    private com.checkba.service.account.AccountService reviewAccount;
+    private volatile String paidSite = "cn";
+    /** 每次真正调用法律检索时，允许花的是哪个账户（null = 不限）。 */
+    private final List<String> spentAs = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private void paidServices() {
+        com.checkba.service.SystemSettingService store = mock(com.checkba.service.SystemSettingService.class);
+        when(store.get(anyString(), any())).thenAnswer(inv -> settings.getOrDefault(inv.<String>getArgument(0), inv.getArgument(1)));
+        doAnswer(inv -> settings.put(inv.getArgument(0), inv.getArgument(1))).when(store).set(anyString(), any());
+        var account = mock(com.checkba.service.account.AccountService.class);
+        reviewAccount = account;
+        when(account.currentKeyOrNull()).thenReturn("awdk_test");
+        var gateway = mock(com.checkba.service.platform.PlatformGatewayClient.class);
+        when(gateway.getPricing(org.mockito.ArgumentMatchers.anyInt())).thenAnswer(inv -> {
+            if (pricing == null) throw new IllegalStateException("website does not answer");
+            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(pricing);
+        });
+        var site = mock(com.checkba.service.site.SiteProfileService.class);
+        when(site.currentSite()).thenAnswer(inv -> paidSite);
+        // Key 的写法「账户/第几次登录」
+        when(account.payer()).thenAnswer(inv -> {
+            String key = account.currentKeyOrNull();
+            return key == null ? "" : paidSite + ":" + key.split("/")[0] + "#" + key;
+        });
+        ownConnections = mock(com.checkba.service.ai.mcp.UserMcpConnectionService.class);
+        var prices = new com.checkba.service.platform.PaidServicePrices(
+                new com.checkba.service.platform.ExternalProviderResolver(store, true), store, account, gateway, site);
+        prices.setUserConnections(ownConnections);
+        orchestrator.setPaidServicePrices(prices);
+        when(toolRegistry.hasTool("law_search")).thenReturn(true);
+        when(toolRegistry.execute(eq("law_search"), any(), any())).thenAnswer(inv -> {
+            spentAs.add(String.valueOf(com.checkba.service.platform.PaidCallScope.payer()));
+            return new ToolRegistry.ToolResult("民法典第五百八十五条", null, true);
+        });
+    }
+
+    private static AiMessage lawCall() {
+        return AiMessage.from(List.of(ToolExecutionRequest.builder().id("l1").name("law_search").arguments(LAW_ARGS).build()));
+    }
+
+    private static List<String> labels(String card) {
+        return cn.hutool.json.JSONUtil.parseObj(card).getJSONArray("options").stream()
+                .map(o -> ((cn.hutool.json.JSONObject) o).getStr("label")).toList();
+    }
+
+    private void assertAskedPrice(ScriptModel model, String conv) {
+        assertEquals(1, model.calls.get(), "问了价格就停下");
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+        assertEquals(AgentRunStateService.RunStatus.AWAITING_INPUT, runState.get(conv).status());
+        String question = cn.hutool.json.JSONUtil.parseObj(askUserEvent()).getStr("question");
+        assertTrue(question.contains("法规、案例检索") && question.contains("¥0.6 / 次"), question);
+        assertEquals(List.of("继续", "先不用"), labels(askUserEvent()));
+    }
+
+    @Test
+    @DisplayName("第一次用收费的法律检索：先给价格并停下，一次也不调用；点「继续」按原参数调一次，之后不再问")
+    void firstPaidLookupShowsThePriceBeforeAnyCall() {
+        paidServices();
+        assertAskedPrice(run("conv-p1", "查一下违约金", lawCall(), AiMessage.from("不该被用到")), "conv-p1");
+
+        ScriptModel second = run("conv-p1", answer(askUserEvent(), "继续"), AiMessage.from("查到了"));
+        verify(toolRegistry, times(1)).execute(eq("law_search"), eq(LAW_ARGS), any());
+        assertTrue(lastUserText(second).contains("民法典第五百八十五条"), lastUserText(second));
+
+        sseEvents.clear(); sseData.clear();
+        run("conv-p2", "再查一次", lawCall(), AiMessage.from("查到了"));
+        assertNull(askUserEvent(), "看过价格的服务不再停");
+        verify(toolRegistry, times(2)).execute(eq("law_search"), eq(LAW_ARGS), any());
+    }
+
+    @Test
+    @DisplayName("收费前的价格卡：XML 路径同口径")
+    void xmlPathShowsThePriceToo() {
+        paidServices();
+        when(parser.containsToolCall(org.mockito.ArgumentMatchers.<String>any())).thenAnswer(inv -> String.valueOf((Object) inv.getArgument(0)).contains("law_search"));
+        when(parser.parse(org.mockito.ArgumentMatchers.<String>any())).thenReturn(List.of(new XmlToolCallParser.ParsedCall(
+                "law_search", LAW_ARGS, "law_search(...)", null)));
+        assertAskedPrice(run("conv-p3", "查一下违约金", AiMessage.from("<tool_code>law_search(query='违约金过高')</tool_code>")), "conv-p3");
+    }
+
+    @Test
+    @DisplayName("点「先不用」或另写一句：不调用、不扣费，下次还问")
+    void notNowNeverCallsThePaidService() {
+        paidServices();
+        run("conv-p4", "查一下违约金", lawCall());
+        String card = askUserEvent();
+        ScriptModel second = run("conv-p4", answer(card, "先不用"), AiMessage.from("好"));
+        assertTrue(lastUserText(second).contains("没有扣费"), lastUserText(second));
+        // 删除确认的「执行」不能当作同意价格
+        sseEvents.clear(); sseData.clear();
+        run("conv-p5", "查一下违约金", lawCall());
+        run("conv-p5", answer(askUserEvent(), "执行"), AiMessage.from("好"));
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+        sseEvents.clear(); sseData.clear();
+        run("conv-p6", "查一下违约金", lawCall());
+        assertNotNull(askUserEvent());
+    }
+
+    @Test
+    @DisplayName("查不到价格：说没有扣费，给「重试」「先不用」，不调用；重试查到价格后仍先看价格再调用")
+    void unknownPriceNeverCallsThePaidService() {
+        paidServices();
+        String known = pricing;
+        pricing = null;
+        run("conv-p7", "查一下违约金", lawCall());
+        String card = askUserEvent();
+        String question = cn.hutool.json.JSONUtil.parseObj(card).getStr("question");
+        assertTrue(question.contains("暂时查不到价格，没有扣费"), question);
+        assertFalse(question.contains("¥"), question);
+        assertEquals(List.of("重试", "先不用"), labels(card));
+
+        pricing = known;
+        sseEvents.clear(); sseData.clear();
+        ScriptModel retry = run("conv-p7", answer(card, "重试"), AiMessage.from("不该被用到"));
+        assertEquals(0, retry.calls.get(), "重试只是再问一次价格");
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+        assertEquals(List.of("继续", "先不用"), labels(askUserEvent()));
+        run("conv-p7", answer(askUserEvent(), "继续"), AiMessage.from("查到了"));
+        verify(toolRegistry, times(1)).execute(eq("law_search"), eq(LAW_ARGS), any());
+    }
+
+    @Test
+    @DisplayName("这个站点没有开放的服务：官网会拒绝、不扣费，不拿价格卡挡住")
+    void aServiceThatIsNotSoldIsNotAsked() {
+        paidServices();
+        pricing = "{\"pricing\":[{\"service\":\"pkulaw\",\"op\":\"*\",\"enabled\":false,\"creditsPerUnit\":60}]}";
+        run("conv-p9", "查一下违约金", lawCall(), AiMessage.from("没有开放"));
+        assertNull(askUserEvent());
+        verify(toolRegistry, times(1)).execute(eq("law_search"), any(), any());
+    }
+
+    @Test
+    @DisplayName("用户自己接的账号不从余额扣，不问价格")
+    void ownConnectionIsNotAsked() {
+        paidServices();
+        when(ownConnections.hasOverride("pkulaw")).thenReturn(true);
+        run("conv-p8", "查一下违约金", lawCall(), AiMessage.from("查到了"));
+        assertNull(askUserEvent());
+        verify(toolRegistry, times(1)).execute(eq("law_search"), any(), any());
+    }
+
+    private static final String ASK_ON_COMPUTER = "还没有在电脑上同意过价格";
+
+    @Test
+    @DisplayName("远程一轮、价格没在电脑上同意过：不出价格卡、不调用，说到电脑上完成；同意过的照旧查，用的是同意过的账户")
+    void aRemoteTurnNeverAsksForAPrice() {
+        paidServices();
+        ScriptModel model = runRemote("conv-r1", "查一下违约金", lawCall(), AiMessage.from("要在电脑上查"));
+        assertNull(askUserEvent(), "远程不出价格卡");
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+        assertTrue(anyMessageContains(model, ASK_ON_COMPUTER) && anyMessageContains(model, "不要重试"));
+
+        settings.put("price.agreed.cn:awdk_test.pkulaw", "true");
+        runRemote("conv-r2", "查一下违约金", lawCall(), AiMessage.from("查到了"));
+        assertNull(askUserEvent());
+        assertEquals(List.of("cn:awdk_test#awdk_test"), spentAs);
+    }
+
+    @Test
+    @DisplayName("远程一轮的价格：XML 路径同口径")
+    void aRemoteTurnNeverAsksForAPriceOnTheXmlPath() {
+        paidServices();
+        when(parser.containsToolCall(org.mockito.ArgumentMatchers.<String>any())).thenAnswer(inv -> String.valueOf((Object) inv.getArgument(0)).contains("law_search"));
+        when(parser.parse(org.mockito.ArgumentMatchers.<String>any())).thenReturn(List.of(new XmlToolCallParser.ParsedCall(
+                "law_search", LAW_ARGS, "law_search(...)", null)));
+        ScriptModel model = runRemote("conv-r3", "查一下违约金",
+                AiMessage.from("<tool_code>law_search(query='违约金过高')</tool_code>"), AiMessage.from("要在电脑上查"));
+        assertNull(askUserEvent());
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+        assertTrue(anyMessageContains(model, ASK_ON_COMPUTER));
+    }
+
+    @Test
+    @DisplayName("电脑上弹的价格卡在手机上点「继续」：不算同意，不记、不调用、不扣费，也不另出卡")
+    void continuingAPriceCardRemotelyIsNotConsent() {
+        paidServices();
+        run("conv-r4", "查一下违约金", lawCall());
+        String card = askUserEvent();
+        assertNotNull(card);
+        sseEvents.clear(); sseData.clear();
+        ScriptModel model = runRemote("conv-r4", answer(card, "继续"), AiMessage.from("好"));
+        assertTrue(spentAs.isEmpty(), spentAs.toString());
+        assertFalse(settings.keySet().toString().contains("price.agreed"), settings.toString());
+        assertNull(askUserEvent());
+        assertTrue(anyMessageContains(model, ASK_ON_COMPUTER));
+
+        // 卡是给 A 看的，现在是以前同意过的 B：远程同样不调用
+        settings.put("price.agreed.cn:b.pkulaw", "true");
+        String another = askedCard("conv-r5");
+        when(reviewAccount.currentKeyOrNull()).thenReturn("b");
+        sseEvents.clear(); sseData.clear();
+        runRemote("conv-r5", answer(another, "继续"), AiMessage.from("好"));
+        assertTrue(spentAs.isEmpty(), spentAs.toString());
+        assertNull(askUserEvent());
+    }
+
+    // ---------------------------------------------------------------- 留不下修订痕迹（dev-board#2839）
+
+    private static AskUserQuestion untrackedQuestion() {
+        return AskUserQuestion.of("要直接改吗？", "[\"直接改\",\"只写批注\",\"不要动\"]", false, "确认", "editor-track-abc").withoutOther();
+    }
+
+    private void assertAskedAboutTracking(ScriptModel model, String conv) {
+        assertEquals(1, model.calls.get(), "问了律师就停下，不再请求模型");
+        verify(toolRegistry, times(1)).execute(eq("doc_find_replace"), any(), any());
+        verify(toolRegistry, never()).execute(eq("doc_delete_text"), any(), any());
+        assertEquals(AgentRunStateService.RunStatus.AWAITING_INPUT, runState.get(conv).status());
+        assertNotNull(askUserEvent());
+        assertTrue(askUserEvent().contains("editor-track-abc"));
+    }
+
+    @Test
+    @DisplayName("编辑器因留不下修订没写：问律师并停下，同一批后面的改动不执行；答复后不重放，模型收到现状")
+    void untrackedRefusalAsksAndStops() {
+        when(toolRegistry.execute(eq("doc_find_replace"), any(), any())).thenReturn(new ToolRegistry.ToolResult("{\"error\":\"x\"}", null, false));
+        when(editorBridge.takeUntrackedQuestion("conv-u1")).thenReturn(null, untrackedQuestion(), null);
+        ScriptModel model = run("conv-u1", "把甲方改成买方", AiMessage.from(List.of(
+                ToolExecutionRequest.builder().id("t1").name("doc_find_replace").arguments("{}").build(),
+                ToolExecutionRequest.builder().id("t2").name("doc_delete_text").arguments("{}").build())), AiMessage.from("不该被用到"));
+        assertAskedAboutTracking(model, "conv-u1");
+
+        String reply = answer(askUserEvent(), "直接改");
+        when(editorBridge.applyUntrackedAnswer("conv-u1", reply)).thenReturn("还没有写入，重新调用");
+        ScriptModel second = run("conv-u1", reply, AiMessage.from("好"));
+        assertEquals("还没有写入，重新调用", lastUserText(second));
+        verify(toolRegistry, times(1)).execute(eq("doc_find_replace"), any(), any());
+        var order = org.mockito.Mockito.inOrder(editorBridge);
+        order.verify(editorBridge, times(2)).clearForNewRun("conv-u1");
+        order.verify(editorBridge).applyUntrackedAnswer("conv-u1", reply);
+    }
+
+    @Test
+    @DisplayName("XML 兜底路径同口径：留不下修订也问律师并停下")
+    void untrackedRefusalAsksOnTheXmlPathToo() {
+        when(toolRegistry.execute(eq("doc_find_replace"), any(), any())).thenReturn(new ToolRegistry.ToolResult("{\"error\":\"x\"}", null, false));
+        when(editorBridge.takeUntrackedQuestion("conv-u2")).thenReturn(null, untrackedQuestion(), null);
+        when(parser.containsToolCall(org.mockito.ArgumentMatchers.<String>any())).thenAnswer(inv -> String.valueOf((Object) inv.getArgument(0)).contains("doc_find_replace"));
+        when(parser.parse(org.mockito.ArgumentMatchers.<String>any())).thenReturn(List.of(
+                new XmlToolCallParser.ParsedCall("doc_find_replace", "{}", "doc_find_replace()", null),
+                new XmlToolCallParser.ParsedCall("doc_delete_text", "{}", "doc_delete_text()", null)));
+        assertAskedAboutTracking(run("conv-u2", "把甲方改成买方",
+                AiMessage.from("<tool_code>doc_find_replace()</tool_code>"), AiMessage.from("不该被用到")), "conv-u2");
+    }
+
     @Test
     @DisplayName("参数摘要只给标识与数量，不回显大段正文")
     void argsSummaryDoesNotLeakBulkContent() {
@@ -375,9 +635,42 @@ class AgentOrchestratorDestructiveConfirmTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"team", "firm", "user", ""})
-    @DisplayName("交办运行（复审 12c）：记忆工具只读本项目；team / firm / 个人空间的读取一律拒绝，不执行")
-    void anAssignmentRunCannotReadMemoryOutsideTheMatter(String scope) {
+    @ValueSource(booleans = {true, false})
+    @DisplayName("交办：确认之后、执行之前任何一步出错，这份确认都要收回")
+    void anApprovalIsWithdrawnWhenAStepBeforeTheToolFails(boolean processEventFails) {
+        when(toolRegistry.requiresConfirmation("create_assignment")).thenReturn(true);
+        String conv = "conv-a-fail-" + processEventFails;
+        run(conv, "每周一出进展", assignmentCall("{\"title\":\"周报\",\"instruction\":\"出本案进展\",\"triggerType\":\"SCHEDULE\","
+                + "\"frequency\":\"WEEKLY\",\"dayOfWeek\":1,\"timeOfDay\":\"09:00\"}"));
+        String card = askUserEvent();
+        assertNotNull(card);
+        var reached = new java.util.concurrent.atomic.AtomicBoolean();
+        if (processEventFails) {
+            doAnswer(inv -> {
+                if (String.valueOf((Object) inv.getArgument(2)).contains("create_assignment(")) {
+                    reached.set(true);
+                    throw new IllegalStateException("injected");
+                }
+                return null;
+            }).when(sse).send(any(), eq("text_delta"), any());
+        } else {
+            doAnswer(inv -> { reached.set(true); throw new IllegalStateException("injected"); })
+                    .when(editorBridge).setCurrentConversationId(conv);
+        }
+        try {
+            run(conv, answer(card, "确认"), AiMessage.from("好的"));
+        } catch (IllegalStateException injected) {
+            // how the turn reports the failure is not what this test is about
+        }
+        assertTrue(reached.get(), "the failure was injected");
+        verify(toolRegistry, never()).execute(eq("create_assignment"), any(), any());
+        assertNull(com.checkba.service.assignment.AssignmentConfirmation.takeApproved(conv), "nothing left to pick up");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"project", "team", "firm", "user", ""})
+    @DisplayName("交办运行：记忆文档一律不读，本项目的也不读，不执行")
+    void anAssignmentRunCannotReadMemoryDocuments(String scope) {
         String args = "{\"scope\":\"" + scope + "\",\"path\":\"remember.md\"}";
         ScriptModel model = run("assign-run-" + (scope.isEmpty() ? "blank" : scope), "交办运行",
                 AiMessage.from(List.of(ToolExecutionRequest.builder().id("m1").name("memory_read").arguments(args).build())),
@@ -386,16 +679,6 @@ class AgentOrchestratorDestructiveConfirmTest {
         // 拍摄走查 B：拒绝回给模型的是一句白话（按运行语言），不带工具名、模式名
         assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage t
                 && plainRefusal(t.text(), false)), "refused, with a plain reason the model can read");
-    }
-
-    @Test
-    @DisplayName("交办运行：本项目的记忆照常可读")
-    void anAssignmentRunCanReadThisMattersMemory() {
-        String args = "{\"scope\":\"project\",\"path\":\"remember.md\"}";
-        run("assign-run-project", "交办运行",
-                AiMessage.from(List.of(ToolExecutionRequest.builder().id("m2").name("memory_read").arguments(args).build())),
-                AiMessage.from("好的"));
-        verify(toolRegistry, times(1)).execute(eq("memory_read"), eq(args), any());
     }
 
     // ---------------------------------------------------------------- 交办运行的花费闸（dev-board#2509）
@@ -637,6 +920,7 @@ class AgentOrchestratorDestructiveConfirmTest {
     @DisplayName("复审 18 R18-1 (b)：写稿那一轮回了空响应，重试后写出的就是草稿")
     void aDraftingRoundWithAnEmptyReplyIsRetriedAndItsAnswerIsTheDraft() throws Exception {
         ownFiles(771L, 772L);
+        when(toolRegistry.isReadOnlyTool("extract_file_text")).thenReturn(true);   // as in the real registry (dev-board#2894)
         guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP_READING);
         ScriptModel model = run("assign-run-draft-empty", "交办运行",
                 AiMessage.from("我先读取第1号函。", List.of(ToolExecutionRequest.builder().id("r1").name("extract_file_text")
@@ -793,7 +1077,7 @@ class AgentOrchestratorDestructiveConfirmTest {
 
     private static long notes(List<ChatMessage> messages) {
         return messages.stream().filter(m -> m instanceof dev.langchain4j.data.message.UserMessage u
-                && u.singleText().equals(AgentOrchestrator.standingRequestNote())).count();
+                && u.singleText().startsWith(AgentOrchestrator.standingRequestNote())).count();
     }
 
     private static final String NEW_FILE_ARGS = "{\"title\":\"新文件摘要\",\"instruction\":\"先出摘要和风险清单\",\"triggerType\":\"NEW_FILE\"}";
@@ -814,6 +1098,233 @@ class AgentOrchestratorDestructiveConfirmTest {
         assertEquals(1, model.calls.get());
         assertEquals(1, notes(model.sent.get(0)), "exactly one note, next to the user's message");
         assertNotNull(askUserEvent());
+    }
+
+    @Test
+    @DisplayName("重复词 + 钟点：提示末尾带上程序读出的频率与时间，并要求没设成时明说（中英）")
+    void theNoteCarriesTheScheduleReadFromTheMessage() {
+        offerAssignments(true);
+        ScriptModel model = runAs("conv-clock", "AGENT", "每天 02:56 把〈泊舟建材诉临川置业买卖合同纠纷〉这周要办的事列给我",
+                AiMessage.from("这周要办的事：……"));
+        assertEquals(1, notes(model.sent.get(0)));
+        assertTrue(anyMessageContains(model, "频率是每天、时间是 02:56（frequency=DAILY, timeOfDay=02:56）"));
+        assertTrue(AgentOrchestrator.standingRequestNote().contains("没有设成定时")
+                && AgentOrchestrator.standingRequestNote().contains("绝不能说已经设好"));
+        String en = com.checkba.service.AppLanguageScope.call("en-US", AgentOrchestrator::standingRequestNote);
+        assertTrue(en.contains("nothing was set to repeat") && en.contains("Never tell the user it is set unless"), en);
+    }
+
+    private static final String CLOCK_ASK = "每天早上 9 点把〈衡川重工〉这周要办的事列给我";
+    private static final String CLOCK_ARGS = "{\"title\":\"本周待办\",\"instruction\":\"列出这周要办的事\",\"triggerType\":\"SCHEDULE\",\"frequency\":\"DAILY\",\"timeOfDay\":\"09:00\"}";
+
+    private static AiMessage readFile(String id) {
+        return AiMessage.from(List.of(ToolExecutionRequest.builder().id(id).name("extract_file_text").arguments("{\"fileId\":3}").build()));
+    }
+
+    /** 一次请求里，除律师那句话之外给模型看的提示。 */
+    private static List<String> hints(List<ChatMessage> messages) {
+        return messages.stream().filter(m -> m instanceof dev.langchain4j.data.message.UserMessage)
+                .map(m -> ((dev.langchain4j.data.message.UserMessage) m).singleText())
+                .filter(t -> t.startsWith("[系统提示]")).toList();
+    }
+
+    @Test
+    @DisplayName("先读两轮文件、第三轮才设交办：第三轮只剩频率与时间那一句，主提示一个字都不在；出卡后没有下一次请求，下一条消息也不带")
+    void theScheduleSentenceIsStillThereInRoundThree() {
+        offerAssignments(true);
+        when(toolRegistry.execute(eq("extract_file_text"), any(), any())).thenReturn(new ToolRegistry.ToolResult("正文", null, true));
+        ScriptModel model = runAs("conv-round3", "AGENT", CLOCK_ASK, readFile("r1"), readFile("r2"),
+                assignmentCall(CLOCK_ARGS), AiMessage.from("不该用到"));
+        String sentence = com.checkba.service.assignment.StandingRequest.scheduleNote(CLOCK_ASK);
+        assertTrue(sentence.contains("frequency=DAILY, timeOfDay=09:00"), sentence);
+        assertEquals(1, notes(model.sent.get(0)));
+        assertEquals(List.of(AgentOrchestrator.standingRequestNote(), sentence), hints(model.sent.get(0)));
+        assertEquals(List.of(sentence), hints(model.sent.get(1)));
+        assertEquals(List.of(sentence), hints(model.sent.get(2)), "round three: that one sentence and nothing else of the note");
+        assertFalse(model.sent.get(2).stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.UserMessage
+                && String.valueOf(m).contains("create_assignment")), "no instruction to call the tool");
+        assertNotNull(askUserEvent());
+        assertEquals(3, model.calls.get(), "the card ends the turn: no further request can carry the sentence");
+
+        ScriptModel next = runAs("conv-round3", "AGENT", "好的，谢谢", AiMessage.from("不客气。"));
+        assertEquals(List.of(), hints(next.sent.get(0)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"以后对方每发来新文件，先出摘要和风险清单", "每个工作日下午 6 点，告诉我三个案件明天有什么安排", "每天 3 点和 5 点各提醒我一次"})
+    @DisplayName("没读出频率、或这种频率设不了：第一轮之后什么提示都不留")
+    void nothingStaysWhenNoScheduleWasRead(String ask) {
+        offerAssignments(true);
+        when(toolRegistry.execute(eq("extract_file_text"), any(), any())).thenReturn(new ToolRegistry.ToolResult("正文", null, true));
+        ScriptModel model = runAs("conv-nosched-" + Math.abs(ask.hashCode()), "AGENT", ask, readFile("r1"), AiMessage.from("回答。"));
+        assertEquals(1, hints(model.sent.get(0)).size());
+        assertEquals(List.of(), hints(model.sent.get(1)));
+    }
+
+    @Test
+    @DisplayName("给了提示、整轮没出确认卡：回答末尾补一次「还没有设成定时」并存进历史；出卡、反问、没给提示都不补")
+    void aHintedTurnWithoutACardSaysNothingWasSet() {
+        offerAssignments(true);
+        String ask = "每天 02:56 把这周要办的事列给我";
+        runAs("conv-notset", "AGENT", ask, AiMessage.from("这周要办的事：……"));
+        String line = "这次还没有设成定时。想让我每天 02:56 自动做，回一句“设成交办，每天 02:56”就行。";
+        assertEquals(2, streamedText().split("这次还没有设成定时", -1).length, "exactly once: " + streamedText());
+        assertTrue(streamedText().contains(line), streamedText());
+        verify(messageService).upsertAssistantMessage(any(), any(), eq("conv-notset"), any(), org.mockito.ArgumentMatchers.contains(line));
+    }
+
+    private static final String NOT_SET_ASK = "每天 06:56 把这周要办的事列给我";
+
+    /** 流出的和存下来的都没有「没有设成」那句。 */
+    private void assertNoNotSetSentence() {
+        assertFalse(streamedText().contains("还没有设成") || streamedText().contains("Nothing was set"), streamedText());
+        verify(messageService, never()).upsertAssistantMessage(any(), any(), any(), any(), org.mockito.ArgumentMatchers.contains("还没有设成"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "每天 9 点开庭的案子有哪些",
+            "被告每月 5 日 10:00 付款，算一下欠多少",
+            "合同约定每月 5 日 10:00 前付款，逾期怎么算",
+            "他每天早上 8 点到岗，算加班吗",
+            "法院一般每周几上午 9 点开庭",
+            "〈衡川重工诉沐禾贸易买卖合同纠纷〉的传票写的是几点开庭",
+            "Which hearings start at 9:00 every day?",
+            "The tenant pays every month on the 5th at 10:00; how much is overdue?",
+            "Is it legal to require staff to clock in at 8:30 every weekday?",
+            "这周我有哪些要盯的日期？",
+            "每周一都要开庭，帮我看看这份传票",
+            "每月租金怎么算",
+            "我每天 9:00 那条交办现在是什么状态",
+            "把每天 9:00 那条交办改成 10:00",
+            "每月 5 日付款，提醒函怎么写",
+            "每天早上 9 点我都在开庭，今天下午帮我看一下对方来函",
+            "对方每周五下午 5 点前要回复，帮我算一下还剩几天",
+            "上周你每天给我的清单里漏了什么",
+            "Every Monday at 9 am we have a team meeting; what should I prepare for this week's?",
+            "以后对方每发来新文件，先出摘要和风险清单"})
+    @DisplayName("(a) 不是重复词 + 钟点的请求（没给提示，或提示是旧规则给的）：正常答完也不补那句")
+    void notSetSentenceNeedsTheClockHint(String text) {
+        offerAssignments(true);
+        ScriptModel model = runAs("conv-a-" + Math.abs(text.hashCode()), "AGENT", text, AiMessage.from("回答。"));
+        System.out.println("[HINT] " + (notes(model.sent.get(0)) == 0 ? "none" : "old rule") + " | " + text);
+        assertEquals("{\"content\":\"回答。\"}", streamedText());
+        assertNoNotSetSentence();
+    }
+
+    private static final String UNCLEAR = "这次没有新设定时任务，已有的也没有改动。";
+
+    @ParameterizedTest
+    @ValueSource(strings = {"把每天 9:00 那条交办停掉", "每天 9:00 提醒我看期限，请停止", "每天 9:00 把待办列给我，利息不用算", "Cancel the daily 9:00 reminder"})
+    @DisplayName("dev-board#2811：像定时又有「不要」的字眼、没出确认卡：末尾补一次「没有新设，已有的也没改」并存进历史，不与「没有设成」同时出现")
+    void anUnclearTurnSaysNothingWasSetOrChanged(String text) {
+        offerAssignments(true);
+        String conv = "conv-unclear-" + Math.abs(text.hashCode());
+        runAs(conv, "AGENT", text, AiMessage.from("好的。"));
+        assertEquals(2, streamedText().split(UNCLEAR, -1).length, "exactly once: " + streamedText());
+        assertNoNotSetSentence();
+        verify(messageService).upsertAssistantMessage(any(), any(), eq(conv), any(), org.mockito.ArgumentMatchers.contains(UNCLEAR));
+    }
+
+    @Test
+    @DisplayName("dev-board#2811：补了「没有设成」、出了卡、反问、建了日程、交办自己的运行、问答模式、没有交办入口、刚作废一张确认卡：都不补这一句")
+    void theUnclearSentenceStaysOutOtherwise() {
+        String unclear = "每天 9:00 把待办列给我，利息不用算";
+        offerAssignments(true);
+        runAs("conv-un-hinted", "AGENT", "每天 9:00 把待办列给我，别的不用算", AiMessage.from("好的。"));
+        assertTrue(streamedText().contains("这次还没有设成定时"), streamedText());
+        runAs("conv-un-card", "AGENT", unclear, assignmentCall(CLOCK_ARGS));
+        assertNotNull(askUserEvent());
+        runAs("conv-un-card", "AGENT", "每天 9:00 把待办列给我，不用定时了", AiMessage.from("好的。"));
+        runAs("conv-un-question", "AGENT", unclear, AiMessage.from("<question>要列哪个案件的？</question>"));
+        when(toolRegistry.execute(eq("task_create"), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        runAs("conv-un-task", "AGENT", unclear, AiMessage.from(List.of(ToolExecutionRequest.builder().id("t1")
+                .name("task_create").arguments("{}").build())), AiMessage.from("记进日程了。"));
+        runAs("assign-run-unclear", "AGENT", unclear, AiMessage.from("好的。"));
+        runAs("conv-un-ask", "ASK", unclear, AiMessage.from("好的。"));
+        offerAssignments(false);
+        runAs("conv-un-none", "AGENT", unclear, AiMessage.from("好的。"));
+        assertFalse(streamedText().contains(UNCLEAR), streamedText());
+        verify(messageService, never()).upsertAssistantMessage(any(), any(), any(), any(), org.mockito.ArgumentMatchers.contains(UNCLEAR));
+    }
+
+    private void runModel(String conversationId, StreamingChatLanguageModel model) {
+        when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(model);
+        AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+        request.setProjectId(1L);
+        request.setConversationId(conversationId);
+        request.setMessage(NOT_SET_ASK);
+        request.setModel(MODEL);
+        request.setMode("AGENT");
+        orchestrator.handleUserMessage(request, 7L);
+    }
+
+    @Test
+    @DisplayName("(b) 给了提示、律师中途停止：不补那句")
+    void notSetSentenceIsNotAddedToACancelledTurn() {
+        offerAssignments(true);
+        runModel("conv-b-cancel", new ScriptModel(List.of()) {
+            @Override
+            public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
+                assertEquals(1, notes(messages));
+                handler.onNext("这周要办的事");
+                orchestrator.setCancelled("conv-b-cancel");
+                handler.onComplete(Response.from(AiMessage.from("这周要办的事")));
+            }
+        });
+        assertTrue(sseEvents.contains("cancelled"), sseEvents.toString());
+        assertNoNotSetSentence();
+    }
+
+    @Test
+    @DisplayName("(b) 给了提示、这一轮出错：不补那句")
+    void notSetSentenceIsNotAddedToAFailedTurn() {
+        offerAssignments(true);
+        runModel("conv-b-fail", new ScriptModel(List.of()) {
+            @Override
+            public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
+                assertEquals(1, notes(messages));
+                handler.onNext("这周要办的事");
+                handler.onError(new IllegalStateException("boom"));
+            }
+        });
+        assertTrue(sseEvents.contains("error"), sseEvents.toString());
+        assertNoNotSetSentence();
+    }
+
+    @Test
+    @DisplayName("(c) 给了提示、出了确认卡：不补那句")
+    void notSetSentenceIsNotAddedWhenACardCameOut() {
+        offerAssignments(true);
+        ScriptModel model = runAs("conv-c-card", "AGENT", NOT_SET_ASK, assignmentCall(CLOCK_ARGS));
+        assertEquals(1, notes(model.sent.get(0)));
+        assertNotNull(askUserEvent());
+        assertNoNotSetSentence();
+    }
+
+    @Test
+    @DisplayName("(d) 给了提示、模型用 ask_user 或 <question> 反问，等律师回答：不补那句")
+    void notSetSentenceIsNotAddedWhileAQuestionIsPending() {
+        offerAssignments(true);
+        when(toolRegistry.execute(eq("ask_user"), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        ScriptModel model = runAs("conv-d-ask", "AGENT", NOT_SET_ASK, AiMessage.from(List.of(ToolExecutionRequest.builder().id("q1")
+                .name("ask_user").arguments("{\"question\":\"要列哪个案件的？\"}").build())), AiMessage.from("不该用到"));
+        assertEquals(1, notes(model.sent.get(0)));
+        assertEquals(1, model.calls.get());
+        assertNotNull(askUserEvent());
+        runAs("conv-d-tag", "AGENT", NOT_SET_ASK, AiMessage.from("<question>要列哪个案件的？</question>"));
+        assertNoNotSetSentence();
+    }
+
+    @Test
+    @DisplayName("照那句话回「设成交办，每天 06:56」：下一轮给提示、带上读出的频率与时间，能出确认卡")
+    void theSuggestedReplyLeadsToACardWithTheSameSchedule() {
+        offerAssignments(true);
+        ScriptModel model = runAs("conv-reply", "AGENT", "设成交办，每天 06:56", assignmentCall(CLOCK_ARGS.replace("09:00", "06:56")));
+        assertEquals(1, notes(model.sent.get(0)));
+        assertTrue(anyMessageContains(model, "frequency=DAILY, timeOfDay=06:56"));
+        assertTrue(askUserEvent().contains("06:56"), askUserEvent());
+        assertNoNotSetSentence();
     }
 
     @ParameterizedTest
@@ -992,5 +1503,163 @@ class AgentOrchestratorDestructiveConfirmTest {
         assertEquals(1_000, kept.size());
         assertEquals("quotaExhausted", orchestrator.assistantFailureKey("c0"), "looked at recently");
         assertNull(orchestrator.assistantFailureKey("c1"));
+    }
+
+    @Test
+    @DisplayName("Review: answering account A price card after switching to B must not dispatch")
+    void reviewPendingCardAcrossAccounts() {
+        paidServices();
+        run("conv-review", "查一下违约金", lawCall());
+        String card = askUserEvent();
+        when(reviewAccount.currentKeyOrNull()).thenReturn("mock-account-B");
+        run("conv-review", answer(card, "继续"), AiMessage.from("done"));
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+    }
+
+    /** 清掉已收的事件，回答这张卡，回来的是新出的卡（没有就是 null）。 */
+    private String answerCard(String conv, String card, String label) {
+        sseEvents.clear(); sseData.clear();
+        run(conv, answer(card, label), AiMessage.from("done"));
+        return askUserEvent();
+    }
+
+    private String askedCard(String conv) {
+        sseEvents.clear(); sseData.clear();
+        run(conv, "查一下违约金", lawCall(), AiMessage.from("done"));
+        return askUserEvent();
+    }
+
+    private void assertPriced(String card) {
+        assertNotNull(card);
+        assertTrue(cn.hutool.json.JSONUtil.parseObj(card).getStr("question").contains("¥0.6 / 次"), card);
+        assertEquals(List.of("继续", "先不用"), labels(card));
+    }
+
+    @Test
+    @DisplayName("A 的卡在换到 B 以后点「继续」：作废、不记、不调用，给 B 一张写着价格的新卡；点新卡才用 B 的余额")
+    void aCardOfAnotherAccountIsReplaced() {
+        paidServices();
+        String card = askedCard("conv-s1");
+        when(reviewAccount.currentKeyOrNull()).thenReturn("b");
+        String fresh = answerCard("conv-s1", card, "继续");
+        assertPriced(fresh);
+        assertTrue(spentAs.isEmpty());
+        assertFalse(settings.keySet().toString().contains("price.agreed"), settings.toString());
+
+        assertNull(answerCard("conv-s1", fresh, "继续"));
+        assertEquals(List.of("cn:b#b"), spentAs);
+    }
+
+    @Test
+    @DisplayName("B 以前同意过也一样：点的是 A 的卡，要再给 B 看一次")
+    void aCardOfAnotherAccountIsReplacedEvenIfTheNewOneAgreedBefore() {
+        paidServices();
+        settings.put("price.agreed.cn:b.pkulaw", "true");
+        String card = askedCard("conv-s2");
+        when(reviewAccount.currentKeyOrNull()).thenReturn("b");
+        assertPriced(answerCard("conv-s2", card, "继续"));
+        assertTrue(spentAs.isEmpty());
+    }
+
+    @Test
+    @DisplayName("换了网站、账户不同：旧卡同样作废")
+    void aCardOfAnotherSiteIsReplaced() {
+        paidServices();
+        String card = askedCard("conv-s3");
+        paidSite = "intl";
+        String fresh = answerCard("conv-s3", card, "继续");
+        assertTrue(cn.hutool.json.JSONUtil.parseObj(fresh).getStr("question").contains("$0.60"), fresh);
+        assertTrue(spentAs.isEmpty());
+    }
+
+    @Test
+    @DisplayName("两个窗口各有一张 A 的卡，换到 B 以后各点一次：一次也不调用，各得一张 B 的新卡")
+    void twoWindowsAfterASwitch() {
+        paidServices();
+        String one = askedCard("conv-w1");
+        String two = askedCard("conv-w2");
+        when(reviewAccount.currentKeyOrNull()).thenReturn("b");
+        assertPriced(answerCard("conv-w1", one, "继续"));
+        assertPriced(answerCard("conv-w2", two, "继续"));
+        assertTrue(spentAs.isEmpty());
+    }
+
+    @Test
+    @DisplayName("两个窗口显示同一张卡、先后各点一次「继续」：只调用一次")
+    void theSameCardClickedInTwoWindowsCallsOnce() {
+        paidServices();
+        String card = askedCard("conv-w4");
+        answerCard("conv-w4", card, "继续");
+        answerCard("conv-w4", card, "继续");
+        assertEquals(List.of("cn:awdk_test#awdk_test"), spentAs);
+    }
+
+    @Test
+    @DisplayName("同一张卡被同时点两次（绕过收件箱排队）：后一轮会取消前一轮，最多调用一次")
+    void theSameCardClickedAtTheSameTimeNeverCallsTwice() throws Exception {
+        paidServices();
+        String card = askedCard("conv-w3");
+        ScriptModel model = new ScriptModel(List.of(AiMessage.from("done"), AiMessage.from("done")));
+        when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(model);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        List<Thread> windows = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            Thread window = new Thread(() -> {
+                AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+                request.setProjectId(1L);
+                request.setConversationId("conv-w3");
+                request.setMessage(answer(card, "继续"));
+                request.setModel(MODEL);
+                try { start.await(); } catch (InterruptedException e) { return; }
+                orchestrator.handleUserMessage(request, 7L);
+            });
+            window.start();
+            windows.add(window);
+        }
+        start.countDown();
+        for (Thread window : windows) window.join(20_000);
+        assertTrue(spentAs.size() <= 1, spentAs.toString());
+    }
+
+    @Test
+    @DisplayName("换走再换回：B 要另外问，换回 A（重新登录）不再问")
+    void switchingBackDoesNotAskAgain() {
+        paidServices();
+        when(reviewAccount.currentKeyOrNull()).thenReturn("a/1");
+        assertNull(answerCard("conv-b1", askedCard("conv-b1"), "继续"));
+        when(reviewAccount.currentKeyOrNull()).thenReturn("b");
+        assertPriced(askedCard("conv-b2"));
+        when(reviewAccount.currentKeyOrNull()).thenReturn("a/2");
+        assertNull(askedCard("conv-b3"));
+        assertEquals(List.of("cn:a#a/1", "cn:a#a/2"), spentAs);
+    }
+
+    @Test
+    @DisplayName("核对之后、调用之前换了账户：允许花的仍是核对过的那个（发出时对不上就不发，见 PlatformGatewayClientTest）")
+    void theCallKeepsTheCheckedAccount() {
+        paidServices();
+        String card = askedCard("conv-g1");
+        when(toolRegistry.resolve("law_search")).thenAnswer(inv -> {
+            when(reviewAccount.currentKeyOrNull()).thenReturn("b");
+            return java.util.Optional.empty();
+        });
+        answerCard("conv-g1", card, "继续");
+        assertEquals("b", reviewAccount.currentKeyOrNull(), "确实在核对之后换了");
+        assertEquals(List.of("cn:awdk_test#awdk_test"), spentAs);
+    }
+
+    @Test
+    @DisplayName("认不出现在的账户：点「继续」也不调用；只按站点记的旧同意不算")
+    void unknownAccountIsNotConsent() {
+        paidServices();
+        settings.put("price.agreed.cn.pkulaw", "true");
+        when(reviewAccount.currentKeyOrNull()).thenReturn("?");
+        String card = askedCard("conv-u1");
+        assertEquals(List.of("重试", "先不用"), labels(card));
+        answerCard("conv-u1", card, "继续");
+        assertNotNull(askUserEvent());
+        assertTrue(spentAs.isEmpty());
+        when(reviewAccount.currentKeyOrNull()).thenReturn("a");
+        assertPriced(askedCard("conv-u2"));
     }
 }

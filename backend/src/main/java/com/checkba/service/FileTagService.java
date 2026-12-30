@@ -4,6 +4,7 @@
 package com.checkba.service;
 
 import com.checkba.model.entity.FileTag;
+import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.Tag;
 import com.checkba.repository.FileTagRepository;
 import com.checkba.repository.TagRepository;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -100,6 +102,19 @@ public class FileTagService {
                 ));
     }
     
+    /**
+     * Without the tags that sit only on files kept from the AI: a tag made from the original can be a party's name.
+     * A tag that is on another file too, or on none, stays.
+     */
+    public List<Tag> withoutTagsOnlyOn(Collection<ProjectFile> kept, List<Tag> tags) {
+        Set<Long> keptIds = kept.stream().map(ProjectFile::getId).collect(Collectors.toSet());
+        if (keptIds.isEmpty()) return tags;
+        return tags.stream().filter(tag -> {
+            List<FileTag> uses = fileTagRepository.findByTagId(tag.getId());
+            return uses.isEmpty() || uses.stream().anyMatch(use -> !keptIds.contains(use.getFileId()));
+        }).toList();
+    }
+
     /**
      * 清除文件的所有标签
      */

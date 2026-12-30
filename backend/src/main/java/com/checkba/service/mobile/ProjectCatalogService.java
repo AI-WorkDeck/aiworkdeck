@@ -75,6 +75,7 @@ public class ProjectCatalogService {
             location.put("projectUid", validUid(row.getProjectUid()));
             location.put("projectType", row.getProjectType());
             location.put("owned", row.getOwned());
+            if (Boolean.TRUE.equals(row.getDirectoryTruncated())) location.put("truncated", true);
             add(out, uid, cloud == null ? row.getName() : cloud.getName(), location);
         }
         for (Project project : owned) {
@@ -191,7 +192,7 @@ public class ProjectCatalogService {
     }
     private boolean includeBackups(Long userId) {
         if (backups == null || !users.findById(userId).map(User::isFileCloudBackupEnabled).orElse(false)) return false;
-        try { return quota.canRead(userId); }
+        try { return quota.canReadBackups(userId); }
         catch (MobileBillingFailureException e) {
             // Subscription verification gates backup bytes, not independent catalogue metadata.
             return false;

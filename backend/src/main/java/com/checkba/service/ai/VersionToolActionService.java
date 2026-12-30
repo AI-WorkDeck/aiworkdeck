@@ -5,16 +5,19 @@ package com.checkba.service.ai;
 import com.checkba.controller.CloudController;
 import com.checkba.repository.ProjectAiMessageRepository;
 import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.context.ProjectContextHolder;
 import com.checkba.version.ProjectRepoService;
+import com.checkba.version.ProjectTreeManifestService;
 import com.checkba.version.VersionController;
 import com.checkba.version.VersionException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -37,7 +40,11 @@ public class VersionToolActionService {
     private final ProjectRepoService repos;
     private final ObjectMapper mapper;
     private final Map<String, Action> actions = new ConcurrentHashMap<>();
+    private ProjectTreeManifestService manifests;
     private static final long RETENTION_MS = 15 * 60_000L;
+
+    @Autowired(required = false)
+    void setManifests(ProjectTreeManifestService manifests) { this.manifests = manifests; }
 
     private static final class Action {
         final String id = UUID.randomUUID().toString();
@@ -79,10 +86,10 @@ public class VersionToolActionService {
     public Map<String, Object> read(String operation, Integer limit, String cursor, boolean includeAuto) {
         Long projectId = ProjectContextHolder.getProjectIdAsLong(), userId = ProjectContextHolder.getUserId();
         authorize(projectId, userId, ProjectContextHolder.getConversationId(), false);
-        return data("history".equals(operation)
+        return visible("history".equals(operation)
                 ? versions.historyForUser(projectId, limit == null ? 50 : Math.min(100, Math.max(1, limit)),
                     cursor, null, null, null, null, null, includeAuto, userId)
-                : versions.statusForUser(projectId, userId));
+                : versions.statusForUser(projectId, userId), projectId, "HEAD");
     }
 
     public Map<String, Object> request(String operation, Map<String, String> args) {
@@ -163,7 +170,64 @@ public class VersionToolActionService {
         if ((from != null && (to == null || !from.matches("[0-9a-fA-F]{40}")))
                 || (to != null && !to.matches("[0-9a-fA-F]{40}")))
             return failure("INVALID_VERSION", "请从版本历史选择完整版本编号；单个版本请填写to", false);
-        return data(versions.changesForUser(projectId, from, to, userId));
+        return visible(versions.changesForUser(projectId, from, to, userId), projectId,
+                to == null ? "HEAD" : to, from != null ? from : to == null ? "HEAD" : to + "^");
+    }
+
+    /** What the AI gets to see: paths and titles do not name a file kept from it, under its earlier names either. */
+    private Map<String, Object> visible(ResponseEntity<Map<String, Object>> response, long projectId, String... refs) {
+        Map<String, Object> data = data(response);
+        if (Boolean.FALSE.equals(data.get("enabled"))) return data;
+        // Earlier versions may hold a closed folder under a name nobody listed (dev-board#3009)
+        if (ProjectFileAccessService.hasLocalAiPlace(projectId)) return failure("LOCAL_AI_ONLY", ProjectFileAccessService.localAiHistoryNotice(), false);
+        if (manifests == null) return data;
+        LinkedHashSet<String> allRefs = new LinkedHashSet<>();
+        if (refs != null) {
+            for (String ref : refs) if (ref != null && !ref.isBlank()) allRefs.add(ref);
+        }
+        collectCommitRefs(data, allRefs);
+        Set<String> kept = manifests.aiBlockedPaths(projectId, allRefs.toArray(String[]::new));
+        if (kept.isEmpty()) return data;
+        List<String> keptNames = kept.stream().map(VersionToolActionService::fileNameOf)
+                .filter(n -> !n.isBlank()).distinct().toList();
+        return mapper.convertValue(hidden(data, kept, keptNames), new TypeReference<>() {});
+    }
+
+    private static void collectCommitRefs(Object value, Set<String> out) {
+        if (value instanceof Map<?, ?> map) {
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                Object k = entry.getKey();
+                Object v = entry.getValue();
+                if (v instanceof String s && k instanceof String key
+                        && ("sha".equals(key) || "headSha".equals(key) || "commitSha".equals(key)
+                                || "mainlineTip".equals(key) || "sessionTip".equals(key) || "cloudTip".equals(key))
+                        && s.matches("[0-9a-fA-F]{7,40}")) {
+                    out.add(s);
+                } else {
+                    collectCommitRefs(v, out);
+                }
+            }
+        } else if (value instanceof List<?> list) {
+            for (Object item : list) collectCommitRefs(item, out);
+        }
+    }
+
+    private static String fileNameOf(String path) {
+        if (path == null) return "";
+        int slash = path.lastIndexOf('/');
+        return slash >= 0 ? path.substring(slash + 1) : path;
+    }
+
+    private static Object hidden(Object value, Set<String> keptPaths, List<String> keptNames) {
+        if (value instanceof Map<?, ?> map) {
+            Map<Object, Object> out = new LinkedHashMap<>();
+            map.forEach((k, v) -> out.put(k, hidden(v, keptPaths, keptNames)));
+            return out;
+        }
+        if (value instanceof List<?> list) return list.stream().map(v -> hidden(v, keptPaths, keptNames)).toList();
+        if (!(value instanceof String s)) return value;
+        if (keptPaths.contains(ProjectFileAccessService.pathKey(s))) return ProjectFileAccessService.aiBlockedName();
+        return ProjectFileAccessService.hideNames(s, keptNames);
     }
 
     private boolean merged(Action action, Map<?, ?> conflict) {
@@ -222,8 +286,8 @@ public class VersionToolActionService {
             else if (unavailable) { result.put("error", "尚未取回云端版本，请检查连接状态"); result.put("code", "CLOUD_UNAVAILABLE"); }
         } catch (Exception e) {
             log.warn("Version AI action failed: operation={}, project={}", action.operation, action.projectId, e);
-            result = failure("VERSION_ACTION_FAILED", e instanceof VersionException ve && ve.isUserFacing()
-                    ? ve.getMessage() : "版本操作未完成，请检查版本面板", true);
+            result = failure("VERSION_ACTION_FAILED",
+                    VersionException.userMessage(e, "版本操作未完成，请检查版本面板"), true);
         }
         result.put("operation", action.operation);
         synchronized (action) {
@@ -302,8 +366,8 @@ public class VersionToolActionService {
             });
         } catch (Exception e) {
             log.warn("AI merge continuation failed: project={}, kind={}", action.projectId, kind, e);
-            result.putAll(failure("MERGE_STEP_FAILED", e instanceof VersionException ve && ve.isUserFacing()
-                    ? ve.getMessage() : "自动合并未完成，请查看版本面板", dispatched[0]));
+            result.putAll(failure("MERGE_STEP_FAILED",
+                    VersionException.userMessage(e, "自动合并未完成，请查看版本面板"), dispatched[0]));
         }
         synchronized (action) {
             step.result = Collections.unmodifiableMap(result);

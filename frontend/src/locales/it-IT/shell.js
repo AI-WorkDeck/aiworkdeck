@@ -3,7 +3,7 @@
 
 export default {
   "signOutDeviceLeftTitle": "Disconnesso su questo computer",
-  "signOutDeviceLeftContent": "Non è stato possibile raggiungere il sito di AI WorkDeck, quindi questo computer potrebbe ancora comparire in «Dispositivi collegati» nella pagina del tuo account. Se non lo usi più, rimuovilo da lì.",
+  "signOutDeviceLeftContent": "Non è stato possibile raggiungere il sito di [[brand]], quindi questo computer potrebbe ancora comparire in «Dispositivi collegati» nella pagina del tuo account. Se non lo usi più, rimuovilo da lì.",
   "updatePreparing": "Verifica e preparazione dell'aggiornamento…",
   "updatePreparingMount": "Preparazione dell’aggiornamento: montaggio del programma di installazione (di solito richiede qualche minuto)…",
   "updatePreparingPackage": "Preparazione dell’aggiornamento: creazione del pacchetto (di solito richiede qualche minuto)…",

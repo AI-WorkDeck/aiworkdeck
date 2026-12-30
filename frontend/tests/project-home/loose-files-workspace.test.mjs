@@ -65,9 +65,9 @@ test('系统文件接收等待 mounted 和快照恢复，并且只注册当前�
 test('独立文件窗口标题不泄露内部项目名称', () => {
   const document = {}
   const title = new Function('document', body('updateWindowTitle'))
-  title.call({ leftFiles: [{ id: 9, name: '合同.docx' }], activeFileIdLeft: 9,
+  title.call({ $t: (key) => ({ 'common.productName': '产品名' })[key], leftFiles: [{ id: 9, name: '合同.docx' }], activeFileIdLeft: 9,
     hasNamedProject: false, project: { name: 'internal workspace' } }, document)
-  assert.equal(document.title, '合同.docx — AI WorkDeck')
+  assert.equal(document.title, '合同.docx — 产品名')
 })
 
 test('菜单项目标志关闭，文件编辑标志保留', () => {
@@ -117,8 +117,8 @@ test('页面生命周期接线：恢复结束和 mounted 均尝试注册，离�
 
 test('保存成功后仍等待导航回执，导航失败向打开请求报告', async () => {
   let navigate
-  const leave = new Function('flushDirtyEditors', 'uni', `return async function(url, options = {}) {${body('leaveWorkbench')}}`)(
-    async () => ({ failed: 0 }), { reLaunch: opts => { navigate = opts } })
+  const leave = new Function('flushDirtyEditors', 'uni', 'confirmLeaveWithDrafts', 'leaveAttempt', `return async function(url, options = {}) {${body('leaveWorkbench')}}`)(
+    async () => ({ failed: 0 }), { reLaunch: opts => { navigate = opts } }, async () => true, () => ({}))
   let complete = false
   const host = { confirmVersionBeforeLeaving: async () => true }
   const pending = leave.call(host, '/target').then(value => { complete = true; return value })

@@ -80,30 +80,28 @@ abstract class SmtpMailGateway implements MailGateway {
 
     @Override
     public void send(String to, String subject, String text) {
+        send(to, subject, text, null);
+    }
+
+    @Override
+    public void send(String to, String subject, String text, String html) {
         if (!enabled()) {
             throw new IllegalArgumentException(LangText.of("邮件通道未配置", "Email delivery is not configured"));
         }
         try {
             MimeMessage message = sender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");
+            MimeMessageHelper helper = new MimeMessageHelper(message, html != null, "UTF-8");
             helper.setFrom(from, fromName);
             helper.setTo(to);
             helper.setSubject(subject);
-            helper.setText(text, false);
+            if (html == null) helper.setText(text, false);
+            else helper.setText(text, html);
             sender.send(message);
         } catch (Exception e) {
             // 服务商原始文案（含主机名、账号、限流细节）不外露给调用方
-            log.warn("[mail] {} 发信失败 to={} err={}", name(), mask(to), e.toString());
+            log.warn("[mail] {} 发信失败: {}", name(), com.checkba.util.LogSafe.why(e));
             throw new IllegalArgumentException(LangText.of("邮件发送失败，请稍后重试",
                     "Failed to send the email, please try again later"));
         }
-    }
-
-    /** a***@example.com；日志里不留完整地址。 */
-    static String mask(String email) {
-        if (email == null) return "";
-        int at = email.indexOf('@');
-        if (at <= 1) return "***" + (at < 0 ? "" : email.substring(at));
-        return email.charAt(0) + "***" + email.substring(at);
     }
 }

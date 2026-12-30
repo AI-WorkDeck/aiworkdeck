@@ -13,6 +13,13 @@ on:
         type: choice
         options: [standard, clean]
         default: standard
+      # Manual mirror sync for an already published Release (dev-board release flow, 0.98.0): set this to the tag
+      # (v<major>.<minor>.<patch>) and nothing is built; only the sync-mirror job runs, pushing that Release's
+      # existing installers to the mirror. The tag build itself no longer syncs: it leaves a draft Release.
+      mirror_sync_tag:
+        description: 'Mirror sync only: published release tag, e.g. v0.98.0 (empty = normal build)'
+        type: string
+        default: ''
   push:
     tags: ['v*']
   # Nightly Windows build of master: catches installer breakage from source-only PRs that skip the
@@ -52,7 +59,7 @@ concurrency:
   # never cancelled; GitHub keeps one pending run per group, so a burst of merges collapses to the
   # latest commit instead of queueing every one (CI capacity, 2026-11-25).
   # Label events other than full-build get a group of their own, so labelling a PR never cancels its running build.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-build' && format('-label-{0}', github.run_id) || '' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-build' && format('-label-{0}', github.run_id) || '' }}${{ inputs.mirror_sync_tag && format('-mirror-{0}', inputs.mirror_sync_tag) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -62,7 +69,8 @@ permissions:
 env:
   BUILD_PROFILE: ${{ inputs.build_profile || 'standard' }}
   # A3 (d), dev-board#1941: the clean build's own update feed (and optional Ed25519 SPKI key, base64 one line),
-  # stamped into package.json. Empty for standard builds; a clean build never falls back to the commercial feed.
+  # written into the packaged brand.json by desktop/electron-builder.config.cjs, which reads these three variables.
+  # Empty for standard builds; a clean build never falls back to the commercial feed.
   CLEAN_UPDATE_MANIFEST_URL: ${{ inputs.build_profile == 'clean' && (vars.CLEAN_UPDATE_MANIFEST_URL || 'https://www.aiworkdeck.com/update/desktop-clean/manifest.json') || '' }}
   CLEAN_UPDATE_PUBKEY: ${{ inputs.build_profile == 'clean' && vars.CLEAN_UPDATE_PUBKEY || '' }}
 
@@ -75,7 +83,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: Enforce minor-release boundaries
@@ -92,7 +100,7 @@ jobs:
       required: ${{ steps.scope.outputs.required }}
       build: ${{ steps.scope.outputs.build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -127,7 +135,7 @@ jobs:
     # patch-gate 只在 tag 上运行；非 tag（PR / 手动触发）时它被 skip，
     # build 必须照常跑，所以放行 success 与 skipped 两种结果
     # On PRs, only when dependency-scope says the installer contents changed or `full-build` is set.
-    if: always() && (needs.patch-gate.result == 'success' || needs.patch-gate.result == 'skipped') && (github.event_name != 'pull_request' || needs.dependency-scope.outputs.build == 'true')
+    if: always() && (needs.patch-gate.result == 'success' || needs.patch-gate.result == 'skipped') && (github.event_name != 'pull_request' || needs.dependency-scope.outputs.build == 'true') && (github.event_name != 'workflow_dispatch' || inputs.mirror_sync_tag == '')
     strategy:
       fail-fast: false
       matrix:
@@ -142,14 +150,14 @@ jobs:
     # 尚未做迁移后签名发版验证。job 必须保留此 environment，tag / 分支共用主体。
     environment: windows-signing
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # 全量历史：Detect drawio changes 需要拿 PR base / push before 做 diff
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         id: jdk
         with:
           distribution: temurin
@@ -158,7 +166,7 @@ jobs:
       # everything from Maven Central, which answers HTTP 429 under load. Restore the nearest older cache instead
       # (same key scheme, so existing setup-java caches still count) and fall back to Google's Central mirror on throttled downloads (.github/actions/maven-setup).
       - name: Cache Maven repository
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.m2/repository
           key: setup-java-${{ runner.os }}-${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}-maven-${{ hashFiles('**/pom.xml') }}
@@ -172,17 +180,20 @@ jobs:
         # PowerShell can hide a failed npm build when the next npm command succeeds.
         shell: bash
         run: |
-          npm ci || npm install
+          npm ci
           npm run build:h5
           test -s dist/build/h5/index.html
           # Epic #43: build the embedded LibreOffice editor bundle (dist/zetaoffice),
           # shipped via extraResources for the experimental "LibreOffice 验证" window.
           npm run build:zetaoffice
+      - name: Test Vue shared parity and writable slots
+        working-directory: frontend
+        run: node --test tests/build/vue-shared-parity.test.mjs tests/build/uni-h5-slots.test.mjs
       - name: Cache baked OFL fonts (avoid jsDelivr in steady state)
         # Fonts are sha256-pinned in fetch-lowa-assets.js (FONT_PINS), so the key
         # tracks that file; the script re-validates cached bytes and re-downloads
         # anything stale. Restored after the frontend build, which writes dist/.
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: frontend/dist/zetaoffice/cjk*
           key: ofl-fonts-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
@@ -193,7 +204,10 @@ jobs:
           # tooltips + FS/callMain exports. Hosted on the project site (versioned,
           # immutable; wasm/data served brotli so the installer stays small).
           # Unset -> upstream CDN (English UI). Build recipe: desktop/lowa-build/.
-          LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r16/
+          LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r17/
+          # Tried first, LOWA_BASE_URL is the fallback (dev-board#2971). Not for builds that may reach users or
+          # customers: release tags and the manual clean build use LOWA_BASE_URL only.
+          LOWA_ENGINE_COPY: ${{ !startsWith(github.ref, 'refs/tags/') && inputs.build_profile != 'clean' && 'https://github.com/AI-WorkDeck/aiworkdeck/releases/download/lowa-engine-' || '' }}
         run: |
           # Track A (Epic #43): download the LibreOffice WASM runtime (soffice.*)
           # into dist/zetaoffice/lowa and an OFL-licensed CJK font (Noto Sans SC)
@@ -290,7 +304,7 @@ jobs:
         run: npm run test:webrtc-no-listen
       - name: Upload runtime compatibility evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: runtime-compat-${{ runner.os }}
           path: |
@@ -309,7 +323,7 @@ jobs:
           # Apple Silicon only（2026-07-03 决策放弃 Intel Mac）：单 arm64 jar + arm64 JRE
           # Clean Enterprise Build: -Dawd.clean=true leaves out the MySQL driver (GPL-2.0 + FOSS exception).
           CLEAN_FLAG=""; if [ "$BUILD_PROFILE" = clean ]; then CLEAN_FLAG=-Dawd.clean=true; fi
-          mvn -B -q $CLEAN_FLAG -Dtest=MeetingAudioTranscoderVideoTest,MeetingAudioTranscoderQtaTest,UserMcpStdioClientTest -Djavacpp.platform=macosx-arm64 -f backend/pom.xml package
+          mvn -B -q $CLEAN_FLAG -Dtest=MeetingAudioTranscoderVideoTest,MeetingAudioTranscoderQtaTest,UserMcpStdioClientTest,ProjectFileNameCaseTest -Djavacpp.platform=macosx-arm64 -f backend/pom.xml package
           node desktop/scripts/prepare-backend.js \
             --jar backend/target/backend-0.0.1-SNAPSHOT.jar \
             --out desktop/bundled/mac-arm64 --native-platform macosx-arm64
@@ -338,7 +352,7 @@ jobs:
       - name: Cache python runtime / graphviz (mac-arm64)
         id: cache-pybundle-mac
         if: runner.os == 'macOS'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             desktop/bundled/mac-arm64/python
@@ -358,7 +372,7 @@ jobs:
           mvn -B -q -f backend/plugin-api/pom.xml install
           # Clean Enterprise Build: -Dawd.clean=true leaves out the MySQL driver (GPL-2.0 + FOSS exception).
           CLEAN_FLAG=""; if [ "$BUILD_PROFILE" = clean ]; then CLEAN_FLAG=-Dawd.clean=true; fi
-          mvn -B -q $CLEAN_FLAG -Dtest=MeetingAudioTranscoderVideoTest,MeetingAudioTranscoderQtaTest,UserMcpStdioClientTest -Djavacpp.platform=windows-x86_64 -f backend/pom.xml package
+          mvn -B -q $CLEAN_FLAG -Dtest=MeetingAudioTranscoderVideoTest,MeetingAudioTranscoderQtaTest,UserMcpStdioClientTest,ProjectFileNameCaseTest -Djavacpp.platform=windows-x86_64 -f backend/pom.xml package
           node desktop/scripts/prepare-backend.js \
             --jar backend/target/backend-0.0.1-SNAPSHOT.jar \
             --out desktop/bundled/win-x64 --native-platform windows-x86_64
@@ -388,7 +402,7 @@ jobs:
       - name: Cache python runtime / graphviz (win-x64)
         id: cache-pybundle-win
         if: runner.os == 'Windows'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             desktop/bundled/win-x64/python
@@ -508,7 +522,7 @@ jobs:
           sudo launchctl limit maxfiles 524288 524288 || true
           ulimit -n 524288 || ulimit -n "$(ulimit -Hn)" || true
           echo "fd soft=$(ulimit -n) hard=$(ulimit -Hn)"
-          npx electron-builder --publish never -c.extraMetadata.awdReleaseBuild=true "-c.extraMetadata.awdBuildProfile=${BUILD_PROFILE:-standard}" "-c.extraMetadata.awdUpdateManifestUrl=$CLEAN_UPDATE_MANIFEST_URL" "-c.extraMetadata.awdUpdatePubkey=$CLEAN_UPDATE_PUBKEY"
+          npx electron-builder --publish never -c.extraMetadata.awdReleaseBuild=true
       - name: Compress macOS disk image
         if: runner.os == 'macOS'
         working-directory: desktop
@@ -608,7 +622,7 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Azure login for code signing (Windows, OIDC)
         if: runner.os == 'Windows' && steps.winsign.outputs.enabled == 'true'
-        uses: azure/login@v2
+        uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2.3.2
         with:
           client-id: ${{ secrets.AZURE_SIGNING_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_SIGNING_TENANT_ID }}
@@ -636,7 +650,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         shell: pwsh
         run: |
-          npx electron-builder --dir --arm64 '-c.extraMetadata.awdReleaseBuild=true' "-c.extraMetadata.awdBuildProfile=$env:BUILD_PROFILE" "-c.extraMetadata.awdUpdateManifestUrl=$env:CLEAN_UPDATE_MANIFEST_URL" "-c.extraMetadata.awdUpdatePubkey=$env:CLEAN_UPDATE_PUBKEY"
+          npx electron-builder --dir --arm64 '-c.extraMetadata.awdReleaseBuild=true'
           if (-not (Test-Path 'release\win-arm64-unpacked\AI WorkDeck.exe')) { throw 'arm64 unpacked dir missing' }
           Remove-Item -Recurse -Force 'release\win-arm64-unpacked\resources'
           New-Item -ItemType Directory -Force 'build\win\arm64-shell' | Out-Null
@@ -660,7 +674,8 @@ jobs:
           # 未设 AZURE_SIGNING_*（普通 PR / fork PR）时钩子跳过，产物未签名。
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         # pwsh 会把未加引号的 -c.extraMetadata... 在点号处拆开（实测 ENOENT .extraMetadata...），必须整体加引号
-        run: npx electron-builder --publish never '-c.extraMetadata.awdReleaseBuild=true' "-c.extraMetadata.awdBuildProfile=$env:BUILD_PROFILE" "-c.extraMetadata.awdUpdateManifestUrl=$env:CLEAN_UPDATE_MANIFEST_URL" "-c.extraMetadata.awdUpdatePubkey=$env:CLEAN_UPDATE_PUBKEY"
+        # makensis-limit.cjs: a slow runner needs more than electron-builder's fixed 4 minutes for makensis
+        run: node -r ./scripts/makensis-limit.cjs node_modules/electron-builder/cli.js --publish never '-c.extraMetadata.awdReleaseBuild=true'
       - name: Regress NSIS known-folder path copy
         if: runner.os == 'Windows'
         shell: pwsh
@@ -676,7 +691,7 @@ jobs:
           & ./desktop/scripts/test-file-associations.ps1 -InstallerPath $installers[0].FullName
       - name: Preserve failed Windows installer for diagnosis
         if: failure() && runner.os == 'Windows' && steps.file-associations.outcome == 'failure'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: failed-windows-installer-${{ github.run_attempt }}
           path: desktop/release/*.exe
@@ -701,6 +716,7 @@ jobs:
           if ($files.Count -eq 0) { throw 'no installer exe in release/' }
           $files += (Resolve-Path 'release\win-unpacked\AI WorkDeck.exe').Path
           $files += (Resolve-Path 'build\win\arm64-shell\AI WorkDeck.exe').Path
+          $files += @('x64', 'arm64' | ForEach-Object { (Resolve-Path "release\win-unpacked\resources\windows-power\$_\orca_windows_power.node").Path })
           foreach ($f in $files) {
             "=== $f"
             $out = & $signtool.FullName verify /pa /v $f 2>&1 | Out-String
@@ -725,7 +741,7 @@ jobs:
             --prev https://www.aiworkdeck.com/update/desktop/manifest.json \
             --out desktop/release/patch
           ls -la desktop/release/patch
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: github.event_name != 'pull_request'
         with:
           retention-days: 3
@@ -738,7 +754,7 @@ jobs:
 
       - name: Preserve unsigned PR installer for isolated dependency acceptance
         if: github.event_name == 'pull_request' && runner.os == 'Windows' && needs.dependency-scope.outputs.required == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-pr-dependency-installer
           path: desktop/release/*.exe
@@ -769,14 +785,16 @@ jobs:
   release:
     name: Create GitHub Release
     needs: [build]
-    if: always() && !cancelled() && needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+    # A manual clean build can be started on a v* tag, and it must never publish: its installers would replace
+    # the public ones (dev-board#1941).
+    if: always() && !cancelled() && needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.repository_owner == 'AI-WorkDeck' && inputs.build_profile != 'clean'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: artifacts
           pattern: aiworkdeck-*
@@ -785,19 +803,34 @@ jobs:
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: node desktop/scripts/finalize-update-manifest.js artifacts "${GITHUB_REF_NAME#v}"
+      - name: Find the previous product release for the notes
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Never left to GitHub: it can pick an engine prerelease or skip the last patch (dev-board#2971).
+        run: |
+          set -euo pipefail
+          tag=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | {tag_name, draft, prerelease} | tojson' \
+            | node desktop/scripts/previous-release-tag.js "$GITHUB_REF_NAME")
+          echo "release notes start from $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Attach to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
+          # Draft first: nothing is public (GitHub latest/download, the mirror cron) until the release lead has
+          # verified manifest.json.sig, the version and the checksums and published it by hand.
+          draft: true
           files: |
             artifacts/*.dmg
             artifacts/*.exe
             artifacts/patch/*
           # Auto-generate a "What's Changed" changelog from merged PRs since the
-          # last tag, appended below the bilingual body template. Without this a
+          # previous product release, appended below the bilingual body template. Without this a
           # tag build creates a Release with EMPTY notes (had to `gh release edit`
           # by hand every time). The template is version-agnostic so it stays
           # correct on every release; per-release highlights can still be edited in.
           generate_release_notes: true
+          previous_tag: ${{ steps.previous.outputs.tag }}
           body: |
             ## AI WorkDeck — 律师的 AI 原生工作台 / The lawyer's AI-native workstation
 
@@ -824,23 +857,44 @@ jobs:
   # 下载再 rsync 上去才补上）。runner 在境外，上行不受这条限制。
   #
   # cron 那条链路保留不动：它仍负责补丁包与 manifest，也是这条推送失败时的兜底。
-  # needs 必须是 release 而不是 build：这一步会在服务器上跑 update-mirror-sync.sh，
-  # 而那个脚本是**从 GitHub Release 拉资产**的（上面文件名要换成 Release 资产名
-  # 就是为了对上它的 skip 判据），最后还要校验 latest.json 已指向本次 tag。
-  # 发布收口成独立 job 之后，若这里仍写 needs:[build]，它会与 release 并行——
-  # Release 还没建出来，脚本拉不到资产、latest.json 停在上一版，校验步骤必挂。
+  #
+  # 0.98.0 起只手动触发：tag 构建只留草稿 Release，核验后由人发布，再用
+  # workflow_dispatch（mirror_sync_tag=<tag>）跑这一个 job。它从已发布 Release 下载
+  # 现成资产，不构建任何东西。服务器脚本只认「最新的已发布 v* Release」（不能指定
+  # tag，草稿对匿名 API 不可见），所以先校验输入的 tag 正是脚本会选中的那一个。
+  # 洁净版（build_profile=clean）不碰公开镜像，同 release job（dev-board#1941）。
   sync-mirror:
     name: Sync installers to mirror
-    needs: [release]
-    if: always() && !cancelled() && needs.release.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' && inputs.mirror_sync_tag != '' && inputs.build_profile != 'clean' && github.repository_owner == 'AI-WorkDeck'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.mirror_sync_tag }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
     steps:
-      - name: Download built installers
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-          pattern: aiworkdeck-*
-          merge-multiple: true
+      - name: Check the tag is the newest published release
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::mirror_sync_tag must be v<major>.<minor>.<patch>, got '$TAG'"; exit 1; }
+          state=$(gh api "repos/$REPO/releases/tags/$TAG" --jq '"\(.draft) \(.prerelease)"') \
+            || { echo "::error::no release for $TAG"; exit 1; }
+          [ "$state" = "false false" ] || { echo "::error::$TAG is not a published stable release (draft prerelease = $state)"; exit 1; }
+          # Same selection as the server's sync script: first non-draft, non-prerelease release whose tag starts v<digit>.
+          newest=$(gh api "repos/$REPO/releases?per_page=15" --jq '[.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]")))][0].tag_name')
+          [ "$newest" = "$TAG" ] || { echo "::error::the server script would sync $newest, not $TAG"; exit 1; }
+      - name: Download the release installers
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" -R "$REPO" --pattern '*.dmg' --pattern '*.exe' --dir artifacts
+          gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets[] | select(.name | test("\\.(dmg|exe)$")) | "\(.name)\t\(.size)"' > /tmp/want.tsv
+          cat /tmp/want.tsv
+          grep -q '\.dmg\s' /tmp/want.tsv && grep -q '\.exe\s' /tmp/want.tsv || { echo "::error::$TAG lacks a .dmg or .exe"; exit 1; }
+          while IFS=$'\t' read -r name size; do
+            got=$(stat -c%s "artifacts/$name")
+            [ "$got" = "$size" ] || { echo "::error::$name is $got bytes, release says $size"; exit 1; }
+          done < /tmp/want.tsv
       - name: Push to mirror
         env:
           MIRROR_HOST: ${{ secrets.MIRROR_HOST }}
@@ -903,9 +957,9 @@ jobs:
 
           # marker 的清理在下面独立的 always() 步骤里做——这里失败也要清掉，
           # 否则残留 marker 会让 cron 白白让路（有 90 分钟过期兜底，但那是最后一道）。
-          echo "校验 latest.json 指向 ${GITHUB_REF_NAME}"
+          echo "校验 latest.json 指向 ${TAG}"
           curl -fsS --max-time 20 https://www.aiworkdeck.com/update/desktop/installers/latest.json | tee /tmp/latest.json
-          grep -q "\"${GITHUB_REF_NAME}\"" /tmp/latest.json || { echo "::error::latest.json 未指向 ${GITHUB_REF_NAME}"; exit 1; }
+          grep -q "\"${TAG}\"" /tmp/latest.json || { echo "::error::latest.json 未指向 ${TAG}"; exit 1; }
 
       - name: Clear release-push marker
         # 必须 always()：推送失败/校验失败时同样要清，否则 marker 留在服务器上，

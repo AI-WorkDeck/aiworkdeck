@@ -36,7 +36,7 @@
 
     <div
       v-if="open"
-      class="awd-lang-dropdown"
+      class="awd-lang-dropdown awd-float"
       role="listbox"
       :aria-label="$t('common.languagePickerLabel')"
       @keydown="onDropdownKeydown"
@@ -110,7 +110,7 @@ export default {
     align: { type: String, default: 'start' },
     placement: { type: String, default: 'bottom' },
   },
-  emits: ['update:modelValue', 'change'],
+  emits: ['update:modelValue', 'change', 'close'],
   data() {
     return {
       open: false,
@@ -263,6 +263,7 @@ export default {
         this.closeDropdown()
         const trigger = this.$refs.triggerEl
         if (trigger && typeof trigger.focus === 'function') trigger.focus()
+        this.$emit('close') // Esc: a host that hides the trigger takes the focus instead
         return
       }
       if (!len) return

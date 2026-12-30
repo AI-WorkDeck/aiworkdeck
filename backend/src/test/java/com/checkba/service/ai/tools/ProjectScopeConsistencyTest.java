@@ -273,6 +273,26 @@ public class ProjectScopeConsistencyTest {
         }
     }
 
+    /** Reading a file of another project asks for the access the person has now, at each call; nothing is remembered. */
+    @Test
+    void anotherProjectsFileIsReadWithTheAccessOfTheMoment() {
+        Who w = Who.PARTICIPANT;
+        String args = "{\"fileId\":" + hidden + "}";
+        assertTrue(call(w, "extract_file_text", args).contains("BODY-" + hidden));
+        ProjectMember m = projectMembers.findByProjectIdAndUserId(other, person.get(w)).orElseThrow();
+        m.setRole("CLIENT");
+        projectMembers.saveAndFlush(m);
+        assertFalse(call(w, "extract_file_text", args).contains("BODY-"), "became a client during the conversation");
+        assertTrue(call(w, "extract_file_text", "{\"fileId\":" + shared + "}").contains("BODY-" + shared), "what is shared with clients stays readable");
+        projectMembers.delete(m);
+        projectMembers.flush();
+        for (Long id : List.of(hidden, shared, folder)) {
+            String out = call(w, "extract_file_text", "{\"fileId\":" + id + "}");
+            assertEquals(call(w, "extract_file_text", "{\"fileId\":999999}").replace("999999", "N"), out.replace("" + id, "N"), "removed during the conversation");
+        }
+        assertFalse(call(w, "search_project_files", "{\"fileNamePattern\":\"matter\",\"scope\":\"all\"}").contains("matter-hidden"));
+    }
+
     /** A lawyer who works on several projects still finds and reads files in all of them, in one search. */
     @Test
     void aLawyerWithSeveralProjectsSearchesThemAll() {

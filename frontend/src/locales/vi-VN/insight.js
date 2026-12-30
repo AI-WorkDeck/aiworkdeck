@@ -20,7 +20,7 @@ export default {
   "refreshFailed": "Không thể chạy lại tra cứu",
   "retry": "Thử lại",
   "goConnectAccount": "Kết nối tài khoản",
-  "goRecharge": "Nạp thêm tín dụng",
+  "goRecharge": "Nạp tiền",
   "hint": {
     "NO_CREDENTIAL": "Kênh tra cứu này cần được quản trị viên cấu hình thông tin xác thực trên máy chủ."
   },

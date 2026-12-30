@@ -3,6 +3,9 @@
 
 package com.checkba.service.account;
 
+import com.checkba.service.CompanyNetworkBlock;
+import com.checkba.service.LangText;
+
 /**
  * 出站 HTTP 缝（seam）：把「怎么发请求」从 {@link AccountService} 里剥出来，
  * 单测可以打桩返回任意状态码/报文，不必真的起一个 HTTP 服务或依赖网络。
@@ -14,9 +17,30 @@ public interface AccountTransport {
     /** 出站响应。status &lt; 0 表示请求根本没发出去（连接失败/超时）。 */
     record Reply(int status, String body) {
         public static final int NETWORK_FAILURE = -1;
+        private static final int PROXY_PASSWORD = -2;
+        private static final int INSPECTED = -3;
 
         public boolean networkFailure() {
             return status < 0;
+        }
+
+        /** 公司网络挡下的也算没发出去，只是说得出原因。 */
+        static int networkStatus(CompanyNetworkBlock block) {
+            return block == null ? NETWORK_FAILURE : block == CompanyNetworkBlock.PROXY_PASSWORD ? PROXY_PASSWORD : INSPECTED;
+        }
+
+        /** {@link #networkFailure()} 时给用户看的话。不得含「登录」「未授权」「请先」，见 AccountService#requireKey。 */
+        AccountException networkError() {
+            return new AccountException(AccountException.Kind.NETWORK, switch (status) {
+                case PROXY_PASSWORD -> LangText.branded(
+                        "无法连接 [[brand]] 服务器：公司网络的代理需要密码，目前不支持这种代理。请让网管放行，或换一个网络后重试",
+                        "Could not connect to the [[brand]] server: the company network's proxy asks for a password, which is not supported yet. Ask your IT team to let it through, or retry on another network");
+                case INSPECTED -> LangText.branded(
+                        "无法连接 [[brand]] 服务器：公司网络在检查加密连接。请让网管把它设为例外，或换一个网络后重试",
+                        "Could not connect to the [[brand]] server: the company network is inspecting encrypted connections. Ask your IT team to make it an exception, or retry on another network");
+                default -> LangText.branded("无法连接 [[brand]] 服务器，请检查网络后重试",
+                        "Could not connect to the [[brand]] server, please check your network and retry");
+            });
         }
     }
 
@@ -27,6 +51,11 @@ public interface AccountTransport {
      * @param jsonBody   请求体，null 表示无体
      */
     Reply send(String method, String url, String bearerKey, String jsonBody);
+
+    /** As above, with extra request headers. By default they are dropped: most stubs only care about the four values. */
+    default Reply send(String method, String url, String bearerKey, String jsonBody, java.util.Map<String, String> headers) {
+        return send(method, url, bearerKey, jsonBody);
+    }
 
     /** multipart 里的那一个文件部件（头像上传只有一个，没必要做成通用多部件）。 */
     record Multipart(String fieldName, String filename, String contentType, byte[] content) {}

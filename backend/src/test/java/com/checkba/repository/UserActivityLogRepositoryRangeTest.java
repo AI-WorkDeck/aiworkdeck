@@ -69,7 +69,7 @@ class UserActivityLogRepositoryRangeTest {
         repository.saveAndFlush(old);
         save(7L);
 
-        long removed = repository.deleteByTimestampBefore(LocalDateTime.now().minusDays(180));
+        long removed = repository.deleteExpiredExcept(LocalDateTime.now().minusDays(180), "mobile_assistant_content");
         repository.flush();
 
         assertEquals(1, removed);

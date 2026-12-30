@@ -25,7 +25,7 @@ class CloudPostpaidQuotaTest {
  @Test void unavailableAuthorityCannotBecomePaidOrWritable(){when(billing.cloudState(1L)).thenThrow(new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE,"offline"));assertThrows(MobileBillingFailureException.class,()->quota.canWrite(1L));Map<String,Object> out=new HashMap<>();quota.appendCloudState(1L,out);assertEquals(false,((Map<?,?>)out.get("cloudAccess")).get("canWrite"));assertFalse(out.containsKey("billing"));}
  @Test void unknownProjectCannotChargeCreatorOrPublishWhileKnownPersonalCan(){
   var project=new com.checkba.model.entity.Project();project.setId(7L);project.setUserId(1L);
-  when(projects.findById(7L)).thenReturn(Optional.of(project));when(projects.lockForImWrite(7L)).thenReturn(Optional.of(project));when(users.lockStorageOwner(1L)).thenReturn(Optional.of(new com.checkba.model.entity.User()));
+  when(projects.findById(7L)).thenReturn(Optional.of(project));when(projects.lockForImWrite(7L)).thenReturn(Optional.of(project));when(projects.readOwnerId(7L)).thenReturn(1L);when(users.lockStorageOwner(1L)).thenReturn(Optional.of(new com.checkba.model.entity.User()));
   var file=new com.checkba.model.entity.ProjectFile();file.setProjectId(7L);file.setFileSize(9L);file.setIsDeleted(false);
   when(files.findCloudFilesByOwner(1L)).thenReturn(List.of(file));
   state(1,true,1);request("1");assertEquals(0,quota.usedBytes(1L));assertThrows(IllegalArgumentException.class,()->quota.requireProjectCapacity(7L,0));
@@ -47,7 +47,7 @@ class CloudPostpaidQuotaTest {
 
  @Test void collaboratorEpochDoesNotReplaceOwnerBillingAndMustBeAuthorized(){
   var project=new com.checkba.model.entity.Project();project.setId(7L);project.setUserId(1L);project.setCloudBillingOwnerId(1L);project.setCloudOwnership("PERSONAL");
-  when(projects.findById(7L)).thenReturn(Optional.of(project));when(projects.lockForImWrite(7L)).thenReturn(Optional.of(project));when(users.lockStorageOwner(1L)).thenReturn(Optional.of(new com.checkba.model.entity.User()));
+  when(projects.findById(7L)).thenReturn(Optional.of(project));when(projects.lockForImWrite(7L)).thenReturn(Optional.of(project));when(projects.readOwnerId(7L)).thenReturn(1L);when(users.lockStorageOwner(1L)).thenReturn(Optional.of(new com.checkba.model.entity.User()));
   var members=mock(com.checkba.service.ProjectMemberService.class);org.springframework.beans.factory.ObjectProvider<com.checkba.service.ProjectMemberService> provider=mock(org.springframework.beans.factory.ObjectProvider.class);when(provider.getObject()).thenReturn(members);ReflectionTestUtils.setField(quota,"cloudMembers",provider);
   state(1,true,9);state(2,false,3);request("3");((MockHttpServletRequest)((ServletRequestAttributes)RequestContextHolder.getRequestAttributes()).getRequest()).addHeader("X-Session-Id","member");
   try(var auth=mockStatic(com.checkba.controller.AuthController.class)) {
@@ -82,7 +82,7 @@ class CloudPostpaidQuotaTest {
  }
  @Test void unacceptedOwnerProjectWritesUseSubscriptionRulesNotPostpaidOwnershipOrEpoch(){
   var project=new com.checkba.model.entity.Project();project.setId(7L);project.setUserId(1L);
-  when(projects.findById(7L)).thenReturn(Optional.of(project));when(projects.lockForImWrite(7L)).thenReturn(Optional.of(project));when(users.lockStorageOwner(1L)).thenReturn(Optional.of(new com.checkba.model.entity.User()));
+  when(projects.findById(7L)).thenReturn(Optional.of(project));when(projects.lockForImWrite(7L)).thenReturn(Optional.of(project));when(projects.readOwnerId(7L)).thenReturn(1L);when(users.lockStorageOwner(1L)).thenReturn(Optional.of(new com.checkba.model.entity.User()));
   var file=new com.checkba.model.entity.ProjectFile();file.setProjectId(7L);file.setFileSize(9L);file.setIsDeleted(false);
   when(files.findCloudFilesByOwner(1L)).thenReturn(List.of(file));
   unaccepted(1);subscribed(1);request(null);
@@ -95,5 +95,41 @@ class CloudPostpaidQuotaTest {
  @Test void unavailableAuthorityStillFailsClosedForUnknownAcceptance(){
   when(billing.cloudState(1L)).thenThrow(new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE,"offline"));subscribed(1);
   assertThrows(MobileBillingFailureException.class,()->quota.requireCloudWrite(1L));
+ }
+ // dev-board#2265: existing backups stay readable without a plan; new ones need one.
+ void plan(long owner,boolean active,java.time.Instant expiresAt,long bytes){when(billing.balance(owner)).thenReturn(new MobileBillingClient.BalanceResult(0,"CNY",active?"pro":"free",Map.of("active",active,"expiresAt",expiresAt.toString(),"cloudStorageBytes",bytes)));}
+ Map<?,?> backupAccess(long owner){Map<String,Object> out=new HashMap<>();quota.appendBackupState(owner,quota.subscriptionQuota(owner)>0,out);return (Map<?,?>)out.get("cloudAccess");}
+ @Test void expiredFreeAndZeroQuotaAccountsReadExistingBackupsButCannotWriteNewOnes(){
+  var now=java.time.Instant.now();
+  Map<String,Runnable> without=new LinkedHashMap<>();
+  without.put("expired",()->plan(1,true,now.minusSeconds(1),CloudStorageQuotaService.PRO_BYTES));
+  without.put("free",()->when(billing.balance(1L)).thenReturn(new MobileBillingClient.BalanceResult(500,"CNY","free")));
+  without.put("zero quota",()->plan(1,true,now.plusSeconds(600),0));
+  for(boolean postpaid:List.of(false,true)) {
+   ReflectionTestUtils.setField(quota,"postpaidEnabled",postpaid);unaccepted(1);
+   plan(1,true,now.plusSeconds(600),CloudStorageQuotaService.PRO_BYTES);
+   assertTrue(quota.canReadBackups(1L));assertDoesNotThrow(()->quota.requireBackupWrite(1L),"before expiry");
+   if(!postpaid)assertEquals(true,backupAccess(1).get("canWrite"));
+   without.forEach((name,state)->{state.run();
+    assertTrue(quota.canReadBackups(1L),name);assertFalse(quota.canRead(1L),name+": assistant and calendar still need a plan");
+    assertThrows(CloudNoSpaceException.class,()->quota.requireBackupWrite(1L),name);
+    var access=backupAccess(1);assertEquals(true,access.get("canRead"),name);assertEquals(false,access.get("canWrite"),name);
+    for(String field:List.of("canUse","reason"))assertNotNull(access.get(field),name+": phone apps require "+field);
+   });
+  }
+ }
+ @Test void backupStateKeepsPostpaidAnswersAndFailsClosedWhenBillingIsUnavailable(){
+  when(billing.cloudState(1L)).thenReturn(Map.of("billing",Map.of("accepted",true),"cloudAccess",Map.of("canWrite",false,"canUse",false,"canRead",false,"frozen",true,"epoch",3)));
+  Map<String,Object> frozen=new HashMap<>();quota.appendBackupState(1L,true,frozen);
+  assertEquals(false,((Map<?,?>)frozen.get("cloudAccess")).get("canRead"));assertFalse(quota.canReadBackups(1L));
+  assertThrows(IllegalArgumentException.class,()->quota.requireBackupWrite(1L));
+  when(billing.cloudState(2L)).thenThrow(new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE,"offline"));
+  Map<String,Object> offline=new HashMap<>();quota.appendBackupState(2L,false,offline);
+  assertEquals(false,((Map<?,?>)offline.get("cloudAccess")).get("canRead"));
+  when(billing.cloudState(3L)).thenThrow(new MobileBillingFailureException(MobileBillingKind.NOT_CONNECTED,"unmapped"));
+  Map<String,Object> unmapped=new HashMap<>();quota.appendBackupState(3L,false,unmapped);
+  assertEquals(true,((Map<?,?>)unmapped.get("cloudAccess")).get("canRead"));assertEquals(false,((Map<?,?>)unmapped.get("cloudAccess")).get("canWrite"));
+  assertEquals("subscription",((Map<?,?>)unmapped.get("cloudAccess")).get("reason"),"the desktop then says the plan ended, not that terms are missing");
+  assertEquals("billing_unavailable",((Map<?,?>)offline.get("cloudAccess")).get("reason"));
  }
 }

@@ -19,6 +19,8 @@ import java.util.*;
 public class MobileBackupService {
     private static final org.slf4j.Logger log=org.slf4j.LoggerFactory.getLogger(MobileBackupService.class);
     public static final String CONSENT_VERSION = "2026-10-11";
+    /** dev-board#3025: a file the desktop reports as deleted may only be missing on that computer. */
+    static final int DELETED_FILE_DAYS=30;
     public static String offlineMessage() { return CloudBillingText.get("backupOffline"); }
     private final UserRepository users;
     private final MobileFileBackupRepository backups;
@@ -39,16 +41,20 @@ public class MobileBackupService {
     }
     private User user(Long id) { return users.findById(id).orElseThrow(() -> new IllegalArgumentException(com.checkba.service.LangText.of("用户不存在", "User not found"))); }
     public boolean enabled(Long id) { return user(id).isFileCloudBackupEnabled(); }
-    public boolean eligible(Long id) { return enabled(id) && quota.canRead(id); }
-    public Map<String,Object> consent(Long id) {
+    public boolean eligible(Long id) { return enabled(id) && quota.canReadBackups(id); }
+    public Map<String,Object> consent(Long id) { return consentState(id,true); }
+    /** Desktops released before dev-board#2265 read any cloudAccess as "terms not accepted"; they get the reply they were built for. */
+    public Map<String,Object> consentForEarlierDesktop(Long id) { return consentState(id,false); }
+    private Map<String,Object> consentState(Long id,boolean backupRead) {
         User u=user(id);
         Map<String,Object> out=new LinkedHashMap<>();
         out.put("enabled",u.isFileCloudBackupEnabled() && !u.isCloudBackupPaused()); out.put("backupPaused",u.isCloudBackupPaused()); out.put("decided",u.getFileCloudBackupDecidedAt()!=null);
         try { out.put("subscriptionActive",quota.subscriptionQuota(id)>0);out.put("subscriptionAvailable",true); }
         catch (MobileBillingFailureException e) { out.put("subscriptionActive",false);out.put("subscriptionAvailable",false); }
-        quota.appendCloudState(id,out);
+        if(backupRead) quota.appendBackupState(id,Boolean.TRUE.equals(out.get("subscriptionActive")),out);
+        else quota.appendCloudState(id,out);
         out.put("consentVersion",CONSENT_VERSION);
-        out.put("cleanupPending",backups.findByUserId(id).stream().anyMatch(MobileFileBackup::isPendingDeletion)
+        out.put("cleanupPending",backups.findByUserId(id).stream().anyMatch(row -> row.isPendingDeletion() && !row.isHeld())
                 || (versionObjects!=null && versionObjects.cleanupPending(id)));
         return out;
     }
@@ -63,12 +69,12 @@ public class MobileBackupService {
         if (enabled && !quota.canWrite(id)) throw new IllegalArgumentException(CloudBillingText.get("backupEnableBilling"));
         u.setFileCloudBackupEnabled(enabled); u.setCloudBackupPaused(false); u.setFileCloudBackupDecidedAt(LocalDateTime.now());
         u.setFileCloudBackupConsentVersion(version); users.save(u);
-        if (!enabled) for (MobileFileBackup row:backups.findByUserId(id)) { row.setPendingDeletion(true); backups.save(row); }
+        if (!enabled) for (MobileFileBackup row:backups.findByUserId(id)) { row.purgeNow(); backups.save(row); }
         if (!enabled && versionObjects!=null) versionObjects.revoke(id);
         return consent(id);
     }
     private void requirePublication(Long id) {
-        quota.requireCloudWrite(id);
+        quota.requireBackupWrite(id);
         if(user(id).isCloudBackupPaused() || !enabled(id)) throw new IllegalArgumentException(CloudBillingText.get("backupEnableBilling"));
     }
     public void requireEligible(Long id) { if (!eligible(id)) throw new IllegalArgumentException(offlineMessage()); }
@@ -80,7 +86,9 @@ public class MobileBackupService {
     public List<Map<String,Object>> list(Long id,String device,String key) {
         if (device==null || device.isBlank()) throw new IllegalArgumentException(com.checkba.service.LangText.of("缺少设备编号", "Missing device id"));
         return backups.findByUserId(id).stream().filter(row -> device.equals(row.getDeviceId()) && (key==null || key.equals(row.getProjectKey())))
-                .filter(row -> !row.isPendingDeletion()).map(this::entry).toList();
+                .filter(row -> !row.isPendingDeletion()).map(row -> {
+                    var out=entry(row);out.put("backedUpAt",row.getUpdatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());return out;
+                }).toList();
     }
     @Transactional
     public void manifest(Long id,String device,String key,List<Map<String,Object>> entries,Integer totalCount) {
@@ -100,11 +108,23 @@ public class MobileBackupService {
             e.put("isFolder",Boolean.TRUE.equals(f.get("isFolder")));
             e.put("size",f.get("size") instanceof Number n ? Math.max(0,n.longValue()) : 0L);clean.add(e);
         }
+        // From every entry, not only the listed ones: the phone assistant must not read these copies (dev-board#2801)
+        List<String> aiBlocked=new ArrayList<>();
+        if (entries!=null) for (Map<String,Object> f:entries) if (f!=null && Boolean.TRUE.equals(f.get("aiBlocked"))) {
+            String uid=ProjectCatalogService.validUid(String.valueOf(f.get("uid")));if(uid!=null)aiBlocked.add(uid);
+        }
         int total=Math.max(totalCount==null?clean.size():totalCount,entries==null?0:entries.size());
         var row=manifests.findByUserIdAndDeviceIdAndProjectKey(id,device,key).orElseGet(MobileProjectManifest::new);
         row.setUserId(id);row.setDeviceId(device);row.setProjectKey(key);row.setUpdatedAt(LocalDateTime.now());
-        try { row.setPayloadJson(mapper.writeValueAsString(Map.of("files",clean,"totalCount",total,"truncated",total>clean.size()))); }
+        try { row.setPayloadJson(mapper.writeValueAsString(Map.of("files",clean,"totalCount",total,"truncated",total>clean.size(),"aiBlocked",aiBlocked))); }
         catch (IOException e) { throw new IllegalStateException(e); }manifests.save(row);
+    }
+    /** Files the lawyer keeps from the AI, as the desktop last reported them. */
+    public Set<String> aiBlockedUids(Long id,String device,String key) {
+        Set<String> uids=new HashSet<>();
+        try { for (String payload:manifests.payloads(id,device,key)) for (var uid:mapper.readTree(payload).path("aiBlocked")) uids.add(uid.asText()); }
+        catch (IOException e) { throw new IllegalStateException(com.checkba.service.LangText.of("文件清单格式无效", "Invalid file manifest"),e); }
+        return uids;
     }
     public Map<String,Object> entry(MobileFileBackup row) {
         Map<String,Object> out=new LinkedHashMap<>();
@@ -140,27 +160,97 @@ public class MobileBackupService {
                 if (status!=STATUS_COMMITTED) discardBlob(id,saved);
             }
         });
+        LocalDateTime now=LocalDateTime.now();
+        // dev-board#3025: the same file is back, so its held and restored copies are superseded; never keep two. A current copy at the
+        // same place is from before the desktop numbered the file again (its drive was away): the desktop no longer
+        // deletes that one, so it goes here, at once if it is the same file and otherwise like a deleted one. The same for a
+        // restored copy when another file comes to its place: one path is never listed twice.
+        for (MobileFileBackup other:backups.findByUserIdAndDeviceIdAndProjectKey(id,device,key)) {
+            if (Objects.equals(other.getId(),row.getId())) continue;
+            boolean current=!other.isPendingDeletion() && path.equals(other.getPath());
+            if ((current || other.isHeld() || other.getKeepUntil()!=null) && supersedes(uid,path,sha256,other)) other.purgeNow();
+            else if (current) other.hold(now.plusDays(DELETED_FILE_DAYS));
+            else continue;
+            backups.save(other);
+        }
         if (old!=null) {
             // Retain failed deletions for the retry worker; persistent objects have no expiration safety net.
             MobileFileBackup obsolete=new MobileFileBackup();
             obsolete.setUserId(id);obsolete.setDeviceId(device);obsolete.setProjectKey(key);
             obsolete.setFileId("deleted-"+UUID.randomUUID());obsolete.setUid(row.getUid());obsolete.setName(row.getName());
             obsolete.setPath(row.getPath());obsolete.setParentId(row.getParentId());obsolete.setSha256(row.getSha256());
-            obsolete.setSize(row.getSize());obsolete.setStoragePath(old);obsolete.setPendingDeletion(true);obsolete.setUpdatedAt(LocalDateTime.now());
+            obsolete.setSize(row.getSize());obsolete.setStoragePath(old);obsolete.setUpdatedAt(now);
+            obsolete.setPendingDeletion(row.isPendingDeletion());obsolete.setPurgeAfter(row.getPurgeAfter());
+            // A rebuilt local index can hand this file id to another file; the held or restored one keeps its time.
+            LocalDateTime keep=row.isHeld()?row.getPurgeAfter()
+                    :row.getKeepUntil()!=null && path.equals(row.getPath())?now.plusDays(DELETED_FILE_DAYS):row.getKeepUntil();
+            if (keep!=null && keep.isAfter(now) && !supersedes(uid,path,sha256,row)) obsolete.hold(keep); else obsolete.purgeNow();
             backups.save(obsolete);
         }
         row.setUserId(id);row.setDeviceId(device);row.setProjectKey(key);row.setFileId(fileId);row.setUid(uid);
         row.setName(name);row.setPath(path);row.setParentId(parentId);row.setSha256(sha256.toLowerCase(Locale.ROOT));
-        row.setSize(saved.size());row.setStoragePath(saved.locator());row.setPendingDeletion(false);row.setUpdatedAt(LocalDateTime.now());
+        row.setSize(saved.size());row.setStoragePath(saved.locator());row.setPendingDeletion(false);row.setPurgeAfter(null);row.setKeepUntil(null);row.setUpdatedAt(now);
         backups.save(row);return entry(row);
     }
+    private static boolean supersedes(String uid,String path,String sha256,MobileFileBackup old) {
+        return uid.equals(old.getUid()) || path.equals(old.getPath()) && sha256.equalsIgnoreCase(old.getSha256());
+    }
+    /**
+     * The desktop calls this for every backup its local index no longer has. That also happens when the files are only
+     * missing on that computer, so the copy is hidden now and removed after {@link #DELETED_FILE_DAYS} days (dev-board#3025).
+     */
     @Transactional
     public void delete(Long id,String device,String key,String fileId) {
         users.lockStorageOwner(id).orElseThrow(() -> new IllegalArgumentException(com.checkba.service.LangText.of("用户不存在", "User not found")));
         quota.storageChanging(id);
         backups.findByUserIdAndDeviceIdAndProjectKeyAndFileId(id,device,key,fileId).ifPresent(row -> {
-            row.setPendingDeletion(true);backups.save(row);
+            LocalDateTime now=LocalDateTime.now();
+            if (row.isPendingDeletion() || row.getKeepUntil()!=null && row.getKeepUntil().isAfter(now)) return;
+            row.hold(now.plusDays(DELETED_FILE_DAYS));backups.save(row);
         });
+    }
+    /** Held copies of one account, by computer and project. No file names: support does not need them. */
+    public List<Map<String,Object>> heldDeletions(Long id) {
+        Map<List<String>,Map<String,Object>> groups=new LinkedHashMap<>();
+        for (MobileFileBackup row:recoverable(id,null,null)) groups.merge(List.of(row.getDeviceId(),row.getProjectKey()),
+                new LinkedHashMap<>(Map.of("deviceId",row.getDeviceId(),"projectKey",row.getProjectKey(),"files",1,"bytes",row.getSize(),"removedFrom",row.getPurgeAfter())),
+                (a,b) -> { a.put("files",(int)a.get("files")+1);a.put("bytes",(long)a.get("bytes")+(long)b.get("bytes"));
+                    if (((LocalDateTime)b.get("removedFrom")).isBefore((LocalDateTime)a.get("removedFrom"))) a.put("removedFrom",b.get("removedFrom"));return a; });
+        return List.copyOf(groups.values());
+    }
+    /** Latest deletion first, so that it is the one restored under its own name. */
+    private List<MobileFileBackup> recoverable(Long id,String device,String key) {
+        LocalDateTime now=LocalDateTime.now();
+        return backups.findByUserId(id).stream().filter(row -> row.isHeld() && row.getPurgeAfter().isAfter(now)
+                && (device==null || device.equals(row.getDeviceId())) && (key==null || key.equals(row.getProjectKey())))
+                .sorted(Comparator.comparing(MobileFileBackup::getPurgeAfter).reversed()).toList();
+    }
+    private static List<String> place(MobileFileBackup row) { return List.of(row.getDeviceId(),row.getProjectKey(),row.getPath()); }
+    static String numbered(String value,int n,int max) {
+        int dot=value.lastIndexOf('.');if (dot<=value.lastIndexOf('/')+1) dot=value.length();
+        String end=" ("+n+")"+value.substring(dot);
+        return value.substring(0,Math.min(dot,max-end.length()))+end;
+    }
+    /**
+     * Support action: make the held copies visible again. The desktop still lacks the files and asks again within a
+     * minute, so its delete is ignored for another {@link #DELETED_FILE_DAYS} days. Restored bytes count as usage again.
+     * Where a visible file has the same path by now, the restored one gets a number in its name: neither replaces the other.
+     */
+    @Transactional
+    public Map<String,Object> restoreDeleted(Long id,String device,String key) {
+        users.lockStorageOwner(id).orElseThrow(() -> new IllegalArgumentException(com.checkba.service.LangText.of("用户不存在", "User not found")));
+        quota.storageChanging(id);
+        LocalDateTime keep=LocalDateTime.now().plusDays(DELETED_FILE_DAYS);int files=0,missing=0,renamed=0;long bytes=0;
+        Set<List<String>> taken=new HashSet<>();
+        for (MobileFileBackup row:backups.findByUserId(id)) if (!row.isPendingDeletion()) taken.add(place(row));
+        for (MobileFileBackup row:recoverable(id,device,key)) {
+            if (!blobs.exists(row.getStoragePath())) { missing++;continue; }
+            String name=row.getName(),path=row.getPath();int n=1;
+            while (!taken.add(place(row))) { n++;row.setName(numbered(name,n,512));row.setPath(numbered(path,n,1024)); }
+            if (n>1) renamed++;
+            row.setPendingDeletion(false);row.setPurgeAfter(null);row.setKeepUntil(keep);backups.save(row);files++;bytes+=row.getSize();
+        }
+        return Map.of("restoredFiles",files,"restoredBytes",bytes,"renamedFiles",renamed,"missingFiles",missing,"keepUntil",keep);
     }
     private void independentTransaction(Runnable action) {
         if (transactions==null) { action.run();return; } // Pure unit tests have no Spring transaction manager.
@@ -175,7 +265,7 @@ public class MobileBackupService {
             obsolete.setUserId(userId);obsolete.setDeviceId("deleted");obsolete.setProjectKey("deleted");
             obsolete.setFileId(UUID.randomUUID().toString());obsolete.setUid(UUID.randomUUID().toString());
             obsolete.setName("discarded");obsolete.setPath("discarded");obsolete.setSha256("0".repeat(64));
-            obsolete.setSize(saved.size());obsolete.setStoragePath(saved.locator());obsolete.setPendingDeletion(true);
+            obsolete.setSize(saved.size());obsolete.setStoragePath(saved.locator());obsolete.purgeNow();
             obsolete.setUpdatedAt(LocalDateTime.now());backups.save(obsolete);
             if (deleteConfirmed(saved.locator())) backups.delete(obsolete);
         });
@@ -186,14 +276,32 @@ public class MobileBackupService {
     }
     @Scheduled(fixedDelay=60000)
     public void cleanDeleted() {
-        for (MobileFileBackup candidate:backups.findByPendingDeletionTrue()) independentTransaction(() -> {
+        for (MobileFileBackup candidate:backups.findDueForDeletion(LocalDateTime.now())) independentTransaction(() -> {
             users.lockStorageOwner(candidate.getUserId()); // Deleted accounts still need physical deletion retries.
             MobileFileBackup current=backups.findById(candidate.getId()).orElse(null);
             if (current!=null && entityManager!=null) entityManager.refresh(current);
-            if (current==null || !current.isPendingDeletion()) return;
+            LocalDateTime now=LocalDateTime.now();
+            if (current==null || !current.isPendingDeletion() || current.getPurgeAfter()!=null && current.getPurgeAfter().isAfter(now)) return;
             quota.storageChanging(current.getUserId());
+            if (current.getPurgeAfter()==null) {
+                if (deletedByDesktop(current)) { current.hold(now.plusDays(DELETED_FILE_DAYS));backups.save(current);return; }
+                current.purgeNow();backups.save(current); // Decided once: a retry after a storage failure must not decide again.
+            }
             if (deleteConfirmed(current.getStoragePath())) backups.delete(current);
         });
+    }
+    /**
+     * Rows marked before {@code purgeAfter} existed: replaced or failed uploads, closed accounts, switched-off backup and
+     * deleted projects go at once. Anything less certain is held, because a wrong deletion cannot be undone.
+     */
+    private boolean deletedByDesktop(MobileFileBackup row) {
+        return !"deleted".equals(row.getDeviceId()) && !row.getFileId().startsWith("deleted-")
+                && users.findById(row.getUserId()).filter(User::isFileCloudBackupEnabled).isPresent() && !projectDeleted(row);
+    }
+    /** Deleting a project removes its directory entry and its file list together; a project that is only unlisted keeps the file list. */
+    private boolean projectDeleted(MobileFileBackup row) {
+        return directories.findByUserIdAndDeviceId(row.getUserId(),row.getDeviceId()).stream().noneMatch(d -> row.getProjectKey().equals(d.getProjectKey()))
+                && manifests.findByUserIdAndDeviceIdAndProjectKey(row.getUserId(),row.getDeviceId(),row.getProjectKey()).isEmpty();
     }
     public ProjectCatalogService.Content content(Long id,String device,String key,String uid) throws IOException {
         requireEligible(id);requireProject(id,device,key);

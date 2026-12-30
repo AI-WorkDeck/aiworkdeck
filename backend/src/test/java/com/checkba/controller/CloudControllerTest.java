@@ -76,6 +76,22 @@ class CloudControllerTest {
 
     // ---- 鉴权：项目级端点 requireMemberNonClient 三连 ------------------------
 
+    /** 与移除案件库同一道闸：不能改这个案卷的人，也问不到那边有什么（dev-board#3020）。 */
+    @Test
+    void onlySomeoneWhoMayRemoveTheLibraryCopyCanAskWhatGoesWithIt() {
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(USER_ID);
+            when(projectMemberService.hasReadPermission(PROJECT_ID, USER_ID)).thenReturn(true);
+
+            assertThrows(IllegalArgumentException.class, () -> controller.libraryAlsoDeleted(PROJECT_ID, "sess"));
+            verify(cloudSyncService, never()).libraryAlsoDeleted(anyLong(), any());
+
+            when(projectMemberService.hasWritePermission(PROJECT_ID, USER_ID)).thenReturn(true);
+            when(cloudSyncService.libraryAlsoDeleted(PROJECT_ID, USER_ID)).thenReturn(Map.of("assessments", true));
+            assertEquals(Map.of("assessments", true), controller.libraryAlsoDeleted(PROJECT_ID, "sess").getBody().get("data"));
+        }
+    }
+
     @Test
     void clientRoleCannotShare() {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {

@@ -129,7 +129,7 @@ public final class LawAliases {
         return canonicalShort(title) != null;
     }
 
-    static List<String> namesLongestFirst() {
+    public static List<String> namesLongestFirst() {
         return NAMES_LONGEST_FIRST;
     }
 

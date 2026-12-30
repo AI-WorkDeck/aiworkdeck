@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.evidence;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.ai.mcp.McpClientService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -67,6 +68,7 @@ public class McpEvidenceRetriever implements EvidenceRetriever {
 
     @Override
     public List<EvidenceItem> retrieve(EvidenceQuery query) {
+        if (query.remoteReadOnly()) return List.of();
         Map<String, Object> args = new HashMap<>();
         args.put("workspace_id", query.workspaceId());
         args.put("query", query.query());
@@ -85,7 +87,7 @@ public class McpEvidenceRetriever implements EvidenceRetriever {
                 ? mcpClientService.callTool(adHocServer, tool, args)
                 : mcpClientService.callTool(server, tool, args);
         if (raw == null || raw.startsWith("Error:")) {
-            log.warn("evidence.retrieve.v1[{}]: MCP 来源不可用: {}", sourceId(), raw);
+            log.warn("evidence.retrieve.v1[{}]: MCP 来源不可用: {}", sourceId(), LogSafe.chars(raw));
             return List.of();
         }
         return parseItems(raw);
@@ -96,7 +98,7 @@ public class McpEvidenceRetriever implements EvidenceRetriever {
         try {
             root = MAPPER.readTree(raw);
         } catch (Exception e) {
-            log.warn("evidence.retrieve.v1[{}]: 响应不是合法 JSON，丢弃: {}", sourceId(), e.getMessage());
+            log.warn("evidence.retrieve.v1[{}]: 响应不是合法 JSON，丢弃: {} {}", sourceId(), LogSafe.chars(raw), LogSafe.why(e));
             return List.of();
         }
         JsonNode itemsNode = root.path("items");

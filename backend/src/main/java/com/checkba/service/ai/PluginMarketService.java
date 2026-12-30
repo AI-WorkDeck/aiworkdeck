@@ -98,7 +98,7 @@ public class PluginMarketService {
     }
 
     public PluginMarketService(
-            @Value("${ai.plugins.registry-url:https://www.aiworkdeck.com/api/registry/plugins}") String registryUrl,
+            @Value("${ai.plugins.registry-url}") String registryUrl,
             @Value("${ai.plugins.registry-public-key:}") String publicKeyPem,
             @Value("${ai.plugins.dir:plugins}") String pluginsDir,
             PluginService pluginService,
@@ -128,6 +128,8 @@ public class PluginMarketService {
         private List<String> searchTerms = new ArrayList<>();
         /** W40：插件内容（提示词/模板）只有中文时注册表给 "zh"，英文界面标「仅中文内容」 */
         private String contentLanguage;
+        /** dev-board#2203：插件自带当前界面语言 l10n 时为 true，非中文界面不再误标「仅中文」 */
+        private boolean localized;
         private Long size;
         private Integer downloads;
         private String publishedAt;
@@ -208,6 +210,11 @@ public class PluginMarketService {
                     view.setName(RegistryZhHant.text(view.getI18n(), "name", view.getName()));
                     view.setDescription(RegistryZhHant.text(view.getI18n(), "description", view.getDescription()));
                 }
+                boolean localized = pluginService.hasLocalizationForCurrentLocale(view.getId());
+                view.setLocalized(localized);
+                if (localized && "zh".equals(view.getContentLanguage())) {
+                    view.setContentLanguage(null);
+                }
             }
             // 安装状态只由本机扫描决定，不能接受远端同名字段。
             view.setInstalled(false);
@@ -230,6 +237,7 @@ public class PluginMarketService {
                                 && compareSemver(view.getVersion(), local.getVersion()) > 0);
                     });
         }
+        list.removeIf(view -> !purchaseGate.isListed(view.getPriceCents(), view.isPurchased()));
         purchaseGate.assertConnection(connection);
         return list;
     }

@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "La captura de pantalla con OCR solo se admite en la web",
   "loadStagingFailed": "Error al cargar los archivos del área temporal",
   "addedToStaging": "Añadido al área temporal",
-  "stagingFullTitle": "Área temporal llena",
-  "learnMore": "Más información",
-  "okKnown": "Entendido",
   "addToStagingFailed": "Error al añadir al área temporal",
   "movedToRootFallback": "La carpeta original ya no existe; se ha movido al directorio raíz",
   "removeFromStagingFailed": "Error al quitar del área temporal",
@@ -67,6 +64,7 @@ export default {
   "fileMoveOccupied": "Puede que este archivo esté en uso y no se pudo mover",
   "filesMoveOccupiedCount": "Puede que {count} archivo(s) estén en uso y no se pudieron mover",
   "ocrProgress": "Reconociendo {index}/{total}",
+  "ocrStartingEngine": "Iniciando el reconocimiento local…",
   "ocrCancel": "Cancelar",
   "ocrCancelling": "Cancelando…",
   "ocrBatchBusy": "Ya hay un lote en curso; espere o cancélelo",
@@ -88,7 +86,6 @@ export default {
   "ocrLocalFailedConfirm": "Usar reconocimiento en la nube",
   "ocrAlreadySearchable": "«{name}» ya tiene capa de texto y permite búsquedas; no se creó ningún archivo nuevo",
   "ocrStopped": "Detenido; {count} archivo(s) sin procesar",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Acciones de pestaña",
     "close": "Cerrar",
@@ -97,4 +94,6 @@ export default {
     "closeAll": "Cerrar todas"
   },
   "rightPaneHint": "Arrastre una pestaña aquí, o haga clic en este panel y abra un archivo desde el Explorador.",
+  "recordingActiveTipWeb": "Tu tiempo en archivos y páginas web se registra por proyecto en el servidor y se conserva durante 180 días, listo para importarlo como entradas de tiempo. Haz clic para ver el registro; para pausarlo, usa el botón de grabación de la barra superior.",
+  "recordingDefaultOnBodyWeb": "El tiempo en archivos y páginas web se registra por proyecto en el servidor y se conserva durante 180 días. Puedes importarlo a tu registro de horas a fin de mes.",
 }

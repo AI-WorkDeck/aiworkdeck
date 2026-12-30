@@ -19,11 +19,11 @@ function loadMethods(moves) {
     .replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '')
     .replace(/export const stagingAreaMethods = \{/, 'return {')
   const factory = new Function(
-    'getProjectFiles', 'createFolder', 'batchMoveFiles', 'getStageUsage',
+    'getProjectFiles', 'createFolder', 'batchMoveFiles',
     'openExternalUrl', 'accountPageUrl', 'uni', body)
   return factory(
     async () => ({ data: [] }), async () => ({ id: 'stage-1' }),
-    async (...a) => { moves.push(a) }, async () => null,
+    async (...a) => { moves.push(a) },
     () => {}, () => '', { showToast: () => {} })
 }
 

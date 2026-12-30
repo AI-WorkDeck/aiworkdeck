@@ -102,7 +102,7 @@ public class MediaFileTypeReconciler implements CommandLineRunner {
         String ext = MobileRelayClientService.fileTypeOf(file.getName(), null);
         if (ext == null || ext.equals(file.getFileType())) return 0;
         String before = file.getFileType(); file.setFileType(ext); projectFileRepository.save(file);
-        log.info("影像 fileType 对账：文件 {}（{}）{} → {}", file.getId(), file.getName(), before, ext);
+        log.info("影像 fileType 对账：文件 {} {} → {}", file.getId(), before, ext);
         return 1;
     }
 }

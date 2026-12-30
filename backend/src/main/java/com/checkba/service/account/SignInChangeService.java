@@ -5,6 +5,7 @@ package com.checkba.service.account;
 
 import com.checkba.model.entity.AccountBinding;
 import com.checkba.model.entity.DeviceToken;
+import com.checkba.model.entity.DroppedAccountBinding;
 import com.checkba.model.entity.MobileCalendarPushDevice;
 import com.checkba.repository.AccountBindingRepository;
 import com.checkba.repository.MobileCalendarDeliveryRepository;
@@ -30,12 +31,13 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
  * 让本服务器的登录状态跟上官网账户（dev-board#2322）：官网改密码 → 该账户此前的全部手机 / Word 登录作废；
- * 官网账户页移除一台设备 → 那一次登录作废。
+ * 官网账户页移除一台设备 → 那一次登录作废；官网注销账户 → 按应用内注销同一套删除本机账号（dev-board#2701）。
  *
  * <p>拉模式：按 id 顺序读官网的变更清单，成功处理一条才推进 {@link #CURSOR}。官网连不上、
  * 本机停机或处理失败都只是晚一点，下一轮从原处接着来；同一条重复处理无副作用。
@@ -52,6 +54,8 @@ public class SignInChangeService {
      * 清单里早于关联的那些变更当时找不到人、被跳过了，要为这些账户从头补一遍；每条关联只补一次。
      */
     static final String LINKED = "account.sign-in-changes.linked-id";
+    /** 有值 = 跨境同意留痕上线之前就在官网注销的账户，已经从清单里补过收尾。 */
+    static final String CONSENTS_CLOSED = "account.sign-in-changes.consents-closed";
     /**
      * 没有 Key 指纹的旧令牌只能按时间配对：登录流程里换 Key 与签发令牌前后相差数秒，
      * 窗口盖住两次官网请求的超时与两台机器的时钟差。
@@ -68,6 +72,18 @@ public class SignInChangeService {
     private final PlatformAiKeyRepository aiKeys;
     private final MobileCalendarPushDeviceRepository pushDevices;
     private final MobileCalendarDeliveryRepository deliveries;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.CrossBorderConsentRecordService consentRecords;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.repository.AddinGitRepoLinkRepository gitRepoLinks;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.repository.DroppedAccountBindingRepository droppedBindings;
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+    /** 注销登记（dev-board#2715）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AccountClosureRegister closures;
+    private final AccountDeletionService accounts;
     private final TransactionTemplate transaction;
     private boolean failing;
 
@@ -75,7 +91,7 @@ public class SignInChangeService {
                                AccountBindingRepository bindings, DeviceTokenService deviceTokens,
                                UserSessionRepository sessions, PlatformAiKeyRepository aiKeys,
                                MobileCalendarPushDeviceRepository pushDevices, MobileCalendarDeliveryRepository deliveries,
-                               PlatformTransactionManager transactions) {
+                               AccountDeletionService accounts, PlatformTransactionManager transactions) {
         this.website = website;
         this.settings = settings;
         this.login = login;
@@ -85,6 +101,7 @@ public class SignInChangeService {
         this.aiKeys = aiKeys;
         this.pushDevices = pushDevices;
         this.deliveries = deliveries;
+        this.accounts = accounts;
         this.transaction = new TransactionTemplate(transactions);
     }
 
@@ -96,12 +113,14 @@ public class SignInChangeService {
             failing = false;
         } catch (RuntimeException e) {
             // 持续失败只在进入失败状态时记一次，免得每 15 秒一行
-            if (!failing) log.warn("官网登录变更同步失败，将持续重试: {}", e.toString());
+            // 只记异常类名：消息里可能带官网回包或标识（复审第 4 轮 F5）
+            if (!failing) log.warn("官网登录变更同步失败，将持续重试: {}", e.getClass().getSimpleName());
             failing = true;
         }
     }
 
     void catchUp() {
+        closeConsentsOfEarlierDeletions();
         replayForNewLinks();
         long cursor = Long.parseLong(settings.get(CURSOR, "0"));
         SignInChanges page;
@@ -123,6 +142,27 @@ public class SignInChangeService {
                 cursor = change.id();
             }
         } while (cursor < page.last());
+    }
+
+    /**
+     * 只跑一次：留痕上线前处理过的注销通知不会再来，而那些人的回答之后会被每日任务补记，
+     * 不在这里收尾就没有注销时间、永远不删。三年从真正注销那天算。
+     */
+    private void closeConsentsOfEarlierDeletions() {
+        if (consentRecords == null || settings.get(CONSENTS_CLOSED, null) != null) return;
+        long upTo = Long.parseLong(settings.get(CURSOR, "0"));
+        long at = 0;
+        while (at < upTo) {
+            List<SignInChange> changes = website.signInChanges(at).changes();
+            if (changes.isEmpty()) break;
+            for (SignInChange change : changes) {
+                at = change.id();
+                if (at > upTo || !change.deleted()) continue;
+                login.exclusively(() -> transaction.executeWithoutResult(status -> bindings.findByExternalAccountId(change.accountId())
+                        .ifPresent(binding -> close(binding, change))));
+            }
+        }
+        settings.set(CONSENTS_CLOSED, "1");
     }
 
     private void replayForNewLinks() {
@@ -152,20 +192,26 @@ public class SignInChangeService {
         settings.set(LINKED, String.valueOf(linked.stream().mapToLong(AccountBinding::getId).max().orElseThrow()));
     }
 
+    private void close(AccountBinding binding, SignInChange change) {
+        // 与还在路上的请求排队：它们存东西前也锁这一行，再看 closedAt
+        if (entityManager != null)
+            entityManager.find(com.checkba.model.entity.User.class, binding.getUserId(), jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        binding.setClosedAt(change.at());
+        bindings.save(binding);
+        // 跨境同意的留痕从官网注销起算三年；这里的数据没有随之删除，不收尾就会一直留着
+        if (consentRecords != null) consentRecords.close(binding.getUserId(), change.at());
+    }
+
     private void apply(SignInChange change) {
+        if (change.deleted()) {
+            closeAccount(change);
+            return;
+        }
         bindings.findByExternalAccountId(change.accountId()).ifPresent(binding -> {
             Long userId = binding.getUserId();
             Set<String> hashes = change.keys().stream().map(AccountKeyRef::hash).collect(Collectors.toSet());
             int ended;
-            if (change.deleted()) {
-                // 官网账户已注销：不论签发早晚，全部作废
-                ended = deviceTokens.revokeWhere(userId, t -> true);
-                sessions.deleteByUserId(userId);
-                aiKeys.findByUserId(userId).ifPresent(aiKeys::delete);
-                List<MobileCalendarPushDevice> phones = pushDevices.findByUserId(userId);
-                phones.forEach(d -> deliveries.deleteByInstallationId(d.getInstallationId()));
-                pushDevices.deleteAll(phones);
-            } else if (change.all()) {
+            if (change.all()) {
                 LocalDateTime at = local(change.at());
                 // 带 Key 指纹的登录只看清单（官网列出那一刻已失效的全部 Key），不比两台机器的时钟；
                 // 指纹上线前的旧令牌、会话与 AI 密钥行只能按时间。
@@ -185,6 +231,116 @@ public class SignInChangeService {
             }
             log.info("已按官网登录变更作废登录 userId={} 全账户={} 账户已注销={} 令牌 {} 条", userId, change.all(), change.deleted(), ended);
         });
+    }
+
+    /** 官网账户已注销：登录不论签发早晚全部作废，然后按应用内注销同一套删除（dev-board#2701）。返回作废的令牌数。 */
+    private int deleteClosedAccount(Long userId) {
+        int ended = deviceTokens.revokeWhere(userId, t -> true);
+        sessions.deleteByUserId(userId);
+        List<MobileCalendarPushDevice> phones = pushDevices.findByUserId(userId);
+        phones.forEach(d -> deliveries.deleteByInstallationId(d.getInstallationId()));
+        pushDevices.deleteAll(phones);
+        // 插件关联的 Git 仓库，行里有这个人的访问令牌
+        if (gitRepoLinks != null) gitRepoLinks.deleteByUserId(userId);
+        // 账号行、账户绑定、手机端目录镜像与设备心跳等
+        accounts.deleteClosedOnWebsite(userId);
+        return ended;
+    }
+
+    /**
+     * 官网账户已注销（dev-board#2701）。先从绑定、再从自愈留下的底找出本机账号，锁住账号行之后按<b>库里当前值</b>
+     * 重新读这个官网账户归谁（标量查询并锁住绑定行与留底行，复审第 4 轮 F3：已托管的实体看不见别人刚提交的改绑；
+     * 账号行已不在时锁它排不住任何人，绑定行才是两边都要改的那一行），再决定删不删。
+     * <ul>
+     *   <li>绑定还在：作废全部登录，删账号；</li>
+     *   <li>绑定还在、这个人另有一条绑定（存量重复数据）：不删人，只清这条绑定与留底，作废这个官网账户签出的登录（F2）；</li>
+     *   <li>账号已不在：凭这个 id 签出去的登录照样作废；只剩留底的只清留底，绑定还在的作废后连同孤儿绑定一起清掉；</li>
+     *   <li>只剩留底、这个人已关联别的官网账户：他换了账户继续在用，只丢留底，什么都不删；</li>
+     *   <li>只剩留底、没有别的绑定：凭留底删干净。</li>
+     * </ul>
+     * 锁里读到的归属与锁外不是同一个人时抛出，整条通知回滚、游标不动，下一轮重来。不按手机号或邮箱找人。
+     */
+    private void closeAccount(SignInChange change) {
+        String account = change.accountId();
+        Long userId = ownerNow(account, false);
+        if (userId == null) {
+            // 应用内注销已经删完：官网这条通知与那一行登记是同一件事
+            if (closures != null) closures.claim(change);
+            return;
+        }
+        boolean alive = entityManager == null || AccountBindingOwnership.lock(entityManager, userId);
+        // 先账号行、后绑定行、再留底行：与登录、自愈、改绑同一顺序
+        Long bound = ownerNow(account, true);
+        Long copied = entityManager == null ? copyOf(account).map(DroppedAccountBinding::getUserId).orElse(null)
+                : AccountBindingOwnership.copyOwner(entityManager, account).orElse(null);
+        Long owner = bound != null ? bound : copied;
+        if (owner == null) {
+            if (closures != null) closures.claim(change);
+            return;
+        }
+        if (!owner.equals(userId)) {
+            throw new IllegalStateException("account owner changed while waiting for the lock; retry next round");
+        }
+        Optional<AccountBinding> binding = bound == null ? Optional.empty() : fresh(bindings.findByExternalAccountId(account));
+        // 留底按官网账户唯一：绑定还在时它可能是指向别人的旧底，官网账户已注销，一并清掉（与第 3 轮一致）
+        Optional<DroppedAccountBinding> copy = copyOf(account);
+        if (!alive && binding.isEmpty()) {
+            copy.ifPresent(c -> droppedBindings.delete(c));
+            if (closures != null) closures.claim(change);
+            log.info("官网注销的账户在本机的账号已不在，只清掉遗留的留底 userId={}", userId);
+            return;
+        }
+        if (binding.isPresent() && alive && bindings.hasOtherBinding(userId, account)) {
+            // 存量数据里一个人挂着两条绑定：他还在用另一个官网账户，不能删人；也不调单结果的查询，免得整条队列卡死
+            Set<String> hashes = change.keys().stream().map(AccountKeyRef::hash).collect(Collectors.toSet());
+            int ended = deviceTokens.revokeWhere(userId, t -> t.getAccountKeyHash() != null && hashes.contains(t.getAccountKeyHash()));
+            bindings.delete(binding.get());
+            copy.ifPresent(c -> droppedBindings.delete(c));
+            log.warn("官网注销的账户所属的本机账号另有绑定，只解除这一条、不删账号 userId={} 令牌 {} 条", userId, ended);
+            return;
+        }
+        if (binding.isPresent()) {
+            close(binding.get(), change);
+        } else {
+            if (bindings.existsByUserId(userId)) {
+                droppedBindings.delete(copy.get());
+                log.info("官网注销的是这个人此前的账户，他已关联新账户，本机不删 userId={}", userId);
+                return;
+            }
+            if (consentRecords != null) consentRecords.close(userId, change.at());
+        }
+        if (closures != null) {
+            if (alive) closures.register(userId, account, change);
+            else closures.claim(change);
+        }
+        int ended = deleteClosedAccount(userId);
+        if (!alive) {
+            // 账号行早已不在：凭这个 id 签出去的登录照样作废（上面已做），再把指向它的孤儿绑定清掉
+            binding.ifPresent(bindings::delete);
+        }
+        copy.filter(c -> entityManager == null || entityManager.contains(c)).ifPresent(c -> droppedBindings.delete(c));
+        log.info("已按官网登录变更作废登录 userId={} 全账户={} 账户已注销=true 令牌 {} 条（凭留底={}）",
+                userId, change.all(), ended, binding.isEmpty());
+    }
+
+    /** 这个官网账户此刻归谁：先看绑定、再看留底；{@code lock} 时锁住读到的行。 */
+    private Long ownerNow(String account, boolean lock) {
+        if (entityManager == null) {
+            return bindings.findByExternalAccountId(account).map(AccountBinding::getUserId)
+                    .orElseGet(() -> copyOf(account).map(DroppedAccountBinding::getUserId).orElse(null));
+        }
+        return lock ? AccountBindingOwnership.currentOwner(entityManager, account).orElse(null)
+                : AccountBindingOwnership.peekOwner(entityManager, account).orElse(null);
+    }
+
+    /** 已托管的实体按库里当前值刷新，免得把旧字段写回去。 */
+    private <T> Optional<T> fresh(Optional<T> entity) {
+        if (entityManager != null) entity.filter(entityManager::contains).ifPresent(entityManager::refresh);
+        return entity;
+    }
+
+    private Optional<DroppedAccountBinding> copyOf(String account) {
+        return droppedBindings == null ? Optional.empty() : droppedBindings.findByExternalAccountId(account);
     }
 
     private static boolean issuedWith(DeviceToken token, AccountKeyRef key) {

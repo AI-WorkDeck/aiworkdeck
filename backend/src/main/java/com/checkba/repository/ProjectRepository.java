@@ -20,6 +20,26 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
     @org.springframework.data.jpa.repository.Query("SELECT p.uid FROM Project p WHERE p.id = :id")
     String readCatalogUid(Long id);
 
+    /** 库里当前的项目所有者（标量，不经持久化上下文里的旧实体）。 */
+    @org.springframework.data.jpa.repository.Query("SELECT p.userId FROM Project p WHERE p.id = :id")
+    Long readOwnerId(Long id);
+
+    @org.springframework.data.jpa.repository.Query("SELECT p.ownerState FROM Project p WHERE p.id = :id")
+    String readOwnerState(Long id);
+
+    /**
+     * 1 when nobody currently owns the project: the state says so, or the owner's account no longer exists
+     * (dev-board#2715). A scalar, so an entity loaded earlier in the request can't hide a closure that has committed.
+     */
+    @org.springframework.data.jpa.repository.Query("SELECT COUNT(p) FROM Project p WHERE p.id = :id AND ("
+            + "(p.ownerState IS NOT NULL AND p.ownerState <> 'ACTIVE') "
+            + "OR NOT EXISTS (SELECT u.id FROM User u WHERE u.id = p.userId))")
+    long countWithoutOwner(Long id);
+
+    /** 库里当前的云计费所有者（标量）。 */
+    @org.springframework.data.jpa.repository.Query("SELECT p.cloudBillingOwnerId FROM Project p WHERE p.id = :id")
+    Long readCloudBillingOwnerId(Long id);
+
     /**
      * 根据用户 ID 查询项目列表，按创建时间倒序
      */

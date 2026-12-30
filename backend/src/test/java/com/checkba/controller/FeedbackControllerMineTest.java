@@ -118,7 +118,7 @@ class FeedbackControllerMineTest {
             assertEquals("The cited answer was removed.", item.get("reporterResponse"));
             assertEquals("2026-11-09T11:00", item.get("responsePublishedAt"));
             assertEquals(UserFeedback.STATUS_RESOLVED, item.get("status"));
-            for (String internal : List.of("lastError", "resolvedBy", "version", "handlingEvents",
+            for (String internal : List.of("lastError", "resolvedBy", "priorityReview", "reviewOverdue", "version", "handlingEvents",
                     "conclusion", "actionTaken", "evidenceRef", "handlerName", "contextJson", "triageJson")) {
                 assertFalse(item.containsKey(internal), internal);
             }

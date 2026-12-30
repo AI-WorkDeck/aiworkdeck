@@ -33,7 +33,6 @@ class ProjectFileControllerPermDeleteTest {
     @Mock private ProjectFileService projectFileService;
     @Mock private ProjectMemberService projectMemberService;
     @Mock private FileTagService fileTagService;
-    @Mock private com.checkba.service.quota.StageQuotaService stageQuotaService;
 
     @Mock private com.checkba.service.ProjectFileAccessService fileAccess;
 
@@ -43,7 +42,7 @@ class ProjectFileControllerPermDeleteTest {
         auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(1L);
         when(projectMemberService.hasReadPermission(1L, 1L)).thenReturn(true);
         when(fileAccess.isClient(1L, 1L)).thenReturn(false);
-        when(projectMemberService.hasWritePermission(1L, 1L)).thenReturn(true);
+        when(projectMemberService.hasCleanupPermission(1L, 1L)).thenReturn(true);
     }
 
     @Test
@@ -70,7 +69,7 @@ class ProjectFileControllerPermDeleteTest {
             lenient().when(projectFileService.findFile(50L)).thenReturn(Optional.of(foreign));
 
             assertThrows(IllegalArgumentException.class, () -> controller.permDelete(1L, 50L, false, "sess"));
-            verify(projectFileService, never()).permDelete(anyLong(), anyLong(), anyBoolean());
+            verify(projectFileService, never()).permDeleteByHand(anyLong(), anyLong(), anyBoolean());
         }
     }
 }

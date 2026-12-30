@@ -15,7 +15,7 @@
 // Run:  npm run test:lowa-redline-author        (from frontend/)
 // 前置与 env 同 run.mjs（dist/zetaoffice + 引擎 + Chrome，见 _boot.mjs）。
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
-import { groupRevisions, countByAuthorKind } from '../../src/utils/reviewGrouping.js'
+import { AI_AUTHOR, groupRevisions, countByAuthorKind } from '../../src/utils/reviewGrouping.js'
 
 // 引擎自己的空作者兜底串（SwModule::GetRedlineAuthor → STR_REDLINE_UNKNOWN_AUTHOR），
 // 本引擎固定在 24.2.8-zhcn-r5。引擎换了这条会红——那正是提醒，用户看到的就是这四个字。
@@ -78,10 +78,10 @@ try {
 
   console.log('== 4) __agent 仍在同一条命令内切作者，切回也一样 ==')
   await exec('insert_at_cursor', { text: 'AI改', __agent: true })
-  check('AI 的修订署 AI WorkDeck',
-    (await rows()).some((r) => r[1] === 'AI WorkDeck' && r[2] === 'AI改'), JSON.stringify(await rows()))
+  check('AI 的修订署品牌的 AI 名称 ' + AI_AUTHOR,
+    (await rows()).some((r) => r[1] === AI_AUTHOR && r[2] === 'AI改'), JSON.stringify(await rows()))
   await exec('find_replace', { findText: '确认无误', replaceText: '确认有效', replaceAll: true })
-  check('紧随其后的用户替换回到用户名，不残留 AI WorkDeck',
+  check('紧随其后的用户替换回到用户名，不残留 AI 署名',
     (await rows()).some((r) => r[1] === USER && r[2] === '有效'), JSON.stringify(await rows()))
 
   // dev-board#881：新建 DOCX 后端给 0 字节，宿主保留 boot 出来的空白文档、不发带字节的

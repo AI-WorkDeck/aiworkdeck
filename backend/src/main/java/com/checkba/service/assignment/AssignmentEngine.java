@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.assignment;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.AssistantAssignment;
 import com.checkba.model.entity.AssistantAssignmentRun;
 import com.checkba.model.entity.AssistantAssignmentSeenFile;
@@ -14,7 +15,13 @@ import com.checkba.repository.AssistantAssignmentSeenFileRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectTaskRepository;
 import com.checkba.service.AiAssistantFiles;
+import com.checkba.service.ai.LateChargeAmounts;
+import com.checkba.service.ai.LegalSourceCheck;
 import com.checkba.service.AppLanguageScope;
+import com.checkba.service.LangText;
+import com.checkba.service.ProjectFileAccessService;
+import com.checkba.service.ProjectPresence;
+import com.checkba.service.ProjectService;
 import com.checkba.service.account.AccountException;
 import com.checkba.service.revision.PendingRevisionService;
 import com.checkba.storage.StorageServiceFactory;
@@ -73,7 +80,7 @@ public class AssignmentEngine {
 
     static final int GLOBAL_RUNNING_CAP = 2;
     static final Set<String> PAUSING_CODES = Set.of(AssignmentTexts.NO_BALANCE, AssignmentTexts.NOT_SIGNED_IN,
-            AssignmentTexts.NO_ACCESS, AssignmentTexts.MODEL_GONE, AssignmentTexts.CAP, AssignmentTexts.COST_UNKNOWN);
+            AssignmentTexts.NO_ACCESS, AssignmentTexts.NO_OWNER, AssignmentTexts.MODEL_GONE, AssignmentTexts.CAP, AssignmentTexts.COST_UNKNOWN);
     static final Duration QUIET = Duration.ofSeconds(15);
     static final Duration RUN_TIMEOUT = Duration.ofMinutes(15);
     static final Duration COST_REFRESH_EVERY = Duration.ofMinutes(1);
@@ -101,6 +108,12 @@ public class AssignmentEngine {
     private final Function<ProjectFile, String> hasher;
     private ProjectTaskRepository projectTasks;
     private PendingRevisionService pendingRevisions;
+    private MatterAmounts matterAmounts;
+
+    @Autowired(required = false)
+    void setMatterAmounts(MatterAmounts matterAmounts) {
+        this.matterAmounts = matterAmounts;
+    }
 
     @Autowired(required = false)
     void setProjectTasks(ProjectTaskRepository projectTasks) {
@@ -110,6 +123,47 @@ public class AssignmentEngine {
     @Autowired(required = false)
     void setPendingRevisions(PendingRevisionService pendingRevisions) {
         this.pendingRevisions = pendingRevisions;
+    }
+
+    private ProjectPresence presence;
+
+    @Autowired(required = false)
+    void setPresence(ProjectPresence presence) {
+        this.presence = presence;
+    }
+
+    /** 这个进程交给模型、还没收尾的运行。案卷删掉时行已经结束并清空，停它要靠这里。 */
+    private final Map<Long, AssistantAssignmentRun> live = new ConcurrentHashMap<>();
+
+    /** 案卷删除已提交：它在跑的运行停下，不再花费用（dev-board#3032）。提交回调里没有事务也不能久等，放到守护线程上取消。 */
+    @EventListener
+    public void onProjectDeleted(ProjectService.ProjectDeletedEvent event) {
+        List<AssistantAssignmentRun> gone = live.values().stream()
+                .filter(r -> Long.valueOf(event.projectId()).equals(r.getProjectId())).toList();
+        if (gone.isEmpty()) return;
+        Thread cancel = new Thread(() -> gone.forEach(this::discard), "assignment-case-deleted");
+        cancel.setDaemon(true);
+        cancel.start();
+    }
+
+    /** 案卷已删的运行：停下模型，内存里也不留；那一行删除时已经结束，不再写。 */
+    private void discard(AssistantAssignmentRun r) {
+        try {
+            if (r.getConversationId() != null) runner.cancel(r);
+        } catch (RuntimeException e) {
+            log.debug("[Assignment] cancel for a deleted case failed for run {}: {}", r.getId(), LogSafe.why(e));
+        }
+        release(r);
+    }
+
+    /** 事务开头调用：锁住案卷行；true = 案卷已删，什么都不写。 */
+    private boolean caseGone(Long projectId) {
+        return presence != null && !presence.lock(projectId);
+    }
+
+    /** 案卷已删就不存，返回 null。 */
+    private AssistantAssignmentRun saveRun(AssistantAssignmentRun r) {
+        return presence == null ? runs.save(r) : presence.write(r.getProjectId(), null, () -> runs.save(r));
     }
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
@@ -199,11 +253,11 @@ public class AssignmentEngine {
                     try {
                         runner.cancel(r);
                     } catch (RuntimeException e) {
-                        log.debug("[Assignment] cancel on exit failed for run {}: {}", r.getId(), e.toString());
+                        log.debug("[Assignment] cancel on exit failed for run {}: {}", r.getId(), LogSafe.why(e));
                     }
                 }
             } catch (RuntimeException e) {
-                log.debug("[Assignment] cancel on exit skipped: {}", e.toString());
+                log.debug("[Assignment] cancel on exit skipped: {}", LogSafe.why(e));
             }
         }, "assignment-exit-cancel");
         cancel.setDaemon(true);
@@ -258,7 +312,7 @@ public class AssignmentEngine {
         try {
             body.run();
         } catch (RuntimeException e) {
-            log.warn("[Assignment] {} step failed: {}", step, e.toString());
+            log.warn("[Assignment] {} step failed: {}", step, LogSafe.why(e));
         }
     }
 
@@ -315,7 +369,7 @@ public class AssignmentEngine {
                     }
                 } catch (RuntimeException e) {
                     log.warn("[Assignment] sync linked task {} failed for assignment {}: {}",
-                            a.getSourceTaskId(), a.getId(), e.toString());
+                            a.getSourceTaskId(), a.getId(), LogSafe.why(e));
                 }
             }
         }
@@ -440,7 +494,7 @@ public class AssignmentEngine {
         try {
             assignments.clearStepFailures(a.getId());
         } catch (RuntimeException e) {
-            log.warn("[Assignment] could not clear failures for assignment {}: {}", a.getId(), e.toString());
+            log.warn("[Assignment] could not clear failures for assignment {}: {}", a.getId(), LogSafe.why(e));
         }
     }
 
@@ -452,7 +506,7 @@ public class AssignmentEngine {
     private void stepFailed(AssistantAssignment a, String step, RuntimeException cause, LocalDateTime now) {
         int failures = (a.getFailureCount() == null ? 0 : a.getFailureCount()) + 1;
         log.warn("[Assignment] {} failed for assignment {} ({} of {} in a row): {}", step, a.getId(), failures,
-                STEP_FAILURE_LIMIT, cause.toString(), cause);
+                STEP_FAILURE_LIMIT, LogSafe.why(cause), LogSafe.trace(cause));
         try {
             if (failures >= STEP_FAILURE_LIMIT) {
                 pauseForError(a, now);
@@ -460,7 +514,7 @@ public class AssignmentEngine {
                 assignments.noteStepFailure(a.getId(), now.plus(STEP_BACKOFF[Math.min(failures, STEP_BACKOFF.length) - 1]));
             }
         } catch (RuntimeException e) {
-            log.warn("[Assignment] could not record the failure of assignment {}: {}", a.getId(), e.toString());
+            log.warn("[Assignment] could not record the failure of assignment {}: {}", a.getId(), LogSafe.why(e));
         }
     }
 
@@ -470,6 +524,7 @@ public class AssignmentEngine {
      */
     private void pauseForError(AssistantAssignment a, LocalDateTime now) {
         Runnable write = () -> {
+            if (caseGone(a.getProjectId())) return;
             if (assignments.pauseIfActive(a.getId(), AssignmentTexts.ERROR, now) != 1) return;
             assignments.clearStepFailures(a.getId());
             AssistantAssignmentRun r = new AssistantAssignmentRun();
@@ -513,7 +568,7 @@ public class AssignmentEngine {
                 assignments.advanceFileWatermark(a.getId(), a.getFileWatermark(), scan.settledThrough());
             } catch (RuntimeException e) {
                 // 水位没推上去只是下一轮多取几行，扫描照常
-                log.warn("[Assignment] watermark advance failed for assignment {}: {}", a.getId(), e.toString());
+                log.warn("[Assignment] watermark advance failed for assignment {}: {}", a.getId(), LogSafe.why(e));
             }
         }
         List<ProjectFile> candidates = scan.candidates();
@@ -544,7 +599,7 @@ public class AssignmentEngine {
                         recordUnreadable(a, f, now);
                     } catch (RuntimeException e) {
                         // 这一条没记上：下一轮再试（hashFailures 已清，约 5 分钟后），别的文件照常
-                        log.warn("[Assignment] could not record unreadable file {} for assignment {}: {}", f.getId(), a.getId(), e.toString());
+                        log.warn("[Assignment] could not record unreadable file {} for assignment {}: {}", f.getId(), a.getId(), LogSafe.why(e));
                     }
                     held.add(keyOf(f));
                     continue;
@@ -613,6 +668,7 @@ public class AssignmentEngine {
         log.warn("[Assignment] file {} could not be read for assignment {}; recorded as not processed", f.getId(), a.getId());
         if (runs.findByAssignmentIdAndIdempotencyKey(a.getId(), idem).isPresent()) return;
         Runnable write = () -> {
+            if (caseGone(a.getProjectId())) return;
             if (!AssistantAssignment.ACTIVE.equals(assignments.stateOf(a.getId()))) return;
             AssistantAssignmentRun r = new AssistantAssignmentRun();
             r.setAssignmentId(a.getId());
@@ -678,6 +734,7 @@ public class AssignmentEngine {
         final ObjectNode merged = detail;
         final List<Candidate> seenNow = withCopies(added, duplicates);
         Runnable write = () -> {
+            if (caseGone(a.getProjectId())) return;
             if (!AssistantAssignment.ACTIVE.equals(assignments.stateOf(a.getId()))) return;
             AssistantAssignmentRun current = runs.findById(queued.getId()).orElse(null);
             if (current == null || !AssistantAssignmentRun.QUEUED.equals(current.getStatus())) {
@@ -743,7 +800,11 @@ public class AssignmentEngine {
 
     private void markSeen(AssistantAssignment a, String key, String sha) {
         try {
-            saveSeen(a, key, sha, null);
+            if (presence == null) saveSeen(a, key, sha, null);
+            else presence.write(a.getProjectId(), null, () -> {
+                saveSeen(a, key, sha, null);
+                return null;
+            });
         } catch (DataIntegrityViolationException race) {
             // 另一处已经记过
         }
@@ -789,6 +850,7 @@ public class AssignmentEngine {
     private AssistantAssignmentRun enqueue(AssistantAssignment a, String key, JsonNode detail, List<Candidate> seenFiles) {
         if (runs.findByAssignmentIdAndIdempotencyKey(a.getId(), key).isPresent()) return null;
         Supplier<AssistantAssignmentRun> write = () -> {
+            if (caseGone(a.getProjectId())) return null;
             // 同一事务里复核（review 3）：扫描 / 算哈希期间律师暂停或删除了它，就什么都不写
             if (!AssistantAssignment.ACTIVE.equals(assignments.stateOf(a.getId()))) return null;
             AssistantAssignmentRun r = new AssistantAssignmentRun();
@@ -821,7 +883,7 @@ public class AssignmentEngine {
             try {
                 checkRunning(r, now);
             } catch (RuntimeException e) {
-                log.warn("[Assignment] harvest failed for run {}: {}", r.getId(), e.toString());
+                log.warn("[Assignment] harvest failed for run {}: {}", r.getId(), LogSafe.why(e));
             }
         }
         long running = runs.countByStatus(AssistantAssignmentRun.RUNNING);
@@ -831,7 +893,7 @@ public class AssignmentEngine {
                 running += dispatchOne(r, now, running);
             } catch (RuntimeException e) {
                 // 一条排队运行出错不拦别的（复审 R14-1）；已认领成 RUNNING 的记为没能开始
-                log.warn("[Assignment] dispatch failed for run {}: {}", r.getId(), e.toString());
+                log.warn("[Assignment] dispatch failed for run {}: {}", r.getId(), LogSafe.why(e));
                 try {
                     fail(r, AssignmentTexts.START_FAILED, null, now, null);
                 } catch (RuntimeException ignored) {
@@ -868,9 +930,14 @@ public class AssignmentEngine {
 
     /** 预检 + 交给编排器。没能开始（预检不过）返回 false。 */
     private boolean startClaimed(AssistantAssignmentRun r, AssistantAssignment a, LocalDateTime now) {
+        if (presence != null && !presence.exists(r.getProjectId())) return false;   // 案卷已删：不调模型
         return Boolean.TRUE.equals(AppLanguageScope.call(a.getAppLanguage(), () -> {
             if (!service.canUse(a.getProjectId(), a.getUserId())) {
                 fail(r, AssignmentTexts.NO_ACCESS, null, now, AssignmentTexts.NO_ACCESS);
+                return false;
+            }
+            if (!service.hasOwner(a.getProjectId())) {
+                fail(r, AssignmentTexts.NO_OWNER, null, now, AssignmentTexts.NO_OWNER);
                 return false;
             }
             // 负责范围收窄后这件交办仍归原助理：照常运行、归属不变（律师设的交办不因此停掉或换人），记一行日志
@@ -903,11 +970,19 @@ public class AssignmentEngine {
                 r.setConversationId(conversation);
                 r.setCostState(AssistantAssignmentRun.COST_PENDING);
                 r.setEntryTag(AssignmentPrompt.newEntryTag());
+                var replaced = runner.replacedModel(a);
+                r.setReplacedModelId(replaced == null ? null : replaced.id());
+                r.setReplacedModel(replaced == null ? null : replaced.name());
                 r.setPlatformDispatch(runner.platformChannel());
-                saved = runs.save(r);
+                saved = saveRun(r);
+                if (saved == null) {
+                    release(r);
+                    return false;
+                }
+                live.put(saved.getId(), saved);
                 started = runner.start(saved, a, prompt(saved, a), conversation);
             } catch (RuntimeException e) {
-                log.warn("[Assignment] run {} could not start: {}", r.getId(), e.toString());
+                log.warn("[Assignment] run {} could not start: {}", r.getId(), LogSafe.why(e));
                 // 提交可能已经进了收件箱：先撤掉，免得它之后照样跑起来（这次已记为失败）
                 if (saved.getConversationId() != null) {
                     try {
@@ -920,7 +995,10 @@ public class AssignmentEngine {
                 return false;
             }
             saved.setAgentRunId(started.agentRunId());
-            runs.save(saved);
+            if (saveRun(saved) == null) {
+                discard(saved);
+                return false;
+            }
             return true;
         }));
     }
@@ -964,66 +1042,55 @@ public class AssignmentEngine {
         return Duration.between(local.atZone(clock.getZone()).toInstant(), clock.instant());
     }
 
-    /** 「依据文件」一行最多列几个名字，多出来的说「等 N 份」。 */
+    /** 「已看」一行最多列几个文件名，多出来的说「等」。 */
     static final int BASIS_NAMES = 5;
 
     /**
-     * 引擎自己写在标记行下面的那一行（dev-board#2509）：这次运行读到了哪些文件、哪些没读到。依据是读取工具执行时记下的
-     * 结果（{@link com.checkba.service.ai.FileReadLedger}），不看模型怎么写；只写文件名，不写编号。没有记录（应用重启过）
-     * 或一份都没读过就不写（返回 null）。
+     * 引擎自己写在标记行下面的那一行（dev-board#2509）：这次运行看了什么、没看什么。依据是读取工具执行时记下的结果
+     * （{@link com.checkba.service.ai.FileReadLedger}），不看模型怎么写；只写文件名，不写编号。每一份结果都写；
+     * 没有记录（应用重启过）时照实说无法确认。
+     *
+     * @param matter         本案的文件（{@link AssignmentRunFiles}，不限份数）；只点名、只数其中的。null = 数不出来
+     * @param assistantFiles 「AI 助手文件」文件夹里有文件（运行一律不读那里）
      */
-    String basisLine(com.checkba.service.ai.FileReadLedger.Reads reads) {
-        return basisLine(reads, Set.of());
+    String basisLine(com.checkba.service.ai.FileReadLedger.Reads reads, Set<Long> matter, boolean assistantFiles) {
+        String line;
+        if (reads == null) {
+            line = AssignmentTexts.seenUnknown();
+        } else {
+            java.util.function.Predicate<Long> inSet = id -> matter == null || matter.contains(id);
+            List<String> read = new ArrayList<>();
+            int partial = 0;
+            for (Long id : reads.read()) {
+                String name = inSet.test(id) ? nameOf(id) : null;
+                if (name == null) continue;
+                // 截断、没读到文末的标「（部分）」（复审 16 R16-3）
+                boolean part = reads.partial().contains(id);
+                if (part) partial++;
+                read.add(part ? AssignmentTexts.partialName(name) : name);
+            }
+            List<String> failed = names(reads.failed().stream().filter(inSet).collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new)));
+            line = AssignmentTexts.seen(reads.schedule(), reads.scheduleRanges(), capped(read), read.size(), partial, matter == null ? -1 : matter.size());
+            if (!failed.isEmpty()) line += LangText.of("", " ") + AssignmentTexts.couldNotRead(capped(failed), failed.size());
+        }
+        return assistantFiles ? line + LangText.of("", " ") + AssignmentTexts.assistantFolderNotRead() : line;
     }
 
-    /**
-     * matter：本项目里的文件（与提示词里列的同一口径，不限份数）。既没读到也没读失败的，另起一句说有几份这次没读
-     * （拍摄走查 s1 #19：文件太多读不完时，文件里如实写明，不让模型说「尚未提供」）。
-     */
-    String basisLine(com.checkba.service.ai.FileReadLedger.Reads reads, Set<Long> matter) {
-        if (reads == null) return null;
-        // 只说这次运行可读的那些文件（复审 16 R16-2）：给了案卷范围就按它筛，AI 助手文件、恢复包一个都不点名
-        java.util.function.Predicate<Long> inSet = id -> matter == null || matter.isEmpty() || matter.contains(id);
-        List<String> read = new ArrayList<>(), failed = names(reads.failed().stream().filter(inSet).collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new)));
-        for (Long id : reads.read()) {
-            if (!inSet.test(id)) continue;
-            String name = nameOf(id);
-            if (name == null) continue;
-            // 截断、没读到文末的标「（部分）」（复审 16 R16-3）
-            read.add(reads.partial().contains(id) ? AssignmentTexts.partialName(name) : name);
-        }
-        if (read.isEmpty() && failed.isEmpty()) return null;
-        StringBuilder out = new StringBuilder();
-        if (!read.isEmpty()) out.append(AssignmentTexts.basedOn(capped(read), read.size()));
-        if (!failed.isEmpty()) {
-            if (out.length() > 0) out.append("\n");
-            out.append(AssignmentTexts.couldNotRead(capped(failed), failed.size()));
-        }
-        long unread = matter == null ? 0 : matter.stream()
-                .filter(id -> !reads.read().contains(id) && !reads.failed().contains(id)).count();
-        if (unread > 0) out.append("\n").append(AssignmentTexts.notReadThisTime((int) unread));
-        return out.toString();
-    }
-
-    /** 本项目里算作「案卷文件」的：与提示词清单同一口径（不含文件夹、AI 助手文件、脱敏恢复包），不限份数。 */
-    private Set<Long> matterFileIds(AssistantAssignment a) {
-        Set<Long> aiSubtree = AiAssistantFiles.subtreeIds(a.getProjectId(), files);
-        Set<Long> out = new java.util.HashSet<>();
-        for (ProjectFile f : files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(a.getProjectId())) {
-            if (AssignmentRunFiles.excluded(f, aiSubtree)) continue;
-            out.add(f.getId());
-        }
-        return out;
-    }
-
+    /** 本案的文件与提示词清单同一口径（不含文件夹、AI 助手文件、脱敏恢复包），不限份数。 */
     private String basisLineFor(AssistantAssignment a, com.checkba.service.ai.FileReadLedger.Reads reads) {
-        if (reads == null) return null;
+        Set<Long> matter = null;
+        boolean assistantFiles = false;
         try {
-            return basisLine(reads, matterFileIds(a));
+            Set<Long> aiSubtree = AiAssistantFiles.subtreeIds(a.getProjectId(), files), ids = new java.util.HashSet<>();
+            for (ProjectFile f : files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(a.getProjectId())) {
+                if (!AssignmentRunFiles.excluded(f, aiSubtree)) ids.add(f.getId());
+                else if (aiSubtree.contains(f.getId()) && !Boolean.TRUE.equals(f.getIsFolder())) assistantFiles = true;
+            }
+            matter = ids;
         } catch (RuntimeException e) {
-            log.warn("[Assignment] could not list the matter's files for the basis line: {}", e.toString());
-            return basisLine(reads, Set.of());
+            log.warn("[Assignment] could not list the matter's files for the basis line: {}", LogSafe.why(e));
         }
+        return basisLine(reads, matter, assistantFiles);
     }
 
     private List<String> names(java.util.Set<Long> ids) {
@@ -1044,6 +1111,65 @@ public class AssignmentEngine {
         return names.size() > BASIS_NAMES ? names.subList(0, BASIS_NAMES) : names;
     }
 
+    /** 换了模型就在结果里说明：没有人在场时不悄悄换（dev-board#2650）。 */
+    static String withReplacedModel(String basis, String model) {
+        if (model == null) return basis;
+        String line = AssignmentTexts.replacedModel(model);
+        return basis == null || basis.isBlank() ? line : basis + "\n\n" + line;
+    }
+
+    /** 存稿正文说到已发出、送达、提交或付款时，文末由程序加一句以回执或原件为准（{@link AssignmentTexts#receiptReminder}）。 */
+    private static AssignmentPrompt.Entry withReceiptReminder(AssignmentPrompt.Entry e) {
+        String reminder = AssignmentTexts.receiptReminder(e.body());
+        return reminder.isEmpty() ? e : new AssignmentPrompt.Entry(e.title(), e.did(), e.needs(),
+                e.body().stripTrailing() + "\n\n" + reminder, e.remarks(), e.basis());
+    }
+
+    /**
+     * 结果里的违约金、利息金额，给过这次运行的材料和能读到的文件里都没有的，可能是 AI 自己算的（dev-board#2810）：
+     * 返回给律师的那一句，放在回报「做了什么」的最前面；没有就是空串。模型写的字一个不改，这句也不进草稿文件。
+     * 修订建议的改动也读：律师一接受就进了合同。
+     */
+    private String lateChargeNotice(AssistantAssignment a, AssistantAssignmentRun run, AssignmentPrompt.Entry e, String answer) {
+        boolean revision = a.isProposeRevision();   // 修订运行没有正文，body 是整段回答
+        List<LateChargeAmounts.Amount> amounts = new ArrayList<>();
+        List<LegalSourceCheck.Item> cited = new ArrayList<>();   // 法条、利率有没有出处（dev-board#2969）：同一处提醒，文件只读一遍
+        LegalSourceCheck.Basis sources = runner.legalSources(run);
+        for (String part : java.util.Arrays.asList(revision ? null : e.body(), e.title(), e.did(), e.needs(), e.remarks())) {
+            amounts.addAll(LateChargeAmounts.find(part));
+            cited.addAll(LegalSourceCheck.find(part));
+        }
+        if (revision) AssignmentPrompt.parseRevisions(answer, run.getEntryTag()).edits().forEach(x -> {
+            amounts.addAll(LateChargeAmounts.inEdit(x.find(), x.replace(), x.reason()));
+            LegalSourceCheck.Basis quoted = new LegalSourceCheck.Basis(List.of(LegalSourceCheck.collect(x.find(), false)));
+            for (String part : java.util.Arrays.asList(x.replace(), x.reason())) LegalSourceCheck.find(part).stream()
+                    .filter(c -> !LegalSourceCheck.known(c, quoted, Map.of())).forEach(cited::add);   // 原文里本来就有的不算新写的
+        });
+        var given = runner.givenAmounts(run);
+        amounts.removeIf(x -> LateChargeAmounts.known(x, given));
+        if (sources == null || matterAmounts == null) cited.clear();   // 不知道给过它什么：不说
+        cited.removeIf(x -> LegalSourceCheck.known(x, sources, Map.of()));
+        if (amounts.isEmpty() && cited.isEmpty()) return "";
+        if (matterAmounts != null) {
+            MatterAmounts.Found found = matterAmounts.of(List.of(a.getProjectId()), java.time.Duration.ofSeconds(20), !amounts.isEmpty(), !cited.isEmpty());
+            if (!found.clear()) amounts.clear();
+            if (!found.legalClear()) cited.clear();
+            amounts.removeIf(x -> LateChargeAmounts.known(x, found.numbers()));
+            cited.removeIf(x -> LegalSourceCheck.known(x, sources, found.legal()));
+        }
+        String text = revision || e.body() == null || e.body().isBlank() ? e.did() : e.body();
+        List<String> notes = new ArrayList<>();
+        if (!amounts.isEmpty()) notes.add(AssignmentTexts.lateChargeNotice(text, LateChargeAmounts.named(amounts.stream())));
+        if (!cited.isEmpty()) notes.add(AssignmentTexts.legalSourceNotice(text, LegalSourceCheck.named(cited), List.of()));
+        return String.join("\n", notes);
+    }
+
+    /** 提醒在前、「做了什么」在后；did 那一列最多 1000 字。 */
+    private static String noticeFirst(String notice, String did) {
+        String all = notice.isEmpty() ? did : did == null || did.isBlank() ? notice : notice + "\n" + did;
+        return all == null || all.length() <= 1000 ? all : all.substring(0, 1000);
+    }
+
     private void harvest(AssistantAssignmentRun r, String answer, LocalDateTime now) {
         if (closing) return;   // 退出中不存结果文件、不改运行行：留给下次启动的 recover
         AssistantAssignment a = assignments.findById(r.getAssignmentId()).orElse(null);
@@ -1056,9 +1182,10 @@ public class AssignmentEngine {
             if (!AssistantAssignmentRun.RUNNING.equals(latest.getStatus())) return;
             // 按开跑前存下的标签认回报块：重启后进程密钥换了也认得
             AssignmentPrompt.Entry entry = AssignmentPrompt.parse(answer, a.getTitle(), latest.getEntryTag())
-                    .withBasis(basisLineFor(a, runner.fileReads(latest)));
+                    .withBasis(withReplacedModel(basisLineFor(a, runner.fileReads(latest)), latest.getReplacedModel()));
+            String lateCharges = lateChargeNotice(a, latest, entry, answer);
             if (a.isProposeRevision()) {
-                harvestRevisionProposal(a, latest, answer, entry, now);
+                harvestRevisionProposal(a, latest, answer, entry, lateCharges, now);
                 return;
             }
             ProjectFile file;
@@ -1069,26 +1196,32 @@ public class AssignmentEngine {
                         : null;
                 if (file == null) {
                     if (closing) return;
-                    file = outputs.save(a, latest, entry, now);
+                    file = outputs.save(a, latest, withReceiptReminder(entry), now);
                     if (file != null) {
                         if (closing) return;
                         latest.setOutputFileId(file.getId());
-                        latest = runs.save(latest);
+                        AssistantAssignmentRun stored = saveRun(latest);
+                        if (stored == null) {
+                            release(latest);
+                            return;
+                        }
+                        latest = stored;
                     }
                 }
             } catch (RuntimeException e) {
-                log.warn("[Assignment] run {} result could not be saved: {}", r.getId(), e.toString());
+                log.warn("[Assignment] run {} result could not be saved: {}", r.getId(), LogSafe.why(e));
                 fail(r, AssignmentTexts.SAVE_FAILED, null, now, null);
                 return;
             }
             if (closing) return;
-            AssistantAssignmentRun current = runs.findById(r.getId()).orElse(null);
-            if (current == null || !AssistantAssignmentRun.RUNNING.equals(current.getStatus())) return;
+            AssistantAssignmentRun current = stillRunning(r);
+            if (current == null) return;
             current.setStatus(AssistantAssignmentRun.SUCCEEDED);
             current.setTitle(entry.title());
-            current.setDid(entry.did());
+            current.setDid(noticeFirst(lateCharges, entry.did()));
             current.setNeeds(entry.needs());
             current.setRemarks(entry.remarks());
+            current.setAnsweredModel(runner.answeredModel(latest));
             String stoppedReading = runner.stoppedReadingReason(latest);
             if (stoppedReading != null) {
                 current.setStoppedReadingAtLimit(true);
@@ -1099,15 +1232,14 @@ public class AssignmentEngine {
             if (!AssistantAssignmentRun.COST_PENDING.equals(current.getCostState()) && current.getConversationId() != null) {
                 current.setCostState(AssistantAssignmentRun.COST_PENDING);
             }
-            runs.save(current);
-            completeDateTriggerIfApplicable(a, now);
+            if (saveRun(current) != null) completeDateTriggerIfApplicable(a, now);
             release(current);
         });
     }
 
     /** Slice 2：PROPOSE_REVISION 运行收尾，经 PendingRevisionService 落待审修订，绝不修改原文件。 */
     private void harvestRevisionProposal(AssistantAssignment a, AssistantAssignmentRun latest,
-                                         String answer, AssignmentPrompt.Entry entry, LocalDateTime now) {
+                                         String answer, AssignmentPrompt.Entry entry, String lateCharges, LocalDateTime now) {
         if (pendingRevisions == null) {
             fail(latest, AssignmentTexts.REVISION_PROPOSAL_FAILED, null, now, null);
             return;
@@ -1150,9 +1282,14 @@ public class AssignmentEngine {
                     latest.setPendingRevisionId(pendingId);
                     latest.setTargetFileId(targetFile.getId());
                     latest.setProposedEditCount(editCount);
-                    latest = runs.save(latest);
+                    AssistantAssignmentRun stored = saveRun(latest);
+                    if (stored == null) {
+                        release(latest);
+                        return;
+                    }
+                    latest = stored;
                 } catch (PendingRevisionService.RevisionException e) {
-                    log.warn("[Assignment] run {} revision proposal rejected: {}", latest.getId(), e.getMessage());
+                    log.warn("[Assignment] run {} revision proposal rejected: {}", latest.getId(), LogSafe.why(e));
                     fail(latest, AssignmentTexts.REVISION_PROPOSAL_FAILED, safeRevisionFailureDetail(e), now, null);
                     return;
                 }
@@ -1161,17 +1298,18 @@ public class AssignmentEngine {
             pendingId = null;
         }
         if (closing) return;
-        AssistantAssignmentRun current = runs.findById(latest.getId()).orElse(null);
-        if (current == null || !AssistantAssignmentRun.RUNNING.equals(current.getStatus())) return;
+        AssistantAssignmentRun current = stillRunning(latest);
+        if (current == null) return;
         current.setStatus(AssistantAssignmentRun.SUCCEEDED);
         current.setTitle(entry.title());
         String did = entry.did();
         if (did == null || did.isBlank() || AssignmentTexts.didFallback().equals(did)) {
             did = AssignmentTexts.didRevisionFallback(editCount);
         }
-        current.setDid(did);
+        current.setDid(noticeFirst(lateCharges, did));
         current.setNeeds(entry.needs());
         current.setRemarks(entry.remarks());
+        current.setAnsweredModel(runner.answeredModel(latest));
         String stoppedReading = runner.stoppedReadingReason(latest);
         if (stoppedReading != null) {
             current.setStoppedReadingAtLimit(true);
@@ -1185,8 +1323,7 @@ public class AssignmentEngine {
         if (!AssistantAssignmentRun.COST_PENDING.equals(current.getCostState()) && current.getConversationId() != null) {
             current.setCostState(AssistantAssignmentRun.COST_PENDING);
         }
-        runs.save(current);
-        completeDateTriggerIfApplicable(a, now);
+        if (saveRun(current) != null) completeDateTriggerIfApplicable(a, now);
         release(current);
     }
 
@@ -1195,7 +1332,7 @@ public class AssignmentEngine {
             try {
                 assignments.completeDateTriggerIfActive(a.getId(), now);
             } catch (RuntimeException e) {
-                log.warn("[Assignment] could not mark date-approaching assignment {} completed: {}", a.getId(), e.toString());
+                log.warn("[Assignment] could not mark date-approaching assignment {} completed: {}", a.getId(), LogSafe.why(e));
             }
         }
     }
@@ -1229,10 +1366,19 @@ public class AssignmentEngine {
         return null;
     }
 
+    /** 库里仍在 RUNNING 的那一行；没有或已收尾（案卷已删的也是）就放掉内存里的，返回 null。 */
+    private AssistantAssignmentRun stillRunning(AssistantAssignmentRun r) {
+        AssistantAssignmentRun current = runs.findById(r.getId()).orElse(null);
+        if (current != null && AssistantAssignmentRun.RUNNING.equals(current.getStatus())) return current;
+        live.remove(r.getId());
+        if (current == null || presence != null && !presence.exists(r.getProjectId())) release(r);
+        return null;
+    }
+
     /** 记为失败；只改仍在 RUNNING 的行。pauseReason 非空时一并暂停交办。 */
     private void fail(AssistantAssignmentRun r, String code, String message, LocalDateTime now, String pauseReason) {
-        AssistantAssignmentRun current = runs.findById(r.getId()).orElse(null);
-        if (current == null || !AssistantAssignmentRun.RUNNING.equals(current.getStatus())) return;
+        AssistantAssignmentRun current = stillRunning(r);
+        if (current == null) return;
         current.setStatus(AssistantAssignmentRun.FAILED);
         current.setFailureCode(code);
         current.setFailureMessage(message == null ? null : (message.length() > 2000 ? message.substring(0, 2000) : message));
@@ -1254,7 +1400,10 @@ public class AssignmentEngine {
         // 不在后面再整行写一遍，免得把这期间的结算、律师的忽略 / 重试盖掉
         boolean paused = pauseReason != null && assignments.pauseIfActive(current.getAssignmentId(), pauseReason, now) == 1;
         if (paused) current.setPausedAssignment(true);
-        runs.save(current);
+        if (saveRun(current) == null) {
+            release(current);
+            return;
+        }
         // 没开始就停下、并且暂停了交办（上限 / 余额 / 登录 / 权限）：这次的文件一份都没读，放回「没见过」，
         // 恢复后与暂停期间进来的一起读一次（走查 l）；不暂停的失败照旧算已处理，不重复触发。
         // 已经开跑过的（含月上限在运行中途到了）一律不放回（复审 17 跟进 G1）：同一份文件没有律师的动作或新的月份，
@@ -1283,6 +1432,7 @@ public class AssignmentEngine {
     }
 
     private void release(AssistantAssignmentRun r) {
+        live.remove(r.getId());
         try {
             if (r.getConversationId() != null) runner.release(r);
         } catch (RuntimeException ignored) {
@@ -1319,7 +1469,7 @@ public class AssignmentEngine {
                     fail(r, AssignmentTexts.INTERRUPTED, null, now, null);
                 }
             } catch (RuntimeException e) {
-                log.warn("[Assignment] recovery failed for run {}: {}", r.getId(), e.toString());
+                log.warn("[Assignment] recovery failed for run {}: {}", r.getId(), LogSafe.why(e));
                 fail(r, AssignmentTexts.INTERRUPTED, null, now, null);
             }
         }
@@ -1338,7 +1488,11 @@ public class AssignmentEngine {
         try {
             JsonNode detail = r.getTriggerDetail() == null ? JSON.createObjectNode() : JSON.readTree(r.getTriggerDetail());
             for (JsonNode f : detail.path("files")) {
-                triggered.add(new AssignmentPrompt.FileRef(f.path("id").asLong(), f.path("name").asText(""), null));
+                long id = f.path("id").asLong();
+                // marked since the run was queued: its name stays out, the reading tool names the redacted copy
+                boolean kept = files.findById(id).filter(ProjectFileAccessService::canAiRead).isEmpty();
+                triggered.add(new AssignmentPrompt.FileRef(id,
+                        kept ? ProjectFileAccessService.aiBlockedName() : f.path("name").asText(""), null));
             }
             scheduledFor = detail.path("scheduledFor").asText(null);
         } catch (Exception ignored) {
@@ -1357,6 +1511,7 @@ public class AssignmentEngine {
         Set<Long> aiSubtree = AiAssistantFiles.subtreeIds(a.getProjectId(), files);
         return files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(a.getProjectId()).stream()
                 .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !aiSubtree.contains(f.getId()) && !underAssistantFolderByPath(f))
+                .filter(ProjectFileAccessService::canAiRead)
                 .filter(f -> !sensitive(f))   // 与新文件扫描同口径（复审 11）：脱敏恢复包与映射表不列
                 .sorted(Comparator.comparing(AssignmentEngine::lastChange).reversed())
                 .limit(MAX_LISTED_PROJECT_FILES)

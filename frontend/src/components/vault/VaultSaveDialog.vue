@@ -72,14 +72,18 @@
   </view>
   <!-- 存好后留在原处，只出一条提示 + 「查看」（dev-board#2472） -->
   <view v-if="saved" class="vsd-bar" role="status">
-    <text>{{ savedText }}</text>
+    <view class="vsd-bar-text">
+      <text>{{ savedText }}</text>
+      <text v-if="saved.localAi">{{ $t('vault.localAiOriginal', { hide: $t('fileTree.aiAccessBlock') }) }}</text>
+    </view>
     <view class="vsd-bar-btn" role="button" tabindex="0" @tap="view" @keydown.enter="view">{{ $t('vault.view') }}</view>
   </view>
 </template>
 
 <script>
-import { getVaultInfo, saveMarkdownToVault, importFileToVault, previewVaultImport } from '@/services/api.js'
-import { vaultErrorText } from './vaultTree.js'
+import { getVaultInfo, saveMarkdownToVault, importFileToVault, previewVaultImport, getVaultLocalAiFolders } from '@/services/api.js'
+import { vaultErrorText, stripLeadingBlankLines } from './vaultTree.js'
+import { lockedFolderOf, localAiLocks } from './vaultSync.js'
 import { scopeLabel, canSave } from './vaultHome.js'
 
 // 「存入 vault」：source = { markdown } 存现成 Markdown（AI 回答），或 { fileId } 由后端把项目文档转成 Markdown。
@@ -192,16 +196,22 @@ export default {
         const replaced = this.needsReplace && this.replaceNames
         const entry = this.source.fileId != null
           ? await importFileToVault(this.source.fileId, '', name, { category: this.category, replaceNames: replaced })
-          : await saveMarkdownToVault('', name, this.source.markdown || '', this.category)
-        this.saved = { entry, replaced, team: !!(this.team && this.team.team) }
+          : await saveMarkdownToVault('', name, stripLeadingBlankLines(this.source.markdown || ''), this.category)
+        const localAi = this.source.fileId != null && await this.inLocalAiFolder(entry)
+        this.saved = { entry, replaced, team: !!(this.team && this.team.team), localAi }
         clearTimeout(this._barTimer)
-        this._barTimer = setTimeout(() => { this.saved = null }, 8000)
+        this._barTimer = setTimeout(() => { this.saved = null }, localAi ? 20000 : 8000)
         this.$emit('saved', entry)
       } catch (e) {
         this.error = vaultErrorText(e, this.$t)
       } finally {
         this.saving = false
       }
+    },
+    // The copy is kept from cloud AI by its folder; the original in the matter is not (dev-board#3009)
+    async inLocalAiFolder(entry) {
+      const s = await getVaultLocalAiFolders().catch(() => null)
+      return !!s && !!entry && !!lockedFolderOf(entry.path, localAiLocks(s))
     },
     view() {
       const entry = this.saved && this.saved.entry
@@ -247,9 +257,10 @@ export default {
 .vsd-btn::after { border: none; }
 .vsd-btn.primary { background: var(--awd-accent); color: var(--awd-text-on-accent); border-color: transparent; }
 .vsd-btn[disabled] { opacity: 1; background: transparent; color: var(--awd-text-3); border: 1px dashed var(--awd-border); cursor: default; }
-.vsd-bar { position: fixed; inset-inline-start: 50%; bottom: 32px; transform: translateX(-50%); z-index: 3001; display: flex; align-items: center; gap: 16px; padding: 8px 14px; border-radius: 6px; background: var(--awd-surface-elevated, var(--awd-surface)); color: var(--awd-text); font-size: 13px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22); animation: vsd-bar-in var(--awd-motion-base, 180ms) ease-out; }
+.vsd-bar { position: fixed; inset-inline-start: 50%; bottom: 32px; transform: translateX(-50%); z-index: 3001; display: flex; align-items: center; gap: 16px; width: max-content; max-width: min(560px, 92vw); padding: 8px 14px; border-radius: 6px; background: var(--awd-surface-elevated, var(--awd-surface)); color: var(--awd-text); font-size: 13px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22); animation: vsd-bar-in var(--awd-motion-base, 180ms) ease-out; }
 [dir="rtl"] .vsd-bar { transform: translateX(50%); }
-.vsd-bar-btn { color: var(--awd-accent-text); cursor: pointer; font-weight: 600; }
+.vsd-bar-text { display: flex; flex-direction: column; gap: 4px; line-height: 1.5; }
+.vsd-bar-btn { flex-shrink: 0; color: var(--awd-accent-text); cursor: pointer; font-weight: 600; }
 @keyframes vsd-bar-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @media (prefers-reduced-motion: reduce) { .vsd-bar { animation: none; } .vsd-spinner { animation-duration: 2.4s; } }
 </style>

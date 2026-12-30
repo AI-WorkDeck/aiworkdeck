@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "화면 캡처 OCR은 웹에서만 지원됩니다",
   "loadStagingFailed": "스테이징 영역 파일 로드 실패",
   "addedToStaging": "스테이징 영역에 추가됨",
-  "stagingFullTitle": "스테이징 영역이 가득 참",
-  "learnMore": "자세히 알아보기",
-  "okKnown": "확인",
   "addToStagingFailed": "스테이징 영역 추가 실패",
   "movedToRootFallback": "원본 폴더가 더 이상 존재하지 않아 루트 디렉터리로 이동되었습니다",
   "removeFromStagingFailed": "스테이징 영역에서 제거 실패",
@@ -67,6 +64,7 @@ export default {
   "fileMoveOccupied": "이 파일이 사용 중일 수 있어 이동할 수 없습니다",
   "filesMoveOccupiedCount": "{count}개의 파일이 사용 중일 수 있어 이동할 수 없습니다",
   "ocrProgress": "인식 중 {index}/{total}",
+  "ocrStartingEngine": "로컬 인식 구성 요소를 시작하는 중…",
   "ocrCancel": "취소",
   "ocrCancelling": "취소 중…",
   "ocrBatchBusy": "이미 인식 작업이 진행 중입니다. 완료를 기다리거나 취소하세요",
@@ -88,7 +86,6 @@ export default {
   "ocrLocalFailedConfirm": "클라우드 인식 사용",
   "ocrAlreadySearchable": "\"{name}\"에는 이미 텍스트 레이어가 있어 검색할 수 있으므로 새 파일을 만들지 않았습니다",
   "ocrStopped": "중지됨, 미처리 {count}개",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "탭 작업",
     "close": "닫기",
@@ -97,4 +94,6 @@ export default {
     "closeAll": "모두 닫기"
   },
   "rightPaneHint": "탭을 여기로 끌어오거나, 이 창을 클릭한 뒤 탐색기에서 파일을 여세요.",
+  "recordingActiveTipWeb": "파일과 웹 페이지에서 보낸 시간이 프로젝트별로 서버에 기록되어 180일간 보관되며 근무 시간 항목으로 가져올 수 있습니다. 클릭하면 기록을 볼 수 있고, 일시 중지는 상단 바의 기록 버튼으로 합니다.",
+  "recordingDefaultOnBodyWeb": "파일과 웹 페이지에서 보낸 시간이 프로젝트별로 서버에 기록되며 180일간 보관됩니다. 월말에 근무 시간으로 가져올 수 있습니다.",
 }

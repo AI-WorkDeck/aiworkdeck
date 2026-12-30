@@ -52,8 +52,11 @@ function scan() {
 test('frontend/src 引用的 static 图片全部存在', () => {
   const refs = scan()
   assert.ok(refs.length >= 20, '扫描范围不对，只扫到 ' + refs.length + ' 处')
+  // Logos come from the brand folder: vite.config.js lists them for vite-plugin-brand.
+  const branded = [...readFileSync(join(SRC, '../vite.config.js'), 'utf8').matchAll(/"static\/([\w.]+)": "logo\./g)].map((m) => m[1])
+  assert.equal(branded.length, 2)
   const missing = refs
-    .filter((r) => !existsSync(join(SRC, 'static', r.ref)))
+    .filter((r) => !branded.includes(r.ref) && !existsSync(join(SRC, 'static', r.ref)))
     .map((r) => r.file + ' -> static/' + r.ref)
   assert.deepEqual([...new Set(missing)], [], 'frontend/src/static 下不存在')
 })

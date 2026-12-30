@@ -5,6 +5,7 @@
 // and the continuation is appended to the same bubble with the seam text exactly once.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { nextTick } from 'vue'
 import { buildAgentStreamFactory } from '../_lib/agent-stream-factory.mjs'
 import { continueDecision } from '../../src/utils/continueDecision.js'
@@ -91,6 +92,37 @@ function harness() {
 
 const PART = '第一段：合同第四条约定违约金为总价的百分之五十，明显过高。'.repeat(9) + '第二段写到一半，'
 const TAIL = '这一句是续写出来的结尾。'
+
+const seamCases = JSON.parse(fs.readFileSync(new URL('../../../backend/src/test/resources/continue-seam-cases.json', import.meta.url), 'utf8')).cases
+const liveSeamCases = seamCases.filter(c => /row (23|34):|^preamble before a proper continuation$/.test(c.name))
+assert.equal(liveSeamCases.length, 3, 'the archived and preservation cases must be exercised')
+for (const c of liveSeamCases) {
+  test(`Continue live bubble: ${c.name}`, async () => {
+    const h = harness()
+    try {
+      const firstSend = h.s.sendMessage({ prompt: 'continue test', projectId: 1 })
+      await flush(); await firstSend
+      const cut = PART + '\n\n' + c.cut
+      const first = h.streams.at(-1)
+      first.push(sse('text_delta', JSON.stringify({ content: '<final>' + cut })))
+      first.push(sse('error', 'Stream Error: SSE Connection Failed: 502'))
+      first.end(); await flush()
+      const answer = h.s.bubbles.value.at(-1)
+      const count = h.s.bubbles.value.length
+      const resume = h.s.sendMessage({ prompt: 'continue', projectId: 1, continueBubble: answer })
+      await flush(); await resume
+      const second = h.streams.at(-1)
+      second.push(sse('text_delta', JSON.stringify({ content: '<final>' })))
+      for (const ch of c.cont) second.push(sse('text_delta', JSON.stringify({ content: ch })))
+      second.push(sse('text_delta', JSON.stringify({ content: '</final>' })))
+      second.push(sse('bubble_end', JSON.stringify({ status: 'finished' })))
+      second.end(); await flush()
+      assert.equal(h.s.bubbles.value.length, count)
+      assert.equal(answer.content, cut + c.out)
+      assert.equal(answer.seamCut, null)
+    } finally { h.dispose() }
+  })
+}
 
 test('Continue appends into the same bubble without duplicating the seam', async () => {
   const h = harness()

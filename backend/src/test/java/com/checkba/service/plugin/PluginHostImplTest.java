@@ -172,6 +172,23 @@ class PluginHostImplTest {
     }
 
     @Test
+    @DisplayName("远程一轮只读（dev-board#1918）：插件代码在远程这一轮里读写宿主都拒绝，电脑上的一轮照常")
+    void nothingRunsFromARemoteTurn() {
+        ToolContext call = new ToolContext(PROJECT, "conv-1", USER, null);
+        factory.bindCall(call);
+        com.checkba.service.ai.tools.ToolContextHolder.set(call.withRemoteReadOnly(true));
+        try {
+            assertThrows(IllegalArgumentException.class, () -> host.files().list(PROJECT, null, false));
+            assertThrows(IllegalArgumentException.class, () -> host.files().createFolderPath(PROJECT, List.of("a")));
+            verify(projectFileService, never()).ensureFolderPath(anyLong(), anyLong(), anyList());
+            com.checkba.service.ai.tools.ToolContextHolder.set(call);
+            org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> host.files().list(PROJECT, null, false));
+        } finally {
+            com.checkba.service.ai.tools.ToolContextHolder.clear();
+        }
+    }
+
+    @Test
     @DisplayName("没有调用上下文的线程（既非工具分发也非任务体）一律拒绝")
     void noCallContextRejected() {
         factory.clear();
@@ -257,32 +274,34 @@ class PluginHostImplTest {
     }
 
     @Test
-    @DisplayName("Files.write 走 ProjectFileService.createFile 的 RENAME 策略并把字节写进存储")
+    @DisplayName("Files.write 走 createFileWithContent 的 RENAME 策略：登记与字节一次交出，不另写存储")
     void filesWriteUsesRenamePolicy() throws Exception {
         ProjectFile created = file(50L, "r.txt", false);
-        when(projectFileService.createFile(eq(PROJECT), isNull(), eq("r.txt"), eq("txt"), eq(3L), isNull(), isNull(),
-                eq(USER), eq(ProjectFileService.ConflictPolicy.RENAME))).thenReturn(created);
+        when(projectFileService.createFileWithContent(eq(PROJECT), isNull(), eq("r.txt"), eq("txt"), eq(USER),
+                eq(ProjectFileService.ConflictPolicy.RENAME), any(), isNull())).thenReturn(created);
         when(projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(PROJECT)).thenReturn(List.of(created));
 
         var info = host.files().write(PROJECT, null, "r.txt",
                 new ByteArrayInputStream("abc".getBytes(StandardCharsets.UTF_8)), ConflictPolicy.RENAME);
         assertEquals(50L, info.id());
         assertEquals("r.txt", info.path());
-        ArgumentCaptor<java.io.InputStream> bytes = ArgumentCaptor.forClass(java.io.InputStream.class);
-        verify(storage).save(eq("projects/1/r.txt"), bytes.capture());
-        assertEquals("abc", new String(bytes.getValue().readAllBytes(), StandardCharsets.UTF_8));
+        ArgumentCaptor<byte[]> bytes = ArgumentCaptor.forClass(byte[].class);
+        verify(projectFileService).createFileWithContent(eq(PROJECT), isNull(), eq("r.txt"), eq("txt"), eq(USER),
+                eq(ProjectFileService.ConflictPolicy.RENAME), bytes.capture(), isNull());
+        assertEquals("abc", new String(bytes.getValue(), StandardCharsets.UTF_8));
+        verify(storage, never()).save(anyString(), any());
     }
 
     @Test
     @DisplayName("Files.write FAIL 策略原样透传；createFolderPath 经 ensureFolderPath")
     void filesFailPolicyAndFolderPath() {
         ProjectFile created = file(51L, "f.txt", false);
-        when(projectFileService.createFile(anyLong(), any(), anyString(), anyString(), anyLong(), any(), any(), anyLong(),
-                eq(ProjectFileService.ConflictPolicy.FAIL))).thenReturn(created);
+        when(projectFileService.createFileWithContent(anyLong(), any(), anyString(), anyString(), anyLong(),
+                eq(ProjectFileService.ConflictPolicy.FAIL), any(), any())).thenReturn(created);
         when(projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(PROJECT)).thenReturn(List.of(created));
         host.files().write(PROJECT, null, "f.txt", new ByteArrayInputStream(new byte[0]), ConflictPolicy.FAIL);
-        verify(projectFileService).createFile(anyLong(), any(), anyString(), anyString(), anyLong(), any(), any(), anyLong(),
-                eq(ProjectFileService.ConflictPolicy.FAIL));
+        verify(projectFileService).createFileWithContent(anyLong(), any(), anyString(), anyString(), anyLong(),
+                eq(ProjectFileService.ConflictPolicy.FAIL), any(), any());
 
         ProjectFile folder = file(60L, "b", true);
         when(projectFileService.ensureFolderPath(PROJECT, USER, List.of("a", "b"))).thenReturn(folder);
@@ -332,6 +351,8 @@ class PluginHostImplTest {
 
     @Test
     void evidenceLinkAtQuoteGoesThroughTheHostAnchorFlow() {
+        file(3, "a.docx", false);
+        file(4, "b.pdf", false);
         // 插件不许自己拼 worker 原语建链：宿主按引文查找→选中→打书签→套超链接→落库，与 doc_link_evidence 同一份实现
         when(editorBridge.executeEditorCommand(eq("find_text_locations"), anyMap()))
                 .thenReturn("{\"matches\":[{\"anchorId\":\"a1\",\"text\":\"表1-1 收购人主体基本情况表\"}]}");
@@ -355,6 +376,8 @@ class PluginHostImplTest {
     @Test
     @DisplayName("Evidence.create 映射到 EvidenceLinkService.create(createdByKind=plugin)")
     void evidenceCreatePassesPluginKind() {
+        file(3, "a.docx", false);
+        file(4, "b.pdf", false);
         EvidenceLinkViews.LinkView view = new EvidenceLinkViews.LinkView(5L, "EVID_X", 3L, "anchor", "hash", "1.2", "title",
                 "active", "plugin", null, null, List.of(
                 new EvidenceLinkViews.TargetView(8L, 4L, new EvidenceLinkViews.FileBrief(4L, "b.pdf", "pdf", null, false),
@@ -368,6 +391,53 @@ class PluginHostImplTest {
         assertEquals(1, out.targets().size());
         assertEquals("b.pdf", out.targets().get(0).fileName());
         assertEquals(8L, out.targets().get(0).id());
+    }
+
+    @Test
+    @DisplayName("不给 AI 看的文件（dev-board#2801）：插件的清单没有名字，正文、识别、标签、引文都拿不到；改回来后照常")
+    void filesKeptFromTheAiAreClosedToPlugins() throws Exception {
+        String party = "青禾示例有限公司";
+        ProjectFile original = file(3, party + ".pdf", false);
+        original.setMetaJson("{\"title\":\"" + party + "\"}");
+        original.setAiBlocked(true);
+        ProjectFile copy = file(4, "合同_脱敏.pdf", false);
+        when(projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(PROJECT)).thenReturn(List.of(original, copy));
+        when(storage.load(anyString())).thenAnswer(i -> new org.springframework.core.io.ByteArrayResource(party.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        when(documentTextService.extractText(any())).thenReturn(party);
+        Tag tag = new Tag();
+        tag.setId(1L);
+        tag.setName(party);
+        when(fileTagService.getTagsByFileId(anyLong())).thenReturn(List.of(tag));
+        var locator = new ObjectMapper().readTree("{\"quote\":\"" + party + "\"}");
+        when(evidenceLinkService.listByDoc(USER, PROJECT, 3L, null, null)).thenReturn(List.of(new EvidenceLinkViews.LinkView(5L, "E", 3L,
+                party, "h", party, party, "active", "user", null, null, List.of(new EvidenceLinkViews.TargetView(8L, 3L,
+                new EvidenceLinkViews.FileBrief(3L, party + ".pdf", "pdf", null, false), locator, "supports", "user", null, null)))));
+
+        String listed = host.files().list(PROJECT, null, true) + " " + host.files().get(PROJECT, 3)
+                + host.tags().tagsOf(PROJECT, 3) + host.evidence().listByDoc(PROJECT, 3);
+        assertTrue(!listed.contains(party), listed);
+        assertTrue(listed.contains("合同_脱敏.pdf"), "the redacted copy is listed as before");
+        List<org.junit.jupiter.api.function.Executable> reads = List.of(
+                () -> host.files().open(PROJECT, 3),
+                () -> host.text().extract(PROJECT, 3, 0),
+                () -> host.text().ocr(PROJECT, 3, null),
+                () -> host.text().pdfPageTexts(PROJECT, 3, 1, 0),
+                () -> host.evidence().linkAtQuote(PROJECT, 3, "甲方", List.of(new TargetInput(4L, null, "supports", "plugin", null, null))),
+                () -> host.evidence().create(PROJECT, 3, "E", "甲方", null, null, List.of()),
+                () -> host.docs().exec("get_document_text", java.util.Map.of("fileId", "3")));
+        for (var read : reads) {
+            String said = assertThrows(IllegalArgumentException.class, read).getMessage();
+            assertEquals(com.checkba.service.ProjectFileAccessService.aiBlockedNotice(), said);
+        }
+        verify(storage, never()).load(anyString());
+        verify(documentTextService, never()).extractText(any());
+        verify(editorBridge, never()).executeEditorCommand(anyString(), anyMap());
+
+        original.setAiBlocked(false);
+        assertEquals(party, host.text().extract(PROJECT, 3, 0));
+        assertEquals(party, new String(host.files().open(PROJECT, 3).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(party + ".pdf", host.files().get(PROJECT, 3).name());
+        assertEquals(party, host.evidence().listByDoc(PROJECT, 3).get(0).anchorText());
     }
 
     @Test
@@ -521,14 +591,15 @@ class PluginHostImplTest {
         foreignFolder.setProjectId(2L);
         assertThrows(IllegalArgumentException.class, () -> host.files().write(PROJECT, 71L, "x.txt",
                 new ByteArrayInputStream(new byte[0]), ConflictPolicy.RENAME));
+        verify(projectFileService, never()).createFileWithContent(any(), any(), any(), any(), any(), any(), any(), any());
         verify(projectFileService, never()).createFile(anyLong(), any(), anyString(), anyString(), anyLong(), any(), any(), anyLong(),
                 any(ProjectFileService.ConflictPolicy.class));
 
         ProjectFile okFolder = file(72L, "ok", true);
         ProjectFile created = file(73L, "x.txt", false);
         created.setParentId(72L);
-        when(projectFileService.createFile(eq(PROJECT), eq(72L), eq("x.txt"), eq("txt"), eq(0L), isNull(), isNull(),
-                eq(USER), eq(ProjectFileService.ConflictPolicy.RENAME))).thenReturn(created);
+        when(projectFileService.createFileWithContent(eq(PROJECT), eq(72L), eq("x.txt"), eq("txt"), eq(USER),
+                eq(ProjectFileService.ConflictPolicy.RENAME), any(), isNull())).thenReturn(created);
         when(projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(PROJECT)).thenReturn(List.of(okFolder, created));
         assertEquals("ok/x.txt", host.files().write(PROJECT, 72L, "x.txt",
                 new ByteArrayInputStream(new byte[0]), ConflictPolicy.RENAME).path());
@@ -652,10 +723,57 @@ class PluginHostImplTest {
         when(chatModelFactory.namedHelperModelId("qwen/qwen3.8-max", "anthropic/claude-sonnet-5.5"))
                 .thenReturn("deepseek/deepseek-v4-flash");
         when(chatModelFactory.getChatModel("deepseek/deepseek-v4-flash")).thenReturn(helper);
+        when(chatModelFactory.modelIdOf(helper)).thenReturn("deepseek/deepseek-v4-flash");
 
         String out = host.llm().complete("sys", "user text", new com.checkba.plugin.api.LlmOptions("qwen/qwen3.8-max", 0.0, 100));
 
         assertEquals("ok", out);
         verify(chatModelFactory, never()).getChatModel("qwen/qwen3.8-max");
+    }
+
+    @Test
+    @DisplayName("a plugin asks no model for a deleted case (dev-board#3032)")
+    void noModelIsAskedForADeletedCase() {
+        dev.langchain4j.model.chat.ChatLanguageModel helper = mock(dev.langchain4j.model.chat.ChatLanguageModel.class);
+        when(helper.generate(org.mockito.ArgumentMatchers.<java.util.List<dev.langchain4j.data.message.ChatMessage>>any()))
+                .thenReturn(dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("ok")));
+        when(chatModelFactory.getAuxChatModel()).thenReturn(helper);
+        var cases = new com.checkba.service.DeletedCases();
+        factory.presence = cases.presence;
+        assertEquals("ok", host.llm().complete("sys", "before", null));
+
+        cases.delete(PROJECT);
+        assertThrows(IllegalStateException.class, () -> host.llm().complete("sys", "after", null));
+        verify(helper, org.mockito.Mockito.times(1))
+                .generate(org.mockito.ArgumentMatchers.<java.util.List<dev.langchain4j.data.message.ChatMessage>>any());
+    }
+
+    @Test
+    @DisplayName("整个安装共用的设置项只有管理员能改；插件自己存数据的键照常")
+    void sharedSettingsAskForAnAdministrator() {
+        var shared = new com.checkba.service.ai.PluginService.PluginSettingDecl();
+        shared.setKey("endpoint");
+        var meta = new com.checkba.service.ai.PluginService.PluginMetadata();
+        meta.setId("dd");
+        meta.setSettings(List.of(shared));
+        var plugins = mock(com.checkba.service.ai.PluginService.class);
+        when(plugins.getPlugin("dd")).thenReturn(meta);
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<com.checkba.service.ai.PluginService> provider = mock(org.springframework.beans.factory.ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(plugins);
+        factory.plugins = provider;
+        factory.users = mock(com.checkba.repository.UserRepository.class);
+        factory.admins = new com.checkba.service.AdminAccessService();
+        var user = new com.checkba.model.entity.User();
+        user.setUsername("lawyer");
+        when(factory.users.findById(USER)).thenReturn(Optional.of(user));
+
+        assertThrows(IllegalArgumentException.class, () -> host.settings().set("endpoint", "v"));
+        verify(settings, never()).set(anyString(), any());
+        host.settings().set("draft." + USER, "v");
+        verify(settings).set("plugin.dd.draft." + USER, "v");
+        user.setUsername("admin");
+        host.settings().set("endpoint", "v");
+        verify(settings).set("plugin.dd.endpoint", "v");
     }
 }

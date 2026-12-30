@@ -25,10 +25,17 @@ public class ProjectFileBatchRequest {
      */
     private Long targetParentId;
 
+    /**
+     * 合并 PDF 的进度号（可空）：前端随机生成，凭它读「正在处理第几份」（dev-board#2485）
+     */
+    private String progressId;
+
     public List<Long> getFileIds() { return fileIds; }
     public void setFileIds(List<Long> fileIds) { this.fileIds = fileIds; }
     public Long getTargetParentId() { return targetParentId; }
     public void setTargetParentId(Long targetParentId) { this.targetParentId = targetParentId; }
+    public String getProgressId() { return progressId; }
+    public void setProgressId(String progressId) { this.progressId = progressId; }
 }
 
 

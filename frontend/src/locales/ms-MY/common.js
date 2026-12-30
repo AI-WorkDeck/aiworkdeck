@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  productName: "[[brand]]",
   cloudAccessRefresh: "Akses awan telah berubah. Muat semula halaman atau buka semula aplikasi sebelum meneruskan. Fail setempat tidak akan dipadamkan.",
   workspaceSessionUnavailable: "Sesi ruang kerja tidak dapat dipulihkan",
   "confirm": "Sahkan",
@@ -33,7 +34,6 @@ export default {
   "requestFailedWithStatus": "Permintaan gagal ({status})",
   "tooManyRequests": "Terlalu banyak permintaan. Sila tunggu sebentar dan cuba lagi",
   "smsVerificationRequired": "Tindakan ini memerlukan pengesahan SMS",
-  "freeQuotaExceeded": "Anda telah menggunakan semua Credits percuma anda",
   "serviceErrorRetryLater": "Ralat perkhidmatan. Sila cuba lagi nanti",
   "loginExpired": "Sesi telah tamat. Sila log masuk semula",
   "uploadFailed": "Muat naik gagal",

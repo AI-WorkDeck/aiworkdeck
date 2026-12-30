@@ -52,6 +52,8 @@ import java.util.stream.Collectors;
  */
 @Service
 public class ProjectTaskService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     private static final String STATUS_OPEN = "OPEN";
     private static final String STATUS_DONE = "DONE";
@@ -127,6 +129,56 @@ public class ProjectTaskService {
         return doCreate(projectId, draft, userId, SOURCE_NEXT_STEP);
     }
 
+    // ==================== 手填的下一步标为完成 / 撤销（ProjectNextStepService，须在它的事务里调用） ====================
+
+    private static final int TITLE_MAX = 500;
+    private static final java.util.regex.Pattern UID = java.util.regex.Pattern.compile(
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+
+    /** 客户端生成的任务 uid：只收完整的 UUID 写法（UUID.fromString 会接受 1-1-1-1-1），统一成小写。 */
+    public static String requireUid(String uid) {
+        if (uid == null || !UID.matcher(uid).matches()) throw taskNotFound();
+        return uid.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** 本项目里这个 uid 的任务，已锁；没有为 null。只在别的项目里有：与写法不对的 uid 同一个回答，不透露它存在。 */
+    public ProjectTask lockByUid(Long projectId, String uid) {
+        List<Object[]> found = taskRepository.findIdAndProjectIdByUid(uid);
+        for (Object[] row : found) {
+            if (projectId.equals(row[1])) return taskRepository.lockById((Long) row[0]).orElse(null);
+        }
+        if (!found.isEmpty()) throw taskNotFound();
+        return null;
+    }
+
+    /** 把做完的下一步记成一条已完成的任务。标题最多 500 字，超出时全文进备注；日期是用户的今天。 */
+    @Transactional
+    public ProjectTask recordDoneNextStep(Long projectId, String uid, String text, Long userId) {
+        String title = text;
+        if (text.length() > TITLE_MAX) {
+            int end = Character.isHighSurrogate(text.charAt(TITLE_MAX - 1)) ? TITLE_MAX - 1 : TITLE_MAX;
+            title = text.substring(0, end);
+        }
+        TaskDraft draft = new TaskDraft(title, userClock.now().toLocalDate(), null, "TODO", null,
+                text.length() > TITLE_MAX ? text : null, null, null, null);
+        ProjectTask task = doCreate(projectId, draft, userId, SOURCE_NEXT_STEP, uid, STATUS_DONE);
+        taskRepository.markUntouched(task.getId());
+        return getTask(task.getId());
+    }
+
+    /** 删掉由 {@link #recordDoneNextStep} 记下、之后没人动过的任务；动过的不删，返回 false。 */
+    @Transactional
+    public boolean deleteIfUntouchedNextStep(ProjectTask task) {
+        boolean untouched = SOURCE_NEXT_STEP.equals(task.getSource()) && STATUS_DONE.equals(task.getStatus())
+                && task.getCreatedAt() != null && task.getCreatedAt().equals(task.getUpdatedAt());
+        if (untouched) deleteTask(task.getId());
+        return untouched;
+    }
+
+    private static IllegalArgumentException taskNotFound() {
+        return new IllegalArgumentException(LangText.of("任务不存在", "Task not found"));
+    }
+
     /**
      * AI 创建任务：source 恒为 ai（界面据此与用户手动创建区分），其余规则与 {@link #createTask}
      * 完全一致。供 AI 编排器的 task_create 工具调用（dev-board #53）。
@@ -143,8 +195,32 @@ public class ProjectTaskService {
     }
 
     private ProjectTask doCreate(Long projectId, TaskDraft draft, Long userId, String source) {
-        String title = draft.title();
-        if (title == null || title.isBlank()) {
+        return doCreate(projectId, draft, userId, source, UUID.randomUUID().toString(), STATUS_OPEN);
+    }
+
+    /**
+     * 只查不写：这份草稿能不能建（dev-board#2895）。确认卡出卡前先过一遍，卡上不会有一条确认了却建不成的事项；
+     * 真正写入时 {@link #doCreate} 照样再查一次。
+     */
+    @Transactional(readOnly = true)
+    public void checkDraft(Long projectId, TaskDraft draft) {
+        checked(projectId, draft);
+        if (draft.title().length() > TITLE_MAX) {
+            throw new IllegalArgumentException(LangText.of("标题最长 " + TITLE_MAX + " 字", "The title can have at most " + TITLE_MAX + " characters"));
+        }
+    }
+
+    /** 用户能写日程的这个项目；不是成员、只读、客户或随手工作区返回 null。 */
+    public Project writableProject(Long userId, Long projectId) {
+        return projectService.getUserProjects(userId).stream()
+                .filter(p -> p.getId().equals(projectId) && !p.isScratchWorkspace() && canWrite(userId, p))
+                .findFirst().orElse(null);
+    }
+
+    private record Checked(String type, String priority, String notes, List<Long> fileIds) {}
+
+    private Checked checked(Long projectId, TaskDraft draft) {
+        if (draft.title() == null || draft.title().isBlank()) {
             throw new IllegalArgumentException(LangText.of("标题不能为空", "Title must not be empty"));
         }
         if (draft.dueDate() == null) {
@@ -155,21 +231,26 @@ public class ProjectTaskService {
         String notes = normalizeNotes(draft.notes());
         validateAssignee(draft.assigneeId(), projectId);
         validateRemindBefore(draft.remindBefore());
-        List<Long> fileIds = normalizeFileIds(draft.fileIds(), projectId);
+        return new Checked(type, priority, notes, normalizeFileIds(draft.fileIds(), projectId));
+    }
+
+    private ProjectTask doCreate(Long projectId, TaskDraft draft, Long userId, String source, String uid, String status) {
+        Checked ok = checked(projectId, draft);
+        List<Long> fileIds = ok.fileIds();
 
         ProjectTask task = new ProjectTask();
-        task.setUid(UUID.randomUUID().toString());
+        task.setUid(uid);
         task.setProjectId(projectId);
         task.setFileId(fileIds.isEmpty() ? null : fileIds.get(0));
-        task.setTitle(title);
+        task.setTitle(draft.title());
         task.setDueDate(draft.dueDate());
         task.setDueTime(draft.dueTime());
-        task.setStatus(STATUS_OPEN);
+        task.setStatus(status);
         task.setSource(source);
         task.setUserId(userId);
-        task.setType(type);
-        task.setPriority(priority);
-        task.setNotes(notes);
+        task.setType(ok.type());
+        task.setPriority(ok.priority());
+        task.setNotes(ok.notes());
         task.setAssigneeId(draft.assigneeId());
         task.setRemindBefore(draft.remindBefore());
         ProjectTask saved = taskRepository.save(task);
@@ -277,7 +358,7 @@ public class ProjectTaskService {
     /** 归属校验用：拿到任务实体（含 projectId），不存在则抛错。 */
     public ProjectTask getTask(Long taskId) {
         return taskRepository.findById(taskId)
-                .orElseThrow(() -> new IllegalArgumentException(LangText.of("任务不存在", "Task not found")));
+                .orElseThrow(ProjectTaskService::taskNotFound);
     }
 
     /**
@@ -342,12 +423,13 @@ public class ProjectTaskService {
     }
 
     /**
-     * 用户可见全部项目（创建的 ∪ 成员项目，同 ProjectService.getUserProjects）在日期区间内的事项，
-     * 每条带 projectName。日历页 GET /api/calendar 与 AI 工具 task_list（跨项目）共用。
+     * 用户可见全部项目（ProjectService.getTaskVisibleProjects：创建的 ∪ 成员项目，再加本人的临时项目
+     * 与独立文件工作区）在日期区间内的事项，每条带 projectName。日历页 GET /api/calendar、
+     * 「我的待办」、本机提醒与 AI 工具 task_list（跨项目）共用。
      */
     public List<Map<String, Object>> listForUser(Long userId, LocalDate from, LocalDate to) {
         Map<Long, String> projectNames = new HashMap<>();
-        for (Project p : projectService.getUserProjects(userId)) {
+        for (Project p : projectService.getTaskVisibleProjects(userId)) {
             projectNames.put(p.getId(), p.getName());
         }
         List<Map<String, Object>> tasks = forViewer(userId, listAcrossProjects(List.copyOf(projectNames.keySet()), from, to));
@@ -600,6 +682,10 @@ public class ProjectTaskService {
         Map<Long, String> result = new HashMap<>();
         for (User u : userRepository.findAllById(userIds)) {
             result.put(u.getId(), LocalIdentityService.displayNameOf(u.getDisplayName()));
+        }
+        for (Long id : userIds) {
+            String missing = result.containsKey(id) ? null : com.checkba.service.account.AccountNames.shown(accountNames, id, null);
+            if (missing != null) result.put(id, missing);
         }
         return result;
     }

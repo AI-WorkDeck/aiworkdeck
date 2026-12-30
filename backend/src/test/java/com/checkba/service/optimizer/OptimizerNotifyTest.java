@@ -77,6 +77,23 @@ class OptimizerNotifyTest {
     }
 
     @Test
+    void systemReviewNoticesDoNotCallItUserFeedback() {
+        UserFeedback fb = feedback();
+        fb.setKind(UserFeedback.KIND_BUG);
+        fb.setText("个人助理内容安全复核（系统发起）");
+        fb.setSystemReviewByInbox(true);
+        fb.setContextJson("{\"review\":{\"category\":\"general_risk\"}}");
+        var triage = new FeedbackTriageService.TriageResult(FeedbackTriageService.VERDICT_UNCLEAR, 0,
+                "系统发起的内容安全复核，请优先处理", "系统发起的内容安全复核，尚未作出处理结论。", "unknown", "须由人工核查", "{}");
+        OptimizerMailer real = new OptimizerMailer(props, mock(com.checkba.service.mail.MailRouter.class));
+        for (String text : List.of(issues.title(fb, triage), issues.body(fb, triage, List.of(), null, ""),
+                real.subject(fb, triage), real.body(fb, triage, List.of(), new LocalFeedbackSource(null, null), ""))) {
+            assertFalse(text.contains("用户反馈") || text.contains("用户原话") || text.contains("用户选了")
+                    || text.contains("general_risk"), text);
+        }
+    }
+
+    @Test
     void autoFallsBackToIssueWhenMailIsNotConfigured() {
         when(mailer.isAvailable()).thenReturn(false);
 

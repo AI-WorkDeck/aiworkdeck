@@ -65,7 +65,7 @@ class AuthClientLoginGuardTest {
         u.setDisplayName("客户");
         u.setRole("CLIENT");
         u.setSubscriptionType("FREE");
-        when(users.getUserById(10L)).thenReturn(u);
+        when(invitations.signIn(eq(good), any())).thenReturn(new ClientInvitationService.SignedIn(u, "s-test"));
         AuthController c = controller(invitations, users);
 
         for (int i = 0; i < 5; i++) {
@@ -99,7 +99,7 @@ class AuthClientLoginGuardTest {
         u.setDisplayName("客户");
         u.setRole("CLIENT");
         u.setSubscriptionType("FREE");
-        when(users.getUserById(10L)).thenReturn(u);
+        when(invitations.signIn(eq(good), any())).thenReturn(new ClientInvitationService.SignedIn(u, "s-test"));
         return controller(invitations, users);
     }
 
@@ -159,10 +159,11 @@ class AuthClientLoginGuardTest {
         u.setDisplayName("李四");
         u.setRole("CLIENT");
         u.setSubscriptionType("FREE");
-        when(invitations.createClientUser(eq(inv), eq("李四"))).thenReturn(u);
+        when(invitations.signIn(eq(inv), eq("李四"))).thenReturn(new ClientInvitationService.SignedIn(u, "s-test"));
         UserService users = mock(UserService.class);
         AuthController c = controller(invitations, users);
         assertEquals(0, c.clientLogin(req("GOOD", "李四"), http("1.1.1.1")).get("code"));
+        verify(invitations).signIn(eq(inv), eq("李四"));
         verify(users, never()).getUserById(any());
     }
 }

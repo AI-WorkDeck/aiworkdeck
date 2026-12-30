@@ -70,7 +70,7 @@
                 <view class="pf-icon-btn danger" :title="$t('common.delete')" @tap.stop="requestDelete(fav.id)">
                   <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path v-for="(d, gi) in ICONS.trash" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
                 </view>
-                <view v-if="confirmDeleteId === fav.id" class="pf-popover" @tap.stop>
+                <view v-if="confirmDeleteId === fav.id" class="pf-popover awd-float" @tap.stop>
                   <text class="pf-pop-text">{{ $t('account.deleteFavoriteContent') }}</text>
                   <view class="pf-pop-row">
                     <view class="pf-pop-btn" @tap.stop="cancelDelete">{{ $t('common.cancel') }}</view>

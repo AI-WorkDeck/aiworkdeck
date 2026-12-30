@@ -3,6 +3,7 @@
 
 package com.checkba.service.file;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.sensitive.SensitiveRecoveryKit;
 import com.checkba.model.entity.MeetingRecording;
 import com.checkba.model.entity.ProjectFile;
@@ -74,7 +75,7 @@ public class ProjectFileTextExtractor {
      * 这条路就不能默默扣钱——宁可说清楚，让用户自己决定要不要去工作台做识别。
      */
     static final String NEEDS_OCR = "这份文件没有可直接提取的文字（扫描件或图片）。"
-            + "参考读取不做文字识别，请让用户在 AI WorkDeck 工作台里对它做一次文字识别后再引用。";
+            + LangText.zh("参考读取不做文字识别，请让用户在 [[brand]] 工作台里对它做一次文字识别后再引用。");
 
     /** 不在项目文件表里的字节（案件库、git）：这几种按 UTF-8 直接解码，不交给 Tika 猜字符集。 */
     private static final Set<String> PLAIN_TEXT_EXTENSIONS = Set.of("txt", "md", "csv", "json");
@@ -89,6 +90,8 @@ public class ProjectFileTextExtractor {
      * 那仍然比改动前好：至少说的是「先转写」，而不是把模型指向对音频无用的 OCR。
      */
     private final MeetingRecordingService meetings;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
     public ProjectFileTextExtractor(DocumentTextService documentTextService,
                                     FileContentExtractorService fileContentExtractorService,
@@ -152,6 +155,8 @@ public class ProjectFileTextExtractor {
         String name = pf.getName();
         if (SensitiveRecoveryKit.isRecoveryFile(name) || SensitiveRecoveryKit.isRecoveryFile(pf.getFilePath()))
             throw new IOException(SensitiveRecoveryKit.aiReadNotice());
+        if (!com.checkba.service.ProjectFileAccessService.canAiRead(pf))
+            throw new IOException(com.checkba.service.ProjectFileAccessService.aiBlockedNotice());
         // 音频必须排在缓存之前：转写稿是会后才出现的，而音频字节一个都没变，
         // mtime+size 指纹也就一个字节都没变。把「请先转写」写进缓存，用户转写完成之后
         // 这份文件在本机永远读不到转写稿——而且不报错。见 audioText 的注释。
@@ -305,7 +310,7 @@ public class ProjectFileTextExtractor {
         } catch (OcrFailedException e) {
             throw e;
         } catch (Exception e) {
-            log.warn("OCR extraction failed for {}", logKey, e);
+            log.warn("OCR extraction failed for {}", LogSafe.chars(logKey), e);
             throw new OcrFailedException("cloud OCR failed on '" + name + "' — " + e.getMessage(), e);
         } finally {
             if (tempPath != null) {
@@ -367,6 +372,8 @@ public class ProjectFileTextExtractor {
                 ? null
                 : meetings.findByAudioFile(pf.getProjectId(), pf.getId()).orElse(null);
         if (meeting != null && MeetingRecording.STATUS_TRANSCRIBED.equals(meeting.getStatus())) {
+            String refusal = com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, meeting);
+            if (refusal != null) throw new AudioNotTranscribedException(refusal);
             String transcript = meetings.renderTranscriptText(meeting);
             if (StringUtils.hasText(transcript)) {
                 return transcriptBanner(pf.getName()) + transcript;

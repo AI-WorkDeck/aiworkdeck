@@ -87,6 +87,15 @@ const usingCustomBase = LOWA_BASE !== LOWA_CDN;
 // (dev-board#1940). Unset = upstream only, byte-identical to before.
 const FONT_BASE = process.env.LOWA_FONT_BASE ? withTrailingSlash(process.env.LOWA_FONT_BASE) : null;
 
+// LOWA_ENGINE_COPY (optional, set by our automated checks): a copy of the engine files that is quicker to reach
+// from GitHub's runners than LOWA_BASE_URL (dev-board#2971). It is a prefix: the engine version (last path segment
+// of LOWA_BASE_URL) and '/<file>' are appended, which gives the assets of the release lowa-engine-<version>. Each
+// file gets one attempt and must match demo/lowa-engine.sha256.json; otherwise it comes from LOWA_BASE_URL.
+// Unset = LOWA_BASE_URL only. Builds that go to users leave it unset.
+const ENGINE_COPY = process.env.LOWA_ENGINE_COPY || null;
+const ENGINE_VERSION = LOWA_BASE.split('/').slice(-2)[0];
+const ENGINE_PINS = ENGINE_COPY ? require('../../demo/lowa-engine.sha256.json') : {};
+
 function withTrailingSlash(s) { return s.endsWith('/') ? s : s + '/'; }
 
 // Windows (AWD and KW) keeps the 1 GB engine r11 when the pin is the 2 GB r12
@@ -287,26 +296,34 @@ function unzipEntry(buf, entryName) {
   throw new Error('zip: entry not found: ' + entryName);
 }
 
-// Fetch a URL (http(s) or file://); resolves {encoding, body:Buffer}. file://
-// has no content-encoding, so it's always identity (null) — a self-built engine
-// dropped into a local directory is served raw.
+// Fetch a URL (http(s) or file://); resolves {encoding, body:Buffer}. A folder has
+// no content-encoding: a self-built engine lies there raw, a plain copy of a
+// server that sends brotli is still brotli (it decompresses to something larger).
 function fetchUrl(url, headers) {
   if (url.startsWith('file://')) {
-    return Promise.resolve({ encoding: null, body: fs.readFileSync(fileURLToPath(url)) });
+    const body = fs.readFileSync(fileURLToPath(url));
+    return Promise.resolve({ encoding: storedEncoding(url, body), body });
   }
   return get(url, headers);
+}
+function storedEncoding(name, body) {
+  if (/\.(wasm|data)$/.test(name)) {
+    try { if (zlib.brotliDecompressSync(body).length > body.length) return 'br'; } catch (e) { /* raw */ }
+  }
+  return null;
 }
 
 // Transient CDN failures (mid-handshake TLS disconnects, 5xx) can strike several
 // times in a row during a release; retry each download with backoff before
 // failing the build. Deterministic failures (encoding mismatch, magic check on a
-// complete body) happen after this layer and are NOT retried.
+// complete body) happen after this layer and are NOT retried; neither is a file
+// the server says it does not have (404/410).
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function fetchUrlWithRetry(url, headers, attempts = 3) {
   for (let i = 1; ; i++) {
     try { return await fetchUrl(url, headers); }
     catch (e) {
-      if (i >= attempts) throw e;
+      if (i >= attempts || e.status === 404 || e.status === 410) throw e;
       const delay = 2000 * i;
       console.warn('\n  ! ' + url + ' failed (attempt ' + i + '/' + attempts + '): ' +
         (e.message || e) + '; retrying in ' + (delay / 1000) + 's');
@@ -345,6 +362,25 @@ async function fetchFontCopy(a) {
   }
 }
 
+// One attempt at the engine copy; null (fall back to LOWA_BASE_URL) unless the file, as stored, matches the
+// repository's sha256 list. A release sends no content-encoding, so brotli is recognised from the bytes.
+async function fetchEngineCopy(a) {
+  if (!ENGINE_COPY || a.serve !== 'lowa') return null;
+  const file = path.basename(a.dest);
+  try {
+    const pin = (ENGINE_PINS['lowa-engine/' + ENGINE_VERSION] || {})[file];
+    if (!pin) throw new Error('demo/lowa-engine.sha256.json does not list ' + ENGINE_VERSION);
+    const { encoding, body } = await fetchUrlWithRetry(ENGINE_COPY + ENGINE_VERSION + '/' + file, {}, 1);
+    const out = applyTransform(a, body, encoding || storedEncoding(file, body));
+    const got = sha256(out.bytes);
+    if (got !== pin) throw new Error('sha256 ' + got + ' != pinned ' + pin);
+    return out;
+  } catch (e) {
+    console.warn('\n  ! ' + a.dest + ' from engine copy: ' + (e.message || e) + '; using ' + a.url);
+    return null;
+  }
+}
+
 function checkSha(bytes, a) {
   const pin = FONT_PINS[a.dest];
   if (!pin) return;
@@ -368,7 +404,7 @@ function get(url, headers, redirects = 0) {
         res.resume();
         return resolve(get(new URL(res.headers.location, url).toString(), headers, redirects + 1));
       }
-      if (sc !== 200) { res.resume(); return reject(new Error('GET ' + url + ' -> HTTP ' + sc)); }
+      if (sc !== 200) { res.resume(); return reject(Object.assign(new Error('GET ' + url + ' -> HTTP ' + sc), { status: sc })); }
       // 只在 end 时 Buffer.concat 从不校验实收字节数是否等于服务器声明的
       // Content-Length——连接中途断开时 Node 照样触发 'end'，截断的响应体会被
       // 当成完整文件收下。声明了 Content-Length 就必须对上。
@@ -455,7 +491,7 @@ function applyTransform(a, bytes, enc) {
 }
 
 // Which base the on-disk runtime came from (lowa/.source.json, written after a
-// complete fetch). A custom LOWA_BASE_URL used to force a re-download on every run
+// complete fetch; the address as its sha256, so that no build result names it). A custom LOWA_BASE_URL used to force a re-download on every run
 // in case the files on disk were a different engine; but CI always sets it, so its
 // restored actions/cache never covered the 42 MB runtime (8-16 min per real-engine
 // job, dev-board#2128). Published engine paths are versioned and never overwritten
@@ -463,7 +499,7 @@ function applyTransform(a, bytes, enc) {
 // that engine. A file:// base is a local build being iterated on: always re-read.
 const SOURCE_STAMP = 'lowa/.source.json';
 function runtimeReusable(stamp, base) {
-  return !!stamp && stamp.base === base && /^https?:\/\//.test(base);
+  return !!stamp && stamp.base === sha256(base) && /^https?:\/\//.test(base);
 }
 function loadSourceStamp() {
   try { return JSON.parse(fs.readFileSync(path.join(distRoot, SOURCE_STAMP), 'utf8')); }
@@ -507,14 +543,15 @@ async function fetchAsset(a) {
     }
   }
   process.stdout.write('  ↓ ' + a.dest + ' …');
-  const copy = await fetchFontCopy(a);
+  const font = await fetchFontCopy(a);
+  const copy = font ? { bytes: font, enc: null } : await fetchEngineCopy(a);
   if (copy) {
-    checkMagic(copy, a.magic, a.dest);
+    checkMagic(decode(copy.bytes, copy.enc), a.magic, a.dest);
     fs.mkdirSync(path.dirname(destPath), { recursive: true });
-    fs.writeFileSync(destPath + '.part', copy);
+    fs.writeFileSync(destPath + '.part', copy.bytes);
     fs.renameSync(destPath + '.part', destPath);
-    console.log(' ' + (copy.length / 1048576).toFixed(1) + ' MB (font base)');
-    return { size: copy.length, enc: null };
+    console.log(' ' + (copy.bytes.length / 1048576).toFixed(1) + ' MB (' + (font ? 'font base' : 'engine copy') + ')');
+    return { size: copy.bytes.length, enc: copy.enc };
   }
   // 'static' assets are served without encoding replay, so insist on identity.
   const reqHeaders = a.serve === 'static' ? { 'Accept-Encoding': 'identity' } : {};
@@ -562,9 +599,9 @@ async function main() {
   console.log('Fetching LOWA runtime + CJK font into ' + distRoot);
   if (usingCustomBase) console.log('  LOWA source: ' + LOWA_BASE + ' (LOWA_BASE_URL)');
   // 未设 LOWA_BASE_URL 时拿的是上游通用 zetaoffice_latest，不是发版用的自建 zh-CN 引擎
-  // （desktop-build.yml / model-matrix.yml 固定 24.2.8-zh-r16；Windows 取 r16-1g）。本地测性能或对拍时会量错引擎（office-tier1 O8 实踩）。
+  // （desktop-build.yml / model-matrix.yml 固定 24.2.8-zh-r17；Windows 取 r17-1g）。本地测性能或对拍时会量错引擎（office-tier1 O8 实踩）。
   else console.warn('  ⚠ LOWA_BASE_URL is unset: fetching the generic upstream engine (' + LOWA_CDN + '), NOT the production build.\n' +
-    '    For production parity use LOWA_BASE_URL=https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r16/ (the pin in .github/workflows/desktop-build.yml).');
+    '    For production parity set LOWA_BASE_URL to the address in .github/workflows/desktop-build.yml.');
 
   // Build the sidecar from the encoding ACTUALLY stored per file, so a
   // self-hosted identity engine records nothing (served raw) while the CDN's
@@ -585,7 +622,7 @@ async function main() {
   assertEditorFontsPresent();
   fs.writeFileSync(path.join(distRoot, 'lowa/.encodings.json'), JSON.stringify(encodings) + '\n');
   // Written last: only a complete, validated runtime is ever stamped reusable.
-  fs.writeFileSync(path.join(distRoot, SOURCE_STAMP), JSON.stringify({ base: LOWA_BASE }) + '\n');
+  fs.writeFileSync(path.join(distRoot, SOURCE_STAMP), JSON.stringify({ base: sha256(LOWA_BASE) }) + '\n');
 
   console.log('LOWA + font baked: ' + (total / 1048576).toFixed(1) + ' MB total under ' + distRoot);
   console.log('  encodings: ' + JSON.stringify(encodings));
@@ -597,4 +634,4 @@ if (require.main === module) {
   main().catch((e) => { console.error('fetch-lowa-assets failed:', e.message || e); process.exit(1); });
 }
 
-module.exports = { checkMagic, runtimeReusable, get, fetchFontCopy, FONT_PINS, METRIC_FONT_PINS, deriveMetricFonts, editorFontFiles, assertEditorFontsPresent, engineBaseFor };
+module.exports = { checkMagic, runtimeReusable, get, fetchUrl, fetchUrlWithRetry, fetchFontCopy, fetchEngineCopy, FONT_PINS, ENGINE_PINS, METRIC_FONT_PINS, deriveMetricFonts, editorFontFiles, assertEditorFontsPresent, engineBaseFor };

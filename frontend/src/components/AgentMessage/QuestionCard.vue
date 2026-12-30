@@ -18,6 +18,7 @@
     <div v-if="text" class="q-body">
       <MarkdownPreview :content="humanizeToolNames(text)" />
     </div>
+    <div v-if="modelName" class="q-model">{{ $t('chat.moreModel') }} <bdi>{{ modelName }}</bdi></div>
 
     <!-- ask_user 工具的提问（dev-board#868，对标 Claude Code 的 AskUserQuestion）：
          可点选的选项（单选点一下即作答；多选勾完再提交）+ 一个「其他」自由输入。
@@ -136,6 +137,8 @@ const props = defineProps({
   allowOther: { type: Boolean, default: true },
   /** 确认卡类型（如 'assignment'）：用于交办确认直连确定性接口 */
   confirmKind: { type: String, default: '' },
+  /** 交办确认卡上写的模型名：交办按它运行（dev-board#2817） */
+  modelName: { type: String, default: '' },
   /** 正在提交确认结果时禁用按钮防双击 */
   submitting: { type: Boolean, default: false },
   /** 已作答时当时的选择 {selected: string[], other: string}，只读态据此高亮 */
@@ -147,7 +150,9 @@ const emit = defineEmits(['answer'])
 const options = computed(() => (Array.isArray(props.options) ? props.options : []))
 const descriptions = computed(() => (Array.isArray(props.descriptions) ? props.descriptions : []))
 const isAskUser = computed(() => props.kind === 'ask_user')
-const isConfirmCard = computed(() => !props.allowOther && !props.multiSelect && options.value.length === 2)
+// INTERFACE.md §7.5: confirmKind === 'official_image' with 2 options must use normal option-list style
+// (so option #2 "Switch account" is never mislabeled as "Cancelled").
+const isConfirmCard = computed(() => !props.allowOther && !props.multiSelect && options.value.length === 2 && props.confirmKind !== 'official_image')
 const chosenLabel = computed(() => (props.answer && Array.isArray(props.answer.selected) && props.answer.selected[0]) || '')
 const isConfirmedAnswer = computed(() => !!chosenLabel.value && chosenLabel.value === options.value[0])
 const isCancelledAnswer = computed(() => !!chosenLabel.value && chosenLabel.value === options.value[1])
@@ -338,6 +343,13 @@ function submit() {
 /* 提问正文是几行短句、以单个换行分开：Markdown 把单个换行当空格并进同一段，这里按行显示 */
 .q-body :deep(.markdown-body p) {
   white-space: pre-line;
+}
+
+.q-model {
+  font-size: var(--awd-panel-fs-meta);
+  line-height: var(--awd-line-height-ui);
+  color: var(--awd-text-2);
+  overflow-wrap: anywhere;
 }
 
 /* ---- ask_user（dev-board#868）---- */

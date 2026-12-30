@@ -23,6 +23,7 @@ import java.net.*;
 import java.net.http.*;
 import java.time.Duration;
 import java.util.*;
+import static com.checkba.testsupport.OfficeFixtures.docx;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -48,11 +49,11 @@ class LocalCoreJpaContinuityTest {
             project.setUserId(user.getId()); project.setUid("owned-project"); project = projects.saveAndFlush(project);
             long projectId = project.getId();
             Path document = Files.createDirectories(root.resolve("projects/" + projectId)).resolve("contract.docx");
-            Files.writeString(document, "before");
+            Files.write(document, docx("before"));
             var file = new ProjectFile(); file.setProjectId(projectId); file.setIsFolder(false); file.setName("contract.docx");
             file.setFileType("docx"); file.setFilePath("projects/" + projectId + "/contract.docx");
             file.setSortOrder(0);
-            file.setUserId(user.getId()); file.setFileSize(6L); file.setUid("owned-file"); file.setIsDeleted(false);
+            file.setUserId(user.getId()); file.setFileSize(Files.size(document)); file.setUid("owned-file"); file.setIsDeleted(false);
             file = files.saveAndFlush(file);
             var properties = new StorageProperties(); properties.getLocal().setRootPath(root.toString());
             var storage = new ProjectStorageResolver(properties, projects);
@@ -97,22 +98,22 @@ class LocalCoreJpaContinuityTest {
                         .header("X-AWD-Local-Token", "synthetic-test-launch").timeout(Duration.ofSeconds(1)).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
                 URI content = URI.create(base + "/api/local-core/projects/" + projectId + "/files/" + file.getId() + "/content");
                 var download = client.send(HttpRequest.newBuilder(content).header("X-AWD-Local-Token", "synthetic-test-launch").timeout(Duration.ofSeconds(1))
-                        .header(LocalCoreContentHttp.PROTOCOL, "1").build(), HttpResponse.BodyHandlers.ofString());
-                assertEquals(200, download.statusCode()); assertEquals("before", download.body());
+                        .header(LocalCoreContentHttp.PROTOCOL, "1").build(), HttpResponse.BodyHandlers.ofByteArray());
+                assertEquals(200, download.statusCode()); assertArrayEquals(docx("before"), download.body());
                 var put = HttpRequest.newBuilder(content).header("X-AWD-Local-Token", "synthetic-test-launch").timeout(Duration.ofSeconds(3))
                         .header(LocalCoreContentHttp.PROTOCOL, "1").header(LocalCoreContentHttp.UID, "owned-file")
                         .header(LocalCoreContentHttp.ACTOR, user.getId().toString()).header(LocalCoreContentHttp.OPERATION, UUID.randomUUID().toString())
                         .header(LocalCoreContentHttp.EXPECTED_SHA256, download.headers().firstValue(LocalCoreContentHttp.SHA256).orElseThrow())
-                        .header("Content-Type", "application/octet-stream").PUT(HttpRequest.BodyPublishers.ofString("after durable save")).build();
+                        .header("Content-Type", "application/octet-stream").PUT(HttpRequest.BodyPublishers.ofByteArray(docx("after durable save"))).build();
                 assertEquals(200, client.send(put, HttpResponse.BodyHandlers.ofString()).statusCode());
-                assertEquals("after durable save", Files.readString(document));
-                assertEquals(18L, files.findById(file.getId()).orElseThrow().getFileSize());
+                assertArrayEquals(docx("after durable save"), Files.readAllBytes(document));
+                assertEquals((long) docx("after durable save").length, files.findById(file.getId()).orElseThrow().getFileSize());
                 try (var git = new org.eclipse.jgit.api.Git(repos.open(projectId))) {
                     assertNotNull(git.getRepository().resolve("HEAD"));
                     var commit = git.log().call().iterator().next();
                     assertEquals("Owned Author", commit.getAuthorIdent().getName());
                     try (var walk = org.eclipse.jgit.treewalk.TreeWalk.forPath(git.getRepository(), "contract.docx", commit.getTree())) {
-                        assertEquals("before", new String(git.getRepository().open(walk.getObjectId(0)).getBytes(), java.nio.charset.StandardCharsets.UTF_8));
+                        assertArrayEquals(docx("before"), git.getRepository().open(walk.getObjectId(0)).getBytes());
                     }
                 }
                 assertNull(ReflectionTestUtils.getField(application, "effects"));
@@ -150,8 +151,8 @@ class LocalCoreJpaContinuityTest {
                     } finally { continueMigration.countDown(); }
                     assertEquals(1, migration.get(5, java.util.concurrent.TimeUnit.SECONDS));
                     var actual = files.findById(fileId).orElseThrow();
-                    assertEquals((long) newest.length(), actual.getFileSize(), "A stale migration entity overwrote the latest content metadata");
-                    assertEquals(newest, Files.readString(document));
+                    assertEquals((long) docx(newest).length, actual.getFileSize(), "A stale migration entity overwrote the latest content metadata");
+                    assertArrayEquals(docx(newest), Files.readAllBytes(document));
                     if (orphan) assertNull(actual.getParentId()); else assertEquals("docx", actual.getFileType());
                 }
             }
@@ -166,7 +167,7 @@ class LocalCoreJpaContinuityTest {
                 .header(LocalCoreContentHttp.UID, "owned-file").header(LocalCoreContentHttp.ACTOR, Long.toString(actor))
                 .header(LocalCoreContentHttp.OPERATION, UUID.randomUUID().toString())
                 .header(LocalCoreContentHttp.EXPECTED_SHA256, current.headers().firstValue(LocalCoreContentHttp.SHA256).orElseThrow())
-                .header("Content-Type", "application/octet-stream").PUT(HttpRequest.BodyPublishers.ofString(value)).build();
+                .header("Content-Type", "application/octet-stream").PUT(HttpRequest.BodyPublishers.ofByteArray(docx(value))).build();
         assertEquals(200, client.send(upload, HttpResponse.BodyHandlers.ofString()).statusCode());
     }
 

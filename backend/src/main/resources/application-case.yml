@@ -1,7 +1,7 @@
-# 官方案件库（case.aiworkdeck.com）专用 profile —— dev-board#441。
+# 官方案件库专用 profile —— dev-board#441。
 #
 # 它是**第三个**部署形态，与另外两个的关系：
-#   application-cloud.yml  插件云后端（addin.aiworkdeck.com）：Office/WPS 插件的桥接与
+#   application-cloud.yml  插件云后端：Office/WPS 插件的桥接与
 #                          AI 对话、反馈收件箱、手机影像中转。
 #   application-prod.yml   团队服务器（MySQL，restart-backend.sh 在用）。
 #   application-case.yml   本文件。团队案件库：只做 git smart-HTTP 托管 + 项目/成员/
@@ -66,8 +66,7 @@ account:
 
 security:
   # server 模式（多租户）：local-mode 的免登/回环闸整套不生效。
-  # 顺带效果：EntitlementService 按本机权益的额度全部不执行（StageQuotaService /
-  # ClipboardService 的既有口径——本机权益对服务器成员没有意义）。
+  # 顺带效果：EntitlementService 只认本机权益，对服务器成员没有意义，服务器上恒为空集。
   local-mode: false
   # 关闭自助注册：账号只经 awdk_ 桥接（官网账户）建立。
   registration-mode: closed
@@ -105,6 +104,10 @@ ai:
   model:
     # Due diligence jobs use the publishing lawyer's existing per-user platform key.
     provider: awd-cloud
+  # 案件库有自己的库，也还没有任何客户端在这里征求跨境同意：先不拦（dev-board#2650）。
+  # 桌面端与手机端的征求入口都发布后改成 all。
+  user-consent:
+    check: ${AI_USER_CONSENT_CHECK:off}
   subagent:
     max-parallel: ${AI_SUBAGENT_MAX_PARALLEL:8}
   packs:
@@ -112,7 +115,7 @@ ai:
     # 封禁表同步全部旁路，这台机器不会为了 pack 去连官网。
     enabled: false
 
-# 反馈收件箱在插件云后端那台（addin.aiworkdeck.com），不是这台。
+# 反馈收件箱在插件云后端那台，不是这台。
 # 两台都开 = 同一条反馈落两份记录。
 feedback:
   ingest:
@@ -136,6 +139,11 @@ version:
 collab:
   eligibility:
     policy: firm-or-team
+
+# 本实例是律所案件库（dev-board#2715）：在这里建的项目记下建案人此刻所属的律所（project.firm_id），
+# 负责人注销后由同一律所的管理员接手。写死在本 profile，别的部署不出现这个键。
+lawfirm:
+  case-library: true
 
 # 插件跨文件参考的内部口（dev-board#720，spec 2026-09-18 §7.1）：只有本实例提供
 # /api/internal/ref/{list,read}，插件云后端（addin 实例）经 127.0.0.1 来问。

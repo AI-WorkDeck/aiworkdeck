@@ -61,9 +61,6 @@ export default {
   // stagingArea.js
   loadStagingFailed: '加载暂存区文件失败',
   addedToStaging: '已加入暂存区',
-  stagingFullTitle: '文件缓存区已满',
-  learnMore: '了解详情',
-  okKnown: '知道了',
   addToStagingFailed: '加入暂存区失败',
   movedToRootFallback: '原目录已不存在，已移至根目录',
   removeFromStagingFailed: '移出暂存区失败',
@@ -81,6 +78,7 @@ export default {
   fileMoveOccupied: '该文件可能正被占用，未能移动',
   filesMoveOccupiedCount: '有 {count} 个文件可能正被占用，未能移动',
   ocrProgress: '正在识别 {index}/{total}',
+  ocrStartingEngine: '正在启动本机识别组件…',
   ocrCancel: '取消',
   ocrCancelling: '正在取消…',
   ocrBatchBusy: '已有一批识别在进行，请等它完成或取消',
@@ -102,7 +100,6 @@ export default {
   ocrLocalFailedConfirm: '改用云端识别',
   ocrAlreadySearchable: '“{name}”本身带文字层，已经可以搜索，未生成新文件',
   ocrStopped: '已停止，{count} 份未处理',
-  "subscribeProBtn": "个人 Pro ¥9.9",
   // tab strip right-click menu (patrol 1205-0150)
   tabMenu: {
     aria: '标签操作',
@@ -112,4 +109,6 @@ export default {
     closeAll: '全部关闭',
   },
   rightPaneHint: '把标签拖到这里，或点一下这一侧，再从文件树打开文件。',
+  recordingActiveTipWeb: "你在文件和网页上花的时间会按项目记在服务器上，保留 180 天，可导入为工时。点击查看记录；要暂停，用顶栏的记录按钮。",
+  recordingDefaultOnBodyWeb: "打开文件和网页的时长会按项目记在服务器上，保留 180 天，月底可导入工时。",
 }

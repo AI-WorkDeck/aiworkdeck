@@ -5,7 +5,7 @@
   <div class="app-shell" :key="langKey">
     <!-- Office 宿主已按 manifest 的 DisplayName 自绘一条标题，这里不重复品牌名，只放 Logo 图形 -->
     <header class="app-header glass">
-      <img class="brand-logo" :src="logoSrc" alt="AI WorkDeck" />
+      <img class="brand-logo" :src="logoSrc" :alt="brandName()" />
       <!-- 项目归属必须一直可见且可切换（dev-board#148/#173）：只要有项目就渲染下拉，
            单项目也渲染——旧版单项目只给只读名牌，用户以为不能选择项目 -->
       <select
@@ -133,8 +133,15 @@
           <span class="quota-label">{{ t('aiQuotaLabel') }}</span>
           <span class="quota-value" :class="{ low: quotaLow }">{{ quotaText }}</span>
         </div>
+        <!-- 跨境单独同意（dev-board#2650）：撤回与给予一样一步完成 -->
+        <div v-if="consentAt" class="account-consent">
+          <span class="quota-label">{{ t('consentNoticeTitle') }}</span>
+          <span class="account-consent-state">{{ t('consentAt', { time: consentTime }) }}</span>
+          <button class="account-consent-withdraw" :disabled="consentBusy" @click="withdrawConsent">{{ t('consentWithdraw') }}</button>
+          <span v-if="consentFailed" class="account-consent-failed" role="alert">{{ t('consentFailed') }}</span>
+        </div>
         <!-- 充值走官网账户页（dev-board#198）：云后端不落用户 awdk key，收银台进不了任务窗格 -->
-        <button v-if="siteRecharge" class="menu-item" :title="t('rechargeTitle')" @click="openRecharge">{{ t('recharge') }}</button>
+        <button v-if="siteRecharge" class="menu-item" :title="t(rechargeTitleKey(settings.serverUrl))" @click="openRecharge">{{ t('recharge') }}</button>
         <!-- 关联 git 仓库（dev-board#720）：给不装桌面端的用户一个权威参考源 -->
         <button class="menu-item" @click="showGitLink">{{ t('menuGitLink') }}</button>
         <button class="menu-item danger" @click="logout">{{ t('logout') }}</button>
@@ -218,6 +225,7 @@
         v-else
         :settings="settings"
         :project-id="projectId"
+        :default-project="defaultProject"
         :configured="configured"
         @need-settings="view = 'settings'"
       />
@@ -272,7 +280,7 @@ import {
 import {
   fetchMyProjects, fetchProjectCatalog, ensureAddinDefaultProject, fetchMe, postLogout,
   createProject, fetchPlatformAiStatus, setAuthExpiredHandler, fetchMobileDevices,
-  ensureAddinLink, fetchAddinLinks, postPaneHeartbeat, sendPaneBye
+  ensureAddinLink, fetchAddinLinks, postPaneHeartbeat, sendPaneBye, crossBorderConsent
 } from './lib/api.js'
 import {
   t,
@@ -281,12 +289,13 @@ import {
   getLangPreference,
   getLocaleMeta,
   setLang,
-  LOCALE_REGISTRY,
+  OFFERED_LOCALES,
+  brandName,
   SYSTEM_LANGUAGE_MODE,
 } from './lib/i18n.js'
 import { errorText } from './lib/errorText.js'
 import { displayProjectName } from './lib/projectName.js'
-import { rechargeUrl, openExternal } from './lib/site.js'
+import { rechargeTitleKey, rechargeUrl, openExternal } from './lib/site.js'
 import { isQuotaLow, quotaParts } from './lib/quota.js'
 import { hostFamily, hidePanel, detectHost, readDocumentMeta, documentKey } from './lib/hostBridge.js'
 import { popIn } from './lib/motion.js'
@@ -310,6 +319,8 @@ const projectsError = ref(false)
 /** 该账号其它设备的项目目录（dev-board#250），供下拉渲染远程设备分组 */
 const remoteDevices = ref([])
 const projectId = ref(settings.projectId || '')
+// The workspace the add-in makes for itself (ensure-addin-default), not a matter of the user
+const defaultProject = computed(() => projects.value.find(p => String(p.id) === projectId.value)?.projectType === 'SCRATCH')
 /** 归档绑定映射（dev-board#297）：影子项目 id → {deviceId, projectKey, name, deviceName} */
 const archiveLinks = ref(loadArchiveLinks())
 const archiveHint = ref('')
@@ -324,6 +335,38 @@ const langSearchInputEl = ref(null)
 const me = ref(null)
 const accountOpen = ref(false)
 const accountMenuEl = ref(null)
+/** 本账号给过跨境单独同意的时间；没有同意、国际站、旧后端都是空串，账户菜单里不出这一块 */
+const consentAt = ref('')
+const consentBusy = ref(false)
+const consentFailed = ref(false)
+const consentTime = computed(() => new Date(consentAt.value).toLocaleString(getLangTag()))
+
+async function loadConsent() {
+  consentAt.value = ''
+  consentFailed.value = false
+  if (!configured.value) return
+  const token = settings.token
+  try {
+    const state = await crossBorderConsent(settings)
+    if (token !== settings.token) return
+    consentAt.value = state && state.applies ? state.consentAt || '' : ''
+  } catch (e) { /* 读不到就不出这一块，不打断菜单 */ }
+}
+
+async function withdrawConsent() {
+  consentBusy.value = true
+  consentFailed.value = false
+  try {
+    const token = settings.token
+    await crossBorderConsent(settings, 'DELETE')
+    if (token === settings.token) consentAt.value = ''
+  } catch (e) {
+    consentFailed.value = true
+  } finally {
+    consentBusy.value = false
+  }
+}
+
 /** 关联 git 仓库面板（dev-board#720）：入口只有账户菜单一处，开关不必做成模块级 */
 const gitLinkOpen = ref(false)
 /** 按用户的平台 AI 额度（/api/platform-ai/key/status；拿不到就不展示额度行） */
@@ -428,7 +471,7 @@ const allLangOptions = computed(() => {
     isSystem: true,
     searchTerms: `${followLabel} system auto ${sysEntry.nativeName} ${sysEntry.englishName}`.toLowerCase(),
   }
-  const localeOpts = LOCALE_REGISTRY.map((entry) => ({
+  const localeOpts = OFFERED_LOCALES.map((entry) => ({
     value: entry.code,
     label: entry.nativeName,
     sublabel: entry.englishName !== entry.nativeName ? entry.englishName : '',
@@ -669,6 +712,7 @@ function onSettingsSaved({ serverUrl, token }) {
 }
 
 watch(accountOpen, (open) => {
+  if (open) loadConsent()
   if (open) {
     nextTick(() => popIn(accountMenuEl.value))
     // 每次打开都刷一次额度（静默降级：拿不到就不展示那一行）
@@ -1065,6 +1109,19 @@ function startPaneHeartbeat() {
 }
 
 /* AI 额度行（dev-board#194） */
+.account-consent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.account-consent-state { color: var(--awd-text); }
+.account-consent-withdraw { min-height: 24px; padding: 0; border: 0; background: none; color: var(--awd-accent); font: inherit; cursor: pointer; }
+.account-consent-withdraw:disabled { opacity: 0.6; cursor: default; }
+.account-consent-failed { color: var(--awd-danger); }
 .account-quota {
   display: flex;
   align-items: center;

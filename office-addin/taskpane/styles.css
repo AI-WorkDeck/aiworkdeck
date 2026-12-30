@@ -1,7 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors */
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /*
- * AI WorkDeck Office 插件——浅色、克制、专业。外壳保持浅色是维护者定的红线。
+ * Office 插件——浅色、克制、专业。外壳保持浅色是维护者定的红线。
  *
  * 这套 --awd-* 是任务窗格自己的一套，与 frontend/src/App.vue 的同名不同物
  * （名字刻意不合并），但两套共用同一个色源。
@@ -14,7 +14,7 @@
  */
 :root {
   /* AWD-TOKENS:BEGIN office-taskpane */
-  /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：design/tokens/awd-palette.json */
+  /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：brand/aiworkdeck/palette.json */
   /* 浅色中性阶（Mist 系） */
   --awd-bg: #EDF2F0;
   --awd-surface: #F9FBFA;
@@ -45,7 +45,10 @@
   --awd-radius-sm: 6px;
   --awd-radius-md: 10px;
 
+  /* AWD-TOKENS:BEGIN app-shape office-font */
+  /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
   --awd-font-mono: 'JetBrains Mono', 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Courier New', monospace;
+  /* AWD-TOKENS:END app-shape office-font */
 }
 
 * { box-sizing: border-box; }

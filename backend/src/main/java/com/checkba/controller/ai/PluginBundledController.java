@@ -33,6 +33,7 @@ public class PluginBundledController {
             String id = String.valueOf(row.get("id"));
             row.put("name", plugins.localizeListing(id, (String) row.get("name"), id));
             row.put("description", plugins.localizeListing(id, (String) row.get("description"), ""));
+            row.put("localized", plugins.hasLocalizationForCurrentLocale(id));
         }
         return ResponseEntity.ok(Map.of("code", 0, "plugins", rows));
     }

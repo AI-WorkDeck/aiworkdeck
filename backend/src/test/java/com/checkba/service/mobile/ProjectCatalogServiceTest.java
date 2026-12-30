@@ -101,7 +101,7 @@ class ProjectCatalogServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(service,"quota",quota);
         User user=new User();user.setFileCloudBackupEnabled(true);
         when(users.findById(1L)).thenReturn(Optional.of(user));
-        when(quota.subscriptionQuota(1L)).thenThrow(new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE,"billing unavailable"));when(quota.canRead(1L)).thenThrow(new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE,"billing unavailable"));
+        when(quota.subscriptionQuota(1L)).thenThrow(new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE,"billing unavailable"));when(quota.canReadBackups(1L)).thenThrow(new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE,"billing unavailable"));
         Project cloud=cloud(8L,"case");
         when(projects.findByUserIdOrderByCreatedAtDesc(1L)).thenReturn(List.of(cloud));
         when(dirs.findByUserIdOrderByUpdatedAtDesc(1L)).thenReturn(List.of(desktop("a","1","case",null,8L)));
@@ -134,5 +134,29 @@ class ProjectCatalogServiceTest {
         assertEquals(2,resultFiles.size());assertEquals("cloud",resultFiles.get(0).get("source"));
         assertEquals(1024L,resultFiles.get(0).get("size"),"Downloads use real blob length despite stale metadata");
         assertEquals("a",resultFiles.get(1).get("deviceId"));assertEquals("1",resultFiles.get(1).get("projectKey"));
+    }
+
+    @Test void truncatedDesktopDirectoryMarksEveryDesktopLocationEvenWhenMergedCountShrinks() {
+        // dev-board#2270: two truncated rows sharing a projectUid merge into 1 catalog project (<1000),
+        // so clients cannot infer truncation by counting items; each desktop location must carry truncated=true.
+        String sharedUid = UUID.randomUUID().toString();
+        MobileProjectDir a1 = desktop("dev-trunc", "1", "Shared A", sharedUid, null);
+        a1.setDirectoryTruncated(true);
+        MobileProjectDir a2 = desktop("dev-trunc", "2", "Shared A copy", sharedUid, null);
+        a2.setDirectoryTruncated(true);
+        MobileProjectDir b1 = desktop("dev-full", "1", "Full B", UUID.randomUUID().toString(), null);
+        when(dirs.findByUserIdOrderByUpdatedAtDesc(1L)).thenReturn(List.of(a1, a2, b1));
+
+        var catalog = service.catalog(1L);
+        assertEquals(2, catalog.size());
+        var sharedLocs = (List<Map<String, Object>>) catalog.get(0).get("locations");
+        assertEquals(2, sharedLocs.size());
+        for (Map<String, Object> loc : sharedLocs) {
+            assertEquals("dev-trunc", loc.get("deviceId"));
+            assertEquals(Boolean.TRUE, loc.get("truncated"));
+        }
+        var fullLocs = (List<Map<String, Object>>) catalog.get(1).get("locations");
+        assertEquals(1, fullLocs.size());
+        assertFalse(fullLocs.get(0).containsKey("truncated"));
     }
 }

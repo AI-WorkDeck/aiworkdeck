@@ -176,6 +176,48 @@ class LitigationTimelineFlowTest {
         Mockito.verify(visual, Mockito.never()).timeline(any(), any(), any(), any());
     }
 
+    /** dev-board#2801: the materials are read once, at start; the later steps quote them from the work folder. */
+    @Test
+    void laterStepsStopOnceAMaterialIsKeptFromTheAi() throws Exception {
+        String conv = "tl-kept-" + System.nanoTime();
+        ProjectContextHolder.setConversationId(conv);
+        ProjectContextHolder.setProjectId("7");
+        ProjectFile contract = new ProjectFile();
+        contract.setId(211L);
+        contract.setProjectId(7L);
+        contract.setName("合同.txt");
+        contract.setIsFolder(false);
+        contract.setFileType("txt");
+        ProjectFileRepository repo = mock(ProjectFileRepository.class);
+        when(repo.findById(211L)).thenReturn(Optional.of(contract));
+        ProjectFileTextExtractor extractor = mock(ProjectFileTextExtractor.class);
+        when(extractor.extractText(contract)).thenReturn("甲方：青禾示例有限公司");
+        LitigationVisualService visual = mock(LitigationVisualService.class);
+        when(visual.timeline(any(), anyString(), any(), any())).thenAnswer(i -> {
+            Files.writeString(i.getArgument(0, Path.class).resolve("state.json"),
+                    "{\"sentences\":[\"甲方：青禾示例有限公司\"]}", StandardCharsets.UTF_8);
+            return new LitigationVisualService.Result(true, JSONUtil.parseObj("{\"text\":\"青禾示例有限公司\"}"), "");
+        });
+        LitigationTimelineTools tools = new LitigationTimelineTools(visual, null, extractor, repo, null, null, null);
+        Path dir = LitigationTimelineTools.stableWorkdir(conv);
+        assertTrue(tools.litigation_timeline_start(7L, "211").contains("青禾示例有限公司"));
+        assertTrue(tools.litigation_timeline_step("next", null, null, null).contains("青禾示例有限公司"), "control");
+
+        contract.setAiBlocked(true);
+        forgetInMemorySessions(); // the folder outlives a restart
+        String step = tools.litigation_timeline_step("next", null, null, null);
+        assertFalse(step.contains("青禾示例有限公司"), step);
+        assertTrue(step.startsWith("Error:") && step.contains("litigation_timeline_start"), step);
+        assertFalse(Files.exists(dir), "the text taken from the material goes too");
+        assertTrue(tools.litigation_timeline_render(7L, "图", null, null).contains("litigation_timeline_start"));
+
+        contract.setAiBlocked(false);
+        assertTrue(tools.litigation_timeline_start(7L, "211").contains("青禾示例有限公司"));
+        contract.setAiBlocked(true);
+        String render = tools.litigation_timeline_render(7L, "图", null, "{\"items.json\":[]}");
+        assertTrue(render.startsWith("Error:") && !Files.exists(dir), render);
+    }
+
     @Test
     @DisplayName("整条链路：start → 五问 → 模型产出 → render 交付（真管线）")
     void fullPipelineFlow() throws Exception {

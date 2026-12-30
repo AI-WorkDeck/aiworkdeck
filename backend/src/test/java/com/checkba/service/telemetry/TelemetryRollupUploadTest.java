@@ -82,9 +82,10 @@ class TelemetryRollupUploadTest {
                 ev("matter.classified", "{\"category\":\"资本市场证券\"}", 3),
                 ev("editor.action", "{\"agent\":true}", 4),
                 ev("file.changed", null, 4)));
-        when(eventRepo.findByTsBetween(any(), any())).thenReturn(events);
+        when(eventRepo.findBySiteAndTsBetween(eq("cn"), any(), any())).thenReturn(events);
 
         TokenUsage platform = new TokenUsage();
+        platform.setSite("cn");
         platform.setCostSource("platform");
         platform.setPromptTokens(100);
         platform.setCompletionTokens(50);
@@ -93,6 +94,7 @@ class TelemetryRollupUploadTest {
         platform.setCreatedAt(date.atTime(10, 0));
         platform.setModel("m1");
         TokenUsage estimate = new TokenUsage();
+        estimate.setSite("cn");
         estimate.setCostSource("estimate");
         estimate.setPromptTokens(10);
         estimate.setCompletionTokens(5);
@@ -100,9 +102,9 @@ class TelemetryRollupUploadTest {
         estimate.setCreatedAt(date.atTime(11, 0));
         estimate.setModel("m1");
         when(tokenRepo.findByCreatedAtAfter(any())).thenReturn(List.of(platform, estimate));
-        when(rollupRepo.findByDate(date)).thenReturn(Optional.empty());
+        when(rollupRepo.findBySiteAndDate("cn", date)).thenReturn(Optional.empty());
 
-        rollupService.rollupFor(date);
+        rollupService.rollupFor("cn", date);
 
         ArgumentCaptor<TelemetryDailyRollup> cap = ArgumentCaptor.forClass(TelemetryDailyRollup.class);
         verify(rollupRepo).save(cap.capture());
@@ -128,8 +130,8 @@ class TelemetryRollupUploadTest {
 
     @Test
     void emptyDayProducesNoRollup() {
-        when(eventRepo.findByTsBetween(any(), any())).thenReturn(List.of());
-        rollupService.rollupFor(date);
+        when(eventRepo.findBySiteAndTsBetween(eq("cn"), any(), any())).thenReturn(List.of());
+        rollupService.rollupFor("cn", date);
         verify(rollupRepo, never()).save(any());
     }
 
@@ -158,7 +160,7 @@ class TelemetryRollupUploadTest {
         TelemetryDailyRollup row = new TelemetryDailyRollup();
         row.setDate(date);
         row.setPayload("{\"installId\":\"x\"}");
-        when(rollupRepo.findByUploadedFalseAndDateAfter(any())).thenReturn(List.of(row));
+        when(rollupRepo.findBySiteAndUploadedFalseAndDateAfter(eq("cn"), any())).thenReturn(List.of(row));
         List<String> calls = new ArrayList<>();
         TelemetryUploadService svc = uploader("true", "false", (url, body) -> {
             calls.add(url);
@@ -175,7 +177,7 @@ class TelemetryRollupUploadTest {
         TelemetryDailyRollup row = new TelemetryDailyRollup();
         row.setDate(date);
         row.setPayload("{}");
-        when(rollupRepo.findByUploadedFalseAndDateAfter(any())).thenReturn(List.of(row));
+        when(rollupRepo.findBySiteAndUploadedFalseAndDateAfter(eq("cn"), any())).thenReturn(List.of(row));
         TelemetryUploadService svc = uploader("true", "false", (url, body) -> {
             throw new RuntimeException("connection refused");
         });
@@ -186,8 +188,8 @@ class TelemetryRollupUploadTest {
 
     @Test
     void tier2UploadsEventsBatchWhenEnabled() {
-        when(rollupRepo.findByUploadedFalseAndDateAfter(any())).thenReturn(List.of());
-        when(eventRepo.findByTsAfterOrderByTsAsc(any())).thenReturn(List.of(
+        when(rollupRepo.findBySiteAndUploadedFalseAndDateAfter(eq("cn"), any())).thenReturn(List.of());
+        when(eventRepo.findBySiteAndTsAfterOrderByTsAsc(eq("cn"), any())).thenReturn(List.of(
                 ev("ui.nav", "{\"page\":\"admin\"}", 0)));
         List<String> bodies = new ArrayList<>();
         TelemetryUploadService svc = uploader("true", "true", (url, body) -> {
@@ -202,10 +204,10 @@ class TelemetryRollupUploadTest {
 
     private java.util.Map<String, String> backCursorStore() {
         java.util.Map<String, String> store = new java.util.HashMap<>();
-        when(settingStore.get(eq(TelemetrySettings.KEY_EVENTS_CURSOR), anyString())).thenAnswer(inv ->
-                store.getOrDefault(TelemetrySettings.KEY_EVENTS_CURSOR, inv.getArgument(1)));
+        when(settingStore.get(eq(TelemetrySettings.KEY_EVENTS_CURSOR + ".cn"), anyString())).thenAnswer(inv ->
+                store.getOrDefault(TelemetrySettings.KEY_EVENTS_CURSOR + ".cn", inv.getArgument(1)));
         doAnswer(inv -> store.put(inv.getArgument(0), inv.getArgument(1)))
-                .when(settingStore).set(eq(TelemetrySettings.KEY_EVENTS_CURSOR), anyString());
+                .when(settingStore).set(eq(TelemetrySettings.KEY_EVENTS_CURSOR + ".cn"), anyString());
         return store;
     }
 
@@ -213,15 +215,15 @@ class TelemetryRollupUploadTest {
         TelemetryEvent recent = new TelemetryEvent();
         recent.setTs(Instant.now().minusSeconds(600));
         recent.setEventName("ui.nav");
-        when(eventRepo.findByTsAfterOrderByTsAsc(any())).thenAnswer(inv -> {
-            Instant from = inv.getArgument(0);
+        when(eventRepo.findBySiteAndTsAfterOrderByTsAsc(eq("cn"), any())).thenAnswer(inv -> {
+            Instant from = inv.getArgument(1);
             return recent.getTs().isAfter(from) ? List.of(recent) : List.of();
         });
     }
 
     @Test
     void tier2EventsAreNotResentOnNextSyncAfterSuccess() {
-        when(rollupRepo.findByUploadedFalseAndDateAfter(any())).thenReturn(List.of());
+        when(rollupRepo.findBySiteAndUploadedFalseAndDateAfter(eq("cn"), any())).thenReturn(List.of());
         backCursorStore();
         repoReturnsRecentEventsAfterCursor();
         List<String> bodies = new ArrayList<>();
@@ -236,7 +238,7 @@ class TelemetryRollupUploadTest {
 
     @Test
     void tier2CursorDoesNotAdvanceWhenServerRejects() {
-        when(rollupRepo.findByUploadedFalseAndDateAfter(any())).thenReturn(List.of());
+        when(rollupRepo.findBySiteAndUploadedFalseAndDateAfter(eq("cn"), any())).thenReturn(List.of());
         java.util.Map<String, String> store = backCursorStore();
         repoReturnsRecentEventsAfterCursor();
         List<String> bodies = new ArrayList<>();

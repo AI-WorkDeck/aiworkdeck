@@ -142,7 +142,7 @@ class RepoIdentityGuardTest {
         VersionException wrapped = new VersionException("读取状态失败", new RuntimeException(thrown));
 
         for (VersionException e : new VersionException[]{thrown, wrapped}) {
-            VersionException shown = VersionException.surfaceForeignRepository(e);
+            VersionException shown = VersionException.surfaceActionable(e);
             assertTrue(shown.isUserFacing());
             assertEquals(VersionException.KIND_FOREIGN_REPOSITORY, shown.getKind());
             assertTrue(shown.getMessage().contains(en.gitDir(ID).toString()), shown.getMessage());
@@ -150,7 +150,7 @@ class RepoIdentityGuardTest {
             assertEquals(en.gitDir(ID).toString(), shown.getRepoPath());
         }
         VersionException other = new VersionException("x");
-        assertSame(other, VersionException.surfaceForeignRepository(other));
+        assertSame(other, VersionException.surfaceActionable(other));
     }
 
     /** 设置页「更改存储位置」整棵复制存储根：同一个数据库、同一个 uid，版本记录照常可用，不误判为别人的。 */

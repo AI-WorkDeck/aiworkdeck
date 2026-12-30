@@ -79,6 +79,27 @@ public class ProjectAiMessage {
     private String reasoning;
 
     /**
+     * 这条回答里的违约金、利息金额在能读到的文件里没找到时，给律师看的那一句（dev-board#2810）。
+     * 只给人看：不属于正文，插入文档、导出、复制、存知识库都不带它，上下文组装也不许读本字段。可空。
+     */
+    @Column(columnDefinition = "TEXT")
+    private String amountNote;
+
+    /**
+     * 本轮中途换到备用模型时，真正写出这条回答的模型的显示名；没换过为 null。
+     * 只给人看：与 amountNote 同一条规矩，不属于正文，上下文组装不读。
+     */
+    @Column(name = "answered_model")
+    private String answeredModel;
+
+    /**
+     * 从手机个人助理转存来的 AI 回答带着的生成合成标识（GB 45438-2025 附录 E 的 JSON，见 AigcLabel）；其他消息为 null。
+     * 与 amountNote 同一条规矩，不属于正文，上下文组装不读。
+     */
+    @Column(name = "aigc_label", length = 1000)
+    private String aigcLabel;
+
+    /**
      * 关联的会话分组 ID（预留，便于以后做多会话）
      */
     @Column(length = 64)
@@ -152,6 +173,15 @@ public class ProjectAiMessage {
     @Column(name = "branch_from_message_id")
     private Long branchFromMessageId;
 
+    /**
+     * 从这一行起，对话里有「只用本机 AI」的知识库笔记的内容（dev-board#3009）。会话里有一行为 true，
+     * 整段对话就只能用本机的模型继续，也不进摘要、记忆、建议和手机中转。null = 没有。
+     * 整行保存不改这一列：起标题等后台任务会把早先读出的整行存回来，会冲掉刚写上的标记。
+     * 已有的行只经 {@code ProjectAiMessageRepository.markLocalOnly} 写。
+     */
+    @Column(name = "local_only", updatable = false)
+    private Boolean localOnly;
+
     @Column
     private LocalDateTime createdAt;
 
@@ -172,6 +202,9 @@ public class ProjectAiMessage {
     public java.util.List<ProjectAiMessageAttachment> getAttachments() { return attachments; }
     public void setAttachments(java.util.List<ProjectAiMessageAttachment> attachments) { this.attachments = attachments; }
 
+    public Boolean getLocalOnly() { return localOnly; }
+    public void setLocalOnly(Boolean localOnly) { this.localOnly = localOnly; }
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public Long getProjectId() { return projectId; }
@@ -186,6 +219,13 @@ public class ProjectAiMessage {
     public void setDisplayContent(String displayContent) { this.displayContent = displayContent; }
     public String getReasoning() { return reasoning; }
     public void setReasoning(String reasoning) { this.reasoning = reasoning; }
+    public String getAmountNote() { return amountNote; }
+    public void setAmountNote(String amountNote) { this.amountNote = amountNote; }
+
+    public String getAnsweredModel() { return answeredModel; }
+    public void setAnsweredModel(String answeredModel) { this.answeredModel = answeredModel; }
+    public String getAigcLabel() { return aigcLabel; }
+    public void setAigcLabel(String aigcLabel) { this.aigcLabel = aigcLabel; }
     public String getConversationScope() { return conversationScope; }
     public void setConversationScope(String conversationScope) { this.conversationScope = conversationScope; }
     public String getConversationId() { return conversationId; }

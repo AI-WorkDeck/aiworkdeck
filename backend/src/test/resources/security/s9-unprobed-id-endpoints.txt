@@ -50,6 +50,7 @@ GET /api/files/{fileId}/download
 GET /api/files/{fileId}/local-path
 GET /api/files/{fileId}/text
 GET /api/meetings/{meetingId}
+GET /api/meetings/{meetingId}/originals
 GET /api/memory-sync/{repoKey}/status
 GET /api/mobile/assignments/inbox/{id}
 GET /api/mobile/assistant/conversations/{id}
@@ -64,6 +65,7 @@ GET /api/mobile/assistants/{id}/assignments
 GET /api/mobile/assistants/{id}/chat
 GET /api/mobile/backup/version-objects/{sha}
 GET /api/mobile/backup/version-objects/{sha}/parts/{index}
+GET /api/mobile/backup/version-objects/{sha}/parts/{index}/direct
 GET /api/mobile/catalog/{uid}/files
 GET /api/mobile/catalog/{uid}/files/{fileUid}/content
 GET /api/mobile/inbox/{id}/content
@@ -88,6 +90,7 @@ GET /api/plugins/{id}/mcp/servers
 GET /api/plugins/{id}/settings
 GET /api/plugins/{pluginId}/ai/status
 GET /api/projects/{id}
+GET /api/projects/{id}/also-deleted
 GET /api/projects/{id}/local-path
 GET /api/public/tabular-share/{token}/meta
 GET /api/shareholder-meeting/{checkId}
@@ -176,6 +179,8 @@ POST /api/platform-services/{service}/provider
 POST /api/plugin-jobs/{id}/cancel
 POST /api/plugins/bundled/{id}/install
 POST /api/plugins/{id}/ai/complete
+# plugin id (no projectId): authenticated caller session + enabled plugin + network permission; public tender gateway + detail cache keyed by caller userId & account payer (PluginProjectAndBidLeadsControllerTest, BidLeadServiceTest)
+POST /api/plugins/{id}/bid-leads/{operation}
 POST /api/plugins/{id}/billing/subscribe
 POST /api/plugins/{id}/connections/{connectionId}/authorize
 POST /api/plugins/{id}/connections/{connectionId}/connect
@@ -188,6 +193,8 @@ POST /api/plugins/{id}/im
 POST /api/plugins/{id}/lawfirm
 POST /api/plugins/{id}/mcp/call
 POST /api/plugins/{id}/notifications
+# plugin id (no projectId): authenticated caller session + enabled plugin + project_create permission + ProjectCreationPolicy; creates or replays only projects owned by caller userId (PluginProjectAndBidLeadsControllerTest, ProjectCreationPolicyTest)
+POST /api/plugins/{id}/projects
 POST /api/plugins/{id}/settings
 POST /api/plugins/{id}/tool-approval
 POST /api/plugins/{id}/tools/{tool}

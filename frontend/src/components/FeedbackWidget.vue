@@ -26,7 +26,7 @@
 -->
 <template>
   <div class="awdfb">
-    <div v-awd-modal v-if="open" class="awdfb-mask" @click.self="dismissOutside">
+    <div v-awd-modal v-if="open" class="awdfb-mask awd-scrim" @click.self="dismissOutside">
       <div
         class="awdfb-panel"
         :class="{ 'is-dragging': dragging }"
@@ -563,7 +563,8 @@ export default {
         if (top && top.route) return String(top.route)
       } catch (e) { /* ignore */ }
       try {
-        return String(window.location.hash || window.location.pathname || '')
+        // 问号后面可能带令牌或文件名
+        return String(window.location.hash || window.location.pathname || '').split('?')[0]
       } catch (e) {
         return ''
       }

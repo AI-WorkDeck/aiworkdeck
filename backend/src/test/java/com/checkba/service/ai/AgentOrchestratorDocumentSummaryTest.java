@@ -8,7 +8,6 @@ import com.checkba.config.AiFailoverProperties;
 import com.checkba.controller.ai.AiAgentController;
 import com.checkba.model.entity.ProjectAiMessage;
 import com.checkba.service.ProjectAiMessageService;
-import com.checkba.service.ProjectFileService;
 import com.checkba.service.ai.context.ContextCompressor;
 import com.checkba.service.ai.context.RunLoopCompactor;
 import com.checkba.service.ai.memory.MemoryPipelineService;
@@ -37,10 +36,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -154,14 +155,13 @@ class AgentOrchestratorDocumentSummaryTest {
         orchestrator = new AgentOrchestrator(
                 chatModelFactory, messageService, sse, mock(TokenUsageService.class), assembler,
                 toolRegistry, skillRouter, parser, mock(MemoryPipelineService.class),
-                mock(ProjectFileService.class), editor,
+                UnmarkedFile.in(1L, 33L, "信件.docx"), editor,
                 mock(ConversationFileChangeService.class), mock(TodoListService.class),
                 mock(DocumentCheckpointService.class), runState,
                 mock(com.checkba.version.WorkSessionService.class), new AiFailoverProperties(),
                 new RunLoopCompactor(contextProperties, new ContextCompressor(null, null, contextProperties)),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.telemetry.TelemetryTurnTracker.class),
-                mock(com.checkba.service.telemetry.MatterClassifierService.class),
                 new com.checkba.service.ai.OfficePassStateStore());
     }
 
@@ -341,6 +341,31 @@ class AgentOrchestratorDocumentSummaryTest {
         assertTrue(persisted().contains(ReplyLanguageCheckTest.NOTE_ZH_REPLAY) && persisted().contains("PRC Civil Code"),
                 "both notes stay in the history: " + persisted());
         assertFalse(persisted().contains("未能生成") || persisted().contains("did not produce a summary"), "no fallback text");
+    }
+
+    @Test
+    void aChineseNoteForAnEnglishRequestIsRewrittenInEnglishInAChineseInterface() {
+        requestMessage = ReplyLanguageCheckTest.REQUEST_EN;
+        appLanguage = "zh-CN";
+        ScriptModel model = run(AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_ZH_REPLAY + "</final>"),
+                AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_EN_REPLAY + "</final>"));
+        assertEquals(2, model.calls.get(), "one extra request in a zh-CN interface");
+        assertTrue(model.seenTools.get(1).isEmpty(), "the rewrite round offers no tools");
+        List<ChatMessage> rewrite = model.seenMessages.get(1);
+        String reminder = ((dev.langchain4j.data.message.UserMessage) rewrite.get(rewrite.size() - 1)).singleText();
+        assertTrue(reminder.contains("in English, the language of the user's request"), reminder);
+        assertTrue(reminder.contains("not the app language"), reminder);
+        assertTrue(eventText("text_delta").contains("drafted into the blank document"), eventText("text_delta"));
+    }
+
+    @Test
+    void theRewriteIsTheOnlyExtraRequestEvenWhenItAnswersWithATool() {
+        requestMessage = ReplyLanguageCheckTest.REQUEST_EN;
+        appLanguage = "zh-CN";
+        ScriptModel model = run(AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_ZH_REPLAY + "</final>"),
+                startStream(), AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_EN_REPLAY + "</final>"));
+        assertEquals(2, model.calls.get());
+        assertTrue(persisted().contains(ReplyLanguageCheckTest.NOTE_ZH_REPLAY), "the first answer stays: " + persisted());
     }
 
     @Test
@@ -652,7 +677,7 @@ class AgentOrchestratorDocumentSummaryTest {
         orchestrator.summarySaveWaitMs = 10_000;
         AgentInboxService inbox = mock(AgentInboxService.class);
         var steering = new java.util.concurrent.atomic.AtomicBoolean();
-        when(inbox.hasPendingSteering(any())).thenAnswer(inv -> steering.get());
+        when(inbox.hasPendingSteering(any(), anyBoolean())).thenAnswer(inv -> steering.get());
         orchestrator.setInboxService(inbox);
         java.util.List<Runnable> enders = List.of(
                 () -> orchestrator.setCancelled("doc-summary"),
@@ -747,5 +772,95 @@ class AgentOrchestratorDocumentSummaryTest {
             assertTrue(text.contains("{doc}"), locale);
             savedClaims.forEach(claim -> assertFalse(text.contains(claim), locale + " claims a save: " + claim));
         });
+    }
+
+    // dev-board#2281: the summary round ends without an answer (the transport reports that as an error)
+    @Test
+    void summaryStreamWithoutAnAnswerKeepsTheFactualFallbackInsteadOfAnError() {
+        ScriptModel model = new ScriptModel(List.of(startStream(), AiMessage.from("信件正文。"), AiMessage.from("")));
+        model.lastError = new OpenRouterStreamingChatModel.EmptyResponseException(null);
+        run(model, activeDoc());
+        assertEquals(3, model.calls.get());
+        assertFalse(sseEvents.contains("error"), sseEvents.toString());
+        String fallback = "正文已发往《起诉状.docx》。AI 没有生成修改说明，请浏览全文核对";
+        assertTrue(eventText("text_delta").contains(fallback), eventText("text_delta"));
+        assertTrue(persisted().contains(fallback), persisted());
+        assertEquals(1, persisted().split("信件正文", -1).length - 1);
+    }
+
+    /** Same, in the second, tool-free summary round. */
+    @Test
+    void retriedSummaryStreamWithoutAnAnswerKeepsTheFactualFallback() {
+        AiMessage toolOnly = AiMessage.from(List.of(ToolExecutionRequest.builder().id("again")
+                .name("doc_start_stream").arguments("{}").build()));
+        ScriptModel model = new ScriptModel(List.of(startStream(), AiMessage.from("信件正文。"), toolOnly, AiMessage.from("")));
+        model.lastError = new OpenRouterStreamingChatModel.EmptyResponseException(null);
+        run(model, activeDoc());
+        assertEquals(4, model.calls.get());
+        assertFalse(sseEvents.contains("error"), sseEvents.toString());
+        assertTrue(persisted().contains("AI 没有生成修改说明"), persisted());
+    }
+
+    /** The summary round's empty answer waits in the turn executor (as after a real HTTP callback) while the user stops. */
+    private List<Runnable> queueTheEmptySummaryThenStop() {
+        List<Runnable> queued = new ArrayList<>();
+        String thread = Thread.currentThread().getName();
+        ScriptModel model = new ScriptModel(List.of(startStream(), AiMessage.from("信件正文。"), AiMessage.from("")));
+        model.lastError = new OpenRouterStreamingChatModel.EmptyResponseException(null);
+        model.beforeCompletion = index -> {
+            if (index != 2) return;
+            orchestrator.setTurnExecutor(queued::add);
+            Thread.currentThread().setName("OkHttp test");
+        };
+        try {
+            run(model, activeDoc());
+        } finally {
+            Thread.currentThread().setName(thread);
+            orchestrator.setTurnExecutor(null);
+        }
+        assertEquals(1, queued.size());
+        assertEquals(AgentRunStateService.RunStatus.RUNNING, runState.get("doc-summary").status());
+        assertTrue(orchestrator.setCancelled("doc-summary"));
+        return queued;
+    }
+
+    @Test
+    void aQueuedEmptySummaryEndsOnceAsCancelled() {
+        List<Runnable> queued = queueTheEmptySummaryThenStop();
+        queued.forEach(Runnable::run);
+        assertEquals(1, queued.size());
+        assertEquals(1, sseEvents.stream().filter("cancelled"::equals).count(), sseEvents.toString());
+        assertFalse(sseEvents.contains("bubble_end"), sseEvents.toString());
+        assertFalse(sseEvents.contains("error"), sseEvents.toString());
+        assertEquals(AgentRunStateService.RunStatus.CANCELLED, runState.get("doc-summary").status());
+        assertFalse(persisted().contains("AI 没有生成修改说明"), persisted());
+    }
+
+    @Test
+    void aQueuedEmptySummaryLeavesTheNewerTurnAlone() {
+        List<Runnable> queued = queueTheEmptySummaryThenStop();
+        List<StreamingResponseHandler<AiMessage>> newer = new ArrayList<>();
+        when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(new StreamingChatLanguageModel() {
+            @Override public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) { newer.add(handler); }
+            @Override public void generate(List<ChatMessage> messages, List<ToolSpecification> tools,
+                                           StreamingResponseHandler<AiMessage> handler) { newer.add(handler); }
+        });
+        AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+        request.setProjectId(1L); request.setConversationId("doc-summary");
+        request.setMessage("你好"); request.setModel(MODEL);
+        orchestrator.handleUserMessage(request, 7L);
+        assertEquals(1, newer.size());
+        List<String> before = List.copyOf(sseEvents);
+
+        queued.forEach(Runnable::run);
+
+        assertEquals(before, sseEvents, "the older turn sends nothing into the newer one");
+        verify(sse, never()).close(any(), org.mockito.ArgumentMatchers.anyLong());
+        assertEquals(AgentRunStateService.RunStatus.RUNNING, runState.get("doc-summary").status());
+        newer.get(0).onNext("你好，请讲。");
+        newer.get(0).onComplete(Response.from(AiMessage.from("你好，请讲。")));
+        assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("doc-summary").status());
+        assertTrue(persisted().contains("你好，请讲。"), persisted());
+        assertFalse(persisted().contains("信件正文"), persisted());
     }
 }

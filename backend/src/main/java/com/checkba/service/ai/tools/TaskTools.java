@@ -3,8 +3,10 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectTask;
 import com.checkba.service.LangText;
+import com.checkba.service.ai.ScheduleConfirmation;
 import com.checkba.service.task.ProjectTaskService;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
@@ -52,6 +54,7 @@ public class TaskTools implements AgentToolComponent {
     @Tool("为当前项目创建一条事项（截止日、开庭、会议、待办等），创建后出现在项目日程与事项列表中供用户跟踪，并标记为 AI 建议。" +
           "type 取值：DEADLINE=截止日（默认，如举证期限、上诉期、提交材料截止）、HEARING=开庭、MEETING=会议/约谈、TODO=待办、OTHER=其他。" +
           DATE_RULE +
+          "用户只是问日期时直接回答，不要创建事项。" +
           "不要用于规划 AI 自己本轮工作的步骤——那用 todo_write，两者不要混用。")
     @ToolMeta(displayName = "创建日程任务", category = "task")
     public String task_create(
@@ -74,7 +77,7 @@ public class TaskTools implements AgentToolComponent {
     ) {
         final Long contextProjectId = projectId;
         log.info("Tool: task_create title='{}' dueDate={} dueTime={} type={} fileId={} fileIds={} project={}",
-                title, dueDate, dueTime, type, fileId, fileIds, project);
+                LogSafe.chars(title), LogSafe.date(dueDate), LogSafe.date(dueTime), LogSafe.choice(type), fileId, LogSafe.chars(fileIds), LogSafe.chars(project));
 
         if (userId == null) {
             return "错误：无法获取当前用户身份，任务未创建。";
@@ -83,19 +86,31 @@ public class TaskTools implements AgentToolComponent {
             return "错误：缺少 project，任务未创建。请原样填写用户对项目的称呼（用户没提项目时填当前项目名）；不确定是哪个项目就先 ask_user。";
         }
         String requestedName = project.trim();
-        List<com.checkba.model.entity.Project> matches = resolveWithFallback(userId, requestedName, true);
-        if (matches.isEmpty()) {
-            return notFound(userId, requestedName, "且你有写权限", "任务未创建");
+        com.checkba.model.entity.Project target;
+        // 确认卡上已经写明的案件，或交办运行所属的案件：不看模型填的名字，只核对此刻还能不能写
+        Long confirmedProject = ScheduleConfirmation.confirmedProject();
+        Long fixedProject = confirmedProject != null ? confirmedProject : inAssignmentRun() ? projectId : null;
+        if (fixedProject != null) {
+            target = projectTaskService.writableProject(userId, fixedProject);
+            if (target == null) {
+                return LangText.of("错误：你现在不能在这个项目里建事项，任务未创建。",
+                        "Error: you cannot add items in this project now. Nothing was created.");
+            }
+        } else {
+            List<com.checkba.model.entity.Project> matches = resolveWithFallback(userId, requestedName, true);
+            if (matches.isEmpty()) {
+                return notFound(userId, requestedName, "且你有写权限", "任务未创建");
+            }
+            if (matches.size() > 1) {
+                return ambiguous(requestedName, matches, "任务未创建");
+            }
+            target = matches.get(0);
+            String conflict = mentionConflict(userId, target, "任务未创建");
+            if (conflict != null) return conflict;
         }
-        if (matches.size() > 1) {
-            return ambiguous(requestedName, matches, "任务未创建");
-        }
-        com.checkba.model.entity.Project target = matches.get(0);
-        String conflict = mentionConflict(userId, target, "任务未创建");
-        if (conflict != null) return conflict;
         projectId = target.getId();
         log.info("Tool: task_create resolved project={} ({}) from name '{}', context project={}",
-                projectId, target.getName(), requestedName, contextProjectId);
+                projectId, LogSafe.chars(target.getName()), LogSafe.chars(requestedName), contextProjectId);
         LocalDate parsedDueDate = parseDate(dueDate);
         if (parsedDueDate == null) {
             return "错误：dueDate 缺失或格式不合法，须为 ISO 日期 yyyy-MM-dd。";
@@ -128,6 +143,14 @@ public class TaskTools implements AgentToolComponent {
             ProjectTaskService.TaskDraft draft = new ProjectTaskService.TaskDraft(
                     title, parsedDueDate, parsedDueTime, type, priority, notes, assigneeId, remindBefore,
                     parsedFileIds.isEmpty() ? null : parsedFileIds);
+            // 用户没要求记日程：只核对，条目交给确认卡，不写库（dev-board#2895）
+            if (ScheduleConfirmation.proposing()) {
+                projectTaskService.checkDraft(projectId, draft);
+                ScheduleConfirmation.collect(new ScheduleConfirmation.Entry(title, parsedDueDate, parsedDueTime, notes,
+                        projectId, target.getName(), "COMPUTED".equalsIgnoreCase(dateBasis.trim())
+                                && ComputedDeadlines.wasComputed(conversationId, parsedDueDate)));
+                return LangText.of("等待用户确认，还没有创建。", "Waiting for the user to confirm; nothing was created yet.");
+            }
             ProjectTask task = projectTaskService.createAiTask(projectId, draft, userId);
             StringBuilder sb = new StringBuilder(LangText.of("已在项目「" + target.getName() + "」创建", "Created in project \"" + target.getName() + "\": "))
                     .append(typeLabel(task.getType())).append("事项：");
@@ -206,9 +229,14 @@ public class TaskTools implements AgentToolComponent {
 
         try {
             // 归属校验：事项必须属于当前项目（projectId 由服务端上下文注入），防止跨项目改别人的事项
-            ProjectTask existing = projectTaskService.getTask(taskId);
-            if (!projectId.equals(existing.getProjectId())) {
-                return "错误：该事项不属于当前项目，无法修改。";
+            ProjectTask existing;
+            try {
+                existing = projectTaskService.getTask(taskId);
+            } catch (IllegalArgumentException missing) {
+                existing = null; // 与别的项目里的同一句
+            }
+            if (existing == null || !projectId.equals(existing.getProjectId())) {
+                return "错误：任务不存在，或不属于当前项目，无法修改。";
             }
             ProjectTask t = projectTaskService.updateTask(taskId, updates);
             StringBuilder sb = new StringBuilder("已更新事项：");
@@ -241,7 +269,7 @@ public class TaskTools implements AgentToolComponent {
             Long projectId,
             Long userId
     ) {
-        log.info("Tool: task_list project='{}' context={} from={} to={}", project, projectId, from, to);
+        log.info("Tool: task_list project='{}' context={} from={} to={}", LogSafe.chars(project), projectId, LogSafe.date(from), LogSafe.date(to));
 
         if (userId == null) {
             return "错误：无法获取当前用户身份，请在登录状态下使用此工具。";
@@ -260,6 +288,8 @@ public class TaskTools implements AgentToolComponent {
                 return "错误：to 格式不合法，须为 ISO 日期 yyyy-MM-dd。";
             }
         }
+
+        if (inAssignmentRun()) return matterSchedule(projectId, userId, fromDate, toDate);
 
         boolean crossProject = project == null || project.isBlank();
         com.checkba.model.entity.Project narrowed = null;
@@ -308,6 +338,46 @@ public class TaskTools implements AgentToolComponent {
             for (Map<String, Object> t : others) sb.append(row(t, true, null));
         }
         return sb.append(recentFiles(narrowed, projectId, userId)).toString();
+    }
+
+    /** 判断是不是交办运行、以及设交办的人此刻还能不能看这个案件；手工构造（单测）时没有。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.ProjectAiMessageService messages;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.assignment.AssignmentService assignments;
+
+    private boolean inAssignmentRun() {
+        ToolContext ctx = ToolContextHolder.get();
+        return ctx != null && (com.checkba.service.ai.FileReadLedger.armed(ctx.conversationId())
+                || messages != null && com.checkba.service.ai.ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(
+                        messages.conversationScopeOf(ctx.conversationId())));
+    }
+
+    /**
+     * 交办运行只查这次运行所属的案件：模型填的 project 不看。每次查都按设交办的人此刻的权限判断，与开跑前同一条判定
+     * （{@link com.checkba.service.assignment.AssignmentService#canUse}）；判断不了就不查。
+     */
+    private String matterSchedule(Long projectId, Long userId, LocalDate from, LocalDate to) {
+        List<Map<String, Object>> tasks;
+        try {
+            if (assignments == null || !assignments.canUse(projectId, userId)) {
+                return LangText.of("错误：现在不能查看本案的日程和待办。", "Error: this matter's calendar and to-dos cannot be viewed now.");
+            }
+            tasks = projectTaskService.listByProjectFor(userId, projectId, from, to, null);
+            com.checkba.service.ai.FileReadLedger.recordScheduleRange(ToolContextHolder.get().conversationId(), from, to);
+        } catch (RuntimeException e) {
+            log.warn("task_list in a standing-instruction run failed: {}", LogSafe.why(e));
+            return LangText.of("错误：本案的日程和待办读取出错，这次没有查到。", "Error: this matter's calendar and to-dos could not be read this time.");
+        }
+        if (tasks.isEmpty()) {
+            return from == null && to == null
+                    ? LangText.of("本案的日程和待办里没有登记任何事项。", "Nothing is on this matter's calendar or to-do list.")
+                    : LangText.of("本案的日程和待办里，该区间内没有登记事项。", "Nothing is on this matter's calendar or to-do list in that date range.");
+        }
+        StringBuilder sb = new StringBuilder(LangText.of("本案的日程和待办（共 " + tasks.size() + " 项）：\n",
+                "This matter's calendar and to-dos (" + tasks.size() + "):\n"));
+        for (Map<String, Object> t : tasks) sb.append(row(t, false, null));
+        return sb.toString();
     }
 
     /**
@@ -453,7 +523,8 @@ public class TaskTools implements AgentToolComponent {
         }
         String word = placeholderWord(title, notes, dateSource);
         if (word != null) return placeholderError(word, effect);
-        if ("COMPUTED".equals(basis) && !ComputedDeadlines.wasComputed(conversationId, dueDate)) {
+        if ("COMPUTED".equals(basis) && !ComputedDeadlines.wasComputed(conversationId, dueDate)
+                && !ScheduleConfirmation.confirmedAsComputed(dueDate)) {
             return LangText.of("错误：" + effect + "。本会话里 deadline_compute 没有算出过 " + dueDate + "。"
                             + "先用已知的起算日调用 deadline_compute，再用它返回的到期日；起算事件的日期不知道就用 ask_user 问用户，"
                             + "或告诉用户这一项没有加入日程。",
@@ -479,7 +550,7 @@ public class TaskTools implements AgentToolComponent {
     }
 
     /** 日期后带星期（模型曾把星期报错），如 2026-11-06 周五 / 2026-11-06 Fri。 */
-    static String weekdayDate(Object date) {
+    public static String weekdayDate(Object date) {
         if (date == null) return "null";
         try {
             LocalDate d = date instanceof LocalDate ld ? ld : LocalDate.parse(String.valueOf(date));

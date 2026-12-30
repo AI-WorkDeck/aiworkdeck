@@ -225,7 +225,28 @@ test('initial pane omits repeated instructions and keeps token guidance at the r
   assert.doesNotMatch(initial, /class="help-text">panels.deTokenNotice/)
   const reviewing = await renderPane({ fileId: 1, preview: { text: 'synthetic preview' } })
   assert.match(reviewing, /class="help-text">panels.deTokenNotice/)
-  assert.match(reviewing, /panels.deReviewNotice/)
+  assert.doesNotMatch(reviewing, /panels.deReviewNotice/) // dev-board#2489
+})
+
+// dev-board#2488：处理中勾选框点不动、键盘也选不中，还要看得出是灰的
+test('checkboxes are marked and styled as disabled while processing', async () => {
+  const boxes = html => html.match(/<[a-z]+[^>]*role="checkbox"[^>]*>/g) || []
+  const availableStrategies = [{ value: 'PHONE', label: 'Phone' }]
+  const idle = boxes(await renderPane({ availableStrategies })), busy = boxes(await renderPane({ availableStrategies, processing: true }))
+  assert.ok(idle.length && busy.length === idle.length)
+  for (const box of idle) assert.doesNotMatch(box, /aria-disabled/)
+  for (const box of busy) { assert.match(box, /aria-disabled="true"/); assert.match(box, /tabindex="-1"/) }
+  const source = readFileSync(new URL('../../src/components/DesensitizePane.vue', import.meta.url), 'utf8')
+  for (const box of source.match(/<(?:label|view)[^>]*?role="checkbox"[\s\S]*?@keydown/g)) assert.match(box, /:aria-disabled="processing \|\| null"/)
+  assert.match(source, /\.strategy-item\[aria-disabled\], \.checkbox\[aria-disabled\] \{ cursor: not-allowed; \}/)
+  assert.match(source, /\.strategy-item\[aria-disabled\] \.strategy-label \{ color: var\(--awd-text-3\); \}/)
+})
+
+// dev-board#2489：「脱敏 / 复敏」按钮不在词中间断行
+test('operation tabs wrap as whole buttons and never inside a word', () => {
+  const source = readFileSync(new URL('../../src/components/DesensitizePane.vue', import.meta.url), 'utf8')
+  assert.match(source, /\.operation-tabs \{[^}]*flex-wrap: wrap;/)
+  assert.match(source, /\.operation-tabs \.mini-btn \{[^}]*min-width: min-content;[^}]*word-break: keep-all;[^}]*overflow-wrap: break-word;/)
 })
 
 test('irreversible modes keep their limitations visible before preview', async () => {

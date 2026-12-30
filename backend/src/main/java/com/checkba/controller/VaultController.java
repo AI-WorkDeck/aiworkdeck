@@ -6,21 +6,26 @@ package com.checkba.controller;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
+import com.checkba.service.ai.LocalModelCheck;
 import com.checkba.service.ProjectFileAccessService;
 import com.checkba.model.entity.Project;
 import com.checkba.repository.ProjectRepository;
+import com.checkba.service.mobile.ProjectCatalogService;
+import com.checkba.service.vault.VaultAiMarks;
 import com.checkba.service.vault.VaultAskService;
 import com.checkba.service.vault.VaultClientNames;
 import com.checkba.service.vault.VaultDocumentConverter;
 import com.checkba.service.vault.VaultReview;
 import com.checkba.service.vault.VaultReviewService;
 import com.checkba.service.vault.VaultEventService;
+import com.checkba.service.vault.VaultLocalAiFolders;
 import com.checkba.service.vault.VaultOnboardingService;
 import com.checkba.service.vault.VaultPaths;
 import com.checkba.service.vault.VaultService;
 import com.checkba.service.vault.VaultStarterTemplatesService;
 import com.checkba.service.vault.sync.VaultSyncApi;
 import com.checkba.service.vault.sync.VaultSyncService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.HttpHeaders;
@@ -63,6 +68,13 @@ public class VaultController {
     private final VaultAskService asker;
     private final ProjectRepository projects;
     private final VaultStarterTemplatesService starterTemplates;
+    private final VaultAiMarks aiMarks;
+    private final ProjectCatalogService catalog;
+
+    @Autowired(required = false)
+    private VaultLocalAiFolders localAiFolders;
+    @Autowired(required = false)
+    private LocalModelCheck localModel;
 
     @Value("${security.local-mode:false}")
     private boolean localMode;
@@ -70,8 +82,11 @@ public class VaultController {
     public VaultController(VaultService vault, VaultEventService events, VaultDocumentConverter converter,
                            ProjectFileRepository files, ProjectFileAccessService fileAccess, VaultSyncService sync,
                            VaultOnboardingService onboarding, VaultReviewService review, VaultAskService asker,
-                           ProjectRepository projects, VaultStarterTemplatesService starterTemplates) {
+                           ProjectRepository projects, VaultStarterTemplatesService starterTemplates,
+                           VaultAiMarks aiMarks, ProjectCatalogService catalog) {
         this.vault = vault;
+        this.aiMarks = aiMarks;
+        this.catalog = catalog;
         this.events = events;
         this.converter = converter;
         this.files = files;
@@ -247,7 +262,8 @@ public class VaultController {
                                                     @RequestBody Map<String, Object> body) {
         return handle(sid, u -> {
             String category = category(body);
-            String markdown = VaultReview.withProps(str(body, "markdown"), review.savedProps(category, null, null, null, false));
+            String cleaned = VaultReview.stripLeadingBlankLines(str(body, "markdown"));
+            String markdown = VaultReview.withProps(cleaned, review.savedProps(category, null, null, null, null, false));
             return vault.createUnique(folderFor(body, category), str(body, "name"), markdown);
         });
     }
@@ -298,16 +314,31 @@ public class VaultController {
             boolean team = review.team().team();
             VaultClientNames.Scrubbed clean = VaultClientNames.scrub(markdown, str(body, "name"), file.getName(),
                     sourceLabel(file), parties, projectNames(file), team, replace, english);
-            String summary = asker.summary(u, clean.markdown());
+            String category = category(body);
+            String folder = folderFor(body, category);
+            String summary = asker.summary(u, clean.markdown(), folder);
             if (clean.replaced() && summary != null) summary = VaultClientNames.replace(summary, clean.bodyParties(), english);
             String summaryLine = summary == null || summary.isBlank() ? null
                     : "> " + LangText.of("**AI 摘要**：", "**AI summary**: ") + summary.replace("\n", " ").replace("\r", " ");
-            String category = category(body);
             // 先加属性再把摘要插到 front-matter 之后：源文件是带 front-matter 的 .md 时，摘要不会把它挤进正文
             String content = VaultReview.withProps(clean.markdown(),
-                    review.savedProps(category, clean.source(), file.getId(), file.getProjectId(), clean.replaced()));
+                    review.savedProps(category, clean.source(), file.getId(), file.getProjectId(),
+                            catalog.ensureFileUid(file), clean.replaced()));
             if (summaryLine != null) content = VaultReview.insertAfterProps(content, summaryLine);
-            return vault.createUnique(folderFor(body, category), clean.name(), content);
+            return vault.createUnique(folder, clean.name(), content);
+        });
+    }
+
+    /** Copies of a file the lawyer has just kept from the AI (dev-board#2801): the certain ones and the ones that look alike. */
+    @GetMapping("/copies")
+    public ResponseEntity<Map<String, Object>> copies(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                      @RequestParam("fileId") Long fileId) {
+        return handle(sid, u -> {
+            ProjectFile file = files.findById(fileId).orElse(null);
+            if (file == null || !fileAccess.canRead(file, u)) {
+                throw new VaultService.VaultException("forbidden", LangText.of("无权读取该文件", "No access to this file"));
+            }
+            return aiMarks.copiesOf(file);
         });
     }
 
@@ -410,7 +441,7 @@ public class VaultController {
     @PostMapping("/onboarding/scan")
     public ResponseEntity<Map<String, Object>> onboardingScan(@RequestHeader(value = "X-Session-Id", required = false) String sid,
                                                               @RequestBody Map<String, Object> body) {
-        return handle(sid, u -> onboarding.scan(str(body, "path")));
+        return handle(sid, u -> onboarding.scan(u, str(body, "path")));
     }
 
     @PostMapping("/onboarding/start")
@@ -483,6 +514,53 @@ public class VaultController {
     public ResponseEntity<Map<String, Object>> lockFolder(@RequestHeader(value = "X-Session-Id", required = false) String sid,
                                                           @RequestBody Map<String, Object> body) {
         return handle(sid, u -> sync.lockFolder(str(body, "folder"), !Boolean.FALSE.equals(body.get("locked"))));
+    }
+
+    // ---------------------------------------------------------------- 只用本机 AI 的文件夹（dev-board#3009）
+
+    private Map<String, Object> localAi(VaultLocalAiFolders.State state) {
+        VaultReviewService.Team team = review.team();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("folders", state.folders());
+        out.put("unlisted", state.unlisted());
+        out.put("missing", state.missing());
+        out.put("unreadable", state.unreadable());
+        out.put("team", team.team());
+        out.put("canChange", mayChangeLocalAi(team));
+        out.put("canRewrite", !state.listDamaged() || mayChangeLocalAi(team)); // only this computer's memory: no one else's business
+        return out;
+    }
+
+    private static boolean mayChangeLocalAi(VaultReviewService.Team team) {
+        return !team.team() || "admin".equals(team.myRole());
+    }
+
+    @GetMapping("/local-ai-folders")
+    public ResponseEntity<Map<String, Object>> localAiFolders(@RequestHeader(value = "X-Session-Id", required = false) String sid) {
+        return handle(sid, u -> localAi(localAiFolders.state()));
+    }
+
+    /** {folder, on} closes or opens one folder; {rewrite:true} replaces a list that cannot be read. */
+    @PostMapping("/local-ai-folders")
+    public ResponseEntity<Map<String, Object>> setLocalAiFolder(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                                @RequestBody Map<String, Object> body) {
+        return handle(sid, u -> {
+            boolean may = mayChangeLocalAi(review.team());
+            boolean rewrite = Boolean.TRUE.equals(body.get("rewrite"));
+            if (!may && !(rewrite && !localAiFolders.state().listDamaged())) {
+                throw new VaultService.VaultException("forbidden",
+                        LangText.of("只有团队管理员能更改这项设置", "Only a team administrator can change this setting"));
+            }
+            if (rewrite) return localAi(localAiFolders.rewrite(may));
+            if (!(body.get("on") instanceof Boolean on)) throw new VaultService.VaultException("invalid_request", "on");
+            return localAi(localAiFolders.set(str(body, "folder"), on));
+        });
+    }
+
+    /** What the lawyer still has to do before the AI on this computer can answer. */
+    @GetMapping("/local-ai")
+    public ResponseEntity<Map<String, Object>> localAiSetup(@RequestHeader(value = "X-Session-Id", required = false) String sid) {
+        return handle(sid, u -> Map.of("state", localModel.setup().name().toLowerCase(java.util.Locale.ROOT)));
     }
 
     // ---------------------------------------------------------------- 内置公开合同模板库（dev-board#2563）

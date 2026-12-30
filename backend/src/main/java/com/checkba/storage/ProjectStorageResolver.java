@@ -51,6 +51,7 @@ public class ProjectStorageResolver {
     private final boolean exemptLocalFolderProjects;
     /** projectId → localRoot（Optional.empty = 存量托管项目）。只缓存确实存在的项目行。 */
     private final Map<Long, Optional<Path>> localRootCache = new ConcurrentHashMap<>();
+    private final java.util.Set<Long> deletedProjects = ConcurrentHashMap.newKeySet();
 
     public ProjectStorageResolver(StorageProperties storageProperties, ProjectRepository projectRepository) {
         this.projectRepository = projectRepository;
@@ -176,9 +177,36 @@ public class ProjectStorageResolver {
                 && isLooseFileWorkspace(Long.parseLong(matcher.group(1)));
     }
 
+    /** The stable file UID survives both display-name changes and external-path reconciliation. */
+    public void retainExternalOriginal(String storageKey, Path source) throws java.io.IOException {
+        if (!isExternalFileKey(storageKey) || projectFileRepository == null)
+            throw new java.io.IOException("ORIGINAL_FILE_UNAVAILABLE");
+        long projectId = Long.parseLong(storageKey.split("/", 3)[1]);
+        var files = projectFileRepository.findByProjectIdAndFilePathAndIsDeletedFalse(projectId, storageKey);
+        if (files.size() != 1 || !StringUtils.hasText(files.get(0).getUid()))
+            throw new java.io.IOException("ORIGINAL_FILE_UNAVAILABLE");
+        RetainedOriginalStore.forProject(globalRoot(), projectId).retain(files.get(0).getUid(), source);
+    }
+
     /** localRoot 变更（重新定位/新建）后必须调用，否则解析继续走旧缓存。 */
     public void invalidate(long projectId) {
         localRootCache.remove(projectId);
+    }
+
+    /** 案卷已删（dev-board#3020）：此后 {@code projects/<编号>/} 下不再接受写入，目录不会被重新建出来。编号不会重用。 */
+    public void markDeleted(long projectId) {
+        deletedProjects.add(projectId);
+        localRootCache.remove(projectId);
+    }
+
+    public boolean isDeleted(long projectId) {
+        return deletedProjects.contains(projectId);
+    }
+
+    /** 这个存储键属于已删除的案卷。 */
+    boolean belongsToDeletedProject(String storageKey) {
+        Matcher m = PROJECT_KEY.matcher(storageKey.replace('\\', '/'));
+        return m.matches() && isDeleted(Long.parseLong(m.group(1)));
     }
 
     /**
@@ -229,6 +257,7 @@ public class ProjectStorageResolver {
     }
 
     private Optional<Path> localRoot(long projectId) {
+        if (isDeleted(projectId)) return Optional.empty();
         Optional<Path> cached = localRootCache.get(projectId);
         if (cached != null) {
             return cached;

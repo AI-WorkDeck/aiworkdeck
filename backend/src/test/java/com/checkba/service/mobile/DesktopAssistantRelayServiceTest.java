@@ -9,6 +9,7 @@ import com.checkba.repository.*;
 import com.checkba.service.LangText;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectService;
 import com.checkba.service.account.AccountException;
@@ -223,11 +224,15 @@ class DesktopAssistantRelayServiceTest {
     }
 
     JsonNode reply(String action, Object... keyValues) {
+        return reply(RelayDeadline.startingNow(), action, keyValues);
+    }
+
+    JsonNode reply(RelayDeadline deadline, String action, Object... keyValues) {
         Map<String, Object> params = new HashMap<>(Map.of("assistantId", assistant.getId()));
         for (int i = 0; i < keyValues.length; i += 2) params.put((String) keyValues[i], keyValues[i + 1]);
         try {
             // userId 是手机造的：必须被忽略
-            JsonNode reply = wire.readTree(wire.writeValueAsString(handler.handle(Map.of("id", "r", "action", action, "userId", bob, "params", params))));
+            JsonNode reply = wire.readTree(wire.writeValueAsString(handler.handle(Map.of("id", "r", "action", action, "userId", bob, "params", params), deadline)));
             PhoneTimes.check(reply);
             return reply;
         } catch (Exception e) {
@@ -519,6 +524,15 @@ class DesktopAssistantRelayServiceTest {
         assertNotEquals(conversation, send("req-3", null, "新开一段"));
     }
 
+    /** dev-board#2863: a model service on this computer may not support tools, so it only answers questions. */
+    @Test
+    void anOwnModelServiceWithoutToolsOnlyAnswersQuestions() {
+        when(models.ownAccountAskOnly()).thenReturn(true);
+        send("req-1", null, "这周有哪些日期？");
+        AgentInboxItem item = inboxRows.findFirstByUserIdAndProjectIdAndClientRequestId(alice, assistant.getHomeProjectId(), "mobile-req-1").orElseThrow();
+        assertEquals("ASK", inbox.requestMetadataOf(item).getMode());
+    }
+
     @Test
     void accountTroubleOnTheComputerIsPassedOnAndNothingIsSubmitted() {
         Map<AccountException, String> refusals = new LinkedHashMap<>();
@@ -639,6 +653,20 @@ class DesktopAssistantRelayServiceTest {
         assertEquals(conversation, data("CHAT_HISTORY").path("conversationId").asText(), "without an id: the latest one");
     }
 
+    /** dev-board#2810: the phone has no place of its own for the note yet, so nothing of it is sent there, least of all inside the answer text. */
+    @Test
+    void theAmountNoteIsNotSentToThePhone() {
+        String conversation = send("req-1", null, "违约金多少？");
+        messages.upsertAssistantMessage(String.valueOf(assistant.getHomeProjectId()), alice, conversation, null,
+                "<final>违约金2,265元。</final>", null, null, "请核对");
+        states.mark(conversation, AgentRunStateService.RunStatus.FINISHED);
+        active.remove(conversation);
+        JsonNode history = data("CHAT_HISTORY", "conversationId", conversation);
+        assertEquals("assistant:违约金2,265元。", texts(history).get(1));
+        assertFalse(history.toString().contains("请核对"), "nowhere in what the phone gets");
+        assertTrue(messageRows.findAll().stream().noneMatch(m -> m.getContent().contains("请核对")));
+    }
+
     @Test
     void aStoppedAnswerIsAFieldNotAWordInTheText() {
         String marker = AgentOrchestrator.CANCEL_MARKERS.get(0);
@@ -746,6 +774,26 @@ class DesktopAssistantRelayServiceTest {
         JsonNode done = data("CHAT_HISTORY", "conversationId", conversation);
         assertTrue(done.path("question").isNull());
         assertEquals("assistant:好，已交给诉讼助理：摘要。", texts(done).get(2));
+    }
+
+    /** dev-board#2817：手机上确认也按卡上写的模型存，不看电脑上最近用的；手机收到的卡片文字不变。 */
+    @Test
+    void aCardConfirmedOnThePhoneKeepsTheModelWrittenOnIt() {
+        String args = "{\"title\":\"摘要\",\"instruction\":\"先出摘要\",\"triggerType\":\"NEW_FILE\",\"matterId\":" + covered + "}";
+        String conversation = send("req-1", null, "以后每来新文件先出摘要");
+        AskUserQuestion plain = AssignmentConfirmation.question(args, "ask-1", "¥20.00");
+        AskUserQuestion card = plain.withModel(new AskUserQuestion.CardModel("x-ai/grok-4.3", "xAI: Grok 4.3"));
+        inbox.rememberPendingCall(active.get(conversation), card.id(),
+                new AgentInboxService.PendingCall(AssignmentConfirmation.TOOL, args, "x-ai/grok-4.3", null, null));
+        finish(conversation, card.toMarkup(), AgentRunStateService.RunStatus.AWAITING_INPUT);
+
+        assertEquals(plain.question(), data("CHAT_HISTORY", "conversationId", conversation).path("question").path("text").asText());
+        assertTrue(data("CHAT_ANSWER", "conversationId", conversation, "questionId", "ask-1", "optionId", "approve").path("accepted").asBoolean());
+        assertEquals("x-ai/grok-4.3", assignmentRows.findAll().get(0).getModelId());
+        // 电脑上助理页的交办行写着这个模型的名字
+        when(models.knownModelName("x-ai/grok-4.3")).thenReturn("xAI: Grok 4.3");
+        ((AssignmentService) ReflectionTestUtils.getField(service, "assignments")).setModels(models);
+        assertEquals("xAI: Grok 4.3", assistants.assignmentsView(alice, assistant.getId()).get(0).get("modelName"));
     }
 
     @Test
@@ -931,5 +979,345 @@ class DesktopAssistantRelayServiceTest {
         verify(orchestrator).setCancelled(conversation);
         verify(orchestrator).setCancelled("conv-late");
         assertEquals(Set.of(kept), active.keySet(), "the other assistant goes on answering");
+    }
+
+    /** dev-board#3009: the next turn marks the chat and saves its answer while the phone is reading it. */
+    @Test
+    void anAnswerFromClosedNotesSavedDuringTheReadIsNotSentToThePhone() {
+        String conversation = send("req-1", null, "看一下笔记");
+        finish(conversation, "先前的回答", AgentRunStateService.RunStatus.FINISHED);
+        ProjectAiMessageService real = messages;
+        ProjectAiMessageService racing = spy(real);
+        java.util.concurrent.atomic.AtomicBoolean marked = new java.util.concurrent.atomic.AtomicBoolean();
+        doAnswer(i -> marked.get()).when(racing).localOnly(conversation);
+        doAnswer(i -> {
+            if (marked.compareAndSet(false, true)) finish(conversation, "SYNTHETIC-NOTE-3009", AgentRunStateService.RunStatus.FINISHED);
+            return i.callRealMethod();
+        }).when(racing).listByConversationIdPage(eq(conversation), any(), anyInt());
+        ReflectionTestUtils.setField(service, "messages", racing);
+        for (Object[] call : new Object[][]{{"CHAT_HISTORY", "conversationId", conversation},
+                {"CHAT_ANSWER", "conversationId", conversation, "questionId", "q", "optionId", "approve"}}) {
+            marked.set(false);
+            JsonNode r = reply((String) call[0], Arrays.copyOfRange(call, 1, call.length));
+            assertTrue(marked.get(), "the read did happen: " + call[0]);
+            assertFalse(r.path("ok").asBoolean(), r.toString());
+            assertFalse(r.toString().contains("SYNTHETIC-NOTE-3009"), r.toString());
+        }
+    }
+
+    // ---------------------------------------------------------------- chats that stay with the AI on this computer (dev-board#3009)
+
+    void markLocalOnly(String conversation) {
+        messages.markLocalOnly(messageRows.findByConversationIdOrderByCreatedAtAsc(conversation).get(0).getId());
+    }
+
+    static final String CHAT = "LOCAL_ONLY_CHAT";
+    static final String UNCHECKED = "LOCAL_ONLY_UNCHECKED";
+
+    /** Refused with the reason, nothing started, nothing left that starts by itself later. */
+    void notSent(JsonNode r, int runsBefore, String code) {
+        assertFalse(r.path("ok").asBoolean(), r.toString());
+        assertEquals(code, r.path("code").asText(), r.toString());
+        assertTrue(r.path("error").asText().contains(CHAT.equals(code) ? "只用本机 AI，不能" : "没能确认"), r.toString());
+        assertEquals(runsBefore, runSeq, "no turn started");
+        assertTrue(inboxRows.findAll().stream().allMatch(i -> inbox.nextPending(i.getConversationId()).isEmpty()), "nothing starts when the running turn ends");
+        if (CHAT.equals(code)) assertTrue(inboxRows.findAll().stream().noneMatch(AgentInboxService::isPending), "nothing left waiting");
+    }
+
+    AgentInboxItem row(String requestId) {
+        return inboxRows.findFirstByUserIdAndProjectIdAndClientRequestId(alice, assistant.getHomeProjectId(),
+                AgentInboxService.PHONE_KEY_PREFIX + requestId).orElse(null);
+    }
+
+    /** The marks of the chats cannot be read. */
+    void marksUnreadable(boolean unreadable) {
+        ProjectAiMessageService broken = spy(messages);
+        doThrow(new IllegalStateException("database unavailable")).when(broken).localOnly(anyString());
+        ReflectionTestUtils.setField(service, "messages", unreadable ? broken : messages);
+    }
+
+    /** The assistant's own folder: closed places in it (true), none (false), or that cannot be looked up (null). */
+    void closedPlaces(Boolean answer, Runnable then) {
+        ProjectFileAccessService.LocalAiPlaces places = mock(ProjectFileAccessService.LocalAiPlaces.class);
+        Long home = assistant.getHomeProjectId();
+        when(places.overlaps(home)).thenReturn(!Boolean.FALSE.equals(answer));
+        if (answer == null) when(places.overlapsOrThrow(home)).thenThrow(new IllegalStateException("cannot tell"));
+        else when(places.overlapsOrThrow(home)).thenReturn(answer);
+        when(places.overlaps(covered)).thenReturn(true); // another matter's folder
+        when(places.overlapsOrThrow(covered)).thenReturn(true);
+        ProjectFileAccessService.setLocalAiPlaces(places);
+        try {
+            then.run();
+        } finally {
+            ProjectFileAccessService.clearLocalAiPlaces(places);
+        }
+    }
+
+    /** The message was stored, then the computer went down before the turn began: the phone never got a receipt. */
+    String storedButNotStarted(String requestId, String text) {
+        String conversation = send("req-before", null, "先前一句");
+        finish(conversation, "先前的回答", AgentRunStateService.RunStatus.FINISHED);
+        AgentChatRequest request = new AgentChatRequest();
+        request.setProjectId(assistant.getHomeProjectId());
+        request.setConversationId(conversation);
+        request.setMessage(text);
+        request.setClientRequestId(AgentInboxService.PHONE_KEY_PREFIX + requestId);
+        request.setSubmissionMode(AgentInboxService.QUEUE);
+        inbox.submit(request, alice);
+        return conversation;
+    }
+
+    @Test
+    void aNewMessageToALocalOnlyChatIsNotSentAndSaysWhy() {
+        String conversation = send("req-1", null, "看一下笔记");
+        finish(conversation, "先前的回答", AgentRunStateService.RunStatus.FINISHED);
+        doAnswer(i -> { markLocalOnly(conversation); return null; }).when(models).ensurePaidAccess(alice);
+        notSent(reply("CHAT_SEND", "requestId", "req-2", "conversationId", conversation, "text", "继续"), 1, CHAT); // marked while the account was being checked
+        notSent(reply("CHAT_SEND", "requestId", "req-3", "conversationId", conversation, "text", "继续"), 1, CHAT);
+        verify(models, times(2)).ensurePaidAccess(alice);
+    }
+
+    @Test
+    void aMessageLeftBehindByABrokenConnectionIsNotSentOnceTheChatIsLocalOnly() {
+        markLocalOnly(storedButNotStarted("req-1", "继续"));
+        notSent(reply("CHAT_SEND", "requestId", "req-1", "text", "继续"), 1, CHAT);
+    }
+
+    @Test
+    void whatCannotBeCheckedIsNotSent() {
+        String conversation = storedButNotStarted("req-1", "继续");
+        marksUnreadable(true);
+        notSent(reply("CHAT_SEND", "requestId", "req-1", "text", "继续"), 1, UNCHECKED);
+        notSent(reply("CHAT_SEND", "requestId", "req-2", "conversationId", conversation, "text", "再问"), 1, UNCHECKED);
+        notSent(reply("CHAT_SEND", "requestId", "req-3", "text", "新开一段"), 1, UNCHECKED);
+        marksUnreadable(false);
+        closedPlaces(null, () -> notSent(reply("CHAT_SEND", "requestId", "req-1", "text", "继续"), 1, UNCHECKED));
+    }
+
+    /** The phone may not know the chat's id yet: the same message must come back to its own chat, and run only when sent again. */
+    @Test
+    void aMessageThatCouldNotBeCheckedKeepsItsPlaceAndRunsOnceWhenSentAgain() {
+        String conversation = storedButNotStarted("req-1", "继续");
+        marksUnreadable(true);
+        for (int i = 0; i < 2; i++) notSent(reply("CHAT_SEND", "requestId", "req-1", "text", "继续"), 1, UNCHECKED);
+        assertTrue(AgentInboxService.isPending(row("req-1")));
+        marksUnreadable(false);
+        assertTrue(inbox.nextPending(conversation).isEmpty(), "being able to check again starts nothing");
+        assertEquals(conversation, send("req-1", null, "继续"), "not a new chat");
+        assertEquals(2, runSeq);
+        assertEquals(conversation, send("req-1", null, "继续"));
+        assertEquals(2, runSeq);
+    }
+
+    /** Nothing is sent for it, so it is answered as before and its row (the restart checkpoint is on it) stays. */
+    @Test
+    void whatAlreadyRanIsNeitherRunAgainNorWithdrawnOnceTheChatIsLocalOnly() {
+        String conversation = send("req-1", null, "看一下笔记");
+        finish(conversation, "先前的回答", AgentRunStateService.RunStatus.FINISHED);
+        markLocalOnly(conversation);
+        for (String state : List.of(AgentInboxService.APPLIED, AgentInboxService.INTERRUPTED)) {
+            if (AgentInboxService.INTERRUPTED.equals(state)) inbox.interruptConversationRuns(conversation);
+            String request = row("req-1").getRequestJson();
+            assertEquals(conversation, send("req-1", null, "看一下笔记"));
+            AgentInboxItem row = row("req-1");
+            assertNotNull(row, "keeps its request id");
+            assertEquals(List.of(state, "看一下笔记", request), List.of(row.getState(), row.getMessage(), row.getRequestJson()));
+        }
+        assertEquals(1, runSeq);
+        assertEquals(2, messageRows.findByConversationIdOrderByCreatedAtAsc(conversation).size());
+    }
+
+    @Test
+    void aResendWhileAnotherTurnRunsIsBusyAndDoesNotRunByItself() {
+        String conversation = storedButNotStarted("req-1", "继续");
+        assertEquals(conversation, send("req-2", conversation, "先答这句"));
+        JsonNode r = reply("CHAT_SEND", "requestId", "req-1", "text", "继续");
+        assertEquals(List.of("false", "ASSISTANT_BUSY"), List.of(r.path("ok").asText(), r.path("code").asText()), r.toString());
+        assertTrue(data("CHAT_SEND", "requestId", "req-2", "text", "先答这句").path("accepted").asBoolean(), "the running one itself was taken");
+        assertTrue(inbox.nextPending(conversation).isEmpty(), "the phone was told it was not sent");
+        finish(conversation, "回答", AgentRunStateService.RunStatus.FINISHED);
+        assertEquals(conversation, send("req-1", null, "继续"));
+        assertEquals(3, runSeq);
+    }
+
+    /** Between the look-up and the lock the message was started, or withdrawn on the computer. */
+    @Test
+    void aResendGoesByWhatTheMessageIsOnceItsTurnComes() {
+        String conversation = storedButNotStarted("req-1", "继续");
+        AgentInboxItem stale = row("req-1");
+        AgentInboxItemRepository early = mock(AgentInboxItemRepository.class, org.mockito.AdditionalAnswers.delegatesTo(inboxRows));
+        doReturn(java.util.Optional.of(stale)).when(early).findFirstByUserIdAndProjectIdAndClientRequestId(any(), any(), any());
+        ReflectionTestUtils.setField(service, "inboxRows", early);
+        accept(stale.getId());
+        assertEquals(conversation, send("req-1", null, "继续"), "already running: taken, not busy");
+        assertEquals(2, runSeq);
+        finish(conversation, "回答", AgentRunStateService.RunStatus.FINISHED);
+
+        AgentInboxItem started = inbox.require(stale.getId());
+        started.setState(AgentInboxService.DELETED);
+        inboxRows.saveAndFlush(started);
+        JsonNode r = reply("CHAT_SEND", "requestId", "req-1", "text", "继续");
+        assertTrue(!r.path("ok").asBoolean() && r.path("error").asText().contains("已经撤回"), r.toString());
+        assertEquals(2, runSeq);
+    }
+
+    @Test
+    void whenTheDatabaseIsAwayThePhoneStillGetsAnAnswer() {
+        ProjectAiMessageService broken = spy(messages);
+        doThrow(new IllegalStateException("database unavailable")).when(broken).isConversationOwnedBy(any(), any());
+        ReflectionTestUtils.setField(service, "messages", broken);
+        AssistantService away = spy(assistants);
+        doThrow(new IllegalStateException("database unavailable")).when(away).requireOwn(any(), any());
+        ReflectionTestUtils.setField(service, "assistants", away);
+        for (String action : List.of("CHAT_SEND", "CHAT_ANSWER", "CHAT_STOP")) {
+            JsonNode r = reply(action, "requestId", "req-1", "conversationId", "c1", "text", "你好", "questionId", "q", "optionId", "o1");
+            assertFalse(r.path("ok").asBoolean(), r.toString());
+            assertFalse(r.has("code"), "not taken for a deleted assistant: " + r);
+        }
+        doThrow(new IllegalArgumentException("refused")).when(broken).isConversationOwnedBy(any(), any());
+        assertFalse(reply("CHAT_SEND", "requestId", "req-1", "conversationId", "c1", "text", "你好").path("ok").asBoolean());
+        assertThrows(IllegalStateException.class, () -> service.requireOwn(alice, assistant.getId()), "the inbox does not go on without knowing whose it is");
+    }
+
+    @Test
+    void anAnswerIsRefusedLikeAMessageAndBeforeTheAccountIsChecked() {
+        String conversation = send("req-1", null, "看看文件");
+        finish(conversation, "先问一句。" + AskUserQuestion.of("看哪个案件？", "[\"张三案\",\"李四案\"]", false, "", "ask-3").toMarkup(),
+                AgentRunStateService.RunStatus.AWAITING_INPUT);
+        clearInvocations(models);
+        java.util.function.Supplier<JsonNode> answer = () -> reply("CHAT_ANSWER", "conversationId", conversation, "questionId", "ask-3", "optionId", "o2");
+        closedPlaces(true, () -> notSent(answer.get(), 1, CHAT));
+        closedPlaces(null, () -> notSent(answer.get(), 1, UNCHECKED));
+        marksUnreadable(true);
+        notSent(answer.get(), 1, UNCHECKED);
+        marksUnreadable(false);
+        markLocalOnly(conversation);
+        notSent(answer.get(), 1, CHAT);
+        verify(models, never()).ensurePaidAccess(any());
+    }
+
+    @Test
+    void aStandingInstructionIsNotApprovedFromThePhoneEither() {
+        String args = "{\"title\":\"摘要\",\"instruction\":\"先出摘要\",\"triggerType\":\"NEW_FILE\",\"matterId\":" + covered + "}";
+        String conversation = send("req-1", null, "以后每来新文件先出摘要");
+        String id = card(conversation, AssignmentConfirmation.TOOL, args, AssignmentConfirmation.question(args, "ask-1", "¥20.00"));
+        closedPlaces(true, () -> notSent(reply("CHAT_ANSWER", "conversationId", conversation, "questionId", id, "optionId", "approve"), 1, CHAT));
+        assertEquals(0, assignmentRows.count());
+        assertTrue(data("CHAT_ANSWER", "conversationId", conversation, "questionId", id, "optionId", "approve").path("accepted").asBoolean(), "the card still waits");
+    }
+
+    @Test
+    void reusingTheIdOfAWaitingMessageWithdrawsItOnlyWhenTheChatIsLocalOnly() {
+        String conversation = storedButNotStarted("req-1", "继续");
+        assertEquals("REQUEST_REUSED", data("CHAT_SEND", "requestId", "req-1", "text", "另一句").path("kind").asText());
+        assertEquals("继续", inbox.nextPending(conversation).orElseThrow().getMessage(), "an ordinary chat is left as it was");
+        markLocalOnly(conversation);
+        assertEquals("REQUEST_REUSED", data("CHAT_SEND", "requestId", "req-1", "text", "另一句").path("kind").asText());
+        assertTrue(inboxRows.findAll().stream().noneMatch(AgentInboxService::isPending), "nothing left waiting");
+        assertEquals(1, runSeq);
+    }
+
+    @Test
+    void aMatterWithALocalOnlyFolderSendsNothingFromThePhone() {
+        storedButNotStarted("req-1", "继续");
+        closedPlaces(true, () -> {
+            notSent(reply("CHAT_SEND", "requestId", "req-1", "text", "继续"), 1, CHAT);
+            notSent(reply("CHAT_SEND", "requestId", "req-2", "text", "新开一段"), 1, CHAT);
+        });
+    }
+
+    @Test
+    void ordinaryChatsAreStillSentWhileAnotherOneIsLocalOnly() {
+        String closed = send("req-0", null, "看一下笔记");
+        finish(closed, "先前的回答", AgentRunStateService.RunStatus.FINISHED);
+        markLocalOnly(closed);
+        String conversation = storedButNotStarted("req-1", "继续");
+        closedPlaces(false, () -> {
+            assertEquals(conversation, send("req-1", null, "继续"), "left behind, then sent again");
+            assertEquals(3, runSeq);
+            assertEquals(conversation, send("req-1", null, "继续"), "a resend");
+            assertEquals(3, runSeq);
+            finish(conversation, "回答", AgentRunStateService.RunStatus.FINISHED);
+            assertEquals(conversation, send("req-2", conversation, "还有呢？"), "a new message");
+            assertNotEquals(conversation, send("req-3", null, "新开一段"));
+            assertEquals(5, runSeq);
+        });
+    }
+
+    // ---------------------------------------------------------------- expiry (dev-board#1918)
+
+    /** 前 n 次核对都来得及，之后就过期了：等于电脑恰好在那一步睡着。 */
+    static RelayDeadline expiringAfter(int n) {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger(-1);
+        return RelayDeadline.startingNow(() -> 0, () -> 0, () -> calls.getAndIncrement() < n ? 0 : 1);
+    }
+
+    static void expired(JsonNode reply) {
+        assertEquals(List.of("false", "COMMAND_EXPIRED", "true", "false"), List.of(reply.path("ok").asText(),
+                reply.path("code").asText(), reply.path("timeout").asText(), String.valueOf(reply.has("error"))), reply.toString());
+    }
+
+    /** 在每一个核对点上过期都试一遍：没有执行就什么都不留；同一编号重发做且只做一次。 */
+    @Test
+    void aMessageThatExpiresAtAnyStepIsNotSentAndResendingItSendsItOnce() {
+        int steps = 0;
+        for (; steps < 20; steps++) {
+            String text = "第" + steps + "句";
+            int before = runSeq;
+            JsonNode r = reply(expiringAfter(steps), "CHAT_SEND", "requestId", "req-" + steps, "text", text);
+            if (r.path("ok").asBoolean()) break;
+            expired(r);
+            assertEquals(before, runSeq, "no turn started at step " + steps);
+            assertTrue(inboxRows.findAll().stream().noneMatch(i -> AgentInboxService.PENDING.equals(i.getState())), "nothing left waiting");
+            String conversation = send("req-" + steps, null, text);
+            assertEquals(conversation, send("req-" + steps, null, text));
+            assertEquals(before + 1, runSeq, "resending runs it once");
+            assertEquals(List.of("user:" + text), texts(data("CHAT_HISTORY", "conversationId", conversation)));
+        }
+        assertTrue(steps >= 4 && steps < 20, "checked before the lock, after it, before and after storing: " + steps);
+    }
+
+    /** 重发的那次过期，不能把第一次已经排着的那条撤掉。 */
+    @Test
+    void anExpiredResendLeavesTheFirstOneAlone() {
+        String conversation = send("req-1", null, "你好");
+        for (int n = 0; n < 3; n++) {
+            expired(reply(expiringAfter(n), "CHAT_SEND", "requestId", "req-1", "text", "你好"));
+        }
+        assertEquals(1, runSeq);
+        assertEquals(conversation, send("req-1", null, "你好"));
+        assertEquals(1, runSeq);
+        assertTrue(active.containsKey(conversation));
+    }
+
+    @Test
+    void anExpiredAnswerApprovesNothingAndCanBeGivenAgain() {
+        String args = "{\"title\":\"摘要\",\"instruction\":\"先出摘要\",\"triggerType\":\"NEW_FILE\",\"matterId\":" + covered + "}";
+        String conversation = send("req-1", null, "以后每来新文件先出摘要");
+        String id = card(conversation, AssignmentConfirmation.TOOL, args, AssignmentConfirmation.question(args, "ask-1", "¥20.00"));
+        int steps = 0;
+        for (; steps < 20; steps++) {
+            JsonNode r = reply(expiringAfter(steps), "CHAT_ANSWER", "conversationId", conversation, "questionId", id, "optionId", "approve");
+            if (r.path("ok").asBoolean()) break;
+            expired(r);
+            assertEquals(0, assignmentRows.count());
+            assertEquals(id, data("CHAT_HISTORY", "conversationId", conversation).path("question").path("id").asText(), "still waiting");
+        }
+        assertTrue(steps >= 3 && steps < 20, String.valueOf(steps));
+        assertEquals(1, assignmentRows.count());
+    }
+
+    @Test
+    void anExpiredStopStopsNothing() {
+        String conversation = send("req-1", null, "你好");
+        int steps = 0;
+        for (; steps < 20; steps++) {
+            JsonNode r = reply(expiringAfter(steps), "CHAT_STOP", "conversationId", conversation);
+            if (r.path("ok").asBoolean()) break;
+            expired(r);
+            verify(orchestrator, never()).setCancelled(anyString());
+        }
+        assertTrue(steps >= 2 && steps < 20, String.valueOf(steps));
+        verify(orchestrator).setCancelled(conversation);
     }
 }

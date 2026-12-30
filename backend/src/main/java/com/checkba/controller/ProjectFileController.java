@@ -3,6 +3,7 @@
 
 package com.checkba.controller;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.Tag;
 import com.checkba.model.dto.ProjectFileBatchRequest;
@@ -35,7 +36,6 @@ public class ProjectFileController {
     private final ProjectMemberService projectMemberService;
     private final com.checkba.service.ProjectFileAccessService fileAccess;
     private final FileTagService fileTagService;
-    private final com.checkba.service.quota.StageQuotaService stageQuotaService;
     /** 导入本机文件后的后置钩子，与 FileController.uploadFile 上传完成时同源。 */
     private final com.checkba.service.ai.ProjectRagService projectRagService;
     private final com.checkba.service.ai.AutoTaggingService autoTaggingService;
@@ -60,35 +60,6 @@ public class ProjectFileController {
      */
     @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
     private boolean localMode;
-
-    /**
-     * 文件缓存区用量（前端顶部用量条的数据源）。
-     * GET /api/projects/{projectId}/files/stage/usage?folderId=xxx
-     *
-     * 上限常量只在后端定义一处，前端不复制——改额度时不会出现两边不一致。
-     *
-     * folderId 是全局 id，必须校验归属：只验路径上的 projectId 的话，
-     * 项目 A 的成员能拿自己的 projectId 去问项目 B 任意目录的文件数与总字节
-     * （数字主键可枚举）。与本文件其他按 fileId 操作的接口同一道闸。
-     */
-    @GetMapping("/stage/usage")
-    public Map<String, Object> stageUsage(
-            @PathVariable Long projectId,
-            @RequestParam(value = "folderId", required = false) Long folderId,
-            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        Long userId = getUserIdFromSession(sessionId);
-        if (userId == null) {
-            throw new UnauthorizedException("请先登录");
-        }
-        checkFileTreeAccess(projectId, userId);
-        if (folderId != null) {
-            checkFileInProject(folderId, projectId);
-        }
-        Map<String, Object> result = new HashMap<>();
-        result.put("code", 0);
-        result.put("data", stageQuotaService.usage(folderId));
-        return result;
-    }
 
     /**
      * 按相对路径解析 fileId（计划审阅 dev-board#1022）：历史回放没有 artifact saved 事件，
@@ -207,6 +178,32 @@ public class ProjectFileController {
                 "clientVisible", file.getClientVisible(), "canManageAccess", fileAccess.canManageAccess(file, userId))));
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.UserActivityLogService activityLog;
+
+    void setActivityLogForTest(com.checkba.service.UserActivityLogService activityLog) { this.activityLog = activityLog; }
+
+    /** Set or undo 「不给 AI 看」 (dev-board#2801): body {aiBlocked: boolean, redactedFileId?: number}. */
+    @PutMapping("/{fileId}/ai-access")
+    public ResponseEntity<Map<String, Object>> updateAiAccess(@PathVariable Long projectId,
+            @PathVariable Long fileId, @RequestBody Map<String, Object> request,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) throw new UnauthorizedException("请先登录");
+        if (!projectMemberService.hasReadPermission(projectId, userId)) throw new com.checkba.service.ProjectFileAccessService.FileAccessDeniedException();
+        checkFileInProject(fileId, projectId);
+        Object copy = request.get("redactedFileId");
+        if (!(request.get("aiBlocked") instanceof Boolean blocked) || (copy != null && !(copy instanceof Integer) && !(copy instanceof Long))) {
+            return ResponseEntity.badRequest().body(Map.of("code", 400, "message", com.checkba.service.LangText.of("aiBlocked 必须为布尔值", "aiBlocked must be a boolean")));
+        }
+        ProjectFile file = fileAccess.setAiBlocked(projectFileService.getFile(fileId), userId, blocked, copy == null ? null : ((Number) copy).longValue());
+        if (activityLog != null) {
+            activityLog.logActivity(userId, blocked ? "file_ai_block" : "file_ai_allow", fileId, file.getName(), null, null, projectId);
+        }
+        if (projectRagService != null) projectRagService.refreshProjectKnowledge(String.valueOf(projectId));
+        return ResponseEntity.ok(Map.of("code", 0, "data", Map.of("fileId", fileId, "aiBlocked", Boolean.TRUE.equals(file.getAiBlocked()))));
+    }
+
     private void checkFileTreeAccess(Long projectId, Long userId) {
          if (!projectMemberService.hasReadPermission(projectId, userId)) {
               throw new IllegalArgumentException(com.checkba.service.LangText.of("无权访问该项目", "You do not have access to this project"));
@@ -224,6 +221,14 @@ public class ProjectFileController {
     private void checkFileWriteAccess(Long projectId, Long userId) {
         checkFileTreeAccess(projectId, userId);
         if (!projectMemberService.hasWritePermission(projectId, userId)) {
+            throw new IllegalArgumentException(com.checkba.service.LangText.of("无权修改该项目的文件", "You do not have permission to modify files in this project"));
+        }
+    }
+
+    /** 删除类操作：与写权限相同，但案卷没有负责人时仍可清理（dev-board#2715）。 */
+    private void checkFileCleanupAccess(Long projectId, Long userId) {
+        checkFileTreeAccess(projectId, userId);
+        if (!projectMemberService.hasCleanupPermission(projectId, userId)) {
             throw new IllegalArgumentException(com.checkba.service.LangText.of("无权修改该项目的文件", "You do not have permission to modify files in this project"));
         }
     }
@@ -399,6 +404,14 @@ public class ProjectFileController {
         // 存储键一律由服务端按 projectId + 目录结构生成：请求体里的 filePath 曾被原样落库，
         // 可指向他人项目的文件，再借这条记录下载/覆盖对方的文档。
         // wpsFileId 同理由服务端生成（dev-board#1035）：客户端传的一律忽略，免得撞号或冒用会话文件夹的标记
+        // uniqueName：同名自动加序号，新文件不与任何已有文件（含回收站里的、磁盘上没登记的）共用存储路径
+        if (request.isUniqueName()) {
+            ProjectFile unique = projectFileService.createFile(projectId, request.getParentId(), request.getName(),
+                    request.getFileType(), request.getFileSize(), null, projectFileService.generateWpsFileId(projectId),
+                    userId, ProjectFileService.ConflictPolicy.RENAME);
+            unique.setUniquePath(true);
+            return unique;
+        }
         ProjectFile created = projectFileService.createFile(
                 projectId,
                 request.getParentId(),
@@ -415,6 +428,21 @@ public class ProjectFileController {
             projectFileService.markBlankDraft(created);
         }
         return created;
+    }
+
+    /** 欢迎页「先试一件事」的示例文件（全部虚构）。POST /api/projects/{projectId}/files/sample {kind: contract|scan, reuse?: 上次建的文件编号} */
+    @PostMapping("/sample")
+    public ProjectFile createSample(
+            @PathVariable Long projectId,
+            @RequestBody Map<String, String> body,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) throw new UnauthorizedException("请先登录");
+        checkFileWriteAccess(projectId, userId);
+        String reuse = body.get("reuse");
+        return projectFileService.createSample(projectId, com.checkba.storage.SampleDocuments.of(body.get("kind")),
+                reuse != null && reuse.matches("\\d{1,18}") ? Long.valueOf(reuse) : null,
+                body.get("reuseName"), userId);
     }
 
     /** 已完成的 DOCX 比对稿一次性入库；绝不创建空白占位文件。 */
@@ -436,9 +464,9 @@ public class ProjectFileController {
             // 与普通上传完成后同源；service 返回时事务和最终字节已提交。
             java.util.concurrent.CompletableFuture.runAsync(() -> {
                 try { projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), created.getFilePath()); }
-                catch (Exception e) { log.warn("比对稿索引失败 fileId={}", created.getId(), e); }
+                catch (Exception e) { log.warn("比对稿索引失败 fileId={}", created.getId(), LogSafe.trace(e)); }
                 try { autoTaggingService.autoTagFile(projectId, created.getId(), created.getFilePath(), userId); }
-                catch (Exception e) { log.warn("比对稿自动标签失败 fileId={}", created.getId(), e); }
+                catch (Exception e) { log.warn("比对稿自动标签失败 fileId={}", created.getId(), LogSafe.trace(e)); }
             });
             return ResponseEntity.ok(created);
         } catch (ProjectFileService.ComparisonSourceChangedException e) {
@@ -500,12 +528,12 @@ public class ProjectFileController {
                 try {
                     projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), storagePath);
                 } catch (Exception e) {
-                    log.error("导入本机文件后 RAG 索引失败: {}", storagePath, e);
+                    log.error("导入本机文件后 RAG 索引失败: fileId={}", imported.getId(), LogSafe.trace(e));
                 }
                 try {
                     autoTaggingService.autoTagFile(projectId, imported.getId(), storagePath, userId);
                 } catch (Exception e) {
-                    log.error("导入本机文件后自动打标签失败: {}", storagePath, e);
+                    log.error("导入本机文件后自动打标签失败: fileId={}", imported.getId(), LogSafe.trace(e));
                 }
             }
         });
@@ -549,9 +577,9 @@ public class ProjectFileController {
         if (userId == null) {
             throw new UnauthorizedException("请先登录");
         }
-        checkFileWriteAccess(projectId, userId);
+        checkFileCleanupAccess(projectId, userId);
         checkFileInProject(fileId, projectId);
-        projectFileService.delete(fileId, userId);
+        projectFileService.deleteByHand(fileId, userId);
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
         result.put("message", com.checkba.service.LangText.of("删除成功", "Deleted successfully"));
@@ -571,7 +599,7 @@ public class ProjectFileController {
         if (userId == null) {
             throw new UnauthorizedException("请先登录");
         }
-        checkFileWriteAccess(projectId, userId);
+        checkFileCleanupAccess(projectId, userId);
         projectFileService.batchDelete(projectId, request, userId);
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
@@ -745,7 +773,8 @@ public class ProjectFileController {
         }
         checkFileWriteAccess(projectId, userId);
         List<Long> fileIds = request == null ? null : request.getFileIds();
-        var conversion = projectFilePdfService.mergeFilesToPdfReport(projectId, fileIds, userId);
+        var conversion = projectFilePdfService.mergeFilesToPdfReport(projectId, fileIds, userId,
+                request == null ? null : request.getProgressId());
         ProjectFile created = conversion.file();
         triggerPostFileCreationHooks(projectId, created, userId);
         Map<String, Object> result = new HashMap<>();
@@ -756,6 +785,26 @@ public class ProjectFileController {
         return result;
     }
 
+    /**
+     * 进行中的合并正在处理第几份（dev-board#2485）；没有这个进度号或已结束时为 0。
+     * GET /api/projects/{projectId}/files/batch/merge-pdf/progress
+     */
+    @GetMapping("/batch/merge-pdf/progress")
+    public Map<String, Object> mergeToPdfProgress(
+            @PathVariable Long projectId,
+            @RequestParam String progressId,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) {
+            throw new UnauthorizedException("请先登录");
+        }
+        checkFileWriteAccess(projectId, userId);
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 0);
+        result.put("data", Map.of("current", projectFilePdfService.mergeProgress(projectId, progressId, userId)));
+        return result;
+    }
+
     private void triggerPostFileCreationHooks(Long projectId, ProjectFile created, Long userId) {
         if (created == null || (projectRagService == null && autoTaggingService == null)) return;
         java.util.concurrent.CompletableFuture.runAsync(() -> {
@@ -763,14 +812,14 @@ public class ProjectFileController {
                 try {
                     projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), created.getFilePath());
                 } catch (Exception e) {
-                    log.warn("生成 PDF 后 RAG 索引失败 fileId={}", created.getId(), e);
+                    log.warn("生成 PDF 后 RAG 索引失败 fileId={}", created.getId(), LogSafe.trace(e));
                 }
             }
             if (autoTaggingService != null) {
                 try {
                     autoTaggingService.autoTagFile(projectId, created.getId(), created.getFilePath(), userId);
                 } catch (Exception e) {
-                    log.warn("生成 PDF 后自动标签失败 fileId={}", created.getId(), e);
+                    log.warn("生成 PDF 后自动标签失败 fileId={}", created.getId(), LogSafe.trace(e));
                 }
             }
         });
@@ -866,7 +915,7 @@ public class ProjectFileController {
         if (userId == null) {
             throw new UnauthorizedException("请先登录");
         }
-        checkFileWriteAccess(projectId, userId);
+        checkFileCleanupAccess(projectId, userId);
         // 记录已经不在 = 彻底删除的目标已经达成，回成功（幂等）。常见于回收站批量彻底删除：
         // 先删的父文件夹级联带走了子行，紧接着对子行的请求此前在 checkFileInProject 就抛
         // 「文件不存在」——全站 HTTP 恒 200 + code:1，前端等的 404 永远不来，于是 100/104 失败、
@@ -876,7 +925,7 @@ public class ProjectFileController {
             checkFileInProject(fileId, projectId);
             // diskHandled 只在 local-mode 认（dev-board#1051）：桌面壳已把 permanent/disk-paths
             // 报出的路径送进系统废纸篓，这里只清行。服务端部署不认——那里没有人替它删磁盘。
-            projectFileService.permDelete(fileId, userId, localMode && diskHandled);
+            projectFileService.permDeleteByHand(fileId, userId, localMode && diskHandled);
         }
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
@@ -907,7 +956,7 @@ public class ProjectFileController {
             throw new IllegalArgumentException(com.checkba.service.LangText.of(
                     "当前部署不支持查询本机磁盘路径", "This deployment does not expose local disk paths"));
         }
-        checkFileWriteAccess(projectId, userId);
+        checkFileCleanupAccess(projectId, userId);
         List<String> paths = Collections.emptyList();
         if (projectFileService.findFile(fileId).isPresent()) {
             checkFileInProject(fileId, projectId);
@@ -946,7 +995,10 @@ public class ProjectFileController {
         private String name;
         private String fileType;
         private Long fileSize;
+        private boolean uniqueName;
 
+        public boolean isUniqueName() { return uniqueName; }
+        public void setUniqueName(boolean uniqueName) { this.uniqueName = uniqueName; }
         public Long getParentId() { return parentId; }
         public void setParentId(Long parentId) { this.parentId = parentId; }
         public String getName() { return name; }

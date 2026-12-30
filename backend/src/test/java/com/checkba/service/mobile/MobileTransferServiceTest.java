@@ -8,10 +8,12 @@ import com.checkba.model.entity.MobileMediaInbox;
 import com.checkba.model.entity.MobileTransferRequest;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectFile;
+import com.checkba.model.entity.User;
 import com.checkba.repository.AccountBindingRepository;
 import com.checkba.repository.MobileMediaInboxRepository;
 import com.checkba.repository.MobileTransferRequestRepository;
 import com.checkba.repository.ProjectRepository;
+import com.checkba.repository.UserRepository;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.ai.tools.WebTools;
 import org.junit.jupiter.api.AfterEach;
@@ -67,7 +69,17 @@ class MobileTransferServiceTest {
     @Autowired
     private ProjectRepository projectRepository;
     @Autowired
+    private UserRepository userRepository;
+    @Autowired
     private ProjectFileService projectFileService;
+    @Autowired
+    private com.checkba.storage.StorageServiceFactory storageFactory;
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactions;
+    @Autowired
+    private com.checkba.repository.MobileProjectManifestRepository manifests;
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @MockBean
     private TransferBillingClient billing;
@@ -92,6 +104,15 @@ class MobileTransferServiceTest {
         reset(blobStoreSpy, projectFileServiceSpy);
         bindAccount(USER_A, "acct-a");
         bindAccount(USER_B, "acct-b");
+        directory(USER_A, "dev-a", "42", "1");
+        directory(USER_A, "dev-b", "1");
+        directory(999L, "dev-x", "42");
+    }
+
+    /** 只有还在电脑目录里的案卷才能传（dev-board#3063）。 */
+    private void directory(Long userId, String deviceId, String... keys) {
+        relayStore.replaceDirectory(userId, deviceId, deviceId, java.util.Arrays.stream(keys)
+                .map(key -> new MobileRelayStoreService.DirEntry(key, "Synthetic " + key)).toList());
     }
 
     /**
@@ -118,6 +139,10 @@ class MobileTransferServiceTest {
     }
 
     private Project newProject(Long userId, String name) {
+        // 负责人没有账户行的项目是只读的（dev-board#2715）
+        if (!userRepository.existsById(userId)) {
+            jdbc.update("insert into app_users (id, username, display_name, password, role, subscription_type) values (?, ?, 'u', 'x', 'USER', 'FREE')", userId, "transfer-" + userId);
+        }
         Project p = new Project();
         p.setName(name);
         p.setProjectType("MAJOR_ASSET_RESTRUCTURING");
@@ -207,7 +232,7 @@ class MobileTransferServiceTest {
         String requestId = newRequestId();
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> service.pull(
                 USER_A, "dev-a", "42", "file-1", "a.pdf", 100, requestId));
-        assertTrue(e.getMessage().contains("Credits"), "实际: " + e.getMessage());
+        assertEquals("账户余额不足，请前往官网充值后重试", e.getMessage());
         assertTrue(transferRepository.findByUserIdAndRequestId(USER_A, requestId).isEmpty());
     }
 
@@ -244,6 +269,182 @@ class MobileTransferServiceTest {
 
         List<ProjectFile> root = projectFileService.getFilesByParent(project.getId(), null);
         assertTrue(root.stream().anyMatch(f -> Boolean.TRUE.equals(f.getIsFolder()) && "跨设备文件".equals(f.getName())));
+    }
+
+    private static final byte[] PULLED = "拉取到的内容\r\n".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] HELD = "项目里原有的另一份\r\n".getBytes(StandardCharsets.UTF_8);
+
+    private MobileTransferRequest stagedPull() {
+        relayStore.touchDevice(USER_A, "dev-a");
+        when(billing.charge(anyString(), anyLong(), anyString(), anyString()))
+                .thenReturn(new TransferBillingClient.ChargeResult(1, "ledger-held"));
+        MobileTransferRequest row = service.pull(USER_A, "dev-a", "42", "file-1", "合同.docx", PULLED.length, newRequestId());
+        service.upload(USER_A, row.getId(), new ByteArrayInputStream(PULLED), PULLED.length);
+        return transferRepository.findById(row.getId()).orElseThrow();
+    }
+
+    private String stored(String path) throws Exception {
+        try (var in = storageFactory.getStorageService().load(path).getInputStream()) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    /** 拉取要落的位置先放一份别的内容。 */
+    private String holdPlace(Long projectId, MobileTransferRequest row) {
+        String path = "projects/" + projectId + "/跨设备文件/" + row.getCreatedAt().toLocalDate() + "/"
+                + MobileTransferService.landedFileName(row.getFileName(), row.getRequestId());
+        storageFactory.getStorageService().save(path, new ByteArrayInputStream(HELD));
+        return path;
+    }
+
+    private ProjectFile registerHeld(Long projectId, MobileTransferRequest row, String path) {
+        ProjectFile root = projectFileService.createFolder(projectId, null, "跨设备文件", USER_A);
+        ProjectFile day = projectFileService.createFolder(projectId, root.getId(), row.getCreatedAt().toLocalDate().toString(), USER_A);
+        return projectFileService.registerFile(projectId, day.getId(), path.substring(path.lastIndexOf('/') + 1), "docx",
+                (long) HELD.length, path, null, USER_A);
+    }
+
+    private void assertSavedBeside(MobileTransferRequest row, Long projectId, String held) throws Exception {
+        Map<String, Object> result = service.saveToProject(USER_A, row.getId(), projectId);
+        ProjectFile saved = projectFileService.filesIncludingRecycled(projectId).stream()
+                .filter(f -> f.getId().equals(result.get("fileId"))).findFirst().orElseThrow();
+        assertAll(
+                () -> assertEquals(new String(HELD, StandardCharsets.UTF_8), stored(held), "the file already there must keep its bytes"),
+                () -> assertEquals(new String(PULLED, StandardCharsets.UTF_8), stored(saved.getFilePath()), "the pulled content must be saved"));
+        assertEquals("DELIVERED", transferRepository.findById(row.getId()).orElseThrow().getStatus());
+        assertEquals(result, service.saveToProject(USER_A, row.getId(), projectId), "saving again finds the same file");
+    }
+
+    @Test
+    @DisplayName("save-to-project：位置上有没登记的同名文件，那份内容不变，拉取的另存")
+    void saveToProjectKeepsAnUnregisteredFile() throws Exception {
+        MobileTransferRequest row = stagedPull();
+        Long projectId = newProject(USER_A, "占位-未登记").getId();
+        assertSavedBeside(row, projectId, holdPlace(projectId, row));
+    }
+
+    @Test
+    @DisplayName("save-to-project：位置被回收站里的同名文件占着，那份内容不变，拉取的另存")
+    void saveToProjectKeepsARecycledFile() throws Exception {
+        MobileTransferRequest row = stagedPull();
+        Long projectId = newProject(USER_A, "占位-回收站").getId();
+        String held = holdPlace(projectId, row);
+        projectFileService.delete(registerHeld(projectId, row, held).getId(), USER_A);
+        assertSavedBeside(row, projectId, held);
+    }
+
+    @Test
+    @DisplayName("save-to-project：在用的同名文件是另一份内容，不当成已保存，两份都在")
+    void saveToProjectDoesNotMistakeAnotherFileForThePulledOne() throws Exception {
+        MobileTransferRequest row = stagedPull();
+        Long projectId = newProject(USER_A, "占位-在用").getId();
+        String held = holdPlace(projectId, row);
+        registerHeld(projectId, row, held);
+        assertSavedBeside(row, projectId, held);
+    }
+
+    @Test
+    @DisplayName("save-to-project：登记失败时已放好的、原有的与中转原件都在，重试能存下")
+    void saveToProjectFailedRegistrationKeepsEverythingElse() throws Exception {
+        MobileTransferRequest row = stagedPull();
+        Long projectId = newProject(USER_A, "占位-登记失败").getId();
+        String held = holdPlace(projectId, row);
+        String numbered = held.replace(".docx", " (1).docx");
+        List<Boolean> placed = new java.util.ArrayList<>();
+        doAnswer(call -> {
+            placed.add(storageFactory.getStorageService().exists(numbered));
+            throw new IllegalStateException("registration refused");
+        }).when(projectFileServiceSpy).registerFile(anyLong(), any(), anyString(), any(), any(), anyString(), any(), anyLong());
+        assertThrows(IllegalStateException.class, () -> service.saveToProject(USER_A, row.getId(), projectId));
+        reset(projectFileServiceSpy);
+        assertEquals(List.of(true), placed, "the file was in place when the registration failed");
+        assertEquals(new String(PULLED, StandardCharsets.UTF_8), stored(numbered),
+                "another save may already have registered this file, so it must stay");
+        assertEquals("STAGED", transferRepository.findById(row.getId()).orElseThrow().getStatus());
+        assertSavedBeside(row, projectId, held);
+    }
+
+    @Test
+    @DisplayName("save-to-project：登记失败留下的那份，重试时直接登记，不多出一份")
+    void saveToProjectRetryRegistersWhatTheFailedSaveLeft() throws Exception {
+        MobileTransferRequest row = stagedPull();
+        Long projectId = newProject(USER_A, "登记失败-重试").getId();
+        List<String> placed = new java.util.ArrayList<>();
+        doAnswer(call -> {
+            placed.add(call.getArgument(5));
+            throw new IllegalStateException("registration refused");
+        }).when(projectFileServiceSpy).registerFile(anyLong(), any(), anyString(), any(), any(), anyString(), any(), anyLong());
+        assertThrows(IllegalStateException.class, () -> service.saveToProject(USER_A, row.getId(), projectId));
+        reset(projectFileServiceSpy);
+        assertEquals(1, placed.size());
+        assertEquals(new String(PULLED, StandardCharsets.UTF_8), stored(placed.get(0)));
+        Map<String, Object> result = service.saveToProject(USER_A, row.getId(), projectId);
+        List<ProjectFile> files = projectFileService.filesIncludingRecycled(projectId).stream()
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder())).toList();
+        assertEquals(1, files.size());
+        assertEquals(result.get("fileId"), files.get(0).getId());
+        assertEquals(placed.get(0), files.get(0).getFilePath());
+    }
+
+    @Test
+    @DisplayName("save-to-project：数据库没提交成功，中转原件还在，重试能存下且只有一份")
+    void saveToProjectKeepsTheOriginalWhenTheCommitFails() throws Exception {
+        MobileTransferRequest row = stagedPull();
+        String original = row.getStoragePath();
+        Long projectId = newProject(USER_A, "提交失败").getId();
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> {
+            service.saveToProject(USER_A, row.getId(), projectId);
+            status.setRollbackOnly();
+        });
+        MobileTransferRequest after = transferRepository.findById(row.getId()).orElseThrow();
+        assertEquals("STAGED", after.getStatus());
+        assertEquals(original, after.getStoragePath());
+        assertTrue(blobStoreSpy.exists(original), "the relay original must outlive a failed commit");
+
+        Map<String, Object> result = service.saveToProject(USER_A, row.getId(), projectId);
+        List<ProjectFile> files = projectFileService.filesIncludingRecycled(projectId).stream()
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder())).toList();
+        assertEquals(1, files.size());
+        assertEquals(result.get("fileId"), files.get(0).getId());
+        assertEquals(new String(PULLED, StandardCharsets.UTF_8), stored(files.get(0).getFilePath()));
+        MobileTransferRequest saved = transferRepository.findById(row.getId()).orElseThrow();
+        assertEquals("DELIVERED", saved.getStatus());
+        assertNull(saved.getStoragePath());
+        assertFalse(blobStoreSpy.exists(original));
+    }
+
+    @Test
+    @DisplayName("save-to-project：存好以后原件没删掉，位置不丢，定时清理再删")
+    void saveToProjectRemembersAnOriginalItCouldNotDelete() {
+        MobileTransferRequest row = stagedPull();
+        String original = row.getStoragePath();
+        Long projectId = newProject(USER_A, "原件没删掉").getId();
+        doNothing().when(blobStoreSpy).deleteQuietly(original);
+        service.saveToProject(USER_A, row.getId(), projectId);
+        MobileTransferRequest saved = transferRepository.findById(row.getId()).orElseThrow();
+        assertEquals("DELIVERED", saved.getStatus());
+        assertEquals(original, saved.getStoragePath(), "a copy that still exists must stay on record");
+
+        reset(blobStoreSpy);
+        service.cleanupExpired();
+        MobileTransferRequest cleaned = transferRepository.findById(row.getId()).orElseThrow();
+        assertEquals("DELIVERED", cleaned.getStatus());
+        assertNull(cleaned.getStoragePath());
+        assertFalse(blobStoreSpy.exists(original));
+    }
+
+    @Test
+    @DisplayName("save-to-project：位置上没登记的文件就是同一份内容，直接登记，不另存")
+    void saveToProjectRegistersTheSameContentAlreadyInPlace() throws Exception {
+        MobileTransferRequest row = stagedPull();
+        Long projectId = newProject(USER_A, "占位-同一份").getId();
+        String path = holdPlace(projectId, row);
+        storageFactory.getStorageService().save(path, new ByteArrayInputStream(PULLED));
+        Map<String, Object> result = service.saveToProject(USER_A, row.getId(), projectId);
+        List<ProjectFile> rows = projectFileService.filesIncludingRecycled(projectId);
+        assertEquals(1, rows.size());
+        assertEquals(rows.get(0).getId(), result.get("fileId"));
+        assertEquals(path, rows.get(0).getFilePath());
     }
 
     @Test
@@ -426,6 +627,103 @@ class MobileTransferServiceTest {
     }
 
     // ==================== 门铃：新命令行即刻叫 B 来取 ====================
+
+    @Test
+    @DisplayName("同一投送请求重复到达：后到的那次不删先到那份的中转原件，接收端仍能取到")
+    void aDuplicatePushKeepsTheContentOfTheFirst() throws Exception {
+        when(billing.charge(any(), anyLong(), anyString(), anyString()))
+                .thenReturn(new TransferBillingClient.ChargeResult(2, "ledger-dup"));
+        Project p = newProject(USER_A, "重复投送的项目");
+        byte[] content = "duplicate push".getBytes(StandardCharsets.UTF_8);
+        ProjectFile file = projectFileService.createFile(p.getId(), null, "dup.txt", "txt",
+                (long) content.length, null, null, USER_A);
+        storageFactory.getStorageService().save(file.getFilePath(), new ByteArrayInputStream(content));
+        // 有账户行时两次投送会排队，撞不到一起；没有行可锁时才会
+        jdbc.update("delete from app_users where id = ?", USER_A);
+        String requestId = newRequestId();
+        var first = new java.util.concurrent.atomic.AtomicReference<MobileTransferRequest>();
+        var entered = new java.util.concurrent.atomic.AtomicBoolean();
+        // 后到的那次已经查过「没有这一行」、写好暂存；先到的那次在它建行之前提交
+        doAnswer(call -> {
+            Object stored = call.callRealMethod();
+            if (entered.compareAndSet(false, true)) {
+                Thread other = new Thread(() -> first.set(service.push(USER_A, "dev-b", "1", file.getId(), requestId)));
+                other.start();
+                other.join(30_000);
+            }
+            return stored;
+        }).when(blobStoreSpy).put(eq(USER_A), eq(requestId), any(), anyLong());
+
+        try {
+            MobileTransferRequest second = service.push(USER_A, "dev-b", "1", file.getId(), requestId);
+            assertEquals(first.get().getId(), second.getId());
+        } catch (RuntimeException conflict) {
+            // 撞约束后事务不能再读时报错也可以：客户端用同一编号重试即拿到先到的那一行
+            if (first.get() == null) throw conflict;
+        }
+
+        assertNotNull(first.get(), "先到的那次应已存好");
+        MobileTransferRequest row = transferRepository.findByUserIdAndRequestId(USER_A, requestId).orElseThrow();
+        assertEquals("STAGED", row.getStatus());
+        try (var in = service.content(USER_A, row.getId()).stream()) {
+            assertArrayEquals(content, in.readAllBytes());
+        }
+        assertEquals(row.getId(), service.push(USER_A, "dev-b", "1", file.getId(), requestId).getId());
+    }
+
+    @Test
+    @DisplayName("同一投送请求同时到达：后到的等先到的办完，只扣一次、不退款、原件只写一次")
+    void simultaneousDuplicatePushesChargeAndStageOnce() throws Exception {
+        User user = new User();
+        user.setUsername("push-" + UUID.randomUUID());
+        user.setPassword("x");
+        user.setDisplayName("投送测试");
+        Long userId = userRepository.save(user).getId();
+        bindAccount(userId, "acct-dup");
+        directory(userId, "dev-b", "1");
+        when(billing.charge(any(), anyLong(), anyString(), anyString()))
+                .thenReturn(new TransferBillingClient.ChargeResult(2, "ledger-same"));
+        Project p = newProject(userId, "同时投送的项目");
+        byte[] content = "simultaneous push".getBytes(StandardCharsets.UTF_8);
+        ProjectFile file = projectFileService.createFile(p.getId(), null, "same.txt", "txt",
+                (long) content.length, null, null, userId);
+        storageFactory.getStorageService().save(file.getFilePath(), new ByteArrayInputStream(content));
+        String requestId = newRequestId();
+        var firstStaging = new java.util.concurrent.CountDownLatch(1);
+        var secondDone = new java.util.concurrent.CountDownLatch(1);
+        var puts = new java.util.concurrent.atomic.AtomicInteger();
+        // 先到的停在暂存这一步，让后到的有机会往下走；后到的若也走到暂存，就让它失败
+        doAnswer(call -> {
+            if (puts.incrementAndGet() > 1) throw new IllegalStateException("disk full");
+            firstStaging.countDown();
+            secondDone.await(700, java.util.concurrent.TimeUnit.MILLISECONDS);
+            return call.callRealMethod();
+        }).when(blobStoreSpy).put(eq(userId), eq(requestId), any(), anyLong());
+
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> service.push(userId, "dev-b", "1", file.getId(), requestId));
+            assertTrue(firstStaging.await(30, java.util.concurrent.TimeUnit.SECONDS));
+            var second = pool.submit(() -> {
+                try {
+                    return service.push(userId, "dev-b", "1", file.getId(), requestId);
+                } finally {
+                    secondDone.countDown();
+                }
+            });
+            Long id = first.get(30, java.util.concurrent.TimeUnit.SECONDS).getId();
+            verify(billing, never()).refund(any(), any(), any());
+            assertEquals(id, second.get(30, java.util.concurrent.TimeUnit.SECONDS).getId());
+            verify(billing, times(1)).charge(any(), anyLong(), anyString(), anyString());
+            verify(billing, never()).refund(any(), any(), any());
+            assertEquals(1, puts.get());
+            try (var in = service.content(userId, id).stream()) {
+                assertArrayEquals(content, in.readAllBytes());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
 
     @Test
     @DisplayName("LIST/PULL/PUSH 建行后各按一次门铃（kind=transfer）；按不响也不影响建行")
@@ -615,5 +913,234 @@ class MobileTransferServiceTest {
         service.cleanupExpired();
         assertEquals("EXPIRED", transferRepository.findById(row.getId()).orElseThrow().getStatus());
         verifyNoInteractions(billing);
+    }
+
+    // ==================== 案卷删除后（dev-board#3063） ====================
+
+    @Test
+    @DisplayName("案卷删除：办完的记录只留费用，文件名、清单、文件编号和失败原因都清掉；别的案卷、设备、用户的不动")
+    void aDeletedCaseLeavesOnlyWhatTheChargeNeeds() {
+        List<MobileTransferRequest> gone = List.of(finished(USER_A, "dev-a", "42", "PULL", "DELIVERED"),
+                finished(USER_A, "dev-a", "42", "LIST", "DONE"), finished(USER_A, "dev-a", "42", "PULL", "FAILED"),
+                finished(USER_A, "dev-a", "42", "PUSH", "EXPIRED"));
+        List<MobileTransferRequest> kept = List.of(finished(USER_A, "dev-a", "1", "PULL", "DELIVERED"),
+                finished(USER_A, "dev-b", "42", "PULL", "DELIVERED"), finished(USER_B, "dev-a", "42", "PULL", "DELIVERED"));
+
+        service.endForDeletedProject(USER_A, "dev-a", "42");
+
+        for (MobileTransferRequest before : gone) {
+            MobileTransferRequest after = transferRepository.findById(before.getId()).orElseThrow();
+            assertNoContent(after);
+            assertEquals(before.getStatus(), after.getStatus());
+            assertEquals(before.getRequestId(), after.getRequestId());
+            assertEquals(7, after.getChargedCredits());
+            assertEquals("ledger-old", after.getChargeLedgerId());
+            assertEquals(10L, after.getFileSize());
+            assertNotNull(after.getRefundedAt());
+        }
+        for (MobileTransferRequest before : kept) {
+            MobileTransferRequest after = transferRepository.findById(before.getId()).orElseThrow();
+            assertEquals("secret.pdf", after.getFileName());
+            assertEquals("[\"secret.pdf\"]", after.getPayloadJson());
+            assertEquals("file-9", after.getRemoteFileId());
+            assertEquals("could not read secret.pdf", after.getErrorMessage());
+        }
+        verify(billing, never()).refund(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("案卷删除：没办完的结束并退款一次，中转原件删掉；再来一次什么都不变")
+    void whatWasStillOpenIsEndedAndRefundedOnce() throws Exception {
+        relayStore.touchDevice(USER_A, "dev-a");
+        when(billing.charge(anyString(), anyLong(), anyString(), anyString()))
+                .thenReturn(new TransferBillingClient.ChargeResult(4, "ledger-pull"), new TransferBillingClient.ChargeResult(5, "ledger-staged"),
+                        new TransferBillingClient.ChargeResult(6, "ledger-push"));
+        MobileTransferRequest listing = service.list(USER_A, "dev-a", "42", newRequestId());
+        MobileTransferRequest pulling = service.pull(USER_A, "dev-a", "42", "file-1", "secret.pdf", 10, newRequestId());
+        MobileTransferRequest staged = service.pull(USER_A, "dev-a", "42", "file-2", "secret.pdf", 5, newRequestId());
+        service.upload(USER_A, staged.getId(), new ByteArrayInputStream("bytes".getBytes(StandardCharsets.UTF_8)), 5);
+        MobileTransferRequest pushed = service.push(USER_A, "dev-a", "42", ownFile().getId(), newRequestId());
+        List<String> originals = List.of(transferRepository.findById(staged.getId()).orElseThrow().getStoragePath(), pushed.getStoragePath());
+        for (String original : originals) assertTrue(blobStoreSpy.exists(original));
+
+        for (int time = 0; time < 2; time++) {
+            service.endForDeletedProject(USER_A, "dev-a", "42");
+
+            for (MobileTransferRequest before : List.of(listing, pulling, staged, pushed)) {
+                MobileTransferRequest after = transferRepository.findById(before.getId()).orElseThrow();
+                assertEquals("FAILED", after.getStatus());
+                assertNoContent(after);
+                assertNull(after.getStoragePath());
+                assertEquals(before.getChargedCredits(), after.getChargedCredits());
+                assertEquals(before.getChargeLedgerId() != null, after.getRefundedAt() != null);
+            }
+            for (String original : originals) assertFalse(blobStoreSpy.exists(original), "中转原件还在");
+            verify(billing, times(3)).refund(anyString(), anyString(), anyString());
+        }
+        verify(billing).refund("acct-a", "ledger-pull", "xferrf-" + pulling.getRequestId());
+        verify(billing).refund("acct-a", "ledger-staged", "xferrf-" + staged.getRequestId());
+        verify(billing).refund("acct-a", "ledger-push", "xferrf-" + pushed.getRequestId());
+    }
+
+    @Test
+    @DisplayName("案卷删除：当时没退成的，照旧由定时补退退掉")
+    void aRefundThatFailedIsRetriedAfterTheCaseIsGone() {
+        relayStore.touchDevice(USER_A, "dev-a");
+        when(billing.charge(anyString(), anyLong(), anyString(), anyString()))
+                .thenReturn(new TransferBillingClient.ChargeResult(4, "ledger-late"));
+        doThrow(new RuntimeException("offline")).doNothing().when(billing).refund(anyString(), eq("ledger-late"), anyString());
+        MobileTransferRequest row = service.pull(USER_A, "dev-a", "42", "file-1", "secret.pdf", 10, newRequestId());
+
+        service.endForDeletedProject(USER_A, "dev-a", "42");
+        MobileTransferRequest ended = transferRepository.findById(row.getId()).orElseThrow();
+        assertEquals("FAILED", ended.getStatus());
+        assertNoContent(ended);
+        assertNull(ended.getRefundedAt());
+
+        service.cleanupExpired();
+        assertNotNull(transferRepository.findById(row.getId()).orElseThrow().getRefundedAt());
+    }
+
+    @Test
+    @DisplayName("案卷删除：电脑晚到的清单不再收，文件名不会写回来")
+    void aLateFileListIsRefused() {
+        relayStore.touchDevice(USER_A, "dev-a");
+        MobileTransferRequest row = service.list(USER_A, "dev-a", "42", newRequestId());
+        relayStore.removeDirectoryEntry(USER_A, "dev-a", "42");
+        service.endForDeletedProject(USER_A, "dev-a", "42");
+
+        assertThrows(IllegalArgumentException.class, () -> service.submitFiles(USER_A, row.getId(),
+                List.of(Map.of("id", "1", "name", "secret.pdf", "path", "secret.pdf", "size", 1)), 1));
+
+        assertNoContent(transferRepository.findById(row.getId()).orElseThrow());
+        assertTrue(manifests.findByUserIdAndDeviceIdAndProjectKey(USER_A, "dev-a", "42").isEmpty());
+    }
+
+    @Test
+    @DisplayName("案卷删除：目录已撤、传输还没结束的空当里交来的清单也不收")
+    void aFileListSentBetweenTheTwoStepsIsRefused() {
+        relayStore.touchDevice(USER_A, "dev-a");
+        MobileTransferRequest row = service.list(USER_A, "dev-a", "42", newRequestId());
+        relayStore.removeDirectoryEntry(USER_A, "dev-a", "42");
+
+        assertThrows(IllegalArgumentException.class, () -> service.submitFiles(USER_A, row.getId(),
+                List.of(Map.of("id", "1", "name", "secret.pdf", "path", "secret.pdf", "size", 1)), 1));
+
+        assertTrue(manifests.findByUserIdAndDeviceIdAndProjectKey(USER_A, "dev-a", "42").isEmpty());
+    }
+
+    @Test
+    @DisplayName("案卷删除：正在删时到的查清单、拉取和清单应答都等它删完，再说项目不存在，不扣费")
+    void whatArrivesDuringTheDeletionWaitsForItAndIsRefused() throws Exception {
+        User user = new User();
+        user.setUsername("deleting-" + UUID.randomUUID());
+        user.setPassword("x");
+        user.setDisplayName("Synthetic");
+        Long userId = userRepository.save(user).getId();
+        bindAccount(userId, "acct-deleting");
+        directory(userId, "dev-a", "42", "1");
+        relayStore.touchDevice(userId, "dev-a");
+        when(billing.charge(any(), anyLong(), anyString(), anyString()))
+                .thenReturn(new TransferBillingClient.ChargeResult(2, "ledger-none"));
+        Long listing = service.list(userId, "dev-a", "42", newRequestId()).getId();
+        var deleting = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            var deletion = pool.submit(() -> new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> {
+                relayStore.removeDirectoryEntry(userId, "dev-a", "42");
+                deleting.countDown();
+                try {
+                    release.await(8, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+            }));
+            assertTrue(deleting.await(20, java.util.concurrent.TimeUnit.SECONDS));
+            Map<String, java.util.concurrent.Future<?>> late = new java.util.LinkedHashMap<>();
+            late.put("list", pool.submit(() -> service.list(userId, "dev-a", "42", newRequestId())));
+            late.put("pull", pool.submit(() -> service.pull(userId, "dev-a", "42", "file-1", "secret.pdf", 10, newRequestId())));
+            late.put("submit", pool.submit(() -> service.submitFiles(userId, listing,
+                    List.of(Map.of("id", "1", "name", "secret.pdf", "path", "secret.pdf", "size", 1)), 1)));
+            Thread.sleep(700);
+            late.forEach((what, call) -> assertFalse(call.isDone(), what + " 没有等案卷删完"));
+            release.countDown();
+            deletion.get(20, java.util.concurrent.TimeUnit.SECONDS);
+            for (var call : late.values()) {
+                var refused = assertThrows(java.util.concurrent.ExecutionException.class, () -> call.get(20, java.util.concurrent.TimeUnit.SECONDS));
+                assertEquals("项目不存在", refused.getCause().getMessage());
+            }
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+        assertEquals(1, transferRepository.findByUserId(userId).size());
+        assertTrue(manifests.findByUserIdAndDeviceIdAndProjectKey(userId, "dev-a", "42").isEmpty());
+        verify(billing, never()).charge(any(), anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("案卷删除：已经不在电脑目录里的案卷，查清单、拉取、投送都在扣费之前拒绝")
+    void nothingNewStartsForACaseThatIsGone() throws Exception {
+        relayStore.touchDevice(USER_A, "dev-a");
+        when(billing.charge(anyString(), anyLong(), anyString(), anyString()))
+                .thenReturn(new TransferBillingClient.ChargeResult(4, "ledger-none"));
+        Long file = ownFile().getId();
+        relayStore.removeDirectoryEntry(USER_A, "dev-a", "42");
+
+        for (org.junit.jupiter.api.function.Executable start : List.<org.junit.jupiter.api.function.Executable>of(
+                () -> service.list(USER_A, "dev-a", "42", newRequestId()),
+                () -> service.pull(USER_A, "dev-a", "42", "file-1", "secret.pdf", 10, newRequestId()),
+                () -> service.pullIntoProject(USER_A, "dev-a", "42", "file-1", "secret.pdf", 10, newRequestId(), null),
+                () -> service.push(USER_A, "dev-a", "42", file, newRequestId()))) {
+            IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, start);
+            assertTrue(refused.getMessage().contains("项目不存在"), refused.getMessage());
+        }
+
+        assertEquals(0, transferRepository.count());
+        verify(billing, never()).charge(anyString(), anyLong(), anyString(), anyString());
+        verify(desktopStream, never()).nudge(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("案卷删除：删除前读到的旧行后存，也不会把文件名写回来")
+    void anOlderCopyOfTheRowDoesNotBringTheNameBack() {
+        Long id = finished(USER_A, "dev-a", "42", "PULL", "DELIVERED").getId();
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> {
+            MobileTransferRequest older = transferRepository.findById(id).orElseThrow();
+            java.util.concurrent.CompletableFuture.runAsync(() -> service.endForDeletedProject(USER_A, "dev-a", "42")).join();
+            older.setFileSize(11L);
+        });
+        MobileTransferRequest after = transferRepository.findById(id).orElseThrow();
+        assertEquals(11L, after.getFileSize());
+        assertNoContent(after);
+    }
+
+    /** 早已办完的一笔：每一列能带内容的都带着。 */
+    private MobileTransferRequest finished(Long userId, String deviceId, String key, String kind, String status) {
+        MobileTransferRequest row = new MobileTransferRequest();
+        row.setUserId(userId); row.setRequestId(newRequestId()); row.setKind(kind); row.setStatus(status);
+        row.setDeviceId(deviceId); row.setProjectKey(key); row.setRemoteFileId("file-9"); row.setFileName("secret.pdf");
+        row.setFileSize(10L); row.setPayloadJson("[\"secret.pdf\"]"); row.setErrorMessage("could not read secret.pdf");
+        row.setChargedCredits(7); row.setChargeLedgerId("ledger-old"); row.setRefundedAt(LocalDateTime.now());
+        row.setCreatedAt(LocalDateTime.now()); row.setUpdatedAt(LocalDateTime.now());
+        return transferRepository.saveAndFlush(row);
+    }
+
+    private ProjectFile ownFile() throws Exception {
+        Project project = newProject(USER_A, "Synthetic source");
+        byte[] content = "synthetic".getBytes(StandardCharsets.UTF_8);
+        ProjectFile file = projectFileService.createFile(project.getId(), null, "secret.txt", "txt", (long) content.length, null, null, USER_A);
+        storageFactory.getStorageService().save(file.getFilePath(), new ByteArrayInputStream(content));
+        return file;
+    }
+
+    /** 失败的仍要说一句为什么，但不能带文件名。 */
+    private static void assertNoContent(MobileTransferRequest row) {
+        assertNull(row.getFileName());
+        assertNull(row.getPayloadJson());
+        assertNull(row.getRemoteFileId());
+        if ("FAILED".equals(row.getStatus())) assertEquals("电脑上已删除这个项目，传输已结束", row.getErrorMessage());
+        else assertNull(row.getErrorMessage());
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export default {
-  historicalDiscussion: '历史讨论', cloudClient: '可查看项目助手的共享回复；由项目内部成员使用平台 AI 额度发起回复。',
+  historicalDiscussion: '历史讨论', cloudClient: '可查看项目助手的共享回复；由项目内部成员使用平台 AI 发起回复（按用量扣费）。',
   assistantShared: '云端助手群聊 · 群成员可见', assistantPrivate: '云端助手私聊 · 仅你可见',
   chatType: '会话类型', unreadCount: '{count} 条待看或待处理',
   openAssistantProject: '请先打开助手所属的项目，再请求项目资料回复。',
@@ -20,9 +20,9 @@ export default {
   noMessages: '还没有消息，开始讨论吧。', older: '加载更早消息', sendFailed: '发送未确认，内容已保留。', retrySend: '重试发送',
   askAssistant: '请助手回复', waiting: '正在等待助手回复…', running: '助手正在回复…', admissionPending: '助手请求正在处理中，请稍后重试。',
   replyFailed: '助手暂未完成回复。', retryReply: '重试助手回复', message: '这条消息',
-  cloudGroup: '使用平台 AI 额度，结合本群公开材料在云端回复。',
-  cloudPrivate: '使用平台 AI 额度，结合你可读的项目资料在云端回复。',
-  cloudScope: '使用平台 AI 额度，结合本层级共享信息在云端回复。',
+  cloudGroup: '使用平台 AI（按用量扣费），结合本群公开材料在云端回复。',
+  cloudPrivate: '使用平台 AI（按用量扣费），结合你可读的项目资料在云端回复。',
+  cloudScope: '使用平台 AI（按用量扣费），结合本层级共享信息在云端回复。',
   contextDetails: '上下文与模型', contextPrivate: '项目概况、文件目录及部分材料正文会随提问发送；不使用本机选择的模型。',
   contextShared: '群内消息与已公开附件可用于回复；不使用本机选择的模型。',
   contextScope: '使用团队或律所共享信息；不使用本机选择的模型。',
@@ -40,7 +40,7 @@ export default {
   "inviteValidity": "邀请码 24 小时内有效，只能使用一次；生成新码后旧码失效。",
   "inviteGenerate": "确认生成",
   "inviteHintMember": "持码人可加入会话并查看此前的消息。请仅交给预期成员。有效期至 {time}。",
-  "inviteJoinHow": "对方需用自己的 AI WorkDeck 账号登录应用，在“{center} → {chats} → {join}”或“{plugin}”中输入此码；客户门户不能使用此码。",
+  "inviteJoinHow": "对方需用自己的 [[brand]] 账号登录应用，在“{center} → {chats} → {join}”或“{plugin}”中输入此码；客户门户不能使用此码。",
   "inviteCopy": "复制邀请码",
   "inviteCopied": "已复制",
   "inviteDone": "完成",

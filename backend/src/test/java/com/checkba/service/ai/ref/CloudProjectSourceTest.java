@@ -41,7 +41,7 @@ class CloudProjectSourceTest {
     private final CloudProjectSource src = new CloudProjectSource(fileService, members, extractor, access);
 
     @org.junit.jupiter.api.BeforeEach void allowVisibleFiles() {
-        when(access.canRead(any(ProjectFile.class), org.mockito.ArgumentMatchers.eq(7L))).thenReturn(true);
+        when(access.canReadText(any(ProjectFile.class), org.mockito.ArgumentMatchers.eq(7L))).thenReturn(true);
     }
     private final RefQuery q = new RefQuery(7L, 11L, "conv-a", null);
 
@@ -63,7 +63,7 @@ class CloudProjectSourceTest {
     void refusesFileFromUnreadableProject() throws Exception {
         ProjectFile pf = file(5L, 99L, "别人的合同.docx");
         when(fileService.getFile(5L)).thenReturn(pf);
-        when(access.canRead(pf, 7L)).thenReturn(false);
+        when(access.canReadText(pf, 7L)).thenReturn(false);
 
         assertThatThrownBy(() -> src.read(q, "5", null))
                 .isInstanceOf(RefSourceException.class)
@@ -159,7 +159,7 @@ class CloudProjectSourceTest {
         when(members.hasReadPermission(11L, 7L)).thenReturn(true);
         when(fileService.getFile(5L)).thenReturn(hidden);
         when(fileService.listRelativePaths(11L, null, 100)).thenReturn(List.of(Map.entry("私密.docx", hidden)));
-        when(access.canRead(hidden, 7L)).thenReturn(false);
+        when(access.canReadText(hidden, 7L)).thenReturn(false);
         assertThat(src.list(q)).isEmpty();
         assertThatThrownBy(() -> src.read(q, "5", null)).isInstanceOf(RefSourceException.class)
                 .hasMessage(CloudProjectSource.NOT_FOUND);

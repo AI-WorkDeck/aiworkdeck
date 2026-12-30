@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.EditorBridgeService;
 import com.checkba.service.ai.review.ContractStructureAudit.Paragraph;
@@ -175,7 +176,7 @@ public class DocumentFullReviewTools implements AgentToolComponent {
                 return new ChunkOutcome(i + 1, first, last, parsed, parsed == null ? head(r.result(), MAX_RAW_NOTES) : null, null);
             }
             error = r == null ? "no result" : r.error();
-            log.warn("doc_review_full_text chunk {}/{} attempt {} failed: {}", i + 1, total, attempt + 1, error);
+            log.warn("doc_review_full_text chunk {}/{} attempt {} failed: {}", i + 1, total, attempt + 1, LogSafe.chars(error));
         }
         return new ChunkOutcome(i + 1, first, last, null, null, error);
     }

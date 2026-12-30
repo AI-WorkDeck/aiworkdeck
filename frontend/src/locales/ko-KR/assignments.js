@@ -49,7 +49,7 @@ export default {
   },
   cost: {
     unknown: "비용 알 수 없음",
-    notBilled: "AI WorkDeck에서 청구되지 않음",
+    notBilled: "[[brand]]에서 청구되지 않음",
     pending: "정산 중",
     estimate: "약 {amount}",
   },
@@ -87,7 +87,7 @@ export default {
     pausedCap: "일시 중지됨: 이번 달 한도에 도달",
     pausedCapLow: "일시 중지됨: 이번 달 한도의 남은 금액으로는 한 번 더 실행할 수 없음",
     pausedCapUnconfirmed: "일시 중지됨: 추정치로 이번 달 한도 도달. 한도를 올리거나 금액 확정을 기다리면 재개됩니다",
-    pausedNoBalance: "일시 중지됨: AI 크레딧 소진",
+    pausedNoBalance: "일시 중지됨: 잔액 소진",
     pausedNotSignedIn: "일시 중지됨: 로그인 필요",
     pausedModelGone: "일시 중지됨: 사용하던 모델을 더 이상 쓸 수 없습니다. 재개하면 현재 기본 모델을 사용합니다",
     pausedNoAccess: "일시 중지됨: 이 사건에 대한 권한 없음",

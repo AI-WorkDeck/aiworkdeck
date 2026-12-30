@@ -3,6 +3,7 @@
 
 package com.checkba.service.mobile;
 
+import com.checkba.brand.BrandConfig;
 import com.checkba.model.entity.AccountBinding;
 import com.checkba.model.entity.User;
 import com.checkba.repository.AccountBindingRepository;
@@ -29,7 +30,7 @@ import java.util.regex.Pattern;
  * {@code aiworkdeck_mobile/docs/specs/2026-09-04-mobile-recharge-design.md} §3.2）。
  *
  * <p><b>这条路与 {@code AccountController}/{@code AccountService} 是两回事</b>：那条是
- * 机器级单例（{@code ~/.aiworkdeck/account.json}，{@code MachineAccountGuard} 在 server 模式下
+ * 机器级单例（{@code ${awd.data-dir}/account.json}，{@code MachineAccountGuard} 在 server 模式下
  * 只放行 admin），充的是"这台服务器连的那个账户"，与调用者的 userId 无关。手机端是多租户，
  * 复用它等于给 A 的钱记到 B 头上，所以这里从头到尾按 userId 走独立路径。
  *
@@ -49,7 +50,7 @@ import java.util.regex.Pattern;
  * iOS 1.1.0 因此被 App Review 以 2.1(b) 拒审：审核员用演示账号进来，看不到任何内购入口，
  * 无法验证 App 声明的内购功能。当初拒绝是因为审核身份配的是老板本人的真邮箱，放它 resolve
  * 等于用一把写在审核备注里的公开固定码打开一个真钱包。<b>现在风险改由配置承接</b>：审核身份必须是
- * 一个无真实钱包的专用邮箱（app@aiworkdeck.com），于是审核账号可以按普通新用户走完整路径
+ * 一个无真实钱包的专用邮箱（app@官网域名），于是审核账号可以按普通新用户走完整路径
  * （读余额 {@code create=false} → NOT_CONNECTED；点充值 {@code create=true} → resolve 开户），
  * 审核员看得见入口也走得通流程。{@link MobileBillingKind#REVIEW_ACCOUNT} 枚举与 openapi 里的枚举值
  * <b>保留</b>（四端已对齐，删它会连锁），只是服务端不再产生它。
@@ -121,14 +122,20 @@ public class MobileBillingService {
             "pro_test");
 
     /** 微信道具 id 围栏。只做形态把关，<b>价格权威在官网</b>（不符时官网回 product_mismatch）。 */
-    private static final Pattern PRODUCT_ID = Pattern.compile("^[a-z0-9_]{1,64}$");
+    private static final Pattern PRODUCT_ID = Pattern.compile("^[a-z0-9][a-z0-9_]{0,39}$");
+
+    /** 微信虚拟支付单件上限（分），与品牌 pricing.json 的校验同一条规则。 */
+    private static final long WXVP_MAX_CENTS = 10_000;
 
     /**
      * App Store 商品 id 围栏。与微信道具 id 只差一个点号（ASC 里的 id 是
      * {@code credits.cny.50} 这种反域名写法），但<b>刻意分成两条</b>：把点号加进 wxvp 那条
      * 等于顺手放宽了一个已经上线的通道的校验，而两个通道的 id 来自两个不同的商品库。
      */
-    private static final Pattern APPSTORE_PRODUCT_ID = Pattern.compile("^[a-z0-9_.]{1,64}$");
+    private static final Pattern APPSTORE_PRODUCT_ID = Pattern.compile("^[a-z0-9][a-z0-9_.]{0,39}$");
+
+    /** 确认已付款的旧单时放宽：订单里记的是什么就认什么，价格表与 id 规则只管新单。 */
+    private static final Pattern PAID_PRODUCT_ID = Pattern.compile("^[a-z0-9_.]{1,150}$");
 
     /**
      * signedTransaction（苹果 JWS）长度上限。真实交易 JWS 在 2-4KB 量级，16KB 已经很宽；
@@ -147,6 +154,9 @@ public class MobileBillingService {
     /** 充值下单/查单的总开关，默认关，见 {@link #requireRechargeEnabled()}。 */
     private final boolean rechargeEnabled;
 
+    /** 品牌在每个站点卖什么各写各的（pricing.json）；不卖的不建单。确认与查单不拦：钱已经付过了。 */
+    private final com.checkba.service.site.SiteProfileService site;
+
     private final Map<Long, CachedBalance> balanceCache = new ConcurrentHashMap<>();
 
     private record CachedBalance(MobileBillingClient.BalanceResult value, long expiresAtMillis) {
@@ -158,10 +168,12 @@ public class MobileBillingService {
     public MobileBillingService(MobileBillingClient billing,
                                 AccountBindingRepository accountBindingRepository,
                                 UserRepository userRepository,
+                                com.checkba.service.site.SiteProfileService site,
                                 @Value("${mobile.billing.recharge-enabled:false}") boolean rechargeEnabled) {
         this.billing = billing;
         this.accountBindingRepository = accountBindingRepository;
         this.userRepository = userRepository;
+        this.site = site;
         this.rechargeEnabled = rechargeEnabled;
     }
 
@@ -177,6 +189,8 @@ public class MobileBillingService {
         if(locale!=null) userRepository.updateCloudBillingLocale(userId,locale);
     }
     public Map<String, Object> shadowUnmapped(Map<String, Object> report) { return billing.shadowUnmapped(report); }
+
+    public String contentCheck(String stage, String text) { return billing.contentCheck(stage, text); }
 
     public Map<String, Object> cloudState(Long userId) {
         return cloudOperation(userId, "cloud-state", Map.of());
@@ -252,7 +266,7 @@ public class MobileBillingService {
         if (CHANNEL_WXVP.equals(ch)) {
             product = trimToNull(productId);
             code = trimToNull(wxCode);
-            if (product == null || !PRODUCT_ID.matcher(product).matches()) {
+            if (product == null || !PRODUCT_ID.matcher(product).matches() || amountCents > WXVP_MAX_CENTS) {
                 throw new IllegalArgumentException(LangText.of(
                         "缺少或非法的充值档位，请更新小程序后重试",
                         "Missing or invalid top-up product; please update the mini program and try again"));
@@ -278,6 +292,9 @@ public class MobileBillingService {
                     "不支持的支付通道，请升级客户端后重试",
                     "Unsupported payment channel; please update the app and try again"));
         }
+
+        requireSold(ch == null || CHANNEL_WXPAY_APP.equals(ch) ? BrandConfig.get().sells(site.currentSite(), "topUp")
+                : BrandConfig.get().sellsCreditIn(ch, site.currentSite()));
 
         final String finalProduct = product;
         final String finalCode = code;
@@ -358,7 +375,7 @@ public class MobileBillingService {
                                                                 String productId, String purchaseToken) {
         requireRechargeEnabled();
         String product = trimToNull(productId);
-        if (product == null || !APPSTORE_PRODUCT_ID.matcher(product).matches()) {
+        if (product == null || !PAID_PRODUCT_ID.matcher(product).matches()) {
             throw new IllegalArgumentException(LangText.of(
                     "缺少或非法的充值档位，请更新 App 后重试",
                     "Missing or invalid top-up product; please update the app and try again"));
@@ -382,7 +399,8 @@ public class MobileBillingService {
     }
 
     public MobileBillingClient.SubscriptionCapability appstoreSubscriptionCapability(Long userId) {
-        if (!rechargeEnabled) return new MobileBillingClient.SubscriptionCapability(false, "pro.monthly.cny.149");
+        String product = BrandConfig.get().appStorePlan(site.currentSite());
+        if (!rechargeEnabled || product.isEmpty()) return new MobileBillingClient.SubscriptionCapability(false, product);
         String accountId;
         try {
             accountId = requireAccountId(userId);
@@ -396,6 +414,7 @@ public class MobileBillingService {
 
     public MobileBillingClient.SubscriptionPreparation prepareAppstoreSubscription(Long userId) {
         requireRechargeEnabled();
+        requireSold(!BrandConfig.get().appStorePlan(site.currentSite()).isEmpty());
         // Only this explicit purchase action may create an account; restore/confirm never does.
         return callWithAccount(userId, true, false, billing::prepareAppstoreSubscription);
     }
@@ -419,7 +438,7 @@ public class MobileBillingService {
      * {@code available=false, reason=not_connected}.
      */
     public MobileBillingClient.ProQuote proQuote(Long userId) {
-        if (!rechargeEnabled) return MobileBillingClient.ProQuote.unavailable("disabled");
+        if (!rechargeEnabled || !BrandConfig.get().sells(site.currentSite(), "pro")) return MobileBillingClient.ProQuote.unavailable("disabled");
         try {
             return callWithAccount(userId, false, true, billing::proQuote);
         } catch (MobileBillingFailureException e) {
@@ -437,6 +456,7 @@ public class MobileBillingService {
     public MobileBillingClient.RechargeOrder createPro(Long userId, String skuId, Long amountCents,
                                                        String idempotencyKey) {
         requireRechargeEnabled();
+        requireSold(BrandConfig.get().sells(site.currentSite(), "pro"));
         String sku = trimToNull(skuId);
         if (sku == null || !PRO_SKUS.contains(sku)) {
             throw new IllegalArgumentException(LangText.of(
@@ -525,11 +545,37 @@ public class MobileBillingService {
         }
     }
 
-    /** 删掉这行绑定；只在它仍然指向我们刚用过的那个 accountId 时删（避免误删并发新建的行）。 */
+    /**
+     * 只给官网注销通知找人用的留底（dev-board#2701 复审 P1）：自愈清掉绑定之后，官网的注销通知才到，
+     * 没有它就找不到本机账号、四张表永远删不掉。它不参与身份解析，见 {@code DroppedAccountBinding}。
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.repository.DroppedAccountBindingRepository droppedBindings;
+
+    /** 账户绑定的归属边界（复审第 3 轮）：写绑定、自愈删绑定都在这个人的账号行锁里决定。测试里手工构造时为 null。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountBindingOwnership ownership;
+
+    /**
+     * 删掉这行绑定；只在它仍然指向我们刚用过的那个 accountId 时删（避免误删并发新建的行）。删之前先留底。
+     * 锁住账号行后再读：官网注销通知已把这个人删掉时什么都不留，免得留底指向一个已删的账号。
+     */
     private boolean dropStaleBinding(Long userId, String accountId) {
+        if (ownership == null) return dropStaleBindingLocked(userId, accountId);
+        return ownership.underUserLock(userId, alive -> alive && dropStaleBindingLocked(userId, accountId));
+    }
+
+    private boolean dropStaleBindingLocked(Long userId, String accountId) {
         Optional<AccountBinding> row = accountBindingRepository.findByUserId(userId);
         if (row.isEmpty() || !accountId.equals(row.get().getExternalAccountId())) {
             return false;
+        }
+        if (droppedBindings != null && droppedBindings.findByExternalAccountId(accountId).isEmpty()) {
+            var kept = new com.checkba.model.entity.DroppedAccountBinding();
+            kept.setExternalAccountId(accountId);
+            kept.setUserId(userId);
+            kept.setDroppedAt(LocalDateTime.now());
+            droppedBindings.save(kept);
         }
         accountBindingRepository.delete(row.get());
         return true;
@@ -560,6 +606,13 @@ public class MobileBillingService {
         }
     }
 
+    private static void requireSold(boolean sold) {
+        if (!sold) {
+            throw new MobileBillingFailureException(MobileBillingKind.DISABLED, LangText.of(
+                    "此项目目前不出售", "This is not for sale at the moment"));
+        }
+    }
+
     /**
      * 未绑定：用已验证身份 resolve 并落绑定。手机号优先（大陆主路径），其次已验证邮箱。
      *
@@ -572,6 +625,34 @@ public class MobileBillingService {
      * 用户悄悄关联到另一个官网账户上。
      */
     private String bindFromVerifiedIdentity(User user, boolean create) {
+        return saveBinding(user.getId(), resolveVerifiedIdentity(user, create));
+    }
+
+    /**
+     * 懒绑定的出网那一半，给要同时锁多个账号行的写事务在<b>拿任何行锁之前</b>调用（dev-board#2701 复审第 6 轮 R6-1）。
+     * 已绑定、账号不存在或这次解析不出来都回 null，不写任何东西；之后持锁的那条路照旧回答（解析不出来时照旧再问一次官网）。
+     */
+    public String resolveUnboundAccountId(Long userId) {
+        if (accountBindingRepository.findByUserId(userId).isPresent()) return null;
+        User user = userRepository.findById(userId).orElse(null);
+        if (user == null) return null;
+        try {
+            return resolveVerifiedIdentity(user, false);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 写入 {@link #resolveUnboundAccountId} 事先解析出的绑定；调用方已持有这个人的账号行锁。
+     * 写不进去（账号已注销、统一账户已归别人）时照旧抛出，与持锁后懒绑定失败的结果一致：
+     * 锁账号行的短事务并入了调用方的事务，吞掉异常只会让外层事务提交时报回滚。
+     */
+    public void bindResolvedAccountId(Long userId, String accountId) {
+        saveBinding(userId, accountId);
+    }
+
+    private String resolveVerifiedIdentity(User user, boolean create) {
         String phone = trimToNull(user.getPhone());
         // 资料字段 email 不唯一也未必验过，只认 verifiedEmail
         String email = trimToNull(user.getVerifiedEmail());
@@ -594,7 +675,7 @@ public class MobileBillingService {
             } catch (MobileBillingClient.MobileBillingException e) {
                 if (e.getKind() == MobileBillingKind.REJECTED && i + 1 < attempts.size()) {
                     log.info("统一账户 resolve 拒绝了第 {} 个标识，换下一个再试：userId={}, error={}",
-                            i + 1, user.getId(), e.getMachineError());
+                            i + 1, user.getId(), HttpMobileBillingClient.logCategory(e.getMachineError()));
                     continue;
                 }
                 throw resolveFailure(e);
@@ -607,7 +688,7 @@ public class MobileBillingService {
             throw new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE, LangText.of(
                     "账户关联失败，请稍后重试", "Failed to link the account, please try again later"));
         }
-        return saveBinding(user.getId(), accountId.trim());
+        return accountId.trim();
     }
 
     /**
@@ -628,10 +709,39 @@ public class MobileBillingService {
      * 落绑定。{@code account_binding} 对 external_account_id 有唯一约束：
      * 已被<b>别的</b> userId 绑走时直接拒绝，绝不改绑——改绑就是把充值记到另一个人头上。
      *
-     * <p>本方法刻意不带 {@code @Transactional}：撞唯一约束后要能在同一次调用里读回对方
-     * 已提交的行，外层若有事务会被标 rollback-only（教训见 mobile-sync.md 地雷 6）。
+     * <p>本方法刻意不带 {@code @Transactional}：锁账号行与写入在一个短事务里，撞唯一约束后
+     * 那个事务回滚，再在事务外读回对方已提交的行；外层若有事务会被标 rollback-only
+     * （教训见 mobile-sync.md 地雷 6）。
      */
     private String saveBinding(Long userId, String accountId) {
+        try {
+            if (ownership == null) return insertBinding(userId, accountId);
+            // 在账号行锁里决定：官网注销通知已删掉这个人时不能再给他留一条绑定（复审第 3 轮 P1）
+            return ownership.underUserLock(userId, alive -> {
+                if (!alive) {
+                    throw new MobileBillingFailureException(MobileBillingKind.NOT_CONNECTED, LangText.of(
+                            "账号不存在或已注销", "The account does not exist or has already been deleted"));
+                }
+                return insertBinding(userId, accountId);
+            });
+        } catch (DataIntegrityViolationException e) {
+            // 并发首调：另一个请求已写入，读回它的结果即可
+            return accountBindingRepository.findFirstByUserIdOrderByIdAsc(userId)
+                    .map(AccountBinding::getExternalAccountId)
+                    .orElseThrow(() -> new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE,
+                            LangText.of("账户关联失败，请稍后重试",
+                                    "Failed to link the account, please try again later")));
+        }
+    }
+
+    private String insertBinding(Long userId, String accountId) {
+        // 一个人只留一条当前绑定（复审第 4 轮 F2）：在账号行锁里看这个人是不是已经被别的请求绑上了。
+        // 两个并发解析可能拿到不同的官网账户，后到的那个不能再插一条 X→U 旁边的 Y→U。
+        Optional<AccountBinding> mine = accountBindingRepository.findFirstByUserIdOrderByIdAsc(userId);
+        if (mine.isPresent() && !accountId.equals(mine.get().getExternalAccountId())) {
+            log.warn("这个账号已关联另一个统一账户，沿用已有关联、不再新建：userId={}", userId);
+            return mine.get().getExternalAccountId();
+        }
         Optional<AccountBinding> owner = accountBindingRepository.findByExternalAccountId(accountId);
         if (owner.isPresent()) {
             if (userId.equals(owner.get().getUserId())) {
@@ -647,16 +757,8 @@ public class MobileBillingService {
         row.setUserId(userId);
         row.setExternalAccountId(accountId);
         row.setCreatedAt(LocalDateTime.now());
-        try {
-            accountBindingRepository.save(row);
-        } catch (DataIntegrityViolationException e) {
-            // 并发首调：另一个请求已写入，读回它的结果即可
-            return accountBindingRepository.findByUserId(userId)
-                    .map(AccountBinding::getExternalAccountId)
-                    .orElseThrow(() -> new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE,
-                            LangText.of("账户关联失败，请稍后重试",
-                                    "Failed to link the account, please try again later")));
-        }
+        // flush：撞唯一约束要在这里抛出来，由 saveBinding 读回对方的行
+        accountBindingRepository.saveAndFlush(row);
         log.info("手机端统一账户绑定建立：userId={}", userId);
         return accountId;
     }

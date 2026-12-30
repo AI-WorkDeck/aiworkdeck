@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:aiworkdeck:plugin-manifest:1.6",
+  "$id": "urn:awd:plugin-manifest:1.6",
   "$comment": "SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors; SPDX-License-Identifier: AGPL-3.0-or-later",
-  "title": "AI WorkDeck plugin manifest (SDK 1.6)",
+  "title": "Plugin manifest (SDK 1.6)",
   "type": "object",
   "properties": {
     "$schema": {
@@ -36,6 +36,15 @@
       "type": "string",
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
     },
+    "hosts": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "web"
+        ]
+      },
+      "uniqueItems": true
+    },
     "frontendEntry": {
       "type": "string",
       "pattern": "^(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*[\\\\%?#:])web/.+\\.html?$"
@@ -55,7 +64,8 @@
           "speech",
           "tasks",
           "clipboard",
-          "worklog_read"
+          "worklog_read",
+          "project_create"
         ]
       },
       "uniqueItems": true
@@ -261,6 +271,12 @@
           },
           "minItems": 1,
           "uniqueItems": true
+        },
+        "entryPoint": {
+          "description": "Host entry point this view serves (host 0.92+). Only on a global workspace view; older hosts ignore it.",
+          "enum": [
+            "reviews"
+          ]
         }
       },
       "required": [
@@ -729,7 +745,8 @@
               "speech",
               "tasks",
               "clipboard",
-              "worklog_read"
+              "worklog_read",
+              "project_create"
             ]
           },
           "uniqueItems": true
@@ -819,7 +836,8 @@
               "speech",
               "tasks",
               "clipboard",
-              "worklog_read"
+              "worklog_read",
+              "project_create"
             ]
           },
           "uniqueItems": true
