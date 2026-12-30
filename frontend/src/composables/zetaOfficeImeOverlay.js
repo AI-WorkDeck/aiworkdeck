@@ -129,7 +129,7 @@ export function nativeCursorRectToPixels(raw, surface) {
  * @param {(msg:string)=>void} [options.onLog] optional progress/diagnostic log.
  * @returns {{element, focus, reposition, computeRect, destroy}}
  */
-export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCommand, onCursorMoved, onCommitted, onAssistanceKey, onCommentRequested, onSaveRequested, onRecovery, getRecoveryContext, onError, onLog } = {}) {
+export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCommand, onCursorMoved, onCommitted, onAssistanceKey, onCommentRequested, onSaveRequested, onRecovery, getRecoveryContext, onError, onLog, initialActive = true, onStaleInput, onCompositionAborted, onActiveRecovered } = {}) {
   if (!canvas) throw new Error('attachImeOverlay: canvas is required')
   if (typeof commit !== 'function') throw new Error('attachImeOverlay: commit(text) is required')
   const log = (m) => { if (onLog) onLog(m) }
@@ -138,6 +138,46 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
 
   const phaseB = typeof getCursorRaw === 'function'
   let positionSequence = 0, disposed = false
+  let active = initialActive !== false
+  let activeEpoch = 0
+  const nowWall = () => (typeof performance !== 'undefined' && typeof performance.now === 'function'
+    && Number.isFinite(performance.timeOrigin) && performance.timeOrigin > 1e12)
+    ? performance.timeOrigin + performance.now()
+    : Date.now()
+  const eventWall = (e) => {
+    const ts = Number(e?.timeStamp)
+    if (!Number.isFinite(ts) || ts <= 0) return null
+    const cur = nowWall()
+    if (ts > 1e12) return Math.abs(ts - cur) <= 60000 ? ts : null
+    const origin = (typeof performance !== 'undefined' && Number.isFinite(performance.timeOrigin) && performance.timeOrigin > 1e12)
+      ? performance.timeOrigin
+      : 0
+    if (!origin) return null
+    const wall = origin + ts
+    return Math.abs(wall - cur) <= 60000 ? wall : null
+  }
+  const STALE_WALL_TOLERANCE_MS = 5
+  let activatedAtWallMs = active ? nowWall() : 0
+  let deactivatedAtWallMs = 0
+  let suppressAbortedComposition = false
+  const BARE_MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'NumLock', 'ScrollLock'])
+  const isStaleEvent = (e) => {
+    if (!e || !activatedAtWallMs) return false
+    const wall = eventWall(e)
+    return wall != null && wall < activatedAtWallMs - STALE_WALL_TOLERANCE_MS
+  }
+  // A key physically pressed BEFORE this editor was deactivated belongs to this
+  // old document and should finish landing instead of being silently discarded.
+  const isPreDeactivationEvent = (e) => {
+    if (active || !deactivatedAtWallMs) return false
+    const wall = eventWall(e)
+    return wall != null && wall <= deactivatedAtWallMs + STALE_WALL_TOLERANCE_MS
+  }
+  const notifyStale = (e, fallbackText = '') => {
+    if (typeof onStaleInput !== 'function') return
+    const text = fallbackText || (typeof e?.data === 'string' ? e.data : (typeof e?.key === 'string' && Array.from(e.key).length === 1 ? e.key : ''))
+    try { onStaleInput({ key: e?.key || '', text }) } catch (_) { /* ignore */ }
+  }
   let mapOk = phaseB     // flips false (-> Phase A) if a raw read ever throws
   let anchor = null      // {x,y} live origin offset in host px, set on canvas click
   let lastClick = null   // 最近一次画布点击（host 相对 px）——没有光标映射时的摆位依据
@@ -344,13 +384,13 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     }
     return result
   }
-  const doCommit = (t) => {
+  const doCommit = (t, { allowPreDeactivation = false } = {}) => {
     // Emptying the box while the browser composition is open tears the DOM
     // buffer away from the IME's marked-text session (the preedit stops being
     // painted and the candidate window stays at the old anchor). compositionend
     // clears it instead.
     if (!composing) input.value = ''
-    if (!t) return
+    if (disposed || !t || (!active && !allowPreDeactivation)) return
     const context = getRecoveryContext?.(), id = ++recoverySequence
     recover({ kind: 'text', text: t, context, id, pending: true })
     log('IME commit')
@@ -364,13 +404,33 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     }).catch(error => { recover({ kind: 'failed', id, context }); reportError(error) }) }
     catch (e) { recover({ kind: 'failed', id, context }); reportError(e) }
   }
-  input.addEventListener('compositionstart', () => {
+  input.addEventListener('compositionstart', (e) => {
+    if (!active || disposed || isStaleEvent(e)) {
+      suppressAbortedComposition = true
+      composing = false
+      compositionCommitted = false
+      committedText = ''
+      input.value = ''
+      hidePreview()
+      return
+    }
+    suppressAbortedComposition = false
     composing = true; compositionCommitted = false; committedText = ''; armTrailingCommit(null)
   })
-  input.addEventListener('compositionupdate', (e) => showPreview(e.data || ''))
+  input.addEventListener('compositionupdate', (e) => {
+    if (!active || disposed || suppressAbortedComposition) { hidePreview(); return }
+    showPreview(e.data || '')
+  })
   input.addEventListener('compositionend', (e) => {
     composing = false
     hidePreview()
+    if (!active || disposed || suppressAbortedComposition || isStaleEvent(e)) {
+      if (active) suppressAbortedComposition = false
+      compositionCommitted = false; committedText = ''
+      input.value = ''
+      armTrailingCommit(e.data || '')
+      return
+    }
     // An early confirmation already typed its phrase. The end event repeats that
     // phrase on the IMEs that confirm first (#600), so type only what the IME
     // added after it — never the confirmed prefix twice, never nothing when the
@@ -383,6 +443,14 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     armTrailingCommit(data)
   })
   input.addEventListener('input', (e) => {
+    if (disposed || suppressAbortedComposition) { input.value = ''; return }
+    const preDeact = !active && isPreDeactivationEvent(e)
+    if (!active && !preDeact) { input.value = ''; return }
+    if (active && isStaleEvent(e)) {
+      input.value = ''
+      notifyStale(e, typeof e.data === 'string' ? e.data : '')
+      return
+    }
     const text = e.data != null ? e.data : input.value
     // Deletions and history edits only reshape the transparent box; committing
     // its leftover value would type raw preedit into the document.
@@ -401,7 +469,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       // the browser reports it — compositionend owns `composing` and the box.
       compositionCommitted = true; committedText = text
       hidePreview()
-      doCommit(text)
+      doCommit(text, { allowPreDeactivation: preDeact })
       return
     }
     if (!inserts) { input.value = ''; return }
@@ -410,7 +478,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       armTrailingCommit(null)
       if (duplicate) { input.value = ''; return }
     }
-    doCommit(text)
+    doCommit(text, { allowPreDeactivation: preDeact })
   })
 
   // Forward a worker UI command, then move the box to the (now-moved) cursor.
@@ -465,6 +533,20 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
   // onEnter; Backspace/arrows route through sendCommand (skipped if not supplied,
   // letting them fall through to the harmless empty input).
   const onKeyDown = (e) => {
+    if (disposed) return
+    if (!active && !isPreDeactivationEvent(e)) {
+      e.preventDefault()
+      e.stopPropagation()
+      return
+    }
+    if (active && isStaleEvent(e)) {
+      if (!BARE_MODIFIERS.has(e.key)) {
+        e.preventDefault()
+        e.stopPropagation()
+        notifyStale(e)
+      }
+      return
+    }
     if (composing || e.isComposing || e.keyCode === 229) return
     // A real keystroke starts its own input; only an IME echo may repeat the commit.
     armTrailingCommit(null)
@@ -607,11 +689,32 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
   const doc = canvas.ownerDocument || document
   const onDocKeyDownCapture = (e) => {
     if (disposed) return
+    if (!active && !isPreDeactivationEvent(e)) {
+      e.preventDefault()
+      e.stopPropagation()
+      if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation()
+      return
+    }
     if (e.target !== canvas && e.target !== doc && e.target !== doc.body && e.target !== doc.documentElement) return
     onKeyDown(e)
     if (e.defaultPrevented) e.stopPropagation()
   }
   doc.addEventListener('keydown', onDocKeyDownCapture, true)
+
+  // Recovery guard (dev-board#3089): clicking the visible canvas must ALWAYS
+  // restore typing even if a host set-active(true) message was lost or delayed.
+  const recoverFromCanvasClick = () => {
+    if (disposed || active) return
+    setActive(true, { focus: false })
+    if (typeof onActiveRecovered === 'function') {
+      try { onActiveRecovered() } catch (_) { /* ignore */ }
+    }
+  }
+  const onMouseDown = (e) => {
+    if (disposed) return
+    if (e.button === 0 && !(isMac && e.ctrlKey)) recoverFromCanvasClick()
+  }
+  canvas.addEventListener('mousedown', onMouseDown)
 
   // FOCUS-RACE FIX (from the spike): a canvas click positions the LO cursor (Qt
   // handles it) but also steals keyboard focus, so the first keystroke after a
@@ -619,12 +722,15 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
   // (mouseup), and at the same time re-anchor the live offset + move the box to
   // the freshly-set cursor so the candidate window shows up there.
   const onMouseUp = (e) => {
+    if (disposed) return
     // A secondary click opens a menu without moving the document caret. Taking
     // focus or reporting a cursor move here closes that menu on button release.
     if (e.button !== 0 || (isMac && e.ctrlKey)) return
+    recoverFromCanvasClick()
+    if (!active) return
     const cx = e.clientX, cy = e.clientY
     setTimeout(() => {
-      if (disposed) return
+      if (disposed || !active) return
       try { input.focus() } catch (err) {}
       // 光标映射不可用时就靠它摆输入框/预览条——所以每次点击都记，不看 phaseB。
       const r = host.getBoundingClientRect()
@@ -634,19 +740,93 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
   }
   canvas.addEventListener('mouseup', onMouseUp)
 
-  const focus = () => { try { input.focus() } catch (e) {} }
+  const focus = () => { if (!active || disposed) return; try { input.focus() } catch (e) {} }
   // 宿主把焦点还给编辑器框体（弹窗关掉后，dev-board#883 / AwdDialog 的焦点归还）时，
   // 客体页窗口拿回焦点但页内没有任何元素聚焦（activeElement 是 body），键盘无处可去，
   // 用户得再点一下画布才能接着打字。此时交给覆盖层——它是唯一的键盘入口。
   // 画布或别的客体输入框聚焦着时 activeElement 不是 body，不碰。
   const view = doc.defaultView
+  const WINDOW_BLOCK_EVENTS = ['keydown', 'keypress', 'keyup', 'beforeinput', 'compositionstart', 'compositionupdate', 'compositionend']
+  const onWindowInputGate = (e) => {
+    if (disposed) return
+    if (!active) {
+      if (isPreDeactivationEvent(e)) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation()
+      return
+    }
+    if ((e.type === 'keydown' || e.type === 'keypress' || e.type === 'beforeinput') && isStaleEvent(e)) {
+      if (e.type === 'beforeinput' || !BARE_MODIFIERS.has(e.key)) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation()
+        if (e.type === 'keydown' || e.type === 'beforeinput') notifyStale(e)
+      }
+    }
+  }
   const onWindowFocus = () => {
     if (disposed) return
+    if (!active) {
+      try { if (doc.activeElement && doc.activeElement.blur) doc.activeElement.blur() } catch (_) {}
+      return
+    }
     const a = doc.activeElement
     if (!a || a === doc.body || a === doc.documentElement) focus()
   }
-  if (view) view.addEventListener('focus', onWindowFocus)
-  focus()
+  if (view) {
+    view.addEventListener('focus', onWindowFocus)
+    for (const evName of WINDOW_BLOCK_EVENTS) view.addEventListener(evName, onWindowInputGate, true)
+  }
+
+  const setActive = (nextActive, opts = {}) => {
+    if (disposed) return
+    const next = nextActive !== false
+    const nextEpoch = opts && opts.epoch != null ? Number(opts.epoch) || 0 : activeEpoch
+    if (!next) {
+      const hadUncommittedComposition = composing && !compositionCommitted
+      const abortedText = hadUncommittedComposition ? String(preview.textContent || input.value || '') : ''
+      active = false
+      activeEpoch = nextEpoch
+      deactivatedAtWallMs = Number.isFinite(opts?.deactivatedAtWallMs) ? opts.deactivatedAtWallMs : nowWall()
+      if (composing || input.value) suppressAbortedComposition = true
+      composing = false
+      compositionCommitted = false
+      committedText = ''
+      armTrailingCommit(null)
+      hidePreview()
+      input.value = ''
+      input.disabled = true
+      input.tabIndex = -1
+      try { input.blur() } catch (_) {}
+      try { if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur() } catch (_) {}
+      if (hadUncommittedComposition && abortedText && typeof onCompositionAborted === 'function') {
+        try { onCompositionAborted({ text: abortedText }) } catch (_) { /* ignore */ }
+      }
+      return
+    }
+    const epochChanged = nextEpoch !== activeEpoch
+    const becameActive = !active
+    active = true
+    activeEpoch = nextEpoch
+    deactivatedAtWallMs = 0
+    suppressAbortedComposition = false
+    input.disabled = false
+    input.removeAttribute('tabindex')
+    if (Number.isFinite(opts?.activatedAtWallMs) && opts.activatedAtWallMs > 0) {
+      activatedAtWallMs = opts.activatedAtWallMs
+    } else if (becameActive || epochChanged) {
+      activatedAtWallMs = nowWall()
+    }
+    if (opts.focus !== false) focus()
+  }
+
+  if (active) {
+    focus()
+  } else {
+    input.disabled = true
+    input.tabIndex = -1
+  }
   reposition()
   log(phaseB
     ? 'IME 覆盖层已挂载 (Phase B：点文档放光标→框贴光标+inline 预览) / overlay attached'
@@ -655,12 +835,17 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
   return {
     element: input,
     focus,
+    setActive,
     reposition,
     computeRect,
     destroy() {
       disposed = true; positionSequence++; clearTimeout(trailingTimer)
+      canvas.removeEventListener('mousedown', onMouseDown)
       canvas.removeEventListener('mouseup', onMouseUp)
-      if (view) view.removeEventListener('focus', onWindowFocus)
+      if (view) {
+        view.removeEventListener('focus', onWindowFocus)
+        for (const evName of WINDOW_BLOCK_EVENTS) view.removeEventListener(evName, onWindowInputGate, true)
+      }
       doc.removeEventListener('keydown', onDocKeyDownCapture, true)
       input.remove()
       preview.remove()

@@ -40,6 +40,13 @@ export default {
     reasonUnsure: "Editor tidak merespons tepat waktu. Periksa dokumen sebelum mencoba lagi.",
     reasonAi: "Lihat alasannya di obrolan.",
     earlierSaved: "Perubahan sebelumnya tersimpan",
+    switchDroppedTitle: "Input saat berpindah file tidak tertulis",
+    switchDroppedSwitched: "Teks yang diketik sebelum meninggalkan \"{name}\" tidak dapat ditulis (dibatalkan, tidak ditulis ke file lain): {text}",
+    switchDroppedSwitchedNoText: "Tombol yang ditekan sebelum meninggalkan \"{name}\" tidak dapat diterapkan (dibatalkan, tidak ditulis ke file lain). Harap periksa.",
+    switchDroppedFailed: "Teks yang diketik saat berpindah file tidak dapat ditulis ke dokumen ini: {text}",
+    switchDroppedFailedNoText: "Tombol yang ditekan saat berpindah file tidak dapat diterapkan ke dokumen ini. Silakan coba lagi.",
+    switchDroppedStale: "Tombol yang ditekan sebelum berpindah file diblokir dan tidak ditulis ke dokumen ini. Periksa file sebelumnya atau ketik ulang.",
+    switchDroppedComposition: "Komposisi IME yang belum dikonfirmasi sebelum meninggalkan \"{name}\" tidak ditulis ke file mana pun: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "Pilihan mencakup beberapa sel tabel sementara penghapusan orang lain disembunyikan. Edit satu sel setiap kali, atau beralih ke tampilan “Markup sebaris”." },
   sheetErrors: {
