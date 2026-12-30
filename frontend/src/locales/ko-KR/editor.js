@@ -33,6 +33,23 @@ export default {
     "tabular_batch_undo": "일괄 편집 실행 취소",
     "tabular_generate_dd_report": "Word 실사 보고서 생성"
   },
+  diskConflict: {
+    title: "파일이 다른 곳에서 업데이트되었습니다",
+    copySaved: "덮어쓰지 않았습니다. 변경 내용은 같은 폴더에 \"{name}\"(으)로 저장했으며, 편집기에는 업데이트된 파일이 표시됩니다.",
+    notKept: "덮어쓰지 않았습니다. 변경 내용은 아직 저장되지 않았으니 사본으로 저장하세요.",
+  },
+  textLoss: {
+    title: "저장하면 변경하지 않은 텍스트가 사라집니다",
+    copySaved: "원본 파일은 변경되지 않았습니다. 편집 내용은 같은 폴더의 사본 \"{name}\"에 있으며, 이후 저장도 이 사본에 기록됩니다. 사본은 편집기가 저장한 결과이며, 편집하지 않은 곳에서 원본과 {count}곳이 다릅니다. 사용하기 전에 확인하세요:",
+    copySavedMore: "원본 파일은 변경되지 않았습니다. 편집 내용은 같은 폴더의 사본 \"{name}\"에 있으며, 이후 저장도 이 사본에 기록됩니다. 사본은 편집기가 저장한 결과이며, 편집하지 않은 곳에서 원본과 적어도 {count}곳이 다릅니다. 사용하기 전에 확인하세요:",
+    excerpt: "{place}: \"{before}\"이(가) \"{after}\"(으)로 바뀜",
+    excerptGone: "{place}: \"{before}\"이(가) 없음",
+    excerptAdded: "{place}: \"{after}\"이(가) 추가됨",
+    notesChanged: "각주: 각주 수가 바뀌었습니다",
+    fieldsHeld: "필드: 복원되지 않은 필드가 있습니다",
+    place: { body: "본문", header: "머리글", footer: "바닥글", footnotes: "각주", endnotes: "미주", comments: "메모", other: "문서" },
+    notKept: "원본 파일은 변경되지 않았습니다. 저장 결과에 변경하지 않은 텍스트가 빠져 있어 기록하지 않았고 사본도 저장하지 못했습니다. 편집 내용은 아직 저장되지 않았습니다. 문서를 연 채로 '다른 이름으로 저장'을 눌러 사본을 저장하세요.",
+  },
   notApplied: {
     title: "이 변경 내용이 적용되지 않았습니다",
     titleUnsure: "이 변경 내용이 완전히 적용되지 않았을 수 있습니다",

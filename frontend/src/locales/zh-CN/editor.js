@@ -34,6 +34,23 @@ export default {
     "tabular_batch_undo": "撤销批量操表",
     "tabular_generate_dd_report": "生成 Word 尽调报告"
 },
+  diskConflict: {
+    title: "文件已在别处更新",
+    copySaved: "没有覆盖。你的修改已另存为“{name}”，在同一文件夹；编辑器现在显示的是更新后的文件。",
+    notKept: "没有覆盖。你的修改还没有保存，请另存为一份副本。",
+  },
+  textLoss: {
+    title: "保存会丢掉没改过的文字",
+    copySaved: "原文件没有改动。你的修改在同一文件夹的副本“{name}”里，之后的保存也写到这份副本。副本是编辑器存下的结果，在你没改过的地方与原文件有 {count} 处不同，使用前请核对：",
+    copySavedMore: "原文件没有改动。你的修改在同一文件夹的副本“{name}”里，之后的保存也写到这份副本。副本是编辑器存下的结果，在你没改过的地方与原文件至少有 {count} 处不同，使用前请核对：",
+    excerpt: "{place}：“{before}”变成了“{after}”",
+    excerptGone: "{place}：少了“{before}”",
+    excerptAdded: "{place}：多了“{after}”",
+    notesChanged: "脚注：脚注的数量变了",
+    fieldsHeld: "域：有一个域没有还原",
+    place: { body: "正文", header: "页眉", footer: "页脚", footnotes: "脚注", endnotes: "尾注", comments: "批注", other: "文档" },
+    notKept: "原文件没有改动。这次保存的结果里少了你没改过的文字，所以没有写入，副本也没能存上，你的修改还没有保存。请保持文档打开，点“另存为”存一份副本。",
+  },
   notApplied: {
     title: "这次修改未生效",
     titleUnsure: "这次修改可能没有完全生效",
