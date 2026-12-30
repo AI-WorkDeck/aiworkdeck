@@ -763,6 +763,7 @@ export default {
       } else if (visible && openFailed) {
         this.onEditorOpenFailure?.()
       } else if (!prev && visible && activeForInput && this.paneFocused !== false) {
+        this.abandonHandoffForReload?.()
         // Same-tab reload / checkpoint restore / engine renew re-covers the canvas and blurs the iframe;
         // reset handoff completion & re-arm buffering so keys during reload are preserved and focus returns on reveal.
         this.stopFocusRetry?.()
@@ -1655,8 +1656,33 @@ export default {
       this._unresponsiveDroppedText = ''
       this._unresponsiveNotified = false
     },
+    // The document is about to be replaced: keys buffered for the old one are reported, never replayed into the
+    // new one. The new epoch keeps an active-ack from before the reload from starting a replay.
+    abandonHandoffForReload() {
+      const handoff = this._inputHandoff
+      if (!handoff || !this._activeEpoch) return
+      if (!this._awaitingActiveAck && !handoff.pendingCount() && !handoff.isReplaying()) return
+      clearTimeout(this._activeAckTimer)
+      this._activeAckTimer = null
+      this._awaitingActiveAck = false
+      this.stopHandoffWait()
+      this.stopFocusRetry()
+      handoff.failAndDrop('unavailable', { keepArmed: true })
+      this._activeEpoch = nextInputSwitchEpoch()
+      this._guestActiveAckedEpoch = 0
+      this._guestActiveSentCount = 0
+      this._handoffCompletedEpoch = 0
+      handoff.activate({ fileId: this.file?.id, epoch: this._activeEpoch, armed: handoff.getState().armed })
+      this.syncFrameInert()
+    },
+    // In-place reload over (or refused). Keys typed meanwhile were aimed at the old text and caret: report them too.
+    resumeHandoffAfterReload() {
+      if (!this._activeEpoch || this._reloading || this._pendingReload) return
+      if (this._inputHandoff?.pendingCount() > 0) this._inputHandoff.failAndDrop('unavailable', { keepArmed: true })
+      this.completeActivationHandoff(this._activeEpoch)
+    },
     async completeActivationHandoff(epoch) {
-      if (this._backendHealthDisposed) return
+      if (this._backendHealthDisposed || this._reloading || this._pendingReload) return
       if (!this.isEditorInputActive() || !this.ready || this.loadingOverlayVisible || this.docLoadFailed) return
       if (epoch && this._activeEpoch && epoch !== this._activeEpoch) return
       if (this.paneFocused === false) {
@@ -1691,20 +1717,23 @@ export default {
           // if keys arrived before editor focus rather than risking silent loss in native key dispatch.
           this._inputHandoff.failAndDrop('needsFocus', { keepArmed: !this.isHostFrameFocused() })
         } else {
-          this.syncFrameInert()
           try {
-            await this._inputHandoff.drainTo(this.executor, {
+            const replay = this._inputHandoff.drainTo(this.executor, {
               isStillValid: (fid, ep) => !this._backendHealthDisposed
                 && this.isEditorInputActive()
                 && this.paneFocused !== false
                 && String(this.file?.id) === String(fid)
                 && ep === this._activeEpoch
                 && this.ready
+                && !this._reloading
+                && !this._pendingReload
                 && !this.docLoadFailed,
               onApplied: () => {
-                if (this.inputError) this.inputError = ''
+                if (this.inputError && this._activeEpoch === activeEpoch) this.inputError = ''
               },
             })
+            this.syncFrameInert() // after drainTo has started: the frame is inert only while isReplaying()
+            await replay
           } finally {
             if (!this._backendHealthDisposed) this.syncFrameInert()
           }
@@ -1741,7 +1770,7 @@ export default {
       this.inputError = msg
       const firstUnresponsive = reason === 'unresponsive' && !this._unresponsiveNotified
       if (firstUnresponsive) this._unresponsiveNotified = true
-      if ((firstUnresponsive || reason === 'switched' || reason === 'stale' || reason === 'compositionAborted' || reason === 'needsFocus' || reason === 'unavailable')
+      if ((firstUnresponsive || reason === 'switched' || reason === 'unmount' || reason === 'stale' || reason === 'compositionAborted' || reason === 'needsFocus' || reason === 'unavailable')
         && typeof uni !== 'undefined' && typeof uni.showToast === 'function') {
         try { uni.showToast({ title: msg, icon: 'none', duration: 4000 }) } catch (_) {}
       }
@@ -1752,7 +1781,7 @@ export default {
     focusEditor() {
       if (typeof this.isEditorInputActive === 'function' && !this.isEditorInputActive()) return
       if (this._nativeSurface) { this._nativeSurface.setActive?.(true); this._nativeSurface.focus(); return }
-      if (this._awaitingActiveAck) {
+      if (this._awaitingActiveAck || ((this._reloading || this._pendingReload) && this.needsGuestActiveAck?.(this._activeEpoch))) {
         // The guest cannot take keys yet: give the keyboard to the host buffer; focus follows active-ack.
         const el = typeof document !== 'undefined' ? document.activeElement : null
         if (el && el !== this.webviewEl) { try { el.blur?.() } catch (_) {} }
@@ -2193,6 +2222,7 @@ export default {
     // 引擎重启：拆掉 boot 失败的那个 webview/iframe，重新走一遍 mounted 里的
     // 建元素流程。文档字节的预取结果仍然有效（失败的是引擎不是下载），留着。
     async remountEditor() {
+      this.abandonHandoffForReload?.()
       const native = this._nativeSurface
       this._nativeSurface = null
       const nativeClosed = native?.dispose()
@@ -2519,6 +2549,12 @@ export default {
             // The user clicked into a guest that had not answered yet: the caret moved, so keys typed before
             // the click must not land there. Report them.
             if (this._awaitingActiveAck && !this._inputHandoff?.isReplaying()) this._inputHandoff?.failAndDrop('failed')
+            // The guest takes keys now: stop waiting, or 5 s later it would be reported as unresponsive.
+            this._awaitingActiveAck = false
+            this.stopHandoffWait()
+            clearTimeout(this._activeAckTimer)
+            this._activeAckTimer = null
+            this._guestActiveAckedEpoch = this._activeEpoch
             this._inputHandoff?.markGuestFocused(this._activeEpoch)
           }
         } else if (msg.type === 'stale-input') {
@@ -3554,6 +3590,7 @@ export default {
       this._checkpointRestoreId = restoreId
       this._docLoadSeq = (this._docLoadSeq || 0) + 1
       this._reloading = true
+      this.abandonHandoffForReload?.()
       clearTimeout(this._saveTimer)
       this._saveTimer = null
       this.dirty = false
@@ -3607,6 +3644,7 @@ export default {
       }
       if (this._pendingReload) return false
       const pendingReload = this._pendingReload = {}
+      this.abandonHandoffForReload?.()
       const fileId = this.file.id, projectId = this.projectId, executor = this.executor
       const current = () => this._pendingReload === pendingReload && ownsReload() &&
         this.file?.id === fileId && this.projectId === projectId && this.executor === executor && !this._backendHealthDisposed && !this._saveDiscarded
@@ -3631,6 +3669,7 @@ export default {
           this.localSaveReason = e?.reason || null
           this.statusKey = 'saveFailed'
           this.appendLog('reload blocked: previous save is unconfirmed: ' + (e?.message || e))
+          Promise.resolve().then(() => this.resumeHandoffAfterReload?.())
         }
         return false
       } finally {
@@ -3699,6 +3738,7 @@ export default {
         if (ownsReload()) {
           this._checkpointRestoreId = null
           this._reloading = false
+          this.resumeHandoffAfterReload?.()
           this.initWritingAssistance()
           // 换进来的是另一个版本的文档，锚点要重新结账
           this.scheduleAnchorCheck()

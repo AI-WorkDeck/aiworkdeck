@@ -793,6 +793,169 @@ test('clicking the body of a stalled editor: earlier keys are reported instead o
   }
 })
 
+test('an editor recovered by a click is not reported as unresponsive 5 s later, and keys after focusEditor() still go in', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: false, dropSetActive: true })
+    try {
+      e.setActive(true)
+      await new Promise(r => setTimeout(r, 200))
+      e.userKey('a')
+      h.swap(h.gw, () => {
+        const canvas = h.gw.document.getElementById('qtcanvas')
+        canvas.dispatchEvent(new h.gw.MouseEvent('mousedown', { button: 0, bubbles: true }))
+        canvas.dispatchEvent(new h.gw.MouseEvent('mouseup', { button: 0, bubbles: true }))
+      })
+      e.fromGuest({ __lo: 'lo-relay', type: 'active-recovered', epoch: 0 })
+      e.el.focus()
+      await new Promise(r => setTimeout(r, 20))
+      assert.match(e.vm.inputError, /switchDroppedFailed.*"a"/)
+      const asked = e.sentToGuest.filter(m => m.type === 'set-active').length
+      await new Promise(r => setTimeout(r, 5200))
+      assert.equal(!!e.vm._guestUnresponsive, false, 'a recovered editor must not be marked unresponsive')
+      assert.equal(e.sentToGuest.filter(m => m.type === 'set-active').length, asked, 'a recovered editor is not asked again')
+      e.el.blur()
+      e.vm.focusEditor() // e.g. after a side panel "Insert"
+      assert.equal(h.doc.activeElement, e.el)
+      for (const ch of 'xyz') e.userKey(ch)
+      await new Promise(r => setTimeout(r, 50))
+      assert.equal(e.written(), 'xyz')
+      assert.equal(e.toasts.length, 0)
+    } finally {
+      e.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
+test('reloadFromBackend while keys wait or replay: they are reported at once, never written into the reloaded document', async () => {
+  const h = createPairedHostGuestHarness()
+  const reloadable = (e) => {
+    Object.assign(e.vm, { appendLog() {}, invalidateBackendSaveHint() {}, initWritingAssistance() {}, scheduleAnchorCheck() {}, loadProvenance() {} })
+    e.vm.loadDocument = async () => { await new Promise(r => setTimeout(r, 250)); e.ops.push(['RELOADED', {}]); return true }
+  }
+  try {
+    // still waiting for active-ack; the ack of the old document arrives in the middle of the reload
+    const e = h.makePairedEditor({ active: false, stallMs: 300 })
+    try {
+      reloadable(e)
+      e.setActive(true)
+      await new Promise(r => setTimeout(r, 150))
+      const oldEpoch = e.vm._activeEpoch
+      for (const ch of 'old') e.userKey(ch)
+      e.userKey('Backspace')
+      const reload = e.vm.reloadFromBackend()
+      assert.match(e.vm.inputError, /switchDroppedFailed.*"old"/, 'reported as soon as the reload starts')
+      assert.equal(e.toasts.length, 1)
+      assert.equal(await reload, true)
+      e.fromGuest({ __lo: 'lo-relay', type: 'active-ack', active: true, epoch: oldEpoch, focused: false })
+      await new Promise(r => setTimeout(r, 300))
+      assert.deepEqual(e.ops, [['RELOADED', {}]])
+      assert.equal(h.doc.activeElement, e.el, 'the editor owns the keyboard after the reload')
+      for (const ch of 'new') e.userKey(ch)
+      assert.equal(e.written(), 'new')
+    } finally {
+      e.destroy()
+    }
+
+    // replay already running: the batch in flight went into the old document, the rest is reported
+    const p = h.makePairedEditor({ active: false, stallMs: 200, execDelay: 120 })
+    try {
+      reloadable(p)
+      p.setActive(true)
+      await new Promise(r => setTimeout(r, 100))
+      for (const k of ['a', 'Enter', 'b']) p.userKey(k)
+      while (!p.vm._inputHandoff.isReplaying()) await new Promise(r => setTimeout(r, 5))
+      await p.vm.reloadFromBackend()
+      await new Promise(r => setTimeout(r, 300))
+      assert.match(p.vm.inputError, /switchDroppedFailed.*"b"/)
+      assert.deepEqual(p.ops.slice(p.ops.findIndex(([a]) => a === 'RELOADED')), [['RELOADED', {}]], 'nothing old lands after the reload')
+      p.userKey('c')
+      assert.equal(p.written(), 'ac')
+    } finally {
+      p.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
+test('an engine remount reports keys buffered before it; keys typed during the reload still land after it', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: false, stallMs: Infinity })
+    try {
+      e.setActive(true)
+      await new Promise(r => setTimeout(r, 150))
+      const oldEpoch = e.vm._activeEpoch
+      for (const ch of 'old') e.userKey(ch)
+      // remountEditor up to the point where the old engine is gone; the guest of this harness plays the new one
+      const { executor, webviewEl, _transportSend: send } = e.vm
+      Object.assign(e.vm, { appendLog() {}, startBootTrickle() {}, mountEditor: async () => {} })
+      e.vm.webviewEl = null
+      const remount = e.vm.remountEditor()
+      assert.match(e.vm.inputError, /switchDroppedFailed.*"old"/)
+      assert.equal(e.toasts.length, 1)
+      e.vm.loadingOverlayVisible = true
+      e.vm._watch.loadingOverlayVisible.call(e.vm, true, false)
+      await remount
+      e.vm.statusKey = 'booting' // no desktop host here, so mounting itself fails
+      e.userKey('n')
+      Object.assign(e.vm, { executor, webviewEl, _transportSend: send, statusKey: 'ready', finishDocLoad: async () => {} })
+      e.endStall()
+      await e.vm.onEndpointReady()
+      e.fromGuest({ __lo: 'lo-relay', type: 'active-ack', active: true, epoch: oldEpoch, focused: false })
+      await new Promise(r => setTimeout(r, 30))
+      assert.deepEqual(e.ops, [])
+      e.vm.ready = true
+      e.vm.loadingOverlayVisible = false
+      e.vm._watch.loadingOverlayVisible.call(e.vm, false, true)
+      await new Promise(r => setTimeout(r, 150))
+      assert.equal(e.written(), 'n')
+      e.userKey('z')
+      assert.equal(e.written(), 'nz')
+    } finally {
+      e.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
+test('the editor frame is inert while buffered keys are replayed, and closing a waiting file shows a notice', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: false, stallMs: 200, execDelay: 60 })
+    try {
+      e.setActive(true)
+      await new Promise(r => setTimeout(r, 100))
+      for (const ch of 'ab') e.userKey(ch)
+      while (!e.vm._inputHandoff.isReplaying()) await new Promise(r => setTimeout(r, 5))
+      await Promise.resolve()
+      assert.equal(e.el.inert, true)
+      await new Promise(r => setTimeout(r, 150))
+      assert.equal(e.el.inert, false)
+      assert.equal(e.written(), 'ab')
+    } finally {
+      e.destroy()
+    }
+    const c = h.makePairedEditor({ active: false, stallMs: Infinity })
+    try {
+      c.setActive(true)
+      await new Promise(r => setTimeout(r, 100))
+      for (const ch of 'bye') c.userKey(ch)
+      c.vm._inputHandoff.deactivate('unmount') // what beforeUnmount does
+      assert.equal(c.toasts.length, 1)
+      assert.match(c.toasts[0], /switchDroppedSwitched.*"bye"/)
+    } finally {
+      c.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
 test('comment balloon editor, AI rewrite input, and find box keep focus for 20 chars and resist set-active/focus-editor', async () => {
   const h = createPairedHostGuestHarness()
   try {
