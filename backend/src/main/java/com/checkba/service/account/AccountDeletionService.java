@@ -148,6 +148,9 @@ public class AccountDeletionService {
     /** 注销登记（dev-board#2715）。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private AccountClosureRegister closures;
+    /** 数据库之外的注销名单（dev-board#2715）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AccountClosureLedger ledger;
     private final MobileRelayBlobStore blobStore;
     /** 官网统一账户的内部记账口，注销传导用（dev-board#434）。 */
     private final MobileBillingClient billing;
@@ -240,6 +243,8 @@ public class AccountDeletionService {
                 log.warn("注销已完成，名下项目的归属稍后补判 userId={}: {}", userId, e.getClass().getSimpleName());
             }
         }
+        // 账号已经删了，马上写进名单；写不成只记日志，每分钟会再写
+        if (ledger != null) ledger.write();
         return r;
     }
 

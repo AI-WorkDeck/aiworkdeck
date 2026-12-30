@@ -18,10 +18,13 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -68,6 +71,7 @@ public class AccountRestoreReplayTest {
     @Autowired AccountClosureRetention retention;
     @Autowired AccountClosureRegister register;
     @Autowired ProjectHandoverService handover;
+    @Autowired SignInChangeService notices;
     @Autowired ProjectCleanupService cleanups;
     @Autowired AccountDeletionJobRepository jobs;
     @Autowired UserRepository users;
@@ -166,6 +170,172 @@ public class AccountRestoreReplayTest {
         Files.writeString(file, "{\"kind\":\n", StandardOpenOption.APPEND);
         assertThrows(IllegalStateException.class, ledger::sync);
         assertThrows(IllegalStateException.class, ledger::requireComplete);
+    }
+
+    /** The database is older than the file then, so what was cut off can be the only word of a closure (review of #2912). */
+    @Test
+    void afterARestoreALineCutOffStopsEverythingAndStaysAsItIs() throws Exception {
+        Person first = person(), second = person();
+        Path copy = snapshot();
+        deletion.deleteAccount(first.id, List.of());
+        ledger.sync();
+        deletion.deleteAccount(second.id, List.of());
+        ledger.sync();
+        String whole = Files.readString(file), cut = whole.substring(0, whole.length() - 12);
+        assertTrue(cut.substring(cut.lastIndexOf('\n') + 1).contains(only(second).getId()));
+        restore(copy);
+        Files.writeString(file, cut);
+        String why = assertThrows(IllegalStateException.class, this::round).getMessage();
+        assertTrue(why.contains(file.toString()) && why.contains("complete copy"), why);
+        assertFalse(why.contains(second.account), why);
+        assertEquals(cut, Files.readString(file));
+        assertTrue(users.existsById(first.id), "nothing is carried out from such a file");
+
+        org.springframework.test.util.ReflectionTestUtils.setField(ledger, "isolated", true);
+        try {
+            assertThrows(IllegalStateException.class, ledger::afterSingletonsInstantiated, "the server doesn't start");
+            assertThrows(IllegalStateException.class, ledger::sync);
+            assertEquals(cut, Files.readString(file));
+            Files.writeString(file, whole);
+            ledger.afterSingletonsInstantiated();
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(ledger, "isolated", false);
+        }
+        assertTrue(round());
+        assertFalse(users.existsById(second.id));
+    }
+
+    @Test
+    void aLineCutOffIsDroppedOnlyWhenThisDatabaseWillWriteItAgain() throws Exception {
+        Person first = person(), second = person();
+        deletion.deleteAccount(first.id, List.of());
+        ledger.sync();
+        Path copy = snapshot();
+        deletion.deleteAccount(second.id, List.of());
+        ledger.sync();
+        String closed = Files.readString(file);
+        String last = closed.substring(closed.lastIndexOf('\n', closed.length() - 2) + 1), known = closed.substring(0, closed.length() - last.length());
+        assertTrue(last.contains(only(second).getId()));
+        for (int bytes : new int[]{1, 30, last.length() - 1}) {
+            String cut = known + last.substring(0, bytes);
+            Files.writeString(file, cut);
+            ledger.requireComplete();
+            assertEquals(cut, Files.readString(file), "starting doesn't write");
+            ledger.sync();
+            assertEquals(closed, Files.readString(file), "and all of it is there again");
+        }
+        // The same half line, but a database from before it: nothing here would write it again.
+        String id = only(second).getId();
+        known = known.lines().filter(line -> !line.contains(id)).collect(java.util.stream.Collectors.joining("\n", "", "\n"));
+        String cut = known + last.substring(0, last.length() - 12);
+        Files.writeString(file, cut);
+        restore(copy);
+        String why = assertThrows(IllegalStateException.class, ledger::requireComplete).getMessage();
+        assertTrue(why.contains(file.toString()), why);
+        assertThrows(IllegalStateException.class, ledger::sync);
+        assertThrows(IllegalStateException.class, () -> ledger.begin(only(first).getId()));
+        assertEquals(cut, Files.readString(file));
+    }
+
+    @Test
+    void aChangeOfOwnerCutOffIsWrittenAgainToo() throws Exception {
+        Person owner = person(), other = person();
+        Long matter = project(owner.id);
+        member(matter, other.id);
+        Person closing = person();
+        deletion.deleteAccount(closing.id, List.of());
+        ledger.sync();
+        Path copy = snapshot();
+        String known = Files.readString(file);
+        var invitation = handover.invite(matter, owner.id, other.id, revision(matter));
+        handover.accept(matter, invitation.id(), other.id, revision(matter));
+        ledger.sync();
+        String changed = Files.readString(file);
+        assertTrue(changed.substring(known.length()).startsWith("{\"kind\":\"owner\""));
+        String cut = changed.substring(0, changed.length() - 12);
+        Files.writeString(file, cut);
+        ledger.requireComplete();
+        ledger.sync();
+        assertEquals(changed, Files.readString(file));
+
+        Files.writeString(file, cut);
+        restore(copy);
+        assertThrows(IllegalStateException.class, ledger::requireComplete);
+        assertEquals(cut, Files.readString(file));
+    }
+
+    /** Were it left for the timer, the next change could come first and nothing would match the half line any more. */
+    @Test
+    void aLineCutOffIsWrittenAgainBeforeAnythingElseHappens() throws IOException {
+        Person owner = person(), other = person();
+        Long matter = project(owner.id);
+        member(matter, other.id);
+        var invitation = handover.invite(matter, owner.id, other.id, revision(matter));
+        handover.accept(matter, invitation.id(), other.id, revision(matter));
+        ledger.sync();
+        String whole = Files.readString(file);
+        Files.writeString(file, whole.substring(0, whole.length() - 12));
+        ledger.afterSingletonsInstantiated();
+        assertEquals(whole, Files.readString(file));
+    }
+
+    /** That line is written before the database says so; nothing was removed yet. */
+    @Test
+    void theStartOfARemovalCutOffIsWrittenAgainToo() throws IOException {
+        Person p = person();
+        deletion.deleteAccount(p.id, List.of());
+        ledger.sync();
+        String registered = Files.readString(file);
+        ledger.begin(only(p).getId());
+        String begun = Files.readString(file);
+        Files.writeString(file, begun.substring(0, begun.length() - 12));
+        ledger.requireComplete();
+        ledger.begin(only(p).getId());
+        assertEquals(begun, Files.readString(file));
+        assertTrue(begun.startsWith(registered));
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void droppingALineCutOffIsLoggedWithoutAnythingPersonal(CapturedOutput output) throws IOException {
+        Person p = person();
+        deletion.deleteAccount(p.id, List.of());
+        ledger.sync();
+        String whole = Files.readString(file), id = only(p).getId();
+        Files.writeString(file, whole.substring(0, whole.length() - 9));
+        int from = output.getAll().length();
+        ledger.requireComplete();
+        String logged = output.getAll().substring(from);
+        assertTrue(logged.contains("WARN") && logged.contains(file.toString()), logged);
+        for (String part : List.of(p.account, id, "\"kind\"")) assertFalse(logged.contains(part), logged);
+    }
+
+    /** Within the minute the timer takes, a broken server would lose what was already deleted. */
+    @Test
+    void aClosureAndANewOwnerAreWrittenDownRightAway() throws IOException {
+        Person p = person();
+        deletion.deleteAccount(p.id, List.of());
+        assertTrue(Files.exists(file) && Files.readString(file).contains(only(p).getId()));
+
+        Person owner = person(), other = person();
+        Long matter = project(owner.id);
+        member(matter, other.id);
+        var invitation = handover.invite(matter, owner.id, other.id, revision(matter));
+        handover.accept(matter, invitation.id(), other.id, revision(matter));
+        assertTrue(Files.readString(file).contains("\"kind\":\"owner\",\"project\":" + matter + ","));
+
+        Person elsewhere = person();
+        var change = new MobileBillingClient.SignInChange(1, elsewhere.account, true, Instant.now(), List.of(), true);
+        when(website.signInChanges(anyLong())).thenAnswer(call -> new SignInChanges(call.<Long>getArgument(0) < 1 ? List.of(change) : List.of(), 1));
+        jdbc.update("delete from system_setting where config_key = ?", SignInChangeService.CURSOR);
+        notices.catchUp();
+        assertFalse(users.existsById(elsewhere.id));
+        assertTrue(Files.readString(file).contains(only(elsewhere).getId()), "closed on the website");
+
+        Person last = person();
+        properties.setLedgerFile(outside.resolve("not-there/closures.jsonl").toString());
+        deletion.deleteAccount(last.id, List.of());
+        assertFalse(users.existsById(last.id), "a file that can't be written stops the cleanup, not the closure");
     }
 
     @Test
