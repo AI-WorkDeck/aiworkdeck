@@ -753,8 +753,9 @@ export default {
     // 可能已空白就绪（_endpointUp），也可能仍在 boot——后者只预取字节，
     // onEndpointReady 会照常装载。file→file 换文档不支持（池按实例=文档）。
     loadingOverlayVisible(visible, prev) {
-      this.syncFrameInert()
-      if (prev && !visible && this.isEditorInputActive() && this.ready && !this.docLoadFailed) {
+      this.syncFrameInert?.()
+      const activeForInput = typeof this.isEditorInputActive === 'function' ? this.isEditorInputActive() : (this.active !== false && this.file !== null)
+      if (prev && !visible && activeForInput && this.ready && !this.docLoadFailed) {
         this.$nextTick(() => this.completeActivationHandoff(this._activeEpoch))
       } else if (visible && (this.docLoadFailed || this.noWebGL || this.statusKey === STATUS_OPEN_FAILED)) {
         this._inputHandoff?.failAndDrop('unavailable')
@@ -920,6 +921,7 @@ export default {
     uni.$off('file-drag-start', this._onEvidenceDragStart)
     uni.$off('file-drag-end', this._onEvidenceDragEnd)
     clearTimeout(this._activeAckTimer)
+    clearTimeout(this._focusRetryTimer)
     this._inputHandoff?.deactivate('unmount')
     if (typeof window !== 'undefined') {
       window.removeEventListener('pagehide', this._onPageHide)
@@ -1492,12 +1494,15 @@ export default {
     onActiveStateChanged(nextActive, opts = {}) {
       clearTimeout(this._activeAckTimer)
       this._activeAckTimer = null
+      clearTimeout(this._focusRetryTimer)
+      this._focusRetryTimer = null
+      this._focusRetryEpoch = 0
       const switchedAtWallMs = nowWallMs()
       if (!nextActive || !this.file) {
         this._activeEpoch = 0
         this._inputHandoff?.deactivate('switched')
-        this.syncFrameInert()
-        this.pushGuestActive(false, { epoch: 0, focus: false, deactivatedAtWallMs: switchedAtWallMs })
+        this.syncFrameInert?.()
+        this.pushGuestActive?.(false, { epoch: 0, focus: false, deactivatedAtWallMs: switchedAtWallMs })
         return
       }
       const focusedPane = opts.paneFocusedChanged ? !!opts.focused : (this.paneFocused !== false)
@@ -1505,8 +1510,8 @@ export default {
         // Dual-visible split pane that is visible but not currently focused: stay unlocked
         // for direct mouse clicks without arming host window buffering or stealing focus.
         this._inputHandoff?.deactivate('switched')
-        this.syncFrameInert()
-        this.pushGuestActive(true, { epoch: this._activeEpoch || 0, focus: false })
+        this.syncFrameInert?.()
+        this.pushGuestActive?.(true, { epoch: this._activeEpoch || 0, focus: false })
         return
       }
       const epoch = nextInputSwitchEpoch()
@@ -1519,20 +1524,27 @@ export default {
         armed: !external,
         activatedAtWallMs: switchedAtWallMs,
       })
-      this.syncFrameInert()
+      this.syncFrameInert?.()
       if (this.docLoadFailed || this.noWebGL || this.statusKey === STATUS_OPEN_FAILED) {
         this._inputHandoff?.failAndDrop('unavailable')
         return
       }
       if (this.ready && !this.loadingOverlayVisible) {
-        this.pushGuestActive(true, { epoch, focus: false, activatedAtWallMs: switchedAtWallMs })
-        if (!external) {
-          // Wait briefly for guest active-ack before handing OS focus; bounded fallback guarantees never locking out.
-          this._activeAckTimer = setTimeout(() => {
-            this._activeAckTimer = null
-            this.completeActivationHandoff(epoch)
-          }, 120)
+        // Wait for Vue DOM patch ($nextTick) so `.libre-standby` (`visibility: hidden`) is
+        // removed before webview/iframe focus is requested (focus() on visibility:hidden no-ops).
+        const startHandoff = () => {
+          if (this._backendHealthDisposed || this._activeEpoch !== epoch || !this.isEditorInputActive() || !this.ready || this.loadingOverlayVisible) return
+          this.syncFrameInert?.()
+          this.pushGuestActive?.(true, { epoch, focus: false, activatedAtWallMs: switchedAtWallMs })
+          if (!this.isInteractiveFocusOutsideEditor(typeof document !== 'undefined' ? document.activeElement : null)) {
+            this._activeAckTimer = setTimeout(() => {
+              this._activeAckTimer = null
+              this.completeActivationHandoff(epoch)
+            }, 120)
+          }
         }
+        if (typeof this.$nextTick === 'function') this.$nextTick(startHandoff)
+        else startHandoff()
       }
     },
     async completeActivationHandoff(epoch) {
@@ -2098,8 +2110,8 @@ export default {
         surface.element.style.height = '100%'
         mountEl.appendChild(surface.element)
         this.webviewEl = surface.element
-        this.syncFrameInert()
-        surface.setActive?.(this.isEditorInputActive())
+        this.syncFrameInert?.()
+        surface.setActive?.(typeof this.isEditorInputActive === 'function' ? this.isEditorInputActive() : (this.active !== false && this.file !== null))
         this.subscribeHostEvents(surface.transport)
         this.wireExecutor(surface.transport, 'native editor mounted')
         surface.start()
@@ -2109,11 +2121,12 @@ export default {
       // pushTheme 的 lo-relay 推送
       try {
         if (info && info.url) {
+          const initialActive = typeof this.isEditorInputActive === 'function' ? this.isEditorInputActive() : (this.active !== false && this.file !== null)
           info = Object.assign({}, info, {
             url: info.url + (info.url.indexOf('?') >= 0 ? '&' : '?') + 'theme=' + getResolvedTheme()
               // A cold nonempty file can be the first model; spares and new files still boot blank.
               + (this._initialDocument ? '&initialDocument=1' : '')
-              + '&active=' + (this.isEditorInputActive() ? '1' : '0')
+              + '&active=' + (initialActive ? '1' : '0')
           })
         }
       } catch (e) { /* ignore */ }
@@ -2124,7 +2137,7 @@ export default {
       el.style.background = 'var(--awd-canvas)'
       mountEl.appendChild(el)
       this.webviewEl = el
-      this.syncFrameInert()
+      this.syncFrameInert?.()
     },
     createWebview(info) {
       const wv = document.createElement('webview')
@@ -2229,8 +2242,21 @@ export default {
             this.completeActivationHandoff(msg.epoch)
           }
         } else if (msg.type === 'focus-ack') {
-          if (msg.active && msg.focused && msg.epoch === this._activeEpoch) {
-            this._inputHandoff?.markGuestFocused(msg.epoch)
+          if (msg.active && msg.epoch === this._activeEpoch) {
+            if (msg.focused) {
+              clearTimeout(this._focusRetryTimer)
+              this._focusRetryTimer = null
+              this._inputHandoff?.markGuestFocused(msg.epoch)
+            } else if (this._focusRetryEpoch !== msg.epoch && this.isEditorInputActive() && this.paneFocused !== false && this.ready && !this.loadingOverlayVisible) {
+              // If Electron <webview> was still transitioning out of visibility:hidden on the first focus(),
+              // retry once after paint settles so focus never stays stranded on host BODY.
+              this._focusRetryEpoch = msg.epoch
+              clearTimeout(this._focusRetryTimer)
+              this._focusRetryTimer = setTimeout(() => {
+                this._focusRetryTimer = null
+                if (!this._backendHealthDisposed && this._activeEpoch === msg.epoch) this.focusEditorIfSafe()
+              }, 50)
+            }
           }
         } else if (msg.type === 'active-recovered') {
           if (this.isEditorInputActive()) {
@@ -2375,8 +2401,9 @@ export default {
     async onEndpointReady() {
       if (!this.executor) return // unmounted during boot
       this._endpointUp = true
-      this.pushGuestActive(this.isEditorInputActive(), { epoch: this._activeEpoch || 0, focus: false })
-      this.syncFrameInert()
+      const activeForInput = typeof this.isEditorInputActive === 'function' ? this.isEditorInputActive() : (this.active !== false && this.file !== null)
+      this.pushGuestActive?.(activeForInput, { epoch: this._activeEpoch || 0, focus: false })
+      this.syncFrameInert?.()
       await this.finishDocLoad()
     },
     // 迟到结果：load_document 的 180s relay 超时只是「host 端不再等」，worker 里
