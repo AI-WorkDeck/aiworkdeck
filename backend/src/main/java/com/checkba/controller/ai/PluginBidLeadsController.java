@@ -64,17 +64,18 @@ public class PluginBidLeadsController {
         }
 
         Map<String, Object> params = body == null ? Map.of() : body;
+        String priceShown = params.get("priceShown") instanceof String s ? s : null;
         try {
             Object result = switch (operation) {
                 case "status" -> bidLeadService.status(userId);
-                case "search" -> bidLeadService.search(userId, BidLeadService.queryFromMap(params));
+                case "search" -> bidLeadService.search(userId, BidLeadService.queryFromMap(params), priceShown);
                 case "detail" -> {
                     String leadId = params.get("leadId") instanceof String s ? s.trim()
                             : (params.get("id") instanceof String s ? s.trim() : "");
                     if (leadId.isEmpty()) {
                         throw new IllegalArgumentException(LangText.of("缺少标讯编号", "leadId is required"));
                     }
-                    yield bidLeadService.detail(userId, leadId);
+                    yield bidLeadService.detail(userId, leadId, priceShown);
                 }
                 default -> throw new UnsupportedOperationException(operation);
             };

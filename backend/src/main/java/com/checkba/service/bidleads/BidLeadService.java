@@ -32,7 +32,7 @@ public class BidLeadService {
         boolean enabled = platformAdapter.isFeatureEnabled();
         boolean permitted = platformAdapter.isGatewayPermitted();
         boolean signedIn = platformAdapter.isSignedIn();
-        String priceHint = platformAdapter.dynamicPriceHint();
+        PlatformGatewayBidLeadAdapter.Prices prices = platformAdapter.prices(permitted && signedIn);
 
         if (permitted && signedIn) {
             String rev = platformAdapter.connectionRevision(userId, platformAdapter.mode(), true);
@@ -42,9 +42,10 @@ public class BidLeadService {
                     platformAdapter.providerId(),
                     true,
                     enabled,
-                    priceHint,
+                    prices.search(),
                     LangText.of("标讯服务已就绪", "Bid leads are ready"),
-                    rev);
+                    rev,
+                    prices.detail());
         }
         if (permitted) {
             String rev = platformAdapter.connectionRevision(userId, "not_signed_in", false);
@@ -54,10 +55,11 @@ public class BidLeadService {
                     "",
                     false,
                     enabled,
-                    priceHint,
+                    prices.search(),
                     LangText.branded("连接 [[brand]] 账号后，即可检索全国最新法律服务标讯。",
                             "Connect your [[brand]] account to search the latest legal service tenders."),
-                    rev);
+                    rev,
+                    prices.detail());
         }
         String rev = platformAdapter.connectionRevision(userId, "unavailable", false);
         return new BidLeadStatus(
@@ -69,24 +71,26 @@ public class BidLeadService {
                 "",
                 LangText.of("标讯服务当前暂未开放，请稍后再试。",
                         "Bid-lead search is not available yet. Please try again later."),
-                rev);
+                rev,
+                "");
     }
 
-    public BidLeadSearchResult search(Long userId, BidLeadSearchQuery query) {
+    /** {@code priceShown}: the price text the user has on screen; without it the paid call is refused. */
+    public BidLeadSearchResult search(Long userId, BidLeadSearchQuery query, String priceShown) {
         if (userId == null) {
             throw new IllegalArgumentException(LangText.of("请先登录", "Please sign in first"));
         }
-        return platformAdapter.search(userId, query);
+        return platformAdapter.search(userId, query, priceShown);
     }
 
-    public LeadRecord detail(Long userId, String leadId) {
+    public LeadRecord detail(Long userId, String leadId, String priceShown) {
         if (userId == null) {
             throw new IllegalArgumentException(LangText.of("请先登录", "Please sign in first"));
         }
         if (leadId == null || leadId.isBlank()) {
             throw new IllegalArgumentException(LangText.of("缺少标讯编号", "leadId is required"));
         }
-        return platformAdapter.detail(userId, leadId);
+        return platformAdapter.detail(userId, leadId, priceShown);
     }
 
     /**

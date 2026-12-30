@@ -5,6 +5,7 @@ package com.checkba.service.bidleads;
 
 import com.checkba.service.LangText;
 import com.checkba.service.account.AccountService;
+import com.checkba.service.ai.mcp.PluginMcpException;
 import com.checkba.service.platform.ExternalProviderResolver;
 import com.checkba.service.platform.ExternalServiceProvider;
 import com.checkba.service.platform.GatewayException;
@@ -49,7 +50,8 @@ import java.util.regex.Pattern;
  *       1-click bid preparation, and retries never double-bill.</li>
  *   <li>Strictly whitelists the 14 live {@code search_tenders} parameters (never sends {@code cursor}, {@code limit},
  *       {@code userRequest}, or invalid {@code TenderIndustries} such as {@code "法律服务"}).</li>
- *   <li>Never hardcodes prices; reads optional dynamic price hints from {@link PaidServicePrices}.</li>
+ *   <li>Never hardcodes prices; reads them from {@link PaidServicePrices}, and refuses every paid call whose
+ *       price the user has not seen (dev-board#2934).</li>
  *   <li>Never logs raw tender bodies or contact phone numbers.</li>
  * </ul>
  */
@@ -145,14 +147,42 @@ public class PlatformGatewayBidLeadAdapter implements BidLeadAdapter {
         return userId != null && isGatewayPermitted() && isSignedIn();
     }
 
-    /** Optional dynamic price hint from official website pricing table (never hardcoded). */
-    public String dynamicPriceHint() {
-        if (paidServicePrices == null) return "";
+    /** Price texts of one search and one announcement text; empty when not known. */
+    public record Prices(String search, String detail) {}
+
+    /**
+     * Prices from the official website's table (never hardcoded). When none is stored yet and {@code fetch} is set,
+     * asks the website first: that question is free and waits a few seconds at most.
+     */
+    public Prices prices(boolean fetch) {
+        if (paidServicePrices == null) return new Prices("", "");
         try {
-            String hint = paidServicePrices.cachedExactOpPriceText(SERVICE, SEARCH_OP);
-            return hint == null ? "" : hint;
-        } catch (Exception ignored) {
-            return "";
+            String search = paidServicePrices.cachedExactOpPriceText(SERVICE, SEARCH_OP);
+            String detail = paidServicePrices.cachedExactOpPriceText(SERVICE, DETAIL_OP);
+            if (fetch && (search == null || detail == null)) {
+                PaidServicePrices.Quote quote = paidServicePrices.lookUp();
+                search = paidServicePrices.exactOpPriceText(quote, SERVICE, SEARCH_OP);
+                detail = paidServicePrices.exactOpPriceText(quote, SERVICE, DETAIL_OP);
+            }
+            return new Prices(search == null ? "" : search, detail == null ? "" : detail);
+        } catch (RuntimeException unknown) {
+            return new Prices("", "");
+        }
+    }
+
+    /** No paid call unless the user has already seen today's price: {@code shown} is the price text on screen. */
+    private void requirePriceShown(String op, String shown) {
+        Prices now = prices(true);
+        String price = SEARCH_OP.equals(op) ? now.search() : now.detail();
+        if (price.isEmpty()) {
+            throw new PluginMcpException("price_unavailable", 409, LangText.of(
+                    "没有取到价格，没有查询，也没有扣费。请检查网络后重试。",
+                    "The price could not be loaded, so nothing was looked up and nothing was charged. Check your connection and try again."));
+        }
+        if (!price.equals(shown)) {
+            throw new PluginMcpException("price_not_shown", 409, LangText.of(
+                    "价格还没有显示或已经变动，没有查询，也没有扣费。请看过价格后再点一次。",
+                    "The price was not shown yet or has changed, so nothing was looked up and nothing was charged. Check the price and click again."));
         }
     }
 
@@ -176,7 +206,7 @@ public class PlatformGatewayBidLeadAdapter implements BidLeadAdapter {
     }
 
     @Override
-    public BidLeadSearchResult search(Long userId, BidLeadSearchQuery query) {
+    public BidLeadSearchResult search(Long userId, BidLeadSearchQuery query, String priceShown) {
         if (userId == null) {
             throw new IllegalArgumentException(LangText.of("请先登录", "Please sign in first"));
         }
@@ -187,6 +217,7 @@ public class PlatformGatewayBidLeadAdapter implements BidLeadAdapter {
                     "请至少提供一个检索关键词或筛选条件",
                     "Provide at least one search keyword or filter"));
         }
+        requirePriceShown(SEARCH_OP, priceShown);
         PlatformGatewayClient.Result result =
                 platformGatewayClient.call(SERVICE, SEARCH_OP, args, GATEWAY_TIMEOUT_SECONDS);
         String unwrapped = unwrapGatewayRaw(result);
@@ -194,7 +225,7 @@ public class PlatformGatewayBidLeadAdapter implements BidLeadAdapter {
     }
 
     @Override
-    public LeadRecord detail(Long userId, String leadId) {
+    public LeadRecord detail(Long userId, String leadId, String priceShown) {
         if (userId == null) {
             throw new IllegalArgumentException(LangText.of("请先登录", "Please sign in first"));
         }
@@ -223,6 +254,7 @@ public class PlatformGatewayBidLeadAdapter implements BidLeadAdapter {
                 created.complete(recheck);
                 return recheck;
             }
+            requirePriceShown(DETAIL_OP, priceShown);
             // Strict live schema: only pass required "id"; omit "userRequest" for privacy minimization.
             PlatformGatewayClient.Result result =
                     platformGatewayClient.call(SERVICE, DETAIL_OP, Map.of("id", cleanId), GATEWAY_TIMEOUT_SECONDS);

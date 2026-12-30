@@ -275,4 +275,85 @@ class BidLeadNormalizerTest {
         assertEquals("", BidLeadNormalizer.normalizeDetail(contractDatesOnly, "t-4", "platform-gateway:qichacha").deadline(),
                 "合同开始时间 / 合同截止时间 must NEVER be treated as bid submission deadline");
     }
+
+    private static final List<String> CONTACT_DETAILS = List.of(
+            "张三", "李四光", "王老师", "赵先生", "欧阳女士", "钱多多", "孙经理",
+            "13800138000", "139 0013 9000", "020-87654321", "(010)66668888", "87651234", "400-820-8820", "0755 8888 6666",
+            "zhang.san@example.gov.cn", "wx_zhang2026");
+
+    private static final String BODY_WITH_CONTACTS = """
+            一、项目编号：440113-2026-07380，预算金额120000.00元，投标截止时间2027-01-15 09:30。
+            统一社会信用代码：91440101MA5CXXXX13。项目负责人：须具有十年以上执业经验。
+            二、采购人联系方式
+            采购人：广州市番禺区信访局  地址：番禺区某某路13号
+            联系人：张三 联系电话：020-87654321 手机：13800138000
+            项目联系人：李四光、王老师  电 话：(010)66668888转8021
+            联系方式：赵先生 139 0013 9000
+            代理机构联系人及电话：欧阳女士，400-820-8820
+            | 联系人 | 钱多多 | 0755 8888 6666 |
+            监督电话：87651234（孙经理）
+            邮箱：zhang.san@example.gov.cn 微信号：wx_zhang2026
+            三、评分标准：类似业绩每个5分，最高20分。
+            """;
+
+    private static void assertNoContactDetails(String text) {
+        for (String detail : CONTACT_DETAILS) assertFalse(text.contains(detail), detail + " 还在：" + text);
+    }
+
+    @Test
+    void contactNamesPhonesAndEmailsNeverLeaveTheNormalizer() throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
+        String sixSection = json.writeValueAsString(java.util.Map.of(
+                "基本信息", java.util.Map.of("标讯ID", "L1", "标题", "法律顾问", "摘要", "联系人：张三 13800138000"),
+                "联系人", List.of(java.util.Map.of("姓名", "张三", "电话", "13800138000")),
+                "正文", java.util.Map.of("正文内容", BODY_WITH_CONTACTS)));
+        String flat = json.writeValueAsString(java.util.Map.of("标讯ID", "L1", "标题", "法律顾问", "公告正文", BODY_WITH_CONTACTS));
+
+        for (String payload : List.of(sixSection, flat, BODY_WITH_CONTACTS)) {
+            LeadRecord detail = BidLeadNormalizer.normalizeDetail(payload, "L1", "p");
+            assertNoContactDetails(detail.toString());
+            for (String kept : List.of("440113-2026-07380", "120000.00元", "2027-01-15 09:30", "91440101MA5CXXXX13",
+                    "项目负责人：须具有十年以上执业经验", "采购人：广州市番禺区信访局", "某某路13号", "类似业绩每个5分，最高20分"))
+                assertTrue(detail.fullText().contains(kept), kept + " 被误删：" + detail.fullText());
+        }
+        assertNoContactDetails(BidLeadNormalizer.normalizeSearch(BODY_WITH_CONTACTS, "p").toString());
+        assertNoContactDetails(BidLeadNormalizer.normalizeSearch("{\"标讯列表\":[" + flat + "]}", "p").toString());
+    }
+
+    @Test
+    void contactScrubbingStaysFastOnHostileText() {
+        String hostile = "联系人：" + "张".repeat(60_000) + "1".repeat(30_000) + "a.".repeat(15_000);
+        assertTimeoutPreemptively(java.time.Duration.ofSeconds(3), () -> BidLeadNormalizer.normalizeDetail(hostile, "L1", "p"));
+    }
+
+    @Test
+    void detailWithoutAnnouncementBodyLeavesTheBodyEmpty() {
+        LeadRecord detail = BidLeadNormalizer.normalizeDetail(
+                "{\"标讯ID\":\"L1\",\"标题\":\"法律顾问\",\"联系人\":[{\"姓名\":\"张三\",\"电话\":\"13800138000\"}]}", "L1", "p");
+        assertEquals("", detail.fullText());
+        assertFalse(detail.toString().contains("13800138000"));
+    }
+
+    @Test
+    void budgetUnitIsReportedOnlyWhenTheSourceNamesIt() {
+        assertEquals("元", BidLeadNormalizer.normalizeDetail(
+                "{\"基本信息\":{\"标讯ID\":\"L1\"},\"金额信息\":{\"预算金额（元）\":\"500000\"},\"正文\":{\"正文内容\":\"x\"}}", "L1", "p").budgetUnit());
+        assertEquals("", BidLeadNormalizer.normalizeDetail(
+                "{\"标讯ID\":\"L1\",\"标题\":\"T\",\"预算金额\":\"500000\"}", "L1", "p").budgetUnit());
+    }
+
+    @Test
+    void ordinaryTenderWordingIsKept() {
+        for (String text : List.of(
+                "招标编号：0733-22625118，采购编号 0811-23450198",
+                "联系人：见公告第八条。采购需求：提供常年法律顾问服务。",
+                "联系方式\n1.采购人信息\n名称：某某公司",
+                "三、服务期限：自2027年1月1日起至2028年12月31日止，每日0900-1730值班。",
+                "预算500000元，最高限价480000元；业绩须为2023-01-01以后签订。",
+                "银行账号：6222021234567890123，保证金20000元",
+                "响应文件须写明项目负责人、团队律师的姓名、执业证号和联系方式。"))
+            assertEquals(text, BidLeadContactScrubber.scrub(text));
+        assertEquals("联系人：" + BidLeadContactScrubber.MARK + "\n采购方式：竞争性磋商",
+                BidLeadContactScrubber.scrub("联系人：张 三\n采购方式：竞争性磋商"));
+    }
 }

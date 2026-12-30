@@ -24,7 +24,7 @@ import java.util.Set;
  * <ul>
  *   <li>Only {@code https://} links without credentials are accepted for {@code sourceUrl} and {@code attachments}.</li>
  *   <li>Live QCC dynamic {@code 企业ID} tokens are never cached or emitted as durable IDs.</li>
- *   <li>Live {@code 联系人} raw phone numbers are never logged or leaked.</li>
+ *   <li>Contact names, phones and e-mails are removed from every text field ({@link BidLeadContactScrubber}).</li>
  * </ul>
  */
 public final class BidLeadNormalizer {
@@ -68,6 +68,7 @@ public final class BidLeadNormalizer {
             }
         }
 
+        raw = BidLeadContactScrubber.scrub(raw);
         // Raw text / Markdown fallback: preserve content so downstream extraction never silently drops leads.
         String fullText = truncate(raw, MAX_FULL_TEXT_CHARS);
         String summary = truncate(collapseWhitespace(raw), MAX_SUMMARY_CHARS);
@@ -101,24 +102,13 @@ public final class BidLeadNormalizer {
                 LeadRecord normalized = isSixSectionDetail(detailNode)
                         ? normalizeSixSectionDetail(detailNode, fallbackId, provider)
                         : normalizeItem(detailNode, fallbackId, provider);
-                // If structured detail didn't contain an explicit body field, keep raw payload only when fullText is empty
-                // AND it is NOT a valid 6-section detail whose body was intentionally empty.
-                if (normalized.fullText().isEmpty() && !isSixSectionDetail(detailNode)) {
-                    String synthesized = truncate(raw, MAX_FULL_TEXT_CHARS);
-                    String summary = normalized.summary().isEmpty()
-                            ? truncate(collapseWhitespace(synthesized), MAX_SUMMARY_CHARS)
-                            : normalized.summary();
-                    return new LeadRecord(
-                            normalized.leadId(), normalized.title(), normalized.buyer(), normalized.agency(),
-                            normalized.region(), normalized.industry(), normalized.budget(), normalized.publishDate(),
-                            normalized.deadline(), normalized.announcementType(), summary, synthesized,
-                            normalized.sourceUrl(), normalized.attachments(), normalized.sourceProvider());
-                }
+                // No announcement body: leave fullText empty. Callers must say so instead of drafting from the title.
                 return normalized;
             }
         }
 
         // Raw text / Markdown detail fallback
+        raw = BidLeadContactScrubber.scrub(raw);
         String fullText = truncate(raw, MAX_FULL_TEXT_CHARS);
         String summary = truncate(collapseWhitespace(raw), MAX_SUMMARY_CHARS);
         String title = extractFirstHeadingOrLine(raw);
@@ -168,9 +158,13 @@ public final class BidLeadNormalizer {
 
         String region = firstNonBlank(basic, "省市区", "地区", "所在地区", "行政区划", "项目地点", "region");
         String industry = extractStringListOrText(basic, "行业分类", "标讯行业分类", "行业", "所属行业", "industry", "industries");
-        String budget = firstNonBlank(amount,
+        String budgetKey = firstNonBlankKey(amount,
                 "预算金额（元）", "预算金额", "中标金额（元）", "中标金额", "项目总投资（元）", "总投资", "budget", "amount");
-        if (budget.isEmpty()) budget = firstNonBlank(basic, "预算金额（元）", "预算金额", "budget");
+        String budget = firstNonBlank(amount, budgetKey);
+        if (budget.isEmpty()) {
+            budgetKey = firstNonBlankKey(basic, "预算金额（元）", "预算金额", "budget");
+            budget = firstNonBlank(basic, budgetKey);
+        }
 
         String publishDate = firstNonBlank(basic, "发布时间", "发布日期", "公告时间", "publishDate", "publishTime");
 
@@ -196,7 +190,7 @@ public final class BidLeadNormalizer {
         if (fullText.isEmpty()) {
             fullText = firstNonBlank(node, "公告正文", "公告内容", "正文内容", "fullText", "content", "body");
         }
-        fullText = truncate(fullText, MAX_FULL_TEXT_CHARS);
+        fullText = truncate(BidLeadContactScrubber.scrub(fullText), MAX_FULL_TEXT_CHARS);
 
         String summary = firstNonBlank(basic, "摘要", "公告摘要", "项目概况", "summary");
         if (summary.isEmpty()) {
@@ -204,7 +198,7 @@ public final class BidLeadNormalizer {
             if (!products.isEmpty()) summary = products;
             else if (!fullText.isEmpty()) summary = truncate(collapseWhitespace(fullText), MAX_SUMMARY_CHARS);
         } else {
-            summary = truncate(summary, MAX_SUMMARY_CHARS);
+            summary = truncate(BidLeadContactScrubber.scrub(summary), MAX_SUMMARY_CHARS);
         }
 
         // Live QCC get_tender_detail intentionally omits sourceUrl and attachments; still validate strictly if ever added.
@@ -220,7 +214,8 @@ public final class BidLeadNormalizer {
 
         return new LeadRecord(
                 leadId, title, buyer, agency, region, industry, budget, publishDate, deadline,
-                announcementType, summary, fullText, sourceUrl, attachments, provider);
+                announcementType, summary, fullText, sourceUrl, attachments, provider,
+                budgetKey.endsWith("（元）") ? "元" : "");
     }
 
     public static LeadRecord normalizeItem(JsonNode node, String fallbackLeadId, String sourceProvider) {
@@ -241,9 +236,10 @@ public final class BidLeadNormalizer {
                 "省市区", "地区", "所在地区", "行政区划", "项目地点", "region", "area", "province", "location");
         String industry = extractStringListOrText(node,
                 "标讯行业分类", "行业分类", "行业", "所属行业", "招采类型", "industry", "industries", "category");
-        String budget = firstNonBlank(node,
+        String budgetKey = firstNonBlankKey(node,
                 "预算金额（元）", "预算金额", "中标金额（元）", "中标金额", "项目总投资（元）", "总投资", "金额",
                 "budget", "budgetAmount", "winningAmount", "amount");
+        String budget = firstNonBlank(node, budgetKey);
         String publishDate = firstNonBlank(node,
                 "发布时间", "发布日期", "公告时间", "publishDate", "publishTime", "publishedAt");
         String deadline = firstNonBlank(node,
@@ -261,7 +257,7 @@ public final class BidLeadNormalizer {
                     "正文", "公告正文", "公告内容", "内容", "正文内容", "原文正文", "详情", "详细内容",
                     "fullText", "content", "body", "noticeContent", "text");
         }
-        fullText = truncate(fullText, MAX_FULL_TEXT_CHARS);
+        fullText = truncate(BidLeadContactScrubber.scrub(fullText), MAX_FULL_TEXT_CHARS);
 
         String summary = firstNonBlank(node,
                 "摘要", "公告摘要", "项目概况", "结果说明", "summary", "description");
@@ -273,7 +269,7 @@ public final class BidLeadNormalizer {
                 summary = truncate(collapseWhitespace(fullText), MAX_SUMMARY_CHARS);
             }
         } else {
-            summary = truncate(summary, MAX_SUMMARY_CHARS);
+            summary = truncate(BidLeadContactScrubber.scrub(summary), MAX_SUMMARY_CHARS);
         }
         String sourceUrl = sanitizeHttpsUrl(firstNonBlank(node,
                 "来源链接", "原文链接", "公告链接", "链接", "sourceUrl", "originalUrl", "url", "link"));
@@ -285,7 +281,8 @@ public final class BidLeadNormalizer {
 
         return new LeadRecord(
                 leadId, title, buyer, agency, region, industry, budget, publishDate, deadline,
-                announcementType, summary, fullText, sourceUrl, attachments, provider);
+                announcementType, summary, fullText, sourceUrl, attachments, provider,
+                budgetKey.endsWith("（元）") ? "元" : "");
     }
 
     private static String buildAnnouncementType(JsonNode node) {
@@ -397,9 +394,9 @@ public final class BidLeadNormalizer {
         JsonNode summary = envelope.get("查询摘要");
         if (summary != null && summary.isObject()) {
             String text = firstNonBlank(summary, "结果说明", "summary", "description");
-            if (!text.isEmpty()) return truncate(text, MAX_SUMMARY_CHARS);
+            if (!text.isEmpty()) return truncate(BidLeadContactScrubber.scrub(text), MAX_SUMMARY_CHARS);
         }
-        return truncate(firstNonBlank(envelope, "结果说明", "summary", "message"), MAX_SUMMARY_CHARS);
+        return truncate(BidLeadContactScrubber.scrub(firstNonBlank(envelope, "结果说明", "summary", "message")), MAX_SUMMARY_CHARS);
     }
 
     private static Integer firstInt(JsonNode node, String... keys) {
@@ -427,6 +424,14 @@ public final class BidLeadNormalizer {
                 String text = val.asText("").trim();
                 if (!text.isEmpty()) return text;
             }
+        }
+        return "";
+    }
+
+    /** The first of {@code keys} that holds a value; empty when none does. */
+    private static String firstNonBlankKey(JsonNode node, String... keys) {
+        for (String key : keys) {
+            if (!firstNonBlank(node, key).isEmpty()) return key;
         }
         return "";
     }
