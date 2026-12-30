@@ -25,6 +25,9 @@ public class ProjectVariableController {
     @Autowired
     private ProjectMemberService projectMemberService;
 
+    @Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
+
     // 越权校验：此前 getVariables/deleteVariable 无鉴权、saveVariable 允许匿名。
     private Long requireMember(String sessionId, Long projectId) {
         Long userId = AuthController.getUserIdFromSession(sessionId);
@@ -71,6 +74,10 @@ public class ProjectVariableController {
             LocalDateTime updatedAt) {
 
         public static VariableView of(ProjectVariable v) {
+            return of(v, null);
+        }
+
+        static VariableView of(ProjectVariable v, com.checkba.service.account.AccountNames names) {
             return new VariableView(
                     v.getId(),
                     v.getProjectId(),
@@ -81,10 +88,14 @@ public class ProjectVariableController {
                     v.getType(),
                     v.getCreatorId(),
                     // 库里恒存中文哨兵，按当前界面语言替换；真实用户名一个字都不动
-                    LocalIdentityService.displayNameOf(v.getCreatorName()),
+                    com.checkba.service.account.AccountNames.shown(names, v.getCreatorId(), LocalIdentityService.displayNameOf(v.getCreatorName())),
                     v.getCreatedAt(),
                     v.getUpdatedAt());
         }
+    }
+
+    private VariableView view(ProjectVariable v) {
+        return VariableView.of(v, accountNames);
     }
 
     @GetMapping("/project/{projectId}")
@@ -93,7 +104,7 @@ public class ProjectVariableController {
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireMember(sessionId, projectId);
         return ResponseEntity.ok(service.getVariablesByProject(projectId).stream()
-                .map(VariableView::of)
+                .map(this::view)
                 .toList());
     }
 
@@ -118,7 +129,7 @@ public class ProjectVariableController {
             String username = AuthController.getUsernameFromSession(sessionId);
             variable.setCreatorName(username != null ? username : "Unknown");
         }
-        return ResponseEntity.ok(VariableView.of(service.createOrUpdateVariable(variable)));
+        return ResponseEntity.ok(view(service.createOrUpdateVariable(variable)));
     }
 
     @DeleteMapping("/{id}")

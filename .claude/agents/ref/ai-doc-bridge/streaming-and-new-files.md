@@ -18,6 +18,18 @@
 - **写入回执的编辑代次（dev-board#2262）**：worker `execCommand` 的 `finish` 对带 `__agent` 的命令：可能写的（`agentMayWrite`：非读、非导出）先 `editGen++`，再把 `editReceipt()` 的 `{editSession, editGen}` 并进对象结果；`EditorBridgeService.executeEditorCommand` 记进 `lastWriteMark` 后从工具输出里**剥掉这两个键**（模型看不到）。`doc_stream_end`（写过正文的 finished）载荷多 `conversationId`+`receiptId`（`expectStreamEndReceipt` 登记，无人阻塞等待，轮次收尾取消）；前端 `handleDocStreamEnd` 冲刷完用 `sendEditorResult(cid, receiptId, ok, {editSession, editGen}, reason)` 回执，失败回 success=false。旧后端无 receiptId 就不回。改 worker 命令派发或 `resumeModifyListener` 时，切片它们的单测（own-blank-draft、slide-precision、async-view-switch、save-snapshot）要补 `editGen`/`agentMayWrite`/`editReceipt` 依赖。
 - 前端 `flushDocStreamBuffer` 三条新规矩：落字被挡住（编辑器未就绪 / 目标文档不匹配，判定抽成 `docStreamBlockReason()`）时**保留缓冲并按 300ms 重试**（上限 100 次），不再静默 return；`stream_insert` 的返回值要读（worker 失败一律 resolve，`success === false` 才算失败，口径同 `handleEditorCommand`）；`handleDocStreamEnd(payload)` 得出失败原因（null = 真写进去了），**经 `action.report` 回调**回传给 `useAgentStream`（**不能只靠返回值**——中间隔着 `ChatInterface` 的 `emit('client-action')`，emit 恒返回 undefined），后者把「正在向文档流式写入内容…」占位符换成 `agentStream.docStreamFailedNotice` 并解掉 `isEditorStreaming`（不解就会被 appendText 继续吞掉）。dev-board#74 的「目标不匹配绝不落字」红线原样保留。
 
+## AI 新建文件的 AIGC 隐藏标识（dev-board#3049，只限国内版桌面端）
+
+- **规则**：AI 从零写出一整份 docx / pptx / xlsx / pdf / png 时盖一次；AI 改律师已有的文件、OCR 与纯格式转换、没有 AI 段落的导出都不盖。已有标识的文件不改、不加第二份，也不提供去除入口。
+- **判断**（`service/aigc/AigcFileLabels`）：桌面端（`security.local-mode=true`）+ `AigcProvider.nameFor(sites)` 非空 + 当前走平台模型。自带钥匙和本机模型不写：不能写一个没有提供这次生成的公司名。服务器一律不写。拿不准就不写，且任何失败都原样返回文件，绝不影响保存。
+- **写法**（`AigcFileMark`）：Office 三种写 `docProps/custom.xml` 的 `AIGC` 属性，PDF 写 Info `/AIGC`，PNG 写 XMP `TC260:AIGC`；正文字节不碰。内容只有公司名和随机编号，**不许加案卷名、用户、对话号或提问**。
+- **编号对回哪次生成**（`AigcLabelLedger`）：只在本机品牌数据目录 `aigc-labels/labels.jsonl`（0600）。**不许挪进数据库或 `metaJson`**，那些会随同步、备份、分享出去。删对话、删案卷（`ProjectCleanupService`）、删账户时删掉对应的行。
+- **新增一条「AI 写整份文件」的路径就要接上**：新建用 `stamp`；由已有文件派生用 `carry`；整份重写同一个文件用 `rewrite`（编号不变）；先建空文件再写用 `reserve` / `stampReserved`。文件落盘与记账都在这几个方法里，不要自己拼。
+- **转 PDF 会丢标识**：引擎、LibreOffice、Word 都不带过去，所以后端导出由 `ProjectFilePdfService` 抄，编辑器里的导出由 `LibreOfficeEditor.exportPdf` 调 `POST /api/projects/{pid}/files/{fid}/pdf-label` 补（不用补时回 204）。
+- 给律师看的说明在设置「隐私与数据」的「文档属性」下（`DocGeneratorSetting.vue`，词条 `account.aigcLabel*`），由 `GET /api/document/generator/settings` 的 `aigcLabel` 决定显示，没有开关。
+- 本版没盖：`.md/.txt/.csv/.svg/.drawio`、插件写的文件、Office / WPS 加载项里新建的文件、AI 合成的语音。
+- 测试：`AigcFileMarkTest`、`AigcFileLabelsTest`、`AigcLabelLedgerTest`，各写入点的用例在各自的测试类里（夹具 `AigcTestLabels`）；编辑器保存后标识仍在由 `npm run test:lowa-aigc-record` 守。手机助手回答的标识见 `ref/mobile-sync/personal-assistant.md`。
+
 ## 已知地雷（节选）
 
 - **AI 新建文件一律带上目的地**：新增「在项目里建文件」的工具时必须有可选 `parentFolderId` 并走 `createAgentFile`，否则用户指定的文件夹在结构上就无法表达（dev-board#465 的症状：文件默默出现在项目根目录、无任何报错）。`NewFileFolderContractTest` 反射扫 `@P`，漏了即转红。

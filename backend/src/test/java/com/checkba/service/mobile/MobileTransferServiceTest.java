@@ -78,6 +78,8 @@ class MobileTransferServiceTest {
     private org.springframework.transaction.PlatformTransactionManager transactions;
     @Autowired
     private com.checkba.repository.MobileProjectManifestRepository manifests;
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @MockBean
     private TransferBillingClient billing;
@@ -137,6 +139,10 @@ class MobileTransferServiceTest {
     }
 
     private Project newProject(Long userId, String name) {
+        // 负责人没有账户行的项目是只读的（dev-board#2715）
+        if (!userRepository.existsById(userId)) {
+            jdbc.update("insert into app_users (id, username, display_name, password, role, subscription_type) values (?, ?, 'u', 'x', 'USER', 'FREE')", userId, "transfer-" + userId);
+        }
         Project p = new Project();
         p.setName(name);
         p.setProjectType("MAJOR_ASSET_RESTRUCTURING");
@@ -632,6 +638,8 @@ class MobileTransferServiceTest {
         ProjectFile file = projectFileService.createFile(p.getId(), null, "dup.txt", "txt",
                 (long) content.length, null, null, USER_A);
         storageFactory.getStorageService().save(file.getFilePath(), new ByteArrayInputStream(content));
+        // 有账户行时两次投送会排队，撞不到一起；没有行可锁时才会
+        jdbc.update("delete from app_users where id = ?", USER_A);
         String requestId = newRequestId();
         var first = new java.util.concurrent.atomic.AtomicReference<MobileTransferRequest>();
         var entered = new java.util.concurrent.atomic.AtomicBoolean();

@@ -10,7 +10,7 @@ DdExportService 2
 DesktopRefHandler 1
 DocCompareTools 1
 DocInsightService 3
-DocumentEditTools 5
+DocumentEditTools 6
 DocumentReadService 7
 DocumentTextService 10
 EditorBridgeService 1
@@ -32,13 +32,13 @@ PdfTools 3
 PdfVisualTools 1
 PluginDevService 3
 PluginHostImpl 3
-PptxTools 6
+PptxTools 7
 ProjectFileAccessService 2
 ProjectFileController 2
 ProjectFileService 24
 ProjectFileTextExtractor 3
 ProjectRagService 1
-ProjectService 1
+ProjectService 3
 ProjectTreeManifestService 1
 SensitiveController 9
 SessionTitleSuggester 2
@@ -52,6 +52,7 @@ WebVerifyTools 1
 
 [not a project file: settings, skills, fonts, providers, addresses, uploads handed over as they are]
 AccountService 1
+AigcLabelLedger 2
 ArchiveSigningKeyService 2
 BrandConfig 2
 CapabilityInstallService 1
@@ -87,7 +88,7 @@ PluginContributionService 1
 PluginCredentialStore 1
 PluginMarketService 6
 PluginWebController 2
-ProjectStoreQuarantine 3
+ProjectStoreQuarantine 4
 QichachaService 2
 RepoIdentityGuard 4
 RepoState 12
@@ -102,12 +103,12 @@ VaultSyncService 2
 WebTools 1
 
 [loads only what the feature wrote itself, or the page layout without the text]
-AiDocxExportService 1
+AiDocxExportService 2
 DocxProfileReader 2
 ExtractionStaging 6
 ImageAssetTools 2
 LitigationPngService 1
-LitigationVisualPanelService 8
+LitigationVisualPanelService 11
 LitigationVisualService 1
 LitigationVisualTools 4
 StyleProfileResolver 1
@@ -116,6 +117,7 @@ StyleProfileResolver 1
 PythonTools 4
 
 [the lawyer's own viewing, storing, versions and exports; nothing goes to a model]
+AccountPersonalData 3
 ClipboardService 2
 CloudSyncService 2
 DdCloudMigrationService 1
@@ -129,7 +131,7 @@ LibreOfficePdfConverter 2
 LocalCoreContentHttp 3
 LocalCoreContentService 9
 LocalCoreStore 2
-LocalFileStorageService 1
+LocalFileStorageService 3
 LocalProjectService 7
 LocalVersionObjectStore 11
 MatterArchiveController 1
@@ -138,7 +140,7 @@ MemoryRepoService 1
 MemorySyncService 5
 MergeAnalysisService 3
 OcrExportService 1
-OcrResultCache 2
+OcrResultCache 3
 OfficeInputRecoveryStore 1
 OfficeSaveGuard 2
 PendingMergeStore 1
@@ -146,7 +148,7 @@ PendingOfficeDraftStore 5
 ProjectFileCleanCopyService 1
 ProjectFileContentService 7
 ProjectFilePdfLocateController 1
-ProjectFilePdfService 2
+ProjectFilePdfService 3
 ProjectObjectTransferService 5
 ProjectRepoService 14
 PluginCaseFiles 1
@@ -175,7 +177,7 @@ MobileCalendarPushGateway 1
 MobileCaptureMoveFiles 1 checked
 MobileDirectoryPurgeMarkers 1
 MobileRelayController 1
-MobileRelayLocalBlobStore 1
+MobileRelayLocalBlobStore 2
 MobileRelayOssBlobStore 1
 MobileTransferService 1
 ProjectCatalogService 1
@@ -203,3 +205,6 @@ FileContentExtractorService 2
 
 [its own record of what the AI itself last saw in the open document; the orchestrator quotes from it only when the open document is not kept from the AI]
 EditLedgerFiles 4
+
+[looks only for the label of AI-generated content in the file; no text comes out]
+AigcFileLabels 2

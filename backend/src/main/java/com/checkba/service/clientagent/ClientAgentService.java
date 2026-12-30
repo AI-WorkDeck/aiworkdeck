@@ -45,6 +45,8 @@ import java.util.concurrent.*;
  */
 @Service
 public class ClientAgentService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     private static final Logger log = LoggerFactory.getLogger(ClientAgentService.class);
 
@@ -128,12 +130,13 @@ public class ClientAgentService {
 
     public void requireLawyer(Long projectId, Long userId) {
         if (projectId == null || userId == null || isClientUser(userId) || permissions.isClient(projectId, userId)
-                || !permissions.hasWritePermission(projectId, userId)) throw new Forbidden();
+                || !permissions.hasWriteRole(projectId, userId)) throw new Forbidden();
     }
 
     /** Publishes (or republishes) the agent with a fresh knowledge snapshot; the publisher becomes the payer. */
     public Map<String, Object> publish(Long projectId, Long userId, Map<String, Object> body) {
         requireLawyer(projectId, userId);
+        permissions.requireActiveOwner(projectId);
         ClientAgentDefinition def = ClientAgentDefinition.from(body == null ? null : asMap(body.get("definition")));
         List<ClientAgentKnowledge.Doc> snapshot = docsFrom(body == null ? null : body.get("docs"));
         return tx.execute(status -> {
@@ -171,6 +174,7 @@ public class ClientAgentService {
 
     public Map<String, Object> setStatus(Long projectId, Long userId, String status) {
         requireLawyer(projectId, userId);
+        if ("ACTIVE".equals(status)) permissions.requireActiveOwner(projectId);
         if (!"ACTIVE".equals(status) && !"PAUSED".equals(status)) throw new IllegalArgumentException(LangText.of("状态无效", "Invalid status"));
         return tx.execute(s -> {
             if (!lockCase(projectId)) throw new Forbidden();
@@ -183,6 +187,7 @@ public class ClientAgentService {
     /** What each client may cost per calendar month, in hundredths; counts from the next question on. 0 = every question goes to the lawyer. */
     public Map<String, Object> setLimit(Long projectId, Long userId, Object monthlyCents) {
         requireLawyer(projectId, userId);
+        permissions.requireActiveOwner(projectId);
         if (!(monthlyCents instanceof Integer cents) || cents < 0 || cents > ClientAgentBudget.MAX_LIMIT_CENTS)
             throw new IllegalArgumentException(LangText.of("每月上限请填 0 到 " + ClientAgentBudget.MAX_LIMIT_CENTS / 100 + " 之间的金额",
                     "Enter a monthly limit between 0 and " + ClientAgentBudget.MAX_LIMIT_CENTS / 100));
@@ -205,7 +210,7 @@ public class ClientAgentService {
         List<Map<String, Object>> out = new ArrayList<>();
         Map<Long, Optional<ClientAgent>> mine = new HashMap<>();
         java.util.function.Function<Long, Optional<ClientAgent>> agentOf = p -> mine.computeIfAbsent(p, id ->
-                !permissions.isClient(id, userId) && permissions.hasWritePermission(id, userId) ? agents.findByProjectId(id) : Optional.empty());
+                !permissions.isClient(id, userId) && permissions.hasWriteRole(id, userId) ? agents.findByProjectId(id) : Optional.empty());
         for (ClientAgent row : agents.findByNoBalanceAtIsNotNullOrLimitNoticeAtIsNotNull()) agentOf.apply(row.getProjectId()).ifPresent(a -> {
             if (a.getNoBalanceAt() != null) out.add(notice(a, "balance", "NO_CREDITS", a.getNoBalanceAt(), a.getNoBalanceReadAt()));
             // Said once: gone some time after it was read.
@@ -274,7 +279,7 @@ public class ClientAgentService {
         List<Map<String, Object>> out = new ArrayList<>();
         Map<Long, Boolean> allowed = new HashMap<>();
         for (ClientAgentEscalation e : escalations.findByStatusOrderByIdDesc("OPEN", PageRequest.of(0, 1000))) {
-            boolean ok = allowed.computeIfAbsent(e.getProjectId(), p -> !permissions.isClient(p, userId) && permissions.hasWritePermission(p, userId));
+            boolean ok = allowed.computeIfAbsent(e.getProjectId(), p -> !permissions.isClient(p, userId) && permissions.hasWriteRole(p, userId));
             if (ok) out.add(escalationView(e));
             if (out.size() >= 200) break;
         }
@@ -360,7 +365,8 @@ public class ClientAgentService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", e.getId());
         out.put("projectId", e.getProjectId());
-        out.put("clientName", e.getClientName());
+        out.put("clientName", com.checkba.service.account.AccountNames.shown(accountNames, e.getClientUserId(),
+                com.checkba.service.LocalIdentityService.displayNameOf(e.getClientName())));
         out.put("question", e.getQuestion());
         out.put("reason", forClient(e.getReason())); // an older desktop has no words for the newer reasons
         out.put("reasonCode", e.getReason());
@@ -459,6 +465,7 @@ public class ClientAgentService {
                 Optional<ClientAgentMessage> same = messages.findFirstByAgentIdAndClientUserIdAndClientMessageId(agent.getId(), userId, key);
                 if (same.isPresent()) return Map.<String, Object>of("question", messageView(same.get()), "replay", true);
             }
+            permissions.requireActiveOwner(projectId);
             Instant now = Instant.now();
             if (messages.existsByClientUserIdAndStatus(userId, "pending"))
                 throw new Limited(5, LangText.of("上一个问题还在回答中，请稍候", "The previous question is still being answered; please wait"));
@@ -528,11 +535,19 @@ public class ClientAgentService {
         out.put("escalated", m.getEscalationId() != null);
         // dev-board#2142: a client never sees a lawyer's phone or email, even masked; older rows are blanked on read.
         out.put("authorName", "CLIENT".equals(m.getRole()) ? null
-                : "LAWYER".equals(m.getRole()) && com.checkba.service.ContactDetails.looksLike(m.getAuthorName()) ? "" : m.getAuthorName());
+                : "LAWYER".equals(m.getRole()) ? lawyerName(m) : com.checkba.service.LocalIdentityService.displayNameOf(m.getAuthorName()));
         List<String> sources = m.getSourcesJson() == null ? List.of() : readList(m.getSourcesJson());
         out.put("sources", sources.stream().map(ClientAgentKnowledge::title).toList());
         out.put("createdAt", m.getCreatedAt().toString());
         return out;
+    }
+
+    /** The answer itself records only a name; who gave it is on the question it answers. */
+    private String lawyerName(ClientAgentMessage m) {
+        Long lawyer = accountNames == null || m.getEscalationId() == null ? null
+                : escalations.findById(m.getEscalationId()).map(ClientAgentEscalation::getHandledBy).orElse(null);
+        return com.checkba.service.account.AccountNames.shown(accountNames, lawyer, com.checkba.service.ContactDetails.looksLike(m.getAuthorName()) ? ""
+                : com.checkba.service.LocalIdentityService.displayNameOf(m.getAuthorName()));
     }
 
     // ------------------------------------------------------------------ generation
@@ -706,7 +721,7 @@ public class ClientAgentService {
 
     private String displayName(Long userId) {
         return userId == null ? "" : users.findById(userId).map(u -> u.getDisplayName() != null && !u.getDisplayName().isBlank()
-                ? u.getDisplayName() : Objects.toString(u.getUsername(), "")).orElse("");
+                ? u.getDisplayName() : Objects.toString(u.getUsername(), "")).orElseGet(() -> com.checkba.service.account.AccountNames.shown(accountNames, userId, ""));
     }
 
     /**

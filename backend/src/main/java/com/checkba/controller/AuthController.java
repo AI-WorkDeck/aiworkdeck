@@ -663,6 +663,9 @@ public class AuthController {
      * 开始绑定认证器（需已登录）：返回手工录入的密钥与扫码用的 otpauth URI。
      * 此时尚未启用，必须再调 activate 验一次码才生效。
      */
+    /** 本人在注销页逐个确认过「没有别人参与过，会一起删除」的项目；旧客户端不传（dev-board#2715）。 */
+    public record AccountClosureRequest(java.util.List<Long> confirmedProjectIds) {}
+
     /**
      * 注销账号：删掉当前会话对应的用户及其云端全部数据。
      *
@@ -675,21 +678,29 @@ public class AuthController {
      */
     @PostMapping("/account/delete")
     public Map<String, Object> deleteAccount(
-            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
+            @RequestBody(required = false) AccountClosureRequest body) {
         Long userId = getUserIdFromSession(sessionId);
         if (userId == null) {
             return Map.of("code", GlobalExceptionHandler.CODE_UNAUTHENTICATED, "message", LangText.of("未登录", "Not signed in"));
         }
         try {
-            var r = accountDeletionService.deleteAccount(userId);
+            var confirmed = body == null || body.confirmedProjectIds() == null ? java.util.List.<Long>of()
+                    : body.confirmedProjectIds().stream().filter(java.util.Objects::nonNull).toList();
+            var r = accountDeletionService.deleteAccount(userId, confirmed);
+            // 各实例都确认删完才算完成；这里只说已受理（dev-board#2715）
+            String message = r.registered()
+                    ? com.checkba.service.account.AccountClosureText.get("closureAccepted", Map.of())
+                    : LangText.of("账号已注销", "Account deleted");
             // 对方服务器上没作废成的云端连接凭据：告诉用户是哪台，好去那边撤（dev-board#2701）
-            String message = r.unrevokedServers().isEmpty()
-                    ? LangText.of("账号已注销", "Account deleted")
-                    : com.checkba.service.account.AccountClosureText.get("remoteTokensNotRevoked",
-                            Map.of("servers", String.join(", ", r.unrevokedServers())));
+            if (!r.unrevokedServers().isEmpty()) {
+                message += "\n" + com.checkba.service.account.AccountClosureText.get("remoteTokensNotRevoked",
+                        Map.of("servers", String.join(", ", r.unrevokedServers())));
+            }
             return Map.of("code", 0,
                     "message", message,
-                    "data", Map.of("media", r.media(), "projects", r.projects(),
+                    "data", Map.of("status", r.registered() ? "PROCESSING" : "DONE",
+                            "media", r.media(), "projects", r.projects(),
                             "devices", r.devices(), "transfers", r.transfers(),
                             "remoteTokensNotRevoked", r.unrevokedServers()));
         } catch (IllegalArgumentException e) {

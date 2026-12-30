@@ -98,6 +98,10 @@ public class ProjectMemberService {
     @Autowired(required = false)
     private UserSessionService userSessionService;
 
+    /** Whether the project still has an owner (dev-board#2715); field-injected like the above. */
+    @Autowired(required = false)
+    private ProjectOwnershipGuard ownershipGuard;
+
     /** Re-reads a locked access code (dev-board#2967); field-injected like the above, absent in hand-built instances. */
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
@@ -151,6 +155,10 @@ public class ProjectMemberService {
         return null;
     }
 
+    public Long ownerId(Long projectId) {
+        return projectRepository.findById(projectId).map(Project::getUserId).orElse(null);
+    }
+
     /** Serialize every cloud membership addition with irreversible project cleanup. */
     /**
      * Row lock on one access code, with its current state re-read (dev-board#2967). Sign-in, removal, direct
@@ -168,7 +176,9 @@ public class ProjectMemberService {
     public void lockCloudMembership(Long projectId) {
         Project billingProject = projectRepository.findById(projectId).orElse(null);
         if (billingProject != null && billingProject.getCloudBillingOwnerId() != null) {
-            userRepository.lockStorageOwner(billingProject.getCloudBillingOwnerId()).orElseThrow();
+            boolean ownerLocked = userRepository.lockStorageOwner(billingProject.getCloudBillingOwnerId()).isPresent();
+            // A closed account has no row to lock; the project row alone then serializes changes (dev-board#2715).
+            if (!ownerLocked && hasActiveOwner(projectId)) throw new java.util.NoSuchElementException("billing owner");
             projectRepository.lockForImWrite(projectId).orElseThrow();
         }
     }
@@ -197,7 +207,8 @@ public class ProjectMemberService {
         accounts.add(candidateId);
         if (billingOwner != null) accounts.add(billingOwner);
         for (Long id : accounts) {
-            if (userRepository.lockStorageOwner(id).isEmpty()) {
+            if (userRepository.lockStorageOwner(id).isEmpty()
+                    && (id.equals(candidateId) || hasActiveOwner(projectId))) {
                 throw new IllegalArgumentException(id.equals(candidateId)
                         ? LangText.of("用户不存在", "User not found")
                         : LangText.of("项目刚发生变化，请重试", "The project just changed; please try again"));
@@ -250,8 +261,9 @@ public class ProjectMemberService {
         if (owner == null) {
             throw new IllegalArgumentException(LangText.of("项目不存在", "Project not found"));
         }
-        if (owner.equals(userId)) return;
-        if ("ADMIN".equals(projectMemberRepository.readRole(projectId, userId).orElse(null))) return;
+        if (owner.equals(userId)) {
+            if (hasActiveOwner(projectId)) return;
+        } else if ("ADMIN".equals(projectMemberRepository.readRole(projectId, userId).orElse(null))) return;
         throw new IllegalArgumentException(LangText.of("权限不足：只有管理员可以执行此操作", "Insufficient permissions: only project administrators can perform this action"));
     }
 
@@ -443,7 +455,7 @@ public class ProjectMemberService {
     private String currentRoleOrNull(Long projectId, Long userId) {
         Project project = projectRepository.findById(projectId).orElse(null);
         if (project != null && project.getUserId().equals(userId)) {
-            return "OWNER";
+            return hasActiveOwner(projectId) ? "OWNER" : null;
         }
         return projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
                 .map(ProjectMember::getRole)
@@ -689,7 +701,7 @@ public class ProjectMemberService {
     @Transactional
     public int revokeAccessCode(Long projectId, Long invitationId, Long requesterId) {
         lockCloudMembership(projectId);
-        if (!hasWritePermission(projectId, requesterId)) {
+        if (!hasCleanupPermission(projectId, requesterId)) {
             throw new IllegalArgumentException(LangText.of("权限不足：只有管理员或参与者可以作废访问码",
                     "Insufficient permissions: only administrators or participants can revoke access codes"));
         }
@@ -796,7 +808,7 @@ public class ProjectMemberService {
                 .orElseThrow(() -> new IllegalArgumentException(LangText.of("项目不存在", "Project not found")));
         
         if (project.getUserId().equals(userId)) {
-            return "OWNER";
+            return hasActiveOwner(projectId) ? "OWNER" : null;
         }
         
         return projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
@@ -809,13 +821,15 @@ public class ProjectMemberService {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new IllegalArgumentException(LangText.of("项目不存在", "Project not found")));
         
+        boolean formerOwner = false;
         if (project.getUserId().equals(userId)) {
-            return; 
+            if (hasActiveOwner(projectId)) return;
+            formerOwner = true;
         }
 
         // Check if user is ADMIN member
         Optional<ProjectMember> memberOpt = projectMemberRepository.findByProjectIdAndUserId(projectId, userId);
-        if (memberOpt.isPresent() && "ADMIN".equals(memberOpt.get().getRole())) {
+        if (!formerOwner && memberOpt.isPresent() && "ADMIN".equals(memberOpt.get().getRole())) {
             return;
         }
 
@@ -825,7 +839,7 @@ public class ProjectMemberService {
     public boolean hasReadPermission(Long projectId, Long userId) {
         Project project = projectRepository.findById(projectId).orElse(null);
         if (project == null) return false;
-        if (project.getUserId().equals(userId)) return true;
+        if (project.getUserId().equals(userId)) return hasActiveOwner(projectId);
         
         return projectMemberRepository.findByProjectIdAndUserId(projectId, userId).isPresent();
     }
@@ -835,6 +849,26 @@ public class ProjectMemberService {
                 .map(user -> "CLIENT".equalsIgnoreCase(user.getRole())).orElse(false)) return false;
         Project project = projectRepository.findById(projectId).orElse(null);
         if (project == null) return false;
+        if (!hasActiveOwner(projectId)) return false;
+        return isOwnerOrWriter(project, userId);
+    }
+
+    /** The same people as {@link #hasWritePermission} while the project has no owner too: for looking at what only they may see. */
+    public boolean hasWriteRole(Long projectId, Long userId) {
+        if (hasActiveOwner(projectId)) return hasWritePermission(projectId, userId);
+        if (userId == null || userRepository.findById(userId)
+                .map(user -> "CLIENT".equalsIgnoreCase(user.getRole())).orElse(true)) return false;
+        Project project = projectRepository.findById(projectId).orElse(null);
+        return project != null && !userId.equals(project.getUserId()) && isOwnerOrWriter(project, userId);
+    }
+
+    /** For writes that ask for less than write permission, such as a client's; everything else is refused by hasWritePermission. */
+    public void requireActiveOwner(Long projectId) {
+        if (ownershipGuard != null) ownershipGuard.requireWritable(projectId);
+    }
+
+    private boolean isOwnerOrWriter(Project project, Long userId) {
+        Long projectId = project.getId();
         if (project.getUserId().equals(userId)) return true;
 
         Optional<ProjectMember> memberOpt = projectMemberRepository.findByProjectIdAndUserId(projectId, userId);
@@ -842,6 +876,21 @@ public class ProjectMemberService {
         
         String role = memberOpt.get().getRole();
         return "ADMIN".equals(role) || "PARTICIPANT".equals(role);
+    }
+
+    /** Deleting content or taking access back; unlike other writes this stays possible without an owner. */
+    public boolean hasCleanupPermission(Long projectId, Long userId) {
+        if (hasActiveOwner(projectId)) return hasWritePermission(projectId, userId);
+        if (userId == null || userRepository.findById(userId)
+                .map(user -> "CLIENT".equalsIgnoreCase(user.getRole())).orElse(true)) return false;
+        if (userId.equals(projectRepository.readOwnerId(projectId))) return false;
+        String role = projectMemberRepository.readRole(projectId, userId).orElse(null);
+        return "ADMIN".equals(role) || ("PARTICIPANT".equals(role) && ownershipGuard.isOwnerless(projectId));
+    }
+
+    /** Hand-built instances in older tests have no guard; the rules are then what they were. */
+    private boolean hasActiveOwner(Long projectId) {
+        return ownershipGuard == null || ownershipGuard.hasActiveOwner(projectId);
     }
 
     public boolean isClient(Long projectId, Long userId) {

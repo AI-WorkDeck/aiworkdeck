@@ -20,6 +20,8 @@ public final class AssignmentTexts {
     /** 本月花费算不出（币种折算不了、模型不在价目表），上限闸按算不出暂停（dev-board#2509 复审 4）。 */
     public static final String COST_UNKNOWN = "COST_UNKNOWN";
     public static final String NO_ACCESS = "NO_ACCESS";
+    /** 项目负责人已注销，还没有人接手（dev-board#2715）。 */
+    public static final String NO_OWNER = "NO_OWNER";
     public static final String USER = "USER";
     public static final String INTERRUPTED = "INTERRUPTED";
     public static final String TIMEOUT = "TIMEOUT";
@@ -174,6 +176,8 @@ public final class AssignmentTexts {
                     "This month's spending cannot be worked out yet, so it is not certain the limit is not reached. This did not run. It resumes on its own once the cost is settled.");
             case NO_ACCESS -> LangText.of("你已没有这个项目的权限，这次没有运行。",
                     "You no longer have access to this project, so this did not run.");
+            case NO_OWNER -> LangText.of("这个项目目前没有负责人，这次没有运行。有人接手后，可以在交办列表里恢复。",
+                    "This project has no owner at the moment, so this did not run. Once someone takes it over, you can resume it in the list.");
             case INTERRUPTED -> LangText.of("运行被中断（应用退出或重启），没有自动重跑。",
                     "This run was interrupted (the app closed or restarted). It was not rerun automatically.");
             // 「交办已暂停」由回报里单独那一行说（pausedAssignment），这里不重复
@@ -412,6 +416,7 @@ public final class AssignmentTexts {
             case MODEL_GONE -> LangText.of("所用模型已不可用", "The model is no longer available");
             case NOT_SIGNED_IN -> LangText.of("需要登录", "Sign-in needed");
             case NO_ACCESS -> LangText.of("没有这个项目的权限", "No access to this matter");
+            case NO_OWNER -> LangText.of("项目目前没有负责人", "This matter has no owner at the moment");
             case COST_UNKNOWN -> LangText.of("本月花费暂时算不出", "This month's spending is not known yet");
             case TIMEOUT -> LangText.of("运行超时，已停止", "Timed out and stopped");
             case SAVE_FAILED -> LangText.of("结果没能存成文件", "The result could not be saved");

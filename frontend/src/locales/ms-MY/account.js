@@ -220,6 +220,8 @@ export default {
   "docGeneratorHint": "Apabila dihidupkan, dokumen yang anda simpan atau eksport akan memaparkan [[brand]] dan versinya di bawah Sifat - Aplikasi. Ini adalah medan standard yang turut ditulis oleh Word dan WPS; ia tidak mengandungi maklumat peribadi (tiada nama pengarang, organisasi atau mesin). Mematikannya hanya membuang medan ini; medan Pengarang dan Terakhir diubah suai oleh (nama anda pada jejak perubahan) tidak terjejas, jadi semak sifat dokumen sebelum penghantaran jika ia perlu kosong.",
   "docGeneratorCurrent": "Sedang ditulis: {application}",
   "docGeneratorSaveFailed": "Tetapan tidak dapat disimpan, sila cuba lagi",
+  "aigcLabelTitle": "Penanda dalam fail janaan AI",
+  "aigcLabelHint": "Fail Word, PowerPoint, Excel, PDF dan PNG yang ditulis AI dari awal mempunyai sifat bernama AIGC, yang menyatakan bahawa fail itu dijana oleh AI. Dalam Word, penerima boleh melihatnya di Fail → Maklumat → Sifat → Sifat Lanjutan → Tersuai. Kandungannya ialah nama syarikat yang menyediakan perkhidmatan dan satu nombor rawak. Ia tidak mengandungi nama kes, nama klien, nama anda atau soalan anda, dan penerima tidak boleh mencarinya dengan nombor itu. Ia tidak kelihatan dalam teks atau cetakan. Sifat ini kekal apabila anda mengedit fail; apabila AI hanya mengedit fail yang sudah anda miliki, sifat ini tidak ditambah. Fail yang dijana dengan kunci anda sendiri atau model pada komputer ini tidak mempunyainya.",
   "logoutGroupTitle": "Log Masuk",
   "logoutGroupHint": "Komputer ini akan berhenti dikaitkan dengan akaun anda, jadi anda boleh log masuk dengan akaun lain. Projek dan fail tempatan anda kekal di tempat asal.",
   "languageGroupTitle": "Bahasa",

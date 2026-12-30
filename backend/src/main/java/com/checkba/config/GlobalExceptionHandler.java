@@ -276,6 +276,14 @@ public class GlobalExceptionHandler {
         return response;
     }
 
+    /** dev-board#2715：案卷的负责人已注销，还没有人接手。 */
+    @ExceptionHandler(com.checkba.service.ProjectOwnershipGuard.OwnerlessProjectException.class)
+    public ResponseEntity<Map<String, Object>> handleOwnerlessProject(com.checkba.service.ProjectOwnershipGuard.OwnerlessProjectException e) {
+        ResponseEntity<Map<String, Object>> response = handleIllegalArgumentException(e);
+        response.getBody().put("reason", com.checkba.service.ProjectOwnershipGuard.OwnerlessProjectException.REASON);
+        return response;
+    }
+
     /** dev-board#2588: assistants answer with a real HTTP status (404 not yours, 409 default one) in the usual shape. */
     @ExceptionHandler(com.checkba.service.assistant.AssistantException.class)
     public ResponseEntity<Map<String, Object>> handleAssistant(com.checkba.service.assistant.AssistantException e) {
@@ -415,6 +423,8 @@ public class GlobalExceptionHandler {
             result.put("message", gone.getMessage());
             return ResponseEntity.ok().body(result);
         }
+        var ownerless = com.checkba.service.ProjectOwnershipGuard.OwnerlessProjectException.in(e);
+        if (ownerless != null) return handleOwnerlessProject(ownerless);
         if (phoneRequest()) log.error("Phone request failed: {}", e.getClass().getName());
         else log.error("GlobalExceptionHandler caught Exception: {} {}", route(), LogSafe.why(e), LogSafe.trace(e));
         Map<String, Object> result = new HashMap<>();
