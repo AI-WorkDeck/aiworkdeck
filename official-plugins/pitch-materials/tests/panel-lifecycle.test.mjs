@@ -1474,6 +1474,90 @@ test('两个包件各有限价：不比、不改报价，两个数都写给律�
   assert.ok(notes.includes('panel.review.limitUnsure'), notes)
 })
 
+test('多个包组限价相同、报价高过它：留待定，面板和核对清单请律师核对是单包还是总价', async () => {
+  const { env, panels, notes } = await draftWith('933', '本项目分为6个包组。最高限价（元）：200000。', { total: '¥370,800.00', pending: true })
+  assert.equal(env.calls.generate[0].params.quoteLimit, 200000)
+  for (const panel of panels) {
+    const text = panel.text()
+    assert.ok(/公告最高限价 .*200,000.*算出的报价 .*370,800.*高过它，请核对是单个包组的限价还是总价/.test(text), text)
+    assert.ok(text.includes('【待定】') && !text.includes('认不准') && !text.includes('废标'), text)
+  }
+  assert.ok(notes.includes('panel.review.overShared') && notes.includes('panel.review.quotePending'), notes)
+})
+
+test('多个包组限价相同，再放进正式招标文件：同一个数照样留待定，另一个数就都列出、不比', async () => {
+  for (const [pid, cap, limit] of [['934', '20万元', 200000], ['935', '30万元', 0]]) {
+    const { env, panels } = await draftWith(pid, '本项目分为6个包组。最高限价：20万元。', { total: '¥370,800.00', pending: true })
+    env.generateExtra = { quote: { total: '¥370,800.00', pending: !!limit } }
+    const proj = env.ensureProject(pid)
+    proj.files.push({ id: '960', path: '招标文件.pdf', name: '招标文件.pdf', size: 99, updatedAt: '2026-12-30T10:00:00' })
+    proj.fileContents['招标文件.pdf'] = FULL_TEXT + '最高限价：' + cap + '。投标文件应当于2027年1月20日前递交，逾期不予受理。'
+    const p = panels[1]
+    await p.emitEvent('files.changed', {})
+    await p.waitFor(() => env.calls.generate.length > 1)
+    await p.flush(80)
+    assert.equal(env.calls.generate[1].params.quoteLimit || 0, limit)
+    assert.equal(p.text().includes('请核对是单个包组的限价还是总价'), !!limit, p.text())
+    assert.equal(p.text().includes('认不准'), !limit, p.text())
+  }
+})
+
+test('没有正文的那条：付过一次，那一行马上不再写价格，改写公告没有正文', async () => {
+  const env = emptyNoticeEnv('936', { fullText: '', sourceUrl: '' })
+  const p = env.mountPanel({ projectId: '936', accountKey: 'u1' })
+  await p.flush(120)
+  p.dom.tabs[0].click()
+  await p.flush(50)
+  p.submitSearch()
+  await p.flush(80)
+  const p2 = env.mountPanel({ projectId: '936', accountKey: 'u1' })
+  await p2.flush(80)
+  p2.dom.tabs[0].click()
+  await p2.flush(50)
+  for (const panel of [p, p2]) {
+    assert.ok(panel.button('继续准备'), panel.text())
+    assert.ok(!panel.text().includes('读取正文 ¥0.36'), panel.text())
+    // 页面上方的提示里也有这几个字，只认那一行自己的标签
+    assert.ok(panel.dom.findAll(panel.dom.byId.get('view'), (n) => n.tagName === 'SPAN' && n.textContent === '公告没有正文').length, panel.text())
+  }
+  p.button('继续准备').click()
+  await p.flush(80)
+  assert.equal(env.calls.detail.length, 1)
+})
+
+test('甲项目留下的稿子记录，不带进没出过稿的乙项目；同一个项目的照旧保留', async () => {
+  for (const [from, kept] of [['937', false], ['938', true]]) {
+    const env = createSharedBackendEnv()
+    env.ensureProject('937')
+    env.ensureProject('938')
+    const store = env.getStore('u1')
+    store['acct:u1:pendingAutoBid'] = {
+      version: 1, accountKey: 'u1', projectId: from, status: 'failed', createdAt: Date.now(),
+      lead: { leadId: from === '938' ? LEAD.leadId : 'lead-other', title: '公告' },
+      generatedDraft: { path: '投标材料/旧稿.docx', fileId: '999' }, autoDraft: { path: '投标材料/旧稿.docx', fileId: '999' }
+    }
+    store['acct:u1:bidLeadProjects'] = { [LEAD.leadId]: { projectId: '938', title: LEAD.title, sourceUrl: '', createdAt: '2026-12-30' } }
+    env.detailByLead.set(LEAD.leadId, Object.assign({}, LEAD, { fullText: FULL_TEXT }))
+    env.searchLeads = [LEAD]
+    env.aiHandler = () => Promise.reject(new Error('ai down'))
+    const p = env.mountPanel({ projectId: '938', accountKey: 'u1' })
+    await p.flush(80)
+    p.dom.tabs[0].click()
+    await p.flush(50)
+    p.submitSearch()
+    await p.flush(60)
+    p.button(kept ? '重试准备' : '继续准备').click()
+    await p.waitFor(() => store['acct:u1:pendingAutoBid'].lastError === 'ai down' || store['acct:u1:pendingAutoBid'].pitchCode, 8000)
+    await p.flush(60)
+    const rec = store['acct:u1:pendingAutoBid']
+    assert.equal(rec.projectId, '938')
+    assert.equal(rec.status, 'failed')
+    assert.equal(env.calls.generate.length, 0)
+    assert.equal(!!rec.generatedDraft, kept, JSON.stringify(rec))
+    assert.equal(!!rec.autoDraft, kept, JSON.stringify(rec))
+  }
+})
+
 test('报价含计时收费：公告限价清楚也不比，不改报价', async () => {
   const env = pendingEnv('925', { lead: Object.assign({}, LEAD, { budget: '', budgetUnit: '' }) })
   env.detailByLead.set(LEAD.leadId, Object.assign({}, LEAD, { budget: '', budgetUnit: '', fullText: FULL_TEXT + '最高限价：20万元。' }))

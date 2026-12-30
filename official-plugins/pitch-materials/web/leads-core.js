@@ -396,6 +396,8 @@
   const NOT_TOTAL = /每|单[价案件次项]|按[年月季日次件案]|人均|年均|年度|[/／]|费率|折扣|下浮|风险|小时|不含税|其中|另[计加收行]|[+＋%％]/;
   const PACKAGE = /第?\s?([一二三四五六七八九十]{1,3}|\d{1,3}|[A-Z])\s?(?:分包|标包|标段|标项|包件|包(?![括含装]))|(?:分包|标包|标段|标项|包件|包)([一二三四五六七八九十]{1,3}|\d{1,3}(?!\d)|[A-Z])/g;
   const PACKAGE_COUNT = /[分共为]\s?(?:成|为)?\s?(?:[两二三四五六七八九十]|[2-9]|\d\d)\s?个?\s?(?:标包|标段|标项|包)/;
+  // 服务期「1+1+1」里的加号不是价格的加号；只在比多包组的同一个限价时去掉
+  const TERM = /[“"]?1(?:\s?[+＋]\s?1){1,4}[”"]?/g;
   const NOT_FIXED = /风险代理|风险收费|费率报价|报价费率|下浮率|折扣率/;
 
   function parseCnYuan(raw) {
@@ -433,7 +435,7 @@
     return amounts.size === 1 ? [...amounts][0] || 0 : 0;
   }
 
-  /** 公告里每一处写了数的限价与预算：{ kind, amount（清楚的总价才有）, text（原文） }。 */
+  /** 公告里每一处写了数的限价与预算：{ kind, amount（清楚的总价才有）, loose（不计服务期写法后的总价）, text（原文） }。 */
   function priceMentions(src) {
     const out = [];
     let prevEnd = 0;
@@ -463,13 +465,14 @@
       const before = lead.split(/\s/).pop().replace(/20\d\d\s?年度?/g, '');
       const after = (first.slice(cell.length, cell.length + 40) + '\n' + (lines[1] || '').slice(0, 20));
       const amount = listed ? 0 : plainTotal(before, cell, after);
+      const loose = amount || (listed ? 0 : plainTotal(before, cell, after.replace(TERM, ' ')));
       let text = amount ? lead + m[0] + cell : lead + m[0] + first;
       if (!amount) {
         for (let n = 1; n < lines.length && (!lines[n].trim() || (lines[n].length <= 40 && PRICE_TEXT.test(lines[n]))); n++) text += ' ' + lines[n];
       }
       text = text.replace(/[*|]+/g, ' ').replace(/\s+/g, ' ').replace(/[\s；;，,（(]+$/, '').trim();
       prevEnd = end + cell.length;
-      out.push({ kind: m[0] === '预算' ? 'budget' : 'cap', amount, text });
+      out.push({ kind: m[0] === '预算' ? 'budget' : 'cap', amount, loose, text });
     });
     return out;
   }
@@ -477,6 +480,7 @@
   /**
    * 公告写明的最高限价，没有限价才看预算。只有一种情况给结论（amount）：只有一个数，单位和口径都清楚。
    * 其余一律 unsure，不比、不猜，把查到的原文放在 found 里给律师看。
+   * 例外：分了多个包组、但每处最高限价都是同一个数，这个数放在 shared：报价高过它时留【待定】，请律师核对口径。
    */
   function priceCeiling(text) {
     const src = str(text).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
@@ -485,10 +489,14 @@
     const caps = mentions.filter((x) => x.kind === 'cap');
     const used = caps.length ? caps : mentions;
     const packages = new Set([...src.matchAll(PACKAGE)].map((m) => m[1] || m[2]));
-    const mixed = packages.size > 1 || PACKAGE_COUNT.test(src) || NOT_FIXED.test(src);
+    const packaged = packages.size > 1 || PACKAGE_COUNT.test(src);
+    const mixed = packaged || NOT_FIXED.test(src);
     const sure = !mixed && used[0].amount > 0 && used.every((x) => x.amount === used[0].amount);
+    const same = caps.length && !NOT_FIXED.test(src) && caps.every((x) => x.loose === caps[0].loose) ? caps[0].loose : 0;
     return {
       amount: sure ? used[0].amount : 0,
+      same,
+      shared: packaged ? same : 0,
       kind: caps.length ? 'cap' : 'budget',
       unsure: !sure,
       mixed,
