@@ -63,6 +63,10 @@ public class MeetingRecordingService {
     private final ProjectFileService projectFileService;
     private final com.checkba.storage.StorageServiceFactory storageServiceFactory;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.mobile.CloudStorageQuotaService cloudStorageQuota;
 
     /**
      * 开始录音：建会议记录 + 在「会议录音」文件夹下建音频文件占位（前端拿 audioFileId 分片追加上传）。
@@ -339,6 +343,7 @@ public class MeetingRecordingService {
                     "暂无转写内容可导出", "There is no transcript to export yet"));
         }
         byte[] docx = buildTranscriptDocx(meeting.getTitle(), text);
+        lockForWriting(meeting.getProjectId());
         ProjectFile folder = ensureFolder(meeting.getProjectId(), userId);
         String name = LangText.of("转写稿_", "Transcript_") + sanitize(meeting.getTitle()) + ".docx";
         ProjectFile file = projectFileService.createFile(meeting.getProjectId(), folder.getId(),
@@ -458,6 +463,7 @@ public class MeetingRecordingService {
         lines.add(LangText.of("日期：", "Date: "));
         String title = LangText.of("访谈笔录", "Interview Record") + " - " + meeting.getTitle();
         byte[] docx = buildDocx(title, String.join("\n", lines));
+        lockForWriting(meeting.getProjectId());
         ProjectFile folder = ensureFolder(meeting.getProjectId(), userId);
         String name = LangText.of("访谈笔录-", "Interview Record-") + sanitize(meeting.getTitle()) + ".docx";
         ProjectFile file = projectFileService.createFile(meeting.getProjectId(), folder.getId(),
@@ -467,8 +473,15 @@ public class MeetingRecordingService {
         return file;
     }
 
-    /** What is written from a recording holds its words, so it follows the recording's mark (dev-board#2801). */
+    /** A source marked as not for the AI at this moment must not miss the new file. Creating the file on the cloud locks the account, so that comes first. */
+    private void lockForWriting(Long projectId) {
+        if (cloudStorageQuota != null) cloudStorageQuota.lockProjectForWrite(projectId);
+        if (fileAccess != null) fileAccess.lockSources(projectId);
+    }
+
+    /** What is written from a recording holds its words, so it follows the recording's mark (dev-board#2801) and the materials its names came from (#484). */
     private void keepFromAiLike(MeetingRecording meeting, ProjectFile file) {
+        if (fileAccess != null) fileAccess.recordTranscriptSources(file, meeting);
         if (meeting.getAudioFileId() == null) return;
         projectFileRepository.findById(meeting.getAudioFileId()).ifPresent(audio ->
                 com.checkba.service.ProjectFileAccessService.inheritAiBlock(projectFileRepository, file, audio));

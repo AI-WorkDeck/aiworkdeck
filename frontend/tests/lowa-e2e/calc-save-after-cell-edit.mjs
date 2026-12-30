@@ -21,8 +21,10 @@ const TEMPLATE = path.resolve(here, '../../../backend/src/main/resources/new-doc
 const WORKER = process.env.PPT_SAVE_WORKER || path.resolve(here, '../../src/zetaoffice/public/office_thread.js')
 preflight([['blank-a4.xlsx', TEMPLATE], ['office_thread.js', WORKER]])
 const ROUNDS = Number(process.env.CALC_SAVE_ROUNDS || 3)
+const ONLY = (process.env.CALC_SAVE_CASES || '').split(',').filter(Boolean) // run only these cases (default: all)
 
-const DEBUG = 'debug_save_books() { return { success: true, posts: MOD_POSTS, snapPosts: SNAP_POSTS, cellEdits: CELL_EDITS.slice() }; },'
+const DEBUG = 'debug_save_books() { return { success: true, posts: MOD_POSTS, snapPosts: SNAP_POSTS, cellEdits: CELL_EDITS.slice() }; },\n' +
+  'debug_selected_range() { const a = ctrl.getSelection().getRangeAddress(); return { success: true, editing: calcCellEditState(), range: colLetterOf(a.StartColumn) + (a.StartRow + 1) + ":" + colLetterOf(a.EndColumn) + (a.EndRow + 1) }; },'
 // Every 'modified' the worker actually sends (all paths: modify listener, end of a batch, reportImpressChange), and how
 // many had been sent when the last save snapshot went out: the host's dirty flag is "a modified after the snapshot".
 function patchWorker(src) {
@@ -34,7 +36,7 @@ function patchWorker(src) {
 }
 const server = await startServer({ patchServed(url, bytes) {
   if (url === '/office_thread.js') return Buffer.from(patchWorker(fs.readFileSync(WORKER, 'utf8')))
-  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_save_books"'))
+  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_save_books","debug_selected_range"'))
   return bytes
 } })
 const browser = await launchBrowser(await loadPuppeteer())
@@ -130,6 +132,10 @@ try {
     snapId = 0; await save()
     await page.mouse.click(...B3); await pause(500)
   }
+  // fresh() has just pressed on B3. The engine takes a second press at the same point within 500 ms of its own clock as
+  // a double click: B3 opens for editing and a drag from it marks no range (dev-board#3073: B3=9, B4=2, B5=3, B6=4).
+  // A press on another cell in between makes the next one a single click, however fast or slow the machine is.
+  const leaveB3 = () => page.mouse.click(...D6)
   const results = []
   const checkAt = (label, ref, expected) => { const actual = cellValue(disk, ref); const ok = actual === expected; results.push([label + ' (' + ref + ')', ok, actual, expected]); console.log((ok ? 'ok   ' : 'FAIL ') + label + ': ' + ref + ' on disk=' + JSON.stringify(actual) + ' want ' + JSON.stringify(expected)) }
   const check = (label, expected) => { const actual = cellValue(disk, 'B3'); const ok = actual === expected; results.push([label, ok, actual, expected]); console.log((ok ? 'ok   ' : 'FAIL ') + label + ': B3 on disk=' + JSON.stringify(actual) + ' want ' + JSON.stringify(expected)) }
@@ -171,8 +177,11 @@ try {
     // r2 fix 3: a marked range B3:B5 with the active cell inside it (B4): the commit keeps the range and the active cell
     'range-in-cell': async () => {
       await fresh()
+      await leaveB3()
       await page.mouse.move(...B3); await page.mouse.down(); await page.mouse.move(B3[0], B3[1] + 20, { steps: 4 })
       await page.mouse.move(B3[0], B3[1] + 40, { steps: 4 }); await page.mouse.up(); await pause(400) // B3:B5 marked, active B3
+      const marked = await exec('debug_selected_range')
+      results.push(['range: the drag marked B3:B5, no cell opened', marked.range === 'B3:B5' && marked.editing === false, marked.range + (marked.editing === false ? '' : ' editing=' + marked.editing), 'B3:B5'])
       await type('9'); await page.keyboard.press('Enter'); await pause(200) // B3 = 9, active B4 inside the range
       await type('1'); const r = await saveCommitting(false)
       results.push(['Cmd+S in a cell of a marked range answers committedCell', r.committedCell === true, r.committedCell, true])
@@ -212,7 +221,7 @@ try {
       await fresh(); await type('=A1+'); await pause(300); await leftOpen('broken formula =A1+')
       await fresh()
       await exec('sheet_set_data_validation', { range: 'B3', type: 'wholeNumber', operator: 'between', value1: '1', value2: '10', errorMessage: '1-10' })
-      await page.mouse.click(...B3); await pause(300)
+      await leaveB3(); await page.mouse.click(...B3); await pause(300)
       await type('99'); await pause(300); await leftOpen('value refused by a validity rule (1-10, typed 99)')
     },
     'close-quit-in-cell': async () => {
@@ -237,8 +246,10 @@ try {
       await saveCommitting(false); check('composition finished, then Cmd+S without leaving the cell', '1中')
     },
   })
+  const selected = Object.entries(cases).filter(([name]) => !ONLY.length || ONLY.includes(name))
+  assert.ok(selected.length, 'no such case: ' + ONLY)
   for (let round = 1; round <= ROUNDS; round++)
-    for (const [name, run] of Object.entries(cases)) { console.log('-- ' + name + ' round ' + round); await run() }
+    for (const [name, run] of selected) { console.log('-- ' + name + ' round ' + round); await run() }
   const failed = results.filter(r => !r[1])
   assert.equal(failed.length, 0, failed.length + ' of ' + results.length + ' checks failed:\n' + failed.map(f => f[0] + ': ' + JSON.stringify(f[2]) + ' want ' + JSON.stringify(f[3])).join('\n'))
   console.log('PASS Excel cell typing reaches the saved file after leaving the cell (' + results.length + ' checks, ' + verified + ' saves read back by savedInputCheck, ' + pendingSaves + ' pending)')

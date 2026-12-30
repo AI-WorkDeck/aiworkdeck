@@ -44,8 +44,10 @@ final class MeetingOriginalOldSchema {
             session.persist(m); tx.commit();
         } finally { StandardServiceRegistryBuilder.destroy(registry); }
         try (var connection = java.sql.DriverManager.getConnection(url, user, ""); var sql = connection.createStatement()) {
-            for (String column : java.util.List.of("row_version", "attempt_id", "transcript_attempt_id"))
+            for (String column : java.util.List.of("row_version", "attempt_id", "transcript_attempt_id", "audio_kept_from_ai"))
                 sql.execute("alter table meeting_recording drop column " + column);
+            for (String column : java.util.List.of("transcript_sources", "transcript_recordings"))
+                sql.execute("alter table project_file drop column " + column);
         }
     }
 }

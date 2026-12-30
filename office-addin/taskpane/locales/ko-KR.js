@@ -145,6 +145,7 @@ export default {
   "quickContractReviewText": "Please review the current contract using the built-in contract review workflow, identify key risk clauses, and apply revision suggestions as tracked changes or comments.",
   "thinkingProcess": "Thinking",
   "toolFailedSuffix": " (failed)",
+  "toolUnknownSuffix": " (결과 미확인 — 문서를 확인해 주세요)",
   "colon": ": ",
   "planLabel": "Plan",
   "proceedWithPlan": "Proceed with this plan",

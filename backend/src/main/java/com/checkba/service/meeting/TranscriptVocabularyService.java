@@ -181,6 +181,8 @@ public class TranscriptVocabularyService {
         if (fileId == null) throw denied();
         ProjectFile file = files.findById(fileId).orElseThrow(TranscriptVocabularyService::denied);
         if (!Objects.equals(file.getProjectId(), projectId) || Boolean.TRUE.equals(file.getIsFolder())
+                // A recording's text is itself a transcript; names taken from it would lose their real source
+                || MeetingRecordingService.isTranscribableMediaName(file.getName())
                 || !access.canRead(file, userId) || access.aiRefusal(file) != null) throw denied();
         return file;
     }

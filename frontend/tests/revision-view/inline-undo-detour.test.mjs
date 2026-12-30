@@ -1,208 +1,288 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// PR#819: margin/balloon views make Writer's undo fragile, so revision resolutions
-// taken there run in the inline view and remember their undo entry; undo/redo take
-// the same inline detour only while such an entry is on top of the stack.
+// PR#819, dev-board#2212: margin/balloon views make Writer's undo fragile, so revision
+// resolutions and every other command that edits run outside them, and their undo entry
+// carries a mark at the end of its title; undo/redo take the same inline detour only
+// while such an entry is on top of the stack.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
 const declaration = name => source.slice(source.indexOf(`function ${name}(`), source.indexOf('\n}', source.indexOf(`function ${name}(`)) + 2)
-// sameUndoEntry is a single-line declaration, so the block extractor above would swallow its neighbour.
-const oneLiner = name => {
-  const line = source.split('\n').find(l => l.startsWith(`function ${name}(`))
-  assert.ok(line && line.endsWith('}'), `${name} is no longer a single-line declaration`)
-  return line
-}
+const slice = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)))
+const MARK = '\u2060'
 
-// ---- runRevisionResolution: who remembers the inline undo boundary ---------
+// ---- runRevisionResolution: who marks the inline undo entry ---------
 
 const buildResolve = ({ showChanges, inMargin }) => {
-  const seen = { modes: [], remembered: 0, refreshes: 0, edits: 0 }
+  const seen = { modes: [], groups: [], refreshes: 0, edits: 0 }
   let mode = 'balloons'
   const resolve = new Function(
-    'isWriterDoc', 'readShowChanges', 'readShowChangesInMargin', 'rememberInlineUndo',
+    'isWriterDoc', 'readShowChanges', 'readShowChangesInMargin', 'inUndoStep', 'inlineUndoTitle',
     'revisionViewState', 'withViewOnlyChange', 'applyRevisionView', 'xModel', 'isReviewWritable',
     `const layoutHidesChanges = () => false, applyUserRevisionView = null;${declaration('runRevisionResolution')};return runRevisionResolution`)(
-    () => true, () => showChanges, () => inMargin, () => { seen.remembered++ },
+    () => true, () => showChanges, () => inMargin, (title, fn) => { seen.groups.push(title); return fn() }, t => t + MARK,
     () => ({ mode }), fn => fn(), next => { seen.modes.push(next); mode = next },
     { refresh() { seen.refreshes++; if (seen.failRefreshAt === seen.refreshes) throw new Error('refresh failed') } },
     () => true)
   return { resolve, seen, edit: () => { seen.edits++; return { success: true } }, modeNow: () => mode }
 }
 
-test('a resolution taken in the balloon view remembers exactly one inline undo boundary', () => {
+test('a resolution taken in the balloon view leaves one marked undo entry', () => {
   const { resolve, seen, edit, modeNow } = buildResolve({ showChanges: true, inMargin: true })
   assert.deepEqual(resolve(edit), { success: true })
   assert.equal(seen.edits, 1)
-  assert.equal(seen.remembered, 1, 'the inline undo entry is recorded once, after the edit')
+  assert.deepEqual(seen.groups, ['处理修订' + MARK], 'the edit runs in one marked undo group')
   assert.deepEqual(seen.modes, ['all', 'balloons'], 'resolve inline, then restore the user view')
   assert.equal(modeNow(), 'balloons')
 })
 
-test('a failed detour into the inline view remembers nothing and restores the balloon view', () => {
+test('a failed detour into the inline view records nothing and restores the balloon view', () => {
   const { resolve, seen, edit, modeNow } = buildResolve({ showChanges: true, inMargin: true })
   seen.failRefreshAt = 1
   assert.throws(() => resolve(edit), /refresh failed/)
   assert.equal(seen.edits, 0)
-  assert.equal(seen.remembered, 0, 'no edit happened, so there is no inline entry to remember')
+  assert.deepEqual(seen.groups, [], 'no edit happened, so there is no entry')
   assert.deepEqual(seen.modes, ['all', 'balloons'])
   assert.equal(modeNow(), 'balloons')
 })
 
-test('a resolution taken in the inline view neither switches views nor remembers an entry', () => {
+test('a resolution taken in the inline view neither switches views nor marks an entry', () => {
   const { resolve, seen, edit, modeNow } = buildResolve({ showChanges: true, inMargin: false })
   assert.deepEqual(resolve(edit), { success: true })
   assert.equal(seen.edits, 1)
-  assert.equal(seen.remembered, 0, 'inline edits already undo where they were made')
+  assert.deepEqual(seen.groups, [], 'inline edits already undo where they were made')
   assert.deepEqual(seen.modes, [], 'the user view is left alone')
   assert.equal(modeNow(), 'balloons')
 })
 
-// ---- undoStep: the detour fires only for a remembered margin resolution ----
+// ---- the margin views' own machinery, run over a fake document -------------
 
-const RESOLUTION = '接受修订'
-
-// kind: which stack the pending step reads. `remembered` is the entry office_thread
-// recorded for that stack; `foreignModel` seeds it against a different document.
-const buildUndoStep = ({ kind = 'undo', writer = true, inMargin = true, remembered = null, foreignModel = false } = {}) => {
-  const seen = { modes: [], runs: 0, refreshes: 0, runsWithListenerOff: 0 }
-  let mode = 'balloons', listenerOff = 0
-  const xModel = { refresh() { seen.refreshes++ } }
-  // The step's own stack holds the resolution; the opposite stack is empty.
-  const titles = { undo: [], redo: [] }
-  titles[kind] = [RESOLUTION]
+// undoStep, holdPainting and recordInline as shipped. The fake keeps what the real engine showed to matter: the view,
+// whether the layout hides deletions, the controller locks, the modify listener and the undo stacks.
+function rig({ writer = true, mode = 'balloons', undo = [], redo = [], selection = null, cells = null } = {}) {
+  const log = [], titles = { undo: [...undo], redo: [...redo] }
+  const state = { mode, layout: true, locks: 0, listenerOff: 0, group: null, timers: new Map(), now: 1000, fail: null, released: [] }
+  const failing = (step, name = step) => { if (state.fail === step) throw new Error(name + ' failed') }
+  const top = kind => { if (!titles[kind].length) throw new Error('EmptyUndoStackException'); return titles[kind][0] }
   const um = {
-    getAllUndoActionTitles: () => titles.undo.slice(),
-    getAllRedoActionTitles: () => titles.redo.slice(),
+    getCurrentUndoActionTitle: () => top('undo'), getCurrentRedoActionTitle: () => top('redo'),
+    enterUndoContext(t) { assert.equal(state.group, null, 'no nested group in these fixtures'); state.group = t; log.push('group{') },
+    leaveUndoContext() { titles.undo.unshift(state.group); titles.redo = []; state.group = null; log.push('}group') },
   }
-  const other = kind === 'undo' ? 'redo' : 'undo'
-  const run = () => { seen.runs++; if (listenerOff > 0) seen.runsWithListenerOff++; titles[other].unshift(titles[kind].shift()) }
-  const entries = { undo: [], redo: [] }
-  if (remembered) entries[kind].push({ model: foreignModel ? { refresh() {} } : xModel, ...remembered })
-  const step = new Function(
-    'isWriterDoc', 'readShowChangesInMargin', 'inlineUndoEntries', 'revisionViewState',
-    'withViewOnlyChange', 'applyRevisionView', 'xModel', 'noteRedlinesMayHaveBeenRemoved',
-    'suspendModifyListener', 'resumeModifyListener',
-    `${declaration('topUndoEntry')};${oneLiner('sameUndoEntry')};${declaration('pruneInlineUndo')};${declaration('undoStep')};return undoStep`)(
-    () => writer, () => inMargin, entries, () => ({ mode }), fn => fn(),
-    next => { seen.modes.push(next); mode = next }, xModel, () => {},
-    () => { listenerOff++ }, () => { listenerOff-- })
-  return { xModel, step: () => step(um, kind, run), seen, entries, modeNow: () => mode }
+  const makeModel = () => ({ getUndoManager: () => um, lockControllers() { failing('lock'); state.locks++; log.push('lock') }, unlockControllers() { state.locks--; log.push('paint') } })
+  let timer = 0
+  const range = { getStart: () => 's', getEnd: () => 'e', isCollapsed: () => false }
+  const vc = {
+    isCollapsed: () => !selection && !cells, getText: () => ({ createTextCursorByRange: () => range }),
+    getPropertyValue: () => ({ getCellRangeByName: n => 'cells:' + n }), gotoRange: (r, expand) => log.push(`goto:${r}:${expand}`),
+  }
+  const api = new Function('model0', 'isWriterDoc', 'readShowChangesInMargin', 'revisionViewState', 'applyRevisionView', 'setLayoutShowChanges',
+    'withViewOnlyChange', 'noteRedlinesMayHaveBeenRemoved', 'suspendModifyListener', 'resumeModifyListener', 'setTimeout', 'clearTimeout', 'Date',
+    'ctrl', 'tableCellSelection', 'cellTextSelection', 'releaseUno', 'tableFail', 'agentOnlyReads', 'agentOnlyComments', 'log', 'errStr',
+    `let xModel = model0, agentViewPending = null;
+     ${slice('const INLINE_UNDO_MARK', '// reserveGutter: only a user switch')}
+     ${slice('const NOT_RECORDED_ACTIONS', '\nconst RESOLVE_REVISION_ACTIONS')}
+     return { undoStep, recordInline, mustRecordInline, holdPainting, paintNow, PAINT_WAIT_MS, NOT_RECORDED_ACTIONS, SELF_GROUPED, inlineTitle,
+       waiting: () => paintWaiting, depth: () => inlineRecording + inlineDetour, pending: () => agentViewPending,
+       switchTo(m) { xModel = m } }`)(
+    makeModel(), () => writer, () => state.mode === 'margin' || state.mode === 'balloons', () => ({ mode: state.mode }),
+    next => { if (state.fail === 'view:' + next) throw new Error('view failed'); log.push('view:' + next); state.mode = next },
+    on => { failing(on ? 'layout:show' : 'layout:hide', 'layout'); state.layout = on; log.push(on ? 'layout:show' : 'layout:hide') }, fn => fn(), () => {},
+    () => { state.listenerOff++ }, () => { state.listenerOff-- },
+    fn => { state.timers.set(++timer, fn); return timer }, id => { failing('clearTimeout'); state.timers.delete(id) }, { now: () => state.now },
+    { getViewCursor: () => vc, getSelection: () => ({ getRangeName: () => cells }), select: c => log.push('select:' + c) },
+    () => !!cells, () => null, (...objects) => { state.released.push(...objects) }, message => ({ success: false, message }),
+    a => /^(get_|list_)/.test(a), a => /comment/.test(a), () => {}, String)
+  const tick = () => { const due = [...state.timers.values()]; state.timers.clear(); due.forEach(f => f()) }
+  const settled = () => { tick(); return { mode: state.mode, layout: state.layout, locks: state.locks, listenerOff: state.listenerOff, depth: api.depth() } }
+  const move = kind => () => {
+    log.push(`${kind}@${state.mode}:${state.listenerOff > 0 ? 'listener off' : 'listener on'}`)
+    titles[kind === 'undo' ? 'redo' : 'undo'].unshift(titles[kind].shift())
+  }
+  return { ...api, um, log, titles, state, range, makeModel, tick, settled, step: kind => api.undoStep(um, kind, move(kind)) }
 }
+const REST = { mode: 'balloons', layout: true, locks: 0, listenerOff: 0, depth: 0 }
 
-const onTop = { depth: 1, title: RESOLUTION }
-
-test('undo detours through the inline view while the remembered resolution is on top', () => {
-  const { xModel, step, seen, entries, modeNow } = buildUndoStep({ remembered: onTop })
-  step()
-  assert.equal(seen.runs, 1)
-  assert.deepEqual(seen.modes, ['all', 'balloons'], 'undo runs in the view that recorded the edit')
-  assert.equal(seen.runsWithListenerOff, 1, 'the step runs with the modify listener off (dev-board#2173)')
-  assert.equal(modeNow(), 'balloons')
-  assert.deepEqual(entries.undo, [], 'the entry left the undo stack')
-  assert.deepEqual(entries.redo, [{ model: xModel, depth: 1, title: RESOLUTION }], 'and is now remembered for redo')
+test('undo and redo of a marked entry run in the inline view, in both margin views', () => {
+  for (const mode of ['balloons', 'margin']) for (const kind of ['undo', 'redo']) {
+    const r = rig({ mode, [kind]: ['删除' + MARK] })
+    r.step(kind)
+    assert.deepEqual(r.log, ['lock', 'view:all', `${kind}@all:listener off`, 'view:' + mode], `${kind} in ${mode}`)
+    assert.deepEqual(r.settled(), { ...REST, mode })
+    assert.equal(r.log.filter(l => l === 'paint').length, 1, 'painted once, at the end')
+    const other = kind === 'undo' ? 'redo' : 'undo'
+    r.step(other)
+    assert.ok(r.log.some(l => l.startsWith(other + '@all')), 'and the way back takes the same detour')
+  }
 })
 
-test('redo takes the same detour and hands the entry back to undo', () => {
-  const { xModel, step, seen, entries, modeNow } = buildUndoStep({ kind: 'redo', remembered: onTop })
-  step()
-  assert.equal(seen.runs, 1)
-  assert.deepEqual(seen.modes, ['all', 'balloons'])
-  assert.equal(modeNow(), 'balloons')
-  assert.deepEqual(entries.redo, [])
-  assert.deepEqual(entries.undo, [{ model: xModel, depth: 1, title: RESOLUTION }])
+test('an entry without the mark, an empty stack, the inline view and other document kinds stay where they are', () => {
+  for (const [name, opts] of Object.entries({
+    'recorded in this view': { undo: ['输入', '删除' + MARK] }, 'inline view': { mode: 'all', undo: ['删除' + MARK] },
+    'not Writer': { writer: false, undo: ['删除' + MARK] },
+  })) {
+    const r = rig(opts), mode = r.state.mode
+    r.step('undo')
+    assert.deepEqual(r.log, [`undo@${mode}:listener off`], name)   // the listener is off for every step (dev-board#2173)
+    assert.equal(r.state.listenerOff, 0)
+  }
+  const empty = rig()
+  assert.throws(() => empty.undoStep(empty.um, 'undo', () => { throw new Error('nothing to undo') }), /nothing to undo/)
+  assert.deepEqual(empty.settled(), REST)
 })
 
-test('undo stays put when nothing was recorded in a margin view', () => {
-  const { step, seen, modeNow } = buildUndoStep({ remembered: null })
-  step()
-  assert.equal(seen.runs, 1)
-  assert.deepEqual(seen.modes, [], 'a plain edit undoes where it is')
-  assert.equal(modeNow(), 'balloons')
-  assert.equal(seen.runsWithListenerOff, 1, 'also without the detour (dev-board#2173)')
+test('a failing step brings back the view, the painting and the listener', () => {
+  const r = rig({ undo: ['删除' + MARK] })
+  assert.throws(() => r.undoStep(r.um, 'undo', () => { throw new Error('engine') }), /engine/)
+  assert.deepEqual(r.settled(), REST)
 })
 
-test('undo stays put once the user has typed past the remembered resolution', () => {
-  const { step, seen } = buildUndoStep({ remembered: { depth: 3, title: RESOLUTION } })
-  step()
-  assert.equal(seen.runs, 1)
-  assert.deepEqual(seen.modes, [], 'a deeper stack means somebody else is on top')
+// dev-board#2212, #2183: the shipped order. Deletions stay in the model (inline view) and are hidden in the layout only.
+test('recordInline: a key edits outside the margin view, in one marked group, painted once', () => {
+  const r = rig()
+  const out = r.recordInline('delete_backward', {}, () => { r.log.push('edit@' + r.state.mode + ':' + r.state.locks); return { success: true } })
+  assert.deepEqual(out, { success: true })
+  assert.deepEqual(r.log, ['lock', 'view:all', 'layout:hide', 'group{', 'edit@all:1', '}group', 'layout:show', 'view:balloons'])
+  assert.deepEqual(r.titles.undo, ['删除' + MARK])
+  assert.deepEqual(r.settled(), REST)
+  assert.equal(r.log.filter(l => l === 'paint').length, 1)
 })
 
-test('undo stays put when the remembered title no longer matches the top of the stack', () => {
-  const { step, seen } = buildUndoStep({ remembered: { depth: 1, title: '输入' } })
-  step()
-  assert.equal(seen.runs, 1)
-  assert.deepEqual(seen.modes, [])
+test('recordInline: typing at a caret does not touch the layout', () => {
+  const r = rig()
+  r.recordInline('insert_at_cursor', { text: 'x' }, () => ({ success: true }))
+  assert.ok(!r.log.some(l => l.startsWith('layout')), r.log.join())
+  const over = rig({ selection: true })
+  over.recordInline('insert_at_cursor', { text: 'x' }, () => ({ success: true }))
+  assert.ok(over.log.includes('layout:hide'), 'typing over a selection deletes')
+  assert.ok(over.log.indexOf('goto:s:false') > over.log.indexOf('layout:hide') && over.log.includes('goto:e:true'), 'the selection is put back in the other view')
 })
 
-test('undo stays put when the remembered entry belongs to another document', () => {
-  const { step, seen } = buildUndoStep({ remembered: onTop, foreignModel: true })
-  step()
-  assert.equal(seen.runs, 1)
-  assert.deepEqual(seen.modes, [], 'a stale entry from the previous document must not detour')
+// With the painting held the engine reads cells A1:B2 as the run from A1 to B2 and clears C1 too (real engine, 12-29).
+test('recordInline: a selection of cells, and every command but the keys, get the layout before they run', () => {
+  for (const [name, r, action] of [['cells', rig({ cells: 'A1:B2' }), 'delete_backward'], ['format', rig({ selection: true }), 'format_selection']]) {
+    let locks = null
+    r.recordInline(action, {}, () => { locks = r.state.locks; return { success: true } })
+    assert.equal(locks, 0, name)
+    assert.deepEqual(r.settled(), REST, name)
+  }
+  const r = rig({ cells: 'A1:B2' })
+  r.recordInline('delete_backward', {}, () => ({ success: true }))
+  assert.ok(r.log.indexOf('paint') < r.log.indexOf('select:cells:A1:B2'), 'laid out before the cells are selected again')
 })
 
-test('undo stays put in the inline view even for a remembered resolution', () => {
-  const { step, seen } = buildUndoStep({ inMargin: false, remembered: onTop })
-  step()
-  assert.equal(seen.runs, 1)
-  assert.deepEqual(seen.modes, [], 'the inline view is already the safe one')
+test('recordInline: everything comes back when the edit throws, sync or async, and when the view cannot be switched', async () => {
+  const boom = () => { throw new Error('engine') }
+  for (const action of ['delete_backward', 'format_selection']) {
+    const r = rig()
+    assert.throws(() => r.recordInline(action, {}, boom), /engine/)
+    assert.deepEqual(r.settled(), REST, action)
+    assert.equal(r.state.group, null)
+    const a = rig()
+    await assert.rejects(a.recordInline(action, {}, async () => boom()), /engine/)
+    assert.deepEqual(a.settled(), REST, action + ' async'); assert.equal(a.state.group, null)
+  }
+  const v = rig(); v.state.fail = 'view:all'
+  let ran = false
+  assert.throws(() => v.recordInline('delete_backward', {}, () => { ran = true }), /view failed/)
+  assert.equal(ran, false); assert.deepEqual(v.settled(), REST)
 })
 
-test('undo never touches views outside Writer', () => {
-  const { step, seen } = buildUndoStep({ writer: false, remembered: onTop })
-  step()
-  assert.equal(seen.runs, 1)
-  assert.deepEqual(seen.modes, [])
+test('recordInline: an async command keeps the inline view until it settles (what waits for it: sliced-edit-queue.test.mjs)', async () => {
+  const r = rig()
+  let finish
+  const first = r.recordInline('find_replace', {}, () => new Promise(resolve => { finish = resolve }))
+  assert.equal(r.state.mode, 'all'); assert.equal(r.state.layout, false); assert.ok(r.pending())
+  finish({ success: true })
+  assert.deepEqual(await first, { success: true })
+  assert.deepEqual(r.titles.undo, ['全部替换' + MARK]); assert.deepEqual(r.settled(), REST); assert.equal(r.pending(), null)
+  const s = rig()
+  const batch = s.recordInline('find_replace', {}, () => new Promise(resolve => { finish = resolve }))
+  s.switchTo(s.makeModel()); finish({ success: true })
+  await batch
+  assert.equal(s.depth(), 0); assert.equal(s.pending(), null)
 })
 
-// dev-board#2234: two inline-recorded entries on the stack at once (two detoured selection edits in a row). Undoing the
-// lower one in the margin view is the #587 hang, so every remembered entry detours, not just the latest.
-test('two remembered entries: both undo and both redo through the inline view', () => {
-  const seen = { modes: [] }
-  let mode = 'balloons'
-  const xModel = { refresh() {} }
-  const titles = { undo: ['删除', '输入'], redo: [] }
-  const um = { getAllUndoActionTitles: () => titles.undo.slice(), getAllRedoActionTitles: () => titles.redo.slice() }
-  const entries = { undo: [{ model: xModel, depth: 1, title: '输入' }, { model: xModel, depth: 2, title: '删除' }], redo: [] }
-  const step = new Function(
-    'isWriterDoc', 'readShowChangesInMargin', 'inlineUndoEntries', 'revisionViewState',
-    'withViewOnlyChange', 'applyRevisionView', 'xModel', 'noteRedlinesMayHaveBeenRemoved',
-    'suspendModifyListener', 'resumeModifyListener',
-    `${declaration('topUndoEntry')};${oneLiner('sameUndoEntry')};${declaration('pruneInlineUndo')};${declaration('undoStep')};return undoStep`)(
-    () => true, () => true, entries, () => ({ mode }), fn => fn(), next => { seen.modes.push(next); mode = next }, xModel,
-    () => {}, () => {}, () => {})
-  const run = (kind) => () => { const other = kind === 'undo' ? 'redo' : 'undo'; seen.modes.push('run:' + kind); titles[other].unshift(titles[kind].shift()) }
-  step(um, 'undo', run('undo')); step(um, 'undo', run('undo'))
-  assert.deepEqual(seen.modes, ['all', 'run:undo', 'balloons', 'all', 'run:undo', 'balloons'], 'both undos run inline')
-  assert.deepEqual(entries.undo, []); assert.equal(entries.redo.length, 2)
-  seen.modes.length = 0
-  step(um, 'redo', run('redo')); step(um, 'redo', run('redo'))
-  assert.deepEqual(seen.modes, ['all', 'run:redo', 'balloons', 'all', 'run:redo', 'balloons'], 'both redos run inline')
-  assert.equal(entries.undo.length, 2); assert.deepEqual(entries.redo, [])
+// ---- one step failing must not take the steps after it along -----------------
+
+test('holdPainting: when locking or an owed painting fails, the modify listener is back', () => {
+  const r = rig()
+  r.state.fail = 'lock'
+  assert.throws(() => r.holdPainting(), /lock failed/)
+  assert.equal(r.state.listenerOff, 0, 'without it no edit is reported and the autosave stops for the session')
+  assert.throws(() => r.recordInline('delete_backward', {}, () => assert.fail('must not run')), /lock failed/)
+  r.state.fail = null
+  assert.deepEqual(r.settled(), REST)
+  const s = rig()
+  s.recordInline('delete_backward', {}, () => ({ success: true }))   // leaves its painting owed
+  s.switchTo(s.makeModel()); s.state.fail = 'clearTimeout'           // paintNow fails before it unlocks
+  assert.throws(() => s.holdPainting(), /clearTimeout failed/)
+  assert.equal(s.state.listenerOff, 0)
 })
 
-// E review (dev-board#2234 round 2): entries never pruned could outlive their stack (a new edit clears the redo stack)
-// and later match a margin-recorded entry at the same depth and title: that would detour it into the #587 hang.
-test('a stale redo entry is dropped once the redo stack was cleared, so a later native redo stays put', () => {
-  const { xModel, step, seen, entries } = buildUndoStep({ remembered: null })
-  entries.redo.push({ model: xModel, depth: 1, title: RESOLUTION })   // left from before a new edit cleared redo
-  step()   // native undo of the margin-recorded entry: it moves to redo at depth 1 with the same title
-  assert.deepEqual(seen.modes, [], 'the undo itself is native')
-  assert.deepEqual(entries.redo, [], 'the stale redo entry was pruned (the redo stack was empty), nothing new remembered')
+test('recordInline: the view, the painting and the listener come back when showing the layout again fails', async () => {
+  for (const ask of [r => r.recordInline('delete_backward', {}, () => ({ success: true })), r => r.recordInline('find_replace', {}, async () => ({ success: true }))]) {
+    const r = rig()
+    r.state.fail = 'layout:show'
+    await assert.rejects(async () => ask(r), /layout failed/)
+    assert.deepEqual(r.settled(), { ...REST, layout: false }); assert.equal(r.state.group, null); assert.equal(r.pending(), null)
+  }
+  const r = rig()
+  assert.throws(() => r.recordInline('delete_backward', {}, () => { r.state.fail = 'view:balloons'; return { success: true } }), /view failed/)
+  assert.deepEqual(r.settled(), { ...REST, mode: 'all' }, 'the layout, the lock and the listener do not wait for the view')
+  const e = rig()
+  assert.throws(() => e.recordInline('delete_backward', {}, () => { e.state.fail = 'layout:show'; throw new Error('the edit itself') }), /the edit itself/)
+  assert.deepEqual(e.settled(), { ...REST, layout: false })
 })
 
-test('rememberInlineUndo prunes entries deeper than the stack and entries of another document', () => {
-  const titles = { undo: ['删除'], redo: [] }
-  const xModel = { getUndoManager: () => ({ getAllUndoActionTitles: () => titles.undo.slice(), getAllRedoActionTitles: () => titles.redo.slice() }) }
-  const other = {}
-  const entries = { undo: [{ model: xModel, depth: 4, title: '输入' }, { model: other, depth: 1, title: '删除' }], redo: [{ model: xModel, depth: 1, title: '删除' }] }
-  const remember = new Function('inlineUndoEntries', 'xModel',
-    `${declaration('topUndoEntry')};${declaration('pruneInlineUndo')};${declaration('rememberInlineUndo')};return rememberInlineUndo`)(entries, xModel)
-  remember()
-  assert.deepEqual(entries.undo, [{ model: xModel, depth: 1, title: '删除' }], 'only the new entry is left')
-  assert.deepEqual(entries.redo, [])
+test('recordInline: the held selection is released once, whether or not it was put back', () => {
+  for (const fail of [null, 'lock', 'view:all', 'layout:hide']) {
+    const r = rig({ selection: true })
+    r.state.fail = fail
+    const edit = () => r.recordInline('delete_selection', {}, () => ({ success: true }))
+    if (fail) assert.throws(edit, / failed/); else edit()
+    assert.equal(r.state.released.filter(x => x === r.range).length, 1, String(fail))
+  }
+})
+
+test('recordInline: self-grouped commands get no outer group', () => {
+  const r = rig()
+  for (const action of r.SELF_GROUPED) r.recordInline(action, {}, () => ({ success: true }))
+  assert.deepEqual(r.titles.undo, []); assert.deepEqual(r.settled(), REST)
+})
+
+test('mustRecordInline: every command that may edit, in a margin view of a Writer document only', () => {
+  const m = rig()
+  for (const a of ['delete_backward', 'insert_at_cursor', 'format_selection', 'add_comment_at_selection', 'table_set_cell', 'a_command_added_later']) assert.equal(m.mustRecordInline(a, {}), true, a)
+  for (const a of ['undo', 'redo', 'set_track_changes', 'cancel', 'get_ui_state', 'list_revisions', 'merge_documents']) assert.equal(m.mustRecordInline(a, {}), false, a)
+  assert.equal(m.mustRecordInline('ui_command', { name: 'bold' }), true)
+  for (const name of ['select_all', 'word_left', 'format_painter_once']) assert.equal(m.mustRecordInline('ui_command', { name }), false, name)
+  for (const opts of [{ mode: 'all' }, { mode: 'final' }, { writer: false }]) assert.equal(rig(opts).mustRecordInline('delete_backward', {}), false)
+})
+
+// ---- holdPainting: one lock handed from key to key ---------------------------
+
+test('keys queued behind each other share one painting, and none waits longer than the limit', () => {
+  const r = rig()
+  const key = () => r.recordInline('delete_backward', {}, () => ({ success: true }))
+  key(); r.state.now += 100; key(); r.state.now += 100; key()
+  assert.equal(r.state.locks, 1); assert.equal(r.log.filter(l => l === 'paint').length, 0)
+  r.state.now += r.PAINT_WAIT_MS; key()
+  assert.equal(r.state.locks, 0, 'over the limit: painted at once'); assert.equal(r.waiting(), null)
+  key(); assert.deepEqual(r.settled(), REST)
+})
+
+test('a waiting painting of the previous document is released on its own model', () => {
+  const r = rig()
+  r.recordInline('delete_backward', {}, () => ({ success: true }))
+  const next = r.makeModel(); r.switchTo(next)
+  r.recordInline('delete_backward', {}, () => ({ success: true }))
+  assert.deepEqual(r.settled(), REST)
+})
+
+test('execCommand paints first for every command but undo, redo and the ones recorded inline', () => {
+  assert.match(source, /if \(paintWaiting && action !== 'undo' && action !== 'redo' && !mustRecordInline\(action, p\)\) paintNow\(\);\n\s*if \(!SLICED_EDITS\.has\(action\)\) return route\(\);/)
+  assert.match(source, /if \(mustRecordInline\(action, p\)\) return recordInline\(action, p, route\);/)
 })

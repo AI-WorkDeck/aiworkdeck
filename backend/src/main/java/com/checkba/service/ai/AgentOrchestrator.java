@@ -265,6 +265,30 @@ public class AgentOrchestrator {
         }
     }
 
+    private String lawSourceFinalReminder(RunGuard guard, String conversationId, String content) {
+        if (!guard.lawSource.isDown() && !guard.lawSource.hasFailedArticles()
+                && !LawSourceDownPolicy.claimsVerified(content) && allCitedBackedByFiles(conversationId, content)) {
+            return null;
+        }
+        return guard.lawSource.finalAnswerReminder(content);
+    }
+
+    private String lawSourceFinalNotice(RunGuard guard, String conversationId, String content) {
+        if (!guard.lawSource.isDown() && !guard.lawSource.hasFailedArticles()
+                && !LawSourceDownPolicy.claimsVerified(content) && allCitedBackedByFiles(conversationId, content)) {
+            return null;
+        }
+        return guard.lawSource.finalNotice(content);
+    }
+
+    private static boolean allCitedBackedByFiles(String conversationId, String content) {
+        var basis = FileReadLedger.legal(conversationId);
+        if (basis == null || basis.given().isEmpty()) return false;
+        var items = LegalSourceCheck.find(content);
+        if (items.isEmpty()) return false;
+        return items.stream().allMatch(i -> LegalSourceCheck.known(i, basis, Map.of()));
+    }
+
     /**
      * 给律师看的提醒，不进正文（见 RunGuard.amountNote）；没有就是空串：回答里有文件里找不到的违约金、利息金额（dev-board#2810），
      * 回答里、这一轮写进文件的字里有找不到出处的法条或利率（dev-board#2969）。两样共用一遍文件扫描，各说各的，换行隔开。
@@ -284,8 +308,8 @@ public class AgentOrchestrator {
         var given = FileReadLedger.given(conversationId);
         var sources = FileReadLedger.legal(conversationId);
         amounts.removeIf(a -> LateChargeAmounts.known(a, given));
-        cited.removeIf(c -> LegalSourceCheck.known(c, sources, Map.of()));
-        written.removeIf(c -> LegalSourceCheck.known(c, sources, Map.of()));
+        cited.removeIf(c -> !guard.lawSource.isExplicitlyFailed(c) && LegalSourceCheck.known(c, sources, Map.of()));
+        written.removeIf(c -> !guard.lawSource.isExplicitlyFailed(c) && LegalSourceCheck.known(c, sources, Map.of()));
         if (sources == null) {   // 账记满了：出处不全，不说
             cited.clear();
             written.clear();
@@ -303,8 +327,8 @@ public class AgentOrchestrator {
                 written.clear();
             }
             amounts.removeIf(a -> LateChargeAmounts.known(a, found.numbers()));
-            cited.removeIf(c -> LegalSourceCheck.known(c, sources, found.legal()));
-            written.removeIf(c -> LegalSourceCheck.known(c, sources, found.legal()));
+            cited.removeIf(c -> !guard.lawSource.isExplicitlyFailed(c) && LegalSourceCheck.known(c, sources, found.legal()));
+            written.removeIf(c -> !guard.lawSource.isExplicitlyFailed(c) && LegalSourceCheck.known(c, sources, found.legal()));
         } catch (RuntimeException e) {
             log.warn("[LateCharge] could not check the files for {}: {}", conversationId, LogSafe.why(e));   // 查不了就不说，不影响收尾
             return "";
@@ -829,6 +853,8 @@ public class AgentOrchestrator {
         volatile boolean emptyAnswerRoundPending;
         /** 本轮真正执行过的工具里，有会改东西的成功了、结局未知或只做了一部分（置位后不清零，dev-board#2894）。 */
         volatile boolean toolChangedSomething;
+        /** 本轮有工具返回了明确声明结局未知的回执（outcomeUnknown=true，如编辑器桥超时或插件部分写入未确认，dev-board#2279）。 */
+        volatile boolean toolOutcomeUnknown;
         /** 重启之前这一轮已经改动过东西（{@link #changedSomething} 的依据不全在检查点里）。 */
         boolean changedBeforeRestart;
         /** The intl ToS-403 safety net switches to the backup model at most once per run. */
@@ -2533,16 +2559,16 @@ public class AgentOrchestrator {
             guard.claimNudged = true;
             if (guard.activeDocKind == null) {
                 return LangText.of(
-                        "[系统提醒] 你的回答说已经完成了，但本轮没有成功执行任何写入工具，实际上什么都没有保存。"
-                                + "现在通过函数调用真正执行用户要的操作；完成后再简短回答，不要先写「已完成」。",
-                        "[System reminder] Your answer says it is done, but no write tool succeeded in this turn, so nothing was saved. "
-                                + "Do what the user asked now through function calling, then answer briefly; do not claim it is done before it runs.");
+                        "[系统提醒] 你的回答说已经完成了，但本轮没有成功执行任何写入工具，实际上可能尚未保存。"
+                                + "请先用只读工具核对一遍现状，确认尚未完成后再通过函数调用补做；完成后再简短回答，不要先写「已完成」。",
+                        "[System reminder] Your answer says it is done, but no write tool succeeded in this turn, so it may not have been saved. "
+                                + "Read and verify the current state first, then complete what is still missing through function calling and answer briefly; do not claim it is done before it runs.");
             }
             return LangText.of(
-                    "[系统提醒] 你的回答说已经改好了，但本轮没有执行任何工具，文档实际上没有变化。"
-                            + "现在通过函数调用真正执行用户要的修改；完成后再简短回答，不要先写「已完成」。",
-                    "[System reminder] Your answer says the change is done, but no tool ran in this turn, so the document did not change. "
-                            + "Make the requested change now through function calling, then answer briefly; do not claim it is done before it runs.");
+                    "[系统提醒] 你的回答说已经改好了，但本轮没有执行任何工具（或写入工具未成功），文档可能尚未变化。"
+                            + "请先读取文档核对一遍现状，确认尚未完成后再通过函数调用补做；完成后再简短回答，不要先写「已完成」。",
+                    "[System reminder] Your answer says the change is done, but no write tool succeeded in this turn, so the document may not have changed. "
+                            + "Read and verify the current document state first, then make the requested change through function calling and answer briefly; do not claim it is done before it runs.");
         }
         guard.claimNudged = true;
         String list = String.join(", ", named);
@@ -2686,6 +2712,9 @@ public class AgentOrchestrator {
     static boolean claimsUnexecutedEdit(RunGuard guard, String content, java.util.function.Predicate<String> isReadOnly) {
         if (guard == null || content == null) return false;
         if (guard.toolsSucceeded.stream().anyMatch(isReadOnly.negate())) return false;
+        // 仅在工具明确返回结局未知（outcomeUnknown=true，如编辑器桥超时）时跳过，避免诱导重复写入；
+        // 普通工具抛错或 MCP 报错（toolOutcomeUnknown=false）仍须提醒，防虚假声称「已新增」（dev-board#471/#2279）。
+        if (guard.toolOutcomeUnknown) return false;
         if (guard.userMessage == null || !EDIT_REQUEST.matcher(guard.userMessage).find()
                 || forbidsTools(guard.userMessage) || forbidsEdits(guard.userMessage)) return false;
         String prose = CLAIM_NOISE.matcher(content).replaceAll(" ");
@@ -2774,7 +2803,7 @@ public class AgentOrchestrator {
 
     static String falseClaimNotice(RunGuard guard, String content, java.util.function.Predicate<String> isTool,
                                    java.util.function.Predicate<String> isReadOnly) {
-        if (guard == null || content == null || !guard.claimNudged) return null;
+        if (guard == null || content == null || !guard.claimNudged || guard.toolOutcomeUnknown) return null;
         boolean namesTool = guard.toolsRun.isEmpty() && !claimedToolNames(content, isTool).isEmpty();
         if (!namesTool && !claimsUnexecutedEdit(guard, content, isReadOnly)) return null;
         if (guard.activeDocKind == null) {
@@ -3378,6 +3407,10 @@ public class AgentOrchestrator {
             // 抛出来的也算「可能已经执行」（result 为 null）
             if (guard != null && !NO_CHANGE_TOOLS.contains(toolName) && !toolRegistry.isReadOnlyTool(toolName)
                     && (result == null || mayHaveChanged(result))) guard.toolChangedSomething = true;
+            if (guard != null && !NO_CHANGE_TOOLS.contains(toolName) && !toolRegistry.isReadOnlyTool(toolName)
+                    && result != null && outcomeUnknown(result.output())) {
+                guard.toolOutcomeUnknown = true;
+            }
         }
         if (guard != null && guard.assignmentRun && "extract_file_text".equals(toolName)) {
             result = admitAssignmentRead(guard, argsJson, result, modelId, readSnapshot);
@@ -3431,9 +3464,17 @@ public class AgentOrchestrator {
             } catch (Exception ignore) { /* fileId 非数字时保持原值 */ }
         }
 
-        // 法源不可用态（gap P8）：任何工具输出带法宝不可用标记即进入；放行的替代查询附「第几次 / 须标未核实」
+        // 法源不可用态（gap P8）：任何工具输出带法宝不可用标记即进入；记录每条查到/失败/查无结果；放行的替代查询附「第几次 / 须标未核实」
         if (guard != null) {
-            guard.lawSource.noteResult(result.success() ? toolName : null, result.output());
+            guard.lawSource.noteResult(toolName, rawArgs, result.success(), result.output());
+            if (result.success() && "browse_url".equals(toolName)
+                    && LegalSourceCheck.officialPage(argument(rawArgs, "url"))) {
+                guard.lawSource.noteOfficialPageRead(result.output());
+            }
+            if (com.checkba.service.ai.tools.LegalTools.isVendorUnavailable(result.output())) {
+                java.util.Set<String> merged = new java.util.HashSet<>(guard.unusableTools);
+                if (merged.addAll(com.checkba.service.ai.tools.LegalTools.pkulawToolNames())) guard.unusableTools = merged;
+            }
             guard.figures.noteResult(toolName, result.success(), result.output());
             String lookupNotice = guard.lawSource.lookupNotice(toolName);
             if (lookupNotice != null) {
@@ -3768,15 +3809,25 @@ public class AgentOrchestrator {
             + "and do NOT claim it succeeded or that it failed. Tell the user plainly, in ordinary words without tool names, that this step "
             + "is not confirmed and ask them to check it in the editor before you continue.)";
 
-    /** 工具回执自己声明结局未知（{@code "outcomeUnknown": true}，如 EditorBridgeService.TIMEOUT_RESULT_JSON）。 */
+    /**
+     * 工具回执自己声明结局未知（{@code "outcomeUnknown": true}），涵盖：
+     * 顶层声明（{@link EditorBridgeService#TIMEOUT_RESULT_JSON}、{@link OfficeBridgeService#timeoutResultJson}）
+     * 与 Office/WPS 插件部分执行失败回执（{@code partialResult.outcomeUnknown == true}）。
+     */
     static boolean outcomeUnknown(String output) {
         if (output == null || !output.contains("outcomeUnknown")) return false;
         try {
-            Object v = cn.hutool.json.JSONUtil.parseObj(output.trim()).get("outcomeUnknown");
-            return Boolean.TRUE.equals(v) || "true".equals(String.valueOf(v));
+            cn.hutool.json.JSONObject obj = cn.hutool.json.JSONUtil.parseObj(output.trim());
+            if (isTrueFlag(obj.get("outcomeUnknown"))) return true;
+            cn.hutool.json.JSONObject partial = obj.getJSONObject("partialResult");
+            return partial != null && isTrueFlag(partial.get("outcomeUnknown"));
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private static boolean isTrueFlag(Object v) {
+        return Boolean.TRUE.equals(v) || "true".equals(String.valueOf(v));
     }
 
     /** 注册表没标只读、但改不到用户任何东西的工具（dev-board#2894）：执行计划、读技能说明、切换打开的文档。 */
@@ -5084,6 +5135,10 @@ public class AgentOrchestrator {
             // 运行期不可用的工具也在同一处算定（dev-board#750）：账户没连时那些工具每次都只会回
             // 一句「尚未连接 本产品 账户」，而模型会为此白花一整轮（3~5 秒）
             guard.unusableTools = toolRegistry.unusableToolNames();
+            if (guard.unusableTools != null
+                    && guard.unusableTools.containsAll(com.checkba.service.ai.tools.LegalTools.pkulawToolNames())) {
+                guard.lawSource.noteToolsNotOfferedNotSignedIn();
+            }
             if (guard.assignmentRun) {
                 java.util.Set<String> hidden = new java.util.HashSet<>(guard.unusableTools);
                 hidden.addAll(com.checkba.service.ai.tools.AssignmentTools.hiddenInScope(ConversationIssuanceService.ASSIGNMENT_SCOPE));
@@ -6015,6 +6070,10 @@ public class AgentOrchestrator {
                     // 模型原样重发、内容插两遍。结局未知单列第三态：不说成功也不说失败，不重发，如实告诉用户。
                     String modelStatus = statusPrefix;
                     if (!xmlToolSuccess && outcomeUnknown(result)) {
+                        if (guard != null && !NO_CHANGE_TOOLS.contains(call.toolName())
+                                && !toolRegistry.isReadOnlyTool(call.toolName())) {
+                            guard.toolOutcomeUnknown = true;
+                        }
                         modelStatus = "UNKNOWN";
                         instruction = OUTCOME_UNKNOWN_INSTRUCTION;
                     }
@@ -6366,7 +6425,7 @@ public class AgentOrchestrator {
             // 具体条文却没标「未核实」或自称已核实 → 补一轮简短说明，每轮最多一次。已流给用户的正文并进执行日志
             // （历史与用户实时所见一致：正文 → 补充说明），提醒本身只进模型上下文。
             if (!summaryOnly) {
-                String lawSourceReminder = guard.lawSource.finalAnswerReminder(content);
+                String lawSourceReminder = lawSourceFinalReminder(guard, conversationId, content);
                 if (lawSourceReminder != null) {
                     log.warn("[LawSourceDown] final answer cites statutes without an unverified marker in {}, "
                             + "injecting one corrective round", conversationId);
@@ -6422,6 +6481,14 @@ public class AgentOrchestrator {
 
             // 3.7 纠正后仍是口头完成（office-tier1）：如实补一句「没改成」，不再追问
             if (!summaryOnly) {
+                // 法源不可用或未登录未下发法宝工具时，补标轮后仍漏标/自称已核实/漏写未登录原因：由服务端兜底附上说明
+                String lawSourceNotice = lawSourceFinalNotice(guard, conversationId, content);
+                if (lawSourceNotice != null) {
+                    log.warn("[LawSourceDown] final answer still lacks required unverified notice in {}, appending notice",
+                            conversationId);
+                    sendTextDelta(guard, lawSourceNotice);
+                    content = content + lawSourceNotice;
+                }
                 // 更正轮之后算式仍不一致（dev-board#1922）：把代码复算结果如实附上
                 String figuresNotice = guard.figures.finalNotice(content);
                 if (figuresNotice != null) {
@@ -9902,6 +9969,10 @@ public class AgentOrchestrator {
         }
         // 远程一轮的拒绝已写明不可重试：下面那句「改正参数重试同一步」会把它说反
         if (com.checkba.service.mobile.RemoteTurnPolicy.isToolRefusal(result)) {
+            return result;
+        }
+        // 结局未知（桥超时 / 插件部分写入未确认）不能诱导模型改正参数重试同一步（dev-board#471/#2279）
+        if (outcomeUnknown(result)) {
             return result;
         }
         guard.consecutiveFailures++;
