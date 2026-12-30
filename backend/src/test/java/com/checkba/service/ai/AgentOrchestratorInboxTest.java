@@ -924,6 +924,37 @@ class AgentOrchestratorInboxTest {
         assertEquals("", lawTurn("law-json", said, matterWith(true), AiMessage.from("{\"basis\":\"《民法典》第585条\"}")));
     }
 
+    private String lastSavedAnswer() {
+        var saves = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage")).toList();
+        return saves.get(saves.size() - 1).getArgument(4, String.class);
+    }
+
+    /**
+     * #3050 第五轮 B3：只是没查的带条号引用交给回答下方的出处提醒；出处提醒真点了名的，正文不再说一遍；
+     * 出处提醒没点名（没找完、交办运行不出出处提醒）的，由正文补上「未核实」。
+     */
+    @Test
+    void anUnverifiedArticleTheSourceNoteDoesNotNameIsMarkedInTheAnswer() {
+        String said = "违约金会不会被调低";
+        AiMessage answer = AiMessage.from("按《民法典》第585条可以酌减。");
+        assertEquals(LAW_ZH + "（《民法典》第585条）", lawTurn("b3-named", said, matterWith(true), answer));
+        assertFalse(lastSavedAnswer().contains("未核实"), "the source note names it: " + lastSavedAnswer());
+
+        assertEquals("", lawTurn("b3-unclear", said, matterWith(false), answer));
+        assertTrue(lastSavedAnswer().contains("585") && lastSavedAnswer().contains("未核实"),
+                "the source note said nothing, so the answer must: " + lastSavedAnswer());
+
+        when(messageService.conversationScopeOf(CONV)).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
+        try {
+            lawTurn("b3-assignment", said, matterWith(true), answer);
+            assertTrue(lastSavedAnswer().contains("585") && lastSavedAnswer().contains("未核实"),
+                    "an assignment run has no source note: " + lastSavedAnswer());
+        } finally {
+            FileReadLedger.forget(CONV); // the assignment run armed the shared ledger for CONV
+        }
+    }
+
     @Test
     void anArticleReadThisTurnHasASource() {
         String said = "违约金会不会被调低", text = "《民法典》第五百八十五条";

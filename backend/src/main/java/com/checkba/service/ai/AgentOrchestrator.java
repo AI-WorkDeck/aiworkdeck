@@ -279,8 +279,9 @@ public class AgentOrchestrator {
             // 文件里都有出处：不标未核实，但引了用户自己贴的条文要写明「按您提供的文本」（dev-board#3050）
             return guard.lawSource.userTextAttribution(content);
         }
-        // 只是没查的带条号引用由回答下方的出处提醒说（sourceNotice，dev-board#2969）；那边查不了（没有案件文件服务）时才在这里说
-        return guard.lawSource.finalNotice(content, matterAmounts != null);
+        // 只是没查的带条号引用先交给回答下方的出处提醒（sourceNotice，dev-board#2969）；出处提醒没拿定的（没有案件文件服务、
+        // 没找完、交办运行）收尾时由 deferredNotice 在正文补（#3050 第五轮 B3）
+        return guard.lawSource.finalNotice(content, true);
     }
 
     private static boolean allCitedBackedByFiles(String conversationId, String content) {
@@ -298,10 +299,13 @@ public class AgentOrchestrator {
     private String sourceNotice(String conversationId, String projectId, RunGuard guard, String answer) {
         List<LateChargeAmounts.Amount> amounts = new java.util.ArrayList<>(LateChargeAmounts.find(answer));
         List<LegalSourceCheck.Item> cited = new java.util.ArrayList<>(), written = new java.util.ArrayList<>();
-        if (matterAmounts != null && !LegalSourceCheck.machineRead(answer)) {
+        if (guard != null) guard.sourceDecided = List.of();
+        boolean legalDecided = matterAmounts != null && !LegalSourceCheck.machineRead(answer);
+        if (legalDecided) {
             cited.addAll(LegalSourceCheck.find(answer));
             guard.writtenTexts.forEach(t -> written.addAll(LegalSourceCheck.find(t)));
         }
+        List<LegalSourceCheck.Item> citedAll = List.copyOf(cited);
         if (amounts.isEmpty() && cited.isEmpty() && written.isEmpty()
                 && (guard == null || guard.lawContent.notice(answer).isEmpty())) return "";
         guard.opinionInstructions.forEach(s -> {
@@ -316,6 +320,7 @@ public class AgentOrchestrator {
         if (sources == null) {   // 账记满了：出处不全，不说
             cited.clear();
             written.clear();
+            legalDecided = false;
         }
         if (matterAmounts != null && !(amounts.isEmpty() && cited.isEmpty() && written.isEmpty())) try {
             Set<Long> projects = new java.util.LinkedHashSet<>();
@@ -328,6 +333,7 @@ public class AgentOrchestrator {
             if (!found.legalClear()) {
                 cited.clear();
                 written.clear();
+                legalDecided = false;
             }
             amounts.removeIf(a -> LateChargeAmounts.known(a, found.numbers()));
             cited.removeIf(c -> !guard.lawSource.isExplicitlyFailed(c) && LegalSourceCheck.known(c, sources, found.legal()));
@@ -336,6 +342,7 @@ public class AgentOrchestrator {
             log.warn("[LateCharge] could not check the files for {}: {}", conversationId, LogSafe.why(e));   // 查不了就不说，不影响收尾
             return "";
         }
+        if (legalDecided) guard.sourceDecided = citedAll;
         List<String> notes = new java.util.ArrayList<>();
         if (!amounts.isEmpty()) {
             String note = com.checkba.service.assignment.AssignmentTexts.lateChargeNotice(answer, LateChargeAmounts.named(amounts.stream()));
@@ -595,6 +602,8 @@ public class AgentOrchestrator {
         final List<String> writtenTexts = new java.util.concurrent.CopyOnWriteArrayList<>();
         /** 回答里的违约金、利息金额在文件里没找到、法条或利率没有出处时给律师看的话（dev-board#2810、#2969）：随 bubble_end 下发、单独存一列，不进正文。 */
         String amountNote;
+        /** 出处提醒拿定了的法条引用（点了名的、在文件里找到出处的）：其余交给它却没拿定的，正文补「未核实」（#3050 第五轮 B3）。 */
+        List<LegalSourceCheck.Item> sourceDecided = List.of();
         /** 换到备用模型后，真正写出回答的那个模型的显示名：随 bubble_end 下发、单独存一列；没换过为 null。 */
         volatile String answeredModel;
         /** 本轮已流出的正文（断线重连恢复快照 / 取消与出错时保存半截内容）。 */
@@ -6610,6 +6619,12 @@ public class AgentOrchestrator {
             if (!guard.assignmentRun && !content.isEmpty()) {
                 String notice = sourceNotice(conversationId, projectId, guard, userVisibleText(content));
                 guard.amountNote = notice.isEmpty() ? null : notice;
+            }
+            // 交给出处提醒、它却没拿定的带条号引用：在正文补「未核实」（#3050 第五轮 B3）
+            String deferredLaw = guard.lawSource.deferredNotice(guard.sourceDecided);
+            if (deferredLaw != null && !content.isEmpty()) {
+                sendTextDelta(guard, deferredLaw);
+                content = content + deferredLaw;
             }
             if (!content.isEmpty()) {
                 // Prepend execution log for history persistence

@@ -236,8 +236,23 @@ public final class LegalSourceCheck {
             boolean selfVerified = LawSourceDownPolicy.claimsVerified(sent);
             // 「……第585条。（未核实）」：紧跟在句号后面的括号也算这一句；同一句既写「经核实」又写「其他条文未核实」时不算已标
             Matcher after = Pattern.compile("^.?\\s?[(（][^()（）\\n]{1,40}[)）]").matcher(s.substring(in[1], Math.min(s.length(), in[1] + 45)));
+            // 一句引了几条时，「前者未核实」只管前一条（#3050 第五轮 B6）
+            boolean sentMarked;
+            if (h.article != null) {
+                List<String> arts = new ArrayList<>();
+                List<List<Integer>> groups = new ArrayList<>();
+                for (Hit o : hits) {
+                    if (o.article == null || o.start < in[0] || o.start >= in[1]) continue;
+                    int g = arts.indexOf(o.article);
+                    if (g < 0) { arts.add(o.article); groups.add(new ArrayList<>()); g = arts.size() - 1; }
+                    groups.get(g).add(o.start);
+                }
+                sentMarked = LawSourceDownPolicy.markCovers(s, in, groups, arts.indexOf(h.article), MARKED);
+            } else {
+                sentMarked = MARKED.matcher(sent).find();
+            }
             if (within(notices, h.start) || noticed.indexOf(written) >= 0
-                    || (!selfVerified && (MARKED.matcher(sent).find() || after.find() && MARKED.matcher(after.group()).find()))) marked.add(item.key());
+                    || (!selfVerified && (sentMarked || after.find() && MARKED.matcher(after.group()).find()))) marked.add(item.key());
             else found.add(item);
         }
         found.removeIf(i -> marked.contains(i.key()));
@@ -362,7 +377,7 @@ public final class LegalSourceCheck {
                 && !t.startsWith("法规检索本次不可用")
                 && !t.startsWith("Statute lookup is unavailable")
                 && !LegalTools.isPkulawCreditsExhausted(t)
-                && !(t.length() < 400 ? shortSaysNothing(t) : NOTHING_FOUND.matcher(leadOf(t)).find())
+                && !(t.length() < 400 ? shortSaysNothing(t) : longSaysNothing(t))
                 && !ZERO_RESULT_HEADER.matcher(t.length() < 160 ? t : t.substring(0, 160)).find();
     }
 
@@ -381,6 +396,18 @@ public final class LegalSourceCheck {
         String next = (end < 0 ? rest : rest.substring(0, end)).strip();
         return NOTHING_FOUND.matcher(rest).lookingAt() || NOTHING_FOUND_ARTICLE.matcher(next).find()
                 || (next.length() <= 20 && NOTHING_FOUND.matcher(next).find());
+    }
+
+    /**
+     * 长回执：看开头；首行是条文标题（160 字内）时，同短回执一样看标题和紧跟着的那一句——
+     * 「第9999条\n未找到该条文。」后面再跟一大段检索说明的，仍算没查到（#3050 第五轮 B5）。
+     */
+    private static boolean longSaysNothing(String t) {
+        if (NOTHING_FOUND.matcher(leadOf(t)).find()) return true;
+        int nl = t.indexOf('\n');
+        if (nl < 0 || nl > 160) return false;
+        Matcher h = ARTICLE_HEADING.matcher(t);
+        return h.find() && h.start() < nl && shortSaysNothing(t);
     }
 
     /** 标题与后文之间的空白、标点。 */
