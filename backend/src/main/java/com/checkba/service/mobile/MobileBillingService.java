@@ -190,6 +190,8 @@ public class MobileBillingService {
     }
     public Map<String, Object> shadowUnmapped(Map<String, Object> report) { return billing.shadowUnmapped(report); }
 
+    public String contentCheck(String stage, String text) { return billing.contentCheck(stage, text); }
+
     public Map<String, Object> cloudState(Long userId) {
         return cloudOperation(userId, "cloud-state", Map.of());
     }

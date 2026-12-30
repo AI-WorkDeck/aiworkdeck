@@ -19,7 +19,7 @@ New here? Start with the five documents below, then use the [contribution guide]
 
 - [mcp-server.md](mcp-server.md): use AI WorkDeck from Claude Code, Grok Build (formerly Cursor) and other MCP clients
 - [self-hosting.md](self-hosting.md): minimal self-hosted deployment
-- [plugin-developer-journey.md](plugin-developer-journey.md): developer walkthrough from idea to submitted plugin
+- [plugin-developer-journey.md](plugin-developer-journey.md) / [中文](plugin-developer-journey.zh-CN.md): developer walkthrough from idea to submitted plugin
 - [PLUGIN_DISTRIBUTION.md](PLUGIN_DISTRIBUTION.md): submission, review and signing
 - [capability-catalog.md](capability-catalog.md): generated list of built-in AI tools
 - [demo.md](demo.md): the self-contained local demo

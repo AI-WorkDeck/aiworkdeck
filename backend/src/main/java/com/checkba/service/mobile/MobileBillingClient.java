@@ -52,6 +52,15 @@ public interface MobileBillingClient {
                 CloudBillingText.get("unavailable"), "sign_in_changes_disabled");
     }
 
+    /**
+     * 国内站：用平台现有的模型判断一段提问（question）或回答（answer）能不能继续，回 ALLOW / BLOCK / REVIEW
+     * （dev-board#3046）。不带账户，费用由平台承担；没能判断时抛异常，由调用方决定重试。
+     */
+    default String contentCheck(String stage, String text) {
+        throw new MobileBillingException(MobileBillingKind.DISABLED,
+                CloudBillingText.get("unavailable"), "content_check_disabled");
+    }
+
     /** Shadow report about cloud users without an account mapping; carries cloud user ids only. */
     default Map<String, Object> shadowUnmapped(Map<String, Object> report) {
         throw new MobileBillingException(MobileBillingKind.DISABLED,

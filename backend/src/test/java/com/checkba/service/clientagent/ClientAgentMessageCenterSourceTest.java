@@ -181,6 +181,18 @@ class ClientAgentMessageCenterSourceTest {
     }
 
     @Test
+    void anAnswerWithoutAReadablePublishingTimeNeverCountsAsReminded() throws Exception {
+        for (String time : List.of("", "yesterday")) {
+            outdated(3, 0, null, agent("ACTIVE", time));
+            clearInvocations(builder);
+            var snap = source.list(1L, 50);
+            assertEquals(List.of(), snap.items());
+            assertEquals(List.of("client-agent:3"), snap.unavailableSources());
+            verify(builder, never()).remind(any(), any());
+        }
+    }
+
+    @Test
     void notesThatCannotBeReadAreSaidAndNeverClearAReminder() throws Exception {
         outdated(new ClientAgentPublishedCopy.Changes(2, 0, 1), "2026-12-28T02:00:00Z", agent("ACTIVE", PUBLISHED));
         var snap = source.list(1L, 50);

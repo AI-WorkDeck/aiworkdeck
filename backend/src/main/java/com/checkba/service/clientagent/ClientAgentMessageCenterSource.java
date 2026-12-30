@@ -174,8 +174,9 @@ public class ClientAgentMessageCenterSource implements MessageCenterSource {
         if (!(agent.get("agentId") instanceof Number agentId) || !(agent.get("version") instanceof Number version)
                 || !builder.isMyVersion(localProjectId, agentId.longValue(), version.longValue())) return null;
         String publishedAt = Objects.toString(agent.get("publishedAt"), "");
-        ClientAgentBuilderService.Reminder reminder = builder.remind(localProjectId, changes);
+        // Read first, so that an answer without a readable time never counts as reminded.
         String day = Instant.parse(publishedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString();
+        ClientAgentBuilderService.Reminder reminder = builder.remind(localProjectId, changes);
         String how = LangText.of("要让客户看到新内容，请打开「客户问答助手」点「更新发布」。", "To give clients the new content, open Client Q&A Assistant and click Update.");
         String title, text;
         if (changes.blocked() > 0) {

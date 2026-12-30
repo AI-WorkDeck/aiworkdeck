@@ -5,20 +5,11 @@ package com.checkba.repository;
 
 import com.checkba.model.entity.ExtractionRunUsage;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
-import java.util.Collection;
 import java.util.List;
 
 @Repository
 public interface ExtractionRunUsageRepository extends JpaRepository<ExtractionRunUsage, Long> {
     List<ExtractionRunUsage> findByRunId(String runId);
-
-    @Modifying
-    @org.springframework.transaction.annotation.Transactional
-    @Query("delete from ExtractionRunUsage u where u.runId in :runIds")
-    int deleteByRunIdIn(@Param("runIds") Collection<String> runIds);
 }

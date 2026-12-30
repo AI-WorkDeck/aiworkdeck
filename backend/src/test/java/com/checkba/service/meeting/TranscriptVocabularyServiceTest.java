@@ -68,6 +68,12 @@ class TranscriptVocabularyServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.addFromMaterial(20L, 10L, 30L, "Not In Material"));
     }
 
+    @Test void aRecordingIsNotAMaterialBecauseItsTextIsAlreadyATranscript() {
+        file.setName("meeting.m4a");
+        assertThrows(IllegalArgumentException.class, () -> service.addFromMaterial(20L, 10L, 30L, "林青"));
+        verifyNoInteractions(texts);
+    }
+
     @Test void revokedOrChangedSourceIsNotReturnedEvenWhenStored() throws Exception {
         service.addFromMaterial(20L, 10L, 30L, "林青");
         when(access.canRead(file, 20L)).thenReturn(false);

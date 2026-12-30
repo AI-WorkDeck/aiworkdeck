@@ -237,12 +237,14 @@ class ProjectDeleteCoverageTest {
         assertEquals(List.of(), lost, "不该删的被删了");
     }
 
-    /** 计费的四张表留下来核对花费，只留编号、时间、数量和金额；新加的文字列没写进这里就会红。 */
+    /** 计费的五张表留下来核对花费，只留编号、时间、数量和金额；新加的文字列没写进这里就会红。 */
     private static final Map<Class<?>, Set<String>> TEXT_OF_COST_ROWS = Map.of(
             ClientAgentSpend.class, Set.of("month", "currency"),
             ClientAgentHold.class, Set.of("month", "model", "state"),
             ExtractionRun.class, Set.of("id", "pluginId", "tableRef", "status", "language", "modelId", "currency", "channel"),
-            ExtractionRunUsage.class, Set.of("runId"));
+            ExtractionRunUsage.class, Set.of("runId"),
+            AssistantAssignmentRun.class, Set.of("idempotencyKey", "triggerType", "status", "failureCode", "conversationId", "agentRunId",
+                    "replacedModel", "replacedModelId", "answeredModel", "standInCurrency", "stoppedReadingReason", "decision", "costState", "costCurrency"));
 
     @Test
     void costRowsStayWithoutAnyContent() throws Exception {
@@ -267,6 +269,42 @@ class ProjectDeleteCoverageTest {
         ExtractionRun finished = em.find(ExtractionRun.class, id(run));
         assertEquals("done", finished.getStatus());
         assertEquals(((ExtractionRun) run).getCreatedAt().toLocalDate(), finished.getCreatedAt().toLocalDate());
+    }
+
+    /** 助理交办的运行：正文清掉，花了多少照旧；没跑完的就此结束，没结清的之后还能结清。 */
+    @Test
+    void whatAssistantRunsCostStaysWithoutTheirContent() throws Exception {
+        Long deleted = project(), other = project();
+        Map<String, Object> cost = Map.of("costState", "SETTLED", "costMicros", 1_234_567L, "costCurrency", "CNY", "status", "SUCCEEDED");
+        Map<Long, Object> settled = new HashMap<>();
+        for (Long pid : List.of(deleted, other)) {
+            Map<String, Object> values = new HashMap<>(cost);
+            values.putAll(Map.of("projectId", pid, "assignmentId", numbers.incrementAndGet(), "idempotencyKey", "file:合成答辩状.docx", "did", "读了合成答辩状"));
+            settled.put(pid, row(AssistantAssignmentRun.class, values));
+        }
+        Long assignment = numbers.incrementAndGet();
+        Object queued = row(AssistantAssignmentRun.class, Map.of("projectId", deleted, "assignmentId", assignment, "idempotencyKey", "a", "status", "QUEUED", "costState", "NONE"));
+        Object running = row(AssistantAssignmentRun.class, Map.of("projectId", deleted, "assignmentId", assignment, "idempotencyKey", "b", "status", "RUNNING",
+                "costState", "PENDING", "conversationId", "c-running", "agentRunId", "r-running"));
+        LocalDateTime before = LocalDateTime.now().minusSeconds(5);
+
+        projectService.deleteProject(deleted);
+
+        for (Long pid : List.of(deleted, other)) {
+            AssistantAssignmentRun after = em.find(AssistantAssignmentRun.class, id(settled.get(pid)));
+            assertEquals("SUCCEEDED SETTLED 1234567 CNY", after.getStatus() + " " + after.getCostState() + " " + after.getCostMicros() + " " + after.getCostCurrency());
+            assertEquals(pid.equals(other) ? "读了合成答辩状" : null, after.getDid());
+            assertEquals(pid.equals(other) ? "file:合成答辩状.docx" : "deleted:" + after.getId(), after.getIdempotencyKey());
+        }
+        for (Object unfinished : List.of(queued, running)) {
+            AssistantAssignmentRun after = em.find(AssistantAssignmentRun.class, id(unfinished));
+            assertEquals("FAILED", after.getStatus());
+            assertTrue(after.getFinishedAt().isAfter(before));
+        }
+        List<Long> stillToSettle = em.createQuery("select r.id from AssistantAssignmentRun r where r.projectId = :pid and r.costState = 'PENDING' "
+                + "and r.finishedAt >= :since and r.conversationId = 'c-running' and r.agentRunId = 'r-running'", Long.class)
+                .setParameter("pid", deleted).setParameter("since", before).getResultList();
+        assertEquals(List.of(id(running)), stillToSettle);
     }
 
     /** 还在跑的抽取随案卷结束，不再占着这个人「同时最多两个」的名额。 */
@@ -406,6 +444,7 @@ class ProjectDeleteCoverageTest {
         add(rows, ExtractionFile.class, Map.of("runId", id(extraction)));
         add(rows, ExtractionRunColumn.class, Map.of("runId", id(extraction)));
         add(rows, PluginDocEntry.class, Map.of("docId", id(document)));
+        add(money, AssistantAssignmentRun.class, Map.of("projectId", pid, "assignmentId", id(assignment)));
         add(rows, AssistantAssignmentSeenFile.class, Map.of("assignmentId", id(assignment)));
         add(rows, ProjectFileReviewComment.class, Map.of("reviewId", id(review)));
         add(rows, MemoryDocument.class, Map.of("spaceId", id(space)));
