@@ -16,6 +16,8 @@ public final class CloudGitEpochClient {
     record Reply(int status,String body) {}
     @FunctionalInterface interface Reader { Reply read(URI endpoint,String username,String token) throws IOException; }
     private record Scope(String repository,String token) {}
+    /** @param ownerless nobody owns the project: members still read it, and the library refuses every write */
+    private record State(Map<String,String> epoch,boolean ownerless) {}
     static final ThreadLocal<Map<String,String>> explicitEpoch = new ThreadLocal<>();
     private final Reader reader;
     private final Map<Scope,Map<String,String>> epochs=new HashMap<>();
@@ -54,7 +56,7 @@ public final class CloudGitEpochClient {
         if(repository==null) {
             config.unset("remote","origin","awdCloudEpoch");config.unset("remote","origin","awdCloudScope");config.save();return;
         }
-        Map<String,String> current=readEpoch(repository,username,token);
+        Map<String,String> current=readState(repository,username,token).epoch();
         if(explicitEpoch.get()!=null && !explicitEpoch.get().equals(current))throw reconnect();
         config.setString("remote","origin","awdCloudScope",scopeFingerprint(repository,username,token));
         config.setString("remote","origin","awdCloudEpoch",current.getOrDefault("X-Cloud-Epoch","legacy"));
@@ -67,7 +69,8 @@ public final class CloudGitEpochClient {
         if(!scopeFingerprint(repository,username,token).equals(scope)||epoch==null||!(epoch.equals("legacy")||epoch.matches("[0-9]+")))throw reconnect();
         Map<String,String> frozen=epoch.equals("legacy")?Map.of():Map.of("X-Cloud-Epoch",epoch);
         // Observe permission changes, but never adopt them during background work, even after restart.
-        if(!frozen.equals(readEpoch(repository,username,token)))throw reconnect();
+        State current=readState(repository,username,token);
+        if(!current.ownerless() && !frozen.equals(current.epoch()))throw reconnect();
         return frozen;
     }
     private static VersionException reconnect() {
@@ -95,23 +98,26 @@ public final class CloudGitEpochClient {
         if(!path.matches("/git/[^/]+\\.git"))throw new IOException("Unsupported official Git repository");
         return "https://"+official.toLowerCase(Locale.ROOT)+path;
     }
-    private Map<String,String> readEpoch(String repository,String username,String token) throws IOException {
+    private State readState(String repository,String username,String token) throws IOException {
         if(token==null||token.isBlank())throw reconnect();
         Reply reply=reader.read(URI.create(repository+"/awd-cloud-state"),username,token);
-        if(reply.status()==404)return Map.of();
+        if(reply.status()==404)return new State(Map.of(),false);
         if(reply.status()!=200)throw new IOException("Cloud state is unavailable");
         var document=new ObjectMapper().readTree(reply.body());
         if(document==null || !document.isObject())throw new IOException("Cloud state is invalid");
         var epoch=document.path("cloudAccess").path("epoch");
         if(!epoch.isIntegralNumber() || !epoch.canConvertToLong() || epoch.longValue()<0)throw new IOException("Cloud epoch is missing");
-        return Map.of("X-Cloud-Epoch",epoch.asText());
+        return new State(Map.of("X-Cloud-Epoch",epoch.asText()),
+                com.checkba.service.ProjectOwnershipGuard.OwnerlessProjectException.REASON.equals(document.path("cloudAccess").path("reason").asText()));
     }
     synchronized Map<String,String> resolve(String remote,String username,String token) throws IOException {
         String repository=repository(remote);
         if(repository==null)return Map.of();
         Scope scope=new Scope(repository,token);
         if(epochs.containsKey(scope))return epochs.get(scope);
-        Map<String,String> result=readEpoch(repository,username,token);
-        epochs.put(scope,result);return result;
+        State current=readState(repository,username,token);
+        // The next owner brings another permission, so this one is not remembered.
+        if(!current.ownerless())epochs.put(scope,current.epoch());
+        return current.epoch();
     }
 }

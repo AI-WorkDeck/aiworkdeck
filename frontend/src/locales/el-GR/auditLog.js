@@ -66,6 +66,7 @@ export default {
     "PROJECT_MEMBER_ADDED": "Προστέθηκε μέλος έργου",
     "PROJECT_MEMBER_REMOVED": "Αφαιρέθηκε μέλος έργου",
     "PROJECT_MEMBER_ROLE_CHANGED": "Άλλαξε ο ρόλος μέλους έργου",
+    "PROJECT_OWNER_CHANGED": "Άλλαξε ο υπεύθυνος του έργου",
     "CLIENT_INVITE_ISSUED": "Εκδόθηκε κωδικός πρόσβασης πελάτη",
     "CLIENT_PORTAL_LOGIN": "Σύνδεση στην πύλη πελατών",
     "CLIENT_PORTAL_CHAT_JOINED": "Ο εντολέας μπήκε στη συνομιλία του έργου στην πύλη",

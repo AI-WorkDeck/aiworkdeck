@@ -9,6 +9,7 @@ import * as Vue from 'vue'
 import { compile } from '@vue/compiler-dom'
 import { createCloudConnectivity } from '../../src/utils/cloudConnectivity.js'
 import { remoteAheadText } from '../../src/utils/collabWording.js'
+import { withoutOwner } from '../../src/utils/projectHandover.js'
 
 const read = path => fs.readFileSync(new URL(`../../src/${path}`, import.meta.url), 'utf8')
 const panelSource = read('components/version/VersionPanel.vue')
@@ -70,7 +71,7 @@ function mountScenario() {
     return [name, new Function('request', 'observeCloudConnectivity', 'withTransferProgress', 'transferProgressUi', `return (${apiSource.slice(start + 7, apiSource.indexOf('\n}', start) + 2)})`)(request, observe, (id, run) => run(), {})]
   }))
   const Empty = { render: () => null }
-  const cloud = options(read('components/version/CloudSyncBar.vue'), { remoteAheadText })
+  const cloud = options(read('components/version/CloudSyncBar.vue'), { remoteAheadText, withoutOwner })
   cloud.render = render(read('components/version/CloudSyncBar.vue').match(/<template>([\s\S]*?)<\/template>\s*<script>/)[1])
   const panel = options(panelSource, {
     ...api,

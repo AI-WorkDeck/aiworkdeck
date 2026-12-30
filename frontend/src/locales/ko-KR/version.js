@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "{who} 사건 파일에 {name}님을 추가함",
   "eventMemberRemoved": "{who} 사건 파일에서 {name}님을 제거함",
   "eventMemberRoleChanged": "{who} {name}님의 역할을 {role}(으)로 변경함",
+  "eventOwnerTaken": "{who} 프로젝트를 인계받음",
+  "eventOwnerAssigned": "{who} {name}님을 책임자로 지정함",
   "mergeTabName": "병합 검토본: {name}",
   "mergeHeadline": "병합 검토본 · {name} · {main} {mainCount}곳 수정 · {other} {otherCount}곳 수정 · 같은 단락 양쪽 수정 {conflicts}곳",
   "mergeHeadlineReadonly": "병합본(읽기 전용) · {name}",

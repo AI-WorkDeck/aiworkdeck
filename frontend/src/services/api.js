@@ -3486,6 +3486,22 @@ export function getProjectMembers(projectId) {
   })
 }
 
+// 负责人注销后，有资格的成员接手项目（dev-board#2715）。expectedOwnerRevision 是确认时看到的那一版，
+// 期间负责人变了会被拒（data.errorKind='owner_changed'），不会覆盖别人的接手。
+export function claimProjectOwnership(projectId, expectedOwnerRevision) {
+  return request({
+    url: `/api/projects/${projectId}/claim-ownership`,
+    method: 'POST',
+    data: { expectedOwnerRevision, confirmed: true }
+  })
+}
+
+// 负责人注销前邀请同事接手，被邀请的人在这里答复。同意时带上邀请那一版。
+export function answerProjectHandover(projectId, invitationId, accept, expectedOwnerRevision) {
+  return request({ url: `/api/projects/${projectId}/handover-invitations/${invitationId}/${accept ? 'accept' : 'decline'}`, method: 'POST',
+    data: accept ? { expectedOwnerRevision, confirmed: true } : {} })
+}
+
 // 本机轨的「先查人」。与云端轨的 lookupCloudMember 同一张卡片契约：
 // {found, displayName, avatarUrl, maskedContact, alreadyMember, currentRole, message}，
 // found=false 也是 code=0 的正常回包（message 是「让对方先登录一次再加」那句话），
@@ -5092,6 +5108,18 @@ export function getCloudEvents(projectId, opts = {}) {
   const qs = [`limit=${opts.limit || 100}`]
   if (opts.before) qs.push(`before=${encodeURIComponent(opts.before)}`)
   return request({ url: `/api/cloud/projects/${projectId}/events?${qs.join('&')}`, method: 'GET' })
+}
+
+// 案件库上的项目由本机后端转过去接手；没成时原因在 error.kind（网页直连在 error.data.errorKind）。
+export function claimCloudOwnership(projectId, expectedOwnerRevision) {
+  return request({ url: `/api/cloud/projects/${projectId}/claim-ownership`, method: 'POST',
+    data: { expectedOwnerRevision, confirmed: true } })
+}
+
+// 答复案件库上的接手邀请，同样由本机后端转过去。
+export function answerCloudHandover(projectId, invitationId, accept, expectedOwnerRevision) {
+  return request({ url: `/api/cloud/projects/${projectId}/handover-invitations/${invitationId}/${accept ? 'accept' : 'decline'}`, method: 'POST',
+    data: accept ? { expectedOwnerRevision, confirmed: true } : {} })
 }
 
 // 先查人：回 {found, displayName, avatarUrl, maskedContact, alreadyMember, currentRole, message}。

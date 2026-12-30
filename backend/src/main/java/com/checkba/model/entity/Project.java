@@ -43,6 +43,8 @@ public class Project {
     /** 不是用户的正式项目（独立文件 / 随手工作区 / 助理自有工作区）：不进项目列表，也不能作为案件被选中。 */
     @com.fasterxml.jackson.annotation.JsonIgnore
     public boolean isHiddenWorkspace() { return isLooseFileWorkspace() || isScratchWorkspace() || isAssistantWorkspace(); }
+    /** The same types, for queries. */
+    public static final java.util.List<String> HIDDEN_TYPES = java.util.List.of(LOOSE_FILES, SCRATCH, ASSISTANT);
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

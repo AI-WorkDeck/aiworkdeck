@@ -102,6 +102,14 @@ public class ProjectMemberService {
     @Autowired(required = false)
     private ProjectOwnershipGuard ownershipGuard;
 
+    /** Whose account is being closed (dev-board#2715); field-injected like the above. */
+    @Autowired(required = false)
+    private com.checkba.service.account.AccountClosureRegister closures;
+
+    /** Which firm a person administers (dev-board#2715); field-injected like the above. */
+    @Autowired(required = false)
+    private com.checkba.service.lawfirm.LawFirmAuthority lawFirms;
+
     /** Re-reads a locked access code (dev-board#2967); field-injected like the above, absent in hand-built instances. */
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
@@ -196,12 +204,23 @@ public class ProjectMemberService {
      */
     public void addMember(Long projectId, String identifier, String role, Long requesterId) {
         // 不持锁的预检：没权限就别去问官网名录
-        checkAdminPermission(projectId, requesterId);
+        String firm = requireMemberManager(projectId, requesterId);
         User user = resolveMemberUser(identifier, requesterId);
-        inTransaction(() -> admitResolvedMember(projectId, user.getId(), role, requesterId));
+        if (firm != null) requireFirmCandidate(user, role, requesterId);
+        inTransaction(() -> admitResolvedMember(projectId, user.getId(), role, requesterId, firm));
     }
 
-    private void admitResolvedMember(Long projectId, Long candidateId, String role, Long requesterId) {
+    /** 律所管理员只能给无主案卷补一位内部协作人：不能放自己进保密案卷，也不能给出更大的权限（dev-board#2715）。 */
+    private static void requireFirmCandidate(User user, String role, Long requesterId) {
+        if (user.getId().equals(requesterId)) throw new IllegalArgumentException(com.checkba.service.account.AccountClosureText.get("handover.notYourself", Map.of()));
+        if (!"PARTICIPANT".equals(assignableRole(role)) || "CLIENT".equalsIgnoreCase(user.getRole())) throw staffOnly();
+    }
+
+    private static IllegalArgumentException staffOnly() {
+        return new IllegalArgumentException(com.checkba.service.account.AccountClosureText.get("handover.staffOnly", Map.of()));
+    }
+
+    private void admitResolvedMember(Long projectId, Long candidateId, String role, Long requesterId, String firm) {
         Long billingOwner = projectRepository.readCloudBillingOwnerId(projectId);
         java.util.TreeSet<Long> accounts = new java.util.TreeSet<>();
         accounts.add(candidateId);
@@ -214,16 +233,22 @@ public class ProjectMemberService {
                         : LangText.of("项目刚发生变化，请重试", "The project just changed; please try again"));
             }
         }
-        if (billingOwner != null) {
+        if (billingOwner != null || firm != null) {
             projectRepository.lockForImWrite(projectId).orElseThrow(() ->
                     new IllegalArgumentException(LangText.of("项目不存在", "Project not found")));
-            if (!billingOwner.equals(projectRepository.readCloudBillingOwnerId(projectId))) {
+            if (!java.util.Objects.equals(billingOwner, projectRepository.readCloudBillingOwnerId(projectId))) {
                 throw new IllegalArgumentException(LangText.of("项目刚发生变化，请重试", "The project just changed; please try again"));
             }
         }
         // 锁之前的权限判断可能已过时。按库里的当前值重判：同一请求里早先读进持久化上下文的成员实体
         // （开着 OSIV 时一直受管）不会随别的事务提交而刷新，拿它判等于没判（第 5 轮 R1）。
-        checkCurrentAdminPermission(projectId, requesterId);
+        // 律所管理员的身份已在锁外问过名录；锁里只核案卷仍无主、仍属于那家律所。
+        if (firm == null) checkCurrentAdminPermission(projectId, requesterId);
+        else if (!ownershipGuard.isOwnerless(projectId) || !firm.equals(projectRepository.readFirmId(projectId))) {
+            throw new IllegalArgumentException(LangText.of("项目刚发生变化，请重试", "The project just changed; please try again"));
+        }
+
+        if (firm != null && closures != null && closures.isClosing(candidateId)) throw staffOnly();
 
         if (projectMemberRepository.findByProjectIdAndUserId(projectId, candidateId).isPresent()) {
             throw new IllegalArgumentException(LangText.of("用户已在项目中", "User is already in this project"));
@@ -428,7 +453,7 @@ public class ProjectMemberService {
      * 谁不能加人谁就不该能查。
      */
     public MemberLookup lookupMember(Long projectId, String identifier, Long requesterId) {
-        checkAdminPermission(projectId, requesterId);
+        requireMemberManager(projectId, requesterId);
 
         Resolution resolved = resolve(identifier, requesterId);
         if (resolved.user() == null) {
@@ -886,6 +911,48 @@ public class ProjectMemberService {
         if (userId.equals(projectRepository.readOwnerId(projectId))) return false;
         String role = projectMemberRepository.readRole(projectId, userId).orElse(null);
         return "ADMIN".equals(role) || ("PARTICIPANT".equals(role) && ownershipGuard.isOwnerless(projectId));
+    }
+
+    /**
+     * The law firm this person administers and this matter belongs to, while the matter has no owner (dev-board#2715);
+     * otherwise null. Lets them see and add members, nothing else. Asks the firm directory: call it outside any lock.
+     */
+    public String administeredFirm(Long projectId, Long userId) {
+        if (lawFirms == null || userId == null || ownershipGuard == null || !ownershipGuard.isOwnerless(projectId)) return null;
+        String firm = projectRepository.readFirmId(projectId);
+        if (firm == null) return null;
+        try {
+            var member = lawFirms.current(userId);
+            return member.firmAdmin() && firm.equals(member.firmId()) ? firm : null;
+        } catch (IllegalArgumentException notInAFirm) {
+            return null;
+        }
+    }
+
+    /** {@link #administeredFirm} for showing or hiding things: a directory that can't be reached counts as no. */
+    public boolean managesMembers(Long projectId, Long userId) {
+        try {
+            return administeredFirm(projectId, userId) != null;
+        } catch (DirectoryUnavailableException e) {
+            return false;
+        }
+    }
+
+    /** @return the firm when the permission comes from administering it, null for the project's own administrators */
+    private String requireMemberManager(Long projectId, Long userId) {
+        try {
+            checkAdminPermission(projectId, userId);
+            return null;
+        } catch (IllegalArgumentException refused) {
+            String firm;
+            try {
+                firm = administeredFirm(projectId, userId);
+            } catch (DirectoryUnavailableException e) {
+                throw new IllegalArgumentException(com.checkba.service.account.AccountClosureText.get("handover.directoryUnavailable", Map.of()));
+            }
+            if (firm == null) throw refused;
+            return firm;
+        }
     }
 
     /** Hand-built instances in older tests have no guard; the rules are then what they were. */

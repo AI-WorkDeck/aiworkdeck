@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "{who} menambahkan {name} ke berkas perkara",
   "eventMemberRemoved": "{who} menghapus {name} dari berkas perkara",
   "eventMemberRoleChanged": "{who} mengubah {name} menjadi {role}",
+  "eventOwnerTaken": "{who} mengambil alih proyek",
+  "eventOwnerAssigned": "{who} menunjuk {name} sebagai penanggung jawab",
   "mergeTabName": "Tinjauan penggabungan: {name}",
   "mergeHeadline": "Tinjauan penggabungan · {name} · {main} mengubah {mainCount} tempat · {other} mengubah {otherCount} tempat · {conflicts} paragraf diubah di kedua sisi",
   "mergeHeadlineReadonly": "Draf gabungan (hanya baca) · {name}",

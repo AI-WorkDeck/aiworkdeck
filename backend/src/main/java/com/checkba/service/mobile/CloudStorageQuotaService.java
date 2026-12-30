@@ -82,6 +82,20 @@ public class CloudStorageQuotaService {
         this.storage = storage;
     }
 
+    /**
+     * About how much one project takes up: its files with the trash, and its version objects. For showing to a person,
+     * not for charging. Null when it can't be read just now.
+     */
+    public Long projectBytes(Long projectId) {
+        try {
+            long bytes = files.sumStoredSizeByProjectId(projectId);
+            var objects = localVersionObjects == null ? null : localVersionObjects.getIfAvailable();
+            return objects == null ? bytes : Math.addExact(bytes, Math.max(0, objects.usageBytes(projectId)));
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
     public Map<String, Object> usage(Long userId) {
         Map<String, Object> result = new java.util.LinkedHashMap<>();
         try {
