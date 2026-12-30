@@ -127,6 +127,8 @@ export function actionBudgetMs(action) {
 export const PROBE_ACTION = 'get_ui_state'
 export const PROBE_BUDGET_MS = 3000
 
+const isZip = value => { const head = value instanceof ArrayBuffer ? new Uint8Array(value, 0, Math.min(2, value.byteLength)) : value; return head?.[0] === 0x50 && head?.[1] === 0x4b }
+
 /**
  * HOST side: an executeCommand(action, params) that round-trips to the webview.
  * SAME contract as libreofficeExecutorClient.executeCommand, so useEditorBridge
@@ -155,6 +157,7 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
   let disposed = false
   let terminalResult
   let docxBaseline = Promise.resolve(new Set())
+  let preparing = null // a file being prepared for the editor: later commands wait, so the order stays
   const disposedResult = () => ({ success: false, code: 'EDITOR_DISPOSED', message: 'Editor closed / 编辑器已关闭' })
   let readyCb = onReady
   const pending = new Map() // reqId -> {resolve, timer}
@@ -251,12 +254,23 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
         pending.delete(reqId)
         resolve({ success: false, message: 'LibreOffice relay send failed: ' + action + ': ' + (e && e.message ? e.message : String(e)) })
       }
-      try {
-        const sent = send({ __lo: TAG, type: 'exec', reqId, action, params, ...(waitForCompletion ? { waitForCompletion: true } : {}) })
-        if (sent && typeof sent.then === 'function') sent.then(null, sendFailed)
-      } catch (e) {
-        sendFailed(e)
+      const post = params => {
+        if (!pending.has(reqId)) return
+        try {
+          const sent = send({ __lo: TAG, type: 'exec', reqId, action, params, ...(waitForCompletion ? { waitForCompletion: true } : {}) })
+          if (sent && typeof sent.then === 'function') sent.then(null, sendFailed)
+        } catch (e) {
+          sendFailed(e)
+        }
       }
+      // A Word file's fields must keep their words (utils/docxFieldText.js); everything else is sent at once.
+      const packages = Object.entries(params || {}).filter(([, value]) => sources.includes(value) && isZip(value))
+      if (!packages.length) { if (preparing) preparing.then(() => post(params)); else post(params); return }
+      const prepared = import('../utils/docxFieldText.js')
+        .then(async ({ holdFields }) => ({ ...params, ...Object.fromEntries(await Promise.all(packages.map(async ([key, value]) => [key, await holdFields(value)]))) }))
+        .catch(error => { console.warn('[docx-fields] Unavailable:', error); return params })
+      const turn = Promise.all([prepared, preparing]).then(([held]) => { if (preparing === turn) preparing = null; post(held) })
+      preparing = turn
     }).then(async result => {
       if (openedBaseline && result?.success === false && !result.outcomeUnknown && docxBaseline === openedBaseline) docxBaseline = previousBaseline
       // Both LOWA and native Writer, including autosave, Save As and exports,
