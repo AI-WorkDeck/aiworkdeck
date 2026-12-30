@@ -55,6 +55,7 @@ public class CollabEventService {
             case MEMBER_ADDED -> com.checkba.service.audit.FirmAuditLog.event("MEMBERSHIP", "PROJECT_MEMBER_ADDED");
             case MEMBER_REMOVED -> com.checkba.service.audit.FirmAuditLog.event("MEMBERSHIP", "PROJECT_MEMBER_REMOVED");
             case MEMBER_ROLE_CHANGED -> com.checkba.service.audit.FirmAuditLog.event("MEMBERSHIP", "PROJECT_MEMBER_ROLE_CHANGED");
+            case OWNER_CHANGED -> com.checkba.service.audit.FirmAuditLog.event("MEMBERSHIP", "PROJECT_OWNER_CHANGED");
             default -> null;
         };
         if (e == null) return;

@@ -28,9 +28,13 @@ class ProjectReadOnlyEndpointsTest {
     private static final String CLEANING = "cleaning up goes on; the right to remove is checked by role";
     private static final String SERVICE = "the service it calls asks for the right to change";
 
+    private static final String REMOTE = "passed on to the matter library, which decides who may";
+
     private static final Map<String, String> READ_ONLY = new TreeMap<>(Map.ofEntries(
             Map.entry("ActivityLogController.logActivity", OWN),
             Map.entry("CloudController.check", READS),
+            Map.entry("CloudController.claimOwnership", REMOTE),
+            Map.entry("CloudController.answerHandover", REMOTE),
             Map.entry("DdController.uploadFile", SERVICE),
             Map.entry("DdController.addComment", SERVICE),
             Map.entry("DdController.submit", SERVICE),

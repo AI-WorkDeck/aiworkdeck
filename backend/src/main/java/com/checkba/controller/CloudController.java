@@ -369,6 +369,30 @@ public class CloudController {
         return ok(Map.of());
     }
 
+    /** 接手案件库上一个没有负责人的项目（dev-board#2715）；谁能接手由案件库判。 */
+    @PostMapping("/projects/{projectId}/claim-ownership")
+    public ResponseEntity<Map<String, Object>> claimOwnership(
+            @PathVariable Long projectId,
+            @RequestBody com.checkba.controller.ProjectHandoverController.Request body,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = requireMemberNonClient(projectId, sessionId);
+        return ok(cloudSyncService.proxyClaimOwnership(projectId, body.expectedOwnerRevision(),
+                Boolean.TRUE.equals(body.confirmed()), userId));
+    }
+
+    /** 答复案件库上负责人的接手邀请（dev-board#2715）；邀请是不是给他的由案件库判。 */
+    @PostMapping("/projects/{projectId}/handover-invitations/{inviteId}/{answer:accept|decline}")
+    public ResponseEntity<Map<String, Object>> answerHandover(
+            @PathVariable Long projectId,
+            @PathVariable Long inviteId,
+            @PathVariable String answer,
+            @RequestBody com.checkba.controller.ProjectHandoverController.Request body,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = requireMemberNonClient(projectId, sessionId);
+        return ok(cloudSyncService.proxyHandoverAnswer(projectId, inviteId, "accept".equals(answer), body.expectedOwnerRevision(),
+                Boolean.TRUE.equals(body.confirmed()), userId));
+    }
+
     /** C9：改案件库上一位参与人的角色（body {role}）。 */
     @PutMapping("/projects/{projectId}/members/{remoteUserId}/role")
     public ResponseEntity<Map<String, Object>> changeMemberRole(
