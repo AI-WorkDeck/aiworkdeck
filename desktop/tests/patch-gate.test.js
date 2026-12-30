@@ -69,6 +69,15 @@ test('补丁版仍允许业务 Java 代码变更', (t) => {
   assert.match(result.stdout, /通过/)
 })
 
+test('补丁版拒绝改过的 H2 类有变更（写在 lib/ 里，补丁带不走，dev-board#3130）', (t) => {
+  const repo = fixture(t)
+  repo.write('backend/src/main/java/org/h2/mvstore/MVStore.java', 'class MVStore {}\n')
+  repo.commit('v0.51.4')
+  const result = repo.run('v0.51.4')
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stdout, /org\/h2\/mvstore\/MVStore\.java/)
+})
+
 // dev-board#2231: 0.94.2 took a frontend that requests cjk-*-faces.ttc into a patch. Fonts ship only with the
 // installer (the patch overlay excludes cjk*), so a patch must not request a font file the previous tag did not.
 const FONTS = 'frontend/src/zetaoffice/bundled-fonts.js'

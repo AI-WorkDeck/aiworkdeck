@@ -29,6 +29,13 @@ SPDX-FileCopyrightText = "allotropia software GmbH and zetajs contributors"
 SPDX-License-Identifier = "MIT"
 
 
+# H2 的两个存储类，改过（dev-board#3130），上游文件头不改，见 UPSTREAM.md §9。
+[[annotations]]
+path = "backend/src/main/java/org/h2/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2004-2024 H2 Group and AI WorkDeck contributors"
+SPDX-License-Identifier = "MPL-2.0 OR EPL-1.0"
+
 # pptx-service 整目录是上游 banana-slides 的 vendored 源码。上游于 2026-02-17 提交
 # a9a5c36 把许可从 CC BY-NC-SA 4.0 改为 AGPL-3.0，本目录 vendor 自该提交（见
 # pptx-service/LICENSE 与 pptx-service/UPGRADE_CHECKBA.md；re-vendor 一律按提交号，
