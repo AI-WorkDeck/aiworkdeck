@@ -29,6 +29,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -543,6 +544,43 @@ public class ProjectHandoverTest {
         assertEquals(3, second.path("items").size());
         assertEquals(23, second.path("total").asLong());
         assertTrue(first.path("items").get(19).path("projectId").asLong() < second.path("items").get(0).path("projectId").asLong());
+    }
+
+    /** dev-board#3098: the page for closing an account is on the website, which closes the account itself afterwards. */
+    @Test
+    void whatThePersonConfirmedOnTheWebsiteIsKeptForTheClosing() throws Exception {
+        when(firms.firmOf(any())).thenReturn(new LawFirmAuthority.FirmLookup(LawFirmAuthority.FirmStanding.CONFIRMED_NO_FIRM, null));
+        Long me = user(null), mine = owned(me, "CASE", null), other = owned(me, "CASE", null), notMine = owned(user(null), "CASE", null);
+        jdbc.update("insert into account_binding (user_id, external_account_id, created_at) values (?, ?, current_timestamp)", me, "acc-" + me);
+        confirm(me, mine, other);
+        confirm(me, mine, notMine, null);
+        var job = jobs.findAll().stream().filter(j -> me.equals(j.getUserId())).toList();
+        assertEquals(1, job.size(), "the last answer counts");
+        assertEquals("PREPARING acc-" + me, job.get(0).getStatus() + " " + job.get(0).getExternalAccountId());
+        assertEquals(List.of(mine), confirmed(me));
+        assertNotEquals("UNVERIFIED", projects.findById(mine).orElseThrow().getOwnerState(), "nothing is closed yet");
+        assertFalse(closures.isClosing(me));
+        register(me);
+        assertEquals(List.of(mine), confirmed(me));
+
+        Long changedTheirMind = user(null), kept = owned(changedTheirMind, "CASE", null);
+        confirm(changedTheirMind, kept);
+        confirm(changedTheirMind);
+        assertEquals(List.of(), confirmed(changedTheirMind));
+        assertEquals(4010, as(null, post("/api/account/closure-confirmations").contentType(MediaType.APPLICATION_JSON).content("{}"), 200)
+                .path("code").asInt(), "sign in first");
+    }
+
+    private void confirm(Long user, Long... ids) throws Exception {
+        as(user, post("/api/account/closure-confirmations").contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(java.util.Collections.singletonMap("projectIds", ids))), 200);
+    }
+
+    private List<Long> confirmed(Long user) throws Exception {
+        List<Long> ids = new java.util.ArrayList<>();
+        mapper.readTree(jobs.findAll().stream().filter(j -> user.equals(j.getUserId())).findFirst().orElseThrow().getCheckpointJson())
+                .path("confirmed").forEach(id -> ids.add(id.asLong()));
+        return ids;
     }
 
     // ---------- the owner asks a colleague to take over ----------
