@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import JSZip from 'jszip'
+import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 import { flushDirtyEditors } from '../../src/pages/project-overview/flushDirtyEditors.js'
 import { createDesktopQuitGuard } from '../../src/utils/desktopQuitGuard.js'
 import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
@@ -1024,3 +1026,25 @@ test('native Close Project menu uses the same save barrier as leaving the workbe
   await run('closeProject')
   assert.equal(launches.length, 1)
 })
+
+
+for (const name of ['Contract.修订稿', 'Contract', 'Contract.DOCX', 'Contract.docx.bak']) {
+  test('normal save and Save As refuse malformed DOCX under the actual name: ' + name, async () => {
+    const zip = new JSZip().file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>').file('word/document.xml', '<document/>')
+    const good = await zip.generateAsync({ type: 'uint8array' })
+    const bad = await zip.file('word/document.xml', '<broken>').generateAsync({ type: 'uint8array' })
+    let receive, uploads = 0, disk = good
+    const relay = createRelayExecutor({ subscribe: fn => { receive = fn; return () => {} }, send: msg => {
+      queueMicrotask(() => receive({ __lo: 'lo-relay', type: 'result', reqId: msg.reqId,
+        result: msg.action === 'export_document' ? { success: true, bytes: bad } : { success: true } }))
+    } })
+    try {
+      await relay.executeCommand('load_document', { bytes: good, name })
+      const vm = makeVm({ file: { id: 7, name, fileType: 'docx' }, executor: relay, uploadBytes: async (_url, bytes) => { uploads++; disk = bytes } })
+      assert.equal(await vm.flushSave(), false)
+      assert.equal(await vm.saveCopyAs(), false)
+      assert.equal(uploads, 0); assert.equal(disk, good)
+      assert.equal(vm.dirty, true); assert.equal(vm.localSaveReason, 'DOCX_INVALID_XML')
+    } finally { relay.dispose() }
+  })
+}

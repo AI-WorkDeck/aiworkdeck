@@ -262,7 +262,6 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
       // Both LOWA and native Writer, including autosave, Save As and exports,
       // cross this relay before callers can publish bytes or accept a save.
       if (action !== 'export_document' || !result?.success || !result.bytes) return result
-      if (params.name && !/\.docx$/i.test(params.name)) return result
       try {
         const { guardDocxExport } = await import('../utils/docxSaveGuard.js')
         const checked = await guardDocxExport(result, { baseline: await exportBaseline })

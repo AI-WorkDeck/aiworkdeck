@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  invalidDocxSave: "Cet enregistrement a échoué. Le fichier précédent est inchangé. Gardez le document ouvert et annulez la dernière modification avant de réessayer, ou copiez le contenu dans un nouveau document.",
+  invalidDocxSave: "Cet enregistrement a échoué. Le fichier précédent est inchangé. Gardez le document ouvert. Annulez les dernières modifications une par une et réessayez d’enregistrer après chaque étape, jusqu’à ce que cela fonctionne.",
   officeToolNames: {
     "deadline_compute": "Calculer le délai",
     "listAttachedFiles": "Lister les pièces jointes du tour",
