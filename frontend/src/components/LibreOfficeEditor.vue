@@ -300,6 +300,7 @@ import { createAnchorChecker, resolveKeepText } from '@/composables/useEvidenceA
 import { EVIDENCE_CHANGED_EVENT } from '@/utils/evidenceEvents.js'
 import { DOC_MUTATED_EVENT, DOC_EDIT_FAILED_EVENT } from '@/utils/docEvents.js'
 import { editNotAppliedNotice } from '@/utils/editNotApplied.js'
+import { nextInputSwitchEpoch, nowWallMs, isInteractiveFocusOutsideEditor as isExternalInteractiveFocus, createTabInputHandoff } from '@/utils/editorInputHandoff.js'
 import { buildAiFormatPrompt, buildAiSelectionRevisePrompt, AI_PROMPT_EVENT } from '@/utils/paragraphFormat.js'
 import { getResolvedTheme, activeSkinTokens, APP_THEME_EVENT } from '@/utils/appTheme.js'
 import { getWriterViewOptions } from '@/utils/editorViewPrefs.js'
@@ -413,6 +414,8 @@ const IME_LOST_END_MS = 15000
 // such an end from a phrase the user picked, so any end this close to the save is taken as not picked: the save answers
 // "cell still being edited, press Enter" and keeps the tab. A save a moment later commits as usual.
 const IME_END_COMMIT_GUARD_MS = 1500
+// Tab switch: how long typed keys wait for an editor that does not answer before they are reported as not written (dev-board#3089)
+const HANDOFF_WAIT_MS = 5000
 function pointerHoldsSave(downAt, upAt, now) {
   if (!downAt) return false
   if ((upAt || 0) < downAt) return now - downAt < POINTER_STUCK_MS
@@ -449,6 +452,8 @@ export default {
     // 这个实例此刻是不是用户正在看的那一个（保活池里后台标签为 false）。
     // 即时审校只给激活实例跑——后台标签既不发 worker 命令也不发 HTTP（dev-board#724）。
     active: { type: Boolean, default: true },
+    // 分屏同时可见两个编辑器时，只有当前聚焦窗格才接管宿主级切标签自动聚焦与按键暂存（dev-board#3089）。
+    paneFocused: { type: Boolean, default: true },
   },
   data() {
     return {
@@ -750,8 +755,36 @@ export default {
     // 可能已空白就绪（_endpointUp），也可能仍在 boot——后者只预取字节，
     // onEndpointReady 会照常装载。file→file 换文档不支持（池按实例=文档）。
     loadingOverlayVisible(visible, prev) {
-      if (prev && !visible && this.active !== false && this.ready && !this.docLoadFailed) {
-        this.$nextTick(() => this.focusEditorIfSafe())
+      this.syncFrameInert?.()
+      const activeForInput = typeof this.isEditorInputActive === 'function' ? this.isEditorInputActive() : (this.active !== false && this.file !== null)
+      const openFailed = typeof this.isEditorOpenFailed === 'function' ? this.isEditorOpenFailed() : (this.docLoadFailed || this.noWebGL || this.statusKey === STATUS_OPEN_FAILED)
+      if (prev && !visible && activeForInput && this.ready && !openFailed) {
+        this.$nextTick(() => this.completeActivationHandoff(this._activeEpoch))
+      } else if (visible && openFailed) {
+        this.onEditorOpenFailure?.()
+      } else if (!prev && visible && activeForInput && this.paneFocused !== false) {
+        this.abandonHandoffForReload?.()
+        // Same-tab reload / checkpoint restore / engine renew re-covers the canvas and blurs the iframe;
+        // reset handoff completion & re-arm buffering so keys during reload are preserved and focus returns on reveal.
+        this.stopFocusRetry?.()
+        this._handoffCompletedEpoch = 0
+        this._focusRetryCount = 0
+        this._focusRetryExhaustedEpoch = 0
+        const activeEl = typeof document !== 'undefined' ? document.activeElement : null
+        if (typeof this.isInteractiveFocusOutsideEditor !== 'function' || !this.isInteractiveFocusOutsideEditor(activeEl, { respectSiblingFrame: true })) {
+          this._inputHandoff?.arm?.()
+        }
+      }
+    },
+    docLoadFailed(v) {
+      if (v) this.onEditorOpenFailure?.()
+    },
+    noWebGL(v) {
+      if (v) this.onEditorOpenFailure?.()
+    },
+    statusKey() {
+      if (typeof this.isEditorOpenFailed === 'function' && this.isEditorOpenFailed()) {
+        this.onEditorOpenFailure?.()
       }
     },
     file(newFile, oldFile) {
@@ -763,6 +796,9 @@ export default {
       }
       if (!newFile || oldFile) return
       this._adoptedSpare = true
+      if (typeof this.isEditorInputActive === 'function' && this.isEditorInputActive() && !this._activeEpoch) {
+        this.onActiveStateChanged?.(true)
+      }
       this._perfOpenAt = Date.now()
       this.prefetchBytes()
       // 备胎当初就因为没有 WebGL 没起来：过继来的文档同样只给只读预览（dev-board#2491）
@@ -794,7 +830,15 @@ export default {
     // 「依据」窗格开合 → 客体页的光标上报订阅（dev-board#182）
     insightSubscribed() { this.pushInsightSub() },
     // 退到后台的实例停掉即时审校；切回来若正文已变就补一轮（dev-board#724）。
-    active(v) { this._inlineReviewHost?.setActive(!!v); this._writingHost?.setActive(!!v) },
+    // 同时立即同步键盘激活态、inert/blur 与切标签按键暂存交接（dev-board#3089）。
+    active(v) {
+      this._inlineReviewHost?.setActive(!!v)
+      this._writingHost?.setActive(!!v)
+      this.onActiveStateChanged(!!v)
+    },
+    paneFocused(v) {
+      if (this.isEditorInputActive()) this.onActiveStateChanged(true, { paneFocusedChanged: true, focused: !!v })
+    },
     docKind() { this.$emit('menu-state'); this.initWritingAssistance() },
     canWrite() { this.syncNativeWritePermission(); this.initWritingAssistance() },
     // 宿主 openFile(file, {locator}) 把定位符挂在 tab 对象上；已打开的标签再次被
@@ -834,9 +878,19 @@ export default {
     }
     this._onVisibilityChange = () => { if (typeof document !== 'undefined' && document.visibilityState === 'hidden') this._onPageHide() }
     this._onHostPageKeyDown = (event) => this.handleHostPageKeyDown(event)
+    this._activeEpoch = 0
+    this._inputHandoff = createTabInputHandoff({
+      onDropped: (info) => this.notifyDroppedHandoffInput(info),
+    })
+    if (this.isEditorInputActive() && this.paneFocused !== false) {
+      const epoch = nextInputSwitchEpoch()
+      this._activeEpoch = epoch
+      const external = this.isInteractiveFocusOutsideEditor(typeof document !== 'undefined' ? document.activeElement : null)
+      this._inputHandoff.activate({ fileId: this.file.id, epoch, armed: !external })
+    }
     if (typeof window !== 'undefined') {
       window.addEventListener('pagehide', this._onPageHide)
-      window.addEventListener('keydown', this._onHostPageKeyDown)
+      window.addEventListener('keydown', this._onHostPageKeyDown, true)
     }
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this._onVisibilityChange)
     this._onThemeChanged = () => this.pushTheme()
@@ -895,9 +949,14 @@ export default {
     this.inlineReviewState = null
     uni.$off('file-drag-start', this._onEvidenceDragStart)
     uni.$off('file-drag-end', this._onEvidenceDragEnd)
+    clearTimeout(this._activeAckTimer)
+    clearTimeout(this._handoffWaitTimer)
+    clearTimeout(this._focusRetryTimer)
+    this._inputHandoff?.clearEditorFocused?.(this.webviewEl)
+    this._inputHandoff?.deactivate('unmount')
     if (typeof window !== 'undefined') {
       window.removeEventListener('pagehide', this._onPageHide)
-      if (this._onHostPageKeyDown) window.removeEventListener('keydown', this._onHostPageKeyDown)
+      if (this._onHostPageKeyDown) window.removeEventListener('keydown', this._onHostPageKeyDown, true)
     }
     if (this._paintSyncResolvers) {
       for (const resolve of this._paintSyncResolvers.values()) { try { resolve(false) } catch (_) {} }
@@ -1427,35 +1486,427 @@ export default {
         } catch (e) { /* 适配失败就保持原缩放 */ }
       }, delayMs)
     },
+    isEditorInputActive() {
+      return this.active !== false && this.file !== null
+    },
+    isEditorOpenFailed() {
+      if (this.docLoadFailed || this.noWebGL) return true
+      const s = String(this.statusKey || '')
+      return s === STATUS_OPEN_FAILED || s === 'bootFailed' || s === 'loadFailed'
+        || s === 'initFailed' || s === 'unsupported' || s === 'notFoundFailed'
+        || s === 'networkFailed' || s === 'timeoutFailed'
+    },
+    onEditorOpenFailure() {
+      this.stopFocusRetry?.()
+      clearTimeout(this._activeAckTimer)
+      this._activeAckTimer = null
+      this._awaitingActiveAck = false
+      this.stopHandoffWait?.()
+      this._inputHandoff?.failAndDrop('unavailable')
+    },
+    syncFrameInert() {
+      const el = this.webviewEl
+      if (!el) return
+      const inactive = !this.isEditorInputActive()
+      const replaying = !!(this._inputHandoff && this._inputHandoff.isReplaying())
+      const shouldInert = inactive || this.loadingOverlayVisible || replaying
+      try { el.inert = shouldInert } catch (_) {}
+      if (shouldInert) {
+        try { if (typeof el.setAttribute === 'function') el.setAttribute('tabindex', '-1') } catch (_) {}
+        try {
+          if (typeof document !== 'undefined' && document.activeElement === el
+            && (typeof this.isInteractiveFocusOutsideEditor !== 'function'
+              || !this.isInteractiveFocusOutsideEditor(null, { respectSiblingFrame: true, checkModal: false }))
+            && typeof el.blur === 'function') {
+            el.blur()
+          }
+        } catch (_) {}
+      } else {
+        try { if (typeof el.removeAttribute === 'function') el.removeAttribute('tabindex') } catch (_) {}
+      }
+    },
+    pushGuestActive(active, opts = {}) {
+      const next = !!active
+      if (this._nativeSurface) {
+        try { this._nativeSurface.setActive?.(next) } catch (_) {}
+      }
+      if (!this._transportSend) return
+      const payload = {
+        __lo: 'lo-relay',
+        type: 'set-active',
+        active: next,
+        epoch: opts.epoch != null ? opts.epoch : (this._activeEpoch || 0),
+        focus: opts.focus !== false,
+      }
+      if (Number.isFinite(opts.activatedAtWallMs)) payload.activatedAtWallMs = opts.activatedAtWallMs
+      if (Number.isFinite(opts.deactivatedAtWallMs)) payload.deactivatedAtWallMs = opts.deactivatedAtWallMs
+      try { this._transportSend(payload) } catch (_) {}
+    },
+    onActiveStateChanged(nextActive, opts = {}) {
+      clearTimeout(this._activeAckTimer)
+      this._activeAckTimer = null
+      this._awaitingActiveAck = false
+      this.stopHandoffWait()
+      this.stopFocusRetry()
+      this._focusRetryCount = 0
+      this._focusRetryExhaustedEpoch = 0
+      this._guestActiveAckedEpoch = 0
+      this._guestActiveSentCount = 0
+      this._handoffCompletedEpoch = 0
+      const switchedAtWallMs = nowWallMs()
+      if (!nextActive || !this.file) {
+        this._activeEpoch = 0
+        this._inputHandoff?.clearEditorFocused?.(this.webviewEl)
+        this._inputHandoff?.deactivate('switched')
+        this.syncFrameInert?.()
+        this.pushGuestActive?.(false, { epoch: 0, focus: false, deactivatedAtWallMs: switchedAtWallMs })
+        return
+      }
+      const focusedPane = opts.paneFocusedChanged ? !!opts.focused : (this.paneFocused !== false)
+      if (!focusedPane) {
+        // Dual-visible split pane that is visible but not currently focused: stay unlocked
+        // for direct mouse clicks without arming host window buffering or stealing focus.
+        this._inputHandoff?.deactivate('switched')
+        this.syncFrameInert?.()
+        this.pushGuestActive?.(true, { epoch: this._activeEpoch || 0, focus: false })
+        return
+      }
+      const epoch = nextInputSwitchEpoch()
+      this._activeEpoch = epoch
+      const activeEl = typeof document !== 'undefined' ? document.activeElement : null
+      const external = this.isInteractiveFocusOutsideEditor(activeEl, { respectSiblingFrame: true })
+      this._inputHandoff?.activate({
+        fileId: this.file.id,
+        epoch,
+        armed: !external,
+        activatedAtWallMs: switchedAtWallMs,
+      })
+      this.syncFrameInert?.()
+      if (this.isEditorOpenFailed()) {
+        this.onEditorOpenFailure()
+        return
+      }
+      if (this.ready && !this.loadingOverlayVisible) {
+        // Wait for Vue DOM patch ($nextTick) so `.libre-standby` (`visibility: hidden`) is
+        // removed before webview/iframe focus is requested (focus() on visibility:hidden no-ops).
+        // Keep _awaitingActiveAck true until active-ack so typed keys stay buffered here instead of
+        // focusing a guest whose set-active(true) is still in flight.
+        this._awaitingActiveAck = true
+        const startHandoff = () => {
+          if (this._backendHealthDisposed || this._activeEpoch !== epoch || !this.isEditorInputActive() || !this.ready || this.loadingOverlayVisible) {
+            if (this._activeEpoch === epoch) this._awaitingActiveAck = false
+            return
+          }
+          this.syncFrameInert?.()
+          this.requestGuestActive(epoch)
+        }
+        if (typeof this.$nextTick === 'function') this.$nextTick(startHandoff)
+        else startHandoff()
+      }
+    },
+    // The native surface shares this page and never sends active-ack.
+    needsGuestActiveAck(epoch) {
+      return !!(epoch && this._transportSend && !this._nativeSurface && this._guestActiveAckedEpoch !== epoch)
+    },
+    // Ask the guest to accept keys, and ask again until it answers (a lost message must not lock the editor).
+    // A stalled guest is still inactive when it recovers, and it runs queued keys before queued messages:
+    // giving it the keyboard before active-ack loses those keys silently (dev-board#3089).
+    requestGuestActive(epoch) {
+      clearTimeout(this._activeAckTimer)
+      this._activeAckTimer = null
+      if (this._backendHealthDisposed || !epoch || this._activeEpoch !== epoch) return
+      if (!this.isEditorInputActive() || this.paneFocused === false || !this.ready || this.loadingOverlayVisible || this.docLoadFailed) {
+        this._awaitingActiveAck = false
+        return
+      }
+      this._awaitingActiveAck = true
+      const sent = this._guestActiveSentCount || 0
+      this._guestActiveSentCount = sent + 1
+      this.pushGuestActive(true, { epoch, focus: false, activatedAtWallMs: this._inputHandoff?.getState().activatedAtWallMs })
+      this._activeAckTimer = setTimeout(() => {
+        this._activeAckTimer = null
+        if (this.needsGuestActiveAck(epoch)) {
+          this.requestGuestActive(epoch)
+          return
+        }
+        this._awaitingActiveAck = false
+        this.completeActivationHandoff(epoch)
+      }, [120, 400, 1000, 2000][sent] || 4000)
+    },
+    // Keys kept for a guest that has not answered: report them after HANDOFF_WAIT_MS, and from then on at once.
+    // Reported keys are never replayed, so a late Backspace cannot delete older text.
+    trackHandoffWait() {
+      if (!this._awaitingActiveAck || !(this._inputHandoff?.pendingCount() > 0)) return
+      if (this._guestUnresponsive) {
+        this._inputHandoff.failAndDrop('unresponsive', { keepArmed: true })
+        return
+      }
+      if (this._handoffWaitTimer) return
+      this._handoffWaitTimer = setTimeout(() => {
+        this._handoffWaitTimer = null
+        if (this._backendHealthDisposed || !this._awaitingActiveAck || !this.ready || this.loadingOverlayVisible) return
+        this._guestUnresponsive = true
+        this.trackHandoffWait()
+      }, HANDOFF_WAIT_MS)
+    },
+    stopHandoffWait() {
+      clearTimeout(this._handoffWaitTimer)
+      this._handoffWaitTimer = null
+      this._guestUnresponsive = false
+      this._unresponsiveDroppedText = ''
+      this._unresponsiveNotified = false
+    },
+    // The document is about to be replaced: keys buffered for the old one are reported, never replayed into the
+    // new one. The new epoch keeps an active-ack from before the reload from starting a replay.
+    abandonHandoffForReload() {
+      const handoff = this._inputHandoff
+      if (!handoff || !this._activeEpoch) return
+      if (!this._awaitingActiveAck && !handoff.pendingCount() && !handoff.isReplaying()) return
+      clearTimeout(this._activeAckTimer)
+      this._activeAckTimer = null
+      this._awaitingActiveAck = false
+      this.stopHandoffWait()
+      this.stopFocusRetry()
+      handoff.failAndDrop('unavailable', { keepArmed: true })
+      this._activeEpoch = nextInputSwitchEpoch()
+      this._guestActiveAckedEpoch = 0
+      this._guestActiveSentCount = 0
+      this._handoffCompletedEpoch = 0
+      handoff.activate({ fileId: this.file?.id, epoch: this._activeEpoch, armed: handoff.getState().armed })
+      this.syncFrameInert()
+    },
+    // In-place reload over (or refused). Keys typed meanwhile were aimed at the old text and caret: report them too.
+    resumeHandoffAfterReload() {
+      if (!this._activeEpoch || this._reloading || this._pendingReload) return
+      if (this._inputHandoff?.pendingCount() > 0) this._inputHandoff.failAndDrop('unavailable', { keepArmed: true })
+      this.completeActivationHandoff(this._activeEpoch)
+    },
+    async completeActivationHandoff(epoch) {
+      if (this._backendHealthDisposed || this._reloading || this._pendingReload) return
+      if (!this.isEditorInputActive() || !this.ready || this.loadingOverlayVisible || this.docLoadFailed) return
+      if (epoch && this._activeEpoch && epoch !== this._activeEpoch) return
+      if (this.paneFocused === false) {
+        this.syncFrameInert()
+        return
+      }
+      const activeEpoch = this._activeEpoch || 0
+      if (this.needsGuestActiveAck?.(activeEpoch)) {
+        this.syncFrameInert()
+        if (!this._activeAckTimer) this.requestGuestActive(activeEpoch)
+        this.trackHandoffWait()
+        return
+      }
+      // One ack arrives per repeated set-active. The replay in progress takes later keys too and hands focus over
+      // when it ends; a second handoff meanwhile would focus an inert frame and send the keyboard back here.
+      if (this._inputHandoff?.isReplaying()) return
+      const hasPending = !!(this._inputHandoff && this._inputHandoff.pendingCount() > 0)
+      const alreadyCompleted = activeEpoch > 0 && this._handoffCompletedEpoch === activeEpoch
+      if (alreadyCompleted && !hasPending) {
+        this.syncFrameInert()
+        return
+      }
+      if (hasPending) {
+        if (this._focusRetryExhaustedEpoch && this._focusRetryExhaustedEpoch === activeEpoch) {
+          this._focusRetryCount = 0
+          this._focusRetryExhaustedEpoch = 0
+        }
+        if (!this.canWrite || this.formatReadOnly) {
+          this._inputHandoff.failAndDrop('unavailable')
+        } else if (this.docKind !== 'writer') {
+          // Word replays buffered keys via direct UNO cursor commands; Calc/Impress alert clearly
+          // if keys arrived before editor focus rather than risking silent loss in native key dispatch.
+          this._inputHandoff.failAndDrop('needsFocus', { keepArmed: !this.isHostFrameFocused() })
+        } else {
+          try {
+            const replay = this._inputHandoff.drainTo(this.executor, {
+              isStillValid: (fid, ep) => !this._backendHealthDisposed
+                && this.isEditorInputActive()
+                && this.paneFocused !== false
+                && String(this.file?.id) === String(fid)
+                && ep === this._activeEpoch
+                && this.ready
+                && !this._reloading
+                && !this._pendingReload
+                && !this.docLoadFailed,
+              onApplied: () => {
+                if (this.inputError && this._activeEpoch === activeEpoch) this.inputError = ''
+              },
+            })
+            this.syncFrameInert() // after drainTo has started: the frame is inert only while isReplaying()
+            await replay
+          } finally {
+            if (!this._backendHealthDisposed) this.syncFrameInert()
+          }
+          if (this._backendHealthDisposed || !this.isEditorInputActive() || activeEpoch !== (this._activeEpoch || 0)) return
+        }
+      }
+      this.syncFrameInert()
+      if (activeEpoch) this._handoffCompletedEpoch = activeEpoch
+      if (!alreadyCompleted || (hasPending && this._inputHandoff && !this._inputHandoff.getState().guestFocused)) {
+        this.focusEditorIfSafe()
+      }
+    },
+    notifyDroppedHandoffInput(info = {}) {
+      const reason = info.reason || 'failed'
+      if (reason === 'unresponsive') this._unresponsiveDroppedText = (this._unresponsiveDroppedText || '') + (info.text || '')
+      const text = String((reason === 'unresponsive' ? this._unresponsiveDroppedText : info.text) || '').trim()
+      const fileName = (this.file && (this.file.name || this.file.fileName)) || ''
+      const title = this.$t('editor.notApplied.switchDroppedTitle')
+      let msg = ''
+      if (reason === 'switched' || reason === 'unmount') {
+        msg = text
+          ? this.$t('editor.notApplied.switchDroppedSwitched', { name: fileName, text })
+          : this.$t('editor.notApplied.switchDroppedSwitchedNoText', { name: fileName })
+      } else if (reason === 'stale') {
+        msg = this.$t('editor.notApplied.switchDroppedStale')
+      } else if (reason === 'compositionAborted') {
+        msg = this.$t('editor.notApplied.switchDroppedComposition', { name: fileName, text })
+      } else {
+        msg = text
+          ? this.$t('editor.notApplied.switchDroppedFailed', { text })
+          : this.$t('editor.notApplied.switchDroppedFailedNoText')
+      }
+      this.inputErrorTitle = title
+      this.inputError = msg
+      const firstUnresponsive = reason === 'unresponsive' && !this._unresponsiveNotified
+      if (firstUnresponsive) this._unresponsiveNotified = true
+      if ((firstUnresponsive || reason === 'switched' || reason === 'unmount' || reason === 'stale' || reason === 'compositionAborted' || reason === 'needsFocus' || reason === 'unavailable')
+        && typeof uni !== 'undefined' && typeof uni.showToast === 'function') {
+        try { uni.showToast({ title: msg, icon: 'none', duration: 4000 }) } catch (_) {}
+      }
+    },
     // 宿主把键盘焦点交回编辑器（BUG-61，侧栏「插入」之后）。聚焦 webview/iframe 容器即可：
     // 客体窗口拿回焦点且页内无焦点时，IME 覆盖层会接住键盘（zetaOfficeImeOverlay onWindowFocus），
     // Cmd+Z 由覆盖层转成引擎的 undo。
     focusEditor() {
-      if (this._nativeSurface) { this._nativeSurface.focus(); return }
+      if (typeof this.isEditorInputActive === 'function' && !this.isEditorInputActive()) return
+      if (this._nativeSurface) { this._nativeSurface.setActive?.(true); this._nativeSurface.focus(); return }
+      if (this._awaitingActiveAck || ((this._reloading || this._pendingReload) && this.needsGuestActiveAck?.(this._activeEpoch))) {
+        // The guest cannot take keys yet: give the keyboard to the host buffer; focus follows active-ack.
+        const el = typeof document !== 'undefined' ? document.activeElement : null
+        if (el && el !== this.webviewEl) { try { el.blur?.() } catch (_) {} }
+        this._inputHandoff?.arm?.()
+        return
+      }
+      if (typeof this.syncFrameInert === 'function') this.syncFrameInert()
       try { if (this.webviewEl && this.webviewEl.focus) this.webviewEl.focus() } catch (e) { /* ignore */ }
-      try { if (this._transportSend) this._transportSend({ __lo: 'lo-relay', type: 'focus-editor' }) } catch (e) { /* ignore */ }
+      try {
+        if (this._transportSend) {
+          const msg = this._activeEpoch
+            ? { __lo: 'lo-relay', type: 'focus-editor', epoch: this._activeEpoch }
+            : { __lo: 'lo-relay', type: 'focus-editor' }
+          this._transportSend(msg)
+        }
+      } catch (e) { /* ignore */ }
     },
-    isInteractiveFocusOutsideEditor(el) {
+    isInteractiveFocusOutsideEditor(el, opts = {}) {
+      if (typeof isExternalInteractiveFocus === 'function') {
+        const res = isExternalInteractiveFocus(el, this.webviewEl, opts)
+        if (typeof res === 'boolean') return res
+      }
       if (!el || typeof document === 'undefined' || el === document.body || el === document.documentElement) return false
       if (this.webviewEl && el === this.webviewEl) return false
+      if (el.isConnected === false || el.hidden === true) return false
+      if (typeof el.closest === 'function' && el.closest('[hidden], [aria-hidden="true"]')) return false
       const tag = String(el.tagName || '').toUpperCase()
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return true
-      if (typeof el.closest === 'function' && el.closest('[role="dialog"], [role="menu"], [role="listbox"], .libre-review-overview, .awd-dlg-mask, .awd-dialog-mask, .as-dialog-mask, .chat-input, .chat-composer')) return true
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION'
+        || tag === 'UNI-INPUT' || tag === 'UNI-TEXTAREA' || el.isContentEditable) return true
+      if (opts.includeButtons !== false) {
+        if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY' || tag === 'UNI-BUTTON') return true
+        if (typeof el.closest === 'function' && el.closest('[role="button"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"], [role="slider"], [role="toolbar"], .etb, .editor-toolbar')) return true
+      }
+      if (typeof el.closest === 'function' && el.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"], [role="tree"], [role="treeitem"], [aria-modal="true"], .file-tree, .libre-review-overview, .awd-mask, .modal-mask, .awd-dlg-mask, .awd-dialog-mask, .awd-dialog, .as-dialog-mask, .compare-dialog-mask, .compare-dialog, .cp-mask, .dlp-card, .awdfb-mask, .chat-input, .chat-input-rich, .chat-composer, .etb-find-layer, .etb-find-box, .etb-find, .file-rename-input, .rename-input')) return true
       return false
     },
-    focusEditorIfSafe() {
-      if (this.active === false || !this.ready || this.loadingOverlayVisible || this.docLoadFailed) return
+    isHostWindowFocused() {
+      if (typeof document === 'undefined') return true
+      if (document.visibilityState === 'hidden') return false
+      if (typeof document.hasFocus === 'function') {
+        const hasOwnOverride = Object.prototype.hasOwnProperty.call(document, 'hasFocus')
+        if (document.visibilityState !== 'prerender' || hasOwnOverride) {
+          return !!document.hasFocus()
+        }
+      }
+      return true
+    },
+    isHostFrameFocused() {
+      if (typeof document === 'undefined' || !this.webviewEl) return true
+      return document.activeElement === this.webviewEl
+    },
+    stopFocusRetry() {
+      clearTimeout(this._focusRetryTimer)
+      this._focusRetryTimer = null
+    },
+    scheduleFocusRetry(epoch) {
+      if (this._backendHealthDisposed || !epoch || epoch !== this._activeEpoch) return
+      if (this._focusRetryTimer) return
       const activeEl = typeof document !== 'undefined' ? document.activeElement : null
-      if (this.isInteractiveFocusOutsideEditor(activeEl)) return
+      if (this.isInteractiveFocusOutsideEditor(activeEl, { respectSiblingFrame: true })) return
+      if (!this.isHostWindowFocused()) return
+      const count = this._focusRetryCount || 0
+      if (count >= 3) {
+        // Bounded retry budget exhausted: keep handoff armed so later keys on host BODY still trigger
+        // delivery/recovery instead of dropping silently; alert only if queued keys remain undelivered.
+        this._focusRetryExhaustedEpoch = epoch
+        if (this._inputHandoff && this._inputHandoff.pendingCount() > 0) {
+          this._inputHandoff.failAndDrop('needsFocus', { keepArmed: true })
+        }
+        return
+      }
+      const delays = [50, 120, 200]
+      const delay = delays[count] || 200
+      this._focusRetryCount = count + 1
+      this._focusRetryTimer = setTimeout(() => {
+        this._focusRetryTimer = null
+        if (this._backendHealthDisposed || this._activeEpoch !== epoch) return
+        if (!this.isEditorInputActive() || this.paneFocused === false || !this.ready || this.loadingOverlayVisible || this.docLoadFailed) return
+        const curEl = typeof document !== 'undefined' ? document.activeElement : null
+        if (this.isInteractiveFocusOutsideEditor(curEl, { respectSiblingFrame: true })) return
+        if (!this.isHostWindowFocused()) return
+        this.focusEditorIfSafe()
+      }, delay)
+    },
+    focusEditorIfSafe() {
+      if (!this.isEditorInputActive() || this.paneFocused === false || !this.ready || this.loadingOverlayVisible || this.docLoadFailed) return false
+      const activeEl = typeof document !== 'undefined' ? document.activeElement : null
+      if (this.isInteractiveFocusOutsideEditor(activeEl, { respectSiblingFrame: true })) {
+        this.stopFocusRetry()
+        return false
+      }
+      if (!this.isHostWindowFocused()) {
+        this.stopFocusRetry()
+        return false
+      }
       this.focusEditor()
+      if (this._activeEpoch && !this.isHostFrameFocused()) {
+        this.scheduleFocusRetry(this._activeEpoch)
+      }
+      return true
     },
     handleHostPageKeyDown(event) {
-      if (!event || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+      if (!event || event.defaultPrevented) return
+      if (this.isEditorInputActive() && this.paneFocused !== false && this._inputHandoff && !this.isEditorOpenFailed()) {
+        const target = event.target || (typeof document !== 'undefined' ? document.activeElement : null)
+        const external = this.isInteractiveFocusOutsideEditor(target, { respectSiblingFrame: true })
+        const editorReady = !!(this.ready && !this.loadingOverlayVisible && !this.docLoadFailed)
+        const cap = this._inputHandoff.captureKeyEvent(event, { isExternalFocus: external, editorReady })
+        if (cap.handled) {
+          event.preventDefault()
+          event.stopPropagation()
+          if (cap.queued && editorReady && !this._inputHandoff.isReplaying() && !this._awaitingActiveAck) {
+            this.completeActivationHandoff(this._activeEpoch)
+          } else if (cap.queued) {
+            this.trackHandoffWait?.()
+          }
+          return
+        }
+      }
+      if (event.isComposing || event.keyCode === 229) return
       if (event.key !== 'PageDown' && event.key !== 'PageUp') return
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
-      if (this.active === false || !this.ready || this.loadingOverlayVisible || this.docLoadFailed || !this.executor) return
+      if (this.active === false || this.paneFocused === false || !this.ready || this.loadingOverlayVisible || this.docLoadFailed || !this.executor) return
       const target = event.target || (typeof document !== 'undefined' ? document.activeElement : null)
-      if (this.isInteractiveFocusOutsideEditor(target)) return
+      if (this.isInteractiveFocusOutsideEditor(target, { respectSiblingFrame: true, includeButtons: false })) return
       // 不截走侧栏（文件树/对话/审阅面板/设置面板等）里的翻页键，仅接管落空在根文档或本编辑器容器内的 PageDown/PageUp
       if (target && typeof document !== 'undefined' && target !== document.body && target !== document.documentElement) {
         const root = this.$el
@@ -1522,10 +1973,24 @@ export default {
     // 撤销按钮点的是同一行代码（tb.run('undo')/tb.run('redo') → .uno:Undo/
     // Redo），不是另起一套。
     menuUndo() {
+      if (this._inputHandoff && (this._inputHandoff.pendingCount() > 0 || this._inputHandoff.isReplaying())) {
+        this._inputHandoff.enqueueCommand({ type: 'undo', label: '' })
+        if (this.ready && !this.loadingOverlayVisible && !this.docLoadFailed && !this._inputHandoff.isReplaying()) {
+          this.completeActivationHandoff(this._activeEpoch)
+        }
+        return null
+      }
       const tb = this.$refs.toolbar
       return tb ? tb.run('undo') : null
     },
     menuRedo() {
+      if (this._inputHandoff && (this._inputHandoff.pendingCount() > 0 || this._inputHandoff.isReplaying())) {
+        this._inputHandoff.enqueueCommand({ type: 'redo', label: '' })
+        if (this.ready && !this.loadingOverlayVisible && !this.docLoadFailed && !this._inputHandoff.isReplaying()) {
+          this.completeActivationHandoff(this._activeEpoch)
+        }
+        return null
+      }
       const tb = this.$refs.toolbar
       return tb ? tb.run('redo') : null
     },
@@ -1757,6 +2222,7 @@ export default {
     // 引擎重启：拆掉 boot 失败的那个 webview/iframe，重新走一遍 mounted 里的
     // 建元素流程。文档字节的预取结果仍然有效（失败的是引擎不是下载），留着。
     async remountEditor() {
+      this.abandonHandoffForReload?.()
       const native = this._nativeSurface
       this._nativeSurface = null
       const nativeClosed = native?.dispose()
@@ -1898,6 +2364,8 @@ export default {
         surface.element.style.height = '100%'
         mountEl.appendChild(surface.element)
         this.webviewEl = surface.element
+        this.syncFrameInert?.()
+        surface.setActive?.(typeof this.isEditorInputActive === 'function' ? this.isEditorInputActive() : (this.active !== false && this.file !== null))
         this.subscribeHostEvents(surface.transport)
         this.wireExecutor(surface.transport, 'native editor mounted')
         surface.start()
@@ -1907,10 +2375,12 @@ export default {
       // pushTheme 的 lo-relay 推送
       try {
         if (info && info.url) {
+          const initialActive = typeof this.isEditorInputActive === 'function' ? this.isEditorInputActive() : (this.active !== false && this.file !== null)
           info = Object.assign({}, info, {
             url: info.url + (info.url.indexOf('?') >= 0 ? '&' : '?') + 'theme=' + getResolvedTheme()
               // A cold nonempty file can be the first model; spares and new files still boot blank.
               + (this._initialDocument ? '&initialDocument=1' : '')
+              + '&active=' + (initialActive ? '1' : '0')
           })
         }
       } catch (e) { /* ignore */ }
@@ -1921,6 +2391,7 @@ export default {
       el.style.background = 'var(--awd-canvas)'
       mountEl.appendChild(el)
       this.webviewEl = el
+      this.syncFrameInert?.()
     },
     createWebview(info) {
       const wv = document.createElement('webview')
@@ -2018,8 +2489,84 @@ export default {
           this._reviewRefreshTimer = setTimeout(() => {
             if (this._nativeSurface === owner && this.reviewOpen) this.reviewRefreshKey++
           }, 1000)
+        } else if (msg.type === 'active-ack') {
+          if (msg.active && msg.epoch === this._activeEpoch && this.isEditorInputActive()) {
+            this._guestActiveAckedEpoch = msg.epoch
+            this._awaitingActiveAck = false
+            this.stopHandoffWait()
+            clearTimeout(this._activeAckTimer)
+            this._activeAckTimer = null
+            if (this.ready && !this.loadingOverlayVisible && !this.docLoadFailed) {
+              const hasPending = !!(this._inputHandoff && this._inputHandoff.pendingCount() > 0)
+              if (this._handoffCompletedEpoch !== msg.epoch || hasPending) {
+                this.completeActivationHandoff(msg.epoch)
+              }
+            }
+          }
+        } else if (msg.type === 'focus-ack') {
+          if (msg.active && msg.epoch === this._activeEpoch) {
+            if (msg.subControlFocused) {
+              this.stopFocusRetry()
+              this._inputHandoff?.markGuestFocused(msg.epoch)
+              return
+            }
+            const activeEl = typeof document !== 'undefined' ? document.activeElement : null
+            if (this.isInteractiveFocusOutsideEditor(activeEl, { respectSiblingFrame: true })) {
+              this.stopFocusRetry()
+              return
+            }
+            if (msg.focused && this.isHostFrameFocused()) {
+              this.stopFocusRetry()
+              this._inputHandoff?.noteEditorFocused?.(this.webviewEl, () => this.isEditorInputActive())
+              this._inputHandoff?.markGuestFocused(msg.epoch)
+              return
+            }
+            if (!this.isHostWindowFocused()) {
+              this.stopFocusRetry()
+              return
+            }
+            if (this.isEditorInputActive() && this.paneFocused !== false && this.ready && !this.loadingOverlayVisible) {
+              // Either guest did not obtain focus (document.hasFocus() / overlay activeElement) or host
+              // webview.focus() did not take effect yet: keep handoff armed and retry with bounded budget.
+              this.scheduleFocusRetry(msg.epoch)
+            }
+          }
+        } else if (msg.type === 'guest-focused') {
+          if (this.isEditorInputActive() && this.webviewEl) {
+            this._inputHandoff?.noteEditorFocused?.(this.webviewEl, () => this.isEditorInputActive())
+            if (typeof document !== 'undefined' && document.activeElement && document.activeElement !== this.webviewEl) {
+              const tag = String(document.activeElement.tagName || '').toUpperCase()
+              if (tag === 'IFRAME') {
+                try {
+                  if (this.webviewEl.contentDocument?.hasFocus?.()) this.webviewEl.focus?.()
+                } catch (_) {}
+              }
+            }
+          }
+        } else if (msg.type === 'active-recovered') {
+          if (this.isEditorInputActive()) {
+            this._inputHandoff?.noteEditorFocused?.(this.webviewEl, () => this.isEditorInputActive())
+            // The user clicked into a guest that had not answered yet: the caret moved, so keys typed before
+            // the click must not land there. Report them.
+            if (this._awaitingActiveAck && !this._inputHandoff?.isReplaying()) this._inputHandoff?.failAndDrop('failed')
+            // The guest takes keys now: stop waiting, or 5 s later it would be reported as unresponsive.
+            this._awaitingActiveAck = false
+            this.stopHandoffWait()
+            clearTimeout(this._activeAckTimer)
+            this._activeAckTimer = null
+            this._guestActiveAckedEpoch = this._activeEpoch
+            this._inputHandoff?.markGuestFocused(this._activeEpoch)
+          }
+        } else if (msg.type === 'stale-input') {
+          this.notifyDroppedHandoffInput({ reason: 'stale', text: msg.text || '' })
+        } else if (msg.type === 'composition-aborted') {
+          this.notifyDroppedHandoffInput({ reason: 'compositionAborted', text: msg.text || '' })
         } else if (msg.type === 'user-input') {
+          if (!this.isEditorInputActive()) return
           this._userInputSeq = (this._userInputSeq || 0) + 1 // every real input, including those inside the activity throttle
+          if (this._inputHandoff && this._inputHandoff.pendingCount() === 0 && !this._inputHandoff.isReplaying()) {
+            this._inputHandoff.markGuestFocused(this._activeEpoch)
+          }
         } else if (msg.type === 'interaction') {
           this._lastInteractionAt = Date.now()
           this.announceDocActivity()
@@ -2149,6 +2696,17 @@ export default {
     async onEndpointReady() {
       if (!this.executor) return // unmounted during boot
       this._endpointUp = true
+      this.stopFocusRetry?.()
+      this._guestActiveAckedEpoch = 0
+      this._guestActiveSentCount = 0
+      this._handoffCompletedEpoch = 0
+      this.stopHandoffWait?.()
+      this._focusRetryCount = 0
+      this._focusRetryExhaustedEpoch = 0
+      const activeForInput = typeof this.isEditorInputActive === 'function' ? this.isEditorInputActive() : (this.active !== false && this.file !== null)
+      if (activeForInput && this._activeEpoch) this._guestActiveSentCount = 1
+      this.pushGuestActive?.(activeForInput, { epoch: this._activeEpoch || 0, focus: false })
+      this.syncFrameInert?.()
       await this.finishDocLoad()
     },
     // 迟到结果：load_document 的 180s relay 超时只是「host 端不再等」，worker 里
@@ -3032,6 +3590,7 @@ export default {
       this._checkpointRestoreId = restoreId
       this._docLoadSeq = (this._docLoadSeq || 0) + 1
       this._reloading = true
+      this.abandonHandoffForReload?.()
       clearTimeout(this._saveTimer)
       this._saveTimer = null
       this.dirty = false
@@ -3085,6 +3644,7 @@ export default {
       }
       if (this._pendingReload) return false
       const pendingReload = this._pendingReload = {}
+      this.abandonHandoffForReload?.()
       const fileId = this.file.id, projectId = this.projectId, executor = this.executor
       const current = () => this._pendingReload === pendingReload && ownsReload() &&
         this.file?.id === fileId && this.projectId === projectId && this.executor === executor && !this._backendHealthDisposed && !this._saveDiscarded
@@ -3109,6 +3669,7 @@ export default {
           this.localSaveReason = e?.reason || null
           this.statusKey = 'saveFailed'
           this.appendLog('reload blocked: previous save is unconfirmed: ' + (e?.message || e))
+          Promise.resolve().then(() => this.resumeHandoffAfterReload?.())
         }
         return false
       } finally {
@@ -3177,6 +3738,7 @@ export default {
         if (ownsReload()) {
           this._checkpointRestoreId = null
           this._reloading = false
+          this.resumeHandoffAfterReload?.()
           this.initWritingAssistance()
           // 换进来的是另一个版本的文档，锚点要重新结账
           this.scheduleAnchorCheck()
