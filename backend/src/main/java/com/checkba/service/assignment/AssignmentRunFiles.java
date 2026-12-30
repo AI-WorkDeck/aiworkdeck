@@ -24,6 +24,11 @@ public final class AssignmentRunFiles {
                 || AssignmentEngine.underAssistantFolderByPath(f) || AssignmentEngine.sensitive(f);
     }
 
+    /** 文件行上登记着是交办运行写出来的：挪出 AI 助手文件夹也认得。 */
+    public static boolean writtenByRun(ProjectFile f) {
+        return AssignmentOutputs.hasRunId(f.getMetaJson());
+    }
+
     /** 单个文件判断（读取工具用）：在不在这次运行可读的范围里。 */
     public static boolean inRunSet(ProjectFile f, ProjectFileRepository files) {
         if (f == null || Boolean.TRUE.equals(f.getIsFolder()) || "folder".equalsIgnoreCase(f.getFileType())) return false;
