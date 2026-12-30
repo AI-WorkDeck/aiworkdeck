@@ -213,7 +213,7 @@
     "b2140998ea801cb0d32fb768b057f66b51720a0040dacbdec0b08a7c57629e95  frontend/src/utils/media/speakerColors.js",
     "6d955cb5d227902fa9d07922eb6fb2504f7de0cbd3fb42a3150c06b5130ac685  frontend/src/utils/modalEscape.js",
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
-    "c273620becfab2cfc3a17900fda5f2b1414ed6d78b577cba86ed26c631085829  frontend/src/utils/ownAiAccounts.js",
+    "f688b0da649687ab6ca10914b8dff651f4f79587d6baeeb59024d20d106cfe78  frontend/src/utils/ownAiAccounts.js",
     "a58524034ccf5230bcc584e60c264c069d4716e5163d666efb3667a17cfe38d4  frontend/src/utils/requireAccountCore.js",
     "46312b6a60b068b7e943552eb28099f78bfebaf0ed96be24c66239d0b0f2f792  frontend/src/utils/ttsReader.js",
     "2fb7504e58645a460fe9afa7c712114b8ac34f0affc9d8418296a32509b8347a  frontend/src/utils/ttsSystemReader.js",
@@ -238,10 +238,10 @@
   },
   "outputs": [
     "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/voice/web/assets/index-B0ekNl3o.css",
-    "9894b1cc4ab7e88b95d6e15bdb82766593e9d66468ad05d4d4bcd1f11a1a1870  official-plugins/voice/web/assets/index-DQj_z5rl.js",
-    "2e5b4accd48d66eacbe110bbde5883cf0efe0fce8ade113ef5cf9c626a384b0f  official-plugins/voice/web/assets/pages-panel.CLospvOD.js",
+    "cc2b054478e1d51a5f624fbd0c3e9b0e425e77cc565e7acbcc5be60d22840f77  official-plugins/voice/web/assets/index-qYIuOQuH.js",
+    "f9789ef3b232e26e649098bb2e404693804b58b06d7841f408b3654a1cd8bfa2  official-plugins/voice/web/assets/pages-panel.C7yU-Eyx.js",
     "f0184d41cd8655f5f5d399aef6b9beeba8296b043c46757c386a1abd94999202  official-plugins/voice/web/assets/panel-BpCXEBd7.css",
     "f018971312b7d872b368202f6fa190567df9aaf1bc2906317fb6e834037a46bd  official-plugins/voice/web/assets/uni.96623763.css",
-    "3168b497735eec9660c52148a4779621dc8a016909fa803c5fb24f570b0cecdf  official-plugins/voice/web/index.html"
+    "9d464265c4ba0a6acbfad823ede952bd6e54e3bee3cffb31e830a75380a4da77  official-plugins/voice/web/index.html"
   ]
 }

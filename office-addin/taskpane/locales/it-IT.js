@@ -570,6 +570,7 @@ export default {
   "ownAiRateLimited": "{provider} sta limitando le richieste perché sono troppo frequenti in questo momento. Riprova più tardi o cambia account.",
   "ownAiBusy": "Il servizio {provider} è occupato al momento e non può rispondere. Riprova tra poco o cambia account.",
   "ownAiNetworkError": "Impossibile raggiungere {provider}. Controlla la connessione e riprova, oppure cambia account.",
+  "ownAiOllamaUnreachable": "Impossibile raggiungere {provider}. Verifica che sia in esecuzione. L’indirizzo deve terminare con /v1. Poi riprova, oppure cambia account.",
   "ownAiContextTooLong": "Il contenuto supera il limite di lunghezza dell’attuale modello {provider}. Scegli un modello con contesto più ampio o avvia una nuova chat.",
   "ownAiModelUnavailable": "{provider} non può usare il modello selezionato in questo momento. Scegli un altro modello e riprova.",
   "ownAiRefused": "{provider} ha rifiutato di rispondere a questa richiesta. Modifica la domanda e riprova, oppure cambia account.",
