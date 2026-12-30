@@ -6,6 +6,7 @@ import com.checkba.model.entity.*;
 import com.checkba.repository.*;
 import com.checkba.service.DdOriginalGuard;
 import com.checkba.service.LangText;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectFileService;
 import com.checkba.storage.StorageService;
 import com.checkba.storage.StorageServiceFactory;
@@ -127,6 +128,7 @@ public class MobileCaptureMoveFiles {
             // A writer recreated the old path after quarantine: never remove its row or bytes.
             if(store.exists(journal.getSourcePath())) throw conflict();
             guard.run();
+            if(source!=null) keepMark(source,user,c.clientMediaId());
             if(source!=null) fileService.forgetVanished(source.getId(),user);
             journal.setState("DETACHED"); journal=removals.saveAndFlush(journal);
         }
@@ -138,6 +140,15 @@ public class MobileCaptureMoveFiles {
         }
         journal.setState("DONE"); removals.saveAndFlush(journal);
         return done;
+    }
+
+    /** The copy that arrived in the other project stays kept from the AI like the one removed here (dev-board#2801). */
+    private void keepMark(ProjectFile source,Long user,String capture) {
+        if(capture==null || !ProjectFileAccessService.isAiMarked(source)) return;
+        for(Project project:projects.findByUserIdOrderByCreatedAtDesc(user)) for(ProjectFile file:files.findByProjectId(project.getId())) {
+            if(!file.getId().equals(source.getId()) && file.getMetaJson()!=null && file.getMetaJson().contains(capture)
+                    && capture.equals(captureId(file))) ProjectFileAccessService.inheritAiBlock(files,file,source);
+        }
     }
 
     private String captureId(ProjectFile file) {

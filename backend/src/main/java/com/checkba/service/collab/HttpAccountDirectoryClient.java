@@ -3,6 +3,7 @@
 
 package com.checkba.service.collab;
 
+import com.checkba.util.LogSafe;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -113,14 +114,14 @@ public class HttpAccountDirectoryClient implements AccountDirectoryClient {
         if (resp.statusCode() != 200) {
             // 裸 404 = 官网未配 secret / 密钥不符 / nginx 兜底；400 = 请求体不合法（编程错误）。
             // 两者都不是"没找到这个人"，都得让上层红字。
-            log.warn("同事名录调用失败: status={}, body={}", resp.statusCode(), resp.body());
+            log.warn("同事名录调用失败: status={}, body={}", resp.statusCode(), LogSafe.chars(resp.body()));
             throw new DirectoryUnavailableException("名录返回 " + resp.statusCode());
         }
         JsonNode json2;
         try {
             json2 = om.readTree(resp.body());
         } catch (Exception e) {
-            log.warn("同事名录响应解析失败: body={}", resp.body());
+            log.warn("同事名录响应解析失败: body={}", LogSafe.chars(resp.body()));
             throw new DirectoryUnavailableException("名录响应无法解析", e);
         }
         return parse(json2);

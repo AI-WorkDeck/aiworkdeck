@@ -34,7 +34,7 @@ function fixture({ count = 300, msPerRow = 1, oneEnd = false } = {}) {
   // The listing is compiled once per fixture; paraIndexEpoch and docSeq are the worker's own module variables.
   const worker = new Function('xModel', 'currentReviewRevision', 'releaseUno', 'yieldMacrotask',
     'rangeStartsEqual', 'applyLocator', 'tableFail', 'errStr', 'releaseLocatorCache', 'pad2',
-    `let docSeq = 3, paraIndexEpoch = 0; const REVIEW_READ_SLICE_MS = 40, REVIEW_READ_SUPERSEDED = 'REVIEW_READ_SUPERSEDED';
+    `const aiAuthorNames = () => ['AI']; let docSeq = 3, paraIndexEpoch = 0; const REVIEW_READ_SLICE_MS = 40, REVIEW_READ_SUPERSEDED = 'REVIEW_READ_SUPERSEDED';
      return { list: ({${source.slice(start, end)}}).list_revisions, invalidate() { paraIndexEpoch++ } }`)(
     model, env.currentReviewRevision, env.releaseUno, env.yieldMacrotask,
     (a, b) => !!a && !!b && a.at === b.at, () => {}, (message) => ({ success: false, message }), String, () => {}, String)

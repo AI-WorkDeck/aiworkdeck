@@ -33,5 +33,6 @@ with zipfile.ZipFile(out / f"{manifest['id']}-{manifest['version']}.zip", 'w', z
         info.compress_type = zipfile.ZIP_DEFLATED
         info.external_attr = 0o100644 << 16
         archive.writestr(info, path.read_bytes())
+import subprocess;subprocess.run([sys.executable,str(root.parent/'brand_zip.py'),str(out / f"{manifest['id']}-{manifest['version']}.zip")],check=True)
 print(out / f"{manifest['id']}-{manifest['version']}.zip")
 PY

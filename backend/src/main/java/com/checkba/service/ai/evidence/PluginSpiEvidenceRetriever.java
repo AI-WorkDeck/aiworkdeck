@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.evidence;
 
+import com.checkba.util.LogSafe;
 import com.checkba.plugin.api.evidence.EvidenceProvider;
 import lombok.extern.slf4j.Slf4j;
 
@@ -67,8 +68,10 @@ public class PluginSpiEvidenceRetriever implements EvidenceRetriever {
                 new com.checkba.plugin.api.evidence.EvidenceQuery(
                         query.workspaceId(), query.query(), query.asOf(),
                         query.sourceFilters(), query.accessContext(), query.limit());
+        // 标记随任务带进线程池：远程一轮不执行插件代码（dev-board#1918）
+        boolean remoteReadOnly = query.remoteReadOnly();
         CompletableFuture<List<com.checkba.plugin.api.evidence.EvidenceItem>> future =
-                CompletableFuture.supplyAsync(() -> provider.retrieve(publicQuery), EXECUTOR);
+                CompletableFuture.supplyAsync(() -> remoteReadOnly ? List.of() : provider.retrieve(publicQuery), EXECUTOR);
         List<com.checkba.plugin.api.evidence.EvidenceItem> items;
         try {
             items = future.get(timeoutMs, TimeUnit.MILLISECONDS);
@@ -77,7 +80,7 @@ public class PluginSpiEvidenceRetriever implements EvidenceRetriever {
             return List.of();
         } catch (Exception e) {
             future.cancel(true);
-            log.warn("evidence source '{}' 检索失败/超时，按空列表降级: {}", sourceId, e.toString());
+            log.warn("evidence source '{}' 检索失败/超时，按空列表降级: {}", sourceId, LogSafe.why(e));
             return List.of();
         }
         if (items == null) {
@@ -95,7 +98,7 @@ public class PluginSpiEvidenceRetriever implements EvidenceRetriever {
                         it.mimeType(), it.accessPolicy(), it.provenance(),
                         it.supersedes(), it.revokes(), it.supersededAt()));
             } catch (IllegalArgumentException e) {
-                log.warn("evidence source '{}' 返回缺必填字段的条目，已丢弃: {}", sourceId, e.getMessage());
+                log.warn("evidence source '{}' 返回缺必填字段的条目，已丢弃: {}", sourceId, LogSafe.why(e));
             }
         }
         return out;

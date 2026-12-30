@@ -49,7 +49,7 @@ export default {
   },
   cost: {
     unknown: "Costo sconosciuto",
-    notBilled: "Non addebitato da AI WorkDeck",
+    notBilled: "Non addebitato da [[brand]]",
     pending: "Conteggio in corso",
     estimate: "Circa {amount}",
   },
@@ -87,7 +87,7 @@ export default {
     pausedCap: "In pausa: limite mensile raggiunto",
     pausedCapLow: "In pausa: quel che resta del limite mensile non basta per un'altra esecuzione",
     pausedCapUnconfirmed: "In pausa: limite mensile raggiunto in base alle stime; alza il limite o attendi le cifre",
-    pausedNoBalance: "In pausa: credito AI esaurito",
+    pausedNoBalance: "In pausa: saldo esaurito",
     pausedNotSignedIn: "In pausa: serve l’accesso",
     pausedModelGone: "In pausa: il suo modello non è più disponibile; alla ripresa si usa il modello predefinito attuale",
     pausedNoAccess: "In pausa: nessun accesso a questa pratica",

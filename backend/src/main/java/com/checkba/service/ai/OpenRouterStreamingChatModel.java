@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.util.ProductIdentity;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -70,7 +71,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>logRequests/logResponses 这类请求体物化的坑在本类不存在：请求体在本进程里走一遍
  * {@link #compact} 去掉缩进就直接发出（从不写进日志），响应按行消费不落整段字符串。
  */
-public final class OpenRouterStreamingChatModel implements StreamingChatLanguageModel {
+public final class OpenRouterStreamingChatModel implements CancellableStreamingChatModel {
 
     private static final Logger log = LoggerFactory.getLogger(OpenRouterStreamingChatModel.class);
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
@@ -79,6 +80,9 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
     /** 只用于读 reasoning 与 error 两个 openai4j 不认识的字段；DTO 本身仍交给 openai4j 的注解解析。 */
     private static final ObjectMapper LENIENT = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    /** openai4j {@link dev.ai4j.openai4j.chat.Role} 允许的枚举小写值（仅 ownAccount 路径归一化用）。 */
+    private static final java.util.Set<String> VALID_OPENAI_ROLES = java.util.Set.of(
+            "system", "user", "assistant", "tool", "function");
     /**
      * 请求体的紧凑序列化器（dev-board#812 K32 ⑧）。
      *
@@ -104,6 +108,9 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      * 断点只会让 Anthropic 按 1.25 倍收一笔没人读的缓存写入。报文与原来的 OpenAiChatModel 同形（摘掉分界标记）。
      */
     private volatile boolean oneShot;
+    /** User's own AI account mode: disables platform billing tags and runs an optional final body rewriter. */
+    private volatile boolean ownAccount;
+    private volatile java.util.function.UnaryOperator<String> ownAccountRewriter;
     /**
      * Output cap sent when the caller sets none (the agent turn). Null = none (OpenRouter then reserves its fixed
      * per-request cap, 131072 for DeepSeek V4, against the balance before the request reaches a provider).
@@ -129,7 +136,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      *
      * <p>不配就是 OkHttp 的默认值 <b>5</b>——而我们所有流量都打同一个 host，
      * 也就是说全进程同时最多 5 轮对话在途。桌面单用户感觉不到，云后端
-     * （addin.aiworkdeck.com 服务多个插件用户）会在第 6 个并发会话上开始排队：
+     * （插件云后端 服务多个插件用户）会在第 6 个并发会话上开始排队：
      * 请求停在 {@code readyAsyncCalls} 里根本没发出去，用户看到的是「一直转圈、没有报错」，
      * 而看门狗的首字节 60s 还会先把它判成死流去重试/切模型，把排队进一步放大。
      *
@@ -325,6 +332,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         return client;
     }
 
+    @Override
     public String modelName() {
         return modelName;
     }
@@ -344,7 +352,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         if (maxOutputTokens < 256 || maxOutputTokens > 8192) {
             throw new IllegalArgumentException("Writing output limit must be between 256 and 8192 tokens");
         }
-        return send(messages, null, maxOutputTokens, handler).firstCall;
+        return send(messages, null, maxOutputTokens, handler);
     }
 
     @Override
@@ -377,7 +385,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      */
     public Call generateTracked(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
                                 StreamingResponseHandler<AiMessage> handler) {
-        return send(messages, toolSpecifications, null, handler).firstCall;
+        return send(messages, toolSpecifications, null, handler);
     }
 
     /**
@@ -385,14 +393,50 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      * 首字节前换家重发（dev-board#1061）之后，第一次拿到的 {@link Call} 已经作废，
      * 编排器的「停止」必须打到重发出去的那一次上。
      */
+    @Override
     public Runnable generateWithCanceller(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
                                           StreamingResponseHandler<AiMessage> handler) {
         return send(messages, toolSpecifications, null, handler)::cancel;
     }
 
+    /**
+     * Marks this model as running on the user's own AI account: disables official billing/turn tags,
+     * omits the Authorization header when the key is blank, and runs {@code rewriter} after all
+     * built-in request body rewrites.
+     */
+    public OpenRouterStreamingChatModel withOwnAccount(java.util.function.UnaryOperator<String> rewriter) {
+        this.ownAccount = true;
+        this.ownAccountRewriter = rewriter;
+        return this;
+    }
+
     /** Output cap for requests that set none (see {@link #defaultOutputCap}); returns itself. */
     OpenRouterStreamingChatModel withDefaultOutputCap(int cap) {
         this.defaultOutputCap = cap > 0 ? cap : null;
+        return this;
+    }
+
+    /** International platform channel, paid by the platform account: its calls are reported to the website. */
+    private volatile boolean platformChannel;
+
+    OpenRouterStreamingChatModel withPlatformChannel() {
+        this.platformChannel = true;
+        return this;
+    }
+
+    /** Price caps, looked up on every send (instances are cached, prices are not). Null = the channel has none. */
+    private volatile OpenRouterStandardPrices standardPrices;
+
+    OpenRouterStreamingChatModel withStandardPrices(OpenRouterStandardPrices prices) {
+        this.standardPrices = prices;
+        return this;
+    }
+
+    /** Ask for the standard tier by name ({@code service_tier: "default"}). */
+    private volatile boolean standardTier;
+
+    OpenRouterStreamingChatModel withStandardTier() {
+        this.standardTier = true;
         return this;
     }
 
@@ -402,6 +446,19 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
     OpenRouterStreamingChatModel withBeforeSend(Runnable gate) {
         this.beforeSend = gate;
         return this;
+    }
+
+    /** Gateway calls of a closed-weight model on a server: whom the call is for, by country (X-AWD-Person-Country). Null = no header. */
+    private volatile java.util.function.Supplier<String> personCountries;
+
+    OpenRouterStreamingChatModel withPersonCountries(java.util.function.Supplier<String> countries) {
+        this.personCountries = countries;
+        return this;
+    }
+
+    /** The check refused a call that had waited its turn; nothing was sent. */
+    private static final class SendRefused extends IOException {
+        SendRefused(RuntimeException why) { super(why); }
     }
 
     /** A resend is a new transfer: the check runs again. Returns the refusal, or null when it may go out. */
@@ -448,35 +505,51 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
     }
 
     /** 标成一次性后台调用（见 {@link #oneShot}）；返回自身。 */
-    OpenRouterStreamingChatModel oneShot() {
+    @Override
+    public OpenRouterStreamingChatModel oneShot() {
         this.oneShot = true;
         return this;
     }
 
     /** {@link StreamBackedChatModel} 用：同一条路，输出上限可选（null = 不带），交回取消句柄。 */
-    Runnable generateForBlocking(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
-                                 Integer maxOutputTokens, StreamingResponseHandler<AiMessage> handler) {
+    @Override
+    public Runnable generateForBlocking(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
+                                        Integer maxOutputTokens, StreamingResponseHandler<AiMessage> handler) {
         return send(messages, toolSpecifications, maxOutputTokens, handler)::cancel;
     }
 
-    /** 一轮生成的在途请求：换家重发会把 call/session 换成新的一份。 */
-    private static final class Inflight {
-        final Call firstCall;
+    @Override
+    public Runnable consultRound(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
+                                 String toolChoice, StreamingResponseHandler<AiMessage> handler) {
+        return generateConsultRound(messages, toolSpecifications, toolChoice, handler)::cancel;
+    }
+
+    /**
+     * 一轮生成的在途请求：换家重发会把 call/session 换成新的一份。交给调用方的就是它：
+     * {@link #cancel} 总是掐<b>当前</b>那次，重发出去的也掐得到，之后也不再重发。
+     */
+    private static final class Inflight implements Call {
         volatile Call call;
         volatile StreamSession session;
         volatile boolean cancelled;
 
         Inflight(Call call, StreamSession session) {
-            this.firstCall = call;
             this.call = call;
             this.session = session;
         }
 
-        void cancel() {
+        @Override public void cancel() {
             cancelled = true;
-            Call c = call;
-            if (c != null) c.cancel();
+            call.cancel();
         }
+
+        @Override public boolean isCanceled() { return cancelled || call.isCanceled(); }
+        @Override public boolean isExecuted() { return true; }
+        @Override public Request request() { return call.request(); }
+        @Override public okio.Timeout timeout() { return call.timeout(); }
+        @Override public Response execute() { throw new IllegalStateException("Already Executed"); }
+        @Override public void enqueue(Callback callback) { throw new IllegalStateException("Already Executed"); }
+        @Override public Call clone() { return call.clone(); }
     }
 
     private Inflight send(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
@@ -492,7 +565,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      */
     public Call generateConsultRound(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
                                      String toolChoice, StreamingResponseHandler<AiMessage> handler) {
-        return send(messages, toolSpecifications, null, handler, toolChoice).firstCall;
+        return send(messages, toolSpecifications, null, handler, toolChoice);
     }
 
     /**
@@ -544,17 +617,32 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         if (cacheMarkers) {
             body = markSystemForCaching(body);
         }
+        final boolean claude = !ownAccount && !oneShot && isAnthropic(modelName);
+        // the website gateway (awdai_) refuses a request with cache markers
+        if (claude && cacheMarkers) {
+            body = markHistoryForCaching(body, handler instanceof ReasoningStreamingHandler rh ? rh.lastingMessages() : Integer.MAX_VALUE);
+            // only OpenRouter knows this field; providerRouting is only set for its address
+            if (providerRouting != null && handler instanceof ReasoningStreamingHandler rh) body = withPromptSession(body, rh.promptSession());
+        }
         if (reasoningEffort != null) {
             body = withReasoningEffort(body, reasoningEffort);
         }
         if (consultToolChoice != null && toolSpecifications != null && !toolSpecifications.isEmpty()) {
-            body = withConsultRound(body, consultToolChoice,
+            // Claude refuses a named tool while it thinks, and a changing tool_choice drops its cached history
+            String choice = claude && !"none".equals(consultToolChoice) ? "auto" : consultToolChoice;
+            body = withConsultRound(body, choice,
                     toolSpecifications.stream().anyMatch(t -> consultToolChoice.equals(t.name())));
         }
         // Explicit routing also applies to bounded writing; local provider requeue remains disabled below.
         if (providerRouting != null) {
             body = withProviderRouting(body, providerRouting);
         }
+        if (standardTier) {
+            body = withStandardTier(body);
+        }
+        final OpenRouterStandardPrices prices = standardPrices;
+        final OpenRouterStandardPrices.Price priceCap = prices == null ? null : prices.of(modelName);
+        body = withMaxPrice(body, priceCap);
         // Default Flash writing keeps its small budget for output; explicit model reasoning is preserved.
         // The verified DeepSeek Flash disable control uses enabled=false, not an unsupported effort tier.
         if (maxOutputTokens != null && (reasoningEffort == null && "qwen/qwen3.7-flash".equals(modelName)
@@ -565,22 +653,35 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 body = LENIENT.writeValueAsString(writing);
             } catch (IOException e) { throw new IllegalStateException("Cannot encode writing request", e); }
         }
+        java.util.function.UnaryOperator<String> rewriter = ownAccountRewriter;
+        if (rewriter != null) {
+            body = rewriter.apply(body);
+        }
 
-        StreamSession session = new StreamSession(handler, maxOutputTokens != null);
+        StreamSession session = new StreamSession(handler, maxOutputTokens != null, ownAccount);
         session.modelForLog = modelName;
         session.offerTools(toolSpecifications);
         // Q24 国际平台通道（非 awdai_）：轮次里的每次生成都记下 OpenRouter 生成 id，按 id 查实扣金额
-        final String generationTag = apiKey != null && !apiKey.startsWith("awdai_") ? turnTagOf(handler) : null;
+        // Neither the user's own key nor an own account is ever collected as a platform charge.
+        final boolean onPlatform = platformChannel && !ownAccount;
+        final String generationTag = apiKey != null && !apiKey.startsWith("awdai_")
+                && onPlatform ? TurnGenerations.tagOrNew(turnTagOf(handler)) : null;
+        final Object payer = generationTag == null ? null : TurnGenerations.payerNow(apiKey);
+        session.payer = payer;
         session.generationTag = generationTag;
-        session.providerCost = providerCostChannel;
+        session.platformChannel = onPlatform;
+        session.providerCost = !ownAccount && providerCostChannel;
+        // Own-account requests never follow redirects (would leak keys or prompts to another host) and never retry.
         // Explicit paid writing requests do not transparently retry a failed connection.
         // International general chat retains its original policy; domestic requests never replay uncertain charges.
-        OkHttpClient transport = maxOutputTokens == null && !(apiKey != null && apiKey.startsWith("awdai_"))
-                ? client : client.newBuilder().retryOnConnectionFailure(false).build();
+        OkHttpClient transport = ownAccount
+                ? client.newBuilder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+                : (maxOutputTokens == null && !(apiKey != null && apiKey.startsWith("awdai_"))
+                        ? client : client.newBuilder().retryOnConnectionFailure(false).build());
         // Q19：平台通道（awdai_ 账户 Key）的网关按 X-Request-Id 幂等预扣——同一个 id 重发要么被受理
         // （第一次根本没到网关），要么被拒成 request_already_submitted，绝不重复扣费。
         // 所以这条通道上「连接层失败、还没拿到任何响应」可以用同一个 id 安全重发一次。
-        final String requestId = apiKey != null && apiKey.startsWith("awdai_") ? java.util.UUID.randomUUID().toString() : null;
+        final String requestId = !ownAccount && apiKey != null && apiKey.startsWith("awdai_") ? java.util.UUID.randomUUID().toString() : null;
         // Q24：平台通道把本轮计费标记带给网关（官网据此汇总这一轮的实扣金额）；BYOK 与国际通道从不带
         final String turnTag = requestId != null ? turnTagOf(handler) : null;
         // Set right after the first enqueue. A connection that fails instantly (RST on accept) can reach the
@@ -605,21 +706,47 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             if (in.cancelled) in.call.cancel();
             return true;
         };
-        // 402 "can only afford N" (OpenRouter reserves max_tokens against the balance up front): retry once with a cap
-        // just under N. Nothing was generated or charged; not for the platform gateway (awdai_), which does its own billing.
+        // Two refusals are answered by a resend, each at most once per generation (moving to another provider, below, is
+        // separate: once before the first byte and once for a stall):
+        // 402 "can only afford N" (OpenRouter reserves max_tokens against the balance up front) with a cap just under N,
+        // and a refusal because of the price cap, which may be out of date (see afterRefusal). Nothing was generated or
+        // charged. Not for the platform gateway (awdai_), which does its own billing.
         final AtomicBoolean affordRetryUsed = new AtomicBoolean(false);
-        java.util.function.Predicate<String> affordRetry = requestId != null ? null : errBody -> {
-            Inflight in = holder.get();
-            Integer cap = affordRetryCap(errBody);
-            if (in == null || in.cancelled || cap == null || in.session != session
-                    || !affordRetryUsed.compareAndSet(false, true)) return false;
-            log.warn("{}: OpenRouter can only afford part of max_tokens; retrying once with max_tokens={}", modelName, cap);
-            liveBody.set(withMaxTokens(liveBody.get(), cap));
-            in.call = enqueue(transport, liveBody.get(), session, null, turnTag, null, null);
-            if (in.cancelled) in.call.cancel();
-            return true;
+        final AtomicBoolean capRetryUsed = new AtomicBoolean(false);
+        // `sent` is the body of the request that was refused: the live one, or that of a requeue to another provider.
+        final java.util.function.BiFunction<StreamSession, java.util.concurrent.atomic.AtomicReference<String>,
+                java.util.function.BiPredicate<Integer, String>> refusals = (of, sent) -> requestId != null || ownAccount ? null
+                : new java.util.function.BiPredicate<>() {
+            @Override public boolean test(Integer status, String errBody) {
+                Integer afford = status == 402 ? affordRetryCap(errBody) : null;
+                boolean forPrice = OpenRouterStandardPrices.mayResend(modelName, priceCap, status, errBody);
+                if (afford == null && !forPrice) return false;
+                if (!(forPrice ? capRetryUsed : affordRetryUsed).compareAndSet(false, true)) return false;
+                OpenRouterStandardPrices.Price newCap = forPrice ? prices.afterRefusal(modelName, priceCap) : null;
+                Inflight in = holder.get();
+                for (int i = 0; in == null && i < 200; i++) {   // an instant refusal can get here before the assignment
+                    try { Thread.sleep(10); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); return false; }
+                    in = holder.get();
+                }
+                if (in == null || in.cancelled || in.session != of) return false;
+                RuntimeException refused = refusedNow();
+                if (refused != null) { of.fail(refused); return true; }
+                java.util.function.UnaryOperator<String> change;
+                if (forPrice) {
+                    change = b -> withMaxPrice(withoutMaxPrice(b), newCap);
+                    if (newCap == null) of.onAnswer = () -> prices.resendWorked(modelName, priceCap);
+                } else {
+                    log.warn("{}: OpenRouter can only afford part of max_tokens; retrying once with max_tokens={}", modelName, afford);
+                    change = b -> withMaxTokens(b, afford);
+                }
+                sent.updateAndGet(change);
+                if (sent != liveBody) liveBody.updateAndGet(change);
+                in.call = enqueue(transport, sent.get(), of, null, turnTag, null, this);
+                if (in.cancelled) in.call.cancel();
+                return true;
+            }
         };
-        Inflight inflight = new Inflight(enqueue(transport, body, session, requestId, turnTag, retryOnce, affordRetry), session);
+        Inflight inflight = new Inflight(enqueue(transport, body, session, requestId, turnTag, retryOnce, refusals.apply(session, liveBody)), session);
         holder.set(inflight);
 
         // 首字节前排队换家（dev-board#1061）：判定交给 handler 的看门狗（它手里有「保活 vs 真字节」
@@ -639,12 +766,15 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 next.modelForLog = modelName;
                 next.offerTools(toolSpecifications);
                 next.generationTag = generationTag;
+                next.platformChannel = onPlatform;
+                next.payer = payer;
                 next.providerCost = session.providerCost;
-                String retryBody = withProviderRequeue(liveBody.get(), from, providerRouting.sort());
+                next.onAnswer = old.onAnswer;
+                var retryBody = new java.util.concurrent.atomic.AtomicReference<>(withProviderRequeue(liveBody.get(), from, providerRouting.sort()));
                 log.warn("Requeueing {} on another provider (was {}): only keep-alive before first byte",
                         modelName, from == null ? "unknown" : from);
                 inflight.session = next;
-                inflight.call = enqueue(transport, retryBody, next, null, turnTag, null, null);
+                inflight.call = enqueue(transport, retryBody.get(), next, null, turnTag, null, refusals.apply(next, retryBody));
                 if (inflight.cancelled) inflight.call.cancel();   // 停止恰好落在换家这一刻
                 return true;
             });
@@ -663,14 +793,17 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 next.modelForLog = modelName;
                 next.offerTools(toolSpecifications);
                 next.generationTag = generationTag;
+                next.platformChannel = onPlatform;
+                next.payer = payer;
                 // 复审 12 R12-2：出字后换家，第一家已经出过字、也会计费，第二家的 usage.cost 不含它——这次调用不报实扣，
                 // 估算退回对账差分或 token 全价，绝不少算第一家
                 next.providerCost = false;
                 srh.onProviderCost(null);
-                String retryBody = withProviderRequeue(liveBody.get(), from, providerRouting == null ? null : providerRouting.sort());
+                var retryBody = new java.util.concurrent.atomic.AtomicReference<>(withProviderRequeue(liveBody.get(), from,
+                        providerRouting == null ? null : providerRouting.sort()));
                 log.warn("Requeueing {} on another provider (was {}): stream stalled after the first token", modelName, from);
                 inflight.session = next;
-                inflight.call = enqueue(transport, retryBody, next, null, turnTag, null, null);
+                inflight.call = enqueue(transport, retryBody.get(), next, null, turnTag, null, refusals.apply(next, retryBody));
                 if (inflight.cancelled) inflight.call.cancel();
                 return true;
             });
@@ -692,24 +825,37 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      *
      * @param requestId     非 null 时带 {@code X-Request-Id}（平台网关的幂等键，Q19）
      * @param onConnFailure 非 null 且返回 true = 已接手重发，这次失败不交给 session
-     * @param onAffordRefusal 非 null：402 的响应体交给它，返回 true = 已接手重发（较小的 max_tokens），这次失败不交给 session
+     * @param onRefusal     非 null：非 2xx 的状态码与响应体交给它，返回 true = 已接手重发，这次失败不交给 session
      */
     private Call enqueue(OkHttpClient transport, String body, StreamSession session, String requestId,
                          String turnTag, java.util.function.Predicate<IOException> onConnFailure,
-                         java.util.function.Predicate<String> onAffordRefusal) {
+                         java.util.function.BiPredicate<Integer, String> onRefusal) {
         Request.Builder rb = new Request.Builder()
                 .url(endpoint)
-                .header("Authorization", "Bearer " + (apiKey == null ? "" : apiKey))
                 .header("Accept", "text/event-stream")
                 .header("User-Agent", ProductIdentity.userAgent("ai-gateway"))
                 .post(RequestBody.create(body, JSON));
+        if (!ownAccount || (apiKey != null && !apiKey.isBlank())) {
+            rb.header("Authorization", "Bearer " + (apiKey == null ? "" : apiKey));
+        }
         if (requestId != null) rb.header("X-Request-Id", requestId);
         if (turnTag != null) rb.header("X-AWD-Turn", turnTag);
+        String countries = personCountries == null ? null : personCountries.get();
+        if (countries != null) rb.header(com.checkba.service.account.AccountService.PERSON_COUNTRY_HEADER, countries);
         Request request = rb.build();
-        Call call = transport.newCall(request);
+        session.sentAtNanos = System.nanoTime();
+        session.requestChars = body.length();
+        // The call can wait for a free slot after the check in send(): asked again when it really starts (dev-board#2989)
+        OkHttpClient checked = beforeSend == null ? transport : transport.newBuilder().addInterceptor(chain -> {
+            RuntimeException refused = refusedNow();
+            if (refused != null) throw new SendRefused(refused);
+            return chain.proceed(chain.request());
+        }).build();
+        Call call = checked.newCall(request);
         call.enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
+                if (e instanceof SendRefused refused) { session.fail(refused.getCause()); return; }
                 if (onConnFailure != null && !call.isCanceled() && onConnFailure.test(e)) return;
                 session.fail(e);
             }
@@ -719,15 +865,27 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 boolean completed = false;
                 try (Response r = response) {
                     ResponseBody rb0 = r.body();
+                    session.responseId = r.header("X-Request-Id", requestId);
                     if (!r.isSuccessful()) {
                         String errBody = rb0 == null ? "" : rb0.string();
-                        if (r.code() == 402 && onAffordRefusal != null && !call.isCanceled() && onAffordRefusal.test(errBody)) return;
+                        if (standardTier) OpenRouterStandardPrices.logRefusal(modelName, r.code(), errBody);
+                        if (onRefusal != null && !call.isCanceled() && onRefusal.test(r.code(), errBody)) return;
                         session.fail(new OpenAiHttpException(r.code(), errBody));
                         return;
                     }
                     if (rb0 == null) {
                         session.fail(new IOException("empty response body from " + endpoint));
                         return;
+                    }
+                    if (ownAccount) {
+                        String ct = r.header("Content-Type", "");
+                        if (ct != null) {
+                            String lowerCt = ct.toLowerCase(java.util.Locale.ROOT);
+                            if (lowerCt.contains("application/json") && !lowerCt.contains("text/event-stream")) {
+                                session.fail(new OpenAiHttpException(r.code(), rb0.string()));
+                                return;
+                            }
+                        }
                     }
                     // 部分情况下 OpenRouter 在响应头里就带了供应商名（多数流式响应要等首个分片）
                     session.noteProvider(r.header("X-Provider-Name"));
@@ -821,6 +979,43 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         }
     }
 
+    /** Adds {@code provider.max_price} (USD per million tokens) to whatever the provider object already holds. */
+    static String withMaxPrice(String body, OpenRouterStandardPrices.Price price) {
+        if (price == null) return body;
+        try {
+            ObjectNode root = (ObjectNode) LENIENT.readTree(body);
+            ObjectNode p = root.get("provider") instanceof ObjectNode o ? o : root.putObject("provider");
+            p.putObject("max_price").put("prompt", price.prompt()).put("completion", price.completion());
+            return LENIENT.writeValueAsString(root);
+        } catch (IOException | ClassCastException e) {
+            log.warn("Could not add the price cap to request body: {}", e.getClass().getSimpleName());
+            return body;
+        }
+    }
+
+    static String withoutMaxPrice(String body) {
+        try {
+            JsonNode root = LENIENT.readTree(body);
+            if (root.get("provider") instanceof ObjectNode p) p.remove("max_price");
+            return LENIENT.writeValueAsString(root);
+        } catch (IOException e) {
+            log.warn("Could not remove the price cap from request body: {}", e.getClass().getSimpleName());
+            return body;
+        }
+    }
+
+    /**
+     * Standard tier only. Without it OpenRouter also routes open-weight models to endpoints of other tiers.
+     */
+    static String withStandardTier(String body) {
+        try {
+            return LENIENT.writeValueAsString(((ObjectNode) LENIENT.readTree(body)).put("service_tier", "default"));
+        } catch (IOException | ClassCastException e) {
+            log.warn("Could not add the service tier to request body: {}", e.getClass().getSimpleName());
+            return body;
+        }
+    }
+
     /**
      * 换家重发的请求体：知道刚才是哪一家就 {@code ignore} 它；不知道（首字节前通常拿不到）
      * 就换一档排序（latency ⇄ throughput），让 OpenRouter 大概率挑到另一家。
@@ -898,7 +1093,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         try {
             return COMPACT.writeValueAsString(requestObject);
         } catch (IOException e) {
-            log.warn("Compact serialization failed, falling back to the indent-then-compact path", e);
+            log.warn("Compact serialization failed, falling back to the indent-then-compact path", LogSafe.trace(e));
             return compact(Json.toJson(requestObject));
         }
     }
@@ -933,9 +1128,9 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      * {@code String}（字节码实证），{@code Content} 也只有 type/text/imageUrl 三个字段，
      * 都塞不进 {@code cache_control}。在序列化<b>之后</b>补一刀是改动面最小的做法。
      *
-     * <p><b>只打一个断点</b>：Anthropic 最多 4 个显式断点，本次预算全给 system 的稳定段——
+     * <p><b>这里只打一个断点</b>：Anthropic 最多 4 个显式断点，system 的稳定段占一个——
      * 它每轮重发、体量最大（Office 插件会话把最长 20 万字符的正文内联进来）。
-     * 历史消息的滚动断点是另一件事，不在本次范围。
+     * 历史消息的三个滚动断点由 {@link #markHistoryForCaching} 打，只给 Claude。
      *
      * <p><b>短于最小长度不会报错，只是不缓存</b>：Anthropic 的最小可缓存前缀是
      * Sonnet 4.x / Opus 4-4.1 为 1024 token、Haiku 3.5 为 2048、Opus 4.5+ 与 Haiku 4.5 为 4096。
@@ -977,7 +1172,66 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             }
             return body;
         } catch (Exception e) {
-            log.warn("Failed to mark system prompt for caching, sending request unmarked", e);
+            log.warn("Failed to mark system prompt for caching, sending request unmarked", LogSafe.trace(e));
+            return body;
+        }
+    }
+
+    static boolean isAnthropic(String modelId) {
+        return modelId != null && modelId.trim().toLowerCase(java.util.Locale.ROOT).startsWith("anthropic/");
+    }
+
+    /**
+     * Rolling cache markers on the last three messages (dev-board#2989). One question makes many requests, each resending
+     * everything read so far; without these only the system text is read from the cache.
+     *
+     * <p>Only the first {@code lasting} messages count: what follows starts with a note that is there for this request alone
+     * (dates of the files, standing instructions), so the next request shares nothing from there on. With the system marker
+     * that makes the four Anthropic allows. A message without text (tool calls only) is skipped.
+     */
+    static String markHistoryForCaching(String body, int lasting) {
+        try {
+            JsonNode root = LENIENT.readTree(body);
+            if (!(root.path("messages") instanceof com.fasterxml.jackson.databind.node.ArrayNode messages)) return body;
+            int marked = 0;
+            for (int i = Math.min(messages.size(), lasting) - 1; i >= 0 && marked < 3; i--) {
+                if (!(messages.get(i) instanceof ObjectNode msg) || "system".equals(msg.path("role").asText())) continue;
+                if (markLastText(msg)) marked++;
+            }
+            return marked == 0 ? body : LENIENT.writeValueAsString(root);
+        } catch (Exception e) {
+            log.warn("Failed to mark the conversation for caching, sending request without it", LogSafe.trace(e));
+            return body;
+        }
+    }
+
+    private static boolean markLastText(ObjectNode msg) {
+        JsonNode content = msg.get("content");
+        if (content != null && content.isTextual() && !content.asText().isBlank()) {
+            ObjectNode block = LENIENT.createObjectNode().put("type", "text").put("text", content.asText());
+            msg.set("content", LENIENT.createArrayNode().add(block));
+            content = msg.get("content");
+        }
+        if (content == null || !content.isArray()) return false;
+        for (int i = content.size() - 1; i >= 0; i--) {
+            if (content.get(i) instanceof ObjectNode block && "text".equals(block.path("type").asText())
+                    && !block.path("text").asText().isBlank()) {
+                block.set("cache_control", LENIENT.createObjectNode().put("type", "ephemeral"));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** OpenRouter keeps requests with the same {@code session_id} on one host, which is where their prompt cache is. */
+    static String withPromptSession(String body, String session) {
+        if (session == null || session.isBlank()) return body;
+        try {
+            ObjectNode root = (ObjectNode) LENIENT.readTree(body);
+            root.put("session_id", session);
+            return LENIENT.writeValueAsString(root);
+        } catch (IOException | ClassCastException e) {
+            log.warn("Could not add the session id to request body: {}", e.getClass().getSimpleName());
             return body;
         }
     }
@@ -1220,10 +1474,22 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
     static dev.langchain4j.model.output.Response<AiMessage> withDsmlCalls(
             dev.langchain4j.model.output.Response<AiMessage> response, java.util.Set<String> offeredTools) {
         AiMessage message = response.content();
+        if (message != null && QwenToolCalls.mayContain(message.text())) {
+            // Qwen 模板写进正文的调用（dev-board#2867）：与原生调用完全相同的是回声，拿掉；不同的留给编排器告诉模型没做
+            String clean = QwenToolCalls.rewrite(message.text(),
+                    message.hasToolExecutionRequests() ? message.toolExecutionRequests() : List.of());
+            if (!clean.equals(message.text())) {
+                log.info("Rewrote Qwen tool call text: {} chars of text left", clean.length());
+                message = !message.hasToolExecutionRequests() ? AiMessage.from(clean)
+                        : clean.isBlank() ? AiMessage.from(message.toolExecutionRequests())
+                        : AiMessage.from(clean, message.toolExecutionRequests());
+                response = dev.langchain4j.model.output.Response.from(message, response.tokenUsage(), response.finishReason());
+            }
+        }
         if (message == null || !DsmlToolCalls.mayContain(message.text())) return response;
-        // 同一条消息已有原生调用：正文里的 DSML 只是回声，剥掉、不还原，免得同一调用执行两遍
+        // 同一条消息已有原生调用：正文里的 DSML 一个都不还原，免得同一调用执行两遍；不同的那些留成文字，编排器会说没做
         DsmlToolCalls.Rewritten r = message.hasToolExecutionRequests()
-                ? new DsmlToolCalls.Rewritten(DsmlToolCalls.strip(message.text()), List.of())
+                ? new DsmlToolCalls.Rewritten(DsmlToolCalls.besideNative(message.text(), message.toolExecutionRequests()), List.of())
                 : DsmlToolCalls.rewrite(message.text(), offeredTools);
         if (!r.changed(message.text())) return response;
         List<dev.langchain4j.agent.tool.ToolExecutionRequest> requests = new java.util.ArrayList<>();
@@ -1261,6 +1527,9 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         /** DeepSeek 写进正文的 DSML 工具调用：流式时整块扣住，不给用户看协议原文（dev-board#2224）。 */
         private DsmlToolCalls.StreamFilter dsml = new DsmlToolCalls.StreamFilter(java.util.Set.of());
 
+        /** Qwen 模板写进正文的调用，同样整块扣住（dev-board#2867）。 */
+        private final QwenToolCalls.StreamFilter qwen = new QwenToolCalls.StreamFilter();
+
         void offerTools(List<ToolSpecification> specs) {
             java.util.Set<String> names = new java.util.HashSet<>();
             if (specs != null) for (ToolSpecification s : specs) names.add(s.name());
@@ -1280,19 +1549,33 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             if (reasoningHandler != null) reasoningHandler.onProvider(provider);
         }
 
+        /** Run once, when the first part of an answer arrives (a provider took the request). */
+        volatile Runnable onAnswer;
+
         /** Q24 国际：OpenRouter 的生成 id 记到本轮标记下（只在内存里），之后按 id 查实扣金额。null = 不记。 */
         volatile String generationTag;
+        volatile boolean platformChannel;
+        volatile Object payer;
         /** 这条流来自直连 OpenRouter：读 usage.cost（dev-board#2512）。 */
         volatile boolean providerCost;
         /** 最后一个 usage 块里的 cost（已核过范围）；收尾时报给 handler。 */
         private volatile java.math.BigDecimal lastProviderCost;
         private volatile boolean generationReported;
-        /** 只用于日志（零留存拒绝）。 */
+        /** 以下四项只用于日志（零留存拒绝、服务商报错）。 */
         volatile String modelForLog;
+        volatile long sentAtNanos;
+        volatile int requestChars;
+        private final boolean ownAccount;
+        volatile String responseId;
 
         StreamSession(StreamingResponseHandler<AiMessage> handler, boolean privateWriting) {
+            this(handler, privateWriting, false);
+        }
+
+        StreamSession(StreamingResponseHandler<AiMessage> handler, boolean privateWriting, boolean ownAccount) {
             this.handler = handler;
             this.privateWriting = privateWriting;
+            this.ownAccount = ownAccount;
             this.reasoningHandler = handler instanceof ReasoningStreamingHandler rh ? rh : null;
         }
 
@@ -1334,9 +1617,17 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             try {
                 root = LENIENT.readTree(payload);
             } catch (IOException e) {
+                if (ownAccount) {
+                    fail(new IOException("Malformed SSE event"));
+                    return true;
+                }
                 if (privateWriting) log.warn("Unparseable writing SSE chunk ignored");
-                else log.warn("Unparseable SSE chunk ignored: {}", abbreviate(payload));
+                else log.warn("Unparseable SSE chunk ignored: {}", LogSafe.chars(payload));
                 return false;
+            }
+            if (ownAccount && (root == null || !root.isObject())) {
+                fail(new IOException("Malformed SSE event"));
+                return true;
             }
             // OpenRouter 会在 HTTP 200 之后用 data 事件送上游错误（{"error":{"code":429,...}}），
             // 不认这一形态的话本轮会按空回复静默收尾
@@ -1347,19 +1638,29 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 return true;
             }
             ChatCompletionResponse chunk;
+            JsonNode effectiveRoot = root;
             try {
-                chunk = LENIENT.readValue(payload, ChatCompletionResponse.class);
+                if (ownAccount) {
+                    ObjectNode sanitized = sanitizeOwnAccountChunk(root);
+                    effectiveRoot = sanitized;
+                    chunk = LENIENT.treeToValue(sanitized, ChatCompletionResponse.class);
+                } else {
+                    chunk = LENIENT.readValue(payload, ChatCompletionResponse.class);
+                }
             } catch (IOException e) {
+                if (ownAccount) {
+                    fail(new IOException("Malformed SSE chunk"));
+                    return true;
+                }
                 if (privateWriting) log.warn("Writing SSE chunk does not fit ChatCompletionResponse, ignored");
-                else log.warn("SSE chunk does not fit ChatCompletionResponse, ignored: {}", abbreviate(payload));
+                else log.warn("SSE chunk does not fit ChatCompletionResponse, ignored: {}", LogSafe.chars(payload));
                 return false;
             }
             if (!generationReported && generationTag != null) {
                 generationReported = true;
                 JsonNode gid = root.get("id");
-                if (gid != null && gid.isTextual()) TurnGenerations.record(generationTag, gid.asText());
+                TurnGenerations.platformCall(generationTag, gid == null ? null : gid.textValue(), payer);
                 // 与非流式监听同口径（#2274 评审 S7）：拿不到生成 id 的那一轮，金额标成查不全
-                else TurnGenerations.markIncomplete(generationTag);
             }
             if (!providerReported) {
                 // 分片顶层的 provider：排在内容回调之前，TTFT 那条日志才能带上它
@@ -1367,18 +1668,25 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 if (p != null && p.isTextual()) noteProvider(p.asText());
             }
             builder.append(chunk);
-            appendToolCallsBesideContent(root);
-            JsonNode usage = root.path("usage");
+            if (!appendToolCallsBesideContent(effectiveRoot)) {
+                return true;
+            }
+            JsonNode usage = effectiveRoot.path("usage");
             if (usage.path("prompt_tokens").isIntegralNumber() && usage.path("completion_tokens").isIntegralNumber()) {
                 int input = usage.path("prompt_tokens").asInt(), output = usage.path("completion_tokens").asInt();
                 if (input >= 0 && output >= 0) reportedUsage = new TokenUsage(input, output);
             }
             List<ChatCompletionChoice> choices = chunk.choices();
             if (choices != null && !choices.isEmpty()) {
+                Runnable answered = onAnswer;
+                if (answered != null) {
+                    onAnswer = null;
+                    answered.run();
+                }
                 Delta delta = choices.get(0).delta();
                 if (delta != null && delta.content() != null) {
                     if (!delta.content().isEmpty()) sawContent = true;
-                    String visible = dsml.feed(delta.content());
+                    String visible = qwen.feed(dsml.feed(delta.content()));
                     // 扣下的 DSML 也是模型在出的真字节：报给看门狗，长参数不被当成断供
                     if (visible.length() < delta.content().length() && reasoningHandler != null) {
                         reasoningHandler.onToolCallDelta();
@@ -1396,7 +1704,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                     reasoningHandler.onReasoning(reasoning);
                 }
                 // usage 只在最后一个 chunk（choices 为空）上出现，所以这里不会重复回调
-                CacheUsage cache = cacheUsageOf(root.get("usage"));
+                CacheUsage cache = (ownAccount && !effectiveRoot.has("usage"))
+                        ? null : cacheUsageOf(root.get("usage"));
                 if (cache != null) {
                     reasoningHandler.onCacheUsage(
                             cache.promptTokens(), cache.cachedTokens(), cache.cacheWriteTokens());
@@ -1421,18 +1730,23 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
          * {@code "content":""}（2026-11-11 实录），于是整条工具调用消失、本轮按「只说了一句话」收尾。
          * 两者同在时，把去掉 content 的同一分片再 append 一次，工具调用照常按 index 拼装。
          */
-        private void appendToolCallsBesideContent(JsonNode root) {
+        private boolean appendToolCallsBesideContent(JsonNode root) {
             JsonNode delta = root.path("choices").path(0).path("delta");
             JsonNode content = delta.get("content");
             JsonNode toolCalls = delta.get("tool_calls");
-            if (content == null || content.isNull() || toolCalls == null || !toolCalls.isArray() || toolCalls.isEmpty()) return;
+            if (content == null || content.isNull() || toolCalls == null || !toolCalls.isArray() || toolCalls.isEmpty()) return true;
             ObjectNode copy = root.deepCopy();
             ((ObjectNode) copy.path("choices").path(0).path("delta")).remove("content");
             try {
                 builder.append(LENIENT.treeToValue(copy, ChatCompletionResponse.class));
             } catch (IOException e) {
+                if (ownAccount) {
+                    fail(new IOException("Malformed SSE tool call"));
+                    return false;
+                }
                 log.warn("Tool-call part of SSE chunk could not be read, ignored");
             }
+            return true;
         }
 
         /** OpenRouter 统一成 {@code delta.reasoning}；各家原生兼容端点多用 {@code reasoning_content}。 */
@@ -1444,31 +1758,164 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             return r == null || !r.isTextual() ? null : r.asText();
         }
 
+        /**
+         * Own-account SSE chunk sanitizer: strictly validates critical fields (choices/delta/content/tool_calls/
+         * index/function.name/function.arguments) while stripping or normalizing unused fields whose types often
+         * diverge across custom/relay OpenAI-compatible services (created, system_fingerprint, usage details,
+         * delta.role, tool_calls[].type). Never called on the official channel.
+         */
+        private static ObjectNode sanitizeOwnAccountChunk(JsonNode root) throws IOException {
+            if (!(root instanceof ObjectNode original)) {
+                throw new IOException("Malformed SSE event");
+            }
+            JsonNode choicesNode = original.get("choices");
+            if (choicesNode != null && !choicesNode.isNull()) {
+                if (!choicesNode.isArray()) {
+                    throw new IOException("Malformed SSE choices");
+                }
+                for (JsonNode choice : choicesNode) {
+                    if (choice == null || !choice.isObject()) {
+                        throw new IOException("Malformed SSE choice");
+                    }
+                    JsonNode delta = choice.get("delta");
+                    if (delta != null && !delta.isNull()) {
+                        if (!delta.isObject()) {
+                            throw new IOException("Malformed SSE delta");
+                        }
+                        JsonNode content = delta.get("content");
+                        if (content != null && !content.isNull() && !content.isTextual()) {
+                            throw new IOException("Malformed SSE content");
+                        }
+                        JsonNode toolCalls = delta.get("tool_calls");
+                        if (toolCalls != null && !toolCalls.isNull()) {
+                            if (!toolCalls.isArray()) {
+                                throw new IOException("Malformed SSE tool_calls");
+                            }
+                            for (JsonNode tc : toolCalls) {
+                                if (tc == null || !tc.isObject()) {
+                                    throw new IOException("Malformed SSE tool_call");
+                                }
+                                JsonNode idx = tc.get("index");
+                                if (idx != null && !idx.isNull() && (!idx.isIntegralNumber() || !idx.canConvertToInt())) {
+                                    throw new IOException("Malformed SSE tool_call index");
+                                }
+                                JsonNode fn = tc.get("function");
+                                if (fn != null && !fn.isNull()) {
+                                    if (!fn.isObject()) {
+                                        throw new IOException("Malformed SSE tool_call function");
+                                    }
+                                    JsonNode fnName = fn.get("name");
+                                    if (fnName != null && !fnName.isNull() && !fnName.isTextual()) {
+                                        throw new IOException("Malformed SSE tool_call function.name");
+                                    }
+                                    JsonNode fnArgs = fn.get("arguments");
+                                    if (fnArgs != null && !fnArgs.isNull() && !fnArgs.isTextual()) {
+                                        throw new IOException("Malformed SSE tool_call function.arguments");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            ObjectNode copy = original.deepCopy();
+            copy.remove("created");
+            copy.remove("system_fingerprint");
+
+            JsonNode rawUsage = copy.get("usage");
+            if (rawUsage != null) {
+                ObjectNode cleanUsage = sanitizeOwnAccountUsage(rawUsage);
+                if (cleanUsage == null) {
+                    copy.remove("usage");
+                } else {
+                    copy.set("usage", cleanUsage);
+                }
+            }
+
+            JsonNode copyChoices = copy.get("choices");
+            if (copyChoices != null && copyChoices.isArray()) {
+                for (JsonNode choice : copyChoices) {
+                    JsonNode deltaNode = choice.get("delta");
+                    if (deltaNode instanceof ObjectNode deltaObj) {
+                        JsonNode role = deltaObj.get("role");
+                        if (role != null && !role.isNull()) {
+                            if (role.isTextual()) {
+                                String lowered = role.asText().toLowerCase(java.util.Locale.ROOT);
+                                if (VALID_OPENAI_ROLES.contains(lowered)) {
+                                    deltaObj.put("role", lowered);
+                                } else {
+                                    deltaObj.remove("role");
+                                }
+                            } else {
+                                deltaObj.remove("role");
+                            }
+                        }
+                        JsonNode tcs = deltaObj.get("tool_calls");
+                        if (tcs != null && tcs.isArray()) {
+                            for (JsonNode tc : tcs) {
+                                if (tc instanceof ObjectNode tcObj) {
+                                    JsonNode typeNode = tcObj.get("type");
+                                    if (typeNode != null && !typeNode.isNull()) {
+                                        tcObj.put("type", "function");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return copy;
+        }
+
+        private static ObjectNode sanitizeOwnAccountUsage(JsonNode rawUsage) {
+            if (rawUsage == null || !rawUsage.isObject()) return null;
+            JsonNode prompt = rawUsage.get("prompt_tokens");
+            JsonNode completion = rawUsage.get("completion_tokens");
+            if (prompt == null || !prompt.isIntegralNumber() || !prompt.canConvertToInt() || prompt.asInt() < 0) {
+                return null;
+            }
+            if (completion == null || !completion.isIntegralNumber() || !completion.canConvertToInt() || completion.asInt() < 0) {
+                return null;
+            }
+            ObjectNode clean = COMPACT.createObjectNode();
+            clean.put("prompt_tokens", prompt.asInt());
+            clean.put("completion_tokens", completion.asInt());
+            JsonNode total = rawUsage.get("total_tokens");
+            if (total != null && total.isIntegralNumber() && total.canConvertToInt() && total.asInt() >= 0) {
+                clean.put("total_tokens", total.asInt());
+            }
+            return clean;
+        }
+
         private void complete() {
             if (!settled.compareAndSet(false, true)) return;
             dev.langchain4j.model.output.Response<AiMessage> response;
             try {
                 response = builder.build();
+                if (platformChannel) TurnGenerations.finished(generationTag, response != null && response.tokenUsage() != null
+                        ? response.tokenUsage() : reportedUsage);
             } catch (Exception e) {
                 // settled is already true: calling fail() here would silently discard this terminal.
                 handler.onError(new EmptyResponseException(reportedUsage));
                 return;
             }
-            String held = dsml.finish();
+            String held = qwen.feed(dsml.finish()) + qwen.finish();
             if (!held.isEmpty()) handler.onNext(held);
             if (response != null) response = withDsmlCalls(response, offeredTools);
-            if (response == null || response.content() == null
-                    || ((response.content().text() == null || response.content().text().isBlank())
-                        && !response.content().hasToolExecutionRequests())) {
-                handler.onError(new EmptyResponseException(reportedUsage));
-                return;
-            }
+            // 先于下面的空回答判定：空回答照样计费，交办的估算也要这个数（dev-board#2894）
             if (providerCost && lastProviderCost != null && reasoningHandler != null) {
                 try {
                     reasoningHandler.onProviderCost(lastProviderCost);
                 } catch (RuntimeException ignored) {
                     // 只影响交办的估算；这一轮照常收尾
                 }
+            }
+            if (response == null || response.content() == null
+                    || ((response.content().text() == null || response.content().text().isBlank())
+                        && !response.content().hasToolExecutionRequests())) {
+                handler.onError(new EmptyResponseException(reportedUsage));
+                return;
             }
             handler.onComplete(response);
         }
@@ -1480,11 +1927,14 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                     && LlmErrorClassifier.looksLikeDataPolicyRefusal(h.getMessage())) {
                 log.warn("Zero-data-retention refusal (no ZDR endpoint available): model={}", modelForLog);
             }
+            if (t instanceof OpenAiHttpException h) {
+                log.warn("Model call refused: model={} kind={} refusal={} provider={} ms={} requestChars={} {}", modelForLog,
+                        LlmErrorClassifier.classify(t), LlmErrorClassifier.refusal(h.getMessage()),
+                        LogSafe.provider(provider),
+                        (System.nanoTime() - sentAtNanos) / 1_000_000L, requestChars,
+                        LogSafe.upstream(h.code(), h.getMessage(), responseId));
+            }
             handler.onError(t);
-        }
-
-        private static String abbreviate(String s) {
-            return s.length() > 200 ? s.substring(0, 200) + "..." : s;
         }
     }
 }

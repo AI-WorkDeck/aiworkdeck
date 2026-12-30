@@ -11,6 +11,7 @@ import com.checkba.service.ai.memory.document.MemoryOrganizationGateway;
 import com.checkba.service.ai.memory.document.MemorySpaceView;
 import com.checkba.service.ai.memory.document.RemoteMemoryOrganizationGateway;
 import com.checkba.service.vault.TeamAnswer;
+import com.checkba.service.vault.VaultAiMarks;
 import com.checkba.service.vault.VaultService;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
@@ -44,11 +45,13 @@ public class VaultMemoryGateway implements MemoryOrganizationGateway {
     private final RemoteMemoryOrganizationGateway remote;
     private final VaultSyncService sync;
     private final VaultService vault;
+    private final VaultAiMarks aiMarks;
 
-    public VaultMemoryGateway(RemoteMemoryOrganizationGateway remote, VaultSyncService sync, VaultService vault) {
+    public VaultMemoryGateway(RemoteMemoryOrganizationGateway remote, VaultSyncService sync, VaultService vault, VaultAiMarks aiMarks) {
         this.remote = remote;
         this.sync = sync;
         this.vault = vault;
+        this.aiMarks = aiMarks;
     }
 
     /** spaceId 是不是本机同步的团队知识库；是则返回那一次选择，读写都用它。 */
@@ -74,9 +77,12 @@ public class VaultMemoryGateway implements MemoryOrganizationGateway {
         List<MemorySpaceView> spaces = new ArrayList<>(remote.listSpaces(userId));
         List<MemorySpaceView> team = spaces.stream().filter(s -> "team".equals(s.scope())).toList();
         // 每轮对话都会问官网有哪些共享记忆，答案顺带说明这个账户还在不在本机知识库的那个团队
-        if (sync.enabled()) vault.teamAnswered(asked, TeamAnswer.ofSpaces(spaces), false);
+        TeamAnswer answer = TeamAnswer.ofSpaces(spaces);
+        if (sync.enabled()) vault.teamAnswered(asked, answer, false);
         VaultSyncService.LocalVault lv = sync.localVault();
         if (lv == null) return spaces;
+        // 官网这次明确说不在这个团队（不在任何团队，或已在另一个团队）：不拿本机留下的文件夹顶上
+        if (answer != null && !lv.vaultId().equals(answer.teamKey())) return spaces;
         // 还在这个团队，或官网没有给出有效的回答：数据就在本机的同步文件夹里，照样可用
         boolean writable = sync.lockedFolderForMe(FOLDER + "x.md") == null;
         String label = team.isEmpty() ? LangText.of("团队记忆", "Team Memory") : team.get(0).label();
@@ -245,7 +251,7 @@ public class VaultMemoryGateway implements MemoryOrganizationGateway {
         } catch (IOException e) {
             return null;
         }
-        if (n == null) return null;
+        if (n == null || aiMarks.current().blocks(n)) return null; // memory is what the AI reads; the note itself stays in the vault
         Matcher m = HEADING.matcher(n.content());
         String title = m.find() ? m.group(1) : memoryPath.replaceAll("\\.md$", "");
         LocalDateTime updated = LocalDateTime.ofInstant(Instant.now(), ZoneId.systemDefault());

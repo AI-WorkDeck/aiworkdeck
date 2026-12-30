@@ -30,11 +30,20 @@ public final class MobileRelayOssBlobStore implements MobileRelayBlobStore, Auto
     private final OSS oss;
     private final String bucket;
     private final String keyPrefix;
+    /** null = 直连下载没有开。 */
+    private final MobileRelayDirectSigner signer;
+    private final long directMinBytes;
 
     public MobileRelayOssBlobStore(OSS oss, String bucket, String keyPrefix) {
+        this(oss, bucket, keyPrefix, null, 0);
+    }
+
+    MobileRelayOssBlobStore(OSS oss, String bucket, String keyPrefix, MobileRelayDirectSigner signer, long directMinBytes) {
         this.oss = oss;
         this.bucket = bucket;
         this.keyPrefix = keyPrefix;
+        this.signer = signer;
+        this.directMinBytes = directMinBytes;
     }
 
     @Override
@@ -83,6 +92,15 @@ public final class MobileRelayOssBlobStore implements MobileRelayBlobStore, Auto
         return false;
     }
 
+    /** 太小的不值得多一次往返；ownedLocator 已排除存量的本地路径。 */
+    @Override
+    public java.util.Optional<SignedDownload> signDownload(Long userId, String locator, long size) {
+        if (signer == null || size < directMinBytes || !ownedLocator(userId, locator) || !exists(locator)) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(signer.sign(locator));
+    }
+
     @Override
     public InputStream open(String locator) throws IOException {
         if (isLegacyLocalPath(locator)) {
@@ -110,7 +128,8 @@ public final class MobileRelayOssBlobStore implements MobileRelayBlobStore, Auto
         } catch (Exception e) {
             // OSSException/ClientException 是 RuntimeException：catch-all 才保得住
             // 「删不掉不挡 ACK」的语义（形状照抄 MeetingOssClientImpl.deleteQuietly）
-            log.warn("删除中转 blob 失败，留给桶生命周期兜底: {}", locator, e);
+            // 只记异常类名：对象键与异常文字里可能带账号标识（dev-board#2701 复审第 4 轮 F5）
+            log.warn("删除中转 blob 失败，留给桶生命周期兜底: {}", e.getClass().getSimpleName());
         }
     }
 

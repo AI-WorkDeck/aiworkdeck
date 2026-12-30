@@ -6,18 +6,27 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { after, before, test } from 'node:test'
 import puppeteer from 'puppeteer-core'
+import { AI_AUTHOR } from '../../src/config/brand.js'
 
 const dataUrl = source => 'data:text/javascript;base64,' + Buffer.from(source).toString('base64')
-const grouping = dataUrl(await readFile(new URL('../../src/utils/reviewGrouping.js', import.meta.url), 'utf8'))
+const brand = dataUrl(`export const AI_AUTHOR = ${JSON.stringify(AI_AUTHOR)}`)
+const grouping = dataUrl((await readFile(new URL('../../src/utils/reviewGrouping.js', import.meta.url), 'utf8'))
+  .replace("'../config/brand.js'", JSON.stringify(brand)))
+const editorZh = dataUrl(await readFile(new URL('../../src/locales/zh-CN/editor.js', import.meta.url), 'utf8'))
+const editorEn = dataUrl(await readFile(new URL('../../src/locales/en-US/editor.js', import.meta.url), 'utf8'))
+const labels = dataUrl((await readFile(new URL('../../src/composables/reviewLabels.js', import.meta.url), 'utf8'))
+  .replace("'../locales/zh-CN/editor.js'", JSON.stringify(editorZh))
+  .replace("'../locales/en-US/editor.js'", JSON.stringify(editorEn)))
 const moduleUrl = dataUrl((await readFile(new URL('../../src/composables/zetaOfficeReviewBalloons.js', import.meta.url), 'utf8'))
-  .replace("'../utils/reviewGrouping.js'", JSON.stringify(grouping)))
+  .replace("'../utils/reviewGrouping.js'", JSON.stringify(grouping))
+  .replace("'./reviewLabels.js'", JSON.stringify(labels)))
 const vueUrl = dataUrl(await readFile(new URL('../../node_modules/vue/dist/vue.esm-browser.prod.js', import.meta.url), 'utf8'))
 let browser
 before(async () => {
   browser = await puppeteer.launch({
     executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     headless: true,
-    args: ['--no-sandbox'],
+    args: ['--no-sandbox', '--use-mock-keychain', '--password-store=basic'],
   })
 })
 after(async () => { await browser?.close() })

@@ -7,6 +7,7 @@ import com.checkba.controller.AuthController;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.tools.WebTools;
 import com.checkba.service.mobile.CloudStorageQuotaService;
+import com.checkba.service.mobile.MobileBillingService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.model.chat.ChatLanguageModel;
@@ -16,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.*;
 import java.time.Instant;
@@ -40,6 +42,7 @@ class MobileWorkspaceApiContractTest {
     @MockBean WebTools webTools;
     @MockBean CloudStorageQuotaService quota;
     @MockBean ChatModelFactory models;
+    @SpyBean MobileBillingService billing;
     static OpenApiInteractionValidator validator;
     @BeforeAll static void spec() throws Exception {
         String spec=new String(MobileWorkspaceApiContractTest.class.getResourceAsStream("/openapi/mobile-v1.yaml").readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
@@ -48,14 +51,17 @@ class MobileWorkspaceApiContractTest {
                 .withLevel("validation.request.path.missing",ValidationReport.Level.ERROR).build()).build();
     }
     @BeforeEach void setup() {
+        doReturn("ALLOW").when(billing).contentCheck(any(),any());
         when(quota.subscriptionQuota(anyLong())).thenReturn(1000L);
         when(quota.canRead(anyLong())).thenReturn(true);
+        when(quota.canReadBackups(anyLong())).thenReturn(true);
         when(quota.canWrite(anyLong())).thenReturn(true);
         when(quota.canUse(anyLong())).thenReturn(true);
         var model=mock(ChatLanguageModel.class);
         when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from("Synthetic response without external calls.")));
         when(model.generate(any(dev.langchain4j.data.message.ChatMessage[].class))).thenReturn(Response.from(AiMessage.from("Synthetic project summary.")));
         when(models.getPlatformChatModel(any(),any())).thenReturn(new ChatModelFactory.PlatformChatModel(model,"synthetic-model"));
+        when(models.getPlatformAnswerModel(any(),anyInt(),any())).thenReturn(new ChatModelFactory.PlatformChatModel(model,"synthetic-model"));
     }
     String register() throws Exception {
         String name="workspace_"+UUID.randomUUID();

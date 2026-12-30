@@ -452,6 +452,7 @@
     PENDING_COMMITTEE_REVIEW: ['panel.t.cloudPendingCommittee', '待指定委员终审'],
     APPROVED: ['panel.t.cloudApproved', '已通过'],
     REJECTED: ['panel.t.cloudRejected', '已拒绝'],
+    WITHDRAWN: ['access.workflow.withdrawn', '已撤回'],
   };
   function cloudStatusText(status) {
     const entry = CLOUD_STATUS[status];
@@ -471,13 +472,15 @@
     const box = node('div', null, 'cloud-link');
     if (item.cloudWorkflowId) {
       box.append(node('p', L('panel.t.cloudLinked', '已关联律所云端利冲：{0}', cloudStatusText(item.cloudWorkflowStatus)), 'hint'));
-      if (open) {
+      const withdrawn = item.cloudWorkflowStatus === 'WITHDRAWN';
+      if (open && !withdrawn) {
         const sync = node('button', L('panel.t.cloudSync', '取回云端终审结论'));
         sync.type = 'button';
         sync.addEventListener('click', () => linkCloud(sync, item.id));
         box.append(sync);
       }
-      return box;
+      // 云端申请撤回后会重新提交成一条新记录，本机收案要能改关联过去
+      if (!open || !withdrawn) return box;
     }
     const pick = node('button', L('panel.t.cloudLinkPick', '关联律所云端利冲'));
     pick.type = 'button';
@@ -485,7 +488,7 @@
       const result = await request('workflowOverview');
       if (epoch !== state.epoch) return;
       // 只有本人能看到全文（申请人、主办、委员）的云端记录才能关联
-      const records = (Array.isArray(result?.records) ? result.records : []).filter(r => r && r.id && r.clientName != null);
+      const records = (Array.isArray(result?.records) ? result.records : []).filter(r => r && r.id && r.clientName != null && r.status !== 'WITHDRAWN');
       if (!records.length) { notice(L('panel.t.cloudNone', '律所云端还没有你可以关联的利冲记录。'), true); return; }
       const select = node('select');
       select.setAttribute('aria-label', L('panel.t.cloudLinkPick', '关联律所云端利冲'));
@@ -1083,7 +1086,7 @@
     const key = trimmed && zhToKey.get(trimmed);
     if (!key) return s;
     const out = table[uiLocale]?.[key] ?? table['en-US']?.[key];
-    return out ? s.replace(trimmed, out) : s;
+    return out ? s.replace(trimmed, () => (window.awd?.brandText || String)(out)) : s;
   }
   function translateSubtree(root) {
     if (!root) return;
@@ -1105,6 +1108,7 @@
       curr = walk.nextNode();
     }
   }
+  const PAGE_TITLE = document.title + ' · [[brand]]';
   let localeObserverReady = false;
   function applyLocale(ctx) {
     let lang = ctx?.language || ctx?.locale || '';
@@ -1113,9 +1117,9 @@
     }
     const table = window.AWD_LAWFIRM_EXPENSE_L10N || {};
     uiLocale = !lang ? 'zh-CN' : table[lang] ? lang : String(lang).toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US';
+    document.title = (window.awd?.brandText || String)(tx(PAGE_TITLE));
     if (uiLocale === 'zh-CN') return;
     document.documentElement.lang = uiLocale;
-    document.title = tx(document.title);
     // 「业务分类」默认值是可编辑的输入值，不在文本节点里，单独换成当前语言
     const group = $('intake-department');
     if (group && group.value === '争议解决') group.value = tx('争议解决');

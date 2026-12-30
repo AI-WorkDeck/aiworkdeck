@@ -15,6 +15,14 @@ export function stashChatDraft(storage, text, now = Date.now()) {
   } catch (e) { /* storage unavailable: nothing to carry */ }
 }
 
+/** The question with this text was sent after all: drop its stash. A stash with other words stays. */
+export function dropChatDraft(storage, text) {
+  try {
+    const entry = storage.get(CHAT_DRAFT_CARRY_KEY)
+    if (entry && entry.text === text) storage.remove(CHAT_DRAFT_CARRY_KEY)
+  } catch (e) { /* storage unavailable: nothing to drop */ }
+}
+
 /** Take (and remove) a fresh carried draft; stale or malformed stashes are dropped. */
 export function takeChatDraft(storage, now = Date.now(), maxAgeMs = CHAT_DRAFT_CARRY_MAX_AGE_MS) {
   let entry = null

@@ -3,13 +3,17 @@
 
 package com.checkba.service.vault;
 
+import com.checkba.util.LogSafe;
+import com.checkba.model.entity.ProjectFile;
 import com.checkba.service.AppLanguageScope;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.AllowedModels;
+import com.checkba.service.ai.IntlPlatformPrices;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.ModelPriceDisplayService;
 import com.checkba.service.ai.PlatformAiUserScope;
 import com.checkba.service.ai.TokenUsageService;
+import com.checkba.service.ai.extraction.ExtractionCostService;
 import com.checkba.config.AiModelProperties;
 import com.checkba.service.sensitive.SensitiveRecoveryKit;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -23,6 +27,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,6 +50,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -53,7 +59,7 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>只读源文件夹（原文件不动）；每份文件转成文本 → AI 写标题/摘要/要点/标签/分类 → 一次 AI 归类
  * （主题文件夹 + 相关文件）→ 每份一篇笔记（含 [[链接]] 与原文全文）+ 一篇总目录。
- * 进度存在 {@code <user.home>/.aiworkdeck/vault-onboarding/job.json}：暂停、AI 不可用、应用退出后都能接着做，
+ * 进度存在 {@code ${awd.data-dir}/vault-onboarding/job.json}：暂停、AI 不可用、应用退出后都能接着做，
  * 已读完的文件不重复花 AI 额度，已写出的笔记不重复写。
  */
 @Service
@@ -91,7 +97,8 @@ public class VaultOnboardingService {
         Estimate estimate(int files, long chars);
     }
 
-    public record Estimate(String currency, double amount, String channel) {}
+    /** {@code amount} 为 null = 单价未知（界面说「暂时无法估算」）；本地模型是 0。 */
+    public record Estimate(String currency, Double amount, String channel) {}
 
     public record SourceFile(String path, String name, String kind, long size) {}
 
@@ -144,7 +151,7 @@ public class VaultOnboardingService {
         public String path;        // 源文件夹内的相对路径（/ 分隔）
         public String kind;
         public String state;       // pending | read | written | skipped | failed
-        public String reason;      // unsupported | too_large | limit | protected | no_text | read_failed | ai_failed | write_failed
+        public String reason;      // unsupported | too_large | limit | protected | ai_blocked | no_text | read_failed | ai_failed | write_failed
         public String title;
         public String category;
         public String summary;
@@ -154,11 +161,13 @@ public class VaultOnboardingService {
         public String noteName;
         public List<Integer> related = new ArrayList<>();
         public String notePath;
+        public String sourceUid;   // when it is a file of one of the projects (dev-board#2801)
     }
 
     private final VaultService vault;
     private final Converter converter;
     private final Ai ai;
+    private final VaultAiMarks aiMarks;
     private final Pricing pricing;
     private final Executor executor;
     private final int parallelism;
@@ -175,8 +184,8 @@ public class VaultOnboardingService {
 
     @Autowired
     public VaultOnboardingService(VaultService vault, VaultDocumentConverter converter, ChatModelFactory models,
-                                  TokenUsageService usage,
-                                  ObjectProvider<ModelPriceDisplayService> priceDisplay,
+                                  TokenUsageService usage, ExtractionCostService costs,
+                                  ObjectProvider<ModelPriceDisplayService> priceDisplay, VaultAiMarks aiMarks,
                                   ObjectProvider<com.checkba.service.account.AccountService> account) {
         this.savedBy = () -> {
             var acc = account.getIfAvailable();
@@ -184,14 +193,15 @@ public class VaultOnboardingService {
         };
         this.vault = vault;
         this.converter = converter::toMarkdown;
+        this.aiMarks = aiMarks;
         this.ai = new Ai() {
             @Override
             public String complete(Long userId, String system, String user) {
                 return PlatformAiUserScope.call(userId, () -> {
-                    var response = models.getAuxChatModel(Duration.ofSeconds(120))
-                            .generate(List.of(SystemMessage.from(system), UserMessage.from(user)));
+                    var model = models.getAuxChatModel(Duration.ofSeconds(120));
+                    var response = model.generate(List.of(SystemMessage.from(system), UserMessage.from(user)));
                     if (response.tokenUsage() != null) {
-                        usage.recordUsage(null, userId, models.auxModelIdInEffect(), response.tokenUsage(), "vault-onboarding");
+                        usage.recordUsage(null, userId, models.modelIdOf(model), response.tokenUsage(), "vault-onboarding");
                     }
                     return response.content() == null ? "" : String.valueOf(response.content().text());
                 });
@@ -202,7 +212,7 @@ public class VaultOnboardingService {
                 models.ensurePaidAccess(userId);
             }
         };
-        this.pricing = (files, chars) -> estimate(models, priceDisplay.getIfAvailable(), files, chars);
+        this.pricing = (files, chars) -> estimate(models, priceDisplay.getIfAvailable(), costs, files, chars);
         this.ownExecutor = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "vault-onboarding");
             t.setDaemon(true);
@@ -213,9 +223,10 @@ public class VaultOnboardingService {
     }
 
     /** 测试用：假 AI、假转换、同步执行。 */
-    VaultOnboardingService(VaultService vault, Converter converter, Ai ai, Pricing pricing, Executor executor, int parallelism) {
+    VaultOnboardingService(VaultService vault, Converter converter, Ai ai, VaultAiMarks aiMarks, Pricing pricing, Executor executor, int parallelism) {
         this.vault = vault;
         this.converter = converter;
+        this.aiMarks = aiMarks;
         this.ai = ai;
         this.pricing = pricing;
         this.executor = executor;
@@ -231,16 +242,31 @@ public class VaultOnboardingService {
 
     // ---------------------------------------------------------------- 估算与浏览
 
-    /** 估算 AI 费用：每份读入 ≤ MAX_AI_CHARS 字（按 1 字 ≈ 1 token 取上限）+ 指令开销，再加一次归类。 */
+    /**
+     * 估算 AI 费用：每份读入 ≤ MAX_AI_CHARS 字（按 1 字 ≈ 1 token 取上限）+ 指令开销，再加一次归类。
+     * 按真正发出去的模型计价；国内平台用 {@link ExtractionCostService} 的目录价，模型或单价未知时金额为 null，
+     * 不拿别的模型的价顶替（dev-board#2837）。
+     */
     static Estimate estimate(ChatModelFactory models, ModelPriceDisplayService priceDisplay,
-                             int files, long chars) {
+                             ExtractionCostService costs, int files, long chars) {
         AiModelProperties.Provider provider = models.resolveProvider();
-        if (provider == AiModelProperties.Provider.OLLAMA) return new Estimate("USD", 0, "local");
-        AllowedModels model = AllowedModels.fromId(models.auxModelIdInEffect());
-        if (model == null) model = AllowedModels.QWEN_3_7_FLASH;
-        AllowedModels.PriceTier tier = model.priceTierFor(0);
+        if (provider == AiModelProperties.Provider.OLLAMA) return new Estimate("USD", 0d, "local");
+        // dev-board#2863: the user's own provider bills this work; we do not know its price, so no amount is shown
+        if (models.usesOwnAccount()) return new Estimate("USD", null, "own");
+        String modelId = models.auxModelIdInEffect();
         double inTokens = chars + files * 1050.0;
         double outTokens = files * 650.0;
+        if (costs.domesticPlatform()) {
+            ExtractionCostService.Rate rate = costs.rate();
+            BigDecimal cents = costs.estimateCents(modelId, (long) inTokens, (long) outTokens, 0, rate);
+            return new Estimate(rate.currency(), cents == null ? null : cents.doubleValue() / 100, "platform");
+        }
+        AllowedModels model = AllowedModels.fromId(modelId);
+        if (model == null) {
+            return new Estimate("USD", null, provider == AiModelProperties.Provider.AWD_CLOUD ? "platform" : "byok");
+        }
+        AllowedModels.PriceTier platform = models.intlPlatform() ? IntlPlatformPrices.tier(model.getModelId(), 0) : null;
+        AllowedModels.PriceTier tier = platform != null ? platform : model.priceTierFor(0);
         double usd = (inTokens * tier.inputPricePerM() + outTokens * tier.outputPricePerM()) / 1_000_000d;
         if (provider == AiModelProperties.Provider.AWD_CLOUD) {
             ModelPriceDisplayService.ChargedRate rate = priceDisplay == null ? null : priceDisplay.currentRate();
@@ -250,7 +276,7 @@ public class VaultOnboardingService {
         return new Estimate("USD", usd, "byok");
     }
 
-    public Scan scan(String source) throws IOException {
+    public Scan scan(Long userId, String source) throws IOException {
         Path dir = checkSource(source);
         List<SourceFile> files = new ArrayList<>();
         List<Skip> skipped = new ArrayList<>();
@@ -265,8 +291,9 @@ public class VaultOnboardingService {
             kinds.merge(f.kind(), 1, Integer::sum);
             chars += "text".equals(f.kind()) ? Math.min(MAX_AI_CHARS, f.size() / 2 + 1) : MAX_AI_CHARS;
         }
+        long totalChars = chars;
         return new Scan(dir.toString(), dir.getFileName().toString(), files, kinds, skipped,
-                pricing.estimate(files.size(), chars), Place.of(vault.selection()));
+                PlatformAiUserScope.call(userId, () -> pricing.estimate(files.size(), totalChars)), Place.of(vault.selection()));
     }
 
     private record Found(String rel, String kind, long size, String reason) {}
@@ -287,6 +314,7 @@ public class VaultOnboardingService {
     /** 按路径排序遍历：跳过 . 开头、Word 锁文件 ~$、知识库本身（知识库在资料文件夹里面时）。 */
     private List<Found> walk(Path dir) throws IOException {
         Path vaultRoot = vault.root();
+        Predicate<Path> keptFromAi = aiMarks.onDisk();
         List<Found> out = new ArrayList<>();
         Files.walkFileTree(dir, Set.of(), MAX_DEPTH, new SimpleFileVisitor<>() {
             @Override
@@ -307,6 +335,7 @@ public class VaultOnboardingService {
                 String reason = null;
                 if (SensitiveRecoveryKit.isRecoveryFile(name)) reason = "protected";
                 else if (kind == null) reason = "unsupported";
+                else if (keptFromAi.test(file)) reason = "ai_blocked";
                 else if (attrs.size() > MAX_FILE_BYTES) reason = "too_large";
                 out.add(new Found(rel, kind, attrs.size(), reason));
                 return FileVisitResult.CONTINUE;
@@ -507,7 +536,10 @@ public class VaultOnboardingService {
                     save();
                 }
             }
-            if (!job.planned) organise(userId);
+            if (!job.planned) {
+                leaveOutKeptFromAi(dir);
+                organise(userId);
+            }
             if (pauseRequested.get()) {
                 stop(null, null);
                 return;
@@ -523,7 +555,7 @@ public class VaultOnboardingService {
             // 用户暂停：状态已存
         } catch (Exception e) {
             if (vaultChanged()) return;
-            log.warn("vault onboarding stopped: {}", e.toString());
+            log.warn("vault onboarding stopped: {}", LogSafe.why(e));
             stop("io_error", e.getMessage());
         }
     }
@@ -535,7 +567,7 @@ public class VaultOnboardingService {
         try {
             save();
         } catch (IOException e) {
-            log.warn("vault onboarding: cannot save state: {}", e.toString());
+            log.warn("vault onboarding: cannot save state: {}", LogSafe.why(e));
         }
     }
 
@@ -579,7 +611,19 @@ public class VaultOnboardingService {
         return true;
     }
 
+    /** A file can be kept from the AI after it was read: its title and summary do not go out either. */
+    private void leaveOutKeptFromAi(Path dir) {
+        Predicate<Path> keptFromAi = aiMarks.onDisk();
+        for (Item it : job.items) {
+            if ("read".equals(it.state) && keptFromAi.test(dir.resolve(it.path))) finish(it, "skipped", "ai_blocked");
+        }
+    }
+
     private void readOne(Long userId, Path dir, Item it, AtomicReference<String> aiDown) {
+        if (aiMarks.onDisk().test(dir.resolve(it.path))) {
+            finish(it, "skipped", "ai_blocked");
+            return;
+        }
         String text;
         try {
             text = converter.toText(dir.resolve(it.path));
@@ -616,7 +660,7 @@ public class VaultOnboardingService {
         try {
             save();
         } catch (IOException e) {
-            log.warn("vault onboarding: cannot save state: {}", e.toString());
+            log.warn("vault onboarding: cannot save state: {}", LogSafe.why(e));
         }
     }
 
@@ -711,7 +755,7 @@ public class VaultOnboardingService {
             try {
                 plan = parseJson(ai.complete(userId, organisePrompt(), lines.toString()));
             } catch (Exception e) {
-                log.info("vault onboarding: organise call failed, using per-file topics: {}", e.toString());
+                log.info("vault onboarding: organise call failed, using per-file topics: {}", LogSafe.why(e));
             }
             if (plan != null) {
                 for (JsonNode f : plan.path("folders")) {
@@ -801,13 +845,20 @@ public class VaultOnboardingService {
                 throw new Paused();
             }
             if (!"read".equals(it.state)) continue;
+            Path source = dir.resolve(it.path);
+            if (aiMarks.onDisk().test(source)) {
+                finish(it, "skipped", "ai_blocked");
+                continue;
+            }
+            ProjectFile file = aiMarks.fileAt(source);
+            if (file != null) it.sourceUid = file.getUid();
             String original;
             try {
-                original = converter.toText(dir.resolve(it.path));
+                original = converter.toText(source);
             } catch (Exception e) {
                 original = null;
             }
-            String content = noteContent(it, byId, original);
+            String content = noteContent(it, file, byId, original);
             String rel = it.folder + "/" + it.noteName + ".md";
             try {
                 rel = createOrAdopt(rel, content);
@@ -854,13 +905,18 @@ public class VaultOnboardingService {
         }
     }
 
-    private String noteContent(Item it, Map<Integer, Item> byId, String original) {
+    private String noteContent(Item it, ProjectFile file, Map<Integer, Item> byId, String original) {
         StringBuilder md = new StringBuilder("---\n");
         if (!it.tags.isEmpty()) {
             md.append("tags:\n");
             for (String t : it.tags) md.append("  - ").append(t).append('\n');
         }
         md.append("source: \"").append(it.path.replace("\"", "'").replace("\\", "/")).append("\"\n");
+        if (file != null) {
+            md.append(VaultReview.SOURCE_FILE).append(": ").append(file.getId()).append('\n');
+            md.append(VaultReview.SOURCE_PROJECT).append(": ").append(file.getProjectId()).append('\n');
+            md.append(VaultReview.SOURCE_UID).append(": ").append(file.getUid()).append('\n');
+        }
         // 整理出来的笔记一律「待核」，记下是谁整理的：他自己不能把它们标为已核（dev-board#2472）
         md.append(VaultReview.REVIEW).append(": ").append(VaultReview.PENDING).append('\n');
         String[] by = savedBy == null ? null : savedBy.get();
@@ -924,7 +980,11 @@ public class VaultOnboardingService {
             }
             md.append('\n');
         }
-        return md.toString().strip() + "\n";
+        String uids = job.items.stream().filter(it -> "written".equals(it.state)).map(it -> it.sourceUid)
+                .filter(java.util.Objects::nonNull).distinct().collect(java.util.stream.Collectors.joining(","));
+        // The index repeats a line about each file, so it counts as a copy of all of them
+        String index = md.toString().strip() + "\n";
+        return uids.isEmpty() ? index : VaultReview.withProps(index, Map.of(VaultReview.SOURCE_UID, uids));
     }
 
     // ---------------------------------------------------------------- 视图与持久化
@@ -934,7 +994,7 @@ public class VaultOnboardingService {
         try {
             now = vault.selection();
         } catch (IOException e) {
-            log.debug("vault onboarding: vault folder not available: {}", e.toString());
+            log.debug("vault onboarding: vault folder not available: {}", LogSafe.why(e));
         }
         int read = 0, written = 0, skipped = 0, total = 0;
         List<ItemView> items = new ArrayList<>();
@@ -964,11 +1024,11 @@ public class VaultOnboardingService {
 
     /** 浏览时就排除的（格式不支持、太大、超出上限、受保护）不算进「要整理的份数」。 */
     private static boolean isScanSkip(String reason) {
-        return reason != null && Set.of("unsupported", "too_large", "limit", "protected").contains(reason);
+        return reason != null && Set.of("unsupported", "too_large", "limit", "protected", "ai_blocked").contains(reason);
     }
 
     private static Path jobFile() {
-        return Path.of(System.getProperty("user.home"), ".aiworkdeck", "vault-onboarding", "job.json");
+        return com.checkba.brand.BrandConfig.get().dataDir().resolve("vault-onboarding/job.json");
     }
 
     private Job job() {
@@ -981,7 +1041,7 @@ public class VaultOnboardingService {
                     // 上次退出时还在整理：当作暂停，等用户点「继续」
                     if ("running".equals(job.status)) job.status = "paused";
                 } catch (IOException e) {
-                    log.warn("vault onboarding: unreadable state, ignoring: {}", e.toString());
+                    log.warn("vault onboarding: unreadable state, ignoring: {}", LogSafe.why(e));
                     job = null;
                 }
             }

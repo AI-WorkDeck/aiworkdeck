@@ -28,7 +28,9 @@ public class ImController {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) throw new IllegalArgumentException("请先登录");
         Map<String,Object> body = readBody(request, mapper, service.maxRequestBytes());
-        return Map.of("code", 0, "data", service.executeRequest(userId, ImService.string(body, "action"), params(body)));
+        String action = ImService.string(body, "action");
+        if ("agentReply".equals(action)) AuthController.personAsks(userId);
+        return Map.of("code", 0, "data", service.executeRequest(userId, action, params(body)));
     }
 
     /** Bound raw JSON before parsing, including requests using chunked transfer encoding. */

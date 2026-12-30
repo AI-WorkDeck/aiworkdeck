@@ -41,6 +41,7 @@ public class TelemetryService {
     private final InstallIdentityService identity;
     private final ObjectMapper mapper = new ObjectMapper();
     private final String appVersion;
+    private com.checkba.service.site.SiteProfileService sites;
 
     /**
      * 队列容量：类注释一直写着"有界队列，满了直接丢"，但此前用
@@ -74,6 +75,15 @@ public class TelemetryService {
         this.appVersion = appVersion;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSites(com.checkba.service.site.SiteProfileService sites) {
+        this.sites = sites;
+    }
+
+    private String site() {
+        return sites == null ? null : sites.statisticsSite();
+    }
+
     /** 记录一条事件；attrs 可为 null。任何异常吞掉，不影响业务。 */
     public void record(String eventName, Map<String, Object> attrs) {
         recordInternal(eventName, null, attrs);
@@ -103,15 +113,16 @@ public class TelemetryService {
                 }
             }
             Instant now = Instant.now();
+            String site = site(); // 在调用方线程上取：排队期间切站，数据仍属于收集时的站点
             String convKey = conversationId == null ? null : identity.convKey(conversationId);
-            executor.execute(() -> persist(eventName, clean, convKey, now));
+            executor.execute(() -> persist(eventName, clean, convKey, now, site));
         } catch (Exception e) {
             // 采集绝不影响业务
             dropped.incrementAndGet();
         }
     }
 
-    private void persist(String eventName, Map<String, Object> clean, String convKey, Instant ts) {
+    private void persist(String eventName, Map<String, Object> clean, String convKey, Instant ts, String site) {
         try {
             TelemetryEvent ev = new TelemetryEvent();
             ev.setTs(ts);
@@ -119,6 +130,7 @@ public class TelemetryService {
             ev.setAttrs(clean.isEmpty() ? null : mapper.writeValueAsString(clean));
             ev.setConvKey(convKey);
             ev.setAppVersion(appVersion);
+            ev.setSite(site);
             repository.save(ev);
         } catch (Exception e) {
             dropped.incrementAndGet();

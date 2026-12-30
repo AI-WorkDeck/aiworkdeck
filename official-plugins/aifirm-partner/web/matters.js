@@ -985,7 +985,7 @@
   const linkKey = () => S.office + ':' + S.selected
   const linkOf = () => (S.links || {})[linkKey()]
   async function saveLink(v) { S.links = { ...(S.links || {}), [linkKey()]: { ...(linkOf() || {}), ...v } }; await awd.storage.set('links', S.links).catch(() => {}) }
-  // The office's jurisdiction for AI WorkDeck's conflict check (#2010): US → ABA Model Rules; other codes → neutral wording.
+  // The office's jurisdiction for the app's conflict check (#2010): US → ABA Model Rules; other codes → neutral wording.
   // Plain US for Silicon Valley: a desk lawyer may be admitted in another state (dev-board#2032).
   const JURISDICTION = { sv: 'US', tw: 'TW', jp: 'JP', sg: 'SG' }
   const lf = async (action, params) => { const r = await awd.lawfirm.request(action, params); return r && r.data !== undefined ? r.data : r }

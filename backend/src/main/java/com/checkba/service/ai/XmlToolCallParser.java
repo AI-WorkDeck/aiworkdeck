@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -97,6 +98,32 @@ public class XmlToolCallParser {
      */
     public static boolean containsUnexecutedCallAttempt(String content) {
         return content != null && CALL_ATTEMPT.matcher(CODE_SPAN.matcher(content).replaceAll("")).find();
+    }
+
+    /** 完整的 {@code <tool_code>}（组 1）与代码示例，谁在前算谁的：调用参数里的围栏不是示例，示例里的调用不是调用。 */
+    private static final Pattern CALL_OR_EXAMPLE = Pattern.compile(
+            "(?s)(<tool_code>.*?</tool_code>)|" + CODE_SPAN.pattern() + "|<code>.*?</code>");
+    private static final Pattern EMPTY_WRAPPER = Pattern.compile("<(tool_calls?|function_calls?)>\\s*(?:</\\1>|$)");
+    private static final Pattern ATTEMPT_NAME = Pattern.compile("<function=([A-Za-z_]\\w*)|<tool_code>\\s*([A-Za-z_]\\w*)"
+            + "|<([A-Za-z_]\\w*)>\\s*<parameter=|\"name\"\\s*:\\s*\"([A-Za-z_]\\w*)\"");
+
+    /** 去掉代码示例后的正文；完整的 {@code <tool_code>} 照留。 */
+    static String withoutCodeExamples(String content) {
+        return CALL_OR_EXAMPLE.matcher(content).replaceAll(m -> m.group(1) == null ? "" : Matcher.quoteReplacement(m.group(1)));
+    }
+
+    /**
+     * 除了已经解析出来的这些调用，正文里还有没有写坏或没写完的调用（代码示例不算）；有就返回它的工具名，看不出名字返回空串。
+     */
+    static Optional<String> brokenCall(String content, List<ParsedCall> parsed) {
+        String rest = CALL_OR_EXAMPLE.matcher(content).replaceAll("");
+        for (ParsedCall call : parsed) rest = rest.replace(call.rawCode(), "");
+        rest = EMPTY_WRAPPER.matcher(rest).replaceAll("");
+        if (!CALL_ATTEMPT.matcher(rest).find()) return Optional.empty();
+        Matcher name = ATTEMPT_NAME.matcher(rest);
+        if (!name.find()) return Optional.of("");
+        for (int g = 1; g <= name.groupCount(); g++) if (name.group(g) != null) return Optional.of(name.group(g));
+        return Optional.of("");
     }
 
     /** 整轮只有 {@code <thinking>}（可带 {@code <title>}），没有任何给用户看的正文（gap R4）。 */
@@ -526,7 +553,13 @@ public class XmlToolCallParser {
     }
 
     ParsedCall parseSingle(String code) {
-        // 1. run_python 最优先：其 code 参数内经常包含其他工具名，必须整体提取
+        // 1. JSON 风格整体参数：tool({"key":"value"})。形状锚死在首尾，先于 run_python 的专用提取，参数一个字不改
+        String jsonArgs = tryExtractJsonObjectArgs(code);
+        if (jsonArgs != null) {
+            return new ParsedCall(resolveToolName(code), jsonArgs, code);
+        }
+
+        // 2. run_python 其次：其 code 参数内经常包含其他工具名，必须整体提取
         if (code.startsWith("run_python(") || code.contains("run_python(code=")) {
             String pythonCode = extractPythonCodeArg(code);
             cn.hutool.json.JSONObject args = new cn.hutool.json.JSONObject();
@@ -534,14 +567,8 @@ public class XmlToolCallParser {
             return new ParsedCall("run_python", args.toString(), code);
         }
 
-        // 2. 解析调用名：优先取括号前的函数名（含 xx.yy 前缀时取 yy）
+        // 3. 解析调用名：优先取括号前的函数名（含 xx.yy 前缀时取 yy）
         String toolName = resolveToolName(code);
-
-        // 3. JSON 风格整体参数：tool({"key":"value"})
-        String jsonArgs = tryExtractJsonObjectArgs(code);
-        if (jsonArgs != null) {
-            return new ParsedCall(toolName, jsonArgs, code);
-        }
 
         String quoteError = namedStringQuoteError(code, toolName);
         if (quoteError != null) {
@@ -1029,7 +1056,7 @@ public class XmlToolCallParser {
             return value.toString();
         } catch (Exception e) {
             log.warn("Failed to extract arg {} from code {}", key,
-                    code.length() > 200 ? code.substring(0, 200) + "..." : code);
+                    LogSafe.chars(code));
             return null;
         }
     }
@@ -1091,7 +1118,7 @@ public class XmlToolCallParser {
             extracted = extracted.replace("\\\\", "\\");
             return extracted;
         } catch (Exception e) {
-            log.warn("Failed to extract Python code from: {}", input, e);
+            log.warn("Failed to extract Python code from: {}", LogSafe.chars(input), LogSafe.trace(e));
             return "";
         }
     }
@@ -1145,7 +1172,7 @@ public class XmlToolCallParser {
             }
             return json.toString();
         } catch (Exception e) {
-            log.warn("Failed to parse tool args from code: {}", code, e);
+            log.warn("Failed to parse tool args from code: {}", LogSafe.chars(code), LogSafe.trace(e));
             return "{}";
         }
     }

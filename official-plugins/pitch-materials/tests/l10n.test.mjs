@@ -23,7 +23,10 @@ test('all 20 locales exist with the same keys and placeholders as zh-CN', () => 
 })
 
 test('every key the panel uses is defined, including dynamic families', () => {
-  const src = readFileSync(new URL('../web/panel.js', import.meta.url), 'utf8') + readFileSync(new URL('../web/pitch-core.js', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../web/panel.js', import.meta.url), 'utf8')
+    + readFileSync(new URL('../web/pitch-core.js', import.meta.url), 'utf8')
+    + readFileSync(new URL('../web/leads-core.js', import.meta.url), 'utf8')
+    + readFileSync(new URL('../web/auto-bid.js', import.meta.url), 'utf8')
   const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8')
   const used = new Set([...src.matchAll(/t\('(panel\.[\w.]+[\w])'/g)].map((m) => m[1]).concat([...html.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1])))
   const dynamic = {
@@ -35,6 +38,8 @@ test('every key the panel uses is defined, including dynamic families', () => {
     'panel.share.scope.': ['private', 'team', 'firm'],
     'panel.quote.col.': ['item', 'basis', 'amount'],
     'panel.col.': ['no', 'kind', 'requirement', 'score', 'status', 'evidence', 'gap', 'note', 'source'],
+    'panel.gen.': ['bidProjectPrefix', 'defaultLeadName', 'defaultBuyer'],
+    'panel.notice.': ['filename', 'title', 'leadId', 'buyer', 'agency', 'region', 'industry', 'budget', 'type', 'published', 'deadline', 'sourceUrl', 'bodyHeading', 'attachmentsHeading', 'colon'],
     'panel.err.': ['not_signed_in', 'no_project', 'bad_params', 'bad_action', 'bad_library', 'library_too_large', 'matrix_too_large', 'quote_missing',
       'quote_rate_missing', 'quote_empty', 'bad_amount', 'template_missing', 'template_kind', 'template_too_large', 'template_invalid', 'item_missing', 'quota', 'permission', 'failed']
   }

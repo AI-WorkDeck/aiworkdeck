@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.localcore;
 
+import com.checkba.service.AiAssistantFiles;
+import com.checkba.service.ProjectProfileService;
+
 import javax.sql.DataSource;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -55,6 +58,72 @@ public final class LocalCoreStore {
     public record IdentityCandidate(long userId, String username, String displayName, long projectCount, long fileCount) {}
     public record FileTarget(long id, long projectId, String uid, String storageKey, String externalPath,
                              Path path, Actor actor, boolean canWrite, String name, String fileType) {}
+
+    com.checkba.storage.OfficeInputRecoveryStore inputRecovery(long projectId) {
+        return new com.checkba.storage.OfficeInputRecoveryStore(
+                com.checkba.storage.RetainedOriginalStore.forProject(storageRoot, projectId));
+    }
+
+    private boolean needsRetainedOriginal(Connection connection, FileTarget target) throws SQLException {
+        if (target.externalPath() == null || target.externalPath().isBlank()) {
+            Map<String, Object> project = project(connection, target.projectId());
+            if (!Boolean.TRUE.equals(project.get("versionOptOut")) && originalInHistory(target, target.path(), string(project, "uid"))) return false;
+        }
+        return true;
+    }
+
+    /** Only proven byte-for-byte history permits omission of a retained original. Never creates a repo. */
+    private boolean originalInHistory(FileTarget target, Path beforeImage, String projectUid) {
+        Path gitDir = storageRoot.resolve("repos").resolve("project-" + target.projectId() + ".git");
+        String prefix = "projects/" + target.projectId() + "/";
+        if (projectUid == null || !target.storageKey().startsWith(prefix) || !Files.isDirectory(gitDir, LinkOption.NOFOLLOW_LINKS)) return false;
+        try (var repo = new org.eclipse.jgit.storage.file.FileRepositoryBuilder().setGitDir(gitDir.toFile()).setMustExist(true).build();
+             var walk = new org.eclipse.jgit.revwalk.RevWalk(repo)) {
+            if (!projectUid.equals(repo.getConfig().getString("awd", null, "projectUid"))) return false;
+            var head = repo.resolve("HEAD");
+            if (head == null) return false;
+            var commit = walk.parseCommit(head);
+            try (var tree = org.eclipse.jgit.treewalk.TreeWalk.forPath(repo, target.storageKey().substring(prefix.length()), commit.getTree())) {
+                if (tree == null) return false;
+                var blob = repo.open(tree.getObjectId(0));
+                if (com.checkba.version.ProjectRepoService.hasObjectFormat(commit)
+                        && blob.getSize() <= com.checkba.version.objects.VersionObjectPointer.MAX_BYTES) {
+                    var pointer = com.checkba.version.objects.VersionObjectPointer.parse(blob.getBytes());
+                    if (pointer != null) {
+                        Path object = com.checkba.version.objects.LocalVersionObjectStore.path(storageRoot, target.projectId(), pointer.sha256());
+                        if (!Files.isRegularFile(object, LinkOption.NOFOLLOW_LINKS) || Files.size(object) != pointer.size()) return false;
+                        try (var input = Files.newInputStream(object, LinkOption.NOFOLLOW_LINKS)) { return sameBytes(input, beforeImage); }
+                    }
+                }
+                try (var input = blob.openStream()) { return sameBytes(input, beforeImage); }
+            }
+        } catch (IOException | RuntimeException unavailable) { return false; }
+    }
+
+    private static boolean sameBytes(java.io.InputStream historical, Path source) throws IOException {
+        try (var current = Files.newInputStream(source, LinkOption.NOFOLLOW_LINKS)) {
+            while (true) {
+                byte[] before = historical.readNBytes(65536), now = current.readNBytes(65536);
+                if (!java.util.Arrays.equals(before, now)) return false;
+                if (before.length == 0) return true;
+            }
+        }
+    }
+
+    void checkOfficeSave(Connection connection, FileTarget target, Path candidate, String session, long revision, Set<String> accepted, Map<String, Integer> intentionalRemovals)
+            throws IOException, SQLException {
+        if (!com.checkba.service.office.OfficeSaveGuard.supports(target.fileType())) return;
+        var context = new com.checkba.storage.PendingOfficeDraftStore.Context(target.actor().id(), target.uid(), session);
+        var pending = new com.checkba.service.office.OfficeSaveGuard(
+                com.checkba.storage.RetainedOriginalStore.forProject(storageRoot, target.projectId()))
+                .check(target.path(), candidate, target.fileType(), context, revision, accepted, needsRetainedOriginal(connection, target), intentionalRemovals);
+        if (pending != null) throw new com.checkba.service.office.OfficeSaveGuard.DecisionRequired("OFFICE_CONTENT_LOSS", pending, null);
+    }
+
+    void completeOfficeSave(long projectId, long actorId, String uid, String session, long revision) throws IOException {
+        new com.checkba.storage.PendingOfficeDraftStore(com.checkba.storage.RetainedOriginalStore.forProject(storageRoot, projectId))
+                .completeThrough(new com.checkba.storage.PendingOfficeDraftStore.Context(actorId, uid, session), revision);
+    }
 
     public static final class LocalCoreException extends IllegalStateException {
         private final String code;
@@ -141,8 +210,10 @@ public final class LocalCoreStore {
                     String value = string(field, "fieldValue");
                     if (value != null && !value.isBlank()) profile.put(string(field, "fieldKey"), value);
                 }
+                // 客户成员的卡片与 ProjectService 同一套规则：「下一步」与负责人只给律师
+                if (access.client()) profile.keySet().removeAll(ProjectProfileService.STAFF_ONLY_KEYS);
                 card.put("profile", profile); card.put("myRole", access.role());
-                Actor manager = actorById(c, number(project, "userId"));
+                Actor manager = access.client() ? null : actorById(c, number(project, "userId"));
                 card.put("managerId", manager == null ? null : manager.id());
                 card.put("managerName", manager == null ? null : manager.displayName());
                 card.put("managerAvatarUrl", manager == null ? null : manager.avatarUrl());
@@ -165,7 +236,8 @@ public final class LocalCoreStore {
     public List<Map<String, Object>> projectMembers(long projectId) throws SQLException {
         try (Connection c = dataSource.getConnection()) {
             Map<String, Object> project = project(c, projectId);
-            access(c, project, currentActor(c));
+            // 与 GET /api/projects/{id}/members 同一套规则：名单只给律师
+            if (access(c, project, currentActor(c)).client()) throw denied("MEMBERS_FORBIDDEN", 403);
             List<Map<String, Object>> result = query(c, "SELECT id, user_id, role, joined_at FROM project_member WHERE project_id=? ORDER BY id", projectId);
             long owner = number(project, "userId");
             if (result.stream().noneMatch(m -> number(m, "userId") == owner) && actorById(c, owner) != null) {
@@ -278,12 +350,29 @@ public final class LocalCoreStore {
         }
         Map<String, Object> file = file(c, projectId, fileId);
         if (!Boolean.FALSE.equals(file.get("isFolder"))) throw denied("NOT_A_FILE", 400);
-        if (access.client() && number(file, "userId") != actor.id() && !Boolean.TRUE.equals(file.get("clientVisible"))) throw denied("FILE_FORBIDDEN", 403);
+        // 与 ProjectFileAccessService.canRead 同一套规则
+        if (access.client() && ((number(file, "userId") != actor.id() && !Boolean.TRUE.equals(file.get("clientVisible")))
+                || aiAssistantFile(c, file))) throw denied("FILE_FORBIDDEN", 403);
+        // Names from case materials may be in it (dev-board#484). Whether the client may see them is not decided twice: refused here.
+        if (access.client() && one(c, "SELECT id FROM project_file WHERE id=? AND transcript_sources IS NOT NULL", fileId) != null)
+            throw denied("FILE_FORBIDDEN", 403);
         Path path = resolvePath(project, file);
         boolean canWrite = access.writable() && !protectedOriginal(c, project, file, path);
         if (write && !canWrite) throw denied("FILE_READ_ONLY", 403);
         return new FileTarget(fileId, projectId, string(file, "uid"), string(file, "filePath"),
                 string(file, "externalPath"), path, actor, canWrite, string(file, "name"), string(file, "fileType"));
+    }
+
+    /** Same answer as {@link AiAssistantFiles#contains}: up the parents to the folder at the project root. */
+    private static boolean aiAssistantFile(Connection c, Map<String, Object> file) throws SQLException {
+        Map<String, Object> current = file;
+        Set<Long> visited = new LinkedHashSet<>();
+        while (current != null && visited.size() < 64 && visited.add(number(current, "id"))) {
+            if (current.get("parentId") == null)
+                return Boolean.TRUE.equals(current.get("isFolder")) && AiAssistantFiles.FOLDER_NAME.equals(current.get("name"));
+            current = one(c, "SELECT id, parent_id, is_folder, name FROM project_file WHERE id=?", number(current, "parentId"));
+        }
+        return false;
     }
 
     private record Access(String role, boolean client, boolean writable) {}

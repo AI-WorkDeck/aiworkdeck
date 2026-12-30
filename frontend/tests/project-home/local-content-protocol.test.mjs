@@ -161,3 +161,11 @@ test('an unrelated protocol 404 on receipt lookup cannot authorize another PUT',
   } }), /FILE_NOT_FOUND/)
   assert.equal(calls, 1)
 })
+
+test('a typed pre-publication loss response carries its durable draft to the host', async () => {
+  const pending = await createLocalContentSave(metadata, Uint8Array.of(1, 2, 3))
+  const draft = { id: 'durable', findings: [{ kind: 'smartArt', fingerprint: 'b'.repeat(64), count: 4 }] }
+  await assert.rejects(saveLocalContent(pending, { send: async () => json(409, {
+    code: -1, reason: 'OFFICE_CONTENT_LOSS', writeState: 'not_started', draft,
+  }) }), error => error.reason === 'OFFICE_CONTENT_LOSS' && error.saveNotPublished === true && error.officeDraft.id === 'durable')
+})

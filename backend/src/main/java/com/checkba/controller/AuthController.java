@@ -48,7 +48,7 @@ public class AuthController {
 
     /**
      * 密码校验通过但还缺二次验证码时的响应 code（前端 api.js 据此弹验证码输入步骤，
-     * 与 4001 featureNotConfigured / 4003 quotaExceeded 同一族约定）。
+     * 与 4001 featureNotConfigured 同一族约定）。
      * data 里的 {@code method} 区分 totp / sms。
      */
     static final int CODE_SMS_REQUIRED = 4005;
@@ -63,7 +63,6 @@ public class AuthController {
     static final int CODE_PHONE_BINDING_REQUIRED = 4006;
 
     /** 认证器 App 里显示的服务名。 */
-    private static final String TOTP_ISSUER = "AI WorkDeck";
 
     /**
      * awdk 桥接限速的用户名维度占位：与真实用户名共用一套失败锁定，
@@ -185,7 +184,7 @@ public class AuthController {
      * 补绑期已过、账号仍未绑手机号时的拒登信封（spec §5）。
      *
      * <p>调用点必须落在**签发会话/设备令牌之前**——先签发再拒等于已经给出了一个能用的凭据，
-     * 客户端存下来照样能用。文案指向 {@code hi@aiworkdeck.com}：被锁在门外的人只剩这一个出口。
+     * 客户端存下来照样能用。文案指向 客服邮箱：被锁在门外的人只剩这一个出口。
      *
      * @return 需要拒登时返回 4006 信封；返回 null 表示放行，调用方据
      *         {@link PhoneLoginGuard.PhoneGate#MUST_BIND} 决定是否让客户端弹强制补绑。
@@ -197,9 +196,9 @@ public class AuthController {
         result.put("code", CODE_PHONE_BINDING_REQUIRED);
         result.put("message", LangText.of(
                 "该账号未绑定手机号，补绑期已于 " + deadline + " 结束。"
-                        + "请发邮件到 " + PhoneLoginGuard.SUPPORT_EMAIL + " 申请人工代绑。",
+                        + "请发邮件到 " + PhoneLoginGuard.supportEmail() + " 申请人工代绑。",
                 "This account has no phone number linked, and the grace period ended on " + deadline
-                        + ". Please email " + PhoneLoginGuard.SUPPORT_EMAIL + " to have it linked manually."));
+                        + ". Please email " + PhoneLoginGuard.supportEmail() + " to have it linked manually."));
         return result;
     }
 
@@ -602,6 +601,22 @@ public class AuthController {
     }
 
     /**
+     * 发登录验证码之前的密码校验：与 {@link #login} 同一把锁、同一套失败计数。
+     * 只包住「查锁定 → 比对 → 记失败」，不包发送——通道慢的时候不该让同一账号的下一个请求排队。
+     */
+    private User checkPasswordForCode(String ip, String username, String password) {
+        synchronized (authAbuseGuard.loginLock(ip, username)) {
+            authAbuseGuard.checkLoginAttempt(ip, username);
+            try {
+                return userService.login(username, password);
+            } catch (IllegalArgumentException e) {
+                authAbuseGuard.recordLoginFailure(ip, username);
+                throw e;
+            }
+        }
+    }
+
+    /**
      * 发送短信验证码。两个场景：
      * <ul>
      *   <li>{@code scene=login}：匿名但必须携带正确的用户名密码（否则该端点就是
@@ -629,15 +644,8 @@ public class AuthController {
                 }
                 phoneMasked = smsAuthService.sendBindCode(userId, request.getPhone());
             } else {
-                // login 场景：先过锁定闸再校验凭据，语义与 /login 完全一致
-                authAbuseGuard.checkLoginAttempt(ip, request.getUsername());
-                User user;
-                try {
-                    user = userService.login(request.getUsername(), request.getPassword());
-                } catch (IllegalArgumentException e) {
-                    authAbuseGuard.recordLoginFailure(ip, request.getUsername());
-                    throw e;
-                }
+                // login 场景：先过锁定闸再校验凭据，语义与 /login 完全一致；发送在锁外
+                User user = checkPasswordForCode(ip, request.getUsername(), request.getPassword());
                 phoneMasked = smsAuthService.sendLoginCode(user);
             }
             authAbuseGuard.recordCodeSend(ip);
@@ -674,10 +682,16 @@ public class AuthController {
         }
         try {
             var r = accountDeletionService.deleteAccount(userId);
+            // 对方服务器上没作废成的云端连接凭据：告诉用户是哪台，好去那边撤（dev-board#2701）
+            String message = r.unrevokedServers().isEmpty()
+                    ? LangText.of("账号已注销", "Account deleted")
+                    : com.checkba.service.account.AccountClosureText.get("remoteTokensNotRevoked",
+                            Map.of("servers", String.join(", ", r.unrevokedServers())));
             return Map.of("code", 0,
-                    "message", LangText.of("账号已注销", "Account deleted"),
+                    "message", message,
                     "data", Map.of("media", r.media(), "projects", r.projects(),
-                            "devices", r.devices(), "transfers", r.transfers()));
+                            "devices", r.devices(), "transfers", r.transfers(),
+                            "remoteTokensNotRevoked", r.unrevokedServers()));
         } catch (IllegalArgumentException e) {
             return Map.of("code", 1, "message", e.getMessage());
         }
@@ -689,7 +703,7 @@ public class AuthController {
         Long userId = getUserIdFromSession(sessionId);
         if (userId == null) return Map.of("code", GlobalExceptionHandler.CODE_UNAUTHENTICATED, "message", LangText.of("未登录", "Not signed in"));
         try {
-            var setup = secondFactorService.startSetup(userId, TOTP_ISSUER);
+            var setup = secondFactorService.startSetup(userId, com.checkba.brand.BrandConfig.get().text("ids.totpIssuer"));
             return Map.of("code", 0, "data", Map.of(
                     "secret", setup.secret(),
                     "provisioningUri", setup.provisioningUri()));
@@ -746,6 +760,19 @@ public class AuthController {
         }
     }
 
+    /** 管理员清零审核账号固定码当天的错误次数，不必等到次日或重启。 */
+    @PostMapping("/review-account/reset-attempts")
+    public Map<String, Object> resetReviewAccountAttempts(
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) return Map.of("code", GlobalExceptionHandler.CODE_UNAUTHENTICATED, "message", LangText.of("未登录", "Not signed in"));
+        if (!adminAccessService.isAdmin(userService.getUserById(userId))) {
+            return Map.of("code", 1, "message", LangText.of("仅系统管理员可执行该操作", "Only a system administrator can perform this action"));
+        }
+        reviewAccountGate.resetWrongCodes();
+        return Map.of("code", 0, "message", LangText.of("已清零", "Count reset"));
+    }
+
     /** 绑定/更换手机号（需已登录；验证码走 scene=bind 的 send-code）。 */
     @PostMapping("/sms/bind")
     public Map<String, Object> bindPhone(@RequestBody SmsBindRequest request,
@@ -796,15 +823,8 @@ public class AuthController {
                 }
                 emailMasked = mailAuthService.sendBindCode(userId, request.getEmail());
             } else {
-                // login 场景：先过锁定闸再校验凭据，语义与 /login 完全一致
-                authAbuseGuard.checkLoginAttempt(ip, request.getUsername());
-                User user;
-                try {
-                    user = userService.login(request.getUsername(), request.getPassword());
-                } catch (IllegalArgumentException e) {
-                    authAbuseGuard.recordLoginFailure(ip, request.getUsername());
-                    throw e;
-                }
+                // login 场景：先过锁定闸再校验凭据，语义与 /login 完全一致；发送在锁外
+                User user = checkPasswordForCode(ip, request.getUsername(), request.getPassword());
                 emailMasked = mailAuthService.sendLoginCode(user);
             }
             authAbuseGuard.recordCodeSend(ip);
@@ -851,7 +871,7 @@ public class AuthController {
     @PostMapping("/mail-login/send-code")
     public Map<String, Object> mailLoginSendCode(@RequestBody MailLoginRequest request,
                                                  jakarta.servlet.http.HttpServletRequest http) {
-        Map<String, Object> legacyRefusal = legacyOtpRefusal(request.getEmail());
+        Map<String, Object> legacyRefusal = legacyOtpRefusal(emailKey(request.getEmail()));
         if (legacyRefusal != null) return legacyRefusal;
         String ip = ClientIp.of(http);
         Map<String, Object> result = new HashMap<>();
@@ -877,11 +897,38 @@ public class AuthController {
     @PostMapping("/mail-login/verify")
     public Map<String, Object> mailLoginVerify(@RequestBody MailLoginRequest request,
                                                jakarta.servlet.http.HttpServletRequest http) {
-        Map<String, Object> legacyRefusal = legacyOtpRefusal(request.getEmail());
+        Map<String, Object> legacyRefusal = legacyOtpRefusal(emailKey(request.getEmail()));
         if (legacyRefusal != null) return legacyRefusal;
         String ip = ClientIp.of(http);
+        String lockKey = emailKey(request.getEmail());
+        // 同 /login：查锁定、比对、记失败在一把锁里完成
+        synchronized (authAbuseGuard.loginLock(ip, lockKey)) {
+            return mailLoginVerifyLocked(request, ip, lockKey);
+        }
+    }
+
+    /**
+     * 计数键与核销用同一个规范化标识。
+     */
+    private static String phoneKey(String phone) {
+        try {
+            return com.checkba.service.sms.SmsAuthService.normalizePhone(phone);
+        } catch (IllegalArgumentException e) {
+            return phone == null ? "" : phone.trim();
+        }
+    }
+
+    /** 同 {@link #phoneKey}，邮箱。 */
+    private static String emailKey(String email) {
+        try {
+            return com.checkba.service.mail.MailRouter.normalize(email);
+        } catch (IllegalArgumentException e) {
+            return email == null ? "" : email.trim();
+        }
+    }
+
+    private Map<String, Object> mailLoginVerifyLocked(MailLoginRequest request, String ip, String lockKey) {
         Map<String, Object> result = new HashMap<>();
-        String lockKey = request.getEmail() == null ? "" : request.getEmail().trim().toLowerCase();
         try {
             authAbuseGuard.checkLoginAttempt(ip, lockKey);
         } catch (IllegalArgumentException e) {
@@ -929,7 +976,7 @@ public class AuthController {
     @PostMapping("/sms-login/send-code")
     public Map<String, Object> smsLoginSendCode(@RequestBody SmsLoginRequest request,
                                                 jakarta.servlet.http.HttpServletRequest http) {
-        Map<String, Object> legacyRefusal = legacyOtpRefusal(request.getPhone());
+        Map<String, Object> legacyRefusal = legacyOtpRefusal(phoneKey(request.getPhone()));
         if (legacyRefusal != null) return legacyRefusal;
         String ip = ClientIp.of(http);
         Map<String, Object> result = new HashMap<>();
@@ -955,11 +1002,18 @@ public class AuthController {
     @PostMapping("/sms-login/verify")
     public Map<String, Object> smsLoginVerify(@RequestBody SmsLoginRequest request,
                                               jakarta.servlet.http.HttpServletRequest http) {
-        Map<String, Object> legacyRefusal = legacyOtpRefusal(request.getPhone());
+        Map<String, Object> legacyRefusal = legacyOtpRefusal(phoneKey(request.getPhone()));
         if (legacyRefusal != null) return legacyRefusal;
         String ip = ClientIp.of(http);
+        String lockKey = phoneKey(request.getPhone());
+        // 同 /login：查锁定、比对、记失败在一把锁里完成
+        synchronized (authAbuseGuard.loginLock(ip, lockKey)) {
+            return smsLoginVerifyLocked(request, ip, lockKey);
+        }
+    }
+
+    private Map<String, Object> smsLoginVerifyLocked(SmsLoginRequest request, String ip, String lockKey) {
         Map<String, Object> result = new HashMap<>();
-        String lockKey = request.getPhone() == null ? "" : request.getPhone().trim();
         try {
             authAbuseGuard.checkLoginAttempt(ip, lockKey);
         } catch (IllegalArgumentException e) {
@@ -1099,17 +1153,13 @@ public class AuthController {
                 throw e;
             }
 
-            // 带称呼：同码同称呼复用同一个客户用户（不再每次新建，见 createClientUser）
-            User user;
-            if (request.getDisplayName() != null && !request.getDisplayName().trim().isEmpty()) {
-                user = clientInvitationService.createClientUser(invitation, request.getDisplayName());
-            } else {
-                 // Fallback to the generic user linked to the invitation (legacy)
-                 user = userService.getUserById(invitation.getRelatedUserId());
-            }
+            // 带称呼：同码同称呼复用同一个客户用户（不再每次新建，见 createClientUser）；不带称呼登录成码对应的客户。
+            // The code and membership are checked again and the session stored under the code's lock (dev-board#2967).
+            ClientInvitationService.SignedIn signedIn = clientInvitationService.signIn(invitation, request.getDisplayName());
+            User user = signedIn.user();
             authAbuseGuard.recordLoginSuccess(ip, CLIENT_CODE_RATE_KEY);
 
-            String sessionId = userSessionService.issue(user.getId());
+            String sessionId = signedIn.sessionId();
             if (firmAudit != null) {
                 firmAudit.record(com.checkba.service.audit.FirmAuditLog.event("CLIENT", "CLIENT_PORTAL_LOGIN")
                         .actor(user.getId()).project(invitation.getProjectId()).detail("invitationType", invitation.getType()));
@@ -1208,10 +1258,32 @@ public class AuthController {
         return result;
     }
 
+    private static volatile com.checkba.service.ai.ServerAiRegion staticServerAiRegion;
+
+    /** 所有控制器都从 {@link #getUserIdFromSession} 认人，所以「这个人从哪个国家来」也只在那里记（dev-board#2990）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setServerAiRegion(com.checkba.service.ai.ServerAiRegion region) { staticServerAiRegion = region; }
+
     /**
      * 根据 sessionId 获取用户 ID（供其他 Controller 使用）
      */
     public static Long getUserIdFromSession(String sessionId) {
+        Long userId = resolveUserId(sessionId);
+        var region = staticServerAiRegion;
+        if (region != null) region.saw(userId);
+        return userId;
+    }
+
+    /**
+     * Call this only where the request itself is this person asking the AI, or opening the model list. Only that can make Claude
+     * available on our international server; every other request can only take it away (dev-board#2990).
+     */
+    public static void personAsks(Long userId) {
+        var region = staticServerAiRegion;
+        if (region != null) region.asked(userId);
+    }
+
+    private static Long resolveUserId(String sessionId) {
         // 设备令牌分支保持原样（团队服务器连接凭据，与本机登录解耦）
         if (sessionId != null
                 && sessionId.startsWith(com.checkba.service.DeviceTokenService.TOKEN_PREFIX)
@@ -1266,6 +1338,13 @@ public class AuthController {
     public Map<String, Object> issueDeviceToken(@RequestBody Map<String, String> body,
                                                 jakarta.servlet.http.HttpServletRequest http) {
         String ip = ClientIp.of(http);
+        // 与 /login 同一把锁、同一个计数
+        synchronized (authAbuseGuard.loginLock(ip, body.get("username"))) {
+            return issueDeviceTokenLocked(body, ip);
+        }
+    }
+
+    private Map<String, Object> issueDeviceTokenLocked(Map<String, String> body, String ip) {
         Map<String, Object> result = new HashMap<>();
         // 这也是一次密码登录，与 /login 共用同一套失败锁定
         try {

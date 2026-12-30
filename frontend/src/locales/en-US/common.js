@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Shared vocabulary reused across pages. Page-specific copy lives in its own namespace.
 export default {
+  productName: "[[brand]]",
   cloudAccessRefresh: "Cloud access has changed. Refresh the page or reopen the app before continuing. Local files will not be deleted.",
   workspaceSessionUnavailable: "Workspace session could not be restored",
   confirm: 'OK',
@@ -34,7 +35,6 @@ export default {
   requestFailedWithStatus: 'Request failed ({status})',
   tooManyRequests: 'Too many requests. Please wait a moment and try again',
   smsVerificationRequired: 'This action requires SMS verification',
-  freeQuotaExceeded: 'You have used all your free credits',
   serviceErrorRetryLater: 'Service error. Please try again later',
   loginExpired: 'Session expired. Please sign in again',
   uploadFailed: 'Upload failed',

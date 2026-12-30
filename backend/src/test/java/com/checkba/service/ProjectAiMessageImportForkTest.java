@@ -130,4 +130,46 @@ class ProjectAiMessageImportForkTest {
         assertEquals(33L, copies.get(0).getUserId(), "归属改成发起 fork 的用户，否则历史列表里看不见");
         assertEquals(ts, copies.get(0).getCreatedAt(), "原始时间保留，回放顺序不变");
     }
+
+    @Test
+    @DisplayName("金额提醒随镜像导入、更新和分叉走，始终不在正文里（dev-board#2810）")
+    void theAmountNoteTravelsWithImportAndFork() {
+        LocalDateTime ts = LocalDateTime.of(2026, 8, 30, 10, 0, 0);
+        service.importExternalMessage(1L, 9L, "conv-x", "ASSISTANT", "违约金2,265元", null, "office-word", 1L, ts, "请核对");
+        assertEquals("请核对", rows.get(0).getAmountNote());
+        rows.get(0).setAnsweredModel("Kimi K3");rows.get(0).setAigcLabel("{\"AIGC\":{}}");
+        String forked = service.forkConversation("conv-x", 9L);
+        ProjectAiMessage copy = rows.stream().filter(m -> forked.equals(m.getConversationId())).findFirst().orElseThrow();
+        assertEquals("请核对", copy.getAmountNote());
+        assertEquals("Kimi K3", copy.getAnsweredModel(), "回答是哪个模型写的随分叉走");
+        assertEquals("{\"AIGC\":{}}", copy.getAigcLabel(), "生成合成标识随分叉走（dev-board#3046）");
+        assertEquals("违约金2,265元", copy.getContent());
+        service.importExternalMessage(1L, 9L, "conv-x", "ASSISTANT", "改写", null, "office-word", 1L, ts, null);
+        assertNull(rows.get(0).getAmountNote());
+    }
+
+    /** dev-board#3009: once a note from a folder closed to cloud AI came in, what follows and what is copied stays marked. */
+    @Test
+    void theLocalAiMarkIsCarriedByLaterMessagesAndByBranches() {
+        when(repository.existsByConversationIdAndLocalOnlyTrue(anyString())).thenAnswer(inv -> rows.stream()
+                .anyMatch(m -> inv.getArgument(0).equals(m.getConversationId()) && Boolean.TRUE.equals(m.getLocalOnly())));
+        when(repository.findById(any())).thenAnswer(inv -> rows.stream().filter(m -> m.getId().equals(inv.getArgument(0))).findFirst());
+        when(repository.markLocalOnly(any())).thenAnswer(inv -> (int) rows.stream()
+                .filter(m -> m.getId().equals(inv.getArgument(0))).peek(m -> m.setLocalOnly(true)).count());
+        LocalDateTime ts = LocalDateTime.of(2026, 12, 28, 10, 0, 0);
+        service.importExternalMessage(1L, 9L, "conv-l", "USER", "before", null, "office-word", 1L, ts);
+        service.importExternalMessage(1L, 9L, "conv-l", "USER", "asks", null, "office-word", 2L, ts.plusSeconds(1));
+        assertFalse(service.localOnly("conv-l"));
+        assertFalse(service.localOnly(null));
+
+        service.markLocalOnly(rows.get(1).getId());
+        service.importExternalMessage(1L, 9L, "conv-l", "ASSISTANT", "answers", null, "office-word", 3L, ts.plusSeconds(2));
+        assertTrue(service.localOnly("conv-l"));
+        assertEquals(Boolean.TRUE, rows.get(2).getLocalOnly());
+
+        assertTrue(service.localOnly(service.forkConversation("conv-l", 9L)));
+        String earlier = service.forkConversation("conv-l", 9L, "", "conv-l", rows.get(0).getId(), rows.get(0).getId());
+        assertFalse(service.localOnly(earlier), "a branch from before the note is an ordinary conversation");
+        assertThrows(java.util.NoSuchElementException.class, () -> service.markLocalOnly(999L), "a mark that cannot be kept is not passed over");
+    }
 }

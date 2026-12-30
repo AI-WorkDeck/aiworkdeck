@@ -52,6 +52,8 @@ class LocalProjectServiceTest {
     @Autowired private ProjectMemberRepository projectMemberRepository;
     @Autowired private ProjectFileRepository projectFileRepository;
     @Autowired private org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired private com.checkba.repository.RememberedAiMarkRepository rememberedMarks;
+    @Autowired private jakarta.persistence.EntityManager em;
 
     private LocalProjectService svc;
     private ProjectFileService projectFileService;
@@ -76,7 +78,6 @@ class LocalProjectServiceTest {
                 storageFactory,
                 mock(com.checkba.version.WorkSessionService.class),
                 mock(UserService.class),
-                mock(com.checkba.service.quota.StageQuotaService.class),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.evidence.EvidenceLinkService.class));
 
@@ -85,11 +86,16 @@ class LocalProjectServiceTest {
         memberService = mock(ProjectMemberService.class);
         when(memberService.hasReadPermission(anyLong(), anyLong())).thenReturn(true);
 
+        restart();
+    }
+
+    private void restart() {
         svc = new LocalProjectService(projectRepository, projectMemberRepository,
                 projectFileRepository, projectFileService, memberService, resolver,
                 mock(org.springframework.context.ApplicationEventPublisher.class),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 transactionManager);
+        svc.setAiMarks(new LocalFolderAiMarks(rememberedMarks, projectFileRepository, resolver));
     }
 
     private Path userFolder(@TempDir Path tmp) {
@@ -940,6 +946,37 @@ class LocalProjectServiceTest {
         assertEquals(12, rows.size(), "并发打开同一文件夹绝不能产生重复目录或文件行: " + rows);
     }
 
+    /** dev-board#484: two rows of one file become one, which must still know what the file was written from. */
+    @Test
+    void mergingDuplicateRowsKeepsWhatTheFileWasWrittenFrom(@TempDir Path folder) throws Exception {
+        Files.writeString(folder.resolve("转写稿.docx"), "abc");
+        Long pid = svc.openLocalFolder(folder.toString(), false, null, null, 1L).project().getId();
+        ProjectFile kept = live(projectFileRepository.findByProjectId(pid), "转写稿.docx");
+        ProjectFile dup = new ProjectFile();
+        dup.setProjectId(pid); dup.setIsFolder(false); dup.setName("转写稿.docx"); dup.setFilePath(kept.getFilePath());
+        dup.setSortOrder(9); dup.setUserId(1L); dup.setIsDeleted(false);
+        dup.setTranscriptSources("a1"); dup.setTranscriptRecordings("77");
+        projectFileRepository.saveAndFlush(dup);
+        ProjectFile recording = new ProjectFile(); // of another case, deleted together with its ignored folder's rows
+        recording.setProjectId(pid); recording.setIsFolder(false); recording.setName("~$会议.m4a"); recording.setSortOrder(9); recording.setUserId(1L);
+        recording.setIsDeleted(false); recording.setAiBlocked(true);
+        recording = projectFileRepository.saveAndFlush(recording);
+        ProjectFile elsewhere = new ProjectFile();
+        elsewhere.setProjectId(pid + 1000); elsewhere.setIsFolder(false); elsewhere.setName("导出稿.docx"); elsewhere.setSortOrder(0); elsewhere.setUserId(1L);
+        elsewhere.setIsDeleted(false); elsewhere.setTranscriptRecordings(String.valueOf(recording.getId()));
+        elsewhere = projectFileRepository.saveAndFlush(elsewhere);
+
+        svc.openLocalFolder(folder.toString(), false, null, null, 1L);
+        em.flush(); em.clear();
+
+        List<ProjectFile> left = projectFileRepository.findByProjectId(pid).stream().filter(f -> "转写稿.docx".equals(f.getName())).toList();
+        assertEquals(List.of(kept.getId()), left.stream().map(ProjectFile::getId).toList());
+        assertEquals("a1", left.get(0).getTranscriptSources());
+        assertEquals("77", left.get(0).getTranscriptRecordings());
+        assertTrue(projectFileRepository.findById(recording.getId()).isEmpty());
+        assertEquals(Boolean.TRUE, projectFileRepository.findById(elsewhere.getId()).orElseThrow().getAiBlocked());
+    }
+
     @Test
     void healsPreExistingDuplicateFoldersAndIgnoredDirectoryRows(@TempDir Path folder) throws Exception {
         Files.createDirectories(folder.resolve("15-境外工作台"));
@@ -1037,5 +1074,188 @@ class LocalProjectServiceTest {
             logger.detachAppender(appender);
             appender.stop();
         }
+    }
+
+    // ---- dev-board#2801: the mark "not for the AI" stays on a file that other programs move, rename or edit ----
+
+    private static final java.time.LocalDateTime MARKED_AT = java.time.LocalDateTime.of(2026, 1, 2, 3, 4, 5);
+
+    private Long openWithMarked(Path folder, String... marked) throws Exception {
+        for (String name : marked) Files.writeString(folder.resolve(name), "original text of " + name);
+        Files.writeString(folder.resolve("copy.txt"), "redacted copy");
+        Long pid = svc.openLocalFolder(folder.toString(), false, null, null, 1L).project().getId();
+        for (String name : marked) {
+            projectFileRepository.updateAiBlock(row(pid, name).getId(), true, MARKED_AT, row(pid, "copy.txt").getId(), null, false);
+        }
+        check(pid);
+        for (String name : marked) assertFalse(ProjectFileAccessService.canAiRead(row(pid, name)), "a plain check of the folder keeps the mark");
+        return pid;
+    }
+
+    private ProjectFile row(Long pid, String name) {
+        em.flush(); em.clear();
+        return projectFileRepository.findByProjectId(pid).stream()
+                .filter(f -> name.equals(f.getName()) && !Boolean.TRUE.equals(f.getIsDeleted())).findFirst().orElseThrow();
+    }
+
+    /** One check of the folder by a program that has just been started: nothing may depend on what is in memory. */
+    private void check(Long pid) {
+        em.flush(); em.clear();
+        restart();
+        svc.reconcileProject(pid);
+        em.flush(); em.clear();
+    }
+
+    @Test
+    void aMarkedFileThatLeavesAndComesBackIsStillMarked(@TempDir Path folder, @TempDir Path other) throws Exception {
+        Long pid = openWithMarked(folder, "orig.txt");
+        Files.move(folder.resolve("orig.txt"), other.resolve("x")); check(pid);
+        assertEquals(1, projectFileRepository.findByProjectId(pid).size(), "the row is gone while the file is away");
+        Files.move(other.resolve("x"), folder.resolve("orig.txt")); check(pid);
+        ProjectFile back = row(pid, "orig.txt");
+        assertFalse(ProjectFileAccessService.canAiRead(back));
+        assertEquals(MARKED_AT, back.getAiBlockedAt());
+        assertEquals(row(pid, "copy.txt").getId(), back.getAiRedactedFileId());
+        assertNull(back.getAiBlockGuessed(), "the same place is no guess");
+        assertEquals(0, rememberedMarks.count());
+    }
+
+    @Test
+    void aWholeFolderThatLeavesAndComesBackKeepsMarksAndCopies(@TempDir Path folder, @TempDir Path other) throws Exception {
+        Files.createDirectories(folder.resolve("sub"));
+        Files.writeString(folder.resolve("sub/orig.txt"), "original");
+        Files.writeString(folder.resolve("sub/copy2.txt"), "copy");
+        Long pid = svc.openLocalFolder(folder.toString(), false, null, null, 1L).project().getId();
+        projectFileRepository.updateAiBlock(row(pid, "orig.txt").getId(), true, MARKED_AT, row(pid, "copy2.txt").getId(), null, false);
+        Files.move(folder.resolve("sub"), other.resolve("away")); check(pid);
+        assertEquals(0, projectFileRepository.findByProjectId(pid).size());
+        // The original is back one check before its copy
+        Files.createDirectories(folder.resolve("sub"));
+        Files.move(other.resolve("away/orig.txt"), folder.resolve("sub/orig.txt")); check(pid);
+        assertFalse(ProjectFileAccessService.canAiRead(row(pid, "orig.txt")));
+        Files.move(other.resolve("away/copy2.txt"), folder.resolve("sub/copy2.txt")); check(pid);
+        assertEquals(row(pid, "copy2.txt").getId(), row(pid, "orig.txt").getAiRedactedFileId());
+        assertTrue(ProjectFileAccessService.canAiRead(row(pid, "copy2.txt")));
+        assertEquals(0, rememberedMarks.count());
+    }
+
+    @Test
+    void theOriginalFindsACopyThatLeftAndCameBack(@TempDir Path folder, @TempDir Path other) throws Exception {
+        Long pid = openWithMarked(folder, "orig.txt");
+        Files.move(folder.resolve("copy.txt"), other.resolve("x")); check(pid);
+        Files.move(other.resolve("x"), folder.resolve("copy.txt")); check(pid);
+        assertEquals(row(pid, "copy.txt").getId(), row(pid, "orig.txt").getAiRedactedFileId());
+    }
+
+    @Test
+    void aFileSwitchedBackDoesNotComeBackMarked(@TempDir Path folder, @TempDir Path other) throws Exception {
+        Long pid = openWithMarked(folder, "orig.txt");
+        Files.move(folder.resolve("orig.txt"), other.resolve("x")); check(pid);
+        Files.move(other.resolve("x"), folder.resolve("orig.txt")); check(pid);
+        projectFileRepository.updateAiBlock(row(pid, "orig.txt").getId(), false, MARKED_AT, null, null, false);
+        Files.move(folder.resolve("orig.txt"), other.resolve("x")); check(pid);
+        Files.move(other.resolve("x"), folder.resolve("orig.txt")); check(pid);
+        assertTrue(ProjectFileAccessService.canAiRead(row(pid, "orig.txt")));
+    }
+
+    @Test
+    void aMarkedFileRenamedAndEditedAtOnceIsMarkedAndAsked(@TempDir Path folder) throws Exception {
+        Long pid = openWithMarked(folder, "a.txt", "b.txt");
+        Files.delete(folder.resolve("a.txt")); Files.delete(folder.resolve("b.txt"));
+        Files.writeString(folder.resolve("c.txt"), "original text, one word more");
+        Files.writeString(folder.resolve("d.md"), "another kind of file");
+        check(pid);
+        assertFalse(ProjectFileAccessService.canAiRead(row(pid, "c.txt")), "one of the two marked files, unknown which");
+        assertEquals(true, row(pid, "c.txt").getAiBlockGuessed());
+        assertTrue(ProjectFileAccessService.canAiRead(row(pid, "d.md")));
+        assertTrue(ProjectFileAccessService.canAiRead(row(pid, "copy.txt")));
+        Files.writeString(folder.resolve("e.txt"), "written later"); check(pid);
+        assertTrue(ProjectFileAccessService.canAiRead(row(pid, "e.txt")), "only files that turn up in the same check");
+    }
+
+    @Test
+    void whatHappenedWhileTheAppWasClosedCountsWhenTheFolderIsOpened(@TempDir Path folder) throws Exception {
+        Long pid = openWithMarked(folder, "a.txt", "longer name.txt");
+        Long a = row(pid, "a.txt").getId();
+        Files.move(folder.resolve("a.txt"), folder.resolve("renamed.txt"));
+        Files.delete(folder.resolve("longer name.txt"));
+        Files.writeString(folder.resolve("edited.txt"), "original text, some more words");
+        restart();
+        svc.openLocalFolder(folder.toString(), false, null, null, 1L);
+        assertEquals(a, row(pid, "renamed.txt").getId(), "a plain rename keeps the row");
+        assertFalse(ProjectFileAccessService.canAiRead(row(pid, "renamed.txt")));
+        assertFalse(ProjectFileAccessService.canAiRead(row(pid, "edited.txt")));
+        assertEquals(true, row(pid, "edited.txt").getAiBlockGuessed());
+    }
+
+    @Test
+    void aMarkedFileRenamedOnlyInLetterCaseIsStillMarked(@TempDir Path folder) throws Exception {
+        Files.writeString(folder.resolve("probe"), "x");
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.exists(folder.resolve("PROBE")), "needs a disk that ignores letter case");
+        Long pid = openWithMarked(folder, "orig.txt");
+        assertTrue(folder.resolve("orig.txt").toFile().renameTo(folder.resolve("Orig.txt").toFile())); // Files.move does nothing here
+        check(pid);
+        assertFalse(ProjectFileAccessService.canAiRead(row(pid, "Orig.txt")));
+    }
+
+    @Test
+    void joiningDuplicateRowsKeepsTheMarkOfAnyOfThem(@TempDir Path folder) throws Exception {
+        Files.writeString(folder.resolve("orig.txt"), "original");
+        Long pid = svc.openLocalFolder(folder.toString(), false, null, null, 1L).project().getId();
+        ProjectFile first = row(pid, "orig.txt");
+        ProjectFile second = new ProjectFile();
+        second.setProjectId(pid); second.setUserId(1L); second.setIsFolder(false); second.setIsDeleted(false); second.setSortOrder(1);
+        second.setName("orig.txt"); second.setFileType("txt"); second.setFilePath(first.getFilePath());
+        second.setAiBlocked(true); second.setAiBlockedAt(MARKED_AT);
+        projectFileRepository.saveAndFlush(second);
+        check(pid);
+        assertEquals(1, projectFileRepository.findByProjectId(pid).size());
+        assertEquals(first.getId(), row(pid, "orig.txt").getId());
+        assertFalse(ProjectFileAccessService.canAiRead(row(pid, "orig.txt")));
+        assertEquals(MARKED_AT, row(pid, "orig.txt").getAiBlockedAt());
+    }
+
+    @Test
+    void r2probeMovedAndRenamedUnchanged(@TempDir Path folder) throws Exception {
+        Files.createDirectories(folder.resolve("sub"));
+        Files.writeString(folder.resolve("sub/z.txt"), "z");
+        Long pid = openWithMarked(folder, "orig.txt");
+        Files.move(folder.resolve("orig.txt"), folder.resolve("sub/other.txt"));
+        check(pid);
+        ProjectFile moved = row(pid, "other.txt");
+        assertFalse(ProjectFileAccessService.canAiRead(moved), "moved and renamed, content the same");
+        assertEquals(true, moved.getAiBlockGuessed());
+    }
+
+    @Test
+    void r2probeDuplicatedOutside(@TempDir Path folder) throws Exception {
+        Long pid = openWithMarked(folder, "orig.txt");
+        Files.copy(folder.resolve("orig.txt"), folder.resolve("orig 2.txt"));
+        check(pid);
+        ProjectFile dup = row(pid, "orig 2.txt");
+        assertFalse(ProjectFileAccessService.canAiRead(dup), "a copy made outside");
+        assertEquals(true, dup.getAiBlockGuessed());
+    }
+
+    @Test
+    void r2probeAwayThenBackUnderAnotherName(@TempDir Path folder, @TempDir Path other) throws Exception {
+        Long pid = openWithMarked(folder, "orig.txt");
+        Files.move(folder.resolve("orig.txt"), other.resolve("x"));
+        check(pid);
+        Files.move(other.resolve("x"), folder.resolve("back.txt"));
+        check(pid);
+        ProjectFile back = row(pid, "back.txt");
+        assertFalse(ProjectFileAccessService.canAiRead(back), "back under another name");
+        assertEquals(true, back.getAiBlockGuessed());
+    }
+
+    @Test
+    void zeroByteFileIsNotMatchedBySize(@TempDir Path folder) throws Exception {
+        Files.writeString(folder.resolve("empty.txt"), "");
+        Long pid = svc.openLocalFolder(folder.toString(), false, null, null, 1L).project().getId();
+        projectFileRepository.updateAiBlock(row(pid, "empty.txt").getId(), true, MARKED_AT, null, null, false);
+        Files.writeString(folder.resolve("another-empty.txt"), "");
+        check(pid);
+        assertTrue(ProjectFileAccessService.canAiRead(row(pid, "another-empty.txt")), "zero-byte files are not guessed by size");
     }
 }

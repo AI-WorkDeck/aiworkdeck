@@ -257,9 +257,13 @@ public final class EvalHarness {
                     return null;
                 });
         doAnswer(inv -> {
+            folderRenames.add(inv.getArgument(1));
+            return null;
+        }).when(projectFileService).rename(any(Long.class), any(String.class), any(Long.class));
+        doAnswer(inv -> {
             folderRenames.add(inv.getArgument(2));
             return null;
-        }).when(projectFileService).renameConversationFolder(any(), any(), any(), any());
+        }).when(projectFileService).rename(any(Long.class), any(Long.class), any(String.class), any(Long.class));
 
         EditorBridgeService editorBridge = mock(EditorBridgeService.class);
         when(editorBridge.isStreamingMode(any())).thenReturn(false);
@@ -302,7 +306,6 @@ public final class EvalHarness {
                         mock(com.checkba.repository.AgentRunRecordRepository.class), turnTracker),
                 workSessionService, failoverProperties, runLoopCompactor,
                 telemetry, turnTracker,
-                c.matterClassifier != null ? c.matterClassifier : mock(com.checkba.service.telemetry.MatterClassifierService.class),
                 new com.checkba.service.ai.OfficePassStateStore());
         // 工具渐进披露（dev-board#810）与活跃文档类目裁剪（dev-board#1064）都默认开，与生产一致。
         // -Dai.tools.progressive-disclosure.enabled=false / -Dai.tools.doc-session-category-trim.enabled=false
@@ -350,6 +353,7 @@ public final class EvalHarness {
         }
 
         AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+        request.setRemoteReadOnly(c.remoteReadOnly);
         request.setProjectId(1L);
         request.setConversationId("eval-" + c.id);
         request.setMessage(c.userInput);
@@ -410,6 +414,11 @@ public final class EvalHarness {
         com.checkba.service.assistant.AssistantService assistants = mock(com.checkba.service.assistant.AssistantService.class);
         when(assistants.findByHomeProject(assistant.getHomeProjectId())).thenReturn(Optional.of(assistant));
         when(assistants.covers(assistant, 21L)).thenReturn(true);
+        when(assistants.remember(any(), any(), any(), any())).thenAnswer(inv -> {
+            var saved = new com.checkba.model.entity.UserAssistantMemory();
+            saved.setText(inv.getArgument(2));
+            return saved;
+        });
         when(assistants.findForMatter(7L, 1L)).thenReturn(Optional.of(assistant));
         var policy = new com.checkba.service.assistant.AssistantChatPolicy(assistants, projects, null, null, true);
         assignmentTools.setTargets(new com.checkba.service.assistant.AssignmentTargets(policy, assistants, projects));

@@ -3,6 +3,7 @@
 
 package com.checkba.controller.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.controller.AuthController;
 import com.checkba.model.ai.AgentMode;
 import com.checkba.service.LangText;
@@ -40,6 +41,7 @@ public class AiAgentController {
     private final com.checkba.service.ai.AgentInboxService agentInboxService;
     private final com.checkba.service.ai.ChatModelFactory chatModelFactory;
     private final com.checkba.service.ProjectFileAccessService fileAccess;
+    private final com.checkba.service.ai.ChatTurnGuard chatTurnGuard;
     /** Q24：手工装配的控制器测试里为 null（该端点回 available:false）。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.TurnCostService turnCostService;
@@ -54,6 +56,10 @@ public class AiAgentController {
     /** 按用户限频（server 模式）。字段注入、可缺省：手工装配的既有测试不用改。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.UserRateLimiter rateLimiter;
+
+    /** dev-board#2226: a click ends the wait after a failed start; a no-op outside the desktop app. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.pack.LocalServiceStarter starter = com.checkba.service.pack.LocalServiceStarter.NONE;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     @org.springframework.beans.factory.annotation.Qualifier("taskExecutor")
@@ -87,7 +93,8 @@ public class AiAgentController {
                             com.checkba.service.ai.subagent.SubAgentService subAgentService,
                             com.checkba.service.ai.AgentInboxService agentInboxService,
                             com.checkba.service.ai.ChatModelFactory chatModelFactory,
-                            com.checkba.service.ProjectFileAccessService fileAccess) {
+                            com.checkba.service.ProjectFileAccessService fileAccess,
+                            com.checkba.service.ai.ChatTurnGuard chatTurnGuard) {
         this.sseEmitterService = sseEmitterService;
         this.agentOrchestrator = agentOrchestrator;
         this.messageService = messageService;
@@ -101,6 +108,7 @@ public class AiAgentController {
         this.agentInboxService = agentInboxService;
         this.chatModelFactory = chatModelFactory;
         this.fileAccess = fileAccess;
+        this.chatTurnGuard = chatTurnGuard;
     }
 
     /**
@@ -230,46 +238,9 @@ public class AiAgentController {
             return chatError(401, LangText.of("请先登录", "Please sign in first"));
         }
         if (rateLimiter != null) rateLimiter.check(com.checkba.service.UserRateLimiter.Kind.CHAT, userId);
-        if (request.getProjectId() == null || !projectMemberService.hasReadPermission(request.getProjectId(), userId)) {
-            return chatError(403, LangText.of("无权访问该项目", "You do not have access to this project"));
-        }
-        // The full workbench includes project-wide disk and Python tools. Customers use the
-        // DD/IM file access paths; a file-level grant does not grant this staff tool workspace.
-        if (fileAccess.isClient(request.getProjectId(), userId)) {
-            return chatError(403, com.checkba.service.ProjectFileAccessService.UNAVAILABLE_MESSAGE);
-        }
-        if (!canUseConversation(request.getConversationId(), userId)) {
-            return chatError(403, LangText.of("无权操作该会话", "You do not have permission for this conversation"));
-        }
-        // 会话只在它所属的项目里续写（dev-board#2094）：项目读权限 + 会话作者两道闸都过了，
-        // 也不能把项目 A 的会话带到项目 B 里接着跑
-        if (messageService.isConversationOfAnotherProject(request.getConversationId(), request.getProjectId())) {
-            return chatError(403, LangText.of("该对话属于另一个项目，请在原项目中继续",
-                    "This conversation belongs to another project; continue it there"));
-        }
-        String scope;
-        try {
-            scope = com.checkba.service.ai.ConversationIssuanceService.normalizeScope(request.getConversationScope());
-        } catch (IllegalArgumentException e) {
-            return chatError(400, e.getMessage());
-        }
-        if (!java.util.Objects.equals(scope, messageService.conversationScopeOf(request.getConversationId()))) {
-            return chatError(409, LangText.of("请在诉讼可视化中继续此对话",
-                    "Continue this conversation in Litigation Visualization"));
-        }
-        // 插件镜像会话只读（dev-board#298）：镜像那头（插件端）还在续写同一条时间线，
-        // 桌面端直接续写会双头交错。前端已把输入区换成「另起分支继续」，这里是防旁路的
-        // 服务端护栏——续聊必须走 fork（POST /api/ai/conversation/{id}/fork）。
-        if (messageService.isMirroredConversation(request.getConversationId())) {
-            return chatError(409, LangText.of("插件同步的会话为只读，请「另起分支」后继续",
-                    "Plugin-synced conversations are read-only; fork it to continue"));
-        }
-        // message 为空/纯空白必须在入口拒绝：一旦落库，ContextAssemblerService 回放历史时
-        // langchain4j 的 UserMessage.from(text) 会对空白文本抛异常——存量脏数据已经在
-        // ContextAssemblerService 里加了容错，但新请求应该在这里就被挡下，不该先污染会话。
-        if (request.getMessage() == null || request.getMessage().isBlank()) {
-            return chatError(400, LangText.of("消息内容不能为空", "Message cannot be empty"));
-        }
+        // 项目、会话、消息的检查在 ChatTurnGuard，各入口共用（dev-board#1918）
+        com.checkba.service.ai.ChatTurnGuard.Refusal refused = chatTurnGuard.refusal(request, userId);
+        if (refused != null) return chatError(refused.status(), refused.message());
         // X39：只能续写本会话最后一条中途断开的回答；其余情况在入口就拒绝，不进收件箱
         if (request.isContinueTurn() && !agentOrchestrator.canContinue(request.getConversationId())) {
             return chatError(409, LangText.of("这条回答不能接着写，请点「重试」重新生成",
@@ -295,7 +266,20 @@ public class AiAgentController {
         } catch (com.checkba.service.ai.InlineContentCache.CacheMiss e) {
             return inlineContentCacheMiss();
         }
-        chatModelFactory.ensurePaidAccess(userId);
+        try {
+            chatTurnGuard.requireConsentAndPayment(request, userId);
+        } catch (com.checkba.service.account.AccountException e) {
+            // 旧版插件不看 200 回包里的 code，会一直等下去；它认 SSE 的 error，所以同一句话也从那条路发（dev-board#2650）。
+            // 会话里还有别的回合在跑时不发：旧窗格会把它当成那一回合的终态。refused 让新窗格忽略它（以回包为准）
+            if (com.checkba.service.ai.CrossBorderConsentService.REASON.equals(e.getReason())
+                    && "office".equalsIgnoreCase(request.getClientCapability())
+                    && agentOrchestrator.activeRunId(request.getConversationId()) == null) {
+                java.util.Map<String, Object> refusal = new java.util.LinkedHashMap<>(com.checkba.service.account.AccountRequired.envelope(e));
+                refusal.put("refused", true);
+                sseEmitterService.send(request.getConversationId(), "error", cn.hutool.json.JSONUtil.toJsonStr(refusal));
+            }
+            throw e;
+        }
 
         log.info("Received Agent Chat Request: project={}, conversation={}, mode={}, messageChars={}",
                 request.getProjectId(), request.getConversationId(), request.getAgentMode(), request.getMessage().length());
@@ -314,6 +298,8 @@ public class AiAgentController {
             request.setClientCapability("web");
         }
 
+        // "Try again" in the chat is a click too: this turn's tools may make slides, recognise a scan or a recording
+        starter.userAsked("pptx-service", "mineru-service", "asr-service");
         try {
             com.checkba.model.entity.AgentInboxItem item = agentInboxService.submit(request, userId);
             // The originating POST renders from this receipt. Suppress input_applied for this one
@@ -391,6 +377,8 @@ public class AiAgentController {
             // 但也不能像以前那样恒回 ok 让前端写「已发送停止指令」——那会把
             // 「停止根本没生效」这类真实失效一起掩盖掉（审计 D-10）。
             boolean cancelled = agentOrchestrator.setCancelled(conversationId);
+            // Also with no run active: a permit already handed to the PPT window must not outlive the stop
+            if (officialImagePermits != null) officialImagePermits.stopConversation(conversationId);
             return ResponseEntity.ok().body("{\"status\":\"ok\", \"cancelled\":" + cancelled
                     + ", \"message\":\"Cancellation requested\"}");
         } catch (Exception e) {
@@ -653,19 +641,62 @@ public class AiAgentController {
                     LangText.of("无权写入该项目", "You do not have write access to this project") + "\"}");
         }
 
-        chatModelFactory.ensurePaidAccess(userId);
+        final boolean authorizedOfficial;
+        boolean hasPermit = request.getOfficialPermit() != null && !request.getOfficialPermit().isBlank();
+        boolean ownWithoutImage = com.checkba.service.ai.own.OfficialImageConfirmation.isOwnAccountWithoutImage(ownAiRouting);
+        if (hasPermit || ownWithoutImage) {
+            String currentProviderId = ownAiRouting == null ? "" : ownAiRouting.activeProviderId();
+            com.checkba.service.ai.own.OfficialImagePermits.Scope expected =
+                    com.checkba.service.ai.own.OfficialImagePermits.Scope.forDeck(
+                            userId,
+                            request.getProjectId(),
+                            request.getConversationId(),
+                            currentProviderId,
+                            request.getTopic(),
+                            request.getParentId(),
+                            request.getFileName(),
+                            request.getStyle(),
+                            request.getLanguage());
+            // Ask before the permit is taken: after "agree" the same request goes on with the same permit.
+            // Inside the official scope, because outside it the check looks at the user's own account and passes.
+            if (ownWithoutImage && officialImagePermits != null
+                    && officialImagePermits.holds(request.getOfficialPermit(), expected)) {
+                com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
+                        () -> chatModelFactory.requireImageConsent(userId));
+            }
+            boolean consumed = officialImagePermits != null
+                    && officialImagePermits.consume(request.getOfficialPermit(), expected);
+            if (!ownWithoutImage || !consumed) {
+                return ResponseEntity.status(409).body(java.util.Map.of(
+                        "status", "error",
+                        "reason", com.checkba.service.ai.own.OfficialImageConfirmation.REASON_OFFICIAL_PERMIT_INVALID,
+                        "message", com.checkba.service.ai.own.OfficialImageConfirmation.permitInvalidMessage()));
+            }
+            // Inside the official scope: outside it the check looks at the user's own account and passes without checking
+            com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
+                    () -> chatModelFactory.ensurePaidAccess(userId));
+            authorizedOfficial = true;
+        } else {
+            authorizedOfficial = false;
+        }
 
-        log.info("Received PPT Generation Request: topic={}, editable={}", request.getTopic(), request.isExportEditable());
+        if (!authorizedOfficial) chatModelFactory.ensurePaidAccess(userId);
+
+        log.info("Received PPT Generation Request: topic={}, editable={}", LogSafe.chars(request.getTopic()), request.isExportEditable());
         
         // Create final variable for lambda capture
         final Long effectiveUserId = userId;
         
+        // 界面语言只在本请求线程上：带到后台线程，生成结果与回复文案才跟随界面语言（dev-board#2886）
+        final String uiLanguage = com.checkba.service.AppLanguageScope.current();
+
+        starter.userAsked("pptx-service", "mineru-service");
         // Asynchronous execution via PptxTools (which handles background task creation internally)
         // 平台通道按用户计费：后台线程上显式建立身份作用域，否则多租户下取不到 key
-        java.util.concurrent.CompletableFuture.runAsync(() ->
+        java.util.concurrent.CompletableFuture.runAsync(() -> com.checkba.service.AppLanguageScope.run(uiLanguage, () ->
             com.checkba.service.ai.PlatformAiUserScope.run(effectiveUserId, () -> {
                 try {
-                    String outcome = pptxTools.performPptGenerationWithProgress(
+                    java.util.function.Supplier<String> task = () -> pptxTools.performPptGenerationWithProgress(
                         request.getTopic(),
                         request.getProjectId(),
                         request.getParentId(),
@@ -677,17 +708,198 @@ public class AiAgentController {
                         effectiveUserId,
                         request.isExportEditable()
                     );
+                    String outcome = authorizedOfficial
+                            ? com.checkba.service.ai.own.OfficialImagePermits.callAuthorizedOfficial(task)
+                            : task.get();
                     persistPptOutcome(request, effectiveUserId, outcome);
+                    notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
+                            outcome, false, null);
                 } catch (com.checkba.service.account.AccountException e) {
                     persistPptOutcome(request, effectiveUserId, e.getMessage());
                     if (request.getConversationId() != null) {
                         sseEmitterService.send(request.getConversationId(), "account_action_required",
                                 cn.hutool.json.JSONUtil.toJsonStr(com.checkba.service.account.AccountRequired.envelope(e)));
                     }
+                    notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
+                            null, false, "ACCOUNT");
+                } catch (RuntimeException e) {
+                    // 任何没接住的异常也要让对话里立刻知道没生成，不能停在「正在生成」
+                    log.error("PPT generation crashed", com.checkba.util.LogSafe.trace(e));
+                    notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
+                            null, false, "UNKNOWN");
                 }
-            }), pptExecutor());
+            })), pptExecutor());
 
         return ResponseEntity.ok().body("{\"status\":\"ok\", \"message\":\"PPT generation started\"}");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.tools.PptxMissingPagesService pptxMissingPagesService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.own.OwnAiRouting ownAiRouting;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.own.OfficialImagePermits officialImagePermits;
+
+    /**
+     * 只重新生成缺图的页（部分生成的演示文稿），再整份存回同一个文件。结果同样经 {@code ppt_generation_result} 推送。
+     */
+    @PostMapping("/ppt/retry-missing")
+    public ResponseEntity<?> retryMissingPptPages(@RequestBody PptRetryRequest request,
+                                                  @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = AuthController.getUserIdFromSession(sessionId);
+        if (userId == null) {
+            return ResponseEntity.status(401).body(pptError(LangText.of("请先登录", "Please sign in first")));
+        }
+        if (rateLimiter != null) rateLimiter.check(com.checkba.service.UserRateLimiter.Kind.CHAT, userId);
+        if (request.getProjectId() == null || !projectMemberService.hasWritePermission(request.getProjectId(), userId)
+                || fileAccess.isClient(request.getProjectId(), userId)) {
+            return ResponseEntity.status(403).body(pptError(LangText.of("无权写入该项目", "You do not have write access to this project")));
+        }
+        if (request.getConversationId() != null && !canUseConversation(request.getConversationId(), userId)) {
+            return ResponseEntity.status(403).body(pptError(LangText.of("无权使用该会话", "You cannot use this conversation")));
+        }
+        if (pptxMissingPagesService == null
+                || pptxMissingPagesService.serviceProjectOf(request.getProjectId(), request.getFileId()) == null) {
+            return ResponseEntity.status(404).body(pptError(LangText.of(
+                    "找不到这份演示文稿的生成记录，没法只补缺的页；可以重新生成整份",
+                    "This presentation's generation record was not found, so the missing slides cannot be redone alone; generate the whole deck again")));
+        }
+
+        final boolean authorizedOfficial;
+        boolean hasPermit = request.getOfficialPermit() != null && !request.getOfficialPermit().isBlank();
+        boolean ownWithoutImage = com.checkba.service.ai.own.OfficialImageConfirmation.isOwnAccountWithoutImage(ownAiRouting);
+        if (hasPermit || ownWithoutImage) {
+            String providerId = ownAiRouting == null ? "" : ownAiRouting.activeProviderId();
+            com.checkba.service.ai.own.OfficialImagePermits.Scope retryScope =
+                    com.checkba.service.ai.own.OfficialImagePermits.Scope.forRetry(
+                            userId,
+                            request.getProjectId(),
+                            request.getConversationId(),
+                            providerId,
+                            request.getFileId(),
+                            request.isExportEditable(),
+                            request.getLanguage());
+            if (!hasPermit) {
+                if (officialImagePermits == null) {
+                    return ResponseEntity.status(409).body(java.util.Map.of(
+                            "status", "error",
+                            "reason", com.checkba.service.ai.own.OfficialImageConfirmation.REASON_OFFICIAL_PERMIT_INVALID,
+                            "message", com.checkba.service.ai.own.OfficialImageConfirmation.permitInvalidMessage()));
+                }
+                String issuedPermit = officialImagePermits.issue(retryScope);
+                java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+                body.put("status", "error");
+                body.put("reason", com.checkba.service.ai.own.OfficialImageConfirmation.REASON_OFFICIAL_IMAGE_REQUIRED);
+                body.put("officialPermit", issuedPermit);
+                body.put("provider", providerId);
+                body.put("message", com.checkba.service.ai.own.OfficialImageConfirmation.retryImageRequiredMessage(providerId));
+                return ResponseEntity.status(409).body(body);
+            }
+            // Ask before the permit is taken: after "agree" the same request goes on with the same permit.
+            // Inside the official scope, because outside it the check looks at the user's own account and passes.
+            if (ownWithoutImage && officialImagePermits != null
+                    && officialImagePermits.holds(request.getOfficialPermit(), retryScope)) {
+                com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
+                        () -> chatModelFactory.requireImageConsent(userId));
+            }
+            boolean consumed = officialImagePermits != null
+                    && officialImagePermits.consume(request.getOfficialPermit(), retryScope);
+            if (!ownWithoutImage || !consumed) {
+                return ResponseEntity.status(409).body(java.util.Map.of(
+                        "status", "error",
+                        "reason", com.checkba.service.ai.own.OfficialImageConfirmation.REASON_OFFICIAL_PERMIT_INVALID,
+                        "message", com.checkba.service.ai.own.OfficialImageConfirmation.permitInvalidMessage()));
+            }
+            // Inside the official scope: outside it the check looks at the user's own account and passes without checking
+            com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
+                    () -> chatModelFactory.ensurePaidAccess(userId));
+            authorizedOfficial = true;
+        } else {
+            authorizedOfficial = false;
+        }
+
+        if (!authorizedOfficial) chatModelFactory.ensurePaidAccess(userId);
+        final Long effectiveUserId = userId;
+        final String uiLanguage = com.checkba.service.AppLanguageScope.current();
+        starter.userAsked("pptx-service", "mineru-service");
+        java.util.concurrent.CompletableFuture.runAsync(() -> com.checkba.service.AppLanguageScope.run(uiLanguage, () ->
+            com.checkba.service.ai.PlatformAiUserScope.run(effectiveUserId, () -> {
+                try {
+                    java.util.function.Supplier<String> retryTask = () -> pptxMissingPagesService.retry(
+                            request.getProjectId(), request.getFileId(),
+                            request.getConversationId(), effectiveUserId, request.isExportEditable(), request.getLanguage());
+                    String outcome = authorizedOfficial
+                            ? com.checkba.service.ai.own.OfficialImagePermits.callAuthorizedOfficial(retryTask)
+                            : retryTask.get();
+                    persistPptRetryOutcome(request, effectiveUserId, outcome);
+                    notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
+                            outcome, true, null);
+                } catch (com.checkba.service.account.AccountException e) {
+                    if (request.getConversationId() != null) {
+                        sseEmitterService.send(request.getConversationId(), "account_action_required",
+                                cn.hutool.json.JSONUtil.toJsonStr(com.checkba.service.account.AccountRequired.envelope(e)));
+                    }
+                    notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
+                            null, true, "ACCOUNT");
+                } catch (RuntimeException e) {
+                    log.error("PPT missing-page retry crashed", com.checkba.util.LogSafe.trace(e));
+                    notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
+                            null, true, "UNKNOWN");
+                }
+            })), pptExecutor());
+        return ResponseEntity.ok().body("{\"status\":\"ok\"}");
+    }
+
+    /** 补页结果也落一条消息：重开对话能看到结果，模型下一轮也知道新文件（契约 D）。 */
+    private void persistPptRetryOutcome(PptRetryRequest request, Long userId, String outcome) {
+        if (request.getConversationId() == null || outcome == null || outcome.isBlank()) return;
+        try {
+            var p = com.checkba.service.ai.PptOutcome.payload(outcome, null);
+            String display = "partial".equals(p.get("status"))
+                    ? com.checkba.service.ai.PptOutcome.partialDisplay(outcome)
+                    : "succeeded".equals(p.get("status"))
+                    ? LangText.of("缺的页已补上，另存为“" + p.get("fileName") + "”，原文件没有改动。",
+                            "The missing slides were added and saved as “" + p.get("fileName") + "”; the original file was not changed.")
+                    : outcome.split("\n", 2)[0].trim();
+            messageService.saveMessage(String.valueOf(request.getProjectId()), userId,
+                    request.getConversationId(), "ASSISTANT", outcome, display);
+        } catch (Exception e) {
+            log.warn("PPT 补页结果落库失败（不影响已生成的文件）: {}", LogSafe.why(e));
+        }
+    }
+
+    private static String pptError(String message) {
+        return cn.hutool.json.JSONUtil.toJsonStr(java.util.Map.of("status", "error", "message", message));
+    }
+
+    /**
+     * 生成（或补页）结束后马上告诉对话：成功 / 部分生成 / 没生成及原因代码。此前只落库，界面一直停在
+     * 「正在生成」，要从历史里重新打开才看得到失败。
+     */
+    void notifyPptResult(String conversationId, Long projectId, boolean exportEditable, String outcome,
+                         boolean retryOf, String forcedCode) {
+        if (conversationId == null) return;
+        try {
+            java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
+            payload.put("conversationId", conversationId);
+            payload.put("taskId", null);
+            payload.putAll(com.checkba.service.ai.PptOutcome.payload(outcome,
+                    com.checkba.service.pack.PackText.get("pptComponentOutdated")));
+            if (forcedCode != null) {
+                payload.put("status", "failed");
+                payload.put("code", forcedCode);
+            }
+            payload.put("projectId", projectId);
+            payload.put("exportEditable", exportEditable);
+            payload.put("retryOf", retryOf);
+            sseEmitterService.send(conversationId, com.checkba.service.ai.PptOutcome.EVENT,
+                    cn.hutool.json.JSONUtil.toJsonStr(cn.hutool.json.JSONUtil.parseObj(payload,
+                            cn.hutool.json.JSONConfig.create().setIgnoreNullValue(false))));
+        } catch (Exception e) {
+            log.warn("PPT result notice failed: {}", com.checkba.util.LogSafe.why(e));
+        }
     }
 
     /**
@@ -710,15 +922,23 @@ public class AiAgentController {
             String label = request.getFileName() != null && !request.getFileName().isBlank()
                     ? request.getFileName()
                     : brief(request.getTopic(), 30);
+            // 名字被占用时存成了带序号的新文件：用户看的这句必须是实际文件名
+            String renamed = outcome.lines().filter(l -> l.startsWith(com.checkba.service.ai.tools.PptxTools.RENAMED_LINE)).findFirst()
+                    .map(l -> l.substring(com.checkba.service.ai.tools.PptxTools.RENAMED_LINE.length())).orElse(null);
             // 失败时首行本来就是可读中文（「PPTX 生成失败: …」/「错误：…」），直接当显示文案
-            String display = ok
+            String display = ok && renamed != null
+                    ? LangText.of("已生成 PPT。" + renamed + "可以直接打开，也可以让我继续修改。",
+                            "PPT generated. " + renamed + " You can open it directly, or ask me to keep editing it.")
+                    : ok
                     ? LangText.of("已生成 PPT：" + label + "。文件已放入项目文件树，可以直接打开，也可以让我继续修改。",
                             "PPT generated: " + label + ". The file has been added to the project file tree — you can open it directly, or ask me to keep editing it.")
+                    : outcome.startsWith("PPTX 部分生成")
+                    ? com.checkba.service.ai.PptOutcome.partialDisplay(outcome)
                     : outcome.split("\n", 2)[0].trim();
             messageService.saveMessage(String.valueOf(request.getProjectId()), userId,
                     request.getConversationId(), "ASSISTANT", outcome, display);
         } catch (Exception e) {
-            log.warn("PPT 生成结果落库失败（不影响已生成的文件）: {}", e.getMessage());
+            log.warn("PPT 生成结果落库失败（不影响已生成的文件）: {}", LogSafe.why(e));
         }
     }
 
@@ -745,6 +965,16 @@ public class AiAgentController {
     }
 
     @Data
+    public static class PptRetryRequest {
+        private String conversationId;
+        private Long projectId;
+        private Long fileId;
+        private boolean exportEditable;
+        private String language;
+        private String officialPermit;
+    }
+
+    @Data
     public static class PptGenerationRequest {
         private String topic;
         private Long projectId;
@@ -755,6 +985,7 @@ public class AiAgentController {
         private String modelId;
         private String conversationId;
         private boolean exportEditable;
+        private String officialPermit;
     }
 
     /**
@@ -804,6 +1035,13 @@ public class AiAgentController {
         private ContextItem activeContext; // NEW: Auto-detected active tab (current document)
         /** 可选：用户眼前开着的是助理写在自己工作区里的文件（dev-board#2588）。它不属于这个案件，不作 activeContext 带来。 */
         private boolean assistantFileOpen;
+        /**
+         * 这一轮是从手机或网页远程发起的（dev-board#1918）：只读，见 {@code RemoteTurnPolicy}。随收件箱落库，重试、排队、重启续跑都还在。
+         * 由 {@code RemoteTurnPolicy.prepare} 置位；客户端自己带 true 只会收紧它自己这一轮。
+         */
+        private boolean remoteReadOnly;
+        /** 远程回答的是哪一道提问，由 {@code RemoteChatTurns} 写入；同一编号重发时核对，别的地方不用。 */
+        private String remoteQuestionId;
         /**
          * @deprecated 单选时代的字段，已收编为「只有一项的 {@link #skillIds}」。
          * 保留只为兼容不发 skillIds 的存量客户端；新客户端一律用 skillIds。
@@ -885,6 +1123,10 @@ public class AiAgentController {
         public void setSkillIds(java.util.List<String> skillIds) { this.skillIds = skillIds; }
         public boolean isAssistantFileOpen() { return assistantFileOpen; }
         public void setAssistantFileOpen(boolean assistantFileOpen) { this.assistantFileOpen = assistantFileOpen; }
+        public boolean isRemoteReadOnly() { return remoteReadOnly; }
+        public void setRemoteReadOnly(boolean remoteReadOnly) { this.remoteReadOnly = remoteReadOnly; }
+        public String getRemoteQuestionId() { return remoteQuestionId; }
+        public void setRemoteQuestionId(String remoteQuestionId) { this.remoteQuestionId = remoteQuestionId; }
         public boolean isDecisionAssistEnabled() { return decisionAssistEnabled; }
         /** X39：接着写上一条中途断开的回答（不新建用户消息，续写追加到同一条回答）。 */
         private boolean continueTurn;

@@ -130,8 +130,11 @@ public class Project {
     @Column(length = 36)
     private String uid;
 
+    /** 数据库 {@code create_request_id} 列宽上限，所有幂等键不得超长。 */
+    public static final int MAX_CREATE_REQUEST_ID_LENGTH = 100;
+
     /** 客户端建项目幂等键（桌面端 shareToCloud 超时重试去重用）；可空，不对外序列化。 */
-    @Column(name = "create_request_id", length = 100)
+    @Column(name = "create_request_id", length = MAX_CREATE_REQUEST_ID_LENGTH)
     @com.fasterxml.jackson.annotation.JsonIgnore
     private String createRequestId;
 

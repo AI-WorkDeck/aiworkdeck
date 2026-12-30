@@ -54,12 +54,15 @@ export default {
     "ACCESS": "تم رفض الوصول"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "إعادة إسناد مراجعة التعارض",
+    "FIRM_WORKFLOW_WITHDRAWN": "سحب طلب التعارض",
     "LOGIN": "تسجيل الدخول",
     "LOGIN_FAILED": "تسجيل الدخول",
     "DEVICE_TOKEN_ISSUED": "تم اتصال جهاز (إصدار رمز الجهاز)",
     "DEVICE_TOKEN_REVOKED": "تم إلغاء رمز الجهاز",
     "PROJECT_SHARED": "تمت إضافة المشروع إلى مكتبة القضايا",
     "PROJECT_CHECKOUT": "تنزيل ملف القضية إلى جهاز لأول مرة",
+    "PROJECT_DELETED": "حُذف المشروع",
     "PROJECT_MEMBER_ADDED": "تمت إضافة عضو إلى المشروع",
     "PROJECT_MEMBER_REMOVED": "تمت إزالة عضو من المشروع",
     "PROJECT_MEMBER_ROLE_CHANGED": "تم تغيير دور عضو في المشروع",
@@ -90,6 +93,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "تم إلغاء مفتاح الحساب"
   },
   "detail": {
+    "reviewerChanged": "تغير المراجع من {from} إلى {to}",
+    "reviewWithdrawn": "تم سحب الطلب؛ المراجع السابق: {from}",
     "sep": "؛ ",
     "roleChanged": "تم التغيير من {from} إلى {to}",
     "role": "الدور: {role}",

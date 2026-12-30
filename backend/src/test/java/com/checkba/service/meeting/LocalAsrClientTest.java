@@ -131,4 +131,42 @@ class LocalAsrClientTest {
         assertEquals("http://127.0.0.1:9001", new LocalAsrClient(settings, packs, "http://127.0.0.1:9001/").baseUrl(),
                 "尾斜杠要去掉，否则拼出 //health");
     }
+
+    /** dev-board#2226: with on-demand start "not running" is normal; the panel must still offer the local tier. */
+    @Test
+    @DisplayName("按需启动：服务没在跑时按「组件装了没、模型下了没」回答，且探测不启动服务")
+    void probeAnswersFromDiskWhenTheDesktopStartsTheService() throws Exception {
+        try (var desktop = new com.checkba.testsupport.FakeDesktopServices()) {
+            var models = mock(com.checkba.service.pack.ModelPresence.class);
+            LocalAsrClient installed = client(null);
+            org.springframework.test.util.ReflectionTestUtils.setField(installed, "starter", desktop.starter());
+            org.springframework.test.util.ReflectionTestUtils.setField(installed, "models", models);
+            assertEquals(LocalAsrClient.Status.MODEL_MISSING, installed.probe().status());
+            when(models.installed("asr-models")).thenReturn(true);
+            assertEquals(LocalAsrClient.Status.READY, installed.probe().status());
+
+            LocalAsrClient absent = client(null, false);
+            org.springframework.test.util.ReflectionTestUtils.setField(absent, "starter", desktop.starter());
+            org.springframework.test.util.ReflectionTestUtils.setField(absent, "models", models);
+            assertEquals(LocalAsrClient.Status.RUNTIME_MISSING, absent.probe().status());
+            assertTrue(desktop.asked.isEmpty());
+        }
+    }
+
+    @Test
+    @DisplayName("转写先登记在用再启动服务；启动失败把那句话交给调用方")
+    void transcribeStartsTheServiceAndReportsWhyItCouldNot() throws Exception {
+        try (var desktop = new com.checkba.testsupport.FakeDesktopServices()) {
+            var starter = desktop.starter();
+            var busyWhileStarting = new java.util.concurrent.atomic.AtomicBoolean();
+            desktop.beforeAnswer = () -> busyWhileStarting.set(starter.inUse("asr-service"));
+            desktop.failsToStart("asr-service", "Transcription could not start.");
+            LocalAsrClient asr = client(null);
+            org.springframework.test.util.ReflectionTestUtils.setField(asr, "starter", starter);
+            assertEquals("Transcription could not start.", assertThrows(IllegalStateException.class,
+                    () -> asr.transcribe(new java.io.File("synthetic.wav"))).getMessage());
+            assertTrue(busyWhileStarting.get());
+            assertFalse(starter.inUse("asr-service"));
+        }
+    }
 }

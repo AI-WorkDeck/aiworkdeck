@@ -166,7 +166,8 @@ public class MobileCaptureOrganizationService {
     private void requireTarget(Long user,String device,String key) {
         boolean owned;
         if("cloud".equals(device)) {
-            try { owned=projects.findById(Long.valueOf(key)).filter(p->user.equals(p.getUserId())).isPresent(); }
+            // 锁住案卷再写：正在删的案卷等它删完，名字不会留在删掉的案卷名下（dev-board#3063）
+            try { owned=projects.lockForImWrite(Long.valueOf(key)).filter(p->user.equals(p.getUserId())).isPresent(); }
             catch(NumberFormatException invalid) { owned=false; }
         } else owned=directories.findByUserIdAndDeviceId(user,device).stream().anyMatch(p->key.equals(p.getProjectKey()));
         if(!owned) throw bad("项目不存在或无权限","Project not found or access denied");
@@ -212,6 +213,8 @@ public class MobileCaptureOrganizationService {
         // dev-board#2377: a failed capture says why when the user can act on it (shown in the request's language)
         if("failed".equals(row.getState()) && MobileCaptureOrganizationEngine.REASON_ZERO_RETENTION_VISION.equals(row.getReason()))
             out.put("notice",com.checkba.service.ai.ChatModelFactory.captureNoVisionNotice());
+        if("failed".equals(row.getState()) && MobileCaptureOrganizationEngine.REASON_CONSENT.equals(row.getReason()))
+            out.put("notice",com.checkba.service.ai.CrossBorderConsentService.userConsentNotice());
         return out;
     }
     private String write(Object value) {

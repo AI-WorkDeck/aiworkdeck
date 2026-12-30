@@ -89,6 +89,8 @@ const ACTION_TYPE_I18N_KEYS = {
   CLOSE_URL: 'account.actionCloseUrl',
   WORK: 'account.actionWork',
   ai_tool: 'account.actionAiTool',
+  file_ai_block: 'fileTree.aiAccessBlock',
+  file_ai_allow: 'fileTree.aiAccessAllow',
 }
 
 export default {

@@ -3,6 +3,7 @@
 
 package com.checkba.service.account;
 
+import com.checkba.service.CompanyNetworkBlock;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -41,6 +42,11 @@ public class HttpAccountTransport implements AccountTransport {
 
     @Override
     public Reply send(String method, String url, String bearerKey, String jsonBody) {
+        return send(method, url, bearerKey, jsonBody, java.util.Map.of());
+    }
+
+    @Override
+    public Reply send(String method, String url, String bearerKey, String jsonBody, java.util.Map<String, String> headers) {
         try {
             HttpRequest.BodyPublisher body = jsonBody == null
                     ? HttpRequest.BodyPublishers.noBody()
@@ -57,6 +63,7 @@ public class HttpAccountTransport implements AccountTransport {
                 builder.header("X-AWD-AI-Protocol", "2");
                 builder.header("X-AWD-AI-Capabilities", "intl-gateway");
             }
+            headers.forEach(builder::header);
             if (jsonBody != null) {
                 builder.header("Content-Type", "application/json");
             }
@@ -64,7 +71,7 @@ public class HttpAccountTransport implements AccountTransport {
                 builder.header("Authorization", "Bearer " + bearerKey);
             }
             HttpResponse<String> response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-            return new Reply(response.statusCode(), response.body());
+            return reply(response);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new Reply(Reply.NETWORK_FAILURE, null);
@@ -72,7 +79,7 @@ public class HttpAccountTransport implements AccountTransport {
             // 上层只会给用户一句「无法连接服务器」，具体死因必须留在日志里，否则无从排查。
             // URL 可以打，Key 只在 header 里，不会随异常信息泄露
             log.debug("账户请求失败 {} {}: {}", method, url, e.toString());
-            return new Reply(Reply.NETWORK_FAILURE, null);
+            return new Reply(Reply.networkStatus(CompanyNetworkBlock.of(e)), null);
         }
     }
 
@@ -108,14 +115,20 @@ public class HttpAccountTransport implements AccountTransport {
                 builder.header("Authorization", "Bearer " + bearerKey);
             }
             HttpResponse<String> response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-            return new Reply(response.statusCode(), response.body());
+            return reply(response);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new Reply(Reply.NETWORK_FAILURE, null);
         } catch (Exception e) {
             log.debug("账户 multipart 请求失败 {} {}: {}", method, url, e.toString());
-            return new Reply(Reply.NETWORK_FAILURE, null);
+            return new Reply(Reply.networkStatus(CompanyNetworkBlock.of(e)), null);
         }
+    }
+
+    /** 代理的 407 不是官网的答复：当成连不上，别落进 4xx 被说成验证码或口令不对（dev-board#1918）。 */
+    private static Reply reply(HttpResponse<String> response) {
+        CompanyNetworkBlock block = CompanyNetworkBlock.of(response.statusCode());
+        return block == null ? new Reply(response.statusCode(), response.body()) : new Reply(Reply.networkStatus(block), null);
     }
 
     private static byte[] concat(byte[]... parts) {

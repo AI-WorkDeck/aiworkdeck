@@ -27,6 +27,15 @@ import java.util.function.Supplier;
 @Service
 public class AgentInboxService implements org.springframework.boot.ApplicationRunner {
     public static final String PENDING = "pending";
+    /**
+     * 远程一轮（手机、网页发来的，只读）还没开跑时存的状态（dev-board#1918）。只用在库里，对外都写成 {@link #PENDING}。
+     * 不与 PENDING 共用，是因为用户可能退回旧版：0.98.1 及更早不认识 remoteReadOnly，会把它当成可写的一轮跑起来；
+     * 旧版只找 "pending"，换一个词它就领不到。检查点同理，见 {@link #REMOTE_CHECKPOINT}。
+     */
+    static final String REMOTE_PENDING = "remote_pending";
+    private static final String RESTART_CHECKPOINT = "_restartCheckpoint";
+    /** 远程一轮的重启检查点：旧版只找 {@code _restartCheckpoint}，看不到它，也就不会当成可写的接着跑。 */
+    private static final String REMOTE_CHECKPOINT = "_remoteCheckpoint";
     public static final String APPLIED = "applied";
     public static final String INTERRUPTED = "interrupted";
     /** Hidden tombstone retained so a delayed retry cannot resurrect user-deleted input. */
@@ -69,6 +78,8 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
     // 固定条带锁：按 conversationId 哈希取槽位，避免为每个历史会话永久保留一个锁对象
     private static final int LOCK_STRIPES = 256;
     private final Object[] locks = createStripes();
+    /** Waiting messages that start only when asked for by id: {@link #hold}. In memory: a restart withdraws them anyway ({@link #unstartedPhoneRow}). */
+    private final Set<String> held = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private static Object[] createStripes() {
         Object[] stripes = new Object[LOCK_STRIPES];
@@ -124,7 +135,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
             row.setUserId(userId);
             row.setClientRequestId(key);
             row.setSubmissionMode(normalizeMode(request.getSubmissionMode()));
-            row.setState(PENDING);
+            row.setState(pendingState(request.isRemoteReadOnly()));
             row.setPosition(nextPosition(conv));
             row.setRevision(1L);
             row.setMessage(request.getMessage());
@@ -185,7 +196,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
                 if ("office".equalsIgnoreCase(json.path("clientCapability").asText())) {
                     throw new IllegalStateException("Office document bodies cannot be persisted for restart");
                 }
-                json.set("_restartCheckpoint", checkpoint);
+                json.set(isRemoteReadOnly(row) ? REMOTE_CHECKPOINT : RESTART_CHECKPOINT, checkpoint);
                 row.setRequestJson(json.toString());
                 repository.saveAndFlush(row);
                 return null;
@@ -196,11 +207,12 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
     public List<AgentInboxItem> restartCheckpoints(Long userId) {
         return repository.findRestartCheckpoints(userId).stream()
                 .filter(row -> (APPLIED.equals(row.getState()) || INTERRUPTED.equals(row.getState()))
-                        && readStoredObject(row).has("_restartCheckpoint")).toList();
+                        && restartCheckpoint(row) != null).toList();
     }
 
     public com.fasterxml.jackson.databind.JsonNode restartCheckpoint(AgentInboxItem row) {
-        return readStoredObject(row).get("_restartCheckpoint");
+        var json = readStoredObject(row);
+        return json.has(REMOTE_CHECKPOINT) ? json.get(REMOTE_CHECKPOINT) : json.get(RESTART_CHECKPOINT);
     }
 
     public AiAgentController.AgentChatRequest requestMetadataOf(AgentInboxItem row) {
@@ -223,7 +235,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
             inTransaction(() -> {
                 AgentInboxItem row = fresh(itemId);
                 var json = readStoredObject(row);
-                json.remove("_restartCheckpoint");
+                json.remove(List.of(RESTART_CHECKPOINT, REMOTE_CHECKPOINT));
                 row.setRequestJson(json.toString());
                 // Same run / input / sequence. Resuming is not a second inbox submission.
                 if (INTERRUPTED.equals(row.getState())) row.setState(APPLIED);
@@ -293,8 +305,52 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
         return null;
     }
 
-    /** 破坏性工具确认闸挂起的调用（随本轮请求快照落库，应用重启后仍能重放）。 */
-    public record PendingCall(String tool, String argsJson) {}
+    /**
+     * 上一轮停在一个提问上、还没有被回答时，那一轮的请求（dev-board#2826）。只读，不消费——问题卡随后仍可回答。
+     *
+     * @param runId 本轮；它自己的那条消息跳过
+     */
+    public Clarification openQuestion(String conversationId, Long projectId, Long userId, String runId) {
+        synchronized (conversationLock(conversationId)) {
+            AgentInboxItem previous = repository.findByConversationIdOrderByPositionAscCreatedAtAsc(conversationId).stream()
+                    .filter(row -> APPLIED.equals(row.getState()) && !Objects.equals(runId, row.getRunId()))
+                    .max(Comparator.comparing(AgentInboxItem::getUpdatedAt)).orElse(null);
+            if (previous == null || !Objects.equals(projectId, previous.getProjectId()) || !Objects.equals(userId, previous.getUserId())) return null;
+            try {
+                var context = mapper.readTree(previous.getRequestJson()).path("_clarification");
+                return context.isMissingNode() ? null : mapper.treeToValue(context, Clarification.class);
+            } catch (Exception e) {
+                throw new IllegalStateException("Could not read clarification context", e);
+            }
+        }
+    }
+
+    /** Returns the latest applied clientRequestId for {@code runId} (same source as file_change), or null if unavailable. */
+    public String activeClientRequestId(String runId) {
+        if (runId == null || runId.isBlank()) return null;
+        return repository.findByRunIdAndState(runId, APPLIED).stream()
+                .max(Comparator.comparingLong(row -> row.getAppliedSequence() == null ? 0L : row.getAppliedSequence()))
+                .map(AgentInboxItem::getClientRequestId)
+                .filter(id -> id != null && !id.isBlank())
+                .orElse(null);
+    }
+
+    /**
+     * 破坏性工具确认闸挂起的调用（随本轮请求快照落库，应用重启后仍能重放）。
+     * modelId：交办确认卡上写的模型（dev-board#2817）；别的工具、升级前出的卡为 null。
+     * ownAccount: set only on an "ask before official AI makes an image" card, the own AI account it was shown for (dev-board#2863).
+     * payer：价格卡是给哪个账户看的（dev-board#2827）；别的工具、升级前出的卡、没有价格的卡为 null。
+     * Three texts of the same type: there is no three- or four-argument form that could mix them up.
+     */
+    public record PendingCall(String tool, String argsJson, String modelId, String ownAccount, String payer) {
+        public PendingCall(String tool, String argsJson) {
+            this(tool, argsJson, null, null, null);
+        }
+
+        public String modelIdOr(String fallback) {
+            return modelId == null ? fallback : modelId;
+        }
+    }
 
     public void rememberPendingCall(String runId, String questionId, PendingCall call) {
         var latest = repository.findByRunIdAndState(runId, APPLIED).stream().max(Comparator.comparingLong(row ->
@@ -356,6 +412,13 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
             clearPendingCall(row);
             return result;
         }
+    }
+
+    /** 这条回答对应的挂起调用，只看不取：先问跨境同意，同意之后还是同一个调用（dev-board#2863）。 */
+    public PendingCall peekPendingCall(String conversationId, Long projectId, Long userId, String answer) {
+        String questionId = answeredQuestionId(answer);
+        AgentInboxItem row = questionId == null ? null : awaitingRow(conversationId, projectId, userId, questionId);
+        return row == null ? null : pendingCallOf(row);
     }
 
     /** 这个编号此刻真的是一张等着确认的卡时，确认之后要执行的工具；模型自己写的、过期的编号为 null。 */
@@ -434,16 +497,25 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
         synchronized (conversationLock(conversationId)) {
             inTransaction(() -> {
                 AgentInboxItem row = require(id);
-                if (PENDING.equals(row.getState()) || INTERRUPTED.equals(row.getState())) {
+                if (isPending(row) || INTERRUPTED.equals(row.getState())) {
                     discard(row);
                     repository.saveAndFlush(row);
                     compactPendingPositions(conversationId);
                 }
                 return null;
             });
+            held.remove(id);
             inlineBodies.remove(id);
             emitSnapshot(conversationId);
         }
+    }
+
+    /**
+     * 手机已经被告知「没发出去」、但还留着的一条（dev-board#3009）：前一轮结束时不接着跑它，手机用同一编号重发才起跑。
+     * 不写库：查不出来往往就是库读不了。
+     */
+    public void hold(String id) {
+        held.add(id);
     }
 
     private static void discard(AgentInboxItem row) {
@@ -470,7 +542,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
             boolean[] claimedNow = {false};
             AgentInboxItem row = inTransaction(() -> {
                 AgentInboxItem current = require(id);
-                if (!PENDING.equals(current.getState())) return current;
+                if (!isPending(current)) return current;
                 claimedNow[0] = true;
                 current.setState(APPLIED);
                 current.setRunId(runId);
@@ -481,6 +553,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
                 compactPendingPositions(conversationId);
                 return saved;
             });
+            held.remove(id);
             if (!claimedNow[0]) return row;
             // The snapshot establishes the new run id before input_applied is interpreted.
             emitSnapshot(conversationId);
@@ -495,22 +568,69 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
     }
 
     /** Re-read after clearing an OSIV persistence context; caller holds the conversation monitor. */
-    AgentInboxItem fresh(String id) {
+    public AgentInboxItem fresh(String id) {
         return inTransaction(() -> require(id));
     }
 
-    public boolean hasPendingSteering(String conversationId) {
-        return repository.findByConversationIdAndStateOrderByPositionAscCreatedAtAsc(conversationId, PENDING)
-                .stream().anyMatch(i -> STEER.equals(i.getSubmissionMode()));
+    /**
+     * 正在跑的这一轮能接的插话。远程一轮（只读）与电脑上的一轮不能混在一起跑（dev-board#1918）：
+     * 性质不同的插话继续排队，等这一轮结束后自己起一轮，既不收紧电脑上的那一轮，也不丢掉只读限制。
+     */
+    public boolean hasPendingSteering(String conversationId, boolean remoteReadOnly) {
+        return repository.findByConversationIdAndStateOrderByPositionAscCreatedAtAsc(conversationId, pendingState(remoteReadOnly))
+                .stream().anyMatch(i -> STEER.equals(i.getSubmissionMode()) && isRemoteReadOnly(i) == remoteReadOnly);
     }
 
-    public List<AgentInboxItem> claimPendingSteering(String conversationId, String runId) {
+    private static String pendingState(boolean remoteReadOnly) {
+        return remoteReadOnly ? REMOTE_PENDING : PENDING;
+    }
+
+    /** 还没开跑，不论是电脑上发的还是远程发的。 */
+    public static boolean isPending(AgentInboxItem row) {
+        return PENDING.equals(row.getState()) || REMOTE_PENDING.equals(row.getState());
+    }
+
+    /** 这段对话里还没开跑的，按排队次序；两种待处理状态共用一条队。 */
+    private List<AgentInboxItem> pendingRows(String conversationId) {
+        List<AgentInboxItem> rows = new ArrayList<>(
+                repository.findByConversationIdAndStateOrderByPositionAscCreatedAtAsc(conversationId, PENDING));
+        List<AgentInboxItem> remote =
+                repository.findByConversationIdAndStateOrderByPositionAscCreatedAtAsc(conversationId, REMOTE_PENDING);
+        if (remote.isEmpty()) return rows;
+        rows.addAll(remote);
+        rows.sort(Comparator.comparing(AgentInboxItem::getPosition, Comparator.nullsFirst(Long::compareTo))
+                .thenComparing(AgentInboxItem::getCreatedAt));
+        return rows;
+    }
+
+    /**
+     * 账户退出、远程访问关掉时（dev-board#1918）：手机发来、还没写完的一律作废。没开跑的删掉，
+     * 等着重启后接着跑的去掉检查点。返回去掉了检查点的对话。
+     */
+    public Set<String> discardRemote() {
+        Set<String> withCheckpoint = new LinkedHashSet<>();
+        for (AgentInboxItem row : repository.findByState(REMOTE_PENDING)) {
+            discardUnstarted(row.getId());
+        }
+        for (AgentInboxItem row : repository.findRemoteCheckpoints()) {
+            if (restartCheckpoint(row) == null) continue;
+            consumeRestartCheckpoint(row.getId());
+            withCheckpoint.add(row.getConversationId());
+        }
+        return withCheckpoint;
+    }
+
+    private boolean isRemoteReadOnly(AgentInboxItem row) {
+        return readStoredObject(row).path("remoteReadOnly").asBoolean(false);
+    }
+
+    public List<AgentInboxItem> claimPendingSteering(String conversationId, String runId, boolean remoteReadOnly) {
         synchronized (conversationLock(conversationId)) {
             List<AgentInboxItem> claimed = inTransaction(() -> {
                 List<AgentInboxItem> result = new ArrayList<>();
                 for (AgentInboxItem row : repository
-                        .findByConversationIdAndStateOrderByPositionAscCreatedAtAsc(conversationId, PENDING)) {
-                    if (!STEER.equals(row.getSubmissionMode())) continue;
+                        .findByConversationIdAndStateOrderByPositionAscCreatedAtAsc(conversationId, pendingState(remoteReadOnly))) {
+                    if (!STEER.equals(row.getSubmissionMode()) || isRemoteReadOnly(row) != remoteReadOnly) continue;
                     row.setState(APPLIED);
                     row.setRunId(runId);
                     row.setAppliedSequence(nextSequence(conversationId, runId));
@@ -544,12 +664,11 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
                 if (released.isEmpty()) return false;
                 released.sort(Comparator.comparing(AgentInboxItem::getAppliedSequence,
                         Comparator.nullsLast(Long::compareTo)));
-                List<AgentInboxItem> pending = repository
-                        .findByConversationIdAndStateOrderByPositionAscCreatedAtAsc(conversationId, PENDING);
+                List<AgentInboxItem> pending = pendingRows(conversationId);
                 LocalDateTime now = LocalDateTime.now();
                 for (int i = 0; i < released.size(); i++) {
                     AgentInboxItem row = released.get(i);
-                    row.setState(PENDING);
+                    row.setState(pendingState(isRemoteReadOnly(row)));
                     row.setRunId(null);
                     row.setAppliedSequence(null);
                     row.setPosition((long) i);
@@ -574,14 +693,12 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
     }
 
     public Optional<AgentInboxItem> nextQueued(String conversationId) {
-        return repository.findByConversationIdAndStateOrderByPositionAscCreatedAtAsc(conversationId, PENDING)
-                .stream().filter(i -> QUEUE.equals(i.getSubmissionMode())).findFirst();
+        return pendingRows(conversationId).stream().filter(i -> QUEUE.equals(i.getSubmissionMode())).findFirst();
     }
 
     /** After success, every pending input is a normal follow-up; preserve durable position order. */
     public Optional<AgentInboxItem> nextPending(String conversationId) {
-        return repository.findByConversationIdAndStateOrderByPositionAscCreatedAtAsc(conversationId, PENDING)
-                .stream().findFirst();
+        return pendingRows(conversationId).stream().filter(i -> !held.contains(i.getId())).findFirst();
     }
 
     public ItemView edit(String conversationId, String id, String message, String submissionMode,
@@ -612,6 +729,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
                 row.setUpdatedAt(LocalDateTime.now());
                 return view(repository.saveAndFlush(row));
             });
+            held.remove(id); // the lawyer took it up on the computer
             emitSnapshot(conversationId);
             return result;
         }
@@ -630,6 +748,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
                 compactPendingPositions(conversationId);
                 return snapshot(conversationId);
             });
+            held.remove(id);
             inlineBodies.remove(id);
             emitSnapshot(snapshot, conversationId);
             return snapshot;
@@ -668,7 +787,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
         AgentInboxItem current = require(row.getId());
         return new Receipt("accepted", current.getId(),
                 current.getRunId() != null ? current.getRunId() : activeRunId,
-                current.getSubmissionMode(), current.getState());
+                current.getSubmissionMode(), publicState(current));
     }
 
     public Snapshot snapshot(String conversationId) {
@@ -689,18 +808,17 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
     }
 
     private static void assertMutable(AgentInboxItem row, long expectedRevision) {
-        if (!PENDING.equals(row.getState())) throw new RevisionConflict("Only pending input can be changed");
+        if (!isPending(row)) throw new RevisionConflict("Only pending input can be changed");
         if (row.getRevision() != expectedRevision) throw new RevisionConflict("Inbox revision is stale");
     }
 
     private long nextPosition(String conversationId) {
-        return repository.findByConversationIdAndStateOrderByPositionAscCreatedAtAsc(conversationId, PENDING).stream()
+        return pendingRows(conversationId).stream()
                 .map(AgentInboxItem::getPosition).filter(Objects::nonNull).max(Long::compareTo).orElse(-1L) + 1L;
     }
 
     private void compactPendingPositions(String conversationId) {
-        List<AgentInboxItem> pending = repository
-                .findByConversationIdAndStateOrderByPositionAscCreatedAtAsc(conversationId, PENDING);
+        List<AgentInboxItem> pending = pendingRows(conversationId);
         for (int i = 0; i < pending.size(); i++) {
             AgentInboxItem item = pending.get(i);
             if (Objects.equals(item.getPosition(), (long) i)) continue;
@@ -713,8 +831,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
 
     /** position is a zero-based destination index among pending items. */
     private void reorderPending(String conversationId, AgentInboxItem target, long requestedIndex) {
-        List<AgentInboxItem> pending = new ArrayList<>(repository
-                .findByConversationIdAndStateOrderByPositionAscCreatedAtAsc(conversationId, PENDING));
+        List<AgentInboxItem> pending = pendingRows(conversationId);
         pending.removeIf(i -> Objects.equals(i.getId(), target.getId()));
         int index = (int) Math.max(0, Math.min(requestedIndex, pending.size()));
         pending.add(index, target);
@@ -774,7 +891,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
     }
 
     private void restoreRetryBodies(AgentInboxItem row, AiAgentController.AgentChatRequest retry) {
-        if (!PENDING.equals(row.getState())) return;
+        if (!isPending(row)) return;
         Map<String, String> incoming = collectInlineBodies(retry);
         if (incoming.isEmpty()) return;
         AiAgentController.AgentChatRequest original;
@@ -916,9 +1033,13 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
         }
     }
 
+    private static String publicState(AgentInboxItem row) {
+        return isPending(row) ? PENDING : row.getState();
+    }
+
     private static ItemView view(AgentInboxItem i) {
         return new ItemView(i.getId(), i.getMessage(), i.getDisplayText(), i.getSubmissionMode(),
-                i.getState(), i.getPosition(), i.getRevision(), i.getClientRequestId(), i.getRunId(),
+                publicState(i), i.getPosition(), i.getRevision(), i.getClientRequestId(), i.getRunId(),
                 i.getAppliedSequence(), i.getCreatedAt(), i.getUpdatedAt());
     }
 

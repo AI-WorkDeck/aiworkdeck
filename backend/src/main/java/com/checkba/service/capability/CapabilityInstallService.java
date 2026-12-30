@@ -3,6 +3,7 @@
 
 package com.checkba.service.capability;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
@@ -185,7 +186,7 @@ public class CapabilityInstallService {
         try {
             String id = pluginDevService.installFromDirectory(p.dir().toFile(), plan.pluginId(), marker,
                     new PluginDevService.InstallPolicy(process));
-            log.info("能力包已安装: id={} kind={} from={}", id, plan.kind(), plan.sourceUrl());
+            log.info("能力包已安装: id={} kind={} from={}", id, plan.kind(), LogSafe.chars(plan.sourceUrl()));
             return id;
         } finally {
             pending.remove(planId);

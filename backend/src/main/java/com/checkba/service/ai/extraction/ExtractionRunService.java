@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.extraction;
 
+import com.checkba.util.LogSafe;
 import com.checkba.config.AiModelProperties;
 import com.checkba.model.entity.ExtractionCell;
 import com.checkba.model.entity.ExtractionFile;
@@ -17,6 +18,7 @@ import com.checkba.repository.ExtractionRunRepository;
 import com.checkba.repository.ExtractionRunUsageRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.PlatformAiChannel;
 import com.checkba.service.ai.PlatformAiUserScope;
@@ -137,6 +139,13 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     @Autowired(required = false)
     public void setTabularAuditHook(com.checkba.service.tabular.TabularAuditHook tabularAuditHook) {
         this.tabularAuditHook = tabularAuditHook;
+    }
+
+    private com.checkba.service.ProjectPresence presence;
+
+    @Autowired(required = false)
+    public void setPresence(com.checkba.service.ProjectPresence presence) {
+        this.presence = presence;
     }
 
     // 测试里调小
@@ -425,7 +434,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         Map<Long, ProjectFile> byId = projectFilesInScope(projectId, userId, allMemberIds);
         Map<String, ExtractionPrompts.PlaybookRef> estPlaybooks = loadPlaybooksForEstimate(projectId, userId, cols);
         long maxPbChars = maxPlaybookCharsAcrossCols(cols, estPlaybooks);
-        String modelId = chatModelFactory.auxModelIdInEffect();
+        String modelId = modelIdFor(userId);
         ExtractionCostService.Rate rate = costService.rate();
         Estimate est = new Estimate();
         int unread = 0;
@@ -467,7 +476,8 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("calls", est.calls);
         out.put("windows", est.windows);
-        out.put("cents", cents(costService.estimateCents(modelId, est.tokensIn, est.tokensOut, est.typicalPrompt, rate)));
+        out.put("cents", cents(PlatformAiUserScope.call(userId, () ->
+                costService.estimateCents(modelId, est.tokensIn, est.tokensOut, est.typicalPrompt, rate))));
         out.put("currency", rate.currency());
         out.put("channel", rate.channel());
         out.put("approximate", true);
@@ -488,7 +498,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             String stamp = reader.stamp(pf);
             String unreadKey = stamp == null ? null : fid + "@" + stamp;
             if (unreadKey != null && estimateUnread.containsKey(unreadKey)) return null;
-            DocumentReadService.RunText t = textCache.get(fid, stamp);
+            DocumentReadService.RunText t = cached(pf, stamp);
             if (t == null) {
                 t = reader.readForEstimate(pf, maxFileChars);
                 if (!t.failed()) textCache.put(fid, stamp, t);
@@ -585,7 +595,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             Map<String, Object> ai = aiStatus(userId);
             if (!Boolean.TRUE.equals(ai.get("ready"))) {
                 throw new PluginBridgeException("ai_unavailable", "sign_in".equals(ai.get("reason"))
-                        ? LangText.of("请先登录 AI WorkDeck 账户", "Sign in to your AI WorkDeck account first")
+                        ? LangText.branded("请先登录 [[brand]] 账户", "Sign in to your [[brand]] account first")
                         : "no_balance".equals(ai.get("reason"))
                         ? LangText.of("账户余额不足", "Your account balance is used up")
                         : LangText.of("AI 暂不可用", "AI is not available right now"));
@@ -609,11 +619,11 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             run.setCellsTotal(cellsTotal);
             run.setCreatedAt(now);
             run.setUpdatedAt(now);
-            run.setModelId(chatModelFactory.auxModelIdInEffect());
+            run.setModelId(chatModelFactory.modelIdOf(model));
             ExtractionCostService.Rate rate = costService.rate();
             run.setChannel(rate.channel());
             run.setCurrency(rate.currency());
-            runs.save(run);
+            if (!saveUnlessDeleted(run)) throw gone(run);
             RunCtx ctx = new RunCtx(run, cols);
             ctx.rate = rate;
             ctx.model = model;
@@ -635,7 +645,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     rc.setSpecJson(AnswerReconciler.write(spec));
                     colRows.add(rc);
                 }
-                runColumns.saveAll(colRows);
+                if (whileTableExists(run, () -> runColumns.saveAll(colRows)) == null) throw gone(run);
                 List<ExtractionFile> rows = new ArrayList<>();
                 for (Long fid : fileIds) {
                     ExtractionFile row = new ExtractionFile();
@@ -657,13 +667,14 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     row.setUpdatedAt(now);
                     rows.add(row);
                 }
-                List<ExtractionFile> savedRows = saveInBatches(runFiles, rows, 500);
+                List<ExtractionFile> savedRows = whileTableExists(run, () -> saveInBatches(runFiles, rows, 500));
+                if (savedRows == null) throw gone(run);
                 for (ExtractionFile row : savedRows) {
                     List<Long> members = groups.getOrDefault(row.getFileId(), List.of(row.getFileId()));
                     List<ProjectFile> memberFiles = members.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
                     ctx.files.put(row.getFileId(), work(ctx, row, byId.get(row.getFileId()), memberFiles));
                 }
-                markPending(ctx);
+                if (whileTableExists(ctx.run, () -> markPending(ctx)) == null) throw gone(ctx.run);
                 live.put(run.getId(), ctx);
                 beginReading(ctx);
             } catch (RuntimeException e) {
@@ -686,7 +697,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
 
     /** 建了运行之后开跑失败：记 failed，格子退回，免得这张表一直显示「进行中」、也不占发起人的名额。 */
     private void abandonStart(RunCtx ctx, RuntimeException cause) {
-        log.warn("extraction run {} could not start: {}", ctx.run.getId(), cause.toString());
+        log.warn("extraction run {} could not start: {}", ctx.run.getId(), LogSafe.why(cause));
         live.remove(ctx.run.getId());
         synchronized (ctx) {
             ctx.cancelled = true;
@@ -698,10 +709,12 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 run.setError(text(ctx, "抽取没能开始，请重试", "The run could not start; please try again"));
                 run.setFinishedAt(LocalDateTime.now());
                 run.setUpdatedAt(LocalDateTime.now());
-                revertUnfinished(run, "model_error", null);
-                runs.save(run);
+                whileTableExists(run, () -> {
+                    revertUnfinished(run, "model_error", null);
+                    return runs.save(run);
+                });
             } catch (Exception e) {
-                log.warn("extraction run {}: could not record the failed start: {}", ctx.run.getId(), e.toString());
+                log.warn("extraction run {}: could not record the failed start: {}", ctx.run.getId(), LogSafe.why(e));
             }
         }
     }
@@ -857,13 +870,18 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         return max;
     }
 
+    /** 还没建模型时的预估用：{@link #modelFor} 会发给哪个模型，平台目录按身份读，要在同一个身份里取（dev-board#2837）。记账用 modelIdOf。 */
+    private String modelIdFor(Long userId) {
+        return PlatformAiUserScope.call(userId, chatModelFactory::auxModelIdInEffect);
+    }
+
     private ChatLanguageModel modelFor(Long userId) {
         // 模型在发起请求的线程上取（dev-board#2280：工作线程上取到的会是默认模型）
         try {
             return PlatformAiUserScope.call(userId, () -> chatModelFactory.getAuxChatModel(CALL_TIMEOUT));
         } catch (Exception e) {
             // 原文可能带本机路径或服务商原话，只记日志
-            log.warn("extraction: no model for user {}: {}", userId, e.toString());
+            log.warn("extraction: no model for user {}: {}", userId, LogSafe.why(e));
             throw new PluginBridgeException("ai_unavailable", LangText.of("AI 暂不可用", "AI is not available right now"));
         }
     }
@@ -932,7 +950,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
      * 开跑时：范围内的格子标 pending（旧答案保留，界面灰显）；同一列别的格子（不在范围或锁定跳过）
      * 问题改了的标 stale_prompt。
      */
-    private void markPending(RunCtx ctx) {
+    private List<ExtractionCell> markPending(RunCtx ctx) {
         ExtractionRun run = ctx.run;
         Map<String, ExtractionColumn> colById = new HashMap<>();
         for (ExtractionColumn c : ctx.cols) colById.put(c.id(), c);
@@ -982,7 +1000,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 save.add(cell);
             }
         }
-        saveInBatches(cells, save, SAVE_BATCH_SIZE);
+        return saveInBatches(cells, save, SAVE_BATCH_SIZE);
     }
 
     private long nextSeq(String key) {
@@ -1031,7 +1049,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     if (reading) readFile(ctx, fw);
                     else processFile(ctx, fw);
                 } catch (Throwable t) {
-                    log.warn("extraction run {} file {} failed: {}", ctx.run.getId(), fw.row.getFileId(), t.toString());
+                    log.warn("extraction run {} file {} failed: {}", ctx.run.getId(), fw.row.getFileId(), LogSafe.why(t));
                     failFile(ctx, fw, "model_error", text(ctx, "处理这份文件时出错，可以重试", "Something went wrong with this file; you can retry"));
                 } finally {
                     synchronized (ctx) {
@@ -1101,7 +1119,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             String st = reader.stamp(member);
             if (stamps.length() > 0) stamps.append(',');
             stamps.append(member.getId()).append('@').append(st == null ? "" : st);
-            DocumentReadService.RunText mt = st == null ? null : textCache.get(member.getId(), st);
+            DocumentReadService.RunText mt = st == null ? null : cached(member, st);
             if (mt == null) {
                 mt = readAsPayer(ctx, member);
                 if (!mt.failed() && st != null) textCache.put(member.getId(), st, mt);
@@ -1236,7 +1254,8 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         run.setFilesFailed(filesFailed);
         run.setEstimateCalls((int) Math.min(Integer.MAX_VALUE, calls));
         run.setEstimateWindows((int) Math.min(Integer.MAX_VALUE, est.windows));
-        run.setEstimateCents(costService.estimateCents(run.getModelId(), est.tokensIn, est.tokensOut, est.typicalPrompt, ctx.rate));
+        run.setEstimateCents(PlatformAiUserScope.call(run.getUserId(), () ->
+                costService.estimateCents(run.getModelId(), est.tokensIn, est.tokensOut, est.typicalPrompt, ctx.rate)));
         if (calls > confirmThreshold && run.getConfirmedAt() == null) {
             run.setStatus(ExtractionRun.AWAITING_CONFIRMATION);
             // 等确认可能等很久：读好的正文不占着内存（确认后从缓存取或重读）
@@ -1295,6 +1314,22 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         return Windowing.split(text, rawChars, Math.min(OVERLAP_CHARS, rawChars / 4));
     }
 
+    /** The cache key is time and size, which the mark does not change. */
+    private DocumentReadService.RunText cached(ProjectFile file, String stamp) {
+        return ProjectFileAccessService.canAiRead(file) ? textCache.get(file.getId(), stamp) : null;
+    }
+
+    /** A run can wait for confirmation or be paused after it read the text; a file marked meanwhile is read again, and refused. */
+    private boolean markedSinceRead(FileWork fw) {
+        boolean marked = false;
+        for (ProjectFile f : fw.isGroup() ? fw.groupFiles : List.of(fw.file)) {
+            if (projectFiles.findById(f.getId()).filter(now -> !ProjectFileAccessService.canAiRead(now)).isEmpty()) continue;
+            f.setAiBlocked(true);
+            marked = true;
+        }
+        return marked;
+    }
+
     private void processFile(RunCtx ctx, FileWork fw) throws Exception {
         if (ctx.cancelled || ctx.fatal != null) return;
         if (fw.cols.isEmpty()) {
@@ -1307,8 +1342,12 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
         DocumentReadService.RunText t = fw.text;
         List<QuoteVerifier.FileSpan> localSpans = fw.groupSpans;
+        if (markedSinceRead(fw)) {
+            t = null;
+            localSpans = null;
+        }
         if (t == null || (fw.isGroup() && localSpans == null)) {
-            if (!fw.isGroup()) t = textCache.get(fw.row.getFileId(), fw.row.getFileStamp());
+            if (!fw.isGroup()) t = cached(fw.file, fw.row.getFileStamp());
             if (t == null || (fw.isGroup() && localSpans == null)) {
                 ReadRowOutcome outcome = readRowText(ctx, fw);
                 t = outcome.text();
@@ -1326,7 +1365,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             // 停下之后醒来的旧线程不再落库：「继续」可能已经用同一个 runId 接手了这些格子
             if (ctx.cancelled) return;
             fw.row.setStatus(t.failed() ? ExtractionFile.FAILED : ExtractionFile.RUNNING);
-            setCellStatus(ctx, fw, ExtractionCell.RUNNING);
+            if (!setCellStatus(ctx, fw, ExtractionCell.RUNNING)) return;
         }
         if (t.failed()) {
             writeFailure(ctx, fw, t.failureClass(), t.reason(), false);
@@ -1339,7 +1378,8 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         List<ExtractionPrompts.Window> wins = windows(ctx, text);
         String name = fw.file.getName();
         long total = t.charsTotal();
-        List<String> groupNames = fw.isGroup() ? fw.groupFiles.stream().map(ProjectFile::getName).toList() : List.of();
+        List<String> groupNames = fw.isGroup() ? fw.groupFiles.stream()
+                .map(f -> ProjectFileAccessService.canAiRead(f) ? f.getName() : ProjectFileAccessService.aiBlockedName()).toList() : List.of();
         String locType = DocumentReadService.isPdf(fw.file) ? "pdf" : "docx";
 
         // 条件依赖列：若存在依赖列，先加载该行已有单元格（及律师修改覆盖），再按拓扑波次逐波运行
@@ -1479,17 +1519,11 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         for (boolean ok : windowOk) if (ok) windowsDone++;
         synchronized (ctx) {
             if (ctx.cancelled) return;
-            writeCells(ctx, fw, cellsOut);
             fw.row.setWindowsTotal(wins.size());
             fw.row.setWindowsDone(windowsDone);
             boolean failedSome = !allIncomplete.isEmpty();
-            fw.row.setStatus(ExtractionFile.DONE);
-            if (failedSome) {
-                fw.row.setFailureClass("model_error");
-                fw.row.setFailureDetail(cap(text(ctx, "部分段落 AI 没有答复", "AI did not answer for some parts"), 200));
-            }
-            fw.row.setUpdatedAt(LocalDateTime.now());
-            fw.row = runFiles.save(fw.row);
+            if (!writeCells(ctx, fw, cellsOut, ExtractionFile.DONE, failedSome ? "model_error" : fw.row.getFailureClass(),
+                    failedSome ? text(ctx, "部分段落 AI 没有答复", "AI did not answer for some parts") : fw.row.getFailureDetail())) return;
             ctx.run.setFilesDone(ctx.run.getFilesDone() + 1);
             if (failedSome) ctx.run.setFilesFailed(ctx.run.getFilesFailed() + 1);
             releaseText(fw);
@@ -1712,6 +1746,13 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     log.warn("extraction run {} stopped: plugin {} is disabled or revoked", run.getId(), run.getPluginId());
                     return null;
                 }
+                if (presence != null && !presence.exists(run.getProjectId())) {
+                    // 案卷已删：不再替它花钱（dev-board#3032）
+                    synchronized (ctx) {
+                        stop(ctx);
+                    }
+                    return null;
+                }
                 if (ctx.callsReserved.incrementAndGet() > ctx.budget) {
                     ctx.callsReserved.decrementAndGet();
                     ctx.fatal = text(ctx, "AI 调用次数超过了预估，抽取已停下；点「继续」可接着读剩下的",
@@ -1737,11 +1778,11 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     // 服务商原话可能带账户、路径等细节：插件只看到固定的一句，原文记日志
                     ctx.fatal = text(ctx, "AI 账户不可用（未登录、余额不足或密钥被拒），抽取已停下",
                             "The AI account is unavailable (signed out, out of balance or key rejected); the run stopped");
-                    log.warn("extraction run {} stopped: {}", run.getId(), cap(msg, 400));
+                    log.warn("extraction run {} stopped: {}", run.getId(), LogSafe.why(e));
                     return null;
                 }
                 if (attempt >= 2) {
-                    log.warn("extraction run {} model call failed after retries: {}", run.getId(), cap(msg, 300));
+                    log.warn("extraction run {} model call failed after retries: {}", run.getId(), LogSafe.why(e));
                     return null;
                 }
             } finally {
@@ -1760,7 +1801,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     static boolean fatal(String msg) {
         String m = msg == null ? "" : msg.toLowerCase();
         return m.contains("insufficient") || FATAL_CODE.matcher(m).find()
-                || m.contains("余额不足") || m.contains("not connected") || m.contains("未连接");
+                || m.contains("余额不足") || com.checkba.service.account.TopUp.isUsedUp(m) || m.contains("not connected") || m.contains("未连接");
     }
 
     private boolean pluginActive(String pluginId) {
@@ -1783,7 +1824,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 id = tokenUsageService.recordUsageReturningId(ctx.run.getProjectId(), ctx.run.getUserId(), ctx.run.getModelId(), u, null);
             }
         } catch (Exception e) {
-            log.warn("extraction run {} usage record failed: {}", ctx.run.getId(), e.toString());
+            log.warn("extraction run {} usage record failed: {}", ctx.run.getId(), LogSafe.why(e));
         }
         if (id != null) {
             ExtractionRunUsage link = new ExtractionRunUsage();
@@ -1792,7 +1833,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             try {
                 usages.save(link);
             } catch (Exception e) {
-                log.warn("extraction run {} usage link failed: {}", ctx.run.getId(), e.toString());
+                log.warn("extraction run {} usage link failed: {}", ctx.run.getId(), LogSafe.why(e));
             }
         }
         synchronized (ctx) {
@@ -1820,9 +1861,56 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         return m;
     }
 
-    /** 在 synchronized(ctx) 里：一份文件的格子写库（upsert，seq++）。 */
+    private record Written(List<com.checkba.service.tabular.TabularAuditHook.ExtractedCellEvent> events, ExtractionFile row) {}
+
+    /**
+     * 在 synchronized(ctx) 里：一份文件的格子（upsert，seq++）和这份文件的结果一起写库，要么都成要么都不成。
+     * 案卷或审阅表已删就停下这次运行，什么都不写，返回 false。
+     */
+    private boolean writeCells(RunCtx ctx, FileWork fw, Map<String, Map<String, Object>> out,
+                               String status, String failureClass, String failureDetail) {
+        ExtractionRun run = ctx.run;
+        ExtractionFile row = fw.row;
+        String oldStatus = row.getStatus(), oldClass = row.getFailureClass(), oldDetail = row.getFailureDetail();
+        Written written = null;
+        try {
+            written = whileTableExists(run, () -> {
+                var found = saveCells(ctx, fw, out);
+                row.setStatus(status);
+                row.setFailureClass(failureClass);
+                row.setFailureDetail(cap(failureDetail, 200));
+                row.setUpdatedAt(LocalDateTime.now());
+                return new Written(found, runFiles.save(row));
+            });
+        } finally {
+            if (written == null) {
+                // 没写进去：内存里也不能算这份已经答完
+                row.setStatus(oldStatus);
+                row.setFailureClass(oldClass);
+                row.setFailureDetail(oldDetail);
+            }
+        }
+        if (written == null) {
+            stop(ctx);
+            return false;
+        }
+        fw.row = written.row();
+        var events = written.events();
+        if (!events.isEmpty()) {
+            // 单独一个事务：审阅动态没记成，不能连累已经写好的格子
+            whileTableExists(run, () -> {
+                tabularAuditHook.onCellsExtracted(run, fw.row.getFileId(), events);
+                return true;
+            });
+        }
+        run.setCellsDone(Math.min(run.getCellsTotal(), run.getCellsDone() + out.size()));
+        return true;
+    }
+
+    /** 写格子，返回要记的审阅动态。 */
     @SuppressWarnings("unchecked")
-    private void writeCells(RunCtx ctx, FileWork fw, Map<String, Map<String, Object>> out) {
+    private List<com.checkba.service.tabular.TabularAuditHook.ExtractedCellEvent> saveCells(RunCtx ctx, FileWork fw,
+                                                                                         Map<String, Map<String, Object>> out) {
         ExtractionRun run = ctx.run;
         Map<String, ExtractionCell> existing = new HashMap<>();
         for (ExtractionCell c : cells.findByPluginIdAndProjectIdAndTableRefAndFileIdIn(run.getPluginId(), run.getProjectId(),
@@ -1878,10 +1966,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             }
         }
         cells.saveAll(save);
-        if (tabularAuditHook != null && auditEvents != null && !auditEvents.isEmpty()) {
-            tabularAuditHook.onCellsExtracted(run, fw.row.getFileId(), auditEvents);
-        }
-        run.setCellsDone(Math.min(run.getCellsTotal(), run.getCellsDone() + out.size()));
+        return auditEvents == null ? List.of() : auditEvents;
     }
 
     private static String summarizeCellValue(String basis, String valueJson, String detail) {
@@ -1917,13 +2002,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     null, null, failure)));
         }
         synchronized (ctx) {
-            if (ctx.cancelled) return;
-            writeCells(ctx, fw, out);
-            fw.row.setStatus(ExtractionFile.FAILED);
-            fw.row.setFailureClass(cls);
-            fw.row.setFailureDetail(cap(detail, 200));
-            fw.row.setUpdatedAt(LocalDateTime.now());
-            fw.row = runFiles.save(fw.row);
+            if (ctx.cancelled || !writeCells(ctx, fw, out, ExtractionFile.FAILED, cls, detail)) return;
             ctx.run.setFilesDone(ctx.run.getFilesDone() + 1);
             flush(ctx, false);
         }
@@ -1933,24 +2012,28 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         try {
             if (!ctx.cancelled) writeFailure(ctx, fw, cls, detail, true);
         } catch (Exception e) {
-            log.warn("extraction run {}: could not record a failed file: {}", ctx.run.getId(), e.toString());
+            log.warn("extraction run {}: could not record a failed file: {}", ctx.run.getId(), LogSafe.why(e));
         }
     }
 
-    private void setCellStatus(RunCtx ctx, FileWork fw, String status) {
+    /** 在 synchronized(ctx) 里。案卷或审阅表已删就停下这次运行，返回 false。 */
+    private boolean setCellStatus(RunCtx ctx, FileWork fw, String status) {
         ExtractionRun run = ctx.run;
-        List<ExtractionCell> list = cells.findByPluginIdAndProjectIdAndTableRefAndFileIdIn(run.getPluginId(), run.getProjectId(),
-                run.getTableRef(), List.of(fw.row.getFileId()));
         Set<String> ids = new HashSet<>();
         for (ExtractionColumn c : fw.cols) ids.add(c.id());
-        List<ExtractionCell> save = new ArrayList<>();
-        for (ExtractionCell c : list) {
-            if (!ids.contains(c.getColumnId()) || !run.getId().equals(c.getRunId())) continue;
-            c.setStatus(status);
-            c.setSeq(nextSeq(ctx.key()));
-            save.add(c);
-        }
-        saveInBatches(cells, save, SAVE_BATCH_SIZE);
+        List<ExtractionCell> saved = whileTableExists(run, () -> {
+            List<ExtractionCell> save = new ArrayList<>();
+            for (ExtractionCell c : cells.findByPluginIdAndProjectIdAndTableRefAndFileIdIn(run.getPluginId(), run.getProjectId(),
+                    run.getTableRef(), List.of(fw.row.getFileId()))) {
+                if (!ids.contains(c.getColumnId()) || !run.getId().equals(c.getRunId())) continue;
+                c.setStatus(status);
+                c.setSeq(nextSeq(ctx.key()));
+                save.add(c);
+            }
+            return saveInBatches(cells, save, SAVE_BATCH_SIZE);
+        });
+        if (saved == null) stop(ctx);
+        return saved != null;
     }
 
     /** 跑完：都读全读到了是 done，有失败或只读了一部分的是 partial；整次被停下（余额等）且一份没完成是 failed。 */
@@ -1958,14 +2041,17 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         ExtractionRun run = ctx.run;
         if (ctx.cancelled) return;
         int failed = 0, partial = 0;
+        String unfinished = ctx.fatal;
         for (FileWork fw : ctx.files.values()) {
-            if (ExtractionFile.FAILED.equals(fw.row.getStatus()) || fw.row.getFailureClass() != null) failed++;
+            // 答案和失败都没写进库的那一份：也算没读成，可以点继续
+            boolean unwritten = ctx.fatal == null && !ExtractionFile.DONE.equals(fw.row.getStatus()) && !ExtractionFile.FAILED.equals(fw.row.getStatus());
+            if (unwritten) unfinished = text(ctx, "处理这份文件时出错，可以重试", "Something went wrong with this file; you can retry");
+            if (unwritten || ExtractionFile.FAILED.equals(fw.row.getStatus()) || fw.row.getFailureClass() != null) failed++;
             if (!fw.row.isFullyRead() && fw.row.getCharsTotal() > 0) partial++;
         }
         run.setFilesFailed(failed);
         run.setFilesPartial(partial);
         if (ctx.fatal != null) {
-            revertUnfinished(run, "model_error", ctx.fatal);
             run.setError(cap(ctx.fatal, 500));
             run.setStatus(run.getFilesDone() == 0 ? ExtractionRun.FAILED : ExtractionRun.PARTIAL);
         } else {
@@ -1973,11 +2059,13 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
         run.setFinishedAt(LocalDateTime.now());
         releaseTexts(ctx);
-        flush(ctx, true);
+        String why = unfinished;
+        if (why != null) flush(ctx, true, () -> revertUnfinished(run, "model_error", why));
+        else flush(ctx, true);
         live.remove(run.getId());
-        if (tabularAuditHook != null) {
+        if (tabularAuditHook != null && !ctx.cancelled) {
             try { tabularAuditHook.onRunCompleted(run); }
-            catch (RuntimeException e) { log.warn("Run {} finished but its notification could not be saved", run.getId(), e); }
+            catch (RuntimeException e) { log.warn("Run {} finished but its notification could not be saved", run.getId(), LogSafe.trace(e)); }
         }
     }
 
@@ -1997,16 +2085,66 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
 
     /** 在 synchronized(ctx) 里：最多每 500 ms 落一次计数（PluginJobService 的做法）。 */
     private void flush(RunCtx ctx, boolean force) {
+        flush(ctx, force, () -> { });
+    }
+
+    /** force 时各文件的状态和 {@code also} 与运行同一个事务。 */
+    private void flush(RunCtx ctx, boolean force, Runnable also) {
         long now = System.currentTimeMillis();
         // 停下之后在途线程的收尾不再落库：停止时已写了最终状态，「继续」可能已经接手了这次运行
         if (!force && ctx.cancelled) return;
         if (!force && now - ctx.lastFlush < FLUSH_MS) return;
         ctx.lastFlush = now;
         ctx.run.setUpdatedAt(LocalDateTime.now());
-        runs.save(ctx.run);
-        if (force) {
-            for (FileWork fw : ctx.files.values()) fw.row = runFiles.save(fw.row);
+        try {
+            if (whileTableExists(ctx.run, () -> {
+                also.run();
+                if (force) for (FileWork fw : ctx.files.values()) fw.row = runFiles.save(fw.row);
+                return runs.save(ctx.run);
+            }) == null) {
+                // 案卷或审阅表已删，删除时这一行已经结束并清空：停下，什么都不写回去
+                stop(ctx);
+                return;
+            }
+        } catch (RuntimeException e) {
+            // 顺带的计数没写成就等下一次；抛出去会让已经答完的那次调用被当成失败重问，多花一次钱
+            if (force) throw e;
+            log.warn("extraction run {}: progress not saved: {}", ctx.run.getId(), LogSafe.why(e));
         }
+    }
+
+    /** 在 synchronized(ctx) 里：只在内存里停下这次运行，不碰数据库。 */
+    private void stop(RunCtx ctx) {
+        ctx.cancelled = true;
+        ctx.queue.clear();
+        releaseTexts(ctx);
+        live.remove(ctx.run.getId());
+    }
+
+    /** 锁住案卷行再写；案卷或这张审阅表已删就不写，返回 null（dev-board#3032、#3020）。删表也先锁案卷行，所以两边不会交错。 */
+    private <T> T whileTableExists(ExtractionRun run, java.util.function.Supplier<T> body) {
+        java.util.function.Supplier<T> write = () -> docService.exists(run.getTableRef()) ? body.get() : null;
+        return presence == null ? write.get() : presence.write(run.getProjectId(), null, write);
+    }
+
+    /** 没写成时告诉调用方是案卷没了还是审阅表没了。 */
+    private PluginBridgeException gone(ExtractionRun run) {
+        requireCase(run.getProjectId());
+        docService.require(run.getPluginId(), run.getProjectId(), run.getTableRef());
+        return caseGone();
+    }
+
+    private static PluginBridgeException caseGone() {
+        return PluginBridgeException.notFound(LangText.of("项目不存在", "Project not found"));
+    }
+
+    private void requireCase(Long projectId) {
+        if (presence != null && !presence.exists(projectId)) throw caseGone();
+    }
+
+    /** 锁住案卷行再存；案卷或审阅表已删就不存，返回 false（dev-board#3020：那一行留着核对花费，内容已清空）。 */
+    private boolean saveUnlessDeleted(ExtractionRun run) {
+        return whileTableExists(run, () -> runs.save(run)) != null;
     }
 
     // ================================================================== confirm / cancel / resume
@@ -2016,6 +2154,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         if (r == null || !r.getPluginId().equals(pluginId) || !r.getProjectId().equals(projectId)) {
             throw PluginBridgeException.notFound(LangText.of("抽取运行不存在", "Extraction run not found"));
         }
+        docService.require(pluginId, projectId, r.getTableRef());   // 审阅表删掉后，留下的那一行只用来核对花费
         return r;
     }
 
@@ -2026,11 +2165,19 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             throw PluginBridgeException.denied(LangText.of("只有发起这次抽取的人能确认费用", "Only the person who started this run can confirm its cost"));
         }
         synchronized (startLock) {
+            requireCase(projectId);
             RunCtx ctx = live.get(runId);
             if (ctx == null) {
                 r = runs.findById(runId).orElse(r);
                 if (!ExtractionRun.AWAITING_CONFIRMATION.equals(r.getStatus())) throw invalidState();
+                boolean payerChanged = ownChanged(r, costService.rate());
                 ctx = rebuild(r, userId);
+                if (payerChanged) {
+                    // 确认的是另一家收费时的说法：按现在的账户重新预估，再请他确认一次
+                    live.put(runId, ctx);
+                    beginReading(ctx);
+                    return;
+                }
             }
             synchronized (ctx) {
                 if (!ExtractionRun.AWAITING_CONFIRMATION.equals(ctx.run.getStatus())) throw invalidState();
@@ -2052,19 +2199,32 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 return;
             }
             ExtractionRun r = runs.findById(runId).orElse(null);
-            if (r == null || !r.isActive()) throw invalidState();
+            if (r == null || !r.isActive()) {
+                refuseCancel(projectId);
+                return;
+            }
             r.setStatus(ExtractionRun.CANCELLED);
             r.setFinishedAt(LocalDateTime.now());
-            markFilesStopped(r, "cancelled");
-            revertUnfinished(r, "cancelled", null);
-            runs.save(r);
+            whileTableExists(r, () -> {
+                markFilesStopped(r, "cancelled");
+                revertUnfinished(r, "cancelled", null);
+                return runs.save(r);
+            });
         }
+    }
+
+    /** 已经结束的运行不能再停。案卷刚被删时例外：删除已经结束并清空了这一行，要停的事已经办完，不报错（dev-board#3032）。 */
+    private void refuseCancel(Long projectId) {
+        if (presence == null || presence.exists(projectId)) throw invalidState();
     }
 
     private void cancelLive(RunCtx ctx) {
         synchronized (ctx) {
             // 跑完与停止同时发生、跑完先拿到锁：保持跑完的结果
-            if (!ctx.run.isActive()) throw invalidState();
+            if (!ctx.run.isActive()) {
+                refuseCancel(ctx.run.getProjectId());
+                return;
+            }
             ctx.cancelled = true;
             releaseTexts(ctx);
             ctx.queue.clear();
@@ -2076,14 +2236,14 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             }
             ctx.run.setStatus(ExtractionRun.CANCELLED);
             ctx.run.setFinishedAt(LocalDateTime.now());
-            revertUnfinished(ctx.run, "cancelled", null);
-            flush(ctx, true);
+            flush(ctx, true, () -> revertUnfinished(ctx.run, "cancelled", null));
         }
     }
 
     /** 继续：中断、停下或部分失败（AI 出错）的运行，把没完成的文件重新排队。付费人本人才能继续。 */
     public void resume(String pluginId, Long projectId, Long userId, String runId) {
         ExtractionRun r = requireRun(pluginId, projectId, runId);
+        requireCase(projectId);
         if (!r.getUserId().equals(userId)) {
             throw PluginBridgeException.denied(LangText.of("只有发起这次抽取的人能继续（费用记在发起人名下）",
                     "Only the person who started this run can resume it (it is billed to them)"));
@@ -2106,6 +2266,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             Set<String> lockedKeys = tabularAuditHook == null ? Set.of()
                     : tabularAuditHook.lockedCellKeys(pluginId, projectId, r.getTableRef(), ctx.files.keySet());
             List<FileWork> redo = new ArrayList<>();
+            List<ExtractionFile> allLocked = new ArrayList<>();
             for (FileWork fw : ctx.files.values()) {
                 ExtractionFile row = fw.row;
                 boolean again = !ExtractionFile.DONE.equals(row.getStatus())
@@ -2126,7 +2287,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                                 row.setStatus(ExtractionFile.DONE);
                                 row.setFailureClass(null);
                                 row.setFailureDetail(null);
-                                runFiles.save(row);
+                                allLocked.add(row);
                                 continue;
                             }
                         }
@@ -2138,7 +2299,10 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     redo.add(fw);
                 }
             }
-            if (redo.isEmpty()) throw invalidState();
+            if (redo.isEmpty()) {
+                if (whileTableExists(ctx.run, () -> runFiles.saveAll(allLocked)) == null) throw gone(ctx.run);
+                throw invalidState();
+            }
             for (FileWork fw : ctx.files.values()) fw.todo = redo.contains(fw);
             ctx.run.setStatus(ExtractionRun.QUEUED);
             ctx.run.setFinishedAt(null);
@@ -2148,12 +2312,19 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             Map<Long, FileWork> keep = new LinkedHashMap<>(ctx.files);
             ctx.files.clear();
             for (FileWork fw : redo) ctx.files.put(fw.row.getFileId(), fw);
-            markPending(ctx);
+            if (whileTableExists(ctx.run, () -> {
+                runFiles.saveAll(allLocked);
+                return markPending(ctx);
+            }) == null) throw gone(ctx.run);
             ctx.files.clear();
             ctx.files.putAll(keep);
             live.put(runId, ctx);
             beginReading(ctx);
         }
+    }
+
+    private static boolean ownChanged(ExtractionRun r, ExtractionCostService.Rate now) {
+        return ExtractionCostService.OWN.equals(r.getChannel()) != ExtractionCostService.isOwn(now);
     }
 
     private RunCtx rebuild(ExtractionRun r, Long userId) {
@@ -2173,7 +2344,15 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
         RunCtx ctx = new RunCtx(r, cols);
         ctx.rate = costService.rate();
+        // 自己的 AI 账户与官方 AI 之间换过：换到官方就不能再说「费用由你的账户收」，还没发出调用的也按现在的说（dev-board#2863）
+        if (ownChanged(r, ctx.rate) && (r.getCalls() == 0 || ExtractionCostService.OWN.equals(r.getChannel()))) {
+            r.setChannel(ctx.rate.channel());
+            r.setCurrency(ctx.rate.currency());
+            r.setEstimateCents(null);
+            r.setSettledCents(null);
+        }
         ctx.model = modelFor(userId);
+        r.setModelId(chatModelFactory.modelIdOf(ctx.model));
         ctx.playbooksByCol.putAll(loadPlaybooks(r.getProjectId(), userId, cols, r.getLanguage()));
         for (var entry : savedPlaybookHashes.entrySet()) {
             var current = ctx.playbooksByCol.get(entry.getKey());
@@ -2200,7 +2379,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 row.setStatus(ExtractionFile.FAILED);
                 row.setFailureClass("no_permission");
                 row.setFailureDetail(cap(LangText.of("文件已删除", "the file was deleted"), 200));
-                runFiles.save(row);
+                if (whileTableExists(r, () -> runFiles.save(row)) == null) throw gone(r);
                 continue;
             }
             List<ProjectFile> members = new ArrayList<>();
@@ -2286,21 +2465,41 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 if (live.containsKey(r.getId())) continue;
                 r.setStatus(ExtractionRun.INTERRUPTED);
                 r.setUpdatedAt(LocalDateTime.now());
-                markFilesStopped(r, "cancelled");
-                revertUnfinished(r, "cancelled", LangText.of("应用重启，抽取中断", "the app restarted and the run was interrupted"));
-                runs.save(r);
+                if (whileTableExists(r, () -> {
+                    markFilesStopped(r, "cancelled");
+                    revertUnfinished(r, "cancelled", LangText.of("应用重启，抽取中断", "the app restarted and the run was interrupted"));
+                    return runs.save(r);
+                }) == null) {
+                    // 案卷或审阅表不在了：没有人再写这一行，重读一遍只改状态。这之前删的案卷留下的行也在这里结束，不占名额
+                    ExtractionRun left = runs.findById(r.getId()).orElse(null);
+                    if (left == null || !left.isActive()) continue;
+                    left.setStatus(ExtractionRun.INTERRUPTED);
+                    left.setUpdatedAt(LocalDateTime.now());
+                    runs.save(left);
+                }
                 log.info("extraction run {} marked interrupted after a restart", r.getId());
             }
         } catch (Exception e) {
-            log.warn("extraction runs: interrupted-run recovery failed: {}", e.toString());
+            log.warn("extraction runs: interrupted-run recovery failed: {}", LogSafe.why(e));
+        }
+    }
+
+    /** 案卷删除已提交：停下它在内存里的运行。这时没有事务，不碰数据库；云端清理不发这个事件，靠写库前的核对停下。 */
+    @EventListener
+    public void onProjectDeleted(com.checkba.service.ProjectService.ProjectDeletedEvent event) {
+        for (RunCtx ctx : live.values()) {
+            if (ctx.run.getProjectId() != event.projectId()) continue;
+            ctx.cancelled = true;
+            synchronized (ctx) {
+                stop(ctx);
+            }
         }
     }
 
     @Override
     public void onTableDeleted(String pluginId, Long projectId, String tableRef) {
-        List<ExtractionRun> list = runs.findByPluginIdAndProjectIdAndTableRef(pluginId, projectId, tableRef);
-        List<String> ids = new ArrayList<>();
-        for (ExtractionRun r : list) {
+        // 先停内存里的，再锁案卷行：后台是先进 ctx 再锁案卷行，反过来会互相等
+        for (ExtractionRun r : runs.findByPluginIdAndProjectIdAndTableRef(pluginId, projectId, tableRef)) {
             RunCtx ctx = live.remove(r.getId());
             if (ctx != null) {
                 ctx.cancelled = true;
@@ -2309,14 +2508,15 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     releaseTexts(ctx);
                 }
             }
-            ids.add(r.getId());
         }
+        if (presence != null) presence.lock(projectId);
+        List<String> ids = runs.findByPluginIdAndProjectIdAndTableRef(pluginId, projectId, tableRef).stream().map(ExtractionRun::getId).toList();
         cells.deleteTable(pluginId, projectId, tableRef);
         if (!ids.isEmpty()) {
             runFiles.deleteByRunIdIn(ids);
-            usages.deleteByRunIdIn(ids);
             runColumns.deleteByRunIdIn(ids);
-            runs.deleteAllById(ids);
+            // 花了多少要留着核对：运行行清掉内容、用量对应不删，口径同删案卷（ProjectDeletionRetention）
+            runs.closeWithoutContent(ids, LocalDateTime.now());
         }
         seqs.remove(pluginId + "|" + projectId + "|" + tableRef);
     }
@@ -2447,16 +2647,25 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     /**
      * 这张表所有运行合计花了多少（同一币种；每次运行按已结算金额，没结算的按预估）。只重读了一份扫描件这类
      * 没有调用 AI 的运行花费是 0，界面用这个合计就不会把表的花费显示成 0（film #5 / #11）。
+     * 有过调用、结算与预估却都未知的运行不当 0：计入 unknownRuns，cents 为 null（dev-board#2837）。
+     * 走用户自己 AI 账户的运行不计入 runs 与合计，个数在 ownRuns。
      */
     private Map<String, Object> tableCost(ExtractionRun current, BigDecimal currentSettled, String currency) {
         BigDecimal sum = BigDecimal.ZERO;
         boolean allSettled = true;
         int counted = 0;
         int excluded = 0;
+        int unknown = 0;
+        int own = 0;
         ExtractionCostService.Rate now = null;
         for (ExtractionRun r : runs.findByPluginIdAndProjectIdAndTableRefOrderByCreatedAtDesc(current.getPluginId(),
                 current.getProjectId(), current.getTableRef())) {
             boolean isCurrent = r.getId().equals(current.getId());
+            if (ExtractionCostService.OWN.equals((isCurrent ? current : r).getChannel())) {
+                // 走用户自己的 AI 账户：费用不由我们收，不进合计，也不算「不知道」（dev-board#2863）
+                own++;
+                continue;
+            }
             String cur = r.getCurrency() == null ? "USD" : r.getCurrency();
             if (!cur.equals(currency)) {
                 // 别的币种不能相加：不计入合计，但报出来，界面不能把合计说成整张表的花费
@@ -2485,11 +2694,14 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             else {
                 allSettled = false;
                 if (est != null) sum = sum.add(est);
+                else if ((isCurrent ? current : r).getCalls() > 0) unknown++;
             }
             counted++;
         }
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("cents", cents(sum));
+        m.put("cents", unknown > 0 ? null : cents(sum));
+        m.put("unknownRuns", unknown);
+        m.put("ownRuns", own);
         m.put("settled", allSettled);
         m.put("currency", currency);
         m.put("runs", counted);
@@ -2646,6 +2858,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             throw PluginBridgeException.notFound(LangText.of("文件不存在", "File not found"));
         }
         String stamp = reader.stamp(pf);
+        if (!ProjectFileAccessService.canAiRead(pf)) throw PluginBridgeException.notFound(ProjectFileAccessService.aiBlockedNotice());
         DocumentReadService.RunText t = textCache.get(fileId, stamp);
         if (t == null) {
             t = reader.readForRun(pf, maxFileChars);
@@ -2727,7 +2940,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         Map<String, Object> ai = aiStatus(userId);
         if (!Boolean.TRUE.equals(ai.get("ready"))) {
             throw new PluginBridgeException("ai_unavailable", "sign_in".equals(ai.get("reason"))
-                    ? LangText.of("请先登录 AI WorkDeck 账户", "Sign in to your AI WorkDeck account first")
+                    ? LangText.branded("请先登录 [[brand]] 账户", "Sign in to your [[brand]] account first")
                     : "no_balance".equals(ai.get("reason"))
                     ? LangText.of("账户余额不足", "Your account balance is used up")
                     : LangText.of("AI 暂不可用", "AI is not available right now"));
@@ -2745,15 +2958,15 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         try {
             r = PlatformAiUserScope.call(userId, () -> model.generate(msgs));
         } catch (Exception e) {
-            log.warn("parseDrl model call failed: {}", cap(String.valueOf(e.getMessage()), 300));
+            log.warn("parseDrl model call failed: {}", LogSafe.why(e));
             throw new PluginBridgeException("ai_unavailable", LangText.of("AI 解析尽调清单失败，请重试", "AI failed to parse the DRL; please try again"));
         }
         try {
             if (r != null && r.tokenUsage() != null) {
-                tokenUsageService.recordUsageReturningId(projectId, userId, chatModelFactory.auxModelIdInEffect(), r.tokenUsage(), null);
+                tokenUsageService.recordUsageReturningId(projectId, userId, chatModelFactory.modelIdOf(model), r.tokenUsage(), null);
             }
         } catch (Exception e) {
-            log.warn("parseDrl usage record failed: {}", e.toString());
+            log.warn("parseDrl usage record failed: {}", LogSafe.why(e));
         }
         String raw = r == null || r.content() == null ? null : r.content().text();
         List<Map<String, Object>> suggested = parseDrlColumns(raw, maxCols);
@@ -2796,7 +3009,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
 
     // ================================================================== ai.status
 
-    /** ai.status：{ready, reason?: sign_in | no_balance | unavailable, channel: platform | byok}。不花钱，不弹窗。 */
+    /** ai.status：{ready, reason?: sign_in | no_balance | unavailable, channel: platform | byok | own}。不花钱，不弹窗。 */
     public Map<String, Object> aiStatus(Long userId) {
         Map<String, Object> out = new LinkedHashMap<>();
         AiModelProperties.Provider provider;
@@ -2818,12 +3031,14 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             if (balanceUsedUp()) {
                 out.put("ready", false);
                 out.put("reason", "no_balance");
+                // The panel then names the operator instead of asking for a top-up
+                if (!com.checkba.service.account.TopUp.offered()) out.put("topUp", false);
                 return out;
             }
             out.put("ready", true);
             return out;
         }
-        out.put("channel", "byok");
+        out.put("channel", provider == AiModelProperties.Provider.OWN_ACCOUNT ? ExtractionCostService.OWN : "byok");
         out.put("ready", true);
         return out;
     }

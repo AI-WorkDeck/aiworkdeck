@@ -67,8 +67,12 @@ class OfficialPluginDeclaredToolsTest {
         when(lawfirmProvider.getIfAvailable()).thenReturn(lawfirm);
         when(lawfirm.canViewFirmWide(7L)).thenReturn(true);
         when(imProvider.getIfAvailable()).thenReturn(im);
-        registry.setHostServiceRegistry(new HostServiceRegistry(mock(ProjectTaskService.class), mock(ProjectMemberService.class),
-                null, null, null, lawfirmProvider, imProvider));
+        var hostServices = new HostServiceRegistry(mock(ProjectTaskService.class), mock(ProjectMemberService.class),
+                null, null, null, lawfirmProvider, imProvider);
+        var access = mock(com.checkba.service.ProjectFileAccessService.class);
+        when(access.hideBlockedNames(any(), any())).thenAnswer(i -> i.getArgument(1));
+        hostServices.setFileAccess(access);
+        registry.setHostServiceRegistry(hostServices);
         registry.init();
     }
 

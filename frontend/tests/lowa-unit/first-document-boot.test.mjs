@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { loadWorkerFunctions } from './_workerFns.mjs'
+const { officeFileExtension } = loadWorkerFunctions(['officeFileExtension'])
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -17,19 +19,20 @@ function harness(kind = 'writer', appTheme) {
   const state = {
     noteTheme: (mode) => calls.push('theme:' + mode),
     self: appTheme ? { __awdAppTheme: appTheme } : {},
-    xModel: null, ctrl: null, context: null, desktop: null, docSeq: 0, slideShowViewState: null, humanAuthor: '', standInScriptFonts: {}, statedDocx: null,
+    paintWaiting: null, mustRecordInline: () => false, SLICED_EDITS: new Set(), runsBetweenSlices: () => true, formatReadOnlyModel: null, formatReadOnlyReason: '', officeFileExtension, embeddedOfficeReadOnlyReason: () => '', xModel: null, ctrl: null, context: null, desktop: null, docSeq: 0, slideShowViewState: null, humanAuthor: '', standInScriptFonts: {}, statedDocx: null,
     zetajs: { getUnoComponentContext: () => ({}) },
     css: { frame: { Desktop: { create: () => desktop } },
       ucb: { SimpleFileAccess: { create: () => ({ exists: () => false, writeFile() {} }) } },
       io: { SequenceInputStream: { createStreamFromSequence: () => ({ closeInput() {} }) } } },
+    loadOfficeComponent: (...args) => desktop.loadComponentFromURL(...args),
     post: (cmd, data) => messages.push({ cmd, ...data }), log() {}, errStr: String,
-    HOUSE_DEFAULT_PROFILE: {}, readConfigLocale: () => ({}), IMPORT_FILTERS: {},
+    HOUSE_DEFAULT_PROFILE: {}, readConfigLocale: () => ({}), IMPORT_FILTERS: { docx: 'docx' },
     docKindOf: () => state.xModel ? kind : 'unknown', isWriterDoc: () => kind === 'writer',
     installReviewCommentInterceptor() {}, installContextMenuInterceptor() {}, ensureFullScreen() {},
     installKeyHandler() {}, installModifyListener() {}, installSelectionListener() {}, dropAiAnchors() {}, resetRevisionView() {}, paintViewFrame() {},
     mkProp: (Name, Value) => ({ Name, Value }), CANCELLED: {}, INFLIGHT: {},
     RESOLVE_REVISION_ACTIONS: new Set(), FINAL_TEXT_ACTIONS: new Set(), wantsFinalText: () => false, setRedlineAuthor() {}, AI_AUTHOR: 'QA',
-    noteRedlinesMayHaveBeenRemoved() {}, isImpressDoc: () => kind === 'impress', releaseRetiredParaRanges() {}, bulkFinalTextPlan: () => null,
+    officeModelFeatures: () => null, noteRedlinesMayHaveBeenRemoved() {}, isImpressDoc: () => kind === 'impress', releaseRetiredParaRanges() {}, bulkFinalTextPlan: () => null,
   }
   vm.createContext(state)
   vm.runInContext(boot + '\nconst EXEC = {' + load + ' get_ui_state(){return {success:true}}, set_app_theme(p){noteTheme(p.mode); return {success:true}}, set_host_context_menu(){return {success:true}}, set_style_profile(){return {success:true}}};\n' + exec, state)

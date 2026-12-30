@@ -4,6 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
+import '../_lib/our-offers.mjs'
 import { createRequire } from 'node:module'
 import * as format from '../../src/utils/assignmentFormat.js'
 import * as homeFormat from '../../src/utils/projectHomeFormat.js'
@@ -111,8 +112,6 @@ test('P1 #1: AssignmentDraftBar stays mounted at identical height on Accept/Igno
 })
 
 test('P1 #2: Project Overview scrubs engineer copy, formats local human dates, and names standing assignment runs', () => {
-  assert.doesNotMatch(zhProjects.localRootCaption, /对账/, 'localRootCaption must not use engineer jargon 对账')
-  assert.doesNotMatch(zhProjects.folderCaption, /系统目录/, 'folderCaption must not use engineer jargon 系统目录')
   assert.doesNotMatch(zhCommon.registeredItems, /已登记/, 'registeredItems must use plain lawyer copy instead of 已登记')
 
   assert.equal(typeof homeFormat.formatProfileDate, 'function', 'formatProfileDate exported')

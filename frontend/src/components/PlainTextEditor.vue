@@ -73,7 +73,7 @@
 // 2. 下载失败/可疑空下载即封保存（朴素版 docLoadFailed 闸，PR#194 同款事故的预防）；
 // 3. reloadFromBackend()：版本退回/AI text_* 直改后，宿主命令就地重载，丢弃本地
 //    未保存态（版本操作以后端为准），否则下一次自动保存会把旧内容写回去。
-import { EditorState, Compartment } from '@codemirror/state'
+import { EditorState, Compartment, Transaction } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { search, searchKeymap, openSearchPanel } from '@codemirror/search'
@@ -87,6 +87,7 @@ import { css } from '@codemirror/lang-css'
 import MarkdownIt from 'markdown-it'
 import { withExternalLinkAttrs } from '@/utils/markdownRenderer.js'
 import { taskListPlugin } from '@/utils/markdownTaskList.js'
+import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 import { handleRenderedLinkClick } from '@/utils/externalLink.js'
 import { getFileBytesUrl, getFileWriteUrl, getCloudWriteHeaders } from '@/services/api.js'
 import { getAuthHeaders } from '@/utils/auth.js'
@@ -331,7 +332,11 @@ export default {
       this._applyingRemote = true
       try {
         const head = Math.min(this._view.state.selection.main.head, text.length)
-        this._view.dispatch({ changes: { from: 0, to: this._view.state.doc.length, insert: text }, selection: { anchor: head } })
+        this._view.dispatch({
+          changes: { from: 0, to: this._view.state.doc.length, insert: text },
+          selection: { anchor: head },
+          annotations: Transaction.remote.of(true),
+        })
       } finally {
         this._applyingRemote = false
       }
@@ -424,6 +429,7 @@ export default {
           }
           if (!update.docChanged) return
           if (!this._applyingRemote) this.onUserEdit()
+          if (update.transactions.some(tr => tr.isUserEvent('undo'))) announceAiChangesWithdrawn()
           if (this.reviewActive) this.scheduleReviewStats()
         }),
         // 全部走 --awd-* 令牌：背景/文字/gutter 天然跟随 html[data-theme]，
@@ -854,6 +860,7 @@ export default {
           try { await this._inflight } catch (e) { /* 失败已在 save 里记账 */ }
         }
         await fileReview.discardReview(this.projectId, this.file.id)
+        announceAiChangesWithdrawn()
         this._discarding = false
         await this.reloadFromBackend()
         this.exitReviewMode('discarded')

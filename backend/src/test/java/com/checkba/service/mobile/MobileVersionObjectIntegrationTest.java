@@ -105,6 +105,28 @@ class MobileVersionObjectIntegrationTest {
         assertEquals(0L,quota.usage(user).get("persistentUsedBytes"));
     }
 
+    /** dev-board#2265: what the website promises about an ended plan, over real rows, quota and blobs. */
+    @Test void endedPlanKeepsHistoryReadableAndDeletableButTakesNothingNewUntilRenewal() throws Exception {
+        consent(true);byte[] kept={1,2},half={3,4},fresh={5,6};String sha=hash(kept);
+        put(kept);service.complete(user,"device","42",sha,2);put(half);
+        when(billing.balance(user)).thenReturn(new MobileBillingClient.BalanceResult(0,"CNY","paid",Map.of("active",true,
+                "expiresAt",Instant.now().minusSeconds(1).toString(),"cloudStorageBytes",CloudStorageQuotaService.PRO_BYTES)));
+
+        assertEquals(1,service.list(user,"device","42").size());
+        assertEquals(true,service.status(user,"device","42",sha,2).get("complete"));
+        try(InputStream input=service.content(user,"device","42",sha,0).stream()){assertArrayEquals(kept,input.readAllBytes());}
+        assertThrows(CloudNoSpaceException.class,()->put(fresh));
+        assertThrows(CloudNoSpaceException.class,()->put(half),"re-sending a stored part is a write too");
+        assertThrows(CloudNoSpaceException.class,()->service.complete(user,"device","42",hash(half),2));
+        assertThrows(CloudNoSpaceException.class,()->backup.manifest(user,"device","42",List.of(),0));
+        service.cleanDeleted();backup.cleanDeleted();assertEquals(3,objects.findByUserId(user).size(),"expiry deletes nothing");
+        var state=backup.consent(user);assertEquals(true,state.get("enabled"));
+        assertEquals(true,((Map<?,?>)state.get("cloudAccess")).get("canRead"));assertEquals(false,((Map<?,?>)state.get("cloudAccess")).get("canWrite"));
+
+        plan(CloudStorageQuotaService.PRO_BYTES);service.complete(user,"device","42",hash(half),2);put(fresh);
+        plan(0);consent(false);service.cleanDeleted();assertTrue(objects.findByUserId(user).isEmpty(),"the owner can still delete without a plan");
+    }
+
     @Test void concurrentTransactionsCannotSpendSameRemainingQuotaTwice() throws Exception {
         plan(3);consent(true);ExecutorService pool=Executors.newFixedThreadPool(2);CountDownLatch ready=new CountDownLatch(2),start=new CountDownLatch(1);
         try {

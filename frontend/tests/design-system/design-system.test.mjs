@@ -47,7 +47,7 @@ test('baseline tolerates existing external violations only, counting duplicates'
 test('current migrated shared controls and complete metric channel pass', () => assert.equal(run(), 0))
 
 test('collectThemeTokens sends resolved metrics to the existing SDK channel', async () => {
-  const { collectThemeTokens } = await import('data:text/javascript;base64,' + Buffer.from(theme).toString('base64'))
+  const { collectThemeTokens } = await import('../../src/utils/appTheme.js?metrics')
   const old = globalThis.window
   globalThis.window = { getComputedStyle: () => ({ getPropertyValue: n => ({ '--awd-control-height': '32px', '--awd-panel-row-h': '28px', '--awd-space-2': '8px' })[n] || '' }) }
   const oldDoc = globalThis.document
@@ -102,7 +102,7 @@ test('named fonts are not colors; unknown awd references are rejected', () => {
 
 test('switch thumb and track boundary maintain 3:1 contrast in light/dark and on/off states', () => {
   const css = read('frontend/src/components/AwdSwitch.vue').split('<style scoped>')[1]
-  const palette = JSON.parse(read('design/tokens/awd-palette.json'))
+  const palette = JSON.parse(read('brand/aiworkdeck/palette.json'))
   const block = selector => css.slice(css.indexOf(selector + ' {') + selector.length + 2).split('}')[0]
   const role = (selector, prop) => block(selector).match(new RegExp(prop + ':\\s*(?:1px solid )?var\\(--awd-([^)]*)\\)'))?.[1]
   function luminance(hex) {

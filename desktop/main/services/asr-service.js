@@ -4,6 +4,8 @@ const path = require('path')
 const fs = require('fs')
 const { findFreePort } = require('./service-manager')
 const { resolveServiceRoot, libDirFor, appDirFor } = require('./pysvc-runtime')
+const { isServiceExcluded } = require('./build-profile')
+const { backendSaysInUse } = require('./pptx-service')
 
 function pyBin(ctx) {
   return process.platform === 'win32'
@@ -55,11 +57,13 @@ function spawnEnv(ctx) {
 function createAsrDescriptor() {
   return {
     name: 'asr-service',
-    eager: true,
+    eager: false, // starts on first use, stops when idle (service-ensure.js / service-idle.js, dev-board#2226)
     logName: 'asr-service',
     // dev-board#2266: the service restarts when its pack is upgraded (service-manager restartIfPackChanged)
     packRoot: (ctx) => resolveServiceRoot(ctx, 'asr-service'),
-    enabled: (ctx) => !ctx.packaged || !!resolveServiceRoot(ctx, 'asr-service'),
+    // Work running in the backend on this service: no restart onto a new pack and no idle stop until it is done.
+    inUse: (ctx) => backendSaysInUse(ctx, 'asr-runtime'),
+    enabled: (ctx) => !isServiceExcluded('asr-service') && (!ctx.packaged || !!resolveServiceRoot(ctx, 'asr-service')),
     port: async (ctx) => {
       if (process.env.CHECKBA_ASR_PORT) return Number(process.env.CHECKBA_ASR_PORT)
       // dev 态固定 8890（与 kokoro 的 8880 相邻，便于本机联调）；打包态动态挑空闲端口

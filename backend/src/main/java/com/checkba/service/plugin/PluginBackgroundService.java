@@ -3,6 +3,7 @@
 
 package com.checkba.service.plugin;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.SystemSettingService;
@@ -30,7 +31,7 @@ import java.util.Objects;
  * manifest 权限、宿主配额、审计全部照旧。身份只来自登记时的可信 ToolCall，不收参数自报。
  *
  * <p>每轮重新核对：插件已停用 / 被撤销时跳过（保留登记，重新启用后恢复）；工具不再声明或用户已失去
- * 项目写权限时删除登记。登记存 system_setting（键不在插件可写的 {@code plugin.<id>.} 命名空间内）。
+ * 项目写权限、案卷已删时删除登记。登记存 system_setting（键不在插件可写的 {@code plugin.<id>.} 命名空间内）。
  */
 @Slf4j
 @Service
@@ -60,6 +61,13 @@ public class PluginBackgroundService {
         this.members = members;
         this.plugins = plugins;
         this.tools = tools;
+    }
+
+    private com.checkba.service.ProjectPresence presence;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPresence(com.checkba.service.ProjectPresence presence) {
+        this.presence = presence;
     }
 
     /** 开启 / 撤销一项周期调用；userId、projectId 由调用方从可信 ToolCall 取。 */
@@ -97,9 +105,14 @@ public class PluginBackgroundService {
         }
         for (Entry e : entries) {
             try {
+                // 案卷删了，登记也不留；插件停用着也一样
+                if (presence != null && !presence.exists(e.projectId())) {
+                    drop(e);
+                    continue;
+                }
                 run(e);
             } catch (Exception ex) {
-                log.warn("plugin background call failed plugin={} tool={} project={}: {}", e.pluginId(), e.tool(), e.projectId(), ex.toString());
+                log.warn("plugin background call failed plugin={} tool={} project={}: {}", e.pluginId(), e.tool(), e.projectId(), LogSafe.why(ex));
             }
         }
     }

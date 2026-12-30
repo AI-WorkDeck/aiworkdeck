@@ -216,6 +216,15 @@ public class CloudController {
         return ok(Map.of());
     }
 
+    /** Asked before the removal above: what else goes with the library copy, {assessments} (dev-board#3020). */
+    @GetMapping("/projects/{projectId}/library-also-deleted")
+    public ResponseEntity<Map<String, Object>> libraryAlsoDeleted(
+            @PathVariable Long projectId,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = requireWriteMember(projectId, sessionId);
+        return ok(cloudSyncService.libraryAlsoDeleted(projectId, userId));
+    }
+
     /**
      * C12: local-only files of the case for the file tree: {fileId?, path, name, mine, sharedBy?}. The sharer's own
      * show 「仅在本机（未共享）」; colleagues' show 「仅在 X 的电脑上」 and can't be opened (no bytes here).
@@ -383,8 +392,9 @@ public class CloudController {
             @PathVariable Long remoteUserId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireWriteMember(projectId, sessionId);
-        cloudSyncService.proxyRemoveMember(projectId, remoteUserId);
-        return ok(Map.of());
+        boolean sharedCodeRevoked = cloudSyncService.proxyRemoveMember(projectId, remoteUserId);
+        // dev-board#2967: removing someone who came in on a shared code also revokes that code; the dialog says so.
+        return ok(sharedCodeRevoked ? Map.of("sharedCodeRevoked", true) : Map.of());
     }
 
     /**
@@ -438,7 +448,7 @@ public class CloudController {
      */
     @ExceptionHandler(VersionException.class)
     public ResponseEntity<Map<String, Object>> onVersionError(VersionException e) {
-        e = com.checkba.version.VersionException.surfaceForeignRepository(e);
+        e = com.checkba.version.VersionException.surfaceActionable(e);
         log.warn("云端协作操作失败", e);
         String message = e.isUserFacing() ? e.getMessage() : LangText.of("这次协作操作没能完成，请稍后重试", "This collaboration action didn't finish — please try again later");
         Map<String, Object> body = new java.util.LinkedHashMap<>(Map.of("code", 1, "message", message));

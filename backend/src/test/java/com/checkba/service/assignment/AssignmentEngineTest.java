@@ -41,6 +41,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
@@ -69,6 +70,7 @@ class AssignmentEngineTest {
     @Autowired AssistantAssignmentRunRepository runs;
     @Autowired AssistantAssignmentSeenFileRepository seen;
     @Autowired ProjectFileRepository files;
+    @Autowired jakarta.persistence.EntityManager entities;
     @Autowired ProjectRepository projects;
     @Autowired TokenUsageRepository usage;
     @Autowired PlatformTransactionManager transactions;
@@ -422,7 +424,7 @@ class AssignmentEngineTest {
     }
 
     @Test
-    @org.junit.jupiter.api.DisplayName("花费闸第一级：到了单次上限的运行照常收尾存稿；回报带 stoppedReadingAtLimit，依据文件那一行数出没读的份数")
+    @org.junit.jupiter.api.DisplayName("花费闸第一级：到了单次上限的运行照常收尾存稿；回报带 stoppedReadingAtLimit，「已看」那一行写明几份里读了几份")
     void aRunThatStoppedReadingIsSavedAndSaysSo() {
         AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
         Long readOne = files.save(file("起诉状.docx", "u-l1", "s-l1", clock.now())).getId();
@@ -433,6 +435,7 @@ class AssignmentEngineTest {
         AssistantAssignmentRun r = runsOf(a).get(0);
         runner.stoppedReading = true;
         runner.stoppedReason = AssignmentTexts.STOPPED_ROUNDS;
+        runner.answeredModel = "Kimi K3";
         runner.reads = new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(readOne), java.util.Set.of());
         String tag = r.getEntryTag(), body = AssignmentPrompt.bodyTag(tag);
         runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("<" + body + ">\n# 摘要\n要点。\n</" + body + ">\n<" + tag
@@ -441,11 +444,12 @@ class AssignmentEngineTest {
         engine.dispatch();
 
         verify(outputs).save(any(), any(), saved.capture(), any());
-        assertEquals("依据文件：起诉状.docx。\n本项目另有 2 份文件本次未读。", saved.getValue().basis());
+        assertEquals("已看：3 份文件中的 1 份（起诉状.docx）。没有查看日程和待办。", saved.getValue().basis());
         AssistantAssignmentRun done = reload(r);
         assertEquals(AssistantAssignmentRun.SUCCEEDED, done.getStatus());
         assertTrue(done.getStoppedReadingAtLimit());
         assertEquals(true, service.entryView(done).get("stoppedReadingAtLimit"));
+        assertEquals("Kimi K3", service.entryView(done).get("answeredModel"), "the run names the backup model that wrote the result");
         assertEquals("ROUNDS", service.entryView(done).get("stoppedReadingReason"), "the round limit says so, not the spending limit");
         done.setStoppedReadingReason(null);   // a row from before the reason existed reads as the spending limit
         assertEquals("SPEND", service.entryView(done).get("stoppedReadingReason"));
@@ -1191,6 +1195,7 @@ class AssignmentEngineTest {
         runner.polls.put(r.getId(), AssignmentRunner.Poll.failed(AssignmentTexts.MODEL_GONE, null));
         engine.dispatch();
         assertEquals(AssignmentTexts.MODEL_GONE, reload(a).getPausedReason());
+        assertEquals("PAUSED/MODEL_GONE", service.assignmentView(reload(a)).get("state") + "/" + service.assignmentView(reload(a)).get("pausedReason"));
         String body = service.entryBody(reload(r));
         assertTrue(body.contains("恢复") && !body.contains("模型列表"), body);
         assertTrue(reload(r).getPausedAssignment(), "the entry says the instruction is paused");
@@ -1612,7 +1617,7 @@ class AssignmentEngineTest {
     }
 
     @Test
-    @org.junit.jupiter.api.DisplayName("dev-board#2509 A/B + 复审 19 跟进 2：回报块 <remarks> 进回报的 remarks、不进存稿，块外过程话丢弃；引擎按读取记录写「依据文件」一行")
+    @org.junit.jupiter.api.DisplayName("dev-board#2509 A/B + 复审 19 跟进 2：回报块 <remarks> 进回报的 remarks、不进存稿，块外过程话丢弃；引擎按读取记录写「已看」一行")
     void remarksGoToTheEntryAndTheEngineWritesWhatTheDraftIsBasedOn() {
         AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
         List<Long> ok = new ArrayList<>();
@@ -1638,7 +1643,7 @@ class AssignmentEngineTest {
         assertEquals(doc, e.body(), "the draft holds the body block only; the forged line stays where the model wrote it");
         assertFalse(e.body().contains(remarks));
         assertFalse(e.body().contains(workingNote));
-        assertEquals("依据文件：合同1.docx、合同2.docx、合同3.docx、合同4.docx、合同5.docx等 7 份。\n"
+        assertEquals("已看：8 份文件中的 7 份（合同1.docx、合同2.docx、合同3.docx、合同4.docx、合同5.docx等）。没有查看日程和待办。"
                 + "未能读取：补充协议.pdf，本稿未包含其内容。", e.basis());
         assertFalse(e.basis().matches(".*\\d{3,}.*"), "names only, never ids: " + e.basis());
         AssistantAssignmentRun done = reload(r);
@@ -1648,8 +1653,105 @@ class AssignmentEngineTest {
         assertEquals(done.getId(), last.get("entryId"), "the row's 上次 … opens this run's entry (s1 #12c)");
     }
 
+    private String savedBasis(String trigger, com.checkba.service.ai.FileReadLedger.Reads reads, String key) {
+        AssistantAssignment a = assignment(trigger);
+        queued(a, key);
+        engine.dispatch();
+        AssistantAssignmentRun r = runsOf(a).get(0);
+        runner.reads = reads;
+        String tag = r.getEntryTag(), body = AssignmentPrompt.bodyTag(tag);
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("<" + body + ">\n# 本周\n没有要办的事。\n</" + body + ">\n<" + tag
+                + "><title>本周</title><did>d</did></" + tag + ">"));
+        org.mockito.ArgumentCaptor<AssignmentPrompt.Entry> saved = org.mockito.ArgumentCaptor.forClass(AssignmentPrompt.Entry.class);
+        clearInvocations(outputs);
+        engine.dispatch();
+        verify(outputs).save(any(), any(), saved.capture(), any());
+        return saved.getValue().basis();
+    }
+
     @Test
-    @org.junit.jupiter.api.DisplayName("复审 16 R16-2 / R16-3：依据文件只点这次运行范围内的文件；没读到文末的标（部分）")
+    @org.junit.jupiter.api.DisplayName("每一份结果开头由程序写明看了什么：查成、没查、出错、没有记录各说各的；新文件触发的也一样")
+    void everyResultStartsWithWhatWasRead() {
+        Long one = files.save(file("甲.docx", "u-s1", "s-s1", clock.now())).getId();
+        Long two = files.save(file("乙.docx", "u-s2", "s-s2", clock.now())).getId();
+        java.util.Set<Long> none = java.util.Set.of(), both = new java.util.LinkedHashSet<>(List.of(one, two));
+        java.util.function.BiFunction<java.util.Set<Long>, Boolean, com.checkba.service.ai.FileReadLedger.Reads> reads =
+                (read, schedule) -> new com.checkba.service.ai.FileReadLedger.Reads(read, none, none, schedule);
+        String s = AssistantAssignment.SCHEDULE;
+        assertEquals("已看：日程和待办、全部 2 份文件（甲.docx、乙.docx）。", savedBasis(s, reads.apply(both, true), "h1"));
+        assertEquals("已看：2 份文件中的 1 份（甲.docx）。没有查看日程和待办（读取出错）。",
+                savedBasis(s, reads.apply(java.util.Set.of(one), false), "h2"));
+        assertEquals("已看：日程和待办。没有读到任何文件。", savedBasis(s, reads.apply(none, true), "h3"));
+        assertEquals("没有查看日程和待办。没有读到任何文件。", savedBasis(s, reads.apply(none, null), "h4"));
+        assertEquals("这次没有留下读取记录，无法确认看了哪些内容，包括日程和待办。", savedBasis(s, null, "h5"));
+        // 范围以外的文件（如以前的草稿）不计数
+        assertEquals("已看：日程和待办、2 份文件中的 1 份（甲.docx）。", savedBasis(s, reads.apply(java.util.Set.of(one, 99999L), true), "h6"));
+    }
+
+    @Test
+    void aNewFileRunThatNeverLookedAtTheCalendarSaysSo() {
+        Long one = files.save(file("甲.docx", "u-n1", "s-n1", clock.now())).getId();
+        files.save(file("乙.docx", "u-n2", "s-n2", clock.now()));
+        assertEquals("已看：2 份文件中的 1 份（甲.docx）。没有查看日程和待办。", savedBasis(AssistantAssignment.NEW_FILE,
+                new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(one), java.util.Set.of()), "n1"));
+    }
+
+    @Test
+    void theHeaderSaysTheAssistantFolderWasNotReadOnlyWhenItHoldsAFile() {
+        Long one = files.save(file("甲.docx", "u-f1", "s-f1", clock.now())).getId();
+        var reads = new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(one), java.util.Set.of(), java.util.Set.of(), true);
+        String without = "已看：日程和待办、全部 1 份文件（甲.docx）。";
+        assertEquals(without, savedBasis(AssistantAssignment.SCHEDULE, reads, "f1"), "no such folder");
+        ProjectFile folder = file(com.checkba.service.AiAssistantFiles.FOLDER_NAME, "u-f2", null, clock.now());
+        folder.setIsFolder(true);
+        folder.setFileType("folder");
+        folder = files.save(folder);
+        assertEquals(without, savedBasis(AssistantAssignment.SCHEDULE, reads, "f2"), "an empty folder is not mentioned");
+        ProjectFile draft = file("上次的草稿.docx", "u-f3", "s-f3", clock.now());
+        draft.setParentId(folder.getId());
+        files.save(draft);
+        assertEquals(without + "没有看“AI 助手文件”文件夹。", savedBasis(AssistantAssignment.SCHEDULE, reads, "f3"), "and its files are not in the total");
+    }
+
+    @Test
+    void theHeaderStatesTheDateRangeWhenOnlyARangeOfTheCalendarWasRead() {
+        var from = java.time.LocalDate.of(2026, 12, 22);
+        var to = java.time.LocalDate.of(2026, 12, 28);
+        var week = new com.checkba.service.ai.FileReadLedger.DateRange(from, to);
+        var later = new com.checkba.service.ai.FileReadLedger.DateRange(from, null);
+        var earlier = new com.checkba.service.ai.FileReadLedger.DateRange(null, to);
+        var all = new com.checkba.service.ai.FileReadLedger.DateRange(null, null);
+        Map<java.util.Set<com.checkba.service.ai.FileReadLedger.DateRange>, List<String>> cases = Map.of(
+                java.util.Set.of(week), List.of("（2026-12-22 至 2026-12-28）", " (2026-12-22 to 2026-12-28)"),
+                java.util.Set.of(later), List.of("（2026-12-22 起）", " (from 2026-12-22)"),
+                java.util.Set.of(earlier), List.of("（至 2026-12-28）", " (up to 2026-12-28)"),
+                java.util.Set.of(week, later), List.of("（多个日期范围）", " (several date ranges)"),
+                java.util.Set.of(all), List.of("", ""),
+                java.util.Set.of(week, all), List.of("", ""));
+        cases.forEach((ranges, shown) -> {
+            var reads = new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(), java.util.Set.of(), java.util.Set.of(), true, ranges);
+            assertEquals("已看：日程和待办" + shown.get(0) + "。本案没有文件。", engine.basisLine(reads, java.util.Set.of(), false));
+            assertEquals("Read: calendar and to-dos" + shown.get(1) + ". This matter has no files.",
+                    com.checkba.service.AppLanguageScope.call("en-US", () -> engine.basisLine(reads, java.util.Set.of(), false)));
+        });
+    }
+
+    @Test
+    void theHeaderLineInEnglishAndWithPartialOrUncountableFiles() {
+        java.util.function.Function<java.util.function.Supplier<String>, String> en = t -> com.checkba.service.AppLanguageScope.call("en-US", t::get);
+        List<String> two = List.of("a.docx", "b.docx");
+        assertEquals("Read: calendar and to-dos, 2 of 12 files (a.docx, b.docx).", en.apply(() -> AssignmentTexts.seen(true, java.util.Set.of(), two, 2, 0, 12)));
+        assertEquals("Read: all 7 files (a.docx, b.docx and others; 3 read only in part). Calendar and to-dos were not read (error).",
+                en.apply(() -> AssignmentTexts.seen(false, java.util.Set.of(), two, 7, 3, 7)));
+        assertEquals("Read: 1 of 3 files (a.docx). Calendar and to-dos were not read.", en.apply(() -> AssignmentTexts.seen(null, java.util.Set.of(), List.of("a.docx"), 1, 0, 3)));
+        assertEquals("The “AI Assistant Files” folder was not read.", en.apply(AssignmentTexts::assistantFolderNotRead));
+        assertEquals("已看：全部 7 份文件（a.docx、b.docx等，其中 3 份只读了一部分）。没有查看日程和待办。", AssignmentTexts.seen(null, java.util.Set.of(), two, 7, 3, 7));
+        assertEquals("已看：日程和待办、2 份文件（a.docx、b.docx）。", AssignmentTexts.seen(true, java.util.Set.of(), two, 2, 0, -1));
+        assertEquals("已看：日程和待办。本案没有文件。", AssignmentTexts.seen(true, java.util.Set.of(), List.of(), 0, 0, 0));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 16 R16-2 / R16-3：「已看」只点这次运行范围内的文件；没读到文末的标（部分）")
     void theBasisLineNamesOnlyTheRunsFilesAndMarksPartialReads() {
         AssignmentEngine e = engine;
         Long a = files.save(file("甲.docx", "u-a", "s-a", clock.now())).getId();
@@ -1659,10 +1761,10 @@ class AssignmentEngineTest {
         Long kit = files.save(file("合同.awd-recovery", "u-k", "s-k", clock.now())).getId();
         var reads = new com.checkba.service.ai.FileReadLedger.Reads(new java.util.LinkedHashSet<>(List.of(a, b, c, draft)),
                 java.util.Set.of(kit), java.util.Set.of(b));
-        assertEquals("依据文件：甲.docx、乙.docx（部分）、丙.docx。", e.basisLine(reads, java.util.Set.of(a, b, c)),
+        assertEquals("已看：全部 3 份文件（甲.docx、乙.docx（部分）、丙.docx）。没有查看日程和待办。", e.basisLine(reads, java.util.Set.of(a, b, c), false),
                 "an earlier draft and a recovery kit outside the run's set are never named");
-        String en = com.checkba.service.AppLanguageScope.call("en-US", () -> e.basisLine(reads, java.util.Set.of(a, b, c)));
-        assertEquals("Based on: 甲.docx, 乙.docx (part), 丙.docx.", en);
+        String en = com.checkba.service.AppLanguageScope.call("en-US", () -> e.basisLine(reads, java.util.Set.of(a, b, c), false));
+        assertEquals("Read: all 3 files (甲.docx, 乙.docx (part), 丙.docx). Calendar and to-dos were not read.", en);
     }
 
     @Test
@@ -1676,12 +1778,12 @@ class AssignmentEngineTest {
         java.util.Set<Long> matter = java.util.Set.of(letter, contract, log, ledger);
         var stopped = new com.checkba.service.ai.FileReadLedger.Reads(new java.util.LinkedHashSet<>(List.of(letter, contract, log)),
                 java.util.Set.of(), java.util.Set.of(log));
-        assertEquals("依据文件：第1号函.docx、设备租赁合同.docx、设备运行日志汇编.docx（部分）。\n本项目另有 1 份文件本次未读。",
-                e.basisLine(stopped, matter));
+        assertEquals("已看：4 份文件中的 3 份（第1号函.docx、设备租赁合同.docx、设备运行日志汇编.docx（部分））。没有查看日程和待办。",
+                e.basisLine(stopped, matter, false));
         var allPartly = new com.checkba.service.ai.FileReadLedger.Reads(new java.util.LinkedHashSet<>(List.of(letter, contract, log, ledger)),
                 java.util.Set.of(), java.util.Set.of(log, ledger));
-        String line = e.basisLine(allPartly, matter);
-        assertFalse(line.contains("另有"), line);
+        String line = e.basisLine(allPartly, matter, false);
+        assertTrue(line.startsWith("已看：全部 4 份文件（"), line);
         assertTrue(line.contains("设备运行日志汇编.docx（部分）") && line.contains("备件更换台账汇编.docx（部分）"), line);
     }
 
@@ -1719,20 +1821,220 @@ class AssignmentEngineTest {
     }
 
     @Test
-    @org.junit.jupiter.api.DisplayName("dev-board#2509 B：没有读取记录（应用重启过）就不写「依据文件」那一行")
-    void noReadRecordMeansNoBasisLine() {
+    @org.junit.jupiter.api.DisplayName("dev-board#2509 B：没有读取记录（应用重启过）照实说无法确认；没有对应文件行的编号不点名、不计数")
+    void theLineSaysOnlyWhatTheRecordShows() {
         AssignmentEngine e = engine;
-        assertNull(e.basisLine(null));
-        assertNull(e.basisLine(new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(), java.util.Set.of())));
+        assertEquals("这次没有留下读取记录，无法确认看了哪些内容，包括日程和待办。", e.basisLine(null, null, false));
         Long one = files.save(file("答辩状.docx", "u-1", "s-1", clock.now())).getId();
-        assertEquals("依据文件：答辩状.docx。", e.basisLine(new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(one), java.util.Set.of())));
         String en = com.checkba.service.AppLanguageScope.call("en-US", () -> e.basisLine(
-                new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(one), java.util.Set.of(one + 1000))));
-        assertEquals("Based on: 答辩状.docx.", en, "a failed id with no file row is left out");
-        // 拍摄走查 s1 #19：本项目里另有没读的文件，文件开头如实说有几份
-        Long other = files.save(file("租赁合同.docx", "u-2", "s-2", clock.now())).getId();
-        assertEquals("依据文件：答辩状.docx。\n本项目另有 1 份文件本次未读。", e.basisLine(
-                new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(one), java.util.Set.of()), java.util.Set.of(one, other)));
+                new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(one), java.util.Set.of(one + 1000)), null, false));
+        assertEquals("Read: 1 file (答辩状.docx). Calendar and to-dos were not read.", en, "a failed id with no file row is left out");
+    }
+
+    /** 跑完一次、返回交给存稿的正文；text 是模型写在正文块里的字。 */
+    private String savedBody(String language, String key, String text) {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        a.setAppLanguage(language);
+        a = assignments.save(a);
+        queued(a, key);
+        engine.dispatch();
+        AssistantAssignmentRun r = runsOf(a).get(0);
+        String tag = r.getEntryTag(), body = AssignmentPrompt.bodyTag(tag);
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("<" + body + ">\n" + text + "\n</" + body + ">\n<" + tag
+                + "><title>t</title><did>d</did></" + tag + ">"));
+        org.mockito.ArgumentCaptor<AssignmentPrompt.Entry> saved = org.mockito.ArgumentCaptor.forClass(AssignmentPrompt.Entry.class);
+        clearInvocations(outputs);
+        engine.dispatch();
+        verify(outputs).save(any(), any(), saved.capture(), any());
+        return saved.getValue().body();
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("存稿写到已发出、送达、提交或付款时，文末由程序加一句以回执或原件为准；只加一次，没写到就不加")
+    void aResultThatSaysSomethingWasSentEndsWithTheReceiptReminder() {
+        String zh = "文中写到已发出、送达、提交或付款，或据此计算期限的，请先以回执或原件为准。";
+        String en = "Where this says something was sent, served, filed or paid, or counts a deadline from it, please check the receipt or original first.";
+        String more = "\n承租方应当在收到后十五日内付清欠付的租金，逾期未付的，出租方可以解除租赁合同。";
+        String sentZh = "# 本周\n催告函已于2026-12-25发出。" + more, sentEn = "# This week\nThe demand letter (租金催告函.docx) Was sent on 25 December 2026.";
+        assertEquals(sentZh + "\n\n" + zh, savedBody("zh-CN", "k-zh", sentZh));
+        assertEquals(sentEn + "\n\n" + en, savedBody("en-US", "k-en", sentEn));
+        assertEquals(sentEn + "\n\n" + en, savedBody("zh-CN", "k-en-in-zh", sentEn), "the result's language, not the run's");
+        assertEquals(sentZh + "\n\n" + zh, savedBody("en-US", "k-zh-in-en", sentZh), "the result's language, not the run's");
+        for (String live : List.of("2026年12月25日寄出《租金催告函》，同日 11:36 由承租方前台签收。", "催告函于 2026年12月25日送达。")) {
+            assertEquals(live + more + "\n\n" + zh, savedBody("zh-CN", "k-live", live + more), "a date and a bare verb, without 已");
+        }
+        String none = "本周没有登记的日程，文件里也没有需要处理的事项。";
+        assertEquals(none, savedBody("zh-CN", "k-none", none));
+        assertEquals(sentZh + "\n\n" + zh, savedBody("zh-CN", "k-again", sentZh + "\n\n" + zh), "never twice");
+        assertEquals("", AssignmentTexts.receiptReminder(sentZh + "\n\n" + zh + "\n"));
+        assertEquals("", AssignmentTexts.receiptReminder(sentEn + "\n\n" + en + "\n"));
+        assertEquals("", AssignmentTexts.receiptReminder(null));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("文末那一句跟正文的文字走：繁体正文用繁体，日文、韩文正文用英文；三种写法都不重复加")
+    void theReceiptReminderFollowsTheScriptOfTheResult() {
+        String tw = "文中寫到已發出、送達、提交或付款，或據此計算期限的，請先以回執或原件為準。";
+        String en = "Where this says something was sent, served, filed or paid, or counts a deadline from it, please check the receipt or original first.";
+        String sentTw = "# 本週\n催告函已於2026年12月25日送達，承租方應於收到後十五日內付清租金。（租赁合同.docx）";
+        assertEquals(sentTw + "\n\n" + tw, savedBody("zh-TW", "k-tw", sentTw));
+        assertEquals(sentTw + "\n\n" + tw, savedBody("zh-CN", "k-tw-in-cn", sentTw), "decided by the result, not the run");
+        assertEquals(tw, AssignmentTexts.receiptReminder("律師函已發出。"), "the same phrases in Traditional characters");
+        assertEquals(sentTw + "\n\n" + tw, savedBody("zh-TW", "k-tw-again", sentTw + "\n\n" + tw), "never twice");
+        String ja = "# 今週\n催告書は2026年12月25日に送達されました。支払期限は翌日から起算します。";
+        assertEquals(ja + "\n\n" + en, savedBody("ja-JP", "k-ja", ja));
+        assertEquals(en, AssignmentTexts.receiptReminder("최고서 送達 완료. 임대료 지급 기한은 다음 날부터 起算."));
+    }
+
+    // ---------------------------------------------------------------- dev-board#2810: late charges the AI worked out
+
+    static final String NOTICE = "文中有的违约金或利息金额，在能读到的文件里没有找到，可能是 AI 算的，请核对后再用。";
+    private static final String CONTRACT = "月租金人民币3万元。每逾期一日，按欠付金额的万分之五支付违约金。应付 30,000，合计应付 120,000，欠付 90,000。单方解除的，另付违约金伍万元整。";
+    private static final String LIST = "把欠了几个月租金、合同怎么约定的，列给我";
+
+    /** 案件里有这些文件（文件名 → 正文；null = 读不了）。 */
+    private void matterFiles(Map<String, String> contents) throws Exception {
+        files.deleteAll();
+        var extractor = mock(com.checkba.service.file.ProjectFileTextExtractor.class);
+        when(extractor.extract(any())).thenAnswer(inv -> {
+            String text = contents.get(inv.getArgument(0, ProjectFile.class).getName());
+            if (text.isEmpty()) throw new java.io.IOException("cannot be read");
+            return text;
+        });
+        for (String name : contents.keySet()) file(name, UUID.randomUUID().toString(), "s", clock.now());
+        engine.setMatterAmounts(new MatterAmounts(files, extractor));
+        runner.given = new java.util.TreeSet<>();
+    }
+
+    /** 收尾后的运行行；存下的草稿交给 outputs 的那一份在 saved 里。 */
+    private AssignmentPrompt.Entry saved;
+
+    private AssistantAssignmentRun finishedRun(String instruction, String language, String key, String body, String did, String needs, String remarks) {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        a.setInstruction(instruction);
+        a.setAppLanguage(language);
+        a = assignments.save(a);
+        queued(a, key);
+        engine.dispatch();
+        AssistantAssignmentRun r = runsOf(a).get(0);
+        String tag = r.getEntryTag(), bodyTag = AssignmentPrompt.bodyTag(tag);
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("<" + bodyTag + ">\n" + body + "\n</" + bodyTag + ">\n<" + tag + "><title>欠租梳理</title><did>"
+                + did + "</did><needs>" + needs + "</needs><remarks>" + remarks + "</remarks></" + tag + ">"));
+        clearInvocations(outputs);
+        engine.dispatch();
+        org.mockito.ArgumentCaptor<AssignmentPrompt.Entry> kept = org.mockito.ArgumentCaptor.forClass(AssignmentPrompt.Entry.class);
+        verify(outputs).save(any(), any(), kept.capture(), any());
+        saved = kept.getValue();
+        return reload(r);
+    }
+
+    private String did(String instruction, String language, String key, String body) {
+        String out = finishedRun(instruction, language, key, body, "列出欠租。", "n", "r").getDid();
+        assertEquals(body, saved.body(), "not one word of the draft is changed, and the sentence is never in it");
+        return out;
+    }
+
+    /** 提醒在回报「做了什么」的最前面；草稿文件正文、需要你决定什么、助理说明里都没有，模型写的字一个不改。 */
+    @Test
+    void theNoticeComesFirstInTheReportAndNeverInTheDraft() throws Exception {
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        String body = "| 月份 | 欠付金额 | 逾期天数 | 违约金（万分之五/日） |\n|---|---|---|---|\n| 10月 | 30,000 | 81天 | 12,150元 |\n| 11月 | 30,000 | 50天 | 7,500元 |\n"
+                + "| 12月 | 30,000 | 20天 | 3,000元 |\n| 合计 | | | 22,650元 |\n\n欠付租金合计90,000元。";
+        AssistantAssignmentRun done = finishedRun(LIST, "zh-CN", "k-lc-10x", body, "列出欠租9万元，估算违约金22,650元。", "请核对违约金22,650元。", "违约金约22,650元，仅供参考。");
+        assertEquals(NOTICE + "（指：12,150元、7,500元、3,000元等）\n列出欠租9万元，估算违约金22,650元。", done.getDid());
+        assertEquals("请核对违约金22,650元。", done.getNeeds());
+        assertEquals("违约金约22,650元，仅供参考。", done.getRemarks());
+        assertEquals(body, saved.body());
+        String file = AssignmentOutputs.buildDraftMarkdown("t", saved);
+        assertTrue(file.contains("22,650元"));
+        for (String part : List.of("可能是 AI 算的", "能读到的文件", "（指：")) assertFalse(file.contains(part), file);
+        assertTrue(service.entryBody(done).startsWith(NOTICE), "the message list and the phone show the same text");
+    }
+
+    /** 要没要求算、读没读全、超时、查不了、重启过，都是同一句。 */
+    @Test
+    void oneSentenceForEveryCase() throws Exception {
+        String asked = "每周五把欠租的违约金算到当天，列出算式", body = "违约金合计2,265元。", expected = NOTICE + "（指：2,265元）\n列出欠租。";
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        assertEquals(expected, did(LIST, "zh-CN", "k-1", body));
+        assertEquals(expected, did(asked, "zh-CN", "k-2", body));
+        runner.given = null;
+        assertEquals(expected, did(LIST, "zh-CN", "k-3", body), "restarted");
+        matterFiles(Map.of("合同.txt", CONTRACT, "扫描件.pdf", ""));
+        assertEquals(expected, did(LIST, "zh-CN", "k-4", body));
+        MatterAmounts late = mock(MatterAmounts.class);
+        when(late.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new MatterAmounts.Found(new java.util.TreeSet<>(), true));
+        engine.setMatterAmounts(late);
+        assertEquals(expected, did(LIST, "zh-CN", "k-5", body));
+        when(late.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new MatterAmounts.Found(new java.util.TreeSet<>(), false));
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-6", body), "a file holds an amount nobody can read for sure: say nothing");
+        engine.setMatterAmounts(null);
+        assertEquals(expected, did(LIST, "zh-CN", "k-7", body));
+    }
+
+    @Test
+    void amountsWithASourceAndRatesAndDaysAreNotNamed() throws Exception {
+        matterFiles(Map.of("合同.txt", CONTRACT, "函.txt", "已收违约金 6,001 元", "上周草稿.txt", "违约金合计2,265元"));
+        for (String body : List.of("单方解除的，违约金 5 万元（合同第六条）。已收违约金 6,001 元。", "合同约定每日万分之五的违约金，折合年化约18.25%；10月租金已逾期81天，欠付租金90,000元。",
+                "违约金每日千分之三，年化约109.5%，已逾期81天。")) assertEquals("列出欠租。", did(LIST, "zh-CN", "k-src" + body.length(), body));
+        runner.given.add(new java.math.BigDecimal("777"));
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-cal", "日程写着交违约金777元。"), "the calendar or the lawyer's own words");
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-file", "违约金合计2,265元。"));
+        for (ProjectFile f : files.findAll()) if ("上周草稿.txt".equals(f.getName())) {
+            f.setMetaJson(AssignmentOutputs.mergedMeta(null, 1L, 2L));   // 是助理自己以前写的草稿
+            files.save(f);
+        }
+        assertEquals(NOTICE + "（指：2,265元）\n列出欠租。", did(LIST, "zh-CN", "k-draft", "违约金合计2,265元。"));
+    }
+
+    /** dev-board#2969：法条、利率没有出处的，提醒在回报最前面，草稿里没有；文件里有、账本丢了、文件没查完都不说。 */
+    @Test
+    void anArticleWithoutASourceIsPointedOutInTheReportAndNeverInTheDraft() throws Exception {
+        String law = "未核实：下列法条或利率在能读到的文件和法律数据库结果里没有找到出处，引用前请核对。", body = "按《民法典》第585条可以调低，上限约年利率24%。";
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        runner.legal = new com.checkba.service.ai.LegalSourceCheck.Basis(List.of());
+        assertEquals(law + "（《民法典》第585条、年利率24%）\n列出欠租。", did(LIST, "zh-CN", "k-law", body));
+        assertFalse(AssignmentOutputs.buildDraftMarkdown("t", saved).contains("没有找到出处"));
+        assertEquals(NOTICE + "（指：2,265元）\n" + law + "（《民法典》第585条）\n列出欠租。", did(LIST, "zh-CN", "k-law-both", "违约金合计2,265元。《民法典》第585条允许酌减。"));
+        String longDid = "列出欠租。".repeat(300), cut = finishedRun(LIST, "zh-CN", "k-law-long", "违约金合计2,265元。" + body, longDid, "n", "r").getDid();
+        assertTrue(cut.length() == 1000 && cut.contains(NOTICE) && cut.contains(law) && cut.contains("列出欠租。".repeat(100)), cut);
+        matterFiles(Map.of("合同.txt", CONTRACT, "函.txt", "《民法典》第五百八十五条，年利率24%"));
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-law-file", body));
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        runner.legal = null;
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-law-lost", body), "nobody knows what the run was given");
+        runner.legal = new com.checkba.service.ai.LegalSourceCheck.Basis(List.of());
+        MatterAmounts unfinished = mock(MatterAmounts.class);
+        when(unfinished.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new MatterAmounts.Found(new java.util.TreeSet<>(), false));
+        engine.setMatterAmounts(unfinished);
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-law-unfinished", body));
+    }
+
+    @Test
+    void theNoticeNamesUpToThreeAmountsInTheResultsLanguage() throws Exception {
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        Map<String, String> zh = new java.util.LinkedHashMap<>();
+        zh.put("违约金约2,265元。", "（指：2,265元）");
+        zh.put("违约金10月1,215元、11月750元、12月 300 元。", "（指：1,215元、750元、300 元）");
+        zh.put("违约金1,215元、750元、300元，合计2,265元。", "（指：1,215元、750元、300元等）");
+        zh.put("违约金合计2,265元。以上违约金 2,265 元仅供参考；违约金2,265.00元。", "（指：2,265元）");
+        zh.put("解除合同的违约金50,000元，逾期违约金2,265元。", "（指：2,265元）");
+        int n = 0;
+        for (var e : zh.entrySet()) assertEquals(NOTICE + e.getValue() + "\n列出欠租。", did(LIST, "zh-CN", "k-n" + n++, e.getKey()));
+        assertTrue(did(LIST, "zh-TW", "k-tw", "違約金1,215元、750元、300元，合計2,265元，請核對。")
+                .startsWith("文中有的違約金或利息金額，在能讀到的文件裡沒有找到，可能是 AI 算的，請核對後再用。（指：1,215元、750元、300元等）\n"));
+        String en = "Some penalty or interest amounts were not found in the files that could be read and may have been calculated by AI. Please check them before use.";
+        assertTrue(did("List the rent", "en-US", "k-en1", "Late charges come to RMB 2,265 in total.").startsWith(en + " (Amounts: RMB 2,265.)\n"));
+        assertTrue(did("List the rent", "en-US", "k-en4", "| Month | Late charge |\n|---|---|\n| October | 22,650 |\n| November | 7,500 |\n| December | 3,000 |\n| Total | 33,150 |")
+                .startsWith(en + " (Amounts: 22,650; 7,500; 3,000; and others.)\n"));
+    }
+
+    @Test
+    void aLongReportStillFitsItsColumn() throws Exception {
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        AssistantAssignmentRun done = finishedRun(LIST, "zh-CN", "k-long", "违约金2,265元。", "长".repeat(1_000), "n", "r");
+        assertEquals(1_000, done.getDid().length());
+        assertTrue(done.getDid().startsWith(NOTICE + "（指：2,265元）\n长"));
     }
 
     @Test
@@ -1961,7 +2263,7 @@ class AssignmentEngineTest {
 
     static class FakeRunner implements AssignmentRunner {
         final List<Long> started = new ArrayList<>();
-        final List<Long> cancelled = new ArrayList<>();
+        final List<Long> cancelled = new java.util.concurrent.CopyOnWriteArrayList<>();
         final Map<Long, Poll> polls = new HashMap<>();
         RuntimeException paidAccess;
 
@@ -1970,6 +2272,7 @@ class AssignmentEngineTest {
         }
 
         RuntimeException startFailure;
+        Runnable onStart;
         String lastPrompt = "";
 
         boolean platform = true;
@@ -1978,7 +2281,10 @@ class AssignmentEngineTest {
             return platform;
         }
 
+        final List<Long> issued = new ArrayList<>();
+
         @Override public String issue(AssistantAssignmentRun run, AssistantAssignment assignment) {
+            issued.add(run.getId());
             return "conv-" + UUID.randomUUID();
         }
 
@@ -1987,6 +2293,7 @@ class AssignmentEngineTest {
             assertEquals(conversationId, run.getConversationId(), "the conversation is stored before submitting");
             if (startFailure != null) throw startFailure;
             started.add(run.getId());
+            if (onStart != null) onStart.run();
             lastPrompt = prompt;
             return new Started(conversationId, "run-" + run.getId());
         }
@@ -2000,6 +2307,17 @@ class AssignmentEngineTest {
         }
 
         com.checkba.service.ai.FileReadLedger.Reads reads;
+        java.util.NavigableSet<java.math.BigDecimal> given;
+        com.checkba.service.ai.LegalSourceCheck.Basis legal;
+
+        @Override public com.checkba.service.ai.LegalSourceCheck.Basis legalSources(AssistantAssignmentRun run) {
+            return legal;
+        }
+
+        @Override public java.util.NavigableSet<java.math.BigDecimal> givenAmounts(AssistantAssignmentRun run) {
+            return given;
+        }
+
         boolean stoppedReading;
 
         @Override public boolean stoppedReadingAtLimit(AssistantAssignmentRun run) {
@@ -2007,6 +2325,11 @@ class AssignmentEngineTest {
         }
 
         String stoppedReason;
+        String answeredModel;
+
+        @Override public String answeredModel(AssistantAssignmentRun run) {
+            return answeredModel;
+        }
 
         @Override public String stoppedReadingReason(AssistantAssignmentRun run) {
             return !stoppedReading ? null : stoppedReason != null ? stoppedReason : AssignmentTexts.STOPPED_SPEND;
@@ -2028,6 +2351,123 @@ class AssignmentEngineTest {
         @Override public void release(AssistantAssignmentRun run) {
             released.add(run.getId());
         }
+    }
+
+    // ---------------------------------------------------------------- 删案卷时正在跑的交办（dev-board#3032）
+
+    /** What deleting the case does to its runs: the content goes, what they cost stays (dev-board#3020). */
+    private void closeRunsOf(Long project) {
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(s -> {
+            entities.createQuery(com.checkba.service.ProjectService.CLOSE_ASSIGNMENT_RUNS).setParameter("pid", project)
+                    .setParameter("now", clock.now()).executeUpdate();
+            entities.clear();
+        });
+    }
+
+    private void assertClosedWithoutContent(AssistantAssignmentRun run) {
+        AssistantAssignmentRun r = reload(run);
+        assertEquals("FAILED deleted:" + r.getId(), r.getStatus() + " " + r.getIdempotencyKey());
+        assertNotNull(r.getFinishedAt());
+        for (String text : java.util.Arrays.asList(r.getTriggerDetail(), r.getFailureMessage(), r.getDid(), r.getNeeds(), r.getRemarks(), r.getTitle(), r.getEntryTag()))
+            assertNull(text);
+    }
+
+    @Test
+    void deletingTheCaseStopsItsRunAndNoOther() throws Exception {
+        AssistantAssignment here = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignment elsewhere = assignment(AssistantAssignment.SCHEDULE);
+        elsewhere.setProjectId(8L);
+        elsewhere = assignments.save(elsewhere);
+        queued(here, "k-here");
+        queued(elsewhere, "k-elsewhere");
+        engine.dispatch();
+        Long mine = runsOf(here).get(0).getId();
+        assertEquals(2, runner.started.size());
+
+        closeRunsOf(PROJECT);   // the deletion has committed: the rows are closed, only the model is still working
+        engine.onProjectDeleted(new com.checkba.service.ProjectService.ProjectDeletedEvent(PROJECT));
+
+        for (int i = 0; i < 200 && runner.cancelled.isEmpty(); i++) Thread.sleep(10);
+        assertEquals(List.of(mine), runner.cancelled);
+        assertEquals(AssistantAssignmentRun.RUNNING, runsOf(elsewhere).get(0).getStatus());
+    }
+
+    @Test
+    void aRunWhoseCaseIsDeletedWhileItStartsIsWithdrawnAndKeepsNoContent() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases(transactions);
+        engine.setPresence(cases.presence);
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = queued(a, "k-start");
+        runner.onStart = () -> {
+            cases.delete(PROJECT);
+            closeRunsOf(PROJECT);
+        };
+
+        engine.dispatch();
+
+        assertEquals(List.of(r.getId()), runner.cancelled);
+        assertClosedWithoutContent(r);
+    }
+
+    @Test
+    void aRunIsNotStartedForADeletedCase() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases(transactions);
+        engine.setPresence(cases.presence);
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        queued(a, "k-gone");
+        cases.delete(PROJECT);
+
+        engine.dispatch();
+
+        assertTrue(runner.issued.isEmpty(), "no conversation is issued for the deleted case");
+        assertTrue(runner.started.isEmpty(), "no model is asked");
+    }
+
+    @Test
+    void aFinishedRunWhoseCaseIsGoneWritesNoResult() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases(transactions);
+        engine.setPresence(cases.presence);
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = running(a, "k-done", "conv-done");
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("正文"));
+        org.mockito.Mockito.doAnswer(inv -> {
+            cases.delete(PROJECT);
+            closeRunsOf(PROJECT);
+            return null;   // what AssignmentOutputs answers when the case is gone
+        }).when(outputs).save(any(), any(), any(), any());
+
+        engine.dispatch();
+
+        assertClosedWithoutContent(r);
+        assertEquals(List.of(r.getId()), runner.released, "nothing of it stays in memory");
+    }
+
+    @Test
+    void aFailedRunWhoseCaseIsGoneIsNotWrittenBack() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases(transactions);
+        engine.setPresence(cases.presence);
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = running(a, "k-failed", "conv-failed");
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.failed(AssignmentTexts.MODEL_ERROR, "案卷里的一句话"));
+        cases.delete(PROJECT);
+
+        engine.dispatch();
+
+        assertNull(reload(r).getFailureMessage());
+    }
+
+    @Test
+    void nothingIsQueuedForADeletedCase() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases(transactions);
+        engine.setPresence(cases.presence);
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        file("答辩状.docx", "uid-gone", "sha-gone", clock.now().minusMinutes(5));
+        cases.delete(PROJECT);
+
+        assertEquals(0, engine.sweepNewFiles());
+
+        assertTrue(runsOf(a).isEmpty());
+        assertEquals(0, seen.count());
     }
 
     // ---------------------------------------------------------------- 拍摄走查 F1：等待落定时列表先说一句
@@ -2461,5 +2901,45 @@ class AssignmentEngineTest {
         @Override public ZoneId getZone() { return zone; }
         @Override public Clock withZone(ZoneId zone) { return this; }
         @Override public Instant instant() { return instant; }
+    }
+
+    /** The way the service sets it: a plain save leaves the mark as it is. */
+    private void mark(ProjectFile f, boolean blocked) {
+        files.saveAndFlush(f);
+        assertEquals(1, files.updateAiBlock(f.getId(), blocked, clock.now(), null, null, false));
+        entities.clear();
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("a new file kept from the AI starts no run, and is read once it is switched back")
+    void aNewFileKeptFromTheAiWaitsUntilItIsSwitchedBack() {
+        AssistantAssignment a = watermarked();
+        long start = reload(a).getFileWatermark();
+        ProjectFile kept = file("青禾示例有限公司合同.pdf", "kept-1", "sha-kept-1", clock.now().minusMinutes(5));
+        mark(kept, true);
+        assertEquals(0, engine.sweepNewFiles());
+        clock.advanceSeconds(7200);
+        assertEquals(0, engine.sweepNewFiles());
+        assertEquals(start, reload(a).getFileWatermark(), "the watermark does not pass it");
+        mark(kept, false);
+        engine.sweepNewFiles();
+        engine.sweepNewFiles();
+        assertEquals(1, runsOf(a).size(), "read once after a lawyer switched it back");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("a file marked while its run waits, and other marked files, are not named in the prompt")
+    void aRunNamesNoFileKeptFromTheAi() {
+        watermarked();
+        ProjectFile trigger = file("青禾示例有限公司合同.pdf", "kept-2", "sha-kept-2", clock.now().minusMinutes(5));
+        ProjectFile other = file("青禾示例有限公司章程.pdf", "kept-3", "sha-kept-3", clock.now().minusDays(9));
+        file("普通材料.pdf", "kept-4", "sha-kept-4", clock.now().minusMinutes(5));
+        mark(other, true);
+        assertEquals(1, engine.sweepNewFiles());
+        mark(trigger, true);
+        engine.dispatch();
+        assertTrue(runner.lastPrompt.contains("普通材料.pdf"), runner.lastPrompt);
+        assertTrue(runner.lastPrompt.contains("一份不给 AI 看的文件"), runner.lastPrompt);
+        assertFalse(runner.lastPrompt.contains("青禾示例有限公司"), runner.lastPrompt);
     }
 }

@@ -162,6 +162,8 @@
       </aside>
 
       <div class="workspace-main">
+        <!-- dev-board#3020: the lawyer deleted the case, the assistant with it -->
+        <p v-if="caseClosed" class="case-closed" role="status">{{ $t('clientAgent.portal.caseClosed') }}</p>
         <div v-if="portalChatEnabled && !selectedRevoked" class="main-tabs" role="tablist">
           <button type="button" role="tab" class="main-tab" :class="{ active: view === 'checklist' }" :aria-selected="view === 'checklist'" @click="view = 'checklist'">{{ $t('ddWorkflow.client.chat.tabChecklist') }}</button>
           <button type="button" role="tab" class="main-tab" :class="{ active: view === 'chat' }" :aria-selected="view === 'chat'" :disabled="submissionBusy" @click="view = 'chat'">{{ $t('ddWorkflow.client.chat.title') }}</button>
@@ -202,7 +204,7 @@ export default {
   name: 'DdClientWorkspace', components: { DdClientChecklist, ClientPortalChat, ClientAgentChat },
   props: { navigationTarget: { type: Object, default: null }, portal: { type: Boolean, default: false } },
   watch: { navigationTarget() { this.applyNavigationTarget() }, selectedId() { this.loadAgentInfo() } },
-  data: () => ({ agentInfo: null, view: 'checklist', chatInviteNotice: false, submissionBusy: false, pendingNavigation: false, code: '', connections: [], selectedId: '', requestId: null, focusItemId: null, requests: [], adding: false, joining: false, loading: false, requestsLoading: false, error: '', errorRevoked: false, revokedIds: [], cloudConnections: [], cloudConnectionId: '', generation: 0, identity: '', identityTimer: null, notificationTimer: null, notifications: [], notificationPermission: ddNotificationPermission() }),
+  data: () => ({ agentInfo: null, caseClosed: false, view: 'checklist', chatInviteNotice: false, submissionBusy: false, pendingNavigation: false, code: '', connections: [], selectedId: '', requestId: null, focusItemId: null, requests: [], adding: false, joining: false, loading: false, requestsLoading: false, error: '', errorRevoked: false, revokedIds: [], cloudConnections: [], cloudConnectionId: '', generation: 0, identity: '', identityTimer: null, notificationTimer: null, notifications: [], notificationPermission: ddNotificationPermission() }),
   computed: {
     selected() { return this.connections.find(c => c.id === this.selectedId) },
     selectedRevoked() { return this.revokedIds.includes(this.selectedId) },
@@ -221,7 +223,7 @@ export default {
     // dev-board#1896: whether this case's lawyer opened an AI assistant to clients (portal only; refusals just hide the tab)
     async loadAgentInfo() {
       const id = this.selectedId
-      this.agentInfo = null
+      this.agentInfo = null; this.caseClosed = false
       if (this.view === 'agent') this.view = 'checklist'
       if (!this.portalChatEnabled) return
       try {
@@ -230,7 +232,7 @@ export default {
         this.agentInfo = info
         // Nothing published to check yet: open on the assistant instead of an empty checklist
         if (info?.available && !this.requests.length && !this.requestsLoading && this.view === 'checklist') this.view = 'agent'
-      } catch { /* no assistant tab */ }
+      } catch (e) { if (id === this.selectedId) this.caseClosed = e?.reason === 'CASE_CLOSED' /* otherwise just no assistant tab */ }
     },
     setSubmissionBusy(value) { this.submissionBusy = value; if (!value && this.pendingNavigation) { this.pendingNavigation = false; this.applyNavigationTarget() } },
     selectRequest(id) { if (!this.submissionBusy) { this.requestId = this.requests.find(r => String(r.id) === String(id))?.id || null; this.focusItemId = null } },
@@ -288,7 +290,7 @@ export default {
       this.joining = true; this.error = ''; this.chatInviteNotice = false
       try { const row = await connectDdClient(this.code.trim(), this.cloudConnectionId || null); this.code = ''; this.selectedId = row.id; this.adding = false; await this.load() }
       catch (e) {
-        // A project-chat invitation code is for AI WorkDeck accounts; point the client at their own project chat instead.
+        // A project-chat invitation code is for product accounts; point the client at their own project chat instead.
         if (e.reason === 'CHAT_INVITE_CODE') { this.chatInviteNotice = true; this.error = '' }
         else this.error = e.message
       } finally { this.joining = false }
@@ -877,6 +879,14 @@ p {
 .revoked-detail p {
   margin: 0 0 var(--awd-space-3);
   color: var(--awd-danger-text);
+}
+
+.case-closed {
+  margin: var(--awd-space-4) var(--awd-space-4) 0;
+  padding: var(--awd-space-3) var(--awd-space-4);
+  border-radius: var(--awd-radius-md);
+  background: var(--awd-warning-soft);
+  color: var(--awd-warning-text);
 }
 
 .error-banner {

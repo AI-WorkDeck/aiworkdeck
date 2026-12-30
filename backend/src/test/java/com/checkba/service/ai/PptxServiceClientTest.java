@@ -308,6 +308,9 @@ class PptxServiceClientTest {
         config.setTextProviderRouting("{\"zdr\":true}");
         assertEquals(Boolean.TRUE, config.toJson().getJSONObject("text_provider_routing").getBool("zdr"));
         assertFalse(config.toJson().containsKey("image_provider_routing"));
+        assertFalse(config.toJson().containsKey("image_openrouter"));
+        config.setImageOpenRouter(true);
+        assertEquals(true, config.toJson().getBool("image_openrouter"));
     }
 
     @Test
@@ -347,5 +350,203 @@ class PptxServiceClientTest {
         release.countDown();
         waiting.get(15, java.util.concurrent.TimeUnit.SECONDS);
         assertFalse(client.inUse(), "back to idle when the call returns");
+    }
+
+    /** Regenerating a partial deck draws only the pages without a picture, then saves the whole deck again. */
+    @Test
+    void missingPageRetryDrawsOnlyTheMissingPagesAndCountsSlidesFromTheFile() throws Exception {
+        java.util.List<String> requested = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.atomic.AtomicBoolean drawn = new java.util.concurrent.atomic.AtomicBoolean();
+        server.createContext("/api/projects/P", ex -> {
+            String path = ex.getRequestURI().getPath();
+            if (path.equals("/api/projects/P")) {
+                String missing = drawn.get() ? "\"/files/P/pages/x.png\"" : "null";
+                respond(ex, 200, "{\"data\":{\"pages\":["
+                        + "{\"page_id\":\"a\",\"order_index\":0,\"generated_image_url\":" + missing + "},"
+                        + "{\"page_id\":\"b\",\"order_index\":1,\"generated_image_url\":\"/files/P/pages/b.png\"},"
+                        + "{\"page_id\":\"c\",\"order_index\":2,\"generated_image_url\":" + missing + "}]}}");
+            } else if (path.endsWith("/generate/images")) {
+                var body = cn.hutool.json.JSONUtil.parseObj(readBody(ex.getRequestBody()));
+                requested.addAll(body.getJSONArray("page_ids").toList(String.class));
+                drawn.set(true);
+                respond(ex, 202, "{\"data\":{\"task_id\":\"T\"}}");
+            } else if (path.endsWith("/tasks/T")) {
+                respond(ex, 200, "{\"data\":{\"status\":\"COMPLETED\",\"progress\":{\"total\":2,\"completed\":2,\"failed\":0}}}");
+            } else if (path.endsWith("/export/pptx")) {
+                respond(ex, 200, "{\"data\":{\"download_url\":\"/files/P/exports/deck.pptx\"}}");
+            } else {
+                respond(ex, 404, "{}");
+            }
+        });
+        server.createContext("/files/P/exports/deck.pptx", ex -> respondBytes(ex, 200, threeSlideDeck()));
+        startServer();
+        Path out = tmp.resolve("deck.pptx");
+        var result = client.regenerateMissingPages("P", "en", out.toString(), null, false, null);
+        assertTrue(result.isSuccess(), result.getError());
+        assertEquals(java.util.List.of("a", "c"), requested, "the page that already has a picture is not drawn again");
+        assertEquals(java.util.List.of(), result.getMissingPages());
+        assertEquals(3, result.getPagesCount(), "slide count read from the saved file");
+        assertEquals(3, result.getPlannedPages());
+    }
+
+    private static byte[] threeSlideDeck() throws java.io.IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(bytes)) {
+            for (String name : java.util.List.of("[Content_Types].xml", "ppt/slides/slide1.xml", "ppt/slides/slide2.xml",
+                    "ppt/slides/slide3.xml")) {
+                zip.putNextEntry(new java.util.zip.ZipEntry(name));
+                zip.write("<x/>".getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        }
+        return bytes.toByteArray();
+    }
+
+    /** A retry whose pictures fail again stays failed and keeps the reason. */
+    @Test
+    void missingPageRetryThatFailsAgainReportsTheReason() {
+        server.createContext("/api/projects/P", ex -> {
+            String path = ex.getRequestURI().getPath();
+            if (path.equals("/api/projects/P")) {
+                respond(ex, 200, "{\"data\":{\"pages\":[{\"page_id\":\"a\",\"order_index\":0,\"generated_image_url\":null}]}}");
+            } else if (path.endsWith("/generate/images")) {
+                respond(ex, 202, "{\"data\":{\"task_id\":\"T\"}}");
+            } else if (path.endsWith("/tasks/T")) {
+                respond(ex, 200, "{\"data\":{\"status\":\"COMPLETED\",\"progress\":{\"total\":1,\"completed\":0,"
+                        + "\"failed\":1,\"failure_kinds\":{\"busy\":1}}}}");
+            } else {
+                respond(ex, 500, "{}");
+            }
+        });
+        startServer();
+        var result = client.regenerateMissingPages("P", "en", tmp.resolve("d.pptx").toString(), null, false, null);
+        assertFalse(result.isSuccess());
+        assertEquals("busy", result.getFailureKind());
+        assertEquals("IMAGES_BUSY", com.checkba.service.ai.PptOutcome.payload("错误：PPTX 生成失败: " + result.getError(), "x").get("code"));
+        assertEquals(java.util.List.of(1), result.getMissingPages());
+    }
+
+    /** dev-board#2226: the component is started before the first request, and its failure reaches the caller as a sentence. */
+    @Test
+    void asksTheDesktopToStartTheServicesARequestNeeds() throws Exception {
+        try (var desktop = new com.checkba.testsupport.FakeDesktopServices()) {
+            server.createContext("/api/pdf/ocr-markdown-local", ex -> respond(ex, 200, "{\"data\":{\"markdown\":\"text\"}}"));
+            startServer();
+            client.setStarter(desktop.starter());
+            assertEquals("text", client.ocrPdfToMarkdown("/synthetic.pdf"));
+            assertEquals(java.util.List.of("mineru-service", "pptx-service"), desktop.asked);
+
+            desktop.failsToStart("mineru-service", "MinerU could not start.");
+            assertEquals("MinerU could not start.", assertThrows(IllegalStateException.class,
+                    () -> client.ocrPdfToMarkdown("/synthetic.pdf")).getMessage());
+
+            desktop.failsToStart("pptx-service", "PPT could not start.");
+            assertFalse(client.isHealthy());
+            assertEquals("PPT could not start.", client.startFailure());
+        }
+    }
+
+    /** dev-board#2226: MinerU only improves the editable export; the export runs without it. */
+    @Test
+    void editableExportStartsWithoutMineru() throws Exception {
+        try (var desktop = new com.checkba.testsupport.FakeDesktopServices()) {
+            server.createContext("/api/projects/P/export/editable-pptx", ex -> respond(ex, 202, "{\"data\":{\"task_id\":\"T\"}}"));
+            startServer();
+            client.setStarter(desktop.starter());
+            desktop.failsToStart("mineru-service", "MinerU could not start.");
+            assertEquals("T", client.startExportEditable("P", "deck.pptx", null));
+        }
+    }
+
+    /** dev-board#2226: a background task counts as work even while nobody polls it, until the service says it ended. */
+    @Test
+    void aStartedBackgroundTaskIsInUseUntilItEnds() {
+        var state = new java.util.concurrent.atomic.AtomicReference<>("PROCESSING");
+        server.createContext("/api/projects/P/export/editable-pptx", ex -> respond(ex, 202, "{\"data\":{\"task_id\":\"T\"}}"));
+        server.createContext("/api/projects/P/tasks/T", ex -> respond(ex, 200, "{\"data\":{\"status\":\"" + state.get() + "\"}}"));
+        startServer();
+        client.startExportEditable("P", "deck.pptx", null);
+        assertTrue(client.inUse());
+        state.set("COMPLETED");
+        assertFalse(client.inUse());
+    }
+
+    private final java.util.concurrent.atomic.AtomicLong nowMs = new java.util.concurrent.atomic.AtomicLong(1_000_000);
+
+    /** Starts a background task whose status request is answered by {@code status}, and freezes the client's clock. */
+    private void startBackgroundTask(com.sun.net.httpserver.HttpHandler status) {
+        server.createContext("/api/projects/P/export/editable-pptx", ex -> respond(ex, 202, "{\"data\":{\"task_id\":\"T\"}}"));
+        server.createContext("/api/projects/P/tasks/T", status);
+        startServer();
+        client.clock = nowMs::get;
+        client.startExportEditable("P", "deck.pptx", null);
+    }
+
+    private boolean inUseAfterMinutes(long minutes) {
+        nowMs.addAndGet(minutes * 60_000);
+        return client.inUse();
+    }
+
+    @Test
+    void aQueuedBackgroundTaskIsInUse() {
+        startBackgroundTask(ex -> respond(ex, 200, "{\"data\":{\"status\":\"PENDING\"}}"));
+        for (int i = 0; i < 9; i++) assertTrue(inUseAfterMinutes(10));
+    }
+
+    /** Hours are fine as long as pages keep coming. */
+    @Test
+    void aBackgroundTaskStaysInUseForAsLongAsItMakesProgress() {
+        var page = new java.util.concurrent.atomic.AtomicInteger();
+        startBackgroundTask(ex -> respond(ex, 200,
+                "{\"data\":{\"status\":\"PROCESSING\",\"progress\":{\"completed\":" + page.get() / 6 + "}}}"));
+        for (int i = 0; i < 36; i++) {
+            page.incrementAndGet();
+            assertTrue(inUseAfterMinutes(10), "after " + (i + 1) * 10 + " minutes");
+        }
+    }
+
+    @Test
+    void anUnclearAnswerKeepsTheBackgroundTask() {
+        var answer = new java.util.concurrent.atomic.AtomicReference<>("busy");
+        startBackgroundTask(ex -> {
+            switch (answer.get()) {
+                case "busy" -> respond(ex, 500, "{}");
+                case "unknown" -> respond(ex, 404, "{}");
+                case "garbled" -> respond(ex, 200, "<html>");
+                case "dropped" -> ex.close();
+                default -> respond(ex, 200, "{\"data\":{\"status\":\"" + answer.get() + "\"}}");
+            }
+        });
+        for (String unclear : java.util.List.of("busy", "unknown", "garbled", "dropped")) {
+            answer.set(unclear);
+            assertTrue(inUseAfterMinutes(10), unclear);
+            answer.set("PROCESSING");
+            assertTrue(inUseAfterMinutes(10), "recovered after " + unclear);
+        }
+        answer.set("FAILED");
+        assertFalse(inUseAfterMinutes(10));
+    }
+
+    @Test
+    void aServiceThatNeverAnswersIsLetGoAfterHalfAnHour() {
+        startBackgroundTask(ex -> respond(ex, 500, "{}"));
+        assertTrue(inUseAfterMinutes(10));
+        assertTrue(inUseAfterMinutes(10));
+        assertFalse(inUseAfterMinutes(10));
+    }
+
+    @Test
+    void aTaskThatStopsMovingIsLetGoAfterThreeHours() {
+        startBackgroundTask(ex -> respond(ex, 200, "{\"data\":{\"status\":\"PROCESSING\"}}"));
+        assertTrue(inUseAfterMinutes(10), "the first answer is news");
+        for (int i = 0; i < 17; i++) assertTrue(inUseAfterMinutes(10));
+        assertFalse(inUseAfterMinutes(10));
+    }
+
+    /** A night asleep is one question late, not eight hours without an answer. */
+    @Test
+    void aSleepingComputerDoesNotUseUpTheLimits() {
+        startBackgroundTask(ex -> respond(ex, 500, "{}"));
+        assertTrue(inUseAfterMinutes(8 * 60));
     }
 }

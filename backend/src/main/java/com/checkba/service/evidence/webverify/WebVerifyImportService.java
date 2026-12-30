@@ -171,7 +171,7 @@ public class WebVerifyImportService {
                 unlinked.add(new UnlinkedItem(saved.getId(), path, r.site().code(), reason));
             }
         }
-        log.info("网核导入完成 project={} party={} 落盘 {} 件、未挂链 {} 件", projectId, party, items.size(), unlinked.size());
+        log.info("网核导入完成 project={} 落盘 {} 件、未挂链 {} 件", projectId, items.size(), unlinked.size());
         return new ImportResult(partyName, provider.providerId(), resolvedDocFileId, items.size(), items, unlinked);
     }
 

@@ -28,7 +28,7 @@ function editor(supported = true) {
     list_comments() {listReads++;return {success:true,count:2,comments:commentMetadata}},
   }
   const read = new Function('ctrl','xModel','isWriterDoc','docSeq','currentReviewRevision','revisionViewState','readNativeCaretRect','EXEC','tableFail','REVIEW_READ_SUPERSEDED',
-    implementation + ';return reviewLayout')(
+    "const self = {}, aiAuthorNames = () => ['AI'];\n" + implementation + ';return reviewLayout')(
     ctrl,{isReadonly:()=>false},()=>true,12,()=>revision,()=>({mode}),
     ()=>({frameWidth:1000,frameHeight:700,viewport:{x:0,y:30,width:1000,height:650}}),EXEC,message=>({success:false,message}),'REVIEW_READ_SUPERSEDED')
   return {supersede:v=>{supersede=v},read,native,commentMetadata,originalSelection,change:()=>revision++,setMode:m=>{mode=m},counts:()=>({listReads,geometryReads})}

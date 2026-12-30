@@ -3,6 +3,7 @@
 package com.checkba.controller;
 
 import com.checkba.exception.UnauthorizedException;
+import com.checkba.service.mobile.ConnectionCheck;
 import com.checkba.service.mobile.MobileRelayClientService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -82,6 +83,22 @@ public class MobileReceiveController {
                 body.path("accountScope").asText());
     }
 
+    /** Backups whose file is no longer on this computer though nobody deleted it in the app (dev-board#3025). */
+    @GetMapping("/missing-backups")
+    public Map<String, Object> missingBackups(@RequestHeader(value = "X-Session-Id", required = false) String session) {
+        requireUser(session);
+        return client.missingBackups();
+    }
+
+    /** The user looked at the list and wants these backups gone too. */
+    @PostMapping("/missing-backups/delete")
+    public Map<String, Object> deleteMissingBackups(
+            @RequestBody com.fasterxml.jackson.databind.JsonNode body,
+            @RequestHeader(value = "X-Session-Id", required = false) String session) {
+        requireUser(session);
+        return client.deleteMissingBackups(body.path("accountScope").asText(), body.path("files"));
+    }
+
     @GetMapping("/status")
     public Map<String, Object> status(
             @RequestHeader(value = "X-Session-Id", required = false) String session,
@@ -95,5 +112,12 @@ public class MobileReceiveController {
         requireUser(session);
         client.receiveNow();
         return Map.of("code", 0);
+    }
+
+    /** 设置里的「检查连接」：逐个试连本产品自己的服务器，说明哪个不通、为什么。没登录账户也能用。 */
+    @PostMapping("/connection-check")
+    public Map<String, Object> connectionCheck(@RequestHeader(value = "X-Session-Id", required = false) String session) {
+        requireUser(session);
+        return Map.of("addresses", ConnectionCheck.run(client.serverAddresses()));
     }
 }

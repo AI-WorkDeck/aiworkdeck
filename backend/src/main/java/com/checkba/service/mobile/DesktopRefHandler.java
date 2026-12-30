@@ -214,6 +214,7 @@ public class DesktopRefHandler {
         if (project == null) return fail(NO_PROJECT);
         ProjectFile file = resolveFile(project.getId(), str(request.get("path")));
         if (file == null) return fail(NO_FILE);
+        if (!com.checkba.service.ProjectFileAccessService.canAiRead(file)) return fail(com.checkba.service.ProjectFileAccessService.aiBlockedNotice());
         String storageKey = file.getFilePath();
         if (storageKey == null || storageKey.isBlank()) return fail(NO_BYTES);
 

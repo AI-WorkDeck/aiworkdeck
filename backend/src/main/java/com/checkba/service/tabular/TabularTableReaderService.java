@@ -156,6 +156,13 @@ public class TabularTableReaderService {
         return loadSnapshot(pluginId, projectId, tableId, this.documentReadService);
     }
 
+    /** The rows a model may not see: they rest on a file set as not for the AI (dev-board#2801). Use with withoutRows. */
+    public Set<Long> rowsKeptFromAi(TabularTableSnapshot snap) {
+        Set<Long> blocked = com.checkba.service.ProjectFileAccessService.aiBlockedFiles(snap.projectId(), projectFiles).stream()
+                .map(ProjectFile::getId).collect(java.util.stream.Collectors.toSet());
+        return blocked.isEmpty() ? Set.of() : snap.rowsFrom(blocked);
+    }
+
     TabularTableSnapshot loadSnapshot(String pluginId, Long projectId, String tableId,
                                       DocumentReadService docReadOverride) {
         String pid = (pluginId == null || pluginId.isBlank()) ? TabularTableSnapshot.PLUGIN_ID : pluginId;

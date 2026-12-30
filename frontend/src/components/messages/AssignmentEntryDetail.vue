@@ -70,6 +70,7 @@
       </section>
       <!-- 读取提前收起，没读完（后端 stoppedReadingAtLimit + stoppedReadingReason）：花费上限、步数上限、逐份核查各说各的 -->
       <p v-if="entry.stoppedReadingAtLimit" class="aed-note aed-stopped-reading">{{ $t(stoppedReadingKey(entry)) }}</p>
+      <p v-if="entry.answeredModel" class="aed-note aed-answered-model">{{ $t('chat.answeredByModel', { name: entry.answeredModel }) }}</p>
       <p v-if="waitingFiles" class="aed-note">{{ $t('assignments.entry.waitingFiles', { count: waitingFiles }, waitingFiles) }}</p>
       <p v-if="unreadableFiles" class="aed-note">{{ $t('assignments.entry.unreadableFiles', { count: unreadableFiles }, unreadableFiles) }}</p>
       <p v-if="metaText" class="aed-meta">{{ metaText }}</p>
@@ -99,6 +100,7 @@ import { ICONS } from '@/config/icons.js'
 import { getAssignmentEntry, decideAssignmentEntry, retryAssignmentEntry } from '@/services/assignments.js'
 import { entryStateLabel, entryTriggerText, costText, shortDateTime, splitFilenameSuffix } from '@/utils/assignmentFormat.js'
 import { errorText } from '@/utils/errorToast.js'
+import { topUpClosed } from '@/utils/siteLinks.js'
 import { requireRecharge } from '@/utils/requireAccount.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 
@@ -241,7 +243,8 @@ export default {
         // from the list, which picks up the waiting file.
         if (code === 'NO_BALANCE') {
           const list = this.canOpenAssignments ? [{ key: 'list', label: this.$t('assignments.entry.openList') }] : []
-          return [{ key: 'topUp', label: this.$t('errors.actions.topUp'), primary: true }, ...list, ignore]
+          const topUp = !topUpClosed() ? [{ key: 'topUp', label: this.$t('errors.actions.topUp'), primary: true }] : []
+          return [...topUp, ...list, ignore]
         }
         if (LIST_FIRST.includes(code) && this.canOpenAssignments) return [{ key: 'list', label: this.$t('assignments.entry.openList'), primary: true }, ignore]
         return entry.canRetry ? [{ key: 'retry', label: this.$t('common.retry'), primary: true }, ignore] : [ignore]

@@ -16,7 +16,7 @@
   截停这三个键，免得工作台自己的快捷键（document 捕获段）先把它吃掉。
 -->
 <template>
-  <div class="awd-dlg-mask" :class="{ 'awd-dlg-mask--clear': clearBackdrop }" @mousedown="onMaskDown">
+  <div class="awd-dlg-mask awd-scrim" :class="{ 'awd-dlg-mask--clear': clearBackdrop }" @mousedown="onMaskDown">
     <div
       ref="panel"
       class="awd-dlg"
@@ -304,8 +304,8 @@ export default {
   padding: var(--awd-space-4);
   box-sizing: border-box;
   background: var(--awd-overlay);
-  -webkit-backdrop-filter: blur(3px);
-  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(var(--awd-blur-dialog));
+  backdrop-filter: blur(var(--awd-blur-dialog));
   font-family: var(--awd-font-sans);
   animation: awd-dlg-fade var(--awd-motion-fast) ease-out;
 }

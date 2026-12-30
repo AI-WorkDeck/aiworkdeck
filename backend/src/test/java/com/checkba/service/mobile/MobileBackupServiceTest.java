@@ -24,7 +24,7 @@ class MobileBackupServiceTest {
         user.setId(1L);when(users.findById(1L)).thenReturn(Optional.of(user));when(users.lockStorageOwner(1L)).thenReturn(Optional.of(user));
         MobileProjectDir dir=new MobileProjectDir();dir.setDeviceId("desktop");dir.setProjectKey("42");
         when(dirs.findByUserIdOrderByUpdatedAtDesc(1L)).thenReturn(List.of(dir));
-        when(quota.subscriptionQuota(1L)).thenReturn(1000L);when(quota.canRead(1L)).thenReturn(true);when(quota.canWrite(1L)).thenReturn(true);when(quota.canUse(1L)).thenReturn(true);
+        when(quota.subscriptionQuota(1L)).thenReturn(1000L);when(quota.canRead(1L)).thenReturn(true);when(quota.canReadBackups(1L)).thenReturn(true);when(quota.canWrite(1L)).thenReturn(true);when(quota.canUse(1L)).thenReturn(true);
     }
     @Test void pausedBackupRetainsConsentButNeedsExplicitEnableAfterAccountResume() {
         user.setFileCloudBackupEnabled(true);user.setCloudBackupPaused(true);
@@ -88,16 +88,31 @@ class MobileBackupServiceTest {
         when(backups.findByUserId(1L)).thenReturn(List.of(row));
         service.consent(1L,false,MobileBackupService.CONSENT_VERSION);
         assertTrue(row.isPendingDeletion());assertThrows(IllegalArgumentException.class,()->service.requireEligible(1L));
-        when(backups.findByPendingDeletionTrue()).thenReturn(List.of(row));when(backups.findById(9L)).thenReturn(Optional.of(row));
+        when(backups.findDueForDeletion(any())).thenReturn(List.of(row));when(backups.findById(9L)).thenReturn(Optional.of(row));
         when(blobs.exists("backup-object")).thenReturn(true);service.cleanDeleted();verify(backups,never()).delete(row);
         when(blobs.exists("backup-object")).thenReturn(false);service.cleanDeleted();verify(backups).delete(row);
     }
     @Test void revocationSucceedsEvenWhenSubscriptionCannotBeVerified() {
         user.setFileCloudBackupEnabled(true);
-        when(quota.subscriptionQuota(1L)).thenThrow(new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE,"offline"));when(quota.canRead(1L)).thenThrow(new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE,"offline"));
+        when(quota.subscriptionQuota(1L)).thenThrow(new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE,"offline"));when(quota.canReadBackups(1L)).thenThrow(new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE,"offline"));
         var result=service.consent(1L,false,MobileBackupService.CONSENT_VERSION);
         assertEquals(false,result.get("enabled"));assertEquals(false,result.get("subscriptionAvailable"));
         verify(users).save(user);
+    }
+    /** dev-board#2265: the plan ended. Neither a new file, an overwrite nor the file list gets through, and nothing is erased. */
+    @Test void endedPlanRefusesNewBackupsBeforeTouchingStorageButKeepsExistingOnesReadable() throws Exception {
+        user.setFileCloudBackupEnabled(true);
+        doThrow(new CloudNoSpaceException("no plan")).when(quota).requireBackupWrite(1L);
+        String uid=UUID.randomUUID().toString();
+        for(int size:new int[]{2,0}) assertThrows(CloudNoSpaceException.class,()->service.put(1L,"desktop","42","2",uid,
+                "sample.pdf","sample.pdf",null,"a".repeat(64),new ByteArrayInputStream(new byte[size]),size));
+        assertThrows(CloudNoSpaceException.class,()->service.manifest(1L,"desktop","42",List.of(),0));
+        verifyNoInteractions(blobs,manifests);verify(backups,never()).save(any());verify(backups,never()).delete(any());
+
+        MobileFileBackup row=new MobileFileBackup();row.setUid(uid);row.setName("sample.pdf");row.setStoragePath("backup-object");row.setSize(2L);
+        when(backups.findByUserIdAndDeviceIdAndProjectKey(1L,"desktop","42")).thenReturn(List.of(row));
+        when(blobs.open("backup-object")).thenReturn(new ByteArrayInputStream(new byte[]{1,2}));
+        assertArrayEquals(new byte[]{1,2},service.content(1L,"desktop","42",uid).stream().readAllBytes());
     }
     @Test void exhaustedQuotaDoesNotReadOrCreateAnyBackupObject() {
         user.setFileCloudBackupEnabled(true);
@@ -146,5 +161,19 @@ class MobileBackupServiceTest {
         var state=service.consent(1L,false,MobileBackupService.CONSENT_VERSION);
         verify(objects).revoke(1L);assertEquals(true,state.get("cleanupPending"));
         assertEquals(false,state.get("enabled"));
+    }
+
+    @Test void manifestKeepsWhichFilesTheAiMayNotReadEvenBeyondTheListedOnes() throws Exception {
+        user.setFileCloudBackupEnabled(true);
+        String kept=UUID.randomUUID().toString();
+        List<Map<String,Object>> entries=new ArrayList<>();
+        for(int i=0;i<2000;i++) entries.add(Map.of("id",""+i,"uid",UUID.randomUUID().toString(),"name","a.txt","path","a.txt"));
+        entries.add(Map.of("id","2000","uid",kept,"name","b.txt","path","b.txt","aiBlocked",true));
+        var saved=org.mockito.ArgumentCaptor.forClass(MobileProjectManifest.class);
+        service.manifest(1L,"desktop","42",entries,null);
+        verify(manifests).save(saved.capture());
+        when(manifests.payloads(1L,"desktop","42")).thenReturn(List.of(saved.getValue().getPayloadJson()),List.of("{\"files\":[]}"));
+        assertEquals(Set.of(kept),service.aiBlockedUids(1L,"desktop","42"));
+        assertEquals(Set.of(),service.aiBlockedUids(1L,"desktop","42"),"a manifest from an older desktop");
     }
 }

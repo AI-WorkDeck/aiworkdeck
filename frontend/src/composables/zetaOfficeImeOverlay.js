@@ -129,10 +129,12 @@ export function nativeCursorRectToPixels(raw, surface) {
  * @param {(msg:string)=>void} [options.onLog] optional progress/diagnostic log.
  * @returns {{element, focus, reposition, computeRect, destroy}}
  */
-export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCommand, onCursorMoved, onCommitted, onAssistanceKey, onCommentRequested, onSaveRequested, onError, onLog } = {}) {
+export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCommand, onCursorMoved, onCommitted, onAssistanceKey, onCommentRequested, onSaveRequested, onRecovery, getRecoveryContext, onError, onLog } = {}) {
   if (!canvas) throw new Error('attachImeOverlay: canvas is required')
   if (typeof commit !== 'function') throw new Error('attachImeOverlay: commit(text) is required')
   const log = (m) => { if (onLog) onLog(m) }
+  let recoverySequence = 0
+  const recover = event => { try { Promise.resolve(onRecovery?.(event)).catch(() => {}) } catch {} }
 
   const phaseB = typeof getCursorRaw === 'function'
   let positionSequence = 0, disposed = false
@@ -349,15 +351,18 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     // clears it instead.
     if (!composing) input.value = ''
     if (!t) return
-    log('IME 覆盖层 → 上屏「' + t + '」')
+    const context = getRecoveryContext?.(), id = ++recoverySequence
+    recover({ kind: 'text', text: t, context, id, pending: true })
+    log('IME commit')
     try { Promise.resolve(commit(t)).then(async (result) => {
       // Read the caret after insertion has completed, so suggestions follow the
       // new glyph/line instead of the position before the committed phrase.
       checked(result)
+      recover({ kind: 'applied', id, location: result?.inputLocation, context })
       await reposition('commit')
       if (result?.success !== false && typeof onCommitted === 'function') onCommitted(t)
-    }).catch(reportError) }
-    catch (e) { reportError(e) }
+    }).catch(error => { recover({ kind: 'failed', id, context }); reportError(error) }) }
+    catch (e) { recover({ kind: 'failed', id, context }); reportError(e) }
   }
   input.addEventListener('compositionstart', () => {
     composing = true; compositionCommitted = false; committedText = ''; armTrailingCommit(null)
@@ -410,8 +415,13 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
 
   // Forward a worker UI command, then move the box to the (now-moved) cursor.
   const forward = (action, params, label) => {
+    const context = getRecoveryContext?.()
     log('IME 覆盖层 → ' + label)
-    try { Promise.resolve(sendCommand(action, params || {})).then(checked).then(reposition).catch(reportError) }
+    try { Promise.resolve(sendCommand(action, params || {})).then(checked).then(result => {
+      if (action === 'ui_command' && params?.name === 'escape') recover({ kind: 'discard', context })
+      else if (action === 'tab_key') recover({ kind: 'submit', context })
+      return reposition(result)
+    }).catch(reportError) }
     catch (err) { reportError(err) }
   }
   const ARROW_DIR = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
@@ -436,11 +446,16 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       .catch(reportError)
   }
   const pasteClipboard = () => {
+    const context = getRecoveryContext?.()
     navigator.clipboard.readText()
       .then((t) => {
         if (!t) return
-        log('IME 覆盖层 → Cmd+V 粘贴 / paste「' + (t.length > 20 ? t.slice(0, 20) + '…' : t) + '」')
-        return Promise.resolve(sendCommand('replace_selection', { text: t, clipboard: true })).then(checked).then(reposition)
+        const id = ++recoverySequence
+        recover({ kind: 'text', text: t, context, id, pending: true })
+        log('IME paste')
+        return Promise.resolve(sendCommand('replace_selection', { text: t, clipboard: true })).then(checked).then(result => {
+          recover({ kind: 'applied', id, location: result?.inputLocation, context }); return reposition(result)
+        }).catch(error => { recover({ kind: 'failed', id, context }); throw error })
       })
       .catch(reportError)
   }
@@ -479,8 +494,9 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
         return
       }
       if (typeof onEnter !== 'function') return
+      const context = getRecoveryContext?.()
       log('IME 覆盖层 → 回车换行 / paragraph break')
-      try { Promise.resolve(onEnter()).then(checked).then(reposition).catch(reportError) }
+      try { Promise.resolve(onEnter()).then(checked).then(result => { recover({ kind: 'submit', context }); return reposition(result) }).catch(reportError) }
       catch (err) { reportError(err) }
       return
     }

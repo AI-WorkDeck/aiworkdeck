@@ -47,6 +47,7 @@ class EditorBridgeServiceTest {
         ObjectMapper mapper = new ObjectMapper();
         EditorBridgeService bridge = new EditorBridgeService(sse, mapper,
                 mock(com.checkba.service.telemetry.TelemetryService.class));
+        bridge.setFileAccess(mock(com.checkba.service.ProjectFileAccessService.class));
         bridge.setCurrentConversationId("conv-identity");
         List<com.fasterxml.jackson.databind.JsonNode> sent = new ArrayList<>();
         doAnswer(inv -> {

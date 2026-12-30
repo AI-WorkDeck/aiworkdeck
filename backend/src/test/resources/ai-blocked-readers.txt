@@ -1,0 +1,203 @@
+# Source files that read file content, and how many reading calls each has (AiBlockedReadersTest, dev-board#2801).
+# A number changed or a class is new: look at the call. If the text can reach a model, check the mark on that path. Then correct the line.
+
+[checks the mark]
+AssignmentEngine 1
+ContentSearchService 2
+ContextAssemblerService 2
+ContractReviewService 1
+DdExportService 2
+DesktopRefHandler 1
+DocCompareTools 1
+DocInsightService 3
+DocumentEditTools 5
+DocumentReadService 7
+DocumentTextService 10
+EditorBridgeService 1
+EvidenceTextExtractor 1
+ExtractionRunService 1
+FileContextLoader 3
+FileController 6
+FileTools 4
+GitProviderSource 1
+ImAgentService 1
+InternalRefController 2
+LitigationTimelineTools 7
+LocalFolderAiMarks 2
+MobileAssistantService 2
+MobileRelayClientService 8
+OfficeEditTools 4
+PdfTools 3
+PdfVisualTools 1
+PluginDevService 3
+PluginHostImpl 3
+PptxTools 6
+ProjectFileAccessService 2
+ProjectFileController 2
+ProjectFileService 22
+ProjectFileTextExtractor 3
+ProjectRagService 1
+ProjectService 1
+ProjectTreeManifestService 1
+SensitiveController 9
+SessionTitleSuggester 2
+SlideMediaTools 1
+TabularTableReaderService 1
+TemplateTools 1
+VaultAiMarks 3
+VaultDocumentConverter 6
+VaultOnboardingService 2
+WebVerifyTools 1
+
+[not a project file: settings, skills, fonts, providers, addresses, uploads handed over as they are]
+AccountService 1
+ArchiveSigningKeyService 2
+BrandConfig 2
+CapabilityInstallService 1
+CapabilitySourceFetchService 1
+DesktopDatabaseLockGuard 1
+EnterpriseDataTools 1
+EntitlementService 1
+ExternalServiceAvailability 1
+FeedbackService 2
+FeedbackUploadService 1
+InstallIdentityService 2
+LawFirmBundledPluginInstaller 1
+LegalInfoProtector 1
+LicenseService 1
+LocalCoreApplication 1
+LocalCoreBootstrap 1
+LocalCorePersistenceContract 2
+LocalStorageMessageCenterSource 1
+MemoryFileCodec 1
+ModelPresence 9
+NativePackService 11
+OcrService 1
+PaidServicePrices 1
+PdfEditService 2
+Pdfbox3TikaPdfParser 1
+PkulawChannel 1
+PlatformAiChannel 1
+PlatformGatewayBidLeadAdapter 1
+PlatformOfferedModels 1
+PlatformServiceController 1
+PluginBundledInstaller 5
+PluginContributionService 1
+PluginCredentialStore 1
+PluginMarketService 6
+PluginWebController 2
+ProjectStoreQuarantine 3
+QichachaService 2
+RepoIdentityGuard 4
+RepoState 12
+SiteStateFile 1
+SkillMarkdownPackageService 4
+SkillRegistry 5
+SsrfGuard 2
+TabularShareService 1
+TmeetCliLocator 2
+TushareService 1
+VaultSyncService 2
+WebTools 1
+
+[loads only what the feature wrote itself, or the page layout without the text]
+AiDocxExportService 1
+DocxProfileReader 2
+ImageAssetTools 2
+LitigationPngService 1
+LitigationVisualPanelService 8
+LitigationVisualService 1
+LitigationVisualTools 4
+StyleProfileResolver 1
+
+[runs in a sandbox that is given files by checked callers]
+PythonTools 4
+
+[the lawyer's own viewing, storing, versions and exports; nothing goes to a model]
+ClipboardService 2
+CloudSyncService 2
+DdCloudMigrationService 1
+DdOriginalGuard 1
+DdService 1
+DiskUsage 2
+DocumentCheckpointService 4
+FileOcrService 1
+GitHttpController 2
+LibreOfficePdfConverter 2
+LocalCoreContentHttp 3
+LocalCoreContentService 9
+LocalCoreStore 2
+LocalFileStorageService 1
+LocalProjectService 6
+LocalVersionObjectStore 11
+MatterArchiveController 1
+MatterArchiveExportService 4
+MemoryRepoService 1
+MemorySyncService 5
+MergeAnalysisService 3
+OcrExportService 1
+OcrResultCache 2
+OfficeInputRecoveryStore 1
+OfficeSaveGuard 2
+PendingMergeStore 1
+PendingOfficeDraftStore 5
+ProjectFileCleanCopyService 1
+ProjectFileContentService 7
+ProjectFilePdfLocateController 1
+ProjectFilePdfService 2
+ProjectObjectTransferService 5
+ProjectRepoService 14
+PluginCaseFiles 1
+ProjectCleanupService 1
+ProvenanceService 1
+RepoGcStamp 6
+RetainedOriginalStore 14
+VersionSpaceService 1
+VersionObjectSharing 6
+ScratchTransferService 2
+SensitiveOoxml 1
+SensitiveService 4
+StorageLocationService 6
+UserController 1
+VersionController 3 checked
+VersionLifecycleService 2
+WebFavoriteService 1
+WorkSessionService 2 checked
+
+[moves bytes between the user's own devices and storage]
+CloudEgressService 1
+CloudProjectCleanupService 1
+CloudStorageQuotaService 1
+DocumentMirrorWriter 3
+MobileCalendarPushGateway 1
+MobileCaptureMoveFiles 1 checked
+MobileDirectoryPurgeMarkers 1
+MobileRelayController 1
+MobileRelayLocalBlobStore 1
+MobileRelayOssBlobStore 1
+MobileTransferService 1
+ProjectCatalogService 1
+
+[text comes from a service that refuses marked files; the direct read is for a hash]
+DdMaterialService 2
+
+[the user sends the file to people, or starts the transcription of a recording]
+ImProjectFiles 1
+LocalAsrClient 1
+MeetingTranscriptionService 4
+
+[the team knowledge base: vault storage and sync; every AI reader filters marked copies through VaultAiMarks]
+VaultService 10
+VaultSyncEngine 4
+VaultSyncState 3
+# VaultLocalAiFolders does not check the mark: it reads the list of closed folders, the names in a folder and file attributes, never a note, and answers only which places are closed.
+VaultLocalAiFolders 4
+
+[a phone capture while it is uploaded, before it has a record that could be marked]
+MobileCaptureOrganizationEngine 4
+
+[decodes bytes that a caller listed here has already read]
+FileContentExtractorService 2
+
+[its own record of what the AI itself last saw in the open document; the orchestrator quotes from it only when the open document is not kept from the AI]
+EditLedgerFiles 4

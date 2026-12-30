@@ -54,12 +54,15 @@ export default {
     "ACCESS": "Erişim Reddedildi"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Çıkar çatışması incelemesini yeniden ata",
+    "FIRM_WORKFLOW_WITHDRAWN": "Çıkar çatışması başvurusunu geri çek",
     "LOGIN": "Oturum açma",
     "LOGIN_FAILED": "Oturum açma",
     "DEVICE_TOKEN_ISSUED": "Cihaz bağlandı (cihaz belirteci verildi)",
     "DEVICE_TOKEN_REVOKED": "Cihaz belirteci iptal edildi",
     "PROJECT_SHARED": "Proje Dava Kütüphanesine eklendi",
     "PROJECT_CHECKOUT": "Dava dosyası bir cihaza ilk kez indirildi",
+    "PROJECT_DELETED": "Proje silindi",
     "PROJECT_MEMBER_ADDED": "Proje üyesi eklendi",
     "PROJECT_MEMBER_REMOVED": "Proje üyesi çıkarıldı",
     "PROJECT_MEMBER_ROLE_CHANGED": "Proje üyesinin rolü değiştirildi",
@@ -90,6 +93,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Hesap anahtarı iptal edildi"
   },
   "detail": {
+    "reviewerChanged": "İnceleyen {from} yerine {to} olarak değiştirildi",
+    "reviewWithdrawn": "Başvuru geri çekildi; önceki inceleyen: {from}",
     "sep": "; ",
     "roleChanged": "{from} rolünden {to} rolüne değiştirildi",
     "role": "Rol: {role}",

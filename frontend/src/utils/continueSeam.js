@@ -63,6 +63,12 @@ const PENDING = -2
 const NO = -1
 const MARKERS_ONLY = /^[\s\-*+>#\d.、)）(（]*$/
 
+// X39: a short, standalone continuation acknowledgement can hide an exact restart.
+// Keep it unless the following text proves the same restart as a bare continuation.
+const PREAMBLE = /^(?:好的[，,]\s*我(?:们)?接着(?:上一条回答|上一段)(?:的末尾|被截断的内容)继续(?:撰写)?[。:：]|以下是接续上一条回答被截断处的内容[：:])$/
+const PREAMBLE_STARTS = ['好的，', '好的,', '以下是接续']
+const MAX_PREAMBLE = 80
+
 /**
  * Does `lead` restart `lines` (earlier lines exactly, the last one = the cut line as a prefix)?
  * Returns the offset in `lead` just past the repeated cut text, PENDING while streaming and still possible, or NO.
@@ -103,13 +109,24 @@ export function trimRestart(cut, cont, final = true) {
   if (!lines.length || lead.startsWith('<')) return { pending: false, text: s }
   const cutKey = seamKey(lines[lines.length - 1])
   let pending = false
+  const leads = [lead]
+  const nl = lead.indexOf('\n')
+  if (nl >= 0 && nl <= MAX_PREAMBLE && PREAMBLE.test(lead.slice(0, nl).trim())) {
+    leads.push(lead.slice(nl + 1).replace(/^\s+/, ''))
+  } else if (!final && nl < 0 && lead.length <= MAX_PREAMBLE &&
+    PREAMBLE_STARTS.some((start) => start.startsWith(lead) || lead.startsWith(start))) {
+    pending = true
+  }
   // m = 1: the cut line itself restarted (N11); m > 1: its item restarted from an earlier line (N20)
-  for (let m = 1; m <= lines.length; m++) {
-    const tail = lines.slice(lines.length - m)
-    if (seamKey(tail[0]).length < MIN_SEAM_KEY || !cutKey) continue
-    const r = restartEnd(tail, lead, final)
-    if (r === PENDING) pending = true
-    else if (r >= 0) return { pending: false, text: lead.slice(r) }
+  for (const candidate of leads) {
+    if (candidate.startsWith('<')) continue
+    for (let m = 1; m <= lines.length; m++) {
+      const tail = lines.slice(lines.length - m)
+      if (seamKey(tail[0]).length < MIN_SEAM_KEY || !cutKey) continue
+      const r = restartEnd(tail, candidate, final)
+      if (r === PENDING) pending = true
+      else if (r >= 0) return { pending: false, text: candidate.slice(r) }
+    }
   }
   return pending ? { pending: true, text: '' } : { pending: false, text: s }
 }

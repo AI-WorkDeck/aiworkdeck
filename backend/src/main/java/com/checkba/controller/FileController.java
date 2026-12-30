@@ -3,6 +3,7 @@
 
 package com.checkba.controller;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.ProjectMemberService;
@@ -141,6 +142,70 @@ public class FileController {
                 "exists", java.nio.file.Files.exists(p))));
     }
 
+    @GetMapping("/kept-office-files")
+    public ResponseEntity<?> keptOfficeFiles(@RequestParam long projectId, @RequestHeader(value="X-Session-Id", required=false) String session) {
+        try { return ResponseEntity.ok(Map.of("code", 0, "data", contentService.keptFiles(projectId, AuthController.getUserIdFromSession(session)))); }
+        catch (com.checkba.service.ProjectFileContentService.ContentWriteException error) { return recoveryError(error); }
+    }
+    @PostMapping("/kept-office-files/delete")
+    public ResponseEntity<?> deleteKeptOfficeFile(@RequestParam long projectId, @RequestHeader(value="X-Session-Id", required=false) String session,
+            @RequestBody com.checkba.service.ProjectFileContentService.KeptFile entry) {
+        try { return ResponseEntity.ok(Map.of("code", 0, "data", contentService.deleteKeptFile(projectId, AuthController.getUserIdFromSession(session), entry))); }
+        catch (com.checkba.service.ProjectFileContentService.ContentWriteException error) { return recoveryError(error); }
+    }
+
+    @GetMapping("/{fileId}/original")
+    public ResponseEntity<?> original(@PathVariable long fileId, @RequestParam long projectId,
+                                     @RequestHeader(value = "X-Session-Id", required = false) String session) {
+        try { return ResponseEntity.ok(Map.of("code", 0, "data", contentService.originalState(fileId, projectId, AuthController.getUserIdFromSession(session)))); }
+        catch (com.checkba.service.ProjectFileContentService.ContentWriteException error) { return recoveryError(error); }
+    }
+
+    public record RestoreOriginalRequest(String expectedSha256, String fileUid, String consent) {
+        public RestoreOriginalRequest(String expectedSha256, String fileUid) { this(expectedSha256, fileUid, null); }
+    }
+
+    @PostMapping("/{fileId}/original/restore")
+    public ResponseEntity<?> restoreOriginal(@PathVariable long fileId, @RequestParam long projectId,
+            @RequestHeader(value = "X-Session-Id", required = false) String session, @RequestBody RestoreOriginalRequest body) {
+        if (body.fileUid() == null || body.fileUid().isBlank() || body.expectedSha256() == null || !body.expectedSha256().matches("[0-9a-f]{64}"))
+            return ResponseEntity.badRequest().body(Map.of("code", -1, "reason", "INVALID_SAVE_REQUEST", "writeState", "not_started"));
+        try {
+            contentService.restoreOriginal(fileId, projectId, AuthController.getUserIdFromSession(session), body.expectedSha256(), body.fileUid(), com.checkba.service.office.OfficeSaveGuard.parseConsent(body.consent()));
+            return ResponseEntity.ok(Map.of("code", 0));
+        } catch (IllegalArgumentException invalid) {
+            return ResponseEntity.badRequest().body(Map.of("code", -1, "reason", "INVALID_SAVE_REQUEST", "writeState", "not_started"));
+        } catch (com.checkba.service.ProjectFileContentService.ContentWriteException error) { return recoveryError(error); }
+    }
+
+    @GetMapping("/{fileId}/office-drafts")
+    public ResponseEntity<?> officeDrafts(@PathVariable long fileId, @RequestParam long projectId,
+            @RequestHeader(value = "X-Session-Id", required = false) String session) {
+        try { return ResponseEntity.ok(Map.of("code", 0, "data", contentService.officeDrafts(fileId, projectId, AuthController.getUserIdFromSession(session)))); }
+        catch (com.checkba.service.ProjectFileContentService.ContentWriteException error) { return recoveryError(error); }
+    }
+
+    @GetMapping("/{fileId}/office-drafts/{draftId}")
+    public ResponseEntity<?> officeDraft(@PathVariable long fileId, @PathVariable String draftId, @RequestParam long projectId,
+            @RequestParam String documentSession, @RequestParam String sha256,
+            @RequestHeader(value = "X-Session-Id", required = false) String session) {
+        try {
+            var bytes = contentService.officeDraft(fileId, projectId, AuthController.getUserIdFromSession(session), documentSession, draftId, sha256);
+            return ResponseEntity.ok().header("Cache-Control", "no-store").header("X-Content-Type-Options", "nosniff")
+                    .contentType(MediaType.APPLICATION_OCTET_STREAM).contentLength(bytes.size())
+                    .body(new org.springframework.core.io.InputStreamResource(bytes.stream()));
+        } catch (com.checkba.service.ProjectFileContentService.ContentWriteException error) { return recoveryError(error); }
+    }
+
+    private ResponseEntity<?> recoveryError(com.checkba.service.ProjectFileContentService.ContentWriteException error) {
+        if (error instanceof com.checkba.service.ProjectFileContentService.OfficeLossException loss)
+            return ResponseEntity.status(error.status()).body(Map.of("code", -1, "reason", error.reason(), "writeState", "not_started", "draft", loss.draft()));
+        String reason = error.reason() == null ? "OFFICE_RECOVERY_UNAVAILABLE" : error.reason();
+        String state = java.util.Set.of("CONTENT_CONFLICT", "IDENTITY_CHANGED", "ORIGINAL_NOT_FOUND", "OFFICE_DRAFT_UNAVAILABLE").contains(reason)
+                || error.status() == 403 || error.status() == 404 ? "not_started" : "unknown";
+        return ResponseEntity.status(error.status()).body(Map.of("code", -1, "reason", reason, "writeState", state));
+    }
+
     private StorageService getStorageService() {
         return storageServiceFactory.getStorageService();
     }
@@ -251,9 +316,9 @@ public class FileController {
             cleanupAudioPreview(workDir);
             // JavaCV tryLoad 把 Loader 的 LinkageError 包在 IOException 内；不能按外层类型误报磁盘。
             if (hasNativeLinkageFailure(e)) {
-                return previewError(503, com.checkba.service.LangText.of(
-                        "内置音频组件未能加载。请重新安装 AI WorkDeck 后重试；也可先将录音导出为 M4A。",
-                        "The built-in audio component could not load. Reinstall AI WorkDeck and try again, or export the recording as M4A."));
+                return previewError(503, com.checkba.service.LangText.branded(
+                        "内置音频组件未能加载。请重新安装 [[brand]] 后重试；也可先将录音导出为 M4A。",
+                        "The built-in audio component could not load. Reinstall [[brand]] and try again, or export the recording as M4A."));
             }
             boolean codecFailure = e instanceof org.bytedeco.javacv.FrameGrabber.Exception
                     || e instanceof org.bytedeco.javacv.FrameRecorder.Exception;
@@ -332,13 +397,13 @@ public class FileController {
                                     com.checkba.service.ProjectFileAccessService.UNAVAILABLE_MESSAGE
                                             .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
                 }
-                log.info("[FileDownload] 找到文件记录: id={}, name={}, filePath={}, wpsFileId={}",
-                    pf.getId(), pf.getName(), pf.getFilePath(), pf.getWpsFileId());
+                log.info("[FileDownload] 找到文件记录: id={}, wpsFileId={}",
+                    pf.getId(), pf.getWpsFileId());
                 
                 // 如果数据库中有 filePath，优先使用
                 if (StringUtils.hasText(pf.getFilePath())) {
                     path = pf.getFilePath();
-                    log.info("[FileDownload] 使用数据库filePath: {}", path);
+                    log.info("[FileDownload] 使用数据库filePath: fileId={}", fileId);
                 } else {
                     log.warn("[FileDownload] 数据库filePath为空，使用fileId作为路径: {}", path);
                 }
@@ -357,7 +422,7 @@ public class FileController {
                 return ResponseEntity.status(404).build();
             }
 
-            log.info("[FileDownload] 准备从存储加载文件: path={}", path);
+            log.info("[FileDownload] 准备从存储加载文件: fileId={}", fileId);
             Resource resource = getStorageService().load(path);
             log.info("[FileDownload] 存储加载结果: exists={}, readable={}", resource.exists(), resource.isReadable());
 
@@ -492,7 +557,7 @@ public class FileController {
             try { generation = Long.parseLong(editGen); } catch (NumberFormatException ignored) { /* not sent */ }
         }
         return new com.checkba.service.ProjectFileContentService.SaveOrder(session, order,
-                generation == null ? null : editSession, generation);
+                generation == null ? null : editSession, generation, com.checkba.service.office.OfficeSaveGuard.parseIntent(request.getHeader("X-AWD-Office-Edit-Intent")));
     }
 
     /** Upload reception stays outside transactions and the version lock; publication uses the content service. */
@@ -552,7 +617,7 @@ public class FileController {
                 ProjectFile target = projectFileOpt.get();
                 boolean gone = StringUtils.hasText(target.getFilePath()) && !getStorageService().exists(target.getFilePath());
                 if (gone) {
-                    log.warn("拒绝保存到已不存在的路径（外部改名/移动/删除）: fileId={}, path={}", fileId, target.getFilePath());
+                    log.warn("拒绝保存到已不存在的路径（外部改名/移动/删除）: fileId={}", fileId);
                     return ResponseEntity.status(409).body(Map.of("code", -1, "reason", "FILE_MOVED",
                             "message", com.checkba.service.LangText.of("文件已被移动、改名或删除，本次改动尚未保存",
                                     "The file was moved, renamed or deleted; your changes have not been saved")));
@@ -561,7 +626,7 @@ public class FileController {
 
             String contentType = request.getContentType();
             log.info("文件上传请求: fileId={}, offset={}, contentType={}, multipartFile={}", 
-                fileId, offset, contentType, multipartFile != null ? multipartFile.getOriginalFilename() : "null");
+                fileId, offset, contentType, multipartFile != null ? LogSafe.chars(multipartFile.getOriginalFilename()) : "null");
             
             // ... (multipart checks) ...
             if (contentType != null && contentType.toLowerCase().startsWith("multipart/form-data")) {
@@ -610,7 +675,8 @@ public class FileController {
             long incoming = multipartFile != null ? multipartFile.getSize() : request.getContentLengthLong();
             var published = contentService.upload(projectFileOpt.get().getId(), projectFileOpt.get().getProjectId(),
                     actor, inputStream, incoming, offset, "1".equals(request.getParameter("mustExist")),
-                    request.getHeader("X-File-Total-Size"), saveOrder(request));
+                    request.getHeader("X-File-Total-Size"), saveOrder(request),
+                    com.checkba.service.office.OfficeSaveGuard.parseConsent(request.getHeader("X-AWD-Office-Loss-Consent")));
 
             // The executor may use CallerRunsPolicy. All indexing, notifications and version signals
             // are intentionally submitted only after publication has released the canonical lock.
@@ -622,11 +688,11 @@ public class FileController {
                             try {
                                 autoTaggingService.autoTagFile(published.file().getProjectId(), published.file().getId(),
                                         published.path(), published.file().getUserId());
-                            } catch (Exception e) { log.error("AutoTag failed", e); }
-                        } catch (Exception e) { log.error("Async RAG indexing failed for file: " + published.path(), e); }
+                            } catch (Exception e) { log.error("AutoTag failed", LogSafe.trace(e)); }
+                        } catch (Exception e) { log.error("Async RAG indexing failed for fileId=" + published.file().getId(), LogSafe.trace(e)); }
                     }, asyncExecutor());
                 } catch (RuntimeException e) {
-                    log.warn("文件内容已保存，未能提交索引/标签任务: fileId={}", published.file().getId(), e);
+                    log.warn("文件内容已保存，未能提交索引/标签任务: fileId={}", published.file().getId(), LogSafe.trace(e));
                 }
             }
             if (published.complete()) {
@@ -641,6 +707,9 @@ public class FileController {
             Map<String, Object> error = new HashMap<>();
             error.put("code", -1); error.put("message", e.getMessage());
             if (e.reason() != null) error.put("reason", e.reason());
+            if (e instanceof com.checkba.service.ProjectFileContentService.OfficeLossException loss) {
+                error.put("writeState", "not_started"); error.put("draft", loss.draft());
+            }
             if (e.status() == 423 && "VERSION_BUSY".equals(e.reason())) error.put("writeState", "not_started");
             return ResponseEntity.status(e.status()).body(error);
         } catch (com.checkba.version.VersionException e) {
@@ -672,7 +741,7 @@ public class FileController {
     public ResponseEntity<Map<String, Object>> getFileText(
             @PathVariable("fileId") Long fileId,
             @RequestParam(value = "token", required = false) String token,
-            // purpose=read：朗读口径（接受修订、无 ⟦⟧ 标记、无批注），文本转语音导入用
+            // purpose=read：朗读口径（接受修订、无 ⟦⟧ 标记、无批注），文本转语音导入、合同审阅找当事人用
             @RequestParam(value = "purpose", required = false) String purpose,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionHeader) {
         try {
@@ -684,9 +753,10 @@ public class FileController {
                 return ResponseEntity.status(403).body(Map.of("code", -1, "message", com.checkba.service.ProjectFileAccessService.UNAVAILABLE_MESSAGE));
             }
 
+            // both go to plugin panels and AI features, so both refuse files kept from the AI (dev-board#2801)
             String text = "read".equals(purpose)
                     ? documentTextService.extractReadingText(fileOpt.get())
-                    : extractDocumentText(fileOpt.get());
+                    : documentTextService.extractText(fileOpt.get());
 
             return ResponseEntity.ok(Map.of("code", 0, "data", text));
         } catch (Exception e) {
@@ -795,6 +865,7 @@ public class FileController {
      * 使用 Apache Tika 提取文档文本内容（委托 DocumentTextService）
      */
     private String extractDocumentText(ProjectFile file) throws IOException, TikaException {
-        return documentTextService.extractText(file);
+        return com.checkba.service.ProjectFileAccessService.canAiRead(file) ? documentTextService.extractText(file)
+                : documentTextService.extractTextForUser(file); // the comparison is for the user's own eyes
     }
 }

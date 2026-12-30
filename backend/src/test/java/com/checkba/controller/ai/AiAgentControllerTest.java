@@ -79,7 +79,8 @@ class AiAgentControllerTest {
                 projectMemberService,
                 mock(ClientCapabilityService.class),
                 subAgentService,
-                inboxService, chatModelFactory, fileAccess);
+                inboxService, chatModelFactory, fileAccess,
+                new com.checkba.service.ai.ChatTurnGuard(projectMemberService, fileAccess, messageService, chatModelFactory, agentOrchestrator));
     }
 
     @Test
@@ -102,6 +103,27 @@ class AiAgentControllerTest {
             assertEquals(200, controller.startSession(req, "s", null).getStatusCode().value());
             verify(inboxService).submit(req, 7L);
         }
+    }
+
+    @Test
+    @DisplayName("dev-board#2650：缺跨境同意——不进收件箱；插件窗格另从 SSE 收到同一句话，其他客户端只看回包")
+    void missingConsentReachesOldAddInPanesOverSse() {
+        when(projectMemberService.hasReadPermission(43L, 7L)).thenReturn(true);
+        when(messageService.canUseConversation("conv-c", 7L)).thenReturn(true);
+        org.mockito.Mockito.doThrow(new com.checkba.service.account.AccountException(com.checkba.service.account.AccountException.Kind.CONFLICT,
+                "需要你单独同意", com.checkba.service.ai.CrossBorderConsentService.REASON)).when(chatModelFactory).requireConsentForModel(7L, null);
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            var req = new AiAgentController.AgentChatRequest();
+            req.setProjectId(43L); req.setConversationId("conv-c"); req.setMessage("hello");
+            org.junit.jupiter.api.Assertions.assertThrows(com.checkba.service.account.AccountException.class, () -> controller.startSession(req, "s", null));
+            org.mockito.Mockito.verifyNoInteractions(sse);
+            req.setClientCapability("office");
+            org.junit.jupiter.api.Assertions.assertThrows(com.checkba.service.account.AccountException.class, () -> controller.startSession(req, "s", null));
+        }
+        verify(sse).send(eq("conv-c"), eq("error"), org.mockito.ArgumentMatchers.<String>argThat(json ->
+                json.contains("需要你单独同意") && json.contains("cross_border_consent_required")));
+        org.mockito.Mockito.verifyNoInteractions(inboxService);
     }
 
     @Test
@@ -199,7 +221,8 @@ class AiAgentControllerTest {
                 "https://www.aiworkdeck.com,https://www.workdeck.ai");
         AiAgentController web = new AiAgentController(sse, agentOrchestrator, messageService, backgroundTaskService,
                 pptxTools, mock(TodoListService.class), mock(AgentRunStateService.class), projectMemberService,
-                capabilities, subAgentService, inboxService, chatModelFactory, fileAccess);
+                capabilities, subAgentService, inboxService, chatModelFactory, fileAccess,
+                new com.checkba.service.ai.ChatTurnGuard(projectMemberService, fileAccess, messageService, chatModelFactory, agentOrchestrator));
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
             when(projectMemberService.hasReadPermission(42L, 7L)).thenReturn(true);
@@ -433,7 +456,35 @@ class AiAgentControllerTest {
                     .when(chatModelFactory).ensurePaidAccess(7L);
             org.junit.jupiter.api.Assertions.assertThrows(com.checkba.service.account.AccountException.class,
                     () -> controller.startSession(req, "s", null));
-            org.mockito.Mockito.verifyNoInteractions(inboxService, agentOrchestrator);
+            // The look at a waiting image confirmation comes first; it reads only and starts nothing.
+            org.mockito.Mockito.verify(agentOrchestrator).requireOfficialImageConsent("conv-1", 42L, 7L, "Paid request", req.getAgentMode());
+            org.mockito.Mockito.verifyNoMoreInteractions(agentOrchestrator);
+            org.mockito.Mockito.verifyNoInteractions(inboxService);
+        }
+    }
+
+    /** dev-board#2226: what the user asks for by hand is not answered by an earlier failed start. */
+    @Test
+    void aMessageAndADeckEndTheWaitAfterAFailedStart() {
+        var starter = mock(com.checkba.service.pack.LocalServiceStarter.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "starter", starter);
+        var chat = new AiAgentController.AgentChatRequest();
+        chat.setProjectId(42L); chat.setConversationId("conv"); chat.setMessage("try again");
+        var deck = new AiAgentController.PptGenerationRequest();
+        deck.setProjectId(42L); deck.setConversationId("conv"); deck.setTopic("Synthetic");
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            when(projectMemberService.hasReadPermission(42L, 7L)).thenReturn(true);
+            when(projectMemberService.hasWritePermission(42L, 7L)).thenReturn(true);
+            when(messageService.canUseConversation("conv", 7L)).thenReturn(true);
+            var item = new com.checkba.model.entity.AgentInboxItem(); item.setId("item");
+            when(inboxService.submit(chat, 7L)).thenReturn(item);
+            assertEquals(200, controller.startSession(chat, "s", null).getStatusCode().value());
+            var order = org.mockito.Mockito.inOrder(starter, inboxService);
+            order.verify(starter).userAsked("pptx-service", "mineru-service", "asr-service");
+            order.verify(inboxService).submit(chat, 7L);
+            assertEquals(200, controller.performPptGeneration(deck, "s").getStatusCode().value());
+            verify(starter).userAsked("pptx-service", "mineru-service");
         }
     }
 
@@ -623,6 +674,100 @@ class AiAgentControllerTest {
             assertEquals(toolOutput, content.getValue(), "模型看的那份必须是原样全文（fileId 等细节在里面）");
             assertTrue(display.getValue().contains("尽调汇报.pptx"), "用户看的那份要点名文件：" + display.getValue());
             assertFalse(display.getValue().contains("pptx_edit_page"), "用户气泡里不该出现工具名：" + display.getValue());
+        }
+    }
+
+    @Test
+    @DisplayName("PPT 因重名换了名字：给用户看的那句写实际文件名")
+    void pptSavedUnderAnotherNameTellsTheUser() {
+        String note = "“尽调汇报.pptx”这个名字已被占用，这次存成了“尽调汇报 (1).pptx”，原来的文件没有改动。";
+        when(pptxTools.performPptGenerationWithProgress(any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), anyBoolean())).thenReturn("PPTX 生成成功！\n- 文件名: 尽调汇报 (1).pptx\n"
+                + com.checkba.service.ai.tools.PptxTools.RENAMED_LINE + note + "\n- 其他");
+
+        AiAgentController.PptGenerationRequest req = new AiAgentController.PptGenerationRequest();
+        req.setProjectId(42L);
+        req.setConversationId("conv-1");
+        req.setFileName("尽调汇报.pptx");
+
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            when(projectMemberService.hasWritePermission(eq(42L), anyLong())).thenReturn(true);
+
+            controller.performPptGeneration(req, "s");
+
+            ArgumentCaptor<String> display = ArgumentCaptor.forClass(String.class);
+            verify(messageService, timeout(5000)).saveMessage(eq("42"), eq(7L), eq("conv-1"),
+                    eq("ASSISTANT"), any(), display.capture());
+            assertEquals("已生成 PPT。" + note + "可以直接打开，也可以让我继续修改。", display.getValue());
+        }
+    }
+
+    @Test
+    @DisplayName("PPT 没生成：马上推 ppt_generation_result（failed + 原因代码），不只落库")
+    void pptFailureIsPushedToTheChatAtOnce() {
+        when(pptxTools.performPptGenerationWithProgress(any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), anyBoolean())).thenReturn("错误：PPTX 生成失败: Image generation failed (kind=model_unavailable)");
+        AiAgentController.PptGenerationRequest req = new AiAgentController.PptGenerationRequest();
+        req.setProjectId(42L);
+        req.setConversationId("conv-1");
+        req.setTopic("t");
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            when(projectMemberService.hasWritePermission(eq(42L), anyLong())).thenReturn(true);
+            controller.performPptGeneration(req, "s");
+            ArgumentCaptor<String> data = ArgumentCaptor.forClass(String.class);
+            verify(sse, timeout(5000)).send(eq("conv-1"), eq("ppt_generation_result"), data.capture());
+            var json = cn.hutool.json.JSONUtil.parseObj(data.getValue());
+            assertEquals("failed", json.getStr("status"));
+            assertEquals("IMAGE_MODEL_UNAVAILABLE", json.getStr("code"));
+            assertTrue(json.isNull("fileId"), "no file for a failed run: " + data.getValue());
+            assertEquals(42L, json.getLong("projectId"));
+            assertFalse(json.getBool("retryOf"));
+        }
+    }
+
+    @Test
+    @DisplayName("部分生成：历史里那句是按界面语言写的缺页说明，不是给模型看的工具原文")
+    void partialDeckHistoryLineIsTheLocalisedSentence() {
+        String tool = "PPTX 部分生成：计划 5 页，其中 3 页没做出来（第 1、2、5 页），文件里实际 2 页。可以只重新生成缺的页，已有的页不重做。\n"
+                + "- 计划页数: 5\n- 缺失页: 1,2,5\n- 文件名: 汇报.pptx\n- 页数: 2\n- 文件 ID: 88\n";
+        when(pptxTools.performPptGenerationWithProgress(any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), anyBoolean())).thenReturn(tool);
+        AiAgentController.PptGenerationRequest req = new AiAgentController.PptGenerationRequest();
+        req.setProjectId(42L);
+        req.setConversationId("conv-3");
+        req.setTopic("t");
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            when(projectMemberService.hasWritePermission(eq(42L), anyLong())).thenReturn(true);
+            controller.performPptGeneration(req, "s");
+            ArgumentCaptor<String> display = ArgumentCaptor.forClass(String.class);
+            verify(messageService, timeout(5000)).saveMessage(eq("42"), eq(7L), eq("conv-3"),
+                    eq("ASSISTANT"), eq(tool), display.capture());
+            assertEquals(com.checkba.service.ai.PptOutcome.partialDisplay(tool), display.getValue());
+            ArgumentCaptor<String> data = ArgumentCaptor.forClass(String.class);
+            verify(sse, timeout(5000)).send(eq("conv-3"), eq("ppt_generation_result"), data.capture());
+            assertEquals("partial", cn.hutool.json.JSONUtil.parseObj(data.getValue()).getStr("status"));
+        }
+    }
+
+    @Test
+    @DisplayName("PPT 生成中途抛异常：也推 failed，界面不能停在「正在生成」")
+    void pptCrashIsStillPushed() {
+        when(pptxTools.performPptGenerationWithProgress(any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), anyBoolean())).thenThrow(new IllegalStateException("boom"));
+        AiAgentController.PptGenerationRequest req = new AiAgentController.PptGenerationRequest();
+        req.setProjectId(42L);
+        req.setConversationId("conv-2");
+        req.setTopic("t");
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            when(projectMemberService.hasWritePermission(eq(42L), anyLong())).thenReturn(true);
+            controller.performPptGeneration(req, "s");
+            ArgumentCaptor<String> data = ArgumentCaptor.forClass(String.class);
+            verify(sse, timeout(5000)).send(eq("conv-2"), eq("ppt_generation_result"), data.capture());
+            assertEquals("UNKNOWN", cn.hutool.json.JSONUtil.parseObj(data.getValue()).getStr("code"));
         }
     }
 

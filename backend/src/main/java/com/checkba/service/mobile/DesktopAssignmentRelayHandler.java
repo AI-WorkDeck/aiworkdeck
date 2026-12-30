@@ -43,8 +43,28 @@ public class DesktopAssignmentRelayHandler {
         return assistants != null && assistants.enabled();
     }
 
-    /** 处理一条中转请求，返回直接回传云端的 body（{ok, data?, error?}）。永不抛异常。 */
+    private RemoteDeviceService remoteDevices;
+
+    @Autowired(required = false)
+    void setRemoteDevices(RemoteDeviceService remoteDevices) {
+        this.remoteDevices = remoteDevices;
+    }
+
+    /** 本机的远程访问（dev-board#1918）：on / off；这个版本没开放时为 null，取件时不报。 */
+    public String workbenchCapability() {
+        return remoteDevices == null ? null : remoteDevices.capability();
+    }
+
+    /** 刚收到、没有耽搁过的请求。 */
     public Map<String, Object> handle(Map<String, Object> request) {
+        return handle(request, RelayDeadline.startingNow());
+    }
+
+    /**
+     * 处理一条中转请求，返回直接回传云端的 body（{ok, data?, error?}）。永不抛异常。
+     * 过期的不执行，只读的也不做：手机已经不等了。会改东西的动作在写之前要再 {@link RelayDeadline#check} 一次。
+     */
+    Map<String, Object> handle(Map<String, Object> request, RelayDeadline deadline) {
         if (request == null) {
             return fail(LangText.of("请求参数无效", "Invalid request"));
         }
@@ -56,8 +76,13 @@ public class DesktopAssignmentRelayHandler {
         if (localUserId == null) {
             return fail(LangText.of("桌面端尚未初始化本地用户", "Desktop user is not ready"));
         }
+        if (deadline.expired()) return DesktopAssistantRelayService.refused(MobileAssistantRelayException.expired());
+        // 动作名在签名里，照原样交过去
+        if (remoteDevices != null && request.get("action") instanceof String raw && raw.startsWith(RemoteDeviceService.ACTION_PREFIX)) {
+            return remoteDevices.handle(raw, params, deadline);
+        }
         if (assistants != null && DesktopAssistantRelayService.ACTIONS.contains(action)) {
-            return assistants.handle(localUserId, action, params);
+            return assistants.handle(localUserId, action, params, deadline);
         }
         try {
             Map<String, Object> data = switch (action) {
@@ -84,6 +109,7 @@ public class DesktopAssignmentRelayHandler {
                         throw new IllegalArgumentException(LangText.of("这条回报不存在", "This report doesn't exist"));
                     }
                     String decision = MobileAssignmentInboxService.normalizeDecision(asString(params.get("decision")));
+                    deadline.check();
                     yield inboxService.decideLocal(localUserId, runId, decision);
                 }
                 default -> null;

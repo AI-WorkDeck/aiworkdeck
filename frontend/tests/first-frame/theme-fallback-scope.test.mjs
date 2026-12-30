@@ -58,7 +58,7 @@ test('首屏兜底：浅色默认值走令牌，挂载后由 data-theme 决定',
 
 test('首屏兜底的字面量必须与色源一致', () => {
   const palette = JSON.parse(
-    readFileSync(path.join(here, '../../../design/tokens/awd-palette.json'), 'utf8')
+    readFileSync(path.join(here, '../../../brand/aiworkdeck/palette.json'), 'utf8')
   )
   const lightBg = palette.roles.light.bg.toUpperCase()
   const darkBg = palette.roles.dark.bg.toUpperCase()

@@ -105,7 +105,6 @@ class DesktopRefHandlerTest {
                 mock(StorageServiceFactory.class),
                 mock(com.checkba.version.WorkSessionService.class),
                 mock(UserService.class),
-                mock(com.checkba.service.quota.StageQuotaService.class),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.evidence.EvidenceLinkService.class));
 
@@ -343,5 +342,23 @@ class DesktopRefHandlerTest {
 
         assertThat(out).containsEntry("ok", false);
         assertThat(String.valueOf(out.get("error"))).isNotBlank();
+    }
+
+    @Test
+    @DisplayName("不给 AI 看的文件：清单里没有，也不代为打开（dev-board#2801）")
+    void aFileKeptFromTheAiIsNeitherListedNorOpened() throws Exception {
+        Files.writeString(storageRoot.resolve("projects").resolve(String.valueOf(projectId)).resolve("原件.txt"), "甲方", StandardCharsets.UTF_8);
+        ProjectFile original = row(projectId, null, "原件.txt", false, "projects/" + projectId + "/原件.txt");
+        Map<String, Object> list = req("LIST", Map.of("projectKey", String.valueOf(projectId), "keyword", "原件"));
+        Map<String, Object> open = req("OPEN", Map.of("projectKey", String.valueOf(projectId), "path", "原件.txt"));
+        assertThat(entries(handler.handle(list))).hasSize(1);
+
+        original.setAiBlocked(true);
+        projectFileRepository.save(original);
+
+        assertThat(entries(handler.handle(list))).isEmpty();
+        assertThat(handler.handle(open)).containsEntry("ok", false)
+                .containsEntry("error", com.checkba.service.ProjectFileAccessService.aiBlockedNotice());
+        assertThat(opened).isEmpty();
     }
 }

@@ -156,9 +156,9 @@ public class OrphanParentReconciler {
         orphan.setParentId(null);
         orphan.setUpdatedAt(LocalDateTime.now());
         projectFileRepository.save(orphan);
-        log.info("孤儿父节点对账：{} {}（{}）parent_id 0 → null（{}）",
+        log.info("孤儿父节点对账：{} {} parent_id 0 → null（{}）",
                 Boolean.TRUE.equals(orphan.getIsFolder()) ? "文件夹" : "文件",
-                orphan.getId(), orphan.getName(), why);
+                orphan.getId(), why);
         return 1;
     }
 

@@ -3,6 +3,7 @@
 package com.checkba.localcore;
 
 import com.checkba.service.DeviceTokenService;
+import com.checkba.service.office.OfficeSaveGuard;
 import com.checkba.version.VersionException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
@@ -52,7 +53,7 @@ public final class LocalCoreContentHttp {
     @FunctionalInterface public interface SavedEditGen { void saved(long fileId, String editSession, long editGen); }
     private volatile SavedEditGen savedEditGen = (fileId, session, gen) -> {};
     public void onSavedEditGen(SavedEditGen sink) { savedEditGen = Objects.requireNonNull(sink); }
-    private static final Pattern ROUTE = Pattern.compile("/api/local-core/projects/([^/]+)/files/([^/]+)/content(?:/receipts/([^/]+))?");
+    private static final Pattern ROUTE = Pattern.compile("/api/local-core/projects/([^/]+)/files/([^/]+)/content(?:/receipts/([^/]+)|/(input-recovery))?");
     private final DataSource database;
     private final LocalCoreStore store;
     private final LocalCoreContentService content;
@@ -117,10 +118,25 @@ public final class LocalCoreContentHttp {
         snapshots = snapshotDirectory; snapshotDirectoryKey = attributes.fileKey(); this.maxBytes = maxBytes;
     }
 
+    private LocalCoreContentHttp(DataSource database, LocalCoreStore store, ObjectMapper json) {
+        this.database = Objects.requireNonNull(database); this.store = Objects.requireNonNull(store);
+        this.json = Objects.requireNonNull(json);
+        content = null; snapshots = null; snapshotDirectoryKey = null; maxBytes = 0; guardForProject = null;
+        cancellationGuardForProject = null; confirmation = null; snapshotHook = null;
+    }
+
+    /**
+     * dev-board#2891: the input-recovery route alone, for the normal local-mode backend when the
+     * local core is off. Same identity, uid and write checks; every other route stays unhandled.
+     */
+    public static LocalCoreContentHttp inputRecoveryOnly(DataSource database, Path storageRoot, ObjectMapper json) {
+        return new LocalCoreContentHttp(database, new LocalCoreStore(database, storageRoot), json);
+    }
+
     /** Unhandled routes leave the response and body untouched. Known routes never fall through. */
     public boolean handle(HttpServletRequest request, HttpServletResponse response) throws IOException {
         var route = ROUTE.matcher(request.getRequestURI());
-        if (!route.matches()) return false;
+        if (!route.matches() || (content == null && route.group(4) == null)) return false;
         boolean head = "HEAD".equals(request.getMethod());
         response.setHeader(PROTOCOL, "1"); response.setHeader("Cache-Control", "no-store");
         response.setHeader("X-Content-Type-Options", "nosniff");
@@ -130,7 +146,9 @@ public final class LocalCoreContentHttp {
             rejectDeviceIdentity(request);
             if (request.getQueryString() != null && !request.getQueryString().isBlank()) throw new HttpFailure(400, "CONTENT_QUERY_UNSUPPORTED");
             long projectId = positive(route.group(1)); long fileId = positive(route.group(2));
-            if (route.group(3) != null) {
+            if (route.group(4) != null) {
+                inputRecovery(request, response, projectId, fileId);
+            } else if (route.group(3) != null) {
                 if (!"GET".equals(request.getMethod()) && !"DELETE".equals(request.getMethod())) throw new HttpFailure(405, "METHOD_NOT_ALLOWED");
                 rejectReadBody(request);
                 var save = saveRequest(request, projectId, fileId, length(header(request, ORIGINAL_LENGTH, true), false));
@@ -161,7 +179,19 @@ public final class LocalCoreContentHttp {
                 // No request stream is acquired before malformed requests and current ACLs fail.
                 try (Connection c = readConnection()) { requireSaveTarget(store.fileTargetForWrite(c, projectId, fileId), save); }
                 var guard = Objects.requireNonNull(guardForProject.apply(projectId));
-                var saved = content.save(save, request.getInputStream(), guard);
+                String recoverySession = header(request, "X-AWD-Recovery-Session", false);
+                String revision = header(request, "X-AWD-Recovery-Revision", false);
+                if ((recoverySession == null) != (revision == null) || (recoverySession != null &&
+                        (recoverySession.isBlank() || recoverySession.length() > 128))) throw new HttpFailure(400, "INVALID_SAVE_REQUEST");
+                long recoveryRevision = revision == null ? 0 : length(revision, false);
+                Set<String> consent;
+                java.util.Map<String, Integer> intent;
+                try {
+                    consent = OfficeSaveGuard.parseConsent(header(request, "X-AWD-Office-Loss-Consent", false));
+                    intent = OfficeSaveGuard.parseIntent(header(request, "X-AWD-Office-Edit-Intent", false));
+                }
+                catch (IllegalArgumentException invalid) { throw new HttpFailure(400, "INVALID_SAVE_REQUEST"); }
+                var saved = content.save(save, request.getInputStream(), guard, recoverySession, recoveryRevision, consent, intent);
                 noteSavedEditGen(request, fileId);
                 receipt(response, saved);
             } else throw new HttpFailure(405, "METHOD_NOT_ALLOWED");
@@ -174,6 +204,7 @@ public final class LocalCoreContentHttp {
             int status = switch (reason) {
                 case "INVALID_SAVE_REQUEST", "CONTENT_LENGTH_MISMATCH" -> 400;
                 case "CONTENT_TOO_LARGE" -> 413;
+                case "ORIGINAL_STORE_FULL", "ORIGINAL_UNAVAILABLE" -> 507;
                 case "OPERATION_REUSE", "OPERATION_CANCELLED", "CONTENT_CONFLICT", "IDENTITY_CHANGED", "LEGACY_UID_REQUIRED", "TARGET_CHANGED", "PENDING_SAVE_REQUIRES_RECOVERY" -> 409;
                 default -> 500;
             };
@@ -183,6 +214,11 @@ public final class LocalCoreContentHttp {
                     "VERSION_BUSY".equals(failure.getKind()) ? "VERSION_BUSY" : "CONTENT_SAVE_FAILED");
         } catch (SQLException failure) {
             error(response, head, 500, "CONTENT_STORAGE_FAILED");
+        } catch (OfficeSaveGuard.DecisionRequired failure) {
+            response.setStatus(422);
+            response.setContentType("application/json;charset=UTF-8");
+            json.writeValue(response.getOutputStream(), Map.of("code", -1, "reason", failure.getMessage(),
+                    "writeState", "not_started", "draft", failure.draft()));
         } catch (IOException failure) {
             if (response.isCommitted()) throw failure;
             error(response, head, 500, "CONTENT_IO_FAILED");
@@ -191,6 +227,40 @@ public final class LocalCoreContentHttp {
             error(response, head, 500, "CONTENT_REQUEST_FAILED");
         }
         return true;
+    }
+
+    private void inputRecovery(HttpServletRequest request, HttpServletResponse response, long projectId, long fileId)
+            throws IOException, SQLException, HttpFailure {
+        if (!"GET".equals(request.getMethod()) && !"POST".equals(request.getMethod())) throw new HttpFailure(405, "METHOD_NOT_ALLOWED");
+        long actor = positive(header(request, ACTOR, true));
+        String uid = header(request, UID, true);
+        // Local mode only: mounted by the local core, or by LocalCoreContentController (loopback + launch token).
+        try (Connection connection = readConnection()) {
+            var target = store.fileTargetForWrite(connection, projectId, fileId);
+            if (target.actor().id() != actor) throw new HttpFailure(409, "IDENTITY_CHANGED");
+            if (!uid.equals(target.uid())) throw new HttpFailure(409, "TARGET_CHANGED");
+            var recovery = store.inputRecovery(projectId);
+            if ("GET".equals(request.getMethod())) {
+                rejectReadBody(request);
+                response.setContentType("application/json;charset=UTF-8");
+                json.writeValue(response.getOutputStream(), Map.of("code", 0, "data", recovery.list(actor, uid)));
+                return;
+            }
+            if (request.getContentLengthLong() < 0 || request.getContentLengthLong() > 5 * 1024 * 1024)
+                throw new HttpFailure(413, "CONTENT_TOO_LARGE");
+            byte[] body = request.getInputStream().readNBytes(5 * 1024 * 1024 + 1);
+            if (body.length > 5 * 1024 * 1024) throw new HttpFailure(413, "CONTENT_TOO_LARGE");
+            var operation = json.readTree(body);
+            switch (operation.path("action").asText()) {
+                case "write" -> recovery.write(actor, uid, json.treeToValue(operation.path("input"), com.checkba.storage.OfficeInputRecoveryStore.Input.class));
+                case "discard" -> recovery.discard(actor, uid, operation.path("sessionId").asText(), operation.path("entryId").asText(), operation.path("revision").asLong(), operation.path("ownerSession").asText(null));
+                case "lease" -> recovery.lease(actor, uid, operation.path("sessionId").asText(), operation.path("until").asLong());
+                case "complete" -> recovery.completeThrough(actor, uid, operation.path("sessionId").asText(), operation.path("revision").asLong());
+                default -> throw new HttpFailure(400, "INVALID_SAVE_REQUEST");
+            }
+            response.setContentType("application/json;charset=UTF-8");
+            json.writeValue(response.getOutputStream(), Map.of("code", 0, "data", true));
+        }
     }
 
     private LocalCoreContentService.SaveRequest saveRequest(HttpServletRequest request, long projectId, long fileId, long size) throws HttpFailure {

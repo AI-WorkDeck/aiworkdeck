@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { syncStateKey, syncActive, lockedFolderOf, isFolderLocked, historyRows } from '../../src/components/vault/vaultSync.js'
+import { syncStateKey, syncActive, lockedFolderOf, isFolderLocked, historyRows, localAiLocks } from '../../src/components/vault/vaultSync.js'
 
 test('sync state labels and activity', () => {
   assert.equal(syncStateKey({ state: 'offline' }), 'vault.syncOffline')
@@ -58,4 +58,12 @@ test('after leaving a team one line says that its files are no longer updated (d
   assert.ok(reset.indexOf('this._editor.dirty') < reset.indexOf('this.noteAdapter = null'))
   assert.match(vue, /if \(shown && shown\.path !== this\.info\.path\) this\.homeKey\+\+/, 'also when it changes while the tab opens')
   assert.ok(reset.indexOf('this.homeKey++') < reset.indexOf('this._editor.dirty'), 'the start page lists the new vault')
+})
+
+test('folders for AI on this computer: one that left the list still counts', () => {
+  const locks = localAiLocks({ folders: ['Matters/Acme'], unlisted: ['Matters/Beta'] })
+  assert.equal(lockedFolderOf('matters/acme/memo.md', locks), 'Matters/Acme')
+  assert.equal(lockedFolderOf('Matters/Beta', locks), 'Matters/Beta')
+  assert.equal(lockedFolderOf('Matters/Gamma', locks), null)
+  assert.deepEqual(localAiLocks(null), [])
 })

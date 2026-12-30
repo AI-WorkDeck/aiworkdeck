@@ -23,6 +23,8 @@ export const EXCLUDED_DIR_PREFIXES = [
   // 上游改证提交 a9a5c36，见 pptx-service/LICENSE 与 UPGRADE_CHECKBA.md），checkba
   // 侧定制靠 FORCE_INCLUDE_FILES 单独挑出。
   'pptx-service/',
+  'brand/aiworkdeck/', // brand data (names, texts, email templates), copied into builds as it is
+  'brand/fixtures/',
   'official-plugins/dpia-workbench/runtime/upstream/', // AGPL-3.0-only vendor; see its UPSTREAM.md.
 ];
 

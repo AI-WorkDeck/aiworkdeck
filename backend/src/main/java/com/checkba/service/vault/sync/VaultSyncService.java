@@ -3,6 +3,7 @@
 
 package com.checkba.service.vault.sync;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.vault.VaultEventService;
 import com.checkba.service.vault.VaultService;
@@ -276,11 +277,11 @@ public class VaultSyncService {
             } catch (VaultSyncApi.ApiException answer) {
                 refused = answer.status() == 403;
                 state = answer.status() == 401 ? "signed_out" : refused ? "no_access" : "error";
-                if (!state.equals(before)) log.info("vault sync stopped: {} {}", answer.status(), answer.code());
+                if (!state.equals(before)) log.info("vault sync stopped: {} {}", answer.status(), LogSafe.token(answer.code()));
             } catch (IOException | RuntimeException failed) {
                 state = "error";
-                if (!"error".equals(before)) log.warn("vault sync failed", failed);
-                else log.debug("vault sync failed again: {}", failed.toString());
+                if (!"error".equals(before)) log.warn("vault sync failed", LogSafe.trace(failed));
+                else log.debug("vault sync failed again: {}", LogSafe.why(failed));
             } finally {
                 publish();
             }
@@ -360,7 +361,7 @@ public class VaultSyncService {
     }
 
     private static Path syncHome() {
-        return Path.of(System.getProperty("user.home"), ".aiworkdeck", "vault-sync");
+        return com.checkba.brand.BrandConfig.get().dataDir().resolve("vault-sync");
     }
 
     /**
@@ -374,7 +375,7 @@ public class VaultSyncService {
         try (var s = Files.list(home)) {
             s.filter(Files::isDirectory).forEach(VaultSyncState::clearBases);
         } catch (IOException e) {
-            log.debug("vault sync: clearing merge bases failed: {}", e.toString());
+            log.debug("vault sync: clearing merge bases failed: {}", LogSafe.why(e));
         }
     }
 

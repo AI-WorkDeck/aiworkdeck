@@ -5,8 +5,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 const source = fs.readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
 // releaseUno lives outside this slice; the fakes here own no engine objects (dev-board#2166).
-const locators = 'function releaseUno() {}\n' + source.slice(source.indexOf('function paraKeyOf('), source.indexOf('// 把视图光标摆到'))
-const compareRanges = new Function(source.slice(source.indexOf('function rangeStartsEqual('), source.indexOf('// ---- 批注↔修订')) + ';return rangeStartsEqual')()
+const locators = "function releaseUno() {}\nconst aiAuthorNames = () => ['AI'];\n" + source.slice(source.indexOf('function paraKeyOf('), source.indexOf('// 把视图光标摆到'))
+const makeCompareRanges = new Function('zetajs', 'releaseUno', source.slice(source.indexOf('function rangeStartsEqual('), source.indexOf('// ---- 批注↔修订')) + ';return rangeStartsEqual')
+const compareRanges = makeCompareRanges({ sameUnoObject: (a, b) => a === b }, () => {})
 const listing = source.slice(source.indexOf('  list_revisions(p) {'), source.indexOf('  goto_revision(p) {'))
 
 function harness({ extended = false, overlappingForeign = false } = {}) {
@@ -67,7 +68,7 @@ function expected() {
   const texts=['bcd','efg','hidden-deletion','uvw','yza','012','ore','','']
   const paragraphs=['abcdefghijklmnopqrst','abcdefghijklmnopqrst','abcdefghijklmnopqrst','uvwxyzabcdefghijklmn','uvwxyzabcdefghijklmn','01234567890123456789','foreign-context','abcdefghijklmnopqrst','uvwxyzabcdefghijklmn']
   const positions=[[0,1,4],[0,4,7],[0,8,8],[1,0,3],[1,4,7],[2,0,3],[-1],[0,20,20],[1,0,0]]
-  return {success:true,count:9,revision:8,documentSeq:4,revisions:texts.map((text,index)=>({
+  return {success:true,count:9,revision:8,documentSeq:4,aiAuthors:['AI'],revisions:texts.map((text,index)=>({
     index,identifier:'r'+index,type:index===2?'Delete':'Insert',movedId:0,author:'Reviewer',comment:'',description:'description',
     date:'2026-10-08 09:01',timestamp:'2026-10-08 09:01:02.3',text,contiguous:index===1,inTable:index===6,
     paragraph:paragraphs[index],paraKey:positions[index][0],...(positions[index][0]<0?{}:{start:positions[index][1],end:positions[index][2]}),
@@ -148,23 +149,36 @@ test('cross-paragraph text retains its newline and span offset; header ranges ke
 })
 
 
-test('contiguous comparisons reuse the body and preserve foreign-story fallback', () => {
-  let textReads = 0, ownComparisons = 0
-  const body = { compareRegionStarts(a,b) { if (a.foreign || b.foreign) throw Error('foreign'); return Math.sign(b.at-a.at) } }
-  const own = { compareRegionStarts(a,b) { ownComparisons++; if (!a.foreign || !b.foreign) throw Error('different story'); return Math.sign(b.at-a.at) } }
-  const range = (at, foreign=false) => ({at,foreign,getText(){textReads++;return foreign?own:body}})
-  assert.equal(compareRanges(range(3),range(3),body),true)
-  assert.equal(compareRanges(range(3),range(4),body),false)
-  assert.equal(textReads,0)
-  assert.equal(compareRanges(range(3,true),range(3,true),body),true)
-  assert.equal(compareRanges(range(3,true),range(4,true),body),false)
-  assert.equal(compareRanges(range(3,true),range(3),body),false)
-  assert.equal(textReads,3)
-  assert.equal(ownComparisons,3)
-  assert.equal(compareRanges(range(3),range(3)),true,'callers without a cache retain the original path')
-  assert.equal(textReads,4)
-})
+test('contiguous comparisons check native story identity without probing foreign ranges', () => {
+  let foreignProbes = 0, ownComparisons = 0;
+  const released = [];
+  const compare = makeCompareRanges({ sameUnoObject: (a, b) => a.story === b.story }, (...objects) => released.push(...objects));
+  // getText returns distinct JS proxies of the same native story, as zetajs does.
+  const range = (at, story) => ({ at, story, getText: () => ({ story,
+    compareRegionStarts(a, b) {
+      if (a.story !== story || b.story !== story) { foreignProbes++; throw Error('foreign story'); }
+      ownComparisons++; return Math.sign(b.at - a.at);
+    },
+  }) });
+  for (const story of ['body', 'cell', 'footnote']) {
+    assert.equal(compare(range(3, story), range(3, story)), true);
+    assert.equal(compare(range(3, story), range(4, story)), false);
+  }
+  assert.equal(compare(range(3, 'body'), range(3, 'cell')), false);
+  assert.equal(compare(range(3, 'cell'), range(3, 'footnote')), false);
+  assert.equal(foreignProbes, 0, 'catching a cross-story WASM exception still consumes native stack');
+  assert.equal(ownComparisons, 6);
+  assert.equal(released.length, 16, 'both owned text proxies are freed, including cross-story reads');
+  assert.equal(compare(null, range(3, 'body')), false);
+  assert.equal(released.length, 16);
+});
 
+test('failed native identity reads grant no adjacency and release the acquired proxies', () => {
+  const a = {}, b = {}, released = [];
+  const compare = makeCompareRanges({ sameUnoObject() { throw Error('unavailable'); } }, (...objects) => released.push(...objects));
+  assert.equal(compare({ getText: () => a }, { getText: () => b }), false);
+  assert.deepEqual(released, [a, b]);
+});
 
 test('a cell boundary comparable with body positions still reads its own text when the body cursor rejects it', () => {
   const h = harness({ overlappingForeign: true })

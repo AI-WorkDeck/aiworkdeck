@@ -6,7 +6,6 @@ package com.checkba.controller;
 import com.checkba.model.entity.ClipboardItem;
 import com.checkba.repository.ClipboardItemRepository;
 import com.checkba.service.ClipboardService;
-import com.checkba.service.entitlement.EntitlementService;
 import com.checkba.storage.StorageService;
 import com.checkba.storage.StorageServiceFactory;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,7 +55,7 @@ class ClipboardLocalFileTest {
         });
         StorageServiceFactory factory = mock(StorageServiceFactory.class);
         when(factory.getStorageService()).thenReturn(storage);
-        service = new ClipboardService(repository, factory, mock(EntitlementService.class), true);
+        service = new ClipboardService(repository, factory);
         controller = new ClipboardController(service);
         ReflectionTestUtils.setField(controller, "localMode", true);
     }

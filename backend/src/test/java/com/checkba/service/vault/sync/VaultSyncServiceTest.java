@@ -140,7 +140,7 @@ class VaultSyncServiceTest {
         sync.syncNow();
 
         RemoteMemoryOrganizationGateway remote = mock(RemoteMemoryOrganizationGateway.class);
-        VaultMemoryGateway memory = new VaultMemoryGateway(remote, sync, vault);
+        VaultMemoryGateway memory = new VaultMemoryGateway(remote, sync, vault, com.checkba.service.vault.VaultAiMarksTest.nothing());
         List<MemoryFileView> files = memory.listFiles(1L, FakeVaultServer.VAULT);
         assertEquals(1, files.size());
         assertEquals("preferences.md", files.get(0).path());
@@ -178,7 +178,7 @@ class VaultSyncServiceTest {
         // 官网暂时连不上（团队空间标为不可用）也照样从本机读
         when(remote.listSpaces(1L)).thenReturn(List.of(
                 com.checkba.service.ai.memory.document.MemorySpaceView.unavailable("team", "团队记忆", "offline")));
-        VaultMemoryGateway memory = new VaultMemoryGateway(remote, sync, vault);
+        VaultMemoryGateway memory = new VaultMemoryGateway(remote, sync, vault, com.checkba.service.vault.VaultAiMarksTest.nothing());
         var team = memory.listSpaces(1L).get(0);
         assertTrue(team.available());
 
@@ -263,5 +263,48 @@ class VaultSyncServiceTest {
         vault.create("Private.md", "x", false);
         assertEquals("off", sync.syncNow().state());
         assertTrue(server.livePaths().isEmpty());
+    }
+
+    /**
+     * dev-board#3009: feedback carries the end of the backend log, so no vault failure may write a note's name
+     * or folder there. Every failure below carries one in its message, as the file system's own errors do.
+     */
+    @Test
+    void feedbackCarriesNoNotePathsFromVaultFailures() throws Exception {
+        String mark = com.checkba.util.CapturedLogs.MARK;
+        String note = mark + "/" + com.checkba.util.CapturedLogs.ENGLISH + " v Acme.md";
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba.service.vault");
+             var feedback = new com.checkba.service.feedback.RecordedFeedbackLog()) {
+            vault.create(note, "x", false);
+
+            sync.setApiForTest(mock(VaultSyncApi.class, i -> {
+                throw new java.io.UncheckedIOException(new java.nio.file.NoSuchFileException(vault.root().resolve(note).toString()));
+            }));
+            sync.runOnce(true);
+            sync.runOnce(true);
+
+            AccountService account = mock(AccountService.class);
+            when(account.fetchTeam()).thenThrow(new IllegalStateException("no answer about " + note));
+            ObjectProvider<AccountService> accounts = mock(ObjectProvider.class);
+            when(accounts.getIfAvailable()).thenReturn(account);
+            new com.checkba.service.vault.VaultReviewService(vault, accounts).team();
+
+            Files.writeString(vault.root().resolve("awd-local-ai-folders.json"), "{\"version\":1,\"folders\":[\"" + note + "\"],}");
+            var folders = new com.checkba.service.vault.VaultLocalAiFolders(vault, mock(SystemSettingService.class), null, true);
+            assertTrue(folders.state().unreadable());
+
+            // the disk fails while the vault is scanned again
+            org.springframework.test.util.ReflectionTestUtils.setField(vault, "index", mock(com.checkba.service.vault.VaultLinkIndex.class, i -> {
+                throw new java.nio.file.NoSuchFileException(vault.root().resolve(note).toString());
+            }));
+            org.springframework.test.util.ReflectionTestUtils.setField(vault, "pendingRebuild", true);
+            org.springframework.test.util.ReflectionTestUtils.invokeMethod(vault, "flushPending");
+
+            logs.assertClean("vault sync failed", "vault sync failed again", "team lookup failed", "rebuild failed", "cannot be read",
+                    "java.nio.file.NoSuchFileException");
+            String sent = feedback.text();
+            assertTrue(sent.contains("vault sync failed"), sent);
+            assertFalse(sent.contains(mark) || sent.contains(com.checkba.util.CapturedLogs.ENGLISH) || sent.contains(".md"), sent);
+        }
     }
 }

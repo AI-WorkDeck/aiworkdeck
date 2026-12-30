@@ -217,7 +217,7 @@ try {
   await page.evaluate(() => { window.chatRefuse = true })
   await openCard(); await page.waitForSelector('[data-party="1"]'); await page.click('[data-party="1"]')
   await page.click('.review-start')
-  await page.waitForFunction(() => /AI 额度已用完/.test(document.querySelector('.chat-interface').innerText), { timeout: 10000 })
+  await page.waitForFunction(() => /余额已用完/.test(document.querySelector('.chat-interface').innerText), { timeout: 10000 })
   assert.doesNotMatch(await text('.chat-interface'), /立场已经确定/)
   assert.equal(await page.evaluate(() => [...document.querySelectorAll('.chat-interface [contenteditable]')].map(e => e.innerText.trim()).join('')), '', 'the instruction never lands in the input')
   await panel('review-light-send-refused')

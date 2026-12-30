@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
  * 「这项服务该走哪一档」的<b>唯一判定出口</b>。
  *
  * <h3>平台网关只在 local-mode 开放（设计决策 D5）</h3>
- * 非 local-mode（律所自建团队服务器、官方托管的 {@code addin.aiworkdeck.com} 云实例）
+ * 非 local-mode（律所自建团队服务器、官方托管的插件云实例）
  * <b>恒为 BYOK</b>，与改造前逐字一致。
  *
  * <p>为什么不像 AI 那样做 per-user：{@code awdk_} 明文永不落库，server 侧对某个已桥接用户

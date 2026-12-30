@@ -4,6 +4,7 @@
 package com.checkba.service.vault;
 
 import com.checkba.service.LangText;
+import com.checkba.util.LogSafe;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.ai.context.FileContentExtractorService;
@@ -44,7 +45,7 @@ import java.util.function.BiConsumer;
  * 团队 vault（A1）：本机磁盘上一个普通的 Markdown 文件夹，可被 Obsidian 同时打开。
  *
  * <ul>
- *   <li>位置：每个团队一个（无团队为个人 vault），默认 {@code <user.home>/AI WorkDeck Vault/<团队名>}；
+ *   <li>位置：每个团队一个（无团队为个人 vault），默认 {@code <user.home>/<产品名> Vault/<团队名>}；
  *       桌面端用 AWD_HOME 隔离时后端 JVM 的 user.home 已指向隔离目录。用户可改到任意已有文件夹（原样接管）。</li>
  *   <li>所有路径经 {@link VaultPaths} 校验；{@code .obsidian/}、{@code .trash/} 等隐藏目录不列出、不读写。</li>
  *   <li>写入带期望版本（文件 mtime 毫秒），不一致即冲突，不覆盖 Obsidian 刚保存的内容。</li>
@@ -68,7 +69,6 @@ public class VaultService {
     static final String PATH_KEY_PREFIX = "vault.path.";
     static final String PERSONAL_SCOPE = "personal";
     static final String PERSONAL_FOLDER = "Personal";
-    static final String VAULT_PARENT = "AI WorkDeck Vault";
     static final String TRASH = ".trash";
     static final long MAX_NOTE_BYTES = 5L * 1024 * 1024;
     static final long MAX_RAW_BYTES = 50L * 1024 * 1024;
@@ -169,6 +169,13 @@ public class VaultService {
 
     public void setLockGuard(java.util.function.Function<String, String> guard) {
         this.lockGuard = guard == null ? p -> null : guard;
+    }
+
+    /** dev-board#3009: told of every move before it happens; what it returns runs once the move is done. */
+    private volatile java.util.function.BiFunction<String, String, Runnable> folderMoves = (from, to) -> () -> { };
+
+    void setFolderMoves(java.util.function.BiFunction<String, String, Runnable> moves) {
+        this.folderMoves = moves;
     }
 
     private void checkLock(String rel) {
@@ -313,7 +320,7 @@ public class VaultService {
         }
         String home = lower(homePath);
         if (home.equals(p) || home.startsWith(p + "/")) return true; // 主目录本身或其上级（/Users）
-        for (String inHome : new String[]{"Library", ".Trash", ".aiworkdeck", "AppData"}) {
+        for (String inHome : new String[]{"Library", ".Trash", com.checkba.brand.BrandConfig.get().text("ids.dataDirName"), "AppData"}) {
             if (within(p, home + "/" + inHome.toLowerCase(Locale.ROOT))) return true;
         }
         for (String sys : new String[]{"/System", "/Library", "/Applications", "/bin", "/sbin", "/usr",
@@ -375,7 +382,8 @@ public class VaultService {
             teamAnswered(number, TeamAnswer.ofAccount(acc.fetchTeam()), mayJoin);
         } catch (Exception e) {
             // 未连接账户或离线：沿用上次知道的团队，不能因为断网把人切到另一个 vault。
-            log.debug("vault: team lookup failed, keeping cached scope: {}", e.toString());
+            log.debug("vault: team lookup failed, keeping cached scope: {}", LogSafe.why(e));
+            return;
         }
     }
 
@@ -461,7 +469,7 @@ public class VaultService {
      */
     Path defaultPath() {
         String folder = PERSONAL_SCOPE.equals(scopeKey) ? PERSONAL_FOLDER : VaultPaths.folderName(scopeName, "Team");
-        Path path = Path.of(System.getProperty("user.home"), VAULT_PARENT, folder);
+        Path path = Path.of(System.getProperty("user.home"), com.checkba.brand.BrandConfig.get().name() + " Vault", folder);
         String owner = settings.get(ownerKey(path), "");
         if (owner.isBlank() && Files.isDirectory(path)) owner = syncedOwners.computeIfAbsent(path.toString(), p -> syncedOwner(path));
         return owner.isBlank() || owner.equals(scopeKey) ? path : path.resolveSibling(folder + " " + hash(scopeKey.getBytes(StandardCharsets.UTF_8)).substring(0, 6));
@@ -496,7 +504,7 @@ public class VaultService {
                 }
             }
         } catch (IOException e) {
-            log.debug("vault: sync records not readable: {}", e.toString());
+            log.debug("vault: sync records not readable: {}", LogSafe.why(e));
         }
         return owner;
     }
@@ -770,6 +778,9 @@ public class VaultService {
      */
     public RenameResult rename(String from0, String to0, boolean updateLinks) throws IOException {
         String from = VaultPaths.nfc(from0);
+        if (isTeamMemoryRoot(from)) {
+            throw new VaultException("system_folder", "system folder cannot be renamed");
+        }
         synchronized (lock) {
             treeCache = null;
             Path r = ensureOpen();
@@ -796,6 +807,7 @@ public class VaultService {
             List<String> affected = updateLinks ? index.notesLinkingTo(moves) : List.of();
             VaultLinkIndex after = index.withMoves(moves);
 
+            Runnable moved = folderMoves.apply(from, to);
             Files.createDirectories(dst.getParent());
             if (caseOnly) {
                 Path tmp = src.resolveSibling("." + src.getFileName() + ".awd-rename-" + UUID.randomUUID());
@@ -810,6 +822,7 @@ public class VaultService {
             } else {
                 Files.move(src, dst);
             }
+            moved.run();
 
             List<String> updated = new ArrayList<>();
             List<String> skipped = new ArrayList<>();
@@ -840,6 +853,14 @@ public class VaultService {
         }
     }
 
+    private static boolean isTeamMemoryRoot(String rel) {
+        if (rel == null) return false;
+        String clean = rel.replace('\\', '/');
+        while (clean.startsWith("/")) clean = clean.substring(1);
+        while (clean.endsWith("/")) clean = clean.substring(0, clean.length() - 1);
+        return "ai memory".equalsIgnoreCase(clean);
+    }
+
     /** 删除 = 移进 vault 的 .trash/（与 Obsidian「移到 Obsidian 回收站」同一位置），重名加序号。 */
     public String delete(String rel0) throws IOException {
         String rel = VaultPaths.nfc(rel0);
@@ -860,7 +881,9 @@ public class VaultService {
             for (int i = 1; Files.exists(target, LinkOption.NOFOLLOW_LINKS); i++) {
                 target = trash.resolve(stem + " " + i + ext);
             }
+            Runnable moved = folderMoves.apply(rel, null);
             Files.move(src, target);
+            moved.run();
             removeUnder(rel);
             return TRASH + "/" + target.getFileName();
         }
@@ -993,7 +1016,7 @@ public class VaultService {
             w.watchAsync(watchExecutor);
         } catch (Exception e) {
             // 监听起不来只降级：外部改动在重新打开 vault 时全量重扫可见
-            log.warn("vault: watcher unavailable for {}: {}", r, e.toString());
+            log.warn("vault: watcher unavailable for {}: {}", LogSafe.chars(r), LogSafe.why(e));
             watcher = null;
         }
     }
@@ -1035,7 +1058,7 @@ public class VaultService {
                 try {
                     rebuildIndex();
                 } catch (IOException e) {
-                    log.warn("vault: rebuild failed: {}", e.toString());
+                    log.warn("vault: rebuild failed: {}", LogSafe.why(e));
                 }
                 changed = List.of();
             } else {
@@ -1074,7 +1097,7 @@ public class VaultService {
                 removeUnder(rel);
             }
         } catch (IOException e) {
-            log.debug("vault: refresh {} failed: {}", rel, e.toString());
+            log.debug("vault: refresh {} failed: {}", LogSafe.chars(rel), LogSafe.why(e));
         }
     }
 
@@ -1125,7 +1148,7 @@ public class VaultService {
         if (!VaultLinkIndex.isNote(rel)) throw new VaultException("not_note", "only .md notes can be written");
     }
 
-    private static void atomicWrite(Path abs, byte[] content) throws IOException {
+    static void atomicWrite(Path abs, byte[] content) throws IOException {
         Files.createDirectories(abs.getParent());
         // 临时文件以 . 开头：监听与列表都忽略它
         Path tmp = abs.resolveSibling("." + abs.getFileName() + ".awd-" + UUID.randomUUID() + ".tmp");

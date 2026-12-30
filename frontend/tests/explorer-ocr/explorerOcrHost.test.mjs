@@ -10,17 +10,17 @@ import * as utils from '../../src/utils/explorerOcr.js'
 const source = readFileSync(new URL('../../src/pages/project-overview/explorerOcr.js', import.meta.url), 'utf8')
   .replace(/^import[\s\S]*?from '[^']+'\n/gm, '').replace('export default', 'return')
 
-function fixture({ server, dialog = async () => ({ confirm: true }), host = { services: null } } = {}) {
+function fixture({ server, dialog = async () => ({ confirm: true }), host = { services: null }, price = { text: '', payer: '' } } = {}) {
   const calls = []
   const mixin = new Function('recognizeProjectFileText', 'cancelProjectFileOcr', 'promptFeatureNotConfigured', 'showDialog',
-    'runOcrBatch', 'summarizeOcrBatch', 'joinCopiedTexts', 'sideBySidePlan', 'openOcrSideBySide', 'ocrOutputName', 'uni', 'host', source)(
+    'runOcrBatch', 'summarizeOcrBatch', 'endedByUser', 'joinCopiedTexts', 'sideBySidePlan', 'openOcrSideBySide', 'ocrOutputName', 'uni', 'host', 'knownPriceLines', source)(
     async (projectId, fileId, data) => { calls.push(['api', projectId, fileId, { ...data }]); return { code: 0, data: await server(fileId, data, calls) } },
     async (projectId, jobId) => calls.push(['cancelApi', projectId, jobId]),
     e => calls.push(['notConfigured', e.message]),
     async opts => { calls.push(['dialog', opts]); return dialog(opts) },
-    utils.runOcrBatch, utils.summarizeOcrBatch, utils.joinCopiedTexts, utils.sideBySidePlan, utils.openOcrSideBySide, utils.ocrOutputName,
+    utils.runOcrBatch, utils.summarizeOcrBatch, utils.endedByUser, utils.joinCopiedTexts, utils.sideBySidePlan, utils.openOcrSideBySide, utils.ocrOutputName,
     { showToast: p => calls.push(['toast', p.title]) },
-    host,
+    host, async () => price,
   )
   const vm = {
     projectId: 12, leftFiles: [], rightFiles: [], splitMode: false, focusedPane: 'left',
@@ -87,7 +87,28 @@ test('cancel tells the server (stops the in-flight file) and skips files not sta
   assert.deepEqual(calls.find(c => c[0] === 'cancelApi'), ['cancelApi', 12, jobId])
   assert.equal(calls.filter(c => c[0] === 'api').length, 1)
   assert.ok(!calls.some(c => c[0] === 'reload'))
-  assert.match(calls.filter(c => c[0] === 'dialog').at(-1)[1].content, /ocrCancelled/)
+  assert.ok(!calls.some(c => c[0] === 'dialog' || c[0] === 'toast'), 'the user cancelled: no result box')
+})
+
+test('a no to the upload shows no result box, whichever way it was asked (dev-board#2750)', async () => {
+  for (const status of ['consent_required', 'local_failed']) {
+    const { vm, calls } = fixture({ server: () => ({ status, notice: 'N', version: 'v9' }), dialog: async () => ({ confirm: false }) })
+    await vm.onExplorerOcr({ action: 'layoutDocx', items: [pdf(1)] })
+    assert.equal(calls.filter(c => c[0] === 'dialog').length, 1, `${status}: only the question itself`)
+    assert.ok(!calls.some(c => c[0] === 'toast'), status)
+  }
+})
+
+test('files that did finish, or failed by themselves, are still summed up after a cancel', async () => {
+  for (const [first, line] of [[{ status: 'done', file: { id: 101, name: 's1.txt' } }, /ocrSaved/], [{ status: 'failed', notice: 'WHY' }, /WHY/]]) {
+    let vmRef
+    const { vm, calls } = fixture({ server: async id => { if (id === 1) return first; await vmRef.cancelExplorerOcr(); return { status: 'cancelled' } } })
+    vmRef = vm
+    await vm.onExplorerOcr({ action: 'txt', items: [pdf(1), pdf(2)] })
+    const { content } = calls.filter(c => c[0] === 'dialog').at(-1)[1]
+    assert.match(content, line)
+    assert.match(content, /ocrCancelled/)
+  }
 })
 
 test('a second batch while one runs is refused; OCR not configured prompts setup and stops', async () => {
@@ -208,4 +229,55 @@ test('server 429 rate limit: waits the retry hint and finishes the file instead 
 
 test('#1941: a not-included result is worded with the shared "not included in this edition" string', () => {
   assert.match(source, /f\.reason === 'notIncluded' \? this\.\$t\('components\.notIncludedState'\)/)
+})
+
+test('cloud recognition after the price was shown names the account that saw it (dev-board#2827)', async () => {
+  const { vm, calls } = fixture({ price: { text: '¥0.09', payer: 'cn:a#1' },
+    server: (id, data) => data.consentVersion === 'v9' ? { status: 'done', text: 'T' } : { status: 'consent_required', notice: 'n', version: 'v9' } })
+  await vm.onExplorerOcr({ action: 'copy', items: [pdf(1)] })
+  assert.deepEqual(calls.filter(c => c[0] === 'api').map(c => c[3].payer), [undefined, 'cn:a#1'])
+})
+
+test('while the local services start the progress card says so, and a cancel then recognizes nothing (dev-board#2226)', async () => {
+  const names = [], seen = []
+  let vmRef
+  const host = { services: { ensure: async name => { names.push(name); seen.push(vmRef.explorerOcr.starting); await vmRef.cancelExplorerOcr() } } }
+  const { vm, calls } = fixture({ host, server: () => ({ status: 'done', text: 'T' }) })
+  vmRef = vm
+  await vm.onExplorerOcr({ action: 'copy', items: [pdf(1)] })
+  assert.deepEqual(names, ['pptx-service'], 'the second service is not started after a cancel')
+  assert.deepEqual(seen, [true])
+  assert.equal(vm.explorerOcr.starting, false)
+  assert.equal(vm.explorerOcr.running, false)
+  assert.equal(calls.filter(c => c[0] === 'api').length, 0)
+  const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  assert.match(page, /explorerOcr\.starting \? \$t\('workbenchOps\.ocrStartingEngine'\)/)
+})
+
+test('cancel while a start never answers frees the queue at once; its late answer does not reach the next batch (dev-board#2226)', async () => {
+  const answers = []
+  const host = { services: { ensure: name => new Promise(resolve => answers.push({ name, resolve })) } }
+  const { vm, calls } = fixture({ host, server: id => ({ status: 'done', text: `T${id}` }) })
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const first = vm.onExplorerOcr({ action: 'copy', items: [pdf(1)] })
+  await tick()
+  await vm.cancelExplorerOcr()
+  await first
+  assert.deepEqual([vm.explorerOcr.running, vm.explorerOcr.starting, vm.explorerOcr.cancelling], [false, false, false])
+  assert.equal(calls.length, 0, 'no request, no message')
+
+  const second = vm.onExplorerOcr({ action: 'copy', items: [pdf(2)] })
+  await tick()
+  const jobId = vm.explorerOcr.jobId
+  answers[0].resolve({ ok: true })
+  await tick()
+  assert.deepEqual([vm.explorerOcr.running, vm.explorerOcr.starting, vm.explorerOcr.jobId], [true, true, jobId])
+  assert.deepEqual(answers.map(a => a.name), ['pptx-service', 'pptx-service'], 'the late answer moved nothing on')
+  answers[1].resolve({ ok: true })
+  await tick()
+  assert.equal(answers[2].name, 'mineru-service')
+  answers[2].resolve({ ok: true })
+  await second
+  assert.deepEqual(calls.filter(c => c[0] === 'api').map(c => c[2]), [2])
+  assert.equal(vm.explorerOcr.running, false)
 })

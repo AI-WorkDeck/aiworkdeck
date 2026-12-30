@@ -74,8 +74,8 @@ class LeftTeamMemoryTest {
         sync.setApiForTest(api);
         assertEquals("idle", sync.syncNow().state());
         teamFolder = vault.root();
-        memory = new VaultMemoryGateway(website, sync, vault);
-        knowledge = new VaultKnowledgeService(vault);
+        memory = new VaultMemoryGateway(website, sync, vault, com.checkba.service.vault.VaultAiMarksTest.nothing());
+        knowledge = new VaultKnowledgeService(vault, com.checkba.service.vault.VaultAiMarksTest.nothing());
         ReflectionTestUtils.setField(knowledge, "localMode", true);
         assertTrue(theAiUsesTheTeam(MemorySpaceView.unavailable("team", "Team", "shared_unavailable")), "offline: as before");
     }
@@ -236,8 +236,10 @@ class LeftTeamMemoryTest {
             vault.refreshScope();
             return List.of(NO_TEAM);
         });
-        memory.listSpaces(1L);
+        List<MemorySpaceView> turn = memory.listSpaces(1L);
         assertEquals(FakeVaultServer.VAULT, vault.scope());
+        // but this turn heard "no team": the folder left on the computer does not stand in for it
+        assertTrue(turn.stream().noneMatch(s -> s.available() && FakeVaultServer.VAULT.equals(s.id())), turn.toString());
     }
 
     @Test
@@ -331,7 +333,7 @@ class LeftTeamMemoryTest {
                     new com.checkba.service.ai.memory.document.MemoryHttpTransport.Reply(200,
                             "{\"code\":200,\"data\":[{\"id\":null,\"scope\":\"team\",\"reason\":\"no_team\"" + field + "}]}"),
                     new com.fasterxml.jackson.databind.ObjectMapper(), true, "", "");
-            new VaultMemoryGateway(wire, sync, vault).listSpaces(1L);
+            new VaultMemoryGateway(wire, sync, vault, com.checkba.service.vault.VaultAiMarksTest.nothing()).listSpaces(1L);
             assertEquals(field.endsWith("false") ? "personal" : FakeVaultServer.VAULT, vault.scope(), field);
         }
     }
@@ -355,7 +357,7 @@ class LeftTeamMemoryTest {
         try {
             round.start();
             assertTrue(asking.await(10, java.util.concurrent.TimeUnit.SECONDS));
-            var turn = new VaultMemoryGateway(website, desktop, vault);
+            var turn = new VaultMemoryGateway(website, desktop, vault, com.checkba.service.vault.VaultAiMarksTest.nothing());
             when(website.listSpaces(1L)).thenReturn(List.of(NO_TEAM));
             assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> assertFalse(turn.listSpaces(1L).get(0).available()));
             assertEquals("personal", vault.scope());
@@ -427,7 +429,7 @@ class LeftTeamMemoryTest {
         Files.writeString(personal.resolve("落款规范.md"), "# private");
         VaultSyncService stale = mock(VaultSyncService.class); // asked just before the account left
         when(stale.localVault()).thenReturn(new VaultSyncService.LocalVault(chosen));
-        VaultMemoryGateway tools = new VaultMemoryGateway(website, stale, vault);
+        VaultMemoryGateway tools = new VaultMemoryGateway(website, stale, vault, com.checkba.service.vault.VaultAiMarksTest.nothing());
         assertFalse(theAiUsesTheTeam(NO_TEAM));
         for (org.junit.jupiter.api.function.Executable call : List.<org.junit.jupiter.api.function.Executable>of(
                 () -> tools.read(1L, FakeVaultServer.VAULT, "落款规范.md"), () -> tools.listFiles(1L, FakeVaultServer.VAULT),

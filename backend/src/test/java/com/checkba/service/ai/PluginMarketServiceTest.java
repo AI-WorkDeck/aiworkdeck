@@ -328,6 +328,59 @@ class PluginMarketServiceTest {
         var en = com.checkba.service.AppLanguageScope.call("en-US", svc::listMarket);
         assertEquals("Bids and Proposals", en.get(0).getName());
         assertEquals("zh", en.get(0).getContentLanguage(), "plugin contentLanguage passes through for the In Chinese tag");
+        assertFalse(en.get(0).isLocalized(), "unlocalized Chinese-only third-party plugin stays localized=false");
+    }
+
+    /** dev-board#2203 (R2): plugins with l10n for the active UI locale are marked localized and clear contentLanguage=zh. */
+    @Test
+    void localizedPluginClearsChineseOnlyTagInJapaneseAndArabicWhileThirdPartyChinesePluginKeepsIt() throws Exception {
+        Path bundledDir = pluginsDir.resolve("bundled-l10n-test");
+        Path lvL10n = bundledDir.resolve("litigation-visual/l10n");
+        Files.createDirectories(lvL10n);
+        Files.writeString(lvL10n.resolve("zh-CN.json"), "{\"name\":\"诉讼可视化\",\"desc\":\"生成诉讼图表\"}");
+        Files.writeString(lvL10n.resolve("ja-JP.json"), "{\"name\":\"訴訟の可視化\",\"desc\":\"事件資料を選択\"}");
+        Files.writeString(lvL10n.resolve("ar-SA.json"), "{\"name\":\"التصور القضائي\",\"desc\":\"إنشاء مخططات قضائية\"}");
+        pluginService.bundledDir = bundledDir.toString();
+
+        PluginMarketService svc = new PluginMarketService("http://registry.test/plugins", publicKeyPem,
+                pluginsDir.toString(), pluginService, gate) {
+            @Override protected String httpGet(String url) {
+                return "[{\"id\":\"litigation-visual\",\"name\":\"诉讼可视化\",\"description\":\"生成诉讼图表\",\"contentLanguage\":\"zh\"},"
+                        + "{\"id\":\"third-party-cn\",\"name\":\"离婚协议助手\",\"description\":\"仅中文模板\",\"contentLanguage\":\"zh\"}]";
+            }
+        };
+
+        var ja = com.checkba.service.AppLanguageScope.call("ja-JP", svc::listMarket);
+        assertTrue(ja.get(0).isLocalized(), "bundled/l10n plugin is localized in ja-JP");
+        assertNull(ja.get(0).getContentLanguage(), "localized plugin no longer carries contentLanguage=zh");
+        assertEquals("訴訟の可視化", ja.get(0).getName());
+        assertFalse(ja.get(1).isLocalized(), "pure-Chinese 3rd-party plugin is not localized in ja-JP");
+        assertEquals("zh", ja.get(1).getContentLanguage());
+
+        var ar = com.checkba.service.AppLanguageScope.call("ar-SA", svc::listMarket);
+        assertTrue(ar.get(0).isLocalized(), "bundled/l10n plugin is localized in ar-SA");
+        assertNull(ar.get(0).getContentLanguage());
+        assertEquals("التصور القضائي", ar.get(0).getName());
+        assertFalse(ar.get(1).isLocalized());
+        assertEquals("zh", ar.get(1).getContentLanguage());
+
+        // Plugin shipping only en-US l10n (no ja-JP table) is localized in en-US, NOT in ja-JP
+        Path enOnlyL10n = bundledDir.resolve("en-only-plugin/l10n");
+        Files.createDirectories(enOnlyL10n);
+        Files.writeString(enOnlyL10n.resolve("zh-CN.json"), "{\"name\":\"仅英中插件\"}");
+        Files.writeString(enOnlyL10n.resolve("en-US.json"), "{\"name\":\"English Only Plugin\"}");
+        PluginMarketService enOnlySvc = new PluginMarketService("http://registry.test/plugins", publicKeyPem,
+                pluginsDir.toString(), pluginService, gate) {
+            @Override protected String httpGet(String url) {
+                return "[{\"id\":\"en-only-plugin\",\"name\":\"仅英中插件\",\"description\":\"仅英中\",\"contentLanguage\":\"zh\"}]";
+            }
+        };
+        var enView = com.checkba.service.AppLanguageScope.call("en-US", enOnlySvc::listMarket).get(0);
+        assertTrue(enView.isLocalized(), "plugin with en-US l10n is localized in en-US");
+        assertNull(enView.getContentLanguage());
+        var jaFallbackView = com.checkba.service.AppLanguageScope.call("ja-JP", enOnlySvc::listMarket).get(0);
+        assertFalse(jaFallbackView.isLocalized(), "en-US fallback must not mark plugin as localized in ja-JP");
+        assertEquals("zh", jaFallbackView.getContentLanguage());
     }
 
     @Test
@@ -1013,10 +1066,10 @@ class PluginMarketServiceTest {
     }
 
     @Test
-    @DisplayName("application.yml 中确实配置了公钥（防止合并时被清空）")
-    void applicationYmlHasPublicKeyConfigured() throws Exception {
-        String yml = Files.readString(Path.of("src/main/resources/application.yml"), StandardCharsets.UTF_8);
-        assertTrue(yml.contains("BEGIN PUBLIC KEY"),
+    @DisplayName("默认品牌确实配置了公钥，且就是与官网私钥成对的那把（防止合并时被清空）")
+    void defaultBrandHasPublicKeyConfigured() throws Exception {
+        String key = com.checkba.brand.BrandTestSupport.defaultBrandProperty("brand.keys.registry");
+        assertTrue(key.contains(PROD_PUBLIC_KEY.strip()),
                 "ai.plugins.registry-public-key 为空会让所有在线插件安装被拒绝");
     }
 

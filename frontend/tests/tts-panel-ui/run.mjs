@@ -34,6 +34,15 @@ const server = createServer(async (req, res) => {
       const config = JSON.parse(raw)
       await new Promise(resolve => setTimeout(resolve, config.delay))
       if (res.destroyed) return
+      if (config.busy) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({
+          code: 4091,
+          feature: 'tts',
+          message: config.busyMessage || '语音组件响应较慢（启动后首次朗读要先加载语音模型），请稍候片刻再试'
+        }))
+        return
+      }
       res.writeHead(config.fail ? 503 : 200, { 'Content-Type': config.fail ? 'text/plain' : 'audio/wav' })
       res.end(config.fail ? 'Controlled synthetic failure' : wav(config.duration))
       return

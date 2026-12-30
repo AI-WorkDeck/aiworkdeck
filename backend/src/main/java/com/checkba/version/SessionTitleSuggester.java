@@ -3,6 +3,7 @@
 
 package com.checkba.version;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.PlatformAiUserScope;
@@ -13,6 +14,7 @@ import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.output.Response;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.tika.Tika;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayInputStream;
@@ -21,6 +23,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 「提交本次改动」弹窗里的 AI 按钮：把这次要提交的改动压成一份小摘要，交给辅助模型（便宜档）
@@ -39,6 +42,7 @@ public class SessionTitleSuggester {
     private final ProjectRepoService repoService;
     private final ChatModelFactory chatModelFactory;
     private final TokenUsageService tokenUsageService;
+    private ProjectTreeManifestService manifests;
 
     public SessionTitleSuggester(WorkSessionService sessionService, ProjectRepoService repoService,
                                  ChatModelFactory chatModelFactory,
@@ -49,8 +53,16 @@ public class SessionTitleSuggester {
         this.tokenUsageService = tokenUsageService;
     }
 
+    @Autowired(required = false)
+    void setManifests(ProjectTreeManifestService manifests) { this.manifests = manifests; }
+
     public String suggest(long projectId, Long userId) {
         String digest = digest(projectId);
+        // Notes in a folder closed to cloud AI (dev-board#3009) may have changed; the lawyer types the title.
+        // Asked after reading: the folder may have been closed meanwhile
+        if (com.checkba.service.ProjectFileAccessService.hasLocalAiPlace(projectId)) {
+            throw VersionException.userFacing(com.checkba.service.ProjectFileAccessService.localAiHistoryNotice());
+        }
         if (digest.isEmpty()) {
             throw VersionException.userFacing(LangText.of("这次没有可总结的改动", "There are no changes to summarize"));
         }
@@ -61,14 +73,14 @@ public class SessionTitleSuggester {
                         + "10 words saying what changed, e.g. \"Add payment terms\". Write it in the language of locale "
                         + LangText.localeCode() + ". Output only the title: no quotes, period or explanation.");
         try {
-            Response<AiMessage> r = PlatformAiUserScope.call(userId, () -> chatModelFactory
-                    .getAuxChatModel(Duration.ofSeconds(30))
+            var model = PlatformAiUserScope.call(userId, () -> chatModelFactory.getAuxChatModel(Duration.ofSeconds(30)));
+            Response<AiMessage> r = PlatformAiUserScope.call(userId, () -> model
                     .generate(List.of(SystemMessage.from(system), UserMessage.from(digest))));
-            recordUsage(projectId, userId, r);
+            recordUsage(projectId, userId, chatModelFactory.modelIdOf(model), r);
             String title = cleanTitle(r.content() == null ? null : r.content().text());
             if (!title.isEmpty()) return title;
         } catch (RuntimeException e) {
-            log.warn("提交说明生成失败: project={}", projectId, e);
+            log.warn("提交说明生成失败: project={}", projectId, LogSafe.trace(e));
         }
         throw VersionException.userFacing(LangText.of("暂时没能生成说明，请手动填写", "Couldn't draft a title right now; please type one"));
     }
@@ -77,7 +89,9 @@ public class SessionTitleSuggester {
     String digest(long projectId) {
         WorkSessionService.CommitPreview preview = sessionService.commitPreview(projectId);
         StringBuilder out = new StringBuilder();
+        Set<String> kept = manifests == null ? Set.of() : manifests.aiBlockedPaths(projectId, preview.base());
         for (FileChange change : preview.changes()) {
+            if (kept.contains(com.checkba.service.ProjectFileAccessService.pathKey(change.path()))) continue; // 不给 AI 看的文件：名字和正文都不送（dev-board#2801）
             String before = textAt(projectId, preview.base(), change.path());
             String after = textInWorkTree(projectId, change.path());
             if (before == null && after == null) continue; // 本次新建又删掉，净改动为零
@@ -162,13 +176,13 @@ public class SessionTitleSuggester {
         }
     }
 
-    private void recordUsage(long projectId, Long userId, Response<AiMessage> r) {
+    private void recordUsage(long projectId, Long userId, String modelId, Response<AiMessage> r) {
         try {
             if (r.tokenUsage() != null) {
-                tokenUsageService.recordUsage(projectId, userId, chatModelFactory.auxModelIdInEffect(), r.tokenUsage(), null);
+                tokenUsageService.recordUsage(projectId, userId, modelId, r.tokenUsage(), null);
             }
         } catch (Exception e) {
-            log.warn("提交说明 token 记账失败: {}", e.getMessage());
+            log.warn("提交说明 token 记账失败: {}", LogSafe.why(e));
         }
     }
 }

@@ -44,6 +44,11 @@ public class MeetingRecording {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** Optimistic guard for every writer, including long-running interview generation. */
+    @Version
+    @Column(nullable = false, columnDefinition = "bigint default 0")
+    private long rowVersion;
+
     @Column(nullable = false)
     private Long projectId;
 
@@ -82,6 +87,21 @@ public class MeetingRecording {
      */
     @Column(length = 128)
     private String gatewayTaskId;
+
+    /** 当前这次提交（MeetingTranscriptAttempt）。重新提交才换新值，恢复查询沿用；历史行为空，不倒填。 */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(length = 36)
+    private String attemptId;
+
+    /** 当前正文来自哪次提交，只由 publishTranscript 与正文同时写入。历史正文为空。 */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(length = 36)
+    private String transcriptAttemptId;
+
+    /** TRUE: the recording was kept from the AI when it was deleted for good, so its transcript stays kept from it (dev-board#484). */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(updatable = false)
+    private Boolean audioKeptFromAi;
 
     /** 上一次向听悟查询任务状态的时间（poll-on-read 的节流锚点） */
     private LocalDateTime lastPolledAt;

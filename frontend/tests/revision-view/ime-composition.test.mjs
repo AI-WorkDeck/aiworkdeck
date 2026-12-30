@@ -7,7 +7,7 @@ import { attachImeOverlay } from '../../src/composables/zetaOfficeImeOverlay.js'
 
 // Exercise the real input listeners. These event sequences cover composition
 // ordering differences; they do not claim to emulate a particular system IME.
-function fixture(t) {
+function fixture(t, options = {}) {
   const dom = new JSDOM('<div><canvas></canvas></div>', { pretendToBeVisual: true })
   const saved = Object.fromEntries(['document', 'navigator', 'getComputedStyle'].map(key =>
     [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
@@ -19,6 +19,8 @@ function fixture(t) {
   const overlay = attachImeOverlay({ canvas: document.querySelector('canvas'),
     commit: text => { commits.push(text); return { success: true } },
     sendCommand: async (action, params) => { commands.push({ action, params }); return { success: true } },
+    onEnter: async () => ({ success: true }),
+    ...options,
   })
   t.after(() => {
     overlay.destroy(); dom.window.close()
@@ -253,4 +255,32 @@ test('preedit exposes the focused native input and preserves a middle selection 
   assert.equal(f.input.style.opacity, '0')
   assert.equal(f.input.style.pointerEvents, 'none')
   assert.deepEqual(f.commits, ['中文'])
+})
+
+test('recovery observes confirmed text once, never preedit, and never logs content', async t => {
+  const events = [], logs = []
+  const f = fixture(t, { onRecovery: e => events.push(e), onLog: line => logs.push(line) })
+  f.start()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.deepEqual(events, [])
+  f.composition('compositionend', '原文𠮷🙂')
+  f.change('原文𠮷🙂', 'insertText', false)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(events.filter(e => e.kind === 'text').length, 1)
+  assert.equal(events[0].text, '原文𠮷🙂')
+  assert.equal(logs.some(line => line.includes('原文') || line.includes('zhongwen')), false)
+  f.key({ key: 'Enter' })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(events.at(-1).kind, 'submit')
+  f.key({ key: 'Escape' })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(events.at(-1).kind, 'discard')
+})
+test('recovery callback failure cannot fail confirmed input', async t => {
+  const errors = []
+  const f = fixture(t, { onRecovery: () => { throw Error('full') }, onError: e => errors.push(e) })
+  f.change('继续输入', 'insertText', false)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.deepEqual(f.commits, ['继续输入'])
+  assert.deepEqual(errors, [])
 })

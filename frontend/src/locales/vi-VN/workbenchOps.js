@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "OCR chụp màn hình chỉ được hỗ trợ trên web",
   "loadStagingFailed": "Không thể tải tệp vùng tạm lưu",
   "addedToStaging": "Đã thêm vào vùng tạm lưu",
-  "stagingFullTitle": "Vùng tạm lưu đã đầy",
-  "learnMore": "Tìm hiểu thêm",
-  "okKnown": "Đã biết",
   "addToStagingFailed": "Thêm vào vùng tạm lưu thất bại",
   "movedToRootFallback": "Thư mục gốc ban đầu không còn tồn tại; đã chuyển về thư mục gốc",
   "removeFromStagingFailed": "Xóa khỏi vùng tạm lưu thất bại",
@@ -67,6 +64,7 @@ export default {
   "fileMoveOccupied": "Tệp này có thể đang được sử dụng và không thể di chuyển",
   "filesMoveOccupiedCount": "{count} tệp có thể đang được sử dụng và không thể di chuyển",
   "ocrProgress": "Đang nhận dạng {index}/{total}",
+  "ocrStartingEngine": "Đang khởi động nhận dạng cục bộ…",
   "ocrCancel": "Hủy",
   "ocrCancelling": "Đang hủy…",
   "ocrBatchBusy": "Đang có một lượt nhận dạng chạy; hãy chờ hoặc hủy",
@@ -88,7 +86,6 @@ export default {
   "ocrLocalFailedConfirm": "Dùng nhận dạng trên đám mây",
   "ocrAlreadySearchable": "\"{name}\" đã có lớp văn bản và có thể tìm kiếm; không tạo tệp mới",
   "ocrStopped": "Đã dừng; {count} tệp chưa xử lý",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Thao tác thẻ",
     "close": "Đóng",
@@ -97,4 +94,6 @@ export default {
     "closeAll": "Đóng tất cả"
   },
   "rightPaneHint": "Kéo một thẻ vào đây, hoặc nhấp vào ô này rồi mở tệp từ Trình khám phá.",
+  "recordingActiveTipWeb": "Thời gian bạn dùng trong tệp và trang web được ghi theo dự án trên máy chủ và lưu trong 180 ngày, sẵn sàng nhập làm mục thời gian. Nhấp để xem nhật ký; để tạm dừng, dùng nút ghi trên thanh trên cùng.",
+  "recordingDefaultOnBodyWeb": "Thời gian làm việc với tệp và trang web được ghi theo dự án trên máy chủ và lưu trong 180 ngày. Bạn có thể nhập thời gian này vào bảng giờ công vào cuối tháng.",
 }

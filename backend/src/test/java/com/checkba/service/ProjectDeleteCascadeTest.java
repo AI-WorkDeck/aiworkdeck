@@ -4,6 +4,12 @@
 package com.checkba.service;
 
 import com.checkba.model.entity.ChatSuggestion;
+import com.checkba.model.entity.ClientAgent;
+import com.checkba.model.entity.ClientAgentDoc;
+import com.checkba.model.entity.ClientAgentEscalation;
+import com.checkba.model.entity.ClientAgentHold;
+import com.checkba.model.entity.ClientAgentMessage;
+import com.checkba.model.entity.ClientAgentSpend;
 import com.checkba.model.entity.EvidenceLink;
 import com.checkba.model.entity.EvidenceLinkTarget;
 import com.checkba.model.entity.Project;
@@ -51,9 +57,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -71,6 +80,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ProjectDeleteCascadeTest {
 
     @Autowired private ProjectService projectService;
+    @Autowired private ProjectCleanupService cleanups;
+    @Autowired private com.checkba.repository.ProjectCleanupRepository cleanupRecords;
+    @Autowired private SystemSettingService systemSettings;
     @Autowired private com.checkba.service.mobile.MobileDirectoryPurgeMarkers directoryPurgeMarkers;
     @Autowired private ProjectRepository projectRepository;
     @Autowired private ProjectMemberRepository memberRepository;
@@ -94,6 +106,86 @@ class ProjectDeleteCascadeTest {
     @Autowired private CompletionEntryRepository completionEntryRepository;
     @Autowired private com.checkba.repository.ContractReviewStandardRepository reviewStandards;
     @Autowired private com.checkba.repository.ContractReviewRunRepository reviewRuns;
+    @Autowired private com.checkba.repository.AddinGitRepoLinkRepository gitRepoLinks;
+    @Autowired private org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired private com.checkba.service.addin.GitRepoLinkStore gitRepoLinkStore;
+    @Autowired private com.checkba.repository.UserRepository users;
+    @Autowired private com.checkba.repository.AccountBindingRepository bindings;
+
+    @Autowired private com.checkba.repository.MeetingRecordingRepository meetings;
+    @Autowired private com.checkba.repository.ProjectTranscriptVocabularyRepository transcriptVocabularies;
+    @Autowired private com.checkba.repository.ProjectTranscriptConsentRepository transcriptConsents;
+    @Autowired private com.checkba.repository.MeetingTranscriptAttemptRepository transcriptAttempts;
+
+    @Autowired private com.checkba.repository.HandDeletedFileRepository handDeletedFiles;
+
+    /** The whole case's cloud backup goes by its own purge marker; these notes about single files are of no further use. */
+    @Test void projectDeleteForgetsWhichFilesWereDeletedByHand() throws IOException {
+        Long project = seedProject(), other = seedProject();
+        for (Long id : new Long[]{project, other}) {
+            var row = new com.checkba.model.entity.HandDeletedFile();
+            row.setProjectId(id); row.setFileUid("uid-" + id); row.setDeletedAt(java.time.LocalDateTime.now());
+            handDeletedFiles.saveAndFlush(row);
+        }
+        projectService.deleteProject(project);
+        assertTrue(handDeletedFiles.findByProjectId(project).isEmpty());
+        org.junit.jupiter.api.Assertions.assertEquals(1, handDeletedFiles.findByProjectId(other).size());
+    }
+
+    @Test void projectDeleteIncludesVocabularyAndConsentInTheSameTransaction() throws IOException {
+        Long project = seedProject();
+        var vocabulary = new com.checkba.model.entity.ProjectTranscriptVocabulary(); vocabulary.setProjectId(project);
+        transcriptVocabularies.saveAndFlush(vocabulary);
+        var consent = new com.checkba.model.entity.ProjectTranscriptConsent(); consent.setProjectId(project);
+        transcriptConsents.saveAndFlush(consent);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                    projectService.deleteProject(project);
+                    throw new IllegalStateException("synthetic deletion failure");
+                }));
+        assertTrue(transcriptVocabularies.findByProjectId(project).isPresent());
+        assertTrue(transcriptConsents.findByProjectId(project).isPresent());
+        projectService.deleteProject(project);
+        assertTrue(transcriptVocabularies.findByProjectId(project).isEmpty());
+        assertTrue(transcriptConsents.findByProjectId(project).isEmpty());
+    }
+
+    @Test void failedProjectDeleteRestoresOriginalAndRecording() throws IOException {
+        Long project = seedProject();
+        var m = new com.checkba.model.entity.MeetingRecording();
+        m.setProjectId(project); m.setTitle("Synthetic rollback"); m.setCreatedBy(9000L);
+        m.setStatus("TRANSCRIBING"); m.setGatewayTaskId("synthetic-rollback");
+        var saved = meetings.saveAndFlush(m);
+        meetings.publishTranscript(saved, "[]", null, true);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () ->
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                    projectService.deleteProject(project);
+                    throw new IllegalStateException("synthetic deletion failure");
+                }));
+        assertTrue(projectRepository.existsById(project));
+        assertTrue(meetings.existsById(saved.getId()));
+        org.junit.jupiter.api.Assertions.assertEquals(1, meetings.readOriginals(saved.getId()).size());
+    }
+
+    @Test void projectDeleteRemovesOriginalsAndRejectsLateTranscription() throws IOException {
+        Long project = seedProject();
+        var m = new com.checkba.model.entity.MeetingRecording();
+        m.setProjectId(project); m.setTitle("Synthetic original"); m.setCreatedBy(9000L);
+        m.setStatus("TRANSCRIBING"); m.setGatewayTaskId("synthetic-task");
+        m = meetings.saveAndFlush(m);
+        m = meetings.beginAttempt(m, com.checkba.model.entity.MeetingTranscriptAttempt.start(m, "PLATFORM", null));
+        meetings.publishTranscript(m, "[]", null, true);
+        assertFalse(meetings.readOriginals(m.getId()).isEmpty());
+        assertFalse(transcriptAttempts.findByMeetingIdOrderById(m.getId()).isEmpty());
+        projectService.deleteProject(project);
+        assertTrue(transcriptAttempts.findByMeetingIdOrderById(m.getId()).isEmpty());
+        assertFalse(meetings.existsById(m.getId()));
+        assertTrue(meetings.readOriginals(m.getId()).isEmpty());
+        meetings.publishTranscript(m, "[]", null, true);
+        meetings.saveExisting(m);
+        assertFalse(meetings.existsById(m.getId()));
+        assertTrue(meetings.readOriginals(m.getId()).isEmpty());
+    }
 
     @Test
     void deleteProject_removesReviewRulesAndQuotedContractSnapshots() throws IOException {
@@ -118,6 +210,137 @@ class ProjectDeleteCascadeTest {
         assertFalse(reviewRuns.existsById(run.getId()));
     }
 
+    /** dev-board#484: a transcript copied into another case stays kept from the AI when its recording goes with this one. */
+    @Test
+    void deleteProject_leavesTranscriptsInOtherCasesAsTheirRecordingWas() throws IOException {
+        Long projectId = seedProject(), other = seedProject();
+        ProjectFile kept = caseFile(projectId, "不给看.m4a"), open = caseFile(projectId, "可以看.m4a");
+        fileRepository.updateAiBlock(kept.getId(), true, LocalDateTime.now(), null, null, false);
+        ProjectFile first = caseFile(other, "甲.docx"), second = caseFile(other, "乙.docx");
+        fileRepository.updateTranscriptSources(first.getId(), null, String.valueOf(kept.getId()));
+        fileRepository.updateTranscriptSources(second.getId(), null, String.valueOf(open.getId()));
+
+        projectService.deleteProject(projectId);
+
+        assertTrue(fileRepository.findById(kept.getId()).isEmpty());
+        assertEquals(Boolean.TRUE, fileRepository.findById(first.getId()).orElseThrow().getAiBlocked());
+        assertNull(fileRepository.findById(second.getId()).orElseThrow().getAiBlocked());
+        projectService.deleteProject(other);
+    }
+
+    private ProjectFile caseFile(Long projectId, String name) {
+        ProjectFile f = new ProjectFile();
+        f.setProjectId(projectId); f.setUserId(9000L); f.setName(name); f.setIsFolder(false); f.setIsDeleted(false);
+        f.setSortOrder(0); f.setCreatedAt(LocalDateTime.now()); f.setUpdatedAt(LocalDateTime.now());
+        return fileRepository.saveAndFlush(f);
+    }
+
+    /** What this computer keeps about a client assistant goes with the case, and only with that case (dev-board#3010). */
+    @Test
+    void deleteProject_removesWhatIsKeptAboutItsClientAssistant() throws IOException {
+        Long projectId = seedProject();
+        Long other = projectId * 10 + 1;   // starts with the same digits
+        var mine = com.checkba.service.clientagent.ClientAgentBuilderService.settingKeys(projectId);
+        var others = com.checkba.service.clientagent.ClientAgentBuilderService.settingKeys(other);
+        assertEquals(3, mine.size());
+        for (String key : mine) systemSettings.set(key, "{}");
+        for (String key : others) systemSettings.set(key, "{}");
+
+        projectService.deleteProject(projectId);
+
+        for (String key : mine) assertNull(systemSettings.get(key, null), key);
+        for (String key : others) { assertEquals("{}", systemSettings.get(key, null), key); systemSettings.remove(key); }
+    }
+
+    private com.checkba.model.entity.AddinGitRepoLink link(long user, long project) {
+        var link = new com.checkba.model.entity.AddinGitRepoLink();
+        link.setUserId(user);
+        link.setCloudProjectId(project);
+        link.setProvider("github");
+        link.setOwner("synthetic");
+        link.setRepo("repo");
+        link.setBranch("main");
+        link.setTokenEnc("synthetic-ciphertext");
+        return gitRepoLinks.saveAndFlush(link);
+    }
+
+    /** The linked GitHub / Gitee repositories hold each member's access token. */
+    @Test
+    void deleteProject_removesTheGitLinksOfEveryMemberAndOnlyOfThisProject() throws IOException {
+        Long projectId = seedProject();
+        var mine = link(9001, projectId);
+        var colleague = link(9002, projectId);
+        var elsewhere = link(9001, projectId + 100_000);
+
+        projectService.deleteProject(projectId);
+
+        assertFalse(gitRepoLinks.existsById(mine.getId()));
+        assertFalse(gitRepoLinks.existsById(colleague.getId()));
+        assertTrue(gitRepoLinks.existsById(elsewhere.getId()));
+        gitRepoLinks.deleteById(elsewhere.getId());
+    }
+
+    /** Checking the repository takes seconds; the project or the account can be gone when the answer is back. */
+    @Test
+    void aLinkThatArrivesAfterTheDeletionIsNotStored() throws IOException {
+        Long projectId = seedProject();
+        Long userId = users.findAll().get(0).getId();
+        var link = new com.checkba.model.entity.AddinGitRepoLink();
+        link.setUserId(userId);
+        link.setCloudProjectId(projectId);
+        link.setProvider("github");
+        link.setOwner("synthetic");
+        link.setRepo("late");
+        link.setBranch("main");
+        link.setTokenEnc("synthetic-ciphertext");
+        var stored = gitRepoLinkStore.save(link);
+        assertTrue(gitRepoLinks.existsById(stored.getId()));
+
+        projectService.deleteProject(projectId);
+
+        org.junit.jupiter.api.Assertions.assertEquals(0, gitRepoLinks.recordResult(stored.getId(), java.time.LocalDateTime.now(), null));
+        link.setId(null);
+        org.junit.jupiter.api.Assertions.assertNull(gitRepoLinkStore.save(link));
+        Long other = seedProject();
+        link.setCloudProjectId(other);
+        link.setUserId(987_654_321L);
+        org.junit.jupiter.api.Assertions.assertNull(gitRepoLinkStore.save(link), "account gone");
+        link.setUserId(userId);
+        var binding = new com.checkba.model.entity.AccountBinding();
+        binding.setExternalAccountId("closed-on-website");
+        binding.setUserId(userId);
+        binding.setCreatedAt(java.time.LocalDateTime.now());
+        binding.setClosedAt(java.time.Instant.now());
+        bindings.saveAndFlush(binding);
+        try {
+            org.junit.jupiter.api.Assertions.assertNull(gitRepoLinkStore.save(link), "account closed on the website, its user row is still there");
+        } finally {
+            bindings.delete(binding);
+        }
+        org.junit.jupiter.api.Assertions.assertNotNull(gitRepoLinkStore.save(link));
+        gitRepoLinkStore.deleteWithProject(other);
+        assertFalse(projectRepository.existsById(other));
+        assertTrue(gitRepoLinks.findByUserIdAndCloudProjectId(userId, other).isEmpty());
+        assertTrue(gitRepoLinks.findByUserIdAndCloudProjectId(userId, projectId).isEmpty());
+        assertTrue(gitRepoLinks.findByUserIdAndCloudProjectId(987_654_321L, other).isEmpty());
+    }
+
+    @Test
+    void closingAnAccountRemovesItsGitLinksInEveryProjectAndNobodyElses() {
+        var first = link(9101, 800_001);
+        var second = link(9101, 800_002);
+        var colleague = link(9102, 800_001);
+
+        Long removed = new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                .execute(status -> gitRepoLinks.deleteByUserId(9101L));
+
+        org.junit.jupiter.api.Assertions.assertEquals(2L, removed);
+        assertFalse(gitRepoLinks.existsById(first.getId()));
+        assertFalse(gitRepoLinks.existsById(second.getId()));
+        assertTrue(gitRepoLinks.existsById(colleague.getId()));
+        gitRepoLinks.deleteById(colleague.getId());
+    }
+
     /** dev-board#2189: a desktop delete leaves a durable marker so the cloud directory drops the project too. */
     @Test
     void deleteProject_marksTheProjectForRemovalFromTheCloudDirectory() throws IOException {
@@ -128,9 +351,29 @@ class ProjectDeleteCascadeTest {
         directoryPurgeMarkers.clear(projectId);
     }
 
+    /** 插件文档快照顶替前留下的旧内容在项目文件夹之外，删项目时一起清；别的项目的不动。 */
+    @Test
+    void deleteProject_removesTheKeptPreviousDocuments() throws IOException {
+        Long projectId = seedProject();
+        Path kept = storageResolver.globalRoot().resolve("mirror-previous");
+        Path own = kept.resolve(projectId.toString()).resolve("a.docx");
+        Path other = kept.resolve(projectId + "0").resolve("a.docx");
+        for (Path file : java.util.List.of(own, other)) {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, "旧内容");
+        }
+        projectService.deleteProject(projectId);
+        assertFalse(Files.exists(own.getParent()));
+        assertTrue(Files.exists(other));
+    }
+
     @Test
     void deleteProject_clearsEveryProjectScopedTableAndOnDiskDirectory() throws IOException {
         Long projectId = seedProject();
+        clientAgentCosts(projectId); // dev-board#3010
+        clientAgentCosts(projectId + 100_000L);
+        clientAgent(projectId);
+        clientAgent(projectId + 100_000L);
 
         Path projectDir = storageResolver.projectRoot(projectId);
         Path gitDir = projectRepoService.gitDir(projectId);
@@ -155,6 +398,15 @@ class ProjectDeleteCascadeTest {
         assertTrue(aiMessageRepository.findByProjectIdOrderByCreatedAtAsc(projectId).isEmpty(), "project_ai_message 残留孤儿行");
         assertTrue(evidenceLinkRepository.findByProjectIdAndDocFileIdOrderByIdAsc(projectId, seededDocFileId).isEmpty(), "evidence_link 残留孤儿行");
         assertTrue(evidenceLinkTargetRepository.findByFileId(seededEvidenceFileId).isEmpty(), "evidence_link_target 残留孤儿行（没有 project_id，要按 link id 级联）");
+
+        // What it cost stays for checking the spending (ProjectDeletionRetention); the rows hold numbers, times and amounts only.
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.Set.of(projectId, projectId + 100_000L), clientAgentSpends.findAll().stream().map(ClientAgentSpend::getProjectId).collect(java.util.stream.Collectors.toSet()), "client_agent_spend");
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.Set.of(projectId, projectId + 100_000L), clientAgentHolds.findAll().stream().map(ClientAgentHold::getProjectId).collect(java.util.stream.Collectors.toSet()), "client_agent_hold");
+        // dev-board#3020: the assistant itself, of this case only although the client is the same.
+        org.junit.jupiter.api.Assertions.assertEquals(List.of(projectId + 100_000L), clientAgents.findAll().stream().map(ClientAgent::getProjectId).toList(), "client_agent");
+        org.junit.jupiter.api.Assertions.assertEquals(List.of(clientAgents.findAll().get(0).getId()), clientAgentDocs.findAll().stream().map(ClientAgentDoc::getAgentId).toList(), "client_agent_doc");
+        org.junit.jupiter.api.Assertions.assertEquals(List.of(projectId + 100_000L), clientAgentMessages.findAll().stream().map(ClientAgentMessage::getProjectId).toList(), "client_agent_message");
+        org.junit.jupiter.api.Assertions.assertEquals(List.of(projectId + 100_000L), clientAgentEscalations.findAll().stream().map(ClientAgentEscalation::getProjectId).toList(), "client_agent_escalation");
 
         assertFalse(Files.exists(projectDir), "项目目录仍留在磁盘上: " + projectDir);
         assertFalse(Files.exists(gitDir), "版本记录仓库仍留在磁盘上: " + gitDir);
@@ -233,7 +485,7 @@ class ProjectDeleteCascadeTest {
     }
 
     @Test
-    void objectDeletionFailureKeepsProjectRowAndNeverFollowsExternalLink() throws IOException {
+    void objectDeletionFailureIsRetriedAndNeverFollowsExternalLink() throws IOException {
         Long projectId = seedProject();
         Path objectRoot = projectRepoService.objects().projectRoot(projectId);
         Path outside = Files.createTempDirectory("awd-delete-protected-");
@@ -244,15 +496,23 @@ class ProjectDeleteCascadeTest {
             catch (UnsupportedOperationException | IOException e) {
                 org.junit.jupiter.api.Assumptions.assumeTrue(false, "Symbolic links unavailable");
             }
-            org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
-                    () -> projectService.deleteProject(projectId));
-            assertTrue(projectRepository.existsById(projectId));
-            org.junit.jupiter.api.Assertions.assertEquals("do not delete", Files.readString(outside.resolve("keep.txt")));
+            projectService.deleteProject(projectId);
+
+            assertFalse(projectRepository.existsById(projectId));
+            assertTrue(cleanupRecords.existsById(projectId), "没删成的要记着再删");
+            assertTrue(Files.exists(objectRoot, java.nio.file.LinkOption.NOFOLLOW_LINKS));
+            assertEquals("do not delete", Files.readString(outside.resolve("keep.txt")));
+
+            Files.delete(objectRoot);
+            Files.createDirectories(objectRoot);
+            Files.writeString(objectRoot.resolve("left"), "left over");
+            cleanups.sweep();
+            assertFalse(Files.exists(objectRoot), "修好之后下一次清扫要删掉它");
+            assertEquals("do not delete", Files.readString(outside.resolve("keep.txt")));
         } finally {
-            Files.deleteIfExists(objectRoot);
+            ProjectCleanupService.deleteTree(objectRoot);
             Files.deleteIfExists(outside.resolve("keep.txt"));
             Files.deleteIfExists(outside);
-            projectService.deleteProject(projectId);
         }
     }
 
@@ -277,13 +537,29 @@ class ProjectDeleteCascadeTest {
         Long otherProjectId = seedProject();
         String suggestionId = saveSuggestion(projectId);
         String otherSuggestionId = saveSuggestion(otherProjectId);
+        String markId = saveWithdrawalMark(projectId);
+        String otherMarkId = saveWithdrawalMark(otherProjectId);
 
         projectService.deleteProject(projectId);
 
         assertFalse(chatSuggestionRepository.existsById(suggestionId), "已删项目的建议与修改反馈不应残留");
         assertTrue(aiMessageRepository.findByProjectIdOrderByCreatedAtAsc(projectId).isEmpty());
         assertTrue(chatSuggestionRepository.existsById(otherSuggestionId), "其他项目的建议不应被删除");
+        assertFalse(chatSuggestionRepository.existsById(markId), "已删项目的撤回标记不应残留");
+        assertTrue(chatSuggestionRepository.existsById(otherMarkId), "其他项目的撤回标记不应被删除");
         assertFalse(aiMessageRepository.findByProjectIdOrderByCreatedAtAsc(otherProjectId).isEmpty());
+    }
+
+    /** 撤回标记按案件记（dev-board#2793）：conversation_id 是 project-<id>，不是任何一条会话的 id。 */
+    private String saveWithdrawalMark(Long projectId) {
+        ChatSuggestion mark = new ChatSuggestion();
+        mark.setId(UUID.randomUUID().toString());
+        mark.setUserId(9000L);
+        mark.setConversationId("project-" + projectId);
+        mark.setSourceMessageId(1L);
+        mark.setOutcome("withdrawn");
+        mark.setCreatedAt(LocalDateTime.now());
+        return chatSuggestionRepository.save(mark).getId();
     }
 
     private String saveSuggestion(Long projectId) {
@@ -315,6 +591,43 @@ class ProjectDeleteCascadeTest {
     private Long seededDocFileId;
     private Long seededEvidenceFileId;
     private Long seededTaskId;
+
+    @Autowired private com.checkba.repository.ClientAgentSpendRepository clientAgentSpends;
+    @Autowired private com.checkba.repository.ClientAgentHoldRepository clientAgentHolds;
+
+    @Autowired private com.checkba.repository.ClientAgentRepository clientAgents;
+    @Autowired private com.checkba.repository.ClientAgentDocRepository clientAgentDocs;
+    @Autowired private com.checkba.repository.ClientAgentMessageRepository clientAgentMessages;
+    @Autowired private com.checkba.repository.ClientAgentEscalationRepository clientAgentEscalations;
+
+    private void clientAgent(Long projectId) {
+        java.time.Instant now = java.time.Instant.now();
+        ClientAgent agent = new ClientAgent();
+        agent.setProjectId(projectId); agent.setOwnerUserId(9000L); agent.setDefinitionJson("{}"); agent.setStatus("ACTIVE"); agent.setVersion(1);
+        agent.setPublishedAt(now); agent.setUpdatedAt(now);
+        agent = clientAgents.save(agent);
+        ClientAgentDoc doc = new ClientAgentDoc();
+        doc.setAgentId(agent.getId()); doc.setPath("须知/a.md"); doc.setContent("合成笔记");
+        clientAgentDocs.save(doc);
+        ClientAgentMessage question = new ClientAgentMessage();
+        question.setAgentId(agent.getId()); question.setProjectId(projectId); question.setClientUserId(9001L); question.setRole("CLIENT");
+        question.setText("合成问题"); question.setStatus("done"); question.setCreatedAt(now);
+        question = clientAgentMessages.save(question);
+        ClientAgentEscalation todo = new ClientAgentEscalation();
+        todo.setAgentId(agent.getId()); todo.setProjectId(projectId); todo.setClientUserId(9001L); todo.setQuestionMessageId(question.getId());
+        todo.setQuestion("合成问题"); todo.setReason("OUT_OF_SCOPE"); todo.setStatus("OPEN"); todo.setCreatedAt(now);
+        clientAgentEscalations.save(todo);
+    }
+
+    private void clientAgentCosts(Long projectId) {
+        ClientAgentSpend spend = new ClientAgentSpend();
+        spend.setProjectId(projectId); spend.setClientUserId(9001L); spend.setMonth("2026-12"); spend.setCurrency("CNY"); spend.setUsedMicros(5);
+        clientAgentSpends.save(spend);
+        ClientAgentHold hold = new ClientAgentHold();
+        hold.setProjectId(projectId); hold.setClientUserId(9001L); hold.setMonth("2026-12"); hold.setAgentId(1L); hold.setModel("synthetic");
+        hold.setInputPrice(1); hold.setOutputPrice(1); hold.setMostMicros(5); hold.setState(ClientAgentHold.HELD); hold.setCreatedAt(java.time.Instant.now());
+        clientAgentHolds.save(hold);
+    }
 
     private Long seedProject() {
         Project project = new Project();

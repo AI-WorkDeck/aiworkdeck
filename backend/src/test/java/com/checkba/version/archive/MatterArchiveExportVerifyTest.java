@@ -16,6 +16,7 @@ import com.checkba.version.ProjectRepoService;
 import com.checkba.version.VersionException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -146,10 +147,10 @@ class MatterArchiveExportVerifyTest {
         act.setDuration(45_000L);
         act.setSourceAddress("10.0.0.99");
         act.setMetaInfo("{\"note\":\"used " + syntheticBearer + " and " + syntheticApiToken + "\"}");
-        when(activityLogRepository.countByProjectId(PROJECT_ID)).thenReturn(1L);
-        when(activityLogRepository.findByProjectIdOrderByTimestampAsc(eq(PROJECT_ID), any(Pageable.class)))
+        when(activityLogRepository.countForArchive(eq(PROJECT_ID), any(), any())).thenReturn(1L);
+        when(activityLogRepository.findForArchive(eq(PROJECT_ID), any(), any(), any(Pageable.class)))
                 .thenAnswer(inv -> {
-                    Pageable p = inv.getArgument(1);
+                    Pageable p = inv.getArgument(3);
                     if (p.getPageNumber() == 0) {
                         return new PageImpl<>(List.of(act), p, 1L);
                     }
@@ -190,6 +191,7 @@ class MatterArchiveExportVerifyTest {
             assertFalse(entries.containsKey("files/TrashDoc.txt"));
 
             String manifestText = new String(entries.get("manifest.json"), StandardCharsets.UTF_8);
+            assertTrue(manifestText.contains("EDIT_FILE"), "Activity row must be exported, or the redaction checks below prove nothing");
             assertFalse(manifestText.contains(syntheticApiToken), "API key must be redacted from activity trail");
             assertFalse(manifestText.contains(syntheticBearer), "Bearer token must be redacted from activity trail");
             assertFalse(manifestText.contains(syntheticAwdKey), "Account token must be redacted from AI title");
@@ -402,7 +404,7 @@ class MatterArchiveExportVerifyTest {
 
         MatterArchiveExportService.ExportResult exported = exportService.exportToTempFile(PROJECT_ID, true);
         try {
-            Process proc;
+            Process proc = null;
             try {
                 proc = new ProcessBuilder(nodeBin, cliScript.toAbsolutePath().normalize().toString(),
                         exported.archiveFile().toAbsolutePath().toString(),
@@ -411,7 +413,7 @@ class MatterArchiveExportVerifyTest {
                         .redirectErrorStream(true)
                         .start();
             } catch (java.io.IOException nodeNotInstalled) {
-                return; // skip if node is unavailable on this runner
+                Assumptions.abort("node is not installed; the standalone verifier was not run");
             }
             String stdout = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             int code = proc.waitFor();
@@ -609,15 +611,15 @@ class MatterArchiveExportVerifyTest {
             UserActivityLog ev = new UserActivityLog();
             ev.setId((long) i);
             ev.setProjectId(PROJECT_ID);
-            ev.setActionType("OPEN_FILE");
+            ev.setActionType("ai_tool");
             ev.setTargetName("Doc.txt");
             ev.setTimestamp(LocalDateTime.of(2026, 12, 19, 10, i));
             threeEvents.add(ev);
         }
-        when(activityLogRepository.countByProjectId(PROJECT_ID)).thenReturn(3L);
-        when(activityLogRepository.findByProjectIdOrderByTimestampAsc(eq(PROJECT_ID), any(Pageable.class)))
+        when(activityLogRepository.countForArchive(eq(PROJECT_ID), any(), any())).thenReturn(3L);
+        when(activityLogRepository.findForArchive(eq(PROJECT_ID), any(), any(), any(Pageable.class)))
                 .thenAnswer(inv -> {
-                    Pageable p = inv.getArgument(1);
+                    Pageable p = inv.getArgument(3);
                     int start = (int) p.getOffset();
                     int end = Math.min(start + p.getPageSize(), threeEvents.size());
                     List<UserActivityLog> slice = start >= threeEvents.size() ? List.of() : threeEvents.subList(start, end);
@@ -863,23 +865,24 @@ class MatterArchiveExportVerifyTest {
                 if (nodeBin == null || nodeBin.isBlank()) nodeBin = "node";
                 Path pubFile = tempDir.resolve("surrogate-firm.pub.pem");
                 Files.writeString(pubFile, keyStatus.publicKeyPem(), StandardCharsets.UTF_8);
+                Process proc = null;
                 try {
-                    Process proc = new ProcessBuilder(nodeBin, cliScript.toAbsolutePath().normalize().toString(),
+                    proc = new ProcessBuilder(nodeBin, cliScript.toAbsolutePath().normalize().toString(),
                             exported.archiveFile().toAbsolutePath().toString(),
                             "--pubkey", pubFile.toAbsolutePath().toString(),
                             "--json")
                             .redirectErrorStream(true)
                             .start();
-                    String stdout = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-                    int code = proc.waitFor();
-                    assertEquals(0, code, "Node CLI must verify Java lone-surrogate ZIP identically: " + stdout);
-                    Map<String, Object> cliReport = mapper.readValue(stdout, new TypeReference<>() {});
-                    assertEquals("verified", cliReport.get("status"));
-                    assertEquals(exported.manifestDigest(), cliReport.get("manifestDigest"));
-                    assertEquals("Dispute \uFFFD Matter", cliReport.get("matterName"));
-                } catch (java.io.IOException ignored) {
-                    // node unavailable
+                } catch (java.io.IOException nodeNotInstalled) {
+                    Assumptions.abort("node is not installed; the standalone verifier was not run");
                 }
+                String stdout = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                int code = proc.waitFor();
+                assertEquals(0, code, "Node CLI must verify Java lone-surrogate ZIP identically: " + stdout);
+                Map<String, Object> cliReport = mapper.readValue(stdout, new TypeReference<>() {});
+                assertEquals("verified", cliReport.get("status"));
+                assertEquals(exported.manifestDigest(), cliReport.get("manifestDigest"));
+                assertEquals("Dispute \uFFFD Matter", cliReport.get("matterName"));
             }
         } finally {
             Files.deleteIfExists(exported.archiveFile());

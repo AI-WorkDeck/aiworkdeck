@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="page-project-overview" :class="{ 'quick-look-open': !!quickLookFile, 'compact-mode': isCompactLayout, 'is-resizing': resizing && resizing.active, 'rail-edit-mode': railEditMode, 'no-project': !hasProject, 'chat-mode': isChatMode, 'chat-canvas-open': chatCanvasVisible, 'scratch-workspace': isScratchWorkspace }">
+  <view class="page-project-overview" :class="{ 'quick-look-open': !!quickLookFile, 'compact-mode': isCompactLayout, 'flyout-open': projectSwitcherOpen || themeMenuOpen, 'is-resizing': resizing && resizing.active, 'rail-edit-mode': railEditMode, 'no-project': !hasProject, 'chat-mode': isChatMode, 'chat-canvas-open': chatCanvasVisible, 'scratch-workspace': isScratchWorkspace }">
     <!-- 顶部固定项目信息 -->
     <view class="project-header">
       <view class="header-left">
@@ -43,8 +43,8 @@
               <svg class="switcher-arrow" :class="{ 'is-open': projectSwitcherOpen }" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
             </button>
             <view v-if="projectSwitcherOpen" class="switcher-mask" @tap.stop="projectSwitcherOpen = false"></view>
-            <view v-if="projectSwitcherOpen" class="switcher-menu" @tap.stop>
-              <input v-model="projectSwitcherQuery" class="switcher-search" :placeholder="$t('projects.searchPlaceholder')" :aria-label="$t('projects.searchPlaceholder')" @keydown.esc="projectSwitcherOpen = false" />
+            <view v-if="projectSwitcherOpen" class="switcher-menu awd-float" v-glass-through @tap.stop @keydown="onSwitcherMenuKeydown">
+              <input v-model="projectSwitcherQuery" class="switcher-search" :placeholder="$t('projects.searchPlaceholder')" :aria-label="$t('projects.searchPlaceholder')" />
               <view class="switcher-title"><text>{{ $t('projects.allProjects') }}</text></view>
               <view v-if="!switcherLoading" class="switcher-list awd-hairline-scroll">
                 <view
@@ -63,25 +63,28 @@
               <view v-else-if="!filteredSwitcherProjects.length" class="switcher-item switcher-empty">
                 <text>{{ $t('projects.noMatch') }}</text>
               </view>
-              <view v-if="hasNamedProject" class="switcher-item switcher-home" @tap="goProjectHome">
+              <view v-if="hasNamedProject" class="switcher-item switcher-home" role="button" tabindex="0" @tap="goProjectHome">
                 <text>{{ $t('workbench.projectHome') }}</text>
               </view>
-              <view v-if="hasNamedProject && !isClientView" class="switcher-item" @tap="openMatterArchive('export')">
+              <view v-if="hasNamedProject" class="switcher-item switcher-welcome" role="button" tabindex="0" @tap="projectSwitcherOpen = false; openWelcomeTab()">
+                <text>{{ $t('welcome.openWelcome') }}</text>
+              </view>
+              <view v-if="hasNamedProject && !isClientView" class="switcher-item switcher-archive" role="button" tabindex="0" @tap="openMatterArchive('export')">
                 <text>{{ $t('version.archiveMenuExport') }}</text>
               </view>
-              <view v-if="!isClientView" class="switcher-item" @tap="openMatterArchive('verify')">
+              <view v-if="!isClientView" class="switcher-item switcher-archive" role="button" tabindex="0" @tap="openMatterArchive('verify')">
                 <text>{{ $t('version.archiveMenuVerify') }}</text>
               </view>
-              <view class="switcher-item switcher-all" @tap="goAllProjects">
+              <view class="switcher-item switcher-all" role="button" tabindex="0" @tap="goAllProjects">
                 <text>{{ $t('workbench.allProjects') }}</text>
               </view>
               <!-- 问题 14：切换器里也能关项目，执行与菜单「文件 > 关闭项目」同一条 app:closeProject -->
-              <view v-if="hasNamedProject" class="switcher-item switcher-close" @tap="closeProjectFromSwitcher">
+              <view v-if="hasNamedProject" class="switcher-item switcher-close" role="button" tabindex="0" @tap="closeProjectFromSwitcher">
                 <text>{{ $t('workbench.closeProject') }}</text>
               </view>
             </view>
             <view v-if="isScratchWorkspace" class="scratch-promote-btn" :title="$t('workbench.chatMode.promoteAction')" @click="handlePromoteScratchWorkspace">{{ $t('workbench.chatMode.promoteAction') }}</view>
-            <view v-if="isScratchWorkspace" class="scratch-promote-btn" :title="$t('workbench.scratchCopyTitle')" @click="openScratchTransfer">{{ $t('workbench.scratchCopyTitle') }}</view>
+            <view v-if="isScratchWorkspace" class="scratch-promote-btn scratch-copy-btn" :title="$t('workbench.scratchCopyTitle')" @click="openScratchTransfer">{{ $t('workbench.scratchCopyTitle') }}</view>
             <!-- 协作状态 chip：只在这份案卷真的放进过团队案件库时才渲染。
                  没连案件库的律师（绝大多数）在界面上看不到任何协作元素——
                  「以自己工作为主」的产品定位要求协作 UI 零打扰。 -->
@@ -93,7 +96,8 @@
               class="collab-chip"
               :class="'collab-chip-' + collabTone"
               @tap.stop="openCommitHistoryTab({ focus: collabCloud && collabCloud.remoteAhead ? 'remote' : '' })"
-              :title="$t('version.historyTabName')"
+              :title="collabStateText + ' · ' + $t('version.historyTabName')"
+              :aria-label="collabStateText + ' · ' + $t('version.historyTabName')"
             >
               <view class="collab-chip-dot"></view>
               <text class="collab-chip-text">{{ collabStateText }}</text>
@@ -102,7 +106,7 @@
           <view v-if="hasNamedProject && !isScratchWorkspace" class="project-meta">
             <!-- C43 follow-up: name first in the DOM, laid out row-reverse + wrap in a one-line box, so when room runs out
                  the 「负责人：」 label wraps onto the hidden line and the name stays (never 「负责人：…」) -->
-            <view v-if="!soloLocalProject" class="meta-item meta-lead" :title="leadParts.full">
+            <view v-if="!soloLocalProject && !overviewIsClient" class="meta-item meta-lead" :title="leadParts.full">
               <text class="meta-lead-name">{{ leadParts.name }}</text>
               <text class="meta-lead-label">{{ leadParts.label }}</text>
             </view>
@@ -122,12 +126,12 @@
 
       <!-- Center Logo -->
       <view class="header-center">
-        <view class="mode-switch-capsule" role="tablist" :aria-label="$t('workbench.chatMode.modeSwitchLabel')">
+        <view v-if="!isClientView" class="mode-switch-capsule" role="tablist" :aria-label="$t('workbench.chatMode.modeSwitchLabel')">
           <view class="mode-switch-item" :class="{ active: viewMode === 'chat' }" :title="$t('workbench.chatMode.modeChatTitle')" role="tab" :aria-selected="viewMode === 'chat' ? 'true' : 'false'" @click="switchViewMode('chat')">
-            <text class="mode-switch-label">{{ $t('workbench.chatMode.modeChat') }}</text>
+            <text class="mode-switch-label" :data-label="$t('workbench.chatMode.modeChat')">{{ $t('workbench.chatMode.modeChat') }}</text>
           </view>
           <view class="mode-switch-item" :class="{ active: viewMode === 'ide' }" :title="$t('workbench.chatMode.modeIdeTitle')" role="tab" :aria-selected="viewMode === 'ide' ? 'true' : 'false'" @click="switchViewMode('ide')">
-            <text class="mode-switch-label">{{ $t('workbench.chatMode.modeIde') }}</text>
+            <text class="mode-switch-label" :data-label="$t('workbench.chatMode.modeIde')">{{ $t('workbench.chatMode.modeIde') }}</text>
           </view>
         </view>
       </view>
@@ -138,7 +142,7 @@
              （dev-board#1047 起不再单独占顶栏，spec 2026-09-29 §5.3；入口位置见 dev-board#1062）。 -->
         <!-- 顶部工具区（IDE 风格）：整理 / 分屏 / 浏览器 / 摘录 / AI / 工具 -->
         <view class="header-tools" v-if="!isClientView">
-          <LanguagePicker compact align="end" class="header-lang-picker" />
+          <LanguagePicker ref="headerLangPicker" compact align="end" class="header-lang-picker" @close="onHeaderLangClose" />
           <!-- 外观主题（dev-board#223）：浅色/深色/跟随系统三选一。
                图标显示的是**当前生效**的外观（跟随系统时也显示解析后的那个）。 -->
           <!-- 键盘/辅助技术可达（v0.49.0 BUG-53）：角色 + tabindex + 上下/Enter/Esc，见 themeSwitch.js -->
@@ -146,7 +150,7 @@
             <svg class="tool-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path v-for="(d, gi) in (resolvedTheme === 'dark' ? GLYPHS.moon : GLYPHS.sun)" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
-            <view v-if="themeMenuOpen" class="theme-menu" role="menu" :aria-label="$t('workbench.appearance')" @tap.stop>
+            <view v-if="themeMenuOpen" class="theme-menu awd-float" role="menu" :aria-label="$t('workbench.appearance')" @tap.stop>
               <view
                 v-for="(opt, i) in themeOptions"
                 :key="opt.value"
@@ -160,6 +164,24 @@
               >
                 <text class="theme-menu-text">{{ opt.label }}</text>
               </view>
+              <template v-if="glassOptions.length">
+                <view class="theme-menu-divider"></view>
+                <text class="theme-menu-sec-title">{{ $t('workbench.glass') }}</text>
+                <view
+                  v-for="(opt, i) in glassOptions"
+                  :key="'glass-' + opt.value"
+                  class="theme-menu-item"
+                  :class="{ on: glassMode === opt.value }"
+                  role="menuitemradio"
+                  tabindex="-1"
+                  :aria-checked="glassMode === opt.value ? 'true' : 'false'"
+                  @tap="pickGlass(opt.value)"
+                  @keydown.stop="onThemeItemKey($event, themeOptions.length + i)"
+                >
+                  <text class="theme-menu-text">{{ opt.label }}</text>
+                </view>
+                <text v-if="glassBlocked && glassMode !== 'off'" class="theme-menu-note">{{ $t('workbench.glassBlocked') }}</text>
+              </template>
               <template v-if="skinOptions && skinOptions.length > 1">
                 <view class="theme-menu-divider"></view>
                 <text class="theme-menu-sec-title">{{ $t('workbench.skinSectionTitle') }}</text>
@@ -189,7 +211,7 @@
           <view v-if="themeMenuOpen" class="theme-menu-mask" @tap="themeMenuOpen = false"></view>
           <!-- 1. Left Sidebar -->
           <view
-            class="top-bar-btn"
+            class="top-bar-btn side-panel-btn"
             :class="{ active: !sidebarCollapsed }"
             @tap="toggleSidebar"
             :title="topBarTip(sidebarCollapsed ? $t('workbench.expandSidebar') : $t('workbench.collapseSidebar'), 'view.sidebar')" :aria-label="topBarTip(sidebarCollapsed ? $t('workbench.expandSidebar') : $t('workbench.collapseSidebar'), 'view.sidebar')" role="button"
@@ -203,7 +225,7 @@
                三个工具面板都被搬到左/右之后底栏没东西可显示，开关一并收起（dev-board#180） -->
           <view
             v-if="bottomToolsList.length"
-            class="top-bar-btn"
+            class="top-bar-btn bottom-panel-btn"
             :class="{ active: showToolsPanel }"
             @tap="toggleToolsPanel"
             :title="topBarTip($t('workbench.toolsPanel'), 'view.toolsPanel')" :aria-label="topBarTip($t('workbench.toolsPanel'), 'view.toolsPanel')" role="button"
@@ -216,7 +238,7 @@
           <!-- 3. Right Sidebar (AI Panel)：无项目态右栏 AI 不渲染（会话按项目隔离） -->
           <view
             v-if="hasProject"
-            class="top-bar-btn"
+            class="top-bar-btn side-panel-btn"
             :class="{ active: showAiPanel }"
             @tap="toggleAiPanel"
             :title="topBarTip($t('workbench.aiAssistant'), 'view.aiPanel')" :aria-label="topBarTip($t('workbench.aiAssistant'), 'view.aiPanel')" role="button"
@@ -229,7 +251,7 @@
           <!-- 3b. 对话模式的画布开关：收起画布后从这里展开（patrol 1203-0150：收起后没有回来的路） -->
           <view
             v-if="isChatMode && chatHasCanvasTabs"
-            class="top-bar-btn chat-canvas-toggle"
+            class="top-bar-btn side-panel-btn chat-canvas-toggle"
             :class="{ active: chatCanvasVisible }"
             @tap="toggleChatCanvas"
             :title="chatCanvasVisible ? $t('workbench.chatMode.closeCanvas') : $t('workbench.chatMode.showCanvas')" :aria-label="chatCanvasVisible ? $t('workbench.chatMode.closeCanvas') : $t('workbench.chatMode.showCanvas')" role="button"
@@ -254,8 +276,7 @@
           <!-- D16：版面开关（左/底/右栏、分屏）与工具（截图、网页、录制）分两组 -->
           <view class="top-bar-divider" aria-hidden="true"></view>
 
-          <!-- Q28 / X-S10：窄于 880px 时截图 / 新网页 / 工作记录三个按钮收进「⋯」菜单（header-more），
-               主题与布局开关留在顶栏。 -->
+          <!-- 右段放不下的按钮按序收进「⋯」（headerFold.js 实测宽度；先是语言名，再是这一组三个） -->
           <view class="header-tools-optional">
           <!-- 5. Screenshot (OCR)：摘录落在项目收藏里，无项目态不给 -->
           <view
@@ -295,17 +316,11 @@
             </svg>
           </view>
           </view>
-          <view class="top-bar-btn header-more-btn" :class="{ active: headerMoreOpen }" role="button" tabindex="0" aria-haspopup="menu" :aria-expanded="headerMoreOpen ? 'true' : 'false'" :aria-label="$t('workbench.moreTools')" :title="$t('workbench.moreTools')" @tap.stop="headerMoreOpen = !headerMoreOpen">
+          <view class="top-bar-btn header-more-btn" :class="{ active: headerMoreOpen }" role="button" tabindex="0" aria-haspopup="menu" :aria-expanded="headerMoreOpen ? 'true' : 'false'" :aria-label="$t('workbench.moreTools')" :title="$t('workbench.moreTools')" @tap.stop="headerMoreOpen = !headerMoreOpen" @keydown="onHeaderMoreKey">
             <text class="header-more-dots" aria-hidden="true">⋯</text>
             <view v-if="headerMoreOpen" class="theme-menu header-more-menu" role="menu" :aria-label="$t('workbench.moreTools')" @tap.stop>
-              <view v-if="hasProject" class="theme-menu-item" role="menuitem" tabindex="-1" @tap="headerMoreOpen = false; startOcrCapture()">
-                <text class="theme-menu-text">{{ $t('workbench.ocrCapture') }}</text>
-              </view>
-              <view class="theme-menu-item" role="menuitem" tabindex="-1" @tap="headerMoreOpen = false; openBrowserTab()">
-                <text class="theme-menu-text">{{ $t('workbench.browserNewTabHint') }}</text>
-              </view>
-              <view v-if="hasNamedProject" class="theme-menu-item" :class="{ on: isRecording }" role="menuitem" tabindex="-1" @tap="headerMoreOpen = false; toggleRecording()">
-                <text class="theme-menu-text">{{ recordingToggleLabel }}</text>
+              <view v-for="item in headerMoreItems" :key="item.key" class="theme-menu-item" :class="{ on: item.on }" :data-item="item.key" role="menuitem" tabindex="-1" @tap="runHeaderMoreItem(item)">
+                <text class="theme-menu-text">{{ item.label }}</text>
               </view>
             </view>
           </view>
@@ -347,11 +362,6 @@
       </view>
     </view>
 
-    <view v-if="pdfRecovery" class="restart-recovery pdf-export-recovery" role="status" aria-live="polite">
-      <text>{{ $t(pdfRecovery.phase === 'failed' ? 'fileTree.pdfResumeFailed' : (pdfRecovery.phase === 'exporting' ? 'fileTree.pdfResumeExporting' : 'fileTree.pdfResumeOpening'), { name: pdfRecovery.name }) }}</text>
-      <button v-if="pdfRecovery.phase === 'failed'" class="restart-recovery-action" @click="retryFileTreePdfExport">{{ $t('common.retry') }}</button>
-      <button class="restart-recovery-action" @click="cancelFileTreePdfExport">{{ $t('common.cancel') }}</button>
-    </view>
     <view v-if="restartPendingTasks.length" class="restart-recovery" role="status" aria-live="polite">
       <text>{{ restartRestoring ? $t('workbench.restartRestoring') : (restartRecoveryFailed ? $t('workbench.restartRestoreFailed') : $t('workbench.restartPending', { count: restartPendingTasks.length })) }}</text>
       <button v-if="restartRestoring" class="restart-recovery-action" @click="cancelRestartRecovery">{{ $t('workbench.restartCancel') }}</button>
@@ -365,6 +375,16 @@
       <text>{{ $t('workbench.shellStart.slow') }}</text>
       <button class="restart-recovery-action" :aria-expanded="shellSlowDetails ? 'true' : 'false'" @click="shellSlowDetails = !shellSlowDetails">{{ $t(shellSlowDetails ? 'workbench.shellStart.hideDetails' : 'workbench.shellStart.details') }}</button>
       <text v-if="shellSlowDetails" class="shell-slow-start-detail">{{ $t('workbench.shellStart.detailsBody') }}</text>
+    </view>
+    <!-- dev-board#1940: quickstart 编辑器获取/校验/构建失败时降级为只读预览，绝不加载未校验引擎 -->
+    <view v-if="quickstartEditorDegraded" class="restart-recovery quickstart-editor-degraded" role="status" aria-live="polite" data-testid="quickstart-editor-degraded">
+      <text class="quickstart-degraded-title">{{ $t('workbench.quickstart.editorDegradedTitle') }}</text>
+      <text>{{ $t('workbench.quickstart.editorDegradedBody') }}</text>
+    </view>
+    <!-- dev-board#1940: 演示项目内预置的修订建议、依据链接与分叉草稿均为示例，明确标注以免误认现场由 AI 生成 -->
+    <view v-if="quickstartSampleProject" class="restart-recovery quickstart-sample-notice" role="note" data-testid="quickstart-sample-notice">
+      <text class="quickstart-sample-badge">{{ $t('workbench.quickstart.sampleBadge') }}</text>
+      <text>{{ $t('workbench.quickstart.sampleNotice') }}</text>
     </view>
     <!-- 主体布局 -->
     <view class="main-layout" :class="{ 'is-compact': isCompactLayout }">
@@ -530,7 +550,7 @@
               </view>
 
               <!-- Expanded Panel (Hover) -->
-              <view class="members-expand-panel-left">
+              <view class="members-expand-panel-left awd-float">
                   <scroll-view scroll-y class="expand-list">
                       <view v-for="group in groupedMembers" :key="group.label" class="member-group">
                           <view class="group-label">{{ group.label }}</view>
@@ -597,7 +617,7 @@
         @cancel="handleFilePickerCancel"
       />
 
-      <!-- Invite Modal (Refactored to AI WorkDeck) -->
+      <!-- Invite Modal -->
       <!-- Invite Member Dialog -->
       <InviteMemberDialog
         v-model:visible="showInviteModal"
@@ -788,6 +808,7 @@
             v-show="leftPaneKey === 'files'"
             ref="fileTree"
             enable-tag-view
+            built-in-pdf-export
             :project-id="projectId"
             :watch-local-files="canWatchLocalProjectFiles"
             :selection-mode="fileBatchMode"
@@ -858,15 +879,21 @@
             :current-user="currentUser"
             @start-verification="handleShareholderMeetingStart"
           />
-          <!-- 项目概览：2026-08-19 起在左栏展示（此前是中栏标签）。
-               同一个 ProjectHomePane，薄壳页那个宿主一行没改。 -->
+          <!-- 项目概览的左栏：案件信息与动态；任务 / 文件 / 对话在中栏的 ProjectNextPane（dev-board#2641） -->
           <ProjectHomePane
             v-else-if="leftPaneKey === 'home'"
+            ref="projectHome"
             :project-id="Number(projectId)"
-            :shared-member-count="collabLinked && projectMembers && projectMembers.length ? projectMembers.length : null"
+            :shared-member-count="overviewSharedMemberCount"
             compact
+            :can-edit="overviewCanEdit"
+            :is-client="overviewIsClient"
+            :access-ready="overviewAccessReady && !overviewProvisional"
+            :identity-failed="overviewIdentityFailed && !showProjectNext"
+            @access-refused="onOverviewAccessRefused"
+            @retry="onOverviewRetry"
             @open-conversation="openConversationInPanel"
-            @open-task-file="onTaskOpenFile"
+            @view-versions="toggleLeftPane('version')"
           />
           <!-- 语音：语音合成 + 会议录音合并成一个入口，面板内部两个 tab。
                两个组件本身一行没改，这里只做宿主（tab 条 + v-if）。
@@ -992,7 +1019,6 @@
             v-if="hasNamedProject"
             :visible="showStagingArea"
             :files="stagingFiles"
-            :usage="stagingUsage"
             @drop="onStagingDrop"
             @drop-files="onStagingDropFiles"
             @clear="handleStagingClear"
@@ -1033,8 +1059,9 @@
         <view class="workbench-main">
           <!-- 中间内容区 -->
           <view class="content-area">
-            <!-- 顶部 Tab 栏 -->
-            <view class="tabs-bar">
+            <!-- 顶部 Tab 栏：中间是律师的项目概览（一个标签都没有）时不占一条空带，见 overviewHidesTabs。
+                 用 v-show：标签条上挂着滚轮监听（rebindTabsWheel），拆掉重建会丢 -->
+            <view v-show="!overviewHidesTabs" class="tabs-bar">
               <!-- 左侧窗格的 Tabs -->
               <view class="tabs-pane tabs-pane-left" :class="{ 'half-width': splitMode }">
                 <scroll-view class="tabs-scroll awd-hairline-scroll" scroll-x scroll-with-animation
@@ -1157,8 +1184,38 @@
                   :can-write="canWriteTab(sp.file)"
                 />
               </view>
+              <!-- 命名项目、一个标签都没开：项目概览的主列（dev-board#2641）。和空态同一层，只盖住下面的常驻网格 -->
+              <view v-if="overviewCenter" class="project-next-host">
+                <ProjectNextPane
+                  v-if="showProjectNext"
+                  ref="projectNext"
+                  :project-id="Number(projectId)"
+                  :user-id="overviewUserId"
+                  :can-edit="overviewCanEdit"
+                  :is-client="overviewIsClient"
+                  :access-ready="overviewAccessReady"
+                  :provisional="overviewProvisional"
+                  :identity-failed="overviewIdentityFailed"
+                  :home-open="overviewHomeOpen"
+                  :dialog-open="!!(taskDialog && taskDialog.visible)"
+                  :importing="projectImporting"
+                  :hide-conversations="overviewHideConversations"
+                  @open-task="openTaskDialog({ mode: $event ? 'edit' : 'create', task: $event })"
+                  @open-file="onTaskOpenFile"
+                  @open-conversation="openConversationInPanel"
+                  @view-all="onOverviewViewAll"
+                  @new-document="onOverviewNewDocument"
+                  @choose-files="onOverviewChooseFiles"
+                  @import-files="onOverviewImportFiles"
+                  @ready-change="overviewReady = $event"
+                  @access-refused="onOverviewAccessRefused"
+                  @retry="onOverviewRetry"
+                />
+                <!-- 客户的首屏：一行标题。任务要他自己打开左栏「项目概览」才出现（overviewAudience.js） -->
+                <view v-else-if="overviewSettled" class="client-quiet"><text class="empty-title">{{ $t('workbench.emptyWorkspace') }}</text></view>
+              </view>
               <!-- 初始空状态 (仅当左侧也没有文件时) -->
-              <view v-if="leftFiles.length === 0 && !splitMode" class="empty-workspace">
+              <view v-if="!overviewCenter && leftFiles.length === 0 && !splitMode" class="empty-workspace">
                 <view class="empty-content">
                   <view class="empty-logo-tile">
                     <image src="/static/iconmark_v2.png" class="empty-state-img" mode="aspectFit" />
@@ -1237,7 +1294,8 @@
                       :insight-subscribed="insightSubscribedFor(file)"
                       :active="!!(activeFileLeft && activeFileLeft.id === file.id)"
                       @cursor-context="onEditorCursorContext"
-                      @open-history="openCommitHistoryTab({ focusSha: $event && $event.sha })"
+                      @restore-original="restoreOfficeOriginal($event)"
+                            @open-history="openCommitHistoryTab({ focusSha: $event && $event.sha })"
                     />
                   </view>
                   <!-- 预热备胎实例（librePool.js）：file=null 时是后台预 boot 的
@@ -1266,7 +1324,8 @@
                       :insight-subscribed="insightSubscribedFor(sp.file)"
                       :active="!!(sp.file && activeFileLeft && activeFileLeft.id === sp.file.id)"
                       @cursor-context="onEditorCursorContext"
-                      @open-history="openCommitHistoryTab({ focusSha: $event && $event.sha })"
+                      @restore-original="restoreOfficeOriginal($event)"
+                            @open-history="openCommitHistoryTab({ focusSha: $event && $event.sha })"
                     />
                   </view>
                   <!-- 网页标签保活池（Web/H5）：与上面的编辑器保活池同形制——按标签建实例、
@@ -1489,6 +1548,9 @@
                       @open-client-workspace="openDdClientTab"
                       @update:show-on-startup="setShowWelcomeOnStartup"
                       @start-chat="handleWelcomeStartChat"
+                      :first-task-busy="firstTaskBusy"
+                      :first-tasks-here="firstTasksHere"
+                      @start-first-task="startFirstTask"
                       @quick-create-doc="handleWelcomeQuickCreateDoc"
                       :can-start-recording="permissionUserLoaded && !isClientView && (!hasProject || canWriteProject)"
                       @start-recording="onWelcomeStartRecording"
@@ -1525,7 +1587,7 @@
                       :project-id="tabProjectId(activeFileLeft)"
                     />
                     <FilePreview
-                      :recording-actions-enabled="true"
+                      :recording-actions-enabled="!isClientView"
                       @ai-prompt="handleMeetingMinutesStart"
                       v-else
                       :file="activeFileLeft"
@@ -1587,7 +1649,8 @@
                       :insight-subscribed="insightSubscribedFor(file)"
                       :active="!!(activeFileRight && activeFileRight.id === file.id)"
                       @cursor-context="onEditorCursorContext"
-                      @open-history="openCommitHistoryTab({ focusSha: $event && $event.sha })"
+                      @restore-original="restoreOfficeOriginal($event)"
+                            @open-history="openCommitHistoryTab({ focusSha: $event && $event.sha })"
                     />
                   </view>
                   <!-- 网页标签保活池（见左窗格同名注释）。跨窗格拖拽是"在另一侧也打开同一
@@ -1797,6 +1860,9 @@
                       @open-client-workspace="openDdClientTab"
                       @update:show-on-startup="setShowWelcomeOnStartup"
                       @start-chat="handleWelcomeStartChat"
+                      :first-task-busy="firstTaskBusy"
+                      :first-tasks-here="firstTasksHere"
+                      @start-first-task="startFirstTask"
                       @quick-create-doc="handleWelcomeQuickCreateDoc"
                       :can-start-recording="permissionUserLoaded && !isClientView && (!hasProject || canWriteProject)"
                       @start-recording="onWelcomeStartRecording"
@@ -1828,7 +1894,7 @@
                       :project-id="tabProjectId(activeFileRight)"
                     />
                     <FilePreview
-                      :recording-actions-enabled="true"
+                      :recording-actions-enabled="!isClientView"
                       @ai-prompt="handleMeetingMinutesStart"
                       v-else
                       :file="activeFileRight"
@@ -1850,6 +1916,15 @@
                 </view>
               </view>
 
+              <!-- 转 PDF 的进度条（dev-board#2486）：在编辑区内贴底，不占位。外壳常驻，读屏才会念出里面后来出现的文字；
+                   按钮用原生 button，uni 的 <button> 编译成 <uni-button>，键盘到不了。 -->
+              <view class="pdf-export-recovery-host" role="status" aria-live="polite" aria-atomic="true">
+                <view v-if="pdfRecovery" class="restart-recovery pdf-export-recovery">
+                  <text class="pdf-export-recovery-text">{{ $t(pdfRecovery.phase === 'failed' ? 'fileTree.pdfResumeFailed' : 'fileTree.pdfConverting', { name: pdfRecovery.name }) }}</text>
+                  <component :is="'button'" v-if="pdfRecovery.phase === 'failed'" type="button" class="restart-recovery-action" @click="retryFileTreePdfExport">{{ $t('common.retry') }}</component>
+                  <component :is="'button'" type="button" class="restart-recovery-action" @click="cancelFileTreePdfExport">{{ $t('common.cancel') }}</component>
+                </view>
+              </view>
             </view>
 
             <!-- 底部常用工具面板（仅占中间工作区宽度；右侧 AI 面板优先完整显示） -->
@@ -1941,11 +2016,12 @@
           </view>
 
           <!-- 右侧 AI 面板（可拖拽宽度） -->
+          <!-- 客户成员没有这块面板，也没有对话模式：客户的 AI 助手在「客户协作」标签里，与这里无关。 -->
           <!-- 懒挂载 + v-show（v0.49.0 BUG-20）：第一次打开才挂，之后开关只切显隐。
                原来整块挂在 v-if="showAiPanel" 上，关一下右栏就把 ChatInterface 连同
                当前会话、消息和进行中的流一起卸掉，再打开是空白新对话。 -->
           <view
-            v-if="aiPanelMounted && (hasProject || activeRightDynamicPlugin)"
+            v-if="aiPanelMounted && !isClientView && (hasProject || activeRightDynamicPlugin)"
             v-show="showAiPanel"
             ref="aiPanel"
             class="side-panel side-panel-ai"
@@ -1983,6 +2059,15 @@
                 @contextmenu.prevent.stop="!p.disabled && openDockMenu(p.key, $event)"
               >
                 <text>{{ p.label }}</text>
+              </view>
+            </view>
+
+            <view v-if="firstTask && (firstTask.done || firstTask.failed) && rightPaneKey === 'ai' && !showAssignmentsDrawer" class="first-task-next" role="status">
+              <component v-if="firstTask.done" :is="'button'" type="button" class="first-task-next-go" @click="startOwnTask">{{ $t(firstTask.kind === 'law' ? 'welcome.firstNextQuestion' : 'welcome.firstNextFile') }}</component>
+              <text v-else class="first-task-next-title">{{ $t('welcome.firstTitle') }}</text>
+              <component :is="'button'" type="button" class="first-task-next-close" :title="$t('welcome.firstClose')" :aria-label="$t('welcome.firstClose')" @click="endFirstTask">×</component>
+              <view v-if="firstTask.left.length" class="first-task-next-more">
+                <component :is="'button'" v-for="kind in firstTask.left" :key="kind" type="button" class="first-task-next-other" :data-first-task="kind" :disabled="firstTaskBusy" @click="startFirstTask(kind)">{{ $t(firstTaskLabels[kind]) }}</component>
               </view>
             </view>
 
@@ -2030,7 +2115,7 @@
                 @message-action="handleChatInterfaceAction"
                 @client-action="handleClientAction"
                 @refresh-history="fetchChatHistory"
-                @menu-state="pushMenuState"
+                @menu-state="pushMenuState(); noteFirstTaskProgress()"
                 @artifact-open-tab="handleArtifactOpenTab"
                 @open-file="handleOpenFileFromChat"
                 @files-imported="onChatFilesImported"
@@ -2094,7 +2179,7 @@
             <!-- So I need to keep the History Drawer (dropdown) here, assuming they are positioned ok. -->
 
             <!-- 3. History Dropdown (Unified style) -->
-            <view v-if="showHistoryDrawer" class="ai-dropdown-panel" @tap.stop>
+            <view v-if="showHistoryDrawer" class="ai-dropdown-panel awd-float" @tap.stop>
                 <view class="menu-item header">{{ $t('workbench.historyConversations') }}</view>
                 <!-- 过滤框（dev-board#796）：纯前端，列表本来就全量在 chatHistoryList 里。
                      案子跑上几十轮之后只靠自动起的标题和时间根本认不出来是哪一次。 -->
@@ -2170,7 +2255,7 @@
         @saved="onVaultSaved"
         @view="onVaultSavedView"
       />
-      <view v-awd-modal="closeExportDialog" v-if="showExportDialog" class="form-dialog-mask" @tap="closeExportDialog">
+      <view v-awd-modal="closeExportDialog" v-if="showExportDialog" class="form-dialog-mask awd-scrim" @tap="closeExportDialog">
         <view class="folder-modal" @tap.stop>
           <view class="form-dialog-header">
             <text class="form-dialog-title">{{ $t('workbench.exportWordTitle') }}</text>
@@ -2252,7 +2337,7 @@
       </view>
 
       <!-- Screenshot Save Dialog -->
-      <view v-awd-modal="closeScreenshotSaveDialog" v-if="showScreenshotSaveDialog" class="form-dialog-mask" @tap="closeScreenshotSaveDialog">
+      <view v-awd-modal="closeScreenshotSaveDialog" v-if="showScreenshotSaveDialog" class="form-dialog-mask awd-scrim" @tap="closeScreenshotSaveDialog">
         <view class="folder-modal" @tap.stop>
           <view class="form-dialog-header">
             <text class="form-dialog-title">{{ $t('workbench.saveScreenshotTitle') }}</text>
@@ -2379,7 +2464,7 @@
            时，点击超链接弹出选择：文件名 + 核查方法 + 定位摘要。
            独立一套 filelink-* 类，不复用下面导出/截图对话框共用的 form-dialog-mask/
            folder-modal（那组被三处对话框复用，风险面太大，见样式区注释）。 -->
-      <view v-awd-modal="closeFileLinkPicker" v-if="fileLinkPicker.visible" class="filelink-mask" @tap="closeFileLinkPicker">
+      <view v-awd-modal="closeFileLinkPicker" v-if="fileLinkPicker.visible" class="filelink-mask awd-scrim" @tap="closeFileLinkPicker">
         <view class="filelink-dialog" @tap.stop>
           <view class="filelink-header">
             <text class="filelink-title">{{ $t('workbench.chooseFileToOpen') }}</text>
@@ -2486,7 +2571,7 @@
       />
 
       <!-- 平台 AI 同意已失效（告知改版 / 换账户 / 切站点）：启动时原地征求一次，别等用户提问撞上报错 -->
-      <view v-awd-modal="() => (showConsentPrompt = false)" v-if="showConsentPrompt" class="awd-dialog-mask" @tap="showConsentPrompt = false">
+      <view v-awd-modal="() => (showConsentPrompt = false)" v-if="showConsentPrompt" class="awd-dialog-mask awd-scrim" @tap="showConsentPrompt = false">
         <view class="awd-dialog" @tap.stop>
           <view class="awd-dialog-body">
             <CrossBorderConsentCard bare :site="consentPromptSite" @accepted="showConsentPrompt = false; _consentAskedAfterBlock = false" />
@@ -2498,7 +2583,7 @@
       </view>
 
       <!-- 试用版 / 宽限预警说明弹窗（同一个壳，文案与主按钮随 graceKind 切换） -->
-      <view v-awd-modal="() => (showTrialInfo = false)" v-if="showTrialInfo" class="awd-dialog-mask" @tap="showTrialInfo = false">
+      <view v-awd-modal="() => (showTrialInfo = false)" v-if="showTrialInfo" class="awd-dialog-mask awd-scrim" @tap="showTrialInfo = false">
         <view class="awd-dialog" @tap.stop>
           <view class="awd-dialog-header">
             <text class="awd-dialog-title">{{ graceTitle }}</text>
@@ -2519,7 +2604,7 @@
     <view v-if="dockMenu.visible" class="dock-menu-mask" @tap="closeDockMenu" @contextmenu.prevent="closeDockMenu"></view>
     <view
       v-if="dockMenu.visible"
-      class="dock-menu"
+      class="dock-menu awd-float"
       :style="{ left: dockMenu.x + 'px', top: dockMenu.y + 'px' }"
       @tap.stop
     >
@@ -2541,7 +2626,7 @@
 
     <!-- 历史对话行的「⋯」菜单：重命名 / 置顶 / 删除（复用右键菜单的样式） -->
     <view v-if="convMenu.visible" class="dock-menu-mask" @tap="closeConvMenu" @contextmenu.prevent="closeConvMenu"></view>
-    <view v-if="convMenu.visible" class="dock-menu" :style="{ left: convMenu.x + 'px', top: convMenu.y + 'px' }" @tap.stop>
+    <view v-if="convMenu.visible" class="dock-menu awd-float" :style="{ left: convMenu.x + 'px', top: convMenu.y + 'px' }" @tap.stop>
       <view class="dock-menu-item" @tap="runConvMenu('rename')"><text>{{ $t('workbench.conversationRename') }}</text></view>
       <view class="dock-menu-item" @tap="runConvMenu('pin')"><text>{{ convMenu.chat && convMenu.chat.pinned ? $t('workbench.conversationUnpin') : $t('workbench.conversationPin') }}</text></view>
       <view class="dock-menu-item conv-menu-danger" @tap="runConvMenu('delete')"><text>{{ $t('workbench.conversationDelete') }}</text></view>
@@ -2597,7 +2682,7 @@
       </view>
       <view class="status-sep"></view>
       <!-- patrol 20261204-0150: says what is logged and leads to the setting that pauses it -->
-      <view v-if="isRecording" class="status-item status-recording status-clickable" role="button" :title="$t('workbench.recordingActiveTip')" :aria-label="$t('workbench.recordingActiveTip')" @tap="openSettingsTab({ nav: 'work_log' })">
+      <view v-if="isRecording" class="status-item status-recording status-clickable" role="button" :title="$t(isDesktopApp ? 'workbench.recordingActiveTip' : 'workbenchOps.recordingActiveTipWeb')" :aria-label="$t(isDesktopApp ? 'workbench.recordingActiveTip' : 'workbenchOps.recordingActiveTipWeb')" @tap="openSettingsTab({ nav: 'work_log' })">
         <view class="status-dot recording"></view>
         <text>{{ $t('workbench.recordingActive') }}</text>
       </view>
@@ -2612,7 +2697,12 @@
       <CloudTransferStatus v-if="collabLinked" :project-id="projectId" />
       <BackendHealthStatus />
       <MobileBackupConsent v-if="isDesktopApp" />
+      <CloudAiConsentDialog v-if="isDesktopApp" />
       <MobileReceiveStatus v-if="isDesktopApp" :project-id="hasNamedProject ? projectId : null" @received="$refs.fileTree && $refs.fileTree.loadFiles()" />
+      <view v-if="dailyDigest" class="status-item status-digest" role="status" :title="dailyDigest">
+        <view class="status-dot amber"></view>
+        <text class="status-digest-text">{{ dailyDigest }}</text>
+      </view>
       <view class="status-spacer"></view>
       <view v-if="activeFileLeft" class="status-item status-file">
         <text>{{ getTabDisplayName(activeFileLeft) }}</text>
@@ -2623,14 +2713,14 @@
       <view class="status-sep"></view>
       <view class="status-item status-brand">
         <view class="status-dot mint"></view>
-        <text>AI WorkDeck</text>
+        <text>{{ $t('common.productName') }}</text>
       </view>
     </view>
     <ScratchTransferDialog v-if="showScratchTransfer && isScratchWorkspace" :key="projectId" :source-project-id="projectId" :before-copy="prepareScratchCopy" :files="chatWorkspaceFiles.filter(f => !f.isDirectory)" :conversations="chatHistoryList" @close="showScratchTransfer = false" @copied="handleScratchCopied" />
     <MatterArchiveDialog v-if="matterArchiveDialog.visible" :project-id="hasNamedProject ? projectId : null" :matter-name="hasNamedProject ? (project.name || '') : ''" :initial-mode="matterArchiveDialog.mode" :before-export="prepareMatterArchiveExport" @close="matterArchiveDialog.visible = false" />
     <!-- 资源管理器「识别文字」批量进度（tutorial-series#155）：非模态，可取消；贴左下，不压编辑区里的原生网页 -->
     <view v-if="explorerOcr.running" class="explorer-ocr-progress" role="status" aria-live="polite">
-      <text class="explorer-ocr-progress-title">{{ $t('workbenchOps.ocrProgress', { index: explorerOcr.index + 1, total: explorerOcr.total }) }}</text>
+      <text class="explorer-ocr-progress-title">{{ explorerOcr.starting ? $t('workbenchOps.ocrStartingEngine') : $t('workbenchOps.ocrProgress', { index: explorerOcr.index + 1, total: explorerOcr.total }) }}</text>
       <text class="explorer-ocr-progress-name">{{ explorerOcr.name }}</text>
       <view class="explorer-ocr-progress-bar"><view class="explorer-ocr-progress-fill" :style="{ width: (explorerOcr.total ? Math.round(explorerOcr.index / explorerOcr.total * 100) : 0) + '%' }"></view></view>
       <component :is="'button'" type="button" class="explorer-ocr-progress-cancel" :disabled="explorerOcr.cancelling" @click="cancelExplorerOcr">{{ explorerOcr.cancelling ? $t('workbenchOps.ocrCancelling') : $t('workbenchOps.ocrCancel') }}</component>
@@ -2642,6 +2732,7 @@
 import { personalName } from '@/utils/editorAuthor.js'
 import { showLargeFileBackupBlock, OPEN_BACKUP_CONSENT_EVENT } from '@/utils/largeFileBackup.js'
 import { errorText } from '@/utils/errorToast.js'
+import { revealFailedKey } from '@/utils/windowChrome.js'
 import { showActionToast } from '@/utils/toast.js'
 import { workerText } from '@/utils/editNotApplied.js'
 import { readEditorChatContext } from '@/utils/chatEditorContext.js'
@@ -2652,6 +2743,7 @@ import { defineAsyncComponent } from 'vue'
 import { registerOpenWorkbench, unregisterOpenWorkbench } from '@/utils/ideOpen.js'
 import { resolveLooseWorkspace } from './looseFiles.js'
 import { flushDirtyEditors } from './flushDirtyEditors.js'
+import { confirmLeaveWithDrafts, leaveAttempt } from '@/components/project-home/profileWrites.js'
 import { registerQuitSave, unregisterQuitSave } from '@/utils/desktopQuitGuard.js'
 import { claimRestartStartup, createRestartRecovery } from './restartRecovery.js'
 import { flushActiveDocument } from './flushActiveDocument.js'
@@ -2664,6 +2756,9 @@ import { addPluginImFileToAi } from '@/utils/pluginImAi.js'
 import { saveSensitiveInput } from './sensitiveWorkflow.js'
 import LibreOfficeEditor from '@/components/LibreOfficeEditor.vue'
 import { host, isDesktopHost } from '@/services/host.js'
+import { isQuickstartEditorDegraded, isQuickstartSampleProject } from '@/utils/quickstartNotice.js'
+import { AI_CHANGES_WITHDRAWN, createWithdrawalReporter } from '@/utils/aiChangesWithdrawn.js'
+import { withdrawChatSuggestions } from '@/services/api.js'
 import BrowserPane from '@/components/BrowserPane.vue'
 import FileTree from '@/components/FileTree.vue'
 import QuickOpenPanel from '@/components/QuickOpenPanel.vue'
@@ -2696,6 +2791,7 @@ import { pluginUpdates, startPluginUpdateChecks } from '@/composables/usePluginU
 import { startMarketAutoUpdates } from '@/composables/useMarketAutoUpdate.js'
 import MarketDetailPane from '@/components/MarketDetailPane.vue'
 import ProjectHomePane from '@/components/project-home/ProjectHomePane.vue'
+import ProjectNextPane from '@/components/project-home/ProjectNextPane.vue'
 import AdminPane from '@/components/admin/AdminPane.vue'
 // 正文 Cmd/Ctrl 点中实体后的浮窗 + 它的「在新标签页打开」落点（dev-board#541）。
 // 浮窗必须挂在页面根节点才叠得上编辑器 <webview>，所以宿主持有它而不是面板。
@@ -2769,7 +2865,7 @@ import {
   getAccountStatus,
   getCrossBorderConsent,
   getLicenseStatus, // 试用版/正式版标识（含 accountConnected 组合口径）
-  getAccountBalance, // Credits 余额 chip（dev-board#187，后端带 TTL 缓存的轻端点）
+  getAccountBalance, // 账户余额 chip（dev-board#187，后端带 TTL 缓存的轻端点）
   getCloudAccountGeneration,
   getCloudStatus, // 协作 chip：这份案卷有没有放进团队案件库、状态如何
   checkCloud, // 协作 chip 的联网刷新（cloudStatus 是不联网的本地快照）
@@ -2778,6 +2874,7 @@ import {
   getCurrentUser as getCurrentUserApi, // 顶栏头像：补一次真实接口，本地缓存只是首屏兜底
   registerMeetingFromFile, // 右键转写：音频文件注册进会议录音面板（dev-board#227）
   getDocInsight, // 「依据」实体索引预取：窗格关着也要能 Cmd 点正文（dev-board#541）
+  packInfo,
   optionalComponents, // 首次启动的「可选组件」面板（随启动落点从项目列表页搬来，dev-board#1047）
   // 三方合并：逐份落盘 + 三语境收尾（useDocumentMerge 的依赖，spec §5.2）
   postMergeResolveFile,
@@ -2792,7 +2889,7 @@ import {
 } from '@/services/api.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { signOut } from '@/utils/signOut.js'
-import { requireAccount, requireSubscription, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
+import { requireAccount, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import { loadSiteLinks, siteBaseUrl } from '@/utils/siteLinks.js'
 import { confirmPaidTranscription } from '@/utils/paidTranscribeGate.js'
 import { getCurrentUser, getSessionId } from '@/utils/auth.js'
@@ -2801,6 +2898,8 @@ import { remoteAheadText, collabAgeText, COLLAB_FRESH_MS } from '@/utils/collabW
 import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
 import { showSheet, showDialog } from '@/utils/dialog.js'
+import { deleteProjectAndTell } from '@/utils/caseLibraryDelete.js'
+import { changeAiAccess } from '@/utils/aiAccess.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { recordProjectVisit, getRecentProjectIds, syncRecentToMenuFetching } from '@/utils/recentProjects.js'
 import { markdownToPlainText } from '@/utils/markdownPlain.js'
@@ -2848,7 +2947,7 @@ import VaultWorkspace from '@/components/vault/VaultWorkspace.vue'
 import VaultSaveDialog from '@/components/vault/VaultSaveDialog.vue'
 import AssignmentsPanel from '@/components/assignments/AssignmentsPanel.vue'
 import { vaultTabMethods } from './vaultTab.js'
-import { vaultNoteNameFromMarkdown } from '@/components/vault/vaultTree.js'
+import { vaultNoteNameFromMarkdown, stripLeadingBlankLines } from '@/components/vault/vaultTree.js'
 import MessageCenterPane from '@/components/messages/MessageCenterPane.vue'
 import { messageCenterTabMethods } from './messageCenterTab.js'
 import AssistantsPane from '@/components/assistants/AssistantsPane.vue'
@@ -2877,6 +2976,7 @@ import {
 import { panelSwitchingMethods } from './panelSwitching.js'
 import explorerRecordingMixin from './explorerRecording.js'
 import explorerOcrMixin from './explorerOcr.js'
+import firstTaskRunnerMixin from './firstTaskRunner.js'
 import { menuCommandsMethods } from './menuCommands.js'
 import { agentClientActionMethods } from './agentClientActions.js'
 import { librePoolMethods } from './librePool.js'
@@ -2894,6 +2994,7 @@ import { loadLastConversation } from '@/utils/lastConversation.js'
 import { uniStorage } from '@/utils/uniStorage.js'
 import { HIDDEN_SYSTEM_FOLDER_NAMES } from '@/utils/fileTreeBuild.js'
 import { themeSwitchData, themeSwitchMethods, themeSwitchComputed } from './themeSwitch.js'
+import { headerFoldData, headerFoldComputed, headerFoldMethods } from './headerFold.js'
 import { fileOpenTabsMethods } from './fileOpenTabs.js'
 import { useDocumentMerge } from '@/composables/useDocumentMerge.js'
 import { fetchMergeInputs, buildMergeDraft } from '@/services/mergeDraft.js'
@@ -2905,6 +3006,7 @@ import { fileCheckTabMethods } from './fileCheckTab.js'
 import { insightEntityTabMethods } from './insightEntityTab.js'
 import { welcomeTabMethods, WELCOME_TAB_ID, loadShowWelcomeOnStartup, saveShowWelcomeOnStartup } from './welcomeTab.js'
 import { calendarTabMethods } from './calendarTab.js'
+import { projectOverviewPaneData, projectOverviewPaneComputed, projectOverviewPaneMethods } from './projectOverviewPane.js'
 import { pluginWorkspaceTabMethods } from './pluginWorkspaceTabs.js'
 import { contextPluginOf, shellSideFor, railActiveKey, isContextPaneKey, touchSidePool } from './shellContext.js'
 import { loadRailPluginCache, saveRailPluginCache } from './railPluginCache.js'
@@ -2924,8 +3026,11 @@ import MobileReceiveStatus from '@/components/MobileReceiveStatus.vue'
 import CloudTransferStatus from '@/components/collab/CloudTransferStatus.vue'
 import BackendHealthStatus from '@/components/BackendHealthStatus.vue'
 import MobileBackupConsent from '@/components/MobileBackupConsent.vue'
+import { HAS_PACKS, IS_DEFAULT_BRAND } from '@/config/brand.js'
+import CloudAiConsentDialog from '@/components/account/CloudAiConsentDialog.vue'
 import {
   shouldPromptOptionalComponents,
+  offeredComponents,
   mergePromptedPackIds,
   PROMPTED_PREF_KEY,
   PROMPTED_PACKS_PREF_KEY,
@@ -2945,7 +3050,7 @@ const WEB_KEEPALIVE_MAX = 5
 let consentCheckedThisRun = false
 
 export default {
-  mixins: [explorerRecordingMixin, explorerOcrMixin],
+  mixins: [explorerRecordingMixin, explorerOcrMixin, firstTaskRunnerMixin],
   setup() {
     return { requestLitigationGeneration: useLitigationGeneration() }
   },
@@ -3030,6 +3135,7 @@ export default {
     MobileReceiveStatus,
     CloudTransferStatus,
     MobileBackupConsent,
+    CloudAiConsentDialog,
     LibreOfficeEditor,
     BrowserPane,
     QuickOpenPanel,
@@ -3080,6 +3186,7 @@ export default {
     MarketSidebarPanel,
     MarketDetailPane,
     ProjectHomePane,
+    ProjectNextPane,
     AdminPane,
     CompareDocDialog,
     DocDiffViewer,
@@ -3133,6 +3240,7 @@ export default {
       localProjectMembers: [],
       localProjectMembersLoaded: false,
       localProjectMembersProjectId: null,
+      ...projectOverviewPaneData(),
       localMode: null, // 装机形态（local-mode），只用来判「单人本机项目」隐藏负责人一行
       isRenamingProject: false,
       // File Picker
@@ -3179,7 +3287,6 @@ export default {
       showScratchTransfer: false,
       chatWorkspaceFiles: [],
       sidebarWidth: 260, // 侧边栏宽度
-      headerMoreOpen: false, // 窄顶栏的「⋯」菜单（Q28 / X-S10）
       // rail 一屏放得下几个插件图标（ResizeObserver 量 .rail-tools；Infinity = 都放得下）
       railFitCount: Infinity,
       railMoreOpen: false,
@@ -3188,6 +3295,8 @@ export default {
       sidebarOverlay: false,
       aiPanelOverlay: false,
       panelAutoCollapsed: { tree: false, ai: false },
+      // 左栏是用户在放不下两栏时亲手点开的：AI 面板给它让位（dev-board#2884）
+      panelTreeFirst: false,
       // 窄窗时显示宽的上限（0 = 不限）；sidebarWidth / aiPanelWidth 仍是用户宽，窗口变宽后还原
       narrowWidthCap: { tree: 0, ai: 0 },
       narrowLayoutApplying: false,
@@ -3391,15 +3500,13 @@ export default {
       ...panelDockingData(),
       ...railSortData(),
       ...themeSwitchData(),
+      ...headerFoldData(),
       // Desensitize Callback
       desensitizeFileSelectCallback: null,
       // 诉讼可视化面板的材料范围选择回调（复用同一个 FilePickerDialog）
       litigationScopeCallback: null,
 
       stagingFiles: [], // 文件暂存区列表
-      // 免费额度用量 { fileCount, totalBytes, limited, maxFiles, maxBytes }；
-      // null = 不限制或取不到（旧后端），此时不显示用量条
-      stagingUsage: null,
       stagingOriginalParents: {}, // 记录文件进入暂存区前的原始 parentId: { fileId: originalParentId }
       splitMode: false,
       quickLookFile: null,
@@ -3528,6 +3635,12 @@ export default {
     clientAgentAvailable() {
       return clientAgentBuilderAvailable(this.licenseSite)
     },
+    quickstartEditorDegraded() {
+      return isQuickstartEditorDegraded()
+    },
+    quickstartSampleProject() {
+      return this.hasNamedProject && isQuickstartSampleProject(this.project)
+    },
     companyLine() {
       return this.$t(companyLabelKey(this.project.projectType), { name: this.project.listedCompanyName })
     },
@@ -3539,6 +3652,7 @@ export default {
     projectClientCount() {
       return (this.projectMembers || []).filter(m => typeof m?.role === 'string' && m.role.startsWith('CLIENT')).length
     },
+    ...projectOverviewPaneComputed,
     // C13：手头有没存成版本的改动——进行中的工作段，或者在访达里直接改名/新增/删掉的文件
     // （没有工作段，changedCount > 0）。后者原来被当成「一致」，交稿也什么都交不上去。
     versionUnsaved() {
@@ -3614,6 +3728,7 @@ export default {
     libreVisibleSpares() { return this.libreSpares.filter((sp) => !sp.hidden) },
     libreHiddenSpares() { return this.libreSpares.filter((sp) => sp.hidden) },
     ...themeSwitchComputed,
+    ...headerFoldComputed,
     GLYPHS() {
       return GLYPHS
     },
@@ -4058,7 +4173,6 @@ export default {
           return this.loadHistoryChat(conversation)
         },
         openAccount: () => this.openSettingsTab({ nav: 'account' }),
-        subscribePro: () => requireSubscription(),
         importVoiceText: signal => new Promise(resolve => {
           this.handleFilePickerCancel()
           const finish = (text, fileId) => {
@@ -4078,6 +4192,7 @@ export default {
           if (fileId && String(this.getPluginActiveEditor()?.fileId) === String(fileId)) return this.handleTtsClearHighlight()
         },
         prepareFile: fileId => this.prepareSensitiveFile(fileId),
+        redacted: (fileId, copy, exposedNames) => this.askAiAccessAfterRedaction(fileId, copy, exposedNames),
         chooseScope: signal => new Promise(resolve => {
           this.handleFilePickerCancel()
           const finish = scope => {
@@ -4441,6 +4556,9 @@ export default {
     this._relativeTimeTimer = null
     this.stopVersionStatusUpdates()
     this.stopMessageCenterBadge()
+    this.unregisterOverviewTree?.()
+    this.trapSwitcherTab?.(false)
+    clearTimeout(this._dailyDigestTimer)
     this.stopAssistants()
     this._stopPluginUpdateChecks?.()
     this._stopMarketAutoUpdates?.()
@@ -4458,6 +4576,7 @@ export default {
     }
     this.closeDocumentLinkPreview()
     this.disposeThemeSwitch()
+    clearTimeout(this._switcherWarmTimer)
     // 多实例守卫：只清掉指向自己的活跃指针；返回上一个本页实例时由其 onShow 重新接管
     if (typeof window !== 'undefined' && window.__checkbaActiveOverviewVm === this) {
       window.__checkbaActiveOverviewVm = null
@@ -4496,6 +4615,10 @@ export default {
       uni.$off('awd:open-settings', this._onOpenSettings)
       this._onOpenSettings = null
     }
+    if (this._onOpenVault) {
+      uni.$off('awd:open-vault', this._onOpenVault)
+      this._onOpenVault = null
+    }
     if (this._onOpenLawFirmPlugin) {
       uni.$off('awd:open-lawfirm-plugin', this._onOpenLawFirmPlugin)
       this._onOpenLawFirmPlugin = null
@@ -4514,9 +4637,9 @@ export default {
       uni.$off('awd:selection-changed', this._onEditorSelectionChanged)
       this._onEditorSelectionChanged = null
     }
-    if (this._onEntitlementsChanged) {
-      uni.$off('awd:entitlements-changed', this._onEntitlementsChanged)
-      this._onEntitlementsChanged = null
+    if (this._onAiChangesWithdrawn) {
+      uni.$off(AI_CHANGES_WITHDRAWN, this._onAiChangesWithdrawn)
+      this._onAiChangesWithdrawn = null
     }
     if (this._onAppLanguageChanged) {
       uni.$off(APP_LANGUAGE_EVENT, this._onAppLanguageChanged)
@@ -4650,6 +4773,9 @@ export default {
   onLoad(query) {
     this.initializeChatViewMode?.(query || {})
     this.startShellFirst?.()
+    this.registerOverviewTree?.()
+    // 客户成员不做工作记录：挂起采集，下面三处也不再开启
+    if (this.isClientView) activityTracker.stop()
     this.initRestartRecovery(query || {})
     this._restartProjectReady = Promise.resolve()
     this._collabDisposed = false
@@ -4661,6 +4787,7 @@ export default {
     loadSiteLinks()
     if (query && query.id) {
       this.projectId = Number(query.id)
+      this.recallOverviewAccess?.()
       this.looseWorkspaceHint = query.loose === '1'
       // 以服务端类型决定项目侧初始化，独立文件工作区不进最近项目。
       this._deepLinkConversation = query.conversationId || query.restartConversation || ''
@@ -4761,6 +4888,7 @@ export default {
     // 的旧记忆）。恢复完再决定要不要开欢迎页、要不要开日程深链——
     // 无项目态启动时「启动时显示欢迎页」只在什么都没恢复出来时生效（同 VS Code 的 startupEditor：
     // 恢复了编辑器就不另开欢迎页；快照里本来就有欢迎标签则照恢复）。
+    this.startOverviewEarly?.(query)
     this.restoreTabSnapshot().then(async (restored) => {
       if (!this.hasProject && !this.isChatMode && this.showWelcomeOnStartup && !restored) this.openWelcomeTab()
       // 兼容旧项目列表直链，等快照恢复后再激活欢迎页目录。
@@ -4787,6 +4915,7 @@ export default {
     }).finally(() => {
       this._openWorkbenchRestored = true
       this.maybeRegisterOpenWorkbench()
+      this.tabsRestored = true
       Promise.resolve(this._restartProjectReady).then(() => this._restartRecovery?.start(query || {}))
     })
     if (typeof window !== 'undefined') {
@@ -4834,11 +4963,12 @@ export default {
     this.loadWalletBalance()
 
     // Sync UI state
-    this.isRecording = this.hasNamedProject && activityTracker.getRecordingState()
+    this.isRecording = this.hasNamedProject && !this.isClientView && activityTracker.getRecordingState()
 
     // Reload members to ensure up-to-date list
     if (this.projectId) {
         this.loadProjectMembers()
+        this.refreshProjectOverview?.()
     }
 
     // Start/Resume Activity Tracking
@@ -4896,6 +5026,8 @@ export default {
     }
   },
   mounted() {
+    // 先把项目清单取回来，第一次打开切换器也不用等
+    this._switcherWarmTimer = setTimeout(() => { if (!this.switcherProjects.length) this.loadSwitcherProjects() }, 1500)
     this._onMergeNeighbors = () => this.refreshMergeNeighborUnseen()
     uni.$on(MERGE_NEIGHBORS_EVENT, this._onMergeNeighbors)
     this.refreshMergeNeighborUnseen()
@@ -4907,7 +5039,7 @@ export default {
     this.pollDdClientInbox()
     registerQuitSave(this, async () => {
       if (this._projectVersionBusy) return { failed: 1 }
-      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0 })
+      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true })
       this.flushTabSnapshot()
       return result
     })
@@ -4919,9 +5051,10 @@ export default {
     this.startAssistants()
     // 本机事项提醒（dev-board#899）：模块级单例、幂等
     startTaskReminders()
-    // 当日事项摘要 toast（每天一次，顺带写入 taskStore.global.summary，左栏「项目」面板的概览条读它）。
+    // 当日事项摘要（每天一次，顺带写入 taskStore.global.summary，左栏「项目」面板的概览条读它）。
     // 原挂在项目列表页 mounted，启动落点换成工作台外壳之后搬来（dev-board#1047）。CLIENT 看不到事项。
-    if (!this.isClientView) todayDigest().catch((e) => console.warn('[project-overview] 事项摘要读取失败', e))
+    // 显示在底部状态栏：全局 toast 的位置正好盖住项目概览的主角（dev-board#2641）
+    if (!this.isClientView) todayDigest({ show: (text) => this.showDailyDigest(text) }).catch((e) => console.warn('[project-overview] 事项摘要读取失败', e))
     readLocalMode().then((v) => { this.localMode = v })
     // 标签栏的滚轮横滚：只能原生挂（模板 @wheel 收到的是 uni 重建过的普通对象，
     // 见 utils/horizontalWheel.js），所以 DOM 就绪后挂一次，beforeUnmount 摘掉。
@@ -4967,13 +5100,6 @@ export default {
       this.onCollabAccountChanged(), this.refreshAccountState(),
     ])
     uni.$on(ACCOUNT_CHANGED_EVENT, this._onAccountChanged)
-    // SKU 解锁成功（UnlockHint 广播）：暂存区用量条的 limited 是后端算的，重拉一次
-    // 才会摘掉「立即解锁」横幅（与剪贴板同病，dev-board#201）
-    this._onEntitlementsChanged = () => {
-      if (!this.isActiveOverviewInstance()) return
-      if (this.stagingFolderId) this.loadStagingUsage()
-    }
-    uni.$on('awd:entitlements-changed', this._onEntitlementsChanged)
     this._onAppLanguageChanged = () => {
       this.refreshLocalizedLabels?.()
     }
@@ -4987,8 +5113,7 @@ export default {
       this.loadRealUserInfo()
     }
     uni.$on('awd:identity-updated', this._onIdentityUpdated)
-    // UnlockHint 应用内化（dev-board#187）：解锁引导不再外跳官网，改为打开设置
-    // 「账户与用量」标签。只让活跃实例响应——openSettingsTab 会动本实例的标签列表。
+    // 「去设置」类引导在应用内打开设置标签，不外跳官网。只让活跃实例响应——openSettingsTab 会动本实例的标签列表。
     this._onConsentRequired = () => {
       if (this.isActiveOverviewInstance()) this.checkCrossBorderConsentOnce(true)
     }
@@ -4998,6 +5123,11 @@ export default {
       this.openSettingsTab(opts || {})
     }
     uni.$on('awd:open-settings', this._onOpenSettings)
+    this._onOpenVault = (opts) => {
+      if (!this.isActiveOverviewInstance()) return
+      this.openVaultTab(opts || {})
+    }
+    uni.$on('awd:open-vault', this._onOpenVault)
     this._onOpenLawFirmPlugin = (opts) => {
       if (!this.isActiveOverviewInstance()) return
       this.handleOpenLawFirmPlugin(opts || {})
@@ -5007,8 +5137,9 @@ export default {
     // 的名字（id 不变），但这条路不经过应用内的 file-renamed 广播。文件树每次重载（聚焦兜底、
     // SSE refresh_files、用户增删改）都经 awd:files-changed 汇聚，重载完按 id 把已开标签、
     // 状态栏与窗口标题对齐到新名。只让活跃实例对齐（页面栈多实例地雷）。
-    this._onFilesChangedSyncTabs = () => {
+    this._onFilesChangedSyncTabs = (event) => {
       if (!this.isActiveOverviewInstance()) return
+      this.syncOverviewFiles?.(event)
       this.syncOpenTabsFromFileTree()
       this.scheduleVersionStatusRefresh()
     }
@@ -5049,6 +5180,12 @@ export default {
       this.refreshActiveSelection(payload)
     }
     uni.$on('awd:selection-changed', this._onEditorSelectionChanged)
+    // dev-board#2793: the mark is written per matter, so it does not need an open conversation (after a restart, after New chat)
+    if (isDesktopHost()) {
+      const report = createWithdrawalReporter(() => this.projectId, projectId => withdrawChatSuggestions({ projectId }))
+      this._onAiChangesWithdrawn = projectId => { if (this.isActiveOverviewInstance()) report(projectId) }
+      uni.$on(AI_CHANGES_WITHDRAWN, this._onAiChangesWithdrawn)
+    }
     this.setupResponsiveListener()
     this.setupPanelOverlayDismiss()
     // IDE 化：窗口重新聚焦时刷新文件树——外部改动（Finder 增删改）都发生在
@@ -5313,6 +5450,11 @@ export default {
       if (p && p.sidebarView) this.sidePluginLru = touchSidePool(this.sidePluginLru, p.key)
     },
     shellActiveTabKey() { this.syncShellToActiveTab() },
+    projectSwitcherOpen: 'trapSwitcherTab',
+    overviewIsClient(client) { if (client) this.closeTaskDialog() },
+    overviewAccessToRemember(signature) { this.rememberOverviewAccess(signature) },
+    overviewUnread(unread) { this.onOverviewUnread(unread) },
+    overviewConversationKey(key, before) { this.syncOverviewConversations(key, before) },
     // 正文检索去抖 250ms；只认最后一次输入的回包，失败时退回标题/预览过滤
     historyFilter(value) {
       clearTimeout(this._historySearchTimer)
@@ -5360,7 +5502,7 @@ export default {
       this.mergeElapsedTick = Date.now()
       this._mergeElapsedTimer = setInterval(() => { this.mergeElapsedTick = Date.now() }, 1000)
     },
-    // IDE 化窗口标题：「文件名 — 项目名 — AI WorkDeck」（Electron 窗口标题跟随 document.title）
+    // IDE 化窗口标题：「文件名 — 项目名 — 产品名」（Electron 窗口标题跟随 document.title）
     'project.name'() { this.updateWindowTitle() },
     activeFileIdLeft() { this.updateWindowTitle(); this.pushMenuState(); this.ensureActiveTabVisible('left'); this.syncFileTreeSelectionWithActiveTab(); this.recheckCollabIfStale() },
     // 菜单栏的勾选/置灰跟着这些走。编辑器与 AI 面板内部的状态走 @menu-state
@@ -5479,6 +5621,7 @@ export default {
       const request = this._permissionUserRequest = (this._permissionUserRequest || 0) + 1
       this.permissionUserLoaded = false
       this.localProjectMembersLoaded = false
+      this.armIdentityDeadline?.()
       this._permissionMembersRequest = (this._permissionMembersRequest || 0) + 1
       try {
         const res = await getCurrentUserApi()
@@ -5487,6 +5630,7 @@ export default {
           this.currentUser = { ...this.currentUser, ...res.data }
           this.permissionUserLoaded = res.data.id != null && res.data.id !== ''
             && ['USER', 'ADMIN', 'CLIENT'].includes(String(res.data.role || '').toUpperCase())
+          this.permissionUserFailed = !this.permissionUserLoaded
           this.userDisplayName = this.currentUser.displayName || this.userDisplayName
           // 身份刷新已作废旧成员请求；确认新身份后补齐同一项目的本机权限快照。
           if (this.permissionUserLoaded) await this.loadProjectMembers()
@@ -5494,6 +5638,11 @@ export default {
       } catch (e) {
         // 缓存仍可显示头像，但身份未确认时不授予文档写权限。
         console.error('获取用户信息失败:', e)
+      } finally {
+        if (request === this._permissionUserRequest) {
+          this.permissionUserSettled = true
+          this.permissionUserFailed = !this.permissionUserLoaded
+        }
       }
     },
     // 授权标识：桌面端查授权模式与账户连接状态
@@ -5546,8 +5695,12 @@ export default {
     // 绝不摆一个「¥0.00」冒充余额。
     async loadWalletBalance(fresh = false) {
       if (!isDesktopHost()) return
+      const request = this._walletRequest = (this._walletRequest || 0) + 1
+      const account = getCloudAccountGeneration()
+      const current = () => request === this._walletRequest && account === getCloudAccountGeneration()
       try {
         const data = await getAccountBalance({ fresh })
+        if (!current()) return
         if (data && data.connected) {
           this.wallet = {
             loaded: true,
@@ -5563,6 +5716,7 @@ export default {
           this.wallet = { loaded: false, connected: false, available: true, balanceCents: null, membership: null, subscriptionAvailableCents: 0 }
         }
       } catch (e) {
+        if (!current()) return
         // 旧后端没有该端点 / 请求失败：chip 不渲染
         this.wallet = { loaded: false, connected: false, available: true, balanceCents: null, membership: null, subscriptionAvailableCents: 0 }
       }
@@ -5602,6 +5756,7 @@ export default {
     ...railSortMethods,
     ...reviewsEntryMethods,
     ...themeSwitchMethods,
+    ...headerFoldMethods,
     // Phase 3a 外置的方法组
     ...clipboardBridgeMethods,
     // Phase 3b 外置的方法组
@@ -5626,6 +5781,7 @@ export default {
       return this.leaveWorkbench(`/pages/project-overview/project-overview?id=${encodeURIComponent(projectId)}&openFileId=${encodeURIComponent(fileId)}`)
     },
     ...calendarTabMethods,
+    ...projectOverviewPaneMethods,
     ...pluginWorkspaceTabMethods,
     ...tmeetTabMethods,
     ...builtinWorkflowTabMethods,
@@ -5741,7 +5897,7 @@ export default {
           : ''
         if (activeTitle) parts.push(activeTitle)
         if (this.hasNamedProject && this.project && this.project.name) parts.push(this.project.name)
-        parts.push('AI WorkDeck')
+        parts.push(this.$t('common.productName'))
         document.title = parts.join(' — ')
       } catch (e) { /* 标题失败不影响功能 */ }
     },
@@ -5755,9 +5911,11 @@ export default {
     // 拉取失败时不能显示"没有其他最近项目"——那是把请求失败静默吞成了真实的
     // 空态。改成独立的失败态 + 可点重试；这里单独抽出方法是因为菜单里的重试
     // 项要能重新拉取而不去动 projectSwitcherOpen（它已经是 true）。
+    // 已经有清单时先照旧显示、后台更新：菜单一打开就是完整的，下面几行不会跳。
     async loadSwitcherProjects() {
+      const known = this.switcherProjects.length > 0
       this.switcherLoadFailed = false
-      this.switcherLoading = true
+      this.switcherLoading = !known
       try {
         const projects = await getMyProjects()
         const list = Array.isArray(projects) ? projects : (projects && projects.data) || []
@@ -5766,17 +5924,17 @@ export default {
         this.switcherProjects = [...list].sort((a, b) => rank(a.id) - rank(b.id))
       } catch (e) {
         console.warn('[project-overview] failed to load recent projects for switcher', e)
-        this.switcherProjects = []
-        this.switcherLoadFailed = true
+        if (!known) this.switcherLoadFailed = true
       } finally {
         this.switcherLoading = false
       }
     },
-    showCurrentProjectFiles() {
+    showCurrentProjectFiles(options) {
       if (!this.hasNamedProject) return
       this.leftPaneKey = this.isClientView ? 'dd-files' : 'files'
       this.sidebarCollapsed = false
       uni.setStorageSync(workbenchStorageKey(this.projectId, 'leftPaneKey'), this.leftPaneKey)
+      if (options?.refreshFiles) this.$refs?.fileTree?.loadFiles?.()
     },
     switchToProject(p) {
       this.projectSwitcherOpen = false
@@ -5794,6 +5952,46 @@ export default {
       if (!this.hasNamedProject) return
       this.projectSwitcherOpen = false
       this.toggleLeftPane('home')
+    },
+    /** 下拉里的动作项：回车 / 空格等于点它；Esc 收起下拉，焦点还给切换器按钮 */
+    onSwitcherMenuKeydown(event) {
+      // uni 会把事件换成普通对象，落在哪一项上要从原生事件取
+      const e = window.event && window.event.type === 'keydown' ? window.event : event
+      if (e.isComposing || e.keyCode === 229) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        this.projectSwitcherOpen = false
+        document.querySelector('.project-switcher')?.focus()
+        return
+      }
+      if (e.key !== 'Enter' && e.key !== ' ') return
+      const item = e.target.closest('.switcher-item[tabindex]')
+      if (!item) return
+      e.preventDefault()
+      if (!e.repeat) item.click()
+    },
+    /**
+     * 下拉开着时 Tab 在它里面循环（同 AssignmentsPanel.onTab）。桌面端后面压着编辑器框体，
+     * utils/modalFocusGuard.js 会把 Tab 圈进盖住框体的那层遮罩，而菜单是遮罩的兄弟节点、不在里面，
+     * 焦点就停在空遮罩上。挂在 window 捕获段先接住，守卫看到已处理就让路。
+     */
+    trapSwitcherTab(open) {
+      if (this._switcherKeydown) window.removeEventListener('keydown', this._switcherKeydown, true)
+      this._switcherKeydown = open ? (event) => this.onSwitcherTab(event) : null
+      if (open) window.addEventListener('keydown', this._switcherKeydown, true)
+    },
+    onSwitcherTab(event) {
+      if (event.isComposing || event.keyCode === 229) return
+      const menu = document.querySelector('.switcher-menu')
+      if (!menu) return
+      if (event.key === 'Escape' && !menu.contains(document.activeElement)) return this.onSwitcherMenuKeydown(event)
+      if (event.key !== 'Tab') return
+      event.preventDefault()
+      event.stopPropagation()
+      const stops = [...menu.querySelectorAll('input, [tabindex="0"]')]
+      const at = stops.indexOf(document.activeElement)
+      const next = event.shiftKey ? stops[(at <= 0 ? stops.length : at) - 1] : stops[(at + 1) % stops.length]
+      next?.focus()
     },
     openMatterArchive(mode = 'export') {
       if (this.isClientView) return
@@ -5839,9 +6037,12 @@ export default {
       if (this.flushTabSnapshot) this.flushTabSnapshot()
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
+          if (Object.values(this._libreRefs || {}).some(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')) {
+            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'), content: this.$t('editor.invalidDocxSave'),
+              showCancel: false, confirmText: this.$t('editor.keepEditing') })
+          } else uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
         }
       } catch (e) {
@@ -5849,6 +6050,10 @@ export default {
         uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
         return false
       }
+      // 概览各栏没存上的改动（dev-board#2954）：先补存，存不上点名栏位让用户选。
+      // 欢迎页命令在途时沿用它那一次离开（同一个期限、同一个决定），否则这是一次单独的离开
+      const attempt = (options && options.leaveAttempt) || this._leaveAttempt || leaveAttempt()
+      if (!restartRecovery && !(await confirmLeaveWithDrafts(this.projectId, attempt))) return false
       if (!canNavigate()) return false
       if (beforeNavigate) await beforeNavigate()
       await new Promise((resolve, reject) => uni.reLaunch({ url, success: resolve, fail: reject }))
@@ -5859,10 +6064,10 @@ export default {
       this.projectSwitcherOpen = false
       this.openProjectsPane()
     },
-    // 切换器底部「关闭项目」：先落盘，再走菜单同一条命令 file.closeProject（app:closeProject）
+    // 切换器底部「关闭项目」与菜单「关闭项目」走同一个离开出口：先落盘、问一次没存上的案件信息，再关（dev-board#2954）
     async closeProjectFromSwitcher() {
       this.projectSwitcherOpen = false
-      await this.runWelcomeCommand('file.closeProject')
+      await this.leaveWorkbench('/pages/project-list/project-list')
     },
     // 日程（命令「日程」、账户下拉「我的日程」）：中栏日程标签（dev-board#1048），不再离开工作台
     goCalendar() {
@@ -5870,6 +6075,7 @@ export default {
     },
     // ---------- 事项（dev-board#899）：工作台唯一的 TaskDialog ----------
     openTaskDialog({ mode = 'create', task = null, presetFileIds = [] } = {}) {
+      if (this.isClientView) return
       // 无项目态（dev-board#1047）：日程面板读的是全部项目的事项，新建走全局形态——
       // TaskDialog 不锁项目、给一个项目下拉（候选拉一次项目清单）
       if (!this.hasNamedProject) this.loadTaskDialogProjects()
@@ -5966,7 +6172,7 @@ export default {
         }
         if (path) await host.fs.showItemInFolder(path)
       } catch (e) {
-        uni.showToast({ title: errorText(e, this.$t('workbench.revealFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t(revealFailedKey())), icon: 'none' })
       }
     },
     // 文件树右键「发送…」/ 菜单「文件 > 发送…」（dev-board#382）：后端解析物理路径，
@@ -6412,6 +6618,24 @@ export default {
     // ==================== Desensitize Handlers ====================
     prepareSensitiveFile(fileId) {
         return saveSensitiveInput(fileId, this._libreRefs, this._plainTextRefs)
+    },
+    /** 脱敏副本刚生成（dev-board#2801）：问一次原件还给不给 AI 看，默认不给。 */
+    async askAiAccessAfterRedaction(fileId, copy, exposedNames = []) {
+        const projectId = this.projectId
+        const isCurrent = () => String(this.projectId) === String(projectId)
+        try {
+            const resp = await getProjectFiles(projectId, null, true)
+            const file = (Array.isArray(resp) ? resp : resp?.data || []).find(item => String(item.id) === String(fileId))
+            if (!file || !isCurrent()) return
+            const changed = await changeAiAccess({
+                projectId, file, blocked: true, copy, exposedNames, isCurrent,
+                openSettings: o => this.openSettingsTab(o),
+                openVault: path => this.openVaultTab(path ? { path } : {})
+            })
+            if (changed) await this.$refs.fileTree?.loadFiles?.()
+        } catch (error) {
+            uni.showToast({ title: this.$t('fileTree.aiAccessFailed'), icon: 'none' })
+        }
     },
     // 第二个参数是给面板的同步回执：没回执，面板就把「选择器打不开」显示出来，
     // 而不是让用户对着一个毫无反应的「浏览」按钮猜（dev-board B6）。
@@ -6971,7 +7195,7 @@ export default {
       // 用户「退出登录」等于顺手丢掉最后几秒的修改。
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
           uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
@@ -7114,6 +7338,8 @@ export default {
       const tree = this.$refs.fileTree
       const all = [...((tree && tree.allFiles) || []), ...((tree && tree.files) || [])]
       const used = new Set(all.filter((f) => f && (f.parentId == null)).map((f) => String(f.name || '').toLocaleLowerCase()))
+      // 左栏收起时资源管理器没挂载，根目录的名字从概览那份清单里取
+      for (const known of this.overviewRootNames?.() || []) used.add(known.toLocaleLowerCase())
       let name = base + ext
       let n = 2
       while (used.has(name.toLocaleLowerCase())) name = `${base} (${n++})${ext}`
@@ -7151,10 +7377,11 @@ export default {
       }
       this._windowResizeHandler = () => this.handleResponsiveResize()
       window.addEventListener('resize', this._windowResizeHandler, { passive: true })
-      this.$nextTick(() => this.handleResponsiveResize())
+      this.$nextTick(() => { this.handleResponsiveResize(); this.setupHeaderFold() })
     },
     teardownResponsiveListener() {
       if (typeof window === 'undefined') return
+      this.teardownHeaderFold()
       if (this._railFitObserver) { this._railFitObserver.disconnect(); this._railFitObserver = null }
       if (this._windowResizeHandler) {
         window.removeEventListener('resize', this._windowResizeHandler)
@@ -7211,6 +7438,7 @@ export default {
       if (!dropped()) return
       others.forEach((e) => { e.style.display = 'none' })
       if (!dropped() || !chip) return
+      if (chip.offsetWidth <= 22) return // already a dot (headerFold.js): nothing left to give, it would only slide over the lead
       chip.style.minWidth = '0px'
       if (row) row.style.minWidth = ''
       meta.style.flexShrink = '0'
@@ -7371,7 +7599,7 @@ export default {
     // OCR 帧处理与动作方法组已外置（Phase 3b） → ./ocrActions.js
     // 录制开关是全局持久化的（activityTracker 自己存），这里只管本页恢复 / 挂起计时
     startActivityTracking() {
-        if (!this.hasNamedProject) return
+        if (!this.hasNamedProject || this.isClientView) return
         activityTracker.start()
         this.isRecording = activityTracker.getRecordingState()
         if (this.isRecording) this.trackCurrentTab()
@@ -7380,7 +7608,7 @@ export default {
         if (this.isRecording && activityTracker.takeDefaultOnNotice()) {
             showDialog({
                 title: this.$t('workbench.recordingDefaultOnTitle'),
-                content: this.$t('workbench.recordingDefaultOnBody'),
+                content: this.isDesktopApp ? this.$t('workbench.recordingDefaultOnBody') : this.$t('workbenchOps.recordingDefaultOnBodyWeb'),
                 showCancel: false,
                 optionLabel: this.$t('workbench.recordingDefaultOnTurnOff'),
                 optionChecked: false
@@ -7413,7 +7641,7 @@ export default {
     },
 
     toggleRecording() {
-        if (!this.hasNamedProject) return
+        if (!this.hasNamedProject || this.isClientView) return
         const newState = activityTracker.toggleRecording()
         this.isRecording = newState
 
@@ -7665,6 +7893,7 @@ export default {
         if (data.projectType === 'ASSISTANT') { this.leaveHiddenWorkspace(this._deepLinkConversation); return }
         this.project = data
         this.projectInfoLoaded = true
+        this.projectInfoFailed = false
         if (this.isLooseWorkspace) {
           this.projectSwitcherOpen = false
           this.projectMembers = []
@@ -7692,6 +7921,7 @@ export default {
         this.ensureStagingFolder().then(() => this.loadStagingFiles())
       } catch (e) {
         console.error('加载项目详情失败', e)
+        if (projectId === this.projectId && request === this._permissionProjectRequest && !this.projectInfoLoaded) this.projectInfoFailed = true
       }
     },
     /**
@@ -7719,6 +7949,8 @@ export default {
         const current = () => !this._collabDisposed && projectId === this.projectId
           && request === this._permissionMembersRequest
         this.localProjectMembersLoaded = false
+        this.armIdentityDeadline?.()
+        // 上一次读失败的结论留到这次有结果再改：先清掉的话，客户的左栏会在重查期间闪出动态
         let local = []
         try {
             const res = await getProjectMembers(projectId)
@@ -7727,11 +7959,18 @@ export default {
             local = res.data
         } catch (e) {
             console.error('Failed to load project members', e)
+            if (current()) {
+              this.projectMembersFailed = true
+              this.forgetOverviewAccess?.(e)
+              this.onMembersConcluded?.()
+            }
             return
         }
         this.localProjectMembers = local.map(member => ({ ...member }))
         this.localProjectMembersProjectId = projectId
         this.localProjectMembersLoaded = true
+        this.projectMembersFailed = false
+        this.onMembersConcluded?.()
         // 本机名单先落地；云端网络结果只更新展示，不改变本机权限快照。
         this.projectMembers = local
         this._membersMissingCloud = !(this.collabCloud && this.collabCloud.linked)
@@ -7795,6 +8034,7 @@ export default {
           }
           this[pane === 'left' ? 'activeFileIdLeft' : 'activeFileIdRight'] = existing.id
           this.focusedPane = pane
+          if (typeof uni !== 'undefined' && uni.$emit) uni.$emit('awd:settings-activated')
           this.$nextTick(() => this.triggerWorkbenchResize())
           return
         }
@@ -7842,15 +8082,18 @@ export default {
       this.loadRealUserInfo()
     },
     /** 离开 / 可能离开工作台前的落盘（leaveWorkbench 的前半截）。落不下来就提示并返回 false。 */
-    async flushBeforeLeaving() {
+    async flushBeforeLeaving(attempt = leaveAttempt()) {
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
+          if (Object.values(this._libreRefs || {}).some(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')) {
+            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'), content: this.$t('editor.invalidDocxSave'),
+              showCancel: false, confirmText: this.$t('editor.keepEditing') })
+          } else uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
         }
-        return true
+        return await confirmLeaveWithDrafts(this.projectId, attempt)
       } catch (e) {
         console.warn('[project-overview] flush before leaving failed', e)
         uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
@@ -7860,13 +8103,13 @@ export default {
     // 当前目录删除前完成保存与版本确认，删除后不再重复可取消的离开检查。
     async deleteWorkspaceProject(id) {
       if (this.isClientView) return false
+      const remove = () => deleteProjectAndTell(id, { deleteProject, dialog: showDialog, t: (k, p) => this.$t(k, p) })
       if (Number(id) === Number(this.projectId)) {
         return this.leaveWorkbench('/pages/project-overview/project-overview', {
-          beforeNavigate: () => deleteProject(id),
+          beforeNavigate: remove,
         })
       }
-      await deleteProject(id)
-      return true
+      return remove()
     },
     // ---------- 欢迎标签与旧项目入口兼容 ----------
     /** 旧项目入口统一打开欢迎标签中的完整目录。 */
@@ -7889,10 +8132,18 @@ export default {
     async onWelcomeOpenFile() {
       await this.runWelcomeCommand('file.openFile')
     },
+    // 一次欢迎页命令是一次离开：落盘时的检查和随后 leaveWorkbench 的检查共用一个 attempt（dev-board#2954 N4/N5）。
+    // 命令结束（导航了、取消了选择器、失败了）就丢掉，之后的离开、退出从头再问
     async runWelcomeCommand(commandId) {
-      if (!(await this.flushBeforeLeaving())) return
-      const { runCommandById } = await import('@/utils/appMenuBridge.js')
-      await runCommandById(commandId)
+      const attempt = leaveAttempt()
+      this._leaveAttempt = attempt
+      try {
+        if (!(await this.flushBeforeLeaving(attempt))) return
+        const { runCommandById } = await import('@/utils/appMenuBridge.js')
+        await runCommandById(commandId)
+      } finally {
+        if (this._leaveAttempt === attempt) this._leaveAttempt = null
+      }
     },
     setShowWelcomeOnStartup(on) {
       this.showWelcomeOnStartup = !!on
@@ -7932,7 +8183,8 @@ export default {
           host.update ? host.update.status() : Promise.resolve(null),
         ])
         const unwrap = (v) => (v && v.value !== undefined ? v.value : v)
-        const items = (res && res.components) || []
+        let items = (res && res.components) || []
+        if (!IS_DEFAULT_BRAND) items = await offeredComponents(items, { hasPacks: HAS_PACKS, packInfo })
         const promptedPackIds = unwrap(promptedPacks)
         this.optionalComponentsAppVersion = (status && status.appVersion) || ''
         const shouldShow = shouldPromptOptionalComponents({
@@ -8040,6 +8292,7 @@ export default {
     toggleAiPanel() {
       // 无项目态右栏 AI 不渲染（会话按项目隔离，spec 2026-09-29 §4），菜单 / 快捷键进来也不开
       if (!this.hasProject) return
+      if (this.isClientView) return // 客户成员没有这块面板
       // 对话模式下主屏就是对话，关闭按钮不收起 AI 面板
       if (this.isChatMode) return
       this.showAiPanel = !this.showAiPanel
@@ -8167,6 +8420,7 @@ export default {
             f.name = src.name
             changed = true
           }
+          if (!!f.aiBlocked !== !!src.aiBlocked) f.aiBlocked = src.aiBlocked === true
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'fileSize')) f.fileSize = src.fileSize
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'wpsFileId') && src.wpsFileId !== f.wpsFileId) {
             this.evictPdfKeepAlive(pane, f.id, { includeActive: false })
@@ -8480,7 +8734,8 @@ export default {
       } else if (type === 'export') {
         this.openExportDialog(msg)
       } else if (type === 'save-vault') {
-        this.openVaultSave({ markdown: (msg && msg.content) || '' }, vaultNoteNameFromMarkdown(msg && msg.content))
+        const md = stripLeadingBlankLines((msg && msg.content) || '')
+        this.openVaultSave({ markdown: md }, vaultNoteNameFromMarkdown(md))
       }
     },
 
@@ -8556,6 +8811,7 @@ export default {
       if (!fileId || [...this.leftFiles, ...this.rightFiles].some(tab => tab.workspaceProjectId && String(tab.id) === String(fileId))) return null
       return {
         fileId: Number(fileId),
+        aiBlocked: this.editorHoldsAiBlockedFile(),
         executor: (action, params) => ex.executeCommand(action, params || {})
       }
     },
@@ -9148,7 +9404,7 @@ export default {
            ? file.name.substring(0, maxLen) + '...'
            : file.name
 
-       // Use AI WorkDeck brand colors for the tag
+       // Use the brand colors for the tag
        const tagHtml = `<span class="ai-tag" contenteditable="false" data-file-id="${file.id || file.fileId}" data-full-name="${file.name}" title="${file.name}" style="background: linear-gradient(135deg, var(--awd-accent) 0%, #2D7A52 100%); color: #FFFFFF; font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 4px; box-shadow: 0 1px 3px rgba(46, 90, 80,0.2);">@${displayName}</span>&nbsp;`
 
 
@@ -9394,7 +9650,7 @@ export default {
           uni.$emit('awd:plugin-sidebar-command', payload)
         }, 80)
       }
-      if (payload.aiPrompt) {
+      if (payload.aiPrompt && !this.isClientView) {
         this.showAiPanel = true
         this.aiPanelMounted = true
         this.$nextTick(() => {
@@ -9961,7 +10217,7 @@ export default {
         }
     },
     initializeChatViewMode(query = {}) {
-      this.viewMode = resolveInitialViewMode({
+      this.viewMode = this.isClientView ? 'ide' : resolveInitialViewMode({
         queryMode: query.mode,
         startupEntryMode: uni.getStorageSync(STARTUP_ENTRY_MODE_KEY),
         lastViewMode: uni.getStorageSync(VIEW_MODE_STORAGE_KEY),
@@ -10030,6 +10286,7 @@ export default {
 
     async switchViewMode(targetMode, options = {}) {
       const mode = normalizeViewMode(targetMode)
+      if (mode === 'chat' && this.isClientView) return false
       if (mode === 'chat') {
         try {
           if (!this.hasProject) await this.ensureScratchWorkspaceLoaded()

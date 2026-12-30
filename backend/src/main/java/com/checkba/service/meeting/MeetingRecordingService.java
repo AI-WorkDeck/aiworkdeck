@@ -63,6 +63,10 @@ public class MeetingRecordingService {
     private final ProjectFileService projectFileService;
     private final com.checkba.storage.StorageServiceFactory storageServiceFactory;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.mobile.CloudStorageQuotaService cloudStorageQuota;
 
     /**
      * 开始录音：建会议记录 + 在「会议录音」文件夹下建音频文件占位（前端拿 audioFileId 分片追加上传）。
@@ -206,7 +210,7 @@ public class MeetingRecordingService {
         if (durationMs != null && durationMs > 0) {
             meeting.setDurationMs(durationMs);
         }
-        return meetingRepository.save(meeting);
+        return meetingRepository.saveExisting(meeting);
     }
 
     @Transactional
@@ -215,7 +219,7 @@ public class MeetingRecordingService {
         if (title != null && !title.isBlank()) {
             meeting.setTitle(title.trim());
         }
-        return meetingRepository.save(meeting);
+        return meetingRepository.saveExisting(meeting);
     }
 
     @Transactional
@@ -227,7 +231,7 @@ public class MeetingRecordingService {
             throw new IllegalArgumentException(LangText.of(
                     "说话人名称格式非法", "Invalid speaker name format"));
         }
-        return meetingRepository.save(meeting);
+        return meetingRepository.saveExisting(meeting);
     }
 
     /**
@@ -240,7 +244,7 @@ public class MeetingRecordingService {
     @Transactional
     public void delete(Long meetingId, Long userId) {
         MeetingRecording meeting = get(meetingId);
-        meetingRepository.delete(meeting);
+        meetingRepository.deleteWithOriginals(meetingId);
         if (meeting.getAudioFileId() != null && !Boolean.FALSE.equals(meeting.getOwnsAudioFile())) {
             try {
                 projectFileService.delete(meeting.getAudioFileId(), userId);
@@ -276,6 +280,12 @@ public class MeetingRecordingService {
         String custom = names.get(speakerId);
         if (custom != null && !custom.isBlank()) return custom;
         return LangText.of("说话人" + speakerId, "Speaker " + speakerId);
+    }
+
+    /** Caller must use the same source-file read permission as the recording. */
+    public List<com.checkba.model.entity.MeetingTranscriptOriginal> originals(Long meetingId) {
+        meetingRepository.preserveLegacy(meetingId);
+        return meetingRepository.readOriginals(meetingId);
     }
 
     /** 转写稿渲染成纯文本（AI 工具与导出共用）。 */
@@ -333,11 +343,13 @@ public class MeetingRecordingService {
                     "暂无转写内容可导出", "There is no transcript to export yet"));
         }
         byte[] docx = buildTranscriptDocx(meeting.getTitle(), text);
+        lockForWriting(meeting.getProjectId());
         ProjectFile folder = ensureFolder(meeting.getProjectId(), userId);
         String name = LangText.of("转写稿_", "Transcript_") + sanitize(meeting.getTitle()) + ".docx";
         ProjectFile file = projectFileService.createFile(meeting.getProjectId(), folder.getId(),
                 name, "docx", (long) docx.length, null, null, userId, ProjectFileService.ConflictPolicy.RENAME);
         storageServiceFactory.getStorageService().save(file.getFilePath(), new ByteArrayInputStream(docx));
+        keepFromAiLike(meeting, file);
         return new ExportResult(file, folder.getName());
     }
 
@@ -451,12 +463,28 @@ public class MeetingRecordingService {
         lines.add(LangText.of("日期：", "Date: "));
         String title = LangText.of("访谈笔录", "Interview Record") + " - " + meeting.getTitle();
         byte[] docx = buildDocx(title, String.join("\n", lines));
+        lockForWriting(meeting.getProjectId());
         ProjectFile folder = ensureFolder(meeting.getProjectId(), userId);
         String name = LangText.of("访谈笔录-", "Interview Record-") + sanitize(meeting.getTitle()) + ".docx";
         ProjectFile file = projectFileService.createFile(meeting.getProjectId(), folder.getId(),
                 name, "docx", (long) docx.length, null, null, userId, ProjectFileService.ConflictPolicy.RENAME);
         storageServiceFactory.getStorageService().save(file.getFilePath(), new ByteArrayInputStream(docx));
+        keepFromAiLike(meeting, file);
         return file;
+    }
+
+    /** A source marked as not for the AI at this moment must not miss the new file. Creating the file on the cloud locks the account, so that comes first. */
+    private void lockForWriting(Long projectId) {
+        if (cloudStorageQuota != null) cloudStorageQuota.lockProjectForWrite(projectId);
+        if (fileAccess != null) fileAccess.lockSources(projectId);
+    }
+
+    /** What is written from a recording holds its words, so it follows the recording's mark (dev-board#2801) and the materials its names came from (#484). */
+    private void keepFromAiLike(MeetingRecording meeting, ProjectFile file) {
+        if (fileAccess != null) fileAccess.recordTranscriptSources(file, meeting);
+        if (meeting.getAudioFileId() == null) return;
+        projectFileRepository.findById(meeting.getAudioFileId()).ifPresent(audio ->
+                com.checkba.service.ProjectFileAccessService.inheritAiBlock(projectFileRepository, file, audio));
     }
 
     public String buildTodosKickoffPrompt(MeetingRecording meeting, Map<Long, String> members) {

@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -100,6 +101,23 @@ public class PluginDocService {
         this.deletionListenerProvider = provider;
     }
 
+    private com.checkba.service.ProjectPresence presence;
+
+    @Autowired(required = false)
+    public void setPresence(com.checkba.service.ProjectPresence presence) {
+        this.presence = presence;
+    }
+
+    /** 案卷锁内执行 body；案卷已删按「项目不存在」报，什么都不写（dev-board#3032）。 */
+    private <T> T inCase(Long projectId, Supplier<T> body) {
+        return tx.execute(status -> {
+            if (presence != null && !presence.lock(projectId)) {
+                throw PluginBridgeException.notFound(LangText.of("项目不存在", "Project not found"));
+            }
+            return body.get();
+        });
+    }
+
     // ------------------------------------------------------------------ queries
 
     public List<Map<String, Object>> list(String pluginId, Long projectId, String kind) {
@@ -109,6 +127,10 @@ public class PluginDocService {
             out.add(view(d));
         }
         return out;
+    }
+
+    public boolean exists(String docId) {
+        return docs.existsById(docId);
     }
 
     /** 文档存在且属于 (插件, 项目)；否则 not_found（不区分「别人的」与「不存在」）。 */
@@ -146,8 +168,10 @@ public class PluginDocService {
             d.setUpdatedBy(userId);
             d.setCreatedAt(now);
             d.setUpdatedAt(now);
-            docs.save(d);
-            return view(d);
+            return inCase(projectId, () -> {
+                docs.save(d);
+                return view(d);
+            });
         }
     }
 
@@ -248,7 +272,7 @@ public class PluginDocService {
         touched.addAll(expected.keySet());
 
         synchronized (lock(docId)) {
-            return tx.execute(status -> {
+            return inCase(projectId, () -> {
                 PluginDoc d = require(pluginId, projectId, docId);
                 Map<String, PluginDocEntry> current = new HashMap<>();
                 if (!touched.isEmpty()) {
@@ -343,6 +367,16 @@ public class PluginDocService {
         }
     }
 
+    /**
+     * 调用方要把本文档的 {@link #patch} 与自己的写库放进同一个事务时用（要么都提交要么都回滚）。
+     * 文档锁一直持有到提交之后：patch 自己的锁在事务提交前就放掉了，别人会读着旧版本号把这次写入盖掉。
+     */
+    public <T> T inDocTransaction(String docId, Supplier<T> work) {
+        synchronized (lock(docId)) {
+            return tx.execute(status -> work.get());
+        }
+    }
+
     public void rename(String pluginId, Long projectId, Long userId, String docId, Object nameRaw) {
         String name = name(nameRaw);
         synchronized (lock(docId)) {
@@ -351,7 +385,7 @@ public class PluginDocService {
             d.setVersion(d.getVersion() + 1);
             d.setUpdatedBy(userId);
             d.setUpdatedAt(LocalDateTime.now());
-            docs.save(d);
+            inCase(projectId, () -> docs.save(d));
         }
     }
 

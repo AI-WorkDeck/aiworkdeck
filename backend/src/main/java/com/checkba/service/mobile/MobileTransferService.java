@@ -13,6 +13,7 @@ import com.checkba.repository.MobileTransferRequestRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectFileService;
+import com.checkba.storage.StorageService;
 import com.checkba.storage.StorageServiceFactory;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -21,17 +22,25 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
@@ -52,6 +61,7 @@ public class MobileTransferService {
     @org.springframework.beans.factory.annotation.Autowired private org.springframework.transaction.PlatformTransactionManager cloudTransactions;
     @org.springframework.beans.factory.annotation.Autowired private CloudStorageQuotaService postpaidQuota;
     @org.springframework.beans.factory.annotation.Autowired private com.checkba.repository.UserRepository cloudUsers;
+    @org.springframework.beans.factory.annotation.Autowired private MobileBillingClient accountBilling;
     private void deleteMeteredBlob(String locator) {
         blobStore.deleteQuietly(locator);
         if(postpaidQuota!=null && postpaidQuota.postpaidEnabled() && blobStore.exists(locator))
@@ -70,6 +80,9 @@ public class MobileTransferService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private ProjectCatalogService projectCatalog;
+
+    /** 存进项目的那一行在 metaJson 里记下的请求标识。 */
+    private static final String PULL_ID = "mobilePullId";
 
     static final String KIND_LIST = "LIST";
     static final String KIND_PULL = "PULL";
@@ -93,6 +106,12 @@ public class MobileTransferService {
 
     /** /commands 的 hot 窗口：5 分钟内有活跃行即让 B 进入短轮询档。 */
     private static final Duration HOT_WINDOW = Duration.ofMinutes(5);
+
+    /** 刚结束的行先让结束它的那次请求自己退款，过了这个时间还没退成的才补退。 */
+    private static final Duration REFUND_IN_PROGRESS = Duration.ofMinutes(1);
+
+    /** 同一笔被同时存两次都存不进时，后到的最多等先到的退款这么久；等待时不占账户锁。 */
+    private static final Duration REFUND_WAIT = Duration.ofSeconds(10);
 
     /** save-to-project 落盘根目录名。 */
     private static final String TRANSFER_ROOT_FOLDER = "跨设备文件";
@@ -140,9 +159,46 @@ public class MobileTransferService {
             // 官网内部记账口拒收 bytes<=0（400），而文件行的 fileSize 可能是 0/null——
             // 出站一律钉下限 1 字节（计价向上取整=最低 1 Credit），别让空文件打出误导性的
             // 「计费服务暂不可用」。charge() 同款。
-            return billing.quote(requireAccountId(userId), Math.max(1, bytes));
+            String accountId = requireAccountId(userId);
+            TransferBillingClient.QuoteResult q = billing.quote(accountId, Math.max(1, bytes));
+            return q.currency() != null ? q : new TransferBillingClient.QuoteResult(
+                    q.credits(), q.exactCents(), q.balanceCents(), currencyOf(accountId));
         } catch (TransferBillingClient.TransferBillingException e) {
             throw translate(e);
+        }
+    }
+
+    /** 官网的报价没带币种时，用同一账户的余额回答里的；问不到就是 null，界面不给确认按钮（dev-board#2827）。 */
+    private String currencyOf(String accountId) {
+        try {
+            return accountBilling.currency(accountId);
+        } catch (RuntimeException e) {
+            log.warn("跨设备传输报价取不到币种: {}", e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /** 要存进云项目的那一笔的报价：先查存不存得进，存不进直接拒绝，不让用户看到报价后去确认。 */
+    public TransferBillingClient.QuoteResult quote(Long userId, long bytes, Long saveProjectId) {
+        if (saveProjectId != null) requireSavable(userId, saveProjectId, bytes);
+        return quote(userId, bytes);
+    }
+
+    /**
+     * 扣费之前就查明这份文件存不存得进目标云项目，规则与 {@link #saveToProject} 落盘前用的是同一套。
+     * 文件清单可能没有大小（0），按至少 1 字节查：没有云空间的账户一个字节也存不进。
+     */
+    private void requireSavable(Long userId, Long projectId, long size) {
+        requireAccountId(userId); // 账户没关联官网时说的是「没关联」，不是「没有空间」
+        requireOwnProject(userId, projectId);
+        if (postpaidQuota != null) postpaidQuota.requireProjectCapacity(projectId, Math.max(1, size));
+    }
+
+    private void requireOwnProject(Long userId, Long projectId) {
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new IllegalArgumentException(LangText.of("项目不存在", "Project not found")));
+        if (!userId.equals(project.getUserId())) {
+            throw new IllegalArgumentException(LangText.of("无权访问该项目", "You do not have access to this project"));
         }
     }
 
@@ -155,6 +211,7 @@ public class MobileTransferService {
         requireDeviceId(deviceId);
         requireProjectKey(projectKey);
         requireOnline(userId, deviceId);
+        String key = truncate(projectKey.trim(), 64);
 
         MobileTransferRequest row = new MobileTransferRequest();
         row.setUserId(userId);
@@ -162,11 +219,23 @@ public class MobileTransferService {
         row.setKind(KIND_LIST);
         row.setStatus(STATUS_PENDING);
         row.setDeviceId(deviceId);
-        row.setProjectKey(truncate(projectKey.trim(), 64));
+        row.setProjectKey(key);
         LocalDateTime now = LocalDateTime.now();
         row.setCreatedAt(now);
         row.setUpdatedAt(now);
-        SavedRow saved = saveOrIdempotent(userId, requestId, row);
+        SavedRow saved;
+        try {
+            // 与案卷删除排队，提交以后才按门铃
+            saved = new TransactionTemplate(cloudTransactions).execute(status -> {
+                lockAccount(userId);
+                Optional<MobileTransferRequest> first = repository.findByUserIdAndRequestId(userId, requestId);
+                if (first.isPresent()) return new SavedRow(first.get(), false);
+                relayStore.requireDeviceProject(userId, deviceId, key);
+                return new SavedRow(repository.save(row), true);
+            });
+        } catch (DataIntegrityViolationException e) {
+            saved = new SavedRow(repository.findByUserIdAndRequestId(userId, requestId).orElseThrow(() -> e), false);
+        }
         // 只有真建了新行才按门铃：并发撞约束拿到的既有行，对方那一笔早已按过
         if (saved.created()) nudgeDesktop(userId, deviceId);
         return saved.row();
@@ -194,7 +263,7 @@ public class MobileTransferService {
     }
 
     /**
-     * 建 PULL 请求：在线检查 → 大小上限 → 扣费（幂等键 xfer-requestId）→ 建行。
+     * 建 PULL 请求：在线检查 → 大小上限 →（要存进云项目的）云空间检查 → 扣费（幂等键 xfer-requestId）→ 建行。
      * requestId 撞既有行 = 幂等返回既有行（不重复扣费——既有行早已带着当初扣费的结果）。
      */
     @org.springframework.transaction.annotation.Transactional
@@ -207,8 +276,27 @@ public class MobileTransferService {
     @org.springframework.transaction.annotation.Transactional
     public MobileTransferRequest pull(Long userId, String deviceId, String projectKey, String remoteFileId,
             String fileName, long fileSize, String requestId, boolean previewOnly) {
+        return createPull(userId, deviceId, projectKey, remoteFileId, fileName, fileSize, requestId, previewOnly, null);
+    }
+
+    /**
+     * 各端拉取的入口。带 saveProjectId 的（Office/WPS 窗格要存进云项目）存不进就在扣费之前拒绝；手机和桌面端直接取字节
+     * （content + ack），不占云空间，不带它；旧窗格也没带。
+     * 没拿到答复的会用同一个 requestId 重发，所以先锁账户再查重：两次同时到，后到的等先到的记下来，返回同一笔，不再扣，
+     * 也走不到会失败的那几步。
+     */
+    @Transactional
+    public MobileTransferRequest pullIntoProject(Long userId, String deviceId, String projectKey, String remoteFileId,
+            String fileName, long fileSize, String requestId, Long saveProjectId) {
+        lockAccount(userId);
+        return createPull(userId, deviceId, projectKey, remoteFileId, fileName, fileSize, requestId, false, saveProjectId);
+    }
+
+    private MobileTransferRequest createPull(Long userId, String deviceId, String projectKey, String remoteFileId,
+            String fileName, long fileSize, String requestId, boolean previewOnly, Long saveProjectId) {
         requireCloudPublication(userId);
         requireRequestId(requestId);
+        lockAccount(userId); // 与案卷删除排队：不会扣了费才发现案卷已删
         Optional<MobileTransferRequest> existing = repository.findByUserIdAndRequestId(userId, requestId);
         if (existing.isPresent()) {
             MobileTransferRequest row = existing.get();
@@ -226,8 +314,10 @@ public class MobileTransferService {
             throw new IllegalArgumentException(LangText.of("缺少文件名", "Missing file name"));
         }
         requireOnline(userId, deviceId);
+        relayStore.requireDeviceProject(userId, deviceId, truncate(projectKey.trim(), 64));
         long size = Math.max(0, fileSize);
         requireSizeLimit(size);
+        if (saveProjectId != null) requireSavable(userId, saveProjectId, size);
 
         TransferBillingClient.ChargeResult charge = charge(userId, size, "xfer-" + requestId, requestId);
 
@@ -254,13 +344,112 @@ public class MobileTransferService {
     }
 
     /**
-     * PULL STAGED → 存进 A 自己的云项目：字节先落盘后 createFile（顺序同
-     * MobileRelayClientService.landAndAck），落 跨设备文件/YYYY-MM-DD/原名+requestId前8位。
-     * 幂等：已 DELIVERED 再调，按同名文件查到即返回；STAGED 内部重试按同名文件跳过重复落盘。
+     * PULL STAGED → 存进 A 自己的云项目：字节先写临时文件、无覆盖地移到位，再带着 metaJson.mobilePullId
+     * （= requestId）登记，落 跨设备文件/YYYY-MM-DD/原名+requestId前8位。位置被别的内容占着（回收站里的、没登记的、
+     * 在用的另一份）就加编号另存，原有的不动。
+     * 幂等：已 DELIVERED 再调，按编号查到即返回（早期登记没有编号，按同名查）；STAGED 重试只认内容一致的同名文件。
+     * 没有云空间或已满而存不进：这笔当场结束并退款（{@link #closeRefusedSave}），不看窗格是新是旧。
      */
-    @Transactional
     public Map<String, Object> saveToProject(Long userId, Long id, Long projectId) {
+        try {
+            return new TransactionTemplate(cloudTransactions).execute(status -> saveStaged(userId, id, projectId));
+        } catch (CloudNoSpaceException | CloudQuotaFullException refused) {
+            // 上面的事务已经撤回，账户锁也放开了
+            closeRefusedSave(userId, id, refused.getMessage());
+            throw refused;
+        } catch (PullEndedException ended) {
+            awaitRefund(id);
+            throw ended;
+        }
+    }
+
+    /** 这一笔已经失败或过期。 */
+    private static final class PullEndedException extends IllegalArgumentException {
+        PullEndedException() {
+            super(LangText.of("这次拉取已经结束，请重新拉取这个文件", "This pull has ended. Pull the file again."));
+        }
+    }
+
+    /**
+     * 这一笔由别的请求结束：等它退完再答复，窗格收到拒绝时余额已经还原。
+     * 等不到（官网没应答，由 {@link #retryRecentRefunds} 补退）就只说正在处理，不说已经结束。
+     */
+    private void awaitRefund(Long id) {
+        long deadline = System.nanoTime() + REFUND_WAIT.toNanos();
+        while (repository.existsByIdAndStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNull(
+                id, List.of(STATUS_FAILED, STATUS_EXPIRED))) {
+            boolean stop = System.nanoTime() >= deadline;
+            if (!stop) {
+                try {
+                    Thread.sleep(200);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    stop = true;
+                }
+            }
+            if (stop) throw stillProcessing();
+        }
+    }
+
+    private static IllegalArgumentException stillProcessing() {
+        return new IllegalArgumentException(LangText.of(
+                "这次拉取还在处理，请过几分钟再试", "This pull is still being processed. Try again in a few minutes."));
+    }
+
+    /**
+     * 存不进的那一笔当场结清；正常返回就是钱已经退了，调用方可以答复「存不进」。没结清的一律只说还在处理：
+     * 退款没成功的由 {@link #retryRecentRefunds} 再退；连「失败」都没能提交的（等账户锁超时等）
+     * 在行上记下拒绝原因，由同一个任务结束并退款。
+     */
+    private void closeRefusedSave(Long userId, Long id, String reason) {
+        MobileTransferRequest closed;
+        try {
+            closed = endRefused(userId, id, reason);
+        } catch (RuntimeException e) {
+            log.error("跨设备传输：存不进的那一笔没有当场结清，几分钟内由补退任务处理 id={}", id, e);
+            try {
+                repository.markSaveRefused(id, truncate(reason, 1024), LocalDateTime.now());
+            } catch (RuntimeException markFailed) {
+                log.error("跨设备传输：拒绝记号也没写进去，等用户再存一次或七天清扫 id={}", id, markFailed);
+            }
+            throw stillProcessing();
+        }
+        if (closed == null) awaitRefund(id);
+        else if (closed.getChargedCredits() != null && closed.getRefundedAt() == null) throw stillProcessing();
+    }
+
+    /**
+     * 先提交「失败」，再退款，最后记下已退。提交之后谁也不能再存或再取它，所以不会白拿文件；
+     * 在这中间停了机的，由 {@link #retryRecentRefunds} 按同一个幂等键再退。
+     * 等锁期间别的窗口已经存成功或已经结束的，不动，返回 null。
+     */
+    private MobileTransferRequest endRefused(Long userId, Long id, String reason) {
+        MobileTransferRequest closed = new TransactionTemplate(cloudTransactions).execute(status -> {
+            lockAccount(userId);
+            MobileTransferRequest row = owned(userId, id);
+            if (!STATUS_STAGED.equals(row.getStatus())) return null;
+            row.setStatus(STATUS_FAILED);
+            row.setErrorMessage(truncate(reason, 1024));
+            row.setUpdatedAt(LocalDateTime.now());
+            return repository.save(row);
+        });
+        if (closed == null) return null;
+        releaseOriginal(id);
+        refundClosed(closed);
+        return closed;
+    }
+
+    /**
+     * 同一账户的存、取完确认、报失败、过期排队：先到的办完，后到的再读状态，
+     * 不会一边存成功一边退款。与 push 用的是同一把锁（dev-board#2902）。
+     */
+    private void lockAccount(Long userId) {
+        cloudUsers.lockStorageOwner(userId);
+    }
+
+    private Map<String, Object> saveStaged(Long userId, Long id, Long projectId) {
         requireCloudPublication(userId);
+        lockAccount(userId);
         MobileTransferRequest row = owned(userId, id);
         if (!KIND_PULL.equals(row.getKind())) {
             throw new IllegalArgumentException(LangText.of("该请求不是拉取类型", "This request is not a pull"));
@@ -268,23 +457,24 @@ public class MobileTransferService {
         if (projectId == null) {
             throw new IllegalArgumentException(LangText.of("缺少项目标识", "Missing project id"));
         }
-        Project project = projectRepository.findById(projectId)
-                .orElseThrow(() -> new IllegalArgumentException(LangText.of("项目不存在", "Project not found")));
-        if (!userId.equals(project.getUserId())) {
-            throw new IllegalArgumentException(LangText.of("无权访问该项目", "You do not have access to this project"));
-        }
+        requireOwnProject(userId, projectId);
 
         String dateStr = row.getCreatedAt().toLocalDate().toString();
         String landedName = landedFileName(row.getFileName(), row.getRequestId());
 
         if (STATUS_DELIVERED.equals(row.getStatus())) {
-            ProjectFile existing = findLandedFile(projectId, dateStr, landedName);
+            ProjectFile existing = projectFileService.filesIncludingRecycled(projectId).stream()
+                    .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()) && row.getRequestId().equals(pullId(f)))
+                    .findFirst().orElseGet(() -> findLandedFile(projectId, dateStr, landedName));
             if (existing != null) {
                 return Map.of("fileId", existing.getId(), "name", existing.getName());
             }
             throw new IllegalArgumentException(LangText.of(
                     "该文件已投递，但未能在项目中找到（可能已被移动或删除）",
                     "This file was already delivered but could not be found in the project (it may have been moved or deleted)"));
+        }
+        if (STATUS_FAILED.equals(row.getStatus()) || STATUS_EXPIRED.equals(row.getStatus())) {
+            throw new PullEndedException();
         }
         if (!STATUS_STAGED.equals(row.getStatus())) {
             throw new IllegalArgumentException(LangText.of(
@@ -294,35 +484,135 @@ public class MobileTransferService {
         if(postpaidQuota!=null)postpaidQuota.requireProjectCapacity(projectId,0);
         ProjectFile root = ensureFolder(projectId, null, TRANSFER_ROOT_FOLDER, userId);
         ProjectFile day = ensureFolder(projectId, root.getId(), dateStr, userId);
-        ProjectFile record = projectFileService.getFilesByParent(projectId, day.getId()).stream()
-                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && landedName.equals(f.getName()))
-                .findFirst().orElse(null);
-        if (record == null) {
-            if (row.getStoragePath() == null || !blobStore.exists(row.getStoragePath())) {
-                throw new IllegalArgumentException(LangText.of(
-                        "文件内容不存在，请重新发起拉取", "File content is missing, please start the pull again"));
-            }
-            String storagePath = String.format("projects/%d/%s/%s/%s",
-                    projectId, TRANSFER_ROOT_FOLDER, dateStr, landedName);
-            if(postpaidQuota!=null)postpaidQuota.requireProjectCapacity(projectId,row.getFileSize()==null?0:row.getFileSize());
-            try (InputStream in = blobStore.open(row.getStoragePath())) {
-                storageServiceFactory.getStorageService().save(storagePath, in);
-            } catch (IOException e) {
-                throw new IllegalStateException(LangText.of("文件保存失败", "Failed to save the file"), e);
-            }
-            record = projectFileService.createFile(projectId, day.getId(), landedName,
-                    extractExtension(landedName), row.getFileSize(), storagePath, null, userId);
+        if (row.getStoragePath() == null || !blobStore.exists(row.getStoragePath())) {
+            throw new IllegalArgumentException(LangText.of(
+                    "文件内容不存在，请重新发起拉取", "File content is missing, please start the pull again"));
+        }
+        if(postpaidQuota!=null)postpaidQuota.requireProjectCapacity(projectId,row.getFileSize()==null?0:row.getFileSize());
+        ProjectFile record;
+        try (InputStream in = blobStore.open(row.getStoragePath())) {
+            record = landPulled(projectId, day.getId(), dateStr, landedName, row, in, userId);
+        } catch (IOException e) {
+            throw new IllegalStateException(LangText.of("文件保存失败", "Failed to save the file"), e);
         }
 
-        if (row.getStoragePath() != null) {
-            deleteMeteredBlob(row.getStoragePath());
-            row.setStoragePath(null);
-        }
         row.setStatus(STATUS_DELIVERED);
         row.setUpdatedAt(LocalDateTime.now());
         repository.save(row);
+        // 提交失败时登记和「已送达」都会撤回，只剩中转原件可以重试：等提交成功再删
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { releaseOriginal(id); }
+        });
 
         return Map.of("fileId", record.getId(), "name", record.getName());
+    }
+
+    /** 删掉已送达或已失败那一行的中转原件；确实删掉了才清掉位置，没删成的留给 {@link #cleanupExpired} 再删。 */
+    private void releaseOriginal(Long id) {
+        try {
+            var tx = new TransactionTemplate(cloudTransactions);
+            // afterCommit 时原事务的资源还绑在线程上，要写库必须另开事务
+            tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            tx.executeWithoutResult(status -> {
+                MobileTransferRequest row = repository.findById(id).orElse(null);
+                if (row == null || row.getStoragePath() == null
+                        || !(STATUS_DELIVERED.equals(row.getStatus()) || STATUS_FAILED.equals(row.getStatus()))) return;
+                meterStorageChange(row.getUserId());
+                blobStore.deleteQuietly(row.getStoragePath());
+                if (blobStore.exists(row.getStoragePath())) return;
+                row.setStoragePath(null);
+                repository.save(row);
+            });
+        } catch (RuntimeException e) {
+            log.warn("跨设备传输：中转原件没有删掉，下次定时清理再删 id={}", id, e);
+        }
+    }
+
+    /** 把拉取到的内容放进当天的文件夹并登记；放好以后只登记，不再删。 */
+    private ProjectFile landPulled(Long projectId, Long dayId, String dateStr, String name, MobileTransferRequest row,
+                                   InputStream content, Long userId) throws IOException {
+        StorageService store = storageServiceFactory.getStorageService();
+        String folder = "projects/" + projectId + "/" + TRANSFER_ROOT_FOLDER + "/" + dateStr + "/";
+        String wanted = folder + name;
+        String temp = folder + "~$awd-receive-" + UUID.randomUUID() + ".tmp";
+        String meta = om.writeValueAsString(Map.of(PULL_ID, row.getRequestId()));
+        boolean moved = false;
+        try {
+            MessageDigest digest = MobileRelayClientService.newSha256();
+            store.save(temp, new DigestInputStream(content, digest));
+            String received = HexFormat.of().formatHex(digest.digest());
+            for (ProjectFile f : projectFileService.getFilesByParent(projectId, dayId)) {
+                if (!Boolean.TRUE.equals(f.getIsFolder()) && name.equals(f.getName()) && pullId(f) == null
+                        && MobileRelayClientService.holds(store, f.getFilePath(), received)) return f;
+            }
+            ProjectFileService.NewFilePlace place = projectFileService.availablePlace(projectId, dayId, name);
+            // 上次写完盘、没登记成的同一份：直接登记
+            if (!name.equals(place.name()) && projectFileService.filesIncludingRecycled(projectId).stream()
+                    .noneMatch(f -> MobileRelayClientService.samePath(wanted, f.getFilePath()))
+                    && MobileRelayClientService.holds(store, wanted, received)) {
+                return projectFileService.registerFile(projectId, dayId, name, extractExtension(name),
+                        row.getFileSize(), wanted, meta, userId);
+            }
+            store.moveNew(temp, place.filePath());
+            moved = true;
+            try {
+                return projectFileService.registerFile(projectId, dayId, place.name(), extractExtension(name),
+                        row.getFileSize(), place.filePath(), meta, userId);
+            } catch (CloudNoSpaceException | CloudQuotaFullException refused) {
+                // 放好以后才没了空间：这笔会结束并退款，不再有重试来登记它。本次刚放的、账户锁还在手里，可以删
+                store.delete(place.filePath());
+                throw refused;
+            }
+            // 其他登记失败不删：留下的重试时直接登记
+        } finally {
+            if (!moved) {
+                try {
+                    store.delete(temp);
+                } catch (RuntimeException e) {
+                    log.warn("跨设备传输：临时文件没有删掉（~$ 开头，不进文件列表与版本记录）", e);
+                }
+            }
+        }
+    }
+
+    private String pullId(ProjectFile file) {
+        String meta = file.getMetaJson();
+        if (meta == null || !meta.contains(PULL_ID)) return null;
+        try {
+            return om.readTree(meta).path(PULL_ID).asText(null);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 电脑上的案卷删了（dev-board#3063）：没办完的结束并退款，留下的行只剩核对费用要用的列。可以重复调用。
+     * 先提交「失败」再退款，理由同 {@link #endRefused}；没退成的由 {@link #retryRecentRefunds} 再退。
+     */
+    public void endForDeletedProject(Long userId, String deviceId, String projectKey) {
+        List<MobileTransferRequest> ended = new TransactionTemplate(cloudTransactions).execute(status -> {
+            lockAccount(userId);
+            List<MobileTransferRequest> open = new ArrayList<>();
+            for (MobileTransferRequest row : repository.lockOfProject(userId, deviceId, projectKey)) {
+                if (STATUS_PENDING.equals(row.getStatus()) || STATUS_STAGED.equals(row.getStatus())) {
+                    row.setStatus(STATUS_FAILED);
+                    row.setUpdatedAt(LocalDateTime.now());
+                    open.add(row);
+                }
+                row.setFileName(null);
+                row.setPayloadJson(null);
+                row.setRemoteFileId(null);
+                // 原来的原因里可能有文件名
+                row.setErrorMessage(!STATUS_FAILED.equals(row.getStatus()) ? null : LangText.of(
+                        "电脑上已删除这个项目，传输已结束", "This project was deleted on the computer, so the transfer has ended"));
+                repository.save(row);
+            }
+            return open;
+        });
+        for (MobileTransferRequest row : ended) {
+            releaseOriginal(row.getId());
+            refundClosed(row);
+        }
     }
 
     /** LIST PENDING 或 PULL PENDING 可取消：FAILED(用户取消) + 退款（如已扣）。 */
@@ -357,11 +647,15 @@ public class MobileTransferService {
                                        Long fileId, String requestId) {
         requireCloudPublication(userId);
         requireRequestId(requestId);
+        // 同一账户的投送排队：扣费、退款、中转原件的位置都只认 requestId。两次同时往下走，
+        // 后到的会覆盖先到的原件，它自己失败时还会退掉先到那笔仍有效的扣费
+        cloudUsers.lockStorageOwner(userId);
         Optional<MobileTransferRequest> existing = repository.findByUserIdAndRequestId(userId, requestId);
         if (existing.isPresent()) return existing.get();
 
         requireDeviceId(targetDeviceId);
         requireProjectKey(projectKey);
+        relayStore.requireDeviceProject(userId, targetDeviceId, truncate(projectKey.trim(), 64));
         if (fileId == null) {
             throw new IllegalArgumentException(LangText.of("缺少文件标识", "Missing file id"));
         }
@@ -429,9 +723,10 @@ public class MobileTransferService {
             saved = repository.save(row);
             created = true;
         } catch (DataIntegrityViolationException e) {
-            // 并发撞约束：对方那笔已经提交，我们这份多余的 blob 不需要了（不占配额也不留垃圾）
-            blobStore.deleteQuietly(stored.locator());
+            // 并发撞约束：对方那笔已经提交。locator 由 requestId 决定，对方还没被接收时用的就是同一份，不能删；
+            // 查不出对方那一行时也留着
             saved = repository.findByUserIdAndRequestId(userId, requestId).orElseThrow(() -> e);
+            if (!stored.locator().equals(saved.getStoragePath())) blobStore.deleteQuietly(stored.locator());
             created = false;
         }
         // 与 list/pull 同口径：只有真建了新行才按门铃
@@ -486,6 +781,7 @@ public class MobileTransferService {
     @Transactional
     public void submitFiles(Long userId, Long id, List<Map<String, Object>> files, Integer totalCount) {
         requireCloudPublication(userId);
+        lockAccount(userId); // 案卷删除先到的，这一行已经结束，晚到的清单不收
         MobileTransferRequest row = owned(userId, id);
         if (!KIND_LIST.equals(row.getKind())) {
             throw new IllegalArgumentException(LangText.of("该请求不是清单类型", "This request is not a list"));
@@ -494,6 +790,7 @@ public class MobileTransferService {
         if (!STATUS_PENDING.equals(row.getStatus())) {
             throw new IllegalArgumentException(LangText.of("该请求当前状态不接受应答", "This request cannot accept a reply now"));
         }
+        relayStore.requireDeviceProject(userId, row.getDeviceId(), row.getProjectKey()); // 目录已撤、这一行还没来得及结束
         List<Map<String, Object>> src = files == null ? List.of() : files;
         int receivedCount = src.size();
         Integer knownTotal = totalCount;
@@ -583,6 +880,7 @@ public class MobileTransferService {
     /** POST /{id}/ack：PUSH STAGED → DELIVERED + 删 blob（PULL STAGED 同语义，备用）。 */
     @Transactional
     public void ack(Long userId, Long id) {
+        lockAccount(userId);
         meterStorageChange(userId);
         MobileTransferRequest row = owned(userId, id);
         if (STATUS_DELIVERED.equals(row.getStatus())) return; // 幂等
@@ -606,6 +904,7 @@ public class MobileTransferService {
      */
     @Transactional
     public void fail(Long userId, Long id, String message) {
+        lockAccount(userId);
         meterStorageChange(userId);
         MobileTransferRequest row = owned(userId, id);
         if (isTerminal(row.getStatus())) return; // 幂等：已经是终态
@@ -625,7 +924,7 @@ public class MobileTransferService {
     /**
      * 每小时一次：LIST PENDING>10 分钟、PULL PENDING>24 小时、PULL STAGED>7 天、
      * PUSH STAGED>30 天一律 EXPIRED（含删 blob）；随后统一重试一遍已扣未退的行
-     * （含刚过期的、以及此前 fail/cancel 时退款失败留下的）。
+     * （含刚过期的、以及此前 fail/cancel/存不进时退款失败留下的）。已送达或已失败但中转原件没删掉的，这里再删一次。
      */
     @Scheduled(initialDelay = 10 * 60 * 1000, fixedDelay = 60 * 60 * 1000)
     public void cleanupExpired() {
@@ -642,7 +941,30 @@ public class MobileTransferService {
         if (expired > 0) {
             log.info("跨设备传输 TTL 清理 {} 条", expired);
         }
+        for (String finished : List.of(STATUS_DELIVERED, STATUS_FAILED)) {
+            repository.findByStatusAndStoragePathIsNotNull(finished).forEach(row -> releaseOriginal(row.getId()));
+        }
         retryPendingRefunds();
+    }
+
+    /**
+     * 每两分钟一次：一天以内结束、已扣还没退成的，再退一次（官网没有应答、退款前服务停了）。
+     * 更早的留给每小时的 {@link #cleanupExpired}，免得长期退不掉的（账户已解绑）把日志刷满。
+     * 先把存不进、当时没能结束的那几笔结束并退款；只认带拒绝记号的，正常等着保存的不碰。
+     */
+    @Scheduled(initialDelay = 60 * 1000, fixedDelay = 2 * 60 * 1000)
+    public void retryRecentRefunds() {
+        for (MobileTransferRequest row : repository.findRefusedButOpen()) {
+            try {
+                endRefused(row.getUserId(), row.getId(), row.getPayloadJson());
+            } catch (RuntimeException e) {
+                log.error("跨设备传输：存不进的那一笔仍没结清，下一轮再试 id={}", row.getId(), e);
+            }
+        }
+        LocalDateTime now = LocalDateTime.now();
+        repository.findByStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNullAndUpdatedAtBetween(
+                List.of(STATUS_EXPIRED, STATUS_FAILED), now.minusDays(1), now.minus(REFUND_IN_PROGRESS))
+                .forEach(this::refundClosed);
     }
 
     /** Each expiry holds one owner lock; storage samples and locator retirement commit together. */
@@ -650,6 +972,7 @@ public class MobileTransferService {
         int count=0;
         for(var candidate:rows) {
             Runnable expire=()->{
+                lockAccount(candidate.getUserId());
                 meterStorageChange(candidate.getUserId());
                 var row=repository.findById(candidate.getId()).orElse(null);
                 if(row==null || !java.util.Objects.equals(row.getStatus(),candidate.getStatus()))return;
@@ -671,10 +994,13 @@ public class MobileTransferService {
     private void retryPendingRefunds() {
         List<MobileTransferRequest> pending = repository.findByStatusInAndChargedCreditsIsNotNullAndRefundedAtIsNull(
                 List.of(STATUS_EXPIRED, STATUS_FAILED));
-        for (MobileTransferRequest row : pending) {
-            tryRefund(row);
-            repository.save(row);
-        }
+        pending.forEach(this::refundClosed);
+    }
+
+    /** 已经提交成终态的行：退款，成功才记下时间。只写这一列，不拿读到的旧行盖掉别处刚写的。 */
+    private void refundClosed(MobileTransferRequest row) {
+        tryRefund(row);
+        if (row.getRefundedAt() != null) repository.markRefunded(row.getId(), row.getRefundedAt());
     }
 
     // ==================== 内部 ====================
@@ -731,9 +1057,9 @@ public class MobileTransferService {
     private void checkQuota(Long userId, long declaredSize) {
         long used = mediaInboxRepository.sumPendingBytes(userId) + repository.sumPendingBytes(userId);
         if (used + Math.max(0, declaredSize) > MobileRelayStoreService.QUOTA_BYTES) {
-            throw new IllegalArgumentException(LangText.of(
-                    "云端临时中转空间已满（200MB）：请在桌面端打开 AI WorkDeck 收取已上传的文件后重试",
-                    "Cloud relay storage is full (200MB). Open AI WorkDeck on your desktop to collect pending items, then retry."));
+            throw new IllegalArgumentException(LangText.branded(
+                    "云端临时中转空间已满（200MB）：请在桌面端打开 [[brand]] 收取已上传的文件后重试",
+                    "Cloud relay storage is full (200MB). Open [[brand]] on your desktop to collect pending items, then retry."));
         }
     }
 
@@ -789,22 +1115,10 @@ public class MobileTransferService {
         return switch (e.getKind()) {
             case DISABLED -> new IllegalArgumentException(e.getMessage());
             case UNAVAILABLE -> new IllegalArgumentException(e.getMessage());
-            case NO_CREDITS -> new IllegalArgumentException(LangText.of(
-                    "Credits 余额不足：本次传输预计需要 " + nz(e.getRequiredCredits())
-                            + " Credits，账户当前余额约 " + centsToYuan(e.getAvailableCents()) + " 元，请前往官网充值后重试",
-                    "Insufficient Credits: this transfer needs about " + nz(e.getRequiredCredits())
-                            + " Credits, current balance is about " + centsToYuan(e.getAvailableCents())
-                            + " CNY. Please top up on the website and try again."));
+            case NO_CREDITS -> new IllegalArgumentException(com.checkba.service.account.TopUp.text("creditsUsedUp",
+                    "账户余额不足，请前往官网充值后重试",
+                    "Your balance is insufficient. Top up on the website and try again"));
         };
-    }
-
-    private static int nz(Integer v) {
-        return v == null ? 0 : v;
-    }
-
-    private static String centsToYuan(Long cents) {
-        if (cents == null) return "?";
-        return String.format("%.2f", cents / 100.0);
     }
 
     private static boolean isTerminal(String status) {
@@ -854,7 +1168,7 @@ public class MobileTransferService {
                 .findFirst();
         if (day.isEmpty()) return null;
         return projectFileService.getFilesByParent(projectId, day.get().getId()).stream()
-                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && landedName.equals(f.getName()))
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && landedName.equals(f.getName()) && pullId(f) == null)
                 .findFirst().orElse(null);
     }
 

@@ -885,3 +885,22 @@ for (const change of ['retarget', 'permission', 'permission-roundtrip']) {
     } finally { held.resolve(); await pending; await h.close() }
   })
 }
+
+
+test('save intent snapshots read the actual native model and never invent unsupported evidence', async () => {
+  let revisions = [{ type: 'Delete', author: 'Test', contiguous: false }, { type: 'Delete', author: 'Test', contiguous: true }]
+  const h = await surfaceHarness({ nativeRequest: action => action === 'list_revisions'
+    ? { success: true, count: revisions.length, revisions } : action === 'list_comments' ? { success: true, count: 1, comments: [{}] } : undefined })
+  try {
+    const loaded = await h.execute('load_document', { bytes: [1], name: 'a.docx' })
+    assert.deepEqual(loaded.officeFeatures, { revisions: 1, comments: 1 })
+    revisions = []
+    const exported = await h.execute('export_document', { name: 'a.docx' })
+    assert.deepEqual(exported.officeFeatures, { revisions: 0, comments: 1 })
+  } finally { await h.close() }
+  const unsupported = await surfaceHarness()
+  try {
+    assert.equal((await unsupported.execute('load_document', { bytes: [1], name: 'a.docx' })).officeFeatures, null)
+    assert.equal((await unsupported.execute('export_document', { name: 'a.docx' })).officeFeatures, null)
+  } finally { await unsupported.close() }
+})

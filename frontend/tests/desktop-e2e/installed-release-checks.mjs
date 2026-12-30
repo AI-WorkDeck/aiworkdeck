@@ -43,7 +43,8 @@ end tell`], { timeout: 15000 })
   }
   assert.equal(process.platform, 'win32')
   const script = windowsCloseScript(pid, target)
-  const receipt = JSON.parse(execFileSync('pwsh.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { timeout: 15000, encoding: 'utf8' }).trim())
+  // Cold pwsh.exe + Add-Type (Roslyn C# compilation under Defender) can exceed 15s on busy Windows runners.
+  const receipt = JSON.parse(execFileSync('pwsh.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { timeout: 60000, encoding: 'utf8' }).trim())
   assert.equal(receipt.pid, pid)
   assert.equal(receipt.hwnd, target.hwnd)
   assert.equal(receipt.posted, true)
@@ -268,6 +269,43 @@ export function looseWorkspaceURL(originalURL, projectId) {
   return `${originalURL.split('#')[0]}#/pages/project-overview/project-overview?id=${projectId}&loose=1`
 }
 
+export function matchesActivityLogNoticeTitle(actualTitle, expectedTitle) {
+  const actual = typeof actualTitle === 'string' ? actualTitle.trim() : ''
+  const expected = typeof expectedTitle === 'string' ? expectedTitle.trim() : ''
+  return Boolean(expected) && actual === expected
+}
+
+// 0.99.0 shows a one-time "Activity Log is on by default" notice on first entry into a named
+// project (dev-board#1890/#2460). Only acknowledge that exact localized notice; never dismiss
+// unrelated dialogs.
+export async function dismissFirstProjectActivityLogNotice(page, { run, timeout = 3000 } = {}) {
+  const expectedTitle = await page.evaluate(() => {
+    const v = window.__checkbaActiveOverviewVm
+    return typeof v?.$t === 'function' ? v.$t('workbench.recordingDefaultOnTitle') : ''
+  })
+  if (!expectedTitle || !expectedTitle.trim()) return { dismissed: false }
+  let shown = false
+  try {
+    await page.waitForFunction(expected => {
+      const mask = document.querySelector('.awd-dlg-mask')
+      if (!mask || mask.getBoundingClientRect().width <= 0) return false
+      const title = mask.querySelector('.awd-dlg__title')?.textContent?.trim() || ''
+      return title === expected.trim()
+    }, { timeout }, expectedTitle)
+    shown = true
+  } catch {
+    return { dismissed: false }
+  }
+  if (!shown) return { dismissed: false }
+  const actualTitle = await page.$eval('.awd-dlg-mask .awd-dlg__title', el => el.textContent || '')
+  assert.equal(matchesActivityLogNoticeTitle(actualTitle, expectedTitle), true, 'Unexpected dialog title while dismissing first-project Activity Log notice')
+  const screenshot = run ? await capture(page, run, 'named-project-activity-log-notice') : null
+  await page.waitForSelector('.awd-dlg-mask .awd-dlg__confirm', { visible: true, timeout: 10000 })
+  await page.click('.awd-dlg-mask .awd-dlg__confirm')
+  await page.waitForSelector('.awd-dlg-mask', { hidden: true, timeout: 10000 })
+  return { dismissed: true, title: actualTitle.trim(), ...(screenshot ? { screenshot } : {}) }
+}
+
 // Project-scoped evidence is intentionally unavailable in the loose-files workspace.
 // Exercise it separately without replacing the four-format loose-file edit/save journey.
 export async function checkNamedProjectEvidence({ page, run, base, files, fetch }) {
@@ -325,6 +363,7 @@ export async function checkNamedProjectEvidence({ page, run, base, files, fetch 
   await page.waitForFunction(() => window.__checkbaActiveOverviewVm?.hasNamedProject && window.__checkbaActiveOverviewVm.dynamicPluginsLoaded)
   assert.equal(await page.evaluate(() => window.__checkbaActiveOverviewVm.dynamicPlugins.some(p => p.pluginId === 'insight')), true, 'Named-project fixture must exercise the installed evidence plugin')
   const result = { projectId: project.projectId, documents: {} }
+  result.activityLogNotice = await dismissFirstProjectActivityLogNotice(page, { run })
   result.documents.docx = await checkDocumentChrome({ page, run, ext: 'docx', prefix: 'named-project' })
   await closeActive('docx')
   await openFile('Second Writer.docx')

@@ -218,7 +218,8 @@ export function snapshotHasAssistants(snapshot) {
   return [].concat(snapshot.left || [], snapshot.right || []).some((t) => tabKind(t) === 'assistant' || !!(t && t.workspaceProjectId))
 }
 
-const FRESH_FILE_FIELDS = ['name', 'fileType', 'wpsFileId', 'filePath']
+// uid is never stored in the snapshot; input recovery needs it as soon as the tab mounts (dev-board#2891)
+const FRESH_FILE_FIELDS = ['name', 'fileType', 'wpsFileId', 'filePath', 'aiBlocked', 'uid']
 
 function keepTab(t, ctx) {
   const kind = tabKind(t)
@@ -447,6 +448,16 @@ export const tabSnapshotMethods = {
     }
     if (!this._tabSnapshotReady) return
     this.writeTabSnapshot()
+  },
+
+  /** 快照里有没有标签。读不到就当没有，与 restoreTabSnapshot 一致 */
+  hasTabsToRestore() {
+    try {
+      const snap = storageOf(this).getStorageSync(this.tabSnapshotKey())
+      return !!snap && [snap.left, snap.right].some((list) => Array.isArray(list) && list.length > 0)
+    } catch (e) {
+      return false
+    }
   },
 
   /**

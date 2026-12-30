@@ -38,7 +38,7 @@
   },
   {
     "id": "title-tag-renames-conversation",
-    "title": "<title> 协议触发会话文件夹重命名",
+    "title": "<title> 协议不触发会话文件夹重命名（dev-board#2117）",
     "category": "artifacts",
     "protocol": "xml",
     "userInput": "这轮我们主要在审股权转让协议，把会话改个合适的名字",
@@ -51,7 +51,7 @@
       "toolCalls": [],
       "structureContains": ["<final>"],
       "bubbleEndStatus": "finished",
-      "renamedTitleContains": "股权转让协议审查"
+      "expectNoFolderRename": true
     }
   }
 ]

@@ -1,7 +1,7 @@
 {
   "plugin.name": "DPIA Workbench",
   "plugin.description": "Data Protection Impact Assessment: source tracing, fact confirmation, Q&A follow-up, risk & remediation, continuous re-assessment, and versioned reports. Adapted from Zhu Lingfeng's DSH DPIA Workbench; requires Node.js, Python, and LibreOffice.",
-  "plugin.author": "AI WorkDeck (Upstream: Zhu Lingfeng / The-Data-Galaxy)",
+  "plugin.author": "[[brand]] (Upstream: Zhu Lingfeng / The-Data-Galaxy)",
   "setting.nodePath.label": "Node.js Executable",
   "setting.nodePath.description": "Leave blank to use node from system PATH; requires Node.js 20 or newer.",
   "setting.pythonPath.label": "Python Executable",

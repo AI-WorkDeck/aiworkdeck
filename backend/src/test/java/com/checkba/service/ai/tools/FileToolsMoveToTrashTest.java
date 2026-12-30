@@ -77,13 +77,14 @@ class FileToolsMoveToTrashTest {
                 storageFactory,
                 mock(com.checkba.version.WorkSessionService.class),
                 mock(UserService.class),
-                mock(com.checkba.service.quota.StageQuotaService.class),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.evidence.EvidenceLinkService.class));
         org.springframework.test.util.ReflectionTestUtils.invokeMethod(projectFileService, "setStorageResolverForTest", resolver);
 
         ProjectMemberService memberService = mock(ProjectMemberService.class);
         when(memberService.hasReadPermission(anyLong(), anyLong())).thenReturn(true);
+        when(memberService.hasWritePermission(anyLong(), anyLong())).thenReturn(true);
+        projectFileService.setProjectMembers(memberService);
         localProjects = new LocalProjectService(projectRepository, projectMemberRepository,
                 projectFileRepository, projectFileService, memberService, resolver,
                 mock(org.springframework.context.ApplicationEventPublisher.class),

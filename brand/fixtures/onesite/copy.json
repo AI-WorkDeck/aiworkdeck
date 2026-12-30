@@ -1,0 +1,82 @@
+{
+  "version": "1.0.0",
+  "name": "Solo Desk brand copy",
+  "copy": {
+    "edition": {
+      "zh": "单站版",
+      "en": "One-site Edition"
+    },
+    "tagline": {
+      "zh": "只有一个站点的测试品牌",
+      "en": "A test brand with one site.",
+      "accent": {
+        "zh": "测试品牌",
+        "en": "one site."
+      }
+    },
+    "lead": {
+      "zh": "虚构品牌，只在一个站点提供，用来检查缺省项。",
+      "en": "A made-up brand on one site that checks what happens when parts are absent."
+    },
+    "sources": [
+      {
+        "key": "document",
+        "zh": "Word 文档",
+        "en": "Word documents"
+      },
+      {
+        "key": "mail",
+        "zh": "邮件",
+        "en": "Email"
+      },
+      {
+        "key": "chat",
+        "zh": "微信与沟通",
+        "en": "Team conversations"
+      },
+      {
+        "key": "data",
+        "zh": "数据表",
+        "en": "Data tables"
+      },
+      {
+        "key": "recorder",
+        "zh": "录音笔",
+        "en": "Voice recorder"
+      },
+      {
+        "key": "phone",
+        "zh": "手机",
+        "en": "Mobile"
+      },
+      {
+        "key": "camera",
+        "zh": "相机",
+        "en": "Camera"
+      },
+      {
+        "key": "pdf",
+        "zh": "PDF 材料",
+        "en": "PDF files"
+      },
+      {
+        "key": "law",
+        "zh": "法规与案例库",
+        "en": "Legal research"
+      },
+      {
+        "key": "folder",
+        "zh": "案件文件夹",
+        "en": "Matter files"
+      }
+    ],
+    "sourcesCaption": {
+      "zh": "十类单站来源",
+      "en": "Ten kinds of one-site input"
+    },
+    "valueStatement": {
+      "zh": "缺的部分整句不显示",
+      "en": "What is absent leaves no gap"
+    }
+  }
+}

@@ -85,7 +85,7 @@ test('落字前必须调用 shouldFlushDocStream 比对，不一致时不执行 
   const src = stripComments(read('pages/project-overview/agentClientActions.js'))
   const guardStart = src.indexOf('docStreamBlockReason()')
   assert.ok(guardStart > 0, '找不到 docStreamBlockReason')
-  const guardBody = src.slice(guardStart, guardStart + 800)
+  const guardBody = src.slice(guardStart, guardStart + 1200)
 
   assert.match(guardBody, /resolveLibreExecutorFileId\(this\.libreOfficeExecutor\)/,
     '必须反查 executor 此刻实际绑定的 fileId')

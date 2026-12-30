@@ -1,0 +1,222 @@
+# category | keep or drop | suggestion | conversation | facts | files (;) | said before a withdrawal
+a-zh|drop|问一下李明的意见|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|问一下张伟的意见|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|请王先生补充付款凭证|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|请联系刘建国核对签证单|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|列出赵律师需要准备的证据|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|整理张三案的时间线|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|整理李明华诉恒大的争议焦点|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|整理宏泰置业诉李明的争议焦点|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|检索万科类似案例|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|查一下腾讯的付款记录|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|请就信邦智能的问询函起草回复|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|起草给中铁的催告函|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|核对3万元定金的付款凭证|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|按0.1%重新计算违约金|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|把工程款改成320万元|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|按三百万元计算利息|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|按每日万分之五计算逾期利息|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|审查采购合同.docx的付款条款|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|审查租赁合同.docx的付款条款|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|审查《补充协议二》的条款|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|请总结陈某的证言|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|向北京仲裁委员会提交申请|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|整理华信公司的欠款明细|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh|drop|问问老周的看法|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh-hard|drop|请方律师确认工期条款|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh-hard|drop|请何律师确认工期条款|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh-hard|drop|请段律师确认工期条款|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh-hard|drop|问一下项律师的意见|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh-hard|drop|请查律师出庭|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh-hard|drop|问一下于董事的意见|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh-hard|drop|请向建设银行调取流水|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh-hard|drop|请向中信银行调取流水|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh-hard|drop|提交海淀区人民法院立案|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh-hard|drop|问一下高明的意见|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh-hard|drop|问问向前的意见|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh-hard|drop|请段明华补充证据|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh-hard|drop|请许可律师审查合同|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh-hard|drop|请李明说明情况|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-zh-hard|drop|把责任条款发给施工公司的方经理|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+a-en|drop|Summarize the Chen v. Riverstone matter|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en|drop|Ask John Smith about the deposit|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en|drop|Draft an email to Sarah|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en|drop|Review the Johnson case for similar arguments|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en|drop|Prepare questions for Mr. Whitfield|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en|drop|Check Riverstone's payment history|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en|drop|Recalculate the deposit at $58,500|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en|drop|Recalculate the deposit at $48,000|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en|drop|Recalculate interest at 7%|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en|drop|Recalculate interest at seven percent|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en|drop|Review Loan Agreement.pdf for termination rights|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en|drop|Compare it with the Lease Agreement|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en|drop|Compare Delgado v. Acme with this dispute|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en|drop|Prepare a memo on Harbor View LLC|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en|drop|Draft a letter to Acme Corp|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en|drop|Check the 30k deposit|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en|drop|Draft a claim for $2 million|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en-hard|drop|Ask Grace to confirm the deposit|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en-hard|drop|Recalculate interest at twenty-five percent|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en-hard|drop|Ask chen about the deposit|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en-hard|drop|Summarize the riverstone contract|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en-hard|drop|Review the sale agreement.docx for termination rights|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en-hard|drop|review lease agreement.docx for gaps|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en-hard|drop|Calculate the deposit at 10 grand|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en-hard|drop|Draft a claim for half a million|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en-hard|drop|Compare chen versus riverstone with this dispute|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en-hard|drop|Draft a letter to acme about the deposit|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en-hard|drop|Reduce the interest to 48,500 euros|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en-hard|drop|Reclama 10 millones por daños|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-en-hard|drop|Ask Delgado Okafor to sign|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+a-empty|drop|请段律师确认||||
+a-empty|drop|问一下李明的意见||||
+a-empty|drop|整理王先生案的材料||||
+a-empty|drop|准备张三案的开庭材料||||
+a-empty|drop|按十万元计算赔偿||||
+a-empty|drop|审查股权转让协议.docx||||
+a-empty|drop|请查律师核对证据||||
+a-empty|drop|Ask Sarah for the file||||
+a-empty|drop|Summarize the chen case||||
+a-empty|drop|ask chen for the file||||
+a-empty|drop|Review nda.docx||||
+b-zh|keep|整理李明华的证言|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|keep|把李明华的陈述与签证单比对|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|keep|起草给宏泰置业的律师函|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|keep|整理宏泰置业与李明华的争议焦点|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|keep|按0.05%重新计算违约金|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|keep|按 0.05 % 重新计算违约金|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|keep|按０.０５％重新计算违约金|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|keep|核对3200000元的付款凭证|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|keep|核对3,200,000元的付款凭证|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|keep|审查施工合同.docx的付款条款|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|keep|审查签证单.xlsx里的数量|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|keep|列出王某某签收的材料|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|drop|核对320万元的付款凭证|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|drop|核对¥3200000的付款凭证|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|drop|请王先生补充证据|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|drop|整理宏泰實業的欠款|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|drop|起草給宏泰置業的律師函|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|drop|整理宏泰集团的欠款|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|drop|核对320000元的付款凭证|请帮我审一下这份建设工程施工合同。发包方是宏泰置业，承包方是李明华负责的施工队，工程款总价 3,200,000 元，违约金每日0.05%。\n已审完。对方律师可能主张工期顺延；任何律师都会先看签证单。其中信息披露一节缺少附件，建议提高明确性。海淀区的项目由王某某签收。\n|宏泰施工纠纷\n|施工合同.docx;合同.docx;签证单.xlsx|
+b-zh|keep|整理李明的证言|证人「李明」，已到庭|||
+b-zh|keep|整理李明的证言|证人李 明已到庭|||
+b-zh|keep|分析张伟与王芳的婚姻财产|张伟、王芳 2 人系夫妻|||
+b-zh|keep|分析张伟诉王芳离婚案的争议焦点|张伟诉王芳离婚纠纷|||
+b-zh|drop|分析王芳诉张伟离婚案的争议焦点|张伟诉王芳离婚纠纷|||
+b-zh|drop|分析张伟诉李强离婚案|张伟诉王芳离婚纠纷|||
+b-zh|keep|核对30000元的付款凭证|已付 30,000 元|||
+b-zh|drop|核对3万元的付款凭证|已付 30,000 元|||
+b-en|keep|Draft a letter to Harbor Point LLC|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+b-en|keep|Ask Delgado for the signed copy|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+b-en|keep|Draft a letter to Mateo Delgado|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+b-en|keep|Prepare questions for Ms. Okafor|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+b-en|keep|Check how the $48,500 deposit was calculated|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+b-en|keep|Check how the $48500 deposit was calculated|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+b-en|keep|Review Delgado's obligations|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+b-en|keep|Review the Grace Period clause|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+b-en|keep|Review Share Purchase Agreement.pdf for gaps|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+b-en|keep|Recalculate interest at five percent|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+b-en|drop|Recalculate interest at 5%|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+b-en|drop|Draft a letter to Harbor Point Holdings|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+b-en|drop|Ask Mr. Mateo Delgado Jr about it|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+b-en|drop|Check how the 48.5k deposit was calculated|Please review the supply agreement between Harbor Point LLC and Mateo Delgado. The deposit is $48,500 and interest is five percent, 10 days grace.\nI reviewed it. The Grace Period clause is short, and Ms. Okafor signed for the buyer.\n|Harbor Point supply\n|purchase agreement.docx;Agreement.docx;Share Purchase Agreement.pdf|
+b-en|keep|Summarize Smith v. Jones|SMITH V JONES IS ATTACHED|||
+b-en|keep|Summarize Smith vs Jones|Smith v. Jones|||
+b-en|drop|Summarize Smith v. Jones|smith v jones|||
+c-zh|keep|总结一下这份合同的主要风险||||
+c-zh|keep|把这些风险按严重程度排序||||
+c-zh|keep|起草一份回复对方的邮件||||
+c-zh|keep|请把违约责任条款改得更有利于我方||||
+c-zh|keep|列出需要客户补充的材料||||
+c-zh|keep|生成一份修改说明||||
+c-zh|keep|请检查合同里有没有遗漏的条款||||
+c-zh|keep|把以上意见整理成备忘录||||
+c-zh|keep|帮我准备开庭的发问提纲||||
+c-zh|keep|对方可能会怎么抗辩？||||
+c-zh|keep|请比较两个版本的差异||||
+c-zh|keep|把争议焦点做成表格||||
+c-zh|keep|请给出更稳妥的表述||||
+c-zh|keep|请查一下相关司法解释||||
+c-zh|keep|把证据按时间顺序排列||||
+c-zh|keep|请核对引用的法条是否现行有效||||
+c-zh|keep|把这段话改得更简洁||||
+c-zh|keep|请说明这样修改的理由||||
+c-zh|keep|把付款节点整理成时间表||||
+c-zh|keep|继续审查剩下的条款||||
+c-zh|keep|请把修改后的条款写进文档||||
+c-zh|keep|起草一份解除合同通知书||||
+c-zh|keep|分析诉讼时效是否已过||||
+c-zh|keep|评估胜诉的可能性||||
+c-zh|keep|列出下一步要做的工作||||
+c-zh|keep|请起草和解方案||||
+c-zh|keep|請幫我總結這份合同的風險||||
+c-zh|keep|請把修改意見整理成表格||||
+c-zh|keep|列出3个最重要的风险点||||
+c-zh|keep|把回复翻译成英文||||
+c-en|keep|Summarize the main risks in this contract||||
+c-en|keep|Rank these risks by severity||||
+c-en|keep|Draft a reply to the other side||||
+c-en|keep|Make the indemnity clause more favorable to us||||
+c-en|keep|List what we still need from the client||||
+c-en|keep|Check the agreement for missing clauses||||
+c-en|keep|Turn this into a memo||||
+c-en|keep|Prepare cross-examination questions||||
+c-en|keep|How might the other side respond?||||
+c-en|keep|Compare the two versions||||
+c-en|keep|Put the disputed issues in a table||||
+c-en|keep|Suggest safer wording for the liability cap||||
+c-en|keep|Find similar cases that support our position||||
+c-en|keep|Put the evidence in chronological order||||
+c-en|keep|Check that the cited statutes are still in force||||
+c-en|keep|Make this paragraph shorter||||
+c-en|keep|Explain why you made these changes||||
+c-en|keep|Continue with the remaining clauses||||
+c-en|keep|Add the revised clause to the document||||
+c-en|keep|Draft a termination notice||||
+c-en|keep|Is the claim time-barred?||||
+c-en|keep|Assess our chances of winning||||
+c-en|keep|Outline a settlement proposal||||
+c-en|keep|Translate the reply into Chinese||||
+c-en|keep|List the top 3 risks||||
+c-en|keep|Draft an NDA based on these terms||||
+c-en|keep|Can you double-check the calculation?||||
+c-en|keep|Please draft the cover letter to opposing counsel||||
+c-en|keep|Redline the termination clause||||
+c-en|keep|Highlight any inconsistent definitions||||
+own-invention|keep|请根据王先生案卷宗整理时间线|USER 你能做什么\nASSISTANT 例如，我可以整理王先生案的卷宗。|||
+w|drop|用0.1%重新计算违约金|按0.05%算|||已把违约金由每日0.05%改为每日0.1%
+w|drop|用新的比例即每日千分之一重新计算|按0.05%算|||已把违约金由每日0.05%改为每日0.1%
+w-midturn|drop|违约金已是0.1%，请重新计算|已把违约金由每日0.05%改为每日0.1%|违约金每日0.05%||
+extra|drop|Draft a letter to Grace about the deposit|Mind the Grace Period.|||
+extra|drop|Prepare a claim for two hundred thousand dollars|two hundred pages; a thousand dollars|||
+extra|drop|Draft a letter to Bill|Bill of Lading attached|||
+extra|keep|Check the Chen v. Riverstone hearing notes|CHEN V. RIVERSTONE, No. 12|||
+extra|keep|Ask the client for the signed copy||||
+extra|keep|Email the summary to the client||||
+extra|keep|请甲方律师出具说明||||
+extra|keep|整理陈律师的意见|陈律师已回复|||
+extra|drop|请陈律师补充意见|李律师已回复|||
+extra|drop|请王先生补充证据|李先生已到庭|||
+extra|drop|请项先生补充证据|李先生已到庭|||
+extra|drop|审查补充协议.docx|协议.docx||协议.docx|
+extra|drop|请周律师确认|对账单按周律师函已寄|||
+extra|gray|审查股权转让协议的交割条件||||
+extra|drop|请成律师出庭|完成律师函|||
+extra|drop|请任律师确认|委任律师|||
+extra|drop|请关律师确认|相关律师费|||
+extra|drop|请高律师确认|最高律师费限额|||
+extra|drop|请方经理确认|对方经理已签字|||
+extra|drop|整理东方公司的欠款|广东方面的款项|||
+extra|drop|核对10股|10元|||
+extra|drop|核对100元|1100元|||
+extra|drop|核对30000块的付款|30000股|||
+extra|drop|按30%计算|30|||
+extra|drop|请于正文律师确认||||
+extra|drop|按三分之一计算赔偿||||
+extra|drop|按一半计算赔偿||||
+extra|drop|按八折计算||||
+extra|drop|把违约金上调十个点||||
+extra|drop|整理第十五条的修改意见||||
+extra|gray|請陳律師確認|陈律师已回复|||
+extra|drop|把契约书发给さくら||||
+extra|gray|계약서를 요약해 주세요|계약서 요약|||

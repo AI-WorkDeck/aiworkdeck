@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.ProjectFileService;
 import com.checkba.model.entity.ProjectFile;
 import dev.langchain4j.agent.tool.P;
@@ -69,24 +70,93 @@ public class LegalTools implements AgentToolComponent {
         return PKULAW_TOOLS;
     }
 
+    private static final java.util.regex.Pattern RETRY_LATER_ZH = java.util.regex.Pattern.compile(
+            "[，,；;。.\\s]*(?:请)?(?:稍[后候]|随后|过会儿)重试(?:；若持续失败请联系[^。]+)?[。.]?");
+    private static final java.util.regex.Pattern RETRY_LATER_EN = java.util.regex.Pattern.compile(
+            "(?i)[,.;\\s]*(?:please\\s+)?(?:try\\s+again|retry)\\s+(?:later|shortly)[.!]?");
+    private static final java.util.regex.Pattern PKULAW_900001_CODE =
+            java.util.regex.Pattern.compile("(?<![\\d第])900001(?![\\d元万元角分号条年])");
+    private static final java.util.regex.Pattern PKULAW_900001_JSON =
+            java.util.regex.Pattern.compile("\"(?:code|error_code|errcode)\"\\s*:\\s*\"?900001\"?(?!\\d)");
+    private static final java.util.regex.Pattern PKULAW_POINTS_HINT =
+            java.util.regex.Pattern.compile("充值|欠费|冻结|pkulaw|积分|余额|额度|(?i:points?|credits?|quota|balance|insufficient|exhausted)");
+    private static final java.util.regex.Pattern PKULAW_BRAND =
+            java.util.regex.Pattern.compile("(?i)mcp\\.pkulaw\\.com|pkulaw|北大法宝|法宝");
+    private static final java.util.regex.Pattern PKULAW_EXHAUSTED_PHRASE =
+            java.util.regex.Pattern.compile(
+                    "请(?:前往[^。\\n]{0,40})?充值|积分(?:不足|用完|已用完|耗尽|余额不足|不够)|可用积分不足"
+                            + "|(?i:insufficient\\s+points|checking\\s+remaining\\s+points|points?\\s+(?:exhausted|depleted|insufficient))");
+    private static final java.util.regex.Pattern PKULAW_LEADING_EXHAUSTED =
+            java.util.regex.Pattern.compile(
+                    "^(?:[\\[\\(\\{]?\\s*[\"']?(?:错误码\\s*)?)?(?:900001\\b|积分(?:不足|用完|已用完|耗尽|余额不足)|可用积分不足|法宝积分(?:不足|用完|已用完|耗尽)|401\\s+checking\\s+remaining\\s+points|(?i:insufficient\\s+points))");
+
     /**
      * 上游返回的是错误（而非参数校验错误——那种模型改参数还能救）时，换成一句明确的模型向说明。
-     * 以 {@code Error:} 开头 = 判失败；原因原文保留，方便排查。
+     * 以 {@code Error:} 开头 = 判失败；原因原文保留（去掉与「不要重试」冲突的「请稍后重试」），方便排查。
      */
     static String vendorUnavailable(String raw) {
-        String reason = raw.length() > 300 ? raw.substring(0, 300) + "…" : raw;
+        return sourceUnavailable(raw, false);
+    }
+
+    /** 平台自身网关出错/未开放/不可达时，不归咎北大法宝，但同样带 {@link #VENDOR_UNAVAILABLE_MARKER} 触发未核实护栏。 */
+    static String platformUnavailable(String raw) {
+        return sourceUnavailable(raw, true);
+    }
+
+    private static String sourceUnavailable(String raw, boolean platformError) {
+        String cleaned = stripRetryPrompt(raw);
+        String reason = cleaned.length() > 300 ? cleaned.substring(0, 300) + "…" : cleaned;
+        String zhSubject = platformError ? "平台法规检索服务暂时不可用" : "北大法宝法源暂时不可用";
+        String enSubject = platformError ? "The platform statute lookup service is temporarily unavailable"
+                : "The PKULaw legal source is temporarily unavailable";
+        String zhChannel = platformError ? "走同一通道，本轮已下线" : "同源，本轮已下线";
+        String enChannel = platformError ? "use the same service and are disabled for this run"
+                : "share the same source and are disabled for this run";
         return com.checkba.service.LangText.of(
-                "Error: " + VENDOR_UNAVAILABLE_MARKER + " 北大法宝法源暂时不可用（" + reason + "）。"
-                        + "不要重试其他法宝工具（law_search / get_law_article / law_recognition / case_search 同源，本轮已下线）。"
+                "Error: " + VENDOR_UNAVAILABLE_MARKER + " " + zhSubject + "（" + reason + "）。"
+                        + "不要重试其他法宝工具（law_search / get_law_article / law_recognition / case_search " + zhChannel + "）。"
                         + "本轮最多再用 search_web / browse_url 共 2 次查找条文（系统强制，超出不执行），结果只能作为线索，"
                         + "优先国家法律法规数据库 flk.npc.gov.cn 原文；之后直接根据已有资料回答。"
-                        + "可以凭法律知识给出条文内容与结论，但凡没有从权威来源取得原文的，须逐条标注「未核实」，不得当作原文引用，也不得声称已核实。",
-                "Error: " + VENDOR_UNAVAILABLE_MARKER + " The PKULaw legal source is temporarily unavailable (" + reason + "). "
-                        + "Do not retry other PKULaw tools (law_search / get_law_article / law_recognition / case_search share the same source and are disabled for this run). "
+                        + "可以凭法律知识给出条文内容与结论，但凡没有从权威来源取得原文的，须逐条标注「未核实」（用户文件里写着的，注明文件即可，不标），不得当作原文引用，也不得声称已核实。",
+                "Error: " + VENDOR_UNAVAILABLE_MARKER + " " + enSubject + " (" + reason + "). "
+                        + "Do not retry other PKULaw tools (law_search / get_law_article / law_recognition / case_search " + enChannel + "). "
                         + "You may use search_web / browse_url at most 2 more times in total to look for the text (enforced; further calls are not executed); "
                         + "treat results as leads only and prefer the original text on the National Laws and Regulations Database flk.npc.gov.cn. "
                         + "Then answer with what you have; you may give statute content and conclusions from legal knowledge, but mark every statute text "
-                        + "not retrieved from an authoritative source as \"unverified\", never present it as a verbatim quotation and never claim it was verified.");
+                        + "not retrieved from an authoritative source as \"unverified\" (what stands in the user's files is not marked; name the file), never present it as a verbatim quotation and never claim it was verified.");
+    }
+
+    private static String stripRetryPrompt(String raw) {
+        if (raw == null) return "";
+        String s = RETRY_LATER_ZH.matcher(raw).replaceAll("");
+        s = RETRY_LATER_EN.matcher(s).replaceAll("").strip();
+        return s.isEmpty() ? raw.strip() : s;
+    }
+
+    /**
+     * 余额用完、没登录、登录失效：没查到法条，和法源不可用同样要标「未核实」。
+     * 刻意不带 Error 前缀：账户动作不计入连续失败纠正。
+     */
+    public static String accountBlocked(String message) {
+        return com.checkba.service.LangText.of(
+                VENDOR_UNAVAILABLE_MARKER + " " + message + "。本次没有查到任何法条或案例，本轮不要再调用北大法宝工具，请基于已有信息继续完成任务。"
+                        + "凡没有从权威来源取得原文的条文，须逐条标注「未核实」（用户文件里写着的，注明文件即可，不标），不得当作原文引用，也不得声称已核实。",
+                VENDOR_UNAVAILABLE_MARKER + " " + message + ". No statute or case was retrieved. Do not call PKULaw tools again in this run; continue using the available information. "
+                        + "Mark every statute text not retrieved from an authoritative source as \"unverified\" (what stands in the user's files is not marked; name the file), never present it as a verbatim quotation and never claim it was verified.");
+    }
+
+    /**
+     * 北大法宝积分用完但上游没有打 MCP {@code isError} 标记时的正文识别（如 {@code 900001 积分不足…}）。
+     * 仅识别短错误正文，排除正常法条/案例正文里的金额（900001元）或案情词（会员积分不足）。
+     */
+    public static boolean isPkulawCreditsExhausted(String out) {
+        if (out == null) return false;
+        String t = out.strip();
+        if (t.isEmpty() || t.length() > 600) return false;
+        if (PKULAW_900001_JSON.matcher(t).find()) return true;
+        if (PKULAW_900001_CODE.matcher(t).find() && PKULAW_POINTS_HINT.matcher(t).find()) return true;
+        if (PKULAW_BRAND.matcher(t).find() && PKULAW_EXHAUSTED_PHRASE.matcher(t).find()) return true;
+        return PKULAW_LEADING_EXHAUSTED.matcher(t).find();
     }
 
     private static boolean isVendorError(String out) {
@@ -98,7 +168,8 @@ public class LegalTools implements AgentToolComponent {
             return false;
         }
         return t.startsWith("Error from MCP server") || t.contains("Unknown tool")
-                || t.contains("MCP server has no credential");
+                || t.contains("MCP server has no credential")
+                || isPkulawCreditsExhausted(t);
     }
 
     /**
@@ -203,7 +274,7 @@ public class LegalTools implements AgentToolComponent {
         String m = mode == null ? "semantic" : mode.trim().toLowerCase(java.util.Locale.ROOT);
         if (m.isEmpty()) m = "semantic";
         if ("keyword".equals(m)) {
-            log.info("Tool: law_search (keyword) called for title='{}', fulltext='{}'", title, fulltext);
+            log.info("Tool: law_search (keyword) called for title='{}', fulltext='{}'", LogSafe.chars(title), LogSafe.chars(fulltext));
             Map<String, Object> args = new HashMap<>();
             // 模型常把关键词放进 query：title / fulltext 都没给时，query 当法规名关键词
             String t = StringUtils.hasText(title) ? title : (StringUtils.hasText(fulltext) ? null : query);
@@ -217,7 +288,7 @@ public class LegalTools implements AgentToolComponent {
         if (!"semantic".equals(m)) {
             return "Error: mode 须为 semantic 或 keyword。";
         }
-        log.info("Tool: law_search (semantic) called for query='{}'", query);
+        log.info("Tool: law_search (semantic) called for query='{}'", LogSafe.chars(query));
         // 先校验再解引用：query 缺省时 Map.of("query", query) 会直接抛 NPE（getMessage()==null），
         // 被 ToolRegistry 的通用异常处理兜成一句不可行动的 "Error executing tool: null"——
         // 模型不知道到底缺了哪个参数。同款问题与修法见 get_law_article/law_recognition（审计条目）。
@@ -264,7 +335,7 @@ public class LegalTools implements AgentToolComponent {
     public String get_law_article(
             @P("法规全称（如「中华人民共和国民法典」），可取自 law_search 的结果") String title,
             @P("条文号（如「第五百七十七条」或「577」）") String number) {
-        log.info("Tool: get_law_article called for title='{}', number='{}'", title, number);
+        log.info("Tool: get_law_article called for title='{}', number='{}'", LogSafe.chars(title), LogSafe.chars(number));
         // 模型常见的调用形状：只给 title 漏给 number（工具描述没标两者都必填）。ToolRegistry.bindArguments
         // 对缺省的非基本类型参数绑 null，Map.of("title", title, "number", null) 直接抛
         // NullPointerException（getMessage()==null），外层只会看到 "Error executing tool: null"——
@@ -283,27 +354,42 @@ public class LegalTools implements AgentToolComponent {
      * {@link com.checkba.service.legal.PkulawChannel}（依据窗格与本工具共用，dev-board#395）。
      *
      * <p>账户错误保留机器分类，由 ToolRegistry 通知前端登录或充值，再回喂跳过说明。
-     * 其余网关失败直接返回文本，让模型基于已有信息继续（licensing-billing 地雷 27）。
+     * 网关 5xx、超时、不可达与上游不可用统一走 {@link #vendorUnavailable}，带 {@link #VENDOR_UNAVAILABLE_MARKER}，
+     * 触发本轮停用法宝工具与「未核实」收尾护栏（dev-board#3047）。
+     * 其余非上游故障（如用户预算上限、请求不合法）返回跳过说明，让模型基于已有信息继续（licensing-billing 地雷 27）。
      */
     private String callPkulaw(String server, String tool, Map<String, Object> args) {
         try {
             String out = pkulawChannel.callTool(server, tool, args);
             if (isVendorError(out)) {
-                log.warn("法宝上游失败 server={} tool={}: {}", server, tool, out);
+                log.warn("法宝上游失败 server={} tool={}: {}", server, tool, LogSafe.chars(out));
                 return vendorUnavailable(out);
             }
             return out;
         } catch (com.checkba.service.platform.GatewayException e) {
             switch (e.getKind()) {
                 case NOT_CONNECTED, UNAUTHORIZED, NO_CREDITS -> throw e;
+                case UPSTREAM_FAILED -> {
+                    log.warn("平台法规检索上游不可用 kind={}: {}", e.getKind(), LogSafe.chars(e.getMessage()));
+                    String detail = StringUtils.hasText(e.getMessage()) ? e.getMessage() : e.getKind().name();
+                    return vendorUnavailable(detail);
+                }
+                case GATEWAY_UNREACHABLE, MALFORMED, SERVICE_DISABLED -> {
+                    log.warn("平台法规检索服务不可用 kind={}: {}", e.getKind(), LogSafe.chars(e.getMessage()));
+                    String detail = StringUtils.hasText(e.getMessage()) ? e.getMessage() : e.getKind().name();
+                    return platformUnavailable(detail);
+                }
                 default -> { }
             }
-            log.warn("平台法规检索失败 kind={}: {}", e.getKind(), e.getMessage());
+            log.warn("平台法规检索失败 kind={}: {}", e.getKind(), LogSafe.chars(e.getMessage()));
             // 刻意不带 Error / 错误 前缀（dev-board#1065 T-11 裁决）：这是「跳过法规检索、继续干活」的
             // 软失败，判成失败会让连续失败纠正回路催模型换思路，而正确的下一步正是照常把任务做完。
             // ToolFailureClassificationTest 的源码扫描把这一处列在白名单里，改文案时同步那里。
-            return "法规检索本次不可用：" + e.getMessage() + e.userHint()
-                    + " 本次已跳过法规检索，请基于已有信息继续完成任务。";
+            String detail = (e.getMessage() == null ? "" : e.getMessage()) + e.userHint();
+            return com.checkba.service.LangText.of(
+                    "法规检索本次不可用：" + detail + " 本次已跳过法规检索，请基于已有信息继续完成任务。",
+                    "Statute lookup is unavailable this time: " + detail
+                            + " Statute lookup was skipped. Continue using the available information.");
         }
     }
 }

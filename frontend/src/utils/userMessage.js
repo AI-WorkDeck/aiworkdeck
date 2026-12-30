@@ -9,16 +9,26 @@
 //
 // Pure module (no uni / vue imports) so node --test can run it.
 import { isCreditsRequired } from './requireAccountCore.js'
+import {
+  OWN_AI_ERROR_KEYS,
+  OWN_AI_ERROR_SPEC,
+  ownAiProviderDisplayName,
+  parseOwnAiError,
+  redactOwnAiSecrets,
+} from './ownAiAccounts.js'
 
 export const ERROR_KEYS = Object.freeze([
   'offline', 'timeout', 'localServiceDown', 'signInRequired', 'sessionExpired', 'forbidden',
   'balanceLow', 'balanceLowTurn', 'balanceTooLowForRequest', 'platformCreditsUnavailable', 'rateLimited', 'modelUnavailable', 'modelKeyInvalid', 'streamInterrupted',
   'serverError', 'conflict', 'fileTooLarge', 'fileUnreadable', 'notFound',
-  'marketplaceUnavailable', 'pluginInstallFailed', 'accountReconnect', 'unknown',
+  'marketplaceUnavailable', 'pluginInstallFailed', 'accountReconnect', 'modelNotConfigured', 'localOnlyChat', 'unknown',
+  ...OWN_AI_ERROR_KEYS,
 ])
 
 // What the primary button does for each message. The component renders it; callers wire it.
 const ACTION = {
+  // dev-board#3009: the chat used notes for local AI only; sending it again to the same cloud model is refused again.
+  localOnlyChat: '',
   offline: 'retry', timeout: 'retry', localServiceDown: 'retry', signInRequired: 'signIn',
   sessionExpired: 'signIn', modelKeyInvalid: 'signIn', rateLimited: 'retry', modelUnavailable: 'retry',
   streamInterrupted: 'retry', serverError: 'retry', conflict: 'refresh', notFound: 'refresh',
@@ -31,12 +41,19 @@ const ACTION = {
   balanceTooLowForRequest: 'topUp',
   // 0.95.2: the platform's own provider account is short; nothing for the user to top up.
   platformCreditsUnavailable: 'retry',
+  // dev-board#2863 (INTERFACE.md §4): own AI account failures never open official Top Up.
+  ...Object.fromEntries(Object.values(OWN_AI_ERROR_SPEC).map((s) => [s.key, s.action])),
+  // dev-board#2611: the server has no model configured; retrying fails the same way, so no button.
+  modelNotConfigured: '',
 }
 
 // Q21: account-class failures of the AI channel (the backend's AccountException kinds) that signing
 // in again fixes: the stored key was rejected (UNAUTHORIZED) or the platform AI connection no longer
 // matches this site (MALFORMED, e.g. 「平台 AI 通道配置与当前站点不符，请刷新账户连接」).
 const RECONNECT_KINDS = new Set(['UNAUTHORIZED', 'MALFORMED'])
+
+/** The words under errors.* where the brand sells no top-up: they send the user to the operator of the service. */
+export const noTopUpKey = (key) => 'noTopUp.' + ({ balanceTooLowForRequest: key, balanceLowTurn: 'turnStopped' }[key] || 'creditsUsedUp')
 
 const DETAIL_MAX = 300
 
@@ -85,24 +102,41 @@ const MARKETPLACE = /registry|marketplace|插件市场|unable to tunnel/i
 export function toUserMessage(err, ctx = {}) {
   // dev-board#2320: the backend already chose the notice it saves in history; show that one
   const raw = textOf(err)
+
+  // dev-board#2863 (INTERFACE.md §4): match AI_OWN_ACCOUNT FIRST — before official balanceLow,
+  // 402/429, or AI_NOTICE — so own-account failures never send the user to official Top Up.
+  const ownAi = parseOwnAiError(raw)
+  if (ownAi) {
+    const providerName = ownAiProviderDisplayName(ownAi.provider, ctx.translate)
+    return {
+      key: ownAi.key,
+      params: { ...(ctx.params || {}), provider: providerName },
+      action: ownAi.action,
+      secondaryAction: ownAi.secondaryAction || '',
+      provider: ownAi.provider,
+      reason: ownAi.reason,
+      detail: redactOwnAiSecrets(ownAi.readable).slice(0, DETAIL_MAX),
+    }
+  }
+
   const chosen = (/ \[AI_NOTICE:(\w+)\]/.exec(raw) || [])[1]
   const text = raw.replace(/ \[AI_NOTICE:\w+\]/, '')
   const status = statusOf(err, text)
   const code = codeOf(err)
   const name = String((err && err.name) || '')
   const statusLabel = status && !text.includes('HTTP ' + status) ? 'HTTP ' + status : ''
-  const detail = [statusLabel, text].filter(Boolean).join(' · ').slice(0, DETAIL_MAX)
-  const done = (key) => ({ key, params: { ...(ctx.params || {}) }, action: ACTION[key] || 'retry', detail })
+  const detail = redactOwnAiSecrets([statusLabel, text].filter(Boolean).join(' · ')).slice(0, DETAIL_MAX)
+  const done = (key) => ({ key, params: { ...(ctx.params || {}) }, action: key in ACTION ? ACTION[key] : 'retry', detail })
   const fallback = ERROR_KEYS.includes(ctx.fallbackKey) ? ctx.fallbackKey : 'unknown'
 
   // Account and billing first: they carry their own codes regardless of HTTP status.
   if (RECONNECT_KINDS.has(String(ctx.accountKind || (err && err.kind) || ''))) return done('accountReconnect')
-  if (chosen && !ctx.partial && ERROR_KEYS.includes(chosen)) return done(chosen)
+  if (chosen && (!ctx.partial || chosen === 'localOnlyChat') && ERROR_KEYS.includes(chosen)) return done(chosen)
   if ((err && err.accountRequired === true) || code === 4011) return done('signInRequired')
   if (code === 4010) return done('sessionExpired')
   // D39: the chat-start refusal carries the account envelope (reason=no_credits); match it before any text
   if (isCreditsRequired(err)) return done('balanceLow')
-  if (status === 402 || code === 4020 || /AI_QUOTA_EXHAUSTED|insufficient (balance|credit)|credit has run out|credits balance is insufficient|no credits balance|余额不足|余额为空|额度不足|额度已用完/i.test(text)) return done('balanceLow')
+  if (status === 402 || code === 4020 || /AI_QUOTA_EXHAUSTED|insufficient (balance|credit)|credit has run out|balance is insufficient|no credits balance|balance has run out|余额不足|余额为空|余额已用完|额度不足|额度已用完/i.test(text)) return done('balanceLow')
   if (status === 429 || code === 4290 || /rate.?limit|too many requests|限流/i.test(text)) return done('rateLimited')
   if (KEY_INVALID.test(text)) return done('modelKeyInvalid')
   if (MODEL_UNAVAILABLE.test(text)) return done('modelUnavailable')

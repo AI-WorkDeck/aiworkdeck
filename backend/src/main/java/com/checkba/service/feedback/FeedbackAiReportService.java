@@ -34,7 +34,7 @@ public class FeedbackAiReportService {
         if (command == null) {
             throw new IllegalArgumentException(LangText.of("请求内容不能为空", "Request body is required"));
         }
-        UserFeedback feedback = feedbackRepository.findById(feedbackId).orElseThrow(NotFoundException::new);
+        UserFeedback feedback = feedbackRepository.findByIdForUpdate(feedbackId).orElseThrow(NotFoundException::new);
         if (!isAiContentReport(feedback)) {
             throw new IllegalArgumentException(LangText.of(
                     "只有 AI 内容举报可以使用人工处置端点",

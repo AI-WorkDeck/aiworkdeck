@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createI18n } from 'vue-i18n'
+import { DEFAULT_LOCALE_CODE } from '../locales/registry.js'
 import {
   getAppLanguage,
   syncDocumentLang,
@@ -58,7 +59,7 @@ syncDocumentLang(initialLocale)
 
 export const i18n = createI18n({
   legacy: true,
-  locale: SUPPORTED_LOCALES.includes(initialLocale) ? initialLocale : 'en-US',
+  locale: SUPPORTED_LOCALES.includes(initialLocale) ? initialLocale : DEFAULT_LOCALE_CODE,
   fallbackLocale: LOCALE_FALLBACK_MAP,
   silentFallbackWarn: true,
   silentTranslationWarn: true,
@@ -119,7 +120,7 @@ export function t(key, params, plural) {
  */
 export function applyI18nLocale(lang) {
   const resolved = normalizeLocaleCode(lang) || getAppLanguage()
-  const target = SUPPORTED_LOCALES.includes(resolved) ? resolved : 'en-US'
+  const target = SUPPORTED_LOCALES.includes(resolved) ? resolved : DEFAULT_LOCALE_CODE
   syncDocumentLang(target)
   // A not-yet-loaded locale switches once its chunk is in (a few ms locally); a failed load keeps the current one.
   requestedLocale = target

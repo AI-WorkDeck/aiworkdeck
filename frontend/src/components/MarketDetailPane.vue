@@ -16,7 +16,7 @@
             <text class="mdp-title">{{ display.name }}</text>
             <text class="mdp-kind-badge">{{ spec.kind === 'plugin' ? $t('market.pluginLabel') : (isPanel ? $t('market.panelPluginLabel') : $t('market.kindBadgeSkill')) }}</text>
             <text v-if="installedInfo" class="mdp-installed-badge">{{ $t('market.installedTag') }}</text>
-            <text v-if="marketInfo" class="mdp-price-badge" :class="{ paid: isPaidItem }">{{ priceBadge }}</text>
+            <text v-if="marketInfo && priceBadge" class="mdp-price-badge" :class="{ paid: isPaidItem }">{{ priceBadge }}</text>
           </view>
           <view class="mdp-byline">
             <text v-if="display.author" class="mdp-byline-item mdp-author">{{ display.author }}</text>
@@ -34,7 +34,7 @@
             <!-- 付费未购（Skill 与插件同款）：先去官网买，本机不给安装按钮——点了也只会拿到 402 -->
             <template v-if="marketInfo && (!installedInfo || pluginUpdateAvailable) && needsPurchase">
               <view class="mdp-btn primary" @tap="openPurchase">
-                <text>{{ $t('market.buyWithPrice', { price: priceText }) }}</text>
+                <text>{{ priceText ? $t('market.buyWithPrice', { price: priceText }) : $t('market.buy') }}</text>
               </view>
               <view v-if="paidStateValue === 'need-account'" class="mdp-btn" :class="{ busy }" @tap="loginThenContinue">
                 <text>{{ $t('account.accountEntry.loginAccountButton') }}</text>
@@ -406,6 +406,7 @@ const PERMISSION_LABELS = {
   get clipboard() { return t('market.permClipboard') },
   get lawfirm() { return t('market.permLawfirm') },
   get worklog_read() { return t('market.permWorklogRead') },
+  get project_create() { return t('market.permProjectCreate') },
 }
 
 /**
@@ -508,7 +509,7 @@ export default {
     needsPurchase() {
       return this.paidStateValue === 'buy' || this.paidStateValue === 'need-account'
     },
-    /** 标题行徽章：免费 / ¥xx.xx / 已购买 */
+    /** 标题行徽章：免费 / 金额 / 已购买 */
     priceBadge() {
       return priceLabel(this.marketInfo)
     },
@@ -517,6 +518,7 @@ export default {
     },
     priceDetailText() {
       if (!this.isPaidItem) return this.$t('market.free')
+      if (!this.priceText) return '—'
       const base = this.priceText + this.$t('market.onetimePurchase')
       return this.marketInfo && this.marketInfo.purchased ? base + this.$t('market.purchasedSuffix') : base
     },
@@ -1813,9 +1815,19 @@ export default {
 }
 
 .mdp-kv {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(96px, auto) minmax(0, 1fr);
+  gap: 6px 12px;
+}
+
+.mdp-kv > .mdp-kv-row {
+  display: contents;
+}
+
+.mdp-kv > .mdp-kv-row > .mdp-k {
+  width: auto;
+  min-width: 96px;
+  max-width: 220px;
 }
 
 .mdp-kv-row {
@@ -1824,14 +1836,18 @@ export default {
 }
 
 .mdp-k {
-  width: 96px;
-  flex-shrink: 0;
-  word-break: keep-all;
+  flex: 0 0 auto;
+  min-width: 96px;
+  max-width: 45%;
+  word-break: normal;
+  overflow-wrap: break-word;
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);
 }
 
 .mdp-v {
+  flex: 1 1 0;
+  min-width: 0;
   font-size: var(--awd-panel-fs);
   color: var(--awd-text);
   word-break: normal; overflow-wrap: anywhere;

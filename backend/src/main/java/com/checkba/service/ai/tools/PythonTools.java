@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
@@ -59,7 +60,20 @@ public class PythonTools implements AgentToolComponent {
 
     @Override
     public boolean isAvailable() {
-        return dockerReady();
+        return !onServer() && dockerReady();
+    }
+
+    /** 服务器上不运行用户的脚本，所有账号一样；只有单人桌面版可以。是否桌面版以 DesktopMode 为准。 */
+    private boolean onServer() {
+        return environment != null && !com.checkba.config.DesktopMode.isDesktop(environment)
+                || externalProviderResolver != null && !externalProviderResolver.platformAvailable();
+    }
+
+    private org.springframework.core.env.Environment environment;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setEnvironment(org.springframework.core.env.Environment environment) {
+        this.environment = environment;
     }
 
     boolean dockerReady() {
@@ -245,6 +259,13 @@ default_api = _ToolAPI()
         if (code == null || code.isBlank()) {
             return "Error: code is required.";
         }
+        if (onServer()) {
+            return LangText.of(
+                    "Error: 服务器上不能运行代码，这段代码没有执行，也没有结果。请如实告诉用户，并改用其他工具或直接计算说明；"
+                            + "读文件、识别图片和扫描件不受影响。",
+                    "Error: code cannot be run on this server; this code was not executed and there is no result. Tell the user so, "
+                            + "and use other tools or work it out directly. Reading files, images and scans is not affected.");
+        }
         if (!dockerReady()) {
             // 这句话会被原样转述给用户，所以必须把边界划清楚：缺的只是"跑脚本的沙箱"。
             // 不写最后一句的话，模型会把它推广成「这台机器的 OCR/文件读取不可用」（#396 的原病灶）。
@@ -264,7 +285,7 @@ default_api = _ToolAPI()
         // 只打**真正会注入**的那几项：平台代采档下一个都不注入，
         // 照旧打三行 masked 会让人以为凭证发下去了而脚本没用上，排查时先怀疑错方向。
         java.util.Map<String, String> credentials = injectableCredentials();
-        credentials.forEach((name, value) -> log.info("注入 Python 子进程的凭证 {}: {}", name, maskValue(value)));
+        credentials.forEach((name, value) -> log.info("注入 Python 子进程的凭证 {}: {}", name, LogSafe.chars(maskValue(value))));
 
         Path tempDir = null;
         Process process = null;
@@ -321,7 +342,7 @@ default_api = _ToolAPI()
             ProcessBuilder pb = new ProcessBuilder(command);
             pb.redirectErrorStream(false);
             credentials.forEach((name, value) -> pb.environment().put(name, value));
-            log.info("Executing Docker command: {}", String.join(" ", command));
+            log.info("Executing Docker command: {}", LogSafe.chars(String.join(" ", command)));
             
             process = startSandbox(pb);
 
@@ -361,7 +382,7 @@ default_api = _ToolAPI()
                         String toolName = request.getStr("tool");
                         cn.hutool.json.JSONObject args = request.getJSONObject("args");
 
-                        log.info("Python requesting tool: {} with args: {}", toolName, args);
+                        log.info("Python requesting tool: {} with args: {}", toolName, LogSafe.chars(args));
 
                         // Execute tool
                         String result = executeToolForPython(toolName, args);
@@ -381,7 +402,7 @@ default_api = _ToolAPI()
                         log.info("Tool result written for Python, length: {}", result.length());
 
                     } catch (Exception e) {
-                        log.error("Error processing Python tool request", e);
+                        log.error("Error processing Python tool request", LogSafe.trace(e));
                         cn.hutool.json.JSONObject errorResult = new cn.hutool.json.JSONObject();
                         errorResult.set("error", "Tool execution failed: " + e.getMessage());
                         Files.writeString(resultPath, errorResult.toString(), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
@@ -409,7 +430,7 @@ default_api = _ToolAPI()
             return "Python Output:\n" + stdout;
 
         } catch (Exception e) {
-            log.error("Docker Python Error", e);
+            log.error("Docker Python Error", LogSafe.trace(e));
             // 前缀必须是 "Error"：ToolResult.success() 只认前缀，"System Error ..." 会被判成成功，
             // 失败熔断计数被清零、过程卡打绿勾（见 ToolFailureClassificationTest）
             return LangText.of("Error: Python 沙箱执行失败（依赖本机 Docker）: ",
@@ -550,7 +571,7 @@ default_api = _ToolAPI()
                     return "Error: Unknown tool: " + toolName;
             }
         } catch (Exception e) {
-            log.error("Error executing tool {} for Python", toolName, e);
+            log.error("Error executing tool {} for Python", toolName, LogSafe.trace(e));
             return "Error: " + e.getMessage();
         }
     }
@@ -592,6 +613,8 @@ default_api = _ToolAPI()
     }
 
     public java.util.Map<String, String> injectableCredentials() {
+        // 外部服务凭证只在桌面版提供给脚本；服务器上查数据走 Java 侧工具
+        if (onServer()) return java.util.Map.of();
         java.util.Map<String, String> all = resolveExternalCredentials();
         java.util.Map<String, String> env = new java.util.LinkedHashMap<>();
         if (isByok(com.checkba.service.platform.ExternalServiceProvider.TUSHARE)) {

@@ -79,7 +79,7 @@ export class WorkDeckAdapter {
   }
 
   instructions(id) {
-    return `你正在 AI WorkDeck 的 DPIA 专用会话执行用户明确发起的评估。案件 id=${id}。
+    return `你正在 [[brand]] 的 DPIA 专用会话执行用户明确发起的评估。案件 id=${id}。
 下面上游提示里的本地命令、路径与 /assess-product-dpia 是工作流描述；通过 dpia_workbench_task 执行，不调用 DSH，不使用任意 shell，不使用 run_python。
 先调用 dpia_workbench_task，json={"id":"${id}","operation":"context"}，取得当前冻结任务和 requestId。以后每个写入/脚本/提交调用都携带该 requestId，过期任务会拒绝。
 读取：operation=read,path=上游提示给出的路径（或 skill/SKILL.md、skill/references/...），可用offset/limit分段；仅可读本案与随包方法。按需读取完整 Skill 与引用，不能只凭这段简写作结论。

@@ -33,7 +33,6 @@ class ProjectFileControllerPermDeleteTest {
     @Mock private ProjectFileService projectFileService;
     @Mock private ProjectMemberService projectMemberService;
     @Mock private FileTagService fileTagService;
-    @Mock private com.checkba.service.quota.StageQuotaService stageQuotaService;
 
     @Mock private com.checkba.service.ProjectFileAccessService fileAccess;
 
@@ -70,7 +69,7 @@ class ProjectFileControllerPermDeleteTest {
             lenient().when(projectFileService.findFile(50L)).thenReturn(Optional.of(foreign));
 
             assertThrows(IllegalArgumentException.class, () -> controller.permDelete(1L, 50L, false, "sess"));
-            verify(projectFileService, never()).permDelete(anyLong(), anyLong(), anyBoolean());
+            verify(projectFileService, never()).permDeleteByHand(anyLong(), anyLong(), anyBoolean());
         }
     }
 }

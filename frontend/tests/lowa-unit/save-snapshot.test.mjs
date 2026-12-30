@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { loadWorkerFunctions } from './_workerFns.mjs'
+const { officeFileExtension } = loadWorkerFunctions(['officeFileExtension'])
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -11,7 +13,7 @@ for (const saveSnapshotId of [1, undefined, 0, '1']) {
   test(`worker acknowledges only a host save snapshot immediately before synchronous export: ${saveSnapshotId}`, () => {
     const events = []
     const deps = {
-      IMPORT_FILTERS: {}, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
+      officeFileExtension, formatReadOnlyModel: null, IMPORT_FILTERS: { odt: 'writer8' }, officeModelFeatures: () => null, drainNativeKeys: () => true, impressSaveStart: () => null, impressSaveDone() {}, lastEditedExpectation: () => null, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
       mkProp: (name, value) => ({ name, value }),
       xModel: { isModified: () => true, storeToURL(_url, props) {
         events.push('store')
@@ -21,7 +23,7 @@ for (const saveSnapshotId of [1, undefined, 0, '1']) {
       post: (cmd, payload) => events.push({ cmd, ...payload }), standInScriptFonts: {}, statedDocx: null,
       editReceipt: () => ({ editSession: 's', editGen: 0 }),
     }
-    const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; return {${exportMethod}}`)(...Object.values(deps)).export_document
+    const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; const noteAiAuthor = () => {}; return {${exportMethod}}`)(...Object.values(deps)).export_document
     const result = run({ name: 'test.docx', saveSnapshotId })
     assert.deepEqual([...result.bytes], [1, 2])
     assert.deepEqual(events, saveSnapshotId === 1 ? [{ cmd: 'save-snapshot', saveSnapshotId: 1 }, 'store'] : ['store'])
@@ -33,14 +35,14 @@ test('a docx saved from the Final view is stored as it is, and the result says t
   const run = ({ name, showChanges, hidden = true }) => {
     let shown = 0
     const deps = {
-      IMPORT_FILTERS: {}, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
+      officeFileExtension, formatReadOnlyModel: null, IMPORT_FILTERS: { odt: 'writer8' }, officeModelFeatures: () => null, drainNativeKeys: () => true, impressSaveStart: () => null, impressSaveDone() {}, lastEditedExpectation: () => null, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
       mkProp: (key, value) => ({ name: key, value }), post() {},
       xModel: { isModified: () => true, storeToURL(_url, props) { props.find(p => p.name === 'OutputStream').value.writeBytes(new Uint8Array([1])) } },
-      withInlineMarkupForExport: fn => { shown++; fn() }, withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {},
+      withInlineMarkupForExport: (fn, layoutStays) => { if (!layoutStays) shown++; fn() }, withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {},
       isWriterDoc: () => true, layoutHidesChanges: () => hidden, standInScriptFonts: {}, statedDocx: null,
       editReceipt: () => ({ editSession: 'doc-session', editGen: 0 }),
     }
-    const exportDocument = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; return {${exportMethod}}`)(...Object.values(deps)).export_document
+    const exportDocument = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; const noteAiAuthor = () => {}; return {${exportMethod}}`)(...Object.values(deps)).export_document
     return { flag: !!exportDocument({ name, showChanges }).revisionsHiddenInSettings, shown }
   }
   assert.deepEqual(run({ name: 'a.docx' }), { flag: true, shown: 0 })

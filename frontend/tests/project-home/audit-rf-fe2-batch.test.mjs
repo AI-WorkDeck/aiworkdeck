@@ -257,17 +257,22 @@ function makeOnNavTapVm() {
   return { vm, calls }
 }
 
-test('onNavTap: 切进「账户与安全」把那一屏依赖的六项都拉起来', () => {
+test('onNavTap: 切进「账户与安全」只拉账户依赖项，不再顺带读存储位置；切进「存储空间」再读存储位置', () => {
   const { vm, calls } = makeOnNavTapVm()
   vm.onNavTap({ key: 'account' })
   assert.equal(vm.activeNav, 'account')
   assert.equal(calls.loadSite, 1)
   assert.equal(calls.loadAccount, 1)
   assert.equal(calls.loadWallet, 1)
-  assert.equal(calls.loadStorageLocation, 1)
+  assert.equal(calls.loadStorageLocation, 0)
   assert.equal(calls.loadIdentityCandidates, 1)
   assert.equal(calls.loadPlatformServices, 1)
   assert.equal(calls.refreshEntitlements, 1)
+
+  vm.onNavTap({ key: 'storage' })
+  assert.equal(vm.activeNav, 'storage')
+  assert.equal(calls.loadStorageLocation, 1)
+  assert.equal(calls.loadAccount, 1)
 })
 
 test('onNavTap: 各导航项只触发自己那一份加载，互不牵连', () => {
@@ -287,11 +292,11 @@ test('AdminPane.handleSave: 请求飞着时二次点击不会重复发出保存�
   const gate = deferred()
   let calls = 0
   const body = extractMethod(AP_SRC, 'async handleSave() {')
-  const vm = { saving: false, form: { x: 1 }, loadModelCatalog() {}, $t: (k) => k }
+  const vm = { saving: false, form: { ai: {} }, storedModels: {}, modelCatalog: null, loadModelCatalog() {}, $t: (k) => k }
   vm.handleSave = new Function(
-    'saveAdminConfig', 'uni',
+    'saveAdminConfig', 'modelFieldsToSave', 'uni',
     `return (async function handleSave() ${body})`,
-  )(() => { calls++; return gate.promise }, { showToast() {} }).bind(vm)
+  )(() => { calls++; return gate.promise }, () => ({}), { showToast() {} }).bind(vm)
 
   const first = vm.handleSave()
   const second = vm.handleSave()

@@ -10,7 +10,7 @@ const begin = source.indexOf('// ---- Native comment requests')
 const end = source.indexOf('// ---- boot:', begin)
 class UnoAny { constructor(val) { this.val = val } }
 
-function environment({ width = 280, fails = false } = {}) {
+function environment({ width = 280, fails = false, canUndo = null, beside = false, pending = null } = {}) {
   const calls = [], events = [], status = [], registrations = [], releases = [], inline = []
   const delegate = {
     dispatch(url, args) { calls.push({ command: url.Complete, args }); inline.push('dispatch ' + url.Complete) },
@@ -27,12 +27,16 @@ function environment({ width = 280, fails = false } = {}) {
     releaseDispatchProviderInterceptor(interceptor) { releases.push(interceptor) },
   }
   const controller = { getFrame: () => frame, getPropertyValue: () => width }
-  const realm = vm.createContext({ ctrl: controller, docSeq: 4,
+  const realm = vm.createContext({ ctrl: controller, docSeq: 4, INFLIGHT: {},
     zetajs: { unoObject: (_interfaces, implementation) => implementation, fromAny: value => value instanceof UnoAny ? value.val : value },
     css: { frame: { XDispatch: 'dispatch', XDispatchProviderInterceptor: 'interceptor', XInterceptorInfo: 'info' } },
     post: (cmd, payload) => events.push({ cmd, ...payload }), log() {}, errStr: e => e.message,
-    xModel: { getUndoManager: () => ({}) },
+    xModel: { getUndoManager: () => (canUndo == null ? {} : { isUndoPossible: () => canUndo }) },
     undoStep: (_um, kind, run) => { inline.push('step ' + kind); run() },
+    inlineTitle: action => action, mustRecordInline: () => beside,
+    recordInline: (action, _p, run) => { inline.push('inline ' + action); run() },
+    takingEmptiedSelectionComments: (title, run) => { inline.push('comments ' + title); run() },
+    afterSlicedEdit: fn => (pending ? pending.then(fn) : fn()),
   })
   assert.ok(begin >= 0 && end > begin, 'worker contains the native comment interception seam')
   vm.runInContext(source.slice(begin, end), realm)
@@ -65,7 +69,8 @@ test('comments with supplied text and unrelated commands retain native dispatch 
   assert.deepEqual(e.calls, [{ command: '.uno:InsertAnnotation', args }, { command: '.uno:Bold', args: [] }])
   assert.deepEqual(e.status, [['add', listener, url], ['remove', listener, url]])
   assert.equal(e.events.length, 0)
-  assert.deepEqual(Array.from(e.registrations[0].getInterceptedURLs()), ['.uno:InsertAnnotation', '.uno:Undo', '.uno:Redo', '.uno:ExportDirectToPDF', '.uno:ExportToPDF',
+  assert.deepEqual(Array.from(e.registrations[0].getInterceptedURLs()), ['.uno:InsertAnnotation', '.uno:Cut', '.uno:Paste', '.uno:Undo', '.uno:Redo',
+    '.uno:RejectTrackedChange', '.uno:RejectTrackedChangeToNext', '.uno:RejectAllTrackedChanges', '.uno:ExportDirectToPDF', '.uno:ExportToPDF',
     '.uno:Quit', '.uno:OpenRemote', '.uno:WebHtml'])
 })
 
@@ -103,6 +108,35 @@ test("Writer's own undo/redo go through the worker's undo step; other commands d
   for (const command of ['.uno:Undo', '.uno:Redo']) e.query(command).dispatch({ Complete: command }, [])
   e.query('.uno:Bold').dispatch({ Complete: '.uno:Bold' }, [])
   assert.deepEqual(e.inline, ['step undo', 'dispatch .uno:Undo', 'step redo', 'dispatch .uno:Redo', 'dispatch .uno:Bold'])
+})
+
+// dev-board#2182, #2212
+test("Writer's own Cut and Paste take emptied comments along, and are recorded inline where deletions show beside the page", () => {
+  for (const beside of [false, true]) for (const [command, action] of [['.uno:Cut', 'native_cut'], ['.uno:Paste', 'native_paste']]) {
+    const e = environment({ beside }); e.install()
+    e.query(command).dispatch({ Complete: command }, ['arg'])
+    assert.deepEqual(e.inline, [...(beside ? ['inline ' + action] : []), 'comments ' + action, 'dispatch ' + command])
+    assert.deepEqual(e.calls, [{ command, args: ['arg'] }])
+  }
+})
+
+// dev-board#2793: earlier chat suggestions are void once the lawyer takes changes back from the engine's own menu or keys.
+test("Writer's own Undo and Reject Change are reported after the native dispatch; accept, redo and our own commands are not", () => {
+  const e = environment(); e.install()
+  const own = ['.uno:Undo', '.uno:RejectTrackedChange', '.uno:RejectTrackedChangeToNext', '.uno:RejectAllTrackedChanges']
+  for (const command of [...own, '.uno:Redo', '.uno:AcceptTrackedChange']) e.query(command).dispatch({ Complete: command }, ['arg'])
+  assert.deepEqual(e.calls.map(c => c.command), [...own, '.uno:Redo', '.uno:AcceptTrackedChange'])
+  assert.deepEqual(e.events, own.map(() => ({ cmd: 'undone' })))
+  vm.runInContext("INFLIGHT.r1 = 'resolve_revision'", e.realm)
+  assert.equal(e.query('.uno:RejectTrackedChange'), e.slave.queryDispatch(), 'our own command gets the native dispatch object itself')
+})
+
+test("Writer's own Undo with nothing left to undo is dispatched but not reported", () => {
+  for (const [canUndo, reported] of [[false, 0], [true, 1], [null, 1]]) { // null: the engine cannot tell
+    const e = environment({ canUndo }); e.install()
+    e.query('.uno:Undo').dispatch({ Complete: '.uno:Undo' }, [])
+    assert.deepEqual([e.calls.length, e.events.length], [1, reported], String(canUndo))
+  }
 })
 
 test('without readable review support a cached dispatch checks the current gutter, not the state when the menu was built', () => {
@@ -166,4 +200,22 @@ test('an unavailable input interceptor cannot hide the native annotation editor'
   assert.deepEqual(writes, [])
   assert.equal(vm.runInContext('actions.set_review_balloons({enabled:false})', e.realm).available, true)
   assert.deepEqual(writes, [['AwdReviewSidebarWidth', 0]])
+})
+
+test("undo from Writer's own menu waits for a long replace that is still running", async () => {
+  let finish
+  const e = environment({ canUndo: true, pending: new Promise(resolve => { finish = resolve }) }); e.install()
+  e.query('.uno:Undo').dispatch({ Complete: '.uno:Undo' }, [])
+  assert.deepEqual(e.inline, []); assert.equal(e.events.length, 0)
+  finish(); await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(e.inline, ['step undo', 'dispatch .uno:Undo']); assert.deepEqual(e.events, [{ cmd: 'undone' }])
+})
+
+for (const command of ['.uno:Cut', '.uno:Paste']) test(`${command} from Writer's own menu waits for a long replace that is still running`, async () => {
+  let finish
+  const e = environment({ pending: new Promise(resolve => { finish = resolve }) }); e.install()
+  e.query(command).dispatch({ Complete: command }, [])
+  assert.deepEqual(e.inline, [])
+  finish(); await new Promise(resolve => setImmediate(resolve))
+  assert.equal(e.inline.at(-1), 'dispatch ' + command); assert.equal(e.calls.length, 1)
 })

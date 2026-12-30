@@ -16,7 +16,7 @@ import java.util.*;
  * answers 404 here; its builder talks to these through {@code ClientAgentBuilderController}.
  *
  * <p>Two audiences with separate routes. {@code /api/projects/{id}/client-agent/**} and
- * {@code /api/client-agent/escalations/mine} are for the case's lawyers and refuse clients;
+ * {@code /api/client-agent/escalations/mine}, {@code /api/client-agent/notices/mine} are for the case's lawyers and refuse clients;
  * {@code /api/client-agent/portal/**} is for access-code clients and refuses everyone else
  * (see {@code ClientAgentRouteClassificationTest}).
  */
@@ -80,6 +80,25 @@ public class ClientAgentController {
         return ok(service.mine(user(session)));
     }
 
+    /** The monthly limit per client (dev-board#3010). */
+    @PostMapping("/api/projects/{projectId}/client-agent/limit")
+    public ResponseEntity<Map<String, Object>> limit(@PathVariable Long projectId, @RequestBody(required = false) Map<String, Object> body,
+                                                     @RequestHeader(value = "X-Session-Id", required = false) String session) {
+        return ok(service.setLimit(projectId, user(session), body == null ? null : body.get("monthlyCents")));
+    }
+
+    @GetMapping("/api/client-agent/notices/mine")
+    public ResponseEntity<Map<String, Object>> notices(@RequestHeader(value = "X-Session-Id", required = false) String session) {
+        return ok(service.notices(user(session)));
+    }
+
+    @PostMapping("/api/projects/{projectId}/client-agent/notices/{key}/read")
+    public ResponseEntity<Map<String, Object>> noticeRead(@PathVariable Long projectId, @PathVariable String key,
+                                                          @RequestHeader(value = "X-Session-Id", required = false) String session) {
+        service.markNoticeRead(projectId, user(session), key);
+        return ok(Map.of("read", true));
+    }
+
     // ------------------------------------------------------------------ clients
 
     @GetMapping("/api/client-agent/portal")
@@ -101,7 +120,9 @@ public class ClientAgentController {
                                                    @RequestHeader(value = "X-Session-Id", required = false) String session) {
         Object text = body == null ? null : body.get("text");
         Object key = body == null ? null : body.get("clientMessageId");
-        return ok(service.ask(user(session), text instanceof String s ? s : null, key instanceof String k ? k : null));
+        Long userId = user(session);
+        AuthController.personAsks(userId);
+        return ok(service.ask(userId, text instanceof String s ? s : null, key instanceof String k ? k : null));
     }
 
     @PostMapping("/api/client-agent/portal/escalate")

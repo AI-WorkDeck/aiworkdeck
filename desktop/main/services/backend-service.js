@@ -11,10 +11,10 @@ const { LINK_NAME, ensureBackendLink, alignLibMtimes } = require('./backend-link
 const buildProfile = require('./build-profile')
 const accessToken = require('./backend-access-token')
 
-// 打包态后端端口链：默认 5269，被占则依次降级（5269 是 IANA 注册的 XMPP
+// 打包态后端端口链（品牌的 ids.ports）：默认 5269，被占则依次降级（5269 是 IANA 注册的 XMPP
 // 服务器互联口，桌面软件几乎不用；5369/5169 未注册）。dev 态保持 9696，
 // 与 restart-backend.sh / e2e / CI 的既有工作流一致。
-const DESKTOP_PORT_CHAIN = [5269, 5369, 5169]
+const DESKTOP_PORT_CHAIN = require('../brand').brand.ids.ports
 
 // 端口上监听的是不是我们自己的后端：探 GET /api/admin/wizard，
 // 该端点免鉴权、回环放行，返回体带 "initialized" 特征字段。
@@ -32,8 +32,10 @@ function requestBackendJson(port, route, timeoutMs, options = {}) {
       req.destroy()
       resolve(value)
     }
-    const { authenticate = true, ...requestOptions } = options
+    const { authenticate = true, json, ...requestOptions } = options
     const headers = { ...(options.headers || {}) }
+    const payload = json === undefined ? null : Buffer.from(JSON.stringify(json))
+    if (payload) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': payload.length })
     if (authenticate) headers[accessToken.TOKEN_HEADER] = accessToken.LAUNCH_TOKEN
     const req = http.request({ host: '127.0.0.1', port, path: route, method: 'GET', ...requestOptions, headers }, (res) => {
       let body = ''
@@ -51,7 +53,19 @@ function requestBackendJson(port, route, timeoutMs, options = {}) {
     req.on('error', () => finish(null))
     // 总墙钟超时覆盖“连上后缓慢发数据”，不能只依赖 socket idle timeout。
     timer = setTimeout(() => finish(null), timeoutMs)
-    req.end()
+    req.end(payload || undefined)
+  })
+}
+
+/**
+ * Request only the backend child this shell started may answer: it alone knows the control token, and nothing is
+ * sent while another process could be listening on the port. Null when there is no such child right now.
+ */
+async function requestOwnedBackend(services, method, route, json) {
+  const token = services?.getLaunch('backend')?.controlToken
+  if (!token || !services.isOwned('backend') || !services.isBound('backend')) return null
+  return requestBackendJson(services.ports.backend, route, 5000, {
+    method, json, headers: { 'X-AWD-Backend-Control-Token': token }
   })
 }
 
@@ -177,10 +191,24 @@ function cdsArchive(ctx) {
   return path.join(ctx.resourcesPath, 'backend', 'lib.jsa')
 }
 
+// dev-board#2226: JVM settings for computers with little memory. NOT on by default: an 8 GB Windows PC must first pass
+// the large-document and long-conversation run (dev-board#2219); then DEFAULT_MEMORY_MODE becomes 'auto'.
+// AWD_BACKEND_MEMORY_MODE = standard (no extra flags) | low (always) | auto (low on computers below 12 GB).
+// low: serial collector (no G1 region tables or concurrent threads), capped heap, metaspace and code cache.
+const DEFAULT_MEMORY_MODE = 'standard'
+const LOW_MEMORY_ARGS = ['-Xmx768m', '-XX:+UseSerialGC', '-XX:MaxMetaspaceSize=320m', '-XX:ReservedCodeCacheSize=128m']
+// Firmware and the graphics chip keep a part: a 12 GB PC reports about 11.4 GiB, an 8 GB PC about 7.8 GiB.
+const LOW_MEMORY_BELOW_BYTES = 11 * 1024 ** 3
+function memoryArgs(env = process.env, totalBytes = require('os').totalmem()) {
+  const asked = String(env.AWD_BACKEND_MEMORY_MODE || '').trim().toLowerCase()
+  const mode = ['standard', 'low', 'auto'].includes(asked) ? asked : DEFAULT_MEMORY_MODE
+  return mode === 'low' || (mode === 'auto' && totalBytes < LOW_MEMORY_BELOW_BYTES) ? LOW_MEMORY_ARGS : []
+}
+
 function javaLaunchArgs(ctx, javaCmd) {
-  // 隔离实例（AWD_HOME，问题 20）：后端所有 ${user.home}/.aiworkdeck 跟着落到 AWD_HOME 下。
+  // 隔离实例（AWD_HOME，问题 20）：后端所有 数据目录 跟着落到 AWD_HOME 下。
   // macOS 上 JVM 的 user.home 取自账户记录、不认 $HOME，只能显式传。
-  const home = ctx.awdHome ? ['-Duser.home=' + ctx.awdHome] : []
+  const home = [...(ctx.awdHome ? ['-Duser.home=' + ctx.awdHome] : []), ...memoryArgs()]
   const layout = backendLayout(ctx)
   if (layout.kind === 'fat') return [...home, '-jar', layout.jar]
   // -cp 通配符由 JVM 展开（spawn 无 shell，不会被 glob）；分隔符按平台。
@@ -269,6 +297,11 @@ function spawnEnv(ctx) {
   // 就转不了写（Kokoro 那边的模型只有 300MB 且组件管理里默认装）。
   if (ctx.ports['asr-service']) {
     env.EXTERNAL_ASR_LOCAL_BASE_URL = 'http://127.0.0.1:' + ctx.ports['asr-service']
+  }
+  // dev-board#2226: these services start on first use; the backend asks this shell for them (LocalServiceStarter.java)
+  if (ctx.serviceEnsure) {
+    env.AWD_SERVICE_ENSURE_URL = ctx.serviceEnsure.url
+    env.AWD_SERVICE_ENSURE_TOKEN = ctx.serviceEnsure.token
   }
   // 打包态资源定位。dev 态一律不注入：后端 cwd 是 backend/，自己就能按相对路径找到
   // skills/ 与 ../litviz，注入反而会把开发中的改动指到别处去。
@@ -385,8 +418,8 @@ function createBackendDescriptor() {
 }
 
 module.exports = {
-  isReleaseBuild, spawnEnv,
-  createBackendDescriptor, backendLayout, javaLaunchArgs,
+  isReleaseBuild, spawnEnv, requestOwnedBackend,
+  createBackendDescriptor, backendLayout, javaLaunchArgs, memoryArgs, LOW_MEMORY_ARGS,
   // Authenticated health-probe surface (backend-reuse-gate.test.js).
   probeBackend, probeBackendHealth, probeBackendStartupHealth, probeExternalBackendHealth, backendBuildId,
   // 端口链契约的可测面（port-chain-contract.test.js）

@@ -41,11 +41,16 @@ export function vaultEditorExtensions(opts) {
     return {
       from: line.from + q.from,
       filter: false,
-      options: items.map((it) => ({
-        label: it.linkText,
-        detail: it.path !== `${it.linkText}.md` ? it.path : undefined,
-        apply: completionInsert(it.linkText, after),
-      })),
+      options: items.map((it) => {
+        const label = opts.formatPath ? opts.formatPath(it.linkText) : it.linkText
+        const full = opts.formatPath ? opts.formatPath(it.path) : it.path
+        const detail = it.path !== `${it.linkText}.md` && full !== label ? full : undefined
+        return {
+          label,
+          detail,
+          apply: completionInsert(it.linkText, after),
+        }
+      }),
     }
   }
   const decorations = ViewPlugin.fromClass(class {

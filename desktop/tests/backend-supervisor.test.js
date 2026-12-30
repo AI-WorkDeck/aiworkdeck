@@ -351,6 +351,33 @@ test('sleep cancels an in-flight failed probe; wake receives grace and quit canc
   assert.equal(h.supervisor.getHealth().state, 'stopped')
 })
 
+test('a system wake reaches our own backend child at once, and nobody after quit', async () => {
+  const { EventEmitter } = require('node:events')
+  const { requestOwnedBackend } = require('../main/services/backend-service')
+  const seen = []
+  const server = http.createServer((req, res) => {
+    seen.push([req.method, req.url, req.headers['x-awd-backend-control-token']])
+    res.writeHead(204).end()
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  try {
+    let sent
+    const h = harness({ ports: { backend: server.address().port }, isBound: () => true,
+      getLaunch: () => ({ controlToken: 'child-token' }) },
+    { onResume: () => { sent = requestOwnedBackend(h.services, 'POST', '/api/desktop/resumed') } })
+    const power = new EventEmitter()
+    h.supervisor.bindPowerMonitor(power)
+    power.emit('suspend')
+    assert.equal(sent, undefined)
+    power.emit('resume')
+    assert.equal((await sent).status, 204)
+    assert.deepEqual(seen, [['POST', '/api/desktop/resumed', 'child-token']])
+    h.supervisor.stop()
+    power.emit('resume')
+    assert.equal(seen.length, 1)
+  } finally { server.close() }
+})
+
 test('manual and automatic recovery share one operation; foreign backend can never be restarted', async () => {
   let resolve
   const h = harness({ restart: () => new Promise((r) => { resolve = r }) })

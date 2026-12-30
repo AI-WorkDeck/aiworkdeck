@@ -40,7 +40,7 @@ test('ja-JP, ar-SA and hi-IN word every failure without Latin text apart from th
     const t = (key) => errors[key.slice('errors.'.length)]
     for (const code of [...Object.keys(PACK_FAILURE_KEYS), 'other', undefined]) {
       const text = packFailureText(t, { errorCode: code, error: 'Component download failed: litviz (Connection refused)' })
-      assert.doesNotMatch(text.replace(/AI WorkDeck/g, ''), /[A-Za-z]/, `${locale} ${code}: ${text}`)
+      assert.doesNotMatch(text.replace(/\[\[brand\]\]/g, ''), /[A-Za-z]/, `${locale} ${code}: ${text}`)
     }
   }
 })

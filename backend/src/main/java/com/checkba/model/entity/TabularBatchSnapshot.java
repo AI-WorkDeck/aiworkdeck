@@ -10,8 +10,7 @@ import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.Setter;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
+import org.hibernate.Length;
 
 import java.time.LocalDateTime;
 
@@ -64,8 +63,9 @@ public class TabularBatchSnapshot {
     private boolean overrideLocked;
 
     /** JSON 对象：entryKey ("rv:<fileId>:<colId>") -> 变更前对象（原先不存在时为 null）。 */
-    @JdbcTypeCode(SqlTypes.LONGVARCHAR)
-    @Column(name = "before_json", columnDefinition = "LONGTEXT", nullable = false)
+    // No columnDefinition: LONGTEXT does not exist in PostgreSQL, and the table was never created there. By length Hibernate
+    // picks text (PostgreSQL), longtext (MySQL) or clob (H2). No @Lob either: PostgreSQL would use an oid.
+    @Column(name = "before_json", length = Length.LONG32, nullable = false)
     private String beforeJson;
 
     @Column(nullable = false)

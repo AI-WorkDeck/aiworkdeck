@@ -1,0 +1,230 @@
+SPDX-License-Identifier: MPL-2.0
+Derived from LibreOffice; upstream source license headers remain unchanged.
+
+Subject: Choose plain horizontal master prototypes and preserve changed layout order and names
+
+Applies after 0001-0004 and 0007-0009; excludes rejected 0005/0006.
+
+--- a/sd/source/filter/eppt/pptx-epptooxml.cxx
++++ b/sd/source/filter/eppt/pptx-epptooxml.cxx
+@@ -1998,6 +1998,31 @@
+     return mLayoutInfo[ nOffset ].mnFileIdArray[ nMasterNum ];
+ }
+ 
++OUString PowerPointExport::GetExportLayoutName(sal_Int32 nOffset, sal_uInt32 nMasterNum,
++                                                const OUString& rOriginalName)
++{
++    if (nOffset == maMastersLayouts[nMasterNum].second && !rOriginalName.isEmpty())
++        return rOriginalName;
++    sal_uInt32 nGroup = GetEquivalentMasterPage(nMasterNum);
++    if (nGroup == SAL_MAX_UINT32)
++        nGroup = nMasterNum;
++    auto [it, bNew] = maExportLayoutNames.try_emplace(nGroup);
++    auto& rNames = it->second;
++    if (bNew)
++        for (sal_uInt32 i = 0; i < mnMasterPages; ++i)
++            if (i == nGroup || maEquivalentMasters[i] == nGroup)
++            {
++                Reference<XNamed> xNamed(maMastersLayouts[i].first->getUnoPage(), UNO_QUERY);
++                if (xNamed.is())
++                    rNames.insert(xNamed->getName());
++            }
++    const OUString aBase = OUString::createFromAscii(aLayoutInfo[nOffset].sName);
++    OUString aName = aBase;
++    for (sal_Int32 nSuffix = 2; !rNames.insert(aName).second; ++nSuffix)
++        aName = aBase + " " + OUString::number(nSuffix);
++    return aName;
++}
++
+ void PowerPointExport::ImplWritePPTXLayout(sal_Int32 nOffset, sal_uInt32 nMasterNum, const OUString& aSlideName)
+ {
+     SAL_INFO("sd.eppt", "write layout: " << nOffset);
+@@ -2042,16 +2067,8 @@
+                         XML_type, aLayoutInfo[ nOffset ].sType,
+                         XML_preserve, "1");
+ 
+-    if (!aSlideName.isEmpty())
+-    {
+-        pFS->startElementNS(XML_p, XML_cSld,
+-            XML_name, aSlideName);
+-    }
+-    else
+-    {
+-        pFS->startElementNS(XML_p, XML_cSld,
+-            XML_name, aLayoutInfo[nOffset].sName);
+-    }
++    pFS->startElementNS(XML_p, XML_cSld, XML_name,
++                        GetExportLayoutName(nOffset, nMasterNum, aSlideName));
+     //pFS->write( MINIMAL_SPTREE ); // TODO: write actual shape tree
+     WriteShapeTree(pFS, LAYOUT, true);
+ 
+@@ -2101,14 +2118,8 @@
+     pFS->startElementNS(XML_p, XML_sldLayout, PNMSS, XML_type, aLayoutInfo[nOffset].sType,
+                         XML_preserve, "1");
+ 
+-    if (!aSlideName.isEmpty())
+-    {
+-        pFS->startElementNS(XML_p, XML_cSld, XML_name, aSlideName);
+-    }
+-    else
+-    {
+-        pFS->startElementNS(XML_p, XML_cSld, XML_name, aLayoutInfo[nOffset].sName);
+-    }
++    pFS->startElementNS(XML_p, XML_cSld, XML_name,
++                        GetExportLayoutName(nOffset, nMasterNum, aSlideName));
+ 
+     if (aXBackgroundPropSet)
+         ImplWriteBackground(pFS, aXBackgroundPropSet);
+@@ -2129,11 +2140,24 @@
+         mXPagePropSet->setPropertyValue(u"Layout"_ustr, Any(short(aLayoutInfo[nOffset].nType)));
+         SdPage* pSource = static_cast<SdPage*>(maMastersLayouts[nMasterNum].first);
+         SdPage* pTarget = SdPage::getImplementation(xSlide);
+-        for (size_t i = GetMasterOwnShapeCount(nMasterNum); i < pSource->GetObjCount(); ++i)
++        const size_t nFirst = GetMasterOwnShapeCount(nMasterNum);
++        const size_t nTargetPlaceholders = pTarget->GetObjCount();
++        size_t nSourcePlaceholders = 0;
++        for (size_t i = nFirst; i < pSource->GetObjCount(); ++i)
++            nSourcePlaceholders += pSource->IsPresObj(pSource->GetObj(i));
++        size_t nBefore = 0, nCloned = 0;
++        for (size_t i = nFirst; i < pSource->GetObjCount(); ++i)
+         {
+             SdrObject* pObject = pSource->GetObj(i);
+-            if (!pSource->IsPresObj(pObject))
+-                pTarget->InsertObject(pObject->CloneSdrObject(pTarget->getSdrModelFromSdrPage()).get());
++            if (pSource->IsPresObj(pObject))
++                ++nBefore;
++            else if (auto pClone = pObject->CloneSdrObject(pTarget->getSdrModelFromSdrPage()))
++            {
++                const size_t nPosition = nBefore == nSourcePlaceholders
++                                            ? nTargetPlaceholders
++                                            : std::min(nBefore, nTargetPlaceholders);
++                pTarget->InsertObject(pClone.get(), nPosition + nCloned++);
++            }
+         }
+         mXShapes.set(xSlide, UNO_QUERY_THROW);
+         // The changed layout may precede its imported sibling in the export order.
+@@ -2200,7 +2224,7 @@
+             assert(GetCurrentGroupLevel() == 0);
+             // CreateTitleAndLayout creates internal title/outline caches even for
+             // layouts without those placeholders. Do not turn a cache into authored content.
+-            const auto* pObject = SdrObject::getSdrObjectFromXShape(mXShape);
++            auto* pObject = SdrObject::getSdrObjectFromXShape(mXShape);
+             if (bLayoutOfGroup && pObject && pObject->IsEmptyPresObj()
+                 && pObject->GetCustomPromptText().isEmpty())
+             {
+@@ -2213,6 +2237,13 @@
+                                   && rAttrs.GetAttrValue(i) == u"true";
+                 if (bGenerated)
+                     continue;
++            }
++            if (bMasterOfGroup && pObject)
++            {
++                const auto eKind = static_cast<SdPage*>(maMastersLayouts[nMasterNum].first)
++                                       ->GetPresObjKind(pObject);
++                if (eKind == PresObjKind::Title || eKind == PresObjKind::Outline)
++                    continue; // WriteMasterOwnPlaceholders chooses the group's horizontal prototype.
+             }
+             const bool bOwn = GetCurrentGroupIndex() < nMasterOwn;
+             assert(!bOwn || !mbPresObj);
+@@ -2822,13 +2853,14 @@
+          { std::pair(Title, PresObjKind::Title), std::pair(Outliner, PresObjKind::Outline) })
+     {
+         assert(isPlaceholderAllowedOnSlideMaster(ePlaceholder));
+-        if (pPage->GetPresObj(ePresObjKind))
+-            continue; // the shape tree has written the page's own
+-
+-        // The pages standing for one slide master are its layouts, and a layout placeholder was
+-        // imported with the geometry and the formatting it inherits from the master, so the first
+-        // of them to carry this type carries the master's prototype of it. A layout that states
+-        // its own geometry gives that instead - the closest thing left to ask.
++        if (GetEquivalentMasterPage(nMasterNum) != nMasterNum
++            && pPage->GetPresObj(ePresObjKind))
++            continue; // an ungrouped master's own shape tree has already written it
++
++        // Prefer the plain horizontal Title and Content prototype over captions/section
++        // headers. A vertical prototype is suitable only when no horizontal one exists.
++        SdrObject* pPrototype = nullptr;
++        int nBestRank = 8;
+         for (sal_uInt32 i = 0; i < mnMasterPages; ++i)
+         {
+             if (i != nMasterNum && maEquivalentMasters[i] != nMasterNum)
+@@ -2839,9 +2871,29 @@
+             if (!pObj)
+                 continue;
+ 
+-            rDML.WritePlaceholderShape(GetXShapeForSdrObject(pObj), ePlaceholder);
+-            break;
+-        }
++            const auto* pText = DynCastSdrTextObj(pObj);
++            const bool bVertical = pText && pText->IsVerticalWriting();
++            const sal_Int32 nLayout = maMastersLayouts[i].second;
++            const bool bPlain = nLayout == 1 || nLayout == 11; // tx / obj
++            bool bGenerated = false;
++            if (pObj->IsEmptyPresObj() && pObj->GetCustomPromptText().isEmpty())
++            {
++                const auto& rAttrs = pObj->GetMergedItem(SDRATTR_XMLATTRIBUTES);
++                for (sal_uInt16 n = 0; n < rAttrs.GetAttrCount(); ++n)
++                    bGenerated |= rAttrs.GetAttrNamespace(n)
++                                      == u"urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
++                                  && rAttrs.GetAttrLName(n) == u"generated-default-placeholder"
++                                  && rAttrs.GetAttrValue(n) == u"true";
++            }
++            const int nRank = (bGenerated ? 4 : 0) + (bVertical ? 2 : 0) + (bPlain ? 0 : 1);
++            if (nRank < nBestRank)
++            {
++                pPrototype = pObj;
++                nBestRank = nRank;
++            }
++        }
++        if (pPrototype)
++            rDML.WritePlaceholderShape(GetXShapeForSdrObject(pPrototype), ePlaceholder);
+     }
+ }
+ 
+--- a/sd/source/filter/eppt/epptooxml.hxx
++++ b/sd/source/filter/eppt/epptooxml.hxx
+@@ -23,6 +23,7 @@
+ #include <oox/vml/vmldrawing.hxx>
+ #include <oox/export/shapes.hxx>
+ #include "epptbase.hxx"
++#include <unordered_set>
+ 
+ using ::sax_fastparser::FSHelperPtr;
+ 
+@@ -134,7 +135,7 @@
+     sal_Int32 GetOrCreatePlaceholderIndex(const css::uno::Reference<css::drawing::XShape>& rXShape);
+     css::uno::Reference<css::drawing::XShape> GetReferencedPlaceholderXShape(const PlaceholderType eType, PageType ePageType) const;
+     void WritePlaceholderReferenceShapes(PowerPointShapeExport& rDML, PageType ePageType);
+-    /** Writes the placeholders a slide master holds that the page standing for it has none of */
++    /** Writes the selected title/body prototypes for a grouped master, or missing ungrouped ones */
+     void WriteMasterOwnPlaceholders(PowerPointShapeExport& rDML, sal_uInt32 nMasterNum);
+ 
+     void FindEquivalentMasterPages();
+@@ -150,6 +151,8 @@
+         @returns How many leading shapes the group's slide master owns, 0 for a page in no group
+     */
+     size_t GetMasterOwnShapeCount(sal_uInt32 nMasterPage);
++    OUString GetExportLayoutName(sal_Int32 nOffset, sal_uInt32 nMasterNum,
++                                 const OUString& rOriginalName);
+ 
+     /// Should we export as .pptm, ie. do we contain macros?
+     bool mbPptm;
+@@ -166,6 +169,7 @@
+     std::vector<sal_uInt32> maEquivalentMasters;
+     // How many shapes a slide master owns, per equivalency group; ungrouped pages share SAL_MAX_UINT32.
+     std::unordered_map<sal_uInt32, size_t> maMasterOwnShapeCounts;
++    std::unordered_map<sal_uInt32, std::unordered_set<OUString>> maExportLayoutNames;
+     std::vector< ::sax_fastparser::FSHelperPtr > mpSlidesFSArray;
+     sal_Int32 mnLayoutFileIdMax;
+ 
+--- a/sd/source/core/sdpage.cxx
++++ b/sd/source/core/sdpage.cxx
+@@ -866,7 +866,7 @@
+     if( mePageKind != PageKind::Handout )
+     {
+         // These are internal default frames, not additional imported layout placeholders.
+-        // The foreign attribute also survives an intervening ODF save/reopen.
++        // ODF drops this attribute on untouched placeholders; it is an in-memory origin hint.
+         auto markGenerated = [](SdrObject* pObject) {
+             if (!pObject)
+                 return;

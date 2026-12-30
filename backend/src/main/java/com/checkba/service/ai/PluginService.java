@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.SystemSettingService;
 import dev.langchain4j.agent.tool.ToolSpecification;
@@ -48,7 +49,7 @@ public class PluginService {
      * 由 PluginPermissionParityTest 钉住，改这里要同批改那几处。
      */
     static final Set<String> KNOWN_PERMISSIONS = Set.of("file_read", "file_write", "network", "editor", "ai", "im",
-            "notifications", "lawfirm", "speech", "tasks", "clipboard", "worklog_read");
+            "notifications", "lawfirm", "speech", "tasks", "clipboard", "worklog_read", "project_create");
 
     /** manifest.packs 里的 pack id 规则，与 NativePackService / PluginMarketService 同一套 */
     private static final java.util.regex.Pattern PACK_ID =
@@ -961,8 +962,8 @@ public class PluginService {
                     Map.entry("DPIA 工作台", "DPIA Workbench"),
                     Map.entry("plugin.description", "Data Protection Impact Assessment: source tracing, fact confirmation, Q&A follow-up, risk & remediation, continuous re-assessment, and versioned reports. Adapted from Zhu Lingfeng's DSH DPIA Workbench; requires Node.js, Python, and LibreOffice."),
                     Map.entry("数据保护影响评估：材料溯源、事实确认、问题补答、风险与整改、持续复评及分版本报告。基于朱玲凤的 DSH DPIA Workbench 适配；需 Node.js、Python 和 LibreOffice。", "Data Protection Impact Assessment: source tracing, fact confirmation, Q&A follow-up, risk & remediation, continuous re-assessment, and versioned reports. Adapted from Zhu Lingfeng's DSH DPIA Workbench; requires Node.js, Python, and LibreOffice."),
-                    Map.entry("plugin.author", "AI WorkDeck (Upstream: Zhu Lingfeng / The-Data-Galaxy)"),
-                    Map.entry("AI WorkDeck（上游：朱玲凤 / The-Data-Galaxy）", "AI WorkDeck (Upstream: Zhu Lingfeng / The-Data-Galaxy)"),
+                    Map.entry("plugin.author", LangText.en("[[brand]] (Upstream: Zhu Lingfeng / The-Data-Galaxy)")),
+                    Map.entry(LangText.zh("[[brand]]（上游：朱玲凤 / The-Data-Galaxy）"), LangText.en("[[brand]] (Upstream: Zhu Lingfeng / The-Data-Galaxy)")),
                     Map.entry("setting.nodePath.label", "Node.js Executable"),
                     Map.entry("Node.js 可执行文件", "Node.js Executable"),
                     Map.entry("setting.nodePath.description", "Leave blank to use node from system PATH; requires Node.js 20 or newer."),
@@ -1089,6 +1090,27 @@ public class PluginService {
     public String localizeListing(String pluginId, String raw, String fallback) {
         String value = localize(pluginId, raw);
         return value != null && value.length() >= 3 && value.startsWith("%") && value.endsWith("%") ? fallback : value;
+    }
+
+    /**
+     * 判断插件（已装或随包）是否自带当前界面语言的 l10n 表（dev-board#2203）：
+     * 有本地化翻译的插件在非中文界面不再打「中文 / 中国語 / بالصينية」徽标。
+     */
+    public boolean hasLocalizationForCurrentLocale(String pluginId) {
+        if (pluginId == null || pluginId.isBlank()) {
+            return false;
+        }
+        com.checkba.util.AppLocale current = com.checkba.util.AppLocale.fromCode(
+                com.checkba.service.LangText.localeCode());
+        if (current.isChinese()) {
+            return true;
+        }
+        Map<String, Map<String, String>> tables = l10nTables(pluginId);
+        if (tables == null || tables.isEmpty()) {
+            return false;
+        }
+        Map<String, String> table = tables.get(current.code());
+        return table != null && !table.isEmpty();
     }
 
     private static String localizeToken(Map<String, Map<String, String>> tables,
@@ -1467,7 +1489,7 @@ public class PluginService {
 
         File[] pluginDirs = dir.listFiles(file -> file.isDirectory() && !file.getName().startsWith("."));
         if (pluginDirs == null || pluginDirs.length == 0) {
-            log.info("No plugin directories found in {}", pluginsDir);
+            log.info("No plugin directories found in {}", LogSafe.chars(pluginsDir));
             return;
         }
 
@@ -1563,7 +1585,7 @@ public class PluginService {
                     }
                 }
             } catch (Exception e) {
-                log.error("Failed to load plugin: " + pluginDir.getName(), e);
+                log.error("Failed to load plugin: {}", pluginDir.getName(), e);
             }
         }
     }

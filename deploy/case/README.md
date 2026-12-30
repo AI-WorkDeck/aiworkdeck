@@ -9,6 +9,8 @@
 
 沿用下文 case profile、systemd、数据目录和独立 PostgreSQL `aiworkdeck_case` 布局；新加坡现有 cloud 实例及其用户数据保持原状。部署前核实 9797 端口、内存和磁盘余量，再创建缺少的资源，不重建已有库。国际环境另设 `AI_ACCOUNT_BASE_URL=https://workdeck.ai`，避免默认大陆账户验证地址；名录的 `COLLAB_DIRECTORY_BASE_URL` 指向同机国际官网，`COLLAB_DIRECTORY_SECRET` 与该官网 `AWD_COLLAB_DIRECTORY_SECRET` 原位配对，不使用大陆值。
 
+国际案件库还要配 `AI_ACCOUNT_RESOLVED_SITE=intl`：不配时站点按国内站算，尽调清单里「生成参考图」的入口不会隐藏（请求仍发不出去）。部署后核对 `/api/site` 的 `current=intl`。
+
 国际直接使用 `nginx-case-intl.conf.example`，systemd 使用 `aiworkdeck-case-intl.service.example` 安装为 `aiworkdeck-case.service`（已核对新加坡 PostgreSQL 单元名是 `postgresql.service`，不要复制北京的 `postgresql@14-main.service` 依赖），DNS 指向已登记的新加坡主机，证书在该域名签发；保留 `/git/` 授权头、流式传输、`/api/internal/` 公网拒绝与客户门户路径。服务仅监听回环，新增 vhost 不覆盖现有 addin/官网配置。`AWD_PLATFORM_KEY_SECRET` 在国际案件库原位独立生成，备份和权限遵守下文迁移单元约定。
 
 若启用 Office/WPS 的案件库参考来源，国际 addin 与国际 case 配同一把独立 `AWD_REF_INTERNAL_SECRET`，addin 的 `AWD_REF_CASE_BASE_URL=http://127.0.0.1:9797`；只有 case 启用 `ref.internal.serve`。两个实例必须验证同一个国际官网账户 ID，不能拿实例内数字 userId 对接。客户门户按现有构建流程独立同步到国际 case。国际 case 上线时，在国际官网的 `AWD_SIGN_IN_CHANGE_READERS` 加上 `case`（它读登录变更清单时报 `case`，dev-board#2372），否则注销行可能在它读到之前就被删掉。
@@ -34,7 +36,7 @@ dev-board#441。「案件库」= 团队服务器 = **另一个完整的 AI WorkD
 
 | 决策项 | 结论 |
 |---|---|
-| 机器 | 先不买新 ECS。落在既有北京 ECS `8.152.169.44`（4c8G），与官网 Next.js、插件云后端、PG14、MySQL、宝塔共机 |
+| 机器 | 落在北京 ECS（公富账号，4c16G；地址见私有手册 EXTERNAL_SERVICES.md），与官网 Next.js、插件云后端、PG14 共机；item 322 自旧机迁来，新机没有宝塔和 MySQL |
 | 域名 | `case.aiworkdeck.com`（专用，certbot 本机独立签，不进新加坡续期主控） |
 | 数据库 | 既有 PostgreSQL 14 新建独立库 `aiworkdeck_case` + 同名账号 |
 | 端口 | `127.0.0.1:9797`（9696 已被插件云后端占用） |
@@ -126,8 +128,9 @@ CREATE EXTENSION vector;   -- .so 在装插件云后端时已源码编译过，�
 ### 3. 上传产物
 
 ```bash
-scp backend/target/backend-*.jar root@8.152.169.44:/opt/aiworkdeck/case/backend.jar
-scp docs/template.docx           root@8.152.169.44:/data/aiworkdeck-case/store/template.docx
+# BJ_HOST=root@<北京 ECS>，地址见私有手册 EXTERNAL_SERVICES.md
+scp backend/target/backend-*.jar "$BJ_HOST":/opt/aiworkdeck/case/backend.jar
+scp docs/template.docx           "$BJ_HOST":/data/aiworkdeck-case/store/template.docx
 chown aiworkdeck-case:aiworkdeck-case /data/aiworkdeck-case/store/template.docx
 ```
 
@@ -183,7 +186,7 @@ journalctl -u aiworkdeck-case -f
 ### 7. nginx + 证书
 
 ```bash
-# DNS：case.aiworkdeck.com A -> 8.152.169.44，生效后
+# DNS：case.aiworkdeck.com A -> 北京 ECS（地址见私有手册 EXTERNAL_SERVICES.md），生效后
 certbot certonly --webroot -w /opt/aiworkdeck/case/acme -d case.aiworkdeck.com \
   --server https://acme-v02.api.letsencrypt.org/directory \
   --account dc142203f2ccc978150941001d83e226   # 北京机 certbot 有两个账号，不指定会报 Please choose an account；
@@ -393,6 +396,8 @@ curl -H "Authorization: Basic <base64 user:awdt_...>" \
 
 ## 六、日常运维
 
+- 安全记录保留天数 `AWD_SAFETY_RECORD_RETENTION_DAYS` 与工具调用记录开关：取值与核对办法同插件云后端，见 `deploy/cloud/README.md`「日常运维」。国内案件库先写 180，国内站新的隐私文字生效当天去掉；国际案件库长期写 180。
+
 ```bash
 journalctl -u aiworkdeck-case -f                      # 日志
 systemctl restart aiworkdeck-case                     # 重启
@@ -404,6 +409,8 @@ du -sh /data/aiworkdeck-case/store/repos              # 盘占用（长得最快
   判据同插件云后端：`git diff v<上一版>..v<本版> -- backend/` 非空就要更新。
   **两个实例是各自独立的 jar 文件，更新一个不会更新另一个**——很容易只发了 addin
   忘了 case，发版清单里要分两行写。
+  第一次换到带「云端备份删除保留 30 天」的版本（dev-board#3025）：先给 `aiworkdeck_case` 库加两列再换包，换过之后不能退回旧版，
+  步骤见 `deploy/cloud/README.md`（服务名 `aiworkdeck-case`、端口 9797）。
 - **仓库 GC**：`RepoMaintenanceJob` 每天 03:30 自动跑（重打包 + 清不可达对象），
   不做任何历史清理。它跟备份的 cron 时间要错开。
 
@@ -431,8 +438,9 @@ cd frontend && npm run build:client-portal
 **同步**（只有北京这一台，与 jar 一起发）：
 
 ```bash
-rsync -av --delete frontend/dist/build/client-portal/ root@8.152.169.44:/opt/aiworkdeck/case/web/client/
-ssh root@8.152.169.44 'nginx -t && nginx -s reload'   # 仅首次加 location 时需要
+# BJ_HOST=root@<北京 ECS>，地址见私有手册 EXTERNAL_SERVICES.md
+rsync -av --delete frontend/dist/build/client-portal/ "$BJ_HOST":/opt/aiworkdeck/case/web/client/
+ssh "$BJ_HOST" 'nginx -t && nginx -s reload'   # 仅首次加 location 时需要
 ```
 
 2026-09-29 首次上线实录：jar 先传成 `backend.jar.new` 再原子换名，旧 jar 留 `.bak-日期`；静态包先传到 `web/client.new` 再换名；

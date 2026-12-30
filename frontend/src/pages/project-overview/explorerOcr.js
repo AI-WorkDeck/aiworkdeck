@@ -6,8 +6,9 @@
 import { recognizeProjectFileText, cancelProjectFileOcr, promptFeatureNotConfigured } from '@/services/api.js'
 import { showDialog } from '@/utils/dialog.js'
 import { host } from '@/services/host.js'
+import { knownPriceLines } from '@/utils/priceNoticeGate.js'
 import {
-  runOcrBatch, summarizeOcrBatch, joinCopiedTexts, sideBySidePlan, openOcrSideBySide, ocrOutputName,
+  runOcrBatch, summarizeOcrBatch, endedByUser, joinCopiedTexts, sideBySidePlan, openOcrSideBySide, ocrOutputName,
 } from '@/utils/explorerOcr.js'
 
 const OUTPUTS = {
@@ -21,7 +22,7 @@ const OUTPUTS = {
 
 export default {
   data() {
-    return { explorerOcr: { running: false, index: 0, total: 0, name: '', cancelling: false, jobId: '' } }
+    return { explorerOcr: { running: false, index: 0, total: 0, name: '', cancelling: false, starting: false, jobId: '' } }
   },
   methods: {
     async onExplorerOcr({ action, items } = {}) {
@@ -39,11 +40,19 @@ export default {
       // services (0.79.0 device test: every local job came back local_failed). Best effort: a missing
       // component reports disabled at once and never downloads; failures leave the cloud/consent path as is.
       if (host && host.services && host.services.ensure) {
+        this.explorerOcr.starting = true
+        // A start can take minutes or never answer. Cancel ends this batch here; the start itself goes on (others
+        // may be waiting for it) and nothing reads its late result.
+        let stopped = false
+        const stop = new Promise(resolve => { this._stopOcrStart = () => { stopped = true; resolve() } })
         for (const name of ['pptx-service', 'mineru-service']) {
-          try { await host.services.ensure(name) } catch (e) { /* not installed or failed to start */ }
+          const started = (async () => { try { await host.services.ensure(name) } catch (e) { /* not installed or failed to start */ } })()
+          await Promise.race([started, stop])
+          if (stopped) return
         }
+        this.explorerOcr.starting = false
       }
-      let batch
+      let batch, payer // 用户看价格时的付款账户，随每个文件带给后端
       try {
         batch = await runOcrBatch({
           items,
@@ -51,6 +60,7 @@ export default {
           recognize: async (item, { consentVersion, name, route }) => {
             const body = { jobId, output: spec.output, name, consentVersion }
             if (route) body.route = route
+            if (payer) body.payer = payer
             // Server deployments rate-limit OCR per user (HTTP 429 + retryAfterSeconds). A long batch of
             // quick images can outrun it; wait out the hint and continue instead of failing those files.
             for (let attempt = 0; ; attempt++) {
@@ -67,21 +77,27 @@ export default {
           // Local engine failed: say why, and let the user opt into the cloud for this batch with the
           // same tick-to-confirm notice as any upload. Never retried in the cloud without this.
           requestCloudFallback: async ({ reason, notice }) => {
+            const price = await knownPriceLines(['ocr'])
+            if (price === null) return false
             const result = await showDialog({
               title: this.$t('workbenchOps.ocrLocalFailedTitle'),
-              content: `${this.$t('workbenchOps.ocrLocalFailedReason', { reason: reason || '' })}\n\n${notice || ''}\n\n${this.$t('workbenchOps.ocrLocalFailedHint')}`,
+              content: `${this.$t('workbenchOps.ocrLocalFailedReason', { reason: reason || '' })}\n\n${notice || ''}${price.text && '\n\n' + price.text}\n\n${this.$t('workbenchOps.ocrLocalFailedHint')}`,
               checkLabel: this.$t('workbenchOps.ocrConsentCheck'),
               confirmText: this.$t('workbenchOps.ocrLocalFailedConfirm'),
             })
+            if (result.confirm) payer = price.payer
             return !!result.confirm
           },
           requestConsent: async ({ notice }) => {
+            const price = await knownPriceLines(['ocr'])
+            if (price === null) return false
             const result = await showDialog({
               title: this.$t('workbenchOps.ocrConsentTitle'),
-              content: `${notice || ''}\n\n${this.$t('workbenchOps.ocrConsentHint')}`,
+              content: `${notice || ''}${price.text && '\n\n' + price.text}\n\n${this.$t('workbenchOps.ocrConsentHint')}`,
               checkLabel: this.$t('workbenchOps.ocrConsentCheck'),
               confirmText: this.$t('workbenchOps.ocrConsentConfirm'),
             })
+            if (result.confirm) payer = price.payer
             return !!result.confirm
           },
           onProgress: ({ index, item }) => { this.explorerOcr.index = index; this.explorerOcr.name = item.name },
@@ -98,12 +114,18 @@ export default {
 
     async cancelExplorerOcr() {
       if (!this.explorerOcr.running || this.explorerOcr.cancelling) return
+      if (this.explorerOcr.starting) { // nothing sent to the server yet
+        Object.assign(this.explorerOcr, { running: false, starting: false })
+        this._stopOcrStart()
+        return
+      }
       this.explorerOcr.cancelling = true
       // Stops the in-flight file before its next page upload; files not started are skipped locally.
       try { await cancelProjectFileOcr(this.projectId, this.explorerOcr.jobId) } catch (e) { /* local cancel still applies */ }
     },
 
     async finishExplorerOcr(action, batch) {
+      if (endedByUser(batch)) return
       const summary = summarizeOcrBatch(batch)
       const lines = []
       if (action === 'copy') {
