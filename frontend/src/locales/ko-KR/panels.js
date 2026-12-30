@@ -421,6 +421,7 @@ export default {
   "evNoMatchVoice": "일치하는 음성 없음",
   "evRateLabel": "재생 속도",
   "evLoadingVoices": "음성을 불러오는 중…",
+  "evStartingEngine": "음성 엔진을 시작하는 중입니다. 잠시 걸릴 수 있습니다…",
   "evFemaleVoice": "여성",
   "evMaleVoice": "남성",
   "evVoiceNextRead": "음성 변경은 새 읽기를 시작할 때 적용됩니다.",

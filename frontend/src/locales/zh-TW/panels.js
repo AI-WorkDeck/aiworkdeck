@@ -421,6 +421,7 @@ export default {
   "evNoMatchVoice": "無匹配語音",
   "evRateLabel": "播放速度",
   "evLoadingVoices": "正在載入音色…",
+  "evStartingEngine": "正在啟動語音引擎，可能要等一會兒…",
   "evFemaleVoice": "女聲",
   "evMaleVoice": "男聲",
   "evVoiceNextRead": "更換音色後，下次朗讀時生效。",

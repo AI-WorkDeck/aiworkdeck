@@ -5,10 +5,13 @@ package com.checkba.service.meeting;
 
 import com.checkba.service.LangText;
 import com.checkba.service.SystemSettingService;
+import com.checkba.service.pack.LocalServiceStarter;
+import com.checkba.service.pack.ModelPresence;
 import com.checkba.service.pack.NativePackService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -94,6 +97,13 @@ public class LocalAsrClient {
     private final String defaultBaseUrl;
     private final ObjectMapper mapper = new ObjectMapper();
 
+    /** dev-board#2226: starts asr-service on first use; a no-op outside the desktop app. */
+    @Autowired(required = false)
+    private LocalServiceStarter starter = LocalServiceStarter.NONE;
+
+    @Autowired(required = false)
+    private ModelPresence models;
+
     /**
      * 固定 HTTP/1.1：JDK HttpClient 默认 HTTP_2，对明文回环地址会先发 h2c 升级请求，
      * uvicorn 收到后不回字节，上层只看到一句「连不上」（HttpAccountTransport /
@@ -121,8 +131,14 @@ public class LocalAsrClient {
         return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
     }
 
+    /** The desktop app runs the service at this address and starts it on demand. A custom address is not ours to start. */
+    private boolean startsOnDemand(String base) {
+        return starter.enabled() && !defaultBaseUrl.isEmpty() && base.equals(defaultBaseUrl);
+    }
+
     /**
-     * 探一次。<b>永不抛异常</b>：对用户而言「连不上」「返回了看不懂的东西」是同一件事——
+     * 探一次，<b>不启动服务</b>：这条探测挂在会议面板的装载路径上，打开面板不等于要转写。
+     * 服务按需启动时「没在跑」是常态，此时按「组件装了没、模型下了没」回答。<b>永不抛异常</b>：对用户而言「连不上」「返回了看不懂的东西」是同一件事——
      * 本地转写现在用不了。
      */
     public ProbeResult probe() {
@@ -139,6 +155,9 @@ public class LocalAsrClient {
                                 "Download the on-device speech recognition component in Settings → Components (size shown there) "
                                         + "to keep recordings entirely on this computer."));
             }
+            if (startsOnDemand(base) && models != null) {
+                return models.installed("asr-models") ? ready(base, "", false) : modelMissing(base, "", false);
+            }
             return new ProbeResult(Status.SERVICE_DOWN, base, "", false,
                     LangText.of("本机转写服务没有运行。", "The on-device transcription service is not running."),
                     LangText.branded("重启 [[brand]] 让它自动拉起；仍不行时到「系统管理 - 组件管理」查看本机转写组件。",
@@ -150,18 +169,9 @@ public class LocalAsrClient {
             String model = node.path("model").asText("");
             boolean diarization = node.path("diarization").asBoolean(false);
             if (node.path("modelReady").asBoolean(false)) {
-                return new ProbeResult(Status.READY, base, model, diarization,
-                        LangText.of("本机转写已就绪，录音不会离开这台电脑。",
-                                "On-device transcription is ready; recordings never leave this computer."),
-                        LangText.of("本地转写没有说话人分离，速度也比云端慢（一场两小时的会通常要跑几十分钟）。",
-                                "On-device transcription has no speaker separation and is slower than the cloud tier "
-                                        + "(a two-hour meeting typically takes tens of minutes)."));
+                return ready(base, model, diarization);
             }
-            return new ProbeResult(Status.MODEL_MISSING, base, model, diarization,
-                    LangText.of("本机转写服务已运行，但语音识别模型还没下载。",
-                            "The on-device transcription service is running, but the speech model has not been downloaded."),
-                    LangText.of("下载模型后即可让录音完全不出本机。",
-                            "Download the model to keep recordings entirely on this computer."));
+            return modelMissing(base, model, diarization);
         } catch (Exception e) {
             log.debug("本机转写探测响应解析失败: {}", e.toString());
             return new ProbeResult(Status.SERVICE_DOWN, base, "", false,
@@ -171,6 +181,23 @@ public class LocalAsrClient {
         }
     }
 
+    private static ProbeResult ready(String base, String model, boolean diarization) {
+        return new ProbeResult(Status.READY, base, model, diarization,
+                LangText.of("本机转写已就绪，录音不会离开这台电脑。",
+                        "On-device transcription is ready; recordings never leave this computer."),
+                LangText.of("本地转写没有说话人分离，速度也比云端慢（一场两小时的会通常要跑几十分钟）。",
+                        "On-device transcription has no speaker separation and is slower than the cloud tier "
+                                + "(a two-hour meeting typically takes tens of minutes)."));
+    }
+
+    private static ProbeResult modelMissing(String base, String model, boolean diarization) {
+        return new ProbeResult(Status.MODEL_MISSING, base, model, diarization,
+                LangText.of("本机转写组件已安装，但语音识别模型还没下载。",
+                        "The on-device transcription component is installed, but the speech model has not been downloaded."),
+                LangText.of("下载模型后即可让录音完全不出本机。",
+                        "Download the model to keep recordings entirely on this computer."));
+    }
+
     /**
      * 转写一份音频，返回 asr-service 的原始 JSON。
      *
@@ -178,6 +205,16 @@ public class LocalAsrClient {
      * 一场两小时的会几百 MB，先拼成 byte[] 会直接把桌面端后端撑爆。
      */
     public String transcribe(File audio) throws Exception {
+        // Counted before the start is requested: the desktop must not stop the service at any point in between.
+        try (var lease = starter.use("asr-service")) {
+            String base = baseUrl();
+            String failure = startsOnDemand(base) ? starter.ensure("asr-service") : null;
+            if (failure != null) throw new IllegalStateException(failure);
+            return send(base, audio);
+        }
+    }
+
+    private String send(String base, File audio) throws Exception {
         String boundary = "----awdasr" + Long.toHexString(System.nanoTime());
         String head = "--" + boundary + "\r\n"
                 + "Content-Disposition: form-data; name=\"file\"; filename=\"" + audio.getName() + "\"\r\n"
@@ -185,7 +222,7 @@ public class LocalAsrClient {
         String tail = "\r\n--" + boundary + "--\r\n";
 
         HttpResponse<String> resp = client.send(
-                HttpRequest.newBuilder(URI.create(baseUrl() + "/v1/audio/transcriptions"))
+                HttpRequest.newBuilder(URI.create(base + "/v1/audio/transcriptions"))
                         .timeout(TRANSCRIBE_TIMEOUT)
                         .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                         .POST(HttpRequest.BodyPublishers.ofInputStream(() -> multipartStream(head, audio, tail)))

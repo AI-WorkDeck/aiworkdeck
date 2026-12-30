@@ -64,6 +64,7 @@ export default {
   "fileMoveOccupied": "該檔案可能正被佔用，未能移動",
   "filesMoveOccupiedCount": "有 {count} 個檔案可能正被佔用，未能移動",
   "ocrProgress": "正在識別 {index}/{total}",
+  "ocrStartingEngine": "正在啟動本機識別元件…",
   "ocrCancel": "取消",
   "ocrCancelling": "正在取消…",
   "ocrBatchBusy": "已有一批識別在進行，請等它完成或取消",

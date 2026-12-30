@@ -64,6 +64,7 @@ export default {
   "fileMoveOccupied": "Этот файл может быть занят, поэтому его не удалось переместить",
   "filesMoveOccupiedCount": "Файлов, которые могут быть заняты и не были перемещены: {count}",
   "ocrProgress": "Распознавание {index}/{total}",
+  "ocrStartingEngine": "Запуск локального распознавания…",
   "ocrCancel": "Отмена",
   "ocrCancelling": "Отмена…",
   "ocrBatchBusy": "Распознавание уже идёт; дождитесь его или отмените",

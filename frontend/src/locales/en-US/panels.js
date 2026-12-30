@@ -442,6 +442,7 @@ export default {
   evNoMatchVoice: 'No matching voice',
   evRateLabel: 'Playback speed',
   evLoadingVoices: 'Loading voices…',
+  evStartingEngine: 'Starting the speech engine. This may take a moment…',
   evFemaleVoice: 'Female',
   evMaleVoice: 'Male',
   evVoiceNextRead: 'Voice changes apply when you start a new reading.',
