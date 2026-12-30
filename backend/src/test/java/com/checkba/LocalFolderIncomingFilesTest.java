@@ -216,6 +216,30 @@ class LocalFolderIncomingFilesTest {
         } finally { AiBlockedFeature.set(before); }
     }
 
+    /** 没有清单时，恢复材料与本机已知是复敏出来的那份仍留标记（不靠清单）。 */
+    @Test void switchedOffRecoveryMaterialAndRestoredFilesKeepTheirMarkWithoutAList() throws Exception {
+        boolean before = AiBlockedFeature.set(false);
+        try {
+            session();
+            write(RESTORED, "联系人刘某 13800000000");
+            reconcileElsewhere();
+            versions.commitNow(project, user, ME, "复敏出来的那份");
+            files.markAiBlockRestored(rowAt(RESTORED).getId()); // 本机已知是复敏出来的；标记本身还没人定
+            assertEquals(Boolean.TRUE, rowAt(RESTORED).getAiBlockRestored());
+            assertNull(rowAt(RESTORED).getAiBlocked());
+            peer(MISSING_TREE, Map.of(RECOVERY, "加密材料", RESTORED, "联系人刘某 13900000000"));
+            context.getBean(IncomingFiles.class).receive(project, "HEAD", List.of("master"), () -> {
+                try { write(RECOVERY, "加密材料"); write(RESTORED, "联系人刘某 13900000000"); } catch (Exception e) { throw new IllegalStateException(e); }
+                return null;
+            });
+            reconcileElsewhere();
+            assertNoneIncoming();
+            assertAll(() -> assertEquals(Boolean.TRUE, rowAt(RECOVERY).getAiBlocked(), "recovery material"),
+                    () -> assertEquals(Boolean.TRUE, rowAt(RESTORED).getAiBlocked(), "restored file"));
+        } finally { AiBlockedFeature.set(before); }
+    }
+    private static final String RECOVERY = "复敏/联系方式.awd-recovery", RESTORED = "复敏/联系方式.txt";
+
     /** 开着时照旧：没有清单的那一版带来的文件都留推测的标记。 */
     @Test void switchedOnAMissingListStillEndsUpWithAGuessedMark() throws Exception {
         boolean before = AiBlockedFeature.set(true);
