@@ -8,6 +8,7 @@ import com.checkba.service.assignment.AssignmentConfirmation;
 import com.checkba.util.AppLocale;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -47,6 +48,81 @@ class DestructiveConfirmationTest {
         AskUserQuestion q = DestructiveConfirmation.question("移入回收站", "{\"targetsJson\":\"[12]\"}", "q1", "move_to_trash",
                 id -> "Matter ID 1234 engagement.docx");
         org.junit.jupiter.api.Assertions.assertTrue(q.question().contains("Matter ID 1234 engagement.docx"), q.question());
-        org.junit.jupiter.api.Assertions.assertTrue(DestructiveConfirmation.question("删除", "{\"matterId\":5,\"taskId\":9}", "q1").question().contains("matterId=5"));
+        org.junit.jupiter.api.Assertions.assertTrue(DestructiveConfirmation.question("删除", "{\"matterId\":5,\"taskId\":9}", "q1").question().contains("#5，#9"));
+    }
+
+    private static String ask(String locale, String tool, String args) {
+        return AppLanguageScope.call(locale, () -> DestructiveConfirmation.question("Delete table rows/columns", args, "q1", tool,
+                fileId -> fileId == 5 ? "contract.pdf" : null).question());
+    }
+
+    /** dev-board#3111：桌面端 target 从 1 起、tableIndex 从 0 起；卡上一律从 1 数。 */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "{'axis':'row','target':'4','count':1,'tableIndex':0}|删除第 1 个表格的第 4 行？|Delete row 4 from table 1?",
+            "{'axis':'row','target':'4','count':2,'tableIndex':0}|删除第 1 个表格第 4 行起的 2 行？|Delete 2 rows starting at row 4 from table 1?",
+            "{'axis':'col','target':'2','tableIndex':1}|删除第 2 个表格的第 2 列？|Delete column 2 from table 2?",
+            "{'axis':'col','target':'b','count':3,'tableIndex':0}|删除第 1 个表格 B 列起的 3 列？|Delete 3 columns starting at column B from table 1?",
+            "{'axis':'col','target':'B'}|删除当前表格的 B 列？|Delete column B from the current table?",
+            "{'axis':'row','target':'4'}|删除当前表格的第 4 行？|Delete row 4 from the current table?",
+    })
+    void desktopTableDeletionIsOneSentence(String args, String zh, String en) {
+        String json = args.replace('\'', '"');
+        String warning = "\n";
+        org.junit.jupiter.api.Assertions.assertEquals(zh, ask("zh-CN", "doc_table_delete", json).split(warning)[0]);
+        org.junit.jupiter.api.Assertions.assertEquals(en, ask("en-US", "doc_table_delete", json).split(warning)[0]);
+    }
+
+    /** Office 插件的行列号从 0 起，缺省第一张表；表名优先于表号。 */
+    @Test
+    void officeAndNamedTables() {
+        org.junit.jupiter.api.Assertions.assertEquals("Delete row 1 from table 1?",
+                ask("en-US", "office_table_delete", "{\"axis\":\"row\",\"at\":0}"));
+        org.junit.jupiter.api.Assertions.assertEquals("删除第 3 个表格第 2 列起的 2 列？",
+                ask("zh-CN", "office_table_delete", "{\"axis\":\"col\",\"at\":1,\"count\":2,\"tableIndex\":2}"));
+        assertTrue(ask("en-US", "doc_table_delete", "{\"axis\":\"row\",\"target\":\"2\",\"tableName\":\"Fees\",\"tableIndex\":4}")
+                .startsWith("Delete row 2 from table \"Fees\"?"));
+    }
+
+    @Test
+    void unreadableTableArgumentsShowOnlyTheToolName() {
+        for (String args : new String[]{null, "", "not json", "{}", "{\"axis\":\"x\",\"target\":1}",
+                "{\"axis\":\"row\",\"target\":\"B\"}", "{\"axis\":\"row\",\"target\":0}",
+                "{\"axis\":\"row\",\"target\":1,\"tableIndex\":-1}"}) {
+            org.junit.jupiter.api.Assertions.assertEquals("Confirm running \"Delete table rows/columns\"?",
+                    ask("en-US", "doc_table_delete", args).split("\n")[0], args);
+        }
+    }
+
+    @Test
+    void theOtherGatedToolsAskInPlainWords() {
+        org.junit.jupiter.api.Assertions.assertEquals("Delete slide 3?",
+                ask("en-US", "office_ppt_delete_slide", "{\"slideNumber\":3}"));
+        org.junit.jupiter.api.Assertions.assertEquals("删除第 3 张幻灯片？",
+                ask("zh-CN", "office_ppt_delete_slide", "{\"slideNumber\":3}"));
+        org.junit.jupiter.api.Assertions.assertEquals("Restore version 0123abcd?",
+                ask("en-US", "version_restore", "{\"ref\":\"0123abcdef0123abcdef0123abcdef0123abcdef\"}"));
+        org.junit.jupiter.api.Assertions.assertEquals("Delete the personal memory file \"notes/a.md\"?",
+                ask("en-US", "memory_delete", "{\"scope\":\"user\",\"path\":\"notes/a.md\",\"expectedRevision\":7}"));
+        org.junit.jupiter.api.Assertions.assertEquals("Discard all changes made in this turn and restore the document? Reason: wrong edit",
+                ask("en-US", "doc_restore_checkpoint",
+                        "{\"confirmation\":\"discard_current_turn_changes\",\"reason\":\"wrong edit\"}"));
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "Permanently redact Alice, Bob and 1 more (3 items) in \"contract.pdf\", page 1? This cannot be undone.",
+                ask("en-US", "pdf_redact", "{\"fileId\":5,\"textsJson\":\"[\\\"Alice\\\",\\\"Bob\\\",\\\"Eve\\\"]\",\"pageIndex\":0}"));
+    }
+
+    /** 没有专属问句的工具（插件等）：只列值，英文卡上没有参数名，也没有中文标点。 */
+    @ParameterizedTest
+    @EnumSource(AppLocale.class)
+    void genericCardsNeverShowArgumentNamesOrMixPunctuation(AppLocale locale) {
+        String q = ask(locale.code(), "plugin_delete",
+                "{\"axis\":\"row\",\"target\":4,\"tableIndex\":0,\"recordId\":12,\"force\":true,\"names\":[\"a\",\"b\",\"c\"],\"body\":{\"k\":\"v\"}}");
+        assertFalse(q.contains("=") || q.contains("tableIndex") || q.contains("recordId") || q.contains("true"), q);
+        if (!locale.code().startsWith("zh")) {
+            org.junit.jupiter.api.Assertions.assertEquals(
+                    "Confirm running \"Delete table rows/columns\": row, 4, 0, #12, a, b and 1 more (3 items), v?", q);
+            assertFalse(q.codePoints().anyMatch(c -> c >= 0x3000), q);
+        }
     }
 }
