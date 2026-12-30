@@ -267,6 +267,12 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
       return true
     },
 
+    arm() {
+      if (!active) return
+      armed = true
+      guestFocused = false
+    },
+
     markGuestFocused(ackEpoch) {
       if (!active) return
       if (ackEpoch != null && Number(ackEpoch) !== epoch) return
@@ -446,8 +452,8 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
       }
     },
 
-    failAndDrop(reason = 'unavailable') {
-      armed = false
+    failAndDrop(reason = 'unavailable', { keepArmed = false } = {}) {
+      if (!keepArmed) armed = false
       const leftover = queue
       queue = []
       if (leftover.length > 0) {

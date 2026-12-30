@@ -99,6 +99,7 @@ let editorActive = q.get('active') !== '0'
 let editorActiveEpoch = 0
 let editorActivatedAtWallMs = 0
 let editorDeactivatedAtWallMs = 0
+const guestHasFocus = () => (typeof document.hasFocus === 'function' ? !!document.hasFocus() : true)
 const hasGuestSubControlFocus = (overlayInput) => {
   const a = document.activeElement
   if (!a || a === document.body || a === document.documentElement) return false
@@ -476,7 +477,7 @@ try {
           type: 'active-ack',
           epoch: editorActiveEpoch,
           active: editorActive,
-          focused: editorActive && !!(activeOverlay && document.activeElement === activeOverlay.element),
+          focused: editorActive && !!(activeOverlay && document.activeElement === activeOverlay.element) && guestHasFocus(),
           subControlFocused: subFocused,
         })
       } catch (_) {}
@@ -501,7 +502,7 @@ try {
           type: 'focus-ack',
           epoch,
           active: editorActive,
-          focused: editorActive && !!(activeOverlay && document.activeElement === activeOverlay.element),
+          focused: editorActive && !!(activeOverlay && document.activeElement === activeOverlay.element) && guestHasFocus(),
           subControlFocused: subFocused,
         })
       } catch (_) {}

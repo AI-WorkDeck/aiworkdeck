@@ -477,7 +477,7 @@ function createPairedHostGuestHarness() {
     .replace(/export default \{/, 'return {')
 
   let ep = 0
-  const makePairedEditor = ({ active = false, execDelay = 1, dropSetActive = false, dropFirstSetActiveOnly = false } = {}) => {
+  const makePairedEditor = ({ active = false, docKind = 'writer', execDelay = 1, dropSetActive = false, dropFirstSetActiveOnly = false } = {}) => {
     const toasts = [], ops = [], sentToGuest = [], sentToHost = []
     let setActiveDropCount = 0
     let dead = false
@@ -507,7 +507,7 @@ function createPairedHostGuestHarness() {
     const vm = {
       file: { id: 'doc-a', name: 'doc-a.docx' },
       active, ready: true, loadingOverlayVisible: false, docLoadFailed: false, noWebGL: false,
-      statusKey: 'ready', docKind: 'writer', canWrite: true, formatReadOnly: false, paneFocused: true,
+      statusKey: 'ready', docKind, canWrite: true, formatReadOnly: false, paneFocused: true,
       inputError: '', inputErrorTitle: '', webviewEl: el, $el: el,
       $t: (k, p) => k + (p ? JSON.stringify(p) : ''),
       $nextTick: f => Promise.resolve().then(f),
@@ -515,6 +515,7 @@ function createPairedHostGuestHarness() {
       $refs: { toolbar: { run: a => ops.push(['toolbar:' + a, {}]) } },
     }
     for (const [k, f] of Object.entries(opts.methods)) vm[k] = f.bind(vm)
+    vm._watch = opts.watch
     vm.executor = { executeCommand: async (a, p) => { ops.push([a, p]); await new Promise(r => setTimeout(r, execDelay)); return { success: true } } }
     vm._activeEpoch = 0
     vm._inputHandoff = createTabInputHandoff({ onDropped: i => vm.notifyDroppedHandoffInput(i) })
@@ -736,6 +737,238 @@ test('A-B-A switch mid-replay never leaves editor stuck inert and canvas click a
     }
   } finally {
     h.close()
+  }
+})
+
+test('failed initial focus retries with bounded count until both guest document.hasFocus() and host webview focus hold', async () => {
+  // 1a) Host webview.focus() fails the first time (activeElement stays BODY), succeeds on retry
+  {
+    const h = createPairedHostGuestHarness()
+    try {
+      const e = h.makePairedEditor({ active: false })
+      try {
+        const realFocus = e.el.focus
+        let attempts = 0
+        e.el.focus = () => { if (++attempts === 1) return; realFocus() }
+        Object.defineProperty(h.doc, 'activeElement', { value: h.doc.body, configurable: true })
+        e.setActive(true)
+        await new Promise(r => setTimeout(r, 350))
+        assert.ok(attempts >= 2 && attempts <= 4, `host must retry after failed first webview.focus(), got attempts=${attempts}`)
+        assert.equal(h.doc.activeElement, e.el, 'host activeElement must end up on editor frame after retry')
+        assert.equal(e.vm._inputHandoff.getState().armed, false, 'handoff disarms only once both host and guest focus hold')
+      } finally {
+        e.destroy()
+      }
+    } finally {
+      h.close()
+    }
+  }
+
+  // 1b) Guest document.hasFocus() is false on first focus-editor even though host frame is focused; true on retry
+  {
+    const h = createPairedHostGuestHarness()
+    try {
+      const e = h.makePairedEditor({ active: false })
+      try {
+        let guestFocusReads = 0
+        h.gw.document.hasFocus = () => (++guestFocusReads) >= 2
+        e.setActive(true)
+        await new Promise(r => setTimeout(r, 350))
+        const focusAcks = e.sentToHost.filter(m => m.type === 'focus-ack')
+        assert.ok(focusAcks.length >= 2, `must retry when first guest focus-ack had document.hasFocus()=false, got ${focusAcks.length} acks`)
+        assert.equal(focusAcks[0].focused, false, 'first focus-ack must report focused=false when guest document.hasFocus() is false')
+        assert.equal(focusAcks[focusAcks.length - 1].focused, true, 'retry focus-ack must report focused=true once guest hasFocus() is true')
+        assert.equal(e.vm._inputHandoff.getState().armed, false)
+      } finally {
+        e.destroy()
+      }
+    } finally {
+      h.close()
+    }
+  }
+})
+
+test('focus retries stop silently when user moves focus to external controls, guest comment box, or app window is backgrounded', async () => {
+  // 2a) User moves focus to chat / find / toolbar / file-tree / dialog while initial focus failed -> stops retry, no alert
+  for (const kind of ['chat', 'find-input', 'toolbar-btn', 'tree', 'dialog']) {
+    const h = createPairedHostGuestHarness()
+    try {
+      let targetEl = h.doc.getElementById(kind)
+      if (kind === 'dialog') {
+        targetEl = h.doc.createElement('div')
+        targetEl.setAttribute('role', 'dialog')
+        const dlgBtn = h.doc.createElement('button')
+        targetEl.appendChild(dlgBtn)
+        h.doc.body.appendChild(targetEl)
+        targetEl = dlgBtn
+      }
+      const e = h.makePairedEditor({ active: false })
+      try {
+        let attempts = 0
+        e.el.focus = () => { attempts++ }
+        Object.defineProperty(h.doc, 'activeElement', { value: h.doc.body, configurable: true })
+        e.setActive(true)
+        await new Promise(r => setTimeout(r, 20))
+        Object.defineProperty(h.doc, 'activeElement', { value: targetEl, configurable: true })
+        await new Promise(r => setTimeout(r, 450))
+        assert.equal(h.doc.activeElement, targetEl, `focus must stay on ${kind}`)
+        assert.ok(attempts <= 1, `retries must stop once focus is on ${kind}, got attempts=${attempts}`)
+        assert.equal(e.toasts.length, 0, `no toast when focus moved to ${kind}`)
+        assert.equal(e.vm.inputError, '', `no inputError when focus moved to ${kind}`)
+      } finally {
+        e.destroy()
+      }
+    } finally {
+      h.close()
+    }
+  }
+
+  // 2b) User focuses guest comment textarea while initial focus failed -> stops retry, no alert
+  {
+    const h = createPairedHostGuestHarness()
+    try {
+      const e = h.makePairedEditor({ active: false })
+      try {
+        let attempts = 0
+        e.el.focus = () => { attempts++ }
+        const ta = h.gw.document.createElement('textarea')
+        ta.className = 'awd-rb-editor'
+        h.gw.document.body.appendChild(ta)
+        h.swap(h.gw, () => ta.focus())
+        e.setActive(true)
+        await new Promise(r => setTimeout(r, 450))
+        assert.equal(h.gw.document.activeElement, ta, 'guest comment box must keep focus')
+        assert.ok(attempts <= 1, `retries must stop when guest comment box is focused, got attempts=${attempts}`)
+        assert.equal(e.toasts.length, 0)
+        assert.equal(e.vm.inputError, '')
+      } finally {
+        e.destroy()
+      }
+    } finally {
+      h.close()
+    }
+  }
+
+  // 2c) App window is backgrounded (document.hasFocus()=false) -> pauses silently, hands off once on foreground return
+  {
+    const h = createPairedHostGuestHarness()
+    try {
+      let winFocused = false
+      h.doc.hasFocus = () => winFocused
+      const e = h.makePairedEditor({ active: false })
+      try {
+        Object.defineProperty(h.doc, 'activeElement', { value: h.doc.body, configurable: true })
+        e.setActive(true)
+        await new Promise(r => setTimeout(r, 350))
+        assert.equal(e.focusCalls, 0, 'must not call webview.focus() while app window is in background')
+        assert.equal(e.toasts.length, 0, 'must not alert while app window is in background')
+        assert.equal(e.vm.inputError, '')
+        // App returns to foreground
+        winFocused = true
+        e.vm.onHostWindowFocus()
+        await new Promise(r => setTimeout(r, 150))
+        assert.equal(e.focusCalls, 1, 'must perform one handoff when app returns to foreground')
+        assert.equal(h.doc.activeElement, e.el, 'editor frame must receive focus on foreground return')
+      } finally {
+        e.destroy()
+      }
+    } finally {
+      h.close()
+    }
+  }
+})
+
+test('when focus retries are exhausted: silent if no keys typed (and later keys still trigger delivery), alerts if queued keys remain, and reload re-arms handoff', async () => {
+  // 3a) Retries exhausted with NO queued keys: no toast/error, later key on BODY still delivers to doc, canvas click recovers
+  {
+    const h = createPairedHostGuestHarness()
+    try {
+      const e = h.makePairedEditor({ active: false })
+      try {
+        let attempts = 0
+        e.el.focus = () => { attempts++ } // always fails to move activeElement off BODY
+        Object.defineProperty(h.doc, 'activeElement', { value: h.doc.body, configurable: true })
+        e.setActive(true)
+        await new Promise(r => setTimeout(r, 650))
+        assert.ok(attempts >= 2 && attempts <= 4, `retries must be bounded (2..4 attempts), got ${attempts}`)
+        const settledAttempts = attempts
+        await new Promise(r => setTimeout(r, 250))
+        assert.equal(attempts, settledAttempts, 'must stop retrying once budget is exhausted')
+        assert.equal(e.toasts.length, 0, 'no toast when retries exhausted without any typed keys')
+        assert.equal(e.vm.inputError, '', 'no error banner when retries exhausted without any typed keys')
+
+        // Later key on BODY still triggers handoff delivery into document (never silently dropped!)
+        const ev = e.hostKey('q')
+        assert.equal(ev.defaultPrevented, true, 'key typed on BODY after exhausted retries must still be captured')
+        await new Promise(r => setTimeout(r, 80))
+        assert.ok(e.ops.some(([a, p]) => a === 'insert_at_cursor' && p.text === 'q'), 'later key on BODY must be delivered to document')
+
+        // Clicking canvas always recovers direct typing
+        h.swap(h.gw, () => {
+          const canvas = h.gw.document.getElementById('qtcanvas')
+          canvas.dispatchEvent(new h.gw.MouseEvent('mousedown', { button: 0, bubbles: true }))
+          canvas.dispatchEvent(new h.gw.MouseEvent('mouseup', { button: 0, bubbles: true }))
+        })
+        await new Promise(r => setTimeout(r, 20))
+        assert.equal(e.guest.isActive(), true)
+        assert.equal(e.guest.overlay.element.disabled, false)
+      } finally {
+        e.destroy()
+      }
+    } finally {
+      h.close()
+    }
+  }
+
+  // 3b) Retries exhausted on non-Writer (Calc) with typed key: explicit notice (never silent)
+  {
+    const h = createPairedHostGuestHarness()
+    try {
+      const e = h.makePairedEditor({ active: false, docKind: 'calc' })
+      try {
+        e.el.focus = () => {} // always fails
+        Object.defineProperty(h.doc, 'activeElement', { value: h.doc.body, configurable: true })
+        e.setActive(true)
+        await new Promise(r => setTimeout(r, 600))
+        assert.equal(e.toasts.length, 0, 'no toast before typing')
+        e.hostKey('k')
+        await new Promise(r => setTimeout(r, 60))
+        assert.ok(e.toasts.length >= 1 && e.vm.inputError.length > 0, 'must notify explicitly when typed key cannot enter non-Writer after focus failure')
+      } finally {
+        e.destroy()
+      }
+    } finally {
+      h.close()
+    }
+  }
+
+  // 3c) Same tab reload (loadingOverlayVisible false -> true -> false) re-arms handoff & re-focuses editor
+  {
+    const h = createPairedHostGuestHarness()
+    try {
+      const e = h.makePairedEditor({ active: false })
+      try {
+        e.setActive(true)
+        await new Promise(r => setTimeout(r, 150))
+        assert.equal(h.doc.activeElement, e.el)
+        e.vm.ready = false
+        e.vm.loadingOverlayVisible = true
+        e.vm._watch.loadingOverlayVisible.call(e.vm, true, false)
+        assert.equal(e.el.inert, true)
+        const ev = e.hostKey('m')
+        assert.equal(ev.defaultPrevented, true, 'key typed during same-tab reload must be buffered')
+        e.vm.ready = true
+        e.vm.loadingOverlayVisible = false
+        e.vm._watch.loadingOverlayVisible.call(e.vm, false, true)
+        await new Promise(r => setTimeout(r, 150))
+        assert.equal(h.doc.activeElement, e.el, 'editor must regain focus after reload finishes')
+        assert.ok(e.ops.some(([a, p]) => a === 'insert_at_cursor' && p.text === 'm'), 'key typed during reload must land after reload finishes')
+      } finally {
+        e.destroy()
+      }
+    } finally {
+      h.close()
+    }
   }
 })
 
