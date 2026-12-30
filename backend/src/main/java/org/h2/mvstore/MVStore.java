@@ -3,8 +3,8 @@
  * and the EPL 1.0 (https://h2database.com/html/license.html).
  * Initial Developer: H2 Group
  *
- * Modified by AI WorkDeck, 2026-12-31: a stored version holds the roots of all
- * maps as of one moment. Every change is marked "AI WorkDeck"; see UPSTREAM.md.
+ * Modified by the maintainers of this repository, 2026-12-31: a stored version holds the roots of all
+ * maps as of one moment. Every change is marked "LOCAL CHANGE"; see UPSTREAM.md.
  */
 package org.h2.mvstore;
 
@@ -161,7 +161,7 @@ public final class MVStore implements AutoCloseable {
     private final ReentrantLock storeLock = new ReentrantLock(true);
 
     /**
-     * AI WorkDeck: held shared for one update of one map (including the undo
+     * LOCAL CHANGE: held shared for one update of one map (including the undo
      * log record written from within that update), and exclusively while the
      * roots of all maps are taken for a new version. Without it a chunk can
      * hold a row without its undo log record, or half of a committed
@@ -804,13 +804,13 @@ public final class MVStore implements AutoCloseable {
         // we need to prevent re-entrance, which may be possible,
         // because meta map is modified within storeNow() and that
         // causes beforeWrite() call with possibility of going back here
-        // AI WorkDeck: nor from within an update, see updateLock
+        // LOCAL CHANGE: nor from within an update, see updateLock
         return updateLock.getReadHoldCount() == 0
                 && (!storeLock.isHeldByCurrentThread() || !storeOperationInProgress.get());
     }
 
     /**
-     * AI WorkDeck: start one update of a map, see updateLock. The layout map is
+     * LOCAL CHANGE: start one update of a map, see updateLock. The layout map is
      * left out: it is written by the store itself, under the store's own locks.
      *
      * @param map to be updated
@@ -825,7 +825,7 @@ public final class MVStore implements AutoCloseable {
     }
 
     /**
-     * AI WorkDeck: end the update started by beginUpdate().
+     * LOCAL CHANGE: end the update started by beginUpdate().
      */
     void endUpdate() {
         updateLock.readLock().unlock();
@@ -883,7 +883,7 @@ public final class MVStore implements AutoCloseable {
             ArrayList<Page<?,?>> changed;
 
             assert storeLock.isHeldByCurrentThread();
-            // AI WorkDeck: no update may happen between the first and the last root.
+            // LOCAL CHANGE: no update may happen between the first and the last root.
             // The version is incremented here too, because a map created after that
             // is left out of the chunk, while rows logged in it would be included.
             updateLock.writeLock().lock();

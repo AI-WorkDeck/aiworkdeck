@@ -3,8 +3,8 @@
  * and the EPL 1.0 (https://h2database.com/html/license.html).
  * Initial Developer: H2 Group
  *
- * Modified by AI WorkDeck, 2026-12-31: a stored version holds the roots of all
- * maps as of one moment. Every change is marked "AI WorkDeck"; see UPSTREAM.md.
+ * Modified by the maintainers of this repository, 2026-12-31: a stored version holds the roots of all
+ * maps as of one moment. Every change is marked "LOCAL CHANGE"; see UPSTREAM.md.
  */
 package org.h2.mvstore;
 
@@ -451,7 +451,7 @@ public class MVMap<K, V> extends AbstractMap<K, V> implements ConcurrentMap<K, V
      * @return the new root reference
      */
     RootReference<K,V> clearIt() {
-        // AI WorkDeck: beforeWrite() may store, so it has to come before beginUpdate()
+        // LOCAL CHANGE: beforeWrite() may store, so it has to come before beginUpdate()
         RootReference<K,V> current = getRoot();
         if (current.getTotalCount() != 0 && !current.isLockedByCurrentThread()) {
             beforeWrite();
@@ -1778,7 +1778,7 @@ public class MVMap<K, V> extends AbstractMap<K, V> implements ConcurrentMap<K, V
      * @return previous value, if mapping for that key existed, or null otherwise
      */
     public V operate(K key, V value, DecisionMaker<? super V> decisionMaker) {
-        // AI WorkDeck: beforeWrite() may store, so it has to come before beginUpdate()
+        // LOCAL CHANGE: beforeWrite() may store, so it has to come before beginUpdate()
         if (!getRoot().isLockedByCurrentThread()) {
             beforeWrite();
         }
