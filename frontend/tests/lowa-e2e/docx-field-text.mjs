@@ -110,7 +110,7 @@ try {
     'header and footer': [other, { header: p(field('STYLEREF 9', '原章名') + text('页眉')), footer: p(`<w:fldSimple w:instr="TITLE">${text('原标题')}</w:fldSimple>` + text('页脚')) }],
     'tracked insertion': [p(text('前') + ins(5, field('TITLE', '原标题'))) + other],
     'tracked deletion': [p(text('前') + del(5, field('TITLE', '原标题')) + text('后')) + other],
-    'table formula': [table([...amounts, [text('合计'), field('=SUM(ABOVE)', '301')]]) + other],
+    'table formula': [table([...amounts, [text('合计'), field('=SUM(ABOVE)', '300')]]) + other],
   }
   for (const [name, [body, more]] of Object.entries(written)) await check('no mark is left in a saved file, code without a space in front: ' + name, async () => {
     const bytes = await docx(body, more), before = await read(bytes)
@@ -133,21 +133,27 @@ try {
     must((await save()).words.includes('700'), 'the sum is not 700')
   })
 
-  // ---- M2: F9 is one undo step ----
-  await check('one undo takes back one F9, one redo brings it again', async () => {
-    await open(await docx(table([...amounts, [text('合计'), field(' =SUM(ABOVE) ', '300')]]) + p(text('间隔')) + table([[text('丙'), text('1')], [text('合计'), field(' =SUM(ABOVE) ', '9')]]) + other))
+  // ---- Table formulas are the engine's, as in 0.99.0; what stands beside them keeps its words ----
+  const kept = p(text('签订日期：') + field(' DATE \\@ &quot;yyyy年M月d日&quot; ', '2020年1月2日')) + p(text('章名：') + field(' STYLEREF &quot;标题 1&quot; ', '第一章'))
+  const keptWords = ['签订日期：2020年1月2日', '章名：第一章']
+  const referred = p(named(1, 'price', text('6.2'))) + p(text('见第') + field(' REF price \\h ', '6.3') + text('条'))
+  const row = (...cells) => cells.map(c => c.startsWith?.('<') ? c : text(c))
+  const priced = table([row('桌子', '100'), row('乘二', field(' =B1*2 ', '200')), row('合计', field(' =SUM(B1:B2) ', '300'))])
+  await check('a total follows the cells when the file is opened again, dates and headings keep their words', async () => {
+    const original = await docx(priced + kept + other)
+    await open(original)
+    same((await save()).words, (await read(original)).words, 'nothing changed')
     await change('100', '500')
-    const sums = async () => { const { words } = await save(); return [words[1], words[5], words[9 + 1]] }
-    same(await sums(), ['500', '300', '9'], 'before F9')
-    await f9()
-    same(await sums(), ['500', '700', '1'], 'after F9')
-    await call('undo')
-    same(await sums(), ['500', '300', '9'], 'after one undo')
-    await call('redo')
-    same(await sums(), ['500', '700', '1'], 'after one redo')
-    await call('undo')
-    await call('undo')
-    same(await sums(), ['100', '300', '9'], 'after two undos')
+    const result = await guardDocxExport(await call('export_document', { name: 't.docx', fileType: 'docx' }), { baseline, log() {} })
+    must(result.success, 'save refused: ' + result.code)
+    await open(result.bytes)
+    same((await save()).words, ['桌子', '500', '乘二', '1000', '合计', '1500', ...keptWords, '别的段落'], 'opened again')
+  })
+  await check('a total follows the cells within seconds in a file with references, and those keep their words', async () => {
+    await open(await docx(priced + kept + referred + other))
+    await change('100', '500')
+    await new Promise(r => setTimeout(r, 2000)) // the engine computes when it is idle
+    same((await save()).words, ['桌子', '500', '乘二', '1000', '合计', '1500', ...keptWords, '6.2', '见第6.3条', '别的段落'], 'saved')
   })
 
   // ---- M3: references when all revisions are resolved ----
