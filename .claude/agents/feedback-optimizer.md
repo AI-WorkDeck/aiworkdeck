@@ -15,13 +15,14 @@ description: 用户反馈闭环领域。任务涉及右下角反馈浮窗、反�
 - `frontend/src/components/FeedbackWidget.vue` — **面板本体，不含入口**（浏览器/桌面通用；截图仅桌面）
 - `frontend/src/utils/feedbackWidget.js` — 在 `<body>` 下单独 `createApp` 挂载，全应用一个实例
 - `frontend/src/utils/overlayState.js` — 页面树之外的浮层开关（模块级 ref）
-- `frontend/src/utils/errorBuffer.js` — 最近 20 条前端报错环形缓冲，`main.js` 的全局错误处理器写入
+- `frontend/src/utils/errorBuffer.js` — 最近 20 条前端报错环形缓冲，`main.js` 的全局错误处理器写入；说明只留浏览器与网络库的固定说法，其余写 `[N chars]`，栈只留函数名、脚本文件名与行列号；位置不是带协议的脚本地址的行整行不要（报错正文里「名字@…:分:秒」也像调用栈）
 - `frontend/src/App.vue` `onLaunch` — 挂载点；`frontend/src/services/api.js` — `submitFeedback` 等
 
 **存储与接口（后端 `com.checkba`）**
 - `model/entity/UserFeedback` / `FeedbackAttachment` / `FeedbackHandlingEvent`，`repository/UserFeedbackRepository` /
   `FeedbackHandlingEventRepository` 等；处置事件 append-only，JPA 拒绝更新和删除（唯一例外是系统复核单到期清理的批量语句 `deleteForExpiredReviews`）
-- `service/feedback/FeedbackService` — 一次 multipart 落库 + 落盘；`FeedbackContextCollector` — 版本/环境/日志尾巴；
+- `service/feedback/FeedbackService` — 一次 multipart 落库 + 落盘；`FeedbackContextCollector` — 版本/环境/日志尾巴（来自进程内的 `SafeLogTail`，不读日志文件，重启前的不带）；
+  **带出去的日志里不许有文件名、正文、令牌**：只照写 `com.checkba` 日志里写死的那句话与认得出形状的编号、错误码，其余变量写 `[N chars]`，异常只留类型与调用栈，别的库只写长度；所以日志变量一律用 `{}` 传，不用加号拼句子（护栏 `FeedbackContextCollectorTest.logSentencesAreFixedText`，dev-board#2939）
   `VoiceTranscriptionService` — 可选 OpenAI 兼容转写；`FeedbackAiReportService` — AI 举报人工进展/结案、版本校验与历史
 - `controller/FeedbackController` — `/api/feedback`（提交登录用户；查看要管理员；`/{id}/ai-report-resolution` 仅管理员会话写 AI 举报）
 
