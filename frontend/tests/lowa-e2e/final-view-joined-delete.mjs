@@ -568,11 +568,9 @@ try {
       assert.ok(p4.runs.some(r => r[0] === 'live' && r[2].includes('第四')) && p4.runs.some(r => r[0] === 'live' && r[2].includes('同自签署之日起生效。')), 'saved: the rest of P4 is live')
       if (typed) assert.ok(p4.runs.some(r => r[0] === 'ins' && r[2].includes(typed)), 'saved: the typed text is a tracked insertion')
       const edited = await savedAll()
-      // Known, pre-existing (same on master; Q, db#2234 round 2): in Inline markup and Final a replace (paste, AI replace)
-      // is two undo steps there (the insert, then the deletion). Margin/balloons pieces are one.
-      const steps = (view === 'all' || view === 'final') && /paste|replace/.test(opName) ? 2 : 1
-      await ok('undo', { steps }); assert.deepEqual(await savedAll(), orig, `undo x${steps} gives back the whole original file`)
-      await ok('redo', { steps }); assert.deepEqual(await savedAll(), edited, `redo x${steps} gives back the whole edited file`)
+      // one undo step in every view, a paste or an AI replace included (dev-board#2278)
+      await ok('undo'); assert.deepEqual(await savedAll(), orig, 'one undo gives back the whole original file')
+      await ok('redo'); assert.deepEqual(await savedAll(), edited, 'one redo gives back the whole edited file')
     })
   }
 } finally { await browser.close(); server.close() }

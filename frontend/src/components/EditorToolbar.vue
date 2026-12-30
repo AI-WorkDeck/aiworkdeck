@@ -2182,6 +2182,7 @@ export default {
           else this.$emit('not-applied', r)
           return r
         }
+        if (step.toastKey) try { uni.showToast({ title: this.$t(step.toastKey), icon: 'none' }) } catch (e) {}
         return await this.after(r)
       } finally {
         this.resolvingRevision = false

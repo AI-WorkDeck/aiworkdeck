@@ -180,7 +180,7 @@ public class FileOcrService {
                     OcrExportService.LocalResult local;
                     try {
                         pdfBytes = OcrExportService.asPdf(bytes, pdf);
-                        local = exports.local(bytes, pdfBytes, layoutOutput);
+                        local = exports.local(projectId, bytes, pdfBytes, layoutOutput);
                     } catch (CancellationException e) {
                         return Outcome.of("cancelled");
                     } catch (Exception e) {
@@ -210,7 +210,7 @@ public class FileOcrService {
                     byte[] pdfBytes = OcrExportService.asPdf(bytes, pdf);
                     List<String> raws;
                     try {
-                        raws = exports.cloudPages(bytes, pdfBytes, guard);
+                        raws = exports.cloudPages(projectId, bytes, pdfBytes, guard);
                     } catch (CancellationException e) {
                         return Outcome.of("cancelled");
                     } catch (OcrExportService.LayoutUnsupportedException e) {

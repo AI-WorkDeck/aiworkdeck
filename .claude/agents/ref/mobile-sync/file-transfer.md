@@ -9,6 +9,11 @@
   非空=占配额**，与 media 同第二重身份）、`TransferBillingClient` + Http 实现（POST 官网
   `/api/internal/transfer`，`X-Internal-Secret`；配置 `mobile.transfer.billing.base-url/secret`
   两个 env，未配=DISABLED 可读拒绝，绝不免费放行）。
+- **电脑上的案卷删掉以后（dev-board#3063）**：`DELETE /api/mobile/projects` 先撤目录行，再叫 `endForDeletedProject`：没办完的置
+  FAILED 并退款，这个案卷的行清空文件名、清单和 `remoteFileId`，扣退费的列留着核对。LIST/PULL/PUSH 建行都先锁账户、再核目录里
+  还有这个案卷（`requireDeviceProject`），所以删掉以后不会有新的，也不会先扣费再发现没有案卷；测试夹具要先建目录行。
+  清单应答（`submitFiles`）同样核目录：撤目录和结束传输是两个事务，中间收下清单会重建带文件名的 `MobileProjectManifest`，之后没人删。
+  实体带 `@DynamicUpdate`，去掉会让先读到的旧行把清空的列写回来。
 - 两条链路：**拉取**（LIST PENDING→DONE 出清单；PULL 建行即扣费 PENDING→B 上传 STAGED→A
   save-to-project 落云项目「跨设备文件/日期/名+requestId前8位」DELIVERED，字节先落盘后
   登记的顺序红线同 landAndAck，位置被占就加编号另存；放好后登记失败也不删，那份可能已被并发的另一次保存登记，重试时按内容认领；中转原件等事务提交成功后才删（dev-board#2864），没删成的行留着 `storagePath`，`cleanupExpired` 每轮再删；再调靠 `metaJson.mobilePullId` = requestId 认（dev-board#2862）；LIST/PULL 建行要求 B 在线 180 秒窗口）；**投送**
