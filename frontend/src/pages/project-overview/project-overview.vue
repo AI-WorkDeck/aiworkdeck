@@ -3044,6 +3044,7 @@ import { documentLinkPreviewMethods } from './documentLinkPreview.js'
 import DocumentLinkPreview from '@/components/DocumentLinkPreview.vue'
 import { useLitigationGeneration } from '@/composables/useLitigationGeneration.js'
 import { companyLabelKey } from '@/config/projectTypes.js'
+import { visibleLabelFor } from '@/utils/visibleLabel.js'
 
 // 网页标签保活上限（只在 Web/H5 生效，桌面端保活是 BrowserView 的活，见 leftWebTabs）。
 // 为什么要有上限、而桌面端可以不要：从窗口摘下的 BrowserView 会被 Chromium 冻住渲染进程，
@@ -9835,6 +9836,8 @@ export default {
 
       this.exportLoading = true
       try {
+        // 第一次先问要不要带「AI生成内容」（dev-board#3062）；加不加由后端按记下的回答决定
+        await visibleLabelFor(this.exportSourceMessage.conversationId)
         const createdFile = await exportAiDocx({
           projectId,
           parentId,

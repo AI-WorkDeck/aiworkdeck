@@ -35,8 +35,11 @@ public class AigcLabelLedger {
     private static final boolean POSIX = FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** {@code conversationId} is null for a generation outside a conversation; {@code source} says what made the file. */
-    public record Entry(String id, String at, Long userId, String conversationId, String source) {}
+    /**
+     * {@code conversationId} is null for a generation outside a conversation; {@code source} says what made the file.
+     * {@code visible}: an exported or copied answer went out with the visible label (dev-board#3062); null for the rest.
+     */
+    public record Entry(String id, String at, Long userId, String conversationId, String source, Boolean visible) {}
 
     private final Path file;
 
@@ -57,12 +60,17 @@ public class AigcLabelLedger {
         return com.checkba.brand.BrandConfig.get().dataDir().resolve("aigc-labels");
     }
 
-    public synchronized void add(String id, Long userId, String conversationId, String source) throws IOException {
+    public void add(String id, Long userId, String conversationId, String source) throws IOException {
+        add(id, userId, conversationId, source, null);
+    }
+
+    public synchronized void add(String id, Long userId, String conversationId, String source, Boolean visible) throws IOException {
         if (file == null) return;
         ObjectNode line = JSON.createObjectNode().put("id", id).put("at", Instant.now().toString());
         if (userId != null) line.put("userId", userId);
         if (conversationId != null) line.put("conversationId", conversationId);
         line.put("source", source);
+        if (visible != null) line.put("visible", visible);
         createPrivately();
         // A line cut short by a crash must not swallow the next one: start on a new line, blank ones are skipped.
         Files.writeString(file, "\n" + line + "\n", StandardCharsets.UTF_8, StandardOpenOption.APPEND);
@@ -131,7 +139,8 @@ public class AigcLabelLedger {
             JsonNode n = JSON.readTree(line);
             return new Entry(n.path("id").asText(null), n.path("at").asText(null),
                     n.hasNonNull("userId") ? n.get("userId").asLong() : null,
-                    n.path("conversationId").asText(null), n.path("source").asText(null));
+                    n.path("conversationId").asText(null), n.path("source").asText(null),
+                    n.hasNonNull("visible") ? n.get("visible").asBoolean() : null);
         } catch (IOException e) {
             return null;
         }
