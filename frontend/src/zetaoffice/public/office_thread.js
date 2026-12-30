@@ -6993,9 +6993,12 @@ function holdPainting() {
   const model = xModel;
   let since = Date.now();
   suspendModifyListener();
-  if (paintWaiting && paintWaiting.model === model) {
-    since = paintWaiting.since; clearTimeout(paintWaiting.timer); paintWaiting = null;   // its lock is ours now
-  } else { paintNow(); model.lockControllers(); }
+  // Without the listener no edit is reported any more and the autosave stops: whatever fails here puts it back.
+  try {
+    if (paintWaiting && paintWaiting.model === model) {
+      since = paintWaiting.since; clearTimeout(paintWaiting.timer); paintWaiting = null;   // its lock is ours now
+    } else { paintNow(); model.lockControllers(); }
+  } catch (e) { resumeModifyListener(); throw e; }
   return function (now) {
     try {
       if (now || model !== xModel || paintWaiting || Date.now() - since > PAINT_WAIT_MS) model.unlockControllers();
@@ -7264,7 +7267,8 @@ function repairMoveRangeBookmarks() {
 //     settings.xml（w:revisionView）写进 docx，别人在 Word 里打开就看不见修订了。
 // 导完恢复原来的显示态并再重排一次，让后续 get_document_text 等读取仍按用户所选
 // 的语义走。
-function withInlineMarkupForExport(fn) {
+// layoutStays: the caller deals with the layout hiding itself (the docx save, see export_document).
+function withInlineMarkupForExport(fn, layoutStays) {
   // **非 Writer 文档直接放行，一个属性都不许碰**：修订是 Writer 独有的机制，
   // Calc/Impress 的模型上根本没有 ShowChanges。原来这里靠 try/catch 兜住那次
   // 无谓的 getPropertyValue，代价是每次 Impress 导出都要在模型上问一个不存在的
@@ -7275,18 +7279,19 @@ function withInlineMarkupForExport(fn) {
   const before = revisionViewState().mode;
   // The user's Final view (layout hiding, dev-board#2237): the filters store "changes hidden" when the layout hides
   // them. Switching the layout scrolls the page to the caret, so the docx save does not come here (export_document).
-  if (layoutHidesChanges()) {
-    setLayoutShowChanges(true);
-    try { return fn(); } finally { setLayoutShowChanges(false); }
-  }
-  if (before === 'all') return fn();
-  applyRevisionView('all');
-  try { xModel.refresh(); } catch (e) {}
-  try { return fn(); }
-  finally {
-    applyRevisionView(before);
+  // Both can be hidden at once: a long replace between two of its batches has the deletions out of the model as well.
+  const showLayout = !layoutStays && layoutHidesChanges();
+  if (showLayout) setLayoutShowChanges(true);
+  try {
+    if (before === 'all') return fn();
+    applyRevisionView('all');
     try { xModel.refresh(); } catch (e) {}
-  }
+    try { return fn(); }
+    finally {
+      applyRevisionView(before);
+      try { xModel.refresh(); } catch (e) {}
+    }
+  } finally { if (showLayout) setLayoutShowChanges(false); }
 }
 // 批注插入不该被记成修订：RecordChanges 开着时 .uno:InsertAnnotation 会额外记一条
 // 空文本的插入修订（说明字段「已添加批注」），导出 docx 后成了包着批注标记的
@@ -7331,11 +7336,15 @@ function installReviewCommentInterceptor(controller) {
       if (native && (url.Complete === '.uno:Undo' || url.Complete === '.uno:Redo')) {
         return zetajs.unoObject([css.frame.XDispatch], {
           dispatch(command, args) {
-            const um = xModel.getUndoManager();
-            let undone = url.Complete === '.uno:Undo';
-            try { undone = undone && um.isUndoPossible(); } catch (e) {} // nothing to undo: nothing was taken back
-            undoStep(um, url.Complete === '.uno:Undo' ? 'undo' : 'redo', function () { native.dispatch(command, args); });
-            if (undone) post('undone');
+            const step = function () {
+              const um = xModel.getUndoManager();
+              let undone = url.Complete === '.uno:Undo';
+              try { undone = undone && um.isUndoPossible(); } catch (e) {} // nothing to undo: nothing was taken back
+              undoStep(um, url.Complete === '.uno:Undo' ? 'undo' : 'redo', function () { native.dispatch(command, args); });
+              if (undone) post('undone');
+            };
+            const waiting = afterSlicedEdit(step);   // the engine refuses an undo while a long replace has its group open
+            if (waiting) waiting.catch(function (e) { log('undo after a long edit failed: ' + errStr(e)); });
           },
           addStatusListener(listener, command) { native.addStatusListener(listener, command); },
           removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
@@ -7348,7 +7357,8 @@ function installReviewCommentInterceptor(controller) {
           dispatch(command, args) {
             const action = url.Complete === '.uno:Cut' ? 'native_cut' : 'native_paste';
             const edit = function () { return takingEmptiedSelectionComments(inlineTitle(action), function () { native.dispatch(command, args); }); };
-            if (mustRecordInline(action)) recordInline(action, null, edit); else edit();
+            const waiting = afterSlicedEdit(function () { if (mustRecordInline(action)) recordInline(action, null, edit); else edit(); });
+            if (waiting) waiting.catch(function (e) { log(action + ' after a long edit failed: ' + errStr(e)); });
           },
           addStatusListener(listener, command) { native.addStatusListener(listener, command); },
           removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
@@ -8008,7 +8018,9 @@ function nativeTrackedReplaceAll(findText, replaceText, matchCase) {
 async function batchBreak(p, done, total) {
   unlockModel();
   postProgress(p, done, total);
+  if (slicedPlace && !atPlace(slicedPlace)) { try { goToPlace(slicedPlace); } catch (e) {} }
   await yieldMacrotask();
+  if (slicedPlace) holdSlicedPlace();   // the user may have clicked somewhere else
   if (p && p.__reqId && CANCELLED[p.__reqId]) return true;
   try { setRedlineAuthor(p && p.__agent ? agentAuthor(p) : humanAuthor); } catch (e) {}
   lockModel();
@@ -11126,7 +11138,7 @@ const EXEC = {
     const revisionsHiddenInSettings = ext === 'docx' && isWriterDoc() && layoutHidesChanges() && !(p && p.showChanges);
     try {
       const store = function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); }); };
-      if (revisionsHiddenInSettings) store(); else withInlineMarkupForExport(store);
+      withInlineMarkupForExport(store, revisionsHiddenInSettings);
     } finally {
       // 宿主的保存（带 saveSnapshotId）落下快照后，引擎这边就是「自上次保存以来没改过」：标志清成 false。
       // Impress 的 modify 广播只在 false→true 那一下发，复原成 true 的话之后单条格式类命令（如 AI 把标题
@@ -17149,6 +17161,50 @@ function runAgentWriteWithModelIntact(action, fn) {
   return { value: out };
 }
 let agentViewPending = null;
+// dev-board#2212: a long command (SLICED_EDITS) gives the event loop back between its batches, with its undo group open
+// and the view switched. Whatever arrives then waits for it here, whichever view the user is in: run in between, the
+// user's typing would land in that group and go when the replace is undone. Let through are only the commands that change
+// nothing in the text: the cancel itself, plain reads, the save (it shows every change for its own bytes and puts the view
+// back) and opening another document. get_doc_kind with settle is the host's question before closing, and has to answer
+// for the keys waiting here too.
+const SLICED_EDITS = new Set(['find_replace', 'apply_house_style', 'apply_style_profile']);
+function runsBetweenSlices(action, p) {
+  return action === 'cancel' || action === 'load_document' || action === 'export_document'
+    || (/^(get_|list_)/.test(action) && !(p && p.settle));
+}
+// A long command moves the caret (it ends on its first hit, selected), so a waiting command runs where the user was when
+// they gave it: typing would replace that hit otherwise. A command given at the same place as the one before it holds no
+// place of its own: it goes on where that one ends.
+let waitingPlace = null;
+function afterSlicedEdit(fn, place) {
+  if (!agentViewPending) {
+    if (place) {
+      if (waitingPlace === place) waitingPlace = null;
+      try { reselect(place); } catch (e) { log('afterSlicedEdit: ' + errStr(e)); }
+    }
+    return fn();
+  }
+  const model = xModel;
+  if (!place && !(waitingPlace && atPlace(waitingPlace))) place = waitingPlace = holdPlace();
+  const resume = function () {
+    if (model === xModel) return afterSlicedEdit(fn, place);
+    if (waitingPlace === place) waitingPlace = null;
+    releasePlace(place);
+    return tableFail('文档已切换，未执行排队的编辑命令');
+  };
+  return agentViewPending.then(resume, resume);
+}
+// The same between two batches: what a batch did to the caret is undone before the event loop runs (batchBreak), so what
+// is there when a command arrives is the user's own.
+let slicedPlace = null;
+function holdSlicedPlace() { releasePlace(slicedPlace); slicedPlace = isWriterDoc() ? holdPlace() : null; }
+// Outside the margin views a sliced edit of the user's own switches no view, so nothing above has marked it as running.
+function markSlicedEdit(out) {
+  if (agentViewPending || !isWriterDoc() || !out || typeof out.then !== 'function') return out;
+  const pending = out.finally(function () { if (agentViewPending === pending) agentViewPending = null; });
+  agentViewPending = pending;
+  return pending;
+}
 function runAgentCommandInMarginView(action, fn) {
   if (AGENT_VIEW_EXEMPT[action] || !isWriterDoc()) return fn();
   const model = xModel;
@@ -17261,15 +17317,45 @@ function holdSelection() {
   } catch (e) { return null;   // a selected picture or frame has no text range; the engine keeps it
   } finally { releaseUno(sel, cell, body); }
 }
-function reselect(held) {
-  if (!held) return;
+function goToPlace(held) {
   let cells = null, s = null, e = null;
   try {
+    if (held.object) { ctrl.select(held.object); return; }
     if (held.table) { cells = held.table.getCellRangeByName(held.cells); ctrl.select(cells); return; }
     const vc = ctrl.getViewCursor();
     s = held.range.getStart(); e = held.range.getEnd();
     vc.gotoRange(s, false); vc.gotoRange(e, true);
-  } finally { releaseUno(cells, s, e, held.table, held.range); }
+  } finally { releaseUno(cells, s, e); }
+}
+function releasePlace(held) { if (held) releaseUno(held.table, held.range, held.object); }
+function reselect(held) {
+  if (!held) return;
+  try { goToPlace(held); } finally { releasePlace(held); }
+}
+// holdSelection, and also a caret or a selected picture or frame. null: not to be had.
+function holdPlace() {
+  const held = holdSelection();
+  if (held) return held;
+  let sel = null, body = null;
+  try {
+    sel = ctrl.getSelection();
+    if (sel && !sel.supportsService('com.sun.star.text.TextRanges')) { const object = sel; sel = null; return { object: object }; }
+    const vc = ctrl.getViewCursor();
+    body = vc.getText();
+    return { range: body.createTextCursorByRange(vc) };
+  } catch (e) { return null; } finally { releaseUno(sel, body); }
+}
+function atPlace(held) {
+  const now = holdPlace();
+  let body = null;
+  try {
+    if (!now) return false;
+    if (held.table || now.table) return !!held.table && !!now.table && held.cells === now.cells && held.table.getName() === now.table.getName();
+    if (held.object || now.object) return !!held.object && !!now.object && held.object.getName() === now.object.getName();
+    body = held.range.getText();
+    return body.compareRegionStarts(held.range, now.range) === 0 && body.compareRegionEnds(held.range, now.range) === 0;
+  } catch (e) { return false;   // in different texts (a cell, a note): not the same place
+  } finally { releaseUno(body); releasePlace(now); }
 }
 // The keys: their edit reads no layout, so the painting stays held through it. Everything else gets the inline view laid
 // out first: with it held the engine takes a selection of cells A1:B2 for the run of cells from A1 to B2, and clears C1.
@@ -17285,43 +17371,54 @@ function inlineTitle(action, p) {
 }
 function recordInline(action, p, fn) {
   const model = xModel;
-  if (agentViewPending) {
-    const resume = function () { return model === xModel ? fn() : tableFail('文档已切换，未执行排队的编辑命令'); };
-    return agentViewPending.then(resume, resume);
-  }
-  const back = revisionViewState().mode, held = holdSelection();
+  const back = revisionViewState().mode;
+  let held = holdSelection(), um = null, release = null;
   // Typing at a caret deletes nothing, so it does not matter that the inline view shows the deletions: no layout change
   // and no reflow, which are most of the cost of a key.
   const atCaret = !held && (action === 'insert_at_cursor' || action === 'insert_paragraph');
-  let um = null, release = holdPainting();
+  // Every step is tried, also after one has failed: a document left in the wrong view, locked or without its modify
+  // listener stays so for the whole session. The first failure is reported at the end.
   const restore = function () {
+    let failed = null;
+    const step = function (fn) { try { fn(); } catch (e) { failed = failed || e; } };
     if (um) leaveUndoGroup(um);
     inlineRecording--;
-    try {
-      if (model !== xModel) return;
-      if (!release) release = holdPainting();
-      if (!atCaret) withViewOnlyChange(function () { setLayoutShowChanges(true); });
-      applyRevisionView(back);
-    } finally { inlineDetour--; if (release) release(); }
+    releasePlace(held);
+    if (model === xModel) {
+      if (!release) step(function () { release = holdPainting(); });
+      if (!atCaret) step(function () { withViewOnlyChange(function () { setLayoutShowChanges(true); }); });
+      step(function () { applyRevisionView(back); });
+    }
+    inlineDetour--;
+    if (release) step(release);
+    if (failed) throw failed;
   };
   inlineRecording++; inlineDetour++;
   let out;
   try {
+    release = holdPainting();
     applyRevisionView('all');
     if (!atCaret) withViewOnlyChange(function () { setLayoutShowChanges(false); });
     if (revisionViewState().mode !== 'all') throw new Error('the inline view is not available; nothing was changed');
-    if ((held && held.table) || !PAINT_HELD_ACTIONS.has(action)) { release(true); release = null; }
-    reselect(held);
+    if ((held && held.table) || !PAINT_HELD_ACTIONS.has(action)) { const paint = release; release = null; paint(true); }
+    const selection = held;
+    held = null;   // reselect releases it
+    reselect(selection);
     if (!SELF_GROUPED.has(action)) {
       const group = model.getUndoManager();
       group.enterUndoContext(inlineUndoTitle(inlineTitle(action, p)));
       um = group;
     }
     out = fn();
-  } catch (e) { restore(); throw e; }
+  } catch (e) {
+    try { restore(); } catch (again) { log('recordInline: ' + errStr(again)); }
+    throw e;
+  }
   if (out && typeof out.then === 'function') {
-    const pending = out.then(function (r) { restore(); return r; }, function (e) { restore(); throw e; })
-      .finally(function () { if (agentViewPending === pending) agentViewPending = null; });
+    const pending = out.then(function (r) { restore(); return r; }, function (e) {
+      try { restore(); } catch (again) { log('recordInline: ' + errStr(again)); }
+      throw e;
+    }).finally(function () { if (agentViewPending === pending) agentViewPending = null; });
     agentViewPending = pending;
     return pending;
   }
@@ -17513,7 +17610,6 @@ function execCommand(reqId, action, params) {
     return;
   }
   INFLIGHT[reqId] = action;
-  if (/revision|undo|redo|accept|reject|load_document|restore/.test(action)) noteRedlinesMayHaveBeenRemoved();
   let result;
   try {
     const p = params || {};
@@ -17539,7 +17635,6 @@ function execCommand(reqId, action, params) {
       const body = function () { return trackWrite ? runTracked(edit, action, p.__untracked) : edit(); };
       return SINGLE_EDIT_ACTIONS.has(action) && isWriterDoc() ? withModifySuspended(body, TEXT_ONLY_CAPABLE_ACTIONS.has(action), keepsSpanningAnswer(action, p, trackWrite)) : body();
     };
-    if (paintWaiting && action !== 'undo' && action !== 'redo' && !mustRecordInline(action, p)) paintNow();
     const route = function () {
       if (RESOLVE_REVISION_ACTIONS.has(action)) return runRevisionResolution(run, p, action);
       if (mustRecordInline(action, p)) return recordInline(action, p, route);
@@ -17547,8 +17642,15 @@ function execCommand(reqId, action, params) {
       if (finalPlan) p.__finalCuts = finalPlan.cuts;
       return finalPlan || !wantsFinalText(action, p) ? run() : runAgentCommandInMarginView(action, run);
     };
+    const start = function () {
+      if (/revision|undo|redo|accept|reject|load_document|restore/.test(action)) noteRedlinesMayHaveBeenRemoved();
+      if (paintWaiting && action !== 'undo' && action !== 'redo' && !mustRecordInline(action, p)) paintNow();
+      if (!SLICED_EDITS.has(action)) return route();
+      holdSlicedPlace();
+      return markSlicedEdit(route());
+    };
     result = fn
-      ? route()
+      ? (runsBetweenSlices(action, p) ? start() : afterSlicedEdit(start))
       : { success: false, message: 'not implemented in LibreOffice worker yet: ' + action };
   } catch (e) {
     result = { success: false, message: errStr(e) };

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Shared by margin-undo-review-marks.mjs and review-selection.mjs: small docx fixtures with revisions and comments, the
+// Shared by the review tests of this folder: small docx fixtures with revisions and comments, the
 // exported docx read back as one string per paragraph, and edit / undo / redo round trips in the real engine.
 // Importing it starts the server and the browser; a test ends with finish().
 import { createRequire } from 'node:module'
@@ -24,7 +24,7 @@ const DEBUG = String.raw`
 `
 function patchServed(u, c) {
   // a selection made by the test is not an edit: keep it out of the undo stack
-  if (u === '/office_thread.js') return Buffer.from(c.toString('utf8').replace('const EXEC = {', 'const EXEC = {\n' + DEBUG).replace("new Set(['undo', 'redo', 'set_track_changes', 'cancel'", "$&, 'debug_mur_select', 'debug_mur_cells', 'debug_mur_native'"), 'utf8')
+  if (u === '/office_thread.js') return Buffer.from(c.toString('utf8').replace('const EXEC = {', 'const EXEC = {\n' + DEBUG).replace("return action === 'cancel' ||", "return /^debug_mur_/.test(action) || action === 'cancel' ||").replace("new Set(['undo', 'redo', 'set_track_changes', 'cancel'", "$&, 'debug_mur_select', 'debug_mur_cells', 'debug_mur_native'"), 'utf8')
   if (/^\/assets\/editor-.*\.js$/.test(u)) return Buffer.from(c.toString('utf8').replace(/(['"])get_hyperlink_at_cursor\1/, '$&,"debug_mur_select","debug_mur_cells","debug_mur_native"'), 'utf8')
   return c
 }
@@ -63,14 +63,17 @@ function read(bytes) {
     return out + (last ? '}' : '') + (mark ? ` ¶${mark[1]}:${mark[2]}` : '')
   })
 }
+export const readFile = read
 export const plain = (paras) => paras.map((p) => p.replace(/\{del:[^|]*\|[^}]*\}/g, '').replace(/\{ins:[^|]*\||\}|\[\d|\d\]|\*\d|•/g, ''))
 
 preflight()
 const server = await startServer({ patchServed })
 const browser = await launchBrowser(await loadPuppeteer())
+// commands sent in one go, none waiting for the answer to the one before
+export const together = (list) => page.evaluate((l) => Promise.all(l.map(([a, p]) => window.__loExecutor.executeCommand(a, p || {}).catch((e) => ({ success: false, message: String(e) })))), list)
 let failures = 0, ran = 0, page = null, current = ''
 export const check = (label, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${current}: ${label}${!ok && detail ? '  — ' + detail : ''}`); if (!ok) failures++ }
-const exec = (a, p = {}) => page.evaluate((a2, p2) => window.__loExecutor.executeCommand(a2, p2), a, p)
+export const exec = (a, p = {}) => page.evaluate((a2, p2) => window.__loExecutor.executeCommand(a2, p2), a, p)
 export const ok = async (a, p) => { const r = await exec(a, p); if (!r || r.success === false) throw new Error(`${a} ${JSON.stringify(r).slice(0, 200)}`); return r }
 export const select = (a, ao, b = a, bo = ao) => ok('debug_mur_select', { a, ao, b, bo })
 export const load = async (bytes, view, track = true) => { await ok('load_document', { name: 'review.docx', bytes }); await ok('set_track_changes', { on: track }); await ok('set_revision_view', { mode: view }) }

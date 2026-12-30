@@ -63,13 +63,14 @@ test('a resolution taken in the inline view neither switches views nor marks an 
 // whether the layout hides deletions, the controller locks, the modify listener and the undo stacks.
 function rig({ writer = true, mode = 'balloons', undo = [], redo = [], selection = null, cells = null } = {}) {
   const log = [], titles = { undo: [...undo], redo: [...redo] }
-  const state = { mode, layout: true, locks: 0, listenerOff: 0, group: null, timers: new Map(), now: 1000, fail: null }
+  const state = { mode, layout: true, locks: 0, listenerOff: 0, group: null, timers: new Map(), now: 1000, fail: null, released: [] }
+  const failing = (step, name = step) => { if (state.fail === step) throw new Error(name + ' failed') }
   const um = {
     getAllUndoActionTitles: () => [...titles.undo], getAllRedoActionTitles: () => [...titles.redo],
     enterUndoContext(t) { assert.equal(state.group, null, 'no nested group in these fixtures'); state.group = t; log.push('group{') },
     leaveUndoContext() { titles.undo.unshift(state.group); titles.redo = []; state.group = null; log.push('}group') },
   }
-  const makeModel = () => ({ getUndoManager: () => um, lockControllers() { state.locks++; log.push('lock') }, unlockControllers() { state.locks--; log.push('paint') } })
+  const makeModel = () => ({ getUndoManager: () => um, lockControllers() { failing('lock'); state.locks++; log.push('lock') }, unlockControllers() { state.locks--; log.push('paint') } })
   let timer = 0
   const range = { getStart: () => 's', getEnd: () => 'e' }
   const vc = {
@@ -78,7 +79,7 @@ function rig({ writer = true, mode = 'balloons', undo = [], redo = [], selection
   }
   const api = new Function('model0', 'isWriterDoc', 'readShowChangesInMargin', 'revisionViewState', 'applyRevisionView', 'setLayoutShowChanges',
     'withViewOnlyChange', 'noteRedlinesMayHaveBeenRemoved', 'suspendModifyListener', 'resumeModifyListener', 'setTimeout', 'clearTimeout', 'Date',
-    'ctrl', 'tableCellSelection', 'cellTextSelection', 'releaseUno', 'tableFail', 'agentOnlyReads', 'agentOnlyComments',
+    'ctrl', 'tableCellSelection', 'cellTextSelection', 'releaseUno', 'tableFail', 'agentOnlyReads', 'agentOnlyComments', 'log', 'errStr',
     `let xModel = model0, agentViewPending = null;
      ${slice('const INLINE_UNDO_MARK', '// reserveGutter: only a user switch')}
      ${slice('const NOT_RECORDED_ACTIONS', '\nconst RESOLVE_REVISION_ACTIONS')}
@@ -87,19 +88,19 @@ function rig({ writer = true, mode = 'balloons', undo = [], redo = [], selection
        switchTo(m) { xModel = m } }`)(
     makeModel(), () => writer, () => state.mode === 'margin' || state.mode === 'balloons', () => ({ mode: state.mode }),
     next => { if (state.fail === 'view:' + next) throw new Error('view failed'); log.push('view:' + next); state.mode = next },
-    on => { state.layout = on; log.push(on ? 'layout:show' : 'layout:hide') }, fn => fn(), () => {},
+    on => { failing(on ? 'layout:show' : 'layout:hide', 'layout'); state.layout = on; log.push(on ? 'layout:show' : 'layout:hide') }, fn => fn(), () => {},
     () => { state.listenerOff++ }, () => { state.listenerOff-- },
-    fn => { state.timers.set(++timer, fn); return timer }, id => { state.timers.delete(id) }, { now: () => state.now },
+    fn => { state.timers.set(++timer, fn); return timer }, id => { failing('clearTimeout'); state.timers.delete(id) }, { now: () => state.now },
     { getViewCursor: () => vc, getSelection: () => ({ getRangeName: () => cells }), select: c => log.push('select:' + c) },
-    () => !!cells, () => null, () => {}, message => ({ success: false, message }),
-    a => /^(get_|list_)/.test(a), a => /comment/.test(a))
+    () => !!cells, () => null, (...objects) => { state.released.push(...objects) }, message => ({ success: false, message }),
+    a => /^(get_|list_)/.test(a), a => /comment/.test(a), () => {}, String)
   const tick = () => { const due = [...state.timers.values()]; state.timers.clear(); due.forEach(f => f()) }
   const settled = () => { tick(); return { mode: state.mode, layout: state.layout, locks: state.locks, listenerOff: state.listenerOff, depth: api.depth() } }
   const move = kind => () => {
     log.push(`${kind}@${state.mode}:${state.listenerOff > 0 ? 'listener off' : 'listener on'}`)
     titles[kind === 'undo' ? 'redo' : 'undo'].unshift(titles[kind].shift())
   }
-  return { ...api, um, log, titles, state, makeModel, tick, settled, step: kind => api.undoStep(um, kind, move(kind)) }
+  return { ...api, um, log, titles, state, range, makeModel, tick, settled, step: kind => api.undoStep(um, kind, move(kind)) }
 }
 const REST = { mode: 'balloons', layout: true, locks: 0, listenerOff: 0, depth: 0 }
 
@@ -203,25 +204,61 @@ test('recordInline: everything comes back when the edit throws, sync or async, a
   assert.equal(ran, false); assert.deepEqual(v.settled(), REST)
 })
 
-test('recordInline: an async command keeps the inline view until it settles; a queued one runs after it, not in a new document', async () => {
+test('recordInline: an async command keeps the inline view until it settles (what waits for it: sliced-edit-queue.test.mjs)', async () => {
   const r = rig()
   let finish
   const first = r.recordInline('find_replace', {}, () => new Promise(resolve => { finish = resolve }))
-  assert.equal(r.state.mode, 'all')
-  const order = []
-  const second = r.recordInline('delete_backward', {}, () => { order.push('second@' + r.state.mode); return { success: true } })
+  assert.equal(r.state.mode, 'all'); assert.equal(r.state.layout, false); assert.ok(r.pending())
   finish({ success: true })
-  assert.deepEqual(await first, { success: true }); await second
-  assert.deepEqual(order, ['second@balloons'], 'the caller (route) decides again once the first is done')
+  assert.deepEqual(await first, { success: true })
   assert.deepEqual(r.titles.undo, ['全部替换' + MARK]); assert.deepEqual(r.settled(), REST); assert.equal(r.pending(), null)
   const s = rig()
   const batch = s.recordInline('find_replace', {}, () => new Promise(resolve => { finish = resolve }))
-  let ran = false
-  const queued = s.recordInline('delete_backward', {}, () => { ran = true })
   s.switchTo(s.makeModel()); finish({ success: true })
   await batch
-  assert.equal((await queued).success, false); assert.equal(ran, false)
-  assert.equal(s.depth(), 0)
+  assert.equal(s.depth(), 0); assert.equal(s.pending(), null)
+})
+
+// ---- one step failing must not take the steps after it along -----------------
+
+test('holdPainting: when locking or an owed painting fails, the modify listener is back', () => {
+  const r = rig()
+  r.state.fail = 'lock'
+  assert.throws(() => r.holdPainting(), /lock failed/)
+  assert.equal(r.state.listenerOff, 0, 'without it no edit is reported and the autosave stops for the session')
+  assert.throws(() => r.recordInline('delete_backward', {}, () => assert.fail('must not run')), /lock failed/)
+  r.state.fail = null
+  assert.deepEqual(r.settled(), REST)
+  const s = rig()
+  s.recordInline('delete_backward', {}, () => ({ success: true }))   // leaves its painting owed
+  s.switchTo(s.makeModel()); s.state.fail = 'clearTimeout'           // paintNow fails before it unlocks
+  assert.throws(() => s.holdPainting(), /clearTimeout failed/)
+  assert.equal(s.state.listenerOff, 0)
+})
+
+test('recordInline: the view, the painting and the listener come back when showing the layout again fails', async () => {
+  for (const ask of [r => r.recordInline('delete_backward', {}, () => ({ success: true })), r => r.recordInline('find_replace', {}, async () => ({ success: true }))]) {
+    const r = rig()
+    r.state.fail = 'layout:show'
+    await assert.rejects(async () => ask(r), /layout failed/)
+    assert.deepEqual(r.settled(), { ...REST, layout: false }); assert.equal(r.state.group, null); assert.equal(r.pending(), null)
+  }
+  const r = rig()
+  assert.throws(() => r.recordInline('delete_backward', {}, () => { r.state.fail = 'view:balloons'; return { success: true } }), /view failed/)
+  assert.deepEqual(r.settled(), { ...REST, mode: 'all' }, 'the layout, the lock and the listener do not wait for the view')
+  const e = rig()
+  assert.throws(() => e.recordInline('delete_backward', {}, () => { e.state.fail = 'layout:show'; throw new Error('the edit itself') }), /the edit itself/)
+  assert.deepEqual(e.settled(), { ...REST, layout: false })
+})
+
+test('recordInline: the held selection is released once, whether or not it was put back', () => {
+  for (const fail of [null, 'lock', 'view:all', 'layout:hide']) {
+    const r = rig({ selection: true })
+    r.state.fail = fail
+    const edit = () => r.recordInline('delete_selection', {}, () => ({ success: true }))
+    if (fail) assert.throws(edit, / failed/); else edit()
+    assert.equal(r.state.released.filter(x => x === r.range).length, 1, String(fail))
+  }
 })
 
 test('recordInline: self-grouped commands get no outer group', () => {
@@ -260,6 +297,6 @@ test('a waiting painting of the previous document is released on its own model',
 })
 
 test('execCommand paints first for every command but undo, redo and the ones recorded inline', () => {
-  assert.match(source, /if \(paintWaiting && action !== 'undo' && action !== 'redo' && !mustRecordInline\(action, p\)\) paintNow\(\);\n\s*const route = function/)
+  assert.match(source, /if \(paintWaiting && action !== 'undo' && action !== 'redo' && !mustRecordInline\(action, p\)\) paintNow\(\);\n\s*if \(!SLICED_EDITS\.has\(action\)\) return route\(\);/)
   assert.match(source, /if \(mustRecordInline\(action, p\)\) return recordInline\(action, p, route\);/)
 })
