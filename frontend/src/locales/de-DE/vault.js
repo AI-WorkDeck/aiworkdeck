@@ -249,6 +249,7 @@ export default {
   errLocalAiMemory: "„Teamregeln“ enthält Regeln für das ganze Team. Der Ordner kann nicht auf „Nur lokale KI“ gesetzt werden, und solche Ordner lassen sich nicht dorthin verschieben.",
   errLocalAiList: 'Die Liste „Nur lokale KI“ ist nicht lesbar. Erstellen Sie sie zuerst neu.',
   localAiOriginal: 'Diese Kopie darf nur KI auf diesem Computer lesen. Das Original im Projekt kann Cloud-KI weiterhin lesen. Um das zu verhindern, wählen Sie dafür „{hide}“.',
+  localAiOriginalOff: 'Diese Kopie darf nur KI auf diesem Computer lesen. Das Original im Projekt kann Cloud-KI weiterhin lesen.',
   metaSaved: 'Gespeichert von {name} · {time}',
   metaChecked: 'Geprüft von {name} · {time}',
   namesReplacedTag: 'Mandantennamen ersetzt',

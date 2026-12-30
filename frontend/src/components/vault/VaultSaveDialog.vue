@@ -74,7 +74,7 @@
   <view v-if="saved" class="vsd-bar" role="status">
     <view class="vsd-bar-text">
       <text>{{ savedText }}</text>
-      <text v-if="saved.localAi">{{ $t('vault.localAiOriginal', { hide: $t('fileTree.aiAccessBlock') }) }}</text>
+      <text v-if="saved.localAi">{{ aiBlockedOn() ? $t('vault.localAiOriginal', { hide: $t('fileTree.aiAccessBlock') }) : $t('vault.localAiOriginalOff') }}</text>
     </view>
     <view class="vsd-bar-btn" role="button" tabindex="0" @tap="view" @keydown.enter="view">{{ $t('vault.view') }}</view>
   </view>
@@ -85,6 +85,7 @@ import { getVaultInfo, saveMarkdownToVault, importFileToVault, previewVaultImpor
 import { vaultErrorText, stripLeadingBlankLines } from './vaultTree.js'
 import { lockedFolderOf, localAiLocks } from './vaultSync.js'
 import { scopeLabel, canSave } from './vaultHome.js'
+import { aiBlockedFeatureOn } from '@/utils/aiAccess.js'
 
 // 「存入 vault」：source = { markdown } 存现成 Markdown（AI 回答），或 { fileId } 由后端把项目文档转成 Markdown。
 export default {
@@ -155,6 +156,7 @@ export default {
     clearTimeout(this._barTimer)
   },
   methods: {
+    aiBlockedOn() { return aiBlockedFeatureOn() },
     async load() {
       const source = this.source
       this.loading = true
