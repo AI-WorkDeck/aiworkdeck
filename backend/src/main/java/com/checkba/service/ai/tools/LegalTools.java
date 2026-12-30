@@ -366,6 +366,15 @@ public class LegalTools implements AgentToolComponent {
                 return vendorUnavailable(out);
             }
             return out;
+        } catch (com.checkba.service.ai.mcp.PluginMcpException e) {
+            // 用户自连的法宝 MCP（BYOK）失败与平台上游失败同样处置：带标记进入法源不可用态（dev-board#3050）。
+            // 参数不合 schema 是模型能自己改正的错误，原样抛回，与上游「参数校验错误除外」同口径。
+            if ("invalid_arguments".equals(e.code())) {
+                throw e;
+            }
+            log.warn("用户自连法宝 MCP 失败 server={} tool={} code={}: {}", server, tool, e.code(), LogSafe.chars(e.getMessage()));
+            String detail = StringUtils.hasText(e.getMessage()) ? e.getMessage() : e.code();
+            return vendorUnavailable(detail);
         } catch (com.checkba.service.platform.GatewayException e) {
             switch (e.getKind()) {
                 case NOT_CONNECTED, UNAUTHORIZED, NO_CREDITS -> throw e;

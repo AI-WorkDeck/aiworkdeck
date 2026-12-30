@@ -391,4 +391,22 @@ class LegalSourceCheckTest {
         // 4. 同一句里既写「经核实」又写「其他条文未核实」时，不能当成诚实标了未核实而跳过
         noted("经核实，按《民法典》第585条可以酌减（其他条文未核实）。", "《民法典》第585条");
     }
+
+    @org.junit.jupiter.api.Test
+    void longPlainTextNotFoundIsJudgedByItsFirstLine() {
+        // dev-board#3050：超过400字的纯文本「查无」回执，查无一词落在首行第30字之后时也不能当出处
+        String args = "{\"title\":\"中华人民共和国民法典\",\"number\":\"9999\"}";
+        String longNotFound = "关于您本次查询的《中华人民共和国民法典》第9999条，经检索北大法宝法规库，未找到对应条文。\n"
+                + "以下为检索说明：法规库收录现行有效的法律、行政法规与司法解释。".repeat(20);
+        assertTrue(longNotFound.length() >= 400);
+        assertTrue(longNotFound.indexOf("未找到") > 30);
+        assertNull(LegalSourceCheck.fromDatabase("get_law_article", args, longNotFound));
+
+        // 正文找到了，后文才出现「未找到」字样的，仍然算出处
+        String longFound = "第一千零八十二条 女方在怀孕期间、分娩后一年内或者终止妊娠后六个月内，男方不得提出离婚。\n"
+                + "（条文说明：本条在法规库中未找到修订记录。）".repeat(20);
+        var doc = LegalSourceCheck.fromDatabase("get_law_article",
+                "{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}", longFound);
+        assertNotNull(doc);
+    }
 }

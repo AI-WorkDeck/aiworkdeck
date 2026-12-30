@@ -362,8 +362,17 @@ public final class LegalSourceCheck {
                 && !t.startsWith("法规检索本次不可用")
                 && !t.startsWith("Statute lookup is unavailable")
                 && !LegalTools.isPkulawCreditsExhausted(t)
-                && !NOTHING_FOUND.matcher(t.length() < 400 ? t : t.substring(0, 30)).find()
+                && !NOTHING_FOUND.matcher(t.length() < 400 ? t : leadOf(t)).find()
                 && !ZERO_RESULT_HEADER.matcher(t.length() < 160 ? t : t.substring(0, 160)).find();
+    }
+
+    /**
+     * 长回执只看开头：前 30 字；首行在 160 字内结束时看整个首行（查无的说法常在首行后半句，dev-board#3050）。
+     * 没有换行或首行很长的，多半是条文正文本身，仍只看前 30 字，免得正文里的「未找到」被误判。
+     */
+    private static String leadOf(String t) {
+        int nl = t.indexOf('\n');
+        return t.substring(0, nl > 30 && nl <= 160 ? nl : 30);
     }
 
     /** 北大法宝、CourtListener、名字里写着 law / legal 的外接法律工具。 */
