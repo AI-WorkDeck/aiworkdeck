@@ -126,8 +126,8 @@ class TencentMeetingToolsTest {
 
         tools.transcript(5L, 102L);
 
-        verify(recordRepository).save(record2);
-        org.junit.jupiter.api.Assertions.assertEquals(5L, record2.getProjectId());
+        verify(tencentMeetingService).fileIfUnfiled(102L, 5L);
+        verify(recordRepository, never()).save(any()); // the service checks that the case is still there
     }
 
     @Test
@@ -144,6 +144,7 @@ class TencentMeetingToolsTest {
         }
 
         verify(recordRepository, never()).save(any());
+        verify(tencentMeetingService, never()).fileIfUnfiled(any(), any());
         org.junit.jupiter.api.Assertions.assertNull(record2.getProjectId());
     }
 }

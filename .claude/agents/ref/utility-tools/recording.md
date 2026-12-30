@@ -211,3 +211,9 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
 开放发送前还要处理：清单重建的行、应用外改名会丢来源列；这两列之前导出的文件没有录音关联；AI 自己写的纪要不追踪来源。目前没有发送能力，没有数据受影响。
 
 验证：`TranscriptSourceRulesTest`、`TranscriptSourceDatabaseTest`（H2 与 PG14 共用，含并发）、`MeetingRecordingFileAccessTest`、`AiBlockedPersistenceJpaTest`、`LocalCoreStoreTest`。
+
+## 删案卷时的录音（dev-board#3032）
+
+自备听悟的录音先传到用户自己的存储空间中转。删案卷时，`ProjectCleanupService.relays` 把走过这条路的录音按编号列出要删的键（`mp3`、`webm` 和录音自己的格式），记进 `project_cleanup`，由每分钟的清扫用当前钥匙逐个删；没填钥匙、连不上、没权限都留着记录接着试，不列举也不整段删用户的存储空间。上传途中案卷被删的，`submitToTingwu` 收尾时自己删，删不掉交给 `ProjectCleanupService.recordingLeft`。`deleteQuietly` 只用于转写正常结束，会吞掉错误；要知道删没删成用 `delete`。
+
+三档在上传前、提交收费任务前都要用 `currentAttempt` 核对录音还在。本机识别放在单独线程，每 `recheckEvery` 核对一次，录音没了就断开；本机识别服务可能还会算完手上那一份。自动笔录每一段调用模型前、存 Word 前核对录音还在。新增一步对外发送时照此办理。回归 `MeetingTranscriptionDeletedCaseTest`、`MeetingOssClientImplTest`、`MeetingAutoInterviewServiceTest`、`ProjectDeleteCleanupTest`。

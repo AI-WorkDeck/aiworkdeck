@@ -197,8 +197,8 @@
             </view>
             <text class="context-menu-text">{{ $t('fileTree.addToAiChat') }}</text>
           </view>
-          <!-- 存入团队 vault（dev-board#1895）：文档转成 Markdown 笔记；紧跟「加入 AI 对话」，排第 2 项（dev-board#2472） -->
-          <view v-if="contextMenu.targetItem && !isContextMulti() && !contextMenu.targetItem.isFolder && isDesktopVault" class="context-menu-item"
+          <!-- 存入团队 vault（dev-board#1895）：文档转成 Markdown 笔记；紧跟「加入 AI 对话」，排第 2 项（dev-board#2472）；AI 助手计划文件不支持存入知识库（dev-board#2117） -->
+          <view v-if="contextMenu.targetItem && !isContextMulti() && !contextMenu.targetItem.isFolder && isDesktopVault && !isAiAssistantItem(contextMenu.targetItem)" class="context-menu-item"
             @tap="$emit('save-to-vault', contextMenu.targetItem); closeContextMenu()">
             <view class="context-menu-icon" style="display: flex; align-items: center; justify-content: center;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -269,7 +269,7 @@
             </view>
             <text class="context-menu-text">{{ $t('calendar.fileViewTasks', { count: openTaskCount(contextMenu.targetItem.id) }) }}</text>
           </view>
-          <view v-if="contextMenu.targetItem && !isContextMulti() && !contextMenu.targetItem.isFolder && !contextMenu.targetItem.readOnly && viewMode !== 'recycle'" class="context-menu-item" @tap="handleFileClientAccess(contextMenu.targetItem)">
+          <view v-if="contextMenu.targetItem && !isContextMulti() && !contextMenu.targetItem.isFolder && !contextMenu.targetItem.readOnly && viewMode !== 'recycle' && !isAiAssistantItem(contextMenu.targetItem)" class="context-menu-item" @tap="handleFileClientAccess(contextMenu.targetItem)">
             <view class="context-menu-icon" style="display: flex; align-items: center; justify-content: center;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <rect x="5" y="10" width="14" height="11" rx="2"/>
@@ -934,7 +934,7 @@ import { prefetchLocalFilePath, startExternalFileDrag, clearLocalPathCache } fro
 import { isTranscribableMedia as isTranscribableMediaItem } from '@/utils/audioAttachment.js'
 import { t as t$ } from '@/i18n'
 import { canConvertItemToPdf, canMergeItemsToPdf, pdfConversionRecoveryOptions, pdfDoneTitle, builtInPdfFallbackTarget, trackMergeProgress } from '@/utils/fileTreePdfActions.js'
-import { canPrintItem, canExtractItem, canMoveItems, canCompressItems, printPdfBlob } from '@/utils/fileTreeExtraActions.js'
+import { canPrintItem, canExtractItem, canMoveItems, canCompressItems, isAiAssistantFileItem, printPdfBlob } from '@/utils/fileTreeExtraActions.js'
 import { isWithinSubmenuAim } from '@/utils/menuAim.js'
 import { copyToClipboard } from '@/utils/chatClipboard.js'
 import { canOcrItems } from '@/utils/explorerOcr.js'
@@ -1581,6 +1581,9 @@ export default {
       } finally {
         if (isCurrent()) this.fileAccessBusy = false
       }
+    },
+    isAiAssistantItem(item) {
+      return isAiAssistantFileItem(item, this.allFiles)
     },
     // BUG-40：Plan 模式落盘的根目录物理名是英文 "AI Assistant Files"（后端契约，
     // ProjectOverviewService.AI_ARTIFACT_FOLDER_NAME，改物理名要动落盘路径/统计条剔除

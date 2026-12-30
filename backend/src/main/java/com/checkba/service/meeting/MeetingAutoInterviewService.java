@@ -192,6 +192,7 @@ public class MeetingAutoInterviewService {
             if (chunks.isEmpty()) throw new IllegalStateException(LangText.of("暂无转写内容", "No transcript content"));
             StringBuilder body = new StringBuilder();
             for (int i = 0; i < chunks.size(); i++) {
+                if (!meetings.existsById(m.getId())) return; // 录音或案卷已删：不再发给模型
                 String refusal = com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, m);
                 if (refusal != null) throw new IllegalStateException(refusal);
                 String text = drafter.draft(m.getProjectId(), m.getCreatedBy(), systemPrompt(),
@@ -201,6 +202,7 @@ public class MeetingAutoInterviewService {
                 if (!body.isEmpty()) body.append('\n');
                 body.append(text.trim());
             }
+            if (!meetings.existsById(m.getId())) return;
             ProjectFile file = meetingService.saveInterviewDocx(m, m.getCreatedBy(), body.toString());
             MeetingRecording completed = meetings.updateAutoInterview(m, MeetingRecording.AUTO_DONE);
             if (completed == null) return;

@@ -308,6 +308,8 @@ public class ProjectFileAccessService {
         boolean concerns(Long projectId);
         /** Whether such a place lies in this project's folder, or the project's folder in such a vault. */
         boolean overlaps(Long projectId);
+        /** The same question, for a caller that tells the two apart: throws when it could not be looked up, where {@link #overlaps} says yes. */
+        boolean overlapsOrThrow(Long projectId);
     }
 
     private static volatile LocalAiPlaces localAiPlaces;
@@ -324,6 +326,12 @@ public class ProjectFileAccessService {
     public static boolean hasLocalAiPlace(Long projectId) {
         LocalAiPlaces places = localAiPlaces;
         return places != null && places.overlaps(projectId);
+    }
+
+    /** {@link #hasLocalAiPlace}, but throws when it could not be looked up. Whoever asks must then act as if it had. */
+    public static boolean hasLocalAiPlaceOrThrow(Long projectId) {
+        LocalAiPlaces places = localAiPlaces;
+        return places != null && places.overlapsOrThrow(projectId);
     }
 
     /** Whether the file or folder is kept from the AI by where it lies; then the folder's name is not listed either. */

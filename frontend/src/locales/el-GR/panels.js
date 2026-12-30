@@ -421,6 +421,7 @@ export default {
   "evNoMatchVoice": "Δεν βρέθηκε αντίστοιχη φωνή",
   "evRateLabel": "Ταχύτητα αναπαραγωγής",
   "evLoadingVoices": "Φόρτωση φωνών…",
+  "evStartingEngine": "Εκκίνηση της μηχανής ομιλίας. Μπορεί να χρειαστεί λίγος χρόνος…",
   "evFemaleVoice": "Γυναικείο",
   "evMaleVoice": "Ανδρικό",
   "evVoiceNextRead": "Οι αλλαγές φωνής εφαρμόζονται όταν ξεκινήσετε νέα ανάγνωση.",

@@ -49,11 +49,7 @@ public final class ProjectDeletionRetention {
             Map.entry("CloudCleanupJob.caseId", "客服工单号，注销账户时用"),
             Map.entry("LawFirmBillingTerms.cloudMatterId", "律所云端事项编号；收费约定是账单的依据"),
             Map.entry("LawFirmCloudTimeEntry.matterId", "律所云端事项编号；同事提交的工时是账单的依据"),
-            Map.entry("LawFirmTimeEntry.cloudMatterId", "律所云端事项编号；计费工时是账单的依据"),
-            // 该删、还没做：dev-board#3032 做完就从这里去掉
-            Map.entry("ImConversation.projectId", "项目群的聊天和附件；要删，由 dev-board#3032 处理"),
-            Map.entry("ImConversation.agentProjectId", "绑定到项目的助手会话；要删，由 dev-board#3032 处理"),
-            Map.entry("TencentMeetingRecord.projectId", "腾讯会议逐字稿；要删且不能在下次同步时再导回来，由 dev-board#3032 处理"));
+            Map.entry("LawFirmTimeEntry.cloudMatterId", "律所云端事项编号；计费工时是账单的依据"));
 
     /**
      * 逐表核对看不见的地方，靠人登记（dev-board#3020）：不归 JPA 管的表、用别的名字指向案卷的列、磁盘上的目录。
@@ -72,7 +68,7 @@ public final class ProjectDeletionRetention {
             Map.entry("列 MobileCloudReceipt.projectUid", "留：手机上传回执，没有内容，理由同 KEPT"),
             Map.entry("列 ImAttachment.sourceProjectUid", "留：发进聊天的附件属于那个聊天，这里只记它从哪个案卷来"),
             Map.entry("列 MobileProjectDir.projectUid", "删：桌面删案卷后通知云端撤下这一行（MobileDirectoryPurgeMarkers）"),
-            Map.entry("列 ImConversation.agentScopeKey", "同一行的 agentProjectId 指向案卷；要删，由 dev-board#3032 处理"),
+            Map.entry("列 ImConversation.agentScopeKey", "删：同一行按 agentProjectId 随案卷删"),
             // 下面这些在云端，projectKey 是那台电脑上的案卷编号，和云端自己的案卷无关
             Map.entry("列 MobileProjectDir.projectKey", "删：同上"),
             Map.entry("列 MobileProjectManifest.projectKey", "删：同上"),
@@ -107,5 +103,5 @@ public final class ProjectDeletionRetention {
             Map.entry("数据 edit-ledger", "删：按这个案卷的会话"),
             Map.entry("数据 vault-sync", "留：本人知识库的同步状态"),
             Map.entry("数据 vault-onboarding", "留：本人建知识库的进度"),
-            Map.entry("数据 plugin-data", "插件自己存的材料：尽职评估由后续的评估插件改动处理，腾讯会议由 dev-board#3032 处理"));
+            Map.entry("数据 plugin-data", "删：插件按案卷存的材料（PluginCaseFiles）"));
 }

@@ -63,6 +63,10 @@ public class ProjectController {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.audit.FirmAuditLog firmAudit;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectCleanupService cleanups;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.repository.TencentMeetingRecordRepository tencentMeetings;
 
     public ProjectController(ProjectService projectService, ProjectMemberService projectMemberService,
                              com.checkba.service.LocalProjectService localProjectService,
@@ -324,6 +328,24 @@ public class ProjectController {
     }
 
     /**
+     * 删除确认框要写明的、别处问不到的内容（dev-board#3020）：插件给这个案卷存的评估材料，
+     * 以及只归在这个案卷下、不在录音列表里的腾讯会议逐字稿（dev-board#3032）。
+     */
+    @GetMapping("/{id}/also-deleted")
+    public Map<String, Object> alsoDeleted(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) throws java.io.IOException {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) throw new IllegalArgumentException(com.checkba.service.LangText.of("请先登录", "Please sign in first"));
+        if (!projectService.getProject(id).getUserId().equals(userId)) {
+            throw new IllegalArgumentException(com.checkba.service.LangText.of("无权删除此项目", "You do not have permission to delete this project"));
+        }
+        boolean assessments = !com.checkba.service.plugin.PluginCaseFiles.assessments(com.checkba.brand.BrandConfig.get().dataDir(), id).isEmpty();
+        return Map.of("code", 0, "data", Map.of("assessments", assessments,
+                "transcripts", tencentMeetings != null && tencentMeetings.existsByProjectId(id)));
+    }
+
+    /**
      * 删除项目
      */
     @DeleteMapping("/{id}")
@@ -354,6 +376,8 @@ public class ProjectController {
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
         result.put("message", com.checkba.service.LangText.of("删除成功", "Deleted successfully"));
+        // 插件替它存在本机的那一份这会儿删不掉时如实说，稍后会接着删（dev-board#3032）
+        if (cleanups != null) result.put("data", Map.of("pluginFilesLater", cleanups.pluginFilesLeft(id)));
         return result;
     }
 
