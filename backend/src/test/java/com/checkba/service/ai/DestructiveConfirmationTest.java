@@ -76,9 +76,9 @@ class DestructiveConfirmationTest {
     /** Office 插件的行列号从 0 起，缺省第一张表；表名优先于表号。 */
     @Test
     void officeAndNamedTables() {
-        org.junit.jupiter.api.Assertions.assertEquals("Delete row 1 from table 1?",
+        org.junit.jupiter.api.Assertions.assertEquals("Delete row 1 from table 1?\n\nThe content could not be read. Look at this row in the document before you confirm.",
                 ask("en-US", "office_table_delete", "{\"axis\":\"row\",\"at\":0}"));
-        org.junit.jupiter.api.Assertions.assertEquals("删除第 3 个表格第 2 列起的 2 列？",
+        org.junit.jupiter.api.Assertions.assertEquals("删除第 3 个表格第 2 列起的 2 列？\n\n没能读到内容，请先看一眼这几列再确认。",
                 ask("zh-CN", "office_table_delete", "{\"axis\":\"col\",\"at\":1,\"count\":2,\"tableIndex\":2}"));
         assertTrue(ask("en-US", "doc_table_delete", "{\"axis\":\"row\",\"target\":\"2\",\"tableName\":\"Fees\",\"tableIndex\":4}")
                 .startsWith("Delete row 2 from table \"Fees\"?"));
@@ -156,7 +156,7 @@ class DestructiveConfirmationTest {
     /** Office 删表格行列不认 tableName，实际删的是 tableIndex 那张（缺省第一张）。 */
     @Test
     void officeTableDeletionIgnoresTableName() {
-        org.junit.jupiter.api.Assertions.assertEquals("Delete row 1 from table 1?",
+        org.junit.jupiter.api.Assertions.assertEquals("Delete row 1 from table 1?\n\nThe content could not be read. Look at this row in the document before you confirm.",
                 ask("en-US", "office_table_delete", "{\"axis\":\"row\",\"at\":0,\"tableName\":\"Fees\"}"));
     }
 
