@@ -570,6 +570,7 @@ export default {
   "ownAiRateLimited": "{provider} hiện đang giới hạn tốc độ do quá nhiều yêu cầu. Vui lòng thử lại sau hoặc đổi tài khoản.",
   "ownAiBusy": "Dịch vụ {provider} hiện đang bận và không thể phản hồi. Thử lại sau giây lát hoặc đổi tài khoản.",
   "ownAiNetworkError": "Không thể kết nối tới dịch vụ {provider}. Kiểm tra kết nối mạng rồi thử lại, hoặc đổi tài khoản.",
+  "ownAiOllamaUnreachable": "Không thể kết nối tới {provider}. Hãy kiểm tra xem dịch vụ đã chạy chưa. Địa chỉ phải kết thúc bằng /v1. Sau đó thử lại, hoặc đổi tài khoản.",
   "ownAiContextTooLong": "Nội dung vượt quá giới hạn độ dài của mô hình {provider} hiện tại. Hãy đổi sang mô hình có ngữ cảnh dài hơn hoặc mở cuộc trò chuyện mới.",
   "ownAiModelUnavailable": "{provider} tạm thời không thể dùng mô hình đã chọn. Hãy đổi mô hình khác và thử lại.",
   "ownAiRefused": "{provider} đã từ chối trả lời yêu cầu này. Bạn có thể điều chỉnh câu hỏi rồi thử lại, hoặc đổi tài khoản.",

@@ -48,6 +48,7 @@ export default {
   "ownAiRateLimited": "{provider} está limitando el ritmo por exceso de solicitudes ahora mismo. Inténtalo de nuevo más tarde o cambia de cuenta.",
   "ownAiBusy": "El servicio de {provider} está ocupado en este momento y no pudo responder. Reintenta en unos instantes o cambia de cuenta.",
   "ownAiNetworkError": "No se pudo conectar con {provider}. Comprueba tu conexión y reintenta, o cambia de cuenta.",
+  "ownAiOllamaUnreachable": "No se pudo conectar con {provider}. Comprueba que esté en ejecución. La dirección debe terminar en /v1. Después, reintenta o cambia de cuenta.",
   "ownAiContextTooLong": "El contenido supera el límite de longitud del modelo actual de {provider}. Cambia a un modelo con más contexto o inicia una nueva conversación.",
   "ownAiModelUnavailable": "{provider} no puede usar el modelo seleccionado ahora mismo. Cambia a otro modelo e inténtalo de nuevo.",
   "ownAiRefused": "{provider} rechazó responder a esta solicitud. Ajusta tu pregunta y reintenta, o cambia de cuenta.",

@@ -48,6 +48,7 @@ export default {
   "ownAiRateLimited": "Er zijn momenteel te veel verzoeken naar {provider} en het tempo wordt tijdelijk beperkt. Probeer het later opnieuw of wissel van account.",
   "ownAiBusy": "De dienst van {provider} is momenteel druk en kon niet antwoorden. Probeer het zo meteen opnieuw of wissel van account.",
   "ownAiNetworkError": "Kan geen verbinding maken met {provider}. Controleer je verbinding en probeer het opnieuw, of wissel van account.",
+  "ownAiOllamaUnreachable": "Kan geen verbinding maken met {provider}. Controleer of het actief is. Het adres moet eindigen op /v1. Probeer het daarna opnieuw, of wissel van account.",
   "ownAiContextTooLong": "De inhoud overschrijdt de lengtelimiet van het huidige {provider}-model. Kies een model met langere context of start een nieuwe chat.",
   "ownAiModelUnavailable": "{provider} kan het geselecteerde model momenteel niet gebruiken. Kies een ander model en probeer het opnieuw.",
   "ownAiRefused": "{provider} heeft geweigerd deze vraag te beantwoorden. Pas je vraag aan en probeer het opnieuw, of wissel van account.",
