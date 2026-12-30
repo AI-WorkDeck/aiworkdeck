@@ -29,6 +29,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 @Service
 @Slf4j
@@ -43,6 +44,12 @@ public class TencentMeetingService {
     private final ProjectFileService projectFileService;
     private final StorageServiceFactory storageServiceFactory;
     private final ProjectMemberService projectMemberService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectPresence presence;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.repository.TencentMeetingDeletionRepository deletions;
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
     private final ObjectMapper objectMapper = new ObjectMapper();
     /** 正在同步的用户：手动点击与定时任务重叠会各插一份记录，进程内互斥即可。 */
     private final Set<Long> runningUsers = ConcurrentHashMap.newKeySet();
@@ -94,6 +101,11 @@ public class TencentMeetingService {
      * 且异常抛出会把 catch 块回写的 FAILED 状态一并回滚。单条 save 由 Repository 短事务独立提交。
      */
     public SyncSummary syncMeetings(Long userId, Long projectId, boolean force) {
+        return syncMeetings(userId, projectId, force, false);
+    }
+
+    /** reimport：本人点了「重新导入」，随案卷删掉的会议也导回来；其余同步一律跳过它们（dev-board#3032）。 */
+    public SyncSummary syncMeetings(Long userId, Long projectId, boolean force, boolean reimport) {
         TmeetAuthStatus auth = tmeetCliService.getAuthStatus();
         if (!auth.isLoggedIn()) {
             throw new IllegalStateException(LangText.of("腾讯会议未登录，请先在插件界面扫码登录", "Tencent Meeting is not signed in; please scan the QR code in the plugin panel first"));
@@ -104,13 +116,13 @@ public class TencentMeetingService {
             throw new IllegalStateException(LangText.of("同步正在进行中", "Sync already in progress"));
         }
         try {
-            return doSyncMeetings(userId, projectId, force);
+            return doSyncMeetings(userId, projectId, force, reimport);
         } finally {
             runningUsers.remove(userId);
         }
     }
 
-    private SyncSummary doSyncMeetings(Long userId, Long projectId, boolean force) {
+    private SyncSummary doSyncMeetings(Long userId, Long projectId, boolean force, boolean reimport) {
         TencentMeetingSyncConfig cfg = getOrCreateConfig(userId);
         cfg.setLastSyncStatus("RUNNING");
         cfg.setLastSyncMessage(LangText.of("正在拉取会议列表中...", "Fetching meeting list..."));
@@ -118,6 +130,7 @@ public class TencentMeetingService {
 
         int added = 0;
         int skipped = 0;
+        int deleted = 0;
         int totalFound = 0;
 
         try {
@@ -171,15 +184,21 @@ public class TencentMeetingService {
                     continue;
                 }
 
-                // 查重：已同步且无需强制覆盖则跳过
-                Optional<TencentMeetingRecord> existingOpt = recordRepository.findFirstByRecordFileIdOrderByIdAsc(recordFileId);
+                // 查重：只看本人的那一行（同一场会议的录制编号，几位参会人是一样的）；已同步且无需强制覆盖则跳过
+                Optional<TencentMeetingRecord> existingOpt = recordRepository.findFirstByUserIdAndRecordFileIdOrderByIdAsc(userId, recordFileId);
+                if (existingOpt.isEmpty() && !reimport && deletions != null && deletions.existsByUserIdAndRecordFileId(userId, recordFileId)) {
+                    skipped++;
+                    deleted++;
+                    continue;
+                }
                 if (existingOpt.isPresent() && !force) {
-                    TencentMeetingRecord existing = existingOpt.get();
                     // 如果传入了 projectId 且原有记录尚未绑定，顺便绑定
-                    if (projectId != null && existing.getProjectId() == null) {
-                        existing.setProjectId(projectId);
-                        recordRepository.save(existing);
-                    }
+                    if (projectId != null) fileIfUnfiled(existingOpt.get().getId(), projectId);
+                    skipped++;
+                    continue;
+                }
+
+                if (presence != null && !presence.exists(projectId)) {
                     skipped++;
                     continue;
                 }
@@ -212,35 +231,35 @@ public class TencentMeetingService {
                         .findFirst()
                         .orElse(null);
 
-                TencentMeetingRecord record = existingOpt.orElseGet(TencentMeetingRecord::new);
-                record.setUserId(userId);
-                if (projectId != null) {
-                    record.setProjectId(projectId);
-                }
-                record.setMeetingId(meeting.getMeetingId());
-                record.setMeetingCode(meeting.getMeetingCode());
-                record.setRecordFileId(recordFileId);
-                record.setSubject(subject);
-                record.setMeetingType(meeting.getMeetingType());
-                record.setSubMeetingId(meeting.getSubMeetingId());
-                record.setStartTime(matchedFile != null && matchedFile.getMediaStartTime() != null
-                        ? matchedFile.getMediaStartTime() : meeting.getStartTime());
-                record.setEndTime(meeting.getEndTime());
-                if (matchedFile != null && matchedFile.getDuration() != null) {
-                    record.setDuration(matchedFile.getDuration());
-                }
-                record.setSpeakersJson(objectMapper.writeValueAsString(speakers));
-                record.setTranscriptJson(objectMapper.writeValueAsString(paragraphs));
-                if (smartMinutes != null) {
-                    record.setSmartMinutesText(smartMinutes.getMinute());
-                    record.setSmartMinutesJson(smartMinutes.getRawJson());
-                }
-                record.setStatus(TencentMeetingRecord.STATUS_SYNCED);
-                record.setSyncedAt(LocalDateTime.now());
-                record.setError(null);
-
-                recordRepository.save(record);
-                added++;
+                String speakersJson = objectMapper.writeValueAsString(speakers);
+                String transcriptJson = objectMapper.writeValueAsString(paragraphs);
+                TmeetSmartMinutes minutes = smartMinutes;
+                boolean stored = store(existingOpt.orElse(null), projectId, userId, recordFileId, record -> {
+                    record.setUserId(userId);
+                    record.setMeetingId(meeting.getMeetingId());
+                    record.setMeetingCode(meeting.getMeetingCode());
+                    record.setRecordFileId(recordFileId);
+                    record.setSubject(subject);
+                    record.setMeetingType(meeting.getMeetingType());
+                    record.setSubMeetingId(meeting.getSubMeetingId());
+                    record.setStartTime(matchedFile != null && matchedFile.getMediaStartTime() != null
+                            ? matchedFile.getMediaStartTime() : meeting.getStartTime());
+                    record.setEndTime(meeting.getEndTime());
+                    if (matchedFile != null && matchedFile.getDuration() != null) {
+                        record.setDuration(matchedFile.getDuration());
+                    }
+                    record.setSpeakersJson(speakersJson);
+                    record.setTranscriptJson(transcriptJson);
+                    if (minutes != null) {
+                        record.setSmartMinutesText(minutes.getMinute());
+                        record.setSmartMinutesJson(minutes.getRawJson());
+                    }
+                    record.setStatus(TencentMeetingRecord.STATUS_SYNCED);
+                    record.setSyncedAt(LocalDateTime.now());
+                    record.setError(null);
+                });
+                if (stored) added++;
+                else skipped++;
             }
 
             String message = LangText.of(
@@ -256,6 +275,7 @@ public class TencentMeetingService {
             return SyncSummary.builder()
                     .addedCount(added)
                     .skippedCount(skipped)
+                    .deletedCount(deleted)
                     .totalFound(totalFound)
                     .message(message)
                     .build();
@@ -267,6 +287,108 @@ public class TencentMeetingService {
             fresh.setLastSyncMessage(LangText.of("同步失败: ", "Sync failed: ") + e.getMessage());
             configRepository.save(fresh);
             throw new RuntimeException(LangText.of("腾讯会议同步失败: ", "Tencent Meeting sync failed: ") + e.getMessage(), e);
+        }
+    }
+
+    private enum Stored { YES, CASE_GONE, ROW_GONE, MOVED }
+
+    /**
+     * 把下载来的内容写进本人的那一行。以锁里读回的为准：下载期间本人归进（或移出）了案卷的，听本人的；
+     * 案卷或这一行已被删掉的，不写，返回 false。先锁案卷、再锁记录。
+     *
+     * @param seen   下载前读到的那一行；null = 还没有
+     * @param target 这次同步指定的案卷；null = 没有指定
+     */
+    private boolean store(TencentMeetingRecord seen, Long target, Long userId, String recordFileId, Consumer<TencentMeetingRecord> fill) {
+        if (presence == null) {
+            TencentMeetingRecord record = seen != null ? seen : new TencentMeetingRecord();
+            if (target != null) record.setProjectId(target);
+            fill.accept(record);
+            recordRepository.save(record);
+            return true;
+        }
+        if (seen == null) {
+            boolean saved = presence.write(target, false, () -> {
+                save(new TencentMeetingRecord(), target, userId, recordFileId, fill);
+                return true;
+            });
+            if (!saved) rememberDeleted(userId, recordFileId);
+            return saved;
+        }
+        while (true) {
+            List<Long> current = recordRepository.projectIdOf(seen.getId());
+            if (current.isEmpty()) return false;
+            Long now = current.get(0);
+            Long to = target != null && Objects.equals(now, seen.getProjectId()) ? target : now;
+            Stored result = presence.write(to, Stored.CASE_GONE, () -> {
+                TencentMeetingRecord row = locked(seen.getId()).orElse(null);
+                if (row == null) return Stored.ROW_GONE;
+                if (!Objects.equals(row.getProjectId(), now)) return Stored.MOVED;
+                save(row, to, userId, recordFileId, fill);
+                return Stored.YES;
+            });
+            if (result != Stored.MOVED) return result == Stored.YES;
+        }
+    }
+
+    private void save(TencentMeetingRecord row, Long projectId, Long userId, String recordFileId, Consumer<TencentMeetingRecord> fill) {
+        row.setProjectId(projectId);
+        fill.accept(row);
+        recordRepository.save(row);
+        deletions.deleteByUserIdAndRecordFileId(userId, recordFileId);
+    }
+
+    /** 正往案卷里导入时案卷被删：这一场也算随案卷删掉，下次同步不再自己导回来。 */
+    private void rememberDeleted(Long userId, String recordFileId) {
+        if (deletions.existsByUserIdAndRecordFileId(userId, recordFileId)) return;
+        var deletion = new com.checkba.model.entity.TencentMeetingDeletion();
+        deletion.setUserId(userId);
+        deletion.setRecordFileId(recordFileId);
+        deletion.setDeletedAt(LocalDateTime.now());
+        try {
+            deletions.save(deletion);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            log.debug("这一场已经记过随案卷删除: {}", LogSafe.why(e));
+        }
+    }
+
+    /** 锁住这一行并读到最新内容；事务里先前读过它时，只锁不会更新已经读到的。空 = 已随案卷删掉。 */
+    private Optional<TencentMeetingRecord> locked(Long id) {
+        Optional<TencentMeetingRecord> row = recordRepository.lockById(id);
+        row.ifPresent(entityManager::refresh);
+        return row;
+    }
+
+    /** 还没归进任何案卷的一场，归进这个案卷；案卷已删、或本人已归进别处，都不动。 */
+    public void fileIfUnfiled(Long id, Long projectId) {
+        if (presence == null) {
+            recordRepository.findById(id).filter(row -> row.getProjectId() == null).ifPresent(row -> {
+                row.setProjectId(projectId);
+                recordRepository.save(row);
+            });
+            return;
+        }
+        presence.write(projectId, null, () -> {
+            locked(id).filter(row -> row.getProjectId() == null).ifPresent(row -> {
+                row.setProjectId(projectId);
+                recordRepository.save(row);
+            });
+            return null;
+        });
+    }
+
+    /** 归进案卷：在调用方的事务里、锁住案卷之后用。 */
+    private TencentMeetingRecord file(TencentMeetingRecord record, Long projectId) {
+        TencentMeetingRecord row = presence == null ? record : locked(record.getId())
+                .orElseThrow(() -> new IllegalArgumentException(LangText.of("会议记录不存在: id=", "Meeting record not found: id=") + record.getId()));
+        row.setProjectId(projectId);
+        return recordRepository.save(row);
+    }
+
+    /** 权限检查之后案卷可能刚被删掉；在本事务里锁住它，删掉了就不写。 */
+    private void requireStillThere(Long projectId) {
+        if (presence != null && !presence.lock(projectId)) {
+            throw new IllegalArgumentException(LangText.of("无权写入该项目", "No write permission on this project"));
         }
     }
 
@@ -298,8 +420,8 @@ public class TencentMeetingService {
     public TencentMeetingRecord linkProject(Long id, Long projectId, Long userId) {
         TencentMeetingRecord record = getMeeting(id, userId);
         if (projectId != null) requireWrite(projectId, userId);
-        record.setProjectId(projectId);
-        return recordRepository.save(record);
+        requireStillThere(projectId);
+        return file(record, projectId);
     }
 
     /**
@@ -429,11 +551,12 @@ public class TencentMeetingService {
 
         ProjectFile file = projectFileService.createFile(projectId, null, fileName, "md",
                 (long) bytes.length, null, null, userId, ProjectFileService.ConflictPolicy.RENAME);
+        // 放在 createFile 之后：它在云端先锁所有者再锁案卷，顺序不能反。
+        requireStillThere(projectId);
         storageServiceFactory.getStorageService().save(file.getFilePath(), new ByteArrayInputStream(bytes));
 
         // 顺便把该会议关联到该项目
-        record.setProjectId(projectId);
-        recordRepository.save(record);
+        file(record, projectId);
 
         return file;
     }
@@ -466,6 +589,8 @@ public class TencentMeetingService {
     public static class SyncSummary {
         private int addedCount;
         private int skippedCount;
+        /** 随案卷删掉、这次没有导回来的场数（也算在 skippedCount 里）。 */
+        private int deletedCount;
         private int totalFound;
         private String message;
     }

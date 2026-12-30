@@ -64,6 +64,7 @@ export default {
   "fileMoveOccupied": "यह फ़ाइल उपयोग में हो सकती है और उसे स्थानांतरित नहीं किया जा सका",
   "filesMoveOccupiedCount": "{count} फ़ाइल(ें) उपयोग में हो सकती हैं और उन्हें स्थानांतरित नहीं किया जा सका",
   "ocrProgress": "पहचान जारी {index}/{total}",
+  "ocrStartingEngine": "स्थानीय पहचान शुरू हो रही है…",
   "ocrCancel": "रद्द करें",
   "ocrCancelling": "रद्द हो रहा है…",
   "ocrBatchBusy": "एक पहचान बैच पहले से चल रहा है; प्रतीक्षा करें या रद्द करें",

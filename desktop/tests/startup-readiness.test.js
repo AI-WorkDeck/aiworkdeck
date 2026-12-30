@@ -67,7 +67,7 @@ function harness({ rollback = false, allocationFails = false } = {}) {
     ipcMain: {}, globalShortcut: { register() {} },
     console: { error: (...args) => failures.push(args.map(String).join(' ')) },
     require: name => { assert.ok(name in stubs, `unstubbed startup require: ${name}`); return stubs[name] },
-    overlayCtx: () => ({}), createServices: () => manager,
+    overlayCtx: () => ({}), createServices: () => manager, prepareOnDemandServices: async () => {},
     configureBackendSupervision: failed => health.push(failed),
     createMainWindow: () => {
       const window = { version, destroyed: false, webContents: new EventEmitter() }

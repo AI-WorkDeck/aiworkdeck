@@ -9,6 +9,7 @@ import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.AiAssistantFiles;
 import com.checkba.service.LocalProjectFileChangeService;
 import com.checkba.service.ProjectFileService;
+import com.checkba.service.ProjectPresence;
 import com.checkba.service.ai.AiDocxExportService;
 import com.checkba.storage.ProjectStorageResolver;
 import com.checkba.version.WorkSessionService;
@@ -61,7 +62,41 @@ class AssignmentOutputs {
         this.workSessionService = workSessionService;
     }
 
+    private ProjectPresence presence;
+
+    @Autowired(required = false)
+    void setPresence(ProjectPresence presence) {
+        this.presence = presence;
+    }
+
+    /** 存进文件夹的那一份；written=false 表示沿用这次运行早先存好的。 */
+    private record Stored(ProjectFile file, boolean written) {}
+
+    /** 案卷已删时什么都不建，返回 null（dev-board#3032）。版本留存要等版本库的锁，必须放在案卷锁之外。 */
     ProjectFile save(AssistantAssignment assignment, AssistantAssignmentRun run, AssignmentPrompt.Entry entry, LocalDateTime now) {
+        Long projectId = run.getProjectId();
+        Stored stored = presence == null ? store(assignment, run, entry, now)
+                : presence.write(projectId, null, () -> store(assignment, run, entry, now));
+        if (stored == null) return null;
+        if (!stored.written()) return stored.file();
+        try {
+            if (storage.hasLocalRoot(projectId)) localChanges.filesChanged(projectId);
+        } catch (RuntimeException ignored) {
+            // 刷新文件树只是提示，失败不影响已经存好的文件
+        }
+        // Round-6 P1 #2: 交办草稿落盘后立刻以 AI 身份留存版本，避免两分钟后的防抖自动存档在律师只读打开/接受时
+        // 错记成律师「修改了《…》」。
+        if (workSessionService != null) {
+            try {
+                workSessionService.commitAiRound(projectId, run.getUserId(), false);
+            } catch (RuntimeException ignored) {
+                // 版本记录异常绝不阻断交办产出交付
+            }
+        }
+        return stored.file();
+    }
+
+    private Stored store(AssistantAssignment assignment, AssistantAssignmentRun run, AssignmentPrompt.Entry entry, LocalDateTime now) {
         Long projectId = run.getProjectId();
         ProjectFile folder = files.ensureFolderPath(projectId, AGENT_USER_ID,
                 List.of(AiAssistantFiles.FOLDER_NAME, AssignmentTexts.folderName()));
@@ -86,7 +121,7 @@ class AssignmentOutputs {
             if (!Boolean.TRUE.equals(existing.getIsFolder()) && existing.getName() != null) {
                 existingNames.add(existing.getName());
             }
-            if (isOutputOf(existing.getMetaJson(), run.getId())) return existing;
+            if (isOutputOf(existing.getMetaJson(), run.getId())) return new Stored(existing, false);
             if (row == null && !Boolean.TRUE.equals(existing.getIsFolder()) && !hasRunId(existing.getMetaJson())
                     && (defaultName.equals(existing.getName()) || legacyName.equals(existing.getName()))) {
                 row = existing;
@@ -103,21 +138,7 @@ class AssignmentOutputs {
             row = docx.exportMarkdownToDocxComplete(projectId, folder.getId(), AGENT_USER_ID, name, markdown,
                     mergedMeta(null, assignment.getId(), run.getId()));
         }
-        try {
-            if (storage.hasLocalRoot(projectId)) localChanges.filesChanged(projectId);
-        } catch (RuntimeException ignored) {
-            // 刷新文件树只是提示，失败不影响已经存好的文件
-        }
-        // Round-6 P1 #2: 交办草稿落盘后立刻以 AI 身份留存版本，避免两分钟后的防抖自动存档在律师只读打开/接受时
-        // 错记成律师「修改了《…》」。
-        if (workSessionService != null) {
-            try {
-                workSessionService.commitAiRound(projectId, run.getUserId(), false);
-            } catch (RuntimeException ignored) {
-                // 版本记录异常绝不阻断交办产出交付
-            }
-        }
-        return row;
+        return new Stored(row, true);
     }
 
     private static final java.util.regex.Pattern LEADING_H1 =

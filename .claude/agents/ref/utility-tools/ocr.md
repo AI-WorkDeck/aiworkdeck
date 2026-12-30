@@ -52,7 +52,8 @@
   本地失败返回 `local_failed`，前端以同一勾选式告知询问是否本批改用云端（请求带 `route:"cloud"`，仍需同意版本）。
   **右键路径要自己拉起本地服务（0.79.0 真机复测）**：后端只判组件已装就选本地，但工作台里只有
   AI 工具/组件面板会 `host.services.ensure`；宿主 mixin 在批处理开始前尽力 ensure `pptx-service` 与
-  `mineru-service`（未装立即 disabled、不下载），否则每份都 `local_failed` 并劝用户改云端。
+  `mineru-service`（未装立即 disabled、不下载），否则每份都 `local_failed` 并劝用户改云端。拉起期间 `explorerOcr.starting` 为真，
+  进度条写「正在启动识别组件」，此时可取消，取消后不再启动第二个服务。
   发布版 MinerU 会输出跨空行的 `<details><summary>seal</summary>…</details>`（章面 OCR 乱码），
   `MineruLayoutReader` 整块丢弃、保留章图；以标签开头的其它块只取文本（夹具 `mineru-packaged.md`）。
   识别结果按文件内容 SHA-256 缓存在 `storage.local.root-path/.ocr-cache`（`OcrResultCache`，300 条），

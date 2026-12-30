@@ -2720,7 +2720,7 @@
     <MatterArchiveDialog v-if="matterArchiveDialog.visible" :project-id="hasNamedProject ? projectId : null" :matter-name="hasNamedProject ? (project.name || '') : ''" :initial-mode="matterArchiveDialog.mode" :before-export="prepareMatterArchiveExport" @close="matterArchiveDialog.visible = false" />
     <!-- 资源管理器「识别文字」批量进度（tutorial-series#155）：非模态，可取消；贴左下，不压编辑区里的原生网页 -->
     <view v-if="explorerOcr.running" class="explorer-ocr-progress" role="status" aria-live="polite">
-      <text class="explorer-ocr-progress-title">{{ $t('workbenchOps.ocrProgress', { index: explorerOcr.index + 1, total: explorerOcr.total }) }}</text>
+      <text class="explorer-ocr-progress-title">{{ explorerOcr.starting ? $t('workbenchOps.ocrStartingEngine') : $t('workbenchOps.ocrProgress', { index: explorerOcr.index + 1, total: explorerOcr.total }) }}</text>
       <text class="explorer-ocr-progress-name">{{ explorerOcr.name }}</text>
       <view class="explorer-ocr-progress-bar"><view class="explorer-ocr-progress-fill" :style="{ width: (explorerOcr.total ? Math.round(explorerOcr.index / explorerOcr.total * 100) : 0) + '%' }"></view></view>
       <component :is="'button'" type="button" class="explorer-ocr-progress-cancel" :disabled="explorerOcr.cancelling" @click="cancelExplorerOcr">{{ explorerOcr.cancelling ? $t('workbenchOps.ocrCancelling') : $t('workbenchOps.ocrCancel') }}</component>
@@ -2898,6 +2898,7 @@ import { remoteAheadText, collabAgeText, COLLAB_FRESH_MS } from '@/utils/collabW
 import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
 import { showSheet, showDialog } from '@/utils/dialog.js'
+import { deleteProjectAndTell } from '@/utils/caseLibraryDelete.js'
 import { changeAiAccess } from '@/utils/aiAccess.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { recordProjectVisit, getRecentProjectIds, syncRecentToMenuFetching } from '@/utils/recentProjects.js'
@@ -8101,13 +8102,13 @@ export default {
     // 当前目录删除前完成保存与版本确认，删除后不再重复可取消的离开检查。
     async deleteWorkspaceProject(id) {
       if (this.isClientView) return false
+      const remove = () => deleteProjectAndTell(id, { deleteProject, dialog: showDialog, t: (k, p) => this.$t(k, p) })
       if (Number(id) === Number(this.projectId)) {
         return this.leaveWorkbench('/pages/project-overview/project-overview', {
-          beforeNavigate: () => deleteProject(id),
+          beforeNavigate: remove,
         })
       }
-      await deleteProject(id)
-      return true
+      return remove()
     },
     // ---------- 欢迎标签与旧项目入口兼容 ----------
     /** 旧项目入口统一打开欢迎标签中的完整目录。 */

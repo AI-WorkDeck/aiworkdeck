@@ -516,7 +516,10 @@ public class PdfTools implements AgentToolComponent {
                 }
                 if (localReady && !ocrRouting.cloudChosenForTask(file, localPath)) {
                     try {
-                        if (!pptxServiceClient.isLocalOcrHealthy()) throw new IllegalStateException("本机 PDF 转换入口服务未启动或不可达");
+                        if (!pptxServiceClient.isLocalOcrHealthy()) {
+                            String failure = pptxServiceClient.startFailure();
+                            throw new IllegalStateException(failure != null ? failure : "本机 PDF 转换入口服务未启动或不可达");
+                        }
                         ocrMarkdown = pptxServiceClient.ocrPdfToMarkdown(localPath.toString());
                         if (ocrMarkdown == null || ocrMarkdown.isBlank()) throw new IllegalStateException("本地 OCR 未返回解析内容");
                     } catch (com.checkba.service.ai.PptxServiceClient.LocalOcrUnsupportedException error) {

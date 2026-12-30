@@ -35,8 +35,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
@@ -198,6 +200,13 @@ public class MeetingTranscriptionService {
     /** 扣费提示里的币种跟着当前站点；测试直接构造时没有它，按人民币显示。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.checkba.service.site.SiteProfileService sites;
+
+    /** 间接依赖 ProjectService，用到时再取；测试直接构造时没有它。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    org.springframework.beans.factory.ObjectProvider<com.checkba.service.ProjectCleanupService> cleanups;
+
+    /** 本机识别要跑几十分钟：每隔这么久看一眼录音还在不在。 */
+    Duration recheckEvery = Duration.ofSeconds(5);
 
     @org.springframework.beans.factory.annotation.Autowired
     public MeetingTranscriptionService(
@@ -522,7 +531,7 @@ public class MeetingTranscriptionService {
      * 原始文件可能是 m4a/wav 等任意格式，把 m4a 字节当 webm 上报会让听悟拒识或识别乱码
      * （dev-board#227）。无扩展名时仍回落 webm（历史占位文件的形态）。
      */
-    static String audioFormat(File prepared) {
+    public static String audioFormat(File prepared) {
         String n = prepared.getName();
         int dot = n.lastIndexOf('.');
         String ext = dot >= 0 && dot < n.length() - 1 ? n.substring(dot + 1).toLowerCase() : "";
@@ -632,6 +641,9 @@ public class MeetingTranscriptionService {
                 throw new IllegalStateException("平台未返回可用的上传凭证");
             }
 
+            // 等凭证的工夫案卷也可能被删
+            if (currentAttempt(meetingId, attemptId) == null) return;
+
             // ② 数据面：几百 MB 直传对象存储，不经过官网进程
             uploader.put(uploadUrl, prepared, contentType == null ? "application/octet-stream" : contentType);
 
@@ -678,7 +690,9 @@ public class MeetingTranscriptionService {
 
             workDir = Files.createTempDirectory("awd-meeting-");
             File prepared = transcodeWithTimeout(audioPath.toFile(), workDir);
-            String raw = localAsrClient.transcribe(prepared);
+            if (currentAttempt(meetingId, attemptId) == null) return;
+            String raw = transcribeWhileRecorded(prepared, meetingId, attemptId);
+            if (raw == null) return;
 
             MeetingRecording fresh = currentAttempt(meetingId, attemptId);
             if (fresh == null) return;
@@ -692,6 +706,29 @@ public class MeetingTranscriptionService {
         } finally {
             cleanupDir(workDir);
             inFlight.remove(meetingId, attemptId);
+        }
+    }
+
+    /** 本机识别，途中录音（或整个案卷）被删就停下并返回 null。 */
+    private String transcribeWhileRecorded(File prepared, Long meetingId, String attemptId) throws Exception {
+        ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "meeting-local-asr");
+            t.setDaemon(true);
+            return t;
+        });
+        try {
+            Future<String> answer = worker.submit(() -> localAsrClient.transcribe(prepared));
+            while (true) {
+                try {
+                    return answer.get(recheckEvery.toMillis(), TimeUnit.MILLISECONDS);
+                } catch (TimeoutException e) {
+                    if (currentAttempt(meetingId, attemptId) == null) return null;
+                } catch (ExecutionException e) {
+                    throw e.getCause() instanceof Exception cause ? cause : e;
+                }
+            }
+        } finally {
+            worker.shutdownNow();
         }
     }
 
@@ -728,6 +765,9 @@ public class MeetingTranscriptionService {
     /** 后台（byok 档）：转码 → 自己的 OSS → 自己的听悟凭证建任务。任何一步失败都落 FAILED + error。 */
     private void submitToTingwu(Long meetingId, String attemptId, MeetingAsrSettings settings) {
         Path workDir = null;
+        Long projectId = null;
+        String relay = null; // 已经开始往中转存储传的那一份
+        boolean keep = false; // 听悟还要来取，或者录音还在、由正常流程收尾
         boolean submitting = false;
         try {
             MeetingRecording meeting = currentAttempt(meetingId, attemptId);
@@ -740,23 +780,23 @@ public class MeetingTranscriptionService {
             String objectKey = ossObjectKey(meeting, ext);
 
             if (currentAttempt(meetingId, attemptId) == null) return;
+            projectId = meeting.getProjectId();
+            relay = objectKey;
             String signedUrl = ossClient.uploadAndSign(settings, objectKey, prepared, URL_TTL);
             submitting = meetingRepository.enterSubmission(meetingId, attemptId);
-            if (!submitting) {
-                ossClient.deleteQuietly(settings, objectKey);
-                return;
-            }
+            if (!submitting) return;
             String taskId = tingwuClient.submitTask(settings, signedUrl);
 
-            if (meetingRepository.recordSubmittedTask(meeting, taskId, false) == null) {
-                ossClient.deleteQuietly(settings, objectKey);
-                return;
-            }
+            if (meetingRepository.recordSubmittedTask(meeting, taskId, false) == null) return;
+            keep = true;
             log.info("听悟任务已提交: meetingId={}, taskId={}", meetingId, taskId);
         } catch (Exception e) {
             log.warn("转写提交失败: meetingId={}", meetingId, LogSafe.trace(e));
+            keep = true; // 下面两步若再出错，宁可留着：案卷还在的话听悟可能正要来取
             meetingRepository.failAttempt(meetingId, attemptId, "转写提交失败: " + brief(e) + unconfirmedNotice(submitting, e));
+            keep = meetingRepository.findById(meetingId).isPresent();
         } finally {
+            if (relay != null && !keep) removeRelay(settings, projectId, relay);
             cleanupDir(workDir);
             inFlight.remove(meetingId, attemptId);
         }
@@ -1202,6 +1242,17 @@ public class MeetingTranscriptionService {
     private void cleanupOss(MeetingRecording meeting, MeetingAsrSettings settings) {
         ossClient.deleteQuietly(settings, ossObjectKey(meeting, "mp3"));
         ossClient.deleteQuietly(settings, ossObjectKey(meeting, "webm"));
+    }
+
+    /** 录音已经不在了，传上去的那一份也不留；当场没删成、案卷又已删除的，交给清扫接着删。 */
+    private void removeRelay(MeetingAsrSettings settings, Long projectId, String objectKey) {
+        try {
+            ossClient.delete(settings, List.of(objectKey));
+        } catch (Exception e) {
+            log.warn("删除 OSS 中转音频失败，会再试: {}", LogSafe.why(e));
+            var service = cleanups == null ? null : cleanups.getIfAvailable();
+            if (service != null) service.recordingLeft(projectId, objectKey);
+        }
     }
 
     private void cleanupDir(Path dir) {

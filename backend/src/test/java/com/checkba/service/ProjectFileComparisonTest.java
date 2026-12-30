@@ -56,7 +56,29 @@ class ProjectFileComparisonTest {
     }
     ProjectFile create() { return service.createComparison(10L, 1L, 2L, hash, hash, docx, 7L); }
     long diskCount() throws IOException { try(var files = Files.walk(root)) { return files.filter(Files::isRegularFile).count(); } }
-    @AfterEach void clearTx() { if (TransactionSynchronizationManager.isSynchronizationActive()) TransactionSynchronizationManager.clearSynchronization(); }
+    private static void finishTx(int status) {
+        List<TransactionSynchronization> syncs = TransactionSynchronizationManager.getSynchronizations();
+        try {
+            if (status == TransactionSynchronization.STATUS_COMMITTED) {
+                for (var sync : syncs) sync.beforeCommit(false);
+            }
+            for (var sync : syncs) sync.beforeCompletion();
+            if (status == TransactionSynchronization.STATUS_COMMITTED) {
+                for (var sync : syncs) sync.afterCommit();
+            }
+            for (var sync : syncs) sync.afterCompletion(status);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+    @AfterEach void clearTx() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            finishTx(TransactionSynchronization.STATUS_UNKNOWN);
+        }
+        for (Object key : List.copyOf(TransactionSynchronizationManager.getResourceMap().keySet())) {
+            TransactionSynchronizationManager.unbindResourceIfPossible(key);
+        }
+    }
 
     @Test void publishesIndependentDocxAndSignalsOnlyAfterCommit() throws Exception {
         TransactionSynchronizationManager.initSynchronization();
@@ -70,13 +92,13 @@ class ProjectFileComparisonTest {
         assertArrayEquals(docx, storage.load(revised.getFilePath()).getInputStream().readAllBytes());
         assertEquals((long)savedBytes.length, result.getFileSize());
         verifyNoInteractions(sessions);
-        for(var sync: TransactionSynchronizationManager.getSynchronizations()) { sync.afterCommit(); sync.afterCompletion(TransactionSynchronization.STATUS_COMMITTED); }
+        finishTx(TransactionSynchronization.STATUS_COMMITTED);
         verify(sessions).onChangeSignal(eq(10L), eq(7L), anyString());
         assertEquals(3, diskCount());
     }
     @Test void rollbackRemovesOnlyNewResultWithoutSignaling() throws Exception {
         TransactionSynchronizationManager.initSynchronization(); create();
-        for(var sync: TransactionSynchronizationManager.getSynchronizations()) sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+        finishTx(TransactionSynchronization.STATUS_ROLLED_BACK);
         assertEquals(2, diskCount()); verifyNoInteractions(sessions);
     }
     @Test void databaseFailureRemovesPublishedBytes() throws Exception {

@@ -79,6 +79,13 @@ public class PendingRevisionService {
         this.assignmentRuns = assignmentRuns;
     }
 
+    private com.checkba.service.ProjectPresence presence;
+
+    @Autowired(required = false)
+    public void setPresence(com.checkba.service.ProjectPresence presence) {
+        this.presence = presence;
+    }
+
     /** 文件版本令牌：最近更新时间（毫秒）+ 字节数；任何一次保存都会改变它。 */
     public static String fileVersion(ProjectFile f) {
         long ts = f.getUpdatedAt() == null ? 0L
@@ -136,7 +143,12 @@ public class PendingRevisionService {
         } catch (JsonProcessingException e) {
             throw new RevisionException(LangText.of("修订内容无法序列化", "Edits could not be serialized"));
         }
-        return repository.save(r);
+        if (presence == null) return repository.save(r);
+        PendingRevision saved = presence.write(r.getProjectId(), null, () -> repository.save(r));
+        if (saved == null) {
+            throw new RevisionException(LangText.of("文件不存在或无写权限：", "File not found or no write access: ") + fileId);
+        }
+        return saved;
     }
 
     static void validate(List<Edit> edits) {
