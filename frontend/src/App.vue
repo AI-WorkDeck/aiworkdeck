@@ -123,6 +123,7 @@ export default {
           content: this.$t('projects.unsaved.leaveBody', { fields: [...new Set(editors.map(editor => editor.file.name))].join(this.$t('projects.unsaved.listSep')) }),
           confirmText: this.$t('projects.unsaved.discardLeave'),
           cancelText: this.$t('projects.unsaved.stay'),
+          danger: true, // 默认焦点落在「留在这里」：回车不会一按就丢改动
           success: res => resolve(!!res?.confirm),
           fail: () => resolve(false),
         })),

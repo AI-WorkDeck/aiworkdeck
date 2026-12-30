@@ -4,6 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createDesktopQuitGuard } from '../../src/utils/desktopQuitGuard.js'
+import { normalizeModalOptions } from '../../src/utils/dialogCore.js'
 
 const source = readFileSync(new URL('../../src/App.vue', import.meta.url), 'utf8')
 const block = source.slice(source.indexOf('    let systemOpenPending'), source.indexOf('    // IDE 化：拖一个文件夹'))
@@ -162,6 +163,8 @@ test('unsaved documents are named in the App dialog, with both ways out', async 
     assert.equal(modal.title, 'projects.unsaved.docsTitle')
     assert.equal(modal.content, 'projects.unsaved.leaveBody{"fields":"one.docxprojects.unsaved.listSeptwo.md"}')
     assert.deepEqual([modal.confirmText, modal.cancelText], ['projects.unsaved.discardLeave', 'projects.unsaved.stay'])
+    // 回车落在「留在这里」上（danger 的默认焦点在取消按钮），不会一按就丢改动
+    assert.equal(normalizeModalOptions(modal, key => key).danger, true)
     assert.equal(h.events.at(-2), 'unblocked', 'the question can be answered')
     modal.success({ confirm: leave, cancel: !leave })
     assert.equal((await quitting).ok, leave)
