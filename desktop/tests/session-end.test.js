@@ -11,7 +11,7 @@ const { stopBackendBlocking } = require('../main/services/session-end')
 const { TOKEN_HEADER, LAUNCH_TOKEN } = require('../main/services/backend-access-token')
 
 // A stand-in backend in its own process: the main thread is blocked while it stops, so it cannot live in this one.
-// It is started through a shell that exits at once, so that it is reaped by the system and its pid really goes away.
+// It is started by a launcher that exits at once, so that it is reaped by the system and its pid really goes away.
 const BACKEND = `
 const http = require('node:http'), fs = require('node:fs')
 const [out, closeMs] = process.argv.slice(2)
@@ -28,12 +28,16 @@ const server = http.createServer((req, res) => {
 setTimeout(() => process.exit(0), 20000)
 `
 
+const LAUNCHER = `
+require('node:child_process').spawn(process.execPath, process.argv.slice(1), { detached: true, stdio: 'ignore' }).unref()
+`
+
 async function backend(t, closeMs) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-session-end-'))
   const script = path.join(dir, 'backend.js')
   const out = path.join(dir, 'ready')
   fs.writeFileSync(script, BACKEND)
-  spawn('/bin/sh', ['-c', '"$0" "$1" "$2" "$3" >/dev/null 2>&1 &', process.execPath, script, out, String(closeMs)])
+  spawn(process.execPath, ['-e', LAUNCHER, script, out, String(closeMs)], { stdio: 'ignore' })
   for (let i = 0; !fs.existsSync(out); i++) {
     assert.ok(i < 400, 'the stand-in backend did not start')
     await new Promise((r) => setTimeout(r, 25))
@@ -52,7 +56,7 @@ async function backend(t, closeMs) {
   return { services, out }
 }
 
-const posix = { skip: process.platform === 'win32' && 'the stand-in backend is started through /bin/sh' }
+const posix = { skip: process.platform === 'win32' && 'the stand-in backend is only set up for macOS and Linux' }
 
 test('waits until the backend process has gone, not only its port', posix, async (t) => {
   const { services, out } = await backend(t, 700)
