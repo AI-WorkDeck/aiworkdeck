@@ -444,6 +444,7 @@ class NewFileCloudSpaceTest {
         var members = mock(com.checkba.service.ProjectMemberService.class);
         when(members.hasReadPermission(any(), any())).thenReturn(true);
         when(members.hasWritePermission(any(), any())).thenReturn(true);
+        when(members.hasCleanupPermission(any(), any())).thenReturn(true);
         var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(
                 new com.checkba.controller.ProjectFileController(service, members,
                         mock(com.checkba.service.ProjectFileAccessService.class), null, null, null))

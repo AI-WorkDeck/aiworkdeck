@@ -73,6 +73,9 @@ public class LocalIdentityService {
      * displayName 一个字都不动，null 也原样返回——不动库里存的值，只在输出时本地化。
      */
     public static String displayNameOf(String stored) {
+        if (com.checkba.service.account.AccountNames.DELETED.equals(stored)) {
+            return com.checkba.service.account.AccountNames.deleted(); // written by the account deletion executor (dev-board#2715)
+        }
         if (!LOCAL_DISPLAY_NAME.equals(stored)) {
             return stored;
         }

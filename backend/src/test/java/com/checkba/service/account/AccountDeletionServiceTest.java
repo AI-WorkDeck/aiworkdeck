@@ -164,7 +164,7 @@ class AccountDeletionServiceTest {
         verify(f.inbox()).deleteByUserId(7L);
         verify(f.dirs()).deleteByUserId(7L);
         verify(f.devices()).deleteByUserId(7L);
-        verify(f.transfers()).deleteByUserId(7L);
+        verify(f.transfers()).closeByUserId(eq(7L), any());
         verify(f.sessions()).deleteByUserId(7L);
         verify(f.bindings()).deleteByUserId(7L);
         verify(f.tokens()).deleteByUserId(7L);

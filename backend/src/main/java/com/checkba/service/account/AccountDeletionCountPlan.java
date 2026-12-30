@@ -19,6 +19,7 @@ public final class AccountDeletionCountPlan {
             "system_setting:remote_access.enabled_for", "system_setting:remote_access.keep_awake",
             "system_setting:plugin-background.registrations",
             "system_setting:clientAgent.*", "system_setting:meeting.auto-interview.project.*",
+            "system_setting:vault.local_ai_seen", // kept: which folders no cloud model may read
             "managed_files", "retained-originals", "mirror-previous", ".ocr-cache", "orphaned",
             "feedback_files", "web_favorite_images", "mobile_capture_quarantine", "vault-onboarding",
             // Phone bucket: relay objects, backups, their older versions, and uploads that were never completed.

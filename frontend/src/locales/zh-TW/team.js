@@ -219,6 +219,7 @@ export default {
   "memoryNoFirm": "團隊尚未加入律師事務所",
   "memoryReasonNoProject": "開啟專案後可用",
   "memoryReasonProjectForbidden": "無權存取該專案",
+  "memoryReasonProjectOwnerless": "專案暫無負責人",
   "memoryReasonTemporarilyUnavailable": "暫時不可用",
   "memoryReasonNotConnected": "尚未連接 [[brand]] 帳戶",
   "memoryReasonSharedUnconfigured": "目前伺服器未設定",

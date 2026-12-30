@@ -15,6 +15,8 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class ProjectAiMessageService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     /** C34 标题清理要去掉的中断标记（每种应用语言的写法，与写入同一来源，审查 2317 R3-1）。 */
     private static final String INTERRUPTION_MARKERS = java.util.stream.Stream.of(
@@ -1275,6 +1277,9 @@ public class ProjectAiMessageService {
                 if (name != null) {
                     nameByUserId.put(user.getId(), name);
                 }
+            }
+            for (Long id : ownerIds) {
+                if (!nameByUserId.containsKey(id)) nameByUserId.put(id, com.checkba.service.account.AccountNames.shown(accountNames, id, null));
             }
         }
 

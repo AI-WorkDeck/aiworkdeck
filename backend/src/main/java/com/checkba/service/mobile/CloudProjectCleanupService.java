@@ -65,6 +65,7 @@ public class CloudProjectCleanupService {
     @org.springframework.beans.factory.annotation.Autowired private com.checkba.repository.UserRepository users;
     @org.springframework.beans.factory.annotation.Autowired private com.checkba.repository.MemoryEntryRepository memories;
     @org.springframework.beans.factory.annotation.Autowired private com.checkba.repository.MemoryRemoteRepository memoryRemotes;
+    @org.springframework.beans.factory.annotation.Autowired private org.springframework.transaction.support.TransactionTemplate transaction;
     @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager memoryDb;
     public void withUserMemoryLock(Long user, Runnable action) {
         if(!cloud)throw new IllegalStateException("Cloud cleanup is unavailable on this deployment");
@@ -74,6 +75,14 @@ public class CloudProjectCleanupService {
     public void deleteUserMemory(Long user, boolean completedReceipt) {
         if(!cloud)throw new IllegalStateException("Cloud cleanup is unavailable on this deployment");
         users.lockStorageOwner(user).orElseThrow();
+        removeUserMemory(user,completedReceipt);
+    }
+    /** After an account was closed: its row is gone, and this must also work without a storage subscription. */
+    public void deleteClosedAccountMemory(Long user) {
+        memorySync.runLocked(com.checkba.version.memory.MemoryRealm.user(user).repoKey(),
+                () -> transaction.executeWithoutResult(status -> removeUserMemory(user,false)));
+    }
+    private void removeUserMemory(Long user, boolean completedReceipt) {
         var realm=com.checkba.version.memory.MemoryRealm.user(user);
         var paths=java.util.List.of(memoryRepos.gitDir(realm.repoKey()),memoryRepos.workTree(realm.repoKey()));
         java.nio.file.Path root=storage.globalRoot().toAbsolutePath().normalize();
