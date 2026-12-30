@@ -748,13 +748,21 @@ public class MobileRelayClientService {
                     entry.put("path", listEntryPath(file, byId)); entry.put("isFolder", folder);
                     entry.put("parentId", file.getParentId() == null ? null : file.getParentId().toString());
                     entry.put("size", file.getFileSize() == null ? 0L : file.getFileSize());
-                    // The copy stays for the lawyer's phone; the phone assistant must not read it (dev-board#2801)
+                    // Listed for the lawyer's phone with its mark; its bytes are not backed up, see below (dev-board#2801)
                     if (!com.checkba.service.ProjectFileAccessService.canAiRead(file)) entry.put("aiBlocked", true);
                 }
                 manifest.put("totalCount", entries.size());
                 backupJson(session, "PUT", "/api/mobile/backup/manifest", manifest);
                 for (ProjectFile file : tree) {
-                    if (Boolean.TRUE.equals(file.getIsFolder()) || !MobilePreviewPolicy.supports(file.getName())) continue;
+                    if (Boolean.TRUE.equals(file.getIsFolder())) continue;
+                    // A cloud that does not know the mark (an older server after a rollback) would give a backed-up copy to
+                    // the phone assistant. So the bytes stay on this computer and an earlier copy is withdrawn (dev-board#2801).
+                    if (!com.checkba.service.ProjectFileAccessService.canAiRead(file)) {
+                        JsonNode earlier = previous.remove(projectKey + ":" + file.getId());
+                        if (earlier != null) deleteFileBackup(session, device, earlier);
+                        continue;
+                    }
+                    if (!MobilePreviewPolicy.supports(file.getName())) continue;
                     if (file.getFilePath() == null) continue;
                     String identity = projectKey + ":" + file.getId();
                     // C12: e.g. a colleague's 「仅在 X 的电脑上」 placeholder has no bytes here. Skip it instead of

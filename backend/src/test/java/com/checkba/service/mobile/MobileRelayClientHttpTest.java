@@ -1438,7 +1438,6 @@ class MobileRelayClientHttpTest {
         var folder = addNode(null, "空目录", true);
         var file = addNode(null, "资料.pdf", false);
         file.setUid("79db0af1-8912-4b62-b659-58b7baabca17"); file.setFilePath("synthetic/doc.pdf");
-        file.setAiBlocked(true);
         addNode(null, "script.exe", false).setFilePath("synthetic/script.exe");
         when(storageService.load("synthetic/doc.pdf")).thenReturn(new ByteArrayResource(bytes));
         List<String> manifests = new CopyOnWriteArrayList<>();
@@ -1458,8 +1457,43 @@ class MobileRelayClientHttpTest {
         assertTrue(data.path("files").get(0).path("isFolder").asBoolean());
         assertEquals(folder.getId().toString(), data.path("files").get(0).path("id").asText());
         assertFalse(data.path("files").get(0).has("aiBlocked"));
-        assertTrue(data.path("files").get(1).path("aiBlocked").asBoolean(), "kept from the AI, still backed up");
         verify(storageService, never()).load("synthetic/script.exe");
+    }
+
+    /**
+     * dev-board#2801: a cloud that does not know the mark (a rollback to an older server) would hand a backed-up copy to
+     * the phone assistant. So a file kept from the AI never leaves this computer as a backup, and an earlier copy is withdrawn.
+     */
+    @Test
+    void aFileKeptFromTheAiIsNotBackedUpAndItsEarlierCopyIsWithdrawn() throws Exception {
+        server.createContext("/api/mobile/backup-consent", ex -> respond(ex, 200, "{\"enabled\":true,\"subscriptionActive\":true}"));
+        byte[] bytes = "synthetic-backup-pdf".getBytes(StandardCharsets.UTF_8);
+        String hash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        var open = addNode(null, "资料.pdf", false);
+        open.setUid("79db0af1-8912-4b62-b659-58b7baabca17"); open.setFilePath("synthetic/doc.pdf");
+        var kept = addNode(null, "原件.pdf", false);
+        kept.setUid("0b8a2f62-5d1c-4f43-9a0e-3e7c6d1f2a10"); kept.setFilePath("synthetic/original.pdf");
+        kept.setAiBlocked(true);
+        when(storageService.load("synthetic/doc.pdf")).thenReturn(new ByteArrayResource(bytes));
+        when(storageService.load("synthetic/original.pdf")).thenReturn(new ByteArrayResource(bytes));
+        List<String> manifests = new CopyOnWriteArrayList<>(), uploads = new CopyOnWriteArrayList<>(), deletes = new CopyOnWriteArrayList<>();
+        server.createContext("/api/mobile/backup/manifest", ex -> { manifests.add(readBody(ex.getRequestBody())); respond(ex, 200, "{\"code\":0}"); });
+        server.createContext("/api/mobile/backup/files", ex -> {
+            switch (ex.getRequestMethod()) {
+                case "PUT" -> { uploads.add(ex.getRequestURI().getRawQuery()); ex.getRequestBody().readAllBytes(); respond(ex, 200, "{\"sha256\":\"" + hash + "\"}"); }
+                case "DELETE" -> { deletes.add(ex.getRequestURI().getRawQuery()); respond(ex, 200, "{\"code\":0}"); }
+                default -> respond(ex, 200, "{\"files\":[{\"projectKey\":\"42\",\"id\":\"" + kept.getId() + "\",\"sha256\":\"" + "a".repeat(64)
+                        + "\",\"name\":\"原件.pdf\",\"path\":\"原件.pdf\"}]}");
+            }
+        });
+        service().syncFileBackups();
+        assertEquals(1, uploads.size(), "only the file the AI may read is uploaded: " + uploads);
+        assertTrue(uploads.get(0).contains("fileId=" + open.getId()));
+        assertEquals(1, deletes.size(), "the earlier copy of the kept file is withdrawn: " + deletes);
+        assertTrue(deletes.get(0).contains("fileId=" + kept.getId()) && deletes.get(0).contains("projectKey=42"));
+        verify(storageService, never()).load("synthetic/original.pdf");
+        var entries = new com.fasterxml.jackson.databind.ObjectMapper().readTree(manifests.get(0)).path("files");
+        assertTrue(entries.get(1).path("aiBlocked").asBoolean(), "still listed for the phone, marked");
     }
 
     /** dev-board#3025: deleting a project has its own purge marker; one that is merely not in the index keeps its backups. */

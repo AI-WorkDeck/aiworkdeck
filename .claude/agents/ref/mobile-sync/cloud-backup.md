@@ -23,6 +23,7 @@
   省略 projectKey 返回此设备全部备份，便于清理已删除项目。`PUT /backup/files` 是 query
   元数据 + multipart 单 file，成功返回裸 TransferFile 元数据（**没有 code:0**）。
   `/backup/manifest` PUT JSON、`/backup/files` DELETE 则返回 code 信封。
+- 「不给 AI 看」的文件（`canAiRead` 为假，dev-board#2801）只在 manifest 里带 `aiBlocked:true`，**字节不上传**，旧备份在同一轮 DELETE 撤回：云端回滚到不认标记的版本时，手机助理也拿不到它。代价是这类文件桌面离线时手机预览不了。护栏 `MobileRelayClientHttpTest.aFileKeptFromTheAiIsNotBackedUpAndItsEarlierCopyIsWithdrawn`。
 - `MobileFileBackup` 是独立于临时中转的持久行。服务端在同一用户锁下检查订阅、同意、项目
   归属、200MiB 单件限制、SHA256/实际长度与持久配额；备份和既有云项目共用 3GiB 池。
   替换先写新对象，旧对象转删除收据，待清理字节仍计占用，故替换需要整份新文件的余量。
