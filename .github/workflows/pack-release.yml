@@ -49,8 +49,8 @@ jobs:
     if: inputs.pack_id == 'litigation-visual'
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '20'
       - name: Bake draw.io editor (offline, 裁剪版)
@@ -73,7 +73,7 @@ jobs:
             --out pack-out/mac \
             --components litviz,drawio,graphviz
           ls -la pack-out/mac
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           retention-days: 3
           name: pack-mac
@@ -87,8 +87,8 @@ jobs:
     if: inputs.pack_id == 'litigation-visual'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '20'
       - name: Install graphviz (choco) and prepare win-x64 bundle
@@ -114,7 +114,7 @@ jobs:
             --out pack-out/win \
             --components graphviz
           ls -la pack-out/win
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           retention-days: 3
           name: pack-win
@@ -138,8 +138,8 @@ jobs:
           - os: windows-latest
             plat: win-x64
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '20'
       - name: Resolve service name
@@ -305,7 +305,7 @@ jobs:
           tail -80 "$RUNNER_TEMP/smoke.log"
           kill $PID 2>/dev/null || true
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           retention-days: 3
           name: pack-runtime-${{ matrix.plat }}
@@ -325,11 +325,11 @@ jobs:
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '20'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: pack-*
           path: pack-in
@@ -353,7 +353,7 @@ jobs:
           echo "=== manifest.json ==="
           cat pack-out/final/manifest.json
       - name: Upload merged pack
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           retention-days: 7
           name: pack-final
@@ -369,12 +369,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: pack-final
           path: pack-out/final
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: pack-${{ inputs.pack_id }}-v${{ inputs.version }}
           name: 'native pack: ${{ inputs.pack_id }} v${{ inputs.version }}'
