@@ -13,6 +13,20 @@
 - 跨格式：xlsx（Calc 无修订，Tika 不读修订日志）、pptx（无修订标记）、PDF（文字层，导出的修订稿删除线只是图形）不适用；Office/WPS 插件的 inlineContent 由宿主给，未改未验；.doc 二进制格式未处理。
 - 回归：`DocxPendingRevisionTextTest`、`DocumentTextServiceTest`（fixture `scripts/eval/fixtures/contract-tracked.docx`）、`ProjectFileTextCacheTest.legacyTextSourceIsReExtracted`。
 
+## 编辑器读取里的修订标注（2026-12）
+
+编辑器 `doc_*` 读取的正文是最终文本：修订插入的字看着和定稿一样；有些 Word 文件（例如表格单元格里的段落带 `w:framePr`）引擎打开时就认不出后面的修订，删掉的条款变回普通正文，`list_revisions` 还是空的。所以 `TrackedChangeNotes` 在读取成功后再要一次修订清单（`list_revisions`，limit 500），与磁盘上的文件（`DocxPendingRevisionText.pendingChanges`）对照，把结论写进结果 JSON 的 `trackedChanges`：
+- 段落、匹配、条款各自的 `trackedChanges` 逐条写明「修订插入，尚未接受」；最前面的 `notice` / `deletedNotShown` 说全文情况。
+- `uncertain` + `uncertainItems`：原文件里有、编辑器没列、而且字就在这次读到的内容里。可能是引擎没认出来，也可能是用户刚处理过还没存盘，分不清，所以要求回答里请用户以 Word 里看到的为准。
+- `warning`：清单读不到、与原文件核对不了、两次调用之间切了文档。
+- **正文一个字不改**（锚点与偏移契约不变），没有修订的文件结果原样返回。新增读编辑器正文的 AI 工具要套 `DocumentEditTools.withTrackedChanges`。
+- 清单靠前端附的 `sourceFileId` 认文件（`agentClientActions.js`，只有 `get_document_text` / `get_paragraph` / `list_revisions` 三个读命令带）；对照只按文件号，不猜。
+- `doc_list_revisions` 用 `annotateList`；`doc_audit_structure` 在报告前加 `uncertainLines`；随消息带上的选区与光标段落由 `ContextAssemblerService.trackedChangesIn` 按磁盘文件附 `<tracked_changes>`。
+- 救不回的：引擎存盘后磁盘里也没有那条修订，读取层就无从得知，要靠打开前改写与存盘保护。
+- 没覆盖：写入类工具回执里回显的段落、写作辅助与即时审校自己的编辑器读取、Office/WPS 任务窗格。
+- 跨格式：xlsx、pptx、PDF 没有 Word 这种修订，`sheet_*` / `slide_*` / `pdf_*` 不经过这里；`.doc` 不比对。
+- 回归：`TrackedChangeNotesTest`（样本 `TrackedDocx` 自造，编辑器回复照真编辑器实录）、`ContextAssemblerServiceTest.selectionAndCursorParagraphNameTheTrackedChangesInTheFile`、`frontend/tests/project-home/agent-read-source-file-id.test.mjs`。
+
 ## 关键文件（节选）
 
 **修订机制（redline）**
