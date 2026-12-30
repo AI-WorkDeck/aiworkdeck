@@ -161,7 +161,265 @@ function prepareEmbeddedOfficeImports() {
 }
 function loadOfficeComponent(url, target, flags, args) {
   prepareEmbeddedOfficeImports();
-  return desktop.loadComponentFromURL(url, target, flags, args);
+  return holdingFieldTexts(function () { return desktop.loadComponentFromURL(url, target, flags, args); });
+}
+
+// ---- 引用与题注编号显示的文字（dev-board#3118） ---------------------------
+// 交叉引用、页码引用、题注编号在文件里存着显示的文字。Writer 会重算：目标书签已不在的「6.2」变成「错误: 引用源
+// 未找到」，指向手打编号的变成空白。规矩与 Word 一致：没人点「更新域」就一字不动。装载刚完成、第一次排版之前
+// 记下原文字并关掉这份文档的自动更新；整篇第一次排完时 Writer 仍会重算一遍，所以排版结束和导出前各写回一次。
+// 其余会自己变的域由宿主在装载前换成 Writer 不重算的写法（utils/docxFieldText.js），不经过这里。
+// 每份装载过的文档（RuntimeUID）→ [[域, 显示的文字], …]。只留最近两份：换文档时旧的一份要到新的一份就位才关。
+const heldTexts = new Map();
+function fieldTexts() { try { return (heldTexts.size && heldTexts.get(xModel.getPropertyValue('RuntimeUID'))) || []; } catch (e) { return []; } }
+function heldFields(model) {
+  const found = [], en = model.getTextFields().createEnumeration();
+  while (en.hasMoreElements()) {
+    const field = en.nextElement();
+    try {
+      const sequence = field.supportsService('com.sun.star.text.textfield.SetExpression') && field.getTextFieldMaster().getPropertyValue('SubType') === 1;
+      if (sequence || field.supportsService('com.sun.star.text.textfield.GetReference')) found.push([field, String(field.getPropertyValue('CurrentPresentation'))]);
+    } catch (e) { log('field text not read: ' + errStr(e)); }
+  }
+  return found;
+}
+function holdingFieldTexts(load) {
+  let broadcaster = null, listener = null;
+  try {
+    broadcaster = context.getServiceManager().createInstanceWithContext('com.sun.star.frame.GlobalEventBroadcaster', context);
+    listener = zetajs.unoObject([css.document.XDocumentEventListener], {
+      disposing() {},
+      documentEventOccured(event) {
+        if (event.EventName !== 'OnLoadFinished') return;
+        try {
+          const model = event.Source;
+          if (!model.supportsService('com.sun.star.text.TextDocument')) return;
+          const texts = heldFields(model);
+          if (!texts.length) return;
+          heldTexts.set(model.getPropertyValue('RuntimeUID'), texts);
+          if (heldTexts.size > 2) heldTexts.delete(heldTexts.keys().next().value);
+          model.createInstance('com.sun.star.document.Settings').setPropertyValue('FieldAutoUpdate', false);
+          model.addDocumentEventListener(zetajs.unoObject([css.document.XDocumentEventListener], {
+            disposing() {},
+            documentEventOccured(e) { if (e.EventName === 'OnLayoutFinished' && fieldTexts() === texts) restoreFieldTexts(); },
+          }));
+        } catch (e) { log('field texts not recorded: ' + errStr(e)); }
+      },
+    });
+    broadcaster.addDocumentEventListener(listener);
+  } catch (e) { log('field texts not held: ' + errStr(e)); }
+  try { return load(); }
+  finally { try { if (listener) broadcaster.removeDocumentEventListener(listener); } catch (e) {} }
+}
+// 导出会先把没排完的版面排完，那一刻 Writer 重算一遍；所以先排完，再写回，再导出。
+function settleFieldTexts() {
+  if (!fieldTexts().length) return;
+  try { ctrl.getPropertyValue('PageCount'); } catch (e) { log('layout not finished: ' + errStr(e)); }
+  restoreFieldTexts();
+}
+function restoreFieldTexts() {
+  const texts = fieldTexts();
+  if (!texts.length) return;
+  withViewOnlyChange(function () {
+    for (const [field, text] of texts) {
+      try { if (field.getPropertyValue('CurrentPresentation') !== text) field.setPropertyValue('CurrentPresentation', text); }
+      catch (e) {} // 域已被删掉
+    }
+  });
+}
+
+// ---- F9 on the fields the host holds (utils/docxFieldText.js) -------------
+// Writer leaves those alone, so their new text is worked out here: table formulas, today's date and time, document
+// properties. Whatever cannot be worked out for certain keeps the text it has.
+// A number as people write it in a table cell: null for no digits at all, NaN for digits that are not one plain number.
+function writtenNumber(text) {
+  const m = /^(\()?((?:RMB|CNY|USD|[¥￥$])?)\s*(-?)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(元?)(\))?$/.exec(String(text).trim());
+  if (!m || !m[1] !== !m[7]) return /\d/.test(text) ? NaN : null;
+  return { value: Number(m[4].replace(/,/g, '') + (m[5] || '')) * (m[1] || m[3] ? -1 : 1), before: m[2], after: m[6], grouped: m[4].indexOf(',') > 0, decimals: m[5] ? m[5].length - 1 : 0 };
+}
+function shapeNumber(value, before, after, grouped, decimals, integers) {
+  const exact = Number(Math.abs(value).toFixed(10));
+  if (!(exact < 1e15) || (value < 0 && before)) return null;
+  const [whole, part] = (Math.round(exact * Math.pow(10, decimals) + 1e-6) / Math.pow(10, decimals)).toFixed(decimals).split('.');
+  const digits = whole.padStart(integers || 1, '0');
+  return (value < 0 ? '-' : '') + before + (grouped ? digits.replace(/\B(?=(\d{3})+$)/g, ',') : digits) + (part ? '.' + part : '') + after;
+}
+function letterIndex(name) { return name.toUpperCase().split('').reduce(function (n, c) { return n * 26 + c.charCodeAt(0) - 64; }, 0) - 1; }
+// rows: the texts of the table, row by row; row/column: the cell of the formula.
+function formulaText(code, old, rows, row, column) {
+  const m = /^\s*=([^\\]*)(?:\\#\s*("[^"]*"|\S+)\s*)?(?:\\\*\s*MERGEFORMAT\s*)?$/i.exec(code);
+  if (!m) return null;
+  const unsure = function () { throw new Error('unsure'); };
+  const seen = []; // how the numbers it adds up are written
+  const number = function (text) {
+    const n = writtenNumber(text);
+    if (Number.isNaN(n)) unsure();
+    if (n) seen.push(n);
+    return n && n.value;
+  };
+  const at = function (r, c) { const text = rows[r] && rows[r][c]; if (text == null) unsure(); return text; };
+  // The run of numbers next to the formula. A number behind a gap is left to the user: Word stops there.
+  const side = function (name) {
+    const line = [];
+    if (name === 'LEFT') for (let c = column - 1; c >= 0; c--) line.push(at(row, c));
+    else if (name === 'RIGHT') for (let c = column + 1; c < rows[row].length; c++) line.push(at(row, c));
+    else for (let r = row + (name === 'ABOVE' ? -1 : 1); r >= 0 && r < rows.length; r += name === 'ABOVE' ? -1 : 1) {
+      if (rows[r].length === rows[row].length) line.push(at(r, column));
+      else if (column === rows[row].length - 1) line.push(at(r, rows[r].length - 1)); // merged cells before it
+      else if (rows[r].some(function (text) { return /\d/.test(text); })) unsure();
+      else line.push('');
+    }
+    const values = line.map(number), gap = values.indexOf(null);
+    if (gap >= 0 && values.slice(gap).some(function (v) { return v !== null; })) unsure();
+    return values.filter(function (v) { return v !== null; });
+  };
+  const area = function (from, to) {
+    const a = /^([A-Z]+)(\d+)$/i.exec(from), b = /^([A-Z]+)(\d+)$/i.exec(to), out = [];
+    for (let r = Math.min(a[2], b[2]); r <= Math.max(a[2], b[2]); r++) {
+      for (let c = Math.min(letterIndex(a[1]), letterIndex(b[1])); c <= Math.max(letterIndex(a[1]), letterIndex(b[1])); c++) {
+        if (r - 1 === row && c === column) unsure(); // itself
+        const v = number(at(r - 1, c));
+        if (v !== null) out.push(v);
+      }
+    }
+    return out;
+  };
+  const sum = function (list) { return list.reduce(function (a, b) { return a + b; }, 0); };
+  const functions = {
+    SUM: sum, COUNT: function (l) { return l.length; }, PRODUCT: function (l) { return l.reduce(function (a, b) { return a * b; }, 1); },
+    AVERAGE: function (l) { return sum(l) / l.length; }, MAX: function (l) { return Math.max.apply(null, l); }, MIN: function (l) { return Math.min.apply(null, l); },
+  };
+  const tokens = m[1].match(/\d+(?:\.\d+)?|[A-Za-z]+\d+|[A-Za-z]+|\S/g) || [];
+  let i = 0;
+  const factor = function () {
+    const t = tokens[i++];
+    if (t === '-') return -factor();
+    if (t === '(') { const v = total(); if (tokens[i++] !== ')') unsure(); return v; }
+    if (/^\d/.test(t || '')) return Number(t);
+    if (/^[A-Za-z]+\d+$/.test(t || '')) { const v = area(t, t); if (!v.length) unsure(); return v[0]; }
+    const apply = Object.prototype.hasOwnProperty.call(functions, String(t).toUpperCase()) && functions[String(t).toUpperCase()];
+    if (!apply || tokens[i++] !== '(') unsure();
+    let list = [], next;
+    do {
+      const a = tokens[i];
+      if (/^(ABOVE|BELOW|LEFT|RIGHT)$/i.test(a || '')) { i++; list = list.concat(side(a.toUpperCase())); }
+      else if (tokens[i + 1] === ':' && /^[A-Za-z]+\d+$/.test(a) && /^[A-Za-z]+\d+$/.test(tokens[i + 2] || '')) { i += 3; list = list.concat(area(a, tokens[i - 1])); }
+      else list.push(total());
+      next = tokens[i++];
+    } while (next === ',' || next === ';');
+    if (next !== ')' || !list.length) unsure();
+    return apply(list);
+  };
+  const product = function () { let v = factor(); while (tokens[i] === '*' || tokens[i] === '/') v = tokens[i++] === '*' ? v * factor() : v / factor(); return v; };
+  const total = function () { let v = product(); while (tokens[i] === '+' || tokens[i] === '-') v = tokens[i++] === '+' ? v + product() : v - product(); return v; };
+  let value;
+  try { value = total(); } catch (e) { return null; }
+  if (i !== tokens.length || !Number.isFinite(value)) return null;
+  const was = writtenNumber(old) || { value: NaN, before: '', after: '', grouped: false, decimals: 0 };
+  if (Math.abs(was.value - value) < 1e-9) return old;
+  if (m[2]) {
+    const f = /^([^#0.,;'x\\+-]*)([#0,]*[#0])(?:\.([#0]+))?([^#0.,;'x\\+-]*)$/.exec(m[2].replace(/^"|"$/g, ''));
+    if (!f || (f[3] || '').indexOf('#') >= 0) return null;
+    return shapeNumber(value, f[1], f[4], f[2].indexOf(',') >= 0, (f[3] || '').length, f[2].replace(/[^0]/g, '').length);
+  }
+  const needed = (String(Number(Math.abs(value).toFixed(10))).split('.')[1] || '').length;
+  const decimals = Math.max.apply(null, [was.decimals || 0, Math.min(2, needed)].concat(seen.map(function (n) { return n.decimals; })));
+  return shapeNumber(value, was.before || '', was.after || '', was.grouped || seen.some(function (n) { return n.grouped; }), decimals);
+}
+// DATE \@ "yyyy年M月d日" and TIME \@ "HH:mm" with figures only; names of months and days depend on the language.
+function clockText(code, now) {
+  const m = /^\s*(?:DATE|TIME)\s+\\@\s*(?:"([^"]*)"|(\S+))\s*(?:\\\*\s*MERGEFORMAT\s*)?$/i.exec(code);
+  if (!m) return null;
+  const pad = function (n, width) { return String(n).padStart(width, '0'); };
+  const parts = { yyyy: now.getFullYear(), yy: pad(now.getFullYear() % 100, 2), M: now.getMonth() + 1, d: now.getDate(), H: now.getHours(), h: now.getHours() % 12 || 12, m: now.getMinutes(), s: now.getSeconds() };
+  let known = true;
+  const text = (m[1] || m[2]).replace(/'([^']*)'|([A-Za-z])\2*/g, function (all, literal) {
+    if (literal !== undefined) return literal;
+    const one = all.replace(/^[YDS]+$/, function (x) { return x.toLowerCase(); });
+    if (Object.prototype.hasOwnProperty.call(parts, one)) return parts[one];
+    if (one.length === 2 && 'MdHhms'.indexOf(one[0]) >= 0) return pad(parts[one[0]], 2);
+    known = false;
+    return all;
+  });
+  return known ? text : null;
+}
+function propertyText(code) {
+  const m = /^\s*(TITLE|SUBJECT|AUTHOR|KEYWORDS|COMMENTS)\s*(?:\\\*\s*MERGEFORMAT\s*)?$/i.exec(code);
+  if (!m) return null;
+  const value = xModel.getDocumentProperties()[{ TITLE: 'Title', SUBJECT: 'Subject', AUTHOR: 'Author', KEYWORDS: 'Keywords', COMMENTS: 'Description' }[m[1].toUpperCase()]];
+  return (Array.isArray(value) ? value.join(', ') : String(value || '')) || null;
+}
+// The table's texts as they read with every pending revision accepted: a cell must not count a deleted amount.
+function tableTexts(table) {
+  const rows = [];
+  for (const name of table.getCellNames()) {
+    const at = /^([A-Z]+)(\d+)$/.exec(name);
+    if (!at) return null; // split cells
+    const parts = [], en = table.getCellByName(name).createEnumeration();
+    let open = null;
+    while (en.hasMoreElements()) {
+      const para = en.nextElement();
+      if (!para.supportsService('com.sun.star.text.Paragraph')) return null;
+      const rec = paragraphRevisionRecord(para, open);
+      if (rec.unsupported) return null;
+      open = rec.openAtEnd;
+      parts.push(acceptedText(rec));
+    }
+    (rows[at[2] - 1] = rows[at[2] - 1] || [])[letterIndex(at[1])] = parts.join('\n').trim();
+  }
+  return rows;
+}
+function updateHeldFields() {
+  const en = xModel.getTextFields().createEnumeration(), now = new Date(), tables = new Map();
+  while (en.hasMoreElements()) {
+    const field = en.nextElement();
+    try {
+      if (!field.supportsService('com.sun.star.text.Fieldmark')) continue;
+      const parameters = field.getParameters(), key = 'vnd.oasis.opendocument.field.code';
+      const given = parameters.hasByName(key) ? parameters.getByName(key) : '';
+      const code = /^\s*ADDIN awd (.*)$/.exec(String(given && given.val !== undefined ? given.val : given));
+      if (!code) continue;
+      const result = field.getAnchor(), old = result.getString();
+      let text = clockText(code[1], now) || propertyText(code[1]);
+      if (/^\s*=/.test(code[1])) {
+        const cell = result.getPropertyValue('Cell'), table = cell && result.getPropertyValue('TextTable');
+        const at = cell && /^([A-Z]+)(\d+)$/.exec(cell.getPropertyValue('CellName'));
+        if (!at) continue;
+        const name = table.getName(), row = at[2] - 1;
+        if (!tables.has(name)) tables.set(name, tableTexts(table));
+        const rows = tables.get(name), column = letterIndex(at[1]);
+        text = rows ? formulaText(code[1], old, rows, row, column) : null;
+        if (rows && text !== null) rows[row][column] = rows[row][column].replace(old, function () { return text; }); // later formulas add it up
+      }
+      if (text === null || text === old) continue;
+      // Inside the field: replacing its whole range would leave plain text behind.
+      withRecordChangesOff(function () {
+        const c = result.getText().createTextCursorByRange(result.getEnd());
+        c.goLeft(1, false);
+        result.getText().insertString(c, text, false);
+        c.gotoRange(result.getEnd(), false);
+        c.goLeft(1 + text.length, false);
+        c.goLeft(old.length, true);
+        if (c.getString() === old) c.setString('');
+      });
+    } catch (e) { log('field not updated: ' + errStr(e)); }
+  }
+}
+
+// The user asks for new field results: these are the texts to keep from here on (see holdingFieldTexts).
+function fieldUpdateDispatch(native, url) {
+  return zetajs.unoObject([css.frame.XDispatch], {
+    dispatch(command, args) {
+      native.dispatch(command, [mkProp('SynchronMode', true)]);
+      if (/(Fields|All)$/.test(url.Complete)) {
+        fieldTexts().splice(0, Infinity, ...heldFields(xModel));
+        updateHeldFields();
+      }
+      restoreFieldTexts();
+    },
+    addStatusListener(listener, command) { native.addStatusListener(listener, command); },
+    removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
+  });
 }
 
 // LibreOffice import filter names by extension — used only for the stream-load
@@ -323,6 +581,7 @@ function dropAiAnchors() {
 // 区间靠摘前建的文字光标记住（光标不依附书签）；不进撤销栈、不记修订，modified 由导出方复原。
 function withoutAiAnchors(fn) {
   if (!isWriterDoc()) return fn();
+  settleFieldTexts();
   const bms = xModel.getBookmarks();
   const names = ((bms.getElementNames && bms.getElementNames()) || []).filter(n => String(n).indexOf(ANCHOR_PREFIX) === 0);
   if (!names.length) return fn();
@@ -7378,7 +7637,9 @@ function applyRevisionView(mode, reserveGutter) {
 // A file can also ask for hidden changes itself (w:revisionView, or an .odt saved that way): show them, the toolbar says so.
 function resetRevisionView() {
   if (isWriterDoc() && readLayoutShowChanges() === false) setLayoutShowChanges(true);
-  return applyUserRevisionView(DEFAULT_REVISION_VIEW);
+  const view = applyUserRevisionView(DEFAULT_REVISION_VIEW);
+  restoreFieldTexts(); // 换显示方式会重排，编号跟着重算
+  return view;
 }
 // dev-board#2237: the user's Final view hides the changes in the LAYOUT (.uno:ShowTrackedChanges = false), as
 // LibreOffice's own "hide changes" does, and leaves every deletion in the model. The model route (RedlineDisplayType
@@ -7632,10 +7893,17 @@ function installReviewCommentInterceptor(controller) {
   reviewCommentInterceptor = state;
   try {
     state.frame = controller.getFrame();
+    const updates = ['.uno:UpdateFields', '.uno:UpdateAll', '.uno:UpdateAllIndexes', '.uno:UpdateCurIndex'];
+    const alsoUpdates = function (provider) {
+      const urls = provider.getInterceptedURLs();
+      provider.getInterceptedURLs = function () { return urls.concat(updates); };
+      return provider;
+    };
     const query = function (url, target, flags) {
       // 引擎自带的「退出 / 打开远程文档 / 在浏览器中预览」一律没有派发对象（BUG-33）。
       if (NATIVE_MENU_BLOCKED.indexOf(url.Complete) >= 0) return null;
       const native = state.slave ? state.slave.queryDispatch(url, target, flags) : null;
+      if (native && updates.indexOf(url.Complete) >= 0) return fieldUpdateDispatch(native, url);
       // Writer's own Ctrl+Z (canvas focused) follows the worker's undo/redo rule
       // (see undoStep): the inline detour only for a remembered resolution.
       if (native && (url.Complete === '.uno:Undo' || url.Complete === '.uno:Redo')) {
@@ -7711,7 +7979,7 @@ function installReviewCommentInterceptor(controller) {
         removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
       });
     };
-    state.interceptor = zetajs.unoObject([css.frame.XDispatchProviderInterceptor, css.frame.XInterceptorInfo], {
+    state.interceptor = zetajs.unoObject([css.frame.XDispatchProviderInterceptor, css.frame.XInterceptorInfo], alsoUpdates({
       // Avoid a JS callback for every menu/toolbar command queried by Writer.
       getInterceptedURLs() { return ['.uno:InsertAnnotation', '.uno:Cut', '.uno:Paste', '.uno:Undo', '.uno:Redo', '.uno:RejectTrackedChange', '.uno:RejectTrackedChangeToNext', '.uno:RejectAllTrackedChanges', '.uno:ExportDirectToPDF', '.uno:ExportToPDF'].concat(NATIVE_MENU_BLOCKED); },
       queryDispatch: query,
@@ -7722,7 +7990,7 @@ function installReviewCommentInterceptor(controller) {
       setSlaveDispatchProvider(provider) { state.slave = provider; },
       getMasterDispatchProvider() { return state.master; },
       setMasterDispatchProvider(provider) { state.master = provider; },
-    });
+    }));
     state.frame.registerDispatchProviderInterceptor(state.interceptor);
     state.ready = true;
     return true;
@@ -13360,6 +13628,7 @@ const EXEC = {
         }
         if (last < pattern.length) xt.insertString(cur, pattern.slice(last), false);
         try { xModel.getTextFields().refresh(); } catch (e) {}
+        restoreFieldTexts();
       }
       if (p && (p.fontName != null || p.fontSize != null || p.fontNameAsian != null)) {
         const all = xt.createTextCursor();
@@ -13508,6 +13777,7 @@ const EXEC = {
       index.setPropertyValue('Title', title);
       xText.insertTextContent(vc, index, false);
       index.update();
+      restoreFieldTexts();
     } catch (e) { return tableFail('insert_toc failed: ' + errStr(e)); }
     let tocText = '';
     try { tocText = index.getAnchor().getString() || ''; } catch (e) {}
@@ -13895,12 +14165,20 @@ const EXEC = {
     if (action !== 'accept' && action !== 'reject') return tableFail("action must be accept|reject");
     const before = countRedlines();
     suspendModifyListener(); // 引擎内部逐条处理修订，每条都会回调监听器（见 suspendModifyListener）
+    const shown = function () { return fieldTexts().map(function (f) { try { return f[0].getPropertyValue('CurrentPresentation'); } catch (e) { return null; } }); };
     try {
+      if (before > 0 && fieldTexts().length) xModel.getTextFields().refresh();
+      const earlier = shown();
       css.frame.DispatchHelper.create(context).executeDispatch(
         ctrl.getFrame(), action === 'accept' ? '.uno:AcceptAllTrackedChanges' : '.uno:RejectAllTrackedChanges', '', 0, []);
       // A REF cache can still contain the former mixed revision text after its
       // target resolves. Refresh only after all changes have been resolved.
-      if (before > 0 && countRedlines() === 0) xModel.getTextFields().refresh();
+      // Only those whose target the revisions changed: the others keep the text of the file (see holdingFieldTexts).
+      if (before > 0 && countRedlines() === 0) {
+        xModel.getTextFields().refresh();
+        shown().forEach(function (text, i) { if (text !== null && text !== earlier[i]) fieldTexts()[i][1] = text; });
+      }
+      restoreFieldTexts();
     } finally { resumeModifyListener(); }
     const after = countRedlines(); // 前后各数一次（原先结束时数了两遍 O(N)）
     return { success: true, action: action, resolved: before - after, remaining: after };

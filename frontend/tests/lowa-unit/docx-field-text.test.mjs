@@ -1,0 +1,216 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import JSZip from 'jszip'
+import { holdFieldText, releaseFieldText, holdFields } from '../../src/utils/docxFieldText.js'
+import { guardDocxExport, INVALID_DOCX } from '../../src/utils/docxSaveGuard.js'
+import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
+
+const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+const run = x => `<w:r><w:rPr><w:b/></w:rPr>${x}</w:r>`
+const mark = kind => run(`<w:fldChar w:fldCharType="${kind}"/>`)
+const code = x => run(`<w:instrText xml:space="preserve">${x}</w:instrText>`)
+const text = x => run(`<w:t xml:space="preserve">${x}</w:t>`)
+const field = (c, shown) => mark('begin') + code(c) + mark('separate') + (shown.startsWith('<') ? shown : text(shown)) + mark('end')
+const part = body => `<w:document xmlns:w="${W}"><w:body><w:p>${body}</w:p></w:body></w:document>`
+const codes = xml => [...xml.matchAll(/<w:(?:instrText|delInstrText)[^>]*>([^<]*)</g)].map(m => m[1])
+const words = xml => [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)</g)].map(m => m[1]).join('')
+// What Writer writes for a field it does not know: code trimmed, one run, always a result part.
+const asWriterSaves = xml => xml.replace(/(<w:instrText[^>]*>)\s*(ADDIN [^<]*?)\s*</g, '$1$2<')
+  .replace(/(ADDIN awdw [^<]*<\/w:instrText><\/w:r>)/g, '$1<w:r><w:fldChar w:fldCharType="separate"/></w:r>')
+const roundtrip = xml => releaseFieldText(asWriterSaves(holdFieldText(xml, 'word/document.xml')))
+
+for (const c of [' =SUM(LEFT) \\# "¥#,##0.00" ', ' =A1*1,5 ', ' STYLEREF 1 \\* MERGEFORMAT ', ' STYLEREF "标题 1" ', ' DOCVARIABLE v1 ', ' DATE \\@ "yyyy年M月d日" ', ' TITLE ', ' IF 1 = 1 "是" "否" ', ' QUOTE "甲" ', ' 书签名 ']) {
+  test(`a field that Writer would recompute keeps its words and its code: ${c.trim()}`, () => {
+    const xml = part(text('前') + field(c.replaceAll('"', '&quot;'), '原来的字') + text('后'))
+    const held = holdFieldText(xml, 'word/document.xml')
+    assert.equal(codes(held)[0], ' ADDIN awd' + c.replaceAll('"', '&quot;'))
+    assert.equal(words(held), '前原来的字后')
+    assert.equal(codes(roundtrip(xml))[0], c.replaceAll('"', '&quot;').trim())
+  })
+}
+
+test('a simple field is held through its attribute', () => {
+  const held = holdFieldText(part(`<w:fldSimple w:instr=" =SUM(ABOVE) ">${text('18')}</w:fldSimple>`), 'word/document.xml')
+  assert.match(held, /<w:fldSimple w:instr=" ADDIN awd =SUM\(ABOVE\) ">/)
+})
+
+test('page numbers, references, captions, links, tables of contents and form fields stay live', () => {
+  for (const c of ['PAGE', 'NUMPAGES', 'SECTIONPAGES', 'REF _Ref1 \\h', 'PAGEREF _Toc1 \\h', 'NOTEREF _Ref2', 'SEQ 图 \\* ARABIC', 'HYPERLINK "https://a.test"', 'TOC \\o "1-3"', 'INDEX', 'FORMTEXT', 'FORMDROPDOWN', 'ADDIN ZOTERO_ITEM x']) {
+    const xml = part(field(` ${c.replaceAll('"', '&quot;')} `, '1') + `<w:fldSimple w:instr=" ${c.replaceAll('"', '&quot;')} ">${text('1')}</w:fldSimple>`)
+    assert.equal(holdFieldText(xml, 'word/document.xml'), xml, c)
+  }
+})
+
+test('a comment holds page numbers and references too: Writer drops the field and its words there', () => {
+  const xml = part(field(' PAGE ', '3'))
+  assert.equal(codes(holdFieldText(xml, 'word/comments.xml'))[0], ' ADDIN awd PAGE ')
+})
+
+test('a reference whose words span paragraphs is held: Writer would join them into one line', () => {
+  const xml = part(field(' REF 条款 \\h ', text('第一') + '</w:p><w:p>' + text('第二')))
+  assert.equal(codes(holdFieldText(xml, 'word/document.xml'))[0], ' ADDIN awd REF 条款 \\h ')
+})
+
+test('a code split over runs is recognised by its whole name and marked once', () => {
+  const xml = part(mark('begin') + code(' STYL') + code('EREF 1 ') + mark('separate') + text('第一章') + mark('end'))
+  assert.deepEqual(codes(holdFieldText(xml, 'word/document.xml')), [' ADDIN awd STYL', 'EREF 1 '])
+  const page = part(mark('begin') + code(' PA') + code('GE ') + mark('separate') + text('1') + mark('end'))
+  assert.equal(holdFieldText(page, 'word/document.xml'), page)
+})
+
+test('a code with fields inside comes back exactly, with formats and inner results', () => {
+  const inside = code(' IF ') + field(' DOCPROPERTY 客户 ', '甲&amp;乙') + code(' = &quot;甲&quot; &quot;是&quot; &quot;否&quot; ')
+  const xml = part(text('前') + mark('begin') + inside + mark('separate') + text('原字') + mark('end') + text('后'))
+  const held = holdFieldText(xml, 'word/document.xml')
+  assert.equal(codes(held).length, 1)
+  assert.equal(words(held), '前原字后')
+  const back = roundtrip(xml)
+  assert.ok(back.includes(inside), back)
+  assert.equal(words(back), words(xml))
+})
+
+test('SET and ASK stay invisible and come back whole, bookmark included', () => {
+  const inside = code(' SET 甲方 &quot;某公司&quot; ') + mark('separate') + '<w:bookmarkStart w:id="3" w:name="甲方"/>' + text('某公司') + '<w:bookmarkEnd w:id="3"/>'
+  const xml = part(text('前') + mark('begin') + inside + mark('end') + text('后'))
+  const held = holdFieldText(xml, 'word/document.xml')
+  assert.equal(words(held), '前后')
+  const back = roundtrip(xml)
+  assert.equal(words(back), '前某公司后')
+  assert.equal(back.match(/w:fldCharType="separate"/g).length, 1)
+  assert.equal(back.match(/<w:bookmark(?:Start|End) w:id="(\d+)"/g).length, 2)
+  assert.ok(!/w:id="3"/.test(back), 'the number must not meet one that Writer handed out')
+  // Opened and saved again: the same numbers.
+  assert.equal(roundtrip(back), back)
+})
+
+test('a held field that was deleted with tracked changes comes back in deletion elements', () => {
+  const inside = code(' IF ') + field(' DOCPROPERTY 客户 ', '甲') + code(' = 1 2 3 ')
+  const held = holdFieldText(part(mark('begin') + inside + mark('separate') + text('原字') + mark('end')), 'word/document.xml')
+  const back = releaseFieldText(asWriterSaves(held).replace(/(<\/?w:)instrText/g, '$1delInstrText').replace(/(<\/?w:)t(?=[ >])/g, '$1delText'))
+  assert.ok(!/<w:(?:t|instrText)[ >]/.test(back))
+  assert.equal(codes(back).length, 3)
+})
+
+test('codes that cannot be carried as one piece are left as they are', () => {
+  const xml = part(mark('begin') + code(' IF ') + '</w:p><w:p>' + field(' DATE ', '1') + mark('separate') + text('字') + mark('end'))
+  assert.equal(holdFieldText(xml, 'word/document.xml'), xml)
+  const picture = part(field(' INCLUDEPICTURE &quot;a.png&quot; ', run('<w:drawing/>')))
+  assert.equal(holdFieldText(picture, 'word/document.xml'), picture)
+})
+
+const types = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>'
+async function docx(parts) {
+  const zip = new JSZip().file('[Content_Types].xml', types)
+  for (const [name, value] of Object.entries({ 'word/document.xml': part(text('字')), ...parts })) zip.file(name, value)
+  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
+}
+const read = async (bytes, name = 'word/document.xml') => (await JSZip.loadAsync(bytes)).file(name).async('string')
+
+test('files without such fields, and other formats, are handed over untouched', async () => {
+  const plain = await docx({}), sheet = await new JSZip().file('xl/workbook.xml', '<a/>').generateAsync({ type: 'uint8array' }), old = Uint8Array.from([0xd0, 0xcf, 0x11])
+  for (const bytes of [plain, sheet, old]) assert.equal(await holdFields(bytes), bytes)
+})
+
+test('every part is held on opening and released on saving; other parts keep their content', async () => {
+  const names = ['word/document.xml', 'word/header1.xml', 'word/footer2.xml', 'word/footnotes.xml', 'word/endnotes.xml', 'word/comments.xml']
+  const image = Uint8Array.from({ length: 5000 }, (_, i) => i * 7)
+  const bytes = await docx({ ...Object.fromEntries(names.map(n => [n, part(field(' =SUM(LEFT) ', '18'))])), 'word/media/image1.png': image })
+  const held = await holdFields(bytes)
+  for (const name of names) assert.match(await read(held, name), /> ADDIN awd =SUM/)
+  const saved = await guardDocxExport({ success: true, bytes: held, editGen: 4 })
+  assert.equal(saved.editGen, 4)
+  assert.equal(saved.size, saved.bytes.length)
+  for (const name of names) assert.ok(!(await read(saved.bytes, name)).includes('awd'), name)
+  assert.deepEqual(await (await JSZip.loadAsync(saved.bytes)).file('word/media/image1.png').async('uint8array'), image)
+  assert.ok(saved.bytes.length < bytes.length * 1.2, 'compressed as before')
+})
+
+test('the marks are taken off even when the XML check has no time left', async () => {
+  const held = await holdFields(await docx({ 'word/document.xml': part(field(' DATE ', '旧')) }))
+  const saved = await guardDocxExport({ success: true, bytes: held }, { budgetMs: 0, log() {} })
+  assert.deepEqual(codes(await read(saved.bytes)), [' DATE '])
+})
+
+test('a carried code that no longer reads back refuses the save', async () => {
+  const bytes = await docx({ 'word/document.xml': part(field(' ADDIN awdx %% ', '旧')) })
+  assert.equal((await guardDocxExport({ success: true, bytes }, { log() {} })).code, INVALID_DOCX)
+})
+
+test('the relay hands the editor held bytes for opening, comparing and merging', async () => {
+  const bytes = await docx({ 'word/document.xml': part(field(' DATE ', '旧')) })
+  const sent = [], listeners = []
+  const relay = createRelayExecutor({ send: m => { sent.push(m) }, subscribe: cb => { listeners.push(cb); return () => {} } })
+  const calls = [relay.executeCommand('load_document', { name: 'a.docx', bytes }),
+    relay.executeCommand('build_comparison_document', { baseBytes: bytes, revisedBytes: bytes }),
+    relay.executeCommand('build_merge_draft', { baseBytes: bytes, otherBytes: bytes, mainBytes: bytes }), relay.executeCommand('insert_at_cursor', { text: '字' })]
+  for (let i = 0; i < 100 && sent.length < 4; i++) await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual(sent.map(m => m.action), ['load_document', 'build_comparison_document', 'build_merge_draft', 'insert_at_cursor'], 'in the order they were asked for')
+  for (const { params } of sent) for (const [key, value] of Object.entries(params)) if (/bytes$/i.test(key)) assert.match(await read(value), /ADDIN awd DATE/, key)
+  assert.match(await read(bytes), /> DATE </, 'the caller keeps its own bytes')
+  relay.dispose()
+  await Promise.all(calls)
+})
+
+test('the relay gives the fields back whatever name the export is given', async () => {
+  const bytes = await holdFields(await docx({ 'word/document.xml': part(field(' DATE ', '旧')) }))
+  for (const name of ['合同.修订稿', '合同.docx', undefined]) {
+    let receive
+    const relay = createRelayExecutor({ subscribe: cb => { receive = cb; return () => {} },
+      send: m => { queueMicrotask(() => receive({ __lo: 'lo-relay', type: 'result', reqId: m.reqId, result: { success: true, bytes } })) } })
+    const saved = await relay.executeCommand('export_document', { name })
+    relay.dispose()
+    assert.doesNotMatch(await read(saved.bytes), /ADDIN awd/, String(name))
+  }
+})
+
+test('GOTOBUTTON comes back with the words it shows, which stand in its code', () => {
+  const xml = part(text('见') + mark('begin') + code('GOTOBUTTON') + code(' 目标 第五行 ') + mark('end') + text('后'))
+  assert.match(codes(holdFieldText(xml, 'word/document.xml'))[0], /^ ADDIN awdw /)
+  assert.equal(codes(roundtrip(xml)).join(''), 'GOTOBUTTON 目标 第五行 ')
+})
+
+// ---- F9 in the editor: the held fields get their new text from office_thread.js
+const thread = fs.readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
+const cut = (from, to) => thread.slice(thread.indexOf(from), thread.indexOf(to, thread.indexOf(from)))
+const { formulaText, clockText } = new Function(`${cut('function writtenNumber(', 'function propertyText(')}; return { formulaText, clockText }`)()
+const PRICES = [['项目', '数量', '金额'], ['甲', '2', '1,200.50'], ['乙', '3', '800.00'], ['合计', '', '9']]
+
+for (const [name, code, old, rows, row, column, expected] of [
+  ['adds the column above, the heading left out', '=SUM(ABOVE)', '9', PRICES, 3, 2, '2,000.50'],
+  ['keeps the way the old result was written', '=SUM(ABOVE)', '¥9.00元', PRICES, 3, 2, '¥2,000.50元'],
+  ['uses the number format of the field', '=SUM(ABOVE) \\# "#,##0.00"', '9', PRICES, 3, 2, '2,000.50'],
+  ['uses the number format of the field (no decimals)', '=SUM(ABOVE) \\# "¥#,##0" \\* MERGEFORMAT', '9', PRICES, 3, 2, '¥2,001'],
+  ['adds the row to the left', '=SUM(LEFT)', '0', [['甲', '2', '3', '0']], 0, 3, '5'],
+  ['multiplies cells', '=B2*C2', '0', PRICES, 3, 2, '2,401.00'],
+  ['reads areas and lists', '=SUM(B2:B3, 5)', '0', PRICES, 3, 2, '10'],
+  ['averages', '=AVERAGE(B2:B3)', '0', PRICES, 3, 2, '2.5'],
+  ['knows precedence and brackets', '=(1+2)*3-4/2', '0', PRICES, 3, 2, '7'],
+  ['adds decimals without a rounding tail', '=SUM(ABOVE)', '0', [['0.1'], ['0.2'], ['0']], 2, 0, '0.3'],
+  ['takes the last cell of each row under a merged total row', '=SUM(ABOVE)', '9', [...PRICES.slice(0, 3), ['合计', '9']], 3, 1, '2,000.50'],
+  ['leaves an unchanged amount exactly as it is written', '=SUM(ABOVE)', ' 2,000.5', PRICES, 3, 2, ' 2,000.5'],
+]) test(`F9 on a table formula ${name}`, () => assert.equal(formulaText(code, old, rows, row, column), expected))
+
+for (const [name, code, rows, row, column] of [
+  ['a year in the heading', '=SUM(ABOVE)', [['2026年金额'], ['5'], ['9']], 2, 0],
+  ['a number behind an empty cell', '=SUM(ABOVE)', [['5'], [''], ['6'], ['9']], 3, 0],
+  ['a decimal comma', '=SUM(ABOVE)', [['3,5'], ['4,5'], ['9']], 2, 0],
+  ['a percentage', '=SUM(ABOVE)', [['5%'], ['9']], 1, 0],
+  ['a formula it does not know', '=IF(DEFINED(A1),1,0)', [['5'], ['9']], 1, 0],
+  ['an amount in Chinese capitals', '=SUM(ABOVE) \\* CHINESENUM2', [['5'], ['9']], 1, 0],
+  ['itself', '=SUM(A1:A2)', [['5'], ['9']], 1, 0],
+  ['columns that merged cells shifted', '=SUM(ABOVE)', [['1', '2', '3', '4'], ['合计', '9', '备注']], 1, 1],
+  ['a division by zero', '=A1/0', [['5'], ['9']], 1, 0],
+  ['a cell that is not there', '=B7', [['5'], ['9']], 1, 0],
+  ['no numbers at all', '=SUM(ABOVE)', [['金额'], ['9']], 1, 0],
+]) test(`F9 keeps the old amount rather than guess: ${name}`, () => assert.equal(formulaText(code, '9', rows, row, column), null))
+
+test('F9 writes the present date and time in the format of the field', () => {
+  const now = new Date(2026, 11, 3, 15, 4, 5)
+  assert.equal(clockText('DATE \\@ "yyyy年M月d日"', now), '2026年12月3日')
+  assert.equal(clockText('DATE \\@ "yyyy-MM-dd" \\* MERGEFORMAT', now), '2026-12-03')
+  assert.equal(clockText('TIME \\@ "HH:mm:ss"', now), '15:04:05')
+  for (const c of ['DATE', 'DATE \\@ "EEEE年O月A日"', 'DATE \\@ "MMMM d, yyyy"', 'SAVEDATE \\@ "yyyy"']) assert.equal(clockText(c, now), null)
+})
