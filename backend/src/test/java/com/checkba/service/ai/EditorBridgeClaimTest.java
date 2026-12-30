@@ -43,6 +43,7 @@ class EditorBridgeClaimTest {
             mock(com.checkba.service.telemetry.TelemetryService.class));
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private final long offlineMs = EditorBridgeService.UNCLAIMED_OFFLINE_MS;
+    private final long restoreMs = EditorBridgeService.UNCLAIMED_RESTORE_MS;
     private final long receiptMs = EditorBridgeService.STREAM_END_RECEIPT_TIMEOUT_MS;
 
     @BeforeEach
@@ -57,6 +58,7 @@ class EditorBridgeClaimTest {
     void tearDown() {
         pool.shutdownNow();
         EditorBridgeService.UNCLAIMED_OFFLINE_MS = offlineMs;
+        EditorBridgeService.UNCLAIMED_RESTORE_MS = restoreMs;
         EditorBridgeService.STREAM_END_RECEIPT_TIMEOUT_MS = receiptMs;
     }
 
@@ -130,11 +132,48 @@ class EditorBridgeClaimTest {
         assertEquals("EDITOR_RESULT_TIMEOUT", answer(run("find_replace", 1)).path("code").asText());
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"doc_checkpoint_restore", "project_version_action"})
+    @Test
     @DisplayName("页面执行前不来认领的动作，不断言没执行")
-    void actionsThatNeverClaimAreNotWithdrawn(String action) throws Exception {
-        assertEquals("EDITOR_RESULT_TIMEOUT", answer(run(action, 1)).path("code").asText());
+    void actionsThatNeverClaimAreNotWithdrawn() throws Exception {
+        assertEquals("EDITOR_RESULT_TIMEOUT", answer(run("project_version_action", 1)).path("code").asText());
+    }
+
+    private Future<String> restorePhase(String phase, int seconds) {
+        return pool.submit(() -> {
+            bridge.setCurrentConversationId(CONV);
+            return bridge.executeEditorCommand("doc_checkpoint_restore", Map.of("fileId", 1, "phase", phase), seconds);
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"prepare", "abort"})
+    @DisplayName("撤销没有页面接手：很快收手说没执行，之后页面再来也不许做")
+    void undoGivesUpSoonWhenNoPageTakesIt(String phase) throws Exception {
+        EditorBridgeService.UNCLAIMED_RESTORE_MS = 200;
+        Future<String> call = restorePhase(phase, 60);
+        String id = nextRequestId();
+        assertEquals("EDITOR_NOT_EXECUTED", answer(call).path("code").asText());
+        assertFalse(bridge.claimEditorAction(id, CONV));
+    }
+
+    @Test
+    @DisplayName("撤销已经被页面接手，或文件已经写回在等重新载入：不提前收手")
+    void undoKeepsWaitingOnceTakenOrWrittenBack() throws Exception {
+        EditorBridgeService.UNCLAIMED_RESTORE_MS = 100;
+        Future<String> prepare = restorePhase("prepare", 60);
+        String id = nextRequestId();
+        assertTrue(bridge.claimEditorAction(id, CONV));
+        Thread.sleep(1500);
+        assertFalse(prepare.isDone());
+        assertTrue(bridge.completeEditorAction(id, CONV, true, Map.of("success", true), null));
+        assertTrue(answer(prepare).path("success").asBoolean());
+
+        Future<String> reload = restorePhase("reload", 60);
+        id = nextRequestId();
+        Thread.sleep(1500);
+        assertTrue(bridge.claimEditorAction(id, CONV));
+        assertTrue(bridge.completeEditorAction(id, CONV, true, Map.of("success", true), null));
+        assertTrue(answer(reload).path("success").asBoolean());
     }
 
     @Test

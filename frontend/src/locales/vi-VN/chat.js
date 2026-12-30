@@ -672,6 +672,8 @@ export default {
   "undoRunDoneLabel": "Lượt chạy AI này đã được hoàn tác",
   "undoRunPartial": "Đã khôi phục {files}. Không thể khôi phục các tài liệu sau: {failures}",
   "undoRunFailed": "Hoàn tác chưa hoàn tất: {error}",
+  "undoRunNotUndone": "Chưa hoàn tác được gì. Tài liệu vẫn còn các thay đổi của AI. {error}",
+  "undoRunUnconfirmed": "Không thể xác nhận việc hoàn tác đã xong hay chưa. Hãy mở {files} và kiểm tra nội dung.",
   "undoRunFailureItem": "{name} ({error})",
   "undoRunUnavailable": "Ảnh chụp của lượt chạy này không còn khả dụng (quá 24 giờ, ứng dụng đã khởi động lại hoặc đã bắt đầu lượt chạy mới) nên không thể hoàn tác.",
   "undoRunBusy": "AI vẫn đang chạy. Hãy hoàn tác sau khi AI dừng.",

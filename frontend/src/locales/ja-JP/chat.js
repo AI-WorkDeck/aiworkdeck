@@ -672,6 +672,8 @@ export default {
   "undoRunDoneLabel": "今回の AI 実行を元に戻しました",
   "undoRunPartial": "{files} を復元しました。次のドキュメントは復元できませんでした:{failures}",
   "undoRunFailed": "元に戻す処理が完了しませんでした:{error}",
+  "undoRunNotUndone": "元に戻せませんでした。文書は AI が変更した状態のままです。{error}",
+  "undoRunUnconfirmed": "元に戻す処理が完了したか確認できませんでした。{files} を開いて内容を確認してください。",
   "undoRunFailureItem": "{name}({error})",
   "undoRunUnavailable": "今回の実行のスナップショットは利用できなくなっているため(24 時間以上経過、アプリの再起動、または新しい実行の開始)、元に戻せません。",
   "undoRunBusy": "AI がまだ実行中です。停止してから元に戻してください。",

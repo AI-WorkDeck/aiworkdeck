@@ -176,8 +176,11 @@ public class EditorBridgeService {
     /** 没有页面连着多久以后，不再等一条还没人认领的命令（心跳 15 秒一次，断线重连远快于此）。 */
     static long UNCLAIMED_OFFLINE_MS = 15_000;
 
-    /** 页面执行前不来认领的两种动作：它们各有自己的恢复流程，后端没有依据说「没执行」。 */
-    private static final java.util.Set<String> NEVER_CLAIMED = java.util.Set.of("doc_checkpoint_restore", "project_version_action");
+    /** 撤销的暂停与收尾两步没有页面接手多久就收手：用户在等着，文件此刻也还没动。 */
+    static long UNCLAIMED_RESTORE_MS = 10_000;
+
+    /** 页面执行前不来认领的动作：它有自己的恢复流程，后端没有依据说「没执行」。 */
+    private static final java.util.Set<String> NEVER_CLAIMED = java.util.Set.of("project_version_action");
 
     private boolean mayWithdraw(PendingAction pending, String action) {
         return !NEVER_CLAIMED.contains(String.valueOf(action))
@@ -189,9 +192,12 @@ public class EditorBridgeService {
         NotExecutedException() { super(null, null, false, false); }
     }
 
-    private EditorActionResult awaitResult(PendingAction pending, String action, int timeoutSeconds)
+    private EditorActionResult awaitResult(PendingAction pending, String action, Object params, int timeoutSeconds)
             throws Exception {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds), offlineSince = -1;
+        long started = System.nanoTime(), deadline = started + TimeUnit.SECONDS.toNanos(timeoutSeconds), offlineSince = -1;
+        // reload 不在内：文件已经写回，编辑器晚一点载入也比不载入好
+        boolean quick = "doc_checkpoint_restore".equals(action)
+                && !(params instanceof Map<?, ?> p && "reload".equals(p.get("phase")));
         while (true) {
             long left = deadline - System.nanoTime();
             try {
@@ -203,6 +209,7 @@ public class EditorBridgeService {
                     if (sseEmitterService.isConnected(pending.conversationId())) offlineSince = -1;
                     else if (offlineSince < 0) offlineSince = now;
                     boolean giveUp = expired
+                            || quick && now - started >= TimeUnit.MILLISECONDS.toNanos(UNCLAIMED_RESTORE_MS)
                             || offlineSince >= 0 && now - offlineSince >= TimeUnit.MILLISECONDS.toNanos(UNCLAIMED_OFFLINE_MS);
                     if (giveUp && pending.drop()) throw new NotExecutedException();
                 }
@@ -1085,7 +1092,7 @@ public class EditorBridgeService {
             log.info("Sent editor command: action={}, requestId={}", action, requestId);
 
             // 等待前端执行结果
-            EditorActionResult result = awaitResult(pending, action, timeoutSeconds);
+            EditorActionResult result = awaitResult(pending, action, params, timeoutSeconds);
             noteWriteReceipt(conversationId, requestId, result.isSuccess(), result.getData());
             
             if (result.isSuccess()) {

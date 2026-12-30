@@ -672,6 +672,8 @@ export default {
   "undoRunDoneLabel": "Se deshizo esta ejecución de la IA",
   "undoRunPartial": "Se restauró {files}. No se pudieron restaurar estos documentos: {failures}",
   "undoRunFailed": "No se completó la operación de deshacer: {error}",
+  "undoRunNotUndone": "No se deshizo nada. El documento conserva los cambios de la IA. {error}",
+  "undoRunUnconfirmed": "No se pudo confirmar si la operación de deshacer terminó. Abra {files} y compruebe el contenido.",
   "undoRunFailureItem": "{name} ({error})",
   "undoRunUnavailable": "La instantánea de esta ejecución ya no está disponible (han pasado más de 24 horas, la aplicación se reinició o ha empezado una nueva ejecución), por lo que no se puede deshacer.",
   "undoRunBusy": "La IA sigue en ejecución. Deshaz los cambios cuando se detenga.",

@@ -672,6 +672,8 @@ export default {
   "undoRunDoneLabel": "이번 AI 실행을 되돌렸습니다",
   "undoRunPartial": "{files}을(를) 복원했습니다. 다음 문서는 복원하지 못했습니다: {failures}",
   "undoRunFailed": "되돌리기를 완료하지 못했습니다: {error}",
+  "undoRunNotUndone": "되돌리지 못했습니다. 문서는 AI가 수정한 상태 그대로입니다. {error}",
+  "undoRunUnconfirmed": "되돌리기가 완료되었는지 확인하지 못했습니다. {files} 파일을 열어 내용을 확인하세요.",
   "undoRunFailureItem": "{name} ({error})",
   "undoRunUnavailable": "이번 실행의 스냅샷을 더 이상 사용할 수 없어(24시간 경과, 앱 재시작 또는 새 실행 시작) 되돌릴 수 없습니다.",
   "undoRunBusy": "AI가 아직 실행 중입니다. 멈춘 뒤에 되돌리세요.",

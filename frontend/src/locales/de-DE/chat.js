@@ -672,6 +672,8 @@ export default {
   "undoRunDoneLabel": "Dieser KI-Lauf wurde rückgängig gemacht",
   "undoRunPartial": "{files} wiederhergestellt. Diese Dokumente konnten nicht wiederhergestellt werden: {failures}",
   "undoRunFailed": "Das Rückgängigmachen wurde nicht abgeschlossen: {error}",
+  "undoRunNotUndone": "Es wurde nichts rückgängig gemacht. Das Dokument enthält weiterhin die Änderungen der KI. {error}",
+  "undoRunUnconfirmed": "Es konnte nicht bestätigt werden, ob das Rückgängigmachen abgeschlossen wurde. Öffnen Sie {files} und prüfen Sie den Inhalt.",
   "undoRunFailureItem": "{name} ({error})",
   "undoRunUnavailable": "Der Snapshot dieses Laufs ist nicht mehr verfügbar (älter als 24 Stunden, die App wurde neu gestartet oder ein neuer Lauf hat begonnen); er kann nicht rückgängig gemacht werden.",
   "undoRunBusy": "Die KI läuft noch. Machen Sie den Lauf rückgängig, sobald sie angehalten hat.",

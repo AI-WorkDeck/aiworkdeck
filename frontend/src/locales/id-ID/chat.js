@@ -672,6 +672,8 @@ export default {
   "undoRunDoneLabel": "Proses AI ini telah dibatalkan",
   "undoRunPartial": "{files} dipulihkan. Dokumen berikut tidak dapat dipulihkan: {failures}",
   "undoRunFailed": "Pembatalan tidak selesai: {error}",
+  "undoRunNotUndone": "Tidak ada yang dibatalkan. Dokumen masih berisi perubahan AI. {error}",
+  "undoRunUnconfirmed": "Tidak dapat dipastikan apakah pembatalan selesai. Buka {files} dan periksa isinya.",
   "undoRunFailureItem": "{name} ({error})",
   "undoRunUnavailable": "Snapshot proses ini sudah tidak tersedia (lebih dari 24 jam, aplikasi dimulai ulang, atau proses baru telah dimulai), sehingga tidak dapat dibatalkan.",
   "undoRunBusy": "AI masih berjalan. Batalkan setelah AI berhenti.",

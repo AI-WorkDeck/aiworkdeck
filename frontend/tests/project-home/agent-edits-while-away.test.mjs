@@ -296,3 +296,29 @@ test('两段对话轮流切换，各自的修改只写进各自的文件', async
   assert.equal(second.result?.data?.code, 'EDITOR_NOT_EXECUTED')
   assert.deepEqual(w.files.get(7), ['a'])
 })
+
+for (const format of Object.keys(FORMATS)) {
+  test(`${format}：AI 改完后开两次新对话再切回来撤销，编辑器真的收到并完成退回`, async t => {
+    const w = world(t)
+    const chat = w.conversation('c1')
+    w.show(7)
+    const done = []
+    w.page.handleCheckpointRestore = async action => {
+      if (!await action.claim()) return
+      done.push(action.params.phase)
+      chat.pending.get(action.requestId).resolve({ success: true })
+    }
+    await w.visit('c1')
+    chat.finish()
+    await w.visit(null)
+    await w.visit(null)
+    await w.visit('c1')                                    // 点最上面那条回到原对话
+    await w.visit('c1')                                    // 点「撤销」：先把连接接回来
+    for (const phase of ['prepare', 'reload']) {
+      const step = chat.command('doc_checkpoint_restore', { fileId: 7, restoreId: 'r', phase })
+      await w.wait(1000)
+      assert.equal(step.result?.success, true, `${phase} 没有送到编辑器`)
+    }
+    assert.deepEqual(done, ['prepare', 'reload'])
+  })
+}

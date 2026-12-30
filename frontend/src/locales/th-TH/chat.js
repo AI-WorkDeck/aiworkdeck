@@ -672,6 +672,8 @@ export default {
   "undoRunDoneLabel": "เลิกทำการรัน AI ครั้งนี้แล้ว",
   "undoRunPartial": "คืนค่า {files} แล้ว แต่เอกสารต่อไปนี้คืนค่าไม่ได้: {failures}",
   "undoRunFailed": "เลิกทำไม่สำเร็จ: {error}",
+  "undoRunNotUndone": "ยังไม่ได้เลิกทำสิ่งใด เอกสารยังมีการแก้ไขของ AI อยู่ {error}",
+  "undoRunUnconfirmed": "ไม่สามารถยืนยันได้ว่าเลิกทำเสร็จแล้วหรือไม่ โปรดเปิด {files} และตรวจสอบเนื้อหา",
   "undoRunFailureItem": "{name} ({error})",
   "undoRunUnavailable": "สแนปช็อตของการรันครั้งนี้ใช้ไม่ได้แล้ว (เกิน 24 ชั่วโมง แอปเริ่มใหม่ หรือเริ่มการรันใหม่แล้ว) จึงเลิกทำไม่ได้",
   "undoRunBusy": "AI ยังทำงานอยู่ โปรดเลิกทำหลังจากหยุดแล้ว",

@@ -10,7 +10,7 @@
 
 ## 认领：不重复、不迟到
 - 连接带 `editorClaim=true` 的页面，动手前先 `POST /api/ai/agent/editor-claim {requestId, conversationId}`，`mayRun: true` 才执行。后端放弃等待时抢同一个状态（`PendingAction.claim` 的 compareAndSet），所以放弃了的绝不会再执行，补发两次也只执行一次。**不靠任何一边的时钟**。
-- `doc_checkpoint_restore`、`project_version_action` 不走认领（`NEVER_CLAIMED`）。Office 任务窗格不带 `editorClaim`，行为不变。
+- `project_version_action` 不走认领（`NEVER_CLAIMED`）。撤销用的 `doc_checkpoint_restore` 走认领，见 checkpoints.md。Office 任务窗格不带 `editorClaim`，行为不变。
 - 认领要放在确认了目标文件之后、执行之前；认领后文件又变了就回 `EDITOR_NOT_EXECUTED`，不写。
 - 用户在看别的对话时（`action.away`），指令没写明文件、编辑器里开的又不是这段对话刚改过的那份，就不写。
 
