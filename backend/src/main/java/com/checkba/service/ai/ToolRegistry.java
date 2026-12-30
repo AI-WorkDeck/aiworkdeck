@@ -1776,6 +1776,12 @@ public class ToolRegistry {
             sseEmitterService.send(ctx.conversationId(), "account_action_required",
                     cn.hutool.json.JSONUtil.toJsonStr(payload));
         }
+        if (tool != null && tool.spec() != null
+                && com.checkba.service.ai.tools.LegalTools.pkulawToolNames().contains(tool.spec().name())) {
+            return new ToolResult(
+                    com.checkba.service.ai.tools.LegalTools.accountBlocked(String.valueOf(payload.get("message"))),
+                    tool, true);
+        }
         return new ToolResult(payload.get("message") + LangText.of(
                 "。本次已跳过该操作，请基于已有信息继续完成任务，不要重复调用。",
                 ". This operation was skipped. Continue using the available information without retrying it."), tool, true);

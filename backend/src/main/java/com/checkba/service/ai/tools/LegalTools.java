@@ -90,6 +90,32 @@ public class LegalTools implements AgentToolComponent {
                         + "not retrieved from an authoritative source as \"unverified\", never present it as a verbatim quotation and never claim it was verified.");
     }
 
+    /**
+     * 余额用完、没登录、登录失效：没查到法条，和法源不可用同样要标「未核实」。
+     * 刻意不带 Error 前缀：账户动作不计入连续失败纠正。
+     */
+    public static String accountBlocked(String message) {
+        return com.checkba.service.LangText.of(
+                VENDOR_UNAVAILABLE_MARKER + " " + message + "。本次没有查到任何法条或案例，本轮不要再调用北大法宝工具，请基于已有信息继续完成任务。"
+                        + "凡没有从权威来源取得原文的条文，须逐条标注「未核实」，不得当作原文引用，也不得声称已核实。",
+                VENDOR_UNAVAILABLE_MARKER + " " + message + ". No statute or case was retrieved. Do not call PKULaw tools again in this run; continue using the available information. "
+                        + "Mark every statute text not retrieved from an authoritative source as \"unverified\", never present it as a verbatim quotation and never claim it was verified.");
+    }
+
+    private static final java.util.regex.Pattern PKULAW_UNMARKED_QUOTA = java.util.regex.Pattern.compile(
+            "^(?:900001[\\s:：,，-]*积分不足(?:[^\\r\\n]{0,120}(?:充值|pkulaw|额度|积分))?[。！!]?$"
+                    + "|法规和案例检索暂时不可用，本次未扣费[^\\r\\n]{0,80}$)");
+
+    private static boolean isUnmarkedVendorQuotaError(String t) {
+        if (t.length() > 240) {
+            return false;
+        }
+        if (PKULAW_UNMARKED_QUOTA.matcher(t).matches()) {
+            return true;
+        }
+        return t.contains("积分不足") && t.contains("mcp.pkulaw.com/console");
+    }
+
     private static boolean isVendorError(String out) {
         if (out == null) {
             return false;
@@ -98,8 +124,14 @@ public class LegalTools implements AgentToolComponent {
         if (t.contains("validation error for call[")) {
             return false;
         }
-        return t.startsWith("Error from MCP server") || t.contains("Unknown tool")
-                || t.contains("MCP server has no credential");
+        return t.startsWith("Error from MCP server")
+                || t.startsWith("Error calling MCP ")
+                || t.startsWith("Error: MCP server ")
+                || t.startsWith("Error: empty MCP response")
+                || t.startsWith("Error: MCP response exceeds")
+                || t.contains("Unknown tool")
+                || t.contains("MCP server has no credential")
+                || isUnmarkedVendorQuotaError(t);
     }
 
     /**
@@ -283,8 +315,11 @@ public class LegalTools implements AgentToolComponent {
      * 法宝检索的双档分发，分发本身在
      * {@link com.checkba.service.legal.PkulawChannel}（依据窗格与本工具共用，dev-board#395）。
      *
-     * <p>账户错误保留机器分类，由 ToolRegistry 通知前端登录或充值，再回喂跳过说明。
-     * 其余网关失败直接返回文本，让模型基于已有信息继续（licensing-billing 地雷 27）。
+     * <p>账户错误保留机器分类，由 ToolRegistry 通知前端登录或充值，再回喂跳过说明（法宝工具另带
+     * {@link #VENDOR_UNAVAILABLE_MARKER} 触发「未核实」护栏，dev-board#3050）。
+     * 网关 5xx、超时、不可达与上游不可用统一走 {@link #vendorUnavailable}，带 {@link #VENDOR_UNAVAILABLE_MARKER}，
+     * 触发本轮停用法宝工具与「未核实」收尾护栏（dev-board#3047 / #3050）。
+     * 其余非上游故障（如用户预算上限、请求不合法）返回跳过说明，让模型基于已有信息继续（licensing-billing 地雷 27）。
      */
     private String callPkulaw(String server, String tool, Map<String, Object> args) {
         try {
@@ -294,17 +329,40 @@ public class LegalTools implements AgentToolComponent {
                 return vendorUnavailable(out);
             }
             return out;
+        } catch (com.checkba.service.ai.mcp.PluginMcpException e) {
+            log.warn("用户自连法宝 MCP 失败 server={} tool={} code={}: {}", server, tool, e.code(), LogSafe.chars(e.getMessage()));
+            String detail = StringUtils.hasText(e.getMessage()) ? e.getMessage() : e.code();
+            return vendorUnavailable(detail);
         } catch (com.checkba.service.platform.GatewayException e) {
             switch (e.getKind()) {
                 case NOT_CONNECTED, UNAUTHORIZED, NO_CREDITS -> throw e;
+                case UPSTREAM_FAILED, GATEWAY_UNREACHABLE, MALFORMED, SERVICE_DISABLED -> {
+                    log.warn("平台法规检索上游不可用 kind={}: {}", e.getKind(), LogSafe.chars(e.getMessage()));
+                    String detail = StringUtils.hasText(e.getMessage()) ? e.getMessage() : e.getKind().name();
+                    return vendorUnavailable(detail);
+                }
+                case BUDGET_EXCEEDED -> {
+                    log.warn("平台法规检索触发预算上限 kind={}: {}", e.getKind(), LogSafe.chars(e.getMessage()));
+                    // 刻意不带 Error / 错误 前缀：预算上限跳过检索、继续作答，不计入连续失败纠正，但须标未核实
+                    return com.checkba.service.LangText.of(
+                            "法规检索本次不可用：" + e.getMessage() + e.userHint()
+                                    + " 本次已跳过法规检索，请基于已有信息继续完成任务。 " + VENDOR_UNAVAILABLE_MARKER
+                                    + " 凡没有从权威来源取得原文的条文内容，须逐条标注「未核实」，不得当作原文引用，也不得声称已核实。",
+                            "Statute lookup is unavailable this time: " + e.getMessage() + e.userHint()
+                                    + " Statute lookup was skipped; continue with the available information. " + VENDOR_UNAVAILABLE_MARKER
+                                    + " Mark every statute text not retrieved from an authoritative source as \"unverified\", never present it as a verbatim quotation and never claim it was verified.");
+                }
                 default -> { }
             }
-            log.warn("平台法规检索失败 kind={}: {}", e.getKind(), e.getMessage());
+            log.warn("平台法规检索失败 kind={}: {}", e.getKind(), LogSafe.chars(e.getMessage()));
             // 刻意不带 Error / 错误 前缀（dev-board#1065 T-11 裁决）：这是「跳过法规检索、继续干活」的
             // 软失败，判成失败会让连续失败纠正回路催模型换思路，而正确的下一步正是照常把任务做完。
             // ToolFailureClassificationTest 的源码扫描把这一处列在白名单里，改文案时同步那里。
-            return "法规检索本次不可用：" + e.getMessage() + e.userHint()
-                    + " 本次已跳过法规检索，请基于已有信息继续完成任务。";
+            return com.checkba.service.LangText.of(
+                    "法规检索本次不可用：" + e.getMessage() + e.userHint()
+                            + " 本次已跳过法规检索，请基于已有信息继续完成任务。",
+                    "Statute lookup is unavailable this time: " + e.getMessage() + e.userHint()
+                            + " Statute lookup was skipped; continue with the available information.");
         }
     }
 }
