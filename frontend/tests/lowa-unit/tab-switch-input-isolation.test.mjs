@@ -343,6 +343,113 @@ test('host input handoff buffers pre-focus typing across 0/50/100/400/1000ms, ig
   }
 })
 
+test('editing keys (Backspace/Delete/Enter/Space/Ctrl+X/V/Z) replay in exact order with typed text and FileTree keeps its own focus & keys', async () => {
+  // 1. Typing 'abc' then Ctrl+Z during handoff replays insert_at_cursor('abc') strictly BEFORE undo
+  //    (so undo reverts the just-typed text, NEVER prior document content).
+  {
+    const wallClock = 1798600030000
+    const dropped = []
+    const handoff = createTabInputHandoff({ now: () => wallClock, onDropped: (e) => dropped.push(e) })
+    handoff.activate({ fileId: 'doc-a', epoch: 21, armed: true, activatedAtWallMs: wallClock })
+    for (const ch of 'abc') {
+      assert.equal(handoff.captureKeyEvent({ key: ch, timeStamp: wallClock + 5 }).queued, true)
+    }
+    // Ctrl+Z via host keydown while 'abc' is buffered must queue AFTER 'abc'
+    const cz = handoff.captureKeyEvent({ key: 'z', ctrlKey: true, timeStamp: wallClock + 10 })
+    assert.equal(cz.handled, true)
+    assert.equal(cz.queued, true)
+    // Ctrl+S must STILL never be buffered
+    assert.equal(handoff.captureKeyEvent({ key: 's', ctrlKey: true, timeStamp: wallClock + 12 }).handled, false)
+
+    const ops = []
+    const exec = { executeCommand: async (a, p) => { ops.push([a, p]); return { success: true } } }
+    const res = await handoff.drainTo(exec, { isStillValid: () => true })
+    assert.equal(res.ok, true)
+    assert.deepEqual(ops, [
+      ['insert_at_cursor', { text: 'abc', replaceSelection: true }],
+      ['undo', {}],
+    ])
+    assert.deepEqual(dropped, [])
+  }
+
+  // 2. Electron menuUndo() arriving while 'xyz' is buffered/replaying enqueues undo AFTER 'xyz'
+  {
+    const wallClock = 1798600040000
+    const handoff = createTabInputHandoff({ now: () => wallClock })
+    handoff.activate({ fileId: 'doc-a', epoch: 22, armed: true, activatedAtWallMs: wallClock })
+    for (const ch of 'xyz') handoff.captureKeyEvent({ key: ch, timeStamp: wallClock + 2 })
+    handoff.enqueueCommand({ type: 'undo', label: '' })
+    const ops = []
+    const exec = { executeCommand: async (a, p) => { ops.push([a, p]); return { success: true } } }
+    await handoff.drainTo(exec, { isStillValid: () => true })
+    assert.deepEqual(ops, [
+      ['insert_at_cursor', { text: 'xyz', replaceSelection: true }],
+      ['undo', {}],
+    ])
+  }
+
+  // 3. Ready-tab pre-focus keys: Backspace, Delete, Enter, Space, Ctrl+X, Ctrl+V, Ctrl+Z all execute on target in order
+  {
+    const wallClock = 1798600050000
+    const handoff = createTabInputHandoff({ now: () => wallClock })
+    handoff.activate({ fileId: 'doc-a', epoch: 23, armed: true, activatedAtWallMs: wallClock })
+    assert.equal(handoff.captureKeyEvent({ key: 'Backspace', timeStamp: wallClock + 1 }, { editorReady: true }).queued, true)
+    assert.equal(handoff.captureKeyEvent({ key: 'Delete', timeStamp: wallClock + 2 }, { editorReady: true }).queued, true)
+    assert.equal(handoff.captureKeyEvent({ key: 'Enter', timeStamp: wallClock + 3 }, { editorReady: true }).queued, true)
+    assert.equal(handoff.captureKeyEvent({ key: ' ', timeStamp: wallClock + 4 }, { editorReady: true }).queued, true)
+    assert.equal(handoff.captureKeyEvent({ key: 'x', ctrlKey: true, timeStamp: wallClock + 5 }, { editorReady: true }).queued, true)
+    assert.equal(handoff.captureKeyEvent({ key: 'v', ctrlKey: true, timeStamp: wallClock + 6 }, { editorReady: true }).queued, true)
+    assert.equal(handoff.captureKeyEvent({ key: 'z', metaKey: true, timeStamp: wallClock + 7 }, { editorReady: true }).queued, true)
+
+    const ops = []
+    let clipBuf = 'PASTED'
+    const clipboard = {
+      writeText: async (t) => { clipBuf = t },
+      readText: async () => clipBuf,
+    }
+    const exec = {
+      executeCommand: async (a, p) => {
+        ops.push([a, p])
+        if (a === 'get_selection') return { success: true, text: 'CUTSEL' }
+        return { success: true }
+      },
+    }
+    const res = await handoff.drainTo(exec, { isStillValid: () => true, clipboard })
+    assert.equal(res.ok, true)
+    assert.deepEqual(ops, [
+      ['delete_backward', {}],
+      ['delete_forward', {}],
+      ['insert_paragraph', { replaceSelection: true }],
+      ['insert_at_cursor', { text: ' ', replaceSelection: true }],
+      ['get_selection', { clipboard: true }],
+      ['delete_backward', { clipboard: true }],
+      ['replace_selection', { text: 'CUTSEL', clipboard: true }],
+      ['undo', {}],
+    ])
+  }
+
+  // 4. Focus inside left .file-tree is external: Enter (rename), Delete, Space (Quick Look) stay in FileTree
+  const dom = new JSDOM('<!doctype html><html><body><div class="file-tree" tabindex="0"><div id="item">doc-a.docx</div></div></body></html>')
+  try {
+    const d = dom.window.document
+    const tree = d.querySelector('.file-tree')
+    const item = d.querySelector('#item')
+    assert.equal(isInteractiveFocusOutsideEditor(tree, null, { checkModal: false, document: d, window: dom.window }), true, '.file-tree must keep focus')
+    assert.equal(isInteractiveFocusOutsideEditor(item, null, { checkModal: false, document: d, window: dom.window }), true, 'element inside .file-tree must keep focus')
+
+    const wallClock = 1798600060000
+    const handoff = createTabInputHandoff({ now: () => wallClock })
+    handoff.activate({ fileId: 'doc-a', epoch: 24, armed: true, activatedAtWallMs: wallClock })
+    for (const key of ['Enter', 'Delete', 'Backspace', ' ']) {
+      const r = handoff.captureKeyEvent({ key, timeStamp: wallClock + 5 }, { isExternalFocus: true, editorReady: true })
+      assert.equal(r.handled, false, `${key} in FileTree must not be captured into document`)
+    }
+    assert.equal(handoff.pendingCount(), 0)
+  } finally {
+    dom.window.close()
+  }
+})
+
 test('LibreOfficeEditor, editor-main, and project-overview wire active cutoff, fallback recovery, and split-pane focus', () => {
   assert.match(EDITOR_VUE, /set-active/, 'LibreOfficeEditor must sync set-active to guest')
   assert.match(EDITOR_VUE, /\.inert\s*=/, 'LibreOfficeEditor must mark inactive webview/iframe inert')

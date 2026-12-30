@@ -75,7 +75,10 @@ const EXTERNAL_CONTAINER_SELECTOR = [
   '[role="menu"]',
   '[role="listbox"]',
   '[role="combobox"]',
+  '[role="tree"]',
+  '[role="treeitem"]',
   '[aria-modal="true"]',
+  '.file-tree',
   '.libre-review-overview',
   '.awd-mask',
   '.modal-mask',
@@ -135,14 +138,28 @@ export function isInteractiveFocusOutsideEditor(el, editorFrameEl = null, opts =
 
 /**
  * Classify a host-level keydown event for tab-switch handoff buffering.
- * Returns null for shortcuts, IME composition events, modifiers, and navigation keys.
+ * Returns null for non-editing shortcuts (Ctrl+S/W/F/Alt combos), IME composition
+ * events, modifiers, and navigation keys.
+ * When `allowEditShortcuts` is true (either keys are already buffered/replaying, or
+ * the target editor is ready during the brief pre-focus window on host BODY),
+ * editing shortcuts Ctrl/Cmd+Z/Y/X/V are queued in exact order so they act on the
+ * newly typed text / target file instead of firing out-of-order or hitting the host.
  */
-export function classifyHandoffKeyEvent(e) {
+export function classifyHandoffKeyEvent(e, { allowEditShortcuts = false } = {}) {
   if (!e || e.defaultPrevented) return null
   if (e.isComposing || e.keyCode === 229 || e.key === 'Process' || e.key === 'Dead') return null
-  if (e.ctrlKey || e.metaKey || e.altKey) return null
   const key = e.key
   if (typeof key !== 'string' || !key) return null
+  if (e.altKey) return null
+  if (e.ctrlKey || e.metaKey) {
+    if (!allowEditShortcuts) return null
+    const k = key.toLowerCase()
+    if (k === 'z') return e.shiftKey ? { type: 'redo', label: '' } : { type: 'undo', label: '' }
+    if (k === 'y' && !e.shiftKey) return { type: 'redo', label: '' }
+    if (k === 'x' && !e.shiftKey) return { type: 'cut', label: '' }
+    if (k === 'v' && !e.shiftKey) return { type: 'paste', label: '' }
+    return null
+  }
   if (key === 'Enter') {
     return e.shiftKey ? { type: 'line_break', label: '\n' } : { type: 'enter', label: '\n' }
   }
@@ -209,9 +226,10 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
       activatedAtWallMs = Number.isFinite(at) ? at : now()
     },
 
-    captureKeyEvent(e, { isExternalFocus = false } = {}) {
+    captureKeyEvent(e, { isExternalFocus = false, editorReady = false } = {}) {
       if (!active || (!armed && !replaying) || isExternalFocus) return { handled: false }
-      const item = classifyHandoffKeyEvent(e)
+      const allowEditShortcuts = !!(editorReady || queue.length > 0 || replaying)
+      const item = classifyHandoffKeyEvent(e, { allowEditShortcuts })
       if (!item) return { handled: false }
       if (isStaleWallEvent(e, activatedAtWallMs, now(), perf)) {
         emitDropped('stale', [], { text: item.text || '', key: e.key, fileId, epoch })
@@ -219,6 +237,12 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
       }
       queue.push(item)
       return { handled: true, queued: true, item }
+    },
+
+    enqueueCommand(item) {
+      if (!active || !item || !item.type) return false
+      queue.push(item)
+      return true
     },
 
     markGuestFocused(ackEpoch) {
@@ -249,13 +273,14 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
       }
     },
 
-    drainTo(executor, { isStillValid, onApplied } = {}) {
+    drainTo(executor, { isStillValid, onApplied, clipboard } = {}) {
       if (drainPromise) return drainPromise
       if (!queue.length) return Promise.resolve({ ok: true, appliedCount: 0 })
       const startFileId = fileId
       const startEpoch = epoch
       const valid = () => active && epoch === startEpoch && String(fileId) === String(startFileId)
         && (typeof isStillValid !== 'function' || isStillValid(startFileId, startEpoch))
+      const clip = clipboard || (typeof navigator !== 'undefined' ? navigator.clipboard : null)
 
       replaying = true
       let appliedCount = 0
@@ -278,6 +303,7 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
             let batchItems = []
             let action = ''
             let params = {}
+            let special = null
             if (queue[0].type === 'text') {
               let text = ''
               while (queue.length > 0 && queue[0].type === 'text') {
@@ -305,6 +331,14 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
               } else if (it.type === 'tab') {
                 action = 'tab_key'
                 params = { shift: !!it.shift }
+              } else if (it.type === 'undo') {
+                action = 'undo'
+                params = {}
+              } else if (it.type === 'redo') {
+                action = 'redo'
+                params = {}
+              } else if (it.type === 'cut' || it.type === 'paste') {
+                special = it.type
               } else {
                 continue
               }
@@ -312,7 +346,30 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
 
             let result
             try {
-              result = await executor.executeCommand(action, params)
+              if (special === 'cut') {
+                const sel = await executor.executeCommand('get_selection', { clipboard: true })
+                if (sel?.success === false) {
+                  result = sel
+                } else if (sel && sel.text) {
+                  if (clip && typeof clip.writeText === 'function') await clip.writeText(sel.text)
+                  result = await executor.executeCommand('delete_backward', { clipboard: true })
+                } else {
+                  result = { success: true }
+                }
+                action = 'cut'
+              } else if (special === 'paste') {
+                if (!clip || typeof clip.readText !== 'function') {
+                  result = { success: false, message: 'clipboard unavailable' }
+                } else {
+                  const text = await clip.readText()
+                  result = text
+                    ? await executor.executeCommand('replace_selection', { text, clipboard: true })
+                    : { success: true }
+                }
+                action = 'paste'
+              } else {
+                result = await executor.executeCommand(action, params)
+              }
             } catch (error) {
               const leftover = batchItems.concat(queue)
               queue = []
@@ -320,7 +377,7 @@ export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeo
               return { ok: false, reason: 'failed', appliedCount }
             }
 
-            if (result?.success === false || result?.truncated) {
+            if ((result?.success === false && result?.undone !== 0 && result?.redone !== 0) || result?.truncated) {
               const leftover = batchItems.concat(queue)
               queue = []
               emitDropped('failed', leftover, { fileId: startFileId, epoch: startEpoch, error: result })

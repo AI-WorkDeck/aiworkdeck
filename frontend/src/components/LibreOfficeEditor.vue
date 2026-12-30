@@ -1638,7 +1638,7 @@ export default {
       const tag = String(el.tagName || '').toUpperCase()
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION'
         || tag === 'UNI-INPUT' || tag === 'UNI-TEXTAREA' || el.isContentEditable) return true
-      if (typeof el.closest === 'function' && el.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"], [aria-modal="true"], .libre-review-overview, .awd-mask, .modal-mask, .awd-dlg-mask, .awd-dialog-mask, .awd-dialog, .as-dialog-mask, .compare-dialog-mask, .compare-dialog, .cp-mask, .dlp-card, .awdfb-mask, .chat-input, .chat-input-rich, .chat-composer, .etb-find-layer, .etb-find-box, .etb-find, .file-rename-input, .rename-input')) return true
+      if (typeof el.closest === 'function' && el.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"], [role="tree"], [role="treeitem"], [aria-modal="true"], .file-tree, .libre-review-overview, .awd-mask, .modal-mask, .awd-dlg-mask, .awd-dialog-mask, .awd-dialog, .as-dialog-mask, .compare-dialog-mask, .compare-dialog, .cp-mask, .dlp-card, .awdfb-mask, .chat-input, .chat-input-rich, .chat-composer, .etb-find-layer, .etb-find-box, .etb-find, .file-rename-input, .rename-input')) return true
       return false
     },
     focusEditorIfSafe() {
@@ -1652,11 +1652,12 @@ export default {
       if (this.isEditorInputActive() && this.paneFocused !== false && this._inputHandoff) {
         const target = event.target || (typeof document !== 'undefined' ? document.activeElement : null)
         const external = this.isInteractiveFocusOutsideEditor(target, { respectSiblingFrame: true })
-        const cap = this._inputHandoff.captureKeyEvent(event, { isExternalFocus: external })
+        const editorReady = !!(this.ready && !this.loadingOverlayVisible && !this.docLoadFailed)
+        const cap = this._inputHandoff.captureKeyEvent(event, { isExternalFocus: external, editorReady })
         if (cap.handled) {
           event.preventDefault()
           event.stopPropagation()
-          if (cap.queued && this.ready && !this.loadingOverlayVisible && !this.docLoadFailed && !this._inputHandoff.isReplaying()) {
+          if (cap.queued && editorReady && !this._inputHandoff.isReplaying()) {
             this.completeActivationHandoff(this._activeEpoch)
           }
           return
@@ -1734,10 +1735,24 @@ export default {
     // 撤销按钮点的是同一行代码（tb.run('undo')/tb.run('redo') → .uno:Undo/
     // Redo），不是另起一套。
     menuUndo() {
+      if (this._inputHandoff && (this._inputHandoff.pendingCount() > 0 || this._inputHandoff.isReplaying())) {
+        this._inputHandoff.enqueueCommand({ type: 'undo', label: '' })
+        if (this.ready && !this.loadingOverlayVisible && !this.docLoadFailed && !this._inputHandoff.isReplaying()) {
+          this.completeActivationHandoff(this._activeEpoch)
+        }
+        return null
+      }
       const tb = this.$refs.toolbar
       return tb ? tb.run('undo') : null
     },
     menuRedo() {
+      if (this._inputHandoff && (this._inputHandoff.pendingCount() > 0 || this._inputHandoff.isReplaying())) {
+        this._inputHandoff.enqueueCommand({ type: 'redo', label: '' })
+        if (this.ready && !this.loadingOverlayVisible && !this.docLoadFailed && !this._inputHandoff.isReplaying()) {
+          this.completeActivationHandoff(this._activeEpoch)
+        }
+        return null
+      }
       const tb = this.$refs.toolbar
       return tb ? tb.run('redo') : null
     },
