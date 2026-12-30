@@ -26,6 +26,8 @@ function setup() {
   const build = new Function('handleEvent', `
     let currentEventName = null, currentEventData = '', currentEventId = null;
     let lastSseEventId = '', lastSseEventSeq = 0, lastSseEventConversationId = null;
+    let actionsHandledThrough = 0;
+    const streamGaps = new Set(), isFileEvent = () => false;
     const currentConversationId = { value: 'conv-1' };
     ${code}
     return {
