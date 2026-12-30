@@ -220,6 +220,8 @@ export default {
   "docGeneratorHint": "Açık olduğunda, kaydettiğiniz veya dışa aktardığınız belgeler Özellikler - Uygulama bölümünde [[brand:acc]] ve sürümünü gösterir. Bu, Word ve WPS'in de yazdığı standart alandır; kişisel bilgi içermez (yazar, kuruluş veya makine adı yok). Kapatmak yalnızca bu alanı kaldırır; Yazar ve Son değiştiren (izlenen değişikliklerdeki adınız) alanları bu ayardan etkilenmez, boş olmaları gerekiyorsa teslimden önce belge özelliklerini kontrol edin.",
   "docGeneratorCurrent": "Şu an yazılı olan: {application}",
   "docGeneratorSaveFailed": "Ayar kaydedilemedi, lütfen tekrar deneyin",
+  "aigcLabelTitle": "Yapay zekâ ile oluşturulan dosyalardaki işaret",
+  "aigcLabelHint": "Yapay zekânın sıfırdan oluşturduğu Word, PowerPoint, Excel, PDF ve PNG dosyalarında, dosyanın yapay zekâ ile oluşturulduğunu belirten AIGC adlı bir özellik bulunur. Alıcı bunu Word'de Dosya → Bilgi → Özellikler → Gelişmiş Özellikler → Özel yolundan görebilir. İçinde hizmeti sunan şirketin adı ve rastgele bir numara yer alır. Dosya konusu, müvekkil adı, sizin adınız ve sorularınız yer almaz; alıcı bunlara numarayla da ulaşamaz. Metinde ve çıktıda görünmez. Dosyayı düzenlediğinizde bu özellik korunur; yapay zekâ yalnızca elinizdeki bir dosyayı düzenlediğinde yenisi eklenmez. Kendi anahtarınızla veya bu bilgisayardaki bir modelle oluşturulan dosyalarda bulunmaz.",
   "logoutGroupTitle": "Giriş",
   "logoutGroupHint": "Bu bilgisayar hesabınızla bağlantısını keser, böylece farklı bir hesapla giriş yapabilirsiniz. Yerel projeleriniz ve dosyalarınız olduğu yerde kalır.",
   "languageGroupTitle": "Dil",

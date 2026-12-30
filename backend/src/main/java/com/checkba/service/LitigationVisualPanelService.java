@@ -51,6 +51,12 @@ public class LitigationVisualPanelService {
     private final LitigationVisualService litviz;
     private final com.checkba.service.ai.LitigationPngService pngService;
 
+    /** dev-board#3049: the implicit label of files the AI makes. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcFileLabels aigcLabels;
+
+    public void setAigcLabelsForTest(com.checkba.service.aigc.AigcFileLabels labels) { this.aigcLabels = labels; }
+
     /** 图廊里的一条。 */
     public record DiagramView(
             Long folderId,
@@ -231,6 +237,10 @@ public class LitigationVisualPanelService {
             for (Path extra : pngService.ensurePngFor(paths)) {
                 files.add(cn.hutool.json.JSONUtil.createObj().set("path", extra.toString()));
             }
+            // 换风格不是新的生成：原来那组图带 AIGC 标识，重画出来的沿用（dev-board#3049）
+            Path labelled = siblings.stream()
+                    .filter(f -> java.util.List.of("png", "docx").contains(extOf(f.getName()).toLowerCase()))
+                    .map(f -> storageResolver.resolve(f.getFilePath())).filter(Files::isRegularFile).findFirst().orElse(null);
             int replaced = 0;
             var redrawnAt = java.time.LocalDateTime.now();
             for (int i = 0; i < files.size(); i++) {
@@ -240,6 +250,7 @@ public class LitigationVisualPanelService {
                         .filter(f -> name.equals(f.getName())).findFirst().orElse(null);
                 if (target == null) {
                     // 这次多出来的格式（比如上次只出了 svg），补登记
+                    if (aigcLabels != null && labelled != null) aigcLabels.carry(labelled, extOf(labelled.toString()), src, extOf(name));
                     target = projectFileService.createFile(projectId, folderId, name,
                             extOf(name), Files.size(src), null,
                             LitigationVisualTools.newMarker(LitigationVisualTools.MARKER_ARTIFACT, projectId),
@@ -247,6 +258,7 @@ public class LitigationVisualPanelService {
                 }
                 Path dest = storageResolver.resolve(target.getFilePath());
                 Files.createDirectories(dest.getParent());
+                if (aigcLabels != null) aigcLabels.carry(dest, extOf(name), src, extOf(name));
                 Files.move(src, dest, StandardCopyOption.REPLACE_EXISTING);
                 target.setFileSize(Files.size(dest));
                 target.setUpdatedAt(redrawnAt);
@@ -329,11 +341,14 @@ public class LitigationVisualPanelService {
 
             // PNG 重出失败不该让保存整体失败：用户的图已经落盘了，少一张预览位图
             // 比"保存失败"这四个字准确得多。
+            // rasterize 就写在 svg 旁边，会盖掉旧 PNG：它的 AIGC 标识要先读出来（dev-board#3049）
+            ProjectFile pngFile = siblings.stream()
+                    .filter(f -> f.getName().equals(base + ".png"))
+                    .findFirst().orElse(null);
+            byte[] oldPng = pngFile == null ? null : readOrNull(storageResolver.resolve(pngFile.getFilePath()));
             Path png = pngService.rasterize(svgPath);
             if (png != null) {
-                ProjectFile pngFile = siblings.stream()
-                        .filter(f -> f.getName().equals(base + ".png"))
-                        .findFirst().orElse(null);
+                if (aigcLabels != null) aigcLabels.carry(oldPng, "png", png, "png");
                 if (pngFile == null) {
                     pngFile = projectFileService.createFile(projectId, drawio.getParentId(), base + ".png",
                             "png", Files.size(png), null,
@@ -352,6 +367,14 @@ public class LitigationVisualPanelService {
             throw e;
         } catch (Exception e) {
             throw new IllegalStateException("保存失败：" + e.getMessage(), e);
+        }
+    }
+
+    private static byte[] readOrNull(Path file) {
+        try {
+            return Files.readAllBytes(file);
+        } catch (java.io.IOException e) {
+            return null;
         }
     }
 

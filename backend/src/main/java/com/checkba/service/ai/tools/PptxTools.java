@@ -90,6 +90,12 @@ public class PptxTools implements AgentToolComponent {
     @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
     private boolean localMode;
 
+    /** dev-board#3049: the implicit label of files the AI makes. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcFileLabels aigcLabels;
+
+    public void setAigcLabelsForTest(com.checkba.service.aigc.AigcFileLabels labels) { this.aigcLabels = labels; }
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.own.OwnAiRouting ownAiRouting;
 
@@ -486,6 +492,7 @@ public class PptxTools implements AgentToolComponent {
             // 占位落盘与数据库登记放在同一事务里，消除 publish 看不到活跃事务占位或别人看不到它占位的并发窗口（dev-board#2706）
             long fileSize;
             try {
+                if (aigcLabels != null) aigcLabels.stamp(temp, "pptx", "pptx-generate", userId, conversationId);
                 fileSize = Files.size(temp);
             } catch (Exception e) {
                 log.warn("Generated PPTX could not be measured in project {}", projectId, LogSafe.trace(e));
@@ -761,6 +768,13 @@ public class PptxTools implements AgentToolComponent {
         Path folder = storageResolver.resolve(projectFileService.availablePlace(projectId, parentId, name).filePath()).getParent();
         Files.createDirectories(folder);
         return folder.resolve("~$awd-pptx-" + UUID.randomUUID() + ".tmp");
+    }
+
+    /** 补好的那份沿用原文件的 AIGC 标识；原文件没有（旧版本生成的）就按新生成的文件算（dev-board#3049）。 */
+    void labelRegeneratedDeck(com.checkba.model.entity.ProjectFile original, Path temp, Long userId, String conversationId) {
+        if (aigcLabels == null) return;
+        aigcLabels.carry(storageResolver.resolve(original.getFilePath()), "pptx", temp, "pptx");
+        aigcLabels.stamp(temp, "pptx", "pptx-complete", userId, conversationId);
     }
 
     /**
@@ -1184,6 +1198,7 @@ public class PptxTools implements AgentToolComponent {
             Files.createDirectories(projectDir);
             temp = projectDir.resolve(".pptx-export-" + UUID.randomUUID() + ".pptx");
             pptxServiceClient.downloadPptx(serviceUrl, temp.toString());
+            if (aigcLabels != null) aigcLabels.stamp(temp, "pptx", "pptx-export");
             long fileSize = Files.size(temp);
             ProjectFileService.NewFilePlace[] placedOut = new ProjectFileService.NewFilePlace[1];
             ProjectFile pf = publishAndRegister(temp, projectId, null, targetName, fileSize, placedOut);

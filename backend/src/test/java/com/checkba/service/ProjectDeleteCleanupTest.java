@@ -58,6 +58,7 @@ import java.util.concurrent.TimeoutException;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -107,6 +108,7 @@ class ProjectDeleteCleanupTest {
     @Autowired StorageServiceFactory storages;
     @Autowired ProjectRepoService repos;
     @Autowired EditLedgerFiles editLedger;
+    @Autowired com.checkba.service.aigc.AigcLabelLedger labels;
     @Autowired ProjectRagService rag;
     @Autowired MobileDirectoryPurgeMarkers purgeMarkers;
     @Autowired @Qualifier("memoryEmbeddingStore") EmbeddingStore<TextSegment> vectors;
@@ -141,6 +143,23 @@ class ProjectDeleteCleanupTest {
         projectService.deleteProject(gone);
 
         for (Path file : ofTheTalk) assertTrue(Files.exists(file), file + " 被误删");
+    }
+
+    /** AI 生成的文件的编号对回哪段对话（dev-board#3049），也随案卷删；别处还在用的那段对话留着。 */
+    @Test void labelRecordsOfItsConversationsGoWithTheCase() throws Exception {
+        long gone = project(), kept = project();
+        String goneTalk = talk(gone), keptTalk = talk(kept), shared = talk(gone);
+        message(kept, shared);
+        String a = UUID.randomUUID().toString(), b = UUID.randomUUID().toString(), c = UUID.randomUUID().toString();
+        labels.add(a, 9000L, goneTalk, "write-docx");
+        labels.add(b, 9000L, keptTalk, "write-docx");
+        labels.add(c, 9000L, shared, "write-docx");
+
+        projectService.deleteProject(gone);
+
+        assertNull(labels.find(a));
+        assertEquals(keptTalk, labels.find(b).conversationId());
+        assertEquals(shared, labels.find(c).conversationId());
     }
 
     /** 识别过的扫描件文字按文件内容存一份，两个案卷有同一份扫描件时共用（dev-board#3063）。 */

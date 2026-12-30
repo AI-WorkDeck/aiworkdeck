@@ -220,6 +220,8 @@ export default {
   "docGeneratorHint": "Quando attivo, i documenti che salvi o esporti mostrano [[brand]] e la sua versione in Proprietà - Applicazione. Questo è il campo standard che scrivono anche Word e WPS; non contiene informazioni personali (nessun autore, organizzazione o nome della macchina). Disattivarlo rimuove solo questo campo; «Autore» e «Ultima modifica di» (il tuo nome nelle revisioni) non dipendono da questa impostazione, quindi controlla le proprietà del documento prima della consegna se devono essere vuoti.",
   "docGeneratorCurrent": "Attualmente scritto: {application}",
   "docGeneratorSaveFailed": "Impossibile salvare l'impostazione, riprova",
+  "aigcLabelTitle": "Contrassegno nei file generati dall'IA",
+  "aigcLabelHint": "I file Word, PowerPoint, Excel, PDF e PNG che l'IA crea da zero contengono una proprietà denominata AIGC, che indica che il file è stato generato dall'IA. In Word il destinatario può vederla in File → Informazioni → Proprietà → Proprietà avanzate → Personalizza. Contiene il nome della società che fornisce il servizio e un numero casuale. Non contiene il nome della pratica, quello del cliente, il Suo nome o le Sue domande, e il destinatario non può risalirvi tramite il numero. Non è visibile nel testo né nella stampa. La proprietà rimane quando Lei modifica il file; se l'IA modifica soltanto un file già esistente, non ne viene aggiunta alcuna. I file generati con la Sua chiave o con un modello su questo computer non la contengono.",
   "logoutGroupTitle": "Accesso",
   "logoutGroupHint": "Questo computer smette di essere collegato al tuo account, consentendoti di accedere con un altro. I tuoi progetti e file locali restano al loro posto.",
   "languageGroupTitle": "Lingua",
