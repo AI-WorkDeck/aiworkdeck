@@ -3,7 +3,7 @@
 // Document editor domain: user-visible copy for LibreOfficeEditor / ReviewPanel /
 // DocDiffViewer / CompareDocDialog / VariablePanel / DrawioEditor.
 export default {
-  invalidDocxSave: "This save did not work. The earlier file is unchanged. Keep the document open and undo your last edit before saving again, or copy the content to a new document.",
+  invalidDocxSave: "This save did not work. The earlier file is unchanged. Keep the document open. Undo the last few edits one by one, retrying the save after each until it works.",
   officeToolNames: {
     "deadline_compute": "Compute deadline",
     "listAttachedFiles": "List turn attachments",
