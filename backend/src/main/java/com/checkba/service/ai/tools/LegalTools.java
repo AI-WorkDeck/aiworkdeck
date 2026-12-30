@@ -75,7 +75,7 @@ public class LegalTools implements AgentToolComponent {
     private static final java.util.regex.Pattern RETRY_LATER_EN = java.util.regex.Pattern.compile(
             "(?i)[,.;\\s]*(?:please\\s+)?(?:try\\s+again|retry)\\s+(?:later|shortly)[.!]?");
     private static final java.util.regex.Pattern PKULAW_900001_CODE =
-            java.util.regex.Pattern.compile("(?<![\\d第])900001(?![\\d元万元角分号条年])");
+            java.util.regex.Pattern.compile("(?<![\\d第])900001(?!\\s*[\\d元万角分号条年部项件份个页])");
     private static final java.util.regex.Pattern PKULAW_900001_JSON =
             java.util.regex.Pattern.compile("\"(?:code|error_code|errcode)\"\\s*:\\s*\"?900001\"?(?!\\d)");
     private static final java.util.regex.Pattern PKULAW_POINTS_HINT =
@@ -88,7 +88,7 @@ public class LegalTools implements AgentToolComponent {
                             + "|(?i:insufficient\\s+points|checking\\s+remaining\\s+points|points?\\s+(?:exhausted|depleted|insufficient))");
     private static final java.util.regex.Pattern PKULAW_LEADING_EXHAUSTED =
             java.util.regex.Pattern.compile(
-                    "^(?:[\\[\\(\\{]?\\s*[\"']?(?:错误码\\s*)?)?(?:900001\\b|积分(?:不足|用完|已用完|耗尽|余额不足)|可用积分不足|法宝积分(?:不足|用完|已用完|耗尽)|401\\s+checking\\s+remaining\\s+points|(?i:insufficient\\s+points))");
+                    "^(?:[\\[\\(\\{]?\\s*[\"']?(?:错误码\\s*)?)?(?:900001\\b(?!\\s*[元万角分号条年部项件份个页])|积分(?:不足|用完|已用完|耗尽|余额不足)|可用积分不足|法宝积分(?:不足|用完|已用完|耗尽)|401\\s+checking\\s+remaining\\s+points|(?i:insufficient\\s+points))");
 
     /**
      * 上游返回的是错误（而非参数校验错误——那种模型改参数还能救）时，换成一句明确的模型向说明。
@@ -167,7 +167,9 @@ public class LegalTools implements AgentToolComponent {
         if (t.contains("validation error for call[")) {
             return false;
         }
-        return t.startsWith("Error from MCP server") || t.contains("Unknown tool")
+        // 直连 MCP（StreamableHttpMcpProvider）的 HTTP 报错与连不上，同样是法源不可用（dev-board#3050）
+        return t.startsWith("Error from MCP server") || t.startsWith("Error calling MCP server")
+                || t.startsWith("Error calling MCP tool") || t.contains("Unknown tool")
                 || t.contains("MCP server has no credential")
                 || isPkulawCreditsExhausted(t);
     }
