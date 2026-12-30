@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "{who} ने केस फ़ाइल में {name} जोड़ा",
   "eventMemberRemoved": "{who} ने केस फ़ाइल से {name} हटाया",
   "eventMemberRoleChanged": "{who} ने {name} को {role} में बदला",
+  "eventOwnerTaken": "{who} ने प्रोजेक्ट की ज़िम्मेदारी संभाली",
+  "eventOwnerAssigned": "{who} ने {name} को ज़िम्मेदार बनाया",
   "mergeTabName": "मर्ज समीक्षा: {name}",
   "mergeHeadline": "मर्ज समीक्षा · {name} · {main} ने {mainCount} स्थान बदले · {other} ने {otherCount} स्थान बदले · {conflicts} पैराग्राफ़ दोनों पक्षों में बदले",
   "mergeHeadlineReadonly": "मर्ज किया गया ड्राफ़्ट (केवल पढ़ने के लिए) · {name}",

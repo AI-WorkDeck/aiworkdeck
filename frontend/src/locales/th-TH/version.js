@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "{who} เพิ่ม {name} เข้าในแฟ้มคดี",
   "eventMemberRemoved": "{who} นำ {name} ออกจากแฟ้มคดี",
   "eventMemberRoleChanged": "{who} เปลี่ยนบทบาทของ {name} เป็น {role}",
+  "eventOwnerTaken": "{who} รับช่วงดูแลโครงการแล้ว",
+  "eventOwnerAssigned": "{who} กำหนดให้ {name} เป็นผู้รับผิดชอบ",
   "mergeTabName": "ตรวจทานการรวม: {name}",
   "mergeHeadline": "ตรวจทานการรวม · {name} · {main} แก้ไข {mainCount} จุด · {other} แก้ไข {otherCount} จุด · ย่อหน้าเดียวกันที่แก้ไขทั้งสองฝั่ง {conflicts} จุด",
   "mergeHeadlineReadonly": "ฉบับร่างที่รวมแล้ว (อ่านอย่างเดียว) · {name}",
