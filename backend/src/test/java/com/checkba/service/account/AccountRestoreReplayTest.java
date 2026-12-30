@@ -92,7 +92,11 @@ public class AccountRestoreReplayTest {
     }
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
+        // This home outlives a test and a run, and the numbers start over: folders left there would be taken for older ones.
+        Path plugins = com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data");
+        assertTrue(plugins.toString().contains("test-home"), plugins.toString());
+        org.springframework.util.FileSystemUtils.deleteRecursively(plugins);
         when(website.signInChanges(anyLong())).thenReturn(new SignInChanges(List.of(), 0));
         when(website.deleteAccount(anyString())).thenReturn(new DeleteAccountResult(true, null, null));
         when(firms.firmOf(any())).thenReturn(new FirmLookup(FirmStanding.CONFIRMED_NO_FIRM, null));
