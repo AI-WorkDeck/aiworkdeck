@@ -352,8 +352,9 @@
   "panel.review.quoteCheckMany": "La tua raccolta contiene {n} preventivi. È stato usato il numero {i}, “{name}”, totale {total}. Conferma prima dell’invio.",
   "panel.review.overLimit": "L’avviso fissa un prezzo massimo di {limit}. In base alle tue tariffe risultano {total}. Un’offerta superiore al limite sarà esclusa.",
   "panel.review.overBudget": "L’avviso indica un budget di {limit}. In base alle tue tariffe risultano {total}. Un’offerta superiore al budget può essere esclusa.",
-  "panel.review.quotePending": "Il prezzo nella bozza è rimasto “[To be decided]”. Stabiliscilo e inseriscilo.",
-  "panel.review.limitUnsure": "Il prezzo massimo nell’avviso non è chiaro (forse annuale, unitario o senza unità) e non è stato confrontato. In base alle tue tariffe risultano {total}. Verificalo con l’avviso.",
+  "panel.review.quotePending": "Il prezzo nella bozza è rimasto “[To be decided]” e le tue note sul prezzo non sono state inserite nella bozza. Stabiliscilo e inseriscilo.",
+  "panel.review.limitUnsure": "Nell’avviso risulta: {list}. In base alle tue tariffe risultano {total}. Questi prezzi non sono chiari. Verificali di persona.",
+  "panel.review.shortNotice": "Il testo di questo avviso è molto breve. Controlla nell’avviso originale se manca qualche requisito.",
   "panel.export.quoteFrom": "Preventivo tratto da “{name}” nella tua raccolta. Conferma prima dell’invio",
   "panel.review.noRequirements": "Nel bando non sono stati trovati requisiti di qualificazione o di punteggio. Aggiungi i documenti di gara ufficiali.",
   "panel.rfp.noSourceLink": "Non c’è un link al bando originale. Cercalo per titolo sulla piattaforma di pubblicazione."

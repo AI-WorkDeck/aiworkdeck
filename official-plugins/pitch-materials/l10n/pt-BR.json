@@ -352,8 +352,9 @@
   "panel.review.quoteCheckMany": "Sua biblioteca tem {n} propostas de honorários. Foi usada a número {i}, “{name}”, total {total}. Confirme antes de enviar.",
   "panel.review.overLimit": "O aviso fixa um preço máximo de {limit}. Pela sua tabela, o total é {total}. Uma proposta acima do limite será desclassificada.",
   "panel.review.overBudget": "O aviso informa um orçamento de {limit}. Pela sua tabela, o total é {total}. Uma proposta acima do orçamento pode ser desclassificada.",
-  "panel.review.quotePending": "O preço no rascunho ficou como “[To be decided]”. Defina o valor e preencha.",
-  "panel.review.limitUnsure": "O preço máximo do aviso não está claro (pode ser anual, unitário ou sem unidade) e não foi comparado. Pela sua tabela, o total é {total}. Confira com o aviso.",
+  "panel.review.quotePending": "O preço no rascunho ficou como “[To be decided]”, e suas observações sobre o preço não entraram no rascunho. Defina o valor e preencha.",
+  "panel.review.limitUnsure": "Consta no aviso: {list}. Pela sua tabela, o total é {total}. Esses preços não estão claros. Confira você mesmo.",
+  "panel.review.shortNotice": "O texto deste aviso é muito curto. Confira no aviso original se falta algum requisito.",
   "panel.export.quoteFrom": "Honorários retirados de “{name}” na sua biblioteca. Confirme antes de enviar",
   "panel.review.noRequirements": "Não foram encontrados requisitos de habilitação ou pontuação no aviso. Adicione o edital oficial.",
   "panel.rfp.noSourceLink": "Não há link para o aviso original. Procure pelo título na plataforma de publicação."

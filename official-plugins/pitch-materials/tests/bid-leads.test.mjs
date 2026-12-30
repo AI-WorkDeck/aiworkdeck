@@ -759,7 +759,7 @@ test('UI-QA P0/P1/P2/Polish CSS contracts: dark-safe retry bar tokens, single-li
   assert.match(css, /\.pm-check input\[type="checkbox"\]\s*\{[^}]*accent-color:\s*var\(--awd-accent/)
 })
 
-test('公告里的最高限价与预算：认单位，先看限价，几处不同取最小', () => {
+test('公告里的最高限价与预算：认单位，先看限价，几处不同就不比', () => {
   const c = (s) => { const hit = leadsCore.priceCeiling(s); return hit && [hit.amount, hit.kind, hit.unsure] }
   assert.deepEqual(c('预算金额（元）：200000 最高限价（元）：180000 采购需求：查看'), [180000, 'cap', false])
   assert.deepEqual(c('- **预算金额**：50万元'), [500000, 'budget', false])
@@ -768,7 +768,7 @@ test('公告里的最高限价与预算：认单位，先看限价，几处不�
   assert.deepEqual(c('预算（万元）：20'), [200000, 'budget', false])
   assert.deepEqual(c('2027年度采购预算：20万元'), [200000, 'budget', false])
   const two = leadsCore.priceCeiling('一包最高限价：10万元；二包最高限价：30万元')
-  assert.deepEqual([two.amount, two.max], [100000, 300000])
+  assert.deepEqual([two.amount, two.unsure, two.found], [0, true, ['一包最高限价：10万元', '二包最高限价：30万元']])
   assert.equal(c('投标保证金2万元'), null)
   assert.equal(c('不设最高限价。标书费500元'), null)
   assert.equal(c(''), null)
@@ -781,9 +781,113 @@ test('限价认不准就说认不准：按年、按小时、单价、多年、�
     const hit = leadsCore.priceCeiling(s)
     assert.ok(hit && hit.unsure === true && !hit.amount, s + ' → ' + JSON.stringify(hit))
   }
-  // 限价认不准而预算写得清楚：预算照用，同时说明限价没认准
+  // 限价认不准时不退回去拿预算比，两个数都原样列出
   const both = leadsCore.priceCeiling('最高限价：10万元/年。预算金额：30万元')
-  assert.deepEqual([both.amount, both.kind, both.unsure], [300000, 'budget', true])
+  assert.deepEqual([both.amount, both.kind, both.unsure, both.found], [0, 'cap', true, ['最高限价：10万元/年', '预算金额：30万元']])
+})
+
+const zhText = JSON.parse(readFileSync(new URL('../l10n/zh-CN.json', import.meta.url), 'utf8'))
+const say = (key, vars) => String(zhText[key] || key).replace(/\{(\w+)\}/g, (_, k) => (vars && vars[k] != null ? String(vars[k]) : ''))
+const warn = (notice, total, extra) => {
+  const c = leadsCore.priceCeiling(notice)
+  return core.quoteWarnings(Object.assign({
+    quoteTotal: total, ceiling: c.amount, ceilingKind: c.kind, ceilingUnsure: c.unsure, ceilingFound: c.found
+  }, extra)).map(([k, v]) => say(k, v)).join('\n')
+}
+
+test('限价只在一个数、单位和口径都清楚时才比；其余一律列出原文，请律师自己核对', () => {
+  for (const [notice, listed] of [
+    ['本项目分两包：包1最高限价：20万元；包2最高限价：50万元。', ['包1最高限价：20万元', '包2最高限价：50万元']],
+    ['最高限价：包1：20万元；包2：50万元。', ['20万元', '50万元']],
+    ['最高限价：\n包1：20万元\n包2：50万元\n', ['20万元', '50万元']],
+    ['各包最高限价如下，包1：20万元，包2：50万元。', ['20万元', '50万元']],
+    ['最高限价：20万元；包2：50万元。', ['20万元', '50万元']],
+    ['本项目分为3个标段，最高限价：20万元。', ['20万元']],
+    ['最高限价：20万元。另文写明最高限价：30万元。', ['20万元', '30万元']],
+    ['预算金额：20万元；最高限价：按收费标准下浮20%（费率报价）。', ['预算金额：20万元', '下浮20%']],
+    ['预算金额：20万元；最高限价：详见附件。', ['预算金额：20万元', '详见附件']],
+    ['最高限价单位万元：300000元。', ['300000元']],
+    ['最高限价：30万元（30000元）。', ['30万元（30000元）']],
+    ['最高限价：人民币贰拾万元整（¥300000）。', ['¥300000']],
+    ['最高限价：单案不超过2万元。', ['单案不超过2万元']],
+    ['最高限价：固定费用20万元+风险代理5%。', ['固定费用20万元+风险代理5%']],
+    ['最高限价：20万元。本项目采用固定费用加风险代理。', ['20万元']],
+    ['最高限价：20万元，按年计。', ['20万元']],
+    ['最高限价：20万元、50万元。', ['20万元、50万元']],
+    ['最高限价：20万美元。', ['20万美元']],
+    ['最高限价：20万元（不含税）。', ['20万元（不含税）']],
+    ['最高限价：20万元，其中专项服务5万元。', ['20万元']],
+    ['最高限价（元/年）：200000', ['200000']],
+    ['三年服务期最高限价：60万元', ['三年服务期最高限价：60万元']],
+    ['最高限价：20万元;50万元', ['20万元;50万元']],
+    ['最高限价：20万元\n50万元', ['20万元 50万元']],
+    ['最高限价：20万元，超出部分按小时计费', ['超出部分按小时计费']],
+    ['最高限价：200千元', ['200千元']],
+    ['包 1 最高限价 20 万元；包 2 最高限价 50 万元', ['包 1 最高限价 20 万元', '包 2 最高限价 50 万元']]
+  ]) {
+    const c = leadsCore.priceCeiling(notice)
+    assert.deepEqual([c.amount, c.unsure], [0, true], notice + JSON.stringify(c))
+    const text = warn(notice, '¥600,000.00')
+    listed.forEach((x) => assert.ok(text.includes(x), notice + ' → ' + text))
+    assert.ok(text.includes('这几个价格认不准，请您自己核对'), text)
+    assert.ok(!/废标|待定/.test(text), text)
+  }
+})
+
+test('同一个限价写了几遍、带大写、后面接别的内容，仍算一个', () => {
+  for (const notice of ['最高限价：20万元。\n三、最高限价（元）：200000 采购需求：查看', '最高限价：20万元整（大写：贰拾万元整）。', '最高限价\n20万元\n', '最高限价：20 万 元', '最高限价：２０万元', '本项目预算30万元，最高限价20万元。',
+    '最高限价：20万元，投标保证金2万元。', '| 最高限价 | 20万元 |', '采购标段3最高限价：200000.00元', '不设最高限价。最高投标限价：20万元',
+    '投标报价超过最高限价的，按无效投标处理。最高限价：20万元。']) {
+    const c = leadsCore.priceCeiling(notice)
+    assert.deepEqual([c.amount, c.kind, c.unsure], [200000, 'cap', false], notice + JSON.stringify(c))
+    // 列出的原文再读一遍，结论不变
+    assert.equal(leadsCore.priceCeiling(c.found.join('\n')).amount, 200000)
+  }
+  for (const notice of ['采购预算编号：2027-001', '预算单位：某市水务局', '超过最高限价的，按无效投标处理']) assert.equal(leadsCore.priceCeiling(notice), null, notice)
+})
+
+test('数字来自预算的，任何提示都只叫预算', () => {
+  for (const [notice, total] of [['预算金额：30万元/年。', '¥370,800.00'], ['预算金额：30万元。', '¥370,800.00']]) {
+    const text = warn(notice, total, { quotePending: true })
+    assert.ok(text.includes('预算') && !text.includes('限价'), text)
+  }
+})
+
+test('报价待定：写明报价说明没有放进稿子；内部核对清单也写', () => {
+  const review = { quoteName: '固定费', quoteTotal: '¥370,800.00', quotePending: true, ceiling: 200000, ceilingKind: 'cap', ceilingUnsure: false, ceilingFound: ['最高限价：20万元'] }
+  assert.ok(warn('最高限价：20万元。', '¥370,800.00', { quotePending: true }).includes('您写的报价说明没有放进稿子'))
+  const rows = core.exportSheets({ items: [], draftReview: review }, {}, say, 'zh-CN')[0].rows.map((x) => x[2]).join('\n')
+  assert.ok(rows.includes('您写的报价说明没有放进稿子'), rows)
+})
+
+test('报价不是固定总价就不比：计时、风险代理、另行计费', () => {
+  const fixed = { name: '常年顾问固定费', note: '含日常咨询与合同审查。', items: [{ kind: 'fixed', label: '顾问费', amount: '300000' }] }
+  assert.equal(core.isFixedQuote(fixed), true)
+  assert.equal(core.isFixedQuote(Object.assign({}, fixed, { note: '另收回款金额5%的风险代理费。' })), false)
+  assert.equal(core.isFixedQuote(Object.assign({}, fixed, { note: '专项事务另行计费。' })), false)
+  assert.equal(core.isFixedQuote(Object.assign({}, fixed, { items: fixed.items.concat([{ kind: 'hourly', label: '专项', title: '合伙人', hours: '40' }]) })), false)
+  assert.equal(core.isFixedQuote(null), false)
+  const text = warn('最高限价：20万元。', '¥370,800.00', { quoteLoose: true })
+  assert.ok(text.includes('最高限价：20万元') && text.includes('请您自己核对') && !text.includes('废标'), text)
+})
+
+test('公告正文：只有空的、只有网址或指路话的才拦；拿不准的放行，并提醒正文很短', () => {
+  const title = '某市常年法律顾问招标公告'
+  for (const s of ['', '   ', 'https://www.ccgp.gov.cn/cggg/123.htm', '信息来源：https://www.ccgp.gov.cn/cggg/123.htm', title + '\n详见附件《招标文件.pdf》',
+    '详情请点击 https://example.gov.cn/notice/1 查看原文', 'Please see the official portal for full notice details.', '请登录 www.example.gov.cn 下载招标文件。']) {
+    assert.equal(leadsCore.hasNoticeBody(s, title), false, s)
+  }
+  for (const s of ['招常年法律顾问，预算15万元，2027年1月10日截止。', '招聘专项律师，要求执业满5年。', '服务范围：提供日常合同审核与诉讼代理。',
+    '某市水务局拟公开选聘2027年常年法律顾问，提供日常法律咨询、合同审核及行政复议代理服务，请有意向的律师事务所于本周五前送交书面材料。',
+    '选聘律所提供常年法律顾问服务，预算20万元详见附件，投标截止2027年1月15日请登录平台下载标书。',
+    '本公司拟聘请一家律师事务所担任年度法律顾问，要求成立满五年、专职律师十名以上，负责合同审查与诉讼代理，有意者请于一月二十日前提交方案。',
+    'https://www.ccgp.gov.cn/1.htm，选聘律师事务所一家']) {
+    assert.equal(leadsCore.hasNoticeBody(s, '选聘公告'), true, s)
+    assert.equal(leadsCore.isShortNotice(s, '选聘公告'), true, s)
+  }
+  assert.equal(leadsCore.isShortNotice('提供日常法律咨询、合同审核及行政复议代理服务。'.repeat(20), title), false)
+  const rows = core.exportSheets({ items: [], draftReview: { shortNotice: true } }, {}, say, 'zh-CN')[0].rows.map((x) => x[2]).join('\n')
+  assert.ok(rows.includes('这条公告正文很短'), rows)
 })
 
 test('有没有公告正文看内容不看长短：只有网址、标题、指路话的不算，很短但有内容的算', () => {

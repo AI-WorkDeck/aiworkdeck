@@ -352,8 +352,9 @@
   "panel.review.quoteCheckMany": "資料庫裡的報價方案共 {n} 個，用的是第 {i} 個「{name}」，合計 {total}。送出前請確認。",
   "panel.review.overLimit": "公告限價 {limit}，按您的收費標準算出 {total}，超過會廢標。",
   "panel.review.overBudget": "公告預算 {limit}，按您的收費標準算出 {total}，超過預算可能廢標。",
-  "panel.review.quotePending": "稿子裡的報價寫成了【待定】，請您定好報價再填。",
-  "panel.review.limitUnsure": "公告裡的限價無法確定（可能是按年、按單價，或沒寫清單位），沒有替您比對。按您的收費標準算出 {total}，請對照公告核對。",
+  "panel.review.quotePending": "稿子裡的報價寫成了【待定】，您寫的報價說明沒有放進稿子。請您定好報價再填。",
+  "panel.review.limitUnsure": "公告裡查到：{list}。按您的收費標準算出 {total}。這幾個價格無法確定，請您自己核對。",
+  "panel.review.shortNotice": "這則公告正文很短，請對照原公告看看有沒有漏掉的要求。",
   "panel.export.quoteFrom": "報價取自資料庫的「{name}」，送出前請確認",
   "panel.review.noRequirements": "公告裡沒有讀到資格或評分要求，請放入正式招標文件。",
   "panel.rfp.noSourceLink": "沒有原公告連結，請依標題到發布平台查找。"

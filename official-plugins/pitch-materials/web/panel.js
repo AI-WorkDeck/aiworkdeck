@@ -1049,6 +1049,7 @@
       bar.appendChild(el('p', { className: 'pm-review-status pm-warn', text: t(review.quoteCount > 1 ? 'panel.review.quoteCheckMany' : 'panel.review.quoteCheck',
         { name: review.quoteName, total: review.quoteTotal, n: review.quoteCount, i: review.quoteIndex }) }));
     }
+    if (review.shortNotice) bar.appendChild(el('p', { className: 'pm-review-status pm-warn', text: t('panel.review.shortNotice') }));
     core.quoteWarnings(review).forEach(([key, params, serious]) => {
       bar.appendChild(el('p', { className: 'pm-review-status ' + (serious ? 'pm-error' : 'pm-warn'), text: t(key, params) }));
     });
@@ -1832,7 +1833,8 @@
       if (kind === 'docx' && state.matrix.draftReview) {
         const q = state.library.quotes.find((x) => x.id === params.quoteId);
         state.matrix.draftReview = Object.assign({}, state.matrix.draftReview, {
-          auto: false, missing: res.missing || [], quoteName: q ? q.name : '', quoteTotal: String((res.quote && res.quote.total) || ''), quotePending: false
+          auto: false, missing: res.missing || [], quoteName: q ? q.name : '', quoteTotal: String((res.quote && res.quote.total) || ''), quotePending: false,
+          quoteLoose: !core.isFixedQuote(q)
         });
         saveMatrixSoon(projectGen);
       }

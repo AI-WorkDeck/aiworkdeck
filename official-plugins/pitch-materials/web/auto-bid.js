@@ -73,7 +73,7 @@
   }
 
   /** 审阅条要用的几项随对照表一起存，重开面板后还在。 */
-  function reviewOf(genRes, library, quoteId, ceiling) {
+  function reviewOf(core, genRes, library, quoteId, ceiling) {
     const quotes = (library && library.quotes) || [];
     return {
       auto: true,
@@ -84,10 +84,18 @@
       quoteTotal: String((genRes.quote && genRes.quote.total) || ''),
       quotePending: !!(genRes.quote && genRes.quote.pending),
       ceiling: ceiling ? ceiling.amount : 0,
-      ceilingMax: ceiling ? ceiling.max : 0,
       ceilingKind: ceiling ? ceiling.kind : '',
-      ceilingUnsure: !!(ceiling && ceiling.unsure)
+      ceilingUnsure: !!(ceiling && ceiling.unsure),
+      ceilingMixed: !!(ceiling && ceiling.mixed),
+      ceilingFound: ceiling ? ceiling.found : [],
+      quoteLoose: !core.isFixedQuote(quotes.find((q) => q.id === quoteId))
     };
+  }
+
+  /** 交给成稿工具比对的限价：公告的数认得清、报价也是固定总价时才有，否则 0（不比）。 */
+  function limitFor(core, library, quoteId, ceiling) {
+    const quote = ((library && library.quotes) || []).find((q) => q.id === quoteId);
+    return ceiling && core.isFixedQuote(quote) ? ceiling.amount : 0;
   }
 
   async function tryFetchSharedEntries(host, queryText) {
@@ -323,6 +331,7 @@
       if (onProgress) onProgress('archiveNotice', {});
       let detailedLead = Object.assign({}, lead);
       let noticeMd = '';
+      let shortNotice = false;
       const lastTry = await readStorageJson(host, pendingKey, null);
       // 收过一次费的不再收：没有正文的直接说明，归档过的读归档（待办记录可能已被另一条标讯占用）
       const known = await leadMapping(host, accountKey, lead.leadId);
@@ -337,6 +346,7 @@
         try {
           noticeMd = String(((await host.files.read(kept)) || {}).content || '');
           if (noticeMd) noticePath = kept;
+          shortNotice = !!(known && known.shortNotice);
         } catch (e) { /* 当作文件不见了 */ }
         // 重新读正文要再付一次费：先停下，让面板把价格显示出来，律师点了再读
         if (!noticePath) {
@@ -381,7 +391,8 @@
           reuseExisting: true
         });
         noticePath = archived.path;
-        await saveLeadMapping(host, compactLead, projectId, leadsCore, accountKey, { noticePath });
+        shortNotice = leadsCore.isShortNotice(detailedLead.fullText, detailedLead.title);
+        await saveLeadMapping(host, compactLead, projectId, leadsCore, accountKey, { noticePath, shortNotice });
         if (lastTry) await saveStorageJson(host, pendingKey, Object.assign({}, lastTry, { lead: compactLead, noticePath }));
       }
       const bidTitle = leadsCore.cleanBidTitle(detailedLead.title);
@@ -462,7 +473,7 @@
           qualificationIds: rec.qualifications,
           serviceIds: rec.services,
           quoteId,
-          quoteLimit: ceiling ? ceiling.amount : 0,
+          quoteLimit: limitFor(core, library, quoteId, ceiling),
           outward: true,
           hideAmounts: false,
           includeMatrix: true,
@@ -478,7 +489,7 @@
         : await captureDraftSignature(host, genRes, leadsCore);
       autoDraftForRetry = autoDraft;
       if (autoDraft) matrix.autoDraft = autoDraft;
-      matrix.draftReview = reviewOf(genRes, library, quoteId, ceiling);
+      matrix.draftReview = Object.assign(reviewOf(core, genRes, library, quoteId, ceiling), { shortNotice });
       await callTool('matrix.save', { matrix });
 
       const usedCloudIds = externalCredentials.concat(externalLawyers).map((x) => x.cloudId).filter(Boolean);
@@ -604,10 +615,10 @@
     await callTool('matrix.save', { matrix: merged.matrix });
 
     let regenerated = null;
-    // 正式文件里没写限价时，沿用公告里的
+    // 公告里查到的价格原文与正式文件一起看：两边不一致时都列出来，不比
     const before = (existingMatrix && existingMatrix.draftReview) || {};
-    const ceiling = leadsCore.priceCeiling(text)
-      || { amount: before.ceiling || 0, max: before.ceilingMax || 0, kind: before.ceilingKind || '', unsure: !!before.ceilingUnsure };
+    const ceiling = leadsCore.priceCeiling((before.ceilingFound || []).concat(String(text || '')).join('\n'));
+    if (ceiling && before.ceilingMixed) Object.assign(ceiling, { amount: 0, unsure: true, mixed: true });
     let autoDraft = merged.matrix.autoDraft || null;
     if (!draftManuallyEdited) {
       if (onProgress) onProgress('generate', {});
@@ -634,7 +645,7 @@
           qualificationIds: rec.qualifications,
           serviceIds: rec.services,
           quoteId,
-          quoteLimit: ceiling.amount,
+          quoteLimit: limitFor(core, normLib, quoteId, ceiling),
           outward: true,
           hideAmounts: false,
           includeMatrix: true,
@@ -645,7 +656,7 @@
       autoDraft = (canReuse && existingAutoDraft)
         ? existingAutoDraft
         : await captureDraftSignature(host, regenerated, leadsCore);
-      merged.matrix.draftReview = reviewOf(regenerated, normLib, resolveQuoteId(prefs, normLib), ceiling);
+      merged.matrix.draftReview = reviewOf(core, regenerated, normLib, resolveQuoteId(prefs, normLib), ceiling);
       if (autoDraft) {
         merged.matrix.autoDraft = autoDraft;
         // B1: Persistence failure on dropped-RFP signature MUST propagate with recoverable draft ref!
@@ -757,6 +768,7 @@
     const old = next[String(lead.leadId)] || {};
     const kept = Object.assign({
       noBody: !!old.noBody,
+      shortNotice: !!old.shortNotice,
       noticePath: (String(old.projectId) === String(projectId) && old.noticePath) || ''
     }, paid);
     next[String(lead.leadId)] = {
@@ -766,6 +778,7 @@
       createdAt: new Date().toISOString()
     };
     if (kept.noBody) next[String(lead.leadId)].noBody = true;
+    if (kept.shortNotice) next[String(lead.leadId)].shortNotice = true;
     if (kept.noticePath) next[String(lead.leadId)].noticePath = String(kept.noticePath).slice(0, 260);
     const keys = Object.keys(next);
     if (keys.length > 60) {

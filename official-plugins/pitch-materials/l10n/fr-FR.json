@@ -352,8 +352,9 @@
   "panel.review.quoteCheckMany": "Votre bibliothèque contient {n} modèles d’honoraires. Celui utilisé est le n° {i}, « {name} », total {total}. Veuillez confirmer avant l’envoi.",
   "panel.review.overLimit": "L’avis fixe un prix plafond de {limit}. Votre barème donne {total}. Une offre au-dessus du plafond sera rejetée.",
   "panel.review.overBudget": "L’avis indique un budget de {limit}. Votre barème donne {total}. Une offre au-dessus du budget peut être rejetée.",
-  "panel.review.quotePending": "Le prix dans le projet est laissé à « [To be decided] ». Fixez-le puis complétez-le.",
-  "panel.review.limitUnsure": "Le prix plafond de l’avis n’est pas clair (peut-être par an, prix unitaire ou sans unité) et n’a pas été comparé. Votre barème donne {total}. Vérifiez-le dans l’avis.",
+  "panel.review.quotePending": "Le prix dans le projet est laissé à « [To be decided] » et vos notes sur le prix n’ont pas été reprises dans le projet. Fixez-le puis complétez-le.",
+  "panel.review.limitUnsure": "Trouvé dans l’avis : {list}. Votre barème donne {total}. Ces prix ne sont pas clairs. Vérifiez-les vous-même.",
+  "panel.review.shortNotice": "Le texte de cet avis est très court. Vérifiez dans l’avis d’origine qu’aucune exigence ne manque.",
   "panel.export.quoteFrom": "Honoraires tirés de « {name} » dans votre bibliothèque. Veuillez confirmer avant l’envoi",
   "panel.review.noRequirements": "Aucune exigence de qualification ou de notation trouvée dans l’avis. Ajoutez le dossier de consultation officiel.",
   "panel.rfp.noSourceLink": "Pas de lien vers l’avis d’origine. Recherchez-le par son titre sur la plateforme de publication."

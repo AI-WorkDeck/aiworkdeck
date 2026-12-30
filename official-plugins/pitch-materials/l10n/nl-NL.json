@@ -352,8 +352,9 @@
   "panel.review.quoteCheckMany": "Uw bibliotheek bevat {n} honorariumvoorstellen. Nummer {i}, “{name}”, is gebruikt, totaal {total}. Controleer dit voor verzending.",
   "panel.review.overLimit": "De aankondiging noemt een maximumprijs van {limit}. Volgens uw tarieven komt het op {total}. Een hogere inschrijving wordt afgewezen.",
   "panel.review.overBudget": "De aankondiging noemt een budget van {limit}. Volgens uw tarieven komt het op {total}. Een inschrijving boven het budget kan worden afgewezen.",
-  "panel.review.quotePending": "De prijs in het concept staat op “[To be decided]”. Bepaal de prijs en vul die in.",
-  "panel.review.limitUnsure": "De maximumprijs in de aankondiging is onduidelijk (mogelijk per jaar, een eenheidsprijs of zonder eenheid) en is niet vergeleken. Volgens uw tarieven komt het op {total}. Controleer dit met de aankondiging.",
+  "panel.review.quotePending": "De prijs in het concept staat op “[To be decided]” en uw toelichting op de prijs is niet in het concept opgenomen. Bepaal de prijs en vul die in.",
+  "panel.review.limitUnsure": "Gevonden in de aankondiging: {list}. Volgens uw tarieven komt het op {total}. Deze prijzen zijn niet duidelijk. Controleer ze zelf.",
+  "panel.review.shortNotice": "De tekst van deze aankondiging is erg kort. Controleer in de oorspronkelijke aankondiging of er eisen ontbreken.",
   "panel.export.quoteFrom": "Offerte overgenomen uit “{name}” in uw bibliotheek. Controleer dit voor verzending",
   "panel.review.noRequirements": "In de aankondiging zijn geen geschiktheids- of beoordelingseisen gevonden. Voeg de officiële aanbestedingsstukken toe.",
   "panel.rfp.noSourceLink": "Er is geen link naar de oorspronkelijke aankondiging. Zoek op titel op het publicatieplatform."

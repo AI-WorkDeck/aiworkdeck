@@ -352,8 +352,9 @@
   "panel.review.quoteCheckMany": "Kitaplığınızda {n} ücret teklifi var. {i}. teklif olan “{name}” kullanıldı, toplam {total}. Göndermeden önce onaylayın.",
   "panel.review.overLimit": "İlandaki azami fiyat {limit}. Ücret tarifenize göre toplam {total}. Sınırı aşan teklif reddedilir.",
   "panel.review.overBudget": "İlandaki bütçe {limit}. Ücret tarifenize göre toplam {total}. Bütçeyi aşan teklif reddedilebilir.",
-  "panel.review.quotePending": "Taslaktaki fiyat “[To be decided]” olarak bırakıldı. Fiyatı belirleyip doldurun.",
-  "panel.review.limitUnsure": "İlandaki azami fiyat net değil (yıllık, birim fiyat veya birimsiz olabilir), bu yüzden karşılaştırılmadı. Ücret tarifenize göre toplam {total}. Lütfen ilanla karşılaştırın.",
+  "panel.review.quotePending": "Taslaktaki fiyat “[To be decided]” olarak bırakıldı ve fiyat notlarınız taslağa eklenmedi. Fiyatı belirleyip doldurun.",
+  "panel.review.limitUnsure": "İlanda bulunanlar: {list}. Ücret tarifenize göre toplam {total}. Bu fiyatlar net değil. Lütfen kendiniz kontrol edin.",
+  "panel.review.shortNotice": "Bu ilanın metni çok kısa. Eksik bir şart olup olmadığını asıl ilandan kontrol edin.",
   "panel.export.quoteFrom": "Teklif, kitaplığınızdaki “{name}” kaydından alındı. Göndermeden önce onaylayın",
   "panel.review.noRequirements": "İlanda yeterlik veya puanlama koşulu bulunamadı. Resmî ihale dokümanını ekleyin.",
   "panel.rfp.noSourceLink": "Asıl ilanın bağlantısı yok. Yayın platformunda başlığıyla arayın."

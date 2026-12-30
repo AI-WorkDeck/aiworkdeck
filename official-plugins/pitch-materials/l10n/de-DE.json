@@ -352,8 +352,9 @@
   "panel.review.quoteCheckMany": "Ihre Bibliothek enthält {n} Honorarangebote. Verwendet wird Nummer {i}, „{name}“, Gesamtbetrag {total}. Bitte vor dem Versand bestätigen.",
   "panel.review.overLimit": "Die Bekanntmachung nennt eine Preisobergrenze von {limit}. Nach Ihrem Gebührensatz ergeben sich {total}. Angebote über der Grenze werden ausgeschlossen.",
   "panel.review.overBudget": "Die Bekanntmachung nennt ein Budget von {limit}. Nach Ihrem Gebührensatz ergeben sich {total}. Angebote über dem Budget können ausgeschlossen werden.",
-  "panel.review.quotePending": "Das Honorar im Entwurf steht auf „[To be decided]“. Bitte legen Sie es fest und tragen Sie es ein.",
-  "panel.review.limitUnsure": "Die Preisobergrenze in der Bekanntmachung ist unklar (eventuell pro Jahr, Einzelpreis oder ohne Einheit) und wurde nicht verglichen. Nach Ihrem Gebührensatz ergeben sich {total}. Bitte mit der Bekanntmachung abgleichen.",
+  "panel.review.quotePending": "Das Honorar im Entwurf steht auf „[To be decided]“, und Ihre Honorarhinweise wurden nicht in den Entwurf übernommen. Bitte legen Sie es fest und tragen Sie es ein.",
+  "panel.review.limitUnsure": "In der Bekanntmachung gefunden: {list}. Nach Ihrem Gebührensatz ergeben sich {total}. Diese Preise ließen sich nicht sicher zuordnen. Bitte prüfen Sie sie selbst.",
+  "panel.review.shortNotice": "Der Text dieser Bekanntmachung ist sehr kurz. Bitte prüfen Sie in der Originalbekanntmachung, ob Anforderungen fehlen.",
   "panel.export.quoteFrom": "Angebot aus „{name}“ in Ihrer Bibliothek übernommen. Bitte vor dem Versand bestätigen",
   "panel.review.noRequirements": "In der Bekanntmachung wurden keine Eignungs- oder Bewertungskriterien gefunden. Bitte fügen Sie die Vergabeunterlagen hinzu.",
   "panel.rfp.noSourceLink": "Kein Link zur Originalbekanntmachung. Bitte suchen Sie den Titel auf der Veröffentlichungsplattform."

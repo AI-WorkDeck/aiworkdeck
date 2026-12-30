@@ -352,8 +352,9 @@
   "panel.review.quoteCheckMany": "Su biblioteca tiene {n} propuestas de honorarios. Se usa la número {i}, «{name}», total {total}. Confírmela antes de enviar.",
   "panel.review.overLimit": "El anuncio fija un precio máximo de {limit}. Según su tarifa resultan {total}. Una oferta por encima del máximo será rechazada.",
   "panel.review.overBudget": "El anuncio indica un presupuesto de {limit}. Según su tarifa resultan {total}. Una oferta por encima del presupuesto puede ser rechazada.",
-  "panel.review.quotePending": "El precio del borrador queda como «[To be decided]». Decídalo y complételo.",
-  "panel.review.limitUnsure": "El precio máximo del anuncio no está claro (puede ser anual, unitario o sin unidad) y no se comparó. Según su tarifa resultan {total}. Compruébelo con el anuncio.",
+  "panel.review.quotePending": "El precio del borrador queda como «[To be decided]» y sus notas sobre el precio no se incluyeron en el borrador. Decídalo y complételo.",
+  "panel.review.limitUnsure": "En el anuncio figura: {list}. Según su tarifa resultan {total}. Estos precios no están claros. Compruébelos usted mismo.",
+  "panel.review.shortNotice": "El texto de este anuncio es muy corto. Compruebe en el anuncio original si falta algún requisito.",
   "panel.export.quoteFrom": "Honorarios tomados de «{name}» de su biblioteca. Confírmelos antes de enviar",
   "panel.review.noRequirements": "No se encontraron requisitos de solvencia ni de puntuación en el anuncio. Añada los pliegos oficiales.",
   "panel.rfp.noSourceLink": "No hay enlace al anuncio original. Búsquelo por el título en la plataforma de publicación."

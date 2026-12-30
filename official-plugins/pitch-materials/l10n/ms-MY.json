@@ -352,8 +352,9 @@
   "panel.review.quoteCheckMany": "Pustaka anda mempunyai {n} sebut harga yuran. Yang digunakan ialah nombor {i}, “{name}”, jumlah {total}. Sila sahkan sebelum menghantar.",
   "panel.review.overLimit": "Had harga dalam notis ialah {limit}. Mengikut kadar anda jumlahnya {total}. Bidaan melebihi had akan ditolak.",
   "panel.review.overBudget": "Bajet dalam notis ialah {limit}. Mengikut kadar anda jumlahnya {total}. Bidaan melebihi bajet mungkin ditolak.",
-  "panel.review.quotePending": "Harga dalam draf dibiarkan sebagai “[To be decided]”. Sila tetapkan harga dan isikan.",
-  "panel.review.limitUnsure": "Had harga dalam notis tidak jelas (mungkin setahun, harga seunit atau tanpa unit), jadi ia tidak dibandingkan. Mengikut kadar anda jumlahnya {total}. Sila semak dengan notis.",
+  "panel.review.quotePending": "Harga dalam draf dibiarkan sebagai “[To be decided]”, dan catatan harga anda tidak dimasukkan ke dalam draf. Sila tetapkan harga dan isikan.",
+  "panel.review.limitUnsure": "Ditemui dalam notis: {list}. Mengikut kadar anda jumlahnya {total}. Harga-harga ini tidak jelas. Sila semak sendiri.",
+  "panel.review.shortNotice": "Teks notis ini sangat pendek. Sila semak notis asal jika ada syarat yang tertinggal.",
   "panel.export.quoteFrom": "Sebut harga diambil daripada “{name}” dalam pustaka anda. Sila sahkan sebelum menghantar",
   "panel.review.noRequirements": "Tiada syarat kelayakan atau pemarkahan ditemui dalam notis. Tambahkan dokumen tender rasmi.",
   "panel.rfp.noSourceLink": "Tiada pautan ke notis asal. Cari mengikut tajuk di platform penerbitan."

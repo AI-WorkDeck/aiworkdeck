@@ -352,8 +352,9 @@
   "panel.review.quoteCheckMany": "Thư viện của bạn có {n} phương án báo giá. Bản nháp dùng phương án số {i}, “{name}”, tổng {total}. Vui lòng xác nhận trước khi gửi.",
   "panel.review.overLimit": "Giá trần trong thông báo là {limit}. Theo biểu phí của bạn, tổng là {total}. Báo giá vượt trần sẽ bị loại.",
   "panel.review.overBudget": "Ngân sách trong thông báo là {limit}. Theo biểu phí của bạn, tổng là {total}. Báo giá vượt ngân sách có thể bị loại.",
-  "panel.review.quotePending": "Giá trong bản nháp để là “[To be decided]”. Hãy quyết định giá rồi điền vào.",
-  "panel.review.limitUnsure": "Giá trần trong thông báo không rõ (có thể theo năm, đơn giá hoặc không ghi đơn vị) nên chưa so sánh. Theo biểu phí của bạn, tổng là {total}. Hãy đối chiếu với thông báo.",
+  "panel.review.quotePending": "Giá trong bản nháp để là “[To be decided]”, và ghi chú về giá của bạn không được đưa vào bản nháp. Hãy quyết định giá rồi điền vào.",
+  "panel.review.limitUnsure": "Tìm thấy trong thông báo: {list}. Theo biểu phí của bạn, tổng là {total}. Các mức giá này không rõ ràng. Hãy tự kiểm tra.",
+  "panel.review.shortNotice": "Nội dung thông báo này rất ngắn. Hãy xem thông báo gốc để kiểm tra có thiếu yêu cầu nào không.",
   "panel.export.quoteFrom": "Báo giá lấy từ “{name}” trong thư viện của bạn. Vui lòng xác nhận trước khi gửi",
   "panel.review.noRequirements": "Không tìm thấy yêu cầu năng lực hoặc chấm điểm trong thông báo. Hãy thêm hồ sơ mời thầu chính thức.",
   "panel.rfp.noSourceLink": "Không có liên kết đến thông báo gốc. Hãy tìm theo tiêu đề trên nền tảng đăng tải."

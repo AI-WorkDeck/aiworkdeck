@@ -352,8 +352,9 @@
   "panel.review.quoteCheckMany": "资料库里的报价方案共 {n} 个，用的是第 {i} 个“{name}”，合计 {total}。发出前请确认。",
   "panel.review.overLimit": "公告限价 {limit}，按您的收费标准算出 {total}，超过会废标。",
   "panel.review.overBudget": "公告预算 {limit}，按您的收费标准算出 {total}，超过预算可能废标。",
-  "panel.review.quotePending": "稿子里的报价写成了“【待定】”，请您定好报价再填。",
-  "panel.review.limitUnsure": "公告里的限价认不准（可能是按年、按单价，或没写清单位），没有替您比对。按您的收费标准算出 {total}，请对照公告核对。",
+  "panel.review.quotePending": "稿子里的报价写成了“【待定】”，您写的报价说明没有放进稿子。请您定好报价再填。",
+  "panel.review.limitUnsure": "公告里查到：{list}。按您的收费标准算出 {total}。这几个价格认不准，请您自己核对。",
+  "panel.review.shortNotice": "这条公告正文很短，请对照原公告看看有没有漏掉的要求。",
   "panel.export.quoteFrom": "报价取自资料库的“{name}”，发出前请确认",
   "panel.review.noRequirements": "公告里没有读到资格或评分要求，请放入正式招标文件。",
   "panel.rfp.noSourceLink": "没有原公告链接，请按标题到发布平台查找。"

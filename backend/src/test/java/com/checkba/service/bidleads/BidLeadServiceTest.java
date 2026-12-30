@@ -490,6 +490,34 @@ class BidLeadServiceTest {
         assertEquals(1, paidBy.size());
     }
 
+    /** 核对过账户之后、发出之前才换账户：不论换在哪一步，都不许由后换上的账户付款。 */
+    @Test
+    void switchingAccountsHalfwayNeverChargesTheOtherAccount() throws Exception {
+        java.util.List<String> paidBy = new java.util.ArrayList<>();
+        when(gateway.call(eq("qichacha"), anyString(), anyMap(), eq(60))).thenAnswer(inv -> {
+            paidBy.add(String.valueOf(PaidCallScope.payer()));
+            return sseResult("{\"标讯列表\":[]}");
+        });
+        for (int step = 1; step <= 8; step++) {
+            int sameUntil = step;
+            for (boolean search : new boolean[]{true, false}) {
+                AtomicInteger asked = new AtomicInteger();
+                when(accountService.payer()).thenAnswer(inv ->
+                        asked.incrementAndGet() <= sameUntil ? "cn:acct-1#gen-1" : "cn:acct-2#gen-2");
+                try {
+                    PaidCallScope.call("cn:acct-1#gen-1", () -> search
+                            ? service.search(8L, QUERY, PRICE) : service.detail(8L, "L" + sameUntil, PRICE));
+                } catch (PluginMcpException refused) {
+                    assertEquals("price_not_shown", refused.code());
+                } catch (RuntimeException emptyAnswer) {
+                    // 空回复读不出详情，不是这里要看的
+                }
+            }
+        }
+        assertTrue(paidBy.stream().allMatch("cn:acct-1#gen-1"::equals), paidBy.toString());
+        assertFalse(paidBy.isEmpty());
+    }
+
     @Test
     void identicalSearchesAtTheSameMomentAreChargedOnce() throws Exception {
         CountDownLatch entered = new CountDownLatch(1);

@@ -352,8 +352,9 @@
   "panel.review.quoteCheckMany": "ライブラリには見積案が {n} 件あり、{i} 件目の「{name}」を使用しています。合計 {total}。送付前にご確認ください。",
   "panel.review.overLimit": "公告の上限価格は {limit}、貴所の料金基準では {total} です。上限を超えると失格になります。",
   "panel.review.overBudget": "公告の予算は {limit}、貴所の料金基準では {total} です。予算を超えると失格になる場合があります。",
-  "panel.review.quotePending": "下書きの見積金額は「[To be decided]」のままです。金額を決めて記入してください。",
-  "panel.review.limitUnsure": "公告の上限価格がはっきりしないため（年額、単価、単位の記載なしなど）、比較していません。貴所の料金基準では {total} です。公告と照合してください。",
+  "panel.review.quotePending": "下書きの見積金額は「[To be decided]」のままで、見積の説明は下書きに入れていません。金額を決めて記入してください。",
+  "panel.review.limitUnsure": "公告の記載：{list}。貴所の料金基準では {total} です。これらの価格は確定できないため、ご自身で確認してください。",
+  "panel.review.shortNotice": "この公告の本文はとても短いです。元の公告で、抜けている要件がないか確認してください。",
   "panel.export.quoteFrom": "見積はライブラリの「{name}」から引用しています。送付前にご確認ください",
   "panel.review.noRequirements": "公告に資格要件や評価基準が見つかりませんでした。正式な入札説明書を追加してください。",
   "panel.rfp.noSourceLink": "元の公告へのリンクはありません。公開プラットフォームで件名から検索してください。"

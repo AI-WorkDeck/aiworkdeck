@@ -352,8 +352,9 @@
   "panel.review.quoteCheckMany": "자료실에 견적안이 {n}개 있으며 {i}번째 “{name}”을(를) 사용했습니다. 합계 {total}. 보내기 전에 확인하세요.",
   "panel.review.overLimit": "공고의 상한 가격은 {limit}, 귀 사무소의 요금 기준으로는 {total}입니다. 상한을 넘으면 탈락합니다.",
   "panel.review.overBudget": "공고의 예산은 {limit}, 귀 사무소의 요금 기준으로는 {total}입니다. 예산을 넘으면 탈락할 수 있습니다.",
-  "panel.review.quotePending": "초안의 견적 금액은 “[To be decided]”로 남겨 두었습니다. 금액을 정해 입력하세요.",
-  "panel.review.limitUnsure": "공고의 상한 가격이 분명하지 않아(연간, 단가 또는 단위 미기재일 수 있음) 비교하지 않았습니다. 귀 사무소의 요금 기준으로는 {total}입니다. 공고와 대조해 주세요.",
+  "panel.review.quotePending": "초안의 견적 금액은 “[To be decided]”로 남겨 두었고, 작성하신 견적 설명은 초안에 넣지 않았습니다. 금액을 정해 입력하세요.",
+  "panel.review.limitUnsure": "공고에서 찾은 내용: {list}. 귀 사무소의 요금 기준으로는 {total}입니다. 이 가격들은 확실하지 않으니 직접 확인해 주세요.",
+  "panel.review.shortNotice": "이 공고의 본문은 매우 짧습니다. 원래 공고에서 빠진 요건이 없는지 확인해 주세요.",
   "panel.export.quoteFrom": "견적은 자료실의 “{name}”에서 가져왔습니다. 보내기 전에 확인하세요",
   "panel.review.noRequirements": "공고에서 자격 또는 평가 요건을 찾지 못했습니다. 정식 입찰 문서를 추가하세요.",
   "panel.rfp.noSourceLink": "원본 공고 링크가 없습니다. 게시 플랫폼에서 제목으로 찾아보세요."

@@ -352,8 +352,9 @@
   "panel.review.quoteCheckMany": "Pustaka Anda memiliki {n} penawaran biaya. Yang dipakai adalah nomor {i}, “{name}”, total {total}. Harap konfirmasi sebelum mengirim.",
   "panel.review.overLimit": "Batas harga dalam pengumuman {limit}. Menurut tarif Anda totalnya {total}. Penawaran di atas batas akan ditolak.",
   "panel.review.overBudget": "Anggaran dalam pengumuman {limit}. Menurut tarif Anda totalnya {total}. Penawaran di atas anggaran dapat ditolak.",
-  "panel.review.quotePending": "Harga dalam draf dibiarkan “[To be decided]”. Tentukan harganya lalu isi.",
-  "panel.review.limitUnsure": "Batas harga dalam pengumuman tidak jelas (mungkin per tahun, harga satuan, atau tanpa satuan), jadi tidak dibandingkan. Menurut tarif Anda totalnya {total}. Periksa dengan pengumuman.",
+  "panel.review.quotePending": "Harga dalam draf dibiarkan “[To be decided]”, dan catatan harga Anda tidak dimasukkan ke draf. Tentukan harganya lalu isi.",
+  "panel.review.limitUnsure": "Ditemukan dalam pengumuman: {list}. Menurut tarif Anda totalnya {total}. Harga-harga ini tidak jelas. Harap periksa sendiri.",
+  "panel.review.shortNotice": "Teks pengumuman ini sangat pendek. Periksa pengumuman asli apakah ada persyaratan yang terlewat.",
   "panel.export.quoteFrom": "Penawaran diambil dari “{name}” di pustaka Anda. Harap konfirmasi sebelum mengirim",
   "panel.review.noRequirements": "Tidak ditemukan syarat kualifikasi atau penilaian dalam pengumuman. Tambahkan dokumen tender resmi.",
   "panel.rfp.noSourceLink": "Tidak ada tautan ke pengumuman asli. Cari berdasarkan judul di platform penerbit."

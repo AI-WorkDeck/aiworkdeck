@@ -477,16 +477,25 @@
     return Number(String(review.quoteTotal).replace(/[^0-9.]/g, '')) > review.ceiling;
   }
 
+  /** 报价是不是一个确定的总价：每项都是固定金额，说明里也没有计时、风险或另行收费。 */
+  function isFixedQuote(quote) {
+    const q = quote || {};
+    const items = Array.isArray(q.items) ? q.items : [];
+    if (!items.length || items.some((x) => x && x.kind === 'hourly')) return false;
+    return !/风险|提成|费率|另(?:行|计|收|加)|实报实销|按[次件年月]|每|[%％]/.test([q.name, q.note].concat(items.map((x) => x && x.label)).join(' '));
+  }
+
   /** 报价要提醒律师的几句，审阅条与内部核对清单共用：[词条, 参数, 是否红字]。 */
   function quoteWarnings(review) {
     const r = review || {};
-    const params = { total: r.quoteTotal, limit: yuanText(r.ceiling || 0) };
+    const found = Array.isArray(r.ceilingFound) ? r.ceilingFound : [];
     const out = [];
-    const over = overCeiling(r);
-    const between = over && r.ceilingMax > r.ceiling && !overCeiling(Object.assign({}, r, { ceiling: r.ceilingMax }));
-    if (over && !between) out.push([r.ceilingKind === 'budget' ? 'panel.review.overBudget' : 'panel.review.overLimit', params, true]);
-    if (r.quoteTotal && (between || (r.ceilingUnsure && !over))) out.push(['panel.review.limitUnsure', params, false]);
-    if (r.quotePending) out.push(['panel.review.quotePending', params, true]);
+    if (r.quoteTotal && (r.ceilingUnsure || (r.quoteLoose && r.ceiling))) {
+      out.push(['panel.review.limitUnsure', { total: r.quoteTotal, list: found.join('；') }, false]);
+    } else if (overCeiling(r)) {
+      out.push([r.ceilingKind === 'budget' ? 'panel.review.overBudget' : 'panel.review.overLimit', { total: r.quoteTotal, limit: yuanText(r.ceiling) }, true]);
+    }
+    if (r.quotePending) out.push(['panel.review.quotePending', {}, true]);
     return out;
   }
 
@@ -507,6 +516,7 @@
     const review = (matrix && matrix.draftReview) || null;
     const quoteRow = (text) => ['', t('panel.section.quotes'), text, '', '', '', '', '', ''];
     const notes = [];
+    if (review && review.shortNotice) notes.push(['', '', t('panel.review.shortNotice'), '', '', '', '', '', '']);
     if (review && review.quoteName && !review.quotePending) notes.push(quoteRow(t('panel.export.quoteFrom', { name: review.quoteName })));
     quoteWarnings(review).forEach(([key, params]) => notes.push(quoteRow(t(key, params))));
     rows.splice(1, 0, ...notes);
@@ -518,7 +528,7 @@
     emptyLibrary, normalizeLibrary, newId, list, mergeLibrary, fromLawfirm, yuan,
     extractRequest, extractBudget, parseJson, collectItems,
     libraryDigest, maskClients, matchRequests, applyMatch, summary,
-    recommend, missingAliases, secretNames, nameVariants, exportSheets, quoteWarnings,
+    recommend, missingAliases, secretNames, nameVariants, exportSheets, quoteWarnings, isFixedQuote,
     SHARE_SCOPES, sharePayload, shareOf, fromShared, withShared, draftRequest, parseDraft
   };
 });

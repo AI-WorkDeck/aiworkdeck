@@ -1319,6 +1319,7 @@ test('没有正文的公告：列表里不再标价，点「继续准备」也�
 
 test('没有正文时放入招标文件：接着写出初稿，不付费，提示随之消失', async () => {
   const env = emptyNoticeEnv('918', { fullText: '', sourceUrl: '' })
+  twoQuotes(env, '918')
   const p = env.mountPanel({ projectId: '918', accountKey: 'u1' })
   await p.flush(120)
   const proj = env.ensureProject('918')
@@ -1377,7 +1378,8 @@ test('价格旁写明：有的公告没有正文，查了也会收费', async ()
 
 const twoQuotes = (env, pid) => {
   const lib = env.ensureProject(pid).library
-  lib.quotes = [Object.assign({}, lib.quotes[0], { id: 'p1', name: '常年顾问固定费' }), Object.assign({}, lib.quotes[0], { id: 'p2', name: '计时收费' })]
+  const fixed = { note: '含日常咨询与合同审查。', items: [{ kind: 'fixed', label: '顾问费', amount: '412000' }] }
+  lib.quotes = [Object.assign({}, lib.quotes[0], fixed, { id: 'p1', name: '常年顾问固定费' }), Object.assign({}, lib.quotes[0], { id: 'p2', name: '计时收费' })]
   return lib
 }
 const draftWith = async (pid, extraText, quote) => {
@@ -1413,7 +1415,9 @@ test('报价高于公告限价：限价交给成稿工具，面板和核对清�
     assert.ok(/公告限价 .*200,000.*按您的收费标准算出 .*370,800.*超过会废标/.test(text), text)
     assert.ok(text.includes('【待定】'), text)
     assert.ok(!text.includes('用的是第 1 个'), text)
+    assert.ok(text.includes('您写的报价说明没有放进稿子'), text)
   }
+  assert.ok(!/合计 ?¥370,800/.test(panels[0].text()), panels[0].text())
   assert.ok(notes.includes('panel.review.overLimit') && notes.includes('panel.review.quotePending'), notes)
   assert.ok(!notes.includes('panel.export.quoteFrom'), notes)
 })
@@ -1423,6 +1427,53 @@ test('限价认不准：不比对、不改报价，面板和核对清单都写�
   assert.ok(!env.calls.generate[0].params.quoteLimit)
   for (const panel of panels) assert.ok(panel.text().includes('认不准') && !panel.text().includes('超过会废标'), panel.text())
   assert.ok(notes.includes('panel.review.limitUnsure'), notes)
+})
+
+test('两个包件各有限价：不比、不改报价，两个数都写给律师看', async () => {
+  const { env, panels, notes } = await draftWith('924', '本项目分两包：包1最高限价：20万元；包2最高限价：50万元。', { total: '¥370,800.00' })
+  assert.ok(!env.calls.generate[0].params.quoteLimit)
+  for (const panel of panels) {
+    const text = panel.text()
+    assert.ok(text.includes('包1最高限价：20万元') && text.includes('包2最高限价：50万元') && text.includes('认不准'), text)
+    assert.ok(!text.includes('待定') && !text.includes('废标'), text)
+  }
+  assert.ok(notes.includes('panel.review.limitUnsure'), notes)
+})
+
+test('报价含计时收费：公告限价清楚也不比，不改报价', async () => {
+  const env = pendingEnv('925', { lead: Object.assign({}, LEAD, { budget: '', budgetUnit: '' }) })
+  env.detailByLead.set(LEAD.leadId, Object.assign({}, LEAD, { budget: '', budgetUnit: '', fullText: FULL_TEXT + '最高限价：20万元。' }))
+  env.generateExtra = { quote: { total: '¥370,800.00' } }
+  const p = env.mountPanel({ projectId: '925', accountKey: 'u1' })
+  await p.waitFor(() => env.calls.generate.length)
+  await p.flush(80)
+  assert.ok(!env.calls.generate[0].params.quoteLimit)
+  assert.ok(p.text().includes('最高限价：20万元') && p.text().includes('请您自己核对') && !p.text().includes('废标'), p.text())
+})
+
+test('公告先写了限价，正式招标文件又写另一个：两个数都列出，不比', async () => {
+  const { env, panels } = await draftWith('926', '最高限价：20万元。', { total: '¥370,800.00', pending: true })
+  env.generateExtra = { quote: { total: '¥370,800.00' } }
+  const proj = env.ensureProject('926')
+  proj.files.push({ id: '960', path: '招标文件.pdf', name: '招标文件.pdf', size: 99, updatedAt: '2026-12-30T10:00:00' })
+  proj.fileContents['招标文件.pdf'] = FULL_TEXT + '最高限价：30万元。投标文件应当于2027年1月20日前递交，逾期不予受理。'
+  const p = panels[1]
+  await p.emitEvent('files.changed', {})
+  await p.waitFor(() => env.calls.generate.length > 1)
+  await p.flush(80)
+  assert.ok(!env.calls.generate[1].params.quoteLimit)
+  assert.ok(p.text().includes('最高限价：20万元') && p.text().includes('最高限价：30万元') && p.text().includes('认不准'), p.text())
+})
+
+test('公告正文很短：照样写初稿，面板提醒，重开后还在', async () => {
+  const env = pendingEnv('927')
+  env.detailByLead.set(LEAD.leadId, Object.assign({}, LEAD, { fullText: '选聘法律顾问一名，请有意向的律所本周五前送交书面材料。' }))
+  const p = env.mountPanel({ projectId: '927', accountKey: 'u1' })
+  await p.waitFor(() => env.calls.generate.length)
+  await p.flush(80)
+  const p2 = env.mountPanel({ projectId: '927', accountKey: 'u1' })
+  await p2.flush(80)
+  for (const panel of [p, p2]) assert.ok(panel.text().includes('这条公告正文很短'), panel.text())
 })
 
 test('接续任务没带价格：说明是还没读正文，不说价格变了', async () => {

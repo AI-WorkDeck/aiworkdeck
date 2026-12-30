@@ -193,10 +193,12 @@ public class PlatformGatewayBidLeadAdapter implements BidLeadAdapter {
 
     /**
      * One paid call: only when the user has already seen today's price ({@code shown} is the price text on screen),
-     * and only from the account that price was shown for. The gateway client checks the account once more as it sends.
+     * and only from the account that price was shown for (the one the caller already named in
+     * {@link PaidCallScope}, if any). The gateway client checks the account once more as it sends.
      */
     private PlatformGatewayClient.Result payFor(String op, String shown, Map<String, Object> args) {
-        String payer = payer();
+        String seen = PaidCallScope.payer();
+        String payer = seen != null ? seen : payer();
         requirePriceShown(op, shown);
         if (!java.util.Objects.equals(payer, payer())) throw priceNotShown();
         return PaidCallScope.call(payer, () -> platformGatewayClient.call(SERVICE, op, args, GATEWAY_TIMEOUT_SECONDS));

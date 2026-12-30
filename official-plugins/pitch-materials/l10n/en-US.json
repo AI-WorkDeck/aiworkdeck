@@ -352,8 +352,9 @@
   "panel.review.quoteCheckMany": "Your library has {n} fee quotes. This draft uses number {i}, “{name}”, total {total}. Please confirm before sending.",
   "panel.review.overLimit": "The notice sets a price limit of {limit}. Your fee standard gives {total}. A bid above the limit will be rejected.",
   "panel.review.overBudget": "The notice states a budget of {limit}. Your fee standard gives {total}. A bid above the budget may be rejected.",
-  "panel.review.quotePending": "The fee in the draft is left as “[To be decided]”. Please decide the fee and fill it in.",
-  "panel.review.limitUnsure": "The price limit in the notice is unclear (it may be per year, a unit price, or have no unit), so it was not compared. Your fee standard gives {total}. Please check it against the notice.",
+  "panel.review.quotePending": "The fee in the draft is left as “[To be decided]”, and your fee notes were not put in the draft. Please decide the fee and fill it in.",
+  "panel.review.limitUnsure": "Found in the notice: {list}. Your fee standard gives {total}. These prices could not be read with certainty. Please check them yourself.",
+  "panel.review.shortNotice": "The text of this notice is very short. Please check the original notice for any missing requirements.",
   "panel.export.quoteFrom": "Quote taken from “{name}” in your library. Please confirm before sending",
   "panel.review.noRequirements": "No qualification or scoring requirements were found in the notice. Add the formal tender document.",
   "panel.rfp.noSourceLink": "There is no link to the original notice. Look it up by title on the publishing platform."
