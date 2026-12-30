@@ -27,7 +27,7 @@ description: AI↔文档编辑桥接领域。任务涉及 doc_*/sheet_*/slide_* 
 - `redline.md`：修订机制与颗粒度契约、后端抽取的 docx 修订口径、`compare_docx_files`、按原生 id 处置、即时审校范围。红线：AI 写入一律留痕；`minimalEdits` 不加长度上限，`find_replace` 的原生 replaceAll 不绕过 `replaceAllIsSingleBlock`；多处修订从右到左应用；被截断的审计报告不当完整报告；开不了修订（`TRACKING_UNAVAILABLE`）就一字不写、先问律师，答复后不重放原调用；编辑命令不许自己再开一次 RecordChanges；回执只说停下的那一步；整词修订只由 `applyMinimalRedline` 在 `isPlainPiece()` 成立时写，拿不准就退回按字小改（否则丢脚注、链接、书签）；`recordChanges` 回执分三态，读失败是 null，不许当成「没留痕」；`runTracked` 只在真的读到「关」时才写回「关」。
 - `structure-audit.md`：`doc_audit_structure`、原生编号元数据（编号契约）、通读里的表格。红线：读不到编号按未知报，不当成「无列表」。
 - `word-tools.md`：锚点插入与删除口径、导出 PDF、批注 / 修订 / 结构面、表格与列宽、长文完整性、自动编号定位。红线：区间批注走 `.uno:InsertAnnotation`；表格删行 / 删列不进修订；部分失败不许把已生效的项一起报成失败；列宽参数由后端就地拒绝，不下发。
-- `streaming-and-new-files.md`：流式写入、聊天汇报不落文档、新建文件、报告类交付物。红线：目标不匹配绝不落字；聊天正文的过滤不许放开；为补总结不重放写入；新建文件带上目的地，不静默落根目录、不自动建文件夹；flush 失败要报到对话；中断也会发 `doc_stream_end`。
+- `streaming-and-new-files.md`：流式写入、聊天汇报不落文档、新建文件、报告类交付物。红线：目标不匹配绝不落字；聊天正文的过滤不许放开；为补总结不重放写入；新建文件带上目的地，不静默落根目录、不自动建文件夹；flush 失败要报到对话；中断也会发 `doc_stream_end`；AI 写整份新文件的路径都要接 `AigcFileLabels`（国内版隐藏标识），改已有文件不许盖。
 - `style-profile.md`：styleProfile v1、house-default 标准格式、`DocxStyleHelper`、打开文件追发画像。红线：改 `house-default.json` 一处，三处对拍测试一起过，位置与文件名不动；画像不能由后端直接 `executeEditorCommand` 下发；不用裸 `Parser.builder().build()`。
 
 **其他格式**

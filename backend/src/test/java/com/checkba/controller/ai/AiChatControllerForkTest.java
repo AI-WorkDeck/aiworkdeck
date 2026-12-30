@@ -165,4 +165,31 @@ class AiChatControllerForkTest {
         assertEquals("msg-1", parsed.get("untilMessageId"));
         assertEquals("req-2", parsed.get("untilClientRequestId"));
     }
+
+    @Test
+    @DisplayName("dev-board#3049：导出回答时，只有全部由平台生成的对话才按平台生成处理")
+    void exportedAnswersAreThePlatformsOnlyWhenEveryCallWas() {
+        var exporter = mock(com.checkba.service.ai.AiDocxExportService.class);
+        var usage = mock(com.checkba.repository.TokenUsageRepository.class);
+        var access = mock(com.checkba.service.ProjectFileAccessService.class);
+        when(access.canAddFiles(3L, 7L)).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "aiDocxExportService", exporter);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "tokenUsageRepository", usage);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "fileAccess", access);
+        var platform = new com.checkba.model.entity.TokenUsage(); platform.setCostSource("platform");
+        var own = new com.checkba.model.entity.TokenUsage(); own.setCostSource("estimated");
+        when(usage.findByConversationId("all")).thenReturn(java.util.List.of(platform, platform));
+        when(usage.findByConversationId("mixed")).thenReturn(java.util.List.of(platform, own));
+        when(usage.findByConversationId("unknown")).thenReturn(java.util.List.of());
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession(any())).thenReturn(7L);
+            for (String id : new String[]{"all", "mixed", "unknown", null}) {
+                var request = new AiChatController.AiExportDocxRequest();
+                request.setProjectId(3L); request.setFileName("a"); request.setMarkdown("b"); request.setConversationId(id);
+                controller.exportDocx(request, "sess");
+            }
+        }
+        verify(exporter).exportAnswerToDocx(3L, null, 7L, "a.docx", "b", "all");
+        verify(exporter, times(3)).exportAnswerToDocx(3L, null, 7L, "a.docx", "b", null);
+    }
 }

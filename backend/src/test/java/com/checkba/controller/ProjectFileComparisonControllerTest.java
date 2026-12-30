@@ -57,4 +57,34 @@ class ProjectFileComparisonControllerTest {
                     .andExpect(jsonPath("$.id").value(8)).andExpect(jsonPath("$.name").value("comparison.docx"));
         }
     }
+
+    @Test void pdfLabelNeedsReadAccessAndSaysWhenThereIsNothingToAdd() throws Exception { // dev-board#3049
+        var pdfs = mock(ProjectFilePdfService.class);
+        var controller = new ProjectFileController(files, members, mock(com.checkba.service.ProjectFileAccessService.class), null,
+                mock(com.checkba.service.ai.ProjectRagService.class), mock(com.checkba.service.ai.AutoTaggingService.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "projectFilePdfService", pdfs);
+        var mvc = MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new GlobalExceptionHandler()).build();
+        java.util.function.Supplier<org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder> request = () ->
+                org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/projects/10/files/1/pdf-label")
+                        .contentType("application/pdf").content(new byte[]{1}).header("X-Session-Id", "s");
+        try (var auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(null);
+            mvc.perform(request.get()).andExpect(jsonPath("$.code").value(4010));
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            mvc.perform(request.get()).andExpect(jsonPath("$.code").value(1));
+            verifyNoInteractions(pdfs);
+
+            when(members.hasReadPermission(10L, 7L)).thenReturn(true);
+            var file = new ProjectFile(); file.setId(1L); file.setProjectId(10L); file.setIsDeleted(false);
+            when(files.getFile(1L)).thenReturn(file);
+            when(files.findFile(1L)).thenReturn(java.util.Optional.of(file));
+            when(pdfs.labelExportedPdf(eq(10L), eq(1L), eq(7L), any())).thenReturn(null, new byte[]{2, 3});
+            mvc.perform(request.get()).andExpect(status().isNoContent());
+            mvc.perform(request.get()).andExpect(status().isOk())
+                    .andExpect(header().string("Content-Type", "application/pdf")).andExpect(content().bytes(new byte[]{2, 3}));
+            file.setProjectId(11L);
+            mvc.perform(request.get()).andExpect(jsonPath("$.code").value(1));
+            verify(pdfs, times(2)).labelExportedPdf(any(), any(), any(), any());
+        }
+    }
 }

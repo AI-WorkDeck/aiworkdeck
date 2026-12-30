@@ -87,6 +87,7 @@
     "test:lowa-e2e": "node tests/lowa-e2e/run.mjs",
     "test:lowa-own-draft": "node tests/lowa-e2e/own-draft-record-changes.mjs",
     "test:lowa-new-document-templates": "node tests/lowa-e2e/new-document-templates.mjs",
+    "test:lowa-aigc-record": "node tests/lowa-e2e/aigc-record-save.mjs",
     "test:lowa-no-webgl": "node tests/lowa-e2e/no-webgl.mjs",
     "test:lowa-load-hang": "node tests/lowa-e2e/load-hang.mjs",
     "test:lowa-locator-no-write": "node tests/lowa-e2e/locator-no-write.mjs",

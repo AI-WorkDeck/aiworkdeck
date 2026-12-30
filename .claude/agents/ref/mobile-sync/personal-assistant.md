@@ -33,6 +33,7 @@
 - 名称来自品牌配置 `sites.<id>.legal.aigcProducer`，目前只有 aiworkdeck 的 cn 写了。判断只有一处：`com.checkba.service.site.AigcProvider.nameFor(sites)`，站点和账户地址都明确是国内站才返回名称；自建域名、预发、本机、国际站、没选站的桌面端都是 null。别处要用公司名也调它，不要另写判断。
 - 服务器还要打开 `mobile.assistant.aigc-label-enabled`（`AWD_ASSISTANT_AIGC_LABEL_ENABLED`，默认关，只有官方国内云端开）：用默认品牌自建又没改账户地址的服务器，`AigcProvider` 分不出来，靠这个开关拦。
 - 复制到项目、转存电脑、随手问转项目、对话分叉都原样带走。电脑端导入只收格式对的（`AigcLabel.received`：七个字段都是文字、Label 为 1、编号是 UUID），不对就丢掉这个信息，对话照常导入。
+- 电脑端 AI 新建的文件另有一套写法（dev-board#3049），见 `ref/ai-doc-bridge/streaming-and-new-files.md`；两边共用 `AigcProvider`。
 - 升级验证 `AigcColumnsUpgradeTest`：H2 每次都跑；PostgreSQL 要用环境变量 `AIGC_UPGRADE_PG_URL` 指到一个空的测试库。
 
 ## 个人助理内容安全与审计（dev-board#1717）
