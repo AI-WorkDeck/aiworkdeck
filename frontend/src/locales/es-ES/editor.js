@@ -40,6 +40,13 @@ export default {
     reasonUnsure: "El editor no respondió a tiempo. Compruebe el documento antes de volver a intentarlo.",
     reasonAi: "Consulte el motivo en el chat.",
     earlierSaved: "Cambios anteriores guardados",
+    switchDroppedTitle: "La entrada durante el cambio de archivo no se escribió",
+    switchDroppedSwitched: "El texto escrito antes de salir de \"{name}\" no se pudo aplicar (descartado, no se escribió en ningún otro archivo): {text}",
+    switchDroppedSwitchedNoText: "Las teclas pulsadas antes de salir de \"{name}\" no se pudieron aplicar (descartadas, no se escribieron en ningún otro archivo). Compruébelo.",
+    switchDroppedFailed: "El texto escrito durante el cambio de archivo no se pudo escribir en este documento: {text}",
+    switchDroppedFailedNoText: "Las teclas pulsadas durante el cambio de archivo no se pudieron aplicar en este documento. Inténtelo de nuevo.",
+    switchDroppedStale: "Se bloqueó una tecla pulsada antes de cambiar de archivo y no se escribió en este documento. Revise el archivo anterior o vuelva a escribir.",
+    switchDroppedComposition: "La composición IME sin confirmar antes de salir de \"{name}\" no se escribió en ningún archivo: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "La selección abarca varias celdas de la tabla mientras las eliminaciones de otras personas están ocultas. Edite una celda cada vez o cambie a la vista «Marcado integrado»." },
   sheetErrors: {

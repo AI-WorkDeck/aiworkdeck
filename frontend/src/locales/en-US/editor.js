@@ -41,6 +41,13 @@ export default {
     reasonUnsure: "The editor did not answer in time. Check the document before you try again.",
     reasonAi: "See the chat for the reason.",
     earlierSaved: "Earlier changes saved",
+    switchDroppedTitle: "Input during file switch was not written",
+    switchDroppedSwitched: "Text typed before leaving \"{name}\" could not be written (discarded, not written to any other file): {text}",
+    switchDroppedSwitchedNoText: "Keys pressed before leaving \"{name}\" could not be written (discarded, not written to any other file). Please check.",
+    switchDroppedFailed: "Text typed during the file switch could not be written to this document: {text}",
+    switchDroppedFailedNoText: "Keys pressed during the file switch could not be written to this document. Please try again.",
+    switchDroppedStale: "A key pressed before switching files was blocked and not written to this document. Check the previous file or type again.",
+    switchDroppedComposition: "Uncommitted IME composition before leaving \"{name}\" was not written to any file: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "The selection spans several table cells while other people's deletions are hidden. Edit one cell at a time, or switch to the “Inline markup” view." },
   sheetErrors: {

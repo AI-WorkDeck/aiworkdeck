@@ -40,6 +40,13 @@ export default {
     reasonUnsure: "エディターから時間内に応答がありませんでした。文書に反映されているか確認してから、もう一度お試しください。",
     reasonAi: "理由はチャットをご覧ください。",
     earlierSaved: "以前の内容は保存済み",
+    switchDroppedTitle: "ファイル切替中の入力が書き込まれませんでした",
+    switchDroppedSwitched: "「{name}」を離れる前に入力した文字は書き込まれませんでした（破棄済み・他ファイルには未書込）：{text}",
+    switchDroppedSwitchedNoText: "「{name}」を離れる前のキー入力は書き込まれませんでした（破棄済み・他ファイルには未書込）。ご確認ください。",
+    switchDroppedFailed: "ファイル切替中に入力した文字はこの文書に書き込まれませんでした：{text}",
+    switchDroppedFailedNoText: "ファイル切替中のキー入力はこの文書に書き込まれませんでした。再度お試しください。",
+    switchDroppedStale: "ファイル切替前に押されたキーをブロックしました。前のファイルを確認するか再入力してください。",
+    switchDroppedComposition: "「{name}」を離れる前の未確定IME変換文字はどのファイルにも書き込まれませんでした：{text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "選択範囲が複数の表のセルにまたがっており、他の人の削除が非表示になっています。セルを 1 つずつ編集するか、「インライン マークアップ」表示に切り替えてください。" },
   sheetErrors: {

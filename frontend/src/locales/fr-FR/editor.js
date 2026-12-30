@@ -40,6 +40,13 @@ export default {
     reasonUnsure: "L'éditeur n'a pas répondu à temps. Vérifiez le document avant de réessayer.",
     reasonAi: "La raison est indiquée dans la conversation.",
     earlierSaved: "Modifications précédentes enregistrées",
+    switchDroppedTitle: "Saisie non enregistrée lors du changement de fichier",
+    switchDroppedSwitched: "Le texte saisi avant de quitter « {name} » n'a pas pu être écrit (annulé, non écrit dans un autre fichier) : {text}",
+    switchDroppedSwitchedNoText: "Les touches pressées avant de quitter « {name} » n'ont pas pu être appliquées (annulées, non écrites dans un autre fichier). Veuillez vérifier.",
+    switchDroppedFailed: "Le texte saisi pendant le changement de fichier n'a pas pu être écrit dans ce document : {text}",
+    switchDroppedFailedNoText: "Les touches pressées pendant le changement de fichier n'ont pas pu être appliquées dans ce document. Veuillez réessayer.",
+    switchDroppedStale: "Une touche pressée avant le changement de fichier a été bloquée et non écrite dans ce document. Vérifiez le fichier précédent ou saisissez à nouveau.",
+    switchDroppedComposition: "La composition IME non validée avant de quitter « {name} » n'a été écrite dans aucun fichier : {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "La sélection couvre plusieurs cellules de tableau alors que les suppressions d'autres personnes sont masquées. Modifiez une cellule à la fois ou passez à la vue « Balisage intégré »." },
   sheetErrors: {

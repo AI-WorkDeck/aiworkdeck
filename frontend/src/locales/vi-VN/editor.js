@@ -40,6 +40,13 @@ export default {
     reasonUnsure: "Trình soạn thảo không phản hồi kịp. Hãy kiểm tra tài liệu trước khi thử lại.",
     reasonAi: "Xem lý do trong cuộc trò chuyện.",
     earlierSaved: "Đã lưu các thay đổi trước đó",
+    switchDroppedTitle: "Nội dung nhập khi chuyển tệp chưa được ghi",
+    switchDroppedSwitched: "Văn bản gõ trước khi rời \"{name}\" không thể ghi (đã hủy, không ghi vào tệp khác): {text}",
+    switchDroppedSwitchedNoText: "Phím bấm trước khi rời \"{name}\" không thể áp dụng (đã hủy, không ghi vào tệp khác). Vui lòng kiểm tra.",
+    switchDroppedFailed: "Văn bản gõ trong lúc chuyển tệp không thể ghi vào tài liệu này: {text}",
+    switchDroppedFailedNoText: "Phím bấm trong lúc chuyển tệp không thể áp dụng cho tài liệu này. Vui lòng thử lại.",
+    switchDroppedStale: "Phím bấm trước khi chuyển tệp đã bị chặn và không ghi vào tài liệu này. Hãy kiểm tra tệp trước đó hoặc nhập lại.",
+    switchDroppedComposition: "Tổ hợp gõ IME chưa xác nhận trước khi rời \"{name}\" không được ghi vào tệp nào: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "Vùng chọn trải trên nhiều ô của bảng trong khi các phần xóa của người khác đang bị ẩn. Hãy chỉnh sửa từng ô một, hoặc chuyển sang chế độ xem “Đánh dấu nội tuyến”." },
   sheetErrors: {

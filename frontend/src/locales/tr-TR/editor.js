@@ -40,6 +40,13 @@ export default {
     reasonUnsure: "Düzenleyici zamanında yanıt vermedi. Yeniden denemeden önce belgeyi kontrol edin.",
     reasonAi: "Nedeni sohbette yazıyor.",
     earlierSaved: "Önceki değişiklikler kaydedildi",
+    switchDroppedTitle: "Dosya değiştirilirken yapılan giriş yazılmadı",
+    switchDroppedSwitched: "\"{name}\" dosyasından ayrılmadan önce yazılan metin uygulanamadı (iptal edildi, başka dosyaya yazılmadı): {text}",
+    switchDroppedSwitchedNoText: "\"{name}\" dosyasından ayrılmadan önce basılan tuşlar uygulanamadı (iptal edildi, başka dosyaya yazılmadı). Lütfen kontrol edin.",
+    switchDroppedFailed: "Dosya değiştirilirken yazılan metin bu belgeye yazılamadı: {text}",
+    switchDroppedFailedNoText: "Dosya değiştirilirken basılan tuşlar bu belgeye uygulanamadı. Lütfen tekrar deneyin.",
+    switchDroppedStale: "Dosya değiştirmeden önce basılan bir tuş engellendi ve bu belgeye yazılmadı. Önceki dosyayı kontrol edin veya yeniden yazın.",
+    switchDroppedComposition: "\"{name}\" dosyasından ayrılmadan önce onaylanmamış IME girişi hiçbir dosyaya yazılmadı: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "Seçim birden çok tablo hücresine yayılıyor ve diğer kişilerin silmeleri gizli. Hücreleri tek tek düzenleyin veya “Satır içi işaretleme” görünümüne geçin." },
   sheetErrors: {
