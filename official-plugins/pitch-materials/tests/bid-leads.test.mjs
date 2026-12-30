@@ -534,28 +534,66 @@ test('MF2: re-running autoPrepareBid on an existing prepared lead preserves lawy
   assert.equal(second.matrix.tenderPath, '正式招标文件.pdf')
 })
 
-test('autoPrepareBid falls back gracefully when bidLeads.detail fails', async () => {
-  const { host, calls } = createMockHost({
-    detailError: new Error('network timeout')
-  })
-  const lead = {
-    leadId: 'QCC-9002',
-    title: '某市属企业法律服务采购招标公告',
-    buyer: '某市属企业',
-    summary: '依法设立的律师事务所，执业满10年。近三年国有企业常年法律顾问类似业绩每项2分，最高10分。',
-    sourceUrl: 'https://www.ccgp.gov.cn/tender/9002'
+const NOTICE = { leadId: 'QCC-9002', title: '某市属企业法律服务采购招标公告', buyer: '某市属企业', fullText: '依法设立的律师事务所，执业满10年。近三年国有企业常年法律顾问类似业绩每项2分，最高10分。' }
+const prepare = (host, extra) => autoBid.autoPrepareBid(Object.assign({ lead: { leadId: 'QCC-9002', title: NOTICE.title, buyer: NOTICE.buyer, summary: NOTICE.fullText }, host, core, rc, leadsCore, locale: 'zh-CN', priceShown: '¥0.36/次' }, extra))
+
+test('没有公告正文就不出稿，也不归档只有标题的公告', async () => {
+  for (const opts of [{ detailError: new Error('network timeout') }, { detailResult: null }, { detailResult: Object.assign({}, NOTICE, { fullText: '' }) }]) {
+    const { host, calls } = createMockHost(opts)
+    await assert.rejects(prepare(host), (e) => e.pitchCode === 'detail_missing')
+    assert.equal(calls.tools.length, 0)
+    assert.equal(calls.openFile.length, 0)
   }
-  const res = await autoBid.autoPrepareBid({
-    lead,
-    host,
-    core,
-    rc,
-    leadsCore,
-    locale: 'zh-CN'
-  })
-  assert.equal(res.noticePath, '01-招标公告.md')
-  assert.ok(calls.tools.some((c) => c.action === 'generate'))
-  assert.equal(res.opened, true)
+})
+
+test('抽取或对照没有读懂回复：重问一次，仍不行就报哪一步没成，不出稿', async () => {
+  for (const [bad, code, asks] of [['extract', 'extract_failed', 2], ['match', 'match_failed', 3]]) {
+    const { host, calls } = createMockHost({ detailResult: NOTICE })
+    const ask = host.ai.request
+    host.ai.request = async (prompt, opts) => {
+      const reply = await ask(prompt, opts)
+      return opts.system.includes('<requirements>') === (bad === 'match') ? '抱歉，我无法完成' : reply
+    }
+    await assert.rejects(prepare(host), (e) => e.pitchCode === code)
+    assert.equal(calls.ai.length, asks)
+    assert.ok(!calls.tools.some((c) => c.action === 'generate'))
+  }
+})
+
+test('中途停止不出稿', async () => {
+  const { host, calls } = createMockHost({ detailResult: NOTICE })
+  await assert.rejects(prepare(host, { isCancelled: () => calls.ai.length > 0 }), (e) => e.code === 'cancelled')
+  assert.ok(!calls.tools.some((c) => c.action === 'generate'))
+})
+
+test('公告里没有资格或评分要求：照常出稿，对照表留待补', async () => {
+  const { host, calls } = createMockHost({ detailResult: NOTICE, aiExtractItems: [] })
+  const res = await prepare(host)
+  assert.equal(res.matrix.items.length, 0)
+  assert.equal(calls.tools.find((c) => c.action === 'generate').params.includeMatrix, true)
+})
+
+test('标题去掉「招标公告」等字样；金额与截止时间写法', () => {
+  const c = leadsCore.cleanBidTitle
+  assert.equal(c('某市属企业2027年常年法律顾问招标公告'), '某市属企业2027年常年法律顾问')
+  assert.equal(c('某某集团法律服务采购项目竞争性磋商公告（第二次）'), '某某集团法律服务采购项目')
+  assert.equal(c('法律服务比选公告'), '法律服务')
+  assert.equal(c('招标公告'), '招标公告')
+  assert.equal(c('Legal Services Tender Notice'), 'Legal Services')
+  assert.equal(leadsCore.formatBudget({ budget: '500000', budgetUnit: '元' }, 'zh-CN'), '50万元')
+  assert.equal(leadsCore.formatBudget({ budget: '1234567', budgetUnit: '元' }, 'zh-CN'), '123.4567万元')
+  assert.equal(leadsCore.formatBudget({ budget: '500000', budgetUnit: '元' }, 'en-US'), 'CNY 500,000')
+  assert.equal(leadsCore.formatBudget({ budget: '500000' }, 'zh-CN'), '500,000（金额单位以公告为准）')
+  assert.equal(leadsCore.formatBudget({ budget: '80万元' }, 'zh-CN'), '80万元')
+  assert.equal(leadsCore.formatDeadline('2027-01-20 09:30:00'), '2027-01-20 09:30')
+  assert.equal(leadsCore.formatDeadline('2027-01-20'), '2027-01-20')
+  assert.equal(leadsCore.buildPendingHandoffLead({ leadId: '1', budgetUnit: '元' }).budgetUnit, '元')
+})
+
+test('没有命中本所词条的标讯不标匹配程度', () => {
+  const one = (l) => leadsCore.scoreLead({ title: '某企业常年法律顾问', budget: '100万元', deadline: '2027-01-05' }, l, Date.parse('2026-12-30'))
+  assert.equal(one({}).matchLevel, 'low')
+  assert.deepEqual(one({ inferredAreas: ['常年法律顾问'] }).matchedTerms, ['常年法律顾问'])
 })
 
 test('two-stage dropped RFP detection ignores generated folders and localized announcement markdown, preserves lawyer-edited rows verbatim, and never overwrites edited drafts', async () => {
@@ -665,7 +703,7 @@ test('two-stage dropped RFP detection ignores generated folders and localized an
 test('manifest keeps pitch-materials id, global scope, project_create permission, and UI stays clean of decorative subtitle', () => {
   const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'))
   assert.equal(manifest.id, 'pitch-materials')
-  assert.equal(manifest.version, '0.3.0')
+  assert.equal(manifest.version, '0.3.1')
   assert.equal(manifest.contributes.views[0].scope, 'global')
   assert.ok(manifest.permissions.includes('project_create'))
   assert.ok(manifest.permissions.includes('network'))

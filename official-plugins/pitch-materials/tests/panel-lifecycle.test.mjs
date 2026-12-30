@@ -57,6 +57,7 @@ function createMiniDom() {
       return child
     }
     setAttribute(k, v) {
+      if (k === 'disabled') this.disabled = true
       this.attrs.set(k, String(v))
       if (k === 'id') this.id = String(v)
       if (k.startsWith('data-')) {
@@ -129,12 +130,16 @@ function createSharedBackendEnv() {
     failArchiveOnce: false,
     failMatrixSaveAtCalls: new Set(),
     matrixSaveCallCount: 0,
-    status: { available: true, mode: 'platform-gateway', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-1', signedIn: true, platformGatewayEnabled: true, priceHint: '' },
+    status: { available: true, mode: 'platform-gateway', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-1', signedIn: true, platformGatewayEnabled: true, priceHint: '¥0.36/次', detailPriceHint: '¥0.36/次' },
     signInResult: { connected: true },
     searchLeads: [],
     detailByLead: new Map(),
     searchDelayMs: 0,
     searchHandler: null,
+    detailHandler: null,
+    aiHandler: null,
+    createError: null,
+    generateExtra: {},
     aiExtractItems: [
       { kind: 'qualification', text: '依法设立的律师事务所，执业满10年', quote: '依法设立的律师事务所，执业满10年。' },
       { kind: 'scoring', text: '近三年国有企业常年法律顾问类似业绩', score: '10分', quote: '近三年国有企业常年法律顾问类似业绩每项2分，最高10分。' }
@@ -143,7 +148,7 @@ function createSharedBackendEnv() {
       { id: 'r1', status: 'met', evidence: ['q1'], note: '具备执业满10年资质' },
       { id: 'r2', status: 'met', evidence: ['c1'], note: '具备国企法律顾问业绩' }
     ],
-    calls: { openWorkspace: [], openSettings: [], signIn: [], openFile: [], search: [], archive: [], generate: [], matrixSave: [] },
+    calls: { openWorkspace: [], openSettings: [], signIn: [], openFile: [], search: [], detail: [], ai: [], archive: [], generate: [], matrixSave: [] },
 
     ensureProject(pid) {
       const id = String(pid)
@@ -190,6 +195,7 @@ function createSharedBackendEnv() {
         },
         async call(method, params) {
           if (method === 'projects.create') {
+            if (env.createError) throw env.createError
             const reqKey = currentAccount + ':' + (params.clientRequestId || '')
             if (params.clientRequestId && requestIdMap.has(reqKey)) {
               return { projectId: requestIdMap.get(reqKey), name: params.name, created: false }
@@ -232,6 +238,8 @@ function createSharedBackendEnv() {
               return { leads: env.searchLeads.slice(), total: env.searchLeads.length }
             }
             if (service === 'bidLeads' && op === 'detail') {
+              env.calls.detail.push(params)
+              if (env.detailHandler) return env.detailHandler(params)
               return env.detailByLead.get(params.leadId) || null
             }
             return null
@@ -253,6 +261,8 @@ function createSharedBackendEnv() {
         },
         ai: {
           async request(prompt, opts) {
+            env.calls.ai.push(prompt)
+            if (env.aiHandler) return env.aiHandler(prompt, opts)
             if (opts && opts.system && opts.system.includes('<requirements>')) {
               return JSON.stringify({ results: env.aiMatchResults })
             }
@@ -290,7 +300,7 @@ function createSharedBackendEnv() {
               return JSON.stringify({ success: true, data: { path: params.filename, reused: !!exists } })
             }
             if (args.action === 'generate') {
-              env.calls.generate.push({ projectId, kind: params.kind })
+              env.calls.generate.push({ projectId, kind: params.kind, params })
               let genPath = '投标材料/青川城投集团-常年法律顾问服务-投标书.docx'
               let n = 1
               while (p.files.some((f) => f.path === genPath)) {
@@ -302,7 +312,7 @@ function createSharedBackendEnv() {
               p.fileContents[genPath] = body
               return JSON.stringify({
                 success: true,
-                data: { path: genPath, fileId, size: body.length, leaks: [], missingAliases: [], quote: null }
+                data: Object.assign({ path: genPath, fileId, size: body.length, leaks: [], missingAliases: [], quote: null }, env.generateExtra)
               })
             }
             throw new Error('unexpected tool action: ' + args.action)
@@ -338,9 +348,19 @@ function createSharedBackendEnv() {
       const vmCtx = vm.createContext(ctx)
       for (const s of SCRIPTS) vm.runInContext(s.src, vmCtx, { filename: s.name })
 
+      const view = () => dom.byId.get('view')
+      const button = (label) => dom.findAll(view(), (n) => n.tagName === 'BUTTON' && n.textContent.startsWith(label))[0]
       return {
         dom,
         awd,
+        text: () => view().textContent,
+        button,
+        // 律师看到价格后点「搜一次」：按钮是表单提交键
+        submitSearch() {
+          const form = dom.findAll(view(), (n) => n.tagName === 'FORM' && n.className.includes('pm-leads-bar'))[0]
+          const submit = dom.findAll(form, (n) => n.tagName === 'BUTTON')[0]
+          if (!submit.disabled) form.trigger('submit')
+        },
         async flush(ms = 40) { await new Promise((r) => setTimeout(r, ms)) },
         async waitFor(cond, timeoutMs = 4000) {
           const deadline = Date.now() + timeoutMs
@@ -378,6 +398,8 @@ test('MF1: real panel.js handles 72,000-char announcement within 64 KB store, re
 
   // Step A: Boot in global project-less view & click 「准备投标」
   const globalPanel = env.mountPanel({ projectId: '', accountKey: 'u1' })
+  await globalPanel.flush(50)
+  globalPanel.submitSearch()
   await globalPanel.flush(50)
   const prepareBtn = globalPanel.dom.findAll(globalPanel.dom.byId.get('view'), (n) => n.tagName === 'BUTTON' && n.textContent === '准备投标')[0]
   assert.ok(prepareBtn, 'should render 准备投标 button')
@@ -417,6 +439,8 @@ test('MF1: real panel.js handles 72,000-char announcement within 64 KB store, re
   env.storageQuotaForceFail = true
   const globalPanel2 = env.mountPanel({ projectId: '', accountKey: 'u2' })
   await globalPanel2.flush(50)
+  globalPanel2.submitSearch()
+  await globalPanel2.flush(50)
   const prep2 = globalPanel2.dom.findAll(globalPanel2.dom.byId.get('view'), (n) => n.tagName === 'BUTTON' && n.textContent === '准备投标')[0]
   assert.ok(prep2)
   prep2.click()
@@ -440,7 +464,7 @@ test('MF3: real panel.js auto-regenerates on dropped RFP when auto-draft is unto
   env.getStore('u1')['acct:u1:pendingAutoBid'] = {
     version: 1, accountKey: 'u1', projectId: pid,
     lead: { leadId: lead.leadId, title: lead.title, buyer: lead.buyer, sourceUrl: lead.sourceUrl },
-    status: 'pending', createdAt: Date.now()
+    status: 'pending', priceShown: '¥0.36/次', createdAt: Date.now()
   }
 
   // Case 1 (before reload): untouched initial draft -> drop formal PDF -> auto-generates 2nd draft via RENAME!
@@ -510,8 +534,10 @@ test('MF4 + Gateway Pivot: account switch & sign-out invalidate cache, discard l
 
   const panel = env.mountPanel({ projectId: '', accountKey: 'acctA' })
   await panel.flush(30)
+  panel.submitSearch()
+  await panel.flush(30)
   // First search is in-flight for acctA / rev-1; now sign out before it resolves!
-  env.status = { available: false, mode: 'not_signed_in', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-off', signedIn: false, platformGatewayEnabled: true, priceHint: '' }
+  env.status = { available: false, mode: 'not_signed_in', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-off', signedIn: false, platformGatewayEnabled: true, priceHint: '¥0.36/次', detailPriceHint: '¥0.36/次' }
   await panel.emitEvent('settings.changed', {})
   await panel.flush(30)
 
@@ -525,12 +551,15 @@ test('MF4 + Gateway Pivot: account switch & sign-out invalidate cache, discard l
   // Gateway Pivot: not_signed_in state provides direct 「连接账号」 CTA calling ai.signIn
   const signInBtn = panel.dom.findAll(panel.dom.byId.get('view'), (n) => n.tagName === 'BUTTON' && n.textContent === '连接账号')[0]
   assert.ok(signInBtn, 'not_signed_in state must render 连接账号 CTA')
-  env.status = { available: true, mode: 'platform-gateway', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-2', signedIn: true, platformGatewayEnabled: true, priceHint: '¥0.36/次' }
+  env.status = { available: true, mode: 'platform-gateway', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-2', signedIn: true, platformGatewayEnabled: true, priceHint: '¥0.36/次', detailPriceHint: '¥0.36/次' }
   signInBtn.click()
   await panel.flush(40)
   assert.equal(env.calls.signIn.length, 1, 'clicking 连接账号 must invoke ai.signIn')
   assert.equal(env.calls.openSettings.length, 0, 'must NOT open removed MCP settings')
-  assert.ok(panel.dom.byId.get('view').textContent.includes('新账号标讯'), 'successful sign-in should refresh leads automatically')
+  assert.equal(env.calls.search.length, 1, 'signing in must not start a paid search on its own')
+  panel.submitSearch()
+  await panel.flush(40)
+  assert.ok(panel.text().includes('新账号标讯'))
 
   // Switch account -> acctB must not see acctA's cache/state
   await panel.emitEvent('account.changed', { accountKey: 'acctB' })
@@ -564,6 +593,8 @@ test('MF2 (real panel.js): clicking 继续准备 opens existing preparation with
   // Switch to leads tab and click 继续准备
   inProj.dom.tabs[0].click()
   await inProj.flush(50)
+  inProj.submitSearch()
+  await inProj.flush(50)
   const contBtn = inProj.dom.findAll(inProj.dom.byId.get('view'), (n) => n.tagName === 'BUTTON' && n.textContent === '继续准备')[0]
   assert.ok(contBtn, 'must show 继续准备 for already-mapped lead')
   const savesBefore = env.calls.matrixSave.length
@@ -575,6 +606,8 @@ test('MF2 (real panel.js): clicking 继续准备 opens existing preparation with
 
   // Case B: Clicking 「继续准备」 from global view opens workspace directly without queueing a destructive pendingAutoBid
   const globalP = env.mountPanel({ projectId: '', accountKey: 'u1' })
+  await globalP.flush(50)
+  globalP.submitSearch()
   await globalP.flush(50)
   const contGlobal = globalP.dom.findAll(globalP.dom.byId.get('view'), (n) => n.tagName === 'BUTTON' && n.textContent === '继续准备')[0]
   assert.ok(contGlobal)
@@ -599,7 +632,7 @@ test('B1: requirement matrix.save failure and final autoDraft signature save fai
   envA.getStore('u1')['acct:u1:pendingAutoBid'] = {
     version: 1, accountKey: 'u1', projectId: '701',
     lead: { leadId: leadA.leadId, title: leadA.title, buyer: leadA.buyer, sourceUrl: leadA.sourceUrl },
-    status: 'pending', createdAt: Date.now()
+    status: 'pending', priceShown: '¥0.36/次', createdAt: Date.now()
   }
   envA.failMatrixSaveAtCalls.add(1) // fail requirements matrix.save
 
@@ -633,7 +666,7 @@ test('B1: requirement matrix.save failure and final autoDraft signature save fai
   envB.getStore('u1')['acct:u1:pendingAutoBid'] = {
     version: 1, accountKey: 'u1', projectId: '702',
     lead: { leadId: leadB.leadId, title: leadB.title, buyer: leadB.buyer, sourceUrl: leadB.sourceUrl },
-    status: 'pending', createdAt: Date.now()
+    status: 'pending', priceShown: '¥0.36/次', createdAt: Date.now()
   }
   envB.failMatrixSaveAtCalls.add(2) // fail ONLY final autoDraft signature save
 
@@ -676,20 +709,24 @@ test('B1: requirement matrix.save failure and final autoDraft signature save fai
 
 test('B2: reopening panel after backend connectionRevision bump ignores persisted search cache from previous revision', async () => {
   const env = createSharedBackendEnv()
-  env.status = { available: true, mode: 'platform-gateway', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-101', signedIn: true, platformGatewayEnabled: true, priceHint: '' }
+  env.status = { available: true, mode: 'platform-gateway', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-101', signedIn: true, platformGatewayEnabled: true, priceHint: '¥0.36/次', detailPriceHint: '¥0.36/次' }
   env.searchLeads = [{ leadId: 'OLD-REV-1', title: '旧连接版本标讯', buyer: '旧单位' }]
 
   const p1 = env.mountPanel({ projectId: '', accountKey: 'u1' })
+  await p1.flush(60)
+  p1.submitSearch()
   await p1.flush(60)
   assert.equal(env.calls.search.length, 1)
   assert.ok(p1.dom.byId.get('view').textContent.includes('旧连接版本标讯'))
   assert.ok(env.getStore('u1')['acct:u1:bidLeadSearchCache'], 'search cache persisted under rev-101')
 
   // Simulate panel closed, backend connectionRevision bumps to rev-102 -> panel reopens
-  env.status = { available: true, mode: 'platform-gateway', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-102', signedIn: true, platformGatewayEnabled: true, priceHint: '' }
+  env.status = { available: true, mode: 'platform-gateway', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-102', signedIn: true, platformGatewayEnabled: true, priceHint: '¥0.36/次', detailPriceHint: '¥0.36/次' }
   env.searchLeads = [{ leadId: 'NEW-REV-2', title: '新连接版本标讯', buyer: '新单位' }]
 
   const p2 = env.mountPanel({ projectId: '', accountKey: 'u1' })
+  await p2.flush(60)
+  p2.submitSearch()
   await p2.flush(60)
   assert.equal(env.calls.search.length, 2, 'reopened panel with new connectionRevision must NOT reuse stale persisted cache')
   const viewText = p2.dom.byId.get('view').textContent
@@ -706,7 +743,9 @@ test('B3: out-of-order concurrent searchLeads responses never let older filter A
 
   const panel = env.mountPanel({ projectId: '', accountKey: 'u1' })
   await panel.flush(40)
-  // Initial boot search A is in-flight
+  panel.submitSearch()
+  await panel.flush(40)
+  // Search A is in-flight
   assert.equal(deferred.length, 1)
 
   // While A is still pending, user edits filter to B ("建设工程") and submits!
@@ -779,15 +818,19 @@ test('UI-QA P1/P2/Polish (real panel.js): tender tab deduplicates summary/export
   assert.ok(viewT.textContent.includes('待对照 1'), 'review bar must include 待对照 badge when pending > 0')
 
   // Leads tab: Continue uses secondary button, Prepare uses primary button; RTL ar-SA wraps deadline & price in <bdi dir="ltr">
-  env.status = { available: true, mode: 'platform-gateway', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-rtl', signedIn: true, platformGatewayEnabled: true, priceHint: '$0.0537 / search' }
+  env.status = { available: true, mode: 'platform-gateway', provider: 'platform-gateway:qichacha', connectionRevision: 'rev-rtl', signedIn: true, platformGatewayEnabled: true, priceHint: '$0.0537 / search', detailPriceHint: '$0.0537 / search' }
   const pAr = env.mountPanel({ projectId: '', accountKey: 'u1', locale: 'ar-SA' })
+  await pAr.flush(60)
+  pAr.submitSearch()
   await pAr.flush(60)
   const viewAr = pAr.dom.byId.get('view')
   const bdis = pAr.dom.findAll(viewAr, (n) => n.tagName === 'BDI' && n.getAttribute('dir') === 'ltr')
   assert.ok(bdis.some((b) => b.textContent === '2027-01-08'), 'ar-SA deadline date must be isolated in <bdi dir="ltr">')
-  assert.ok(bdis.some((b) => b.textContent === '$0.0537 / search'), 'ar-SA priceHint must be isolated in <bdi dir="ltr">')
+  assert.ok(bdis.some((b) => b.textContent === '$0.0537'), 'ar-SA priceHint must be isolated in <bdi dir="ltr">')
 
   const pZh = env.mountPanel({ projectId: '', accountKey: 'u1', locale: 'zh-CN' })
+  await pZh.flush(60)
+  pZh.submitSearch()
   await pZh.flush(60)
   const viewZh = pZh.dom.byId.get('view')
   const contBtn = pZh.dom.findAll(viewZh, (n) => n.tagName === 'BUTTON' && n.textContent === '继续准备')[0]
@@ -806,7 +849,8 @@ test('Gateway Pivot (real panel.js): active bidStatuses default, forecast toggle
     connectionRevision: 'rev-gw-1',
     signedIn: true,
     platformGatewayEnabled: true,
-    priceHint: '¥0.36/次'
+    priceHint: '¥0.36/次',
+    detailPriceHint: '¥0.36/次'
   }
   env.searchHandler = () => Promise.resolve({
     leads: [
@@ -817,6 +861,8 @@ test('Gateway Pivot (real panel.js): active bidStatuses default, forecast toggle
 
   const panel = env.mountPanel({ projectId: '', accountKey: 'u1', locale: 'zh-CN' })
   await panel.flush(60)
+  panel.submitSearch()
+  await panel.flush(60)
   assert.equal(env.calls.search.length, 1)
   assert.deepEqual(Array.from(env.calls.search[0].params.bidStatuses), ['招标', '招标变更', '澄清答疑'])
   assert.equal(env.calls.search[0].params.smartSort, true)
@@ -824,7 +870,7 @@ test('Gateway Pivot (real panel.js): active bidStatuses default, forecast toggle
   assert.equal(env.calls.search[0].params.limit, undefined)
 
   const viewText = panel.dom.byId.get('view').textContent
-  assert.ok(viewText.includes('参考单价：¥0.36/次'), 'dynamic priceHint from status must render')
+  assert.ok(viewText.includes('每次搜索 ¥0.36，没有结果也计费'), 'dynamic priceHint from status must render')
   assert.ok(viewText.includes('已展示最相关的前 1 条（共 15314 条）'), 'top-N cap notice must render when total > shown')
 
   // Region with hyphens + toggling includeForecast
@@ -836,6 +882,9 @@ test('Gateway Pivot (real panel.js): active bidStatuses default, forecast toggle
   rgInput.trigger('input', { target: rgInput })
   forecastBox.checked = true
   forecastBox.trigger('change', { target: forecastBox })
+  await panel.flush(60)
+  assert.equal(env.calls.search.length, 1, 'ticking a filter must not start a paid search')
+  panel.submitSearch()
   await panel.flush(60)
   assert.equal(env.calls.search.length, 2)
   assert.deepEqual(Array.from(env.calls.search[1].params.regions), ['广东省广州市番禺区'])
@@ -870,4 +919,199 @@ test('Gateway Pivot (real panel.js): active bidStatuses default, forecast toggle
   const openSrcBtns = pNoUrl.dom.findAll(noUrlView, (n) => n.tagName === 'BUTTON' && n.textContent === '打开原公告')
   assert.equal(openSrcBtns.length, 0, 'empty sourceUrl must NOT render broken 打开原公告 button')
   assert.ok(noUrlView.textContent.includes('已按公告正文生成初稿'), 'empty sourceUrl notice project must render dropRfpHint')
+})
+
+// ---------- dev-board#2934：付费先见价、失败要看得见 ----------
+
+const PRICE = '¥0.36/次'
+const FULL_TEXT = '依法设立的律师事务所，执业满10年。近三年国有企业常年法律顾问类似业绩每项2分，最高10分。'
+const LEAD = { leadId: 'QCC-2934', title: '青川城投常年法律顾问招标公告', buyer: '青川城投集团', budget: '500000', budgetUnit: '元', deadline: '2027-01-20 09:30:00' }
+
+async function searched(env, opts) {
+  const p = env.mountPanel(Object.assign({ projectId: '', accountKey: 'u1' }, opts))
+  await p.flush(50)
+  p.submitSearch()
+  await p.flush(50)
+  return p
+}
+
+function pendingEnv(pid, extra) {
+  const env = createSharedBackendEnv()
+  env.ensureProject(pid)
+  env.detailByLead.set(LEAD.leadId, Object.assign({}, LEAD, { fullText: FULL_TEXT }))
+  env.getStore('u1')['acct:u1:pendingAutoBid'] = Object.assign({ version: 1, accountKey: 'u1', projectId: pid, lead: LEAD, status: 'pending', priceShown: PRICE, createdAt: Date.now() }, extra)
+  return env
+}
+
+test('首次打开不搜索：先看到价格，点了才搜，并带上看到的价格', async () => {
+  const env = createSharedBackendEnv()
+  env.searchLeads = [LEAD]
+  const p = env.mountPanel({ accountKey: 'u1' })
+  await p.flush(60)
+  assert.equal(env.calls.search.length, 0)
+  assert.ok(p.button('搜一次 ¥0.36'))
+  assert.ok(p.text().includes('每次搜索 ¥0.36，没有结果也计费'))
+  p.submitSearch()
+  await p.flush(60)
+  assert.equal(env.calls.search.length, 1)
+  assert.equal(env.calls.search[0].params.priceShown, PRICE)
+  assert.ok(p.text().includes('读取正文 ¥0.36'))
+})
+
+test('取不到价格：不能搜索也不能准备投标，写明原因并可重新检测', async () => {
+  const env = createSharedBackendEnv()
+  env.searchLeads = [LEAD]
+  await searched(env)
+  env.status = Object.assign({}, env.status, { priceHint: '', detailPriceHint: '' })
+  const p = env.mountPanel({ accountKey: 'u1' })
+  await p.flush(60)
+  p.submitSearch()
+  await p.flush(40)
+  assert.equal(env.calls.search.length, 1)
+  assert.ok(p.text().includes('没有取到价格'))
+  assert.equal(p.button('准备投标').disabled, true)
+  env.status = Object.assign({}, env.status, { priceHint: PRICE, detailPriceHint: PRICE })
+  p.button('重新检测').click()
+  await p.flush(60)
+  assert.equal(p.button('准备投标').disabled, false)
+  assert.equal(env.calls.search.length, 1)
+})
+
+test('每天最多自动更新一次：当天重开不付费，隔天更新一次，关掉或换价后不再自动', async () => {
+  const env = createSharedBackendEnv()
+  env.searchLeads = [LEAD]
+  await searched(env)
+  const auto = () => env.getStore('u1')['acct:u1:bidLeadAuto']
+  const open = async () => { const p = env.mountPanel({ accountKey: 'u1' }); await p.flush(70); return p }
+  let p = await open()
+  assert.equal(env.calls.search.length, 1)
+  assert.ok(p.text().includes(LEAD.title), '当天重开直接显示上次结果')
+  auto().lastDate = '2020-01-01'
+  p = await open()
+  assert.equal(env.calls.search.length, 2)
+  await open()
+  assert.equal(env.calls.search.length, 2)
+  auto().lastDate = '2020-01-01'
+  env.status = Object.assign({}, env.status, { priceHint: '¥0.50/次' })
+  p = await open()
+  assert.equal(env.calls.search.length, 2, '价格变了，要律师先看到新价格')
+  env.status = Object.assign({}, env.status, { priceHint: PRICE })
+  p = await open()
+  assert.equal(env.calls.search.length, 3)
+  const box = p.dom.findAll(p.dom.byId.get('view'), (n) => n.className === 'pm-check pm-auto-toggle')[0].children[0]
+  box.checked = false
+  box.trigger('change', { target: box })
+  await p.flush(30)
+  auto().lastDate = '2020-01-01'
+  await open()
+  assert.equal(env.calls.search.length, 3)
+})
+
+test('点击时价格已变：不搜索，换上新价格请律师再点', async () => {
+  const env = createSharedBackendEnv()
+  const p = env.mountPanel({ accountKey: 'u1' })
+  await p.flush(60)
+  env.status = Object.assign({}, env.status, { priceHint: '¥0.50/次' })
+  p.submitSearch()
+  await p.flush(60)
+  assert.equal(env.calls.search.length, 0)
+  assert.ok(p.button('搜一次 ¥0.50'))
+  assert.ok(p.dom.byId.get('notice').textContent.includes('价格已更新'))
+})
+
+test('准备投标把看到的详情价格带到新项目', async () => {
+  const env = createSharedBackendEnv()
+  env.searchLeads = [LEAD]
+  env.detailByLead.set(LEAD.leadId, Object.assign({}, LEAD, { fullText: FULL_TEXT }))
+  const p = await searched(env)
+  p.button('准备投标').click()
+  await p.flush(60)
+  assert.equal(env.calls.detail.length, 0)
+  assert.equal(env.getStore('u1')['acct:u1:pendingAutoBid'].priceShown, PRICE)
+  const p2 = env.mountPanel({ projectId: env.calls.openWorkspace[0].projectId, accountKey: 'u1' })
+  await p2.waitFor(() => env.calls.generate.length)
+  assert.equal(env.calls.detail[0].priceShown, PRICE)
+  assert.equal(env.calls.generate[0].params.project, '青川城投常年法律顾问')
+})
+
+test('接续任务没有带价格：先显示价格等律师点，不自动读取正文', async () => {
+  const env = pendingEnv('901', { priceShown: undefined })
+  const p = env.mountPanel({ projectId: '901', accountKey: 'u1' })
+  await p.flush(80)
+  assert.equal(env.calls.detail.length, 0)
+  assert.ok(p.text().includes('读取正文 ¥0.36'))
+  p.button('重试准备').click()
+  await p.waitFor(() => env.calls.generate.length)
+  assert.equal(env.calls.detail.length, 1)
+})
+
+test('没有拿到公告正文：明说，不出稿', async () => {
+  const env = pendingEnv('902')
+  env.detailHandler = () => Promise.reject(Object.assign(new Error('raw'), { code: 'UPSTREAM_FAILED' }))
+  const p = env.mountPanel({ projectId: '902', accountKey: 'u1' })
+  await p.flush(100)
+  assert.equal(env.calls.generate.length, 0)
+  assert.equal(env.calls.openFile.length, 0)
+  assert.ok(p.text().includes('没有拿到公告正文'))
+  assert.ok(p.text().includes('标讯服务暂时繁忙'))
+  assert.ok(p.button('重试准备'))
+})
+
+test('AI 没写成：面板写清缺哪几部分，不打开稿子；重试不再付一次正文费', async () => {
+  const env = pendingEnv('903')
+  env.aiHandler = () => Promise.reject(new Error('ai down'))
+  const p = env.mountPanel({ projectId: '903', accountKey: 'u1' })
+  await p.waitFor(() => p.button('重试准备'), 15000)
+  assert.equal(env.calls.generate.length, 0)
+  assert.equal(env.calls.openFile.length, 0)
+  assert.ok(p.text().includes('招标要求没有读出来'), p.text())
+  // 重新打开也还看得到原因
+  const p2 = env.mountPanel({ projectId: '903', accountKey: 'u1' })
+  await p2.flush(60)
+  assert.ok(p2.text().includes('招标要求没有读出来'))
+  assert.ok(!p2.text().includes('读取正文 ¥0.36'))
+  env.aiHandler = null
+  p2.button('重试准备').click()
+  await p2.waitFor(() => env.calls.generate.length)
+  assert.equal(env.calls.generate.length, 1)
+  assert.equal(env.calls.detail.length, 1)
+})
+
+test('没有建成项目时只对这一条提示再点一次', async () => {
+  const env = createSharedBackendEnv()
+  env.searchLeads = [LEAD]
+  env.createError = Object.assign(new Error('no'), { code: 'permission_denied' })
+  env.getStore('u1')['acct:u1:pendingAutoBid'] = { version: 1, accountKey: 'u1', projectId: '1', lead: { leadId: 'OTHER', title: '另一条' }, status: 'failed', createdAt: 1 }
+  const p = await searched(env)
+  p.button('准备投标').click()
+  await p.flush(60)
+  assert.ok(p.text().includes('没有建成项目，请再点一次'))
+  env.createError = null
+  p.button('重试准备').click()
+  await p.flush(60)
+  assert.equal(env.getStore('u1')['acct:u1:pendingAutoBid'].lead.leadId, LEAD.leadId)
+})
+
+test('列表：金额带单位、截止到分钟；没有本所资料时不标匹配程度', async () => {
+  const env = createSharedBackendEnv()
+  env.searchLeads = [LEAD, Object.assign({}, LEAD, { leadId: 'B', budget: '300000', budgetUnit: '' })]
+  const p = await searched(env)
+  assert.ok(p.text().includes('50万元'))
+  assert.ok(p.text().includes('300,000（金额单位以公告为准）'))
+  assert.ok(p.text().includes('2027-01-20 09:30') && !p.text().includes('09:30:00'))
+  assert.ok(p.text().includes('还没有本所资料，按通用条件找的'))
+  assert.ok(!/高匹配|较匹配/.test(p.text()))
+})
+
+test('审阅条：列出缺的资料、暂用的报价、没有原公告链接', async () => {
+  const env = pendingEnv('904')
+  env.getStore('u1')['acct:u1:bidLeadProjects'] = { [LEAD.leadId]: { projectId: '904', title: LEAD.title, sourceUrl: '', createdAt: '2026-12-30' } }
+  env.generateExtra = { missing: ['firmName', 'lawyers'], quote: { total: '¥370,800.00' } }
+  const p = env.mountPanel({ projectId: '904', accountKey: 'u1' })
+  await p.waitFor(() => p.text().includes('待补'))
+  assert.ok(/待补：.*律所名称.*律师/.test(p.text()), p.text())
+  assert.ok(p.text().includes('合计 ¥370,800.00。发出前请确认'))
+  assert.ok(p.text().includes('没有原公告链接，请按标题到发布平台查找'))
+  p.button('去填写').click()
+  assert.ok(p.dom.byId.get('view').textContent.includes('律所信息') || p.dom.findAll(p.dom.byId.get('view'), (n) => n.id === 'firm-name').length)
 })

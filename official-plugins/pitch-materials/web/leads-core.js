@@ -451,7 +451,8 @@
     }
 
     score = Math.max(0, Math.min(100, Math.round(score)));
-    const matchLevel = expired ? 'low' : score >= 55 ? 'high' : score >= 28 ? 'medium' : 'low';
+    // 没有命中本所词条就没有依据，不标匹配程度
+    const matchLevel = expired || !matchedTerms.length ? 'low' : score >= 55 ? 'high' : score >= 28 ? 'medium' : 'low';
     return { lead: l, score, matchLevel, matchedTerms, daysLeft, expired };
   }
 
@@ -485,6 +486,7 @@
       region: str(l.region).slice(0, 80),
       industry: str(l.industry).slice(0, 120),
       budget: str(l.budget).slice(0, 80),
+      budgetUnit: str(l.budgetUnit).slice(0, 10),
       publishDate: str(l.publishDate).slice(0, 40),
       deadline: str(l.deadline).slice(0, 40),
       announcementType: str(l.announcementType).slice(0, 80),
@@ -513,12 +515,41 @@
     return t('panel.notice.filename');
   }
 
+  /** 项目名、投标书标题用：去掉「招标公告」「竞争性磋商公告（第二次）」等公告字样。 */
+  function cleanBidTitle(title) {
+    const raw = str(title).slice(0, 300);
+    const cut = raw
+      .replace(/(?:公开|公開|竞争性|競爭性|邀请|邀請|招标|招標|采购|採購|磋商|谈判|談判|比选|比選|询价|詢價|遴选|遴選|更正|变更|變更)*(?:公告|公示|通知|通告)(?:[（(][^（()）]{1,10}[）)])?$/u, '')
+      .replace(/ (?:tender|procurement|bid|bidding) (?:notice|announcement)$/i, '')
+      .trim();
+    return cut.length >= 4 ? cut : raw;
+  }
+
+  /** 金额只在来源写明单位时才换算；没有单位的数字照写并注明以公告为准。 */
+  function formatBudget(lead, locale, translator) {
+    const l = lead && typeof lead === 'object' ? lead : {};
+    const raw = str(l.budget);
+    const plain = raw.replace(/,/g, '');
+    if (!/^\d+(\.\d+)?$/.test(plain)) return raw;
+    const value = Number(plain);
+    if (!value) return '';
+    const t = resolveTranslator(locale, translator);
+    const loc = (locale || 'zh-CN') + '-u-nu-latn';
+    const known = str(l.budgetUnit) === '元';
+    const opts = known && /^zh/i.test(locale || 'zh-CN') ? { notation: 'compact', maximumFractionDigits: 4 } : { maximumFractionDigits: 2 };
+    return t(known ? 'panel.leads.budgetYuan' : 'panel.leads.budgetUnknown', { n: new Intl.NumberFormat(loc, opts).format(value) });
+  }
+
+  function formatDeadline(value) {
+    return str(value).replace(/(\d{1,2}:\d{2}):\d{2}(?:\.\d+)?$/, '$1');
+  }
+
   function buildProjectName(lead, locale, translator) {
     const t = resolveTranslator(locale, translator);
     const l = lead && typeof lead === 'object' ? lead : {};
     const clean = (s) => str(s).replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim();
     const buyer = clean(l.buyer).replace(/(股份有限公司|有限责任公司|集团有限公司|有限公司)$/u, '').slice(0, 18);
-    const title = clean(l.title).slice(0, 40);
+    const title = clean(cleanBidTitle(l.title)).slice(0, 40);
     const prefix = t('panel.gen.bidProjectPrefix');
     let body = '';
     if (buyer && title && !title.startsWith(buyer)) body = buyer + '-' + title;
@@ -540,10 +571,10 @@
     row('panel.notice.agency', l.agency);
     row('panel.notice.region', l.region);
     row('panel.notice.industry', l.industry);
-    row('panel.notice.budget', l.budget);
+    row('panel.notice.budget', formatBudget(l, locale, t));
     row('panel.notice.type', l.announcementType);
     row('panel.notice.published', l.publishDate);
-    row('panel.notice.deadline', l.deadline);
+    row('panel.notice.deadline', formatDeadline(l.deadline));
     if (safeUrl) row('panel.notice.sourceUrl', safeUrl);
     lines.push('');
 
@@ -799,6 +830,9 @@
     compactLeadsForCache,
     defaultBuyer,
     noticeFilename,
+    cleanBidTitle,
+    formatBudget,
+    formatDeadline,
     buildProjectName,
     formatAnnouncementMarkdown,
     createLeadCache,

@@ -41,7 +41,7 @@
   const sep2 = () => (/^(zh|ja)/.test(locale) ? '；' : '; ');
   const mask = (text) => core.maskClients(state.library, text, t('panel.lib.someClient'));
 
-  const leadCache = leadsCore.createLeadCache(leadsCore.DEFAULT_TTL_MS);
+  const leadCache = leadsCore.createLeadCache(24 * 60 * 60 * 1000); // 搜索要付费：一天内重开直接看上次结果
 
   const state = {
     projectId: '', accountKey: 'local', tab: 'leads', section: 'credentials', filter: '',
@@ -61,7 +61,9 @@
       projectsByLead: {}, activeLeadSourceUrl: '', droppedRfpPath: '', pendingManualUpdate: false,
       failedPendingJob: null,
       failedDroppedRfp: null,
-      autoOpenAdjust: false
+      autoOpenAdjust: false,
+      // 自动更新：见过并点过的价格、是否关闭、上次付费搜索的日期
+      auto: {}, updatedAt: 0
     },
     // 律所云端共享
     cloud: { available: null, teams: [], me: '', error: '', mine: {} },
@@ -139,6 +141,12 @@
 
   function errText(e) {
     if (e && e.code === 'pending_persist_failed') return t('panel.auto.persistFailed');
+    if (e && ['price_not_shown', 'price_unavailable'].includes(e.code)) return t('panel.err.' + e.code);
+    if (e && e.causeCode) {
+      const step = t('panel.err.' + e.pitchCode);
+      const why = errText({ code: e.causeCode, message: ' ' }).trim();
+      return why && e.pitchCode !== 'click_again' ? step + ' ' + why : step;
+    }
     if (e && e.code === 'NO_CREDITS') return t('panel.leads.errNoCredits');
     if (e && e.code === 'SERVICE_DISABLED') return t('panel.leads.errServiceDisabled');
     if (e && (e.code === 'NOT_CONNECTED' || e.code === 'UNAUTHORIZED')) return t('panel.leads.errNotConnected');
@@ -223,6 +231,8 @@
       state.gen.ppt = state.prefs.pptTemplate || 'sample';
       if (state.prefs.quoteId) state.quoteId = state.prefs.quoteId;
     }
+    const auto = await autoBid.readStorageJson(awd, sKey('bidLeadAuto'), {});
+    state.leads.auto = auto && typeof auto === 'object' ? auto : {};
     const leadMap = await autoBid.readStorageJson(awd, sKey('bidLeadProjects'), {});
     state.leads.projectsByLead = leadMap && typeof leadMap === 'object' ? leadMap : {};
     syncActiveLeadSourceUrl();
@@ -375,16 +385,17 @@
     if (state.leads.failedPendingJob && !state.busy) {
       const job = state.leads.failedPendingJob;
       view.appendChild(el('div', { className: 'pm-retry-bar', role: 'alert' }, [
-        el('span', { text: t('panel.auto.resumeFailed', { reason: job.lastError || t('panel.err.generic') }) }),
+        el('span', { text: t('panel.auto.resumeFailed', { reason: job.status === 'pending' ? t('panel.err.price_not_shown') : errText(Object.assign({}, job, { message: job.lastError })) }) }),
         el('div', { className: 'pm-actions' }, [
+          job.noticePath ? null : detailPriceNode(),
           btn(t('panel.auto.retryBtn'), () => {
             const target = state.leads.failedPendingJob;
             state.leads.failedPendingJob = null;
             if (target && target.lead) {
               const skipCreate = !!(target.projectId && state.projectId && String(target.projectId) === String(state.projectId));
-              prepareBidFromLead(target.lead, skipCreate);
+              prepareBidFromLead(target.lead, skipCreate, detailPrice());
             }
-          }, 'awd-btn-primary'),
+          }, 'awd-btn-primary', { disabled: !job.noticePath && !detailPrice() }),
           btn(t('panel.auto.dismissRetry'), () => {
             state.leads.failedPendingJob = null;
             autoBid.saveStorageJson(awd, sKey('pendingAutoBid'), null);
@@ -480,7 +491,40 @@
     return q;
   }
 
-  async function searchLeads(forceRefresh) {
+  // ---------- 价格：付费调用前屏幕上必须已经有价格 ----------
+
+  const searchPrice = () => String((state.leads.status && state.leads.status.available && state.leads.status.priceHint) || '');
+  const detailPrice = () => String((state.leads.status && state.leads.status.available && state.leads.status.detailPriceHint) || '');
+  /** 「¥0.36/次」只取金额；没有斜杠的写法整段照用。 */
+  const amountOf = (hint) => hint.split('/')[0].trim();
+  /** 价格在从右往左的语言里也按从左到右显示。 */
+  function priced(key, hint) {
+    const parts = t(key, { price: '\u0000' }).split('\u0000');
+    return [parts[0] || null, el('bdi', { dir: 'ltr', className: 'pm-ltr', text: amountOf(hint) }), parts[1] || null];
+  }
+  function detailPriceNode() {
+    return detailPrice() ? el('span', { className: 'pm-lead-price' }, priced('panel.leads.detailPrice', detailPrice())) : null;
+  }
+  function today() {
+    const d = new Date();
+    return [d.getFullYear(), d.getMonth() + 1, d.getDate()].join('-');
+  }
+
+  function showLeads(list, total, at) {
+    state.leads.items = list;
+    state.leads.total = total;
+    state.leads.ranked = leadsCore.rankLeads(list, scoreSource());
+    state.leads.updatedAt = at;
+    state.leads.searchedOnce = true;
+  }
+  const scoreSource = () => (state.libraryLoaded ? state.library : (state.leads.profileCache || state.library));
+
+  /**
+   * mode：'cache' 只看上次结果，绝不付费；'auto' 先看上次结果，律师按这个价格点过搜索、没有关掉、
+   * 今天还没付费搜过时才更新一次；'user' 律师点了标着价格的按钮。
+   */
+  async function searchLeads(mode) {
+    const shown = searchPrice();
     // B3: Monotonic request sequence guarantees an older filter's late response can NEVER replace a newer filter's results.
     const mySeq = ++searchSeq;
     const reqAccount = state.accountKey;
@@ -489,6 +533,12 @@
     await probeBidLeadsStatus();
     if (mySeq !== searchSeq || reqAccount !== state.accountKey || reqEpoch !== accountEpoch) return;
     if (!state.leads.status || !state.leads.status.available) { render(); return; }
+    const price = searchPrice();
+    if (mode === 'user' && (!price || price !== shown)) {
+      notice(t(price ? 'panel.err.price_not_shown' : 'panel.err.price_unavailable'), 'warn');
+      render();
+      return;
+    }
     const q = currentLeadQuery();
     if (!q.keywords.length) {
       notice(t('panel.leads.keywordsRequired'), 'warn');
@@ -497,34 +547,44 @@
     await persistLeadPrefs();
     if (mySeq !== searchSeq || reqAccount !== state.accountKey || reqEpoch !== accountEpoch) return;
     const conn = connectionContext();
-    const scoreSource = state.libraryLoaded ? state.library : (state.leads.profileCache || state.library);
-    const hit = !forceRefresh ? leadCache.get(q, Date.now(), conn) : null;
-    if (hit) {
-      state.leads.items = hit.leads || [];
-      state.leads.total = hit.total != null ? Number(hit.total) : state.leads.items.length;
-      state.leads.ranked = leadsCore.rankLeads(state.leads.items, scoreSource);
-      state.leads.searchedOnce = true;
+    if (mode !== 'user') {
+      const hit = leadCache.get(q, Date.now(), conn);
+      if (hit) {
+        const list = hit.leads || [];
+        showLeads(list, hit.total != null ? Number(hit.total) : list.length, hit.at || 0);
+      } else {
+        state.leads.items = [];
+        state.leads.ranked = [];
+        state.leads.total = 0;
+        state.leads.searchedOnce = false;
+      }
       state.leads.loading = false;
-      render();
-      return;
+      const auto = state.leads.auto;
+      if (mode !== 'auto' || !price || auto.off || auto.seenPrice !== price || auto.lastDate === today()) { render(); return; }
     }
+    state.leads.auto = Object.assign({}, state.leads.auto, { seenPrice: price, lastDate: today() });
+    try {
+      await autoBid.saveStorageJsonStrict(awd, sKey('bidLeadAuto'), state.leads.auto);
+    } catch (e) {
+      // 记不下「今天已更新」就不自动付费，免得每次打开都扣一次
+      if (mode === 'auto') { render(); return; }
+    }
+    if (mySeq !== searchSeq || reqAccount !== state.accountKey || reqEpoch !== accountEpoch) return;
     const myGen = leadsGen;
     const reqConnKey = lastConnectionKey;
     state.leads.loading = true;
     render();
     try {
       const outboundQuery = leadsCore.normalizeQueryForMainlandSearch ? leadsCore.normalizeQueryForMainlandSearch(q) : q;
-      const res = await awd.services.request('bidLeads', 'search', outboundQuery);
+      const res = await awd.services.request('bidLeads', 'search', Object.assign({}, outboundQuery, { priceShown: price }));
       // B3 + MF4: 丢弃过时代次/旧请求序号/旧连接/旧账号的迟到响应，防止旧筛选覆盖新筛选
       if (myGen !== leadsGen || mySeq !== searchSeq || reqAccount !== state.accountKey || reqEpoch !== accountEpoch || reqConnKey !== lastConnectionKey) return;
       const list = (res && Array.isArray(res.leads)) ? res.leads : [];
       const total = res && res.total != null && Number.isFinite(Number(res.total)) ? Number(res.total) : list.length;
-      leadCache.set(q, { leads: list, total }, Date.now(), conn);
+      const at = Date.now();
+      leadCache.set(q, { leads: list, total, at }, at, conn);
       autoBid.saveStorageJson(awd, sKey('bidLeadSearchCache'), leadCache.snapshot());
-      state.leads.items = list;
-      state.leads.total = total;
-      state.leads.ranked = leadsCore.rankLeads(list, scoreSource);
-      state.leads.searchedOnce = true;
+      showLeads(list, total, at);
     } catch (e) {
       if (myGen !== leadsGen || mySeq !== searchSeq || reqAccount !== state.accountKey || reqEpoch !== accountEpoch) return;
       notice(errText(e), 'error');
@@ -534,6 +594,13 @@
         render();
       }
     }
+  }
+
+  function recheckBtn() {
+    return btn(t('panel.leads.recheck'), () => run(async () => {
+      await probeBidLeadsStatus();
+      if (state.leads.status && state.leads.status.available) await searchLeads('auto');
+    }));
   }
 
   function renderLeads(view) {
@@ -547,13 +614,10 @@
             const signed = await awd.call('ai.signIn', {});
             if (signed && signed.connected) {
               await probeBidLeadsStatus();
-              if (state.leads.status && state.leads.status.available) await searchLeads(false);
+              if (state.leads.status && state.leads.status.available) await searchLeads('auto');
             }
           }), 'awd-btn-primary') : null,
-          btn(t('panel.leads.recheck'), () => run(async () => {
-            await probeBidLeadsStatus();
-            if (state.leads.status && state.leads.status.available) await searchLeads(false);
-          }))
+          recheckBtn()
         ])
       ]));
       return;
@@ -576,10 +640,11 @@
     });
     const bar = el('form', {
       className: 'pm-leads-bar',
-      onsubmit: (e) => { e.preventDefault(); searchLeads(true); }
+      onsubmit: (e) => { e.preventDefault(); if (searchPrice()) searchLeads('user'); }
     }, [
       kw, rg, bg,
-      el('button', { type: 'submit', className: 'awd-btn awd-btn-sm awd-btn-primary', text: t('panel.leads.search'), disabled: state.busy || state.leads.loading })
+      el('button', { type: 'submit', className: 'awd-btn awd-btn-sm awd-btn-primary', disabled: state.busy || state.leads.loading || !searchPrice() },
+        searchPrice() ? priced('panel.leads.searchOnce', searchPrice()) : [t('panel.leads.search')])
     ]);
     view.appendChild(bar);
 
@@ -589,30 +654,35 @@
         checked: !!state.leads.includeForecast,
         onchange: (e) => {
           state.leads.includeForecast = !!e.target.checked;
-          if (state.leads.searchedOnce) searchLeads(false);
-          else persistLeadPrefs();
+          searchLeads('cache');
         }
       }),
       el('span', { text: t('panel.leads.includeForecast') })
     ]);
-    let priceNode = null;
-    if (st && st.priceHint) {
-      const tmpl = t('panel.leads.priceHint', { price: '\u0000' });
-      const parts = tmpl.split('\u0000');
-      priceNode = el('span', { className: 'pm-leads-price' }, [
-        parts[0] || null,
-        el('bdi', { dir: 'ltr', className: 'pm-ltr', text: st.priceHint }),
-        parts[1] || null
-      ]);
-    }
-    view.appendChild(el('div', { className: 'pm-leads-subbar' }, [forecastToggle, priceNode]));
-
-    if (state.leads.loading) {
-      view.appendChild(el('div', { className: 'pm-progress', role: 'status', text: t('panel.leads.loading') }));
-      return;
+    const autoToggle = state.leads.auto.seenPrice ? el('label', { className: 'pm-check pm-auto-toggle' }, [
+      el('input', {
+        type: 'checkbox',
+        checked: !state.leads.auto.off,
+        onchange: (e) => {
+          state.leads.auto = Object.assign({}, state.leads.auto, { off: !e.target.checked });
+          autoBid.saveStorageJson(awd, sKey('bidLeadAuto'), state.leads.auto);
+        }
+      }),
+      el('span', { text: t('panel.leads.autoRefresh') })
+    ]) : null;
+    const priceNode = searchPrice()
+      ? el('span', { className: 'pm-leads-price' }, priced('panel.leads.priceHint', searchPrice()))
+      : null;
+    view.appendChild(el('div', { className: 'pm-leads-subbar' }, [forecastToggle, autoToggle, priceNode]));
+    if (st && (!searchPrice() || !detailPrice())) {
+      view.appendChild(el('div', { className: 'pm-retry-bar', role: 'alert' }, [el('span', { text: t('panel.err.price_unavailable') }), recheckBtn()]));
     }
 
     const ranked = state.leads.ranked || [];
+    if (state.leads.loading) {
+      view.appendChild(el('div', { className: 'pm-progress', role: 'status', text: t('panel.leads.loading') }));
+      if (!ranked.length) return;
+    }
     if (!ranked.length) {
       view.appendChild(el('p', { className: 'hint', text: state.leads.searchedOnce ? t('panel.leads.empty') : t('panel.leads.ready') }));
       return;
@@ -625,25 +695,39 @@
       }));
     }
 
+    const src = scoreSource() || {};
+    if (!['credentials', 'lawyers', 'services', 'inferredAreas'].some((k) => src[k] && src[k].length)) {
+      view.appendChild(el('p', { className: 'pm-leads-cap', text: t('panel.leads.noLibrary') }));
+    }
+    if (state.leads.updatedAt) {
+      const time = new Date(state.leads.updatedAt).toLocaleString(locale, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      view.appendChild(el('p', { className: 'pm-leads-cap', text: t('panel.leads.updatedAt', { time }) }));
+    }
+
     const list = el('div', { className: 'pm-lead-list' });
     ranked.forEach((entry) => {
       const lead = entry.lead;
       const existing = state.leads.projectsByLead[String(lead.leadId)];
+      // 「继续准备」只是打开已有项目；同一项目里什么都还没写成时才会再读正文
+      const pays = !existing || !existing.projectId || (String(existing.projectId) === String(state.projectId)
+        && !state.matrix.items.length && !state.results.length);
+      const why = ' · ' + entry.matchedTerms.slice(0, 2).join(sep());
       const matchBadge = entry.matchLevel === 'high'
-        ? el('span', { className: 'pm-match pm-match-high', text: t('panel.leads.matchHigh') })
+        ? el('span', { className: 'pm-match pm-match-high', text: t('panel.leads.matchHigh') + why })
         : entry.matchLevel === 'medium'
-          ? el('span', { className: 'pm-match pm-match-medium', text: t('panel.leads.matchMedium') })
+          ? el('span', { className: 'pm-match pm-match-medium', text: t('panel.leads.matchMedium') + why })
           : null;
       const metaNodes = [];
       if (lead.buyer) metaNodes.push(el('span', { text: lead.buyer }));
       if (lead.region) metaNodes.push(el('span', { text: lead.region }));
-      if (lead.budget) metaNodes.push(el('span', { text: lead.budget }));
+      const budget = leadsCore.formatBudget(lead, locale, t);
+      if (budget) metaNodes.push(el('span', { text: budget }));
       if (lead.deadline) {
         const tmpl = t('panel.leads.deadline', { date: '\u0000' });
         const parts = tmpl.split('\u0000');
         metaNodes.push(el('span', {}, [
           parts[0] || null,
-          el('bdi', { dir: 'ltr', className: 'pm-ltr', text: lead.deadline }),
+          el('bdi', { dir: 'ltr', className: 'pm-ltr', text: leadsCore.formatDeadline(lead.deadline) }),
           parts[1] || null
         ]));
       }
@@ -656,9 +740,10 @@
           metaNodes.length ? el('div', { className: 'pm-lead-meta' }, metaNodes) : null
         ]),
         el('div', { className: 'pm-lead-act' }, [
+          pays ? detailPriceNode() : null,
           btn(existing ? t('panel.leads.continueBid') : t('panel.leads.prepareBid'),
-            () => (existing ? continueBidFromLead(lead, existing) : prepareBidFromLead(lead, false)),
-            existing ? '' : 'awd-btn-primary')
+            () => (existing ? continueBidFromLead(lead, existing) : prepareBidFromLead(lead, false, detailPrice())),
+            existing ? '' : 'awd-btn-primary', { disabled: state.busy || (pays && !detailPrice()) })
         ])
       ]));
     });
@@ -678,14 +763,14 @@
   /** MF2：「继续准备」打开已有筹备状态而不覆盖律师已编辑的矩阵与正式招标文件要求。 */
   function continueBidFromLead(lead, existing) {
     const targetId = existing && existing.projectId ? String(existing.projectId) : '';
-    if (!targetId) { prepareBidFromLead(lead, false); return; }
+    if (!targetId) { prepareBidFromLead(lead, false, detailPrice()); return; }
     if (state.projectId && String(state.projectId) === targetId) {
       if (state.matrix.items.length || state.results.length) {
         state.tab = state.results.length ? 'generate' : 'tender';
         render();
         return;
       }
-      prepareBidFromLead(lead, true);
+      prepareBidFromLead(lead, true, detailPrice());
       return;
     }
     run(async () => {
@@ -693,7 +778,7 @@
     });
   }
 
-  function prepareBidFromLead(lead, skipProjectCreate) {
+  function prepareBidFromLead(lead, skipProjectCreate, priceShown) {
     run(async () => {
       state.cancellable = true;
       state.leads.failedPendingJob = null;
@@ -711,6 +796,7 @@
           currentProjectId: state.projectId,
           skipProjectCreate: !!skipProjectCreate,
           stopAfterHandoff: !skipProjectCreate,
+          priceShown: priceShown || '',
           isCancelled: () => state.cancelled,
           onProgress: (step, info) => { state.progress = progressLabel(step, info); render(); }
         });
@@ -726,7 +812,7 @@
         state.matrix = res.matrix;
         state.tenderPath = res.matrix.tenderPath || res.noticePath;
         state.gen.client = res.matrix.tenderer || lead.buyer || '';
-        state.gen.project = res.matrix.project || lead.title || '';
+        state.gen.project = leadsCore.cleanBidTitle(res.matrix.project || lead.title);
         state.gen.word = res.templateUsed || 'sample';
         state.quoteId = res.quoteId || '';
         state.recommended = res.recommendation;
@@ -744,11 +830,13 @@
         state.tab = 'generate';
         state.cancellable = false;
         notice(t('panel.gen.done', { path: res.generated.path }),
-          (res.generated.leaks && res.generated.leaks.length) || (res.generated.missingAliases && res.generated.missingAliases.length) ? 'warn' : 'info');
+          (res.generated.leaks && res.generated.leaks.length) || (res.generated.missingAliases && res.generated.missingAliases.length)
+            || (res.generated.missing && res.generated.missing.length) || !res.matrix.items.length ? 'warn' : 'info');
       } catch (e) {
         state.cancellable = false;
         const storedPending = await autoBid.readStorageJson(awd, sKey('pendingAutoBid'), null);
-        if (storedPending && storedPending.lead) {
+        if (e && /^price_/.test(e.code || '')) await probeBidLeadsStatus();
+        if (storedPending && storedPending.lead && String(storedPending.lead.leadId) === String(lead.leadId)) {
           state.leads.failedPendingJob = storedPending;
         } else {
           state.leads.failedPendingJob = {
@@ -758,6 +846,7 @@
             lastError: errText(e)
           };
         }
+        if (state.leads.failedPendingJob.status === 'pending') state.leads.failedPendingJob = Object.assign({}, state.leads.failedPendingJob, { status: 'failed', lastError: errText(e) });
         throw e;
       }
     });
@@ -868,6 +957,25 @@
       }
     }
 
+    if (latest && latest.missing && latest.missing.length) {
+      const labels = latest.missing.map((k) => t(/^firm/.test(k) ? 'panel.field.' + k : 'panel.section.' + (k === 'quote' ? 'quotes' : k)));
+      bar.appendChild(el('div', { className: 'pm-rfp-source-row' }, [
+        el('span', { className: 'pm-warn', text: t('panel.review.missingHead', { list: labels.join(sep()) }) }),
+        btn(t('panel.review.missingGo'), () => {
+          const first = latest.missing.map((k) => (k === 'quote' ? 'quotes' : k)).find((k) => core.SECTIONS.includes(k));
+          if (first) state.section = first;
+          state.tab = 'library';
+          render();
+        })
+      ]));
+    }
+    if (latest && latest.auto && latest.quote && latest.quote.total) {
+      bar.appendChild(el('p', { className: 'pm-review-status pm-warn', text: t('panel.review.quoteCheck', { name: latest.quoteName || '', total: latest.quote.total }) }));
+    }
+    if (latest && latest.auto && !items.length) {
+      bar.appendChild(el('p', { className: 'pm-review-status pm-warn', text: t('panel.review.noRequirements') }));
+    }
+
     if (gaps.length) {
       const details = el('details', { className: 'pm-review-gaps' }, [
         el('summary', { text: t('panel.review.gapsSummary', { n: gaps.length }) }),
@@ -888,7 +996,8 @@
       ]));
     } else if (!hasFormalRfp && (isLeadProject || /^01-[^/\\]+\.md$/i.test((state.tenderPath || '').split('/').pop() || ''))) {
       bar.appendChild(el('div', { className: 'pm-rfp-source-row' }, [
-        el('span', { className: 'pm-rfp-source-note', text: t('panel.rfp.dropRfpHint') })
+        el('span', { className: 'pm-rfp-source-note', text: t('panel.rfp.dropRfpHint') }),
+        el('span', { className: 'pm-rfp-source-note', text: t('panel.rfp.noSourceLink') })
       ]));
     }
 
@@ -1743,7 +1852,7 @@
       confirmBar('');
       if (state.tab === 'leads') {
         probeBidLeadsStatus().then(() => {
-          if (!state.leads.searchedOnce && state.leads.status && state.leads.status.available) searchLeads(false);
+          if (!state.leads.searchedOnce && state.leads.status && state.leads.status.available) searchLeads('auto');
           else render();
         });
       } else if (state.tab !== 'library' && state.tab !== 'leads') {
@@ -1763,12 +1872,12 @@
     const pendingMatches = pending && pending.lead && state.projectId
       && String(pending.projectId) === String(state.projectId)
       && (!pending.accountKey || String(pending.accountKey) === String(state.accountKey));
-    if (pendingMatches && pending.status === 'failed') {
+    if (pendingMatches && (pending.status === 'failed' || (!pending.priceShown && !pending.noticePath))) {
       state.leads.failedPendingJob = pending;
       state.tab = state.matrix.items.length ? 'tender' : 'generate';
       render();
     } else if (pendingMatches) {
-      prepareBidFromLead(pending.lead, true);
+      prepareBidFromLead(pending.lead, true, pending.priceShown);
     } else if (state.matrix.items.length && !userPickedTab) {
       state.tab = 'tender';
       render();
@@ -1776,7 +1885,7 @@
       state.tab = 'leads';
       render();
       if (state.leads.status && state.leads.status.available) {
-        searchLeads(false);
+        searchLeads('auto');
       }
     }
 

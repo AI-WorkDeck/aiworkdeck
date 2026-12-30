@@ -67,6 +67,11 @@
     return quotes[0].id;
   }
 
+  function quoteName(library, quoteId) {
+    const hit = ((library && library.quotes) || []).find((q) => q.id === quoteId);
+    return hit ? String(hit.name || '') : '';
+  }
+
   async function tryFetchSharedEntries(host, queryText) {
     try {
       if (!host.lawfirm || typeof host.lawfirm.request !== 'function') return [];
@@ -79,16 +84,39 @@
     }
   }
 
+  function stepError(pitchCode, cause) {
+    return Object.assign(new Error(pitchCode), {
+      pitchCode, causeCode: String((cause && (cause.code || cause.pitchCode)) || ''), cause: cause || null
+    });
+  }
+
+  function stopIfCancelled(isCancelled) {
+    if (isCancelled && isCancelled()) throw Object.assign(new Error('cancelled'), { code: 'cancelled' });
+  }
+
+  /** 回复读不懂就重问一次；还不行就报哪一步没成，绝不带着空结果往下写稿。 */
+  async function askUntil(ask, req, accept, pitchCode) {
+    for (let i = 0; i < 2; i++) {
+      let reply;
+      try { reply = await ask(req); } catch (e) {
+        if (e && e.code === 'cancelled') throw e;
+        throw stepError(pitchCode, e);
+      }
+      const got = accept(reply);
+      if (got) return got;
+    }
+    throw stepError(pitchCode, null);
+  }
+
   async function runExtractionAndMatch({ text, filePath, combinedLib, existingMatrix, incremental, host, core, rc, leadsCore, locale, onProgress, isCancelled }) {
     const ask = makeAskFn(host, rc, isCancelled);
     const { chunks } = rc.chunkText(String(text || ''), core.extractBudget(locale), 300, rc.LIMITS.maxChunks);
     const parts = [];
     for (let i = 0; i < chunks.length; i++) {
-      if (isCancelled && isCancelled()) break;
+      stopIfCancelled(isCancelled);
       if (onProgress) onProgress('extract', { i: i + 1, n: chunks.length });
       const req = core.extractRequest(filePath.split('/').pop() || filePath, chunks[i], i, chunks.length, locale);
-      const reply = await ask(req);
-      parts.push({ chunk: chunks[i], data: core.parseJson(reply) });
+      parts.push({ chunk: chunks[i], data: await askUntil(ask, req, core.parseJson, 'extract_failed') });
     }
     const got = core.collectItems(filePath, parts);
     let matrix;
@@ -121,10 +149,9 @@
       const today = new Date().toISOString().slice(0, 10);
       const reqs = core.matchRequests(combinedLib, toMatch, locale, today);
       for (let i = 0; i < reqs.length; i++) {
-        if (isCancelled && isCancelled()) break;
+        stopIfCancelled(isCancelled);
         if (onProgress) onProgress('match', { i: i + 1, n: reqs.length });
-        const reply = await ask(reqs[i]);
-        core.applyMatch(matrix.items, reply, combinedLib, reqs[i].ids);
+        await askUntil(ask, reqs[i], (reply) => core.applyMatch(matrix.items, reply, combinedLib, reqs[i].ids), 'match_failed');
       }
     }
 
@@ -192,6 +219,7 @@
     currentProjectId = '',
     skipProjectCreate = false,
     stopAfterHandoff = false,
+    priceShown = '',
     onProgress,
     isCancelled
   }) {
@@ -204,18 +232,24 @@
     let projectId = currentProjectId ? String(currentProjectId) : '';
     let projectCreated = false;
     const projectName = leadsCore.buildProjectName(lead, locale, t);
-    const compactLead = leadsCore.buildPendingHandoffLead(lead);
+    let compactLead = leadsCore.buildPendingHandoffLead(lead);
+    let noticePath = '';
     let generatedDraftForRetry = null;
     let autoDraftForRetry = null;
 
     // Step 1: Idempotent project creation + verified bounded handoff + workspace open
     if (!skipProjectCreate) {
       if (onProgress) onProgress('createProject', { name: projectName });
-      const created = await host.call('projects.create', {
-        name: projectName,
-        projectType: 'BLANK',
-        clientRequestId: 'bid-lead:' + String(lead.leadId)
-      });
+      let created;
+      try {
+        created = await host.call('projects.create', {
+          name: projectName,
+          projectType: 'BLANK',
+          clientRequestId: 'bid-lead:' + String(lead.leadId)
+        });
+      } catch (e) {
+        throw e && e.code === 'permission_denied' ? stepError('click_again', e) : e;
+      }
       projectId = String(created.projectId);
       projectCreated = !!created.created;
 
@@ -227,6 +261,7 @@
           projectId,
           lead: compactLead,
           status: 'pending',
+          priceShown: String(priceShown || '').slice(0, 80),
           attempts: 0,
           createdAt: Date.now(),
           updatedAt: Date.now()
@@ -240,18 +275,29 @@
     }
 
     try {
-      // Step 2: Fetch full tender detail (graceful fallback to search/compact lead) & archive localized notice
+      // Step 2: 取公告正文并归档。取不到正文就停下，绝不只凭标题出稿；重试时先用已归档的正文，不再付费。
       if (onProgress) onProgress('archiveNotice', {});
       let detailedLead = Object.assign({}, lead);
-      try {
-        if (host.services && typeof host.services.request === 'function') {
-          const detail = await host.services.request('bidLeads', 'detail', { leadId: String(lead.leadId) });
-          if (detail && typeof detail === 'object') {
-            detailedLead = mergeLeadDetail(lead, detail);
-          }
+      let noticeMd = '';
+      const lastTry = await readStorageJson(host, pendingKey, null);
+      if (lastTry && lastTry.noticePath && String(lastTry.projectId || '') === String(projectId)
+        && lastTry.lead && String(lastTry.lead.leadId || '') === String(lead.leadId)) {
+        try {
+          noticeMd = String(((await host.files.read(lastTry.noticePath)) || {}).content || '');
+          if (noticeMd) noticePath = lastTry.noticePath;
+        } catch (e) { /* 归档文件被删：重新取正文 */ }
+      }
+      if (!noticePath) {
+        let detail;
+        try {
+          detail = await host.services.request('bidLeads', 'detail', { leadId: String(lead.leadId), priceShown: String(priceShown || '') });
+        } catch (e) {
+          if (e && ['price_not_shown', 'price_unavailable', 'cancelled'].includes(e.code)) throw e;
+          throw stepError('detail_missing', e);
         }
-      } catch (e) {
-        // Graceful fallback: proceed with search/compact lead summary without blocking.
+        if (!detail || !String(detail.fullText || '').trim()) throw stepError('detail_missing', null);
+        detailedLead = mergeLeadDetail(lead, detail);
+        compactLead = leadsCore.buildPendingHandoffLead(detailedLead);
       }
 
       const safeSourceUrl = leadsCore.sanitizeHttpsUrl(detailedLead.sourceUrl);
@@ -259,13 +305,17 @@
         await saveLeadMapping(host, leadsCore.buildPendingHandoffLead(detailedLead), projectId, leadsCore, accountKey);
       }
 
-      const noticeMd = leadsCore.formatAnnouncementMarkdown(detailedLead, locale, t);
-      const archived = await callTool('notice.archive', {
-        filename: leadsCore.noticeFilename(locale, t),
-        content: noticeMd,
-        reuseExisting: true
-      });
-      const noticePath = archived.path;
+      if (!noticePath) {
+        noticeMd = leadsCore.formatAnnouncementMarkdown(detailedLead, locale, t);
+        const archived = await callTool('notice.archive', {
+          filename: leadsCore.noticeFilename(locale, t),
+          content: noticeMd,
+          reuseExisting: true
+        });
+        noticePath = archived.path;
+        if (lastTry) await saveStorageJson(host, pendingKey, Object.assign({}, lastTry, { lead: compactLead, noticePath }));
+      }
+      const bidTitle = leadsCore.cleanBidTitle(detailedLead.title);
 
       // Step 3: Load personal library + existing matrix (MF2!) + silently pull colleague shared library + extract & match
       if (onProgress) onProgress('loadLibrary', {});
@@ -285,35 +335,26 @@
       const hasExistingItems = !!(existingMatrix && existingMatrix.items.length > 0);
       let matrix = hasExistingItems
         ? Object.assign({}, existingMatrix)
-        : { version: 1, tenderPath: noticePath, tenderer: detailedLead.buyer || '', project: detailedLead.title || '', items: [], updatedAt: new Date().toISOString() };
-      let extractError = null;
-      if (noticeMd.replace(/\s/g, '').length >= 50) {
-        try {
-          const ran = await runExtractionAndMatch({
-            text: noticeMd,
-            filePath: noticePath,
-            combinedLib,
-            existingMatrix: hasExistingItems ? existingMatrix : null,
-            incremental: hasExistingItems,
-            host,
-            core,
-            rc,
-            leadsCore,
-            locale,
-            onProgress,
-            isCancelled
-          });
-          matrix = ran.matrix;
-          if (!matrix.tenderer && detailedLead.buyer) matrix.tenderer = detailedLead.buyer;
-          if (!matrix.project && detailedLead.title) matrix.project = detailedLead.title;
-        } catch (e) {
-          extractError = e;
-        }
-        // B1: Separate AI extraction fallback from matrix persistence — matrix.save failure MUST propagate!
-        if (!extractError || matrix.items.length > 0) {
-          await callTool('matrix.save', { matrix });
-        }
-      }
+        : { version: 1, tenderPath: noticePath, tenderer: detailedLead.buyer || '', project: bidTitle, items: [], updatedAt: new Date().toISOString() };
+      const ran = await runExtractionAndMatch({
+        text: noticeMd,
+        filePath: noticePath,
+        combinedLib,
+        existingMatrix: hasExistingItems ? existingMatrix : null,
+        incremental: hasExistingItems,
+        host,
+        core,
+        rc,
+        leadsCore,
+        locale,
+        onProgress,
+        isCancelled
+      });
+      matrix = ran.matrix;
+      if (!matrix.tenderer && detailedLead.buyer) matrix.tenderer = detailedLead.buyer;
+      if (!matrix.project) matrix.project = bidTitle;
+      await callTool('matrix.save', { matrix });
+      stopIfCancelled(isCancelled);
 
       // Step 4: Auto-select + remembered template/quote + generate outward Word draft (ZERO blocking popups!)
       if (onProgress) onProgress('generate', {});
@@ -323,7 +364,7 @@
       const quoteId = resolveQuoteId(prefs, library);
       const fallbackBuyer = leadsCore.defaultBuyer(locale, t);
       const client = (detailedLead.buyer || matrix.tenderer || detailedLead.title || fallbackBuyer).trim();
-      const project = (detailedLead.title || matrix.project || projectName).trim();
+      const project = (bidTitle || matrix.project || projectName).trim();
 
       const externalCredentials = combinedLib.credentials.filter((c) => c.shared && rec.credentials.includes(c.id));
       const externalLawyers = combinedLib.lawyers.filter((l) => l.shared && rec.lawyers.includes(l.id));
@@ -353,7 +394,7 @@
           quoteId,
           outward: true,
           hideAmounts: false,
-          includeMatrix: matrix.items.length > 0,
+          includeMatrix: true,
           externalCredentials,
           externalLawyers
         });
@@ -402,10 +443,9 @@
         recommendation: rec,
         templateUsed: wordTemplate,
         quoteId,
-        generated: Object.assign({ kind: 'docx', outward: true }, genRes),
+        generated: Object.assign({ kind: 'docx', outward: true, auto: true, quoteName: quoteName(library, quoteId) }, genRes),
         opened,
-        summary,
-        extractError: extractError ? String(extractError.message || extractError) : null
+        summary
       };
     } catch (err) {
       // MF1 + B1: Preserve recoverable pending state (including already-generated draft ref if signature save failed)
@@ -420,9 +460,15 @@
           status: 'failed',
           attempts,
           lastError: String((err && err.message) || err || 'failed').slice(0, 200),
+          code: String((err && err.code) || '').slice(0, 60),
+          pitchCode: String((err && err.pitchCode) || '').slice(0, 60),
+          causeCode: String((err && err.causeCode) || '').slice(0, 60),
+          detail: String((err && err.detail) || '').slice(0, 200),
           createdAt: (prev && prev.createdAt) || Date.now(),
           updatedAt: Date.now()
         };
+        const keptNotice = noticePath || (prev && prev.lead && String(prev.lead.leadId) === String(lead.leadId) && prev.noticePath) || '';
+        if (keptNotice) failedRecord.noticePath = keptNotice;
         if (generatedDraftForRetry) failedRecord.generatedDraft = generatedDraftForRetry;
         else if (prev && prev.generatedDraft) failedRecord.generatedDraft = prev.generatedDraft;
         if (autoDraftForRetry) failedRecord.autoDraft = autoDraftForRetry;
@@ -494,7 +540,7 @@
       const canReuse = existingGeneratedDraft && existingGeneratedDraft.path
         && files.some((f) => f && ((existingGeneratedDraft.fileId && String(f.id) === String(existingGeneratedDraft.fileId)) || f.path === existingGeneratedDraft.path));
       if (canReuse) {
-        regenerated = Object.assign({ kind: 'docx', outward: true }, existingGeneratedDraft);
+        regenerated = Object.assign({ kind: 'docx', outward: true, auto: true, quoteName: quoteName(normLib, resolveQuoteId(prefs, normLib)) }, existingGeneratedDraft);
       } else {
         const rec = core.recommend(combinedLib, merged.matrix, project || merged.matrix.project || '');
         const wordTemplate = resolveRememberedTemplate(prefs, 'docx', files);
@@ -503,11 +549,11 @@
         const externalLawyers = combinedLib.lawyers.filter((l) => l.shared && rec.lawyers.includes(l.id));
         const fallbackBuyer = leadsCore.defaultBuyer(locale, t);
         // ConflictPolicy.RENAME inside PitchTools guarantees existing drafts are NEVER overwritten!
-        regenerated = Object.assign({ kind: 'docx', outward: true }, await callTool('generate', {
+        regenerated = Object.assign({ kind: 'docx', outward: true, auto: true, quoteName: quoteName(normLib, quoteId) }, await callTool('generate', {
           kind: 'docx',
           template: wordTemplate,
           client: (client || merged.matrix.tenderer || fallbackBuyer).trim(),
-          project: (project || merged.matrix.project || '').trim(),
+          project: leadsCore.cleanBidTitle(project || merged.matrix.project || ''),
           credentialIds: rec.credentials,
           lawyerIds: rec.lawyers,
           qualificationIds: rec.qualifications,
@@ -556,13 +602,14 @@
       size: Number(genRes.size || 0) || 0,
       leaks: Array.isArray(genRes.leaks) ? genRes.leaks.slice(0, 20) : [],
       missingAliases: Array.isArray(genRes.missingAliases) ? genRes.missingAliases.slice(0, 20) : [],
+      missing: Array.isArray(genRes.missing) ? genRes.missing.slice(0, 20) : [],
       quote: genRes.quote || null
     };
   }
 
   function mergeLeadDetail(base, detail) {
     const out = Object.assign({}, base);
-    ['leadId', 'title', 'buyer', 'agency', 'region', 'industry', 'budget', 'publishDate', 'deadline',
+    ['leadId', 'title', 'buyer', 'agency', 'region', 'industry', 'budget', 'budgetUnit', 'publishDate', 'deadline',
       'announcementType', 'summary', 'fullText', 'sourceUrl', 'sourceProvider'].forEach((k) => {
       if (detail[k] && String(detail[k]).trim()) out[k] = detail[k];
     });
