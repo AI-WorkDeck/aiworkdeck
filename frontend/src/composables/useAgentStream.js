@@ -983,8 +983,9 @@ export function useAgentStream() {
         submissionMode = 'steer', clientRequestId = '', decisionAssistEnabled = false,
         _userImages = [], _userContextFiles = [],
         // X39：接着写这个中途断开的气泡（不新建用户/助手气泡，续写追加进同一个气泡）
-        continueBubble = null
+        continueBubble = null, fileId
     }) => {
+        // fileId：用户点发送时开着的那份文件（不管带没带「当前文档」），页面据此核对没写明文件的编辑器指令
         const continuingRun = isStreaming.value || agentRunStatus.value === 'RUNNING'
         const continueTurn = !!continueBubble && !continuingRun
         const requestId = clientRequestId || createClientRequestId()
@@ -1044,6 +1045,7 @@ export function useAgentStream() {
                 userBubble = createUserBubble(prompt, _userImages, _userContextFiles, contentHtml, displayText)
                 userBubble.clientRequestId = requestId
                 userBubble.activeContext = activeContextSnapshot
+                userBubble.openFileId = fileId ?? null
                 bubbles.value.push(userBubble)
             }
 
@@ -1067,6 +1069,10 @@ export function useAgentStream() {
             currentConversationId.value = newConversationId()
         }
         const conversationId = currentConversationId.value
+        const noteTurn = (action, extra) => {
+            if (runsEditorCommands()) clientActionHandler.value({ action, conversationId, requestId, ...extra })
+        }
+        noteTurn('agent_turn_sent', { fileId: fileId ?? null, fresh: !continuingRun })
         let chatAnswered = false
         let chatAccepted = false
 
@@ -1166,6 +1172,7 @@ export function useAgentStream() {
                 throw Object.assign(new Error('Chat request not accepted (HTTP ' + chatResp.status + ')'), { status: chatResp.status >= 400 ? chatResp.status : 500 })
             }
             chatAccepted = true
+            if (receipt.runId && receipt.state !== 'pending') noteTurn('agent_turn_accepted', { runId: receipt.runId })
 
             // The request still belongs to the captured conversation even if the user opened
             // another chat while HTTP was in flight. Return its receipt to the sender, but do

@@ -179,6 +179,10 @@ export const agentClientActionMethods = {
         if (action.action === 'plugin_job_progress') {
             return
         }
+        if (action.action === 'agent_turn_sent' || action.action === 'agent_turn_accepted') {
+            this.noteAgentTurnFile(action)
+            return
+        }
 
         // 插件宿主 Docs.openFile(fileId, locator)（规范 v2.4 §11）：locator 非空时后端在
         // doc_open_file 之后追发这一条。载荷 {fileId, locator} 与 TargetView 形状兼容，
@@ -687,10 +691,33 @@ export const agentClientActionMethods = {
             const previous = this._agentOpenTargets?.get(action.conversationId)
             if (previous) previous.status = 'failed'
             this._agentOpenTargets?.delete(action.conversationId)
-            // 用户在这段对话里发起了新的一轮：换没换文件都以眼前这份为准。人不在这段对话时不清
-            if (!action.away) this._agentLastFiles?.delete(action.conversationId)
+            // 新的一轮从它自己发送时开着的那份算起（agentTurnFile）
+            this._agentLastFiles?.delete(action.conversationId)
         }
         return true
+    },
+    /**
+     * 用户点发送时开着哪份文件（agent_turn_sent），回执到了再按这一轮的编号记（agent_turn_accepted）。
+     * 排队的那条要等上一轮结束才有自己的编号，先留在 waiting 里。
+     */
+    noteAgentTurnFile({ action, conversationId, requestId, fileId, fresh, runId }) {
+        const all = this._agentTurnFiles || (this._agentTurnFiles = new Map())
+        if (!all.has(conversationId)) all.set(conversationId, { waiting: new Map(), byRun: new Map() })
+        const { waiting, byRun } = all.get(conversationId)
+        if (action === 'agent_turn_sent') {
+            if (fresh) waiting.clear()
+            waiting.set(requestId, fileId == null ? null : String(fileId))
+        } else if (waiting.has(requestId)) {
+            if (!byRun.has(runId)) byRun.set(runId, waiting.get(requestId))
+            waiting.delete(requestId)
+        }
+    },
+    /** 这一轮发送时开着的那份；没开文件、页面刷新过、或分不清是哪一条发送的，都没有值。 */
+    agentTurnFile(action) {
+        const turns = this._agentTurnFiles?.get(action.conversationId)
+        if (turns?.byRun.has(action.editorRunId)) return turns.byRun.get(action.editorRunId)
+        const files = new Set(turns?.waiting.values())
+        return files.size === 1 ? [...files][0] : null
     },
     agentEditorRunCurrent(action) {
         return !action.editorRunId || !action.conversationId ||
@@ -709,7 +736,7 @@ export const agentClientActionMethods = {
      * 眼前开着的是助理的文件、这条命令又没有指明别的文档：文件明明开着，不能回「请先打开一个文档」。
      * 给模型的回执和对话里给律师的一行是同一句。指明了案件文档的（切走了标签等）照旧。
      */
-    async rejectAgentEditorTarget(action) {
+    async rejectAgentEditorTarget(action, reason = '') {
         const aimed = action.targetFileId != null || action.params?.fileId != null ||
             (action.editorRunId && this._agentOpenTargets?.has(action.conversationId))
         const assistantFile = !aimed && this.agentEditorRunCurrent(action) && (this.assistantFileOpen || this.editorHoldsAssistantFile())
@@ -718,7 +745,8 @@ export const agentClientActionMethods = {
             : this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')
         // 助理文件、不给 AI 看的文件重做也写不进，不说「可以重做」
         const retry = msg === this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')
-        await sendEditorResult(action.conversationId, action.requestId, false, retry ? this._notExecuted(msg) : null, msg)
+        const said = (retry && reason) || msg
+        await sendEditorResult(action.conversationId, action.requestId, false, retry ? this._notExecuted(said) : null, said)
     },
     registerAgentOpenTarget(action) {
         const targets = this._agentOpenTargets || (this._agentOpenTargets = new Map())
@@ -1197,13 +1225,14 @@ export const agentClientActionMethods = {
         }
 
         if (await this.replyIfEditorLoadFailed(conversationId, requestId)) return
-        // 指令没写明改哪份时：这一轮已经改过某一份，眼前却换成了另一份（切走时换的、又切了回来也算），就不写。
-        // 用户在看别的对话时，编辑器里开着哪份更不说明 AI 要改哪份：不是这段对话刚改过的那份，一律不写
+        // 指令没写明改哪份时：只认这一轮刚改过的那份，还没改过就认用户点发送时开着的那份。
+        // 眼前换成了另一份（切走时换的、又切了回来也算），或者认不准是哪份，就不写
         const openFileId = () => String(this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor) ?? '')
         const lastFileId = this._agentLastFiles?.get(conversationId)
-        if (!openTarget && action.targetFileId == null && (action.away || lastFileId != null) &&
-            lastFileId !== openFileId()) {
-            await this.rejectAgentEditorTarget(action)
+        if (!openTarget && action.targetFileId == null && (action.editorRunId || action.away || lastFileId != null) &&
+            (lastFileId ?? (action.editorRunId ? this.agentTurnFile(action) : null)) !== openFileId()) {
+            // 文档明明开着，不能说「请先打开一个文档」
+            await this.rejectAgentEditorTarget(action, this._docStreamText('docStreamReasonWrongTarget', '编辑器当前打开的不是本次写入的目标文档'))
             return
         }
         // The load-failure check awaits a reply; recheck ownership before dispatching any write.

@@ -4047,7 +4047,7 @@ export async function claimEditorCommand(conversationId, requestId) {
  * @param {string} claimToken - 认领凭证；默认用认领时记下的那张
  */
 export function sendEditorResult(conversationId, requestId, success, data, error = null, claimToken = wonClaims.get(requestId)) {
-  return request({
+  const sent = request({
     url: '/api/ai/agent/editor-result',
     method: 'POST',
     data: {
@@ -4060,6 +4060,9 @@ export function sendEditorResult(conversationId, requestId, success, data, error
     },
     header: { 'Content-Type': 'application/json' }
   })
+  // 后端收下以后凭证就没用了；没送到的留着，重发还要带
+  sent.then(() => wonClaims.delete(requestId), () => {})
+  return sent
 }
 
 // ==================== 标签管理 (Tag Management) ====================
