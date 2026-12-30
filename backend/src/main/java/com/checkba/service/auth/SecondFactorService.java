@@ -123,7 +123,7 @@ public class SecondFactorService {
         }
         long step = totpService.verify(user.getTotpSecret(), code);
         if (step < 0) {
-            throw new IllegalArgumentException(LangText.of("验证码错误或已过期", "Incorrect or expired verification code"));
+            throw new WrongCodeException();
         }
         user.setTotpEnabled(true);
         user.setTotpLastUsedStep(step);
@@ -134,16 +134,19 @@ public class SecondFactorService {
     /**
      * 解绑认证器。**必须验一次当前码**——否则一个被短暂借用的已登录会话就能把
      * 二次验证摘掉，二次验证形同虚设。认证器丢了的走 {@link #resetByAdmin}。
+     *
+     * @return 核对过验证码并已解绑为 true；本来就没绑定、没有核对为 false
      */
-    public void disable(Long userId, String code) {
+    public boolean disable(Long userId, String code) {
         User user = requireUser(userId);
         if (!user.isTotpEnabled()) {
-            return;
+            return false;
         }
         if (totpService.verify(user.getTotpSecret(), code) < 0) {
-            throw new IllegalArgumentException(LangText.of("验证码错误或已过期", "Incorrect or expired verification code"));
+            throw new WrongCodeException();
         }
         clearTotp(user);
+        return true;
     }
 
     /** 管理员为丢失认证器的用户清除绑定（server 模式的兜底，避免永久锁死在门外）。 */
@@ -162,6 +165,13 @@ public class SecondFactorService {
     private User requireUser(Long userId) {
         return userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException(LangText.of("用户不存在: ", "User does not exist: ") + userId));
+    }
+
+    /** 核对过、但验证码不对。与「尚未开始绑定」等没有核对的拒绝分开，限次只计这一种。 */
+    public static class WrongCodeException extends IllegalArgumentException {
+        WrongCodeException() {
+            super(LangText.of("验证码错误或已过期", "Incorrect or expired verification code"));
+        }
     }
 
     /** 绑定所需的两样东西：手工录入的密钥、扫码用的 otpauth URI。 */

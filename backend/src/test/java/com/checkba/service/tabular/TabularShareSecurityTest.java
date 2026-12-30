@@ -426,6 +426,43 @@ class TabularShareSecurityTest {
     }
 
     @Test
+    @DisplayName("Simultaneous passcode attempts keep to the limit; a correct passcode still opens the share for everyone in one office")
+    void passcodeAttemptsArrivingTogether() throws Exception {
+        String token = (String) shareService.createShare("tabular-review", project.getId(), tableId, owner.getId(), Map.of(
+                "title", "Shared Together", "selectedColumns", List.of("coc"), "viewMode", "SNAPSHOT",
+                "passcode", "Deal2026!", "expiresInDays", 7)).get("token");
+
+        List<Integer> office = together(40, i -> i < TabularShareRateLimiter.MAX_PASSCODE_FAILURES - 1 ? "wrong-" + i : "Deal2026!",
+                token, "198.51.100.20");
+        for (int i = 0; i < office.size(); i++) {
+            assertEquals(i < TabularShareRateLimiter.MAX_PASSCODE_FAILURES - 1 ? 401 : 200, office.get(i), "person " + i);
+        }
+
+        List<Integer> wrong = together(TabularShareRateLimiter.MAX_IP_REQUESTS_PER_MINUTE, i -> "wrong-" + i, token, "198.51.100.21");
+        assertEquals(TabularShareRateLimiter.MAX_PASSCODE_FAILURES, wrong.stream().filter(s -> s == 401).count(), wrong.toString());
+    }
+
+    private List<Integer> together(int size, java.util.function.IntFunction<String> passcode, String token, String ip) throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(size);
+        try {
+            var start = new java.util.concurrent.CyclicBarrier(size);
+            var replies = new java.util.ArrayList<java.util.concurrent.Future<Integer>>();
+            for (int i = 0; i < size; i++) {
+                String presented = passcode.apply(i);
+                replies.add(pool.submit(() -> {
+                    start.await();
+                    return publicController.access(token, Map.of("passcode", presented), reqFrom(ip)).getStatusCode().value();
+                }));
+            }
+            var statuses = new java.util.ArrayList<Integer>();
+            for (var reply : replies) statuses.add(reply.get(60, java.util.concurrent.TimeUnit.SECONDS));
+            return statuses;
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     @DisplayName("Passcode BCrypt + brute-force lockout (401 -> 429), expiry (410), instant revocation (410), and LIVE_APPROVED_ONLY")
     @SuppressWarnings("unchecked")
     void passcodeRateLimitExpiryRevokeAndLiveApproved() throws Exception {

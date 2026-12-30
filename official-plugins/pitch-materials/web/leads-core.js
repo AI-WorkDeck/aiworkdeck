@@ -359,6 +359,143 @@
     return val;
   }
 
+  /**
+   * 公告正文去掉网址、标题、附件文件名、来源与日期、「详见附件」一类的指路话之后还剩什么。
+   * 只去掉指路的那几个字，同一句里的其他内容留着。
+   */
+  const POINTER_WORDS = /详见|参见|请见|见附件|附件|查看|点击|下载|登录|浏览|访问|获取|平台|网站|网址|链接|原文|详情|详细|具体|内容|要求|资格|评分标准|评分|招标文件|采购文件|公告|请|至|到|在|和|及|与|的|按|以|为准/g;
+  const ENGLISH_POINTER = /\b(?:please\s+)?(?:see|refer\s+to|visit|click|view|download|check)\b[^.\n\d]{0,120}\b(?:portal|website|site|attachments?|attached|documents?|links?|notice|details|page|here)\b[^.\n\d]{0,60}/gi;
+  function noticeSubstance(text, title) {
+    let rest = str(text).replace(/https?:\/\/[\x21-\x7e]+/gi, ' ').replace(/\b(?:[a-z0-9-]{1,63}\.){1,5}(?:com|cn|gov|org|net)\b[\x21-\x7e]*/gi, ' ');
+    if (str(title)) rest = rest.split(str(title)).join(' ');
+    rest = rest.replace(/[^\s。；;，,:：]{1,80}\.(?:pdf|docx?|xlsx?|zip|rar)/gi, ' ')
+      .replace(/(?:信息|公告)?来源\s?[:：][^\n。；;，,]{0,60}/g, ' ')
+      .replace(/发布(?:时间|日期)\s?[:：][\s\d:：年月日/.-]{0,40}/g, ' ')
+      .replace(ENGLISH_POINTER, ' ');
+    return rest.split(/[。；;，,\n]/).map((clause) => {
+      const left = clause.replace(POINTER_WORDS, '').replace(/[^\p{L}\p{N}]/gu, '');
+      return left.length >= 4 ? clause.trim() : '';
+    }).join('');
+  }
+
+  /** 只有空的、只有网址或指路话的才算没有正文；拿不准的放行，由 isShortNotice 提醒律师。 */
+  function hasNoticeBody(text, title) {
+    return !!noticeSubstance(text, title);
+  }
+
+  function isShortNotice(text, title) {
+    const n = noticeSubstance(text, title).length;
+    return n > 0 && n < 150;
+  }
+
+  const CN_AMOUNT = /[一二三四五六七八九十两壹贰叁肆伍陆柒捌玖拾][零〇一二三四五六七八九十百千壹贰叁肆伍陆柒捌玖拾佰仟万亿两]{0,20}\s{0,2}元整?/g;
+  const PRICE_TEXT = /\d[\d,.]{0,20}\s{0,3}(?:(?:[亿万千百]|美|欧|港)\s?)?元|\d[\d,.]{0,20}\s{0,3}[亿万]|[%％]|[¥￥$＄€]\s{0,3}\d/;
+  const NUMBER_UNIT = /(\d[\d,]{0,20}(?:\.\d{1,6})?)\s{0,3}(亿\s?元|万\s?元|元|亿|万)?/g;
+  // 价格前后允许出现的字；出现别的字就算口径不清
+  const PLAIN_WORDS = /不得超过|不得高于|不超过|不高于|人民币|RMB|金额|价格|资金|总价|总额|合计|限额|额度|控制|大写|小写|含税|单位|以内|[为是即价额整元万亿:：|*()（）¥￥\s]/g;
+  const NOT_TOTAL = /每|单[价案件次项]|按[年月季日次件案]|人均|年均|年度|[/／]|费率|折扣|下浮|风险|小时|不含税|其中|另[计加收行]|[+＋%％]/;
+  const PACKAGE = /第?\s?([一二三四五六七八九十]{1,3}|\d{1,3}|[A-Z])\s?(?:分包|标包|标段|标项|包件|包(?![括含装]))|(?:分包|标包|标段|标项|包件|包)([一二三四五六七八九十]{1,3}|\d{1,3}(?!\d)|[A-Z])/g;
+  const PACKAGE_COUNT = /[分共为]\s?(?:成|为)?\s?(?:[两二三四五六七八九十]|[2-9]|\d\d)\s?个?\s?(?:标包|标段|标项|包)/;
+  const NOT_FIXED = /风险代理|风险收费|费率报价|报价费率|下浮率|折扣率/;
+
+  function parseCnYuan(raw) {
+    const digit = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 壹: 1, 贰: 2, 叁: 3, 肆: 4, 伍: 5, 陆: 6, 柒: 7, 捌: 8, 玖: 9 };
+    const scale = { 十: 10, 拾: 10, 百: 100, 佰: 100, 千: 1000, 仟: 1000 };
+    let total = 0;
+    let section = 0;
+    let last = 0;
+    for (const c of raw) {
+      if (c in digit) last = digit[c];
+      else if (c in scale) { section += (last || 1) * scale[c]; last = 0; }
+      else if (c === '万') { total += (section + last) * 10000; section = 0; last = 0; }
+      else if (c === '亿') { total = (total + section + last) * 100000000; section = 0; last = 0; }
+    }
+    return total + section + last;
+  }
+
+  /** 一处价格写得是不是一个清楚的总价：数字唯一、单位清楚、前后没有别的说法。是就返回金额，否则 0。 */
+  function plainTotal(before, clause, rest) {
+    if (NOT_TOTAL.test(before) || NOT_TOTAL.test(rest) || /[一两二三四五六七八九十\d]\s?年/.test(before) || /^[；;，,、\s]*[¥￥]?\d[\d,.]*\s?(?:亿|万)?元/.test(rest)) return 0;
+    if (rest.search(PACKAGE) >= 0) return 0;
+    const cn = (clause.match(CN_AMOUNT) || []).map(parseCnYuan);
+    const plain = clause.replace(CN_AMOUNT, ' ');
+    const at = plain.search(/\d/);
+    if (at < 0 || plain.replace(NUMBER_UNIT, '').replace(PLAIN_WORDS, '')) return 0;
+    const label = (plain.slice(0, at).match(/亿元|万元|元/) || [])[0] || (/[¥￥]/.test(plain) ? '¥' : '');
+    const amounts = new Set(cn);
+    for (const m of plain.matchAll(NUMBER_UNIT)) {
+      const written = (m[2] || '').replace(/\s/g, '');
+      const unit = /^[亿万]$/.test(written) ? written + '元' : written;
+      if (unit && /元/.test(label) && unit !== label) return 0;
+      if (!unit && !label && !amounts.size) return 0;
+      amounts.add(parseYuan(m[1] + (unit || (label === '¥' ? '元' : label || '元'))));
+    }
+    return amounts.size === 1 ? [...amounts][0] || 0 : 0;
+  }
+
+  /** 公告里每一处写了数的限价与预算：{ kind, amount（清楚的总价才有）, text（原文） }。 */
+  function priceMentions(src) {
+    const out = [];
+    let prevEnd = 0;
+    const labels = [...src.matchAll(/最高(?:投标|响应|磋商|采购|应答)?(?:限价|报价|总价|限额)|控制价|拦标价|限价|预算/g)];
+    labels.forEach((m, i) => {
+      const end = m.index + m[0].length;
+      const lead = src.slice(Math.max(prevEnd, m.index - 24), m.index).split(/[。；;，,\n]/).pop().replace(/^[\s#*|\-–.、]+/, '');
+      if (/(?:不设|未设|没有|无)(?:定|置)?\s?$/.test(lead)) return;
+      // 只看到下一处价格名目为止；它前面那半句（「包2」「单价」）归它
+      const next = labels[i + 1] ? labels[i + 1].index : src.length;
+      let rest = src.slice(end, Math.min(next, end + 160));
+      if (labels[i + 1] && next <= end + 160) {
+        const tail = rest.match(/[。；;，,\n][^。；;，,\n]*$/);
+        if (tail && !/\d/.test(tail[0].replace(PACKAGE, ''))) rest = rest.slice(0, tail.index + 1);
+      }
+      // 名目后面换行才写数的，接起来看
+      if (/^[^\n\d。；;，,]{0,6}[:：]/.test(rest) || /^[\s*|]*[¥￥]?\d[\d,.]*\s{0,3}(?:亿|万)?元/.test(rest)) rest = rest.replace(/^([^\n\d]{0,8}?)\s*\n\s*/, '$1 ');
+      const lines = rest.split('\n');
+      const first = lines[0].split('。')[0];
+      const clause = first.split(/[；;，]|,(?!\d{3})/)[0];
+      // 表格拍平成一行时，数后面的空格就是这一格的结尾
+      const cell = (clause.match(/^[^\d]*\d[\d,.]*\s{0,3}(?:亿\s?元|万\s?元|元|亿|万)?(?=\s+[^\s\d元万亿/／(（+＋\-~～—至到每按])/) || [clause])[0];
+      const listed = /如下|分别|下表|以下/.test(clause);
+      const pointer = m[0] !== '预算' && /详见|见附件|见招标|见采购|另行/.test(clause);
+      const bare = /^[\s:：*|()（）金额价元万亿¥￥/／每年月日小时次件案]*\d[\d,.]*\s*$/.test(cell);
+      if (!pointer && !bare && !PRICE_TEXT.test(clause) && clause.search(CN_AMOUNT) < 0 && !(listed && PRICE_TEXT.test(rest))) return;
+      const before = lead.split(/\s/).pop().replace(/20\d\d\s?年度?/g, '');
+      const after = (first.slice(cell.length, cell.length + 40) + '\n' + (lines[1] || '').slice(0, 20));
+      const amount = listed ? 0 : plainTotal(before, cell, after);
+      let text = amount ? lead + m[0] + cell : lead + m[0] + first;
+      if (!amount) {
+        for (let n = 1; n < lines.length && (!lines[n].trim() || (lines[n].length <= 40 && PRICE_TEXT.test(lines[n]))); n++) text += ' ' + lines[n];
+      }
+      text = text.replace(/[*|]+/g, ' ').replace(/\s+/g, ' ').replace(/[\s；;，,（(]+$/, '').trim();
+      prevEnd = end + cell.length;
+      out.push({ kind: m[0] === '预算' ? 'budget' : 'cap', amount, text });
+    });
+    return out;
+  }
+
+  /**
+   * 公告写明的最高限价，没有限价才看预算。只有一种情况给结论（amount）：只有一个数，单位和口径都清楚。
+   * 其余一律 unsure，不比、不猜，把查到的原文放在 found 里给律师看。
+   */
+  function priceCeiling(text) {
+    const src = str(text).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+    const mentions = priceMentions(src);
+    if (!mentions.length) return null;
+    const caps = mentions.filter((x) => x.kind === 'cap');
+    const used = caps.length ? caps : mentions;
+    const packages = new Set([...src.matchAll(PACKAGE)].map((m) => m[1] || m[2]));
+    const mixed = packages.size > 1 || PACKAGE_COUNT.test(src) || NOT_FIXED.test(src);
+    const sure = !mixed && used[0].amount > 0 && used.every((x) => x.amount === used[0].amount);
+    return {
+      amount: sure ? used[0].amount : 0,
+      kind: caps.length ? 'cap' : 'budget',
+      unsure: !sure,
+      mixed,
+      found: [...new Set(mentions.map((x) => x.text))]
+    };
+  }
+
   function parseDateMs(raw) {
     const s = str(raw);
     if (!s) return null;
@@ -392,6 +529,7 @@
       const tags = splitTerms(c.tags, 8);
       if (area && leadText.includes(area)) { libraryScore += 28; recordTerm(area); }
       tags.forEach((tag) => { if (tag.length >= 2 && leadText.includes(tag)) { libraryScore += 18; recordTerm(tag); } });
+      if (str(c.role).length >= 4 && leadText.includes(str(c.role))) recordTerm(c.role);
       const titleOverlap = overlapCount(leadGrams, [c.title, c.area, c.role].join(' '));
       libraryScore += Math.min(20, titleOverlap * 2);
     });
@@ -451,16 +589,19 @@
     }
 
     score = Math.max(0, Math.min(100, Math.round(score)));
-    const matchLevel = expired ? 'low' : score >= 55 ? 'high' : score >= 28 ? 'medium' : 'low';
+    // 没有命中本所词条就没有依据，不标匹配程度
+    const matchLevel = expired || !matchedTerms.length ? 'low' : score >= 55 ? 'high' : score >= 28 ? 'medium' : 'low';
     return { lead: l, score, matchLevel, matchedTerms, daysLeft, expired };
   }
 
   function rankLeads(leads, library, nowMs) {
     const arr = Array.isArray(leads) ? leads : [];
+    const tier = { high: 2, medium: 1, low: 0 };
     return arr
       .map((lead, idx) => Object.assign({ idx }, scoreLead(lead, library, nowMs)))
       .sort((a, b) => {
         if (a.expired !== b.expired) return a.expired ? 1 : -1;
+        if (a.matchLevel !== b.matchLevel) return tier[b.matchLevel] - tier[a.matchLevel];
         if (b.score !== a.score) return b.score - a.score;
         const aDl = a.daysLeft == null ? 9999 : a.daysLeft;
         const bDl = b.daysLeft == null ? 9999 : b.daysLeft;
@@ -485,6 +626,7 @@
       region: str(l.region).slice(0, 80),
       industry: str(l.industry).slice(0, 120),
       budget: str(l.budget).slice(0, 80),
+      budgetUnit: str(l.budgetUnit).slice(0, 10),
       publishDate: str(l.publishDate).slice(0, 40),
       deadline: str(l.deadline).slice(0, 40),
       announcementType: str(l.announcementType).slice(0, 80),
@@ -513,12 +655,41 @@
     return t('panel.notice.filename');
   }
 
+  /** 项目名、投标书标题用：去掉「招标公告」「竞争性磋商公告（第二次）」等公告字样。 */
+  function cleanBidTitle(title) {
+    const raw = str(title).slice(0, 300);
+    const cut = raw
+      .replace(/(?:公开|公開|竞争性|競爭性|邀请|邀請|招标|招標|采购|採購|磋商|谈判|談判|比选|比選|询价|詢價|遴选|遴選|更正|变更|變更)*(?:公告|公示|通知|通告)(?:[（(][^（()）]{1,10}[）)])?$/u, '')
+      .replace(/ (?:tender|procurement|bid|bidding) (?:notice|announcement)$/i, '')
+      .trim();
+    return cut.length >= 4 ? cut : raw;
+  }
+
+  /** 金额只在来源写明单位时才换算；没有单位的数字照写并注明以公告为准。 */
+  function formatBudget(lead, locale, translator) {
+    const l = lead && typeof lead === 'object' ? lead : {};
+    const raw = str(l.budget);
+    const plain = raw.replace(/,/g, '');
+    if (!/^\d+(\.\d+)?$/.test(plain)) return raw;
+    const value = Number(plain);
+    if (!value) return '';
+    const t = resolveTranslator(locale, translator);
+    const loc = (locale || 'zh-CN') + '-u-nu-latn';
+    const known = str(l.budgetUnit) === '元';
+    const opts = known && /^zh/i.test(locale || 'zh-CN') ? { notation: 'compact', maximumFractionDigits: 4 } : { maximumFractionDigits: 2 };
+    return t(known ? 'panel.leads.budgetYuan' : 'panel.leads.budgetUnknown', { n: new Intl.NumberFormat(loc, opts).format(value) });
+  }
+
+  function formatDeadline(value) {
+    return str(value).replace(/(\d{1,2}:\d{2}):\d{2}(?:\.\d+)?$/, '$1');
+  }
+
   function buildProjectName(lead, locale, translator) {
     const t = resolveTranslator(locale, translator);
     const l = lead && typeof lead === 'object' ? lead : {};
     const clean = (s) => str(s).replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim();
     const buyer = clean(l.buyer).replace(/(股份有限公司|有限责任公司|集团有限公司|有限公司)$/u, '').slice(0, 18);
-    const title = clean(l.title).slice(0, 40);
+    const title = clean(cleanBidTitle(l.title)).slice(0, 40);
     const prefix = t('panel.gen.bidProjectPrefix');
     let body = '';
     if (buyer && title && !title.startsWith(buyer)) body = buyer + '-' + title;
@@ -540,10 +711,10 @@
     row('panel.notice.agency', l.agency);
     row('panel.notice.region', l.region);
     row('panel.notice.industry', l.industry);
-    row('panel.notice.budget', l.budget);
+    row('panel.notice.budget', formatBudget(l, locale, t));
     row('panel.notice.type', l.announcementType);
     row('panel.notice.published', l.publishDate);
-    row('panel.notice.deadline', l.deadline);
+    row('panel.notice.deadline', formatDeadline(l.deadline));
     if (safeUrl) row('panel.notice.sourceUrl', safeUrl);
     lines.push('');
 
@@ -576,7 +747,7 @@
       const q = query && typeof query === 'object' ? query : {};
       const c = connection && typeof connection === 'object' ? connection : {};
       return JSON.stringify({
-        keywords: splitTerms(q.keywords, 10),
+        keywords: splitTerms(q.keywords, 10).sort(),
         regions: splitTerms(q.regions, 20),
         infoTypes: splitTerms(q.infoTypes, 10),
         bidStatuses: splitTerms(q.bidStatuses, 10),
@@ -793,12 +964,18 @@
     inferSearchProfile,
     normalizeQueryForMainlandSearch,
     parseYuan,
+    hasNoticeBody,
+    isShortNotice,
+    priceCeiling,
     scoreLead,
     rankLeads,
     buildPendingHandoffLead,
     compactLeadsForCache,
     defaultBuyer,
     noticeFilename,
+    cleanBidTitle,
+    formatBudget,
+    formatDeadline,
     buildProjectName,
     formatAnnouncementMarkdown,
     createLeadCache,

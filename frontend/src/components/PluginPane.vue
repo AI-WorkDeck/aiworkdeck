@@ -98,6 +98,8 @@ import { revealInFolderKey } from '@/utils/windowChrome.js'
 
 /** 桥协议版本 */
 const PROTOCOL = 1
+// 浏览器的一次用户激活约 5 秒失效；过了这个时间，之前的点击已经不可能还有效
+const ACTIVATION_SPENT_MS = 6000
 // 骨架屏最长显示时间：插件一直不发桥调用（纯静态页 / 出错）时也不能永远盖着（dev-board#2055 S1b）
 const SKELETON_MAX_MS = 1500
 
@@ -339,11 +341,15 @@ export default {
     this._pendingSidebarCommand = null
     // 用户点进（或 Tab 进）这个插件 iframe 的时刻，见 userJustActedHere；0 表示没有可用的激活
     this._frameInputAt = 0
+    this._frameFocusedAt = 0
+    this._frameUsedAt = 0
+    this._hostInputAt = 0
   },
   mounted() {
     this.initializeAuthorization()
     window.addEventListener('message', this.onMessage)
     window.addEventListener('blur', this.onHostBlur)
+    for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, this.onHostInput, true)
     this._onThemeChanged = () => this.pushTheme()
     uni.$on(APP_THEME_EVENT, this._onThemeChanged)
     uni.$on(APP_LANGUAGE_EVENT, this._onThemeChanged)
@@ -430,6 +436,7 @@ export default {
     this.clearPreparedDrag()
     window.removeEventListener('message', this.onMessage)
     window.removeEventListener('blur', this.onHostBlur)
+    for (const type of ['pointerdown', 'keydown']) window.removeEventListener(type, this.onHostInput, true)
     if (this._onThemeChanged) { uni.$off(APP_THEME_EVENT, this._onThemeChanged); uni.$off(APP_LANGUAGE_EVENT, this._onThemeChanged); this._onThemeChanged = null }
     if (this._onFilesChanged) { uni.$off('awd:files-changed', this._onFilesChanged); this._onFilesChanged = null }
     if (this._onDiagramChanged) { uni.$off('awd:litviz-restyled', this._onDiagramChanged); this._onDiagramChanged = null }
@@ -571,6 +578,8 @@ export default {
                 const errorCode = err?.data?.errorCode || err?.errorCode || (typeof err?.code === 'string' ? err.code : 'invoke_failed')
                 const message = err?.data?.message || err?.message || 'Bid leads request failed'
                 throw Object.assign(new Error(message), { code: errorCode })
+              } finally {
+                if (operation === 'search' && generation === this.sessionGeneration) this.yieldPluginFocus()
               }
               if (res && res.code !== undefined && res.code !== 0) {
                 throw Object.assign(new Error(res.message || 'Bid leads request failed'), { code: res.errorCode || 'invoke_failed' })
@@ -788,14 +797,27 @@ export default {
 
     /** 焦点从宿主移进了这个插件的 iframe（用户在插件里点击或 Tab 进去）：记下时刻，作为一次只属于这个插件的用户激活。 */
     onHostBlur() {
-      if (typeof document !== 'undefined' && this.$refs.pluginFrame && document.activeElement === this.$refs.pluginFrame) this._frameInputAt = Date.now()
+      if (typeof document !== 'undefined' && this.$refs.pluginFrame && document.activeElement === this.$refs.pluginFrame) this._frameInputAt = this._frameFocusedAt = Date.now()
+    },
+
+    /** 宿主自己收到的点击和按键（iframe 里的到不了这里）：这样的激活不算插件的。 */
+    onHostInput() {
+      this._hostInputAt = Date.now()
+    },
+
+    /** 付费检索要几秒，用户接着就会点结果里的按钮：焦点刚进来不久时先让出，下一次点击立即算数。 */
+    yieldPluginFocus() {
+      const frame = this.$refs.pluginFrame
+      if (typeof document === 'undefined' || !frame || document.activeElement !== frame) return
+      if (Date.now() - this._frameFocusedAt < ACTIVATION_SPENT_MS && typeof frame.blur === 'function') frame.blur()
     },
 
     /**
      * 用户刚在这个插件里点过（PR #2416 第二轮复核 #5）：焦点在这个插件的 iframe 里、宿主窗口有未过期的用户激活
      * （iframe 里的输入会传到宿主窗口；在宿主别处点击或打字焦点会离开 iframe），且焦点是约 1 秒内才移进来的，
-     * 插件面板看得见。用一次就作废。焦点早已在 iframe 里时宿主看不到之后的点击，这时让出焦点，
-     * 用户再点一次就是新的激活。
+     * 插件面板看得见。用一次就作废。焦点早已在 iframe 里时宿主看不到之后的点击：焦点停留、上次使用和宿主自己
+     * 收到的输入都已超过激活的寿命，而激活仍有效，它就只能来自这个 iframe 里的新点击（dev-board#2934）；
+     * 其余情况让出焦点，用户再点一次就是新的激活。
      */
     userJustActedHere() {
       const frame = this.$refs.pluginFrame
@@ -804,11 +826,15 @@ export default {
       if (!ua || !ua.isActive || document.visibilityState === 'hidden') return false
       const el = this.$el
       if (!(el && typeof el.getClientRects === 'function' && el.getClientRects().length > 0)) return false
-      if (!this._frameInputAt || Date.now() - this._frameInputAt > 1000) {
+      const now = Date.now()
+      const justEntered = this._frameInputAt && now - this._frameInputAt <= 1000
+      const clickedInside = this._frameFocusedAt && [this._frameFocusedAt, this._frameUsedAt, this._hostInputAt].every(at => now - at > ACTIVATION_SPENT_MS)
+      if (!justEntered && !clickedInside) {
         if (typeof frame.blur === 'function') frame.blur()
         return false
       }
       this._frameInputAt = 0
+      this._frameUsedAt = now
       return true
     },
 
