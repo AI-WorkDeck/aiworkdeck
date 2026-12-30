@@ -956,7 +956,7 @@ public class ProjectFileController {
             throw new IllegalArgumentException(com.checkba.service.LangText.of(
                     "当前部署不支持查询本机磁盘路径", "This deployment does not expose local disk paths"));
         }
-        checkFileWriteAccess(projectId, userId);
+        checkFileCleanupAccess(projectId, userId);
         List<String> paths = Collections.emptyList();
         if (projectFileService.findFile(fileId).isPresent()) {
             checkFileInProject(fileId, projectId);
