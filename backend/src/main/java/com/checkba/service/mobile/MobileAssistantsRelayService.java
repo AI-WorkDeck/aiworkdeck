@@ -72,6 +72,16 @@ public class MobileAssistantsRelayService {
                 (Map<String, Object>) reply.get("data"), MobileAssignmentInboxService.STATUS_ONLINE));
     }
 
+    /** 远程工作台发消息、回答提问（dev-board#1918）和助理共用同一份次数，换个入口多不出来。先占一次调用。 */
+    void countSendCall(Long userId) {
+        limit(sendCalls, userId, SEND_CALLS_PER_MINUTE);
+    }
+
+    /** 真要送到电脑之前占一条；返回的动作把它退还。 */
+    Runnable reserveSend(Long userId) {
+        return limit(sends, userId, SENDS_PER_MINUTE);
+    }
+
     /** 占一次，超限就抛；返回的动作把这一次退还。 */
     private Runnable limit(Map<Long, Deque<Long>> counts, Long userId, int perMinute) {
         long now = clock.getAsLong();

@@ -26,8 +26,13 @@ public interface AgentInboxItemRepository extends JpaRepository<AgentInboxItem, 
             + "or i.clientRequestId not like 'assignment-run-%') order by i.createdAt desc")
     List<AgentInboxItem> findRecentChatInput(@Param("userId") Long userId, org.springframework.data.domain.Pageable pageable);
     List<AgentInboxItem> findByRunIdAndState(String runId, String state);
-    @Query("select i from AgentInboxItem i where i.userId = :userId and i.requestJson like '%_restartCheckpoint%'")
+    /** 远程一轮的检查点用另一个键（dev-board#1918，见 AgentInboxService 的 REMOTE_CHECKPOINT）。 */
+    @Query("select i from AgentInboxItem i where i.userId = :userId and (i.requestJson like '%_restartCheckpoint%' "
+            + "or i.requestJson like '%_remoteCheckpoint%')")
     List<AgentInboxItem> findRestartCheckpoints(@Param("userId") Long userId);
+    @Query("select i from AgentInboxItem i where i.requestJson like '%_remoteCheckpoint%'")
+    List<AgentInboxItem> findRemoteCheckpoints();
+    List<AgentInboxItem> findByState(String state);
     void deleteByConversationId(String conversationId);
 
     @Query("select i.id from AgentInboxItem i where i.id > :cursor order by i.id")

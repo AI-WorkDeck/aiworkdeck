@@ -109,7 +109,7 @@ test('desktop-build.yml: a manual run can ask for the clean profile; the builder
   const wf = fs.readFileSync(path.join(__dirname, '../../.github/workflows/desktop-build.yml'), 'utf8').replace(/\r\n/g, '\n')
   assert.match(wf, /build_profile:[\s\S]*options: \[standard, clean\]/)
   assert.match(wf, /^env:\n  BUILD_PROFILE: \$\{\{ inputs\.build_profile \|\| 'standard' \}\}/m)
-  const builder = wf.split('\n').filter(l => /npx electron-builder\b/.test(l) && !l.trim().startsWith('#'))
+  const builder = wf.split('\n').filter(l => /\belectron-builder(\/cli\.js)? --/.test(l) && !l.trim().startsWith('#'))
   assert.ok(builder.length >= 3)
   assert.deepEqual(Object.keys(require('js-yaml').load(wf).env).sort(), ['BUILD_PROFILE', 'CLEAN_UPDATE_MANIFEST_URL', 'CLEAN_UPDATE_PUBKEY'], 'job-wide, so every electron-builder step has them')
   const mvn = wf.split('\n').filter(l => /mvn -B -q .*backend\/pom\.xml package/.test(l))

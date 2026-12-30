@@ -824,6 +824,7 @@ components:
           type: string
         status:
           type: string
+          description: ready 正常；stale 资料已变化或超过24小时未同步；blocked 摘要未通过内容安全检查，summary 是给用户看的说明
         summary:
           type: string
         sources:
@@ -896,6 +897,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/MobileAssistantReference"
+        aigc: &aigcLabel
+          type: string
+          description: 回答的生成合成标识，GB 45438-2025 附录 E 格式的 JSON 字符串，键为 AIGC，含 Label、ContentProducer、ProduceID 等七个字符串值。只有已完成且有编号的回答才有；国际站和启用标识之前的回答没有这个字段。
         status:
           type: string
           enum:
@@ -930,6 +934,7 @@ components:
                 type: string
               requestId:
                 type: string
+              aigc: *aigcLabel
               sources:
                 type: array
                 items:
@@ -1081,7 +1086,7 @@ components:
         targetProjectUid: { type: string, format: uuid }
         targetDeviceId: { type: string }
         targetProjectKey: { type: string }
-        snapshotJson: { type: string, description: UTF8最大16MiB完整JSON；version=1，绑定sourceConversationId/conversationId/targetProjectUid/targetDeviceId/targetProjectKey，messages数组为role/content/createdAt(ISO instant)。整单拒绝超限，不截断消息。 }
+        snapshotJson: { type: string, description: UTF8最大16MiB完整JSON；version=1，绑定sourceConversationId/conversationId/targetProjectUid/targetDeviceId/targetProjectKey，messages数组为role/content/createdAt(ISO instant)，有生成合成标识的助手消息另带可选字符串aigc（同MobileAssistantChatResult.aigc），不认识的字段应忽略。整单拒绝超限，不截断消息。 }
         sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
         messageCount: { type: integer }
         expiresAt: { type: string, format: date-time }
@@ -1221,7 +1226,7 @@ components:
       description: UPDATE_REQUIRED = 电脑来取过请求、但它的版本不认识助理动作，请更新；一直没来取是 TIMEOUT。除 ONLINE 外 desktopOnline 都是 false、数据为空。
     MobileAssistantErrorKind:
       type: string
-      enum: [ASSISTANTS_DISABLED, ASSISTANT_BUSY, RATE_LIMITED, ASSISTANT_GONE, NO_BALANCE, NOT_SIGNED_IN, RELAY_BUSY]
+      enum: [ASSISTANTS_DISABLED, ASSISTANT_BUSY, RATE_LIMITED, ASSISTANT_GONE, NO_BALANCE, NOT_SIGNED_IN, RELAY_BUSY, LOCAL_ONLY_CHAT, LOCAL_ONLY_UNCHECKED]
       description: |
         code=1 时的机器可读判别位（dev-board#2588），只按它分支、不匹配 message；没有 kind 的 code=1 是一般失败。
           ASSISTANTS_DISABLED 未开放（云端或电脑上关了开关），收起入口
@@ -1231,6 +1236,9 @@ components:
           NO_BALANCE          AI 额度用完，这条没发出去
           NOT_SIGNED_IN       电脑上没登录账户，这条没发出去
           RELAY_BUSY          等电脑回应的请求太多（每个用户同时最多 4 个；「停止」单独计数），没有送到电脑；过几秒用同样的参数重试
+          LOCAL_ONLY_CHAT     这段对话（或助理工作区里的文件夹）只用本机 AI，这条没发出去；重试也不行，请到电脑上继续
+          LOCAL_ONLY_UNCHECKED 没能确认这段对话是否只用本机 AI，这条没发出去；稍后用同样的 requestId 重试，或到电脑上继续
+        以后还会加新的值：不认得的一律当作一般失败。
     MobileAssistantMoney:
       type: object
       nullable: true
@@ -1408,7 +1416,7 @@ components:
         stopped: { type: boolean, description: false = 当时没有在回答 }
     RemoteWorkbenchErrorKind:
       type: string
-      enum: [REMOTE_DISABLED, REMOTE_OFF, DEVICE_NOT_ALLOWED, REQUEST_EXPIRED, REQUEST_REPEATED, REQUEST_INVALID, ADDING_CLOSED, PAIRING_LIMIT, PAIRING_GONE, PROJECT_GONE, CONVERSATION_GONE, CONTENT_WITHHELD, RELAY_BUSY]
+      enum: [REMOTE_DISABLED, REMOTE_OFF, DEVICE_NOT_ALLOWED, REQUEST_EXPIRED, REQUEST_REPEATED, REQUEST_INVALID, ADDING_CLOSED, PAIRING_LIMIT, PAIRING_GONE, PROJECT_GONE, CONVERSATION_GONE, CONTENT_WITHHELD, AI_BUSY, CONVERSATION_CHANGED, ANSWER_ON_COMPUTER, ACCOUNT_ON_COMPUTER, MESSAGE_ID_REUSED, COMPUTER_NOT_READY, CONVERSATION_READ_ONLY, RATE_LIMITED, RELAY_BUSY]
       description: |
         code=1 时的机器可读判别位（dev-board#1918），只按它分支、不匹配 message。
           REMOTE_DISABLED     云端没开放这个功能
@@ -1423,6 +1431,15 @@ components:
           PROJECT_GONE        项目不存在或无权查看（不区分），退回项目列表
           CONVERSATION_GONE   对话不存在、不是本人的或不在这个项目里（不区分），退回对话列表
           CONTENT_WITHHELD    项目设为「只用本机 AI」，远程只列名称
+          下面八个只在发消息、回答提问时出现，都表示这一条没有发出去：
+          AI_BUSY             这段对话正在回答，等它写完或先停止
+          CONVERSATION_CHANGED 手机上看到的已经旧了（有新的提问在等，或那个提问已经不在等了）：重新读 WB_HISTORY 再发
+          ANSWER_ON_COMPUTER  停在一张要确认、付款或审批的卡上，只能在电脑上处理
+          ACCOUNT_ON_COMPUTER 要先在电脑上同意条款、登录或付款
+          MESSAGE_ID_REUSED   同一个 requestId 已经发过另一段话，换一个再发
+          COMPUTER_NOT_READY  电脑正在重启，或暂时查不到账户；稍后用同一个 requestId 再发
+          CONVERSATION_READ_ONLY 这段对话已不能继续，另开一段
+          RATE_LIMITED        发得太快，过一分钟再发；停止不受限制
           RELAY_BUSY          等电脑回应的请求太多，过几秒重试
     RemoteWorkbenchProject:
       type: object
@@ -1451,6 +1468,16 @@ components:
         createdAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按设备本机时区显示", example: "2026-12-22T01:00:00Z" }
         truncated: { type: boolean, description: true = 超过 2 万字，后面的在电脑上看 }
         stopped: { type: boolean, description: 这条回答没写完就停下了；text 可能为空串 }
+    RemoteWorkbenchQuestion:
+      type: object
+      nullable: true
+      required: [id, text, options, multiple, onComputer]
+      properties:
+        id: { type: string, description: 原样放进 WB_ANSWER 的 questionId }
+        text: { type: string }
+        options: { type: array, items: { type: string }, description: 可选的答案，可能为空；也可以自己写 }
+        multiple: { type: boolean, description: 可以选几个，合成一段文字发 }
+        onComputer: { type: boolean, description: true = 只能在电脑上处理，手机只显示、不给回答 }
     RemoteWorkbenchData:
       type: object
       description: 前五项由云端给出，每次都有前两项；其余只在 desktopStatus=ONLINE 时、按动作出现。
@@ -1472,6 +1499,10 @@ components:
         messages: { type: array, description: "WB_HISTORY，body `{projectId, conversationId, before?}`；按时间正序，每页最多 50，可能更少甚至为空（有些行不给看），有没有更早的只看 nextBefore", items: { $ref: '#/components/schemas/RemoteWorkbenchMessage' } }
         running: { type: boolean, description: WB_HISTORY；电脑正在回答，写完的回答才会出现在 messages 里 }
         nextBefore: { type: string, nullable: true, description: WB_HISTORY；原样放进下一次的 before 取更早一页，null = 到头了 }
+        question: { nullable: true, description: WB_HISTORY；只在最近一页、没有在回答时可能有值，null = 没有提问在等, allOf: [ { $ref: '#/components/schemas/RemoteWorkbenchQuestion' } ] }
+        conversationId: { type: string, description: WB_SEND / WB_ANSWER；新开对话时是新对话的编号 }
+        accepted: { type: boolean, description: WB_SEND / WB_ANSWER；电脑已收下并开始回答，回答用 WB_HISTORY 读 }
+        stopped: { type: boolean, description: "WB_STOP，body `{projectId, conversationId}`；false = 当时没有在回答" }
     MobileAssistantListEnvelope:
       type: object
       required: [code]
@@ -3477,6 +3508,14 @@ paths:
       description: |
         配对（WB_PAIR_*）与请求怎样签，见 docs/superpowers/specs/2026-12-29-remote-device-protocol.md。
         项目、对话编号和正文只在签过的 body 里，不放进网址。响应字段按动作出现，见 RemoteWorkbenchData。
+
+        发消息 WB_SEND，body `{projectId, conversationId, questionId: null, newMessage: true, text, requestId}`；
+        回答提问 WB_ANSWER，body `{projectId, conversationId, questionId, text, requestId}`；
+        停止 WB_STOP，body `{projectId, conversationId}`。
+        conversationId 和 questionId 两个键必须写出来；WB_SEND 的 conversationId 为 null = 新开一段对话。
+        text 最长 8000 字。requestId 是 8–64 位的字母、数字、`-`、`_`：同一条消息重发时不变（签名的随机数要换新的），只会产生一条消息。
+        WB_SEND 和 WB_ANSWER 只表示电脑已收下，立即返回；这样发起的回答只能查看，不改动文件、不运行命令。
+        没有收到回应时不知道电脑是否收下，用同一个 requestId 再发。
       parameters:
         - { $ref: '#/components/parameters/SessionId' }
       requestBody:

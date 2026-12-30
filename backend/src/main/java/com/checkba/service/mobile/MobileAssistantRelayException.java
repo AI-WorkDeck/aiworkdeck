@@ -21,6 +21,9 @@ public class MobileAssistantRelayException extends RuntimeException {
     /** AI 额度用完；电脑上没登录账户。名字同交办的 pausedReason。 */
     public static final String NO_BALANCE = "NO_BALANCE";
     public static final String NOT_SIGNED_IN = "NOT_SIGNED_IN";
+    /** 这段对话只用本机 AI，不能从手机发送；没能确认是不是，也没有发送（dev-board#3009）。 */
+    public static final String LOCAL_ONLY_CHAT = "LOCAL_ONLY_CHAT";
+    public static final String LOCAL_ONLY_UNCHECKED = "LOCAL_ONLY_UNCHECKED";
     /** 只在桌面与云端之间用：云端换成 desktopStatus=UPDATE_REQUIRED。 */
     static final String UNKNOWN_ACTION = "UNKNOWN_ACTION";
 
@@ -64,13 +67,14 @@ public class MobileAssistantRelayException extends RuntimeException {
         return new MobileAssistantRelayException(COMMAND_EXPIRED, null);
     }
 
-    /** 桌面回的拒绝。认得的码用云端自己的话（跟手机的语言走）；账户类带 kind、话照转；其余照转、不带 kind。 */
+    /** 桌面回的拒绝。认得的码用云端自己的话（跟手机的语言走）；账户类与「只用本机 AI」带 kind、话照转；其余照转、不带 kind。 */
     static MobileAssistantRelayException fromDesktop(String code, String message) {
         if (ASSISTANT_BUSY.equals(code)) return busy();
         if (ASSISTANTS_DISABLED.equals(code)) return disabled();
         if (ASSISTANT_GONE.equals(code)) return gone();
-        boolean account = NO_BALANCE.equals(code) || NOT_SIGNED_IN.equals(code);
-        return new MobileAssistantRelayException(account ? code : null, message);
+        boolean known = NO_BALANCE.equals(code) || NOT_SIGNED_IN.equals(code)
+                || LOCAL_ONLY_CHAT.equals(code) || LOCAL_ONLY_UNCHECKED.equals(code);
+        return new MobileAssistantRelayException(known ? code : null, message);
     }
 
     public String getKind() {

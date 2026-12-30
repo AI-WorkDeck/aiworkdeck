@@ -366,4 +366,23 @@ class VersionToolActionServiceTest {
         assertTrue(text.contains("保留简称客户"), "only full file names are hidden: " + text);
         verify(manifests).aiBlockedPaths(eq(1L), eq("HEAD"), eq(newSha), eq(oldSha));
     }
+
+    @Test void historyIsKeptFromTheAiWhereAFolderIsForAiOnThisComputerOnly() { // dev-board#3009
+        context();
+        var places = mock(com.checkba.service.ProjectFileAccessService.LocalAiPlaces.class);
+        when(places.overlaps(1L)).thenReturn(true);
+        when(versions.historyForUser(1L, 100, null, null, null, null, null, null, true, 7L))
+                .thenReturn(ok(Map.of("entries", List.of(Map.of("title", "Acme retainer")))));
+        when(versions.changesForUser(1L, null, null, 7L)).thenReturn(ok(Map.of("changes", List.of(Map.of("path", "Acme/retainer.md")))));
+        com.checkba.service.ProjectFileAccessService.setLocalAiPlaces(places);
+        try {
+            for (Map<String, Object> seen : List.of(service.read("history", 500, null, true), service.changes(null, null))) {
+                assertEquals("LOCAL_AI_ONLY", seen.get("code"));
+                assertFalse(seen.toString().toLowerCase(Locale.ROOT).contains("retainer"));
+            }
+        } finally {
+            com.checkba.service.ProjectFileAccessService.clearLocalAiPlaces(places);
+        }
+        assertFalse(service.changes(null, null).containsValue("LOCAL_AI_ONLY"));
+    }
 }

@@ -15,6 +15,31 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class LawFirmWorkflowGatewayTest {
+    @Test void recoveryActionsForwardObservedVersionsAndOldCloudOverviewStaysReadable() throws Exception {
+        var cloud=mock(OfficialCloudService.class);var account=mock(AccountService.class);var service=mock(LawFirmWorkflowService.class);
+        var mapper=new ObjectMapper();var requests=new java.util.ArrayList<Map<?,?>>();
+        var server=com.sun.net.httpserver.HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        server.createContext("/api/lawfirm/workflow",exchange->{
+            requests.add(mapper.readValue(exchange.getRequestBody(),Map.class));
+            byte[] response="{\"code\":0,\"data\":{\"records\":[]}}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200,response.length);exchange.getResponseBody().write(response);exchange.close();
+        });server.start();
+        try {
+            var connection=new CloudConnection();connection.setAccountFingerprint("synthetic-a");connection.setServerUrl("http://127.0.0.1:"+server.getAddress().getPort());connection.setDeviceToken("synthetic-token");
+            when(cloud.connectOfficial(1L)).thenReturn(connection);when(account.accountFingerprintOrNull()).thenReturn("synthetic-a");
+            var gateway=new LawFirmWorkflowGateway(true,cloud,account,service,mapper);
+            var overview=gateway.execute(1L,"workflowOverview",Map.of());
+            assertFalse(overview.containsKey("capabilities"),"an old server cannot acquire capabilities from its new relay");
+            String id=java.util.UUID.randomUUID().toString();
+            var reassignment=Map.<String,Object>of("committeeId",2,"records",java.util.List.of(Map.of("recordId",id,"expectedVersion",3)));
+            gateway.execute(1L,"workflowReassign",reassignment);
+            var withdrawal=Map.<String,Object>of("recordId",id,"expectedVersion",4);
+            gateway.execute(1L,"workflowWithdraw",withdrawal);
+            assertEquals(reassignment,requests.get(1).get("params"));assertEquals(withdrawal,requests.get(2).get("params"));
+            verifyNoInteractions(service);
+        } finally {server.stop(0);}
+    }
+
     @Test void officialRelayUsesFixedPathAndRejectsAccountSwitchOrMissingCloudApiWithoutLocalFallback() throws Exception {
         var cloud=mock(OfficialCloudService.class);var account=mock(AccountService.class);var service=mock(LawFirmWorkflowService.class);
         var server=com.sun.net.httpserver.HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);

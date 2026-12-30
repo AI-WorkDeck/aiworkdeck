@@ -5,6 +5,7 @@ const fs = require('fs')
 const { findFreePort } = require('./service-manager')
 const { resolveServiceRoot, libDirFor, appDirFor } = require('./pysvc-runtime')
 const { isServiceExcluded } = require('./build-profile')
+const { backendSaysInUse } = require('./pptx-service')
 
 function pyBin(ctx) {
   return process.platform === 'win32'
@@ -41,16 +42,18 @@ function spawnEnv(ctx) {
   }
 }
 
-// modelManager 由 main.js 注入：模型未下载时不 eager 启动（组件管理页下载后自动拉起）
+// modelManager 由 main.js 注入：模型未下载时不启动（组件管理页下载后自动拉起）
 function createKokoroDescriptor(modelManager) {
   return {
     name: 'kokoro-service',
-    eager: true,
+    eager: false, // starts on first use, stops when idle (service-ensure.js / service-idle.js, dev-board#2226)
     logName: 'kokoro-service',
     // 运行时 pack 与模型两个门都要过：模型在但 lib 不在，spawn 出去只会 ModuleNotFoundError
     // clean 档位（企业洁净版）不含 kokoro-service（GPL 的 phonemizer-fork / espeak-ng），dev-board#1941
     // dev-board#2266: the service restarts when its pack is upgraded (service-manager restartIfPackChanged)
     packRoot: (ctx) => resolveServiceRoot(ctx, 'kokoro-service'),
+    // Work running in the backend on this service: no restart onto a new pack and no idle stop until it is done.
+    inUse: (ctx) => backendSaysInUse(ctx, 'kokoro-runtime'),
     enabled: (ctx) => !isServiceExcluded('kokoro-service') && (!ctx.packaged
       || (!!resolveServiceRoot(ctx, 'kokoro-service') && modelManager.isInstalled('kokoro-models'))),
     port: async (ctx) => {

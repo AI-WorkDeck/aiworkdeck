@@ -36,14 +36,14 @@ public class MobileAssistantCopyService {
         String newId = "conv-" + UUID.randomUUID();
         int count = 0;
         for (var message : MobileAssistantTranscript.from(turns)) {
-            count += save(user, targetProjectId, newId, message.role(), message.content(), java.time.Instant.parse(message.createdAt()));
+            count += save(user, targetProjectId, newId, message.role(), message.content(), java.time.Instant.parse(message.createdAt()), message.aigc());
         }
         return new Result("copy", true, conversationId, newId, targetProjectId, count, false);
     }
-    private int save(Long user, Long project, String conversation, String role, String text, java.time.Instant time) {
+    private int save(Long user, Long project, String conversation, String role, String text, java.time.Instant time, String aigc) {
         ProjectAiMessage row = new ProjectAiMessage();
         row.setUserId(user); row.setProjectId(project); row.setConversationId(conversation);
-        row.setRole(role); row.setContent(text); row.setCreatedAt(LocalDateTime.ofInstant(time, ZoneOffset.UTC));
+        row.setRole(role); row.setContent(text); row.setAigcLabel(aigc); row.setCreatedAt(LocalDateTime.ofInstant(time, ZoneOffset.UTC));
         messages.save(row); return 1;
     }
     private static IllegalArgumentException denied() {

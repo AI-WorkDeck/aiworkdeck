@@ -54,12 +54,15 @@ export default {
     "ACCESS": "Άρνηση πρόσβασης"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Νέα ανάθεση ελέγχου σύγκρουσης",
+    "FIRM_WORKFLOW_WITHDRAWN": "Απόσυρση αίτησης σύγκρουσης",
     "LOGIN": "Σύνδεση",
     "LOGIN_FAILED": "Σύνδεση",
     "DEVICE_TOKEN_ISSUED": "Συσκευή συνδέθηκε (εκδόθηκε διακριτικό συσκευής)",
     "DEVICE_TOKEN_REVOKED": "Το διακριτικό συσκευής ανακλήθηκε",
     "PROJECT_SHARED": "Το έργο προστέθηκε στη Βιβλιοθήκη Υποθέσεων",
     "PROJECT_CHECKOUT": "Ο φάκελος υπόθεσης λήφθηκε για πρώτη φορά σε συσκευή",
+    "PROJECT_DELETED": "Το έργο διαγράφηκε",
     "PROJECT_MEMBER_ADDED": "Προστέθηκε μέλος έργου",
     "PROJECT_MEMBER_REMOVED": "Αφαιρέθηκε μέλος έργου",
     "PROJECT_MEMBER_ROLE_CHANGED": "Άλλαξε ο ρόλος μέλους έργου",
@@ -90,6 +93,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Ανακλήθηκε κλειδί λογαριασμού"
   },
   "detail": {
+    "reviewerChanged": "Ο εξεταστής άλλαξε από {from} σε {to}",
+    "reviewWithdrawn": "Η αίτηση αποσύρθηκε· προηγούμενος εξεταστής: {from}",
     "sep": "; ",
     "roleChanged": "Άλλαξε από {from} σε {to}",
     "role": "Ρόλος: {role}",

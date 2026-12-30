@@ -169,4 +169,21 @@ class PluginDocServiceTest {
         assertTrue(service.list("tabular-review", 5L, null).isEmpty());
         assertEquals(0, entries.count());
     }
+
+    @Test
+    @DisplayName("a deleted case takes no new, changed or renamed document (dev-board#3032)")
+    void aDeletedCaseTakesNoDocument() {
+        var cases = new com.checkba.service.DeletedCases(tx);
+        service.setPresence(cases.presence);
+        String id = newDoc();
+        cases.delete(5L);
+
+        assertThrows(PluginBridgeException.class, this::newDoc);
+        assertThrows(PluginBridgeException.class, () -> service.patch("tabular-review", 5L, 1L, id, Map.of("k", "v"), null, null));
+        assertThrows(PluginBridgeException.class, () -> service.rename("tabular-review", 5L, 1L, id, "new name"));
+
+        assertEquals(1, docs.count());
+        assertEquals(0, entries.count());
+        assertEquals("审阅表", docs.findById(id).orElseThrow().getName());
+    }
 }

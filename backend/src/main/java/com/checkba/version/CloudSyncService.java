@@ -428,6 +428,25 @@ public class CloudSyncService {
         }
     }
 
+    /**
+     * 移除之前先问：案件库那份还有哪些别处问不到的内容会一起删，{@code {assessments}}（dev-board#3020）。
+     * 连不上、老版本没有这个接口、或回的不是这个形状都抛错：不知道，不能说成没有。
+     */
+    public Map<String, Object> libraryAlsoDeleted(long projectId, Long userId) {
+        ProjectRemote remote = requireRemoteBinding(projectId);
+        CloudConnection conn = ownedConnection(remote.getConnectionId(), userId);
+        JSONObject resp = JSONUtil.parseObj(httpGet(
+                conn.getServerUrl() + "/api/projects/" + remote.getRemoteProjectId() + "/also-deleted",
+                conn.getDeviceToken()));
+        JSONObject data = resp.getInt("code", 1) == 0 ? resp.getJSONObject("data") : null;
+        if (data == null || !(data.get("assessments") instanceof Boolean assessments)) {
+            throw VersionException.userFacing(LangText.of(
+                    "没能从案件库读到会一起删除的内容，请重试",
+                    "Couldn't read from the case library what else would be deleted. Please try again."));
+        }
+        return Map.of("assessments", assessments);
+    }
+
     public java.util.List<CloudConnection> listConnections(Long userId) {
         return connectionRepository.findByUserId(userId);
     }
@@ -1634,6 +1653,25 @@ public class CloudSyncService {
     /** 这份案卷是否放进过案件库（DD 代理的路由判据）。 */
     public boolean hasRemoteBinding(long projectId) {
         return remoteRepository.findByProjectId(projectId).isPresent();
+    }
+
+    /** 这份案卷现在放在哪一台案件库：只有地址，不带账号、密钥；没放进案件库或地址认不出时为 null。 */
+    public String libraryAddress(long projectId) {
+        return remoteRepository.findByProjectId(projectId).flatMap(r -> connectionRepository.findById(r.getConnectionId()))
+                .map(c -> plainAddress(c.getServerUrl())).orElse(null);
+    }
+
+    /** 同一台案件库的几种写法（大小写、默认端口、末尾斜杠）归成一种，并去掉地址里的账号、密钥和参数。 */
+    static String plainAddress(String serverUrl) {
+        if (serverUrl == null) return null;
+        try {
+            java.net.URL url = new java.net.URI(serverUrl.trim()).toURL();
+            if (url.getHost().isEmpty()) return null;
+            String port = url.getPort() < 0 || url.getPort() == url.getDefaultPort() ? "" : ":" + url.getPort();
+            String path = url.getPath();
+            while (path.endsWith("/")) path = path.substring(0, path.length() - 1);
+            return url.getProtocol().toLowerCase(java.util.Locale.ROOT) + "://" + url.getHost().toLowerCase(java.util.Locale.ROOT) + port + path;
+        } catch (java.net.URISyntaxException | java.net.MalformedURLException | IllegalArgumentException e) { return null; }
     }
 
     /** 原样转发的响应：状态码、类型、Content-Disposition 与字节都不动。 */
