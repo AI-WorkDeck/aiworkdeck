@@ -2847,6 +2847,36 @@ export function saveSensitiveMapping(payload, opts = {}) {
   return request({ signal: opts.signal, logBody: false, url: '/api/sensitive/mapping/save', method: 'POST', data: payload, timeout: 120000 });
 }
 
+export function getRetainedOfficeOriginal(projectId, fileId) {
+  return request({ url: `/api/files/${fileId}/original?projectId=${encodeURIComponent(projectId)}`, method: 'GET' })
+}
+
+export function restoreRetainedOfficeOriginal(projectId, fileId, expectedSha256, fileUid, consent = []) {
+  return request({ url: `/api/files/${fileId}/original/restore?projectId=${encodeURIComponent(projectId)}`,
+    method: 'POST', data: { expectedSha256, fileUid, consent: consent.join(',') }, logBody: false })
+}
+
+export function listKeptOfficeFiles(projectId) {
+  return request({ url: `/api/files/kept-office-files?projectId=${encodeURIComponent(projectId)}`, method: 'GET', logBody: false })
+}
+export function deleteKeptOfficeFile(projectId, entry) {
+  return request({ url: `/api/files/kept-office-files/delete?projectId=${encodeURIComponent(projectId)}`, method: 'POST', data: entry, logBody: false })
+}
+
+export function listOfficeRecoveryDrafts(projectId, fileId) {
+  return request({ url: `/api/files/${fileId}/office-drafts?projectId=${encodeURIComponent(projectId)}`, method: 'GET', logBody: false })
+}
+
+export async function readOfficeRecoveryDraft(projectId, fileId, draft) {
+  const url = `${getApiBaseUrl().replace(/\/$/, '')}/api/files/${fileId}/office-drafts/${encodeURIComponent(draft.id)}?projectId=${encodeURIComponent(projectId)}&documentSession=${encodeURIComponent(draft.context.documentSession)}&sha256=${encodeURIComponent(draft.sha256)}`
+  const response = await fetch(url, { headers: getAuthHeaders(), cache: 'no-store' })
+  if (!response.ok) throw new Error('OFFICE_DRAFT_UNAVAILABLE')
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('')
+  if (bytes.length !== draft.size || hash !== draft.sha256) throw new Error('OFFICE_DRAFT_DAMAGED')
+  return bytes
+}
+
 // 获取文件详情
 export function getFileDetail(projectId, fileId) {
   return request({
@@ -5321,6 +5351,10 @@ export function getMobileReceiveStatus(projectKey = '') {
 export function checkMobileReceive() {
   return request({ url: '/api/mobile-receive/check', method: 'POST' })
 }
+/** 设置里的「检查连接」：这台电脑能不能连到服务器、为什么不能（dev-board#1918）。 */
+export function checkConnection() {
+  return request({ url: '/api/mobile-receive/connection-check', method: 'POST', timeout: 30000 })
+}
 
 export function getAccountProjectCatalog() {
   return request({ url: '/api/mobile-receive/catalog', method: 'GET' })
@@ -5522,6 +5556,16 @@ export const getTurnCost = (conversationId, runId) => request({
   url: `/api/agent/turn-cost/${encodeURIComponent(conversationId)}/${encodeURIComponent(runId)}`,
   method: 'GET'
 })
+
+// ---- 远程访问（dev-board#1918，只有电脑本机有这组接口）：都返回最新的整份状态。回答里有核对码，不进控制台 ----
+function remoteAccessCall(url = '', method = 'GET', data) {
+  return request({ url: `/api/remote-access${url}`, method, data, accountPrompt: false, logBody: false }).then(unwrapEnvelope)
+}
+export const getRemoteAccess = () => remoteAccessCall()
+export const setRemoteAccessEnabled = (enabled) => remoteAccessCall('', 'PUT', { enabled })
+export const startAddingRemoteDevice = () => remoteAccessCall('/adding', 'POST')
+export const decideRemoteDevice = (id, allow) => remoteAccessCall(`/pending/${encodeURIComponent(id)}`, 'POST', { allow })
+export const revokeRemoteDevice = (id) => remoteAccessCall(`/devices/${encodeURIComponent(id)}`, 'DELETE')
 
 // ---- 团队 vault（本机 Markdown 文件夹，兼容 Obsidian；dev-board#1895） ----
 // 失败时 err.data.error 是机器码（conflict/exists/not_found/invalid_path/…），文案由调用方按码本地化。

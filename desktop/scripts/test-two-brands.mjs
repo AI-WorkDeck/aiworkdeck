@@ -139,8 +139,8 @@ async function ready(app) {
 async function keepsItsOwn(app, other, when) {
   const { connected, username } = await data(app, '/api/account/status')
   check(connected === true && username === app.account.user.username, `${app.id}: signed in as ${username} ${when}`)
-  const { text } = await api(app, '/api/projects')
-  check(text.includes(`Matter of ${app.id}`) && !text.includes(`Matter of ${other.id}`), `${app.id}: lists its own matter only ${when}`)
+  const { status, text } = await api(app, '/api/projects/my')
+  check(status === 200 && text.includes(`Matter of ${app.id}`) && !text.includes(`Matter of ${other.id}`), `${app.id}: lists its own matter only ${when}`)
 }
 
 async function quit(app) {

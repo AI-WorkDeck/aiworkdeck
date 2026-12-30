@@ -25,7 +25,7 @@ class CloudPostpaidQuotaTest {
  @Test void unavailableAuthorityCannotBecomePaidOrWritable(){when(billing.cloudState(1L)).thenThrow(new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE,"offline"));assertThrows(MobileBillingFailureException.class,()->quota.canWrite(1L));Map<String,Object> out=new HashMap<>();quota.appendCloudState(1L,out);assertEquals(false,((Map<?,?>)out.get("cloudAccess")).get("canWrite"));assertFalse(out.containsKey("billing"));}
  @Test void unknownProjectCannotChargeCreatorOrPublishWhileKnownPersonalCan(){
   var project=new com.checkba.model.entity.Project();project.setId(7L);project.setUserId(1L);
-  when(projects.findById(7L)).thenReturn(Optional.of(project));when(projects.lockForImWrite(7L)).thenReturn(Optional.of(project));when(users.lockStorageOwner(1L)).thenReturn(Optional.of(new com.checkba.model.entity.User()));
+  when(projects.findById(7L)).thenReturn(Optional.of(project));when(projects.lockForImWrite(7L)).thenReturn(Optional.of(project));when(projects.readOwnerId(7L)).thenReturn(1L);when(users.lockStorageOwner(1L)).thenReturn(Optional.of(new com.checkba.model.entity.User()));
   var file=new com.checkba.model.entity.ProjectFile();file.setProjectId(7L);file.setFileSize(9L);file.setIsDeleted(false);
   when(files.findCloudFilesByOwner(1L)).thenReturn(List.of(file));
   state(1,true,1);request("1");assertEquals(0,quota.usedBytes(1L));assertThrows(IllegalArgumentException.class,()->quota.requireProjectCapacity(7L,0));
@@ -47,7 +47,7 @@ class CloudPostpaidQuotaTest {
 
  @Test void collaboratorEpochDoesNotReplaceOwnerBillingAndMustBeAuthorized(){
   var project=new com.checkba.model.entity.Project();project.setId(7L);project.setUserId(1L);project.setCloudBillingOwnerId(1L);project.setCloudOwnership("PERSONAL");
-  when(projects.findById(7L)).thenReturn(Optional.of(project));when(projects.lockForImWrite(7L)).thenReturn(Optional.of(project));when(users.lockStorageOwner(1L)).thenReturn(Optional.of(new com.checkba.model.entity.User()));
+  when(projects.findById(7L)).thenReturn(Optional.of(project));when(projects.lockForImWrite(7L)).thenReturn(Optional.of(project));when(projects.readOwnerId(7L)).thenReturn(1L);when(users.lockStorageOwner(1L)).thenReturn(Optional.of(new com.checkba.model.entity.User()));
   var members=mock(com.checkba.service.ProjectMemberService.class);org.springframework.beans.factory.ObjectProvider<com.checkba.service.ProjectMemberService> provider=mock(org.springframework.beans.factory.ObjectProvider.class);when(provider.getObject()).thenReturn(members);ReflectionTestUtils.setField(quota,"cloudMembers",provider);
   state(1,true,9);state(2,false,3);request("3");((MockHttpServletRequest)((ServletRequestAttributes)RequestContextHolder.getRequestAttributes()).getRequest()).addHeader("X-Session-Id","member");
   try(var auth=mockStatic(com.checkba.controller.AuthController.class)) {
@@ -82,7 +82,7 @@ class CloudPostpaidQuotaTest {
  }
  @Test void unacceptedOwnerProjectWritesUseSubscriptionRulesNotPostpaidOwnershipOrEpoch(){
   var project=new com.checkba.model.entity.Project();project.setId(7L);project.setUserId(1L);
-  when(projects.findById(7L)).thenReturn(Optional.of(project));when(projects.lockForImWrite(7L)).thenReturn(Optional.of(project));when(users.lockStorageOwner(1L)).thenReturn(Optional.of(new com.checkba.model.entity.User()));
+  when(projects.findById(7L)).thenReturn(Optional.of(project));when(projects.lockForImWrite(7L)).thenReturn(Optional.of(project));when(projects.readOwnerId(7L)).thenReturn(1L);when(users.lockStorageOwner(1L)).thenReturn(Optional.of(new com.checkba.model.entity.User()));
   var file=new com.checkba.model.entity.ProjectFile();file.setProjectId(7L);file.setFileSize(9L);file.setIsDeleted(false);
   when(files.findCloudFilesByOwner(1L)).thenReturn(List.of(file));
   unaccepted(1);subscribed(1);request(null);

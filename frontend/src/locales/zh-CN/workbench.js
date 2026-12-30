@@ -108,6 +108,8 @@ export default {
     "savedPendingAck": "已保存 · 待确认",
     "error_project": "找不到对应项目，原件仍在云端暂存，请核对项目编号。",
     "error_connection": "连接失败，稍后自动重试。",
+    "error_proxyPassword": "连不上：公司网络的代理需要密码，目前不支持这种代理。请网管让 {host} 不用密码通过，或换一个网络。",
+    "error_inspected": "连不上：公司网络在检查加密连接。请网管把 {host} 设为例外，或换一个网络。",
     "error_download": "下载失败，原件仍在云端暂存，稍后重试。",
     "error_save": "保存失败，请检查本机存储空间与项目目录，稍后重试。",
     "needsAttention": "需要处理",

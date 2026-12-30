@@ -53,6 +53,7 @@ class CorsPreflightHeadersTest {
                 "x-client-instance", // SSE 窗口身份（dev-board#803）
                 "last-event-id",     // SSE 断点续传游标（dev-board#803）
                 "content-type",
+                "x-awd-recovery-session", "x-awd-recovery-revision", "x-awd-office-loss-consent", "x-awd-office-edit-intent",
                 "x-file-offset", "x-file-total-size")) { // 断点续传上传
             assertTrue(allowed.contains(header),
                     "预检放行清单缺少 " + header + "，带这个头的请求会被浏览器拦在预检上；实际清单=" + allowed);

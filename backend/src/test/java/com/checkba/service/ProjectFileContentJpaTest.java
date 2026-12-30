@@ -237,6 +237,23 @@ class ProjectFileContentJpaTest {
         }, 403);
     }
 
+    @Test void stableFileIdentityChangedDuringQuotaWaitCannotUseThePreviousOriginal() throws Exception {
+        quotaWaitChange(() -> {
+            var current = files.findById(file.getId()).orElseThrow();
+            current.setUid(UUID.randomUUID().toString()); files.saveAndFlush(current);
+        }, 409);
+    }
+
+    @Test void sourceChangedAfterInspectionCannotBeOverwrittenByTheInspectedExport() throws Exception {
+        ReflectionTestUtils.setField(content, "subscriptionQuotaEnabled", true);
+        doAnswer(invocation -> { Files.writeString(original, "new"); return null; })
+                .when(quota).requireFileCapacity(any(), anyLong(), anyBoolean());
+        var failure = assertThrows(ProjectFileContentService.ContentWriteException.class,
+                () -> upload(actor.getId(), () -> {}));
+        assertEquals("CONTENT_CONFLICT", failure.reason());
+        assertEquals("new", Files.readString(original));
+    }
+
     @Test void mustExistIsRecheckedAfterQuotaWaitRefreshesTheFilePath() throws Exception {
         quotaWaitChange(() -> {
             var current = files.findById(file.getId()).orElseThrow();

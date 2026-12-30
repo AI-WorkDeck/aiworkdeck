@@ -801,7 +801,7 @@ public class ChatModelFactory {
         if (routed != null) return handOut(routed, target.modelId());
         return handOut(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(key).baseUrl(baseUrl).modelName(target.modelId())
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0)
-                .customHeaders(platform ? turnHeaders(key) : java.util.Map.of())
+                .customHeaders(platform ? platformHeaders(key, target.modelId()) : java.util.Map.of())
                 .listeners(platform ? turnListeners(key) : java.util.List.of())
                 .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build(), target.modelId()), platform ? sendGate(target.modelId()) : null), target.modelId());
     }
@@ -832,14 +832,16 @@ public class ChatModelFactory {
             PlatformChatModel first = platformChatModel(remainingTimeout(timeout, started), maxOutputTokens + ANSWER_THINKING_TOKENS, main);
             Long userId = PlatformAiUserScope.current();
             boolean exempt = ConsentExemption.active();
+            // Looked up once: what a caller counted on before asking is what is asked (dev-board#3010).
+            var second = org.springframework.util.function.SingletonSupplier.of(this::openWeightDefault);
             var model = new AnswerWithFallback(first, () -> {
                 java.util.function.Supplier<PlatformChatModel> usual = () -> official(() -> {
-                    String other = openWeightDefault(); // first: looking it up takes time too
+                    String other = second.obtain(); // first: looking it up takes time too
                     if (AiRegionPolicy.isClosedWeight(other)) return null;
                     return platformChatModel(remainingTimeout(timeout, started), maxOutputTokens, other);
                 });
                 return PlatformAiUserScope.call(userId, () -> exempt ? ConsentExemption.call(usual) : usual.get());
-            }, () -> timeout.minusNanos(System.nanoTime() - started), unanswered);
+            }, () -> timeout.minusNanos(System.nanoTime() - started), unanswered, second::obtain);
             return new PlatformChatModel(model, model::answeredBy);
         });
     }
@@ -848,6 +850,29 @@ public class ChatModelFactory {
     private String openWeightDefault() {
         String usual = resolvePlatformModel("default", true);
         return AiRegionPolicy.isClosedWeight(usual) ? intlDefaultModel() : usual;
+    }
+
+    /** The model that answers when {@code first} cannot, null when no second one is asked. For the estimate made before asking (dev-board#3010). */
+    public String secondAnswerModel(PlatformChatModel first) {
+        if (!(first.model() instanceof AnswerWithFallback a)) return null;
+        String second = official(a::second);
+        return AiRegionPolicy.isClosedWeight(second) ? null : second;
+    }
+
+    /** {@code told} hears the second model's name right before it is asked, and stops that by throwing. */
+    public static void beforeSecond(PlatformChatModel asked, java.util.function.Consumer<String> told) {
+        if (asked.model() instanceof AnswerWithFallback a) a.beforeSecond(told);
+    }
+
+    /** Why the main model failed although a second one was then asked, null when it did not fail. */
+    public static RuntimeException firstFailure(PlatformChatModel asked) {
+        return asked.model() instanceof AnswerWithFallback a ? a.firstFailure() : null;
+    }
+
+    /** Most tokens an answer asked for with {@code maxOutputTokens} may come to; the China gateway lets a thinking model use twice as many. */
+    public int mostAnswerTokens(String model, int maxOutputTokens) {
+        int most = AiRegionPolicy.isClosedWeight(model) ? maxOutputTokens + ANSWER_THINKING_TOKENS : maxOutputTokens;
+        return platformAiChannel.isBailian() ? 2 * most : most;
     }
 
     private void requirePlatformAccount(java.time.Duration timeout) {
@@ -878,7 +903,7 @@ public class ChatModelFactory {
         }
         ChatLanguageModel model = OpenAiChatModel.builder().apiKey(connection.apiKey())
                 .baseUrl(platformBaseUrl(connection)).modelName(modelId)
-                .customHeaders(turnHeaders(connection.apiKey())).listeners(turnListeners(connection.apiKey()))
+                .customHeaders(platformHeaders(connection.apiKey(), modelId)).listeners(turnListeners(connection.apiKey()))
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0).maxTokens(maxOutputTokens)
                 .logRequests(false).logResponses(false).build();
         recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
@@ -928,7 +953,7 @@ public class ChatModelFactory {
         }
         ChatLanguageModel model = OpenAiChatModel.builder().apiKey(connection.apiKey())
                 .baseUrl(platformBaseUrl(connection)).modelName(modelId)
-                .customHeaders(turnHeaders(connection.apiKey())).listeners(turnListeners(connection.apiKey()))
+                .customHeaders(platformHeaders(connection.apiKey(), modelId)).listeners(turnListeners(connection.apiKey()))
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0).maxTokens(maxOutputTokens)
                 .logRequests(false).logResponses(false).build();
         recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
@@ -1184,7 +1209,7 @@ public class ChatModelFactory {
                         : zdrRoutingFor(target.modelId(), platform)));
         if (platform && !connection.bailian()) model.withPlatformChannel();
         atStandardPrice(model, baseUrl, platform && !connection.bailian());
-        return platform ? model.withBeforeSend(sendGate(target.modelId())) : model;
+        return platform ? model.withBeforeSend(sendGate(target.modelId())).withPersonCountries(callCountries(key, target.modelId())) : model;
     }
 
     /**
@@ -1668,6 +1693,17 @@ public class ChatModelFactory {
         return reads;
     }
 
+    /**
+     * For another process of ours that calls the website gateway itself (pptx-service) and cannot say whom it asks for: on a
+     * server always the open-weight default instead of a closed-weight model. Everything else unchanged.
+     */
+    public String modelForOtherProcess(String modelId) {
+        if (!AiRegionPolicy.isClosedWeight(modelId) || regionPolicy().personCountriesForCall() == null
+                || !platformAiChannel.apiKey().startsWith("awdai_")) return modelId;
+        String preferred = platformModelCatalog.current().defaultModel();
+        return AiRegionPolicy.isClosedWeight(preferred) ? intlDefaultModel() : preferred;
+    }
+
     private Runnable consentGate() {
         if (crossBorderConsent == null) return null;
         Long userId = PlatformAiUserScope.current();
@@ -1863,6 +1899,33 @@ public class ChatModelFactory {
         return java.util.Map.of("X-AWD-Turn", tag);
     }
 
+    /** {@link #turnHeaders} and, on a server, {@link #callCountries}: the extra headers of one non-streamed platform call. */
+    private java.util.Map<String, String> platformHeaders(String apiKey, String modelId) {
+        java.util.function.Supplier<String> countries = callCountries(apiKey, modelId);
+        String named = countries == null ? null : countries.get();
+        if (named == null) return turnHeaders(apiKey);
+        java.util.Map<String, String> headers = new java.util.HashMap<>(turnHeaders(apiKey));
+        headers.put(com.checkba.service.account.AccountService.PERSON_COUNTRY_HEADER, named);
+        return headers;
+    }
+
+    /**
+     * A closed-weight model through the website gateway (awdai_, firm accounts): the countries of the people behind the call, read
+     * again for every send; the gateway sees only this server. Null for everything else, so nothing of it ever goes to OpenRouter.
+     */
+    private java.util.function.Supplier<String> callCountries(String apiKey, String modelId) {
+        if (apiKey == null || !apiKey.startsWith("awdai_") || !AiRegionPolicy.isClosedWeight(modelId)) return null;
+        Long userId = PlatformAiUserScope.current();
+        Long asker = PlatformAiUserScope.asker();
+        return () -> PlatformAiUserScope.callAskedBy(asker, () -> PlatformAiUserScope.call(userId, () -> regionPolicy().personCountriesForCall()));
+    }
+
+    /** Cached closed-weight models remember who is asking (region check), so a client's instance is not the lawyer's. */
+    private static String askerKey(String modelId) {
+        Long asker = PlatformAiUserScope.asker();
+        return asker == null || !AiRegionPolicy.isClosedWeight(modelId) ? "" : ":asker=" + asker;
+    }
+
     /**
      * Q24：国际平台通道（非 awdai_）的非流式模型挂上生成 id 记录器（{@link TurnGenerations#nonStreamed}），
      * 国内站靠请求头记账，不挂。
@@ -1878,19 +1941,19 @@ public class ChatModelFactory {
         PlatformAiKeyService.Resolved connection = platformConnection(modelId);
         String apiKey = connection.apiKey();
         String baseUrl = platformBaseUrl(connection);
-        String cacheKey = "awd_cloud:" + baseUrl + ":" + connection.fingerprint() + ":" + modelId;
-        java.util.Map<String, String> turnHeaders = turnHeaders(apiKey);
+        String cacheKey = "awd_cloud:" + baseUrl + ":" + connection.fingerprint() + ":" + modelId + askerKey(modelId);
+        java.util.Map<String, String> headers = platformHeaders(apiKey, modelId);
         if (zdrRoutingFor(modelId, !connection.bailian()) != null) {
             // awdai_ / 百炼返回 null：computeIfAbsent 不存，落到下面照旧
             ChatLanguageModel routed = modelCache.computeIfAbsent(cacheKey, k -> privacyRoutedChatModel(apiKey, baseUrl,
                     modelId, aiModelProperties.getOpenRouter().getTimeout(), null, connection.bailian(), true));
             if (routed != null) return routed;
         }
-        if (!turnHeaders.isEmpty()) {
-            // Q24：轮次里的辅助调用要带本轮计费标记；缓存实例的请求头是固定的，所以这里单独建一个
+        if (!headers.isEmpty()) {
+            // Q24：轮次里的辅助调用要带本轮计费标记（闭源模型另带所在国家）；缓存实例的请求头是固定的，所以这里单独建一个
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
             return DsmlSafeChatModel.gated(DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(apiKey).maxRetries(0).baseUrl(baseUrl).modelName(modelId)
-                    .timeout(config.getTimeout()).customHeaders(turnHeaders).listeners(turnListeners(apiKey))
+                    .timeout(config.getTimeout()).customHeaders(headers).listeners(turnListeners(apiKey))
                     .logRequests(false).logResponses(false).build(), modelId), sendGate(modelId));
         }
         return modelCache.computeIfAbsent(cacheKey, k -> {
@@ -2112,14 +2175,14 @@ public class ChatModelFactory {
         String effort = connection.bailian() ? null : reasoningEffortFor(modelId, reasoningEffortOverride);
         String baseUrl = platformBaseUrl(connection);
         String cacheKey = "awd_cloud_stream:" + baseUrl + ":" + connection.fingerprint() + ":" + modelId
-                + (effort != null ? ":" + effort : "");
+                + (effort != null ? ":" + effort : "") + askerKey(modelId);
         return streamingModelCache.computeIfAbsent(cacheKey, k -> {
             log.info("Creating new AWD Cloud StreamingChatModel for: {} (effort={})", modelId, effort);
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
             var model = streamingModel(apiKey, baseUrl, modelId, config.getTimeout(),
                     config.getMaxRequestsPerHost(), effort, connection.bailian() ? null : forEndpoint(baseUrl, providerRoutingFor(modelId, true)));
             if (model instanceof OpenRouterStreamingChatModel or) {
-                or.withBeforeSend(sendGate(modelId));
+                or.withBeforeSend(sendGate(modelId)).withPersonCountries(callCountries(apiKey, modelId));
                 atStandardPrice(or, baseUrl, !connection.bailian());
             }
             return !connection.bailian() && model instanceof OpenRouterStreamingChatModel or

@@ -1063,6 +1063,46 @@ public class WorkSessionService {
         }
     }
 
+    /** Record the incoming bytes in an already enabled history, before this editor first replaces them. */
+    public boolean recordVersionedOriginalBeforeSave(long projectId, String storageKey, Long actor) {
+        if (!repoService.isInitialized(projectId)) return false;
+        String prefix = "projects/" + projectId + "/";
+        if (storageKey == null || !storageKey.startsWith(prefix)) throw new IllegalArgumentException("Invalid project file key");
+        String relative = storageKey.substring(prefix.length());
+        java.nio.file.Path work = repoService.workTree(projectId).toAbsolutePath().normalize();
+        java.nio.file.Path source = work.resolve(relative).normalize();
+        if (!source.startsWith(work)) throw new IllegalArgumentException("Invalid project file key");
+        if (originalMatchesHead(projectId, relative, source)) return true;
+        if (awaitingAdoptResolution(projectId)) return false;
+        TreeManifest tree = manifestService.capture(projectId);
+        manifestService.writeToWorkTree(projectId, tree);
+        String author = com.checkba.brand.BrandConfig.get().name();
+        try {
+            repoService.commitAll(projectId, describePendingChanges(projectId, tree), "auto", null,
+                    author, email(projectId, actor, author));
+        } catch (VersionException e) {
+            // Another program still writing some large project file must not block this save (dev-board#2913, #2891):
+            // the caller keeps a standalone original instead.
+            if (!VersionException.KIND_FILE_CHANGING.equals(VersionException.surfaceActionable(e).getKind())) throw e;
+            return false;
+        }
+        if (!originalMatchesHead(projectId, relative, source)) return false;
+        return true;
+    }
+
+    private boolean originalMatchesHead(long projectId, String relative, java.nio.file.Path source) {
+        try (var historical = repoService.openBlobAtCommit(projectId, "HEAD", relative)) {
+            if (historical == null) return false;
+            try (var current = java.nio.file.Files.newInputStream(source)) {
+                while (true) {
+                    byte[] before = historical.readNBytes(65536), now = current.readNBytes(65536);
+                    if (!java.util.Arrays.equals(before, now)) return false;
+                    if (before.length == 0) return true;
+                }
+            }
+        } catch (java.io.IOException error) { throw new VersionException("ORIGINAL_VERSION_UNAVAILABLE", error); }
+    }
+
     /**
      * Upload/text publication uses the existing snapshot lock. Callers must finish receiving network
      * bytes before entering, start their own short DB transactions inside, and notify after returning.

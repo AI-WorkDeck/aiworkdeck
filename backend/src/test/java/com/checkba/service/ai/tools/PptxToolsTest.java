@@ -276,6 +276,7 @@ class PptxToolsTest {
         when(aiModelProperties.getOpenRouter()).thenReturn(new AiModelProperties.OpenRouter());
         backgroundTaskService = mock(BackgroundTaskService.class);
         chatModelFactory = mock(ChatModelFactory.class);
+        when(chatModelFactory.modelForOtherProcess(any())).thenAnswer(i -> i.getArgument(0));
         when(chatModelFactory.resolveProvider()).thenReturn(AiModelProperties.Provider.OPENROUTER);
         when(chatModelFactory.resolveOpenRouterApiKey()).thenReturn("sk-test");
         when(chatModelFactory.resolveOpenRouterBaseUrl()).thenReturn("https://openrouter.ai/api/v1");

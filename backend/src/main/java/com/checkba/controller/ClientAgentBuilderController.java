@@ -92,6 +92,13 @@ public class ClientAgentBuilderController {
         return relay(builder.remote(projectId, "POST", "/status", body == null ? Map.of() : body));
     }
 
+    @PostMapping("/projects/{projectId}/limit")
+    public ResponseEntity<Map<String, Object>> limit(@PathVariable Long projectId, @RequestBody(required = false) Map<String, Object> body,
+                                                     @RequestHeader(value = "X-Session-Id", required = false) String session) throws Exception {
+        lawyer(projectId, session);
+        return relay(builder.remote(projectId, "POST", "/limit", body == null ? Map.of() : body));
+    }
+
     @DeleteMapping("/projects/{projectId}")
     public ResponseEntity<Map<String, Object>> delete(@PathVariable Long projectId, @RequestHeader(value = "X-Session-Id", required = false) String session) throws Exception {
         lawyer(projectId, session);

@@ -500,6 +500,8 @@ export default {
   "transferPriceUnavailable": "ยังดูราคาไม่ได้ในขณะนี้ ไม่มีการหักเงิน",
   "transferBackendUnreachable": "Could not reach the backend server; check your network",
   "transferPollTimeout": "Timed out waiting; please try again later",
+  "transferNoCloudSpace": "บัญชีนี้ยังไม่มีพื้นที่จัดเก็บบนคลาวด์ จึงบันทึกไฟล์นี้ลงในโครงการไม่ได้ โปรดเปิดไฟล์บนคอมพิวเตอร์ที่เก็บไฟล์นี้ไว้",
+  "transferCloudSpaceFull": "พื้นที่จัดเก็บบนคลาวด์เต็มแล้ว จึงเก็บไฟล์นี้ไม่ได้ โปรดลบไฟล์บนคลาวด์ที่ไม่ใช้แล้วแบบถาวร (ไฟล์ในถังรีไซเคิลยังใช้พื้นที่อยู่) จากนั้นเลือกไฟล์นี้อีกครั้ง",
   "menuTransfer": "Cross-device file",
   "transferPanelTitle": "Cross-device file transfer",
   "transferTabPull": "Pull",

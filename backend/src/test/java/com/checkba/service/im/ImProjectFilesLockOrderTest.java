@@ -111,6 +111,7 @@ class ImProjectFilesLockOrderTest {
     @Autowired ImMemberRepository imMembers;
     @Autowired DataSource dataSource;
     @Autowired PlatformTransactionManager transactions;
+    @Autowired UserSessionService sessions;
     @MockBean ProjectFileService files;
     @MockBean ProjectFileAccessService fileAccess;
     @MockBean ProjectCatalogService catalog;
@@ -324,6 +325,81 @@ class ImProjectFilesLockOrderTest {
         assertEquals(group, ((Map<?, ?>) linked.get()).get("conversationId"));
         assertFalse(filesCreated.isEmpty(), "the binding was written");
         assertEquals(Map.of("accepted", true), replied.get());
+    }
+
+    @Test
+    @DisplayName("后付费开着、操作人 id 小于所有者：同事经插件写入项目文件，同时同一操作人按统一顺序写入同一项目，两边都完成；问官网时不持任何行锁")
+    void aPostpaidFileWriteByALowerIdActorAndThatActorsOrderedWriteBothFinish() throws Exception {
+        // The acting colleague has the lower id: the project's owner is created after them.
+        owner = user("合成所有者", "synthetic-later-owner-" + UUID.randomUUID());
+        assertTrue(colleague < owner, "the actor has the lower id");
+        projectId = project(null);
+        member(colleague, "PARTICIPANT");
+        String group = openGroup(owner, colleague);
+        ReflectionTestUtils.setField(quota, "postpaidEnabled", true);
+        when(billing.cloudState(any())).thenReturn(Map.of());
+        String session = sessions.issue(colleague);
+        // Asking the website about an unbound account is a network call: the file action must make it before any row lock.
+        AtomicBoolean resolvedUnderLock = new AtomicBoolean();
+        java.util.concurrent.atomic.AtomicInteger fileActionResolves = new java.util.concurrent.atomic.AtomicInteger();
+        when(billing.resolveUnboundAccountId(any())).thenAnswer(call -> {
+            if ("file-action".equals(Thread.currentThread().getName())) {
+                fileActionResolves.incrementAndGet();
+                if (rowLockedElsewhere("app_users", owner) || rowLockedElsewhere("project", projectId)) resolvedUnderLock.set(true);
+            }
+            return null;
+        });
+        AtomicReference<Object> linked = new AtomicReference<>();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+
+        Thread fileAction = thread("file-action", failure, () -> asActor(session,
+                () -> linked.set(projectFiles.execute(colleague, projectId, "binding", Map.of("conversationId", group)))));
+        Thread actorWrite;
+        try {
+            assertTrue(reached.await(WAIT_SECONDS, TimeUnit.SECONDS), "the file action passed its membership check");
+            // The same actor writes into the same project in the shared order: {actor, owner} by id, then the project.
+            actorWrite = thread("actor-write", failure, () -> asActor(session,
+                    () -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                        quota.lockWriteSet(List.of(owner));
+                        quota.requireProjectCapacity(projectId, 0);
+                    })));
+            awaitUntil(() -> !blockedStatements().isEmpty(), "the actor's write waits on a lock held by the file action");
+        } finally {
+            release.countDown();
+        }
+        joinAll(fileAction, actorWrite);
+
+        assertAll(() -> assertNull(failure.get(), () -> String.valueOf(failure.get())),
+                () -> assertFalse(resolvedUnderLock.get(), "the file action asked the website while holding a row lock"));
+        assertTrue(fileActionResolves.get() > 0, "the file action asked about unbound accounts");
+        assertEquals(group, ((Map<?, ?>) linked.get()).get("conversationId"));
+        assertFalse(filesCreated.isEmpty(), "the binding was written");
+    }
+
+    static void asActor(String session, Runnable body) {
+        org.springframework.mock.web.MockHttpServletRequest request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.addHeader("X-Session-Id", session);
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(request));
+        try { body.run(); } finally { org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes(); }
+    }
+
+    /** True when another transaction holds this row: a fresh connection cannot lock it within a short timeout. */
+    boolean rowLockedElsewhere(String table, Long id) throws java.sql.SQLException {
+        try (java.sql.Connection c = dataSource.getConnection()) {
+            c.setAutoCommit(false);
+            try (java.sql.Statement st = c.createStatement()) { st.execute("SET LOCK_TIMEOUT 300"); }
+            try (java.sql.PreparedStatement ps = c.prepareStatement("SELECT id FROM " + table + " WHERE id = ? FOR UPDATE")) {
+                ps.setLong(1, id);
+                ps.executeQuery().close();
+                return false;
+            } catch (java.sql.SQLException locked) {
+                return true;
+            } finally {
+                c.rollback();
+                try (java.sql.Statement st = c.createStatement()) { st.execute("SET LOCK_TIMEOUT 10000"); }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- helpers

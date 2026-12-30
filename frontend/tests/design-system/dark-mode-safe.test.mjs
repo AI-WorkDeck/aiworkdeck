@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 const FILES = [
   'components/AwdDatePicker.vue',
+  'components/OfficeRecoveryBar.vue',
   'components/PermissionOnboardingModal.vue',
 ]
 const read = (f) => readFileSync(fileURLToPath(new URL('../../src/' + f, import.meta.url)), 'utf8')

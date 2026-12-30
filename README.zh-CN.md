@@ -1,17 +1,5 @@
-> **这是发布前的完整代码**，放在分支 `brand/into-master` 上，三个仓库同名。可以用它演练、准备换标和试着构建；**正式使用请等 `v0.100.0` 发布**，到时换到那个标签。
->
-> ```bash
-> git clone --branch brand/into-master https://github.com/AI-WorkDeck/aiworkdeck.git
-> git clone --branch brand/into-master https://github.com/AI-WorkDeck/aiworkdeck-website.git
-> git clone --branch brand/into-master https://github.com/AI-WorkDeck/aiworkdeck-mobile.git
-> ```
->
-> - **查过**：三个仓库的合并、后端编译，界面、桌面端、加载项、官网和手机端共用部分的单元测试，换标检查；后端测试、浏览器测试和文档引擎测试（[检查记录](https://github.com/AI-WorkDeck/aiworkdeck/pull/2655/checks)）；在一台干净的 Ubuntu 24.04 上完整安装并用模拟的短信和 AI 试用（[运行记录](https://github.com/AI-WorkDeck/aiworkdeck/actions/runs/51539763423)）。
-> - **这一版还没有查**：换标后的服务器安装，在中国大陆的服务器上安装，以及 Windows、macOS、iOS、安卓的构建。前几天的版本都构建过，也换标安装过。
-> - 从这里开始：[换标手册](docs/rebranding.zh-CN.md) · [完整自建手册](docs/self-hosting.zh-CN.md) · [自己的技能包](docs/own-skills.zh-CN.md)
-
 <p align="center">
-  <a href="https://workdeck.ai/zh">
+  <a href="https://www.aiworkdeck.com/zh">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/banner-zh-dark.webp">
       <img src=".github/assets/readme/banner-zh-light.webp" alt="AI WorkDeck：律师的 IDE。卸下纷扰，回归专业。" width="100%">
@@ -25,9 +13,9 @@
 </p>
 
 <p align="center">
-  <a href="https://workdeck.ai/zh/start"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/btn-download-zh-dark.png"><img src=".github/assets/readme/btn-download-zh-light.png" alt="下载桌面版" height="44"></picture></a>&nbsp;
+  <a href="https://www.aiworkdeck.com/zh/start"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/btn-download-zh-dark.png"><img src=".github/assets/readme/btn-download-zh-light.png" alt="下载桌面版" height="44"></picture></a>&nbsp;
   <a href="https://github.com/AI-WorkDeck/aiworkdeck/stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/btn-star-zh-dark.png"><img src=".github/assets/readme/btn-star-zh-light.png" alt="在 GitHub 点 Star" height="44"></picture></a>&nbsp;
-  <a href="https://workdeck.ai/web?lang=zh"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/btn-try-zh-dark.png"><img src=".github/assets/readme/btn-try-zh-light.png" alt="浏览器在线试用" height="44"></picture></a>
+  <a href="https://www.aiworkdeck.com/web?lang=zh"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/btn-try-zh-dark.png"><img src=".github/assets/readme/btn-try-zh-light.png" alt="浏览器在线试用" height="44"></picture></a>
 </p>
 
 <p align="center">
@@ -40,14 +28,14 @@
 
 <p align="center">
   <a href="https://www.bilibili.com/video/BV1vPCuzCEDk"><img src=".github/assets/readme/hero-mcp-redline-zh.webp" alt="全部是真实录屏，没有模拟界面：Claude Code 通过 MCP 对供货合同提出修改，AI WorkDeck 展示提案供审阅，点击接受后，同一份 .docx 在 Microsoft Word 中打开，可见署名 Claude Code · MCP 的修订。" width="100%"></a>
-  <br><sub>真实录屏：Claude Code → AI WorkDeck → Microsoft Word。▶ <a href="https://www.bilibili.com/video/BV1vPCuzCEDk">45 秒演示</a> · <a href="https://workdeck.ai/api/video?id=promo-zh">2 分钟宣传片</a>。案件为虚构。</sub>
+  <br><sub>真实录屏：Claude Code → AI WorkDeck → Microsoft Word。▶ <a href="https://www.bilibili.com/video/BV1vPCuzCEDk">45 秒演示</a> · <a href="https://www.aiworkdeck.com/api/video?id=promo-zh">2 分钟宣传片</a>。案件为虚构。</sub>
 </p>
 
 <a id="quickstart"></a>
 
 ## 快速上手：Claude Code → Word 修订
 
-1. 安装[桌面版](https://workdeck.ai/zh/start)（macOS / Windows），打开放着 `.docx` 的案件文件夹，或者使用 [`demo/seed/en`](demo/seed/en) 里的虚构供货纠纷案卷。
+1. 安装[桌面版](https://www.aiworkdeck.com/zh/start)（macOS / Windows），打开放着 `.docx` 的案件文件夹，或者使用 [`demo/seed/en`](demo/seed/en) 里的虚构供货纠纷案卷。
 2. 打开 **设置 → 外部工具连接（MCP）**，在 **对外 MCP 服务** 下点 **开启**，并立刻复制令牌（`awdm_...`）：它只显示这一次，出现在现成的配置块里。
 3. 接入 Claude Code：
 
@@ -105,7 +93,7 @@ claude mcp add aiworkdeck -e AWD_MCP_TOKEN=awdm_... -e AWD_MCP_URL=http://127.0.
     </td>
     <td width="50%" valign="top">
       <img src=".github/assets/readme/feature-market.webp" alt="应用内插件广场：Skill、插件与 MCP 列表和详情页">
-      <p><strong>和社区一起扩展。</strong>Skill、插件、MCP 一键安装；也可以上架自己的作品，付费作品成交后，作者按成交金额的 70% 获得 Credits（<a href="https://workdeck.ai/zh/legal/terms#marketplace">服务条款第六条</a>）。</p>
+      <p><strong>和社区一起扩展。</strong>Skill、插件、MCP 一键安装；也可以上架自己的作品，付费作品成交后，作者按成交金额的 70% 获得 Credits（<a href="https://www.aiworkdeck.com/zh/legal/terms#marketplace">服务条款第六条</a>）。</p>
     </td>
   </tr>
 </table>
@@ -127,14 +115,14 @@ AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP
 
 ## 视频教程
 
-两分钟，讲清一件事——共 19 集，见[官网视频教程](https://workdeck.ai/zh/videos)。
+两分钟，讲清一件事——共 19 集，见[官网视频教程](https://www.aiworkdeck.com/zh/videos)。
 
 <table>
   <tr>
-    <td width="25%" valign="top"><a href="https://workdeck.ai/zh/videos"><img src=".github/assets/readme/tutorial-ep-start-02.webp" alt="教程：AI 对话框那么多，为什么还要一个工作台？"></a><br><sub>为什么还要一个工作台？</sub></td>
-    <td width="25%" valign="top"><a href="https://workdeck.ai/zh/videos"><img src=".github/assets/readme/tutorial-ep-lit-04.webp" alt="教程：证据怎么挂到起诉状上？"></a><br><sub>证据怎么挂到起诉状上？</sub></td>
-    <td width="25%" valign="top"><a href="https://workdeck.ai/zh/videos"><img src=".github/assets/readme/tutorial-ep-lit-09.webp" alt="教程：起诉状想给 AI 改，当事人信息怎么先藏起来？"></a><br><sub>当事人信息怎么先藏起来？</sub></td>
-    <td width="25%" valign="top"><a href="https://workdeck.ai/zh/videos"><img src=".github/assets/readme/tutorial-ep-team-01.webp" alt="教程：团队里谁忙谁闲，能一眼看出来吗？"></a><br><sub>团队里谁忙谁闲？</sub></td>
+    <td width="25%" valign="top"><a href="https://www.aiworkdeck.com/zh/videos"><img src=".github/assets/readme/tutorial-ep-start-02.webp" alt="教程：AI 对话框那么多，为什么还要一个工作台？"></a><br><sub>为什么还要一个工作台？</sub></td>
+    <td width="25%" valign="top"><a href="https://www.aiworkdeck.com/zh/videos"><img src=".github/assets/readme/tutorial-ep-lit-04.webp" alt="教程：证据怎么挂到起诉状上？"></a><br><sub>证据怎么挂到起诉状上？</sub></td>
+    <td width="25%" valign="top"><a href="https://www.aiworkdeck.com/zh/videos"><img src=".github/assets/readme/tutorial-ep-lit-09.webp" alt="教程：起诉状想给 AI 改，当事人信息怎么先藏起来？"></a><br><sub>当事人信息怎么先藏起来？</sub></td>
+    <td width="25%" valign="top"><a href="https://www.aiworkdeck.com/zh/videos"><img src=".github/assets/readme/tutorial-ep-team-01.webp" alt="教程：团队里谁忙谁闲，能一眼看出来吗？"></a><br><sub>团队里谁忙谁闲？</sub></td>
   </tr>
 </table>
 
@@ -150,7 +138,7 @@ AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP
 
 脚本生成独立演示账号，在专用浏览器配置中自动登录并打开四份虚构案件材料；预构建后端校验失败或提交号不符时绝不启动下载包，自动退回本地构建（排错可用 `AWD_NO_PREBUILT=1` 关闭预构建）。原匿名 Docker 演示已停用，现有数据卷保留；新版认证入口计划于 0.95.1 提供。详见[快速体验](docs/getting-started.md)。
 
-- <strong>直接用：</strong>[下载桌面版](https://workdeck.ai/zh/start)（[GitHub 安装包](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest)）· [浏览器在线试用](https://workdeck.ai/web?lang=zh) · [官网](https://workdeck.ai/zh)。
+- <strong>直接用：</strong>[下载桌面版](https://www.aiworkdeck.com/zh/start)（[GitHub 安装包](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest)）· [浏览器在线试用](https://www.aiworkdeck.com/web?lang=zh) · [官网](https://www.aiworkdeck.com/zh)。
 - <strong>从源码运行：</strong>[开发入门](docs/getting-started.md) · [技术架构](docs/architecture.md)。贡献者环境使用 JDK 21、Maven、Node/npm 和 PostgreSQL；可选服务另有依赖。
 - <strong>自己部署整套系统、换成自己的品牌：</strong>见[下面一节](#own-brand)。
 - <strong>工程深度文章：</strong>[把 LibreOffice WASM 塞进 Electron，让 AI 写出精确 Word 修订的工程实战](docs/engineering/libreoffice-wasm-and-reviewable-redlines.zh-CN.md)。
@@ -192,7 +180,7 @@ AWD_BRAND_DIR=~/my-brand desktop/scripts/build-app.sh 0.100.0-mybrand.1    # 桌
 
 <a id="参与贡献"></a>
 
-<strong>参与贡献。</strong>一个小而可复现的问题尤其有价值：某份文档丢失了格式，某条依据无法重新定位，某次修改保存后重开不一致，或者某个安装步骤不够清楚。请使用合成或适当脱敏的材料；较大的改动先在 [Issue](https://github.com/AI-WorkDeck/aiworkdeck/issues) 中讨论范围。提交前阅读[贡献指南](.github/CONTRIBUTING.md)。代码贡献需一次性签署 [CLA](legal/CLA.md)：贡献者保留著作权，并授权项目管理方按开源与商业许可两种方式分发。重要 API 改动走 [RFC 流程](GOVERNANCE.md#rfc-process)；[治理规则](GOVERNANCE.md)、[现任维护者](MAINTAINERS.md)与[贡献者名录](https://workdeck.ai/zh/contributors)公开列明；代码贡献合并或作品发布后，贡献者姓名会展示在名录中。插件与 Skill 作者可以通过广场发布作品（[中国站](https://workdeck.ai/zh/plugins) · [国际站](https://www.workdeck.ai/en/plugins)），按[广场条款](legal/MARKETPLACE-TERMS.md)执行。
+<strong>参与贡献。</strong>一个小而可复现的问题尤其有价值：某份文档丢失了格式，某条依据无法重新定位，某次修改保存后重开不一致，或者某个安装步骤不够清楚。请使用合成或适当脱敏的材料；较大的改动先在 [Issue](https://github.com/AI-WorkDeck/aiworkdeck/issues) 中讨论范围。提交前阅读[贡献指南](.github/CONTRIBUTING.md)。代码贡献需一次性签署 [CLA](legal/CLA.md)：贡献者保留著作权，并授权项目管理方按开源与商业许可两种方式分发。重要 API 改动走 [RFC 流程](GOVERNANCE.md#rfc-process)；[治理规则](GOVERNANCE.md)、[现任维护者](MAINTAINERS.md)与[贡献者名录](https://www.aiworkdeck.com/zh/contributors)公开列明；代码贡献合并或作品发布后，贡献者姓名会展示在名录中。插件与 Skill 作者可以通过广场发布作品（[中国站](https://www.aiworkdeck.com/zh/plugins) · [国际站](https://www.workdeck.ai/en/plugins)），按[广场条款](legal/MARKETPLACE-TERMS.md)执行。
 
 <a id="下一步"></a>
 

@@ -142,6 +142,70 @@ public class FileController {
                 "exists", java.nio.file.Files.exists(p))));
     }
 
+    @GetMapping("/kept-office-files")
+    public ResponseEntity<?> keptOfficeFiles(@RequestParam long projectId, @RequestHeader(value="X-Session-Id", required=false) String session) {
+        try { return ResponseEntity.ok(Map.of("code", 0, "data", contentService.keptFiles(projectId, AuthController.getUserIdFromSession(session)))); }
+        catch (com.checkba.service.ProjectFileContentService.ContentWriteException error) { return recoveryError(error); }
+    }
+    @PostMapping("/kept-office-files/delete")
+    public ResponseEntity<?> deleteKeptOfficeFile(@RequestParam long projectId, @RequestHeader(value="X-Session-Id", required=false) String session,
+            @RequestBody com.checkba.service.ProjectFileContentService.KeptFile entry) {
+        try { return ResponseEntity.ok(Map.of("code", 0, "data", contentService.deleteKeptFile(projectId, AuthController.getUserIdFromSession(session), entry))); }
+        catch (com.checkba.service.ProjectFileContentService.ContentWriteException error) { return recoveryError(error); }
+    }
+
+    @GetMapping("/{fileId}/original")
+    public ResponseEntity<?> original(@PathVariable long fileId, @RequestParam long projectId,
+                                     @RequestHeader(value = "X-Session-Id", required = false) String session) {
+        try { return ResponseEntity.ok(Map.of("code", 0, "data", contentService.originalState(fileId, projectId, AuthController.getUserIdFromSession(session)))); }
+        catch (com.checkba.service.ProjectFileContentService.ContentWriteException error) { return recoveryError(error); }
+    }
+
+    public record RestoreOriginalRequest(String expectedSha256, String fileUid, String consent) {
+        public RestoreOriginalRequest(String expectedSha256, String fileUid) { this(expectedSha256, fileUid, null); }
+    }
+
+    @PostMapping("/{fileId}/original/restore")
+    public ResponseEntity<?> restoreOriginal(@PathVariable long fileId, @RequestParam long projectId,
+            @RequestHeader(value = "X-Session-Id", required = false) String session, @RequestBody RestoreOriginalRequest body) {
+        if (body.fileUid() == null || body.fileUid().isBlank() || body.expectedSha256() == null || !body.expectedSha256().matches("[0-9a-f]{64}"))
+            return ResponseEntity.badRequest().body(Map.of("code", -1, "reason", "INVALID_SAVE_REQUEST", "writeState", "not_started"));
+        try {
+            contentService.restoreOriginal(fileId, projectId, AuthController.getUserIdFromSession(session), body.expectedSha256(), body.fileUid(), com.checkba.service.office.OfficeSaveGuard.parseConsent(body.consent()));
+            return ResponseEntity.ok(Map.of("code", 0));
+        } catch (IllegalArgumentException invalid) {
+            return ResponseEntity.badRequest().body(Map.of("code", -1, "reason", "INVALID_SAVE_REQUEST", "writeState", "not_started"));
+        } catch (com.checkba.service.ProjectFileContentService.ContentWriteException error) { return recoveryError(error); }
+    }
+
+    @GetMapping("/{fileId}/office-drafts")
+    public ResponseEntity<?> officeDrafts(@PathVariable long fileId, @RequestParam long projectId,
+            @RequestHeader(value = "X-Session-Id", required = false) String session) {
+        try { return ResponseEntity.ok(Map.of("code", 0, "data", contentService.officeDrafts(fileId, projectId, AuthController.getUserIdFromSession(session)))); }
+        catch (com.checkba.service.ProjectFileContentService.ContentWriteException error) { return recoveryError(error); }
+    }
+
+    @GetMapping("/{fileId}/office-drafts/{draftId}")
+    public ResponseEntity<?> officeDraft(@PathVariable long fileId, @PathVariable String draftId, @RequestParam long projectId,
+            @RequestParam String documentSession, @RequestParam String sha256,
+            @RequestHeader(value = "X-Session-Id", required = false) String session) {
+        try {
+            var bytes = contentService.officeDraft(fileId, projectId, AuthController.getUserIdFromSession(session), documentSession, draftId, sha256);
+            return ResponseEntity.ok().header("Cache-Control", "no-store").header("X-Content-Type-Options", "nosniff")
+                    .contentType(MediaType.APPLICATION_OCTET_STREAM).contentLength(bytes.size())
+                    .body(new org.springframework.core.io.InputStreamResource(bytes.stream()));
+        } catch (com.checkba.service.ProjectFileContentService.ContentWriteException error) { return recoveryError(error); }
+    }
+
+    private ResponseEntity<?> recoveryError(com.checkba.service.ProjectFileContentService.ContentWriteException error) {
+        if (error instanceof com.checkba.service.ProjectFileContentService.OfficeLossException loss)
+            return ResponseEntity.status(error.status()).body(Map.of("code", -1, "reason", error.reason(), "writeState", "not_started", "draft", loss.draft()));
+        String reason = error.reason() == null ? "OFFICE_RECOVERY_UNAVAILABLE" : error.reason();
+        String state = java.util.Set.of("CONTENT_CONFLICT", "IDENTITY_CHANGED", "ORIGINAL_NOT_FOUND", "OFFICE_DRAFT_UNAVAILABLE").contains(reason)
+                || error.status() == 403 || error.status() == 404 ? "not_started" : "unknown";
+        return ResponseEntity.status(error.status()).body(Map.of("code", -1, "reason", reason, "writeState", state));
+    }
+
     private StorageService getStorageService() {
         return storageServiceFactory.getStorageService();
     }
@@ -493,7 +557,7 @@ public class FileController {
             try { generation = Long.parseLong(editGen); } catch (NumberFormatException ignored) { /* not sent */ }
         }
         return new com.checkba.service.ProjectFileContentService.SaveOrder(session, order,
-                generation == null ? null : editSession, generation);
+                generation == null ? null : editSession, generation, com.checkba.service.office.OfficeSaveGuard.parseIntent(request.getHeader("X-AWD-Office-Edit-Intent")));
     }
 
     /** Upload reception stays outside transactions and the version lock; publication uses the content service. */
@@ -611,7 +675,8 @@ public class FileController {
             long incoming = multipartFile != null ? multipartFile.getSize() : request.getContentLengthLong();
             var published = contentService.upload(projectFileOpt.get().getId(), projectFileOpt.get().getProjectId(),
                     actor, inputStream, incoming, offset, "1".equals(request.getParameter("mustExist")),
-                    request.getHeader("X-File-Total-Size"), saveOrder(request));
+                    request.getHeader("X-File-Total-Size"), saveOrder(request),
+                    com.checkba.service.office.OfficeSaveGuard.parseConsent(request.getHeader("X-AWD-Office-Loss-Consent")));
 
             // The executor may use CallerRunsPolicy. All indexing, notifications and version signals
             // are intentionally submitted only after publication has released the canonical lock.
@@ -642,6 +707,9 @@ public class FileController {
             Map<String, Object> error = new HashMap<>();
             error.put("code", -1); error.put("message", e.getMessage());
             if (e.reason() != null) error.put("reason", e.reason());
+            if (e instanceof com.checkba.service.ProjectFileContentService.OfficeLossException loss) {
+                error.put("writeState", "not_started"); error.put("draft", loss.draft());
+            }
             if (e.status() == 423 && "VERSION_BUSY".equals(e.reason())) error.put("writeState", "not_started");
             return ResponseEntity.status(e.status()).body(error);
         } catch (com.checkba.version.VersionException e) {

@@ -32,7 +32,7 @@ const BODY = SRC.slice(SRC.indexOf('<script>') + 8, SRC.indexOf('</script>'))
 // `getCurrentUser as fetchAuthUser from '@/services/api.js'`（/api/auth/me，异步）
 // 两个同源不同物的取数都要桩掉。
 function makeVm({ cached = null, remote = null, fail = false, endpointUp = true } = {}) {
-  const sent = []
+  const sent = [], contexts = []
   const options = new Function(...Object.keys(barriers),
     'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar',
     'getCurrentUser', 'fetchAuthUser', 'createAuthorNameResolver', 'getFileBytesUrl',
@@ -47,10 +47,12 @@ function makeVm({ cached = null, remote = null, fail = false, endpointUp = true 
     selfAuthor: options.data().selfAuthor,
     _endpointUp: endpointUp,
     appendLog() {},
-    executor: { executeCommand: async (action, params) => { sent.push([action, params]); return { success: true } } },
+    executor: { executeCommand: async (action, { inputRecoveryContext, ...params }) => {
+      sent.push([action, params]); contexts.push(inputRecoveryContext); return { success: true }
+    } },
   }
   for (const [k, fn] of Object.entries(options.methods)) vm[k] = fn.bind(vm)
-  return { vm, sent, options }
+  return { vm, sent, contexts, options }
 }
 
 test('缓存里没有展示名：问一次后端，补发署名并更新「我」这一桶', async () => {
@@ -115,11 +117,13 @@ function blankDocVm(opts) {
 }
 
 test('新建文档（后端 0 字节）：空白分支也要把署名下发给引擎', async () => {
-  const { vm, sent } = blankDocVm({ cached: { displayName: '陆知微' } })
+  const { vm, sent, contexts } = blankDocVm({ cached: { displayName: '陆知微' } })
   const loaded = await vm.loadDocument()
   assert.equal(loaded, false, '0 字节仍按新建空白文档处理，不换文档')
   assert.deepEqual(sent, [['load_document', { bytes: new Uint8Array(0), name: 'newdocument.docx', authorName: '陆知微' }]],
     '显式空字节可初始化空白文档，已有空白模型保持不变且署名更新')
+  assert.ok(contexts[0], '空白文档也要带输入恢复的标识（dev-board#2891）')
+  assert.equal(contexts[0], vm._inputRecoveryContext)
   assert.equal(vm.selfAuthor, '陆知微', '引擎署名与审阅面板「我」这一桶必须同串')
 })
 
