@@ -270,6 +270,11 @@ public final class LateChargeAmounts {
         return b.toString();
     }
 
+    /** 说到违约金、利息、滞纳金没有。 */
+    static boolean mentions(String text) {
+        return text != null && CHARGE.matcher(text).find();
+    }
+
     /** 提醒里点出的金额：按先后，同一个数只列一次；最多四个，第四个只表示「还有」。 */
     public static List<String> named(java.util.stream.Stream<Amount> amounts) {
         Map<BigDecimal, String> out = new LinkedHashMap<>();
