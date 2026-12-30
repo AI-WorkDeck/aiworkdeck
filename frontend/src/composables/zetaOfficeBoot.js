@@ -32,6 +32,7 @@
 
 import { AI_AUTHOR, EDITOR_COLOURS, IS_DEFAULT_BRAND } from '../config/brand.js'
 import { hasEngineWebGL, noWebGLError } from './zetaOfficeWebGL.js'
+import { keepCanvasPictureOnResize } from './zetaOfficeCanvasResize.js'
 
 const DEFAULT_SOFFICE_BASE_URL = 'https://cdn.zetaoffice.net/zetaoffice_latest/'
 
@@ -529,6 +530,7 @@ export function bootZetaOffice(options = {}) {
           + 'self.__awdAiAuthor = ' + JSON.stringify(AI_AUTHOR) + ';self.__awdNoteAiAuthor = ' + !IS_DEFAULT_BRAND + ';'
           + 'self.__awdEditorColours = ' + JSON.stringify(EDITOR_COLOURS) + ';'
           + (appTheme === 'dark' || appTheme === 'light' ? "self.__awdAppTheme = '" + appTheme + "';" : '')
+          + '(' + keepCanvasPictureOnResize + ')(self);'
           + langShim + "importScripts('" + absBase + "soffice.js');"], { type: 'text/javascript' })
     }
     globalThis.Module = Module
