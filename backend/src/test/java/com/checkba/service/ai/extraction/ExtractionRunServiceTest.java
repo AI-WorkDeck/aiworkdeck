@@ -2322,14 +2322,35 @@ class ExtractionRunServiceTest {
         assertNoContentLeft();
     }
 
-    /** 没锁案卷行就写进库的调用。服务自己不开事务，只有锁住案卷行的那段在事务里。 */
+    /** 没锁案卷行、或锁住之后没核对审阅表还在（dev-board#3020）就写进库的调用。服务自己不开事务，只有锁住案卷行的那段在事务里。 */
     private final List<String> unlocked = Collections.synchronizedList(new ArrayList<>());
+    private final ThreadLocal<Boolean> tableChecked = ThreadLocal.withInitial(() -> false);
+
+    private boolean caseLockedAndTableChecked() {
+        return org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive() && tableChecked.get();
+    }
+
+    /** 记下这个事务里核对过审阅表；事务一结束就不算数。 */
+    private PluginDocService watchedDocs() {
+        PluginDocService docs = Mockito.mock(PluginDocService.class, org.mockito.AdditionalAnswers.delegatesTo(docService));
+        Mockito.doAnswer(inv -> {
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                tableChecked.set(true);
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override public void afterCompletion(int status) { tableChecked.remove(); }
+                        });
+            }
+            return docService.exists(inv.getArgument(0));
+        }).when(docs).exists(any());
+        return docs;
+    }
 
     private <R> R watched(Class<R> type, R real) {
         org.mockito.stubbing.Answer<Object> pass = org.mockito.AdditionalAnswers.delegatesTo(real);
         return Mockito.mock(type, inv -> {
             if (java.util.Set.of("save", "saveAll", "saveAndFlush", "saveAllAndFlush").contains(inv.getMethod().getName())
-                    && !org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+                    && !caseLockedAndTableChecked()) {
                 unlocked.add(type.getSimpleName() + " " + java.util.Arrays.stream(new Throwable().getStackTrace())
                         .filter(f -> f.getClassName().startsWith(ExtractionRunService.class.getName()))
                         .map(f -> f.getMethodName() + ":" + f.getLineNumber()).findFirst().orElse("?"));
@@ -2340,8 +2361,8 @@ class ExtractionRunServiceTest {
 
     private void useRepositories(ExtractionRunRepository runRepo, ExtractionFileRepository fileRows, ExtractionCellRepository cellRepo) {
         service.shutdown();
-        service = new ExtractionRunService(runRepo, fileRows, cellRepo, usages, runColumns, fileRepo, reader, factory,
-                tokenUsageService, hosts, docService, cost, 2);
+        service = new ExtractionRunService(runRepo, fileRows, cellRepo, usages, watched(ExtractionRunColumnRepository.class, runColumns),
+                fileRepo, reader, factory, tokenUsageService, hosts, watchedDocs(), cost, 2);
         service.windowTokens = 2_000;
         service.backoffMs = 1;
     }
@@ -2379,13 +2400,13 @@ class ExtractionRunServiceTest {
         }
         List<Boolean> noted = Collections.synchronizedList(new ArrayList<>());
         com.checkba.service.tabular.TabularAuditHook hook = Mockito.mock(com.checkba.service.tabular.TabularAuditHook.class);
-        Mockito.doAnswer(inv -> noted.add(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()))
+        Mockito.doAnswer(inv -> noted.add(caseLockedAndTableChecked()))
                 .when(hook).onCellsExtracted(any(), any(), any());
         service.setTabularAuditHook(hook);
         String runId = (String) service.start(PLUGIN, project, USER, body).get("runId");
         awaitNothingLive();
         assertAllWrittenUnderTheCaseLock(runId, status);
-        if (how.equals("answered")) assertEquals(List.of(true), noted, "审阅动态也要锁着案卷行记");
+        if (how.equals("answered")) assertEquals(List.of(true), noted, "审阅动态也要锁着案卷行、核对过审阅表再记");
         if (how.equals("out of balance")) {
             ExtractionRun run = runs.findById(runId).orElseThrow();
             assertTrue(run.getFilesTotal() == 9 && run.getFilesDone() < 9, "没有剩下没读的，这条就没测到收尾");
