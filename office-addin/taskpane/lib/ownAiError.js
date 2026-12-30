@@ -29,7 +29,10 @@ const REASON_TO_KEY = Object.freeze({
   other: 'ownAiOther',
 })
 
-export const OWN_AI_ADDIN_ERROR_KEYS = Object.freeze(Object.values(REASON_TO_KEY))
+// The backend names `ollama` only when an address on this computer cannot be reached.
+const OLLAMA_UNREACHABLE_KEY = 'ownAiOllamaUnreachable'
+
+export const OWN_AI_ADDIN_ERROR_KEYS = Object.freeze([...Object.values(REASON_TO_KEY), OLLAMA_UNREACHABLE_KEY])
 
 export function parseOwnAiError(rawText) {
   const s = String(rawText ?? '')
@@ -37,7 +40,9 @@ export function parseOwnAiError(rawText) {
   if (!match) return null
   const provider = match[1].toLowerCase()
   const reason = match[2].toLowerCase()
-  const key = REASON_TO_KEY[reason] || REASON_TO_KEY.other
+  const key = provider === 'ollama' && reason === 'unreachable'
+    ? OLLAMA_UNREACHABLE_KEY
+    : REASON_TO_KEY[reason] || REASON_TO_KEY.other
   return { provider, reason, key }
 }
 
