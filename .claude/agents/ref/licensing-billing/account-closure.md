@@ -36,7 +36,7 @@
 
 - `ProjectWriteGate`、`countWithoutOwner` 和 `ProjectOwnershipGuard` 三处口径必须一致。
 - 读和下载照常；项目记忆也照常读，不查余额、不补建索引和空间；会增加云端数据的动作全部拒绝，错误带 `reason: "project_ownerless"`。清理走 `hasCleanupPermission`。旧负责人一律无权。
-- 新的写入口走 `hasWritePermission`。漏掉的由 `ProjectWriteGate` 在插入带 `projectId` 的行时兜底；无主时仍须能写的表要列进它的 `WITHOUT_OWNER`。它不拦更新，更新和删除的路径要自己接守卫（`requireActiveOwner`）。只查读权限的写接口由 `ProjectReadOnlyEndpointsTest` 列出，新增的要么补检查，要么写明理由。
+- 新的写入口走 `hasWritePermission`。漏掉的由 `ProjectWriteGate` 在插入带 `projectId` 的行时兜底；无主时仍须能写的表要列进它的 `WITHOUT_OWNER`。列进 `ProjectDeletionRetention.KEPT`（删案卷时保留）不等于无主时能写，两份名单分开看。它不拦更新，更新和删除的路径要自己接守卫（`requireActiveOwner`）。只查读权限的写接口由 `ProjectReadOnlyEndpointsTest` 列出，新增的要么补检查，要么写明理由。
 - 桌面端不受影响。
 - 律所归属用 `LawFirmAuthority.firmOf`（四种结果），不要用会把「查不到」和「不属于律所」混在一起的 `current()`。普通云端没配名录时，有官网绑定的账号一律进待核。
 

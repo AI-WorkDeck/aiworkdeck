@@ -997,7 +997,7 @@ public class LocalProjectService {
         }
 
         List<ProjectFile> reparented = new java.util.ArrayList<>();
-        List<ProjectFile> newlyKeptFromAi = new java.util.ArrayList<>();
+        List<ProjectFile> merged = new java.util.ArrayList<>();
         java.util.Deque<Long> bfsParents = new java.util.ArrayDeque<>();
         java.util.Set<Long> visitedParents = new java.util.HashSet<>();
         bfsParents.add(HEAL_ROOT_KEY);
@@ -1024,10 +1024,7 @@ public class LocalProjectService {
                     for (int i = 1; i < group.size(); i++) {
                         ProjectFile dup = group.get(i);
                         idsToPurge.add(dup.getId());
-                        if (!ProjectFileAccessService.isAiMarked(canonical) && ProjectFileAccessService.isAiMarked(dup)) {
-                            ProjectFileAccessService.inheritAiBlock(canonical, dup);
-                            newlyKeptFromAi.add(canonical);
-                        }
+                        if (ProjectFileAccessService.mergeInto(canonical, dup)) merged.add(canonical);
                         if (Boolean.TRUE.equals(canonical.getIsFolder())) {
                             List<ProjectFile> dupChildren = byParent.getOrDefault(dup.getId(), List.of());
                             for (ProjectFile dc : dupChildren) {
@@ -1055,7 +1052,12 @@ public class LocalProjectService {
         List<Long> purgeList = new java.util.ArrayList<>(idsToPurge);
         try {
             transactionTemplate.executeWithoutResult(status -> {
-                newlyKeptFromAi.forEach(f -> ProjectFileAccessService.storeAiBlock(f, projectFileRepository));
+                merged.forEach(f -> {
+                    ProjectFileAccessService.storeAiBlock(f, projectFileRepository);
+                    projectFileRepository.updateTranscriptSources(f.getId(), f.getTranscriptSources(), f.getTranscriptRecordings());
+                });
+                rawRows.stream().filter(f -> idsToPurge.contains(f.getId()))
+                        .forEach(f -> ProjectFileAccessService.beforePurge(f, projectFileRepository));
                 if (!validReparented.isEmpty()) {
                     projectFileRepository.saveAll(validReparented);
                 }

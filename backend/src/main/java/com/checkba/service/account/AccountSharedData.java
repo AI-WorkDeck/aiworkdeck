@@ -83,6 +83,7 @@ class AccountSharedData {
             transfers.closeByUserId(job.getUserId(), LocalDateTime.now());
             run("update AssistantAssignmentRun x set x.triggerDetail = null, x.failureMessage = null, x.did = null, x.needs = null, x.remarks = null, "
                     + "x.title = null, x.entryTag = null, x.outputFileId = null, x.pendingRevisionId = null, x.targetFileId = null, "
+                    + "x.idempotencyKey = concat('deleted:', cast(x.id as string)), "
                     + "x.finishedAt = case when x.status in ('QUEUED', 'RUNNING') then :now else x.finishedAt end, "
                     + "x.failureCode = case when x.status in ('QUEUED', 'RUNNING') then 'ACCOUNT_CLOSED' else x.failureCode end, "
                     + "x.status = case when x.status in ('QUEUED', 'RUNNING') then 'FAILED' else x.status end where x.userId = :user", now);

@@ -13,6 +13,7 @@ import com.checkba.repository.UserActivityLogRepository;
 import com.checkba.repository.UserRepository;
 import com.checkba.service.UserActivityLogService;
 import com.checkba.service.mobile.MobileAssistantContentSafetyService;
+import com.checkba.service.mobile.MobileBillingService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -32,6 +34,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /** 客户成员不记录工作时长：上报照常回成功，不落库；服务端自己写的审计行不受影响。 */
@@ -50,6 +54,7 @@ class ActivityLogClientMemberTest {
     @Autowired UserActivityLogRepository logs;
     @Autowired UserActivityLogService activityLogs;
     @Autowired MobileAssistantContentSafetyService contentSafety;
+    @SpyBean MobileBillingService billing;
 
     @TempDir static Path root;
 
@@ -174,6 +179,7 @@ class ActivityLogClientMemberTest {
     @Test
     void auditRowsWrittenByTheServerForAClientAccountAreStored() throws Exception {
         Account client = account("CLIENT");
+        doReturn("ALLOW").when(billing).contentCheck(any(), any());
 
         contentSafety.checkInput(client.id(), "c1", "r1", "今天有哪些日程",
                 new UserActivityLogService.RequestMetadata("127.0.0.1", 1, "test"));

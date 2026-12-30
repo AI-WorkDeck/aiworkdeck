@@ -48,6 +48,7 @@ class FileOcrServiceExportTest {
         when(access.canRead(any(), any())).thenReturn(true);
         when(storageFactory.getStorageService()).thenReturn(storage);
         when(members.hasWritePermission(7L, 1L)).thenReturn(true);
+        when(docx.exportMarkdownToDocx(anyLong(), anyLong(), anyLong(), anyString(), anyString())).thenReturn(new ProjectFile());
         prefer("ask");
         when(repository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(files.generateWpsFileId(7L)).thenReturn("w");
@@ -90,7 +91,7 @@ class FileOcrServiceExportTest {
     void cloudLayoutWordIsSavedBesideTheScan() throws Exception {
         prefer("cloud");
         file(11L, "scan.png", png());
-        when(exports.cloudPages(any(), any(), any())).thenReturn(List.of("raw"));
+        when(exports.cloudPages(anyLong(), any(), any(), any())).thenReturn(List.of("raw"));
         when(exports.layoutDocxFromCloud(any(), eq(List.of("raw")))).thenReturn(new byte[]{1, 2});
         var outcome = service.run(7L, 11L, 1L, req(LAYOUT_DOCX, null, null));
         assertEquals("done", outcome.status());
@@ -110,14 +111,14 @@ class FileOcrServiceExportTest {
         prefer("cloud");
         file(11L, "scan.png", png());
         String raw = "{\"subImages\":[{\"blockInfo\":{\"blockDetails\":[{\"blockContent\":\"股权转让协议\"},{\"blockContent\":\"甲方同意转让\"}]}}]}";
-        when(exports.cloudPages(any(), any(), any())).thenReturn(List.of(raw));
+        when(exports.cloudPages(anyLong(), any(), any(), any())).thenReturn(List.of(raw));
         when(exports.searchablePdfFromCloud(any(), any())).thenReturn(new byte[]{9});
         service.run(7L, 11L, 1L, req(SEARCHABLE_PDF, null, null));
         verify(cache).store(11L, stamp, com.checkba.model.entity.ProjectFileTextCache.SOURCE_OCR, "股权转让协议\n甲方同意转让");
 
         prefer("ask");
         when(exports.localReady()).thenReturn(true);
-        when(exports.local(any(), any(), eq(true))).thenReturn(local(true));
+        when(exports.local(anyLong(), any(), any(), eq(true))).thenReturn(local(true));
         when(exports.layoutDocxFromLocal(any(), any())).thenReturn(new byte[]{1});
         service.run(7L, 11L, 1L, req(LAYOUT_DOCX, null, null));
         // 第二次（本地版式）也写了：两份都含这句，合计两次
@@ -129,7 +130,7 @@ class FileOcrServiceExportTest {
     void cloudSearchablePdfOfAnImageIsAPdf() throws Exception {
         prefer("cloud");
         file(11L, "scan.png", png());
-        when(exports.cloudPages(any(), any(), any())).thenReturn(List.of("raw"));
+        when(exports.cloudPages(anyLong(), any(), any(), any())).thenReturn(List.of("raw"));
         when(exports.searchablePdfFromCloud(any(), any())).thenReturn(new byte[]{9});
         var outcome = service.run(7L, 11L, 1L, req(SEARCHABLE_PDF, null, null));
         assertEquals("scan-可搜索.pdf", outcome.file().getName());
@@ -139,7 +140,7 @@ class FileOcrServiceExportTest {
     void layoutNeedsConsentLikeEveryUpload() throws Exception {
         file(11L, "scan.png", png());
         assertEquals("consent_required", service.run(7L, 11L, 1L, req(LAYOUT_DOCX, null, null)).status());
-        verify(exports, never()).cloudPages(any(), any(), any());
+        verify(exports, never()).cloudPages(anyLong(), any(), any(), any());
         verifyNoInteractions(ocr);
     }
 
@@ -149,7 +150,7 @@ class FileOcrServiceExportTest {
         file(11L, "scan.png", png());
         var ctor = OcrExportService.LayoutUnsupportedException.class.getDeclaredConstructor(String.class);
         ctor.setAccessible(true);
-        when(exports.cloudPages(any(), any(), any())).thenThrow(ctor.newInstance("服务端暂不支持"));
+        when(exports.cloudPages(anyLong(), any(), any(), any())).thenThrow(ctor.newInstance("服务端暂不支持"));
         var outcome = service.run(7L, 11L, 1L, req(SEARCHABLE_PDF, null, null));
         assertEquals("layout_unsupported", outcome.status());
         assertEquals("服务端暂不支持", outcome.notice());
@@ -202,7 +203,7 @@ class FileOcrServiceExportTest {
     void installedLocalEngineIsUsedForAskWithoutUploadNotice() throws Exception {
         file(11L, "scan.png", png());
         when(exports.localReady()).thenReturn(true);
-        when(exports.local(any(), any(), eq(false))).thenReturn(local(false));
+        when(exports.local(anyLong(), any(), any(), eq(false))).thenReturn(local(false));
         var outcome = service.run(7L, 11L, 1L, req(TEXT, null, null));
         assertEquals("done", outcome.status());
         assertEquals("local", outcome.source());
@@ -217,20 +218,20 @@ class FileOcrServiceExportTest {
         when(exports.localReady()).thenReturn(true);
         when(ocr.recognizeGeneral(anyString())).thenReturn(new OcrResult("云端", ""));
         assertEquals("ocr", service.run(7L, 11L, 1L, req(TEXT, null, null)).source());
-        verify(exports, never()).local(any(), any(), anyBoolean());
+        verify(exports, never()).local(anyLong(), any(), any(), anyBoolean());
     }
 
     @Test
     void localFailureAsksInsteadOfQuietlyUploading() throws Exception {
         file(11L, "scan.png", png());
         when(exports.localReady()).thenReturn(true);
-        when(exports.local(any(), any(), anyBoolean())).thenThrow(new IllegalStateException("本地识别未返回内容"));
+        when(exports.local(anyLong(), any(), any(), anyBoolean())).thenThrow(new IllegalStateException("本地识别未返回内容"));
         var outcome = service.run(7L, 11L, 1L, req(LAYOUT_DOCX, null, null));
         assertEquals("local_failed", outcome.status());
         assertEquals("本地识别未返回内容", outcome.notice());
         assertEquals(OcrRoutingService.VERSION, outcome.version());
         verifyNoInteractions(ocr, pdfOcr);
-        verify(exports, never()).cloudPages(any(), any(), any());
+        verify(exports, never()).cloudPages(anyLong(), any(), any(), any());
     }
 
     @Test
@@ -242,7 +243,7 @@ class FileOcrServiceExportTest {
         when(ocr.recognizeGeneral(anyString())).thenReturn(new OcrResult("云端", ""));
         var outcome = service.run(7L, 11L, 1L, req(TEXT, OcrRoutingService.VERSION, "cloud"));
         assertEquals("ocr", outcome.source());
-        verify(exports, never()).local(any(), any(), anyBoolean());
+        verify(exports, never()).local(anyLong(), any(), any(), anyBoolean());
     }
 
     @Test
@@ -257,7 +258,7 @@ class FileOcrServiceExportTest {
     void outdatedLocalComponentIsReportedForSearchablePdf() throws Exception {
         file(11L, "scan.png", png());
         when(exports.localReady()).thenReturn(true);
-        when(exports.local(any(), any(), eq(true))).thenReturn(local(false));
+        when(exports.local(anyLong(), any(), any(), eq(true))).thenReturn(local(false));
         var ctor = OcrExportService.ComponentOutdatedException.class.getDeclaredConstructor(String.class);
         ctor.setAccessible(true);
         when(exports.searchablePdfFromLocal(any(), any())).thenThrow(ctor.newInstance("请更新组件"));
@@ -270,7 +271,7 @@ class FileOcrServiceExportTest {
     void cancelDuringLocalRecognitionProducesNoFile() throws Exception {
         file(11L, "scan.png", png());
         when(exports.localReady()).thenReturn(true);
-        when(exports.local(any(), any(), anyBoolean())).thenAnswer(i -> { service.cancel(1L, "job-1"); return local(true); });
+        when(exports.local(anyLong(), any(), any(), anyBoolean())).thenAnswer(i -> { service.cancel(1L, "job-1"); return local(true); });
         assertEquals("cancelled", service.run(7L, 11L, 1L, req(LAYOUT_DOCX, null, null)).status());
         verify(exports, never()).layoutDocxFromLocal(any(), any());
     }
@@ -279,7 +280,7 @@ class FileOcrServiceExportTest {
     void cloudCancellationIsReportedAsCancelled() throws Exception {
         prefer("cloud");
         file(11L, "scan.png", png());
-        when(exports.cloudPages(any(), any(), any())).thenThrow(new CancellationException("cancelled"));
+        when(exports.cloudPages(anyLong(), any(), any(), any())).thenThrow(new CancellationException("cancelled"));
         assertEquals("cancelled", service.run(7L, 11L, 1L, req(LAYOUT_DOCX, null, null)).status());
     }
 }

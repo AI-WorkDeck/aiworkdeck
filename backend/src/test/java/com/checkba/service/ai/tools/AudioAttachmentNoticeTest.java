@@ -16,6 +16,7 @@ import com.checkba.service.meeting.MeetingRecordingService;
 import com.checkba.service.OcrService;
 import com.checkba.storage.StorageServiceFactory;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -54,6 +55,13 @@ class AudioAttachmentNoticeTest {
     private final LegalTools legalTools = new LegalTools(fileService, null, textExtractor);
     private final FileTools fileTools = new FileTools(
             fileService, repo, null, fileContent, null, documentTextService, null, null, textExtractor);
+
+    @BeforeEach
+    void wireFileAccess() {
+        org.springframework.test.util.ReflectionTestUtils.setField(textExtractor, "fileAccess",
+                new com.checkba.service.ProjectFileAccessService(Mockito.mock(com.checkba.service.ProjectMemberService.class),
+                        Mockito.mock(com.checkba.repository.UserRepository.class), repo));
+    }
 
     @AfterEach
     void clearContext() {

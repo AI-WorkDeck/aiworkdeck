@@ -204,7 +204,7 @@ public class LocalMcpServerTools {
         ProjectFile pf = projectFileRepository.findById(fileId)
                 .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()))
                 .orElseThrow(() -> new ToolError(LangText.of("文件不存在：", "File not found: ") + fileId));
-        if (!fileAccess.canRead(pf, userId)) {
+        if (!fileAccess.canReadText(pf, userId)) {
             // 与「不存在」同一句：不向调用方透露别的项目里有哪些 id
             throw new ToolError(LangText.of("文件不存在：", "File not found: ") + fileId);
         }

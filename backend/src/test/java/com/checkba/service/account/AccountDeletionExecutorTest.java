@@ -103,7 +103,11 @@ public class AccountDeletionExecutorTest {
     }
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws IOException {
+        // This home outlives a test and a run, and the numbers start over: folders left there would be taken for older ones.
+        Path plugins = com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data");
+        assertTrue(plugins.toString().contains("test-home"), plugins.toString());
+        org.springframework.util.FileSystemUtils.deleteRecursively(plugins);
         when(website.signInChanges(anyLong())).thenReturn(new SignInChanges(List.of(), 0));
         when(website.deleteAccount(anyString())).thenReturn(new DeleteAccountResult(true, null, null));
         when(firms.firmOf(any())).thenReturn(NO_FIRM);
@@ -245,9 +249,6 @@ public class AccountDeletionExecutorTest {
     @Test
     void assessmentFilesGoOnlyWhenTheyAreTheClosedPersonsAndNotOlderThanTheProject() throws IOException {
         Path assessments = com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data").resolve("dpia-workbench");
-        // This home outlives a run, and the numbers start over: an earlier run's folders would be taken for older ones.
-        assertTrue(assessments.toString().contains("test-home"), assessments.toString());
-        org.springframework.util.FileSystemUtils.deleteRecursively(assessments);
         Person p = person(), q = person();
         Long mine = project(p.id, "CASE"), older = project(q.id, "CASE");
         Path own = write(assessments.resolve("u" + p.id + "/p" + mine + "/state.json"));
@@ -277,8 +278,6 @@ public class AccountDeletionExecutorTest {
     @Test
     void theMeetingListGoesWithTheProjectAndNoNoteOfTheMeetingsStays() throws IOException {
         Path users = com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data/tencent-meeting/users");
-        assertTrue(users.toString().contains("test-home"), users.toString());
-        org.springframework.util.FileSystemUtils.deleteRecursively(users);
         Person p = person(), q = person();
         Long mine = project(p.id, "CASE"), older = project(q.id, "CASE");
         Path own = write(users.resolve(p.id + "/projects/" + mine + "/state.json"));
@@ -616,6 +615,8 @@ public class AccountDeletionExecutorTest {
             assignments.add(assignment);
             runs.add(save(blank(AssistantAssignmentRun.class), Map.of("projectId", project, "userId", p.id, "assignmentId", id(assignment), "status", "QUEUED",
                     "did", "synthetic", "needs", "synthetic", "title", "synthetic", "costState", "SETTLED", "costMicros", 1200L, "costCurrency", "USD")));
+            // what started a run can name a file
+            jdbc.update("update assistant_assignment_run set idempotency_key = ? where id = ?", "file:synthetic statement.docx", id(runs.get(runs.size() - 1)));
         }
         deletion.deleteAccount(p.id, List.of(own));
         later();
@@ -625,6 +626,7 @@ public class AccountDeletionExecutorTest {
             AssistantAssignmentRun kept = (AssistantAssignmentRun) stored(run);
             assertNotNull(kept);
             assertTrue(kept.getDid() == null && kept.getNeeds() == null && kept.getTitle() == null);
+            assertEquals("deleted:" + kept.getId(), kept.getIdempotencyKey());
             assertEquals("FAILED", kept.getStatus());
             assertEquals(1200L, kept.getCostMicros());
         }
@@ -1000,14 +1002,35 @@ public class AccountDeletionExecutorTest {
         Long own = project(p.id, "CASE");
         byte[] mine = Files.readAllBytes(write(file(own, "scan.pdf"), "synthetic scan " + own)), other = ("another scan " + own).getBytes(StandardCharsets.UTF_8);
         var recognised = new com.checkba.service.ocr.OcrResultCache(root.toAbsolutePath().resolve(".ocr-cache"), 300);
-        recognised.put(mine, "cloud", "synthetic text");
-        recognised.put(mine, "local", "synthetic text");
-        recognised.put(other, "cloud", "synthetic text");
+        recognised.put(own, mine, "cloud", "synthetic text");
+        recognised.put(own, mine, "local", "synthetic text");
+        recognised.put(own + 1_000_000, other, "cloud", "synthetic text");
         deletion.deleteAccount(p.id, List.of(own));
         later();
-        assertNull(recognised.get(mine, "cloud"));
-        assertNull(recognised.get(mine, "local"));
-        assertNotNull(recognised.get(other, "cloud"));
+        assertNull(recognised.get(own, mine, "cloud"));
+        assertNull(recognised.get(own, mine, "local"));
+        assertNotNull(recognised.get(own + 1_000_000, other, "cloud"));
+    }
+
+    @Test
+    void recognisedTextStaysWhileAnotherProjectUsesItAndOldResultsWithoutAProjectGo() throws IOException {
+        Person p = person();
+        Long own = project(p.id, "CASE"), theirs = own + 1_000_000;
+        byte[] scan = Files.readAllBytes(write(file(own, "scan.pdf"), "shared scan " + own));
+        Path cache = root.toAbsolutePath().resolve(".ocr-cache");
+        var recognised = new com.checkba.service.ocr.OcrResultCache(cache, 300);
+        recognised.put(own, scan, "both", "synthetic text");
+        recognised.put(theirs, scan, "both", "synthetic text");
+        // as an earlier version left it: nothing says who used it
+        recognised.put(own, scan, "old", "synthetic text");
+        try (var marks = Files.list(cache.resolve("used-by/" + own))) {
+            for (Path mark : marks.filter(m -> m.toString().contains("-old")).toList()) Files.delete(mark);
+        }
+        deletion.deleteAccount(p.id, List.of(own));
+        later();
+        assertFalse(Files.exists(cache.resolve("used-by/" + own)));
+        assertNotNull(recognised.get(theirs, scan, "both"));
+        assertNull(recognised.get(theirs, scan, "old"));
     }
 
     private UserFeedback feedback(Person who, String status, Map<String, Object> more) throws IOException {

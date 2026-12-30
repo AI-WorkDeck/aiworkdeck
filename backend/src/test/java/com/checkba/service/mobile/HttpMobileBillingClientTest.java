@@ -82,6 +82,18 @@ class HttpMobileBillingClientTest {
             assertThrows(MobileBillingException.class, () -> stubbed(200, odd).closedAccounts(null, null), odd);
     }
 
+    /** dev-board#3046 */
+    @Test
+    void contentCheckSendsOnlyTheStageAndTheText() throws Exception {
+        assertEquals("REVIEW", stubbed(200, "{\"verdict\":\"REVIEW\"}").contentCheck("question", "合成\"问题"));
+        assertEquals(om.readTree("{\"action\":\"content-check\",\"stage\":\"question\",\"text\":\"合成\\\"问题\"}"), om.readTree(lastRequest.get()));
+        assertEquals("", stubbed(200, "{}").contentCheck("answer", "合成"));
+        assertThrows(MobileBillingException.class, () -> stubbed(503, "{\"error\":\"check_failed\"}").contentCheck("answer", "合成"));
+        stubbed(200, "{\"waived\":1,\"pending\":0}").cloudOperation("acc", "waive-turn", java.util.Map.of("turnTag", "0123456789abcdef0123456789abcdef"));
+        assertEquals("waive-turn", om.readTree(lastRequest.get()).path("action").asText());
+        assertEquals("acc", om.readTree(lastRequest.get()).path("accountId").asText());
+    }
+
     @Test
     void subscriptionCapabilityIncludesOnlyResolvedAccountWhenPresent() throws Exception {
         var client = stubbed(200, "{\"available\":true,\"productId\":\"pro.monthly.cny.149\"}");

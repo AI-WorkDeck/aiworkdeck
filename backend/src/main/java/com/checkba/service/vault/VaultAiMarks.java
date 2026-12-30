@@ -116,7 +116,7 @@ public class VaultAiMarks {
 
     public Marks current() {
         List<ProjectFile> blocked = files.findAllAiBlockedCandidates().stream()
-                .filter(ProjectFileAccessService::isAiMarked).toList();
+                .filter(ProjectFileAccessService::isKeptFromAi).toList();
         Marks marks = marks(blocked);
         // Deleted for good while marked: the copy in the vault is still a copy
         for (RememberedAiMark mark : remembered.findByFileUidIsNotNull()) {

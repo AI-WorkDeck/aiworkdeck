@@ -4,7 +4,9 @@
 package com.checkba.repository;
 
 import com.checkba.model.entity.MobileTransferRequest;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -85,6 +87,13 @@ public interface MobileTransferRequestRepository extends JpaRepository<MobileTra
     @Modifying
     @Query("update MobileTransferRequest t set t.refundedAt = :at where t.id = :id and t.refundedAt is null")
     int markRefunded(@Param("id") Long id, @Param("at") LocalDateTime at);
+
+    /** 电脑上这个案卷的全部传输，锁住再改：和正在进行的上传、取消互斥。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from MobileTransferRequest t"
+            + " where t.userId = :userId and t.deviceId = :deviceId and t.projectKey = :projectKey order by t.id")
+    List<MobileTransferRequest> lockOfProject(@Param("userId") Long userId, @Param("deviceId") String deviceId,
+                                              @Param("projectKey") String projectKey);
 
     List<MobileTransferRequest> findByUserId(Long userId);
 

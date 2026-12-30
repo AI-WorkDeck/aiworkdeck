@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.account;
 
-import com.checkba.service.task.ProjectTaskServicePostgresTest;
+import com.checkba.service.task.SafetyRecordRetentionPostgresTest;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @EnabledIf("com.checkba.service.task.ProjectTaskServicePostgresTest#pgBinAvailable")
 class AccountRestoreReplayPostgresTest extends AccountRestoreReplayTest {
     @DynamicPropertySource
-    static void postgres(DynamicPropertyRegistry registry) throws Exception { ProjectTaskServicePostgresTest.postgres(registry); }
+    static void postgres(DynamicPropertyRegistry registry) throws Exception { SafetyRecordRetentionPostgresTest.ownDatabase(registry, "restore_replay"); }
 
     @Override
     protected Path snapshot() throws Exception {
@@ -33,8 +33,9 @@ class AccountRestoreReplayPostgresTest extends AccountRestoreReplayTest {
     private void run(String tool, String... args) throws Exception {
         String bin = jdbc.queryForObject("select setting from pg_config where name = 'BINDIR'", String.class);
         String url = jdbc.execute((java.sql.Connection c) -> c.getMetaData().getURL());
+        URI database = URI.create(url.substring("jdbc:".length()));
         List<String> command = new java.util.ArrayList<>(List.of(bin + "/" + tool, "-h", "127.0.0.1", "-p",
-                String.valueOf(URI.create(url.substring("jdbc:".length())).getPort()), "-U", "awd", "-d", "awd"));
+                String.valueOf(database.getPort()), "-U", "awd", "-d", database.getPath().substring(1)));
         command.addAll(List.of(args));
         Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
         String output = new String(process.getInputStream().readAllBytes());
