@@ -105,8 +105,7 @@ export function validateOwnAiDraft(provider, draft = {}, options = {}) {
   const entered = normalizeBaseUrl(draft.baseUrl)
   if (!entered) return { ok: false, errorKey: 'admin.ownAi.errInvalidUrl' }
   const existingNorm = completeOllamaBaseUrl(normalizeBaseUrl(options.existingBaseUrl))
-  // Every saved local address opens on the Ollama tab, so an untouched one on another port may be another service.
-  const baseUrl = completeOllamaBaseUrl(entered, { anyPort: Boolean(options.ollama) && entered !== existingNorm })
+  const baseUrl = completeOllamaBaseUrl(entered, { anyPort: Boolean(options.ollama) })
   const loopback = isLoopbackBaseUrl(baseUrl)
   const keyUnchanged = Boolean(
     options.existingSaved
@@ -265,8 +264,11 @@ export const OWN_AI_ERROR_SPEC = Object.freeze({
   other: { key: 'ownAiOther', action: 'retry', secondaryAction: 'switchAccount' },
 })
 
+// The backend names `ollama` only when an address on this computer cannot be reached.
+const OLLAMA_UNREACHABLE_KEY = 'ownAiOllamaUnreachable'
+
 export const OWN_AI_ERROR_KEYS = Object.freeze(
-  Object.values(OWN_AI_ERROR_SPEC).map((entry) => entry.key)
+  [...Object.values(OWN_AI_ERROR_SPEC).map((entry) => entry.key), OLLAMA_UNREACHABLE_KEY]
 )
 
 /**
@@ -284,7 +286,7 @@ export function parseOwnAiError(rawText) {
   return {
     provider,
     reason,
-    key: spec.key,
+    key: provider === 'ollama' && reason === 'unreachable' ? OLLAMA_UNREACHABLE_KEY : spec.key,
     action: spec.action,
     secondaryAction: spec.secondaryAction,
     readable: redactOwnAiSecrets(readable),
