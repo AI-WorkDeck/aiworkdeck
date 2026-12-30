@@ -1,0 +1,54 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai.tools;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+/** Small Word files with tracked changes, written the way Word writes them. */
+public final class TrackedDocx {
+
+    private static final String BY = " w:id=\"1\" w:author=\"对方律师\" w:date=\"2026-12-20T08:00:00Z\"";
+
+    private TrackedDocx() {}
+
+    public static byte[] of(String body) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream z = new ZipOutputStream(out)) {
+            put(z, "[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                    + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                    + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>");
+            put(z, "_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\""
+                    + " Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+            put(z, "word/document.xml", "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>"
+                    + body + "</w:body></w:document>");
+        }
+        return out.toByteArray();
+    }
+
+    public static String run(String t) { return "<w:r><w:t xml:space=\"preserve\">" + t + "</w:t></w:r>"; }
+
+    public static String del(String t) { return "<w:del" + BY + "><w:r><w:delText xml:space=\"preserve\">" + t + "</w:delText></w:r></w:del>"; }
+
+    public static String ins(String t) { return "<w:ins" + BY + ">" + run(t) + "</w:ins>"; }
+
+    public static String p(String pPr, String inner) { return "<w:p><w:pPr>" + pPr + "</w:pPr>" + inner + "</w:p>"; }
+
+    /** A paragraph deleted or inserted as a whole: its end mark is tracked too. */
+    public static String whole(String kind, String pPrChange, String inner) {
+        return p("<w:rPr><w:" + kind + BY + "/></w:rPr>" + pPrChange, inner);
+    }
+
+    public static String formatChange() {
+        return "<w:pPrChange" + BY + "><w:pPr><w:jc w:val=\"left\"/></w:pPr></w:pPrChange>";
+    }
+
+    private static void put(ZipOutputStream z, String name, String content) throws Exception {
+        z.putNextEntry(new ZipEntry(name));
+        z.write(content.getBytes(StandardCharsets.UTF_8));
+        z.closeEntry();
+    }
+}

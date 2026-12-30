@@ -46,6 +46,9 @@ public class DocumentAuditTools implements AgentToolComponent {
 
     private final EditorBridgeService editorBridgeService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileService projectFileService;
+
     @ToolMeta(displayName = "结构审计", category = "document")
     @Tool("【看·审查合同必用】对当前打开的文档做一次机械核对，返回事实报告。\n"
             + "核对项：繁简字形与混入段落、各套条款编号是否连续、「第X条」「附表X」引用是否存在、空白与待定处、金额/股数台账与「股数×每股价=总价」算术、多币种并存、前一轮修订汇总与大段删除。\n"
@@ -60,8 +63,10 @@ public class DocumentAuditTools implements AgentToolComponent {
 
         List<Revision> revisions = new ArrayList<>();
         String revisionNote = null;
+        String uncertain = "";
         try {
             String raw = editorBridgeService.executeEditorCommand("list_revisions", Map.of("limit", REVISION_LIMIT));
+            uncertain = TrackedChangeNotes.uncertainLines(paragraphs.stream().map(Paragraph::text).toList(), raw, projectFileService);
             JsonNode node = parse(raw);
             if (node == null || node.hasNonNull("error") || !node.path("revisions").isArray()) {
                 revisionNote = "（修订清单读取失败，已跳过：" + head(raw) + "）";
@@ -76,7 +81,7 @@ public class DocumentAuditTools implements AgentToolComponent {
             revisionNote = "（修订清单读取失败，已跳过：" + e.getMessage() + "）";
         }
 
-        return ContractStructureAudit.run(paragraphs, revisions, revisionNote).render();
+        return uncertain + ContractStructureAudit.run(paragraphs, revisions, revisionNote).render();
     }
 
     /** 分页读全文的结果：error 非空表示读取失败（文案可直接接在「Error: 」后）；complete=false 表示到页数上限还没读完。 */

@@ -1213,6 +1213,7 @@ export const agentClientActionMethods = {
             // （resolveLibreExecutorFileId），等待期间用户切了活跃编辑器也不跟着变；
             // 查不到就明确 null，不猜、不拿用户传入的 fileId 冒充。
             const isAgentDocReadAction = commandAction === 'get_document_text' || commandAction === 'get_paragraph'
+                || commandAction === 'list_revisions'   // the backend compares this list with the saved file
             const readSourceFileId = isAgentDocReadAction && typeof this.resolveLibreExecutorFileId === 'function'
                 ? (this.resolveLibreExecutorFileId(this.libreOfficeExecutor) ?? null)
                 : null
