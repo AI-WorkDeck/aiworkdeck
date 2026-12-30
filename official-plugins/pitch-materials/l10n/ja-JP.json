@@ -329,6 +329,7 @@
   "panel.leads.errBudgetExceeded": "利用上限に達しました。上限を見直すか、しばらくしてからお試しください。",
   "panel.leads.errUpstream": "入札検索サービスが混み合っています。しばらくしてから再度お試しください。",
   "panel.rfp.dropRfpHint": "公告本文から初稿を作成しました。正式な入札説明書をドロップすると配点項目を補完します。",
+  "panel.rfp.dropRfpNoDraft": "正式な入札説明書をこのプロジェクトに追加すると、配点項目を自動で補完します。",
   "panel.leads.searchOnce": "1回検索 {price}",
   "panel.leads.autoRefresh": "1日1回自動更新",
   "panel.leads.detailPrice": "本文を取得 {price}",

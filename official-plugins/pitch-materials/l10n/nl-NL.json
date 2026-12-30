@@ -329,6 +329,7 @@
   "panel.leads.errBudgetExceeded": "Gebruikslimiet bereikt. Probeer later opnieuw of pas je limiet aan.",
   "panel.leads.errUpstream": "De aanbestedingsservice is tijdelijk druk. Probeer het zo opnieuw.",
   "panel.rfp.dropRfpHint": "Concept opgesteld op basis van de aankondiging. Sleep het officiële bestek erin om beoordelingscriteria aan te vullen.",
+  "panel.rfp.dropRfpNoDraft": "Voeg het officiële bestek toe aan dit project om de beoordelingscriteria automatisch aan te vullen.",
   "panel.leads.searchOnce": "Eén keer zoeken {price}",
   "panel.leads.autoRefresh": "Eén keer per dag automatisch bijwerken",
   "panel.leads.detailPrice": "Tekst ophalen {price}",
