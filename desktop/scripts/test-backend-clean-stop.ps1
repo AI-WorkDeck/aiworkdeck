@@ -103,7 +103,7 @@ try {
     $app = Start-App 1
     $startedAt = Get-Date
     foreach ($window in [SessionEnd]::VisibleWindows($app.Id)) { [SessionEnd]::Send($window) }
-    Wait-For 'the app is gone after the sign-out messages' 15 { (Installed-Processes).Count -eq 0 }
+    Wait-For 'the app is gone after the sign-out messages' 15 { @(Installed-Processes).Count -eq 0 }
     Write-Host ('sign-out: everything gone after {0:n1} s' -f ((Get-Date) - $startedAt).TotalSeconds)
     $sessionEnd = @(Read-Log 'desktop.log' | Where-Object { $_.Contains('"type":"session-end"') })
     $sessionEnd | Write-Host
@@ -112,12 +112,13 @@ try {
     Write-Host 'PASS: on sign-out the backend closes its database before the app goes.'
 
     $app = Start-App 2
+    $quits = Count-Log 'desktop.log' '"type":"quit-end"'
     $startedAt = Get-Date
     Run-Installer "/S /D=$installDir" 10
     Write-Host ('setup over the running app: finished after {0:n1} s' -f ((Get-Date) - $startedAt).TotalSeconds)
     Read-Log 'desktop.log' | Where-Object { $_.Contains('"type":"quit-') } | Write-Host
     if (-not $app.HasExited) { throw 'The old app is still running' }
-    if ((Count-Log 'desktop.log' '"type":"quit-end"') -ne 1) { throw 'The app did not finish its ordinary quit' }
+    if ((Count-Log 'desktop.log' '"type":"quit-end"') -ne $quits + 1) { throw 'The app did not finish its ordinary quit' }
     Assert-ClosedDatabase 2 'Setup over the running app'
     Write-Host 'PASS: setup lets the running app close its database before replacing the files.'
 } finally {
