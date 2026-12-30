@@ -3,6 +3,7 @@
 
 export default {
   invalidDocxSave: "Penyimpanan gagal. Fail terdahulu tidak berubah. Biarkan dokumen terbuka. Buat asal beberapa suntingan terakhir satu demi satu dan cuba simpan selepas setiap langkah sehingga berjaya.",
+  invalidDocxLink: "Penyimpanan gagal: fail terdahulu tidak berubah dan suntingan anda belum disimpan. Puncanya ialah pautan “{link}” dalam perenggan “{paragraph}”. Pautan itu bermula dengan nombor halaman (atau teks automatik lain) yang terus diikuti tanda nota, gambar atau formula. Taip satu ruang selepas nombor halaman di dalam pautan, kemudian simpan semula. Jika masih gagal, matikan “Rakam perubahan” sebelum menaip ruang itu.",
   officeToolNames: {
     "deadline_compute": "Kira tarikh akhir",
     "listAttachedFiles": "Senaraikan lampiran giliran ini",
