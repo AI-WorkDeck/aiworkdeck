@@ -4,6 +4,7 @@
 // 读源码、剥掉全部 import、用 new Function 按形参名注入依赖，再整段跑真实 composable。
 // 源码新增 import 时只需在下面 DEPS 表加一行（名字 + 默认实现），各用例不用动。
 import { fetchAgentConnection } from '../../src/composables/sharedAgentConnection.mjs'
+import { createBackgroundRunFollower, isFileWork } from '../../src/composables/backgroundRunFollower.mjs'
 import { readFileSync } from 'node:fs'
 import { ref, reactive, nextTick } from 'vue'
 import { createProtocolTagRegex, decodeProtocolTags, decodeProtocolTagsIncremental } from '../../src/composables/agentTagProtocol.mjs'
@@ -32,6 +33,9 @@ const SOURCE = readFileSync(new URL('../../src/composables/useAgentStream.js', i
 // 依赖清单：形参名 -> 默认实现。用例可用同名 overrides 覆盖。
 const DEPS = {
   fetchAgentConnection,
+  createBackgroundRunFollower,
+  isFileWork,
+  claimEditorCommand: async () => true,
   ref,
   reactive,
   nextTick,

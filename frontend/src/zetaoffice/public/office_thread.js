@@ -10432,6 +10432,7 @@ const EXEC = {
         misc.commitChanges();
       } catch (e) { /* 配置项缺失时只是滚动条不跟着变 */ }
       appThemeMode = mode;
+      self.__awdAppTheme = mode; // zetaOfficeCanvasResize.js fills a freshly widened pane with this theme's colour
       paintViewFrame();
       // 滚动条、标尺是子窗口，配色改完不会自己重画；整窗连同子窗口失效一次。
       try { ctrl.getFrame().getContainerWindow().invalidate(1 | 8); } catch (e) { /* CHILDREN | UPDATE */ }

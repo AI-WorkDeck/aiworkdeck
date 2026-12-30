@@ -27,17 +27,17 @@ function run(dataStr) {
   const forwarded = []
   const bubble = { content: '', isEditorStreaming: false }
   const errors = []
-  const build = new Function('evt', 'dataStr', 'currentAssistantBubble', 't', 'clientActionHandler', 'console',
+  const build = new Function('evt', 'dataStr', 'currentAssistantBubble', 't', 'clientActionHandler', 'currentConversationId', 'streamGaps', 'console',
     body + '\n')
   build('doc_stream_data', dataStr, { value: bubble },
-    (k) => k, { value: (a) => forwarded.push(a) },
+    (k) => k, { value: (a) => forwarded.push(a) }, { value: 'c' }, new Set(),
     { error: (...a) => errors.push(a.join(' ')) })
   return { bubble, forwarded, errors }
 }
 
 test('合法 JSON：正文转发给消费端，气泡进入「正在写入」态', () => {
   const r = run('{"content":"第一条\\t甲方"}')
-  assert.deepEqual(r.forwarded, [{ action: 'doc_stream_data', content: '第一条\t甲方' }])
+  assert.deepEqual(r.forwarded, [{ action: 'doc_stream_data', content: '第一条\t甲方', conversationId: 'c', gap: false }])
   assert.equal(r.bubble.isEditorStreaming, true)
   assert.equal(r.bubble.content, 'agentStream.docStreamingPlaceholder')
   assert.deepEqual(r.errors, [])
@@ -56,9 +56,9 @@ test('坏载荷（后端裸 Map 的 toString）：不转发、不置位、不改
 test('已经在写入态的气泡不会被坏载荷重置，正文也不被占位符顶掉', () => {
   const forwarded = []
   const bubble = { content: '已经写了一段', isEditorStreaming: true }
-  const build = new Function('evt', 'dataStr', 'currentAssistantBubble', 't', 'clientActionHandler', 'console', body + '\n')
+  const build = new Function('evt', 'dataStr', 'currentAssistantBubble', 't', 'clientActionHandler', 'currentConversationId', 'streamGaps', 'console', body + '\n')
   build('doc_stream_data', '{content=坏的}', { value: bubble },
-    (k) => k, { value: (a) => forwarded.push(a) }, { error: () => {} })
+    (k) => k, { value: (a) => forwarded.push(a) }, { value: 'c' }, new Set(), { error: () => {} })
   assert.equal(bubble.content, '已经写了一段')
   assert.deepEqual(forwarded, [])
 })
