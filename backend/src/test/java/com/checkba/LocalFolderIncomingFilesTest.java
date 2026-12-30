@@ -12,6 +12,7 @@ import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectFileService;
 import com.checkba.storage.ProjectStorageResolver;
 import com.checkba.version.BareHub;
+import com.checkba.version.IncomingFiles;
 import com.checkba.version.ProjectRepoService;
 import com.checkba.version.ProjectTreeManifestService;
 import com.checkba.version.WorkSessionService;
@@ -21,7 +22,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.storage.file.FileBasedConfig;
 import org.eclipse.jgit.transport.RefSpec;
+import org.eclipse.jgit.util.FS;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.stubbing.Answer;
@@ -96,6 +99,7 @@ class LocalFolderIncomingFilesTest {
 
     private static int matters;
     private final ExecutorService other = Executors.newCachedThreadPool();
+    private final List<String> registeredEarly = new CopyOnWriteArrayList<>();
     private Path root;
     private long project;
     private long user;
@@ -150,6 +154,24 @@ class LocalFolderIncomingFilesTest {
         assertNoneIncoming();
     }
 
+    /** 清单读不出来、又没有别的标记可依的文件：登记后留下「推测」的标记，律师可以改回。 */
+    @Test void whatAnUnreadableListBroughtEndsUpWithAGuessedMark() throws Exception {
+        session();
+        peer(null, Map.of(SECRET, "原告刘某"));
+        context.getBean(IncomingFiles.class).receive(project, "HEAD", List.of("master"), () -> {
+            try { write(SECRET, "原告刘某"); } catch (Exception e) { throw new IllegalStateException(e); }
+            return null;
+        });
+        reconcileElsewhere();
+        assertNoneIncoming();
+        assertKept(SECRET);
+        assertEquals(Boolean.TRUE, rowAt(SECRET).getAiBlocked());
+        assertEquals(Boolean.TRUE, rowAt(SECRET).getAiBlockGuessed());
+        api(HttpMethod.PUT, "/api/projects/" + project + "/files/" + rowAt(SECRET).getId() + "/ai-access", Map.of("aiBlocked", false));
+        reconcileElsewhere();
+        assertReadable(SECRET);
+    }
+
     /** 律师自己点了「可以给 AI 看」，就按律师的。 */
     @Test void theLawyersOwnChoiceWinsWhileItWaits() throws Exception {
         conflictWith(tree -> node(tree, SECRET, true), Map.of(SECRET, "原告刘某"));
@@ -166,8 +188,9 @@ class LocalFolderIncomingFilesTest {
         }), Map.of());
         reconcileElsewhere();
         assertKept(CONTRACT);
-        List<String> readable = duringManifestSync();
+        List<String> readable = duringManifestSync("合同");
         versions.resolveSessionEnd(project, conflict.sessionId(), Map.of(CONTRACT, Resolution.BOTH), user, ME);
+        assertEquals(2, disk().stream().filter(p -> p.startsWith("合同")).count());
         assertEquals(List.of(), readable);
         reconcileElsewhere();
         List<ProjectFile> copies = live().stream().filter(f -> f.getName().startsWith("合同")).toList();
@@ -187,6 +210,9 @@ class LocalFolderIncomingFilesTest {
         long registered = live().stream().filter(f -> f.getName().equals("同事的夹")).findFirst().orElseThrow().getId();
         assertKept("同事的夹/" + SECRET);
         versions.resolveSessionEnd(project, conflict.sessionId(), Map.of(CONTRACT, Resolution.MAIN), user, ME);
+        // 对账会把重复的并回去，所以对账之前先看一次
+        assertEquals(List.of(registered), live().stream().filter(f -> f.getName().equals("同事的夹")).map(ProjectFile::getId).toList());
+        assertSingleRows();
         reconcileElsewhere();
         assertEquals(List.of(registered), live().stream().filter(f -> f.getName().equals("同事的夹")).map(ProjectFile::getId).toList());
         assertEquals(registered, rowAt("同事的夹/" + SECRET).getParentId());
@@ -194,9 +220,34 @@ class LocalFolderIncomingFilesTest {
         assertSingleRows();
     }
 
+    /** 版本记录目录属于另一个项目：版本记录暂停，文件照常可用（dev-board#2204）。 */
+    @Test void aRepositoryOfAnotherProjectDoesNotStopTheFiles() throws Exception {
+        session();
+        versions.commitNow(project, user, ME, "起点");
+        Path git = repo.gitDir(project);
+        FileBasedConfig config = new FileBasedConfig(git.resolve("config").toFile(), FS.DETECTED);
+        config.load();
+        config.setString("awd", null, "projectUid", "another-project");
+        config.setString("awd", null, "localRoot", "/another/folder");
+        config.save();
+        ((Map<?, ?>) ReflectionTestUtils.getField(ReflectionTestUtils.getField(repo, "identityGuard"), "verified")).clear();
+        assertFalse(repo.ownsRepository(project));
+        for (String left : new String[]{null, "MERGE_HEAD", "awd-incoming"}) {
+            if (left != null) Files.writeString(git.resolve(left), left.equals("MERGE_HEAD") ? "0".repeat(40) + "\n"
+                    : "{\"head\":null,\"paths\":[\"" + CONTRACT + "\"]}");
+            restart();
+            write("新放" + left + ".txt", "我自己的");
+            reconcileElsewhere();
+            assertReadable("新放" + left + ".txt");
+            assertReadable(CONTRACT);
+        }
+    }
+
     // ---- 短间隙：盘上已经有了，登记还没跟上 ----
 
     @Test void aCleanMergeNeverShowsAMarkedFile() throws Exception {
+        // 我这边只改已有文件的内容：两边都动清单会在 tree.json 上撞车，就不是干净合并了
+        write0("我的.txt", "原来的");
         session();
         write("我的.txt", "我的");
         versions.commitNow(project, user, ME, "我的一步");
@@ -204,6 +255,7 @@ class LocalFolderIncomingFilesTest {
         List<String> readable = duringManifestSync();
         assertNull(versions.endSession(project, user, ME, "两不相干").conflict());
         assertEquals(List.of(), readable);
+        assertEquals(List.of(), registeredEarly, "the reconcile stays out until the list is in");
         reconcileElsewhere();
         assertKept(SECRET);
         assertSingleRows();
@@ -325,14 +377,16 @@ class LocalFolderIncomingFilesTest {
     }
 
     /** 清单每次要同步进登记之前（盘上已经写好），让对账跑一遍并看 AI 读不读得到。 */
-    private List<String> duringManifestSync() {
+    private List<String> duringManifestSync() { return duringManifestSync("密件"); }
+    private List<String> duringManifestSync(String prefix) {
         List<String> readable = new CopyOnWriteArrayList<>();
         Answer<Object> look = call -> {
             reconcileElsewhere();
             var kept = access.aiBlockedOnDisk(project, places);
-            if (Files.exists(root.resolve(SECRET)) && !kept.test(root.resolve(SECRET))) readable.add("disk");
-            live().stream().filter(f -> f.getFilePath() != null && f.getFilePath().endsWith(SECRET))
-                    .filter(ProjectFileAccessService::canAiRead).forEach(f -> readable.add("row " + f.getId()));
+            disk().stream().filter(rel -> rel.startsWith(prefix) && !kept.test(root.resolve(rel))).forEach(rel -> readable.add("disk " + rel));
+            List<ProjectFile> rows = live().stream().filter(f -> f.getFilePath() != null && f.getName().startsWith(prefix)).toList();
+            rows.forEach(f -> registeredEarly.add(f.getFilePath()));
+            rows.stream().filter(ProjectFileAccessService::canAiRead).forEach(f -> readable.add("row " + f.getId()));
             return call.callRealMethod();
         };
         doAnswer(look).when(manifests).unionApply(anyLong(), any(), any());

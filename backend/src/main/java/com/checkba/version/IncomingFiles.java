@@ -110,7 +110,11 @@ public class IncomingFiles implements ProjectFileAccessService.IncomingPlaces {
 
     /** 对账收尾时调用：上一次没走完（中途退出）留下的，行已经登记好了就落定。 */
     public void settleIfIdle(long projectId) {
-        if (!state(projectId).paths().isEmpty() && !receiving.contains(projectId)) settle(projectId);
+        try {
+            if (!state(projectId).paths().isEmpty() && !receiving.contains(projectId)) settle(projectId);
+        } catch (RuntimeException e) {
+            log.warn("来件还没落定，先继续不给 AI 看: project={}", projectId, e); // 对账已经做完，不能因此算失败
+        }
     }
 
     @Override public boolean covers(ProjectFile file) {
@@ -219,15 +223,20 @@ public class IncomingFiles implements ProjectFileAccessService.IncomingPlaces {
     private State load(long projectId) {
         if (!repoService.repositoryExists(projectId)) return State.NONE;
         Path file = file(projectId);
-        if (Files.exists(file)) {
+        // 这里每次判断 AI 能不能读都会经过：平时只看这两个文件在不在，不打开仓库
+        boolean stored = Files.exists(file), merging = Files.exists(repoService.gitDir(projectId).resolve("MERGE_HEAD"));
+        if (!stored && !merging) return State.NONE;
+        // 目录属于另一个项目时版本记录是暂停的，里面的清单与这个文件夹无关，文件照常可用（dev-board#2204）
+        if (!repoService.ownsRepository(projectId)) return State.NONE;
+        if (stored) {
             try {
-                Stored stored = JSON.readValue(Files.readAllBytes(file), Stored.class);
-                return of(stored.head(), stored.paths());
+                Stored list = JSON.readValue(Files.readAllBytes(file), Stored.class);
+                return of(list.head(), list.paths());
             } catch (IOException | RuntimeException e) {
                 log.warn("来件清单读不出来，按仓库现状重算: project={}", projectId, e);
             }
         }
-        if (!repoService.repositoryMerging(projectId)) return State.NONE;
+        if (!merging) return State.NONE;
         String head = repoService.resolveRef(projectId, "HEAD"), theirs = repoService.mergeHeadRef(projectId);
         Set<String> paths = new HashSet<>(kept(projectId, theirs, false, head));
         if (theirs != null) paths.addAll(kept(projectId, head, false, theirs));
