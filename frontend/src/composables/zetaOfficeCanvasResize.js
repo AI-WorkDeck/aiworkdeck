@@ -17,6 +17,14 @@ export function keepCanvasPictureOnResize(scope) {
   const canvasProto = scope.OffscreenCanvas && scope.OffscreenCanvas.prototype
   const glTypes = [scope.WebGLRenderingContext, scope.WebGL2RenderingContext].filter(Boolean)
   if (!canvasProto || !glTypes.length) return
+  // All or nothing: a size that is noted but never applied would be worse than the black flash.
+  const replaceable = (target, name) => {
+    const own = Object.getOwnPropertyDescriptor(target, name)
+    return own?.configurable && (own.get && own.set || own.writable && typeof own.value === 'function')
+  }
+  if (!['width', 'height', 'getContext'].every((name) => replaceable(canvasProto, name))
+    || !glTypes.every(({ prototype }) => ['texImage2D', 'texSubImage2D', 'clear', 'drawArrays', 'drawElements']
+      .every((name) => replaceable(prototype, name)))) return
   const real = {
     width: Object.getOwnPropertyDescriptor(canvasProto, 'width'),
     height: Object.getOwnPropertyDescriptor(canvasProto, 'height'),
@@ -52,11 +60,14 @@ export function keepCanvasPictureOnResize(scope) {
       if (value !== real[side].get.call(canvas)) real[side].set.call(canvas, value)
     }
   }
-  // Canvas -> fully painted uploads still to see before its new surface needs no more checking. Two,
-  // because Qt uploads a new surface twice, first as an opaque RGBA copy it then overwrites.
+  // Canvas -> what its new surface still gets checked for. `painted`: fully painted uploads to see
+  // before it is done; two, because Qt uploads a new surface twice, first as an opaque RGBA copy it
+  // then overwrites. `fills`: uploads to fill at most, so a surface that never gets fully painted
+  // does not have every frame scanned.
   const unpainted = new WeakMap()
-  const coversCanvas = (canvas, w, h) =>
-    waiting.has(canvas) && w === real.width.get.call(canvas) && h === real.height.get.call(canvas)
+  // At a fractional display scale the canvas cuts its size off where Qt rounds: 1498 against 1499.
+  const coversCanvas = (canvas, w, h) => waiting.has(canvas)
+    && Math.abs(w - real.width.get.call(canvas)) <= 1 && Math.abs(h - real.height.get.call(canvas)) <= 1
   // Returns a filled copy, or null when every pixel is painted.
   const fillUnpainted = (data, count) => {
     const source = new Uint32Array(data.buffer, data.byteOffset, count)
@@ -74,7 +85,9 @@ export function keepCanvasPictureOnResize(scope) {
     const { texImage2D, texSubImage2D } = prototype
     prototype.texImage2D = function (...args) {
       // Qt allocates a window's texture without data whenever the window changes size.
-      if (args.length === 9 && !args[8] && coversCanvas(this.canvas, args[3], args[4])) unpainted.set(this.canvas, 2)
+      if (args.length === 9 && !args[8] && coversCanvas(this.canvas, args[3], args[4])) {
+        unpainted.set(this.canvas, { painted: 2, fills: 8 })
+      }
       return texImage2D.apply(this, args)
     }
     prototype.texSubImage2D = function (...args) {
@@ -82,10 +95,9 @@ export function keepCanvasPictureOnResize(scope) {
       if (unpainted.has(this.canvas) && !x && !y && coversCanvas(this.canvas, w, h)
         && data?.BYTES_PER_ELEMENT === 1 && (data.byteOffset + offset) % 4 === 0 && data.length - offset >= w * h * 4) {
         const filled = fillUnpainted(offset ? data.subarray(offset) : data, w * h)
+        const left = unpainted.get(this.canvas)
+        if (!--left[filled ? 'fills' : 'painted']) unpainted.delete(this.canvas)
         if (filled) return texSubImage2D.call(this, ...args.slice(0, 8), filled)
-        const left = unpainted.get(this.canvas) - 1
-        if (left) unpainted.set(this.canvas, left)
-        else unpainted.delete(this.canvas)
       }
       return texSubImage2D.apply(this, args)
     }
