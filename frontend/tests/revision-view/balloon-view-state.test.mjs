@@ -18,10 +18,10 @@ test('an engine without native margins can still hide inline markup for external
 for (const failAt of [1, 2]) {
   test(`revision resolution preserves balloon mode when refresh ${failAt} fails`, () => {
     let mode = 'balloons', refreshes = 0, edits = 0
-    // Margin markup resolves in the inline view and records an undo boundary there (PR#819).
-    const resolve = new Function('isWriterDoc', 'readShowChanges', 'readShowChangesInMargin', 'rememberInlineUndo', 'revisionViewState', 'withViewOnlyChange', 'applyRevisionView', 'xModel', 'isReviewWritable',
-      `const layoutHidesChanges = () => false, applyUserRevisionView = null;${declaration('runRevisionResolution')};return runRevisionResolution`)(
-      () => true, () => false, () => true, () => {}, () => ({ mode }), fn => fn(), next => { mode = next },
+    // Margin markup resolves in the inline view as one undo step that is undone there too (PR#819).
+    const resolve = new Function('isWriterDoc', 'readShowChanges', 'readShowChangesInMargin', 'revisionViewState', 'withViewOnlyChange', 'applyRevisionView', 'xModel', 'isReviewWritable',
+      `const layoutHidesChanges = () => false, applyUserRevisionView = null, inUndoStep = (t, f) => f(), inlineUndoTitle = String;${declaration('runRevisionResolution')};return runRevisionResolution`)(
+      () => true, () => false, () => true, () => ({ mode }), fn => fn(), next => { mode = next },
       { refresh() { if (++refreshes === failAt) throw new Error('refresh failed') } }, () => true)
     const edit = () => { edits++; return { success: true } }
     if (failAt === 1) assert.throws(() => resolve(edit), /refresh failed/)
@@ -34,9 +34,9 @@ for (const failAt of [1, 2]) {
 for (const blocked of ['stale', 'readonly']) {
   test(`revision commands reject ${blocked} input before changing views or editing`, () => {
     let edits = 0, views = 0
-    const resolve = new Function('isWriterDoc', 'readShowChanges', 'readShowChangesInMargin', 'rememberInlineUndo', 'revisionViewState', 'withViewOnlyChange', 'applyRevisionView', 'xModel', 'isReviewWritable', 'currentReviewRevision', 'tableFail',
-      `const layoutHidesChanges = () => false, applyUserRevisionView = null;${declaration('runRevisionResolution')};return runRevisionResolution`)(
-      () => true, () => false, () => true, () => {}, () => ({mode:'balloons'}), fn => fn(), () => {views++}, {refresh(){}},
+    const resolve = new Function('isWriterDoc', 'readShowChanges', 'readShowChangesInMargin', 'revisionViewState', 'withViewOnlyChange', 'applyRevisionView', 'xModel', 'isReviewWritable', 'currentReviewRevision', 'tableFail',
+      `const layoutHidesChanges = () => false, applyUserRevisionView = null, inUndoStep = (t, f) => f(), inlineUndoTitle = String;${declaration('runRevisionResolution')};return runRevisionResolution`)(
+      () => true, () => false, () => true, () => ({mode:'balloons'}), fn => fn(), () => {views++}, {refresh(){}},
       () => blocked !== 'readonly', () => 10, message => ({success:false,message}))
     const result = resolve(() => { edits++;return {success:true} }, {revision:blocked==='stale'?9:10})
     assert.equal(result.success,false)

@@ -332,6 +332,14 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-undo
+      - name: In Margin and Balloons a comment keeps its range, and undo then redo come back with the exact document (dev-board#2183, #2212)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-margin-undo-review-marks
+      - name: What the user does during a long replace waits for it, in every view; a save in between holds every revision (dev-board#2212)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-sliced-replace-interleave
       - name: An edit in Final view writes exactly the text shown, keeps every hidden deletion and is one Undo step (review of PR #2320)
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
