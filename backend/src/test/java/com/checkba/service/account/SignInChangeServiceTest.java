@@ -365,6 +365,63 @@ class SignInChangeServiceTest {
         assertFalse(bindings.closedOnWebsite(OTHER));
     }
 
+    // ---------- dev-board#2970: the list of closed accounts, for notices missed while this server was away ----------
+
+    private static final Instant NOON = Instant.parse("2026-12-20T12:00:00Z");
+    private final List<String> asked = new ArrayList<>();
+
+    /** The website's list, two per page. */
+    private SignInChangeService reading(MobileBillingClient.ClosedAccount... closed) {
+        MobileBillingClient website = mock(MobileBillingClient.class);
+        when(website.closedAccounts(any(), any())).thenAnswer(i -> {
+            Instant since = i.getArgument(0);
+            String after = i.getArgument(1);
+            asked.add(since + " " + after);
+            if (offline) throw new MobileBillingException(MobileBillingKind.UNAVAILABLE, "down");
+            var rows = java.util.Arrays.stream(closed).filter(a -> since == null || a.closedAt().isAfter(since)
+                    || a.closedAt().equals(since) && (after == null || a.accountId().compareTo(after) > 0)).toList();
+            return new MobileBillingClient.ClosedAccounts(rows.stream().limit(2).toList(), rows.size() > 2);
+        });
+        return new SignInChangeService(website, settings, login, bindings, tokens, sessions, aiKeys, pushDevices, deliveries, accounts, transactions);
+    }
+
+    @Test
+    void theClosedListIsReadToTheEndAndThenOnlyFromADayBeforeTheLastOne() {
+        var closed = new MobileBillingClient.ClosedAccount[]{new MobileBillingClient.ClosedAccount("a", NOON), new MobileBillingClient.ClosedAccount("b", NOON),
+                new MobileBillingClient.ClosedAccount("c", NOON), new MobileBillingClient.ClosedAccount("acc-owner", NOON.plusSeconds(7200))};
+        reading(closed).pollClosedAccounts();
+        assertEquals(List.of("null null", NOON + " b"), asked);
+        verify(accounts).deleteClosedOnWebsite(OWNER);
+        verifyNoMoreInteractions(accounts);
+        asked.clear();
+        reading(closed).pollClosedAccounts();
+        assertEquals(NOON.plusSeconds(7200).minus(java.time.Duration.ofDays(1)) + " null", asked.get(0));
+    }
+
+    @Test
+    void aClosedAccountThatCouldNotBeDeletedIsTriedAgain() {
+        doThrow(new IllegalStateException("db")).doNothing().when(accounts).deleteClosedOnWebsite(OWNER);
+        var service = reading(new MobileBillingClient.ClosedAccount("acc-owner", NOON));
+        String phone = tokens.issue(OWNER, "phone").plaintext();
+        service.pollClosedAccounts();
+        assertNotNull(tokens.resolve(phone), "rolled back as one unit");
+        service.pollClosedAccounts();
+        assertNull(tokens.resolve(phone));
+        assertEquals(List.of("null null", "null null"), asked, "from the same place, not past it");
+    }
+
+    @Test
+    void theClosedListWaitsForAWebsiteThatDoesNotAnswerWithoutHoldingUpTheChanges() {
+        offline = true;
+        reading().pollClosedAccounts();
+        offline = false;
+        list.add(everything(1));
+        service.poll();
+        assertEquals("1", settings.get(SignInChangeService.CURSOR, "0"));
+        reading(new MobileBillingClient.ClosedAccount("acc-owner", NOON)).pollClosedAccounts();
+        verify(accounts).deleteClosedOnWebsite(OWNER);
+    }
+
     @Test
     void deletingByProjectLeavesTheOtherProjects() {
         gitLink(OWNER, 1L);

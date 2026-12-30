@@ -62,6 +62,26 @@ class HttpMobileBillingClientTest {
         assertThrows(MobileBillingException.class, () -> stubbed(200, "{}").signInChanges(0));
     }
 
+    /** dev-board#2970 */
+    @Test
+    void closedAccountsReadsOnePageAndRejectsAnythingItDoesNotKnow() throws Exception {
+        String entry = "{\"accountId\":\"acc\",\"closedAt\":\"2026-12-15T02:00:00.000Z\",\"status\":\"closing\"}";
+        var client = stubbed(200, "{\"accounts\":[" + entry + "," + entry.replace("closing", "closed").replace("acc\"", "bcc\"") + "],\"more\":true}");
+        var page = client.closedAccounts(java.time.Instant.parse("2026-12-14T00:00:00Z"), "aaa");
+        var asked = om.readTree(lastRequest.get());
+        assertEquals("closed-accounts 2026-12-14T00:00:00Z aaa", asked.path("action").asText() + " " + asked.path("since").asText() + " " + asked.path("after").asText());
+        assertEquals(java.util.List.of("acc", "bcc"), page.accounts().stream().map(MobileBillingClient.ClosedAccount::accountId).toList());
+        assertEquals(java.time.Instant.parse("2026-12-15T02:00:00Z"), page.accounts().get(0).closedAt());
+        assertTrue(page.more());
+        client.closedAccounts(null, null);
+        assertEquals("{\"action\":\"closed-accounts\"}", lastRequest.get());
+        for (String odd : java.util.List.of("{}", "{\"accounts\":[],\"more\":true}", "{\"accounts\":[" + entry + "]}",
+                "{\"accounts\":[" + entry.replace("closing", "restored") + "],\"more\":false}",
+                "{\"accounts\":[" + entry.replace("acc\"", "\"") + "],\"more\":false}",
+                "{\"accounts\":[" + entry.replace("2026", "x") + "],\"more\":false}"))
+            assertThrows(MobileBillingException.class, () -> stubbed(200, odd).closedAccounts(null, null), odd);
+    }
+
     @Test
     void subscriptionCapabilityIncludesOnlyResolvedAccountWhenPresent() throws Exception {
         var client = stubbed(200, "{\"available\":true,\"productId\":\"pro.monthly.cny.149\"}");

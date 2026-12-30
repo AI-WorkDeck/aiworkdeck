@@ -211,6 +211,40 @@ public class AccountClosureTest {
         assertFalse(users.existsById(p.id));
     }
 
+    /** 停机超过 7 天、错过了注销通知（dev-board#2970）：凭官网的已注销账户清单，结果与收到通知一样。 */
+    @Test
+    void anAccountWhoseNoticeWasMissedIsDeletedFromTheListOfClosedAccounts() {
+        Person stays = personWithEverything(), bound = personWithEverything(), relinked = personWithEverything();
+        Person unbound = closedAfterTheBalanceHealedTheBinding();
+        AccountBinding binding = bindings.findByExternalAccountId(relinked.account).orElseThrow();
+        binding.setExternalAccountId(relinked.account + "-new");
+        bindings.saveAndFlush(binding);
+        Instant closed = Instant.parse("2026-12-01T08:00:00Z");
+        when(website.closedAccounts(any(), any())).thenReturn(new MobileBillingClient.ClosedAccounts(List.of(bound, unbound, relinked).stream()
+                .map(p -> new MobileBillingClient.ClosedAccount(p.account, closed)).toList(), false));
+        changes.pollClosedAccounts();
+
+        for (Person p : List.of(bound, unbound)) {
+            assertFalse(users.existsById(p.id));
+            for (String table : List.of("account_binding", "mobile_device_state", "mobile_project_dir")) assertEquals(0, rows(table, p), table);
+            assertEquals(List.of("mobile_assistant_content"), activityOf(p));
+            assertTrue(consentRecords.findAll().stream().filter(r -> p.id.equals(r.getUserId())).allMatch(r -> closed.equals(r.getClosedAt())),
+                    "the three years run from the real closing");
+        }
+        assertTrue(droppedBindings.findByExternalAccountId(unbound.account).isEmpty());
+        for (Person p : List.of(stays, relinked)) {
+            assertTrue(users.existsById(p.id));
+            assertEquals(1, rows("mobile_project_dir", p));
+        }
+
+        // Read again, and then the notice after all.
+        Map<String, Long> after = allCounts();
+        changes.pollClosedAccounts();
+        close(bound);
+        changes.poll();
+        assertEquals(after, allCounts());
+    }
+
     /** 同一个人已关联到新的官网账户，旧账户的注销通知才到：现在这个账户名下的东西都不动。 */
     @Test
     void aLateNoticeAboutTheOldAccountTouchesNothingOfAUserLinkedToANewOne() {

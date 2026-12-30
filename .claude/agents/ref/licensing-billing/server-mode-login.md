@@ -23,6 +23,9 @@
   不比两台机器的时钟；该列上线前的旧令牌、`session_` 与 AI 密钥行按时间配对。本机老用户后来才关联官网账户时（`AwdkLoginService` 认领手机号 /
   邮箱用户、`MobileBillingService.saveBinding`），按 SystemSetting `account.sign-in-changes.linked-id`（已补过的关联行 id）为新关联的账户从头补一遍清单，每条关联只补一次。
   处理时经 `AwdkLoginService.exclusively` 与登录互斥，新增签发 `awdt_` 的桥接路径必须带上 Key 指纹并走同一把锁。
+  另有每小时一轮的 `pollClosedAccounts()`（dev-board#2970）：读官网「已注销账户清单」（`closed-accounts`，只有账户号、时间、状态），补上停机太久而错过的注销通知，
+  逐个走同一个 `closeAccount`、同一把锁。进度在 `account.closed-accounts.up-to`，一页全部处理完才推进，每次往前多读一天；第一次从头读，会把历史上注销过的账户全过一遍。
+  清单里没有 Key，所以只靠 Key 指纹才能认出的旧令牌它作废不了。不要改成按副本存放时长、手机号或邮箱判断谁该删。
   官网注销账户（dev-board#2372）发一条 `deleted=true` 的变更：该账户在本机的全部 `awdt_`、会话、AI 密钥行与推送设备不分先后一律作废，
   然后经 `AccountDeletionService.deleteClosedOnWebsite` 按 App 内注销同一套删本机数据（dev-board#2701）：账号行、账户绑定、
   手机端设备心跳（`mobile_device_state`）与目录镜像（`mobile_project_dir`）、平台 AI 密钥、云端连接及项目绑定、活动记录等；

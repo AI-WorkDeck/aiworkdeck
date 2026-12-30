@@ -54,6 +54,9 @@ public class SignInChangeService {
      * 清单里早于关联的那些变更当时找不到人、被跳过了，要为这些账户从头补一遍；每条关联只补一次。
      */
     static final String LINKED = "account.sign-in-changes.linked-id";
+    /** 官网已注销账户清单读到的时间；每次从它往前一天读起。 */
+    static final String CLOSED_UP_TO = "account.closed-accounts.up-to";
+    static final Duration CLOSED_OVERLAP = Duration.ofDays(1);
     /** 有值 = 跨境同意留痕上线之前就在官网注销的账户，已经从清单里补过收尾。 */
     static final String CONSENTS_CLOSED = "account.sign-in-changes.consents-closed";
     /**
@@ -86,6 +89,7 @@ public class SignInChangeService {
     private final AccountDeletionService accounts;
     private final TransactionTemplate transaction;
     private boolean failing;
+    private boolean closedFailing;
 
     public SignInChangeService(MobileBillingClient website, SystemSettingService settings, AwdkLoginService login,
                                AccountBindingRepository bindings, DeviceTokenService deviceTokens,
@@ -116,6 +120,37 @@ public class SignInChangeService {
             // 只记异常类名：消息里可能带官网回包或标识（复审第 4 轮 F5）
             if (!failing) log.warn("官网登录变更同步失败，将持续重试: {}", e.getClass().getSimpleName());
             failing = true;
+        }
+    }
+
+    /**
+     * 核对官网已注销账户的清单（dev-board#2970）：变更清单漏掉的注销，在这里走同一条删除流程。
+     * 已经删过的账户再过一遍什么都不做。一页全部处理完才推进 {@link #CLOSED_UP_TO}。
+     */
+    @Scheduled(fixedDelay = 3_600_000, initialDelay = 60_000)
+    public void pollClosedAccounts() {
+        try {
+            String read = settings.get(CLOSED_UP_TO, null);
+            Instant since = read == null ? null : Instant.parse(read).minus(CLOSED_OVERLAP);
+            String after = null;
+            MobileBillingClient.ClosedAccounts page;
+            do {
+                page = website.closedAccounts(since, after);
+                for (var closed : page.accounts()) {
+                    var change = new SignInChange(0, closed.accountId(), true, closed.closedAt(), List.of(), true);
+                    login.exclusively(() -> transaction.executeWithoutResult(status -> closeAccount(change)));
+                }
+                if (page.accounts().isEmpty()) break;
+                var last = page.accounts().get(page.accounts().size() - 1);
+                settings.set(CLOSED_UP_TO, last.closedAt().toString());
+                since = last.closedAt();
+                after = last.accountId();
+            } while (page.more());
+            if (closedFailing) log.info("官网已注销账户核对已恢复");
+            closedFailing = false;
+        } catch (RuntimeException e) {
+            if (!closedFailing) log.warn("官网已注销账户核对失败，将持续重试: {}", e.getClass().getSimpleName());
+            closedFailing = true;
         }
     }
 

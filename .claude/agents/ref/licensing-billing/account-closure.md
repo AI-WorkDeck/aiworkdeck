@@ -4,7 +4,7 @@
 
 ## 流程
 
-`AccountDeletionService` 是应用内注销和官网通知（`SignInChangeService`）共用的唯一实现；进度只记在 `account_deletion_job`（`AccountClosureRegister`）。
+`AccountDeletionService` 是应用内注销、官网通知和官网已注销账户清单（都在 `SignInChangeService`）共用的唯一实现；进度只记在 `account_deletion_job`（`AccountClosureRegister`）。
 
 `PREPARING`（问官网之前，什么都没删）→ `ACCEPTED`（官网已受理）→ `REGISTERED`（登录作废、账号行已删）→ `RUNNING` / `BLOCKED` / `NEEDS_REVIEW` → `ONLINE_DONE`。官网明确拒绝写 `ABORTED`。
 
