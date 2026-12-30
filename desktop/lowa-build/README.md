@@ -128,7 +128,7 @@ evidence of native runtime correctness.
    (cd frontend/dist/zetaoffice/lowa && shasum -a 256 soffice.* .encodings.json)
    ```
 
-4. 改 `desktop-build.yml`、`ci.yml`、`lowa-bench.yml`、`model-matrix.yml` 的 `LOWA_BASE_URL`。副本地址由脚本按版本号拼出，不用改；
+4. 改 `desktop-build.yml`、`ci.yml`（两处：`lowa-roundtrip` 与 `lowa-long-replace`）、`lowa-bench.yml`、`model-matrix.yml` 的 `LOWA_BASE_URL`。副本地址由脚本按版本号拼出，不用改；
    清单漏了哪一套，`desktop/tests/fetch-lowa-engine-copy.test.js` 会红。
 
 `v*` 标签的发版构建、手动触发的 clean 包和 `brand-desktop.yml` 不用副本，只走 `LOWA_BASE_URL`。
