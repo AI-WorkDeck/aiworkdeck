@@ -3,6 +3,7 @@
 package com.checkba.service.account;
 
 import com.checkba.model.entity.AccountDeletionJob;
+import com.checkba.model.entity.TabularAuditEvent;
 import com.checkba.repository.MobileTransferRequestRepository;
 import com.checkba.service.ai.ConversationIssuanceService;
 import jakarta.persistence.EntityManager;
@@ -110,6 +111,7 @@ class AccountSharedData {
             run("update PitchSharedEntry x set x.withdrawnAt = coalesce(x.withdrawnAt, :now), x.payloadJson = null, x.ownerName = null, "
                     + "x.updatedAt = :now, x.version = x.version + 1 where x.ownerUserId = :user", instant);
             run("update PitchEntryUse x set x.usedByName = null where x.usedByUserId = :user", user);
+            hideRecordedNames(job.getUserId());
 
             run("delete from DdAiJob x where x.userId = :user and x.status in ('QUEUED', 'RUNNING')", user);
             run("delete from AgentInboxItem x where x.userId = :user and x.state <> 'applied'", user);
@@ -120,6 +122,23 @@ class AccountSharedData {
             run("update ClientAgent x set x.status = 'PAUSED', x.updatedAt = :now where x.ownerUserId = :user and x.status = 'ACTIVE'", instant);
         });
         return true;
+    }
+
+    /** The name kept next to an account number. Never matched by the name itself: somebody else may have the same one. */
+    private void hideRecordedNames(Long userId) {
+        Map<String, Object> user = Map.of("user", userId, "name", AccountNames.DELETED);
+        for (String[] kept : new String[][]{{"TabularTemplate", "createdByName", "createdBy"}, {"TabularTemplate", "updatedByName", "updatedBy"},
+                {"TabularCellComment", "authorName", "authorUserId"}, {"TabularCellComment", "resolvedByName", "resolvedBy"},
+                {"TabularAuditEvent", "actorName", "actorUserId"}, {"ProjectVariable", "creatorName", "creatorId"},
+                {"ClientAgentEscalation", "clientName", "clientUserId"}})
+            run("update " + kept[0] + " x set x." + kept[1] + " = :name where x." + kept[2] + " = :user and x." + kept[1] + " is not null", user);
+        run("update ClientAgentMessage x set x.authorName = :name where x.role = 'CLIENT' and x.clientUserId = :user", user);
+        run("update ClientAgentMessage x set x.authorName = :name where x.role = 'LAWYER' and x.escalationId in "
+                + "(select e.id from ClientAgentEscalation e where e.handledBy = :user)", user);
+        // Who a row was given to is written out as the old and new value, with the numbers in the detail.
+        for (String side : List.of("old", "new"))
+            run("update TabularAuditEvent x set x." + side + "Value = :name where x.eventType = :event and x.detailJson like :who", Map.of("name", AccountNames.DELETED,
+                    "event", TabularAuditEvent.ASSIGNEE_CHANGED, "who", "%\"" + side + "AssigneeUserId\":\"" + userId + "\"%"));
     }
 
     /** What an assignment did on its own is in no list of the project's conversations; only the person who gave it could open it. Its memories went before (AccountLeftoverData). */

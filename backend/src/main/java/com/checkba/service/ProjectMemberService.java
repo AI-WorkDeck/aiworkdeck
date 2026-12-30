@@ -155,6 +155,10 @@ public class ProjectMemberService {
         return null;
     }
 
+    public Long ownerId(Long projectId) {
+        return projectRepository.findById(projectId).map(Project::getUserId).orElse(null);
+    }
+
     /** Serialize every cloud membership addition with irreversible project cleanup. */
     /**
      * Row lock on one access code, with its current state re-read (dev-board#2967). Sign-in, removal, direct

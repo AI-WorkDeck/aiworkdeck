@@ -23,6 +23,8 @@ import java.util.stream.Collectors;
 @RequestMapping("/api/projects")
 @RequiredArgsConstructor
 public class ProjectMemberController {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     private final ProjectMemberService projectMemberService;
     private final ClientInvitationService clientInvitationService;
@@ -71,6 +73,8 @@ public class ProjectMemberController {
                 // 官网账户 id：本机名单与案件库名单的唯一去重键（spec 2026-09-14 §2.6）。
                 // 不知道就是 null，前端退回按用户名比。
                 map.put("accountId", projectMemberService.accountIdFor(user, callerId));
+            } else if (accountNames != null && accountNames.gone(member.getUserId())) {
+                map.putAll(deletedUser());
             }
             // C16：客户行带上「能看到加入之前的消息吗」，律师在参与人名单里就能核对每位客户的范围
             if (member.getRole() != null && member.getRole().startsWith("CLIENT")) {
@@ -96,12 +100,34 @@ public class ProjectMemberController {
                 ownerMap.put("accountId", projectMemberService.accountIdFor(owner, callerId));
                 resultList.add(0, ownerMap); // Add to top
             }
+        } else if (accountNames != null) {
+            // The owner closed their account: their place stays, without a name (dev-board#2715)
+            Long gone = projectMemberService.ownerId(projectId);
+            if (accountNames.gone(gone)) {
+                resultList.removeIf(m -> gone.equals(m.get("userId")));
+                Map<String, Object> place = deletedUser();
+                place.put("id", 0L);
+                place.put("userId", gone);
+                place.put("role", "ADMIN");
+                place.put("owner", true);
+                place.put("joinedAt", null);
+                resultList.add(0, place);
+            }
         }
 
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
         result.put("data", resultList);
         return result;
+    }
+
+    private static Map<String, Object> deletedUser() {
+        Map<String, Object> m = new HashMap<>();
+        m.put("deleted", true);
+        m.put("username", "");
+        m.put("displayName", com.checkba.service.account.AccountNames.deleted());
+        m.put("accountId", null);
+        return m;
     }
 
     /**

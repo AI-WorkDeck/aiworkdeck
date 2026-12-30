@@ -23,6 +23,9 @@ import java.util.*;
 @Service
 @lombok.RequiredArgsConstructor
 public class ImService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
+
     public static final int MAX_FILE_BYTES = 8 * 1024 * 1024;
     public static final String FILE_UNAVAILABLE = "抱歉文件还在准备中，请联系您的律师。";
     static final long MAX_CONVERSATION_BYTES = 100L * 1024 * 1024;
@@ -641,7 +644,7 @@ public class ImService {
             Map<String,Object> result = new LinkedHashMap<>(); result.put("id", m.getId()); result.put("uid", m.getUid());
             result.put("clientMessageId", m.getClientMessageId()); result.put("senderId", m.getSenderId());
             boolean agent = "AGENT".equals(m.getActorType()); result.put("actorType", agent ? "AGENT" : "HUMAN");
-            String senderName = agent ? m.getAgentName() : displayName(senders.get(m.getSenderId()));
+            String senderName = agent ? m.getAgentName() : com.checkba.service.account.AccountNames.shown(accountNames, m.getSenderId(), displayName(senders.get(m.getSenderId())));
             // dev-board#2142: a client never sees a lawyer's phone/email (a bridged account's display name is its masked phone).
             if (client && !agent && !clientSenders.contains(m.getSenderId()) && com.checkba.service.ContactDetails.looksLike(senderName))
                 senderName = com.checkba.service.LangText.of("律师", "Lawyer");
@@ -691,7 +694,7 @@ public class ImService {
             throw bad(com.checkba.service.LangText.of("文件来源编号无效", "Invalid file source ID"));
         return UUID.fromString(raw).toString();
     }
-    private String displayName(Long userId) { return displayName(users.findById(userId).orElse(null)); }
+    private String displayName(Long userId) { return com.checkba.service.account.AccountNames.shown(accountNames, userId, displayName(users.findById(userId).orElse(null))); }
     private static String displayName(User user) { return Optional.ofNullable(user).map(User::getDisplayName).filter(s -> !s.isBlank()).orElse(com.checkba.service.LangText.of("用户", "User")); }
     static String safeName(String name) {
         String clean = name.replace('\\', '/'); clean = clean.substring(clean.lastIndexOf('/') + 1);

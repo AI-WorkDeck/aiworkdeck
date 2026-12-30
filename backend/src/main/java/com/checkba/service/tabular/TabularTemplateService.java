@@ -44,6 +44,8 @@ import java.util.Set;
  */
 @Service
 public class TabularTemplateService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     public static final int MAX_NAME = 120;
     public static final int MAX_DESCRIPTION = 500;
@@ -221,9 +223,9 @@ public class TabularTemplateService {
         m.put("columns", cols);
         m.put("columnCount", cols.size());
         m.put("createdBy", tpl.getCreatedBy());
-        m.put("createdByName", tpl.getCreatedByName() == null ? "" : tpl.getCreatedByName());
+        m.put("createdByName", tpl.getCreatedByName() == null ? "" : LocalIdentityService.displayNameOf(tpl.getCreatedByName()));
         m.put("updatedBy", tpl.getUpdatedBy());
-        m.put("updatedByName", tpl.getUpdatedByName() == null ? "" : tpl.getUpdatedByName());
+        m.put("updatedByName", tpl.getUpdatedByName() == null ? "" : LocalIdentityService.displayNameOf(tpl.getUpdatedByName()));
         m.put("createdAt", iso(tpl.getCreatedAt()));
         m.put("updatedAt", iso(tpl.getUpdatedAt()));
         m.put("canManage", canManage(tpl, userId));
@@ -261,7 +263,7 @@ public class TabularTemplateService {
         if (userId == null) return "";
         return userRepository.findById(userId)
                 .map(u -> displayNameOf(u, userId))
-                .orElse("User #" + userId);
+                .orElseGet(() -> com.checkba.service.account.AccountNames.shown(accountNames, userId, "User #" + userId));
     }
 
     private static String displayNameOf(User u, Long fallbackId) {

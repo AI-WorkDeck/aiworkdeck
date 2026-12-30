@@ -566,6 +566,56 @@ public class AccountDeletionExecutorTest {
         assertEquals(colleague.id, ((ProjectTask) stored(theirs)).getAssigneeId());
     }
 
+    /** Somebody else with the very same name keeps it: rows are told apart by account number, never by the name. */
+    @Test
+    void theNameKeptNextToWhatThePersonWroteGoesAndEverybodyElsesStays() {
+        Person p = person();
+        Person colleague = person();
+        Long shared = project(p.id, "CASE");
+        member(shared, colleague.id, "PARTICIPANT");
+        Map<Person, Map<String, Object>> rows = new LinkedHashMap<>();
+        for (Person who : List.of(p, colleague)) {
+            Person other = who == p ? colleague : p;
+            Map<String, Object> mine = new LinkedHashMap<>();
+            mine.put("createdByName", save(blank(TabularTemplate.class), Map.of("projectId", shared, "createdBy", who.id, "createdByName", "Same Name",
+                    "updatedBy", other.id, "updatedByName", "Same Name")));
+            mine.put("authorName", save(blank(TabularCellComment.class), Map.of("projectId", shared, "authorUserId", who.id, "authorName", "Same Name",
+                    "resolvedBy", other.id, "resolvedByName", "Same Name")));
+            mine.put("actorName", save(blank(TabularAuditEvent.class), Map.of("projectId", shared, "actorUserId", who.id, "actorName", "Same Name")));
+            mine.put("creatorName", save(blank(ProjectVariable.class), Map.of("projectId", shared, "creatorId", who.id, "creatorName", "Same Name")));
+            ClientAgentEscalation asked = save(blank(ClientAgentEscalation.class), Map.of("projectId", shared, "clientUserId", who.id,
+                    "clientName", "Same Name", "handledBy", other.id));
+            mine.put("clientName", asked);
+            mine.put("question authorName", save(blank(ClientAgentMessage.class), Map.of("projectId", shared, "clientUserId", who.id, "role", "CLIENT", "authorName", "Same Name")));
+            mine.put("reply authorName", save(blank(ClientAgentMessage.class), Map.of("projectId", shared, "clientUserId", who.id, "role", "ASSISTANT", "authorName", "Same Name")));
+            // Written by the lawyer who handled it, in the other person's thread.
+            rows.computeIfAbsent(other, x -> new LinkedHashMap<>()).put("lawyer authorName", save(blank(ClientAgentMessage.class), Map.of("projectId", shared,
+                    "clientUserId", who.id, "role", "LAWYER", "escalationId", asked.getId(), "authorName", "Same Name")));
+            rows.computeIfAbsent(who, x -> new LinkedHashMap<>()).putAll(mine);
+        }
+        List<Object> given = new ArrayList<>();
+        for (Person[] change : new Person[][]{{p, colleague}, {colleague, p}})
+            given.add(save(blank(TabularAuditEvent.class), Map.of("projectId", shared, "eventType", TabularAuditEvent.ASSIGNEE_CHANGED, "oldValue", "Same Name",
+                    "newValue", "Same Name", "detailJson", "{\"oldAssigneeUserId\":\"" + change[0].id + "\",\"newAssigneeUserId\":\"" + change[1].id + "\"}")));
+        deletion.deleteAccount(p.id, List.of());
+        later();
+        assertEquals(List.of("已注销用户", "Same Name", "Same Name", "已注销用户"), given.stream().flatMap(e -> java.util.stream.Stream.of(field(stored(e), "oldValue"), field(stored(e), "newValue"))).toList());
+        rows.get(p).forEach((what, row) -> assertEquals(what.startsWith("reply") ? "Same Name" : "已注销用户", field(stored(row), lastWord(what)), what));
+        rows.get(colleague).forEach((what, row) -> assertEquals("Same Name", field(stored(row), lastWord(what)), what));
+        assertEquals("Same Name", field(stored(rows.get(p).get("createdByName")), "updatedByName"));
+        assertEquals("已注销用户", field(stored(rows.get(colleague).get("createdByName")), "updatedByName"));
+        assertEquals("Same Name", field(stored(rows.get(p).get("authorName")), "resolvedByName"));
+        assertEquals("已注销用户", field(stored(rows.get(colleague).get("authorName")), "resolvedByName"));
+    }
+
+    /** Unique as far as the column has room, e.g. a three-letter currency. */
+    private static String word(int room) {
+        String word = "s" + SEQ.incrementAndGet();
+        return word.substring(Math.max(0, word.length() - room));
+    }
+
+    private static String lastWord(String what) { return what.substring(what.lastIndexOf(' ') + 1); }
+
     @Test
     void nothingTheClosedAccountStartedGoesOnRunning() {
         Person p = person();
@@ -1072,7 +1122,7 @@ public class AccountDeletionExecutorTest {
                 f.setAccessible(true);
                 if (f.get(entity) != null) continue;
                 Class<?> t = f.getType();
-                f.set(entity, t == String.class ? "s" + SEQ.incrementAndGet() : t == Long.class ? (Object) SEQ.incrementAndGet()
+                f.set(entity, t == String.class ? word(c == null ? 255 : c.length()) : t == Long.class ? (Object) SEQ.incrementAndGet()
                         : t == Integer.class ? (Object) 0 : t == Boolean.class ? (Object) false : t == Instant.class ? Instant.now()
                         : t == LocalDateTime.class ? LocalDateTime.now() : t == LocalDate.class ? LocalDate.now()
                         : t == java.math.BigDecimal.class ? java.math.BigDecimal.ZERO : t.isEnum() ? t.getEnumConstants()[0] : null);

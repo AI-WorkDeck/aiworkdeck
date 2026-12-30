@@ -45,6 +45,8 @@ import java.util.concurrent.*;
  */
 @Service
 public class ClientAgentService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     private static final Logger log = LoggerFactory.getLogger(ClientAgentService.class);
 
@@ -363,7 +365,7 @@ public class ClientAgentService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", e.getId());
         out.put("projectId", e.getProjectId());
-        out.put("clientName", e.getClientName());
+        out.put("clientName", com.checkba.service.LocalIdentityService.displayNameOf(e.getClientName()));
         out.put("question", e.getQuestion());
         out.put("reason", forClient(e.getReason())); // an older desktop has no words for the newer reasons
         out.put("reasonCode", e.getReason());
@@ -532,7 +534,7 @@ public class ClientAgentService {
         out.put("escalated", m.getEscalationId() != null);
         // dev-board#2142: a client never sees a lawyer's phone or email, even masked; older rows are blanked on read.
         out.put("authorName", "CLIENT".equals(m.getRole()) ? null
-                : "LAWYER".equals(m.getRole()) && com.checkba.service.ContactDetails.looksLike(m.getAuthorName()) ? "" : m.getAuthorName());
+                : "LAWYER".equals(m.getRole()) && com.checkba.service.ContactDetails.looksLike(m.getAuthorName()) ? "" : com.checkba.service.LocalIdentityService.displayNameOf(m.getAuthorName()));
         List<String> sources = m.getSourcesJson() == null ? List.of() : readList(m.getSourcesJson());
         out.put("sources", sources.stream().map(ClientAgentKnowledge::title).toList());
         out.put("createdAt", m.getCreatedAt().toString());
@@ -710,7 +712,7 @@ public class ClientAgentService {
 
     private String displayName(Long userId) {
         return userId == null ? "" : users.findById(userId).map(u -> u.getDisplayName() != null && !u.getDisplayName().isBlank()
-                ? u.getDisplayName() : Objects.toString(u.getUsername(), "")).orElse("");
+                ? u.getDisplayName() : Objects.toString(u.getUsername(), "")).orElseGet(() -> com.checkba.service.account.AccountNames.shown(accountNames, userId, ""));
     }
 
     /**

@@ -57,6 +57,8 @@ import java.util.regex.Pattern;
 @Service
 @Slf4j
 public class TabularCollabService implements TabularAuditHook, PluginDocService.TableDeletionListener {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     public static final int MAX_COMMENT_LENGTH = 4_000;
     public static final int MAX_BATCH_ASSIGN = 500;
@@ -150,6 +152,7 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
             Long uid = entry.getKey();
             User u = userById.get(uid);
             if (u != null && "CLIENT".equalsIgnoreCase(u.getRole())) continue;
+            if (u == null && accountNames != null && accountNames.gone(uid)) continue; // nothing can be given to a closed account
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("userId", uid);
             item.put("displayName", displayNameOf(u, uid));
@@ -587,6 +590,9 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
         for (User u : userRepository.findAllById(userIds)) {
             map.put(u.getId(), displayNameOf(u, u.getId()));
         }
+        for (Long id : userIds) {
+            if (id != null && !map.containsKey(id)) map.put(id, resolveDisplayName(id));
+        }
         return map;
     }
 
@@ -594,7 +600,7 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
         if (userId == null) return "";
         return userRepository.findById(userId)
                 .map(u -> displayNameOf(u, userId))
-                .orElse("User #" + userId);
+                .orElseGet(() -> com.checkba.service.account.AccountNames.shown(accountNames, userId, "User #" + userId));
     }
 
     static String displayNameOf(User u, Long fallbackId) {
@@ -625,11 +631,11 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
         m.put("columnId", c.getColumnId());
         m.put("parentId", c.getParentId());
         m.put("authorUserId", c.getAuthorUserId());
-        m.put("authorName", c.getAuthorName());
+        m.put("authorName", LocalIdentityService.displayNameOf(c.getAuthorName()));
         m.put("body", c.getBody());
         m.put("resolved", c.isResolved());
         m.put("resolvedBy", c.getResolvedBy());
-        m.put("resolvedByName", c.getResolvedByName());
+        m.put("resolvedByName", LocalIdentityService.displayNameOf(c.getResolvedByName()));
         m.put("resolvedAt", iso(c.getResolvedAt()));
         m.put("createdAt", iso(c.getCreatedAt()));
         return m;
@@ -649,10 +655,11 @@ public class TabularCollabService implements TabularAuditHook, PluginDocService.
         m.put("eventType", e.getEventType());
         m.put("actorType", e.getActorType());
         m.put("actorUserId", e.getActorUserId());
-        m.put("actorName", e.getActorName());
+        m.put("actorName", LocalIdentityService.displayNameOf(e.getActorName()));
         m.put("modelName", e.getModelName());
-        m.put("oldValue", e.getOldValue());
-        m.put("newValue", e.getNewValue());
+        boolean names = TabularAuditEvent.ASSIGNEE_CHANGED.equals(e.getEventType());
+        m.put("oldValue", names ? LocalIdentityService.displayNameOf(e.getOldValue()) : e.getOldValue());
+        m.put("newValue", names ? LocalIdentityService.displayNameOf(e.getNewValue()) : e.getNewValue());
         if (e.getDetailJson() != null) {
             try {
                 m.put("detail", JSON.readValue(e.getDetailJson(), Object.class));

@@ -69,7 +69,10 @@ public class ProjectOwnerlessCleanupTest {
         f.setFilePath("projects/" + project + "/one.txt");
         f.setCreatedAt(LocalDateTime.now());
         f.setUpdatedAt(LocalDateTime.now());
+        // It was there before the owner left; nothing new can be added afterwards.
+        jdbc.update("update project set owner_state = 'ACTIVE' where id = ?", project);
         Long id = files.saveAndFlush(f).getId();
+        jdbc.update("update project set owner_state = 'OWNERLESS' where id = ?", project);
         service.deleteByHand(id, 1L);
         service.permDeleteByHand(id, 1L, false);
         assertTrue(files.findById(id).isEmpty());

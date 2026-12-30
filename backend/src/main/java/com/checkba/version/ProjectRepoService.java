@@ -90,6 +90,8 @@ import java.util.TreeMap;
  */
 @Service
 public class ProjectRepoService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     private static final org.slf4j.Logger log =
             org.slf4j.LoggerFactory.getLogger(ProjectRepoService.class);
@@ -1492,7 +1494,9 @@ public class ProjectRepoService {
                 // 就是库里那个中文哨兵「本机用户」，英文界面的时间线会照原样显示中文
                 // （dev-board#351）；这里按当前界面语言替换后再交给 UI，真实用户名（含云端
                 // 协作方的署名）一个字都不动，Git 对象一字节都没碰。
-                LocalIdentityService.displayNameOf(c.getAuthorIdent().getName()),
+                // On the server, a colleague whose account is gone is shown as a deleted user (dev-board#2715).
+                com.checkba.service.account.AccountNames.author(accountNames, LocalIdentityService.displayNameOf(c.getAuthorIdent().getName()),
+                        c.getAuthorIdent().getEmailAddress()),
                 // 邮箱是账户级身份的唯一可靠线索（见 VersionAuthorResolver），原值直出：
                 // 它不是给人看的字符串，不做本地化、不做任何改写。
                 c.getAuthorIdent().getEmailAddress(),

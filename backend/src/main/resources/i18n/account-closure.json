@@ -64,5 +64,27 @@
     "vi-VN": "Chủ sở hữu dự án này đã đóng tài khoản. Bạn vẫn có thể xem, tải xuống và xuất, nhưng không thể thêm hoặc thay đổi gì cho đến khi dự án có chủ sở hữu mới.",
     "zh-CN": "这个项目的负责人已注销账户。您仍可查看、下载和导出，但在有新负责人之前不能新增或修改内容。",
     "zh-TW": "這個專案的負責人已註銷帳戶。您仍可檢視、下載和匯出，但在有新負責人之前不能新增或修改內容。"
+  },
+  "identity.deleted": {
+    "ar-SA": "مستخدم محذوف",
+    "de-DE": "Gelöschter Benutzer",
+    "el-GR": "Διαγραμμένος χρήστης",
+    "en-US": "Deleted user",
+    "es-ES": "Usuario eliminado",
+    "fr-FR": "Utilisateur supprimé",
+    "hi-IN": "हटाया गया उपयोगकर्ता",
+    "id-ID": "Pengguna yang dihapus",
+    "it-IT": "Utente eliminato",
+    "ja-JP": "削除済みユーザー",
+    "ko-KR": "삭제된 사용자",
+    "ms-MY": "Pengguna yang dipadamkan",
+    "nl-NL": "Verwijderde gebruiker",
+    "pt-BR": "Usuário excluído",
+    "ru-RU": "Удалённый пользователь",
+    "th-TH": "ผู้ใช้ที่ลบบัญชีแล้ว",
+    "tr-TR": "Silinmiş kullanıcı",
+    "vi-VN": "Người dùng đã xóa",
+    "zh-CN": "已注销用户",
+    "zh-TW": "已註銷使用者"
   }
 }
