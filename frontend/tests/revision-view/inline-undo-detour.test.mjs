@@ -72,7 +72,7 @@ function rig({ writer = true, mode = 'balloons', undo = [], redo = [], selection
   }
   const makeModel = () => ({ getUndoManager: () => um, lockControllers() { failing('lock'); state.locks++; log.push('lock') }, unlockControllers() { state.locks--; log.push('paint') } })
   let timer = 0
-  const range = { getStart: () => 's', getEnd: () => 'e' }
+  const range = { getStart: () => 's', getEnd: () => 'e', isCollapsed: () => false }
   const vc = {
     isCollapsed: () => !selection && !cells, getText: () => ({ createTextCursorByRange: () => range }),
     getPropertyValue: () => ({ getCellRangeByName: n => 'cells:' + n }), gotoRange: (r, expand) => log.push(`goto:${r}:${expand}`),
