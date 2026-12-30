@@ -186,7 +186,7 @@
                   <polyline points="14 2 14 8 20 8"></polyline>
                 </svg>
                 <span class="turn-file-name">{{ file.fileName }}</span>
-                <span class="turn-file-kind" :class="{ added: file.changeType === 'ADDED' }">{{ $t(file.changeType === 'ADDED' ? 'chat.fileCreated' : 'chat.fileModified') }}</span>
+                <span class="turn-file-kind" :class="{ added: file.changeType === 'ADDED' }">{{ $t(file.changeType === 'ADDED' ? 'chat.fileCreated' : 'chat.fileModified') }}{{ fileEditNote(file) }}</span>
                 <svg class="turn-file-open" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <line x1="7" y1="17" x2="17" y2="7"></line>
                   <polyline points="7 7 17 7 17 17"></polyline>
@@ -252,7 +252,7 @@ import { APPROVAL_PLAN_TYPES } from './chatTurns.mjs'
 import { shouldShowUseInDocument, isAssignmentConfirmationReply } from '@/utils/useInDocumentVisibility.js'
 import { answerPlainText, copyToClipboard } from '@/utils/chatClipboard.js'
 import { toolDisplayName, humanizeToolNames } from '@/utils/toolDisplayNames.js'
-import { hasUnrecoveredError } from '@/utils/executionErrors.js'
+import { hasUnrecoveredError, unwrittenEdits } from '@/utils/executionErrors.js'
 import { resolveSavedPath } from '@/utils/planReview.js'
 import { vaultCitations } from '@/utils/markdownRenderer.js'
 import { visibleTop, menuPosition } from '@/utils/visibleTop.js'
@@ -476,7 +476,20 @@ const toggleEntry = (entry, index) => {
   entryToggles.value = { ...entryToggles.value, [entry.key]: { active: opensByDefault(entry, index), expanded: !isExpanded(entry, index) } }
 }
 // 失败后同名工具又成功了不算（dev-board#2086）：展开里那条失败照旧可见
-const hasError = entry => entry.type === 'execution' && hasUnrecoveredError(entry.procs)
+// AI 要改却没写进去的那几处按整轮算：补写可能落在后面另一组操作里
+const missedEdits = computed(() => unwrittenEdits(timeline.value.flatMap(entry => (entry.type === 'execution' ? entry.procs : []))))
+const missedIn = entry => missedEdits.value.filter(edit => entry.procs.some(proc => (proc.items || []).includes(edit.item)))
+const missedText = (edits, missingText, unknownText) => {
+  const missing = edits.filter(edit => edit.kind === 'missing').length
+  const unknown = edits.length - missing
+  return [missing && missingText(missing), unknown && unknownText(unknown)].filter(Boolean).join(' · ')
+}
+const fileEditNote = file => {
+  const edits = props.fileChanges.length === 1 ? missedEdits.value
+    : missedEdits.value.filter(edit => edit.fileId && String(edit.fileId) === String(file.fileId))
+  return edits.length ? ' · ' + missedText(edits, n => t('chat.fileEditsNotWritten', { n }, n), n => t('chat.fileEditsToCheck', { n }, n)) : ''
+}
+const hasError = entry => entry.type === 'execution' && (missedIn(entry).length > 0 || hasUnrecoveredError(entry.procs))
 const activityLabel = (entry, index) => {
   if (entry.type === 'plan') return t('chat.timelinePlan', { done: entry.data.filter(todo => todo.status === 'completed').length, total: entry.data.length })
   const count = entry.procs.reduce((n, proc) => n + (proc.items || []).filter(item => item.type === 'tool').length, 0) || entry.procs.length
@@ -490,6 +503,12 @@ const activityLabel = (entry, index) => {
       name: toolDisplayName(running.code) || t('chat.toolCallFallback'),
       sec: running.startTime ? Math.max(0, Math.round((now.value - running.startTime) / 1000)) : 0
     })
+  }
+  const missed = missedIn(entry)
+  if (missed.length) {
+    const done = count - missed.length
+    return [done > 0 && t('chat.timelineExecuted', { n: done }, done), missedText(missed, n => t('chat.editsNotWritten', { n }, n), n => t('chat.editsMaybeWritten', { n }, n))]
+      .filter(Boolean).join(' · ')
   }
   if (hasError(entry)) return t('chat.timelineExecutionError', { n: count }, count)
   // 计划停机等审批（dev-board#2110）：这一轮只做了准备，「已执行 N 项操作」会被读成计划已经跑了

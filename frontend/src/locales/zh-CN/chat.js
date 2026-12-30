@@ -20,6 +20,8 @@ export default {
   earlierFiles: '早期会话文件',
   fileCreated: '已新增',
   fileModified: '已修改',
+  fileEditsNotWritten: '有 {n} 处没有写入',
+  fileEditsToCheck: '有 {n} 处待核对',
   decisionAssistEntry: '了解并使用智能决策辅助（实验）',
   decisionAssistLabel: '智能决策辅助（实验性）',
   decisionAssistOn: '已开启',
@@ -524,6 +526,8 @@ export default {
   // 还是卡在某个超时的外部调用上（dev-board#792）
   timelineExecutingTool: '正在{name} · {sec} 秒',
   timelineExecuted: '已执行 {n} 项操作',
+  editsNotWritten: '有 {n} 处没有写入',
+  editsMaybeWritten: '有 {n} 处不确定是否写入',
   timelineExecutionError: '{n} 项操作 · 有操作未完成',
   timelineAwaitingApproval: '{n} 项操作 · 等待你确认计划',
   stepsGroup: '执行过程',
@@ -539,6 +543,8 @@ export default {
   viewUsage: '查看用量', turnCost: '本轮 {amount}', turnCostSubscription: '本轮 {amount}（订阅额度）', turnCostBqt: '本轮 {amount}（包晴天点数）', turnCostSettling: '结算中…', turnCostPartial: '本轮 {amount}（不含演示文稿生成）',
   // ---- ProcessCard ----
   statusError: '出错',
+  editNotWritten: '没有写入',
+  editMaybeWritten: '不确定是否写入',
   statusSuccess: '成功',
   statusRunning: '执行中',
   processing: '处理中…',

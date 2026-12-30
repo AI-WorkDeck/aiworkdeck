@@ -17,6 +17,7 @@ const DEPS = {
   ThinkingCard: { template: '<i class="thinking" />' }, SubtaskResultCard: {}, FileTypeIcon: {},
   toolDisplayName: code => NAMES[String(code).split('(')[0]] || code, toolFileSubject: () => null,
   humanizeToolOutput: () => null, isInternalToolOutput: () => false, copyToClipboard() {}, isEnglish: () => false, t: key => key,
+  editProblem: () => null, editTarget: () => '', editTargetStart: () => '',
 }
 
 function card(title, items) {
