@@ -10,6 +10,7 @@ export default {
   "updatePreparingVerify": "업데이트 준비 중: 서명 확인 중(보통 몇 분 걸립니다)…",
   "updateRestart": "다시 시작하여 업데이트",
   "updateRestarting": "저장 후 다시 시작을 준비하는 중…",
+  "updateWaitExtract": "압축 파일을 푸는 중입니다. 완료된 후 업데이트하세요.",
   "updateDownloading": "업데이트 다운로드 중",
   "updateProgress": "업데이트 다운로드 중 {percent}%",
   "updateFailed": "업데이트 미완료",

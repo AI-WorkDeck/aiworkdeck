@@ -10,6 +10,7 @@ export default {
   "updatePreparingVerify": "Update wird vorbereitet: Signatur wird geprüft (dauert meist einige Minuten)…",
   "updateRestart": "Zum Aktualisieren neu starten",
   "updateRestarting": "Wird gespeichert und Neustart vorbereitet…",
+  "updateWaitExtract": "Ein Archiv wird entpackt. Bitte erst danach aktualisieren.",
   "updateDownloading": "Update wird heruntergeladen",
   "updateProgress": "Update wird heruntergeladen {percent}%",
   "updateFailed": "Update unvollständig",

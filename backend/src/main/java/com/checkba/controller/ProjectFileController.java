@@ -32,6 +32,9 @@ import java.util.stream.Collectors;
 @lombok.extern.slf4j.Slf4j
 public class ProjectFileController {
 
+    /** Extractions running in this process, whatever the project; read by {@link DesktopHealthController#archiveExtraction()}. */
+    static final java.util.concurrent.atomic.AtomicInteger RUNNING_EXTRACTIONS = new java.util.concurrent.atomic.AtomicInteger();
+
     private final ProjectFileService projectFileService;
     private final ProjectMemberService projectMemberService;
     private final com.checkba.service.ProjectFileAccessService fileAccess;
@@ -386,7 +389,13 @@ public class ProjectFileController {
         if (!projectMemberService.hasWritePermission(projectId, userId)) {
             throw new IllegalArgumentException(com.checkba.service.LangText.of("无权在该项目中解压文件", "You do not have permission to extract files in this project"));
         }
-        return projectFileService.extractArchive(projectId, fileId, userId);
+        // Counted out here, around the transaction, so that the final commit is covered too.
+        RUNNING_EXTRACTIONS.incrementAndGet();
+        try {
+            return projectFileService.extractArchive(projectId, fileId, userId);
+        } finally {
+            RUNNING_EXTRACTIONS.decrementAndGet();
+        }
     }
 
     /**

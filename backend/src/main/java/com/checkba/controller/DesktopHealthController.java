@@ -43,6 +43,12 @@ public class DesktopHealthController {
         return ResponseEntity.ok(body);
     }
 
+    /** Restarting for an update stops this process, so the desktop asks first. No database: it must answer while one is busy. */
+    @GetMapping("/api/desktop/archive-extraction")
+    public Map<String, Boolean> archiveExtraction() {
+        return Map.of("running", ProjectFileController.RUNNING_EXTRACTIONS.get() > 0);
+    }
+
     @GetMapping("/api/desktop/health")
     public ResponseEntity<Map<String, String>> health() {
         // A listening server/database can precede repository validation, runners and ready listeners.

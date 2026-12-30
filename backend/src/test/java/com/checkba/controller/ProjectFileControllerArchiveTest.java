@@ -95,6 +95,30 @@ class ProjectFileControllerArchiveTest {
         }
     }
 
+    /** The desktop asks this before it restarts for an update; the restart would stop a running extraction. */
+    @Test
+    void anExtractionIsReportedAsRunningUntilItReturnsOrFails() {
+        var health = new DesktopHealthController(null, null);
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(1L);
+            when(projectMemberService.hasReadPermission(anyLong(), eq(1L))).thenReturn(true);
+            when(projectMemberService.hasWritePermission(anyLong(), eq(1L))).thenReturn(true);
+            when(projectFileService.getFile(10L)).thenReturn(archive(1L));
+            when(projectFileService.getFile(20L)).thenReturn(archive(2L));
+            assertEquals(java.util.Map.of("running", false), health.archiveExtraction());
+            // project 2 extracts while project 1 is still at it: the first to finish does not clear the other
+            when(projectFileService.extractArchive(2L, 20L, 1L)).thenThrow(new IllegalArgumentException("broken archive"));
+            when(projectFileService.extractArchive(1L, 10L, 1L)).thenAnswer(call -> {
+                assertEquals(java.util.Map.of("running", true), health.archiveExtraction());
+                assertThrows(IllegalArgumentException.class, () -> controller.extractArchive(2L, 20L, "sess"));
+                assertEquals(java.util.Map.of("running", true), health.archiveExtraction());
+                return archive(1L);
+            });
+            controller.extractArchive(1L, 10L, "sess");
+            assertEquals(java.util.Map.of("running", false), health.archiveExtraction());
+        }
+    }
+
     @Test
     void importRequiresWritePermission() {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {

@@ -16,7 +16,7 @@ function fixture({ desktop = true, status = async () => ({ phase: 'idle' }), che
     restart: async () => { restarts++; return restart ? restart() : { ok: true } },
   }
   const document = { addEventListener() {}, removeEventListener() {} }
-  const component = new Function('host', 'isDesktopHost', 'document', 'setGlobalOverlay', script)({ update: api, lifecycle: { onQuitCancelled(fn) { cancel = fn; return () => unsubscribed++ } } }, () => desktop, document, () => {})
+  const component = new Function('host', 'isDesktopHost', 'document', 'setGlobalOverlay', 'restartForUpdate', 'updateHold', script)({ update: api, lifecycle: { onQuitCancelled(fn) { cancel = fn; return () => unsubscribed++ } } }, () => desktop, document, () => {}, () => api.restart(), { extracting: false })
   const vm = { ...component.data(), $t: (key, params) => `${key}${params ? JSON.stringify(params) : ''}`, $el: { contains: () => false }, $refs: {} }
   for (const [name, method] of Object.entries(component.methods)) vm[name] = method.bind(vm)
   for (const [name, getter] of Object.entries(component.computed)) Object.defineProperty(vm, name, { get: getter.bind(vm) })

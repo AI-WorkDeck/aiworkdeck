@@ -10,6 +10,7 @@ export default {
   "updatePreparingVerify": "Güncelleme hazırlanıyor: imza doğrulanıyor (genellikle birkaç dakika sürer)…",
   "updateRestart": "Güncellemek için yeniden başlat",
   "updateRestarting": "Kaydediliyor ve yeniden başlatmaya hazırlanıyor…",
+  "updateWaitExtract": "Arşiv çıkarılıyor. Tamamlandıktan sonra güncelleyin.",
   "updateDownloading": "Güncelleme indiriliyor",
   "updateProgress": "Güncelleme indiriliyor {percent}%",
   "updateFailed": "Güncelleme tamamlanmadı",

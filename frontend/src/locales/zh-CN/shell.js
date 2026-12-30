@@ -9,6 +9,7 @@ export default {
   updatePreparingVerify: "正在准备更新：校验签名（通常需要几分钟）…",
   updateRestart: '重启更新',
   updateRestarting: '正在保存并准备重启…',
+  updateWaitExtract: '正在解压压缩包，完成后再更新',
   updateDownloading: '正在下载更新',
   updateProgress: '正在下载更新 {percent}%',
   updateFailed: '更新未完成',
