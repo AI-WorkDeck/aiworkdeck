@@ -353,6 +353,39 @@ public final class AssignmentTexts {
                         + String.join("; ", some) + (more ? "; and others)" : ")"));
     }
 
+    /**
+     * 本轮查到的条文原文与 AI 回答里的直接引用原话或数字/期限不一致时，给律师的提示（dev-board#3072）。
+     * 用律师看得懂的话点明哪一条、哪里不一样；只进对话/回报，不改模型原文、不进草稿，也不写成「已核对」。
+     */
+    public static String lawContentMismatchNotice(String text, java.util.List<String> details) {
+        if (details == null || details.isEmpty()) return "";
+        String language = text == null || text.isBlank() ? String.join("", details) : text;
+        int shown = 0, length = 0;
+        while (shown < details.size() && shown < 5 && (shown == 0 || length + details.get(shown).length() <= 320)) {
+            length += details.get(shown++).length();
+        }
+        boolean more = shown < details.size();
+        java.util.List<String> some = details.subList(0, shown);
+        String zh = "（" + String.join("；", some) + (more ? "等）" : "）");
+        return inTextLanguage(language,
+                "请核对条文内容：回答中以下内容与本轮查到的条文原文对不上，请以原文为准。" + zh,
+                "請核對條文內容：回答中以下內容與本輪查到的條文原文對不上，請以原文為準。" + zh,
+                "Please check the statute text: the following details in the answer do not match the provisions retrieved in this run; please rely on the official text. ("
+                        + String.join("; ", some) + (more ? "; and others)" : ")"));
+    }
+
+    /** 判断文本语言（供条文内容比对构造单条差异说明使用）。 */
+    public static boolean isEnglishText(String text) {
+        if (text == null || text.isBlank()) return LangText.isEnglish();
+        return "en".equals(inTextLanguage(text, "zh", "tw", "en"));
+    }
+
+    /** 判断中文文本是否偏繁体（供条文内容比对构造单条差异说明使用）。 */
+    public static boolean isTraditionalChineseText(String text) {
+        if (text == null || text.isBlank()) return false;
+        return "tw".equals(inTextLanguage(text, "zh", "tw", "en"));
+    }
+
     /** 「未能读取：丁，本稿未包含其内容。」 */
     public static String couldNotRead(java.util.List<String> names, int total) {
         return LangText.of("未能读取：" + String.join("、", names) + moreZh(names.size(), total) + "，本稿未包含其内容。",
