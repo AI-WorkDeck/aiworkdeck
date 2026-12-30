@@ -342,8 +342,12 @@
     });
     lawyers = lawyers.sort((a, b) => seniority(lib, a) - seniority(lib, b));
     const qualifications = lib.qualifications.map((q) => q.id); // 资质荣誉通常全部列示
-    const services = rank(lib.services, (s) => [s.title, s.area, s.content].join(' '), 1);
-    return { credentials, lawyers, qualifications, services: services.length ? services : lib.services.slice(0, 1).map((s) => s.id) };
+    // 服务方案只用一份：先看名称、领域与项目名称对不对得上，对不上再看条款（条款里的常见字会带偏）
+    const ranked = rank(lib.services, (s) => [s.title, s.area, s.content].join(' '), lib.services.length);
+    const title = bigrams(str(extraText));
+    const fit = (id) => { const s = lib.services.find((x) => x.id === id); return overlap(title, s.title + ' ' + s.area); };
+    const services = (ranked.length ? ranked : lib.services.map((s) => s.id)).sort((x, y) => fit(y) - fit(x)).slice(0, 1);
+    return { credentials, lawyers, qualifications, services };
   }
 
   const RANKS = ['高级合伙人', '管理合伙人', '合伙人', '顾问', '资深律师', '律师', '律师助理', 'senior partner', 'partner', 'counsel', 'senior associate', 'associate', 'paralegal'];
@@ -465,6 +469,36 @@
 
   // ---------- 导出 Excel ----------
 
+  const yuanText = (n) => '¥' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  /** 初稿报价合计是否高于公告写的最高限价或预算。 */
+  function overCeiling(review) {
+    if (!review || !review.ceiling || !review.quoteTotal) return false;
+    return Number(String(review.quoteTotal).replace(/[^0-9.]/g, '')) > review.ceiling;
+  }
+
+  /** 报价是不是一个确定的总价：每项都是固定金额，说明里也没有计时、风险或另行收费。 */
+  function isFixedQuote(quote) {
+    const q = quote || {};
+    const items = Array.isArray(q.items) ? q.items : [];
+    if (!items.length || items.some((x) => x && x.kind === 'hourly')) return false;
+    return !/风险|提成|费率|另(?:行|计|收|加)|实报实销|按[次件年月]|每|[%％]/.test([q.name, q.note].concat(items.map((x) => x && x.label)).join(' '));
+  }
+
+  /** 报价要提醒律师的几句，审阅条与内部核对清单共用：[词条, 参数, 是否红字]。 */
+  function quoteWarnings(review) {
+    const r = review || {};
+    const found = Array.isArray(r.ceilingFound) ? r.ceilingFound : [];
+    const out = [];
+    if (r.quoteTotal && (r.ceilingUnsure || (r.quoteLoose && r.ceiling))) {
+      out.push(['panel.review.limitUnsure', { total: r.quoteTotal, list: found.join('；') }, false]);
+    } else if (overCeiling(r)) {
+      out.push([r.ceilingKind === 'budget' ? 'panel.review.overBudget' : 'panel.review.overLimit', { total: r.quoteTotal, limit: yuanText(r.ceiling) }, true]);
+    }
+    if (r.quotePending) out.push(['panel.review.quotePending', {}, true]);
+    return out;
+  }
+
   function exportSheets(matrix, library, t, locale) {
     const lib = normalizeLibrary(library);
     const names = new Map([['firm', lib.firm.name]]);
@@ -478,6 +512,14 @@
     ((matrix && matrix.items) || []).forEach((it, i) => rows.push([String(i + 1), t('panel.kind.' + it.kind), it.text, it.score || '',
       t('panel.status.' + it.status), (it.evidence || []).map((id) => names.get(id) || id).join(sep), it.note || '', it.gap || '',
       it.source ? it.source.excerpt : t('panel.matrix.unverified')]));
+    // 发出前要律师确认的报价事项写在最前面
+    const review = (matrix && matrix.draftReview) || null;
+    const quoteRow = (text) => ['', t('panel.section.quotes'), text, '', '', '', '', '', ''];
+    const notes = [];
+    if (review && review.shortNotice) notes.push(['', '', t('panel.review.shortNotice'), '', '', '', '', '', '']);
+    if (review && review.quoteName && !review.quotePending) notes.push(quoteRow(t('panel.export.quoteFrom', { name: review.quoteName })));
+    quoteWarnings(review).forEach(([key, params]) => notes.push(quoteRow(t(key, params))));
+    rows.splice(1, 0, ...notes);
     return [{ name: t('panel.export.sheet'), rows }];
   }
 
@@ -486,7 +528,7 @@
     emptyLibrary, normalizeLibrary, newId, list, mergeLibrary, fromLawfirm, yuan,
     extractRequest, extractBudget, parseJson, collectItems,
     libraryDigest, maskClients, matchRequests, applyMatch, summary,
-    recommend, missingAliases, secretNames, nameVariants, exportSheets,
+    recommend, missingAliases, secretNames, nameVariants, exportSheets, quoteWarnings, isFixedQuote,
     SHARE_SCOPES, sharePayload, shareOf, fromShared, withShared, draftRequest, parseDraft
   };
 });
