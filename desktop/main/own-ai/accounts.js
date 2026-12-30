@@ -148,6 +148,11 @@ function createOwnAiAccounts({ dir, secretStore, control, retryDelayMs = 1000 })
     save: (provider, input) => exclusive(async () => {
       storeFor(provider)
       const account = cleanAccount(provider, input)
+      // Adding /v1 to a saved local address is still the same service: a key left blank stays the saved one.
+      if (provider === 'custom' && !account.apiKey) {
+        const before = await readAccount(provider).catch(() => null)
+        if (before?.baseUrl && account.baseUrl === `${before.baseUrl}/v1`) account.apiKey = before.apiKey
+      }
       await writeAccount(provider, account)
       await deliver()
       return status()

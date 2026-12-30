@@ -104,7 +104,7 @@
     "4b84ecb0ec16c7a758b037d0212daded3105746b5026ee41b2239c1bf86c48bc  frontend/src/utils/errorToast.js",
     "6d955cb5d227902fa9d07922eb6fb2504f7de0cbd3fb42a3150c06b5130ac685  frontend/src/utils/modalEscape.js",
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
-    "c273620becfab2cfc3a17900fda5f2b1414ed6d78b577cba86ed26c631085829  frontend/src/utils/ownAiAccounts.js",
+    "f688b0da649687ab6ca10914b8dff651f4f79587d6baeeb59024d20d106cfe78  frontend/src/utils/ownAiAccounts.js",
     "29898d7c8b1f9625782057a22d2fa28a431fa6486e6cf2b0459fa2f8fb9414b9  frontend/src/utils/packFailureText.js",
     "a58524034ccf5230bcc584e60c264c069d4716e5163d666efb3667a17cfe38d4  frontend/src/utils/requireAccountCore.js",
     "89a6cb65b64f6d20c2099edf437dc6db187278580f9a2e9420211d6840190e8e  frontend/src/utils/toolDisplayNames.js",
@@ -127,10 +127,10 @@
   },
   "outputs": [
     "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/litigation-visual/web/assets/index-B0ekNl3o.css",
-    "27966f4e5681d11e02913f68d0da784c4e267f8c39a89769ebedf9d8ceffb88d  official-plugins/litigation-visual/web/assets/index-DhQVMRv-.js",
-    "512f238af1fa79110a6178f62aed7e5be80f497e78e72105631f8f77e91a2275  official-plugins/litigation-visual/web/assets/pages-panel.CgawWLbQ.js",
+    "078bd335b2d2ed151a734b97239140adb392018d6c93bd7e21a3a4f91cbf4bbb  official-plugins/litigation-visual/web/assets/index-K5YEP04U.js",
+    "30b959350ef8497dbd0b2c5e929f7c44f877e16ae8307f9c9262c3e7e0970374  official-plugins/litigation-visual/web/assets/pages-panel.PEPUfl4_.js",
     "9d08c2bf111502588a20ee7b1765feafd2734acd92b84439e75ae0936b0b208c  official-plugins/litigation-visual/web/assets/panel-AvbKI9XI.css",
     "e2209341f39bc535dbc514cc44aa31d8cff5507df6ee8c127e048cf98db4d170  official-plugins/litigation-visual/web/assets/uni.9c374c3b.css",
-    "49952dcba62f5b8a5af55c0de376b554465ceb4d62759cf589b6a9b0f3826e67  official-plugins/litigation-visual/web/index.html"
+    "f5fff9b6d7367706272a3f25e23853d9fb67119275920589b1c135b440b95c84  official-plugins/litigation-visual/web/index.html"
   ]
 }
