@@ -105,6 +105,35 @@ public final class VaultReview {
         return body.substring(0, len) + (len > 0 && !body.substring(0, len).endsWith("\n") ? "\n" : "") + block + "\n\n" + rest;
     }
 
+    /**
+     * 去掉正文开头的空行（仅含空格/制表符的空行；保留首行非空正文前的缩进，dev-board#2018）。
+     * 若原文本自带 front-matter，则保留 front-matter 并去掉其后的空首行。
+     */
+    public static String stripLeadingBlankLines(String text) {
+        if (text == null || text.isEmpty()) return "";
+        int fmLen = VaultLinks.frontMatterLength(text);
+        if (fmLen > 0) {
+            return text.substring(0, fmLen) + trimLeadingBlankLines(text.substring(fmLen));
+        }
+        return trimLeadingBlankLines(text);
+    }
+
+    private static String trimLeadingBlankLines(String s) {
+        int i = 0;
+        int n = s.length();
+        while (i < n) {
+            int j = i;
+            while (j < n && (s.charAt(j) == ' ' || s.charAt(j) == '\t')) j++;
+            if (j < n && s.charAt(j) == '\r') j++;
+            if (j < n && s.charAt(j) == '\n') {
+                i = j + 1;
+            } else {
+                break;
+            }
+        }
+        return i == 0 ? s : s.substring(i);
+    }
+
     public static boolean isChecked(Map<String, String> props) {
         return CHECKED.equals(props.get(REVIEW));
     }
