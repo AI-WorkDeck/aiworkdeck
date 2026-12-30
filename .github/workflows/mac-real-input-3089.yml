@@ -1,0 +1,112 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Test branch only (dev-board#3089): system mouse and keyboard against the released 0.99.0 app, with and without the frontend of PR 2908.
+name: mac-real-input-3089
+on:
+  push:
+    branches: [test/mac-real-input-3089]
+permissions:
+  contents: read
+concurrency:
+  group: mac-real-input-3089-${{ github.sha }}
+env:
+  FRONTEND_SHA: 81f704051f5cbf015a609f8b55a4f3d253755dbf
+  DMG_SHA256: 8ab5ccc7812722384af84836c4926201d91f9f0da5ba531e207d6c87484f0fe8
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      m: ${{ steps.x.outputs.m }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: x
+        run: echo "m=$(jq -c . desktop/tests/mac-real-input/matrix.json)" >> "$GITHUB_OUTPUT"
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/cache@v4
+        id: c
+        with:
+          path: fe.tgz
+          key: fe-${{ env.FRONTEND_SHA }}
+      - uses: actions/checkout@v4
+        if: steps.c.outputs.cache-hit != 'true'
+        with:
+          ref: ${{ env.FRONTEND_SHA }}
+          path: src
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - if: steps.c.outputs.cache-hit != 'true'
+        working-directory: src/frontend
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$FRONTEND_SHA"
+          npm ci --no-audit --no-fund
+          npm run build:h5
+          test -s dist/build/h5/index.html
+          npm run build:zetaoffice
+          rm -rf dist/zetaoffice/lowa dist/zetaoffice/cjk*
+          tar -czf ../../fe.tgz -C dist build/h5 zetaoffice
+      - run: tar -tzf fe.tgz | wc -l; sha256sum fe.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-pr
+          path: fe.tgz
+          retention-days: 7
+  mac:
+    needs: [plan, frontend]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.m) }}
+    name: ${{ matrix.items }} ${{ matrix.variant }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      ITEMS: ${{ matrix.items }}
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        if: matrix.variant == 'pr'
+        with:
+          name: frontend-pr
+          path: fe
+      - name: App under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/w"; mkdir -p "$W/mnt" "$W/apps" "$W/dl"
+          gh release download v0.99.0 --repo "$GITHUB_REPOSITORY" --pattern 'AI.WorkDeck-0.99.0-arm64.dmg' --dir "$W/dl"
+          echo "$DMG_SHA256  $W/dl/AI.WorkDeck-0.99.0-arm64.dmg" | shasum -a 256 -c
+          hdiutil attach "$W"/dl/*.dmg -readonly -nobrowse -mountpoint "$W/mnt" >/dev/null
+          ditto "$W/mnt/AI WorkDeck.app" "$W/apps/AI WorkDeck.app"; hdiutil detach "$W/mnt"; rm -rf "$W/dl"
+          F="$W/apps/AI WorkDeck.app/Contents/Resources/frontend/dist"; ls "$F" "$F/zetaoffice" | head -40
+          if [ "$VARIANT" = pr ]; then
+            mkdir "$W/fe"; tar -xzf fe/fe.tgz -C "$W/fe"
+            rm -rf "$F/build/h5"; cp -R "$W/fe/build/h5" "$F/build/h5"
+            find "$F/zetaoffice" -mindepth 1 -maxdepth 1 ! -name lowa ! -name 'cjk*' -exec rm -rf {} +
+            cp -R "$W/fe/zetaoffice/." "$F/zetaoffice/"
+          fi
+          echo "PR marker files: $(grep -rl switchDroppedTitle "$F/build/h5" | wc -l)"
+          grep -rlq switchDroppedTitle "$F/build/h5" && H=pr || H=base; test "$H" = "$VARIANT"
+          swiftc -O desktop/tests/mac-real-input/osin.swift -o "$W/osin"
+          python3 -m venv "$W/v"; "$W/v/bin/pip" -q install python-docx==1.1.2 openpyxl==3.1.5 python-pptx==1.0.2 reportlab==4.2.5
+          "$W/v/bin/python" desktop/tests/mac-real-input/gen.py "$W/docs"
+          cd desktop/tests/mac-real-input; npm install --no-audit --no-fund --silent
+          { echo "APP=$W/apps/AI WorkDeck.app"; echo "OSIN=$W/osin"; echo "DOCS=$W/docs"; echo "OUT=$W/out"; } >> "$GITHUB_ENV"
+      - name: Test
+        run: node desktop/tests/mac-real-input/run.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out-${{ matrix.items }}-${{ matrix.variant }}
+          path: ${{ runner.temp }}/w/out
+          retention-days: 14

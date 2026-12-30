@@ -1,0 +1,1 @@
+{ "name": "mac-real-input", "private": true, "type": "module", "dependencies": { "jszip": "3.10.1", "puppeteer-core": "24.10.0" } }
