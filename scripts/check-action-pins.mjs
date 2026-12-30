@@ -3,7 +3,8 @@
 //
 // Action pin guard: a version tag such as @v4 can be moved to other code after review, a commit
 // cannot. Every external `uses:` in .github/workflows and .github/actions must name a full
-// 40-character commit (container images: a sha256 digest). References starting with ./ are this repo.
+// 40-character commit with its version as a comment (container images: a sha256 digest). References
+// starting with ./ are this repo.
 // Usage: node scripts/check-action-pins.mjs [file.yml ...]  (default: all workflows and local actions)
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -16,11 +17,15 @@ const files = args.length ? args.map((f) => resolve(f)) : ['.github/workflows', 
   .map((d) => resolve(root, d)).filter((d) => existsSync(d))
   .flatMap((d) => readdirSync(d, { recursive: true }).filter((n) => /\.ya?ml$/.test(n)).map((n) => resolve(d, n)));
 
-// Also matches quoted keys and the one-line form `- { uses: x }`. A value on another line reads as
-// empty and fails, so an unusual spelling is reported rather than missed.
-const USES = /^\s*(?:-\s+)*(?:\{(?:.*,)?\s*)?["']?uses["']?\s*:(?:\s+["']?([^\s"',}]*)|$)/;
+// Also matches quoted keys and the one-line form `- { uses: x }`. YAML allows no space after the colon
+// only when the key is quoted (`{"uses":"x"}`). A value on another line reads as empty and fails, so an
+// unusual spelling is reported rather than missed.
+const USES = /^\s*(?:-\s+)*(?:\{(?:.*,)?\s*)?(?:["']uses["']\s*:|uses\s*:(?=\s|$))\s*["']?([^\s"',}]*)/;
 const ok = (ref) => ref.startsWith('./') || (ref.startsWith('docker://')
   ? /@sha256:[0-9a-f]{64}$/.test(ref) : /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/.test(ref));
+
+// Without the version nobody can tell what a commit is, and Dependabot has no comment to update.
+const hasVersion = (ref, rest) => ref.startsWith('./') || ref.startsWith('docker://') || /\s#\s*v?\d/.test(rest);
 
 const problems = [];
 let checked = 0;
@@ -29,7 +34,7 @@ for (const file of files) {
     const m = line.match(USES);
     if (!m) return;
     checked++;
-    if (!ok(m[1] ?? '')) problems.push(`${relative(root, file)}:${i + 1}: ${line.trim()}`);
+    if (!ok(m[1]) || !hasVersion(m[1], line.slice(m[0].length))) problems.push(`${relative(root, file)}:${i + 1}: ${line.trim()}`);
   });
 }
 
