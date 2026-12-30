@@ -343,15 +343,15 @@ class ExternalServiceDualTierRoutingTest {
         }
 
         @Test
-        @DisplayName("平台档失败：给模型一段说明文本，不抛异常打断整轮对话，也不回落 MCP")
+        @DisplayName("平台档失败：返回带 [pkulaw_unavailable] 的法源不可用说明，不抛异常打断整轮对话，也不回落 MCP")
         void failureExplainsWithoutBreakingTheTurn() {
             McpClientService mcp = mock(McpClientService.class);
             PlatformGatewayClient gateway = gatewayFailing(GatewayException.Kind.SERVICE_DISABLED);
 
             String out = tools(ExternalServiceProvider.PLATFORM, gateway, mcp).law_search("合同履行");
 
-            assertTrue(out.contains("法规检索本次不可用"), "实际为：" + out);
-            assertTrue(out.contains("基于已有信息继续"), "实际为：" + out);
+            assertTrue(LegalTools.isVendorUnavailable(out), "实际为：" + out);
+            assertTrue(out.contains("未核实"), "实际为：" + out);
             // 回落到 MCP 会拿用户自己的订阅 token 去跑；抛异常则会让一次检索失败变成一次对话失败
             verifyNoInteractions(mcp);
         }
