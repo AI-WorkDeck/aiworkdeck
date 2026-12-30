@@ -17176,8 +17176,10 @@ function goToPlace(held) {
     if (held.object) { ctrl.select(held.object); return; }
     if (held.table) { cells = held.table.getCellRangeByName(held.cells); ctrl.select(cells); return; }
     const vc = ctrl.getViewCursor();
-    s = held.range.getStart(); e = held.range.getEnd();
-    vc.gotoRange(s, false); vc.gotoRange(e, true);
+    s = held.range.getStart(); vc.gotoRange(s, false);
+    // Not for a caret: extending to the same place leaves an empty selection, and the engine's Backspace then deletes
+    // that selection, which is nothing, instead of the character.
+    if (!held.range.isCollapsed()) { e = held.range.getEnd(); vc.gotoRange(e, true); }
   } finally { releaseUno(cells, s, e); }
 }
 function releasePlace(held) { if (held) releaseUno(held.table, held.range, held.object); }

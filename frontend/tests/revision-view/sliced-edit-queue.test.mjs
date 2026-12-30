@@ -39,12 +39,12 @@ function rig(view) {
   })
   const noop = () => {}
   const text = {
-    createTextCursorByRange: () => { const at = state.caret; return { getStart: () => at, getEnd: () => at, getText: () => text, at } },
+    createTextCursorByRange: () => { const at = state.caret; return { getStart: () => at, getEnd: () => at, isCollapsed: () => true, getText: () => text, at } },
     compareRegionStarts: (a, b) => (a.at === b.at ? 0 : 1), compareRegionEnds: (a, b) => (a.at === b.at ? 0 : 1),
   }
   const ctx = vm.createContext({
     console, setTimeout, clearTimeout, Date, Promise,
-    xModel: makeModel(), ctrl: { getSelection: () => ({ supportsService: () => true }), getViewCursor: () => ({ isCollapsed: () => true, getText: () => text, gotoRange(to) { state.caret = to } }) }, docSeq: 1, editGen: 0, INFLIGHT: {}, CANCELLED: {}, formatReadOnlyModel: null, formatReadOnlyReason: '',
+    xModel: makeModel(), ctrl: { getSelection: () => ({ supportsService: () => true }), getViewCursor: () => ({ isCollapsed: () => true, getText: () => text, gotoRange(to, expand) { state.caret = to; state.mark = !!expand } }) }, docSeq: 1, editGen: 0, INFLIGHT: {}, CANCELLED: {}, formatReadOnlyModel: null, formatReadOnlyReason: '',
     humanAuthor: 'Editor', exportInFlight: false, saveSeq: 0, statedDocx: null, standInScriptFonts: {}, inputSinceExport: false, inlineReflowOwed: null,
     IMPORT_FILTERS: {}, BINARY_EXPORT_EXTS: {}, css: { io: {} }, zetajs: { unoObject: (t, o) => o }, mkProp: (Name, Value) => ({ Name, Value }),
     officeFileExtension: () => 'docx', drainNativeKeys: () => true, impressSaveStart: noop, impressSaveDone: noop, noteAiAuthor: noop, withoutAiAnchors: fn => fn(),
@@ -85,7 +85,8 @@ function rig(view) {
       return { success: true }
     },
     async apply_house_style() { write('f1'); await ctx.batchBreak({}, 1, 2); write('f2'); return { success: true } },
-    insert_at_cursor: p => write(p.text), delete_backward: () => write('-back'), format_selection: () => write('bold'),
+    insert_at_cursor: p => write(p.text), // as the engine: a caret with an empty selection on it counts as one, and that is what Backspace deletes
+    delete_backward: () => (state.mark ? { success: true } : write('-back')), format_selection: () => write('bold'),
     ui_command: p => { state.moved = p.name; return { success: true } },
     resolve_revision: () => write('accept'), get_ui_state: () => ({ success: true }), get_doc_kind: () => ({ success: true, settled: true }),
     set_revision_view: p => { ctx.applyUserRevisionView(p.mode); return { success: true } },

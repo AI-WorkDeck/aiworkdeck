@@ -39,11 +39,15 @@ for (const view of ['all', 'balloons', 'margin', 'final']) {
       check('every hit is replaced', replaced(onlyReplaced) === HITS, String(replaced(onlyReplaced)))
       await place(); for (const c of commands) await ok(...c)
       const want = await saved('one-after-the-other')
+      // one command can be more than one undo step (bold in the inline views: one for each script)
+      let steps = 0, left = want
+      while (!same(onlyReplaced, left) && steps < 5) { await ok('undo'); steps++; left = await saved('one-step-less') }
+      check('its undo ends at the replace', same(onlyReplaced, left), diff(onlyReplaced, left))
       await load(FILE, view); await place()
       good('every command answers', await together([REPLACE, ...commands]))
       const got = await saved('together')
       check('same file as one after the other', same(want, got), diff(want, got))
-      for (const c of commands) await ok('undo')
+      for (let i = 0; i < steps; i++) await ok('undo')
       const undone = await saved('undone')
       check('undo takes back the user\'s edit and nothing of the replace', same(onlyReplaced, undone), diff(onlyReplaced, undone))
       await ok('undo')
