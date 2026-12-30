@@ -2355,6 +2355,23 @@ class AssignmentEngineTest {
 
     // ---------------------------------------------------------------- 删案卷时正在跑的交办（dev-board#3032）
 
+    /** What deleting the case does to its runs: the content goes, what they cost stays (dev-board#3020). */
+    private void closeRunsOf(Long project) {
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(s -> {
+            entities.createQuery(com.checkba.service.ProjectService.CLOSE_ASSIGNMENT_RUNS).setParameter("pid", project)
+                    .setParameter("now", clock.now()).executeUpdate();
+            entities.clear();
+        });
+    }
+
+    private void assertClosedWithoutContent(AssistantAssignmentRun run) {
+        AssistantAssignmentRun r = reload(run);
+        assertEquals("FAILED deleted:" + r.getId(), r.getStatus() + " " + r.getIdempotencyKey());
+        assertNotNull(r.getFinishedAt());
+        for (String text : java.util.Arrays.asList(r.getTriggerDetail(), r.getFailureMessage(), r.getDid(), r.getNeeds(), r.getRemarks(), r.getTitle(), r.getEntryTag()))
+            assertNull(text);
+    }
+
     @Test
     void deletingTheCaseStopsItsRunAndNoOther() throws Exception {
         AssistantAssignment here = assignment(AssistantAssignment.SCHEDULE);
@@ -2367,7 +2384,7 @@ class AssignmentEngineTest {
         Long mine = runsOf(here).get(0).getId();
         assertEquals(2, runner.started.size());
 
-        runs.deleteAll(runsOf(here));   // the deletion has committed: the rows are gone, only the model is still working
+        closeRunsOf(PROJECT);   // the deletion has committed: the rows are closed, only the model is still working
         engine.onProjectDeleted(new com.checkba.service.ProjectService.ProjectDeletedEvent(PROJECT));
 
         for (int i = 0; i < 200 && runner.cancelled.isEmpty(); i++) Thread.sleep(10);
@@ -2376,20 +2393,20 @@ class AssignmentEngineTest {
     }
 
     @Test
-    void aRunWhoseCaseIsDeletedWhileItStartsIsWithdrawnAndLeavesNoRow() {
+    void aRunWhoseCaseIsDeletedWhileItStartsIsWithdrawnAndKeepsNoContent() {
         com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases(transactions);
         engine.setPresence(cases.presence);
         AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
         AssistantAssignmentRun r = queued(a, "k-start");
         runner.onStart = () -> {
             cases.delete(PROJECT);
-            runs.deleteAll();
+            closeRunsOf(PROJECT);
         };
 
         engine.dispatch();
 
         assertEquals(List.of(r.getId()), runner.cancelled);
-        assertEquals(0, runs.count());
+        assertClosedWithoutContent(r);
     }
 
     @Test
@@ -2415,13 +2432,13 @@ class AssignmentEngineTest {
         runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("正文"));
         org.mockito.Mockito.doAnswer(inv -> {
             cases.delete(PROJECT);
-            runs.deleteAll();
+            closeRunsOf(PROJECT);
             return null;   // what AssignmentOutputs answers when the case is gone
         }).when(outputs).save(any(), any(), any(), any());
 
         engine.dispatch();
 
-        assertEquals(0, runs.count());
+        assertClosedWithoutContent(r);
         assertEquals(List.of(r.getId()), runner.released, "nothing of it stays in memory");
     }
 

@@ -279,6 +279,35 @@ class AiBlockedLifecycleTest {
         assertFalse(vaultMarks.onDisk().test(root.resolve(NAME)));
     }
 
+    /** dev-board#484: nothing is marked on the export itself; everything that asks for blocked files must find it all the same. */
+    @Test void aTranscriptWhoseRecordingIsKeptFromTheAiIsBlockedEverywhereAndStaysSoWhenTheRecordingIsDeleted() throws Exception {
+        ProjectFileAccessService previous = ProjectFileAccessService.decideSources(access);
+        try {
+            Path text = Files.writeString(root.resolve("转写稿.txt"), "转写正文");
+            long export = api(HttpMethod.POST, path("/import-local"), Map.of("sourcePath", Files.writeString(Files.createDirectories(
+                    temp.resolve("t" + matters)).resolve("导出稿.txt"), "转写正文").toString())).path("data").path("id").asLong();
+            assertTrue(read(export).contains("转写正文"));
+            files.updateTranscriptSources(export, null, String.valueOf(original));
+            assertNull(files.findById(export).orElseThrow().getAiBlocked());
+            assertFalse(read(export).contains("转写正文"));
+            assertTrue(access.aiBlockedFiles(project).stream().anyMatch(f -> f.getId() == export));
+            assertTrue(vaultMarks.onDisk().test(root.resolve("导出稿.txt"))); assertFalse(vaultMarks.onDisk().test(text));
+            String uid = files.findById(export).orElseThrow().getUid();
+            assertNotNull(uid); assertTrue(vaultMarks.current().uids().contains(uid));
+            allow(original); assertTrue(read(export).contains("转写正文"));
+            long zip = api(HttpMethod.POST, path("/batch/zip"), Map.of("fileIds", List.of(export))).path("data").path("id").asLong();
+            assertEquals(String.valueOf(original), files.findById(zip).orElseThrow().getTranscriptRecordings());
+            files.updateAiBlock(original, true, java.time.LocalDateTime.now(), null, null, false);
+            assertFalse(ProjectFileAccessService.canAiRead(files.findById(zip).orElseThrow()));
+            api(HttpMethod.DELETE, path("/" + original), Map.of());
+            api(HttpMethod.DELETE, path("/" + original + "/permanent"), Map.of());
+            assertTrue(files.findById(original).isEmpty());
+            assertFalse(read(export).contains("转写正文"));
+            assertFalse(ProjectFileAccessService.canAiRead(files.findById(zip).orElseThrow()));
+            allow(export); assertTrue(read(export).contains("转写正文"));
+        } finally { ProjectFileAccessService.decideSources(previous); }
+    }
+
     /** Version history hides both the current name and earlier names of a marked file in returned commit titles. */
     @Test void versionHistoryHidesOldFileNameInEarlierCommitTitles() throws Exception {
         api(HttpMethod.POST, "/api/projects/" + project + "/version/enable", Map.of());

@@ -78,7 +78,8 @@ public class MeetingRecordingController {
                 : files.findById(meeting.getAudioFileId());
         if (source.isEmpty()) return !fileAccess.isClient(meeting.getProjectId(), userId);
         return java.util.Objects.equals(meeting.getProjectId(), source.get().getProjectId())
-                && fileAccess.canRead(source.get(), userId);
+                && fileAccess.canRead(source.get(), userId)
+                && fileAccess.canReadTranscript(meeting.getProjectId(), meeting.getTranscriptAttemptId(), userId);
     }
 
     private Long requireMemberByMeeting(String sessionId, Long meetingId) {
@@ -172,6 +173,7 @@ public class MeetingRecordingController {
         if (!java.util.Objects.equals(projectId, source.getProjectId()))
             throw new ProjectFileAccessService.FileAccessDeniedException();
         MeetingRecording meeting = meetingService.findByAudioFile(projectId, fileId)
+                .filter(m -> canReadMeeting(m, userId))
                 .map(transcriptionService::attachProgress)
                 .orElse(null);
         Map<String, Object> result = new HashMap<>();
@@ -179,13 +181,17 @@ public class MeetingRecordingController {
         return result;
     }
 
-    /** Read-only original text; exactly the same source-file ACL as the recording. */
+    /** Read-only original text: the recording's ACL, then each original by the attempt it came from. */
     @GetMapping("/{meetingId}/originals")
     public java.util.List<java.util.Map<String, Object>> originals(
             @PathVariable Long meetingId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireMemberByMeeting(sessionId, meetingId);
-        return meetingService.originals(meetingId).stream().map(original -> {
+        Long userId = requireMemberByMeeting(sessionId, meetingId);
+        return meetingService.originals(meetingId).stream().filter(original -> {
+            String key = original.getAttemptKey();
+            return key == null || !key.startsWith("attempt:") || fileAccess.canReadTranscript(
+                    original.getProjectId(), key.substring("attempt:".length()), userId);
+        }).map(original -> {
             java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
             result.put("original", original);
             result.put("label", "historical_standardized".equals(original.getOrigin())
@@ -201,9 +207,11 @@ public class MeetingRecordingController {
     public MeetingRecording get(
             @PathVariable Long meetingId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireMemberByMeeting(sessionId, meetingId);
-        return transcriptionService.attachProgress(
-                transcriptionService.refreshIfNeeded(meetingService.get(meetingId)));
+        Long userId = requireMemberByMeeting(sessionId, meetingId);
+        MeetingRecording meeting = transcriptionService.refreshIfNeeded(meetingService.get(meetingId));
+        // The refresh may just have published text from another attempt
+        if (!canReadMeeting(meeting, userId)) throw new ProjectFileAccessService.FileAccessDeniedException();
+        return transcriptionService.attachProgress(meeting);
     }
 
     /** 结束录音。durationMs 可空（崩溃恢复补刀）。凭证已配则自动提交转写。 */
@@ -308,7 +316,7 @@ public class MeetingRecordingController {
 
     /** The prompt carries the title and the speakers; the AI is refused the transcript itself as well. */
     private void requireAiMayRead(MeetingRecording meeting) {
-        String refusal = ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, meeting.getAudioFileId());
+        String refusal = ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, meeting);
         if (refusal != null) throw new IllegalArgumentException(refusal);
     }
 

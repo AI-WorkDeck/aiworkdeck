@@ -343,7 +343,7 @@ class ExtractArchiveStagingTest {
         Path held = root.resolve("材料/附件");
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
             service.extractArchive(project, archive(), user);
-            held.toFile().setWritable(false);
+            assertTrue(held.toFile().setWritable(false));
             status.setRollbackOnly();
         });
         try {
@@ -353,7 +353,7 @@ class ExtractArchiveStagingTest {
             assertEquals(List.of(), unpacked());
             assertTrue(access.aiBlockedOnDisk(project, resolver).test(held.resolve("云杉协议1.txt")));
         } finally {
-            held.toFile().setWritable(true);
+            assertTrue(held.toFile().setWritable(true));
         }
         Thread.sleep(3200);
         localProjects.reconcileProject(project);

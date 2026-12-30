@@ -1623,7 +1623,7 @@ public class ProjectFileService {
 
         // dev-board#2801: earlier versions still hold the file, and going back to one must bring it back marked
         if (rememberedAiMarks != null && filePath != null && !Boolean.TRUE.equals(file.getIsFolder())
-                && ProjectFileAccessService.isAiMarked(file)) {
+                && ProjectFileAccessService.isKeptFromAi(file)) {
             com.checkba.model.entity.RememberedAiMark mark = new com.checkba.model.entity.RememberedAiMark();
             mark.setProjectId(file.getProjectId());
             mark.setFilePath(filePath);
@@ -1633,6 +1633,7 @@ public class ProjectFileService {
             rememberedAiMarks.save(mark);
         }
 
+        ProjectFileAccessService.beforePurge(file, projectFileRepository);
         // 删除数据库记录
         projectFileRepository.deleteById(fileId);
 
@@ -3632,7 +3633,7 @@ public class ProjectFileService {
         try {
             tmp = java.nio.file.Files.createTempFile("awd-zip-", ".zip");
             long[] totals = { 0L, 0L }; // entries, bytes
-            List<ProjectFile> blocked = new ArrayList<>(); // one blocked file makes the whole archive blocked (dev-board#2801)
+            List<ProjectFile> blocked = new ArrayList<>(); // one blocked file makes the whole archive blocked (dev-board#2801); transcript exports pass their sources on (dev-board#484)
             java.util.Set<String> used = new java.util.HashSet<>();
             try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(
                     java.nio.file.Files.newOutputStream(tmp), java.nio.charset.StandardCharsets.UTF_8)) {
@@ -3677,7 +3678,7 @@ public class ProjectFileService {
             }
             return;
         }
-        if (!ProjectFileAccessService.canAiRead(node)) blocked.add(node);
+        if (!ProjectFileAccessService.canAiRead(node) || node.getTranscriptSources() != null || node.getTranscriptRecordings() != null) blocked.add(node);
         zos.putNextEntry(new java.util.zip.ZipEntry(entryName));
         if (StringUtils.hasText(node.getFilePath())) {
             try (java.io.InputStream in = storageServiceFactory.getStorageService().load(node.getFilePath()).getInputStream()) {

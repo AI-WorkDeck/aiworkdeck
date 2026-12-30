@@ -217,6 +217,7 @@ public class OrphanParentReconciler {
             if (ProjectFileAccessService.isAiMarked(kept)) {
                 ProjectFileAccessService.inheritAiBlock(projectFileRepository, f, kept);
             }
+            ProjectFileAccessService.mergeSources(f, List.of(kept), projectFileRepository);
             changed += softDelete(f, "与 " + kept.getId() + " 是同一个位置的重复登记");
             joined.add(new DuplicateFileRows.Joined(kept, f));
         }

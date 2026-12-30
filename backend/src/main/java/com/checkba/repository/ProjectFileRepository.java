@@ -39,12 +39,14 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
      */
     List<ProjectFile> findByProjectId(Long projectId);
 
-    /** Rows that carry an AI mark, recycle bin included; ProjectFileAccessService.canAiRead decides (dev-board#2801). */
-    @Query("SELECT f FROM ProjectFile f WHERE f.projectId = :projectId AND (f.aiBlocked = true OR f.sensitiveMapping = true)")
+    /** Rows that carry an AI mark or depend on a transcript's sources, recycle bin included; ProjectFileAccessService.canAiRead decides (dev-board#2801). */
+    @Query("SELECT f FROM ProjectFile f WHERE f.projectId = :projectId AND (f.aiBlocked = true OR f.sensitiveMapping = true "
+            + "OR f.transcriptSources IS NOT NULL OR f.transcriptRecordings IS NOT NULL)")
     List<ProjectFile> findAiBlockedCandidates(@org.springframework.data.repository.query.Param("projectId") Long projectId);
 
     /** The same in every project: the team vault belongs to none of them. */
-    @Query("SELECT f FROM ProjectFile f WHERE f.aiBlocked = true OR f.sensitiveMapping = true")
+    @Query("SELECT f FROM ProjectFile f WHERE f.aiBlocked = true OR f.sensitiveMapping = true "
+            + "OR f.transcriptSources IS NOT NULL OR f.transcriptRecordings IS NOT NULL")
     List<ProjectFile> findAllAiBlockedCandidates();
 
     @Query("SELECT DISTINCT f.projectId FROM ProjectFile f WHERE f.aiBlocked = true AND f.aiBlockedAt >= :since")
@@ -59,6 +61,35 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
     @Query("UPDATE ProjectFile f SET f.aiBlocked = :blocked, f.aiBlockedAt = :at, f.aiRedactedFileId = :copyId, f.aiBlockGuessed = :guessed "
             + "WHERE f.id = :id AND (:undecidedOnly = false OR f.aiBlocked IS NULL)")
     int updateAiBlock(Long id, Boolean blocked, java.time.LocalDateTime at, Long copyId, Boolean guessed, boolean undecidedOnly);
+
+    /** The only way the transcript sources of a stored row change (dev-board#484). */
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE ProjectFile f SET f.transcriptSources = :sources, f.transcriptRecordings = :recordings WHERE f.id = :id")
+    int updateTranscriptSources(Long id, String sources, String recordings);
+
+    /** This project's files that hold words of a transcript, recycle bin included. */
+    @Query("SELECT f FROM ProjectFile f WHERE f.projectId = :projectId AND (f.transcriptSources IS NOT NULL OR f.transcriptRecordings IS NOT NULL)")
+    List<ProjectFile> findMadeFromTranscripts(Long projectId);
+
+    @Query("SELECT f FROM ProjectFile f WHERE f.uid = :uid AND (f.transcriptSources IS NOT NULL OR f.transcriptRecordings IS NOT NULL)")
+    List<ProjectFile> findMadeFromTranscriptsByUid(String uid);
+
+    /** Marks what was written from a recording, in every project. {@code recording} is the id in a pattern: %,id,% */
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE ProjectFile f SET f.aiBlocked = true, f.aiBlockedAt = :at WHERE f.transcriptRecordings IS NOT NULL "
+            + "AND CONCAT(',', f.transcriptRecordings, ',') LIKE :recording AND (f.aiBlocked IS NULL OR f.aiBlocked = false)")
+    int keepMadeFromRecording(String recording, java.time.LocalDateTime at);
+
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE MeetingRecording m SET m.audioKeptFromAi = true WHERE m.audioFileId = :audioFileId")
+    int keepTranscriptsOfRecording(Long audioFileId);
+
+    /** Whether a recording that has no row any more was kept from the AI when it was deleted. */
+    @Query("SELECT COUNT(m) > 0 FROM MeetingRecording m WHERE m.audioFileId = :audioFileId AND m.audioKeptFromAi = true")
+    boolean wasRecordingKeptFromAi(Long audioFileId);
 
     /**
      * 根据项目 ID 和父文件夹 ID 查询文件列表（按排序序号排序，排除已删除）

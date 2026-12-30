@@ -37,8 +37,9 @@ import java.util.regex.Pattern;
  * 同一位置的重复登记并成一条（dev-board#3044）：留最早那条，编号不变；其余几条的标记和设置并进来，
  * 指向它们的引用改指到留下的那条。哪些表改指、哪些不改，都登记在这里，
  * {@code DuplicateFileRowsTest} 对着全部实体核对，新加的引用字段不登记就过不了。
- * 字段名里看不出来、写在 JSON 里的有三处：表格文档的键和值、{@code TabularBatchSnapshot.beforeJson}、
- * {@code DocInsightEntity.retrievalJson}，由下面 moveIn 开头的几个方法改指。
+ * 字段名里看不出来、写在 JSON 里的有四处：表格文档的键和值、{@code TabularBatchSnapshot.beforeJson}、
+ * {@code DocInsightEntity.retrievalJson}、{@code MeetingTranscriptAttempt.termsJson}，由下面 moveIn 开头的几个方法改指。
+ * 案卷名单（{@code ProjectTranscriptVocabulary.termsJson}）不改：词条的校验值里含文件编号，改了也要律师重新选。
  */
 @Slf4j
 @Component
@@ -71,7 +72,8 @@ public class DuplicateFileRows {
     static final List<String> BY_UID = List.of("ImAttachment.sourceFileUid", "MobileCloudReceipt.fileUid");
     /** 一个字段里存一串 id：「1,2,3」或「[1,2,3]」。 */
     static final List<String> ID_LISTS = List.of("ShareholderMeetingCheck.voteResultFileIds", "ShareholderMeetingCheck.otherFileIds",
-            "DdSubmission.fileIdsJson", "DocFileLink.fileIdsJson", "ExtractionFile.groupFileIds");
+            "DdSubmission.fileIdsJson", "DocFileLink.fileIdsJson", "ExtractionFile.groupFileIds",
+            "ProjectFile.transcriptRecordings");
     /** 不改的，各有原因。 */
     static final Map<String, String> LEFT = Map.ofEntries(
             Map.entry("ProjectFileTextCache.fileId", "去掉那条的缓存随它删掉，留下那条有自己的"),
@@ -123,6 +125,7 @@ public class DuplicateFileRows {
             kept.setAiBlocked(false); // 律师改回过「可以给 AI 看」，不再推测
             ProjectFileAccessService.storeAiBlock(kept, files);
         }
+        ProjectFileAccessService.mergeSources(kept, dropped, files);
         long visible = all.stream().filter(ProjectFile::getClientVisible).count();
         if (visible > 0 && visible < all.size()) {
             kept.setClientVisible(false);
@@ -144,6 +147,7 @@ public class DuplicateFileRows {
             f.setParentId(to.getOrDefault(f.getParentId(), f.getParentId()));
             f.setAiRedactedFileId(to.getOrDefault(f.getAiRedactedFileId(), f.getAiRedactedFileId()));
             f.setSensitiveRecoveryFileId(to.getOrDefault(f.getSensitiveRecoveryFileId(), f.getSensitiveRecoveryFileId()));
+            if (f.getTranscriptRecordings() != null) f.setTranscriptRecordings(mapIds(f.getTranscriptRecordings(), to));
         }
     }
 
@@ -193,6 +197,7 @@ public class DuplicateFileRows {
         moveInTables(projects, to);
         moveInTableSnapshots(projects, to);
         moveInRetrievals(projects, to);
+        moveInTranscriptNames(projects, to);
         for (Joined j : joined) {
             String from = j.dropped().getWpsFileId();
             String kept = j.kept().getWpsFileId();
@@ -210,7 +215,7 @@ public class DuplicateFileRows {
         for (Joined j : joined) {
             ProjectFile gone = j.dropped();
             if (gone.getUid() == null || Boolean.TRUE.equals(gone.getIsFolder()) || gone.getFilePath() == null
-                    || !ProjectFileAccessService.isAiMarked(j.kept())) continue;
+                    || !ProjectFileAccessService.isKeptFromAi(j.kept())) continue;
             RememberedAiMark mark = new RememberedAiMark();
             mark.setProjectId(gone.getProjectId());
             mark.setFilePath(gone.getFilePath());
@@ -390,6 +395,34 @@ public class DuplicateFileRows {
             if (now.equals(row[1])) continue;
             em.createQuery("update DocInsightEntity e set e.retrievalJson = :now where e.id = :id")
                     .setParameter("now", now).setParameter("id", row[0]).executeUpdate();
+        }
+    }
+
+    /** 转写时用过哪些材料里的名字：材料的编号找不到，转写稿和由它写成的文件就一直不给 AI 和客户看。 */
+    private void moveInTranscriptNames(Set<Long> projects, Map<Long, Long> to) {
+        List<Object[]> rows = em.createQuery("select a.id, a.termsJson from MeetingTranscriptAttempt a where a.projectId in :projects and a.termsJson <> '[]'", Object[].class)
+                .setParameter("projects", projects).getResultList();
+        for (Object[] row : rows) {
+            String now = termFiles((String) row[1], to);
+            if (now.equals(row[1])) continue;
+            em.createQuery("update MeetingTranscriptAttempt a set a.termsJson = :now where a.id = :id")
+                    .setParameter("now", now).setParameter("id", row[0]).executeUpdate();
+        }
+    }
+
+    private static String termFiles(String json, Map<Long, Long> to) {
+        try {
+            if (!(JSON.readTree(json) instanceof ArrayNode terms)) return json;
+            boolean changed = false;
+            for (JsonNode term : terms) {
+                Long kept = keptId(term.get("fileId"), to);
+                if (kept == null) continue;
+                ((ObjectNode) term).put("fileId", kept);
+                changed = true;
+            }
+            return changed ? JSON.writeValueAsString(terms) : json;
+        } catch (JsonProcessingException notJson) {
+            return json;
         }
     }
 

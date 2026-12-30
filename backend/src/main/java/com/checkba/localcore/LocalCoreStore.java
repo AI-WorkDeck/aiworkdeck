@@ -353,6 +353,9 @@ public final class LocalCoreStore {
         // 与 ProjectFileAccessService.canRead 同一套规则
         if (access.client() && ((number(file, "userId") != actor.id() && !Boolean.TRUE.equals(file.get("clientVisible")))
                 || aiAssistantFile(c, file))) throw denied("FILE_FORBIDDEN", 403);
+        // Names from case materials may be in it (dev-board#484). Whether the client may see them is not decided twice: refused here.
+        if (access.client() && one(c, "SELECT id FROM project_file WHERE id=? AND transcript_sources IS NOT NULL", fileId) != null)
+            throw denied("FILE_FORBIDDEN", 403);
         Path path = resolvePath(project, file);
         boolean canWrite = access.writable() && !protectedOriginal(c, project, file, path);
         if (write && !canWrite) throw denied("FILE_READ_ONLY", 403);

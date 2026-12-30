@@ -113,7 +113,7 @@ public class ProjectService {
             "DocFileLink", "DocInsightFinding", "DocInsightEntity", "DocInsightRun", "ExtractionCell",
             "PluginDoc", "PluginAgentSession", "PluginJob", "TabularBatchSnapshot", "TabularCellComment",
             "TabularRowAssignment", "TabularTableShare", "TabularTemplate", "Tag", "ShareholderMeetingCheck",
-            "AssistantAssignmentRun", "AssistantAssignment", "UserAssistantMatter", "ImageAssetGeneration",
+            "AssistantAssignment", "UserAssistantMatter", "ImageAssetGeneration",
             "ProjectObjectLocalOnly", "ProjectObjectPlan",
             // Append-only only while the case exists; that the case was deleted is in the firm's own audit log.
             "TabularAuditEvent", "CollabEvent", "MessageCenterNotice");
@@ -476,9 +476,15 @@ public class ProjectService {
      * 抽取运行的行留着核对花费（{@link ProjectDeletionRetention}），问题和范围这些内容清空；没跑完的就此结束，
      * 不再占着发起人「同时最多几个」的名额。
      */
-    public static final String CLOSE_EXTRACTION_RUNS = "update ExtractionRun r set r.tableInstructions = null, r.columnsJson = null, r.scopeJson = null, r.error = null, "
-            + "r.finishedAt = case when r.status in ('queued', 'reading', 'awaiting_confirmation', 'running') then :now else r.finishedAt end, "
-            + "r.status = case when r.status in ('queued', 'reading', 'awaiting_confirmation', 'running') then 'cancelled' else r.status end "
+    public static final String CLOSE_EXTRACTION_RUNS = com.checkba.repository.ExtractionRunRepository.CLOSE_WITHOUT_CONTENT + "where r.projectId = :pid";
+    /**
+     * 助理交办的运行同样只留花费：正文、文件名和触发去重用的键清掉，没跑完的就此结束，不再被当作排队或在跑。
+     * 会话与运行编号不动，没结清的费用之后还要靠它们结清。
+     */
+    public static final String CLOSE_ASSIGNMENT_RUNS = "update AssistantAssignmentRun r set r.triggerDetail = null, r.failureMessage = null, r.did = null, "
+            + "r.needs = null, r.remarks = null, r.title = null, r.entryTag = null, r.idempotencyKey = concat('deleted:', cast(r.id as string)), "
+            + "r.finishedAt = case when r.status in ('QUEUED', 'RUNNING') then :now else r.finishedAt end, "
+            + "r.status = case when r.status in ('QUEUED', 'RUNNING') then 'FAILED' else r.status end "
             + "where r.projectId = :pid";
     /**
      * 对话与文件的内容（dev-board#2588 起只管助理工作区，dev-board#3020 起所有项目都删）：没有项目编号、或只删一部分的行。
@@ -693,8 +699,12 @@ public class ProjectService {
                         "delete from ChatSuggestion s where s.conversationId in (select m.conversationId from ProjectAiMessage m where m.projectId = :pid) or s.conversationId = :mark")
                 .setParameter("pid", id).setParameter("mark", "project-" + id)
                 .executeUpdate();
+        // dev-board#484: transcripts of its recordings may have been copied into other cases
+        ProjectFileAccessService.aiBlockedFiles(id, projectFileRepository)
+                .forEach(file -> ProjectFileAccessService.beforePurge(file, projectFileRepository));
         for (String rows : PROJECT_CONTENT) deleteWhere(rows, id);
-        entityManager.createQuery(CLOSE_EXTRACTION_RUNS).setParameter("pid", id).setParameter("now", LocalDateTime.now()).executeUpdate();
+        for (String close : List.of(CLOSE_EXTRACTION_RUNS, CLOSE_ASSIGNMENT_RUNS))
+            entityManager.createQuery(close).setParameter("pid", id).setParameter("now", LocalDateTime.now()).executeUpdate();
         // client_agent_doc（dev-board#3020）只存助手编号，趁 client_agent 还在先删。
         deleteWhere("ClientAgentDoc d where d.agentId in (select a.id from ClientAgent a where a.projectId = :pid)", id);
         deleteConversations(id);

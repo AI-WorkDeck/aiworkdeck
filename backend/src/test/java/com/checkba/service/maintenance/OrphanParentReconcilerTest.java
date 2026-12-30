@@ -42,6 +42,7 @@ class OrphanParentReconcilerTest {
     private static final long PROJECT_ID = 235L;
 
     @Autowired private ProjectFileRepository repo;
+    @Autowired private jakarta.persistence.EntityManager entities;
 
     private OrphanParentReconciler reconciler;
 
@@ -152,6 +153,26 @@ class OrphanParentReconcilerTest {
     }
 
     /** dev-board#3044：不管孤儿早还是根下那条早，标记都跟到留下的那条；进回收站的也带标，还原出来仍不给 AI 看。 */
+    /** Either row may come back from the recycle bin; both hold the same transcript (dev-board#484). */
+    @Test
+    void bothRowsKnowWhatTheFileWasWrittenFrom() {
+        String path = "projects/" + PROJECT_ID + "/转写稿.docx";
+        ProjectFile kept = row(null, false, "转写稿.docx", path), dropped = row(null, false, "转写稿.docx", path);
+        repo.updateTranscriptSources(kept.getId(), "a1", null);
+        repo.updateTranscriptSources(dropped.getId(), "a2", "77");
+        entities.clear();
+
+        reconciler.reconcile();
+        entities.flush();
+        entities.clear();
+
+        assertTrue(deleted(dropped));
+        assertEquals("a1,a2", reload(kept).getTranscriptSources());
+        assertEquals("77", reload(kept).getTranscriptRecordings());
+        assertEquals("a2,a1", reload(dropped).getTranscriptSources());
+        assertEquals("77", reload(dropped).getTranscriptRecordings());
+    }
+
     @Test
     void aMarkOnTheDroppedRowMovesToTheKeptOne() {
         String base = "projects/" + PROJECT_ID + "/";

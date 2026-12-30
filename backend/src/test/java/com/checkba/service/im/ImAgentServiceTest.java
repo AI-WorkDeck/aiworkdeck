@@ -436,6 +436,18 @@ class ImAgentServiceTest {
         assertFalse(prompt.get().contains("普通协议正文"),"without the check, nothing from a project");
     }
 
+    /** dev-board#484: the file has no mark of its own; its recording has one now. */
+    @Test void anAttachmentWrittenFromARecordingKeptFromTheAiIsNotRead() {
+        String uid=UUID.randomUUID().toString(),id=group();attach(id,"转写稿.txt","转写稿正文",uid);
+        var export=new com.checkba.model.entity.ProjectFile();export.setTranscriptRecordings("5");
+        when(projectFiles.findMadeFromTranscriptsByUid(uid)).thenReturn(List.of(export));
+        var previous=com.checkba.service.ProjectFileAccessService.decideSources(null);
+        try {
+            long source=send(owner,id,"总结附件");reply(owner,id,source);jobs.remove().run();
+            assertFalse(prompt.get().contains("转写稿正文"),prompt.get());
+        } finally {com.checkba.service.ProjectFileAccessService.decideSources(previous);}
+    }
+
     @Test void anAttachmentMarkedBetweenTheQuestionAndTheAnswerIsNotSentOut() {
         String uid=UUID.randomUUID().toString(),id=group();attach(id,"协议.txt","协议原件正文",uid);
         when(projectFiles.isAiBlockedUid(uid)).thenReturn(false,true);

@@ -1098,6 +1098,9 @@ public class LocalProjectService {
                     duplicateRows.rememberMarks(joined);
                 }
                 DuplicateFileRows.repointLoaded(rawRows, joined);
+                // 改指之后再做：并掉的录音已由留下那条接着管，这里只剩真正删掉的
+                rawRows.stream().filter(f -> idsToPurge.contains(f.getId()))
+                        .forEach(f -> ProjectFileAccessService.beforePurge(f, projectFileRepository));
                 for (int i = 0; i < purgeList.size(); i += BATCH_SAVE_CHUNK_SIZE) {
                     List<Long> chunk = purgeList.subList(i, Math.min(i + BATCH_SAVE_CHUNK_SIZE, purgeList.size()));
                     projectFileRepository.deleteAllByIdInBatch(chunk);

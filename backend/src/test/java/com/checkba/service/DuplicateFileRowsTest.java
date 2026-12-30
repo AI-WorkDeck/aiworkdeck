@@ -3,7 +3,10 @@
 package com.checkba.service;
 
 import com.checkba.model.entity.*;
+import com.checkba.repository.MeetingTranscriptAttemptRepository;
 import com.checkba.repository.ProjectFileRepository;
+import com.checkba.service.meeting.TranscriptSources;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +14,7 @@ import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabas
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -36,6 +40,7 @@ class DuplicateFileRowsTest {
     @Autowired ProjectFileRepository files;
     @Autowired DuplicateFileRows duplicates;
     @Autowired EntityManager em;
+    @Autowired MeetingTranscriptAttemptRepository attempts;
 
     private ProjectFile file(java.util.function.Consumer<ProjectFile> with) {
         ProjectFile f = new ProjectFile();
@@ -73,7 +78,7 @@ class DuplicateFileRowsTest {
         for (var entity : em.getMetamodel().getEntities()) {
             for (var field : entity.getAttributes()) {
                 if (field.getJavaType() != Long.class && field.getJavaType() != long.class && field.getJavaType() != String.class) continue;
-                if (field.getName().matches("(?i).*(file_?(id|uid)s?(json)?|folderid)")) found.add(entity.getName() + "." + field.getName());
+                if (field.getName().matches("(?i).*(file_?(id|uid)s?(json)?|folderid|transcriptRecordings)")) found.add(entity.getName() + "." + field.getName());
             }
         }
         assertEquals(known, found);
@@ -232,6 +237,39 @@ class DuplicateFileRowsTest {
         assertEquals("{\"source\":\"project\",\"fileId\":" + d + "0,\"fileName\":\"别的.txt\"}", em.find(DocInsightEntity.class, other).getRetrievalJson());
         assertEquals("{\"rv:" + k + ":c1\":{\"v\":\"旧\"},\"rv:" + k + ":c2\":null,\"rv:" + k + ":c3\":{\"v\":\"留下的\"},\"rv:900:c1\":null}",
                 em.find(TabularBatchSnapshot.class, "S1").getBeforeJson());
+    }
+
+    /** 由录音写成的文件（dev-board#484）：并掉的是它自己、那段录音，或转写时取过名字的材料，都不能让它变成可读或再也不可读。 */
+    @Test void aTranscriptStillKnowsItsRecordingAndMaterials() {
+        ProjectFile material = file(f -> f.setName("名单.docx")), material2 = file(f -> f.setName("名单.docx"));
+        ProjectFile audio = file(f -> f.setName("会议.m4a")), audio2 = file(f -> f.setName("会议.m4a"));
+        MeetingRecording meeting = new MeetingRecording();
+        meeting.setProjectId(7L);
+        meeting.setId(1L);
+        MeetingTranscriptAttempt attempt = MeetingTranscriptAttempt.start(meeting, "platform", null);
+        ReflectionTestUtils.setField(attempt, "delivery", MeetingTranscriptAttempt.ACCEPTED);
+        ReflectionTestUtils.setField(attempt, "termsJson", "[{\"id\":\"t\",\"text\":\"林青\",\"source\":\"MATERIAL\",\"fileId\":" + material2.getId()
+                + ",\"sourceVersion\":\"v\",\"start\":0,\"end\":2,\"enteredBy\":1,\"excluded\":false},"
+                + "{\"id\":\"m\",\"text\":\"手填\",\"source\":\"MANUAL\",\"fileId\":null,\"start\":-1,\"end\":-1,\"enteredBy\":1,\"excluded\":false}]");
+        em.persist(attempt);
+        ProjectFile export = file(f -> f.setTranscriptSources("a-old"));
+        ProjectFile export2 = file(f -> { f.setTranscriptSources(attempt.getAttemptId()); f.setTranscriptRecordings("5," + audio2.getId()); });
+        List<ProjectFile> loaded = new ArrayList<>(List.of(export));
+
+        DuplicateFileRows.mergeFields(files, export, List.of(export2));
+        List<DuplicateFileRows.Joined> joined = List.of(new DuplicateFileRows.Joined(export, export2),
+                new DuplicateFileRows.Joined(material, material2), new DuplicateFileRows.Joined(audio, audio2));
+        duplicates.repoint(joined);
+        DuplicateFileRows.repointLoaded(loaded, joined);
+        em.flush();
+        em.clear();
+
+        ProjectFile now = files.findById(export.getId()).orElseThrow();
+        assertEquals("a-old," + attempt.getAttemptId(), now.getTranscriptSources());
+        assertEquals("5," + audio.getId(), now.getTranscriptRecordings());
+        assertEquals("5," + audio.getId(), loaded.get(0).getTranscriptRecordings());
+        assertEquals(Optional.of(Set.of(new TranscriptSources.Material(7L, material.getId()))),
+                new TranscriptSources(attempts, null, new ObjectMapper()).materials(7L, List.of(attempt.getAttemptId())));
     }
 
     private DocInsightEntity mention(String retrieval) {
