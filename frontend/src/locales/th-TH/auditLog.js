@@ -66,6 +66,7 @@ export default {
     "PROJECT_MEMBER_ADDED": "เพิ่มสมาชิกโปรเจกต์",
     "PROJECT_MEMBER_REMOVED": "ลบสมาชิกโปรเจกต์",
     "PROJECT_MEMBER_ROLE_CHANGED": "เปลี่ยนบทบาทสมาชิกโปรเจกต์",
+    "PROJECT_OWNER_CHANGED": "เปลี่ยนผู้รับผิดชอบโครงการ",
     "CLIENT_INVITE_ISSUED": "ออกรหัสเข้าถึงสำหรับลูกความ",
     "CLIENT_PORTAL_LOGIN": "ลูกความเข้าสู่ระบบพอร์ทัล",
     "CLIENT_PORTAL_CHAT_JOINED": "ลูกความเข้าร่วมแชตโครงการในพอร์ทัล",

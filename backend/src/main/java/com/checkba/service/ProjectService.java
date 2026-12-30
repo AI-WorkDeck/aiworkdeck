@@ -111,7 +111,7 @@ public class ProjectService {
     private static final List<String> PROJECT_SCOPED_ENTITIES = List.of(
             "ProjectTranscriptVocabulary", "ProjectTranscriptConsent",
             "MeetingTranscriptOriginal", "MeetingTranscriptAttempt", "MeetingRecording", "ProjectMember", "ProjectFile", "HandDeletedFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
-            "ProjectMemory", "ProjectInvitation", "ProjectRemote", "ProjectTask",
+            "ProjectMemory", "ProjectInvitation", "ProjectHandoverRequest", "ProjectRemote", "ProjectTask",
             "ProjectAiMessage", "EvidenceLink", "WorkSession", "TencentMeetingRecord",
             "ContractReviewRun", "ContractReviewStandard", "DdSubmission", "DdNotification", "DdAiJob", "DdMaterialMirror", "DdRequest",
             // The client assistant, the row its own code locks last at the end. What it cost stays (ProjectDeletionRetention).
