@@ -63,7 +63,13 @@ class CloudOwnerlessTest {
         assertEquals("OWNERLESS", st.get("ownerState"));
         assertEquals(3L, st.get("ownerRevision"));
         assertEquals(true, st.get("canClaim"));
+        assertEquals(false, st.get("firmMatter"));
         assertEquals("OWNERLESS", cloud.cloudStatus(7L, 42L).get("ownerState"), "the local snapshot keeps what was last seen");
+    }
+
+    @Test void aFirmsMatterIsRecognisable() {
+        details = details("OWNERLESS", false).replace("}", ",\"firmMatter\":true}");
+        assertEquals(true, cloud.checkCloud(7L).get("firmMatter"));
     }
 
     @Test void aProjectWithAnOwnerCostsNoExtraRequest() {

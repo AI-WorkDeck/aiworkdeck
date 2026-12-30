@@ -105,7 +105,9 @@ public class GitHttpController {
             if(handover==null||!(state.get("cloudAccess") instanceof java.util.Map<?,?> cloud)
                     ||!com.checkba.service.ProjectOwnershipGuard.OwnerlessProjectException.REASON.equals(cloud.get("reason")))return state;
             var shown=new java.util.LinkedHashMap<Object,Object>(cloud);
-            shown.put("canClaim",handover.standing(projectOwnerTarget(target),who.userId()).canClaim());
+            var standing=handover.standing(projectOwnerTarget(target),who.userId());
+            shown.put("canClaim",standing.canClaim());
+            shown.put("firmMatter",standing.firmMatter());
             return java.util.Map.of("cloudAccess",shown);
         }
         catch(GitAccessDeniedException denied){response.sendError(denied.statusCode());return null;}

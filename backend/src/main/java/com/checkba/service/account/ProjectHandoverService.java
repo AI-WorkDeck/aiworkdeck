@@ -44,11 +44,16 @@ import java.util.TreeSet;
  */
 @Service
 public class ProjectHandoverService {
-    /** @param canAssign only ever true for an administrator of the firm the matter belongs to */
-    public record Standing(String ownerState, long ownerRevision, boolean canClaim, boolean canAssign) {}
+    /**
+     * @param canAssign only ever true for an administrator of the firm the matter belongs to
+     * @param firmMatter without an owner, and its firm names the next one
+     */
+    public record Standing(String ownerState, long ownerRevision, boolean canClaim, boolean canAssign, boolean firmMatter) {}
 
-    /** A matter of the firm that waits for a new owner. */
-    public record Ownerless(Long id, String name, long ownerRevision) {}
+    /** A matter of the firm that waits for a new owner, with the members who could become it. */
+    public record Ownerless(Long id, String name, long ownerRevision, List<Candidate> candidates) {}
+
+    public record Candidate(Long userId, String name, String role) {}
 
     /** Why ownership did not change; {@link #kind} is stable for clients. */
     public static final class HandoverException extends RuntimeException {
@@ -100,9 +105,9 @@ public class ProjectHandoverService {
         Project project = projects.findById(projectId).orElseThrow(ProjectHandoverService::notEligible);
         long revision = revision(project);
         String state = desktop ? Project.OWNER_ACTIVE : state(project);
-        if (!Project.OWNER_OWNERLESS.equals(state)) return new Standing(state, revision, false, false);
-        if (project.getFirmId() != null) return new Standing(state, revision, false, permissions.managesMembers(projectId, user));
-        return new Standing(state, revision, eligible(project, user), false);
+        if (!Project.OWNER_OWNERLESS.equals(state)) return new Standing(state, revision, false, false, false);
+        if (project.getFirmId() != null) return new Standing(state, revision, false, permissions.managesMembers(projectId, user), true);
+        return new Standing(state, revision, eligible(project, user), false, false);
     }
 
     /** The matters without an owner of the firm this person administers; empty for everyone else. */
@@ -117,7 +122,36 @@ public class ProjectHandoverService {
             return List.of();
         }
         if (member == null || !member.firmAdmin() || member.firmId() == null) return List.of();
-        return projects.findOwnerlessOfFirm(member.firmId()).stream().map(p -> new Ownerless(p.getId(), p.getName(), revision(p))).toList();
+        return projects.findOwnerlessOfFirm(member.firmId()).stream().map(p -> new Ownerless(p.getId(), p.getName(), revision(p),
+                closures.editors(p.getId(), p.getUserId()).entrySet().stream().map(e -> new Candidate(e.getKey(), name(e.getKey()), e.getValue())).toList())).toList();
+    }
+
+    /**
+     * What the firm's administrator does from the page the website and the desktop app share. The desktop app passes on
+     * only ordinary answers, so a refusal becomes one of the exceptions that page already shows in words.
+     */
+    public Map<String, Object> firmAction(Long admin, String action, Map<String, Object> params) {
+        try {
+            Long project = number(params, "projectId");
+            if (!"list".equals(action) && (project == null || administeredFirm(project, admin) == null)) throw notEligible();
+            switch (action) {
+                case "list" -> { return Map.of("projects", ownerlessOfFirm(admin)); }
+                case "addMember" -> permissions.addMember(project, String.valueOf(params.get("identifier")), "PARTICIPANT", admin);
+                case "assign" -> {
+                    Long expected = number(params, "expectedOwnerRevision");
+                    if (!Boolean.TRUE.equals(params.get("confirmed")) || expected == null) throw notConfirmed();
+                    assign(project, admin, number(params, "targetUserId"), expected);
+                }
+                default -> throw notEligible();
+            }
+            return Map.of();
+        } catch (HandoverException refused) {
+            throw new IllegalStateException(refused.getMessage(), refused);
+        }
+    }
+
+    private static Long number(Map<String, Object> params, String key) {
+        return params.get(key) instanceof Number n ? n.longValue() : null;
     }
 
     /** The person takes over a project that belongs to no firm. */
@@ -127,14 +161,17 @@ public class ProjectHandoverService {
 
     /** An administrator of the matter's firm names a member who can already edit it as its owner. */
     public Standing assign(Long projectId, Long admin, Long target, long expectedRevision) {
-        String firm;
+        String firm = administeredFirm(projectId, admin);
+        if (firm == null || target == null) throw notEligible();
+        return change(projectId, admin, target, expectedRevision, firm);
+    }
+
+    private String administeredFirm(Long projectId, Long admin) {
         try {
-            firm = permissions.administeredFirm(projectId, admin);
+            return permissions.administeredFirm(projectId, admin);
         } catch (DirectoryUnavailableException e) {
             throw directoryUnavailable();
         }
-        if (firm == null || target == null) throw notEligible();
-        return change(projectId, admin, target, expectedRevision, firm);
     }
 
     /** @param firm the firm {@code actor} administers, or null when they take the project over themselves */
@@ -158,7 +195,7 @@ public class ProjectHandoverService {
             if (member == null || !locked.contains(actor)) throw notEligible();
             String state = state(project);
             if (Project.OWNER_ACTIVE.equals(state)) {
-                if (owner.equals(project.getUserId()) && revision(project) == expected + 1) return new Standing(state, revision(project), false, false);
+                if (owner.equals(project.getUserId()) && revision(project) == expected + 1) return new Standing(state, revision(project), false, false, false);
                 throw new HandoverException("owner_changed", HttpStatus.CONFLICT, "handover.taken", Map.of("name", name(project.getUserId())));
             }
             if (!Project.OWNER_OWNERLESS.equals(state))
@@ -188,7 +225,7 @@ public class ProjectHandoverService {
                 messages.publishAuthorizedBusiness("project-handover", AccountClosureText.get("handover.source", Map.of()), actor,
                         told.subList(from, Math.min(from + 100, told.size())), projectId, "owner:" + projectId + ":" + project.getOwnerRevision(),
                         "owner_changed", title.length() > 256 ? title.substring(0, 256) : title, "", "none", Map.of());
-            return new Standing(Project.OWNER_ACTIVE, expected + 1, false, false);
+            return new Standing(Project.OWNER_ACTIVE, expected + 1, false, false, false);
         });
     }
 

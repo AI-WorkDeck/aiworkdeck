@@ -1331,7 +1331,7 @@ public class CloudSyncService {
      */
     /** membersVersion (C48): a fingerprint of the member list (username + role), so the page re-reads members only on a change. */
     record RemoteRole(String myRole, String ownerName, long expiresAt, String membersVersion,
-                      String ownerState, Long ownerRevision, boolean canClaim) {
+                      String ownerState, Long ownerRevision, boolean canClaim, boolean firmMatter) {
         boolean ownerless() { return Project.OWNER_OWNERLESS.equals(ownerState); }
 
         /** Only for a project whose owner closed their account; older libraries never say (dev-board#2715). */
@@ -1340,6 +1340,7 @@ public class CloudSyncService {
             m.put("ownerState", ownerState);
             m.put("ownerRevision", ownerRevision);
             m.put("canClaim", canClaim);
+            m.put("firmMatter", firmMatter);
         }
     }
 
@@ -1377,7 +1378,8 @@ public class CloudSyncService {
                         conn.getServerUrl() + "/api/projects/" + remote.getRemoteProjectId(), conn.getDeviceToken())) : new JSONObject();
                 role = new RemoteRole(mine, owner, System.currentTimeMillis() + REMOTE_ROLE_TTL_MS,
                         Integer.toHexString(String.join("\n", who).hashCode()),
-                        project.getStr("ownerState"), project.getLong("ownerRevision"), project.getBool("canClaim", false));
+                        project.getStr("ownerState"), project.getLong("ownerRevision"), project.getBool("canClaim", false),
+                        project.getBool("firmMatter", false));
                 remoteRoleCache.put(projectId, role);
             }
             if (role.myRole() != null) m.put("myRole", role.myRole());

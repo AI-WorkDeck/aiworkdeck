@@ -40,6 +40,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -79,6 +80,7 @@ public class ProjectHandoverTest {
     @MockBean LawFirmAuthority firms;
     @SpyBean CloudStorageQuotaService quota;
 
+    @Autowired com.checkba.service.lawfirm.LawFirmCloudService firmCloud;
     @Autowired com.checkba.controller.ProjectHandoverController handoverController;
     @Autowired com.checkba.controller.ProjectController projectController;
     @Autowired com.checkba.config.GlobalExceptionHandler advice;
@@ -104,7 +106,7 @@ public class ProjectHandoverTest {
     void onlyAdminsMayTakeOverWhileThereIsOne() {
         Case c = ownerless(null);
         Long admin = member(c, "ADMIN"), writer = member(c, "PARTICIPANT");
-        assertEquals(new Standing("OWNERLESS", 1, true, false), handover.standing(c.project, admin));
+        assertEquals(new Standing("OWNERLESS", 1, true, false, false), handover.standing(c.project, admin));
         assertFalse(handover.standing(c.project, writer).canClaim());
         refused("not_eligible", 403, () -> handover.claim(c.project, writer, 1));
         assertEquals(c.owner, projects.readOwnerId(c.project));
@@ -148,7 +150,7 @@ public class ProjectHandoverTest {
     void anUndecidedProjectCannotBeTakenOver() {
         Case c = project("UNVERIFIED", null);
         Long admin = member(c, "ADMIN");
-        assertEquals(new Standing("UNVERIFIED", 1, false, false), handover.standing(c.project, admin));
+        assertEquals(new Standing("UNVERIFIED", 1, false, false, false), handover.standing(c.project, admin));
         refused("ownership_unverified", 409, () -> handover.claim(c.project, admin, 1));
     }
 
@@ -176,7 +178,7 @@ public class ProjectHandoverTest {
         Case c = ownerless(null);
         Long writer = member(c, "PARTICIPANT");
         Standing after = handover.claim(c.project, writer, 1);
-        assertEquals(new Standing("ACTIVE", 2, false, false), after);
+        assertEquals(new Standing("ACTIVE", 2, false, false, false), after);
         Project p = projects.findById(c.project).orElseThrow();
         assertEquals(writer, p.getUserId());
         assertEquals(writer, p.getCloudBillingOwnerId());
@@ -271,7 +273,7 @@ public class ProjectHandoverTest {
     void anAdministratorOfTheSameFirmAssignsAnOwnerWithoutBecomingOneOrAMember() {
         Case c = ownerless("firm-a");
         Long boss = firmAdmin("firm-a"), writer = member(c, "PARTICIPANT");
-        assertEquals(new Standing("OWNERLESS", 1, false, true), handover.standing(c.project, boss));
+        assertEquals(new Standing("OWNERLESS", 1, false, true, true), handover.standing(c.project, boss));
         assertEquals("ACTIVE", handover.assign(c.project, boss, writer, 1).ownerState());
         assertEquals(writer, projects.readOwnerId(c.project));
         assertEquals("firm-a", projects.findById(c.project).orElseThrow().getFirmId());
@@ -344,8 +346,89 @@ public class ProjectHandoverTest {
         assertEquals(1, project.path("ownerRevision").asLong());
         assertTrue(project.path("canClaim").asBoolean());
         assertFalse(project.path("canAssign").asBoolean(true));
+        assertFalse(project.path("firmMatter").asBoolean(true));
         assertFalse(as(reader, get("/api/projects/" + c.project), 200).path("canClaim").asBoolean(true));
         assertTrue(project.path("firmId").isMissingNode());
+    }
+
+    @Test
+    void colleaguesInAFirmsMatterLearnThatTheFirmNamesItsOwner() throws Exception {
+        Case c = ownerless("firm-a"), owned = project(null, "firm-a");
+        JsonNode matter = as(member(c, "ADMIN"), get("/api/projects/" + c.project), 200);
+        assertTrue(matter.path("firmMatter").asBoolean());
+        assertFalse(matter.path("canClaim").asBoolean(true));
+        assertFalse(as(owned.owner, get("/api/projects/" + owned.project), 200).path("firmMatter").asBoolean(true),
+                "which firm a matter belongs to only matters while it has no owner");
+    }
+
+    // ---------- the firm's administrator, through the entry point the website and the desktop app share ----------
+
+    @Test
+    void theFirmsAdministratorSeesEachWaitingMatterWithWhoCouldOwnIt() {
+        String firm = "firm-" + SEQ.incrementAndGet();
+        Case c = ownerless(firm);
+        ownerless("firm-other");
+        Long boss = firmAdmin(firm), writer = member(c, "PARTICIPANT");
+        member(c, "READ_ONLY");
+        member(c, "CLIENT_VIEW");
+        JsonNode list = firmCloud(boss, "list", Map.of()).path("projects");
+        assertEquals(1, list.size(), list.toString());
+        assertEquals(c.project, list.get(0).path("id").asLong());
+        assertEquals(1, list.get(0).path("ownerRevision").asLong());
+        assertEquals(1, list.get(0).path("candidates").size(), list.toString());
+        assertEquals(writer, list.get(0).path("candidates").get(0).path("userId").asLong());
+        assertEquals("synthetic " + writer, list.get(0).path("candidates").get(0).path("name").asText());
+    }
+
+    @Test
+    void theFirmsAdministratorAddsSomeoneAndNamesThemTheOwner() {
+        String firm = "firm-" + SEQ.incrementAndGet();
+        Case c = ownerless(firm);
+        Long boss = firmAdmin(firm), newcomer = user(null);
+        firmCloud(boss, "addMember", Map.of("projectId", c.project, "identifier", users.findById(newcomer).orElseThrow().getUsername()));
+        assertEquals("PARTICIPANT", members.readRole(c.project, newcomer).orElseThrow());
+
+        Map<String, Object> choice = Map.of("projectId", c.project, "targetUserId", newcomer, "expectedOwnerRevision", 1);
+        assertThrows(IllegalStateException.class, () -> firmCloud(boss, "assign", choice), "not confirmed");
+        assertEquals("OWNERLESS", projects.readOwnerState(c.project));
+        Map<String, Object> confirmed = new java.util.HashMap<>(choice);
+        confirmed.put("confirmed", true);
+        firmCloud(boss, "assign", confirmed);
+        assertEquals(newcomer, projects.readOwnerId(c.project));
+        assertEquals(0, firmCloud(boss, "list", Map.of()).path("projects").size());
+    }
+
+    @Test
+    void aRefusalReachesTheAdministratorInWords() {
+        String firm = "firm-" + SEQ.incrementAndGet();
+        Case c = ownerless(firm);
+        Long boss = firmAdmin(firm), writer = member(c, "ADMIN");
+        // The desktop app relays only what comes back as an ordinary answer, so this must not be an HTTP error of its own.
+        String said = assertThrows(IllegalStateException.class, () -> firmCloud(boss, "assign",
+                Map.of("projectId", c.project, "targetUserId", writer, "expectedOwnerRevision", 7, "confirmed", true))).getMessage();
+        assertEquals(AccountClosureText.get("handover.changed", Map.of()), said);
+    }
+
+    @Test
+    void nobodyElseInTheFirmReachesThese() {
+        String firm = "firm-" + SEQ.incrementAndGet();
+        Case c = ownerless(firm);
+        Long writer = member(c, "ADMIN"), foreign = firmAdmin(firm + "-other");
+        doReturn(new LawFirmAuthority.Member(writer, "acc", firm, "synthetic", false)).when(firms).current(writer);
+        for (Long who : List.of(writer, foreign)) {
+            assertEquals(0, firmCloud(who, "list", Map.of()).path("projects").size());
+            assertThrows(RuntimeException.class, () -> firmCloud(who, "assign",
+                    Map.of("projectId", c.project, "targetUserId", writer, "expectedOwnerRevision", 1, "confirmed", true)));
+            assertThrows(RuntimeException.class, () -> firmCloud(who, "addMember",
+                    Map.of("projectId", c.project, "identifier", users.findById(user(null)).orElseThrow().getUsername())));
+        }
+        assertEquals("OWNERLESS", projects.readOwnerState(c.project));
+        assertEquals("cloud", firmCloud.featureOf("cloud.ownerless.assign"));
+        assertFalse(firmCloud.pluginMayCall("lawfirm-management", "cloud.ownerless.assign"), "a plugin can't name owners");
+    }
+
+    private JsonNode firmCloud(Long user, String action, Map<String, Object> params) {
+        return mapper.valueToTree(firmCloud.execute(user, "cloud.ownerless." + action, params));
     }
 
     @Test
@@ -397,6 +480,7 @@ public class ProjectHandoverTest {
         assertEquals("project_ownerless", state.path("reason").asText());
         assertFalse(state.path("canWrite").asBoolean(true));
         assertTrue(state.path("canClaim").asBoolean());
+        assertFalse(state.path("firmMatter").asBoolean(true));
         assertFalse(gitState(c.project, reader).path("canClaim").asBoolean(true));
         assertTrue(gitState(owned.project, owned.owner).path("canClaim").isMissingNode());
     }
