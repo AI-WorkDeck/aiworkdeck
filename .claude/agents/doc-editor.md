@@ -15,6 +15,15 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 - 引擎的保存快照事件可能先清除宿主 dirty。检查拒绝时 `LibreOfficeEditor.noteInvalidDocxSave` 恢复 dirty、暂停自动重试，并显示二十种语言的原文件未动及逐步撤销最近编辑、每次重试保存的说明；下一次实际编辑会重新启动正常自动保存，无新编辑不重试；成功后清除提示。标签关闭须明确选择放弃，项目离开失败弹框并保留编辑器，应用退出失败会中止退出；原生菜单关闭项目也须经过 leaveWorkbench。
 - 回归：`tests/lowa-unit/docx-save-guard.test.mjs`、`tests/project-home/libre-save-recovery.test.mjs`；真实引擎入口 `tests/lowa-e2e/docx-save-integrity.mjs`，原生宏 `desktop/tests/native-docx-save-roundtrip.py` 与 `docx-save-native-guard.mjs`。17 组历史合成输入及操作保存在 `tests/lowa-e2e/fixtures/docx-save/`；必须逐次检查中间保存，不能只检查最终稿。另有无链接对照、Word 结构目录、交叉引用和脚注段落操作。`docx-save-carried-parts.mjs` 覆盖异常透传部件，`docx-save-repair-benchmark.mjs` 测 5/15/30 MiB、密集域/链接及未结束标记。LOWA 导出丢失嵌入 XLSX（保留预览图）的独立 P1 为 dev-board#2891，不由 XML 保存检查修复。
 
+## Word 自动内容（域）不自行重算（dev-board#3118）
+
+- 规则：文件里原来显示什么，打开、排版、存盘后仍是什么；只有用户按 F9 才重算。PAGE、NUMPAGES、SECTION、SECTIONPAGES 仍随版面变。新插入的引用、题注、目录由引擎照常显示。
+- 打开前 `utils/docxFieldText.js` 的 `holdFields` 把引擎会算错或弄丢的域改名为 `ADDIN awd / awdx / awdw`，原代码存在名字后面；存盘时 `docxSaveGuard` 调 `releaseFields` 还原。读不回编码就拒存，不能放宽。REF、PAGEREF、NOTEREF、SEQ 仍是活域，由 `office_thread.js` 记住原文字并在引擎重算后写回（`settleFieldTexts` / `restoreFieldTexts`）。
+- F9 经 `fieldUpdateDispatch` 先交引擎，再由 `updateHeldFields` 更新表格公式、日期和文档属性；算不准的保留原文字。
+- 域代码区里出现普通文字（`w:t`）一律算坏文件（`fieldCodeCheck`）。链接以域开头、后面的字被写进域代码区时由 `repairFieldStart` 移回；认不准的（例如两位作者的修订叠在同一处）拒存；页码后面紧跟脚注号、图片或公式的链接也拒存，因为引擎会把它们重复写出。
+- 目录、图表目录里的条目还没有保护。
+- 验证：`tests/lowa-unit/docx-field-text.test.mjs`、`docx-field-start.test.mjs`；真引擎逐字比对 `node tests/lowa-e2e/docx-roundtrip.mjs <文件夹> --out <文件夹>`，只比两个文件用 `python3 tests/lowa-e2e/docx-full-text.py 改前.docx 改后.docx`。
+
 ## Desktop text comparison isolation (dev-board2446)
 
 The desktop main application forbids workers because Chromium can attribute their requests to the privileged owner frame. `DocDiffViewer.vue` keeps its toolbar but sends text/options through `desktopDiffFrame.js` to an owned, separate loopback iframe served by `zetaoffice-server.js`. Monaco runs there with no preload/backend authority; messages bind source, origin, lifecycle and revision. Document text remains in memory. H5/server comparison is unchanged. The exact Monaco worker HTTP path is the only canvas worker source, with restrictive response CSP. File-worker exceptions are unsafe because Electron does not deliver their response policy reliably. `desktop/tests/doc-diff-worker-policy.electron.cjs` covers actual changed documents, controls, multiple panes, lifecycle, worker attacks and responsiveness; LOWA remains in its existing editor partition.
