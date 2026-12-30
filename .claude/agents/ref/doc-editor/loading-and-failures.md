@@ -35,3 +35,13 @@
 加载中的 guest 容器用 `opacity:0;pointer-events:none` 隐藏独立合成层，保持真实尺寸与布局，不用 `display:none` 或固定延时。空白与备胎也先准备；备胎过继时重新确认新布局。已有工具栏的就地重载继续按 `reapplyChrome` 保留用户当前原生菜单逃生开关，首次确认不能把该开关强行关闭。工具栏字体/样式清单继续后台读取，不参与这一显示屏障。
 
 回归：`tests/toolbar/first-paint-chrome.test.mjs`（真实组件方法的延迟/失败/旧世代/备胎/逃生开关，`CHROME_EDITOR_SOURCE` 可还原旧源码负对照）；`tests/lowa-e2e/first-paint-chrome.mjs` 使用实际 Vue 显示门与 LOWA，覆盖四种冷启动、原生可见性读回、逐帧 CSS 状态及前后截图。后者是小宿主验证，不等同完整工作台、正式 Electron 或 Windows；实际运行结果以本卡落实记录为准。
+
+## 打开时有修订没认到的提示（dev-board#3136）
+
+有些 docx 里的修订，引擎装载时就丢了（表格里的段落带 `w:framePr`、首字下沉等）：插入的字成了普通正文，已删除的字也变回正文。`LibreOfficeEditor.loadDocument` 成功后调 `checkRevisionsShown(bytes)`，不 await：`ready` 之后才在后台比一次，少了就出提示条（`editor.revisionsNotShown`，能关，同一次打开只出一次，换文件清掉，真重载重新比）。
+
+- 判定在 `utils/docxRevisionCheck.js`：原文件的插入/删除文字、被插入/删除的段落标记、整行修订，与只读命令 `get_opened_revisions` 读到的比。按字符的多重集比，**不比处数**：引擎会合并相邻的同作者修订，也会把同文字的删加插记成移动。
+- 不算丢：只有格式修订、只有空格/图片/域、单元格级 `cellIns`/`cellDel`、整行修订已在时单元格里重复的段落标记。存盘才丢而打开时还在的不提示。
+- **宁可不说也不误报**：有一条修订读不到、命令出错、文档已换，一律静默。长文件打开后引擎要忙几十秒排版，命令会先超时：`EDITOR_RESULT_TIMEOUT` 与 `REVIEW_READ_SUPERSEDED` 有限次重试。用户已动过文档时只比删除；修订总数变少（接受/拒绝过）就不说。
+- 不比的路径：首次装载超时后迟到成功（`onLateLoadResult`）、换引擎（`_engineRenewal`）、旧 `.doc`、Calc/Impress（没有这类修订）。
+- 改判定或命令后，除 `tests/lowa-unit/docx-revision-check.test.mjs` 和 `npm run test:lowa-revisions-not-shown` 外，还要在带修订的公开 docx 上重数「丢了且提示」「都在却提示」两个数，后者必须是 0。
