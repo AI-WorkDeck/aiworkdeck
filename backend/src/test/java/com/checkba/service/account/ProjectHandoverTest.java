@@ -239,6 +239,17 @@ public class ProjectHandoverTest {
     }
 
     @Test
+    void whoeverCouldNotHaveTakenOverIsNotToldWhoDid() {
+        Case c = ownerless(null);
+        Long first = member(c, "ADMIN"), client = member(c, "CLIENT"), reader = member(c, "READ_ONLY");
+        handover.claim(c.project, first, 1);
+        for (Long who : List.of(client, reader, user(null))) {
+            HandoverException e = refused("not_eligible", 403, () -> handover.claim(c.project, who, 1));
+            assertFalse(e.getMessage().contains("synthetic " + first), e.getMessage());
+        }
+    }
+
+    @Test
     void anOutdatedPageIsRefused() {
         Case c = ownerless(null);
         Long admin = member(c, "ADMIN");

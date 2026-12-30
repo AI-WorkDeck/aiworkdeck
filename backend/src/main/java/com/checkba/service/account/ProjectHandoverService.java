@@ -323,6 +323,8 @@ public class ProjectHandoverService {
             String state = state(project);
             if (Project.OWNER_ACTIVE.equals(state)) {
                 if (owner.equals(project.getUserId()) && revision(project) == expected + 1) return new Standing(state, revision(project), false, false, false);
+                // Who the owner is, is for colleagues only: a client isn't told.
+                if (request == null && firm == null && !closures.editors(projectId, project.getUserId()).containsKey(owner)) throw notEligible();
                 if (request == null)
                     throw new HandoverException("owner_changed", HttpStatus.CONFLICT, "handover.taken", Map.of("name", closures.nameOf(project.getUserId())));
             }
