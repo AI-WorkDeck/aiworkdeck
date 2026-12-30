@@ -120,6 +120,8 @@ export default {
     "error_proxyPassword": "No se puede conectar: el proxy de la red de la empresa pide una contraseña, algo que todavía no se admite. Pida al equipo de TI que permita {host} sin contraseña o use otra red.",
     "error_inspected": "No se puede conectar: la red de la empresa inspecciona las conexiones cifradas. Pida al equipo de TI que añada una excepción para {host} o use otra red.",
     "error_download": "Error al descargar. El original permanece en el almacenamiento en la nube. Se reintentará.",
+    "error_incomplete": "El archivo llegó incompleto y no se guardó. El original permanece en el almacenamiento en la nube. Se volverá a descargar más tarde; elija «Comprobar ahora» para reintentarlo de inmediato.",
+    "error_gone": "El archivo nunca llegó completo y ya no está disponible en la nube. No se guardó nada aquí. Compruebe el original en el dispositivo de envío y envíelo de nuevo.",
     "error_save": "No se pudo guardar. Compruebe el espacio en disco local y el directorio del proyecto, y vuelva a intentarlo.",
     "needsAttention": "Requiere atención",
     "needsActionHint": "Algunos archivos no se recibieron. Consulte el motivo abajo.",

@@ -514,6 +514,21 @@ public class CloudStorageQuotaService {
         checkCapacity(owner, additionalBytes);
     }
 
+    /**
+     * 生成耗时文件（如 PPT）前的无锁空间预检：在事务外查余额与已用空间，不占数据库连接与所有者锁；
+     * 真正落盘登记时仍走带锁的 {@link #requireProjectCapacity}（dev-board#2706）。
+     */
+    public void preflightProjectCapacity(Long projectId, long additionalBytes) {
+        if (!enabled || projectId == null || additionalBytes <= 0) return;
+        var project = projects.findById(projectId).orElse(null);
+        if (project == null) return;
+        Long owner = billingOwnerForWrite(project);
+        if (postpaidFor(owner) && !canWrite(owner)) {
+            throw new IllegalArgumentException(CloudBillingText.get("writesPaused"));
+        }
+        checkCapacity(owner, additionalBytes);
+    }
+
     /** Template materialization has no client-declared size: verify actual bytes before commit. */
     @Transactional
     public void requireCurrentProjectUsage(Long projectId) {
