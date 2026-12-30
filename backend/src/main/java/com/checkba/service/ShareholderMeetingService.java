@@ -371,39 +371,37 @@ public class ShareholderMeetingService {
 
     /**
      * 把材料复制进底稿夹子目录，返回底稿夹内的有效文件列表。用户挂的是哪份就用哪份：已在目录内的直接用；
-     * 目录里有内容完全一样的同名副本才复用，否则复制一份，同名时由 batchCopy 加编号，原来那份不动（dev-board#3131）。
+     * 目录里有内容完全一样的同名副本才复用，否则复制一份，同名时加编号，原来那份不动。
+     * 读不到或没复制成就抛错，核查停下（dev-board#3131）。
      */
     private List<ProjectFile> copyIntoFolder(ShareholderMeetingCheck check, List<Long> fileIds,
                                              Long targetFolderId, Long userId) {
         Map<Long, ProjectFile> effective = new LinkedHashMap<>();
         for (ProjectFile f : findFiles(fileIds)) {
+            byte[] content = bytesOf(f);
+            if (content == null) throw new IllegalArgumentException(LangText.of(
+                    "材料「" + f.getName() + "」读取不到，核查没有开始。请确认文件还在，或重新上传后再关联。",
+                    "Could not read \"" + f.getName() + "\", so the check did not start. Make sure the file still exists, "
+                            + "or upload it again and link it."));
             ProjectFile used = targetFolderId.equals(f.getParentId()) ? f
-                    : sameCopyIn(targetFolderId, f).orElseGet(() -> copyOne(f, targetFolderId, userId));
+                    : sameCopyIn(targetFolderId, f, content)
+                            .orElseGet(() -> projectFileService.copyFileOrFail(f, targetFolderId, userId));
             effective.put(used.getId(), used);
         }
         return new ArrayList<>(effective.values());
     }
 
-    private ProjectFile copyOne(ProjectFile file, Long targetFolderId, Long userId) {
-        com.checkba.model.dto.ProjectFileBatchRequest req = new com.checkba.model.dto.ProjectFileBatchRequest();
-        req.setFileIds(List.of(file.getId()));
-        req.setTargetParentId(targetFolderId);
-        return projectFileService.batchCopy(file.getProjectId(), req, userId).get(0);
-    }
-
-    /** 目录里与 file 同名（或同名加编号）、内容逐字节相同、且 AI 能不能看也相同的那份；file 自己读不出来时就回它。 */
-    private Optional<ProjectFile> sameCopyIn(Long folderId, ProjectFile file) {
+    /** 目录里与 file 同名（或同名加编号）、内容逐字节相同、且 AI 能不能看也相同的那份。 */
+    private Optional<ProjectFile> sameCopyIn(Long folderId, ProjectFile file, byte[] content) {
         int dot = file.getName().lastIndexOf('.');
+        if (dot == file.getName().length() - 1) dot = -1; // 与加编号的规则一致：结尾的点号不算扩展名
         String stem = dot > 0 ? file.getName().substring(0, dot) : file.getName();
         String ext = dot > 0 ? file.getName().substring(dot) : "";
         Pattern sameName = Pattern.compile(Pattern.quote(stem) + "( \\(\\d+\\))?" + Pattern.quote(ext));
-        byte[] content = null;
         for (ProjectFile f : projectFileRepository.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(
                 file.getProjectId(), folderId)) {
             if (Boolean.TRUE.equals(f.getIsFolder()) || !sameName.matcher(f.getName()).matches()
                     || ProjectFileAccessService.canAiRead(f) != ProjectFileAccessService.canAiRead(file)) continue;
-            if (content == null) content = bytesOf(file);
-            if (content == null) return Optional.of(file); // 挂的那份读不出来：就用它，读取时如实报错；再复制只会多一行空登记
             if (Arrays.equals(content, bytesOf(f))) return Optional.of(f);
         }
         return Optional.empty();

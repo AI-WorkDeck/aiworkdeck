@@ -13,6 +13,7 @@ import com.checkba.service.mobile.MobileBillingClient;
 import com.checkba.service.mobile.MobileBillingService;
 import com.checkba.storage.LocalFileStorageService;
 import com.checkba.storage.ProjectStorageResolver;
+import com.checkba.storage.StorageException;
 import com.checkba.storage.StorageProperties;
 import com.checkba.storage.StorageServiceFactory;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
@@ -30,10 +32,15 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -48,6 +55,7 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 /**
@@ -74,6 +82,7 @@ class ShareholderMeetingMaterialCopyTest {
     @Autowired ProjectFileRepository files;
     @Autowired ProjectRepository projects;
     @Autowired UserRepository users;
+    @Autowired PlatformTransactionManager transactions;
     @MockBean MobileBillingService billing;
     @MockBean StorageServiceFactory storages;
     @MockBean CninfoAnnouncementService cninfo;
@@ -264,18 +273,117 @@ class ShareholderMeetingMaterialCopyTest {
         assertEquals(used, start(check, "投票结果"));
     }
 
+    /** 开始核查要停下、说清是哪份文件；不多登记、不留半份文件，状态不变成 READY。 */
+    private void assertStops(Long check, String fileName) {
+        long before = files.count();
+        String status = meetings.get(check).getStatus();
+        // 只有这一类异常的文案会原样给用户看，别的只显示「服务器内部错误」（GlobalExceptionHandler）
+        RuntimeException e = assertThrows(IllegalArgumentException.class, () -> meetings.start(check, user));
+        assertTrue(e.getMessage().contains(fileName), "没说清是哪份文件：" + e.getMessage());
+        assertEquals(before, files.count(), "多出了没有文件的登记");
+        assertEquals(status, meetings.get(check).getStatus());
+    }
+
     @ParameterizedTest(name = "官方云={0}")
     @ValueSource(booleans = {true, false})
-    @DisplayName("挂的那份在磁盘上已读不到：清单仍写它自己，不拿旧副本顶替，也不多登记")
-    void anUnreadableMaterialIsNotReplacedByTheOldCopy(boolean cloud) {
+    @DisplayName("挂的那份在磁盘上已读不到，底稿夹里有旧副本：停下说清楚，不拿旧副本顶替，也不多登记")
+    void anUnreadableMaterialIsNotReplacedByTheOldCopy(boolean cloud) throws Exception {
         cloud(cloud);
         Long check = meeting();
         Long mine = file(folder("客户来件"), "投票结果.pdf", "同意 100 股");
         meetings.attachMaterial(check, ShareholderMeetingService.SLOT_VOTE_RESULT, mine);
-        start(check, "投票结果");
+        Long copy = start(check, "投票结果").get(0);
         storage.delete(files.findById(mine).orElseThrow().getFilePath());
+        assertStops(check, "投票结果.pdf");
+        assertEquals("同意 100 股", text(copy));
+    }
+
+    @ParameterizedTest(name = "官方云={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("第一次开始核查，挂的那份在磁盘上已读不到：停下说清楚，不登记没有文件的副本")
+    void anUnreadableMaterialStopsTheFirstCheck(boolean cloud) {
+        cloud(cloud);
+        Long check = meeting();
+        meetings.ensureWorkpaperFolders(meetings.get(check), user);
+        Long mine = file(folder("客户来件"), "投票结果.pdf", "同意 100 股");
+        meetings.attachMaterial(check, ShareholderMeetingService.SLOT_VOTE_RESULT, mine);
+        storage.delete(files.findById(mine).orElseThrow().getFilePath());
+        assertStops(check, "投票结果.pdf");
+    }
+
+    @ParameterizedTest(name = "官方云={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("挂的那份本来就在底稿夹里、磁盘上已读不到：同样停下")
+    void anUnreadableMaterialInsideTheFolderStopsTheCheck(boolean cloud) {
+        cloud(cloud);
+        Long check = meeting();
+        Long inFolder = file(meetings.ensureWorkpaperFolders(meetings.get(check), user)
+                .get(ShareholderMeetingService.FOLDER_VOTE), "投票结果.pdf", "同意 100 股");
+        meetings.attachMaterial(check, ShareholderMeetingService.SLOT_VOTE_RESULT, inFolder);
+        storage.delete(files.findById(inFolder).orElseThrow().getFilePath());
+        assertStops(check, "投票结果.pdf");
+    }
+
+    @ParameterizedTest(name = "官方云={0}，写到一半={1}")
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    @DisplayName("复制时写盘失败：停下说清楚，登记与文件都不留，旧副本不动；磁盘好了再点就用新的")
+    void aFailedCopyStopsTheCheck(boolean cloud, boolean halfWritten) throws Exception {
+        cloud(cloud);
+        Long check = meeting();
+        Long old = file(meetings.ensureWorkpaperFolders(meetings.get(check), user)
+                .get(ShareholderMeetingService.FOLDER_VOTE), "投票结果.pdf", "同意 100 股");
+        meetings.attachMaterial(check, ShareholderMeetingService.SLOT_VOTE_RESULT,
+                file(folder("客户来件"), "投票结果.pdf", "同意 900 股"));
+        doAnswer(call -> {
+            if (halfWritten) {
+                InputStream whole = call.getArgument(1);
+                call.getArguments()[1] = new SequenceInputStream(new ByteArrayInputStream(whole.readNBytes(3)), new InputStream() {
+                    @Override public int read() throws IOException { throw new IOException("disk full"); }
+                });
+                return call.callRealMethod();
+            }
+            throw new StorageException("disk full");
+        }).when(storage).save(anyString(), any());
+        assertStops(check, "投票结果.pdf");
+        doCallRealMethod().when(storage).save(anyString(), any());
+        assertEquals("同意 100 股", text(old));
+        assertEveryRowHasItsOwnFile();
+
+        assertEquals("同意 900 股", text(start(check, "投票结果").get(0)));
+        assertEveryRowHasItsOwnFile();
+    }
+
+    @ParameterizedTest(name = "官方云={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("文件复制好了、登记却没提交成：复制出来的文件也清掉")
+    void aCopyThatIsRolledBackLeavesNoFile(boolean cloud) throws Exception {
+        cloud(cloud);
+        Long check = meeting();
+        meetings.ensureWorkpaperFolders(meetings.get(check), user);
+        meetings.attachMaterial(check, ShareholderMeetingService.SLOT_VOTE_RESULT,
+                file(folder("客户来件"), "投票结果.pdf", "同意 100 股"));
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            meetings.start(check, user);
+            tx.setRollbackOnly();
+        });
+        assertEveryRowHasItsOwnFile();
+    }
+
+    @ParameterizedTest(name = "官方云={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("文件名以点号结尾：再点一次不多存")
+    void aNameEndingInADotIsReused(boolean cloud) throws Exception {
+        cloud(cloud);
+        Long check = meeting();
+        file(meetings.ensureWorkpaperFolders(meetings.get(check), user)
+                .get(ShareholderMeetingService.FOLDER_VOTE), "投票结果.", "同意 100 股");
+        meetings.attachMaterial(check, ShareholderMeetingService.SLOT_VOTE_RESULT,
+                file(folder("客户来件"), "投票结果.", "同意 900 股"));
+        List<Long> used = start(check, "投票结果");
+        assertEquals("同意 900 股", text(used.get(0)));
         long before = files.count();
-        assertEquals(List.of(mine), start(check, "投票结果"));
+        assertEquals(used, start(check, "投票结果"));
         assertEquals(before, files.count());
+        assertEveryRowHasItsOwnFile();
     }
 }
