@@ -17,7 +17,13 @@ export async function generateTtsAudio(data, { signal } = {}) {
   audit.requests.push(entry)
   try {
     const response = await fetch('/__qa/audio', { method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ delay: config.delays[index] ?? config.delay, duration: config.duration, fail: config.failAt === index }) })
+      body: JSON.stringify({ delay: config.delays[index] ?? config.delay, duration: config.duration, fail: config.failAt === index, busy: config.busyAt === index }) })
+    if (response.headers.get('content-type')?.includes('application/json')) {
+      const payload = await response.json()
+      const err = new Error(payload.message || 'Busy')
+      err.code = payload.code
+      throw err
+    }
     if (!response.ok) throw new Error(`Synthetic speech error ${response.status}`)
     const audio = await response.arrayBuffer()
     entry.finished = performance.now()

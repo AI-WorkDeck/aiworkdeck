@@ -481,5 +481,92 @@
       ],
       "bubbleEndStatus": "finished"
     }
+  },
+  {
+    "id": "editor-bridge-timeout-outcome-unknown",
+    "title": "dev-board#2279 (#471): 编辑器桥超时回执进入「结局未知」第三态，不喊 did NOT take effect、不诱导重复写入",
+    "category": "revision",
+    "protocol": "xml",
+    "progressiveDisclosure": false,
+    "activeDocument": {
+      "id": "1001",
+      "name": "股权转让协议.docx",
+      "fileType": "docx"
+    },
+    "userInput": "在光标处插入违约金补充条款",
+    "turns": [
+      {
+        "text": "<process name=\"写入补充条款\"><tool_code>doc_insert_at_cursor(text=\"第五条 违约方应按合同总额的10%支付违约金。\")</tool_code></process>"
+      },
+      {
+        "text": "<final>这一步操作超时，写入结果尚未确认，请在编辑器中核对条款是否已写入，确认后再决定是否继续。</final>"
+      }
+    ],
+    "toolStubs": {
+      "doc_insert_at_cursor": "{\"error\": \"操作超时：编辑器可能仍在执行该命令，内容可能已写入。不要重发同一命令，也不要立刻整篇读回确认——读取命令在同一个编辑器上排队，十有八九跟着一起超时（连锁超时，白烧一整轮）。把「这一步结果未知」如实告诉用户，由用户在编辑器里看一眼。\", \"code\": \"EDITOR_RESULT_TIMEOUT\", \"outcomeUnknown\": true, \"retryable\": false}"
+    },
+    "expect": {
+      "toolCalls": [
+        {
+          "name": "doc_insert_at_cursor"
+        }
+      ],
+      "promptContains": [
+        "Status: UNKNOWN",
+        "OUTCOME of this tool call is UNKNOWN",
+        "Do NOT send the same call again",
+        "not confirmed"
+      ],
+      "promptNotContains": [
+        "Status: FAILURE",
+        "did NOT take effect"
+      ],
+      "structureContains": [
+        "<final>"
+      ],
+      "bubbleEndStatus": "finished"
+    }
+  },
+  {
+    "id": "office-bridge-timeout-outcome-unknown",
+    "title": "dev-board#2279: Office/WPS 插件桥超时同样进入「结局未知」第三态，与桌面编辑器桥同态",
+    "category": "revision",
+    "protocol": "xml",
+    "clientCapability": "office",
+    "officeHost": "word",
+    "progressiveDisclosure": false,
+    "userInput": "把第三条的违约金比例改成 15%",
+    "turns": [
+      {
+        "text": "<process name=\"修改违约金比例\"><tool_code>office_replace_text(searchText=\"10%\", replaceText=\"15%\")</tool_code></process>"
+      },
+      {
+        "text": "<final>这一步操作超时，修改结果尚未确认，请在文档中核对第三条是否已更新。</final>"
+      }
+    ],
+    "toolStubs": {
+      "office_replace_text": "{\"error\": \"操作超时：插件未在 30 秒内返回结果。注意：命令已经下发，宿主端**可能已经执行成功**，只是回执没回来。请不要直接重试这条写入命令（会写入两遍），先用读取类工具核对文档当前内容，确认没生效再重试。若反复超时，请提示用户确认 Word/WPS 里的任务窗格仍然打开着。\", \"code\": \"OFFICE_RESULT_TIMEOUT\", \"outcomeUnknown\": true, \"retryable\": false}"
+    },
+    "expect": {
+      "toolCalls": [
+        {
+          "name": "office_replace_text"
+        }
+      ],
+      "promptContains": [
+        "Status: UNKNOWN",
+        "OUTCOME of this tool call is UNKNOWN",
+        "Do NOT send the same call again",
+        "not confirmed"
+      ],
+      "promptNotContains": [
+        "Status: FAILURE",
+        "did NOT take effect"
+      ],
+      "structureContains": [
+        "<final>"
+      ],
+      "bubbleEndStatus": "finished"
+    }
   }
 ]

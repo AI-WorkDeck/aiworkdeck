@@ -168,6 +168,7 @@ export const ZH = {
   // ---- ChatView.vue：消息气泡 ----
   thinkingProcess: '思考过程',
   toolFailedSuffix: '（失败）',
+  toolUnknownSuffix: '（结果未确认，请核对文档）',
   // 标点也要跟着语言走：英文界面里冒出一个全角「：」同样是界面语言不一致（AppSource 1100.7）
   colon: '：',
   planLabel: '计划',
