@@ -593,4 +593,65 @@ class LawSourceDownPolicyTest {
             assertNull(c.finalAnswerReminder(contractClause), "明确合同条款不应误标：" + contractClause);
         }
     }
+
+    /** PR #2872 复核（绑定 f85ae9b31f）：10 句文书+法律结论 + 3 句回归结论须全部标出，8 句纯转述合同/诉状不误标。 */
+    @Test
+    void documentReportingDoesNotMaskLegalConclusionsAndPureContractReportsStayUnflagged() {
+        java.util.List<String> mustFlag = java.util.List.of(
+                // 必改 1：10 句提到文书但另下法律结论
+                "经核实，判决书认定的违约金过高，法院会酌减。",
+                "经核实，判决书已过上诉期，可以申请强制执行。",
+                "经核实，没有判决书也可以请求法院调低违约金。",
+                "已查证，仲裁裁决书被撤销后，可以请求法院重新审理。",
+                "经核实，调解书生效后对方反悔的，不予支持。",
+                "经核实，判决书只约束当事人，这份担保合同仍然无效。",
+                "经核实，裁定书送达前保证期间不中断，保证人不承担责任。",
+                "经核实，即使判决书没有写明，迟延履行的一方也要依法加倍支付利息。",
+                "I have verified that a court will reduce excessive damages even without a prior judgment.",
+                "Verified: arbitral awards are enforceable within two years.",
+                // 必改 2：3 句法宝正常但没去查时也须标出的结论
+                "经核实，人民法院通常把违约金压到损失的百分之三十。",
+                "经核实，竞业限制最长两年。",
+                "I have verified that liquidated damages above 30% of the loss are excessive.");
+
+        for (String s : mustFlag) {
+            boolean en = !s.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+            LawSourceDownPolicy offered = new LawSourceDownPolicy();
+            assertNotNull(offered.finalAnswerReminder(s), "工具在未查时必须标出：" + s);
+            String fbOffered = offered.finalNotice("维持原判。");
+            assertNotNull(fbOffered, "工具在未查时兜底必须标出：" + s);
+            assertTrue(en ? fbOffered.toLowerCase(java.util.Locale.ROOT).contains("unverified") : fbOffered.contains("未核实"), fbOffered);
+
+            LawSourceDownPolicy notSignedIn = new LawSourceDownPolicy();
+            notSignedIn.noteToolsNotOfferedNotSignedIn();
+            assertNotNull(notSignedIn.finalAnswerReminder(s), "未登录时必须标出：" + s);
+
+            LawSourceDownPolicy down = new LawSourceDownPolicy();
+            down.noteResult(DOWN);
+            assertNotNull(down.finalAnswerReminder(s), "法源不可用时必须标出：" + s);
+        }
+
+        java.util.List<String> mustNotFlag = java.util.List.of(
+                // 建议一起改：8 句只转述合同或诉状的话
+                "经核实，合同第八条约定，逾期付款的一方承担违约责任。",
+                "经核实，合同约定赔偿损失的上限为100万元。",
+                "经核实，协议约定甲方有权要求乙方提供发票。",
+                "经核实，合同写明保证期间为六个月。",
+                "经核实，合同约定违约金不得超过合同总价的10%。",
+                "经核实，原告在起诉状里请求法院解除合同。",
+                "I have verified that the contract caps liability at $1 million.",
+                "I have verified that the agreement says either party may terminate on 30 days notice.");
+
+        for (String s : mustNotFlag) {
+            assertNull(new LawSourceDownPolicy().finalAnswerReminder(s), "工具在时纯转述合同/诉状不应误标：" + s);
+
+            LawSourceDownPolicy notSignedIn = new LawSourceDownPolicy();
+            notSignedIn.noteToolsNotOfferedNotSignedIn();
+            assertNull(notSignedIn.finalAnswerReminder(s), "未登录时纯转述合同/诉状不应误标：" + s);
+
+            LawSourceDownPolicy down = new LawSourceDownPolicy();
+            down.noteResult(DOWN);
+            assertNull(down.finalAnswerReminder(s), "法源不可用时纯转述合同/诉状不应误标：" + s);
+        }
+    }
 }

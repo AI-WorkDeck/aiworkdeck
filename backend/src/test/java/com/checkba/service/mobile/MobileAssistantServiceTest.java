@@ -371,6 +371,43 @@ class MobileAssistantServiceTest {
         when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from("本合同的违约金过高，对第585条的适用没有障碍。")));
         String m585 = service.chat(user, chat("违约金过高怎么办")).get("answer").toString();
         assertTrue(m585.contains("未核实") && m585.contains("第585条"), m585);
+
+        // 7. PR #2872 复核（绑定 f85ae9b31f，手机端）：13 句应标全标，8 句纯转述合同/诉状全不误标
+        for (String mustFlag : List.of(
+                "经核实，判决书认定的违约金过高，法院会酌减。",
+                "经核实，判决书已过上诉期，可以申请强制执行。",
+                "经核实，没有判决书也可以请求法院调低违约金。",
+                "已查证，仲裁裁决书被撤销后，可以请求法院重新审理。",
+                "经核实，调解书生效后对方反悔的，不予支持。",
+                "经核实，判决书只约束当事人，这份担保合同仍然无效。",
+                "经核实，裁定书送达前保证期间不中断，保证人不承担责任。",
+                "经核实，即使判决书没有写明，迟延履行的一方也要依法加倍支付利息。",
+                "I have verified that a court will reduce excessive damages even without a prior judgment.",
+                "Verified: arbitral awards are enforceable within two years.",
+                "经核实，人民法院通常把违约金压到损失的百分之三十。",
+                "经核实，竞业限制最长两年。",
+                "I have verified that liquidated damages above 30% of the loss are excessive.")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(mustFlag)));
+            String out = service.chat(user, chat("帮我看一下")).get("answer").toString();
+            boolean en = !mustFlag.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+            assertTrue(en ? out.toLowerCase(Locale.ROOT).contains("unverified") : out.contains("未核实"),
+                    "手机端必须标出：" + mustFlag + " => " + out);
+        }
+        for (String reportOnly : List.of(
+                "经核实，合同第八条约定，逾期付款的一方承担违约责任。",
+                "经核实，合同约定赔偿损失的上限为100万元。",
+                "经核实，协议约定甲方有权要求乙方提供发票。",
+                "经核实，合同写明保证期间为六个月。",
+                "经核实，合同约定违约金不得超过合同总价的10%。",
+                "经核实，原告在起诉状里请求法院解除合同。",
+                "I have verified that the contract caps liability at $1 million.",
+                "I have verified that the agreement says either party may terminate on 30 days notice.")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(reportOnly)));
+            assertEquals(reportOnly, service.chat(user, chat("帮我核对合同")).get("answer"),
+                    "手机端纯转述合同/诉状不应误标：" + reportOnly);
+        }
     }
     @Test void aFollowUpKeepsTheWeekdayThatStandsInItsSource() throws Exception {
         enable();var file=source("2027年1月5日（周一）");service.snapshot(user,snapshot("项目资料"));

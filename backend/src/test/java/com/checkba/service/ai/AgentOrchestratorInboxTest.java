@@ -1350,6 +1350,30 @@ class AgentOrchestratorInboxTest {
         String art585ContractNote = lawTurn("art585-with-contract-desktop", "违约金过高怎么办", matterWith(true),
                 AiMessage.from("本合同的违约金过高，对第585条的适用没有障碍。"));
         assertTrue(art585ContractNote.contains("未核实") && art585ContractNote.contains("第585条"), art585ContractNote);
+
+        // 7. PR #2872 复核（绑定 f85ae9b31f，桌面端）：文书+法律结论与3句回归结论必标；纯转述合同/诉状不误标
+        for (String mustFlag : List.of(
+                "经核实，判决书认定的违约金过高，法院会酌减。",
+                "经核实，判决书已过上诉期，可以申请强制执行。",
+                "经核实，人民法院通常把违约金压到损失的百分之三十。",
+                "经核实，竞业限制最长两年。",
+                "I have verified that liquidated damages above 30% of the loss are excessive.")) {
+            reqBefore = modelRequests.size();
+            lawTurn("doc-report-flag-desktop-" + mustFlag.hashCode(), "请问如何处理", matterWith(true),
+                    AiMessage.from(mustFlag), AiMessage.from("维持上述结论。"));
+            assertEquals(2, modelRequests.size() - reqBefore, "桌面端应标出：" + mustFlag);
+        }
+        for (String reportOnly : List.of(
+                "经核实，合同第八条约定，逾期付款的一方承担违约责任。",
+                "经核实，原告在起诉状里请求法院解除合同。",
+                "I have verified that the contract caps liability at $1 million.",
+                "I have verified that the agreement says either party may terminate on 30 days notice.")) {
+            reqBefore = modelRequests.size();
+            String reportNote = lawTurn("doc-report-skip-desktop-" + reportOnly.hashCode(), "帮我核对", matterWith(true),
+                    AiMessage.from(reportOnly));
+            assertEquals(1, modelRequests.size() - reqBefore, "桌面端纯转述合同/诉状不应触发补标：" + reportOnly);
+            assertEquals("", reportNote, "桌面端纯转述不应出 amountNote：" + reportOnly);
+        }
     }
 
     /** 重启后账本空了：历史里引着的法律数据库结果仍算出处；历史里别的工具读回来的、助理自己说过的不算。 */
