@@ -52,7 +52,9 @@ import java.util.Set;
  * line about something counts. It holds numbers, times and states, never names or content; of paths, which can carry both,
  * only digests.
  *
- * <p>Lines are added once a minute and before {@link AccountDeletionExecutor} removes anything. A server whose database is
+ * <p>Lines are added right after a closure or a change of owner, once a minute in case that failed, and before
+ * {@link AccountDeletionExecutor} removes anything. The account itself is deleted first, so a line that is cut off can be
+ * the only word of a closure: it goes only when this database will write it again. A server whose database is
  * older than the file does not start, except to carry out what is missing ({@link AccountRestoreReplay}). Neither does one
  * whose file doesn't know of a removal the database knows: that is an old copy of the file.
  */
@@ -72,8 +74,9 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
      * @param owners by the project's uid, or # and its number where it has none
      * @param replay the last line about a replay, or null
      * @param length how many bytes are whole lines
+     * @param cut what follows them: a line without its end, byte by byte
      */
-    record Contents(boolean exists, Map<String, ObjectNode> closures, Set<String> begun, Map<String, ObjectNode> owners, ObjectNode replay, long expired, int length) {}
+    record Contents(boolean exists, Map<String, ObjectNode> closures, Set<String> begun, Map<String, ObjectNode> owners, ObjectNode replay, long expired, int length, String cut) {}
 
     private final AccountDeletionExecutionProperties properties;
     private final ObjectMapper json;
@@ -118,21 +121,25 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
     synchronized boolean sync() {
         if (desktop || file() == null) return false;
         locked(() -> {
-            Contents known = read();
-            List<ObjectNode> lines = new ArrayList<>();
-            transaction.executeWithoutResult(status -> {
-                for (AccountDeletionJob job : jobs()) {
-                    ObjectNode now = closure(job), before = known.closures.get(job.getId());
-                    if (before == null || job.getVersion() > before.path("version").asLong() && !sameButVersion(now, before)) lines.add(now);
-                }
-                for (ObjectNode owner : owners()) {
-                    ObjectNode before = known.owners.get(keyOf(owner));
-                    if (before == null || owner.path("revision").asLong() > before.path("revision").asLong()) lines.add(owner);
-                }
-            });
-            append(known, lines);
+            Contents known = usable();
+            append(known, unwritten(known));
         });
         return true;
+    }
+
+    private List<ObjectNode> unwritten(Contents known) {
+        List<ObjectNode> lines = new ArrayList<>();
+        transaction.executeWithoutResult(status -> {
+            for (AccountDeletionJob job : jobs()) {
+                ObjectNode now = closure(job), before = known.closures.get(job.getId());
+                if (before == null || job.getVersion() > before.path("version").asLong() && !sameButVersion(now, before)) lines.add(now);
+            }
+            for (ObjectNode owner : owners()) {
+                ObjectNode before = known.owners.get(keyOf(owner));
+                if (before == null || owner.path("revision").asLong() > before.path("revision").asLong()) lines.add(owner);
+            }
+        });
+        return lines;
     }
 
     /**
@@ -141,13 +148,15 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
      */
     synchronized void begin(String job) {
         locked(() -> {
-            Contents known = read();
+            Contents known = usable();
             if (known.begun.contains(job)) return;
             ObjectNode line = known.closures.get(job);
             if (line == null) throw new IllegalStateException("This closure is not in the register of closed accounts: " + job);
-            append(known, List.of(line.deepCopy().put("status", AccountDeletionExecutor.RUNNING)));
+            append(known, List.of(begins(line)));
         });
     }
+
+    private static ObjectNode begins(ObjectNode line) { return line.deepCopy().put("status", AccountDeletionExecutor.RUNNING); }
 
     private static boolean sameButVersion(ObjectNode one, ObjectNode other) {
         return one.deepCopy().<ObjectNode>without("version").equals(other.deepCopy().<ObjectNode>without("version"));
@@ -159,6 +168,7 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
         locked(() -> {
             Contents known = read();
             if (!known.exists) throw new IllegalStateException("The register of closed accounts (account.deletion.ledger-file) is not there; a replay needs it");
+            if (!known.cut.isEmpty()) throw cutOff();
             requireCurrent(known);
             if (replaying(known)) id[0] = known.replay.path("id").asText();
             else append(known, List.of(marker(id[0] = java.util.UUID.randomUUID().toString(), "started")));
@@ -166,7 +176,7 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
         return id[0];
     }
 
-    synchronized void finishReplay(String id) { locked(() -> append(read(), List.of(marker(id, "finished")))); }
+    synchronized void finishReplay(String id) { locked(() -> append(usable(), List.of(marker(id, "finished")))); }
 
     private ObjectNode marker(String id, String state) {
         return json.createObjectNode().put("kind", "replay").put("id", id).put("state", state).put("at", Instant.now().toString());
@@ -178,7 +188,7 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
     synchronized void forget(String job) {
         if (desktop || file() == null) return;
         locked(() -> {
-            Contents known = read();
+            Contents known = usable();
             if (!known.closures.containsKey(job)) return;
             try {
                 StringBuilder kept = new StringBuilder();
@@ -262,19 +272,48 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
         return file == null || file.isBlank() ? null : Path.of(file).toAbsolutePath();
     }
 
-    /** A last line without its end was being written when the server stopped. Anything else unreadable is for a person to look at. */
+    /**
+     * The file, as far as it can be added to. A last line without its end is dropped by the next write, so only if this
+     * database will write it again. While a backup is being put right the database is the older of the two, and never can.
+     */
+    private Contents usable() {
+        Contents known = read();
+        if (known.cut.isEmpty()) return known;
+        if (isolated || replaying(known) || !comesBack(known)) throw cutOff();
+        log.warn("The last line of the register of closed accounts {} was cut off after {} bytes. This database has it in full and writes it again.", file(), known.cut.length());
+        return known;
+    }
+
+    private boolean comesBack(Contents known) {
+        for (ObjectNode line : unwritten(known)) if (bytes(line).startsWith(known.cut)) return true;
+        // Or it is the start of a removal, which is on record here first: that closure is still untouched. Its number has to be readable.
+        return known.cut.contains("\"version\"") && Boolean.TRUE.equals(transaction.execute(status -> jobs().stream()
+                .filter(job -> UNTOUCHED.contains(job.getStatus()) && known.closures.containsKey(job.getId()) && !known.begun.contains(job.getId()))
+                .anyMatch(job -> bytes(begins(known.closures.get(job.getId()))).startsWith(known.cut))));
+    }
+
+    private static String bytes(ObjectNode line) { return new String(line.toString().getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1); }
+
+    private IllegalStateException cutOff() {
+        return new IllegalStateException("The last line of the register of closed accounts " + file() + " is cut off, and this database can't write it again. "
+                + "It may be the only record of a closure. Nothing was changed. Put back a complete copy, or have a person check that line (deploy/backup/README.md).");
+    }
+
+    /** Anything unreadable but a last line without its end is for a person to look at. */
     Contents read() {
         Map<String, ObjectNode> closures = new LinkedHashMap<>(), owners = new LinkedHashMap<>();
         Set<String> begun = new HashSet<>();
         Path file = file();
-        if (file == null || !Files.exists(file)) return new Contents(false, closures, begun, owners, null, 0, 0);
+        if (file == null || !Files.exists(file)) return new Contents(false, closures, begun, owners, null, 0, 0, "");
         ObjectNode replay = null;
         long expired = 0;
         int length = 0, number = 0;
+        String cut;
         try {
             byte[] bytes = Files.readAllBytes(file);
             for (int i = 0; i < bytes.length; i++) if (bytes[i] == '\n') length = i + 1;
             if (length == 0) throw unreadable(1);
+            cut = new String(bytes, length, bytes.length - length, StandardCharsets.ISO_8859_1);
             for (String line : new String(bytes, 0, length, StandardCharsets.UTF_8).lines().toList()) {
                 number++;
                 if (!(json.readTree(line) instanceof ObjectNode node)) throw unreadable(number);
@@ -302,7 +341,7 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        return new Contents(true, closures, begun, owners, replay, expired, length);
+        return new Contents(true, closures, begun, owners, replay, expired, length, cut);
     }
 
     private static IllegalStateException unreadable(int line) {
@@ -316,13 +355,20 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
     @Override
     public void afterSingletonsInstantiated() {
         // Before anyone is served and before scheduled work starts.
-        if (!isolated) requireComplete();
+        if (desktop) return;
+        if (isolated) {
+            usable();
+            return;
+        }
+        requireComplete();
+        // Right away: after another change to the same closure or project nothing here would match the half line any more.
+        if (!read().cut.isEmpty()) write();
     }
 
     /** Refuses to go on with a database that is older than the file. */
     void requireComplete() {
         if (desktop) return;
-        Contents known = read();
+        Contents known = usable();
         requireCurrent(known);
         Map<String, String> missing = missing(known);
         if (replaying(known)) missing.put("replay " + known.replay.path("id").asText(), "not finished");
@@ -334,7 +380,7 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
 
     /**
      * Refuses a file that is not there or is an old copy: it lacks closures data was removed for. The file being behind on
-     * anything else is normal, as it is written once a minute.
+     * anything else is normal, as it is written after the database.
      */
     private void requireCurrent(Contents known) {
         Instant now = Instant.now();

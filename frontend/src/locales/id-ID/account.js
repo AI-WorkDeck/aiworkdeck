@@ -220,6 +220,8 @@ export default {
   "docGeneratorHint": "Saat aktif, dokumen yang Anda simpan atau ekspor akan menampilkan [[brand]] dan versinya di bagian Properti - Aplikasi. Ini adalah kolom standar yang juga ditulis oleh Word dan WPS; tidak memuat informasi pribadi (tanpa nama penulis, organisasi, atau nama mesin). Mematikannya hanya menghapus kolom ini; kolom Penulis dan Terakhir diubah oleh (nama Anda pada lacak perubahan) tidak terpengaruh, jadi periksa properti dokumen sebelum penyerahan jika keduanya harus kosong.",
   "docGeneratorCurrent": "Saat ini tertulis: {application}",
   "docGeneratorSaveFailed": "Tidak dapat menyimpan pengaturan, silakan coba lagi",
+  "aigcLabelTitle": "Penanda pada file buatan AI",
+  "aigcLabelHint": "File Word, PowerPoint, Excel, PDF, dan PNG yang ditulis AI dari awal memiliki properti bernama AIGC, yang menyatakan bahwa file dibuat oleh AI. Di Word, penerima dapat melihatnya di File → Info → Properti → Properti Tingkat Lanjut → Kustom. Isinya adalah nama perusahaan penyedia layanan dan sebuah nomor acak. Di dalamnya tidak ada nama perkara, nama klien, nama Anda, atau pertanyaan Anda, dan penerima tidak dapat mencarinya dengan nomor tersebut. Properti ini tidak terlihat di teks maupun hasil cetak. Properti ini tetap ada saat Anda mengedit file; jika AI hanya mengedit file yang sudah Anda miliki, properti ini tidak ditambahkan. File yang dibuat dengan kunci Anda sendiri atau model di komputer ini tidak memilikinya.",
   "logoutGroupTitle": "Masuk",
   "logoutGroupHint": "Komputer ini akan berhenti tertaut ke akun Anda, sehingga Anda dapat masuk dengan akun lain. Proyek dan file lokal Anda tetap berada di tempatnya.",
   "languageGroupTitle": "Bahasa",

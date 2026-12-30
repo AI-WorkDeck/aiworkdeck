@@ -86,6 +86,9 @@ public class SignInChangeService {
     /** 注销登记（dev-board#2715）。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private AccountClosureRegister closures;
+    /** 数据库之外的注销名单（dev-board#2715）：注销提交后马上写。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AccountClosureLedger ledger;
     private final AccountDeletionService accounts;
     private final TransactionTemplate transaction;
     private boolean failing;
@@ -174,6 +177,7 @@ public class SignInChangeService {
                     apply(change);
                     settings.set(CURSOR, String.valueOf(change.id()));
                 }));
+                if (change.deleted() && ledger != null) ledger.write();
                 cursor = change.id();
             }
         } while (cursor < page.last());
@@ -219,6 +223,7 @@ public class SignInChangeService {
                 if (change.id() > upTo) break;
                 if (accounts.contains(change.accountId())) {
                     login.exclusively(() -> transaction.executeWithoutResult(status -> apply(change)));
+                    if (change.deleted() && ledger != null) ledger.write();
                 }
                 at = change.id();
             }

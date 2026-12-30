@@ -126,6 +126,37 @@ class ConversationFolderProjectScopeTest {
                 "conv1's historical path must never resolve to conv2's file");
     }
 
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
+
+    /** 同一会话同时存两份成果只有一个夹；标题相同的另一个会话等在后面，拿到的是下一个空名（dev-board#3044）。 */
+    @Test
+    void simultaneousSavesNeverShareOrRepeatAConversationFolder() throws Exception {
+        Long lawyer = user("lawyer-3044");
+        Long matter = project("Matter 3044", lawyer);
+        projectFiles.saveArtifactFile(matter, "conv-3044-first", "Plan.md", "# 0\n", lawyer);
+        for (String conversation : new String[]{"conv-3044-a", "conv-3044-b"}) {
+            aiMessageService.saveMessage(String.valueOf(matter), lawyer, conversation, "USER", "审查租赁合同");
+        }
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var waiting = new java.util.ArrayList<java.util.concurrent.Future<ProjectFile>>();
+            ProjectFile first = new org.springframework.transaction.support.TransactionTemplate(transactions).execute(tx -> {
+                ProjectFile saved = projectFiles.saveArtifactFile(matter, "conv-3044-a", "Plan.md", "# 1\n", lawyer);
+                waiting.add(pool.submit(() -> projectFiles.saveArtifactFile(matter, "conv-3044-a", "Memo.md", "# 2\n", lawyer)));
+                waiting.add(pool.submit(() -> projectFiles.saveArtifactFile(matter, "conv-3044-b", "Plan.md", "# 3\n", lawyer)));
+                try { Thread.sleep(800); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+                return saved;
+            });
+            ProjectFile same = waiting.get(0).get(30, java.util.concurrent.TimeUnit.SECONDS);
+            ProjectFile another = waiting.get(1).get(30, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(first.getParentId(), same.getParentId(), "one conversation, one folder");
+            assertEquals("审查租赁合同", files.findById(first.getParentId()).orElseThrow().getName());
+            assertEquals("审查租赁合同 (2)", files.findById(another.getParentId()).orElseThrow().getName());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     /** dev-board#2117: trashed conversation folder names stay reserved against other conversations, and re-saving in the same conversation reuses one new live folder. */
     @Test
     void trashedConversationFolderNameIsReservedAndResaveReusesLiveFolder() {

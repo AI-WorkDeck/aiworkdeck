@@ -91,6 +91,13 @@ public class AccountDeletionService {
     private com.checkba.service.mobile.MobileVersionObjectService versionObjects;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.ChatSuggestionRepository chatSuggestions;
+    /** dev-board#3049: which conversation a marked file came from. */
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.service.aigc.AigcLabelLedger aigcLabelLedger;
+
+    void setAigcLabelLedgerForTest(com.checkba.service.aigc.AigcLabelLedger ledger) {
+        this.aigcLabelLedger = ledger;
+    }
     /** dev-board#2604: the AI-edit ledger's records of this account. */
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.service.ai.EditLedgerFiles editLedgerFiles;
@@ -141,6 +148,9 @@ public class AccountDeletionService {
     /** 注销登记（dev-board#2715）。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private AccountClosureRegister closures;
+    /** 数据库之外的注销名单（dev-board#2715）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AccountClosureLedger ledger;
     private final MobileRelayBlobStore blobStore;
     /** 官网统一账户的内部记账口，注销传导用（dev-board#434）。 */
     private final MobileBillingClient billing;
@@ -233,6 +243,8 @@ public class AccountDeletionService {
                 log.warn("注销已完成，名下项目的归属稍后补判 userId={}: {}", userId, e.getClass().getSimpleName());
             }
         }
+        // 账号已经删了，马上写进名单；写不成只记日志，每分钟会再写
+        if (ledger != null) ledger.write();
         return r;
     }
 
@@ -283,6 +295,7 @@ public class AccountDeletionService {
         if (chatSuggestions != null) chatSuggestions.deleteByUserId(userId);
         if (assistantTurns != null) assistantTurns.deleteByUserId(userId);
         if (editLedgerFiles != null) editLedgerFiles.deleteUser(userId);
+        if (aigcLabelLedger != null) aigcLabelLedger.deleteUser(userId);
         if (assistantSummaries != null) assistantSummaries.deleteByUserId(userId);
         if (assistantConsents != null) assistantConsents.deleteById(userId);
         // 每次同意、撤回的留痕是证明：留下，从现在起算三年（dev-board#2650）；只删现状那一行

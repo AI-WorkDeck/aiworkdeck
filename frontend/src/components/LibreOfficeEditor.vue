@@ -300,7 +300,7 @@ import ReviewPanel from '@/components/ReviewPanel.vue'
 import OfficeNavigation from '@/components/OfficeNavigation.vue'
 import EditorToolbar from '@/components/EditorToolbar.vue'
 import EvidenceStaleBar from '@/components/EvidenceStaleBar.vue'
-import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFileBytesUrl, getFileWriteUrl, listEvidenceLinks, reportEvidenceAnchors, keepEvidenceAnchor, getCurrentUser as fetchAuthUser, getFileLocalPath, getAiConfig, getFileDetail, restoreFile } from '@/services/api.js'
+import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFileBytesUrl, getFileWriteUrl, listEvidenceLinks, reportEvidenceAnchors, keepEvidenceAnchor, getCurrentUser as fetchAuthUser, getFileLocalPath, labelExportedPdf, getAiConfig, getFileDetail, restoreFile } from '@/services/api.js'
 import { createInputRecorder } from '@/utils/officeInputRecovery.js'
 import { officeInputStore } from '@/services/officeInputRecovery.js'
 import { getAuthHeaders, getCurrentUser } from '@/utils/auth.js'
@@ -1647,6 +1647,11 @@ export default {
         this.appendLog('PDF 导出失败 / export_pdf failed: ' + reason)
         uni.showToast({ title: this.$t('editor.pdfExportFailed', { reason }), icon: 'none' })
         return false
+      }
+      // 标识只在本机桌面端写；浏览器态不多传一遍
+      if (host.fs && host.fs.setNextExportSource && this.file && this.file.id) {
+        bytes = await labelExportedPdf(this.projectId, this.file.id, bytes)
+        if (!isCurrent()) return false
       }
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
       const link = document.createElement('a')

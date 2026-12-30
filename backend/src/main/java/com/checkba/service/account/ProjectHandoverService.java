@@ -97,6 +97,8 @@ public class ProjectHandoverService {
     private final CollabEventService events;
     private final MessageCenterService messages;
     private final TransactionTemplate transaction;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AccountClosureLedger ledger;
     private final boolean desktop;
 
     public ProjectHandoverService(ProjectRepository projects, ProjectMemberRepository members, UserRepository users, ProjectHandoverRequestRepository requests, ProjectMemberService permissions,
@@ -335,7 +337,7 @@ public class ProjectHandoverService {
      */
     private Standing change(Long projectId, Long actor, Long owner, long expected, String firm, Long invitation) {
         if (desktop) throw notEligible();
-        return transaction.execute(status -> {
+        Standing standing = transaction.execute(status -> {
             Long former = projects.readOwnerId(projectId);
             if (former == null) throw notEligible();
             List<Long> staff = closures.staff(projectId);
@@ -398,6 +400,9 @@ public class ProjectHandoverService {
                     firm == null ? "handover.notice" : "handover.assigned", closures.nameOf(owner), "", "none");
             return new Standing(Project.OWNER_ACTIVE, expected + 1, false, false, false);
         });
+        // On record outside the database at once; a backup put back would otherwise give the project to its former owner.
+        if (ledger != null) ledger.write();
+        return standing;
     }
 
     /** With the recipients' account rows already locked: publishing takes those locks too. */

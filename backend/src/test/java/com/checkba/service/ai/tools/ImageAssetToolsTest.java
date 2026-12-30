@@ -345,4 +345,33 @@ class ImageAssetToolsTest {
         verify(quota).removeRolledBackFile(1L, "projects/1/asset-test.png");
     }
 
+    @Test
+    void theImageCarriesTheAigcRecordOfItsOwnGeneration(@org.junit.jupiter.api.io.TempDir java.nio.file.Path home) throws Exception {
+        // dev-board#3049: the number is taken when the image is asked for, so a repeated import writes the same bytes
+        tools.setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.mainland(home, true));
+        when(client.isHealthy()).thenReturn(true);
+        when(client.createProject(any())).thenReturn("service-project");
+        when(client.startAsset(any(), any(), any(), any())).thenReturn("service-task");
+        when(pptx.buildModelConfig(null)).thenReturn(new PptxServiceClient.ModelConfig());
+        tools.image_generate_asset("new", "test image", "16:9", null);
+        var submitted = org.mockito.ArgumentCaptor.forClass(ImageAssetGeneration.class);
+        verify(tasks, atLeastOnce()).saveAndFlush(submitted.capture());
+        String id = submitted.getValue().getId();
+
+        completedFixture(png());
+        when(tasks.findLockedById(id)).thenAnswer(call -> {
+            var again = task();
+            again.setId(id);
+            again.setServiceProjectId("service-project");
+            again.setServiceTaskId("service-task");
+            return Optional.of(again);
+        });
+        when(pptx.buildPhysicalPath(eq(1L), any(), anyString())).thenReturn("projects/1/asset-test.png");
+
+        String first = tools.image_get_generation(id);
+        byte[] image = java.nio.file.Files.readAllBytes(dir.resolve("asset-test.png"));
+        assertEquals(id, com.checkba.service.aigc.AigcTestLabels.entryOf(image, "png", home, "image-asset").id(), first);
+        assertTrue(tools.image_get_generation(id).contains("33"), "the same bytes again are accepted");
+        assertArrayEquals(image, java.nio.file.Files.readAllBytes(dir.resolve("asset-test.png")));
+    }
 }

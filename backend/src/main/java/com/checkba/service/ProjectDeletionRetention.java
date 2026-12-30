@@ -93,6 +93,7 @@ public final class ProjectDeletionRetention {
             Map.entry("目录 mirror-previous", "删"),
             Map.entry("目录 checkpoints", "删：按这个案卷的会话"),
             Map.entry("目录 .mobile-directory-purge", "没有案卷内容：等着通知云端的编号，通知完就删"),
+            Map.entry("目录 .awd-extract", "到期删：正在解压的压缩包写了哪些文件，只有名称没有内容；解压一结束就删，被强行结束的下次启动删，案卷已经不在也一样"),
             Map.entry("目录 .ocr-cache", "删：识别过的扫描件文字，没有别的案卷在用的一起删；旧版本留下的认不出案卷，30 天没用过就删"),
             Map.entry("目录 orphaned", "留：别的数据库留下的旧目录，启动时移到一边等用户自己决定"),
             Map.entry("目录 feedback", "留：用户提交的反馈，规定不删"),
@@ -103,6 +104,7 @@ public final class ProjectDeletionRetention {
             Map.entry("目录 avatars", "没有案卷内容：头像"),
             // 数据目录下的目录
             Map.entry("数据 edit-ledger", "删：按这个案卷的会话"),
+            Map.entry("数据 aigc-labels", "删：按这个案卷的会话；不在会话里生成的（会议、尽调）只有编号、时间、哪个功能的第几号任务和用户编号，没有案卷内容，注销账户时删"),
             Map.entry("数据 vault-sync", "留：本人知识库的同步状态"),
             Map.entry("数据 vault-onboarding", "留：本人建知识库的进度"),
             Map.entry("数据 plugin-data", "删：插件按案卷存的材料（PluginCaseFiles）"));
