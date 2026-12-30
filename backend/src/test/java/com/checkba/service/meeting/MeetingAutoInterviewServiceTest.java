@@ -46,6 +46,7 @@ class MeetingAutoInterviewServiceTest {
             MeetingRecording m = i.getArgument(0); m.setAutoInterview(i.getArgument(1)); return m;
         });
         when(meetings.findById(anyLong())).thenReturn(Optional.empty());
+        when(meetings.existsById(anyLong())).thenReturn(true);
         when(settings.get(anyString(), anyString())).thenReturn("false");
         when(transcription.isConfigured()).thenReturn(true);
         service = new MeetingAutoInterviewService(meetings, meetingService, transcription, settings, messages,
@@ -233,5 +234,27 @@ class MeetingAutoInterviewServiceTest {
         assertTrue(drafts.isEmpty());
         assertEquals(MeetingRecording.AUTO_FAILED, m.getAutoInterview());
         verify(meetingService, never()).saveInterviewDocx(any(), any(), any());
+    }
+
+    /** 生成途中案卷（连同录音那一行）被删：不再把后面的内容发给模型，不存文件，也不通知（dev-board#3032）。 */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {1, 2})
+    void aRecordingDeletedHalfWayIsNotDraftedAnyFurther(int deletedDuring) {
+        enable(7L);
+        MeetingRecording m = meeting(22, MeetingRecording.STATUS_TRANSCRIBED, MeetingRecording.AUTO_PENDING);
+        String line = "[00:01] 甲：" + "字".repeat(MeetingAutoInterviewService.CHUNK_CHARS - 100);
+        when(meetingService.renderTranscriptText(m)).thenReturn(line + "\n" + line);
+        service.drafter = (projectId, userId, system, user) -> {
+            drafts.add(user);
+            if (drafts.size() == deletedDuring) {
+                when(meetings.existsById(22L)).thenReturn(false);
+                doReturn(null).when(meetings).updateAutoInterview(any(), nullable(String.class));
+            }
+            return "问：你好\n答：好";
+        };
+        service.advance(m);
+        assertEquals(deletedDuring, drafts.size());
+        verify(meetingService, never()).saveInterviewDocx(any(), any(), any());
+        verifyNoInteractions(center);
     }
 }

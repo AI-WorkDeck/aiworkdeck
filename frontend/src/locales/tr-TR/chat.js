@@ -251,6 +251,7 @@ export default {
   "tieredPricing": "Uzun bağlam için daha yüksek ücretler",
   "noVisionTag": "Görüntü girişi yok",
   "modelNoteLongFiles": "Uzun dava dosyaları için uygun",
+  "modelNoteSafetyRetention": "Sağlayıcı, güvenlik incelemesi için içeriğin bir kısmını saklayabilir",
   "modelNoVisionToast": "Bu model görüntüleri doğrudan okuyamaz. Görüntüler tanınan metin (OCR) olarak işlenecek.",
   "noModels": "Henüz model yok. Yapay zekâyı kullanmak için [[brand]] hesabınızda oturum açın.",
   "modelsLoading": "Modeller yükleniyor…",

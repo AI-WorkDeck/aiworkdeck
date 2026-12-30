@@ -120,6 +120,9 @@ A key under `sites.<id>.hosts` that is absent means the service is not offered o
 nothing is derived from another address. Without `registry` there is no marketplace.
 `firmPortals` lists the firm portals that may receive the phone's session, as host plus path
 (`portal.example.com/all`, no `https://`, no wildcard); when it is absent the phone sends its session to no portal.
+`fileDownloads` lists hosts of your own (host names only) from which the desktop app may fetch file bytes directly, through
+an address that `cloudBackend` signs for 90 seconds; when it is absent every file comes through `cloudBackend`. Name such a
+host in the privacy texts of the site before you add it. For the default brand `tools/tests/download-hosts.test.mjs` checks this.
 
 ### Pictures
 
@@ -143,6 +146,7 @@ nothing is derived from another address. Without `registry` there is no marketpl
 |---|---|
 | `features.darkMode` | you offer a dark theme; `palette.json` then needs `roles.dark`. `new-brand.mjs` has already written one, so the switch is enough |
 | `sites.<id>.legal.crossBorderConsent` | an AI model you use runs outside the country of your users. The app then asks for their consent |
+| `sites.<id>.legal.aigcProducer` | (a company name, not `true`) you offer the phone assistant in mainland China. Its answers then carry the AI-generated content label with this name, once the server also sets `AWD_ASSISTANT_AIGC_LABEL_ENABLED=true` (off by default); absent = no label |
 | `features.community`, `.chatRoom`, `.quiz`, `.membershipTiers` | you want our forum, chat room, fun quiz or member levels on your website. Absent = off |
 
 ### Prices

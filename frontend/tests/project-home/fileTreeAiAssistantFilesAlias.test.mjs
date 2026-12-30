@@ -9,6 +9,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { isAiAssistantFileItem } from '../../src/utils/fileTreeExtraActions.js'
 
 const SRC = readFileSync(new URL('../../src/components/FileTree.vue', import.meta.url), 'utf8')
 
@@ -66,4 +67,26 @@ test('BUG-40：本地化别名 zh/en 都存在', () => {
   const en = readFileSync(new URL('../../src/locales/en-US/fileTree.js', import.meta.url), 'utf8')
   assert.match(zh, /aiAssistantFilesFolder:/)
   assert.match(en, /aiAssistantFilesFolder:/)
+})
+
+test('db#2117: AI plan files hide Save to Vault and Client Access in context menu', () => {
+  const root = { id: 10, parentId: null, isFolder: true, name: 'AI Assistant Files' }
+  const conv = { id: 11, parentId: 10, isFolder: true, name: '股权转让尽调计划' }
+  const plan = { id: 12, parentId: 11, isFolder: false, name: '实施计划.md' }
+  const regularFolder = { id: 20, parentId: null, isFolder: true, name: '合同' }
+  const regularFile = { id: 21, parentId: 20, isFolder: false, name: '保密协议.docx' }
+  const nestedSameName = { id: 22, parentId: 20, isFolder: true, name: 'AI Assistant Files' }
+  const fileInNestedSameName = { id: 23, parentId: 22, isFolder: false, name: 'notes.md' }
+  const all = [root, conv, plan, regularFolder, regularFile, nestedSameName, fileInNestedSameName]
+
+  assert.equal(isAiAssistantFileItem(root, all), true)
+  assert.equal(isAiAssistantFileItem(conv, all), true)
+  assert.equal(isAiAssistantFileItem(plan, all), true)
+  assert.equal(isAiAssistantFileItem(regularFolder, all), false)
+  assert.equal(isAiAssistantFileItem(regularFile, all), false)
+  assert.equal(isAiAssistantFileItem(fileInNestedSameName, all), false, 'only the root AI Assistant Files subtree counts')
+
+  // Verify FileTree.vue hides both Save to Vault and Client Access for AI plan items
+  assert.match(SRC, /v-if="[^"]*isDesktopVault[^"]*!isAiAssistantItem\(contextMenu\.targetItem\)[^"]*"[\s\S]{0,120}\$emit\('save-to-vault'/)
+  assert.match(SRC, /v-if="[^"]*!isAiAssistantItem\(contextMenu\.targetItem\)[^"]*"[^>]*@tap="handleFileClientAccess\(contextMenu\.targetItem\)"/)
 })

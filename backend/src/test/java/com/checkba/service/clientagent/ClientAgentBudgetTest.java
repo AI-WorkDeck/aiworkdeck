@@ -31,6 +31,10 @@ import java.util.concurrent.*;
 import static com.checkba.service.ai.AnswerHost.MAIN;
 import static com.checkba.service.ai.AnswerHost.SECOND;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
@@ -71,6 +75,10 @@ class ClientAgentBudgetTest {
     @Autowired ClientAgentHoldRepository holds;
     @Autowired ClientAgentCost cost;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
+    @Autowired ClientAgentDocRepository docs;
+    @Autowired ClientAgentMessageRepository messages;
+    @Autowired ClientAgentEscalationRepository escalations;
+    @Autowired jakarta.persistence.EntityManager entityManager;
     @MockBean TokenUsageService usage;
     @MockBean AccountService account;
     @MockBean LocalIdentityService localIdentity;
@@ -375,7 +383,7 @@ class ClientAgentBudgetTest {
         long both = row(client).getUsedMicros();
         assertTrue(both > MOST);
         lost.sending(MAIN);
-        ClientAgentBudget restarted = new ClientAgentBudget(spends, holds, agents, cost, transactions);
+        ClientAgentBudget restarted = new ClientAgentBudget(spends, holds, agents, projects, cost, transactions);
         restarted.tidy();
         assertEquals(both, row(client).getUsedMicros(), "a question that may still be running is left alone");
         assertEquals(List.of("main=SENT", "second=HELD"), held());
@@ -407,7 +415,7 @@ class ClientAgentBudgetTest {
                 CountDownLatch go = new CountDownLatch(1);
                 List<Future<?>> all = new ArrayList<>();
                 for (int i = 0; i < 4; i++) {
-                    ClientAgentBudget server = new ClientAgentBudget(spends, holds, agents, cost, transactions);
+                    ClientAgentBudget server = new ClientAgentBudget(spends, holds, agents, projects, cost, transactions);
                     all.add(pool.submit(() -> { go.await(); server.tidy(later()); return null; }));
                 }
                 go.countDown();
@@ -455,7 +463,7 @@ class ClientAgentBudgetTest {
     @Test
     void thePriceOfAQuestionIsTheOneItWasAdmittedWith() {
         ClientAgentCost changing = org.mockito.Mockito.spy(cost);
-        ClientAgentBudget own = new ClientAgentBudget(spends, holds, agents, changing, transactions);
+        ClientAgentBudget own = new ClientAgentBudget(spends, holds, agents, projects, changing, transactions);
         ClientAgentBudget.Meter m = own.meter(agent(), client);
         assertTrue(reserve(m, null));
         org.mockito.Mockito.doThrow(new AssertionError("asked for the price again")).when(changing).price(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
@@ -553,6 +561,377 @@ class ClientAgentBudgetTest {
                 assertNull(agent().getNoBalanceAt());
             }
         } finally { pool.shutdownNow(); }
+    }
+
+    // ---- deleting the case (dev-board#3020) ----
+
+    /** The real deletion, with stand-ins for everything that is not in the database; {@code late} runs shortly before the project row goes. */
+    void deleteCase(long id, Runnable late) { deleteCase(id, () -> { }, late); }
+
+    /** @param early once the case is held, before any row is gone; late: after the last one */
+    void deleteCase(long id, Runnable early, Runnable late) {
+        var sessions = mock(com.checkba.version.WorkSessionService.class);
+        doAnswer(call -> { call.<Runnable>getArgument(1).run(); return null; }).when(sessions).runProjectDeletion(anyLong(), any());
+        var paths = mock(com.checkba.storage.ProjectStorageResolver.class);
+        when(paths.hasLocalRoot(anyLong())).thenAnswer(call -> { early.run(); return true; });
+        when(paths.globalRoot()).thenReturn(java.nio.file.Path.of("target", "no-such-folder"));
+        when(paths.projectRoot(anyLong())).thenReturn(java.nio.file.Path.of("target", "no-such-folder", "own"));
+        var completions = mock(CompletionEntryRepository.class);
+        doAnswer(call -> { late.run(); return null; }).when(completions).deleteByScopeKey(any());
+        var deletion = new com.checkba.service.ProjectService(projects, mock(ProjectMemberRepository.class), users,
+                mock(ProjectFileRepository.class), mock(ProjectProfileFieldRepository.class),
+                mock(com.checkba.service.TushareService.class), mock(com.checkba.service.ProjectVariableService.class),
+                mock(com.checkba.service.telemetry.TelemetryService.class), paths,
+                mock(com.checkba.version.ProjectRepoService.class), mock(com.checkba.version.memory.MemoryRepoService.class),
+                mock(MemoryRemoteRepository.class), completions, mock(org.springframework.context.ApplicationEventPublisher.class));
+        ReflectionTestUtils.setField(deletion, "workSessions", sessions);
+        ReflectionTestUtils.setField(deletion, "entityManager", entityManager);
+        ReflectionTestUtils.setField(deletion, "cleanups", mock(com.checkba.service.ProjectCleanupService.class));
+        inOneTransaction(() -> { deletion.deleteProject(id); return null; });
+    }
+
+    /** Rows of the case: assistant, notes, messages, to-dos. */
+    List<Long> rowsOf(long project, Long agent) {
+        return List.of(agents.findByProjectId(project).stream().count(), docs.findAll().stream().filter(d -> agent.equals(d.getAgentId())).count(),
+                messages.findAll().stream().filter(m -> m.getProjectId() == project).count(), escalations.findAll().stream().filter(e -> e.getProjectId() == project).count());
+    }
+    static final List<Long> NOTHING = List.of(0L, 0L, 0L, 0L);
+
+    /** Each month of the case, counted or set aside: what is left of it when the case is gone. */
+    long counted(long project) { return spends.findAll().stream().filter(x -> x.getProjectId() == project).mapToLong(ClientAgentSpend::getUsedMicros).sum(); }
+
+    /** Nothing is set aside any more, and the months hold exactly what the questions were counted with. */
+    void assertSettled(long project) {
+        List<ClientAgentHold> of = holds.findAll().stream().filter(h -> h.getProjectId() == project).toList();
+        assertFalse(of.isEmpty());
+        assertEquals(List.of(), of.stream().filter(h -> !"SETTLED".equals(h.getState())).toList());
+        assertEquals(of.stream().mapToLong(ClientAgentHold::getCountedMicros).sum(), counted(project));
+    }
+
+    @Test
+    void whatADeletedCaseCostStaysAndWhatWasSetAsideForItIsSettled() {
+        ask(client);
+        assertEquals(MAIN_COST, counted(projectId));
+        ClientAgentBudget.Meter unsent = admitted(SECOND), lost = admitted(null), late = admitted(null);
+        lost.sending(MAIN); late.sending(MAIN);
+        long gone = projectId, open = counted(gone);
+
+        deleteCase(gone, () -> { });
+        assertEquals(open, counted(gone), "the deletion itself changes no amount");
+        late.answered(MAIN, new dev.langchain4j.model.output.TokenUsage(10, 2), null);
+        budget.tidy();
+        assertEquals(open - MOST + MAIN_COST, counted(gone), "what may still be running is left alone");
+        budget.tidy(later());
+        assertSettled(gone);
+        assertEquals(MOST + 2 * MAIN_COST, counted(gone), "never sent: back; lost: at the most; answered late: what it was");
+        assertThrows(IllegalStateException.class, () -> unsent.sending(MAIN));
+
+        // the reminders and the limit of the lawyer's other cases go on as before
+        projectId = project(); publish();
+        client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        ask(client);
+        assertEquals(MAIN_COST, counted(projectId));
+        assertEquals(1L, spent().get("cents"));
+        assertEquals(List.of(), kinds());
+        used(client, LIMIT);
+        assertEquals("ESCALATED", ask(client).get("outcome"));
+        assertEquals(MOST + 2 * MAIN_COST, counted(gone));
+    }
+
+    /** A reminder about the month of a case that is gone is not shown and stops nothing. */
+    @Test
+    void aReminderOfADeletedCaseIsNotShown() {
+        used(client, LIMIT);
+        ask(client);
+        assertFalse(kinds().isEmpty());
+        deleteCase(projectId, () -> { });
+        budget.tidy(later());
+        assertEquals(List.of(), kinds());
+        assertEquals(LIMIT, counted(projectId));
+    }
+
+    String refusal(org.junit.jupiter.api.function.Executable call) { return assertThrows(ClientAgentService.ClientDenied.class, call).reason(); }
+
+    @Test
+    void aCaseDeletedWhileAQuestionIsAnsweredTakesEverythingWithItAndNoOtherModelIsAsked() {
+        ask(client);
+        Long id = agent().getId();
+        host.reset();
+        host.does.put(MAIN, 503); // the second model would be next
+        host.onAsk = model -> deleteCase(projectId, () -> { });
+        service.ask(client, "试用期最长多久？", null);
+        assertEquals(List.of(MAIN), host.asked);
+        assertEquals(NOTHING, rowsOf(projectId, id));
+        assertEquals(MAIN_COST, counted(projectId), "the first question stays counted, the failed one cost nothing");
+        assertSettled(projectId);
+
+        assertEquals("CASE_CLOSED", refusal(() -> service.portal(client)));
+        assertEquals("CASE_CLOSED", refusal(() -> service.clientMessages(client, null)));
+        assertEquals("CASE_CLOSED", refusal(() -> service.ask(client, "试用期最长多久？", null)));
+        assertThrows(ClientAgentService.Forbidden.class, () -> service.get(projectId, lawyer));
+        assertThrows(ClientAgentService.Forbidden.class, this::publish);
+    }
+
+    @Test
+    void aDeletionThatFailsHalfwayKeepsEverythingAndTheAssistantGoesOn() {
+        ask(client);
+        host.does.put(MAIN, 402); ask(client); host.does.clear(); // a to-do as well
+        Long id = agent().getId();
+        List<Long> before = rowsOf(projectId, id);
+        assertFalse(before.contains(0L), before.toString());
+        assertThrows(IllegalStateException.class, () -> deleteCase(projectId, () -> {
+            assertEquals(NOTHING, rowsOf(projectId, id));
+            throw new IllegalStateException("synthetic failure");
+        }));
+        assertEquals(before, rowsOf(projectId, id));
+        assertEquals("ANSWERED", ask(client).get("outcome"));
+    }
+
+    @Test
+    void anotherCaseKeepsItsAssistant() {
+        long first = projectId;
+        ask(client);
+        Long firstAgent = agent().getId();
+        projectId = project(); publish();
+        Long there = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId(); // the same name
+        ask(there);
+        List<Long> before = rowsOf(projectId, agent().getId());
+        deleteCase(first, () -> { });
+        assertEquals(NOTHING, rowsOf(first, firstAgent));
+        assertEquals(MAIN_COST, counted(first));
+        assertEquals(before, rowsOf(projectId, agent().getId()));
+        assertEquals("ANSWERED", ask(there).get("outcome"));
+    }
+
+    /** From the moment the deletion has begun, whatever would write to the case or ask a model waits for how it ends. */
+    @Test
+    void whileTheDeletionRunsEverythingWaitsAndThenWritesNothing() throws Exception {
+        ask(client);
+        Long id = agent().getId(), answer = messages.findAll().stream().filter(m -> client.equals(m.getClientUserId()) && "AI".equals(m.getRole())).findFirst().orElseThrow().getId();
+        service.requestLawyer(client, answer);
+        Long todo = escalations.findAll().stream().filter(e -> e.getProjectId() == projectId).findFirst().orElseThrow().getId();
+        ClientAgentBudget.Meter admitted = admitted(null), fresh = budget.meter(agent(), client);
+        host.reset();
+        Map<String, Callable<?>> writers = new LinkedHashMap<>();
+        writers.put("ask", () -> service.ask(client, "试用期最长多久？", null));
+        writers.put("request", () -> service.requestLawyer(client, answer));
+        writers.put("resolve", () -> service.resolve(projectId, lawyer, todo, "周三面谈"));
+        writers.put("publish", () -> { publish(); return null; });
+        writers.put("limit", () -> service.setLimit(projectId, lawyer, 700));
+        writers.put("pause", () -> service.setStatus(projectId, lawyer, "PAUSED"));
+        writers.put("delete", () -> { service.delete(projectId, lawyer); return null; });
+        writers.put("reserve", () -> reserve(fresh, null));
+        writers.put("send", () -> { admitted.sending(MAIN); return null; });
+        ExecutorService pool = Executors.newCachedThreadPool();
+        Map<String, Future<?>> waiting = new LinkedHashMap<>();
+        try {
+            deleteCase(projectId, () -> {
+                writers.forEach((name, work) -> waiting.put(name, pool.submit(work)));
+                try { Thread.sleep(800); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+                waiting.forEach((name, f) -> assertFalse(f.isDone(), name));
+            });
+            Map<String, String> ended = new LinkedHashMap<>();
+            for (var e : waiting.entrySet()) {
+                try { e.getValue().get(30, TimeUnit.SECONDS); ended.put(e.getKey(), "done"); }
+                catch (ExecutionException x) { ended.put(e.getKey(), x.getCause().getClass().getSimpleName()); }
+            }
+            assertEquals("{ask=ClientDenied, request=ClientDenied, resolve=Forbidden, publish=Forbidden, limit=Forbidden, pause=Forbidden, "
+                    + "delete=done, reserve=IllegalStateException, send=IllegalStateException}", ended.toString());
+        } finally { pool.shutdownNow(); }
+        assertEquals(NOTHING, rowsOf(projectId, id));
+        assertEquals(List.of(), host.asked);
+        budget.tidy(later());
+        assertSettled(projectId);
+        assertEquals(MAIN_COST, counted(projectId));
+    }
+
+    /** The deletion lands after the waiting answer was read and before its question is: nothing to answer, and no failure. */
+    @Test
+    void anAnswerWhoseCaseIsDeletedAsItStartsIsDroppedQuietly() {
+        ask(client);
+        Long id = agent().getId();
+        host.reset();
+        var deletion = new java.util.concurrent.atomic.AtomicBoolean();
+        ClientAgentRepository slow = mock(ClientAgentRepository.class, call -> {
+            // another request deletes it: its own thread, its own transaction
+            if (call.getMethod().getName().equals("findById") && deletion.compareAndSet(false, true))
+                java.util.concurrent.CompletableFuture.runAsync(() -> deleteCase(projectId, () -> { })).get(20, java.util.concurrent.TimeUnit.SECONDS);
+            return org.mockito.AdditionalAnswers.delegatesTo(agents).answer(call);
+        });
+        ReflectionTestUtils.setField(service, "agents", slow);
+        try { service.ask(client, "试用期最长多久？", null); }
+        finally { ReflectionTestUtils.setField(service, "agents", agents); }
+        assertTrue(deletion.get());
+        assertEquals(List.of(), host.asked);
+        assertEquals(NOTHING, rowsOf(projectId, id));
+        assertSettled(projectId);
+        assertEquals(MAIN_COST, counted(projectId));
+    }
+
+    /** The money is still set aside and the deletion has only just begun: the model is not asked any more. */
+    @Test
+    void aModelIsNotAskedOnceTheDeletionHasBegun() throws Exception {
+        ask(client);
+        ClientAgentBudget.Meter admitted = admitted(null);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            List<Future<?>> sending = new ArrayList<>();
+            deleteCase(projectId, () -> {
+                if (!sending.isEmpty()) return;
+                sending.add(pool.submit(() -> admitted.sending(MAIN)));
+                try { Thread.sleep(500); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+                assertFalse(sending.get(0).isDone());
+            }, () -> { });
+            assertEquals(1, sending.size());
+            var refused = assertThrows(ExecutionException.class, () -> sending.get(0).get(30, TimeUnit.SECONDS));
+            assertEquals(IllegalStateException.class, refused.getCause().getClass());
+        } finally { pool.shutdownNow(); }
+    }
+
+    /** Any order of the two ends without a deadlock and leaves nothing behind. */
+    @Test
+    void deletingACaseInUseNeitherBlocksNorLeavesRows() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        try {
+            for (int round = 0; round < 25; round++) {
+                if (round > 0) { projectId = project(); publish(); client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId(); }
+                Long id = agent().getId(), second = codes.issueClientCode(projectId, lawyer, "另一客户", false).clientUserId();
+                ask(client);
+                ClientAgentBudget.Meter open = admitted(null);
+                open.sending(MAIN);
+                int pause = round * 2;
+                List<Callable<?>> work = List.of(() -> service.ask(client, "试用期最长多久？", null), () -> service.ask(second, "试用期最长多久？", null),
+                        () -> service.setLimit(projectId, lawyer, 700), () -> { publish(); return null; }, () -> { budget.tidy(later()); return null; },
+                        () -> { open.answered(MAIN, new dev.langchain4j.model.output.TokenUsage(10, 2), null); return null; },
+                        () -> { service.delete(projectId, lawyer); return null; },
+                        () -> { Thread.sleep(pause); deleteCase(projectId, () -> { }); return "deleted"; });
+                CountDownLatch go = new CountDownLatch(1);
+                List<Future<?>> all = new ArrayList<>();
+                for (Callable<?> w : work) all.add(pool.submit(() -> { go.await(); return w.call(); }));
+                go.countDown();
+                for (Future<?> f : all) {
+                    try { f.get(30, TimeUnit.SECONDS); }
+                    catch (ExecutionException e) {
+                        Throwable why = e.getCause(); // refused is fine, a deadlock or a lost update is not
+                        if (!(why instanceof ClientAgentService.ClientDenied || why instanceof ClientAgentService.Forbidden || why instanceof IllegalArgumentException)) throw e;
+                    }
+                }
+                assertEquals("deleted", all.get(all.size() - 1).get());
+                assertEquals(NOTHING, rowsOf(projectId, id), "round " + round);
+                budget.tidy(later());
+                assertSettled(projectId);
+                assertTrue(counted(projectId) >= 2 * MAIN_COST, "round " + round);
+            }
+        } finally { pool.shutdownNow(); }
+    }
+
+    @Test
+    void theNotesOfADeletedAssistantLeaveTheMemory() {
+        ask(client);
+        Map<?, ?> cache = (Map<?, ?>) ReflectionTestUtils.getField(service, "cache");
+        String key = agent().getId() + ":" + agent().getVersion();
+        service.forgetDeleted();
+        assertTrue(cache.containsKey(key));
+        deleteCase(projectId, () -> { });
+        service.forgetDeleted();
+        assertFalse(cache.containsKey(key));
+    }
+
+    /** Publishes a note that says {@code mark}. */
+    Map<String, Object> publishNote(String mark) {
+        return service.publish(projectId, lawyer, Map.of("definition", Map.of("name", "合成助手", "lawyerName", "合成律师", "folders", List.of("须知")),
+                "docs", List.of(Map.of("path", "须知/试用期.md", "content", "# 试用期\n最长多久：" + mark))));
+    }
+
+    /** Number and version are how a computer recognises what it published: two computers must never get the same (dev-board#3010). */
+    @Test
+    void publishingAtTheSameMomentGivesEveryComputerItsOwnVersion() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        try {
+            for (int round = 0; round < 10; round++) {
+                if (round % 5 == 0) service.delete(projectId, lawyer); // the first publication of all, too
+                int before = round % 5 * 4;
+                CountDownLatch go = new CountDownLatch(1);
+                Map<String, Future<Map<String, Object>>> all = new LinkedHashMap<>();
+                for (int i = 0; i < 4; i++) {
+                    String mark = "note-" + round + "-" + i;
+                    all.put(mark, pool.submit(() -> { go.await(); return publishNote(mark); }));
+                }
+                go.countDown();
+                Map<Object, String> byVersion = new TreeMap<>();
+                Set<Object> numbers = new HashSet<>();
+                for (var e : all.entrySet()) {
+                    Map<String, Object> seen = e.getValue().get(30, TimeUnit.SECONDS);
+                    byVersion.put(seen.get("version"), e.getKey()); numbers.add(seen.get("agentId"));
+                }
+                assertEquals(Set.of(before + 1, before + 2, before + 3, before + 4), byVersion.keySet());
+                assertEquals(Set.of(agent().getId()), numbers);
+                assertEquals(List.of("# 试用期\n最长多久：" + byVersion.get(before + 4)),
+                        docs.findByAgentIdOrderByPathAsc(agent().getId()).stream().map(ClientAgentDoc::getContent).toList(), "the notes of the newest version, once");
+            }
+        } finally { pool.shutdownNow(); }
+    }
+
+    /** The notes are kept in memory per number and version: a question between two publications must not keep the older ones alive. */
+    @Test
+    void afterTwoPublicationsAtOnceTheClientIsAnsweredFromTheLastOne() throws Exception {
+        int before = agent().getVersion();
+        // Each publication stops after its version is written and before its notes are.
+        BlockingQueue<CountDownLatch> stopped = new LinkedBlockingQueue<>();
+        ReflectionTestUtils.setField(service, "docs", java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{ClientAgentDocRepository.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("deleteByAgentId")) {
+                        CountDownLatch go = new CountDownLatch(1);
+                        stopped.add(go);
+                        if (!go.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("never released");
+                    }
+                    try { return method.invoke(docs, args); }
+                    catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
+                }));
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Map<String, Object>> one = pool.submit(() -> publishNote("first-note"));
+            CountDownLatch first = stopped.poll(20, TimeUnit.SECONDS);
+            Future<Map<String, Object>> two = pool.submit(() -> publishNote("second-note"));
+            Thread.sleep(500); // the second is under way and waits for the first
+            assertFalse(two.isDone());
+            first.countDown();
+            assertEquals(before + 1, one.get(20, TimeUnit.SECONDS).get("version"));
+            CountDownLatch second = stopped.poll(20, TimeUnit.SECONDS);
+            ReflectionTestUtils.invokeMethod(service, "load", agent()); // what an answer reads at this moment
+            second.countDown();
+            Object version = two.get(20, TimeUnit.SECONDS).get("version");
+            assertEquals("ANSWERED", ask(client).get("outcome"));
+            assertTrue(host.lastRequest.contains("second-note"), host.lastRequest);
+            assertFalse(host.lastRequest.contains("first-note"), host.lastRequest);
+            assertEquals(before + 2, version);
+        } finally {
+            pool.shutdownNow();
+            ReflectionTestUtils.setField(service, "docs", docs);
+        }
+    }
+
+    /** With a model that answers normally: whatever the client's page asks for, the assistant's number is not in it. */
+    @Test
+    void theClientNeverGetsTheNumberOfTheAssistant() throws Exception {
+        long number = 987_654_321L + System.nanoTime() % 1_000_000; // unlike any other number in the replies
+        service.delete(projectId, lawyer);
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(s ->
+                entityManager.createNativeQuery("alter table client_agent alter column id restart with " + number).executeUpdate());
+        publish();
+        assertEquals(number, service.get(projectId, lawyer).get("agentId"), "the lawyer's computer does get it");
+
+        Map<String, Object> asked = service.ask(client, "试用期最长多久？", null);
+        Map<String, Object> rows = service.clientMessages(client, null);
+        Map<?, ?> answer = (Map<?, ?>) ((List<?>) rows.get("messages")).get(((List<?>) rows.get("messages")).size() - 1);
+        assertEquals("ANSWERED", answer.get("outcome"));
+        assertEquals(List.of(MAIN), host.asked);
+        Long id = ((Number) answer.get("id")).longValue();
+        String seen = new ObjectMapper().writeValueAsString(List.of(asked, rows, service.clientMessagesById(client, List.of(id)),
+                service.portal(client), service.requestLawyer(client, id)));
+        assertTrue(seen.contains("最长六个月"), seen);
+        for (String word : List.of("agentId", "version", String.valueOf(number))) assertFalse(seen.contains(word), word + " in " + seen);
+        assertThrows(ClientAgentService.Forbidden.class, () -> service.get(projectId, client));
     }
 
     @Test

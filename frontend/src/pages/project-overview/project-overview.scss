@@ -5178,6 +5178,28 @@ $color-accent: var(--awd-mint); // Mint Green
   color: var(--awd-text-2);
   font-size: 12px;
 }
+// 转 PDF 的进度条贴在编辑区底边、只占编辑区的宽度，浮着不占位：编辑器高度全程不变（dev-board#2486）。
+.pdf-export-recovery-host {
+  position: absolute;
+  inset-inline: 12px;
+  bottom: 12px;
+  z-index: 40; // 高于编辑区内的批注侧栏（30），低于各类菜单与弹窗
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.pdf-export-recovery {
+  box-sizing: border-box;
+  flex-wrap: nowrap;
+  max-width: min(640px, 100%);
+  max-height: none;
+  border: 1px solid var(--awd-border);
+  border-radius: var(--awd-radius-lg);
+  box-shadow: var(--awd-shadow-md);
+  pointer-events: auto;
+}
+.pdf-export-recovery-text { min-width: 0; overflow-wrap: anywhere; }
+.pdf-export-recovery .restart-recovery-action { flex: none; cursor: pointer; }
 .restart-recovery-action {
   margin: 0;
   padding: 3px 8px;

@@ -113,6 +113,7 @@ public class ProjectAiMessageService {
             return;
         }
         try {
+            if (projects != null && !repository.existsById(messageId)) return; // 案卷删掉时消息已经一起删了
             List<com.checkba.model.entity.ProjectAiMessageAttachment> rows = new java.util.ArrayList<>();
             LocalDateTime now = LocalDateTime.now();
             for (AttachmentRecord r : records) {
@@ -133,7 +134,22 @@ public class ProjectAiMessageService {
         }
     }
 
+    /** 这段对话用到过「只用本机 AI」的知识库笔记（dev-board#3009）：之后只能用本机的模型，也不从它生成别的东西。 */
+    public boolean localOnly(String conversationId) {
+        return conversationId != null && repository.existsByConversationIdAndLocalOnlyTrue(conversationId);
+    }
+
+    /** 从这条消息起，对话里有了那样的内容。记不上就抛异常，调用方据此不放入内容。 */
+    public void markLocalOnly(Long messageId) {
+        if (repository.markLocalOnly(messageId) != 1) throw new java.util.NoSuchElementException("message " + messageId);
+    }
+
+    private void carryLocalOnly(ProjectAiMessage msg) {
+        if (localOnly(msg.getConversationId())) msg.setLocalOnly(true);
+    }
+
     private void mirror(ProjectAiMessage msg) {
+        if (Boolean.TRUE.equals(msg.getLocalOnly())) return;
         if (addinConvSyncService != null) {
             addinConvSyncService.record(msg);
         }
@@ -149,6 +165,7 @@ public class ProjectAiMessageService {
         } catch (NumberFormatException e) {
             return;
         }
+        if (projectGone(projectId)) return;
         LocalDateTime now = LocalDateTime.now();
 
         ProjectAiMessage userMsg = new ProjectAiMessage();
@@ -159,6 +176,7 @@ public class ProjectAiMessageService {
         userMsg.setConversationId(conversationId);
         userMsg.setConversationScope(conversationScopeOf(conversationId));
         userMsg.setCreatedAt(now);
+        carryLocalOnly(userMsg);
         repository.save(userMsg);
 
         ProjectAiMessage aiMsg = new ProjectAiMessage();
@@ -169,6 +187,7 @@ public class ProjectAiMessageService {
         aiMsg.setConversationId(conversationId);
         aiMsg.setConversationScope(conversationScopeOf(conversationId));
         aiMsg.setCreatedAt(LocalDateTime.now());
+        carryLocalOnly(aiMsg);
         repository.save(aiMsg);
         mirror(userMsg);
         mirror(aiMsg);
@@ -242,6 +261,7 @@ public class ProjectAiMessageService {
         msg.setConversationId(conversationId);
         msg.setConversationScope(conversationScopeOf(conversationId));
         msg.setCreatedAt(java.time.LocalDateTime.now());
+        carryLocalOnly(msg);
         repository.save(msg);
         mirror(msg);
         return msg.getId();
@@ -311,6 +331,10 @@ public class ProjectAiMessageService {
                 existing.setAmountNote(amountNote);
                 if (answeredModel != null) existing.setAnsweredModel(answeredModel);
                 if (reasoning != null) existing.setReasoning(reasoning);
+                if (localOnly(existing.getConversationId())) {
+                    markLocalOnly(existing.getId());
+                    existing.setLocalOnly(true);
+                }
                 repository.save(existing);
                 mirror(existing);
                 return existing.getId();
@@ -329,6 +353,7 @@ public class ProjectAiMessageService {
         msg.setConversationId(conversationId);
         msg.setConversationScope(conversationScopeOf(conversationId));
         msg.setCreatedAt(java.time.LocalDateTime.now());
+        carryLocalOnly(msg);
         repository.save(msg);
         mirror(msg);
         return msg.getId();
@@ -686,6 +711,7 @@ public class ProjectAiMessageService {
         msg.setSourceChannel(sourceChannel);
         msg.setSourceMessageId(sourceMessageId);
         msg.setCreatedAt(createdAt);
+        carryLocalOnly(msg);
         return repository.save(msg);
     }
 
@@ -778,6 +804,8 @@ public class ProjectAiMessageService {
             copy.setReasoning(m.getReasoning());
             copy.setAmountNote(m.getAmountNote());
             copy.setAnsweredModel(m.getAnsweredModel());
+            copy.setLocalOnly(m.getLocalOnly());
+            copy.setAigcLabel(m.getAigcLabel());
             copy.setClientRequestId(m.getClientRequestId());
             copy.setConversationId(newConversationId);
             copy.setConversationScope(source.get(0).getConversationScope());
@@ -1144,6 +1172,7 @@ public class ProjectAiMessageService {
                     break;
                 }
             }
+            if (localOnly(conversationId)) return; // 读完再看（dev-board#3009）：这些话之后会交给别的模型
             harnessEvolutionService.recordRollbackSignal(
                     conversationId, userId, target.getProjectId(), rolledBackUser, rolledBackAssistant);
         } catch (Exception e) {

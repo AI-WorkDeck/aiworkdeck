@@ -54,12 +54,15 @@ export default {
     "ACCESS": "Доступ запрещён"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Передать проверку конфликта",
+    "FIRM_WORKFLOW_WITHDRAWN": "Отозвать заявку о конфликте",
     "LOGIN": "Вход",
     "LOGIN_FAILED": "Вход",
     "DEVICE_TOKEN_ISSUED": "Устройство подключено (выдан токен устройства)",
     "DEVICE_TOKEN_REVOKED": "Токен устройства отозван",
     "PROJECT_SHARED": "Проект добавлен в библиотеку дел",
     "PROJECT_CHECKOUT": "Материалы дела впервые скачаны на устройство",
+    "PROJECT_DELETED": "Проект удалён",
     "PROJECT_MEMBER_ADDED": "Участник добавлен в проект",
     "PROJECT_MEMBER_REMOVED": "Участник удалён из проекта",
     "PROJECT_MEMBER_ROLE_CHANGED": "Роль участника проекта изменена",
@@ -90,6 +93,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Ключ учётной записи отозван"
   },
   "detail": {
+    "reviewerChanged": "Проверяющий изменён с {from} на {to}",
+    "reviewWithdrawn": "Заявка отозвана; прежний проверяющий: {from}",
     "sep": "; ",
     "roleChanged": "Изменено с {from} на {to}",
     "role": "Роль: {role}",

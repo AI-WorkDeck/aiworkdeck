@@ -54,12 +54,15 @@ export default {
     "ACCESS": "Truy cập bị từ chối"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Giao lại việc xét duyệt xung đột",
+    "FIRM_WORKFLOW_WITHDRAWN": "Rút yêu cầu xét duyệt xung đột",
     "LOGIN": "Đăng nhập",
     "LOGIN_FAILED": "Đăng nhập",
     "DEVICE_TOKEN_ISSUED": "Thiết bị đã kết nối (cấp mã thông báo thiết bị)",
     "DEVICE_TOKEN_REVOKED": "Đã thu hồi mã thông báo thiết bị",
     "PROJECT_SHARED": "Dự án được thêm vào Thư viện vụ việc",
     "PROJECT_CHECKOUT": "Hồ sơ vụ việc được tải xuống thiết bị lần đầu",
+    "PROJECT_DELETED": "Đã xóa dự án",
     "PROJECT_MEMBER_ADDED": "Đã thêm thành viên dự án",
     "PROJECT_MEMBER_REMOVED": "Đã xóa thành viên dự án",
     "PROJECT_MEMBER_ROLE_CHANGED": "Đã đổi vai trò thành viên dự án",
@@ -90,6 +93,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Khóa tài khoản bị thu hồi"
   },
   "detail": {
+    "reviewerChanged": "Người duyệt đổi từ {from} sang {to}",
+    "reviewWithdrawn": "Đã rút yêu cầu; người duyệt trước: {from}",
     "sep": "; ",
     "roleChanged": "Đã đổi từ {from} sang {to}",
     "role": "Vai trò: {role}",

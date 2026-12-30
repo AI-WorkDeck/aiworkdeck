@@ -60,7 +60,7 @@ export function canSave({ name, saving, team, names, replaceNames }) {
 /** 去掉开头的 YAML front-matter（--- … --- 或 …），与后端 VaultLinks.frontMatterLength 同一规则。 */
 export function stripFrontMatter(text) {
   const s = String(text || '')
-  if (!s.startsWith('---')) return s
+  if (!/^\uFEFF?---/.test(s)) return s
   const lines = s.split('\n')
   if (lines[0].trim() !== '---') return s
   for (let i = 1; i < lines.length; i++) {

@@ -38,7 +38,7 @@ export default {
   noBalanceOtherNoTopUp: "Het tegoed van {name}, die de assistent publiceerde, is te laag, dus vragen van cliënten gaan nu naar de advocaat. Neem contact op met de beheerder van deze dienst.",
   updates: {
     count: 'Notities gewijzigd sinds publicatie: {count}. Cliënten zien nog steeds de versie van {time}.',
-    blocked: 'Gepubliceerde notities die nu niet voor de AI zijn: {count}. Cliënten kunnen die oudere inhoud mogelijk nog zien. Na het bijwerken gebruikt de assistent deze notities niet meer; u kunt hem ook eerst pauzeren.',
+    blocked: 'Gepubliceerde notities die nu niet voor cloud-AI zijn: {count}. Cliënten kunnen die oudere inhoud mogelijk nog zien. Na het bijwerken gebruikt de assistent deze notities niet meer; u kunt hem ook eerst pauzeren. Mappen met “Alleen lokale AI” moet u deselecteren voordat u kunt bijwerken.',
     unknown: "Niet vast te stellen of de notities zijn gewijzigd. Werk één keer bij vanaf deze computer met de huidige kennisbank; daarna worden wijzigingen vergeleken.",
     unreadable: "Notities die nu niet kunnen worden gelezen: {count}. Of ze zijn gewijzigd, is onbekend; zodra ze leesbaar zijn, worden ze automatisch opnieuw vergeleken.",
     failed: "Deze keer kon niet worden nagegaan of de notities zijn gewijzigd. Er wordt binnenkort automatisch opnieuw geprobeerd.",
@@ -160,6 +160,7 @@ export default {
     you: "U",
     failed: "Deze vraag is niet beantwoord; stel haar opnieuw",
     unavailable: "De AI-assistent is nu niet beschikbaar",
+    caseClosed: 'Dit dossier is gesloten en de AI-assistent is niet meer beschikbaar. Neem rechtstreeks contact op met uw advocaat.',
     tooLong: "Een vraag mag maximaal {count} tekens bevatten",
   },
 }

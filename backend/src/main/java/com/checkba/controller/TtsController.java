@@ -22,6 +22,10 @@ public class TtsController {
     @Autowired
     private TtsService ttsService;
 
+    /** dev-board#2226: a click ends the wait after a failed start; a no-op outside the desktop app. */
+    @Autowired(required = false)
+    private com.checkba.service.pack.LocalServiceStarter starter = com.checkba.service.pack.LocalServiceStarter.NONE;
+
     /**
      * 合成占用本机的 CPU 与临时磁盘，匿名可调等于把这台机器的算力借给任何人；
      * 口径与 OcrController/ClipboardController 一致，只校验会话，不涉及项目归属。
@@ -43,6 +47,7 @@ public class TtsController {
     public ResponseEntity<Resource> generate(@RequestBody GenerateRequest request,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireLogin(sessionId);
+        starter.userAsked("kokoro-service"); // only reading aloud calls this, and the reader stops at the first error
         File audioFile = ttsService.generateAudio(
                 request.getText(),
                 request.getVoice(),

@@ -54,12 +54,15 @@ export default {
     "ACCESS": "Zugriff verweigert"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Konfliktprüfung neu zuweisen",
+    "FIRM_WORKFLOW_WITHDRAWN": "Konfliktantrag zurückziehen",
     "LOGIN": "Anmeldung",
     "LOGIN_FAILED": "Anmeldung",
     "DEVICE_TOKEN_ISSUED": "Gerät verbunden (Gerätetoken ausgestellt)",
     "DEVICE_TOKEN_REVOKED": "Gerätetoken widerrufen",
     "PROJECT_SHARED": "Projekt zur Fallbibliothek hinzugefügt",
     "PROJECT_CHECKOUT": "Akte erstmals auf ein Gerät heruntergeladen",
+    "PROJECT_DELETED": "Projekt gelöscht",
     "PROJECT_MEMBER_ADDED": "Projektmitglied hinzugefügt",
     "PROJECT_MEMBER_REMOVED": "Projektmitglied entfernt",
     "PROJECT_MEMBER_ROLE_CHANGED": "Rolle eines Projektmitglieds geändert",
@@ -90,6 +93,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Konto-Schlüssel widerrufen"
   },
   "detail": {
+    "reviewerChanged": "Prüfer von {from} zu {to} geändert",
+    "reviewWithdrawn": "Antrag zurückgezogen; vorheriger Prüfer: {from}",
     "sep": "; ",
     "roleChanged": "Geändert von {from} zu {to}",
     "role": "Rolle: {role}",

@@ -257,17 +257,22 @@ function makeOnNavTapVm() {
   return { vm, calls }
 }
 
-test('onNavTap: 切进「账户与安全」把那一屏依赖的六项都拉起来', () => {
+test('onNavTap: 切进「账户与安全」只拉账户依赖项，不再顺带读存储位置；切进「存储空间」再读存储位置', () => {
   const { vm, calls } = makeOnNavTapVm()
   vm.onNavTap({ key: 'account' })
   assert.equal(vm.activeNav, 'account')
   assert.equal(calls.loadSite, 1)
   assert.equal(calls.loadAccount, 1)
   assert.equal(calls.loadWallet, 1)
-  assert.equal(calls.loadStorageLocation, 1)
+  assert.equal(calls.loadStorageLocation, 0)
   assert.equal(calls.loadIdentityCandidates, 1)
   assert.equal(calls.loadPlatformServices, 1)
   assert.equal(calls.refreshEntitlements, 1)
+
+  vm.onNavTap({ key: 'storage' })
+  assert.equal(vm.activeNav, 'storage')
+  assert.equal(calls.loadStorageLocation, 1)
+  assert.equal(calls.loadAccount, 1)
 })
 
 test('onNavTap: 各导航项只触发自己那一份加载，互不牵连', () => {

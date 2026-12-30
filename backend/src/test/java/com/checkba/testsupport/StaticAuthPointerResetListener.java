@@ -6,7 +6,9 @@ package com.checkba.testsupport;
 import com.checkba.controller.AuthController;
 import com.checkba.service.DeviceTokenService;
 import com.checkba.service.LocalIdentityService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.UserSessionService;
+import com.checkba.service.vault.VaultLocalAiFolders;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationListener;
@@ -15,6 +17,7 @@ import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.Ordered;
 import org.springframework.test.context.TestContext;
 import org.springframework.test.context.support.AbstractTestExecutionListener;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Collections;
@@ -38,6 +41,10 @@ import java.util.WeakHashMap;
  * 上下文关闭时（{@code @DirtiesContext}、缓存满了淘汰）把仍指着它的指针清掉：排在后面的纯单元测试
  * 要么没有会话服务，要么拿到活着的那个，不会用到已关闭上下文里的仓储（LocalIdentityServiceTest 曾因此
  * 随类执行顺序偶发失败）。
+ *
+ * 同理处理 {@link ProjectFileAccessService} 的静态 {@code localAiPlaces}：desktop 上下文测试前钉到
+ * 当前上下文的 {@link VaultLocalAiFolders}，非 local-mode 上下文置空，测试类结束及上下文关闭时清回
+ * {@code null}，避免后面的非 Spring 单测借用缓存上下文里的 JPA 仓储（dev-board#3083）。
  */
 public class StaticAuthPointerResetListener extends AbstractTestExecutionListener {
 
@@ -68,6 +75,29 @@ public class StaticAuthPointerResetListener extends AbstractTestExecutionListene
         if (deviceToken != null) {
             AuthController.registerDeviceTokenService(deviceToken);
         }
+        VaultLocalAiFolders localAiFolders = ctx.getBeanProvider(VaultLocalAiFolders.class).getIfAvailable();
+        Object localAiTarget = localAiFolders != null ? AopTestUtils.getUltimateTargetObject(localAiFolders) : null;
+        if (localAiFolders != null && Boolean.TRUE.equals(ReflectionTestUtils.getField(localAiTarget, "localMode"))) {
+            ProjectFileAccessService.setLocalAiPlaces(localAiFolders);
+        } else {
+            ProjectFileAccessService.setLocalAiPlaces(null);
+        }
+    }
+
+    @Override
+    public void afterTestClass(TestContext testContext) {
+        if (!testContext.hasApplicationContext()) return;
+        clearLocalAiPlacesOwnedBy(testContext.getApplicationContext());
+    }
+
+    private static void clearLocalAiPlacesOwnedBy(ApplicationContext ctx) {
+        for (VaultLocalAiFolders folders : ctx.getBeansOfType(VaultLocalAiFolders.class, false, false).values()) {
+            ProjectFileAccessService.clearLocalAiPlaces(folders);
+            Object target = AopTestUtils.getUltimateTargetObject(folders);
+            if (target instanceof ProjectFileAccessService.LocalAiPlaces unwrapped && unwrapped != folders) {
+                ProjectFileAccessService.clearLocalAiPlaces(unwrapped);
+            }
+        }
     }
 
     private static synchronized void clearWhenClosed(ApplicationContext ctx) {
@@ -85,6 +115,7 @@ public class StaticAuthPointerResetListener extends AbstractTestExecutionListene
                     ReflectionTestUtils.setField(AuthController.class, pointer, null);
                 }
             }
+            clearLocalAiPlacesOwnedBy(ctx);
         }
     }
 }

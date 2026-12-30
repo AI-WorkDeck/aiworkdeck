@@ -2452,6 +2452,7 @@ export async function getTaskProjectOptions() {
 }
 
 // 删除项目
+// data.pluginFilesLater 为真：案卷已删，插件为它存的文件还没清掉，后端稍后再清。界面一律走 deleteProjectAndTell
 export function deleteProject(projectId) {
   return request({
     url: `/api/projects/${projectId}`,
@@ -2463,6 +2464,14 @@ export function deleteProject(projectId) {
 export function getProject(projectId) {
   return request({
     url: `/api/projects/${projectId}`,
+    method: 'GET',
+  });
+}
+
+// 删这个案卷时还会一起删的、别处问不到的内容；回 { data: { assessments, transcripts } }（评估材料、腾讯会议逐字稿；只有负责人能问，dev-board#3020、#3032）
+export function getProjectAlsoDeleted(projectId) {
+  return request({
+    url: `/api/projects/${projectId}/also-deleted`,
     method: 'GET',
   });
 }
@@ -2788,17 +2797,26 @@ export function convertFileToPdf(projectId, fileId) {
 }
 
 // 多个文件分别转 PDF 后合并为一个 PDF（dev-board#1291）
-export function mergeFilesToPdf(projectId, fileIds) {
+// progressId：合并期间凭它用 getMergePdfProgress 读正在处理第几份（dev-board#2485）
+export function mergeFilesToPdf(projectId, fileIds, progressId) {
   return request({
     url: `/api/projects/${projectId}/files/batch/merge-pdf`,
     method: 'POST',
     timeout: 180000,
     data: {
       fileIds,
+      progressId,
     },
     header: {
       'Content-Type': 'application/json',
     },
+  });
+}
+
+export function getMergePdfProgress(projectId, progressId) {
+  return request({
+    url: `/api/projects/${projectId}/files/batch/merge-pdf/progress?progressId=${encodeURIComponent(progressId)}`,
+    method: 'GET',
   });
 }
 
@@ -3029,10 +3047,15 @@ export function getProjectFavorites(projectId, q = '', limit = 80) {
 // ===================== EasyVoice (TTS) ==============}
 
 
+// The local speech service starts on first use (dev-board#2226); uni.request's 60 s default can end
+// before a slow PC has finished starting it.
+const TTS_TIMEOUT = 600000
+
 export function getTtsVoices() {
   return request({
     url: '/api/tts/voices',
-    method: 'GET'
+    method: 'GET',
+    timeout: TTS_TIMEOUT
   });
 }
 
@@ -3041,6 +3064,7 @@ export function generateTtsAudio(payload, options = {}) {
     url: '/api/tts/generate',
     method: 'POST',
     data: payload,
+    timeout: TTS_TIMEOUT,
     signal: options.signal,
     logBody: false,
     responseType: 'arraybuffer'
@@ -4958,6 +4982,11 @@ export function removeFromCaseLibrary(projectId) {
   return request({ url: `/api/cloud/projects/${projectId}/remove-from-library`, method: 'POST' })
 }
 
+// dev-board#3020：移除之前先问案件库那份有没有评估材料，回 { data: { assessments } }；连不上或老版本案件库会报错
+export function getLibraryAlsoDeleted(projectId) {
+  return request({ url: `/api/cloud/projects/${projectId}/library-also-deleted`, method: 'GET' })
+}
+
 export function getCloudStatus(projectId) {
   return observeCloudConnectivity(projectId, 'status', () =>
     request({ url: `/api/cloud/projects/${projectId}/status`, method: 'GET' }))
@@ -5634,6 +5663,11 @@ export const getVaultHistory = (path, before) =>
 export const revertVaultFile = (path, revision) => vaultCall('/sync/revert', 'POST', { path, revision });
 export const setVaultFolderLock = (folder, locked) => vaultCall('/sync/lock', 'POST', { folder, locked: !!locked });
 // 内置公开合同模板库（dev-board#2563）：目录、只读预览、幂等导入、安全本机路径解析
+// Folders only AI on this computer may read (dev-board#3009)
+export const getVaultLocalAiFolders = () => vaultCall('/local-ai-folders');
+export const setVaultLocalAiFolder = (folder, on) => vaultCall('/local-ai-folders', 'POST', { folder, on });
+export const rewriteVaultLocalAiFolders = () => vaultCall('/local-ai-folders', 'POST', { rewrite: true });
+export const getVaultLocalAiSetup = () => vaultCall('/local-ai');
 export const getVaultStarterTemplates = () => vaultCall('/starter-templates');
 export const previewVaultStarterTemplate = (id) =>
   vaultCall(`/starter-templates/preview?id=${encodeURIComponent(id)}`);

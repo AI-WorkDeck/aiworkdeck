@@ -289,6 +289,50 @@ class PlatformIntlPolicyTest {
         }
     }
 
+    @Test
+    @DisplayName("官网清单整体筛选（dev-board#2286）：只管国际站平台通道；对话回默认、按名字调用不变；旧清单不停交办，新清单才停")
+    void theWebsitesListLeavesModelsOutOnIntlOnly() {
+        String kept = "moonshotai/kimi-k3", gone = "x/no-host", v4 = "deepseek/deepseek-v4-pro";
+        PlatformModelCatalog catalog = catalogServing(listing(row(gone, true), row(v4, false), row(kept, true)));
+        String[] body = {"{\"models\":[{\"id\":\"" + v4 + "\"},{\"id\":\"" + kept + "\"}]}"};
+        long[] now = {1_000_000};
+        PlatformOfferedModels offered = new PlatformOfferedModels((method, url, key, b) -> body[0] == null
+                ? new AccountTransport.Reply(503, null) : new AccountTransport.Reply(200, body[0]),
+                com.checkba.service.site.SiteProfileService.pinnedTo("https://www.workdeck.ai"), state.toString());
+        offered.clock = () -> now[0];
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalog);
+        factory.setOfferedModelsForTest(offered);
+        catalog.setOfferedModelsForTest(offered);
+        when(channel.availableFor(any())).thenReturn(true);
+
+        assertFalse(factory.notOffered(gone), "no list read yet: as before");
+        assertTrue(factory.offeredForMenu().lacks(gone));
+        assertTrue(factory.notOffered(gone));
+        assertFalse(factory.notOffered(kept));
+        assertFalse(factory.isAvailableModel(gone));
+        assertTrue(factory.isAvailableModel(kept));
+        assertEquals(v4, factory.adaptPlatformRoute(picked(gone), false).effectiveModelId());
+        assertEquals(gone, factory.adaptPlatformRoute(picked(gone), false, true).effectiveModelId(), "a running assignment keeps its model");
+        assertEquals(gone, factory.resolveTarget(gone, false).modelId(), "internal calls name a model on purpose");
+        when(settings.get(eq("ai.defaultModel"), any())).thenReturn(gone);
+        assertEquals(v4, factory.resolveDefaultModel());
+        assertTrue(factory.assignmentModelNotOffered(gone));
+        assertFalse(factory.assignmentModelNotOffered(kept));
+
+        body[0] = null;
+        now[0] += 400_000;
+        assertFalse(factory.assignmentModelNotOffered(gone), "an old list must not stop an assignment");
+        assertTrue(factory.notOffered(gone), "the menu keeps the last list");
+
+        when(channel.isBailian()).thenReturn(true);   // China site
+        assertFalse(factory.notOffered(gone));
+        assertNull(factory.offeredForMenu());
+        when(channel.isBailian()).thenReturn(false);
+        when(settings.get(eq("ai.activeProvider"), any())).thenReturn("OPENROUTER");   // own key
+        assertFalse(factory.notOffered(gone));
+        assertNull(factory.offeredForMenu());
+    }
+
     /** Real channel: a firm account on the international site gets a gateway key there, which the site alone does not tell. */
     @org.junit.jupiter.params.ParameterizedTest(name = "China site {0}, gateway key {1}, {2}: not offered = {3}")
     @org.junit.jupiter.params.provider.CsvSource({

@@ -11,11 +11,13 @@ import java.util.List;
 /** The same complete transcript for cloud and desktop copies; source files are never exported. */
 public final class MobileAssistantTranscript {
     private MobileAssistantTranscript() {}
-    public record Message(String role, String content, String createdAt) {}
+    /** aigc: the label of an AI answer (AigcLabel); left out for questions and for answers that have none. */
+    public record Message(String role, String content, String createdAt,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String aigc) {}
     public static List<Message> from(List<MobileAssistantTurn> turns) {
         List<Message> messages = new ArrayList<>();
         for (var turn : turns) {
-            messages.add(new Message("USER", turn.getQuestion(), turn.getCreatedAt().toString()));
+            messages.add(new Message("USER", turn.getQuestion(), turn.getCreatedAt().toString(), null));
             if (!"completed".equals(turn.getStatus())) continue;
             String answer = LangText.of("AI 生成内容，请核实后使用。",
                     "AI-generated content. Verify before use.") + "\n\n" + turn.getAnswer();
@@ -29,7 +31,8 @@ public final class MobileAssistantTranscript {
                             "\n\nSource projects (transcript copied; source files were not copied):") + notes;
                 } catch (java.io.IOException e) { throw new IllegalStateException("Unreadable assistant source records", e); }
             }
-            messages.add(new Message("ASSISTANT", answer, turn.getCreatedAt().toString()));
+            messages.add(new Message("ASSISTANT", answer, turn.getCreatedAt().toString(),
+                    AigcLabel.of(turn.getAigcProducer(), turn.getAigcProduceId())));
         }
         return List.copyOf(messages);
     }

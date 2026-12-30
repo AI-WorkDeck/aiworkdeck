@@ -54,12 +54,15 @@ export default {
     "ACCESS": "Acceso denegado"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Reasignar revisión de conflictos",
+    "FIRM_WORKFLOW_WITHDRAWN": "Retirar solicitud de conflictos",
     "LOGIN": "Inicio de sesión",
     "LOGIN_FAILED": "Inicio de sesión",
     "DEVICE_TOKEN_ISSUED": "Dispositivo conectado (token de dispositivo emitido)",
     "DEVICE_TOKEN_REVOKED": "Token de dispositivo revocado",
     "PROJECT_SHARED": "Proyecto añadido a la biblioteca de casos",
     "PROJECT_CHECKOUT": "Expediente descargado por primera vez en un dispositivo",
+    "PROJECT_DELETED": "Proyecto eliminado",
     "PROJECT_MEMBER_ADDED": "Miembro añadido al proyecto",
     "PROJECT_MEMBER_REMOVED": "Miembro eliminado del proyecto",
     "PROJECT_MEMBER_ROLE_CHANGED": "Rol de miembro del proyecto modificado",
@@ -90,6 +93,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Clave de cuenta revocada"
   },
   "detail": {
+    "reviewerChanged": "Revisor cambiado de {from} a {to}",
+    "reviewWithdrawn": "Solicitud retirada; revisor anterior: {from}",
     "sep": "; ",
     "roleChanged": "Cambiado de {from} a {to}",
     "role": "Rol: {role}",
