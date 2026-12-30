@@ -161,7 +161,9 @@ function prepareEmbeddedOfficeImports() {
 }
 function loadOfficeComponent(url, target, flags, args) {
   prepareEmbeddedOfficeImports();
-  return holdingFieldTexts(function () { return desktop.loadComponentFromURL(url, target, flags, args); });
+  const loaded = holdingFieldTexts(function () { return desktop.loadComponentFromURL(url, target, flags, args); });
+  if (loaded) watchFieldUpdates(loaded);
+  return loaded;
 }
 
 // ---- 引用与题注编号显示的文字（dev-board#3118） ---------------------------
@@ -226,6 +228,47 @@ function restoreFieldTexts() {
       catch (e) {} // 域已被删掉
     }
   });
+}
+// The held references to a bookmark with words in it that wait for a decision. Writer computes a reference
+// without the deleted words, so its text is the same before and after accepting and says nothing about them.
+function referencesToRevisedWords() {
+  const marks = xModel.getBookmarks(), revised = new Map();
+  return fieldTexts().filter(function ([field]) {
+    let name = '';
+    try {
+      if (!field.supportsService('com.sun.star.text.textfield.GetReference')) return false;
+      name = String(field.getPropertyValue('SourceName') || '');
+      if (!name || !marks.hasByName(name)) return false;
+      if (!revised.has(name)) revised.set(name, holdsRevisedWords(marks.getByName(name).getAnchor(), name));
+    } catch (e) { log('reference target not read: ' + errStr(e)); revised.set(name, false); }
+    return revised.get(name);
+  });
+}
+function holdsRevisedWords(anchor, name) {
+  const c = anchor.getText().createTextCursorByRange(anchor.getStart());
+  c.gotoStartOfParagraph(false);
+  c.gotoRange(anchor.getEnd(), true);
+  c.gotoEndOfParagraph(true);
+  // `before`: words of the mark ahead of the first sign of a revision; an end without a start says they are in one.
+  let inside = false, open = false, signs = false, before = false;
+  for (const paragraphs = c.createEnumeration(); paragraphs.hasMoreElements();) {
+    const paragraph = paragraphs.nextElement();
+    if (!paragraph.supportsService('com.sun.star.text.Paragraph')) continue;
+    for (const portions = paragraph.createEnumeration(); portions.hasMoreElements();) {
+      const portion = portions.nextElement(), type = String(portion.getPropertyValue('TextPortionType'));
+      if (type === 'Bookmark') {
+        if (portion.getPropertyValue('Bookmark').getName() === name) inside = !!portion.getPropertyValue('IsStart');
+      } else if (type === 'Redline') {
+        open = !!portion.getPropertyValue('IsStart');
+        if (!open && !signs && before) return true;
+        signs = true;
+      } else if (inside && portion.getString()) {
+        if (open) return true;
+        if (!signs) before = true;
+      }
+    }
+  }
+  return false;
 }
 
 // ---- F9 on the fields the host holds (utils/docxFieldText.js) -------------
@@ -377,7 +420,7 @@ function updateHeldFields() {
       if (!field.supportsService('com.sun.star.text.Fieldmark')) continue;
       const parameters = field.getParameters(), key = 'vnd.oasis.opendocument.field.code';
       const given = parameters.hasByName(key) ? parameters.getByName(key) : '';
-      const code = /^\s*ADDIN awd (.*)$/.exec(String(given && given.val !== undefined ? given.val : given));
+      const code = /^\s*ADDIN awd ([\s\S]*)$/.exec(String(given && given.val !== undefined ? given.val : given));
       if (!code) continue;
       const result = field.getAnchor(), old = result.getString();
       let text = clockText(code[1], now) || propertyText(code[1]);
@@ -413,13 +456,41 @@ function fieldUpdateDispatch(native, url) {
       native.dispatch(command, [mkProp('SynchronMode', true)]);
       if (/(Fields|All)$/.test(url.Complete)) {
         fieldTexts().splice(0, Infinity, ...heldFields(xModel));
-        updateHeldFields();
+        inUndoStep('更新域', updateHeldFields);
       }
       restoreFieldTexts();
     },
     addStatusListener(listener, command) { native.addStatusListener(listener, command); },
     removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
   });
+}
+
+// On the frame of every loaded document. A provider of its own: the one for comments keeps its fixed list of commands.
+const FIELD_UPDATES = ['.uno:UpdateFields', '.uno:UpdateAll', '.uno:UpdateAllIndexes', '.uno:UpdateCurIndex'];
+let fieldUpdateWatch = null;
+function watchFieldUpdates(model) {
+  try {
+    if (!model.supportsService('com.sun.star.text.TextDocument')) return;
+    const frame = model.getCurrentController().getFrame();
+    let slave = null, master = null;
+    const query = function (url, target, flags) {
+      const native = slave ? slave.queryDispatch(url, target, flags) : null;
+      return native && FIELD_UPDATES.indexOf(url.Complete) >= 0 ? fieldUpdateDispatch(native, url) : native;
+    };
+    const interceptor = zetajs.unoObject([css.frame.XDispatchProviderInterceptor, css.frame.XInterceptorInfo], {
+      getInterceptedURLs() { return FIELD_UPDATES; },
+      queryDispatch: query,
+      queryDispatches(requests) { return requests.map(function (r) { return query(r.FeatureURL, r.FrameName, r.SearchFlags); }); },
+      getSlaveDispatchProvider() { return slave; },
+      setSlaveDispatchProvider(provider) { slave = provider; },
+      getMasterDispatchProvider() { return master; },
+      setMasterDispatchProvider(provider) { master = provider; },
+    });
+    const previous = fieldUpdateWatch;
+    frame.registerDispatchProviderInterceptor(interceptor);
+    fieldUpdateWatch = { frame: frame, interceptor: interceptor };
+    if (previous) { try { previous.frame.releaseDispatchProviderInterceptor(previous.interceptor); } catch (e) {} } // its frame is gone
+  } catch (e) { log('field updates not watched: ' + errStr(e)); }
 }
 
 // LibreOffice import filter names by extension — used only for the stream-load
@@ -7637,9 +7708,7 @@ function applyRevisionView(mode, reserveGutter) {
 // A file can also ask for hidden changes itself (w:revisionView, or an .odt saved that way): show them, the toolbar says so.
 function resetRevisionView() {
   if (isWriterDoc() && readLayoutShowChanges() === false) setLayoutShowChanges(true);
-  const view = applyUserRevisionView(DEFAULT_REVISION_VIEW);
-  restoreFieldTexts(); // 换显示方式会重排，编号跟着重算
-  return view;
+  return applyUserRevisionView(DEFAULT_REVISION_VIEW);
 }
 // dev-board#2237: the user's Final view hides the changes in the LAYOUT (.uno:ShowTrackedChanges = false), as
 // LibreOffice's own "hide changes" does, and leaves every deletion in the model. The model route (RedlineDisplayType
@@ -7893,17 +7962,10 @@ function installReviewCommentInterceptor(controller) {
   reviewCommentInterceptor = state;
   try {
     state.frame = controller.getFrame();
-    const updates = ['.uno:UpdateFields', '.uno:UpdateAll', '.uno:UpdateAllIndexes', '.uno:UpdateCurIndex'];
-    const alsoUpdates = function (provider) {
-      const urls = provider.getInterceptedURLs();
-      provider.getInterceptedURLs = function () { return urls.concat(updates); };
-      return provider;
-    };
     const query = function (url, target, flags) {
       // 引擎自带的「退出 / 打开远程文档 / 在浏览器中预览」一律没有派发对象（BUG-33）。
       if (NATIVE_MENU_BLOCKED.indexOf(url.Complete) >= 0) return null;
       const native = state.slave ? state.slave.queryDispatch(url, target, flags) : null;
-      if (native && updates.indexOf(url.Complete) >= 0) return fieldUpdateDispatch(native, url);
       // Writer's own Ctrl+Z (canvas focused) follows the worker's undo/redo rule
       // (see undoStep): the inline detour only for a remembered resolution.
       if (native && (url.Complete === '.uno:Undo' || url.Complete === '.uno:Redo')) {
@@ -7979,7 +8041,7 @@ function installReviewCommentInterceptor(controller) {
         removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
       });
     };
-    state.interceptor = zetajs.unoObject([css.frame.XDispatchProviderInterceptor, css.frame.XInterceptorInfo], alsoUpdates({
+    state.interceptor = zetajs.unoObject([css.frame.XDispatchProviderInterceptor, css.frame.XInterceptorInfo], {
       // Avoid a JS callback for every menu/toolbar command queried by Writer.
       getInterceptedURLs() { return ['.uno:InsertAnnotation', '.uno:Cut', '.uno:Paste', '.uno:Undo', '.uno:Redo', '.uno:RejectTrackedChange', '.uno:RejectTrackedChangeToNext', '.uno:RejectAllTrackedChanges', '.uno:ExportDirectToPDF', '.uno:ExportToPDF'].concat(NATIVE_MENU_BLOCKED); },
       queryDispatch: query,
@@ -7990,7 +8052,7 @@ function installReviewCommentInterceptor(controller) {
       setSlaveDispatchProvider(provider) { state.slave = provider; },
       getMasterDispatchProvider() { return state.master; },
       setMasterDispatchProvider(provider) { state.master = provider; },
-    }));
+    });
     state.frame.registerDispatchProviderInterceptor(state.interceptor);
     state.ready = true;
     return true;
@@ -14168,7 +14230,7 @@ const EXEC = {
     const shown = function () { return fieldTexts().map(function (f) { try { return f[0].getPropertyValue('CurrentPresentation'); } catch (e) { return null; } }); };
     try {
       if (before > 0 && fieldTexts().length) xModel.getTextFields().refresh();
-      const earlier = shown();
+      const earlier = shown(), revised = before > 0 ? referencesToRevisedWords() : [];
       css.frame.DispatchHelper.create(context).executeDispatch(
         ctrl.getFrame(), action === 'accept' ? '.uno:AcceptAllTrackedChanges' : '.uno:RejectAllTrackedChanges', '', 0, []);
       // A REF cache can still contain the former mixed revision text after its
@@ -14176,7 +14238,7 @@ const EXEC = {
       // Only those whose target the revisions changed: the others keep the text of the file (see holdingFieldTexts).
       if (before > 0 && countRedlines() === 0) {
         xModel.getTextFields().refresh();
-        shown().forEach(function (text, i) { if (text !== null && text !== earlier[i]) fieldTexts()[i][1] = text; });
+        shown().forEach(function (text, i) { const held = fieldTexts()[i]; if (text !== null && (text !== earlier[i] || revised.indexOf(held) >= 0)) held[1] = text; });
       }
       restoreFieldTexts();
     } finally { resumeModifyListener(); }

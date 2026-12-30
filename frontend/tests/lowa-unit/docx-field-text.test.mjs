@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import JSZip from 'jszip'
 import { holdFieldText, releaseFieldText, holdFields } from '../../src/utils/docxFieldText.js'
-import { guardDocxExport, INVALID_DOCX } from '../../src/utils/docxSaveGuard.js'
+import { guardDocxExport, readDocxBaseline, INVALID_DOCX } from '../../src/utils/docxSaveGuard.js'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -132,6 +132,62 @@ test('the marks are taken off even when the XML check has no time left', async (
   const held = await holdFields(await docx({ 'word/document.xml': part(field(' DATE ', '旧')) }))
   const saved = await guardDocxExport({ success: true, bytes: held }, { budgetMs: 0, log() {} })
   assert.deepEqual(codes(await read(saved.bytes)), [' DATE '])
+})
+
+// Codes are often written without a space in front; the mark must come off all the same.
+const bare = {
+  'complex field': field('DATE \\@ &quot;yyyy&quot;', '2019'),
+  'code in two pieces': mark('begin') + code('STYLE') + code('REF 9') + mark('separate') + text('第一章') + mark('end'),
+  'first piece empty': mark('begin') + code('') + code('TITLE') + mark('separate') + text('原标题') + mark('end'),
+  'first piece only spaces': mark('begin') + code('  ') + code('TITLE') + mark('separate') + text('原标题') + mark('end'),
+  'first piece empty, closed at once': mark('begin') + run('<w:instrText/>') + code('TITLE') + mark('separate') + text('原标题') + mark('end'),
+  'fldSimple': `<w:fldSimple w:instr="AUTHOR">${text('某律师')}</w:fldSimple>`,
+  'tracked insertion': `<w:ins w:id="1" w:author="a">${field('TITLE', '原标题')}</w:ins>`,
+  'tracked deletion': `<w:del w:id="1" w:author="a">${field('TITLE', '原标题').replace(/(<\/?w:)instrText/g, '$1delInstrText').replace(/(<\/?w:)t(?=[ >])/g, '$1delText')}</w:del>`,
+  'fields inside the code': mark('begin') + code('IF ') + field('PAGE', '1') + code(' = 1 2 3') + mark('separate') + text('原字') + mark('end'),
+}
+for (const [name, body] of Object.entries(bare)) test('no mark stays in the saved file when the code has no space in front: ' + name, async () => {
+  const xml = part(text('前') + body + text('后')), parts = ['word/document.xml', 'word/header1.xml', 'word/footer1.xml', 'word/footnotes.xml']
+  const held = await holdFields(await docx(Object.fromEntries(parts.map(n => [n, xml]))))
+  for (const n of parts) assert.match(await read(held, n), /ADDIN awdx? /, n)
+  const zip = await JSZip.loadAsync(held)
+  for (const n of parts) zip.file(n, asWriterSaves(await read(held, n)))
+  const saved = await guardDocxExport({ success: true, bytes: await zip.generateAsync({ type: 'uint8array' }) })
+  assert.equal(saved.success, true)
+  const plain = value => value.replace(/<w:instrText\/>/g, '<w:instrText></w:instrText>').replace(/(<w:instrText[^>]*>)\s+/g, '$1')
+  for (const n of parts) assert.equal(plain(await read(saved.bytes, n)), plain(xml), n)
+})
+
+test('a save that would leave a mark in the file is refused', async () => {
+  for (const left of [field('ADDIN awdTITLE', '旧'), field('ADDIN  awd TITLE', '旧').replace('ADDIN  awd', 'ADDIN\nawd'), `<w:fldSimple w:instr="ADDIN awdTITLE">${text('旧')}</w:fldSimple>`]) {
+    const result = await guardDocxExport({ success: true, bytes: await docx({ 'word/header1.xml': part(left) }) }, { log() {} })
+    assert.deepEqual([result.code, result.bytes], [INVALID_DOCX, undefined], left)
+  }
+  const words = await docx({ 'word/document.xml': part(text('说明：ADDIN awd 是一个词')) })
+  assert.equal((await guardDocxExport({ success: true, bytes: words })).success, true, 'the same words in the text are no mark')
+})
+
+// The check stops only what this save lost, never a way of writing the opened file already had.
+const inLink = body => `<w:hyperlink w:anchor="a">${body}</w:hyperlink>`
+const already = {
+  'a link that starts with a field in a field': inLink(mark('begin') + field(' QUOTE 1 ', '1') + mark('separate') + text('原标题') + mark('end') + text('条')),
+  'words in the code of a link': inLink(mark('begin') + text('丢失的字') + code(' PAGE ') + mark('separate') + text('1') + mark('end')),
+  'words in the code outside a link': mark('begin') + code(' MACROBUTTON x ') + text('双击填写') + mark('end'),
+}
+for (const [name, body] of Object.entries(already)) test('a file that came this way can be saved, new damage in it cannot: ' + name, async () => {
+  const bytes = await docx({ 'word/document.xml': part(body) }), baseline = await readDocxBaseline(bytes), options = { baseline, log() {} }
+  assert.equal((await guardDocxExport({ success: true, bytes }, options)).success, true)
+  const lost = mark('begin') + code(' DATE ') + text('新丢的字') + mark('separate') + text('1') + mark('end')
+  assert.equal((await guardDocxExport({ success: true, bytes: await docx({ 'word/document.xml': part(body + lost) }) }, options)).code, INVALID_DOCX)
+  if (name.includes('in a field')) return
+  const again = await guardDocxExport({ success: true, bytes: await docx({ 'word/document.xml': part(body + body.replace('w:anchor="a"', 'w:anchor="b"')) }) }, options)
+  // The same words lost once more: refused, or put back where the repair knows how.
+  if (name.includes('outside')) assert.equal(again.code, INVALID_DOCX)
+  else assert.equal((await read(again.bytes)).match(/fldCharType="end"\/><\/w:r><w:r><w:rPr><w:b\/><\/w:rPr><w:t [^>]*>丢失的字/g)?.length, 2)
+})
+test('a field that starts with a field outside a link is a normal code, whatever is known of the opened file', async () => {
+  const bytes = await docx({ 'word/document.xml': part(mark('begin') + field(' QUOTE 1 ', '1') + mark('separate') + text('原标题') + mark('end')) })
+  for (const baseline of [new Set(), null]) assert.equal((await guardDocxExport({ success: true, bytes }, { baseline, log() {} })).success, true)
 })
 
 test('a carried code that no longer reads back refuses the save', async () => {
