@@ -46,7 +46,7 @@ Before a site (`cn` / `intl`) is selected on first launch, the app makes **zero*
 
 | Mode / Channel | Outbound Endpoint | Data Sent | Local-Only Guarantee / Notes |
 |---|---|---|---|
-| **Local Ollama** | `http://127.0.0.1:11434` (loopback only) | None leaves the machine | 100% local inference; zero cloud roundtrips |
+| **Local Ollama** | `http://127.0.0.1:11434/v1` (loopback only) | None leaves the machine | 100% local inference; zero cloud roundtrips |
 | **BYOK (Bring Your Own Key)** | User-configured provider base URL (e.g., `https://openrouter.ai/api/v1`, Azure OpenAI, self-hosted vLLM/LiteLLM) | Conversation prompt + selected document context directly to your configured provider | Direct machine-to-provider connection; never routed through AI WorkDeck billing relays |
 | **Platform Cloud AI (Optional)** | CN: AI WorkDeck CN gateway → Alibaba Bailian Beijing; Intl: OpenRouter via scoped key issued by `www.workdeck.ai` | Prompt, selected document excerpts, and necessary conversation history | Opt-in; switchable per session or globally to Ollama / BYOK |
 | **Optional Local Model Downloads** | `https://www.modelscope.cn` (fallback `https://hf-mirror.com` / HuggingFace CDN) | Model name & filename only (GET) | Triggered only when you click **Download** for optional OCR/TTS/ASR models (`desktop/main/services/model-fetch.py`, `model-manager.js`) |

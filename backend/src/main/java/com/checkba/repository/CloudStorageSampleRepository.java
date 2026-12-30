@@ -5,5 +5,6 @@ import com.checkba.model.entity.CloudStorageSample;
 import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.List;
 public interface CloudStorageSampleRepository extends JpaRepository<CloudStorageSample,Long> {
+    boolean existsByUserId(Long userId);
     List<CloudStorageSample> findByUserIdOrderByObservedAtAscIdAsc(Long userId);
 }
