@@ -177,6 +177,22 @@ dev-board#30）；更早的产品设计 `2026-08-17-mobile-clients-design.md`。
 - 关闭同意立即禁读并将所有备份标为待删；账号注销也保留待删收据。每60秒逐行独立事务删除，
   失败保留行重试。写入散列失败、部分失败或事务回滚也建立独立删除收据，不能只依赖
   deleteQuietly（备份对象没有TTL兜底）。清理重读用户锁下状态，防与重新启用后的替换竞争。
+- **桌面端逐个文件发来的删除保留 30 天（dev-board#3025）**：桌面 `syncFileBackups` 对账后，凡本地索引里没有的文件都发
+  `DELETE /backup/files`；硬盘没挂上、只拷了一部分、网盘占位文件都会走到这里，所以「桌面来删」不等于「用户删了」。
+  `MobileBackupService.delete()` 只把行标成保留（`pendingDeletion=true` + `purgeAfter=30 天后`，`isHeld()`）：不进任何列表、
+  不能读、不计占用与计费、不算 `cleanupPending`。同一文件再上传时旧副本立即清，不留两份；
+  取回过的行（`keepUntil` 非空）同样适用，但旧编号已给了另一份文件时不动它（`supersedes()`）。
+  - **标待删必须写明是哪一种**：`hold()` 只许 `delete()` 和 `put()` 里让位的取回副本用；关闭同意、注销、删整个项目、替换旧字节、上传失败残留一律 `purgeNow()`。
+    不要直接 `setPendingDeletion(true)`：`purgeAfter` 为空表示这一列出现之前的旧行，清理时先判断、把结果写进行里、再删字节，
+    存储失败重试时结论不变。判断规则：关了备份或注销的、以及目录行和文件清单（manifest）都不在的（旧版删整个项目两样都删）立即清；
+    其余一律从那一刻起给 30 天，包括分不清的（只缺一样，或关了备份又马上打开）：多留的副本看不见、不计占用，误删却找不回来。
+  - 取回：管理员接口 `/api/admin/deleted-backups`，步骤见 `deploy/cloud/README.md`。取回的行带 `keepUntil`，30 天内忽略桌面的删除，
+    否则桌面 60 秒后又删一次。
+    同一路径来了另一个文件（uid 和内容都不同）时，`put()` 存好新文件后在同一事务里把取回的那份重新 `hold()` 30 天，不许同一路径列两份；
+    再次取回时路径已被占用就给旧的那份加编号（`numbered()`，`合同 (2).pdf`），不覆盖任何一份。
+  - 换包、加列与「不能退回旧版」：`deploy/cloud/README.md`。
+  - 护栏 `DeletedBackupRetentionTest`、`ReviewerBackupProbeTest`、`MissingFilesKeepCloudBackupTest`（真实 worker + 真实 HTTP，10 个文件缺 1 / 5 / 10 个）。
+  - 大文件历史对象没有这条路：桌面只上传，不因本机缺对象发删除（`MobileRelayClientHttpTest.versionObjectsMissingOnThisComputerAreNeverDeletedFromTheCloud`）。
 - 验证：`MobileBackupServiceTest`、`MobileRelayOssBlobStoreTest` 生命周期护栏、
   `MobileApiContractTest.backupConsentPreviewAndFolderContractPreserveBytesAndDenyByDefault`、
   `MobileTransferLoopbackIntegrationTest.realBackupWorkerConsentUploadOfflinePreviewAndRevocationRoundTrip`
