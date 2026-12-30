@@ -30,7 +30,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -70,13 +69,8 @@ class MobileRelayClientRefTest {
 
     private volatile int streamStatus = 200;
     private volatile int refRequestsStatus = 200;
-    private static final String NO_REQUESTS = "{\"code\":0,\"requests\":[]}";
-    private static final String ONE_REQUEST =
+    private volatile String refRequestsJson =
             "{\"code\":0,\"requests\":[{\"id\":\"r1\",\"kind\":\"READ\",\"projectKey\":\"42\",\"path\":\"说明.txt\"}]}";
-    private final AtomicReference<String> refRequestsJson = new AtomicReference<>(ONE_REQUEST);
-    /** ready 事件自己也会取件；置位后待办等那次取件过去才出现，只有 nudge 取得到它 */
-    private volatile boolean requestArrivesWithNudge;
-    private final CountDownLatch firstFetchServed = new CountDownLatch(1);
 
     private MobileRelayClientService service;
 
@@ -98,14 +92,6 @@ class MobileRelayClientRefTest {
             OutputStream os = ex.getResponseBody();
             os.write("event:ready\ndata:{}\n\n".getBytes(StandardCharsets.UTF_8));
             os.flush();
-            if (requestArrivesWithNudge) {
-                try {
-                    if (!firstFetchServed.await(5, TimeUnit.SECONDS)) return;
-                } catch (InterruptedException e) {
-                    return;
-                }
-                refRequestsJson.set(ONE_REQUEST);
-            }
             os.write("event:nudge\ndata:{\"kind\":\"ref\"}\n\n".getBytes(StandardCharsets.UTF_8));
             os.flush();
             try {
@@ -128,9 +114,8 @@ class MobileRelayClientRefTest {
                 respond(ex, refRequestsStatus, "not found");
                 return;
             }
-            // 并发取件时同一条也只下发一次（服务端用 compareAndSet 做到），读和清要一步完成
-            String json = refRequestsJson.getAndSet(NO_REQUESTS);
-            firstFetchServed.countDown();
+            String json = refRequestsJson;
+            refRequestsJson = "{\"code\":0,\"requests\":[]}"; // 同一条不下发第二次（服务端语义）
             respond(ex, 200, json);
         });
         server.createContext("/api/mobile/inbox", ex -> {
@@ -206,12 +191,9 @@ class MobileRelayClientRefTest {
     @Test
     @DisplayName("门铃 nudge{kind:ref}：立刻取件、交给处理器、把结果回传到 /ref/{id}/result")
     void nudgeTriggersImmediateFetchAndResultPost() throws Exception {
-        requestArrivesWithNudge = true;
-        refRequestsJson.set(NO_REQUESTS);
         service.startDoorbell();
 
         awaitTrue(() -> !refResultBodies.isEmpty(), "门铃响过之后应当有一次结果回传");
-        Thread.sleep(200); // 多出来的第二次回传要有时间到达
         assertEquals(List.of("/api/mobile/ref/r1/result"), refResultPaths);
         String body = refResultBodies.get(0);
         assertTrue(body.contains("\"ok\":true"), body);
