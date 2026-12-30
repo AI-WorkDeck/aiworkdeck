@@ -223,10 +223,15 @@ function restoreFieldTexts() {
   const texts = fieldTexts();
   if (!texts.length) return;
   withViewOnlyChange(function () {
-    for (const [field, text] of texts) {
-      try { if (field.getPropertyValue('CurrentPresentation') !== text) field.setPropertyValue('CurrentPresentation', text); }
-      catch (e) {} // 域已被删掉
-    }
+    // Not an edit: unlocked, the engine records an undo step for every text written and drops what waits for redo.
+    let um = null;
+    try { um = xModel.getUndoManager(); um.lock(); } catch (e) { um = null; log('undo not locked: ' + errStr(e)); }
+    try {
+      for (const [field, text] of texts) {
+        try { if (field.getPropertyValue('CurrentPresentation') !== text) field.setPropertyValue('CurrentPresentation', text); }
+        catch (e) {} // 域已被删掉
+      }
+    } finally { if (um) um.unlock(); }
   });
 }
 // The held references to a bookmark with words in it that wait for a decision. Writer computes a reference
