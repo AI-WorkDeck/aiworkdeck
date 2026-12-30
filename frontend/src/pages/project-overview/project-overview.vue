@@ -2947,7 +2947,7 @@ import VaultWorkspace from '@/components/vault/VaultWorkspace.vue'
 import VaultSaveDialog from '@/components/vault/VaultSaveDialog.vue'
 import AssignmentsPanel from '@/components/assignments/AssignmentsPanel.vue'
 import { vaultTabMethods } from './vaultTab.js'
-import { vaultNoteNameFromMarkdown } from '@/components/vault/vaultTree.js'
+import { vaultNoteNameFromMarkdown, stripLeadingBlankLines } from '@/components/vault/vaultTree.js'
 import MessageCenterPane from '@/components/messages/MessageCenterPane.vue'
 import { messageCenterTabMethods } from './messageCenterTab.js'
 import AssistantsPane from '@/components/assistants/AssistantsPane.vue'
@@ -8733,7 +8733,8 @@ export default {
       } else if (type === 'export') {
         this.openExportDialog(msg)
       } else if (type === 'save-vault') {
-        this.openVaultSave({ markdown: (msg && msg.content) || '' }, vaultNoteNameFromMarkdown(msg && msg.content))
+        const md = stripLeadingBlankLines((msg && msg.content) || '')
+        this.openVaultSave({ markdown: md }, vaultNoteNameFromMarkdown(md))
       }
     },
 

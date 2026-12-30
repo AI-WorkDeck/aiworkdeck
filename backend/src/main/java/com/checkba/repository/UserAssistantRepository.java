@@ -3,7 +3,9 @@
 package com.checkba.repository;
 
 import com.checkba.model.entity.UserAssistant;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -17,6 +19,11 @@ public interface UserAssistantRepository extends JpaRepository<UserAssistant, Lo
     /** 默认助理在前，其余按建立先后。 */
     List<UserAssistant> findByUserIdAndDeletedFalseOrderByIsDefaultDescIdAsc(Long userId);
     Optional<UserAssistant> findFirstByUserIdAndIsDefaultTrueAndDeletedFalseOrderByIdAsc(Long userId);
+
+    /** Call only after locking the owner row; FOR UPDATE also bypasses H2's previous query result cache. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<UserAssistant> findTopByUserIdAndIsDefaultTrueAndDeletedFalseOrderByIdAsc(Long userId);
+
     Optional<UserAssistant> findByIdAndUserIdAndDeletedFalse(Long id, Long userId);
     Optional<UserAssistant> findFirstByHomeProjectIdAndDeletedFalse(Long homeProjectId);
 
