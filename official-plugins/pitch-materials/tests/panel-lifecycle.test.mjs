@@ -991,13 +991,13 @@ test('每天最多自动更新一次：当天重开不付费，隔天更新一�
   assert.equal(env.calls.search.length, 1)
   assert.ok(p.text().includes(LEAD.title), '当天重开直接显示上次结果')
   auto().lastDate = '2020-01-01'
-  p = await open()
+  await open()
   assert.equal(env.calls.search.length, 2)
   await open()
   assert.equal(env.calls.search.length, 2)
   auto().lastDate = '2020-01-01'
   env.status = Object.assign({}, env.status, { priceHint: '¥0.50/次' })
-  p = await open()
+  await open()
   assert.equal(env.calls.search.length, 2, '价格变了，要律师先看到新价格')
   env.status = Object.assign({}, env.status, { priceHint: PRICE })
   p = await open()
