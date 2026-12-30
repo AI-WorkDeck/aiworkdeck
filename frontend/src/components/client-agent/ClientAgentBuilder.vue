@@ -374,7 +374,7 @@ export default {
         success: async res => {
           if (!res.confirm) return
           this.busy = true
-          try { await deleteClientAgent(this.projectId); this.remote = { exists: false }; this.todos = []; uni.showToast({ title: this.$t('clientAgent.removedToast'), icon: 'none' }) }
+          try { await deleteClientAgent(this.projectId); this.remote = { exists: false }; this.updates = null; this.updatesFailed = false; this.todos = []; uni.showToast({ title: this.$t('clientAgent.removedToast'), icon: 'none' }) }
           catch (e) { this.toastError(e) } finally { this.busy = false }
         },
       })
