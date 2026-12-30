@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import JSZip from 'jszip'
 import { SaxesParser } from 'saxes'
+import { findStuckLink } from './docxStuckLink.js'
 import { rewriteEntry } from './docxAppProps.js'
 import { fieldCodeCheck, releaseFields, repairFieldStart } from './docxFieldText.js'
 
@@ -195,7 +196,10 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
   if (!result?.success || !result.bytes) return result
   const deadline = Date.now() + budgetMs
   let knownInvalid = false, bytes = result.bytes
-  const blocked = () => ({ success: false, code: INVALID_DOCX, message: INVALID_DOCX, retryable: false })
+  const blocked = async () => {
+    const link = await findStuckLink(bytes)
+    return { success: false, code: INVALID_DOCX, message: INVALID_DOCX, retryable: false, ...(link && { link }) }
+  }
   const output = () => bytes === result.bytes ? result : { ...result, bytes, size: bytes.length }
   const mustReject = name => corePart.test(name) && baseline !== null && !baseline.has(name)
   const preserved = name => log('[docx-save-check] Keeping carried or previously unverified XML part: ' + name)
