@@ -64,6 +64,7 @@ export default {
   "fileMoveOccupied": "Diese Datei wird möglicherweise verwendet und konnte nicht verschoben werden",
   "filesMoveOccupiedCount": "{count} Datei(en) werden möglicherweise verwendet und konnten nicht verschoben werden",
   "ocrProgress": "Erkenne {index}/{total}",
+  "ocrStartingEngine": "Lokale Erkennung wird gestartet…",
   "ocrCancel": "Abbrechen",
   "ocrCancelling": "Wird abgebrochen…",
   "ocrBatchBusy": "Eine Erkennung läuft bereits; warten Sie oder brechen Sie sie ab",

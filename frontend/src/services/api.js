@@ -3047,10 +3047,15 @@ export function getProjectFavorites(projectId, q = '', limit = 80) {
 // ===================== EasyVoice (TTS) ==============}
 
 
+// The local speech service starts on first use (dev-board#2226); uni.request's 60 s default can end
+// before a slow PC has finished starting it.
+const TTS_TIMEOUT = 600000
+
 export function getTtsVoices() {
   return request({
     url: '/api/tts/voices',
-    method: 'GET'
+    method: 'GET',
+    timeout: TTS_TIMEOUT
   });
 }
 
@@ -3059,6 +3064,7 @@ export function generateTtsAudio(payload, options = {}) {
     url: '/api/tts/generate',
     method: 'POST',
     data: payload,
+    timeout: TTS_TIMEOUT,
     signal: options.signal,
     logBody: false,
     responseType: 'arraybuffer'
