@@ -158,7 +158,11 @@ class PitchToolsTest {
         assertFalse(text.contains("江岭市城市发展投资集团有限公司"));
         assertTrue(text.contains("人民币叁拾柒万零捌佰元整"));
         assertTrue(text.contains("沈知远") && text.contains("林婉清"));
-        assertTrue(text.contains("缺材料") && text.contains("库中无认证证书"));
+        // 对外稿只写要求和响应材料，内部判断（结论、缺口）不进投标书
+        assertFalse(text.contains("缺材料") || text.contains("库中无认证证书") || text.contains("部分满足"), text);
+        assertFalse(text.contains("缺口") || text.contains("结论"), text);
+        assertTrue(text.contains("响应材料") && text.contains("【待补：证明材料】") && text.contains("【待补：其余证明材料】"), text);
+        assertEquals("[]", d.path("missing").toString());
         assertTrue(text.contains("某省属能源化工国有企业"));
         assertFalse(text.contains("北辰市交通运输集团"));
     }
@@ -179,6 +183,37 @@ class PitchToolsTest {
         assertTrue(second.path("success").asBoolean());
         assertTrue(second.path("data").path("reused").asBoolean());
         assertEquals("01-招标公告.md", second.path("data").path("path").asText());
+    }
+
+    @Test
+    void emptyLibraryLeavesMarkedGapsInsteadOfBrokenSentences() throws Exception {
+        fake.call = new com.checkba.plugin.api.ToolCall(7L, null, 4L, null); // 没建过库的律师
+        JsonNode r = call("generate", Map.of("kind", "docx", "template", "sample", "client", "青川市某集团", "project", "常年法律顾问",
+                "outward", true, "lang", "zh-CN", "credentialIds", List.of(), "lawyerIds", List.of(), "qualificationIds", List.of(), "serviceIds", List.of()));
+        assertTrue(r.path("success").asBoolean(), r.toString());
+        dump(r, "empty-bid.docx");
+        assertEquals("[\"firmName\",\"firmIntro\",\"credentials\",\"lawyers\",\"qualifications\",\"services\",\"quote\"]",
+                r.path("data").path("missing").toString());
+        String text = Ooxml.text(fake.read(r.path("data").path("path").asText()), false);
+        for (String gap : List.of("律所全称", "律所简介", "资质名称", "律师姓名", "业绩名称", "服务方案", "报价方式", "报价合计", "收费项目", "按正式招标文件逐条填写"))
+            assertTrue(text.contains("【待补：" + gap + "】"), gap + "\n" + text);
+        assertFalse(text.contains("：。") || text.contains("（）") || text.contains("{{"), text);
+        assertFalse(text.contains("经验丰富") || text.contains("诚挚"), text); // 没有依据的自夸句不写
+        JsonNode en = call("generate", Map.of("kind", "docx", "template", "sample", "client", "A", "project", "B", "outward", true, "lang", "en-US"));
+        String enText = Ooxml.text(fake.read(en.path("data").path("path").asText()), false);
+        assertTrue(enText.contains("[To be completed: law firm name]") && !enText.contains("待补"), enText);
+    }
+
+    @Test
+    void lawyerWithoutDetailsGetsMarkedGaps() throws Exception {
+        JsonNode lib = call("library.get", "{}").path("data").path("library");
+        ((ObjectNode) lib.path("lawyers").get(0)).put("education", "").put("since", "");
+        ObjectNode args = PitchTools.JSON.createObjectNode();
+        args.set("library", lib);
+        call("library.save", args);
+        JsonNode r = call("generate", genArgs("docx", "sample", true));
+        String text = Ooxml.text(fake.read(r.path("data").path("path").asText()), false);
+        assertTrue(text.contains("【待补：执业年份】") && text.contains("【待补：教育背景】"), text);
     }
 
     @Test

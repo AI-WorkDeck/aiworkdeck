@@ -339,6 +339,7 @@ public class PitchTools implements HostAware {
         ObjectNode lib = withExternal(loadLibrary(call), args);
         JsonNode matrix = args.path("includeMatrix").asBoolean(true) ? loadMatrix(call) : JSON.nullNode();
         Build build = new Build(lib, args, matrix, zh);
+        build.markGaps = kind.equals("docx");
         Ooxml.Data data = build.data();
         byte[] template = readTemplate(call, text(args, "template"), kind);
         Ooxml.Result filled = Ooxml.fill(template, kind.equals("pptx"), data);
@@ -363,6 +364,7 @@ public class PitchTools implements HostAware {
         // 对话里只回泄露条数，不把真实客户名交给模型
         if (fromAgent(call)) out.put("leakCount", leaks.size()); else out.put("leaks", leaks);
         out.put("missingAliases", build.missingAliases);
+        out.put("missing", build.missing);
         out.put("quote", build.quoteView);
         return out;
     }
@@ -445,6 +447,9 @@ public class PitchTools implements HostAware {
         final boolean outward;
         final boolean zh;
         final List<String> missingAliases = new ArrayList<>();
+        /** 稿子里写成「待补」的大项，面板按代码列出来并给去处。 */
+        final List<String> missing = new ArrayList<>();
+        boolean markGaps = true;
         Map<String, Object> quoteView = Map.of();
         private final JsonNode lib;
         private final JsonNode args;
@@ -505,6 +510,25 @@ public class PitchTools implements HostAware {
             return out;
         }
 
+        /** 没有资料的地方写成一眼看得出的待补处，不留半句话。 */
+        private String todo(String zhWhat, String enWhat) {
+            return zh ? "【待补：" + zhWhat + "】" : "[To be completed: " + enWhat + "]";
+        }
+
+        private String or(String v, String zhWhat, String enWhat) { return v.isBlank() ? todo(zhWhat, enWhat) : v; }
+
+        private String need(String code, String v, String zhWhat, String enWhat) {
+            if (v.isBlank()) missing.add(code);
+            return or(v, zhWhat, enWhat);
+        }
+
+        /** Word 的空列表留一行待补；PPT 照旧删掉空页，由 missing 告诉面板。 */
+        private void needRow(String code, List<Map<String, String>> rows, String field, String zhWhat, String enWhat) {
+            if (!rows.isEmpty()) return;
+            if (code != null) missing.add(code);
+            if (markGaps) rows.add(new LinkedHashMap<>(Map.of(field, todo(zhWhat, enWhat))));
+        }
+
         private List<JsonNode> pick(String section, String idsField) {
             JsonNode ids = args.path(idsField);
             List<JsonNode> out = new ArrayList<>();
@@ -516,10 +540,10 @@ public class PitchTools implements HostAware {
         Ooxml.Data data() {
             Map<String, String> sc = new LinkedHashMap<>();
             Map<String, List<Map<String, String>>> lists = new LinkedHashMap<>();
-            sc.put("律所名称", text(lib.path("firm"), "name"));
-            sc.put("律所简介", mask(text(lib.path("firm"), "intro")));
-            sc.put("客户名称", text(args, "client"));
-            sc.put("项目名称", text(args, "project"));
+            sc.put("律所名称", need("firmName", text(lib.path("firm"), "name"), "律所全称", "law firm name"));
+            sc.put("律所简介", need("firmIntro", mask(text(lib.path("firm"), "intro")), "律所简介", "law firm profile"));
+            sc.put("客户名称", or(text(args, "client"), "招标人名称", "client name"));
+            sc.put("项目名称", or(text(args, "project"), "项目名称", "project name"));
             LocalDate today = LocalDate.now();
             sc.put("日期", zh ? today.getYear() + "年" + today.getMonthValue() + "月" + today.getDayOfMonth() + "日"
                     : today.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH)));
@@ -547,6 +571,7 @@ public class PitchTools implements HostAware {
                 m.put("来源", text(c, "owner"));
                 creds.add(m);
             }
+            needRow("credentials", creds, "名称", "业绩名称", "matter");
             lists.put("业绩", creds);
 
             List<Map<String, String>> lawyers = new ArrayList<>();
@@ -556,14 +581,19 @@ public class PitchTools implements HostAware {
                 m.put("序号", String.valueOf(++n));
                 m.put("姓名", text(l, "name"));
                 m.put("职务", text(l, "title"));
-                m.put("领域", join(l.path("areas")));
-                m.put("执业年份", text(l, "since"));
-                m.put("教育", text(l, "education"));
-                m.put("简介", mask(text(l, "bio")));
+                m.put("领域", or(join(l.path("areas")), "执业领域", "practice areas"));
+                m.put("执业年份", or(text(l, "since"), "执业年份", "year of admission"));
+                m.put("教育", or(text(l, "education"), "教育背景", "education"));
+                m.put("简介", or(mask(text(l, "bio")), "律师简介", "biography"));
                 lawyers.add(m);
             }
+            sc.put("团队负责人", lawyers.isEmpty() ? todo("律师姓名", "lawyer name") : lawyers.get(0).get("姓名"));
+            needRow("lawyers", lawyers, "姓名", "律师姓名", "lawyer name");
+            if (lawyers.size() == 1 && !lawyers.get(0).containsKey("领域")) {
+                lawyers.get(0).putAll(Map.of("领域", todo("执业领域", "practice areas"), "执业年份", todo("执业年份", "year of admission"),
+                        "教育", todo("教育背景", "education"), "简介", todo("律师简介", "biography")));
+            }
             lists.put("律师", lawyers);
-            sc.put("团队负责人", lawyers.isEmpty() ? "" : lawyers.get(0).get("姓名"));
 
             List<Map<String, String>> quals = new ArrayList<>();
             n = 0;
@@ -576,6 +606,7 @@ public class PitchTools implements HostAware {
                 m.put("年份", text(q, "year"));
                 quals.add(m);
             }
+            needRow("qualifications", quals, "名称", "资质名称", "qualification");
             lists.put("资质", quals);
 
             List<String> services = new ArrayList<>();
@@ -585,7 +616,7 @@ public class PitchTools implements HostAware {
                 String content = mask(text(s, "content"));
                 services.add(chosen.size() > 1 && !title.isEmpty() ? title + "\n" + content : content);
             }
-            sc.put("服务方案", String.join("\n", services));
+            sc.put("服务方案", need("services", String.join("\n", services), "服务方案", "service plan"));
 
             String quoteId = text(args, "quoteId");
             if (!quoteId.isEmpty()) {
@@ -597,9 +628,16 @@ public class PitchTools implements HostAware {
                 sc.put("报价说明", r.note());
                 quoteView = quoteView(r, zh);
             } else {
-                lists.put("报价", List.of());
+                List<Map<String, String>> none = new ArrayList<>();
+                needRow("quote", none, "项目", "收费项目", "fee item");
+                lists.put("报价", none);
+                sc.put("报价方式", todo("报价方式", "fee arrangement"));
+                sc.put("报价合计", todo("报价合计", "total fee"));
+                sc.put("报价大写", todo("大写金额", "amount in words"));
             }
-            lists.put("对照", matrixRows());
+            List<Map<String, String>> rows = matrixRows();
+            if (args.path("includeMatrix").asBoolean(true)) needRow(null, rows, "要求", "按正式招标文件逐条填写", "requirements from the tender document");
+            lists.put("对照", rows);
             return new Ooxml.Data(sc, lists);
         }
 
@@ -619,16 +657,27 @@ public class PitchTools implements HostAware {
                 m.put("类型", label("kind", text(it, "kind")));
                 m.put("要求", text(it, "text"));
                 m.put("分值", text(it, "score"));
-                m.put("结论", label("status", text(it, "status")));
+                String status = text(it, "status");
                 List<String> ev = new ArrayList<>();
                 for (JsonNode id : it.path("evidence")) {
                     String name = names.get(id.asText());
                     if (name != null && !name.isEmpty()) ev.add(name);
                 }
-                String note = mask(text(it, "note"));
-                // 依据只列库条目；没有条目时才用判断理由，避免表格行过高
-                m.put("依据", ev.isEmpty() ? note : String.join(zh ? "；" : "; ", ev));
-                m.put("缺口", mask(text(it, "gap")));
+                String sep = zh ? "；" : "; ";
+                if (outward) {
+                    // 对外稿不写内部判断：结论、理由、缺口只在面板和内部对照表里看
+                    if (status.equals("na") && ev.isEmpty()) ev.add(label("status", "na"));
+                    else if (ev.isEmpty()) ev.add(todo("证明材料", "supporting document"));
+                    else if (status.equals("partial")) ev.add(todo("其余证明材料", "remaining supporting documents"));
+                    m.put("结论", "");
+                    m.put("依据", String.join(sep, ev));
+                    m.put("缺口", "");
+                } else {
+                    m.put("结论", label("status", status));
+                    // 依据只列库条目；没有条目时才用判断理由，避免表格行过高
+                    m.put("依据", ev.isEmpty() ? mask(text(it, "note")) : String.join(sep, ev));
+                    m.put("缺口", mask(text(it, "gap")));
+                }
                 out.add(m);
             }
             return out;
