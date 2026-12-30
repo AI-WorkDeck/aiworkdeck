@@ -87,6 +87,7 @@
       ceilingKind: ceiling ? ceiling.kind : '',
       ceilingUnsure: !!(ceiling && ceiling.unsure),
       ceilingMixed: !!(ceiling && ceiling.mixed),
+      ceilingRated: !!(ceiling && ceiling.rated),
       ceilingShared: (ceiling && ceiling.shared) || 0,
       ceilingFound: ceiling ? ceiling.found : [],
       quoteLoose: !core.isFixedQuote(quotes.find((q) => q.id === quoteId))
@@ -622,7 +623,9 @@
     const before = (existingMatrix && existingMatrix.draftReview) || {};
     const ceiling = leadsCore.priceCeiling((before.ceilingFound || []).concat(String(text || '')).join('\n'));
     if (ceiling && before.ceilingMixed) {
-      Object.assign(ceiling, { amount: 0, unsure: true, mixed: true, shared: before.ceilingShared && ceiling.same === before.ceilingShared ? ceiling.same : 0 });
+      // 公告只写了预算、招标文件才写限价的，用招标文件的；公告写过限价的，两边要是同一个数
+      const agreed = before.ceilingShared ? ceiling.same === before.ceilingShared : before.ceilingKind === 'budget' && !before.ceilingRated;
+      Object.assign(ceiling, { amount: 0, unsure: true, mixed: true, rated: ceiling.rated || !!before.ceilingRated, shared: agreed ? ceiling.same : 0 });
     }
     let autoDraft = merged.matrix.autoDraft || null;
     if (!draftManuallyEdited) {

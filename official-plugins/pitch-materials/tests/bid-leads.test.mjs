@@ -850,6 +850,38 @@ test('分了多个包组、最高限价都是同一个数：给出这个数去�
   }
 })
 
+test('全角逗号、全角数字、全角小数点：金额照样读全，不会把 200，000 读成 200', () => {
+  for (const [price, yuan] of [
+    ['（元）：200，000', 200000], ['（元）：２００，０００', 200000], ['（元）：200，000.00', 200000], ['（元）：２００，０００．００', 200000],
+    ['：200，000元', 200000], ['：1，200，000元', 1200000], ['：1，200,000元', 1200000], ['（万元）：20，000', 200000000], ['：２０．５万元', 205000],
+    ['（元）：200000，2027年1月开标', 200000], ['（元）：200000，100分制评分', 200000]
+  ]) {
+    const one = leadsCore.priceCeiling('最高限价' + price + '。')
+    assert.deepEqual([one.amount, one.unsure], [yuan, false], price + JSON.stringify(one))
+    const many = leadsCore.priceCeiling('本项目分为3个包组。最高限价' + price + '。')
+    assert.deepEqual([many.shared, many.amount], [yuan, 0], price + JSON.stringify(many))
+  }
+  // 逗号后面多了空格，分不清是不是同一个数：不给数，原文整段列出
+  for (const price of ['200， 000', '200, 000']) {
+    const c = leadsCore.priceCeiling('最高限价（元）：' + price + '。')
+    assert.deepEqual([c.amount, c.same, c.unsure], [0, 0, true], price + JSON.stringify(c))
+    assert.ok(c.found[0].includes('000'), c.found[0])
+  }
+})
+
+test('“包组1”“第2包组”也认作包组：各包限价不同就都列出，相同就请律师核对口径', () => {
+  for (const [a, b] of [['包组1', '包组2'], ['包组一', '包组二'], ['包组 1', '包组 2'], ['第1包组', '第2包组']]) {
+    for (const second of ['：50万元', '最高限价：50万元']) {
+      const notice = `${a}最高限价：20万元；${b}${second}。`
+      const c = leadsCore.priceCeiling(notice)
+      assert.deepEqual([c.amount, c.shared, c.unsure], [0, 0, true], notice + JSON.stringify(c))
+      assert.ok(c.found.join('；').includes('50万元'), notice + JSON.stringify(c))
+    }
+    const same = leadsCore.priceCeiling(`${a}最高限价：20万元；${b}最高限价：20万元。`)
+    assert.deepEqual([same.amount, same.shared], [0, 200000], a + JSON.stringify(same))
+  }
+})
+
 test('分了多个包组，但限价不同、口径不清或只有预算：不给数，不替律师定', () => {
   for (const notice of [
     '本项目分两包：包1最高限价：20万元；包2最高限价：50万元。',

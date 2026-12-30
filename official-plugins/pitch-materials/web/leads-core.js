@@ -394,7 +394,7 @@
   // 价格前后允许出现的字；出现别的字就算口径不清
   const PLAIN_WORDS = /不得超过|不得高于|不超过|不高于|人民币|RMB|金额|价格|资金|总价|总额|合计|限额|额度|控制|大写|小写|含税|单位|以内|[为是即价额整元万亿:：|*()（）¥￥\s]/g;
   const NOT_TOTAL = /每|单[价案件次项]|按[年月季日次件案]|人均|年均|年度|[/／]|费率|折扣|下浮|风险|小时|不含税|其中|另[计加收行]|[+＋%％]/;
-  const PACKAGE = /第?\s?([一二三四五六七八九十]{1,3}|\d{1,3}|[A-Z])\s?(?:分包|标包|标段|标项|包件|包(?![括含装]))|(?:分包|标包|标段|标项|包件|包)([一二三四五六七八九十]{1,3}|\d{1,3}(?!\d)|[A-Z])/g;
+  const PACKAGE = /第?\s?([一二三四五六七八九十]{1,3}|\d{1,3}|[A-Z])\s?(?:分包|标包|标段|标项|包件|包组|包(?![括含装]))|(?:分包|标包|标段|标项|包件|包组\s?|包)([一二三四五六七八九十]{1,3}|\d{1,3}(?!\d)|[A-Z])/g;
   const PACKAGE_COUNT = /[分共为]\s?(?:成|为)?\s?(?:[两二三四五六七八九十]|[2-9]|\d\d)\s?个?\s?(?:标包|标段|标项|包)/;
   // 服务期「1+1+1」里的加号不是价格的加号；只在比多包组的同一个限价时去掉
   const TERM = /[“"]?1(?:\s?[+＋]\s?1){1,4}[”"]?/g;
@@ -419,6 +419,8 @@
   function plainTotal(before, clause, rest) {
     if (NOT_TOTAL.test(before) || NOT_TOTAL.test(rest) || /[一两二三四五六七八九十\d]\s?年/.test(before) || /^[；;，,、\s]*[¥￥]?\d[\d,.]*\s?(?:亿|万)?元/.test(rest)) return 0;
     if (rest.search(PACKAGE) >= 0) return 0;
+    // 「200， 000」：分不清是千位逗号还是两个数
+    if (/(?:^|\D)\d{1,3}$/.test(clause) && /^[，,]\s{1,3}\d{3}(?!\d)/.test(rest)) return 0;
     const cn = (clause.match(CN_AMOUNT) || []).map(parseCnYuan);
     const plain = clause.replace(CN_AMOUNT, ' ');
     const at = plain.search(/\d/);
@@ -483,16 +485,20 @@
    * 例外：分了多个包组、但每处最高限价都是同一个数，这个数放在 shared：报价高过它时留【待定】，请律师核对口径。
    */
   function priceCeiling(text) {
-    const src = str(text).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+    const src = str(text).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+      .replace(/(\d)．(?=\d)/g, '$1.')
+      // 只认 1–3 位开头、后面每组正好三位的千位写法；「200000，100分」是两个数
+      .replace(/(?<![\d.,，])\d{1,3}(?:[，,]\d{3}){1,6}(?!\d)/g, (n) => n.replace(/，/g, ','));
     const mentions = priceMentions(src);
     if (!mentions.length) return null;
     const caps = mentions.filter((x) => x.kind === 'cap');
     const used = caps.length ? caps : mentions;
     const packages = new Set([...src.matchAll(PACKAGE)].map((m) => m[1] || m[2]));
     const packaged = packages.size > 1 || PACKAGE_COUNT.test(src);
-    const mixed = packaged || NOT_FIXED.test(src);
+    const rated = NOT_FIXED.test(src);
+    const mixed = packaged || rated;
     const sure = !mixed && used[0].amount > 0 && used.every((x) => x.amount === used[0].amount);
-    const same = caps.length && !NOT_FIXED.test(src) && caps.every((x) => x.loose === caps[0].loose) ? caps[0].loose : 0;
+    const same = caps.length && !rated && caps.every((x) => x.loose === caps[0].loose) ? caps[0].loose : 0;
     return {
       amount: sure ? used[0].amount : 0,
       same,
@@ -500,6 +506,7 @@
       kind: caps.length ? 'cap' : 'budget',
       unsure: !sure,
       mixed,
+      rated,
       found: [...new Set(mentions.map((x) => x.text))]
     };
   }

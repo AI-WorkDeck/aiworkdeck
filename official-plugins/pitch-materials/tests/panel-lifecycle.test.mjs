@@ -1486,8 +1486,12 @@ test('多个包组限价相同、报价高过它：留待定，面板和核对�
 })
 
 test('多个包组限价相同，再放进正式招标文件：同一个数照样留待定，另一个数就都列出、不比', async () => {
-  for (const [pid, cap, limit] of [['934', '20万元', 200000], ['935', '30万元', 0]]) {
-    const { env, panels } = await draftWith(pid, '本项目分为6个包组。最高限价：20万元。', { total: '¥370,800.00', pending: true })
+  for (const [pid, cap, limit, notice] of [
+    ['934', '20万元', 200000, '最高限价：20万元。'], ['935', '30万元', 0, '最高限价：20万元。'],
+    // 公告只写了预算，招标文件才写限价；公告说另有风险代理的，仍不比
+    ['939', '20万元', 200000, '预算金额：30万元。'], ['940', '20万元', 0, '预算金额：30万元。本项目采用固定费用加风险代理。']
+  ]) {
+    const { env, panels } = await draftWith(pid, '本项目分为6个包组。' + notice, { total: '¥370,800.00', pending: true })
     env.generateExtra = { quote: { total: '¥370,800.00', pending: !!limit } }
     const proj = env.ensureProject(pid)
     proj.files.push({ id: '960', path: '招标文件.pdf', name: '招标文件.pdf', size: 99, updatedAt: '2026-12-30T10:00:00' })
