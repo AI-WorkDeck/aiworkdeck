@@ -716,6 +716,8 @@ export default {
   "pptRetryConfirmTitle": "只重新產生缺少的頁",
   "pptRetryConfirmBody": "會把缺圖的頁重新出圖（這幾頁會再計費一次），補好的整份另存為一個新檔案，檔名後加「補全」。原檔案不會被改動。",
   "restartAiBlocked": "這次回答開始之後，有檔案被設為不給 AI 看，所以不能接著往下寫。請重新提問。",
+  "restartAiBlockedOff": "這次回答開始之後，有檔案無法再讀取，所以不能接著往下寫。請重新提問。",
+  "restartAiBlockedOffTitle": "無法繼續這次回答",
   "pptRetrySavedAsNew": "已另存為新檔案，原檔案「{original}」沒有改動。",
   "pptRetryStartFailed": "未能開始重新產生：{message}",
   officialImageRetryTitle: "用官方 AI 補齊缺頁",

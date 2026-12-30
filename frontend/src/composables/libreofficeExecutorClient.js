@@ -209,7 +209,7 @@ export const ACTION_BUDGET_MS = {
   // 整段插入类（dev-board#464）：一份十几页的报告经修订逐行落字远超 30s，超时后
   // 后端把「不再等」报成失败，模型重发一次 —— 同一份报告插了两遍。
   insert_at_cursor: 120000, insert_under_heading: 120000,
-  replace_selection: 120000, modify_paragraph: 120000,
+  replace_selection: 120000, modify_paragraph: 120000, replace_at_position: 120000,
   // 三方合并：三次 load（另一侧/上一版/主线）+ 两遍格式扫描 + 一次原生比较 + 逐段重放
   // 全在一条命令里；420 段 32 页的夹具实测约 22 秒，按 load_document 同量级给预算。
   build_merge_draft: 180000,

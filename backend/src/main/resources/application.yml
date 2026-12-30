@@ -996,3 +996,9 @@ platform:
 # AiRegionProperties.defaultCountries()（附各厂商支持国家页地址与抓取日期），要覆盖时写 ai.region.countries.<family>。
 ai.region:
   cache-ttl-hours: 24
+
+# 「不给 AI 看」的文件标记（dev-board#2801）。0.100.0 先关：界面不显示、不能新设标记，提示不提这个功能；
+# 已有标记、恢复材料与映射表照旧不给 AI 读。
+files:
+  ai-blocked:
+    enabled: ${AWD_AI_BLOCKED_ENABLED:false}

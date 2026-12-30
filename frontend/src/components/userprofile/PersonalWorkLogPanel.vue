@@ -491,9 +491,9 @@ export default {
    二次走查：开始/结束时间戳被截成「2026-09-23 10:0…」、操作截成「OPEN…」，
    时间戳/枚举值截断等于信息丢失；超宽时整表横向滚动兜底，容器已有 overflow-x）。 */
 .th-object { flex: 1 1 120px; width: auto; min-width: 120px; overflow: hidden; text-overflow: ellipsis; }
-.th-start, .th-end { width: 150px; }
+.th-start, .th-end { width: 150px; text-align: right; }
 .th-duration { width: 80px; text-align: right; }
-.th-idle { width: 150px; }
+.th-idle { width: 150px; text-align: right; }
 
 .log-table-body {
   max-height: 500px;
@@ -554,15 +554,24 @@ export default {
   width: 150px;
   color: var(--awd-text-2);
   font-size: var(--awd-panel-fs);
+  font-family: system-ui, var(--awd-font-sans);
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 .td-duration {
   width: 80px;
   color: var(--awd-text-3);
   text-align: right;
+  font-family: system-ui, var(--awd-font-sans);
   font-variant-numeric: tabular-nums;
 }
-.td-idle { width: 150px; color: var(--awd-text-2); }
+.td-idle {
+  width: 150px;
+  color: var(--awd-text-2);
+  text-align: right;
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
+}
 
 .loading-row, .empty-row {
   padding: 40px;

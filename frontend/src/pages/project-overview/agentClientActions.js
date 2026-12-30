@@ -10,6 +10,7 @@ import { createSerialQueue } from '@/utils/asyncSerialize.js'
 import { DOC_MUTATED_EVENT, DOC_EDIT_FAILED_EVENT, DOC_MUTATED_DEBOUNCE_MS, isDocMutatingAction, isDocEditAction } from '@/utils/docEvents.js'
 import { actionBudgetMs } from '@/composables/zetaOfficeRelay.js'
 import { agentPdfExportResult } from './agentPdfExport.js'
+import { aiBlockedFeatureOn, aiRefusalKey } from '@/utils/aiAccess.js'
 import { createProjectVersionActionRunner, createProjectVersionMergeApi, versionActionMayWrite } from '@/utils/projectVersionAction.js'
 import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 import { protectProjectVersionEditors } from '@/utils/projectVersionEditors.js'
@@ -307,7 +308,8 @@ export const agentClientActionMethods = {
         if (typeof this.libreLoadFailureOf === 'function' && this.libreLoadFailureOf(this.libreOfficeExecutor)) {
             return this._docStreamText('docStreamReasonLoadFailed', '文档未能打开，内容没有写进去 / the document failed to open; nothing was written')
         }
-        if (this.editorHoldsAiBlockedFile()) return this.$t('fileTree.aiAccessRefusal')
+        const blockedTab = this.aiBlockedEditorTab()
+        if (blockedTab) return this.$t(aiRefusalKey(blockedTab))
         const currentFileId = this.resolveLibreExecutorFileId(this.libreOfficeExecutor)
         if (this.editorHoldsAssistantFile() || !shouldFlushDocStream(this._docStreamTargetFileId, currentFileId)) {
             if (this._docStreamTargetFileId == null) return this.$t('assistants.file.notInMatter')
@@ -735,12 +737,17 @@ export const agentClientActionMethods = {
     },
     /** 编辑器里装着「不给 AI 看」的文件（dev-board#2801）：后端知道目标时已经拦过，不知道目标或律师中途切了标签时只有这里拦得住。 */
     editorHoldsAiBlockedFile() {
+        return !!this.aiBlockedEditorTab()
+    },
+    /** 编辑器里装着的那份「不给 AI 看」的标签（拒绝时按它挑说法）；没有为 null。 */
+    aiBlockedEditorTab() {
         const fileId = this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor)
-        return fileId != null && [...(this.leftFiles || []), ...(this.rightFiles || [])]
-            .some(tab => tab.aiBlocked === true && String(tab.id) === String(fileId))
+        return (fileId != null && [...(this.leftFiles || []), ...(this.rightFiles || [])]
+            .find(tab => tab.aiBlocked === true && String(tab.id) === String(fileId))) || null
     },
     /** 眼前这份原件脱敏后的那份，写法同后端 context_notice 的 detail（编号/名字）；没有就不带。 */
     openRedactedCopy() {
+        if (!aiBlockedFeatureOn()) return {}
         const files = this.$refs?.fileTree?.allFiles || []
         const byId = id => id != null && files.find(file => String(file.id) === String(id))
         const copy = byId((byId(this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor)) || {}).aiRedactedFileId)
@@ -755,10 +762,12 @@ export const agentClientActionMethods = {
             (action.editorRunId && this._agentOpenTargets?.has(action.conversationId))
         const assistantFile = !aimed && this.agentEditorRunCurrent(action) && (this.assistantFileOpen || this.editorHoldsAssistantFile())
         if (assistantFile) this.$refs?.chatInterface?.addContextNotice?.({ kind: 'assistant_file' }, action.conversationId)
-        const kept = !assistantFile && this.agentEditorRunCurrent(action) && this.editorHoldsAiBlockedFile()
-        if (kept) this.$refs?.chatInterface?.addContextNotice?.({ kind: 'ai_blocked', ...this.openRedactedCopy() }, action.conversationId)
+        const kept = !assistantFile && this.agentEditorRunCurrent(action) && this.aiBlockedEditorTab()
+        // 还原出来的文件（开关关着时）用自己的那条提示，请律师用脱敏后的那一份
+        const restored = kept && !aiBlockedFeatureOn() && kept.aiBlockRestored === true
+        if (kept) this.$refs?.chatInterface?.addContextNotice?.(restored ? { kind: 'ai_blocked_restored' } : { kind: 'ai_blocked', ...this.openRedactedCopy() }, action.conversationId)
         const msg = assistantFile ? this.$t('assistants.file.notInMatter')
-            : kept ? this.$t('fileTree.aiAccessRefusal')
+            : kept ? this.$t(aiRefusalKey(kept))
             : this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')
         // 助理文件、不给 AI 看的文件重做也写不进，不说「可以重做」
         const retry = msg === this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')

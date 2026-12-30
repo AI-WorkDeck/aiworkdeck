@@ -249,6 +249,7 @@ export default {
   errLocalAiMemory: "«Regole del team» contiene regole condivise con tutto il team. Non può essere impostata su «Solo IA locale», né vi si possono spostare cartelle così impostate.",
   errLocalAiList: 'L’elenco «Solo IA locale» non è leggibile. Lo ricrei prima.',
   localAiOriginal: 'Solo l’IA su questo computer può leggere questa copia. L’IA nel cloud può ancora leggere l’originale nel progetto; per evitarlo, scelga «{hide}» per l’originale.',
+  localAiOriginalOff: 'Solo l’IA su questo computer può leggere questa copia. L’IA nel cloud può ancora leggere l’originale nel progetto.',
   metaSaved: 'Salvata da {name} · {time}',
   metaChecked: 'Verificata da {name} · {time}',
   namesReplacedTag: 'Nomi dei clienti sostituiti',

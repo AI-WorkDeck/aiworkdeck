@@ -369,7 +369,7 @@ class PptxAndWriteFileFollowups2706Test {
     }
 
     @Test
-    @DisplayName("#6 write_file 在同一事务内原子判断同名大小写冲突，不依赖事务外的二次查询（Linux 同样执行）")
+    @DisplayName("#6 write_file 在同一事务内判断只差大小写的同名：原文件不变，另存带编号的一份（Linux 同样执行）")
     void writeFileChecksCaseVariantInsideWriteFileContentTransaction() throws Exception {
         ProjectFile existing = service.createFileWithContent(project, null, "Notes.md", "md", user,
                 ProjectFileService.ConflictPolicy.FAIL, "old".getBytes(StandardCharsets.UTF_8), null);
@@ -383,10 +383,11 @@ class PptxAndWriteFileFollowups2706Test {
             return inv.callRealMethod();
         }).when(storage).isSameFile(anyString(), anyString());
 
-        // Calling writeFileContent directly (bypassing FileTools pre-check) must STILL refuse the case-variant collision inside the transaction!
-        IllegalArgumentException err = assertThrows(IllegalArgumentException.class, () ->
-                service.writeFileContent(project, null, "notes.md", "md", "new".getBytes(StandardCharsets.UTF_8), user));
-        assertTrue(err.getMessage().contains("notes.md"), err.getMessage());
+        // The case-variant is resolved inside the writeFileContent transaction: numbered copy, original untouched (dev-board#3122)
+        ProjectFile written = service.writeFileContent(project, null, "notes.md", "md", "new".getBytes(StandardCharsets.UTF_8), user);
+        assertEquals("notes (1).md", written.getName());
+        assertNotEquals(existing.getId(), written.getId());
+        assertEquals("new", new String(service.getFileBytes(written.getId()), StandardCharsets.UTF_8));
         assertEquals("old", new String(service.getFileBytes(existing.getId()), StandardCharsets.UTF_8));
     }
 

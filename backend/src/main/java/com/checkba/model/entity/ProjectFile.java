@@ -171,6 +171,18 @@ public class ProjectFile {
     public void setAiBlockGuessed(Boolean aiBlockGuessed) { this.aiBlockGuessed = aiBlockGuessed; }
 
     /**
+     * TRUE: the mark came from restoring a redacted file (复敏), or from such a file to a copy (dev-board#2801). Only the
+     * words of the refusal depend on it; set with the mark and after that only by
+     * {@link com.checkba.repository.ProjectFileRepository#markAiBlockRestored}. Not in tree.json.
+     */
+    @Column(updatable = false)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    private Boolean aiBlockRestored;
+
+    public Boolean getAiBlockRestored() { return aiBlockRestored; }
+    public void setAiBlockRestored(Boolean aiBlockRestored) { this.aiBlockRestored = aiBlockRestored; }
+
+    /**
      * WPS 文件 ID（仅文件有效，用于 WPS 在线编辑）
      * 例如：project_1_doc_1_v1234567890
      */

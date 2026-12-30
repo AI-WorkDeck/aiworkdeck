@@ -716,6 +716,8 @@ export default {
   "pptRetryConfirmTitle": "Rigenera solo le diapositive mancanti",
   "pptRetryConfirmBody": "Le diapositive senza immagine vengono ridisegnate (queste diapositive vengono addebitate di nuovo). La presentazione completata viene salvata come nuovo file con «(completed)» nel nome. Il file originale non viene modificato.",
   "restartAiBlocked": "Dopo l'inizio di questa risposta un file è stato nascosto all'IA, quindi non è possibile continuarla. Ripeti la domanda.",
+  "restartAiBlockedOff": "Dopo l'inizio di questa risposta un file non è più leggibile, quindi la risposta non può continuare. Ponga di nuovo la domanda.",
+  "restartAiBlockedOffTitle": "Impossibile continuare questa risposta",
   "pptRetrySavedAsNew": "Salvato come nuovo file; l’originale «{original}» non è stato modificato.",
   "pptRetryStartFailed": "Impossibile avviare la rigenerazione: {message}",
   officialImageRetryTitle: "Completa le diapositive mancanti con l’AI ufficiale",

@@ -485,8 +485,8 @@
             <!-- 本轮附件的降级/截断/丢弃（dev-board#801 K21 ⑦）。
                  一行小字，不弹 toast——它说的是既成事实，不需要用户点确认；
                  历史回灌不重放（刷新后再弹一次只是噪音）。 -->
-            <view v-if="msg.contextNotices && msg.contextNotices.length" class="context-notices">
-              <text v-for="(n, ni) in msg.contextNotices" :key="ni" class="context-notice">{{ contextNoticeText(n) }}
+            <view v-if="shownContextNotices(msg.contextNotices).length" class="context-notices">
+              <text v-for="(n, ni) in shownContextNotices(msg.contextNotices)" :key="ni" class="context-notice">{{ contextNoticeText(n) }}
                 <text v-if="redactedCopyOf(n)" class="context-notice-action" role="link" tabindex="0"
                       @click="$emit('open-file', { name: redactedCopyOf(n).name, fileId: redactedCopyOf(n).id })"
                       @keydown.enter="$emit('open-file', { name: redactedCopyOf(n).name, fileId: redactedCopyOf(n).id })">{{ $t('fileTree.aiAccessOpenCopy', { name: redactedCopyOf(n).name }) }}</text>
@@ -1161,7 +1161,7 @@
 import { newConversationId } from '@/utils/conversationId.js'
 import { showRegionNotice, announceSavedModelFallback } from '@/utils/modelRegion.js'
 import { errorText } from '@/utils/errorToast.js'
-import { redactedCopyOf } from '@/utils/aiAccess.js'
+import { aiBlockedFeatureOn, redactedCopyOf } from '@/utils/aiAccess.js'
 import { selectableChatSkills } from '@/utils/chatSelectableSkills.mjs'
 import { getPendingAgentRestarts, resumeAgentRestart, getCloudAccountGeneration, getTurnCost } from '@/services/api.js'
 import { pollTurnCost } from '@/utils/turnCost.js'
@@ -2003,6 +2003,8 @@ export default {
     })
     const dismissActiveSelection = () => { activeSelectionDismissed.value = true }
 
+    // 「不给 AI 看」开关关着时（dev-board#2801），「可能读过原件」那条不显示
+    const shownContextNotices = (list) => (list || []).filter(n => aiBlockedFeatureOn() || !n || n.kind !== 'ai_blocked_earlier')
     /**
      * 一条 context_notice 的人话（dev-board#801 K21 ⑦）。
      *
@@ -2031,9 +2033,11 @@ export default {
         // AI 脱敏读不到加密的项目映射表（dev-board#1897）：只说事实和去处，不带文件名
         case 'sensitive_mapping_not_applied': return t('chat.contextNoticeSensitiveMappingNotApplied')
         // 设为「不给 AI 看」的文件（dev-board#2801）：没有交给 AI
-        case 'ai_blocked': return t('fileTree.aiAccessChatNotice', { name })
+        case 'ai_blocked': return t(aiBlockedFeatureOn() ? 'fileTree.aiAccessChatNotice' : 'fileTree.aiAccessChatNoticeOff', { name })
         // 设标记以前这段对话可能已经读过原件：提示一次，由律师决定要不要新开
         case 'ai_blocked_earlier': return t('fileTree.aiAccessEarlier')
+        // 还原出来的文件（开关关着时）：说清楚含有真实信息、请用脱敏后的那一份
+        case 'ai_blocked_restored': return t('fileTree.aiAccessRefusalRestored')
         // Notes in local-AI-only folders that match the question (dev-board#3009): the detail is only a count
         case 'local_only_withheld': return t('vault.localAiWithheld', { count: n.detail })
         // 案件对话的编辑器命令被拦下：开着的是助理写的文件。与给模型的回执是同一句
@@ -6240,7 +6244,7 @@ export default {
         const result = await resumeAgentRestart({ conversationId, projectId, activeFileId })
         if (result.reason === 'ai_blocked') {
           // 接不下去了：检查点已作废，说清楚后按处理完算，不留「可重试」的任务
-          uni.showModal({ title: t('fileTree.aiAccessBlock'), content: t('chat.restartAiBlocked'), showCancel: false, confirmText: t('chat.gotIt') })
+          uni.showModal({ title: t(aiBlockedFeatureOn() ? 'fileTree.aiAccessBlock' : 'chat.restartAiBlockedOffTitle'), content: t(aiBlockedFeatureOn() ? 'chat.restartAiBlocked' : 'chat.restartAiBlockedOff'), showCancel: false, confirmText: t('chat.gotIt') })
           return true
         }
         return result.resumed === true
@@ -6360,6 +6364,7 @@ export default {
        dismissActiveSelection,
        visionNotice,
        contextNoticeText,
+       shownContextNotices,
        redactedCopyOf,
        isUploadingPasted,
        handleSubmit,
@@ -9053,7 +9058,8 @@ export default {
 
 /* 本轮用量是一句说明，不是要盯着看的数字面板：去掉等宽加粗，与左侧改动/新增同重 */
 .status-bar-right .token-value {
-  font-family: inherit;
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
   font-weight: 400;
   color: var(--awd-text-2);
 }
@@ -9177,7 +9183,8 @@ export default {
   color: var(--awd-text-2);
 }
 .token-value {
-  font-family: monospace;
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
 .token-usage-link { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }

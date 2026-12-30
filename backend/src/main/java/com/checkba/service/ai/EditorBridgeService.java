@@ -264,6 +264,7 @@ public class EditorBridgeService {
             Map.entry("insert_under_heading", 120),
             Map.entry("replace_selection", 120),
             Map.entry("modify_paragraph", 120),
+            Map.entry("replace_at_position", 120),
             // ===== 读取类（dev-board#729 ③）=====
             // 本机 telemetry 实测：219 次桥调用里 12 次超时、共空等 362 秒；后端日志 86 次超时
             // 里 79 次是读取类（find_text_locations 41、get_document_text 15 居前）。

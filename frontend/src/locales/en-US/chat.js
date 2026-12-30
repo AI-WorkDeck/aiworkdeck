@@ -761,6 +761,8 @@ export default {
   pptRetryConfirmTitle: 'Regenerate the missing slides',
   pptRetryConfirmBody: 'The slides without a picture are drawn again (those slides are charged again). The completed deck is saved as a new file with "(completed)" added to its name. The original file is not changed.',
   restartAiBlocked: 'A file was set as not for the AI after this answer began, so the answer cannot be continued. Please ask again.',
+  restartAiBlockedOff: 'A file could no longer be read after this answer began, so the answer cannot be continued. Please ask again.',
+  restartAiBlockedOffTitle: 'This answer cannot be continued',
   pptRetrySavedAsNew: 'Saved as a new file; the original “{original}” was not changed.',
   pptRetryStartFailed: 'Could not start regenerating: {message}',
   officialImageRetryTitle: "Fill in missing slides with Official AI",

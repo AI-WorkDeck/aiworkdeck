@@ -768,6 +768,8 @@ export default {
   pptRetryConfirmTitle: '只重新生成缺的页',
   pptRetryConfirmBody: '会把缺图的页重新出图（这几页会再计费一次），补好的整份另存为一个新文件，文件名后加“补全”。原文件不会被改动。',
   restartAiBlocked: '这次回答开始之后，有文件被设为不给 AI 看，所以不能接着往下写。请重新提问。',
+  restartAiBlockedOff: '这次回答开始之后，有文件无法再读取，所以不能接着往下写。请重新提问。',
+  restartAiBlockedOffTitle: '无法继续这次回答',
   pptRetrySavedAsNew: '已另存为新文件，原文件“{original}”没有改动。',
   pptRetryStartFailed: '没能开始重新生成：{message}',
   officialImageRetryTitle: "用官方 AI 补齐缺页",

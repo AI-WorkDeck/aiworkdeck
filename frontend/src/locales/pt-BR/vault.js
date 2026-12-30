@@ -249,6 +249,7 @@ export default {
   errLocalAiMemory: "“Regras da equipe” guarda regras compartilhadas com toda a equipe. Ela não pode ser definida como “Somente IA local”, e pastas assim não podem ser movidas para dentro dela.",
   errLocalAiList: 'Não é possível ler a lista “Somente IA local”. Recrie-a primeiro.',
   localAiOriginal: 'Somente a IA deste computador pode ler esta cópia. A IA na nuvem ainda pode ler o original no projeto; para evitar isso, escolha “{hide}” para ele.',
+  localAiOriginalOff: 'Somente a IA deste computador pode ler esta cópia. A IA na nuvem ainda pode ler o original no projeto.',
   metaSaved: 'Salva por {name} · {time}',
   metaChecked: 'Revisada por {name} · {time}',
   namesReplacedTag: 'Nomes de clientes substituídos',
