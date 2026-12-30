@@ -345,7 +345,8 @@ class LawNotOfferedUnverified3050Test {
         EvalHarness.RunResult assignRes = EvalHarness.run(assignZh);
         assertFalse(assignRes.toolNamesOfferedPerLlmCall().get(0).contains("get_law_article"),
                 "交办白名单不应下发法宝工具");
-        assertEquals(0, assignRes.remainingScriptTurns(), "交办运行未下发法宝工具且引用法条必须触发补标");
+        // dev-board#3050 第四轮规则 3：只是没查（没失败、没自称核实）由服务端补「未核实」，不让模型多跑一轮；第二条脚本不该用到
+        assertEquals(1, assignRes.remainingScriptTurns(), "交办运行未下发法宝工具且引用法条：由服务端补标，不多跑一轮");
         assertTrue(assistantAnswerText(assignRes).contains("未核实"), assistantAnswerText(assignRes));
     }
 

@@ -188,12 +188,29 @@ public final class LawSourceDownPolicy {
 
     private record CitedArticle(ArticleKey key, String display, int start, int end) {}
 
+    /** 引了条文原文却没写条号（「《民法典》规定：“……”」）：只在法规工具在、本轮一次没查时才认（dev-board#3050）。 */
+    private static final Pattern QUOTED_PROVISION_ZH = Pattern.compile(
+            "《(?<law>[^《》\\n]{2,40})》\\s*(?:明确|明文)?(?:规定|载明|写明)\\s*[:：]?\\s*[“\"「『][^”\"」』\\n]{12,}[”\"」』]");
+    private static final Pattern QUOTED_PROVISION_EN = Pattern.compile(
+            "(?<law>(?:[A-Z][\\w'’-]+\\s+){0,6}?(?:Law|Code|Act))\\s+(?:provides|states|stipulates)(?:\\s+that)?\\s*[:,]?\\s*[\"“][^\"”\\n]{12,}[\"”]");
+    /** 用户贴的条文：引文后面接着的是条文正文，不是提问或吩咐。 */
+    private static final Pattern PASTE_REQUEST = Pattern.compile("^(?:请|帮|麻烦|能否|可否|(?i:please|can\\s+you|could\\s+you))");
+    private static final Pattern PASTE_QUESTION = Pattern.compile(
+            "[？?吗]|什么|为什么|如何|怎么|区别|是否|(?i)\\b(?:what|how|why|whether|explain)\\b");
+    private static final Pattern PROVISION_WORDING = Pattern.compile(
+            "应当|不得|可以|有权|的，|者，|(?i)\\b(?:shall|may|must|where)\\b");
+    /** 回答已写明是按用户提供的文本引用。 */
+    private static final Pattern ATTRIBUTED_TO_USER = Pattern.compile(
+            "按您提供|根据您提供|您提供的|您贴的|您给出的|(?i)per\\s+the\\s+text\\s+you\\s+provided|you\\s+provided|provided\\s+by\\s+you");
+
     private boolean down;
     private boolean notOfferedNotSignedIn;
     private boolean lawLookupAttempted;
     /** 本轮记录过下发集合；整轮从未下发过法宝工具时按未查成从严（dev-board#3050）。 */
     private boolean offeredObserved;
     private boolean pkulawEverOffered;
+    /** 这次的「未核实」只由服务端补（没有查询失败、没自称核实）：带条号的可交给回答下方的出处提醒。 */
+    private boolean pendingServerOnly;
     private boolean lawLookupSucceeded;
     private int webLookups;
     private boolean finalReminded;
@@ -209,6 +226,13 @@ public final class LawSourceDownPolicy {
     private final Set<String> verifiedBareNumbers = new HashSet<>();
     private final Set<ArticleKey> failedArticles = new HashSet<>();
     private final Set<String> failedBareNumbers = new HashSet<>();
+    /** 到了用户设的花费上限、没有去查的条文（dev-board#3050 C-9）。 */
+    private final Set<ArticleKey> capSkipped = new HashSet<>();
+    private boolean capReached;
+    private List<String> pendingCapDisplays = List.of();
+    private boolean pendingNeverCalled;
+    /** 用户自己贴进来的条文：不标未核实，回答要写「按您提供的文本」。 */
+    private final List<ArticleKey> userArticles = new ArrayList<>();
 
     // Only a direct, single-article request, not a citation inside supplied material or an instruction
     // with a different source preference. Whitelist the surrounding request, not legal keywords.
@@ -271,6 +295,8 @@ public final class LawSourceDownPolicy {
     public synchronized void noteResult(String toolName, String argsJson, boolean success, String output) {
         boolean unavailable = LegalTools.isVendorUnavailable(output);
         if (unavailable) down = true;
+        boolean cap = output != null && output.contains(LegalTools.SPENDING_CAP_MARKER);
+        if (cap) capReached = true;
         if (toolName == null || !LegalSourceCheck.isLegalDatabase(toolName)) return;
 
         lawLookupAttempted = true;
@@ -285,6 +311,7 @@ public final class LawSourceDownPolicy {
                 lawLookupSucceeded = true;
                 if (queried != null) {
                     failedArticles.removeIf(k -> k.sameAs(queried));
+                    capSkipped.removeIf(k -> k.sameAs(queried));
                     verifiedArticles.add(queried);
                     recomputeBareSets();
                 } else {
@@ -293,6 +320,7 @@ public final class LawSourceDownPolicy {
             } else if (queried != null) {
                 verifiedArticles.removeIf(k -> k.sameAs(queried));
                 failedArticles.add(queried);
+                if (cap) capSkipped.add(queried);
                 failedBareNumbers.add(queried.number());
                 verifiedBareNumbers.remove(queried.number());
             }
@@ -441,6 +469,51 @@ public final class LawSourceDownPolicy {
         return notOfferedNotSignedIn;
     }
 
+    /** 本轮用户自己打进来的话（原指令与插话）：贴了条文原文的，那几条按「按您提供的文本」处理（dev-board#3050）。 */
+    public synchronized void noteUserText(String text) {
+        if (text == null || text.isBlank()) return;
+        boolean longPaste = text.length() > LegalSourceCheck.PASTED;
+        for (CitedArticle c : extractStatuteCitations(text)) {
+            if (longPaste || provisionTextFollows(text.substring(c.end()))) userArticles.add(c.key());
+        }
+    }
+
+    /** 引文后面同一段里接着的是条文正文（至少 20 字、像条文措辞），不是提问或吩咐。 */
+    private static boolean provisionTextFollows(String after) {
+        int nl = after.indexOf('\n');
+        String rest = (nl < 0 ? after : after.substring(0, nl)).replaceFirst("^[\\s:：，,、—\\-]+", "");
+        return rest.length() >= 20 && !PASTE_REQUEST.matcher(rest).find() && !PASTE_QUESTION.matcher(rest).find()
+                && PROVISION_WORDING.matcher(rest).find();
+    }
+
+    private boolean isUserProvided(ArticleKey key) {
+        return userArticles.stream().anyMatch(u -> equivalent(u, key));
+    }
+
+    private static boolean equivalent(ArticleKey a, ArticleKey b) {
+        return a.sameAs(b) || (a.number().equals(b.number()) && (a.law() == null || b.law() == null));
+    }
+
+    /**
+     * 回答引了用户自己贴进来的条文、却没写明是按用户提供的文本：补一句出处说明，不标未核实（dev-board#3050）。
+     * 没有就是 null。
+     */
+    public synchronized String userTextAttribution(String answer) {
+        if (userArticles.isEmpty() || answer == null || ATTRIBUTED_TO_USER.matcher(answer).find()) return null;
+        List<String> named = new ArrayList<>();
+        List<ArticleKey> seen = new ArrayList<>();
+        for (CitedArticle c : extractStatuteCitations(answer)) {
+            if (seen.stream().anyMatch(k -> equivalent(k, c.key()))) continue;
+            seen.add(c.key());
+            if (isUserProvided(c.key()) && !named.contains(c.display())) named.add(c.display());
+        }
+        if (named.isEmpty()) return null;
+        return hasHan(answer)
+                ? "\n\n（" + formatNamedArticles(named, true) + "按您提供的文本引用。）"
+                : "\n\n(" + formatNamedArticles(named, false) + (named.size() > 1 ? " are" : " is")
+                        + " quoted per the text you provided.)";
+    }
+
     /** 本轮至少成功完成过一次法规数据库查询或官方权威法源访问。 */
     synchronized void noteLawLookupSucceeded() {
         lawLookupSucceeded = true;
@@ -452,7 +525,9 @@ public final class LawSourceDownPolicy {
 
     /** 无条号核实宣称是否按从严口径处理：法源不可用、未登录、或本轮查过法规但无一查到。 */
     public synchronized boolean isStrictAmbiguous() {
-        return down || notOfferedNotSignedIn || lawToolsNeverOffered() || (lawLookupAttempted && !lawLookupSucceeded);
+        // 没下发法宝工具、模型却按名调到了（文字协议点名）：按查过算，不再从严
+        return down || notOfferedNotSignedIn || (lawToolsNeverOffered() && !lawLookupAttempted)
+                || (lawLookupAttempted && !lawLookupSucceeded);
     }
 
     public static boolean claimsVerified(String answer) {
@@ -574,9 +649,10 @@ public final class LawSourceDownPolicy {
         boolean strictCiteMode = isStrictAmbiguous();
         boolean claimsV = claimsVerified(answer);
         // 本轮查过法规：逐条看，只有查到原文的那一条不标；别条查到不替这一条作保，检索查无也不把已查到的打回（dev-board#3050 C-4）
-        if (strictCiteMode || lawLookupAttempted || !failedArticles.isEmpty() || claimsV) {
+        // 法规工具在却一次没查：带条号或引了条文原文的也标（只写法名的不标）
+        if (strictCiteMode || lawLookupAttempted || !failedArticles.isEmpty() || claimsV || pkulawEverOffered) {
             List<CitedArticle> unverifiedCited = unverifiedCited(answer,
-                    !strictCiteMode && !claimsV && !lawLookupAttempted, false);
+                    !strictCiteMode && !claimsV && !lawLookupAttempted && !pkulawEverOffered, false);
             List<String> unverified = displays(unverifiedCited);
             if (!unverified.isEmpty()) {
                 finalReminded = true;
@@ -585,7 +661,21 @@ public final class LawSourceDownPolicy {
                 pendingUnverified = List.copyOf(unverified);
                 pendingUnverifiedCited = List.copyOf(unverifiedCited);
                 pendingLanguageSample = answer;
-                if (directNotice && !down && !claimsV) return null;
+                pendingNeverCalled = neverCalled();
+                List<String> capped = capReached && !down && !notOfferedNotSignedIn
+                        ? displays(unverifiedCited.stream().filter(c -> !failedForOtherReason(c)).toList()) : List.of();
+                pendingCapDisplays = capped;
+                // 服务端自己能补「未核实」的（没有查询失败、没自称核实、不是从严态）：不让模型多跑一轮（dev-board#3050）
+                // 整轮没下发法宝工具、法源却没出问题（问答、交办、技能白名单），同样只是「没查」，也由服务端补
+                boolean serverOnly = failedArticles.isEmpty() && !claimsV && (!strictCiteMode || neverCalled());
+                if (directNotice && !down && !claimsV) {
+                    pendingServerOnly = serverOnly;
+                    return null;
+                }
+                if (serverOnly) {
+                    pendingServerOnly = true;
+                    return null;
+                }
                 String namedZh = formatNamedArticles(unverified, true);
                 String namedEn = formatNamedArticles(unverified, false);
                 if (!down && notOfferedNotSignedIn) {
@@ -615,6 +705,24 @@ public final class LawSourceDownPolicy {
                                     + "and marks them \"unverified\" (what stands in the user's files is not marked; name the file), leaving already-verified articles unmarked, and explicitly "
                                     + "correct any earlier claim of verification; for text actually taken from an authoritative "
                                     + "source such as the national laws database, just name the source.");
+                }
+                if (!capped.isEmpty()) {
+                    List<String> others = unverified.stream().filter(d -> !capped.contains(d)).toList();
+                    String capZh = formatNamedArticles(capped, true), capEn = formatNamedArticles(capped, false);
+                    return LangText.of(
+                            "[系统提醒] 已到您设的花费上限，这几条没有去查（" + capZh + "）"
+                                    + (others.isEmpty() ? "" : "；另有下列法条未能从权威法源查到（" + formatNamedArticles(others, true) + "）")
+                                    + "，但你的回答未将其标为「未核实」" + (claimsV ? "，还写了「已核实 / 经核实」类说法" : "")
+                                    + "。不要重写整段回答，也不要再调用工具：只用 <final> 补一段简短说明——说明已到用户设的花费上限、这几条没有去查，"
+                                    + "把上述条文标为「未核实」（已经查到的条文不标；用户文件里写着的，注明文件即可，不标），不要说成查过没查到；"
+                                    + "前文若有「已核实 / 经核实 / 已核对」之类说法要明确更正。",
+                            "[System reminder] Your spending limit was reached, so these articles were not looked up (" + capEn + ")"
+                                    + (others.isEmpty() ? "" : "; the following were not retrieved from an authoritative source (" + formatNamedArticles(others, false) + ")")
+                                    + ", yet your answer does not mark them as unverified" + (claimsV ? " and claims they were verified" : "")
+                                    + ". Do not rewrite the answer and do not call tools: reply only with a short <final> note saying the spending limit was reached "
+                                    + "and these articles were not looked up, marking them \"unverified\" (leave already-verified articles unmarked; what stands in "
+                                    + "the user's files is not marked; name the file); do not say they were looked up and not found, and explicitly correct any "
+                                    + "earlier claim of verification.");
                 }
                 return LangText.of(
                         "[系统提醒] 下列法条在本轮未能从权威法源查到或未经本轮查询核实（" + namedZh + "），但你的回答未将其标为「未核实」"
@@ -674,7 +782,23 @@ public final class LawSourceDownPolicy {
      * </ul>
      */
     synchronized String finalNotice(String answer) {
+        return finalNotice(answer, false);
+    }
+
+    /**
+     * @param numberedLeftToSourceCheck 没有查询失败、没自称核实时，带条号的引用交给回答下方的出处提醒（dev-board#2969，它看得到以前查过的、
+     *        案件文件里写着的、律师贴的）：这里只补引了条文原文、没写条号的那几处，免得两处各说一遍、说法还不一样。
+     */
+    synchronized String finalNotice(String answer, boolean numberedLeftToSourceCheck) {
         if (answer == null) return null;
+        String sample = pendingCorrection && !pendingLanguageSample.isEmpty() ? pendingLanguageSample : answer;
+        String main = mainNotice(answer, numberedLeftToSourceCheck);
+        String attribution = ATTRIBUTED_TO_USER.matcher(answer).find() ? null : userTextAttribution(sample);
+        if (main == null) return attribution;
+        return attribution == null ? main : main + attribution;
+    }
+
+    private String mainNotice(String answer, boolean numberedLeftToSourceCheck) {
         if (pendingCorrection) {
             pendingCorrection = false;
             boolean claimOnly = pendingClaimOnly;
@@ -683,8 +807,14 @@ public final class LawSourceDownPolicy {
             pendingPartial = false;
             List<String> unverified = pendingUnverified;
             List<CitedArticle> unverifiedCited = pendingUnverifiedCited;
+            List<String> capped = pendingCapDisplays;
+            boolean neverCalled = pendingNeverCalled;
+            boolean serverOnly = pendingServerOnly;
+            pendingServerOnly = false;
             pendingUnverified = List.of();
             pendingUnverifiedCited = List.of();
+            pendingCapDisplays = List.of();
+            pendingNeverCalled = false;
             boolean marked = UNVERIFIED_MARK.matcher(answer).find();
             boolean stillClaims = claimOnly ? hasUnverifiedLegalClaim(answer, true) : claimsVerified(answer);
             boolean hasLoginReason = down || !notOfferedNotSignedIn || NOT_SIGNED_IN_REASON.matcher(answer).find();
@@ -692,9 +822,20 @@ public final class LawSourceDownPolicy {
             List<String> stillUnmarked = marked ? stillUnmarked(answer, unverifiedCited) : unverified;
             if (marked && stillUnmarked.isEmpty() && !stillClaims && hasLoginReason) return null;
             if (marked && !stillUnmarked.isEmpty()) unverified = stillUnmarked;
-            if (partial) return partialFailureNotice(pendingLanguageSample.isEmpty() ? answer : pendingLanguageSample);
-            return fallbackNotice(pendingLanguageSample.isEmpty() ? answer : pendingLanguageSample,
-                    !down && notOfferedNotSignedIn, !down && !notOfferedNotSignedIn, unverified);
+            String sample = pendingLanguageSample.isEmpty() ? answer : pendingLanguageSample;
+            if (partial) return partialFailureNotice(sample);
+            List<String> cap = unverified.stream().filter(capped::contains).toList();
+            if (!cap.isEmpty()) {
+                List<String> others = unverified.stream().filter(d -> !capped.contains(d)).toList();
+                return spendingCapNotice(sample, cap) + (others.isEmpty() ? "" : fallbackNotice(sample, false, true, others));
+            }
+            if (serverOnly && numberedLeftToSourceCheck) {
+                List<String> quoted = displays(unverifiedCited.stream().filter(c -> c.key().number().startsWith("quote@")).toList());
+                unverified = unverified.stream().filter(quoted::contains).toList();
+                if (unverified.isEmpty()) return null;
+            }
+            if (neverCalled && !unverified.isEmpty()) return neverCalledNotice(sample, unverified);
+            return fallbackNotice(sample, !down && notOfferedNotSignedIn, !down && !notOfferedNotSignedIn, unverified);
         }
         if (!down && notOfferedNotSignedIn && !NOT_SIGNED_IN_REASON.matcher(answer).find()) {
             List<String> unverified = unverifiedCitations(answer, false, true);
@@ -708,6 +849,38 @@ public final class LawSourceDownPolicy {
     /** 手机端无具体条号但写了核实宣称时的末段提醒（按本轮未下发工具 / 法源不可用 / 未查成区分文案）。 */
     public synchronized String mobileClaimFallbackNotice(String languageSample) {
         return fallbackNotice(languageSample, !down && notOfferedNotSignedIn, !down && !notOfferedNotSignedIn, List.of()).stripLeading();
+    }
+
+    /** 到了用户设的花费上限、没有去查的条文：说原因，不说成查过没查到（dev-board#3050 C-9）。 */
+    private static String spendingCapNotice(String languageSample, List<String> capped) {
+        boolean zh = hasHan(languageSample);
+        String named = formatNamedArticles(capped, zh);
+        return zh
+                ? "\n\n未核实：已到您设的花费上限，这几条没有去查，引用前请核对原文（" + named + "）。"
+                : "\n\nUnverified: Your spending limit was reached, so these articles were not looked up—please check the official text before use (" + named + ").";
+    }
+
+    /** 法规工具在、本轮一次没查：照实说没查，不说成查过没查到（dev-board#3050）。 */
+    private static String neverCalledNotice(String languageSample, List<String> unverified) {
+        boolean zh = hasHan(languageSample);
+        String named = formatNamedArticles(unverified, zh);
+        return zh
+                ? "\n\n未核实：本轮没有查询权威法源核实下列法条，引用前请核对原文（" + named + "）。"
+                : "\n\nUnverified: these cited provisions were not looked up in an authoritative legal source in this run—please check the official text before use (" + named + ").";
+    }
+
+    /**
+     * 本轮只是没查：法规工具在却一次没查，或整轮没下发法宝工具、法源也没出问题（不是未登录、不可用、查过查无）。
+     * 这时只标点了法名的条号、条号够大的与引了条文原文的；没写法名的「第三条」多是合同条款，不标。
+     */
+    private boolean neverCalled() {
+        return (pkulawEverOffered || lawToolsNeverOffered()) && !lawLookupAttempted && !down && !notOfferedNotSignedIn;
+    }
+
+    /** 查询失败或查无、且不是因为花费上限没去查。 */
+    private boolean failedForOtherReason(CitedArticle c) {
+        if (!isFailed(c)) return false;
+        return capSkipped.stream().noneMatch(k -> equivalent(k, c.key()));
     }
 
     private static String partialFailureNotice(String languageSample) {
@@ -773,13 +946,18 @@ public final class LawSourceDownPolicy {
 
     private List<CitedArticle> unverifiedCited(String answer, boolean onlyExplicitlyFailed, boolean ignoreSentenceMark) {
         List<CitedArticle> cited = extractStatuteCitations(answer);
+        if (neverCalled()) cited = withQuotedProvisions(answer, cited.stream().filter(LawSourceDownPolicy::namedOrStatuteSized).toList());
         if (cited.isEmpty()) return List.of();
         List<int[]> sentences = sentenceSpans(answer);
         boolean broadClaim = BROAD_VERIFIED_CLAIM.matcher(answer).find();
         boolean globalUnverified = !claimsVerified(answer) && hasGlobalUnverifiedDisclaimer(answer, sentences);
 
         List<CitedArticle> kept = new ArrayList<>();
-        for (CitedArticle c : cited) {
+        for (int i = 0; i < cited.size(); i++) {
+            CitedArticle c = cited.get(i);
+            // 同一条出现几次只看第一次（dev-board#3050）
+            if (cited.subList(0, i).stream().anyMatch(o -> equivalent(o.key(), c.key()))) continue;
+            if (isUserProvided(c.key())) continue;
             if (isVerified(c)) continue;
             if (onlyExplicitlyFailed && !isFailed(c)) continue;
             if (!ignoreSentenceMark) {
@@ -810,6 +988,24 @@ public final class LawSourceDownPolicy {
             dedup.putIfAbsent(k, c);
         }
         return List.copyOf(dedup.values());
+    }
+
+    /** 加上没写条号、但引了条文原文的引用（「《民法典》规定：“……”」）；只写法名的不算。 */
+    private static List<CitedArticle> withQuotedProvisions(String answer, List<CitedArticle> cited) {
+        List<CitedArticle> out = new ArrayList<>(cited);
+        for (Pattern p : List.of(QUOTED_PROVISION_ZH, QUOTED_PROVISION_EN)) {
+            Matcher m = p.matcher(answer);
+            while (m.find()) {
+                String law = m.group("law").strip();
+                boolean zh = p == QUOTED_PROVISION_ZH;
+                if (zh ? !statuteTitle(law) : EN_NOT_A_LAW.matcher(law).find()) continue;
+                if (overlaps(out, m.start(), m.end())) continue;
+                String display = zh ? "《" + law + "》所引条文" : law + " (quoted text)";
+                out.add(new CitedArticle(new ArticleKey(LegalSourceCheck.norm(law), "quote@" + m.start()), display, m.start(), m.end()));
+            }
+        }
+        out.sort(Comparator.comparingInt(CitedArticle::start));
+        return out;
     }
 
     /** 引文所在分句如实说没查到这一条：分句里没有转折断言、法律结论，也不是在说「没找到相反规定 / 推翻它的判例」。 */
@@ -898,9 +1094,19 @@ public final class LawSourceDownPolicy {
         return out;
     }
 
+    /** 点了法名的，或没写法名但条号够大（≥100，合同、章程少有）的；没写法名的「第三条」多是合同条款。 */
+    private static boolean namedOrStatuteSized(CitedArticle c) {
+        if (c.key().law() != null) return true;
+        Long n = parseNum(c.key().number().replaceAll("[^0-9].*$", ""));
+        return n != null && n >= STATUTE_SIZED;
+    }
+
     private static boolean isStatuteTitle(LawCitation c) {
         if (c.lawFullName() != null) return true;
-        String title = c.lawTitle();
+        return statuteTitle(c.lawTitle());
+    }
+
+    private static boolean statuteTitle(String title) {
         return title != null && (title.matches(".*(?:(?<![办方])法|法典|条例|(?<!合同)解释)")
                 || title.matches(".*(?:最高人民|最高院|最高法|中华人民共和国|国务院|全国|民间借贷|民事诉讼|九民).*"));
     }

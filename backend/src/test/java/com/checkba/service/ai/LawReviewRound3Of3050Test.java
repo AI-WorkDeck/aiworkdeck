@@ -81,8 +81,10 @@ class LawReviewRound3Of3050Test {
         String answer = "按《民法典》第1082条，女方怀孕期间男方不得提出离婚。按《民法典》第9999条可以请求酌减。"
                 + "按《民法典》第584条，损失赔偿额应当相当于违约造成的损失。";
 
+        // 第四轮（规则 3）：没有单条查询失败、没自称核实，服务端自己补「未核实」，不让模型多跑一轮
         LawSourceDownPolicy agent = mixedLedger();
-        String reminder = agent.finalAnswerReminder(answer);
+        assertNull(agent.finalAnswerReminder(answer), "服务端能补，不多跑一轮");
+        String reminder = agent.finalNotice(answer);
         assertNotNull(reminder, "检索查无与没查的条文都没有原文依据");
         assertTrue(reminder.contains("9999") && reminder.contains("584"), reminder);
         assertFalse(reminder.contains("1082"), "查到原文的不标：" + reminder);
@@ -122,7 +124,12 @@ class LawReviewRound3Of3050Test {
         // 法名后面隔一个逗号仍是法条
         LawSourceDownPolicy strict = new LawSourceDownPolicy();
         strict.noteRoundOffered(Set.of("search_web"));
-        assertNotNull(strict.finalAnswerReminder("根据《民法典》，第585条规定违约金过高可以请求酌减。"));
+        // 第四轮（规则 3）：整轮没下发法宝工具、法源没出问题只是「没查」，由服务端补标，不让模型多跑一轮
+        String named = "根据《民法典》，第585条规定违约金过高可以请求酌减。";
+        assertNull(strict.finalAnswerReminder(named));
+        String notice = strict.finalNotice(named);
+        assertNotNull(notice);
+        assertTrue(notice.contains("585"), notice);
     }
 
     @Test

@@ -276,9 +276,11 @@ public class AgentOrchestrator {
     private String lawSourceFinalNotice(RunGuard guard, String conversationId, String content) {
         if (!guard.lawSource.isDown() && !guard.lawSource.hasFailedArticles()
                 && !LawSourceDownPolicy.claimsVerified(content) && allCitedBackedByFiles(conversationId, content)) {
-            return null;
+            // 文件里都有出处：不标未核实，但引了用户自己贴的条文要写明「按您提供的文本」（dev-board#3050）
+            return guard.lawSource.userTextAttribution(content);
         }
-        return guard.lawSource.finalNotice(content);
+        // 只是没查的带条号引用由回答下方的出处提醒说（sourceNotice，dev-board#2969）；那边查不了（没有案件文件服务）时才在这里说
+        return guard.lawSource.finalNotice(content, matterAmounts != null);
     }
 
     private static boolean allCitedBackedByFiles(String conversationId, String content) {
@@ -2311,6 +2313,7 @@ public class AgentOrchestrator {
             // 插话按顺序补进授权范围数据：核验以原指令为门控、以全序列为范围（dev-board#1097）
             guard.opinionInstructions.add(input.getMessage());
             guard.steerInstructions.add(input.getMessage());
+            guard.lawSource.noteUserText(input.getMessage());
             saveAskedMemory(guard, messages, input.getMessage(), input.getDisplayText(), Long.valueOf(projectId), userId, executionLog);
             if (!guard.assignmentRun) guard.dateSources.settleBodies(guard.conversationId, guard.activeFileId);
         }
@@ -5113,6 +5116,7 @@ public class AgentOrchestrator {
             // 活跃文档类目裁剪与渐进披露（dev-board#1064）：起跑时一次算定要不要按类目裁，并把本轮
             // 用户输入的关键词与生效 skill 的白名单涉及的类目预先放回（写进同一份展开集，只增不减）。
             guard.userMessage = request.getMessage();
+            guard.lawSource.noteUserText(request.getMessage());
             guard.previousAnswer = lastAssistantText(messages);
             guard.asksToKeep = asksToKeep(guard, request.getProjectId());
             rememberKeptLines(guard, request.getProjectId(), userId);
