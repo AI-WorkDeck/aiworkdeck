@@ -135,8 +135,10 @@ test('local Ollama addresses are saved with /v1; every other custom address is l
   assert.equal(saved('https://api.example.com'), 'https://api.example.com')
   assert.equal(saved('https://api.example.com', inOllamaTab), 'https://api.example.com')
   assert.equal(saved('http://127.0.0.1:11434/openai', inOllamaTab), 'http://127.0.0.1:11434/openai')
-  // The editor opens every saved local address on the Ollama tab, so an untouched one may be another service.
-  assert.equal(saved('http://127.0.0.1:1234', { ollama: true, existingSaved: true, existingBaseUrl: 'http://127.0.0.1:1234' }), 'http://127.0.0.1:1234')
+  // dev-board#3113: saving on the Ollama tab adds /v1 to an older address too, edited or not. The other tab keeps it.
+  const savedBefore = { existingSaved: true, existingBaseUrl: 'http://127.0.0.1:1234' }
+  assert.equal(saved('http://127.0.0.1:1234', { ...savedBefore, ollama: true }), 'http://127.0.0.1:1234/v1')
+  assert.equal(saved('http://127.0.0.1:1234', { ...savedBefore, ollama: false }), 'http://127.0.0.1:1234')
 })
 
 test('an Ollama address saved without /v1 still counts as the same address, so its key is kept', () => {
@@ -313,6 +315,21 @@ test('AI_OWN_ACCOUNT errors beat official balanceLow / 401 / 429 and never open 
     assert.notEqual(msg.action, 'topUp', 'own-AI failure must never trigger official Top Up')
     assert.ok(!msg.detail.includes(key), 'secret key must be redacted from detail')
   }
+})
+
+test('an unreachable local Ollama names the /v1 ending; an unreachable remote service keeps its wording', () => {
+  const load = (loc) => new Function(fs.readFileSync(path.join(SRC, 'locales', loc, 'errors.js'), 'utf8').replace(/^\s*export\s+default\s*/m, 'return '))()
+  const local = toUserMessage('Stream Error: AI_OWN_ACCOUNT:ollama:unreachable: x', { translate: (k) => k })
+  assert.equal(local.key, 'ownAiOllamaUnreachable')
+  assert.equal(local.params.provider, 'admin.ownAi.providerOllamaName')
+  assert.deepEqual([local.action, local.secondaryAction], ['retry', 'switchAccount'])
+  assert.match(load('zh-CN')[local.key], /地址结尾要有 \/v1/)
+  assert.match(load('en-US')[local.key], /address must end with \/v1/)
+  for (const loc of fs.readdirSync(path.join(SRC, 'locales')).filter((d) => /^[a-z]{2}-[A-Z]{2}$/.test(d))) {
+    assert.ok(load(loc)[local.key]?.includes('/v1'), loc)
+  }
+  assert.equal(toUserMessage('Stream Error: AI_OWN_ACCOUNT:custom:unreachable: x').key, 'ownAiNetworkError')
+  assert.equal(toUserMessage('Stream Error: AI_OWN_ACCOUNT:ollama:busy: x').key, 'ownAiBusy')
 })
 
 test('redactOwnAiSecrets strips sk-* keys, Bearer tokens, and awdk_ tokens', () => {
