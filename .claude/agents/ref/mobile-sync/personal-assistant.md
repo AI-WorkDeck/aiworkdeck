@@ -37,7 +37,7 @@
 
 ## 个人助理内容安全与审计（dev-board#1717）
 
-`MobileAssistantContentSafetyService` 在 `MobileAssistantService.chat()` 中对输入和最终输出分别检查，不向另一家审核服务发送正文。国际站只用文字规则（`MobileAssistantTextRules.check`，一字不改）；国内站（`statisticsSite()` 为 cn，dev-board#3046）先跑窄规则 `certain`，只拦一眼能确定的，其余交平台现有的回答模型判「放行、拦截、复核」：经官网内部口 `content-check`，提示词在官网仓 `lib/platform-ai/content-check.ts`，费用平台承担、不进用户用量。只看当前这一条提问或回答，不带会话历史。BLOCK 输入在建 turn 和调用模型前停止；BLOCK/REVIEW 输出不保存或展示；REVIEW 通过既有 `user_feedback` 的 `ai-content-report` 队列生成幂等人工复核单，正文不自动附入复核单。
+`MobileAssistantContentSafetyService` 在 `MobileAssistantService.chat()` 中对输入和最终输出分别检查，不向另一家审核服务发送正文。国际站只用文字规则（`MobileAssistantTextRules.check`，一字不改）；国内站（`statisticsSite()` 为 cn，dev-board#3046）先跑窄规则 `certain`，只拦一眼能确定的，其余交平台现有的 `qwen3.8-flash` 判「放行、拦截、复核」：经官网内部口 `content-check`，模型和提示词在官网仓 `lib/platform-ai/content-check.ts`，费用平台承担、不进用户用量。只看当前这一条提问或回答，不带会话历史。BLOCK 输入在建 turn 和调用模型前停止；BLOCK/REVIEW 输出不保存或展示；REVIEW 通过既有 `user_feedback` 的 `ai-content-report` 队列生成幂等人工复核单，正文不自动附入复核单。
 
 模型没回三个词之一、超时或出错，再试一次；还不行就抛 `Unfinished`：不给回答、不写审核记录、不建复核单。回答那一步失败时，这一轮的模型调用带同一个轮次标记（`X-AWD-Turn`），用 `waive-turn` 退掉，用量也不记；退费失败在 1、5、30 分钟后再试（只在进程内，重启会丢），最后一次失败记 error 日志。**不要改成「检查失败就按规则放行」。** 国内站上线次序：先官网，后云端后端，反了每次提问都会提示稍后重试。
 
