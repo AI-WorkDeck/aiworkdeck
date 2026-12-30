@@ -342,6 +342,7 @@
 import {
   DEFAULT_OLLAMA_BASE_URL,
   PROVIDER_FIXED_NAMES,
+  completeOllamaBaseUrl,
   desktopCodeToErrorKey,
   isLoopbackBaseUrl,
   normalizeBaseUrl,
@@ -383,8 +384,8 @@ export default {
     },
     canReuseCustomKey() {
       if (this.row.provider !== 'custom' || !this.row.saved || this.row.problem) return false
-      const cur = normalizeBaseUrl(this.draftBaseUrl)
-      const prev = normalizeBaseUrl(this.row.baseUrl)
+      const cur = completeOllamaBaseUrl(normalizeBaseUrl(this.draftBaseUrl))
+      const prev = completeOllamaBaseUrl(normalizeBaseUrl(this.row.baseUrl))
       return Boolean(cur && prev && cur === prev)
     },
     localError() {
@@ -456,7 +457,7 @@ export default {
       this.removingActive = false
       this.selectedReplacement = undefined
       if (this.row.provider === 'custom') {
-        const savedUrl = this.row.baseUrl || ''
+        const savedUrl = completeOllamaBaseUrl(this.row.baseUrl || '')
         this.customMode = isLoopbackBaseUrl(savedUrl) ? 'ollama' : 'remote'
         this.draftBaseUrl = savedUrl
         this.draftModel = this.row.model || ''
@@ -517,6 +518,7 @@ export default {
         existingSaved: this.row.saved,
         existingBaseUrl: this.row.baseUrl,
         hasProblem: Boolean(this.row.problem),
+        ollama: this.customMode === 'ollama',
       })
       if (!checked.ok) {
         this.validationError = this.$t(checked.errorKey)
