@@ -2190,7 +2190,10 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 return;
             }
             ExtractionRun r = runs.findById(runId).orElse(null);
-            if (r == null || !r.isActive()) throw invalidState();
+            if (r == null || !r.isActive()) {
+                refuseCancel(projectId);
+                return;
+            }
             r.setStatus(ExtractionRun.CANCELLED);
             r.setFinishedAt(LocalDateTime.now());
             whileCaseExists(projectId, () -> {
@@ -2201,10 +2204,18 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         }
     }
 
+    /** 已经结束的运行不能再停。案卷刚被删时例外：删除已经结束并清空了这一行，要停的事已经办完，不报错（dev-board#3032）。 */
+    private void refuseCancel(Long projectId) {
+        if (presence == null || presence.exists(projectId)) throw invalidState();
+    }
+
     private void cancelLive(RunCtx ctx) {
         synchronized (ctx) {
             // 跑完与停止同时发生、跑完先拿到锁：保持跑完的结果
-            if (!ctx.run.isActive()) throw invalidState();
+            if (!ctx.run.isActive()) {
+                refuseCancel(ctx.run.getProjectId());
+                return;
+            }
             ctx.cancelled = true;
             releaseTexts(ctx);
             ctx.queue.clear();

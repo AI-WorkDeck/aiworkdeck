@@ -1825,6 +1825,77 @@ class ExtractionRunServiceTest {
         assertClosedWithoutContent(runId);
     }
 
+    /** 等到后台把这次运行从内存里移走。 */
+    private boolean leftMemory() throws InterruptedException {
+        Map<?, ?> live = (Map<?, ?>) org.springframework.test.util.ReflectionTestUtils.getField(service, "live");
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (!live.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(5);
+        return live.isEmpty();
+    }
+
+    @Test
+    @DisplayName("点停止时案卷已被删、后台另一次调用先发现并停下了运行：不报「状态不对」，也不写回内容")
+    void stoppingARunTheBackgroundAlreadyStoppedForADeletedCaseIsNotAnError() throws Exception {
+        long project = realCase();
+        CountDownLatch deleted = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger asking = new java.util.concurrent.atomic.AtomicInteger();
+        service.setPresence(new com.checkba.service.ProjectPresence(projects, tx) {
+            @Override
+            public boolean exists(Long projectId) {
+                // 第一次调用放行（卡在模型里），其余的等案卷删掉再核对
+                if (Thread.currentThread().getName().startsWith("extraction-call") && asking.getAndIncrement() > 0) {
+                    try {
+                        deleted.await(10, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                return super.exists(projectId);
+            }
+        });
+        model.gate = new CountDownLatch(1);
+        String runId = (String) service.start(PLUGIN, project, USER, bodyIn(project, 304L)).get("runId");
+        long deadline = System.currentTimeMillis() + 10_000;
+        while ((model.calls.get() == 0 || asking.get() < 2) && System.currentTimeMillis() < deadline) Thread.sleep(10);
+        assertEquals(1, model.calls.get());
+        deleteCase(project);
+        deleted.countDown();
+        assertTrue(leftMemory(), "后台没有停下");
+
+        service.cancel(PLUGIN, project, runId);
+        assertClosedWithoutContent(runId);
+    }
+
+    @Test
+    @DisplayName("点停止时运行刚好跑完、案卷也刚好被删：不报「状态不对」，也不写回内容")
+    void stoppingARunThatIsFinishingInADeletedCaseIsNotAnError() throws Exception {
+        long project = realCase();
+        CountDownLatch finishing = new CountDownLatch(1);
+        service.setPresence(new com.checkba.service.ProjectPresence(projects, tx) {
+            @Override
+            public <T> T write(Long projectId, T gone, java.util.function.Supplier<T> body) {
+                Map<?, ?> live = (Map<?, ?>) org.springframework.test.util.ReflectionTestUtils.getField(service, "live");
+                Object ctx = live.values().stream().findFirst().orElse(null);
+                if (ctx != null && !((ExtractionRun) org.springframework.test.util.ReflectionTestUtils.getField(ctx, "run")).isActive()) {
+                    // 内存里已经跑完、还没落库：等「停止」把它从内存里拿走再接着写
+                    finishing.countDown();
+                    try {
+                        leftMemory();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                return super.write(projectId, gone, body);
+            }
+        });
+        String runId = (String) service.start(PLUGIN, project, USER, bodyIn(project, 305L)).get("runId");
+        assertTrue(finishing.await(20, TimeUnit.SECONDS), "没有跑到收尾");
+        deleteCase(project);
+
+        service.cancel(PLUGIN, project, runId);
+        assertClosedWithoutContent(runId);
+    }
+
     @Test
     @DisplayName("重启收尾读到运行之后案卷才被删：不把清空的内容写回来")
     void recoveryDoesNotBringBackTheContentOfADeletedCase() {
