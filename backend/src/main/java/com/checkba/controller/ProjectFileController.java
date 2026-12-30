@@ -188,6 +188,9 @@ public class ProjectFileController {
     public ResponseEntity<Map<String, Object>> updateAiAccess(@PathVariable Long projectId,
             @PathVariable Long fileId, @RequestBody Map<String, Object> request,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        if (!com.checkba.service.AiBlockedFeature.on()) { // switched off for this release: no new marks (dev-board#2801)
+            return ResponseEntity.status(404).body(Map.of("code", 404, "message", com.checkba.service.LangText.of("不支持这个操作", "This operation is not supported")));
+        }
         Long userId = getUserIdFromSession(sessionId);
         if (userId == null) throw new UnauthorizedException("请先登录");
         if (!projectMemberService.hasReadPermission(projectId, userId)) throw new com.checkba.service.ProjectFileAccessService.FileAccessDeniedException();

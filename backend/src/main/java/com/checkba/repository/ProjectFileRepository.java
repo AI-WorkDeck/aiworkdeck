@@ -60,6 +60,12 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
             + "WHERE f.id = :id AND (:undecidedOnly = false OR f.aiBlocked IS NULL)")
     int updateAiBlock(Long id, Boolean blocked, java.time.LocalDateTime at, Long copyId, Boolean guessed, boolean undecidedOnly);
 
+    /** The mark of this row came from a restored file (dev-board#2801); never cleared, it only picks the words. */
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("UPDATE ProjectFile f SET f.aiBlockRestored = TRUE WHERE f.id = :id")
+    int markAiBlockRestored(Long id);
+
     /**
      * 根据项目 ID 和父文件夹 ID 查询文件列表（按排序序号排序，排除已删除）
      */

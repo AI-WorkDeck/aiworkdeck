@@ -197,8 +197,8 @@ public class TabularAskService {
         boolean english = isEnglish(language);
         int keptRows = filterScopedRows(whole.activeRows(), scopedFileIds).size() - rows.size();
         String keptNote = keptRows == 0 ? "" : english
-                ? "\n\n> " + keptRows + " row(s) come from files set as not for the AI and were left out of this answer."
-                : "\n\n> 有 " + keptRows + " 行来自已设为不给 AI 看的文件，这次回答没有用到。";
+                ? "\n\n> " + keptRows + (com.checkba.service.AiBlockedFeature.on() ? " row(s) come from files set as not for the AI" : " row(s) come from files that cannot be read") + " and were left out of this answer."
+                : "\n\n> 有 " + keptRows + (com.checkba.service.AiBlockedFeature.on() ? " 行来自已设为不给 AI 看的文件" : " 行来自无法读取的文件") + "，这次回答没有用到。";
         if (scopedFileIds != null && !scopedFileIds.isEmpty() && rows.isEmpty()) {
             String emptyMsg = english
                     ? "No matching rows were found in the selected scope for this table."

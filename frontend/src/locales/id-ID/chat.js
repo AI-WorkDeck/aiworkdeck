@@ -710,6 +710,8 @@ export default {
   "pptRetryConfirmTitle": "Buat ulang hanya slide yang kurang",
   "pptRetryConfirmBody": "Slide tanpa gambar digambar ulang (slide tersebut ditagih lagi). Presentasi yang sudah lengkap disimpan sebagai file baru dengan \"(completed)\" pada namanya. File asli tidak diubah.",
   "restartAiBlocked": "Setelah jawaban ini dimulai, ada file yang diatur agar tidak ditampilkan ke AI, sehingga jawaban tidak dapat dilanjutkan. Silakan ajukan pertanyaan lagi.",
+  "restartAiBlockedOff": "Setelah jawaban ini dimulai, sebuah file tidak dapat dibaca lagi, jadi jawaban tidak dapat dilanjutkan. Silakan bertanya lagi.",
+  "restartAiBlockedOffTitle": "Jawaban ini tidak dapat dilanjutkan",
   "pptRetrySavedAsNew": "Disimpan sebagai file baru; file asli \"{original}\" tidak diubah.",
   "pptRetryStartFailed": "Pembuatan ulang tidak dapat dimulai: {message}",
   officialImageRetryTitle: "Lengkapi slide yang kurang dengan AI resmi",
