@@ -209,7 +209,8 @@ class UserMcpStdioClientTest {
                 "C:\\path with spaces\\", "slash\\\"quote", "line\nbreak");
         List<String> arguments = new ArrayList<>(List.of("-e", script, "--"));
         arguments.addAll(values);
-        var config = new UserMcpStdioClient.Config("node", arguments, Map.of(), temp.toString(), 5);
+        // Starting node on a loaded build machine can take longer than 5 s (dev-board#3128); this test is not about the limit.
+        var config = new UserMcpStdioClient.Config("node", arguments, Map.of(), temp.toString(), 30);
         var result = client.call(config, "echo", UserMcpStdioFixture.SCHEMA, Map.of("query", "中文 😀"), () -> true);
         var payload = JSON.readTree((String) ((Map<?, ?>) ((List<?>) result.get("content")).get(0)).get("text"));
         assertEquals(JSON.valueToTree(values), payload.path("argv"));
