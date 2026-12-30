@@ -60,6 +60,7 @@
     "test:lowa-number-tokens": "node tests/lowa-e2e/number-tokens.mjs",
     "test:lowa-word-tokens": "node tests/lowa-e2e/word-tokens.mjs",
     "test:lowa-word-objects": "node tests/lowa-e2e/word-objects.mjs",
+    "test:lowa-soft-break": "node tests/lowa-e2e/soft-break-redline.mjs",
     "test:lowa-comment-batch": "node tests/lowa-e2e/comment-batch.mjs",
     "test:lowa-comment-anchor-keys": "node tests/lowa-e2e/comment-anchor-keys.mjs",
     "test:lowa-comment-shading": "node tests/lowa-e2e/comment-shading.mjs",

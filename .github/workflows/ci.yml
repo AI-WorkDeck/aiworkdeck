@@ -348,6 +348,10 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-text-safety
+      - name: An AI edit of a clause with a bold title marks only the changed words, each in the format of its place (dev-board#3097)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-soft-break
       - name: Accept/Reject at the cursor never resolves a change away from the caret; with none under it, it only selects the next one (dev-board#2253)
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend

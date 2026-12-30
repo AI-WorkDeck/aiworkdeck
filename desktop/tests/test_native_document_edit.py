@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Native text edit contracts; no provider/network or user document required."""
 from pathlib import Path
+from random import Random
 from types import SimpleNamespace
 import json
 import os
@@ -115,6 +116,34 @@ const input=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stri
         result = subprocess.run(['node', '-e', script, str(source)], input=json.dumps(pairs),
                                 capture_output=True, text=True, check=True, timeout=15)
         self.assertEqual([[edit.minimal_edits(*pair), edit.word_edits(*pair)] for pair in pairs], json.loads(result.stdout))
+
+    def test_line_edits_match_the_worker(self):
+        """dev-board#3097: sentences that stay are in no edit, the same as lineEdits in office_thread.js."""
+        source = Path(__file__).resolve().parents[2] / 'frontend/src/zetaoffice/public/office_thread.js'
+        clause = '第二条 服务费用\n服务费总额为300,000元（含税）。甲方应在三日内付款。验收后甲方应付清尾款。'
+        pairs = [[clause, clause.replace('三日', '五日')], [clause, clause.replace('验收后甲方应付清尾款。', '')],
+                 [clause, clause.replace('费用', '价款').replace('\n', '\n双方确认：\n')], [clause, clause.replace('\n', '')],
+                 [clause, '第二条 服务费用\n凡与本合同有关的一切纠纷，均应提交北京仲裁委员会仲裁，裁决是终局的。'],
+                 ['2. Fees\nThe Buyer shall pay. No interest.', '2. Fees\nThe Seller shall pay. No interest.'],
+                 ['a\ufeff b\x85c. d', 'a\ufeff b\x85x. d'], ['甲。\n\n乙。', '甲。\n丙。\n乙。'], ['', '甲\n乙'], ['甲\n乙', '']]
+        random = Random(3097)
+
+        def line():
+            return ''.join(random.choice(['甲', '乙', '方', ' ', 'pay', '3', '。', '，', '. ']) for _ in range(random.randrange(9)))
+        for _ in range(1500):
+            old = [line() for _ in range(random.randrange(1, 5))]
+            new = [value if random.randrange(3) else line() for value in old if random.randrange(6)] or [line()]
+            pairs.append(['\n'.join(old), '\n'.join(new)])
+        script = r'''
+const fs=require('node:fs'),vm=require('node:vm');const src=fs.readFileSync(process.argv[1],'utf8');
+const start=src.indexOf('const MINIMAL_EDITS_MAX_D ='),end=src.indexOf('// —— 最小修订比对',start);
+const context={};vm.runInNewContext(src.slice(start,end)+';this.plan=lineEdits',context);
+const input=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(input.map(([a,b])=>context.plan(a,b))));
+'''
+        result = subprocess.run(['node', '-e', script, str(source)], input=json.dumps(pairs),
+                                capture_output=True, text=True, check=True, timeout=60)
+        for pair, wanted in zip(pairs, json.loads(result.stdout)):
+            self.assertEqual(edit.line_edits(*pair), wanted, pair)
 
     def test_actual_model_readonly_and_stale_anchor_fail_closed(self):
         commands = edit.NativeDocumentEdits(document.NativeDocumentCommands())
