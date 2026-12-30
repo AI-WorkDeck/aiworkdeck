@@ -229,8 +229,11 @@ public class OcrExportService {
         if (cached != null) {
             data = new JSONObject(cached);
         } else {
-            if (!pptx.isLocalOcrHealthy())
-                throw new IllegalStateException(LangText.of("本机识别服务未启动或不可达", "The local recognition service is not running"));
+            if (!pptx.isLocalOcrHealthy()) {
+                String failure = pptx.startFailure();
+                throw new IllegalStateException(failure != null ? failure
+                        : LangText.of("本机识别服务未启动或不可达", "The local recognition service is not running"));
+            }
             Path temp = java.nio.file.Files.createTempFile("awd_explorer_ocr_local_", ".pdf");
             try {
                 java.nio.file.Files.write(temp, pdfBytes);

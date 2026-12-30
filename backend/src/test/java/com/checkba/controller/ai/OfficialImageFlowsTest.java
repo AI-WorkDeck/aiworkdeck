@@ -416,6 +416,8 @@ class OfficialImageFlowsTest {
                     return "PPTX 生成成功！";
                 });
 
+        var starter = mock(com.checkba.service.pack.LocalServiceStarter.class);
+        ReflectionTestUtils.setField(controller, "starter", starter);
         // First POST without permit -> 409 official_image_required + officialPermit + provider, 0 official calls
         ResponseEntity<?> first = controller.retryMissingPptPages(retryReq(555L, null), SESSION_ID);
         assertEquals(409, first.getStatusCode().value());
@@ -436,6 +438,7 @@ class OfficialImageFlowsTest {
         assertEquals(List.of(true), balanceCheckedOnOfficial);
         verify(chatModelFactory, times(1)).ensurePaidAccess(USER_ID);
         verify(missingPagesMock, times(1)).retry(eq(PROJECT_ID), eq(555L), eq(CONV_ID), eq(USER_ID), eq(false), eq("zh"));
+        verify(starter, times(1)).userAsked("pptx-service", "mineru-service");
 
         // Replay same permit -> 409 official_permit_invalid, 0 additional official calls
         ResponseEntity<?> replay = controller.retryMissingPptPages(retryReq(555L, issuedPermit), SESSION_ID);
