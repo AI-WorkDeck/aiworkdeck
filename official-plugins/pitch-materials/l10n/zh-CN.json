@@ -342,7 +342,7 @@
   "panel.err.match_failed": "招标要求已读出，但没有和本所资料对照完，所以没有写投标文件。",
   "panel.review.missingHead": "待补：{list}",
   "panel.review.missingGo": "去填写",
-  "panel.review.quoteCheck": "报价暂用「{name}」，合计 {total}。发出前请确认。",
+  "panel.review.quoteCheck": "报价暂用“{name}”，合计 {total}。发出前请确认。",
   "panel.review.noRequirements": "公告里没有读到资格或评分要求，请放入正式招标文件。",
   "panel.rfp.noSourceLink": "没有原公告链接，请按标题到发布平台查找。"
 }
