@@ -115,6 +115,16 @@ public class AssignmentService {
                 && !members.isClient(projectId, userId);
     }
 
+    /** 负责人已注销、还没有人接手的项目写不进结果，跑了也是白花钱。 */
+    boolean hasOwner(Long projectId) {
+        try {
+            members.requireActiveOwner(projectId);
+            return true;
+        } catch (com.checkba.service.ProjectOwnershipGuard.OwnerlessProjectException e) {
+            return false;
+        }
+    }
+
     public boolean canWrite(Long projectId, Long userId) {
         return members.hasWritePermission(projectId, userId);
     }

@@ -178,6 +178,11 @@ public class AccountClosureRegister {
         entityManager.createQuery("update AssistantAssignment a set a.state = 'PAUSED', a.pausedReason = :reason, a.pausedAt = :now, "
                         + "a.updatedAt = :now, a.version = coalesce(a.version, 0) + 1 where a.userId = :user and a.state = 'ACTIVE'")
                 .setParameter("reason", PAUSED_BY_CLOSURE).setParameter("user", userId).setParameter("now", now).executeUpdate();
+        // Colleagues' assignments in the projects that now have no owner could only fail, after reserving the cost.
+        entityManager.createQuery("update AssistantAssignment a set a.state = 'PAUSED', a.pausedReason = :reason, a.pausedAt = :now, "
+                        + "a.updatedAt = :now, a.version = coalesce(a.version, 0) + 1 where a.state = 'ACTIVE' "
+                        + "and a.projectId in (select p.id from Project p where p.userId = :user)")
+                .setParameter("reason", com.checkba.service.assignment.AssignmentTexts.NO_OWNER).setParameter("user", userId).setParameter("now", now).executeUpdate();
         return job.getId();
     }
 

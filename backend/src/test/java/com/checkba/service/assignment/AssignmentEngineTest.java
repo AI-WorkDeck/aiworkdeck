@@ -1010,6 +1010,25 @@ class AssignmentEngineTest {
         assertTrue(runner.cancelled.contains(left.getId()));
     }
 
+    /** PR review of dev-board#2715: a quota reservation before the refusal would be spent on nothing. */
+    @Test
+    void aMatterWithoutAnOwnerStopsTheRunBeforeAnythingIsReserved() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = queued(a, "k1");
+        ProjectRepository gone = mock(ProjectRepository.class);
+        when(gone.countWithoutOwner(PROJECT)).thenReturn(1L);
+        var guard = new com.checkba.service.ProjectOwnershipGuard(gone, new org.springframework.mock.env.MockEnvironment());
+        doAnswer(inv -> { guard.requireWritable(inv.getArgument(0)); return null; }).when(members).requireActiveOwner(anyLong());
+        engine.dispatch();
+        AssistantAssignmentRun failed = reload(r);
+        assertEquals(AssistantAssignmentRun.FAILED, failed.getStatus());
+        assertEquals("NO_OWNER", failed.getFailureCode());
+        assertEquals(AssistantAssignment.PAUSED, reload(a).getState());
+        assertEquals("NO_OWNER", reload(a).getPausedReason());
+        assertTrue(runner.started.isEmpty() && runner.issued.isEmpty());
+        verify(cost, never()).capBlock(any(), any());
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {
             AssignmentTexts.MODEL_GONE, AssignmentTexts.NO_ACCESS, AssignmentTexts.NOT_SIGNED_IN, AssignmentTexts.NO_BALANCE,

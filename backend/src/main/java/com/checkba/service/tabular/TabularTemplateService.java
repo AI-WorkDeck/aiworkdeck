@@ -223,9 +223,11 @@ public class TabularTemplateService {
         m.put("columns", cols);
         m.put("columnCount", cols.size());
         m.put("createdBy", tpl.getCreatedBy());
-        m.put("createdByName", tpl.getCreatedByName() == null ? "" : LocalIdentityService.displayNameOf(tpl.getCreatedByName()));
+        m.put("createdByName", com.checkba.service.account.AccountNames.shown(accountNames, tpl.getCreatedBy(),
+                tpl.getCreatedByName() == null ? "" : LocalIdentityService.displayNameOf(tpl.getCreatedByName())));
         m.put("updatedBy", tpl.getUpdatedBy());
-        m.put("updatedByName", tpl.getUpdatedByName() == null ? "" : LocalIdentityService.displayNameOf(tpl.getUpdatedByName()));
+        m.put("updatedByName", com.checkba.service.account.AccountNames.shown(accountNames, tpl.getUpdatedBy(),
+                tpl.getUpdatedByName() == null ? "" : LocalIdentityService.displayNameOf(tpl.getUpdatedByName())));
         m.put("createdAt", iso(tpl.getCreatedAt()));
         m.put("updatedAt", iso(tpl.getUpdatedAt()));
         m.put("canManage", canManage(tpl, userId));

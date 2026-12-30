@@ -168,6 +168,7 @@ class AssignmentMessageCenterSourceTest {
             "MODEL_GONE||所用模型已不可用|The model is no longer available",
             "NOT_SIGNED_IN||需要登录|Sign-in needed",
             "NO_ACCESS||没有这个项目的权限|No access to this matter",
+            "NO_OWNER||项目目前没有负责人|This matter has no owner at the moment",
             "COST_UNKNOWN||本月花费暂时算不出|This month's spending is not known yet",
             "TIMEOUT||运行超时，已停止|Timed out and stopped",
             "MODEL_ERROR|上游 502|这次没有完成|This did not finish",

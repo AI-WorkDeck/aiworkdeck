@@ -80,7 +80,7 @@ public class AssignmentEngine {
 
     static final int GLOBAL_RUNNING_CAP = 2;
     static final Set<String> PAUSING_CODES = Set.of(AssignmentTexts.NO_BALANCE, AssignmentTexts.NOT_SIGNED_IN,
-            AssignmentTexts.NO_ACCESS, AssignmentTexts.MODEL_GONE, AssignmentTexts.CAP, AssignmentTexts.COST_UNKNOWN);
+            AssignmentTexts.NO_ACCESS, AssignmentTexts.NO_OWNER, AssignmentTexts.MODEL_GONE, AssignmentTexts.CAP, AssignmentTexts.COST_UNKNOWN);
     static final Duration QUIET = Duration.ofSeconds(15);
     static final Duration RUN_TIMEOUT = Duration.ofMinutes(15);
     static final Duration COST_REFRESH_EVERY = Duration.ofMinutes(1);
@@ -934,6 +934,10 @@ public class AssignmentEngine {
         return Boolean.TRUE.equals(AppLanguageScope.call(a.getAppLanguage(), () -> {
             if (!service.canUse(a.getProjectId(), a.getUserId())) {
                 fail(r, AssignmentTexts.NO_ACCESS, null, now, AssignmentTexts.NO_ACCESS);
+                return false;
+            }
+            if (!service.hasOwner(a.getProjectId())) {
+                fail(r, AssignmentTexts.NO_OWNER, null, now, AssignmentTexts.NO_OWNER);
                 return false;
             }
             // 负责范围收窄后这件交办仍归原助理：照常运行、归属不变（律师设的交办不因此停掉或换人），记一行日志
