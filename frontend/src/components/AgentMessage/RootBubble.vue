@@ -479,18 +479,15 @@ const toggleEntry = (entry, index) => {
 // AI 要改却没写进去的那几处按整轮算：补写可能落在后面另一组操作里
 const missedEdits = computed(() => unwrittenEdits(timeline.value.flatMap(entry => (entry.type === 'execution' ? entry.procs : []))))
 const missedIn = entry => missedEdits.value.filter(edit => entry.procs.some(proc => (proc.items || []).includes(edit.item)))
-const missedText = (edits, missingKey, unknownKey) => {
+const missedText = (edits, missingText, unknownText) => {
   const missing = edits.filter(edit => edit.kind === 'missing').length
   const unknown = edits.length - missing
-  return [
-    missing && t(missingKey, { n: missing }, missing),
-    unknown && t(unknownKey, { n: unknown }, unknown),
-  ].filter(Boolean).join(' · ')
+  return [missing && missingText(missing), unknown && unknownText(unknown)].filter(Boolean).join(' · ')
 }
 const fileEditNote = file => {
   const edits = props.fileChanges.length === 1 ? missedEdits.value
     : missedEdits.value.filter(edit => edit.fileId && String(edit.fileId) === String(file.fileId))
-  return edits.length ? ' · ' + missedText(edits, 'chat.fileEditsNotWritten', 'chat.fileEditsToCheck') : ''
+  return edits.length ? ' · ' + missedText(edits, n => t('chat.fileEditsNotWritten', { n }, n), n => t('chat.fileEditsToCheck', { n }, n)) : ''
 }
 const hasError = entry => entry.type === 'execution' && (missedIn(entry).length > 0 || hasUnrecoveredError(entry.procs))
 const activityLabel = (entry, index) => {
@@ -510,7 +507,7 @@ const activityLabel = (entry, index) => {
   const missed = missedIn(entry)
   if (missed.length) {
     const done = count - missed.length
-    return [done > 0 && t('chat.timelineExecuted', { n: done }, done), missedText(missed, 'chat.editsNotWritten', 'chat.editsMaybeWritten')]
+    return [done > 0 && t('chat.timelineExecuted', { n: done }, done), missedText(missed, n => t('chat.editsNotWritten', { n }, n), n => t('chat.editsMaybeWritten', { n }, n))]
       .filter(Boolean).join(' · ')
   }
   if (hasError(entry)) return t('chat.timelineExecutionError', { n: count }, count)
