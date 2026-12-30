@@ -6,6 +6,7 @@ package com.checkba.model.entity;
 import jakarta.persistence.*;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDateTime;
 
@@ -26,8 +27,12 @@ import java.time.LocalDateTime;
  * （{@code MobileRelayStoreService.QUOTA_BYTES} 与影像中转共用同一份 3GB），
  * 投递/失败/过期后置空。chargedCredits/chargeLedgerId/refundedAt 是退款账本，
  * 已扣未退才需要退——退款失败只 log.error，由每小时的 TTL 清扫兜底重试。
+ *
+ * <p>电脑上的案卷删掉后行留着核对费用，文件名和清单清空；{@code @DynamicUpdate} 只写改过的列，
+ * 清空之前读到的旧行后存也不会把它们带回来（dev-board#3063）。
  */
 @Entity
+@DynamicUpdate
 @Table(name = "mobile_transfer_request",
         uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "request_id"}))
 @Data
