@@ -198,7 +198,7 @@ public class AccountClosureRegister {
     /** The number alone does not tell people apart once a backup was put back. */
     private static void rememberWho(ObjectNode checkpoint, User closing) {
         Instant created = AccountClosureLedger.instant(closing.getCreatedAt());
-        if (created != null) checkpoint.put("accountCreatedAt", created.toString());
+        if (created != null) checkpoint.put("accountCreatedAt", created.toString()).put("accountCreated", closing.getCreatedAt().toString());
     }
 
     /** Adds where files are that only a row about to be deleted or cleared names. */

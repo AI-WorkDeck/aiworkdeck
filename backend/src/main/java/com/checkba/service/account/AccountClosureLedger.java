@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.apache.commons.codec.digest.DigestUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
@@ -34,21 +35,26 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What happened to accounts and project owners, written down outside the database (dev-board#2715): a backup of the
  * database that is put back later knows nothing of the closures since. The file has one JSON object per line and the last
- * line about something counts. It holds numbers, times and states, never names or content.
+ * line about something counts. It holds numbers, times and states, never names or content; of paths, which can carry both,
+ * only digests.
  *
  * <p>Lines are added once a minute and before {@link AccountDeletionExecutor} removes anything. A server whose database is
- * older than the file does not start, except to carry out what is missing ({@link AccountRestoreReplay}).
+ * older than the file does not start, except to carry out what is missing ({@link AccountRestoreReplay}). Neither does one
+ * whose file doesn't know of a removal the database knows: that is an old copy of the file.
  */
 @Service
 public class AccountClosureLedger implements SmartInitializingSingleton {
@@ -56,13 +62,18 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
     /** Closures nothing has been removed for yet. */
     static final List<String> UNTOUCHED = List.of(AccountClosureRegister.PREPARING, AccountClosureRegister.ABORTED,
             AccountClosureRegister.ACCEPTED, AccountClosureRegister.REGISTERED);
+    /** What is written down of a checkpoint. Anything new in there stays out until it is named here. */
+    private static final List<String> OF_CHECKPOINT = List.of("firm", "accountCreated", "accountCreatedAt", "confirmed", "credentials", "done", "executed", "replay", "onlineDoneAt"),
+            OF_PROJECT = List.of("id", "uid", "outcome", "recordings");
+    private static final String DIGEST = "sha256:";
 
     /**
+     * @param begun closures any line says data was, or was about to be, removed for
      * @param owners by the project's uid, or # and its number where it has none
      * @param replay the last line about a replay, or null
      * @param length how many bytes are whole lines
      */
-    record Contents(boolean exists, Map<String, ObjectNode> closures, Map<String, ObjectNode> owners, ObjectNode replay, long expired, int length) {}
+    record Contents(boolean exists, Map<String, ObjectNode> closures, Set<String> begun, Map<String, ObjectNode> owners, ObjectNode replay, long expired, int length) {}
 
     private final AccountDeletionExecutionProperties properties;
     private final ObjectMapper json;
@@ -124,6 +135,20 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
         return true;
     }
 
+    /**
+     * Writes down that data is about to be removed for a closure already in the file. The database says so only after this,
+     * so losing power in between never leaves the file behind on that.
+     */
+    synchronized void begin(String job) {
+        locked(() -> {
+            Contents known = read();
+            if (known.begun.contains(job)) return;
+            ObjectNode line = known.closures.get(job);
+            if (line == null) throw new IllegalStateException("This closure is not in the register of closed accounts: " + job);
+            append(known, List.of(line.deepCopy().put("status", AccountDeletionExecutor.RUNNING)));
+        });
+    }
+
     private static boolean sameButVersion(ObjectNode one, ObjectNode other) {
         return one.deepCopy().<ObjectNode>without("version").equals(other.deepCopy().<ObjectNode>without("version"));
     }
@@ -134,6 +159,7 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
         locked(() -> {
             Contents known = read();
             if (!known.exists) throw new IllegalStateException("The register of closed accounts (account.deletion.ledger-file) is not there; a replay needs it");
+            requireCurrent(known);
             if (replaying(known)) id[0] = known.replay.path("id").asText();
             else append(known, List.of(marker(id[0] = java.util.UUID.randomUUID().toString(), "started")));
         });
@@ -154,18 +180,14 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
         locked(() -> {
             Contents known = read();
             if (!known.closures.containsKey(job)) return;
-            Path file = file(), next = file.resolveSibling(file.getFileName() + ".new");
             try {
                 StringBuilder kept = new StringBuilder();
-                for (String line : new String(Files.readAllBytes(file), 0, known.length, StandardCharsets.UTF_8).lines().toList()) {
+                for (String line : new String(Files.readAllBytes(file()), 0, known.length, StandardCharsets.UTF_8).lines().toList()) {
                     JsonNode node = json.readTree(line);
                     if (!job.equals(node.path("id").asText()) && !"expired".equals(node.path("kind").asText())) kept.append(line).append('\n');
                 }
                 kept.append(json.createObjectNode().put("kind", "expired").put("expired", known.expired + 1)).append('\n');
-                Files.deleteIfExists(next);
-                create(next);
-                put(next, 0, kept.toString());
-                Files.move(next, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                replace(kept.toString());
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
@@ -175,30 +197,53 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
     private void append(Contents known, List<ObjectNode> lines) {
         StringBuilder text = new StringBuilder();
         try {
-            if (!known.exists) create(file());
-            if (known.length == 0) text.append(json.createObjectNode().put("kind", "ledger").put("site", site).put("instance", instance)).append('\n');
+            if (!known.exists) text.append(json.createObjectNode().put("kind", "ledger").put("site", site).put("instance", instance)).append('\n');
             lines.forEach(line -> text.append(line).append('\n'));
-            if (!text.isEmpty()) put(file(), known.length, text.toString());
+            if (!known.exists) replace(text.toString());
+            else if (!text.isEmpty()) put(file(), known.length, text.toString());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** All or nothing: a file that exists always has its first line. */
+    private void replace(String text) throws IOException {
+        Path file = file(), next = file.resolveSibling(file.getFileName() + ".new");
+        Files.deleteIfExists(next);
+        create(next);
+        put(next, 0, text);
+        Files.move(next, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        // Without this the old name can be back after a power cut. Windows can't open folders.
+        if (posix(file)) try (FileChannel folder = FileChannel.open(file.getParent(), StandardOpenOption.READ)) { folder.force(true); }
     }
 
     /** Whatever follows {@code from} is a line a crash cut off. */
     private static void put(Path file, long from, String text) throws IOException {
         try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
             channel.truncate(from).position(from);
-            for (ByteBuffer bytes = ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8)); bytes.hasRemaining(); ) channel.write(bytes);
-            channel.force(true);
+            try {
+                for (ByteBuffer bytes = ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8)); bytes.hasRemaining(); ) channel.write(bytes);
+                channel.force(true);
+            } catch (IOException e) {
+                // A full disk, say. Half of what belongs together is not to stay.
+                try {
+                    channel.truncate(from);
+                } catch (IOException again) {
+                    e.addSuppressed(again);
+                }
+                throw e;
+            }
         }
     }
 
     /** Never makes the folder: a missing one is more likely a disk that isn't there. */
     private static void create(Path file) throws IOException {
-        if (file.getFileSystem().supportedFileAttributeViews().contains("posix"))
+        if (posix(file))
             Files.createFile(file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
         else Files.createFile(file);
     }
+
+    private static boolean posix(Path file) { return file.getFileSystem().supportedFileAttributeViews().contains("posix"); }
 
     /** During an update the old and the new server run side by side for a moment. */
     private void locked(Runnable work) {
@@ -220,14 +265,16 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
     /** A last line without its end was being written when the server stopped. Anything else unreadable is for a person to look at. */
     Contents read() {
         Map<String, ObjectNode> closures = new LinkedHashMap<>(), owners = new LinkedHashMap<>();
+        Set<String> begun = new HashSet<>();
         Path file = file();
-        if (file == null || !Files.exists(file)) return new Contents(false, closures, owners, null, 0, 0);
+        if (file == null || !Files.exists(file)) return new Contents(false, closures, begun, owners, null, 0, 0);
         ObjectNode replay = null;
         long expired = 0;
         int length = 0, number = 0;
         try {
             byte[] bytes = Files.readAllBytes(file);
             for (int i = 0; i < bytes.length; i++) if (bytes[i] == '\n') length = i + 1;
+            if (length == 0) throw unreadable(1);
             for (String line : new String(bytes, 0, length, StandardCharsets.UTF_8).lines().toList()) {
                 number++;
                 if (!(json.readTree(line) instanceof ObjectNode node)) throw unreadable(number);
@@ -239,7 +286,11 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
                     continue;
                 }
                 switch (kind) {
-                    case "closure" -> closures.put(node.required("id").asText(), node);
+                    case "closure" -> {
+                        String id = node.required("id").asText();
+                        closures.put(id, node);
+                        if (!UNTOUCHED.contains(node.path("status").asText())) begun.add(id);
+                    }
                     case "owner" -> owners.put(keyOf(node), node);
                     case "replay" -> replay = node;
                     case "expired" -> expired = node.path("expired").asLong();
@@ -251,7 +302,7 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        return new Contents(true, closures, owners, replay, expired, length);
+        return new Contents(true, closures, begun, owners, replay, expired, length);
     }
 
     private static IllegalStateException unreadable(int line) {
@@ -272,6 +323,7 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
     void requireComplete() {
         if (desktop) return;
         Contents known = read();
+        requireCurrent(known);
         Map<String, String> missing = missing(known);
         if (replaying(known)) missing.put("replay " + known.replay.path("id").asText(), "not finished");
         if (missing.isEmpty()) return;
@@ -280,17 +332,25 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
                 + ". Start with " + RestoreIsolation.PROPERTY + "=true to carry out what is missing first (deploy/backup/README.md).");
     }
 
+    /**
+     * Refuses a file that is not there or is an old copy: it lacks closures data was removed for. The file being behind on
+     * anything else is normal, as it is written once a minute.
+     */
+    private void requireCurrent(Contents known) {
+        Instant now = Instant.now();
+        List<String> unknown = transaction.execute(status -> jobs().stream()
+                .filter(job -> !UNTOUCHED.contains(job.getStatus()) && !known.begun.contains(job.getId()))
+                // Goes from the file first when its time is over (AccountClosureRetention).
+                .filter(job -> job.getIdentityRemovalDueAt() == null || job.getIdentityRemovalDueAt().isAfter(now))
+                .map(AccountDeletionJob::getId).toList());
+        if (!unknown.isEmpty()) throw new IllegalStateException("The register of closed accounts (account.deletion.ledger-file) is not there or is an old copy. It doesn't know that data was removed for these closures: "
+                + unknown.stream().limit(20).toList() + (unknown.size() > 20 ? "…" : "") + ". Put back its newest copy (deploy/backup/README.md).");
+    }
+
     /** What the file says and the database doesn't, by closure or project. */
     Map<String, String> missing(Contents known) {
         Map<String, String> missing = new LinkedHashMap<>();
         transaction.executeWithoutResult(status -> {
-            Map<String, AccountDeletionJob> here = new LinkedHashMap<>();
-            jobs().forEach(job -> here.put(job.getId(), job));
-            if (!known.exists) {
-                here.values().stream().filter(job -> !UNTOUCHED.contains(job.getStatus()))
-                        .forEach(job -> missing.put("closure " + job.getId(), "data was removed for it, but the file (account.deletion.ledger-file) is not there"));
-                return;
-            }
             known.closures.forEach((id, line) -> {
                 AccountDeletionJob job = entityManager.find(AccountDeletionJob.class, id);
                 if (job == null) missing.put("closure " + id, "not registered");
@@ -325,7 +385,7 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
                 .put("policy", job.getPolicyVersion()).put("status", job.getStatus())
                 .put("backupsUntil", text(job.getLastCoveredBackupExpiresAt())).put("removalDue", text(job.getIdentityRemovalDueAt()));
         try {
-            line.set("checkpoint", job.getCheckpointJson() == null ? json.createObjectNode() : json.readTree(job.getCheckpointJson()));
+            line.set("checkpoint", ofCheckpoint(job.getCheckpointJson() == null ? json.createObjectNode() : json.readTree(job.getCheckpointJson())));
             // As it will be read back, so that comparing the two works.
             return (ObjectNode) json.readTree(line.toString());
         } catch (JsonProcessingException e) {
@@ -333,12 +393,38 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
         }
     }
 
+    /**
+     * Not where files were that are still to be deleted: a replay finds those again in the rows and the storage that were
+     * put back. What was left for a person is needed to tell it from what should have gone.
+     */
+    private ObjectNode ofCheckpoint(JsonNode checkpoint) {
+        ObjectNode kept = only(OF_CHECKPOINT, checkpoint);
+        // Closures registered before this file existed have the moment only. This server's zone is still the one it was made in.
+        if (!kept.has("accountCreated") && kept.has("accountCreatedAt"))
+            kept.put("accountCreated", LocalDateTime.ofInstant(Instant.parse(kept.path("accountCreatedAt").asText()), java.time.ZoneId.systemDefault()).toString());
+        if (checkpoint.has("projects")) {
+            var projects = kept.putArray("projects");
+            checkpoint.path("projects").forEach(project -> projects.add(only(OF_PROJECT, project)));
+        }
+        return kept;
+    }
+
+    private ObjectNode only(List<String> fields, JsonNode from) {
+        ObjectNode kept = json.createObjectNode();
+        for (String field : fields) if (from.has(field)) kept.set(field, from.path(field));
+        if (!from.path("left").isEmpty()) from.path("left").forEach(path -> kept.withArray("left").add(digest(path.asText())));
+        return kept;
+    }
+
+    /** Of a path; a digest stays what it is. */
+    static String digest(String path) { return path.startsWith(DIGEST) ? path : DIGEST + DigestUtils.sha256Hex(path); }
+
     /** Every project whose owner ever changed. */
     private List<ObjectNode> owners() {
         return entityManager.createQuery("select p.id, p.uid, p.userId, u.createdAt, p.ownerState, p.ownerRevision, p.cloudBillingOwnerId "
                         + "from Project p left join User u on u.id = p.userId where p.ownerRevision > 0 order by p.id", Object[].class).getResultList().stream()
                 .map(p -> json.createObjectNode().put("kind", "owner").put("project", (Long) p[0]).put("uid", (String) p[1]).put("owner", (Long) p[2])
-                        .put("ownerCreatedAt", text(instant((LocalDateTime) p[3]))).put("state", p[4] == null ? Project.OWNER_ACTIVE : (String) p[4])
+                        .put("ownerCreated", p[3] == null ? null : p[3].toString()).put("state", p[4] == null ? Project.OWNER_ACTIVE : (String) p[4])
                         .put("revision", ((Number) p[5]).longValue()).put("payer", (Long) p[6])).toList();
     }
 
@@ -346,9 +432,12 @@ public class AccountClosureLedger implements SmartInitializingSingleton {
     private static String text(Instant at) { return at == null ? null : at.toString(); }
     static Instant instant(JsonNode at) { return at.isTextual() ? Instant.parse(at.asText()) : null; }
 
-    /** Whether an account here is the one a line is about: the same number, made at the same time. */
+    /**
+     * Whether an account here is the one a line is about: the same number, made at the same time. Not when either time is
+     * unknown. The database keeps these times without a zone, and so they are written down: the server a backup is put back
+     * on may be in another one.
+     */
     static boolean sameAccount(LocalDateTime here, JsonNode written) {
-        Instant one = instant(here), other = instant(written);
-        return one == null || other == null ? one == other : java.time.Duration.between(one, other).abs().toMillis() <= 1000;
+        return here != null && written.isTextual() && Duration.between(here, LocalDateTime.parse(written.asText())).abs().toMillis() <= 1000;
     }
 }

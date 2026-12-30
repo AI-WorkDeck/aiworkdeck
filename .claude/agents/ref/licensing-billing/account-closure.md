@@ -55,10 +55,10 @@
 
 运维步骤和两个文件的格式在 `deploy/backup/README.md`，这里只写改代码时不能破坏的。
 
-- `AccountClosureLedger` 把注销和换负责人写到数据库之外（`account.deletion.ledger-file`，JSONL，同一键最后一行算数）。只写编号、时间、状态；**往 `checkpointJson` 加东西就等于写进这个文件**，不能放姓名、正文、密钥值。
+- `AccountClosureLedger` 把注销和换负责人写到数据库之外（`account.deletion.ledger-file`，JSONL，同一键最后一行算数）。只写编号、时间、状态。`checkpointJson` 按白名单写（`OF_CHECKPOINT`、`OF_PROJECT`）：**重放要用的新字段得加进白名单**，不能放姓名、正文、密钥值；路径可能带姓名，`left` 只写哈希，`inbox`、`moved` 不写。状态改成 RUNNING 之前必须先 `ledger.begin()`；库里已开始删而文件不知道的，拒绝启动。文件落后别的内容属正常，不要改成比版本号。
 - 执行器删任何东西之前先 `sync()`；没配文件或写不进去就什么都不删。新加的删除步骤要放在这之后。
 - 启动核对 `requireComplete()`：数据库比文件旧、有没做完的重放、删过东西而文件不在，都拒绝启动。桌面跳过。换负责人必须让 `ownerRevision` 加一，否则文件和核对都看不到。
-- `account.restore.isolated=true` 时 `RestoreIsolation` 对全部请求回 503、不开定时任务，`AccountRestoreReplay` 每分钟补做一轮。`@EnableScheduling` 因此只写在 `RestoreIsolation` 里，不要在别处再加。它挡不住启动时就出网的代码，靠防火墙。
+- `account.restore.isolated=true` 时 `RestoreIsolation` 对全部请求回 503、不开定时任务，`AccountRestoreReplay` 每分钟补做一轮。`@EnableScheduling` 因此只写在 `RestoreIsolation` 里，不要在别处再加。它挡不住启动时就出网的代码，靠防火墙。补做走到的代码一律不许出网（本站对象存储除外），`aWholeReplayAsksNobodyOutside` 守着；用量只对已有样本的账号记本机样本。账号创建时间任一方为空都算不能确认，停下等人核；时间按库内原样存，不带时区。
 - 重放走同一套删除实现（`deleteAgain` 和执行器），期限沿用原注销时间。编号要连同账号创建时间、项目 `uid` 一起对上才动；对不上就不删、报问题、不开放。
 - 重放先把自增编号推到文件里最大的编号之后，两种数据库各有写法（`startAfter`）。
 - 新增一张按用户记的表，`AccountPersonalData.remaining` 会一起核对，不用另写。

@@ -265,6 +265,9 @@ class AccountPersonalData {
         note(job, checkpoint -> {
             ArrayNode left = checkpoint.withArray("left");
             for (JsonNode known : left) if (what.equals(known.asText())) return;
+            // After a replay it may be known by its digest only.
+            String digest = AccountClosureLedger.digest(what);
+            left.removeIf(known -> digest.equals(known.asText()));
             left.add(what);
         });
     }

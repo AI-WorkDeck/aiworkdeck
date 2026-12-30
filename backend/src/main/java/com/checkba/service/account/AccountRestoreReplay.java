@@ -193,8 +193,10 @@ public class AccountRestoreReplay {
             if (jdbc.queryForObject("select last_value from " + sequence, Long.class) <= number)
                 jdbc.queryForObject("select setval(cast(? as regclass), ?)", Long.class, sequence, number);
         } else {
+            // The base is where counting began, not where it is.
+            long taken = Math.max(number, jdbc.queryForObject("select coalesce(max(id), 0) from " + table, Long.class));
             Long next = jdbc.queryForObject("select identity_base from information_schema.columns where table_schema = 'public' and table_name = ? and column_name = 'id'", Long.class, table);
-            if (next != null && next <= number) jdbc.execute("alter table " + table + " alter column id restart with " + (number + 1));
+            if (next != null && next <= taken) jdbc.execute("alter table " + table + " alter column id restart with " + (taken + 1));
         }
     }
 
@@ -207,7 +209,7 @@ public class AccountRestoreReplay {
         Long former = project.getUserId(), owner = line.path("owner").asLong();
         if (Project.OWNER_ACTIVE.equals(state)) {
             User found = entityManager.find(User.class, owner);
-            if (found == null || !AccountClosureLedger.sameAccount(found.getCreatedAt(), line.path("ownerCreatedAt"))) {
+            if (found == null || !AccountClosureLedger.sameAccount(found.getCreatedAt(), line.path("ownerCreated"))) {
                 project.setOwnerState(Project.OWNER_UNVERIFIED);
                 project.setOwnerRevision(revision + 1);
                 ownerless.add(project.getId());
@@ -248,7 +250,10 @@ public class AccountRestoreReplay {
         if (replay.equals(here.path("replay").asText())) return;
         if (someoneElse(account, line)) {
             // Reported by the check. The executor goes by the number, so it must not get to this one.
-            if (job != null) job.setStatus(AccountDeletionExecutor.NEEDS_REVIEW);
+            if (job != null) {
+                ledger.begin(id);
+                job.setStatus(AccountDeletionExecutor.NEEDS_REVIEW);
+            }
             return;
         }
         for (AccountDeletionJob other : jobs.lockOf(site, instance, user, List.of(AccountClosureRegister.PREPARING, AccountClosureRegister.ACCEPTED)))
@@ -275,8 +280,12 @@ public class AccountRestoreReplay {
             job.setIdentityRemovalDueAt(AccountClosureLedger.instant(line.path("removalDue")));
             // Files and uploads the restored rows still name.
             for (String known : List.of("inbox", "moved", "credentials")) add(checkpoint, here, known);
-            for (JsonNode project : here.path("projects")) for (JsonNode same : checkpoint.path("projects"))
-                if (project.path("id").equals(same.path("id"))) add((ObjectNode) same, project, "recordings");
+            addLeft(checkpoint, here);
+            for (JsonNode project : here.path("projects")) for (JsonNode same : checkpoint.path("projects")) {
+                if (!project.path("id").equals(same.path("id"))) continue;
+                add((ObjectNode) same, project, "recordings");
+                addLeft((ObjectNode) same, project);
+            }
         }
         Instant closed = job.getClosedAt() == null ? Instant.now() : job.getClosedAt();
         if (!AccountClosureLedger.UNTOUCHED.contains(newer ? job.getStatus() : line.path("status").asText())) checkpoint.put("executed", true);
@@ -304,7 +313,7 @@ public class AccountRestoreReplay {
     }
 
     private static boolean someoneElse(User account, JsonNode line) {
-        return account != null && !AccountClosureLedger.sameAccount(account.getCreatedAt(), line.path("checkpoint").path("accountCreatedAt"));
+        return account != null && !AccountClosureLedger.sameAccount(account.getCreatedAt(), line.path("checkpoint").path("accountCreated"));
     }
 
     private static void add(ObjectNode to, JsonNode from, String list) {
@@ -313,6 +322,15 @@ public class AccountRestoreReplay {
         Set<JsonNode> known = new HashSet<>();
         all.forEach(known::add);
         from.path(list).forEach(one -> { if (known.add(one)) all.add(one); });
+    }
+
+    /** What was left for a person: the file has digests only, so the paths the database still has take their place. */
+    private static void addLeft(ObjectNode to, JsonNode from) {
+        for (JsonNode path : from.path("left")) {
+            String digest = AccountClosureLedger.digest(path.asText());
+            to.withArray("left").removeIf(known -> digest.equals(AccountClosureLedger.digest(known.asText())));
+            to.withArray("left").add(path);
+        }
     }
 
     /** What the person owns here and nobody decided on back then, or can't be taken over any more, is for a person to decide. */
@@ -367,7 +385,8 @@ public class AccountRestoreReplay {
         Long user = line.path("user").asLong();
         User account = entityManager.find(User.class, user);
         AccountDeletionJob job = entityManager.find(AccountDeletionJob.class, line.path("id").asText());
-        if (someoneElse(account, line)) problems.put(which, "account " + user + " belongs to someone else now");
+        if (someoneElse(account, line)) problems.put(which, "account " + user + (account.getCreatedAt() == null || !line.path("checkpoint").has("accountCreated")
+                ? " may be someone else's: when it was made is not known" : " belongs to someone else now"));
         else if (account != null) problems.put(which, "account " + user + " is still there");
         else if (job != null) {
             ObjectNode checkpoint = register.read(job.getCheckpointJson());
@@ -388,13 +407,13 @@ public class AccountRestoreReplay {
     /** Folders with files in them that should be gone and aren't already noted for review: the files may come from an older copy than the rows. */
     private List<String> files(Long user, JsonNode checkpoint) {
         Set<String> folders = new TreeSet<>(Set.of("clipboard/" + user, "favorites/" + user)), noted = new HashSet<>();
-        checkpoint.path("left").forEach(path -> noted.add(path.asText()));
+        checkpoint.path("left").forEach(path -> noted.add(AccountClosureLedger.digest(path.asText())));
         for (JsonNode project : checkpoint.path("projects")) {
             if (!"DELETE".equals(project.path("outcome").asText())) continue;
             folders.addAll(List.of("projects/" + project.path("id").asLong(), "repos/project-" + project.path("id").asLong() + ".git"));
-            project.path("left").forEach(path -> noted.add(path.asText()));
+            project.path("left").forEach(path -> noted.add(AccountClosureLedger.digest(path.asText())));
         }
-        folders.removeIf(folder -> noted.contains(folder) || !holdsFiles(folder, noted));
+        folders.removeIf(folder -> noted.contains(AccountClosureLedger.digest(folder)) || !holdsFiles(folder, noted));
         return List.copyOf(folders);
     }
 
@@ -402,7 +421,7 @@ public class AccountRestoreReplay {
         Path root = storage.globalRoot(), at = root.resolve(folder);
         if (!Files.exists(at)) return false;
         try (var all = Files.walk(at)) {
-            return all.anyMatch(path -> !Files.isDirectory(path) && !noted.contains(root.relativize(path).toString().replace('\\', '/')));
+            return all.anyMatch(path -> !Files.isDirectory(path) && !noted.contains(AccountClosureLedger.digest(root.relativize(path).toString().replace('\\', '/'))));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
