@@ -419,8 +419,6 @@
   function plainTotal(before, clause, rest) {
     if (NOT_TOTAL.test(before) || NOT_TOTAL.test(rest) || /[一两二三四五六七八九十\d]\s?年/.test(before) || /^[；;，,、\s]*[¥￥]?\d[\d,.]*\s?(?:亿|万)?元/.test(rest)) return 0;
     if (rest.search(PACKAGE) >= 0) return 0;
-    // 「200， 000」：分不清是千位逗号还是两个数
-    if (/(?:^|\D)\d{1,3}$/.test(clause) && /^[，,]\s{1,3}\d{3}(?!\d)/.test(rest)) return 0;
     const cn = (clause.match(CN_AMOUNT) || []).map(parseCnYuan);
     const plain = clause.replace(CN_AMOUNT, ' ');
     const at = plain.search(/\d/);
@@ -435,6 +433,28 @@
       amounts.add(parseYuan(m[1] + (unit || (label === '¥' ? '元' : label || '元'))));
     }
     return amounts.size === 1 ? [...amounts][0] || 0 : 0;
+  }
+
+  /**
+   * 价格后面隔着逗号又是数字，分不清是千位逗号还是下一句（「20，180日历天」「200 ，000」「20，0000」）。
+   * size 是这一格的长度，只看从这一格里开始的数。
+   */
+  function commaUnclear(first, size) {
+    for (const m of first.matchAll(/(\d[\d.]{0,20}(?:,\d[\d.]{0,20}){0,8})(?:\s{0,3}[，,]\s{0,3}(\d{1,20}))?/g)) {
+      if (m.index >= size) break;
+      const [all, n, more] = m;
+      const tail = first.slice(m.index + all.length);
+      const grouped = /^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(n);
+      if (n.includes(',') && !grouped) return true;
+      // 「200,000,180日历天」：后面接着别的字。接的是币种、「以内」这类字，或表格下一栏的名称（「 采购需求：」）才算这个数写完了
+      if (grouped && !more && /^\s{0,3}\p{L}/u.test(tail) && !/^\s{0,3}(?:[元万亿整]|人民币|RMB|以内|含税|不含税|大写)/.test(tail) &&
+        !/^\s{1,3}[^\s\d：:。；;，,]{2,16}\s?[：:]/.test(tail)) return true;
+      if (!more) continue;
+      // 后一串数就此结束或带着货币单位：可能是同一个数
+      if (/^(?:\.\d{1,2})?\s{0,3}(?:[元万亿；;、)）|*]|$)/.test(tail)) return true;
+      if (/^\d{1,3}$/.test(n) && more.length > 1) return true;
+    }
+    return false;
   }
 
   /** 公告里每一处写了数的限价与预算：{ kind, amount（清楚的总价才有）, loose（不计服务期写法后的总价）, text（原文） }。 */
@@ -463,11 +483,14 @@
       const listed = /如下|分别|下表|以下/.test(clause);
       const pointer = m[0] !== '预算' && /详见|见附件|见招标|见采购|另行/.test(clause);
       const bare = /^[\s:：*|()（）金额价元万亿¥￥/／每年月日小时次件案]*\d[\d,.]*\s*$/.test(cell);
-      if (!pointer && !bare && !PRICE_TEXT.test(clause) && clause.search(CN_AMOUNT) < 0 && !(listed && PRICE_TEXT.test(rest))) return;
+      const unclear = commaUnclear(first, cell.length);
+      // 名目后面直接就是这个分不清的数：不能当没写价格丢掉
+      const unclearPrice = unclear && !first.slice(0, first.search(/\d/)).replace(PLAIN_WORDS, '');
+      if (!pointer && !bare && !unclearPrice && !PRICE_TEXT.test(clause) && clause.search(CN_AMOUNT) < 0 && !(listed && PRICE_TEXT.test(rest))) return;
       const before = lead.split(/\s/).pop().replace(/20\d\d\s?年度?/g, '');
       const after = (first.slice(cell.length, cell.length + 40) + '\n' + (lines[1] || '').slice(0, 20));
-      const amount = listed ? 0 : plainTotal(before, cell, after);
-      const loose = amount || (listed ? 0 : plainTotal(before, cell, after.replace(TERM, ' ')));
+      const amount = listed || unclear ? 0 : plainTotal(before, cell, after);
+      const loose = amount || (listed || unclear ? 0 : plainTotal(before, cell, after.replace(TERM, ' ')));
       let text = amount ? lead + m[0] + cell : lead + m[0] + first;
       if (!amount) {
         for (let n = 1; n < lines.length && (!lines[n].trim() || (lines[n].length <= 40 && PRICE_TEXT.test(lines[n]))); n++) text += ' ' + lines[n];
@@ -487,8 +510,8 @@
   function priceCeiling(text) {
     const src = str(text).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
       .replace(/(\d)．(?=\d)/g, '$1.')
-      // 只认 1–3 位开头、后面每组正好三位的千位写法；「200000，100分」是两个数
-      .replace(/(?<![\d.,，])\d{1,3}(?:[，,]\d{3}){1,6}(?!\d)/g, (n) => n.replace(/，/g, ','));
+      // 全角逗号只在整串都是标准千位写法、后面紧跟货币单位、句末标点或结尾时才当千位逗号；其余见 commaUnclear
+      .replace(/(?<![\d.,，])\d{1,3}(?:，\d{3}){1,6}(?:\.\d{1,2})?(?=\s{0,3}(?:[元万亿。；;、)）|*\n]|$))/g, (n) => n.replace(/，/g, ','));
     const mentions = priceMentions(src);
     if (!mentions.length) return null;
     const caps = mentions.filter((x) => x.kind === 'cap');
