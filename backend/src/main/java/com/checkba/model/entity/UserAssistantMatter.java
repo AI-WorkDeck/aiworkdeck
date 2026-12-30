@@ -8,7 +8,7 @@ import lombok.Setter;
 
 import java.time.LocalDateTime;
 
-/** 助理负责的一个案件（dev-board#2588），只在 {@code coversAll=false} 时生效。案件删除后的残行在读取时过滤。 */
+/** 助理负责的一个案件（dev-board#2588），只在 {@code coversAll=false} 时生效。删案件时一起删（dev-board#3020）；更早留下的残行在读取时过滤。 */
 @Entity
 @Table(name = "user_assistant_matter",
         indexes = @Index(name = "idx_assistant_matter_project", columnList = "project_id"),

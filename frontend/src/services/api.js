@@ -2467,6 +2467,14 @@ export function getProject(projectId) {
   });
 }
 
+// 删这个案卷时还会一起删的、别处问不到的内容；回 { data: { assessments } }（只有负责人能问，dev-board#3020）
+export function getProjectAlsoDeleted(projectId) {
+  return request({
+    url: `/api/projects/${projectId}/also-deleted`,
+    method: 'GET',
+  });
+}
+
 // 重命名项目
 export function renameProject(projectId, name) {
   return request({
@@ -3038,10 +3046,15 @@ export function getProjectFavorites(projectId, q = '', limit = 80) {
 // ===================== EasyVoice (TTS) ==============}
 
 
+// The local speech service starts on first use (dev-board#2226); uni.request's 60 s default can end
+// before a slow PC has finished starting it.
+const TTS_TIMEOUT = 600000
+
 export function getTtsVoices() {
   return request({
     url: '/api/tts/voices',
-    method: 'GET'
+    method: 'GET',
+    timeout: TTS_TIMEOUT
   });
 }
 
@@ -3050,9 +3063,8 @@ export function generateTtsAudio(payload, options = {}) {
     url: '/api/tts/generate',
     method: 'POST',
     data: payload,
+    timeout: TTS_TIMEOUT,
     signal: options.signal,
-    // 高于后端默认 180 秒冷启动读超时且不超过 300 秒上限，让后端的 4091 繁忙提示能送达面板
-    timeout: 210000,
     logBody: false,
     responseType: 'arraybuffer'
   });
@@ -4969,6 +4981,11 @@ export function removeFromCaseLibrary(projectId) {
   return request({ url: `/api/cloud/projects/${projectId}/remove-from-library`, method: 'POST' })
 }
 
+// dev-board#3020：移除之前先问案件库那份有没有评估材料，回 { data: { assessments } }；连不上或老版本案件库会报错
+export function getLibraryAlsoDeleted(projectId) {
+  return request({ url: `/api/cloud/projects/${projectId}/library-also-deleted`, method: 'GET' })
+}
+
 export function getCloudStatus(projectId) {
   return observeCloudConnectivity(projectId, 'status', () =>
     request({ url: `/api/cloud/projects/${projectId}/status`, method: 'GET' }))
@@ -5645,6 +5662,11 @@ export const getVaultHistory = (path, before) =>
 export const revertVaultFile = (path, revision) => vaultCall('/sync/revert', 'POST', { path, revision });
 export const setVaultFolderLock = (folder, locked) => vaultCall('/sync/lock', 'POST', { folder, locked: !!locked });
 // 内置公开合同模板库（dev-board#2563）：目录、只读预览、幂等导入、安全本机路径解析
+// Folders only AI on this computer may read (dev-board#3009)
+export const getVaultLocalAiFolders = () => vaultCall('/local-ai-folders');
+export const setVaultLocalAiFolder = (folder, on) => vaultCall('/local-ai-folders', 'POST', { folder, on });
+export const rewriteVaultLocalAiFolders = () => vaultCall('/local-ai-folders', 'POST', { rewrite: true });
+export const getVaultLocalAiSetup = () => vaultCall('/local-ai');
 export const getVaultStarterTemplates = () => vaultCall('/starter-templates');
 export const previewVaultStarterTemplate = (id) =>
   vaultCall(`/starter-templates/preview?id=${encodeURIComponent(id)}`);

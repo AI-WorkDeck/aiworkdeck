@@ -31,6 +31,15 @@ public interface ProjectAiMessageRepository extends JpaRepository<ProjectAiMessa
      */
     long countByConversationId(String conversationId);
 
+    /** 这段对话里有没有「只用本机 AI」的内容（dev-board#3009）。 */
+    boolean existsByConversationIdAndLocalOnlyTrue(String conversationId);
+
+    /** 唯一能给已有的行写上「只用本机 AI」的地方；返回写到的行数。 */
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query(value = "UPDATE project_ai_message SET local_only = TRUE WHERE id = :id", nativeQuery = true)
+    int markLocalOnly(@org.springframework.data.repository.query.Param("id") Long id);
+
     /** 这个案件里所有对话最新一条消息的 id；没有消息为 null。 */
     @org.springframework.data.jpa.repository.Query("SELECT MAX(m.id) FROM ProjectAiMessage m WHERE m.projectId = :projectId")
     Long findLatestIdByProjectId(@org.springframework.data.repository.query.Param("projectId") Long projectId);
@@ -122,6 +131,23 @@ public interface ProjectAiMessageRepository extends JpaRepository<ProjectAiMessa
     List<String> findConversationIdsContaining(@org.springframework.data.repository.query.Param("projectId") Long projectId,
             @org.springframework.data.repository.query.Param("userId") Long userId,
             @org.springframework.data.repository.query.Param("pattern") String pattern);
+
+    /**
+     * 判断本项目其他会话的历史消息（content 或 displayContent）中是否出现过指定一级会话夹路径
+     * （{@code AI 助手文件/<夹名>/} 或 {@code AI Assistant Files/<夹名>/}，大小写不敏感，LIKE 通配符由调用方以 '!' 转义）。
+     * 通过 Pageable（LIMIT 1）只取最多 1 条主键，不把项目消息加载进内存（dev-board#2117）。
+     */
+    @org.springframework.data.jpa.repository.Query(
+        "SELECT m.id FROM ProjectAiMessage m WHERE m.projectId = :projectId " +
+        "AND (m.conversationId IS NULL OR m.conversationId <> :excludeConversationId) " +
+        "AND (LOWER(m.content) LIKE :zhPattern ESCAPE '!' OR LOWER(m.content) LIKE :enPattern ESCAPE '!' " +
+        "OR LOWER(m.displayContent) LIKE :zhPattern ESCAPE '!' OR LOWER(m.displayContent) LIKE :enPattern ESCAPE '!')")
+    List<Long> findFirstOtherConversationMessageMatchingFolderPath(
+            @org.springframework.data.repository.query.Param("projectId") Long projectId,
+            @org.springframework.data.repository.query.Param("excludeConversationId") String excludeConversationId,
+            @org.springframework.data.repository.query.Param("zhPattern") String zhPattern,
+            @org.springframework.data.repository.query.Param("enPattern") String enPattern,
+            org.springframework.data.domain.Pageable pageable);
 
     /**
      * 一批会话的标题素材（dev-board#779 K18）：给「分支自 &lt;父标题&gt;」角标解析父会话的标题。

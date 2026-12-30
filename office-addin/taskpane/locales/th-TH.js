@@ -204,6 +204,8 @@ export default {
   "modelSelectTitle": "Model for this turn",
   "modelNoVisionTag": "No image reading",
   "modelNoteLongFiles": "เหมาะกับสำนวนคดีขนาดยาว",
+  "modelUnavailableSwitch": "โมเดลล่าสุดที่คุณเลือกไม่พร้อมใช้งานอีกต่อไป สลับไปที่ \"{name}\" แล้ว",
+  "modelNoteSafetyRetention": "ผู้ให้บริการอาจเก็บเนื้อหาบางส่วนไว้เพื่อตรวจสอบความปลอดภัย",
   "visionDowngradeTag": "will be read as text",
   "visionModelPicked": "This model cannot read images directly; images will be processed as recognized text.",
   "visionImagesDowngraded": "The current model cannot read images directly; attached images will be processed as recognized text.",

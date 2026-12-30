@@ -204,6 +204,8 @@ export default {
   "modelSelectTitle": "Model voor deze beurt",
   "modelNoVisionTag": "Geen afbeeldingslezing",
   "modelNoteLongFiles": "Geschikt voor lange dossiers",
+  "modelUnavailableSwitch": "Uw laatst geselecteerde model is niet meer beschikbaar. Overgeschakeld naar \"{name}\".",
+  "modelNoteSafetyRetention": "De aanbieder kan een deel van de inhoud bewaren voor veiligheidscontrole",
   "visionDowngradeTag": "zal als tekst worden gelezen",
   "visionModelPicked": "Dit model kan afbeeldingen niet rechtstreeks lezen; afbeeldingen worden verwerkt als herkende tekst.",
   "visionImagesDowngraded": "Het huidige model kan afbeeldingen niet rechtstreeks lezen; bijgevoegde afbeeldingen worden verwerkt als herkende tekst.",

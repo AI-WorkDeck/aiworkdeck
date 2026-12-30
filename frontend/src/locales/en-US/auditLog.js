@@ -62,6 +62,7 @@ export default {
     DEVICE_TOKEN_REVOKED: 'Device token revoked',
     PROJECT_SHARED: 'Project added to Case Library',
     PROJECT_CHECKOUT: 'Case file first downloaded to a device',
+    PROJECT_DELETED: 'Project deleted',
     PROJECT_MEMBER_ADDED: 'Project member added',
     PROJECT_MEMBER_REMOVED: 'Project member removed',
     PROJECT_MEMBER_ROLE_CHANGED: 'Project member role changed',

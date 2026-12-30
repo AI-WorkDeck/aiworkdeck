@@ -216,6 +216,15 @@ public class CloudController {
         return ok(Map.of());
     }
 
+    /** Asked before the removal above: what else goes with the library copy, {assessments} (dev-board#3020). */
+    @GetMapping("/projects/{projectId}/library-also-deleted")
+    public ResponseEntity<Map<String, Object>> libraryAlsoDeleted(
+            @PathVariable Long projectId,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = requireWriteMember(projectId, sessionId);
+        return ok(cloudSyncService.libraryAlsoDeleted(projectId, userId));
+    }
+
     /**
      * C12: local-only files of the case for the file tree: {fileId?, path, name, mine, sharedBy?}. The sharer's own
      * show 「仅在本机（未共享）」; colleagues' show 「仅在 X 的电脑上」 and can't be opened (no bytes here).

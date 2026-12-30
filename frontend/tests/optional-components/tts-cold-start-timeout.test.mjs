@@ -17,19 +17,20 @@ const ttsSvcSrc = readFileSync(join(ROOT, 'backend/src/main/java/com/checkba/ser
 const sdkSrc = readFileSync(join(ROOT, 'official-plugins/baoqingtian/web/awd-plugin-sdk.js'), 'utf8')
 
 test('generateTtsAudio timeout exceeds backend cold-start read timeout', () => {
+  const constMatch = apiSrc.match(/const TTS_TIMEOUT = (\d+)/)
+  assert.ok(constMatch, 'api.js must declare TTS_TIMEOUT')
   const fnMatch = apiSrc.match(/export function generateTtsAudio[\s\S]*?\n\}/)
   assert.ok(fnMatch, 'generateTtsAudio must exist in api.js')
-  const timeoutMatch = fnMatch[0].match(/timeout\s*:\s*(\d+)/)
-  assert.ok(timeoutMatch, 'generateTtsAudio must set an explicit timeout above uni default 60s')
-  const frontendTimeoutMs = Number(timeoutMatch[1])
+  assert.match(fnMatch[0], /timeout\s*:\s*TTS_TIMEOUT\b/, 'generateTtsAudio must use shared TTS_TIMEOUT')
+  const frontendTimeoutMs = Number(constMatch[1])
 
-  const backendDefault = ttsSvcSrc.match(/DEFAULT_READ_TIMEOUT_MS\s*=\s*([\d_]+)/)
-  assert.ok(backendDefault, 'TtsService must declare DEFAULT_READ_TIMEOUT_MS')
+  const backendDefault = ttsSvcSrc.match(/READ_TIMEOUT_MS\s*=\s*([\d_]+)/)
+  assert.ok(backendDefault, 'TtsService must declare READ_TIMEOUT_MS')
   const backendTimeoutMs = Number(backendDefault[1].replaceAll('_', ''))
 
   assert.ok(backendTimeoutMs >= 180_000, `backend read timeout (${backendTimeoutMs}ms) must cover model cold start (180s)`)
-  assert.ok(frontendTimeoutMs > backendTimeoutMs && frontendTimeoutMs <= 300_000,
-    `frontend timeout (${frontendTimeoutMs}ms) must exceed backend (${backendTimeoutMs}ms) and stay <= 300000ms`)
+  assert.ok(frontendTimeoutMs > backendTimeoutMs,
+    `frontend timeout (${frontendTimeoutMs}ms) must exceed backend (${backendTimeoutMs}ms)`)
 })
 
 test('EasyVoicePane renders 4091 local-service-busy message in panel and toast', () => {

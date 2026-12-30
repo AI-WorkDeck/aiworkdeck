@@ -204,6 +204,8 @@ export default {
   "modelSelectTitle": "Bu tur için model",
   "modelNoVisionTag": "Görsel okuma yok",
   "modelNoteLongFiles": "Uzun dava dosyaları için uygun",
+  "modelUnavailableSwitch": "Son seçtiğiniz model artık kullanılamıyor. \"{name}\" modeline geçildi.",
+  "modelNoteSafetyRetention": "Sağlayıcı, güvenlik incelemesi için içeriğin bir kısmını saklayabilir",
   "visionDowngradeTag": "metin olarak okunacak",
   "visionModelPicked": "Bu model görselleri doğrudan okuyamaz; görseller tanınan metin olarak işlenecek.",
   "visionImagesDowngraded": "Mevcut model görselleri doğrudan okuyamaz; eklenen görseller tanınan metin olarak işlenecek.",

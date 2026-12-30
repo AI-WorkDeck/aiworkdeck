@@ -204,6 +204,8 @@ export default {
   "modelSelectTitle": "Model for this turn",
   "modelNoVisionTag": "No image reading",
   "modelNoteLongFiles": "長い事件記録に適しています",
+  "modelUnavailableSwitch": "最後に選択したモデルは利用できなくなりました。「{name}」に切り替えました。",
+  "modelNoteSafetyRetention": "提供元が安全性の確認のため内容の一部を保持することがあります",
   "visionDowngradeTag": "will be read as text",
   "visionModelPicked": "This model cannot read images directly; images will be processed as recognized text.",
   "visionImagesDowngraded": "The current model cannot read images directly; attached images will be processed as recognized text.",

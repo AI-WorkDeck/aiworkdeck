@@ -401,6 +401,63 @@ class RemoteChatTurnsTest {
         assertEquals(0, inboxRows.count());
     }
 
+    // ---------------------------------------------------------------- 用过「只用本机 AI」笔记的对话（dev-board#3009）
+
+    @Test
+    void aChatThatUsedLocalAiOnlyNotesCannotBeContinuedAnsweredStoppedOrRead() {
+        ProjectAiMessage used = say(matter, me, "mine", "USER", "hello");
+        say(matter, me, "mine", "ASSISTANT", "hi");
+        String question = asked("asking", QUESTION);
+        messageService.markLocalOnly(used.getId());
+        messageService.markLocalOnly(Long.valueOf(question.substring(1)));
+        when(orchestrator.setCancelled(anyString())).thenReturn(true);
+        refused("CONVERSATION_GONE", "WB_SEND", message("mine", "go on", "request-30"));
+        refused("CONVERSATION_GONE", "WB_ANSWER", reply("asking", question, "Li", "request-31"));
+        for (String conversation : List.of("mine", "asking")) {
+            assertEquals("CONVERSATION_GONE", assertThrows(RemoteAccessException.class, () -> stop(matter.getId(), conversation)).getKind());
+            assertEquals("CONVERSATION_GONE", assertThrows(RemoteAccessException.class, () -> service.handle("WB_HISTORY",
+                    "{\"projectId\":" + matter.getId() + ",\"conversationId\":\"" + conversation + "\"}")).getKind());
+        }
+        verify(orchestrator, never()).setCancelled(anyString());
+    }
+
+    /** 查账户那一会儿，电脑上正在这段对话里用到了这类笔记。 */
+    @Test
+    void aChatThatUsesSuchNotesDuringTheAccountCheckTakesNoMessage() throws Exception {
+        ProjectAiMessage used = say(matter, me, "mine", "USER", "hello");
+        String body = json.writeValueAsString(message("mine", "go on", "request-32"));
+        RemoteChatTurns.Turn turn = service.prepare("WB_SEND", body);
+        service.checkAccount(turn);
+        messageService.markLocalOnly(used.getId());
+        assertEquals("CONVERSATION_GONE", assertThrows(RemoteAccessException.class, () -> service.start(turn, body, RelayDeadline.startingNow())).getKind());
+        assertEquals(0, inboxRows.count());
+    }
+
+    /** 存下了、还没起跑，这段对话后来用到了这类笔记：重发不能把它跑起来，留着的那条也作废。 */
+    @Test
+    void aResendDoesNotStartAMessageWaitingInSuchAChat() {
+        ProjectAiMessage used = say(matter, me, "mine", "USER", "hello");
+        Map<String, Object> body = message("mine", "go on", "request-33");
+        send(body);
+        assertTrue(AgentInboxService.isPending(only()));
+        messageService.markLocalOnly(used.getId());
+        refused("CONVERSATION_GONE", "WB_SEND", body);
+        assertFalse(AgentInboxService.isPending(only()), "nothing may be left to run later");
+        refused("CONVERSATION_GONE", "WB_SEND", body);
+    }
+
+    /** 已经跑过的那条，重发也不再回「收下了」。 */
+    @Test
+    void aResendOfAMessageAlreadyRunInSuchAChatIsRefusedToo() {
+        ProjectAiMessage used = say(matter, me, "mine", "USER", "hello");
+        Map<String, Object> body = message("mine", "go on", "request-34");
+        send(body);
+        inbox.claim(only().getId(), "run-1", false);
+        messageService.markLocalOnly(used.getId());
+        refused("CONVERSATION_GONE", "WB_SEND", body);
+        assertEquals(AgentInboxService.APPLIED, only().getState());
+    }
+
     // ---------------------------------------------------------------- 重发、过期、起跑失败
 
     @Test

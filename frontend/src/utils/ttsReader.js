@@ -103,7 +103,7 @@ export function createTtsReader({ generate, onChange, onError, createAudio = url
       publish({ status: 'buffering', segments, generating: true })
       try {
         for (const segment of segments) {
-          const buffer = await generate({ text: segment.trim(), voice, rate: '1' }, { signal: current.abort.signal, timeoutMs: 220000 })
+          const buffer = await generate({ text: segment.trim(), voice, rate: '1' }, { signal: current.abort.signal })
           if (!live(current)) return
           readPcmWav(buffer)
           current.buffers.push(buffer)

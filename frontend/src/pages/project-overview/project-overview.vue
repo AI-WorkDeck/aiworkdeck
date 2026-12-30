@@ -2720,7 +2720,7 @@
     <MatterArchiveDialog v-if="matterArchiveDialog.visible" :project-id="hasNamedProject ? projectId : null" :matter-name="hasNamedProject ? (project.name || '') : ''" :initial-mode="matterArchiveDialog.mode" :before-export="prepareMatterArchiveExport" @close="matterArchiveDialog.visible = false" />
     <!-- 资源管理器「识别文字」批量进度（tutorial-series#155）：非模态，可取消；贴左下，不压编辑区里的原生网页 -->
     <view v-if="explorerOcr.running" class="explorer-ocr-progress" role="status" aria-live="polite">
-      <text class="explorer-ocr-progress-title">{{ $t('workbenchOps.ocrProgress', { index: explorerOcr.index + 1, total: explorerOcr.total }) }}</text>
+      <text class="explorer-ocr-progress-title">{{ explorerOcr.starting ? $t('workbenchOps.ocrStartingEngine') : $t('workbenchOps.ocrProgress', { index: explorerOcr.index + 1, total: explorerOcr.total }) }}</text>
       <text class="explorer-ocr-progress-name">{{ explorerOcr.name }}</text>
       <view class="explorer-ocr-progress-bar"><view class="explorer-ocr-progress-fill" :style="{ width: (explorerOcr.total ? Math.round(explorerOcr.index / explorerOcr.total * 100) : 0) + '%' }"></view></view>
       <component :is="'button'" type="button" class="explorer-ocr-progress-cancel" :disabled="explorerOcr.cancelling" @click="cancelExplorerOcr">{{ explorerOcr.cancelling ? $t('workbenchOps.ocrCancelling') : $t('workbenchOps.ocrCancel') }}</component>
@@ -2946,7 +2946,7 @@ import VaultWorkspace from '@/components/vault/VaultWorkspace.vue'
 import VaultSaveDialog from '@/components/vault/VaultSaveDialog.vue'
 import AssignmentsPanel from '@/components/assignments/AssignmentsPanel.vue'
 import { vaultTabMethods } from './vaultTab.js'
-import { vaultNoteNameFromMarkdown } from '@/components/vault/vaultTree.js'
+import { vaultNoteNameFromMarkdown, stripLeadingBlankLines } from '@/components/vault/vaultTree.js'
 import MessageCenterPane from '@/components/messages/MessageCenterPane.vue'
 import { messageCenterTabMethods } from './messageCenterTab.js'
 import AssistantsPane from '@/components/assistants/AssistantsPane.vue'
@@ -8732,7 +8732,8 @@ export default {
       } else if (type === 'export') {
         this.openExportDialog(msg)
       } else if (type === 'save-vault') {
-        this.openVaultSave({ markdown: (msg && msg.content) || '' }, vaultNoteNameFromMarkdown(msg && msg.content))
+        const md = stripLeadingBlankLines((msg && msg.content) || '')
+        this.openVaultSave({ markdown: md }, vaultNoteNameFromMarkdown(md))
       }
     },
 

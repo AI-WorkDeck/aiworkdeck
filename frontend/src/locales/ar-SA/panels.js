@@ -421,6 +421,7 @@ export default {
   "evNoMatchVoice": "لا يوجد صوت مطابق",
   "evRateLabel": "سرعة التشغيل",
   "evLoadingVoices": "جارٍ تحميل الأصوات…",
+  "evStartingEngine": "جارٍ بدء محرك الكلام. قد يستغرق ذلك لحظات…",
   "evFemaleVoice": "أنثى",
   "evMaleVoice": "ذكر",
   "evVoiceNextRead": "تسري تغييرات الصوت عند بدء قراءة جديدة.",

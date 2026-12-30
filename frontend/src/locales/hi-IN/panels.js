@@ -421,6 +421,7 @@ export default {
   "evNoMatchVoice": "कोई मिलान वॉइस नहीं",
   "evRateLabel": "प्लेबैक गति",
   "evLoadingVoices": "वॉइस लोड हो रहे हैं…",
+  "evStartingEngine": "स्पीच इंजन शुरू हो रहा है। इसमें थोड़ा समय लग सकता है…",
   "evFemaleVoice": "महिला",
   "evMaleVoice": "पुरुष",
   "evVoiceNextRead": "वॉइस परिवर्तन तब लागू होते हैं जब आप नई रीडिंग शुरू करते हैं।",

@@ -5,6 +5,7 @@ package com.checkba.service;
 
 import com.checkba.exception.FeatureNotConfiguredException;
 import com.checkba.exception.LocalServiceBusyException;
+import com.checkba.service.pack.LocalServiceStarter;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -31,14 +32,21 @@ public class TtsService {
 
     private static final Logger logger = LoggerFactory.getLogger(TtsService.class);
     private static final String TEMP_AUDIO_DIR = System.getProperty("java.io.tmpdir") + File.separator + "awd_tts_audio";
-    /** 冷启动首次朗读需先加载本地语音模型，默认给足 180 秒读超时（与 #2817 保持一致，可通过 external.tts.read-timeout-ms 覆盖）。 */
-    static final int DEFAULT_READ_TIMEOUT_MS = 180_000;
+    /**
+     * The first reading after kokoro-service starts also loads the model: 62-107 s on a Windows 11 PC, and an idle
+     * stop makes that happen again (dev-board#2226 / #2248). Must stay below the frontend's TTS_TIMEOUT.
+     */
+    static final int READ_TIMEOUT_MS = 180_000;
 
     private final SystemSettingService systemSettingService;
     private final int readTimeoutMs;
 
     @Value("${external.tts.local-base-url:}")
     private String defaultLocalBaseUrl;
+
+    /** dev-board#2226: starts kokoro-service on first use; a no-op outside the desktop app. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private LocalServiceStarter starter = LocalServiceStarter.NONE;
 
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -47,13 +55,13 @@ public class TtsService {
     public TtsService(SystemSettingService systemSettingService,
                       @Value("${external.tts.read-timeout-ms:180000}") int readTimeoutMs) {
         this.systemSettingService = systemSettingService;
-        this.readTimeoutMs = readTimeoutMs > 0 ? readTimeoutMs : DEFAULT_READ_TIMEOUT_MS;
+        this.readTimeoutMs = readTimeoutMs > 0 ? readTimeoutMs : READ_TIMEOUT_MS;
         this.restTemplate = buildRestTemplate(this.readTimeoutMs);
         new File(TEMP_AUDIO_DIR).mkdirs();
     }
 
     public TtsService(SystemSettingService systemSettingService) {
-        this(systemSettingService, DEFAULT_READ_TIMEOUT_MS);
+        this(systemSettingService, READ_TIMEOUT_MS);
     }
 
     int readTimeoutMs() {
@@ -93,6 +101,11 @@ public class TtsService {
         return systemSettingService.get("external.tts.localBaseUrl", defaultLocalBaseUrl);
     }
 
+    /** Null, or the sentence for the user saying that the component could not start. A custom address is not ours to start. */
+    private String startFailure(String base) {
+        return base.equals(defaultLocalBaseUrl) ? starter.ensure("kokoro-service") : null;
+    }
+
     // rate 容错解析成 Kokoro 的 speed：支持 "1.2" / "1.2x"，解析失败回 1.0
     static double parseSpeed(String rate) {
         if (rate == null || rate.isBlank()) return 1.0;
@@ -113,7 +126,12 @@ public class TtsService {
             logger.warn("TTS local base url is empty; speech component is not ready");
             return new ArrayList<>();
         }
-        try {
+        try (var lease = starter.use("kokoro-service")) {
+            String failure = startFailure(base);
+            if (failure != null) {
+                logger.warn("Speech component could not start; no voices to list");
+                return new ArrayList<>();
+            }
             ResponseEntity<String> response = restTemplate.getForEntity(base + "/v1/audio/voices", String.class);
             List<VoiceOption> result = new ArrayList<>();
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
@@ -160,7 +178,10 @@ public class TtsService {
                     LangText.of("本地语音组件未就绪：请在「系统管理 → 组件管理」下载语音组件",
                             "Local speech component is not ready: download it in Admin → Components."));
         }
-        try {
+        try (var lease = starter.use("kokoro-service")) {
+            String failure = startFailure(base);
+            // Installed but not starting: say that, not "download the component".
+            if (failure != null) throw new FeatureNotConfiguredException("tts", failure);
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
 

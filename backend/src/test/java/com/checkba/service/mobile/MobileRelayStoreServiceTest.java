@@ -65,6 +65,10 @@ class MobileRelayStoreServiceTest {
     private com.checkba.repository.MobileFileBackupRepository fileBackupRepository;
     @Autowired
     private com.checkba.repository.MobileProjectManifestRepository manifestRepository;
+    @Autowired
+    private com.checkba.repository.MobileProjectSummaryRepository summaryRepository;
+    @Autowired
+    private com.checkba.repository.MobileCalendarSnapshotRepository calendarRepository;
 
     @TempDir
     Path blobRoot;
@@ -536,5 +540,55 @@ class MobileRelayStoreServiceTest {
             assertEquals(row.getDeviceId().equals("dev-a") && row.getProjectKey().equals("42"), row.isPendingDeletion(), row.getFileId());
         assertEquals(0, service.removeDirectoryEntry(1L, "dev-a", "42"), "a retried removal is a no-op");
         assertThrows(IllegalArgumentException.class, () -> service.removeDirectoryEntry(1L, "dev-a", " "));
+    }
+
+    private void summary(Long user, String device, String key) {
+        var row = new com.checkba.model.entity.MobileProjectSummary();
+        row.setUserId(user); row.setDeviceId(device); row.setProjectKey(key); row.setProjectName("Synthetic " + key);
+        row.setSourceUpdatedAt("2026-12-01T00:00:00Z"); row.setSourceHash("h"); row.setBackupHash("h"); row.setContext("facts");
+        row.setSummary("summary"); row.setSourcesJson("[]"); row.setStatus("ready"); row.setUpdatedAt(java.time.Instant.now());
+        summaryRepository.saveAndFlush(row);
+    }
+
+    private void calendar(Long user, String device) {
+        var row = new com.checkba.model.entity.MobileCalendarSnapshot();
+        row.setUserId(user); row.setDeviceId(device); row.setSourceUpdatedAt(java.time.Instant.parse("2026-12-01T00:00:00Z"));
+        row.setSyncedAt(java.time.Instant.parse("2026-12-01T00:00:00Z"));
+        row.setEventsJson("[{\"projectKey\":\"42\",\"title\":\"gone hearing\"},{\"projectKey\":\"43\",\"title\":\"kept hearing\"}]");
+        calendarRepository.saveAndFlush(row);
+    }
+
+    /** dev-board#3020: the summary and the task titles are content of the deleted project too, whether or not it was the last one. */
+    @Test
+    void deletedDesktopProjectTakesItsSummaryAndItsCalendarEventsAndNobodyElses() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "projectSummaries", summaryRepository);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "calendarSnapshots", calendarRepository);
+        summary(1L, "dev-a", "42"); summary(1L, "dev-a", "43"); summary(1L, "dev-b", "42"); summary(2L, "dev-a", "42");
+        calendar(1L, "dev-a"); calendar(1L, "dev-b"); calendar(2L, "dev-a");
+
+        service.removeDirectoryEntry(1L, "dev-a", "42");
+        summaryRepository.flush();
+
+        assertEquals(java.util.Set.of("1 dev-a 43", "1 dev-b 42", "2 dev-a 42"), summaryRepository.findAll().stream()
+                .map(s -> s.getUserId() + " " + s.getDeviceId() + " " + s.getProjectKey()).collect(java.util.stream.Collectors.toSet()));
+        for (var row : calendarRepository.findAll()) {
+            boolean mine = row.getUserId() == 1L && row.getDeviceId().equals("dev-a");
+            assertEquals(mine, !row.getEventsJson().contains("gone hearing"), row.toString());
+            assertTrue(row.getEventsJson().contains("kept hearing"), row.toString());
+            assertEquals(java.time.Instant.parse("2026-12-01T00:00:00Z"), row.getSourceUpdatedAt(), "the next desktop snapshot must still be accepted");
+        }
+    }
+
+    /**
+     * dev-board#3020: a project missing from a pushed list is not known to be deleted (cut off at the cap, another
+     * instance under the same relay identity), and a deleted backup cannot be told from one the user still wants.
+     */
+    @Test
+    void aProjectThatIsOnlyMissingFromAPushedListKeepsItsBackups() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "fileBackups", fileBackupRepository);
+        service.replaceDirectory(1L, "dev-a", "MacBook", List.of(new MobileRelayStoreService.DirEntry("42", "a"), new MobileRelayStoreService.DirEntry("43", "b")));
+        backup("dev-a", "42", "1");
+        service.replaceDirectory(1L, "dev-a", "MacBook", List.of(new MobileRelayStoreService.DirEntry("43", "b")));
+        assertFalse(fileBackupRepository.findByUserId(1L).get(0).isPendingDeletion());
     }
 }

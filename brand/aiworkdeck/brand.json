@@ -72,7 +72,8 @@
         "governingLaw": { "zh": "中华人民共和国内地法律", "en": "the laws of mainland China" },
         "termsEffective": "2026-08-08",
         "privacyEffective": "2026-12-22",
-        "crossBorderConsent": true
+        "crossBorderConsent": true,
+        "aigcProducer": "北京京微资易科技有限公司"
       }
     },
     "intl": {

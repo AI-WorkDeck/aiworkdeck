@@ -38,7 +38,7 @@ export default {
   noBalanceOtherNoTopUp: "The account balance of the publisher, {name}, is too low, so client questions now go to the lawyer. Please contact the operator of this service.",
   updates: {
     count: 'Notes changed since publishing: {count}. Clients still see the version published {time}.',
-    blocked: 'Published notes now kept from AI: {count}. Clients may still see that older content. Once you update, the assistant stops using these notes; you can also pause it first.',
+    blocked: 'Published notes now kept from cloud AI: {count}. Clients may still see that older content. Once you update, the assistant stops using these notes; you can also pause it first. Folders set to “Local AI only” must be deselected before you can update.',
     unknown: "Can't tell whether the notes have changed. Update once from this computer with the current vault, and changes will be compared from then on.",
     unreadable: "Notes that can't be read right now: {count}. Whether they changed is unknown; they are compared again once they can be read.",
     failed: "Couldn't check the notes for updates this time. Trying again shortly.",
@@ -160,6 +160,7 @@ export default {
     you: 'You',
     failed: "This question wasn't answered; please ask again",
     unavailable: 'The AI assistant is unavailable right now',
+    caseClosed: 'This case has been closed, so the AI assistant can no longer be used. Please contact your lawyer directly.',
     tooLong: 'A question can have at most {count} characters',
   },
 }

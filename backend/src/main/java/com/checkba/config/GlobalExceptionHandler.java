@@ -406,6 +406,15 @@ public class GlobalExceptionHandler {
             log.debug("Client disconnected before the response was written: {}", e.toString());
             return null;
         }
+        // dev-board#3020：案卷在保存途中被删。持久层提交时会把原因包好几层，所以在兜底里认。
+        var gone = com.checkba.exception.ProjectDeletedException.in(e);
+        if (gone != null) {
+            Map<String, Object> result = new HashMap<>();
+            result.put("code", 1);
+            result.put("reason", com.checkba.exception.ProjectDeletedException.REASON);
+            result.put("message", gone.getMessage());
+            return ResponseEntity.ok().body(result);
+        }
         if (phoneRequest()) log.error("Phone request failed: {}", e.getClass().getName());
         else log.error("GlobalExceptionHandler caught Exception: {} {}", route(), LogSafe.why(e), LogSafe.trace(e));
         Map<String, Object> result = new HashMap<>();

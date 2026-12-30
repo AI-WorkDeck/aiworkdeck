@@ -1024,7 +1024,7 @@ public class LocalProjectService {
                     for (int i = 1; i < group.size(); i++) {
                         ProjectFile dup = group.get(i);
                         idsToPurge.add(dup.getId());
-                        if (ProjectFileAccessService.canAiRead(canonical) && !ProjectFileAccessService.canAiRead(dup)) {
+                        if (!ProjectFileAccessService.isAiMarked(canonical) && ProjectFileAccessService.isAiMarked(dup)) {
                             ProjectFileAccessService.inheritAiBlock(canonical, dup);
                             newlyKeptFromAi.add(canonical);
                         }

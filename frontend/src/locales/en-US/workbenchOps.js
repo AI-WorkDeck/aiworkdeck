@@ -79,6 +79,7 @@ export default {
   fileMoveOccupied: 'This file may be in use and could not be moved',
   filesMoveOccupiedCount: '{count} file(s) may be in use and could not be moved',
   ocrProgress: 'Recognizing {index}/{total}',
+  ocrStartingEngine: 'Starting on-device recognition…',
   ocrCancel: 'Cancel',
   ocrCancelling: 'Cancelling…',
   ocrBatchBusy: 'A recognition batch is already running; wait for it or cancel it',

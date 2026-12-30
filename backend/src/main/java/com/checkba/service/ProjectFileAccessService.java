@@ -101,9 +101,62 @@ public class ProjectFileAccessService {
 
     // ---- dev-board#2801: files the AI may not read. This is the only place that decides. ----
 
+    /**
+     * Places on the disk that only an AI on this computer may read: listed folders of the team vault (dev-board#3009).
+     * Files are read without knowing which AI will see them, so in such a place they are kept from every AI.
+     */
+    public interface LocalAiPlaces {
+        boolean covers(Path path);
+        boolean covers(ProjectFile file);
+        /** Whether files of this project can lie in such a place at all. */
+        boolean concerns(Long projectId);
+        /** Whether such a place lies in this project's folder, or the project's folder in such a vault. */
+        boolean overlaps(Long projectId);
+        /** The same question, for a caller that tells the two apart: throws when it could not be looked up, where {@link #overlaps} says yes. */
+        boolean overlapsOrThrow(Long projectId);
+    }
+
+    private static volatile LocalAiPlaces localAiPlaces;
+
+    public static void setLocalAiPlaces(LocalAiPlaces places) {
+        localAiPlaces = places;
+    }
+
+    public static void clearLocalAiPlaces(LocalAiPlaces places) {
+        if (localAiPlaces == places) localAiPlaces = null;
+    }
+
+    /** Whether this project's folder has places that only an AI on this computer may read, so its history may name them. */
+    public static boolean hasLocalAiPlace(Long projectId) {
+        LocalAiPlaces places = localAiPlaces;
+        return places != null && places.overlaps(projectId);
+    }
+
+    /** {@link #hasLocalAiPlace}, but throws when it could not be looked up. Whoever asks must then act as if it had. */
+    public static boolean hasLocalAiPlaceOrThrow(Long projectId) {
+        LocalAiPlaces places = localAiPlaces;
+        return places != null && places.overlapsOrThrow(projectId);
+    }
+
+    /** Whether the file or folder is kept from the AI by where it lies; then the folder's name is not listed either. */
+    public static boolean inLocalAiPlace(ProjectFile file) {
+        LocalAiPlaces places = localAiPlaces;
+        return places != null && places.covers(file);
+    }
+
+    private static boolean inLocalAiPlace(Path path) {
+        LocalAiPlaces places = localAiPlaces;
+        return places != null && places.covers(path);
+    }
+
     /** Independent of who is asking: a marked file, a mapping list and recovery material are never for the AI. */
     public static boolean canAiRead(ProjectFile file) {
-        return file != null && !Boolean.TRUE.equals(file.getAiBlocked()) && !isRecoveryMaterial(file);
+        return file != null && !isAiMarked(file) && !inLocalAiPlace(file);
+    }
+
+    /** The file's own mark, wherever it lies: for code that stores or carries marks. Whether the AI may read is {@link #canAiRead}. */
+    public static boolean isAiMarked(ProjectFile file) {
+        return file != null && (Boolean.TRUE.equals(file.getAiBlocked()) || isRecoveryMaterial(file));
     }
 
     private static boolean isRecoveryMaterial(ProjectFile file) {
@@ -115,6 +168,26 @@ public class ProjectFileAccessService {
     public static String aiBlockedNotice() {
         return LangText.of("这份文件已设为不给 AI 看，请用脱敏后的那份，或在文件上改回来。",
                 "This file is set as not for the AI. Use the redacted copy, or change the setting on the file.");
+    }
+
+    /** The same for a file kept from the AI by its folder: there is nothing to change on the file. */
+    public static String localAiPlaceNotice() {
+        return LangText.of("这份文件在知识库里设为“只用本机 AI”的文件夹中，不给 AI 看。目前本机 AI 也只能读其中的笔记，不能读 Word、PDF 等文件。",
+                "This file is in a knowledge base folder set to local AI only, so it is not given to the AI. For now, a local AI can read only the notes there, not Word, PDF or other files.");
+    }
+
+    /** The same for the versions of a project that holds such a folder. */
+    public static String localAiHistoryNotice() {
+        return LangText.of("这个项目里有知识库设为“只用本机 AI”的文件夹，版本记录不给 AI 看。",
+                "This project holds a knowledge base folder set to local AI only, so its version history is not given to the AI.");
+    }
+
+    /** Moved out by an AI or a plugin, a file would lose the protection of its folder; renamed, the folder would be missing. */
+    public static void requireNotLocalAiPlace(ProjectFile file) {
+        if (inLocalAiPlace(file)) {
+            throw new IllegalArgumentException(LangText.of("它在知识库里设为“只用本机 AI”的文件夹中，只能由你自己移动或改名。",
+                    "It is in a knowledge base folder set to local AI only, so only you can move or rename it."));
+        }
     }
 
     /** What the AI gets when nobody can tell whether the file is kept from it. */
@@ -163,6 +236,7 @@ public class ProjectFileAccessService {
 
     public static String aiRefusal(ProjectFile file, ProjectFileRepository files) {
         if (canAiRead(file)) return null;
+        if (file != null && !isAiMarked(file)) return localAiPlaceNotice();
         ProjectFile copy = redactedCopy(file, files);
         if (copy == null) return aiBlockedNotice();
         return aiBlockedNotice() + LangText.of("脱敏后的文件：" + copy.getName() + "（fileId=" + copy.getId() + "）",
@@ -189,7 +263,9 @@ public class ProjectFileAccessService {
     }
 
     public static List<ProjectFile> aiBlockedFiles(Long projectId, ProjectFileRepository files) {
-        return files.findAiBlockedCandidates(projectId).stream().filter(f -> !canAiRead(f)).toList();
+        LocalAiPlaces places = localAiPlaces;
+        if (places == null || !places.concerns(projectId)) return files.findAiBlockedCandidates(projectId).stream().filter(f -> !canAiRead(f)).toList();
+        return files.findByProjectId(projectId).stream().filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !canAiRead(f)).toList(); // its files carry no mark
     }
 
     /**
@@ -264,7 +340,7 @@ public class ProjectFileAccessService {
                 // the row points at nothing on this machine, so there is nothing to read either
             }
         }
-        return path -> SensitiveRecoveryKit.isRecoveryFile(path.getFileName().toString())
+        return path -> SensitiveRecoveryKit.isRecoveryFile(path.getFileName().toString()) || inLocalAiPlace(path)
                 || !blocked.isEmpty() && blocked.contains(real(path));
     }
 
@@ -283,7 +359,7 @@ public class ProjectFileAccessService {
                 loose.add(real(Path.of(outside)));
             }
         }
-        return any.or(path -> !loose.isEmpty() && loose.contains(real(path)));
+        return any.or(ProjectFileAccessService::inLocalAiPlace).or(path -> !loose.isEmpty() && loose.contains(real(path)));
     }
 
     /** {@link #aiRefusal(ProjectFile)} for a blocked file found by its path. */
@@ -296,6 +372,7 @@ public class ProjectFileAccessService {
                 // not on this machine, so not the file being read
             }
         }
+        if (inLocalAiPlace(path)) return localAiPlaceNotice();
         return aiBlockedNotice();
     }
 

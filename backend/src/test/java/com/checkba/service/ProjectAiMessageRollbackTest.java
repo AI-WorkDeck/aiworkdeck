@@ -248,4 +248,22 @@ class ProjectAiMessageRollbackTest {
         assertEquals(4, remaining(a1).size());
         assertEquals(2, remaining(a2).size());
     }
+
+    /** dev-board#3009: a turn undone right after it read a closed note is not learned from; the mark arrives during the read. */
+    @Test
+    void anUndoneTurnFromClosedNotesIsNotLearnedFrom() {
+        var evolution = mock(com.checkba.service.ai.harness.HarnessEvolutionService.class);
+        service.setHarnessEvolutionService(evolution);
+        LocalDateTime t = LocalDateTime.of(2026, 12, 29, 10, 0, 0);
+        row("conv-1", "USER", "看笔记", "req-1", t);
+        row("conv-1", "ASSISTANT", "SYNTHETIC-NOTE-3009", null, t.plusSeconds(3));
+        var read = new java.util.concurrent.atomic.AtomicBoolean();
+        when(repository.findByConversationIdOrderByCreatedAtAsc("conv-1")).thenAnswer(i -> { read.set(true); return List.copyOf(rows); });
+        when(repository.existsByConversationIdAndLocalOnlyTrue("conv-1")).thenAnswer(i -> read.get());
+
+        service.rollbackWithArchive("conv-1", null, "req-1", 9L);
+
+        assertTrue(read.get());
+        org.mockito.Mockito.verifyNoInteractions(evolution);
+    }
 }

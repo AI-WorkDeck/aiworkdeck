@@ -32,7 +32,7 @@ PdfTools 3
 PdfVisualTools 1
 PluginDevService 3
 PluginHostImpl 3
-PptxTools 8
+PptxTools 6
 ProjectFileAccessService 2
 ProjectFileController 2
 ProjectFileService 22
@@ -79,6 +79,7 @@ Pdfbox3TikaPdfParser 1
 PkulawChannel 1
 PlatformAiChannel 1
 PlatformGatewayBidLeadAdapter 1
+PlatformOfferedModels 1
 PlatformServiceController 1
 PluginBundledInstaller 5
 PluginContributionService 1
@@ -145,7 +146,9 @@ ProjectFilePdfLocateController 1
 ProjectFilePdfService 2
 ProjectObjectTransferService 5
 ProjectRepoService 14
-ProjectService 2
+PluginCaseFiles 1
+ProjectCleanupService 1
+ProjectService 1
 ProvenanceService 1
 RepoGcStamp 6
 RetainedOriginalStore 14
@@ -187,6 +190,8 @@ MeetingTranscriptionService 4
 VaultService 10
 VaultSyncEngine 4
 VaultSyncState 3
+# VaultLocalAiFolders does not check the mark: it reads the list of closed folders, the names in a folder and file attributes, never a note, and answers only which places are closed.
+VaultLocalAiFolders 4
 
 [a phone capture while it is uploaded, before it has a record that could be marked]
 MobileCaptureOrganizationEngine 4

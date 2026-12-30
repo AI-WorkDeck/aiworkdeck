@@ -386,6 +386,7 @@ export default {
   "evNoMatchVoice": "Nenhuma voz correspondente",
   "evRateLabel": "Velocidade de reprodução",
   "evLoadingVoices": "Carregando vozes…",
+  "evStartingEngine": "Iniciando o mecanismo de fala. Isso pode levar alguns instantes…",
   "evFemaleVoice": "Feminina",
   "evMaleVoice": "Masculina",
   "evVoiceNextRead": "As alterações de voz são aplicadas ao iniciar uma nova leitura.",
