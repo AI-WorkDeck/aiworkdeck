@@ -318,11 +318,16 @@ public class VaultLocalAiFolders implements ProjectFileAccessService.LocalAiPlac
 
     @Override
     public boolean coversProject(Long projectId) {
+        // Asked for something new at the top of the folder: a vault's own root never counts as covered
+        return coversIn(projectId, "dictation.wav");
+    }
+
+    @Override
+    public boolean coversIn(Long projectId, String relative) {
         if (projectId == null || !localMode) return false;
         try {
             storage.hasLocalRootForVersionLock(projectId); // a failed lookup must not pass for "no folder of its own"
-            // Asked for something new at the top of the folder: a vault's own root never counts as covered
-            return covers(storage.projectRoot(projectId).resolve("dictation.wav"));
+            return covers(storage.projectRoot(projectId).resolve(relative));
         } catch (StorageException | InvalidPathException nowhere) {
             return nowhere.getCause() != null ? failed("project", nowhere) : anywhere();
         } catch (RuntimeException e) {

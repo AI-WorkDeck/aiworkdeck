@@ -1423,6 +1423,8 @@ public class MobileRelayClientService {
             if (uid != null) entry.put("projectUid", uid);
             Long cloudId = cloudProjectId(p);
             if (cloudId != null) entry.put("cloudProjectId", cloudId);
+            Boolean restricted = com.checkba.service.ProjectFileAccessService.capturesRestricted(p.getId());
+            if (restricted != null) entry.put("uploadRestricted", restricted);
         }
         // Never rebind the credential mid-operation, including the directory prerequisite.
         HttpResponse<String> response = catalogExchange(session, "PUT", "/api/mobile/projects", mapper.writeValueAsString(body));
@@ -1508,6 +1510,7 @@ public class MobileRelayClientService {
             body.put("deviceId", deviceId());
             body.put("deviceName", deviceName());
             ArrayNode arr = body.putArray("projects");
+            Map<Long, Boolean> policy = new HashMap<>();
             for (Project p : projects) {
                 if (p.getId() == null || p.getName() == null || p.isLooseFileWorkspace() || p.isAssistantWorkspace()) continue;
                 ObjectNode e = arr.addObject();
@@ -1519,6 +1522,9 @@ public class MobileRelayClientService {
                 if (uid != null) e.put("projectUid", uid);
                 Long cloudId = cloudProjectId(p);
                 if (cloudId != null) e.put("cloudProjectId", cloudId);
+                Boolean restricted = com.checkba.service.ProjectFileAccessService.capturesRestricted(p.getId());
+                if (restricted != null) e.put("uploadRestricted", restricted);
+                policy.put(p.getId(), restricted);
             }
             // 空清单不推送：同一台机器上 e2e/dev/优化者等多个后端实例共享同一份
             // ${awd.data-dir}/mobile-relay.json 的 relay 身份，测试实例本地库是空的，
@@ -1529,11 +1535,15 @@ public class MobileRelayClientService {
             }
             String payload = mapper.writeValueAsString(body);
             String hash = sha256(payload);
-            if (hash.equals(lastPushedHash)) return;
+            if (hash.equals(lastPushedHash)) {
+                reportedUploadPolicy = policy;
+                return;
+            }
 
             HttpResponse<String> resp = authed("PUT", "/api/mobile/projects", payload);
             if (okEnvelope(resp)) {
                 lastPushedHash = hash;
+                reportedUploadPolicy = policy;
                 // 尽调 P3#5：服务端超过 MAX_DIR_ENTRIES 时不再整批拒绝，改成截断 + 明确
                 // 报告 truncated——这里必须读出来单独吼一句，不能让"HTTP 2xx = 全部同步
                 // 成功"这个默认假设吞掉"其实只同步了前 1000 个"这件事。
@@ -1553,6 +1563,26 @@ public class MobileRelayClientService {
             }
         } catch (Exception e) {
             log.warn("手机同步：目录推送异常（下轮重试）", e);
+        }
+    }
+
+    /** What the cloud was last told about phone uploads, by project. */
+    private volatile Map<Long, Boolean> reportedUploadPolicy = Map.of();
+
+    /** dev-board#484: a matter that has become restricted must not wait for the ten-minute push. */
+    void reportChangedUploadPolicy() {
+        try {
+            Map<Long, Boolean> told = reportedUploadPolicy;
+            for (Project p : projectRepository.findByUserIdOrderByCreatedAtDesc(localIdentityService.localUserId())) {
+                if (p.getId() == null || p.getName() == null || p.isLooseFileWorkspace() || p.isAssistantWorkspace()) continue;
+                Boolean now = com.checkba.service.ProjectFileAccessService.capturesRestricted(p.getId());
+                if (now == null) return;
+                if (now.equals(told.get(p.getId()))) continue;
+                pushDirectory();
+                return;
+            }
+        } catch (RuntimeException e) {
+            log.warn("Phone upload policy not reported, will retry: {}", LogSafe.why(e));
         }
     }
 
@@ -1596,6 +1626,7 @@ public class MobileRelayClientService {
                 // @Scheduled——放 finally 而不是紧跟 try-catch 之后，是因为上面 try 块里
                 // 有好几处 return（空收件箱/响应异常），那些 return 会直接跳出整个方法，
                 // 不放 finally 的话大多数轮次（收件箱通常是空的）根本轮不到这一句。
+                reportChangedUploadPolicy();
                 pollTransferCommands();
                 pollMediaMoves();
                 // 插件对话镜像（dev-board#298）同理挂在 finally：早 return 不能把它饿死。

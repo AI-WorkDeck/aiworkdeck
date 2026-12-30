@@ -14,6 +14,17 @@
 - 既有移动协议的新目标UUID会在校验移动意图、尺寸与SHA256后继承源的整理快照，即使目标上传 `organize=false` 也不丢原生成名/标签、不再调用模型；新归档后缀按目标UUID生成。源字节已变化时不复制旧分析。这里继承的是服务端冻结的AI结果，不代表桌面后续人工改名/手动标签已能跨端同步。
 - 回归入口：`MobileApiContractTest`（开关、账户隔离、并发、中断恢复、真实云归档标签与字节），`MobileRelayClientHttpTest`（标签失败后ACK重试），`MobileCaptureOrganizationEngineTest` / `VoiceDictationServiceTest`（有界多模态与本机HTTP替身），`AccountDeletionServiceTest`（派生记录清理）。合成模型响应不代表真实模型识别质量或正式手机包验收。
 
+## 手机上传许可（dev-board#484，2026-12-29）
+
+- 「只用本机 AI」的案卷，照片和录音不经云端上传。判断在桌面端：`ProjectFileAccessService.capturesRestricted` 查案卷目录和现场影像、现场录音两个文件夹，随目录推送带 `uploadRestricted`；查不出时不带这个字段，不能当作 false。规则变了由 `pollInbox` 每分钟比对一次后立即重推。
+- 云端存在 `mobile_upload_restriction`（`MobileUploadPolicyService`），**只认最后一次上报**：清单里没有该字段或没有该案卷都不改，案卷在电脑上删除也只标 `removed`。`deviceId=cloud` 按云端编号和 `projectUid` 查全部电脑，任一受限即拒。
+- 新版手机每次上传前取 `POST /api/mobile/media/permits`，放进 `X-Upload-Permit`。许可不是密钥，只写明账户、电脑、案卷、类型和规则版本，每次都重新判断；规则变过，旧许可作废。
+- 判断点：`MobileUploadPermitFilter`（解析 multipart 之前，这里不能读请求参数，读了就会把整件写到临时文件）→ 控制器（`organize` 预读之前）→ `storeMediaTx` / `MobileCloudCaptureService.store` 写盘之前 → 整理引擎每次送模型之前。新增收件入口也要调 `requireOpen`。
+- 不带许可的旧手机：已知受限拒收，不知道的照旧收；`mobile.upload-permit-required` 打开后一律拒收，打开条件见 `deploy/cloud/README.md`。**对外不要写「受限案卷一定传不上去」**。
+- 拒收一律 HTTP 200 + `code:1` + `kind` + `message`：旧版四端只在这种形状下显示 `message` 原文，HTTP 4xx 只有通用错误，`4010` 会登出。
+- `mediaType=document`（插件镜像）不是采集件，不受案卷限制，但开关打开后同样要带许可。
+- 回归入口：`MobileUploadPermitTest`（真实 HTTP）、`MobileApiContractTest.uploadPermitsAndRefusalsMatchTheContract`、`MobileRelayClientHttpTest.theDirectorySaysWhetherAMatterTakesPhoneUploads`。
+
 ## 手机全局队列归档移动（dev-board#1607，2026-10-29）
 
 - `POST /api/mobile/media/moves` 先登记不可变 `{requestId,sourceClientMediaId,targetClientMediaId,sourceDeviceId,sourceProjectKey,targetDeviceId,targetProjectKey,sha256,fileSize}`。手机在首次请求前按账户持久化两个新 UUID，登记确认后才以 `targetClientMediaId` 走既有媒体上传。不能重写旧 clientMediaId 的目标，也不使用会收费的 PULL/PUSH。手机须保留原件，直到 `DONE` 才更新队列归属。

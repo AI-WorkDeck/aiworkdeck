@@ -40,6 +40,8 @@ public class MobileCaptureOrganizationService {
     private final TagService tags;
     private final FileTagService fileTags;
     private final TransactionTemplate transaction;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private MobileUploadPolicyService uploadPolicy;
 
     public MobileCaptureOrganizationService(MobileCaptureOrganizationRepository records,UserRepository users,
             ProjectRepository projects,MobileProjectDirRepository directories,MobileMediaInboxRepository inbox,
@@ -78,7 +80,8 @@ public class MobileCaptureOrganizationService {
         String fingerprint=hash(content);
         MobileCaptureOrganizationEngine.Result result;
         try {
-            result=engine.analyze(user,content,name,mediaType,capturedAt);
+            result=engine.analyze(user,content,name,mediaType,capturedAt,
+                    ()->uploadPolicy==null || !uploadPolicy.restricted(user,device,project,mediaType));
         } catch(RuntimeException failure) {
             result=new MobileCaptureOrganizationEngine.Result("failed",safeName(name),List.of(),Map.of());
         }

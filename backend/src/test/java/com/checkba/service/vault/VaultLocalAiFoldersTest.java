@@ -551,6 +551,7 @@ class VaultLocalAiFoldersTest {
         assertTrue(folders.coversProject(1L));
         assertFalse(folders.coversProject(2L));
         assertFalse(folders.coversProject(3L), "only a folder of it is closed");
+        assertTrue(folders.coversIn(3L, "Matters/new.wav") && !folders.coversIn(3L, "Other/new.wav"));
         write("{");
         assertTrue(folders.coversProject(1L) && folders.coversProject(3L), "the list cannot be read");
         when(storage.hasLocalRootForVersionLock(2L)).thenThrow(new IllegalStateException("database away"));

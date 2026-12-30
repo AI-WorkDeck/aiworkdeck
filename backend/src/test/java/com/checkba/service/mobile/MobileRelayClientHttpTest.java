@@ -518,6 +518,35 @@ class MobileRelayClientHttpTest {
     }
 
     @Test
+    @DisplayName("The cloud is told whether a matter takes phone uploads, and told again within a minute when that changes (dev-board#484)")
+    void theDirectorySaysWhetherAMatterTakesPhoneUploads() {
+        var held = (com.checkba.service.ProjectFileAccessService.LocalAiPlaces) org.springframework.test.util.ReflectionTestUtils
+                .getField(com.checkba.service.ProjectFileAccessService.class, "localAiPlaces");
+        if (held != null) com.checkba.service.ProjectFileAccessService.clearLocalAiPlaces(held);
+        var places = mock(com.checkba.service.ProjectFileAccessService.LocalAiPlaces.class);
+        try {
+            MobileRelayClientService svc = service();
+            svc.pushDirectory();
+            assertFalse(dirBodies.get(0).contains("uploadRestricted"), "this computer cannot say");
+
+            com.checkba.service.ProjectFileAccessService.setLocalAiPlaces(places);
+            svc.pollInbox();
+            assertEquals(2, dirBodies.size());
+            assertTrue(dirBodies.get(1).contains("\"uploadRestricted\":false"));
+            svc.pollInbox();
+            assertEquals(2, dirBodies.size(), "nothing new to say");
+
+            when(places.coversIn(eq(42L), startsWith("现场录音/"))).thenReturn(true);
+            svc.pollInbox();
+            assertEquals(3, dirBodies.size());
+            assertTrue(dirBodies.get(2).contains("\"uploadRestricted\":true"));
+        } finally {
+            com.checkba.service.ProjectFileAccessService.clearLocalAiPlaces(places);
+            if (held != null) com.checkba.service.ProjectFileAccessService.setLocalAiPlaces(held);
+        }
+    }
+
+    @Test
     @DisplayName("助理自有工作区不进手机目录：与正式项目并存时只推正式项目，只有它时一条都不发")
     void pushDirectoryLeavesOutAssistantWorkspaces() {
         Project home = new Project();

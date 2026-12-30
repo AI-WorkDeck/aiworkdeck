@@ -98,12 +98,18 @@ public class MobileCaptureOrganizationEngine {
     public static final String REASON_CONSENT = com.checkba.service.ai.CrossBorderConsentService.REASON;
 
     public Result analyze(Long userId, MultipartFile file, String originalName, String mediaType, LocalDateTime capturedAt) {
+        return analyze(userId, file, originalName, mediaType, capturedAt, () -> true);
+    }
+
+    /** mayRead is asked again right before anything goes to a model (dev-board#484). */
+    public Result analyze(Long userId, MultipartFile file, String originalName, String mediaType, LocalDateTime capturedAt,
+                          java.util.function.BooleanSupplier mayRead) {
         int budget = "audio".equals(mediaType) ? 60 : 30;
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(budget);
         String language = LangText.localeCode();
         Future<Result> future;
         try { future = workers.submit(() -> PlatformAiUserScope.call(userId,
-                () -> AppLanguageScope.call(language, () -> analyzeInScope(userId, file, originalName, mediaType, capturedAt, deadline)))); }
+                () -> AppLanguageScope.call(language, () -> analyzeInScope(userId, file, originalName, mediaType, capturedAt, deadline, mayRead)))); }
         catch (RejectedExecutionException busy) { return unchanged("skipped", originalName); }
         try { return future.get(budget, TimeUnit.SECONDS); }
         catch (InterruptedException interrupted) {
@@ -114,7 +120,7 @@ public class MobileCaptureOrganizationEngine {
     }
 
     private Result analyzeInScope(Long user, MultipartFile file, String original, String media,
-                                  LocalDateTime capturedAt, long deadline) {
+                                  LocalDateTime capturedAt, long deadline, java.util.function.BooleanSupplier mayRead) {
         try {
             List<Content> input = new ArrayList<>();
             String text = null;
@@ -137,7 +143,7 @@ public class MobileCaptureOrganizationEngine {
                 coverage = "sampled_frames:" + frames.size();
             } else if ("audio".equals(media)) {
                 byte[] sample = audioSample(file, deadline);
-                if (sample == null) return unchanged("skipped", original);
+                if (sample == null || !mayRead.getAsBoolean()) return unchanged("skipped", original);
                 var transcription = dictation.transcribeSample(user, Base64.getEncoder().encodeToString(sample),
                         "wav", 30_000, Duration.ofMillis(Math.min(35000, remaining(deadline).toMillis())), 1200);
                 if (transcription.tokenUsage() != null)
@@ -149,7 +155,7 @@ public class MobileCaptureOrganizationEngine {
                 coverage = "audio_prefix_at_most_30s";
             } else return unchanged("skipped", original);
             Duration remaining = remaining(deadline);
-            if (remaining.toMillis() < 1000) return unchanged("skipped", original);
+            if (remaining.toMillis() < 1000 || !mayRead.getAsBoolean()) return unchanged("skipped", original);
             var model = com.checkba.service.ai.ConsentExemption.call(() -> models.getPlatformAuxChatModel(remaining, 700, !"audio".equals(media)));
             var response = model.model().generate(List.of(SystemMessage.from(PROMPT + LangText.of("\n用中文提供描述与主题标签；主体名称和编号按材料原文保留。", "\nUse English descriptions and topic tags; preserve names and numbers exactly as written in the material.")), UserMessage.from(input)));
             if (response != null && response.tokenUsage() != null)

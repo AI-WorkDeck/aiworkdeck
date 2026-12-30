@@ -7,6 +7,7 @@ import com.checkba.exception.UnauthorizedException;
 import com.checkba.model.entity.MobileMediaInbox;
 import com.checkba.service.LangText;
 import com.checkba.service.mobile.MobileRelayStoreService;
+import com.checkba.service.mobile.MobileUploadPolicyService;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.InputStreamResource;
@@ -44,6 +45,8 @@ public class MobileRelayController {
     private com.checkba.service.mobile.MobileCloudCaptureService cloudCaptures;
     @org.springframework.beans.factory.annotation.Autowired
     private com.checkba.service.mobile.MobileCaptureOrganizationService captureOrganization;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.checkba.service.mobile.MobileUploadPolicyService uploadPolicy;
 
     public MobileRelayController(MobileRelayStoreService store) {
         this.store = store;
@@ -128,6 +131,7 @@ public class MobileRelayController {
             private Long cloudProjectId;
             private String projectType;
             private Boolean owned;
+            private Boolean uploadRestricted;
         }
     }
 
@@ -143,7 +147,7 @@ public class MobileRelayController {
         List<MobileRelayStoreService.DirEntry> entries = new ArrayList<>();
         if (request.getProjects() != null) {
             for (DirectoryRequest.Entry e : request.getProjects()) {
-                if (e != null) entries.add(new MobileRelayStoreService.DirEntry(e.getKey(), e.getName(), e.getProjectUid(), e.getCloudProjectId(), e.getProjectType(), e.getOwned()));
+                if (e != null) entries.add(new MobileRelayStoreService.DirEntry(e.getKey(), e.getName(), e.getProjectUid(), e.getCloudProjectId(), e.getProjectType(), e.getOwned(), e.getUploadRestricted()));
             }
         }
         MobileRelayStoreService.DirectoryReplaceResult result =
@@ -179,6 +183,21 @@ public class MobileRelayController {
         return store.listDevices(requireUser(sessionId));
     }
 
+    @Data
+    public static class PermitRequest {
+        private String deviceId;
+        private String projectKey;
+        private String mediaType;
+    }
+
+    /** Phone: may a file of this kind go to this matter through the cloud? Asked before the file is sent (dev-board#484). */
+    @PostMapping("/media/permits")
+    public Map<String, Object> uploadPermit(@RequestBody PermitRequest request,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        return Map.of("code", 0, "permit", uploadPolicy.permit(requireUser(sessionId),
+                request.getDeviceId(), request.getProjectKey(), request.getMediaType()));
+    }
+
     /** 手机端：上传一件现场影像到中转区（幂等键 clientMediaId）。 */
     @PostMapping("/media")
     public Map<String, Object> uploadMedia(
@@ -190,11 +209,14 @@ public class MobileRelayController {
             @RequestParam("mediaType") String mediaType,
             @RequestParam(value = "capturedAt", required = false) String capturedAt,
             @RequestParam(value = "organize", required = false, defaultValue = "false") boolean organize,
+            @RequestHeader(value = MobileUploadPolicyService.HEADER, required = false) String permit,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = requireUser(sessionId);
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException(LangText.of("未找到文件", "No file provided"));
         }
+        MobileUploadPolicyService.Refusal refusal = uploadPolicy.beforeStoring(userId, deviceId, projectKey, mediaType, permit);
+        if (refusal != null) return refusal.envelope();
         LocalDateTime captured = parseCapturedAt(capturedAt);
         Map<String,Object> organization=captureOrganization.prepare(userId,deviceId,projectKey,clientMediaId,
                 fileName,mediaType,captured,file,organize);

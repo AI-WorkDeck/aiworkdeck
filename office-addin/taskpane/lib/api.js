@@ -242,10 +242,18 @@ export async function uploadRelayDocument({ serverUrl, token }, { bytes, fileNam
   form.append('clientMediaId', clientMediaId)
   form.append('fileName', fileName)
   form.append('mediaType', 'document')
+  // A server from before upload permits (dev-board#484) does not know the address; then the file goes as it always did.
+  const asked = await cloudFetch(`${base}/api/mobile/media/permits`, {
+    method: 'POST',
+    headers: headers(token),
+    body: JSON.stringify({ deviceId, projectKey, mediaType: 'document' })
+  })
+  const permit = asked.ok ? await asked.json() : null
+  if (permit && permit.code !== 0) throw new Error(permit.message || t('apiBadResponseFormat'))
   const resp = await cloudFetch(`${base}/api/mobile/media`, {
     method: 'POST',
     // multipart 边界由浏览器生成，不能手写 Content-Type
-    headers: { 'X-Session-Id': token || '', ...langHeader() },
+    headers: { 'X-Session-Id': token || '', ...(permit ? { 'X-Upload-Permit': permit.permit } : {}), ...langHeader() },
     body: form
   })
   if (!resp.ok) throw new Error(t('apiConnectFailedHttp', { status: resp.status }))
