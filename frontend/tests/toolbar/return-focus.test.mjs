@@ -74,3 +74,41 @@ test('nothing is sent once the toolbar is gone', async () => {
   await later()
   assert.deepEqual(emitted, [])
 })
+
+test('a click elsewhere right after a button, before the keyboard went back, is respected', async () => {
+  const { vm, emitted } = fixture()
+  vm.onToolbarClick(target())
+  vm.onDocMouseDown({ target: { closest: () => null } }) // the AI panel's Send, a dialog button
+  await later()
+  assert.deepEqual(emitted, [])
+})
+
+test('menus closed because the window lost the focus do not pull the keyboard back', async () => {
+  const { vm, emitted, options } = fixture()
+  const onBlur = [...options.mounted.toString().matchAll(/window\.addEventListener\('blur', this\.(\w+)\)/g)].map(m => m[1])
+  for (const name of onBlur) assert.ok(options.beforeUnmount.toString().includes(`window.removeEventListener('blur', this.${name})`))
+  vm.setMenu('page')
+  vm.onToolbarClick(target())
+  await later()
+  for (const name of onBlur) vm[name]()
+  options.watch.menu.call(vm, '', 'page')
+  await later()
+  assert.equal(vm.menu, '')
+  assert.deepEqual(emitted, [])
+})
+
+test('until the keyboard is back the toolbar says so, but not with a menu, the fonts panel or a slide show open', async () => {
+  const { vm } = fixture()
+  assert.equal(vm.isReturningFocus(), false)
+  vm.onToolbarClick(target())
+  assert.equal(vm.isReturningFocus(), true)
+  for (const [key, on, off] of [['menu', 'insert', ''], ['systemFontsOpen', true, false], ['slideshowRunning', true, false]]) {
+    vm[key] = on
+    assert.equal(vm.isReturningFocus(), false, key)
+    vm[key] = off
+  }
+  await later()
+  assert.equal(vm.isReturningFocus(), false)
+  vm.onToolbarClick(target('.etb-find-layer'))
+  assert.equal(vm.isReturningFocus(), false, 'the find box keeps its keys')
+})

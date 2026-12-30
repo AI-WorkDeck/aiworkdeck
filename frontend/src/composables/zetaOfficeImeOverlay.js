@@ -545,7 +545,11 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
         log('IME paste')
         return Promise.resolve(sendCommand('replace_selection', { text: t, clipboard: true })).then(checked).then(result => {
           recover({ kind: 'applied', id, location: result?.inputLocation, context }); return reposition(result)
-        }).catch(error => { recover({ kind: 'failed', id, context }); throw error })
+        }).catch(error => {
+          recover({ kind: 'failed', id, context })
+          const chars = Array.from(t)
+          reportError(error, chars.length > 40 ? chars.slice(0, 40).join('') + '…' : t)
+        })
       })
       .catch(error => reportError(error))
   }
@@ -907,7 +911,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     input.disabled = false
     input.removeAttribute('tabindex')
     if (Number.isFinite(opts?.activatedAtWallMs) && opts.activatedAtWallMs > 0) {
-      activatedAtWallMs = opts.activatedAtWallMs
+      activatedAtWallMs = becameActive ? opts.activatedAtWallMs : Math.max(activatedAtWallMs, opts.activatedAtWallMs)
     } else if (becameActive || epochChanged) {
       activatedAtWallMs = nowWall()
     }
