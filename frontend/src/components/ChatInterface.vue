@@ -1426,6 +1426,9 @@ export default {
     const componentClaims = new Map()
     const backgroundedPacks = new Set()
     let chatAlive = true
+    // 装完组件、选完识别方式后自动重发的是原来那条，仍按那时开着的文件算
+    const openFileWhenAsked = () =>
+      [...bubbles.value].reverse().find(b => String(b?.role).toUpperCase() === 'USER')?.openFileId ?? null
     const userMessageCount = () =>
       bubbles.value.filter((b) => b && String(b.role).toUpperCase() === 'USER').length
     const releaseComponentClaim = (packId) => {
@@ -1485,6 +1488,7 @@ export default {
         uni.showToast({ title: t('components.chatResending'), icon: 'none' })
         await sendMessage({
           prompt: text,
+          fileId: openFileWhenAsked(),
           projectId: props.projectId,
           modelId: currentModelId.value,
           mode: currentModeId.value,
@@ -1534,7 +1538,7 @@ export default {
         return body => cancelOcrRouting(body, scope)
       },
       resend: async (prompt) => {
-        await sendMessage({ prompt, projectId: props.projectId, modelId: currentModelId.value,
+        await sendMessage({ prompt, fileId: openFileWhenAsked(), projectId: props.projectId, modelId: currentModelId.value,
           mode: currentModeId.value, skillIds: currentSkillIds() })
         scrollToBottom()
       },
@@ -1553,7 +1557,7 @@ export default {
       // 关掉卡片不撤销任何东西：服务端的这张卡 30 分钟后自行过期，没有在途的上传
       cancel: () => Promise.resolve(),
       resend: async (prompt) => {
-        await sendMessage({ prompt, projectId: props.projectId, modelId: currentModelId.value,
+        await sendMessage({ prompt, fileId: openFileWhenAsked(), projectId: props.projectId, modelId: currentModelId.value,
           mode: currentModeId.value, skillIds: currentSkillIds() })
         scrollToBottom()
       },
@@ -1667,6 +1671,8 @@ export default {
       return sendAgentMessage({
       // 眼前开着助理写的文件：每条发送路径都要带（有当前文档时 useAgentStream 会丢掉它，dev-board#2588）
       assistantFileOpen: props.assistantFileOpen,
+      // 此刻开着的那份，用户摘掉「当前文档」也照记：只用来核对编辑器指令，不发给后端
+      fileId: props.activeTab?.id ?? null,
       ...options,
       clientRequestId,
       decisionAssistEnabled: Object.prototype.hasOwnProperty.call(options, 'decisionAssistEnabled')
@@ -3851,6 +3857,7 @@ export default {
     const confirmRollback = async () => {
       const resendDecisionAssist = syncDecisionAssistPreference()
       const resendDecisionAssistOwner = decisionAssistOwner
+      const openFileId = props.activeTab?.id ?? null
       const targetIndex = rollbackTargetIndex.value
       const locator = rollbackTargetId.value
       const content = rollbackTargetContent.value
@@ -3949,6 +3956,7 @@ export default {
             projectId: props.projectId,
             modelId: currentModelId.value,
             mode: currentModeId.value,
+            fileId: openFileId,
             skillIds: currentSkillIds(),
             activeContext: resendActiveContext,
             askedAs: askedId(source),
@@ -4015,6 +4023,7 @@ export default {
       const taskMessage = pendingTaskMessage.value
       pendingTaskMessage.value = null
       dropComponentPending()
+      const openFileId = props.activeTab?.id ?? null   // 点发送的这一刻；下面还要存盘、传图，其间可能换文件
       const canned = sendingCanned
       sendingCanned = false
       // 插件镜像会话只读（dev-board#298）：输入区已换成说明条，这里再拦一道
@@ -4276,6 +4285,7 @@ export default {
         mode: attempt.mode, // Agent 模式: ASK, PLAN, AGENT
         activeContext: attempt.activeContext, // NEW: Auto-detected active tab context
         assistantFileOpen: attempt.assistantFileOpen,
+        fileId: openFileId,
         // ASK 模式下 skill 不生效，一律不带——省得后端与面板的状态各说各话
         skillIds: attempt.skillIds,
         decisionAssistEnabled: attempt.decisionAssistEnabled,
@@ -6055,6 +6065,7 @@ export default {
         uni.showToast({ title: t('chat.busyToast'), icon: 'none' })
         return null
       }
+      const openFileId = props.activeTab?.id ?? null
       let activeContext = null
       const selectionText = options && typeof options.selectionText === 'string' ? options.selectionText.trim() : ''
       const chipTab = activeDocChip.value || (props.activeTab && isContextEligibleTab(props.activeTab)
@@ -6084,6 +6095,7 @@ export default {
         projectId: props.projectId,
         modelId: currentModelId.value,
         mode: 'AGENT',
+        fileId: openFileId,
         skillIds: currentSkillIds(),
         ...(activeContext ? { activeContext } : {})
       })
