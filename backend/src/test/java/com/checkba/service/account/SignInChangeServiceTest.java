@@ -382,7 +382,18 @@ class SignInChangeServiceTest {
                     || a.closedAt().equals(since) && (after == null || a.accountId().compareTo(after) > 0)).toList();
             return new MobileBillingClient.ClosedAccounts(rows.stream().limit(2).toList(), rows.size() > 2);
         });
-        return new SignInChangeService(website, settings, login, bindings, tokens, sessions, aiKeys, pushDevices, deliveries, accounts, transactions);
+        var service = new SignInChangeService(website, settings, login, bindings, tokens, sessions, aiKeys, pushDevices, deliveries, accounts, transactions);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "closedListOn", true);
+        return service;
+    }
+
+    @Test
+    void theClosedListIsNotReadUnlessSwitchedOn() {
+        var service = reading(new MobileBillingClient.ClosedAccount("acc-owner", NOON));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "closedListOn", false);
+        service.pollClosedAccounts();
+        assertEquals(List.of(), asked);
+        verifyNoInteractions(accounts);
     }
 
     @Test

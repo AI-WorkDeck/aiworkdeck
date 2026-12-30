@@ -93,6 +93,7 @@ public class AccountClosureTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired MobileBillingService billing;
     @Autowired com.checkba.repository.DroppedAccountBindingRepository droppedBindings;
+    @Autowired com.checkba.repository.ProjectRepository projects;
     @MockBean MobileBillingClient website;
 
     @TempDir static Path root;
@@ -222,6 +223,11 @@ public class AccountClosureTest {
         Instant closed = Instant.parse("2026-12-01T08:00:00Z");
         when(website.closedAccounts(any(), any())).thenReturn(new MobileBillingClient.ClosedAccounts(List.of(bound, unbound, relinked).stream()
                 .map(p -> new MobileBillingClient.ClosedAccount(p.account, closed)).toList(), false));
+        // Off until someone switches it on, whatever the list says.
+        Map<String, Long> untouched = allCounts();
+        changes.pollClosedAccounts();
+        assertEquals(untouched, allCounts());
+        org.springframework.test.util.ReflectionTestUtils.setField(changes, "closedListOn", true);
         changes.pollClosedAccounts();
 
         for (Person p : List.of(bound, unbound)) {
@@ -243,6 +249,75 @@ public class AccountClosureTest {
         close(bound);
         changes.poll();
         assertEquals(after, allCounts());
+        org.springframework.test.util.ReflectionTestUtils.setField(changes, "closedListOn", false);
+    }
+
+    /** Before that is switched on for the first time: how much would it touch? Asking changes nothing. */
+    @Test
+    void whatTheListOfClosedAccountsWouldTouchCanBeCountedFirst() throws Exception {
+        Person bound = person(), relinked = person(), twice = person(), half = person(), unlisted = person();
+        Person unbound = closedAfterTheBalanceHealedTheBinding();
+        AccountBinding moved = bindings.findByExternalAccountId(relinked.account).orElseThrow();
+        moved.setExternalAccountId(relinked.account + "-new");
+        bindings.saveAndFlush(moved);
+        var old = new com.checkba.model.entity.DroppedAccountBinding();
+        old.setExternalAccountId(relinked.account);
+        old.setUserId(relinked.id);
+        old.setDroppedAt(LocalDateTime.now());
+        droppedBindings.saveAndFlush(old);
+        for (Person p : List.of(twice, half)) {
+            AccountBinding second = new AccountBinding();
+            second.setExternalAccountId(p.account + "-second");
+            second.setUserId(p.id);
+            second.setCreatedAt(LocalDateTime.now());
+            bindings.saveAndFlush(second);
+        }
+        project(bound.id, "firm-1");
+        project(bound.id, null);
+        project(twice.id, null);
+        project(half.id, null);
+        project(unlisted.id, null);
+        Instant closed = Instant.parse("2026-12-01T08:00:00Z");
+        List<String> first = List.of(bound.account, unbound.account, relinked.account), then = List.of(twice.account, twice.account + "-second", half.account, "never-here");
+        when(website.closedAccounts(any(), any())).thenAnswer(i -> new MobileBillingClient.ClosedAccounts(
+                (i.getArgument(1) == null ? first : then).stream().map(a -> new MobileBillingClient.ClosedAccount(a, closed)).toList(), i.getArgument(1) == null));
+        Map<String, Long> before = allCounts();
+
+        SignInChangeService.ClosedListCount count = changes.countClosedAccounts();
+        assertEquals(new SignInChangeService.ClosedListCount(7, 3, 2, 3, 1, 0), count);
+        assertEquals(before, allCounts());
+        assertNull(settings.get(SignInChangeService.CLOSED_UP_TO, null), "the first real run still starts at the beginning");
+
+        assertEquals(403, reportEndpoint.countFromWebsiteList(null).getStatusCode().value());
+        assertEquals(403, reportEndpoint.countFromWebsiteList(tokens.issue(unlisted.id, "phone").plaintext()).getStatusCode().value());
+        String admin = tokens.issue(users.findByUsername("admin").orElseThrow().getId(), "ops").plaintext();
+        assertEquals(count, ((Map<?, ?>) reportEndpoint.countFromWebsiteList(admin).getBody()).get("data"));
+
+        // And the real run does just that.
+        org.springframework.test.util.ReflectionTestUtils.setField(changes, "closedListOn", true);
+        try {
+            changes.pollClosedAccounts();
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(changes, "closedListOn", false);
+        }
+        for (Person p : List.of(bound, unbound, twice)) assertFalse(users.existsById(p.id));
+        for (Person p : List.of(relinked, half, unlisted)) assertTrue(users.existsById(p.id));
+        jdbc.update("delete from system_setting where config_key = ?", SignInChangeService.CLOSED_UP_TO);
+        doThrow(new MobileBillingException(MobileBillingKind.UNAVAILABLE, "down")).when(website).closedAccounts(any(), any());
+        assertEquals(1, ((Map<?, ?>) reportEndpoint.countFromWebsiteList(admin).getBody()).get("code"), "half a list is no answer");
+    }
+
+    private void project(Long owner, String firm) {
+        com.checkba.model.entity.Project project = new com.checkba.model.entity.Project();
+        project.setName("p" + SEQ.incrementAndGet());
+        project.setProjectType("CASE");
+        project.setListedCompanyName("");
+        project.setTargetCompanyName("");
+        project.setCreatedAt(LocalDateTime.now());
+        project.setUpdatedAt(LocalDateTime.now());
+        project.setUserId(owner);
+        project.setFirmId(firm);
+        projects.saveAndFlush(project);
     }
 
     /** 同一个人已关联到新的官网账户，旧账户的注销通知才到：现在这个账户名下的东西都不动。 */
