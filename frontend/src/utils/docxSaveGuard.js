@@ -3,6 +3,7 @@
 import JSZip from 'jszip'
 import { SaxesParser } from 'saxes'
 import { rewriteEntry } from './docxAppProps.js'
+import { fieldCodeCheck, releaseFields, repairFieldStart } from './docxFieldText.js'
 
 export const INVALID_DOCX = 'DOCX_INVALID_XML'
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types'
@@ -201,6 +202,9 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
   try {
     const zip = await JSZip.loadAsync(bytes)
     if (!zip.file('word/document.xml')) return result
+    knownInvalid = true
+    bytes = await releaseFields(zip, bytes)
+    knownInvalid = false
     const types = zip.file('[Content_Types].xml')
     if (!types) throw Error('No content types for the XML check')
     const defaults = new Set(['xml', 'rels', 'vml']), overrides = new Set()
@@ -219,16 +223,20 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
     for (const entry of entries) {
       if (entry.dir || entry.name === '[Content_Types].xml') continue
       if (!overrides.has(entry.name) && !defaults.has(entry.name.split('.').pop().toLowerCase())) continue
-      if (!await checkPart(entry, deadline)) {
-        if (!mustReject(entry.name)) { preserved(entry.name); continue }
+      const fields = fieldCodeCheck()
+      const valid = await checkPart(entry, deadline, corePart.test(entry.name) ? fields.onTag : undefined)
+      if (!valid || fields.lost) {
+        if (!fields.lost && !mustReject(entry.name)) { preserved(entry.name); continue }
         knownInvalid = true
-        if (entry.name !== 'word/document.xml') return blocked()
         const text = await repairText(entry, deadline)
-        const field = text && repairDeletedFieldStart(text, deadline)
-        const repaired = text && (repairCrossedDeletionEnd(field || text, deadline) || field)
+        if (!text) return blocked()
+        const main = entry.name === 'word/document.xml'
+        const deleted = main && repairDeletedFieldStart(text, deadline)
+        const moved = repairFieldStart(deleted || text, deadline) || deleted
+        const repaired = (main && !valid && repairCrossedDeletionEnd(moved || text, deadline)) || moved
         if (!repaired) return blocked()
-        const candidate = new JSZip().file(entry.name, repaired).file(entry.name)
-        if (!await checkPart(candidate, deadline)) return blocked()
+        const candidate = new JSZip().file(entry.name, repaired).file(entry.name), recheck = fieldCodeCheck()
+        if (!await checkPart(candidate, deadline, recheck.onTag) || recheck.lost) return blocked()
         const patchInput = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
         const patched = await rewriteEntry(patchInput, entry.name, () => repaired)
         if (patched === patchInput || Date.now() >= deadline) return blocked()
