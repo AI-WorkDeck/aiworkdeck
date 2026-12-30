@@ -144,7 +144,7 @@ public class HostServiceRegistry {
 
     private Object bidLeadsSearch(Call call) throws Exception {
         if (bidLeads == null) throw new IllegalArgumentException(LangText.of("标讯服务暂不可用", "Bid leads service unavailable"));
-        return BID_LEADS_JSON.writeValueAsString(bidLeads.search(call.userId(), com.checkba.service.bidleads.BidLeadService.queryFromMap(call.args())));
+        return BID_LEADS_JSON.writeValueAsString(bidLeads.search(call.userId(), com.checkba.service.bidleads.BidLeadService.queryFromMap(call.args()), text(call.args(), "priceShown")));
     }
 
     private Object bidLeadsDetail(Call call) throws Exception {
@@ -154,7 +154,7 @@ public class HostServiceRegistry {
         if (leadId == null || leadId.isBlank()) {
             throw new IllegalArgumentException(LangText.of("缺少标讯 ID（leadId）", "leadId is required"));
         }
-        return BID_LEADS_JSON.writeValueAsString(bidLeads.detail(call.userId(), leadId));
+        return BID_LEADS_JSON.writeValueAsString(bidLeads.detail(call.userId(), leadId, text(call.args(), "priceShown")));
     }
 
     private com.checkba.service.ProjectFileAccessService fileAccess;
