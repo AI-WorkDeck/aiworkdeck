@@ -679,7 +679,8 @@ public class ProjectService {
             for (Path dir : com.checkba.service.plugin.PluginCaseFiles.of(data, project.getId())) {
                 boolean mine = dir.getParent().getFileName().toString().equals("u" + project.getUserId()) && project.getCreatedAt() != null;
                 if (mine) try (var all = Files.walk(dir)) {
-                    java.time.Instant created = project.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant();
+                    // File clocks run a little behind the one createdAt comes from.
+                    java.time.Instant created = project.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant().minusSeconds(1);
                     for (Path path : all.toList())
                         mine &= !Files.getLastModifiedTime(path, LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(created);
                 }

@@ -123,6 +123,7 @@ class AccountPersonalData {
     /**
      * What storage still holds under this person's number although no row names it. Numbers can be given out again after a
      * database was restored, so anything older than the account is left for somebody to look at.
+     * Storage says when to the second at best, hence the second's grace.
      */
     boolean deleteObjects(AccountDeletionJob job) {
         Long user = job.getUserId();
@@ -131,7 +132,7 @@ class AccountPersonalData {
         String created = register.read(job.getCheckpointJson()).path("accountCreatedAt").asText(null);
         Failures failures = new Failures();
         for (MobileRelayBlobStore.StoredObject object : relay.stored(user)) failures.attempt(() -> {
-            if (created == null || object.modifiedAt().isBefore(Instant.parse(created))) leave(job, object.locator());
+            if (created == null || object.modifiedAt().isBefore(Instant.parse(created).minusSeconds(1))) leave(job, object.locator());
             else deleteFromRelay(job, object.locator());
         });
         failures.rethrow();
