@@ -14,6 +14,7 @@ import zhCommon from '../../src/locales/zh-CN/common.js'
 import zhFileTree from '../../src/locales/zh-CN/fileTree.js'
 import zhErrors from '../../src/locales/zh-CN/errors.js'
 import zhWorkbench from '../../src/locales/zh-CN/workbench.js'
+import zhProjectHandover from '../../src/locales/zh-CN/projectHandover.js'
 
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom')
@@ -29,7 +30,7 @@ const realTimeout = globalThis.setTimeout
 globalThis.setTimeout = (...a) => { const timer = realTimeout(...a); if (timer && timer.unref) timer.unref(); return timer }
 export const Vue = require('vue/dist/vue.cjs.js')
 
-const TABLES = { projects: zhProjects, calendar: zhCalendar, welcome: zhWelcome, common: zhCommon, fileTree: zhFileTree, workbench: zhWorkbench, errors: zhErrors }
+const TABLES = { projects: zhProjects, calendar: zhCalendar, welcome: zhWelcome, common: zhCommon, fileTree: zhFileTree, workbench: zhWorkbench, errors: zhErrors, projectHandover: zhProjectHandover }
 export const t = (key, params, plural) => {
   let v = TABLES
   for (const part of key.split('.')) v = v?.[part]

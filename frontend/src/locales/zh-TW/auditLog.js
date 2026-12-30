@@ -66,6 +66,7 @@ export default {
     "PROJECT_MEMBER_ADDED": "專案新增成員",
     "PROJECT_MEMBER_REMOVED": "專案移除成員",
     "PROJECT_MEMBER_ROLE_CHANGED": "專案成員角色變更",
+    "PROJECT_OWNER_CHANGED": "專案負責人變更",
     "CLIENT_INVITE_ISSUED": "核發客戶存取碼",
     "CLIENT_PORTAL_LOGIN": "客戶入口登入",
     "CLIENT_PORTAL_CHAT_JOINED": "客戶進入入口網站專案溝通",

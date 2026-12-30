@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "{who} ha aggiunto {name} al fascicolo",
   "eventMemberRemoved": "{who} ha rimosso {name} dal fascicolo",
   "eventMemberRoleChanged": "{who} ha cambiato il ruolo di {name} in {role}",
+  "eventOwnerTaken": "{who} ha preso in carico il progetto",
+  "eventOwnerAssigned": "{who} ha nominato {name} responsabile",
   "mergeTabName": "Revisione unione: {name}",
   "mergeHeadline": "Revisione unione · {name} · {main} ha modificato {mainCount} punto/i · {other} ha modificato {otherCount} punto/i · {conflicts} paragrafo/i modificati da entrambe le parti",
   "mergeHeadlineReadonly": "Bozza unita (sola lettura) · {name}",

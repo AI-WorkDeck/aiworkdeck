@@ -284,6 +284,16 @@ public class GlobalExceptionHandler {
         return response;
     }
 
+    /** dev-board#2715: a project did not get a new owner; errorKind tells the client why. */
+    @ExceptionHandler(com.checkba.service.account.ProjectHandoverService.HandoverException.class)
+    public ResponseEntity<Map<String, Object>> handleHandover(com.checkba.service.account.ProjectHandoverService.HandoverException e) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 1);
+        result.put("message", e.getMessage());
+        result.put("errorKind", e.kind());
+        return ResponseEntity.status(e.status()).body(result);
+    }
+
     /** dev-board#2588: assistants answer with a real HTTP status (404 not yours, 409 default one) in the usual shape. */
     @ExceptionHandler(com.checkba.service.assistant.AssistantException.class)
     public ResponseEntity<Map<String, Object>> handleAssistant(com.checkba.service.assistant.AssistantException e) {

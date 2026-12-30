@@ -66,6 +66,7 @@ export default {
     "PROJECT_MEMBER_ADDED": "Projectlid toegevoegd",
     "PROJECT_MEMBER_REMOVED": "Projectlid verwijderd",
     "PROJECT_MEMBER_ROLE_CHANGED": "Rol van projectlid gewijzigd",
+    "PROJECT_OWNER_CHANGED": "Projecteigenaar gewijzigd",
     "CLIENT_INVITE_ISSUED": "Toegangscode voor cliënt uitgegeven",
     "CLIENT_PORTAL_LOGIN": "Aanmelding bij cliëntenportaal",
     "CLIENT_PORTAL_CHAT_JOINED": "Cliënt nam deel aan de projectchat in het portaal",

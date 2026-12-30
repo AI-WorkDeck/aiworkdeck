@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { collabAgeText, COLLAB_FRESH_MS } from '../../src/utils/collabWording.js'
 import { versionEntryState } from '../../src/utils/versionEntryState.js'
+import { withoutOwner } from '../../src/utils/projectHandover.js'
 
 const read = (f) => readFileSync(new URL('../../src/' + f, import.meta.url), 'utf8')
 const page = read('pages/project-overview/project-overview.vue')
@@ -28,8 +29,8 @@ function pageState(o) {
     collabCloud: { linked: true, offline: true }, ...o }
   Object.defineProperty(v, 'collabFresh', { get: () => fn(page, 'collabFresh', { COLLAB_FRESH_MS }).call(v) })
   return {
-    text: fn(page, 'collabStateText', { remoteAheadText: () => 'ahead', collabAgeText }).call(v),
-    tone: fn(page, 'collabTone').call(v),
+    text: fn(page, 'collabStateText', { remoteAheadText: () => 'ahead', collabAgeText, withoutOwner }).call(v),
+    tone: fn(page, 'collabTone', { withoutOwner }).call(v),
   }
 }
 
@@ -58,9 +59,9 @@ test('C50: the version rail shows ↑ (waiting to upload), not a red 「!」, fo
 
 test('C50: the collab dialog says the submit is queued', () => {
   const v = { conflictPending: false, working: true, queued: true, $t: t, cloud: { linked: true, offline: true } }
-  assert.equal(fn(dialog, 'stateText', { remoteAheadText: () => 'ahead' }).call(v), 'workbench.collabQueuedOffline')
-  assert.equal(fn(dialog, 'stateClass').call(v), 'collab-dot-blue')
-  assert.equal(fn(dialog, 'stateText', { remoteAheadText: () => 'ahead' }).call({ ...v, queued: false }), 'version.libraryUnreachable')
+  assert.equal(fn(dialog, 'stateText', { remoteAheadText: () => 'ahead', withoutOwner }).call(v), 'workbench.collabQueuedOffline')
+  assert.equal(fn(dialog, 'stateClass', { withoutOwner }).call(v), 'collab-dot-blue')
+  assert.equal(fn(dialog, 'stateText', { remoteAheadText: () => 'ahead', withoutOwner }).call({ ...v, queued: false }), 'version.libraryUnreachable')
   assert.match(dialog, /queued: \{ type: Boolean, default: false \}/)
   assert.match(page, /<CollabDialog[\s\S]{0,400}:queued="collabRetryQueued"/)
 })

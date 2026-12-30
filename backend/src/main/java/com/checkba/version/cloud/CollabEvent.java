@@ -38,7 +38,9 @@ public class CollabEvent {
         PULLED,
         MEMBER_ADDED,
         MEMBER_REMOVED,
-        MEMBER_ROLE_CHANGED
+        MEMBER_ROLE_CHANGED,
+        /** 负责人注销后，有人接手或由律所管理员指定（dev-board#2715）；targetUserId 是新负责人。 */
+        OWNER_CHANGED
     }
 
     @Id

@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "{who} heeft {name} toegevoegd aan het dossier",
   "eventMemberRemoved": "{who} heeft {name} verwijderd uit het dossier",
   "eventMemberRoleChanged": "{who} heeft {name} gewijzigd in {role}",
+  "eventOwnerTaken": "{who} heeft het project overgenomen",
+  "eventOwnerAssigned": "{who} heeft {name} tot eigenaar gemaakt",
   "mergeTabName": "Samenvoegbeoordeling: {name}",
   "mergeHeadline": "Samenvoegbeoordeling · {name} · {main} gewijzigd op {mainCount} plaats(en) · {other} gewijzigd op {otherCount} plaats(en) · {conflicts} alinea('s) aan beide kanten gewijzigd",
   "mergeHeadlineReadonly": "Samengevoegd concept (alleen-lezen) · {name}",
