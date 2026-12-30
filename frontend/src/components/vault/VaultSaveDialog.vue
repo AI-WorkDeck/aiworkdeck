@@ -82,7 +82,7 @@
 
 <script>
 import { getVaultInfo, saveMarkdownToVault, importFileToVault, previewVaultImport, getVaultLocalAiFolders } from '@/services/api.js'
-import { vaultErrorText } from './vaultTree.js'
+import { vaultErrorText, stripLeadingBlankLines } from './vaultTree.js'
 import { lockedFolderOf, localAiLocks } from './vaultSync.js'
 import { scopeLabel, canSave } from './vaultHome.js'
 
@@ -196,7 +196,7 @@ export default {
         const replaced = this.needsReplace && this.replaceNames
         const entry = this.source.fileId != null
           ? await importFileToVault(this.source.fileId, '', name, { category: this.category, replaceNames: replaced })
-          : await saveMarkdownToVault('', name, this.source.markdown || '', this.category)
+          : await saveMarkdownToVault('', name, stripLeadingBlankLines(this.source.markdown || ''), this.category)
         const localAi = this.source.fileId != null && await this.inLocalAiFolder(entry)
         this.saved = { entry, replaced, team: !!(this.team && this.team.team), localAi }
         clearTimeout(this._barTimer)
