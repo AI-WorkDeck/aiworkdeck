@@ -116,7 +116,16 @@ export default {
         abort: abortAgentRestart,
         flush: flushQuitWorkbenches,
         // 先点名没存上的案件信息（选留下就不退），再问版本
-        confirm: async (options) => (await confirmQuitWithDrafts(options)) && confirmProjectExit(options),
+        // 本机服务停着（offline）时存不了版本，不问版本；改动都在本机，下次打开还能存（dev-board#3139）
+        confirm: async (options) => (await confirmQuitWithDrafts(options)) && (options.offline || confirmProjectExit(options)),
+        leaveUnsaved: editors => new Promise(resolve => uni.showModal({
+          title: this.$t('projects.unsaved.docsTitle'),
+          content: this.$t('projects.unsaved.leaveBody', { fields: [...new Set(editors.map(editor => editor.file.name))].join(this.$t('projects.unsaved.listSep')) }),
+          confirmText: this.$t('projects.unsaved.discardLeave'),
+          cancelText: this.$t('projects.unsaved.stay'),
+          success: res => resolve(!!res?.confirm),
+          fail: () => resolve(false),
+        })),
         progress: stage => {
           awaitingChoice = stage === 'confirming'
           if (awaitingChoice) uni.hideLoading()

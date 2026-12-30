@@ -205,6 +205,7 @@ export default {
     "conflictMark": "Belum disimpan: diubah di tempat lain",
     "saveAgain": "Simpan lagi",
     "leaveTitle": "Ada informasi perkara yang belum disimpan",
+    "docsTitle": "Ada dokumen yang belum disimpan",
     "leaveBody": "Belum disimpan: {fields}. Jika Anda keluar tanpa menyimpan, perubahan ini akan hilang.",
     "stay": "Tetap di sini",
     "discardLeave": "Jangan simpan, keluar",

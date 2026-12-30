@@ -19,7 +19,7 @@ function harness({ prepare = async () => ({ ready: true }), flush = async () => 
     showModal: options => { events.push('modal'); modals.push(options) },
   }
   new Function('host', 'uni', 'window', 'createDesktopQuitGuard', 'prepareAgentRestart', 'abortAgentRestart',
-    'flushQuitWorkbenches', 'confirmProjectExit', 'confirmQuitWithDrafts', 'setGlobalOverlay', 'openLocalRootPath', 'openLocalFilePath', block).call({ $t: key => key }, host, uni,
+    'flushQuitWorkbenches', 'confirmProjectExit', 'confirmQuitWithDrafts', 'setGlobalOverlay', 'openLocalRootPath', 'openLocalFilePath', block).call({ $t: (key, params) => key + (params ? JSON.stringify(params) : '') }, host, uni,
     { addEventListener: (_, fn) => { handlers.key = fn } }, createDesktopQuitGuard,
     prepare, async () => { events.push('abort'); return await abort() }, flush, confirm,
     drafts,
@@ -149,4 +149,32 @@ test('the not-saved dialog says matter details when that is what was not saved',
     assert.equal((await h.handlers.prepare()).ok, false)
     assert.deepEqual(h.modals.map(modal => modal.content), [key])
   }
+})
+
+// dev-board#3139
+test('unsaved documents are named in the App dialog, with both ways out', async () => {
+  const unsaved = [{ file: { name: 'one.docx' } }, { file: { name: 'two.md' } }]
+  for (const leave of [false, true]) {
+    const h = harness({ flush: async () => ({ failed: 2, unsaved }) })
+    const quitting = h.handlers.prepare()
+    for (let i = 0; !h.modals.length && i < 50; i++) await new Promise(setImmediate)
+    const [modal] = h.modals
+    assert.equal(modal.title, 'projects.unsaved.docsTitle')
+    assert.equal(modal.content, 'projects.unsaved.leaveBody{"fields":"one.docxprojects.unsaved.listSeptwo.md"}')
+    assert.deepEqual([modal.confirmText, modal.cancelText], ['projects.unsaved.discardLeave', 'projects.unsaved.stay'])
+    assert.equal(h.events.at(-2), 'unblocked', 'the question can be answered')
+    modal.success({ confirm: leave, cancel: !leave })
+    assert.equal((await quitting).ok, leave)
+    assert.equal(h.modals.length, 1)
+  }
+})
+
+test('with the service down there is no version to save: matter details are still asked, versions are not', async () => {
+  let versionAsked = 0, draftsAsked = 0
+  const options = { confirm: async () => { versionAsked++; return true }, drafts: async () => { draftsAsked++; return true } }
+  const down = harness({ ...options, prepare: async () => { throw { errMsg: 'request:fail' } }, abort: async () => { throw { errMsg: 'request:fail' } } })
+  assert.equal((await down.handlers.prepare()).ok, true)
+  assert.deepEqual([draftsAsked, versionAsked], [1, 0])
+  assert.equal((await harness(options).handlers.prepare()).ok, true)
+  assert.deepEqual([draftsAsked, versionAsked], [2, 1])
 })
