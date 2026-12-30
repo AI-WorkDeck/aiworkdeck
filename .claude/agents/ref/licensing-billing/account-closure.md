@@ -18,7 +18,7 @@
 
 ## 执行器
 
-`account.deletion.execution-enabled` 默认关，只管 `AccountDeletionExecutor`；登记、停登录、无主禁写、判归属始终生效。上线后只向前修：旧 JAR 不认识无主禁写和注销登记，不能退回。
+`account.deletion.execution-enabled` 默认关，只管 `AccountDeletionExecutor`，开了还要配 `account.deletion.ledger-file` 才会删；登记、停登录、无主禁写、判归属始终生效。上线后只向前修：旧 JAR 不认识无主禁写和注销登记，不能退回。
 
 - 顺序：个人文件 → 个人行 → 自己的会话 → 访问入口 → 账务 → 记忆 → 共享内容（等记忆）→ 反馈 → 设置 → 项目 → 存储对象（等个人文件和行）→ 录音中转件（等项目）。一步失败记 `BLOCKED` 和异常类名，下轮重试，不挡别的步骤。
 - **认不出是谁的就不删**：不在本人前缀下的文件、早于账号创建的对象、早于案卷或不在本人名下的插件材料、按编号对不上 UID 的留底，记进 `left` 并转 `NEEDS_REVIEW`。旧案卷编号会被新案卷重新用到，绝不能只凭编号删 `orphaned`。
@@ -55,6 +55,20 @@
 - 被邀请人在项目概览里答复（`handoverInvitation` 只随本人的项目详情 / 成员名单返回）；通知只提示，不带跳转目标。
 - 部署：这一部分不能晚于无主禁写上线，否则无主项目没有人能接手。
 
+## 登记文件、恢复后的重放与到期
+
+运维步骤和两个文件的格式在 `deploy/backup/README.md`，这里只写改代码时不能破坏的。
+
+- `AccountClosureLedger` 把注销和换负责人写到数据库之外（`account.deletion.ledger-file`，JSONL，同一键最后一行算数）。只写编号、时间、状态。`checkpointJson` 按白名单写（`OF_CHECKPOINT`、`OF_PROJECT`）：**重放要用的新字段得加进白名单**，不能放姓名、正文、密钥值；路径可能带姓名，`left` 只写哈希，`inbox`、`moved` 不写。状态改成 RUNNING 之前必须先 `ledger.begin()`；库里已开始删而文件不知道的，拒绝启动。文件落后别的内容属正常，不要改成比版本号。账号先删、文件后写：删账号、换负责人的事务提交后马上 `ledger.write()`，新增这类入口要照做。末尾半行只在现在的库会逐字补写它时才截掉；隔离恢复时一律拒绝启动、不动文件。
+- 执行器删任何东西之前先 `sync()`；没配文件或写不进去就什么都不删。新加的删除步骤要放在这之后。
+- 启动核对 `requireComplete()`：数据库比文件旧、有没做完的重放、删过东西而文件不在，都拒绝启动。桌面跳过。换负责人必须让 `ownerRevision` 加一，否则文件和核对都看不到。
+- `account.restore.isolated=true` 时 `RestoreIsolation` 对全部请求回 503、不开定时任务，`AccountRestoreReplay` 每分钟补做一轮。`@EnableScheduling` 因此只写在 `RestoreIsolation` 里，不要在别处再加。它挡不住启动时就出网的代码，靠防火墙。补做走到的代码一律不许出网（本站对象存储除外），`aWholeReplayAsksNobodyOutside` 守着；用量只对已有样本的账号记本机样本。账号创建时间任一方为空都算不能确认，停下等人核；时间按库内原样存，不带时区。
+- 重放走同一套删除实现（`deleteAgain` 和执行器），期限沿用原注销时间。编号要连同账号创建时间、项目 `uid` 一起对上才动；对不上就不删、报问题、不开放。
+- 重放先把自增编号推到文件里最大的编号之后，两种数据库各有写法（`startAfter`）。
+- 新增一张按用户记的表，`AccountPersonalData.remaining` 会一起核对，不用另写。
+- `AccountClosureRetention` 读备份清单定到期日：最后一份覆盖它的备份到期后 `COMPLETED`，再过 30 日先从文件去掉、再删行。清单不完整或过旧时不动。`NEEDS_REVIEW` 不进入到期。
+- 官网逐实例确认（#2970）的接口还没有；现在 `COMPLETED` 只表示本实例做完。
+
 ## 署名
 
 `AccountNames` 是唯一出口：账号不在了就显示「已注销用户」（令牌 `identity.deleted`，20 语种）。**界面或接口要显示存下来的姓名、用户名、版本作者时都经它**，不要直接返回快照列。
@@ -66,4 +80,4 @@
 
 ## 测试
 
-`ProjectHandoverTest`、`CloudOwnerlessTest`、`AccountDeletionExecutorTest`、`AccountClosure*Test`、`ProjectOwner*Test`、`ClosedAccountNamesTest`、`ProjectReadOnlyEndpointsTest`、`DeletionPolicyRegistryTest`、`ProjectDeleteCoverageTest`。
+`ProjectHandoverTest`、`CloudOwnerlessTest`、`AccountDeletionExecutorTest`、`AccountClosure*Test`、`AccountRestoreReplayTest`（PostgreSQL 版用 `pg_dump` / `psql` 真备份、真恢复，要本机有 `initdb`）、`RestoreIsolationTest`、`ProjectOwner*Test`、`ClosedAccountNamesTest`、`ProjectReadOnlyEndpointsTest`、`DeletionPolicyRegistryTest`、`ProjectDeleteCoverageTest`。
