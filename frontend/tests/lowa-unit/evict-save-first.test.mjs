@@ -157,6 +157,48 @@ test('load_document retarget posts doc-loaded so guest resets modify throttle st
   assert.ok(posts.some(p => p.cmd === 'doc-loaded'), 'retarget must post doc-loaded')
 })
 
+test('load_document still succeeds even if posting doc-loaded throws', () => {
+  const { w } = makeWorker({ kind: 'calc', loads: ['calc'] })
+  const origModel = w.model
+  // Build a worker whose post() throws on doc-loaded
+  const posts = []
+  const env = {
+    console, context: {},
+    css: {
+      awt: { Toolkit: { create: () => ({ processEventsToIdle() {} }) } },
+      ucb: { SimpleFileAccess: { create: () => ({ exists: () => false, kill() {}, writeFile() {} }) } },
+      io: { SequenceInputStream: { createStreamFromSequence: () => ({ closeInput() {} }) } },
+    },
+    IMPORT_FILTERS: { xlsx: 'Calc MS Excel 2007 XML' },
+    mkProp: (n, v) => ({ Name: n, Value: v }),
+    log() {}, errStr: e => String(e && e.message || e),
+    post: (cmd) => { posts.push(cmd); if (cmd === 'doc-loaded') throw new Error('port closed') },
+    isCalcDoc: () => true, isImpressDoc: () => false, isWriterDoc: () => false,
+    nativeKeyDoc: () => true, docKindOf: () => 'calc',
+    officeFileExtension: () => 'xlsx', embeddedOfficeReadOnlyReason: () => '',
+    loadOfficeComponent: () => ({ kind: 'calc', isModified: () => false, setModified() {}, getCurrentController: () => ({}), close() {} }),
+    installReviewCommentInterceptor() {}, installContextMenuInterceptor() {}, ensureFullScreen() {},
+    installKeyHandler() {}, installSelectionListener() {}, installModifyListener() {},
+    paintViewFrame() {}, dropAiAnchors() {}, resetRevisionView() {}, restoreSlideShowView() {},
+    bootDoc() {}, docxMissingWordDefaults: () => null, applyWordDefaults() {}, recordStatedDocx() {},
+  }
+  vm.createContext(env)
+  const w2 = vm.runInContext(`(() => {
+    let xModel = { kind: 'calc', isModified: () => false, setModified() {}, getCurrentController: () => ({}), close() {} };
+    let ctrl = {}, docSeq = 0, inputSinceExport = true, humanAuthor = '', standInScriptFonts = {}, statedDocx = null, slideShowViewState = null;
+    let formatReadOnlyModel = null, formatReadOnlyReason = '';
+    const EXEC = { ${loadSrc} };
+    return { EXEC, get model() { return xModel }, get inputSinceExport() { return inputSinceExport } };
+  })()`, env)
+  const prev = w2.model
+  const res = w2.EXEC.load_document({ name: 'Book.xlsx', bytes: [1, 2, 3] })
+  assert.equal(res.success, true, 'post failure must not fail load_document')
+  assert.notEqual(w2.model, prev)
+  assert.equal(w2.inputSinceExport, false)
+  assert.ok(posts.includes('doc-loaded'))
+  assert.ok(origModel)
+})
+
 function makeRelayHarness() {
   const fn = cut(editorMainSrc, 'function relayModified(d) {', '// Only real input resets the save idle window')
   const messages = []

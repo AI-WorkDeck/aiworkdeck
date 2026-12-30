@@ -10656,7 +10656,8 @@ const EXEC = {
       // The listener is per-model — the freshly-loaded component needs its own.
       try { installModifyListener(xModel); } catch (e) { log('XModifyListener 安装失败 / install failed: ' + errStr(e)); }
       // Reset the guest's 500 ms modified throttle and drop any pending trailing timer from the previous model (#3081).
-      post('doc-loaded');
+      // Best-effort notification: a post failure must never turn a successful document open into DOC_REJECTED.
+      try { if (typeof post === 'function') post('doc-loaded'); } catch (e) { log('doc-loaded notify failed: ' + errStr(e)); }
       // _default keeps modified components alive. Close only after successful
       // replacement: 33 retained models exhausted LOWA's 1 GiB heap (#1121).
       paintViewFrame(); // 新文档的视图窗口是新建的，深色要重新上一次
