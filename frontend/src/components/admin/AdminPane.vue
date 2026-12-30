@@ -2291,7 +2291,7 @@ export default {
       }
       if (nav.key === 'storage') {
         this.loadStorageLocation()
-        uni.$emit('awd:settings-activated')
+        if (typeof uni !== 'undefined' && uni.$emit) uni.$emit('awd:settings-activated')
       }
       if (nav.key === 'feedback') {
         this.reloadFeedbackPanel()
