@@ -20,7 +20,7 @@ SDK 必须同步加载并早于业务脚本，业务在 `awd.ready()` 后接入�
 
 ## 开发与安装
 
-在仓库根运行（Node.js 20+）：
+在仓库根运行（Node.js 22+）：
 
 ```sh
 node scripts/plugin-dev.mjs validate examples/checklist-helper

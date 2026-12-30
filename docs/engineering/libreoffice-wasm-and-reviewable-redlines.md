@@ -133,7 +133,7 @@ Everything described above is open source under `AGPL-3.0-or-later`:
   ```bash
   ./scripts/quickstart.sh
   ```
-  (From a cloned repository with Java 21, Maven, Node 20+, Docker and a supported browser installed; see [quickstart prerequisites](../getting-started.md). The anonymous Docker entry is retired; existing volumes are preserved.)
+  (From a cloned repository with Java 21, Maven, Node 22+, Docker and a supported browser installed; see [quickstart prerequisites](../getting-started.md). The anonymous Docker entry is retired; existing volumes are preserved.)
 - **Connect Claude Code / Cursor / Claude Desktop:** [docs/mcp-server.md](../mcp-server.md)
 - **Key code pointers:**
   - Worker redline diff & UNO primitives: `frontend/src/zetaoffice/public/office_thread.js`

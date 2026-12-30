@@ -111,7 +111,7 @@ propose_revision(fileId, baseVersion, edits: [{ find, replace, reason }])
   ```bash
   ./scripts/quickstart.sh
   ```
-  （在克隆的仓库中运行；须先安装 Java 21、Maven、Node 20+、Docker 及受支持的浏览器，见[快速开始](../getting-started.md)。匿名 Docker 入口已退役，已有数据卷保留。）
+  （在克隆的仓库中运行；须先安装 Java 21、Maven、Node 22+、Docker 及受支持的浏览器，见[快速开始](../getting-started.md)。匿名 Docker 入口已退役，已有数据卷保留。）
 - **连接 Claude Code / Cursor / Claude Desktop**：[docs/mcp-server.md](../mcp-server.md)
 - **核心代码入口**：
   - Worker 字符级修订与 UNO 原语：`frontend/src/zetaoffice/public/office_thread.js`
