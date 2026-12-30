@@ -678,6 +678,79 @@ class AgentOrchestratorDocumentSummaryTest {
         assertTrue(persisted().contains(NEUTRAL_ZH), persisted());
     }
 
+    // PR #2950 复核必改 1：逐字写进文档的正文没写完整，每一条正常收尾都要如实说，刷新后还看得到
+    private static final String NOT_FULLY_WRITTEN = "没有完整写进文档";
+
+    private static AiMessage bodyWithTool() {
+        return AiMessage.from("信件正文。", List.of(ToolExecutionRequest.builder().id("fmt")
+                .name("doc_apply_standard_format").arguments("{}").build()));
+    }
+
+    private static AiMessage xmlStreamWithBody() {
+        return AiMessage.from("<tool_code>doc_start_stream()</tool_code>\n信件正文。");
+    }
+
+    static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> normalEndings() {
+        AiMessage body = AiMessage.from("信件正文。"), done = AiMessage.from("<final>已写好。</final>");
+        return java.util.stream.Stream.of(
+                org.junit.jupiter.params.provider.Arguments.of("汇报轮", List.of(startStream(), body, done), "finished"),
+                org.junit.jupiter.params.provider.Arguments.of("同一轮带 final",
+                        List.of(startStream(), AiMessage.from("信件正文。\n<final>已写好。</final>")), "finished"),
+                org.junit.jupiter.params.provider.Arguments.of("写完又调工具", List.of(startStream(), bodyWithTool(), done), "finished"),
+                org.junit.jupiter.params.provider.Arguments.of("XML 兜底", List.of(xmlStreamWithBody(), done), "finished"),
+                org.junit.jupiter.params.provider.Arguments.of("停下来反问",
+                        List.of(startStream(), AiMessage.from("信件正文。<question>请确认署名</question>")), "awaiting_input"),
+                org.junit.jupiter.params.provider.Arguments.of("停下来等审批",
+                        List.of(startStream(), AiMessage.from("信件正文。<artifact type=\"implementation_plan\">计划</artifact>")), "awaiting_approval"));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.MethodSource("normalEndings")
+    void everyNormalEndingSaysWhenTheStreamedTextWasNotFullyWritten(String name, List<AiMessage> script, String status) {
+        when(editor.streamWriteOutcome(any())).thenReturn(EditorBridgeService.StreamWrite.INCOMPLETE);
+        run(new ScriptModel(script));
+        saidOnceEverywhere();
+        assertTrue(eventText("bubble_end").contains(status), eventText("bubble_end"));
+    }
+
+    @Test
+    void anAnswerCutOffByTheLengthLimitAlsoSaysTheTextWasNotFullyWritten() {
+        when(editor.streamWriteOutcome(any())).thenReturn(EditorBridgeService.StreamWrite.INCOMPLETE);
+        ScriptModel model = new ScriptModel(List.of(startStream(), AiMessage.from("信件正文未完")));
+        model.finishReason = dev.langchain4j.model.output.FinishReason.LENGTH;
+        run(model);
+        saidOnceEverywhere();
+        assertTrue(eventText("bubble_end").contains("paused"));
+    }
+
+    @Test
+    void theRewriteInAnotherLanguageKeepsTheNoticeThatTheTextWasNotFullyWritten() {
+        requestMessage = ReplyLanguageCheckTest.REQUEST_EN;
+        appLanguage = "zh-CN";
+        when(editor.streamWriteOutcome(any())).thenReturn(EditorBridgeService.StreamWrite.INCOMPLETE);
+        ScriptModel model = run(startStream(), AiMessage.from("Letter body.\n<final>" + ReplyLanguageCheckTest.NOTE_ZH_REPLAY + "</final>"),
+                AiMessage.from("<final>" + ReplyLanguageCheckTest.NOTE_EN_REPLAY + "</final>"));
+        assertEquals(3, model.calls.get(), "body with a note, then the rewrite");
+        assertTrue(persisted().contains("PRC Civil Code"), persisted());
+        saidOnceEverywhere();
+    }
+
+    @Test
+    void aFullyWrittenTextAddsNothing() {
+        when(editor.streamWriteOutcome(any())).thenReturn(EditorBridgeService.StreamWrite.WRITTEN);
+        run(startStream(), AiMessage.from("信件正文。\n<final>已写好。</final>"));
+        assertFalse(persisted().contains("EDITOR_NOT_EXECUTED") || persisted().contains(NOT_FULLY_WRITTEN), persisted());
+    }
+
+    /** 回答里说一次；步骤卡上那一步标成没写入（界面的角标和文件卡都从它来）；对话里和落库的都有。 */
+    private void saidOnceEverywhere() {
+        for (String text : List.of(eventText("text_delta"), persisted())) {
+            assertEquals(1, AgentOrchestrator.userVisibleText(text.replace("\\\"", "\"").replace("\\n", "\n"))
+                    .split(NOT_FULLY_WRITTEN, -1).length - 1, text);
+            assertTrue(text.contains("FAILURE") && text.contains("EDITOR_NOT_EXECUTED"), text);
+        }
+    }
+
     private static final String SAVED_ZH = "<final>正文已写入《起诉状.docx》，文档已保存。AI 没有生成修改说明，请浏览全文核对。</final>";
     private static final String NEUTRAL_ZH = "<final>正文已发往《起诉状.docx》。AI 没有生成修改说明，请浏览全文核对；保存情况以编辑器显示的状态为准。</final>";
 

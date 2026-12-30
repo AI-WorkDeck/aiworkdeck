@@ -50,10 +50,15 @@ public class EditorResultController {
             return org.springframework.http.ResponseEntity.status(403).build();
         }
         return org.springframework.http.ResponseEntity.ok(java.util.Map.of(
-                "mayRun", editorBridgeService.claimEditorAction(claim.requestId(), claim.conversationId())));
+                "mayRun", claim.claimToken() == null || claim.claimToken().isBlank()
+                        ? editorBridgeService.claimEditorAction(claim.requestId(), claim.conversationId())
+                        : editorBridgeService.claimEditorAction(claim.requestId(), claim.conversationId(), claim.claimToken())));
     }
 
-    public record EditorClaim(String requestId, String conversationId) {}
+    /** claimToken：页面为这一次认领生成的凭证，重试时不变；之后回报结果时带上它。 */
+    public record EditorClaim(String requestId, String conversationId, String claimToken) {
+        public EditorClaim(String requestId, String conversationId) { this(requestId, conversationId, null); }
+    }
 
     /**
      * 接收编辑器操作结果
@@ -81,7 +86,8 @@ public class EditorResultController {
                     payload.getConversationId(),
                     payload.isSuccess(),
                     payload.getData(),
-                    payload.getError()
+                    payload.getError(),
+                    payload.getClaimToken()
             );
             if (!accepted) {
                 return new EditorResultResponse(false, com.checkba.service.LangText.of("无效的 requestId 或不属于该会话", "Invalid requestId or does not belong to this conversation"));
@@ -108,6 +114,11 @@ public class EditorResultController {
          * 会话 ID
          */
         private String conversationId;
+
+        /**
+         * 认领时用的凭证；没有认领过的不带
+         */
+        private String claimToken;
         
         /**
          * 是否成功

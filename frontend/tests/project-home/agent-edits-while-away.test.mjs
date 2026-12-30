@@ -76,6 +76,7 @@ function world(t) {
   const conversations = new Map()
   const conversation = id => conversations.get(id) || conversations.set(id, new Conversation(id)).get(id)
   const files = new Map()                 // fileId -> 写进去的每一笔
+  const flushes = []                      // 收到过「收尾」（stream_flush，不算开头的清空）的文件
   const unmounts = []
 
   const stream = buildAgentStreamFactory({
@@ -105,6 +106,7 @@ function world(t) {
     page.activeFileIdLeft = fileId
     page.libreOfficeActive = true
     page.libreOfficeExecutor = { fileId, executeCommand: async (action, params) => {
+      if (action === 'stream_flush' && !params.discard) flushes.push(fileId)
       if (action === 'stream_insert') files.get(fileId).push(params.text)
       else if (!/^stream_|^set_/.test(action)) files.get(fileId).push(params.n)
       return { success: true }
@@ -123,7 +125,7 @@ function world(t) {
     if (had) globalThis.uni = previous
     else delete globalThis.uni
   })
-  return { conversation, visit, wait, show, closeTab, files, page }
+  return { conversation, visit, wait, show, closeTab, files, flushes, page }
 }
 
 /** AI 一处接一处地改：前一处有了回执才发下一处，中间隔 gapMs。 */
@@ -295,4 +297,159 @@ test('两段对话轮流切换，各自的修改只写进各自的文件', async
   assert.equal(first.result?.success, true)
   assert.equal(second.result?.data?.code, 'EDITOR_NOT_EXECUTED')
   assert.deepEqual(w.files.get(7), ['a'])
+})
+
+/** 复核反例 CE-1：c1 的长文没落地就收尾、还在等；这时 c2 打开自己的文件开始写。 */
+test('两段对话都在逐字写：前一段的收尾不碰后一段的文件和状态，只如实说自己没写完', async t => {
+  const w = world(t)
+  const a = w.conversation('c1'), b = w.conversation('c2')
+  await w.visit('c1')
+  a.command('doc_open_file_sync', { fileId: 9 })
+  await w.wait(1000)
+  await w.visit('c2')
+  w.show(8)
+  a.emit('doc_stream_data', { content: '甲正文\n' })
+  await w.wait(500)
+  let receiptA, receiptB
+  a.pending.set('endA', { resolve: result => { receiptA = result } })
+  a.emit('doc_stream_end', { status: 'finished', wrote: true, receiptId: 'endA', conversationId: 'c1' })
+  await w.wait(1000)
+  assert.equal(receiptA, undefined, '还在等编辑器')
+
+  const opened = b.command('doc_open_file_sync', { fileId: 10 })
+  await w.wait(1000)
+  assert.equal(opened.result?.success, true)
+  b.emit('doc_stream_data', { content: '乙第1行\n' })
+  await w.wait(1000)
+  assert.deepEqual(w.flushes, [], '前一段的收尾落到了后一段的文件上')
+  assert.equal(receiptA?.success, false)
+  assert.ok(receiptA.error)
+  assert.equal(w.page._docStreamActive, true, '后一段还在写')
+
+  b.emit('doc_stream_data', { content: '乙第2行\n' })
+  await w.wait(1000)
+  b.pending.set('endB', { resolve: result => { receiptB = result } })
+  b.emit('doc_stream_end', { status: 'finished', wrote: true, receiptId: 'endB', conversationId: 'c2' })
+  await w.wait(1000)
+  assert.equal(receiptB?.error, null)
+  assert.equal(w.files.get(10).join(''), '乙第1行\n乙第2行\n')
+  assert.deepEqual(w.flushes, [10])
+  assert.deepEqual([w.files.get(8), w.files.get(9)], [[], []])
+})
+
+test('前一段正往文件里写到一半时后一段开始写：后一段的结果不受前一段影响', async t => {
+  const w = world(t)
+  const a = w.conversation('c1'), b = w.conversation('c2')
+  await w.visit('c1')
+  a.command('doc_open_file_sync', { fileId: 9 })
+  await w.wait(1000)
+  let fail
+  const slow = w.page.libreOfficeExecutor, run = slow.executeCommand
+  slow.executeCommand = (action, params) => action === 'stream_insert'
+    ? new Promise((resolve, reject) => { fail = () => reject(new Error('甲写入失败')) }) : run(action, params)
+  a.emit('doc_stream_data', { content: '甲正文\n' })
+  await w.wait(500)
+  await w.visit('c2')
+  b.command('doc_open_file_sync', { fileId: 10 })
+  await w.wait(1000)
+  b.emit('doc_stream_data', { content: '乙正文\n' })
+  fail()
+  await w.wait(1000)
+  let receiptB
+  b.pending.set('endB', { resolve: result => { receiptB = result } })
+  b.emit('doc_stream_end', { status: 'finished', wrote: true, receiptId: 'endB', conversationId: 'c2' })
+  await w.wait(1000)
+  assert.equal(receiptB?.error, null)
+  assert.equal(w.files.get(10).join(''), '乙正文\n')
+})
+
+for (const [format, action] of Object.entries(FORMATS)) {
+  /** 复核反例 CE-2：指令没写明文件，切走时换了文件，又切回来。 */
+  test(`${format}：没写明文件的指令，切走换了文件再切回来，不写进那份`, async t => {
+    const w = world(t)
+    const chat = w.conversation('c1')
+    w.show(7)
+    await w.visit('c1')
+    const first = chat.command(action, { n: 1 }, { editorRunId: 'r1' })
+    await w.wait(1000)
+    assert.equal(first.result?.success, true)
+    await w.visit('c2')
+    w.show(8)
+    await w.visit('c1')
+    const second = chat.command(action, { n: 2 }, { editorRunId: 'r1' })
+    await w.wait(1000)
+    assert.equal(second.result?.data?.code, 'EDITOR_NOT_EXECUTED')
+    assert.equal(second.result.data.retryable, true)
+    assert.deepEqual(w.files.get(8), [])
+    w.show(7)                                // 切回原来那份，重做就写进去
+    const redo = chat.command(action, { n: 2 }, { editorRunId: 'r1' })
+    await w.wait(1000)
+    assert.equal(redo.result?.success, true)
+    assert.deepEqual(w.files.get(7), [1, 2])
+  })
+}
+
+test('没写明文件的指令：用户没切走、在新的一轮里换了文件，照常写进眼前这份', async t => {
+  const w = world(t)
+  const chat = w.conversation('c1')
+  w.show(7)
+  await w.visit('c1')
+  chat.command('find_replace', { n: 1 }, { editorRunId: 'r1' })
+  await w.wait(1000)
+  w.show(8)
+  const next = chat.command('find_replace', { n: 2 }, { editorRunId: 'r2' })
+  await w.wait(1000)
+  assert.equal(next.result?.success, true)
+  assert.deepEqual([w.files.get(7), w.files.get(8)], [[1], [2]])
+})
+
+/** 复核反例 CE-3：真的 api.js 认领代码，配一个会断的网络。 */
+function claimApi(request) {
+  const source = readFileSync(new URL('../../src/services/api.js', import.meta.url), 'utf8')
+  const pick = pattern => source.match(pattern)?.[0].replace(/^export /, '') || ''
+  return new Function('request', 't',
+    `${pick(/^const wonClaims = .*$/m)}
+${pick(/^export async function claimEditorCommand\([\s\S]*?^\}/m)}
+${pick(/^export function sendEditorResult\([\s\S]*?^\}/m)}
+return { claimEditorCommand, sendEditorResult }`)(request, key => key)
+}
+
+test('认领时网络闪断、第二次说别人已认领：不许报「没有写入」', async () => {
+  const sent = []
+  const api = claimApi(async ({ url, data }) => {
+    sent.push({ url, data })
+    if (sent.length === 1) throw new Error('network')
+    return { mayRun: false }
+  })
+  assert.equal(await api.claimEditorCommand('c1', 'r1'), false)
+  assert.deepEqual(sent.map(s => s.url.split('/').at(-1)), ['editor-claim', 'editor-claim'])
+})
+
+test('认领的两次重试带同一个凭证，之后的回执也带着它；两条指令的凭证不同', async () => {
+  const sent = []
+  let fails = 1
+  const api = claimApi(async ({ url, data }) => {
+    sent.push({ url, data })
+    if (fails-- > 0) throw new Error('network')
+    return { mayRun: true }
+  })
+  assert.equal(await api.claimEditorCommand('c1', 'r1'), true)
+  await api.sendEditorResult('c1', 'r1', false, { code: 'EDITOR_NOT_EXECUTED' }, '换了文件')
+  assert.equal(await api.claimEditorCommand('c1', 'r2'), true)
+  const [first, retry, result, other] = sent.map(s => s.data.claimToken)
+  assert.ok(first && first.length >= 16)
+  assert.deepEqual([retry, result], [first, first])
+  assert.notEqual(other, first)
+})
+
+test('认领两次都没连上：不执行，带着凭证告诉后端没有写入', async () => {
+  const sent = []
+  const api = claimApi(async ({ url, data }) => {
+    sent.push(data)
+    if (url.endsWith('editor-claim')) throw new Error('network')
+  })
+  assert.equal(await api.claimEditorCommand('c1', 'r1'), false)
+  assert.equal(sent.length, 3)
+  assert.equal(sent[2].data.code, 'EDITOR_NOT_EXECUTED')
+  assert.equal(sent[2].claimToken, sent[0].claimToken)
 })
