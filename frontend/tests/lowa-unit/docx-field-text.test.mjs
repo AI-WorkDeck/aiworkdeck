@@ -22,7 +22,7 @@ const asWriterSaves = xml => xml.replace(/(<w:instrText[^>]*>)\s*(ADDIN [^<]*?)\
   .replace(/(ADDIN awdw [^<]*<\/w:instrText><\/w:r>)/g, '$1<w:r><w:fldChar w:fldCharType="separate"/></w:r>')
 const roundtrip = xml => releaseFieldText(asWriterSaves(holdFieldText(xml, 'word/document.xml')))
 
-for (const c of [' =SUM(LEFT) \\# "¥#,##0.00" ', ' =A1*1,5 ', ' STYLEREF 1 \\* MERGEFORMAT ', ' STYLEREF "标题 1" ', ' DOCVARIABLE v1 ', ' DATE \\@ "yyyy年M月d日" ', ' TITLE ', ' IF 1 = 1 "是" "否" ', ' QUOTE "甲" ', ' 书签名 ']) {
+for (const c of [' STYLEREF 1 \\* MERGEFORMAT ', ' STYLEREF "标题 1" ', ' DOCVARIABLE v1 ', ' DATE \\@ "yyyy年M月d日" ', ' TITLE ', ' IF 1 = 1 "是" "否" ', ' QUOTE "甲" ', ' 书签名 ']) {
   test(`a field that Writer would recompute keeps its words and its code: ${c.trim()}`, () => {
     const xml = part(text('前') + field(c.replaceAll('"', '&quot;'), '原来的字') + text('后'))
     const held = holdFieldText(xml, 'word/document.xml')
@@ -33,12 +33,12 @@ for (const c of [' =SUM(LEFT) \\# "¥#,##0.00" ', ' =A1*1,5 ', ' STYLEREF 1 \\* 
 }
 
 test('a simple field is held through its attribute', () => {
-  const held = holdFieldText(part(`<w:fldSimple w:instr=" =SUM(ABOVE) ">${text('18')}</w:fldSimple>`), 'word/document.xml')
-  assert.match(held, /<w:fldSimple w:instr=" ADDIN awd =SUM\(ABOVE\) ">/)
+  const held = holdFieldText(part(`<w:fldSimple w:instr=" DOCVARIABLE v1 ">${text('18')}</w:fldSimple>`), 'word/document.xml')
+  assert.match(held, /<w:fldSimple w:instr=" ADDIN awd DOCVARIABLE v1 ">/)
 })
 
-test('page numbers, references, captions, links, tables of contents and form fields stay live', () => {
-  for (const c of ['PAGE', 'NUMPAGES', 'SECTIONPAGES', 'REF _Ref1 \\h', 'PAGEREF _Toc1 \\h', 'NOTEREF _Ref2', 'SEQ 图 \\* ARABIC', 'HYPERLINK "https://a.test"', 'TOC \\o "1-3"', 'INDEX', 'FORMTEXT', 'FORMDROPDOWN', 'ADDIN ZOTERO_ITEM x']) {
+test('page numbers, table formulas, references, captions, links, tables of contents and form fields stay live', () => {
+  for (const c of ['PAGE', '=SUM(LEFT) \\# "¥#,##0.00"', '=A1*1,5', 'NUMPAGES', 'SECTIONPAGES', 'REF _Ref1 \\h', 'PAGEREF _Toc1 \\h', 'NOTEREF _Ref2', 'SEQ 图 \\* ARABIC', 'HYPERLINK "https://a.test"', 'TOC \\o "1-3"', 'INDEX', 'FORMTEXT', 'FORMDROPDOWN', 'ADDIN ZOTERO_ITEM x']) {
     const xml = part(field(` ${c.replaceAll('"', '&quot;')} `, '1') + `<w:fldSimple w:instr=" ${c.replaceAll('"', '&quot;')} ">${text('1')}</w:fldSimple>`)
     assert.equal(holdFieldText(xml, 'word/document.xml'), xml, c)
   }
@@ -117,9 +117,9 @@ test('files without such fields, and other formats, are handed over untouched', 
 test('every part is held on opening and released on saving; other parts keep their content', async () => {
   const names = ['word/document.xml', 'word/header1.xml', 'word/footer2.xml', 'word/footnotes.xml', 'word/endnotes.xml', 'word/comments.xml']
   const image = Uint8Array.from({ length: 5000 }, (_, i) => i * 7)
-  const bytes = await docx({ ...Object.fromEntries(names.map(n => [n, part(field(' =SUM(LEFT) ', '18'))])), 'word/media/image1.png': image })
+  const bytes = await docx({ ...Object.fromEntries(names.map(n => [n, part(field(' DOCVARIABLE v1 ', '18'))])), 'word/media/image1.png': image })
   const held = await holdFields(bytes)
-  for (const name of names) assert.match(await read(held, name), /> ADDIN awd =SUM/)
+  for (const name of names) assert.match(await read(held, name), /> ADDIN awd DOCVARIABLE/)
   const saved = await guardDocxExport({ success: true, bytes: held, editGen: 4 })
   assert.equal(saved.editGen, 4)
   assert.equal(saved.size, saved.bytes.length)

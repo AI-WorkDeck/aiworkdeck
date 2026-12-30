@@ -6,22 +6,22 @@ import { REPEATED } from './docxStuckLink.js'
 // Word fields the user has not touched keep the words of the file, on screen and
 // in the saved file (dev-board#3118).
 //
-// Writer recomputes fields while it opens, lays out and exports: a sum becomes
-// another number or "** error **", STYLEREF "reference source not found", a date
-// today's. It leaves a field it does not know alone, code and words, and ADDIN is
-// Word's own kind for that. So before the editor opens a file the code of such a
-// field gets the mark ADDIN awd in front, and saving takes the mark off. A save that
-// would leave a mark behind is refused: Word could never update that field again.
+// Writer recomputes fields while it opens, lays out and exports: STYLEREF becomes
+// "reference source not found", a date today's. It leaves a field it does not know
+// alone, code and words, and ADDIN is Word's own kind for that. So before the editor
+// opens a file the code of such a field gets the mark ADDIN awd in front, and saving
+// takes the mark off. A save that would leave a mark behind is refused: Word could
+// never update that field again.
 //   ADDIN awd  CODE   the code itself
 //   ADDIN awdx DATA   a code with fields inside: its elements, base64
 //   ADDIN awdw DATA   the same with the result, for fields that show nothing, and
 //                     GOTOBUTTON, which Writer would drop; it is not shown meanwhile
 // On F9 the editor works out new words for awd fields (office_thread.js, updateHeldFields).
-// These stay live: page numbers follow the layout; references and captions are
-// kept by the editor (office_thread.js, holdingFieldTexts), so that following a
-// link and F9 still work; links, tables of contents and form fields are parts of
-// the document of their own.
-const LIVE = new Set(['PAGE', 'NUMPAGES', 'SECTION', 'SECTIONPAGES', 'REF', 'PAGEREF', 'NOTEREF', 'SEQ', 'HYPERLINK', 'TOC', 'TOA', 'INDEX', 'BIBLIOGRAPHY', 'FORMTEXT', 'FORMCHECKBOX', 'FORMDROPDOWN', 'ADDIN'])
+// These stay live: page numbers follow the layout; table formulas (=) are Writer's to
+// compute, as in 0.99.0; references and captions are kept by the editor
+// (office_thread.js, holdingFieldTexts), so that following a link and F9 still work;
+// links, tables of contents and form fields are parts of the document of their own.
+const LIVE = new Set(['=', 'PAGE', 'NUMPAGES', 'SECTION', 'SECTIONPAGES', 'REF', 'PAGEREF', 'NOTEREF', 'SEQ', 'HYPERLINK', 'TOC', 'TOA', 'INDEX', 'BIBLIOGRAPHY', 'FORMTEXT', 'FORMCHECKBOX', 'FORMDROPDOWN', 'ADDIN'])
 const REFERENCES = new Set(['REF', 'PAGEREF', 'NOTEREF'])
 const SILENT = new Set(['SET', 'ASK', 'GOTOBUTTON'])
 const PARTS = /^word\/(?:document|footnotes|endnotes|comments|header\d*|footer\d*)\.xml$/

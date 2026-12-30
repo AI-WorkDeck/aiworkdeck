@@ -129,6 +129,11 @@ function heldFields(model) {
   }
   return found;
 }
+function hasTableFormula(model) {
+  const en = model.getTextFields().createEnumeration();
+  while (en.hasMoreElements()) if (en.nextElement().supportsService('com.sun.star.text.textfield.TableFormula')) return true;
+  return false;
+}
 function holdingFieldTexts(load) {
   let broadcaster = null, listener = null;
   try {
@@ -144,7 +149,8 @@ function holdingFieldTexts(load) {
           if (!texts.length) return;
           heldTexts.set(model.getPropertyValue('RuntimeUID'), texts);
           if (heldTexts.size > 2) heldTexts.delete(heldTexts.keys().next().value);
-          model.createInstance('com.sun.star.document.Settings').setPropertyValue('FieldAutoUpdate', false);
+          // Table formulas are live (utils/docxFieldText.js), and this setting would stop them as well.
+          if (!hasTableFormula(model)) model.createInstance('com.sun.star.document.Settings').setPropertyValue('FieldAutoUpdate', false);
           model.addDocumentEventListener(zetajs.unoObject([css.document.XDocumentEventListener], {
             disposing() {},
             documentEventOccured(e) { if (e.EventName === 'OnLayoutFinished' && fieldTexts() === texts) restoreFieldTexts(); },
