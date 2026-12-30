@@ -63,6 +63,12 @@ class Conversation {
     if (!entry || entry.claimed) return false
     return (entry.claimed = true)
   }
+  /** 收下用户的一条消息。receipt 是回执；held 时回执先扣着，等 release()。 */
+  async receive() {
+    if (this.held) await new Promise(resolve => { this.release = resolve })
+    const data = { status: 'accepted', messageId: `m${this.received = (this.received || 0) + 1}`, state: 'applied', ...this.receipt }
+    return { ok: true, status: 200, json: async () => data }
+  }
   finish() { this.running = false; this.emit('bubble_end', {}); this.emit('run_state', { status: 'FINISHED' }) }
 }
 
@@ -83,7 +89,8 @@ function world(t) {
     getCurrentInstance: () => ({}),
     onUnmounted: callback => unmounts.push(callback),
     claimEditorCommand: async (id, requestId) => conversation(id).claim(requestId),
-    fetch: async (url, { headers, signal } = {}) => {
+    fetch: async (url, { headers, signal, body } = {}) => {
+      if (url.endsWith('/agent/chat')) return conversation(JSON.parse(body).conversationId).receive()
       if (!url.includes('/connect/')) return { ok: true, json: async () => [] }
       const id = new URL(url).pathname.split('/').at(-1)
       return conversation(id).connect(headers['Last-Event-ID'], url.includes('editorClaim=true'), signal)
@@ -118,6 +125,12 @@ function world(t) {
 
   const wait = async ms => { for (let left = ms; left > 0; left -= 500) { t.mock.timers.tick(Math.min(500, left)); await settle() } }
   const visit = async id => { stream.setConversationId(id); if (id) await stream.reattachSSE(id); await settle() }
+  /** 用户在眼前这段对话里点发送：真的 sendMessage，带着此刻编辑器里开着的那份 */
+  const send = async (id, receipt) => {
+    conversation(id).receipt = receipt
+    stream.sendMessage({ prompt: '改一下', projectId: 1, fileId: page.activeFileIdLeft ?? null })
+    await settle()
+  }
   t.after(async () => {
     unmounts.forEach(callback => callback())
     for (const c of conversations.values()) c.link?.close()
@@ -125,7 +138,7 @@ function world(t) {
     if (had) globalThis.uni = previous
     else delete globalThis.uni
   })
-  return { conversation, visit, wait, show, closeTab, files, flushes, page }
+  return { conversation, visit, wait, send, show, closeTab, files, flushes, page }
 }
 
 /** AI 一处接一处地改：前一处有了回执才发下一处，中间隔 gapMs。 */
@@ -370,6 +383,7 @@ for (const [format, action] of Object.entries(FORMATS)) {
     const chat = w.conversation('c1')
     w.show(7)
     await w.visit('c1')
+    await w.send('c1', { runId: 'r1' })
     const first = chat.command(action, { n: 1 }, { editorRunId: 'r1' })
     await w.wait(1000)
     assert.equal(first.result?.success, true)
@@ -394,13 +408,178 @@ test('没写明文件的指令：用户没切走、在新的一轮里换了文�
   const chat = w.conversation('c1')
   w.show(7)
   await w.visit('c1')
+  await w.send('c1', { runId: 'r1' })
   chat.command('find_replace', { n: 1 }, { editorRunId: 'r1' })
   await w.wait(1000)
+  chat.finish()
+  await w.wait(1000)
   w.show(8)
+  await w.send('c1', { runId: 'r2' })
   const next = chat.command('find_replace', { n: 2 }, { editorRunId: 'r2' })
   await w.wait(1000)
   assert.equal(next.result?.success, true)
   assert.deepEqual([w.files.get(7), w.files.get(8)], [[1], [2]])
+})
+
+const notWritten = entry => {
+  assert.equal(entry.result?.data?.code, 'EDITOR_NOT_EXECUTED')
+  assert.equal(entry.result.data.retryable, true)
+}
+
+for (const [format, action] of Object.entries(FORMATS)) {
+  test(`${format}：点发送后、第一条指令到之前用户换了文件，没写明文件的指令不写进换上的那份`, async t => {
+    const w = world(t)
+    const chat = w.conversation('c1')
+    w.show(7)
+    await w.visit('c1')
+    await w.send('c1', { runId: 'r1' })
+    w.show(8)                                // 用户自己换的，没离开这段对话
+    const first = chat.command(action, { n: 1 }, { editorRunId: 'r1' })
+    await w.wait(1000)
+    notWritten(first)
+    assert.deepEqual(w.files.get(8), [])
+    w.show(7)
+    const redo = chat.command(action, { n: 1 }, { editorRunId: 'r1' })
+    await w.wait(1000)
+    assert.equal(redo.result?.success, true)
+    assert.deepEqual([w.files.get(7), w.files.get(8)], [[1], []])
+  })
+}
+
+for (const [format, action] of Object.entries(FORMATS)) {
+  for (const away of [false, true]) {
+    test(`${format}：发送后把原来那份关掉${away ? '（人已切到别的对话）' : ''}，没写明文件的指令不写，剩下开着的那份不动`, async t => {
+      const w = world(t)
+      const chat = w.conversation('c1')
+      w.show(7)
+      await w.visit('c1')
+      await w.send('c1', { runId: 'r1' })
+      if (away) await w.visit('c2')
+      w.closeTab()                             // 一份都没开着
+      const none = chat.command(action, { n: 1 }, { editorRunId: 'r1' })
+      await w.wait(1000)
+      notWritten(none)
+      w.show(8)                                // 关掉以后露出来的是另一份
+      const other = chat.command(action, { n: 1 }, { editorRunId: 'r1' })
+      await w.wait(1000)
+      notWritten(other)
+      assert.match(other.result.error, /不是本次写入的目标文档/)
+      assert.deepEqual([w.files.get(7), w.files.get(8)], [[], []])
+    })
+  }
+
+  test(`${format}：改到一半切到另一个项目，没写明文件的指令不写进那边的文件；回来后没有记录也不猜`, async t => {
+    const w = world(t)
+    const chat = w.conversation('c1')
+    w.show(7)
+    await w.visit('c1')
+    await w.send('c1', { runId: 'r1' })
+    const first = chat.command(action, { n: 1 }, { editorRunId: 'r1' })
+    await w.wait(1000)
+    assert.equal(first.result?.success, true)
+    w.page.projectId = 2
+    await w.visit('p2-chat')
+    w.show(20)
+    const there = chat.command(action, { n: 2 }, { editorRunId: 'r1' })
+    await w.wait(1000)
+    notWritten(there)
+    // 切项目会换掉整个工作台页面，之前记的都没有了
+    for (const memory of ['_agentTurnFiles', '_agentLastFiles', '_agentEditorRuns', '_agentOpenTargets']) w.page[memory] = undefined
+    const forgotten = chat.command(action, { n: 2 }, { editorRunId: 'r1' })
+    await w.wait(1000)
+    notWritten(forgotten)
+    w.page.projectId = 1
+    await w.visit('c1')
+    w.show(8)
+    const back = chat.command(action, { n: 2 }, { editorRunId: 'r1' })
+    await w.wait(1000)
+    notWritten(back)
+    assert.deepEqual([w.files.get(7), w.files.get(8), w.files.get(20)], [[1], [], []])
+  })
+}
+
+test('发送后换了文件：AI 自己打开的那份照常写', async t => {
+  const w = world(t)
+  const chat = w.conversation('c1')
+  w.show(7)
+  await w.visit('c1')
+  await w.send('c1', { runId: 'r1' })
+  w.show(8)
+  chat.emit('client_action', { action: 'doc_open_file', fileId: 9, conversationId: 'c1', editorRunId: 'r1' })
+  await w.wait(1000)
+  const entry = chat.command('find_replace', { n: 1 }, { editorRunId: 'r1' })
+  await w.wait(1000)
+  assert.equal(entry.result?.success, true)
+  assert.deepEqual([w.files.get(7), w.files.get(8), w.files.get(9)], [[], [], [1]])
+})
+
+test('发送时没有开文件、或页面刷新后没有记录：没写明文件的指令不写进眼前这份', async t => {
+  const w = world(t)
+  const a = w.conversation('c1'), b = w.conversation('c2')
+  await w.visit('c1')
+  await w.send('c1', { runId: 'r1' })        // 发送时一份文件都没开
+  w.show(8)
+  const noFile = a.command('find_replace', { n: 1 }, { editorRunId: 'r1' })
+  await w.wait(1000)
+  notWritten(noFile)
+  await w.visit('c2')                        // 这一轮不是在这个页面上发的
+  const unknown = b.command('find_replace', { n: 1 }, { editorRunId: 'r2' })
+  await w.wait(1000)
+  notWritten(unknown)
+  assert.deepEqual(w.files.get(8), [])
+})
+
+test('发送的回执还没回来，第一条指令先到：仍按发送时那份核对', async t => {
+  const w = world(t)
+  const chat = w.conversation('c1')
+  w.show(7)
+  await w.visit('c1')
+  chat.held = true
+  await w.send('c1', { runId: 'r1' })
+  w.show(8)
+  const early = chat.command('find_replace', { n: 1 }, { editorRunId: 'r1' })
+  await w.wait(1000)
+  notWritten(early)
+  w.show(7)
+  const right = chat.command('find_replace', { n: 1 }, { editorRunId: 'r1' })
+  await w.wait(1000)
+  assert.equal(right.result?.success, true)
+  chat.release()
+  await w.wait(1000)
+  assert.deepEqual([w.files.get(7), w.files.get(8)], [[1], []])
+})
+
+test('AI 还在忙时换了文件又发一条排队：两轮各按自己发送时的那份', async t => {
+  const w = world(t)
+  const chat = w.conversation('c1')
+  w.show(7)
+  await w.visit('c1')
+  await w.send('c1', { runId: 'r1' })
+  w.show(8)
+  await w.send('c1', { runId: 'r1', state: 'pending' })     // 排着队，回执里是正在跑的那一轮
+  const first = chat.command('find_replace', { n: 1 }, { editorRunId: 'r1' })
+  await w.wait(1000)
+  notWritten(first)
+  const next = chat.command('find_replace', { n: 2 }, { editorRunId: 'r2' })
+  await w.wait(1000)
+  assert.equal(next.result?.success, true)
+  w.show(7)
+  const later = chat.command('find_replace', { n: 3 }, { editorRunId: 'r2' })
+  await w.wait(1000)
+  notWritten(later)
+  assert.deepEqual([w.files.get(7), w.files.get(8)], [[], [2]])
+})
+
+test('对话面板在点发送的那一刻取文件，存盘、传图等待期间换的不算；自动重发沿用原来那条的', () => {
+  const chat = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
+  for (const name of ['handleSubmit', 'confirmRollback', 'sendExternalPrompt']) {
+    const from = chat.indexOf(`const ${name} = async (`)
+    const body = chat.slice(from, chat.indexOf('\n    }\n', from))
+    const noted = body.indexOf('const openFileId = props.activeTab?.id ?? null')
+    assert.ok(noted > 0 && noted < body.indexOf('await '), name)
+    assert.match(body.slice(body.indexOf('sendMessage({')), /^\s+fileId: openFileId,$/m, name)
+  }
+  assert.equal(chat.match(/\bfileId: openFileWhenAsked\(\)/g).length, 3)
 })
 
 /** 复核反例 CE-3：真的 api.js 认领代码，配一个会断的网络。 */
@@ -440,6 +619,23 @@ test('认领的两次重试带同一个凭证，之后的回执也带着它；�
   assert.ok(first && first.length >= 16)
   assert.deepEqual([retry, result], [first, first])
   assert.notEqual(other, first)
+})
+
+test('后端收下回执后凭证就清掉；没送到的留着，重发仍带着它', async () => {
+  const sent = []
+  let down = true
+  const api = claimApi(async ({ url, data }) => {
+    if (url.endsWith('editor-claim')) return { mayRun: true }
+    sent.push(data.claimToken)
+    if (down) throw new Error('network')
+  })
+  await api.claimEditorCommand('c1', 'r1')
+  await assert.rejects(api.sendEditorResult('c1', 'r1', true, {}))
+  down = false
+  await api.sendEditorResult('c1', 'r1', true, {})
+  await api.sendEditorResult('c1', 'r1', true, {})
+  assert.ok(sent[0])
+  assert.deepEqual(sent, [sent[0], sent[0], undefined])
 })
 
 test('认领两次都没连上：不执行，带着凭证告诉后端没有写入', async () => {
