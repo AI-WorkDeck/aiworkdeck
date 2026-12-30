@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { ownerlessText } from '../../src/utils/projectHandover.js'
+import { ownerlessText, withoutOwner } from '../../src/utils/projectHandover.js'
 
 const read = (f) => readFileSync(new URL('../../src/' + f, import.meta.url), 'utf8')
 const fn = (src, name, deps = {}) => {
@@ -15,19 +15,19 @@ const fn = (src, name, deps = {}) => {
   const code = src.slice(start, src.indexOf('\n    },', start) + 6)
   return vm.runInNewContext(`({${code}}).${name}`, deps)
 }
-const deps = { remoteAheadText: () => 'ahead', ownerlessText, collabAgeText: () => '' }
+const deps = { remoteAheadText: () => 'ahead', ownerlessText, withoutOwner, collabAgeText: () => '' }
 const page = read('pages/project-overview/project-overview.vue')
 const surfaces = {
   顶栏: (cloud, o) => {
     const v = { $t: (k) => k, documentMergeState: {}, collabFresh: true, collabRetryQueued: !!o.queued, versionUnsaved: !!o.working, collabCloud: cloud }
-    return [fn(page, 'collabStateText', deps).call(v), fn(page, 'collabTone').call(v)]
+    return [fn(page, 'collabStateText', deps).call(v), fn(page, 'collabTone', deps).call(v)]
   },
   版本面板: (cloud, o) => bar(read('components/version/CloudSyncBar.vue'), cloud, o),
   协作弹窗: (cloud, o) => bar(read('components/collab/CollabDialog.vue'), cloud, o),
 }
 function bar(src, cloud, o) {
   const v = { $t: (k) => k, conflictPending: false, working: !!o.working, queued: !!o.queued, cloud }
-  return [fn(src, 'stateText', deps).call(v), /yellow|amber/.test(fn(src, 'stateClass').call(v)) ? 'amber' : 'other']
+  return [fn(src, 'stateText', deps).call(v), /yellow|amber/.test(fn(src, 'stateClass', deps).call(v)) ? 'amber' : 'other']
 }
 const say = (name, more = {}, o = {}) => surfaces[name]({ linked: true, ownerState: 'OWNERLESS', canClaim: false, ...more }, o)
 
@@ -41,10 +41,17 @@ for (const name of Object.keys(surfaces)) {
   test(`${name}：没有改动只说需要新的负责人，不亮绿灯`, () => {
     assert.deepEqual(say(name), ['projectHandover.needsOwner', 'amber'])
   })
+  test(`${name}：归属还在核对时说改动存在本机，不提接手`, () => {
+    for (const canClaim of [false, true]) {
+      assert.deepEqual(say(name, { ownerState: 'UNVERIFIED', canClaim, pendingUpload: true }), ['projectHandover.checkingUnsynced', 'amber'])
+      assert.deepEqual(say(name, { ownerState: 'UNVERIFIED', canClaim }), ['projectHandover.checking', 'amber'])
+    }
+    assert.equal(say(name, { ownerState: 'UNVERIFIED', remoteAhead: true })[0], 'ahead')
+  })
   test(`${name}：连不上、还有同事的稿没取时先说那个；有负责人的项目照旧`, () => {
     assert.doesNotMatch(say(name, { offline: true })[0], /projectHandover/)
     assert.equal(say(name, { remoteAhead: true })[0], 'ahead')
-    for (const ownerState of [undefined, 'ACTIVE', 'UNVERIFIED']) assert.doesNotMatch(say(name, { ownerState, pendingUpload: true })[0], /projectHandover/)
+    for (const ownerState of [undefined, 'ACTIVE']) assert.doesNotMatch(say(name, { ownerState, pendingUpload: true })[0], /projectHandover/)
   })
 }
 

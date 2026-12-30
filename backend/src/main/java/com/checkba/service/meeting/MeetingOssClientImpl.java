@@ -3,6 +3,7 @@
 
 package com.checkba.service.meeting;
 
+import com.aliyun.oss.ClientBuilderConfiguration;
 import com.aliyun.oss.OSS;
 import com.aliyun.oss.OSSClientBuilder;
 import lombok.extern.slf4j.Slf4j;
@@ -34,7 +35,7 @@ public class MeetingOssClientImpl implements MeetingOssClient {
     }
 
     @Override
-    public void delete(MeetingAsrSettings settings, String objectKey) {
+    public void deleteAndCheck(MeetingAsrSettings settings, String objectKey) {
         OSS oss = new OSSClientBuilder().build(settings.ossEndpoint(), settings.accessKeyId(), settings.accessKeySecret());
         try {
             oss.deleteObject(settings.ossBucket(), objectKey);
@@ -56,6 +57,22 @@ public class MeetingOssClientImpl implements MeetingOssClient {
             }
         } catch (Exception e) {
             log.warn("删除 OSS 中转音频失败（不影响转写结果）: {}", e.toString());
+        }
+    }
+
+    @Override
+    public void delete(MeetingAsrSettings settings, java.util.List<String> objectKeys) {
+        // 每分钟的清扫排队用这里：连不上要尽快回来，不能照 SDK 默认的次数和时长等
+        ClientBuilderConfiguration quick = new ClientBuilderConfiguration();
+        quick.setConnectionTimeout(10_000);
+        quick.setSocketTimeout(10_000);
+        quick.setMaxErrorRetry(1);
+        OSS oss = new OSSClientBuilder().build(
+                settings.ossEndpoint(), settings.accessKeyId(), settings.accessKeySecret(), quick);
+        try {
+            for (String key : objectKeys) oss.deleteObject(settings.ossBucket(), key);
+        } finally {
+            oss.shutdown();
         }
     }
 }

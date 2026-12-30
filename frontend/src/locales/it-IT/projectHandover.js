@@ -19,6 +19,8 @@ export default {
   "decline": "Rifiuta la presa in carico",
   "unsynced": "Le modifiche sono salvate su questo computer e non sono ancora sincronizzate",
   "unsyncedClaim": "Prendi in carico il progetto per continuare a modificarlo",
+  "checking": "Verifica del responsabile in corso",
+  "checkingUnsynced": "Verifica del responsabile in corso. Le modifiche sono salvate su questo computer",
   "firmTitle": "Pratiche senza responsabile",
   "firmHint": "Il responsabile precedente ha eliminato il proprio account. I membri potranno riprendere le modifiche quando assegnerai un nuovo responsabile.",
   "assign": "Assegna come responsabile",

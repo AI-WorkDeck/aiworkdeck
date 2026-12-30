@@ -973,7 +973,7 @@ public class CloudSyncService {
         describeMyRole(projectId, remote, conn, new HashMap<>());
         RemoteRole now = remoteRoleCache.get(projectId);
         if (now == null && known != null) remoteRoleCache.put(projectId, known);
-        return now != null && now.ownerless() ? now : null;
+        return now != null && now.withoutOwner() ? now : null;
     }
 
     /** 持锁：这份案卷没有负责人，案件库谁的改动都不收。改动留在本机「待上传」，有了负责人再交。 */
@@ -982,8 +982,10 @@ public class CloudSyncService {
             remote.setPendingUpload(true);
             remoteRepository.save(remote);
         });
-        log.info("交稿未上传：案件库上的项目没有负责人: project={}", projectId);
+        log.info("交稿未上传：案件库上的项目没有负责人: project={}, state={}", projectId, role.ownerState());
         if (background) return new UploadResult(UploadStatus.OFFLINE_PENDING, null);
+        if (!Project.OWNER_OWNERLESS.equals(role.ownerState())) throw VersionException.ownership(LangText.of("归属正在核对，改动已保存在本机。",
+                "Ownership is being checked. Your changes are saved on this computer."), VersionException.PROJECT_OWNERLESS);
         throw VersionException.ownership(role.canClaim()
                 ? LangText.of("此项目需要新的负责人。改动已保存在此电脑，尚未同步。接手后就能继续编辑。",
                         "This project needs a new owner. Your changes are saved on this computer and not synced yet. Take over the project to keep editing.")
@@ -1333,11 +1335,15 @@ public class CloudSyncService {
     record RemoteRole(String myRole, String ownerName, long expiresAt, String membersVersion,
                       String ownerState, Long ownerRevision, boolean canClaim, boolean firmMatter,
                       Map<String, Object> invitation) {
-        boolean ownerless() { return Project.OWNER_OWNERLESS.equals(ownerState); }
+        /** No owner, or not known yet whose it is: the library takes nobody's changes until that is settled. */
+        boolean withoutOwner() { return ownerState != null && !Project.OWNER_ACTIVE.equals(ownerState); }
 
         /** Only for a project whose owner closed their account or asks this person to take over; older libraries never say (dev-board#2715). */
         void describeOwner(Map<String, Object> m) {
-            if (invitation != null) m.put("handoverInvitation", invitation);
+            if (invitation != null) {
+                m.put("handoverInvitation", invitation);
+                m.put("ownerState", Project.OWNER_ACTIVE); // only an owner can ask
+            }
             if (ownerState == null) return;
             m.put("ownerState", ownerState);
             m.put("ownerRevision", ownerRevision);
@@ -1361,7 +1367,9 @@ public class CloudSyncService {
                 JSONArray rows = resp.getJSONArray("data");
                 cacheRemoteDisplayNames(projectId, rows);
                 String mine = null, owner = null;
-                boolean ownerGone = false;
+                // The library says so itself; the row is what one that doesn't yet still shows
+                String said = resp.getStr("ownerState");
+                boolean ownerGone = said != null && !Project.OWNER_ACTIVE.equals(said);
                 java.util.TreeSet<String> who = new java.util.TreeSet<>();
                 if (rows != null) {
                     for (Object o : rows) {

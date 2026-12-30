@@ -97,7 +97,7 @@
               @tap="openEntry(n)"
               @keydown.enter="openEntry(n)"
             >
-              <text class="vh-note-title" :title="n.path">{{ n.title }}</text>
+              <text class="vh-note-title" :title="displayPath(n.path)">{{ n.title }}</text>
               <text v-if="isDocEntry(n)" class="vh-tag is-doc">{{ (n.format || 'docx').toUpperCase() }}</text>
               <text v-else class="vh-tag" :class="n.checked ? 'is-checked' : 'is-pending'" :title="n.checked ? $t('vault.checkedHint') : $t('vault.pendingHint')">{{ n.checked ? $t('vault.checked') : $t('vault.pending') }}</text>
             </view>
@@ -117,7 +117,7 @@
 
 <script>
 import { getVaultHome, askVault } from '@/services/api.js'
-import { vaultErrorText } from './vaultTree.js'
+import { vaultErrorText, vaultDisplayPath } from './vaultTree.js'
 import { groupNotes, scopeLabel, orgLine, coverageLine, shortDate } from './vaultHome.js'
 
 const COL_KEYS = { template: 'vault.colTemplate', guide: 'vault.colGuide', memo: 'vault.colMemo', other: 'vault.colOther' }
@@ -148,6 +148,7 @@ export default {
   },
   methods: {
     colKey(key) { return COL_KEYS[key] },
+    displayPath(path) { return vaultDisplayPath(path, this.$t) },
     isDocEntry(n) { return n && (n.format === 'docx' || n.format === 'doc') },
     openEntry(n) {
       if (this.isDocEntry(n)) this.$emit('open-file', n.path)

@@ -124,6 +124,9 @@ public class ProjectMemberController {
         // The desktop app reads this list anyway; without an invitation the field is left out (dev-board#2715)
         var asked = handover == null ? null : handover.askedOf(projectId, callerId);
         if (asked != null) result.put("handoverInvitation", asked);
+        // Said only when there is no owner to turn to; their account may still be in the list for a while
+        String ownerState = handover == null ? null : handover.ownerState(projectId);
+        if (ownerState != null && !com.checkba.model.entity.Project.OWNER_ACTIVE.equals(ownerState)) result.put("ownerState", ownerState);
         return result;
     }
 

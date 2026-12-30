@@ -234,7 +234,7 @@ import { errorText } from '@/utils/errorToast.js'
  */
 import { getMyProjects, getProject, deleteProject, renameProject, getProjectMembers, removeProjectMember, getCurrentUser as getCurrentUserApi, getCloudStatus, checkCloud, getCloudMembers, removeFromCaseLibrary, getMeetingRecordings, getProjectAlsoDeleted, getLibraryAlsoDeleted } from '@/services/api.js'
 import { showDialog, showSheet } from '@/utils/dialog.js'
-import { confirmProjectDelete, deleteProjectWithLibrary } from '@/utils/caseLibraryDelete.js'
+import { confirmProjectDelete, deleteProjectWithLibrary, deleteProjectAndTell } from '@/utils/caseLibraryDelete.js'
 import { clientAgentProject, serverClientAgent, setClientAgentStatus } from '@/services/clientAgent.js'
 import { shouldAcceptResponse } from '@/utils/requestGeneration.js'
 import { getProjectTypeLabel } from '@/config/projectTypes.js'
@@ -643,7 +643,7 @@ export default {
       this.deletingProjectId = projectId
       try {
         const deleted = await deleteProjectWithLibrary(projectId, removeFromLibrary, {
-          removeFromCaseLibrary, deleteLocal: deleteProject, sheet: showSheet, t: (k, p) => this.$t(k, p),
+          removeFromCaseLibrary, deleteLocal: (id) => deleteProjectAndTell(id, { deleteProject, dialog: showDialog, t: (k, p) => this.$t(k, p) }), sheet: showSheet, t: (k, p) => this.$t(k, p),
           reasonOf: (e) => errorText(e, this.$t('projects.libraryRemoveUnknownReason')),
           assistantOpen, turnOffAssistant: (id) => setClientAgentStatus(id, 'PAUSED'),
         })

@@ -80,6 +80,7 @@ public class MatterArchiveController {
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = requireNonClientMember(projectId, sessionId);
         projectMemberService.checkAdminPermission(projectId, userId);
+        projectMemberService.requireActiveOwner(projectId);
         ArchiveSigningKeyService.SigningKeyStatus status = signingKeyService.generateProjectKey(projectId, overwrite);
         return ResponseEntity.ok(Map.of("code", 0, "data", status.toMap()));
     }

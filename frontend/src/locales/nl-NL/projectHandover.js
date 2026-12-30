@@ -19,6 +19,8 @@ export default {
   "decline": "Overname weigeren",
   "unsynced": "Uw wijzigingen zijn op deze computer opgeslagen en nog niet gesynchroniseerd",
   "unsyncedClaim": "Neem het project over om verder te werken",
+  "checking": "Het eigenaarschap wordt gecontroleerd",
+  "checkingUnsynced": "Het eigenaarschap wordt gecontroleerd. Uw wijzigingen zijn op deze computer opgeslagen",
   "firmTitle": "Dossiers zonder eigenaar",
   "firmHint": "De vorige eigenaar heeft het account verwijderd. Leden kunnen weer bewerken zodra u een nieuwe eigenaar aanwijst.",
   "assign": "Eigenaar maken",

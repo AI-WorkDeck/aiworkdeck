@@ -79,6 +79,7 @@ public class TagController {
             @PathVariable Long tagId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireMember(sessionId, projectId);
+        projectMemberService.requireActiveOwner(projectId);
         tagService.deleteTag(projectId, tagId);
     }
 

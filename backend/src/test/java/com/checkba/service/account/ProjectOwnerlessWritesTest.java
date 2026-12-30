@@ -12,7 +12,9 @@ import com.checkba.service.*;
 import com.checkba.service.ProjectOwnershipGuard.OwnerlessProjectException;
 import com.checkba.service.clientagent.ClientAgentService;
 import com.checkba.service.collab.AccountDirectoryClient;
+import com.checkba.service.evidence.Ulid;
 import com.checkba.service.im.ImService;
+import com.checkba.service.tabular.TabularCollabService;
 import com.checkba.version.cloud.CloudGitWriteGuard;
 import com.checkba.version.cloud.GitAccessDeniedException;
 import jakarta.persistence.EntityManager;
@@ -69,6 +71,9 @@ public class ProjectOwnerlessWritesTest {
     @Autowired ProjectFileRepository files;
     @Autowired ProjectInvitationRepository invitations;
     @Autowired TagRepository tags;
+    @Autowired TabularCollabService tables;
+    @Autowired TabularCellCommentRepository comments;
+    @Autowired PluginDocRepository pluginDocs;
     @Autowired ClientAgentRepository agents;
     @Autowired ClientAgentMessageRepository agentMessages;
     @Autowired ClientAgentEscalationRepository escalations;
@@ -189,7 +194,7 @@ public class ProjectOwnerlessWritesTest {
     }
 
     @Test
-    void aTagIsNotRenamedButCanBeRemoved() {
+    void aTagIsNeitherRenamedNorRemoved() {
         Case c = projectCase();
         Long id = tag(c.project, "before").getId();
         loseOwner(c.project);
@@ -198,8 +203,51 @@ public class ProjectOwnerlessWritesTest {
         change.setName("after");
         assertOwnerless(() -> tagEndpoints.updateTag(c.project, id, change, session));
         assertEquals("before", tags.findById(id).orElseThrow().getName());
-        tagEndpoints.deleteTag(c.project, id, session);
-        assertTrue(tags.findById(id).isEmpty());
+        assertOwnerless(() -> tagEndpoints.deleteTag(c.project, id, session));
+        assertTrue(tags.findById(id).isPresent());
+    }
+
+    @Test
+    void aCommentOnAReviewTableIsNotMarkedResolved() {
+        Case c = projectCase();
+        PluginDoc table = new PluginDoc();
+        table.setId(Ulid.next());
+        table.setPluginId("synthetic");
+        table.setProjectId(c.project);
+        table.setKind("review");
+        table.setName("synthetic");
+        table.setCreatedAt(LocalDateTime.now());
+        table.setUpdatedAt(LocalDateTime.now());
+        pluginDocs.saveAndFlush(table);
+        TabularCellComment comment = new TabularCellComment();
+        comment.setId(Ulid.next());
+        comment.setPluginId("synthetic");
+        comment.setProjectId(c.project);
+        comment.setTableRef(table.getId());
+        comment.setFileId(1L);
+        comment.setColumnId("c1");
+        comment.setAuthorUserId(c.participant);
+        comment.setBody("synthetic");
+        comment.setCreatedAt(LocalDateTime.now());
+        comment.setUpdatedAt(LocalDateTime.now());
+        comments.saveAndFlush(comment);
+        loseOwner(c.project);
+        assertOwnerless(() -> tables.resolveComment("synthetic", c.project, table.getId(), comment.getId(), c.participant, true));
+        assertFalse(comments.findById(comment.getId()).orElseThrow().isResolved());
+    }
+
+    /** Projects from before the state column: nothing in it, and the owner's account was already removed (PR review). */
+    @Test
+    void anOldProjectWhoseOwnersAccountIsGoneTakesNothingEither() {
+        for (String state : new String[]{null, Project.OWNER_ACTIVE}) {
+            Case c = projectCase();
+            assertNotNull(tag(c.project, "before"));
+            jdbc.update("update project set owner_state = ? where id = ?", state, c.project);
+            jdbc.update("delete from app_users where id = ?", c.owner);
+            assertEquals(1, projects.countWithoutOwner(c.project));
+            assertOwnerless(() -> tag(c.project, "after"));
+            assertEquals(1, count("project_tag", c.project));
+        }
     }
 
     // ------------------------------------------------------------------ cleaning up

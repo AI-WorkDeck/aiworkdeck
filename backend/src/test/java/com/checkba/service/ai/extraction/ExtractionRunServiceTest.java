@@ -1907,7 +1907,14 @@ class ExtractionRunServiceTest {
         java.util.concurrent.atomic.AtomicBoolean once = new java.util.concurrent.atomic.AtomicBoolean(true);
         Mockito.doAnswer(inv -> {
             if (once.getAndSet(false)) {
-                deleteCase(project);
+                // 这次写库拿着案卷行，删除要等它回滚完才进得来；在同一个事务里删会被一起回滚掉
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCompletion(int status) {
+                                java.util.concurrent.CompletableFuture.runAsync(() -> deleteCase(project)).join();
+                            }
+                        });
                 throw new IllegalStateException("合成的写库失败");
             }
             return cells.saveAll(inv.<List<ExtractionCell>>getArgument(0));
@@ -1974,6 +1981,493 @@ class ExtractionRunServiceTest {
         assertEquals(1, refused.get());
         assertEquals(1, model.calls.get());
         assertEquals("clause", cellsOf(table).get("306:law").get("basis"));
+    }
+
+    /** 真删案卷时对抽取做的全部事：另外还删掉格子、文件行与列。 */
+    private void deleteCaseWithItsTables(long project) {
+        new org.springframework.transaction.support.TransactionTemplate(tx).executeWithoutResult(s -> {
+            projects.lockForImWrite(project).orElseThrow();
+            em.flush();
+            for (String rows : List.of("ExtractionFile", "ExtractionRunColumn")) {
+                em.createQuery("delete from " + rows + " e where e.runId in (select r.id from ExtractionRun r where r.projectId = :pid)")
+                        .setParameter("pid", project).executeUpdate();
+            }
+            em.createQuery("delete from ExtractionCell c where c.projectId = :pid").setParameter("pid", project).executeUpdate();
+            em.createQuery(com.checkba.service.ProjectService.CLOSE_EXTRACTION_RUNS).setParameter("pid", project)
+                    .setParameter("now", LocalDateTime.now()).executeUpdate();
+            projects.deleteById(project);
+        });
+    }
+
+    private void assertNoContentLeft() {
+        assertEquals("cells 0, files 0, columns 0",
+                "cells " + cells.count() + ", files " + runFiles.count() + ", columns " + runColumns.count());
+    }
+
+    private Map<?, ?> live() {
+        return (Map<?, ?>) org.springframework.test.util.ReflectionTestUtils.getField(service, "live");
+    }
+
+    private void awaitNothingLive() throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (!live().isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(20);
+        assertTrue(live().isEmpty(), "运行还留在内存里");
+        Thread.sleep(200);
+    }
+
+    /** 长合同开跑，等到能同时发的都已在途；返回已经问了几次。 */
+    private int askedAndWaiting(long project, long fileId) throws InterruptedException {
+        model.gate = new CountDownLatch(1);
+        service.start(PLUGIN, project, USER, bodyIn(project, fileId, filler(1200, "供货")));
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (model.calls.get() == 0 && System.currentTimeMillis() < deadline) Thread.sleep(10);
+        Thread.sleep(200);
+        assertTrue(model.calls.get() > 0);
+        return model.calls.get();
+    }
+
+    @Test
+    @DisplayName("案卷删除后收到通知：内存里的运行立刻停下，别的案卷照常；不再问模型，不留内容（dev-board#3032）")
+    void deletingTheCaseStopsItsRunAndNoOther() throws Exception {
+        long project = realCase();
+        long other = realCase();
+        int asked = askedAndWaiting(project, 311L);
+        deleteCaseWithItsTables(project);
+
+        service.onProjectDeleted(new com.checkba.service.ProjectService.ProjectDeletedEvent(other));
+        assertEquals(1, live().size(), "删的是别的案卷");
+        service.onProjectDeleted(new com.checkba.service.ProjectService.ProjectDeletedEvent(project));
+        assertTrue(live().isEmpty(), "运行还留在内存里");
+
+        model.gate.countDown();
+        Thread.sleep(500);
+        assertEquals(asked, model.calls.get());
+        assertNoContentLeft();
+    }
+
+    @Test
+    @DisplayName("案卷被删而没有通知（云端清理）：在途的答完就停，不再问模型，不留内容（dev-board#3032）")
+    void aRunAsksNothingMoreOnceItsCaseIsGone() throws Exception {
+        long project = realCase();
+        int asked = askedAndWaiting(project, 312L);
+        deleteCaseWithItsTables(project);
+        model.gate.countDown();
+        awaitNothingLive();
+        assertEquals(asked, model.calls.get());
+        assertNoContentLeft();
+    }
+
+    @Test
+    @DisplayName("最后一次回答时案卷被删：答案不写成格子，也不记审阅动态（dev-board#3032）")
+    void theLastAnswerIsNotWrittenIntoADeletedCase() throws Exception {
+        long project = realCase();
+        com.checkba.service.tabular.TabularAuditHook hook = Mockito.mock(com.checkba.service.tabular.TabularAuditHook.class);
+        service.setTabularAuditHook(hook);
+        model.rule = req -> {
+            deleteCaseWithItsTables(project);
+            return req.answer("law", true, "{\"text\":\"香港法律\"}", "本合同适用香港法律。", "第一条");
+        };
+        service.start(PLUGIN, project, USER, bodyIn(project, 313L, "本合同适用香港法律。\n"));
+        awaitNothingLive();
+        assertEquals(1, model.calls.get());
+        assertNoContentLeft();
+        Mockito.verify(hook, Mockito.never()).onCellsExtracted(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("写格子的同时删案卷：删除等这次写完再一起删，不留内容（dev-board#3032）")
+    void cellsBeingWrittenGoWithTheCase() throws Exception {
+        long project = realCase();
+        ExtractionCellRepository hooked = Mockito.mock(ExtractionCellRepository.class, org.mockito.AdditionalAnswers.delegatesTo(cells));
+        java.util.concurrent.atomic.AtomicBoolean answered = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicReference<Thread> deletion = new java.util.concurrent.atomic.AtomicReference<>();
+        Mockito.doAnswer(inv -> {
+            if (answered.getAndSet(false)) {
+                Thread t = new Thread(() -> deleteCaseWithItsTables(project));
+                deletion.set(t);
+                t.start();
+                t.join(300); // 没有锁就在这里删完了；有锁就等着这次写完
+            }
+            return cells.saveAll(inv.<List<ExtractionCell>>getArgument(0));
+        }).when(hooked).saveAll(any());
+        model.rule = req -> {
+            answered.set(true);
+            return req.answer("law", true, "{\"text\":\"香港法律\"}", "本合同适用香港法律。", "第一条");
+        };
+        service.shutdown();
+        service = newService(runs, hooked, cost);
+        service.setPresence(new com.checkba.service.ProjectPresence(projects, tx));
+        service.start(PLUGIN, project, USER, bodyIn(project, 314L, "本合同适用香港法律。\n"));
+        awaitNothingLive();
+        assertNotNull(deletion.get());
+        deletion.get().join(5_000);
+        assertFalse(projects.existsById(project), "案卷没删成");
+        assertNoContentLeft();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"run", "columns", "files"})
+    @DisplayName("开跑写到一半案卷被删：开不了，不留内容，也不问模型（dev-board#3032）")
+    void aRunWhoseCaseIsDeletedWhileItStartsLeavesNothing(String after) {
+        long project = realCase();
+        Map<String, Object> body = bodyIn(project, 315L);
+        java.util.concurrent.atomic.AtomicBoolean once = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Runnable delete = () -> {
+            if (once.getAndSet(false)) deleteCaseWithItsTables(project);
+        };
+        ExtractionRunRepository runRepo = Mockito.mock(ExtractionRunRepository.class, org.mockito.AdditionalAnswers.delegatesTo(runs));
+        ExtractionRunColumnRepository columnRepo = Mockito.mock(ExtractionRunColumnRepository.class, org.mockito.AdditionalAnswers.delegatesTo(runColumns));
+        ExtractionFileRepository fileRows = Mockito.mock(ExtractionFileRepository.class, org.mockito.AdditionalAnswers.delegatesTo(runFiles));
+        if (after.equals("run")) {
+            Mockito.doAnswer(inv -> {
+                ExtractionRun saved = runs.saveAndFlush(inv.<ExtractionRun>getArgument(0));
+                delete.run();
+                return saved;
+            }).when(runRepo).save(any(ExtractionRun.class));
+        } else if (after.equals("columns")) {
+            Mockito.doAnswer(inv -> {
+                Object saved = runColumns.saveAllAndFlush(inv.<List<com.checkba.model.entity.ExtractionRunColumn>>getArgument(0));
+                delete.run();
+                return saved;
+            }).when(columnRepo).saveAll(any());
+        } else {
+            Mockito.doAnswer(inv -> {
+                Object saved = runFiles.saveAllAndFlush(inv.<List<com.checkba.model.entity.ExtractionFile>>getArgument(0));
+                delete.run();
+                return saved;
+            }).when(fileRows).saveAll(any());
+        }
+        ExtractionRunService other = new ExtractionRunService(runRepo, fileRows, cells, usages, columnRepo, fileRepo, reader, factory,
+                tokenUsageService, hosts, docService, cost, 2);
+        other.setPresence(new com.checkba.service.ProjectPresence(projects, tx));
+        try {
+            assertEquals("not_found", assertThrows(PluginBridgeException.class, () -> other.start(PLUGIN, project, USER, body)).code());
+        } finally {
+            other.shutdown();
+        }
+        assertNoContentLeft();
+        assertEquals(0, model.calls.get());
+        assertClosedWithoutContent(runs.findAll().get(0).getId());
+    }
+
+    @Test
+    @DisplayName("点了继续、格子还没标上时案卷被删：不把格子写回来，不问模型（dev-board#3032）")
+    void aRunWhoseCaseIsDeletedWhileItResumesLeavesNothing() throws Exception {
+        long project = realCase();
+        service.confirmThreshold = 1;
+        String runId = (String) service.start(PLUGIN, project, USER, bodyIn(project, 317L)).get("runId");
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (!ExtractionRun.AWAITING_CONFIRMATION.equals(runs.findById(runId).orElseThrow().getStatus())
+                && System.currentTimeMillis() < deadline) Thread.sleep(20);
+        service.cancel(PLUGIN, project, runId);
+        com.checkba.service.tabular.TabularAuditHook hook = Mockito.mock(com.checkba.service.tabular.TabularAuditHook.class);
+        when(hook.lockedCellKeys(any(), Mockito.anyLong(), any(), any())).thenAnswer(inv -> {
+            deleteCaseWithItsTables(project);
+            return java.util.Set.of();
+        });
+        service.setTabularAuditHook(hook);
+        assertEquals("not_found", assertThrows(PluginBridgeException.class, () -> service.resume(PLUGIN, project, USER, runId)).code());
+        Mockito.verify(hook).lockedCellKeys(any(), Mockito.anyLong(), any(), any());
+        assertTrue(live().isEmpty());
+        assertNoContentLeft();
+        assertEquals(0, model.calls.get());
+    }
+
+    @Test
+    @DisplayName("等确认时案卷被删：确认不了也继续不了，不问模型（dev-board#3032）")
+    void aRunOfADeletedCaseCannotBeConfirmedOrResumed() throws Exception {
+        long project = realCase();
+        service.confirmThreshold = 1;
+        String runId = (String) service.start(PLUGIN, project, USER, bodyIn(project, 316L)).get("runId");
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (!ExtractionRun.AWAITING_CONFIRMATION.equals(runs.findById(runId).orElseThrow().getStatus())
+                && System.currentTimeMillis() < deadline) Thread.sleep(20);
+        deleteCaseWithItsTables(project);
+        assertEquals("not_found", assertThrows(PluginBridgeException.class, () -> service.confirm(PLUGIN, project, USER, runId)).code());
+        assertEquals("not_found", assertThrows(PluginBridgeException.class, () -> service.resume(PLUGIN, project, USER, runId)).code());
+        Thread.sleep(200);
+        assertEquals(0, model.calls.get());
+        assertNoContentLeft();
+    }
+
+    /** 没锁案卷行就写进库的调用。服务自己不开事务，只有锁住案卷行的那段在事务里。 */
+    private final List<String> unlocked = Collections.synchronizedList(new ArrayList<>());
+
+    private <R> R watched(Class<R> type, R real) {
+        org.mockito.stubbing.Answer<Object> pass = org.mockito.AdditionalAnswers.delegatesTo(real);
+        return Mockito.mock(type, inv -> {
+            if (java.util.Set.of("save", "saveAll", "saveAndFlush", "saveAllAndFlush").contains(inv.getMethod().getName())
+                    && !org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+                unlocked.add(type.getSimpleName() + " " + java.util.Arrays.stream(new Throwable().getStackTrace())
+                        .filter(f -> f.getClassName().startsWith(ExtractionRunService.class.getName()))
+                        .map(f -> f.getMethodName() + ":" + f.getLineNumber()).findFirst().orElse("?"));
+            }
+            return pass.answer(inv);
+        });
+    }
+
+    private void useRepositories(ExtractionRunRepository runRepo, ExtractionFileRepository fileRows, ExtractionCellRepository cellRepo) {
+        service.shutdown();
+        service = new ExtractionRunService(runRepo, fileRows, cellRepo, usages, runColumns, fileRepo, reader, factory,
+                tokenUsageService, hosts, docService, cost, 2);
+        service.windowTokens = 2_000;
+        service.backoffMs = 1;
+    }
+
+    private long watchedCase() {
+        useRepositories(watched(ExtractionRunRepository.class, runs), watched(ExtractionFileRepository.class, runFiles),
+                watched(ExtractionCellRepository.class, cells));
+        return realCase();
+    }
+
+    private void assertAllWrittenUnderTheCaseLock(String runId, String status) {
+        assertEquals(status, runs.findById(runId).orElseThrow().getStatus());
+        assertEquals(List.of(), unlocked);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.CsvSource({"answered, done", "unreadable, partial", "out of balance, partial"})
+    @DisplayName("跑完、文件读不出、余额用完：每一次写库都锁着案卷行（dev-board#3032）")
+    void everyWriteOfARunHoldsTheCase(String how, String status) throws Exception {
+        long project = watchedCase();
+        model.rule = req -> {
+            if (how.equals("out of balance")) throw new IllegalStateException("insufficient balance");
+            return req.answer("law", true, "{\"text\":\"香港法律\"}", "本合同适用香港法律。", "第一条");
+        };
+        Map<String, Object> body = bodyIn(project, 321L, "本合同适用香港法律。\n");
+        if (how.equals("unreadable")) texts.remove(321L);
+        if (how.equals("out of balance")) {
+            // 停下时总有几份还没轮到：它们的格子和文件行也要一起收尾
+            List<String> many = new ArrayList<>(List.of("321"));
+            for (long id = 3211L; id < 3219L; id++) {
+                file(id, "合成" + id + ".docx", "本合同适用香港法律。\n").setProjectId(project);
+                many.add(String.valueOf(id));
+            }
+            body.put("files", many);
+        }
+        List<Boolean> noted = Collections.synchronizedList(new ArrayList<>());
+        com.checkba.service.tabular.TabularAuditHook hook = Mockito.mock(com.checkba.service.tabular.TabularAuditHook.class);
+        Mockito.doAnswer(inv -> noted.add(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()))
+                .when(hook).onCellsExtracted(any(), any(), any());
+        service.setTabularAuditHook(hook);
+        String runId = (String) service.start(PLUGIN, project, USER, body).get("runId");
+        awaitNothingLive();
+        assertAllWrittenUnderTheCaseLock(runId, status);
+        if (how.equals("answered")) assertEquals(List.of(true), noted, "审阅动态也要锁着案卷行记");
+        if (how.equals("out of balance")) {
+            ExtractionRun run = runs.findById(runId).orElseThrow();
+            assertTrue(run.getFilesTotal() == 9 && run.getFilesDone() < 9, "没有剩下没读的，这条就没测到收尾");
+        }
+    }
+
+    @Test
+    @DisplayName("停下正在跑的：每一次写库都锁着案卷行（dev-board#3032）")
+    void stoppingALiveRunHoldsTheCase() throws Exception {
+        long project = watchedCase();
+        askedAndWaiting(project, 322L);
+        String runId = runs.findAll().get(0).getId();
+        service.cancel(PLUGIN, project, runId);
+        assertAllWrittenUnderTheCaseLock(runId, ExtractionRun.CANCELLED);
+        assertEquals(com.checkba.model.entity.ExtractionFile.CANCELLED, runFiles.findByRunIdOrderByIdAsc(runId).get(0).getStatus());
+        assertEquals("not_read", cells.findAll().get(0).getBasis());
+    }
+
+    /** 上一次启动留下的运行，带一份没读完的文件和一个没答的格子。 */
+    private String leftOverRun(long project) {
+        ExtractionRun r = activeRunNotInMemory(project);
+        com.checkba.model.entity.ExtractionFile row = new com.checkba.model.entity.ExtractionFile();
+        row.setRunId(r.getId());
+        row.setFileId(323L);
+        row.setStatus(com.checkba.model.entity.ExtractionFile.RUNNING);
+        row.setColumnIds("law");
+        runFiles.save(row);
+        ExtractionCell cell = new ExtractionCell();
+        cell.setPluginId(PLUGIN);
+        cell.setProjectId(project);
+        cell.setTableRef(r.getTableRef());
+        cell.setFileId(323L);
+        cell.setColumnId("law");
+        cell.setRunId(r.getId());
+        cell.setStatus(ExtractionCell.PENDING);
+        cell.setSeq(1L);
+        cell.setUpdatedAt(LocalDateTime.now());
+        cells.save(cell);
+        return r.getId();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"cancelled", "interrupted"})
+    @DisplayName("停下不在内存里的、重启收尾：每一次写库都锁着案卷行（dev-board#3032）")
+    void endingARunLeftFromBeforeHoldsTheCase(String status) {
+        long project = watchedCase();
+        String runId = leftOverRun(project);
+        if (status.equals(ExtractionRun.CANCELLED)) service.cancel(PLUGIN, project, runId);
+        else service.recoverInterrupted();
+        assertAllWrittenUnderTheCaseLock(runId, status);
+        assertEquals(com.checkba.model.entity.ExtractionFile.CANCELLED, runFiles.findByRunIdOrderByIdAsc(runId).get(0).getStatus());
+        assertEquals("not_read", cells.findAll().get(0).getBasis());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"file deleted", "all locked", "one file locked"})
+    @DisplayName("继续时文件已删、列已锁：每一次写库都锁着案卷行（dev-board#3032）")
+    void resumingHoldsTheCase(String how) throws Exception {
+        long project = watchedCase();
+        service.confirmThreshold = 1;
+        Map<String, Object> body = bodyIn(project, 324L);
+        file(325L, "合成合同二.docx", filler(400, "供货")).setProjectId(project);
+        body.put("files", List.of("324", "325"));
+        String runId = (String) service.start(PLUGIN, project, USER, body).get("runId");
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (!ExtractionRun.AWAITING_CONFIRMATION.equals(runs.findById(runId).orElseThrow().getStatus())
+                && System.currentTimeMillis() < deadline) Thread.sleep(20);
+        service.cancel(PLUGIN, project, runId);
+        unlocked.clear();
+        if (how.equals("file deleted")) files.get(324L).setIsDeleted(true);
+        else {
+            com.checkba.service.tabular.TabularAuditHook hook = Mockito.mock(com.checkba.service.tabular.TabularAuditHook.class);
+            when(hook.lockedCellKeys(any(), Mockito.anyLong(), any(), any()))
+                    .thenReturn(how.equals("all locked") ? java.util.Set.of("324:law", "325:law") : java.util.Set.of("324:law"));
+            service.setTabularAuditHook(hook);
+        }
+        if (how.equals("all locked")) {
+            assertEquals("invalid_state", assertThrows(PluginBridgeException.class,
+                    () -> service.resume(PLUGIN, project, USER, runId)).code());
+        } else {
+            service.resume(PLUGIN, project, USER, runId);
+            deadline = System.currentTimeMillis() + 10_000;
+            while (!ExtractionRun.AWAITING_CONFIRMATION.equals(runs.findById(runId).orElseThrow().getStatus())
+                    && System.currentTimeMillis() < deadline) Thread.sleep(20);
+        }
+        assertEquals(List.of(), unlocked);
+        assertEquals(how.equals("file deleted") ? com.checkba.model.entity.ExtractionFile.FAILED : com.checkba.model.entity.ExtractionFile.DONE,
+                runFiles.findByRunIdOrderByIdAsc(runId).get(0).getStatus());
+    }
+
+    @Test
+    @DisplayName("没能开始的运行收尾：每一次写库都锁着案卷行（dev-board#3032）")
+    void aFailedStartHoldsTheCase() {
+        ExtractionCellRepository broken = watched(ExtractionCellRepository.class, cells);
+        java.util.concurrent.atomic.AtomicBoolean first = new java.util.concurrent.atomic.AtomicBoolean(true);
+        ExtractionCellRepository once = Mockito.mock(ExtractionCellRepository.class, org.mockito.AdditionalAnswers.delegatesTo(broken));
+        Mockito.doAnswer(inv -> {
+            Object saved = broken.saveAll(inv.<List<ExtractionCell>>getArgument(0));
+            if (first.getAndSet(false)) throw new IllegalStateException("合成的写库失败");
+            return saved;
+        }).when(once).saveAll(any());
+        useRepositories(watched(ExtractionRunRepository.class, runs), watched(ExtractionFileRepository.class, runFiles), once);
+        long project = realCase();
+        Map<String, Object> body = bodyIn(project, 326L);
+        assertThrows(IllegalStateException.class, () -> service.start(PLUGIN, project, USER, body));
+        assertAllWrittenUnderTheCaseLock(runs.findAll().get(0).getId(), ExtractionRun.FAILED);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"answer", "end"})
+    @DisplayName("答案或最终状态刚写完案卷就被删：文件行不会再写回来（dev-board#3032）")
+    void theFileRowDoesNotOutliveTheCase(String after) throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean armed = new java.util.concurrent.atomic.AtomicBoolean(true);
+        java.util.concurrent.atomic.AtomicLong project = new java.util.concurrent.atomic.AtomicLong();
+        Runnable deleteRightAfter = () -> {
+            if (!armed.getAndSet(false)) return;
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCompletion(int status) {
+                            java.util.concurrent.CompletableFuture.runAsync(() -> deleteCaseWithItsTables(project.get())).join();
+                        }
+                    });
+        };
+        ExtractionRunRepository runRepo = Mockito.mock(ExtractionRunRepository.class, org.mockito.AdditionalAnswers.delegatesTo(runs));
+        ExtractionCellRepository cellRepo = Mockito.mock(ExtractionCellRepository.class, org.mockito.AdditionalAnswers.delegatesTo(cells));
+        if (after.equals("answer")) {
+            Mockito.doAnswer(inv -> {
+                List<ExtractionCell> rows = inv.getArgument(0);
+                if (rows.stream().anyMatch(c -> c.getBasis() != null)) deleteRightAfter.run();
+                return cells.saveAll(rows);
+            }).when(cellRepo).saveAll(any());
+        } else {
+            Mockito.doAnswer(inv -> {
+                ExtractionRun r = inv.getArgument(0);
+                if (ExtractionRun.DONE.equals(r.getStatus())) deleteRightAfter.run();
+                return runs.save(r);
+            }).when(runRepo).save(any(ExtractionRun.class));
+        }
+        useRepositories(runRepo, runFiles, cellRepo);
+        project.set(realCase());
+        model.rule = req -> req.answer("law", true, "{\"text\":\"香港法律\"}", "本合同适用香港法律。", "第一条");
+        service.start(PLUGIN, project.get(), USER, bodyIn(project.get(), 327L, "本合同适用香港法律。\n"));
+        awaitNothingLive();
+        assertFalse(armed.get(), "没有走到要测的那一步");
+        assertFalse(projects.existsById(project.get()), "案卷没删成");
+        assertNoContentLeft();
+    }
+
+    @Test
+    @DisplayName("文件行没写成：同一次的答案一起退回，不留一半（dev-board#3032）")
+    void theAnswerIsNotKeptWithoutItsFileRow() throws Exception {
+        ExtractionFileRepository fileRows = Mockito.mock(ExtractionFileRepository.class, org.mockito.AdditionalAnswers.delegatesTo(runFiles));
+        java.util.concurrent.atomic.AtomicReference<String> basisLeft = new java.util.concurrent.atomic.AtomicReference<>("没有走到要测的那一步");
+        Mockito.doAnswer(inv -> {
+            com.checkba.model.entity.ExtractionFile row = inv.getArgument(0);
+            if (com.checkba.model.entity.ExtractionFile.DONE.equals(row.getStatus())) {
+                if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+                    org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                            new org.springframework.transaction.support.TransactionSynchronization() {
+                                @Override
+                                public void afterCompletion(int status) {
+                                    basisLeft.set(java.util.concurrent.CompletableFuture.supplyAsync(() -> cells.findAll().get(0).getBasis()).join());
+                                }
+                            });
+                } else {
+                    basisLeft.set(cells.findAll().get(0).getBasis());
+                }
+                throw new IllegalStateException("合成的写库失败");
+            }
+            return runFiles.save(row);
+        }).when(fileRows).save(any(com.checkba.model.entity.ExtractionFile.class));
+        useRepositories(runs, fileRows, cells);
+        long project = realCase();
+        model.rule = req -> req.answer("law", true, "{\"text\":\"香港法律\"}", "本合同适用香港法律。", "第一条");
+        String runId = (String) service.start(PLUGIN, project, USER, bodyIn(project, 328L, "本合同适用香港法律。\n")).get("runId");
+        awaitNothingLive();
+        assertNull(basisLeft.get(), "答案留下了，文件行没有");
+        // 之后照常记成没读到，可以重试
+        assertEquals(com.checkba.model.entity.ExtractionFile.FAILED, runFiles.findByRunIdOrderByIdAsc(runId).get(0).getStatus());
+        assertEquals("not_read", cells.findAll().get(0).getBasis());
+    }
+
+    @Test
+    @DisplayName("答案和失败都没写成：不算答完，点继续会重新读这份（dev-board#3032）")
+    void aFileThatCouldNotBeWrittenAtAllIsReadAgainOnResume() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger refused = new java.util.concurrent.atomic.AtomicInteger();
+        ExtractionFileRepository fileRows = Mockito.mock(ExtractionFileRepository.class, org.mockito.AdditionalAnswers.delegatesTo(runFiles));
+        Mockito.doAnswer(inv -> {
+            com.checkba.model.entity.ExtractionFile row = inv.getArgument(0);
+            if (com.checkba.model.entity.ExtractionFile.DONE.equals(row.getStatus()) && refused.compareAndSet(0, 1)) {
+                throw new IllegalStateException("合成的写库失败");
+            }
+            return runFiles.save(row);
+        }).when(fileRows).save(any(com.checkba.model.entity.ExtractionFile.class));
+        ExtractionCellRepository cellRows = Mockito.mock(ExtractionCellRepository.class, org.mockito.AdditionalAnswers.delegatesTo(cells));
+        Mockito.doAnswer(inv -> {
+            if (refused.compareAndSet(1, 2)) throw new IllegalStateException("合成的写库失败");
+            return cells.saveAll(inv.<Iterable<ExtractionCell>>getArgument(0));
+        }).when(cellRows).saveAll(any());
+        useRepositories(runs, fileRows, cellRows);
+        long project = realCase();
+        model.rule = req -> req.answer("law", true, "{\"text\":\"香港法律\"}", "本合同适用香港法律。", "第一条");
+        String runId = (String) service.start(PLUGIN, project, USER, bodyIn(project, 329L, "本合同适用香港法律。\n")).get("runId");
+        awaitNothingLive();
+        assertEquals(2, refused.get(), "没有走到要测的那一步");
+        assertEquals(1, model.calls.get());
+        assertEquals(ExtractionRun.PARTIAL, runs.findById(runId).orElseThrow().getStatus());
+        assertEquals("not_read", cells.findAll().get(0).getBasis(), "格子不能一直停在进行中");
+        service.resume(PLUGIN, project, USER, runId);
+        awaitNothingLive();
+        assertEquals(2, model.calls.get());
+        assertEquals("clause", cells.findAll().get(0).getBasis());
+        assertEquals(ExtractionRun.DONE, runs.findById(runId).orElseThrow().getStatus());
     }
 
     // ------------------------------------------------------------------ scripted model

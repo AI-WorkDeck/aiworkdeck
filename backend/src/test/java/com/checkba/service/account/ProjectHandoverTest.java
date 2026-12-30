@@ -102,6 +102,7 @@ public class ProjectHandoverTest {
     @BeforeEach
     void setUp() {
         when(firms.current(any())).thenThrow(new IllegalArgumentException("no firm"));
+        when(firms.firmOf(any())).thenReturn(new LawFirmAuthority.FirmLookup(LawFirmAuthority.FirmStanding.CONFIRMED_NO_FIRM, null));
     }
 
     // ---------- who may take over ----------
@@ -400,6 +401,7 @@ public class ProjectHandoverTest {
         String firm = "firm-" + SEQ.incrementAndGet();
         Case c = ownerless(firm);
         Long boss = firmAdmin(firm), newcomer = user(null);
+        inFirm(newcomer, firm);
         firmCloud(boss, "addMember", Map.of("projectId", c.project, "identifier", users.findById(newcomer).orElseThrow().getUsername()));
         assertEquals("PARTICIPANT", members.readRole(c.project, newcomer).orElseThrow());
 
@@ -776,12 +778,181 @@ public class ProjectHandoverTest {
         jdbc.update("update account_deletion_job set ownership_decided_at = ? where user_id = ?", java.sql.Timestamp.from(Instant.now()), user);
     }
 
+    @Test
+    void theFirmsAdministratorNeverAddsThemselvesOrSomeoneWhoCouldNotWorkThere() {
+        String firm = "firm-" + SEQ.incrementAndGet();
+        Case c = ownerless(firm);
+        Long boss = firmAdmin(firm), client = user("client"), leaving = user(null), colleague = user(null);
+        closing(leaving, "ACCEPTED");
+        for (Long who : List.of(boss, client, leaving)) {
+            String name = username(who);
+            assertThrows(IllegalArgumentException.class, () -> firmCloud(boss, "addMember", Map.of("projectId", c.project, "identifier", name)));
+            assertThrows(IllegalArgumentException.class, () -> permissions.addMember(c.project, name, "PARTICIPANT", boss));
+            assertTrue(members.readRole(c.project, who).isEmpty());
+        }
+        assertFalse(permissions.hasReadPermission(c.project, boss));
+        refused("not_eligible", 403, () -> handover.assign(c.project, boss, boss, 1));
+        for (String role : List.of("ADMIN", "READ_ONLY"))
+            assertThrows(IllegalArgumentException.class, () -> permissions.addMember(c.project, username(colleague), role, boss));
+        assertTrue(members.readRole(c.project, colleague).isEmpty());
+        permissions.addMember(c.project, username(colleague), "PARTICIPANT", boss);
+        assertEquals("PARTICIPANT", members.readRole(c.project, colleague).orElseThrow());
+    }
+
+    @Test
+    void addingNobodyIsRefusedBeforeAnyoneIsLookedUp() {
+        String firm = "firm-" + SEQ.incrementAndGet();
+        Case c = ownerless(firm);
+        Long boss = firmAdmin(firm);
+        User unlucky = users.findById(user(null)).orElseThrow();
+        if (users.findByUsername("null").isEmpty()) {
+            unlucky.setUsername("null");
+            users.saveAndFlush(unlucky);
+        }
+        Map<String, Object> blank = Map.of("projectId", c.project, "identifier", " ");
+        for (Map<String, Object> params : List.of(Map.<String, Object>of("projectId", c.project), blank))
+            assertThrows(RuntimeException.class, () -> firmCloud(boss, "addMember", params));
+        assertEquals(List.of(c.owner), members.findAll().stream().filter(m -> c.project.equals(m.getProjectId())).map(ProjectMember::getUserId).toList());
+    }
+
+    @Test
+    void onlySomeoneOfTheFirmBecomesTheOwnerOfItsMatter() {
+        String firm = "firm-" + SEQ.incrementAndGet();
+        Case c = ownerless(firm);
+        Long boss = firmAdmin(firm), outside = member(c, "ADMIN"), unknown = member(c, "PARTICIPANT"), inside = member(c, "PARTICIPANT");
+        inFirm(outside, firm + "-other");
+        doReturn(new LawFirmAuthority.FirmLookup(LawFirmAuthority.FirmStanding.NO_BINDING, null)).when(firms).firmOf(unknown);
+        assertEquals(List.of(inside), handover.ownerlessOfFirm(boss).get(0).candidates().stream().map(ProjectHandoverService.Candidate::userId).toList());
+        for (Long who : List.of(outside, unknown)) refused("not_eligible", 403, () -> handover.assign(c.project, boss, who, 1));
+        doReturn(new LawFirmAuthority.FirmLookup(LawFirmAuthority.FirmStanding.UNAVAILABLE_OR_UNKNOWN, null)).when(firms).firmOf(inside);
+        refused("directory_unavailable", 503, () -> handover.assign(c.project, boss, inside, 1));
+        refused("directory_unavailable", 503, () -> handover.ownerlessOfFirm(boss));
+        assertEquals("OWNERLESS", projects.readOwnerState(c.project));
+        inFirm(inside, firm);
+        handover.assign(c.project, boss, inside, 1);
+        assertEquals(inside, projects.readOwnerId(c.project));
+    }
+
+    @Test
+    void assigningAgainAfterItWorkedGivesTheSameAnswer() {
+        String firm = "firm-" + SEQ.incrementAndGet();
+        Case c = ownerless(firm);
+        Long boss = firmAdmin(firm), other = firmAdmin(firm + "-other"), writer = member(c, "PARTICIPANT"), second = member(c, "PARTICIPANT");
+        Map<String, Object> choice = Map.of("projectId", c.project, "targetUserId", writer, "expectedOwnerRevision", 1, "confirmed", true);
+        firmCloud(boss, "assign", choice);
+        firmCloud(boss, "assign", choice);
+        assertEquals(new Standing("ACTIVE", 2, false, false, false), handover.assign(c.project, boss, writer, 1));
+        assertEquals(2L, projects.findById(c.project).orElseThrow().getOwnerRevision());
+        refused("not_eligible", 403, () -> handover.assign(c.project, other, writer, 1));
+        refused("not_eligible", 403, () -> handover.assign(c.project, boss, second, 1));
+        refused("not_eligible", 403, () -> handover.assign(c.project, boss, writer, 2));
+    }
+
+    @Test
+    void whoeverCouldNotTakeOverIsNotToldHowTheProjectStands() {
+        for (Case c : List.of(project("UNVERIFIED", null), ownerless("firm-a"), project("UNVERIFIED", "firm-a"))) {
+            Long writer = member(c, "PARTICIPANT");
+            for (Long who : List.of(member(c, "CLIENT"), member(c, "READ_ONLY"), user(null))) refused("not_eligible", 403, () -> handover.claim(c.project, who, 1));
+            String kind = projects.readFirmId(c.project) == null ? "ownership_unverified" : "firm_assignment_required";
+            assertEquals(kind, assertThrows(HandoverException.class, () -> handover.claim(c.project, writer, 1)).kind());
+        }
+    }
+
+    @Test
+    void theStorageOfWhoeverOwnedItWhenTheLocksWereTakenIsWhatChanges() {
+        Case c = ownerless(null);
+        Long writer = member(c, "ADMIN"), between = user(null);
+        var beforeTheLocks = org.mockito.Mockito.mock(ProjectRepository.class, org.mockito.AdditionalAnswers.delegatesTo(projects));
+        doReturn(between).when(beforeTheLocks).readOwnerId(c.project);
+        org.springframework.test.util.ReflectionTestUtils.setField(handover, "projects", beforeTheLocks);
+        try {
+            refused("owner_changed", 409, () -> handover.claim(c.project, writer, 1));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(handover, "projects", projects);
+        }
+        verify(quota, never()).storageChanging(between);
+        assertEquals("OWNERLESS", projects.readOwnerState(c.project));
+    }
+
+    // ---------- the desktop app, fed with this library's own answers ----------
+
+    @Test
+    void theDesktopAppSeesThatThereIsNoOwnerWhileTheirAccountIsStillThere() throws Exception {
+        for (boolean accountGone : List.of(false, true)) {
+            Case c = ownerless(null);
+            if (!accountGone) stillThere(c);
+            Long writer = member(c, "PARTICIPANT");
+            var desktop = desktop(c, writer);
+            Map<String, Object> seen = desktop.cloud().checkCloud(LOCAL);
+            assertEquals("OWNERLESS", seen.get("ownerState"));
+            assertEquals(true, seen.get("canClaim"));
+            var refused = assertThrows(com.checkba.version.VersionException.class, () -> desktop.cloud().uploadToCloud(LOCAL, false));
+            assertEquals(com.checkba.version.VersionException.PROJECT_OWNERLESS, refused.getKind());
+            assertEquals(true, desktop.remote().getPendingUpload());
+        }
+    }
+
+    @Test
+    void theDesktopAppKeepsChangesWhileTheOwnershipIsBeingChecked() throws Exception {
+        for (boolean accountGone : List.of(false, true)) {
+            Case c = project("UNVERIFIED", null);
+            if (!accountGone) stillThere(c);
+            Long writer = member(c, "PARTICIPANT");
+            var desktop = desktop(c, writer);
+            Map<String, Object> seen = desktop.cloud().checkCloud(LOCAL);
+            assertEquals("UNVERIFIED", seen.get("ownerState"));
+            assertEquals(false, seen.get("canClaim"));
+            var refused = assertThrows(com.checkba.version.VersionException.class, () -> desktop.cloud().uploadToCloud(LOCAL, false));
+            assertTrue(refused.getMessage().contains("归属正在核对，改动已保存在本机"), refused.getMessage());
+            assertFalse(refused.getMessage().contains("接手"), refused.getMessage());
+            assertEquals(true, desktop.remote().getPendingUpload());
+        }
+    }
+
+    /** The page is tested with this file, so it has to be what the desktop app really says. */
+    @Test
+    void theDesktopAppPassesTheInvitationOnTheWayThePageReadsIt() throws Exception {
+        Case c = project(null, null);
+        Long colleague = member(c, "PARTICIPANT");
+        handover.invite(c.project, c.owner, colleague, 1);
+        com.fasterxml.jackson.databind.node.ObjectNode said = mapper.valueToTree(desktop(c, colleague).cloud().checkCloud(LOCAL));
+        com.fasterxml.jackson.databind.node.ObjectNode page = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(
+                Path.of("../frontend/tests/project-home/fixtures/desktop-handover-invitation.json").toFile());
+        said.retain("linked", "ownerState", "ownerRevision", "canClaim", "firmMatter", "myRole", "ownerName", "handoverInvitation");
+        assertEquals(shape(page), shape(said), said.toString());
+        for (String same : List.of("linked", "ownerState", "myRole")) assertEquals(page.path(same), said.path(same));
+    }
+
+    private static Map<String, Object> shape(JsonNode node) {
+        Map<String, Object> shape = new java.util.TreeMap<>();
+        node.fields().forEachRemaining(f -> shape.put(f.getKey(), f.getValue().isObject() ? shape(f.getValue()) : f.getValue().getNodeType()));
+        return shape;
+    }
+
+    private static final long LOCAL = com.checkba.version.DesktopLibraryClient.LOCAL;
+
+    private com.checkba.version.DesktopLibraryClient desktop(Case c, Long user) throws Exception {
+        Map<String, String> answers = new java.util.HashMap<>();
+        for (String path : List.of("/api/projects/" + c.project + "/members", "/api/projects/" + c.project)) answers.put(path, as(user, get(path), 200).toString());
+        return com.checkba.version.DesktopLibraryClient.of(c.project, user, username(user), path -> java.util.Objects.requireNonNull(answers.get(path), path));
+    }
+
+    /** Their account is still in the database: nothing is deleted yet. */
+    private void stillThere(Case c) {
+        Long owner = user(null);
+        jdbc.update("update project set user_id = ?, cloud_billing_owner_id = ? where id = ?", owner, owner, c.project);
+        jdbc.update("update project_member set user_id = ? where project_id = ? and user_id = ?", owner, c.project, c.owner);
+    }
+
+    private String username(Long user) { return users.findById(user).orElseThrow().getUsername(); }
+
     // ---------- fixtures ----------
 
     private JsonNode as(Long user, MockHttpServletRequestBuilder request, int status) throws Exception {
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("synthetic")).thenReturn(user);
-            var response = MockMvcBuilders.standaloneSetup(handoverController, projectController, memberController).setControllerAdvice(advice).build()
+            var response = MockMvcBuilders.standaloneSetup(handoverController, projectController, memberController).setControllerAdvice(advice)
+                    .setMessageConverters(new org.springframework.http.converter.json.MappingJackson2HttpMessageConverter(mapper)).build()
                     .perform(request.header("X-Session-Id", "synthetic")).andReturn().getResponse();
             String body = response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
             assertEquals(status, response.getStatus(), body);
@@ -852,7 +1023,14 @@ public class ProjectHandoverTest {
         return id;
     }
 
+    private void inFirm(Long user, String firm) {
+        doReturn(new LawFirmAuthority.FirmLookup(LawFirmAuthority.FirmStanding.IN_FIRM, firm)).when(firms).firmOf(user);
+    }
+
+    /** Whoever is in a firm's matter works there, unless the test says otherwise. */
     private void join(Case c, Long user, String role) {
+        String firm = projects.readFirmId(c.project);
+        if (firm != null) inFirm(user, firm);
         ProjectMember m = new ProjectMember();
         m.setProjectId(c.project);
         m.setUserId(user);

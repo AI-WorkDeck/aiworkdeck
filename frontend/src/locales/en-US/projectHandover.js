@@ -19,6 +19,8 @@ export default {
   "decline": "Decline handover",
   "unsynced": "Your changes are saved on this computer and not synced yet",
   "unsyncedClaim": "Take over the project to continue editing",
+  "checking": "Ownership is being checked",
+  "checkingUnsynced": "Ownership is being checked. Your changes are saved on this computer",
   "firmTitle": "Matters that need an owner",
   "firmHint": "The previous owner deleted their account. Members can edit again once you assign a new owner.",
   "assign": "Make owner",

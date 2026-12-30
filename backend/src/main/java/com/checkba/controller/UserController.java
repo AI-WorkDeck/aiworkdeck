@@ -40,6 +40,12 @@ public class UserController {
     @Autowired
     private StorageServiceFactory storageServiceFactory;
 
+    @Autowired(required = false)
+    private com.checkba.repository.UserRepository users;
+
+    @Autowired(required = false)
+    private org.springframework.core.env.Environment environment;
+
     private StorageService getStorageService() {
         return storageServiceFactory.getStorageService();
     }
@@ -114,6 +120,13 @@ public class UserController {
         }
     }
 
+    /** 账号注销后，知道地址的人也取不到头像（dev-board#2715），不等文件删掉。桌面端的用户表不全，不查。 */
+    private boolean accountGone(String filename) {
+        if (users == null || environment == null || com.checkba.config.DesktopMode.isDesktop(environment)) return false;
+        String id = filename.replaceFirst("[_.].*", "");
+        return id.length() > 18 || !users.existsById(Long.valueOf(id));
+    }
+
     /**
      * 获取用户头像
      */
@@ -124,6 +137,7 @@ public class UserController {
         if (!AVATAR_FILENAME.matcher(filename).matches()) {
             return ResponseEntity.notFound().build();
         }
+        if (accountGone(filename)) return ResponseEntity.notFound().build();
         try {
             String storagePath = "avatars/" + filename;
             Resource resource = getStorageService().load(storagePath);
