@@ -147,6 +147,28 @@ test('an unmarked entry recorded before the margin view was turned on is undone 
   assert.equal(where('undo'), 'undo@balloons', 'another document: its own stack')
 })
 
+// Review of PR 2904: undone in the inline view, redone in balloons: in place the redo typed into another reviewer's deletion.
+test('entries on the redo stack when the margin view is turned on are older than it too', () => {
+  const where = (r, kind) => { r.log.length = 0; r.step(kind); r.tick(); return r.log.find(l => l.startsWith(kind)).split(':')[0] }
+  const add = (r, t) => { r.titles.undo.unshift(t); r.titles.redo = [] }
+  const run = (r, list) => list.split(' ').map(kind => where(r, kind)).join(' ')
+  const entered = opts => { const r = rig(opts); r.noteMarginEntered(); return r }
+
+  assert.equal(run(entered({ redo: ['a'] }), 'redo undo redo'), 'redo@all undo@all redo@all', 'undone once, then switched')
+  assert.equal(run(entered({ undo: ['a'], redo: ['b'] }), 'redo undo undo redo redo'), 'redo@all undo@all undo@all redo@all redo@all', 'undone twice, redone once, then switched')
+
+  // a new edit replaces what was undone; the entries still on the stack below it stay older
+  for (const [name, r, below] of [['nothing below', entered({ redo: ['a'] }), 0], ['one below', entered({ undo: ['a'], redo: ['b'] }), 1]]) {
+    add(r, 'native')
+    assert.equal(run(r, 'undo redo undo'), 'undo@balloons redo@balloons undo@balloons', `${name}: a new edit undoes in place`)
+    if (below) assert.equal(run(r, 'undo redo redo'), 'undo@all redo@all redo@balloons', `${name}: the one under it does not`)
+  }
+  const after = entered({ redo: ['a', 'b'] })
+  assert.equal(run(after, 'redo'), 'redo@all')
+  add(after, 'native')
+  assert.equal(run(after, 'undo undo'), 'undo@balloons undo@all', 'redone in the margin view, then a new edit: the redone one stays older')
+})
+
 test('a failing step brings back the view, the painting and the listener', () => {
   const r = rig({ undo: ['删除' + MARK] })
   assert.throws(() => r.undoStep(r.um, 'undo', () => { throw new Error('engine') }), /engine/)

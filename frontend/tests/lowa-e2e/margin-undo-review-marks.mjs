@@ -108,6 +108,61 @@ for (const from of VIEWS) for (const to of VIEWS) if (from !== to) {
     })
   }
 }
+// Undone before the switch, redone after it (review of PR 2904): the entry waits on the redo stack while the view changes.
+const step = async (what, kind, want) => { await ok(kind); const now = await saved(kind); check(what, same(want, now), diff(want, now)) }
+for (const from of ['all', 'final']) for (const to of ['balloons', 'margin']) {
+  for (const [name, at, list] of [['typing', [2, 1], ['x', 'y']], ["Backspace over a comment's text", [1, 2, 1, 5], ['Backspace']]]) {
+    await scenario(`${name} in ${from}, undone there, redone in ${to}`, async () => {
+      await load(ACROSS, from)
+      await select(...at)
+      const before = await saved('before')
+      await keys(list)
+      const after = await saved('after')
+      check('the edit is in the file', !same(before, after))
+      let steps = 0, now = after
+      while (steps < list.length && !same(before, now)) { await ok('undo'); steps++; now = await saved('undone') }
+      check('undo gives the original file', same(before, now), diff(before, now))
+      await ok('set_revision_view', { mode: to })
+      for (let i = 0; i < steps; i++) await ok('redo')
+      now = await saved('redone')
+      check('redo gives the edited file', same(after, now), diff(after, now))
+      for (let i = 0; i < steps; i++) await ok('undo')
+      now = await saved('undone-again')
+      check('undo again gives the original file', same(before, now), diff(before, now))
+    })
+  }
+  await scenario(`two edits in ${from}, both undone, one redone, then ${to}`, async () => {
+    await load(ACROSS, from)
+    const before = await saved('before')
+    await select(2, 1); await keys(['x'])
+    const first = await saved('first')
+    await select(1, 2, 1, 5); await keys(['Backspace'])
+    const second = await saved('second')
+    check('both edits are in the file', !same(before, first) && !same(first, second))
+    await step('undo in the first view takes back the second edit', 'undo', first)
+    await step('undo in the first view takes back the first edit', 'undo', before)
+    await step('redo in the first view brings the first edit back', 'redo', first)
+    await ok('set_revision_view', { mode: to })
+    await step('redo brings the second edit back', 'redo', second)
+    await step('undo takes back the second edit', 'undo', first)
+    await step('undo takes back the first edit', 'undo', before)
+    await step('redo brings the first edit back again', 'redo', first)
+    await select(3, 0, 3, 2)
+    await roundTrip(() => ok('debug_mur_native', { url: '.uno:Bold' }))
+    await step('undo takes back the new edit', 'undo', first)
+    await step('undo takes back the first edit under it', 'undo', before)
+  })
+  await scenario(`typing in ${from}, undone there, then a new edit in ${to}`, async () => {
+    await load(ACROSS, from)
+    const before = await saved('before')
+    await select(2, 1); await keys(['x'])
+    await step('undo gives the original file', 'undo', before)
+    await ok('set_revision_view', { mode: to })
+    await select(3, 0, 3, 2)
+    await roundTrip(() => ok('debug_mur_native', { url: '.uno:Bold' }))
+    await step('undo takes back the new edit', 'undo', before)
+  })
+}
 // the entry Writer's own menu records in the margin view itself, above one recorded before the switch
 const ORIGINAL = ['首{del:李四|他删一}段落', '前文[0被批注{del:李四|他删}文字0]*0后文', '中{ins:张三|他增}段', '末段']
 for (const view of ['balloons', 'margin']) await scenario(`${view}, Bold in Writer's own menu after typing in all`, async () => {
