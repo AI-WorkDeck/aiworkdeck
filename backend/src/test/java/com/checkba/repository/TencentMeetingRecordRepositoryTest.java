@@ -105,10 +105,17 @@ class TencentMeetingRecordRepositoryTest {
         b.setRecordFileId("rf-dup");
         b.setSubject("second");
         b.setStatus(TencentMeetingRecord.STATUS_SYNCED);
+        TencentMeetingRecord colleague = new TencentMeetingRecord();
+        colleague.setUserId(101L);
+        colleague.setMeetingId("m-dup");
+        colleague.setRecordFileId("rf-dup");
+        colleague.setSubject("theirs");
+        colleague.setStatus(TencentMeetingRecord.STATUS_SYNCED);
+        recordRepository.saveAndFlush(colleague);
         TencentMeetingRecord savedA = recordRepository.saveAndFlush(a);
         recordRepository.saveAndFlush(b);
 
-        Optional<TencentMeetingRecord> found = recordRepository.findFirstByRecordFileIdOrderByIdAsc("rf-dup");
+        Optional<TencentMeetingRecord> found = recordRepository.findFirstByUserIdAndRecordFileIdOrderByIdAsc(100L, "rf-dup");
         assertTrue(found.isPresent());
         assertEquals(savedA.getId(), found.get().getId());
     }

@@ -23,10 +23,6 @@ any review date that is not a real ISO date. Identity fields include names, cont
 addresses, devices and credentials (tokens, secrets, passcodes), not only user ids. Add each new entity
 explicitly; never add a catch-all rule to pass coverage.
 
-Open PRs that touch this inventory; whichever merges second adds the missing lines:
-
-- #2873: register `tencent_meeting_deletion` as the user's own data.
-
 `meeting_transcript_attempt`, like `meeting_transcript_original` (#2850),
 `project_transcript_vocabulary` and `project_transcript_consent` (#2857), is case content: these follow the verified project's deletion/retention and are never
 deleted because one member closes an account.

@@ -10,7 +10,7 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.account.AccountService;
-import com.checkba.service.feedback.FeedbackContextCollector;
+import com.checkba.service.feedback.RecordedFeedbackLog;
 import com.checkba.storage.ProjectStorageResolver;
 import com.checkba.util.CapturedLogs;
 import org.junit.jupiter.api.AfterEach;
@@ -320,6 +320,37 @@ class VaultLocalAiFoldersTest {
         assertTrue(closed("Public/Guide.md") && folders.current().all() && folders.state().unreadable());
     }
 
+    /** dev-board#3009: the phone is told apart "it lies there" and "could not tell"; everybody else goes on treating both as closed. */
+    @Test
+    void whoAsksCanTellAClosedPlaceFromAFailedLookUp() throws Exception {
+        when(storage.projectRoot(1L)).thenReturn(root.resolve("Matters"));
+        when(storage.projectRoot(2L)).thenReturn(Files.createDirectories(tmp.resolve("case")));
+        assertFalse(folders.overlapsOrThrow(1L));
+        folders.set("Matters/Acme", true);
+        assertTrue(folders.overlapsOrThrow(1L));
+        assertFalse(folders.overlapsOrThrow(2L));
+
+        when(storage.hasLocalRootForVersionLock(2L)).thenThrow(new IllegalStateException("database away"));
+        cannotTell(2L);
+        doThrow(new com.checkba.storage.StorageException("no such project")).when(storage).hasLocalRootForVersionLock(3L);
+        cannotTell(3L);
+        assertTrue(folders.overlapsOrThrow(1L));
+
+        String good = Files.readString(list());
+        write("{");
+        cannotTell(1L);
+        write(good);
+        assertTrue(folders.overlapsOrThrow(1L));
+        when(settings.get(eq(VaultLocalAiFolders.SEEN_KEY), any())).thenThrow(new IllegalStateException("database away"));
+        restart();
+        cannotTell(1L);
+    }
+
+    private void cannotTell(Long project) {
+        assertThrows(RuntimeException.class, () -> folders.overlapsOrThrow(project));
+        assertTrue(folders.overlaps(project));
+    }
+
     @Test
     void aVaultThatCannotBeLookedAtIsClosed() throws Exception {
         VaultService broken = mock(VaultService.class);
@@ -513,15 +544,14 @@ class VaultLocalAiFoldersTest {
     @Test
     void aProblemReportAfterFailedLookUpsNamesNoFolder() throws Exception {
         Path vault = Files.createDirectories(tmp.resolve(CapturedLogs.ENGLISH));
-        Path log = tmp.resolve("backend.log");
-        try (var logs = new CapturedLogs("com.checkba")) {
+        String sent;
+        try (var logs = new CapturedLogs("com.checkba"); var feedback = new RecordedFeedbackLog()) {
             assertTrue(folders.covers(vault.resolve(CapturedLogs.MARK.repeat(40) + ".md")), "too long a name cannot be looked up");
             write("{\"folders\":[" + CapturedLogs.ENGLISH + "]}"); // the parser quotes the word it does not know
             assertTrue(folders.state().unreadable());
-            // The whole log, then without call stacks so both lines are within the end that is sent.
-            Files.writeString(log, logs.assertClean("treated as closed", "cannot be read").replaceAll("(?m)^\\s+(at |\\.\\.\\. ).*\\R?", ""));
+            logs.assertClean("treated as closed", "cannot be read");
+            sent = feedback.text();
         }
-        String sent = new FeedbackContextCollector("test", log.toString()).backendLogTail();
         assertTrue(sent.contains("treated as closed") && sent.contains("cannot be read"), sent);
         assertFalse(sent.contains(CapturedLogs.MARK) || sent.contains(CapturedLogs.ENGLISH), sent);
     }

@@ -732,6 +732,23 @@ class PluginHostImplTest {
     }
 
     @Test
+    @DisplayName("a plugin asks no model for a deleted case (dev-board#3032)")
+    void noModelIsAskedForADeletedCase() {
+        dev.langchain4j.model.chat.ChatLanguageModel helper = mock(dev.langchain4j.model.chat.ChatLanguageModel.class);
+        when(helper.generate(org.mockito.ArgumentMatchers.<java.util.List<dev.langchain4j.data.message.ChatMessage>>any()))
+                .thenReturn(dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("ok")));
+        when(chatModelFactory.getAuxChatModel()).thenReturn(helper);
+        var cases = new com.checkba.service.DeletedCases();
+        factory.presence = cases.presence;
+        assertEquals("ok", host.llm().complete("sys", "before", null));
+
+        cases.delete(PROJECT);
+        assertThrows(IllegalStateException.class, () -> host.llm().complete("sys", "after", null));
+        verify(helper, org.mockito.Mockito.times(1))
+                .generate(org.mockito.ArgumentMatchers.<java.util.List<dev.langchain4j.data.message.ChatMessage>>any());
+    }
+
+    @Test
     @DisplayName("整个安装共用的设置项只有管理员能改；插件自己存数据的键照常")
     void sharedSettingsAskForAnAdministrator() {
         var shared = new com.checkba.service.ai.PluginService.PluginSettingDecl();

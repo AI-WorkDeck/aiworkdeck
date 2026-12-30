@@ -28,6 +28,8 @@ public final class AnswerHost {
 
     /** The models that were asked, in order. */
     public final List<String> asked = new CopyOnWriteArrayList<>();
+    /** The last request as the model got it. */
+    public volatile String lastRequest = "";
     /** What a model does: an HTTP status, or the text it answers. */
     public final Map<String, Object> does = new ConcurrentHashMap<>();
     /** Tokens every answer reports; null leaves them out. */
@@ -45,6 +47,7 @@ public final class AnswerHost {
             JsonNode request = json.readTree(x.getRequestBody());
             String model = request.path("model").asText();
             asked.add(model);
+            lastRequest = request.toString();
             onAsk.accept(model);
             Object what = does.getOrDefault(model, "{\"status\":\"answer\",\"answer\":\"最长六个月。\"}");
             boolean stream = request.path("stream").asBoolean() && !(what instanceof Integer);
@@ -95,7 +98,7 @@ public final class AnswerHost {
         models.setAiRegionPolicyForTest(policy);
     }
 
-    public void reset() { asked.clear(); does.clear(); onAsk = model -> { }; tokens = new int[]{10, 2}; }
+    public void reset() { lastRequest = ""; asked.clear(); does.clear(); onAsk = model -> { }; tokens = new int[]{10, 2}; }
 
     public void close() { server.stop(0); }
 }

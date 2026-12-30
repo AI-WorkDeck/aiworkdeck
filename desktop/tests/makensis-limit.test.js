@@ -5,7 +5,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 
-test('makensis gets 30 minutes instead of 4 when build-app.sh packs, and nothing else changes', async (t) => {
+test('makensis gets 30 minutes instead of 4 when build-app.sh or CI packs, and nothing else changes', async (t) => {
   const real = globalThis.setTimeout
   t.after(() => { globalThis.setTimeout = real })
   const limits = []
@@ -23,4 +23,7 @@ test('makensis gets 30 minutes instead of 4 when build-app.sh packs, and nothing
   const nsis = fs.readFileSync(path.join(__dirname, '../node_modules/app-builder-lib/out/targets/nsis/NsisTarget.js'), 'utf8')
   assert.match(nsis, /\(0, builder_util_1\.spawnAndWriteWithOutput\)\(makensis\.path/, 'read from the module at each call')
   assert.match(fs.readFileSync(path.join(__dirname, '../scripts/build-app.sh'), 'utf8'), /-r \.\/scripts\/makensis-limit\.cjs/)
+  const ci = fs.readFileSync(path.join(__dirname, '../../.github/workflows/desktop-build.yml'), 'utf8')
+  const step = ci.split('- name: Package installers (Windows)')[1].split('- name: ')[0]
+  assert.match(step, /run: node -r \.\/scripts\/makensis-limit\.cjs node_modules\/electron-builder\/cli\.js /)
 })

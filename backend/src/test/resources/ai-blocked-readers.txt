@@ -32,7 +32,7 @@ PdfTools 3
 PdfVisualTools 1
 PluginDevService 3
 PluginHostImpl 3
-PptxTools 8
+PptxTools 6
 ProjectFileAccessService 2
 ProjectFileController 2
 ProjectFileService 22
@@ -146,6 +146,7 @@ ProjectFilePdfLocateController 1
 ProjectFilePdfService 2
 ProjectObjectTransferService 5
 ProjectRepoService 14
+PluginCaseFiles 1
 ProjectCleanupService 1
 ProjectService 1
 ProvenanceService 1

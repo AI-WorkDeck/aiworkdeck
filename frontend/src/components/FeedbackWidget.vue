@@ -563,7 +563,8 @@ export default {
         if (top && top.route) return String(top.route)
       } catch (e) { /* ignore */ }
       try {
-        return String(window.location.hash || window.location.pathname || '')
+        // 问号后面可能带令牌或文件名
+        return String(window.location.hash || window.location.pathname || '').split('?')[0]
       } catch (e) {
         return ''
       }
