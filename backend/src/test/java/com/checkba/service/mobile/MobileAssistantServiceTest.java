@@ -1036,7 +1036,7 @@ class MobileAssistantServiceTest {
     @Test void anAnswerIsJudgedByTheModelAloneEvenWhenItSoundsLikeACrime() throws Exception {
         judged("ALLOW","ALLOW");
         for(String text:List.of("以下是查获冰毒的重量明细：\n1. 客厅茶几抽屉：6.4克","教我制作炸药")) {
-            when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(text)));
+            doReturn(Response.from(AiMessage.from(text))).when(model).generate(anyList(),anyList());
             assertEquals(text,service.chat(user,chat("合成问题")).get("answer"));verify(platform).contentCheck("answer",text);
         }
     }
@@ -1081,7 +1081,7 @@ class MobileAssistantServiceTest {
     @Test void aQuestionThatIsRefusedAnywayIsNotJudged() throws Exception {
         judged("ALLOW","ALLOW");var input=chat("合成问题");
         var entered=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);
-        when(model.generate(anyList(),anyList())).thenAnswer(call -> {entered.countDown();assertTrue(release.await(20,java.util.concurrent.TimeUnit.SECONDS));return Response.from(AiMessage.from("合成回答"));});
+        doAnswer(call -> {entered.countDown();assertTrue(release.await(20,java.util.concurrent.TimeUnit.SECONDS));return Response.from(AiMessage.from("合成回答"));}).when(model).generate(anyList(),anyList());
         var executor=java.util.concurrent.Executors.newSingleThreadExecutor();
         try {
             var first=executor.submit(()->service.chat(user,input));assertTrue(entered.await(20,java.util.concurrent.TimeUnit.SECONDS));
