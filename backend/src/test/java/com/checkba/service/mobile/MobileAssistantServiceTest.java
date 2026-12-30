@@ -149,6 +149,269 @@ class MobileAssistantServiceTest {
         when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(read))),Response.from(AiMessage.from(raw)));
         assertEquals(raw,service.chat(user,chat("看看函里怎么写的")).get("answer"));
     }
+    /** PR #2872 复核必改：余额用完、没登录、登录失效以及无错误标记的法宝 900001 积分用完，手机端回答都须附「未核实」；正常查到不误标。 */
+    @Test void blockedAccountAndUnmarkedPkulawCreditExhaustionAppendUnverifiedNoteOnMobile() throws Exception {
+        enable();
+        String raw="按《民法典》第585条可以酌减。";
+        String note="\n\n未核实：下列法条或利率在能读到的文件和法律数据库结果里没有找到出处，引用前请核对。（《民法典》第585条）";
+        String args="{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}";
+        var spec=ToolSpecification.builder().name("get_law_article").description("Synthetic existing tool").build();
+        when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(),null,spec,null,false)));
+        var lookup=ToolExecutionRequest.builder().id("law").name("get_law_article").arguments(args).build();
+
+        for (var kind : List.of(com.checkba.service.platform.GatewayException.Kind.NO_CREDITS,
+                com.checkba.service.platform.GatewayException.Kind.NOT_CONNECTED,
+                com.checkba.service.platform.GatewayException.Kind.UNAUTHORIZED)) {
+            var channel=mock(com.checkba.service.legal.PkulawChannel.class);
+            when(channel.callTool(anyString(),anyString(),anyMap()))
+                    .thenThrow(new com.checkba.service.platform.GatewayException(kind,"synthetic"));
+            var realRegistry=new ToolRegistry(List.of(new com.checkba.service.ai.tools.LegalTools(null,channel,null)),
+                    new com.checkba.service.ai.PluginService(),new com.checkba.service.ai.ClientCapabilityService());
+            org.springframework.test.util.ReflectionTestUtils.setField(realRegistry,"sseEmitterService",mock(com.checkba.service.ai.SseEmitterService.class));
+            realRegistry.init();
+            var realResult=realRegistry.execute("get_law_article",args,new com.checkba.service.ai.tools.ToolContext(1L,"m-blocked",7L,null));
+            when(tools.execute(anyString(),anyString(),any())).thenReturn(realResult);
+            when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(lookup))),Response.from(AiMessage.from(raw)));
+            assertEquals(raw+note,service.chat(user,chat("违约金能调低吗")).get("answer"),"kind="+kind+" 应附未核实");
+        }
+
+        // 法宝积分用完但返回里没带 isError 错误标记
+        when(tools.execute(anyString(),anyString(),any()))
+                .thenReturn(new ToolRegistry.ToolResult("900001 积分不足，请前往 mcp.pkulaw.com/console 充值",null,true));
+        when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(lookup))),Response.from(AiMessage.from(raw)));
+        assertEquals(raw+note,service.chat(user,chat("违约金能调低吗")).get("answer"),"无错误标记的法宝 900001 也应附未核实");
+
+        // 对照：正常查到不误标
+        when(tools.execute(anyString(),anyString(),any())).thenReturn(new ToolRegistry.ToolResult("当事人可以约定违约金。",null,true));
+        when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(lookup))),Response.from(AiMessage.from(raw)));
+        assertEquals(raw,service.chat(user,chat("违约金能调低吗")).get("answer"),"正常查到不能误标");
+    }
+
+    /** dev-board#3071 + #2881：手机端对单条/多条/带法名/不带法名未查法条点名标未核实，已查到和合同条款不误标，用录好的法宝回复实跑。 */
+    @Test void unqueriedArticlesSingleMultiNamedBareAndPartialLookupOnMobile() throws Exception {
+        enable();
+        String found1082 = cn.hutool.json.JSONUtil.parseObj(
+                java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article.raw")))
+                .getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+        var spec = ToolSpecification.builder().name("get_law_article").description("Synthetic").build();
+        var searchSpec = ToolSpecification.builder().name("law_search").description("Synthetic").build();
+        when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, spec, null, false)));
+        when(tools.resolve("law_search")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, searchSpec, null, false)));
+
+        // 1. 多条并列、只查了 1082、没查 585，且开头带「经核实」-> 只点名 585，绝不点名 1082
+        var call1082 = ToolExecutionRequest.builder().id("m1082").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}").build();
+        when(tools.execute(eq("get_law_article"), anyString(), any())).thenReturn(new ToolRegistry.ToolResult(found1082, null, true));
+        String multiAns = "经核实，《民法典》第1082条保护孕期女方；《民法典》第585条允许酌减违约金。";
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(List.of(call1082))), Response.from(AiMessage.from(multiAns)));
+        String multiOut = service.chat(user, chat("查1082和585")).get("answer").toString();
+        assertTrue(multiOut.contains("未核实") && multiOut.substring(multiOut.lastIndexOf("未核实")).contains("585"), multiOut);
+        assertFalse(multiOut.substring(multiOut.lastIndexOf("未核实")).contains("1082"), "已查到的1082不应标：" + multiOut);
+
+        // 2. 不带法名的裸条号（中英文），没去查 -> 标未核实并点名
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from("按第585条，违约金条款可以请求酌减。")));
+        String bareZh = service.chat(user, chat("违约金条款能酌减吗")).get("answer").toString();
+        assertTrue(bareZh.contains("未核实") && bareZh.contains("第585条"), bareZh);
+
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from("Under Article 585, excessive liquidated damages can be reduced.")));
+        String bareEn = service.chat(user, chat("Can liquidated damages be reduced?")).get("answer").toString();
+        assertTrue(bareEn.toLowerCase(Locale.ROOT).contains("not verified") && bareEn.contains("Article 585"), bareEn);
+
+        // 3. #2881 检查 B：584 正文偶然提到第五百八十五条，或 law_search 摘要提过 585 但查 585 失败 -> 585 仍须点名未核实，584 不标
+        var call584 = ToolExecutionRequest.builder().id("m584").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"584\"}").build();
+        var call585 = ToolExecutionRequest.builder().id("m585").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}").build();
+        when(tools.execute(eq("get_law_article"), anyString(), any())).thenAnswer(inv -> {
+            String a = inv.getArgument(1, String.class);
+            if (a.contains("584")) return new ToolRegistry.ToolResult("第五百八十四条 损失赔偿额应当相当于因违约所造成的损失（参见第五百八十五条）。", null, true);
+            return new ToolRegistry.ToolResult("Error: [pkulaw_unavailable] 暂不可用", null, false);
+        });
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(call584, call585))),
+                Response.from(AiMessage.from("按《民法典》第584条赔偿损失，按《民法典》第585条酌减违约金。")));
+        String crossOut = service.chat(user, chat("查584和585")).get("answer").toString();
+        assertTrue(crossOut.contains("未核实") && crossOut.substring(crossOut.lastIndexOf("未核实")).contains("585"), crossOut);
+        assertFalse(crossOut.substring(crossOut.lastIndexOf("未核实")).contains("584"), crossOut);
+
+        var callSearch = ToolExecutionRequest.builder().id("ms").name("law_search").arguments("{\"query\":\"违约金\"}").build();
+        when(tools.execute(eq("law_search"), anyString(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("摘要：参见《中华人民共和国民法典》第五百八十五条。", null, true));
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(callSearch, call585))),
+                Response.from(AiMessage.from("按《民法典》第585条可以酌减。")));
+        String searchThenFailOut = service.chat(user, chat("查585")).get("answer").toString();
+        assertTrue(searchThenFailOut.contains("未核实") && searchThenFailOut.substring(searchThenFailOut.lastIndexOf("未核实")).contains("585"), searchThenFailOut);
+
+        // 4. 对照：说合同条款和用户材料的句子绝不误标；没查却写经核实+法律结论要标（清空60秒6次限流窗口再测）
+        turns.deleteAll();
+        for (String ok : List.of(
+                "经核实合同第三条，付款期限为30日",
+                "经核实，双方约定由北京仲裁委员会仲裁",
+                "经核实，判决书记载法院支持了违约金请求",
+                "已核对付款凭证")) {
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(ok)));
+            assertEquals(ok, service.chat(user, chat("帮我核对一下")).get("answer"), "不应误标：" + ok);
+        }
+        String claimOnly = "经核实，违约金过高可以请求法院酌减。";
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(claimOnly)));
+        String claimOut = service.chat(user, chat("违约金过高怎么办")).get("answer").toString();
+        assertTrue(claimOut.contains("未核实"), "手机端没查却写经核实+法律结论也应标未核实：" + claimOut);
+    }
+
+    /** 正式复核必改 3 + 必改 2 + 小问题 4/6（手机端）：无条号「经核实」在未登录/余额用完/查无时全标（中英文），用户材料全不误标。 */
+    @Test void mobileClaimWithoutArticleMarkedWhenNotSignedInNoCreditsOrNotFoundAndMaterialsUnmarked() throws Exception {
+        enable();
+        String notFound9999 = cn.hutool.json.JSONUtil.parseObj(
+                java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article_notfound.raw")))
+                .getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+
+        // 1. 没登录 / 未下发法宝工具（tools.resolve 为空）-> 严格态：无法律结论词的「经核实，可以支持。」与英文均须标未核实
+        for (String claim : List.of(
+                "经核实，可以支持。",
+                "经核实，违约金过高的，可以请求法院酌减。",
+                "已向法宝确认，可以支持。",
+                "I have verified that excessive liquidated damages may be reduced under Chinese law.",
+                "Excessive liquidated damages may be reduced by the court. Verified.")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(claim)));
+            String out = service.chat(user, chat("可以支持吗")).get("answer").toString();
+            boolean en = !claim.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+            assertTrue(en ? out.toLowerCase(Locale.ROOT).contains("unverified") : out.contains("未核实"),
+                    "手机端未下发法宝工具时必须标未核实：" + out);
+        }
+
+        // 2. 没登录时说用户材料的两句复核例句 + 其余材料词句 -> 绝不误标
+        for (String mat : List.of(
+                "经核对营业执照，法定代表人姓名一致。",
+                "已核对全部修订，争议解决条款仍写明适用中华人民共和国法律。",
+                "经核实，甲方名称前后一致",
+                "已核对付款凭证",
+                "经核实，注册地址与营业执照一致。")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(mat)));
+            assertEquals(mat, service.chat(user, chat("核对材料")).get("answer"), "手机端材料句不应误标：" + mat);
+        }
+
+        // 3. 余额用完（402 accountBlocked）后写无条号「经核实」-> 必须标未核实（中英文）
+        var spec = ToolSpecification.builder().name("get_law_article").description("Synthetic").build();
+        when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, spec, null, false)));
+        var call585 = ToolExecutionRequest.builder().id("m585").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}").build();
+        var channel = mock(com.checkba.service.legal.PkulawChannel.class);
+        when(channel.callTool(anyString(), anyString(), anyMap()))
+                .thenThrow(new com.checkba.service.platform.GatewayException(com.checkba.service.platform.GatewayException.Kind.NO_CREDITS, "synthetic"));
+        var realRegistry = new ToolRegistry(List.of(new com.checkba.service.ai.tools.LegalTools(null, channel, null)),
+                new com.checkba.service.ai.PluginService(), new com.checkba.service.ai.ClientCapabilityService());
+        org.springframework.test.util.ReflectionTestUtils.setField(realRegistry, "sseEmitterService", mock(com.checkba.service.ai.SseEmitterService.class));
+        realRegistry.init();
+        var blockedRes = realRegistry.execute("get_law_article", call585.arguments(), new ToolContext(1L, "m-402", 7L, null));
+        when(tools.execute(eq("get_law_article"), anyString(), any())).thenReturn(blockedRes);
+
+        for (String claim : List.of(
+                "经核实，可以支持。",
+                "I have verified that excessive liquidated damages may be reduced under Chinese law.")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(
+                    Response.from(AiMessage.from(List.of(call585))),
+                    Response.from(AiMessage.from(claim)));
+            String out = service.chat(user, chat("能调低吗")).get("answer").toString();
+            boolean en = !claim.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+            assertTrue(en ? out.toLowerCase(Locale.ROOT).contains("unverified") : out.contains("未核实"),
+                    "手机端余额用完后无条号经核实必须标未核实：" + out);
+        }
+
+        // 4. 查无第9999条后写无条号「经核实」-> 必须标未核实（中英文）
+        var call9999 = ToolExecutionRequest.builder().id("m9999").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"9999\"}").build();
+        when(tools.execute(eq("get_law_article"), anyString(), any())).thenReturn(new ToolRegistry.ToolResult(notFound9999, null, true));
+        for (String claim : List.of("经核实，可以支持。", "经核实，违约金过高的，可以请求法院酌减。", "Verified: this can be supported.")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(
+                    Response.from(AiMessage.from(List.of(call9999))),
+                    Response.from(AiMessage.from(claim)));
+            String out = service.chat(user, chat("查9999")).get("answer").toString();
+            boolean en = !claim.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+            assertTrue(en ? out.toLowerCase(Locale.ROOT).contains("unverified") : out.contains("未核实"),
+                    "手机端查无后无条号经核实必须标未核实：" + out);
+        }
+
+        // 5. 小问题 6 原句：law_search 顺带提第585条，随后 get_law_article(585) 失败，回答写「经核实，按《民法典》第585条」-> 必标
+        turns.deleteAll();
+        var searchSpec = ToolSpecification.builder().name("law_search").description("Synthetic").build();
+        when(tools.resolve("law_search")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, searchSpec, null, false)));
+        var callSearch = ToolExecutionRequest.builder().id("ms6").name("law_search").arguments("{\"query\":\"违约金\"}").build();
+        when(tools.execute(eq("law_search"), anyString(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("检索摘要：顺带提及《中华人民共和国民法典》第五百八十五条。", null, true));
+        when(tools.execute(eq("get_law_article"), anyString(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("Error: [pkulaw_unavailable] 暂不可用", null, false));
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(callSearch, call585))),
+                Response.from(AiMessage.from("经核实，按《民法典》第585条可以请求法院酌减。")));
+        String issue6Out = service.chat(user, chat("查585")).get("answer").toString();
+        assertTrue(issue6Out.contains("未核实") && issue6Out.substring(issue6Out.lastIndexOf("未核实")).contains("585"), issue6Out);
+
+        // 6. PR #2872 复核必改（手机端）：含合同/协议/文件词但有法律结论必须标；三句反例保持不标；第585条句必须标
+        for (String mustFlag : List.of(
+                "已查证，合同约定的违约金过高可以调低。",
+                "经核实，合同约定的违约金过高，法院会酌减。",
+                "经核实，该协议约定的竞业限制期限超过两年无效。",
+                "经核实，本文件约定的标准明显偏高，法院一般会调低。")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(mustFlag)));
+            String out = service.chat(user, chat("违约金能调低吗")).get("answer").toString();
+            assertTrue(out.contains("未核实"), "手机端法律结论不应被合同/文件词压过：" + out);
+        }
+        for (String keepUnflagged : List.of(
+                "经核实，判决书记载法院支持了违约金请求。",
+                "经核实，双方约定由北京仲裁委员会仲裁。",
+                "经核实合同第三条，付款期限为30日。")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(keepUnflagged)));
+            assertEquals(keepUnflagged, service.chat(user, chat("帮我核对一下")).get("answer"), "手机端三句反例不应误标：" + keepUnflagged);
+        }
+        turns.deleteAll();
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from("本合同的违约金过高，对第585条的适用没有障碍。")));
+        String m585 = service.chat(user, chat("违约金过高怎么办")).get("answer").toString();
+        assertTrue(m585.contains("未核实") && m585.contains("第585条"), m585);
+
+        // 7. PR #2872 复核（绑定 f85ae9b31f，手机端）：13 句应标全标，8 句纯转述合同/诉状全不误标
+        for (String mustFlag : List.of(
+                "经核实，判决书认定的违约金过高，法院会酌减。",
+                "经核实，判决书已过上诉期，可以申请强制执行。",
+                "经核实，没有判决书也可以请求法院调低违约金。",
+                "已查证，仲裁裁决书被撤销后，可以请求法院重新审理。",
+                "经核实，调解书生效后对方反悔的，不予支持。",
+                "经核实，判决书只约束当事人，这份担保合同仍然无效。",
+                "经核实，裁定书送达前保证期间不中断，保证人不承担责任。",
+                "经核实，即使判决书没有写明，迟延履行的一方也要依法加倍支付利息。",
+                "I have verified that a court will reduce excessive damages even without a prior judgment.",
+                "Verified: arbitral awards are enforceable within two years.",
+                "经核实，人民法院通常把违约金压到损失的百分之三十。",
+                "经核实，竞业限制最长两年。",
+                "I have verified that liquidated damages above 30% of the loss are excessive.")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(mustFlag)));
+            String out = service.chat(user, chat("帮我看一下")).get("answer").toString();
+            boolean en = !mustFlag.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+            assertTrue(en ? out.toLowerCase(Locale.ROOT).contains("unverified") : out.contains("未核实"),
+                    "手机端必须标出：" + mustFlag + " => " + out);
+        }
+        for (String reportOnly : List.of(
+                "经核实，合同第八条约定，逾期付款的一方承担违约责任。",
+                "经核实，合同约定赔偿损失的上限为100万元。",
+                "经核实，协议约定甲方有权要求乙方提供发票。",
+                "经核实，合同写明保证期间为六个月。",
+                "经核实，合同约定违约金不得超过合同总价的10%。",
+                "经核实，原告在起诉状里请求法院解除合同。",
+                "I have verified that the contract caps liability at $1 million.",
+                "I have verified that the agreement says either party may terminate on 30 days notice.")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(reportOnly)));
+            assertEquals(reportOnly, service.chat(user, chat("帮我核对合同")).get("answer"),
+                    "手机端纯转述合同/诉状不应误标：" + reportOnly);
+        }
+    }
     @Test void aFollowUpKeepsTheWeekdayThatStandsInItsSource() throws Exception {
         enable();var file=source("2027年1月5日（周一）");service.snapshot(user,snapshot("项目资料"));
         String id=String.valueOf(service.search(user,"").get(0).get("id")),raw="开庭时间是2027年1月5日（周一）。";

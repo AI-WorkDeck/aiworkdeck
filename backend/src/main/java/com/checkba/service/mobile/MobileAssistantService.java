@@ -486,6 +486,8 @@ public class MobileAssistantService {
                 .parameters(JsonObjectSchema.builder().addStringProperty("from").addStringProperty("to").build()).build());
         for(String name:EXTERNAL_TOOLS) tools.resolve(name).ifPresent(tool -> specs.add(tool.spec()));
         Set<String> offered=specs.stream().map(ToolSpecification::name).collect(java.util.stream.Collectors.toSet());
+        var lawSource=new com.checkba.service.ai.LawSourceDownPolicy();
+        lawSource.noteOfferedTools(offered);
         int count=0;
         for(int round=0;round<5;round++) {
             requireRevision(user,revision);requireAttempt(turn);
@@ -500,13 +502,17 @@ public class MobileAssistantService {
             if(!message.hasToolExecutionRequests()) {
                 if(message.text()==null || message.text().isBlank()) throw bad("个人助理未返回内容，请重试","The personal assistant returned no content; please retry");
                 // 日期旁边的星期按日历核对（dev-board#2662）
-                return withLegalNote(com.checkba.service.ai.WeekdayFix.fix(message.text(),new com.checkba.service.ai.WeekdayFix.Sources(history)),history);
+                return withLegalNote(com.checkba.service.ai.WeekdayFix.fix(message.text(),new com.checkba.service.ai.WeekdayFix.Sources(history)),history,lawSource);
             }
             for(var call:message.toolExecutionRequests()) {
                 requireRevision(user,revision);requireAttempt(turn);
                 String result;
-                if(++count>10 || !offered.contains(call.name())) result="Error: tool unavailable or request limit reached.";
-                else try {
+                if(++count>10 || !offered.contains(call.name())) {
+                    result="Error: tool unavailable or request limit reached.";
+                    if(com.checkba.service.ai.tools.LegalTools.pkulawToolNames().contains(call.name())) {
+                        lawSource.noteUnavailable(call.name(),call.arguments());
+                    }
+                } else try {
                     var args=json.readTree(call.arguments());
                     if("search_project_summaries".equals(call.name())) {
                         result=encode(searchPage(user,args.path("query").asText(""),offset(args.path("offset").asText("0")),refs));
@@ -520,33 +526,64 @@ public class MobileAssistantService {
                         var reference=reference(user,view(source,stale(user,source)));
                         result=encode(readSource(user,summaryId,args.path("sourceId").asText(),offset(args.path("offset").asText("0"))));
                         requireReference(user,reference);rememberReference(user,refs,source.getId(),reference);
-                    } else result=tools.execute(call.name(),call.arguments(),new ToolContext(null,turn.getConversationId(),user,model.modelId(),specs,offered)).output();
-                } catch(Exception failure) { result="Error: source or query unavailable. Do not invent its contents."; }
+                    } else {
+                        var executed=tools.execute(call.name(),call.arguments(),new ToolContext(null,turn.getConversationId(),user,model.modelId(),specs,offered));
+                        result=executed.output();
+                        lawSource.noteResult(call.name(),call.arguments(),executed.success(),result);
+                    }
+                } catch(Exception failure) {
+                    result="Error: source or query unavailable. Do not invent its contents.";
+                    if(com.checkba.service.ai.tools.LegalTools.pkulawToolNames().contains(call.name())) {
+                        lawSource.noteUnavailable(call.name(),call.arguments());
+                    }
+                }
                 history.add(ToolExecutionResultMessage.from(call,EXTERNAL_TOOLS.contains(call.name()) ? clip(result,24000) : result));
             }
         }
         throw bad("本次检索已达到上限，请缩小问题范围后重试","The search limit was reached; please narrow your question and retry");
     }
-    /** 法条、利率在这一轮读到的资料、法律数据库结果和用户的话里都没有的，最后加一段提醒（dev-board#2969）；模型写的字不改，以前的回答、模型写的项目摘要和搜索预览都不算出处。 */
+    /** 保留两参重载以兼容既有反射测试调用；按 history 回放工具结果构造法源状态。 */
     private static String withLegalNote(String answer,List<ChatMessage> history) {
-        var cited=new ArrayList<>(LegalSourceCheck.find(answer));
-        if(cited.isEmpty() || LegalSourceCheck.machineRead(answer)) return answer;
+        var policy=new com.checkba.service.ai.LawSourceDownPolicy();
+        var arguments=new HashMap<String,String>();
+        if(history!=null) for(var m:history) {
+            if(m instanceof AiMessage a && a.hasToolExecutionRequests()) a.toolExecutionRequests().forEach(c -> arguments.put(c.id(),c.arguments()));
+            else if(m instanceof ToolExecutionResultMessage t) {
+                String out=t.text()==null ? "" : t.text();
+                boolean ok=!out.stripLeading().startsWith("Error:") && !out.stripLeading().startsWith("错误:");
+                policy.noteResult(t.toolName(),arguments.get(t.id()),ok,out);
+            }
+        }
+        return withLegalNote(answer,history,policy);
+    }
+
+    /** 法条、利率在这一轮读到的资料、法律数据库结果和用户的话里都没有的，最后加一段提醒（dev-board#2969 / #3047 / #3071）；无具体条号但写了核实宣称时，复用与桌面同一套判断。 */
+    private static String withLegalNote(String answer,List<ChatMessage> history,com.checkba.service.ai.LawSourceDownPolicy policy) {
+        if(answer==null || answer.isBlank() || LegalSourceCheck.machineRead(answer)) return answer;
         var given=new ArrayList<LegalSourceCheck.Doc>();
         var arguments=new HashMap<String,String>();
         for(var m:history) {
             if(m instanceof AiMessage a && a.hasToolExecutionRequests()) a.toolExecutionRequests().forEach(c -> arguments.put(c.id(),c.arguments()));
             else if(m instanceof UserMessage u) given.add(LegalSourceCheck.fromUser(u.singleText()));
             else if(m instanceof ToolExecutionResultMessage t) {
-                var doc=LegalSourceCheck.isLegalDatabase(t.toolName()) ? LegalSourceCheck.fromDatabase(t.toolName(),arguments.get(t.id()),t.text())
-                        : Set.of("read_project_source","read_calendar").contains(t.toolName()) ? LegalSourceCheck.collect(t.text(),false) : null;
+                String out=t.text()==null ? "" : t.text();
+                var doc=LegalSourceCheck.isLegalDatabase(t.toolName()) ? LegalSourceCheck.fromDatabase(t.toolName(),arguments.get(t.id()),out)
+                        : Set.of("read_project_source","read_calendar").contains(t.toolName()) ? LegalSourceCheck.collect(out,false) : null;
                 if(doc!=null) given.add(doc);
             }
         }
+        var cited=new ArrayList<>(LegalSourceCheck.find(answer));
         var basis=new LegalSourceCheck.Basis(given);
-        cited.removeIf(c -> LegalSourceCheck.known(c,basis,Map.of()));
-        if(cited.isEmpty()) return answer;
-        String all=answer.stripTrailing()+"\n\n"+com.checkba.service.assignment.AssignmentTexts.legalSourceNotice(answer,LegalSourceCheck.named(cited),List.of());
-        return all.length()>24000 ? answer : all;   // 回答那一列最多 24000 字
+        cited.removeIf(c -> !policy.isExplicitlyFailed(c) && LegalSourceCheck.known(c,basis,Map.of()));
+        if(!cited.isEmpty()) {
+            String all=answer.stripTrailing()+"\n\n"+com.checkba.service.assignment.AssignmentTexts.legalSourceNotice(answer,LegalSourceCheck.named(cited),List.of());
+            return all.length()>24000 ? answer : all;   // 回答那一列最多 24000 字
+        }
+        if(!policy.hasLawLookupSucceeded() && com.checkba.service.ai.LawSourceDownPolicy.hasUnverifiedLegalClaim(answer,policy.isStrictAmbiguous())) {
+            String all=answer.stripTrailing()+"\n\n"+policy.mobileClaimFallbackNotice(answer);
+            return all.length()>24000 ? answer : all;
+        }
+        return answer;
     }
     /** The existing calendar read path: calendar consent, read entitlement and account directory filter all apply. */
     private Map<String,Object> calendarState(Long user) {
