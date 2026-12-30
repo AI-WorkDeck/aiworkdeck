@@ -32,6 +32,16 @@ export default {
     "tabular_batch_undo": "Buat asal suntingan pukal",
     "tabular_generate_dd_report": "Jana laporan DD Word"
 },
+  diskConflict: {
+    title: "Fail telah dikemas kini di tempat lain",
+    copySaved: "Fail tidak ditulis ganti. Perubahan anda disimpan sebagai \"{name}\" dalam folder yang sama; editor kini memaparkan fail yang dikemas kini.",
+    notKept: "Fail tidak ditulis ganti. Perubahan anda belum disimpan; simpan sebagai salinan.",
+  },
+  textLoss: {
+    title: "Menyimpan akan menghilangkan teks yang tidak anda ubah",
+    copySaved: "Fail asal tidak ditulis ganti: hasil simpanan kehilangan teks yang tidak anda ubah (contohnya \"{text}\"). Perubahan anda disimpan sebagai \"{name}\" dalam folder yang sama, dan simpanan seterusnya akan ke salinan itu.",
+    notKept: "Fail asal tidak berubah. Hasil simpanan kehilangan teks yang tidak anda ubah, jadi tiada apa-apa ditulis dan salinan juga tidak dapat disimpan. Suntingan anda belum disimpan. Biarkan dokumen terbuka dan gunakan \"Simpan Sebagai\" untuk menyimpan salinan.",
+  },
   notApplied: {
     title: "Perubahan ini tidak digunakan",
     titleUnsure: "Perubahan ini mungkin tidak digunakan sepenuhnya",

@@ -32,6 +32,16 @@ export default {
     "tabular_batch_undo": "Annulla modifica in blocco",
     "tabular_generate_dd_report": "Genera report DD Word"
 },
+  diskConflict: {
+    title: "Il file è stato aggiornato altrove",
+    copySaved: "Non è stato sovrascritto. Le tue modifiche sono state salvate come «{name}» nella stessa cartella; l'editor ora mostra il file aggiornato.",
+    notKept: "Non è stato sovrascritto. Le tue modifiche non sono ancora salvate; salvale in una copia.",
+  },
+  textLoss: {
+    title: "Il salvataggio perderebbe testo che non hai modificato",
+    copySaved: "Il file originale non è stato sovrascritto: nel risultato salvato mancava testo che non hai modificato (ad esempio \"{text}\"). Le tue modifiche sono state salvate come \"{name}\" nella stessa cartella e i salvataggi successivi andranno in questa copia.",
+    notKept: "Il file originale non è stato modificato. Nel risultato salvato mancava testo che non hai modificato, quindi non è stato scritto nulla e non è stato possibile salvare nemmeno una copia. Le tue modifiche non sono ancora salvate. Tieni aperto il documento e usa \"Salva con nome\" per salvare una copia.",
+  },
   notApplied: {
     title: "Questa modifica non è stata applicata",
     titleUnsure: "Questa modifica potrebbe non essere stata applicata del tutto",

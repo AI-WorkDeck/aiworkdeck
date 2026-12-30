@@ -32,6 +32,16 @@ export default {
     "tabular_batch_undo": "Annuler la modification en lot",
     "tabular_generate_dd_report": "Générer le rapport DD Word"
 },
+  diskConflict: {
+    title: "Le fichier a été mis à jour ailleurs",
+    copySaved: "Il n'a pas été écrasé. Vos modifications ont été enregistrées sous « {name} » dans le même dossier ; l'éditeur affiche maintenant le fichier mis à jour.",
+    notKept: "Il n'a pas été écrasé. Vos modifications ne sont pas encore enregistrées ; enregistrez-les dans une copie.",
+  },
+  textLoss: {
+    title: "L’enregistrement perdrait du texte que vous n’avez pas modifié",
+    copySaved: "Le fichier d’origine n’a pas été écrasé : le résultat enregistré omettait du texte que vous n’avez pas modifié (par exemple « {text} »). Vos modifications ont été enregistrées sous « {name} » dans le même dossier, et les enregistrements suivants iront dans cette copie.",
+    notKept: "Le fichier d’origine n’a pas été modifié. Le résultat enregistré omettait du texte que vous n’avez pas modifié ; rien n’a donc été écrit et aucune copie n’a pu être enregistrée. Vos modifications ne sont pas encore enregistrées. Gardez le document ouvert et utilisez « Enregistrer sous » pour enregistrer une copie.",
+  },
   notApplied: {
     title: "Cette modification n’a pas été appliquée",
     titleUnsure: "Cette modification n’a peut-être pas été entièrement appliquée",

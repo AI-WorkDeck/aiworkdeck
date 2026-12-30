@@ -545,6 +545,17 @@ public class FileController {
      * mustExist, so an older server simply ignores them and no CORS preflight list changes. Missing or
      * malformed values mean an unfenced legacy upload (office-addin, mobile, recordings).
      */
+    /** dev-board#2775: where the refused save differs from the file: story, before and after excerpts. */
+    private static java.util.List<Map<String, Object>> textLossDifferences(java.util.List<com.checkba.service.DocxTextGuard.Loss> losses) {
+        java.util.List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (var loss : losses) {
+            Map<String, Object> item = new HashMap<>();
+            item.put("story", loss.story()); item.put("before", loss.before()); item.put("after", loss.after());
+            out.add(item);
+        }
+        return out;
+    }
+
     private static com.checkba.service.ProjectFileContentService.SaveOrder saveOrder(HttpServletRequest request) {
         String session = request.getParameter("saveSession"), seq = request.getParameter("saveSeq");
         if (!StringUtils.hasText(session) || session.length() > 128 || !StringUtils.hasText(seq)) return null;
@@ -673,12 +684,14 @@ public class FileController {
             String sid = StringUtils.hasText(sessionHeader) ? sessionHeader : token;
             Long actor = AuthController.getUserIdFromSession(sid);
             long incoming = multipartFile != null ? multipartFile.getSize() : request.getContentLengthLong();
+            // dev-board#2775: SHA-256 of what the editor loaded or last saved. Query parameter like mustExist.
+            // textGuard (form field): what this editor session edited; the save then also may not lose other text.
+            com.checkba.service.SaveConflictGuard.expect(projectFileOpt.get().getId(), request.getParameter("baseSha256"),
+                    request.getParameter("textGuard"));
             var published = contentService.upload(projectFileOpt.get().getId(), projectFileOpt.get().getProjectId(),
                     actor, inputStream, incoming, offset, "1".equals(request.getParameter("mustExist")),
                     request.getHeader("X-File-Total-Size"), saveOrder(request),
-                    com.checkba.service.office.OfficeSaveGuard.parseConsent(request.getHeader("X-AWD-Office-Loss-Consent")),
-                    // dev-board#2775: SHA-256 of what the editor loaded or last saved. Query parameter like mustExist.
-                    request.getParameter("baseSha256"));
+                    com.checkba.service.office.OfficeSaveGuard.parseConsent(request.getHeader("X-AWD-Office-Loss-Consent")));
 
             // The executor may use CallerRunsPolicy. All indexing, notifications and version signals
             // are intentionally submitted only after publication has released the canonical lock.
@@ -705,6 +718,19 @@ public class FileController {
             result.put("code", 0);
             // dev-board#2775: the hash of the bytes just saved is the editor's next baseSha256.
             if (published.sha256() != null) result.put("sha256", published.sha256());
+            // dev-board#2775: not written over the file (text would be lost); the save is in this copy.
+            if (published.textLoss() != null) {
+                var kept = published.textLoss();
+                Map<String, Object> copy = new HashMap<>();
+                copy.put("fileId", kept.copy().getId());
+                copy.put("name", kept.copy().getName());
+                copy.put("parentId", kept.copy().getParentId());
+                Map<String, Object> textLoss = new HashMap<>();
+                textLoss.put("copy", copy);
+                textLoss.put("first", kept.first());
+                textLoss.put("differences", textLossDifferences(kept.losses()));
+                result.put("textLoss", textLoss);
+            }
             return ResponseEntity.ok(result);
 
         } catch (com.checkba.service.ProjectFileContentService.ContentWriteException e) {
@@ -715,7 +741,11 @@ public class FileController {
                 error.put("writeState", "not_started"); error.put("draft", loss.draft());
             }
             if (e.status() == 423 && "VERSION_BUSY".equals(e.reason())) error.put("writeState", "not_started");
-            if (e instanceof com.checkba.service.ProjectFileContentService.ContentChangedException changed) {
+            if (e instanceof com.checkba.service.SaveConflictGuard.TextLossNotKeptException lost) {
+                error.put("writeState", "not_started");
+                error.put("differences", textLossDifferences(lost.losses()));
+            }
+            if (e instanceof com.checkba.service.SaveConflictGuard.ContentChangedException changed) {
                 error.put("writeState", "not_started");
                 error.put("currentSha256", changed.currentSha256());
                 if (changed.copy() != null) {
@@ -742,6 +772,7 @@ public class FileController {
             String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
             return ResponseEntity.status(500).body(Map.of("code", -1, "message", msg));
         } finally {
+            com.checkba.service.SaveConflictGuard.clear();
             // 关闭上传输入流：此前无 finally，multipart/大文件上传每次泄漏一个句柄
             if (inputStream != null) {
                 try { inputStream.close(); } catch (IOException ignored) {}

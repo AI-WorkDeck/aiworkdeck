@@ -32,6 +32,16 @@ export default {
     "tabular_batch_undo": "Hoàn tác sửa hàng loạt",
     "tabular_generate_dd_report": "Tạo báo cáo DD Word"
 },
+  diskConflict: {
+    title: "Tệp đã được cập nhật ở nơi khác",
+    copySaved: "Tệp không bị ghi đè. Thay đổi của bạn đã được lưu thành \"{name}\" trong cùng thư mục; trình soạn thảo đang hiển thị tệp đã cập nhật.",
+    notKept: "Tệp không bị ghi đè. Thay đổi của bạn chưa được lưu; hãy lưu thành một bản sao.",
+  },
+  textLoss: {
+    title: "Lưu sẽ làm mất văn bản bạn không sửa",
+    copySaved: "Tệp gốc không bị ghi đè: kết quả lưu thiếu văn bản bạn không sửa (ví dụ \"{text}\"). Các thay đổi của bạn đã được lưu thành \"{name}\" trong cùng thư mục, và các lần lưu sau sẽ ghi vào bản sao này.",
+    notKept: "Tệp gốc không thay đổi. Kết quả lưu thiếu văn bản bạn không sửa nên chưa ghi gì, và cũng không lưu được bản sao. Các chỉnh sửa của bạn chưa được lưu. Hãy giữ tài liệu mở và dùng \"Lưu bản sao dưới dạng\" để lưu một bản sao.",
+  },
   notApplied: {
     title: "Thay đổi này chưa được áp dụng",
     titleUnsure: "Thay đổi này có thể chưa được áp dụng đầy đủ",

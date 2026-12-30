@@ -33,6 +33,16 @@ export default {
     "tabular_batch_undo": "撤销批量操表",
     "tabular_generate_dd_report": "生成 Word 尽调报告"
 },
+  diskConflict: {
+    title: "文件已在别处更新",
+    copySaved: "没有覆盖。你的修改已另存为“{name}”，在同一文件夹；编辑器现在显示的是更新后的文件。",
+    notKept: "没有覆盖。你的修改还没有保存，请另存为一份副本。",
+  },
+  textLoss: {
+    title: "保存会丢掉没改过的文字",
+    copySaved: "原文件没有被覆盖：这次保存的结果里少了你没改过的文字（例如“{text}”）。你的修改已存为“{name}”，在同一文件夹，之后的保存也写到这份副本。",
+    notKept: "原文件没有改动。这次保存的结果里少了你没改过的文字，所以没有写入，副本也没能存上，你的修改还没有保存。请保持文档打开，点“另存为”存一份副本。",
+  },
   notApplied: {
     title: "这次修改未生效",
     titleUnsure: "这次修改可能没有完全生效",

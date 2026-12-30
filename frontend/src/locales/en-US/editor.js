@@ -33,6 +33,16 @@ export default {
     "tabular_batch_undo": "Undo batch table edit",
     "tabular_generate_dd_report": "Generate Word DD report"
 },
+  diskConflict: {
+    title: "The file was updated elsewhere",
+    copySaved: "It was not overwritten. Your changes were saved as \"{name}\" in the same folder; the editor now shows the updated file.",
+    notKept: "It was not overwritten. Your changes are not saved yet; save them as a copy.",
+  },
+  textLoss: {
+    title: "Saving would lose text you did not change",
+    copySaved: "The original file was not overwritten: the saved result was missing text you did not change (for example \"{text}\"). Your changes were saved as \"{name}\" in the same folder, and later saves go to that copy.",
+    notKept: "The original file was not changed. The saved result was missing text you did not change, so it was not written and a copy could not be saved either. Your edits are not saved yet. Keep the document open and use Save As to save a copy.",
+  },
   notApplied: {
     title: "This change did not apply",
     titleUnsure: "This change may not have applied fully",

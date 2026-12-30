@@ -32,6 +32,16 @@ export default {
     "tabular_batch_undo": "Toplu düzenlemeyi geri al",
     "tabular_generate_dd_report": "Word DD raporu oluştur"
 },
+  diskConflict: {
+    title: "Dosya başka bir yerde güncellendi",
+    copySaved: "Üzerine yazılmadı. Değişiklikleriniz aynı klasöre \"{name}\" olarak kaydedildi; düzenleyici şimdi güncellenmiş dosyayı gösteriyor.",
+    notKept: "Üzerine yazılmadı. Değişiklikleriniz henüz kaydedilmedi; bunları bir kopya olarak kaydedin.",
+  },
+  textLoss: {
+    title: "Kaydetmek, değiştirmediğiniz metni kaybettirecekti",
+    copySaved: "Özgün dosyanın üzerine yazılmadı: kaydedilen sonuçta değiştirmediğiniz metin eksikti (örneğin \"{text}\"). Değişiklikleriniz aynı klasöre \"{name}\" olarak kaydedildi; sonraki kayıtlar da bu kopyaya yazılacak.",
+    notKept: "Özgün dosya değişmedi. Kaydedilen sonuçta değiştirmediğiniz metin eksikti; bu yüzden hiçbir şey yazılmadı ve kopya da kaydedilemedi. Düzenlemeleriniz henüz kaydedilmedi. Belgeyi açık tutun ve \"Farklı Kaydet\" ile bir kopya kaydedin.",
+  },
   notApplied: {
     title: "Bu değişiklik uygulanmadı",
     titleUnsure: "Bu değişiklik tam olarak uygulanmamış olabilir",

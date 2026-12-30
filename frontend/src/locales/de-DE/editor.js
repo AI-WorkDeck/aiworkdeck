@@ -32,6 +32,16 @@ export default {
     "tabular_batch_undo": "Stapeländerung rückgängig machen",
     "tabular_generate_dd_report": "Word-DD-Bericht erstellen"
 },
+  diskConflict: {
+    title: "Die Datei wurde an anderer Stelle aktualisiert",
+    copySaved: "Sie wurde nicht überschrieben. Ihre Änderungen wurden als „{name}“ im selben Ordner gespeichert; der Editor zeigt jetzt die aktualisierte Datei.",
+    notKept: "Sie wurde nicht überschrieben. Ihre Änderungen sind noch nicht gespeichert; speichern Sie sie als Kopie.",
+  },
+  textLoss: {
+    title: "Beim Speichern ginge unveränderter Text verloren",
+    copySaved: "Die Originaldatei wurde nicht überschrieben: Im gespeicherten Ergebnis fehlte Text, den Sie nicht geändert haben (zum Beispiel „{text}“). Ihre Änderungen wurden als „{name}“ im selben Ordner gespeichert; spätere Speicherungen gehen in diese Kopie.",
+    notKept: "Die Originaldatei wurde nicht geändert. Im gespeicherten Ergebnis fehlte Text, den Sie nicht geändert haben; deshalb wurde nichts geschrieben, und auch eine Kopie konnte nicht gespeichert werden. Ihre Änderungen sind noch nicht gespeichert. Lassen Sie das Dokument geöffnet und speichern Sie mit „Speichern unter“ eine Kopie.",
+  },
   notApplied: {
     title: "Diese Änderung wurde nicht übernommen",
     titleUnsure: "Diese Änderung wurde möglicherweise nicht vollständig übernommen",

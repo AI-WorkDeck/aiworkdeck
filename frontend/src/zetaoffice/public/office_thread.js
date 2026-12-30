@@ -606,6 +606,102 @@ function editReceipt() {
   }
   return { editSession: editSession, editGen: editGen };
 }
+// dev-board#2775: what this session edited, sent with every save. Before writing over the file the backend compares
+// the words of the save with the file and keeps the save in a copy when text changed that nobody edited (an engine
+// round trip that drops or rewrites content). touched: the text of paragraphs edited here, as it is now (earlier
+// versions too: a longer list only lets more through, never less); removed: text a selection edit or a deleted
+// comment took out, extended to whole paragraphs; revisionsResolved / fieldsUpdated: tracked changes were accepted or
+// rejected, fields refreshed. Kept per model for the whole session: the file may still hold the original (an earlier
+// save went to a copy). Over the size cap the lists stop growing and later edits go to a copy, the safe side.
+const SESSION_EDIT_CHARS = 300000;
+let sessionEdits = null;
+function sessionEditsNow() {
+  if (!sessionEdits || sessionEdits.model !== xModel) {
+    if (sessionEdits) { clearTimeout(sessionEdits.timer); releaseUno(sessionEdits.anchor); }
+    sessionEdits = { model: xModel, writer: isWriterDoc(), touched: [], removed: [], chars: 0,
+      revisionsResolved: false, fieldsUpdated: false, anchor: null, timer: 0 };
+  }
+  return sessionEdits;
+}
+// Same paragraph at another moment of typing: one holds the other's characters in order, or only one place differs.
+function sameParagraphLater(a, b) {
+  const shorter = a.length <= b.length ? a : b, longer = shorter === a ? b : a;
+  if (!shorter || shorter.length * 2 < longer.length) return false;
+  let at = 0;
+  for (let i = 0; i < longer.length && at < shorter.length; i++) if (longer[i] === shorter[at]) at++;
+  if (at === shorter.length) return true;
+  let start = 0, end = 0;
+  while (start < shorter.length && shorter[start] === longer[start]) start++;
+  while (end < shorter.length - start && shorter[shorter.length - 1 - end] === longer[longer.length - 1 - end]) end++;
+  return (start + end) * 2 >= longer.length;
+}
+function noteSessionText(kind, text) {
+  const s = sessionEditsNow();
+  text = String(text == null ? '' : text);
+  if (!s.writer || !text.trim()) return;
+  const list = s[kind];
+  const last = list.length ? list[list.length - 1] : null;
+  if (last === text) return;
+  if (kind === 'touched' && last && sameParagraphLater(last, text)) { s.chars -= last.length; list.pop(); }
+  if (s.chars + text.length > SESSION_EDIT_CHARS) return;
+  list.push(text); s.chars += text.length;
+}
+// From the modify listener: remember where the edit is and read its paragraph a moment later (one read per burst
+// of typing, not one per key).
+function noteEditAtCursor() {
+  const s = sessionEditsNow();
+  if (!s.writer || s.anchor || !ctrl) return;
+  try { s.anchor = ctrl.getViewCursor().getStart(); } catch (e) { s.anchor = null; return; }
+  s.timer = setTimeout(flushSessionEdit, 300);
+}
+function flushSessionEdit() {
+  const s = sessionEdits;
+  if (!s || !s.anchor) return;
+  clearTimeout(s.timer); s.timer = 0;
+  const a = s.anchor; s.anchor = null;
+  try { if (s.model === xModel) noteSessionText('touched', paragraphTextOf(a)); } finally { releaseUno(a); }
+}
+// Before a selection edit: the selected text with the rest of its first and last paragraph.
+function noteSelectionRemoved() {
+  const s = sessionEditsNow();
+  if (!s.writer || !ctrl) return;
+  let vc = null, t = null, a = null, b = null, c = null;
+  try {
+    vc = ctrl.getViewCursor();
+    if (vc.isCollapsed()) return;
+    t = vc.getText(); a = vc.getStart(); b = vc.getEnd();
+    if (t.compareRegionStarts(a, b) < 0) { const x = a; a = b; b = x; }
+    c = t.createTextCursorByRange(a);
+    c.gotoStartOfParagraph(false); c.gotoRange(b, true); c.gotoEndOfParagraph(true);
+    noteSessionText('removed', c.getString());
+  } catch (e) { /* cells and other stories: the touched paragraph read covers the common case */ }
+  finally { releaseUno(c, b, a, t); }
+}
+function sessionEditsPayload() {
+  const s = sessionEditsNow();
+  if (!s.writer) return null;
+  flushSessionEdit();
+  return { touched: s.touched.slice(), removed: s.removed.slice(), revisionsResolved: s.revisionsResolved, fieldsUpdated: s.fieldsUpdated };
+}
+// Commands whose text the session wrote (AI and host): the strings they carry and the paragraph they report.
+const SESSION_TEXT_PARAM = /^(text|newText|replaceText|replace|content|markdown|value|title|body|after|paragraphAfterEdit|deletedText)$/;
+// Typing and keys: the modify listener reads their paragraph; their few characters say nothing here.
+const SESSION_KEY_ACTIONS = new Set(['insert_at_cursor', 'insert_paragraph', 'delete_backward', 'delete_forward', 'tab_key', 'ui_command']);
+function noteCommandEdits(action, params, result) {
+  const s = sessionEditsNow();
+  if (!s.writer || !result || result.success === false || SESSION_KEY_ACTIONS.has(action)) return;
+  if (/^resolve_(revision|revisions|all_revisions|revision_at_cursor|merge_mechanics)$|^merge_take_other$/.test(action)) s.revisionsResolved = true;
+  if (action === 'resolve_all_revisions' || action === 'edit_header_footer') s.fieldsUpdated = true;
+  const seen = function (obj, kind) {
+    if (!obj || typeof obj !== 'object') return;
+    for (const k of Object.keys(obj)) {
+      const v = obj[k];
+      if (typeof v === 'string' && v.length >= 6 && SESSION_TEXT_PARAM.test(k)) noteSessionText(k === 'deletedText' ? 'removed' : kind, v);
+    }
+  };
+  seen(params, 'touched');
+  seen(result, 'touched');
+}
 // AI commands that may change the document: everything except known reads and exports.
 function agentMayWrite(action) {
   return !FINAL_TEXT_READ_ACTIONS.has(action) && !/^(get_|list_|find_text|export_)/.test(action);
@@ -935,6 +1031,7 @@ function editSelectedCells(text, title) {
     if (!first) first = table.getCellByName(ends[0]);   // a split cell ('A1.1.2')
   } catch (e) { first = null; } finally { releaseUno(sel, table); }
   if (!first) return { success: false, message: 'could not read the selected table cells; nothing was changed' };
+  try { noteSessionText('removed', had); } catch (e) { /* dev-board#2775: bookkeeping only */ }
   try {
     return acrossHiddenMark(function () {
       let um = null;
@@ -1065,6 +1162,7 @@ function hiddenMarkAfter(body, start, end, selection, cap) {
 // work on the view cursor, not on a range taken before.
 function acrossHiddenMark(fn, title, anyStory) {
   const target = selectionBeforeHiddenMark(false, anyStory);
+  try { noteSelectionRemoved(); } catch (e) { /* dev-board#2775: bookkeeping never stops the edit */ }
   if (!target) return fn();
   if (target.refuse) return { success: false, code: 'EDIT_SPANS_CELLS', message: CELLS_REFUSED };   // host: editor.inputErrors
   try { return deleteInline(target, function () { return fn(true); }, title); }
@@ -7358,7 +7456,7 @@ function installReviewCommentInterceptor(controller) {
         return zetajs.unoObject([css.frame.XDispatch], {
           dispatch(command, args) {
             const action = url.Complete === '.uno:Cut' ? 'native_cut' : 'native_paste';
-            const edit = function () { return takingEmptiedSelectionComments(inlineTitle(action), function () { native.dispatch(command, args); }); };
+            const edit = function () { if (action === 'native_cut') { try { noteSelectionRemoved(); } catch (e) { /* dev-board#2775 */ } } return takingEmptiedSelectionComments(inlineTitle(action), function () { native.dispatch(command, args); }); };
             const waiting = afterSlicedEdit(function () { if (mustRecordInline(action)) recordInline(action, null, edit); else edit(); });
             if (waiting) waiting.catch(function (e) { log(action + ' after a long edit failed: ' + errStr(e)); });
           },
@@ -7728,7 +7826,7 @@ function installModifyListener(model) {
       try { modifiedNow = !!model.isModified(); } catch (e) { modifiedNow = true; }
       try { keep = onlyReadsInFlight() && (!modifiedNow || indexStillMatchesBody()); } catch (e) { keep = false; }
       if (!keep) invalidateParaIndex();
-      if (modifiedNow) { editGen++; post('modified'); }
+      if (modifiedNow) { editGen++; post('modified'); try { noteEditAtCursor(); } catch (e) { /* dev-board#2775: bookkeeping only */ } }
     },
     disposing() {},
   });
@@ -11127,6 +11225,9 @@ const EXEC = {
     const wasModified = (() => { try { return !!xModel.isModified(); } catch (e) { return false; } })();
     // dev-board#2262: what these bytes contain — every edit up to this generation (export is synchronous).
     const edit = editReceipt();
+    // dev-board#2775: what this session edited, up to this export (a docx save sends it for the text check).
+    let textGuard = null;
+    try { if (ext === 'docx') textGuard = sessionEditsPayload(); } catch (e) { textGuard = null; }   // no list: the save goes unchecked, as before
     // The office queue has now applied earlier IME/AI writes. Export is
     // synchronous: later input can only modify the model after this snapshot.
     if (drained && Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0)
@@ -11170,7 +11271,7 @@ const EXEC = {
     for (const c of chunks) { u8.set(c, off); off += c.length; }
     const done = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
-      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen, officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen, officeFeatures: officeFeatures }, textGuard ? { textGuard: textGuard } : {}, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
     };
     let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {
@@ -13678,6 +13779,7 @@ const EXEC = {
     const f = commentAt(ref);
     if (!f) return tableFail('no comment at ' + ref);
     const before = countComments();
+    try { noteSessionText('removed', f.getPropertyValue('Content')); } catch (e) { /* dev-board#2775 */ }
     try {
       withRecordChangesOff(function () { f.getAnchor().getText().removeTextContent(f); });
     } catch (e) { return tableFail(errStr(e)); }
@@ -17587,6 +17689,11 @@ function execCommand(reqId, action, params) {
     if (action === 'get_review_context' && result && result.success) result.cursorRectRaw = EXEC.get_cursor_rect();
     // dev-board#2262: an AI write advances the generation when it has finished (async ones included), and every AI
     // command result reports the document's session and generation; the host passes it to the backend unchanged.
+    // dev-board#2775: text written by commands (batches run with the modify listener off) and resolutions.
+    try {
+      if (result && typeof result === 'object' && typeof result.then !== 'function' && action !== 'load_document' && agentMayWrite(action))
+        noteCommandEdits(action, params, result);
+    } catch (e) { /* bookkeeping only */ }
     if (params && params.__agent) {
       if (agentMayWrite(action)) editGen++;
       if (xModel && result && typeof result === 'object' && typeof result.then !== 'function') Object.assign(result, editReceipt());

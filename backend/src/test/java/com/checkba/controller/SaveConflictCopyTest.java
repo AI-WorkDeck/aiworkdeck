@@ -48,18 +48,21 @@ class SaveConflictCopyTest {
     private ProjectFileService projectFiles;
     private Path document;
     private ProjectFile file;
-    private final List<Path> copies = new ArrayList<>();
+    private final List<Path> copies = java.util.Collections.synchronizedList(new ArrayList<>());
     private final Map<String, byte[]> docs = new java.util.HashMap<>();
     private String type0;
+    private volatile long createDelayMs;
 
     /** A real Office package of the current type holding this text (OfficeSaveGuard inspects real packages). */
     private byte[] doc(String text) throws Exception {
-        if ("txt".equals(type0)) return text.getBytes(StandardCharsets.UTF_8);
+        if ("txt".equals(type0) || text.startsWith("PK broken")) return text.getBytes(StandardCharsets.UTF_8);
         byte[] cached = docs.get(type0 + ":" + text);
         if (cached != null) return cached;
         var out = new java.io.ByteArrayOutputStream();
         switch (type0) {
-            case "docx" -> { try (var d = new org.apache.poi.xwpf.usermodel.XWPFDocument()) { d.createParagraph().createRun().setText(text); d.write(out); } }
+            case "docx" -> { try (var d = new org.apache.poi.xwpf.usermodel.XWPFDocument()) {
+                for (String line : text.split("\n")) d.createParagraph().createRun().setText(line);
+                d.write(out); } }
             case "xlsx" -> { try (var w = new org.apache.poi.xssf.usermodel.XSSFWorkbook()) { w.createSheet("S").createRow(0).createCell(0).setCellValue(text); w.write(out); } }
             case "pptx" -> { try (var p = new org.apache.poi.xslf.usermodel.XMLSlideShow()) { p.createSlide().createTextBox().setText(text); p.write(out); } }
             default -> throw new IllegalArgumentException(type0);
@@ -92,8 +95,9 @@ class SaveConflictCopyTest {
         when(storage.exists(anyString())).thenAnswer(i -> Files.exists(document));
         when(storage.getSize(anyString())).thenAnswer(i -> Files.size(document));
         when(storage.save(anyString(), any())).thenAnswer(i -> {
-            try (java.io.InputStream input = i.getArgument(1)) { Files.write(document, input.readAllBytes()); }
-            return i.getArgument(0);
+            String key = i.getArgument(0);
+            try (java.io.InputStream input = i.getArgument(1)) { Files.write(directory.resolve(key.substring(key.lastIndexOf('/') + 1)), input.readAllBytes()); }
+            return key;
         });
         when(storage.load(anyString())).thenAnswer(i -> new org.springframework.core.io.FileSystemResource(document));
         var roots = mock(ProjectStorageResolver.class);
@@ -107,7 +111,11 @@ class SaveConflictCopyTest {
         WorkSessionService sessions = spy(new WorkSessionService(new ProjectRepoService(roots), mock(ProjectTreeManifestService.class),
                 mock(WorkSessionRepository.class), mock(TaskScheduler.class), files, event -> {}));
         doNothing().when(sessions).onChangeSignal(anyLong(), any(), any());
-        doReturn(true).when(sessions).recordVersionedOriginalBeforeSave(anyLong(), anyString(), any());
+        // Later builds keep the versioned original before a save; v0.99.0 has no such step. Stubbed by name so this
+        // test compiles and runs on both (the fix is picked onto v0.99.0).
+        for (var method : WorkSessionService.class.getMethods())
+            if (method.getName().equals("recordVersionedOriginalBeforeSave"))
+                method.invoke(doReturn(true).when(sessions), anyLong(), anyString(), any());
         controller = new FileController();
         ReflectionTestUtils.setField(controller, "projectFileRepository", files);
         ReflectionTestUtils.setField(controller, "projectMemberService", members);
@@ -122,6 +130,7 @@ class SaveConflictCopyTest {
         projectFiles = mock(ProjectFileService.class);
         when(projectFiles.createFileWithContent(anyLong(), any(), anyString(), anyString(), anyLong(),
                 eq(ProjectFileService.ConflictPolicy.RENAME), any(byte[].class), any())).thenAnswer(i -> {
+            if (createDelayMs > 0) Thread.sleep(createDelayMs);
             Path copy = directory.resolve((String) i.getArgument(2));
             Files.write(copy, (byte[]) i.getArgument(6));
             copies.add(copy);
@@ -183,6 +192,48 @@ class SaveConflictCopyTest {
         assertEquals(409, again.getStatusCode().value());
         assertEquals(1, copies.size());
         assertEquals(((Map<?, ?>) first.getBody().get("copy")).get("fileId"), ((Map<?, ?>) again.getBody().get("copy")).get("fileId"));
+    }
+
+    @Test void twoConcurrentRefusalsOfTheSameSaveMakeOneCopy() throws Exception {
+        // A duplicated request: both refusals reach keepAsCopy before either has recorded its copy.
+        createDelayMs = 800;
+        Files.write(document, doc("from add-in"));
+        String opened = sha("opened");
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var start = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.Callable<ResponseEntity<Map<String, Object>>> one = () -> { start.await(); return save("editor edits", opened, "editor-a", "1"); };
+            var a = pool.submit(one);
+            var b = pool.submit(one);
+            start.countDown();
+            var ra = a.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            var rb = b.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(409, ra.getStatusCode().value());
+            assertEquals(409, rb.getStatusCode().value());
+            assertEquals(1, copies.size(), "one copy, not \"(my changes)\" and \"(my changes) (2)\": " + copies);
+            assertEquals(((Map<?, ?>) ra.getBody().get("copy")).get("fileId"), ((Map<?, ?>) rb.getBody().get("copy")).get("fileId"));
+        } finally { pool.shutdownNow(); }
+        assertEquals("from add-in", read());
+    }
+
+    @Test void anIncompleteChunkedSaveDoesNotAnswerWithABase() throws Exception {
+        // The first chunk of a larger upload: its hash is not the file's, so it must not become the next base.
+        // Office files only take complete exports (OFFICE_COMPLETE_EXPORT_REQUIRED), so chunks are a non-Office path.
+        file.setFileType("bin");
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setContentType("application/octet-stream"); request.setContent(doc("one"));
+        request.setParameter("saveSession", "editor-a"); request.setParameter("saveSeq", "1");
+        request.setParameter("baseSha256", sha("opened"));
+        request.addHeader("X-File-Total-Size", String.valueOf(doc("one").length + 1000));
+        ResponseEntity<Map<String, Object>> response;
+        try (var auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("session")).thenReturn(3L);
+            response = controller.uploadFile("11", null, 0L, "session", null, request);
+        }
+        assertEquals(200, response.getStatusCode().value(), String.valueOf(response.getBody()));
+        assertNull(response.getBody().get("sha256"));
+        // And a complete one does.
+        assertEquals(sha("two"), save("two", sha("one"), "editor-a", "2").getBody().get("sha256"));
     }
 
     @Test void copyThatCannotBeWrittenStillWritesNothingToTheFile() throws Exception {
@@ -268,12 +319,120 @@ class SaveConflictCopyTest {
         assertEquals(200, save("reloaded + typed", sha("from add-in"), "editor-a", "1").getStatusCode().value());
     }
 
+    // ---- Text check: a save that would lose text nobody edited goes to a copy (dev-board#2775) ----
+
+    private static final String CONTRACT = "1. The buyer pays 100.\n2. Delivery within ten days.\n3. Governing law is Singapore.";
+
+    @Test void saveThatLosesUntouchedTextGoesToACopy() throws Exception {
+        Files.write(document, doc(CONTRACT));
+        // The user changed clause 1; the engine also dropped clause 3, which nobody touched.
+        var response = save("1. The buyer pays 200.\n2. Delivery within ten days.", sha(CONTRACT), "editor-a", "1",
+                "{\"touched\":[\"1. The buyer pays 200.\"]}");
+        assertEquals(200, response.getStatusCode().value(), String.valueOf(response.getBody()));
+        assertEquals(CONTRACT, read(), "the original is not overwritten");
+        assertNull(response.getBody().get("sha256"), "the file did not change, so the editor keeps its base");
+        @SuppressWarnings("unchecked") Map<String, Object> textLoss = (Map<String, Object>) response.getBody().get("textLoss");
+        assertNotNull(textLoss);
+        assertEquals(Boolean.TRUE, textLoss.get("first"));
+        @SuppressWarnings("unchecked") Map<String, Object> copy = (Map<String, Object>) textLoss.get("copy");
+        assertEquals(5L, copy.get("parentId"));
+        assertEquals(1, copies.size());
+        assertArrayEquals(doc("1. The buyer pays 200.\n2. Delivery within ten days."), Files.readAllBytes(copies.get(0)));
+        @SuppressWarnings("unchecked") List<Map<String, Object>> differences = (List<Map<String, Object>>) textLoss.get("differences");
+        assertEquals("body", differences.get(0).get("story"));
+        assertTrue(((String) differences.get(0).get("before")).contains("Governing law"), differences.toString());
+    }
+
+    @Test void laterSavesOfTheSameSessionGoToTheSameCopy() throws Exception {
+        Files.write(document, doc(CONTRACT));
+        String base = sha(CONTRACT);
+        String edits = "{\"touched\":[\"1. The buyer pays 200.\"]}";
+        assertNotNull(save("1. The buyer pays 200.", base, "editor-a", "1", edits).getBody().get("textLoss"));
+        var again = save("1. The buyer pays 200.\nNew clause.", base, "editor-a", "2",
+                "{\"touched\":[\"1. The buyer pays 200.\",\"New clause.\"]}");
+        @SuppressWarnings("unchecked") Map<String, Object> textLoss = (Map<String, Object>) again.getBody().get("textLoss");
+        assertEquals(Boolean.FALSE, textLoss.get("first"), "the notice is shown once");
+        assertEquals(1, copies.size(), "one copy per opening, not one per autosave");
+        assertArrayEquals(doc("1. The buyer pays 200.\nNew clause."), Files.readAllBytes(copies.get(0)), "the copy holds the latest save");
+        assertEquals(CONTRACT, read());
+    }
+
+    @Test void editsTheSessionReportsAreSavedOverTheFile() throws Exception {
+        Files.write(document, doc(CONTRACT));
+        String edited = "1. The buyer pays 200.\n3. Governing law is Singapore.";
+        var response = save(edited, sha(CONTRACT), "editor-a", "1",
+                "{\"touched\":[\"1. The buyer pays 200.\"],\"removed\":[\"2. Delivery within ten days.\"]}");
+        assertEquals(200, response.getStatusCode().value());
+        assertNull(response.getBody().get("textLoss"));
+        assertEquals(sha(edited), response.getBody().get("sha256"));
+        assertEquals(edited, read());
+        assertTrue(copies.isEmpty());
+    }
+
+    @Test void addingTextIsSavedOverTheFile() throws Exception {
+        Files.write(document, doc(CONTRACT));
+        var response = save(CONTRACT + "\n4. Notices in writing.", sha(CONTRACT), "editor-a", "1", "{\"touched\":[\"4. Notices in writing.\"]}");
+        assertNull(response.getBody().get("textLoss"));
+        assertEquals(CONTRACT + "\n4. Notices in writing.", read());
+    }
+
+    @Test void savesWithoutTheSessionsEditsAreNotTextChecked() throws Exception {
+        // Other callers (no textGuard form field) keep today's behaviour.
+        Files.write(document, doc(CONTRACT));
+        assertEquals(200, save("1. The buyer pays 200.", sha(CONTRACT), "editor-a", "1").getStatusCode().value());
+        assertEquals("1. The buyer pays 200.", read());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"xlsx", "pptx"})
+    void excelAndPowerPointAreNotTextChecked(String type) throws Exception {
+        prepare(type);
+        var response = save("other", sha("opened"), "editor-a", "1", "{}");
+        assertEquals(200, response.getStatusCode().value());
+        assertNull(response.getBody().get("textLoss"));
+        assertEquals("other", read());
+    }
+
+    @Test void textLossCopyThatCannotBeWrittenSavesNothing() throws Exception {
+        when(projectFiles.createFileWithContent(anyLong(), any(), anyString(), anyString(), anyLong(), any(), any(byte[].class), any()))
+                .thenThrow(new IllegalStateException("disk full"));
+        Files.write(document, doc(CONTRACT));
+        var response = save("1. The buyer pays 100.", sha(CONTRACT), "editor-a", "1", "{}");
+        assertEquals(409, response.getStatusCode().value());
+        assertEquals("TEXT_LOSS_NOT_KEPT", response.getBody().get("reason"));
+        assertEquals("not_started", response.getBody().get("writeState"));
+        assertNotNull(response.getBody().get("differences"));
+        assertEquals(CONTRACT, read());
+    }
+
+    @Test void aFileTheGuardCannotReadIsNotJudgedHere() throws Exception {
+        // Whether a save can be opened is the editor's XML check (#2732); this guard only compares text it can read.
+        Files.write(document, doc(CONTRACT));
+        // (Later builds refuse it earlier in OfficeSaveGuard, 422; v0.99.0 has no such step and writes it, 200.)
+        var response = save("PK broken export", sha(CONTRACT), "editor-a", "1", "{}");
+        assertNotEquals("TEXT_LOSS_NOT_KEPT", response.getBody().get("reason"));
+        assertNull(response.getBody().get("textLoss"));
+        assertTrue(copies.isEmpty());
+    }
+
+    @Test void diskConflictIsDecidedBeforeTheTextCheck() throws Exception {
+        Files.write(document, doc(CONTRACT));
+        Files.write(document, doc("from add-in"));
+        var response = save("1. The buyer pays 100.", sha(CONTRACT), "editor-a", "1", "{}");
+        assertEquals("CONTENT_CHANGED_ON_DISK", response.getBody().get("reason"));
+        assertEquals("from add-in", read());
+    }
+
     private String sha(String text) throws Exception {
         return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(doc(text)));
     }
 
     private ResponseEntity<Map<String, Object>> save(String body, String base, String session, String seq) throws Exception {
+        return save(body, base, session, seq, null);
+    }
+
+    private ResponseEntity<Map<String, Object>> save(String body, String base, String session, String seq, String textGuard) throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest();
+        if (textGuard != null) request.setParameter("textGuard", textGuard);
         request.setContentType("application/octet-stream"); request.setContent(doc(body));
         request.setParameter("mustExist", "1");
         if (session != null) request.setParameter("saveSession", session);

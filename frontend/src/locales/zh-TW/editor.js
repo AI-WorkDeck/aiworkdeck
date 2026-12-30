@@ -32,6 +32,16 @@ export default {
     "tabular_batch_undo": "復原批次改表",
     "tabular_generate_dd_report": "產生 Word 盡調報告"
 },
+  diskConflict: {
+    title: "檔案已在別處更新",
+    copySaved: "沒有覆寫。你的修改已另存為「{name}」，在同一資料夾；編輯器現在顯示的是更新後的檔案。",
+    notKept: "沒有覆寫。你的修改尚未儲存，請另存為一份副本。",
+  },
+  textLoss: {
+    title: "儲存會遺失沒改過的文字",
+    copySaved: "原檔案沒有被覆寫：這次儲存的結果裡少了你沒改過的文字（例如「{text}」）。你的修改已存為「{name}」，在同一資料夾，之後的儲存也會寫到這份副本。",
+    notKept: "原檔案沒有變動。這次儲存的結果裡少了你沒改過的文字，所以沒有寫入，副本也沒能存上，你的修改還沒有儲存。請保持文件開啟，點「另存為」存一份副本。",
+  },
   notApplied: {
     title: "這次修改未生效",
     titleUnsure: "這次修改可能沒有完全生效",

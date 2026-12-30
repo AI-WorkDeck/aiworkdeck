@@ -32,6 +32,16 @@ export default {
     "tabular_batch_undo": "Urungkan edit massal",
     "tabular_generate_dd_report": "Buat laporan DD Word"
 },
+  diskConflict: {
+    title: "File telah diperbarui di tempat lain",
+    copySaved: "File tidak ditimpa. Perubahan Anda disimpan sebagai \"{name}\" di folder yang sama; editor kini menampilkan file yang diperbarui.",
+    notKept: "File tidak ditimpa. Perubahan Anda belum disimpan; simpan sebagai salinan.",
+  },
+  textLoss: {
+    title: "Menyimpan akan menghilangkan teks yang tidak Anda ubah",
+    copySaved: "File asli tidak ditimpa: hasil simpanan kehilangan teks yang tidak Anda ubah (misalnya \"{text}\"). Perubahan Anda disimpan sebagai \"{name}\" di folder yang sama, dan penyimpanan berikutnya masuk ke salinan itu.",
+    notKept: "File asli tidak berubah. Hasil simpanan kehilangan teks yang tidak Anda ubah, jadi tidak ada yang ditulis dan salinan juga tidak dapat disimpan. Suntingan Anda belum tersimpan. Biarkan dokumen terbuka dan gunakan \"Simpan Sebagai\" untuk menyimpan salinan.",
+  },
   notApplied: {
     title: "Perubahan ini tidak diterapkan",
     titleUnsure: "Perubahan ini mungkin belum diterapkan sepenuhnya",

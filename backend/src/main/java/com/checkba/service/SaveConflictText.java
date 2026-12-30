@@ -9,7 +9,7 @@ public final class SaveConflictText {
     private SaveConflictText() {}
 
     /** Goes into the copy's file name: "contract (my changes).docx". */
-    static final Map<String, String> COPY_LABEL = LangText.table(Map.ofEntries(
+    static final Map<String, String> COPY_LABEL = Map.ofEntries(
             Map.entry("zh-CN", "我的修改"),
             Map.entry("zh-TW", "我的修改"),
             Map.entry("en-US", "my changes"),
@@ -29,9 +29,9 @@ public final class SaveConflictText {
             Map.entry("tr-TR", "değişikliklerim"),
             Map.entry("nl-NL", "mijn wijzigingen"),
             Map.entry("hi-IN", "मेरे बदलाव"),
-            Map.entry("ar-SA", "تعديلاتي")));
+            Map.entry("ar-SA", "تعديلاتي"));
 
-    static final Map<String, String> KEPT_AS_COPY = LangText.table(Map.ofEntries(
+    static final Map<String, String> KEPT_AS_COPY = Map.ofEntries(
             Map.entry("zh-CN", "文件已在别处更新，没有覆盖。你的修改已另存为一份副本。"),
             Map.entry("zh-TW", "檔案已在別處更新，沒有覆寫。你的修改已另存為一份副本。"),
             Map.entry("en-US", "The file was updated elsewhere and was not overwritten. Your changes were saved as a copy."),
@@ -51,9 +51,9 @@ public final class SaveConflictText {
             Map.entry("tr-TR", "Dosya başka bir yerde güncellendiği için üzerine yazılmadı. Değişiklikleriniz bir kopya olarak kaydedildi."),
             Map.entry("nl-NL", "Het bestand is elders bijgewerkt en niet overschreven. Uw wijzigingen zijn als kopie opgeslagen."),
             Map.entry("hi-IN", "फ़ाइल कहीं और अपडेट हुई थी, इसलिए उसे ओवरराइट नहीं किया गया। आपके बदलाव एक कॉपी के रूप में सहेजे गए।"),
-            Map.entry("ar-SA", "تم تحديث الملف في مكان آخر ولم تتم الكتابة فوقه. حُفظت تعديلاتك في نسخة.")));
+            Map.entry("ar-SA", "تم تحديث الملف في مكان آخر ولم تتم الكتابة فوقه. حُفظت تعديلاتك في نسخة."));
 
-    static final Map<String, String> NOT_KEPT = LangText.table(Map.ofEntries(
+    static final Map<String, String> NOT_KEPT = Map.ofEntries(
             Map.entry("zh-CN", "文件已在别处更新，没有覆盖。你的修改还没有保存，请另存为一份副本。"),
             Map.entry("zh-TW", "檔案已在別處更新，沒有覆寫。你的修改尚未儲存，請另存為一份副本。"),
             Map.entry("en-US", "The file was updated elsewhere and was not overwritten. Your changes are not saved yet; save them as a copy."),
@@ -73,7 +73,7 @@ public final class SaveConflictText {
             Map.entry("tr-TR", "Dosya başka bir yerde güncellendiği için üzerine yazılmadı. Değişiklikleriniz henüz kaydedilmedi; bunları bir kopya olarak kaydedin."),
             Map.entry("nl-NL", "Het bestand is elders bijgewerkt en niet overschreven. Uw wijzigingen zijn nog niet opgeslagen; sla ze op als kopie."),
             Map.entry("hi-IN", "फ़ाइल कहीं और अपडेट हुई थी, इसलिए उसे ओवरराइट नहीं किया गया। आपके बदलाव अभी सहेजे नहीं गए हैं; उन्हें कॉपी के रूप में सहेजें।"),
-            Map.entry("ar-SA", "تم تحديث الملف في مكان آخر ولم تتم الكتابة فوقه. لم تُحفظ تعديلاتك بعد؛ احفظها في نسخة.")));
+            Map.entry("ar-SA", "تم تحديث الملف في مكان آخر ولم تتم الكتابة فوقه. لم تُحفظ تعديلاتك بعد؛ احفظها في نسخة."));
 
     /** "contract.docx" -> "contract (my changes).docx"; the RENAME policy adds " (n)" if that name is taken. */
     static String copyName(String name) {

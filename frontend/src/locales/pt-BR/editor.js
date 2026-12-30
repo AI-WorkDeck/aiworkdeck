@@ -32,6 +32,16 @@ export default {
     "tabular_batch_undo": "Desfazer edição em lote",
     "tabular_generate_dd_report": "Gerar relatório DD em Word"
 },
+  diskConflict: {
+    title: "O arquivo foi atualizado em outro lugar",
+    copySaved: "Ele não foi substituído. Suas alterações foram salvas como \"{name}\" na mesma pasta; o editor agora mostra o arquivo atualizado.",
+    notKept: "Ele não foi substituído. Suas alterações ainda não foram salvas; salve-as como uma cópia.",
+  },
+  textLoss: {
+    title: "Salvar perderia texto que você não alterou",
+    copySaved: "O arquivo original não foi substituído: o resultado salvo estava sem texto que você não alterou (por exemplo, \"{text}\"). Suas alterações foram salvas como \"{name}\" na mesma pasta, e os próximos salvamentos irão para essa cópia.",
+    notKept: "O arquivo original não foi alterado. O resultado salvo estava sem texto que você não alterou, então nada foi gravado e também não foi possível salvar uma cópia. Suas edições ainda não foram salvas. Mantenha o documento aberto e use \"Salvar como\" para salvar uma cópia.",
+  },
   notApplied: {
     title: "Esta alteração não foi aplicada",
     titleUnsure: "Talvez esta alteração não tenha sido totalmente aplicada",
