@@ -43,6 +43,12 @@ public class MeetingRecordingService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.document.DocumentGeneratorSettings documentGeneratorSettings;
 
+    /** dev-board#3049: the implicit label of files the AI makes. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcFileLabels aigcLabels;
+
+    public void setAigcLabelsForTest(com.checkba.service.aigc.AigcFileLabels labels) { this.aigcLabels = labels; }
+
     /**
      * 存放录音与转写稿的项目文件夹名。**两个名字都是「正名」**，不是新旧关系：
      * 建档时按界面语言取一个（{@link #folderName()}），查找时两个都认（{@link #ensureFolder}）。
@@ -458,6 +464,7 @@ public class MeetingRecordingService {
         lines.add(LangText.of("日期：", "Date: "));
         String title = LangText.of("访谈笔录", "Interview Record") + " - " + meeting.getTitle();
         byte[] docx = buildDocx(title, String.join("\n", lines));
+        if (aigcLabels != null) docx = aigcLabels.stamp(docx, "docx", "meeting-" + meeting.getId(), userId, null);
         ProjectFile folder = ensureFolder(meeting.getProjectId(), userId);
         String name = LangText.of("访谈笔录-", "Interview Record-") + sanitize(meeting.getTitle()) + ".docx";
         ProjectFile file = projectFileService.createFile(meeting.getProjectId(), folder.getId(),
