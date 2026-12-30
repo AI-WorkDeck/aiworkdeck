@@ -266,6 +266,37 @@ public class AccountDeletionExecutorTest {
         assertTrue(only(q).getCheckpointJson().contains("plugin-data/dpia-workbench/u" + q.id + "/p" + older));
     }
 
+    /** The meeting plugin names its folders another way: users/7/projects/12, state.json in it. */
+    @Test
+    void theMeetingListGoesWithTheProjectAndNoNoteOfTheMeetingsStays() throws IOException {
+        Path users = com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data/tencent-meeting/users");
+        assertTrue(users.toString().contains("test-home"), users.toString());
+        org.springframework.util.FileSystemUtils.deleteRecursively(users);
+        Person p = person(), q = person();
+        Long mine = project(p.id, "CASE"), older = project(q.id, "CASE");
+        Path own = write(users.resolve(p.id + "/projects/" + mine + "/state.json"));
+        Path somebodyElses = write(users.resolve("9" + p.id + "/projects/" + mine + "/state.json"));
+        Path before = write(users.resolve(q.id + "/projects/" + older + "/state.json"));
+        Files.setLastModifiedTime(before, java.nio.file.attribute.FileTime.from(Instant.now().minus(java.time.Duration.ofDays(400))));
+        for (Long user : List.of(p.id, 900_000_000L + p.id))
+            save(new com.checkba.model.entity.TencentMeetingDeletion(), Map.of("userId", user, "recordFileId", "rec-" + p.id, "deletedAt", java.time.LocalDateTime.now()));
+
+        deletion.deleteAccount(p.id, List.of(mine));
+        deletion.deleteAccount(q.id, List.of(older));
+        later();
+        cleanedUp(mine);
+        cleanedUp(older);
+        later();
+
+        assertFalse(projects.existsById(mine) || projects.existsById(older));
+        assertFalse(Files.exists(own.getParent()));
+        assertTrue(Files.exists(somebodyElses));
+        assertTrue(Files.exists(before));
+        assertTrue(only(q).getCheckpointJson().contains("plugin-data/tencent-meeting/users/" + q.id + "/projects/" + older));
+        assertEquals(List.of(900_000_000L + p.id), em.createQuery("select d.userId from TencentMeetingDeletion d where d.recordFileId = :id", Long.class)
+                .setParameter("id", "rec-" + p.id).getResultList(), "only the closed person's notes go");
+    }
+
     @Test
     void contentThatCouldNotBeMovedAsideStopsTheDeletion() throws IOException {
         Person p = person();

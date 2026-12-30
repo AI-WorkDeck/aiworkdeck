@@ -26,6 +26,11 @@ deleted because one member closes an account.
 Wherever a recording is deleted, its originals and attempts go first in the same transaction; wherever it is kept, they are kept too.
 The consent row stores user ids only; show a closed account as the deleted-user placeholder.
 
+`tencent_meeting_deletion` (#2873) holds only a user id, a meeting's record number and a time, so that a deleted
+recording is not imported again. It is personal and goes with the person's rows (`AccountPersonalData`).
+Plugin folders of a project come in two forms: `<plugin>/u7/p12` and `tencent-meeting/users/7/projects/12`.
+`ProjectService.sortPluginFiles` has to know both, or the second is taken for somebody else's and kept for review.
+
 REVOKE_PERSONAL_ACCESS covers share links, project and chat invitations, memberships and
 committee appointments: closure ends the closing person's own access and leaves everyone
 else's row alone. SPLIT_ORDINARY_AND_SAFETY covers feedback: system review cases keep
