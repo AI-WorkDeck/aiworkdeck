@@ -454,7 +454,7 @@ test('editing keys (Backspace/Delete/Enter/Space/Ctrl+X/V/Z) replay in exact ord
 
 const CLICK = Symbol('click')
 function createPairedHostGuestHarness() {
-  const hostDom = new JSDOM('<!doctype html><html><body><div id="mounts"></div><button id="toolbar-btn">Bold</button><div class="etb-find-box"><input id="find-input" /></div><input id="chat"><div class="file-tree" tabindex="0" id="tree"></div></body></html>', { url: 'https://host.test/' })
+  const hostDom = new JSDOM('<!doctype html><html><body><div id="mounts"></div><div class="etb"><button id="toolbar-btn">Bold</button></div><button id="chat-send">Send</button><div class="etb-find-box"><input id="find-input" /></div><input id="chat"><div class="file-tree" tabindex="0" id="tree"></div></body></html>', { url: 'https://host.test/' })
   const guestDom = new JSDOM('<!doctype html><html><body><div id="wrap"><canvas id="qtcanvas" tabindex="0"></canvas></div></body></html>', { url: 'https://guest.test/' })
   const hw = hostDom.window, doc = hw.document
   const gw = guestDom.window
@@ -1136,6 +1136,222 @@ test('after a toolbar button the keyboard goes back to the document, but never o
     }
   } finally {
     h.close()
+  }
+})
+
+
+// The host page is busy after the click: the keys are handled before the task that gives the keyboard back.
+for (const docKind of ['writer', 'calc', 'impress']) {
+  test(`${docKind}: keys typed right after a toolbar button, before the keyboard is back, are written or named`, async () => {
+    const h = createPairedHostGuestHarness()
+    try {
+      const e = h.makePairedEditor({ active: true, docKind })
+      const focus = el => Object.defineProperty(h.doc, 'activeElement', { value: el, configurable: true })
+      const btn = h.doc.getElementById('toolbar-btn')
+      btn.blur = () => focus(h.doc.body)
+      let returning = false
+      e.vm.$refs.toolbar.isReturningFocus = () => returning
+      try {
+        e.setActive(true)
+        await new Promise(r => setTimeout(r, 200))
+        for (const el of [btn, h.doc.body]) {
+          e.ops.length = 0
+          e.vm.inputError = ''
+          focus(el)
+          returning = true // clicked
+          const first = e.hostKey('a', el)
+          e.hostKey('b', h.doc.activeElement)
+          returning = false
+          e.vm.returnFocusFromToolbar()
+          assert.equal(first.defaultPrevented, true)
+          await new Promise(r => setTimeout(r, 120))
+          assert.equal(h.doc.activeElement, e.el, 'the document has the keyboard again')
+          e.userKey('c')
+          await new Promise(r => setTimeout(r, 20))
+          if (docKind === 'writer') {
+            assert.equal(e.written(), 'abc')
+            assert.equal(e.vm.inputError, '')
+          } else {
+            assert.equal(e.written(), 'c')
+            assert.match(e.vm.inputError, /inputNotTaken.*"ab"/, 'named, and not as a file switch')
+          }
+          assert.equal(e.vm._inputHandoff.getState().armed, false, 'nothing is held back once the document has the keyboard')
+        }
+      } finally {
+        e.destroy()
+      }
+    } finally {
+      h.close()
+    }
+  })
+}
+
+// Keys that were already waiting in the busy page still arrive there after the editor confirmed it has the keyboard.
+for (const docKind of ['writer', 'calc', 'impress']) {
+  test(`${docKind}: keys still queued in the page when the editor takes the keyboard back are not lost either`, async () => {
+    const h = createPairedHostGuestHarness()
+    try {
+      const e = h.makePairedEditor({ active: true, docKind })
+      let returning = false
+      e.vm.$refs.toolbar.isReturningFocus = () => returning
+      try {
+        e.setActive(true)
+        await new Promise(r => setTimeout(r, 200))
+        e.ops.length = 0
+        e.vm.inputError = ''
+        Object.defineProperty(h.doc, 'activeElement', { value: h.doc.body, configurable: true })
+        returning = true
+        e.hostKey('a', h.doc.body)
+        returning = false
+        for (const k of 'bcd') {
+          await new Promise(r => setTimeout(r, 120))
+          assert.equal(h.doc.activeElement, e.el)
+          assert.equal(e.vm._inputHandoff.getState().armed, false, 'the editor confirmed')
+          assert.equal(e.hostKey(k, h.doc.body).defaultPrevented, true, k) // Chromium: still aimed at the page
+        }
+        await new Promise(r => setTimeout(r, 120))
+        if (docKind === 'writer') assert.equal(e.written(), 'abcd')
+        else assert.match(e.vm.inputError, /"abcd"/)
+        assert.equal(e.vm._inputHandoff.getState().armed, false)
+      } finally {
+        e.destroy()
+      }
+    } finally {
+      h.close()
+    }
+  })
+}
+
+test('keys after a toolbar button are not taken from a text field, a button elsewhere, a menu or a read-only file', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: true })
+    const focus = el => Object.defineProperty(h.doc, 'activeElement', { value: el, configurable: true })
+    let returning = true
+    e.vm.$refs.toolbar.isReturningFocus = () => returning
+    try {
+      e.setActive(true)
+      await new Promise(r => setTimeout(r, 200))
+      for (const id of ['chat', 'find-input', 'chat-send', 'tree']) {
+        const el = h.doc.getElementById(id)
+        focus(el)
+        assert.equal(e.hostKey('a', el).defaultPrevented, false, id)
+      }
+      focus(h.doc.body)
+      assert.equal(e.hostKey('s', h.doc.body).defaultPrevented, true, 'control: this one is taken')
+      await new Promise(r => setTimeout(r, 100))
+      e.ops.length = 0
+      e.vm.formatReadOnly = true
+      focus(h.doc.body)
+      assert.equal(e.hostKey('a').defaultPrevented, false)
+      e.vm.formatReadOnly = false
+      returning = false // a menu is open, or no button was clicked
+      assert.equal(e.hostKey('a').defaultPrevented, false)
+      assert.equal(e.written(), '')
+    } finally {
+      e.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
+test('a button outside the toolbar clicked right after a toolbar button keeps the keyboard', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: true })
+    const focus = el => Object.defineProperty(h.doc, 'activeElement', { value: el, configurable: true })
+    const send = h.doc.getElementById('chat-send')
+    send.blur = () => focus(h.doc.body)
+    try {
+      e.setActive(true)
+      await new Promise(r => setTimeout(r, 200))
+      focus(send)
+      e.vm.returnFocusFromToolbar()
+      assert.equal(h.doc.activeElement, send)
+      assert.equal(e.vm._inputHandoff.getState().armed, false)
+    } finally {
+      e.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
+test('the activation time never goes back while the page stays active, in the page and in the overlay', () => {
+  const a0 = EDITOR_MAIN.indexOf("let editorActive = q.get('active')"), s0 = EDITOR_MAIN.indexOf("if (msg.type === 'set-active')")
+  const src = EDITOR_MAIN.slice(a0, EDITOR_MAIN.indexOf('// The app locale', a0))
+    + '\nreturn { at: () => editorActivatedAtWallMs, onMsg(msg) {' + EDITOR_MAIN.slice(s0, EDITOR_MAIN.indexOf("if (msg.type === 'paint-sync')", s0)) + '} }'
+  const listeners = {}
+  const win = { addEventListener: (t, f) => { (listeners[t] = listeners[t] || []).push(f) }, focus() {} }
+  const doc = { addEventListener() {}, hasFocus: () => true, body: {}, documentElement: {}, activeElement: null }
+  const page = new Function('window', 'document', 'q', 'hostTransport', 'activeOverlay', src)(win, doc, new URLSearchParams('active=0'), { send() {} }, null)
+  const clicked = performance.now() - 100, clickedWall = performance.timeOrigin + clicked
+  listeners.pointerdown[0]({ isTrusted: true, timeStamp: clicked })
+  page.onMsg({ type: 'set-active', active: true, epoch: 1, focus: false, activatedAtWallMs: clickedWall - 500 }) // sent before the click, handled after it
+  assert.ok(Math.abs(page.at() - clickedWall) < 1, 'keys typed before the click must stay out of the new caret position')
+  page.onMsg({ type: 'set-active', active: true, epoch: 2, focus: false, activatedAtWallMs: clickedWall + 50 })
+  assert.ok(Math.abs(page.at() - clickedWall - 50) < 1)
+  page.onMsg({ type: 'set-active', active: false, epoch: 2 })
+  page.onMsg({ type: 'set-active', active: true, epoch: 3, focus: false, activatedAtWallMs: clickedWall + 20 })
+  assert.ok(Math.abs(page.at() - clickedWall - 20) < 1, 'a new activation starts from its own time')
+
+  const env = mountOverlayInDom({ initialActive: false })
+  try {
+    env.overlay.setActive(true, { epoch: 1, activatedAtWallMs: clickedWall })
+    env.overlay.setActive(true, { epoch: 1, activatedAtWallMs: clickedWall - 500 })
+    dispatchKey(env.window, env.overlay.element, 'Enter', { timeStamp: clicked - 200 })
+    assert.deepEqual(env.commands, [], 'a key from before the click is still stale')
+    assert.equal(env.staleEvents.length, 1)
+  } finally {
+    env.cleanup()
+  }
+})
+
+test('a toolbar command that lands does not wipe the notice naming lost characters', async () => {
+  const handler = /<EditorToolbar[\s\S]*?@changed="([^"]+)"/.exec(EDITOR_VUE)[1]
+  const close = /class="libre-not-applied-reason"[\s\S]*?@click="([^"]+)"/.exec(EDITOR_VUE)[1]
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: true })
+    e.vm.scheduleAutoSave = () => {}
+    const run = (code) => new Function('vm', `with (vm) { return (${code.replace(/;/g, ',')}) }`)(e.vm)
+    const changed = () => run(handler)
+    try {
+      e.vm.inputError = 'other'
+      changed()
+      assert.equal(e.vm.inputError, '', 'any other notice still goes away')
+      e.vm.notifyDroppedHandoffInput({ reason: 'notTaken', text: 'xy' })
+      changed()
+      assert.match(e.vm.inputError, /"xy"/)
+      const f = run(close)
+      if (typeof f === 'function') f()
+      changed()
+      assert.equal(e.vm.inputError, '', 'closed by the user: it stays closed')
+      e.vm.notifyDroppedHandoffInput({ reason: 'notTaken', text: 'xy' })
+      e.vm._lostInput.at -= 11000
+      changed()
+      assert.equal(e.vm.inputError, '', 'an old one goes away')
+    } finally {
+      e.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
+test('a refused paste names the text, a long one shortened', async () => {
+  for (const [text, want] of [['清单', '清单'], ['字'.repeat(60), '字'.repeat(40) + '…']]) {
+    const errors = []
+    const env = mountOverlayInDom({ sendCommand: () => ({ success: false, code: 'INPUT_NOT_TAKEN', error: 'no' }), onError: (...a) => errors.push(a) })
+    try {
+      Object.defineProperty(env.window.navigator, 'clipboard', { value: { readText: async () => text }, configurable: true })
+      dispatchKey(env.window, env.overlay.element, 'v', { metaKey: true, ctrlKey: true })
+      await new Promise(r => setTimeout(r, 10))
+      assert.deepEqual(errors, [['no', 'INPUT_NOT_TAKEN', true, want]])
+    } finally {
+      env.cleanup()
+    }
   }
 })
 

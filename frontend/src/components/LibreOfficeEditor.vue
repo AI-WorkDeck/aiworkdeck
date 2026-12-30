@@ -196,7 +196,7 @@
             <text class="libre-not-applied-title">{{ inputErrorTitle || $t('editor.notApplied.title') }}</text>
             <text class="libre-not-applied-reason" user-select>{{ inputError }}</text>
           </view>
-          <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="inputError = ''">×</button>
+          <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="closeInputError">×</button>
         </view>
         <!-- 改字 stale 提示条：绝对定位叠在画布顶部，非阻塞；不依赖审阅面板开着 -->
         <EvidenceStaleBar
@@ -1796,8 +1796,14 @@ export default {
       const lost = this._lostInput
       return lost && lost.msg === this.inputError && Date.now() - lost.at < 10000 ? lost.msg : ''
     },
+    closeInputError() {
+      this.inputError = ''
+      this._lostInput = null // read and closed: later edits do not bring it back
+    },
     notifyDroppedHandoffInput(info = {}) {
-      const reason = info.reason || 'failed'
+      let reason = info.reason || 'failed'
+      // Typed right after a toolbar button, not while switching files: say it that way.
+      if (reason === 'needsFocus' && info.text && this._activeEpoch && this._handoffCompletedEpoch === this._activeEpoch) reason = 'notTaken'
       if (reason === 'unresponsive') this._unresponsiveDroppedText = (this._unresponsiveDroppedText || '') + (info.text || '')
       const lost = this._lostInput
       const continued = !!(lost && lost.msg === this.inputError && lost.reason === reason && lost.epoch === (this._activeEpoch || 0)
@@ -1826,7 +1832,7 @@ export default {
       }
       this.inputErrorTitle = title
       this.inputError = msg
-      this._lostInput = { msg, reason, epoch: this._activeEpoch || 0, text: dropped, at: Date.now() }
+      this._lostInput = { msg, title, reason, epoch: this._activeEpoch || 0, text: dropped, at: Date.now() }
       const firstUnresponsive = reason === 'unresponsive' && !this._unresponsiveNotified
       if (firstUnresponsive) this._unresponsiveNotified = true
       if ((firstUnresponsive || (reason === 'notTaken' && (!continued || !this.isEditorInputActive())) || reason === 'switched' || reason === 'unmount' || reason === 'stale' || reason === 'compositionAborted' || reason === 'needsFocus' || reason === 'unavailable' || (reason === 'failed' && (!this.isEditorInputActive() || this._flushFinal)))
@@ -1860,9 +1866,19 @@ export default {
     },
     // A toolbar button did its work (dev-board#3109): typing goes on in the document. A text field keeps the keyboard.
     returnFocusFromToolbar() {
+      this.blurToolbarButton()
+      if (this._inputHandoff?.isReplaying()) return // the replay hands the keyboard over when it ends
+      // Until the editor confirms it has the keyboard, keys may still arrive here.
+      if (this.focusEditorIfSafe()) this.armAfterToolbar()
+    },
+    blurToolbarButton() {
       const el = typeof document !== 'undefined' ? document.activeElement : null
-      if (el && el !== this.webviewEl && typeof el.closest === 'function' && el.closest('button, [role="button"]')) { try { el.blur() } catch (_) {} }
-      this.focusEditorIfSafe()
+      if (el && typeof el.closest === 'function' && el.closest('.etb') && el.closest('button, [role="button"]')) { try { el.blur() } catch (_) {} }
+    },
+    armAfterToolbar() {
+      if (!this.canWrite || this.formatReadOnly || this._nativeSurface) return
+      this._toolbarReturnAt = Date.now()
+      this._inputHandoff?.arm()
     },
     isInteractiveFocusOutsideEditor(el, opts = {}) {
       if (typeof isExternalInteractiveFocus === 'function') {
@@ -1951,8 +1967,17 @@ export default {
     handleHostPageKeyDown(event) {
       if (!event || event.defaultPrevented) return
       if (this.isEditorInputActive() && this.paneFocused !== false && this._inputHandoff && !this.isEditorOpenFailed()) {
-        const target = event.target || (typeof document !== 'undefined' ? document.activeElement : null)
+        let target = event.target || (typeof document !== 'undefined' ? document.activeElement : null)
+        // A toolbar button was just clicked and the page has been too busy to give the keyboard back yet (dev-board#3109).
+        const fromToolbar = !!this.$refs?.toolbar?.isReturningFocus?.()
+        if (fromToolbar) {
+          this.blurToolbarButton()
+          target = document.activeElement
+        }
         const external = this.isInteractiveFocusOutsideEditor(target, { respectSiblingFrame: true })
+        // Keys already waiting in the page keep arriving here after the editor has the keyboard: they never reached it.
+        const queuedBefore = Date.now() - (this._toolbarReturnAt || 0) < 1000 && !!this.webviewEl && document.activeElement === this.webviewEl
+        if ((fromToolbar || queuedBefore) && !external) this.armAfterToolbar()
         const editorReady = !!(this.ready && !this.loadingOverlayVisible && !this.docLoadFailed)
         const cap = this._inputHandoff.captureKeyEvent(event, { isExternalFocus: external, editorReady })
         if (cap.handled) {
@@ -4077,6 +4102,11 @@ export default {
       if (this.localSaveReason === 'DOCX_INVALID_XML' && this._savePaused) {
         this._savePaused = false
         this._dirtySince = Date.now()
+      }
+      // A toolbar command that lands clears the notice above the document, but not one naming characters just lost.
+      if (!this.inputError && this._lostInput && Date.now() - this._lostInput.at < 10000) {
+        this.inputErrorTitle = this._lostInput.title
+        this.inputError = this._lostInput.msg
       }
       this._lastInteractionAt = Date.now()
       this.navigationContentKey++

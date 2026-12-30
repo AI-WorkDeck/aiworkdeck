@@ -1504,6 +1504,7 @@ export default {
     document.addEventListener('mousedown', this.onDocMouseDown, true)
     document.addEventListener('keydown', this.onDocKeydown, true)
     window.addEventListener('blur', this.closeMenus)
+    window.addEventListener('blur', this.cancelReturnFocus)
     // Native listener: uni rebuilds template events into plain objects without a DOM target (see bindToolbarWheel).
     this._toolbarClickRoot = this.$el
     this._toolbarClickRoot?.addEventListener?.('click', this.onToolbarClick, true)
@@ -1526,6 +1527,7 @@ export default {
     document.removeEventListener('mousedown', this.onDocMouseDown, true)
     document.removeEventListener('keydown', this.onDocKeydown, true)
     window.removeEventListener('blur', this.closeMenus)
+    window.removeEventListener('blur', this.cancelReturnFocus)
     this._toolbarClickRoot?.removeEventListener?.('click', this.onToolbarClick, true)
     window.removeEventListener('resize', this.closeMenus)
     VIEW_PREFS_HOSTS.delete(this)
@@ -1781,11 +1783,10 @@ export default {
     // AI 面板是同页面的另一棵子树）都要关掉手写下拉。捕获阶段挂，免得目标元素
     // 自己的 @tap.stop 先把冒泡吃掉。
     onDocMouseDown(e) {
-      if (!this.menu) return
       const root = this.$el
       if (root && typeof root.contains === 'function' && root.contains(e.target)) return
-      this._returnFocusOnClose = false // the user went somewhere else
-      this.closeMenus()
+      this.cancelReturnFocus() // the user went somewhere else
+      if (this.menu) this.closeMenus()
     },
     // dev-board#3109: a click on the toolbar takes the keyboard away from the document, and the keys typed next went
     // nowhere. Every button gives it back once its own handler has run (a task, not a microtask: this capture listener
@@ -1795,11 +1796,23 @@ export default {
       this.returnFocusSoon()
     },
     returnFocusSoon() {
-      setTimeout(() => {
+      clearTimeout(this._returnFocusTimer)
+      this._returnFocusTimer = setTimeout(() => {
+        this._returnFocusTimer = null
         if (this._toolbarDisposed || this.systemFontsOpen) return
         if (this.menu) { this._returnFocusOnClose = true; return }
         this.$emit('return-focus')
       }, 0)
+    },
+    cancelReturnFocus() {
+      clearTimeout(this._returnFocusTimer)
+      this._returnFocusTimer = null
+      this._returnFocusOnClose = false
+    },
+    // On a busy page the next keys arrive before that task does: the editor asks here and takes them for the document.
+    isReturningFocus() {
+      return !!this._returnFocusTimer && !this._toolbarDisposed && !this.menu && !this.systemFontsOpen
+        && !this.slideshowRunning && !this.slideshowBusy
     },
     // 单击：刷一次（引擎刷完自己退出）；在双击间隔内再点：升级为常驻；开着时再点：关闭。
     tapFormatPainter() {
