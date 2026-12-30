@@ -49,6 +49,8 @@ export default {
     switchDroppedFailed: "Dosya değiştirilirken yazılan metin bu belgeye yazılamadı: {text}",
     switchDroppedFailedNoText: "Dosya değiştirilirken basılan tuşlar bu belgeye uygulanamadı. Lütfen tekrar deneyin.",
     switchDroppedStale: "Dosya değiştirmeden önce basılan bir tuş engellendi ve bu belgeye yazılmadı. Önceki dosyayı kontrol edin veya yeniden yazın.",
+    switchDroppedStaleText: "Dosya değiştirilmeden önce yazılan metin engellendi ve bu belgeye yazılmadı: {text}. Önceki dosyayı kontrol edin veya yeniden yazın.",
+    inputNotTaken: "Az önce yazdığınız metin belgeye yazılmadı: {text}. Yazmak istediğiniz yere tıklayıp yeniden deneyin.",
     switchDroppedComposition: "\"{name}\" dosyasından ayrılmadan önce onaylanmamış IME girişi hiçbir dosyaya yazılmadı: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "Seçim birden çok tablo hücresine yayılıyor ve diğer kişilerin silmeleri gizli. Hücreleri tek tek düzenleyin veya “Satır içi işaretleme” görünümüne geçin." },

@@ -145,6 +145,10 @@ for (const evName of ['keydown', 'keypress', 'keyup', 'beforeinput', 'compositio
       const wall = guestEventWallMs(e)
       if (wall != null && wall <= editorDeactivatedAtWallMs + 5) return
     }
+    // Typed after this file was left, but the keyboard was still here: name the character instead of dropping it silently.
+    if (e.type === 'keydown' && !e.ctrlKey && !e.metaKey && !e.altKey && typeof e.key === 'string' && Array.from(e.key).length === 1) {
+      try { hostTransport.send({ __lo: 'lo-relay', type: 'stale-input', text: e.key, late: true }) } catch (_) {}
+    }
     e.preventDefault()
     e.stopPropagation()
     if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation()
@@ -154,7 +158,9 @@ window.addEventListener('pointerdown', (e) => {
   if (editorActive || !e.isTrusted) return
   editorActive = true
   editorDeactivatedAtWallMs = 0
-  try { activeOverlay?.setActive?.(true, { epoch: editorActiveEpoch, focus: false }) } catch (_) {}
+  // A stalled page handles the click late: keys typed after the click itself belong to this document (dev-board#3089).
+  editorActivatedAtWallMs = guestEventWallMs(e) || 0
+  try { activeOverlay?.setActive?.(true, { epoch: editorActiveEpoch, focus: false, activatedAtWallMs: editorActivatedAtWallMs }) } catch (_) {}
   try { hostTransport.send({ __lo: 'lo-relay', type: 'active-recovered', epoch: editorActiveEpoch }) } catch (_) {}
 }, true)
 const notifyHostGuestFocused = () => {
@@ -796,7 +802,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       onTabCycleRequested: (step) => hostTransport.send({ __lo: 'lo-relay', type: 'tab-cycle', step }),
       getRecoveryContext: () => inputRecoveryContext,
       onRecovery: event => hostTransport.send({ __lo: 'lo-relay', type: 'input-recovery', event }),
-      onError: (message, code, refused) => hostTransport.send({ __lo: 'lo-relay', type: 'input-error', message, code, refused }),
+      onError: (message, code, refused, text) => hostTransport.send({ __lo: 'lo-relay', type: 'input-error', message, code, refused, text }),
       initialActive: editorActive,
       onStaleInput: (info) => {
         try { hostTransport.send({ __lo: 'lo-relay', type: 'stale-input', ...(info || {}), epoch: editorActiveEpoch }) } catch (_) {}

@@ -49,6 +49,8 @@ export default {
     switchDroppedFailed: "파일 전환 중 입력한 텍스트가 현재 문서에 기록되지 않았습니다: {text}",
     switchDroppedFailedNoText: "파일 전환 중 누른 키가 현재 문서에 기록되지 않았습니다. 다시 시도해 주세요.",
     switchDroppedStale: "파일 전환 전에 눌린 키를 차단하여 현재 문서에 기록하지 않았습니다. 이전 파일을 확인하거나 다시 입력해 주세요.",
+    switchDroppedStaleText: "파일을 전환하기 전에 입력한 글자가 차단되어 이 문서에 기록되지 않았습니다: {text}. 이전 파일을 확인하거나 다시 입력하세요.",
+    inputNotTaken: "방금 입력한 글자가 문서에 기록되지 않았습니다: {text}. 입력할 위치를 클릭한 후 다시 시도하세요.",
     switchDroppedComposition: "\"{name}\"을(를) 떠나기 전 조합 중이던 IME 입력은 어떤 파일에도 기록되지 않았습니다: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "선택 영역이 여러 표 셀에 걸쳐 있고 다른 사람의 삭제 내용이 숨겨져 있습니다. 셀을 하나씩 편집하거나 “인라인 표시” 보기로 전환하세요." },

@@ -150,8 +150,8 @@ function typedAfter(keys) {
   const env = {
     css: { awt: { Toolkit: { create: () => ({ keyPress() {}, keyRelease() {} }) }, Key: new Proxy({}, { get: () => 1 }), KeyModifier: { SHIFT: 1 },
       KeyEvent: function () {} } },
-    context: {}, ctrl: { getFrame: () => ({ getComponentWindow: () => ({}) }) }, isImpressDoc: () => true, isCalcDoc: () => false,
-    xModel: { isModified: () => false, setModified() {} }, impressTextEditState: () => true,
+    context: {}, ctrl: { getFrame: () => ({ getComponentWindow: () => ({}), getContainerWindow: () => ({ isActive: () => true }) }) }, isImpressDoc: () => true, isCalcDoc: () => false,
+    slideShowViewState: null, xModel: { isModified: () => false, setModified() {} }, impressTextEditState: () => true,
     noteImpressTyping() {}, noteCalcTyping() {}, drainNativeKeys() {}, scheduleNativeKeySelectionRefresh() {}, Module: { resumeMainLoop() {} },
   }
   return new Function(...Object.keys(env), 'let keyRobot = null, nativeKeysPending = false, inputSinceExport = false, impressEditTyped = false, impressQuietKeys = 0;\n' + navSrc + '\n' + postSrc +

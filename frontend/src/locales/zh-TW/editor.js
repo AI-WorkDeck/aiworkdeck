@@ -49,6 +49,8 @@ export default {
     switchDroppedFailed: "切換檔案期間輸入的文字未能寫入目前文件：{text}",
     switchDroppedFailedNoText: "切換檔案期間的按鍵未能寫入目前文件，請重試。",
     switchDroppedStale: "切換檔案前按下的按鍵已攔截，未寫入目前文件。請核對上一份檔案或重新輸入。",
+    switchDroppedStaleText: "切換檔案前按下的按鍵已攔截，未寫入目前文件：{text}。請核對上一份檔案或重新輸入。",
+    inputNotTaken: "剛輸入的文字沒有寫進文件：{text}。請點一下要輸入的位置再試。",
     switchDroppedComposition: "切離「{name}」時尚未上屏的輸入法組字未寫入任何檔案：{text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "選取範圍跨越多個表格儲存格，而其他人的刪除修訂目前被隱藏。請逐一編輯儲存格，或切換到「正文內顯示修訂」檢視。" },

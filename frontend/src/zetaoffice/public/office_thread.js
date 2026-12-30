@@ -6242,6 +6242,7 @@ let impressQuietKeys = 0;
 // modified while applying them (Return committing an edit does).
 function postNativeKeys(keys) {
   if (!keyRobot) keyRobot = css.awt.Toolkit.create(context);
+  activateKeyWindow();
   if (isCalcDoc()) { try { trackCalcEditKeys(keys); } catch (e) { calcEditInput = null; } }
   let quiet = false;
   if (isImpressDoc() && !impressEditTyped && keys.every(function (k) { return k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key); })) {
@@ -6281,7 +6282,30 @@ function postNativeKeys(keys) {
   // Wake Qt's idle queue so Impress and Calc paint the posted input promptly
   // (office-tier1 O8: Calc bursts painted only after the last key, 0.9-1.8 s late).
   if (isImpressDoc() || isCalcDoc()) Module.resumeMainLoop();
+  if (typedTextNotTaken(keys)) {
+    calcEditInput = null;
+    return { success: false, code: 'INPUT_NOT_TAKEN', error: '文字没有写进文档：当前位置不能输入。请点一下要输入的位置再试。' };
+  }
   return { success: true, native: true, keys: keys.length };
+}
+// The engine drops posted keys while its document window is inactive, and it stays inactive until the page has had the
+// focus or a click once (dev-board#3089: a sheet opened by a script, typed into at once). Bring it to the front, about
+// 10 ms, one time. Not over a dialog of the engine, not during a slide show (its own window is in front).
+function activateKeyWindow() {
+  if (slideShowViewState) return;
+  try {
+    const win = ctrl.getFrame().getContainerWindow();
+    if (win.isActive() || keyRobot.getActiveTopWindow()) return;
+    win.toFront();
+    keyRobot.processEventsToIdle();
+  } catch (e) { log('activateKeyWindow: ' + errStr(e)); }
+}
+// Typed characters open a cell edit or a text edit. If the engine says neither is open right after they were applied,
+// they went nowhere (a click beside the PPT text boxes, a protected cell). Unknown is not reported as lost.
+function typedTextNotTaken(keys) {
+  if (nativeKeysPending || slideShowViewState || !keys.length || !keys.every(function (k) { return !k.key && k.ch; })) return false;
+  if (isCalcDoc()) return calcCellEditState() === false;
+  return isImpressDoc() && impressTextEditState() === false;
 }
 // 全屏标志在引擎处理完投递的 Esc 之后才翻（异步，时点不定），所以 1.5 秒内每
 // 100ms 看一眼，翻了就补回（Calc 实测只翻标志、帧尺寸不变，补标志即复原）。

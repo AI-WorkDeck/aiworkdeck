@@ -49,6 +49,8 @@ export default {
     switchDroppedFailed: "Văn bản gõ trong lúc chuyển tệp không thể ghi vào tài liệu này: {text}",
     switchDroppedFailedNoText: "Phím bấm trong lúc chuyển tệp không thể áp dụng cho tài liệu này. Vui lòng thử lại.",
     switchDroppedStale: "Phím bấm trước khi chuyển tệp đã bị chặn và không ghi vào tài liệu này. Hãy kiểm tra tệp trước đó hoặc nhập lại.",
+    switchDroppedStaleText: "Văn bản gõ trước khi chuyển tệp đã bị chặn và không được ghi vào tài liệu này: {text}. Hãy kiểm tra tệp trước đó hoặc nhập lại.",
+    inputNotTaken: "Văn bản bạn vừa gõ chưa được ghi vào tài liệu: {text}. Hãy nhấp vào vị trí cần nhập rồi thử lại.",
     switchDroppedComposition: "Tổ hợp gõ IME chưa xác nhận trước khi rời \"{name}\" không được ghi vào tệp nào: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "Vùng chọn trải trên nhiều ô của bảng trong khi các phần xóa của người khác đang bị ẩn. Hãy chỉnh sửa từng ô một, hoặc chuyển sang chế độ xem “Đánh dấu nội tuyến”." },

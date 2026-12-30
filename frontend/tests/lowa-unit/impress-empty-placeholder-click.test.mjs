@@ -43,7 +43,7 @@ function engine({ editing = true, text = '', modified = false } = {}) {
   }
   const env = {
     st, xModel: model, context: {},
-    ctrl: { getFrame: () => ({ getComponentWindow: () => ({}) }) },
+    ctrl: { getFrame: () => ({ getComponentWindow: () => ({}), getContainerWindow: () => ({ isActive: () => true }) }) }, slideShowViewState: null,
     css: {
       util: { XModifyListener: 'XModifyListener' },
       awt: {

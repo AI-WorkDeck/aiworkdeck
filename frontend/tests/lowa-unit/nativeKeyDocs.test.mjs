@@ -41,7 +41,7 @@ function method(name) {
 const consts = [...SRC.matchAll(/^const NATIVE_[A-Z_]+ = [^\n]*;$/gm)].map((m) => m[0]).join('\n')
 
 const ACTIONS = ['insert_at_cursor', 'insert_paragraph', 'move_cursor', 'delete_backward', 'delete_forward', 'tab_key', 'ui_command']
-const HELPERS = ['isWriterDoc', 'isCalcDoc', 'isImpressDoc', 'nativeKeyDoc', 'postNativeKeys', 'restoreFullScreenSoon', 'typeOverSelection']
+const HELPERS = ['isWriterDoc', 'isCalcDoc', 'isImpressDoc', 'nativeKeyDoc', 'postNativeKeys', 'activateKeyWindow', 'typedTextNotTaken', 'restoreFullScreenSoon', 'typeOverSelection']
 
 const KEY = { DOWN: 1024, UP: 1025, LEFT: 1026, RIGHT: 1027, HOME: 1028, END: 1029, PAGEUP: 1030, PAGEDOWN: 1031, RETURN: 1280, ESCAPE: 1281, TAB: 1282, BACKSPACE: 1283, DELETE: 1286 }
 const SERVICE = { writer: 'com.sun.star.text.TextDocument', calc: 'com.sun.star.sheet.SpreadsheetDocument', impress: 'com.sun.star.presentation.PresentationDocument' }
@@ -49,7 +49,7 @@ const SERVICE = { writer: 'com.sun.star.text.TextDocument', calc: 'com.sun.star.
 function build(kind, opts = {}) {
   const seen = { posted: [], dispatched: [], writerInserts: [], commentSteps: [], timers: [], fullScreen: true, refreshScheduled: 0, wakes: 0 }
   const componentWindow = { name: 'component-window' }
-  const container = {}
+  const container = { isActive: () => true }   // an inactive window: native-key-accounting.test.mjs (dev-board#3089)
   Object.defineProperty(container, 'FullScreen', { get: () => seen.fullScreen, set: (v) => { seen.fullScreen = v } })
   const frame = { getComponentWindow: () => componentWindow, getContainerWindow: () => container }
   const vc = {
@@ -93,6 +93,7 @@ function build(kind, opts = {}) {
     noteImpressTyping: () => { seen.typedNotes = (seen.typedNotes || 0) + 1 },   // the export reads typed slides once (#2657)
     noteCalcTyping: () => { seen.calcNotes = (seen.calcNotes || 0) + 1 },   // the save checks the cell typed into last (#2657)
     drainNativeKeys: () => { seen.drains = (seen.drains || 0) + 1 },   // posted keys are applied inside the command (#2657)
+    slideShowViewState: null, calcCellEditState: () => true, log() {},
     impressTextEditState: () => true,   // Tab/Return count as input only inside a PPT text edit (#2738 F1, native-key-accounting.test.mjs)
     Module: { resumeMainLoop() {
       assert.equal(seen.refreshScheduled, seen.wakes + 1, 'wake once after scheduling each complete input batch')

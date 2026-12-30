@@ -49,6 +49,8 @@ export default {
     switchDroppedFailed: "Während des Dateiwechsels eingegebener Text konnte nicht in dieses Dokument geschrieben werden: {text}",
     switchDroppedFailedNoText: "Während des Dateiwechsels gedrückte Tasten konnten nicht in dieses Dokument geschrieben werden. Bitte erneut versuchen.",
     switchDroppedStale: "Eine vor dem Dateiwechsel gedrückte Taste wurde blockiert und nicht in dieses Dokument geschrieben. Prüfen Sie die vorherige Datei oder tippen Sie erneut.",
+    switchDroppedStaleText: "Vor dem Dateiwechsel eingegebener Text wurde blockiert und nicht in dieses Dokument geschrieben: {text}. Prüfen Sie die vorherige Datei oder geben Sie ihn erneut ein.",
+    inputNotTaken: "Der eben eingegebene Text wurde nicht in das Dokument geschrieben: {text}. Klicken Sie auf die gewünschte Stelle und versuchen Sie es erneut.",
     switchDroppedComposition: "Nicht bestätigte IME-Eingabe vor dem Verlassen von \"{name}\" wurde in keine Datei geschrieben: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "Die Auswahl umfasst mehrere Tabellenzellen, während Löschungen anderer Personen ausgeblendet sind. Bearbeiten Sie die Zellen einzeln oder wechseln Sie zur Ansicht „Markierungen inline“." },
