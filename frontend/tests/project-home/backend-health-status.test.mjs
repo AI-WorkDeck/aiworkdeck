@@ -117,3 +117,16 @@ test('手动重启不称自动恢复，未知reason不把内部错误原文展�
   assert.equal(vm.message, 'workbench.backendHealth.failed')
   destroy()
 })
+
+test('dev-board#3130: 本机数据库打不开时说清楚，悬停给出库和备份的位置，仍可重启', async () => {
+  const { vm, mount, destroy } = makeVm({ getHealth: async () => health('failed', { database: { file: '/data/local.mv.db', backupDir: '/data/database-backups' } }), onHealthChanged: () => () => {}, restart: async () => ({ ok: true }) })
+  await mount()
+  assert.equal(vm.message, 'onboarding.launch.databaseUnreadable')
+  assert.match(vm.title, /\/data\/local\.mv\.db[\s\S]*\/data\/database-backups/)
+  assert.equal(vm.canRestart, true)
+  vm.applyHealth(health('failed', { updatedAt: 200, database: { file: '/data/local.mv.db', backupDir: '' } }))
+  assert.match(vm.title, /databaseNoBackup$/)
+  vm.applyHealth(health('healthy', { updatedAt: 300 }))
+  assert.equal(vm.title, vm.message)
+  destroy()
+})

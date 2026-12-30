@@ -562,7 +562,7 @@ test('external wizard 200 cannot hide health 503; only explicit 404 is legacy an
 })
 
 // 执行 main.js 出货的失败回调、配置函数和 IPC handler；只替换 Electron 副作用。
-function startupHarness(services, sourceOverride) {
+function startupHarness(services, sourceOverride, withDatabaseNote = (health) => health) {
   const fs = require('node:fs')
   const path = require('node:path')
   const vm = require('node:vm')
@@ -574,24 +574,25 @@ function startupHarness(services, sourceOverride) {
   const ipc = source.slice(source.indexOf("ipcMain.handle('checkba:backend-restart'"))
   const handlers = new Map()
   const supervisors = []
+  const sent = []
   let windows = 0
   class FakeSupervisor {
-    constructor(manager) { this.manager = manager; this.health = {}; supervisors.push(this) }
+    constructor(manager, onChange) { this.manager = manager; this.onChange = onChange; this.health = {}; supervisors.push(this) }
     bindPowerMonitor() {}
     publish(state, reason) { this.health = { state, reason, ok: state === 'healthy', owned: this.manager.isOwned('backend') } }
     getHealth() { return this.health }
     start() { this.started = true }
     recover() { this.publish('healthy', ''); return Promise.resolve({ ok: true }) }
   }
-  const context = vm.createContext({ services, BackendSupervisor: FakeSupervisor, powerMonitor: {},
-    BrowserWindow: { getAllWindows: () => [] }, ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
-    logDesktopEvent() {}, console: { error() {} }, Date,
+  const context = vm.createContext({ services, withDatabaseNote, BackendSupervisor: FakeSupervisor, powerMonitor: {},
+    BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: { send: (...args) => sent.push(JSON.parse(JSON.stringify(args))) } }] },
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, logDesktopEvent() {}, console: { error() {} }, Date,
     createMainWindow: () => { windows++ }, retireFirstLaunchSplash() {} })
   vm.runInContext(`let backendSupervisor = null; let backendStartupFailed = false; let mainWindowStartupReady = false; let mainWindow = null;
     ${helpers}
     function failStartup(err) { ${catchBody} }
     ${ipc}`, context)
-  return { fail: () => context.failStartup(new Error('startup failed')), handlers, supervisors, windowCount: () => windows }
+  return { fail: () => context.failStartup(new Error('startup failed')), handlers, supervisors, sent, windowCount: () => windows }
 }
 
 test('startup failure before ownership opens UI with failed snapshot, never permanent starting', async () => {
@@ -621,6 +622,18 @@ test('startup catch keeps an owned failed child recoverable through the shipping
   assert.equal(h.windowCount(), 1, 'backend recovery must not recreate or reload the editor window')
 })
 
+
+test('the health handler and the change event both carry the note about an unreadable database (dev-board#3130)', () => {
+  const noted = (health) => ({ ...health, database: { file: '/data/local.mv.db', backupDir: '' } })
+  for (const services of [null, { isOwned: () => true, ports: { backend: 12345 } }]) {
+    const h = startupHarness(services, undefined, noted)
+    h.fail()
+    assert.equal(h.handlers.get('checkba:backend-health')().database.file, '/data/local.mv.db')
+    if (!services) continue
+    h.supervisors[0].onChange({ state: 'failed', ok: false })
+    assert.deepEqual(h.sent, [['checkba:backend-health-changed', noted({ state: 'failed', ok: false })]])
+  }
+})
 
 test('startup harness executes the same failure and recovery behavior from CRLF source', async () => {
   const fs = require('node:fs')

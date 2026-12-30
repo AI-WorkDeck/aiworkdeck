@@ -124,6 +124,10 @@ export default {
     "retry": "再試行",
     "bootingLocal": "ローカルサービスを起動しています",
     "bootingEmulated": "仮想化／エミュレーション環境が検出されました。初回起動には数分かかる場合があります。しばらくお待ちください。",
-    "detailLabel": "詳細："
+    "detailLabel": "詳細：",
+    "databaseUnreadable": "この端末のデータベースを開けません。元のファイルは変更されていません。",
+    "databaseFile": "データベースの場所：",
+    "databaseBackups": "バックアップの場所：",
+    "databaseNoBackup": "バックアップはまだありません。"
   }
 }

@@ -123,6 +123,10 @@ export default {
     "retry": "Erneut versuchen",
     "bootingLocal": "Lokaler Dienst wird gestartet",
     "bootingEmulated": "Virtualisierte/emulierte Umgebung erkannt. Der erste Start kann einige Minuten dauern, bitte warten Sie.",
-    "detailLabel": "Einzelheiten: "
+    "detailLabel": "Einzelheiten: ",
+    "databaseUnreadable": "Die Datenbank auf diesem Computer kann nicht geöffnet werden. Die Originaldatei wurde nicht verändert.",
+    "databaseFile": "Speicherort der Datenbank:",
+    "databaseBackups": "Speicherort der Sicherungen:",
+    "databaseNoBackup": "Es gibt noch keine Sicherung."
   }
 }

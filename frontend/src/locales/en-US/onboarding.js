@@ -131,5 +131,9 @@ export default {
     bootingLocal: 'Starting the local service',
     bootingEmulated: 'Virtualized/emulated environment detected. First launch may take a few minutes, please wait.',
     detailLabel: 'Details: ',
+    databaseUnreadable: 'The database on this computer cannot be opened. The original file has not been changed.',
+    databaseFile: 'Database location:',
+    databaseBackups: 'Backup location:',
+    databaseNoBackup: 'There is no backup yet.',
   },
 }

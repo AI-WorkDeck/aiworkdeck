@@ -159,7 +159,7 @@ test('shipping supervisor callback records the verified launch rather than the c
     bindPowerMonitor() {} start() {}
   }
   const context = vm.createContext({ services: h.manager, updateService: null, console, BackendSupervisor: FakeSupervisor,
-    powerMonitor: {}, BrowserWindow: { getAllWindows: () => [] }, logDesktopEvent() {},
+    powerMonitor: {}, BrowserWindow: { getAllWindows: () => [] }, logDesktopEvent() {}, withDatabaseNote: (health) => health,
     ownAiAccounts: () => ({ backendReady: async () => { ownAiHandOvers++ } }),
     require: name => { assert.equal(name, './services/overlay'); return overlay } })
   vm.runInContext(`let backendSupervisor = null; let backendStartupFailed = false; ${source.slice(start, end)}

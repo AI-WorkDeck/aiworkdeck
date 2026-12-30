@@ -123,6 +123,10 @@ export default {
     "retry": "Coba lagi",
     "bootingLocal": "Memulai layanan lokal",
     "bootingEmulated": "Lingkungan virtualisasi/emulasi terdeteksi. Peluncuran pertama mungkin memerlukan waktu beberapa menit, mohon tunggu.",
-    "detailLabel": "Detail: "
+    "detailLabel": "Detail: ",
+    "databaseUnreadable": "Basis data di komputer ini tidak dapat dibuka. File aslinya tidak diubah.",
+    "databaseFile": "Lokasi basis data:",
+    "databaseBackups": "Lokasi cadangan:",
+    "databaseNoBackup": "Belum ada cadangan."
   }
 }

@@ -124,6 +124,10 @@ export default {
     "retry": "重試",
     "bootingLocal": "正在啟動本地服務",
     "bootingEmulated": "檢測到虛擬化/轉譯環境，首次啟動可能需要幾分鐘，請耐心等待",
-    "detailLabel": "詳細資訊："
+    "detailLabel": "詳細資訊：",
+    "databaseUnreadable": "無法開啟本機資料庫，原始檔案未更動。",
+    "databaseFile": "資料庫的位置：",
+    "databaseBackups": "備份的位置：",
+    "databaseNoBackup": "還沒有備份。"
   }
 }

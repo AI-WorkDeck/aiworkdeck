@@ -19,6 +19,14 @@
   的本应用后端且其桌面壳已死 → SIGTERM 优雅退出；其他占用者等 15 s 后明确报错。绝不退回 TRUE。
   探测锁只能在本 JVM 打开库之前做：POSIX 下关闭同文件的任一 channel 会释放本进程在该文件上的全部锁。
   H2 提交由后台写线程约 0.5–1 s 落盘，kill -9 会丢最近约 1 s 的已提交数据（与 AUTO_SERVER 无关）。
+- **桌面 H2 的自动备份（dev-board#3130）**：`DesktopDatabaseBackup.beforeOpen` 由锁守卫在确认没人占用之后、H2 打开库之前调用，
+  所以复制的总是关着的库；不要挪到连接池之后，也不要在库开着时直接拷文件。文件头两个 4096 字节块都带 `clean:1` 才算上次正常关库。
+  没正常关库 → `local-<时间>-unclean.mv.db`（留 2 份）；当天第一次正常启动 → `-daily`（留 3 份），都在 `<数据目录>/database-backups/`。
+  `.start-pending` 从备份前留到 `ApplicationReadyEvent`：起不来时反复重启不会再备份，免得把好的那几份挤掉。
+  复制后剩余空间不足 2 GB、或 30 s 内拷不完就不备份，任何错误只记日志，不影响启动。
+  APFS 上 `Files.copy` 必须带 `COPY_ATTRIBUTES`，JDK 才走克隆（4 GB 几毫秒；不带要一两秒）。
+  库读不出时写 `<数据目录>/local.unreadable.json`，桌面壳 `services/database-note.js` 把它附在后端健康快照的 `database` 上，
+  启动页据此提前结束等待，并显示库和备份的位置。这里不修复、不替换、不自动换回备份。
 - **改跨类 `public static final String` 常量的值必须 `mvn clean test`**：这类常量在编译期被内联进
   调用方的字节码，maven 增量编译不重编未改动的测试类，于是出现「源码一致、字节码不一致」的假失败
   （2026-08 改 Ollama 设置键时踩过：测试报 expected qwen3:14b but was qwen3-vl:8b，`javap` 确认

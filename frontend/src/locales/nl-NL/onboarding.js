@@ -123,6 +123,10 @@ export default {
     "retry": "Opnieuw proberen",
     "bootingLocal": "Lokale service starten",
     "bootingEmulated": "Gevirtualiseerde/geëmuleerde omgeving gedetecteerd. De eerste start kan enkele minuten duren, een ogenblik geduld.",
-    "detailLabel": "Gegevens: "
+    "detailLabel": "Gegevens: ",
+    "databaseUnreadable": "De database op deze computer kan niet worden geopend. Het oorspronkelijke bestand is niet gewijzigd.",
+    "databaseFile": "Locatie van de database:",
+    "databaseBackups": "Locatie van de back-ups:",
+    "databaseNoBackup": "Er is nog geen back-up."
   }
 }

@@ -59,6 +59,7 @@ ArchiveSigningKeyService 2
 BrandConfig 2
 CapabilityInstallService 1
 CapabilitySourceFetchService 1
+DesktopDatabaseBackup 3
 DesktopDatabaseLockGuard 1
 EnterpriseDataTools 1
 EntitlementService 1

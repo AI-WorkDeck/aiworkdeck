@@ -3,7 +3,7 @@
 <template>
   <view v-if="supported" class="backend-health" :class="{ warning: health && !health.ok }" role="status" aria-live="polite">
     <view class="backend-health-dot" :class="{ healthy: health && health.ok }" aria-hidden="true"></view>
-    <text class="backend-health-label" :title="message">{{ message }}</text>
+    <text class="backend-health-label" :title="title">{{ message }}</text>
     <view v-if="canRestart" class="backend-health-retry" role="button" :tabindex="restartPending ? -1 : 0" :aria-disabled="restartPending"
       @tap="restart" @keydown.enter.prevent="restart" @keydown.space.prevent="restart">
       <text>{{ $t(restartPending ? 'workbench.backendHealth.requesting' : 'workbench.backendHealth.retry') }}</text>
@@ -27,7 +27,8 @@ export default {
     message() {
       if (this.restartFailed) return this.$t('workbench.backendHealth.restartFailed')
       if (!this.health) return this.$t('workbench.backendHealth.' + (this.readFailed ? 'unavailable' : 'checking'))
-      const { state, reason, owned } = this.health
+      const { state, reason, owned, database } = this.health
+      if (database) return this.$t('onboarding.launch.databaseUnreadable')
       if (owned === false) {
         if (state === 'failed' && reason === 'external-backend') return this.$t('workbench.backendHealth.externalUnavailable')
         if (state === 'failed' && reason === 'startup-failed') return this.$t('workbench.backendHealth.startupFailed')
@@ -36,6 +37,13 @@ export default {
       if (state === 'restarting' && reason === 'manual') return this.$t('workbench.backendHealth.manualRestarting')
       if (this.recovered && this.health.state === 'healthy') return this.$t('workbench.backendHealth.recovered')
       return this.$t('workbench.backendHealth.' + this.health.state)
+    },
+    title() {
+      const database = this.health?.database
+      if (!database) return this.message
+      const backups = database.backupDir
+        ? [this.$t('onboarding.launch.databaseBackups'), database.backupDir] : [this.$t('onboarding.launch.databaseNoBackup')]
+      return [this.message, this.$t('onboarding.launch.databaseFile'), database.file, ...backups].join('\n')
     },
   },
   async mounted() {
