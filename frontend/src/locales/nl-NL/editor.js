@@ -33,6 +33,23 @@ export default {
     "tabular_batch_undo": "Batchbewerking ongedaan maken",
     "tabular_generate_dd_report": "Word DD-rapport genereren"
 },
+  diskConflict: {
+    title: "Het bestand is elders bijgewerkt",
+    copySaved: "Het is niet overschreven. Uw wijzigingen zijn opgeslagen als \"{name}\" in dezelfde map; de editor toont nu het bijgewerkte bestand.",
+    notKept: "Het is niet overschreven. Uw wijzigingen zijn nog niet opgeslagen; sla ze op als kopie.",
+  },
+  textLoss: {
+    title: "Opslaan zou tekst verliezen die u niet hebt gewijzigd",
+    copySaved: "Het oorspronkelijke bestand is niet gewijzigd. Uw wijzigingen staan in de kopie \"{name}\" in dezelfde map, en latere opslagen gaan naar die kopie. De kopie is wat de editor heeft opgeslagen: die wijkt op {count} plaats die u niet hebt bewerkt af van het origineel. Controleer die voordat u de kopie gebruikt: | Het oorspronkelijke bestand is niet gewijzigd. Uw wijzigingen staan in de kopie \"{name}\" in dezelfde map, en latere opslagen gaan naar die kopie. De kopie is wat de editor heeft opgeslagen: die wijkt op {count} plaatsen die u niet hebt bewerkt af van het origineel. Controleer ze voordat u de kopie gebruikt:",
+    copySavedMore: "Het oorspronkelijke bestand is niet gewijzigd. Uw wijzigingen staan in de kopie \"{name}\" in dezelfde map, en latere opslagen gaan naar die kopie. De kopie is wat de editor heeft opgeslagen: die wijkt op minstens {count} plaatsen die u niet hebt bewerkt af van het origineel. Controleer ze voordat u de kopie gebruikt:",
+    excerpt: "{place}: \"{before}\" werd \"{after}\"",
+    excerptGone: "{place}: \"{before}\" ontbreekt",
+    excerptAdded: "{place}: \"{after}\" is toegevoegd",
+    notesChanged: "Voetnoten: het aantal voetnoten is veranderd",
+    fieldsHeld: "Velden: een veld is niet hersteld",
+    place: { body: "Hoofdtekst", header: "Koptekst", footer: "Voettekst", footnotes: "Voetnoten", endnotes: "Eindnoten", comments: "Opmerkingen", other: "Document" },
+    notKept: "Het oorspronkelijke bestand is niet gewijzigd. In het opgeslagen resultaat ontbrak tekst die u niet hebt gewijzigd; daarom is er niets geschreven en kon ook geen kopie worden opgeslagen. Uw wijzigingen zijn nog niet opgeslagen. Houd het document open en sla met ‘Opslaan als’ een kopie op.",
+  },
   notApplied: {
     title: "Deze wijziging is niet toegepast",
     titleUnsure: "Deze wijziging is mogelijk niet volledig toegepast",

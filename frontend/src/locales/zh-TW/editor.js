@@ -33,6 +33,23 @@ export default {
     "tabular_batch_undo": "復原批次改表",
     "tabular_generate_dd_report": "產生 Word 盡調報告"
 },
+  diskConflict: {
+    title: "檔案已在別處更新",
+    copySaved: "沒有覆寫。你的修改已另存為「{name}」，在同一資料夾；編輯器現在顯示的是更新後的檔案。",
+    notKept: "沒有覆寫。你的修改尚未儲存，請另存為一份副本。",
+  },
+  textLoss: {
+    title: "儲存會遺失沒改過的文字",
+    copySaved: "原檔案沒有改動。你的修改在同一資料夾的副本「{name}」裡，之後的儲存也寫到這份副本。副本是編輯器存下的結果，在你沒改過的地方與原檔案有 {count} 處不同，使用前請核對：",
+    copySavedMore: "原檔案沒有改動。你的修改在同一資料夾的副本「{name}」裡，之後的儲存也寫到這份副本。副本是編輯器存下的結果，在你沒改過的地方與原檔案至少有 {count} 處不同，使用前請核對：",
+    excerpt: "{place}：「{before}」變成了「{after}」",
+    excerptGone: "{place}：少了「{before}」",
+    excerptAdded: "{place}：多了「{after}」",
+    notesChanged: "註腳：註腳的數量變了",
+    fieldsHeld: "功能變數：有一個功能變數沒有還原",
+    place: { body: "內文", header: "頁首", footer: "頁尾", footnotes: "註腳", endnotes: "章節附註", comments: "註解", other: "文件" },
+    notKept: "原檔案沒有變動。這次儲存的結果裡少了你沒改過的文字，所以沒有寫入，副本也沒能存上，你的修改還沒有儲存。請保持文件開啟，點「另存為」存一份副本。",
+  },
   notApplied: {
     title: "這次修改未生效",
     titleUnsure: "這次修改可能沒有完全生效",

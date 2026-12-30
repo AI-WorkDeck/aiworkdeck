@@ -33,6 +33,23 @@ export default {
     "tabular_batch_undo": "Buat asal suntingan pukal",
     "tabular_generate_dd_report": "Jana laporan DD Word"
 },
+  diskConflict: {
+    title: "Fail telah dikemas kini di tempat lain",
+    copySaved: "Fail tidak ditulis ganti. Perubahan anda disimpan sebagai \"{name}\" dalam folder yang sama; editor kini memaparkan fail yang dikemas kini.",
+    notKept: "Fail tidak ditulis ganti. Perubahan anda belum disimpan; simpan sebagai salinan.",
+  },
+  textLoss: {
+    title: "Menyimpan akan menghilangkan teks yang tidak anda ubah",
+    copySaved: "Fail asal tidak diubah. Suntingan anda berada dalam salinan \"{name}\" dalam folder yang sama, dan simpanan seterusnya masuk ke salinan itu. Salinan ialah hasil yang disimpan oleh editor: ia berbeza daripada asal di {count} tempat yang anda tidak sunting. Semak sebelum menggunakan salinan:",
+    copySavedMore: "Fail asal tidak diubah. Suntingan anda berada dalam salinan \"{name}\" dalam folder yang sama, dan simpanan seterusnya masuk ke salinan itu. Salinan ialah hasil yang disimpan oleh editor: ia berbeza daripada asal di sekurang-kurangnya {count} tempat yang anda tidak sunting. Semak sebelum menggunakan salinan:",
+    excerpt: "{place}: \"{before}\" menjadi \"{after}\"",
+    excerptGone: "{place}: \"{before}\" tiada",
+    excerptAdded: "{place}: \"{after}\" ditambah",
+    notesChanged: "Nota kaki: bilangan nota kaki berubah",
+    fieldsHeld: "Medan: satu medan tidak dipulihkan",
+    place: { body: "Teks utama", header: "Pengepala", footer: "Pengaki", footnotes: "Nota kaki", endnotes: "Nota akhir", comments: "Ulasan", other: "Dokumen" },
+    notKept: "Fail asal tidak berubah. Hasil simpanan kehilangan teks yang tidak anda ubah, jadi tiada apa-apa ditulis dan salinan juga tidak dapat disimpan. Suntingan anda belum disimpan. Biarkan dokumen terbuka dan gunakan \"Simpan Sebagai\" untuk menyimpan salinan.",
+  },
   notApplied: {
     title: "Perubahan ini tidak digunakan",
     titleUnsure: "Perubahan ini mungkin tidak digunakan sepenuhnya",

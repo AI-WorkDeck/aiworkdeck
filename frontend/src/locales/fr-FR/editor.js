@@ -33,6 +33,23 @@ export default {
     "tabular_batch_undo": "Annuler la modification en lot",
     "tabular_generate_dd_report": "Générer le rapport DD Word"
 },
+  diskConflict: {
+    title: "Le fichier a été mis à jour ailleurs",
+    copySaved: "Il n'a pas été écrasé. Vos modifications ont été enregistrées sous « {name} » dans le même dossier ; l'éditeur affiche maintenant le fichier mis à jour.",
+    notKept: "Il n'a pas été écrasé. Vos modifications ne sont pas encore enregistrées ; enregistrez-les dans une copie.",
+  },
+  textLoss: {
+    title: "L’enregistrement perdrait du texte que vous n’avez pas modifié",
+    copySaved: "Le fichier d’origine n’a pas été modifié. Vos modifications sont dans la copie « {name} » du même dossier, et les enregistrements suivants vont dans cette copie. La copie est ce que l’éditeur a enregistré : elle diffère de l’original à {count} endroit que vous n’avez pas modifié. Vérifiez-le avant d’utiliser la copie : | Le fichier d’origine n’a pas été modifié. Vos modifications sont dans la copie « {name} » du même dossier, et les enregistrements suivants vont dans cette copie. La copie est ce que l’éditeur a enregistré : elle diffère de l’original à {count} endroits que vous n’avez pas modifiés. Vérifiez-les avant d’utiliser la copie :",
+    copySavedMore: "Le fichier d’origine n’a pas été modifié. Vos modifications sont dans la copie « {name} » du même dossier, et les enregistrements suivants vont dans cette copie. La copie est ce que l’éditeur a enregistré : elle diffère de l’original à au moins {count} endroits que vous n’avez pas modifiés. Vérifiez-les avant d’utiliser la copie :",
+    excerpt: "{place} : « {before} » est devenu « {after} »",
+    excerptGone: "{place} : « {before} » manque",
+    excerptAdded: "{place} : « {after} » a été ajouté",
+    notesChanged: "Notes de bas de page : leur nombre a changé",
+    fieldsHeld: "Champs : un champ n’a pas été rétabli",
+    place: { body: "Corps du texte", header: "En-tête", footer: "Pied de page", footnotes: "Notes de bas de page", endnotes: "Notes de fin", comments: "Commentaires", other: "Document" },
+    notKept: "Le fichier d’origine n’a pas été modifié. Le résultat enregistré omettait du texte que vous n’avez pas modifié ; rien n’a donc été écrit et aucune copie n’a pu être enregistrée. Vos modifications ne sont pas encore enregistrées. Gardez le document ouvert et utilisez « Enregistrer sous » pour enregistrer une copie.",
+  },
   notApplied: {
     title: "Cette modification n’a pas été appliquée",
     titleUnsure: "Cette modification n’a peut-être pas été entièrement appliquée",
