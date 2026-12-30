@@ -409,8 +409,8 @@ jobs:
       # Tried first; LOWA_BASE_URL is the fallback (dev-board#2971, see fetch-lowa-assets.js).
       LOWA_ENGINE_COPY: https://github.com/AI-WorkDeck/aiworkdeck/releases/download/lowa-engine-
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '20'
           cache: npm
@@ -426,7 +426,7 @@ jobs:
         # cached bytes and reuses the runtime only when it is stamped with this same versioned
         # LOWA_BASE_URL (dev-board#2128); restore-keys keep the runtime across fetch-script edits.
         id: lowa-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             frontend/dist/zetaoffice/lowa
@@ -440,7 +440,7 @@ jobs:
       - name: Save LOWA runtime and fonts
         # Saved right after a good fetch, not at job end: a failing test must not throw the download away.
         if: steps.lowa-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             frontend/dist/zetaoffice/lowa
