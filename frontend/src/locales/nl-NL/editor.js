@@ -39,6 +39,13 @@ export default {
     reasonUnsure: "De editor reageerde niet op tijd. Controleer het document voordat u het opnieuw probeert.",
     reasonAi: "De reden staat in de chat.",
     earlierSaved: "Eerdere wijzigingen opgeslagen",
+    switchDroppedTitle: "Invoer tijdens het wisselen van bestand is niet opgeslagen",
+    switchDroppedSwitched: "Tekst die is getypt vóór het verlaten van \"{name}\" kon niet worden ingevoegd (verworpen, niet in een ander bestand geschreven): {text}",
+    switchDroppedSwitchedNoText: "Toetsen die zijn ingedrukt vóór het verlaten van \"{name}\" konden niet worden toegepast (verworpen, niet in een ander bestand geschreven). Controleer dit.",
+    switchDroppedFailed: "Tekst die tijdens het wisselen van bestand is getypt, kon niet in dit document worden geschreven: {text}",
+    switchDroppedFailedNoText: "Toetsen die tijdens het wisselen van bestand zijn ingedrukt, konden niet op dit document worden toegepast. Probeer opnieuw.",
+    switchDroppedStale: "Een toets die vóór het wisselen van bestand werd ingedrukt is geblokkeerd en niet in dit document geschreven. Controleer het vorige bestand of typ opnieuw.",
+    switchDroppedComposition: "Onbevestigde IME-samenstelling vóór het verlaten van \"{name}\" is in geen enkel bestand geschreven: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "De selectie beslaat meerdere tabelcellen terwijl verwijderingen van anderen verborgen zijn. Bewerk één cel tegelijk of schakel over naar de weergave ‘Inline-opmaak’." },
   sheetErrors: {

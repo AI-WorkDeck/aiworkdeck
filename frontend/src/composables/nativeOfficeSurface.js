@@ -421,7 +421,14 @@ export function createNativeOfficeSurface({ api, info, document: doc = document,
         emit({ type: 'ready', engine: 'lok', capabilities: info.capabilities })
       }).catch(error => { emit({ type: 'boot-failed', message: error.message }); fail(error) })
     },
-    focus() { input?.focus() },
+    focus() { if (!element.inert) input?.focus() },
+    setActive(nextActive) {
+      const next = nextActive !== false
+      element.inert = !next
+      if (!next && doc.activeElement && element.contains(doc.activeElement)) {
+        try { doc.activeElement.blur() } catch (_) {}
+      }
+    },
     dispose() {
       if (disposed) return
       assistance?.destroy(); assistance = null

@@ -1,0 +1,369 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// editorInputHandoff.js — tab-switch keyboard ownership & pre-focus input handoff
+// for embedded Office editors (dev-board#3089).
+//
+// Guarantees:
+// 1. Keystrokes pressed during a tab switch before the target editor takes focus
+//    are bound to the target (fileId, epoch) and replayed strictly in order into
+//    that file (Word via shared executor primitives; non-Writer editors alert
+//    clearly if keys arrived before focus instead of silently dropping).
+// 2. Switching away again invalidates any un-replayed keys and notifies the user
+//    instead of ever writing into another file.
+// 3. Cross-process late/queued keystrokes are compared using wall-clock ms
+//    (`performance.timeOrigin + event.timeStamp`), never raw per-process timeStamp.
+// 4. External interactive controls (dialogs, find/search boxes, AI chat inputs,
+//    filename rename inputs, contenteditable elements) are never stolen from or captured.
+// 5. Shortcuts (Ctrl/Cmd/Alt combos), IME composition events, and navigation keys
+//    are never buffered for delayed replay.
+
+import { activeModalLayer } from './modalFocusGuard.js'
+
+let switchEpochSeq = 0
+
+export function nextInputSwitchEpoch() {
+  switchEpochSeq += 1
+  return switchEpochSeq
+}
+
+/**
+ * Current wall-clock timestamp in ms using monotonic performance.timeOrigin + performance.now()
+ * when available (matches Chromium/Electron cross-process KeyboardEvent wall-clock conversion).
+ */
+export function nowWallMs() {
+  if (typeof performance !== 'undefined' && typeof performance.now === 'function'
+    && Number.isFinite(performance.timeOrigin) && performance.timeOrigin > 1e12) {
+    return performance.timeOrigin + performance.now()
+  }
+  return Date.now()
+}
+
+/**
+ * Convert a DOM Event's `timeStamp` to unified wall-clock ms across host and guest
+ * processes via `performance.timeOrigin + event.timeStamp`.
+ * Returns null if the timestamp cannot be reliably mapped to wall-clock time.
+ */
+export function eventWallTimeMs(e, currentWallMs = nowWallMs(), perf = typeof performance !== 'undefined' ? performance : null) {
+  const ts = Number(e?.timeStamp)
+  if (!Number.isFinite(ts) || ts <= 0) return null
+  if (ts > 1e12) {
+    return Math.abs(ts - currentWallMs) <= 60000 ? ts : null
+  }
+  const origin = perf && Number.isFinite(perf.timeOrigin) && perf.timeOrigin > 1e12 ? perf.timeOrigin : 0
+  if (!origin) return null
+  const wall = origin + ts
+  if (Math.abs(wall - currentWallMs) > 60000) return null
+  return wall
+}
+
+const STALE_WALL_TOLERANCE_MS = 5
+
+/**
+ * True when an event's wall-clock creation time strictly predates an activation wall time.
+ */
+export function isStaleWallEvent(e, activatedAtWallMs, currentWallMs = nowWallMs(), perf = typeof performance !== 'undefined' ? performance : null) {
+  if (!Number.isFinite(activatedAtWallMs) || activatedAtWallMs <= 0) return false
+  const wall = eventWallTimeMs(e, currentWallMs, perf)
+  if (wall == null) return false
+  return wall < activatedAtWallMs - STALE_WALL_TOLERANCE_MS
+}
+
+const EXTERNAL_CONTAINER_SELECTOR = [
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+  '[role="combobox"]',
+  '[aria-modal="true"]',
+  '.libre-review-overview',
+  '.awd-mask',
+  '.modal-mask',
+  '.awd-dlg-mask',
+  '.awd-dialog-mask',
+  '.awd-dialog',
+  '.as-dialog-mask',
+  '.compare-dialog-mask',
+  '.compare-dialog',
+  '.cp-mask',
+  '.dlp-card',
+  '.awdfb-mask',
+  '.chat-input',
+  '.chat-input-rich',
+  '.chat-composer',
+  '.etb-find-layer',
+  '.etb-find-box',
+  '.etb-find',
+  '.file-rename-input',
+  '.rename-input',
+].join(', ')
+
+function isVisibleFrame(el, win) {
+  if (!el || el.inert) return false
+  try {
+    if (typeof el.getClientRects === 'function' && !el.getClientRects().length) return false
+    if (win && typeof win.getComputedStyle === 'function' && win.getComputedStyle(el).visibility === 'hidden') return false
+  } catch (_) { /* ignore */ }
+  return true
+}
+
+/**
+ * Returns true if `el` (or an active modal layer) represents an interactive UI
+ * control outside this editor canvas that must keep keyboard focus and never have
+ * its keystrokes captured into the document.
+ */
+export function isInteractiveFocusOutsideEditor(el, editorFrameEl = null, opts = {}) {
+  const doc = opts.document || (typeof document !== 'undefined' ? document : null)
+  const win = opts.window || (typeof window !== 'undefined' ? window : null)
+  if (opts.modalOpen === true) return true
+  if (opts.checkModal !== false && doc && win) {
+    try {
+      if (activeModalLayer(doc, win)) return true
+    } catch (_) { /* ignore */ }
+  }
+  if (!el || (doc && (el === doc.body || el === doc.documentElement))) return false
+  if (editorFrameEl && el === editorFrameEl) return false
+  const tag = String(el.tagName || '').toUpperCase()
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION'
+    || tag === 'UNI-INPUT' || tag === 'UNI-TEXTAREA') return true
+  if (el.isContentEditable) return true
+  // In split view, another visible, non-inert editor frame holds live focus.
+  if (opts.respectSiblingFrame && (tag === 'WEBVIEW' || tag === 'IFRAME') && isVisibleFrame(el, win)) return true
+  if (typeof el.closest === 'function' && el.closest(EXTERNAL_CONTAINER_SELECTOR)) return true
+  return false
+}
+
+/**
+ * Classify a host-level keydown event for tab-switch handoff buffering.
+ * Returns null for shortcuts, IME composition events, modifiers, and navigation keys.
+ */
+export function classifyHandoffKeyEvent(e) {
+  if (!e || e.defaultPrevented) return null
+  if (e.isComposing || e.keyCode === 229 || e.key === 'Process' || e.key === 'Dead') return null
+  if (e.ctrlKey || e.metaKey || e.altKey) return null
+  const key = e.key
+  if (typeof key !== 'string' || !key) return null
+  if (key === 'Enter') {
+    return e.shiftKey ? { type: 'line_break', label: '\n' } : { type: 'enter', label: '\n' }
+  }
+  if (key === 'Backspace') return { type: 'backspace', label: '' }
+  if (key === 'Delete') return { type: 'delete', label: '' }
+  if (key === 'Tab') return { type: 'tab', shift: !!e.shiftKey, label: '\t' }
+  if (Array.from(key).length === 1) {
+    return { type: 'text', text: key, label: key }
+  }
+  return null
+}
+
+function summarizeDroppedText(items) {
+  let out = ''
+  for (const item of items) {
+    if (item && item.type === 'text' && item.text) out += item.text
+  }
+  return out
+}
+
+/**
+ * State machine for one LibreOfficeEditor instance's tab-switch input handoff.
+ */
+export function createTabInputHandoff({ onDropped, now = nowWallMs, perf = typeof performance !== 'undefined' ? performance : null } = {}) {
+  let active = false
+  let fileId = null
+  let epoch = 0
+  let armed = false
+  let guestFocused = false
+  let activatedAtWallMs = 0
+  let replaying = false
+  let drainPromise = null
+  let queue = []
+
+  const emitDropped = (reason, items, meta = {}) => {
+    if (!items.length && reason !== 'stale') return
+    if (typeof onDropped !== 'function') return
+    const text = meta.text != null ? meta.text : summarizeDroppedText(items)
+    onDropped({
+      reason,
+      text,
+      count: items.length || (reason === 'stale' ? 1 : 0),
+      fileId: meta.fileId !== undefined ? meta.fileId : fileId,
+      epoch: meta.epoch !== undefined ? meta.epoch : epoch,
+      ...(meta.key ? { key: meta.key } : {}),
+      ...(meta.error ? { error: meta.error } : {}),
+    })
+  }
+
+  return {
+    activate({ fileId: nextFileId, epoch: nextEpoch, armed: nextArmed = true, activatedAtWallMs: at } = {}) {
+      if (queue.length > 0 && (String(fileId) !== String(nextFileId) || epoch !== nextEpoch)) {
+        const staleItems = queue
+        const prevFileId = fileId
+        const prevEpoch = epoch
+        queue = []
+        emitDropped('switched', staleItems, { fileId: prevFileId, epoch: prevEpoch })
+      }
+      active = true
+      fileId = nextFileId != null ? nextFileId : null
+      epoch = Number(nextEpoch) || 0
+      armed = !!nextArmed
+      guestFocused = false
+      activatedAtWallMs = Number.isFinite(at) ? at : now()
+    },
+
+    captureKeyEvent(e, { isExternalFocus = false } = {}) {
+      if (!active || (!armed && !replaying) || isExternalFocus) return { handled: false }
+      const item = classifyHandoffKeyEvent(e)
+      if (!item) return { handled: false }
+      if (isStaleWallEvent(e, activatedAtWallMs, now(), perf)) {
+        emitDropped('stale', [], { text: item.text || '', key: e.key, fileId, epoch })
+        return { handled: true, stale: true }
+      }
+      queue.push(item)
+      return { handled: true, queued: true, item }
+    },
+
+    markGuestFocused(ackEpoch) {
+      if (!active) return
+      if (ackEpoch != null && Number(ackEpoch) !== epoch) return
+      guestFocused = true
+      if (queue.length === 0 && !replaying) armed = false
+    },
+
+    isReplaying() {
+      return replaying
+    },
+
+    pendingCount() {
+      return queue.length
+    },
+
+    getState() {
+      return {
+        active,
+        fileId,
+        epoch,
+        armed,
+        guestFocused,
+        replaying,
+        activatedAtWallMs,
+        pendingCount: queue.length,
+      }
+    },
+
+    drainTo(executor, { isStillValid, onApplied } = {}) {
+      if (drainPromise) return drainPromise
+      if (!queue.length) return Promise.resolve({ ok: true, appliedCount: 0 })
+      const startFileId = fileId
+      const startEpoch = epoch
+      const valid = () => active && epoch === startEpoch && String(fileId) === String(startFileId)
+        && (typeof isStillValid !== 'function' || isStillValid(startFileId, startEpoch))
+
+      replaying = true
+      let appliedCount = 0
+      drainPromise = (async () => {
+        try {
+          while (queue.length > 0) {
+            if (!valid()) {
+              const leftover = queue
+              queue = []
+              emitDropped('switched', leftover, { fileId: startFileId, epoch: startEpoch })
+              return { ok: false, reason: 'switched', appliedCount }
+            }
+            if (!executor || typeof executor.executeCommand !== 'function') {
+              const leftover = queue
+              queue = []
+              emitDropped('unavailable', leftover, { fileId: startFileId, epoch: startEpoch })
+              return { ok: false, reason: 'unavailable', appliedCount }
+            }
+
+            let batchItems = []
+            let action = ''
+            let params = {}
+            if (queue[0].type === 'text') {
+              let text = ''
+              while (queue.length > 0 && queue[0].type === 'text') {
+                const it = queue.shift()
+                batchItems.push(it)
+                text += it.text
+              }
+              action = 'insert_at_cursor'
+              params = { text, replaceSelection: true }
+            } else {
+              const it = queue.shift()
+              batchItems = [it]
+              if (it.type === 'enter') {
+                action = 'insert_paragraph'
+                params = { replaceSelection: true }
+              } else if (it.type === 'line_break') {
+                action = 'ui_command'
+                params = { name: 'line_break' }
+              } else if (it.type === 'backspace') {
+                action = 'delete_backward'
+                params = {}
+              } else if (it.type === 'delete') {
+                action = 'delete_forward'
+                params = {}
+              } else if (it.type === 'tab') {
+                action = 'tab_key'
+                params = { shift: !!it.shift }
+              } else {
+                continue
+              }
+            }
+
+            let result
+            try {
+              result = await executor.executeCommand(action, params)
+            } catch (error) {
+              const leftover = batchItems.concat(queue)
+              queue = []
+              emitDropped('failed', leftover, { fileId: startFileId, epoch: startEpoch, error })
+              return { ok: false, reason: 'failed', appliedCount }
+            }
+
+            if (result?.success === false || result?.truncated) {
+              const leftover = batchItems.concat(queue)
+              queue = []
+              emitDropped('failed', leftover, { fileId: startFileId, epoch: startEpoch, error: result })
+              return { ok: false, reason: 'failed', appliedCount }
+            }
+
+            appliedCount += batchItems.length
+            if (typeof onApplied === 'function') {
+              try { onApplied({ action, params, result, count: batchItems.length }) } catch (_) { /* ignore */ }
+            }
+          }
+          if (!valid()) return { ok: false, reason: 'switched', appliedCount }
+          return { ok: true, appliedCount }
+        } finally {
+          replaying = false
+          drainPromise = null
+        }
+      })()
+      return drainPromise
+    },
+
+    deactivate(reason = 'switched') {
+      const leftover = queue
+      const prevFileId = fileId
+      const prevEpoch = epoch
+      queue = []
+      active = false
+      armed = false
+      guestFocused = false
+      epoch = 0
+      activatedAtWallMs = 0
+      if (leftover.length > 0) {
+        emitDropped(reason, leftover, { fileId: prevFileId, epoch: prevEpoch })
+      }
+    },
+
+    failAndDrop(reason = 'unavailable') {
+      armed = false
+      const leftover = queue
+      queue = []
+      if (leftover.length > 0) {
+        emitDropped(reason, leftover, { fileId, epoch })
+      }
+    },
+  }
+}
