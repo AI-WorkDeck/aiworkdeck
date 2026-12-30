@@ -125,4 +125,44 @@ class DestructiveConfirmationTest {
             assertFalse(q.codePoints().anyMatch(c -> c >= 0x3000), q);
         }
     }
+
+    /** textsJson 超过单值显示上限时照样读全：不能退回通用摘要（复核 B1）。 */
+    @Test
+    void longRedactionTextsKeepTheDedicatedSentence() {
+        String asString = "{\"fileId\":5,\"textsJson\":\"[\\\"John Fitzgerald Kennedy\\\",\\\"123-45-6789\\\"]\",\"pageIndex\":0}";
+        String asArray = "{\"fileId\":5,\"textsJson\":[\"John Fitzgerald Kennedy\",\"123-45-6789\"],\"pageIndex\":0}";
+        for (String args : new String[] {asString, asArray}) {
+            org.junit.jupiter.api.Assertions.assertEquals(
+                    "Permanently redact John Fitzgerald Kennedy, 123-45-6789 in \"contract.pdf\", page 1? This cannot be undone.",
+                    ask("en-US", "pdf_redact", args));
+            org.junit.jupiter.api.Assertions.assertEquals(
+                    "永久涂黑「contract.pdf」第 1 页中的 John Fitzgerald Kennedy、123-45-6789？此操作无法撤销。",
+                    ask("zh-CN", "pdf_redact", args));
+        }
+    }
+
+    /** 读不出来的脱敏参数只问工具名，不露出从 0 起的页码，也不把非法页码说成全文。 */
+    @Test
+    void unreadableRedactionArgumentsShowOnlyTheToolName() {
+        for (String args : new String[] {
+                "{\"fileId\":5,\"textsJson\":\"[\\\"Alice\\\"]\",\"pageIndex\":-1}",
+                "{\"fileId\":5,\"textsJson\":\"[\\\"Alice\\\"]\",\"pageIndex\":\"first\"}",
+                "{\"fileId\":5,\"textsJson\":\"not a json array, and longer than forty characters\",\"pageIndex\":0}"}) {
+            org.junit.jupiter.api.Assertions.assertEquals("Confirm running \"Delete table rows/columns\"?",
+                    ask("en-US", "pdf_redact", args));
+        }
+    }
+
+    /** Office 删表格行列不认 tableName，实际删的是 tableIndex 那张（缺省第一张）。 */
+    @Test
+    void officeTableDeletionIgnoresTableName() {
+        org.junit.jupiter.api.Assertions.assertEquals("Delete row 1 from table 1?",
+                ask("en-US", "office_table_delete", "{\"axis\":\"row\",\"at\":0,\"tableName\":\"Fees\"}"));
+    }
+
+    @Test
+    void emptyListItemsLeaveNoStraySeparator() {
+        org.junit.jupiter.api.Assertions.assertEquals("Confirm running \"Delete table rows/columns\": Alpha?",
+                ask("en-US", "plugin_delete", "{\"items\":[{\"force\":true},\"Alpha\"]}"));
+    }
 }

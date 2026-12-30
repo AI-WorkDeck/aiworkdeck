@@ -74,8 +74,9 @@ final class DestructiveConfirmation {
                                     Function<Map<String, Object>, String> tableReader) {
         String q = sentence(toolName, argsJson, fileName, tableReader);
         if (q == null) {
-            // 表格删除读不出行列时不猜，只问工具名
-            String summary = "doc_table_delete".equals(toolName) || "office_table_delete".equals(toolName) ? ""
+            // 表格删除与 PDF 脱敏的参数读不出来时不猜、也不露出从 0 起的下标，只问工具名
+            String summary = "doc_table_delete".equals(toolName) || "office_table_delete".equals(toolName)
+                    || "pdf_redact".equals(toolName) ? ""
                     : "move_to_trash".equals(toolName) && fileName != null
                             ? trashSummary(argsJson, fileName) : summarizeArgs(argsJson);
             q = LangText.of(
@@ -163,7 +164,8 @@ final class DestructiveConfirmation {
 
         String zhTable;
         String enTable;
-        String name = string(args, "tableName");
+        // Office 插件的工具没有 tableName，传了也不生效
+        String name = offset == 0 ? string(args, "tableName") : null;
         Integer index = string(args, "tableIndex") == null ? defaultTable : number(args, "tableIndex");
         if (name != null) {
             zhTable = "表格「" + name + "」";
@@ -289,11 +291,12 @@ final class DestructiveConfirmation {
     }
 
     private static String redaction(JSONObject args, java.util.function.LongFunction<String> fileName) {
-        String raw = string(args, "textsJson");
+        // 读原值：string() 会截断到单值显示上限，数组就解析不出来了
+        Object raw = args.get("textsJson");
         if (raw == null) return null;
         JSONArray texts;
         try {
-            texts = JSONUtil.parseArray(raw);
+            texts = raw instanceof JSONArray a ? a : JSONUtil.parseArray(String.valueOf(raw).strip());
         } catch (Exception e) {
             return null;
         }
@@ -305,6 +308,7 @@ final class DestructiveConfirmation {
         // pageIndex 从 0 起
         Integer page = number(args, "pageIndex");
         boolean onePage = page != null && page >= 0;
+        if (!onePage && string(args, "pageIndex") != null) return null;
         String zhFile = name == null || name.isBlank() ? "文件 #" + fileId + " " : "「" + name + "」";
         String enFile = name == null || name.isBlank() ? "file #" + fileId : "\"" + name + "\"";
         return LangText.of(
@@ -387,11 +391,13 @@ final class DestructiveConfirmation {
     private static String describeList(JSONArray arr) {
         StringBuilder items = new StringBuilder();
         for (int i = 0; i < Math.min(arr.size(), MAX_ITEMS_SHOWN); i++) {
-            if (i > 0) items.append(LangText.of("、", ", "));
             Object item = arr.get(i);
-            items.append(item instanceof JSONObject o ? describeObject(o) : cut(oneLine(String.valueOf(item)), MAX_VALUE_CHARS));
+            String part = item instanceof JSONObject o ? describeObject(o) : cut(oneLine(String.valueOf(item)), MAX_VALUE_CHARS);
+            if (part.isEmpty()) continue;
+            if (items.length() > 0) items.append(LangText.of("、", ", "));
+            items.append(part);
         }
-        return withTotal(items.toString(), arr.size());
+        return items.length() == 0 ? "" : withTotal(items.toString(), arr.size());
     }
 
     private static String withTotal(String shown, int n) {
