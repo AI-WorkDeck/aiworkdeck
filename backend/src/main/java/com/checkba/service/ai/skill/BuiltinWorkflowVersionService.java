@@ -48,7 +48,7 @@ public class BuiltinWorkflowVersionService {
 
     private static final String KEY_USER_VERSIONS_PREFIX = "ai.bw.ver.u";
     private static final String KEY_USER_DEFAULT_PREFIX = "ai.bw.def.u";
-    private static final String KEY_PROJECT_SELECT_PREFIX = "ai.bw.proj.p";
+    public static final String KEY_PROJECT_SELECT_PREFIX = "ai.bw.proj.p";
 
     private final SkillRegistry skillRegistry;
     private final SystemSettingService systemSettingService;

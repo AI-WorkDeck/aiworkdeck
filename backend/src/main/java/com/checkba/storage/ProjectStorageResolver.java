@@ -51,6 +51,7 @@ public class ProjectStorageResolver {
     private final boolean exemptLocalFolderProjects;
     /** projectId → localRoot（Optional.empty = 存量托管项目）。只缓存确实存在的项目行。 */
     private final Map<Long, Optional<Path>> localRootCache = new ConcurrentHashMap<>();
+    private final java.util.Set<Long> deletedProjects = ConcurrentHashMap.newKeySet();
 
     public ProjectStorageResolver(StorageProperties storageProperties, ProjectRepository projectRepository) {
         this.projectRepository = projectRepository;
@@ -192,6 +193,22 @@ public class ProjectStorageResolver {
         localRootCache.remove(projectId);
     }
 
+    /** 案卷已删（dev-board#3020）：此后 {@code projects/<编号>/} 下不再接受写入，目录不会被重新建出来。编号不会重用。 */
+    public void markDeleted(long projectId) {
+        deletedProjects.add(projectId);
+        localRootCache.remove(projectId);
+    }
+
+    public boolean isDeleted(long projectId) {
+        return deletedProjects.contains(projectId);
+    }
+
+    /** 这个存储键属于已删除的案卷。 */
+    boolean belongsToDeletedProject(String storageKey) {
+        Matcher m = PROJECT_KEY.matcher(storageKey.replace('\\', '/'));
+        return m.matches() && isDeleted(Long.parseLong(m.group(1)));
+    }
+
     /**
      * 逻辑路径 → 物理路径。含越界围栏：normalize 后必须仍落在对应根内，
      * 防 "../" 逃出（项目命名空间的根是 projectRoot，全局命名空间的根是 globalRoot）。
@@ -240,6 +257,7 @@ public class ProjectStorageResolver {
     }
 
     private Optional<Path> localRoot(long projectId) {
+        if (isDeleted(projectId)) return Optional.empty();
         Optional<Path> cached = localRootCache.get(projectId);
         if (cached != null) {
             return cached;

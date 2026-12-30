@@ -48,7 +48,7 @@ class FeedbackIngestAtomicityTest {
     static class Beans {
         @org.springframework.context.annotation.Bean
         FeedbackContextCollector feedbackContextCollector() {
-            return new FeedbackContextCollector("cloud-test", "");
+            return new FeedbackContextCollector("cloud-test");
         }
 
         @org.springframework.context.annotation.Bean

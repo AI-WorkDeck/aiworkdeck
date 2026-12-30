@@ -114,3 +114,18 @@ export function vaultNoteNameFromMarkdown(markdown) {
   const plain = line.replace(/^#+\s*/, '').replace(/[*_`>#\[\]]/g, '').replace(/[\\/:*?"<>|]/g, ' ').trim()
   return plain.length > 40 ? plain.slice(0, 40).trim() : plain
 }
+
+/** 去掉正文开头的空行（仅含空格/制表符的空行，保留首行非空正文前的缩进，dev-board#2018）。 */
+export function stripLeadingBlankLines(markdown) {
+  const s = String(markdown == null ? '' : markdown)
+  let i = 0
+  const n = s.length
+  while (i < n) {
+    let j = i
+    while (j < n && (s[j] === ' ' || s[j] === '\t')) j++
+    if (j < n && s[j] === '\r') j++
+    if (j < n && s[j] === '\n') i = j + 1
+    else break
+  }
+  return i === 0 ? s : s.slice(i)
+}

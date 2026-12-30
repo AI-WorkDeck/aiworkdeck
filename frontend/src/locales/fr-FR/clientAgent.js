@@ -160,6 +160,7 @@ export default {
     you: "Vous",
     failed: "Cette question n’a pas reçu de réponse ; veuillez la reposer",
     unavailable: "L’assistant IA est indisponible pour le moment",
+    caseClosed: "Ce dossier a été clos et l'assistant IA n'est plus disponible. Veuillez contacter directement votre avocat.",
     tooLong: "Une question ne peut pas dépasser {count} caractères",
   },
 }

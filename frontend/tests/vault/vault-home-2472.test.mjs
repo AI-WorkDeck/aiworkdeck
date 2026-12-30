@@ -5,6 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { groupNotes, scopeLabel, orgLine, coverageLine, canSave, stripFrontMatter } from '../../src/components/vault/vaultHome.js'
+import { stripLeadingBlankLines } from '../../src/components/vault/vaultTree.js'
 import zh from '../../src/locales/zh-CN/vault.js'
 
 const t = (key, args = {}) => {
@@ -99,4 +100,16 @@ test('the home page says what a cloud AI receives, with or without notes (dev-bo
   assert.match(home, /<text class="vh-cloud-notice" data-vault-cloud-notice>\{\{ \$t\('vault\.cloudAiNotice'\) \}\}<\/text>/)
   assert.match(zh.cloudAiNotice, /笔记目录（含每篇的摘要或第一句）/, 'the list of notes goes out with a line of each, not only the related ones')
   assert.match(zh.cloudAiNotice, /可能发送全部笔记/, 'a small vault is sent whole')
+})
+
+test('db#2018: saving AI answers to vault strips leading blank lines on both matter and main chat paths', () => {
+  assert.equal(stripLeadingBlankLines('\n\n# 诉讼流程\n1. 起诉\n'), '# 诉讼流程\n1. 起诉\n')
+  assert.equal(stripLeadingBlankLines('  \r\n\t\n正文第一行\n\n第二段'), '正文第一行\n\n第二段')
+  assert.equal(stripLeadingBlankLines('    indented code\n'), '    indented code\n')
+  assert.equal(stripLeadingBlankLines('# 正常首行\n内容'), '# 正常首行\n内容')
+  assert.equal(stripLeadingBlankLines('\n  \n'), '')
+  const dlg = read('../../src/components/vault/VaultSaveDialog.vue')
+  assert.match(dlg, /stripLeadingBlankLines\(this\.source\.markdown/)
+  const host = read('../../src/pages/project-overview/project-overview.vue')
+  assert.match(host, /type === 'save-vault'[\s\S]{0,200}stripLeadingBlankLines/)
 })

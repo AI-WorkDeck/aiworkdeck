@@ -79,6 +79,19 @@ class VaultReviewTest {
         assertTrue(VaultReview.isChecked(VaultReview.props(out)));
     }
 
+    /** dev-board#2018: saving an AI answer to the vault must not leave a leading blank line before line 1 of the body. */
+    @Test
+    void stripLeadingBlankLinesRemovesLeadingEmptyLinesBeforeSaving() {
+        assertEquals("# 诉讼流程\n1. 起诉\n", VaultReview.stripLeadingBlankLines("\n\n# 诉讼流程\n1. 起诉\n"));
+        assertEquals("正文第一行\n\n第二段", VaultReview.stripLeadingBlankLines("  \r\n\t\n正文第一行\n\n第二段"));
+        assertEquals("    indented code\n", VaultReview.stripLeadingBlankLines("    indented code\n"));
+        assertEquals("---\ntags:\n  - a\n---\n# 标题\n",
+                VaultReview.stripLeadingBlankLines("---\ntags:\n  - a\n---\n\n\n# 标题\n"));
+        String saved = VaultReview.withProps(VaultReview.stripLeadingBlankLines("\n\n# 诉讼流程\n内容\n"),
+                Map.of(VaultReview.REVIEW, "pending"));
+        assertEquals("---\nawd-review: \"pending\"\n---\n# 诉讼流程\n内容\n", saved);
+    }
+
     @Test
     void categoryComesFromThePropertyThenFromTheTopFolder() {
         assertEquals("guide", VaultReview.category("范本/x.md", Map.of(VaultReview.CATEGORY, "guide")));
