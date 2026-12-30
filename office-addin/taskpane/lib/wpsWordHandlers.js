@@ -37,7 +37,7 @@ import { requireResolve, requireUntracked, untrackedResult } from './trackingCho
 import { wpsNativeServices, createWpsTemporaryPath } from './wpsNativeServices.js'
 import { wordClauses, wordOutline, wordParagraphPage } from './wordStructure.js'
 import { applyWpsWordStyleProfile, validateWordStyleProfile } from './wordStyleProfile.js'
-import { minimalEdits } from './minimalEdit.js'
+import { lineEdits } from './minimalEdit.js'
 import { findAllNormalized, describeAnchorFailure } from './textMatch.js'
 import { normalizeBatchItems, sortByIndex } from './batchEdits.js'
 import { pageText } from './textPaging.js'
@@ -915,44 +915,44 @@ function toIso(raw) {
 /* ==================== replace_text 的最小修订落笔 ==================== */
 
 /**
+ * 把 oldStr 的各编辑段落笔，pos 把 oldStr 内的下标换成文档位置。返回 false 表示一个字都没写：
+ * 差异覆盖整段（没有比整段替换更细的写法），或某段读回来的旧文对不上。
+ */
+function writeEdits(doc, pos, oldStr, edits) {
+  if (edits.length === 1 && edits[0].start === 0 && edits[0].end === oldStr.length) return false
+  for (const e of edits) {
+    if (e.start !== e.end && String(doc.Range(pos(e.start), pos(e.end)).Text) !== e.oldText) return false
+  }
+  for (let k = edits.length - 1; k >= 0; k--) {
+    const e = edits[k]
+    const text = normalizeNewlines(e.newText)
+    if (e.start === e.end) {
+      // 插在一行开头：跟后面的字走，不跟换行前的标题走（标题常是粗体，dev-board#3097）
+      const lineStart = /[\v\r]/.test(oldStr.charAt(e.start - 1)) && /[^\v\r]/.test(oldStr.charAt(e.start))
+      const next = lineStart ? String.fromCodePoint(oldStr.codePointAt(e.start)).length : 0
+      doc.Range(pos(e.start), pos(e.start + next)).InsertBefore(text)
+    } else {
+      // 替换或删除（newText 为空即删除；修订开着时表现为删除修订标记）
+      doc.Range(pos(e.start), pos(e.end)).Text = text
+    }
+  }
+  return true
+}
+
+/**
  * 对单个命中做字符级最小修订。返回：
  *  - null：命中 Range 的偏移校验失败（文档含占位符），调用方走 Find 兜底；
  *  - { via:'minimal', edits:n }：最小修订落笔完成（n=0 表示新旧一致未动笔）；
- *  - { via:'full' }：整段替换（多行新文/差异覆盖整段/差异段校验失败）。
+ *  - { via:'full' }：整段替换（差异覆盖整段/差异段校验失败）。
  * 全部校验在任何写入之前完成；应用从右到左（修订开着时被删文本仍留在正文占位，
  * 左侧偏移不动——这也是右到左顺序的保险）。
  */
-function applyHit(doc, coords, hitStart, needle, newText, multiline) {
+function applyHit(doc, coords, hitStart, needle, newText) {
   const hitRange = doc.Range(coords.pos(hitStart), coords.pos(hitStart + needle.length))
   if (String(hitRange.Text) !== needle) return null
-  if (!multiline) {
-    const edits = minimalEdits(needle, newText)
-    if (!edits.length) return { via: 'minimal', edits: 0 }
-    const whole = edits.length === 1 && edits[0].start === 0 && edits[0].end === needle.length
-    if (!whole) {
-      let verified = true
-      for (const e of edits) {
-        if (e.start === e.end) continue // 纯插入段没有旧文可校
-        const seg = doc.Range(coords.pos(hitStart + e.start), coords.pos(hitStart + e.end))
-        if (String(seg.Text) !== e.oldText) {
-          verified = false
-          break
-        }
-      }
-      if (verified) {
-        for (let k = edits.length - 1; k >= 0; k--) {
-          const e = edits[k]
-          if (e.start === e.end) {
-            doc.Range(coords.pos(hitStart + e.start), coords.pos(hitStart + e.start)).InsertBefore(e.newText)
-          } else {
-            // 替换或删除（newText 为空即删除；修订开着时表现为删除修订标记）
-            doc.Range(coords.pos(hitStart + e.start), coords.pos(hitStart + e.end)).Text = e.newText
-          }
-        }
-        return { via: 'minimal', edits: edits.length }
-      }
-    }
-  }
+  const edits = lineEdits(needle, newText)
+  if (!edits.length) return { via: 'minimal', edits: 0 }
+  if (writeEdits(doc, (at) => coords.pos(hitStart + at), needle, edits)) return { via: 'minimal', edits: edits.length }
   hitRange.Text = newText
   return { via: 'full' }
 }
@@ -1107,7 +1107,7 @@ export const WPS_WORD_HANDLERS = {
     const coords = makeDocCoords(body), range = verifiedRange(doc, coords, at, needle, args.matchIndex - 1)
     return withTracking(doc, () => {
       const text = normalizeNewlines(replacement)
-      const result = applyHit(doc, coords, at, needle, text, /\r/.test(text))
+      const result = applyHit(doc, coords, at, needle, text)
       if (!result) range.Text = text
       return { replaced: 1, totalMatches: offsets.length, matchIndex: args.matchIndex }
     })
@@ -1171,7 +1171,6 @@ export const WPS_WORD_HANDLERS = {
       }
       const targets = replaceAll ? offsets : [offsets[0]]
       const newText = normalizeNewlines(replaceText)
-      const multiline = /\r/.test(newText)
       // 偏移口径预检：任何一处命中的偏移文本对不上（文档含表格/域等占位符），
       // 整体切换到纯 Find 循环——不许偏移路径与 Find 兜底混跑。混跑的病灶：
       // Find.Execute 永远替换文档里最靠前的命中，与右到左循环当前处理的那处
@@ -1200,7 +1199,7 @@ export const WPS_WORD_HANDLERS = {
       let editSegments = 0
       // 多个命中从右到左处理：前一处的写入不会推移后面命中的定位（与 Office 面同理由）
       for (let k = targets.length - 1; k >= 0; k--) {
-        const applied = applyHit(doc, coords, targets[k], searchText, newText, multiline)
+        const applied = applyHit(doc, coords, targets[k], searchText, newText)
         if (applied == null || applied.via === 'full') {
           // 预检通过后 applyHit 不应再返回 null；防御性并入整替计数
           fallbacks++
@@ -1306,7 +1305,7 @@ export const WPS_WORD_HANDLERS = {
       let editSegments = 0
       let unchanged = 0
       for (const e of ordered) {
-        const applied = applyHit(doc, coords, e.start, e.needle, e.newText, /\r/.test(e.newText))
+        const applied = applyHit(doc, coords, e.start, e.needle, e.newText)
         if (applied == null || applied.via === 'full') {
           // 预检通过后 applyHit 不应再返回 null；防御性并入整替计数
           fallbacks++
@@ -1825,33 +1824,17 @@ export const WPS_WORD_HANDLERS = {
       const cr = cell.Range
       const cur = cleanCellText(cr.Text)
       const newText = normalizeNewlines(text)
-      const multiline = /\r/.test(newText)
       // 最小修订：单元格 Range 的 Start 给出绝对偏移，差异段直接偏移落笔（右到左）
       let via = null
       let edits = 0
-      if (!multiline && cur) {
+      if (cur) {
         const cellStart = cr.Start
-        const minimal = minimalEdits(cur, newText)
+        const minimal = lineEdits(cur, newText)
         if (!minimal.length) {
           via = 'unchanged'
-        } else if (!(minimal.length === 1 && minimal[0].start === 0 && minimal[0].end === cur.length)) {
-          let verified = true
-          for (const e of minimal) {
-            if (e.start === e.end) continue
-            if (String(doc.Range(cellStart + e.start, cellStart + e.end).Text) !== e.oldText) {
-              verified = false
-              break
-            }
-          }
-          if (verified) {
-            for (let k = minimal.length - 1; k >= 0; k--) {
-              const e = minimal[k]
-              if (e.start === e.end) doc.Range(cellStart + e.start, cellStart + e.start).InsertBefore(e.newText)
-              else doc.Range(cellStart + e.start, cellStart + e.end).Text = e.newText
-            }
-            via = 'minimalRedline'
-            edits = minimal.length
-          }
+        } else if (writeEdits(doc, (at) => cellStart + at, cur, minimal)) {
+          via = 'minimalRedline'
+          edits = minimal.length
         }
       }
       if (via == null) {
