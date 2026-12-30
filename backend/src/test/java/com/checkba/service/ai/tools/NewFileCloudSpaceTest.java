@@ -306,7 +306,7 @@ class NewFileCloudSpaceTest {
     }
 
     @Test
-    @DisplayName("已登记的同名文件：write_docx 仍然拒绝，write_file 仍然就地更新")
+    @DisplayName("已登记的同名文件：write_docx 仍然拒绝，write_file 另存带编号的一份")
     void registeredNamesBehaveAsBefore() throws Exception {
         space(CloudStorageQuotaService.PRO_BYTES);
         write(Route.DOCX_ROOT, "第一版");
@@ -318,9 +318,10 @@ class NewFileCloudSpaceTest {
         write(Route.TEXT_ROOT, "第一版");
         Long id = files.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(project, null, "稿.txt").orElseThrow().getId();
         String updated = write(Route.TEXT_ROOT, "第二版，更长");
-        assertEquals(id, GeneratedFileLocation.createdId(updated), updated);
-        assertEquals("第二版，更长", Files.readString(root.resolve("稿.txt")));
-        assertEquals("第二版，更长".getBytes(StandardCharsets.UTF_8).length, files.findById(id).orElseThrow().getFileSize());
+        assertNotEquals(id, GeneratedFileLocation.createdId(updated), updated);
+        assertEquals("第一版", Files.readString(root.resolve("稿.txt")));
+        assertEquals("第一版".getBytes(StandardCharsets.UTF_8).length, files.findById(id).orElseThrow().getFileSize());
+        assertEquals("第二版，更长", Files.readString(root.resolve("稿 (1).txt")));
     }
 
     @Test
@@ -552,9 +553,10 @@ class NewFileCloudSpaceTest {
         space(CloudStorageQuotaService.PRO_BYTES);
         write(Route.TEXT_ROOT, "第一版");
         long size = rows().get(0).getFileSize();
+        Long id = rows().get(0).getId();
         for (boolean off : new boolean[]{false, true}) {
             org.junit.jupiter.api.function.Executable update = () -> {
-                assertFalse(success(write(Route.TEXT_ROOT, "第二版，更长")));
+                assertThrows(RuntimeException.class, () -> overwrite(id, "第二版，更长"));
                 assertEquals("第一版", Files.readString(root.resolve("稿.txt")));
                 assertEquals(1, rows().size());
                 assertEquals(size, rows().get(0).getFileSize());
@@ -661,15 +663,21 @@ class NewFileCloudSpaceTest {
         });
     }
 
+    /** 覆盖已有文件只走这一条（write_file 的 mode=overwrite 也落到这里）；新建从不覆盖。 */
+    private void overwrite(Long id, String content) {
+        service.overwriteBinaryContent(project, id, content.getBytes(StandardCharsets.UTF_8), 1L);
+    }
+
     @Test
     @DisplayName("覆盖回滚写回：期间别人已经改过内容 → 不动")
     void rollbackDoesNotRestoreOverANewerEdit() throws Exception {
         space(CloudStorageQuotaService.PRO_BYTES);
         write(Route.TEXT_ROOT, "第一版");
+        Long id = rows().get(0).getId();
         Path file = root.resolve("稿.txt");
         inBothDeployments(() -> {
             commitFailsAfter(() -> Files.write(file, THEIR_BYTES));
-            assertFalse(success(write(Route.TEXT_ROOT, "第二版")));
+            assertThrows(RuntimeException.class, () -> overwrite(id, "第二版"));
             assertArrayEquals(THEIR_BYTES, Files.readAllBytes(file));
         });
     }
@@ -957,6 +965,123 @@ class NewFileCloudSpaceTest {
                 assertInstanceOf(ProjectFile.class, next, "" + next);
                 clearFiles();
             }
+        });
+    }
+
+    // ---- write_file 新建从不覆盖（dev-board#3122）----
+
+    private String writeText(Long parent, String name, String content) {
+        return tools.write_file(name, content, project, parent, null, null);
+    }
+
+    private String contentOf(String receipt) throws Exception {
+        return new String(service.getFileBytes(GeneratedFileLocation.createdId(receipt)), StandardCharsets.UTF_8);
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode json(String receipt) throws Exception {
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(receipt);
+    }
+
+    /** 两种部署 × 根目录与子文件夹。 */
+    private void everywhere(org.junit.jupiter.api.function.ThrowingConsumer<Long> body) throws Exception {
+        inBothDeployments(() -> {
+            for (Long parent : new Long[]{null, folder}) {
+                body.accept(parent);
+                clearFiles();
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("write_file 先后写同名：两份都在；回执写明实际文件名与原文件编号，中英文都是")
+    void writingTheSameNameAgainKeepsBoth() throws Exception {
+        everywhere(parent -> {
+            String first = writeText(parent, "稿.txt", "MARK0");
+            assertTrue(json(first).path("message").isMissingNode(), "名字没变就不多说：" + first);
+            String second = writeText(parent, "稿.txt", "MARK1");
+            assertEquals("MARK0", contentOf(first));
+            assertEquals("MARK1", contentOf(second));
+            assertEquals("稿.txt", json(first).path("file_name").asText());
+            assertEquals("稿 (1).txt", json(second).path("file_name").asText());
+            String id = String.valueOf(GeneratedFileLocation.createdId(first));
+            String said = json(second).path("message").asText();
+            assertTrue(said.contains("稿 (1).txt") && said.contains("fileId=" + id) && said.contains("mode=overwrite"), second);
+            String third = AppLanguageScope.call("en-US", () -> writeText(parent, "稿.txt", "MARK2"));
+            said = json(third).path("message").asText();
+            assertEquals("稿 (2).txt", json(third).path("file_name").asText());
+            assertTrue(said.contains("was not changed") && said.contains("fileId=" + id), third);
+            assertEquals("MARK2", contentOf(third));
+            assertEquals(3, rows().size());
+            assertEveryRowHasItsOwnFile();
+        });
+    }
+
+    @Test
+    @DisplayName("write_file 查名字时另一份同名的正好写完：两份都在，都报对自己的名字")
+    void aSameNameWrittenDuringTheNameCheckKeepsBoth() throws Exception {
+        everywhere(parent -> {
+            var other = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<String>>();
+            doAnswer(call -> {
+                if (other.get() == null) {
+                    other.set(new java.util.concurrent.CompletableFuture<>());
+                    var writing = other.get();
+                    new Thread(() -> {
+                        ProjectContextHolder.setProjectId(String.valueOf(project));
+                        try { writing.complete(writeText(parent, "稿.txt", "MARK0")); }
+                        catch (Throwable e) { writing.completeExceptionally(e); }
+                        finally { ProjectContextHolder.clear(); }
+                    }).start();
+                    // 官方云里对方可能正排在这一笔后面，等不到就继续
+                    try { writing.get(1, java.util.concurrent.TimeUnit.SECONDS); }
+                    catch (java.util.concurrent.TimeoutException queued) { /* 对方在排队 */ }
+                }
+                return call.callRealMethod();
+            }).when(storage).exists(anyString());
+            String mine = writeText(parent, "稿.txt", "MARK1");
+            String theirs = other.get().get(30, java.util.concurrent.TimeUnit.SECONDS);
+            doCallRealMethod().when(storage).exists(anyString());
+            assertTrue(success(mine) && success(theirs), mine + theirs);
+            assertEquals("MARK1", contentOf(mine));
+            assertEquals("MARK0", contentOf(theirs));
+            assertEquals(java.util.Set.of("稿.txt", "稿 (1).txt"),
+                    java.util.Set.of(json(mine).path("file_name").asText(), json(theirs).path("file_name").asText()));
+            assertEquals(2, rows().size());
+            assertEveryRowHasItsOwnFile();
+        });
+    }
+
+    @Test
+    @DisplayName("write_file 只差大小写也算同名：另存带编号的一份，磁盘分不分大小写都一样")
+    void aNameDifferingOnlyInCaseIsNumbered() throws Exception {
+        everywhere(parent -> {
+            String first = writeText(parent, "Notes.md", "MARK0");
+            String second = writeText(parent, "notes.md", "MARK1");
+            assertTrue(success(second), second);
+            assertEquals("notes (1).md", json(second).path("file_name").asText());
+            assertTrue(json(second).path("message").asText().contains("fileId=" + GeneratedFileLocation.createdId(first)), second);
+            String third = writeText(parent, "NOTES.md", "MARK2");
+            assertEquals("NOTES (2).md", json(third).path("file_name").asText(), "编号也不与 notes (1).md 只差大小写");
+            assertEquals("MARK0", contentOf(first));
+            assertEquals("MARK1", contentOf(second));
+            assertEquals("MARK2", contentOf(third));
+            assertEveryRowHasItsOwnFile();
+        });
+    }
+
+    @Test
+    @DisplayName("write_file 的名字被磁盘上没登记的文件占着：另存带编号的一份，那个文件不动，回执不给编号")
+    void anUnregisteredFileIsNeverOverwritten() throws Exception {
+        everywhere(parent -> {
+            Path held = (parent == null ? root : root.resolve("文书")).resolve("稿.txt");
+            Files.createDirectories(held.getParent());
+            Files.write(held, THEIR_BYTES);
+            String out = writeText(parent, "稿.txt", "MARK1");
+            assertEquals("稿 (1).txt", json(out).path("file_name").asText());
+            assertTrue(json(out).path("message").asText().contains("稿 (1).txt"), out);
+            assertFalse(out.contains("fileId="), "没有登记就没有编号可给：" + out);
+            assertEquals("MARK1", contentOf(out));
+            assertArrayEquals(THEIR_BYTES, Files.readAllBytes(held));
+            assertEquals(1, rows().size());
         });
     }
 }
