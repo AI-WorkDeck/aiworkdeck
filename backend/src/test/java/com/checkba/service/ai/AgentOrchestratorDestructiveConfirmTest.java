@@ -758,10 +758,10 @@ class AgentOrchestratorDestructiveConfirmTest {
     void stoppingDuringTheCheckDeletesNothing() {
         FakeTable doc = FakeTable.quote();
         String card = tableCard("conv-stop", "doc_table_delete", DESKTOP_ROW5, doc);
-        when(editorBridge.executeEditorCommand(eq("table_read"), any(), org.mockito.ArgumentMatchers.anyInt())).thenAnswer(i -> {
+        org.mockito.Mockito.doAnswer(i -> {
             orchestrator.setCancelled("conv-stop");
             return doc.editor("table_read", i.getArgument(1));
-        });
+        }).when(editorBridge).executeEditorCommand(eq("table_read"), any(), org.mockito.ArgumentMatchers.anyInt());
         run("conv-stop", answer(card, "执行"), AiMessage.from("好"));
         assertEquals(2, doc.reads.size());
         verify(toolRegistry, never()).execute(eq("doc_table_delete"), any(), any());
