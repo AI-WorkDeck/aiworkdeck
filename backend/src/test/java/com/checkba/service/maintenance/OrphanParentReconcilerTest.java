@@ -113,12 +113,14 @@ class OrphanParentReconcilerTest {
                 .filter(f -> "01-主体资格与章程".equals(f.getName()))
                 .toList();
         assertEquals(1, liveNamed.size(), "资源管理器里只能剩一个节点: " + liveNamed);
-        assertEquals(rootTwin.getId(), liveNamed.get(0).getId(), "留下的应是根下那条真行");
+        assertEquals(orphan.getId(), liveNamed.get(0).getId(), "留下的是最早的那条，编号不变（dev-board#3044）");
 
-        assertTrue(deleted(orphan), "空掉的孤儿文件夹进回收站");
-        assertTrue(deleted(orphanCharter), "同名子项让位给目标文件夹里已有的那份");
-        assertFalse(deleted(twinCharter), "目标文件夹里已有的那份不动");
-        assertEquals(rootTwin.getId(), reload(orphanOnly).getParentId(), "不冲突的子项改挂到根下同名文件夹");
+        assertNull(reload(orphan).getParentId(), "留下的孤儿归到根");
+        assertTrue(deleted(rootTwin), "后来补出来的那个文件夹进回收站");
+        assertTrue(deleted(twinCharter), "同名子项也留最早的");
+        assertFalse(deleted(orphanCharter));
+        assertEquals(orphan.getId(), reload(orphanCharter).getParentId());
+        assertEquals(orphan.getId(), reload(orphanOnly).getParentId());
         assertFalse(deleted(orphanOnly));
         assertEquals(base + "营业执照.pdf", reload(orphanOnly).getFilePath(),
                 "两个文件夹同名，物理路径不变——对账一个字节都不搬");
@@ -132,9 +134,9 @@ class OrphanParentReconcilerTest {
         return f;
     }
 
-    /** dev-board#3044：重复里有一条标了「不给 AI 看」，留下的必须是它，不论先后。 */
+    /** dev-board#3044：留最早那条；任一条标了「不给 AI 看」，留下的就带标，律师标的压过推测的。 */
     @Test
-    void duplicateFilePathKeepsTheMarkedRow() {
+    void duplicateFilePathKeepsTheOldestRowWithTheMark() {
         String path = "projects/" + PROJECT_ID + "/合同.docx";
         ProjectFile unmarked = row(null, false, "合同.docx", path);
         ProjectFile guessed = markedRow(null, "合同.docx", path, true);
@@ -142,31 +144,50 @@ class OrphanParentReconcilerTest {
 
         reconciler.reconcile();
 
-        assertTrue(deleted(unmarked));
+        assertFalse(deleted(unmarked));
         assertTrue(deleted(guessed));
-        assertFalse(deleted(marked));
-        assertEquals(true, reload(marked).getAiBlocked());
+        assertTrue(deleted(marked));
+        assertEquals(true, reload(unmarked).getAiBlocked());
+        assertNull(reload(unmarked).getAiBlockGuessed());
     }
 
-    /** dev-board#3044：孤儿让位给根下那条时，标记跟过去。 */
+    /** dev-board#3044：不管孤儿早还是根下那条早，标记都跟到留下的那条；进回收站的也带标，还原出来仍不给 AI 看。 */
     @Test
     void aMarkOnTheDroppedRowMovesToTheKeptOne() {
         String base = "projects/" + PROJECT_ID + "/";
-        ProjectFile orphan = markedRow(0L, "底稿.docx", base + "底稿.docx", null);
-        ProjectFile twin = row(null, false, "底稿.docx", base + "底稿.docx");
-        ProjectFile orphanFolder = row(0L, true, "证据", null);
-        ProjectFile orphanChild = markedRow(orphanFolder.getId(), "聊天记录.pdf", base + "证据/聊天记录.pdf", null);
+        ProjectFile orphan = row(0L, false, "底稿.docx", base + "底稿.docx");
+        ProjectFile twin = markedRow(null, "底稿.docx", base + "底稿.docx", null);
         ProjectFile rootFolder = row(null, true, "证据", null);
         ProjectFile keptChild = row(rootFolder.getId(), false, "聊天记录.pdf", base + "证据/聊天记录.pdf");
+        ProjectFile orphanFolder = row(0L, true, "证据", null);
+        ProjectFile orphanChild = markedRow(orphanFolder.getId(), "聊天记录.pdf", base + "证据/聊天记录.pdf", null);
 
         reconciler.reconcile();
 
-        assertTrue(deleted(orphan));
-        assertTrue(deleted(orphanChild));
-        assertFalse(deleted(twin));
+        assertFalse(deleted(orphan));
+        assertNull(reload(orphan).getParentId());
+        assertTrue(deleted(twin));
         assertFalse(deleted(keptChild));
-        assertEquals(true, reload(twin).getAiBlocked());
-        assertEquals(true, reload(keptChild).getAiBlocked());
+        assertTrue(deleted(orphanChild));
+        for (ProjectFile f : List.of(orphan, twin, keptChild, orphanChild)) assertEquals(true, reload(f).getAiBlocked());
+    }
+
+    /** dev-board#3044：两边都有的子文件夹逐层并，里面只有一边有的文件不能跟着进回收站。 */
+    @Test
+    void foldersInsideAMergedFolderAreJoinedToo() {
+        String base = "projects/" + PROJECT_ID + "/证据/往来/";
+        ProjectFile rootFolder = row(null, true, "证据", null);
+        ProjectFile rootSub = row(rootFolder.getId(), true, "往来", null);
+        ProjectFile orphanFolder = row(0L, true, "证据", null);
+        ProjectFile orphanSub = row(orphanFolder.getId(), true, "往来", null);
+        ProjectFile only = row(orphanSub.getId(), false, "函件.pdf", base + "函件.pdf");
+
+        reconciler.reconcile();
+
+        assertFalse(deleted(only));
+        assertEquals(rootSub.getId(), reload(only).getParentId());
+        assertTrue(deleted(orphanSub));
+        assertTrue(deleted(orphanFolder));
     }
 
     /** (c) 同一项目内指向同一份字节的多条存活文件行，只留 id 最小的一条。 */

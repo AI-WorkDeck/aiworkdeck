@@ -1216,8 +1216,7 @@ public class ProjectFileService {
             }
         }
 
-        requirePath(physicalKey(file));
-        requirePath(buildPhysicalPath(file.getProjectId(), file.getParentId(), finalNewName));
+        requirePaths(physicalKey(file), buildPhysicalPath(file.getProjectId(), file.getParentId(), finalNewName));
 
         // 检查同名文件是否存在。必须用补完后缀的最终名字来查——用户只填主名时后缀会被自动补回，
         // 拿裸名字查重会放过与既有同后缀文件的碰撞，物理路径又由名字派生，会覆盖掉对方的内容。
@@ -1479,14 +1478,17 @@ public class ProjectFileService {
     /**
      * 同上，但先占住对账看到的那条路径，再读最新的行判一次（dev-board#3044）：对账读完清单之后，应用自己可能正在、
      * 或已经把它改了名、移走。先占后读，读到的就是对方提交之后的样子。没有移除时回 false。
+     * {@code beforeForget} 在确定要移除之后、同一事务里跑：没移除的行不能留下「曾经不见过」的记忆。
      */
     @Transactional
     public boolean forgetVanished(Long projectId, Long fileId, String path, Long userId,
-                                  java.util.function.Predicate<ProjectFile> stillMissing) {
+                                  java.util.function.Predicate<ProjectFile> stillMissing,
+                                  java.util.function.Consumer<ProjectFile> beforeForget) {
         if (pathBusy(projectId, path)) return false;
         ProjectFile file = projectFileRepository.findById(fileId).orElse(null);
         if (file == null || Boolean.TRUE.equals(file.getIsDeleted())
                 || !path.equals(physicalKey(file)) || !stillMissing.test(file)) return false;
+        beforeForget.accept(file);
         return forgetVanished(fileId, userId);
     }
 
@@ -1830,8 +1832,7 @@ public class ProjectFileService {
             }
         }
 
-        requirePath(physicalKey(file));
-        requirePath(buildPhysicalPath(file.getProjectId(), newParentId, file.getName()));
+        requirePaths(physicalKey(file), buildPhysicalPath(file.getProjectId(), newParentId, file.getName()));
 
         // 检查目标文件夹下是否存在同名文件
         // 注意：newParentId 为 null 表示移动到根目录
@@ -2084,12 +2085,15 @@ public class ProjectFileService {
         return saved;
     }
 
-    /** 只差大小写或 Unicode 组合写法的名字，在 Mac 与 Windows 上通常是同一个磁盘文件：占用时算同一个，实际路径与名字不变。 */
+    /**
+     * 只差大小写或 Unicode 组合写法的名字，在 Mac 与 Windows 上通常是同一个磁盘文件：占用时算同一个，实际路径与名字不变。
+     * 旧行里的反斜杠、多余的斜杠也归到同一种写法。
+     */
     private static String pathKey(String path) {
-        return java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFC).toLowerCase(java.util.Locale.ROOT);
+        return ProjectFileAccessService.pathKey(path.replace('\\', '/')).toLowerCase(java.util.Locale.ROOT);
     }
 
-    /** 正在被某个未结束的事务使用的新文件路径（归一后的键）→ 占用它的事务。 */
+    /** 正在被某个未结束的操作使用的路径（归一后的键）→ 占用它的操作。 */
     private final java.util.concurrent.ConcurrentMap<String, PathClaims> pathClaims = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
@@ -2138,33 +2142,76 @@ public class ProjectFileService {
                 "\"" + path.substring(path.lastIndexOf('/') + 1) + "\" is being used by another operation; please try again shortly"));
     }
 
+    /** 改名、移动要占新旧两个位置：总按同一顺序占，两笔互相交叉的操作才不会各占一半、都等到超时。旧行可能没有路径。 */
+    private void requirePaths(String a, String b) {
+        java.util.stream.Stream.of(a, b).filter(StringUtils::hasText)
+                .sorted(java.util.Comparator.comparing(ProjectFileService::pathKey)).forEach(this::requirePath);
+    }
+
     /** 自己写文件、自己存行的服务，在写盘之前占住位置：到本事务结束为止，文件夹对账不会另外登记它。 */
     public void reserveNewPath(String path) {
         requirePath(path);
     }
 
     /**
-     * 对账用（dev-board#3044）：这条路径或它上面的文件夹，正被另一个没提交的事务使用。磁盘上已经看得到、登记里还查不到，
-     * 不能当成外部放进来的文件。回 true 时已经登记好：那个事务一结束就再对账一次，提交与回滚都算。
+     * 对账用（dev-board#3044）：这条路径或它上面的文件夹（含整个项目，见 {@link #holdProject}），正被另一个没结束的操作使用。
+     * 磁盘上已经看得到、登记里还查不到，不能当成外部放进来的文件。回 true 时已经登记好：那个操作一结束就再对账一次，提交与回滚都算。
      */
     public boolean pathHeld(Long projectId, String path) {
-        if (pathClaims.isEmpty() || path == null) return false;
+        if (pathClaims.isEmpty() || !StringUtils.hasText(path)) return false;
         Object mine = org.springframework.transaction.support.TransactionSynchronizationManager.getResource(this);
-        String root = "projects/" + projectId;
-        for (String key = pathKey(path); key.length() > root.length(); key = key.substring(0, Math.max(0, key.lastIndexOf('/')))) {
+        String root = projectKey(projectId), key = pathKey(path);
+        while (true) {
             PathClaims holder = pathClaims.get(key);
             if (holder != null && holder != mine && holder.reconcileAfter(projectId)) return true;
+            if (key.length() <= root.length()) return false;
+            key = key.substring(0, Math.max(0, key.lastIndexOf('/')));
         }
-        return false;
     }
 
-    /** 对账在自己的事务里落库之前用：占住这条路径，占不到（见 {@link #pathHeld}）回 true。 */
+    /**
+     * 对账在自己的事务里落库之前用：占住这条路径，占不到或上面的文件夹正被占用（见 {@link #pathHeld}）回 true。
+     * 回 true 时不留下新占的路径：占着上级文件夹的那一方接下来可能就要用它。
+     */
     public boolean pathBusy(Long projectId, String path) {
-        while (!claimPath(path)) {
-            if (pathHeld(projectId, path)) return true;
-            Thread.onSpinWait(); // 对方刚结束，正在释放
+        if (!StringUtils.hasText(path)) return false;
+        String key = pathKey(path);
+        long deadline = System.nanoTime() + PATH_WAIT_MILLIS * 1_000_000;
+        while (!pathHeld(projectId, path)) {
+            PathClaims before = (PathClaims) org.springframework.transaction.support.TransactionSynchronizationManager.getResource(this);
+            boolean alreadyMine = before != null && pathClaims.get(key) == before;
+            if (claimPath(path)) {
+                if (!pathHeld(projectId, path)) return false;
+                PathClaims mine = (PathClaims) org.springframework.transaction.support.TransactionSynchronizationManager.getResource(this);
+                if (!alreadyMine && mine != null) mine.release(key);
+                return true;
+            }
+            if (System.nanoTime() - deadline > 0) {
+                log.warn("占用者已结束但路径没有释放，这一轮对账跳过: {}", LogSafe.chars(path));
+                return true;
+            }
+            java.util.concurrent.locks.LockSupport.parkNanos(1_000_000); // 对方刚结束，正在释放
         }
-        return pathHeld(projectId, path);
+        return true;
+    }
+
+    private static String projectKey(Long projectId) { return pathKey("projects/" + projectId); }
+
+    /**
+     * 版本操作用：先写盘、后登记，中间不是一个事务。body 期间对账让开整个项目，结束后补一轮；应用自己新建、改名文件不受影响。
+     * 不用对账锁：约定的顺序是「目录锁 → 内容写入锁」，而版本操作已经拿着后者。同一线程可以嵌套，同一项目由版本锁保证只有一笔。
+     */
+    public <T> T holdProject(Long projectId, java.util.function.Supplier<T> body) {
+        String key = projectKey(projectId);
+        PathClaims mine = new PathClaims();
+        PathClaims holder = pathClaims.putIfAbsent(key, mine);
+        if (holder != null) return body.get();
+        mine.keys.add(key);
+        try {
+            return body.get();
+        } finally {
+            mine.end();
+        }
     }
 
     /** 对账要改的路径正被另一个事务使用，留给它结束后的那次对账。 */
@@ -2176,7 +2223,7 @@ public class ProjectFileService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.context.ApplicationEventPublisher events;
 
-    /** 一个事务占住的路径。嵌套的新事务是另一个占用者，所以挂起时要解绑。 */
+    /** 一个事务（或一次版本操作）占住的路径。嵌套的新事务是另一个占用者，所以挂起时要解绑。 */
     private final class PathClaims implements org.springframework.transaction.support.TransactionSynchronization {
         private final List<String> keys = new ArrayList<>();
         private final java.util.Set<Long> waitingProjects = new java.util.HashSet<>();
@@ -2186,6 +2233,10 @@ public class ProjectFileService {
         synchronized boolean reconcileAfter(long projectId) {
             if (!done) waitingProjects.add(projectId);
             return !done;
+        }
+        private void release(String key) {
+            keys.remove(key);
+            pathClaims.remove(key, this);
         }
         private synchronized java.util.Set<Long> finish() {
             done = true;
@@ -2200,6 +2251,9 @@ public class ProjectFileService {
         }
         @Override public void afterCompletion(int status) {
             suspend();
+            end();
+        }
+        private void end() {
             java.util.Set<Long> waiting = finish();
             keys.forEach(key -> pathClaims.remove(key, this));
             if (events != null) waiting.forEach(id -> events.publishEvent(new ReconcileDeferred(id)));

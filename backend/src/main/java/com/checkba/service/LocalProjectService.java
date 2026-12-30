@@ -100,6 +100,22 @@ public class LocalProjectService {
         this.aiMarks = aiMarks;
     }
 
+    /** 重复登记并成一条时，各处引用改指到留下的那条（dev-board#3044）。 */
+    private DuplicateFileRows duplicateRows;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setDuplicateRows(DuplicateFileRows duplicateRows) {
+        this.duplicateRows = duplicateRows;
+    }
+
+    /** 版本操作带进来、还没落定的「不给 AI 看」的文件：上次没走完的，登记好了就在对账末尾落定（dev-board#3044）。 */
+    private com.checkba.version.IncomingFiles incomingFiles;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setIncomingFiles(com.checkba.version.IncomingFiles incomingFiles) {
+        this.incomingFiles = incomingFiles;
+    }
+
     void setVersionLifecycleForTest(com.checkba.version.VersionLifecycleService service) {
         this.versionLifecycleOverride = service;
     }
@@ -442,13 +458,14 @@ public class LocalProjectService {
                 gonePaths.put(f.getId(), path);
             }
         }
-        // 先把「不给 AI 看」记下来再出索引：文件离开又回到原处时要接回来（dev-board#2801）
-        if (aiMarks != null && !gone.isEmpty()) aiMarks.remember(projectId, gone, byId);
+        // 真要出索引时，同一事务里把「不给 AI 看」记下来：文件离开又回到原处时要接回来（dev-board#2801）
+        LocalFolderAiMarks.Vanishing marks = aiMarks == null || gone.isEmpty() ? null : aiMarks.vanishing(projectId, byId);
         for (ProjectFile f : gone) {
             // 父级已先出索引的行会随递归一起带走，这里再调一次回 false（幂等）
             try {
                 if (projectFileService.forgetVanished(projectId, f.getId(), gonePaths.get(f.getId()), ownerId,
-                        row -> missingOnDisk(row, storageResolver.resolve(gonePaths.get(row.getId()))))) {
+                        row -> missingOnDisk(row, storageResolver.resolve(gonePaths.get(row.getId()))),
+                        row -> { if (marks != null) marks.forget(row); })) {
                     changed++;
                 }
             } catch (Exception e) {
@@ -458,6 +475,7 @@ public class LocalProjectService {
         if (changed > 0) {
             log.info("对账完成: project={}, changed={}", projectId, changed);
         }
+        if (incomingFiles != null) incomingFiles.settleIfIdle(projectId);
         return new ReconcileResult(changed, false, stats.truncated, stats.truncatedCount, stats.truncatedCountCapped);
     }
 
@@ -974,7 +992,7 @@ public class LocalProjectService {
     /**
      * 自愈清理：
      * 1) 历史已入库的重型依赖目录（如 {@code node_modules}）及其子孙直接出索引（不碰磁盘）；
-     * 2) 历史因无锁并发打开而产生的同父、同名、同类型存活重复行自动合并（子项归并到留下的那一行：带「不给 AI 看」标记的优先，其次最早创建的；多余壳行删除）。
+     * 2) 历史因无锁并发打开而产生的同父、同名、同类型存活重复行自动合并（留最早创建的那一行，编号不变；子项、标记、设置与各处引用都并过去，见 {@link DuplicateFileRows}；多余的行删除）。
      */
     private static final Long HEAL_ROOT_KEY = 0L;
 
@@ -1014,7 +1032,8 @@ public class LocalProjectService {
         }
 
         List<ProjectFile> reparented = new java.util.ArrayList<>();
-        List<ProjectFile> newlyKeptFromAi = new java.util.ArrayList<>();
+        List<DuplicateFileRows.Joined> joined = new java.util.ArrayList<>();
+        Map<ProjectFile, List<ProjectFile>> merged = new java.util.LinkedHashMap<>();
         java.util.Deque<Long> bfsParents = new java.util.ArrayDeque<>();
         java.util.Set<Long> visitedParents = new java.util.HashSet<>();
         bfsParents.add(HEAL_ROOT_KEY);
@@ -1035,18 +1054,14 @@ public class LocalProjectService {
             }
 
             for (List<ProjectFile> group : liveGroups.values()) {
-                // 留下标了「不给 AI 看」的那条（律师标的优先于推测的），都没标就留最早的
-                group.sort(java.util.Comparator.comparingInt((ProjectFile f) -> ProjectFileAccessService.canAiRead(f) ? 2
-                        : Boolean.TRUE.equals(f.getAiBlockGuessed()) ? 1 : 0).thenComparing(ProjectFile::getId));
+                group.sort(DuplicateFileRows.OLDEST_FIRST);
                 ProjectFile canonical = group.get(0);
                 if (group.size() > 1) {
+                    merged.put(canonical, List.copyOf(group.subList(1, group.size())));
                     for (int i = 1; i < group.size(); i++) {
                         ProjectFile dup = group.get(i);
                         idsToPurge.add(dup.getId());
-                        if (!ProjectFileAccessService.isAiMarked(canonical) && ProjectFileAccessService.isAiMarked(dup)) {
-                            ProjectFileAccessService.inheritAiBlock(canonical, dup);
-                            newlyKeptFromAi.add(canonical);
-                        }
+                        joined.add(new DuplicateFileRows.Joined(canonical, dup));
                         if (Boolean.TRUE.equals(canonical.getIsFolder())) {
                             List<ProjectFile> dupChildren = byParent.getOrDefault(dup.getId(), List.of());
                             for (ProjectFile dc : dupChildren) {
@@ -1074,10 +1089,15 @@ public class LocalProjectService {
         List<Long> purgeList = new java.util.ArrayList<>(idsToPurge);
         try {
             transactionTemplate.executeWithoutResult(status -> {
-                newlyKeptFromAi.forEach(f -> ProjectFileAccessService.storeAiBlock(f, projectFileRepository));
                 if (!validReparented.isEmpty()) {
                     projectFileRepository.saveAll(validReparented);
                 }
+                merged.forEach((kept, dropped) -> DuplicateFileRows.mergeFields(projectFileRepository, kept, dropped));
+                if (duplicateRows != null) {
+                    duplicateRows.repoint(joined);
+                    duplicateRows.rememberMarks(joined);
+                }
+                DuplicateFileRows.repointLoaded(rawRows, joined);
                 for (int i = 0; i < purgeList.size(); i += BATCH_SAVE_CHUNK_SIZE) {
                     List<Long> chunk = purgeList.subList(i, Math.min(i + BATCH_SAVE_CHUNK_SIZE, purgeList.size()));
                     projectFileRepository.deleteAllByIdInBatch(chunk);

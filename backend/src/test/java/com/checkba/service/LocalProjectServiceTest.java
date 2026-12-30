@@ -1179,9 +1179,10 @@ class LocalProjectServiceTest {
         projectFileRepository.saveAndFlush(second);
         check(pid);
         assertEquals(1, projectFileRepository.findByProjectId(pid).size());
-        assertEquals(second.getId(), row(pid, "orig.txt").getId(), "the marked row is the one that stays (dev-board#3044)");
+        assertEquals(first.getId(), row(pid, "orig.txt").getId(), "the oldest row stays, everything points to it (dev-board#3044)");
         assertFalse(ProjectFileAccessService.canAiRead(row(pid, "orig.txt")));
-        assertEquals(MARKED_AT, row(pid, "orig.txt").getAiBlockedAt());
+        assertTrue(row(pid, "orig.txt").getAiBlockedAt().isAfter(MARKED_AT),
+                "the AI could read the file through the unmarked row until now, so conversations up to now count");
     }
 
     @Test

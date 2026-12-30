@@ -376,6 +376,8 @@ public class DdService {
             if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
                 org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {
+                        /** 先删盘、再释放路径占用：反过来对账会把正要删的文件登记进来（dev-board#3044）。 */
+                        @Override public int getOrder() { return LOWEST_PRECEDENCE - 1; }
                         @Override public void afterCompletion(int status) {
                             if (status != STATUS_COMMITTED) {
                                 try { storageServiceFactory.getStorageService().delete(storagePath); }

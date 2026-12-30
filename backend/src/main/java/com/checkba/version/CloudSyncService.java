@@ -120,6 +120,18 @@ public class CloudSyncService {
         this.pendingMergeStore = store;
     }
 
+    /** 取回时带进来的「不给 AI 看」的文件，写盘到登记、裁决期间 AI 读不到（dev-board#3044）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private IncomingFiles incomingFiles;
+
+    public void setIncomingFilesForTest(IncomingFiles incomingFiles) {
+        this.incomingFiles = incomingFiles;
+    }
+
+    private <T> T receive(long projectId, String from, List<String> refs, java.util.function.Supplier<T> body) {
+        return incomingFiles == null ? body.get() : incomingFiles.receive(projectId, from, refs, body);
+    }
+
     /**
      * 取回到自选文件夹（dev-board#1040）用的路径校验与监听挂载。惰性取用：LocalProjectService
      * 的依赖链很长，直接注入容易成环；手工 new 的测试取不到时整条「自选文件夹」路径不可用。
@@ -666,9 +678,13 @@ public class CloudSyncService {
                             "这份案卷在案件库里还是旧格式，请让共享它的人先交一次稿，再来取",
                             "This case file is still in an old format in the library — please have whoever shared it submit a draft first, then pull again"));
                 }
-                manifestService.applyToDatabase(localProjectId, manifest);
-                // C33：提交里有、清单里漏登的文件也要进文件树（dev-board#1866）
-                manifestService.indexTrackedFilesMissingFromTree(localProjectId, "HEAD");
+                long pulledProjectId = localProjectId;
+                receive(pulledProjectId, null, List.of("HEAD"), () -> {
+                    manifestService.applyToDatabase(pulledProjectId, manifest);
+                    // C33：提交里有、清单里漏登的文件也要进文件树（dev-board#1866）
+                    manifestService.indexTrackedFilesMissingFromTree(pulledProjectId, "HEAD");
+                    return null;
+                });
 
                 ProjectRemote remote = new ProjectRemote();
                 remote.setProjectId(localProjectId);
@@ -1774,17 +1790,20 @@ public class CloudSyncService {
         String tipBefore = repoService.resolveRef(projectId, repoService.mainBranch());
         if (repoService.isAncestor(projectId, repoService.mainBranch(), ORIGIN_MASTER)) {
             // 快进：目标状态即真相 → applyToDatabase 全量同步（切线/退回同口径）
-            repoService.fastForwardMainline(projectId, ORIGIN_MASTER);
-            var manifest = manifestService.readAtRef(projectId, "HEAD");
-            if (manifest != null) manifestService.applyToDatabase(projectId, manifest);
-            manifestService.indexTrackedFilesMissingFromTree(projectId, "HEAD"); // C33
+            receive(projectId, "HEAD", List.of(ORIGIN_MASTER), () -> {
+                repoService.fastForwardMainline(projectId, ORIGIN_MASTER);
+                var manifest = manifestService.readAtRef(projectId, "HEAD");
+                if (manifest != null) manifestService.applyToDatabase(projectId, manifest);
+                manifestService.indexTrackedFilesMissingFromTree(projectId, "HEAD"); // C33
+                return null;
+            });
             reportPulled(projectId, conn);
             return new UpdateResult(UpdateStatus.UPDATED, affectedSince(projectId, tipBefore), null, true,
                     keepBothNotes(projectId, tipBefore));
         }
         // 真合并：两条已分叉的线
-        MergeOutcome outcome = repoService.mergeNoCommit(projectId, ORIGIN_MASTER,
-                cloudMergeTitle(), userName, authorEmail(projectId, userId, userName));
+        MergeOutcome outcome = receive(projectId, "HEAD", List.of(ORIGIN_MASTER), () -> repoService.mergeNoCommit(projectId, ORIGIN_MASTER,
+                cloudMergeTitle(), userName, authorEmail(projectId, userId, userName)));
         if (outcome.mergeSha() != null) {
             // ALREADY_UP_TO_DATE：上面两次 isAncestor 判断之间仓库状态变化的边界情况，
             // 没有待提交的合并（mergeNoCommit 的契约，见其 Javadoc）。
@@ -1833,11 +1852,14 @@ public class CloudSyncService {
             String side = cloudSideName(projectId, cloudTip);
             String me = userName == null || userName.isBlank() ? LangText.of("取回的人", "the lawyer who pulled") : userName;
             List<String> kept = new ArrayList<>();
-            for (String path : conflicts) {
-                String copy = sessionService.applyResolution(projectId, path, choices.get(path),
-                        mainTip, cloudTip, side);
-                if (copy != null) kept.add(keptBothSentence(path, copy, me, side));
-            }
+            receive(projectId, "HEAD", List.of(mainTip, cloudTip), () -> {
+                for (String path : conflicts) {
+                    String copy = sessionService.applyResolution(projectId, path, choices.get(path),
+                            mainTip, cloudTip, side);
+                    if (copy != null) kept.add(keptBothSentence(path, copy, me, side));
+                }
+                return null;
+            });
             String title = kept.isEmpty() ? cloudMergeTitle()
                     : LangText.of("取回最新稿 · 两份都留：", "Pull Latest · Kept both: ") + String.join(LangText.of("；", "; "), kept);
             var remote = remoteRepository.findByProjectId(projectId).orElseThrow();
@@ -1862,7 +1884,10 @@ public class CloudSyncService {
                 throw VersionException.userFacing(LangText.of("现在没有等你做选择的文件", "There are no files waiting on your choice right now"));
             }
             requireCloudMergeWindow(projectId, repoService.mergeHeadRef(projectId));
-            repoService.abortMerge(projectId);
+            receive(projectId, "HEAD", List.of(), () -> {
+                repoService.abortMerge(projectId);
+                return null;
+            });
             // 待决记录与合并窗口同寿（同 WorkSessionService.abortAdopt）
             if (pendingMergeStore != null) pendingMergeStore.clear(projectId);
             return LangText.of("这次没有取回，你的内容分毫未动", "Nothing was pulled — your content is untouched");
@@ -1892,14 +1917,17 @@ public class CloudSyncService {
         var cloudManifest = manifestService.readAtRef(projectId, cloudTip);
         String baseSha = repoService.mergeBase(projectId, tipBefore, cloudTip);
         TreeManifest base = baseSha == null ? null : manifestService.readAtRef(projectId, baseSha);
-        if (cloudManifest != null) manifestService.unionApply(projectId, cloudManifest, base);
-        // C33：云端那一侧漏登的文件补成行，这一笔合并提交的清单也就带上了它们
-        manifestService.indexTrackedFilesMissingFromTree(projectId, cloudTip);
-        manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
-        repoService.commitMergeResolution(projectId, title, resolutions,
-                pendingMergeStore == null ? List.of() : pendingMergeStore.all(projectId),
-                ProjectRepoService.MERGE_CONTEXT_CLOUD,
-                userName, authorEmail(projectId, userId, userName));
+        receive(projectId, "HEAD", List.of(cloudTip), () -> {
+            if (cloudManifest != null) manifestService.unionApply(projectId, cloudManifest, base);
+            // C33：云端那一侧漏登的文件补成行，这一笔合并提交的清单也就带上了它们
+            manifestService.indexTrackedFilesMissingFromTree(projectId, cloudTip);
+            manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
+            repoService.commitMergeResolution(projectId, title, resolutions,
+                    pendingMergeStore == null ? List.of() : pendingMergeStore.all(projectId),
+                    ProjectRepoService.MERGE_CONTEXT_CLOUD,
+                    userName, authorEmail(projectId, userId, userName));
+            return null;
+        });
         // 提交成功之后才清：提交失败时记录还在，律师重试一次照样能收尾。
         if (pendingMergeStore != null) pendingMergeStore.clear(projectId);
         boolean landed = false;

@@ -21,10 +21,10 @@ FileController 6
 FileTools 4
 GitProviderSource 1
 ImAgentService 1
+IncomingFiles 2
 InternalRefController 2
 LitigationTimelineTools 7
 LocalFolderAiMarks 2
-LocalProjectService 7
 MobileAssistantService 2
 MobileRelayClientService 8
 OfficeEditTools 4
@@ -127,6 +127,7 @@ LocalCoreContentHttp 3
 LocalCoreContentService 9
 LocalCoreStore 2
 LocalFileStorageService 1
+LocalProjectService 7
 LocalVersionObjectStore 11
 MatterArchiveController 1
 MatterArchiveExportService 4

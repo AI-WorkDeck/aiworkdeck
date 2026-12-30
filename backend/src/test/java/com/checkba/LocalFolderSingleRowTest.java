@@ -300,16 +300,13 @@ class LocalFolderSingleRowTest {
 
     // ---- 以前已经多出来的行 ----
 
-    @Test void oldDuplicatesCollapseOntoTheMarkedRowAndTheFileStays() throws Exception {
-        newRoot();
-        write("重复.txt", "原文");
-        open();
-        ProjectFile first = rowAt("重复.txt");
+    private ProjectFile twinOf(ProjectFile first) {
         ProjectFile twin = new ProjectFile();
         twin.setProjectId(project);
         twin.setUserId(user);
         twin.setIsFolder(false);
         twin.setIsDeleted(false);
+        twin.setParentId(first.getParentId());
         twin.setName(first.getName());
         twin.setFileType("txt");
         twin.setFileSize(first.getFileSize());
@@ -317,15 +314,254 @@ class LocalFolderSingleRowTest {
         twin.setCreatedAt(first.getCreatedAt());
         twin.setUpdatedAt(first.getUpdatedAt());
         twin.setSortOrder(0);
+        return twin;
+    }
+
+    @Autowired com.checkba.service.ProjectAiMessageService messages;
+    @Autowired com.checkba.repository.ProjectAiMessageRepository messageRows;
+    @Autowired com.checkba.repository.ProjectAiMessageAttachmentRepository attachmentRows;
+    @Autowired com.checkba.service.ai.memory.MemoryManager memory;
+    @Autowired com.checkba.repository.MemoryEntryRepository memoryRows;
+    @Autowired com.checkba.repository.RememberedAiMarkRepository remembered;
+
+    /** 早的没标、晚的有标，早的进过对话也抽过记忆，后来还经那条读过一次：并成一条之后 AI 都读不到。 */
+    @Test void joiningKeepsTheOldestRowAndTheAiStillCannotReadWhatCameFromIt() throws Exception {
+        newRoot();
+        write("重复.txt", "原文");
+        open();
+        ProjectFile first = rowAt("重复.txt");
+        ProjectFile twin = twinOf(first);
         twin.setAiBlocked(true);
+        twin.setAiBlockedAt(java.time.LocalDateTime.now().minusDays(2));
+        twin.setClientVisible(true);
+        twin.setMetaJson("{\"source\":\"synthetic\"}");
         long marked = files.save(twin).getId();
+        // 对话附的是没标的那条，时间在另一条标记之后：那时 AI 真的读到了
+        attach("before-join", first.getId());
+        // 另一处引用着被去掉的那条
+        attach("other-row", marked);
+        for (long source : List.of(first.getId(), marked)) {
+            com.checkba.model.entity.MemoryEntry entry = new com.checkba.model.entity.MemoryEntry();
+            entry.setProjectId(project);
+            entry.setMemoryType("FACT");
+            entry.setMemoryKey("k" + source);
+            entry.setMemoryValue("原文里的一句");
+            entry.setSourceFileId(source);
+            memoryRows.save(entry);
+        }
+
         localProjects.reconcileProject(project);
-        assertEquals(List.of(marked), live().stream().map(ProjectFile::getId).toList());
-        assertFalse(ProjectFileAccessService.canAiRead(live().get(0)));
+
+        assertEquals(List.of(first.getId()), live().stream().map(ProjectFile::getId).toList());
+        ProjectFile kept = live().get(0);
+        assertFalse(ProjectFileAccessService.canAiRead(kept));
+        assertEquals(true, kept.getClientVisible());
+        assertEquals("{\"source\":\"synthetic\"}", kept.getMetaJson());
         assertEquals("原文", Files.readString(root.resolve("重复.txt")));
+        assertTrue(messages.attachedBeforeMark("before-join", List.of(kept)));
+        assertTrue(messages.attachedBeforeMark("other-row", List.of(kept)), "the attachment of the dropped row points to the kept one");
+        assertEquals(List.of(), memory.hybridSearch(project, "", null, 10));
+        assertTrue(memoryRows.findAll().stream().filter(m -> Objects.equals(m.getProjectId(), project))
+                .allMatch(m -> first.getId().equals(m.getSourceFileId())));
+    }
+
+    private void attach(String conversation, long file) {
+        com.checkba.model.entity.ProjectAiMessage message = new com.checkba.model.entity.ProjectAiMessage();
+        message.setProjectId(project);
+        message.setUserId(user);
+        message.setConversationId(conversation);
+        message.setRole("user");
+        message.setContent("看一下");
+        message.setCreatedAt(java.time.LocalDateTime.now().minusDays(1));
+        long id = messageRows.save(message).getId();
+        com.checkba.model.entity.ProjectAiMessageAttachment attachment = new com.checkba.model.entity.ProjectAiMessageAttachment();
+        attachment.setMessageId(id);
+        attachment.setFileId(String.valueOf(file));
+        attachment.setName("重复.txt");
+        attachmentRows.save(attachment);
+    }
+
+    /** 对账看着像没了、复查时又在：不能留下「它有标」的记忆，否则律师改回以后标记会自己冒出来。 */
+    @Test void aFileThatTurnsOutToBeThereLeavesNoRememberedMark() throws Exception {
+        newRoot();
+        write("在不在.txt", "原文");
+        open();
+        ProjectFile file = rowAt("在不在.txt");
+        block(file.getId());
+        Path away = temp.resolve("away-" + project);
+        Files.move(root.resolve("在不在.txt"), away);
+        CountDownLatch held = new CountDownLatch(1), go = new CountDownLatch(1);
+        Future<?> app = other.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            service.reserveNewPath("projects/" + project + "/在不在.txt");
+            held.countDown();
+            try { go.await(20, TimeUnit.SECONDS); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+        }));
+        assertTrue(held.await(20, TimeUnit.SECONDS));
+        localProjects.reconcileProject(project);
+        assertEquals(1, live().size(), "the app is busy with it: it stays registered");
+        assertEquals(List.of(), remembered.findByProjectIdAndFileUidIsNull(project));
+        go.countDown();
+        app.get(20, TimeUnit.SECONDS);
+        localProjects.reconcileProject(project);
+        assertEquals(1, remembered.findByProjectIdAndFileUidIsNull(project).size(), "really gone: remembered");
+        Files.move(away, root.resolve("在不在.txt"));
+        localProjects.reconcileProject(project);
+        assertFalse(ProjectFileAccessService.canAiRead(rowAt("在不在.txt")));
+    }
+
+    /** 直接叫它撤下时也一样：应用正占着、或文件其实还在，都不撤，也不先把「它没了」记下来。 */
+    @Test void aRowThatStaysIsNeverRememberedAsGone() throws Exception {
+        newRoot();
+        write("在不在.txt", "原文");
+        open();
+        long id = rowAt("在不在.txt").getId();
+        block(id);
+        String at = "projects/" + project + "/在不在.txt";
+        List<ProjectFile> asked = new ArrayList<>();
+        whileHeld(at, () -> assertNotEquals(Boolean.TRUE, new TransactionTemplate(transactions).execute(
+                tx -> service.forgetVanished(project, id, at, user, row -> true, asked::add)), "the app is busy with it"));
+        assertEquals(List.of(), asked);
+        assertNotEquals(Boolean.TRUE, new TransactionTemplate(transactions).execute(
+                tx -> service.forgetVanished(project, id, at, user, row -> false, asked::add)), "it is still there");
+        assertEquals(List.of(), asked);
+        assertEquals(1, live().size());
+    }
+
+    // ---- 占路径 ----
+
+    /** 同一位置写成反斜杠、多余斜杠或只差大小写，都算同一条；比项目目录还短的路径不能让对账空转。 */
+    @Test void aHeldPathIsRecognisedHoweverItIsWrittenAndNeverSpins() throws Exception {
+        newRoot();
+        open();
+        String root = "projects/" + project;
+        whileHeld(root + "/案卷/Contract.txt", () -> {
+            for (String same : List.of(root + "/案卷/contract.TXT", root + "\\案卷\\Contract.txt", root + "//案卷/Contract.txt/")) {
+                assertTrue(service.pathHeld(project, same), same);
+                assertTrue(busyElsewhere(same), same);
+            }
+            assertFalse(busyElsewhere(root + "/案卷/另一份.txt"));
+        });
+        whileHeld(root + "\\案卷\\乙.txt", () -> assertTrue(busyElsewhere(root + "/案卷/乙.txt")));
+        for (String shorter : List.of("p", root)) whileHeld(shorter, () -> assertTrue(busyElsewhere(shorter), shorter));
+    }
+
+    /** 上面的文件夹正被占用时，对账不能自己占着里面的路径不放：占着的那一方接下来还要用它。 */
+    @Test void backingOffFromAHeldFolderLeavesItsFilesFree() throws Exception {
+        newRoot();
+        open();
+        String folder = "projects/" + project + "/案卷";
+        whileHeld(folder, () -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            assertTrue(service.pathBusy(project, folder + "/甲.txt"));
+            assertFalse(heldFor(folder + "/甲.txt"), "the reconcile kept a claim it backed off from");
+        }));
+    }
+
+    /** 两笔改名互换位置占路径：按同一顺序占，不会互相等到超时。 */
+    @Test void twoRenamesOverTheSamePathsDoNotWaitForEachOther() throws Exception {
+        newRoot();
+        write("甲.txt", "甲");
+        write("乙.txt", "乙");
+        open();
+        long a = rowAt("甲.txt").getId(), b = rowAt("乙.txt").getId();
+        for (int i = 0; i < 20; i++) {
+            CyclicBarrier start = new CyclicBarrier(2);
+            List<Future<String>> both = new ArrayList<>();
+            for (long[] pair : new long[][]{{a, 0}, {b, 1}}) both.add(other.submit(() -> {
+                start.await();
+                try { service.rename(pair[0], pair[1] == 0 ? "乙.txt" : "甲.txt", user); return "renamed"; }
+                catch (IllegalArgumentException e) { return e.getMessage(); }
+            }));
+            for (Future<String> f : both) {
+                String said = f.get(30, TimeUnit.SECONDS);
+                assertTrue(said.contains("同名") || said.contains("already exists"), said);
+            }
+        }
+    }
+
+    // ---- 改名没有成功、正好在对账 ----
+
+    /** 应用把归档里的丁改名并移到根下、还没提交；律师同时在访达里删了大小相同的甲。对账不能把甲这一行认到新位置上去。 */
+    @Test void aReconcileDuringARenameThatRollsBackDoesNotMoveAnotherRowThere() throws Exception {
+        for (boolean commits : new boolean[]{false, true}) {
+            newRoot();
+            write("甲.txt", "同样长");
+            write("归档/丁.txt", "一样长");
+            open();
+            watch.stopWatch(project);
+            long gone = rowAt("甲.txt").getId(), renamed = rowAt("归档/丁.txt").getId();
+            block(renamed);
+            new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                service.rename(renamed, "乙.txt", user);
+                service.move(renamed, null, null, user);
+                try {
+                    Files.delete(root.resolve("甲.txt"));
+                    reconcileElsewhere();
+                    assertEquals(List.of(), other.submit(() -> live().stream()
+                            .filter(f -> f.getName().equals("乙.txt")).toList()).get(30, TimeUnit.SECONDS));
+                } catch (Exception e) { throw new AssertionError(e); }
+                if (!commits) status.setRollbackOnly();
+            });
+            settle();
+            localProjects.reconcileProject(project);
+            assertPlace(renamed, commits ? "乙.txt" : "归档/丁.txt");
+            assertTrue(files.findById(gone).isEmpty());
+            assertSingleRows();
+        }
+    }
+
+    /** 文件夹改名与移动回滚：对账让开，回滚后编号、标记、位置都还是原来的。 */
+    @Test void aReconcileDuringAFolderRenameThatRollsBackKeepsEveryRow() throws Exception {
+        newRoot();
+        write("合同/甲.txt", "甲方");
+        write("归档/旧.txt", "旧");
+        open();
+        long marked = rowAt("合同/甲.txt").getId(), folder = row("合同").getId(), archive = row("归档").getId();
+        block(marked);
+        for (Runnable change : List.<Runnable>of(() -> service.rename(folder, "定稿", user),
+                () -> service.move(folder, archive, null, user), () -> service.rename(marked, "乙.txt", user),
+                () -> service.move(marked, archive, null, user))) {
+            new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                change.run();
+                try { reconcileElsewhere(); } catch (Exception e) { throw new AssertionError(e); }
+                status.setRollbackOnly();
+            });
+            settle();
+            assertPlace(marked, "合同/甲.txt");
+            assertEquals(folder, row("合同").getId());
+            assertSingleRows();
+        }
     }
 
     // ---- 辅助 ----
+
+    /** 另一个没提交的事务占着 path 时跑 body。 */
+    private void whileHeld(String path, Runnable body) throws Exception {
+        CountDownLatch held = new CountDownLatch(1), release = new CountDownLatch(1);
+        Future<?> holder = other.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            service.reserveNewPath(path);
+            held.countDown();
+            try { release.await(60, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }));
+        assertTrue(held.await(30, TimeUnit.SECONDS));
+        try { body.run(); } finally { release.countDown(); }
+        holder.get(30, TimeUnit.SECONDS);
+    }
+    /** 像对账那样在自己的事务里问；5 秒内必须有答案。 */
+    private boolean busyElsewhere(String path) {
+        try {
+            return other.submit(() -> new TransactionTemplate(transactions).execute(status -> service.pathBusy(project, path)))
+                    .get(5, TimeUnit.SECONDS);
+        } catch (TimeoutException e) { throw new AssertionError("still spinning on " + path); }
+        catch (Exception e) { throw new AssertionError(e); }
+    }
+    private boolean heldFor(String path) {
+        try { return other.submit(() -> {
+            // 文件夹本身也被占着，所以只看这一条：别的事务能不能直接占到它
+            return new TransactionTemplate(transactions).execute(status -> {
+                try { service.reserveNewPath(path); return false; } catch (IllegalArgumentException e) { return true; }
+            });
+        }).get(30, TimeUnit.SECONDS); } catch (Exception e) { throw new AssertionError(e); }
+    }
 
     /** work 做完、还没提交时，另一个线程完整跑一轮对账；提交后再跑一轮。 */
     private void whileUncommitted(Runnable work) throws Exception {
