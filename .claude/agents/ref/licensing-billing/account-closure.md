@@ -51,7 +51,7 @@
 - 对方同意邀请后，原负责人在真正注销前仍是项目成员；空间从换人那一刻算在新负责人名下；案件库的交稿令牌换新纪元，接手的那台电脑立即换绑，其他成员重新连接。
 - 桌面端从云端成员名单的 `ownerState` 判断无主（负责人在任时不带这个字段）：改动留在本机并记 `pendingUpload`；`UNVERIFIED` 只说归属正在核对，不给接手按钮。
 - 锁顺序在上面「流程」的项目行之后再加：`project_handover_request` → `ProjectInvitation`。收件人账号行要在发通知之前按 id 升序锁好。
-- 注销页用 `GET /api/account/closure-preview` 逐个列项目：`DELETE_WITH_ACCOUNT`（须本人确认才删）、`SHARED`、`FIRM`、`REVIEW`，带可邀请的同事和最近一份邀请。注销页在官网和手机仓，本仓没有。占用读不到回 null，界面不能当成 0。
+- 注销页用 `GET /api/account/closure-preview` 逐个列项目：`DELETE_WITH_ACCOUNT`（须本人确认才删）、`SHARED`、`FIRM`、`REVIEW`，带可邀请的同事和最近一份邀请。注销页在官网和手机仓，本仓没有。占用读不到回 null，界面不能当成 0。官网注销前用 `POST /api/account/closure-confirmations {projectIds}` 交来本人确认过的项目，记在 `PREPARING` 行里（只留本人名下的，以最后一次为准，空清单即作废）；它不注销、不锁任何东西，之后官网的注销通知登记时沿用。
 - 被邀请人在项目概览里答复（`handoverInvitation` 只随本人的项目详情 / 成员名单返回）；通知只提示，不带跳转目标。
 - 部署：这一部分不能晚于无主禁写上线，否则无主项目没有人能接手。
 
