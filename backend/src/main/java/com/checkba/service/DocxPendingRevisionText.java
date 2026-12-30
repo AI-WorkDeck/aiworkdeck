@@ -137,9 +137,10 @@ public final class DocxPendingRevisionText {
 
     /**
      * One pending change of the file: the words, and the paragraph they stand in with deleted and inserted words both
-     * present. {@code start}/{@code end} are the words' place in {@code paragraph}.
+     * present. {@code start}/{@code end} are the words' place in {@code paragraph}; {@code part} is the package part
+     * ({@code word/header1.xml}) and {@code paragraphNo} tells paragraphs of one part apart.
      */
-    public record Change(boolean deleted, String text, String paragraph, int start, int end) {}
+    public record Change(boolean deleted, String text, String paragraph, int start, int end, String part, int paragraphNo) {}
 
     /**
      * The pending insertions and deletions the file itself records, in reading order; neighbouring runs of the same
@@ -160,7 +161,7 @@ public final class DocxPendingRevisionText {
                 Document doc = parseXml(xml);
                 for (String ns : new String[]{W_NS, W_NS_STRICT}) {
                     NodeList paragraphs = doc.getElementsByTagNameNS(ns, "p");
-                    for (int i = 0; i < paragraphs.getLength(); i++) collectChanges((Element) paragraphs.item(i), changes);
+                    for (int i = 0; i < paragraphs.getLength(); i++) collectChanges((Element) paragraphs.item(i), entry.getName(), i, changes);
                 }
             }
         } catch (Exception e) {
@@ -170,13 +171,13 @@ public final class DocxPendingRevisionText {
         return docx ? changes : null;
     }
 
-    private static void collectChanges(Element paragraph, List<Change> changes) {
+    private static void collectChanges(Element paragraph, String part, int paragraphNo, List<Change> changes) {
         StringBuilder text = new StringBuilder();
         List<int[]> spans = new ArrayList<>();   // {kind, start, end}: 0 plain, 1 inserted, 2 deleted
         collectSpans(paragraph, 0, text, spans);
         for (int[] span : spans) {
             if (span[0] == 0 || text.substring(span[1], span[2]).isBlank()) continue;
-            changes.add(new Change(span[0] == 2, text.substring(span[1], span[2]), text.toString(), span[1], span[2]));
+            changes.add(new Change(span[0] == 2, text.substring(span[1], span[2]), text.toString(), span[1], span[2], part, paragraphNo));
         }
     }
 

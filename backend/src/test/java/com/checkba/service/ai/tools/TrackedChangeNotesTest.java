@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -37,23 +38,24 @@ class TrackedChangeNotesTest {
     private static final String OLD = "第三条 乙方逾期交货的，应按合同总价的20%向甲方支付违约金。";
     private static final String NEW = "第三条 乙方逾期交货的，应按合同总价的5%向甲方支付违约金。";
     private static final String C4 = "第四条 本合同自双方盖章之日起生效。";
-    private static final String DELETED = "已用修订删除，尚未接受：「" + OLD + "」";
+    private static final String DELETED = "正文：删「" + OLD + "」";
+    private static final String ADDED = "正文：加「" + NEW + "」";
     private static final String INSERTED = "修订插入，尚未接受：「" + NEW + "」";
     private static final String WHOLE_INSERTED = "这一段全部是修订插入的文字，尚未接受";
 
     /** What the editor lists when it kept both changes. */
     private static final String BOTH = """
-            {"index":0,"type":"Delete","author":"对方律师","text":"%s\\n","contiguous":false,"paraKey":2,"start":0,"end":0,"paragraph":"%s"},
-            {"index":1,"type":"Insert","author":"对方律师","text":"%s\\n","contiguous":true,"paraKey":2,"start":0,"end":31,"paragraph":"%s"}
+            {"index":0,"type":"Delete","author":"对方律师","text":"%s\\n","contiguous":false,"paraKey":1,"start":0,"end":0,"paragraph":"%s"},
+            {"index":1,"type":"Insert","author":"对方律师","text":"%s\\n","contiguous":true,"paraKey":1,"start":0,"end":31,"paragraph":"%s"}
             """.formatted(OLD, NEW, NEW, NEW);
     /** The same with the paragraph format changes of the second file in between. */
     private static final String BOTH_WITH_FORMAT = """
-            {"index":0,"type":"Delete","author":"对方律师","text":"%s","contiguous":false,"paraKey":2,"start":0,"end":0,"paragraph":"%s"},
-            {"index":1,"type":"ParagraphFormat","author":"对方律师","text":"","contiguous":true,"paraKey":2,"start":0,"end":0,"paragraph":"%s"},
-            {"index":2,"type":"Delete","author":"对方律师","text":"\\n","contiguous":true,"paraKey":2,"start":0,"end":0,"paragraph":"%s"},
-            {"index":3,"type":"Insert","author":"对方律师","text":"%s","contiguous":true,"paraKey":2,"start":0,"end":30,"paragraph":"%s"},
-            {"index":4,"type":"ParagraphFormat","author":"对方律师","text":"%s","contiguous":false,"paraKey":2,"start":0,"end":30,"paragraph":"%s"},
-            {"index":5,"type":"Insert","author":"对方律师","text":"\\n","contiguous":true,"paraKey":2,"start":30,"end":31,"paragraph":"%s"}
+            {"index":0,"type":"Delete","author":"对方律师","text":"%s","contiguous":false,"paraKey":1,"start":0,"end":0,"paragraph":"%s"},
+            {"index":1,"type":"ParagraphFormat","author":"对方律师","text":"","contiguous":true,"paraKey":1,"start":0,"end":0,"paragraph":"%s"},
+            {"index":2,"type":"Delete","author":"对方律师","text":"\\n","contiguous":true,"paraKey":1,"start":0,"end":0,"paragraph":"%s"},
+            {"index":3,"type":"Insert","author":"对方律师","text":"%s","contiguous":true,"paraKey":1,"start":0,"end":30,"paragraph":"%s"},
+            {"index":4,"type":"ParagraphFormat","author":"对方律师","text":"%s","contiguous":false,"paraKey":1,"start":0,"end":30,"paragraph":"%s"},
+            {"index":5,"type":"Insert","author":"对方律师","text":"\\n","contiguous":true,"paraKey":1,"start":30,"end":31,"paragraph":"%s"}
             """.formatted(OLD, NEW, NEW, NEW, NEW, NEW, NEW, NEW, NEW);
 
     private final EditorBridgeService bridge = mock(EditorBridgeService.class);
@@ -82,7 +84,7 @@ class TrackedChangeNotesTest {
         file.setProjectId(7L);
         file.setName("合同.docx");
         when(files.getFile(42L)).thenReturn(file);
-        when(files.getFileBytes(42L)).thenReturn(saved);
+        when(files.getFileBytes(eq(42L), anyInt())).thenReturn(saved);
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < paragraphs.length; i++) {
             text.append(i == 0 ? "" : ",").append("{\"index\":").append(i).append(",\"text\":\"").append(paragraphs[i]).append("\"}");
@@ -101,15 +103,14 @@ class TrackedChangeNotesTest {
         open(framePr(), "", C1, OLD, NEW, C4);
         String raw = tools.doc_get_document_text(null, null);
         JsonNode read = JSON.readTree(raw);
-        assertTrue(read.at("/paragraphs/1/trackedChanges").toString().contains(DELETED), raw);
-        assertTrue(read.at("/paragraphs/2/trackedChanges").toString().contains(INSERTED), raw);
-        assertTrue(read.at("/trackedChanges/uncertain").asText().contains("以 Word 里看到的为准"), raw);
+        String items = read.at("/trackedChanges/uncertainItems").toString();
+        assertTrue(items.contains(DELETED) && items.contains(ADDED), raw);
+        assertTrue(read.at("/trackedChanges/uncertain").asText().contains("以 Word 或 WPS 里看到的为准"), raw);
         // a model answered "rely on what the editor shows", where the lost changes cannot be seen
         assertTrue(read.at("/trackedChanges/uncertain").asText().contains("编辑器里看不到这几处修订，请用 Word 或 WPS 打开原文件核对"), raw);
         assertTrue(raw.indexOf("trackedChanges") < raw.indexOf("paragraphs"), "说明放在正文前面，截断时不丢");
         assertEquals(OLD, read.at("/paragraphs/1/text").asText(), "正文一个字不改");
-        assertFalse(read.at("/paragraphs/0").has("trackedChanges"), raw);
-        assertFalse(read.at("/paragraphs/3").has("trackedChanges"), raw);
+        for (int i = 0; i < 4; i++) assertFalse(read.at("/paragraphs/" + i).has("trackedChanges"), "which paragraph it is cannot be known: " + raw);
     }
 
     @Test
@@ -150,43 +151,48 @@ class TrackedChangeNotesTest {
     @DisplayName("查找、单段、条款、表格、修订清单都带同样的说明")
     void everyReadOfTheOpenDocumentCarriesTheNotes() throws Exception {
         open(framePr(), "", C1, OLD, NEW, C4);
-        when(bridge.executeEditorCommand(eq("find_text_locations"), any())).thenReturn(
-                "{\"success\":true,\"count\":1,\"matches\":[{\"matchIndex\":0,\"text\":\"违约金\",\"paragraph\":\"" + OLD + "\"}]}");
-        when(bridge.executeEditorCommand(eq("get_paragraph"), any()))
-                .thenReturn("{\"success\":true,\"index\":1,\"text\":\"" + OLD + "\",\"sourceFileId\":\"42\"}");
-        when(bridge.executeEditorCommand(eq("get_clauses"), any())).thenReturn(
-                "{\"success\":true,\"clauses\":[{\"no\":\"第三条\",\"title\":\"" + OLD + "\"},{\"no\":\"第三条\",\"title\":\"" + NEW + "\"}]}");
-        when(bridge.executeEditorCommand(eq("get_outline"), any()))
-                .thenReturn("{\"success\":true,\"outline\":[{\"paragraphIndex\":1,\"text\":\"" + OLD + "\"}]}");
-        when(bridge.executeEditorCommand(eq("get_cursor_context"), any()))
-                .thenReturn("{\"success\":true,\"before\":\"\",\"paragraph\":\"" + OLD + "\"}");
-        when(bridge.executeEditorCommand(eq("table_read"), any()))
-                .thenReturn("{\"success\":true,\"cells\":[[\"" + OLD + "\"]]}");
-
-        JsonNode found = JSON.readTree(tools.doc_find_text("违约金", null));
-        assertEquals(1, found.at("/matches/0/matchIndex").asInt());
-        assertTrue(found.at("/matches/0/trackedChanges").toString().contains(DELETED), found.toString());
-        JsonNode clauses = JSON.readTree(tools.doc_get_clauses());
-        assertTrue(clauses.at("/clauses/0/trackedChanges").toString().contains(DELETED), clauses.toString());
-        assertTrue(clauses.at("/clauses/1/trackedChanges").toString().contains(INSERTED), clauses.toString());
-        for (String raw : new String[]{tools.doc_get_paragraph(1), tools.doc_get_outline(), tools.doc_get_cursor_context(),
-                tools.doc_table_read(0, null, null, null), tools.doc_list_revisions()}) {
-            assertTrue(raw.contains(DELETED), raw);
-            assertTrue(JSON.readTree(raw).at("/trackedChanges/uncertain").asText().contains("以 Word 里看到的为准"), raw);
+        reads(OLD, "42");
+        for (String raw : new String[]{tools.doc_find_text("违约金", null), tools.doc_get_clauses(), tools.doc_get_paragraph(1),
+                tools.doc_get_outline(), tools.doc_get_cursor_context(), tools.doc_table_read(0, null, null, null), tools.doc_list_revisions()}) {
+            assertTrue(raw.contains(DELETED) && raw.contains(ADDED), raw);
+            assertTrue(JSON.readTree(raw).at("/trackedChanges/uncertain").asText().contains("以 Word 或 WPS 里看到的为准"), raw);
         }
+        assertEquals(1, JSON.readTree(tools.doc_find_text("违约金", null)).at("/matches/0/matchIndex").asInt());
     }
 
     @Test
-    @DisplayName("开头或结尾是半截段落的文字（光标上下文、跨段选区）也写明")
-    void cutParagraphsAreNamedToo() throws Exception {
-        open(framePr(), "", C1, OLD, NEW, C4);
-        when(bridge.executeEditorCommand(eq("get_cursor_context"), any())).thenReturn(JSON.writeValueAsString(java.util.Map.of(
-                "success", true, "before", OLD.substring(12) + "\n" + NEW.substring(0, 5), "after", C1 + "\n" + OLD.substring(0, 24))));
-        String raw = tools.doc_get_cursor_context();
-        assertTrue(raw.contains(DELETED) && !raw.contains(INSERTED), raw);
-        assertTrue(TrackedChangeNotes.forPassage(OLD.substring(12) + "\n" + C4, framePr()).contains(DELETED));
-        assertTrue(TrackedChangeNotes.forPassage(C1 + "\r\n" + NEW.substring(0, 24), framePr()).contains(INSERTED));
-        assertEquals("", TrackedChangeNotes.forPassage(C1 + "\n" + C4, framePr()));
+    @DisplayName("编辑器显示着的插入：有段号的读法标到段，没有段号的列在最上面并写明段号")
+    void shownInsertionsFollowTheParagraphNumber() throws Exception {
+        open(contract("", ""), BOTH, C1, NEW, C4);
+        reads(NEW, "42");
+        for (String raw : new String[]{tools.doc_get_clauses(), tools.doc_get_outline()}) {
+            JsonNode read = JSON.readTree(raw);
+            assertTrue(read.at(read.has("clauses") ? "/clauses/1/trackedChanges" : "/outline/1/trackedChanges").toString().contains(INSERTED), raw);
+            assertFalse(read.at(read.has("clauses") ? "/clauses/0" : "/outline/0").has("trackedChanges"), raw);
+        }
+        assertTrue(JSON.readTree(tools.doc_get_paragraph(1)).at("/trackedChanges/here").toString().contains(WHOLE_INSERTED));
+        for (String raw : new String[]{tools.doc_find_text("违约金", null), tools.doc_get_cursor_context()}) {
+            assertTrue(JSON.readTree(raw).at("/trackedChanges/inserted/0").asText().contains("段落 1，" + INSERTED), raw);
+            assertFalse(raw.contains("uncertain"), raw);
+        }
+    }
+
+    /** The other reads, as the worker answers them, around the paragraph {@code clause} at number 1. */
+    private void reads(String clause, String fileId) throws Exception {
+        String from = ",\"sourceFileId\":\"" + fileId + "\"}";
+        when(bridge.executeEditorCommand(eq("find_text_locations"), any())).thenReturn(
+                "{\"success\":true,\"count\":1,\"matches\":[{\"matchIndex\":0,\"text\":\"违约金\",\"paragraph\":\"" + clause + "\"}]" + from);
+        when(bridge.executeEditorCommand(eq("get_paragraph"), any()))
+                .thenReturn("{\"success\":true,\"index\":1,\"text\":\"" + clause + "\"" + from);
+        when(bridge.executeEditorCommand(eq("get_clauses"), any())).thenReturn("{\"success\":true,\"clauses\":["
+                + "{\"no\":\"第一条\",\"title\":\"" + C1 + "\",\"startParagraph\":0,\"endParagraph\":0},"
+                + "{\"no\":\"第三条\",\"title\":\"" + clause + "\",\"startParagraph\":1,\"endParagraph\":1}]" + from);
+        when(bridge.executeEditorCommand(eq("get_outline"), any())).thenReturn("{\"success\":true,\"outline\":[{\"paragraphIndex\":0,\"text\":\""
+                + C1 + "\"},{\"paragraphIndex\":1,\"text\":\"" + clause + "\"}]" + from);
+        when(bridge.executeEditorCommand(eq("get_cursor_context"), any()))
+                .thenReturn("{\"success\":true,\"before\":\"\",\"paragraph\":\"" + clause + "\"" + from);
+        when(bridge.executeEditorCommand(eq("table_read"), any()))
+                .thenReturn("{\"success\":true,\"table\":\"表格1\",\"cells\":[[\"" + clause + "\"]]" + from);
     }
 
     @Test
@@ -196,7 +202,7 @@ class TrackedChangeNotesTest {
         DocumentAuditTools audit = new DocumentAuditTools(bridge);
         ReflectionTestUtils.setField(audit, "projectFileService", files);
         String report = audit.doc_audit_structure();
-        assertTrue(report.contains(DELETED) && report.contains("以 Word 里看到的为准"), report);
+        assertTrue(report.contains(DELETED) && report.contains("以 Word 或 WPS 里看到的为准"), report);
     }
 
     @Test
@@ -205,9 +211,10 @@ class TrackedChangeNotesTest {
         open(contract("", ""), "", C1, NEW, C4);
         when(bridge.executeEditorCommand(eq("list_revisions"), any())).thenReturn("{\"error\":\"timeout\"}");
         JsonNode read = readAll();
-        assertTrue(read.at("/trackedChanges/warning").asText().contains("以 Word 里看到的为准"), read.toString());
-        assertTrue(read.at("/paragraphs/1/trackedChanges").toString().contains(INSERTED), read.toString());
-        when(files.getFileBytes(42L)).thenThrow(new IllegalStateException("gone"));
+        assertTrue(read.at("/trackedChanges/warning").asText().contains("以 Word 或 WPS 里看到的为准"), read.toString());
+        assertTrue(read.at("/trackedChanges/uncertainItems").toString().contains(ADDED), read.toString());
+        assertFalse(read.toString().contains("编辑器里看不到"), "whether the editor shows them is not known here: " + read);
+        when(files.getFileBytes(eq(42L), anyInt())).thenThrow(new IllegalStateException("gone"));
         assertTrue(readAll().at("/trackedChanges/warning").asText().contains("没能与原文件核对修订"));
     }
 
@@ -216,7 +223,9 @@ class TrackedChangeNotesTest {
     void fileOfAnotherProjectIsNotRead() throws Exception {
         open(framePr(), "", C1, OLD, NEW, C4);
         ProjectContextHolder.setProjectId("8");
-        assertFalse(readAll().at("/paragraphs/1").has("trackedChanges"));
+        JsonNode read = readAll();
+        assertFalse(read.at("/trackedChanges").has("uncertainItems"), read.toString());
+        org.mockito.Mockito.verify(files, org.mockito.Mockito.never()).getFileBytes(any(), anyInt());
     }
 
     @Test

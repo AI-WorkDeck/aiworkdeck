@@ -1762,7 +1762,8 @@ public class DocumentEditTools implements AgentToolComponent {
     public String doc_list_revisions() {
         log.info("Tool: doc_list_revisions called");
         try {
-            return TrackedChangeNotes.annotateList(editorBridgeService.executeEditorCommand("list_revisions", null), projectFileService);
+            return TrackedChangeNotes.annotateList(editorBridgeService.executeEditorCommand("list_revisions",
+                    java.util.Map.of("limit", TrackedChangeNotes.REVISION_LIMIT)), projectFileService);
         } catch (Exception e) {
             log.error("Failed to list revisions", e);
             return "Error: " + e.getMessage();

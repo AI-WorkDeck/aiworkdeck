@@ -66,10 +66,12 @@ public class DocumentAuditTools implements AgentToolComponent {
         String uncertain = "";
         try {
             String raw = editorBridgeService.executeEditorCommand("list_revisions", Map.of("limit", REVISION_LIMIT));
-            uncertain = TrackedChangeNotes.uncertainLines(paragraphs.stream().map(Paragraph::text).toList(), raw, projectFileService);
+            uncertain = TrackedChangeNotes.recordedLines(read.sourceFileId(), raw, projectFileService);
             JsonNode node = parse(raw);
             if (node == null || node.hasNonNull("error") || !node.path("revisions").isArray()) {
                 revisionNote = "（修订清单读取失败，已跳过：" + head(raw) + "）";
+            } else if (!TrackedChangeNotes.sameFile(read.sourceFileId(), TrackedChangeNotes.fileId(node))) {
+                revisionNote = "（" + TrackedChangeNotes.switched() + "）";   // these are another document's changes
             } else {
                 for (JsonNode rv : node.get("revisions")) {
                     revisions.add(new Revision(rv.path("type").asText(""), rv.path("author").asText(""),
@@ -84,8 +86,13 @@ public class DocumentAuditTools implements AgentToolComponent {
         return uncertain + ContractStructureAudit.run(paragraphs, revisions, revisionNote).render();
     }
 
-    /** 分页读全文的结果：error 非空表示读取失败（文案可直接接在「Error: 」后）；complete=false 表示到页数上限还没读完。 */
-    public record ParagraphRead(List<Paragraph> paragraphs, String error, boolean complete) {
+    /**
+     * 分页读全文的结果：error 非空表示读取失败（文案可直接接在「Error: 」后）；complete=false 表示到页数上限还没读完。
+     * sourceFileId 是编辑器报的来源文件；各页不是同一份时为 {@link #MIXED}，和哪份都对不上。
+     */
+    public record ParagraphRead(List<Paragraph> paragraphs, String error, boolean complete, String sourceFileId) {
+
+        static final String MIXED = "mixed";
 
         /** 日志用：读不成的类别与长度。error 里可能带着正文开头或编辑器原话，不许直接写日志。 */
         public String logReason() {
@@ -105,6 +112,7 @@ public class DocumentAuditTools implements AgentToolComponent {
     public static ParagraphRead readParagraphs(BiFunction<String, Map<String, Object>, String> bridge, int maxPages) {
         List<Paragraph> paragraphs = new ArrayList<>();
         int start = 0;
+        String source = null;
         for (int page = 0; page < maxPages; page++) {
             Map<String, Object> params = new HashMap<>();
             params.put("startParagraph", start);
@@ -114,29 +122,31 @@ public class DocumentAuditTools implements AgentToolComponent {
                 raw = bridge.apply("get_document_text", params);
             } catch (Exception e) {
                 log.error("get_document_text failed", LogSafe.trace(e));
-                return new ParagraphRead(paragraphs, String.valueOf(e.getMessage()), false);
+                return new ParagraphRead(paragraphs, String.valueOf(e.getMessage()), false, source);
             }
             JsonNode node = parse(raw);
             if (node == null) {
-                return new ParagraphRead(paragraphs, UNPARSEABLE + head(raw), false);
+                return new ParagraphRead(paragraphs, UNPARSEABLE + head(raw), false, source);
             }
             if (node.hasNonNull("error")) {
-                return new ParagraphRead(paragraphs, node.get("error").asText(), false);
+                return new ParagraphRead(paragraphs, node.get("error").asText(), false, source);
             }
             JsonNode arr = node.get("paragraphs");
             if (arr == null || !arr.isArray()) {
-                return new ParagraphRead(paragraphs, NO_PARAGRAPHS, false);
+                return new ParagraphRead(paragraphs, NO_PARAGRAPHS, false, source);
             }
+            source = page == 0 || TrackedChangeNotes.sameFile(source, TrackedChangeNotes.fileId(node))
+                    ? TrackedChangeNotes.fileId(node) : ParagraphRead.MIXED;
             int before = paragraphs.size();
             for (JsonNode p : arr) {
                 paragraphs.add(new Paragraph(p.path("index").asInt(paragraphs.size()), p.path("text").asText(""), numbering(p.get("numbering"))));
             }
             if (!node.path("truncated").asBoolean(false) || paragraphs.size() == before) {
-                return new ParagraphRead(paragraphs, paragraphs.isEmpty() ? "文档没有可读的段落" : null, true);
+                return new ParagraphRead(paragraphs, paragraphs.isEmpty() ? "文档没有可读的段落" : null, true, source);
             }
             start = node.path("nextStartParagraph").asInt(paragraphs.size());
         }
-        return new ParagraphRead(paragraphs, paragraphs.isEmpty() ? "文档没有可读的段落" : null, false);
+        return new ParagraphRead(paragraphs, paragraphs.isEmpty() ? "文档没有可读的段落" : null, false, source);
     }
 
     private static ContractStructureAudit.Numbering numbering(JsonNode node) {

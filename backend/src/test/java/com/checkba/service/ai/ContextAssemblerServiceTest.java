@@ -2494,8 +2494,8 @@ class ContextAssemblerServiceTest {
     }
 
     @Test
-    @DisplayName("选区和光标段落里的修订要当场写明，不能让模型当成定稿条款")
-    void selectionAndCursorParagraphNameTheTrackedChangesInTheFile() throws Exception {
+    @DisplayName("选区和光标段落：文件里有修订就附上清单，不判断命中没命中")
+    void selectionAndCursorParagraphCarryTheTrackedChangesOfTheFile() throws Exception {
         String deleted = "第三条 违约金为合同总价的20%。";
         String inserted = "第三条 违约金为合同总价的5%。";
         com.checkba.model.entity.ProjectFile file = new com.checkba.model.entity.ProjectFile();
@@ -2503,7 +2503,7 @@ class ContextAssemblerServiceTest {
         file.setProjectId(88L);
         file.setName("合同.docx");
         when(projectFileService.getFile(123L)).thenReturn(file);
-        when(projectFileService.getFileBytes(123L)).thenReturn(com.checkba.service.ai.tools.TrackedDocx.of(
+        when(projectFileService.getFileBytes(org.mockito.ArgumentMatchers.eq(123L), org.mockito.ArgumentMatchers.anyInt())).thenReturn(com.checkba.service.ai.tools.TrackedDocx.of(
                 "<w:p>" + com.checkba.service.ai.tools.TrackedDocx.del(deleted) + "</w:p><w:p>"
                         + com.checkba.service.ai.tools.TrackedDocx.ins(inserted) + "</w:p>"
                         + "<w:p><w:r><w:t>第四条 本合同自双方盖章之日起生效。</w:t></w:r></w:p>"));
@@ -2515,12 +2515,12 @@ class ContextAssemblerServiceTest {
             item.setName("合同.docx");
             item.setFileType("docx");
             item.setSelectionText(deleted);
-            assertTrue(allText(item).contains("已用修订删除，尚未接受：「" + deleted + "」"), "选区");
+            assertTrue(allText(item).contains("正文：删「" + deleted + "」"), "选区");
             item.setSelectionText(null);
             item.setCursorParagraphText(inserted);
-            assertTrue(allText(item).contains("修订插入，尚未接受：「" + inserted + "」"), "光标段落");
+            assertTrue(allText(item).contains("正文：加「" + inserted + "」"), "光标段落");
             item.setCursorParagraphText("第四条 本合同自双方盖章之日起生效。");
-            assertFalse(allText(item).contains("<tracked_changes>"), "没有修订的段落不加说明");
+            assertTrue(allText(item).contains("<tracked_changes>"), "哪一段有修订不靠文字去猜，清单照附");
             file.setProjectId(99L);
             item.setCursorParagraphText(inserted);
             assertFalse(allText(item).contains("<tracked_changes>"), "别的项目的文件不去读");
