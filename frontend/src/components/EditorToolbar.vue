@@ -1267,7 +1267,7 @@ const EMPTY = () => ({ character: {}, paragraph: {}, view: {}, selection: {}, un
 export default {
   name: 'EditorToolbar',
   components: { ParagraphFormatPanel, SystemFontsPanel },
-  emits: ['visual-review', 'toggle-review', 'toggle-semantic-writing', 'toggle-writing-assistance', 'changed', 'ui-state', 'focus-editor', 'ai-format', 'slideshow', 'not-applied'],
+  emits: ['visual-review', 'toggle-review', 'toggle-semantic-writing', 'toggle-writing-assistance', 'changed', 'ui-state', 'focus-editor', 'return-focus', 'ai-format', 'slideshow', 'not-applied'],
   props: {
     // 文档类型：'writer' | 'calc' | 'impress'（默认 'writer' 保持旧测试兼容）
     docKind: { type: String, default: 'writer' },
@@ -1475,6 +1475,11 @@ export default {
     // checked by the worker itself (the toolbar's refresh also fires for press 1's own selection).
     executor: { handler() { this.pendingResolveIdentifier = null; this.disposeSlideshow(); this.bootstrap() }, immediate: true },
     refreshKey() { this.refresh(!this.menu.startsWith('impress')) },
+    menu(name) {
+      if (name || !this._returnFocusOnClose) return
+      this._returnFocusOnClose = false
+      this.returnFocusSoon()
+    },
     docKind() {
       this.pendingResolveIdentifier = null
       this.disposeSlideshow()
@@ -1499,6 +1504,9 @@ export default {
     document.addEventListener('mousedown', this.onDocMouseDown, true)
     document.addEventListener('keydown', this.onDocKeydown, true)
     window.addEventListener('blur', this.closeMenus)
+    // Native listener: uni rebuilds template events into plain objects without a DOM target (see bindToolbarWheel).
+    this._toolbarClickRoot = this.$el
+    this._toolbarClickRoot?.addEventListener?.('click', this.onToolbarClick, true)
     // v0.49.0 C9-01：popStyle 是打开那一刻的 fixed 快照。分屏开关、标签跨窗格、
     // 左右栏/底栏开合、窗口缩放都会让工具栏换位置，而菜单加速键开分屏、程序化开
     // 右侧文件都不经过上面的 mousedown——弹层悬在另一窗格上，点下去却改的是这份
@@ -1518,6 +1526,7 @@ export default {
     document.removeEventListener('mousedown', this.onDocMouseDown, true)
     document.removeEventListener('keydown', this.onDocKeydown, true)
     window.removeEventListener('blur', this.closeMenus)
+    this._toolbarClickRoot?.removeEventListener?.('click', this.onToolbarClick, true)
     window.removeEventListener('resize', this.closeMenus)
     VIEW_PREFS_HOSTS.delete(this)
   },
@@ -1775,7 +1784,22 @@ export default {
       if (!this.menu) return
       const root = this.$el
       if (root && typeof root.contains === 'function' && root.contains(e.target)) return
+      this._returnFocusOnClose = false // the user went somewhere else
       this.closeMenus()
+    },
+    // dev-board#3109: a click on the toolbar takes the keyboard away from the document, and the keys typed next went
+    // nowhere. Every button gives it back once its own handler has run (a task, not a microtask: this capture listener
+    // runs first). An open menu or card keeps it until it closes; the find box and the fonts panel keep it.
+    onToolbarClick(e) {
+      if (e?.target?.closest?.('.etb-find-layer')) return
+      this.returnFocusSoon()
+    },
+    returnFocusSoon() {
+      setTimeout(() => {
+        if (this._toolbarDisposed || this.systemFontsOpen) return
+        if (this.menu) { this._returnFocusOnClose = true; return }
+        this.$emit('return-focus')
+      }, 0)
     },
     // 单击：刷一次（引擎刷完自己退出）；在双击间隔内再点：升级为常驻；开着时再点：关闭。
     tapFormatPainter() {
