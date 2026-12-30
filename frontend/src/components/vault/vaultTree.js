@@ -51,10 +51,90 @@ export function vaultEntryLabel(row, t) {
     : row.dir ? row.name : row.name.replace(/\.md$/i, '')
 }
 
-/** Display only: clean raw wiki links, root AI Memory/ path, and YAML fence delimiters in snippets/backlinks. */
+const YAML_PAIR_RE = /^([a-z_][a-z0-9_-]{0,39}):[ \t]+("[^"\n]{0,200}"|'[^'\n]{0,200}'|\[[^\]\n]{0,200}\]|[A-Za-z0-9_./@-]{1,80})(?=$|[\s\n]|…)/
+const KNOWN_FM_KEY_RE = /^(?:tags|aliases|source|awd-[a-z-]+):[ \t]+/
+const FM_TAIL_ATOM_RE = /^[A-Za-z0-9_."'\]/-]{1,80}$/
+
+function consumeYamlPairs(str) {
+  let rest = str.trimStart()
+  let count = 0
+  while (count < 20) {
+    const m = YAML_PAIR_RE.exec(rest)
+    if (!m) break
+    rest = rest.slice(m[0].length).trimStart()
+    count++
+  }
+  return { count, rest }
+}
+
+function findStandaloneFence(str, startIdx) {
+  let idx = startIdx
+  while (idx < str.length) {
+    const dash = str.indexOf('---', idx)
+    const dots = str.indexOf('...', idx)
+    const pos = dash >= 0 && (dots < 0 || dash < dots) ? dash : dots
+    if (pos < 0) return null
+    const beforeOk = pos === 0 || /\s/.test(str[pos - 1])
+    const afterPos = pos + 3
+    const afterOk = afterPos === str.length || /\s/.test(str[afterPos])
+    if (beforeOk && afterOk) return { start: pos, end: afterPos }
+    idx = pos + 3
+  }
+  return null
+}
+
+function isYamlFrontMatterHead(head) {
+  if (!head) return true
+  if (FM_TAIL_ATOM_RE.test(head)) return true
+  const direct = consumeYamlPairs(head)
+  if (direct.count > 0 && !direct.rest) return true
+  const firstSpace = head.search(/\s/)
+  if (firstSpace > 0 && firstSpace <= 80) {
+    const afterLead = head.slice(firstSpace).trimStart()
+    const tail = consumeYamlPairs(afterLead)
+    if (tail.count > 0 && !tail.rest) return true
+  }
+  return false
+}
+
+function stripLeadingFrontMatterSnippet(raw) {
+  const s = raw.replace(/^\uFEFF/, '').trimStart()
+  if (!s) return s
+  if ((s.startsWith('---') || s.startsWith('...')) && (s.length === 3 || /\s/.test(s[3]))) {
+    const close = findStandaloneFence(s, 3)
+    if (close) return s.slice(close.end).trimStart()
+    const afterOpen = s.slice(3).trimStart()
+    const { count, rest } = consumeYamlPairs(afterOpen)
+    if (count > 0 && (!rest || rest === '…' || rest.startsWith('#'))) {
+      return rest === '…' ? '' : rest
+    }
+    return afterOpen
+  }
+  if (s.startsWith('…')) {
+    const afterEllipsis = s.slice(1).trimStart()
+    const close = findStandaloneFence(afterEllipsis, 0)
+    if (close && isYamlFrontMatterHead(afterEllipsis.slice(0, close.start).trim())) {
+      return afterEllipsis.slice(close.end).trimStart()
+    }
+    const { count, rest } = consumeYamlPairs(afterEllipsis)
+    if (count > 0 && (!rest || rest === '…' || rest.startsWith('#') || rest.startsWith('---'))) {
+      return rest === '…' ? '' : rest
+    }
+  }
+  if (KNOWN_FM_KEY_RE.test(s)) {
+    const { count, rest } = consumeYamlPairs(s)
+    if (count > 0 && (!rest || rest === '…' || rest.startsWith('#') || rest.startsWith('---'))) {
+      return rest === '…' ? '' : rest
+    }
+  }
+  return s
+}
+
+/** Display only: clean raw wiki links, root AI Memory/ path, and leading YAML frontmatter in snippets/backlinks. */
 export function vaultDisplaySnippet(text, t) {
   let s = String(text || '')
   if (!s) return ''
+  s = stripLeadingFrontMatterSnippet(s)
   s = s.replace(/!?\[\[([^\[\]\n]+)\]\]/g, (_match, rawInner) => {
     let inner = rawInner
     const pipe = inner.indexOf('|')

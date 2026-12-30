@@ -144,6 +144,7 @@ export function vaultMetadataExtensions(label) {
         }
       })
       if (touchesProtected) {
+        if (tr.isUserEvent('move')) return []
         if (!specs.length) return []
         const changes = tr.startState.changes(specs)
         const maxLen = changes.newLength

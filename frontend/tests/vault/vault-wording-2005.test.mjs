@@ -3,9 +3,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { EditorState, Transaction } from '@codemirror/state'
+import { EditorSelection, EditorState, Transaction } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { history, undo } from '@codemirror/commands'
+import { history, moveLineUp, transposeChars, undo } from '@codemirror/commands'
 import { vaultMetadataExtensions, vaultMetadataRange, vaultMetadataBodyStart, toggleVaultMetadata } from '../../src/utils/vaultMetadata.js'
 import { createVaultNoteAdapter } from '../../src/components/vault/vaultNoteAdapter.js'
 import { vaultDisplayPath, vaultEntryLabel, noteFileName, isSystemTeamRulesRow, vaultDisplaySnippet, vaultErrorText } from '../../src/components/vault/vaultTree.js'
@@ -128,6 +128,31 @@ test('ordinary notes and unclosed properties stay visible, remote text refresh r
   assert.equal(decorations(state).length, 0)
 })
 
+test('collapsed metadata blocks Option+Up (moveLineUp) and Ctrl+T (transposeChars) across the boundary', () => {
+  const fm = '---\ntags: [合同]\nawd-review: checked\n---\n'
+  for (const body of ['# 标题\n第一行\n', '# 标题']) {
+    const doc = fm + body
+    let state = EditorState.create({ doc, extensions: vaultMetadataExtensions(() => '标签和来源') })
+    const guard = vaultMetadataBodyStart(state.doc)
+    // Cursor on first body line: Alt+Up (moveLineUp) must be a complete no-op (must not insert --- into body)
+    state = state.update({ selection: EditorSelection.cursor(guard + 2) }).state
+    let dispatches = 0
+    moveLineUp({ state, dispatch: (tr) => { dispatches++; state = tr.state } })
+    assert.equal(state.doc.toString(), doc, `moveLineUp at first body line must not modify doc (${JSON.stringify(body)})`)
+    // Cursor at start of first body line: Ctrl+T (transposeChars) must be a complete no-op (must not insert extra newline)
+    state = state.update({ selection: EditorSelection.cursor(guard) }).state
+    transposeChars({ state, dispatch: (tr) => { dispatches++; state = tr.state } })
+    assert.equal(state.doc.toString(), doc, `transposeChars at body start must not modify doc (${JSON.stringify(body)})`)
+    assert.ok(dispatches >= 2)
+  }
+  // Moving line 2 above line 1 within the body still works normally while collapsed
+  let bodyMove = EditorState.create({ doc: fm + '# 标题\n第一行\n', extensions: vaultMetadataExtensions(() => '标签和来源') })
+  const secondLinePos = bodyMove.doc.toString().indexOf('第一行')
+  bodyMove = bodyMove.update({ selection: EditorSelection.cursor(secondLinePos) }).state
+  moveLineUp({ state: bodyMove, dispatch: (tr) => { bodyMove = tr.state } })
+  assert.equal(bodyMove.doc.toString(), fm + '第一行\n# 标题\n')
+})
+
 test('editing an expanded property changes only the intended bytes', async () => {
   const source = '\uFEFF---\r\ntags: [one]\r\nsource: "sample.docx" # comment\r\n---\r\nBody\r\n'
   let state = EditorState.create({ doc: source, extensions: vaultMetadataExtensions(() => 'Tags and sources') })
@@ -158,6 +183,12 @@ test('all 20 languages use plain main-surface copy and put format details in Lea
   assert.ok(enVault.railLabel.length <= 8, `en-US vault.railLabel must fit rail without ellipsis (got "${enVault.railLabel}")`)
   assert.equal(enVault.tabName, enVault.railLabel, 'en-US rail and page title must match')
   assert.equal(enVault.teamVault, enVault.railLabel, 'en-US rail and sidebar header must match')
+  const enFileTree = (await import('../../src/locales/en-US/fileTree.js')).default
+  for (const key of ['aiAccessVaultTitle', 'aiAccessVaultBlocked', 'aiAccessVaultMaybe', 'aiAccessVaultManualNote', 'aiAccessVaultOpen']) {
+    assert.ok(enFileTree[key], `en-US/fileTree.${key}`)
+    assert.doesNotMatch(enFileTree[key], /Knowledge Base/i, `en-US/fileTree.${key} must use Library instead of Knowledge Base`)
+    assert.match(enFileTree[key], /library/i, `en-US/fileTree.${key} must name Library`)
+  }
   const vaultHome = readFileSync(new URL('../../src/components/vault/VaultHome.vue', import.meta.url), 'utf8')
   assert.match(vaultHome, /:title="displayPath\(n\.path\)"/)
   const vaultMeta = readFileSync(new URL('../../src/utils/vaultMetadata.js', import.meta.url), 'utf8')
@@ -183,6 +214,21 @@ test('system Team rules folder is distinguished, blocked from rename, and snippe
   assert.equal(isSystemTeamRulesRow({ dir: false, path: 'AI Memory', name: 'AI Memory' }), false)
   assert.equal(vaultErrorText({ data: { error: 'system_folder' } }, (k) => k), 'vault.errSystemFolder')
   assert.equal(vaultDisplaySnippet('参见 [[AI Memory/合同审查口径]] 与 [[AI Memory/规范|审核规范]]', t), '参见 团队规矩/合同审查口径 与 审核规范')
-  assert.equal(vaultDisplaySnippet('--- tags: [合同] --- # 标题', t), 'tags: [合同] # 标题')
+  assert.equal(vaultDisplaySnippet('--- tags: [合同] --- # 标题', t), '# 标题')
+  assert.equal(
+    vaultDisplaySnippet('…ew: checked --- # 保密协议审查要点 审查保密期限与违约金上限时，同时参照 [[AI Memory/合同审查口径]]。', t),
+    '# 保密协议审查要点 审查保密期限与违约金上限时，同时参照 团队规矩/合同审查口径。',
+  )
+  assert.equal(vaultDisplaySnippet('…ew: checked # 保密协议审查要点', t), '# 保密协议审查要点')
+  assert.equal(vaultDisplaySnippet('…awd-category: guide awd-review: checked # 保密协议审查要点', t), '# 保密协议审查要点')
+  assert.equal(vaultDisplaySnippet('…checked --- # 标题', t), '# 标题')
+  assert.equal(vaultDisplaySnippet('--- tags: [合同] source: "a.docx"…', t), '')
+  assert.equal(vaultDisplaySnippet('tags: [合同]\nsource: "a.docx"\n# 标题', t), '# 标题')
   assert.equal(vaultDisplaySnippet('---', t), '')
+  // Normal body "Name: content" / "名称：内容" must NOT be deleted
+  assert.equal(vaultDisplaySnippet('名称：内容', t), '名称：内容')
+  assert.equal(vaultDisplaySnippet('赔偿上限：不超过合同总价的 100%。', t), '赔偿上限：不超过合同总价的 100%。')
+  assert.equal(vaultDisplaySnippet('甲方: 某公司，乙方: 另一公司', t), '甲方: 某公司，乙方: 另一公司')
+  assert.equal(vaultDisplaySnippet('Note: liability cap is 100%.', t), 'Note: liability cap is 100%.')
+  assert.equal(vaultDisplaySnippet('…note: review liability cap carefully', t), '…note: review liability cap carefully')
 })

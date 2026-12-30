@@ -35,8 +35,10 @@ function buildBundle() {
   const entry = `
     import { EditorState, Transaction } from '@codemirror/state'
     import { EditorView, keymap, lineNumbers } from '@codemirror/view'
-    import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
+    import { defaultKeymap, history, historyKeymap, indentWithTab, transposeChars } from '@codemirror/commands'
     import { vaultMetadataExtensions } from './src/utils/vaultMetadata.js'
+
+    window.__transposeChars = () => window.__view && transposeChars(window.__view)
 
     window.__mountVaultEditor = (doc, opts = {}) => {
       if (window.__view) { window.__view.destroy(); window.__view = null }
@@ -335,6 +337,28 @@ test('collapsed metadata protects frontmatter in real Chromium across SelectAll+
   await page.keyboard.up(MOD)
   await sleep(80)
   assert.ok((await flushAndRead()).includes('tags: [合同]'), 'Undo after re-expanding must still work normally')
+
+  // 13) Collapsed + Option/Alt+ArrowUp on first body line & Ctrl+T at body start: no --- or extra newline
+  await mount(FM + BODY)
+  await clickLineEnd('# 标题')
+  await page.keyboard.down('Alt')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.up('Alt')
+  await sleep(100)
+  assert.equal(savedLog.length, 0, 'Alt+ArrowUp at first body line must not trigger autosave')
+  assert.equal(await flushAndRead(), FM + BODY, 'Alt+ArrowUp at first body line must not insert --- or alter doc')
+  await page.keyboard.press('Home')
+  await sleep(60)
+  if (process.platform === 'darwin') {
+    await page.keyboard.down('Control')
+    await page.keyboard.press('t')
+    await page.keyboard.up('Control')
+  } else {
+    await page.evaluate(() => window.__transposeChars())
+  }
+  await sleep(100)
+  assert.equal(await flushAndRead(), FM + BODY, 'Ctrl+T at body start must not insert extra newline or alter doc')
 
   assert.deepEqual(pageErrors, [])
 })
