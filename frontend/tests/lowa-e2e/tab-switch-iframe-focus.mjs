@@ -167,6 +167,7 @@ S.state = () => {
 
 const srv = http.createServer((req, res) => {
   res.setHeader('content-type', 'text/html;charset=utf-8')
+  res.setHeader('connection', 'close')
   res.end(req.url === '/guest' ? guestHtml : hostHtml)
 }).listen(0, '127.0.0.1')
 await new Promise((r) => srv.on('listening', r))
@@ -181,7 +182,7 @@ try {
   await page.setViewport({ width: 900, height: 700 })
   const pageErrors = []
   page.on('pageerror', (e) => pageErrors.push(e.message))
-  await page.goto('http://127.0.0.1:' + srv.address().port)
+  await page.goto('http://127.0.0.1:' + srv.address().port, { waitUntil: 'domcontentloaded' })
   await sleep(300)
 
   // 1) Open A by mouse click: iframe focuses cleanly, pendingFg stays false, armed disarms, typing enters A
@@ -253,24 +254,22 @@ try {
   const stMsg = await page.evaluate(() => S.state())
   assert.notEqual(stMsg.focus, 'IFRAME', `clicking host text #msg must NOT snap focus back to iframe: ${JSON.stringify(stMsg)}`)
 
-  // 5) Backgrounded window during switch -> silent, does not steal on return -> first key triggers handoff into B
+  // 5) Backgrounded window during switch (real second tab via bringToFront -> visibilityState='hidden', hasFocus=false)
+  //    -> silent, does not steal on return -> first key triggers handoff into B
+  const otherPage = await br.newPage()
+  await otherPage.bringToFront()
+  await sleep(250)
   await page.evaluate(() => {
     S.clear()
-    const orig = document.hasFocus.bind(document)
-    window.__origHasFocus = orig
-    document.hasFocus = () => false
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur()
     S.go('B')
   })
-  await sleep(250)
+  await sleep(300)
   const stBg = await page.evaluate(() => S.state())
   assert.equal(stBg.armed, true, `background switch must keep handoff armed: ${JSON.stringify(stBg)}`)
   assert.equal(stBg.toasts.length, 0, `background switch must be silent: ${JSON.stringify(stBg)}`)
-  await page.evaluate(() => {
-    delete document.hasFocus
-    window.dispatchEvent(new Event('focus'))
-  })
-  await sleep(150)
+  await page.bringToFront()
+  await sleep(250)
   const stAfterFg = await page.evaluate(() => S.state())
   assert.notEqual(stAfterFg.focus, 'IFRAME', `returning to foreground must NOT proactively steal focus: ${JSON.stringify(stAfterFg)}`)
   // First key on BODY triggers handoff delivery and focuses B
@@ -280,6 +279,7 @@ try {
   assert.equal(stFg.B, 'fg', `typing after returning from background must deliver 'fg' into B: ${JSON.stringify(stFg)}`)
   assert.equal(stFg.A, '', `typing after returning from background must not leak into A: ${JSON.stringify(stFg)}`)
   assert.equal(stFg.focus, 'IFRAME', `first key after foreground return must hand focus to B: ${JSON.stringify(stFg)}`)
+  await otherPage.close()
   await page.click('#tA')
   await sleep(250)
 

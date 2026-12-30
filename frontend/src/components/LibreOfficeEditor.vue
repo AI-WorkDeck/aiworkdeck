@@ -2439,8 +2439,10 @@ export default {
             this._inputHandoff?.noteEditorFocused?.(this.webviewEl, () => this.isEditorInputActive())
             if (typeof document !== 'undefined' && document.activeElement && document.activeElement !== this.webviewEl) {
               const tag = String(document.activeElement.tagName || '').toUpperCase()
-              if (tag === 'IFRAME' || tag === 'WEBVIEW') {
-                try { this.webviewEl.focus?.() } catch (_) {}
+              if (tag === 'IFRAME') {
+                try {
+                  if (this.webviewEl.contentDocument?.hasFocus?.()) this.webviewEl.focus?.()
+                } catch (_) {}
               }
             }
           }
