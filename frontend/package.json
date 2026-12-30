@@ -100,6 +100,7 @@
     "test:lowa-final-view-joined-delete": "node tests/lowa-e2e/final-view-joined-delete.mjs",
     "test:lowa-final-view-undo": "node tests/lowa-e2e/final-view-undo.mjs",
     "test:lowa-margin-undo-review-marks": "node tests/lowa-e2e/margin-undo-review-marks.mjs",
+    "test:lowa-review-selection": "node tests/lowa-e2e/review-selection.mjs",
     "test:lowa-sliced-replace-interleave": "node tests/lowa-e2e/sliced-replace-interleave.mjs",
     "test:lowa-final-view-text-safety": "node tests/lowa-e2e/final-view-text-safety.mjs",
     "test:lowa-doc-read-tables": "node tests/lowa-e2e/doc-read-tables.mjs",

@@ -996,14 +996,14 @@ public class AccountDeletionExecutorTest {
         Long own = project(p.id, "CASE");
         byte[] mine = Files.readAllBytes(write(file(own, "scan.pdf"), "synthetic scan " + own)), other = ("another scan " + own).getBytes(StandardCharsets.UTF_8);
         var recognised = new com.checkba.service.ocr.OcrResultCache(root.toAbsolutePath().resolve(".ocr-cache"), 300);
-        recognised.put(mine, "cloud", "synthetic text");
-        recognised.put(mine, "local", "synthetic text");
-        recognised.put(other, "cloud", "synthetic text");
+        recognised.put(own, mine, "cloud", "synthetic text");
+        recognised.put(own, mine, "local", "synthetic text");
+        recognised.put(own + 1_000_000, other, "cloud", "synthetic text");
         deletion.deleteAccount(p.id, List.of(own));
         later();
-        assertNull(recognised.get(mine, "cloud"));
-        assertNull(recognised.get(mine, "local"));
-        assertNotNull(recognised.get(other, "cloud"));
+        assertNull(recognised.get(own, mine, "cloud"));
+        assertNull(recognised.get(own, mine, "local"));
+        assertNotNull(recognised.get(own + 1_000_000, other, "cloud"));
     }
 
     private UserFeedback feedback(Person who, String status, Map<String, Object> more) throws IOException {
