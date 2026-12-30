@@ -19,6 +19,7 @@ import com.checkba.version.ProjectTreeManifestService;
 import com.checkba.version.TreeManifest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -59,7 +60,10 @@ class AiBlockedPersistenceJpaTest {
     private ProjectFileService service;
     private SensitiveController redaction;
 
+    private ProjectFileAccessService before;
+
     @BeforeEach void setup() {
+        before = ProjectFileAccessService.decideSources(null); // the one a kept test context left asks another database
         Project p = new Project();
         p.setName("Synthetic"); p.setProjectType("OTHER"); p.setListedCompanyName(""); p.setTargetCompanyName(""); p.setUserId(9L);
         project = projects.saveAndFlush(p).getId();
@@ -83,6 +87,8 @@ class AiBlockedPersistenceJpaTest {
         when(users.findById(9L)).thenReturn(Optional.of(owner));
         redaction = new SensitiveController(new SensitiveService(), factory, service, members, new ProjectFileAccessService(members, users, files));
     }
+
+    @AfterEach void restore() { ProjectFileAccessService.decideSources(before); }
 
     private ProjectFile stored(Long parent, String name, byte[] content) {
         ProjectFile f = new ProjectFile();
