@@ -773,27 +773,53 @@ class NewFileCloudSpaceTest {
 
     @ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({"Contract.txt,contract.txt", "R\u00e9sum\u00e9.txt,Re\u0301sume\u0301.txt"})
-    @DisplayName("同时新建两个只差大小写、或只差 Unicode 组合写法的名字：磁盘不区分时也各占各的文件")
+    @DisplayName("同时新建两个只差大小写、或只差 Unicode 组合写法的名字：磁盘不区分时也各占各的文件（Linux 同样执行不跳过）")
     void namesTheDiskTreatsAsOneKeepBothContents(String first, String second) throws Exception {
         assertNotEquals(first, second);
         Path probe = Files.createFile(dir.resolve(first));
         boolean oneFile = Files.exists(dir.resolve(second));
         Files.delete(probe);
-        org.junit.jupiter.api.Assumptions.assumeTrue(oneFile, "这块盘把两种写法当成两个文件");
-        inBothDeployments(() -> {
-            for (int k = 0; k < ROUNDS; k++) {
-                if (!quotaService.isEnabled()) bothWriteBeforeEitherCommits();
-                List<Object> made = together(() -> create(first, "0", ProjectFileService.ConflictPolicy.RENAME),
-                        () -> create(second, "1", ProjectFileService.ConflictPolicy.RENAME));
-                for (int n = 0; n < 2; n++) {
-                    ProjectFile one = assertInstanceOf(ProjectFile.class, made.get(n), "第 " + k + " 轮：" + made.get(n));
-                    assertEquals("" + n, new String(service.getFileBytes(one.getId()), StandardCharsets.UTF_8), "第 " + k + " 轮内容被盖掉");
+        // 在区分大小写的 Linux 盘上用 storage 替身模拟“大小写/Unicode 组合等价即同一物理文件”，使两条用例在 Linux CI 中真实执行而不跳过（dev-board#2706）
+        if (!oneFile) {
+            String firstKey = "projects/" + project + "/" + first;
+            String secondKey = "projects/" + project + "/" + second;
+            doAnswer(inv -> {
+                String k = inv.getArgument(0);
+                if (firstKey.equals(k) || secondKey.equals(k)) {
+                    return Boolean.TRUE.equals(inv.callRealMethod())
+                            || Files.exists(root.resolve(firstKey.equals(k) ? second : first));
                 }
-                assertEquals(2, rows().size());
-                assertEveryRowHasItsOwnFile();
-                clearFiles();
-            }
-        });
+                return inv.callRealMethod();
+            }).when(storage).exists(anyString());
+            doAnswer(inv -> {
+                String a = inv.getArgument(0), b = inv.getArgument(1);
+                if ((firstKey.equals(a) && secondKey.equals(b)) || (secondKey.equals(a) && firstKey.equals(b))) return true;
+                return inv.callRealMethod();
+            }).when(storage).isSameFile(anyString(), anyString());
+        }
+        try {
+            inBothDeployments(() -> {
+                for (int k = 0; k < ROUNDS; k++) {
+                    if (!quotaService.isEnabled()) bothWriteBeforeEitherCommits();
+                    List<Object> made = together(() -> create(first, "0", ProjectFileService.ConflictPolicy.RENAME),
+                            () -> create(second, "1", ProjectFileService.ConflictPolicy.RENAME));
+                    for (int n = 0; n < 2; n++) {
+                        ProjectFile one = assertInstanceOf(ProjectFile.class, made.get(n), "第 " + k + " 轮：" + made.get(n));
+                        assertEquals("" + n, new String(service.getFileBytes(one.getId()), StandardCharsets.UTF_8), "第 " + k + " 轮内容被盖掉");
+                    }
+                    assertEquals(2, rows().size());
+                    // 两条登记即使按 NFC + 小写归一也必须是不同路径（证明 claimPath 在区分大小写的盘上同样防止碰撞）
+                    var folded = rows().stream()
+                            .map(r -> java.text.Normalizer.normalize(r.getFilePath(), java.text.Normalizer.Form.NFC).toLowerCase(java.util.Locale.ROOT))
+                            .collect(java.util.stream.Collectors.toSet());
+                    assertEquals(2, folded.size(), "归一路径发生碰撞：" + rows().stream().map(ProjectFile::getFilePath).toList());
+                    assertEveryRowHasItsOwnFile();
+                    clearFiles();
+                }
+            });
+        } finally {
+            if (!oneFile) reset(storage);
+        }
     }
 
     @ParameterizedTest
@@ -809,12 +835,77 @@ class NewFileCloudSpaceTest {
                 assertEveryRowHasItsOwnFile();
                 var all = new StringBuilder();
                 for (ProjectFile f : rows()) all.append(new com.checkba.service.DocumentTextService(storages).extractText(f));
-                // 官方云里 write_file 可能排在前一个提交之后才开始：那是对同一份文件的更新，不是并发新建
-                if (overlapping || route.file.endsWith(".docx")) assertEquals(2, rows().size());
-                if (rows().size() == 2) assertTrue(all.toString().contains("MARK0") && all.toString().contains("MARK1"), "第 " + k + " 轮少了一份：" + all);
+                assertEquals(2, rows().size(), "第 " + k + " 轮登记条数不对：" + rows().stream().map(ProjectFile::getName).toList());
+                assertTrue(all.toString().contains("MARK0") && all.toString().contains("MARK1"), "第 " + k + " 轮少了一份：" + all);
                 clearFiles();
             }
         });
+    }
+
+    @Test
+    @DisplayName("官方云：两个会话都在对方提交前开始写同一个新文件名，两份内容都在；提交后再写则就地覆盖")
+    void officialCloudConcurrentWriteBeforeCommitKeepsBothAndSequentialOverwrites() throws Exception {
+        assertTrue(quotaService.isEnabled());
+        space(CloudStorageQuotaService.PRO_BYTES);
+        var firstBeforeCommit = new java.util.concurrent.CountDownLatch(1);
+        var letFirstCommit = new java.util.concurrent.CountDownLatch(1);
+        var firstCall = new java.util.concurrent.atomic.AtomicBoolean(true);
+        doAnswer(inv -> {
+            if (firstCall.compareAndSet(true, false)) {
+                firstBeforeCommit.countDown();
+                assertTrue(letFirstCommit.await(15, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            return null;
+        }).when(sessions).onChangeSignal(anyLong(), anyLong(), any());
+
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var secondThread = new java.util.concurrent.atomic.AtomicReference<Thread>();
+        var secondStarted = new java.util.concurrent.CountDownLatch(1);
+        try {
+            var f1 = pool.submit(() -> {
+                ProjectContextHolder.setProjectId(String.valueOf(project));
+                try { return write(Route.TEXT_ROOT, "MARK0"); }
+                finally { ProjectContextHolder.clear(); }
+            });
+            assertTrue(firstBeforeCommit.await(15, java.util.concurrent.TimeUnit.SECONDS), "第一个请求应已写完盘但尚未提交");
+            var f2 = pool.submit(() -> {
+                secondThread.set(Thread.currentThread());
+                ProjectContextHolder.setProjectId(String.valueOf(project));
+                secondStarted.countDown();
+                try { return write(Route.TEXT_ROOT, "MARK1"); }
+                finally { ProjectContextHolder.clear(); }
+            });
+            assertTrue(secondStarted.await(15, java.util.concurrent.TimeUnit.SECONDS));
+            // 等第二个请求执行完锁前同名查询并在所有者行锁上等待（此时第一个请求尚未提交）
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+            while (System.nanoTime() < deadline) {
+                Thread t = secondThread.get();
+                if (t != null && (t.getState() == Thread.State.WAITING || t.getState() == Thread.State.TIMED_WAITING
+                        || t.getState() == Thread.State.BLOCKED)) break;
+                Thread.sleep(5);
+            }
+            letFirstCommit.countDown();
+            String out1 = assertInstanceOf(String.class, f1.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            String out2 = assertInstanceOf(String.class, f2.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue(success(out1), out1);
+            assertTrue(success(out2), out2);
+            assertEquals(2, rows().size(), "两个并发新建必须留下 2 份登记");
+            assertEveryRowHasItsOwnFile();
+            var all = new StringBuilder();
+            for (ProjectFile f : rows()) all.append(new com.checkba.service.DocumentTextService(storages).extractText(f));
+            assertTrue(all.toString().contains("MARK0") && all.toString().contains("MARK1"), "少了一份内容：" + all);
+
+            // 提交后再顺序写同名文件：应对已有文件就地覆盖，不新增第三份
+            reset(sessions);
+            String out3 = assertInstanceOf(String.class, write(Route.TEXT_ROOT, "MARK2"));
+            assertTrue(success(out3), out3);
+            assertEquals(2, rows().size(), "对已有文件顺序再写应就地覆盖");
+            assertTrue(Files.readString(root.resolve("稿.txt")).contains("MARK2"));
+            clearFiles();
+        } finally {
+            letFirstCommit.countDown();
+            pool.shutdownNow();
+        }
     }
 
     @Test
@@ -883,6 +974,39 @@ class NewFileCloudSpaceTest {
             assertEquals("原内容", new String(service.getFileBytes(rows().get(0).getId()), StandardCharsets.UTF_8));
             clearFiles();
         }
+    }
+
+    @Test
+    @DisplayName("非官方云：同名文件在 writeFileContent 第二次查磁盘窗口内提交，不误报只差大小写且保留两份内容")
+    void concurrentExactNameCommitDuringSecondDiskCheckInLocalModeKeepsBothFiles() throws Exception {
+        quotaOff(() -> {
+            for (Long parent : new Long[]{null, folder}) {
+                var hits = new java.util.concurrent.atomic.AtomicInteger();
+                var injected = new java.util.concurrent.atomic.AtomicBoolean(false);
+                doAnswer(inv -> {
+                    String path = inv.getArgument(0);
+                    // 第 1 次是 FileTools 锁外预检，第 2 次是 writeFileContent 事务内检查；在第 2 次窗口内由独立事务提交同名文件
+                    if (path != null && path.endsWith("/稿.txt") && hits.incrementAndGet() == 2
+                            && injected.compareAndSet(false, true)) {
+                        var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
+                        tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                        tx.executeWithoutResult(s -> service.createFileWithContent(project, parent, "稿.txt", "txt", 1L,
+                                ProjectFileService.ConflictPolicy.FAIL, "第一份".getBytes(StandardCharsets.UTF_8), null));
+                    }
+                    return inv.callRealMethod();
+                }).when(storage).exists(anyString());
+                String out = tools.write_file("稿.txt", "第二份", project, parent, null, null);
+                doCallRealMethod().when(storage).exists(anyString());
+                assertTrue(injected.get(), "测试钩子必须命中第二次（writeFileContent 内）查磁盘窗口");
+                assertTrue(success(out), "完全同名并发新建不应误报只差大小写：" + out);
+                assertEquals(2, rows().size(), "两份并发新建应各自落盘登记");
+                assertEveryRowHasItsOwnFile();
+                var all = new StringBuilder();
+                for (ProjectFile f : rows()) all.append(new String(service.getFileBytes(f.getId()), StandardCharsets.UTF_8));
+                assertTrue(all.toString().contains("第一份") && all.toString().contains("第二份"), "缺少内容：" + all);
+                clearFiles();
+            }
+        });
     }
 
     @Test

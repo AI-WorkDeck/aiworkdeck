@@ -100,6 +100,8 @@ class MobileRelayLandingTest {
     private volatile String commands = "[]";
     /** 为真时云端不认「已收到」的回执，同一份留在云端等下一轮。 */
     private volatile boolean ackRefused;
+    /** 清单里的大小在返回时按当时的正文现算，与真服务器一致。 */
+    private static final String SIZE = "@size@";
     /** 云端这一次给的内容。 */
     private volatile byte[] offered = RECEIVED;
     /** 不为空时：下一次登记不成功，抛错前先做这一步（参数是登记的入参）。 */
@@ -190,8 +192,8 @@ class MobileRelayLandingTest {
             if (path.endsWith("/ack")) acked.add(path);
             String json = switch (path) {
                 case "/api/auth/awdk-login" -> "{\"code\":0,\"data\":{\"token\":\"awdt_test\",\"userId\":3,\"username\":\"awd_x\"}}";
-                case "/api/mobile/inbox" -> inbox;
-                case "/api/mobile/transfer/commands" -> "{\"code\":0,\"commands\":" + commands + ",\"hot\":false}";
+                case "/api/mobile/inbox" -> inbox.replace(SIZE, "" + offered.length);
+                case "/api/mobile/transfer/commands" -> "{\"code\":0,\"commands\":" + commands.replace(SIZE, "" + offered.length) + ",\"hot\":false}";
                 case "/api/mobile/conversations" -> "[]";
                 case "/api/mobile/transfer/5" -> "{\"code\":0,\"transfer\":{\"status\":\"" + transferStatus
                         + "\",\"fileName\":\"合同.docx\",\"fileSize\":" + offered.length + "}}";
@@ -210,13 +212,13 @@ class MobileRelayLandingTest {
 
     private void offerCapture(String mediaId) {
         inbox = "[{\"id\":21,\"projectKey\":\"" + projectId + "\",\"clientMediaId\":\"" + mediaId + "\","
-                + "\"fileName\":\"现场.jpg\",\"mediaType\":\"image\",\"fileSize\":" + RECEIVED.length + ","
+                + "\"fileName\":\"现场.jpg\",\"mediaType\":\"image\",\"fileSize\":" + SIZE + ","
                 + "\"capturedAt\":\"2026-10-10T10:00:00\"}]";
     }
 
     private void offerTransfer() {
         commands = "[{\"id\":3,\"kind\":\"PUSH\",\"projectKey\":\"" + projectId + "\",\"fileName\":\"报告.docx\",\"fileSize\":"
-                + RECEIVED.length + "}]";
+                + SIZE + "}]";
     }
 
     /** 恰好登记一份：名字是定好的那个，登记的路径读出来就是刚收到的内容。 */
