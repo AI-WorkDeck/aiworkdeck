@@ -47,6 +47,7 @@ class ProjectReadOnlyEndpointsTest {
             Map.entry("ProjectFileController.delete", CLEANING),
             Map.entry("ProjectFileController.batchDelete", CLEANING),
             Map.entry("ProjectFileController.permDelete", CLEANING),
+            Map.entry("ProjectFileController.labelExportedPdf", READS),
             Map.entry("SearchController.search", READS),
             Map.entry("TagController.createTag", NEW_ROWS),
             Map.entry("VaultController.importPreview", READS),
