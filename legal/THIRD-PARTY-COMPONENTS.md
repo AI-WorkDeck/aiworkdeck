@@ -146,6 +146,7 @@ Packaging: `desktop/scripts/prepare-python-service.js` installs each service's `
 | CPython 3.11.12 (python-build-standalone 20250409) | PSF-2.0 | Shared by the four Python services and litviz; `desktop/scripts/prepare-python-service.js`. |
 | org.bytedeco javacv/ffmpeg/opencv/tesseract 1.5.10 | Apache-2.0 wrappers; FFmpeg natives LGPL-3.0-or-later | In the backend jar. |
 | mysql-connector-j 9.7.0 | GPL-2.0 with Universal FOSS Exception | Only the MySQL team-server profile (`application-prod.yml`) uses it. |
+| H2 Database 2.3.232 | MPL-2.0 or EPL-1.0 | Local database of the desktop app. **Modified**: `MVStore` and `MVMap`; the changed source is in this repository under `backend/src/main/java/org/h2/mvstore/`, the reason and the changes in `UPSTREAM.md` §9. The rest of the library is the unmodified release. |
 | hibernate-core 6.6.53, openhtmltopdf 1.0.10 | LGPL-2.1 | Used unmodified as libraries. |
 | com.maxmind.db:maxmind-db 4.2.0 | Apache-2.0 | Reads a country database file on a server. No database is shipped; our own server uses DB-IP "IP to Country Lite" (CC BY 4.0). |
 | Playwright driver bundle 1.43.0 | Apache-2.0 (includes Node.js, MIT) | Browser automation. |
