@@ -35,7 +35,7 @@ PluginHostImpl 3
 PptxTools 6
 ProjectFileAccessService 2
 ProjectFileController 2
-ProjectFileService 22
+ProjectFileService 24
 ProjectFileTextExtractor 3
 ProjectRagService 1
 ProjectTreeManifestService 1
@@ -103,6 +103,7 @@ WebTools 1
 [loads only what the feature wrote itself, or the page layout without the text]
 AiDocxExportService 1
 DocxProfileReader 2
+ExtractionStaging 6
 ImageAssetTools 2
 LitigationPngService 1
 LitigationVisualPanelService 8

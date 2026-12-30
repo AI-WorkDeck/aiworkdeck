@@ -95,6 +95,7 @@ public final class ProjectDeletionRetention {
             Map.entry("目录 mirror-previous", "删"),
             Map.entry("目录 checkpoints", "删：按这个案卷的会话"),
             Map.entry("目录 .mobile-directory-purge", "没有案卷内容：等着通知云端的编号，通知完就删"),
+            Map.entry("目录 .awd-extract", "到期删：正在解压的压缩包写了哪些文件，只有名称没有内容；解压一结束就删，被强行结束的下次启动删，案卷已经不在也一样"),
             Map.entry("目录 .ocr-cache", "未随案卷删：识别过的扫描件文字，按文件内容取名，认不出属于哪个案卷；全机最多 300 条，旧的先删"),
             Map.entry("目录 orphaned", "留：别的数据库留下的旧目录，启动时移到一边等用户自己决定"),
             Map.entry("目录 feedback", "留：用户提交的反馈，规定不删"),

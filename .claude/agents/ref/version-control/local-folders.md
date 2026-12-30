@@ -26,8 +26,13 @@
 - **对账让开应用正在用的路径**。应用写盘前经 `claimPath` / `requirePath` / `reserveNewPath` 占住路径到事务结束。对账新建行、认外部改名、出索引之前先问 `ProjectFileService.pathBusy` / `pathHeld`（含上级文件夹）；被占就跳过，并在占用者身上登记，对方提交或回滚后发 `ReconcileDeferred`，`LocalRootWatchService` 再对一次账。**新增「先写盘后登记」的路径，不占住就会重复。**
 - **落库前重查**。`saveFilesBatchSafely` / `saveFoldersBatchSafely` 在自己的事务里先占路径再查同一位置的在用行，已有就不建；文件夹用已有那条继续往下走。出索引用五参 `forgetVanished`：先占路径，再读最新的行判一次。
 - **文件已写好再来登记**（`createFile` / `createAiBlockedFile` / `registerFile` 带 `filePath`）：对账先登记了的，沿用那一条（编号与标记不变）。只认 `metaJson` 为空、同父同名同路径的行；带着 `metaJson` 的仍按同名报错。
-- **已经多出来的旧行**：`healExistingRows` 与 `OrphanParentReconciler` 留**最早那条，编号不变**（对话附件、记忆来源、标签、任务、证据链都按编号指过来，「不给 AI 看」对旧对话的拦截也按编号认）。`DuplicateFileRows.mergeFields` 把其余几条的标记和设置并进来：「不给 AI 看」任一有就有，律师标的压过推测的；标记时间在并之前还有一条 AI 读得到时取现在，否则取最晚的；客户可见任一是就是（撤回操作没有留痕，查不到）；恢复材料、`metaJson` 等留下的为空才继承。都不碰磁盘。
-- **引用改指**：`DuplicateFileRows.repoint` 与去掉多余行在同一事务。哪些表改指、哪些不改和原因都写在那个类的 `BY_ID` / `ONE_PER_FILE` / `BY_UID` / `ID_LISTS` / `LEFT`；表格审阅插件文档里的 `row:<文件>`、`rv:<文件>:<列>` 一起改。**新实体加了指向文件的字段要登记进去**，`DuplicateFileRowsTest` 对着全部实体核对。活动流水、审计、消息中心、来源快照这类历史记录不改。
+- **已经多出来的旧行**：`healExistingRows` 与 `OrphanParentReconciler` 留**最早那条，编号不变**（对话附件、记忆来源、标签、任务、证据链都按编号指过来，「不给 AI 看」对旧对话的拦截也按编号认）。`DuplicateFileRows.mergeFields` 把其余几条的标记和设置并进来：「不给 AI 看」任一有就有，律师标的压过推测的；标记时间在并之前还有一条 AI 读得到时取现在，否则取最晚的；客户可见要每一条都可见才留（撤回没有留痕；宁可让律师重新打开，也不把撤回的文件再给客户看），不一致时记 WARN；恢复材料、`metaJson` 等留下的为空才继承。都不碰磁盘。
+- **引用改指**：`DuplicateFileRows.repoint` 与去掉多余行在同一事务。哪些表改指、哪些不改和原因都写在那个类的 `BY_ID` / `ONE_PER_FILE` / `BY_UID` / `ID_LISTS` / `LEFT`；表格审阅插件文档里的 `row:<文件>`、`rv:<文件>:<列>`、撤销用的快照，以及解析结果里提到的项目文件一起改。**新实体加了指向文件的字段要登记进去**，`DuplicateFileRowsTest` 对着全部实体核对。活动流水、审计、消息中心、来源快照这类历史记录不改。
+- **解压先写暂存处**（`ExtractionStaging`）：字节写进项目内 `.awd/extract-<uuid>.tmp`，校验、登记全部做完，提交前才一次改名移到正式位置，不覆盖不合并；被占用时有限次重试，仍不行就整体退回。从开始到事务结束，两处都对 AI 不可读（`covers`，接在 `aiBlockedOnDisk` / `aiRefusalOnDisk` 里）。
+  - 失败只清自己写的：暂存处整棵删；已移过去的按清单，只删大小、修改时间、文件标识都没变的，再删空下来的文件夹。删不掉的先不许登记（`leftover`），之后再清。
+  - 被强行结束时，存储目录下 `.awd-extract/` 留着记录，下次启动在对账之前按记录清（`recover`）。**没有记录的暂存目录可能是同步盘上另一台电脑的，不动。**
+  - 暂存名必须是 `extract-*.tmp`：版本记录按 `/.awd/*.tmp` 排除。对账、检索、版本记录、知识库同步都跳过 `.awd/`；`list_files`、`search_project_files`、`read_file` 指名去看也当作不存在；关闭版本记录时的清理要绕开它。
+  - 官方云照旧直接写正式位置，失败由空间配额那套清理。
 - 占用只在本进程内有效。版本操作不是一个事务，`ProjectFileService.holdProject` 期间对账让开整个项目，并集应用清单时先沿用同位置的在用文件和文件夹。官方云没有文件夹对账，占用一律放行。
 - **恢复原文**：`SensitiveController.together` 把占路径、定名落盘、登记（含「不给 AI 看」）放进一个事务，失败时盘上和登记都回到之前。
 
@@ -41,7 +46,7 @@
 - 每次判断 AI 能不能读都会问到它，所以**平时只看 `awd-incoming` 和 `MERGE_HEAD` 在不在，不许打开仓库**：仓库目录属于另一个项目时打开会抛错（dev-board#2204），那时文件必须照常可用。它挂在静态位置上，抛错会连累全部文件操作。
 - **新增会改写工作区的版本操作必须包在 `receive` / `receiveOwn` 里**，调用方先持版本锁；body 里不许联网。
 
-回归 `LocalFolderSingleRowTest`（真监听、真库、真磁盘；`-Dsingle.row.rounds=N` 加轮数）、`LocalFolderIncomingFilesTest`、`DuplicateFileRowsTest`、`OrphanParentReconcilerTest`。
+回归 `LocalFolderSingleRowTest`（真监听、真库、真磁盘；`-Dsingle.row.rounds=N` 加轮数）、`LocalFolderIncomingFilesTest`、`ExtractArchiveStagingTest`、`ExtractArchiveKilledTest`（真的杀进程再启动）、`DuplicateFileRowsTest`、`OrphanParentReconcilerTest`。
 
 ## 本机磁盘对账完成通知（dev-board#1381）
 

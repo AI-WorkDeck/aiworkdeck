@@ -21,6 +21,8 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
 
     Optional<ProjectFile> findFirstByExternalPathAndIsDeletedFalse(String externalPath);
 
+    boolean existsByUid(String uid);
+
     /** Whether the file with this uid is kept from the AI in any project; for copies that only know the uid. */
     @Query("SELECT COUNT(f) > 0 FROM ProjectFile f WHERE f.uid = :uid AND (f.aiBlocked = true OR f.sensitiveMapping = true)")
     boolean isAiBlockedUid(@org.springframework.data.repository.query.Param("uid") String uid);

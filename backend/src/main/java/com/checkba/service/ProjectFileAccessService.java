@@ -209,6 +209,11 @@ public class ProjectFileAccessService {
                 "This file came in with another version, where it is set as not for the AI or could not be checked yet, so it is not given to the AI. Finish this version merge and try again, or change the setting on the file.");
     }
 
+    /** The same for a file in a folder that is still being unpacked: its row, and any mark, is not there yet. */
+    public static String unpackingNotice() {
+        return LangText.of("这个文件夹还在解压，解压完再试。", "This folder is still being extracted. Try again when that is done.");
+    }
+
     /** The same for the versions of a project that holds such a folder. */
     public static String localAiHistoryNotice() {
         return LangText.of("这个项目里有知识库设为“只用本机 AI”的文件夹，版本记录不给 AI 看。",
@@ -368,6 +373,7 @@ public class ProjectFileAccessService {
 
     /** {@link #aiBlockedPaths} as a test for files found on disk: real paths, so letter case and links do not matter. */
     public Predicate<Path> aiBlockedOnDisk(Long projectId, ProjectStorageResolver storage) {
+        long asOf = System.nanoTime(); // before the rows are read: an unpack that ends after this has marks this list does not know
         Set<Path> blocked = new HashSet<>();
         for (String key : aiBlockedPaths(projectId)) {
             try {
@@ -377,11 +383,12 @@ public class ProjectFileAccessService {
             }
         }
         return path -> SensitiveRecoveryKit.isRecoveryFile(path.getFileName().toString()) || inLocalAiPlace(path)
-                || !blocked.isEmpty() && blocked.contains(real(path));
+                || ExtractionStaging.covers(path, asOf) || !blocked.isEmpty() && blocked.contains(real(path));
     }
 
     /** The same for every project on this computer, for a folder the lawyer picks from the disk. */
     public Predicate<Path> aiBlockedOnDisk(ProjectStorageResolver storage) {
+        long asOf = System.nanoTime();
         Predicate<Path> any = path -> false;
         Set<Path> loose = new HashSet<>();
         Set<Long> projects = new HashSet<>();
@@ -399,7 +406,7 @@ public class ProjectFileAccessService {
         if (incoming != null) {
             for (Long projectId : incoming.projects()) if (projects.add(projectId)) any = any.or(aiBlockedOnDisk(projectId, storage));
         }
-        return any.or(ProjectFileAccessService::inLocalAiPlace).or(path -> !loose.isEmpty() && loose.contains(real(path)));
+        return any.or(ProjectFileAccessService::inLocalAiPlace).or(path -> ExtractionStaging.covers(path, asOf)).or(path -> !loose.isEmpty() && loose.contains(real(path)));
     }
 
     /** {@link #aiRefusal(ProjectFile)} for a blocked file found by its path. */
@@ -413,6 +420,7 @@ public class ProjectFileAccessService {
             }
         }
         if (inLocalAiPlace(path)) return localAiPlaceNotice();
+        if (ExtractionStaging.covers(path, System.nanoTime() - 5_000_000_000L)) return unpackingNotice();
         return aiBlockedNotice();
     }
 

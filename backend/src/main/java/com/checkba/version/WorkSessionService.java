@@ -378,7 +378,9 @@ public class WorkSessionService {
             Path awd = repoService.workTree(projectId).resolve(".awd");
             if (!Files.isDirectory(awd)) return;
             try (java.util.stream.Stream<Path> walk = Files.walk(awd)) {
-                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                // 正在解压的暂存目录不是清单，由解压自己清（ExtractionStaging）
+                walk.filter(p -> p.equals(awd) || !awd.relativize(p).getName(0).toString().matches("extract-.*\\.tmp"))
+                        .sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
                     try {
                         Files.deleteIfExists(p);
                     } catch (Exception e) {

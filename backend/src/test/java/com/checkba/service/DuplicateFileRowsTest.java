@@ -106,10 +106,20 @@ class DuplicateFileRowsTest {
             f.setAiBlocked(false);
         }));
         assertEquals("{\"own\":1}", now.getMetaJson());
-        assertEquals(true, now.getClientVisible());
+        assertEquals(false, now.getClientVisible(), "the kept row was not shared with the client");
         assertEquals(55L, now.getSensitiveRecoveryFileId());
         assertEquals("wps-2", now.getWpsFileId());
         assertEquals(false, now.getAiBlocked(), "a lawyer had decided the AI may read it");
+    }
+
+    /** 有一条不可见，就可能是律师撤回过：不替律师重新开给客户（dev-board#3044 复核）。 */
+    @Test void theClientSeesItOnlyWhenEveryRowWasShared() {
+        java.util.function.Consumer<ProjectFile> shared = f -> f.setClientVisible(true), hidden = f -> f.setClientVisible(false);
+        assertEquals(false, merged(file(shared), file(hidden)).getClientVisible(), "the dropped row was not shared");
+        assertEquals(false, merged(file(hidden), file(shared)).getClientVisible(), "the kept row was not shared");
+        assertEquals(false, merged(file(shared), file(shared), file(hidden)).getClientVisible());
+        assertEquals(true, merged(file(shared), file(shared)).getClientVisible());
+        assertEquals(false, merged(file(hidden), file(hidden)).getClientVisible());
     }
 
     @Test void referencesPointToTheKeptRowWithoutBreakingOnePerFile() {
@@ -197,6 +207,45 @@ class DuplicateFileRowsTest {
         PluginDoc now = em.find(PluginDoc.class, "T1");
         assertEquals(4, now.getEntryCount());
         assertEquals(after.entrySet().stream().mapToLong(e -> e.getKey().length() + e.getValue().length()).sum(), now.getSizeChars());
+    }
+
+    @Test void aMentionedFileAndAnUndoPointToTheKeptRow() {
+        ProjectFile kept = file(f -> { }), dropped = file(f -> { });
+        long k = kept.getId(), d = dropped.getId();
+        long inside = mention("{\"source\":\"project\",\"fileId\":" + d + ",\"fileName\":\"合同.txt\"}").getId();
+        long other = mention("{\"source\":\"project\",\"fileId\":" + d + "0,\"fileName\":\"别的.txt\"}").getId();
+        TabularBatchSnapshot undo = new TabularBatchSnapshot();
+        undo.setId("S1");
+        undo.setPluginId("tabular-review");
+        undo.setProjectId(7L);
+        undo.setTableId("T1");
+        undo.setOperation("flag");
+        undo.setCreatedAt(EARLY);
+        undo.setBeforeJson("{\"rv:" + d + ":c1\":{\"v\":\"旧\"},\"rv:" + d + ":c2\":null,\"rv:" + d + ":c3\":{\"v\":\"去掉的\"},\"rv:" + k
+                + ":c3\":{\"v\":\"留下的\"},\"rv:900:c1\":null}");
+        em.persist(undo);
+
+        duplicates.repoint(List.of(new DuplicateFileRows.Joined(kept, dropped)));
+        em.clear();
+
+        assertEquals("{\"source\":\"project\",\"fileId\":" + k + ",\"fileName\":\"合同.txt\"}", em.find(DocInsightEntity.class, inside).getRetrievalJson());
+        assertEquals("{\"source\":\"project\",\"fileId\":" + d + "0,\"fileName\":\"别的.txt\"}", em.find(DocInsightEntity.class, other).getRetrievalJson());
+        assertEquals("{\"rv:" + k + ":c1\":{\"v\":\"旧\"},\"rv:" + k + ":c2\":null,\"rv:" + k + ":c3\":{\"v\":\"留下的\"},\"rv:900:c1\":null}",
+                em.find(TabularBatchSnapshot.class, "S1").getBeforeJson());
+    }
+
+    private DocInsightEntity mention(String retrieval) {
+        DocInsightEntity e = new DocInsightEntity();
+        e.setRunId(1L);
+        e.setProjectId(7L);
+        e.setDocFileId(900L);
+        e.setKind(DocInsightEntity.KIND_DOC);
+        e.setName("合同");
+        e.setNormKey("合同");
+        e.setRetrievalStatus(DocInsightEntity.RETRIEVAL_OK);
+        e.setRetrievalJson(retrieval);
+        em.persist(e);
+        return e;
     }
 
     @Test void idListsKeepTheirForm() {

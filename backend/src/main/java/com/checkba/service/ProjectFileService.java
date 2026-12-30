@@ -85,6 +85,10 @@ public class ProjectFileService {
         this.handDeletedFiles = handDeletedFiles;
     }
 
+    /** Null only where a test builds this service by hand; archives are then unpacked in place. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ExtractionStaging extractions;
+
     /** 手工 new 出来的实例（测试）补上解析器。 */
     void setStorageResolverForTest(com.checkba.storage.ProjectStorageResolver resolver) {
         this.storageResolver = resolver;
@@ -2197,7 +2201,9 @@ public class ProjectFileService {
      * 磁盘上已经看得到、登记里还查不到，不能当成外部放进来的文件。回 true 时已经登记好：那个操作一结束就再对账一次，提交与回滚都算。
      */
     public boolean pathHeld(Long projectId, String path) {
-        if (pathClaims.isEmpty() || !StringUtils.hasText(path)) return false;
+        if (!StringUtils.hasText(path)) return false;
+        if (extractions != null && extractions.leftover(projectId, path)) return true;
+        if (pathClaims.isEmpty()) return false;
         Object mine = org.springframework.transaction.support.TransactionSynchronizationManager.getResource(this);
         String root = projectKey(projectId), key = pathKey(path);
         while (true) {
@@ -3364,6 +3370,8 @@ public class ProjectFileService {
     /**
      * 解压到压缩包所在目录下的新文件夹（重名自动加 " (n)"），逐条目建文件夹/文件
      * 记录并写入字节。返回新建的根文件夹。
+     *
+     * <p>官方云直接写到正式位置，由空间配额那套在失败时清理；其余先写暂存处，见 {@link #extractStaged}。
      */
     @Transactional
     public ProjectFile extractArchive(Long projectId, Long fileId, Long userId) {
@@ -3379,6 +3387,10 @@ public class ProjectFileService {
         String stripPrefix = topFolder == null ? null : topFolder + "/";
         if (topFolder != null) baseName = topFolder;
         String folderName = resolveConflictingName(projectId, pf.getParentId(), baseName.trim());
+        if (extractions != null && !(cloudStorageQuota != null && cloudStorageQuota.isEnabled())
+                && org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            return extractStaged(projectId, pf, bytes, folderName, stripPrefix, userId);
+        }
         ProjectFile root = createFolder(projectId, pf.getParentId(), folderName, userId);
 
         // 条目路径 -> 已建文件夹 id 缓存；计数与总量护栏
@@ -3436,6 +3448,131 @@ public class ProjectFileService {
         }
         log.info("解压完成: {} -> 文件夹「{}」({} 文件 / {} 文件夹, {} bytes)", LogSafe.chars(pf.getName()), LogSafe.chars(folderName), totals[0], totals[1], totals[2]);
         return root;
+    }
+
+    /** 解压出来的一层文件夹：{@code path} 相对最外层，空串是最外层自己。 */
+    private static final class Unpacked {
+        final Long id;
+        final String path;
+        final java.util.Set<String> names = new java.util.HashSet<>();
+        final java.util.Map<String, Unpacked> folders = new java.util.HashMap<>();
+        int nextOrder;
+
+        Unpacked(Long id, String path) { this.id = id; this.path = path; }
+
+        String child(String name) { return path.isEmpty() ? name : path + "/" + name; }
+    }
+
+    /**
+     * 先解到项目内 .awd/ 下的暂存处，全部校验和登记做完，提交前才整个移到正式位置（dev-board#3044）。
+     * 最外层文件夹的路径已由 {@link #resolveConflictingName} 占住，占到事务结束，对账让开它下面的一切；
+     * 所以这里逐条建行不再逐条占路径，重名只看这个包自己写出来的。失败时盘上和登记都回到之前。
+     */
+    private ProjectFile extractStaged(Long projectId, ProjectFile archive, byte[] bytes, String folderName, String stripPrefix, Long userId) {
+        if (!StringUtils.hasText(folderName)) throw new IllegalArgumentException(LangText.of("文件夹名称不能为空", "Folder name must not be empty"));
+        if (userId == null) throw new IllegalArgumentException(LangText.of("用户 ID 不能为空", "User ID must not be empty"));
+        validateNodeName(folderName);
+        Long parentId = resolveParentId(projectId, archive.getParentId());
+        String target = requireProjectScopedPath(projectId, buildPhysicalPath(projectId, parentId, folderName));
+        Integer lastOrder = projectFileRepository.maxSortOrder(projectId, parentId);
+        ProjectFile root = projectFileRepository.save(unpackedRow(projectId, parentId, folderName, true, (lastOrder == null ? -1 : lastOrder) + 1, userId));
+
+        ExtractionStaging.Unpack unpack = extractions.begin(projectId, target, root.getUid());
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    /** 清理排在释放路径占用之前，见 claimPath。 */
+                    @Override public int getOrder() { return LOWEST_PRECEDENCE - 1; }
+                    @Override public void afterCompletion(int status) {
+                        unpack.finish(status == STATUS_COMMITTED ? Boolean.TRUE : status == STATUS_ROLLED_BACK ? Boolean.FALSE : null);
+                    }
+                });
+        var storage = storageServiceFactory.getStorageService();
+        boolean foldersOnDisk = storageResolver.hasLocalRoot(projectId);
+        Unpacked top = new Unpacked(root.getId(), "");
+        long[] totals = { 0L, 0L, 0L }; // files, folders, bytes
+        try {
+            if (foldersOnDisk) java.nio.file.Files.createDirectories(storageResolver.resolve(unpack.key("")));
+            walkArchive(archiveType(archive), bytes, (path, dir, size, content) -> {
+                String norm = normalizeEntryPath(path);
+                if (norm == null) return;
+                if (stripPrefix != null) {
+                    if (!norm.startsWith(stripPrefix)) return; // 顶层文件夹自身的目录条目
+                    norm = norm.substring(stripPrefix.length());
+                }
+                if (totals[0] + totals[1] >= MAX_ARCHIVE_ENTRIES) throw new IllegalArgumentException(LangText.of("压缩包条目过多（上限 ", "Too many entries in the archive (limit ") + MAX_ARCHIVE_ENTRIES + LangText.of("）", ")"));
+                String[] segs = norm.split("/");
+                Unpacked in = top;
+                for (int i = 0; i < (dir ? segs.length : segs.length - 1); i++) {
+                    Unpacked next = in.folders.get(segs[i]);
+                    if (next == null) {
+                        String at = in.child(segs[i]);
+                        if (!in.names.add(segs[i])) {
+                            throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件: ", "A file with this name already exists: ") + segs[i]);
+                        }
+                        validateNodeName(segs[i]);
+                        next = new Unpacked(projectFileRepository.save(unpackedRow(projectId, in.id, segs[i], true, in.nextOrder++, userId)).getId(), at);
+                        if (foldersOnDisk) java.nio.file.Files.createDirectories(storageResolver.resolve(unpack.key(at)));
+                        unpack.folder(at);
+                        in.folders.put(segs[i], next);
+                        totals[1]++;
+                    }
+                    in = next;
+                }
+                if (dir || content == null) return;
+
+                byte[] data;
+                try (java.io.InputStream stream = content.call()) {
+                    data = stream.readAllBytes();
+                }
+                totals[2] += data.length;
+                if (totals[2] > MAX_EXTRACT_TOTAL) throw new IllegalArgumentException(LangText.of("解压后总量超过上限", "Extracted size exceeds the limit"));
+                String wanted = segs[segs.length - 1];
+                int dot = wanted.lastIndexOf('.');
+                boolean hasExt = dot > 0 && dot < wanted.length() - 1;
+                String name = wanted;
+                // 不分大小写的磁盘上 a.docx 与 A.docx 是同一个文件，所以除了名字还要看暂存处
+                for (int i = 1; in.names.contains(name) || storage.exists(unpack.key(in.child(name))); i++) {
+                    if (i > 1000) throw new IllegalArgumentException(LangText.of("该文件夹下同名文件过多，请手动改名: ", "Too many files with this name in this folder; please rename manually: ") + wanted);
+                    name = hasExt ? wanted.substring(0, dot) + " (" + i + ")" + wanted.substring(dot) : wanted + " (" + i + ")";
+                }
+                validateNodeName(name);
+                String ext = hasExt ? wanted.substring(dot + 1).toLowerCase() : "";
+                String at = in.child(name);
+                ProjectFile row = unpackedRow(projectId, in.id, name, false, in.nextOrder++, userId);
+                row.setFileType(ext.length() > 32 ? ext.substring(0, 32) : ext);
+                row.setFileSize((long) data.length);
+                row.setFilePath(requireProjectScopedPath(projectId, target + "/" + at));
+                row.setWpsFileId(generateWpsFileId(projectId));
+                ProjectFileAccessService.inheritAiBlock(row, archive);
+                projectFileRepository.save(row);
+                storage.save(unpack.key(at), new java.io.ByteArrayInputStream(data));
+                in.names.add(name);
+                unpack.file(at);
+                totals[0]++;
+            });
+            projectFileRepository.flush(); // 登记有问题要在移过去之前就失败
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException(archiveErrorMessage(e), e);
+        }
+        unpack.publish(storage);
+        signalChange(projectId, userId);
+        log.info("解压完成: {} -> 文件夹「{}」({} 文件 / {} 文件夹, {} bytes)", LogSafe.chars(archive.getName()), LogSafe.chars(folderName), totals[0], totals[1], totals[2]);
+        return root;
+    }
+
+    private static ProjectFile unpackedRow(Long projectId, Long parentId, String name, boolean folder, int order, Long userId) {
+        ProjectFile row = new ProjectFile();
+        row.setProjectId(projectId);
+        row.setParentId(parentId);
+        row.setIsFolder(folder);
+        row.setName(name);
+        row.setSortOrder(order);
+        row.setUserId(userId);
+        row.setCreatedAt(LocalDateTime.now());
+        row.setUpdatedAt(LocalDateTime.now());
+        return row;
     }
 
     /** 所有条目都在同一个顶层文件夹下时返回该文件夹名，否则 null。 */

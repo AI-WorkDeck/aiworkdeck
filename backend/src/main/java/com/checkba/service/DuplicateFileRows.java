@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service;
 
+import com.checkba.model.entity.DocInsightEntity;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.RememberedAiMark;
 import com.checkba.repository.ProjectFileRepository;
@@ -12,6 +13,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,7 +37,10 @@ import java.util.regex.Pattern;
  * 同一位置的重复登记并成一条（dev-board#3044）：留最早那条，编号不变；其余几条的标记和设置并进来，
  * 指向它们的引用改指到留下的那条。哪些表改指、哪些不改，都登记在这里，
  * {@code DuplicateFileRowsTest} 对着全部实体核对，新加的引用字段不登记就过不了。
+ * 字段名里看不出来、写在 JSON 里的有三处：表格文档的键和值、{@code TabularBatchSnapshot.beforeJson}、
+ * {@code DocInsightEntity.retrievalJson}，由下面 moveIn 开头的几个方法改指。
  */
+@Slf4j
 @Component
 public class DuplicateFileRows {
     /** {@code dropped} 并入 {@code kept}。 */
@@ -96,7 +101,7 @@ public class DuplicateFileRows {
     /**
      * 把 {@code dropped} 的标记和设置并进 {@code kept} 并写库。「不给 AI 看」任一条有就有，律师标的压过推测的。
      * 标记时间：并之前有一条 AI 还读得到，对话就可能一直读到现在，按现在算；否则取最晚的那个。
-     * 客户可见任一条是就是：客户现在本来就看得到，撤回操作没有留下记录可查。
+     * 客户可见要每一条都可见才保留：有一条不可见，可能就是律师撤回过，不能替律师重新开给客户。
      */
     public static void mergeFields(ProjectFileRepository files, ProjectFile kept, List<ProjectFile> dropped) {
         List<ProjectFile> all = new ArrayList<>(List.of(kept));
@@ -117,8 +122,12 @@ public class DuplicateFileRows {
             kept.setAiBlocked(false); // 律师改回过「可以给 AI 看」，不再推测
             ProjectFileAccessService.storeAiBlock(kept, files);
         }
+        long visible = all.stream().filter(ProjectFile::getClientVisible).count();
+        if (visible > 0 && visible < all.size()) {
+            kept.setClientVisible(false);
+            log.warn("重复登记的「给客户看」不一致，已按不可见处理: projectId={}, fileId={}", kept.getProjectId(), kept.getId());
+        }
         for (ProjectFile f : all) {
-            if (Boolean.TRUE.equals(f.getClientVisible())) kept.setClientVisible(true);
             if (Boolean.TRUE.equals(f.getSensitiveMapping())) kept.setSensitiveMapping(true);
             if (kept.getSensitiveRecoveryFileId() == null) kept.setSensitiveRecoveryFileId(f.getSensitiveRecoveryFileId());
             if (kept.getMetaJson() == null || kept.getMetaJson().isBlank()) kept.setMetaJson(f.getMetaJson());
@@ -178,7 +187,11 @@ public class DuplicateFileRows {
         for (List<Long> some : chunks(to.keySet())) {
             em.createQuery("delete from ProjectFileTextCache c where c.fileId in :ids").setParameter("ids", some).executeUpdate();
         }
-        moveInTables(joined, to);
+        Set<Long> projects = new LinkedHashSet<>();
+        for (Joined j : joined) projects.add(j.kept().getProjectId());
+        moveInTables(projects, to);
+        moveInTableSnapshots(projects, to);
+        moveInRetrievals(projects, to);
         for (Joined j : joined) {
             String from = j.dropped().getWpsFileId();
             String kept = j.kept().getWpsFileId();
@@ -288,9 +301,7 @@ public class DuplicateFileRows {
     }
 
     /** 表格审阅的行、列与律师改过的格子存在插件文档里，键是 row:&lt;文件&gt; 和 rv:&lt;文件&gt;:&lt;列&gt;。 */
-    private void moveInTables(List<Joined> joined, Map<Long, Long> to) {
-        Set<Long> projects = new LinkedHashSet<>();
-        for (Joined j : joined) projects.add(j.kept().getProjectId());
+    private void moveInTables(Set<Long> projects, Map<Long, Long> to) {
         List<String> docs = em.createQuery("select d.id from PluginDoc d where d.pluginId = :plugin and d.projectId in :projects", String.class)
                 .setParameter("plugin", TABLES_PLUGIN).setParameter("projects", projects).getResultList();
         for (String doc : docs) moveInTable(doc, to);
@@ -326,6 +337,59 @@ public class DuplicateFileRows {
         if (!changed) return;
         em.createQuery("update PluginDoc d set d.version = d.version + 1, d.entryCount = d.entryCount - :removed, d.sizeChars = d.sizeChars + :size where d.id = :doc")
                 .setParameter("removed", removed).setParameter("size", size).setParameter("doc", doc).executeUpdate();
+    }
+
+    /** 表格批量操作的「变更前」：撤销时按键 rv:&lt;文件&gt;:&lt;列&gt; 写回，键不改指就会写到已经去掉的那一行。 */
+    private void moveInTableSnapshots(Set<Long> projects, Map<Long, Long> to) {
+        List<String> ids = em.createQuery("select s.id from TabularBatchSnapshot s where s.pluginId = :plugin and s.projectId in :projects", String.class)
+                .setParameter("plugin", TABLES_PLUGIN).setParameter("projects", projects).getResultList();
+        for (String id : ids) {
+            String before = em.createQuery("select s.beforeJson from TabularBatchSnapshot s where s.id = :id", String.class)
+                    .setParameter("id", id).getSingleResult();
+            String now = snapshotCells(before, to);
+            if (now.equals(before)) continue;
+            em.createQuery("update TabularBatchSnapshot s set s.beforeJson = :now where s.id = :id")
+                    .setParameter("now", now).setParameter("id", id).executeUpdate();
+        }
+    }
+
+    private static String snapshotCells(String json, Map<Long, Long> to) {
+        try {
+            if (!(JSON.readTree(json) instanceof ObjectNode cells)) return json;
+            Set<String> own = new HashSet<>();
+            cells.fieldNames().forEachRemaining(own::add);
+            ObjectNode out = JSON.createObjectNode();
+            boolean changed = false;
+            for (Map.Entry<String, JsonNode> cell : cells.properties()) {
+                String key = tableKey(cell.getKey(), to);
+                boolean moved = !key.equals(cell.getKey());
+                changed |= moved;
+                if (moved && (own.contains(key) || out.has(key))) continue; // 与 moveInTable 一致：留下的那行已有的为准
+                JsonNode value = cell.getValue();
+                String text = value.isObject() ? value.toString() : null;
+                String now = tableValue(text, to);
+                if (!Objects.equals(text, now)) {
+                    value = JSON.readTree(now);
+                    changed = true;
+                }
+                out.set(key, value);
+            }
+            return changed ? JSON.writeValueAsString(out) : json;
+        } catch (JsonProcessingException notJson) {
+            return json;
+        }
+    }
+
+    /** 「解析」里提到的本项目另一份文件：窗格按 retrievalJson 里的 fileId 打开它。 */
+    private void moveInRetrievals(Set<Long> projects, Map<Long, Long> to) {
+        List<Object[]> rows = em.createQuery("select e.id, e.retrievalJson from DocInsightEntity e where e.projectId in :projects and e.kind = :kind and e.retrievalJson is not null", Object[].class)
+                .setParameter("projects", projects).setParameter("kind", DocInsightEntity.KIND_DOC).getResultList();
+        for (Object[] row : rows) {
+            String now = tableValue((String) row[1], to);
+            if (now.equals(row[1])) continue;
+            em.createQuery("update DocInsightEntity e set e.retrievalJson = :now where e.id = :id")
+                    .setParameter("now", now).setParameter("id", row[0]).executeUpdate();
+        }
     }
 
     private static String tableKey(String key, Map<Long, Long> to) {

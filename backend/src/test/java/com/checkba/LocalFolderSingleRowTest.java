@@ -355,7 +355,7 @@ class LocalFolderSingleRowTest {
         assertEquals(List.of(first.getId()), live().stream().map(ProjectFile::getId).toList());
         ProjectFile kept = live().get(0);
         assertFalse(ProjectFileAccessService.canAiRead(kept));
-        assertEquals(true, kept.getClientVisible());
+        assertEquals(false, kept.getClientVisible(), "only one of the rows was shared with the client");
         assertEquals("{\"source\":\"synthetic\"}", kept.getMetaJson());
         assertEquals("原文", Files.readString(root.resolve("重复.txt")));
         assertTrue(messages.attachedBeforeMark("before-join", List.of(kept)));
