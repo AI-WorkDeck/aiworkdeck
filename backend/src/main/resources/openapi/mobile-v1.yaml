@@ -1226,7 +1226,7 @@ components:
       description: UPDATE_REQUIRED = 电脑来取过请求、但它的版本不认识助理动作，请更新；一直没来取是 TIMEOUT。除 ONLINE 外 desktopOnline 都是 false、数据为空。
     MobileAssistantErrorKind:
       type: string
-      enum: [ASSISTANTS_DISABLED, ASSISTANT_BUSY, RATE_LIMITED, ASSISTANT_GONE, NO_BALANCE, NOT_SIGNED_IN, RELAY_BUSY]
+      enum: [ASSISTANTS_DISABLED, ASSISTANT_BUSY, RATE_LIMITED, ASSISTANT_GONE, NO_BALANCE, NOT_SIGNED_IN, RELAY_BUSY, LOCAL_ONLY_CHAT, LOCAL_ONLY_UNCHECKED]
       description: |
         code=1 时的机器可读判别位（dev-board#2588），只按它分支、不匹配 message；没有 kind 的 code=1 是一般失败。
           ASSISTANTS_DISABLED 未开放（云端或电脑上关了开关），收起入口
@@ -1236,6 +1236,9 @@ components:
           NO_BALANCE          AI 额度用完，这条没发出去
           NOT_SIGNED_IN       电脑上没登录账户，这条没发出去
           RELAY_BUSY          等电脑回应的请求太多（每个用户同时最多 4 个；「停止」单独计数），没有送到电脑；过几秒用同样的参数重试
+          LOCAL_ONLY_CHAT     这段对话（或助理工作区里的文件夹）只用本机 AI，这条没发出去；重试也不行，请到电脑上继续
+          LOCAL_ONLY_UNCHECKED 没能确认这段对话是否只用本机 AI，这条没发出去；稍后用同样的 requestId 重试，或到电脑上继续
+        以后还会加新的值：不认得的一律当作一般失败。
     MobileAssistantMoney:
       type: object
       nullable: true

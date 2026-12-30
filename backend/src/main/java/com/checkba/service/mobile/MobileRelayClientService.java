@@ -524,18 +524,26 @@ public class MobileRelayClientService {
         JsonNode status=versionObjectJson(session,"GET",base+query+"&size="+ref.size());
         if(!status.path("complete").asBoolean() || !ref.sha256().equals(status.path("sha256").asText())
                 || status.path("size").asLong(-1)!=ref.size()) throw new IOException("Version object backup is incomplete");
+        List<String> directHosts=com.checkba.brand.BrandConfig.get().fileDownloadHosts(
+                com.checkba.version.OfficialCloudEndpoint.siteOf(accountService.connectionSnapshot().baseUrl()));
+        boolean tryDirect=!directHosts.isEmpty();
         Path temporary=Files.createTempFile("awd-version-restore-",".part");
         try {
             try(OutputStream output=Files.newOutputStream(temporary)) {
                 byte[] buffer=new byte[65536];
                 for(int index=0;index<MobileVersionObjectService.partCount(ref.size());index++) {
                     requireCatalogAccountScope(session.scope());
+                    long expected=Math.min(MobileVersionObjectService.PART_BYTES,ref.size()-index*MobileVersionObjectService.PART_BYTES);
+                    if(tryDirect) {
+                        DirectPart direct=directPart(session,base+"/parts/"+index+"/direct"+query,directHosts,expected,output);
+                        if(direct==DirectPart.WRITTEN) continue;
+                        tryDirect=direct!=DirectPart.NOT_OFFERED;
+                    }
                     HttpRequest request=request(session.token(), base+"/parts/"+index+query,Duration.ofMinutes(10))
                             .header("X-Session-Id",session.token()).GET().build();
                     HttpResponse<InputStream> response;
                     try {response=http.send(request,HttpResponse.BodyHandlers.ofInputStream());}
                     catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException(e);}
-                    long expected=Math.min(MobileVersionObjectService.PART_BYTES,ref.size()-index*MobileVersionObjectService.PART_BYTES);
                     try(InputStream input=new com.checkba.util.DeadlineInputStream(response.body(), Duration.ofSeconds(90))) {
                         requireCatalogAccountScope(session.scope());
                         if(response.statusCode()!=200 || !response.headers().firstValue("Content-Type").orElse("").startsWith("application/octet-stream")
@@ -554,6 +562,38 @@ public class MobileRelayClientService {
             requireCatalogAccountScope(session.scope());
             try(InputStream input=Files.newInputStream(temporary)){versionObjectStore.importObject(projectId,ref,input);}
         } finally {Files.deleteIfExists(temporary);}
+    }
+
+    private enum DirectPart { WRITTEN, FAILED, NOT_OFFERED }
+
+    /**
+     * dev-board#2939：先试从对象存储直接取这一块。落在自己的临时文件里，长度与校验和都对了才接到 output 后面；
+     * 没取成时 output 一个字节都没动，调用方照旧经服务器取。账户换了、接到 output 时写失败，都照样抛出。
+     */
+    private DirectPart directPart(CatalogSession session,String path,List<String> hosts,long expected,OutputStream output) throws IOException {
+        String site=tokenBaseUrl(session.token());
+        if(!directDownloads.mayTry(site)) return DirectPart.NOT_OFFERED;
+        Path part=null;
+        try {
+            try {
+                HttpResponse<String> response=catalogExchange(session,"GET",path,null);
+                if(response.statusCode()==404) {directDownloads.unsupported(site);return DirectPart.NOT_OFFERED;}
+                JsonNode offer=versionObjectResponse(response);
+                if(!offer.path("direct").asBoolean()) return DirectPart.NOT_OFFERED;
+                if(offer.path("size").asLong(-1)!=expected) throw new IOException("Direct download offer does not match");
+                part=directDownloads.newPart();
+                directDownloads.fetch(offer.path("url").asText(),hosts,part,expected,offer.path("sha256").asText(),
+                        ()->requireCatalogAccountScope(session.scope()));
+                directDownloads.succeeded(site);
+            } catch(IOException|IllegalStateException e) {
+                directDownloads.failed(site);
+                log.info("Direct download of a history part failed, using the server instead: {}",LogSafe.why(e));
+                return DirectPart.FAILED;
+            }
+            requireCatalogAccountScope(session.scope());
+            Files.copy(part,output);
+            return DirectPart.WRITTEN;
+        } finally {if(part!=null) Files.deleteIfExists(part);}
     }
 
     /**
@@ -946,6 +986,9 @@ public class MobileRelayClientService {
     private static HttpClient newHttpClient() {
         return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     }
+
+    /** 凭短时签名地址直接从对象存储下载（dev-board#2939）；测试里换成允许本机地址的一份。 */
+    private DirectDownloader directDownloads = new DirectDownloader();
 
     /** 上次成功推送的目录哈希：清单没变就不重复出站。 */
     private volatile String lastPushedHash;
