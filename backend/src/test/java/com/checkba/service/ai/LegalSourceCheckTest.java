@@ -148,7 +148,22 @@ class LegalSourceCheckTest {
     void legalDatabases() {
         String args = "{\"title\":\"民法典\",\"number\":\"第五百八十五条\"}";
         assertTrue(backed("《民法典》第585条", LegalSourceCheck.fromDatabase("get_law_article", args, "当事人可以约定一方违约时应当支付一定数额的违约金。")));
-        for (String none : List.of("未找到《民法典》第585条", "Error: 《民法典》第585条", "法规检索本次不可用：《民法典》第585条", "[]", "")) assertNull(LegalSourceCheck.fromDatabase("get_law_article", args, none), none);
+        String longEnSkip = "Statute lookup is unavailable this time: " + "detail ".repeat(80);
+        for (String none : List.of(
+                "未找到《民法典》第585条",
+                "Error: 《民法典》第585条",
+                "法规检索本次不可用：《民法典》第585条",
+                "Statute lookup is unavailable this time: This task has reached the spending cap you set.",
+                longEnSkip,
+                "900001 积分不足，请前往 mcp.pkulaw.com/console 充值",
+                "{\"code\":900001,\"message\":\"积分不足，请前往 mcp.pkulaw.com/console 充值\"}",
+                "积分不足，请前往 mcp.pkulaw.com/console 充值",
+                "[]", "")) {
+            assertNull(LegalSourceCheck.fromDatabase("get_law_article", args, none), none);
+        }
+        // 正文里偶然提到「会员积分不足」或金额「900001元」的真实法条/案例不能误判成法宝积分用完
+        assertTrue(backed("《民法典》第585条", LegalSourceCheck.fromDatabase("get_law_article", args,
+                "案情：原告主张其会员积分不足无法兑换，请求赔偿900001元，本院援引《民法典》第五百八十五条予以酌减。")));
         for (String t : List.of("law_search", "get_law_article", "law_recognition", "case_search", "courtlistener_search", "mcp__legal__find")) assertTrue(LegalSourceCheck.isLegalDatabase(t), t);
         for (String t : List.of("search_web", "browse_url", "qichacha_query", "extract_file_text")) assertFalse(LegalSourceCheck.isLegalDatabase(t), t);
     }
@@ -340,5 +355,40 @@ class LegalSourceCheckTest {
                 AssignmentTexts.legalSourceNotice("The rate is high.", List.of("24%"), List.of("Section 5 of the Trade Union Act")));
         assertTrue(AssignmentTexts.legalSourceNotice("可以酌减。", List.of("a1", "a2", "a3", "a4", "a5", "a6"), List.of()).endsWith("（a1、a2、a3、a4、a5等）"));
         assertTrue(AssignmentTexts.legalSourceNotice("可以酌减。", java.util.Collections.nCopies(6, "长".repeat(200)), List.of()).length() < 300, "the report line holds 1000 characters");
+    }
+
+    @Test
+    @DisplayName("PR #2872 & #3071：get_law_article 正文里偶然提到的别条不算查到；英文裸大条号、长0结果回执、自称经核实同时写其他条文未核实")
+    void incidentalCrossReferenceBareEnArticleAndLongZeroResult() throws Exception {
+        // 1. 查第584条返回的正文偶然提到第五百八十五条：584 算出处，585 不算出处；正文里的利率仍算
+        String args584 = "{\"title\":\"中华人民共和国民法典\",\"number\":\"584\"}";
+        var doc584 = LegalSourceCheck.fromDatabase("get_law_article", args584,
+                "第五百八十四条 当事人一方不履行合同义务造成损失的，损失赔偿额应当相当于因违约所造成的损失（参见第五百八十五条），年利率不超过24%。");
+        assertNotNull(doc584);
+        assertTrue(backed("《民法典》第584条", doc584));
+        assertTrue(backed("年利率24%", doc584));
+        assertFalse(backed("《民法典》第585条", doc584), "584正文里偶然提到的585不能当成585的权威出处");
+
+        // 2. 录好的法宝回复：get_article.raw 算出处，get_article_notfound.raw 与超400字0结果回执都不算
+        String foundRaw = java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article.raw"));
+        String foundText = cn.hutool.json.JSONUtil.parseObj(foundRaw).getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+        var foundDoc = LegalSourceCheck.fromDatabase("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}", foundText);
+        assertNotNull(foundDoc);
+        assertTrue(backed("《民法典》第1082条", foundDoc));
+
+        String notFoundRaw = java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article_notfound.raw"));
+        String notFoundText = cn.hutool.json.JSONUtil.parseObj(notFoundRaw).getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+        assertNull(LegalSourceCheck.fromDatabase("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"9999\"}", notFoundText));
+
+        String longZero = "【北大法宝案例检索】\n检索词：违约金酌减\n本次检索共返回 0 条案例。\n" + "说明文字。".repeat(120);
+        assertTrue(longZero.length() > 400);
+        assertNull(LegalSourceCheck.fromDatabase("case_search", "{\"query\":\"违约金酌减\"}", longZero));
+
+        // 3. 英文裸大条号（>=100）要核对；合同里的裸条号不误报
+        noted("Under Article 585, excessive liquidated damages may be reduced.", "Article 585");
+        assertEquals(List.of(), named("Under Article 120 of the Agreement, the dispute goes to arbitration."));
+
+        // 4. 同一句里既写「经核实」又写「其他条文未核实」时，不能当成诚实标了未核实而跳过
+        noted("经核实，按《民法典》第585条可以酌减（其他条文未核实）。", "《民法典》第585条");
     }
 }
