@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.account;
 
+import com.checkba.controller.AuthController;
 import com.checkba.model.entity.AccountDeletionJob;
 import com.checkba.model.entity.MessageCenterNotice;
 import com.checkba.model.entity.Project;
@@ -19,6 +20,7 @@ import com.checkba.service.collab.DirectoryUnavailableException;
 import com.checkba.service.lawfirm.LawFirmAuthority;
 import com.checkba.service.mobile.CloudStorageQuotaService;
 import com.checkba.service.mobile.MobileBillingClient;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -31,6 +33,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.nio.file.Path;
 import java.time.Instant;
@@ -48,6 +52,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /** Who may become the owner of a project whose owner closed their account, and what changes when they do (dev-board#2715). */
 @SpringBootTest(properties = {
@@ -72,6 +78,13 @@ public class ProjectHandoverTest {
     @MockBean MobileBillingClient website;
     @MockBean LawFirmAuthority firms;
     @SpyBean CloudStorageQuotaService quota;
+
+    @Autowired com.checkba.controller.ProjectHandoverController handoverController;
+    @Autowired com.checkba.controller.ProjectController projectController;
+    @Autowired com.checkba.config.GlobalExceptionHandler advice;
+    @Autowired com.checkba.version.cloud.GitHttpController git;
+    @Autowired com.checkba.service.DeviceTokenService devices;
+    @Autowired com.fasterxml.jackson.databind.ObjectMapper mapper;
 
     @TempDir static Path root;
 
@@ -319,7 +332,154 @@ public class ProjectHandoverTest {
         assertFalse(permissions.managesMembers(c.project, boss));
     }
 
+    // ---------- over HTTP ----------
+
+    @Test
+    void aProjectsDetailsSayWhoMayTakeItOver() throws Exception {
+        Case c = ownerless(null);
+        Long admin = member(c, "ADMIN"), reader = member(c, "READ_ONLY");
+        JsonNode project = as(admin, get("/api/projects/" + c.project), 200);
+        assertEquals("synthetic matter", project.path("name").asText(), "the project's own fields stay where they were");
+        assertEquals("OWNERLESS", project.path("ownerState").asText());
+        assertEquals(1, project.path("ownerRevision").asLong());
+        assertTrue(project.path("canClaim").asBoolean());
+        assertFalse(project.path("canAssign").asBoolean(true));
+        assertFalse(as(reader, get("/api/projects/" + c.project), 200).path("canClaim").asBoolean(true));
+        assertTrue(project.path("firmId").isMissingNode());
+    }
+
+    @Test
+    void nothingChangesHandsWithoutAnExplicitConfirmation() throws Exception {
+        Case c = ownerless(null);
+        Long admin = member(c, "ADMIN");
+        for (String body : List.of("{}", "{\"expectedOwnerRevision\":1}", "{\"expectedOwnerRevision\":1,\"confirmed\":false}", "{\"confirmed\":true}")) {
+            JsonNode answer = as(admin, json(post("/api/projects/" + c.project + "/claim-ownership"), body), 400);
+            assertEquals("not_confirmed", answer.path("errorKind").asText());
+        }
+        assertEquals("OWNERLESS", projects.readOwnerState(c.project));
+        JsonNode done = as(admin, json(post("/api/projects/" + c.project + "/claim-ownership"), "{\"expectedOwnerRevision\":1,\"confirmed\":true}"), 200);
+        assertEquals("ACTIVE", done.path("data").path("ownerState").asText());
+        assertEquals(admin, projects.readOwnerId(c.project));
+    }
+
+    @Test
+    void aRefusalCarriesItsReason() throws Exception {
+        Case c = ownerless("firm-a");
+        Long admin = member(c, "ADMIN");
+        JsonNode answer = as(admin, json(post("/api/projects/" + c.project + "/claim-ownership"), "{\"expectedOwnerRevision\":1,\"confirmed\":true}"), 403);
+        assertEquals("firm_assignment_required", answer.path("errorKind").asText());
+        assertEquals(1, answer.path("code").asInt());
+    }
+
+    @Test
+    void aFirmsAdministratorFindsAndAssignsItsMattersWithoutAnOwner() throws Exception {
+        String firm = "firm-" + SEQ.incrementAndGet();
+        Case mine = ownerless(firm), undecided = project("UNVERIFIED", firm), owned = project(null, firm), other = ownerless("firm-other");
+        Long boss = firmAdmin(firm), writer = member(mine, "PARTICIPANT");
+        JsonNode list = as(boss, get("/api/lawfirm/projects/ownerless"), 200).path("data");
+        assertEquals(1, list.size(), list.toString());
+        assertEquals(mine.project, list.get(0).path("id").asLong());
+        assertEquals("synthetic matter", list.get(0).path("name").asText());
+        assertEquals(1, list.get(0).path("ownerRevision").asLong());
+        assertEquals(0, as(writer, get("/api/lawfirm/projects/ownerless"), 200).path("data").size());
+
+        String to = "{\"targetUserId\":" + writer + ",\"expectedOwnerRevision\":1,\"confirmed\":";
+        as(boss, json(post("/api/lawfirm/projects/" + mine.project + "/assign-owner"), to + "false}"), 400);
+        as(boss, json(post("/api/lawfirm/projects/" + mine.project + "/assign-owner"), to + "true}"), 200);
+        assertEquals(writer, projects.readOwnerId(mine.project));
+    }
+
+    @Test
+    void theDesktopAppLearnsWhetherThisPersonMayTakeTheProjectOver() throws Exception {
+        Case c = ownerless(null), owned = project(null, null);
+        Long admin = member(c, "ADMIN"), reader = member(c, "READ_ONLY");
+        JsonNode state = gitState(c.project, admin);
+        assertEquals("project_ownerless", state.path("reason").asText());
+        assertFalse(state.path("canWrite").asBoolean(true));
+        assertTrue(state.path("canClaim").asBoolean());
+        assertFalse(gitState(c.project, reader).path("canClaim").asBoolean(true));
+        assertTrue(gitState(owned.project, owned.owner).path("canClaim").isMissingNode());
+    }
+
+    // ---------- before closing an account ----------
+
+    @Test
+    void theClosurePreviewSaysWhatWouldBecomeOfEachProject() throws Exception {
+        when(firms.firmOf(any())).thenReturn(new LawFirmAuthority.FirmLookup(LawFirmAuthority.FirmStanding.CONFIRMED_NO_FIRM, null));
+        Long me = user(null);
+        Long alone = owned(me, "CASE", null), shared = owned(me, "CASE", null), firm = owned(me, "CASE", "firm-a"),
+                readOnlyColleague = owned(me, "CASE", null);
+        owned(me, Project.SCRATCH, null);
+        join(new Case(shared, me), user(null), "PARTICIPANT");
+        join(new Case(readOnlyColleague, me), user(null), "READ_ONLY");
+        jdbc.update("insert into project_file (project_id, user_id, name, file_size, is_folder, is_deleted, sort_order) values (?, ?, 'a.txt', 1234, false, false, 0)", shared, me);
+
+        JsonNode data = as(me, get("/api/account/closure-preview"), 200).path("data");
+        assertEquals(4, data.path("total").asLong(), "a hidden workspace is not a project to decide on");
+        assertEquals("DELETE_WITH_ACCOUNT", preview(data, alone).path("group").asText());
+        assertEquals("SHARED", preview(data, shared).path("group").asText());
+        assertEquals(1234, preview(data, shared).path("bytes").asLong());
+        assertEquals("FIRM", preview(data, firm).path("group").asText());
+        assertEquals("REVIEW", preview(data, readOnlyColleague).path("group").asText());
+        assertEquals(1, preview(data, alone).path("ownerRevision").asLong());
+        assertEquals(0, jobs.findAll().stream().filter(j -> me.equals(j.getUserId())).count(), "looking changes nothing");
+    }
+
+    @Test
+    void whenTheDirectoryCannotTellThePreviewPromisesNothing() throws Exception {
+        when(firms.firmOf(any())).thenReturn(new LawFirmAuthority.FirmLookup(LawFirmAuthority.FirmStanding.UNAVAILABLE_OR_UNKNOWN, null));
+        Long me = user(null), alone = owned(me, "CASE", null);
+        assertEquals("REVIEW", preview(as(me, get("/api/account/closure-preview"), 200).path("data"), alone).path("group").asText());
+    }
+
+    @Test
+    void theClosurePreviewComesInPages() throws Exception {
+        when(firms.firmOf(any())).thenReturn(new LawFirmAuthority.FirmLookup(LawFirmAuthority.FirmStanding.CONFIRMED_NO_FIRM, null));
+        Long me = user(null);
+        for (int i = 0; i < 23; i++) owned(me, "CASE", null);
+        JsonNode first = as(me, get("/api/account/closure-preview"), 200).path("data"), second = as(me, get("/api/account/closure-preview?page=1"), 200).path("data");
+        assertEquals(20, first.path("items").size());
+        assertEquals(3, second.path("items").size());
+        assertEquals(23, second.path("total").asLong());
+        assertTrue(first.path("items").get(19).path("projectId").asLong() < second.path("items").get(0).path("projectId").asLong());
+    }
+
     // ---------- fixtures ----------
+
+    private JsonNode as(Long user, MockHttpServletRequestBuilder request, int status) throws Exception {
+        try (var auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("synthetic")).thenReturn(user);
+            var response = MockMvcBuilders.standaloneSetup(handoverController, projectController).setControllerAdvice(advice).build()
+                    .perform(request.header("X-Session-Id", "synthetic")).andReturn().getResponse();
+            String body = response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            assertEquals(status, response.getStatus(), body);
+            return mapper.readTree(body);
+        }
+    }
+
+    private JsonNode gitState(Long project, Long user) throws Exception {
+        String login = java.util.Base64.getEncoder().encodeToString(("device:" + devices.issue(user, "synthetic").plaintext()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var response = MockMvcBuilders.standaloneSetup(git).build()
+                .perform(get("/git/" + project + ".git/awd-cloud-state").header("Authorization", "Basic " + login)).andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        return mapper.readTree(response.getContentAsString()).path("cloudAccess");
+    }
+
+    private static MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, String body) {
+        return request.contentType("application/json").content(body);
+    }
+
+    private static JsonNode preview(JsonNode data, Long project) {
+        for (JsonNode item : data.path("items")) if (item.path("projectId").asLong() == project) return item;
+        return fail("not listed: " + project + " in " + data);
+    }
+
+    private Long owned(Long owner, String type, String firm) {
+        Long id = project(null, firm).project;
+        jdbc.update("delete from project_member where project_id = ?", id);
+        jdbc.update("update project set user_id = ?, project_type = ? where id = ?", owner, type, id);
+        return id;
+    }
 
     private record Case(Long project, Long owner) {}
 

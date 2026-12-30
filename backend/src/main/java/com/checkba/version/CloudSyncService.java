@@ -861,9 +861,12 @@ public class CloudSyncService {
                 lock.unlock();
             }
         } catch (VersionException e) {
+            // Asked outside the lock: a refusal may mean that the project has no owner (dev-board#2715)
+            RemoteRole ownerless = isAccessRefused(e) || refusalReason(e).contains("Object endpoint status 403")
+                    ? ownerlessOnLibrary(projectId, conn) : null;
             lock.lock();
             try {
-                return uploadFailed(projectId, background, e);
+                return ownerless != null ? waitForAnOwner(projectId, background, ownerless) : uploadFailed(projectId, background, e);
             } finally {
                 lock.unlock();
             }
@@ -962,6 +965,33 @@ public class CloudSyncService {
         return new UploadResult(UploadStatus.REMOTE_AHEAD, LangText.of("同事交了新稿，先结束手头这段工作再交稿", "A colleague submitted a new draft — please finish your current work session before submitting"));
     }
 
+    /** What the library says now, or null when the project has an owner or that cannot be told. */
+    private RemoteRole ownerlessOnLibrary(long projectId, CloudConnection conn) {
+        ProjectRemote remote = remoteRepository.findByProjectId(projectId).orElse(null);
+        if (remote == null) return null;
+        RemoteRole known = remoteRoleCache.remove(projectId);
+        describeMyRole(projectId, remote, conn, new HashMap<>());
+        RemoteRole now = remoteRoleCache.get(projectId);
+        if (now == null && known != null) remoteRoleCache.put(projectId, known);
+        return now != null && now.ownerless() ? now : null;
+    }
+
+    /** 持锁：这份案卷没有负责人，案件库谁的改动都不收。改动留在本机「待上传」，有了负责人再交。 */
+    private UploadResult waitForAnOwner(long projectId, boolean background, RemoteRole role) {
+        remoteRepository.findByProjectId(projectId).ifPresent(remote -> {
+            remote.setPendingUpload(true);
+            remoteRepository.save(remote);
+        });
+        log.info("交稿未上传：案件库上的项目没有负责人: project={}", projectId);
+        if (background) return new UploadResult(UploadStatus.OFFLINE_PENDING, null);
+        throw VersionException.ownership(role.canClaim()
+                ? LangText.of("此项目需要新的负责人。改动已保存在此电脑，尚未同步。接手后就能继续编辑。",
+                        "This project needs a new owner. Your changes are saved on this computer and not synced yet. Take over the project to keep editing.")
+                : LangText.of("此项目需要新的负责人。改动已保存在此电脑，尚未同步。",
+                        "This project needs a new owner. Your changes are saved on this computer and not synced yet."),
+                VersionException.PROJECT_OWNERLESS);
+    }
+
     /** 持锁：上传/整合失败的统一收尾（行可能已被解绑）。 */
     private UploadResult uploadFailed(long projectId, boolean background, VersionException e) {
         if (isAccessRefused(e)) {
@@ -1043,6 +1073,7 @@ public class CloudSyncService {
             if (role != null && role.myRole() != null) m.put("myRole", role.myRole());
             if (role != null && role.ownerName() != null) m.put("ownerName", role.ownerName());
             if (role != null && role.membersVersion() != null) m.put("membersVersion", role.membersVersion());
+            if (role != null) role.describeOwner(m);
         }
         return m;
     }
@@ -1299,7 +1330,18 @@ public class CloudSyncService {
      * 取不到就不填字段，绝不因此把云端状态打成错误。
      */
     /** membersVersion (C48): a fingerprint of the member list (username + role), so the page re-reads members only on a change. */
-    record RemoteRole(String myRole, String ownerName, long expiresAt, String membersVersion) {}
+    record RemoteRole(String myRole, String ownerName, long expiresAt, String membersVersion,
+                      String ownerState, Long ownerRevision, boolean canClaim) {
+        boolean ownerless() { return Project.OWNER_OWNERLESS.equals(ownerState); }
+
+        /** Only for a project whose owner closed their account; older libraries never say (dev-board#2715). */
+        void describeOwner(Map<String, Object> m) {
+            if (ownerState == null) return;
+            m.put("ownerState", ownerState);
+            m.put("ownerRevision", ownerRevision);
+            m.put("canClaim", canClaim);
+        }
+    }
 
     static final long REMOTE_ROLE_TTL_MS = 60_000L;
 
@@ -1316,12 +1358,14 @@ public class CloudSyncService {
                 JSONArray rows = resp.getJSONArray("data");
                 cacheRemoteDisplayNames(projectId, rows);
                 String mine = null, owner = null;
+                boolean ownerGone = false;
                 java.util.TreeSet<String> who = new java.util.TreeSet<>();
                 if (rows != null) {
                     for (Object o : rows) {
                         if (!(o instanceof JSONObject row)) continue;
                         String r = row.getStr("role");
                         who.add(row.getStr("username") + "\u0000" + r);
+                        ownerGone |= row.getBool("owner", false) && row.getBool("deleted", false);
                         // C38: the library marks its owner with owner=true and role ADMIN; to this lawyer that is OWNER
                         if (conn.getUsername() != null && conn.getUsername().equals(row.getStr("username")))
                             mine = row.getBool("owner", false) ? "OWNER" : r;
@@ -1329,13 +1373,17 @@ public class CloudSyncService {
                         if ((row.getBool("owner", false) || "OWNER".equals(r)) && owner == null) owner = row.getStr("displayName");
                     }
                 }
+                JSONObject project = ownerGone ? JSONUtil.parseObj(httpGet(
+                        conn.getServerUrl() + "/api/projects/" + remote.getRemoteProjectId(), conn.getDeviceToken())) : new JSONObject();
                 role = new RemoteRole(mine, owner, System.currentTimeMillis() + REMOTE_ROLE_TTL_MS,
-                        Integer.toHexString(String.join("\n", who).hashCode()));
+                        Integer.toHexString(String.join("\n", who).hashCode()),
+                        project.getStr("ownerState"), project.getLong("ownerRevision"), project.getBool("canClaim", false));
                 remoteRoleCache.put(projectId, role);
             }
             if (role.myRole() != null) m.put("myRole", role.myRole());
             if (role.ownerName() != null) m.put("ownerName", role.ownerName());
             if (role.membersVersion() != null) m.put("membersVersion", role.membersVersion());
+            role.describeOwner(m);
         } catch (Exception e) {
             log.warn("读取我在案件库里的角色失败（状态照常给）: project={}", projectId, e);
         }
@@ -1581,6 +1629,47 @@ public class CloudSyncService {
         // C39: re-read at once. Left empty, the local status had no myRole until the next online check, and the
         // owner's role picker in 协作 → 案件参与人 disappeared until 「刷新状态」.
         describeMyRole(projectId, remote, conn, new HashMap<>());
+    }
+
+    /**
+     * Take over a project without an owner (dev-board#2715). Whoever asks becomes the one whose permission the
+     * library checks, so this computer adopts it at once; other members reconnect explicitly, as after any change of it.
+     *
+     * @return the project's state on the library, as a fresh check shows it
+     */
+    public Map<String, Object> proxyClaimOwnership(long projectId, Long expectedOwnerRevision, boolean confirmed, Long userId) {
+        ProjectRemote remote = requireRemoteBinding(projectId);
+        CloudConnection conn = connectionOf(remote);
+        Map<String, Object> body = new HashMap<>();
+        body.put("expectedOwnerRevision", expectedOwnerRevision);
+        body.put("confirmed", confirmed);
+        RawResponse answer = httpRaw("POST", conn.getServerUrl() + "/api/projects/" + remote.getRemoteProjectId() + "/claim-ownership",
+                JSONUtil.toJsonStr(body).getBytes(java.nio.charset.StandardCharsets.UTF_8), "application/json", conn.getDeviceToken());
+        remoteRoleCache.remove(projectId);
+        JSONObject resp;
+        try {
+            resp = JSONUtil.parseObj(new String(answer.body(), java.nio.charset.StandardCharsets.UTF_8));
+        } catch (RuntimeException notJson) {
+            resp = new JSONObject();
+        }
+        if (answer.status() != 200 || resp.getInt("code", 1) != 0) {
+            throw VersionException.ownership(resp.getStr("message", LangText.of("没能接手这个项目，请重试", "Couldn't take over the project. Please try again.")),
+                    resp.getStr("errorKind"));
+        }
+        ReentrantLock lock = sessionService.repoLock(projectId);
+        lock.lock();
+        try {
+            repoService.bindCloudEpoch(projectId, conn.getServerUrl() + "/git/" + remote.getRemoteProjectId() + ".git",
+                    conn.getUsername(), conn.getDeviceToken());
+        } catch (RuntimeException e) {
+            // The project is theirs already; the next sync asks them to reconnect
+            log.warn("接手后写门禁未换过来: project={}, err={}", projectId, LogSafe.why(e));
+        } finally {
+            lock.unlock();
+        }
+        Map<String, Object> status = lockedStatus(projectId, userId);
+        describeMyRole(projectId, remote, conn, status);
+        return status;
     }
 
     /**

@@ -12,6 +12,7 @@ import com.checkba.repository.UserRepository;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.collab.DirectoryUnavailableException;
+import com.checkba.service.lawfirm.LawFirmAuthority;
 import com.checkba.service.messagecenter.MessageCenterService;
 import com.checkba.service.mobile.CloudStorageQuotaService;
 import com.checkba.version.cloud.CollabEvent;
@@ -46,6 +47,9 @@ public class ProjectHandoverService {
     /** @param canAssign only ever true for an administrator of the firm the matter belongs to */
     public record Standing(String ownerState, long ownerRevision, boolean canClaim, boolean canAssign) {}
 
+    /** A matter of the firm that waits for a new owner. */
+    public record Ownerless(Long id, String name, long ownerRevision) {}
+
     /** Why ownership did not change; {@link #kind} is stable for clients. */
     public static final class HandoverException extends RuntimeException {
         private final String kind;
@@ -66,6 +70,7 @@ public class ProjectHandoverService {
     private final UserRepository users;
     private final ProjectMemberService permissions;
     private final AccountClosureRegister closures;
+    private final LawFirmAuthority firms;
     private final CloudStorageQuotaService quota;
     private final CollabEventService events;
     private final MessageCenterService messages;
@@ -73,13 +78,14 @@ public class ProjectHandoverService {
     private final boolean desktop;
 
     public ProjectHandoverService(ProjectRepository projects, ProjectMemberRepository members, UserRepository users, ProjectMemberService permissions,
-                                  AccountClosureRegister closures, CloudStorageQuotaService quota, CollabEventService events, MessageCenterService messages,
+                                  AccountClosureRegister closures, LawFirmAuthority firms, CloudStorageQuotaService quota, CollabEventService events, MessageCenterService messages,
                                   PlatformTransactionManager transactions, Environment environment) {
         this.projects = projects;
         this.members = members;
         this.users = users;
         this.permissions = permissions;
         this.closures = closures;
+        this.firms = firms;
         this.quota = quota;
         this.events = events;
         this.messages = messages;
@@ -99,6 +105,21 @@ public class ProjectHandoverService {
         return new Standing(state, revision, eligible(project, user), false);
     }
 
+    /** The matters without an owner of the firm this person administers; empty for everyone else. */
+    public List<Ownerless> ownerlessOfFirm(Long user) {
+        if (desktop) return List.of();
+        LawFirmAuthority.Member member;
+        try {
+            member = firms.current(user);
+        } catch (DirectoryUnavailableException e) {
+            throw directoryUnavailable();
+        } catch (IllegalArgumentException notInAFirm) {
+            return List.of();
+        }
+        if (member == null || !member.firmAdmin() || member.firmId() == null) return List.of();
+        return projects.findOwnerlessOfFirm(member.firmId()).stream().map(p -> new Ownerless(p.getId(), p.getName(), revision(p))).toList();
+    }
+
     /** The person takes over a project that belongs to no firm. */
     public Standing claim(Long projectId, Long user, long expectedRevision) {
         return change(projectId, user, user, expectedRevision, null);
@@ -110,7 +131,7 @@ public class ProjectHandoverService {
         try {
             firm = permissions.administeredFirm(projectId, admin);
         } catch (DirectoryUnavailableException e) {
-            throw new HandoverException("directory_unavailable", HttpStatus.SERVICE_UNAVAILABLE, "handover.directoryUnavailable", Map.of());
+            throw directoryUnavailable();
         }
         if (firm == null || target == null) throw notEligible();
         return change(projectId, admin, target, expectedRevision, firm);
@@ -190,6 +211,14 @@ public class ProjectHandoverService {
     }
 
     private static String shortened(String name) { return name == null ? "" : name.length() > 120 ? name.substring(0, 120) + "…" : name; }
+
+    public static HandoverException notConfirmed() {
+        return new HandoverException("not_confirmed", HttpStatus.BAD_REQUEST, "handover.confirmFirst", Map.of());
+    }
+
+    private static HandoverException directoryUnavailable() {
+        return new HandoverException("directory_unavailable", HttpStatus.SERVICE_UNAVAILABLE, "handover.directoryUnavailable", Map.of());
+    }
 
     private static HandoverException notEligible() {
         return new HandoverException("not_eligible", HttpStatus.FORBIDDEN, "handover.notEligible", Map.of());

@@ -187,6 +187,10 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
     @org.springframework.data.jpa.repository.Query("SELECT SUM(pf.fileSize) FROM ProjectFile pf WHERE pf.projectId = :projectId AND pf.isDeleted = false")
     Long sumSizeByProjectId(Long projectId);
 
+    /** With the trash: it takes up space until its bytes are gone. */
+    @org.springframework.data.jpa.repository.Query("SELECT COALESCE(SUM(pf.fileSize), 0) FROM ProjectFile pf WHERE pf.projectId = :projectId AND pf.isFolder = false")
+    long sumStoredSizeByProjectId(Long projectId);
+
     // Include soft-deleted rows: trash still occupies physical storage until bytes are deleted.
     @org.springframework.data.jpa.repository.Query("SELECT pf FROM ProjectFile pf WHERE pf.isFolder = false AND pf.projectId IN (SELECT p.id FROM Project p WHERE p.userId = :userId)")
     List<ProjectFile> findCloudFilesByOwner(Long userId);

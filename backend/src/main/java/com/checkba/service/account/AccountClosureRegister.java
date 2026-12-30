@@ -13,6 +13,7 @@ import com.checkba.service.ai.mcp.UserMcpConnectionService;
 import com.checkba.service.lawfirm.LawFirmAuthority;
 import com.checkba.service.lawfirm.LawFirmAuthority.FirmLookup;
 import com.checkba.service.lawfirm.LawFirmAuthority.FirmStanding;
+import com.checkba.service.mobile.CloudStorageQuotaService;
 import com.checkba.service.mobile.MobileBillingClient.SignInChange;
 import com.checkba.service.site.SiteProfileService;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -26,6 +27,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -73,6 +76,7 @@ public class AccountClosureRegister {
     private final ProjectRepository projects;
     private final LawFirmAuthority firms;
     private final AccountService accounts;
+    private final CloudStorageQuotaService quota;
     private final ObjectMapper json;
     private final TransactionTemplate transaction;
     private final boolean desktop;
@@ -84,12 +88,13 @@ public class AccountClosureRegister {
     @PersistenceContext
     private EntityManager entityManager;
 
-    public AccountClosureRegister(AccountDeletionJobRepository jobs, ProjectRepository projects, LawFirmAuthority firms, AccountService accounts, ObjectMapper json,
+    public AccountClosureRegister(AccountDeletionJobRepository jobs, ProjectRepository projects, LawFirmAuthority firms, AccountService accounts, CloudStorageQuotaService quota, ObjectMapper json,
                                   PlatformTransactionManager transactions, Environment environment, SiteProfileService site) {
         this.jobs = jobs;
         this.projects = projects;
         this.firms = firms;
         this.accounts = accounts;
+        this.quota = quota;
         this.json = json;
         this.transaction = new TransactionTemplate(transactions);
         this.transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -286,6 +291,35 @@ public class AccountClosureRegister {
         if (!noFirm) return Outcome.REVIEW;
         if (!traces) return confirmed ? Outcome.DELETE : Outcome.REVIEW;
         return colleague ? Outcome.OWNERLESS : Outcome.REVIEW;
+    }
+
+    /** @param bytes null when it can't be read just now */
+    public record PreviewItem(Long projectId, String name, String group, long ownerRevision, Long bytes) {}
+    public record Preview(List<PreviewItem> items, int page, int size, long total, boolean hasMore) {}
+    static final int PREVIEW_SIZE = 20;
+
+    /**
+     * What would become of this person's projects if they closed their account now, assuming they confirm for each project
+     * nobody else took part in. Changes nothing; the decision itself is made again at closing. Asks the account directory
+     * over the network, so call it outside any transaction.
+     */
+    public Preview preview(Long userId, int page) {
+        int at = Math.max(0, page);
+        if (desktop) return new Preview(List.of(), at, PREVIEW_SIZE, 0, false);
+        Page<Project> found = projects.findListedOfOwner(userId, Project.HIDDEN_TYPES, PageRequest.of(at, PREVIEW_SIZE));
+        FirmLookup firm = found.isEmpty() ? null : firms.firmOf(userId);
+        List<PreviewItem> items = found.getContent().stream().map(project -> {
+            Long id = project.getId();
+            boolean traces = readOr(true, () -> hasTraces(id, userId));
+            boolean colleague = readOr(false, () -> !editors(id, userId).isEmpty());
+            String group = switch (outcome(project, traces, colleague, firm.standing(), true)) {
+                case DELETE -> "DELETE_WITH_ACCOUNT";
+                case OWNERLESS -> project.getFirmId() == null ? "SHARED" : "FIRM";
+                case REVIEW -> "REVIEW";
+            };
+            return new PreviewItem(id, project.getName(), group, project.getOwnerRevision() == null ? 0 : project.getOwnerRevision(), quota.projectBytes(id));
+        }).toList();
+        return new Preview(items, at, PREVIEW_SIZE, found.getTotalElements(), found.hasNext());
     }
 
     /** Any sign that somebody other than the owner has had to do with this project, whether or not they still do. */

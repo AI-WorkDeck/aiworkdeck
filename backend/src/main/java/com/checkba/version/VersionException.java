@@ -100,6 +100,14 @@ public class VersionException extends RuntimeException {
         return new VersionException(message, true, CLOUD_RECONNECT_REQUIRED);
     }
 
+    /** 案件库上这个项目没有负责人，写不进去（dev-board#2715）。 */
+    public static final String PROJECT_OWNERLESS = "PROJECT_OWNERLESS";
+
+    /** The case library's own words and reason about a project's owner. */
+    static VersionException ownership(String message, String kind) {
+        return new VersionException(message, true, kind);
+    }
+
     public static VersionException busy(String message) {
         return new VersionException(message, true, "VERSION_BUSY");
     }

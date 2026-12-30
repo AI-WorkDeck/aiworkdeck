@@ -53,6 +53,9 @@ public class GitHttpController {
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private CloudGitWriteGuard cloudWrites;
 
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.service.account.ProjectHandoverService handover;
+
     private final ProjectRepoService repoService;
     private final GitAccessService access;
     private final WorkSessionService sessionService;
@@ -93,9 +96,18 @@ public class GitHttpController {
             HttpServletResponse response) throws IOException {
         RepoTarget target=parseRepoName(repo);
         if(target==null){response.sendError(404);return null;}
-        if(authorizeOrDeny(response,()->authorizeTarget(request,target,false))==null)return null;
+        var who=authorizeOrDeny(response,()->authorizeTarget(request,target,false));
+        if(who==null)return null;
         if(cloudWrites==null)return java.util.Map.of("cloudAccess",java.util.Map.of("epoch",0,"canWrite",true));
-        try {return cloudWrites.state(projectOwnerTarget(target),personalOwnerTarget(target));}
+        try {
+            var state=cloudWrites.state(projectOwnerTarget(target),personalOwnerTarget(target));
+            // The desktop app offers taking over a project only to whoever may (dev-board#2715).
+            if(handover==null||!(state.get("cloudAccess") instanceof java.util.Map<?,?> cloud)
+                    ||!com.checkba.service.ProjectOwnershipGuard.OwnerlessProjectException.REASON.equals(cloud.get("reason")))return state;
+            var shown=new java.util.LinkedHashMap<Object,Object>(cloud);
+            shown.put("canClaim",handover.standing(projectOwnerTarget(target),who.userId()).canClaim());
+            return java.util.Map.of("cloudAccess",shown);
+        }
         catch(GitAccessDeniedException denied){response.sendError(denied.statusCode());return null;}
     }
 
