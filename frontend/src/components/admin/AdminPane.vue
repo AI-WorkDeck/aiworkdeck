@@ -1808,7 +1808,7 @@ export default {
     // 深链定位面板（顶栏「已连接账户」chip → ?nav=account）；只认当前可见的本页面板
     const nav = resolveAdminNavKey(this.initialNav)
     if (nav && this.visibleNavItems.some((n) => n.key === nav)) {
-      this.onNavTap({ key: nav }, { showContent: false })
+      this.onNavTap({ key: nav, showContent: false })
     }
     if (this.initialService === 'ocr') this.scrollToOcr()
     // 系统组的三条初始加载只有管理员打得动（/api/admin/* 对普通账号是 403，
@@ -2288,9 +2288,9 @@ export default {
       this.onNavTap({ key: 'personal_settings' })
       this.$nextTick(() => uni.$emit('awd:focus-display-name'))
     },
-    onNavTap(nav, { showContent = true } = {}) {
+    onNavTap(nav) {
       this.activeNav = nav.key
-      if (showContent) this.narrowShowContent = true
+      if (!nav || nav.showContent !== false) this.narrowShowContent = true
       if (nav.key === 'account') {
         this.loadSite()
         this.loadAccount()

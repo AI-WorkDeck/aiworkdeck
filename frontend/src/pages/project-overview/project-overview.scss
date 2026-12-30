@@ -4742,8 +4742,8 @@ $color-accent: var(--awd-mint); // Mint Green
   padding: 0 10px;
   gap: 2px;
   color: var(--awd-text-2);
-  /* 状态栏是给律师看的状态句子，用界面无衬线体；system-ui 保证等宽数字在 macOS 苹方下仍生效（TYP-15） */
-  font-family: system-ui, var(--awd-font-sans);
+  /* 状态栏是给律师看的状态句子，用界面无衬线体；等宽只留给路径/版本号等（POLISH X10） */
+  font-family: var(--awd-font-sans);
   font-variant-numeric: tabular-nums;
   font-size: var(--awd-panel-fs-meta);
   white-space: nowrap;
