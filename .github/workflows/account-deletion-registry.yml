@@ -36,10 +36,6 @@ jobs:
           java-version: '21'
       - uses: ./.github/actions/maven-setup
       - run: mvn -B -q -f backend/plugin-api/pom.xml install
-      - name: Explicit registry, file H2 and real PostgreSQL 14
-        env:
-          DELETION_TEST_POSTGRES: 'true'
-        run: mvn -B -f backend/pom.xml test -Dtest=DeletionPolicyRegistryTest,AccountDeletionRegistrationTest
       - name: PostgreSQL 14 with pg_dump and psql
         run: |
           set -euo pipefail
@@ -63,6 +59,10 @@ jobs:
           print(suite.attrib)
           assert int(suite.get('tests')) > 0 and int(suite.get('skipped')) == 0
           PY
+      - name: Explicit registry, file H2 and real PostgreSQL 14
+        env:
+          DELETION_TEST_POSTGRES: 'true'
+        run: mvn -B -f backend/pom.xml test -Dtest=DeletionPolicyRegistryTest,AccountDeletionRegistrationTest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
