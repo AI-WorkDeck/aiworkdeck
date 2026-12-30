@@ -67,7 +67,7 @@ public class AssistantAssignment {
         return OUTPUT_PROPOSE_REVISION.equals(outputMode);
     }
     @Column(length = 16, nullable = false) private String state = ACTIVE;
-    /** USER / CAP / COST_UNKNOWN / NO_BALANCE / NOT_SIGNED_IN / NO_ACCESS / MODEL_GONE */
+    /** USER / CAP / COST_UNKNOWN / NO_BALANCE / NOT_SIGNED_IN / NO_ACCESS / NO_OWNER / ACCOUNT_CLOSED / MODEL_GONE */
     @Column(length = 16) private String pausedReason;
     /** 暂停的时刻：CAP 暂停据此判断「已到下个月」自动恢复。 */
     private LocalDateTime pausedAt;

@@ -17,6 +17,9 @@ import java.util.Map;
 @RestController
 @RequestMapping("/git/{projectId}.git/awd-objects")
 public class ProjectObjectController {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
+
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.service.mobile.CloudProtocolDownloadService downloads;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
@@ -68,8 +71,10 @@ public class ProjectObjectController {
                 Map<String, Object> out = new java.util.HashMap<>(status);
                 out.put("localOnly", true);
                 out.put("declaredBy", declared.get().getDeclaredBy());
-                if (users != null) users.findById(declared.get().getDeclaredBy()).ifPresent(u ->
-                        out.put("declaredByName", u.getDisplayName() != null && !u.getDisplayName().isBlank() ? u.getDisplayName() : u.getUsername()));
+                String declaredBy = users == null ? null : com.checkba.service.account.AccountNames.shown(accountNames, declared.get().getDeclaredBy(),
+                        users.findById(declared.get().getDeclaredBy()).map(u -> u.getDisplayName() != null && !u.getDisplayName().isBlank()
+                                ? u.getDisplayName() : u.getUsername()).orElse(null));
+                if (declaredBy != null) out.put("declaredByName", declaredBy);
                 if (declared.get().getNameHint() != null) out.put("nameHint", declared.get().getNameHint());
                 return out;
             }

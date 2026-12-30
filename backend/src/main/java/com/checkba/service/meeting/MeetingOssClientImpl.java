@@ -35,6 +35,17 @@ public class MeetingOssClientImpl implements MeetingOssClient {
     }
 
     @Override
+    public void deleteAndCheck(MeetingAsrSettings settings, String objectKey) {
+        OSS oss = new OSSClientBuilder().build(settings.ossEndpoint(), settings.accessKeyId(), settings.accessKeySecret());
+        try {
+            oss.deleteObject(settings.ossBucket(), objectKey);
+            if (oss.doesObjectExist(settings.ossBucket(), objectKey)) throw new IllegalStateException("still there after deleting");
+        } finally {
+            oss.shutdown();
+        }
+    }
+
+    @Override
     public void deleteQuietly(MeetingAsrSettings settings, String objectKey) {
         try {
             OSS oss = new OSSClientBuilder().build(

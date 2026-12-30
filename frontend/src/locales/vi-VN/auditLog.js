@@ -66,6 +66,7 @@ export default {
     "PROJECT_MEMBER_ADDED": "Đã thêm thành viên dự án",
     "PROJECT_MEMBER_REMOVED": "Đã xóa thành viên dự án",
     "PROJECT_MEMBER_ROLE_CHANGED": "Đã đổi vai trò thành viên dự án",
+    "PROJECT_OWNER_CHANGED": "Đã đổi người phụ trách dự án",
     "CLIENT_INVITE_ISSUED": "Đã cấp mã truy cập cho khách hàng",
     "CLIENT_PORTAL_LOGIN": "Đăng nhập cổng khách hàng",
     "CLIENT_PORTAL_CHAT_JOINED": "Khách hàng đã tham gia trò chuyện dự án trên cổng",

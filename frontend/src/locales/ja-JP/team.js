@@ -219,6 +219,7 @@ export default {
   "memoryNoFirm": "チームが法律事務所に未所属",
   "memoryReasonNoProject": "先にプロジェクトを開いてください",
   "memoryReasonProjectForbidden": "このプロジェクトへのアクセス権がありません",
+  "memoryReasonProjectOwnerless": "このプロジェクトには現在、所有者がいません",
   "memoryReasonTemporarilyUnavailable": "一時的に利用できません",
   "memoryReasonNotConnected": "[[brand]] アカウントにサインインしていません",
   "memoryReasonSharedUnconfigured": "このサーバーでは設定されていません",

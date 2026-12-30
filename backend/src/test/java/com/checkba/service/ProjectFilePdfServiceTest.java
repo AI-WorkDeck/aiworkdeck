@@ -344,4 +344,39 @@ class ProjectFilePdfServiceTest {
             return out.toByteArray();
         }
     }
+
+    @Test
+    @DisplayName("dev-board#3049：转成的 PDF 沿用源文件的 AIGC 编号；合并后的 PDF 只有一份；律师自己的文件不带")
+    void pdfsKeepTheAigcRecordOfTheirSource(@TempDir Path home) throws Exception {
+        // the own key now: carrying a record over needs no platform AI
+        service.setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.mainland(home, false));
+        String first = "0123456789abcdef0123456789abcdef", second = "fedcba9876543210fedcba9876543210";
+        var own = registerFile("合同.docx", "docx", createSampleDocx("合同"));
+        var one = registerFile("备忘.docx", "docx", com.checkba.service.aigc.AigcTestLabels.marked("docx", first));
+        var two = registerFile("图.png", "png", com.checkba.service.aigc.AigcTestLabels.marked("png", second));
+
+        assertEquals(null, com.checkba.service.aigc.AigcTestLabels.record(pdfOf(service.convertFileToPdf(1L, own.getId(), 9L)), "pdf"));
+        assertEquals(first, com.checkba.service.aigc.AigcTestLabels.numberIn(pdfOf(service.convertFileToPdf(1L, one.getId(), 9L)), "pdf"));
+        assertEquals(second, com.checkba.service.aigc.AigcTestLabels.numberIn(pdfOf(service.convertFileToPdf(1L, two.getId(), 9L)), "pdf"));
+        assertEquals(first, com.checkba.service.aigc.AigcTestLabels.numberIn(service.renderPrintablePdf(1L, one.getId(), 9L), "pdf"));
+        assertEquals(first, com.checkba.service.aigc.AigcTestLabels.numberIn(pdfOf(service.mergeFilesToPdf(1L, List.of(own.getId(), one.getId(), two.getId()), 9L)), "pdf"));
+    }
+
+    @Test
+    @DisplayName("dev-board#3049：编辑器自己导出的 PDF，按源文件补标识；不用补时回 null")
+    void theEditorsOwnPdfGetsTheRecordOfItsSource(@TempDir Path home) throws Exception {
+        String id = "0123456789abcdef0123456789abcdef";
+        byte[] pdf = com.checkba.service.aigc.AigcTestLabels.sample("pdf");
+        var made = registerFile("备忘.docx", "docx", com.checkba.service.aigc.AigcTestLabels.marked("docx", id));
+        var own = registerFile("合同.docx", "docx", createSampleDocx("合同"));
+        assertEquals(null, service.labelExportedPdf(1L, made.getId(), 9L, pdf), "no label service");
+        service.setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.international(home));
+        assertEquals(null, service.labelExportedPdf(1L, made.getId(), 9L, pdf), "international edition");
+        service.setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.mainland(home, true));
+        assertEquals(id, com.checkba.service.aigc.AigcTestLabels.numberIn(service.labelExportedPdf(1L, made.getId(), 9L, pdf), "pdf"));
+        assertEquals(null, service.labelExportedPdf(1L, own.getId(), 9L, pdf));
+        assertThrows(IllegalArgumentException.class, () -> service.labelExportedPdf(2L, made.getId(), 9L, pdf), "another project's file");
+    }
+
+    private static byte[] pdfOf(ProjectFile file) throws Exception { return Files.readAllBytes(Path.of(file.getFilePath())); }
 }

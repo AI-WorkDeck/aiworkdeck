@@ -21,6 +21,8 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
 
     Optional<ProjectFile> findFirstByExternalPathAndIsDeletedFalse(String externalPath);
 
+    boolean existsByUid(String uid);
+
     /** Whether the file with this uid is kept from the AI in any project; for copies that only know the uid. */
     @Query("SELECT COUNT(f) > 0 FROM ProjectFile f WHERE f.uid = :uid AND (f.aiBlocked = true OR f.sensitiveMapping = true)")
     boolean isAiBlockedUid(@org.springframework.data.repository.query.Param("uid") String uid);
@@ -123,6 +125,9 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
     /** 少量标签恢复只读取给定 ID，不加载完整项目文件清单。 */
     List<ProjectFile> findByProjectIdAndIdInAndIsDeletedFalse(Long projectId, List<Long> fileIds);
 
+    /** 对账落库前重查：这些名字里已经登记过的在用行（文件与文件夹）。 */
+    List<ProjectFile> findByProjectIdAndNameInAndIsDeletedFalse(Long projectId, java.util.Collection<String> names);
+
     /** 交办的新文件扫描（dev-board#2509）：某时刻之后进项目、未删除的文件行。 */
     List<ProjectFile> findByProjectIdAndIsFolderFalseAndIsDeletedFalseAndCreatedAtAfter(
             Long projectId, java.time.LocalDateTime after);
@@ -217,6 +222,10 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
      */
     @org.springframework.data.jpa.repository.Query("SELECT SUM(pf.fileSize) FROM ProjectFile pf WHERE pf.projectId = :projectId AND pf.isDeleted = false")
     Long sumSizeByProjectId(Long projectId);
+
+    /** With the trash: it takes up space until its bytes are gone. */
+    @org.springframework.data.jpa.repository.Query("SELECT COALESCE(SUM(pf.fileSize), 0) FROM ProjectFile pf WHERE pf.projectId = :projectId AND pf.isFolder = false")
+    long sumStoredSizeByProjectId(Long projectId);
 
     // Include soft-deleted rows: trash still occupies physical storage until bytes are deleted.
     @org.springframework.data.jpa.repository.Query("SELECT pf FROM ProjectFile pf WHERE pf.isFolder = false AND pf.projectId IN (SELECT p.id FROM Project p WHERE p.userId = :userId)")

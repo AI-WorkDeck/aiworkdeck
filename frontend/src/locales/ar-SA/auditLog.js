@@ -66,6 +66,7 @@ export default {
     "PROJECT_MEMBER_ADDED": "تمت إضافة عضو إلى المشروع",
     "PROJECT_MEMBER_REMOVED": "تمت إزالة عضو من المشروع",
     "PROJECT_MEMBER_ROLE_CHANGED": "تم تغيير دور عضو في المشروع",
+    "PROJECT_OWNER_CHANGED": "تغيّر مسؤول المشروع",
     "CLIENT_INVITE_ISSUED": "تم إصدار رمز وصول للعميل",
     "CLIENT_PORTAL_LOGIN": "تسجيل دخول إلى بوابة العميل",
     "CLIENT_PORTAL_CHAT_JOINED": "انضم الموكل إلى دردشة المشروع في البوابة",

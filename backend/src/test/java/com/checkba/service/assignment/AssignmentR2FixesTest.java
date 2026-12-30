@@ -344,7 +344,7 @@ class AssignmentR2FixesTest {
         when(fileService.ensureFolderPath(eq(7L), any(), any())).thenReturn(folder);
         List<ProjectFile> inFolder = new ArrayList<>();
         when(repo.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(7L, 50L)).thenReturn(inFolder);
-        when(docx.exportMarkdownToDocxComplete(eq(7L), eq(50L), any(), anyString(), anyString(), anyString()))
+        when(docx.exportMarkdownToDocxComplete(eq(7L), eq(50L), any(), anyString(), anyString(), anyString(), any(), any()))
                 .thenAnswer(inv -> {
                     ProjectFile f = new ProjectFile();
                     f.setId(900L + inFolder.size());

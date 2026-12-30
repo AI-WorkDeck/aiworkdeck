@@ -66,6 +66,7 @@ export default {
     "PROJECT_MEMBER_ADDED": "Miembro añadido al proyecto",
     "PROJECT_MEMBER_REMOVED": "Miembro eliminado del proyecto",
     "PROJECT_MEMBER_ROLE_CHANGED": "Rol de miembro del proyecto modificado",
+    "PROJECT_OWNER_CHANGED": "Responsable del proyecto modificado",
     "CLIENT_INVITE_ISSUED": "Código de acceso de cliente emitido",
     "CLIENT_PORTAL_LOGIN": "Inicio de sesión en el portal del cliente",
     "CLIENT_PORTAL_CHAT_JOINED": "El cliente se unió al chat del proyecto en el portal",

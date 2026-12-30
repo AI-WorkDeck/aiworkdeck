@@ -5,6 +5,8 @@ package com.checkba.service.maintenance;
 
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
+import com.checkba.service.DuplicateFileRows;
+import com.checkba.service.ProjectFileAccessService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -13,7 +15,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -35,12 +36,12 @@ import java.util.List;
  * <ol>
  *   <li><b>归位</b>：{@code parent_id=0} 的行，根下没有同名同类的存活行时，直接把
  *       parent_id 改成 null——它本来要的就是「根」；</li>
- *   <li><b>并档</b>：根下已经有同名文件夹（那条正是对账器补出来的重复节点）时，
- *       把孤儿文件夹的子项挂到根文件夹下，子项同名冲突时保留根文件夹里已有的那份、
- *       软删除孤儿这份，最后软删除空掉的孤儿文件夹；</li>
+ *   <li><b>并档</b>：根下已经有同名文件夹（那条正是对账器补出来的重复节点）时，两个文件夹留 id 小的那个，
+ *       另一个的子项挂过去，子项同名时同样留 id 小的，最后软删除空掉的那个；</li>
  *   <li><b>去重</b>：同一项目内 file_path 相同的多条存活文件行只留 id 最小的一条，
  *       其余软删除——它们指向同一份字节，留着改名/删除任何一条都会伤到另一条。</li>
  * </ol>
+ * 留最早那条，编号不变；其余几条的标记、设置与各处引用都并过去（{@link DuplicateFileRows}，dev-board#3044）。
  *
  * <p><b>为什么不用搬文件</b>：孤儿行的物理路径在缺失的父节点处就断链了
  * （{@code buildPhysicalPath} 查不到 id=0 便 break），算出来的正是「根 / 文件夹名 / 文件名」，
@@ -65,6 +66,11 @@ public class OrphanParentReconciler {
     private final ProjectFileRepository projectFileRepository;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.version.WorkSessionService contentLocks;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DuplicateFileRows duplicates;
+    /** 并一个项目的行与改指引用要么都做，要么都不做：行进了回收站、引用没改，下次就再也找不到它们。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.PlatformTransactionManager transactions;
     @org.springframework.beans.factory.annotation.Value("${desktop.local-core.enabled:false}")
     private boolean localCoreEnabled;
     private boolean startupAttempted;
@@ -91,31 +97,40 @@ public class OrphanParentReconciler {
 
     /** @return 被改写（含软删除）的行数，供测试与日志用 */
     public int reconcile() {
-        int changed;
-        if (localCoreEnabled) {
-            if (contentLocks == null) throw new IllegalStateException("Content lock service is unavailable");
-            var projects = new java.util.TreeSet<Long>();
-            for (var file : projectFileRepository.findByParentId(ORPHAN_PARENT_ID)) projects.add(file.getProjectId());
-            for (var group : projectFileRepository.findDuplicateLiveFilePaths()) projects.add((Long) group[0]);
-            int[] total = {0};
-            for (long projectId : projects) contentLocks.runLocked(projectId,
-                    () -> total[0] += healOrphanRows(projectId) + dedupeByFilePath(projectId));
-            changed = total[0];
-        } else changed = healOrphanRows(null) + dedupeByFilePath(null);
+        if (localCoreEnabled && contentLocks == null) throw new IllegalStateException("Content lock service is unavailable");
+        var projects = new java.util.TreeSet<Long>();
+        for (var file : projectFileRepository.findByParentId(ORPHAN_PARENT_ID)) projects.add(file.getProjectId());
+        for (var group : projectFileRepository.findDuplicateLiveFilePaths()) projects.add((Long) group[0]);
+        int changed = 0;
+        for (long projectId : projects) {
+            int[] now = {0};
+            if (localCoreEnabled) contentLocks.runLocked(projectId, () -> now[0] = reconcileProject(projectId));
+            else now[0] = reconcileProject(projectId);
+            changed += now[0];
+        }
         if (changed > 0) {
             log.info("孤儿父节点对账完成：共处理 {} 行", changed);
         }
         return changed;
     }
 
+    private int reconcileProject(Long projectId) {
+        if (transactions == null) return healProject(projectId);
+        return new org.springframework.transaction.support.TransactionTemplate(transactions).execute(tx -> healProject(projectId));
+    }
+
+    private int healProject(Long projectId) {
+        List<DuplicateFileRows.Joined> joined = new ArrayList<>();
+        int changed = healOrphanRows(projectId, joined) + dedupeByFilePath(projectId, joined);
+        if (duplicates != null) duplicates.repoint(joined);
+        return changed;
+    }
+
     // ---- (a)(b) parent_id = 0 的孤儿行 ----
 
-    private int healOrphanRows(Long onlyProject) {
-        List<ProjectFile> orphans = onlyProject == null ? projectFileRepository.findByParentId(ORPHAN_PARENT_ID)
-                : projectFileRepository.findByProjectIdAndParentId(onlyProject, ORPHAN_PARENT_ID);
+    private int healOrphanRows(Long projectId, List<DuplicateFileRows.Joined> joined) {
         int changed = 0;
-        for (ProjectFile orphan : orphans) {
-            if (onlyProject != null && !onlyProject.equals(orphan.getProjectId())) continue;
+        for (ProjectFile orphan : projectFileRepository.findByProjectIdAndParentId(projectId, ORPHAN_PARENT_ID)) {
             ProjectFile twin = liveRootTwinOf(orphan);
             if (Boolean.TRUE.equals(orphan.getIsDeleted())) {
                 if (twin == null) {
@@ -127,13 +142,10 @@ public class OrphanParentReconciler {
                 changed += moveToRoot(orphan, "根下无同名行");
                 continue;
             }
-            if (Boolean.TRUE.equals(orphan.getIsFolder())) {
-                changed += mergeFolderInto(orphan, twin);
-            } else {
-                // 文件孤儿与根下同名文件指向同一份字节（路径断链后算出的是同一个字符串），
-                // 保留根下那条真行，孤儿这条进回收站；字节不动。
-                changed += softDelete(orphan, "与根下同名文件重复（file_path 相同）");
-            }
+            // 两条的物理路径相同（路径断链后算出的是同一个字符串），留早的，字节不动
+            boolean orphanStays = orphan.getId() < twin.getId();
+            if (orphanStays) changed += moveToRoot(orphan, "比根下同名的那条早");
+            changed += join(orphanStays ? orphan : twin, orphanStays ? twin : orphan, joined);
         }
         return changed;
     }
@@ -163,51 +175,67 @@ public class OrphanParentReconciler {
     }
 
     /**
-     * 把孤儿文件夹并进根下那个同名文件夹：子项改挂过去（同名的让位给已有那份），
-     * 然后软删除空掉的孤儿。两个文件夹同名，物理路径不变，不搬任何文件。
+     * 把 {@code dropped} 并进 {@code kept}：标记、设置并过去；文件夹还要把子项改挂过去，同名的再逐个并。
+     * 两条同名，物理路径不变，不搬任何文件。最后软删除 {@code dropped}。
      */
-    private int mergeFolderInto(ProjectFile orphan, ProjectFile target) {
+    private int join(ProjectFile kept, ProjectFile dropped, List<DuplicateFileRows.Joined> joined) {
         int changed = 0;
-        // 复制一份：下面 add 进来的是「刚改挂过去的子项」，要参与后续同名判断
-        List<ProjectFile> targetChildren = new ArrayList<>(
-                projectFileRepository.findByProjectIdAndParentIdOrderBySortOrderAsc(target.getProjectId(), target.getId()));
-        for (ProjectFile child : projectFileRepository.findByParentId(orphan.getId())) {
-            if (Boolean.TRUE.equals(child.getIsDeleted())) continue;
-            boolean taken = targetChildren.stream().anyMatch(
-                    t -> t.getName() != null && t.getName().equals(child.getName()));
-            if (taken) {
-                changed += softDeleteRecursively(child, "并档时与目标文件夹里已有的同名项重复");
-            } else {
-                child.setParentId(target.getId());
+        if (Boolean.TRUE.equals(kept.getIsFolder())) {
+            // 复制一份：下面 add 进来的是「刚改挂过去的子项」，要参与后续同名判断
+            List<ProjectFile> keptChildren = new ArrayList<>(projectFileRepository.findByParentId(kept.getId()).stream()
+                    .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted())).toList());
+            for (ProjectFile child : projectFileRepository.findByParentId(dropped.getId())) {
+                if (Boolean.TRUE.equals(child.getIsDeleted())) continue;
+                ProjectFile twin = keptChildren.stream().filter(t -> t.getName() != null && t.getName().equals(child.getName())
+                        && Boolean.TRUE.equals(t.getIsFolder()) == Boolean.TRUE.equals(child.getIsFolder())).findFirst().orElse(null);
+                if (twin != null && twin.getId() < child.getId()) {
+                    changed += join(twin, child, joined);
+                    continue;
+                }
+                child.setParentId(kept.getId());
                 child.setUpdatedAt(LocalDateTime.now());
                 projectFileRepository.save(child);
-                targetChildren.add(child);
+                keptChildren.add(child);
                 changed++;
-                log.info("孤儿父节点对账：{}（{}）从孤儿文件夹 {} 改挂到根下同名文件夹 {}",
+                log.info("孤儿父节点对账：{}（{}）从文件夹 {} 改挂到同名文件夹 {}",
                         Boolean.TRUE.equals(child.getIsFolder()) ? "文件夹" : "文件",
-                        child.getId(), orphan.getId(), target.getId());
+                        child.getId(), dropped.getId(), kept.getId());
+                if (twin != null) {
+                    keptChildren.remove(twin);
+                    changed += join(child, twin, joined);
+                }
             }
         }
-        changed += softDelete(orphan, "已并入根下同名文件夹 " + target.getId());
+        return changed + absorb(kept, List.of(dropped), joined);
+    }
+
+    /** 标记和设置并进留下的那条，其余进回收站。它们也带上标记：从回收站还原出来指向的是同一份字节。 */
+    private int absorb(ProjectFile kept, List<ProjectFile> dropped, List<DuplicateFileRows.Joined> joined) {
+        DuplicateFileRows.mergeFields(projectFileRepository, kept, dropped);
+        int changed = 0;
+        for (ProjectFile f : dropped) {
+            if (ProjectFileAccessService.isAiMarked(kept)) {
+                ProjectFileAccessService.inheritAiBlock(projectFileRepository, f, kept);
+            }
+            ProjectFileAccessService.mergeSources(f, List.of(kept), projectFileRepository);
+            changed += softDelete(f, "与 " + kept.getId() + " 是同一个位置的重复登记");
+            joined.add(new DuplicateFileRows.Joined(kept, f));
+        }
         return changed;
     }
 
     // ---- (c) 同一项目内重复的 file_path ----
 
-    private int dedupeByFilePath(Long onlyProject) {
+    private int dedupeByFilePath(Long projectId, List<DuplicateFileRows.Joined> joined) {
         int changed = 0;
         for (Object[] row : projectFileRepository.findDuplicateLiveFilePaths()) {
-            Long projectId = (Long) row[0];
-            if (onlyProject != null && !onlyProject.equals(projectId)) continue;
-            String filePath = (String) row[1];
+            if (!projectId.equals(row[0])) continue;
             List<ProjectFile> rows = new ArrayList<>(
-                    projectFileRepository.findByProjectIdAndFilePathAndIsDeletedFalse(projectId, filePath));
+                    projectFileRepository.findByProjectIdAndFilePathAndIsDeletedFalse(projectId, (String) row[1]));
             rows.removeIf(f -> Boolean.TRUE.equals(f.getIsFolder()));
-            rows.sort(Comparator.comparing(ProjectFile::getId));
-            for (int i = 1; i < rows.size(); i++) {
-                changed += softDelete(rows.get(i),
-                        "与文件行 " + rows.get(0).getId() + " 指向同一份字节 " + filePath);
-            }
+            if (rows.size() < 2) continue;
+            rows.sort(DuplicateFileRows.OLDEST_FIRST);
+            changed += absorb(rows.get(0), rows.subList(1, rows.size()), joined);
         }
         return changed;
     }
@@ -223,16 +251,5 @@ public class OrphanParentReconciler {
         log.info("孤儿父节点对账：{}（{}）移入回收站（{}）；磁盘文件保留",
                 Boolean.TRUE.equals(row.getIsFolder()) ? "文件夹" : "文件", row.getId(), why);
         return 1;
-    }
-
-    /** 文件夹连同其下存活的子孙一起软删除，避免又造出一批父节点已删的孤儿。 */
-    private int softDeleteRecursively(ProjectFile row, String why) {
-        int changed = softDelete(row, why);
-        if (!Boolean.TRUE.equals(row.getIsFolder())) return changed;
-        for (ProjectFile child : projectFileRepository.findByParentId(row.getId())) {
-            if (Boolean.TRUE.equals(child.getIsDeleted())) continue;
-            changed += softDeleteRecursively(child, "父文件夹 " + row.getId() + " 已随并档移入回收站");
-        }
-        return changed;
     }
 }

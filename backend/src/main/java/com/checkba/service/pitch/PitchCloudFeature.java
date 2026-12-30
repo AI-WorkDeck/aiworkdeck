@@ -43,6 +43,8 @@ public class PitchCloudFeature implements LawFirmCloudFeature {
     private final LawFirmAuthority authority;
     private final PitchSharedEntryRepository entries;
     private final PitchEntryUseRepository uses;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     public PitchCloudFeature(LawFirmAuthority authority, PitchSharedEntryRepository entries, PitchEntryUseRepository uses) {
         this.authority = authority;
@@ -222,7 +224,7 @@ public class PitchCloudFeature implements LawFirmCloudFeature {
         PitchSharedEntry e = owned(me, p);
         List<Map<String, Object>> out = new ArrayList<>();
         for (PitchEntryUse u : uses.findByFirmIdAndEntryIdOrderByUsedAtDesc(me.firmId(), e.getId())) {
-            out.add(Map.of("by", u.getUsedByName() == null ? "" : u.getUsedByName(), "label", u.getLabel() == null ? "" : u.getLabel(),
+            out.add(Map.of("by", com.checkba.service.account.AccountNames.shown(accountNames, u.getUsedByUserId(), u.getUsedByName() == null ? "" : u.getUsedByName()), "label", u.getLabel() == null ? "" : u.getLabel(),
                     "at", u.getUsedAt().toString()));
             if (out.size() >= 200) break;
         }
@@ -250,7 +252,7 @@ public class PitchCloudFeature implements LawFirmCloudFeature {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", e.getId());
         m.put("kind", e.getKind());
-        m.put("owner", e.getOwnerName() == null ? "" : e.getOwnerName());
+        m.put("owner", com.checkba.service.account.AccountNames.shown(accountNames, e.getOwnerUserId(), e.getOwnerName() == null ? "" : e.getOwnerName()));
         m.put("scope", e.getScope());
         m.put("includeClient", e.isIncludeClient());
         m.put("updatedAt", e.getUpdatedAt().toString());

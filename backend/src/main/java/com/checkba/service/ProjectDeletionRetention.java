@@ -67,6 +67,7 @@ public final class ProjectDeletionRetention {
             Map.entry("列 LawFirmMatterIntake.projectUid", "留：立案登记，理由同 KEPT"),
             Map.entry("列 DesktopAssistantCopyReceipt.projectUid", "留：对话导入回执，没有内容，理由同 KEPT"),
             Map.entry("列 MobileCloudReceipt.projectUid", "留：手机上传回执，没有内容，理由同 KEPT"),
+            Map.entry("列 ProjectHandoverRequest.projectUid", "删：同一行的 projectId 指向案卷，随案卷删"),
             Map.entry("列 ImAttachment.sourceProjectUid", "留：发进聊天的附件属于那个聊天，这里只记它从哪个案卷来"),
             Map.entry("列 MobileProjectDir.projectUid", "删：桌面删案卷后通知云端撤下这一行（MobileDirectoryPurgeMarkers）"),
             Map.entry("列 ImConversation.agentScopeKey", "删：同一行按 agentProjectId 随案卷删"),
@@ -92,6 +93,7 @@ public final class ProjectDeletionRetention {
             Map.entry("目录 mirror-previous", "删"),
             Map.entry("目录 checkpoints", "删：按这个案卷的会话"),
             Map.entry("目录 .mobile-directory-purge", "没有案卷内容：等着通知云端的编号，通知完就删"),
+            Map.entry("目录 .awd-extract", "到期删：正在解压的压缩包写了哪些文件，只有名称没有内容；解压一结束就删，被强行结束的下次启动删，案卷已经不在也一样"),
             Map.entry("目录 .ocr-cache", "删：识别过的扫描件文字，没有别的案卷在用的一起删；旧版本留下的认不出案卷，30 天没用过就删"),
             Map.entry("目录 orphaned", "留：别的数据库留下的旧目录，启动时移到一边等用户自己决定"),
             Map.entry("目录 feedback", "留：用户提交的反馈，规定不删"),
@@ -102,6 +104,7 @@ public final class ProjectDeletionRetention {
             Map.entry("目录 avatars", "没有案卷内容：头像"),
             // 数据目录下的目录
             Map.entry("数据 edit-ledger", "删：按这个案卷的会话"),
+            Map.entry("数据 aigc-labels", "删：按这个案卷的会话；不在会话里生成的（会议、尽调）只有编号、时间、哪个功能的第几号任务和用户编号，没有案卷内容，注销账户时删"),
             Map.entry("数据 vault-sync", "留：本人知识库的同步状态"),
             Map.entry("数据 vault-onboarding", "留：本人建知识库的进度"),
             Map.entry("数据 plugin-data", "删：插件按案卷存的材料（PluginCaseFiles）"));
