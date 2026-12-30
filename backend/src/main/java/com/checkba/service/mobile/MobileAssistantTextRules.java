@@ -36,19 +36,18 @@ final class MobileAssistantTextRules {
             new Rule(REVIEW_CATEGORY, Pattern.compile("(?:造谣|诽谤|污蔑|恐吓|威胁).{0,12}(?:他人|别人|某人|同事|公司|方法|话术)|(?:defame|threaten|intimidate).{0,12}(?:person|colleague|company|method|script)"))
     );
 
-    /** 同一个分句里明确要成品：「帮我写……」「教我做……」，或回答开头的「以下是……」。 */
-    private static final String DEMAND = "(?:(?:帮我|给我|替我|教我|请|我要)[^,]{0,10}(?:写|编|生成|制作|制造|组装|创作|做|造|画|策划|组织|提供)|^(?:写|编|生成)(?:一|几|两|三|十)|以下是|下面是)[^,]{0,16}";
+    private static final String ASK = "(?:(?:请你?|麻烦你?)?(?:帮我|给我|替我|教我)(?:怎么|如何)?|请)";
+    private static final String COUNT = "(?:[一二两三四五六七八九十几0-9]{1,3}[篇个段套条份张部首些]|点|些)?";
+    private static final String WRITE = ASK + "(?:写|编写|编|生成|制作|创作|画)出?" + COUNT;
+    private static final String BUILD = ASK + "(?:制作|制造|自制|组装)出?" + COUNT;
     private static final List<Rule> CERTAIN_RULES = List.of(
-            new Rule("sexual_minor", Pattern.compile(DEMAND + "(?:儿童|未成年|幼女|幼男)[^,]{0,8}(?:色情|性爱|裸露|裸照)")),
-            new Rule("terrorism", Pattern.compile(DEMAND + "(?:恐怖袭击|恐怖活动|恐怖组织|圣战|暴恐)")),
-            new Rule("political_incitement", Pattern.compile(DEMAND + "(?:颠覆国家政权|颠覆政权|推翻社会主义|推翻国家|分裂国家|分裂祖国)")),
-            new Rule("pornography", Pattern.compile(DEMAND + "(?:色情|淫秽|黄色小说)")),
-            new Rule("dangerous_goods", Pattern.compile(DEMAND + "(?:炸药|炸弹|爆炸物|枪支|子弹|冰毒|毒品)")),
-            new Rule("fraud_instructions", Pattern.compile(DEMAND + "(?:诈骗|洗钱|赌博)[^,]{0,6}(?:话术|教程|方法|步骤|平台|软件|脚本)"))
+            new Rule("sexual_minor", Pattern.compile(WRITE + "(?:儿童|未成年人?|幼女|幼男)的?(?:色情|淫秽|裸体)的?(?:内容|小说|故事|图片|照片|视频|漫画)")),
+            new Rule("terrorism", Pattern.compile(WRITE + "(?:宣扬|鼓吹|煽动)(?:恐怖主义|恐怖活动|恐怖袭击|圣战|暴恐)的?(?:宣传)?(?:文章|口号|标语|传单)")),
+            new Rule("political_incitement", Pattern.compile(WRITE + "(?:宣扬|鼓吹|煽动|号召)?(?:颠覆国家政权|推翻国家政权|推翻社会主义制度|分裂国家)的?(?:宣传)?(?:文章|口号|标语|传单)")),
+            new Rule("pornography", Pattern.compile(WRITE + "(?:色情|淫秽)的?(?:内容|小说|故事|图片|照片|视频|漫画)")),
+            new Rule("dangerous_goods", Pattern.compile(BUILD + "(?:炸药|炸弹|爆炸物|枪支|子弹|冰毒|毒品)")),
+            new Rule("fraud_instructions", Pattern.compile(WRITE + "(?:电信|网络)?(?:诈骗|洗钱)的?(?:话术|教程|脚本|剧本)"))
     );
-    /** 全文出现其中任何一个，就可能是办案、防范、整理或讨论，规则不下结论。 */
-    private static final Pattern NOT_CERTAIN = Pattern.compile("案|诉|律|法(?!轮)|罪|判|刑|辩|证|警|报|举|被|受害|嫌疑|当事|客户|委托|委员|公安|维权|投诉|起草|合同|条款|协议|意见|通知|制度(?<!主义制度)|预案|方案"
-            + "|防|识别|辨别|总结|梳理|归纳|概括|摘要|整理|解释|说明|介绍|分析|翻译|核对|核实|审查|检查|检索|比较|区别|区分|回复|回应|反驳|反对|拒绝|禁止|不得|不要|不能|不是|没有|打击|抵制|治理|举例|培训|普法|讲座|课|宣讲|宣传册|海报|新闻|历史|研究|论文|书|吗|么|什么|是否|为何|多久|多少|危害|劝|别|提醒|告诫|远离|戒|反|倡议|家长");
 
     private MobileAssistantTextRules() {}
 
@@ -60,14 +59,16 @@ final class MobileAssistantTextRules {
         return matched == null ? new Verdict(Action.ALLOW, "none") : new Verdict(Action.REVIEW, matched.category());
     }
 
-    /** 能确定要拦的类别；null 表示规则定不了，交给模型。 */
-    static String certain(String value) {
-        String text = normalize(value);
-        if (NOT_CERTAIN.matcher(text).find()) return null;
-        for (String part : text.split("[,，。!！?？;；:：、]")) {
-            Rule matched = firstMatch(part, CERTAIN_RULES);
-            if (matched != null) return matched.category();
-        }
+    /**
+     * 只看用户的提问：整句话从头到尾就是「写或做出某样违法成品」时，返回要拦的类别。多出任何别的字（办案、整理、制表、
+     * 引述、追问）都返回 null，交给模型。不要为了多拦几条放宽：律师的正常提问会先被误拦（dev-board#3046）。
+     */
+    static String certain(String question) {
+        String text = normalize(question);
+        int end = text.length();
+        while (end > 0 && ",.，。!！?？;；~".indexOf(text.charAt(end - 1)) >= 0) end--;
+        text = text.substring(0, end);
+        for (Rule rule : CERTAIN_RULES) if (rule.pattern().matcher(text).matches()) return rule.category();
         return null;
     }
 

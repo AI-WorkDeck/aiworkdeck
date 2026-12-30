@@ -371,24 +371,23 @@ public class MobileAssistantService {
         long revision=requireEnabled(user);
         String request=uuid(input.requestId()), question=required(input.message(),8000);
         String conversation=input.conversationId()==null || input.conversationId().isBlank() ? UUID.randomUUID().toString() : uuid(input.conversationId());
-        // A repeated request that is running or done was checked before; asking the model again would only cost time and money.
-        if(!contentSafety.usesModel() || turns.findByUserIdAndRequestId(user,request).filter(row -> !"failed".equals(row.getStatus()) && question.equals(row.getQuestion())).isEmpty())
+        if(!contentSafety.usesModel() || !alreadyAsked(user,request,question,input.conversationId()==null || input.conversationId().isBlank() ? null : conversation))
             contentSafety.checkInput(user,conversation,request,question,metadata);
         var claimed=new java.util.concurrent.atomic.AtomicBoolean();
         MobileAssistantTurn turn=tx.execute(s -> {
             checkConsent(consents.lockByUserId(user).orElseThrow(),revision);
             var existing=turns.findByUserIdAndRequestId(user,request);
             if(existing.isPresent()) {
-                if(!question.equals(existing.get().getQuestion()) || (input.conversationId()!=null && !input.conversationId().isBlank() && !conversation.equals(existing.get().getConversationId()))) throw bad("请求编号已用于其他消息","This request ID has already been used for another message");
+                if(!question.equals(existing.get().getQuestion()) || (input.conversationId()!=null && !input.conversationId().isBlank() && !conversation.equals(existing.get().getConversationId()))) throw requestReused();
                 var row=existing.get();
                 if("running".equals(row.getStatus()) && row.getCreatedAt().isBefore(Instant.now().minus(Duration.ofMinutes(15)))) row.setStatus("failed");
                 if(!"failed".equals(row.getStatus())) return row;
-                if(turns.findByUserIdAndStatus(user,"running").stream().anyMatch(t -> !t.getId().equals(row.getId()))) throw bad("个人助理正在回复，请稍后再试","The personal assistant is replying; please retry later");
+                if(turns.findByUserIdAndStatus(user,"running").stream().anyMatch(t -> !t.getId().equals(row.getId()))) throw replying();
                 row.setStatus("running");row.setAttemptRevision(row.getAttemptRevision()+1);row.setCreatedAt(Instant.now());claimed.set(true);return turns.saveAndFlush(row);
             }
             for(var pending:turns.findByUserIdAndStatus(user,"running")) {
                 if(pending.getCreatedAt().isBefore(Instant.now().minus(Duration.ofMinutes(15)))) {pending.setStatus("failed");turns.saveAndFlush(pending);}
-                else throw bad("个人助理正在回复，请稍后再试","The personal assistant is replying; please retry later");
+                else throw replying();
             }
             if(turns.countByUserIdAndCreatedAtAfter(user,Instant.now().minusSeconds(60))>=6) throw bad("个人助理请求较多，请稍后重试","Too many personal assistant requests; please retry later");
             var row=new MobileAssistantTurn();row.setUserId(user);row.setConversationId(conversation);row.setRequestId(request);
@@ -416,13 +415,33 @@ public class MobileAssistantService {
             });
             return turnView(completed);
         } catch(RuntimeException e) {
-            if(e instanceof MobileAssistantContentSafetyService.Unfinished && turnTag!=null) {spent.clear();waive(user,turnTag,0);}
+            boolean free=e instanceof MobileAssistantContentSafetyService.Unfinished && turnTag!=null;
+            if(free) spent.clear();
             tx.executeWithoutResult(s -> consents.lockByUserId(user).ifPresent(c -> turns.findById(turn.getId()).ifPresent(row -> {
                 if(attemptActive(turn)) {row.setStatus("failed");turns.save(row);}
             })));
+            // The person can ask again at once; the refund does not keep them waiting.
+            if(free) java.util.concurrent.CompletableFuture.runAsync(()->waive(user,turnTag,0));
             throw e;
         } finally {PlatformTurnScope.run(turnTag,()->spent.forEach(Runnable::run));}
     }
+    /**
+     * Mainland, before the content check, which costs time and money: refuses a question that chat() would refuse anyway, and says
+     * whether this one is already running or done, so was checked before. chat() decides again under the lock.
+     */
+    private boolean alreadyAsked(Long user,String request,String question,String conversation) {
+        var same=turns.findByUserIdAndRequestId(user,request,MobileAssistantTurnRepository.Asked.class);
+        if(same.isPresent()) {
+            var row=same.get();
+            if(!question.equals(row.getQuestion()) || conversation!=null && !conversation.equals(row.getConversationId())) throw requestReused();
+            if(!"failed".equals(row.getStatus())) return true;
+        }
+        var stale=Instant.now().minus(Duration.ofMinutes(15));
+        if(turns.findByUserIdAndStatus(user,"running",MobileAssistantTurnRepository.Asked.class).stream().anyMatch(row -> !request.equals(row.getRequestId()) && !row.getCreatedAt().isBefore(stale))) throw replying();
+        return false;
+    }
+    private static RuntimeException requestReused() {return bad("请求编号已用于其他消息","This request ID has already been used for another message");}
+    private static RuntimeException replying() {return bad("个人助理正在回复，请稍后再试","The personal assistant is replying; please retry later");}
     /** The person never saw this answer: what its model calls cost is ours. Tried again after 1, 5 and 30 minutes. */
     private void waive(Long user,String turnTag,int tries) {
         try {platform.cloudOperation(user,"waive-turn",Map.of("turnTag",turnTag));}

@@ -16,7 +16,11 @@ import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -24,17 +28,18 @@ import java.util.Map;
 
 /**
  * Screening for the public mobile assistant. The international site uses fixed text rules only. The mainland site
- * (dev-board#3046) blocks what the rules are sure about and has the platform's own model, the one that also answers, judge
- * the rest; no content goes to any other supplier. The platform pays for that call, not the user.
+ * (dev-board#3046) blocks the few questions the rules are sure about and has a model of the platform judge the other
+ * questions and every answer; no content goes to any other supplier. The platform pays for that call, not the user.
  */
 @Service
 @Slf4j
 public class MobileAssistantContentSafetyService {
     private static final String RULES_VERSION = "mobile-assistant-text-rules-2026-11-09";
-    private static final String MAINLAND_RULES_VERSION = "mobile-assistant-model-check-2026-12-30";
+    private static final String MAINLAND_RULES_VERSION = "mobile-assistant-model-check-2026-12-31";
     /** 模型只回放行、拦截、复核，不说是哪一类。 */
     private static final String MODEL_CATEGORY = "model_judgement";
-    private static final int QUESTIONS_PER_MINUTE = 6;
+    private static final int PER_MINUTE = 6, PER_HOUR = 60, PER_DAY = 200;
+    private static final ZoneId BEIJING = ZoneId.of("Asia/Shanghai");
     public static final String ACTION_TYPE = "mobile_assistant_content";
 
     /** Blocked or sent to human review; the message is for the user. */
@@ -55,8 +60,11 @@ public class MobileAssistantContentSafetyService {
     private final ObjectMapper json = new ObjectMapper();
     private SiteProfileService sites;
     private MobileBillingService platform;
-    private final Map<Long, Integer> judged = new HashMap<>();
-    private long judgedMinute;
+    /** Questions sent to the model: the times within the last hour, and how many today. */
+    private static final class Asked { final ArrayDeque<Long> times = new ArrayDeque<>(); int today; }
+    private final Map<Long, Asked> asked = new HashMap<>();
+    private LocalDate askedDay;
+    Clock clock = Clock.systemUTC();
 
     public MobileAssistantContentSafetyService(UserActivityLogService activityLogs, UserFeedbackRepository feedback) {
         this.activityLogs = activityLogs;
@@ -111,7 +119,8 @@ public class MobileAssistantContentSafetyService {
 
     private Decision decide(Long userId, Stage stage, String text, boolean askModel) {
         if (!usesModel()) return new Decision(MobileAssistantTextRules.check(text), "rules");
-        String certain = MobileAssistantTextRules.certain(text);
+        // An answer always goes to the model: headings such as "以下是查获冰毒的重量明细" are everyday case work.
+        String certain = stage == Stage.OUTPUT && askModel ? null : MobileAssistantTextRules.certain(text);
         if (certain != null) return new Decision(new Verdict(Action.BLOCK, certain), "rules");
         if (!askModel) return new Decision(new Verdict(Action.ALLOW, "none"), "rules");
         if (stage == Stage.INPUT) limit(userId);
@@ -134,12 +143,26 @@ public class MobileAssistantContentSafetyService {
         }
     }
 
-    /** The platform pays for these calls, and a stopped question leaves no turn that the limit in chat() could count. */
+    /**
+     * The platform pays for these calls, and a stopped question leaves no turn that the limit in chat() could count.
+     * A minute and an hour slide; a day is a Beijing calendar day. Kept in memory, so a restart starts again from zero.
+     */
     private synchronized void limit(Long userId) {
-        long minute = System.currentTimeMillis() / 60_000;
-        if (minute != judgedMinute) { judged.clear(); judgedMinute = minute; }
-        if (judged.merge(userId, 1, Integer::sum) > QUESTIONS_PER_MINUTE) throw new IllegalArgumentException(LangText.of(
-                "个人助理请求较多，请稍后重试", "Too many personal assistant requests; please retry later"));
+        long now = clock.millis(), hourAgo = now - 3_600_000;
+        LocalDate day = LocalDate.ofInstant(clock.instant(), BEIJING);
+        if (!day.equals(askedDay)) {
+            asked.values().removeIf(a -> { a.today = 0; return a.times.isEmpty() || a.times.peekLast() <= hourAgo; });
+            askedDay = day;
+        }
+        Asked mine = asked.computeIfAbsent(userId, id -> new Asked());
+        while (!mine.times.isEmpty() && mine.times.peekFirst() <= hourAgo) mine.times.removeFirst();
+        if (mine.today >= PER_DAY) throw new IllegalArgumentException(LangText.of(
+                "今天问得太多了，请明天再试", "You have asked too many questions today. Please try again tomorrow."));
+        if (mine.times.size() >= PER_HOUR || mine.times.stream().filter(t -> t > now - 60_000).count() >= PER_MINUTE)
+            throw new IllegalArgumentException(LangText.of(
+                    "问得太频繁了，请稍后再试", "You are asking too often. Please try again later."));
+        mine.times.addLast(now);
+        mine.today++;
     }
 
     private Long reviewTicket(Long userId, String conversationId, String requestId, Stage stage,
@@ -195,7 +218,7 @@ public class MobileAssistantContentSafetyService {
         details.put("category", category);
         details.put("contentSha256", contentHash);
         details.put("rulesVersion", rulesVersion());
-        details.put("decidedBy", by);
+        if (usesModel()) details.put("decidedBy", by);
         if (produceId != null) details.put("produceId", produceId);
         details.put("reviewFeedbackId", reviewId);
         try {

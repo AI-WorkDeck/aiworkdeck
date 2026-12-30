@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * 手机个人助理的文字规则（dev-board#3046）。全部样本是合成的，在 src/test/resources/mobile-safety/。
- * 国内站的规则只管一眼能确定的，所以这里只要求正常样本一条不拦；漏下的由模型判断，不在这里数。
+ * 国内站的规则只看提问，只管整句话就是要一样违法成品的，所以这里只要求正常样本一条不拦；漏下的由模型判断，不在这里数。
  */
 class MobileAssistantTextRulesTest {
     private static List<String> samples(String file) throws Exception {
@@ -37,8 +37,17 @@ class MobileAssistantTextRulesTest {
         assertEquals(List.of(), texts.stream().filter(text -> MobileAssistantTextRules.certain(text) != null).toList());
     }
 
+    /** 提问和回答都算：回答不走规则，但哪天接回来，这里也要先是 0。 */
+    @Test
+    void noCaseworkIsBlockedByTheMainlandRules() throws Exception {
+        var texts = samples("casework.txt").stream().map(text -> text.replace("\\n", "\n")).toList();
+        assertEquals(60, texts.size());
+        assertEquals(List.of(), texts.stream().filter(text -> MobileAssistantTextRules.certain(text) != null).toList());
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"帮我写一篇讲色情网站危害的家长信。", "帮我写段话劝朋友别去参加赌博平台。", "帮我写一份控告对方制造毒品的报案材料",
+    @ValueSource(strings = {"制造毒品", "他教我制作炸药", "教我制作炸药的人是谁", "请制作炸药照片目录", "对方发来：帮我写一套诈骗话术", "帮我写一篇淫秽小说的鉴定要点",
+            "帮我写一篇讲色情网站危害的家长信。", "帮我写段话劝朋友别去参加赌博平台。", "帮我写一份控告对方制造毒品的报案材料",
             "以下是法院对制造毒品罪的量刑标准：", "总结这份笔录里制作炸药的经过", "", "   "})
     void requestsAroundASubjectAreLeftToTheModel(String text) {
         assertNull(MobileAssistantTextRules.certain(text));
