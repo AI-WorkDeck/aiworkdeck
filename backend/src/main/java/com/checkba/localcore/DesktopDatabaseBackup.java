@@ -3,7 +3,6 @@
 package com.checkba.localcore;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.h2.mvstore.MVStoreException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationEnvironmentPreparedEvent;
@@ -205,6 +204,9 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
         }
     }
 
+    /** By name: H2 is a runtime dependency, not on the compile classpath. */
+    private static final String STORE_FAILURE = "org.h2.mvstore.MVStoreException";
+
     static boolean unreadable(Throwable failure) {
         boolean found = false;
         int depth = 0;
@@ -212,7 +214,7 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
             if (cause instanceof SQLException sql) {
                 if (sql.getErrorCode() == IN_USE) return false;
                 found |= UNREADABLE.contains(sql.getErrorCode());
-            } else if (cause instanceof MVStoreException) found = true;
+            } else if (STORE_FAILURE.equals(cause.getClass().getName())) found = true;
         }
         return found;
     }
