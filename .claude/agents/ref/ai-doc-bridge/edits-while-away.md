@@ -10,7 +10,7 @@
 
 ## 认领：不重复、不迟到
 - 连接带 `editorClaim=true` 的页面，动手前先 `POST /api/ai/agent/editor-claim {requestId, conversationId}`，`mayRun: true` 才执行。后端放弃等待时抢同一个状态（`PendingAction.claim` 的 compareAndSet），所以放弃了的绝不会再执行，补发两次也只执行一次。**不靠任何一边的时钟**。
-- `doc_checkpoint_restore`、`project_version_action` 不走认领（`NEVER_CLAIMED`）。Office 任务窗格不带 `editorClaim`，行为不变。
+- `project_version_action` 不走认领（`NEVER_CLAIMED`）。撤销用的 `doc_checkpoint_restore` 走认领，见 checkpoints.md。Office 任务窗格不带 `editorClaim`，行为不变。
 - 认领要放在确认了目标文件之后、执行之前；认领后文件又变了就回 `EDITOR_NOT_EXECUTED`，不写。
 - 认领带页面自己生成的 `claimToken`，网络断了重试用同一个，执行回执也带着它。后端只认持票方（或还没人认领时）的「没执行」；别的页面说没执行一律不理，否则会把别人正在写的报成「可以重做」，写两遍。`mayRun` 不为真时，页面什么都不回报。
 - 指令没写明文件（没有 `targetFileId`，也不是 AI 自己刚打开或新建的那份）时，**不许拿眼前开着的那份顶上**：
