@@ -27,10 +27,10 @@ const DEFAULT_MARK = 'logo/mark.png'
 const COLOUR = /^(#[0-9A-Fa-f]{6}|rgba?\([^)]+\))$/
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 
-/** Domains of a brand: the last two labels, or three below suffixes such as com.cn. Takes a URL or host/path. */
+/** Domains of a brand: the last two labels, or three below suffixes such as com.cn. Takes a URL, a host or host/path. */
 export function registrableDomain(url) {
   let host
-  try { host = new URL(/^[\w.-]+\//.test(url) ? `https://${url}` : url).hostname } catch { return null }
+  try { host = new URL(/^[\w.-]+(\/|$)/.test(url) ? `https://${url}` : url).hostname } catch { return null }
   const parts = host.toLowerCase().replace(/\.+$/, '').split('.')
   const two = /^(com|net|org|gov|edu|co|ac)$/.test(parts.at(-2)) && parts.at(-1).length === 2
   return parts.slice(two ? -3 : -2).join('.')
@@ -56,7 +56,7 @@ const folder = (rel) => path.posix.normalize(rel).replace(/\/$/, '')
 
 const hashFile = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 const keyBody = (file) => crypto.createPublicKey(fs.readFileSync(file, 'utf8')).export({ type: 'spki', format: 'der' }).toString('base64')
-const brandDomains = (brand) => new Set(leaves(brand.sites).filter(([p, v]) => typeof v === 'string' && (v.startsWith('https://') || p.includes('.firmPortals.'))).map(([, v]) => registrableDomain(v)))
+const brandDomains = (brand) => new Set(leaves(brand.sites).filter(([p, v]) => typeof v === 'string' && (v.startsWith('https://') || /\.(firmPortals|fileDownloads)\./.test(p))).map(([, v]) => registrableDomain(v)))
 
 /** Declared contrast ratios against the real ones: 4.5 for text, 3.0 for controls. Same rules as scripts/check-palette.mjs. */
 export function contrastErrors({ roles, contrast = {} }, where) {
