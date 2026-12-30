@@ -42,6 +42,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -105,6 +106,7 @@ class MobilePullIntoProjectIntegrationTest {
     @Autowired ProjectFileService files;
     @Autowired MobileTransferRequestRepository transfers;
     @Autowired MobileTransferService transferService;
+    @Autowired MobileRelayStoreService relayStore;
     @Autowired MobileBillingService mobileBillingService;
     @SpyBean MobileRelayBlobStore relayed;
     @SpyBean com.checkba.repository.UserRepository accountRows;
@@ -770,6 +772,7 @@ class MobilePullIntoProjectIntegrationTest {
         Account ready = new Account(userId, session, "synthetic-" + suffix, project, deviceId);
         plan(ready, subscription);
         json("GET", "/api/mobile/transfer/commands?deviceId=" + deviceId, ready, null); // heartbeat
+        relayStore.replaceDirectory(userId, deviceId, "Mac", List.of(new MobileRelayStoreService.DirEntry("7", "Synthetic matter")));
         return ready;
     }
 

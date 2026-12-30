@@ -132,7 +132,7 @@ public class AssignmentEngine {
         this.presence = presence;
     }
 
-    /** 这个进程交给模型、还没收尾的运行。案卷删掉时行已经没了，停它要靠这里。 */
+    /** 这个进程交给模型、还没收尾的运行。案卷删掉时行已经结束并清空，停它要靠这里。 */
     private final Map<Long, AssistantAssignmentRun> live = new ConcurrentHashMap<>();
 
     /** 案卷删除已提交：它在跑的运行停下，不再花费用（dev-board#3032）。提交回调里没有事务也不能久等，放到守护线程上取消。 */
@@ -146,7 +146,7 @@ public class AssignmentEngine {
         cancel.start();
     }
 
-    /** 案卷已删的运行：停下模型，内存里也不留；没有行可写。 */
+    /** 案卷已删的运行：停下模型，内存里也不留；那一行删除时已经结束，不再写。 */
     private void discard(AssistantAssignmentRun r) {
         try {
             if (r.getConversationId() != null) runner.cancel(r);
@@ -1366,12 +1366,12 @@ public class AssignmentEngine {
         return null;
     }
 
-    /** 库里仍在 RUNNING 的那一行；行没了（案卷已删）或已收尾就放掉内存里的，返回 null。 */
+    /** 库里仍在 RUNNING 的那一行；没有或已收尾（案卷已删的也是）就放掉内存里的，返回 null。 */
     private AssistantAssignmentRun stillRunning(AssistantAssignmentRun r) {
         AssistantAssignmentRun current = runs.findById(r.getId()).orElse(null);
         if (current != null && AssistantAssignmentRun.RUNNING.equals(current.getStatus())) return current;
         live.remove(r.getId());
-        if (current == null) release(r);
+        if (current == null || presence != null && !presence.exists(r.getProjectId())) release(r);
         return null;
     }
 

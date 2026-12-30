@@ -142,7 +142,7 @@ class AccountPersonalData {
         return true;
     }
 
-    /** Text recognised from the project's scans is kept outside it, by the content of the file. */
+    /** Text recognised from the project's scans is kept outside it, by the content of the file. What names its projects goes with them; this is for older results that do not. */
     void forgetRecognisedText(Long project) {
         StorageService storage = storages.getStorageService();
         for (String path : entityManager.createQuery("select f.filePath from ProjectFile f where f.projectId = :project and f.filePath is not null", String.class)

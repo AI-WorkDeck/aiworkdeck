@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs'
 const source = readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
 const helpers = source.slice(source.indexOf('function rangeCrossesHiddenDeletion'), source.indexOf('// A failed or missing read counts as a break'))
 
-function rig({ hidden = true, crosses = false, collapsed = false, margin = true, selectable = true } = {}) {
+function rig({ hidden = true, crosses = false, collapsed = false, selectable = true } = {}) {
   const log = []
   const vc = { isCollapsed: () => collapsed, setString: (t) => log.push('vc.setString:' + t) }
   // the range's own text (a table cell, header, footnote...) takes it; the document body would not (db#2259)
@@ -17,21 +17,21 @@ function rig({ hidden = true, crosses = false, collapsed = false, margin = true,
   const range = { setString: (t) => log.push('range.setString:' + t), getText: () => own }
   let anyStory = null
   const realm = vm.createContext({
-    releaseUno() {}, MARGIN_SCAN_PARAS: 200, SELECTION_SCAN_PARAS: 40,
-    hiddenViewTracked: () => hidden, readShowChangesInMargin: () => margin,
-    xModel: { getText: () => ({ createTextCursorByRange() { throw Error('IllegalArgumentException') } }) },
+    releaseUno() {}, SELECTION_SCAN_PARAS: 40, isWriterDoc: () => false,   // comments: review-selection.mjs
+    finalViewTracked: () => hidden,
+    xModel: { getUndoManager: () => ({ enterUndoContext() {}, leaveUndoContext() {} }), getText: () => ({ createTextCursorByRange() { throw Error('IllegalArgumentException') } }) },
     hiddenMarkAfter: (b, s, e, sel, cap) => { log.push(`scan:${sel}:${cap}`); return crosses },
     selectVisibly: () => { log.push('select'); return selectable },
     ctrl: { getViewCursor: () => vc },
     applyMinimalRedline: (r, t) => { log.push((r === vc ? 'vc' : 'range') + '.minimal:' + t); return false },
     insertTextAtCursor: (c, t) => log.push('insert:' + t),
-    acrossHiddenMark: (fn, title, deleteOnly, all) => { anyStory = all; log.push(`detour:${title}:${!!deleteOnly}`); return fn(true) },
+    acrossHiddenMark: (fn, title, all) => { anyStory = all; log.push(`detour:${title}`); return fn(true) },
   })
   vm.runInContext(helpers, realm)
   return { log, anyStory: () => anyStory, write: (t, title) => vm.runInContext('writeRangeTracked', realm)(range, t, title) }
 }
 
-test('outside Final/margin views: plain write, no scan, no selection move', () => {
+test('outside the final-text view with changes recorded: plain write, no scan, no selection move', () => {
   const r = rig({ hidden: false })
   assert.equal(r.write('新').success, true)
   assert.deepEqual(r.log, ['range.minimal:新', 'range.setString:新'])
@@ -39,35 +39,30 @@ test('outside Final/margin views: plain write, no scan, no selection move', () =
 test('hidden view, range without a hidden deletion: plain write, the view does not move', () => {
   const r = rig({ crosses: false })
   r.write('')
-  assert.deepEqual(r.log, ['scan:any:200', 'range.minimal:', 'range.setString:'])
+  assert.deepEqual(r.log, ['scan:true:40', 'range.minimal:', 'range.setString:'])
 })
-test('Final view scans for hidden marks only (same gate as the selection edit)', () => {
-  const r = rig({ crosses: false, margin: false })
-  r.write('x')
-  assert.equal(r.log[0], 'scan:true:40')
-})
-test('range across a hidden deletion, delete: selected, detoured as a delete-only edit', () => {
+test('range across a hidden deletion, delete with nothing left selected: detoured, no text inserted', () => {
   const r = rig({ crosses: true, collapsed: true })
   r.write('')
-  assert.deepEqual(r.log, ['scan:any:200', 'select', 'detour:删除:true'])
+  assert.deepEqual(r.log, ['scan:true:40', 'select', 'detour:删除'])
 })
 // db#2259: the scan reads the range's own text (the rig's document body refuses it), and the detour takes the
 // selection in whatever story it is (a cell, a header) rather than leaving it to the engine.
 test('a range in a table cell or another story is scanned in its own text and detoured there', () => {
   const r = rig({ crosses: true, collapsed: true })
   r.write('【改】')
-  assert.deepEqual(r.log.slice(0, 3), ['scan:any:200', 'select', 'detour:替换:false'])
+  assert.deepEqual(r.log.slice(0, 3), ['scan:true:40', 'select', 'detour:替换'])
   assert.equal(r.anyStory(), true)
 })
-test('range across a hidden deletion, replace in margin views: pieces deleted, text inserted at the caret', () => {
+test('range across a hidden deletion, replace with nothing left selected: text inserted at the caret', () => {
   const r = rig({ crosses: true, collapsed: true })
   r.write('【改】')
-  assert.deepEqual(r.log, ['scan:any:200', 'select', 'detour:替换:false', 'insert:【改】'])
+  assert.deepEqual(r.log, ['scan:true:40', 'select', 'detour:替换', 'insert:【改】'])
 })
 test('range across a hidden deletion, inline detour (selection kept): written on the view cursor', () => {
   const r = rig({ crosses: true, collapsed: false })
   r.write('【改】', '采用审校建议')
-  assert.deepEqual(r.log, ['scan:any:200', 'select', 'detour:采用审校建议:false', 'vc.minimal:【改】', 'vc.setString:【改】'])
+  assert.deepEqual(r.log, ['scan:true:40', 'select', 'detour:采用审校建议', 'vc.minimal:【改】', 'vc.setString:【改】'])
 })
 
 test('range across a hidden deletion that cannot be selected: refused, nothing written (no lossy plain write)', () => {
@@ -75,7 +70,7 @@ test('range across a hidden deletion that cannot be selected: refused, nothing w
   const out = r.write('')
   assert.equal(out.success, false)
   assert.match(out.message, /nothing was written/)
-  assert.deepEqual(r.log, ['scan:any:200', 'select'])
+  assert.deepEqual(r.log, ['scan:true:40', 'select'])
 })
 test('a refused range write is passed up: replace_nth_match reports it and writes nothing else', () => {
   const start = source.indexOf('\n  replace_nth_match(p) {'), end = source.indexOf('\n  },', start)
@@ -86,28 +81,19 @@ test('a refused range write is passed up: replace_nth_match reports it and write
   const m = vm.runInContext('({' + source.slice(start, end) + '\n  }})', realm)
   assert.equal(m.replace_nth_match({ findText: 'x', matchIndex: 0, replaceText: 'y' }).success, false)
 })
-// Nit (E review): an inline-recorded edit inside a caller's undo group is remembered when the outermost group closes.
-// The engine's XUndoManager has no isInContext(), so the stub has only the two methods it really has.
-test('inline undo inside an outer undo group is remembered after the group closes, once', () => {
-  const helpers2 = source.slice(source.indexOf('let inlineUndoPending = false;'), source.indexOf('function rememberInlineUndo() {'))
-  let remembered = 0
-  const realm = vm.createContext({ rememberInlineUndo: () => remembered++ })
-  vm.runInContext(helpers2, realm)
-  const um = { enterUndoContext() {}, leaveUndoContext() {} }
-  const run = (code) => vm.runInContext(code, realm)
-  realm.um = um
-  run("enterUndoGroup(um, 'outer'); enterUndoGroup(um, 'inner'); inlineUndoPending = true")
-  run('leaveUndoGroup(um)')   // an inner group closes: the outer one is still open
-  assert.equal(remembered, 0)
-  run('leaveUndoGroup(um)')   // outermost closes
-  assert.equal(remembered, 1)
-  run('leaveUndoGroup(um)')
-  assert.equal(remembered, 1, 'not again without a new pending edit')
-  assert.equal(run('undoGroupDepth'), 0, 'an extra leave does not go negative')
+// These open their own group (they may take it back, which the engine refuses inside another one), so recordInline does
+// not wrap them: enterUndoGroup marks the group itself while the command runs outside a margin view (dev-board#2212).
+test('a command that opens its own undo group marks it while recorded for a margin view, and only then', () => {
+  const src = source.slice(source.indexOf("const INLINE_UNDO_MARK"), source.indexOf('// The switch out of a margin view and back'))
+  const run = new Function('recording', `const xModel = {}; ${src}; inlineRecording = recording; const t = []; const um = { enterUndoContext: (x) => t.push(x), leaveUndoContext() { throw Error('no group') } };
+    const got = enterUndoGroup(um, '替换'); leaveUndoGroup(um); return [got, ...t]`)
+  assert.deepEqual(run(0), ['替换', '替换'])
+  assert.deepEqual(run(1), ['替换\u2060', '替换\u2060'], 'the caller compares the title it opened, so it gets the marked one')
 })
-test('the gated write decides "inside a caller group" from the depth counter, not isInContext', () => {
+test('every self-grouped command opens its group through enterUndoGroup', () => {
   assert.doesNotMatch(source, /\.isInContext\(/)
-  for (const name of ['apply_review_edit', 'complete_selection_drag']) assert.match(body(name), /enterUndoGroup\(um, /, name)
+  const listed = [...source.match(/const SELF_GROUPED = new Set\(\[([^\]]*)\]/)[1].matchAll(/'(\w+)'/g)].map(m => m[1])
+  for (const name of listed) assert.match(body(name), /enterUndoGroup\(um, |completionEdit\(/, name)
   assert.match(source.slice(source.indexOf('function completionEdit('), source.indexOf('function completionEdit(') + 400), /enterUndoGroup\(um, title\)/)
 })
 
@@ -121,7 +107,7 @@ test('range-writing commands route through writeRangeTracked', () => {
     assert.doesNotMatch(b, /\b(hit|range|el|srcCur|checked\.range)\.setString\(/, name + ' writes a range directly')
   }
   assert.match(body('find_replace'), /writeRangeTracked\(hit, replaceText\)/)
-  assert.match(body('find_replace'), /!hiddenViewTracked\(\) && replaceAllIsSingleBlock/, 'native replaceAll skipped in hidden views')
+  assert.match(body('find_replace'), /!finalViewTracked\(\) && replaceAllIsSingleBlock/, 'native replaceAll skipped in hidden views')
   for (const name of ['accept_writing_suggestion', 'insert_completion_content']) assert.match(body(name), /rangeCrossesHiddenDeletion\(vc\)/, name)
   for (const name of ['replace_selection', 'delete_selection']) assert.match(body(name), /acrossHiddenMark\(/, name)
 })
@@ -145,7 +131,7 @@ test('table_set_cell checks the cell for a hidden deletion first and reports a r
   const back = body('delete_backward')
   assert.match(back, /deleteKey\(false, function \(\) \{ dispatchUno\('\.uno:SwBackspace'\); \}, !!p\.clipboard\);\n\s*if \(r && r\.success === false\) return r;/)
   assert.match(body('delete_forward'), /deleteKey\(true, function \(\) \{ dispatchUno\('\.uno:Delete'\); \}\);/, 'a Delete key keeps the old reach')
-  assert.match(body('replace_selection'), /\}, title, false, true\);/, 'paste/replace takes the cell gate')
+  assert.match(body('replace_selection'), /\}, title, true\);/, 'paste/replace takes the cell gate')
 })
 test('the host shows a coded refusal in the user\'s language (editor.inputErrors), else the worker message', () => {
   const vue = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')

@@ -38,7 +38,7 @@ test('a docx saved from the Final view is stored as it is, and the result says t
       officeFileExtension, formatReadOnlyModel: null, IMPORT_FILTERS: { odt: 'writer8' }, officeModelFeatures: () => null, drainNativeKeys: () => true, impressSaveStart: () => null, impressSaveDone() {}, lastEditedExpectation: () => null, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
       mkProp: (key, value) => ({ name: key, value }), post() {},
       xModel: { isModified: () => true, storeToURL(_url, props) { props.find(p => p.name === 'OutputStream').value.writeBytes(new Uint8Array([1])) } },
-      withInlineMarkupForExport: fn => { shown++; fn() }, withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {},
+      withInlineMarkupForExport: (fn, layoutStays) => { if (!layoutStays) shown++; fn() }, withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {},
       isWriterDoc: () => true, layoutHidesChanges: () => hidden, standInScriptFonts: {}, statedDocx: null,
       editReceipt: () => ({ editSession: 'doc-session', editGen: 0 }),
     }

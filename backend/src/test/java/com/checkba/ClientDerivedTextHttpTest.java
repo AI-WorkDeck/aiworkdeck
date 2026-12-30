@@ -69,6 +69,7 @@ class ClientDerivedTextHttpTest {
     @SpyBean CloudStorageQuotaService quota;
     @SpyBean com.checkba.service.UserClock clock;
     @MockBean ChatModelFactory models;
+    @SpyBean com.checkba.service.mobile.MobileBillingService billing;
     @MockBean WebTools webTools;
     // This HTTP fixture must not start the application's public registry poll.
     @MockBean com.checkba.service.ai.PluginRevocationService revocations;
@@ -130,6 +131,7 @@ class ClientDerivedTextHttpTest {
             return Response.from(AiMessage.from("ok"));
         });
         when(models.getPlatformAnswerModel(any(),anyInt(),any())).thenReturn(new ChatModelFactory.PlatformChatModel(model, "synthetic"));
+        doReturn("ALLOW").when(billing).contentCheck(any(), any());
         doReturn(1_000_000_000L).when(quota).subscriptionQuota(any());
         lawyer = register("lawyer");
         colleague = register(ASSIGNEE);

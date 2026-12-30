@@ -145,6 +145,7 @@ export default {
   "quickContractReviewText": "Bitte prüfen Sie den aktuellen Vertrag mit dem integrierten Vertragsprüfungs-Workflow, identifizieren Sie die wichtigsten Risikoklauseln und übernehmen Sie Änderungsvorschläge als nachverfolgte Änderungen oder Kommentare.",
   "thinkingProcess": "Denken",
   "toolFailedSuffix": " (fehlgeschlagen)",
+  "toolUnknownSuffix": " (unbestätigt – bitte Dokument prüfen)",
   "colon": ": ",
   "planLabel": "Plan",
   "proceedWithPlan": "Mit diesem Plan fortfahren",

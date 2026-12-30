@@ -17,10 +17,12 @@ export function pressTooSoon(pendingAt, now) { return pendingAt != null && now -
 
 // call(action, params) -> worker result. Returns { result, pending, toastKey, message }: `pending` is the identifier
 // to send with the next press (null: none); on failure the toast is toastKey (i18n key) or else the worker's message.
+// A selection over several changes resolves them all (dev-board#2257); in Final view the deletions it hides stay, and
+// the toast says so.
 export async function resolveAtCursorPress(call, action, pending) {
   const params = pending ? { action, expectedIdentifier: pending } : { action }
   const result = await call('resolve_revision_at_cursor', params)
-  if (result && result.success === true) return { result, pending: null, toastKey: null, message: null }
+  if (result && result.success === true) return { result, pending: null, toastKey: result.hiddenSkipped ? TOASTS.HIDDEN_IN_FINAL_VIEW : null, message: null }
   const code = result && result.code
   return {
     result,

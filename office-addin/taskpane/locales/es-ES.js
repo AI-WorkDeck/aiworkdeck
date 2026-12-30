@@ -145,6 +145,7 @@ export default {
   "quickContractReviewText": "Revise el contrato actual utilizando el flujo de trabajo integrado de revisión de contratos, identifique las cláusulas de riesgo clave y aplique las sugerencias de revisión como cambios controlados o comentarios.",
   "thinkingProcess": "Pensando",
   "toolFailedSuffix": " (fallido)",
+  "toolUnknownSuffix": " (sin confirmar: revise el documento)",
   "colon": ": ",
   "planLabel": "Plan",
   "proceedWithPlan": "Continuar con este plan",

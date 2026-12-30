@@ -144,7 +144,7 @@ public class MeetingTools implements AgentToolComponent {
 
     /** The title is often the recording's own file name, so it is hidden along with the file. */
     private String titleForAi(MeetingRecording m) {
-        return com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, m.getAudioFileId()) == null
+        return com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, m) == null
                 ? m.getTitle() : com.checkba.service.ProjectFileAccessService.aiBlockedName();
     }
 
@@ -162,7 +162,7 @@ public class MeetingTools implements AgentToolComponent {
             return LangText.of("该会议不属于当前项目。",
                     "That meeting does not belong to the current project.");
         }
-        String refusal = com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, meeting.getAudioFileId());
+        String refusal = com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, meeting);
         if (refusal != null) return refusal;
         if (!MeetingRecording.STATUS_TRANSCRIBED.equals(meeting.getStatus())) {
             return LangText.of(

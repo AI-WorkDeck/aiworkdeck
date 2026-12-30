@@ -1,21 +1,25 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# 从一个需求到可投稿的插件 / Developer walkthrough
+# From an idea to a plugin you can submit
 
-本指南适用于使用 Agent 的外部开发者。先完成本地插件，再申请广场分发；本地纯 Web 开发不要求取得开发者资格。SDK 1.6、本文的宿主兼容修复和新开发者中心仍须对应客户端发布、官网部署后才能用于正式环境。测试源码不等于升级了已安装客户端。
+[简体中文](plugin-developer-journey.zh-CN.md) · [Plugin guide](plugin-guide.md) · [Plugin spec](PLUGIN_SPEC.md)
 
-## 1. 给 Agent 的任务
+This guide is for external developers who build plugins with an AI agent. Get the plugin working on your own machine first, then apply to distribute it through the marketplace. You do not need developer status to build a web-only plugin locally. SDK 1.6, the host compatibility fixes described here and the new developer center reach production only after the matching client release and website deployment. Testing the source code does not upgrade a client you have already installed.
 
-可复制以下需求，并用自己的业务场景替换清单功能：
+Some of the linked reference documents are in Chinese only. They are marked "(Chinese)".
 
-> 请先阅读 AI WorkDeck 的 sdk/plugin-sdk/README.md、SERVICES.md 和 manifest.schema.json。开发一个清单助手：把用户粘贴的文本逐行去重、去掉空行，支持复选框或编号格式，用 user 范围设置记住格式，跟随宿主主题并适配窄栏。默认不调用 AI、不联网、不读取项目文件，所以权限为空。按 examples/checklist-helper 的目录结构交付；不修改 SDK 副本。先校验和打包，再在专用测试项目中安装，从真实入口操作设置、关闭重开、禁用和卸载。记录错误和修复。获得开发者资格后，用我在安全环境中提供的专用投稿令牌提交并查询待审核状态，不自动发布。不要向我索取平台 Cookie，也不要自动批准自己申请的权限。
+## 1. The task to give your agent
 
-Agent 可以使用 Codex 或其他具备本地文件操作能力的开发工具。外部 Agent 和产品内 Agent 是两个入口：外部工具写磁盘文件；产品内 Agent 使用已有项目文件工具与 `plugin_dev_scaffold/install/status`，直接在项目中开发。没有开放的 API 不应以“模拟成功”代替。
+Copy the request below and replace the checklist features with your own use case:
 
-## 2. 创建和校验
+> First read sdk/plugin-sdk/README.md, SERVICES.md and manifest.schema.json from AI WorkDeck. Build a checklist helper: it takes text the user pastes in, removes duplicate lines and blank lines, supports a checkbox or a numbered format, remembers the chosen format in a user-scoped setting, follows the host theme and fits a narrow panel. By default it does not call AI, does not use the network and does not read project files, so its permissions are empty. Follow the directory layout of examples/checklist-helper, and do not modify the SDK copy. Validate and package it first, then install it in a dedicated test project and, from its real entry point, try the settings, closing and reopening, disabling and uninstalling. Record the errors you hit and how you fixed them. Once I have developer status, submit it with the dedicated submission token I provide in a secure environment and check that it is pending review; do not publish it automatically. Do not ask me for platform cookies, and do not approve permissions that you requested yourself.
 
-安装 Node.js 20+，获取本仓或官网开发页面下载的完整模板。CLI 需要同包的 `sdk/plugin-sdk/`，不要只下载一个脚本。
+The agent can be Codex or any other development tool that can work with local files. External agents and the in-product agent are two separate routes: an external tool writes files on disk, while the in-product agent uses the existing project file tools and `plugin_dev_scaffold/install/status` to develop directly inside a project. If an API is not available, do not substitute a "simulated success".
+
+## 2. Create and validate
+
+Install Node.js 20 or later, then get this repository or the full template from the development page on the website. The CLI needs `sdk/plugin-sdk/` from the same package, so do not download the script alone.
 
 ```sh
 node scripts/plugin-dev.mjs init ./my-checklist --id my-checklist
@@ -23,92 +27,88 @@ node scripts/plugin-dev.mjs validate ./my-checklist
 node scripts/plugin-dev.mjs package ./my-checklist --out ./my-checklist-0.1.0.zip
 ```
 
-`manifest.json` 必须在 ZIP 根目录，`frontendEntry` 或 `contributes.views[].entry` 指向包内 `web/` 文件。设置默认值写 `default`；`$schema` 仅辅助编辑器校验。新版本使用递增语义版本号；官网投稿目前只收 `x.y.z` 三段数字，不接受 `-rc` 或 `+build` 后缀（本地开发校验允许这些后缀）。SDK、类型与 schema 使用同一版本，不自行修改分发副本。已有 ZIP 不覆盖，重新打包须换输出名或明确移走旧文件。
+The skeleton that `init` creates includes a sample read-only calendar tool and declares the `tasks` permission. If your plugin needs neither, as with the checklist in section 1, remove the sample from `tools` and set `permissions` to `[]`.
 
-优先运行可用的[清单助手](../examples/checklist-helper/)。它只使用宿主设置接口，不需要外部账号、模型额度或网络权限。
+`manifest.json` must be at the root of the ZIP, and `frontendEntry` or `contributes.views[].entry` must point to a file under `web/` in the package. Put default setting values in `default`; `$schema` only helps your editor validate the file. Give each new version a higher semantic version number. The website currently accepts only three-part `x.y.z` versions, without an `-rc` or `+build` suffix, although local validation allows those suffixes. Use the same version of the SDK, the types and the schema, and do not edit the distributed copies. An existing ZIP is never overwritten: to package again, choose another output name or move the old file away yourself.
 
-## 3. 安装：选择符合环境的一条路径
+Start from the working [checklist helper](../examples/checklist-helper/) where you can. It uses only the host's settings interface and needs no external account, model credit or network permission.
 
-### 桌面客户端
+## 3. Install: choose the route that fits your environment
 
-1. 新建专用测试项目。在插件中心启用「插件开发」，工作台会出现对应入口。
-2. 从 Finder / 文件管理器将源码文件夹拖到项目资源管理器；文件夹名与 manifest.id 一致。保留完整目录层次。目录拖入需要桌面宿主的文件桥，普通浏览器不能照搬此动作。
-3. 在插件开发面板找到源码，点击「安装到本机」。安装后入口应立即出现，点击打开真实插件面板。
-4. 修改项目中的源码后等待保存完成，再「重新安装」。重装不是文件监听，也不会把外部磁盘修改自动同步到已经导入的项目。
+### Desktop client
 
-### 浏览器开发环境，或直接让产品内 Agent 开发
+1. Create a dedicated test project. Enable **Plugin Development** in the **Marketplace**; its entry then appears in the workbench.
+2. Drag the source folder from Finder or File Explorer into the project's **Explorer**. The folder name must match `manifest.id`, and the full directory structure must be kept. Dragging in a folder depends on the desktop host's file bridge, so this step does not work in an ordinary browser.
+3. Find the source in the Plugin Development panel and click **Install Locally**. The plugin's entry should appear straight away; click it to open the real plugin panel.
+4. After you change the source in the project, wait for it to finish saving, then click **Reinstall**. Reinstalling does not watch files, and changes made on disk outside the project are not synced into a project you have already imported.
 
-1. 在插件开发面板「新建插件」，输入稳定 ID 和显示名。也可以让产品内 Agent 调 `plugin_dev_scaffold`；返回值有源码 `folderId`。
-2. 在文件树打开生成的 manifest 和 web/index.html，将业务代码保存进去；新增业务文件用项目文件工具。不要用「新建 Word 文档」创建 `.txt/.js`，那会生成 Office 文档。
-3. 等待保存完成后安装；用 `plugin_dev_install(folderId)` 或面板按钮均可。产品内 Agent 的完整操作说明见 [插件开发助手](../backend/skills/plugin-dev/prompt.md)。
+### Browser development environment, or let the in-product agent build it
 
-### 可选 CLI 安装与诊断
+1. In the Plugin Development panel, click **New Plugin** and enter a stable ID and a display name. You can also have the in-product agent call `plugin_dev_scaffold`, which returns the `folderId` of the source.
+2. Open the generated manifest and `web/index.html` in the file tree and save your code into them. Use the project file tools to add more files. Do not use "New Word document" to create a `.txt` or `.js` file, because that produces an Office document.
+3. Wait for the files to finish saving, then install with `plugin_dev_install(folderId)` or the button in the panel. The full instructions for the in-product agent are in the [plugin development assistant](../backend/skills/plugin-dev/prompt.md) (Chinese).
 
-端口必须来自当前**测试宿主**的实际地址，不能把示例端口当作用户客户端端口。下面的 `PORT`、`PROJECT_ID` 和 `FOLDER_ID` 需要替换：
+### Optional: install and diagnose from the CLI
+
+This route works only with a **test host that requires sign-in**. It does not work with the desktop client: each time the desktop client starts, it creates a new launch token and rejects any local request without it. The CLI does not send that token, so `status --endpoint` and `install` fail with "Host rejected request". Use the Plugin Development panel there. Do not try to extract the token, and do not turn off the host's protection.
+
+Take the port from the actual address of the **test host** you are running; do not assume that an example port is right. Replace `PORT`, `PROJECT_ID` and `FOLDER_ID` below:
 
 ```sh
 node scripts/plugin-dev.mjs status --endpoint http://127.0.0.1:PORT --project-id PROJECT_ID
 node scripts/plugin-dev.mjs install --endpoint http://127.0.0.1:PORT --project-id PROJECT_ID --folder-id FOLDER_ID
 ```
 
-项目 ID 可从工作台地址中的 `projectId` 获取；`status` 返回已在项目中的插件源码及 `folderId`。磁盘路径不是 `folderId`，`install` 也不接收源码目录。桌面单机免登模式由宿主现有回环保护授权，不需要复制会话；有登录要求的宿主仍需合法 `AWD_SESSION_ID`，不能通过 CLI 绕过管理员检查。没有适用会话时直接用已登录的插件开发面板，不要求用户在聊天里提供凭据。不要写 `dev/install .`——`dev` 与 `install` 是两个独立命令名。
+The project ID is the `projectId` in the workbench address. `status` returns the plugin sources already in the project, with their `folderId`. A path on disk is not a `folderId`, and `install` does not accept a source directory. Set a valid session in the `AWD_SESSION_ID` environment variable; the CLI cannot bypass the administrator check. If you have no suitable session, use the Plugin Development panel while signed in; users should not be asked to provide credentials in a chat. Do not write `dev/install .`: `dev` and `install` are two separate command names.
 
-## 4. 调试与验收
+## 4. Debug and check
 
-先验证页面加载、SDK 握手和一个真实主要操作，再检查：主题、窄面板、长文本、设置持久化、关闭重开、禁用/启用与卸载的入口更新。开发面板安装失败会保留详细错误；修正错误后重试。修改后无变化先核对保存状态、源码版本和已安装版本。
+First confirm that the page loads, the SDK handshake completes and one real main action works. Then check the theme, a narrow panel, long text, saved settings, closing and reopening, and that the entry updates when you disable, enable and uninstall the plugin. If installation fails, the development panel keeps the detailed error; fix it and try again. If a change has no effect, first compare the save status, the source version and the installed version.
 
-| 现象 | 检查与处理 |
+| Symptom | What to check and do |
 | --- | --- |
-| `$schema` / `default` 被拒绝 | 此修复之前的宿主存在解析不一致；使用含修复的测试构建，不篡改 SDK 掩盖问题 |
-| 等待宿主不结束 | SDK 同步 script 必须先于业务代码；直接打开 HTML 没有真实宿主桥 |
-| `unknown_method` | 当前宿主不支持所用 API；核对版本和能力，显示可操作的升级提示 |
-| `permission_denied` | 检查 manifest 最小权限、项目访问与可信宿主授权，不扩大到所有权限 |
-| 网络/MCP 服务不可用 | 先在宿主设置明确授权开发服务，再建立连接；manifest 改变后重新授权 |
-| 投稿报 `version_not_newer` | 先查本人投稿，包含待审和驳回版本；修正后提高版本号再提交 |
-| 超时但不确定是否上传 | 先运行 `submissions` 或查看开发者中心；不要自动重复上传 |
+| `$schema` / `default` is rejected | Hosts from before this fix parse these fields inconsistently. Use a test build that includes the fix, and do not alter the SDK to hide the problem |
+| Waiting for the host never ends | The synchronous SDK script must come before your own code. Opening the HTML file directly gives you no real host bridge |
+| `unknown_method` | This host does not support the API you called. Check its version and capabilities, and show an upgrade message the user can act on |
+| `permission_denied` | Check the manifest's minimum permissions, project access and trusted host authorization. Do not widen the request to every permission |
+| A network or MCP service is unavailable | Explicitly authorize the development service in the host settings, then connect. Authorize it again after the manifest changes |
+| Submission returns `version_not_newer` | Check your own submissions first, including pending and rejected versions. Fix the plugin, raise the version number and submit again |
+| A timeout leaves it unclear whether the upload went through | Run `submissions` or look in the developer center first. Do not retry the upload automatically |
 
-官网模板的 `dev/host-simulator.html` 仅供浏览器调试桥契约，返回模拟数据或 `host_required`。它不能证明文件权限、账户登录、MCP、付款、真实安装或审核通过。不要给 iframe 加 `allow-same-origin`、把平台密钥放进网页，或借放宽 CSP 修运行失败。
+`dev/host-simulator.html` in the website template is only for debugging the bridge contract in a browser. It returns simulated data or `host_required`. It does not prove that file permissions, account sign-in, MCP, payment, a real installation or review will work. Do not add `allow-same-origin` to the iframe, put platform keys in the web page, or loosen the CSP to work around a failure.
 
-有独立账号、订阅或 MCP 的插件，继续按 [服务验收](plugin-services-validation.md) 跑真实宿主流程。清单助手和模拟器通过，不能代替服务接入验收；先测断连、过期、付款未完成、账户切换和通道失败，再验证成功路径。
+If your plugin has its own accounts, subscriptions or MCP, go on to the [service validation](plugin-services-validation.md) (Chinese) and run it against a real host. Passing with the checklist helper and the simulator does not replace that validation. Test disconnection, expiry, unfinished payment, account switching and channel failure first, then the successful path.
 
-## 5. 开发者申请与维护
+## 5. Apply as a developer and keep your details current
 
-正式入口为官网开发者中心：中国站 `/zh/plugins/developer`，国际站 `/en/plugins/developer`，由插件开发页和账户页导航。登录自己的官网账户，填写个人/机构类型、展示名、联系方式、开发用途与拟申请权限，再提交基本资料审核。初期开发者申请和基本资料审核不收费；已有插件定价、服务商订阅和平台模型计费按各自规则执行，不承诺全部插件或模型免费。
+The official entry point is the developer center on the website: `/zh/plugins/developer` on the China site and `/en/plugins/developer` on the international site. The plugin development page and the account page both link to it. Sign in to your own website account, fill in whether you are an individual or an organization, a display name, contact details, what you will develop and the permissions you intend to request, then submit the basic profile for review. During the initial period, the developer application and the basic profile review are free. Existing plugin prices, service subscriptions and platform model charges follow their own rules; this is not a promise that every plugin or model is free.
 
-账号已有验证渠道与自行填写的联系渠道应分别核对。开发者资料审核通过只代表平台完成基本维护核对，**不代表实名、机构法律资质或安全认证**。不要上传身份证件、客户文书或无关敏感资料。私有联系方式只供本人和平台维护审核，不放进公开插件 registry。
+Contact channels already verified on the account and those you enter yourself are checked separately. An approved developer profile means only that the platform has completed a basic maintainer check. **It is not identity verification, proof of an organization's legal standing or a security certification.** Do not upload identity documents, client documents or unrelated sensitive material. Private contact details are visible only to you and the platform's reviewers, and are not placed in the public plugin registry.
 
-状态包含草稿、待审核、通过、驳回和暂停。被驳回可按意见修改再申请；修改已经通过的核心资料需要重新审核。后台保留资料版本、审核意见和审核记录，关联作者账户下的插件、版本、状态、实际声明权限。暂停资格阻止新投稿与新的审核通过；既有已发布插件是否撤回仍走独立撤回流程。
+The statuses are draft, pending review, approved, rejected and suspended. If you are rejected, you can revise the profile as advised and apply again. Changing core details that were already approved requires another review. The back office keeps profile versions, review comments and review records, linked to the plugins under the author's account with their versions, statuses and the permissions they actually declare. A suspension blocks new submissions and new approvals. Whether a plugin that is already published is withdrawn is decided in a separate withdrawal process.
 
-插件 ID 所有权绑定提交账户，修改 manifest.author 不会转移所有权。账户或维护者变更需平台人工核对。申请资格与每个插件版本的内容、权限、依赖及安全审核是两道独立流程；通过前者不自动通过后者。
+A plugin ID belongs to the account that submitted it, and changing `manifest.author` does not transfer ownership. A change of account or maintainer is checked manually by the platform. Developer status and the review of each plugin version (content, permissions, dependencies and security) are two independent processes; passing the first does not automatically pass the second.
 
-## 6. 投稿与查询
+## 6. Submit and check status
 
-资料审核通过后，在开发者中心创建专用投稿令牌，仅显示一次。把它存入本地安全环境变量 `AWD_PLUGIN_TOKEN`，不放进源码、ZIP、命令参数、聊天或 CI 日志。令牌仅授权本人插件投稿与投稿查询，可随时撤销，有效期以创建界面为准。
+After your profile is approved, create a dedicated submission token in the developer center. It is shown only once. Store it in the environment variable `AWD_PLUGIN_TOKEN` in a secure local environment, and keep it out of source code, the ZIP, command arguments, chats and CI logs. The token can only submit your own plugins and query your own submissions. You can revoke it at any time, and the page where you create it shows how long it is valid.
 
 ```sh
 node scripts/plugin-dev.mjs submit ./my-checklist --endpoint https://www.aiworkdeck.com/api/plugins --price-cents 0
 node scripts/plugin-dev.mjs submissions --endpoint https://www.aiworkdeck.com/api/plugins
 ```
 
-国际站将端点改为 `https://www.workdeck.ai/api/plugins`，使用对应站点账户和令牌；两站账号/资料并不因此自动共享。CLI 不跟随重定向，不自动登录，也不自动重试上传。`pending` 表示受理成功，之后由维护者检查、审核、签名上架。驳回意见在本人开发者中心查看；修改后以更高版本重投。示例的隔离测试投稿不会被发布到生产广场。
+On the international site, change the endpoint to `https://www.workdeck.ai/api/plugins` and use an account and token from that site; accounts and profiles are not automatically shared between the two sites. The CLI does not follow redirects, sign in for you or retry uploads. `pending` means that the submission was received; maintainers then check, review, sign and list it. Rejection comments appear in your developer center; make the changes and submit again with a higher version. Isolated test submissions of the example are not published to the production marketplace.
 
-## 7. 主产品接入范围
+## 7. What the main product offers plugins
 
-| 需求 | 公开入口与实际边界 |
+| Need | Public entry point and actual limits |
 | --- | --- |
-| 插件自己的设置 | manifest settings，installation/user/project；secret 由可信宿主保存，不返回 iframe |
-| 平台 AI / 额度 | `awd.ai.request` 使用平台能力及用户额度；`awd.chat.send` 发起可见 Agent 工作流 |
-| 自己的账号 | `contributes.connections`，bearer 或公共客户端 OAuth PKCE；宿主可信 UI 完成连接 |
-| 插件 MCP | `contributes.mcpServers` 声明公共 HTTPS streamable-http 与固定工具/schema；授权后供宿主 Agent 调用，不支持任意 stdio 进程 |
-| 自己的付费服务 | 固定的订阅状态操作及 checkoutUrl；在自己的服务商处理支付，宿主不据此自动代收分账 |
-| 平台广场收费 | 通过现有定价、权益和审核流程，与开发者资格和外部订阅分开 |
+| The plugin's own settings | `settings` in the manifest, scoped to installation, user or project. The trusted host stores secrets and does not return them to the iframe |
+| Platform AI and credit | `awd.ai.request` uses the platform's capability and the user's credit; `awd.chat.send` starts a visible agent workflow |
+| Your own accounts | `contributes.connections`, with a bearer token or OAuth PKCE for a public client. The connection is completed in the host's trusted UI |
+| Plugin MCP | `contributes.mcpServers` declares a public HTTPS streamable-http service with fixed tools and schemas. Once authorized, the host's agent can call it. Arbitrary stdio processes are not supported |
+| Your own paid service | Fixed subscription-status operations and a `checkoutUrl`. Payment is handled by your own provider; the host does not collect or split payments on that basis |
+| Charging through the platform marketplace | Uses the existing pricing, entitlement and review processes, separate from developer status and external subscriptions |
 
-确切参数、返回值与取消语义见 [SERVICES.md](../sdk/plugin-sdk/SERVICES.md) 和 [SDK](../sdk/plugin-sdk/README.md)。正式 OAuth、付费和外部 MCP 需与真实服务单独联调，不能从本地清单示例推定已通过。
-
-## English quick path
-
-Read the SDK README, SERVICES and manifest schema, then ask your Agent to implement the permission-free checklist example. Validate and package with Node 20+. In a desktop test project, enable Plugin Development and drag the source directory into the file tree; in a browser, scaffold a plugin in the development panel and edit its project files. Wait for saves, install, open the actual entry, and test settings, reopen, disable and uninstall. CLI installation consumes project/folder IDs, not a disk directory; local-mode loopback hosts need no copied session.
-
-Apply in the website Developer Center with maintainer details, a private contact channel, purpose and intended permissions. Initial developer registration is free. Basic profile review is not identity or legal-qualification certification, and does not approve a plugin automatically. Core profile changes require review again. Existing paid-plugin terms and independent service subscriptions remain separate.
-
-After approval, create a revocable submission token, expose it only as `AWD_PLUGIN_TOKEN`, and run `submit` followed by `submissions` against your site's explicit HTTPS `/api/plugins` endpoint. Each new submission needs a version higher than all previous submissions, including rejected ones. A pending response is receipt, not publication. New host and portal features require their corresponding release/deployment; source merges alone do not update users' installations.
+For exact parameters, return values and cancellation behavior, see [SERVICES.md](../sdk/plugin-sdk/SERVICES.md) and the [SDK README](../sdk/plugin-sdk/README.md) (both Chinese). Production OAuth, payments and external MCP must each be tested against the real service; a passing local checklist example does not show that they work.

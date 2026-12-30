@@ -346,7 +346,8 @@ public class ImAgentService {
     private boolean keptFromAi(String sourceFileUid,String name) {
         if (com.checkba.service.sensitive.SensitiveRecoveryKit.isRecoveryFile(name)) return true;
         if (sourceFileUid==null || sourceFileUid.isBlank()) return false;
-        return projectFiles==null || purgedMarks==null || projectFiles.isAiBlockedUid(sourceFileUid) || purgedMarks.existsByFileUid(sourceFileUid);
+        return projectFiles==null || purgedMarks==null || projectFiles.isAiBlockedUid(sourceFileUid) || purgedMarks.existsByFileUid(sourceFileUid)
+                || projectFiles.findMadeFromTranscriptsByUid(sourceFileUid).stream().anyMatch(com.checkba.service.ProjectFileAccessService::isKeptFromAi);
     }
 
     private String attachmentContext(Snapshot snapshot) {

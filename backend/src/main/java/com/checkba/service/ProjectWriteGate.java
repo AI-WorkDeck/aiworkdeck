@@ -34,10 +34,10 @@ import java.util.WeakHashMap;
  * 不加数据库锁，也不在闸里联网或写盘。
  *
  * <p>只管本进程、只看得见经 JPA 新增的行；看不见的由 {@link ProjectCleanupService} 之后几遍清扫兜底。
- * 按约定要保留的表（{@link ProjectDeletionRetention#KEPT}）不拦。
+ * 按约定要保留的表（{@link ProjectDeletionRetention#KEPT}）删案卷时不拦：花费要在案卷删掉后照常结清，晚到的内容由清扫清空。
  *
  * <p>负责人已注销、还没有人接手的案卷（dev-board#2715）同样不收新行：新增时查一次，提交前再查一次；
- * 只有 {@link #WITHOUT_OWNER} 里的表例外。新加的表默认被拦。桌面端不拦。
+ * 只有 {@link #WITHOUT_OWNER} 里的表例外，列进 KEPT 的也照拦。新加的表默认被拦。桌面端不拦。
  */
 @Component
 public class ProjectWriteGate implements PreInsertEventListener {
@@ -58,7 +58,21 @@ public class ProjectWriteGate implements PreInsertEventListener {
             Map.entry("DdNotification.projectId", "通知已发生的事"),
             Map.entry("MessageCenterNotice.projectId", "通知已发生的事"),
             Map.entry("TabularAuditEvent.projectId", "操作留痕"),
-            Map.entry("ClientAgentEscalation.projectId", "客户仍可请律师处理，正在生成的回答转给律师"));
+            Map.entry("ClientAgentEscalation.projectId", "客户仍可请律师处理，正在生成的回答转给律师"),
+            Map.entry("TokenUsage.projectId", "已经发生的 AI 花费，漏记就对不上账"),
+            Map.entry("ClientAgentSpend.projectId", "同上，客户当月的花费"),
+            Map.entry("ClientAgentHold.projectId", "同上，花费的逐次依据"),
+            Map.entry("LawFirmBill.projectId", "律所对已完成的工作照常出账"),
+            Map.entry("LawFirmInvoice.projectId", "同上，发票申请"),
+            Map.entry("LawFirmTimeEntry.projectId", "同上，工时"),
+            Map.entry("LawFirmMatterIntake.projectId", "律所的立案登记，利益冲突检索要查"),
+            Map.entry("FirmAuditEvent.projectId", "律所审计日志，谁接手、谁改了成员都要记"),
+            Map.entry("UserActivityLog.projectId", "本人的工作时间记录"),
+            Map.entry("UserFeedback.projectId", "本人提交的反馈"),
+            Map.entry("WebFavorite.projectId", "本人的网页收藏"),
+            Map.entry("DesktopAssistantCopyReceipt.projectId", "只有编号的回执，防止重复导入"),
+            Map.entry("MobileCloudReceipt.projectId", "只有编号的回执，防止重复收件"),
+            Map.entry("MobileCaptureRemoval.projectId", "崩溃恢复记录，防止误删文件"));
 
     private final Map<Long, Thread> deleting = new HashMap<>();
     private final Set<Long> deleted = new HashSet<>();
@@ -66,6 +80,8 @@ public class ProjectWriteGate implements PreInsertEventListener {
     /** 实体名 → projectId 在字段里的位置。 */
     private final Map<String, Integer> guarded = new HashMap<>();
     private final Set<String> needsOwner = new HashSet<>();
+    /** 案卷删掉后仍保留的（KEPT）：只查负责人，不参与删除的等待。 */
+    private final Set<String> outlives = new HashSet<>();
     /** 每个会话在当前事务里已查过负责人的案卷，免得批量新增时逐行查。 */
     private final Map<EventSource, Set<Long>> checked = Collections.synchronizedMap(new WeakHashMap<>());
     @Autowired
@@ -81,9 +97,9 @@ public class ProjectWriteGate implements PreInsertEventListener {
             String[] fields = entity.getPropertyNames();
             for (int i = 0; i < fields.length; i++) {
                 String name = entity.getMappedClass().getSimpleName() + "." + fields[i];
-                if (fields[i].equals("projectId") && entity.getPropertyTypes()[i].getReturnedClass() == Long.class
-                        && !ProjectDeletionRetention.KEPT.containsKey(name)) {
+                if (fields[i].equals("projectId") && entity.getPropertyTypes()[i].getReturnedClass() == Long.class) {
                     guarded.put(entity.getEntityName(), i);
+                    if (ProjectDeletionRetention.KEPT.containsKey(name)) outlives.add(entity.getEntityName());
                     if (!desktop && !WITHOUT_OWNER.containsKey(name)) needsOwner.add(entity.getEntityName());
                 }
             }
@@ -93,11 +109,14 @@ public class ProjectWriteGate implements PreInsertEventListener {
 
     @Override
     public boolean onPreInsert(PreInsertEvent event) {
-        Integer field = guarded.get(event.getPersister().getEntityName());
+        String entity = event.getPersister().getEntityName();
+        Integer field = guarded.get(entity);
         if (field == null || !(event.getState()[field] instanceof Long project)) return false;
-        refuseIfGone(project);
+        boolean outlivesProject = outlives.contains(entity);
+        if (!outlivesProject) refuseIfGone(project);
         EventSource session = event.getSession();
-        if (needsOwner.contains(event.getPersister().getEntityName())) requireOwner(session, project);
+        if (needsOwner.contains(entity)) requireOwner(session, project);
+        if (outlivesProject) return false;
         session.getActionQueue().registerProcess(before -> {
             enter(project);
             session.getActionQueue().registerProcess((committed, after) -> leave(project));

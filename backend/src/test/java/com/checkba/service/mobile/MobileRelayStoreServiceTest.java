@@ -70,6 +70,9 @@ class MobileRelayStoreServiceTest {
     @Autowired
     private com.checkba.repository.MobileCalendarSnapshotRepository calendarRepository;
 
+    @Autowired
+    private com.checkba.repository.MobileCaptureOrganizationRepository captureRepository;
+
     @TempDir
     Path blobRoot;
 
@@ -151,6 +154,9 @@ class MobileRelayStoreServiceTest {
         assertEquals(1000, result.storedCount(), "storedCount 应该等于上限，不多不少");
         assertEquals(1000, service.listDirectory(1L).size(),
             "数据库里实际存下的行数必须等于上限——截断而不是静默丢弃或异常拒绝整批");
+        assertTrue(dirRepository.findByUserIdAndDeviceId(1L, "dev-a").stream()
+                .allMatch(row -> Boolean.TRUE.equals(row.getDirectoryTruncated())),
+            "dev-board#2270: 截断后的目录行必须持久化 directoryTruncated=true 供 /api/mobile/catalog 输出");
     }
 
     @Test
@@ -167,6 +173,9 @@ class MobileRelayStoreServiceTest {
         assertEquals(2, result.totalCount());
         assertEquals(2, result.storedCount());
         assertEquals(2, service.listDirectory(1L).size());
+        assertTrue(dirRepository.findByUserIdAndDeviceId(1L, "dev-a").stream()
+                .noneMatch(row -> Boolean.TRUE.equals(row.getDirectoryTruncated())),
+            "未截断的目录行不应带 directoryTruncated=true");
     }
 
     @Test
@@ -571,6 +580,28 @@ class MobileRelayStoreServiceTest {
             assertTrue(row.getEventsJson().contains("kept hearing"), row.toString());
             assertEquals(java.time.Instant.parse("2026-12-01T00:00:00Z"), row.getSourceUpdatedAt(), "the next desktop snapshot must still be accepted");
         }
+    }
+
+    /** dev-board#3063: the names, tags and fields a capture was given come from the project's own material. */
+    @Test
+    void deletedDesktopProjectTakesTheNamesOfItsCapturesAndNobodyElses() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "captureOrganizations", captureRepository);
+        capture(1L, "dev-a", "42"); capture(1L, "dev-a", "43"); capture(1L, "dev-b", "42"); capture(2L, "dev-a", "42");
+        capture(1L, "cloud", "42"); // the cloud's own project 42 is another matter
+
+        service.removeDirectoryEntry(1L, "dev-a", "42");
+        captureRepository.flush();
+
+        assertEquals(java.util.Set.of("1 dev-a 43", "1 dev-b 42", "2 dev-a 42", "1 cloud 42"), captureRepository.findAll().stream()
+                .map(c -> c.getUserId() + " " + c.getDeviceId() + " " + c.getProjectKey()).collect(java.util.stream.Collectors.toSet()));
+    }
+
+    private void capture(Long user, String device, String key) {
+        var row = new com.checkba.model.entity.MobileCaptureOrganization();
+        row.setUserId(user); row.setClientMediaId(java.util.UUID.randomUUID().toString()); row.setDeviceId(device); row.setProjectKey(key);
+        row.setOriginalName("source.m4a"); row.setFileName("Synthetic hearing.m4a"); row.setMediaType("audio"); row.setFileSize(3);
+        row.setState("ready"); row.setRuleVersion("test"); row.setStartedAt(LocalDateTime.now());
+        captureRepository.saveAndFlush(row);
     }
 
     /**
