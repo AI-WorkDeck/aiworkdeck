@@ -69,7 +69,7 @@ class HttpMobileBillingClientTest {
         var client = stubbed(200, "{\"accounts\":[" + entry + "," + entry.replace("closing", "closed").replace("acc\"", "bcc\"") + "],\"more\":true}");
         var page = client.closedAccounts(java.time.Instant.parse("2026-12-14T00:00:00Z"), "aaa");
         var asked = om.readTree(lastRequest.get());
-        assertEquals("closed-accounts 2026-12-14T00:00:00Z aaa", asked.path("action").asText() + " " + asked.path("since").asText() + " " + asked.path("after").asText());
+        assertEquals("closed-accounts 2026-12-14T00:00:00.000Z aaa", asked.path("action").asText() + " " + asked.path("since").asText() + " " + asked.path("after").asText());
         assertEquals(java.util.List.of("acc", "bcc"), page.accounts().stream().map(MobileBillingClient.ClosedAccount::accountId).toList());
         assertEquals(java.time.Instant.parse("2026-12-15T02:00:00Z"), page.accounts().get(0).closedAt());
         assertTrue(page.more());
@@ -80,6 +80,16 @@ class HttpMobileBillingClientTest {
                 "{\"accounts\":[" + entry.replace("acc\"", "\"") + "],\"more\":false}",
                 "{\"accounts\":[" + entry.replace("2026", "x") + "],\"more\":false}"))
             assertThrows(MobileBillingException.class, () -> stubbed(200, odd).closedAccounts(null, null), odd);
+    }
+
+    /** The website takes three-digit milliseconds only; its own times fall on the hour, where Instant.toString() leaves them out (dev-board#2970). */
+    @Test
+    void closedAccountsAlwaysSendsTheTimeWithMilliseconds() throws Exception {
+        var client = stubbed(200, "{\"accounts\":[],\"more\":false}");
+        for (String time : java.util.List.of("2026-12-15T02:00:00.000Z", "2026-12-15T02:00:01.000Z", "2026-12-15T02:00:00.120Z", "2024-02-29T23:00:00.000Z")) {
+            client.closedAccounts(java.time.Instant.parse(time), null);
+            assertEquals(time, om.readTree(lastRequest.get()).path("since").asText());
+        }
     }
 
     /** dev-board#3046 */

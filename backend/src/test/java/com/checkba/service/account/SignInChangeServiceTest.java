@@ -382,7 +382,7 @@ class SignInChangeServiceTest {
                     || a.closedAt().equals(since) && (after == null || a.accountId().compareTo(after) > 0)).toList();
             return new MobileBillingClient.ClosedAccounts(rows.stream().limit(2).toList(), rows.size() > 2);
         });
-        var service = new SignInChangeService(website, settings, login, bindings, tokens, sessions, aiKeys, pushDevices, deliveries, accounts, transactions);
+        var service = listReader(website);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "closedListOn", true);
         return service;
     }
@@ -431,6 +431,48 @@ class SignInChangeServiceTest {
         assertEquals("1", settings.get(SignInChangeService.CURSOR, "0"));
         reading(new MobileBillingClient.ClosedAccount("acc-owner", NOON)).pollClosedAccounts();
         verify(accounts).deleteClosedOnWebsite(OWNER);
+    }
+
+    @Test
+    void aClosedListThatDoesNotMoveForwardIsGivenUp() {
+        var a = new MobileBillingClient.ClosedAccount("a", NOON);
+        var b = new MobileBillingClient.ClosedAccount("b", NOON);
+        for (var second : List.of(b, a, new MobileBillingClient.ClosedAccount("z", NOON.minusSeconds(3600)))) {
+            MobileBillingClient website = mock(MobileBillingClient.class);
+            when(website.closedAccounts(any(), any()))
+                    .thenReturn(new MobileBillingClient.ClosedAccounts(List.of(a, b), true), new MobileBillingClient.ClosedAccounts(List.of(second), true))
+                    .thenThrow(new AssertionError("asked for a third page"));
+            var service = listReader(website);
+            assertThrows(MobileBillingException.class, service::countClosedAccounts);
+        }
+    }
+
+    @Test
+    void anEmptySwitchLeavesTheClosedListOffAndDoesNotStopTheServer() {
+        for (String off : new String[]{null, "", "  ", "false"}) assertFalse(startedWith(off), "[" + off + "]");
+        assertTrue(startedWith("true"));
+        assertThrows(org.springframework.beans.factory.BeanCreationException.class, () -> startedWith("tru"));
+    }
+
+    /** Whether a server started with this value of the switch reads the list. */
+    private boolean startedWith(String value) {
+        MobileBillingClient website = mock(MobileBillingClient.class);
+        when(website.closedAccounts(any(), any())).thenReturn(new MobileBillingClient.ClosedAccounts(List.of(), false));
+        new org.springframework.boot.test.context.runner.ApplicationContextRunner()
+                .withPropertyValues("security.awdk-login-enabled=true")
+                .withInitializer(context -> { if (value != null) context.getEnvironment().getPropertySources().addFirst(
+                        new org.springframework.core.env.MapPropertySource("env", java.util.Map.of("account.closed-list-enabled", value))); })
+                .withBean(jakarta.persistence.EntityManagerFactory.class, () -> entityManager.getEntityManagerFactory(), d -> d.setDestroyMethodName(""))
+                .withBean(SignInChangeService.class, () -> listReader(website))
+                .run(context -> {
+                    if (context.getStartupFailure() != null) throw context.getStartupFailure();
+                    context.getBean(SignInChangeService.class).pollClosedAccounts();
+                });
+        return !mockingDetails(website).getInvocations().isEmpty();
+    }
+
+    private SignInChangeService listReader(MobileBillingClient website) {
+        return new SignInChangeService(website, settings, login, bindings, tokens, sessions, aiKeys, pushDevices, deliveries, accounts, transactions);
     }
 
     @Test

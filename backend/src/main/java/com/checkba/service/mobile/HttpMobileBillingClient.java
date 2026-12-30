@@ -136,11 +136,15 @@ public class HttpMobileBillingClient implements MobileBillingClient {
         }
     }
 
+    /** 官网只认带三位毫秒的 UTC；{@code Instant.toString()} 在整秒时会省掉毫秒。 */
+    private static final java.time.format.DateTimeFormatter WEBSITE_TIME =
+            java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(java.time.ZoneOffset.UTC);
+
     @Override
     public ClosedAccounts closedAccounts(java.time.Instant since, String after) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("action", "closed-accounts");
-        if (since != null) body.put("since", since.toString());
+        if (since != null) body.put("since", WEBSITE_TIME.format(since));
         if (after != null) body.put("after", after);
         JsonNode json = call(body), rows = json.path("accounts"), more = json.path("more");
         // 照着清单删人，看不懂的一行都不能猜；空页却说还有下一页会读个没完

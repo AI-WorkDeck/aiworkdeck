@@ -89,9 +89,9 @@ public class SignInChangeService {
     /** 数据库之外的注销名单（dev-board#2715）：注销提交后马上写。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private AccountClosureLedger ledger;
-    /** 默认关：第一次会把官网历史上注销过的账户全过一遍，先用 {@link #countClosedAccounts} 数清楚再开。 */
-    @org.springframework.beans.factory.annotation.Value("${account.closed-list-enabled:false}")
-    private boolean closedListOn;
+    /** 默认关：第一次会把官网历史上注销过的账户全过一遍，先用 {@link #countClosedAccounts} 数清楚再开。留空（null）也是关。 */
+    @org.springframework.beans.factory.annotation.Value("${account.closed-list-enabled:}")
+    private Boolean closedListOn;
     private final AccountDeletionService accounts;
     private final TransactionTemplate transaction;
     private boolean failing;
@@ -135,7 +135,7 @@ public class SignInChangeService {
      */
     @Scheduled(fixedDelay = 3_600_000, initialDelay = 60_000)
     public void pollClosedAccounts() {
-        if (!closedListOn) return;
+        if (!Boolean.TRUE.equals(closedListOn)) return;
         try {
             String read = settings.get(CLOSED_UP_TO, null);
             readClosedList(read == null ? null : Instant.parse(read).minus(CLOSED_OVERLAP), page -> {
@@ -163,8 +163,11 @@ public class SignInChangeService {
         do {
             read = website.closedAccounts(since, after);
             if (read.accounts().isEmpty()) return;
-            page.accept(read.accounts());
             var last = read.accounts().get(read.accounts().size() - 1);
+            // 没有往后走就会读个没完
+            if (after != null && (last.closedAt().isBefore(since) || last.closedAt().equals(since) && last.accountId().compareTo(after) <= 0))
+                throw new MobileBillingClient.MobileBillingException(com.checkba.service.mobile.MobileBillingKind.UNAVAILABLE, "closed-accounts list did not move forward");
+            page.accept(read.accounts());
             since = last.closedAt();
             after = last.accountId();
         } while (read.more());

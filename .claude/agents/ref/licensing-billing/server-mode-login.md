@@ -26,6 +26,7 @@
   另有每小时一轮的 `pollClosedAccounts()`（dev-board#2970，开关 `account.closed-list-enabled`，**默认关**）：读官网「已注销账户清单」（`closed-accounts`，只有账户号、时间、状态），补上停机太久而错过的注销通知，
   逐个走同一个 `closeAccount`、同一把锁。进度在 `account.closed-accounts.up-to`，一页全部处理完才推进，每次往前多读一天；第一次从头读，会把历史上注销过的账户全过一遍，
   所以开之前先用 `GET /api/admin/closed-accounts/website-list`（`countClosedAccounts()`，只数不动，与开关无关）数清影响。`closeAccount` 的判断改了，这里的数法要一起改。
+  发给官网的时间固定带三位毫秒（`Instant.toString()` 整秒时会省掉，官网回 400）；下一页没有往后走就报错停下。开关留空按关闭处理。
   清单里没有 Key，所以只靠 Key 指纹才能认出的旧令牌它作废不了。不要改成按副本存放时长、手机号或邮箱判断谁该删。
   官网注销账户（dev-board#2372）发一条 `deleted=true` 的变更：该账户在本机的全部 `awdt_`、会话、AI 密钥行与推送设备不分先后一律作废，
   然后经 `AccountDeletionService.deleteClosedOnWebsite` 按 App 内注销同一套删本机数据（dev-board#2701）：账号行、账户绑定、
