@@ -570,6 +570,7 @@ export default {
   "ownAiRateLimited": "{provider} 요청이 너무 많아 일시적으로 제한되었습니다. 잠시 후 다시 시도하거나 다른 계정으로 전환하세요.",
   "ownAiBusy": "{provider} 서비스가 혼잡하여 응답하지 못했습니다. 잠시 후 다시 시도하거나 다른 계정으로 전환하세요.",
   "ownAiNetworkError": "{provider}에 연결할 수 없습니다. 네트워크를 확인하고 다시 시도하거나 다른 계정으로 전환하세요.",
+  "ownAiOllamaUnreachable": "{provider}에 연결할 수 없습니다. 실행 중인지 확인하세요. 주소는 /v1로 끝나야 합니다. 확인한 뒤 다시 시도하거나 다른 계정으로 전환하세요.",
   "ownAiContextTooLong": "대화 내용이 {provider} 현재 모델의 길이 한도를 초과했습니다. 다른 모델로 전환하거나 새 대화를 시작하세요.",
   "ownAiModelUnavailable": "선택한 모델을 현재 {provider}에서 사용할 수 없습니다. 다른 모델로 전환해 보세요.",
   "ownAiRefused": "{provider}에서 답변을 거부했습니다. 질문을 수정해 다시 시도하거나 다른 계정으로 전환하세요.",

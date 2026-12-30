@@ -48,6 +48,7 @@ export default {
   "ownAiRateLimited": "Bei {provider} gehen derzeit zu viele Anfragen ein und das Tempo wird begrenzt. Versuchen Sie es später erneut oder wechseln Sie das Konto.",
   "ownAiBusy": "Der Dienst von {provider} ist derzeit ausgelastet und kann nicht antworten. Versuchen Sie es gleich erneut oder wechseln Sie das Konto.",
   "ownAiNetworkError": "Verbindung zu {provider} nicht möglich. Prüfen Sie Ihre Netzwerkverbindung und versuchen Sie es erneut, oder wechseln Sie das Konto.",
+  "ownAiOllamaUnreachable": "Verbindung zu {provider} nicht möglich. Prüfen Sie, ob der Dienst läuft. Die Adresse muss auf /v1 enden. Versuchen Sie es dann erneut, oder wechseln Sie das Konto.",
   "ownAiContextTooLong": "Der Inhalt überschreitet das Kontextlimit des aktuellen {provider}-Modells. Wechseln Sie zu einem Modell mit längerem Kontext oder starten Sie einen neuen Chat.",
   "ownAiModelUnavailable": "Das ausgewählte Modell ist bei {provider} derzeit nicht verfügbar. Wählen Sie ein anderes Modell und versuchen Sie es erneut.",
   "ownAiRefused": "{provider} hat diese Antwort abgelehnt. Passen Sie Ihre Frage an und versuchen Sie es erneut, oder wechseln Sie das Konto.",

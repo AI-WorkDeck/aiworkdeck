@@ -48,6 +48,7 @@ export default {
   "ownAiRateLimited": "{provider} is rate-limiting requests right now. Try again shortly, or switch accounts.",
   "ownAiBusy": "{provider} is busy right now and couldn’t respond. Retry shortly, or switch accounts.",
   "ownAiNetworkError": "Couldn’t reach {provider}. Check your connection and retry, or switch accounts.",
+  "ownAiOllamaUnreachable": "Couldn’t reach {provider}. Make sure it is running. Its address must end with /v1. Then retry, or switch accounts.",
   "ownAiContextTooLong": "This conversation exceeds the length limit of the current {provider} model. Switch models or start a new chat.",
   "ownAiModelUnavailable": "The selected model is currently unavailable on {provider}. Switch to another model and try again.",
   "ownAiRefused": "{provider} declined to answer this request. Adjust your prompt and retry, or switch accounts.",
