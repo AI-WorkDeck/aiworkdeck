@@ -9,7 +9,7 @@
 现在 `parse` 对 zip 容器先过 `DocxPendingRevisionText.render`：改写 document/header/footer/footnotes/endnotes 部件，正文按接受修订后显示，修订处内联 `15⟦原:7⟧`（改写：插入文字 + 被删原文，删/插先后都认）、`⟦删:X⟧`、`⟦增:X⟧`；`rPr/pPr/trPr` 里的属性修订不动。用 `⟦⟧` 不用〔〕：文号「〔2020〕」常见。说明写在两版基底提示「2. 文件」、`tools-lowa*.md` 第 3 条和 `extract_file_text` 描述。
 - **标记不是正文**：`doc_find_text` 入参先 `stripMarkers`（模型从注入正文照抄也能命中），`ContentSearchService` 返回前同样还原（「15 日」检索不被标记隔开）。新增读编辑器正文的路径别加标记，否则锚点原文校验对不上。
 - 抽取缓存 `ProjectFileTextCache.SOURCE_TEXT` 升到 `text-r2`，旧 `text` 行读到即删重抽（否则文件没改、模型永远读旧「715」）。
-- 改写异常/超限一律退回原字节交 Tika，不让抽取失败。
+- 改写异常/超限一律退回原字节交 Tika，不让抽取失败；但这时删掉的和插入的字连在一起，所以要写明（dev-board#3140）：`DocxPendingRevisionText.mark()` 返回字节和 `notice`（没有修订的文件为 null），`parse` 把它写成正文最前的 `⟦注:这份文件的修订没能标出来…⟧`，`parseForReading`（朗读、合同审阅）写成普通文字，知识库转换写成引用段。新增用 `render()` 取正文的地方改用 `mark()`。`stripMarkers` 会去掉 `⟦注:⟧`，所以全文检索和诉讼时间轴看不到这句；缓存版本没升，以前已缓存的失败文件要等文件改动才重抽。
 - 跨格式：xlsx（Calc 无修订，Tika 不读修订日志）、pptx（无修订标记）、PDF（文字层，导出的修订稿删除线只是图形）不适用；Office/WPS 插件的 inlineContent 由宿主给，未改未验；.doc 二进制格式未处理。
 - 回归：`DocxPendingRevisionTextTest`、`DocumentTextServiceTest`（fixture `scripts/eval/fixtures/contract-tracked.docx`）、`ProjectFileTextCacheTest.legacyTextSourceIsReExtracted`。
 
@@ -17,7 +17,7 @@
 
 编辑器 `doc_*` 读取的正文是最终文本：修订插入的字看着和定稿一样；有些 Word 文件（例如表格单元格里的段落带 `w:framePr`）引擎打开时就认不出后面的修订，删掉的条款变回普通正文，`list_revisions` 还是空的。所以 `TrackedChangeNotes` 在读取成功后再要一次修订清单（`list_revisions`，limit 500），与磁盘上的文件（`DocxPendingRevisionText.pendingChanges`）对照，把结论写进结果 JSON 的 `trackedChanges`：
 - 段落、匹配、条款各自的 `trackedChanges` 逐条写明「修订插入，尚未接受」；最前面的 `notice` / `deletedNotShown` 说全文情况。
-- `uncertain` + `uncertainItems`：原文件里有、编辑器没列、而且字就在这次读到的内容里。可能是引擎没认出来，也可能是用户刚处理过还没存盘，分不清，所以要求回答里请用户以 Word 里看到的为准。
+- `uncertain` + `uncertainItems`：原文件里有、编辑器没列、而且字就在这次读到的内容里。可能是引擎没认出来，也可能是用户刚处理过还没存盘，分不清，所以要求回答里告诉用户「编辑器里看不到这几处修订，请用 Word 或 WPS 打开原文件核对」。编辑器正常显示的修订不写这句。
 - `warning`：清单读不到、与原文件核对不了、两次调用之间切了文档。
 - **正文一个字不改**（锚点与偏移契约不变），没有修订的文件结果原样返回。新增读编辑器正文的 AI 工具要套 `DocumentEditTools.withTrackedChanges`。
 - 清单靠前端附的 `sourceFileId` 认文件（`agentClientActions.js`，只有 `get_document_text` / `get_paragraph` / `list_revisions` 三个读命令带）；对照只按文件号，不猜。
