@@ -22,6 +22,8 @@ Mac 后台打包会实跑 `UserMcpStdioClientTest`。其进程树夹具的 child
 
 构建字体来源补充（2026-10-27）：NotoSansKhmer 的旧 jsDelivr/googlefonts 路径实际返回 403；`fetch-lowa-assets.js` 仅该字体改为规范仓 notofonts/noto-fonts 的固定提交 raw URL，仍执行原字体校验，不影响运行时离线加载。
 
+外部 action 钉提交号（dev-board#3100）：`.github/` 下的外部 `uses:` 一律写 40 位提交号，后面用注释写版本（`# v4.4.0`）；`scripts/check-action-pins.mjs` 在 ci.yml 的 SPDX job 里守，写成 `@v4` 就红。提交号用 `git ls-remote --tags https://github.com/<owner>/<repo>` 取，带注释的标签取 `^{}` 那行。升级由 `.github/dependabot.yml` 每周合成一个 PR 提出，只管 GitHub Actions；npm、Maven、pip 不开版本更新，漏洞看 Dependabot 告警。Dependabot 会提大版本升级，合并前看改动说明；`prebuilt-backend.test.mjs` 等测试对 action 版本有断言，升级时一起改。
+
 ## 已知地雷（节选）
 
 - **Windows 上 node:test 的 teardown 删「被本进程 HTTP 服务读流碰过的」临时目录，必须用异步
