@@ -31,7 +31,7 @@
   逐行拼出（子图之间空一行），raw 无分块才退回 `content`；`raw` 原样保留。截图摘录、AI 读扫描件、
   右键导出同时受益。不改请求参数、不增调用次数。回归 `OcrLineBreaksTest`。
   阿里云把千分位写成全角「4，200，000」：凡读阿里云文字处（`lines`、`AliyunLayoutReader` 的段落与单元格、
-  可搜索 PDF 文字层）一律过 `OcrResult.digitGroups`，只改「数字，三位数字」里的逗号。回归 `OcrDigitGroupingTest`。
+  可搜索 PDF 文字层）一律过 `OcrResult.digitGroups`（逐行处再过 `commas`，见下），只改「数字，三位数字」里的逗号。回归 `OcrDigitGroupingTest`。
   **保留版式的 Word / 可搜索 PDF（tutorial-series#155 第二期）**：右键子菜单后两项，
   `FileOcrService.Output.LAYOUT_DOCX / SEARCHABLE_PDF` → `OcrExportService`。云端走同一扣费点
   `recognizeGeneral(base64, layout=true)`：两档同一白名单（`AliyunOcrClient.buildRequest` 与官网
@@ -45,6 +45,12 @@
   曾被当成新段并加粗成小标题。现在用每行左上角算行距，与本页「上一行写满且没收尾」的行对比较，明显更大才分段；
   上一行没写满时先估本行第一个词放不放得下。反过来，上文已收尾、本行是编号条目或短标签的，行距不变也要分开。
   改阈值必须同时跑 `AliyunLayoutParagraphTailTest`（三份真实返回 + 两档行距的反例：标题、「附件：」、落款、日期、列表末项、表格短格）。
+  行距**按字号量**（小字附注有自己的行高与行距，不能拿正文的比）；上一行已说完（含右引号、「; and」）时，行首是
+  「1.1」「(a)」「Article 1」这类编号就另起一段，留白超过一成行宽也另起一段。金额「1.2 万元」、引用「第三条明确…」
+  「No.|1.2」不算编号。没有编号、段距又只多几个像素的单行条款仍会并在一起，坐标上分不出来。回归 `AliyunLayoutClauseSplitTest`。
+  **标题与称呼**：行高 ≥1.4 倍正文，或居中、较短且 ≥1.2 倍（英文字母占的行高小）算标题；「致：」「To:」开头一律按正文，不加粗。
+  **逗号**：`OcrResult.commas` 在千分位之外，只把整行没有中日韩文字的英文行里、前后都是半角字符的「，」换成半角；
+  行尾的逗号看下一行。中文行的逗号不动。回归 `AliyunLayoutTitleAndCommaTest`。
   印章：剔除落在章内且与章识别文字吻合的块；章图只留红色像素（否则章下印刷字重影），
   锚定到它压着的段落（positionV relativeFrom=paragraph），重排后跟着签名走。`LayoutDocxWriter`
   **刻意不跑 `DocxStyleHelper.applyProfile`**（会重置纸张、给标题自动编号、重排表格）。本地档
