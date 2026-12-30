@@ -194,6 +194,18 @@ try {
     // Words an earlier version left in a code are gone once the engine has read the file (v0.99.0 too): nothing to compare.
     must(after.words.includes('改过的段落') && (name.includes('damaged') || after.words[0].startsWith(before.words[0])), 'words ' + after.words)
   })
+
+  // ---- a link that starts with its page number, then a floating shape ----
+  await check('a floating shape after the page number in a link: words and shape are saved', async () => {
+    const box = '<a:off x="0" y="0"/><a:ext cx="360000" cy="360000"/>'
+    const shape = run(`<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" Requires="wps"><w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="2" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>900000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>300000</wp:posOffset></wp:positionV><wp:extent cx="360000" cy="360000"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="7" name="s"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm>${box}</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent>`)
+    const bytes = await docx(p(text('前文')) + p(`<w:hyperlink w:anchor="here"><w:fldSimple w:instr=" PAGE ">${text('1')}</w:fldSimple>${shape}${text('页条款')}</w:hyperlink>`) + other), before = await read(bytes)
+    await open(bytes)
+    await change('别的段落', '改过的段落')
+    const after = await save()
+    same(after.words, before.words.map(w => w.replace('别的', '改过的')), 'words')
+    same((after.xml.match(/<wp:anchor/g) || []).length, 1, 'shapes')
+  })
 } finally { await browser.close(); server.close() }
 console.log(failed ? failed + ' failed' : 'all passed')
 process.exit(failed ? 1 : 0)
