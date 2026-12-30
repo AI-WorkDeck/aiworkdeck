@@ -3254,13 +3254,35 @@ const UI_COMMANDS = {
   formatting_marks: '.uno:ControlCodes',                  // 显示/隐藏格式标记
 };
 
+// Where a range sits in a table: { tableIndex (0-based), row (1-based), cell: 'B6' } as doc_table_* take them, or null in
+// the body text. An AI that empties one cell must not report the row as deleted (dev-board#3097).
+// `names`: the document's table names in order, filled on first use, for callers that ask about many ranges.
+function tableCellOf(range, names) {
+  let cell = null, table = null, tables = null;
+  try {
+    cell = range.getPropertyValue('Cell'); table = range.getPropertyValue('TextTable');
+    if (!cell || !table) return null;
+    names = names || [];
+    if (!names.length) {
+      tables = xModel.getTextTables();
+      for (let i = 0; i < tables.getCount(); i++) { const t = tables.getByIndex(i); names.push(String(t.getName())); releaseUno(t); }
+    }
+    const at = { tableIndex: names.indexOf(String(table.getName())), cell: String(cell.getPropertyValue('CellName')) };
+    const ref = parseCellRef(at.cell); // null for a split cell ("A1.1.2"): no plain row number
+    if (ref) at.row = ref.row + 1;
+    return at;
+  } catch (e) { return null; } finally { releaseUno(cell, table, tables); }
+}
 // Shared verification snapshot returned by mutating commands: where the cursor
 // is now + the paragraph as it reads AFTER the edit ("改完看一眼").
 function verifySnapshot() {
   invalidateParaIndex(); // 写原语刚改过文档，段落索引不可信（modified 监听器之外再补一刀）
   try {
     const vc = ctrl.getViewCursor();
-    return { paragraphAfterEdit: finalParagraphTextOf(vc), selectedText: layoutHidesChanges() ? shownString(vc) : vc.getString() };
+    const out = { paragraphAfterEdit: finalParagraphTextOf(vc), selectedText: layoutHidesChanges() ? shownString(vc) : vc.getString() };
+    const cell = out.paragraphAfterEdit === '' ? tableCellOf(vc) : null;
+    if (cell) out.tableCell = cell;
+    return out;
   } catch (e) { return {}; }
 }
 
@@ -9614,6 +9636,7 @@ const EXEC = {
     // Each match carries DISAMBIGUATION CONTEXT (chars before/after + enclosing
     // paragraph), so the AI can tell identical hits apart BEFORE editing — the
     // WPS-era "replaced the wrong one" class of bug dies here.
+    const tableNames = [];
     const matches = ranges.map(function (r, i) {
       let anchorId = null;
       try { anchorId = anchorBookmark(r); } catch (e) {}
@@ -9631,6 +9654,8 @@ const EXEC = {
         item.numbering = meta.numbering;
         item.matchedViaNumberingLabel = true;
       }
+      const cell = tableCellOf(r, tableNames);
+      if (cell) item.tableCell = cell;
       return item;
     });
     // XSearchable hits stay live marks the engine updates on every later edit until released (dev-board#2166).
@@ -9868,9 +9893,11 @@ const EXEC = {
     let paragraph = '';
     try { paragraph = finalParagraphTextOf(range) || ''; } catch (e) { paragraph = ''; }
     if (!paragraph) { try { paragraph = finalParagraphTextOf(ctrl.getViewCursor()) || ''; } catch (e) { paragraph = ''; } }
+    let cell = tableCellOf(range);
+    if (!cell && !paragraph) { try { cell = tableCellOf(ctrl.getViewCursor()); } catch (e) { /* the edit is done: only its place is missing */ } }
     return Object.assign({ success: true, anchor: p.anchor, newText: String(p.newText || '') },
       { paragraphAfterEdit: paragraph.slice(0, 200), paragraphAfterEditLength: paragraph.length,
-        paragraphAfterEditTruncated: paragraph.length > 200 });
+        paragraphAfterEditTruncated: paragraph.length > 200 }, cell ? { tableCell: cell } : {});
   },
   // [verified-extend] insert a paragraph break at the view cursor (Enter key in
   // the IME overlay routes here — the overlay's single-line <input> can't make a

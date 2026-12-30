@@ -172,6 +172,35 @@ class ToolDisclosurePolicyTest {
     }
 
     @Test
+    @DisplayName("dev-board#3097：说删表格的某一行 / 列，首轮就下发删行工具和读表工具；删条款不下发")
+    void deletingATableRowOffersTheRowTools() {
+        var candidates = registry().getAllSpecifications("conv", ClientCapabilityService.DOC_KIND_WRITER);
+        for (String said : List.of(
+                "删掉附件一采购清单里第5项“饮水机”这一行。",
+                "把饮水机这一整行从表格里删掉",
+                "把“饮水机”那行去掉",
+                "删除第5行",
+                "删掉最后两行",
+                "饮水机这一行不要了",
+                "删除“单价”这一列",
+                "把第三列移除")) {
+            Set<String> hinted = POLICY.toolsHintedBy(said, "docx");
+            assertTrue(hinted.containsAll(Set.of("doc_table_delete", "office_table_delete")), said + "：" + hinted);
+            Set<String> offered = names(POLICY.narrow(candidates, POLICY.categoriesPutBackFor(said), false, hinted));
+            assertTrue(offered.containsAll(Set.of("doc_table_delete", "doc_table_read")), said + "：" + offered);
+        }
+        for (String said : List.of(
+                "删除第三条",
+                "删除第二条里的银行账号",
+                "删掉这一行为限制条款",
+                "删除第三条，并把下列内容列入附件",
+                "去掉甲方执行董事的名字",
+                "把第三行改成大写")) {
+            assertFalse(POLICY.toolsHintedBy(said, "docx").contains("doc_table_delete"), said);
+        }
+    }
+
+    @Test
     @DisplayName("批注删除是 WRITE，检查点回滚显式 DESTRUCTIVE")
     void commentDeletionIsWriteAndCheckpointRestoreIsDestructive() throws Exception {
         var meta = (java.util.function.BiFunction<Class<?>, String, com.checkba.service.ai.tools.ToolMeta.Access>) (c, n) -> {
