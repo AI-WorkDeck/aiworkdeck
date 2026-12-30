@@ -5388,12 +5388,22 @@ function postNativeKeys(keys) {
     keyRobot.keyRelease(ev);
   }
   nativeKeysPending = true;
-  if (textInput || (navInput && editingText)) inputSinceExport = true;
-  if (isImpressDoc()) {
-    if (textInput || (navInput && editingText)) impressEditTyped = true;
-    noteImpressTyping();
-  }
-  else if (isCalcDoc()) noteCalcTyping(); // the cell being typed into, before the keys move the cursor
+  const note = function () {
+    if (textInput || (navInput && editingText)) inputSinceExport = true;
+    if (isImpressDoc()) {
+      if (textInput || (navInput && editingText)) impressEditTyped = true;
+      noteImpressTyping();
+    }
+    else if (isCalcDoc()) noteCalcTyping();
+  };
+  // Characters the engine may refuse are noted only once it took them: refused ones change neither the file nor the
+  // place typed into last. All other keys are noted first, before they move the cursor.
+  // Calc: characters only, a Return ends the cell edit. In a PPT text box Return and Tab keep the text edit open.
+  const calc = isCalcDoc();
+  const judged = (calc || isImpressDoc()) && keys.some(function (k) { return !k.key && k.ch; })
+    && keys.every(function (k) { return k.key ? !calc && /^(RETURN|TAB)$/.test(k.key) : !!k.ch; });
+  let notTaken = false;
+  if (!judged) note();
   // Apply them now, inside this command (#2657): left to Qt's next turn, a click that ends the edit (outside the PPT
   // text box, another cell) or a command right behind could be handled first and the last key went nowhere
   // (headless r16: "HelloNo" saved for "HelloNow"). Measured about 2-5 ms a key.
@@ -5401,13 +5411,16 @@ function postNativeKeys(keys) {
   try {
     drainNativeKeys();
     if (quiet) { try { if (xModel.isModified()) xModel.setModified(false); } catch (e) {} }
-  } finally { if (quiet) impressQuietKeys--; }
+  } finally {
+    if (quiet) impressQuietKeys--;
+    if (judged) { notTaken = typedTextNotTaken(); if (!notTaken) note(); }
+  }
   if (navInput && !editingText && !wasModified) { try { if (xModel.isModified()) inputSinceExport = true; } catch (e) {} }
   scheduleNativeKeySelectionRefresh();
   // Wake Qt's idle queue so Impress and Calc paint the posted input promptly
   // (office-tier1 O8: Calc bursts painted only after the last key, 0.9-1.8 s late).
   if (isImpressDoc() || isCalcDoc()) Module.resumeMainLoop();
-  if (typedTextNotTaken(keys)) {
+  if (notTaken) {
     calcEditInput = null;
     return { success: false, code: 'INPUT_NOT_TAKEN', error: '文字没有写进文档：当前位置不能输入。请点一下要输入的位置再试。' };
   }
@@ -5427,8 +5440,8 @@ function activateKeyWindow() {
 }
 // Typed characters open a cell edit or a text edit. If the engine says neither is open right after they were applied,
 // they went nowhere (a click beside the PPT text boxes, a protected cell). Unknown is not reported as lost.
-function typedTextNotTaken(keys) {
-  if (nativeKeysPending || slideShowViewState || !keys.length || !keys.every(function (k) { return !k.key && k.ch; })) return false;
+function typedTextNotTaken() {
+  if (nativeKeysPending || slideShowViewState) return false;
   if (isCalcDoc()) return calcCellEditState() === false;
   return isImpressDoc() && impressTextEditState() === false;
 }

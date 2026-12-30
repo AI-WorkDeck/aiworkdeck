@@ -508,11 +508,13 @@ try {
         } catch (_) {}
         return
       }
+      const wasActive = editorActive
       editorActive = nextActive
       editorActiveEpoch = nextActive ? incomingEpoch : 0
       if (nextActive && incomingEpoch > editorMaxEpoch) editorMaxEpoch = incomingEpoch
       if (editorActive) {
-        editorActivatedAtWallMs = Number.isFinite(msg.activatedAtWallMs) ? msg.activatedAtWallMs : 0
+        // Never back in time: a click may have activated this page after the switch this message is about.
+        editorActivatedAtWallMs = Math.max(wasActive ? editorActivatedAtWallMs : 0, Number.isFinite(msg.activatedAtWallMs) ? msg.activatedAtWallMs : 0)
         editorDeactivatedAtWallMs = 0
       } else {
         editorDeactivatedAtWallMs = Number.isFinite(msg.deactivatedAtWallMs) ? msg.deactivatedAtWallMs : Date.now()

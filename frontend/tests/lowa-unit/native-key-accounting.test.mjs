@@ -89,7 +89,7 @@ function worker(kind, opts = {}) {
     nativeKeyDoc: () => st.model.kind === 'calc' || st.model.kind === 'impress',
     docKindOf: () => st.model.kind,
     unoCommandStatus: (name) => { assert.equal(name, '.uno:InsertSoftHyphen'); return opts.noStatus ? null : { enabled: st.model.kind === 'calc' ? st.cellEditing : st.textEditing } },
-    noteImpressTyping() {}, noteCalcTyping() {}, scheduleNativeKeySelectionRefresh() {},
+    noteImpressTyping() { st.noted = (st.noted || 0) + 1 }, noteCalcTyping() { st.noted = (st.noted || 0) + 1 }, scheduleNativeKeySelectionRefresh() {},
     officeFileExtension: (name) => ((String(name || '').match(/\.([A-Za-z0-9]+)$/) || [])[1] || 'docx').toLowerCase(),
     embeddedOfficeReadOnlyReason: () => '',
     loadOfficeComponent: () => { const r = loads.shift(); return r ? st.newModel(r) : null },
@@ -208,6 +208,32 @@ for (const kind of ['calc', 'impress']) {
     assert.equal(st.fronted, 0)
   })
 }
+
+for (const kind of ['calc', 'impress']) {
+  test(`${kind}: refused characters neither mark the file as changed nor move the place typed into last`, () => {
+    const { st, w, settle } = worker(kind, { refuses: true })
+    assert.equal(w.postNativeKeys([{ ch: 'a' }]).code, 'INPUT_NOT_TAKEN')
+    assert.equal(st.noted, undefined)
+    assert.equal(settle().changed, false)
+
+    const earlier = worker(kind, { refuses: true, input: true }) // unsaved input from before stays unsaved
+    earlier.w.postNativeKeys([{ ch: 'a' }])
+    assert.equal(earlier.settle().changed, true)
+
+    const taken = worker(kind)
+    taken.w.postNativeKeys([{ ch: 'a' }])
+    assert.equal(taken.st.noted, 1)
+    assert.equal(taken.settle().changed, true)
+  })
+}
+
+test('Impress: several refused lines are answered as not written too; written ones and a lone Return are not', () => {
+  const lines = [{ ch: 'a' }, { key: 'RETURN', ch: '\r' }, { ch: 'b' }]
+  assert.equal(worker('impress', { refuses: true }).w.postNativeKeys([{ ch: 'a' }, { key: 'TAB', ch: '\t' }]).code, 'INPUT_NOT_TAKEN')
+  assert.equal(worker('impress').w.postNativeKeys(lines).success, true)
+  assert.equal(worker('impress').w.postNativeKeys([{ key: 'TAB', ch: '\t' }]).success, true)
+  assert.equal(worker('calc').w.postNativeKeys([...lines, { key: 'RETURN', ch: '\r' }]).success, true, 'Calc: a Return ends the cell edit')
+})
 
 test('a model swap (load_document retarget) after earlier input: changed:false', () => {
   const { st, w, settle } = worker('calc', { loads: ['calc'] })
