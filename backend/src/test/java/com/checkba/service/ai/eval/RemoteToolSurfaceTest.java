@@ -253,7 +253,7 @@ class RemoteToolSurfaceTest {
         assertFalse(String.join("\n", desktop.promptTexts()).contains("从手机或网页发来的"));
     }
 
-    /** 不经工具的两处写入：计划落盘、对话文件夹改名。 */
+    /** 不经工具的计划落盘只在电脑端发生；AI 回复带 <title> 时两边都不改会话文件夹名（dev-board#2117）。 */
     @Test
     void aPlanAndATitleStayOutOfTheProjectFolder() {
         String plan = "<artifact type=\"task_list\" name=\"办案计划\">\n- [ ] 起草\n</artifact>\n<title>新标题</title>\n<final>ok</final>";
@@ -262,6 +262,7 @@ class RemoteToolSurfaceTest {
         assertTrue(remote.folderRenames().isEmpty(), remote.folderRenames().toString());
         EvalHarness.RunResult desktop = EvalHarness.run(chat(false, plan));
         assertEquals(1, desktop.artifactSaves().size());
-        assertEquals(1, desktop.folderRenames().size());
+        assertTrue(desktop.folderRenames().isEmpty(),
+                "AI <title> must not rename conversation folders on desktop either: " + desktop.folderRenames());
     }
 }

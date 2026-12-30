@@ -64,6 +64,7 @@ export default {
   "fileMoveOccupied": "قد يكون هذا الملف قيد الاستخدام ولم يمكن نقله",
   "filesMoveOccupiedCount": "قد يكون {count} ملف/ملفات قيد الاستخدام ولم يمكن نقلها",
   "ocrProgress": "جارٍ التعرّف {index}/{total}",
+  "ocrStartingEngine": "جارٍ بدء التعرّف المحلي…",
   "ocrCancel": "إلغاء",
   "ocrCancelling": "جارٍ الإلغاء…",
   "ocrBatchBusy": "توجد عملية تعرّف قيد التشغيل؛ انتظر انتهاءها أو ألغِها",

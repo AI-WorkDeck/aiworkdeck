@@ -324,6 +324,22 @@ public class ProjectController {
     }
 
     /**
+     * 删除确认框要写明的、别处问不到的内容（dev-board#3020）：插件给这个案卷存的评估材料。
+     */
+    @GetMapping("/{id}/also-deleted")
+    public Map<String, Object> alsoDeleted(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) throws java.io.IOException {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) throw new IllegalArgumentException(com.checkba.service.LangText.of("请先登录", "Please sign in first"));
+        if (!projectService.getProject(id).getUserId().equals(userId)) {
+            throw new IllegalArgumentException(com.checkba.service.LangText.of("无权删除此项目", "You do not have permission to delete this project"));
+        }
+        boolean assessments = !com.checkba.service.plugin.PluginCaseFiles.of(com.checkba.brand.BrandConfig.get().dataDir(), id).isEmpty();
+        return Map.of("code", 0, "data", Map.of("assessments", assessments));
+    }
+
+    /**
      * 删除项目
      */
     @DeleteMapping("/{id}")
