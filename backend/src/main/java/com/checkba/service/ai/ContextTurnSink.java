@@ -40,6 +40,8 @@ public interface ContextTurnSink {
     String UNREADABLE = "unreadable";
     /** The lawyer keeps this file from the AI (dev-board#2801); neither its text nor its name was sent. */
     String AI_BLOCKED = "ai_blocked";
+    /** The same for a restored file while that feature is switched off: the app says why in the words of the refusal. */
+    String AI_BLOCKED_RESTORED = "ai_blocked_restored";
     /** This conversation read an original before it was kept from the AI; a new one is the clean way on. Sent once. */
     String AI_BLOCKED_EARLIER = "ai_blocked_earlier";
     /**

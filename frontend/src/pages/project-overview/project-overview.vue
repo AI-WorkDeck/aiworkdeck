@@ -2904,7 +2904,7 @@ import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
 import { showSheet, showDialog } from '@/utils/dialog.js'
 import { deleteProjectAndTell } from '@/utils/caseLibraryDelete.js'
-import { changeAiAccess } from '@/utils/aiAccess.js'
+import { aiBlockedFeatureOn, changeAiAccess } from '@/utils/aiAccess.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { recordProjectVisit, getRecentProjectIds, syncRecentToMenuFetching } from '@/utils/recentProjects.js'
 import { markdownToPlainText } from '@/utils/markdownPlain.js'
@@ -6635,6 +6635,7 @@ export default {
     },
     /** 脱敏副本刚生成（dev-board#2801）：问一次原件还给不给 AI 看，默认不给。 */
     async askAiAccessAfterRedaction(fileId, copy, exposedNames = []) {
+        if (!aiBlockedFeatureOn()) return
         const projectId = this.projectId
         const isCurrent = () => String(this.projectId) === String(projectId)
         try {
@@ -8435,6 +8436,7 @@ export default {
             changed = true
           }
           if (!!f.aiBlocked !== !!src.aiBlocked) f.aiBlocked = src.aiBlocked === true
+          if (!!f.aiBlockRestored !== !!src.aiBlockRestored) f.aiBlockRestored = src.aiBlockRestored === true
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'fileSize')) f.fileSize = src.fileSize
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'wpsFileId') && src.wpsFileId !== f.wpsFileId) {
             this.evictPdfKeepAlive(pane, f.id, { includeActive: false })
@@ -8826,6 +8828,7 @@ export default {
       return {
         fileId: Number(fileId),
         aiBlocked: this.editorHoldsAiBlockedFile(),
+        aiBlockRestored: this.aiBlockedEditorTab()?.aiBlockRestored === true,
         executor: (action, params) => ex.executeCommand(action, params || {})
       }
     },

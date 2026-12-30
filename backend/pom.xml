@@ -509,7 +509,7 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-failsafe-plugin</artifactId>
                     <configuration>
-                        <argLine>-Xmx7g -Duser.home=${project.build.directory}/test-home</argLine>
+                        <argLine>-Xmx7g -Duser.home=${project.build.directory}/test-home -Dfiles.ai-blocked.enabled=true</argLine>
                     </configuration>
                 </plugin>
             </plugins>
@@ -527,7 +527,7 @@
                     <!-- 2026-11-28: desktop-profile tests default every data path to the data folder in ${user.home}; a local run
                          used the owner's real home and refreshed their account against production. Every test JVM gets an
                          isolated home under target/ (TestHomeIsolationTest fails the build without it). -->
-                    <argLine>-Xmx7g -Duser.home=${project.build.directory}/test-home</argLine>
+                    <argLine>-Xmx7g -Duser.home=${project.build.directory}/test-home -Dfiles.ai-blocked.enabled=true</argLine>
                 </configuration>
             </plugin>
 

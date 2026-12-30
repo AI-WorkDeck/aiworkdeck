@@ -18,7 +18,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Render one-click art (Chrome + ImageMagick, runner 自带)
         shell: pwsh
@@ -91,7 +91,7 @@ jobs:
 
       - name: Upload screenshots
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           retention-days: 3
           name: installer-ui-shots
@@ -99,7 +99,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Upload rendered art for the ARM job
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: oneclick-art-desktop
           path: desktop/build/win/generated/
@@ -114,7 +114,7 @@ jobs:
     timeout-minutes: 25
     continue-on-error: true
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Assert native arch detection reads ARM64
         shell: pwsh
@@ -137,7 +137,7 @@ jobs:
       #（RegistryKeyLookupFailed，连 PNG 都解不了，首轮真机 run 实锤），而位图
       # 本来就与架构无关，没必要在 ARM 上再渲染一遍
       - name: Download rendered art from x64 job
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: oneclick-art-desktop
           path: desktop/build/win/generated/
@@ -158,7 +158,7 @@ jobs:
 
       - name: Upload ARM screenshots
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           retention-days: 3
           name: installer-ui-shots-arm
