@@ -24,6 +24,8 @@
 // isolated<->non-isolated boundary, which would need on-device validation
 // first. (Transfer stays a possible later optimization — see #47 notes.)
 
+import { withEngineShape } from '../utils/docxEngineShape.js'
+
 const TAG = 'lo-relay' // ignore unrelated messages on a shared channel
 
 /**
@@ -286,7 +288,7 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
     pending.clear()
     tombstones.clear()
   }
-  return { executeCommand, dispose }
+  return withEngineShape({ executeCommand, dispose })
 }
 
 /**
