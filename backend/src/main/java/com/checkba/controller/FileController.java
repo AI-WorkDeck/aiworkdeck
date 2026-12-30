@@ -676,7 +676,9 @@ public class FileController {
             var published = contentService.upload(projectFileOpt.get().getId(), projectFileOpt.get().getProjectId(),
                     actor, inputStream, incoming, offset, "1".equals(request.getParameter("mustExist")),
                     request.getHeader("X-File-Total-Size"), saveOrder(request),
-                    com.checkba.service.office.OfficeSaveGuard.parseConsent(request.getHeader("X-AWD-Office-Loss-Consent")));
+                    com.checkba.service.office.OfficeSaveGuard.parseConsent(request.getHeader("X-AWD-Office-Loss-Consent")),
+                    // dev-board#2775: SHA-256 of what the editor loaded or last saved. Query parameter like mustExist.
+                    request.getParameter("baseSha256"));
 
             // The executor may use CallerRunsPolicy. All indexing, notifications and version signals
             // are intentionally submitted only after publication has released the canonical lock.
@@ -701,6 +703,8 @@ public class FileController {
 
             Map<String, Object> result = new HashMap<>();
             result.put("code", 0);
+            // dev-board#2775: the hash of the bytes just saved is the editor's next baseSha256.
+            if (published.sha256() != null) result.put("sha256", published.sha256());
             return ResponseEntity.ok(result);
 
         } catch (com.checkba.service.ProjectFileContentService.ContentWriteException e) {
@@ -711,6 +715,18 @@ public class FileController {
                 error.put("writeState", "not_started"); error.put("draft", loss.draft());
             }
             if (e.status() == 423 && "VERSION_BUSY".equals(e.reason())) error.put("writeState", "not_started");
+            if (e instanceof com.checkba.service.ProjectFileContentService.ContentChangedException changed) {
+                error.put("writeState", "not_started");
+                error.put("currentSha256", changed.currentSha256());
+                if (changed.copy() != null) {
+                    Map<String, Object> copy = new HashMap<>();
+                    copy.put("fileId", changed.copy().getId());
+                    copy.put("name", changed.copy().getName());
+                    copy.put("parentId", changed.copy().getParentId());
+                    copy.put("sha256", changed.copySha256());
+                    error.put("copy", copy);
+                }
+            }
             return ResponseEntity.status(e.status()).body(error);
         } catch (com.checkba.version.VersionException e) {
             // Pre-publication lock rejection was translated by the content service. A version

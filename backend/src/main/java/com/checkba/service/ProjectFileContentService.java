@@ -65,10 +65,28 @@ public class ProjectFileContentService {
      * Sessions are per loaded document: a number from before an editor restart or reload never counts.
      */
     private final Map<Long, Map<String, Long>> savedEditGens = new ConcurrentHashMap<>();
+    /**
+     * fileId -> (editor save session -> SHA-256 of the last complete save it published; dev-board#2775).
+     * Lets a save whose base is one answer behind (the previous answer was lost) still count as the
+     * editor's own. Read and written under the content lock, like appliedSaves.
+     */
+    private final Map<Long, Map<String, String>> lastSavedSha = new ConcurrentHashMap<>();
+    /** fileId|session|SHA of the refused bytes -> copy file id, so a retried refused save makes no second copy. */
+    private final Map<String, Long> conflictCopies = new ConcurrentHashMap<>();
     private static final int MAX_SAVE_SESSIONS_PER_FILE = 32;
+    private ProjectFileService projectFiles;
+
+    /** Setter, not constructor: ProjectFileService is only needed to keep a refused save as a copy. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setProjectFileService(@org.springframework.context.annotation.Lazy ProjectFileService projectFiles) {
+        this.projectFiles = projectFiles;
+    }
     @Value("${storage.subscription-quota.enabled:false}") private boolean subscriptionQuotaEnabled;
 
-    public record UploadResult(ProjectFile file, String path, boolean complete, boolean postProcess) {}
+    /** sha256: of the bytes this upload published, only when the caller sent baseSha256 (dev-board#2775). */
+    public record UploadResult(ProjectFile file, String path, boolean complete, boolean postProcess, String sha256) {
+        public UploadResult(ProjectFile file, String path, boolean complete, boolean postProcess) { this(file, path, complete, postProcess, null); }
+    }
     /**
      * One editor instance's monotonic save order (query saveSession/saveSeq). Null = unfenced legacy caller.
      * editSession/editGen (dev-board#2262): the loaded document's session and its edit generation at export;
@@ -309,17 +327,37 @@ public class ProjectFileContentService {
     public UploadResult upload(long fileId, long projectId, Long actor, InputStream input, long incoming,
                                Long offset, boolean mustExist, String totalSize, SaveOrder saveOrder,
                                java.util.Set<String> acceptedOfficeLosses) throws IOException {
+        return upload(fileId, projectId, actor, input, incoming, offset, mustExist, totalSize, saveOrder, acceptedOfficeLosses, null);
+    }
+
+    /**
+     * baseSha256 (dev-board#2775): SHA-256 of the bytes the editor loaded, or of its own last save. When the
+     * file on disk is something else (the Office/WPS add-in or another program replaced it), nothing is
+     * written to the file: the uploaded bytes become a copy next to it and {@link ContentChangedException}
+     * (409 CONTENT_CHANGED_ON_DISK) names the copy. Null or malformed = no check (legacy callers).
+     */
+    public UploadResult upload(long fileId, long projectId, Long actor, InputStream input, long incoming,
+                               Long offset, boolean mustExist, String totalSize, SaveOrder saveOrder,
+                               java.util.Set<String> acceptedOfficeLosses, String baseSha256) throws IOException {
         requireNoTransaction();
         if (subscriptionQuotaEnabled && incoming < 0) throw new IllegalArgumentException("Cloud uploads require Content-Length");
+        String base = (offset == null || offset == 0) && baseSha256 != null
+                && baseSha256.matches("[0-9a-fA-F]{64}") ? baseSha256.toLowerCase(java.util.Locale.ROOT) : null;
         Path staged = Files.createTempFile("awd-content-upload-", ".tmp");
         try {
             Files.copy(input, staged, StandardCopyOption.REPLACE_EXISTING);
-            return withContentLock(projectId, () -> {
+            String stagedSha = base == null ? null : contentSha256(staged);
+            Object outcome = withContentLock(projectId, () -> {
                 requireFreshSave(fileId, saveOrder);
                 ProjectFile checked = transaction().execute(status -> {
                     freshContext(); return uploadTarget(fileId, projectId, actor, offset, mustExist);
                 });
                 UploadSource inspected = uploadSource(checked);
+                // Before the Office loss check and any version work: a refused save must change nothing here.
+                if (base != null && inspected.sha256() != null && !inspected.sha256().equals(base)
+                        && !inspected.sha256().equals(stagedSha) && !isOwnLastSave(fileId, saveOrder, inspected.sha256())) {
+                    return new ChangedOnDisk(checked, inspected.sha256());
+                }
                 boolean retainOriginal = false;
                 if (com.checkba.service.office.OfficeSaveGuard.supports(checked.getFileType())
                         && StringUtils.hasText(checked.getFilePath()) && storage().exists(checked.getFilePath()) && (saveOrder == null || !appliedSaves.getOrDefault(fileId, Map.of()).containsKey(saveOrder.session()))) {
@@ -376,7 +414,9 @@ public class ProjectFileContentService {
                     result = publishUpload(file, file.getFilePath(), staged, offset, totalSize);
                 }
                 recordAppliedSave(fileId, saveOrder);
+                if (stagedSha != null) result = new UploadResult(result.file(), result.path(), result.complete(), result.postProcess(), stagedSha);
                 if (result.complete()) {
+                    recordLastSavedSha(fileId, saveOrder, stagedSha);
                     Long size = null;
                     try { long measured = storage().getSize(result.path()); if (measured > 0) size = measured; }
                     catch (Exception ignored) { /* Preserve upload's existing best-effort size refresh. */ }
@@ -393,6 +433,9 @@ public class ProjectFileContentService {
                 }
                 return result;
             });
+            // Outside the content lock: the copy is a new file, and staged is still here.
+            if (outcome instanceof ChangedOnDisk changed) throw keepAsCopy(changed, staged, stagedSha, actor, saveOrder);
+            return (UploadResult) outcome;
         } finally {
             try { Files.deleteIfExists(staged); }
             catch (Exception e) { log.warn("未能清理上传暂存文件: {}", staged, e); }
@@ -427,6 +470,63 @@ public class ProjectFileContentService {
             touch(file, file.getFilePath(), (long) bytes.length);
             return new TextResult(file, before, after, true);
         });
+    }
+
+    private record ChangedOnDisk(ProjectFile file, String currentSha256) {}
+
+    /** The editor's save was refused because the file on disk changed; copy is null when it could not be kept. */
+    public static final class ContentChangedException extends ContentWriteException {
+        private final String currentSha256;
+        private final ProjectFile copy;
+        private final String copySha256;
+        ContentChangedException(String message, String currentSha256, ProjectFile copy, String copySha256) {
+            super(409, "CONTENT_CHANGED_ON_DISK", message);
+            this.currentSha256 = currentSha256; this.copy = copy; this.copySha256 = copySha256;
+        }
+        public String currentSha256() { return currentSha256; }
+        public ProjectFile copy() { return copy; }
+        public String copySha256() { return copySha256; }
+    }
+
+    private ContentChangedException keepAsCopy(ChangedOnDisk changed, Path staged, String stagedSha, Long actor, SaveOrder order) {
+        ProjectFile file = changed.file();
+        String key = file.getId() + "|" + (order == null ? "" : order.session()) + "|" + stagedSha;
+        ProjectFile copy = null;
+        Long earlier = conflictCopies.get(key);
+        if (earlier != null && projectFiles != null) {
+            copy = projectFiles.findFile(earlier)
+                    .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()) && StringUtils.hasText(f.getFilePath()))
+                    .filter(f -> { try { return stagedSha.equals(contentSha256(storageResolver.resolve(f.getFilePath()))); }
+                                   catch (IOException | RuntimeException gone) { return false; } })
+                    .orElse(null);
+        }
+        if (copy == null && projectFiles != null) {
+            try {
+                String meta = "{\"origin\":\"save-conflict\",\"sourceFileId\":" + file.getId() + "}";
+                copy = projectFiles.createFileWithContent(file.getProjectId(), file.getParentId(), SaveConflictText.copyName(file.getName()),
+                        file.getFileType(), actor, ProjectFileService.ConflictPolicy.RENAME, Files.readAllBytes(staged), meta);
+                if (copy != null && copy.getId() != null) conflictCopies.put(key, copy.getId());
+            } catch (IOException | RuntimeException failure) {
+                log.warn("Save refused (file changed on disk); the editor's copy could not be written: fileId={}", file.getId(), failure);
+                copy = null;
+            }
+        }
+        return new ContentChangedException(copy == null ? SaveConflictText.notKept() : SaveConflictText.keptAsCopy(),
+                changed.currentSha256(), copy, copy == null ? null : stagedSha);
+    }
+
+    private boolean isOwnLastSave(long fileId, SaveOrder order, String current) {
+        if (order == null) return false;
+        return current.equals(lastSavedSha.getOrDefault(fileId, Map.of()).get(order.session()));
+    }
+
+    private void recordLastSavedSha(long fileId, SaveOrder order, String sha) {
+        if (order == null || sha == null) return;
+        lastSavedSha.computeIfAbsent(fileId, id -> java.util.Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+                return size() > MAX_SAVE_SESSIONS_PER_FILE;
+            }
+        })).put(order.session(), sha);
     }
 
     private void requireFreshSave(long fileId, SaveOrder order) {
