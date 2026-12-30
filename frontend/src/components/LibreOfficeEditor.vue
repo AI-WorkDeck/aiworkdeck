@@ -123,6 +123,7 @@
       @not-applied="showEditNotApplied"
       @ui-state="onToolbarState"
       @focus-editor="focusEditor"
+      @return-focus="returnFocusFromToolbar"
       @ai-format="onToolbarAiFormat"
       @slideshow="onSlideshow"
     />
@@ -1856,6 +1857,12 @@ export default {
           this._transportSend(msg)
         }
       } catch (e) { /* ignore */ }
+    },
+    // A toolbar button did its work (dev-board#3109): typing goes on in the document. A text field keeps the keyboard.
+    returnFocusFromToolbar() {
+      const el = typeof document !== 'undefined' ? document.activeElement : null
+      if (el && el !== this.webviewEl && typeof el.closest === 'function' && el.closest('button, [role="button"]')) { try { el.blur() } catch (_) {} }
+      this.focusEditorIfSafe()
     },
     isInteractiveFocusOutsideEditor(el, opts = {}) {
       if (typeof isExternalInteractiveFocus === 'function') {

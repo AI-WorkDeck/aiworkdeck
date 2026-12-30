@@ -1112,6 +1112,32 @@ test('keys lost in a file the user already left: its banner is hidden, so the to
     h.close()
   }
 })
+test('after a toolbar button the keyboard goes back to the document, but never out of a text field', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: true })
+    const focus = el => Object.defineProperty(h.doc, 'activeElement', { value: el, configurable: true })
+    h.doc.getElementById('toolbar-btn').blur = () => focus(h.doc.body)
+    try {
+      e.setActive(true)
+      await new Promise(r => setTimeout(r, 200))
+      for (const el of [h.doc.body, h.doc.getElementById('toolbar-btn')]) {
+        focus(el)
+        e.vm.returnFocusFromToolbar()
+        assert.equal(h.doc.activeElement, e.el)
+      }
+      for (const id of ['chat', 'find-input']) {
+        focus(h.doc.getElementById(id))
+        e.vm.returnFocusFromToolbar()
+        assert.equal(h.doc.activeElement.id, id)
+      }
+    } finally {
+      e.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
 
 test('comment balloon editor, AI rewrite input, and find box keep focus for 20 chars and resist set-active/focus-editor', async () => {
   const h = createPairedHostGuestHarness()
