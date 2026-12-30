@@ -334,6 +334,7 @@ ChatInterface.handleSubmit（~:927）→ useAgentStream.sendMessage（确保 SSE
   反过来也别改成按包含匹配：合同正文里出现「失败」「违约」是家常便饭，误判成失败比漏判更糟
   （回归用例 `ToolFailureClassificationTest` 把这条也钉住了）。
   **`GatewayException` 在法宝工具里分三档（dev-board#3047）**：上游/平台故障（5xx、超时、不可达、未开放）与无错误标记的法宝 900001 积分耗尽返回 `Error: [pkulaw_unavailable]`；账户受阻（未登录、登录失效、余额不足）经 `ToolRegistry.accountActionResult` 发 `account_action_required` 并回 `LegalTools.accountBlocked`（带 `[pkulaw_unavailable]` 触发未核实与本轮下线，刻意不带 `Error` 前缀以免计入连续失败纠正）；仅 `BUDGET_EXCEEDED` / `BAD_REQUEST` 保留中英软跳过文案（不带 `Error` 前缀，不算出处）。
+  **#3050 补齐（PR #2924）**：自配/直连法宝的 `PluginMcpException` 与 `Error calling MCP server|tool` 同样换成不可用标记；900001 只在作错误码时认（不吞 1900001、900001元、第900001条）。`LawSourceDownPolicy` 按 `noteRoundOffered`（编排器每轮记下发集合）认出本轮从未下发法宝工具（问答模式、交办运行、未登录），与「查过但一条没查到」一并按严格态标未核实；问答模式只是引用条文、没写「已核实」时不再补一轮，由 `finalNotice` 直接附说明；「未查到」按分句豁免，同句另引的条文照标；查到一部分、另一部分失败又不点条号写「经核实」时另有更正提醒。回归 `Law*3050Test`（五个类，从 0.99.1 搬来）。
   **现在有源码扫描守着**（dev-board#1065 T-11）：`ToolFailureClassificationTest.everyFailureLiteralReturnedByAToolCarriesTheMarker`
   扫 `tools/*.java` 的每个 return，按顶层三元拆分支，分支以字面量 / `String.format(` / `LangText.of(` / 「变量 + 字符串」开头、
   且任一字面量含「失败」「出错」时，第一个字面量必须以 `Error` 或 `错误` 开头（`errorOf(...)` 这类帮手函数交给它自己的 return 去查）。
