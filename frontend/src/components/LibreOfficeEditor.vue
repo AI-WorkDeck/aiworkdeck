@@ -1867,7 +1867,7 @@ export default {
       this.inputError = msg
       const firstUnresponsive = reason === 'unresponsive' && !this._unresponsiveNotified
       if (firstUnresponsive) this._unresponsiveNotified = true
-      if ((firstUnresponsive || reason === 'switched' || reason === 'unmount' || reason === 'stale' || reason === 'compositionAborted' || reason === 'needsFocus' || reason === 'unavailable')
+      if ((firstUnresponsive || reason === 'switched' || reason === 'unmount' || reason === 'stale' || reason === 'compositionAborted' || reason === 'needsFocus' || reason === 'unavailable' || (reason === 'failed' && (!this.isEditorInputActive() || this._flushFinal)))
         && typeof uni !== 'undefined' && typeof uni.showToast === 'function') {
         try { uni.showToast({ title: msg, icon: 'none', duration: 4000 }) } catch (_) {}
       }
@@ -4419,9 +4419,15 @@ export default {
         // before settleEngineInput runs so keys either land and save here or report dropped — never lost silently.
         if (!this.isEditorInputActive()) this._inputHandoff.deactivate('switched')
         if (this._handoffReplayPromise) {
-          try { await this._handoffReplayPromise } catch (_) { /* drainTo reports failures via onDropped */ }
+          let timer
+          const done = await Promise.race([
+            Promise.resolve(this._handoffReplayPromise).then(() => true, () => true),
+            new Promise((r) => { timer = setTimeout(() => r(false), 5000) }),
+          ])
+          clearTimeout(timer)
+          if (!done) { this.markLatestUnsaved(); return false }
         }
-        if (this._inputHandoff.pendingCount() > 0) this._inputHandoff.failAndDrop('switched')
+        if (this._inputHandoff.pendingCount() > 0) this._inputHandoff.failAndDrop('switched', { keepArmed: true })
       }
       while (this.saving && !this._saveDiscarded) await new Promise((r) => setTimeout(r, 100))
       if (this._saveDiscarded) return false
