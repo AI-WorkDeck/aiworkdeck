@@ -141,6 +141,14 @@ export function isInteractiveFocusOutsideEditor(el, editorFrameEl = null, opts =
   }
   if (!el || (doc && (el === doc.body || el === doc.documentElement))) return false
   if (editorFrameEl && el === editorFrameEl) return false
+  if (el.isConnected === false || el.hidden === true) return false
+  if (typeof el.closest === 'function' && el.closest('[hidden], [aria-hidden="true"]')) return false
+  try {
+    if (win && typeof win.getComputedStyle === 'function' && typeof el.nodeType === 'number') {
+      const style = win.getComputedStyle(el)
+      if (style && (style.display === 'none' || style.visibility === 'hidden')) return false
+    }
+  } catch (_) { /* ignore */ }
   const tag = String(el.tagName || '').toUpperCase()
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION'
     || tag === 'UNI-INPUT' || tag === 'UNI-TEXTAREA') return true

@@ -100,10 +100,20 @@ let editorActiveEpoch = 0
 let editorActivatedAtWallMs = 0
 let editorDeactivatedAtWallMs = 0
 const guestHasFocus = () => (typeof document.hasFocus === 'function' ? !!document.hasFocus() : true)
+const isGuestControlVisible = (el) => {
+  if (!el || el.isConnected === false || el.hidden === true) return false
+  if (typeof el.closest === 'function' && el.closest('[hidden], [aria-hidden="true"]')) return false
+  try {
+    const style = typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null
+    if (style && (style.display === 'none' || style.visibility === 'hidden')) return false
+  } catch (_) {}
+  return true
+}
 const hasGuestSubControlFocus = (overlayInput) => {
   const a = document.activeElement
   if (!a || a === document.body || a === document.documentElement) return false
   if (overlayInput && a === overlayInput) return false
+  if (!isGuestControlVisible(a)) return false
   const tag = String(a.tagName || '').toUpperCase()
   if (tag === 'CANVAS') return false
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION' || a.isContentEditable) return true

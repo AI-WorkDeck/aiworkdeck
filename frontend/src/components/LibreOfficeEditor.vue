@@ -755,11 +755,11 @@ export default {
     loadingOverlayVisible(visible, prev) {
       this.syncFrameInert?.()
       const activeForInput = typeof this.isEditorInputActive === 'function' ? this.isEditorInputActive() : (this.active !== false && this.file !== null)
-      if (prev && !visible && activeForInput && this.ready && !this.docLoadFailed) {
+      const openFailed = typeof this.isEditorOpenFailed === 'function' ? this.isEditorOpenFailed() : (this.docLoadFailed || this.noWebGL || this.statusKey === STATUS_OPEN_FAILED)
+      if (prev && !visible && activeForInput && this.ready && !openFailed) {
         this.$nextTick(() => this.completeActivationHandoff(this._activeEpoch))
-      } else if (visible && (this.docLoadFailed || this.noWebGL || this.statusKey === STATUS_OPEN_FAILED)) {
-        this.stopFocusRetry?.()
-        this._inputHandoff?.failAndDrop('unavailable')
+      } else if (visible && openFailed) {
+        this.onEditorOpenFailure?.()
       } else if (!prev && visible && activeForInput && this.paneFocused !== false) {
         // Same-tab reload / checkpoint restore / engine renew re-covers the canvas and blurs the iframe;
         // reset handoff completion & re-arm buffering so keys during reload are preserved and focus returns on reveal.
@@ -771,6 +771,17 @@ export default {
         if (typeof this.isInteractiveFocusOutsideEditor !== 'function' || !this.isInteractiveFocusOutsideEditor(activeEl, { respectSiblingFrame: true })) {
           this._inputHandoff?.arm?.()
         }
+      }
+    },
+    docLoadFailed(v) {
+      if (v) this.onEditorOpenFailure?.()
+    },
+    noWebGL(v) {
+      if (v) this.onEditorOpenFailure?.()
+    },
+    statusKey() {
+      if (typeof this.isEditorOpenFailed === 'function' && this.isEditorOpenFailed()) {
+        this.onEditorOpenFailure?.()
       }
     },
     file(newFile, oldFile) {
@@ -1482,6 +1493,19 @@ export default {
     isEditorInputActive() {
       return this.active !== false && this.file !== null
     },
+    isEditorOpenFailed() {
+      if (this.docLoadFailed || this.noWebGL) return true
+      const s = String(this.statusKey || '')
+      return s === STATUS_OPEN_FAILED || s === 'bootFailed' || s === 'loadFailed'
+        || s === 'initFailed' || s === 'unsupported' || s === 'notFoundFailed'
+        || s === 'networkFailed' || s === 'timeoutFailed'
+    },
+    onEditorOpenFailure() {
+      this.stopFocusRetry?.()
+      clearTimeout(this._activeAckTimer)
+      this._activeAckTimer = null
+      this._inputHandoff?.failAndDrop('unavailable')
+    },
     syncFrameInert() {
       const el = this.webviewEl
       if (!el) return
@@ -1553,8 +1577,8 @@ export default {
         activatedAtWallMs: switchedAtWallMs,
       })
       this.syncFrameInert?.()
-      if (this.docLoadFailed || this.noWebGL || this.statusKey === STATUS_OPEN_FAILED) {
-        this._inputHandoff?.failAndDrop('unavailable')
+      if (this.isEditorOpenFailed()) {
+        this.onEditorOpenFailure()
         return
       }
       if (this.ready && !this.loadingOverlayVisible) {
@@ -1654,7 +1678,7 @@ export default {
       }
       this.inputErrorTitle = title
       this.inputError = msg
-      if ((reason === 'switched' || reason === 'stale' || reason === 'compositionAborted' || reason === 'needsFocus')
+      if ((reason === 'switched' || reason === 'stale' || reason === 'compositionAborted' || reason === 'needsFocus' || reason === 'unavailable')
         && typeof uni !== 'undefined' && typeof uni.showToast === 'function') {
         try { uni.showToast({ title: msg, icon: 'none', duration: 4000 }) } catch (_) {}
       }
@@ -1683,6 +1707,8 @@ export default {
       }
       if (!el || typeof document === 'undefined' || el === document.body || el === document.documentElement) return false
       if (this.webviewEl && el === this.webviewEl) return false
+      if (el.isConnected === false || el.hidden === true) return false
+      if (typeof el.closest === 'function' && el.closest('[hidden], [aria-hidden="true"]')) return false
       const tag = String(el.tagName || '').toUpperCase()
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION'
         || tag === 'UNI-INPUT' || tag === 'UNI-TEXTAREA' || el.isContentEditable) return true
@@ -1788,7 +1814,7 @@ export default {
     },
     handleHostPageKeyDown(event) {
       if (!event || event.defaultPrevented) return
-      if (this.isEditorInputActive() && this.paneFocused !== false && this._inputHandoff) {
+      if (this.isEditorInputActive() && this.paneFocused !== false && this._inputHandoff && !this.isEditorOpenFailed()) {
         const target = event.target || (typeof document !== 'undefined' ? document.activeElement : null)
         const external = this.isInteractiveFocusOutsideEditor(target, { respectSiblingFrame: true })
         const editorReady = !!(this.ready && !this.loadingOverlayVisible && !this.docLoadFailed)

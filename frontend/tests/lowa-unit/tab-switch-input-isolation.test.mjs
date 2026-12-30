@@ -972,6 +972,152 @@ test('when focus retries are exhausted: silent if no keys typed (and later keys 
   }
 })
 
+test('closing semantic panel, comment box, context menu, or find box returns typing to document and ignores hidden/removed controls', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: false })
+    try {
+      e.setActive(true)
+      await new Promise(r => setTimeout(r, 150))
+
+      const typeAndCheck = (text) => {
+        const before = e.ops.length
+        h.swap(h.gw, () => {
+          const inp = e.guest.overlay.element
+          for (const ch of text) {
+            inp.value = ch
+            inp.dispatchEvent(new h.gw.InputEvent('input', { data: ch, bubbles: true }))
+          }
+        })
+        const added = e.ops.slice(before).filter(([a]) => a === 'guest-commit').map(([, t]) => t).join('')
+        assert.equal(added, text, `expected '${text}' to commit into document body, got '${added}'`)
+      }
+
+      // 1) Semantic writing panel hidden right before overlay.focus() (exact semanticWritingPanel.js:87 order)
+      const sheet = h.gw.document.createElement('div')
+      sheet.className = 'awd-semantic'
+      const sel = h.gw.document.createElement('select')
+      sheet.appendChild(sel)
+      h.gw.document.body.appendChild(sheet)
+      h.swap(h.gw, () => {
+        sel.focus()
+        assert.equal(h.gw.document.activeElement, sel)
+        // Simulate Esc closing the panel: hide panel then immediately call overlay.focus()
+        // while activeElement is still the hidden <select>
+        sheet.hidden = true
+        e.guest.overlay.focus()
+        assert.equal(h.gw.document.activeElement, e.guest.overlay.element, 'overlay.focus() after hiding semantic panel must return focus to document input')
+      })
+      typeAndCheck('xy')
+      // Also verify host focus-editor ignores a hidden element still marked activeElement
+      h.swap(h.gw, () => {
+        sheet.hidden = false
+        sel.focus()
+        sheet.hidden = true
+        e.guest.onMsg({ __lo: 'lo-relay', type: 'focus-editor', epoch: e.vm._activeEpoch })
+        assert.equal(h.gw.document.activeElement, e.guest.overlay.element, 'host focus-editor must ignore hidden guest control')
+      })
+      sheet.remove()
+
+      // 2) Comment balloon editor closed (removed from DOM) -> focus returns to document & typing commits
+      const ta = h.gw.document.createElement('textarea')
+      ta.className = 'awd-rb-editor'
+      h.gw.document.body.appendChild(ta)
+      h.swap(h.gw, () => {
+        ta.focus()
+        ta.remove()
+        e.guest.onMsg({ __lo: 'lo-relay', type: 'focus-editor', epoch: e.vm._activeEpoch })
+        assert.equal(h.gw.document.activeElement, e.guest.overlay.element, 'closing comment textarea must allow focus return to document')
+      })
+      typeAndCheck('cm')
+
+      // 3) Context menu / completion revise panel dismissed via Esc -> overlay.focus() returns focus & typing commits
+      const menu = h.gw.document.createElement('div')
+      menu.setAttribute('role', 'menu')
+      const revise = h.gw.document.createElement('input')
+      menu.appendChild(revise)
+      h.gw.document.body.appendChild(menu)
+      h.swap(h.gw, () => {
+        revise.focus()
+        menu.style.display = 'none'
+        e.guest.overlay.focus()
+        assert.equal(h.gw.document.activeElement, e.guest.overlay.element, 'dismissing context menu/panel must return focus to document')
+      })
+      typeAndCheck('mn')
+      menu.remove()
+
+      // 4) Host Find box closed (hidden) -> host focusEditorIfSafe() returns focus & typing commits
+      const findBox = h.doc.querySelector('.etb-find-box')
+      const findInput = h.doc.getElementById('find-input')
+      Object.defineProperty(h.doc, 'activeElement', { value: findInput, configurable: true })
+      findBox.hidden = true
+      e.vm.focusEditorIfSafe()
+      await new Promise(r => setTimeout(r, 40))
+      assert.equal(h.doc.activeElement, e.el, 'closing host find box must allow focusEditorIfSafe() to return focus to editor')
+      typeAndCheck('fd')
+      findBox.hidden = false
+    } finally {
+      e.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
+test('open failure states (openFailed, loadFailed, bootFailed, noWebGL) discard buffered keys once with notice, ignore keys while failed, and never replay after retry succeeds', async () => {
+  const cases = [
+    { name: 'openFailed', trigger: (vm) => { vm.statusKey = 'openFailed'; vm.docLoadFailed = true; vm._watch.statusKey?.call(vm, 'openFailed', 'loadingDoc'); vm._watch.docLoadFailed?.call(vm, true, false) } },
+    { name: 'loadFailed', trigger: (vm) => { vm.statusKey = 'loadFailed'; vm.docLoadFailed = true; vm._watch.statusKey?.call(vm, 'loadFailed', 'loadingDoc'); vm._watch.docLoadFailed?.call(vm, true, false) } },
+    { name: 'bootFailed', trigger: (vm) => { vm.statusKey = 'bootFailed'; vm._watch.statusKey?.call(vm, 'bootFailed', 'booting') } },
+    { name: 'noWebGL', trigger: (vm) => { vm.noWebGL = true; vm.docLoadFailed = true; vm._watch.noWebGL?.call(vm, true, false); vm._watch.docLoadFailed?.call(vm, true, false) } },
+  ]
+  for (const c of cases) {
+    const h = createPairedHostGuestHarness()
+    try {
+      const e = h.makePairedEditor({ active: false })
+      try {
+        // First open: loading overlay is ALREADY visible from the start
+        e.vm.ready = false
+        e.vm.loadingOverlayVisible = true
+        e.vm.statusKey = c.name === 'bootFailed' ? 'booting' : 'loadingDoc'
+        Object.defineProperty(h.doc, 'activeElement', { value: h.doc.body, configurable: true })
+
+        e.setActive(true)
+        // Type keys while opening (before failure arrives)
+        assert.equal(e.hostKey('a').defaultPrevented, true, `${c.name}: pre-failure key 'a' should buffer`)
+        assert.equal(e.hostKey('b').defaultPrevented, true, `${c.name}: pre-failure key 'b' should buffer`)
+        assert.equal(e.vm._inputHandoff.pendingCount(), 2)
+
+        // Transition to open failure while loadingOverlayVisible stays true
+        c.trigger(e.vm)
+        assert.equal(e.vm._inputHandoff.pendingCount(), 0, `${c.name}: buffered keys must be discarded immediately on failure`)
+        assert.equal(e.toasts.length, 1, `${c.name}: must notify user exactly once when discarding buffered keys (got ${e.toasts.length})`)
+        assert.ok(e.vm.inputError.length > 0, `${c.name}: inputError must be populated`)
+
+        // During failure, keys are NOT captured
+        const duringFail = e.hostKey('z')
+        assert.equal(duringFail.defaultPrevented, false, `${c.name}: keys during failure state must not be captured`)
+        assert.equal(e.vm._inputHandoff.pendingCount(), 0)
+        assert.equal(e.toasts.length, 1, `${c.name}: no duplicate notices during failure`)
+
+        // User clicks Retry and open later succeeds -> old pre-failure keys MUST NOT replay
+        e.vm.noWebGL = false
+        e.vm.docLoadFailed = false
+        e.vm.statusKey = 'ready'
+        e.vm.ready = true
+        e.vm.loadingOverlayVisible = false
+        e.vm._watch.loadingOverlayVisible.call(e.vm, false, true)
+        await new Promise(r => setTimeout(r, 150))
+        assert.equal(e.ops.filter(([a]) => a === 'insert_at_cursor').length, 0, `${c.name}: old keys from before failure must NEVER replay after retry succeeds`)
+      } finally {
+        e.destroy()
+      }
+    } finally {
+      h.close()
+    }
+  }
+})
+
 test('LibreOfficeEditor, editor-main, and project-overview wire active cutoff, fallback recovery, and split-pane focus', () => {
   assert.match(EDITOR_VUE, /set-active/, 'LibreOfficeEditor must sync set-active to guest')
   assert.match(EDITOR_VUE, /\.inert\s*=/, 'LibreOfficeEditor must mark inactive webview/iframe inert')
