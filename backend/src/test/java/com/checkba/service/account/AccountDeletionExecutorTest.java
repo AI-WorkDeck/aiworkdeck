@@ -20,6 +20,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -109,6 +110,10 @@ public class AccountDeletionExecutorTest {
 
     @AfterEach
     void on() { properties.setExecutionEnabled(true); }
+
+    /** The PostgreSQL tests share one database, and a server whose register lacks these closures would not start. */
+    @AfterAll
+    static void leaveNoClosures(@Autowired JdbcTemplate jdbc) { jdbc.update("delete from account_deletion_job"); }
 
     // ---------- when it runs ----------
 

@@ -14,6 +14,7 @@ import com.checkba.service.mobile.MobileBillingClient.SignInChanges;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -102,6 +103,10 @@ public class AccountRestoreReplayTest {
 
     @AfterEach
     void off() { properties.setLedgerFile(""); }
+
+    /** The PostgreSQL tests share one database, and a server whose register lacks these closures would not start. */
+    @AfterAll
+    static void leaveNoClosures(@Autowired JdbcTemplate jdbc) { jdbc.update("delete from account_deletion_job"); }
 
     // ---------- the register outside the database ----------
 
