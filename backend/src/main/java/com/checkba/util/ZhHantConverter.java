@@ -16,6 +16,7 @@ public final class ZhHantConverter {
 
     private static final Map<String, String> PHRASE_MAP;
     private static final Map<Character, Character> CHAR_MAP;
+    private static final Map<Character, Character> TO_SIMPLIFIED_CHAR_MAP;
     private static final java.util.Set<Character> TRADITIONAL_CHARS;
 
     static {
@@ -119,12 +120,37 @@ public final class ZhHantConverter {
             chars.putIfAbsent(extraPairs.charAt(i), extraPairs.charAt(i + 1));
         }
         CHAR_MAP = Collections.unmodifiableMap(chars);
+        Map<Character, Character> rev = new HashMap<>(chars.size() + 64);
+        for (Map.Entry<Character, Character> e : chars.entrySet()) {
+            rev.putIfAbsent(e.getValue(), e.getKey());
+        }
+        // Extra Traditional -> Simplified pairs (including variants not mapped in Simplified -> Traditional, e.g. 週/凍/脅/獄/裏/臺/製/併/註/籤/舉).
+        String extraTradToSimp = "週周凍冻脅胁獄狱幾几裏里裡里臺台檯台複复覆复註注籤签製制併并儘尽著着乾干幹干麵面係系繫系準准範范曆历鍾钟鬆松託托禦御迴回彙汇隻只祇只徵征懼惧毀毁帳账戶户舉举飄飘";
+        for (int i = 0; i + 1 < extraTradToSimp.length(); i += 2) {
+            rev.putIfAbsent(extraTradToSimp.charAt(i), extraTradToSimp.charAt(i + 1));
+        }
+        TO_SIMPLIFIED_CHAR_MAP = Collections.unmodifiableMap(rev);
         java.util.Set<Character> traditional = new java.util.HashSet<>(chars.values());
         traditional.removeAll(chars.keySet());
         TRADITIONAL_CHARS = Collections.unmodifiableSet(traditional);
     }
 
     private ZhHantConverter() {
+    }
+
+    /**
+     * Converts a Traditional Chinese string into Simplified Chinese (char-level, zero-dependency).
+     */
+    public static String toSimplified(String traditional) {
+        if (traditional == null || traditional.isEmpty()) {
+            return traditional;
+        }
+        StringBuilder sb = new StringBuilder(traditional.length());
+        for (int i = 0; i < traditional.length(); i++) {
+            char c = traditional.charAt(i);
+            sb.append(TO_SIMPLIFIED_CHAR_MAP.getOrDefault(c, c));
+        }
+        return sb.toString();
     }
 
     /**
