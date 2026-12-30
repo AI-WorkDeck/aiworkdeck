@@ -236,10 +236,16 @@ public class AccountDeletionExecutorTest {
     @Test
     void assessmentFilesGoOnlyWhenTheyAreTheClosedPersonsAndNotOlderThanTheProject() throws IOException {
         Path assessments = com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data").resolve("dpia-workbench");
+        // This home outlives a run, and the numbers start over: an earlier run's folders would be taken for older ones.
+        assertTrue(assessments.toString().contains("test-home"), assessments.toString());
+        org.springframework.util.FileSystemUtils.deleteRecursively(assessments);
         Person p = person(), q = person();
         Long mine = project(p.id, "CASE"), older = project(q.id, "CASE");
         Path own = write(assessments.resolve("u" + p.id + "/p" + mine + "/state.json"));
         Path somebodyElses = write(assessments.resolve("u9" + p.id + "/p" + mine + "/state.json"));
+        // Linux stamps files a few milliseconds behind the clock the project's own time comes from.
+        Instant created = projects.findById(mine).orElseThrow().getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant();
+        Files.setLastModifiedTime(own, java.nio.file.attribute.FileTime.from(created.minusMillis(5)));
         Path before = write(assessments.resolve("u" + q.id + "/p" + older + "/state.json"));
         Files.setLastModifiedTime(before, java.nio.file.attribute.FileTime.from(Instant.now().minus(java.time.Duration.ofDays(400))));
 
@@ -835,6 +841,9 @@ public class AccountDeletionExecutorTest {
         Person p = person();
         Path photo = write(root.resolve("mobile-relay/" + p.id + "/unlisted"));
         Path backup = write(root.resolve("mobile-backup/" + p.id + "/unlisted"));
+        // Object storage says when to the second, so something stored right after registering can look a moment older.
+        Instant registered = users.findById(p.id).orElseThrow().getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant();
+        Files.setLastModifiedTime(backup, java.nio.file.attribute.FileTime.from(registered.minusMillis(900)));
         Path older = write(root.resolve("mobile-backup/" + p.id + "/older"));
         Files.setLastModifiedTime(older, java.nio.file.attribute.FileTime.from(Instant.now().minus(Duration.ofDays(9))));
         Path other = write(root.resolve("mobile-backup/" + p.id + "0/theirs"));

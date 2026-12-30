@@ -21,7 +21,6 @@ import org.hibernate.engine.spi.SessionFactoryImplementor;
 import org.hibernate.event.spi.EventSource;
 import org.hibernate.event.spi.PreInsertEvent;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -79,7 +78,8 @@ public class ProjectOwnerlessWritesTest {
     @MockBean AccountTransport transport;
     @MockBean AccountDirectoryClient directory;
 
-    @TempDir static Path root;
+    // Not a @TempDir: JGit measures a repository's file clock in the background, and a file appearing there fails its removal.
+    private static final Path root = Path.of("target", "ownerless-writes-" + java.util.UUID.randomUUID());
 
     @DynamicPropertySource
     static void ownStorage(DynamicPropertyRegistry registry) {
