@@ -1667,6 +1667,7 @@ public class CloudSyncService {
         try {
             java.net.URL url = new java.net.URI(serverUrl.trim()).toURL();
             if (url.getHost().isEmpty()) return null;
+            if (!url.getProtocol().equalsIgnoreCase("http") && !url.getProtocol().equalsIgnoreCase("https")) return null;   // 与 serverIdentifier 同一口径
             String port = url.getPort() < 0 || url.getPort() == url.getDefaultPort() ? "" : ":" + url.getPort();
             String path = url.getPath();
             while (path.endsWith("/")) path = path.substring(0, path.length() - 1);

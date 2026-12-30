@@ -29,4 +29,11 @@ class CloudSyncLibraryAddressTest {
         for (String url : new String[] {null, "", "case.example", "https://", "not an address", "zzz://case.example"})
             assertNull(CloudSyncService.plainAddress(url), String.valueOf(url));
     }
+
+    /** Same rule as {@link CloudSyncService#serverIdentifier}: a case library is reached over http or https only. */
+    @Test
+    void anAddressThatIsNotAWebAddressIsUnknown() {
+        for (String url : new String[] {"ftp://case.example/files", "file://case.example/cases", "FILE://case.example", "jar:https://case.example/a.jar!/", "mailto:a@case.example"})
+            assertNull(CloudSyncService.plainAddress(url), url);
+    }
 }
