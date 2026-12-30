@@ -105,6 +105,17 @@ async function resolved(action, left) {
   return [[`one of the changes: ${action}`, await file(tracked('ins', r('加上的'))), true, [['resolve', { text: '加上的', action }]], await file(left)]]
 }
 
+const GRID = () => table([[p(r('甲')), p(r('乙'))]])
+const [INSERTED, DELETED] = ['ins', 'del'].map(kind => words => p(tracked(kind, kind === 'del' ? d(words) : r(words)), kind === 'del' ? DEL_END() : INS_END()))
+const controlled = inner => `<w:sdt><w:sdtPr><w:id w:val="77"/></w:sdtPr><w:sdtContent>${inner}</w:sdtContent></w:sdt>`
+const movedWhole = (kind, id) => `<w:p><w:pPr><w:rPr><w:${kind} ${by()}/></w:rPr></w:pPr><w:${kind}RangeStart w:id="${id}" w:author="张三" w:date="2026-12-01T00:00:00Z" w:name="move1"/>${tracked(kind, r('挪走的一段'))}</w:p><w:${kind}RangeEnd w:id="${id}"/>`
+const beforeTable = (...paragraphs) => one(paragraphs.map(inner => inner + GRID()).join('') + p(r('最后一段')))
+/** Of the paragraphs before tables, the change in the first one is settled: its end is no change any more, the others are. */
+const settled = async (action, left) => {
+  const file = first => { ids = 700; return beforeTable(first, INSERTED('加上的一段'), DELETED('删掉的又一段')) }
+  return [[`paragraph deleted before a table: ${action}`, await file(DELETED('删掉的一段')), true, [['resolve', { text: '删掉的一段', action }]], await file(p(left))]]
+}
+
 /**
  * [name, file, whether the engine loses something of it when it is opened as it is, and for a file changed on the way:
  * the commands (`resolve` takes the change by its words), and the file it must then say the same as]
@@ -152,6 +163,16 @@ export const cases = async () => [
   ...await Promise.all([0, 1, 2, 3].map(async before => [`added and deleted whole and formatted, ${before} changes before`, await formatted(before), true])),
   ...await Promise.all([['ins', 'added'], ['del', 'deleted']].flatMap(([kind, said]) => [['footnote', FOOT], ['endnote', END]].map(async ([note, number]) => [`${note}s ${said} whole`, await notes(kind, note, number), true]))),
   ...await resolved('accept', r('加上的')), ...await resolved('reject', ''),
+  ['paragraphs added or deleted whole before a table', await beforeTable(INSERTED('加的一段'), DELETED('删的一段'), INSERTED('加一') + INSERTED('加二'), DELETED('删一') + DELETED('删二')), true],
+  ['paragraph deleted whole before a table, opening the file', await docx(DELETED('删的一段') + GRID() + sect()), true],
+  ['paragraph deleted whole before a table, no other change in the file', await beforeTable(DELETED('删的一段')), true],
+  ['empty paragraphs added or deleted before a table', await beforeTable(p('', INS_END()), p('', DEL_END())), true],
+  ['paragraph ends deleted before a table, words left', await beforeTable(p(r('留下的') + tracked('del', d('删掉的')), DEL_END()), p(tracked('del', d('删掉的')) + r('留下的'), DEL_END())), true],
+  ['paragraphs formatted and deleted whole before a table', await beforeTable(whole('del', '删的一段'), whole('ins', '加的一段')), true],
+  ['paragraph deleted whole before a table in a cell', await one(table([[DELETED('格里删的') + GRID() + p(r('格尾')), p(r('乙'))]]) + p(r('最后一段'))), true],
+  ['paragraph moved away from before a table', await one(movedWhole('moveFrom', 9001) + GRID() + p(r('隔开')) + movedWhole('moveTo', 9002) + p(r('最后一段'))), true],
+  ['paragraphs deleted whole before a table, content controls', await one(DELETED('删的一段') + controlled(GRID()) + controlled(DELETED('控件里删的')) + GRID() + p(r('最后一段'))), true],
+  ...await settled('accept', ''), ...await settled('reject', r('删掉的一段')),
   ['blanks to sign on, Word 2007 layout', await signature(12), true],
   ['blanks to sign on, Word 2010 layout', await signature(14), true],
   ['blanks to sign on, current layout', await signature(15), false],
@@ -191,8 +212,8 @@ export async function story(bytes) {
       else if (name === 'w:lastOfSection') last = '§'
       else if (name === 'w:markOf') mark = `(${attr(tag, 'w:kind')} ${who(tag)})`
       else if (name === '/w:p') {
-        // Known, and not written here: the engine keeps no such mark on the last paragraph of a cell, note or file, or before a table.
-        const rest = read.slice(found.index + found[0].length), kept = rest && !/^(?:<w:(?:bookmark|commentRange)(?:Start|End) [^>]*>)*\s*(?:<w:tbl>|<\/w:(?:tc|body)>)/.test(rest)
+        // Known, and not written here: the engine keeps no such mark on the last paragraph of a cell, note or file.
+        const rest = read.slice(found.index + found[0].length), kept = rest && !/^(?:<w:(?:bookmark|commentRange)(?:Start|End) [^>]*>)*\s*<\/w:(?:tc|body)>/.test(rest)
         say('¶' + (kept ? mark : '') + last, '')
         last = mark = ''
       }
