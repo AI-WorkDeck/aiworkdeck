@@ -144,6 +144,8 @@ public class ImageAssetTools implements AgentToolComponent {
                             "The image generation component is not installed; the installation"
                                 + " prompt is shown. Continue the original task after"
                                 + " installation");
+                String failure = client.startFailure();
+                if (failure != null) return failure;
                 return LangText.of(
                         "图片生成服务尚未就绪；请求尚未提交，可以恢复服务后使用相同requestKey继续",
                         "Image generation service is not ready; no request was submitted. Resume"

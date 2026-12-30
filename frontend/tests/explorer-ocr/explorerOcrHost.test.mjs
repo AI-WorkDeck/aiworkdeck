@@ -237,3 +237,47 @@ test('cloud recognition after the price was shown names the account that saw it 
   await vm.onExplorerOcr({ action: 'copy', items: [pdf(1)] })
   assert.deepEqual(calls.filter(c => c[0] === 'api').map(c => c[3].payer), [undefined, 'cn:a#1'])
 })
+
+test('while the local services start the progress card says so, and a cancel then recognizes nothing (dev-board#2226)', async () => {
+  const names = [], seen = []
+  let vmRef
+  const host = { services: { ensure: async name => { names.push(name); seen.push(vmRef.explorerOcr.starting); await vmRef.cancelExplorerOcr() } } }
+  const { vm, calls } = fixture({ host, server: () => ({ status: 'done', text: 'T' }) })
+  vmRef = vm
+  await vm.onExplorerOcr({ action: 'copy', items: [pdf(1)] })
+  assert.deepEqual(names, ['pptx-service'], 'the second service is not started after a cancel')
+  assert.deepEqual(seen, [true])
+  assert.equal(vm.explorerOcr.starting, false)
+  assert.equal(vm.explorerOcr.running, false)
+  assert.equal(calls.filter(c => c[0] === 'api').length, 0)
+  const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  assert.match(page, /explorerOcr\.starting \? \$t\('workbenchOps\.ocrStartingEngine'\)/)
+})
+
+test('cancel while a start never answers frees the queue at once; its late answer does not reach the next batch (dev-board#2226)', async () => {
+  const answers = []
+  const host = { services: { ensure: name => new Promise(resolve => answers.push({ name, resolve })) } }
+  const { vm, calls } = fixture({ host, server: id => ({ status: 'done', text: `T${id}` }) })
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  const first = vm.onExplorerOcr({ action: 'copy', items: [pdf(1)] })
+  await tick()
+  await vm.cancelExplorerOcr()
+  await first
+  assert.deepEqual([vm.explorerOcr.running, vm.explorerOcr.starting, vm.explorerOcr.cancelling], [false, false, false])
+  assert.equal(calls.length, 0, 'no request, no message')
+
+  const second = vm.onExplorerOcr({ action: 'copy', items: [pdf(2)] })
+  await tick()
+  const jobId = vm.explorerOcr.jobId
+  answers[0].resolve({ ok: true })
+  await tick()
+  assert.deepEqual([vm.explorerOcr.running, vm.explorerOcr.starting, vm.explorerOcr.jobId], [true, true, jobId])
+  assert.deepEqual(answers.map(a => a.name), ['pptx-service', 'pptx-service'], 'the late answer moved nothing on')
+  answers[1].resolve({ ok: true })
+  await tick()
+  assert.equal(answers[2].name, 'mineru-service')
+  answers[2].resolve({ ok: true })
+  await second
+  assert.deepEqual(calls.filter(c => c[0] === 'api').map(c => c[2]), [2])
+  assert.equal(vm.explorerOcr.running, false)
+})

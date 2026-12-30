@@ -2720,7 +2720,7 @@
     <MatterArchiveDialog v-if="matterArchiveDialog.visible" :project-id="hasNamedProject ? projectId : null" :matter-name="hasNamedProject ? (project.name || '') : ''" :initial-mode="matterArchiveDialog.mode" :before-export="prepareMatterArchiveExport" @close="matterArchiveDialog.visible = false" />
     <!-- 资源管理器「识别文字」批量进度（tutorial-series#155）：非模态，可取消；贴左下，不压编辑区里的原生网页 -->
     <view v-if="explorerOcr.running" class="explorer-ocr-progress" role="status" aria-live="polite">
-      <text class="explorer-ocr-progress-title">{{ $t('workbenchOps.ocrProgress', { index: explorerOcr.index + 1, total: explorerOcr.total }) }}</text>
+      <text class="explorer-ocr-progress-title">{{ explorerOcr.starting ? $t('workbenchOps.ocrStartingEngine') : $t('workbenchOps.ocrProgress', { index: explorerOcr.index + 1, total: explorerOcr.total }) }}</text>
       <text class="explorer-ocr-progress-name">{{ explorerOcr.name }}</text>
       <view class="explorer-ocr-progress-bar"><view class="explorer-ocr-progress-fill" :style="{ width: (explorerOcr.total ? Math.round(explorerOcr.index / explorerOcr.total * 100) : 0) + '%' }"></view></view>
       <component :is="'button'" type="button" class="explorer-ocr-progress-cancel" :disabled="explorerOcr.cancelling" @click="cancelExplorerOcr">{{ explorerOcr.cancelling ? $t('workbenchOps.ocrCancelling') : $t('workbenchOps.ocrCancel') }}</component>

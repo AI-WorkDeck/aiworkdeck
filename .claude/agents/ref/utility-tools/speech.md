@@ -27,6 +27,8 @@
    **下完必须显式 `host.services.ensure('kokoro-service')`**：那个 descriptor 的 `enabled`
    门在模型上，不主动拉一把就要等到下次启动应用才会起来，用户会以为下载白做了
    （`service-manager._start` 每次重新求值 `enabled`，此刻求值必然为真）。
+   引擎平时不运行：打开面板取音色时后端先请桌面端启动它，超过 1.5 秒面板显示 `panels.evStartingEngine`，
+   `getTtsVoices`/`generateTtsAudio` 的超时因此是 10 分钟（`TTS_TIMEOUT`），别改回 uni 默认的 60 秒。
 3. **组件的 `sizeHint` 不带语言**（写 `'300 MB'` 不写 `'约 300MB'`）：它会被塞进 admin 的
    下载/删除确认文案与语音面板的按钮，那些串是双语的，「约」写在 descriptor 里就会
    原样出现在英文界面上。修饰词归各处的 i18n 串。**注意 `MeetingRecordingPanel` 整个面板
