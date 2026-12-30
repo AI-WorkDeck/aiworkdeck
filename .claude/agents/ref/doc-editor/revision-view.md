@@ -2,6 +2,12 @@
 
 从 `.claude/agents/doc-editor.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
 
+## 删掉批注的全部文字（dev-board#2182、#2183）
+
+- 与 Word 一致：**修订关闭**时，删除、剪切、打字或粘贴替换掉批注的全部文字，批注一起删，一步撤销两样都回来；**修订开启**时文字只是划掉，批注和范围都留着（AI 的写入一律留痕，所以批注也留着）。批注里还有字（含他人待定的隐藏删除）就不删。
+- 原因：批注的字段字符在文字之后、选区之外，引擎删完文字会留下一个没有范围的空批注。worker 在 `SINGLE_EDIT_ACTIONS` / `tab_key` 的派发处包 `takingEmptiedSelectionComments`，`writeRangeTracked` 包 `takingEmptiedComments`；新增会删选区文字的命令放进 `SINGLE_EDIT_ACTIONS` 即可。选中单元格时由引擎自己清格，批注一起走。
+- 回归：`npm run test:lowa-review-selection`（修订关闭）、`test:lowa-margin-undo-review-marks`（修订开启）。
+
 ## 批注范围底色（dev-board#2199，r14 起）
 
 - 产品藏了 Writer 的批注窗口，Writer 只从那里给批注范围上底色，所以从来没有底色。r14 引擎在 `AwdReviewGeometry` 里给每条带范围批注的行矩形（`"commentRects": true`），worker `get_comment_shading` 读、页面 `zetaOfficeCommentShading.js` 画一层不截点击的框。r12/r13 或非 Writer 文档：层不画、不再问，换文档才重问。

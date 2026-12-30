@@ -146,7 +146,7 @@ test('resolve_revision_at_cursor：hit 永远优先；touch/after 只选中；�
     const calls = []
     const EXEC = new Function('revisionIndexAtCursor', 'redlineAt', 'selectRedlineRange', 'tableFail', 'calls', 'humanAuthor',
       token + '; const EXEC = {' + body + ' resolve_revision(p) { calls.push(["resolve", p]); return { success: true, index: p.index } } }; return EXEC')(
-      () => found, (i) => ({ i }), (r) => { calls.push(['select', r.i]); return true }, (m) => ({ success: false, message: m }), calls, me)
+      () => ({ hits: found.hit ? [found.hit] : [], ...found }), (i) => ({ i }), (r) => { calls.push(['select', r.i]); return true }, (m) => ({ success: false, message: m }), calls, me)
     return { EXEC, calls }
   }
   const X = { index: 0, identifier: 'x', type: 'Delete', author: 'B' }, Y = { index: 1, identifier: 'y', type: 'Insert', author: 'A' }
@@ -207,6 +207,31 @@ test('worker 的非人名署名表 = editorAuthor.js 的 PLACEHOLDER_AUTHOR_NAME
   assert.deepEqual(list, [...PLACEHOLDER_AUTHOR_NAMES, '未知作者', 'Unknown Author'])
 })
 
+test('选区跨多条修订一次处置（dev-board#2257）：最终稿跳过看不见的删除；没处置完要报失败；单条仍走原路', () => {
+  const body = WORKER.slice(WORKER.indexOf('  resolve_revision_at_cursor(p) {'), WORKER.indexOf('  // 逐条处置。**光标摆放是硬要求**'))
+  const many = WORKER.slice(WORKER.indexOf('function resolveSelectedRevisions('), WORKER.indexOf('function runRevisionResolution('))
+  const hit = (index, type) => ({ index, identifier: 'r' + index, type, author: 'B' })
+  const press = (hits, view, resolvedOf = (n) => n) => {
+    const sent = [], groups = []
+    const EXEC = new Function('revisionIndexAtCursor', 'tableFail', 'inUndoStep', 'sent',
+      'const humanAuthor = "me"; function atCursorToken(e) { return e.identifier } function isOwnRevisionAuthor() { return false }' + many
+      + 'const EXEC = {' + body + ' resolve_revision(p) { sent.push(["one", p.index]); return { success: true } }, resolve_revisions(p) { sent.push(["many", p.indices, p.expectedRevisions.map(r => r.identifier), p.action]); return { success: true, resolved: resolvedOf(p.indices.length), remaining: 1 } } }; return EXEC'.replace('resolvedOf(', '(' + resolvedOf + ')('))(
+      () => ({ hit: hits[0], hits, touches: [], after: null }), (m) => ({ success: false, message: m }), (title, fn) => { groups.push(title); return fn() }, sent)
+    return { result: EXEC.resolve_revision_at_cursor({ action: 'accept', __revisionViewBefore: view }), sent, groups }
+  }
+  const three = [hit(0, 'Insert'), hit(1, 'Delete'), hit(2, 'Insert')]
+  let r = press(three, 'all')
+  assert.deepEqual([r.sent, r.groups.length, r.result.hiddenSkipped], [[['many', [0, 1, 2], ['r0', 'r1', 'r2'], 'accept']], 1, undefined], 'all of them, one undo step')
+  r = press(three, 'final')
+  assert.deepEqual([r.sent, r.result.hiddenSkipped], [[['many', [0, 2], ['r0', 'r2'], 'accept']], 1], 'Final view: the hidden deletion stays')
+  r = press([hit(0, 'Delete'), hit(1, 'Delete')], 'final')
+  assert.deepEqual([r.sent, r.result.code], [[], 'HIDDEN_IN_FINAL_VIEW'], 'Final view: only hidden deletions')
+  r = press(three, 'all', () => 2)
+  assert.deepEqual([r.result.success, r.result.resolved], [false, 2], 'a partial result is not a success')
+  r = press([hit(4, 'Insert')], 'all')
+  assert.deepEqual(r.sent, [['one', 4]])
+})
+
 test('工具条两次按下：第一次的 identifier 随第二次发回；toast 按 code 取 i18n 键', async () => {
   const { resolveAtCursorPress } = await import('../../src/utils/revisionAtCursor.js')
   const sent = []
@@ -215,6 +240,8 @@ test('工具条两次按下：第一次的 identifier 随第二次发回；toast
   assert.deepEqual([step.pending, step.toastKey, step.message], ['x', 'editor.toolbar.resolveCurrentMovedToNext', null])
   step = await resolveAtCursorPress(reply({ success: true, remaining: 0 }), 'reject', step.pending)
   assert.deepEqual([step.pending, step.toastKey], [null, null])
+  const partly = await resolveAtCursorPress(async () => ({ success: true, resolved: 2, hiddenSkipped: 1 }), 'accept', null)
+  assert.deepEqual([partly.pending, partly.toastKey], [null, 'editor.toolbar.resolveCurrentHiddenInFinal'], 'dev-board#2257: the hidden deletions left alone are announced')
   assert.deepEqual(sent, [['resolve_revision_at_cursor', { action: 'reject' }], ['resolve_revision_at_cursor', { action: 'reject', expectedIdentifier: 'x' }]])
   step = await resolveAtCursorPress(reply({ success: false, code: 'HIDDEN_IN_FINAL_VIEW', message: '看不到' }), 'reject', null)
   assert.deepEqual([step.pending, step.toastKey], [null, 'editor.toolbar.resolveCurrentHiddenInFinal'])

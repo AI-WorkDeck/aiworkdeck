@@ -56,7 +56,7 @@ function workerHarness({ recordChanges = false, writer = true, broken = null } =
   const model = makeModel(recordChanges)
   const ctx = vm.createContext({
     formatReadOnlyModel: null, paintWaiting: null, readShowChangesInMargin: () => false, xModel: model, docSeq: 1, INFLIGHT: {}, CANCELLED: {}, AI_AUTHOR: 'AI WorkDeck', humanAuthor: 'Editor',
-    hasParagraphSpanningDeletion: () => false, setRedlineAuthor() {}, log() {}, errStr: String,
+    hasParagraphSpanningDeletion: () => false, takingEmptiedSelectionComments: (_title, fn) => fn(), takingEmptiedComments: (_range, _title, fn) => fn(), setRedlineAuthor() {}, log() {}, errStr: String,
     post: (kind, data) => { if (kind === 'result') results.push(data) },
     isWriterDoc: () => writer, isImpressDoc: () => false, revisionViewState: () => ({ mode }), hasAnyRedline: () => true,
     noteRedlinesMayHaveBeenRemoved() {}, releaseRetiredParaRanges() {},

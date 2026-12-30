@@ -1091,7 +1091,68 @@ function rangeCrossesHiddenDeletion(range) {
 }
 function writeRangeTracked(range, newText, title) {
   // one undo step, however many pieces the minimal redline writes (dev-board#2237, review of #2320)
-  return inUndoStep(title || (newText ? '替换' : '删除'), function () { return writeRangeTrackedStep(range, newText, title); });
+  const name = title || (newText ? '替换' : '删除');
+  return inUndoStep(name, function () {
+    return takingEmptiedComments(range, name, function () { return writeRangeTrackedStep(range, newText, title); });
+  });
+}
+// dev-board#2182, as in Word: an edit with changes NOT recorded that removes all the text of a comment removes the
+// comment too, in the same undo step. The engine leaves it behind as a comment on nothing (its field character sits
+// after the text, outside the selection). With changes recorded the text is only struck and the comment stays; so does
+// a comment that still holds text, another reviewer's hidden deletion included.
+function takingEmptiedComments(range, title, fn) {
+  const fields = isWriterDoc() && !recordChangesOn() ? commentsWithTextIn(range) : [];
+  if (!fields.length) return fn();
+  try {
+    return inUndoStep(title, function () {
+      const out = fn();
+      fields.forEach(function (f) {
+        let anchor = null, body = null;
+        try {
+          anchor = f.getAnchor();   // throws when the edit took the comment itself
+          if (String(anchor.getString()) === '') { body = anchor.getText(); body.removeTextContent(f); }
+        } catch (e) {} finally { releaseUno(anchor, body); }
+      });
+      return out;
+    });
+  } finally { releaseUno.apply(null, fields); }
+}
+// The comments that start in `range` and have text, as fields the caller releases. Reads only that range's portions.
+function commentsWithTextIn(range) {
+  const fields = [];
+  let body = null, c = null, paras = null;
+  try {
+    body = range.getText(); c = body.createTextCursorByRange(range);
+    if (c.isCollapsed()) return fields;
+    paras = c.createEnumeration();
+    while (paras.hasMoreElements()) {
+      let para = null, portions = null;
+      try {
+        para = paras.nextElement();
+        if (!para.supportsService('com.sun.star.text.Paragraph')) continue;
+        portions = para.createEnumeration();
+        while (portions.hasMoreElements()) {
+          const t = portions.nextElement();
+          let f = null, anchor = null, keep = false;
+          try {
+            if (String(t.getPropertyValue('TextPortionType')) !== 'Annotation') continue;
+            f = t.getPropertyValue('TextField'); anchor = f.getAnchor();
+            keep = String(anchor.getString()) !== '';
+            if (keep) fields.push(f);
+          } finally { releaseUno(t, anchor); if (!keep) releaseUno(f); }
+        }
+      } finally { releaseUno(portions, para); }
+    }
+  } catch (e) { log('批注读取失败 / comments in the range could not be read: ' + errStr(e)); }
+  finally { releaseUno(paras, c, body); }
+  return fields;
+}
+function takingEmptiedSelectionComments(title, fn) {
+  if (!isWriterDoc() || recordChangesOn()) return fn();
+  const vc = ctrl.getViewCursor();
+  if (vc.isCollapsed() || tableCellSelection()) return fn();   // across cells the engine's own Delete clears the cells
+  const cell = cellTextSelection(vc);
+  try { return takingEmptiedComments(cell || vc, title, fn); } finally { releaseUno(cell); }
 }
 // fn inside one undo context; nested contexts fold into the outer one.
 function inUndoStep(title, fn) {
@@ -7333,15 +7394,18 @@ let contextMenuInterceptor = null;
 // 光标（或选区）落在哪一条 redline 上——工具条「接受/拒绝当前」用。compareRegionStarts(A,B)>0 表示
 // A 在 B 前，==0 表示重合。返回 { hit, touches, after }，条目为 { index, identifier, type, author }：
 // - hit：严格相交——折叠光标严格在修订内部，或选区与修订有非零长度的重叠（第一条）。
+// - hits：选区严格相交的全部修订，按文档顺序，含整张落在选区里的表格内的（dev-board#2257）；折叠光标只有 hit 一条。
 // - touches：只在端点贴合的全部修订（光标在修订起点/终点、零宽修订上、段落标记删除的接缝处），按文档顺序。
 //   dev-board#2253 审查：贴合不算「在光标处」，P4 行首按「拒绝」会撤掉 P3 末尾别人的段落标记删除。
 // - after：光标往后的第一个修订（#1287，含表格锚点跨 story 兜底）。
 // 怎么用见 resolve_revision_at_cursor。
 function revisionIndexAtCursor() {
-  const found = { hit: null, touches: [], after: null };
+  const found = { hit: null, hits: [], touches: [], after: null };
   try {
     const vc = ctrl.getViewCursor();
-    const text = vc.getText(), start = vc.getStart(), end = vc.getEnd();
+    const cells = selectedCellBox();
+    const text = cells ? null : vc.getText();   // throws while cells are selected
+    const start = vc.getStart(), end = vc.getEnd(), range = !!cells || !vc.isCollapsed();
     const en = xModel.getRedlines().createEnumeration();
     let index = 0;
     const entry = function (r) {
@@ -7350,20 +7414,27 @@ function revisionIndexAtCursor() {
       try { e.type = String(r.getPropertyValue('RedlineType') || ''); e.author = String(r.getPropertyValue('RedlineAuthor') || ''); } catch (ignored) {}
       return e;
     };
+    const hit = function (r) { const e = entry(r); if (!found.hit) found.hit = e; found.hits.push(e); };
     while (en.hasMoreElements()) {
       const r = en.nextElement();
       try {
         let rs = r.getPropertyValue('RedlineStart'), re = r.getPropertyValue('RedlineEnd');
         if (!rs || !re) { index++; continue; }
+        if (cells) { if (inCellBox(rs, cells)) hit(r); index++; continue; }
         // UNO may return the redline endpoints in reverse order (r5).
         if (text.compareRegionStarts(rs, re) < 0) { const tmp = rs; rs = re; re = tmp; }
         // 严格相交：start 在 re 之前，且 rs 在 end 之前；折叠光标（start==end）即严格在内部。
-        if (text.compareRegionStarts(start, re) > 0 && text.compareRegionStarts(rs, end) > 0) { found.hit = entry(r); return found; }
+        if (text.compareRegionStarts(start, re) > 0 && text.compareRegionStarts(rs, end) > 0) {
+          hit(r);
+          if (!range) return found;
+          index++; continue;
+        }
         // 端点贴合：区间相交但不严格（含零宽修订与零宽光标重合）。
         if (text.compareRegionStarts(start, re) >= 0 && text.compareRegionStarts(rs, end) >= 0) found.touches.push(entry(r));
         else if (!found.after && text.compareRegionStarts(end, rs) > 0) found.after = entry(r);
       } catch (crossStory) {
-        if (!found.after) {
+        if (range && !cells && tableInRange(r, text, start, end)) hit(r);
+        else if (!found.after) {
           try {
             const body = xModel.getText();
             const vcTable = vc.getPropertyValue && vc.getPropertyValue('TextTable');
@@ -7379,6 +7450,41 @@ function revisionIndexAtCursor() {
     }
   } catch (e) {}
   return found;
+}
+// The selected table cells ({ table, top, bottom, left, right }), or null when the selection is not a set of cells.
+function selectedCellBox() {
+  if (!tableCellSelection()) return null;
+  let sel = null, table = null;
+  try {
+    sel = ctrl.getSelection(); table = ctrl.getViewCursor().getPropertyValue('TextTable');
+    const ends = String(sel.getRangeName()).split(':'), a = parseCellRef(ends[0]), b = parseCellRef(ends[ends.length - 1]);
+    return a && b ? { table: String(table.getName()), top: Math.min(a.row, b.row), bottom: Math.max(a.row, b.row), left: Math.min(a.col, b.col), right: Math.max(a.col, b.col) } : null;
+  } catch (e) { return null; } finally { releaseUno(sel, table); }
+}
+function inCellBox(at, box) {
+  let table = null, cell = null;
+  try {
+    table = at.getPropertyValue('TextTable'); cell = at.getPropertyValue('Cell');
+    if (!table || !cell || String(table.getName()) !== box.table) return false;
+    const c = parseCellRef(cell.getPropertyValue('CellName'));
+    return !!c && c.row >= box.top && c.row <= box.bottom && c.col >= box.left && c.col <= box.right;
+  } catch (e) { return false; } finally { releaseUno(table, cell); }
+}
+// Is redline `r` inside a table that lies whole in start..end of `text` (a table inside a table included)?
+function tableInRange(r, text, start, end) {
+  let at = null, table = null;
+  try { at = r.getPropertyValue('RedlineStart'); } catch (e) { return false; }
+  try {
+    for (let depth = 0; depth < 10; depth++) {
+      table = at.getPropertyValue('TextTable');
+      if (!table) return false;
+      const outer = table.getAnchor();
+      releaseUno(at, table); table = null; at = outer;
+      try { return text.compareRegionStarts(start, at) >= 0 && text.compareRegionEnds(at, end) >= 0; }
+      catch (deeper) { /* a table in a cell: go on from its own anchor */ }
+    }
+    return false;
+  } catch (e) { return false; } finally { releaseUno(at, table); }
 }
 // dev-board#2253: what the last at-cursor press selected (token) and the state it left behind in the user's view: the
 // caret range and the top of the undo stack. The next press confirms that change only while all three are unchanged
@@ -13328,10 +13434,15 @@ const EXEC = {
     const confirmed = confirmedToken && (!want || want === confirmedToken)
       ? at.touches.find(function (c) { return atCursorToken(c) === confirmedToken; }) : null;
     const own = at.touches.length === 1 && isOwnRevisionAuthor(at.touches[0].author, humanAuthor) ? at.touches[0] : null;
+    const inFinal = !!p && p.__revisionViewBefore === 'final';
+    // dev-board#2257, as in Word: a selection over several changes resolves them all, as one undo step. Final view skips
+    // the deletions it does not show and says so.
+    const shown = inFinal ? at.hits.filter(function (h) { return h.type !== 'Delete'; }) : at.hits;
+    if (at.hits.length > 1 && shown.length) return resolveSelectedRevisions(shown, action, at.hits.length - shown.length);
     const resolveNow = at.hit || confirmed || own;
     const target = resolveNow || at.touches[0] || at.after;
     if (!target) return Object.assign(tableFail('No tracked change at the cursor'), { code: 'NO_REVISION_AT_CURSOR' });
-    if (p && p.__revisionViewBefore === 'final' && target.type === 'Delete') {
+    if (inFinal && target.type === 'Delete') {
       return Object.assign(tableFail('This deletion is hidden in the Final view; switch to a view that shows changes to resolve it'), { code: 'HIDDEN_IN_FINAL_VIEW' });
     }
     if (resolveNow) {
@@ -17228,6 +17339,15 @@ function matchRevisionSnapshot(p, action) {
   p.revision = currentReviewRevision();
   return true;
 }
+function resolveSelectedRevisions(hits, action, hidden) {
+  const expect = hits.every(function (h) { return h.identifier; }) ? { expectedRevisions: hits.map(function (h) { return { identifier: h.identifier }; }) } : {};
+  const done = inUndoStep('处理修订', function () {
+    return EXEC.resolve_revisions(Object.assign({ indices: hits.map(function (h) { return h.index; }), action: action }, expect));
+  });
+  if (!done.success) return done;
+  if (done.resolved < hits.length) return Object.assign(tableFail('选中的 ' + hits.length + ' 条修订只处置了 ' + done.resolved + ' 条'), { resolved: done.resolved, remaining: done.remaining });
+  return Object.assign(done, hidden ? { hiddenSkipped: hidden } : {});
+}
 function runRevisionResolution(fn, p, action) {
   if (!isWriterDoc()) return fn();
   if (!isReviewWritable()) return tableFail('文档为只读状态');
@@ -17378,7 +17498,9 @@ function execCommand(reqId, action, params) {
       catch (e) { log('修订作者设置失败 / redline author failed: ' + errStr(e)); }
       const refused = p.__agent ? refusedByLawyer(action, p.__untracked) : null;
       if (refused) return refused;
-      const body = function () { return trackWrite ? runTracked(function () { return fn(p); }, action, p.__untracked) : fn(p); };
+      const edit = SINGLE_EDIT_ACTIONS.has(action) || action === 'tab_key'
+        ? function () { return takingEmptiedSelectionComments(inlineTitle(action, p), function () { return fn(p); }); } : function () { return fn(p); };
+      const body = function () { return trackWrite ? runTracked(edit, action, p.__untracked) : edit(); };
       return SINGLE_EDIT_ACTIONS.has(action) && isWriterDoc() ? withModifySuspended(body, TEXT_ONLY_CAPABLE_ACTIONS.has(action), keepsSpanningAnswer(action, p, trackWrite)) : body();
     };
     if (paintWaiting && action !== 'undo' && action !== 'redo' && !mustRecordInline(action, p)) paintNow();
