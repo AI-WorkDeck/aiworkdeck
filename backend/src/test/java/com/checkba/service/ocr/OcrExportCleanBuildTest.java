@@ -62,7 +62,7 @@ class OcrExportCleanBuildTest {
         OcrExportService svc = new OcrExportService(mock(OcrService.class), pptx, mock(NativePackService.class),
                 mock(ModelPresence.class), mock(PdfEditService.class), cache);
 
-        var result = svc.local(new byte[]{1}, new byte[]{2}, false);
+        var result = svc.local(7L, new byte[]{1}, new byte[]{2}, false);
 
         assertEquals("# 正文", result.markdown());
         verify(pptx, never()).isHealthy();
