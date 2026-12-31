@@ -150,6 +150,25 @@ public class LocalFileStorageService implements StorageService {
         }
     }
 
+    @Override
+    public boolean isUntouchedTemplate(String fileId) throws StorageException {
+        Path filePath = resolveFilePath(fileId);
+        String fileName = filePath.getFileName().toString().toLowerCase(Locale.ROOT);
+        try {
+            if (fileName.endsWith(".docx") && Files.exists(templateDoc) && Files.mismatch(templateDoc, filePath) < 0) return true;
+            // 建和传之间界面语言、地区可能变，所以比对这种格式的每一份随包模板
+            for (String resource : NewDocumentTemplates.resourcesFor(fileName.substring(fileName.lastIndexOf('.') + 1))) {
+                try (InputStream blank = NewDocumentTemplates.open(resource)) {
+                    byte[] bytes = blank.readAllBytes();
+                    if (bytes.length == Files.size(filePath) && java.util.Arrays.equals(bytes, Files.readAllBytes(filePath))) return true;
+                }
+            }
+        } catch (IOException e) {
+            log.warn("无法比对空白模板，按已有内容处理: fileId={}", LogSafe.chars(fileId), e);
+        }
+        return false;
+    }
+
     private NewDocumentTemplates.Paper currentPaper() {
         return paperSource.get();
     }
