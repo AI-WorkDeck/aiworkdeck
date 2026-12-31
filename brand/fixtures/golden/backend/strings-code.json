@@ -10,6 +10,10 @@
  "backend/src/main/java/com/checkba/controller/ai/LocalMcpServerController.java": {
   "6035566b5cbe": "Local AI WorkDeck projects. Start with list_projects, then list_project_files or search_project, then read_file. "
  },
+ "backend/src/main/java/com/checkba/controller/ai/PluginBidLeadsController.java": {
+  "b4e2a538ea55": "Connect your AI WorkDeck account to use bid-lead search.",
+  "e24eafba4ac7": "连接 AI WorkDeck 账号后即可使用标讯服务。"
+ },
  "backend/src/main/java/com/checkba/controller/ai/PluginConnectionController.java": {
   "09725aeb89af": "连接成功，请返回 AI WorkDeck。",
   "398574506151": "Connected. You can return to AI WorkDeck."
@@ -19,6 +23,10 @@
   "233aa69af71b": "授权成功，请返回 AI WorkDeck 的 MCP 设置继续测试和启用连接。",
   "3bfea801dcd3": "Authorized. Return to MCP settings in AI WorkDeck to test and enable the connection.",
   "a50a95085754": "授权未完成，请返回 AI WorkDeck 的 MCP 设置重新开始。"
+ },
+ "backend/src/main/java/com/checkba/service/AuthAbuseGuard.java": {
+  "ee9d75f8bc7d": "AI WorkDeck 服务器暂时不可用，请稍后重试",
+  "f239706b7104": "The AI WorkDeck server is temporarily unavailable, please retry shortly"
  },
  "backend/src/main/java/com/checkba/service/ClientInvitationService.java": {
   "e6cdba6ed24c": "This is a project chat invitation code, not a client portal access code. Sign in to the AI WorkDeck app and enter it under Message Center → Conversations → Join with invite code.",
@@ -46,18 +54,18 @@
   "d45cb0b45466": "Nobody has registered an AI WorkDeck account with that phone number yet. Ask them to register and sign in to the desktop app once",
   "e3a320645664": "对方还没用这个手机号登录过 AI WorkDeck，请让对方先登录一次再加"
  },
- "backend/src/main/java/com/checkba/service/account/AccountLoginExchange.java": {
-  "410d617fd626": "This account has no linked mobile number and the deadline has passed. Please email hi@aiworkdeck.com",
-  "d947499dc5f5": "该账户尚未绑定手机号，且已超过绑定期限。请邮件联系 hi@aiworkdeck.com 处理",
+ "backend/src/main/java/com/checkba/service/account/AccountException.java": {
   "ee9d75f8bc7d": "AI WorkDeck 服务器暂时不可用，请稍后重试",
   "f239706b7104": "The AI WorkDeck server is temporarily unavailable, please retry shortly"
+ },
+ "backend/src/main/java/com/checkba/service/account/AccountLoginExchange.java": {
+  "410d617fd626": "This account has no linked mobile number and the deadline has passed. Please email hi@aiworkdeck.com",
+  "d947499dc5f5": "该账户尚未绑定手机号，且已超过绑定期限。请邮件联系 hi@aiworkdeck.com 处理"
  },
  "backend/src/main/java/com/checkba/service/account/AccountService.java": {
   "16a0cbad2086": "尚未連接 AI WorkDeck 帳戶，可點右上角的帳戶按鈕連接",
   "8e73b9692162": "No AI WorkDeck account connected yet. Use Sign in at the top right.",
-  "9e64c4ea3baa": "尚未连接 AI WorkDeck 账户，可点右上角的账户按钮连接",
-  "ee9d75f8bc7d": "AI WorkDeck 服务器暂时不可用，请稍后重试",
-  "f239706b7104": "The AI WorkDeck server is temporarily unavailable, please retry shortly"
+  "9e64c4ea3baa": "尚未连接 AI WorkDeck 账户，可点右上角的账户按钮连接"
  },
  "backend/src/main/java/com/checkba/service/account/AccountTransport.java": {
   "4182ff62c426": "无法连接 AI WorkDeck 服务器：公司网络在检查加密连接。请让网管把它设为例外，或换一个网络后重试",
@@ -66,10 +74,6 @@
   "dc2a802e9f69": "无法连接 AI WorkDeck 服务器：公司网络的代理需要密码，目前不支持这种代理。请让网管放行，或换一个网络后重试",
   "f0d53e0bd6e1": "Could not connect to the AI WorkDeck server: the company network is inspecting encrypted connections. Ask your IT team to make it an exception, or retry on another network",
   "f7ba4f23f0d3": "Could not connect to the AI WorkDeck server, please check your network and retry"
- },
- "backend/src/main/java/com/checkba/service/account/AwdkLoginService.java": {
-  "ee9d75f8bc7d": "AI WorkDeck 服务器暂时不可用，请稍后重试",
-  "f239706b7104": "The AI WorkDeck server is temporarily unavailable, please retry shortly"
  },
  "backend/src/main/java/com/checkba/service/ai/ChatModelFactory.java": {
   "49c90fbf9076": "本次沟通助手未连接可用的平台账户，请连接 AI WorkDeck 账户后重试",
@@ -163,6 +167,10 @@
  },
  "backend/src/main/java/com/checkba/service/ai/tools/ReferenceTools.java": {
   "f13562333bee": "桌面端会拒绝其余类型。打开后请用户在该文档里打开 AI WorkDeck 窗格。"
+ },
+ "backend/src/main/java/com/checkba/service/bidleads/BidLeadService.java": {
+  "860365299221": "连接 AI WorkDeck 账号后，即可检索全国最新法律服务标讯。",
+  "ece33a4f07c4": "Connect your AI WorkDeck account to search the latest legal service tenders."
  },
  "backend/src/main/java/com/checkba/service/dd/DdAiGateway.java": {
   "308e77a42335": "参考图需要图像生成服务，请在设置中选择 AI WorkDeck 云端或 OpenRouter",

@@ -67,6 +67,9 @@
   "promptNoModel": "يلزم تنزيل {name} (حوالي {runtime} ميجابايت). يُخزَّن في ~/.aiworkdeck ويمكن إزالته من الإعدادات ← المكونات.",
   "promptWithModel": "يلزم تنزيل {name} (حوالي {runtime} ميجابايت؛ وحوالي {total} ميجابايت بما في ذلك النموذج). يُخزَّن في ~/.aiworkdeck ويمكن إزالته من الإعدادات ← المكونات."
  },
+ "ar-SA/connectionCheck": {
+  "itMessage": "يُرجى السماح على شبكة الشركة بالعناوين التالية التي يستخدمها AI WorkDeck ‏(HTTPS):\n{addresses}\nيُرجى السماح بالاتصالات الطويلة، وعدم طلب كلمة مرور للوكيل، وعدم فحص الاتصالات المشفّرة إلى هذه العناوين."
+ },
  "ar-SA/ddWorkflow": {
   "client.chat.chatInviteCode": "هذه الدعوة مخصصة لحسابات AI WorkDeck. يمكنك التواصل مع محاميك في دردشة المشروع هنا.",
   "client.notificationTitle": "AI WorkDeck · العناية الواجبة",
@@ -133,6 +136,7 @@
   "needAccountDesc": "ترتبط الفرق بحسابك على AI WorkDeck. اربط حسابًا ضمن \"الحساب والرصيد\"، ثم عد إلى هنا."
  },
  "ar-SA/vault": {
+  "localAiOnTeam": "• اطلب من زملائك تحديث AI WorkDeck أولًا. الإصدارات القديمة لا تعرف هذا الإعداد وتستمر في إرسال هذه الملاحظات إلى الذكاء الاصطناعي السحابي.",
   "obCostOwn": "يستخدم حساب الذكاء الاصطناعي الخاص بك؛ ويحاسبك ذلك المزوّد، ولا يُستخدم رصيدك في AI WorkDeck."
  },
  "ar-SA/version": {
@@ -220,6 +224,9 @@
   "promptNoModel": "{name} muss heruntergeladen werden (ca. {runtime} MB). Die Daten werden unter ~/.aiworkdeck gespeichert und können unter Einstellungen → Komponenten entfernt werden.",
   "promptWithModel": "{name} muss heruntergeladen werden (ca. {runtime} MB; ca. {total} MB inklusive Modell). Die Daten werden unter ~/.aiworkdeck gespeichert und können unter Einstellungen → Komponenten entfernt werden."
  },
+ "de-DE/connectionCheck": {
+  "itMessage": "Bitte geben Sie im Firmennetzwerk die folgenden von AI WorkDeck verwendeten Adressen frei (HTTPS):\n{addresses}\nBitte lassen Sie lang andauernde Verbindungen zu, verlangen Sie kein Proxy-Passwort und prüfen Sie verschlüsselte Verbindungen zu diesen Adressen nicht."
+ },
  "de-DE/ddWorkflow": {
   "client.chat.chatInviteCode": "Diese Einladung ist für AI WorkDeck-Konten bestimmt. Sie können hier im Projektchat mit Ihren Anwälten sprechen.",
   "client.notificationTitle": "AI WorkDeck · Due-Diligence-Prüfung",
@@ -285,6 +292,7 @@
   "needAccountDesc": "Teams sind mit Ihrem AI WorkDeck-Konto verknüpft. Verbinden Sie unter „Konto & Guthaben“ ein Konto und kehren Sie dann hierher zurück."
  },
  "de-DE/vault": {
+  "localAiOnTeam": "• Bitten Sie Ihre Kollegen, AI WorkDeck zuerst zu aktualisieren. Ältere Versionen kennen diese Einstellung nicht und senden diese Notizen weiterhin an Cloud-KI.",
   "obCostOwn": "Verwendet Ihr eigenes KI-Konto; dieser Anbieter rechnet mit Ihnen ab, Ihr AI WorkDeck-Guthaben wird nicht verwendet."
  },
  "de-DE/version": {
@@ -372,6 +380,9 @@
   "promptNoModel": "Το στοιχείο «{name}» πρέπει να ληφθεί (περίπου {runtime} MB). Αποθηκεύεται στον φάκελο ~/.aiworkdeck και μπορεί να αφαιρεθεί από τις Ρυθμίσεις → Στοιχεία.",
   "promptWithModel": "Το στοιχείο «{name}» πρέπει να ληφθεί (περίπου {runtime} MB· περίπου {total} MB μαζί με το μοντέλο). Αποθηκεύεται στον φάκελο ~/.aiworkdeck και μπορεί να αφαιρεθεί από τις Ρυθμίσεις → Στοιχεία."
  },
+ "el-GR/connectionCheck": {
+  "itMessage": "Παρακαλούμε επιτρέψτε στο εταιρικό δίκτυο τις ακόλουθες διευθύνσεις που χρησιμοποιεί το AI WorkDeck (HTTPS):\n{addresses}\nΠαρακαλούμε επιτρέψτε τις συνδέσεις μεγάλης διάρκειας, μη ζητάτε κωδικό για τον διακομιστή μεσολάβησης και μην ελέγχετε τις κρυπτογραφημένες συνδέσεις προς αυτές τις διευθύνσεις."
+ },
  "el-GR/ddWorkflow": {
   "client.chat.chatInviteCode": "Αυτή η πρόσκληση προορίζεται για λογαριασμούς AI WorkDeck. Μπορείτε να μιλήσετε με τους δικηγόρους σας στη συνομιλία του έργου εδώ.",
   "client.notificationTitle": "AI WorkDeck · Νομικός έλεγχος",
@@ -438,6 +449,7 @@
   "needAccountDesc": "Οι ομάδες ανήκουν στον λογαριασμό σας AI WorkDeck. Συνδέστε έναν στην ενότητα «Λογαριασμός και υπόλοιπο» και επιστρέψτε εδώ."
  },
  "el-GR/vault": {
+  "localAiOnTeam": "• Ζητήστε πρώτα από τους συναδέλφους σας να ενημερώσουν το AI WorkDeck. Οι παλαιότερες εκδόσεις δεν γνωρίζουν αυτή τη ρύθμιση και συνεχίζουν να στέλνουν αυτές τις σημειώσεις σε ΤΝ στο cloud.",
   "obCostOwn": "Χρησιμοποιεί τον δικό σας λογαριασμό AI· σας χρεώνει αυτός ο πάροχος και το υπόλοιπο AI WorkDeck δεν χρησιμοποιείται."
  },
  "el-GR/version": {
@@ -525,6 +537,9 @@
   "promptNoModel": "{name} needs to be downloaded (about {runtime} MB). It is stored under ~/.aiworkdeck and can be removed from Settings → Components.",
   "promptWithModel": "{name} needs to be downloaded (about {runtime} MB; about {total} MB including the model). It is stored under ~/.aiworkdeck and can be removed from Settings → Components."
  },
+ "en-US/connectionCheck": {
+  "itMessage": "Please allow the following addresses used by AI WorkDeck on the company network (HTTPS):\n{addresses}\nPlease allow long-lasting connections, do not require a proxy password, and do not inspect encrypted connections to these addresses."
+ },
  "en-US/ddWorkflow": {
   "client.chat.chatInviteCode": "This invitation is for AI WorkDeck accounts. You can talk to your lawyers in this project's chat here.",
   "client.notificationTitle": "AI WorkDeck · Due diligence",
@@ -595,6 +610,7 @@
   "needAccountDesc": "Teams live on your AI WorkDeck account. Connect one under \"Account & Balance\", then come back."
  },
  "en-US/vault": {
+  "localAiOnTeam": "• Ask colleagues to update AI WorkDeck first. Older versions do not know this setting and still send these notes to cloud AI.",
   "obCostOwn": "Uses your own AI account; that provider bills you, and your AI WorkDeck balance is not used."
  },
  "en-US/version": {
@@ -682,6 +698,9 @@
   "promptNoModel": "Es necesario descargar {name} (unos {runtime} MB). Se guarda en ~/.aiworkdeck y puede desinstalarse desde Configuración → Componentes.",
   "promptWithModel": "Es necesario descargar {name} (unos {runtime} MB; unos {total} MB incluyendo el modelo). Se guarda en ~/.aiworkdeck y puede desinstalarse desde Configuración → Componentes."
  },
+ "es-ES/connectionCheck": {
+  "itMessage": "Permitan en la red de la empresa las siguientes direcciones que utiliza AI WorkDeck (HTTPS):\n{addresses}\nPermitan las conexiones de larga duración, no exijan contraseña de proxy y no inspeccionen las conexiones cifradas a estas direcciones."
+ },
  "es-ES/ddWorkflow": {
   "client.chat.chatInviteCode": "Esta invitación es para cuentas de AI WorkDeck. Puede hablar con sus abogados en el chat del proyecto aquí.",
   "client.notificationTitle": "AI WorkDeck · Debida diligencia",
@@ -748,6 +767,7 @@
   "needAccountDesc": "Los equipos están asociados a su cuenta de AI WorkDeck. Conecte una en «Cuenta y Uso» y vuelva aquí."
  },
  "es-ES/vault": {
+  "localAiOnTeam": "• Pida antes a sus compañeros que actualicen AI WorkDeck. Las versiones anteriores no conocen este ajuste y siguen enviando estas notas a la IA en la nube.",
   "obCostOwn": "Usa tu propia cuenta de IA; ese proveedor te cobra y no se usa tu saldo de AI WorkDeck."
  },
  "es-ES/version": {
@@ -835,6 +855,9 @@
   "promptNoModel": "{name} doit être téléchargé (environ {runtime} Mo). Il est stocké dans ~/.aiworkdeck et peut être supprimé depuis Paramètres → Composants.",
   "promptWithModel": "{name} doit être téléchargé (environ {runtime} Mo ; environ {total} Mo avec le modèle). Il est stocké dans ~/.aiworkdeck et peut être supprimé depuis Paramètres → Composants."
  },
+ "fr-FR/connectionCheck": {
+  "itMessage": "Merci d'autoriser sur le réseau de l'entreprise les adresses suivantes, utilisées par AI WorkDeck (HTTPS) :\n{addresses}\nMerci d'autoriser les connexions de longue durée, de ne pas demander de mot de passe de proxy et de ne pas inspecter les connexions chiffrées vers ces adresses."
+ },
  "fr-FR/ddWorkflow": {
   "client.chat.chatInviteCode": "Cette invitation est destinée aux comptes AI WorkDeck. Vous pouvez échanger avec vos avocats dans le chat du projet ici.",
   "client.notificationTitle": "AI WorkDeck · Collaboration de due diligence",
@@ -901,6 +924,7 @@
   "needAccountDesc": "Les équipes sont liées à votre compte AI WorkDeck. Connectez-en un sous « Compte & Utilisation », puis revenez."
  },
  "fr-FR/vault": {
+  "localAiOnTeam": "• Demandez d’abord à vos collègues de mettre à jour AI WorkDeck. Les anciennes versions ne connaissent pas ce réglage et envoient toujours ces notes à l’IA dans le cloud.",
   "obCostOwn": "Utilise votre propre compte d’IA ; ce fournisseur vous facture et votre solde AI WorkDeck n’est pas utilisé."
  },
  "fr-FR/version": {
@@ -988,6 +1012,9 @@
   "promptNoModel": "{name} को डाउनलोड करने की आवश्यकता है (लगभग {runtime} MB)। यह ~/.aiworkdeck के अंतर्गत संग्रहीत होता है और इसे सेटिंग्स → घटक से हटाया जा सकता है।",
   "promptWithModel": "{name} को डाउनलोड करने की आवश्यकता है (लगभग {runtime} MB; मॉडल सहित लगभग {total} MB)। यह ~/.aiworkdeck के अंतर्गत संग्रहीत होता है और इसे सेटिंग्स → घटक से हटाया जा सकता है।"
  },
+ "hi-IN/connectionCheck": {
+  "itMessage": "कृपया कंपनी नेटवर्क पर AI WorkDeck द्वारा उपयोग किए जाने वाले इन पतों की अनुमति दें (HTTPS):\n{addresses}\nकृपया लंबे समय तक चलने वाले कनेक्शन की अनुमति दें, प्रॉक्सी पासवर्ड न माँगें और इन पतों के एन्क्रिप्ट किए गए कनेक्शन की जाँच न करें।"
+ },
  "hi-IN/ddWorkflow": {
   "client.chat.chatInviteCode": "यह आमंत्रण AI WorkDeck खातों के लिए है। आप यहाँ परियोजना चैट में अपने वकीलों से बात कर सकते हैं।",
   "client.notificationTitle": "AI WorkDeck · ड्यू डिलिजेंस",
@@ -1054,6 +1081,7 @@
   "needAccountDesc": "टीमें आपके AI WorkDeck खाते से जुड़ी होती हैं। \"खाता और शेष राशि\" के अंतर्गत एक खाता कनेक्ट करें, फिर वापस आएं।"
  },
  "hi-IN/vault": {
+  "localAiOnTeam": "• पहले सहकर्मियों से AI WorkDeck अपडेट करने को कहें। पुराने संस्करण इस सेटिंग को नहीं पहचानते और ये नोट्स क्लाउड AI को भेजते रहते हैं।",
   "obCostOwn": "आपके अपने AI खाते का उपयोग होगा; शुल्क वही प्रदाता लेगा और आपका AI WorkDeck बैलेंस इस्तेमाल नहीं होगा।"
  },
  "hi-IN/version": {
@@ -1141,6 +1169,9 @@
   "promptNoModel": "{name} perlu diunduh (sekitar {runtime} MB). Disimpan di ~/.aiworkdeck dan dapat dihapus melalui Pengaturan → Komponen.",
   "promptWithModel": "{name} perlu diunduh (sekitar {runtime} MB; sekitar {total} MB termasuk model). Disimpan di ~/.aiworkdeck dan dapat dihapus melalui Pengaturan → Komponen."
  },
+ "id-ID/connectionCheck": {
+  "itMessage": "Harap izinkan alamat berikut yang digunakan oleh AI WorkDeck di jaringan perusahaan (HTTPS):\n{addresses}\nHarap izinkan koneksi yang berlangsung lama, jangan meminta kata sandi proksi, dan jangan memeriksa koneksi terenkripsi ke alamat-alamat ini."
+ },
  "id-ID/ddWorkflow": {
   "client.chat.chatInviteCode": "Undangan ini untuk akun AI WorkDeck. Anda dapat berbicara dengan pengacara Anda di obrolan proyek di sini.",
   "client.notificationTitle": "AI WorkDeck · Uji tuntas",
@@ -1207,6 +1238,7 @@
   "needAccountDesc": "Tim terhubung ke akun AI WorkDeck Anda. Hubungkan akun di menu \"Akun & saldo\", lalu kembali ke sini."
  },
  "id-ID/vault": {
+  "localAiOnTeam": "• Minta rekan kerja memperbarui AI WorkDeck lebih dulu. Versi lama tidak mengenal pengaturan ini dan tetap mengirim catatan ini ke AI cloud.",
   "obCostOwn": "Menggunakan akun AI Anda sendiri; penyedia itu yang menagih Anda, dan saldo AI WorkDeck tidak dipakai."
  },
  "id-ID/version": {
@@ -1294,6 +1326,9 @@
   "promptNoModel": "È necessario scaricare {name} (circa {runtime} MB). Viene salvato in ~/.aiworkdeck e può essere rimosso da Impostazioni → Componenti.",
   "promptWithModel": "È necessario scaricare {name} (circa {runtime} MB; circa {total} MB incluso il modello). Viene salvato in ~/.aiworkdeck e può essere rimosso da Impostazioni → Componenti."
  },
+ "it-IT/connectionCheck": {
+  "itMessage": "Si prega di consentire sulla rete aziendale i seguenti indirizzi utilizzati da AI WorkDeck (HTTPS):\n{addresses}\nSi prega di consentire le connessioni di lunga durata, di non richiedere una password del proxy e di non ispezionare le connessioni crittografate verso questi indirizzi."
+ },
  "it-IT/ddWorkflow": {
   "client.chat.chatInviteCode": "Questo invito è destinato agli account AI WorkDeck. Qui puoi parlare con i tuoi avvocati nella chat del progetto.",
   "client.notificationTitle": "AI WorkDeck · Verifica di due diligence",
@@ -1360,6 +1395,7 @@
   "needAccountDesc": "I team sono associati al tuo account AI WorkDeck. Collegane uno in \"Account e saldo\", poi torna qui."
  },
  "it-IT/vault": {
+  "localAiOnTeam": "• Chieda prima ai colleghi di aggiornare AI WorkDeck. Le versioni precedenti non conoscono questa impostazione e continuano a inviare queste note all’IA nel cloud.",
   "obCostOwn": "Usa il tuo account IA; il costo ti viene addebitato da quel fornitore e il saldo AI WorkDeck non viene usato."
  },
  "it-IT/version": {
@@ -1447,6 +1483,9 @@
   "promptNoModel": "{name} のダウンロードが必要です（約 {runtime} MB）。~/.aiworkdeck に保存され、「設定 → コンポーネント」から削除できます。",
   "promptWithModel": "{name} のダウンロードが必要です（約 {runtime} MB、モデルを含めると約 {total} MB）。~/.aiworkdeck に保存され、「設定 → コンポーネント」から削除できます。"
  },
+ "ja-JP/connectionCheck": {
+  "itMessage": "社内ネットワークで、AI WorkDeck が使用する次のアドレス（HTTPS）を許可してください：\n{addresses}\n長時間続く接続を許可し、プロキシのパスワードを求めず、これらのアドレスの暗号化された通信を検査しないよう設定してください。"
+ },
  "ja-JP/ddWorkflow": {
   "client.chat.chatInviteCode": "この招待コードは AI WorkDeck アカウント用です。ここではプロジェクトチャットで弁護士とやり取りできます。",
   "client.notificationTitle": "AI WorkDeck · デューデリジェンス",
@@ -1513,6 +1552,7 @@
   "needAccountDesc": "チーム機能は AI WorkDeck アカウントに紐づきます。「アカウントと使用量」で接続してから戻ってきてください。"
  },
  "ja-JP/vault": {
+  "localAiOnTeam": "• 先に同僚に AI WorkDeck を更新してもらってください。旧バージョンはこの設定を認識せず、これらのノートをクラウド AI に送信します。",
   "obCostOwn": "ご自身の AI アカウントを使用します。料金はその提供元から請求され、AI WorkDeck の残高は使われません。"
  },
  "ja-JP/version": {
@@ -1600,6 +1640,9 @@
   "promptNoModel": "{name} 다운로드가 필요합니다(약 {runtime} MB). ~/.aiworkdeck에 저장되며 설정 → 구성 요소에서 제거할 수 있습니다.",
   "promptWithModel": "{name} 다운로드가 필요합니다(약 {runtime} MB, 모델 포함 약 {total} MB). ~/.aiworkdeck에 저장되며 설정 → 구성 요소에서 제거할 수 있습니다."
  },
+ "ko-KR/connectionCheck": {
+  "itMessage": "회사 네트워크에서 AI WorkDeck이(가) 사용하는 다음 주소(HTTPS)를 허용해 주세요:\n{addresses}\n오래 유지되는 연결을 허용하고, 프록시 비밀번호를 요구하지 않으며, 이 주소의 암호화된 연결을 검사하지 않도록 설정해 주세요."
+ },
  "ko-KR/ddWorkflow": {
   "client.chat.chatInviteCode": "이 초대 코드는 AI WorkDeck 계정용입니다. 여기에서는 프로젝트 채팅으로 변호사와 대화할 수 있습니다.",
   "client.notificationTitle": "AI WorkDeck · 실사 협업",
@@ -1666,6 +1709,7 @@
   "needAccountDesc": "팀은 AI WorkDeck 계정에 연결됩니다. '계정 및 잔액'에서 계정을 연결한 후 돌아오세요."
  },
  "ko-KR/vault": {
+  "localAiOnTeam": "• 먼저 동료에게 AI WorkDeck 업데이트를 요청하세요. 이전 버전은 이 설정을 인식하지 못해 이 노트를 계속 클라우드 AI로 보냅니다.",
   "obCostOwn": "내 AI 계정을 사용합니다. 요금은 해당 제공업체가 청구하며 AI WorkDeck 잔액은 사용되지 않습니다."
  },
  "ko-KR/version": {
@@ -1753,6 +1797,9 @@
   "promptNoModel": "{name} perlu dimuat turun (kira-kira {runtime} MB). Ia disimpan di bawah ~/.aiworkdeck dan boleh dibuang melalui Tetapan → Komponen.",
   "promptWithModel": "{name} perlu dimuat turun (kira-kira {runtime} MB; kira-kira {total} MB termasuk model). Ia disimpan di bawah ~/.aiworkdeck dan boleh dibuang melalui Tetapan → Komponen."
  },
+ "ms-MY/connectionCheck": {
+  "itMessage": "Sila benarkan alamat berikut yang digunakan oleh AI WorkDeck pada rangkaian syarikat (HTTPS):\n{addresses}\nSila benarkan sambungan yang berpanjangan, jangan minta kata laluan proksi, dan jangan periksa sambungan yang disulitkan ke alamat ini."
+ },
  "ms-MY/ddWorkflow": {
   "client.chat.chatInviteCode": "Jemputan ini untuk akaun AI WorkDeck. Anda boleh berbincang dengan peguam anda dalam sembang projek di sini.",
   "client.notificationTitle": "AI WorkDeck · Usaha wajar",
@@ -1819,6 +1866,7 @@
   "needAccountDesc": "Pasukan berada pada akaun AI WorkDeck anda. Sambungkan akaun di bawah \"Akaun & baki\", kemudian kembali ke sini."
  },
  "ms-MY/vault": {
+  "localAiOnTeam": "• Minta rakan sekerja mengemas kini AI WorkDeck dahulu. Versi lama tidak mengenali tetapan ini dan masih menghantar nota ini kepada AI awan.",
   "obCostOwn": "Menggunakan akaun AI anda sendiri; penyedia itu yang mengenakan bayaran, dan baki AI WorkDeck tidak digunakan."
  },
  "ms-MY/version": {
@@ -1906,6 +1954,9 @@
   "promptNoModel": "{name} moet worden gedownload (ongeveer {runtime} MB). Het wordt opgeslagen onder ~/.aiworkdeck en kan worden verwijderd via Instellingen → Onderdelen.",
   "promptWithModel": "{name} moet worden gedownload (ongeveer {runtime} MB; ongeveer {total} MB inclusief het model). Het wordt opgeslagen onder ~/.aiworkdeck en kan worden verwijderd via Instellingen → Onderdelen."
  },
+ "nl-NL/connectionCheck": {
+  "itMessage": "Sta op het bedrijfsnetwerk de volgende adressen toe die AI WorkDeck gebruikt (HTTPS):\n{addresses}\nSta langdurige verbindingen toe, vraag niet om een proxywachtwoord en inspecteer geen versleutelde verbindingen met deze adressen."
+ },
  "nl-NL/ddWorkflow": {
   "client.chat.chatInviteCode": "Deze uitnodiging is bedoeld voor AI WorkDeck-accounts. U kunt hier in de projectchat met uw advocaten praten.",
   "client.notificationTitle": "AI WorkDeck · Due diligence-onderzoek",
@@ -1972,6 +2023,7 @@
   "needAccountDesc": "Teams zijn gekoppeld aan uw AI WorkDeck-account. Koppel een account onder \"Account & Gebruik\" en kom daarna terug."
  },
  "nl-NL/vault": {
+  "localAiOnTeam": "• Vraag collega’s eerst AI WorkDeck bij te werken. Oudere versies kennen deze instelling niet en sturen deze notities nog steeds naar cloud-AI.",
   "obCostOwn": "Gebruikt je eigen AI-account; die aanbieder brengt de kosten in rekening en je AI WorkDeck-saldo wordt niet gebruikt."
  },
  "nl-NL/version": {
@@ -2059,6 +2111,9 @@
   "promptNoModel": "{name} precisa ser baixado (cerca de {runtime} MB). Ele fica armazenado em ~/.aiworkdeck e pode ser removido em Configurações → Componentes.",
   "promptWithModel": "{name} precisa ser baixado (cerca de {runtime} MB; cerca de {total} MB incluindo o modelo). Ele fica armazenado em ~/.aiworkdeck e pode ser removido em Configurações → Componentes."
  },
+ "pt-BR/connectionCheck": {
+  "itMessage": "Liberem na rede da empresa os seguintes endereços usados pelo AI WorkDeck (HTTPS):\n{addresses}\nPermitam conexões de longa duração, não exijam senha de proxy e não inspecionem conexões criptografadas com esses endereços."
+ },
  "pt-BR/ddWorkflow": {
   "client.chat.chatInviteCode": "Este convite é para contas do AI WorkDeck. Aqui você pode conversar com seus advogados no chat do projeto.",
   "client.notificationTitle": "AI WorkDeck · Diligência prévia",
@@ -2125,6 +2180,7 @@
   "needAccountDesc": "As equipes fazem parte da sua conta AI WorkDeck. Conecte uma em \"Conta e Uso\" e volte aqui."
  },
  "pt-BR/vault": {
+  "localAiOnTeam": "• Peça antes aos colegas que atualizem o AI WorkDeck. Versões antigas não conhecem esta configuração e continuam enviando estas notas à IA na nuvem.",
   "obCostOwn": "Usa a sua própria conta de IA; esse provedor faz a cobrança e seu saldo do AI WorkDeck não é usado."
  },
  "pt-BR/version": {
@@ -2212,6 +2268,9 @@
   "promptNoModel": "Требуется скачать компонент «{name}» (около {runtime} МБ). Он сохраняется в ~/.aiworkdeck и может быть удалён в разделе «Настройки → Компоненты».",
   "promptWithModel": "Требуется скачать компонент «{name}» (около {runtime} МБ; около {total} МБ вместе с моделью). Он сохраняется в ~/.aiworkdeck и может быть удалён в разделе «Настройки → Компоненты»."
  },
+ "ru-RU/connectionCheck": {
+  "itMessage": "Пожалуйста, разрешите в сети компании следующие адреса, которые использует AI WorkDeck (HTTPS):\n{addresses}\nПожалуйста, разрешите длительные соединения, не требуйте пароль прокси-сервера и не проверяйте зашифрованные соединения с этими адресами."
+ },
  "ru-RU/ddWorkflow": {
   "client.chat.chatInviteCode": "Это приглашение предназначено для учётных записей AI WorkDeck. Здесь вы можете общаться со своими юристами в чате проекта.",
   "client.notificationTitle": "AI WorkDeck · Комплексная проверка",
@@ -2278,6 +2337,7 @@
   "needAccountDesc": "Команды привязаны к аккаунту AI WorkDeck. Подключите аккаунт в разделе «Аккаунт и баланс» и вернитесь сюда."
  },
  "ru-RU/vault": {
+  "localAiOnTeam": "• Сначала попросите коллег обновить AI WorkDeck. Старые версии не знают этой настройки и по-прежнему отправляют эти заметки облачному ИИ.",
   "obCostOwn": "Используется ваш собственный аккаунт ИИ; оплату берёт этот поставщик, баланс AI WorkDeck не расходуется."
  },
  "ru-RU/version": {
@@ -2365,6 +2425,9 @@
   "promptNoModel": "ต้องดาวน์โหลด {name} (ประมาณ {runtime} MB) โดยจะจัดเก็บไว้ที่ ~/.aiworkdeck และสามารถลบออกได้ที่ การตั้งค่า → คอมโพเนนต์",
   "promptWithModel": "ต้องดาวน์โหลด {name} (ประมาณ {runtime} MB และประมาณ {total} MB เมื่อรวมโมเดล) โดยจะจัดเก็บไว้ที่ ~/.aiworkdeck และสามารถลบออกได้ที่ การตั้งค่า → คอมโพเนนต์"
  },
+ "th-TH/connectionCheck": {
+  "itMessage": "โปรดอนุญาตที่อยู่ต่อไปนี้ซึ่ง AI WorkDeck ใช้งานบนเครือข่ายบริษัท (HTTPS):\n{addresses}\nโปรดอนุญาตการเชื่อมต่อที่เปิดค้างไว้เป็นเวลานาน ไม่ต้องขอรหัสผ่านพร็อกซี และไม่ตรวจสอบการเชื่อมต่อที่เข้ารหัสไปยังที่อยู่เหล่านี้"
+ },
  "th-TH/ddWorkflow": {
   "client.chat.chatInviteCode": "คำเชิญนี้สำหรับบัญชี AI WorkDeck คุณสามารถคุยกับทนายความของคุณในแชตโครงการได้ที่นี่",
   "client.notificationTitle": "AI WorkDeck · การตรวจสอบสถานะกิจการ",
@@ -2431,6 +2494,7 @@
   "needAccountDesc": "ทีมจะผูกอยู่กับบัญชี AI WorkDeck ของคุณ โปรดเชื่อมต่อบัญชีในส่วน \"บัญชีและยอดคงเหลือ\" แล้วกลับมาที่นี่อีกครั้ง"
  },
  "th-TH/vault": {
+  "localAiOnTeam": "• โปรดให้เพื่อนร่วมงานอัปเดต AI WorkDeck ก่อน เวอร์ชันเก่าไม่รู้จักการตั้งค่านี้และยังส่งบันทึกเหล่านี้ไปยัง AI บนคลาวด์",
   "obCostOwn": "ใช้บัญชี AI ของคุณเอง ผู้ให้บริการรายนั้นเป็นผู้เรียกเก็บเงิน และไม่ใช้ยอดเงินใน AI WorkDeck"
  },
  "th-TH/version": {
@@ -2518,6 +2582,9 @@
   "promptNoModel": "{name} indirilmelidir (yaklaşık {runtime} MB). ~/.aiworkdeck altında saklanır ve Ayarlar → Bileşenler bölümünden kaldırılabilir.",
   "promptWithModel": "{name} indirilmelidir (yaklaşık {runtime} MB; model dahil yaklaşık {total} MB). ~/.aiworkdeck altında saklanır ve Ayarlar → Bileşenler bölümünden kaldırılabilir."
  },
+ "tr-TR/connectionCheck": {
+  "itMessage": "Lütfen şirket ağında AI WorkDeck tarafından kullanılan aşağıdaki adreslere izin verin (HTTPS):\n{addresses}\nLütfen uzun süren bağlantılara izin verin, ara sunucu parolası istemeyin ve bu adreslere giden şifreli bağlantıları incelemeyin."
+ },
  "tr-TR/ddWorkflow": {
   "client.chat.chatInviteCode": "Bu davet AI WorkDeck hesapları içindir. Burada proje sohbetinde avukatlarınızla konuşabilirsiniz.",
   "client.notificationTitle": "AI WorkDeck · Hukuki inceleme",
@@ -2584,6 +2651,7 @@
   "needAccountDesc": "Ekipler AI WorkDeck hesabınıza bağlıdır. \"Hesap ve bakiye\" altından bir hesap bağlayıp geri dönün."
  },
  "tr-TR/vault": {
+  "localAiOnTeam": "• Önce iş arkadaşlarınızdan AI WorkDeck uygulamasını güncellemelerini isteyin. Eski sürümler bu ayarı tanımaz ve bu notları bulut yapay zekâsına göndermeyi sürdürür.",
   "obCostOwn": "Kendi yapay zeka hesabınız kullanılır; ücreti o sağlayıcı alır, AI WorkDeck bakiyeniz kullanılmaz."
  },
  "tr-TR/version": {
@@ -2671,6 +2739,9 @@
   "promptNoModel": "Cần tải xuống {name} (khoảng {runtime} MB). Dữ liệu được lưu tại ~/.aiworkdeck và có thể gỡ bỏ trong Cài đặt → Thành phần.",
   "promptWithModel": "Cần tải xuống {name} (khoảng {runtime} MB; khoảng {total} MB nếu tính cả mô hình). Dữ liệu được lưu tại ~/.aiworkdeck và có thể gỡ bỏ trong Cài đặt → Thành phần."
  },
+ "vi-VN/connectionCheck": {
+  "itMessage": "Vui lòng cho phép các địa chỉ sau mà AI WorkDeck sử dụng trên mạng công ty (HTTPS):\n{addresses}\nVui lòng cho phép các kết nối kéo dài, không yêu cầu mật khẩu proxy và không kiểm tra kết nối được mã hóa đến các địa chỉ này."
+ },
  "vi-VN/ddWorkflow": {
   "client.chat.chatInviteCode": "Lời mời này dành cho tài khoản AI WorkDeck. Bạn có thể trao đổi với luật sư trong cuộc trò chuyện dự án tại đây.",
   "client.notificationTitle": "AI WorkDeck · Thẩm định pháp lý",
@@ -2737,6 +2808,7 @@
   "needAccountDesc": "Nhóm được gắn với tài khoản AI WorkDeck của bạn. Hãy kết nối tài khoản trong mục \"Tài khoản & Mức dùng\" rồi quay lại đây."
  },
  "vi-VN/vault": {
+  "localAiOnTeam": "• Hãy đề nghị đồng nghiệp cập nhật AI WorkDeck trước. Phiên bản cũ không biết thiết lập này và vẫn gửi các ghi chú này cho AI trên đám mây.",
   "obCostOwn": "Dùng tài khoản AI của chính bạn; nhà cung cấp đó tính phí và số dư AI WorkDeck không bị trừ."
  },
  "vi-VN/version": {
@@ -2820,6 +2892,9 @@
   "promptNoModel": "需要下载“{name}”（约 {runtime} MB）。落盘于 ~/.aiworkdeck，可在“设置 → 组件管理”卸载释放。",
   "promptWithModel": "需要下载“{name}”（约 {runtime} MB；含模型约 {total} MB）。落盘于 ~/.aiworkdeck，可在“设置 → 组件管理”卸载释放。"
  },
+ "zh-CN/connectionCheck": {
+  "itMessage": "请在公司网络中放行 AI WorkDeck 使用的以下地址（HTTPS）：\n{addresses}\n请允许长时间不断开的连接，不要求代理密码，也不要检查这些地址的加密连接。"
+ },
  "zh-CN/ddWorkflow": {
   "client.chat.chatInviteCode": "此邀请码用于 AI WorkDeck 账户；你可以在这里的项目沟通里与律师交流。",
   "client.notificationTitle": "AI WorkDeck · 尽调协作",
@@ -2888,6 +2963,7 @@
   "needAccountDesc": "团队挂在 AI WorkDeck 账户上。到“账户与余额”连接账户后再回来。"
  },
  "zh-CN/vault": {
+  "localAiOnTeam": "• 请让同事先升级 AI WorkDeck。旧版本不认识这项设置，仍会把这些笔记发给云端 AI。",
   "obCostOwn": "用你自己的 AI 账户整理，费用由那一家收取，不扣 AI WorkDeck 余额。"
  },
  "zh-CN/version": {
@@ -2971,6 +3047,9 @@
   "promptNoModel": "需要下載「{name}」（約 {runtime} MB）。落盤於 ~/.aiworkdeck，可在「設定 → 元件管理」解除安裝釋放。",
   "promptWithModel": "需要下載「{name}」（約 {runtime} MB；含模型約 {total} MB）。落盤於 ~/.aiworkdeck，可在「設定 → 元件管理」解除安裝釋放。"
  },
+ "zh-TW/connectionCheck": {
+  "itMessage": "請在公司網路中放行 AI WorkDeck 使用的以下位址（HTTPS）：\n{addresses}\n請允許長時間不中斷的連線，不要求代理伺服器密碼，也不要檢查這些位址的加密連線。"
+ },
  "zh-TW/ddWorkflow": {
   "client.chat.chatInviteCode": "此邀請碼用於 AI WorkDeck 帳戶；你可以在這裡的專案溝通中與律師交流。",
   "client.notificationTitle": "AI WorkDeck · 盡調協作",
@@ -3039,6 +3118,7 @@
   "needAccountDesc": "團隊掛在 AI WorkDeck 帳戶上。到「帳戶與餘額」連線帳戶後再回來。"
  },
  "zh-TW/vault": {
+  "localAiOnTeam": "• 請讓同事先升級 AI WorkDeck。舊版本不認識這項設定，仍會把這些筆記傳送給雲端 AI。",
   "obCostOwn": "用你自己的 AI 帳戶整理，費用由那一家收取，不扣 AI WorkDeck 餘額。"
  },
  "zh-TW/version": {
