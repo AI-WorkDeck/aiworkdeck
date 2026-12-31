@@ -164,6 +164,7 @@ export default {
   "keepEditing": "संपादन जारी रखें",
   "pdfExporting": "PDF निर्यात हो रहा है…",
   "pdfExported": "PDF निर्यात किया गया: {name}",
+  "pdfHeaderPicturesNote": "(हेडर या फ़ुटर का चित्र टेक्स्ट को ढक सकता है, कृपया PDF जाँच लें)",
   "pdfExportFailed": "PDF निर्यात विफल: {reason}",
   "saveCopyAs": "इस रूप में सहेजें…",
   "savedCopyAs": "एक प्रति सहेजी गई: {name} (प्रोजेक्ट फ़ाइल अभी भी अद्यतन नहीं है)",

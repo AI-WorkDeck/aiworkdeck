@@ -164,6 +164,7 @@ export default {
   "keepEditing": "مواصلة التحرير",
   "pdfExporting": "جارٍ تصدير PDF…",
   "pdfExported": "تم تصدير PDF: {name}",
+  "pdfHeaderPicturesNote": "(قد تغطي صورة في رأس الصفحة أو تذييلها النص، يُرجى مراجعة ملف PDF)",
   "pdfExportFailed": "فشل تصدير PDF: {reason}",
   "saveCopyAs": "حفظ باسم…",
   "savedCopyAs": "تم حفظ نسخة: {name} (ملف المشروع الأصلي لم يُحدَّث بعد)",

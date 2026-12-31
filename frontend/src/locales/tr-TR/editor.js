@@ -164,6 +164,7 @@ export default {
   "keepEditing": "Düzenlemeye Devam Et",
   "pdfExporting": "PDF dışa aktarılıyor…",
   "pdfExported": "PDF dışa aktarıldı: {name}",
+  "pdfHeaderPicturesNote": "(üst bilgi veya alt bilgideki bir resim metni kapatabilir, lütfen PDF’yi kontrol edin)",
   "pdfExportFailed": "PDF dışa aktarma başarısız: {reason}",
   "saveCopyAs": "Farklı Kaydet…",
   "savedCopyAs": "Kopya kaydedildi: {name} (proje dosyası henüz güncellenmedi)",
