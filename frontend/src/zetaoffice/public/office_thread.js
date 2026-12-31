@@ -11688,6 +11688,36 @@ const EXEC = {
       try{if(isImpressDoc() && xModel.getPresentation().isRunning())xModel.getPresentation().end();}catch(_){}
       try{restoreSlideShowView();}catch(_){}
     }
+    // Open-time baseline (dev-board#2775): the host asks for it on a writable docx. The export runs inside this command,
+    // after the load-time normalisation and before the modify listener and ui_ready, so it holds no user edit: keys
+    // queued by the IME overlay run after this command. The host compares it with the file on disk.
+    let baseline = null;
+    let baselineOnThisLoad = false; // file path only: a stream fallback gives the host no verdict ('none')
+    const takeBaseline = () => {
+      const t0 = performance.now();
+      const shape = (r) => {
+        const ms = Math.round(performance.now() - t0);
+        if (!r || !r.success || !r.bytes) return { baselineError: (r && (r.message || r.code)) || 'baseline export failed', baselineMs: ms };
+        return Object.assign({ baselineBytes: r.bytes, baselineMs: ms }, r.revisionMarks ? { baselineRevisionMarks: r.revisionMarks } : {},
+          r.revisionsHiddenInSettings ? { baselineRevisionsHiddenInSettings: true } : {});
+      };
+      try {
+        let r;
+        // Keys still queued belong after this load: the export must not drain them into the baseline.
+        const keysPending = nativeKeysPending;
+        nativeKeysPending = false;
+        try { r = EXEC.export_document({ name: name, fileType: 'docx', revisionMarks: true }); }
+        finally { nativeKeysPending = nativeKeysPending || keysPending; }
+        if (r && typeof r.then === 'function') return r.then(shape, (e) => ({ baselineError: errStr(e), baselineMs: Math.round(performance.now() - t0) }));
+        return shape(r);
+      } catch (e) { return { baselineError: errStr(e), baselineMs: Math.round(performance.now() - t0) }; }
+    };
+    // The bytes are taken synchronously in takeBaseline; only the recompression of rewritten parts may be async.
+    const withBaseline = (res) => {
+      if (!baseline) return res;
+      if (typeof baseline.then === 'function') return baseline.then((b) => Object.assign(res, b));
+      return Object.assign(res, baseline);
+    };
     // Retarget the worker's model/controller onto a freshly-loaded component.
     const retarget = (loaded) => {
       const previous = xModel;
@@ -11738,6 +11768,7 @@ const EXEC = {
       // Input typed into the previous model is not this model's: a settle must not report it as a change of the new
       // document (a reload after discarding changes would otherwise save the file just opened, #2738 F2).
       inputSinceExport = false;
+      if (p && p.baseline === true && baselineOnThisLoad && !blank && ext === 'docx' && !formatReadOnlyReason && isWriterDoc()) baseline = takeBaseline();
       // 监听器放到规范化与清标志之后再装（台账 B10）：装早了，上面这些装载期改动（修订开关、
       // 显示模式、锚点清场；旧版 Word 2/6、Excel 5/95 导入时尤其多）会先向宿主报一声 modified，
       // 宿主若恰好已就绪就标脏、自动保存，把只是打开的原件按新格式写回磁盘。
@@ -11799,9 +11830,10 @@ const EXEC = {
       if (loaded) {
         try { if (ext === 'docx') applyWordDefaults(loaded, wordDefaults); } catch (e) { log('applyWordDefaults: ' + errStr(e)); }
         try { if (ext === 'docx') recordStatedDocx(loaded, url); } catch (e) { statedDocx = null; log('recordStatedDocx: ' + errStr(e)); }
+        baselineOnThisLoad = true;
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via file)');
-        return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq };
+        return withBaseline({ success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq });
       }
       errs.push('file: loadComponentFromURL returned null');
     } catch (e) { errs.push('file: ' + errStr(e)); }
@@ -11825,7 +11857,7 @@ const EXEC = {
         } else if (ext === 'docx') log('load_document: 原文件没能写进 MEMFS，不补 Word 缺省 / original not in MEMFS, Word defaults not applied');
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via stream)');
-        return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq };
+        return withBaseline({ success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq });
       }
       errs.push('stream: loadComponentFromURL returned null');
     } catch (e) { errs.push('stream: ' + errStr(e)); }
