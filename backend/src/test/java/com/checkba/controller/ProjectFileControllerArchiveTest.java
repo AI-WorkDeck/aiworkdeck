@@ -149,7 +149,6 @@ class ProjectFileControllerArchiveTest {
             auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(1L);
             when(projectMemberService.hasReadPermission(1L, 1L)).thenReturn(true);
             when(projectMemberService.hasWritePermission(1L, 1L)).thenReturn(true);
-            when(projectMemberService.hasCleanupPermission(1L, 1L)).thenReturn(true);
             when(projectFileService.getFile(10L)).thenReturn(archive(1L));
             java.util.List<org.junit.jupiter.api.function.Executable> requests = java.util.List.of(
                     () -> controller.extractArchive(1L, 10L, "sess"),
