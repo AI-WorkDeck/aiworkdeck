@@ -345,6 +345,7 @@ import { guestPointToHost } from '@/utils/insightPopup.js'
 import { alignProvenance, provenanceSummary } from '@/utils/provenanceAlign.js'
 import { localContentUrl, localContentCapability, observeLocalContentBackend, downloadLocalContent, createLocalContentSave, saveLocalContent, cancelLocalContent } from '@/utils/localContentProtocol.js'
 import { resolveDocumentSaveOperation } from '@/utils/checkpointSaveBarrier.js'
+import { runCommandById } from '@/utils/appMenuBridge.js'
 
 let seq = 0
 
@@ -2618,6 +2619,12 @@ export default {
           // Cmd/Ctrl+S（WASM 覆盖层与原生输入同一条）：与「重试保存」同一路径，退避等待或暂停中也立即保存。
           // An explicit save commits an Excel cell still being typed into, the way Enter does (dev-board#2825).
           this.retrySave({ commitCell: true })
+        } else if (msg.type === 'tab-cycle') {
+          // Ctrl+Alt+←/→ (Cmd+Option on mac) typed in the document body: the same command as the Go menu item
+          // (dev-board#3089); only the shown document's editor may switch tabs
+          if (this.active !== false) {
+            Promise.resolve(runCommandById(Number(msg.step) < 0 ? 'go.prevTab' : 'go.nextTab')).catch(() => {})
+          }
         } else if (msg.type === 'cell-edit') {
           // dev-board#2825: a Calc cell holds typed input the model does not have yet (Calc reports no change then, so
           // an autosave has nothing to save): never "saved" while it does
