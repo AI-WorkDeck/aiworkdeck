@@ -148,10 +148,10 @@ ProjectFileContentService 7
 ProjectFilePdfLocateController 1
 ProjectFilePdfService 3
 ProjectObjectTransferService 5
-ProjectRepoService 14
+ProjectRepoService 13
 PluginCaseFiles 1
-ProjectCleanupService 1
-ProjectService 1
+DeletedCaseRepoScan 2
+OwnedTree 2
 ProvenanceService 1
 RepoGcStamp 6
 RetainedOriginalStore 14

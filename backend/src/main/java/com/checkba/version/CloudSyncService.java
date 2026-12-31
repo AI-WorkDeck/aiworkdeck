@@ -743,7 +743,13 @@ public class CloudSyncService {
         } catch (Exception e) {
             log.warn("接入失败清理本地项目行失败: project={}", localProjectId, e);
         }
-        if (!gitDirExisted) deleteDirectoryQuietly(localProjectId, gitDir);
+        if (!gitDirExisted) {
+            try {
+                com.checkba.storage.OwnedTree.delete(gitDir);
+            } catch (IOException e) {
+                log.warn("接入失败清理版本库失败: project={}, dir={}", localProjectId, gitDir, e);
+            }
+        }
         if (target != null && !target.created()) {
             // 用户自己选的、原本就存在的空文件夹：清掉取回写进去的东西，文件夹本身留着
             deleteChildrenQuietly(localProjectId, workTree);
