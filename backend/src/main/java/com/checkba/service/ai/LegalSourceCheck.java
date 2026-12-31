@@ -537,12 +537,16 @@ public final class LegalSourceCheck {
     }
 
     /**
-     * 回执里一条记录的抬头「《法名》第N条」「《法名》第N条之一」：在一行开头（可带序号、【…】），紧跟在引号、JSON 里的 \\n 后面，或整份回执开头一个「查询结果：」这样的短标签之后。
-     * 正文中间顺带提到的「参照《民法典》第四十七条」不是抬头。
+     * 回执里一条记录的抬头「《法名》第N条」「《法名》第N条之一」：在一行开头（可带「1.」「（一）」「一、」这样的序号、【…】），
+     * 在 JSON 里一个字段值的开头或 \\n 后面，或整份回执开头一个「查询结果：」这样的短标签之后。
+     * 正文中间顺带提到的「参照《民法典》第四十七条」「关联引文："《民法典》第四十七条"」不是抬头（#2924 r12 BLOCKING 1、2）。
+     * 抬头前只跳过同一行的空白，不跨行回退（#2924 r12 SHOULD 1）。
      */
     private static final Pattern HEADED_LAW_ARTICLE = Pattern.compile(
             "(?m)(?:\\A[\\s　]*[^\\n《》：:。，,；;“”\"]{0,12}[：:][\\s　]*"
-                    + "|(?:^|(?<=[\"\\n]|\\\\n))[\\s　]*(?:\\d{1,3}[.、．)）]\\s*)?(?:【[^】\\n]{0,30}】)?[\\s　]*)《([^《》\\n]{1,60})》[\\s　]*"
+                    + "|(?:^|(?<=\"[ \\t]{0,4}:[ \\t]{0,4}\"|[\\[,{][ \\t]{0,4}\")|(?<=\\\\n))[ \\t　]*"
+                    + "(?:(?:\\d{1,3}[.、．)）]|[（(][一二三四五六七八九十\\d]{1,3}[)）]|[一二三四五六七八九十]{1,3}[、．.])[ \\t　]*)?"
+                    + "(?:【[^】\\n]{0,30}】)?[ \\t　]*)《([^《》\\n]{1,60})》[\\s　]*"
                     + "第\\s*([零〇一二三四五六七八九十百千万两0-9０-９]{1,8})\\s*条(?:\\s*之\\s*([一二三四五六七八九十0-9０-９]{1,3})(?![般些切定种个]))?");
 
     private static final Pattern QUERIED_NUMBER = Pattern.compile(
@@ -570,6 +574,7 @@ public final class LegalSourceCheck {
     /**
      * 单条查询的回执里法名（按 {@link #norm} 归一、{@link #sameLaw} 比较，英文名一概不认）与条号（之几也要一样）都对上的那一条记录：
      * 从它的抬头到下一条记录的抬头。没有这样一条返回 null；别的记录写着同一条号、法名不同的，不影响这一条，也不取它的文字。
+     * 这一条前面已有别的法的抬头时也返回 null：分不清它是另一条记录，还是那部法的正文里另起一行引的（#2924 r12 BLOCKING 1）。
      */
     static String matchingRecord(String law, String key, String output) {
         if (law == null || key == null || output == null || ascii(law)) return null;
@@ -577,7 +582,8 @@ public final class LegalSourceCheck {
         for (Matcher m = HEADED_LAW_ARTICLE.matcher(output); m.find(); ) {
             if (start >= 0) return output.substring(start, m.start());
             String named = norm(m.group(1));
-            if (key.equals(articleKey(m.group(2), m.group(3))) && !ascii(named) && sameLaw(law, named)) start = m.start();
+            if (ascii(named) || !sameLaw(law, named)) return null;
+            if (key.equals(articleKey(m.group(2), m.group(3)))) start = m.start();
         }
         return start >= 0 ? output.substring(start) : null;
     }
@@ -1172,10 +1178,20 @@ public final class LegalSourceCheck {
         if (i.article() == null) return i.lpr() ? d.lpr().contains(i.value()) : d.rates().stream().anyMatch(r -> sameRate(i.value(), i.slack(), r));
         List<Range> around = d.ranges().stream().filter(r -> r.covers(i.article())).toList();
         if (around.isEmpty() && !d.articles().contains(i.article())) return false;
-        if (i.law() == null || around.stream().anyMatch(r -> r.law() != null && sameLaw(i.law(), r.law()))) return true;
+        if (i.law() == null || around.stream().anyMatch(r -> r.law() != null && sourceSameLaw(i.law(), r.law()))) return true;
         String no = "#" + i.article();
-        if (d.cites().stream().anyMatch(c -> c.endsWith(no) && sameLaw(i.law(), c.substring(0, c.length() - no.length())))) return true;
-        return (d.authority() || new BigDecimal(i.article()).intValue() >= STATUTE_SIZED) && d.laws().stream().anyMatch(l -> sameLaw(i.law(), l));
+        if (d.cites().stream().anyMatch(c -> c.endsWith(no) && sourceSameLaw(i.law(), c.substring(0, c.length() - no.length())))) return true;
+        return (d.authority() || new BigDecimal(i.article()).intValue() >= STATUTE_SIZED) && d.laws().stream().anyMatch(l -> sourceSameLaw(i.law(), l));
+    }
+
+    /** 核对出处时的同一部法：一边是对不上中文的英文名（「Companies Act」）、另一边是中文名，认不准，不算（#2924 r12 BLOCKING 3）。 */
+    private static boolean sourceSameLaw(String a, String b) {
+        return english(a) == english(b) && sameLaw(a, b);
+    }
+
+    /** 英文法名（只有「*」的「解释」不算）。 */
+    private static boolean english(String law) {
+        return !law.replace("*", "").isEmpty() && ascii(law);
     }
 
     private static List<Hit> rates(String s) {

@@ -12,10 +12,10 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * PR #2924 第十一轮复核（dev-board#3050）四个 BLOCKING：单条查询（get_law_article）的回执怎样才算所查那部法、那一条的出处。
+ * PR #2924 第十一、十二轮复核（dev-board#3050）的 BLOCKING：单条查询（get_law_article）的回执怎样才算所查那部法、那一条的出处。
  * 输入照复核报告原样写。条件 1：别的法的条文永远不算所查那部法的出处；分不清时不算。
  */
-@DisplayName("#3050 第十一轮复核：单条查询的法名与条号核对（英文法名、司法解释简称、多条记录、之一）")
+@DisplayName("#3050 第十一、十二轮复核：单条查询的法名与条号核对（英文法名、司法解释简称、多条记录、之一、引号与序号）")
 class LawReviewRound12Of3050Test {
 
     private static final String CIVIL_47 = "《中华人民共和国民法典》第四十七条 自然人有下列情形之一的，利害关系人可以向人民法院申请宣告该自然人死亡。";
@@ -81,5 +81,55 @@ class LawReviewRound12Of3050Test {
         assertFalse(backed("按《民法典》第133条处理。", get("{\"title\":\"民法典\",\"number\":\"133\"}", zhi)));
         assertFalse(backed("按《民法典》第133条之一处理。", get("{\"title\":\"民法典\",\"number\":\"133.1\"}", plain)));
         assertTrue(backed("按《民法典》第133条处理。", get("{\"title\":\"民法典\",\"number\":\"133\"}", plain)));
+    }
+
+    @Test
+    @DisplayName("r12 B1：句中 ASCII 引号里提到所查那条，不是记录抬头")
+    void quotedMentionIsNotAHeading() {
+        String reply = COMPANY_47 + "\n关联引文：\"《中华人民共和国民法典》第四十七条\"。后文继续说明公司股东应当按期足额缴纳出资。";
+        assertFalse(backed(A47, get("{\"title\":\"中华人民共和国民法典\",\"number\":\"47\"}", reply)));
+    }
+
+    @Test
+    @DisplayName("r12 B1（JSON）：text 字段里转义换行后一行以所查的法开头，结构化字段却写着别的法：不算")
+    void jsonRecordOfAnotherLawIsNotASource() {
+        // JSON 回执：text 字段里一行以所查的法开头，但这条记录的结构化字段是《公司法》第47条
+        String json = "{\"result\": {\"content\": [{\"text\": \"《中华人民共和国公司法》第四十七条 全体股东认缴的出资额由股东按照公司章程的规定自公司成立之日起五年内缴足。"
+                + "\\n《中华人民共和国民法典》第四十七条 后文继续说明公司股东应当按期足额缴纳出资。\", \"type\": \"text\"}], "
+                + "\"structuredContent\": {\"law_title\": \"中华人民共和国公司法\", \"article_number\": \"47\", "
+                + "\"article_content\": \"第四十七条 全体股东认缴的出资额由股东按照公司章程的规定自公司成立之日起五年内缴足。\"}}}";
+        assertFalse(backed(A47, get("{\"title\":\"中华人民共和国民法典\",\"number\":\"47\"}", json)));
+        // 对照：JSON 字段值开头就是所查那条，照样算
+        String good = "{\"result\": {\"content\": [{\"text\": \"" + CIVIL_47 + "\", \"type\": \"text\"}], "
+                + "\"structuredContent\": {\"law_title\": \"中华人民共和国民法典\", \"article_number\": \"47\"}}}";
+        assertTrue(backed(A47, get("{\"title\":\"中华人民共和国民法典\",\"number\":\"47\"}", good)));
+    }
+
+    @Test
+    @DisplayName("r12 B2：记录前带中文序号「（一）」「一、」：照样是抬头，算出处")
+    void chineseOrdinalBeforeHeading() {
+        assertTrue(backed(A47, get("{\"title\":\"民法典\",\"number\":\"47\"}", "（一）" + CIVIL_47)));
+        assertTrue(backed(A47, get("{\"title\":\"民法典\",\"number\":\"47\"}", "一、" + CIVIL_47)));
+        assertFalse(backed(A47, get("{\"title\":\"民法典\",\"number\":\"47\"}", "（一）" + COMPANY_47)));
+    }
+
+    @Test
+    @DisplayName("r12 B3：回答里未收录的英文法名「Companies Act」不能当成所查的《民法典》")
+    void unknownEnglishLawInAnswerIsNotTheChineseLaw() {
+        var doc = get("{\"title\":\"Civil Code\",\"number\":\"47\"}", CIVIL_47);
+        assertFalse(backed("Article 47 of the Companies Act", doc), String.valueOf(doc));
+        // 对照：收录了的英文名照样算
+        assertTrue(backed("Article 47 of the Civil Code", doc), String.valueOf(doc));
+    }
+
+    @Test
+    @DisplayName("r12 SHOULD 1：记录后面跟十万个空行，找记录抬头不会二次回退")
+    void manyBlankLinesStayFast() {
+        String reply = "《中华人民共和国民法典》第一百三十三条 民事法律行为是民事主体通过意思表示设立、变更、终止民事法律关系的行为。" + "\n".repeat(100_000);
+        long t0 = System.nanoTime();
+        String record = LegalSourceCheck.matchingRecord("民法典", "133", reply);
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        assertEquals(reply, record);
+        assertTrue(ms < 2_000, "took " + ms + " ms");
     }
 }
