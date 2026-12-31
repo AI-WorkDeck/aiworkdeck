@@ -252,4 +252,31 @@ class PlatformAnswerModelTest {
         assertEquals(List.of(OPUS), asked());
         assertEquals(OPUS, refused.modelId());
     }
+
+    @Test
+    @DisplayName("dev-board#3172: international firm gateway account does not fall back to a second paid model on 503")
+    void firmGatewayDoesNotFallBackToSecondPaidModelOn503() {
+        String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1";
+        when(channel.isBailian()).thenReturn(false);
+        when(channel.connection()).thenReturn(new PlatformAiKeyService.Resolved("awdai_firm_synthetic", "fp", null, "bailian", base, USUAL));
+        PlatformModelCatalog firmCatalog = new PlatformModelCatalog(channel, (method, url, key, body) -> new AccountTransport.Reply(200,
+                "{\"defaultModel\":\"" + USUAL + "\",\"mainModel\":\"" + OPUS + "\",\"currency\":\"USD\",\"models\":["
+                        + List.of(OPUS, V4, KIMI, USUAL).stream().map(id ->
+                                "{\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"supportsTools\":true,\"inputPricePerMillion\":1,\"outputPricePerMillion\":2}")
+                                .collect(Collectors.joining(",")) + "]}"), base);
+        ServerAiRegion allowedRegion = mock(ServerAiRegion.class);
+        when(allowedRegion.verdict(any(), any())).thenReturn(AiRegionPolicy.Verdict.ALLOWED);
+        AiRegionPolicy policy = AiRegionPolicy.withDefaults();
+        policy.setLocalModeForTest(false);
+        policy.setServerRegionForTest(allowedRegion);
+        firmCatalog.setRegionPolicyForTest(policy);
+        ReflectionTestUtils.setField(models, "platformModelCatalog", firmCatalog);
+        host.put(OPUS, 503);
+
+        var model = answerModel();
+        assertNull(models.secondAnswerModel(model), "firm gateway must not wrap AnswerWithFallback");
+        assertThrows(RuntimeException.class, () -> model.model().generate("x"));
+        assertEquals(List.of(OPUS), asked(), "must send only one request without falling back to a second paid model");
+        assertEquals(OPUS, model.modelId());
+    }
 }

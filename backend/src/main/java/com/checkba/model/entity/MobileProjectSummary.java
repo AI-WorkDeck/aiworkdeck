@@ -21,4 +21,10 @@ public class MobileProjectSummary {
     @Column(nullable=false,length=24000) private String sourcesJson;
     @Column(nullable=false,length=24) private String status;
     @Column(nullable=false) private java.time.Instant updatedAt;
+    /** Last failed website-gateway snapshot hash & retry policy (dev-board#3172); preserved alongside a prior ready summary. */
+    @Column(length=64) private String failedSourceHash;
+    @Column(length=24) private String failureKind;
+    private Integer failureAttempts;
+    private java.time.Instant nextRetryAt;
+    @Column(length=64) private String failedBalance;
 }
