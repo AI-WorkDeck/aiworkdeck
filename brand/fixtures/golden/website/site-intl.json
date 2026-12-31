@@ -361,7 +361,7 @@
     },
     {
      "key": "Content-Type",
-     "value": "font/otf"
+     "value": "font/collection"
     }
    ],
    "source": "/web/editor/compressed/:version/:font([\\w-]+\\.ttc)"
