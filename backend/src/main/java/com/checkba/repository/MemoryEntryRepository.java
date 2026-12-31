@@ -159,6 +159,10 @@ public interface MemoryEntryRepository extends JpaRepository<MemoryEntry, Long> 
            "AND m.projectId IS NOT NULL AND (m.scope IS NULL OR m.scope = 'project')")
     List<Object[]> findCardSource(@Param("spaceId") String spaceId, @Param("path") String path);
 
+    /** 本项目全部项目级记忆：核心信息卡按来源对话给每位成员筛行用。 */
+    @Query("SELECT m FROM MemoryEntry m WHERE m.projectId = :projectId AND (m.scope IS NULL OR m.scope = 'project')")
+    List<MemoryEntry> findProjectLevel(@Param("projectId") Long projectId);
+
     @Query("SELECT m FROM MemoryEntry m WHERE m.projectId = :projectId AND m.memoryType = 'reference' " +
            "AND (m.scope IS NULL OR m.scope = 'project')")
     List<MemoryEntry> findProjectLevelReferences(@Param("projectId") Long projectId);

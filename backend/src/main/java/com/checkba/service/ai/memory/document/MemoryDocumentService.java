@@ -56,6 +56,8 @@ public class MemoryDocumentService {
     private com.checkba.repository.ProjectMemoryRepository projectMemories;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.service.ProjectOwnershipGuard ownership;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.service.ai.memory.ProjectFactAccess factAccess;
 
     private final long organizationTimeoutMillis;
     private final ExecutorService organizationExecutor = Executors.newFixedThreadPool(2, task -> {
@@ -270,7 +272,9 @@ public class MemoryDocumentService {
         return required(transactions.execute(status -> {
             MemoryDocumentSpace space = requireLocalAccess(userId, spaceId, false).space();
             if (projectMemories == null || !"project".equals(space.getScope())) return "";
+            // 多人项目：每人只看从自己对话里来的行（查不到来源的不给）；只有本人时整张卡照旧
             return projectMemories.findByProjectId(parseLong(space.getOwnerKey()))
+                    .map(pm -> factAccess == null ? pm : factAccess.forViewer(pm, userId))
                     .map(com.checkba.model.entity.ProjectMemory::toCoreContext).orElse("");
         }));
     }
@@ -280,7 +284,17 @@ public class MemoryDocumentService {
         transactions.executeWithoutResult(status -> {
             MemoryDocumentSpace space = requireLocalAccess(userId, spaceId, true).space();
             if (projectMemories == null || !"project".equals(space.getScope())) return;
-            projectMemories.deleteByProjectId(parseLong(space.getOwnerKey()));
+            Long projectId = parseLong(space.getOwnerKey());
+            if (factAccess == null || factAccess.onlyMember(projectId, userId)) {
+                projectMemories.deleteByProjectId(projectId);
+                return;
+            }
+            // 多人项目：只清本人看得到的那几行，别人的与来源不明的留着
+            projectMemories.findByProjectId(projectId).ifPresent(stored -> {
+                if (com.checkba.service.ai.memory.ProjectFactAccess.takeOutShown(stored, factAccess.forViewer(stored, userId))) {
+                    projectMemories.save(stored);
+                }
+            });
         });
     }
 

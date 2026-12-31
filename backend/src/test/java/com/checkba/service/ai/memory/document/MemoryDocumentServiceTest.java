@@ -30,7 +30,7 @@ import static org.mockito.Mockito.when;
         "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
         "memory.context.organization-timeout-ms=100"
 })
-@Import(MemoryDocumentService.class)
+@Import({MemoryDocumentService.class, com.checkba.service.ai.memory.ProjectFactAccess.class})
 class MemoryDocumentServiceTest {
 
     @Autowired private MemoryDocumentService service;
@@ -62,20 +62,128 @@ class MemoryDocumentServiceTest {
         Project project = project(81L, "青禾项目");
         projectMemories.saveAndFlush(com.checkba.model.entity.ProjectMemory.builder().projectId(project.getId())
                 .targetCompany("青禾示例有限公司").build());
-        when(projectMembers.hasReadPermission(project.getId(), 82L)).thenReturn(true);
-        String id = space(service.listSpaces(82L, project.getId()), "project").id();
+        when(projectMembers.hasReadPermission(project.getId(), 81L)).thenReturn(true);
+        String id = space(service.listSpaces(81L, project.getId()), "project").id();
 
-        assertTrue(service.projectFacts(82L, id).contains("青禾示例有限公司"));
-        assertThrows(MemoryDocumentException.class, () -> service.clearProjectFacts(82L, id), "readers cannot clear");
+        assertTrue(service.projectFacts(81L, id).contains("青禾示例有限公司"));
+        assertThrows(MemoryDocumentException.class, () -> service.clearProjectFacts(81L, id), "readers cannot clear");
         assertThrows(MemoryDocumentException.class, () -> service.projectFacts(83L, id));
 
-        when(projectMembers.hasWritePermission(project.getId(), 82L)).thenReturn(true);
-        service.clearProjectFacts(82L, id);
-        assertEquals("", service.projectFacts(82L, id));
+        when(projectMembers.hasWritePermission(project.getId(), 81L)).thenReturn(true);
+        service.clearProjectFacts(81L, id);
+        assertEquals("", service.projectFacts(81L, id));
         assertTrue(projectMemories.findByProjectId(project.getId()).isEmpty());
 
-        when(projectMembers.isClient(project.getId(), 82L)).thenReturn(true);
-        assertThrows(MemoryDocumentException.class, () -> service.projectFacts(82L, id));
+        when(projectMembers.isClient(project.getId(), 81L)).thenReturn(true);
+        assertThrows(MemoryDocumentException.class, () -> service.projectFacts(81L, id));
+    }
+
+    @Autowired private com.checkba.repository.ProjectAiMessageRepository messages;
+
+    /**
+     * A matter with two lawyers: each sees on the fact card only what came from their own conversations.
+     * Facts from the other lawyer's conversations, and facts whose source cannot be found, are not returned.
+     */
+    @Test
+    void aSharedMattersFactCardShowsEachLawyerOnlyFactsFromTheirOwnConversations() {
+        Project project = project(91L, "共享示例项目");
+        Long pid = project.getId();
+        sharedWith(pid, 92L);
+        conversation("conv-owner-a", pid, 91L);
+        conversation("conv-member-b", pid, 92L);
+        conversation("conv-b-elsewhere", pid + 1000, 92L);
+        fact(pid, "conv-owner-a", "fact", "交易对价", "甲方私下报价八千万");
+        fact(pid, "conv-owner-a", "conclusion", "核查结论", "甲的核查结论");
+        fact(pid, "conv-member-b", "fact", "标的公司", "乙示例标的有限公司");
+        fact(pid, "conv-member-b", "fact", "签约地点", "乙说的签约地点");
+        fact(pid, "conv-b-elsewhere", "fact", "别处事实", "别的项目里的对话");
+        fact(pid, null, "fact", "无对话", "没有来源对话的事实");
+        projectMemories.saveAndFlush(com.checkba.model.entity.ProjectMemory.builder().projectId(pid)
+                .targetCompany("乙示例标的有限公司")
+                .keyVariables(new java.util.LinkedHashMap<>(java.util.Map.of(
+                        "交易对价", "甲方私下报价八千万", "签约地点", "乙说的签约地点",
+                        "别处事实", "别的项目里的对话", "无对话", "没有来源对话的事实", "旧事实", "查不到来源的旧事实")))
+                .checkConclusions(new java.util.ArrayList<>(List.of(new java.util.LinkedHashMap<>(java.util.Map.of(
+                        "topic", "核查结论", "conclusion", "甲的核查结论")))))
+                .parties(new java.util.ArrayList<>(List.of(new java.util.LinkedHashMap<>(java.util.Map.of(
+                        "role", "甲方", "name", "无来源的当事人")))))
+                .legalRefs(new java.util.ArrayList<>(List.of("《示例法》第十条")))
+                .build());
+        String idB = space(service.listSpaces(92L, pid), "project").id();
+
+        String seenByB = service.projectFacts(92L, idB);
+        assertTrue(seenByB.contains("乙示例标的有限公司"), seenByB);
+        assertTrue(seenByB.contains("乙说的签约地点"), seenByB);
+        for (String hidden : List.of("甲方私下报价八千万", "甲的核查结论", "别的项目里的对话", "没有来源对话的事实",
+                "查不到来源的旧事实", "无来源的当事人", "《示例法》第十条")) {
+            assertFalse(seenByB.contains(hidden), "B must not see: " + hidden);
+        }
+
+        String seenByA = service.projectFacts(91L, idB);
+        assertTrue(seenByA.contains("甲方私下报价八千万"), seenByA);
+        assertTrue(seenByA.contains("甲的核查结论"), seenByA);
+        for (String hidden : List.of("乙示例标的有限公司", "乙说的签约地点", "查不到来源的旧事实", "无来源的当事人")) {
+            assertFalse(seenByA.contains(hidden), "A must not see: " + hidden);
+        }
+
+        // B clears: only what B could see goes; A's facts and the unsourced ones stay for A and the AI.
+        when(projectMembers.hasWritePermission(pid, 92L)).thenReturn(true);
+        service.clearProjectFacts(92L, idB);
+        assertEquals("", service.projectFacts(92L, idB));
+        String afterClear = service.projectFacts(91L, idB);
+        assertTrue(afterClear.contains("甲方私下报价八千万"), afterClear);
+        com.checkba.model.entity.ProjectMemory stored = projectMemories.findByProjectId(pid).orElseThrow();
+        assertNull(stored.getTargetCompany());
+        assertFalse(stored.getKeyVariables().containsKey("签约地点"));
+        assertEquals("查不到来源的旧事实", stored.getKeyVariables().get("旧事实"));
+        assertEquals(1, stored.getParties().size());
+    }
+
+    /** One lawyer on a matter: the card is shown in full, old facts with no known source included. */
+    @Test
+    void aMatterWithOneLawyerShowsTheWholeCard() {
+        Project project = project(95L, "单人示例项目");
+        Long pid = project.getId();
+        when(projectMembers.hasReadPermission(pid, 95L)).thenReturn(true);
+        when(projectMembers.getProjectMembers(pid)).thenReturn(List.of(member(pid, 95L)));
+        projectMemories.saveAndFlush(com.checkba.model.entity.ProjectMemory.builder().projectId(pid)
+                .keyVariables(new java.util.LinkedHashMap<>(java.util.Map.of("旧事实", "查不到来源的旧事实")))
+                .parties(new java.util.ArrayList<>(List.of(new java.util.LinkedHashMap<>(java.util.Map.of(
+                        "role", "甲方", "name", "无来源的当事人")))))
+                .build());
+        String id = space(service.listSpaces(95L, pid), "project").id();
+        String seen = service.projectFacts(95L, id);
+        assertTrue(seen.contains("查不到来源的旧事实"), seen);
+        assertTrue(seen.contains("无来源的当事人"), seen);
+    }
+
+    private void sharedWith(Long projectId, Long memberId) {
+        when(projectMembers.hasReadPermission(projectId, memberId)).thenReturn(true);
+        when(projectMembers.hasReadPermission(eq(projectId), eq(projects.findById(projectId).orElseThrow().getUserId())))
+                .thenReturn(true);
+        when(projectMembers.getProjectMembers(projectId)).thenReturn(List.of(member(projectId, memberId)));
+    }
+
+    private static com.checkba.model.entity.ProjectMember member(Long projectId, Long userId) {
+        com.checkba.model.entity.ProjectMember m = new com.checkba.model.entity.ProjectMember();
+        m.setProjectId(projectId);
+        m.setUserId(userId);
+        return m;
+    }
+
+    private void conversation(String conversationId, Long projectId, Long userId) {
+        com.checkba.model.entity.ProjectAiMessage m = new com.checkba.model.entity.ProjectAiMessage();
+        m.setConversationId(conversationId);
+        m.setProjectId(projectId);
+        m.setUserId(userId);
+        m.setRole("USER");
+        m.setContent("示例对话");
+        messages.saveAndFlush(m);
+    }
+
+    private void fact(Long projectId, String conversationId, String type, String key, String value) {
+        legacyEntries.saveAndFlush(MemoryEntry.builder().projectId(projectId).conversationId(conversationId)
+                .memoryType(type).memoryKey(key).memoryValue(value).scope(MemoryEntry.MemoryScope.PROJECT).build());
     }
 
     @Test

@@ -431,6 +431,15 @@ public class ContextAssemblerService {
     @Autowired(required = false)
     private ToolDisclosurePolicy toolDisclosurePolicy;
 
+    /** 多人项目里，核心信息卡只带本人对话里来的行（与记忆页同一规则）。 */
+    @Autowired(required = false)
+    private com.checkba.service.ai.memory.ProjectFactAccess projectFactAccess;
+
+    /** 供测试直接装配。 */
+    void setProjectFactAccess(com.checkba.service.ai.memory.ProjectFactAccess access) {
+        this.projectFactAccess = access;
+    }
+
     /** 供测试直接装配。 */
     void setToolDisclosurePolicy(ToolDisclosurePolicy policy) {
         this.toolDisclosurePolicy = policy;
@@ -1298,7 +1307,8 @@ public class ContextAssemblerService {
         if (projectMemoryFuture != null) {
             Optional<ProjectMemory> projectMemoryOpt = projectMemoryFuture.get();
             if (projectMemoryOpt.isPresent()) {
-                ProjectMemory pm = projectMemoryOpt.get();
+                ProjectMemory pm = projectFactAccess == null ? projectMemoryOpt.get()
+                        : projectFactAccess.forViewer(projectMemoryOpt.get(), userId);
                 projectMemory = pm;
                 volatileText.append(english ? "\n\n# Project Memory (long-term)\n" : "\n\n# 项目记忆（长期记忆）\n");
                 volatileText.append(pm.toCoreContext());
