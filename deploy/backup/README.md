@@ -7,9 +7,10 @@
 |---|---|
 | `awd-inc-backup.py` | 备份、恢复、核对、查规则、量过期延迟 |
 | `awd-inc-backup-db.sh` | 导出 PostgreSQL 和官网 SQLite 快照，由备份脚本先调用 |
+| `check-rule-overlap.py` | 往桶里写过期规则之前，查规则有没有写重叠 |
 | `awd-inc-backup.service`、`.timer` | 每晚北京 04:30 |
 | `config.example.json` | 配置样例。真实目录和桶名不进仓库 |
-| `fake_oss.py`、`awd-inc-backup_test.py` | 测试 |
+| `fake_oss.py`、`awd-inc-backup_test.py`、`check-rule-overlap_test.py` | 测试 |
 
 ## 不能改的几条
 
@@ -23,6 +24,7 @@
 - **`PG_ROLES` 写明我们的服务登录数据库用的账号，不写就失败。** 只靠对所有人开放的权限访问的账号，数据库里没有记录，脚本自己找不出来。写了的一定进角色清单，本机没有这个账号就失败。写 `postgres` 可以，但它每台服务器都有，不进清单。
 - **我们的角色属于清单外的角色组，或被授了 `postgres`，备份会失败并写明是哪个。** 是我们的角色组，就加进 `PG_ROLES`；是其他项目的，或是 `postgres`，先查清为什么授，不要绕过。
 - **不许改回 `pg_dumpall --globals-only`。** 它会带上同机其他项目的角色名和密码哈希。`pg-roles.sql` 只写点名的库用到的角色和必要属性，**没有口令**。
+- **每次往桶里写过期规则，先跑 `python3 -I check-rule-overlap.py 规则.xml`，不通过就不写。** 它只放行现有规则文件用到的写法：一条规则一个 `Prefix`、`Status` 是 `Enabled`，`Expiration` 里只写 `Days` 或 `ExpiredObjectDeleteMarker` 其中一项。`Filter`、`Not`、`Tag`、`Date` 和不认识的标签一律不通过。 「清失效删除标记」和「按天过期」在 OSS 里都算过期动作，不能写进同一条规则，前缀重叠时默认拒收（`Overlap for same action type Expiration`），所以要带请求头 `x-oss-allow-same-action-overlap: true`。带了它，写错的重叠规则 OSS 也照收，只能靠这一步拦。规则整份一次替换，写完读回核对。
 - **先导数据库，后扫文件；Git 仓库先读引用，后读对象；引用里先读 `refs/`，后读 `packed-refs`。**
 - **读三次都在变的文件，算备份失败**，文件名记在 `state_dir` 的 `unsettled-file.txt`，日志里不写。确实一直在写、写坏一点也无妨的（如日志），在该来源的 `allow_unstable` 里写明路径，写法同 `exclude`；放行的个数记进 `DONE`，`verify` 每天告警。超过 100 MiB 的不放行。
 - **正在用的 SQLite 库（连同 `-wal`、`-shm`）必须写进 `exclude`，另走快照。** 主文件和 `-wal` 分开读，各自读得稳，合起来也可能是坏的，脚本查不出来。官网的 `data/` 下有两个：`awd.db` 有每晚快照；`appstore-sandbox.sqlite`（App Store 沙盒测试购买记录）没有快照，排除后就不在备份里。
@@ -36,6 +38,7 @@
 
 ```bash
 T="python3 -I awd-inc-backup.py"
+python3 -I check-rule-overlap.py 规则.xml && 写入命令   # 往桶里写过期规则，用 && 连起来，不通过就不会写
 $T rules   --config C --xml 读回的规则.xml      # 往新目录写之前先过这一条
 $T backup  --config C
 $T restore --config C --list
@@ -148,6 +151,7 @@ $T lag report  --config C
 
 ```bash
 python3 -I deploy/backup/awd-inc-backup_test.py
+python3 -I deploy/backup/check-rule-overlap_test.py
 ```
 
 超过 5 GB 的文件要加 `AWD_BACKUP_TEST_LARGE=1`，数据库导出要加 `AWD_BACKUP_TEST_PG=1`，CI 两样都跑。
