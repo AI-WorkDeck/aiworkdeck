@@ -6,7 +6,8 @@
 
 - `zetaOfficeRelay.createRelayExecutor` 是宿主接收 LOWA、原生 Writer 导出结果的共同边界。`export_document` 的字节先经 `utils/docxSaveGuard.js`，按 ZIP 内是否有 `word/document.xml` 判断 DOCX，再交自动保存、手动保存、另存副本及比对稿调用方；不能按名称后缀跳过检查，也不能移到上传之后。其他格式保持原字节。
 - SAX 流式检查包内 XML；只拒绝引擎写出的核心部件的新损坏（document、footnotes/endnotes、comments、header/footer、styles、numbering、settings、fontTable、内容类型及这些流的关系）。customXml、VML、webSettings 等其他部件异常只记日志。打开文件时记录已坏的核心部件名，不保留源字节；它们不阻止后来保存。基线检查失败/超时则不推测损坏是否新增。正常文件保持字节相同；检查异常、超时或不支持的 DTD/编码只记录日志并沿用原导出。已经证实核心 XML 新增损坏时，修复不成功则返回 `DOCX_INVALID_XML`，不返回可发布字节。
-- 修复只处理两类已验证结构：链接开头 PAGE 域被删除时漏掉的删除结束标记（还必须把错放在域代码前的后续文字放回域后）；以及开元素栈证明次序颠倒、且中间没有内容的相邻 hyperlink/del 结束标记。后者不移动任何内容。其他结构不推测；修复后须重新通过 XML 检查。修复与检查共用 1500 ms 预算，不再设 1 MiB 修复限制；字段匹配限于不重叠的链接片段，闭标签扫描及拼接均向前处理。
+- 修复只处理两类已验证结构：链接开头 PAGE 域被删除时漏掉的删除结束标记（还必须把错放在域代码前的后续文字放回域后）；以及开元素栈证明次序颠倒、且中间没有内容的相邻 hyperlink/del 结束标记。后者不移动任何内容。其他结构不推测；修复后须重新通过 XML 检查。修复与检查共用 1500 ms 预算，不再设 1 MiB 修复限制；字段匹配限于不重叠的链接片段，闭标签扫描及拼接均向前处理。**存盘前被我们自己还原过域代码的部件例外**：排在最前、不受 1500 ms 限制查完，修复另给一份时间；其余部件照旧受限。
+- **我们自己的还原出错就拒存，并带副本**：域代码还原（检查之前）或打开前改写的还原（检查之后）抛错、写坏部件、弄丢字时，返回 `DOCX_INVALID_XML`，另带 `copy`（`refusedWithCopy`）：引擎写出的完整文件，字都在，去掉我们的全部记号，为引擎改过的写法保持改过的样子。引擎自己写坏的、字已在域代码里而又读不回的，没有副本；原件里就有的（`MACROBUTTON` 的字、随 `awdw` 带回的字、本来就坏的附带部件）不算。我们改写过的部件在看包里其他东西之前单独查完，中途出什么错都不放行；没拿到打开时的底稿时，和引擎刚写出的那份比，域代码里多出字就拒存。要还原的部件读不出来也拒存，不能当作没有。编辑器不上传 `copy`：状态条给「另存副本」并说明（`editor.invalidDocxCopied`），没有 `copy` 时提示（`editor.invalidDocxNoCopy`）请用户先把新打的字复制出来；用户主动保存时再弹一次框，走 `saveInvalidDocxCopy` 下载，带密码的文件照样加密。
 - 引擎的保存快照事件可能先清除宿主 dirty。检查拒绝时 `LibreOfficeEditor.noteInvalidDocxSave` 恢复 dirty、暂停自动重试，并显示二十种语言的原文件未动及逐步撤销最近编辑、每次重试保存的说明；下一次实际编辑会重新启动正常自动保存，无新编辑不重试；成功后清除提示。标签关闭须明确选择放弃，项目离开失败弹框并保留编辑器，应用退出失败会中止退出；原生菜单新建、最近项目、切换及关闭项目也须经过 leaveWorkbench。
 - 回归：`tests/lowa-unit/docx-save-guard.test.mjs`、`tests/project-home/libre-save-recovery.test.mjs`；真实引擎入口 `tests/lowa-e2e/docx-save-integrity.mjs`，原生宏 `desktop/tests/native-docx-save-roundtrip.py` 与 `docx-save-native-guard.mjs`。17 组历史合成输入及操作保存在 `tests/lowa-e2e/fixtures/docx-save/`；必须逐次检查中间保存，不能只检查最终稿。另有无链接对照、Word 结构目录、交叉引用和脚注段落操作。`docx-save-carried-parts.mjs` 覆盖异常透传部件，`docx-save-repair-benchmark.mjs` 测 5/15/30 MiB、密集域/链接及未结束标记。LOWA 导出丢失嵌入 XLSX（保留预览图）的独立 P1 为 dev-board#2891，不由 XML 保存检查修复。
 
@@ -14,7 +15,7 @@
 
 引擎**打开**某些 Word 文件时就读错：节被合并、修订不登记、文字被当成脚注号。模型里已经没有了，存盘时无从补起。所以交给引擎之前把字节改成等义、它能读对的写法，导出后再换回来；磁盘上的原文件不动。
 
-- 代码在 `frontend/src/utils/docxEngineShape.js`，由 `createRelayExecutor` 最外层的 `withEngineShape` 调用，次序是：引擎导出 → `docxSaveGuard` → 还原。带 docx 字节的命令（打开、对比、比对稿、合并稿）都经过它；新增这类命令要补进 `FILES`。没有这些写法的文件，以及 xlsx、pptx、PDF，收发都是**同一个字节对象**。认不出的写法一律不动，改写出错就按原样打开。
+- 代码在 `frontend/src/utils/docxEngineShape.js`，由 `createRelayExecutor` 最外层的 `withEngineShape` 调用，次序是：引擎导出 → `docxSaveGuard` → 还原 → 还原改过的部件再查一遍（`recheckRewritten`，不限时；改之前就有的毛病不算）。还原出错或查不过就拒存，见上一节，不能退回去存引擎的原样，里面有我们的记号。带 docx 字节的命令（打开、对比、比对稿、合并稿）都经过它；新增这类命令要补进 `FILES`。没有这些写法的文件，以及 xlsx、pptx、PDF，收发都是**同一个字节对象**。认不出的写法一律不动，改写出错就按原样打开。
 - 管哪些写法见文件头的清单：奇偶页节与有自己页眉页脚的连续节；注号同 run 的文字、注号在修订里、特殊控件包着的注；以浮动表格结尾的页眉；`<w:del>` 之外的 `delText`、同作者嵌套或首尾相接的修订；11–14 兼容模式下单元格段末的空格；`framePr`（单元格、首字下沉、框内与框后一段）。
 - **记号随文字走**：隐藏书签 `_awdsec_`、`_awdframe_` 带本次打开的口令，被复制出来的副本只删不认：引擎给副本和删除里的书签改名（末尾加数字、「 Copy 1」「_副本_1」，随界面语言变），原件被改名而别处没有原名时按副本名认回。同作者的两处修订靠作者名后缀 U+2062 / U+2064 区分：界面凡是读作者的地方要经 `shownAuthor()`（`list_revisions` 与 `revisionIndexAtCursor` 会被测试单独抽出来跑，就地去掉），新增读取处同样要去。U+2060 / U+2061 是三方合并的，U+2063 是下一条的，不要借用。
 - **先加后删到段末**（甲插入、乙删掉，后面没有别的字）：引擎打开时丢外层插入，拒绝删除后就成了普通正文。打开前在段末垫一个 U+2063，放进同一处删除里，存盘去掉；文件里本来就有 U+2063 的不垫。它在引擎里是单独一条删除：`list_revisions` 不列、文字里也去掉，`index` 仍是引擎的次序，所以会跳号；`revisionIndexAtCursor()` 碰到它就换成紧挨在前的那条，否则光标停在段末按「接受/拒绝当前」处置的是看不见的字；`countRedlines()` 没有减，版本对比横幅、导出 PDF 提示里的处数每处会多 1。新增列修订、数修订的地方要照样跳过。
@@ -28,7 +29,7 @@
   - 自身带增删标记的空单元格，引擎会塞一个 U+200D 并记成一处无日期的插入，存盘去掉（原文件自己有 U+200D 的不动）。
 - 打开期间，受影响文件里的框段落、首字下沉显示成普通段落，存盘后位置复原。
 - **没修的**：绑定文档属性的控件。AI 读全文会隐藏再显示修订，引擎因此丢掉紧挨删除的浮动图片、整条被删的注里的修订、整节都是删除的那个分节（`docx-untouched-text.mjs` 的 `UNREAD` 列着，图片与修订由存盘总保护拦，**分节总保护不数**）。同一处若「连续」分节引擎写成「下一页」（LibreOffice 按页面设置不同合并不了时），也不在总保护里。
-- 回归：`tests/lowa-unit/docx-engine-shape.test.mjs`；真引擎 `node tests/lowa-e2e/docx-untouched-text.mjs [名字里的字]`，每个样本测只存盘和改别处一个字再存，`DOCX_SHAPE=off` 应当失败，用来证明样本确实会丢。新增写法先加会丢的样本。
+- 回归：`tests/lowa-unit/docx-engine-shape.test.mjs`；真引擎 `node tests/lowa-e2e/docx-untouched-text.mjs [名字里的字]`，每个样本测只存盘和改别处一个字再存，`DOCX_SHAPE=off` 应当失败，用来证明样本确实会丢。还原出错与误拦测 `npm run test:lowa-restore-check`：20 份普通合同一份都不能拦，两种弄坏的导出都要拒存并给出能打开的副本。新增写法先加会丢的样本。
 
 ## Word 自动内容（域）不自行重算（dev-board#3118）
 

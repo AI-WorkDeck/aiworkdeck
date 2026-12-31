@@ -186,25 +186,25 @@ test('a paragraph end before a table is a change again only while its own change
 
 /** What the engine writes of the marks: none at such an end, none for a row. Every mark made by `end` and `row` below has id 5. */
 const unmarked = x => x.replace(/<w:(?:ins|del) w:id="5"[^>]*\/>/g, '')
-const change = (kind, inner, author, id = 1) => `<w:${kind} ${by(author, id)}>${inner}</w:${kind}>`
+const wrapped = (kind, inner, author, id = 1) => `<w:${kind} ${by(author, id)}>${inner}</w:${kind}>`
 const end = (kind, author) => `<w:rPr><w:${kind} ${by(author, 5)}/></w:rPr>`
 const cells = (...inner) => inner.map(one => `<w:tc><w:tcPr/>${one}</w:tc>`).join('')
 const row = (inner, ...marks) => `<w:tr>${marks.length ? `<w:trPr>${marks.map(([kind, author]) => `<w:${kind} ${by(author, 5)}/>`).join('')}</w:trPr>` : ''}${inner}</w:tr>`
 const table = (...rows) => `<w:tbl><w:tblPr/>${rows.join('')}</w:tbl>`
-const removed = (words, author) => p(change('del', dt(words), author), end('del', author))
+const removed = (words, author) => p(wrapped('del', dt(words), author), end('del', author))
 const once = (x, what, by) => { assert.ok(x.includes(what), what); return x.replace(what, by) }
 /** Saves `body` after `edit` in the engine: the words of each paragraph with the marks at its end, those of the rows, and how many were told of as not put back. */
 async function kept(body, edit = x => x, parts, name = 'document') {
   const { bytes, state } = await shapeForEngine(await docx(body, parts))
   let unplaced = 0
-  const back = await restoreFromEngine(await write(bytes, x => edit(unmarked(x)), name), state, [], n => { unplaced = n }), xml = await read(back, name)
+  const back = await restoreFromEngine(await write(bytes, x => edit(unmarked(x)), name), state, [], undefined, n => { unplaced = n }), xml = await read(back, name)
   const marks = part => (part.match(/<w:(?:ins|del) [^>]*\/>/g) || []).map(tag => tag.slice(3, 6) + ' ' + tag.match(/author="([^"]*)" w:date="2026-12-01T00:00:00Z"/)[1])
   const ends = [...xml.matchAll(/<w:p>(?:<w:pPr>(.*?)<\/w:pPr>)?((?:(?!<\/?w:p>).)*)/g)].map(([, own = '', inner]) => [text(inner).replace(/[\u200d\u2063]/g, ''), ...marks(own)].join('|')).filter(one => one.includes('|'))
   const rows = [...xml.matchAll(/<w:tr>((?:<w:trPr>.*?<\/w:trPr>)?)(.*?)<\/w:tr>/g)].map(([, own, inner]) => [text(inner), ...marks(own)].join('|')).filter(one => one.includes('|'))
   return { ends, rows, unplaced, xml }
 }
 const same = async (promise, ends, rows = [], unplaced = 0, why = '') => { const { xml, ...is } = await promise; assert.deepEqual(is, { ends, rows, unplaced }, why) }
-const TAIL = p(t('后') + change('ins', t('别处加的')))
+const TAIL = p(t('后') + wrapped('ins', t('别处加的')))
 
 test('a lost paragraph end comes back last in a cell, a box, a note, a header and the text, as it was', async () => {
   await same(kept(table(row(cells(p(t('一')) + removed('删一', '乙'), p(t('二'))))) + TAIL), ['删一|del 乙'])
@@ -213,7 +213,7 @@ test('a lost paragraph end comes back last in a cell, a box, a note, a header an
   await same(kept(p(box(p(t('框')) + removed('删框', '乙'))) + TAIL), ['删框|del 乙'])
   const note = { footnotes: { 1: p(t('注')) + removed('删注', '乙') } }, cited = p(t('文') + '<w:r><w:footnoteReference w:id="1"/></w:r>') + TAIL
   await same(kept(cited, x => x, note, 'footnotes'), ['删注|del 乙'])
-  const header = { headers: { header1: p(t('页')) + removed('删页眉', '乙') + table(row(cells(p(change('ins', t('格'), '丙'))), ['ins', '丙'])) + p('') } }
+  const header = { headers: { header1: p(t('页')) + removed('删页眉', '乙') + table(row(cells(p(wrapped('ins', t('格'), '丙'))), ['ins', '丙'])) + p('') } }
   const cites = '<w:sectPr><w:headerReference w:type="default" r:id="header1"/></w:sectPr>'
   await same(kept(TAIL + cites, x => x, header, 'header1'), ['删页眉|del 乙'], ['格|ins 丙'])
   // A header that no longer says what it said is none of the opened ones for certain: nothing is put in, and that is told.
@@ -221,7 +221,7 @@ test('a lost paragraph end comes back last in a cell, a box, a note, a header an
 })
 
 test('of several paragraphs or rows that say the same only the marked one is marked again', async () => {
-  const plain = p(change('del', dt('同'))), marked = removed('同'), front = table(row(cells(p(t('格')))))
+  const plain = p(wrapped('del', dt('同'))), marked = removed('同'), front = table(row(cells(p(t('格')))))
   // Equal cells, the mark in the second; equal paragraphs, each before a table; empty ones.
   const three = table(row(cells(plain, marked, plain))) + TAIL
   await same(kept(three), ['同|del 甲'])
@@ -234,16 +234,16 @@ test('of several paragraphs or rows that say the same only the marked one is mar
   const cell = `<w:tc><w:tcPr/>${plain}</w:tc>`
   await same(kept(three, x => once(x, cell, '')), [], [], 1, 'one less')
   await same(kept(three, x => once(x, cell, cell + cell)), [], [], 1, 'one more')
-  const rows = table(...[0, 1, 2].map(i => row(cells(p(change('del', dt('行')))), ...(i === 1 ? [['del']] : [])))) + TAIL
+  const rows = table(...[0, 1, 2].map(i => row(cells(p(wrapped('del', dt('行')))), ...(i === 1 ? [['del']] : [])))) + TAIL
   await same(kept(rows), [], ['行|del 甲'])
   assert.equal((await kept(rows)).xml.split('</w:tr>')[1].includes('<w:trPr>'), true, 'the second row')
-  const line = row(cells(p(change('del', dt('行')))))
+  const line = row(cells(p(wrapped('del', dt('行')))))
   await same(kept(rows, x => once(x, line, '')), [], [], 1, 'a row less')
   await same(kept(rows, x => once(x, line, line + line)), [], [], 1, 'a row more')
 })
 
 test('a mark whose paragraph was deleted, moved, copied, split, joined, accepted or rejected does not come back', async () => {
-  const front = table(row(cells(p(t('格'))))), gone = change('del', dt('删掉的一段')), it = p(gone, '<w:rPr></w:rPr>'), body = p(t('前')) + removed('删掉的一段') + front + p(t('中')) + front + TAIL
+  const front = table(row(cells(p(t('格'))))), gone = wrapped('del', dt('删掉的一段')), it = p(gone, '<w:rPr></w:rPr>'), body = p(t('前')) + removed('删掉的一段') + front + p(t('中')) + front + TAIL
   await same(kept(body), ['删掉的一段|del 甲'])
   await same(kept(body, x => once(x, it, '')), [], [], 0, 'accepted, or deleted for good')
   await same(kept(body, x => once(x, it, p(t('删掉的一段')))), [], [], 0, 'rejected')
@@ -256,15 +256,15 @@ test('a mark whose paragraph was deleted, moved, copied, split, joined, accepted
   await same(earlier, ['删掉的一段|del 甲'], [], 0, 'copied to the front of a table before it')
   assert.ok((await earlier).xml.split('</w:tbl>')[1].includes('/></w:rPr>'), 'the last one keeps it')
   await same(kept(body, x => once(x, p(t('前')), p(t('前')) + it)), ['删掉的一段|del 甲'], [], 0, 'copied to another place')
-  await same(kept(body, x => once(x, it, p(change('del', dt('删掉'))) + p(change('del', dt('的一段'))))), ['的一段|del 甲'], [], 0, 'split: the end stays with the last part')
+  await same(kept(body, x => once(x, it, p(wrapped('del', dt('删掉'))) + p(wrapped('del', dt('的一段'))))), ['的一段|del 甲'], [], 0, 'split: the end stays with the last part')
   await same(kept(body, x => once(x, p(t('前')) + it, p(t('前') + gone))), [], [], 1, 'joined to the one before: not certain any more')
   // Other words of the same place, of another change.
-  await same(kept(body, x => once(x, it, p(change('del', dt('另一段'), '乙')))), [], [], 0, 'the change of somebody else')
+  await same(kept(body, x => once(x, it, p(wrapped('del', dt('另一段'), '乙')))), [], [], 0, 'the change of somebody else')
   await same(kept(body, x => once(x, it, p(t('新写的一段')))), [], [], 0, 'new words in its place')
 })
 
 test('a row is marked again only while it holds what it held', async () => {
-  const first = change('del', dt('删一')), second = change('del', dt('删二')), body = table(row(cells(p(first), p(second)), ['del'])) + TAIL
+  const first = wrapped('del', dt('删一')), second = wrapped('del', dt('删二')), body = table(row(cells(p(first), p(second)), ['del'])) + TAIL
   await same(kept(body), [], ['删一删二|del 甲'])
   // Accepted or rejected in part, typed into: the row still holds a deletion of the mark's own, and that is told.
   await same(kept(body, x => once(x, second, '')), [], [], 1, 'one accepted')
@@ -272,9 +272,9 @@ test('a row is marked again only while it holds what it held', async () => {
   await same(kept(body, x => once(x, second, second + t('后打的字'))), [], [], 1, 'typed into it')
   await same(kept(body, x => once(once(x, first, t('删一')), second, t('删二'))), [], [], 0, 'all rejected')
   await same(kept(body, x => x.replace(/<w:tbl>.*<\/w:tbl>/, '')), [], [], 0, 'the table taken out')
-  await same(kept(body, x => once(x, first, change('del', '<w:r><w:delText>删</w:delText></w:r><w:r><w:lastRenderedPageBreak/><w:delText>一</w:delText></w:r>'))), [], ['删一删二|del 甲'], 0, 'cut into other runs')
+  await same(kept(body, x => once(x, first, wrapped('del', '<w:r><w:delText>删</w:delText></w:r><w:r><w:lastRenderedPageBreak/><w:delText>一</w:delText></w:r>'))), [], ['删一删二|del 甲'], 0, 'cut into other runs')
   // Order in the properties, and an author the engine took from the first cell.
-  const both = await kept(table(row(cells(p(change('ins', first)), p('')), ['ins'], ['del', '乙'])) + TAIL,
+  const both = await kept(table(row(cells(p(wrapped('ins', first)), p('')), ['ins'], ['del', '乙'])) + TAIL,
     x => x.replace(/<w:trPr>.*?<\/w:trPr>/, `<w:trPr><w:cantSplit/><w:del ${by('甲', 7)}/><w:trPrChange ${by()}><w:trPr/></w:trPrChange></w:trPr>`))
   assert.match(both.xml, /<w:trPr><w:cantSplit\/><w:ins [^>]*"甲"[^>]*\/><w:del [^>]*"乙"[^>]*\/><w:trPrChange /)
   // Without words in a change of its own it follows the others of the file.
@@ -310,7 +310,7 @@ test('an empty tracked paragraph that ends a section stays with its change, and 
 
 test('the former formatting of a tracked paragraph end keeps the changes named in it', async () => {
   const former = `<w:rPrChange ${by('乙', 6)}><w:rPr><w:del ${by('甲', 7)}/><w:b/></w:rPr></w:rPrChange>`
-  const body = p(change('del', dt('删')), `<w:rPr><w:del ${by('甲', 5)}/>${former}</w:rPr>`) + table(row(cells(p(t('格'))))) + TAIL
+  const body = p(wrapped('del', dt('删')), `<w:rPr><w:del ${by('甲', 5)}/>${former}</w:rPr>`) + table(row(cells(p(t('格'))))) + TAIL
   const { xml } = await kept(body, x => once(x, former, ''))
   assert.match(xml, /<w:rPr><w:del [^>]*\/><w:rPrChange [^>]*"乙"[^>]*><w:rPr><w:del [^>]*"甲"[^>]*\/><w:b\/><\/w:rPr><\/w:rPrChange><\/w:rPr>/)
 })
@@ -323,7 +323,7 @@ test('a frame and a section keep their place when the engine renames the bookmar
 })
 
 test('marks that were not put back are told of with the export of the opened document, and only then', async () => {
-  const gone = p(change('del', dt('同'))), three = await docx(table(row(cells(gone, removed('同'), gone))) + TAIL)
+  const gone = p(wrapped('del', dt('同'))), three = await docx(table(row(cells(gone, removed('同'), gone))) + TAIL)
   let held, edit = x => x
   const relay = withEngineShape({ dispose() {}, async executeCommand(action, params) {
     if (params?.bytes) held = params.bytes
@@ -448,4 +448,74 @@ test('a relay closed while an export is under way does not hand the file out', a
   const saved = relay.executeCommand('export_document', {})
   relay.dispose()
   assert.equal((await saved).success, false)
+})
+
+// The putting back comes after the check of the save (utils/docxSaveGuard.js), so what it wrote is read once more.
+/** Saves `made` out of a relay that has `file` open; `marks` is what the engine says of the changes it left out. */
+async function saving(file, made, marks) {
+  const relay = withEngineShape({ dispose() {}, async executeCommand(action, params) {
+    if (action === 'export_document') return { success: true, bytes: await made(), editGen: 4, ...(marks ? { revisionMarks: marks } : {}) }
+    return { success: true }
+  } })
+  await relay.executeCommand('load_document', { bytes: file })
+  return relay.executeCommand('export_document', {})
+}
+const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+const LEFT_OUT = inner => `<w:document ${W}><w:body>${p('<w:bookmarkStart w:id="1" w:name="_awdrev_0"/>' + t('字') + '<w:bookmarkEnd w:id="1"/>' + inner)}</w:body></w:document>`
+const change = author => [{ name: '_awdrev_0', changes: [{ type: 'Insert', author }] }]
+
+test('a save that putting back would break is refused, with the message there is', async () => {
+  const file = await docx(p(t('一'))), made = body => () => write(file, () => body)
+  const good = await saving(file, made(LEFT_OUT('')), change('甲'))
+  assert.match(await read(good.bytes), /<w:ins [^>]*甲"><w:r>/)
+  assert.equal(good.editGen, 4)
+  const { bytes, copy, ...bad } = await saving(file, made(LEFT_OUT('<w:r><w:t>尾\u2063</w:t></w:r>')), change('甲\u0001'))
+  assert.equal(bytes, undefined)
+  assert.deepEqual(bad, { success: false, code: 'DOCX_INVALID_XML', message: 'DOCX_INVALID_XML', retryable: false })
+  assert.equal(await read(copy), `<w:document ${W}><w:body>${p(t('字') + '<w:r><w:t>尾</w:t></w:r>')}</w:body></w:document>`, 'the user can keep a copy: every word, none of our marks')
+})
+
+test('a part that was broken before it was put back is not held against the save', async () => {
+  const file = await docx(p(t('一')))
+  const saved = await saving(file, () => write(file, () => LEFT_OUT('<w:r><x:odd/></w:r>')), change('甲'))
+  assert.equal(saved.success, true)
+  assert.match(await read(saved.bytes), /<w:ins [^>]*甲"><w:r>/)
+})
+
+test('a save whose marks cannot be taken out is refused, not written with them', async () => {
+  const file = await docx(p(`<w:ins ${by()}>${t('加')}<w:del ${by('甲', 2)}>${dt('删')}</w:del></w:ins>`))
+  let opened
+  const relay = withEngineShape({ dispose() {}, async executeCommand(action, params) {
+    if (action === 'load_document') opened = params.bytes
+    return action === 'export_document' ? { success: true, bytes: opened } : { success: true }
+  } })
+  await relay.executeCommand('load_document', { bytes: file })
+  const replace = String.prototype.replace
+  String.prototype.replace = function (what, ...rest) { if (what instanceof RegExp && what.source.startsWith('( w:author=')) throw Error('no'); return replace.call(this, what, ...rest) }
+  let saved
+  try { saved = await relay.executeCommand('export_document', {}) } finally { String.prototype.replace = replace }
+  assert.equal(saved.code, 'DOCX_INVALID_XML')
+  assert.equal(saved.bytes, undefined)
+  const copy = await read(saved.copy)
+  assert.ok(copy.includes('加') && copy.includes('删') && !/[\u2062-\u2064]|_awd/.test(copy))
+})
+
+test('an export whose parts cannot be read back is refused, not written with our marks', async () => {
+  const file = await docx(p(`<w:ins ${by()}>${t('加')}<w:del ${by('甲', 2)}>${dt('删')}</w:del></w:ins>`))
+  const { bytes: opened } = await shapeForEngine(file)
+  assert.match(await read(opened), /\u2062/)
+  // One byte behind the end of the archive: JSZip opens it, the reader of single parts does not.
+  const saved = await saving(file, async () => new Uint8Array([...opened, 0]))
+  assert.deepEqual([saved.code, saved.bytes], ['DOCX_INVALID_XML', undefined])
+  const copy = await read(saved.copy)
+  assert.ok(copy.includes('加') && copy.includes('删') && !/[\u2062-\u2064]|_awd/.test(copy))
+})
+
+test('a contract with fields to fill in gets its copy when putting back fails', async () => {
+  const button = '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> MACROBUTTON NoMacro </w:instrText></w:r><w:r><w:t>[请输入甲方]</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'
+  const file = await docx(p(button)), made = LEFT_OUT(button + '<w:r><w:t>尾</w:t></w:r>')
+  const saved = await saving(file, () => write(file, () => made), change('甲\u0001'))
+  assert.equal(saved.code, 'DOCX_INVALID_XML')
+  const copy = await read(saved.copy)
+  assert.ok(copy.includes('[请输入甲方]') && copy.includes('尾') && !copy.includes('_awd'))
 })

@@ -31,7 +31,7 @@ public record ClientAgentDefinition(String name, String greeting, String audienc
                 text(m, "scope", 2000), text(m, "escalate", 2000), text(m, "tone", 300), text(m, "lawyerName", 60), List.copyOf(folders));
     }
 
-    /** True for the vault's team memory folder ({@code AI Memory}) or any folder/note inside it (case-insensitive). */
+    /** True for the vault's team memory folder ({@code AI Memory}), at any level, or any folder/note inside it. */
     public static boolean isInternalMemoryPath(String path) {
         if (path == null) return false;
         Deque<String> parts = new ArrayDeque<>();
@@ -44,7 +44,17 @@ public record ClientAgentDefinition(String name, String greeting, String audienc
             }
             parts.addLast(seg);
         }
-        return !parts.isEmpty() && INTERNAL_MEMORY_FOLDER.equalsIgnoreCase(parts.peekFirst());
+        return parts.stream().anyMatch(ClientAgentDefinition::isInternalMemoryFolder);
+    }
+
+    /**
+     * The folder's own name (case-insensitive), or that name with the " 1", " 2"… the vault adds when a deleted folder's
+     * name is taken in its trash. Two digits at most, so "AI Memory 2026" stays an ordinary folder, like any similar name.
+     */
+    private static boolean isInternalMemoryFolder(String name) {
+        int n = INTERNAL_MEMORY_FOLDER.length();
+        return name.regionMatches(true, 0, INTERNAL_MEMORY_FOLDER, 0, n)
+                && (name.length() == n || name.substring(n).matches(" [1-9][0-9]?"));
     }
 
     /** Leading and trailing '/' removed without a regex (user input; CodeQL polynomial-redos). */

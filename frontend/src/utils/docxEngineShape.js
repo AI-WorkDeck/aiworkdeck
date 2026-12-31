@@ -938,13 +938,17 @@ async function targetsOf(bytes, part, type = /./) {
 }
 const HEADERS = /\/(?:header|footer)$/, SETTINGS = /\/settings$/
 /** The settings part as [name, text]; [] when there is none to read. */
-async function settingsOf(bytes) {
-  const [name] = (await targetsOf(bytes, DOCUMENT, SETTINGS)).values(), xml = name && await readZipEntryText(bytes, name)
+async function settingsOf(bytes, read = name => readZipEntryText(bytes, name)) {
+  const [name] = (await targetsOf(bytes, DOCUMENT, SETTINGS)).values(), xml = name && await read(name)
   return editable(xml) ? [name, xml] : []
 }
-const rewritten = (bytes, name, xml, change) => {
+const rewritten = async (bytes, name, xml, change, changed) => {
   const next = change(xml)
-  return next === xml ? bytes : rewriteZipPart(bytes, name, () => next)
+  if (next === xml) return bytes
+  changed?.add(name)
+  const made = await rewriteZipPart(bytes, name, () => next)
+  if (made === bytes) throw Error('Not rewritten: ' + name)
+  return made
 }
 
 /**
@@ -1046,54 +1050,56 @@ async function hasParagraphChanges(source) {
 
 /**
  * The export of a document opened from shapeForEngine's bytes, with its own section starts and without added marks.
- * `revisions`: the places the export marked where it may have left a tracked change out. `tell` gets the number of marks
- * of paragraph ends and rows that could not be put back for certain; it is not called when there is none.
+ * `revisions`: the places the export marked where it may have left a tracked change out. `changed` gets the names of the
+ * parts rewritten; `tell` the number of marks of paragraph ends and rows that could not be put back for certain, and is not
+ * called when there is none. Throws when the added marks cannot all be taken out.
  */
-export async function restoreFromEngine(exported, state, revisions = [], tell = () => {}) {
+export async function restoreFromEngine(exported, state, revisions = [], changed = new Set(), tell = () => {}) {
   const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size || state?.joined || state?.marks.some(one => one.part !== 'document')
   if (!all && !state?.sections.length && !state?.frames.length && !state?.marks.length && !state?.joined && !state?.mode) return exported
   const placed = new Set(), left = new Set()
   let missed = 0
-  try {
-    let bytes = asBytes(exported)
-    if (!isPackage(bytes)) return exported
-    const change = xml => {
-      let next = revisions.length ? restoreRevisions(xml, revisions) : xml
-      if (state?.nested) next = next.replace(new RegExp('( w:author="[^"]*)' + OTHER_AUTHOR + '"', 'g'), '$1"')
-      if (state?.beside.outside.size && next.includes(' w:author="')) next = releaseNeighbours(next, state.beside)
-      if (state?.numbers && next.includes(OF_NUMBER)) next = returnNumbers(next)
-      if (state?.pictures) next = dropPictureMarks(next, state.known)
-      if (state?.frames.length) next = restoreFrames(next, state.frames)
-      return state?.sections.length ? restoreSections(next, state.sections) : next
-    }
-    for (const name of all ? await storiesOf(bytes, STORIES) : [DOCUMENT]) {
-      const xml = await readZipEntryText(bytes, name)
-      if (editable(xml)) bytes = await rewritten(bytes, name, xml, text => {
-        let next = change(state?.joined ? dropJoiners(text) : text)
-        if (state?.marks.length) {
-          marksFor(name, next, state.marks).forEach((marks, nth) => {
-            placed.add(marks)
-            // Without these marks the rest of the export is still right, so only they stay out.
-            try { next = restoreMarks(next, marks, nth, n => { missed += n }) } catch (error) {
-              console.warn('[docx-shape] tracked paragraph ends and rows left out:', error)
-              missed += marksCount(marks)
-            }
-          })
-          if (partOfFile(name) === 'header') for (const one of changesIn(next)) left.add(one)
-        }
-        return state?.filled && next.includes(FILL) ? dropFill(next) : next
-      })
-    }
-    for (const marks of state?.marks || []) if (marks.part === 'header' && !placed.has(marks)) missed += marksCount(marks, left)
-    if (missed) tell(missed)
-    const [name, settings] = state?.mode ? await settingsOf(bytes) : []
-    if (name) bytes = await rewritten(bytes, name, settings, s => restoreMode(s, state.mode))
-    return bytes
-  } catch (error) {
-    console.warn('[docx-shape] saved as written:', error)
-    if (state?.marks.length) tell(state.marks.reduce((n, marks) => n + marksCount(marks), 0))
-    return exported
+  let bytes = asBytes(exported)
+  if (!isPackage(bytes)) return exported
+  // A part that cannot be read may hold our marks.
+  const read = async name => {
+    const xml = await readZipEntryText(bytes, name)
+    if (xml === null) throw Error('Not read: ' + name)
+    return xml
   }
+  for (const name of [DOCUMENT, 'word/_rels/document.xml.rels']) await read(name)
+  const change = xml => {
+    let next = revisions.length ? restoreRevisions(xml, revisions) : xml
+    if (state?.nested) next = next.replace(new RegExp('( w:author="[^"]*)' + OTHER_AUTHOR + '"', 'g'), '$1"')
+    if (state?.beside.outside.size && next.includes(' w:author="')) next = releaseNeighbours(next, state.beside)
+    if (state?.numbers && next.includes(OF_NUMBER)) next = returnNumbers(next)
+    if (state?.pictures) next = dropPictureMarks(next, state.known)
+    if (state?.frames.length) next = restoreFrames(next, state.frames)
+    return state?.sections.length ? restoreSections(next, state.sections) : next
+  }
+  for (const name of all ? await storiesOf(bytes, STORIES) : [DOCUMENT]) {
+    const xml = await read(name)
+    if (editable(xml)) bytes = await rewritten(bytes, name, xml, text => {
+      let next = change(state?.joined ? dropJoiners(text) : text)
+      if (state?.marks.length) {
+        marksFor(name, next, state.marks).forEach((marks, nth) => {
+          placed.add(marks)
+          // Without these marks the rest of the export is still right, and none of ours is in it, so only they stay out.
+          try { next = restoreMarks(next, marks, nth, n => { missed += n }) } catch (error) {
+            console.warn('[docx-shape] tracked paragraph ends and rows left out:', error)
+            missed += marksCount(marks)
+          }
+        })
+        if (partOfFile(name) === 'header') for (const one of changesIn(next)) left.add(one)
+      }
+      return state?.filled && next.includes(FILL) ? dropFill(next) : next
+    }, changed)
+  }
+  for (const marks of state?.marks || []) if (marks.part === 'header' && !placed.has(marks)) missed += marksCount(marks, left)
+  if (missed) tell(missed)
+  const [name, settings] = state?.mode ? await settingsOf(bytes, read) : []
+  if (name) bytes = await rewritten(bytes, name, settings, s => restoreMode(s, state.mode), changed)
+  return bytes
 }
 
 // ---- the relay
@@ -1121,9 +1127,18 @@ export function withEngineShape({ executeCommand, dispose }) {
       if (!result?.success || !result.bytes) return result
     }
     const { revisionMarks, ...rest } = result
-    let unplaced = 0
-    const bytes = await restoreFromEngine(result.bytes, exporting, revisionMarks, n => { unplaced = n })
-    if (closed) return executeCommand(action)
+    // The save was checked before this: what is rewritten here is checked again, and never sent out broken or with a mark.
+    const changed = new Set()
+    const guard = () => import('./docxSaveGuard.js')
+    let bytes, refusal, unplaced = 0
+    try {
+      bytes = await restoreFromEngine(result.bytes, exporting, revisionMarks, changed, n => { unplaced = n })
+      if (changed.size) refusal = await (await guard()).recheckRewritten(result, bytes, changed)
+    } catch (error) {
+      console.warn('[docx-shape] not saved:', error)
+      refusal = await (await guard()).refusedWithCopy(result, { checked: true })
+    }
+    if (closed || refusal) return closed ? executeCommand(action) : refusal
     // Told only of a document as it was opened: one built from several is compared with none of them when it is saved.
     if (unplaced && exporting.own) return { ...rest, bytes, unplacedRevisions: unplaced }
     return bytes === result.bytes && !revisionMarks ? result : { ...rest, bytes }
