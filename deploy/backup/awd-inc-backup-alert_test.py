@@ -106,7 +106,8 @@ class NewAlertTest(Case):
 
     def test_mail_error_is_shown_and_sms_still_goes_out(self):
         for how, shown in (("raise OSError('https://x/?Signature=abc')", "OSError"), ("return False", "False"),
-                           ("return None", "None"), ("raise SystemExit(0)", "SystemExit")):
+                           ("return None", "None"), ("raise SystemExit(0)", "SystemExit"), ("return 'sms: 500'", "'sms: 500'"),
+                           ("return (True, '')", "(True, '')"), ("return 1", "1"), ("return 200", "200")):
             with self.subTest(how):
                 self.sender(mail=how)
                 self.assertEqual(self.run_alert(), (1, "sms: sent, True\n", "mail: FAILED, %s\n" % shown))

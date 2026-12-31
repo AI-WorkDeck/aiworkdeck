@@ -1,7 +1,7 @@
 # 服务器增量备份
 
 设计与依据见 dev-board#2940。脚本只用 Python 标准库，要求 Python 3.6 以上。
-**当前状态：只用合成数据和本地假 OSS 测过，还没有在真实 OSS 桶上跑过，也没有装到任何服务器。**
+**当前状态：用合成数据在两站的 OSS 测试桶上备份、恢复过，还没有装到任何服务器，也没有写过正式桶。**
 
 | 文件 | 用途 |
 |---|---|
@@ -12,6 +12,7 @@
 | `awd-inc-backup-alert.py`、`.service` | 备份失败时发邮件和短信，由备份服务的 `OnFailure` 触发 |
 | `offsite-verify/` | 站外每天的核对：定时任务、告警，和发现它自己停了的办法 |
 | `offsite-alert/` | 旧备份的告警改后的文件，附写入和还原步骤 |
+| `offsite-roles/` | 旧备份脚本改后的两份：角色只导我们自己的，不带口令。附写入、核对、还原步骤 |
 | `config.example.json` | 配置样例。真实目录和桶名不进仓库 |
 | `fake_oss.py`、`awd-inc-backup_test.py`、`check-rule-overlap_test.py`、`awd-inc-backup-alert_test.py` | 测试 |
 
@@ -25,6 +26,14 @@
 - **`PG_DATABASES` 写明要导出的数据库，不写就失败。** 同一台服务器上可能有其他项目的数据库，不能整机全导。名字只能用字母、数字、`_`、`-`，用空格隔开；写错、写重、写了本机没有的库，都算失败。
 - **服务器上新增了我们自己的数据库，要同时加进 `PG_DATABASES`，否则不会备份，备份也不会报错。** 日志里有「导几个、本机共几个」，可以对一下。
 - **`PG_ROLES` 写明我们的服务登录数据库用的账号，不写就失败。** 只靠对所有人开放的权限访问的账号，数据库里没有记录，脚本自己找不出来。写了的一定进角色清单，本机没有这个账号就失败。写 `postgres` 可以，但它每台服务器都有，不进清单。
+- **两台服务器现在的值**（2026-12-31 上机核过角色、角色组、授权和表空间）：
+
+  | | `PG_DATABASES` | `PG_ROLES` |
+  |---|---|---|
+  | 新加坡 | `aiworkdeck_cloud` | `aiworkdeck_cloud` |
+  | 北京 | `aiworkdeck_cloud aiworkdeck_case` | `aiworkdeck_cloud aiworkdeck_case` |
+
+  服务实际用哪个账号登录，没有直接核到，只有旁证：连着这些库的只有同名角色。
 - **我们的角色属于清单外的角色组，或被授了 `postgres`，备份会失败并写明是哪个。** 是我们的角色组，就加进 `PG_ROLES`；是其他项目的，或是 `postgres`，先查清为什么授，不要绕过。
 - **不许改回 `pg_dumpall --globals-only`。** 它会带上同机其他项目的角色名和密码哈希。`pg-roles.sql` 只写点名的库用到的角色和必要属性，**没有口令**。
 - **每次往桶里写过期规则，先跑 `python3 -I check-rule-overlap.py 规则.xml`，不通过就不写。** 它只放行现有规则文件用到的写法：一条规则一个 `Prefix`、`Status` 是 `Enabled`，`Expiration` 里只写 `Days` 或 `ExpiredObjectDeleteMarker` 其中一项。`Filter`、`Not`、`Tag`、`Date` 和不认识的标签一律不通过。 「清失效删除标记」和「按天过期」在 OSS 里都算过期动作，不能写进同一条规则，前缀重叠时默认拒收（`Overlap for same action type Expiration`），所以要带请求头 `x-oss-allow-same-action-overlap: true`。带了它，写错的重叠规则 OSS 也照收，只能靠这一步拦。规则整份一次替换，写完读回核对。
@@ -63,6 +72,8 @@ $T verify  --config C --overdue-out 超期.tsv     # 在服务器之外跑，每
 
 `db/` 目录里：`pg-roles.sql` 是角色清单，`pg-库名.dump` 是数据，`pg-库名.rows` 是备份时各表的行数。用数据库超级用户执行：
 
+0. 先给新机器的 PostgreSQL 装上 pgvector，版本不低于原服务器（原服务器上用 `select extversion from pg_extension where extname = 'vector'` 看）。我们三个库都用了 `vector` 扩展，备份里只有「启用它」这一句，没有扩展本身；没装，第 4 步会停在 `CREATE EXTENSION`。
+   Ubuntu 22.04 自带的源里没有 pgvector，PostgreSQL 官方的 apt 源里有，包名是 `postgresql-主版本号-pgvector`。装好后 `select 1 from pg_available_extensions where name = 'vector'` 应返回一行。
 1. `psql -X -v ON_ERROR_STOP=1 -d postgres -f pg-roles.sql`。先建角色，否则下一步会因为找不到所有者而失败。服务器上已经有这些角色的，跳过这一步。
 2. 给要登录的角色设口令：`psql -d postgres` 里用 `\password 角色名`，名字里有大写、空格或横杠的要加双引号。口令从服务器自己的配置里取，备份里没有。
 3. 打开 `pg-roles.sql` 看末尾，执行时不会提示：有 `also has its own settings` 的，按那里列的参数名用 `ALTER ROLE … SET` 补上，值不在备份里。只对某个库生效的设置不用补，下一步会带回来。
@@ -76,8 +87,10 @@ $T verify  --config C --overdue-out 超期.tsv     # 在服务器之外跑，每
 `awd-inc-backup-alert.py` 装在 `/opt/aiworkdeck/ops/`，用服务器上已有的 `/usr/local/sbin/site-probe.py` 发送，收件人和密钥都沿用它的配置。
 每个通道的结果写进告警自己的日志（`journalctl -u awd-inc-backup-alert`），`FAILED` 就是没发出去；有一个没发出去，告警服务就显示失败。一个通道出错不影响另一个。
 
-**启用的前提：** 先在服务器上看过 `site-probe.py` 里 `send_mail`、`send_sms` 的函数体（不看配置和密钥），再把 `attempt()` 里的 `ok = bool(result)` 改成只认它明确的成功值。
-现在失败时若返回一段文字，会被当成发送成功；`deploy/ops/awd-health-check.py` 失败时返回的就是文字。没改之前，新告警和新备份都不启用。
+只有返回值恰好是 `True` 才算发出去，返回文字、数字等别的一律算失败。2026-12-31 上机看过 `site-probe.py`（SHA-256 `0200dbbc035fb095a47670365abc056b7a03eeb4e46009fbb745c4623b08ba27`）：`send_mail`、`send_sms` 成功返回 `True`，缺配置、网络或服务商出错都返回 `False`。
+**`True` 只表示服务商收下了，不表示送到了人。**
+
+**启用的前提：** 服务器上的 `site-probe.py` 还是上面那一份。换过的，先看这两个函数的函数体（不看配置和密钥），确认成功时仍返回 `True`。再按下面跑一次 `--test`，由收件人确认收到。
 
 把 `awd-inc-backup-alert.service` 装到 `/etc/systemd/system/`，`systemctl daemon-reload`。启用备份之前先跑一次 `python3 -I /opt/aiworkdeck/ops/awd-inc-backup-alert.py --test`，它真发一封测试邮件，不发短信。
 
@@ -169,6 +182,7 @@ $T lag report  --config C
 python3 -I deploy/backup/awd-inc-backup_test.py
 python3 -I deploy/backup/check-rule-overlap_test.py
 python3 -I deploy/backup/awd-inc-backup-alert_test.py
+python3 -I deploy/backup/offsite-roles/awd-offsite-backup_test.py
 python3 -I deploy/backup/offsite-verify/awd-offsite-verify_test.py
 ```
 
