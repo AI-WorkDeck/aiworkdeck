@@ -1691,6 +1691,22 @@ export function withdrawCrossBorderConsent() {
   return changeCrossBorderConsent('DELETE')
 }
 
+/** 复制、导出回答时的可见标识「AI生成内容」（dev-board#3062）：这个对话要不要加、要不要先问。不带对话号 = 设置页。 */
+export function getVisibleLabel(conversationId) {
+  const query = conversationId ? `?conversationId=${encodeURIComponent(conversationId)}` : ''
+  return request({ url: `/api/ai/visible-label${query}`, method: 'GET', timeout: 5000, accountPrompt: false })
+}
+
+/** off = 申请不加；termsVersion 是用户看到的那一版条款 */
+export function setVisibleLabelOff(off, termsVersion) {
+  return request({ url: '/api/ai/visible-label', method: 'PUT', data: { off, termsVersion } })
+}
+
+/** 只记在这台电脑上：什么时候复制过、带没带标识，不含文字 */
+export function recordAnswerCopied(conversationId, labelled) {
+  return request({ url: '/api/ai/visible-label/copied', method: 'POST', data: { conversationId, labelled }, accountPrompt: false })
+}
+
 export function getSiteStatus() {
   return request({
     url: '/api/site',

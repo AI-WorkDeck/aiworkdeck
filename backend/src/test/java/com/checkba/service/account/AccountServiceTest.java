@@ -1427,4 +1427,33 @@ class AccountServiceTest {
                 String.valueOf(transport.calls));
         assertTrue(service.isConnected());
     }
+
+    @Test
+    @DisplayName("dev-board#3062：可见标识的记录带账户 Key 发出，正文只有四项；查条款版本不带 Key")
+    void theVisibleLabelRecordCarriesFourFieldsAndTheTermsAreAskedWithoutTheKey() throws Exception {
+        AccountService service = connected();
+        var connection = new AccountService.ConnectionSnapshot("https://www.aiworkdeck.com", KEY, "fp", 1);
+        transport.calls.clear();
+        transport.bodies.clear();
+        transport.enqueue(200, "{}");
+        Map<String, Object> fields = Map.of("id", "r1", "answer", "off", "answeredAt", 5L, "termsVersion", "v1");
+        assertEquals(200, service.sendVisibleLabelRecord(connection, fields));
+        assertEquals(List.of("POST https://www.aiworkdeck.com/api/account/ai-label"), transport.calls);
+        assertEquals(KEY, transport.lastBearer);
+        assertEquals(java.util.Set.of("id", "answer", "answeredAt", "termsVersion"),
+                new com.fasterxml.jackson.databind.ObjectMapper().readValue(transport.bodies.get(0), Map.class).keySet());
+
+        transport.enqueue(200, "{\"termsVersion\":\"2027-01-15\"}");
+        assertEquals("2027-01-15", service.visibleLabelTerms(connection));
+        assertEquals("GET https://www.aiworkdeck.com/api/account/ai-label", transport.calls.get(1));
+        assertNull(transport.lastBearer);
+        transport.enqueue(404, "");
+        assertEquals("", service.visibleLabelTerms(connection), "官网还没有这个接口：当作没有条款");
+        transport.enqueue(200, "{\"termsVersion\":null}");
+        assertEquals("", service.visibleLabelTerms(connection));
+        transport.enqueue(500, "");
+        assertNull(service.visibleLabelTerms(connection), "没问到，不等于没有条款");
+        transport.enqueue(200, "{\"termsVersion\":\"<b>\"}");
+        assertNull(service.visibleLabelTerms(connection));
+    }
 }
