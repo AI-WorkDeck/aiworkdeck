@@ -517,11 +517,16 @@ public class DocumentEditTools implements AgentToolComponent {
             // Updated to call 'find_text_locations' which returns detailed positions
             String raw = editorBridgeService.executeEditorCommand("find_text_locations", 
                     java.util.Map.of("keyword", keyword, "matchCase", matchCase != null ? matchCase : false));
-            return oneBasedMatchIndexes(raw);
+            return withTrackedChanges(oneBasedMatchIndexes(raw));
         } catch (Exception e) {
             log.error("Failed to find text", e);
             return "Error: " + e.getMessage();
         }
+    }
+
+    /** Every read of the open document goes through this, so the model is told which words are not accepted yet. */
+    private String withTrackedChanges(String raw) {
+        return TrackedChangeNotes.annotate(raw, editorBridgeService::executeEditorCommand, projectFileService);
     }
 
     /**
@@ -735,8 +740,8 @@ public class DocumentEditTools implements AgentToolComponent {
         String rejected = rejectBadParagraphIndex(paragraphIndex);
         if (rejected != null) return rejected;
         try {
-            return editorBridgeService.executeEditorCommand("get_paragraph", 
-                    java.util.Map.of("index", paragraphIndex));
+            return withTrackedChanges(editorBridgeService.executeEditorCommand("get_paragraph",
+                    java.util.Map.of("index", paragraphIndex)));
         } catch (Exception e) {
             log.error("Failed to get paragraph", e);
             return "Error: " + e.getMessage();
@@ -776,7 +781,7 @@ public class DocumentEditTools implements AgentToolComponent {
     public String doc_get_outline() {
         log.info("Tool: doc_get_outline called");
         try {
-            return editorBridgeService.executeEditorCommand("get_outline", null);
+            return withTrackedChanges(editorBridgeService.executeEditorCommand("get_outline", null));
         } catch (Exception e) {
             log.error("Failed to get outline", e);
             return "Error: " + e.getMessage();
@@ -945,7 +950,7 @@ public class DocumentEditTools implements AgentToolComponent {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             if (startParagraph != null) params.put("startParagraph", startParagraph);
             if (maxParagraphs != null) params.put("maxParagraphs", maxParagraphs);
-            return editorBridgeService.executeEditorCommand("get_document_text", params);
+            return withTrackedChanges(editorBridgeService.executeEditorCommand("get_document_text", params));
         } catch (Exception e) {
             log.error("Failed to get document text", e);
             return "Error: " + e.getMessage();
@@ -959,7 +964,7 @@ public class DocumentEditTools implements AgentToolComponent {
     public String doc_get_clauses() {
         log.info("Tool: doc_get_clauses called");
         try {
-            return editorBridgeService.executeEditorCommand("get_clauses", null);
+            return withTrackedChanges(editorBridgeService.executeEditorCommand("get_clauses", null));
         } catch (Exception e) {
             log.error("Failed to get clauses", e);
             return "Error: " + e.getMessage();
@@ -971,7 +976,7 @@ public class DocumentEditTools implements AgentToolComponent {
     public String doc_get_cursor_context() {
         log.info("Tool: doc_get_cursor_context called");
         try {
-            return editorBridgeService.executeEditorCommand("get_cursor_context", null);
+            return withTrackedChanges(editorBridgeService.executeEditorCommand("get_cursor_context", null));
         } catch (Exception e) {
             log.error("Failed to get cursor context", e);
             return "Error: " + e.getMessage();
@@ -1364,7 +1369,7 @@ public class DocumentEditTools implements AgentToolComponent {
             if (tableName != null && !tableName.isEmpty()) params.put("tableName", tableName);
             if (maxRows != null) params.put("maxRows", maxRows);
             if (maxCols != null) params.put("maxCols", maxCols);
-            return editorBridgeService.executeEditorCommand("table_read", params);
+            return withTrackedChanges(editorBridgeService.executeEditorCommand("table_read", params));
         } catch (Exception e) {
             log.error("Failed to read table", e);
             return "Error: " + e.getMessage();
@@ -1757,7 +1762,8 @@ public class DocumentEditTools implements AgentToolComponent {
     public String doc_list_revisions() {
         log.info("Tool: doc_list_revisions called");
         try {
-            return editorBridgeService.executeEditorCommand("list_revisions", null);
+            return TrackedChangeNotes.annotateList(editorBridgeService.executeEditorCommand("list_revisions",
+                    java.util.Map.of("limit", TrackedChangeNotes.REVISION_LIMIT)), projectFileService);
         } catch (Exception e) {
             log.error("Failed to list revisions", e);
             return "Error: " + e.getMessage();
