@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import JSZip from 'jszip'
-import { isEquation, isSymbol, spelledOut, shownByCode, resultFor, untouchedResult } from './docxFieldShown.js'
+import { isEquation, isSymbol, spelledOut, shownByCode, resultFor, untouchedResult, revisionsAt, gathered, UNSEEN } from './docxFieldShown.js'
 import { REPEATED } from './docxStuckLink.js'
 import { nameMarkAt, readableSequence, releaseNames, hasNameMark, entryNames, restoreEntries, isNumbering, restoreNumberings, uncountedNames } from './docxFieldNames.js'
 import { isHeaderPart, restoreHeaderWraps } from './docxHeaderWraps.js'
@@ -19,7 +19,8 @@ import { isHeaderPart, restoreHeaderWraps } from './docxHeaderWraps.js'
 //   ADDIN awdx DATA   a code with fields inside: its elements, base64
 //   ADDIN awdw DATA   the same with the result, for fields that show nothing, GOTOBUTTON
 //                     and others Writer would drop; they are not shown meanwhile
-//   ADDIN awdq DATA   an EQ or SYMBOL without a result, with one we made (docxFieldShown.js)
+//   ADDIN awdq DATA   an EQ or SYMBOL without a result, with one we made (docxFieldShown.js);
+//                     also what would be awdw, inside an insertion or deletion
 // A locked field (w:fldLock), which Word must not update, has an l after awd, as Writer
 // drops the lock: awdl CODE, awdlx DATA, awdlw, awdlq. F9 does not touch those either.
 // On F9 the editor works out new words for awd fields (office_thread.js, updateHeldFields).
@@ -73,13 +74,17 @@ export function holdFieldText(xml, name, sequences) {
       const data = xml.slice(start.at, to)
       if (portable(data)) edits.push([start.at, to, `<w:${deleted ? 'delI' : 'i'}nstrText xml:space="preserve"> ADDIN awd${lock}${kind} ${encode(data)} </w:${deleted ? 'delI' : 'i'}nstrText>${result}`])
     }
-    if (SILENT.has(type)) return carry(end, 'w')
+    // Alone Writer would let such a field out of its insertion or deletion.
+    const unseen = () => comment || start.at === undefined || revisionsAt(xml, start.at).length !== 1 ? carry(end, 'w') : carry(end, 'q', resultFor({ text: UNSEEN }, '', deleted))
+    if (SILENT.has(type)) return unseen()
     // Writer keeps no field in a comment, only words: ours would stay there.
     if (!comment && start.at !== undefined) {
       const empty = separate < 0 || !/<w:(?!(?:r|rPr|fldChar|bookmarkStart|bookmarkEnd|proofErr)[\s/>])/.test(xml.slice(separate, end).replace(/<w:rPr>[\s\S]*?<\/w:rPr>/g, ''))
+      // Writer has no field in both, and would write our words as never deleted.
+      if (empty && lostWithoutResult(code) && revisionsAt(xml, start.at).length > 1) return
       const shown = empty && !inner && shownByCode(code)
       if (shown) return carry(end, 'q', resultFor(shown, formatAt(xml, start.at), deleted))
-      if (separate < 0 ? lostWithoutResult(code) : empty && isSymbol(code)) return carry(end, 'w')
+      if (separate < 0 ? lostWithoutResult(code) : empty && isSymbol(code)) return unseen()
     }
     if (!type || separate < 0) return
     const result = xml.slice(separate, end)
@@ -167,14 +172,14 @@ const releaseShown = (xml, unreadable) => !xml.includes('ADDIN awdq') ? xml : xm
   let own
   try { own = ownElements(data, element) } catch (error) { return `<w:${element}${attributes}>${space}${unreadable(data, 'q', error)}</w:${element}>${rest}` }
   const code = [...own.matchAll(/<w:(?:instrText|delInstrText)\b[^>]*>([^<]*)</g)].map(m => m[1]).join('')
-  if (next === 'end' && untouchedResult(rest, shownByCode(code), element === 'delInstrText')) return own
-  return own.replace(/<w:fldChar\b[^>]*?w:fldCharType="separate"[^>]*?(?:\/>|><\/w:fldChar>)/, '') + rest
+  if (next === 'end' && untouchedResult(rest, rest.includes(UNSEEN) ? { text: UNSEEN } : shownByCode(code), element === 'delInstrText')) return own
+  return own.replace(/<w:fldChar\b[^>]*?w:fldCharType="separate"[^>]*?(?:\/>|><\/w:fldChar>)/, '') + rest.replaceAll(UNSEEN, '')
 })
 
 /** `unreadable` gets a code that cannot be read back, its kind and the error, and returns what to write; without it that throws. */
 export function releaseFieldText(xml, unreadable = (code, kind, error) => { throw error }) {
   if (hasNameMark(xml)) xml = xml.replace(CODES, (all, tag = '', code = '', simple = '', instruction = '') => tag + simple + releaseNames(code + instruction))
-  xml = releaseShown(restoreLocks(xml), unreadable)
+  xml = releaseShown(gathered(restoreLocks(xml)), unreadable)
   return xml.replace(/(<w:fldSimple\b[^>]*?\sw:instr="\s*)ADDIN awd /g, '$1').replace(/<w:(instrText|delInstrText)\b([^>]*)>(\s*)ADDIN awd([xw]?) ([^<]*)<\/w:\1>((?:(?!<w:(?:fldChar|instrText|delInstrText)\b)[\s\S])*?<w:fldChar\b[^>]*?w:fldCharType="separate"[^>]*?(?:\/>|><\/w:fldChar>))?/g, (all, element, attributes, space, kind, data, rest = '') => {
     if (!kind) return `<w:${element}${attributes}>${space}${data}</w:${element}>${rest}`
     let own

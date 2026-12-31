@@ -93,3 +93,49 @@ export function untouchedResult(xml, shown, deleted) {
   if (shown.text) return text === shown.text
   return text.length === 1 && [shown.char, 0xF000 + shown.char].includes(text.charCodeAt(0))
 }
+
+// Stands for a field inside a revision that shows nothing: Writer keeps the revision of a field only on its words. Never seen, never saved.
+export const UNSEEN = '\u2060'
+
+/** The insertions and deletions of the paragraph that are open at `at`. */
+export function revisionsAt(xml, at) {
+  const open = []
+  const start = Math.max(xml.lastIndexOf('<w:p>', at), xml.lastIndexOf('<w:p ', at), 0)
+  for (const [, close, name] of xml.slice(start, at).matchAll(/<(\/?)w:(ins|del)(?:\s[^>]*[^>/])?>/g)) if (close) open.pop(); else open.push(name)
+  return open
+}
+
+const RUN_FORMAT = String.raw`(?:<w:rPr/>|<w:rPr>(?:(?!<w:rPrChange|</w:rPr>)[\s\S])*(?:<w:rPrChange\s(?:(?!</w:rPrChange>)[\s\S])*</w:rPrChange>)?</w:rPr>)?`
+const aRun = content => String.raw`<w:r(?:\s[^>]*)?>${RUN_FORMAT}${content}</w:r>`
+const aMark = kind => String.raw`<w:fldChar\b[^>]*?w:fldCharType="${kind}"[^>]*?(?:/>|></w:fldChar>)`
+const heldCode = kinds => aRun(String.raw`<w:(?:instrText|delInstrText)\b[^>]*>\s*ADDIN awd${kinds} [^<]*</w:(?:instrText|delInstrText)>`)
+const BEGUN = aRun(aMark('begin')), PLACES = String.raw`(?:<w:(?:bookmarkStart|bookmarkEnd|commentRangeStart|commentRangeEnd)\s[^>]*/>)*`
+const BEFORE_LINK = new RegExp(String.raw`(${BEGUN}${PLACES}${heldCode('[xwq]?')}${PLACES})(<w:hyperlink\b[^>]*>)`, 'g')
+const NO_WORDS = `(?:${aRun('')})*`
+const EMPTIED = new RegExp(BEGUN + heldCode('q') + NO_WORDS + aRun(aMark('separate')) + NO_WORDS + aRun(aMark('end')), 'g')
+const AROUND_REVISION = new RegExp(String.raw`(${BEGUN}${heldCode('q')}${NO_WORDS}${aRun(aMark('separate'))}${NO_WORDS})((?:<w:(?:ins|del)\s[^>]*>)+)((?:(?!<w:fldChar\b|</?w:(?:ins|del)[\s>])[\s\S])*)((?:</w:(?:ins|del)>)+)(${NO_WORDS}${aRun(aMark('end'))})`, 'g')
+
+function endsInLink(xml, at) {
+  let depth = 1
+  const marks = /<w:fldChar\b[^>]*?w:fldCharType="(begin|end)"|<\/w:hyperlink>/g
+  marks.lastIndex = at
+  for (let m; (m = marks.exec(xml));) {
+    if (!m[1]) return false
+    if (!(depth += m[1] === 'begin' ? 1 : -1)) return true
+  }
+  return false
+}
+
+/** Fields of ours as one piece again. Writer begins a field that opens a link before the link,
+    and of a field in an insertion or deletion only the words are inside it; a result of ours
+    that is gone was deleted by the user, or its revision was resolved: so is the field. */
+export function gathered(xml) {
+  if (!xml.includes('ADDIN awd')) return xml
+  if (xml.includes('<w:hyperlink')) xml = xml.replace(BEFORE_LINK, (all, field, link, at) => endsInLink(xml, at + all.length) ? link + field : all)
+  if (!xml.includes('ADDIN awdq')) return xml
+  return xml.replace(EMPTIED, '').replace(AROUND_REVISION, (all, before, open, words, close, end) => {
+    const kinds = text => [...text.matchAll(/w:(ins|del)\b/g)].map(m => m[1])
+    if (kinds(close).reverse().join() !== kinds(open).join()) return all
+    return open + (open.includes('<w:del') ? before.replace(/(<\/?w:)instrText(?=[\s>])/g, '$1delInstrText') : before) + words + end + close
+  })
+}
