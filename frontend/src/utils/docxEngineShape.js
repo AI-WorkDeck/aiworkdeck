@@ -49,10 +49,13 @@
 //              gradient angles are opened as the positive ones that mean the same. The opened file is compared with the
 //              export made on opening: boxes are put back in front and words bent again in each save, and one that
 //              still has what opening did is refused with a copy (utils/docxShapeLook.js).
+//   layers     What floats in a header or footer, and an old group in the body, is written as lying behind the text, where
+//              the shading of a table covers it. Found and put back in front the same way (utils/docxShapeLayers.js).
 //
 // Anything not recognised is left alone, and a file without these forms passes as the very same bytes, both ways.
 import { MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
 import { boxesOf, worthWatching, turnedBoxes, stillTurned, positiveGradients, liftBoxes, bendsOf, bendAgain, withoutComments } from './docxShapeLook.js'
+import { layersOf, sentBehind, stillBehind, leaveBroughtForward, bringForward } from './docxShapeLayers.js'
 import { usualWeight, widenLines, leadersOf, turnLeaders, sizesOf, joinSizes, outgrown, measureOutlines } from './docxShapeLines.js'
 
 const DOCUMENT = 'word/document.xml'
@@ -770,10 +773,11 @@ export async function shapeForEngine(source) {
     const xml = await readZipEntryText(bytes, DOCUMENT)
     if (!editable(xml)) {
       const looks = await looksOf(bytes)
-      return { bytes: source, state: worthWatching(looks) ? { ...NOTHING(), shapes: { looks, bends: new Map() } } : null }
+      const shapes = watched(looks, new Map(), await layersOfAll(bytes))
+      return { bytes: source, state: shapes && { ...NOTHING(), shapes } }
     }
     const headers = await targetsOf(bytes, DOCUMENT, HEADERS), text = new Map(), done = new Map()
-    const sections = [], frames = [], ends = [], leaders = [], looks = [], bends = new Map()
+    const sections = [], frames = [], ends = [], leaders = [], looks = [], layers = [], bends = new Map()
     let sizes = null
     let changes = new Set()
     let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
@@ -801,6 +805,7 @@ export async function shapeForEngine(source) {
         const part = await readZipEntryText(bytes, name)
         done.set(name, editable(part) ? visible(part, /r:(?:embed|id)=/.test(part) ? await targetsOf(bytes, name) : new Map()) : '')
         looks.push(...looksIn(part, false))
+        layers.push(...layersIn(part, false))
         if (editable(part)) {
           count(part)
           bendsOf(part, bends)
@@ -813,8 +818,9 @@ export async function shapeForEngine(source) {
       text.set(id, done.get(name))
     }
     looks.push(...boxesOf(xml, true))
+    layers.push(...layersIn(xml, true))
     bendsOf(xml, bends)
-    const shapes = worthWatching(looks) ? { looks, bends } : null
+    const shapes = watched(looks, bends, layers)
     const formatted = xml.includes('<w:pPrChange')
     let next = positiveGradients(dropCopiedGoBacks(await lined(xml, 'w:shapeDefaults')))
     if (/<w:(?:footnote|endnote)Reference\s/.test(next)) {
@@ -916,28 +922,48 @@ async function looksOf(bytes) {
   }
   return looks
 }
+/** What floats in one part, and in a whole file. */
+const layersIn = (xml, body) => typeof xml === 'string' && /<(?:wp:anchor|w:pict|w:object)[\s>]/.test(xml) && !xml.includes('<![CDATA[') ? layersOf(withoutComments(xml), body) : []
+async function layersOfAll(bytes) {
+  const layers = []
+  for (const name of await storiesOf(bytes, HEADERS)) layers.push(...layersIn(await readZipEntryText(bytes, name), name === DOCUMENT))
+  return layers
+}
+/** What to compare with the export made on opening; null when nothing in the file can go wrong. */
+const watched = (looks, bends, layers) => {
+  const inFront = layers.some(l => !l.behind)
+  return worthWatching(looks) || inFront ? { looks: worthWatching(looks) ? looks : [], bends, layers: inFront ? layers : [] } : null
+}
 /** Keeps with `shapes` what opening alone did to them, for the saves to come, and which bent words to bend again in them. */
 async function noteTurned(shapes, baseline) {
   try {
+    if (shapes.layers.length) shapes.sent = sentBehind(shapes.layers, await layersOfAll(asBytes(baseline)))
+    if (!shapes.looks.length) return
     const opened = await looksOf(asBytes(baseline)), turned = turnedBoxes(shapes.looks, opened)
     if (turned.length) Object.assign(shapes, { turned, opened, bent: new Map([...shapes.bends].filter(([words, bend]) => bend && turned.some(t => t.art === words))) })
   } catch (error) { console.warn('[docx-shape] shapes not compared:', error) }
 }
 
 /** An export with the boxes back in front and the words bent again, where opening alone changed that. */
-async function putShapesRight(bytes, { turned, opened, bent } = {}, changed) {
-  if (!turned) return bytes
-  const lifts = turned.some(t => t.lift)
-  for (const name of bent.size ? await storiesOf(bytes, HEADERS) : lifts ? [DOCUMENT] : []) {
+async function putShapesRight(bytes, { turned, opened, bent, sent = [] } = {}, changed) {
+  if (sent.length) leaveBroughtForward(await layersOfAll(bytes), sent)
+  const lifts = turned?.some(t => t.lift), all = bent?.size || sent.length
+  for (const name of all ? await storiesOf(bytes, HEADERS) : lifts ? [DOCUMENT] : []) {
     const xml = await readZipEntryText(bytes, name)
-    if (editable(xml)) bytes = await rewritten(bytes, name, xml, x => bendAgain(lifts && name === DOCUMENT ? liftBoxes(x, turned, opened) : x, bent), changed)
+    if (editable(xml)) bytes = await rewritten(bytes, name, xml, x => {
+      const next = bent ? bendAgain(lifts && name === DOCUMENT ? liftBoxes(x, turned, opened) : x, bent) : x
+      return sent.length ? bringForward(next, name === DOCUMENT, sent) : next
+    }, changed)
   }
   return bytes
 }
 
 /** Whether a save still shows its shapes the way opening left them. One that cannot be compared is not held back. */
-async function showsTurned({ turned, opened } = {}, bytes) {
-  try { return !!turned && stillTurned(turned, opened, await looksOf(asBytes(bytes))) } catch (error) { console.warn('[docx-shape] shapes not compared:', error) }
+async function showsTurned({ turned, opened, sent = [] } = {}, bytes) {
+  try {
+    if (sent.length && stillBehind(await layersOfAll(asBytes(bytes)), sent).length) return true
+    return !!turned && stillTurned(turned, opened, await looksOf(asBytes(bytes)))
+  } catch (error) { console.warn('[docx-shape] shapes not compared:', error) }
   return false
 }
 
@@ -991,7 +1017,7 @@ export function withEngineShape({ executeCommand, dispose }) {
     try {
       bytes = await restoreFromEngine(result.bytes, exporting, revisionMarks, changed)
       const { grown } = exporting
-      if (exporting.shapes?.turned) bytes = await putShapesRight(asBytes(bytes), exporting.shapes, changed)
+      if (exporting.shapes) bytes = await putShapesRight(asBytes(bytes), exporting.shapes, changed)
       if (changed.size) refusal = await (await guard()).recheckRewritten(result, bytes, changed)
       if (!refusal && (grown || await showsTurned(exporting.shapes || undefined, bytes))) refusal = await (await guard()).refusedWithCopy({ ...result, bytes }, { checked: true })
     } catch (error) {
