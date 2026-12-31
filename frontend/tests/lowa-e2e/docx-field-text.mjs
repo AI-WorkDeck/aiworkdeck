@@ -150,6 +150,15 @@ try {
     same(await sums(), ['100', '300', '9'], 'after two undos')
   })
 
+  await check('a save leaves what was undone ready for redo, with references in the file', async () => {
+    await open(await docx(p(named(2, '_Ref200', text('第六条 付款'))) + p(text('手打编号：') + field(' REF _Ref200 \\h ', '6.2')) + p(text('单价')) + p(text('100')) + other))
+    await change('100', '500')
+    await call('undo')
+    must((await save()).words.includes('100'), 'not undone')
+    must((await call('redo')).success, 'nothing to redo')
+    must((await save()).words.includes('500'), 'not redone')
+  })
+
   // ---- M3: references when all revisions are resolved ----
   const revised = del(10, text('100万元')) + ins(11, text('200万元'))
   const contract = () => docx(
