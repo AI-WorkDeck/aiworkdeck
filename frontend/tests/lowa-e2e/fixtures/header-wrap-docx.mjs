@@ -33,3 +33,31 @@ export async function headerWrapDocx({ wrap = WRAPS.square, cx = 1064895, cy = 1
   zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8"?><w:document ${NS}><w:body><w:p>${words ? text(words) : ''}${inline ? body === 'picture' ? inlinePicture(width, height) : shape(width, height) : ''}</w:p><w:p>${text('别的段落')}</w:p><w:sectPr><w:${part}Reference w:type="default" r:id="part"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1701" w:bottom="1276" w:left="1701" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`)
   return zip.generateAsync({ type: 'uint8array' })
 }
+
+/**
+ * Several headers in one file. Each section says which of its headers ('default', 'first', 'even') hold the high picture,
+ * which are there without it, and what its paragraphs are: a string, 'WIDE' for words and the wide shape, 'PAGE' for a new page.
+ */
+export async function headerWrapSections(sections, { wrap = WRAPS.square, cx = 1064895, cy = 10772140, width = 6053328, height = 360000 } = {}) {
+  const zip = await JSZip.loadAsync(await headerWrapDocx()), even = sections.some(s => [...(s.high || []), ...(s.plain || [])].includes('even'))
+  const headers = [], sectPr = ({ high = [], plain = [] }) => {
+    const refs = [...high.map(when => [when, true]), ...plain.map(when => [when, false])].map(([when, tall]) => {
+      headers.push(`<w:p>${tall ? picture(wrap, cx, cy, '', false) : ''}${text('页眉' + (headers.length + 1))}</w:p>`)
+      return `<w:headerReference w:type="${when}" r:id="h${headers.length}"/>`
+    }).join('')
+    return `<w:sectPr>${refs}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1701" w:bottom="1276" w:left="1701" w:header="720" w:footer="720" w:gutter="0"/>${[...high, ...plain].includes('first') ? '<w:titlePg/>' : ''}</w:sectPr>`
+  }
+  const body = sections.map((section, i) => {
+    const properties = sectPr(section), words = section.body.map(t => `<w:p>${t === 'WIDE' ? text('图前的字') + shape(width, height) : t === 'PAGE' ? '<w:r><w:br w:type="page"/></w:r>' : text(t)}</w:p>`).join('')
+    return words + (i < sections.length - 1 ? `<w:p><w:pPr>${properties}</w:pPr></w:p>` : properties)
+  }).join('')
+  const edit = async (name, change) => zip.file(name, change(await zip.file(name).async('string')))
+  await edit('word/document.xml', xml => xml.replace(/<w:body>[^]*<\/w:body>/, () => `<w:body>${body}</w:body>`))
+  const type = kind => `application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}+xml`, rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+  await edit('[Content_Types].xml', xml => xml.replace(/<Override PartName="\/word\/header1.xml"[^>]*>/, '').replace('</Types>', headers.map((_, i) => `<Override PartName="/word/header${i + 1}.xml" ContentType="${type('header')}"/>`).join('') + `<Override PartName="/word/settings.xml" ContentType="${type('settings')}"/></Types>`))
+  await edit('word/_rels/document.xml.rels', xml => xml.replace(/<Relationship Id="part"[^>]*>/, '').replace('</Relationships>', headers.map((_, i) => `<Relationship Id="h${i + 1}" Type="${rel}header" Target="header${i + 1}.xml"/>`).join('') + `<Relationship Id="settings" Type="${rel}settings" Target="settings.xml"/></Relationships>`))
+  const images = await zip.file('word/_rels/header1.xml.rels').async('string')
+  headers.forEach((inner, i) => zip.file(`word/header${i + 1}.xml`, `<?xml version="1.0" encoding="UTF-8"?><w:hdr ${NS}>${inner}</w:hdr>`).file(`word/_rels/header${i + 1}.xml.rels`, images))
+  zip.file('word/settings.xml', `<?xml version="1.0" encoding="UTF-8"?><w:settings ${NS}>${even ? '<w:evenAndOddHeaders/>' : ''}</w:settings>`)
+  return zip.generateAsync({ type: 'uint8array' })
+}

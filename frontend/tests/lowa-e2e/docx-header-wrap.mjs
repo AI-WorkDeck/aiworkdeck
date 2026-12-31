@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import JSZip from 'jszip'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
-import { headerWrapDocx, WRAPS } from './fixtures/header-wrap-docx.mjs'
+import { headerWrapDocx, headerWrapSections, WRAPS } from './fixtures/header-wrap-docx.mjs'
 
 preflight()
 // On request: a save that fails half-way, and an export as the engine does it.
@@ -103,6 +103,31 @@ try {
     assert.equal(Buffer.from(pdf.bytes.slice(0, 5)).toString(), '%PDF-')
     assert.equal(pdf.headerPicturesUnwrapped, true, 'the user is told to check the PDF')
     assert.deepEqual(await read(await save()), before)
+  })
+
+  // Which page has the picture in its header, and which one the wide shape of the body (after 'PAGE': the second). The PDF is
+  // changed only where the shape can never get to a page with room for it.
+  const T = '普通的正文'
+  for (const [name, stuck, sections] of [
+    ['only the first page has it, the shape is on the second', false, [{ high: ['first'], plain: ['default'], body: [T, 'PAGE', 'WIDE', T] }]],
+    ['only the first page has it, and the shape', false, [{ high: ['first'], plain: ['default'], body: ['WIDE', T, 'PAGE', T] }]],
+    ['every page but the first has it, the shape is on the first', false, [{ high: ['default'], plain: ['first'], body: ['WIDE', T] }]],
+    ['every page but the first has it, the shape is on the second', true, [{ high: ['default'], plain: ['first'], body: [T, 'PAGE', 'WIDE', T] }]],
+    ['every page has it, the first one its own', true, [{ high: ['first', 'default'], body: ['WIDE', T] }]],
+    ['even pages have it, the shape is on the first', false, [{ high: ['even'], plain: ['default'], body: ['WIDE', T, 'PAGE', T] }]],
+    ['even pages have it, the shape is on the second', false, [{ high: ['even'], plain: ['default'], body: [T, 'PAGE', 'WIDE', T] }]],
+    ['odd pages have it, the shape is on the first', false, [{ high: ['default'], plain: ['even'], body: ['WIDE', T] }]],
+    ['odd and even pages have their own', true, [{ high: ['default', 'even'], body: ['WIDE', T] }]],
+    ['the first section has it, the shape is in the second', false, [{ high: ['default'], body: [T] }, { plain: ['default'], body: ['WIDE', T] }]],
+    ['the second section has it, the shape is in the first', false, [{ plain: ['default'], body: ['WIDE', T] }, { high: ['default'], body: [T] }]],
+    ['the second section has it, and the shape', true, [{ plain: ['default'], body: [T] }, { high: ['default'], body: ['WIDE', T] }]],
+  ]) await check('several headers: ' + name, async () => {
+    const source = await headerWrapSections(sections), before = await read(source)
+    await run('load_document', { name: 'a.docx', bytes: source })
+    const pdf = await run('export_pdf')
+    assert.equal(Buffer.from(pdf.bytes.slice(0, 5)).toString(), '%PDF-')
+    assert.equal(!!pdf.headerPicturesUnwrapped, stuck, stuck ? 'the user is told to check the PDF' : 'the PDF is as the engine writes it')
+    assert.deepEqual(await read(await save()), before, 'the wrapping stays')
   })
 
   await check('a file where everything fits keeps every byte of its header', async () => {
