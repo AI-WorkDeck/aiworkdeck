@@ -42,10 +42,12 @@
 //   leaders    The engine writes a line that names no width as one of width 0, and the leader of an old callout into the
 //              wrong place. The width is written out before opening, the leader put right in the export
 //              (utils/docxShapeLines.js).
+//   sizes      Some groups of shapes get sizes Word cannot take. Not put right: an export with such a size the file did not
+//              have is refused with a copy.
 //
 // Anything not recognised is left alone, and a file without these forms passes as the very same bytes, both ways.
 import { MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
-import { usualWeight, widenLines, leadersOf, turnLeaders } from './docxShapeLines.js'
+import { usualWeight, widenLines, leadersOf, turnLeaders, oversizedOf } from './docxShapeLines.js'
 
 const DOCUMENT = 'word/document.xml'
 const MARK = '_awdsec_', MARK_ID = 990000000, REVISION_ID = 980000000
@@ -763,12 +765,14 @@ export async function shapeForEngine(source) {
     if (!editable(xml)) return { bytes: source, state: null }
     const headers = await targetsOf(bytes, DOCUMENT, HEADERS), text = new Map(), done = new Map()
     const sections = [], frames = [], ends = [], leaders = []
+    let sizes = null
     let changes = new Set()
     let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
     const beside = noneBeside()
     let weights
     const lined = async (part, kind) => {
       leadersOf(part, leaders)
+      if (/<w:(?:pict|object|drawing)[\s>]/.test(part)) sizes = [...sizes || [], ...oversizedOf(part)]
       if (part.includes('<v:')) weights ??= (await settingsOf(bytes))[1] || ''
       return widenLines(part, usualWeight(weights, kind))
     }
@@ -825,7 +829,7 @@ export async function shapeForEngine(source) {
     bytes = await rewritten(bytes, DOCUMENT, xml, () => next)
     const [name, settings] = tables ? await settingsOf(bytes) : []
     if (name && (mode = olderMode(settings))) bytes = await rewritten(bytes, name, settings, s => s.replace(MODE, ''))
-    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || pictures || formatted || mode || nested || numbers || filled || leaders.length || beside.outside.size ? { sections, frames, ends, changes, pictures, known, formatted, mode, nested, numbers, filled, leaders, beside } : null }
+    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || pictures || formatted || mode || nested || numbers || filled || leaders.length || sizes || beside.outside.size ? { sections, frames, ends, changes, pictures, known, formatted, mode, nested, numbers, filled, leaders, sizes, beside } : null }
   } catch (error) {
     console.warn('[docx-shape] opened as is:', error)
     return { bytes: source, state: null }
@@ -853,7 +857,8 @@ async function hasParagraphChanges(source) {
  * parts rewritten. Throws when the added marks cannot all be taken out.
  */
 export async function restoreFromEngine(exported, state, revisions = [], changed = new Set()) {
-  const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.leaders.length || state?.beside.outside.size
+  if (state) state.oversized = false
+  const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.leaders.length || state?.sizes || state?.beside.outside.size
   if (!all && !state?.sections.length && !state?.frames.length && !state?.ends.length && !state?.mode) return exported
   let bytes = asBytes(exported)
   if (!isPackage(bytes)) return exported
@@ -871,6 +876,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (state?.beside.outside.size && next.includes(' w:author="')) next = releaseNeighbours(next, state.beside)
     if (state?.numbers && next.includes(OF_NUMBER)) next = returnNumbers(next)
     if (state?.leaders.length) next = turnLeaders(next, state.leaders)
+    if (state?.sizes) state.oversized ||= oversizedOf(next).some(size => !state.sizes.includes(size))
     if (state?.pictures) next = dropPictureMarks(next, state.known)
     if (state?.frames.length) next = restoreFrames(next, state.frames)
     if (state?.ends.length) next = restoreEnds(next, state.ends, state.changes)
@@ -890,7 +896,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
 const FILES = { load_document: ['bytes'], compare_document: ['baseBytes'],
   build_comparison_document: ['baseBytes', 'revisedBytes'], build_merge_draft: ['baseBytes', 'otherBytes', 'mainBytes'] }
 
-const NOTHING = () => ({ sections: [], frames: [], ends: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, leaders: [], beside: noneBeside() })
+const NOTHING = () => ({ sections: [], frames: [], ends: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, leaders: [], sizes: null, beside: noneBeside() })
 
 /** The host's executor with both directions applied. Commands sent while a file is being reworded go after it, in order. */
 export function withEngineShape({ executeCommand, dispose }) {
@@ -930,7 +936,9 @@ export function withEngineShape({ executeCommand, dispose }) {
     let bytes, refusal
     try {
       bytes = await restoreFromEngine(result.bytes, exporting, revisionMarks, changed)
+      const { oversized } = exporting
       if (changed.size) refusal = await (await guard()).recheckRewritten(result, bytes, changed)
+      if (!refusal && oversized) refusal = await (await guard()).refusedWithCopy({ ...result, bytes }, { checked: true })
     } catch (error) {
       console.warn('[docx-shape] not saved:', error)
       refusal = await (await guard()).refusedWithCopy(result, { checked: true })
@@ -953,7 +961,7 @@ export function withEngineShape({ executeCommand, dispose }) {
         if (action === 'compare_document') states.push(state)
         result = run(action, files.length ? next : params, callOpts, files.length ? {
           sections: states.flatMap(s => s.sections), frames: states.flatMap(s => s.frames), ends: states.flatMap(s => s.ends), changes: new Set(states.flatMap(s => [...s.changes])), pictures: states.reduce((n, s) => n + s.pictures, 0), known: states.some(s => s.known), formatted: states.some(s => s.formatted),
-          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), leaders: states.flatMap(s => s.leaders), beside: noneBeside(states.map(s => s.beside)),
+          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), leaders: states.flatMap(s => s.leaders), sizes: states.some(s => s.sizes) ? states.flatMap(s => s.sizes || []) : null, beside: noneBeside(states.map(s => s.beside)),
           mode: action === 'compare_document' ? state.mode : states[0]?.mode || '',
         } : blank)
       })

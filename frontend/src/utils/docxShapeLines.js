@@ -5,6 +5,7 @@
 // engine takes it for 0 and writes that, which Word leaves out of a PDF: such lines get their width before opening.
 // The leader of an old callout (VML) is given as x, y in 1/21600 of the box; the engine writes the same numbers into the
 // new form, which wants y, x in 1/100000: they are turned into those in the export.
+// Some groups come out with sizes no drawing can have, and Word may not open the file at all: see oversizedOf.
 
 const ATTRIBUTES = '(?:"[^"]*"|\'[^\']*\'|[^>"\'])*'
 const FALLBACK = '<mc:Fallback(?=[\\s>])[^]*?</mc:Fallback>|'
@@ -29,8 +30,9 @@ export function widenLines(xml, weight = '.75pt') {
     xml = xml.replace(new RegExp(FALLBACK + '<v:(' + SHAPE + ')(\\s' + ATTRIBUTES + '>)', 'g'), (tag, name, rest, at) => {
       if (!name) return tag
       const type = typeOf(types, tag), inside = tag.endsWith('/>') ? '' : xml.slice(at + tag.length).split('</v:' + name + '>', 1)[0].split('<w:txbxContent', 1)[0]
-      if (off(attr(tag, 'stroked') ?? attr(type, 'stroked')) || (attr(tag, 'strokeweight') ?? attr(type, 'strokeweight')) !== undefined) return tag
-      if (attr(tag, 'o:hr') || inside.includes('<v:imagedata') || new RegExp('<v:stroke' + ATTRIBUTES + '\\sweight\\s*=').test(inside)) return tag
+      const stroked = attr(tag, 'stroked') ?? attr(type, 'stroked')
+      if (off(stroked) || (attr(tag, 'strokeweight') ?? attr(type, 'strokeweight')) !== undefined) return tag
+      if (attr(tag, 'o:hr') || inside.includes('<v:imagedata') && attr(tag, 'stroked') === undefined || new RegExp('<v:stroke' + ATTRIBUTES + '\\sweight\\s*=').test(inside)) return tag
       return `<v:${name} strokeweight="${weight}"${rest}`
     })
   }
@@ -40,8 +42,10 @@ export function widenLines(xml, weight = '.75pt') {
     : shape.replace(/<a:ln(?=[\s>])([^>]*)>(?=\s*<a:(?:solid|grad|patt)Fill[\s>])/, (tag, rest) => attr(tag, 'w') === undefined ? `<a:ln w="9525"${rest}>` : tag))
 }
 
-const CALLOUT = /^(?:4[1-9]|5[0-2]|17[89]|18[01])$/
-const POINTS = /(<a:prstGeom\s[^>]*prst="(?:callout|accentCallout|borderCallout|accentBorderCallout)[123]"[^>]*>\s*<a:avLst>)([^]*?)(<\/a:avLst>)/g
+// The one kind of old callout the engine gives the new form without counting its numbers anew, and those it puts for the
+// ones a file leaves out.
+const CALLOUT = '180', USUAL = [-1800, 24500, -1800, 4000]
+const POINTS = /(<a:prstGeom\s[^>]*prst="borderCallout1"[^>]*>\s*<a:avLst>)([^]*?)(<\/a:avLst>)/g
 const valuesOf = list => [...list.matchAll(/<a:gd\s[^>]*fmla="val (-?\d+)"/g)].map(m => +m[1])
 
 /** Adds the leaders of the part's old callouts to `leaders`: the numbers they are given in. */
@@ -51,9 +55,9 @@ export function leadersOf(xml, leaders = []) {
   for (const [tag, name] of xml.matchAll(new RegExp(FALLBACK + '<v:(shape)\\s' + ATTRIBUTES + '>', 'g'))) {
     if (!name) continue
     const type = typeOf(types, tag), kind = attr(type, 'o:spt') || attr(tag, 'type')?.match(/^#_x0000_t(\d+)$/)?.[1] || ''
-    if (!CALLOUT.test(kind)) continue
-    const own = (attr(tag, 'adj') || '').split(','), usual = (attr(type, 'adj') || '').split(',')
-    leaders.push(Array.from({ length: Math.max(own.length, usual.length) }, (_, i) => Number((own[i] || '').trim() || usual[i] || 0)))
+    if (kind !== CALLOUT) continue
+    const own = (attr(tag, 'adj') || '').split(',')
+    leaders.push(USUAL.map((value, i) => Number((own[i] || '').trim() || value)))
   }
   return leaders
 }
@@ -61,8 +65,22 @@ export function leadersOf(xml, leaders = []) {
 export function turnLeaders(xml, leaders) {
   return xml.replace(POINTS, (all, open, list, close) => {
     const values = valuesOf(list)
-    if (values.length < 4 || values.length % 2 || !leaders.some(leader => values.every((value, i) => value === leader[i]))) return all
+    if (values.length !== 4 || !leaders.some(leader => values.every((value, i) => value === leader[i]))) return all
     let i = 0
     return open + list.replace(/(fmla="val )-?\d+"/g, (gd, head) => { const value = values[i % 2 ? i - 1 : i + 1]; i++; return head + Math.round(value / 0.216) + '"' }) + close
   })
+}
+
+const LARGEST = 0x7fffffff, UNITS = { pt: 12700, in: 914400, cm: 360000, mm: 36000, px: 9525 }
+
+/** The sizes of drawings, in either form, that are more than Word can take, as they are written. */
+export function oversizedOf(xml) {
+  const found = []
+  if (/\d{10}/.test(xml)) {
+    for (const [tag] of xml.matchAll(/<(?:wp:extent|a:ext|a:chExt)\s[^>]*>/g)) for (const [, value] of tag.matchAll(/\sc[xy]="(-?\d{10,})"/g)) if (Math.abs(value) >= LARGEST) found.push(value)
+  }
+  if (xml.includes('<v:')) {
+    for (const [, value, unit] of xml.matchAll(/[";\s](?:width|height):\s*(-?\d{4,}(?:\.\d+)?)(pt|in|cm|mm|px)/g)) if (Math.abs(value) * UNITS[unit] >= LARGEST) found.push(value + unit)
+  }
+  return found
 }

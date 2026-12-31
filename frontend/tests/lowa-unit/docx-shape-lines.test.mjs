@@ -6,7 +6,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { withEngineShape } from '../../src/utils/docxEngineShape.js'
-import { usualWeight, widenLines } from '../../src/utils/docxShapeLines.js'
+import { oversizedOf, usualWeight, widenLines } from '../../src/utils/docxShapeLines.js'
 import { readZipEntryText } from '../../src/utils/docxAppProps.js'
 import { docx } from '../lowa-e2e/fixtures/untouched-text-docx.mjs'
 
@@ -32,6 +32,12 @@ test('an old line or box without a width is opened with 0.75 pt, in a header as 
   assert.match(await part(), /<v:line strokeweight=".75pt" id="L1"/)
   assert.match(await part(), /<v:rect strokeweight=".75pt" id="R1"/)
   assert.match(await part('header1'), /<v:line strokeweight=".75pt" id="L1"/)
+})
+
+test('a picture gets the width only when it says itself that it has a border', async () => {
+  const picture = stroked => `<v:shape id="P" ${stroked}style="width:9pt"><v:imagedata r:id="img"/></v:shape>`
+  assert.match(await (await relayOf(old(picture('stroked="t" ')))).part(), /<v:shape strokeweight=".75pt" id="P"/)
+  assert.equal((await relayOf(old(picture('')))).seen.same, true)
 })
 
 test('a line that names a width, has none, or is not a drawn line stays as it is, and the file with it', async () => {
@@ -74,13 +80,38 @@ test('the leader of an old callout is written where it was, in the export made o
   for (let i = 0; i < 2; i++) assert.deepEqual(leader(await body((await save()).bytes)), right)
 })
 
-test('numbers the callout leaves to its type count; a leader that was moved, or never was an old one, is left alone', async () => {
-  const usual = await relayOf(old(TYPE + callout(' adj=",,,9000"')), () => written([-1800, 24300, -1800, 9000]))
-  assert.deepEqual(leader(await body((await usual.save()).bytes)), [[1, 112500], [2, -8333], [3, 41667], [4, -8333]])
-  for (const written_ of [written([-1800, 24300, -1800, 5000]), written([-1800, 24300, -1800, 4050], 'wedgeRectCallout')]) {
+test('numbers the callout leaves out are those of the engine; a leader that was moved, or never was an old one, is left alone', async () => {
+  const usual = await relayOf(old(TYPE + callout(' adj=",,,9000"')), () => written([-1800, 24500, -1800, 9000]))
+  assert.deepEqual(leader(await body((await usual.save()).bytes)), [[1, 113426], [2, -8333], [3, 41667], [4, -8333]])
+  for (const written_ of [written([-1800, 24500, -1800, 5000]), written([-1800, 24500, -1800, 4000], 'wedgeRectCallout')]) {
     const { save } = await relayOf(old(TYPE + callout('')), () => written_)
     assert.deepEqual(leader(await body((await save()).bytes)), leader(written_))
   }
   const none = await relayOf(written([18750, -8333, 112500, -38333]))
   assert.equal(none.seen.same, true)
+})
+
+const HUGE = '<wp:extent cx="2147483647" cy="2147483647"/>', group = (width, height) => `<v:group id="G" style="position:absolute;width:${width}pt;height:${height}pt">${LINE}</v:group>`
+
+test('sizes no drawing can have are told from large ones, in both forms', () => {
+  assert.deepEqual(oversizedOf(HUGE), ['2147483647', '2147483647'])
+  assert.deepEqual(oversizedOf('<a:chExt cx="55468146600" cy="1"/>'), ['55468146600'])
+  assert.deepEqual(oversizedOf(group(4367570.6, -60873552.2)), ['4367570.6pt', '-60873552.2pt'])
+  assert.deepEqual(oversizedOf('<wp:extent cx="1999999999" cy="1"/><a:off x="5338013760" y="0"/>' + group(4320, 200) + '<w:t>width:9999999pt</w:t>'), [])
+})
+
+test('an export with a size Word cannot take, in either form, is refused with a copy', async () => {
+  for (const [name, bad] of Object.entries({ new: drawn(HUGE), old: old(group(4367570.6, 1371424.4)) })) {
+    const { save, opened } = await relayOf(old(group(200, 100)), () => bad)
+    const result = await save()
+    assert.equal(opened.success, true, name)
+    assert.equal(result.success, false, name)
+    assert.equal(result.code, 'DOCX_INVALID_XML', name)
+    assert.ok(result.copy?.byteLength || result.copy?.length, name)
+  }
+})
+
+test('a size the file had already, and one of usual measure, are no reason to refuse a save', async () => {
+  for (const shapes of [group(-656495.75, 320914.2), group(200, 100)]) assert.equal((await (await relayOf(old(shapes))).save()).success, true)
+  assert.equal((await (await relayOf(old(group(200, 100)), () => '<w:p/>')).save()).success, true)
 })
