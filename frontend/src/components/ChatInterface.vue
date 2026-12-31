@@ -233,7 +233,7 @@
     </view>
 
     <!-- PPT Config Dialog -->
-    <view v-awd-modal="cancelPptConfig" v-if="showPptConfigDialog" class="awd-dialog-mask awd-scrim" style="z-index: 3200;" @tap="cancelPptConfig">
+    <view v-awd-modal="cancelPptConfig" v-if="showPptConfigDialog && !conversationOpening" class="awd-dialog-mask awd-scrim" style="z-index: 3200;" @tap="cancelPptConfig">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
            <text class="awd-dialog-title">{{ $t('chat.pptConfigTitle') }}</text>
@@ -1475,7 +1475,7 @@ export default {
       shouldResend: (mark, item) => shouldAutoResend({
         alive: chatAlive,
         backgrounded: backgroundedPacks.has(item.packId),
-        streaming: isStreaming.value,
+        streaming: isStreaming.value || props.conversationOpening,
         userCountAtGate: mark.count,
         userCountNow: mark.switches !== conversationSwitches && lastAsks() === mark.asks ? mark.count : userMessageCount(),
       }),
@@ -1483,7 +1483,8 @@ export default {
         closeComponentGate(item.packId)
         if (opts && opts.canContinue) {
           componentReadyContinue.value = componentRequiredHandler.pendingContinue()
-          return
+          // 正在打开别的对话：「继续」要等退回这条才看得见，先说一声装好了
+          if (!props.conversationOpening) return
         }
         if (chatAlive) uni.showToast({ title: t('components.chatReadyRetry'), icon: 'none', duration: 3500 })
       },
@@ -1554,7 +1555,7 @@ export default {
       conversation: () => currentConversationId.value,
       identity: () => JSON.stringify([getApiBaseUrl(), getSessionId(), getCloudAccountGeneration()]),
       userCount: userMessageCount,
-      streaming: () => isStreaming.value,
+      streaming: () => isStreaming.value || props.conversationOpening,
       onState: (state) => { ocrRouteState.value = state },
       lastUserMessage: () => [...bubbles.value].reverse().find(b => String(b?.role).toUpperCase() === 'USER')?.content || '',
       choose: chooseOcrRouting,
@@ -1575,7 +1576,7 @@ export default {
       conversation: () => currentConversationId.value,
       identity: () => JSON.stringify([getApiBaseUrl(), getSessionId(), getCloudAccountGeneration()]),
       userCount: userMessageCount,
-      streaming: () => isStreaming.value,
+      streaming: () => isStreaming.value || props.conversationOpening,
       onState: (state) => { ocrConsentState.value = state },
       lastUserMessage: () => [...bubbles.value].reverse().find(b => String(b?.role).toUpperCase() === 'USER')?.content || '',
       choose: ({ decisionId, conversationId, version, choice }) => chooseOcrConsent({ decisionId, conversationId, version, choice }),
@@ -1589,12 +1590,13 @@ export default {
     })
     const chooseOcrConsentChoice = (choice) => { if (choice === 'skip' || cardPrice.current()) return ocrConsentHandler.choose(choice) }
     const dismissOcrConsent = () => ocrConsentHandler.cancel()
-    watch(isStreaming, (streaming) => { if (!streaming) ocrConsentHandler.continueReady() })
+    // 正在打开别的对话时不续发；没打开、退回原来这条，再接着发
+    watch(() => isStreaming.value || props.conversationOpening, (busy) => { if (!busy) ocrConsentHandler.continueReady() })
     watch(currentConversationId, () => ocrConsentHandler.cancel())
     onBeforeUnmount(() => ocrConsentHandler.cancel())
     const chooseOcrRoute = (choice, remember) => { if (choice === 'local' || cardPrice.current()) return ocrRouteHandler.choose(choice, remember) }
     const cancelOcrRoute = () => ocrRouteHandler.cancel()
-    watch(isStreaming, (streaming) => { if (!streaming) ocrRouteHandler.continueReady() })
+    watch(() => isStreaming.value || props.conversationOpening, (busy) => { if (!busy) ocrRouteHandler.continueReady() })
     // 0.91.0：平台通道的一轮结束后刷新钱包余额（设置页钱包卡与顶栏 chip），跳过后端缓存；
     // 官网结算有一两秒延迟，所以稍等再拉
     watch(isStreaming, (streaming, was) => {
@@ -3402,6 +3404,7 @@ export default {
     const invalidatedPptRequestIds = new Set()
     const showPptConfigDialog = ref(false)
     const pptConfigData = ref(null)
+    let pptConfigFrom = null // 设置框是哪条对话要的
     const pptExportEditable = ref(false)
 
     // The backend checks the consent before it takes the permit, so the same permit is still good for one use.
@@ -3486,6 +3489,7 @@ export default {
     }
 
     const handlePptConfigAction = (action) => {
+       pptConfigFrom = currentConversationId.value
        // Rule 1: Events without officialPermit (Official AI) always open cleanly as in master.
        if (!(action && action.officialPermit)) {
           pptConfigData.value = action
@@ -3539,7 +3543,12 @@ export default {
     }
 
     const confirmPptGeneration = async () => {
-       if (!pptConfigData.value) return
+       if (!pptConfigData.value || props.conversationOpening) return
+       if (pptConfigFrom && pptConfigFrom !== currentConversationId.value) {
+          showPptConfigDialog.value = false
+          pptConfigData.value = null
+          return
+       }
 
        // Snapshot and clear immediately so any one-time `officialPermit` is sent at most once (INTERFACE.md §7.4).
        const epoch = officialImagePromptEpoch
@@ -3558,12 +3567,14 @@ export default {
     }
 
     const sendPptGeneration = async (params, hasPermit, epoch) => {
+       const moved = () => params.conversationId !== currentConversationId.value
+       if (moved() || props.conversationOpening) return
        // 结果可能比这次请求的回执先到（任务还没登记就失败）：那时不能再补一条「开始生成」
        const resultSeqAtStart = pptResultSeq
        try {
           // Call backend API
           await performPptGeneration(params)
-          if ((hasPermit && officialImagePromptEpoch !== epoch) || pptResultSeq !== resultSeqAtStart) return
+          if ((hasPermit && officialImagePromptEpoch !== epoch) || pptResultSeq !== resultSeqAtStart || moved()) return
 
           // Add a system bubble saying "Starting generation..."
           // 同上：字段少了这条提示会被 Vue 的渲染错误兜底吞成空节点。
@@ -3590,7 +3601,7 @@ export default {
              message: err && err.message,
           })
           if (hasPermit && officialImagePromptEpoch !== epoch) return
-          if (hasPermit && err && err.reason === 'cross_border_consent_required') {
+          if (hasPermit && !moved() && err && err.reason === 'cross_border_consent_required') {
              imageConsentDialog.value = {
                 resend: () => sendPptGeneration(params, hasPermit, epoch),
                 declined: () => pushPptNote(t('chat.officialImageConsentDeclined')),
@@ -4044,6 +4055,8 @@ export default {
      * 「该附件内容暂不可读」，而他压根不知道自己带了这份东西。
      */
     const clearAttachmentDraft = (before = null) => {
+      attachedBefore = null
+      addedWhileOpening = null
       cancelImport()
       importBatch.value = null
       isUploading.value = false
@@ -4057,12 +4070,23 @@ export default {
       }
     }
 
-    // 开始换对话时已经挂着的材料属于上一条；之后才加的跟着写了一半的话走
+    // 开始换对话时已经挂着的材料和选好的技能属于上一条；之后才加的跟着写了一半的话走。
+    // 没打开就退回来：途中加的记着，再点一次时仍算新的，不当成上一条的
     let attachedBefore = null
+    let addedWhileOpening = null
+    const attachedNow = () => ({
+      files: new Set(contextFiles.value.map((f) => String(f.id))),
+      images: new Set(pastedImages.value),
+      skills: new Set(selectedSkillIds.value),
+    })
+    const without = (all, some) => Object.fromEntries(Object.entries(all)
+      .map(([kind, ids]) => [kind, new Set([...ids].filter((id) => !some[kind].has(id)))]))
     watch(() => props.conversationOpening, (opening) => {
-      attachedBefore = opening
-        ? { files: new Set(contextFiles.value.map((f) => String(f.id))), images: new Set(pastedImages.value) }
-        : null
+      if (opening) attachedBefore = addedWhileOpening ? without(attachedNow(), addedWhileOpening) : attachedNow()
+      else if (attachedBefore) {
+        addedWhileOpening = without(attachedNow(), attachedBefore)
+        attachedBefore = null
+      }
     })
 
     const startNewChat = () => {
@@ -4096,6 +4120,7 @@ export default {
       // 兜住空态输入框等旁路（后端对镜像会话追加也会拒，这是省一次报错）
       if (props.externalReadOnly) return
       if (isUploadingPasted.value || isUploading.value || importScanning.value) return
+      addedWhileOpening = null   // 用在这一条里了，就属于这一条
       // Keep inline reference positions in the model prompt without mutating the editor.
       let text = ''
       let hasAuthoredText = false
@@ -4820,7 +4845,8 @@ export default {
        console.log('[ChatInterface] Loading history...', loadedMsgs.length)
        setConversationId(conversationId)  // This triggers resetSSE internally
        clearBubbles()  // Clear existing using composable method
-       selectedSkillIds.value = [] // 切会话即重置手动选择：技能是按轮携带的，不该跨会话粘住
+       // 切会话即重置手动选择：技能是按轮携带的，不该跨会话粘住；打开途中新选的是给这一条的，留下
+       selectedSkillIds.value = attachedBefore ? selectedSkillIds.value.filter((id) => !attachedBefore.skills.has(id)) : []
        clearAttachmentDraft(attachedBefore) // 同理：上一段对话挂着的材料不该跟进这一段
        const composer = richInput.value
        const typed = composer?.innerHTML

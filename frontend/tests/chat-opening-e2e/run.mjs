@@ -36,8 +36,8 @@ const streams = new Set()
 
 function api(pathname, method, query, body) {
   if (pathname === '/api/auth/me') return { code: 0, data: { id: 1001, username: 'lawyer', displayName: '测试律师', role: 'OWNER' } }
-  if (pathname === '/api/ai/config') return { activeProvider: 'OLLAMA', model: 'qwen-test' }
-  if (pathname === '/api/ai/models') return [{ id: 'qwen-test', name: 'Qwen Local', provider: 'OLLAMA', available: true, supportsVision: false }]
+  if (pathname === '/api/ai/config') return { activeProvider: back.provider, model: 'qwen-test' }
+  if (pathname === '/api/ai/models') return [{ id: 'qwen-test', name: 'Qwen', provider: back.provider, available: true, supportsVision: false }]
   if (pathname === '/api/projects' || pathname === '/api/projects/list') return { code: 0, data: [{ id: 1, name: '测试并购案', role: 'OWNER' }, { id: 2, name: '另一宗诉讼案', role: 'OWNER' }] }
   const project = pathname.match(/^\/api\/projects\/(\d+)$/)
   if (project) return { code: 0, data: { id: Number(project[1]), name: project[1] === '1' ? '测试并购案' : '另一宗诉讼案', role: 'OWNER', createdAt: '2026-12-01T00:00:00Z' } }
@@ -56,6 +56,8 @@ function api(pathname, method, query, body) {
   if (pathname.includes('/metadata')) return { fileChanges: [], tokenUsage: null }
   if (/^\/api\/packs\/[^/]+\/install$/.test(pathname)) { back.installed.push(pathname); return { state: 'downloading' } }
   if (/^\/api\/packs\/[^/]+\/status$/.test(pathname)) return { status: { state: back.packReady ? 'ready' : 'downloading', bytesDownloaded: 1, bytesTotal: 2 } }
+  if (/^\/api\/ocr\/(routing|consent)\/choice$/.test(pathname)) { back.chosen.push(body); return { code: 0, data: {} } }
+  if (pathname === '/api/skills/list') return ['a', 'b'].map((id) => ({ id: `skill-${id}`, name: `技能${id}`, displayName: `技能${id}`, available: true, enabled: true, triggers: [], activationMode: 'auto' }))
   if (/\/(skills|tasks|plugins|assistants|restarts)/.test(pathname)) return []
   return { code: 0, data: {} }
 }
@@ -86,6 +88,11 @@ before(async () => {
         }
         let body = null
         try { body = raw ? JSON.parse(raw) : null } catch { /* 上传等非 JSON 请求 */ }
+        if (url.pathname === '/api/agent/ppt/generate') {
+          back.decks.push({ to: body.conversationId, answer: () => reply(200, { status: 'started' }) })
+          if (!back.holdDeck) back.decks.at(-1).answer()
+          return
+        }
         reply(200, api(url.pathname, req.method, url.searchParams, body))
       })
       return
@@ -107,7 +114,7 @@ after(async () => {
 })
 beforeEach(async () => {
   await page?.close()
-  back = { hold: false, asked: [], waiting: [], posts: [], cancelled: [], rolledBack: [], installed: [], packReady: false }
+  back = { provider: 'OLLAMA', hold: false, asked: [], waiting: [], posts: [], cancelled: [], rolledBack: [], installed: [], packReady: false, decks: [], holdDeck: false, chosen: [] }
 })
 
 /** 打开工作台，停在甲 */
@@ -513,15 +520,16 @@ for (const [name, order] of [['丙先回来', [C, B]], ['乙先回来', [B, C]]]
   })
 }
 
+const push = (to, event, data) => { for (const res of streams) if (res.conversation === to) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) }
 /** 甲里发一句，回答中弹出一张卡，回答结束；卡还留在屏幕上 */
-async function cardInA(action, selector) {
+async function cardInA(action, selector, { answering = false } = {}) {
   await workbench()
   await type('让甲做一份 PPT')
   await pressSend()
-  const push = (event, data) => { for (const res of streams) if (res.conversation === A) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) }
-  push('client_action', { ...action, conversationId: A })
+  push(A, 'client_action', { ...action, conversationId: A })
   await page.waitForSelector(selector, { timeout: 5000, visible: true })
-  push('bubble_end', { status: 'finished' })
+  if (answering) return
+  push(A, 'bubble_end', { status: 'finished' })
   await sleep(200)
   assert.equal((await look()).stop, false, '甲已经答完')
 }
@@ -572,7 +580,7 @@ for (const asked of [false, true]) {
     const mine = [[A, '让甲做一份 PPT']]
     if (asked) {
       await type('先说说大纲'); await pressSend(); mine.push([A, '先说说大纲'])
-      for (const res of streams) if (res.conversation === A) res.write(`event: bubble_end\ndata: ${JSON.stringify({ status: 'finished' })}\n\n`)
+      push(A, 'bubble_end', { status: 'finished' })
       await sleep(200)
     } else mine.push([A, '让甲做一份 PPT'])
     await packReady()
@@ -613,3 +621,119 @@ for (const [name, action, selector] of [
     assert.equal(sent().length, 1)
   })
 }
+
+test('正在打开乙的时候甲的组件装好了：不往甲里自动重发；乙打不开、退回甲，由用户点「继续」', async () => {
+  await missingComponentInA()
+  await page.click('.chat-component-gate .cg-btn.primary')
+  for (let i = 0; i < 50 && !back.installed.length; i++) await sleep(20)
+  await openSlowly(B)
+  await packReady()
+  await page.waitForFunction(() => window.__toasts.some((text) => text.includes('组件已就绪')), { timeout: 5000 }).catch(() => {})
+  await sleep(300)
+  assert.deepEqual([sent().length, await readyShown()], [1, false])
+  await release(B, false)
+  assert.deepEqual([sent().length, await readyShown()], [1, true])
+})
+
+const deckShown = () => page.evaluate(() => { const el = document.querySelector('.ppt-config-section'); return !!el && el.getClientRects().length > 0 })
+const startDeck = () => page.click('.awd-dialog:has(.ppt-config-section) .awd-btn-primary')
+const DECK = { action: 'ppt_config_required', topic: '甲的汇报', projectId: 1 }
+test('甲里的 PPT 设置框：打开乙的途中看不见、按不到；乙打不开就退回来还在，点了算甲的', async () => {
+  await cardInA(DECK, '.ppt-config-section')
+  await openSlowly(B)
+  assert.equal(await deckShown(), false)
+  await release(B, false)
+  assert.equal(await deckShown(), true)
+  await startDeck()
+  await sleep(200)
+  assert.deepEqual(back.decks.map((d) => d.to), [A])
+})
+
+test('甲里点了「开始生成」，回执没到就换到乙：乙里不冒出「开始生成」', async () => {
+  await cardInA(DECK, '.ppt-config-section')
+  back.holdDeck = true
+  await startDeck()
+  for (let i = 0; i < 50 && !back.decks.length; i++) await sleep(20)
+  await settle(B)
+  const rows = () => page.evaluate(() => document.querySelector('.message-area').innerText)
+  const was = await rows()
+  back.decks[0].answer()
+  await sleep(300)
+  assert.deepEqual([back.decks.map((d) => d.to), await rows()], [[A], was])
+})
+
+for (const [name, action, selector, button] of [
+  ['云端识别选择卡', { action: 'ocr_route_required', decisionId: 'd-3', version: 1, reason: '这份扫描件需要识别文字', notice: '', localAvailable: true }, '.ocr-choice', '本地'],
+  ['云端识别同意卡', { action: 'ocr_consent_required', decisionId: 'd-4', version: 1, notice: '', files: [] }, '.ocr-consent', '跳过'],
+]) {
+  for (const opens of [true, false]) {
+    test(`甲里的${name}选好了、甲还在答；打开乙的途中甲答完：不往甲里重发；${opens ? '乙打开后也不发' : '乙打不开，退回甲才接着发一次'}`, async () => {
+      await cardInA(action, selector, { answering: true })
+      await page.evaluate((s, label) => {
+        const all = [...document.querySelectorAll(`${s} button, ${s} uni-button`)]
+        const hit = all.find((el) => el.textContent.includes(label))
+        if (!hit) throw new Error(all.map((el) => el.textContent.trim()).join('|'))
+        hit.click()
+      }, selector, button)
+      await sleep(200)
+      assert.deepEqual([back.chosen.length, sent().length], [1, 1], '选好了，等甲答完')
+      await openSlowly(B)
+      push(A, 'bubble_end', { status: 'finished' })
+      await sleep(300)
+      assert.equal(sent().length, 1)
+      await release(B, opens)
+      const mine = [A, '让甲做一份 PPT']
+      assert.deepEqual(sent(), opens ? [mine] : [mine, mine])
+    })
+  }
+}
+
+/** 真点输入框下面的技能菜单，再点开着的菜单外面收起 */
+async function skill(name) {
+  await page.click('.skill-selector')
+  await page.waitForSelector('.skill-option', { visible: true, timeout: 5000 })
+  const box = await page.evaluate((label) => {
+    const row = [...document.querySelectorAll('.skill-option')].find((el) => el.innerText.includes(label))
+    row.scrollIntoView({ block: 'nearest' })
+    const { left, top, height } = row.getBoundingClientRect()
+    return { x: left + 30, y: top + height / 2 }
+  }, name)
+  await page.mouse.click(box.x, box.y)
+  await sleep(100)
+  const picked = () => page.evaluate((label) => [...document.querySelectorAll('.skill-option.active')].some((el) => el.innerText.includes(label)), name)
+  assert.equal(await picked(), true, `${name}要真的勾上`)
+  await page.click('.skill-selector > svg')
+  await sleep(150)
+}
+test('打开乙的途中选的技能跟到乙；甲里原来选的不跟', async () => {
+  back.provider = 'OPENROUTER' // 本地模型只能「只回答」，用不了技能
+  await workbench({ layout: 'chat' })
+  await skill('技能a')
+  await openSlowly(B)
+  await skill('技能b')
+  await type('用新选的技能')
+  await release(B)
+  await pressSend()
+  assert.deepEqual([back.posts[0].to, back.posts[0].body.skillIds], [B, ['skill-b']])
+})
+
+test('第一次没打开、再点一次才打开：头一次途中加的附件和技能都还在，甲里原来的不跟', async () => {
+  back.provider = 'OPENROUTER'
+  await workbench({ layout: 'chat' })
+  const add = (file) => page.evaluate((f) => window.__checkbaActiveOverviewVm.$refs.chatInterface.addFile(f), file)
+  await add(FILES[0]); await skill('技能a')
+  await openSlowly(B)
+  await add(FILES[1]); await skill('技能b')
+  await release(B, false)
+  assert.deepEqual((await look()).chips, ['101', '102'])
+  await openSlowly(B)
+  await release(B)
+  assert.deepEqual((await look()).chips, ['102'])
+  await type('重试后再发')
+  await pressSend(); await sleep(250)
+  const { to, body } = back.posts[0]
+  assert.deepEqual([to, body.fileIds.map(String), body.skillIds], [B, ['102'], ['skill-b']])
+  back.hold = false
+  await settle(C)
+  assert.deepEqual((await look()).chips, [], '在乙里用过的不再跟去丙')
+})
