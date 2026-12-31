@@ -1757,9 +1757,18 @@ class AgentOrchestratorFailoverFlowTest {
         List<java.util.Map.Entry<String, Throwable>> uncertainCases = List.of(
                 java.util.Map.entry("timeout", new java.net.SocketTimeoutException("Read timed out")),
                 java.util.Map.entry("disconnect", new java.net.SocketException("Connection reset")),
-                java.util.Map.entry("502", new dev.ai4j.openai4j.OpenAiHttpException(502, "<html>Bad Gateway</html>")),
-                java.util.Map.entry("503-usage-pending", new dev.ai4j.openai4j.OpenAiHttpException(503, "{\"error\":\"usage_pending\",\"message\":\"settling\"}")),
-                java.util.Map.entry("409-already-submitted", new dev.ai4j.openai4j.OpenAiHttpException(409, "{\"error\":\"request_already_submitted\",\"message\":\"dup\"}"))
+                java.util.Map.entry("502", new dev.ai4j.openai4j.OpenAiHttpException(502,
+                        "{\"error\":{\"code\":\"upstream_failed\",\"type\":\"upstream_failed\",\"message\":\"模型服务暂时不可用\"}}")),
+                java.util.Map.entry("503-usage-pending-nested", new dev.ai4j.openai4j.OpenAiHttpException(503,
+                        "{\"error\":{\"code\":\"usage_pending\",\"type\":\"usage_pending\",\"message\":\"本次用量待核对，可到账户页查看\"}}")),
+                java.util.Map.entry("sse-500-usage-pending", new dev.ai4j.openai4j.OpenAiHttpException(500,
+                        "{\"error\":{\"code\":\"usage_pending\",\"type\":\"usage_pending\",\"message\":\"本次用量待核对，可到账户页查看\"}}")),
+                java.util.Map.entry("sse-500-upstream-failed", new dev.ai4j.openai4j.OpenAiHttpException(500,
+                        "{\"error\":{\"code\":\"upstream_failed\",\"type\":\"upstream_failed\",\"message\":\"模型服务暂时不可用\"}}")),
+                java.util.Map.entry("409-already-submitted-nested", new dev.ai4j.openai4j.OpenAiHttpException(409,
+                        "{\"error\":{\"code\":\"request_already_submitted\",\"type\":\"request_already_submitted\",\"message\":\"该请求已受理，请勿重复提交\"}}")),
+                java.util.Map.entry("409-id-conflict-nested", new dev.ai4j.openai4j.OpenAiHttpException(409,
+                        "{\"error\":{\"code\":\"request_id_conflict\",\"type\":\"request_id_conflict\",\"message\":\"请求编号已用于其他内容\"}}"))
         );
         for (var entry : uncertainCases) {
             sseData.clear();

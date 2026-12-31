@@ -351,12 +351,41 @@ public final class LlmErrorClassifier {
         return classify(err) == Kind.QUOTA_EXHAUSTED && !"openrouter_credits".equals(limitSource(err));
     }
 
-    private static final java.util.regex.Pattern SERVICE_UNAVAILABLE_ERROR =
-            java.util.regex.Pattern.compile("\"error\"\\s*:\\s*\"service_unavailable\"", java.util.regex.Pattern.CASE_INSENSITIVE);
-    private static final java.util.regex.Pattern USAGE_PENDING_ERROR =
-            java.util.regex.Pattern.compile("\"error\"\\s*:\\s*\"usage_pending\"", java.util.regex.Pattern.CASE_INSENSITIVE);
-    private static final java.util.regex.Pattern ALREADY_SUBMITTED_ERROR =
-            java.util.regex.Pattern.compile("\"error\"\\s*:\\s*\"request_already_submitted\"", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final com.fasterxml.jackson.databind.ObjectMapper GATEWAY_ERROR_JSON =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /**
+     * Extracts the machine error code from our website gateway JSON payloads, supporting both the Next.js nested
+     * format ({@code {"error":{"code":"usage_pending",...}}}, {@code lib/platform-ai/proxy.ts:39}) and nginx flat
+     * format ({@code {"error":"service_unavailable",...}}, {@code deploy/nginx/unfinished.json}). Returns null when
+     * absent or not a string code (for example OpenRouter numeric {@code "code":500}).
+     */
+    static String gatewayErrorCode(String body) {
+        if (body == null) return null;
+        int start = body.indexOf('{');
+        int end = body.lastIndexOf('}');
+        if (start < 0 || end <= start) return null;
+        try {
+            com.fasterxml.jackson.databind.JsonNode root = GATEWAY_ERROR_JSON.readTree(body.substring(start, end + 1));
+            if (root == null || !root.isObject()) return null;
+            com.fasterxml.jackson.databind.JsonNode error = root.get("error");
+            if (error == null || error.isNull()) return null;
+            if (error.isTextual()) {
+                String code = error.asText().trim();
+                return code.isEmpty() ? null : code.toLowerCase(Locale.ROOT);
+            }
+            if (error.isObject()) {
+                com.fasterxml.jackson.databind.JsonNode codeNode = error.get("code");
+                if (codeNode != null && codeNode.isTextual()) {
+                    String code = codeNode.asText().trim();
+                    return code.isEmpty() ? null : code.toLowerCase(Locale.ROOT);
+                }
+            }
+            return null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
 
     /**
      * Failures guaranteed to have happened before the request ever reached the gateway (offline, DNS failure,
@@ -381,9 +410,11 @@ public final class LlmErrorClassifier {
 
     /**
      * Our website gateway returned an uncertain outcome where the request may already have been accepted and processed
-     * (dev-board#3172): HTTP 409 ({@code service_unavailable} or {@code request_already_submitted}), HTTP 503
-     * ({@code usage_pending} or unfinished-response {@code service_unavailable}), or legacy nginx HTML
-     * {@code 405 Not Allowed} on POST. Other providers' 409/503 responses and own-AI accounts return false.
+     * (dev-board#3172): HTTP 409 ({@code service_unavailable}, {@code request_already_submitted}, or
+     * {@code request_id_conflict}), HTTP 503 ({@code usage_pending} or unfinished-response {@code service_unavailable}),
+     * HTTP 502 ({@code upstream_failed}), mid-stream SSE error events mapped to HTTP 500 ({@code usage_pending} or
+     * {@code upstream_failed}), or legacy nginx HTML {@code 405 Not Allowed} on POST. Other providers' 409/503/500
+     * responses and own-AI accounts return false.
      */
     public static boolean isGatewayUncertainOutcome(Throwable err) {
         if (findOwnAi(err) != null) return false;
@@ -398,8 +429,9 @@ public final class LlmErrorClassifier {
     /**
      * For requests sent through our website gateway (dev-board#3172), failures where the request may already have
      * been accepted before failing: timeout, disconnect / mid-stream cut, 502/504, 408, usage_pending /
-     * unfinished 503, and gateway 409/405. Unsent failures (offline, DNS, connect refused, no route, TLS handshake,
-     * connect timed out) return false so the user still receives the network-check notice.
+     * unfinished 503, mid-stream SSE usage_pending / upstream_failed, and gateway 409/405. Unsent failures
+     * (offline, DNS, connect refused, no route, TLS handshake, connect timed out) return false so the user still
+     * receives the network-check notice.
      */
     public static boolean isWebsiteGatewayUncertainFailure(Throwable err) {
         if (err == null || findOwnAi(err) != null) return false;
@@ -431,15 +463,27 @@ public final class LlmErrorClassifier {
 
     static boolean isGatewayUncertainStatus(int code, String body) {
         if (body == null) return false;
+        String errorCode = gatewayErrorCode(body);
         if (code == 409) {
-            return SERVICE_UNAVAILABLE_ERROR.matcher(body).find()
-                    || ALREADY_SUBMITTED_ERROR.matcher(body).find();
+            return "service_unavailable".equals(errorCode)
+                    || "request_already_submitted".equals(errorCode)
+                    || "request_id_conflict".equals(errorCode);
         }
         if (code == 503) {
-            if (USAGE_PENDING_ERROR.matcher(body).find()) return true;
-            String b = body.toLowerCase(Locale.ROOT);
-            return SERVICE_UNAVAILABLE_ERROR.matcher(body).find()
-                    && (b.contains("may already have been processed") || b.contains("did not finish responding"));
+            if ("usage_pending".equals(errorCode)) return true;
+            if ("service_unavailable".equals(errorCode)) {
+                String b = body.toLowerCase(Locale.ROOT);
+                return b.contains("may already have been processed") || b.contains("did not finish responding");
+            }
+            return false;
+        }
+        if (code == 500) {
+            // Website mid-stream SSE errors (proxy.ts:293) carry string error.code ("usage_pending" / "upstream_failed");
+            // OpenRouterStreamingChatModel maps non-int error.code to OpenAiHttpException(500, payload).
+            return "usage_pending".equals(errorCode) || "upstream_failed".equals(errorCode);
+        }
+        if (code == 502) {
+            return "upstream_failed".equals(errorCode);
         }
         if (code == 405) {
             String b = body.toLowerCase(Locale.ROOT);
