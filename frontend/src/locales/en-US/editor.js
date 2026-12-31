@@ -149,6 +149,7 @@ export default {
     versionSaveBusy: 'Version history is busy; changes are not saved yet. Please retry shortly.',
     localVersionSaveBusy: 'Version history is busy; the save result is unconfirmed. Please retry shortly.',
     saveRetryScheduled: 'Save failed; retrying automatically in {seconds}s',
+    notSavedYet: 'Not saved yet. Your changes are still in this window',
     latestUnsaved: 'Your latest changes are not saved yet',
     saveUnconfirmed: 'Could not confirm that your latest changes were saved',
     calcCellEditing: 'A cell is still being edited. Press Enter, then save again',
@@ -394,6 +395,7 @@ export default {
     preview: 'Preview',
     unsaved: 'Unsaved',
     saveFailedRetry: 'Save failed - tap to retry',
+    notSavedRetry: 'Not saved yet. Your changes are still in this window. Click to retry',
     search: {
       find: "Find",
       replace: "Replace",

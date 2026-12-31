@@ -147,6 +147,7 @@ export default {
     "versionSaveBusy": "Versionsverlauf ist beschäftigt; Änderungen sind noch nicht gespeichert. Bitte versuchen Sie es gleich erneut.",
     "localVersionSaveBusy": "Versionsverlauf ist beschäftigt; das Speicherergebnis ist noch unbestätigt. Bitte versuchen Sie es gleich erneut.",
     "saveRetryScheduled": "Speichern fehlgeschlagen; neuer Versuch automatisch in {seconds} s",
+    "notSavedYet": "Noch nicht gespeichert. Ihre Änderungen sind noch in diesem Fenster",
     "latestUnsaved": "Ihre letzten Änderungen sind noch nicht gespeichert",
     "saveUnconfirmed": "Es konnte nicht bestätigt werden, dass Ihre letzten Änderungen gespeichert wurden",
     "calcCellEditing": "Eine Zelle wird noch bearbeitet. Drücken Sie die Eingabetaste und speichern Sie dann erneut",
@@ -390,6 +391,7 @@ export default {
     "preview": "Vorschau",
     "unsaved": "Ungespeichert",
     "saveFailedRetry": "Speichern fehlgeschlagen — zum Wiederholen tippen",
+    "notSavedRetry": "Noch nicht gespeichert. Ihre Änderungen sind noch in diesem Fenster. Zum Wiederholen klicken",
     "search": {
       "find": "Suchen",
       "replace": "Ersetzen",

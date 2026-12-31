@@ -37,6 +37,9 @@ public class AccountException extends RuntimeException {
         MALFORMED
     }
 
+    /** The website took the request but its answer was lost (HTTP 502): the change may already be there. */
+    public static final String REASON_MAYBE_PROCESSED = "maybe_processed";
+
     private final Kind kind;
     private final String reason;
 
@@ -54,6 +57,11 @@ public class AccountException extends RuntimeException {
     static AccountException serverDown(AccountTransport.Reply reply) {
         if (ServerMaintenance.in(reply.status(), reply.body())) {
             return new AccountException(Kind.NETWORK, ServerMaintenance.text(), ServerMaintenance.REASON);
+        }
+        if (reply.maybeProcessed()) {
+            return new AccountException(Kind.NETWORK, LangText.of("请求可能已经处理。刷新确认后，再决定要不要重试",
+                    "The request may already have been processed. Refresh to check before you decide whether to try again"),
+                    REASON_MAYBE_PROCESSED);
         }
         return new AccountException(Kind.NETWORK, LangText.branded("[[brand]] 服务器暂时不可用，请稍后重试",
                 "The [[brand]] server is temporarily unavailable, please retry shortly"));

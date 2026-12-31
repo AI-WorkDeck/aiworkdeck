@@ -177,6 +177,8 @@ public class DocumentFullReviewTools implements AgentToolComponent {
             }
             error = r == null ? "no result" : r.error();
             log.warn("doc_review_full_text chunk {}/{} attempt {} failed: {}", i + 1, total, attempt + 1, LogSafe.chars(error));
+            // A lost answer (502) may already have been charged; asking again could charge twice
+            if (com.checkba.service.ai.LlmErrorClassifier.isMaybeProcessed(error)) break;
         }
         return new ChunkOutcome(i + 1, first, last, null, null, error);
     }

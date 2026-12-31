@@ -30,6 +30,7 @@ export default {
   "streamInterruptedResumable": "The answer was cut off; what arrived so far is kept above. Select Continue to pick up where it stopped, or Retry to start over.",
   "streamInterruptedTwice": "It was cut off again. Select Retry to generate the whole answer again.",
   "serverError": "Something went wrong on our side and this action didn't finish. Try again later; if it keeps happening, send us feedback.",
+  "maybeProcessed": "The request may already have been processed. Refresh to check before you decide whether to try again.",
   "maintenance": "Under maintenance. Please try again later.",
   "maintenanceAt": "Under maintenance. Expected back at {time}.",
   "maintenanceOn": "Under maintenance. Expected back {time}.",

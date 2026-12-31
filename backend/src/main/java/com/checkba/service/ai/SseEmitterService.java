@@ -168,13 +168,40 @@ public class SseEmitterService {
 
     // 桌面退出（dev-board#2103）：ContextClosedEvent 在 Web 服务器优雅停机阶段之前发布。此刻不收尾长连接，
     // 优雅停机会把它们当「进行中的请求」一直等满 timeout-per-shutdown-phase（30 s）。@PreDestroy 太晚。
+    // 服务器（dev-board#3198）：正在回答的会话先不关，由 FinishRequestsOnShutdown 等它答完或到上限再关。
     @org.springframework.context.event.EventListener(org.springframework.context.event.ContextClosedEvent.class)
     public void closeAllOnShutdown() {
         closing = true;
-        for (SseEmitter emitter : new java.util.ArrayList<>(emitters.values())) {
+        closeFinished();
+    }
+
+    /** 停机时哪些会话还在回答；桌面不设，一律立即关。 */
+    private volatile java.util.function.Predicate<String> answering = connectionId -> false;
+
+    public void keepOpenOnShutdownWhile(java.util.function.Predicate<String> answering) {
+        this.answering = answering;
+    }
+
+    /** 正在停机：不再接续下一条排队的提问。 */
+    public boolean isClosing() {
+        return closing;
+    }
+
+    /** 停机中：关掉已经没有在回答的连接。 */
+    public void closeFinished() {
+        closeWhere(answering.negate());
+    }
+
+    /** 停机到上限：全部关掉。 */
+    public void closeAll() {
+        closeWhere(connectionId -> true);
+    }
+
+    private void closeWhere(java.util.function.Predicate<String> which) {
+        emitters.forEach((connectionId, emitter) -> {
+            if (!which.test(connectionId) || !emitters.remove(connectionId, emitter)) return;
             try { emitter.complete(); } catch (Exception e) { /* 已失效 */ }
-        }
-        emitters.clear();
+        });
     }
 
     @jakarta.annotation.PreDestroy

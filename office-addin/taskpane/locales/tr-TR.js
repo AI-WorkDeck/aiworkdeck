@@ -10,6 +10,7 @@ export default {
   legalTrademarkLink: "Ticari marka bildirimi",
   apiCloudAccessRefresh: "Bulut erişimi değişti. Devam etmeden önce sayfayı yenileyin veya uygulamayı yeniden açın. Yerel dosyalar silinmeyecektir.",
   maintenance: "Bakım yapılıyor. Lütfen daha sonra tekrar deneyin.",
+  maybeProcessed: "İstek zaten işlenmiş olabilir. Yeniden deneyip denemeyeceğinize karar vermeden önce yenileyip kontrol edin.",
   maintenanceAt: "Bakım yapılıyor. Tahmini dönüş saati: {time}.",
   maintenanceOn: "Bakım yapılıyor. Tahmini dönüş: {time}.",
   defaultProjectName: "Geçici proje",

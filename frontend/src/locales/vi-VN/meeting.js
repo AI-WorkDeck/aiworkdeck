@@ -65,6 +65,8 @@ export default {
   "micPermissionDenied": "Không thể xin quyền truy cập micrô. Vui lòng cho phép ứng dụng này sử dụng micrô trong cài đặt hệ thống của bạn.",
   "finishWriteBackFailed": "Bản ghi âm đã được lưu nhưng không thể cập nhật trạng thái: {message}",
   "uploadStalled": "Tải lên bị ngưng trệ, đang thử lại (lần thử {attempt})",
+  "uploadHeld": "Bản ghi âm vẫn ở trên máy tính này và chưa được tải lên. Hãy giữ cửa sổ này mở cho đến khi tải xong",
+  "uploadAgain": "Tải lên lại",
   "deviceInterrupted": "Thiết bị ghi âm đã bị ngắt kết nối hoặc quyền truy cập bị thu hồi. Quá trình ghi âm đã dừng — nhấn Dừng để lưu phần đã ghi.",
   "sectionTitle": "Bản ghi âm",
   "empty": "Chưa có bản ghi âm nào. Hãy dùng nút \"Bắt đầu ghi âm\" ở trên.",

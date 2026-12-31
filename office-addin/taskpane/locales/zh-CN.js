@@ -9,6 +9,7 @@ export const ZH = {
   legalTrademarkLink: "商标说明",
   apiCloudAccessRefresh: "云端权限已变化，请刷新页面或重新打开应用后再操作。本机文件不会删除。",
   maintenance: "正在维护，稍后恢复",
+  maybeProcessed: "请求可能已经处理，请先刷新确认，再决定要不要重试",
   maintenanceAt: "正在维护，预计 {time} 恢复",
   maintenanceOn: "正在维护，预计 {time} 恢复",
   defaultProjectName: "临时项目",

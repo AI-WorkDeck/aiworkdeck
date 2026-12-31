@@ -147,6 +147,7 @@ export default {
     "versionSaveBusy": "버전 기록을 정리 중이어서 변경 사항이 아직 저장되지 않았습니다. 잠시 후 다시 시도해 주세요.",
     "localVersionSaveBusy": "버전 기록을 정리 중이어서 저장 결과를 아직 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.",
     "saveRetryScheduled": "저장하지 못했습니다. {seconds}초 후 자동으로 다시 시도합니다",
+    "notSavedYet": "아직 저장되지 않았습니다. 변경 내용은 이 창에 남아 있습니다",
     "latestUnsaved": "방금 변경한 내용이 아직 저장되지 않았습니다",
     "saveUnconfirmed": "최근 변경 사항이 저장되었는지 확인할 수 없습니다",
     "calcCellEditing": "셀을 아직 입력하는 중입니다. Enter 키를 누른 뒤 다시 저장하세요",
@@ -390,6 +391,7 @@ export default {
     "preview": "미리보기",
     "unsaved": "저장되지 않음",
     "saveFailedRetry": "저장 실패 - 탭하여 다시 시도",
+    "notSavedRetry": "아직 저장되지 않았습니다. 변경 내용은 이 창에 남아 있습니다. 클릭하여 다시 시도",
     "search": {
       "find": "찾기",
       "replace": "바꾸기",

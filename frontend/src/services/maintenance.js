@@ -67,6 +67,31 @@ function maintenanceError(until) {
   return Object.assign(new Error(t('errors.' + key, { time })), { name: 'MaintenanceError', status: 503, maintenance: { until } })
 }
 
+// dev-board#3198: the server took the request and broke off before answering (HTTP 502 from the proxy). A request
+// that creates, changes or charges for something may have been carried out, so nothing sends it again by itself.
+// These POSTs only read; for them, as for GET, a 502 stays an ordinary error.
+const READ_ONLY_POST = new RegExp('/api/(auth/|skills/import/(skill-md/preview|tabular-skill)|sensitive/preview|storage/version-space/check'
+  + '|projects/[^/]+/(search|archive/verify)|cloud/projects/[^/]+/check|mobile-receive/(check|connection-check)'
+  + '|mcp/(connections/[^/]+/test|import/preview)|connectors/courtlistener/test|account/captcha-challenge)(?=[/?]|$)|/completion/lookup(?=[/?]|$)')
+
+function changesSomething(url, method) {
+  const verb = String(method || 'GET').toUpperCase()
+  return !['GET', 'HEAD', 'OPTIONS'].includes(verb) && !(verb === 'POST' && READ_ONLY_POST.test(String(url)))
+}
+
+/** The backend itself answers 502 in a few places and says why; the proxy's page has no such message. */
+function hasOwnMessage(data) {
+  let body = data
+  if (typeof body === 'string') { try { body = JSON.parse(body) } catch { return false } }
+  return !!body && typeof body === 'object' && typeof body.message === 'string' && !!body.message
+}
+
+function maybeProcessedError(url, status, data, method) {
+  const envelope = data && typeof data === 'object' && data.reason === 'maybe_processed' && data.code !== 0
+  if (!envelope && !(status === 502 && changesSomething(url, method) && !hasOwnMessage(data))) return null
+  return Object.assign(new Error(t('errors.maybeProcessed')), { name: 'MaybeProcessedError', status: 502, maybeProcessed: true })
+}
+
 function baseOf(url) {
   const at = String(url).indexOf('/api/')
   if (at < 0) return null
@@ -76,8 +101,15 @@ function baseOf(url) {
 const headerOf = (headers, name) => typeof headers?.get === 'function'
   ? headers.get(name) : headers?.[name] ?? headers?.[name.toLowerCase()]
 
-/** Feed one HTTP answer. Returns the error to reject with when the server is under maintenance, otherwise null. */
-export function noteAnswer(url, status, data, headers) {
+/**
+ * Feed one HTTP answer. Returns the error to reject with when the server is under maintenance, or when it broke off a
+ * request that may have been carried out (pass the method); otherwise null.
+ */
+export function noteAnswer(url, status, data, headers, method) {
+  return noteMaintenance(url, status, data, headers) || maybeProcessedError(url, status, data, method)
+}
+
+function noteMaintenance(url, status, data, headers) {
   if (isDesktopHost()) {
     // Either the remote answer passed through as is, or the local backend's own envelope says why it failed
     const envelope = data && typeof data === 'object' && data.reason === 'maintenance' && data.code !== 0
@@ -93,16 +125,18 @@ export function noteAnswer(url, status, data, headers) {
   return found ? maintenanceError(found.until) : null
 }
 
-/** The same for a fetch Response; reads the body only when it may be a maintenance answer. */
-export async function noteResponse(url, response) {
-  return noteAnswer(url, response.status, response.status === 503 ? await response.clone().text() : null, response.headers)
+const bodyMatters = (status) => status === 503 || status === 502
+
+/** The same for a fetch Response; reads the body only when it decides something. */
+export async function noteResponse(url, response, method) {
+  return noteAnswer(url, response.status, bodyMatters(response.status) ? await response.clone().text() : null, response.headers, method)
 }
 
 /** The same for a finished XMLHttpRequest that answers with text. */
-export function noteXhr(url, xhr) {
+export function noteXhr(url, xhr, method) {
   let text = null
-  if (xhr.status === 503) { try { text = xhr.responseText } catch { /* binary responseType */ } }
-  return noteAnswer(url, xhr.status, text, { get: (name) => xhr.getResponseHeader(name) })
+  if (bodyMatters(xhr.status)) { try { text = xhr.responseText } catch { /* binary responseType */ } }
+  return noteAnswer(url, xhr.status, text, { get: (name) => xhr.getResponseHeader(name) }, method)
 }
 
 /** Ask again now: Retry was pressed, or the window came back to the foreground. */

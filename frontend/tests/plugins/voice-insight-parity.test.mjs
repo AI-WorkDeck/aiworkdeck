@@ -121,7 +121,7 @@ for (const outcome of ['finished', 'finish-failed', 'revoked']) test('voice stop
   const paid = new Promise(resolve => { consent = resolve })
   const engine = load('../../src/utils/meetingRecorder.js', '({ recorderState, isRecordingActive, startRecording, stopRecording })', {
     reactive, resolveTrackEndedStatus, decideAutoTranscribe,
-    getApiBaseUrl: () => '', getAuthHeaders: () => ({}), t: key => key,
+    getApiBaseUrl: () => '', getAuthHeaders: () => ({}), t: key => key, onServerRecovered() {}, noteXhr: () => null,
     createMeetingRecording: async () => ({ meeting: { id: 71, audioFileId: 72 }, configured: true }),
     finishMeetingRecording: async () => { finished++; if (outcome === 'finish-failed') throw new Error('synthetic finish failure'); return { id: 71, status: 'RECORDED' } },
     deleteMeetingRecording: async () => {}, confirmPaidTranscription: () => paid,

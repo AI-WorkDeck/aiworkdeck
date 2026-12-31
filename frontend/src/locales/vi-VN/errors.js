@@ -30,6 +30,7 @@ export default {
   "streamInterruptedResumable": "Câu trả lời bị ngắt giữa chừng; phần đã nhận được vẫn được giữ ở trên. Chọn “Tiếp tục” để chạy tiếp từ chỗ dừng, hoặc “Thử lại” để bắt đầu lại.",
   "streamInterruptedTwice": "Câu trả lời lại bị ngắt. Chọn “Thử lại” để tạo lại toàn bộ câu trả lời.",
   "serverError": "Đã có sự cố từ phía chúng tôi và thao tác này chưa hoàn tất. Hãy thử lại sau; nếu vẫn lặp lại, hãy gửi “Phản hồi” cho chúng tôi.",
+  "maybeProcessed": "Yêu cầu có thể đã được xử lý. Hãy làm mới để kiểm tra trước khi quyết định có thử lại hay không.",
   "maintenance": "Đang bảo trì. Vui lòng thử lại sau.",
   "maintenanceAt": "Đang bảo trì. Dự kiến hoạt động lại lúc {time}.",
   "maintenanceOn": "Đang bảo trì. Dự kiến hoạt động lại: {time}.",

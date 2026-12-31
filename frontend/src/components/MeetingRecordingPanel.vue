@@ -155,6 +155,11 @@
     <template v-else>
       <text class="mr-record-hint">{{ $t('meeting.otherProjectRecording') }}</text>
     </template>
+    <!-- 到上限没传上的录音段还在内存里（dev-board#3198）：说清楚，给一个手动再传 -->
+    <view v-if="recState.unsent" class="mr-unsent" role="status">
+      <text v-if="!recordingHere" class="mr-record-error">{{ $t('meeting.uploadHeld') }}</text>
+      <view class="mr-btn secondary" role="button" @tap="onRetryUpload">{{ $t('meeting.uploadAgain') }}</view>
+    </view>
   </view>
 
   <!-- 会议列表 -->
@@ -328,7 +333,7 @@ import {
 } from '@/services/api.js'
 import { getAuthHeaders } from '@/utils/auth.js'
 import {
-  recorderState, startRecording, stopRecording, pauseRecording, resumeRecording,
+  recorderState, startRecording, stopRecording, pauseRecording, resumeRecording, retryHeldUploads,
   isRecordingActive, formatSeconds, listAudioInputDevices
 } from '@/utils/meetingRecorder.js'
 import {
@@ -865,6 +870,7 @@ export default {
       if (this.recState.status === 'paused') resumeRecording()
       else pauseRecording()
     },
+    onRetryUpload() { retryHeldUploads().catch(() => {}) },
     async onStopRecording() {
       if (this.recState.status === 'stopping') return
       const meeting = await stopRecording()
@@ -1317,6 +1323,12 @@ export default {
   padding: var(--awd-panel-gap-lg) var(--awd-panel-pad-x);
   border-bottom: 1px solid var(--awd-panel-border);
   background: var(--awd-surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.mr-unsent {
   display: flex;
   flex-direction: column;
   align-items: center;

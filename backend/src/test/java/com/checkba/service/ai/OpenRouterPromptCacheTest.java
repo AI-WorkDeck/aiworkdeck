@@ -630,13 +630,21 @@ class OpenRouterPromptCacheTest {
     @Test
     @DisplayName("dev-board#2319：断线与 5xx 后重发，回复完整不掺半截；每次重发都仍只许零留存端点")
     void backgroundCallRetriesDropsAndServerErrorsStillZeroRetention() throws Exception {
-        List<String> bodies = serveScript(0, 502, 200);
+        List<String> bodies = serveScript(0, 500, 200);
         assertEquals("标题一", backgroundCallWithRetry().content().text());
         assertEquals(3, bodies.size());
         for (String body : bodies) {
             assertEquals(MAPPER.readTree("{\"allow_fallbacks\":true,\"zdr\":true}"), MAPPER.readTree(body).path("provider"));
             assertEquals("deepseek/deepseek-v4-flash", MAPPER.readTree(body).path("model").asText());
         }
+    }
+
+    @Test
+    @DisplayName("dev-board#3198：502 表示可能已经处理过，只发一次")
+    void backgroundCallDoesNotAskAgainAfterALostAnswer() {
+        List<String> bodies = serveScript(502, 200);
+        assertThrows(RuntimeException.class, this::backgroundCallWithRetry);
+        assertEquals(1, bodies.size());
     }
 
     @Test

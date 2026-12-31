@@ -66,7 +66,23 @@ export function noteAnswer(url, status, body, retryAfter) {
   return Object.assign(new Error(t(key, { time })), { name: 'MaintenanceError', status: 503, maintenance: found })
 }
 
-/** fetch that rejects with a MaintenanceError while the server is under maintenance; everything else is unchanged. */
+// The server took the request and broke off before answering (HTTP 502 from the proxy). One that creates, changes or
+// charges for something may have been carried out: say so, and nothing sends it again by itself. These POSTs only read.
+const READ_ONLY_POST = /\/api\/(auth\/|addin\/panes\/heartbeat)/
+
+async function maybeProcessedError(url, options, response) {
+  const verb = String(options?.method || 'GET').toUpperCase()
+  if (response?.status !== 502 || ['GET', 'HEAD', 'OPTIONS'].includes(verb)) return null
+  if (verb === 'POST' && READ_ONLY_POST.test(String(url))) return null
+  // The backend itself answers 502 in a few places and says why; the proxy's page has no such message
+  try { if (JSON.parse(await response.clone().text())?.message) return null } catch { /* not ours */ }
+  return Object.assign(new Error(t('maybeProcessed')), { name: 'MaybeProcessedError', status: 502, maybeProcessed: true })
+}
+
+/**
+ * fetch that rejects with a MaintenanceError while the server is under maintenance, and with a MaybeProcessedError when
+ * it broke off a request that may have been carried out; everything else is unchanged.
+ */
 export async function maintenanceFetch(url, options) {
   const response = await fetch(url, options)
   let body = null
@@ -74,6 +90,7 @@ export async function maintenanceFetch(url, options) {
     try { body = await response.clone().text() } catch { /* unreadable: an ordinary 503 */ }
   }
   const error = noteAnswer(url, response?.status, body, response?.headers?.get?.('Retry-After'))
+    || await maybeProcessedError(url, options, response)
   if (error) throw error
   return response
 }

@@ -89,6 +89,8 @@ export default {
   micPermissionDenied: '拿不到麦克风权限，到系统设置里允许本应用使用麦克风',
   finishWriteBackFailed: '录音已保存，但状态回写失败：{message}',
   uploadStalled: '上传受阻，正在重试（第 {attempt} 次）',
+  uploadHeld: '录音还在本机，没有传上。传上之前别关闭窗口',
+  uploadAgain: '重新上传',
   deviceInterrupted: '录音设备已断开或权限被收回，录音已中断，请点击"停止"保存已录制内容',
 
   // ---- 列表与状态徽标 ----

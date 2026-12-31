@@ -274,3 +274,60 @@ test('desktop: the local backend reports maintenance, and its ordinary answers d
   await p.recover()
   assert.equal(p.maintenance.serverMaintenance.active, false)
 })
+
+const HTML_502 = '<html><h1>502 Bad Gateway</h1></html>'
+
+test('a 502 on something that changes data says it may be done, and is not maintenance; reading fails as before', async () => {
+  const p = page()
+  const maybe = (e) => e.maybeProcessed === true && e.status === 502 && !e.maintenance && e.message === 'errors.maybeProcessed'
+  Object.assign(p.server, { status: 502, body: HTML_502 })
+  for (const method of ['POST', 'PUT', 'DELETE', 'PATCH']) {
+    await assert.rejects(p.request({ url: '/api/projects/7/files/file', method }), maybe, method)
+  }
+  await assert.rejects(p.request({ url: '/api/projects' }), (e) => !e.maybeProcessed && !e.maintenance)
+  await assert.rejects(p.request({ url: '/api/projects/7/search', method: 'POST' }), (e) => !e.maybeProcessed)
+  // The backend's own 502 keeps its own words
+  p.server.body = { code: 1, message: 'The other site did not answer' }
+  await assert.rejects(p.request({ url: '/api/projects/7/files/file', method: 'POST' }), (e) => !e.maybeProcessed)
+  assert.equal(p.maintenance.serverMaintenance.active, false)
+  assert.equal(p.session(), 'synthetic-session')
+  assert.deepEqual(p.signIn, [])
+})
+
+test('desktop: the local backend says a remote request may have been processed', async () => {
+  const p = page({ desktop: true })
+  p.server.body = { code: 1, reason: 'maybe_processed', message: 'x' }
+  await assert.rejects(p.request({ url: '/api/account/profile' }), (e) => e.maybeProcessed === true && !e.maintenance)
+  assert.equal(p.maintenance.serverMaintenance.active, false)
+})
+
+test('a 502 does not end a maintenance that is under way', async () => {
+  const p = page()
+  p.server.down = down()
+  await p.request({ url: '/api/projects' }).catch(() => {})
+  p.server.down = null
+  Object.assign(p.server, { status: 502, body: HTML_502 })
+  await p.request({ url: '/api/projects' }).catch(() => {})
+  assert.equal(p.maintenance.serverMaintenance.active, true)
+  Object.assign(p.server, { status: 200, body: { code: 0 } })
+  await p.recover()
+})
+
+test('a question that got a 502 is sent once, stays in the conversation and says it may be done', async () => {
+  const p = page()
+  const s = p.stream()
+  const answer = globalThis.fetch
+  globalThis.fetch = async (url, options) => {
+    const response = await answer(url, options)
+    if (!String(url).includes('/api/agent/chat')) return response
+    return Object.defineProperty(new Response(HTML_502, { status: 502 }), 'url', { value: String(url) })
+  }
+  try {
+    await s.sendMessage({ prompt: '把第四条改成三十天', projectId: 1 }).catch(() => {})
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    await flush()
+    assert.equal(p.count('/api/agent/chat'), 1)
+    assert.equal(s.bubbles.value.find((b) => b.role === 'USER').content, '把第四条改成三十天')
+    assert.equal(s.bubbles.value.find((b) => b.role === 'ASSISTANT').errorNotice.key, 'maybeProcessed')
+  } finally { s.resetSSE() }
+})

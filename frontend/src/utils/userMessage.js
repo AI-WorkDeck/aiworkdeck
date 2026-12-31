@@ -20,7 +20,7 @@ import {
 export const ERROR_KEYS = Object.freeze([
   'offline', 'timeout', 'localServiceDown', 'signInRequired', 'sessionExpired', 'forbidden',
   'balanceLow', 'balanceLowTurn', 'balanceTooLowForRequest', 'platformCreditsUnavailable', 'rateLimited', 'modelUnavailable', 'modelKeyInvalid', 'streamInterrupted',
-  'serverError', 'maintenance', 'conflict', 'fileTooLarge', 'fileUnreadable', 'notFound',
+  'serverError', 'maintenance', 'maybeProcessed', 'conflict', 'fileTooLarge', 'fileUnreadable', 'notFound',
   'marketplaceUnavailable', 'pluginInstallFailed', 'accountReconnect', 'modelNotConfigured', 'localOnlyChat', 'unknown',
   ...OWN_AI_ERROR_KEYS,
 ])
@@ -29,6 +29,8 @@ export const ERROR_KEYS = Object.freeze([
 const ACTION = {
   // dev-board#3009: the chat used notes for local AI only; sending it again to the same cloud model is refused again.
   localOnlyChat: '',
+  // dev-board#3198: look first, then decide; no button that sends it again.
+  maybeProcessed: '',
   offline: 'retry', timeout: 'retry', localServiceDown: 'retry', signInRequired: 'signIn',
   sessionExpired: 'signIn', modelKeyInvalid: 'signIn', rateLimited: 'retry', modelUnavailable: 'retry',
   streamInterrupted: 'retry', serverError: 'retry', maintenance: 'retry', conflict: 'refresh', notFound: 'refresh',
@@ -132,9 +134,10 @@ export function toUserMessage(err, ctx = {}) {
   // dev-board#3198: a server under maintenance is neither an expired sign-in nor "something went wrong".
   // The sentence has no time: it stays in the conversation, the status bar has the current estimate.
   if (err && (err.maintenance || err.reason === 'maintenance')) return done('maintenance')
+  if (err && (err.maybeProcessed || err.reason === 'maybe_processed')) return done('maybeProcessed')
   // Account and billing first: they carry their own codes regardless of HTTP status.
   if (RECONNECT_KINDS.has(String(ctx.accountKind || (err && err.kind) || ''))) return done('accountReconnect')
-  if (chosen && (!ctx.partial || chosen === 'localOnlyChat') && ERROR_KEYS.includes(chosen)) return done(chosen)
+  if (chosen && (!ctx.partial || chosen === 'localOnlyChat' || chosen === 'maybeProcessed') && ERROR_KEYS.includes(chosen)) return done(chosen)
   if ((err && err.accountRequired === true) || code === 4011) return done('signInRequired')
   if (code === 4010) return done('sessionExpired')
   // D39: the chat-start refusal carries the account envelope (reason=no_credits); match it before any text
@@ -174,7 +177,7 @@ export function isRawTechnicalText(s) {
 // Failure kinds worth stating in catalogue words even where the caller has its own wording:
 // the user needs to act on these (sign in, reconnect, wait, top up), not just "X failed".
 const ACTIONABLE = new Set(['offline', 'timeout', 'localServiceDown', 'signInRequired', 'sessionExpired',
-  'forbidden', 'balanceLow', 'rateLimited', 'conflict', 'fileTooLarge', 'modelKeyInvalid'])
+  'forbidden', 'balanceLow', 'rateLimited', 'conflict', 'fileTooLarge', 'modelKeyInvalid', 'maybeProcessed'])
 
 // Text that must never reach a lawyer: transport/JS/Java internals, raw payloads.
 // request:fail is uni.request's raw transport text (C32 retest: it reached a toast verbatim)
@@ -197,7 +200,8 @@ function isTechnical(msg) {
  * @param {object} [ctx] toUserMessage context
  */
 export function errorTextFor(err, fallbackText, translate, ctx = {}) {
-  if (err?.name === 'MaintenanceError') return err.message // the sentence with the expected time (dev-board#3198)
+  // the sentence with the expected time, or "may already have been processed" (dev-board#3198)
+  if (err?.name === 'MaintenanceError' || err?.name === 'MaybeProcessedError') return err.message
   const m = toUserMessage(err, ctx)
   const msg = typeof err === 'string' ? err.trim() : (err && typeof err.message === 'string' ? err.message.trim() : '')
   const o = err && typeof err === 'object' ? err : {}

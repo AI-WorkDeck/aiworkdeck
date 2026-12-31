@@ -65,6 +65,8 @@ export default {
   "micPermissionDenied": "Impossibile ottenere il permesso del microfono. Consenti a questa app di usare il microfono nelle impostazioni di sistema.",
   "finishWriteBackFailed": "La registrazione è stata salvata, ma non è stato possibile scrivere il suo stato: {message}",
   "uploadStalled": "Caricamento interrotto, riprovo (tentativo {attempt})",
+  "uploadHeld": "La registrazione è ancora su questo computer e non è stata caricata. Tenere aperta la finestra fino ad allora",
+  "uploadAgain": "Carica di nuovo",
   "deviceInterrupted": "Il dispositivo di registrazione è stato disconnesso o il permesso è stato revocato. La registrazione si è interrotta — premi Stop per salvare quanto acquisito.",
   "sectionTitle": "Registrazioni",
   "empty": "Nessuna registrazione. Usa \"Avvia registrazione\" qui sopra.",

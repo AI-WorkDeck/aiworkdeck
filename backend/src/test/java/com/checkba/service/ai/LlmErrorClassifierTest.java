@@ -64,6 +64,19 @@ class LlmErrorClassifierTest {
     }
 
     @Test
+    @DisplayName("只有 502 表示可能已经处理过；500、503、504、断线都不是（dev-board#3198）")
+    void onlyA502MayHaveBeenProcessed() {
+        assertTrue(LlmErrorClassifier.isMaybeProcessed(new RuntimeException("x",
+                new dev.ai4j.openai4j.OpenAiHttpException(502, "Bad gateway"))));
+        assertTrue(LlmErrorClassifier.isMaybeProcessed(new RuntimeException("status code: 502; body: x")));
+        for (int code : new int[]{500, 503, 504, 429}) {
+            assertFalse(LlmErrorClassifier.isMaybeProcessed(new dev.ai4j.openai4j.OpenAiHttpException(code, "error 502 inside")), "HTTP " + code);
+        }
+        assertFalse(LlmErrorClassifier.isMaybeProcessed(new java.net.ConnectException("refused")));
+        assertFalse(LlmErrorClassifier.isMaybeProcessed((Throwable) null));
+    }
+
+    @Test
     @DisplayName("400/401 与未知错误一律 FATAL：既不重试也不切模型")
     void clientErrorsAreFatal() {
         for (String msg : new String[]{

@@ -253,9 +253,15 @@ public class FileController {
      * 版本记录是保险不是主流程——任何异常只记日志，绝不阻断上传本身。
      */
     private void signalChange(Long projectId, Long userId, String userName) {
+        signalChange(projectId, userId, userName, false);
+    }
+
+    /** repeated: the bytes were already there, so a work session opens only if something really differs. */
+    private void signalChange(Long projectId, Long userId, String userName, boolean repeated) {
         if (projectId == null) return;
         try {
-            workSessionService.onChangeSignal(projectId, userId, userName);
+            if (repeated) workSessionService.onDiskScanSignal(projectId, userId, userName);
+            else workSessionService.onChangeSignal(projectId, userId, userName);
         } catch (Exception e) {
             log.warn("发送版本变更信号失败: project={}", projectId, e);
         }
@@ -696,7 +702,7 @@ public class FileController {
                 }
             }
             if (published.complete()) {
-                signalChange(published.file().getProjectId(), actor, AuthController.getUsernameFromSession(sid));
+                signalChange(published.file().getProjectId(), actor, AuthController.getUsernameFromSession(sid), published.repeated());
             }
 
             Map<String, Object> result = new HashMap<>();

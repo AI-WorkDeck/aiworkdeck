@@ -93,8 +93,9 @@ public final class StreamBackedChatModel implements ChatLanguageModel {
         }
     }
 
-    /** 断线、超时、5xx 才重试；4xx（含限流、额度）与零留存拒绝重发也不会好。 */
+    /** 断线、超时、5xx 才重试；4xx（含限流、额度）与零留存拒绝重发也不会好。502 可能已经处理并计费，不重发（dev-board#3198）。 */
     private static boolean isRetryable(RuntimeException e) {
+        if (LlmErrorClassifier.isMaybeProcessed(e)) return false;
         LlmErrorClassifier.Kind kind = LlmErrorClassifier.classify(e);
         return kind == LlmErrorClassifier.Kind.TRANSIENT || kind == LlmErrorClassifier.Kind.NETWORK_UNREACHABLE;
     }

@@ -147,6 +147,7 @@ export default {
     "versionSaveBusy": "Sürüm geçmişi meşgul; değişiklikler henüz kaydedilmedi. Lütfen birazdan tekrar deneyin.",
     "localVersionSaveBusy": "Sürüm geçmişi meşgul; kaydetme sonucu doğrulanmadı. Lütfen birazdan tekrar deneyin.",
     "saveRetryScheduled": "Kaydedilemedi; {seconds} sn içinde otomatik olarak yeniden denenecek",
+    "notSavedYet": "Henüz kaydedilmedi. Değişiklikleriniz hâlâ bu pencerede",
     "latestUnsaved": "Son değişiklikleriniz henüz kaydedilmedi",
     "saveUnconfirmed": "Son değişikliklerinizin kaydedildiği doğrulanamadı",
     "calcCellEditing": "Bir hücre hâlâ düzenleniyor. Enter tuşuna basın, ardından yeniden kaydedin",
@@ -390,6 +391,7 @@ export default {
     "preview": "Önizleme",
     "unsaved": "Kaydedilmedi",
     "saveFailedRetry": "Kaydetme başarısız - tekrar denemek için dokunun",
+    "notSavedRetry": "Henüz kaydedilmedi. Değişiklikleriniz hâlâ bu pencerede. Yeniden denemek için tıklayın",
     "search": {
       "find": "Bul",
       "replace": "Değiştir",

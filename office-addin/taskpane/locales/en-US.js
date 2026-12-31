@@ -9,6 +9,7 @@ export const EN = {
   legalTrademarkLink: "Trademark notice",
   apiCloudAccessRefresh: "Cloud access has changed. Refresh the page or reopen the app before continuing. Local files will not be deleted.",
   maintenance: "Under maintenance. Please try again later.",
+  maybeProcessed: "The request may already have been processed. Refresh to check before you decide whether to try again.",
   maintenanceAt: "Under maintenance. Expected back at {time}.",
   maintenanceOn: "Under maintenance. Expected back {time}.",
   defaultProjectName: "Temporary project",

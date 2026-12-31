@@ -1768,10 +1768,12 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 // 没有得到回答的调用不算进上限
                 if (reserved) ctx.callsReserved.decrementAndGet();
                 String msg = String.valueOf(e.getMessage());
+                // 502：这一次可能已经处理并计费，不自动再问（dev-board#3198）
+                boolean unsure = com.checkba.service.ai.LlmErrorClassifier.isMaybeProcessed(e);
                 synchronized (ctx) {
                     if (msg.contains("429") || msg.toLowerCase(java.util.Locale.ROOT).contains("rate limit"))
                         run.setRateLimitErrors((run.getRateLimitErrors() == null ? 0 : run.getRateLimitErrors()) + 1);
-                    if (!fatal(msg) && attempt < 2)
+                    if (!fatal(msg) && !unsure && attempt < 2)
                         run.setModelRetries((run.getModelRetries() == null ? 0 : run.getModelRetries()) + 1);
                 }
                 if (fatal(msg)) {
@@ -1781,7 +1783,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     log.warn("extraction run {} stopped: {}", run.getId(), LogSafe.why(e));
                     return null;
                 }
-                if (attempt >= 2) {
+                if (attempt >= 2 || unsure) {
                     log.warn("extraction run {} model call failed after retries: {}", run.getId(), LogSafe.why(e));
                     return null;
                 }

@@ -30,6 +30,7 @@ export default {
   "streamInterruptedResumable": "Het antwoord is afgebroken; wat tot nu toe binnenkwam blijft hierboven staan. Kies “Doorgaan” om verder te gaan waar het stopte, of “Opnieuw proberen” om opnieuw te beginnen.",
   "streamInterruptedTwice": "Het is opnieuw afgebroken. Kies “Opnieuw proberen” om het hele antwoord opnieuw te genereren.",
   "serverError": "Er ging iets mis aan onze kant en deze actie is niet afgerond. Probeer het later opnieuw; blijft het gebeuren, stuur ons dan “Meldingen”.",
+  "maybeProcessed": "Het verzoek is mogelijk al verwerkt. Vernieuw eerst om dit te controleren en beslis daarna of u het opnieuw probeert.",
   "maintenance": "Er is onderhoud bezig. Probeer het later opnieuw.",
   "maintenanceAt": "Er is onderhoud bezig. Naar verwachting om {time} weer beschikbaar.",
   "maintenanceOn": "Er is onderhoud bezig. Naar verwachting weer beschikbaar op {time}.",

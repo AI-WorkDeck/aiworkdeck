@@ -30,6 +30,7 @@ export default {
   "streamInterruptedResumable": "Die Antwort wurde abgebrochen; der bisher eingetroffene Teil bleibt oben erhalten. Wählen Sie „Fortfahren“, um dort weiterzumachen, wo sie abgebrochen wurde, oder „Erneut versuchen“, um neu zu beginnen.",
   "streamInterruptedTwice": "Sie wurde erneut abgebrochen. Wählen Sie „Erneut versuchen“, um die gesamte Antwort neu zu erstellen.",
   "serverError": "Auf unserer Seite ist ein Fehler aufgetreten, die Aktion wurde nicht abgeschlossen. Versuchen Sie es später erneut; tritt das weiterhin auf, senden Sie uns Feedback.",
+  "maybeProcessed": "Die Anfrage wurde möglicherweise bereits verarbeitet. Aktualisieren Sie zuerst die Ansicht und entscheiden Sie dann, ob Sie es erneut versuchen.",
   "maintenance": "Wartungsarbeiten. Bitte versuchen Sie es später erneut.",
   "maintenanceAt": "Wartungsarbeiten. Voraussichtlich ab {time} wieder verfügbar.",
   "maintenanceOn": "Wartungsarbeiten. Voraussichtlich ab {time} wieder verfügbar.",

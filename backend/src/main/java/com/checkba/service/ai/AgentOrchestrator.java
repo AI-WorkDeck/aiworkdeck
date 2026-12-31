@@ -1322,7 +1322,7 @@ public class AgentOrchestrator {
 
     /** 网页版轮次腾出名额：有排队条目就异步接着起跑。 */
     private void scheduleWebAdmission(RunGuard guard) {
-        if (!guard.webClient || guard.userId == null) return;
+        if (!guard.webClient || guard.userId == null || sseEmitterService.isClosing()) return;
         synchronized (restartAdmission) {
             if (!webAdmissionQueue.containsKey(guard.userId)) return;
         }
@@ -1365,7 +1365,8 @@ public class AgentOrchestrator {
             return;
         }
         synchronized (inbox.conversationLock(guard.conversationId)) {
-            java.util.Optional<com.checkba.model.entity.AgentInboxItem> next = inbox.nextPending(guard.conversationId);
+            java.util.Optional<com.checkba.model.entity.AgentInboxItem> next = sseEmitterService.isClosing()
+                    ? java.util.Optional.empty() : inbox.nextPending(guard.conversationId); // 停机中不再开新的一轮
             // 还有下一条要自动接续时不许关流（v0.38.3 走查 D3）：接续那一轮沿用同一条连接
             // （beginRun 记下的是当前代次），它的 inbox_updated / input_applied / 正文都要发到这条流上。
             // 先关再接续的话，前端收不到接续那一轮的任何事件，已执行的条目一直挂在「待处理」里。
@@ -6971,7 +6972,9 @@ public class AgentOrchestrator {
                 return;
             }
             // 空回答里只有空白也会算「已流出」，画面上其实什么都没有，不挡换模型
-            boolean replayable = !chatModelFactory.isDomesticPlatform() && (emptyAnswer || !handler.hasStreamedTokens());
+            // 502：这一问可能已经处理并计费，不重发也不换模型再问，由用户决定（dev-board#3198）
+            boolean replayable = !chatModelFactory.isDomesticPlatform() && !LlmErrorClassifier.isMaybeProcessed(err)
+                    && (emptyAnswer || !handler.hasStreamedTokens());
             // 没有给出回答（dev-board#2894）：一轮只为它换一次模型，换过之后不论什么错误都不再换；
             // 本轮已经改动过东西时不换——另一个模型可能把同样的改动再做一遍
             boolean mayChangeModel = !guard.emptyAnswerSwitched && !(emptyAnswer && changedSomething(guard));

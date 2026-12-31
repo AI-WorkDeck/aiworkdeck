@@ -10,6 +10,7 @@ export default {
   legalTrademarkLink: "Pemberitahuan merek dagang",
   apiCloudAccessRefresh: "Akses cloud telah berubah. Muat ulang halaman atau buka kembali aplikasi sebelum melanjutkan. File lokal tidak akan dihapus.",
   maintenance: "Sedang dalam pemeliharaan. Silakan coba lagi nanti.",
+  maybeProcessed: "Permintaan mungkin sudah diproses. Muat ulang untuk memeriksa sebelum memutuskan apakah akan mencoba lagi.",
   maintenanceAt: "Sedang dalam pemeliharaan. Diperkirakan kembali pukul {time}.",
   maintenanceOn: "Sedang dalam pemeliharaan. Diperkirakan kembali {time}.",
   defaultProjectName: "Proyek sementara",

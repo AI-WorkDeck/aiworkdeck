@@ -107,7 +107,7 @@ async function getJson(base, path, token) {
   try {
     resp = await maintenanceFetch(`${base}${path}`, { headers: headers(token) })
   } catch (e) {
-    if (e?.maintenance) throw e
+    if (e?.maintenance || e?.maybeProcessed) throw e
     throw unanswered(t('transferBackendUnreachable'))
   }
   return readEnvelope(resp)
@@ -122,7 +122,7 @@ async function postJson(base, path, token, body) {
       body: JSON.stringify(body || {})
     })
   } catch (e) {
-    if (e?.maintenance) throw e
+    if (e?.maintenance || e?.maybeProcessed) throw e
     throw unanswered(t('transferBackendUnreachable'))
   }
   return readEnvelope(resp)

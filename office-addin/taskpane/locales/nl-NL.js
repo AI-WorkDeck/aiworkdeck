@@ -10,6 +10,7 @@ export default {
   legalTrademarkLink: "Handelsmerkverklaring",
   apiCloudAccessRefresh: "De cloudtoegang is gewijzigd. Vernieuw de pagina of open de app opnieuw om verder te gaan. Lokale bestanden worden niet verwijderd.",
   maintenance: "Er is onderhoud bezig. Probeer het later opnieuw.",
+  maybeProcessed: "Het verzoek is mogelijk al verwerkt. Vernieuw eerst om dit te controleren en beslis daarna of u het opnieuw probeert.",
   maintenanceAt: "Er is onderhoud bezig. Naar verwachting om {time} weer beschikbaar.",
   maintenanceOn: "Er is onderhoud bezig. Naar verwachting weer beschikbaar op {time}.",
   defaultProjectName: "Tijdelijk project",

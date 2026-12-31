@@ -364,6 +364,25 @@ public final class LlmErrorClassifier {
         return classify(err) == Kind.NETWORK_UNREACHABLE;
     }
 
+    private static final java.util.regex.Pattern BAD_GATEWAY =
+            java.util.regex.Pattern.compile("(?i)(?:status code:?|HTTP)\\s*502\\b");
+
+    /**
+     * 502：请求已经交给对方，处理到一半断开（dev-board#3198）。对方可能已经答完并计费，所以这一问不自动重发，
+     * 也不自动换模型再问，由用户确认后自己决定。504 与断线不归这里。
+     */
+    public static boolean isMaybeProcessed(Throwable err) {
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http) return http.code() == 502;
+            if (isMaybeProcessed(t.getMessage())) return true;
+        }
+        return false;
+    }
+
+    public static boolean isMaybeProcessed(String message) {
+        return message != null && BAD_GATEWAY.matcher(message).find();
+    }
+
     /** 异常链上的「没有给出回答」；没有返回 null。 */
     static OpenRouterStreamingChatModel.EmptyResponseException emptyAnswer(Throwable err) {
         for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {

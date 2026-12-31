@@ -30,6 +30,7 @@ export default {
   "streamInterruptedResumable": "回答中途中斷了，已收到的內容保留在上方。點「繼續」接著寫，或點「重試」重新產生。",
   "streamInterruptedTwice": "又中斷了。點「重試」重新產生整個回答。",
   "serverError": "服務出了點問題，這次操作沒有完成。請稍後重試；如果反覆發生，請點「回饋」告訴我們。",
+  "maybeProcessed": "請求可能已經處理，請先重新整理確認，再決定要不要重試",
   "maintenance": "正在維護，稍後恢復",
   "maintenanceAt": "正在維護，預計 {time} 恢復",
   "maintenanceOn": "正在維護，預計 {time} 恢復",

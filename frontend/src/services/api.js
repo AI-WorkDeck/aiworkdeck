@@ -303,7 +303,8 @@ async function request(options) {
         }
 
         // Server maintenance comes first: it is neither an expired sign-in nor an ordinary error.
-        const down = noteAnswer(url, status, res.data, res.header);
+        // Also a request the server may have carried out before it broke off (502).
+        const down = noteAnswer(url, status, res.data, res.header, options.method);
         if (down) { reject(down); return; }
 
         // A stale browser/device session must not poison the independent desktop account.
@@ -1409,7 +1410,7 @@ export async function importSkillMdZip(file, options = {}) {
     headers,
     body: form,
   });
-  const down = await noteResponse(resp.url, resp);
+  const down = await noteResponse(resp.url, resp, 'POST');
   if (down) throw down;
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || (data && data.code !== undefined && data.code !== 0)) {
@@ -2020,7 +2021,7 @@ export function uploadAccountAvatar(filePath) {
             reject(new Error(t('common.parseResponseFailed')))
           }
         } else {
-          reject(noteAnswer(url, uploadFileRes.statusCode, uploadFileRes.data) || new Error('HTTP Error ' + uploadFileRes.statusCode))
+          reject(noteAnswer(url, uploadFileRes.statusCode, uploadFileRes.data, undefined, 'POST') || new Error('HTTP Error ' + uploadFileRes.statusCode))
         }
       },
       fail: (err) => {
@@ -2435,7 +2436,7 @@ export function uploadAvatar(filePath) {
             reject(new Error(t('common.parseResponseFailed')))
           }
         } else {
-          reject(noteAnswer(url, uploadFileRes.statusCode, uploadFileRes.data) || new Error('HTTP Error ' + uploadFileRes.statusCode))
+          reject(noteAnswer(url, uploadFileRes.statusCode, uploadFileRes.data, undefined, 'POST') || new Error('HTTP Error ' + uploadFileRes.statusCode))
         }
       },
       fail: (err) => {
@@ -3388,7 +3389,7 @@ export async function saveClipboardFile(fileObj, type = 'FILE') {
           reject(new Error(t('common.parseResponseFailed')))
         }
       } else {
-        reject(noteXhr(url, xhr) || new Error('HTTP Error ' + xhr.status))
+        reject(noteXhr(url, xhr, 'POST') || new Error('HTTP Error ' + xhr.status))
       }
     }
 
@@ -3433,7 +3434,7 @@ export function submitFeedback(payload, files = []) {
     if (sessionId) xhr.setRequestHeader('X-Session-Id', sessionId)
     xhr.onload = () => {
       if (xhr.status !== 200) {
-        reject(noteXhr(xhr.responseURL, xhr) || new Error(t('common.submitFailedWithStatus', { status: xhr.status })))
+        reject(noteXhr(xhr.responseURL, xhr, 'POST') || new Error(t('common.submitFailedWithStatus', { status: xhr.status })))
         return
       }
       try {
@@ -4241,10 +4242,12 @@ export async function continueProjectVersionMergeFile({ operationId, conversatio
     Object.entries(writeHeaders).forEach(([key, value]) => xhr.setRequestHeader(key, value))
     xhr.timeout = 180000
     xhr.onload = () => {
+      const down = noteXhr(url, xhr, 'POST')
+      if (down) { reject(down); return }
       try {
         const data = JSON.parse(xhr.responseText)
         if (xhr.status === 200 && data.code === 0) resolve(data)
-        else reject(noteXhr(url, xhr) || new Error(data.message || t('common.submitFailed')))
+        else reject(new Error(data.message || t('common.submitFailed')))
       } catch { reject(new Error(t('common.parseResponseFailed'))) }
     }
     xhr.onerror = xhr.ontimeout = () => reject(new Error(t('common.networkError')))
@@ -4281,7 +4284,10 @@ export async function claimEditorCommand(conversationId, requestId) {
       if (res?.mayRun !== true) return false
       wonClaims.set(requestId, claimToken)
       return true
-    } catch (e) { /* 没连上，再试一次 */ }
+    } catch (e) {
+      if (e?.maybeProcessed) break // 可能已经处理：不再自动发第二次（dev-board#3198）
+      /* 没连上，再试一次 */
+    }
   }
   const error = t('agentStream.docStreamReasonBlocked')
   sendEditorResult(conversationId, requestId, false, { error, code: 'EDITOR_NOT_EXECUTED', retryable: true }, error, claimToken).catch(() => {})
@@ -4939,7 +4945,7 @@ export async function postMergeResolveFile(projectId, { path, mode, decisions, b
     Object.entries(writeHeaders).forEach(([key, value]) => xhr.setRequestHeader(key, value))
     xhr.onload = () => {
       if (xhr.status !== 200) {
-        reject(noteXhr(xhr.responseURL, xhr) || new Error(t('common.submitFailedWithStatus', { status: xhr.status })))
+        reject(noteXhr(xhr.responseURL, xhr, 'POST') || new Error(t('common.submitFailedWithStatus', { status: xhr.status })))
         return
       }
       try {
@@ -4976,6 +4982,8 @@ export async function createComparisonFile(projectId, { bytes, name, baseFileId,
     Object.entries(writeHeaders).forEach(([key, value]) => xhr.setRequestHeader(key, value))
     xhr.timeout = timeoutMs
     xhr.onload = () => {
+      const down = noteXhr(xhr.responseURL, xhr, 'POST')
+      if (down) { reject(down); return }
       let data
       try { data = JSON.parse(xhr.responseText) } catch (e) {
         reject(new Error(t('common.parseResponseFailed')))
@@ -4985,8 +4993,6 @@ export async function createComparisonFile(projectId, { bytes, name, baseFileId,
         resolve(data)
         return
       }
-      const down = noteXhr(xhr.responseURL, xhr)
-      if (down) { reject(down); return }
       const error = new Error((data && data.message) || t('common.submitFailed'))
       if (data && data.reason) error.reason = data.reason
       reject(error)
@@ -5830,7 +5836,7 @@ export async function exportMatterArchive(projectId, { sign } = {}) {
   });
   const contentType = resp.headers.get('content-type') || '';
   if (!resp.ok || contentType.includes('application/json')) {
-    const down = await noteResponse(url, resp);
+    const down = await noteResponse(url, resp, 'POST');
     if (down) throw down;
     let msg = t('version.archiveExportFailed');
     try {

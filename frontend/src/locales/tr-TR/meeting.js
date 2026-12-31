@@ -65,6 +65,8 @@ export default {
   "micPermissionDenied": "Mikrofon izni alınamadı. Sistem ayarlarından bu uygulamanın mikrofonu kullanmasına izin verin.",
   "finishWriteBackFailed": "Kayıt kaydedildi, ancak durumu geri yazılamadı: {message}",
   "uploadStalled": "Yükleme takıldı, yeniden deneniyor (deneme {attempt})",
+  "uploadHeld": "Kayıt hâlâ bu bilgisayarda ve yüklenmedi. Yüklenene kadar bu pencereyi kapatmayın",
+  "uploadAgain": "Yeniden yükle",
   "deviceInterrupted": "Kayıt cihazının bağlantısı kesildi veya izni iptal edildi. Kayıt durduruldu — kaydedilenleri saklamak için Durdur'a tıklayın.",
   "sectionTitle": "Kayıtlar",
   "empty": "Henüz kayıt yok. Yukarıdaki \"Kaydı Başlat\" seçeneğini kullanın.",

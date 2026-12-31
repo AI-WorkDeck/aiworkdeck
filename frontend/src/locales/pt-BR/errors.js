@@ -30,6 +30,7 @@ export default {
   "streamInterruptedResumable": "A resposta foi interrompida; o que chegou até agora fica mantido acima. Selecione “Continuar” para retomar de onde parou ou “Tentar novamente” para recomeçar.",
   "streamInterruptedTwice": "Ela foi interrompida novamente. Selecione “Tentar novamente” para gerar a resposta inteira de novo.",
   "serverError": "Algo deu errado do nosso lado e a ação não foi concluída. Tente novamente mais tarde; se continuar, envie “Comentários” para nós.",
+  "maybeProcessed": "A solicitação pode já ter sido processada. Atualize para verificar antes de decidir se vai tentar novamente.",
   "maintenance": "Em manutenção. Tente novamente mais tarde.",
   "maintenanceAt": "Em manutenção. Previsão de retorno às {time}.",
   "maintenanceOn": "Em manutenção. Previsão de retorno: {time}.",

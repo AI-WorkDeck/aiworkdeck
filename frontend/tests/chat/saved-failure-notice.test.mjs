@@ -22,6 +22,7 @@ const LIVE = {
   modelUnavailable: ['errors', 'modelUnavailable'],
   serverError: ['errors', 'serverError'],
   maintenance: ['errors', 'maintenance'],
+  maybeProcessed: ['errors', 'maybeProcessed'],
   unknown: ['errors', 'unknown'],
   localOnlyChat: ['errors', 'localOnlyChat'],
   modelKeyInvalid: ['errors', 'modelKeyInvalid'],

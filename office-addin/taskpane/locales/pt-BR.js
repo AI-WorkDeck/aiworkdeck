@@ -10,6 +10,7 @@ export default {
   legalTrademarkLink: "Aviso de marca",
   apiCloudAccessRefresh: "O acesso à nuvem mudou. Atualize a página ou reabra o aplicativo para continuar. Os arquivos locais não serão excluídos.",
   maintenance: "Em manutenção. Tente novamente mais tarde.",
+  maybeProcessed: "A solicitação pode já ter sido processada. Atualize para verificar antes de decidir se vai tentar novamente.",
   maintenanceAt: "Em manutenção. Previsão de retorno às {time}.",
   maintenanceOn: "Em manutenção. Previsão de retorno: {time}.",
   defaultProjectName: "Projeto temporário",

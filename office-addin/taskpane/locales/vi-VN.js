@@ -10,6 +10,7 @@ export default {
   legalTrademarkLink: "Thông báo nhãn hiệu",
   apiCloudAccessRefresh: "Quyền truy cập đám mây đã thay đổi. Hãy tải lại trang hoặc mở lại ứng dụng trước khi tiếp tục. Tệp trên máy sẽ không bị xóa.",
   maintenance: "Đang bảo trì. Vui lòng thử lại sau.",
+  maybeProcessed: "Yêu cầu có thể đã được xử lý. Hãy làm mới để kiểm tra trước khi quyết định có thử lại hay không.",
   maintenanceAt: "Đang bảo trì. Dự kiến hoạt động lại lúc {time}.",
   maintenanceOn: "Đang bảo trì. Dự kiến hoạt động lại: {time}.",
   defaultProjectName: "Dự án tạm thời",

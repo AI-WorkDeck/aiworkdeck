@@ -30,6 +30,7 @@ export default {
   "streamInterruptedResumable": "Yanıt yarıda kesildi; şimdiye kadar gelen kısım yukarıda duruyor. Kaldığı yerden devam etmek için “Devam Et”i, baştan başlamak için “Tekrar dene”yi seçin.",
   "streamInterruptedTwice": "Yeniden kesildi. Yanıtın tamamını yeniden oluşturmak için “Tekrar dene”yi seçin.",
   "serverError": "Bizim tarafımızda bir sorun oluştu ve işlem tamamlanmadı. Daha sonra tekrar deneyin; sorun sürerse bize “Geri Bildirim” gönderin.",
+  "maybeProcessed": "İstek zaten işlenmiş olabilir. Yeniden deneyip denemeyeceğinize karar vermeden önce yenileyip kontrol edin.",
   "maintenance": "Bakım yapılıyor. Lütfen daha sonra tekrar deneyin.",
   "maintenanceAt": "Bakım yapılıyor. Tahmini dönüş saati: {time}.",
   "maintenanceOn": "Bakım yapılıyor. Tahmini dönüş: {time}.",

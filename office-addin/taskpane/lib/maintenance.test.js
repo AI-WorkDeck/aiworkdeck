@@ -17,10 +17,10 @@ globalThis.Word = {
 }
 
 const chat = await import('./chatSession.js')
-const { setAuthExpiredHandler, fetchMyProjects } = await import('./api.js')
+const { setAuthExpiredHandler, fetchMyProjects, postChat, createConversation } = await import('./api.js')
 const { serverMaintenance, maintenanceText, retryMaintenance } = await import('./maintenance.js')
 const { createSseConnection } = await import('./sse.js')
-const { fetchQuote } = await import('./transfer.js')
+const { fetchQuote, createPull, saveToProject } = await import('./transfer.js')
 const { t } = await import('./i18n.js')
 
 const SETTINGS = { serverUrl: 'https://cloud.example', token: 'awdt_t' }
@@ -210,4 +210,46 @@ test('after switching to another server the old one no longer counts', async () 
   server.down = ''
   await fetchMyProjects(SETTINGS)
   assert.equal(serverMaintenance.active, false)
+})
+
+test('a 502 on something that changes or charges: sent once, says it may be done, is not maintenance', async () => {
+  const answer = globalThis.fetch
+  const htmlPage = () => new Response('<html>502 Bad Gateway</html>', { status: 502 })
+  globalThis.fetch = async (url, options) => {
+    await answer(url, options)
+    return htmlPage()
+  }
+  const maybe = (e) => e.maybeProcessed === true && e.status === 502 && !e.maintenance && e.message === t('maybeProcessed')
+  const sends = [
+    () => postChat(SETTINGS, { conversationId: 'c', prompt: 'x' }),
+    () => createConversation(SETTINGS, '41'),
+    () => createPull(SETTINGS, { requestId: 'r-1' }),
+    () => saveToProject(SETTINGS, 5, 7),
+  ]
+  for (const send of sends) {
+    server.calls.length = 0
+    await assert.rejects(send, maybe, String(send))
+    assert.equal(server.calls.length, 1, String(send))
+  }
+  assert.equal(serverMaintenance.active, false)
+  // Reading is an ordinary failure
+  await assert.rejects(fetchMyProjects(SETTINGS), (e) => !e.maybeProcessed)
+  // The backend's own 502 keeps its own words
+  globalThis.fetch = async () => json({ code: 1, message: 'upstream busy' }, 502)
+  await assert.rejects(postChat(SETTINGS, {}), (e) => !e.maybeProcessed)
+})
+
+test('a message that got a 502 stays in the box with that sentence, and is sent again only by the user', async () => {
+  store.set('awd_addin_token', SETTINGS.token)
+  await chat.activateSession({ settings: SETTINGS, projectId: '41' })
+  await settle()
+  const answer = globalThis.fetch
+  globalThis.fetch = async (url, options) => String(url).endsWith('/api/agent/chat')
+    ? (server.calls.push(String(url)), new Response('<html></html>', { status: 502 })) : answer(url, options)
+  chat.input.value = 'Check clause 5'
+  await chat.send()
+  await settle()
+  assert.equal(server.calls.filter((u) => u.endsWith('/api/agent/chat')).length, 1)
+  assert.equal(chat.input.value, 'Check clause 5')
+  assert.equal(chat.banner.value, t('maybeProcessed'))
 })

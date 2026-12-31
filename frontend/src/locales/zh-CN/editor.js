@@ -153,6 +153,7 @@ export default {
     versionSaveBusy: '正在整理版本，改动尚未保存，请稍后重试',
     localVersionSaveBusy: '正在整理版本，保存结果待确认，请稍后重试',
     saveRetryScheduled: '保存失败，{seconds} 秒后自动重试',
+    notSavedYet: '还没存上，内容还在这个窗口里',
     latestUnsaved: '刚改的内容还没有保存',
     saveUnconfirmed: '无法确认刚改的内容已经保存',
     calcCellEditing: '单元格仍在输入，按 Enter 后再保存',
@@ -398,6 +399,7 @@ export default {
     preview: '预览',
     unsaved: '未保存',
     saveFailedRetry: '保存失败，点击重试',
+    notSavedRetry: '还没存上，内容还在这个窗口里，点击重试',
     search: {
       find: "查找",
       replace: "替换",

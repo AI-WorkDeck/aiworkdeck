@@ -30,6 +30,13 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 @Configuration
 public class AsyncExecutorConfig {
 
+    /**
+     * 服务器停机先答完（dev-board#3198）：正在跑的一轮每次工具调用后都要重新投递，停机信号一到就拒收会把它掐断。
+     * 桌面为 false：退出时照旧立即拒收。
+     */
+    @org.springframework.beans.factory.annotation.Value("${awd.shutdown.finish-requests:false}")
+    private boolean finishRequests;
+
     @Bean(name = {"applicationTaskExecutor", "taskExecutor"})
     public ThreadPoolTaskExecutor taskExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
@@ -38,6 +45,7 @@ public class AsyncExecutorConfig {
         executor.setQueueCapacity(200);
         executor.setThreadNamePrefix("awd-async-");
         executor.setWaitForTasksToCompleteOnShutdown(false);
+        executor.setAcceptTasksAfterContextClose(finishRequests);
         executor.initialize();
         return executor;
     }
@@ -65,6 +73,7 @@ public class AsyncExecutorConfig {
         executor.setThreadNamePrefix("awd-context-");
         executor.setRejectedExecutionHandler(new java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy());
         executor.setWaitForTasksToCompleteOnShutdown(false);
+        executor.setAcceptTasksAfterContextClose(finishRequests);
         executor.initialize();
         return executor;
     }
@@ -78,6 +87,7 @@ public class AsyncExecutorConfig {
         executor.setThreadNamePrefix("awd-memory-");
         // 记忆管线丢一两条不致命，进程退出不等它
         executor.setWaitForTasksToCompleteOnShutdown(false);
+        executor.setAcceptTasksAfterContextClose(finishRequests);
         executor.initialize();
         return executor;
     }

@@ -4331,7 +4331,9 @@ export default {
         const refusedText = visibleText || displayText || prompt
         if (!visibleText && refusedText) { await nextTick(); applyRecall(refusedText) }
         keepUnsentDraftAcrossReload(refusedText)
-        uni.showToast({ title: t('chat.sendFailedDraftKept'), icon: 'none' })
+        // dev-board#3198: the server may have taken the question before it broke off, so this is not "failed"
+        const unsure = bubbles.value.some((b) => b.originClientRequestId === attempt.clientRequestId && b.errorNotice?.key === 'maybeProcessed')
+        uni.showToast({ title: t(unsure ? 'errors.maybeProcessed' : 'chat.sendFailedDraftKept'), icon: 'none' })
         return
       }
       keepUnsentDraftAcrossReload('')
@@ -5981,7 +5983,7 @@ export default {
           let down = null
           if (xhr.status >= 200 && xhr.status < 300) {
             resolve()
-          } else if ((down = noteXhr(url, xhr))) {
+          } else if ((down = noteXhr(url, xhr, 'POST'))) {
             reject(down) // dev-board#3198: kept as a failed item, Retry works once the server is back
           } else if (xhr.status === 429) {
             // 服务器按用户限频：该项标为失败、可重试（建好的文件行会被复用）

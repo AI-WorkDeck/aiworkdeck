@@ -85,6 +85,8 @@ export default {
   micPermissionDenied: 'Could not get microphone permission. Allow this app to use the microphone in your system settings.',
   finishWriteBackFailed: 'The recording was saved, but its status could not be written back: {message}',
   uploadStalled: 'Upload stalled, retrying (attempt {attempt})',
+  uploadHeld: 'The recording is still on this computer and has not been uploaded. Keep this window open until it is',
+  uploadAgain: 'Upload again',
   deviceInterrupted: 'The recording device was disconnected or its permission was revoked. Recording has stopped — click Stop to save what was captured.',
 
   // ---- List and status badges ----

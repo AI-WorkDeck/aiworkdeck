@@ -68,7 +68,13 @@ public class ProjectFileContentService {
     private static final int MAX_SAVE_SESSIONS_PER_FILE = 32;
     @Value("${storage.subscription-quota.enabled:false}") private boolean subscriptionQuotaEnabled;
 
-    public record UploadResult(ProjectFile file, String path, boolean complete, boolean postProcess) {}
+    /** Files sent in parts whose total size has not been announced yet. */
+    private final java.util.Set<Long> unfinishedUploads = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** repeated: these bytes were already stored, a request whose answer was lost was sent again (dev-board#3198). */
+    public record UploadResult(ProjectFile file, String path, boolean complete, boolean postProcess, boolean repeated) {
+        public UploadResult(ProjectFile file, String path, boolean complete, boolean postProcess) { this(file, path, complete, postProcess, false); }
+    }
     /**
      * One editor instance's monotonic save order (query saveSession/saveSeq). Null = unfenced legacy caller.
      * editSession/editGen (dev-board#2262): the loaded document's session and its edit generation at export;
@@ -359,7 +365,7 @@ public class ProjectFileContentService {
                         }
                         requireInspectedSource(inspected, file);
                         String path = uploadPath(file);
-                        UploadResult published = publishUpload(file, path, staged, offset, totalSize);
+                        UploadResult published = publishUpload(file, path, staged, offset, totalSize, saveOrder);
                         int count = files.updateContentMetadataIfCurrent(fileId, projectId, path,
                                 storage().getSize(path), null);
                         if (count != 1) throw new IllegalStateException("Uploaded bytes could not be recorded for quota accounting");
@@ -373,7 +379,7 @@ public class ProjectFileContentService {
                         uploadPath(current);
                         return current;
                     });
-                    result = publishUpload(file, file.getFilePath(), staged, offset, totalSize);
+                    result = publishUpload(file, file.getFilePath(), staged, offset, totalSize, saveOrder);
                 }
                 recordAppliedSave(fileId, saveOrder);
                 if (result.complete()) {
@@ -499,29 +505,61 @@ public class ProjectFileContentService {
                 "文件已移入回收站，本次改动尚未保存", "The file is in the Recycle Bin; your changes have not been saved"));
     }
 
-    private UploadResult publishUpload(ProjectFile file, String path, Path staged, Long offset, String totalSize) {
-        String saved;
-        try (InputStream input = Files.newInputStream(staged)) {
+    private UploadResult publishUpload(ProjectFile file, String path, Path staged, Long offset, String totalSize, SaveOrder saveOrder) {
+        String saved = path;
+        boolean repeated = false;
+        try {
+            long len = Files.size(staged);
             if (offset != null && offset > 0) {
                 long current = storage().getSize(path);
-                long len = Files.size(staged);
-                if (current == offset) saved = storage().append(path, input);
-                else if (current == offset + len) saved = path; // 重试的分块已落盘，幂等跳过
-                else throw new ContentWriteException(409, "UPLOAD_OFFSET_MISMATCH", LangText.of(
-                        "上传分块位置不一致，请重新上传", "Upload chunk offset mismatch; please upload again"));
-            } else {
-                saved = storage().save(path, input);
+                if (current != offset) {
+                    if (current < offset + len) throw new ContentWriteException(409, "UPLOAD_OFFSET_MISMATCH", LangText.of(
+                            "上传分块位置不一致，请重新上传", "Upload chunk offset mismatch; please upload again"));
+                    if (!alreadyStored(path, offset, staged)) throw new ContentWriteException(409, "UPLOAD_CONTENT_MISMATCH", LangText.of(
+                            "这个位置已经存有不同的内容，这一段没有写入", "Different content is already stored at this position; this part was not written"));
+                    repeated = true;
+                }
+            } else if (len > 0 && storage().exists(path)) {
+                // An explicit position 0 is the first of several parts unless it is the whole announced file. When it
+                // arrives again after later parts, replacing the file would cut those off. Without a position the
+                // upload is a whole file; only an editor's save with the very same bytes counts as sent again.
+                long current = storage().getSize(path);
+                boolean firstOfSeveral = offset != null && !isWhole(len, totalSize);
+                if (firstOfSeveral ? current >= len : (offset != null || saveOrder != null) && current == len)
+                    repeated = alreadyStored(path, 0, staged);
+            }
+            if (!repeated) try (InputStream input = Files.newInputStream(staged)) {
+                saved = offset != null && offset > 0 ? storage().append(path, input) : storage().save(path, input);
             }
         } catch (IOException e) { throw new StorageException("读取上传临时文件失败", e); }
         boolean complete = true;
-        boolean postProcess = offset == null || offset == 0;
-        if (StringUtils.hasText(totalSize)) {
+        boolean postProcess = (offset == null || offset == 0) && !repeated;
+        if (!StringUtils.hasText(totalSize)) {
+            if (offset != null) unfinishedUploads.add(file.getId());
+        } else {
             complete = false;
             try { complete = storage().getSize(saved) >= Long.parseLong(totalSize); }
             catch (Exception e) { log.warn("Failed to check upload completion", e); }
-            postProcess = complete;
+            // The last part may have been stored before anyone knew it was the last: its repeat, which announces the
+            // total, is then the one that finishes the file.
+            postProcess = complete && (unfinishedUploads.remove(file.getId()) || !repeated);
         }
-        return new UploadResult(file, saved, complete, postProcess);
+        return new UploadResult(file, saved, complete, postProcess, repeated);
+    }
+
+    private static boolean isWhole(long length, String totalSize) {
+        try { return StringUtils.hasText(totalSize) && Long.parseLong(totalSize.trim()) <= length; }
+        catch (NumberFormatException notANumber) { return false; }
+    }
+
+    private boolean alreadyStored(String path, long offset, Path part) throws IOException {
+        try (InputStream stored = storage().load(path).getInputStream(); InputStream sent = Files.newInputStream(part)) {
+            stored.skipNBytes(offset);
+            byte[] expected;
+            while ((expected = sent.readNBytes(1 << 16)).length > 0)
+                if (!java.util.Arrays.equals(expected, stored.readNBytes(expected.length))) return false;
+            return true;
+        }
     }
 
     /** The disk write has already succeeded: optional metadata failure must not turn it into a failed save. */

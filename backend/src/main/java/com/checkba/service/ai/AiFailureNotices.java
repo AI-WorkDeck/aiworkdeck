@@ -74,6 +74,8 @@ public final class AiFailureNotices {
             // The AI service answered with its maintenance body (dev-board#3198)
             if (t.getMessage() != null && MAINTENANCE.matcher(t.getMessage()).find()) return "maintenance";
             if (t instanceof com.checkba.service.account.AccountException a && com.checkba.service.ServerMaintenance.REASON.equals(a.getReason())) return "maintenance";
+            if (t instanceof com.checkba.service.account.AccountException a
+                    && com.checkba.service.account.AccountException.REASON_MAYBE_PROCESSED.equals(a.getReason())) return "maybeProcessed";
         }
         LlmErrorClassifier.Kind k = kind != null ? kind : LlmErrorClassifier.classify(err);
         String raw = err == null || err.getMessage() == null ? "" : err.getMessage();
@@ -87,6 +89,7 @@ public final class AiFailureNotices {
             // 与 taggedErrorMessage 同口径：没挂标记的分类，异常链是传输形态就补网络标记，
             // 前端的 includes 链先认它——这里也先认，当场与落库才是同一句
             default -> LlmErrorClassifier.isNetworkUnreachable(err) ? "networkUnreachable"
+                    : LlmErrorClassifier.isMaybeProcessed(err) ? "maybeProcessed"
                     : k == LlmErrorClassifier.Kind.RATE_LIMITED ? "rateLimited"
                     : k == LlmErrorClassifier.Kind.MODEL_UNAVAILABLE ? "modelUnavailable"
                     : KEY_INVALID.matcher(raw).find() ? "modelKeyInvalid"

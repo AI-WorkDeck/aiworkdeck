@@ -416,5 +416,27 @@
     "tr-TR": "> Bakım yapılıyor. Lütfen daha sonra tekrar deneyin.",
     "vi-VN": "> Đang bảo trì. Vui lòng thử lại sau.",
     "zh-TW": "> 正在維護，稍後恢復"
+  },
+  "maybeProcessed": {
+    "en-US": "> The request may already have been processed. Refresh to check before you decide whether to try again.",
+    "zh-CN": "> 请求可能已经处理，请先刷新确认，再决定要不要重试",
+    "zh-TW": "> 請求可能已經處理，請先重新整理確認，再決定要不要重試",
+    "ar-SA": "> ربما تمت معالجة الطلب بالفعل. حدّث الصفحة للتحقق قبل أن تقرر إعادة المحاولة.",
+    "de-DE": "> Die Anfrage wurde möglicherweise bereits verarbeitet. Aktualisieren Sie zuerst die Ansicht und entscheiden Sie dann, ob Sie es erneut versuchen.",
+    "el-GR": "> Το αίτημα ίσως έχει ήδη υποβληθεί σε επεξεργασία. Κάντε ανανέωση για να το ελέγξετε πριν αποφασίσετε αν θα δοκιμάσετε ξανά.",
+    "es-ES": "> Es posible que la solicitud ya se haya procesado. Actualiza para comprobarlo antes de decidir si lo intentas de nuevo.",
+    "fr-FR": "> La demande a peut-être déjà été traitée. Actualisez pour vérifier avant de décider de réessayer.",
+    "hi-IN": "> हो सकता है कि अनुरोध पहले ही पूरा हो चुका हो। दोबारा कोशिश करने का निर्णय लेने से पहले रीफ़्रेश करके जाँच लें।",
+    "id-ID": "> Permintaan mungkin sudah diproses. Muat ulang untuk memeriksa sebelum memutuskan apakah akan mencoba lagi.",
+    "it-IT": "> La richiesta potrebbe essere già stata elaborata. Aggiorna per verificare prima di decidere se riprovare.",
+    "ja-JP": "> リクエストはすでに処理されている可能性があります。再読み込みして確認してから、再試行するかどうかを決めてください。",
+    "ko-KR": "> 요청이 이미 처리되었을 수 있습니다. 새로 고쳐 확인한 뒤 다시 시도할지 결정하세요.",
+    "ms-MY": "> Permintaan mungkin sudah diproses. Muat semula untuk menyemak sebelum memutuskan sama ada mahu mencuba lagi.",
+    "nl-NL": "> Het verzoek is mogelijk al verwerkt. Vernieuw eerst om dit te controleren en beslis daarna of u het opnieuw probeert.",
+    "pt-BR": "> A solicitação pode já ter sido processada. Atualize para verificar antes de decidir se vai tentar novamente.",
+    "ru-RU": "> Возможно, запрос уже обработан. Обновите страницу и проверьте, прежде чем решать, повторять ли попытку.",
+    "th-TH": "> คำขออาจได้รับการประมวลผลแล้ว โปรดรีเฟรชเพื่อตรวจสอบก่อนตัดสินใจว่าจะลองอีกครั้งหรือไม่",
+    "tr-TR": "> İstek zaten işlenmiş olabilir. Yeniden deneyip denemeyeceğinize karar vermeden önce yenileyip kontrol edin.",
+    "vi-VN": "> Yêu cầu có thể đã được xử lý. Hãy làm mới để kiểm tra trước khi quyết định có thử lại hay không."
   }
 }

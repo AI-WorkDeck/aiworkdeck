@@ -65,6 +65,8 @@ export default {
   "micPermissionDenied": "Impossible d'obtenir l'autorisation du microphone. Autorisez cette application à utiliser le microphone dans les paramètres de votre système.",
   "finishWriteBackFailed": "L'enregistrement a été enregistré, mais son état n'a pas pu être mis à jour : {message}",
   "uploadStalled": "Téléversement bloqué, nouvelle tentative (essai {attempt})",
+  "uploadHeld": "L’enregistrement est encore sur cet ordinateur et n’a pas été envoyé. Gardez cette fenêtre ouverte jusque-là",
+  "uploadAgain": "Renvoyer",
   "deviceInterrupted": "Le périphérique d'enregistrement a été déconnecté ou son autorisation a été révoquée. L'enregistrement a été arrêté — cliquez sur Arrêter pour enregistrer ce qui a été capturé.",
   "sectionTitle": "Enregistrements",
   "empty": "Aucun enregistrement pour le moment. Utilisez « Démarrer l'enregistrement » ci-dessus.",

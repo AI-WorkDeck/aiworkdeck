@@ -30,6 +30,7 @@ export default {
   "streamInterruptedResumable": "Jawapan terputus; bahagian yang sudah diterima dikekalkan di atas. Pilih “Teruskan” untuk menyambung dari titik berhenti, atau “Cuba lagi” untuk bermula semula.",
   "streamInterruptedTwice": "Terputus lagi. Pilih “Cuba lagi” untuk menjana semula keseluruhan jawapan.",
   "serverError": "Berlaku masalah di pihak kami dan tindakan ini tidak selesai. Cuba lagi kemudian; jika berterusan, hantarkan “Maklum Balas” kepada kami.",
+  "maybeProcessed": "Permintaan mungkin sudah diproses. Muat semula untuk menyemak sebelum memutuskan sama ada mahu mencuba lagi.",
   "maintenance": "Sedang diselenggara. Sila cuba lagi kemudian.",
   "maintenanceAt": "Sedang diselenggara. Dijangka pulih pada {time}.",
   "maintenanceOn": "Sedang diselenggara. Dijangka pulih pada {time}.",

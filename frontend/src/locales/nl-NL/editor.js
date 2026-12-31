@@ -147,6 +147,7 @@ export default {
     "versionSaveBusy": "Versiegeschiedenis is bezet; wijzigingen zijn nog niet opgeslagen. Probeer het zo opnieuw.",
     "localVersionSaveBusy": "Versiegeschiedenis is bezet; het opslagresultaat is nog niet bevestigd. Probeer het zo opnieuw.",
     "saveRetryScheduled": "Opslaan mislukt; automatisch opnieuw over {seconds} s",
+    "notSavedYet": "Nog niet opgeslagen. Uw wijzigingen staan nog in dit venster",
     "latestUnsaved": "Je laatste wijzigingen zijn nog niet opgeslagen",
     "saveUnconfirmed": "Kan niet bevestigen dat je laatste wijzigingen zijn opgeslagen",
     "calcCellEditing": "Er wordt nog in een cel getypt. Druk op Enter en sla daarna opnieuw op",
@@ -390,6 +391,7 @@ export default {
     "preview": "Voorbeeld",
     "unsaved": "Niet opgeslagen",
     "saveFailedRetry": "Opslaan mislukt - tik om opnieuw te proberen",
+    "notSavedRetry": "Nog niet opgeslagen. Uw wijzigingen staan nog in dit venster. Klik om opnieuw te proberen",
     "search": {
       "find": "Zoeken",
       "replace": "Vervangen",

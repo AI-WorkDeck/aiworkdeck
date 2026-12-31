@@ -25,6 +25,7 @@ function buildModuleUrl() {
     .replace(/from 'vue'/, `from '${stubsUrl}'`)
     .replace(/from '@\/services\/api\.js'/, `from '${stubsUrl}'`)
     .replace(/from '@\/utils\/auth\.js'/, `from '${stubsUrl}'`)
+    .replace(/from '@\/services\/maintenance\.js'/, `from '${stubsUrl}'`)
     .replace(/from '@\/i18n'/, `from '${stubsUrl}'`)
     .replace(/from '@\/utils\/errorToast\.js'/, `from '${stubsUrl}'`)
     .replace(/from '@\/utils\/paidTranscribeGate\.js'/, `from '${stubsUrl}'`)
@@ -57,11 +58,6 @@ function installGlobals() {
   globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms >= 1000 ? 1 : ms, ...rest)
 }
 
-const attemptOf = (err) => {
-  const m = /"attempt":(\d+)/.exec(err || '')
-  return m ? Number(m[1]) : 0
-}
-
 test('上传永久失败时 stopRecording 会封顶放弃，而不是把 status 钉死在 stopping', async () => {
   installGlobals()
   const rec = await import(buildModuleUrl())
@@ -71,11 +67,11 @@ test('上传永久失败时 stopRecording 会封顶放弃，而不是把 status 
 
     FakeRecorder.instance.ondataavailable({ data: { size: 1024 } })
 
-    // 先确认录音进行期间仍然是无限重试（这条是刻意保留的耐久性设计，不许被封顶改掉）
+    // 录音中连续 10 次传不上就停下，不断录，并明说录音还在本机（dev-board#3198）
     const deadline = Date.now() + 5000
-    while (attemptOf(rec.recorderState.error) < 8 && Date.now() < deadline) await sleep(5)
-    assert.ok(attemptOf(rec.recorderState.error) >= 8,
-      '录音进行期间应当持续重试，实际 error=' + rec.recorderState.error)
+    while (!rec.recorderState.unsent && Date.now() < deadline) await sleep(5)
+    assert.equal(rec.recorderState.unsent, true)
+    assert.equal(rec.recorderState.error, 'meeting.uploadHeld')
     assert.equal(rec.recorderState.status, 'recording')
 
     const result = await Promise.race([
@@ -86,7 +82,9 @@ test('上传永久失败时 stopRecording 会封顶放弃，而不是把 status 
       'stopRecording 必须返回：否则 status 永远停在 stopping，停止按钮永远禁用')
     assert.equal(rec.recorderState.status, 'idle')
     assert.equal(stubs.finishCallCount(), 1, '放弃上传后仍要回写 finish，别把会议留在 RECORDING')
-    assert.ok(rec.recorderState.error, '放弃上传要留一条报错给用户')
+    assert.equal(stubs.finishArgs()[0].transcribe, false, '录音没传完，不能拿半份去转写计费')
+    assert.equal(rec.recorderState.error, 'meeting.uploadHeld', '没传上要明说')
+    assert.equal(rec.recorderState.unsent, true, '段还在本机，可以手动再传')
   } finally {
     globalThis.setTimeout = realSetTimeout
   }

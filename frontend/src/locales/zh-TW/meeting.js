@@ -65,6 +65,8 @@ export default {
   "micPermissionDenied": "無法取得麥克風權限，到系統設定裡允許本應用使用麥克風",
   "finishWriteBackFailed": "錄音已儲存，但狀態回寫失敗：{message}",
   "uploadStalled": "上傳受阻，正在重試（第 {attempt} 次）",
+  "uploadHeld": "錄音還在本機，沒有傳上。傳上之前別關閉視窗",
+  "uploadAgain": "重新上傳",
   "deviceInterrupted": "錄音裝置已斷開或權限被收回，錄音已中斷，請點選「停止」儲存已錄製內容",
   "sectionTitle": "錄音記錄",
   "empty": "還沒有錄音。上面點「開始錄音」。",

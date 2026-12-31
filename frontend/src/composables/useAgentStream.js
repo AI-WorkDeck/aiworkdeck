@@ -1166,8 +1166,8 @@ export function useAgentStream() {
             // 服务端明确回话了：下面任何一处判「不受理」，库里都还没有这一轮（落库在受理之后）。
             // 5xx 不算：可能是落库之后才出的意外，重发前仍要走服务端回退。
             // 维护中的回答除外：请求没有到后端，内容留着，恢复后由用户自己再点（dev-board#3198）
-            const down = await noteResponse(chatResp.url, chatResp)
-            chatAnswered = chatResp.status < 500 || !!down
+            const down = await noteResponse(chatResp.url, chatResp, 'POST')
+            chatAnswered = chatResp.status < 500 || !!down?.maintenance
             if (down) throw down
             // fetch 对 4xx/5xx 不 reject，需显式校验，否则会话过期/后端错误时加载态永久卡死
             if (!chatResp.ok) {

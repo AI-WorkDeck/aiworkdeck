@@ -41,5 +41,13 @@ export const setPaidConfirmResult = (v) => { paidConfirmResult = v }
 export const paidConfirmArgs = () => paidConfirmArgList
 export const deleteMeetingRecording = async () => ({ deleted: true })
 
+// services/maintenance.js：HTTP 回答变成的错误由用例指定；恢复通知由 serverRecovered() 触发（dev-board#3198）
+let xhrError = null
+export const setXhrError = (fn) => { xhrError = fn }
+export const noteXhr = (url, xhr) => xhrError?.(xhr) || null
+const recovered = []
+export const onServerRecovered = (fn) => { recovered.push(fn) }
+export const serverRecovered = () => recovered.forEach((fn) => fn())
+
 // X-S1: utils/errorToast.js (real logic, identity translate)
 export { errorText } from '../_lib/error-text.mjs'

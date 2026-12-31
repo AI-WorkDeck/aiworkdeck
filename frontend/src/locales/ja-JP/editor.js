@@ -147,6 +147,7 @@ export default {
     "versionSaveBusy": "バージョン履歴を整理中のため、変更はまだ保存されていません。少し待ってから再試行してください。",
     "localVersionSaveBusy": "バージョン履歴を整理中のため、保存結果を確認できません。少し待ってから再試行してください。",
     "saveRetryScheduled": "保存に失敗しました。{seconds} 秒後に自動で再試行します",
+    "notSavedYet": "まだ保存されていません。変更はこのウィンドウに残っています",
     "latestUnsaved": "直前の変更はまだ保存されていません",
     "saveUnconfirmed": "最新の変更が保存されたことを確認できませんでした",
     "calcCellEditing": "セルはまだ入力中です。Enter キーを押してから、もう一度保存してください",
@@ -390,6 +391,7 @@ export default {
     "preview": "プレビュー表示",
     "unsaved": "未保存の変更",
     "saveFailedRetry": "保存失敗 - タップして再試行",
+    "notSavedRetry": "まだ保存されていません。変更はこのウィンドウに残っています。クリックして再試行",
     "search": {
       "find": "検索",
       "replace": "置換",

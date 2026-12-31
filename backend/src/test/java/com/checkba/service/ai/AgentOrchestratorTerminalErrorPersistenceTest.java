@@ -343,7 +343,8 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
         var cases = new java.util.LinkedHashMap<String, Throwable>();
         cases.put("modelKeyInvalid", new dev.ai4j.openai4j.OpenAiHttpException(401, "{\"error\":{\"message\":\"Incorrect API key provided\"}}"));
         cases.put("rateLimited", new dev.ai4j.openai4j.OpenAiHttpException(429, "{\"error\":{\"message\":\"Provider returned error\"}}"));
-        cases.put("serverError", new dev.ai4j.openai4j.OpenAiHttpException(502, "Bad gateway"));
+        cases.put("serverError", new dev.ai4j.openai4j.OpenAiHttpException(500, "Internal error"));
+        cases.put("maybeProcessed", new dev.ai4j.openai4j.OpenAiHttpException(502, "Bad gateway"));
         cases.put("timeout", new RuntimeException("The operation timed out"));
         cases.put("modelUnavailable", new dev.ai4j.openai4j.OpenAiHttpException(404, "gone"));
         cases.put("networkUnreachable", new java.net.UnknownHostException("openrouter.ai"));
@@ -534,7 +535,7 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
     void everyNoticeHasEveryLanguage() throws Exception {
         try (var in = getClass().getResourceAsStream("/i18n/ai-failure-notices.json")) {
             var root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(in);
-            assertEquals(19, root.size());   // +balanceTooLowForRequest, platformCreditsUnavailable (0.95.2), modelNotConfigured (dev-board#2611); +emptyAnswer, emptyAnswerAfterChange (dev-board#2894); +localOnlyChat (dev-board#3009); +maintenance (dev-board#3198)
+            assertEquals(20, root.size());   // +balanceTooLowForRequest, platformCreditsUnavailable (0.95.2), modelNotConfigured (dev-board#2611); +emptyAnswer, emptyAnswerAfterChange (dev-board#2894); +localOnlyChat (dev-board#3009); +maintenance, maybeProcessed (dev-board#3198)
             root.fields().forEachRemaining(e -> {
                 for (com.checkba.util.AppLocale locale : com.checkba.util.AppLocale.values()) {
                     assertFalse(e.getValue().path(locale.code()).asText().isBlank(), e.getKey() + " " + locale.code());

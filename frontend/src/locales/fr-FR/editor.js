@@ -147,6 +147,7 @@ export default {
     "versionSaveBusy": "L’historique des versions est occupé ; les modifications ne sont pas encore enregistrées. Veuillez réessayer dans un instant.",
     "localVersionSaveBusy": "L’historique des versions est occupé ; le résultat de l’enregistrement n’est pas confirmé. Veuillez réessayer dans un instant.",
     "saveRetryScheduled": "Échec de l’enregistrement ; nouvel essai automatique dans {seconds} s",
+    "notSavedYet": "Pas encore enregistré. Vos modifications sont toujours dans cette fenêtre",
     "latestUnsaved": "Vos dernières modifications ne sont pas encore enregistrées",
     "saveUnconfirmed": "Impossible de confirmer que vos dernières modifications ont été enregistrées",
     "calcCellEditing": "Une cellule est encore en cours de saisie. Appuyez sur Entrée, puis enregistrez à nouveau",
@@ -390,6 +391,7 @@ export default {
     "preview": "Aperçu",
     "unsaved": "Non enregistré",
     "saveFailedRetry": "Échec de l’enregistrement — touchez pour réessayer",
+    "notSavedRetry": "Pas encore enregistré. Vos modifications sont toujours dans cette fenêtre. Cliquez pour réessayer",
     "search": {
       "find": "Rechercher",
       "replace": "Remplacer",

@@ -10,6 +10,7 @@ export default {
   legalTrademarkLink: "商標宣告",
   apiCloudAccessRefresh: "雲端權限已變更，請重新整理頁面或重新開啟應用程式後再操作。本機檔案不會刪除。",
   maintenance: "正在維護，稍後恢復",
+  maybeProcessed: "請求可能已經處理，請先重新整理確認，再決定要不要重試",
   maintenanceAt: "正在維護，預計 {time} 恢復",
   maintenanceOn: "正在維護，預計 {time} 恢復",
   defaultProjectName: "臨時專案",

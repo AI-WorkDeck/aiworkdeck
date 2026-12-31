@@ -67,6 +67,18 @@ class AgentRunStateServiceTest {
         assertEquals(AgentRunStateService.RunStatus.RUNNING.name(), service.statusName("conv-fresh"));
     }
 
+    /** dev-board#3198：服务器停机到上限时没答完的一轮留给下次启动回收，不记成出错；答完的照常记。 */
+    @Test
+    void anAnswerCutOffByShutdownStaysRunningForRecovery() {
+        service.mark("cut", AgentRunStateService.RunStatus.RUNNING);
+        service.mark("done", AgentRunStateService.RunStatus.RUNNING);
+        service.leaveUnfinishedForRecovery();
+        service.mark("cut", AgentRunStateService.RunStatus.ERROR);
+        service.mark("done", AgentRunStateService.RunStatus.FINISHED);
+        assertEquals(AgentRunStateService.RunStatus.RUNNING.name(), service.statusName("cut"));
+        assertEquals(AgentRunStateService.RunStatus.FINISHED.name(), service.statusName("done"));
+    }
+
     /** dev-board#2821：当前文档只留最近几个会话的，正文有上限。 */
     @Test
     void turnDocumentsAreBounded() {

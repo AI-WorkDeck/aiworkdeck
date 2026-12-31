@@ -10,6 +10,7 @@ export default {
   legalTrademarkLink: "Notis tanda dagangan",
   apiCloudAccessRefresh: "Akses awan telah berubah. Muat semula halaman atau buka semula aplikasi sebelum meneruskan. Fail setempat tidak akan dipadamkan.",
   maintenance: "Sedang diselenggara. Sila cuba lagi kemudian.",
+  maybeProcessed: "Permintaan mungkin sudah diproses. Muat semula untuk menyemak sebelum memutuskan sama ada mahu mencuba lagi.",
   maintenanceAt: "Sedang diselenggara. Dijangka pulih pada {time}.",
   maintenanceOn: "Sedang diselenggara. Dijangka pulih pada {time}.",
   defaultProjectName: "Projek sementara",

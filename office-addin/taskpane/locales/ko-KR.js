@@ -10,6 +10,7 @@ export default {
   legalTrademarkLink: "상표 고지",
   apiCloudAccessRefresh: "클라우드 접근 권한이 변경되었습니다. 계속하려면 페이지를 새로 고치거나 앱을 다시 여세요. 로컬 파일은 삭제되지 않습니다.",
   maintenance: "점검 중입니다. 잠시 후 다시 시도하세요.",
+  maybeProcessed: "요청이 이미 처리되었을 수 있습니다. 새로 고쳐 확인한 뒤 다시 시도할지 결정하세요.",
   maintenanceAt: "점검 중입니다. {time}에 복구될 예정입니다.",
   maintenanceOn: "점검 중입니다. {time}에 복구될 예정입니다.",
   defaultProjectName: "임시 프로젝트",

@@ -62,6 +62,13 @@ public class AutoTaggingService {
     private final ConcurrentHashMap<Long, Object> autoTagLocks = new ConcurrentHashMap<>();
 
     /**
+     * The text of each file the model was last asked about in this run of the server, as a hash. An answer without
+     * a usable tag, or a 502 whose request may have been processed, leaves no tag behind, and the next save of the
+     * same text asked and paid again (dev-board#3198).
+     */
+    private final ConcurrentHashMap<Long, Integer> asked = new ConcurrentHashMap<>();
+
+    /**
      * Automatically generate and attach tags to a file based on its content.
      */
     public void autoTagFile(Long projectId, Long fileId, String storagePath, Long userId) {
@@ -92,6 +99,7 @@ public class AutoTaggingService {
             return;
         }
         log.info("Starting auto-tagging for fileId={}", fileId);
+        Integer askedText = null;
         try {
             // 1. Extract text
             String text = extractText(storagePath);
@@ -102,6 +110,8 @@ public class AutoTaggingService {
             
             // Truncate text to avoid token limits (e.g. first 3000 chars)
             String truncatedText = text.length() > 3000 ? text.substring(0, 3000) : text;
+            askedText = truncatedText.hashCode();
+            if (askedText.equals(asked.get(fileId))) return;
             
             // 2. Call LLM（辅助模型档：ai.auxModel → yml ai.aux-model）
             ChatLanguageModel model = chatModelFactory.getAuxChatModel();
@@ -114,6 +124,7 @@ public class AutoTaggingService {
             // 用 Response 版而不是 generate(String)：后者拿不到 tokenUsage，这笔账就记不上
             dev.langchain4j.model.output.Response<dev.langchain4j.data.message.AiMessage> llmResponse =
                     model.generate(dev.langchain4j.data.message.UserMessage.from(prompt));
+            asked.put(fileId, askedText);
             recordUsage(llmResponse, chatModelFactory.modelIdOf(model), projectId, userId);
             String response = llmResponse.content().text();
             log.info("LLM Auto-tag response: {}", LogSafe.chars(response));
@@ -150,6 +161,7 @@ public class AutoTaggingService {
             }
             
         } catch (Exception e) {
+            if (askedText != null && LlmErrorClassifier.isMaybeProcessed(e)) asked.put(fileId, askedText);
             log.error("Auto-tagging failed for fileId={}", fileId, LogSafe.trace(e));
         }
     }

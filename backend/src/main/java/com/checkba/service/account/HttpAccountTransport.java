@@ -130,7 +130,8 @@ public class HttpAccountTransport implements AccountTransport {
     private static Reply reply(HttpResponse<String> response) {
         CompanyNetworkBlock block = CompanyNetworkBlock.of(response.statusCode());
         if (block == null) ServerMaintenance.note(String.valueOf(response.uri()), response.statusCode(), response.body());
-        return block == null ? new Reply(response.statusCode(), response.body()) : new Reply(Reply.networkStatus(block), null);
+        boolean maybeProcessed = response.statusCode() == 502 && !"GET".equals(response.request().method());
+        return block == null ? new Reply(response.statusCode(), response.body(), maybeProcessed) : new Reply(Reply.networkStatus(block), null);
     }
 
     private static byte[] concat(byte[]... parts) {

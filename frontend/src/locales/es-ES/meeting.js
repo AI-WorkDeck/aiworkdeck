@@ -65,6 +65,8 @@ export default {
   "micPermissionDenied": "No se pudo obtener permiso para el micrófono. Permite que esta aplicación use el micrófono en la configuración del sistema.",
   "finishWriteBackFailed": "La grabación se guardó, pero no se pudo actualizar su estado: {message}",
   "uploadStalled": "Subida detenida, reintentando (intento {attempt})",
+  "uploadHeld": "La grabación sigue en este equipo y no se ha subido. No cierre esta ventana hasta que se suba",
+  "uploadAgain": "Subir de nuevo",
   "deviceInterrupted": "El dispositivo de grabación se desconectó o se revocó su permiso. La grabación se ha detenido — haz clic en Detener para guardar lo capturado.",
   "sectionTitle": "Grabaciones",
   "empty": "Aún no hay grabaciones. Usa \"Iniciar grabación\" arriba.",

@@ -17,12 +17,16 @@ import { t } from '@/i18n'
 import { resolveTrackEndedStatus, decideAutoTranscribe } from '@/utils/meetingRecorderStatus.js'
 import { confirmPaidTranscription } from '@/utils/paidTranscribeGate.js'
 import { errorText } from '@/utils/errorToast.js'
+import { noteXhr, onServerRecovered } from '@/services/maintenance.js'
 
 const CHUNK_TIMESLICE_MS = 5000
 const UPLOAD_TIMEOUT_MS = 60000
 const LEVEL_INTERVAL_MS = 200
-// 收尾阶段单块上传的重试上限（录音进行中仍然无限重试，见 uploadChunkWithRetry）
-const STOP_UPLOAD_MAX_ATTEMPTS = 5
+// 传不上去时的再传节奏（dev-board#3198）：录音中逐次拉长、连续 10 次失败后停；停止录音或手动再传时
+// 用短的一组。到上限不丢块，留在本机等下一次。最后一次失败后不再等，所以间隔比次数少一个。
+const LIVE_RETRY_DELAYS_S = [5, 10, 20, 40, 60, 60, 60, 60, 60]
+const FINAL_RETRY_DELAYS_S = [1, 2, 3, 4]
+const MAINTENANCE_RECHECK_S = 60
 
 export const recorderState = reactive({
   status: 'idle', // idle | starting | recording | paused | stopping
@@ -40,6 +44,8 @@ export const recorderState = reactive({
   // 本场录音已按项目开关进了「录音自动转写并生成笔录」流水线（后端建档时打的 PENDING，dev-board#1888）：
   // 费用与授权在开启开关时确认过一次，结束录音不再逐次弹付费确认
   autoInterview: false,
+  // 有录音段停在本机、不再自动上传（dev-board#3198）。面板据此给「重新上传」
+  unsent: false,
 })
 
 let mediaRecorder = null
@@ -48,22 +54,17 @@ let audioContext = null
 let analyser = null
 let secondsTimer = null
 let levelTimer = null
-let stopResolve = null
 // 整场录音的电平峰值与电平计是否真的跑起来了（decideAutoTranscribe 的输入）
 let peakLevel = 0
 let meterAvailable = false
 
-// 顺序上传队列：offset 必须严格递增，绝不能并发发块
-let uploadQueue = []
-let uploadOffset = 0
-let uploading = false
-let recordingDone = false
-// 收尾阶段重试封顶后放弃上传：余下的块直接丢弃，不再拖住 stopRecording
-let uploadAbandoned = false
-// 本模块最近写进 recorderState.error 的那条「上传受阻」原文，传通之后据此清理。
-// 原先比的是文案前缀，文案进了 i18n 就不能这么判（英文版永远匹配不上）；
-// 而清空又必须只认自己写的那条，不能顺手抹掉别处的报错——留原文比对是两者兼顾的写法。
-let uploadStalledNotice = ''
+// 一场录音的上传队列：offset 严格递增、一次只发一块。每场一份，上一场没传完也能开下一场
+//   { meetingId, fileId, queue, offset, uploading, done, held, attempt, wake, onSettled, durationMs, transcribe }
+let take = null
+// 已停止、但还有段没传上的录音；段只在内存里，关窗口就没了
+const heldTakes = []
+// 本模块最近写进 recorderState.error 的那条上传提示，传通之后据此清理，不抹掉别处的报错
+let uploadNotice = ''
 
 function pickAudioMime() {
   const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
@@ -165,12 +166,7 @@ export async function startRecording(projectId, deviceId, options = {}) {
     recorderState.autoInterview = meeting.autoInterview === 'PENDING'
     peakLevel = 0
     meterAvailable = false
-    uploadQueue = []
-    uploadOffset = 0
-    uploading = false
-    recordingDone = false
-    uploadAbandoned = false
-    uploadStalledNotice = ''
+    const current = take = { meetingId: meeting.id, fileId: meeting.audioFileId, queue: [], offset: 0, attempt: 0 }
 
     const mimeType = pickAudioMime()
     mediaRecorder = mimeType
@@ -178,15 +174,11 @@ export async function startRecording(projectId, deviceId, options = {}) {
       : new MediaRecorder(mediaStream)
     mediaRecorder.ondataavailable = (ev) => {
       if (ev.data && ev.data.size) {
-        uploadQueue.push(ev.data)
-        drainUploadQueue()
+        current.queue.push(ev.data)
+        drain(current)
       }
     }
-    stopResolve = null
-    mediaRecorder.onstop = () => {
-      recordingDone = true
-      drainUploadQueue()
-    }
+    mediaRecorder.onstop = () => { current.done = true; drain(current) }
     mediaRecorder.start(CHUNK_TIMESLICE_MS)
 
     startLevelMeter()
@@ -236,23 +228,32 @@ export async function stopRecording() {
     : recorderState.autoInterview ? Promise.resolve(true)
       : confirmPaidTranscription({ durationMs, projectId: recorderState.projectId }).catch(() => false)
 
-  const stopped = new Promise((resolve) => { stopResolve = resolve })
+  const current = take
+  const settled = new Promise((resolve) => { current.onSettled = resolve })
+  resumeUpload(current) // 录音中已停下的，趁停止再试一次
   try {
     if (mediaRecorder.state !== 'inactive') mediaRecorder.stop()
-    else { recordingDone = true; drainUploadQueue() }
+    else { current.done = true; drain(current) }
   } catch (e) {
-    recordingDone = true
-    drainUploadQueue()
+    current.done = true
+    drain(current)
   }
-  await stopped // 队列全部落库后 resolve（见 drainUploadQueue）
+  await settled // 队列全部落库，或到上限停下（见 drain）
 
   cleanupMedia()
-  const transcribe = decision.transcribe && await consent
+  const agreed = decision.transcribe && await consent
+  // 还有段没传上：先不转写，免得拿半份录音去计费；传完后 retryHeldUploads 再提交
+  const transcribe = agreed && !current.held
+  if (current.held) {
+    Object.assign(current, { durationMs, transcribe: agreed })
+    heldTakes.push(current)
+  }
+  take = null
   let meeting = null
   try {
     // 过短 / 全程无声 / 用户没确认付费：只不自动提交，会议留在「未转写」，用户可手动点「开始转写」
     meeting = await finishMeetingRecording(meetingId, durationMs, transcribe ? undefined : false)
-    recorderState.autoTranscribeSkipped = decision.transcribe && !transcribe ? 'declined' : decision.reason
+    recorderState.autoTranscribeSkipped = decision.transcribe && !agreed ? 'declined' : decision.reason
   } catch (e) {
     console.error('[meeting] finish 失败', e)
     recorderState.error = t('meeting.finishWriteBackFailed', { message: errorText(e) })
@@ -267,68 +268,101 @@ export async function stopRecording() {
 
 // ==================== 上传 ====================
 
-async function drainUploadQueue() {
-  if (uploading) return
-  uploading = true
-  try {
-    while (uploadQueue.length > 0) {
-      if (uploadAbandoned) { uploadQueue = []; break }
-      const blob = uploadQueue[0]
-      const isLast = recordingDone && uploadQueue.length === 1
-      await uploadChunkWithRetry(blob, uploadOffset, isLast)
-      uploadOffset += blob.size
-      recorderState.uploadedBytes = uploadOffset
-      uploadQueue.shift()
+async function drain(one) {
+  if (one.uploading || one.held) return settle(one)
+  one.uploading = true
+  while (one.queue.length > 0 && !one.held) {
+    const blob = one.queue[0]
+    if (await sendWithRetry(one, blob)) {
+      one.offset += blob.size
+      if (one === take) recorderState.uploadedBytes = one.offset
+      one.queue.shift()
     }
-  } catch (e) {
-    // 收尾阶段重试封顶后抛到这里：丢掉余下的块，让下面的 resolve 能触发，
-    // 否则 stopRecording 的 await stopped 永远不返回（status 钉死在 stopping）。
-    uploadAbandoned = true
-    uploadQueue = []
-    uploadStalledNotice = ''
-    recorderState.error = t('common.uploadFailed')
-  } finally {
-    uploading = false
   }
-  // 录音已结束且队列清空 → 通知 stopRecording 收尾
-  if (recordingDone && uploadQueue.length === 0 && stopResolve) {
-    const r = stopResolve
-    stopResolve = null
-    r()
-  }
+  one.uploading = false
+  settle(one)
 }
 
-async function uploadChunkWithRetry(blob, offset, isLast) {
-  let attempt = 0
-  let stopAttempt = 0
-  // 录音进行期间无限重试（指数退避封顶 10s）：块顺序不能乱，丢一块整段音频作废
+function settle(one) {
+  if (!one.onSettled || !one.done || one.uploading || (one.queue.length > 0 && !one.held)) return
+  const resolve = one.onSettled
+  one.onSettled = null
+  resolve()
+}
+
+function showUploadNotice(text) {
+  if (!text && recorderState.error === uploadNotice) recorderState.error = ''
+  if (text) recorderState.error = text
+  uploadNotice = text
+  recorderState.unsent = !!take?.held || heldTakes.some((one) => one.held)
+}
+
+/** Sends one part until the server has it (true), or the retries run out and it waits here (false). */
+async function sendWithRetry(one, blob) {
   for (;;) {
     try {
-      await uploadChunk(blob, offset, isLast)
-      if (uploadStalledNotice && recorderState.error === uploadStalledNotice) {
-        recorderState.error = ''
-      }
-      uploadStalledNotice = ''
-      return
+      await uploadChunk(one, blob, one.done && one.queue.length === 1)
+      one.attempt = 0
+      showUploadNotice('')
+      return true
     } catch (e) {
-      attempt += 1
-      // 收尾阶段另算一份重试次数并封顶：stopRecording 的 await stopped 挂在这个循环上，
-      // 永久性失败（鉴权过期、后台把文件删了）会把 status 钉死在 'stopping'，
-      // 面板与顶部胶囊的停止按钮跟着永远禁用，用户只能强杀应用。
-      // 单独计数是为了不把录音期间已经攒下的失败次数算进来——那些多半是断网这类瞬时故障。
-      if (recorderState.status === 'stopping' && (stopAttempt += 1) >= STOP_UPLOAD_MAX_ATTEMPTS) throw e
-      uploadStalledNotice = t('meeting.uploadStalled', { attempt })
-      recorderState.error = uploadStalledNotice
-      await new Promise(r => setTimeout(r, Math.min(1000 * attempt, 10000)))
+      const live = one === take && recorderState.status !== 'stopping'
+      const delays = live ? LIVE_RETRY_DELAYS_S : FINAL_RETRY_DELAYS_S
+      // The server is down for maintenance: it has not taken the part, so waiting for it uses up no attempt
+      const waiting = live && !!e.maintenance
+      if (!waiting && (one.attempt += 1) > delays.length) {
+        one.held = true
+        showUploadNotice(t('meeting.uploadHeld'))
+        return false
+      }
+      showUploadNotice(waiting ? e.message : t('meeting.uploadStalled', { attempt: one.attempt }))
+      const seconds = waiting ? MAINTENANCE_RECHECK_S : delays[one.attempt - 1]
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, seconds * 1000)
+        one.wake = () => { clearTimeout(timer); resolve() }
+      })
+      one.wake = null
     }
   }
 }
 
-async function uploadChunk(blob, offset, isLast) {
-  const fileId = recorderState.audioFileId
+/** A fresh set of attempts, starting now: recording stopped, "Upload again" was pressed, or the server is back. */
+function resumeUpload(one) {
+  one.attempt = 0
+  one.held = false
+  showUploadNotice('')
+  if (one.wake) one.wake()
+  else drain(one)
+}
+
+let retrying = null
+/** Sends the parts that stayed on this computer; resolves true once none are left. */
+export function retryHeldUploads() {
+  retrying ||= (async () => {
+    if (take && (take.held || take.wake)) resumeUpload(take)
+    for (const one of [...heldTakes]) {
+      const settled = new Promise((resolve) => { one.onSettled = resolve })
+      resumeUpload(one)
+      await settled
+      if (one.held) continue
+      heldTakes.splice(heldTakes.indexOf(one), 1)
+      showUploadNotice('')
+      try {
+        const meeting = await finishMeetingRecording(one.meetingId, one.durationMs, one.transcribe ? undefined : false)
+        try { uni.$emit('awd:meeting-recording-stopped', meeting) } catch (e) { /* ignore */ }
+      } catch (e) {
+        recorderState.error = t('meeting.finishWriteBackFailed', { message: errorText(e) })
+      }
+    }
+    return !recorderState.unsent
+  })().finally(() => { retrying = null })
+  return retrying
+}
+onServerRecovered(() => { if (take || heldTakes.length) retryHeldUploads() })
+
+async function uploadChunk({ fileId, offset }, blob, isLast) {
   const url = `${getApiBaseUrl()}/api/files/${fileId}/upload`
   const headers = await getCloudWriteHeaders(url)
-  if (fileId !== recorderState.audioFileId) throw new Error(t('meeting.uploadNetworkError'))
   return new Promise((resolve, reject) => {
     // #ifdef H5
     const xhr = new XMLHttpRequest()
@@ -344,7 +378,7 @@ async function uploadChunk(blob, offset, isLast) {
     xhr.onload = () => {
       clearTimeout(timer)
       if (xhr.status >= 200 && xhr.status < 300) resolve()
-      else reject(new Error('HTTP ' + xhr.status))
+      else reject(noteXhr(url, xhr, 'POST') || new Error('HTTP ' + xhr.status))
     }
     xhr.onerror = () => { clearTimeout(timer); reject(new Error(t('meeting.uploadNetworkError'))) }
     xhr.onabort = () => { clearTimeout(timer); reject(new Error(t('meeting.uploadTimeout'))) }

@@ -43,6 +43,13 @@ export default {
       return formatSeconds(this.state.seconds)
     }
   },
+  watch: {
+    // 面板没开着也要让用户知道（dev-board#3198）
+    'state.unsent'(unsent) {
+      if (!unsent) return
+      try { uni.showToast({ title: t('meeting.uploadHeld'), icon: 'none', duration: 5000 }) } catch (e) { /* ignore */ }
+    }
+  },
   methods: {
     t,
     togglePause() {

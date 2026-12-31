@@ -10,6 +10,7 @@ export default {
   legalTrademarkLink: "商標に関する注意",
   apiCloudAccessRefresh: "クラウドへのアクセス権が変更されました。ページを再読み込みするか、アプリを開き直してから操作してください。ローカルファイルは削除されません。",
   maintenance: "メンテナンス中です。しばらくしてからもう一度お試しください。",
+  maybeProcessed: "リクエストはすでに処理されている可能性があります。再読み込みして確認してから、再試行するかどうかを決めてください。",
   maintenanceAt: "メンテナンス中です。{time} 頃に復旧する予定です。",
   maintenanceOn: "メンテナンス中です。{time} 頃に復旧する予定です。",
   defaultProjectName: "一時プロジェクト",

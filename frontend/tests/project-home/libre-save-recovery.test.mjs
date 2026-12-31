@@ -811,6 +811,30 @@ test('上传结果不明（网络/超时/5xx）后按 5s→15s→30s→60s 封�
   assert.deepEqual(clock.timers.map(t => t.ms), [5000])
 })
 
+// dev-board#3198：回了 502 的保存可能已经存上；自动再存有次数上限，到上限后明说还没存上。
+test('连续 502 到上限后停下自动再存：明说还没存上、保持未保存；手动重试存上后清零。断网不受这个上限', async () => {
+  const options = new Function(...Object.keys(barriers), 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', body)(...Object.values(barriers), null, null, null)
+  const clock = retryClock()
+  let error = () => Object.assign(new Error('HTTP 502'), { status: 502, backendUnavailable: true }), failing = true
+  const seqs = []
+  const vm = makeVm({ projectId: 'retry-502', scheduleProvenanceReload() {},
+    uploadBytes: async (url) => { seqs.push(Number(new URL(url, 'http://x').searchParams.get('saveSeq'))); if (failing) throw error() } }, [], clock.wait)
+  await vm.autoSave()
+  while (clock.timers.length) await clock.fire()
+  assert.equal(seqs.length, 8)
+  assert.ok(seqs.every((n, i) => i === 0 || n > seqs[i - 1]))
+  assert.equal(vm.saveHeld, true)
+  assert.equal(vm.dirty, true)
+  assert.equal(options.computed.saveStateText.call(vm), 'editor.status.notSavedYet')
+  failing = false
+  assert.equal(await vm.retrySave({ commitCell: true }), true)
+  assert.deepEqual([vm.dirty, vm.saveHeld, vm.statusKey], [false, false, 'ready'])
+  failing = true; error = offline; vm.dirty = true; vm._lastInteractionAt = 0
+  await vm.autoSave()
+  for (let i = 0; i < 12; i++) await clock.fire()
+  assert.equal(clock.timers.length, 1, '断网照旧一直等到恢复')
+})
+
 test('版本忙碌（未开始写入）连续重试仍失败后，同样转入退避自动重试', async () => {
   const clock = retryClock()
   let busy = true

@@ -147,6 +147,7 @@ export default {
     "versionSaveBusy": "La cronologia delle versioni è occupata; le modifiche non sono ancora salvate. Riprova tra poco.",
     "localVersionSaveBusy": "La cronologia delle versioni è occupata; l'esito del salvataggio non è confermato. Riprova tra poco.",
     "saveRetryScheduled": "Salvataggio non riuscito; nuovo tentativo automatico tra {seconds} s",
+    "notSavedYet": "Non ancora salvato. Le modifiche sono ancora in questa finestra",
     "latestUnsaved": "Le ultime modifiche non sono ancora state salvate",
     "saveUnconfirmed": "Impossibile confermare che le ultime modifiche siano state salvate",
     "calcCellEditing": "Una cella è ancora in modifica. Premi Invio, poi salva di nuovo",
@@ -390,6 +391,7 @@ export default {
     "preview": "Anteprima",
     "unsaved": "Non salvato",
     "saveFailedRetry": "Salvataggio non riuscito: tocca per riprovare",
+    "notSavedRetry": "Non ancora salvato. Le modifiche sono ancora in questa finestra. Fare clic per riprovare",
     "search": {
       "find": "Trova",
       "replace": "Sostituisci",

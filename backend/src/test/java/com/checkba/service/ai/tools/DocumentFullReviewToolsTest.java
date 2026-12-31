@@ -166,6 +166,20 @@ class DocumentFullReviewToolsTest {
     }
 
     @Test
+    @DisplayName("回答丢了（502）的那一块可能已经扣费：不再问第二遍（dev-board#3198）")
+    void aLostAnswerIsNotAskedAgain() throws Exception {
+        SubAgentService svc = Mockito.mock(SubAgentService.class);
+        List<String> tasks = Collections.synchronizedList(new ArrayList<>());
+        when(svc.dispatch(anyString(), anyString(), anyList(), any())).thenAnswer(inv -> {
+            tasks.add(inv.getArgument(0));
+            return SubAgentResult.failure("s", "sub-agent failed: status code: 502; body: bad gateway", List.of(), 1);
+        });
+        String out = new DocumentFullReviewTools(bridge(contract()), svc).doc_review_full_text("全文审查");
+        JsonNode cov = JSON.readTree(out).path("coverage");
+        assertEquals(cov.path("chunks").asInt(), tasks.size(), out);
+    }
+
+    @Test
     @DisplayName("编辑器读不到正文 → Error，不派任何子 Agent")
     void unreadableDocumentDispatchesNothing() {
         EditorBridgeService bridge = Mockito.mock(EditorBridgeService.class);
