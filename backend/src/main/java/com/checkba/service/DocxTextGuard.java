@@ -375,6 +375,32 @@ public final class DocxTextGuard {
         } finally { r.close(); }
     }
 
+    /**
+     * Whether the package links its document properties (title, author, subject) with a relationship type Word does not
+     * know: Word then shows a content control bound to one of them empty. False when there is none or it cannot be read.
+     */
+    static boolean wrongCoreLink(Path docx) {
+        try (ZipFile zip = new ZipFile(docx.toFile())) {
+            ZipEntry entry = zip.getEntry("_rels/.rels");
+            if (entry == null) return false;
+            try (InputStream in = zip.getInputStream(entry)) {
+                XMLStreamReader r = XML.createXMLStreamReader(in);
+                try {
+                    while (r.hasNext()) {
+                        if (r.next() != XMLStreamConstants.START_ELEMENT || !"Relationship".equals(r.getLocalName())) continue;
+                        String type = r.getAttributeValue(null, "Type");
+                        if (type != null && type.endsWith("/metadata/core-properties") && !CORE_LINKS.contains(type)) return true;
+                    }
+                } finally { r.close(); }
+            }
+        } catch (IOException | XMLStreamException unreadable) { /* the other checks answer for such a file */ }
+        return false;
+    }
+
+    /** Transitional and strict. */
+    private static final Set<String> CORE_LINKS = Set.of("http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
+            "http://purl.oclc.org/ooxml/package/relationships/metadata/core-properties");
+
     private static String attr(XMLStreamReader r, String local) {
         for (int i = 0; i < r.getAttributeCount(); i++) if (local.equals(r.getAttributeLocalName(i))) return r.getAttributeValue(i);
         return null;

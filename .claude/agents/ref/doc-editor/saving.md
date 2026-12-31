@@ -138,6 +138,10 @@ FileTree 移入回收站（单个/批量）前按 `allFiles` 的 parentId 链算
 - 覆盖边界：lowa-e2e 跑的是 dist 的 editor-main.js，**打标那一步经不过来**——纯函数由 `tests/lowa-unit/docxAppProps.test.mjs` 守，宿主接线由 `tests/project-home/libre-save-generator-stamp.test.mjs` 守（删掉 saveDocument 里那一行即转红），真产物+真引擎回读由 lowa-e2e 组 32 第 5 项守。
 - 后端 POI 落盘路径同口径：`DocumentGeneratorStamp.apply(doc, documentGeneratorSettings)` 一行，已接 SensitiveService / MeetingRecordingService / LitigationTimelineTools / DdExportService(xlsx) / DocumentEditTools(xlsx)。**docx4j 的两条路径（`doc_start_stream` 建空白 docx、DdExportService 的 markdown→docx）没接**——docx4j 不走 POI 的属性 API，且前者随即由编辑器接管保存、自然会被宿主打上。
 
+### 标题、作者、主题的关系类型（dev-board#3197）
+
+引擎存 docx 时把 `_rels/.rels` 里指向 `docProps/core.xml` 的关系类型写成 `officedocument/2006/…/metadata/core-properties`，Word 不认，绑定「文档标题、作者、主题」的内容控件显示成空的（xlsx、pptx 实测写得对）。`createRelayExecutor` 对每份存出件和打开时的基线调 `repairCoreLink()`（`utils/docxAppProps.js`）改成标准的 `package/2006/…`，只动这一个条目，已经对的原字节返回。`window.__loExecutor` 不经过这一层，拿它取存出件的脚本看到的仍是错的。后端 `DocxTextGuard.wrongCoreLink` 再核一次：类型还不对就只存副本，不看基线结论；加密的 docx 读不了，不核。守门：`tests/lowa-unit/core-link.test.mjs`、`SaveConflictCopyTest`、`TextBaselineControllerTest`。
+
 ### AIGC 隐藏标识（dev-board#3049）
 
 国内版 AI 新建的文件带自定义属性 `AIGC`，编辑器保存（`export_document`）会原样带着，不用宿主补，`npm run test:lowa-aigc-record` 守着（Word / Excel / PPT 各编辑、保存、重开、再保存）。**PDF 导出不带**，所以 `exportPdf` 在桌面端把字节交给 `labelExportedPdf` 补一次，失败就用原字节。规则见 `ref/ai-doc-bridge/streaming-and-new-files.md`。
