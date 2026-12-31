@@ -776,11 +776,139 @@ function dropAiAnchors() {
   }
   return n;
 }
+// dev-board#3164: text wraps around a picture in a header or footer, and a picture or shape in line with the words of the
+// body fits neither beside it nor in what it leaves of the page: Writer moves the line to the next page, where the header
+// is the same, and never ends the export. Without the wrapping it does end. So the wrapping goes off for the export. In a
+// DOCX the title of the picture says what it was and the host puts it back (utils/docxHeaderWraps.js), so there we rather
+// do it once too often; a PDF keeps the text as it runs without the wrapping, so there only for headerPicturesInTheWay.
+// Returns what undoes it here, or null when the file is not like that.
+// The line goes on for ever only when no page it can come to has room for it. So each picture or shape of the body is held
+// against the headers and footers of its own page style and of those that follow it, not against every one in the file: a
+// right page and a left page have their own, and the one of a first page comes once and stops nothing. What cannot be
+// told (the style, or whose header a picture is in) counts as in the way: a PDF without the wrapping beats none at all.
+// Returns the pictures in the way, and what to look at once the wrapping is off: a line that is on the first page then.
+function headerPicturesInTheWay(wrapped, inLine) {
+  const styles = xModel.getStyleFamilies().getByName('PageStyles'), names = Array.from(styles.getElementNames());
+  const same = function (a, b) { try { return zetajs.sameUnoObject(a, b); } catch (e) { return false; } };
+  const known = new Map();
+  const read = function (name) {
+    if (known.has(name)) return known.get(name);
+    const style = styles.getByName(name), get = function (key) { return style.getPropertyValue(key); }, of = function (key) { return Number(get(key)); };
+    const right = [], left = [], first = [];
+    for (const part of ['Header', 'Footer']) {
+      if (!get(part + 'IsOn')) continue;
+      right.push(get(part + 'Text'));
+      left.push(get(part + (get(part + 'IsShared') ? 'Text' : 'TextLeft')));
+      first.push(get(part + (get('FirstIsShared') ? 'Text' : 'TextFirst')));
+    }
+    const page = { right, left, first, ownFirst: !get('FirstIsShared'), next: String(get('FollowStyle') || name), body: of('Height') - of('TopMargin') - of('BottomMargin'), width: of('Width') - of('LeftMargin') - of('RightMargin') };
+    known.set(name, page);
+    return page;
+  };
+  for (const h of wrapped) {
+    const text = h.object.getAnchor().getText();
+    h.on = names.map(read).flatMap(function (page) { return page.right.concat(page.left, page.first); }).filter(function (slot) { return same(slot, text); });
+  }
+  const inTheWay = function (b, page, slots) {
+    return !slots.length ? [] : wrapped.filter(function (h) {
+      return (!h.on.length || h.on.some(function (on) { return slots.some(function (slot) { return same(slot, on); }); })) && h.size.Height + b.size.Height > page.body && h.size.Width + b.size.Width > page.width;
+    });
+  };
+  const found = new Set(), firsts = [];
+  for (const b of inLine) {
+    let own = '';
+    try { own = String(b.object.getAnchor().getPropertyValue('PageStyleName') || ''); } catch (e) { /* not known */ }
+    for (const from of names.includes(own) ? [own] : names) {
+      const path = [];
+      let name = from;
+      while (!path.includes(name)) { path.push(name); name = names.includes(read(name).next) ? read(name).next : name; }
+      const pages = path.slice(path.indexOf(name)).map(read), each = pages.flatMap(function (page) { return [inTheWay(b, page, page.right), inTheWay(b, page, page.left)]; });
+      if (each.some(function (pictures) { return !pictures.length; })) continue;
+      each.flat().forEach(function (h) { found.add(h); });
+      const page = read(from);
+      firsts.push(from === own && page.ownFirst && !inTheWay(b, page, page.first).length ? b.object : null);
+    }
+  }
+  return { tight: [...found], firsts };
+}
+// Whether each of these is on the first page of its page style. Moves the view cursor and puts it back.
+function allOnFirstPage(objects) {
+  const view = ctrl.getViewCursor(), selected = ctrl.getSelection();
+  try {
+    return objects.every(function (object) {
+      view.gotoRange(object.getAnchor(), false);
+      if (view.getPage() === 1) return true;
+      const own = view.getPropertyValue('PageStyleName');
+      return view.jumpToPreviousPage() && view.getPropertyValue('PageStyleName') !== own;
+    });
+  } catch (e) { return false; } finally { try { ctrl.select(selected); } catch (e) { log('selection after the page check: ' + errStr(e)); } }
+}
+function unwrapHeaderPictures(forPdf) {
+  if (!isWriterDoc()) return null;
+  const W = css.text.WrapTextMode, SIDES = [[W.PARALLEL, 'bothSides'], [W.DYNAMIC, 'largest'], [W.LEFT, 'left'], [W.RIGHT, 'right']];
+  const wrapped = [], inLine = [];
+  const look = function (object) {
+    try {
+      const inHeader = /HeadFoot/.test(String(object.getAnchor().getText().getImplementationName())), size = object.getSize();
+      if (object.getPropertyValue('AnchorType') === css.text.TextContentAnchorType.AS_CHARACTER) {
+        if (!inHeader) inLine.push({ object, size });
+        return;
+      }
+      const wrap = object.getPropertyValue('Surround'), side = inHeader && SIDES.find(function (s) { return s[0] === wrap; });
+      if (side) wrapped.push({ object, wrap, side: side[1], size, title: String(object.getPropertyValue('Title') || '') });
+    } catch (e) { /* no anchor: part of a group */ }
+  };
+  for (const objects of [xModel.getGraphicObjects(), xModel.getEmbeddedObjects()]) for (const all = objects.createEnumeration(); all.hasMoreElements();) look(all.nextElement());
+  const page = xModel.getDrawPage();
+  for (let i = 0; i < page.getCount(); i++) { const shape = page.getByIndex(i); if (!shape.supportsService('com.sun.star.text.BaseFrame')) look(shape); }
+  if (!wrapped.length || !inLine.length) return null;
+  let tight, firsts = [null];
+  if (forPdf) ({ tight, firsts } = headerPicturesInTheWay(wrapped, inLine));
+  else {
+    const styles = xModel.getStyleFamilies().getByName('PageStyles'), heights = [];
+    for (const name of styles.getElementNames()) {
+      const style = styles.getByName(name);
+      if (style.getPropertyValue('HeaderIsOn') || style.getPropertyValue('FooterIsOn')) heights.push(Number(style.getPropertyValue('Height')));
+    }
+    tight = wrapped.filter(function (h) { return heights.some(function (height) { return inLine.some(function (b) { return h.size.Height + b.size.Height > height * 0.4; }); }); });
+  }
+  if (!tight.length) return null;
+  const undo = xModel.getUndoManager(), ownsUndoLock = !undo.isLocked(), held = [];
+  if (ownsUndoLock) undo.lock();
+  // Writer hands out the shape of a header once for every page. Those of pages that are gone by then take any value without
+  // a word, so each is asked whether it is done.
+  const put = function (object, key, value) { if (object.getPropertyValue(key) !== value) object.setPropertyValue(key, value); };
+  const back = function () {
+    for (const { object, wrap, title } of held) {
+      try { put(object, 'Surround', wrap); } catch (e) { log('header picture not wrapped again: ' + errStr(e)); }
+      try { put(object, 'Title', title); } catch (e) { log('header picture title: ' + errStr(e)); }
+    }
+    if (ownsUndoLock) undo.unlock();
+  };
+  try {
+    for (const picture of tight) {
+      const { object, wrap, side, title } = picture;
+      held.push(picture);
+      if (object.getPropertyValue('Surround') !== wrap) continue; // done, by way of another page
+      const kind = !object.getPropertyValue('SurroundContour') ? 'Square' : object.getPropertyValue('ContourOutside') ? 'Tight' : 'Through';
+      if (!forPdf) object.setPropertyValue('Title', 'awdr:' + btoa(Array.from(new TextEncoder().encode(JSON.stringify([title, kind, side, object.getPropertyValue('IsFollowingTextFlow') ? 1 : 0])), function (b) { return String.fromCharCode(b); }).join('')));
+      object.setPropertyValue('Surround', W.THROUGH);
+    }
+  } catch (e) { back(); throw e; }
+  // All of them on a first page that has room: they never leave it, and the engine ends by itself.
+  if (firsts.every(Boolean) && allOnFirstPage(firsts)) { back(); return null; }
+  return back;
+}
 // 导出期间把 __ai_anchor_* 书签摘下、存完按原名原区间挂回（dev-board#2194）：用户的文件
 // （自动保存、另存副本、比对导出都走 export_document）里一个都不留，活文档照旧有，同一会话后续回合的锚点仍然有效。
 // 区间靠摘前建的文字光标记住（光标不依附书签）；不进撤销栈、不记修订，modified 由导出方复原。
-function withoutAiAnchors(fn) {
-  if (!isWriterDoc()) return fn();
+// A DOCX also gets the wrapping of its header pictures off for the export.
+function withoutAiAnchors(store) {
+  if (!isWriterDoc()) return store();
+  const fn = exportInFlight !== 'docx' ? store : function () {
+    const wrapAgain = unwrapHeaderPictures(false);
+    try { return store(); } finally { if (wrapAgain) wrapAgain(); }
+  };
   settleFieldTexts();
   const bms = xModel.getBookmarks();
   const names = ((bms.getElementNames && bms.getElementNames()) || []).filter(n => String(n).indexOf(ANCHOR_PREFIX) === 0);
@@ -7813,6 +7941,35 @@ function revisionViewState() {
     hideSupported: showChanges !== null,
   };
 }
+// dev-board#3141: hiding moves what each deletion holds into a section of its own by copying it (CopyToSection), its
+// bookmarks under a new name (`x Copy 1`). Some originals stay in the body, and the next hiding copies those as well: 1, 2,
+// 3, 5, 8 … bookmarks, and after some twenty AI reads the engine hangs. Called right after hiding, with nothing run in
+// between, so a name that was not there before is such a copy, whatever the file looks like: it goes when its original
+// stayed, and gets its own name back when not. The range of a comment is copied too, as `__Annotation__…`; the list never
+// has its original, which stays, so the copy just goes.
+function bookmarkNames() {
+  if (!isWriterDoc()) return [];
+  const bms = xModel.getBookmarks();
+  try { return bms.getElementNames().map(String); } finally { releaseUno(bms); }
+}
+function settleCopiedBookmarks(before) {
+  const known = new Set(before), copies = bookmarkNames().filter(function (n) { return !known.has(n); });
+  if (!copies.length) return;
+  const undo = xModel.getUndoManager(), ownsUndoLock = !undo.isLocked(), bms = xModel.getBookmarks(), body = xModel.getText();
+  if (ownsUndoLock) undo.lock();
+  try {
+    for (const name of copies) {
+      const own = before.filter(function (n) { return name.startsWith(n) && /^\D+\d+$/.test(name.slice(n.length)); })
+        .sort(function (a, b) { return b.length - a.length; })[0];
+      if (!own && !name.startsWith('__Annotation__')) continue;
+      const copy = bms.getByName(name);
+      try { if (!own || bms.hasByName(own)) body.removeTextContent(copy); else copy.setName(own); } finally { releaseUno(copy); }
+    }
+  } finally {
+    if (ownsUndoLock) undo.unlock();
+    releaseUno(bms, body);
+  }
+}
 // com.sun.star.document.RedlineDisplayType：0=NONE、1=INSERTED、2=INSERTED_AND_REMOVED。
 const REDLINE_DISPLAY_NONE = 0, REDLINE_DISPLAY_ALL = 2;
 // 显示/隐藏修订痕迹。**不能写 ShowChanges**——真机实证（本引擎 24.2.8-zhcn）
@@ -7825,6 +7982,14 @@ const REDLINE_DISPLAY_NONE = 0, REDLINE_DISPLAY_ALL = 2;
 // 兜底才用 .uno:ShowTrackedChanges：它是**切换**语义，想设成确定状态必须先读再
 // 判；读不回来就不敢派发（那等于蒙着切），宁可如实报失败。
 function applyShowChanges(on) {
+  let names = null;
+  const unsettled = function (e) { log('copied bookmarks not settled: ' + errStr(e)); };
+  if (!on) try { names = bookmarkNames(); } catch (e) { unsettled(e); }
+  const err = switchShowChanges(on);
+  if (names) try { settleCopiedBookmarks(names); } catch (e) { unsettled(e); }
+  return err;
+}
+function switchShowChanges(on) {
   let err = null;
   try { xModel.setPropertyValue('RedlineDisplayType', shortAny(on ? REDLINE_DISPLAY_ALL : REDLINE_DISPLAY_NONE)); }
   catch (e) { err = errStr(e); }
@@ -12173,6 +12338,36 @@ const EXEC = {
       try{if(isImpressDoc() && xModel.getPresentation().isRunning())xModel.getPresentation().end();}catch(_){}
       try{restoreSlideShowView();}catch(_){}
     }
+    // Open-time baseline (dev-board#2775): the host asks for it on a writable docx. The export runs inside this command,
+    // after the load-time normalisation and before the modify listener and ui_ready, so it holds no user edit: keys
+    // queued by the IME overlay run after this command. The host compares it with the file on disk.
+    let baseline = null;
+    let baselineOnThisLoad = false; // file path only: a stream fallback gives the host no verdict ('none')
+    const takeBaseline = () => {
+      const t0 = performance.now();
+      const shape = (r) => {
+        const ms = Math.round(performance.now() - t0);
+        if (!r || !r.success || !r.bytes) return { baselineError: (r && (r.message || r.code)) || 'baseline export failed', baselineMs: ms };
+        return Object.assign({ baselineBytes: r.bytes, baselineMs: ms }, r.revisionMarks ? { baselineRevisionMarks: r.revisionMarks } : {},
+          r.revisionsHiddenInSettings ? { baselineRevisionsHiddenInSettings: true } : {});
+      };
+      try {
+        let r;
+        // Keys still queued belong after this load: the export must not drain them into the baseline.
+        const keysPending = nativeKeysPending;
+        nativeKeysPending = false;
+        try { r = EXEC.export_document({ name: name, fileType: 'docx', revisionMarks: true }); }
+        finally { nativeKeysPending = nativeKeysPending || keysPending; }
+        if (r && typeof r.then === 'function') return r.then(shape, (e) => ({ baselineError: errStr(e), baselineMs: Math.round(performance.now() - t0) }));
+        return shape(r);
+      } catch (e) { return { baselineError: errStr(e), baselineMs: Math.round(performance.now() - t0) }; }
+    };
+    // The bytes are taken synchronously in takeBaseline; only the recompression of rewritten parts may be async.
+    const withBaseline = (res) => {
+      if (!baseline) return res;
+      if (typeof baseline.then === 'function') return baseline.then((b) => Object.assign(res, b));
+      return Object.assign(res, baseline);
+    };
     // Retarget the worker's model/controller onto a freshly-loaded component.
     const retarget = (loaded) => {
       const previous = xModel;
@@ -12223,6 +12418,7 @@ const EXEC = {
       // Input typed into the previous model is not this model's: a settle must not report it as a change of the new
       // document (a reload after discarding changes would otherwise save the file just opened, #2738 F2).
       inputSinceExport = false;
+      if (p && p.baseline === true && baselineOnThisLoad && !blank && ext === 'docx' && !formatReadOnlyReason && isWriterDoc()) baseline = takeBaseline();
       // 监听器放到规范化与清标志之后再装（台账 B10）：装早了，上面这些装载期改动（修订开关、
       // 显示模式、锚点清场；旧版 Word 2/6、Excel 5/95 导入时尤其多）会先向宿主报一声 modified，
       // 宿主若恰好已就绪就标脏、自动保存，把只是打开的原件按新格式写回磁盘。
@@ -12284,9 +12480,10 @@ const EXEC = {
       if (loaded) {
         try { if (ext === 'docx') applyWordDefaults(loaded, wordDefaults); } catch (e) { log('applyWordDefaults: ' + errStr(e)); }
         try { if (ext === 'docx') recordStatedDocx(loaded, url); } catch (e) { statedDocx = null; log('recordStatedDocx: ' + errStr(e)); }
+        baselineOnThisLoad = true;
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via file)');
-        return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq };
+        return withBaseline({ success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq });
       }
       errs.push('file: loadComponentFromURL returned null');
     } catch (e) { errs.push('file: ' + errStr(e)); }
@@ -12310,7 +12507,7 @@ const EXEC = {
         } else if (ext === 'docx') log('load_document: 原文件没能写进 MEMFS，不补 Word 缺省 / original not in MEMFS, Word defaults not applied');
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via stream)');
-        return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq };
+        return withBaseline({ success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq });
       }
       errs.push('stream: loadComponentFromURL returned null');
     } catch (e) { errs.push('stream: ' + errStr(e)); }
@@ -12390,7 +12587,7 @@ const EXEC = {
     // synchronous: later input can only modify the model after this snapshot.
     if (drained && Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0)
       post('save-snapshot', { saveSnapshotId: p.saveSnapshotId });
-    exportInFlight = true;
+    exportInFlight = ext === 'docx' ? 'docx' : true; // which one: withoutAiAnchors
     noteAiAuthor();
     // dev-board#2237: in the user's Final view the docx body is the All Markup one, but word/settings.xml says
     // <w:revisionView w:insDel="0"/> (Word would open with every revision hidden). The executor client takes that element
@@ -12518,11 +12715,14 @@ const EXEC = {
         return { success: false, error: 'PDF 导出失败：无法按最终稿排版', message: 'PDF 导出失败：无法按最终稿排版' };
       }
     }
+    let wrapAgain = null;
     try {
+      wrapAgain = unwrapHeaderPictures(true);
       xModel.storeToURL('private:stream', [mkProp('OutputStream', sink), mkProp('Overwrite', true), mkProp('FilterName', filter)]);
     } catch (e) {
       return { success: false, error: 'PDF 导出失败：' + errStr(e), message: 'PDF 导出失败：' + errStr(e) };
     } finally {
+      if (wrapAgain) wrapAgain();
       if (hideMarkup) {
         const st = applyRevisionView(viewBefore);
         try { xModel.refresh(); } catch (e) {}
@@ -12541,7 +12741,7 @@ const EXEC = {
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
     log('export_pdf: 已导出 PDF / exported (' + u8.length + ' bytes, filter=' + filter + (revisionsHidden ? ', final view, ' + revisionsHidden + ' revisions hidden' : '') + ')');
-    return { success: true, size: u8.length, bytes: u8, revisionsHidden: revisionsHidden };
+    return Object.assign({ success: true, size: u8.length, bytes: u8, revisionsHidden: revisionsHidden }, wrapAgain ? { headerPicturesUnwrapped: true } : {});
   },
   // [diagnostic #66] report the resolved UI locale (ooLocale) so the host/verify
   // panel can confirm whether the injected zh-CN langpack took effect.
@@ -19244,7 +19444,7 @@ function markSlideWriteModified(action, result) {
 Module.zetajs.then(function (pZetajs) {
   zetajs = pZetajs;
   css = zetajs.uno.com.sun.star;
-  zetajs.mainPort.onmessage = function (e) {
+  const handle = function (e) {
     if (formatReadOnlyModel && formatReadOnlyModel === xModel && ['redline', 'perf', 'inserttext'].includes(e.data.cmd)) {
       log('Read-only document: diagnostic write skipped');
       return;
@@ -19257,6 +19457,15 @@ Module.zetajs.then(function (pZetajs) {
       case 'inserttext': testInsertText(e.data.text); break;
       default: log('unknown cmd: ' + e.data.cmd);
     }
+  };
+  // Second line behind keepStack in zeta.js, for exceptions that reach JS outside a UNO proxy call. A message starts from
+  // the event loop with no JS or wasm frame above it, and a wasm frame cannot stay suspended (the engine has neither
+  // Asyncify nor JSPI), so whatever the handler leaves below its entry point belongs to nobody. What runs after an await
+  // or from a timer is covered by keepStack.
+  zetajs.mainPort.onmessage = function (e) {
+    const sp = stackSave();
+    try { handle(e); }
+    finally { if (stackSave() < sp) stackRestore(sp); }
   };
   bootDoc(self.__awdInitialDocument === true);
   post('thr_running');

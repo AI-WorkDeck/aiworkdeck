@@ -29,6 +29,8 @@
 //   mode       A file in an older Word's compatibility mode (11-14) loses the spaces and tabs that end a paragraph in
 //              a table cell, such as an underlined blank to sign on. Opened without the mode, which the engine treats
 //              the same but for that; the export gets its own mode back.
+//   bookmarks  Files saved before office_thread.js settled the bookmarks the engine copies (settleCopiedBookmarks) can hold
+//              thousands of copies of Word's own _GoBack, which make every view switch slow. Opened with one.
 //   frames     Once it has read a paragraph's frame position (framePr) the engine registers no tracked change until it
 //              has made a frame of it: those in the frame and in the paragraph after it are opened as plain text. In a
 //              table cell or for a dropped capital it never makes one, and the rest of the file loses them all; in a
@@ -84,6 +86,39 @@ function applied(xml, edits) {
     at = to
   }
   return out + xml.slice(at)
+}
+
+// ---- bookmarks
+
+/** Only the engine makes such a name: Word keeps _GoBack for itself, and lets nobody type a name that starts with "_". */
+const COPIED = /^_GoBack(?:[ _](?:Copy|副本)[ _]\d+)+$/
+/** The engine cuts a name off at 40 characters, and puts a number in base 36 over the end where two are then the same. */
+const CUT_OFF = /^_GoBack(?:[ _](?:Copy|副本)[ _]\d+){3,}[ _]?(?:Copy|Cop|Co|C|副本|副)?[ _]?[0-9a-z]*$/
+const isCopied = name => COPIED.test(name) || (name.length === 40 && CUT_OFF.test(name))
+/**
+ * One _GoBack for all the copies of it: the original, or the first copy under its name where the original is gone. Every
+ * other bookmark stays, as does a copy that something points to or whose start and end are not one clear pair.
+ */
+function dropCopiedGoBacks(xml) {
+  if (!/"_GoBack[ _](?:Copy|副本)[ _]\d/.test(xml)) return xml
+  const pairs = new Map()
+  let kept = false
+  for (const m of xml.matchAll(/<w:bookmark(Start|End)\s[^>]*>/g)) {
+    const id = attr(m[0], 'w:id'), pair = pairs.get(id) || { Start: [], End: [] }
+    pair[m[1]].push([m.index, m.index + m[0].length, ''])
+    pairs.set(id, pair)
+    if (m[1] === 'Start') { pair.name = attr(m[0], 'w:name') || ''; kept ||= pair.name === '_GoBack' }
+  }
+  if (/_GoBack[ _](?:Copy|副本)/.test(xml.replace(/<w:bookmarkStart\s[^>]*>/g, ''))) return xml
+  const edits = []
+  for (const { Start, End, name } of pairs.values()) {
+    if (Start.length !== 1 || End.length !== 1 || !isCopied(name)) continue
+    const [from, to] = Start[0], tag = xml.slice(from, to)
+    if (!tag.endsWith('/>') || !xml.slice(End[0][0], End[0][1]).endsWith('/>')) continue
+    if (kept) edits.push(Start[0], End[0])
+    else { kept = true; edits.push([from, to, tag.replace(name, '_GoBack')]) }
+  }
+  return applied(xml, edits.sort((a, b) => a[0] - b[0]))
 }
 
 // ---- sections
@@ -748,13 +783,13 @@ export async function shapeForEngine(source) {
           count(part)
           elsewhere ||= TRACKS.test(part)
           tables ||= part.includes('</w:tbl>')
-          bytes = await rewritten(bytes, name, part, x => named(closeFloatingTable(x)))
+          bytes = await rewritten(bytes, name, part, x => named(closeFloatingTable(dropCopiedGoBacks(x))))
         }
       }
       text.set(id, done.get(name))
     }
     const formatted = xml.includes('<w:pPrChange'), signs = hasOwnMarks(xml)
-    let next = xml
+    let next = dropCopiedGoBacks(xml)
     if (/<w:(?:footnote|endnote)Reference\s/.test(next)) {
       next = splitNoteRuns(next)
       for (const name of ['word/footnotes.xml', 'word/endnotes.xml']) {
@@ -764,7 +799,7 @@ export async function shapeForEngine(source) {
         numbers ||= freed !== notes
         besideOf(freed, beside)
         elsewhere ||= TRACKS.test(notes)
-        bytes = await rewritten(bytes, name, notes, () => named(dropMarks(plainNoteControls(freed), xml, name.slice(5, -5))))
+        bytes = await rewritten(bytes, name, notes, () => named(dropMarks(plainNoteControls(dropCopiedGoBacks(freed)), xml, name.slice(5, -5))))
       }
     }
     if (/<w:delText[\s>]/.test(next)) next = gatherDeletedText(next)
@@ -790,18 +825,30 @@ export async function shapeForEngine(source) {
 
 const STORIES = /\/(?:header|footer|footnotes|endnotes)$/
 const storiesOf = async (bytes, type) => [DOCUMENT, ...new Set((await targetsOf(bytes, DOCUMENT, type)).values())]
-/** Whether a file holds tracked paragraph formatting, next to which the engine's export can leave out other changes. */
-async function hasParagraphChanges(source) {
+/** Whether a file holds tracked paragraph formatting, next to which the engine's export can leave out other changes, and tracked formatting of text. */
+async function trackedFormats(source) {
+  const found = { paragraphs: false, text: false }
   try {
     const bytes = asBytes(source)
-    if (!isPackage(bytes) || await readZipEntryText(bytes, DOCUMENT) === MISSING_PART) return false
+    if (!isPackage(bytes) || await readZipEntryText(bytes, DOCUMENT) === MISSING_PART) return found
     for (const name of await storiesOf(bytes, STORIES)) {
       const xml = await readZipEntryText(bytes, name)
-      if (typeof xml === 'string' && xml.includes('<w:pPrChange')) return true
+      if (typeof xml !== 'string') continue
+      found.paragraphs ||= xml.includes('<w:pPrChange')
+      found.text ||= xml.includes('<w:rPrChange')
     }
   } catch (error) { console.warn('[docx-shape] not checked for tracked formatting:', error) }
-  return false
+  return found
 }
+
+/**
+ * Of text given another font with changes recorded the engine writes both fonts in the run, the old one last, and none in
+ * what it says the run had before: Word does not open the file, and the engine reads the old font again. The old one goes
+ * where it belongs. Only a run with two is told apart from one that has no more than its own.
+ */
+const TWO_FONTS = /(<w:rPr>(?:(?!<\/w:rPr>|<w:rPrChange[ >])[^])*<w:rFonts\s[^>]*\/>(?:(?!<\/w:rPr>|<w:rPrChange[ >])[^])*)(<w:rFonts\s[^>]*\/>)(<w:rPrChange\s[^>]*>)(?:<w:rPr>(<w:rStyle\s[^>]*\/>)?|(?:<w:rPr\/>)?(?=<\/w:rPrChange>))/g
+const placeOldFonts = xml => xml.replace(TWO_FONTS, (all, before, old, change, style = '') =>
+  before + change + '<w:rPr>' + style + old + (all.includes('<w:rPr>', before.length) ? '' : '</w:rPr>'))
 
 /**
  * The export of a document opened from shapeForEngine's bytes, with its own section starts and without added marks.
@@ -809,7 +856,7 @@ async function hasParagraphChanges(source) {
  * parts rewritten. Throws when the added marks cannot all be taken out.
  */
 export async function restoreFromEngine(exported, state, revisions = [], changed = new Set()) {
-  const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size
+  const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.fonts || state?.beside.outside.size
   if (!all && !state?.sections.length && !state?.frames.length && !state?.ends.length && !state?.mode && !state?.signs) return exported
   let bytes = asBytes(exported)
   if (!isPackage(bytes)) return exported
@@ -827,6 +874,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (state?.beside.outside.size && next.includes(' w:author="')) next = releaseNeighbours(next, state.beside)
     if (state?.numbers && next.includes(OF_NUMBER)) next = returnNumbers(next)
     if (state?.pictures) next = dropPictureMarks(next, state.known)
+    if (state?.fonts) next = placeOldFonts(next)
     if (state?.signs) next = restoreSigns(dropDoubled(next))
     if (state?.frames.length) next = restoreFrames(next, state.frames)
     if (state?.ends.length) next = restoreEnds(next, state.ends, state.changes)
@@ -861,9 +909,25 @@ export function withEngineShape({ executeCommand, dispose }) {
     const send = marked => executeCommand(action, marked ? { ...params, revisionMarks: true } : params, callOpts)
     let result = await send(action === 'export_document' && exporting.formatted)
     if (opened && result?.success === false && !result.outcomeUnknown && state === opened) state = previous
+    // The open-time baseline (dev-board#2775) is an export of the document just opened: put back what this load reworded.
+    // A baseline that cannot be put back, or comes out broken, is dropped: the file still opens, the save checks without it.
+    if (action === 'load_document' && result?.success && result.baselineBytes) {
+      const { baselineBytes, baselineRevisionMarks, ...rest } = result, changed = new Set()
+      try {
+        const bytes = await restoreFromEngine(baselineBytes, opened || state, baselineRevisionMarks || [], changed)
+        const refusal = changed.size && await (await import('./docxSaveGuard.js')).recheckRewritten({ success: true, bytes: baselineBytes }, bytes, changed)
+        if (!refusal) return { ...rest, baselineBytes: bytes }
+        return { ...rest, baselineError: refusal.code || 'baseline restore failed' }
+      } catch (error) {
+        console.warn('[docx-shape] baseline not put back:', error)
+        return { ...rest, baselineError: 'baseline restore failed' }
+      }
+    }
     if (action !== 'export_document' || !result?.success || !result.bytes) return result
     // Paragraph formatting tracked since the file was opened: known from the first export that holds it, asked for again.
-    if (!exporting.formatted && await hasParagraphChanges(result.bytes)) {
+    const tracked = await trackedFormats(result.bytes)
+    exporting.fonts ||= tracked.text
+    if (!exporting.formatted && tracked.paragraphs) {
       exporting.formatted = true
       if (closed) return executeCommand(action)
       result = await send(true)
