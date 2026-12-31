@@ -62,7 +62,13 @@ try {
       check(`${where}: ${name} selects (${once.length} characters, ${slow.length} after three presses)`, () => {
         assert.ok(once.length > 0, 'one press selected nothing')
         assert.ok(slow.length >= once.length, `three presses selected ${slow.length}, one selected ${once.length}`)
-        assert.equal(slow, fast, 'presses with a pause between them select something else than quick ones')
+        // Line by line, measuring the ends in between makes Writer forget the column it aims for: one character either way
+        // at each of the two pauses. The end that stays put must not move at all.
+        const byLine = /^Shift\+(Alt\+)?(Up|Down)$/.exec(name)
+        if (!byLine) return assert.equal(slow, fast, 'presses with a pause between them select something else than quick ones')
+        const [long, short] = slow.length > fast.length ? [slow, fast] : [fast, slow]
+        assert.ok(long.length - short.length <= 2, `with pauses ${slow.length} characters, without ${fast.length}`)
+        assert.ok(byLine[2] === 'Up' ? long.endsWith(short) : long.startsWith(short), 'the end that stays put moved')
       })
     }
   }
