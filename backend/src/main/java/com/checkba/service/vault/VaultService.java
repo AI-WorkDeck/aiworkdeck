@@ -486,7 +486,7 @@ public class VaultService {
 
     /** 早先的版本没有记下文件夹属于谁，但同步过的团队在同步记录里有。没有记录时为空。 */
     private String syncedOwner(Path folder) {
-        Path records = Path.of(System.getProperty("user.home"), ".aiworkdeck", "vault-sync");
+        Path records = com.checkba.brand.BrandConfig.get().dataDir().resolve("vault-sync");
         if (!Files.isDirectory(records)) return "";
         String owner = "";
         try (var dirs = Files.list(records)) {
