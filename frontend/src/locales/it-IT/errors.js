@@ -34,6 +34,7 @@ export default {
   "maintenance": "Manutenzione in corso. Riprova più tardi.",
   "maintenanceAt": "Manutenzione in corso. Ripristino previsto alle {time}.",
   "maintenanceOn": "Manutenzione in corso. Ripristino previsto: {time}.",
+  "requestOutcomeUncertain": "Questa richiesta potrebbe essere già stata elaborata e riprovare potrebbe comportare un nuovo addebito. Non è stata reinviata automaticamente; decidi tu se riprovare.",
   "conflict": "L’elemento è stato modificato altrove, oppure l’azione precedente è ancora in corso. Aggiorna e riprova.",
   "fileTooLarge": "Il file è troppo grande (limite {limit}). Comprimilo o dividilo, poi caricalo di nuovo.",
   "fileUnreadable": "Non è possibile aprire questo file; potrebbe essere danneggiato o protetto da password. Salva una nuova copia dall’applicazione originale e riprova.",

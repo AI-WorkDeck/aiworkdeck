@@ -34,6 +34,7 @@ export default {
   "maintenance": "Bakım yapılıyor. Lütfen daha sonra tekrar deneyin.",
   "maintenanceAt": "Bakım yapılıyor. Tahmini dönüş saati: {time}.",
   "maintenanceOn": "Bakım yapılıyor. Tahmini dönüş: {time}.",
+  "requestOutcomeUncertain": "Bu istek zaten işlenmiş olabilir ve yeniden denemek tekrar ücretlendirilmesine yol açabilir. Otomatik olarak yeniden gönderilmedi; yeniden deneyip denemeyeceğinize lütfen kendiniz karar verin.",
   "conflict": "Bu başka bir yerde değiştirildi ya da önceki işlem hâlâ çalışıyor. Yenileyip tekrar deneyin.",
   "fileTooLarge": "Dosya çok büyük (sınır {limit}). Sıkıştırın veya bölün, ardından yeniden yükleyin.",
   "fileUnreadable": "Bu dosya açılamıyor; zarar görmüş veya parolayla korunuyor olabilir. Özgün uygulamadan yeni bir kopya kaydedip tekrar deneyin.",

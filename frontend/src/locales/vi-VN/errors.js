@@ -34,6 +34,7 @@ export default {
   "maintenance": "Đang bảo trì. Vui lòng thử lại sau.",
   "maintenanceAt": "Đang bảo trì. Dự kiến hoạt động lại lúc {time}.",
   "maintenanceOn": "Đang bảo trì. Dự kiến hoạt động lại: {time}.",
+  "requestOutcomeUncertain": "Yêu cầu này có thể đã được xử lý, và việc thử lại có thể bị tính phí thêm một lần nữa. Hệ thống không tự động gửi lại; vui lòng tự quyết định xem có thử lại hay không.",
   "conflict": "Nội dung này đã được thay đổi ở nơi khác, hoặc thao tác trước đó vẫn đang chạy. Hãy làm mới rồi thử lại.",
   "fileTooLarge": "Tệp quá lớn (giới hạn {limit}). Hãy nén hoặc chia nhỏ tệp rồi tải lên lại.",
   "fileUnreadable": "Không thể mở tệp này; tệp có thể bị hỏng hoặc được bảo vệ bằng mật khẩu. Hãy lưu một bản sao mới từ ứng dụng gốc rồi thử lại.",

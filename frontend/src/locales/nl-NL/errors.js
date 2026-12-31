@@ -34,6 +34,7 @@ export default {
   "maintenance": "Er is onderhoud bezig. Probeer het later opnieuw.",
   "maintenanceAt": "Er is onderhoud bezig. Naar verwachting om {time} weer beschikbaar.",
   "maintenanceOn": "Er is onderhoud bezig. Naar verwachting weer beschikbaar op {time}.",
+  "requestOutcomeUncertain": "Dit verzoek is mogelijk al verwerkt en opnieuw proberen kan opnieuw in rekening worden gebracht. Het is niet automatisch opnieuw verzonden; beslis zelf of u opnieuw wilt proberen.",
   "conflict": "Dit is elders gewijzigd, of de vorige actie loopt nog. Vernieuw en probeer het opnieuw.",
   "fileTooLarge": "Het bestand is te groot (limiet {limit}). Comprimeer of splits het en upload het opnieuw.",
   "fileUnreadable": "Dit bestand kan niet worden geopend; het is mogelijk beschadigd of met een wachtwoord beveiligd. Sla een nieuw exemplaar op vanuit de oorspronkelijke app en probeer het opnieuw.",

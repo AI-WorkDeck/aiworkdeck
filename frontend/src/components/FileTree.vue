@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="file-tree" tabindex="0" @keydown="handleKeyDown" @mousedown="focusTree" @click="focusTree">
+  <view class="file-tree" tabindex="0" @keydown="handleKeyDown" @mousedown="focusTree" @click.capture="focusTree">
 
     <!-- Modals -->
     <!-- 删除确认（单个/批量、软删/硬删）走应用内对话框 AwdDialog（showDeleteConfirmDialog
@@ -1614,12 +1614,14 @@ export default {
       return native?.type === type ? native : event
     },
     isTreeControlTarget(target) {
-      return !!target?.closest?.('input, textarea, select, button, a, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="button"], [role="dialog"], .awd-dialog-mask, .dialog-overlay, .context-menu, .tree-footer')
+      return !!target?.closest?.('input, textarea, select, button, a, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="button"], [role="dialog"], .rename-input-wrapper, .awd-dialog-mask, .dialog-overlay, .context-menu, .tree-footer')
     },
     focusTree(event) {
       if (this.createMenuOpen) return
       // A row's default mousedown can move focus back to body after our handler.
-      // Refocus on click too, without cancelling mousedown/native drag initiation.
+      // Refocus on click too, without cancelling mousedown/native drag initiation. The click is
+      // taken on the way down (capture): after the row has opened its file the keyboard belongs
+      // to the document, and taking it back then loses what is typed next (dev-board#3089).
       const e = this.treeInputEvent(event, event?.type === 'click' ? 'click' : 'mousedown')
       if (e && this.isTreeControlTarget(e.target)) return
       try {

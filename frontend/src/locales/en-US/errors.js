@@ -34,6 +34,7 @@ export default {
   "maintenance": "Under maintenance. Please try again later.",
   "maintenanceAt": "Under maintenance. Expected back at {time}.",
   "maintenanceOn": "Under maintenance. Expected back {time}.",
+  "requestOutcomeUncertain": "This request may already have been processed, and retrying could be charged again. It was not sent again automatically; please decide whether to retry.",
   "conflict": "This was changed elsewhere, or the previous action is still running. Refresh and try again.",
   "fileTooLarge": "The file is too large (limit {limit}). Compress or split it, then upload again.",
   "fileUnreadable": "This file can't be opened; it may be damaged or password-protected. Save a fresh copy from the original app and try again.",

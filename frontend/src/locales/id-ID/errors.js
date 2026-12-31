@@ -34,6 +34,7 @@ export default {
   "maintenance": "Sedang dalam pemeliharaan. Silakan coba lagi nanti.",
   "maintenanceAt": "Sedang dalam pemeliharaan. Diperkirakan kembali pukul {time}.",
   "maintenanceOn": "Sedang dalam pemeliharaan. Diperkirakan kembali {time}.",
+  "requestOutcomeUncertain": "Permintaan ini mungkin sudah diproses, dan mencoba lagi dapat dikenai biaya lagi. Permintaan tidak dikirim ulang secara otomatis; silakan tentukan sendiri apakah ingin mencoba lagi.",
   "conflict": "Ini diubah di tempat lain, atau tindakan sebelumnya masih berjalan. Segarkan lalu coba lagi.",
   "fileTooLarge": "File terlalu besar (batas {limit}). Kompres atau bagi file, lalu unggah lagi.",
   "fileUnreadable": "File ini tidak dapat dibuka; mungkin rusak atau dilindungi kata sandi. Simpan salinan baru dari aplikasi aslinya lalu coba lagi.",

@@ -470,8 +470,10 @@ public class DocInsightService {
             // 不然日志里只有一个总耗时，谁也说不清 105 秒花在哪儿（D4 现场）。
             long setup = 0L;
             String modelId = null; // 建模型之前就失败的没有模型
+            boolean websiteGateway = false;
             try {
                 ChatLanguageModel model = chatModelFactory.getAuxChatModel(java.time.Duration.ofNanos(attempt));
+                websiteGateway = ChatModelFactory.isWebsiteGateway(model);
                 modelId = chatModelFactory.modelIdOf(model);
                 setup = nanoTime.getAsLong() - startedAt;
                 Response<AiMessage> response = model.generate(List.of(UserMessage.from(
@@ -482,8 +484,9 @@ public class DocInsightService {
                 if (!parsed.valid()) {
                     // 不是 JSON / 被截断：和传输失败不同，这一块换一次也许就好了，
                     // 但它是块级问题——重试用完之后照旧继续后面的块（既有行为）。
+                    // 走网站网关时不自动重发第二次付费请求（dev-board#3172），交给用户手动点重试。
                     long elapsed = nanoTime.getAsLong() - startedAt;
-                    boolean retrying = run.tryRetry();
+                    boolean retrying = !websiteGateway && run.tryRetry();
                     if (!retrying) run.fail(DEEP_REASON_UNPARSEABLE);
                     logDeepFailure(index, total, chunk, DEEP_REASON_UNPARSEABLE,
                             attempt, setup, elapsed - setup, modelId, null, retrying);
@@ -506,7 +509,8 @@ public class DocInsightService {
                 String reason = deepFailureReason(e);
                 // 可重试类（超时、瞬时 5xx、本机暂时连不上）在服务端自己重试一次再报失败：
                 // 把重试推给用户，等于让他再等一轮并自己判断「是不是该重试」（D4 现场）。
-                boolean retrying = isRetryableDeepReason(reason) && !LlmErrorClassifier.isMaybeProcessed(e)
+                // 走网站网关时不自动重发（dev-board#3172），直接报失败供用户手动重试。
+                boolean retrying = !websiteGateway && isRetryableDeepReason(reason) && !LlmErrorClassifier.isMaybeProcessed(e)
                         && deadline - nanoTime.getAsLong() >= deepBudget.minAttemptNanos() && run.tryRetry();
                 if (!retrying) run.fail(reason);
                 logDeepFailure(index, total, chunk, reason,

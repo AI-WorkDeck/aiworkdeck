@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -970,7 +971,25 @@ public class ProjectMemberService {
         Optional<ProjectMember> memberOpt = projectMemberRepository.findByProjectIdAndUserId(projectId, userId);
         if (memberOpt.isEmpty()) return false;
         
-        String role = memberOpt.get().getRole();
+        return isClientRole(memberOpt.get().getRole());
+    }
+
+    /**
+     * 去掉这个人以客户身份参加的项目，判断与 {@link #isClient} 相同。
+     * 整批只查一次账户、一次成员表；项目多时别逐个调 isClient。
+     */
+    public List<Project> withoutClientProjects(List<Project> projects, Long userId) {
+        if (projects.isEmpty() || isAccessCodeAccount(userRepository.findById(userId).orElse(null))) return List.of();
+        Set<Long> asClient = projectMemberRepository.findByUserId(userId).stream()
+                .filter(member -> isClientRole(member.getRole()))
+                .map(ProjectMember::getProjectId)
+                .collect(Collectors.toSet());
+        return projects.stream()
+                .filter(project -> project.getUserId().equals(userId) || !asClient.contains(project.getId()))
+                .toList();
+    }
+
+    private static boolean isClientRole(String role) {
         return "CLIENT".equals(role) || "CLIENT_NAMED".equals(role) || "CLIENT_GENERIC".equals(role);
     }
 }

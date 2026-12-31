@@ -34,6 +34,7 @@ export default {
   "maintenance": "Em manutenção. Tente novamente mais tarde.",
   "maintenanceAt": "Em manutenção. Previsão de retorno às {time}.",
   "maintenanceOn": "Em manutenção. Previsão de retorno: {time}.",
+  "requestOutcomeUncertain": "Esta solicitação pode já ter sido processada, e tentar novamente pode gerar uma nova cobrança. Ela não foi reenviada automaticamente; decida você mesmo se deseja tentar novamente.",
   "conflict": "Isto foi alterado em outro lugar, ou a ação anterior ainda está em andamento. Atualize e tente novamente.",
   "fileTooLarge": "O arquivo é grande demais (limite de {limit}). Compacte ou divida o arquivo e envie novamente.",
   "fileUnreadable": "Não foi possível abrir este arquivo; ele pode estar danificado ou protegido por senha. Salve uma cópia nova a partir do aplicativo original e tente novamente.",

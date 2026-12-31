@@ -34,6 +34,7 @@ export default {
   "maintenance": "Sedang diselenggara. Sila cuba lagi kemudian.",
   "maintenanceAt": "Sedang diselenggara. Dijangka pulih pada {time}.",
   "maintenanceOn": "Sedang diselenggara. Dijangka pulih pada {time}.",
+  "requestOutcomeUncertain": "Permintaan ini mungkin sudah diproses, dan mencuba semula boleh dikenakan caj sekali lagi. Ia tidak dihantar semula secara automatik; sila tentukan sendiri sama ada ingin mencuba semula.",
   "conflict": "Ini telah diubah di tempat lain, atau tindakan sebelumnya masih berjalan. Muat semula dan cuba lagi.",
   "fileTooLarge": "Fail terlalu besar (had {limit}). Mampatkan atau pecahkan fail, kemudian muat naik semula.",
   "fileUnreadable": "Fail ini tidak dapat dibuka; mungkin rosak atau dilindungi kata laluan. Simpan salinan baharu daripada aplikasi asal dan cuba lagi.",

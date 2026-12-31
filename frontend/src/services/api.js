@@ -631,8 +631,9 @@ export function recordChatSuggestionFeedback(id, feedback) {
   return request({ url: `/api/ai/suggestions/${encodeURIComponent(id)}/feedback`, method: 'POST', data: feedback, logBody: false, accountPrompt: false });
 }
 
-export function getAiHistory(params) {
+export function getAiHistory(params, { signal } = {}) {
   return request({
+    signal,
     url: '/api/ai/history',
     method: 'GET',
     params: params

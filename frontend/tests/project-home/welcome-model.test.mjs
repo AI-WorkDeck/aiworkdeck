@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { JSDOM } from 'jsdom'
 import { parse } from '@vue/compiler-sfc'
 import { compile } from '@vue/compiler-dom'
+import { chatOpeningMethods } from '../../src/pages/project-overview/chatOpening.js'
 import * as pricing from '../../src/utils/modelPricing.js'
 import * as processing from '../../src/utils/modelProcessing.js'
 
@@ -20,6 +21,12 @@ function component(file, bindings) {
   const result = new Function(...Object.keys(bindings), script)(...Object.values(bindings))
   result.render = new Function('Vue', compile(descriptor.template.content, { mode: 'function' }).code)(Vue)
   return result
+}
+/** 工作台里欢迎页提问走的两个方法，照产品代码取 */
+function welcomeStart() {
+  const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  const from = page.indexOf('    async handleWelcomeStartChat('), end = page.indexOf('\n    },', page.indexOf('    async startChatFromWelcome(')) + 7
+  return { ...chatOpeningMethods, ...new Function(`return {${page.slice(from, end)}}`)() }
 }
 const dropdown = component('../../src/components/ModelSelectorDropdown.vue', pricing)
 const models = [{ id: 'model-a', name: 'Model A', vendor: 'Vendor', vision: true }, { id: 'model-b', name: 'Model B', vendor: 'Vendor', vision: false }]
@@ -68,17 +75,14 @@ test('default is not overridden; retired stored model displays server fallback',
   assert.equal(vm.explicitModel, null)
 })
 test('host applies selected model before sending, including entry without prompt', async () => {
-  const source = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
-  const body = source.match(/async handleWelcomeStartChat\(payload = \{\}\) \{([\s\S]*?)\n    \},/)[1]
-  const handle = new Function(`return async function(payload = {}) {${body}}`)()
   const calls = []
-  const vm = { switchViewMode: async () => true, $nextTick: async () => {}, $refs: { chatInterface: {
+  const vm = { ...welcomeStart(), switchViewMode: async () => true, $nextTick: async () => {}, $refs: { chatInterface: {
     selectModel: model => calls.push(['select', model.id]), sendQuickPrompt: prompt => calls.push(['send', prompt]),
   } } }
-  await handle.call(vm, { prompt: 'hello', model: models[1] })
+  await vm.handleWelcomeStartChat({ prompt: 'hello', model: models[1] })
   assert.deepEqual(calls, [['select', 'model-b'], ['send', 'hello']])
   calls.length = 0
-  await handle.call(vm, { model: models[1] })
+  await vm.handleWelcomeStartChat({ model: models[1] })
   assert.deepEqual(calls, [['select', 'model-b']])
 })
 
@@ -101,10 +105,8 @@ test('real Vue parent ref exposes production model selection before welcome send
   app.mount(root)
   try {
     assert.equal(typeof child.value.selectModel, 'function', 'Production expose must make selectModel reachable through the real Vue parent ref')
-    const host = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
-    const body = host.match(/async handleWelcomeStartChat\(payload = \{\}\) \{([\s\S]*?)\n    \},/)[1]
-    const handle = new Function(`return async function(payload = {}) {${body}}`)()
-    await handle.call({ switchViewMode: async () => true, $nextTick: Vue.nextTick, $refs: { chatInterface: child.value } }, { prompt: 'hello', model: models[1] })
+    const host = { ...welcomeStart(), switchViewMode: async () => true, $nextTick: Vue.nextTick, $refs: { chatInterface: child.value } }
+    await host.handleWelcomeStartChat({ prompt: 'hello', model: models[1] })
     assert.deepEqual(calls, [['model-b', 'hello']])
     assert.deepEqual(persisted, ['model-b'])
     await Vue.nextTick()

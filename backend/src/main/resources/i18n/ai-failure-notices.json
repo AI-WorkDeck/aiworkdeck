@@ -438,5 +438,27 @@
     "th-TH": "> คำขออาจได้รับการประมวลผลแล้ว โปรดรีเฟรชเพื่อตรวจสอบก่อนตัดสินใจว่าจะลองอีกครั้งหรือไม่",
     "tr-TR": "> İstek zaten işlenmiş olabilir. Yeniden deneyip denemeyeceğinize karar vermeden önce yenileyip kontrol edin.",
     "vi-VN": "> Yêu cầu có thể đã được xử lý. Hãy làm mới để kiểm tra trước khi quyết định có thử lại hay không."
+  },
+  "requestOutcomeUncertain": {
+    "en-US": "> This request may already have been processed, and retrying could be charged again. It was not sent again automatically; please decide whether to retry.",
+    "zh-CN": "> 这次请求可能已经处理过，重试可能会再计一次费。系统没有自动重发，请自行决定是否重试。",
+    "ar-SA": "> ربما تمت معالجة هذا الطلب بالفعل، وقد تؤدي إعادة المحاولة إلى احتساب رسوم مرة أخرى. لم يُعد إرساله تلقائيًا؛ يرجى أن تقرر بنفسك ما إذا كنت تريد إعادة المحاولة.",
+    "de-DE": "> Diese Anfrage wurde möglicherweise bereits verarbeitet, und ein erneuter Versuch könnte erneut berechnet werden. Sie wurde nicht automatisch noch einmal gesendet; bitte entscheiden Sie selbst, ob Sie es erneut versuchen möchten.",
+    "el-GR": "> Αυτό το αίτημα ενδέχεται να έχει ήδη υποβληθεί σε επεξεργασία και η επανάληψη μπορεί να χρεωθεί ξανά. Δεν εστάλη ξανά αυτόματα· αποφασίστε εσείς αν θέλετε να δοκιμάσετε ξανά.",
+    "es-ES": "> Es posible que esta solicitud ya se haya procesado y volver a intentarlo podría generar un nuevo cobro. No se ha reenviado automáticamente; decide tú si deseas reintentar.",
+    "fr-FR": "> Cette requête a peut-être déjà été traitée, et réessayer pourrait entraîner une nouvelle facturation. Elle n’a pas été renvoyée automatiquement ; à vous de décider si vous souhaitez réessayer.",
+    "hi-IN": "> हो सकता है कि यह अनुरोध पहले ही संसाधित हो चुका हो, और दोबारा प्रयास करने पर फिर से शुल्क लग सकता है। इसे स्वचालित रूप से दोबारा नहीं भेजा गया है; कृपया स्वयं तय करें कि फिर से प्रयास करना है या नहीं।",
+    "id-ID": "> Permintaan ini mungkin sudah diproses, dan mencoba lagi dapat dikenai biaya lagi. Permintaan tidak dikirim ulang secara otomatis; silakan tentukan sendiri apakah ingin mencoba lagi.",
+    "it-IT": "> Questa richiesta potrebbe essere già stata elaborata e riprovare potrebbe comportare un nuovo addebito. Non è stata reinviata automaticamente; decidi tu se riprovare.",
+    "ja-JP": "> このリクエストはすでに処理されている可能性があり、再試行すると再度課金される場合があります。自動的な再送信は行っていませんので、再試行するかどうかご自身でご判断ください。",
+    "ko-KR": "> 이 요청은 이미 처리되었을 수 있으며, 다시 시도하면 요금이 한 번 더 청구될 수 있습니다. 자동으로 다시 보내지 않았으니 재시도 여부를 직접 결정해 주세요.",
+    "ms-MY": "> Permintaan ini mungkin sudah diproses, dan mencuba semula boleh dikenakan caj sekali lagi. Ia tidak dihantar semula secara automatik; sila tentukan sendiri sama ada ingin mencuba semula.",
+    "nl-NL": "> Dit verzoek is mogelijk al verwerkt en opnieuw proberen kan opnieuw in rekening worden gebracht. Het is niet automatisch opnieuw verzonden; beslis zelf of u opnieuw wilt proberen.",
+    "pt-BR": "> Esta solicitação pode já ter sido processada, e tentar novamente pode gerar uma nova cobrança. Ela não foi reenviada automaticamente; decida você mesmo se deseja tentar novamente.",
+    "ru-RU": "> Этот запрос, возможно, уже был обработан, и повторная попытка может привести к повторному списанию. Запрос не отправлялся повторно автоматически — решите сами, стоит ли повторять попытку.",
+    "th-TH": "> คำขอนี้อาจได้รับการประมวลผลไปแล้ว และการลองใหม่อาจถูกเรียกเก็บเงินอีกครั้ง ระบบไม่ได้ส่งซ้ำให้อัตโนมัติ โปรดตัดสินใจด้วยตนเองว่าจะลองใหม่หรือไม่",
+    "tr-TR": "> Bu istek zaten işlenmiş olabilir ve yeniden denemek tekrar ücretlendirilmesine yol açabilir. Otomatik olarak yeniden gönderilmedi; yeniden deneyip denemeyeceğinize lütfen kendiniz karar verin.",
+    "vi-VN": "> Yêu cầu này có thể đã được xử lý, và việc thử lại có thể bị tính phí thêm một lần nữa. Hệ thống không tự động gửi lại; vui lòng tự quyết định xem có thử lại hay không.",
+    "zh-TW": "> 這次請求可能已經處理過，重試可能會再計一次費。系統沒有自動重發，請自行決定是否重試。"
   }
 }

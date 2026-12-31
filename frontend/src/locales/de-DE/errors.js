@@ -34,6 +34,7 @@ export default {
   "maintenance": "Wartungsarbeiten. Bitte versuchen Sie es später erneut.",
   "maintenanceAt": "Wartungsarbeiten. Voraussichtlich ab {time} wieder verfügbar.",
   "maintenanceOn": "Wartungsarbeiten. Voraussichtlich ab {time} wieder verfügbar.",
+  "requestOutcomeUncertain": "Diese Anfrage wurde möglicherweise bereits verarbeitet, und ein erneuter Versuch könnte erneut berechnet werden. Sie wurde nicht automatisch noch einmal gesendet; bitte entscheiden Sie selbst, ob Sie es erneut versuchen möchten.",
   "conflict": "Dies wurde an anderer Stelle geändert, oder die vorherige Aktion läuft noch. Aktualisieren Sie und versuchen Sie es erneut.",
   "fileTooLarge": "Die Datei ist zu groß (Limit {limit}). Komprimieren oder teilen Sie sie und laden Sie sie erneut hoch.",
   "fileUnreadable": "Diese Datei lässt sich nicht öffnen; sie ist möglicherweise beschädigt oder passwortgeschützt. Speichern Sie in der Originalanwendung eine neue Kopie und versuchen Sie es erneut.",

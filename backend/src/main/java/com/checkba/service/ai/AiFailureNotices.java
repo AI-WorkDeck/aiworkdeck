@@ -55,6 +55,13 @@ public final class AiFailureNotices {
      * @param kind 可为 null（拿不到分类的路径）
      */
     static String keyFor(LlmErrorClassifier.Kind kind, Throwable err) {
+        return keyFor(kind, err, false);
+    }
+
+    /**
+     * @param websiteGateway true when the failing request went through our website AI gateway (dev-board#3172)
+     */
+    static String keyFor(LlmErrorClassifier.Kind kind, Throwable err, boolean websiteGateway) {
         com.checkba.service.ai.own.OwnAiException own = LlmErrorClassifier.findOwnAi(err);
         if (own != null) {
             return switch (own.reason()) {
@@ -76,6 +83,12 @@ public final class AiFailureNotices {
             if (t instanceof com.checkba.service.account.AccountException a && com.checkba.service.ServerMaintenance.REASON.equals(a.getReason())) return "maintenance";
             if (t instanceof com.checkba.service.account.AccountException a
                     && com.checkba.service.account.AccountException.REASON_MAYBE_PROCESSED.equals(a.getReason())) return "maybeProcessed";
+        }
+        // 官网网关在请求可能已收下后断开或超时（dev-board#3172）：提醒用户可能已计费、自行决定是否重试。
+        // 还没发出去就失败的（没网/DNS/连接被拒/握手失败/建连超时）仍落到 networkUnreachable。
+        if (websiteGateway ? LlmErrorClassifier.isWebsiteGatewayUncertainFailure(err)
+                : LlmErrorClassifier.isGatewayUncertainOutcome(err)) {
+            return REQUEST_OUTCOME_UNCERTAIN;
         }
         LlmErrorClassifier.Kind k = kind != null ? kind : LlmErrorClassifier.classify(err);
         String raw = err == null || err.getMessage() == null ? "" : err.getMessage();
@@ -154,6 +167,9 @@ public final class AiFailureNotices {
 
     /** 这台服务器没有配置任何模型（dev-board#2611）。 */
     public static final String MODEL_NOT_CONFIGURED = "modelNotConfigured";
+
+    /** 官网网关在请求可能已被上游收下后断开或超时（dev-board#3172）。 */
+    public static final String REQUEST_OUTCOME_UNCERTAIN = "requestOutcomeUncertain";
 
     /** 用过「只用本机 AI」的知识库笔记的对话，不能换成云端模型继续（dev-board#3009）。 */
     static final String LOCAL_ONLY_CHAT = "localOnlyChat";

@@ -34,6 +34,7 @@ export default {
   "maintenance": "正在维护，稍后恢复",
   "maintenanceAt": "正在维护，预计 {time} 恢复",
   "maintenanceOn": "正在维护，预计 {time} 恢复",
+  "requestOutcomeUncertain": "这次请求可能已经处理过，重试可能会再计一次费。系统没有自动重发，请自行决定是否重试。",
   "conflict": "内容在别处被改过，或上一个操作还没结束。请刷新后再试。",
   "fileTooLarge": "文件太大，超过了上限 {limit}。请压缩或拆分后再上传。",
   "fileUnreadable": "这个文件打不开，可能已损坏或设了密码。请用原程序另存一份再试。",

@@ -34,6 +34,7 @@ export default {
   "maintenance": "Maintenance en cours. Veuillez réessayer plus tard.",
   "maintenanceAt": "Maintenance en cours. Retour prévu à {time}.",
   "maintenanceOn": "Maintenance en cours. Retour prévu : {time}.",
+  "requestOutcomeUncertain": "Cette requête a peut-être déjà été traitée, et réessayer pourrait entraîner une nouvelle facturation. Elle n’a pas été renvoyée automatiquement ; à vous de décider si vous souhaitez réessayer.",
   "conflict": "Cet élément a été modifié ailleurs, ou l’action précédente est toujours en cours. Actualisez, puis réessayez.",
   "fileTooLarge": "Le fichier est trop volumineux (limite : {limit}). Compressez-le ou découpez-le, puis importez-le à nouveau.",
   "fileUnreadable": "Ce fichier ne peut pas être ouvert ; il est peut-être endommagé ou protégé par un mot de passe. Enregistrez une nouvelle copie depuis l’application d’origine, puis réessayez.",

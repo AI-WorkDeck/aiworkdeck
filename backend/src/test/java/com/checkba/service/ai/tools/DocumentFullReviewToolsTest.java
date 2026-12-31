@@ -202,4 +202,44 @@ class DocumentFullReviewToolsTest {
         assertEquals(List.of(0), chunks.get(0));
         assertEquals(List.of(1), chunks.get(1));
     }
+
+    @Test
+    @DisplayName("dev-board#3172 Item 5：全文审查走网站网关时单块失败或空回只派 1 次并标在 coverage.failed；直连仍派 2 次")
+    void websiteGatewayFailedChunkStopsAtOneDispatchWhileDirectKeepsTwoAttempts() throws Exception {
+        List<String> ps = List.of("第一条 甲方义务。", "第二条 乙方义务。");
+
+        // 1) Website gateway failure -> 1 dispatch only, coverage.complete=false and failed lists chunk 1
+        var gwFailCalls = new java.util.concurrent.atomic.AtomicInteger();
+        SubAgentService gwFail = Mockito.mock(SubAgentService.class);
+        when(gwFail.dispatch(anyString(), anyString(), anyList(), any())).thenAnswer(inv -> {
+            gwFailCalls.incrementAndGet();
+            return SubAgentResult.failure("s1", "HTTP 503", List.of(), 0).withWebsiteGateway(true);
+        });
+        JsonNode gwOut = JSON.readTree(new DocumentFullReviewTools(bridge(ps), gwFail).doc_review_full_text("审查"));
+        assertEquals(1, gwFailCalls.get(), "website gateway chunk failure must dispatch once only");
+        assertFalse(gwOut.path("coverage").path("complete").asBoolean());
+        assertEquals(1, gwOut.path("coverage").path("failed").size());
+
+        // 2) Website gateway blank success -> 1 dispatch only
+        var gwBlankCalls = new java.util.concurrent.atomic.AtomicInteger();
+        SubAgentService gwBlank = Mockito.mock(SubAgentService.class);
+        when(gwBlank.dispatch(anyString(), anyString(), anyList(), any())).thenAnswer(inv -> {
+            gwBlankCalls.incrementAndGet();
+            return SubAgentResult.success("s2", "   ", List.of(), 1).withWebsiteGateway(true);
+        });
+        JsonNode gwBlankOut = JSON.readTree(new DocumentFullReviewTools(bridge(ps), gwBlank).doc_review_full_text("审查"));
+        assertEquals(1, gwBlankCalls.get(), "website gateway blank chunk must dispatch once only");
+        assertFalse(gwBlankOut.path("coverage").path("complete").asBoolean());
+
+        // 3) Direct channel (websiteGateway=false) -> still retries once (2 dispatches total)
+        var directCalls = new java.util.concurrent.atomic.AtomicInteger();
+        SubAgentService direct = Mockito.mock(SubAgentService.class);
+        when(direct.dispatch(anyString(), anyString(), anyList(), any())).thenAnswer(inv -> {
+            directCalls.incrementAndGet();
+            return SubAgentResult.failure("s3", "HTTP 503", List.of(), 0);
+        });
+        JsonNode directOut = JSON.readTree(new DocumentFullReviewTools(bridge(ps), direct).doc_review_full_text("审查"));
+        assertEquals(2, directCalls.get(), "direct channel chunk failure keeps 2 dispatches");
+        assertFalse(directOut.path("coverage").path("complete").asBoolean());
+    }
 }

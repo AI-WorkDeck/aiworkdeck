@@ -104,20 +104,44 @@ public interface ProjectAiMessageRepository extends JpaRepository<ProjectAiMessa
         return findScopedConversationSummaries(projectId, userId, null);
     }
 
-    @org.springframework.data.jpa.repository.Query(
+    /** 上面那几列；按项目取与按编号取共用。 */
+    String CONVERSATION_SUMMARY_SELECT =
         "SELECT m.conversationId, MAX(m.createdAt), " +
         "(SELECT m2.content FROM ProjectAiMessage m2 WHERE m2.conversationId = m.conversationId ORDER BY m2.createdAt DESC LIMIT 1), " +
         "(SELECT m3.conversationTitle FROM ProjectAiMessage m3 WHERE m3.conversationId = m.conversationId AND m3.conversationTitle IS NOT NULL ORDER BY m3.createdAt ASC LIMIT 1), " +
         "(SELECT m4.content FROM ProjectAiMessage m4 WHERE m4.conversationId = m.conversationId AND m4.role = 'USER' ORDER BY m4.createdAt ASC LIMIT 1), " +
         "(SELECT m6.sourceChannel FROM ProjectAiMessage m6 WHERE m6.conversationId = m.conversationId ORDER BY m6.createdAt ASC LIMIT 1), " +
         "(SELECT m7.conversationPinned FROM ProjectAiMessage m7 WHERE m7.conversationId = m.conversationId AND m7.conversationPinned IS NOT NULL ORDER BY m7.createdAt ASC LIMIT 1), " +
-        "(SELECT m8.parentConversationId FROM ProjectAiMessage m8 WHERE m8.conversationId = m.conversationId ORDER BY m8.createdAt ASC LIMIT 1) " +
+        "(SELECT m8.parentConversationId FROM ProjectAiMessage m8 WHERE m8.conversationId = m.conversationId ORDER BY m8.createdAt ASC LIMIT 1) ";
+
+    @org.springframework.data.jpa.repository.Query(CONVERSATION_SUMMARY_SELECT +
         "FROM ProjectAiMessage m WHERE m.projectId = :projectId AND m.userId = :userId " +
         "AND ((:scope IS NULL AND NOT EXISTS (SELECT s.id FROM ProjectAiMessage s WHERE s.conversationId = m.conversationId AND s.conversationScope IS NOT NULL)) " +
         "OR (:scope IS NOT NULL AND EXISTS (SELECT s.id FROM ProjectAiMessage s WHERE s.conversationId = m.conversationId AND s.conversationScope = :scope))) " +
         "GROUP BY m.conversationId ORDER BY MAX(m.createdAt) DESC")
     List<Object[]> findScopedConversationSummaries(@org.springframework.data.repository.query.Param("projectId") Long projectId, @org.springframework.data.repository.query.Param("userId") Long userId,
             @org.springframework.data.repository.query.Param("scope") String scope);
+
+    /**
+     * 跨项目的对话清单第一步：本人在这些项目里有哪些普通对话。只取编号、时间和置顶，不碰正文；
+     * 要显示的那几条再用 {@link #findConversationSummariesByIds} 取。projectIds 为空时别调。
+     *
+     * Returns: [projectId, conversationId, updatedAt, pinned（1/0）]，最近活跃在前
+     */
+    @org.springframework.data.jpa.repository.Query(
+        "SELECT m.projectId, m.conversationId, MAX(m.createdAt), MAX(CASE WHEN m.conversationPinned = true THEN 1 ELSE 0 END) " +
+        "FROM ProjectAiMessage m WHERE m.projectId IN :projectIds AND m.userId = :userId AND m.conversationId IS NOT NULL " +
+        "GROUP BY m.projectId, m.conversationId HAVING MAX(m.conversationScope) IS NULL " +
+        "ORDER BY MAX(m.createdAt) DESC, m.conversationId DESC")
+    List<Object[]> findConversationHeads(@org.springframework.data.repository.query.Param("projectIds") java.util.Collection<Long> projectIds,
+            @org.springframework.data.repository.query.Param("userId") Long userId);
+
+    /** 跨项目的对话清单第二步：列与 {@link #findConversationSummaries} 完全一致，按编号取。conversationIds 为空时别调。 */
+    @org.springframework.data.jpa.repository.Query(CONVERSATION_SUMMARY_SELECT +
+        "FROM ProjectAiMessage m WHERE m.conversationId IN :conversationIds AND m.userId = :userId " +
+        "GROUP BY m.conversationId ORDER BY MAX(m.createdAt) DESC")
+    List<Object[]> findConversationSummariesByIds(@org.springframework.data.repository.query.Param("conversationIds") java.util.Collection<String> conversationIds,
+            @org.springframework.data.repository.query.Param("userId") Long userId);
 
     /**
      * 会话内容检索（patrol 20261202-0450）：本人在本项目里、用户问句或助手回答（content /
