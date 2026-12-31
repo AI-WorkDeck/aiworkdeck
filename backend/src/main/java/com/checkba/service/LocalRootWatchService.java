@@ -89,6 +89,7 @@ public class LocalRootWatchService {
         long generation;
         long reconcileGeneration;
         long burstStartNanos;
+        int followUps;
     }
 
     private final Map<Long, WatchState> watchers = new ConcurrentHashMap<>();
@@ -96,6 +97,8 @@ public class LocalRootWatchService {
     /** Projects whose pending reconcile registers files the app itself has just written. */
     private final java.util.Set<Long> owed = ConcurrentHashMap.newKeySet();
     private volatile boolean reconciling;
+    /** How many more reconciles one request is followed by while each still finds something to change. */
+    private static final int MAX_FOLLOW_UPS = 5;
     private final AtomicBoolean startupScheduled = new AtomicBoolean();
     private volatile Future<?> startupTask;
     private volatile boolean closing;
@@ -333,6 +336,20 @@ public class LocalRootWatchService {
         if (state == null) return;
         synchronized (state) {
             if (closing || state.deleted || !state.registered) return;
+            state.followUps = 0;
+            scheduleReconcile(projectId);
+            owed.add(projectId);
+        }
+    }
+
+    /**
+     * A reconcile that ran beside the request can leave duplicate rows; the next one clears them and registers those
+     * files again (dev-board#3144). So the request is done with once a reconcile changes nothing, or after a few tries.
+     */
+    private void followUp(long projectId, WatchState state) {
+        synchronized (state) {
+            if (closing || state.deleted || !state.registered || state.followUps >= MAX_FOLLOW_UPS) return;
+            state.followUps++;
             scheduleReconcile(projectId);
             owed.add(projectId);
         }
@@ -360,18 +377,20 @@ public class LocalRootWatchService {
             long elapsedMs = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, nowNanos - state.burstStartNanos));
             long delayMs = Math.max(0L, Math.min(DEBOUNCE_MILLIS, MAX_DEBOUNCE_MILLIS - elapsedMs));
             ScheduledFuture<?> prev = pending.put(projectId, executor.schedule(() -> {
+                boolean wasOwed;
                 synchronized (state) {
                     if (closing || state.deleted || state.generation != generation
                             || state.reconcileGeneration != reconcileGeneration) return;
                     state.burstStartNanos = 0L;
                     reconciling = true;
-                    owed.remove(projectId);
+                    wasOwed = owed.remove(projectId);
                     pending.remove(projectId);
                 }
                 try {
                     LocalProjectService.ReconcileResult r;
                     try {
                         r = localProjectService.reconcileProject(projectId);
+                        if (wasOwed && r.changed() > 0) followUp(projectId, state);
                     } finally {
                         reconciling = false;
                     }
