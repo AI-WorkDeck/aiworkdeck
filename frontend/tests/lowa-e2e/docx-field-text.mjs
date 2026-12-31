@@ -4,6 +4,7 @@
 // no mark of ours stays in a saved file, F9 is one undo step, a reference follows its target when
 // all revisions are resolved, and what the opened file already had never stops a save.
 //   npm run build:zetaoffice && LOWA_ENGINE_DIR=... npm run test:lowa-field-text [-- --only <words>]
+import fs from 'node:fs'
 import JSZip from 'jszip'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 import { holdFields } from '../../src/utils/docxFieldText.js'
@@ -77,6 +78,7 @@ try {
   let baseline
   const open = async bytes => {
     baseline = await readDocxBaseline(bytes)
+    found = new Map()
     must((await call('load_document', { name: 't.docx', bytes: await holdFields(bytes), authorName: '乙' })).success, 'not opened')
   }
   const save = async () => {
@@ -88,12 +90,53 @@ try {
     const found = await call('find_text_locations', { keyword: from })
     must((await call('replace_at_position', { anchor: found.matches[0].anchorId, newText: to, __agent: true })).success, 'not changed: ' + from)
   }
-  const f9 = async () => {
+  // As a person does it: by the time of the key press the focus has gone from the canvas to the input box.
+  const wait = ms => new Promise(r => setTimeout(r, ms))
+  const input = () => page.waitForFunction(() => document.activeElement?.tagName === 'INPUT', { timeout: 5000 })
+  // Finding words puts bookmarks in the document, an undo step each: a test that counts its steps finds them first.
+  let found = new Map()
+  const find = async words => {
+    if (!found.has(words)) found.set(words, (await call('find_text_locations', { keyword: words })).matches?.[0]?.anchorId)
+    return found.get(words)
+  }
+  const select = words => async () => must((await call('set_selection', { anchor: await find(words) })).success, 'not selected: ' + words)
+  // A mouse click right behind the words. The caret the engine reports can be some pixels off the screen (its own
+  // toolbars): the click is repeated by as much as it missed.
+  let clicked = null
+  const behind = words => async () => {
+    let x = 0, y = 0, before = ''
+    for (let i = 0; i < 6; i++) {
+      await select(words)()
+      await wait(600) // or the next click counts as a double click
+      const seen = await call('get_cursor_rect', { selectionRects: true }), goal = seen.selectionRects?.end || seen.nativeCaret
+      const at = await page.evaluate((c, x, y) => {
+        const r = document.querySelector('#qtcanvas').getBoundingClientRect(), s = r.width / c.frameWidth
+        return { x: r.left + x * s, y: r.top + Math.max(0, r.height - c.frameHeight * s) + y * s }
+      }, goal, goal.x + x, goal.y + goal.height / 2 + y)
+      await page.mouse.click(at.x, at.y)
+      clicked = at
+      await wait(300)
+      const caret = (await call('get_cursor_rect')).nativeCaret, dx = goal.x - caret.x, dy = goal.y - caret.y
+      before = (await call('get_cursor_context', { radius: 20 })).before
+      if (Math.abs(dx) < 2 && Math.abs(dy) < 2 && (!before || before.endsWith(words) || before.endsWith('\n'))) return // a result in a cell is not in `before`
+      if (Math.abs(dy) < 2) x += dx // on another line dx says nothing
+      y += dy
+    }
+    throw new Error(`no click behind ${words}, the last one came behind ${before}`)
+  }
+  const press = async (...keys) => { await input(); await wait(300); for (const key of keys) { await page.keyboard.down(key) } for (const key of keys.reverse()) await page.keyboard.up(key); await wait(300) }
+  // `place` puts the caret or the selection where F9 is to work.
+  const f9 = async place => {
     await page.click('#qtcanvas')
+    await input()
+    await place()
+    await input()
+    await wait(600)
     await page.keyboard.press('F9')
-    await new Promise(r => setTimeout(r, 800))
+    await wait(800)
     await call('get_ui_state')
   }
+  const all = async () => { await behind('别的')(); must((await call('ui_command', { name: 'select_all' })).success, 'not all selected') }
   const check = async (name, fn) => {
     if (!name.includes(only)) return
     try { await fn(); console.log('PASS ' + name) } catch (e) { failed++; console.log('FAIL ' + name + '\n      ' + e.message) }
@@ -129,17 +172,35 @@ try {
   await check('F9 works on a formula without a space in front of its code', async () => {
     await open(await docx(written['table formula'][0]))
     await change('100', '500')
-    await f9()
+    await f9(behind('301'))
+    must((await save()).words.includes('700'), 'the sum is not 700')
+  })
+
+  await check('F9 with the focus on the canvas, right after the click, updates too', async () => {
+    await open(await docx(written['table formula'][0]))
+    await change('100', '500')
+    await behind('301')()
+    await page.focus('#qtcanvas')
+    await page.keyboard.press('F9')
+    await new Promise(r => setTimeout(r, 800))
+    must((await save()).words.includes('700'), 'the sum is not 700')
+  })
+  await check('F9 in the margin view of revisions updates, and the view stays', async () => {
+    await open(await docx(written['table formula'][0]))
+    await change('100', '500')
+    must((await call('set_revision_view', { mode: 'margin' })).mode === 'margin', 'no margin view')
+    await f9(behind('301'))
     must((await save()).words.includes('700'), 'the sum is not 700')
   })
 
   // ---- M2: F9 is one undo step ----
   await check('one undo takes back one F9, one redo brings it again', async () => {
     await open(await docx(table([...amounts, [text('合计'), field(' =SUM(ABOVE) ', '300')]]) + p(text('间隔')) + table([[text('丙'), text('1')], [text('合计'), field(' =SUM(ABOVE) ', '9')]]) + other))
+    await find('别的')
     await change('100', '500')
     const sums = async () => { const { words } = await save(); return [words[1], words[5], words[9 + 1]] }
     same(await sums(), ['500', '300', '9'], 'before F9')
-    await f9()
+    await f9(all)
     same(await sums(), ['500', '700', '1'], 'after F9')
     await call('undo')
     same(await sums(), ['500', '300', '9'], 'after one undo')
@@ -150,13 +211,118 @@ try {
     same(await sums(), ['100', '300', '9'], 'after two undos')
   })
 
+  // ---- F9 is for the place of the caret or the selection, as in Word ----
+  const mixed = () => docx(
+    table([[text('甲'), text('100')], [text('乙'), text('200')], [text('合计'), field(' =SUM(ABOVE) ', '300')], [text('平均'), field(' =AVERAGE(B1:B2) ', '150')]]) +
+    p(text('签订日期：') + field(' DATE \\@ &quot;yyyy&quot; ', '2019')) +
+    p(named(2, '_Ref200', text('第六条 付款'))) +
+    p(text('手打编号：') + field(' REF _Ref200 \\h ', '6.2') + text('；')) +
+    p(text('再次引用：') + field(' REF _Ref200 \\h ', '6.3') + text('；')) +
+    p(text('图') + field(' SEQ 图 \\* ARABIC ', '8') + text('示意')) +
+    table([[text('丙'), text('1')], [text('小计'), field(' =SUM(ABOVE) ', '9')]]) + other)
+  const year = String(new Date().getFullYear())
+  // [what is selected, the words that change: from, to]
+  const places = {
+    'the caret in a sum': [behind('300'), [['300', '700']]],
+    'the caret in the words before a date': [behind('签订'), []],
+    'the caret before a date': [behind('签订日期：'), [['签订日期：2019', '签订日期：' + year]]],
+    'the caret before a reference': [behind('手打编号：'), [['手打编号：6.2；', '手打编号：第六条 付款；']]],
+    'the caret in plain words': [behind('别的'), []],
+    'the caret in another cell of the table': [behind('平均'), []],
+    'two cells of a table': [async () => { await behind('300')(); await press('Shift', 'ArrowDown') }, [['300', '700'], ['150', '350']]],
+    'words without a field': [select('签订日期'), []],
+    'words with a date in them': [async () => { await behind('签')(); for (let i = 0; i < 6; i++) await press('Shift', 'ArrowRight') }, [['签订日期：2019', '签订日期：' + year]]],
+    'the caret before the number of a figure': [behind('图'), [['图8示意', '图1示意']]],
+    'everything': [all, [['300', '700'], ['150', '350'], ['签订日期：2019', '签订日期：' + year], ['手打编号：6.2；', '手打编号：第六条 付款；'], ['再次引用：6.3；', '再次引用：第六条 付款；'], ['图8示意', '图1示意'], ['9', '1']]],
+  }
+  for (const [name, [place, changes]] of Object.entries(places)) await check('F9 updates only what is at the place: ' + name, async () => {
+    const bytes = await mixed(), edited = (await read(bytes)).words.map(w => w === '100' ? '500' : w)
+    await open(bytes)
+    await change('100', '500')
+    same((await save()).words, edited, 'before F9')
+    await f9(place)
+    const expected = edited.map(w => changes.find(([from]) => from === w)?.[1] ?? w)
+    const { words } = await save()
+    same(words, expected, 'after F9')
+    if (changes.length) {
+      await call('undo')
+      same((await save()).words, edited, 'after one undo')
+      await call('redo')
+      same((await save()).words, expected, 'after one redo')
+    }
+    // Saved, closed and opened again: the new words are there, and nothing moves by itself.
+    const saved = await call('export_document', { name: 't.docx', fileType: 'docx' })
+    const file = (await guardDocxExport(saved, { baseline, log() {} })).bytes
+    await open(file)
+    await call('get_ui_state')
+    same((await save()).words, expected, 'after it was opened again')
+  })
+  await check('F9 on numbers of figures and tables: one the engine cannot count keeps its text', async () => {
+    const number = (label, code, was, words) => p(text(label) + field(code, was) + text(words))
+    await open(await docx(number('图', ' SEQ 图 \\* ARABIC ', '8', '甲') + number('图', ' SEQ 图 ', '9', '乙') + number('图', ' SEQ 图 \\* ARABIC ', '9', '丙') + number('表', 'SEQ 表', '7', '丁') + other))
+    await f9(all)
+    same((await save()).words, ['图1甲', '图9乙', '图2丙', '表7丁', '别的段落'], 'numbers')
+  })
+  await check('F9 in a document that is only for reading changes nothing', async () => {
+    const bytes = await mixed()
+    must((await call('load_document', { name: 't.dotx', bytes: await holdFields(bytes) })).readOnlyReason, 'not read-only')
+    must((await call('ui_command', { name: 'update_fields' })).code === 'FORMAT_READ_ONLY', 'not refused')
+    await page.focus('#qtcanvas')
+    await call('ui_command', { name: 'select_all' })
+    await page.keyboard.press('F9')
+    await wait(800)
+    must(JSON.stringify(await call('get_document_text', {})).includes('签订日期：2019'), 'the date has changed')
+  })
+  for (const type of ['xlsx', 'pptx']) await check('F9 does nothing in ' + type, async () => {
+    const blank = fs.readFileSync(new URL(`../../../backend/src/main/resources/new-document/blank-${type === 'xlsx' ? 'a4' : '16x9'}.${type}`, import.meta.url))
+    must((await call('load_document', { name: 't.' + type, bytes: blank })).success, 'not opened')
+    must((await call('ui_command', { name: 'update_fields' })).skipped, 'not skipped')
+  })
+  await check('F9 on one reference after another: every undo takes back its own', async () => {
+    await open(await mixed())
+    await find('手打编号：')
+    await find('再次引用：')
+    const refs = async () => (await save()).words.filter(w => /引用|手打/.test(w)).map(w => w.split('：')[1])
+    await f9(behind('手打编号：'))
+    await f9(behind('再次引用：'))
+    same(await refs(), ['第六条 付款；', '第六条 付款；'], 'after two F9')
+    await call('undo')
+    same(await refs(), ['第六条 付款；', '6.3；'], 'after one undo')
+    await call('undo')
+    same(await refs(), ['6.2；', '6.3；'], 'after two undos')
+    await call('redo')
+    same(await refs(), ['第六条 付款；', '6.3；'], 'after one redo')
+  })
+
   await check('a save leaves what was undone ready for redo, with references in the file', async () => {
-    await open(await docx(p(named(2, '_Ref200', text('第六条 付款'))) + p(text('手打编号：') + field(' REF _Ref200 \\h ', '6.2')) + p(text('单价')) + p(text('100')) + other))
+    await open(await mixed())
     await change('100', '500')
     await call('undo')
     must((await save()).words.includes('100'), 'not undone')
     must((await call('redo')).success, 'nothing to redo')
     must((await save()).words.includes('500'), 'not redone')
+  })
+
+  // Finding words leaves bookmarks, and a save with those in the file locks the undo list anyway: so the place is
+  // clicked in a file opened anew.
+  for (const [what, words, old] of [['table formula', '301', '301'], ['date', '签订日期：', '签订日期：2019'], ['reference', '手打编号：', '手打编号：6.2']]) await check(`a save after undoing F9 leaves the update ready for redo: ${what}`, async () => {
+    const bytes = await docx(table([[text('甲'), text('100')], [text('乙'), text('200')], [text('合计'), field(' =SUM(ABOVE) ', '301')]]) +
+      p(text('签订日期：') + field(' DATE \\@ &quot;yyyy&quot; ', '2019')) + p(named(2, '_Ref200', text('第六条'))) + p(text('手打编号：') + field(' REF _Ref200 \\h ', '6.2')) + other)
+    await open(bytes)
+    await behind(words)()
+    const at = clicked
+    await open(bytes)
+    await wait(1000)
+    await f9(() => page.mouse.click(at.x + (what === 'table formula' ? 15 : 0), at.y)) // in the number, not on the edge of its cell
+    const updated = (await save()).words
+    must(!updated.includes(old), 'not updated')
+    await call('undo')
+    for (let i = 0; i < 3; i++) must((await save()).words.includes(old), 'not undone')
+    must((await call('redo')).success, 'nothing to redo')
+    same((await save()).words, updated, 'after redo')
+    await call('undo')
+    must((await save()).words.includes(old), 'not undone again')
+    must(!(await call('undo')).success, 'a save has added an undo step')
   })
 
   // ---- M3: references when all revisions are resolved ----
@@ -172,7 +338,7 @@ try {
   for (const [action, price] of [['accept', '200万元'], ['reject', '100万元']]) await check(`a reference to revised words follows them after ${action} all; the others keep theirs`, async () => {
     const bytes = await contract()
     await open(bytes)
-    if (action === 'reject') { await f9(); must((await save()).words.includes('引用总价：200万元'), 'F9 gives the words as revised') }
+    if (action === 'reject') { await f9(all); must((await save()).words.includes('引用总价：200万元'), 'F9 gives the words as revised') }
     must((await call('resolve_all_revisions', { action })).success, 'not resolved')
     const { words } = await save()
     must(words.includes(`合同总价：${price}。`), 'price ' + words)

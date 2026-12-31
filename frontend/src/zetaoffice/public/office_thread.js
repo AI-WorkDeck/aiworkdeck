@@ -163,18 +163,20 @@ function settleFieldTexts() {
   try { ctrl.getPropertyValue('PageCount'); } catch (e) { log('layout not finished: ' + errStr(e)); }
   restoreFieldTexts();
 }
-function restoreFieldTexts() {
-  const texts = fieldTexts();
+function restoreFieldTexts() { writeFieldTexts(fieldTexts()); }
+function writeFieldTexts(texts) {
+  eachFieldQuietly(texts, function (field, text) {
+    if (field.getPropertyValue('CurrentPresentation') !== text) field.setPropertyValue('CurrentPresentation', text);
+  });
+}
+// Not an edit: unlocked, the engine records an undo step for every text written and drops what waits for redo.
+function eachFieldQuietly(texts, fn) {
   if (!texts.length) return;
   withViewOnlyChange(function () {
-    // Not an edit: unlocked, the engine records an undo step for every text written and drops what waits for redo.
     let um = null;
     try { um = xModel.getUndoManager(); um.lock(); } catch (e) { um = null; log('undo not locked: ' + errStr(e)); }
     try {
-      for (const [field, text] of texts) {
-        try { if (field.getPropertyValue('CurrentPresentation') !== text) field.setPropertyValue('CurrentPresentation', text); }
-        catch (e) {} // 域已被删掉
-      }
+      for (const [field, text] of texts) try { fn(field, text); } catch (e) {} // 域已被删掉
     } finally { if (um) um.unlock(); }
   });
 }
@@ -361,7 +363,73 @@ function tableTexts(table) {
   }
   return rows;
 }
-function updateHeldFields() {
+// As in Word, F9 is for the field at the caret, or for those in the selection: what it changes, the user sees.
+// Gives a test for the anchor of a field.
+function selectionTest() {
+  const cells = tableCellSelection(), sel = cells ? ctrl.getSelection() : selectionRange();
+  if (!sel) return function () { return false; };
+  const name = cells && ctrl.getViewCursor().getPropertyValue('TextTable').getName();
+  const corners = cells && String(sel.getRangeName()).split(':').map(parseCellRef);
+  const within = function (v, a, b) { return v >= Math.min(a, b) && v <= Math.max(a, b); };
+  // Touching is enough for a caret: it stands behind the field after a click at the end of a cell.
+  const start = cells ? null : sel.getStart(), end = cells ? null : sel.getEnd();
+  let text = null, least = 1;
+  // Select all in a document that starts with a table starts in a cell and ends in the body: one text has both.
+  if (!cells) for (const one of [sel, end, xModel]) {
+    try { least = one.getText().compareRegionStarts(start, end) === 0 ? 0 : 1; text = one.getText(); break; } catch (e) {}
+  }
+  return function (place) {
+    while (place) {
+      if (text) {
+        try { return text.compareRegionStarts(start, place.getEnd()) >= least && text.compareRegionStarts(place.getStart(), end) >= least; }
+        catch (e) {} // in another text: a table or a frame in the selection may hold it
+      }
+      const cell = place.getPropertyValue('Cell'), holder = cell ? place.getPropertyValue('TextTable') : place.getPropertyValue('TextFrame');
+      if (!holder) return false;
+      if (cells && cell && holder.getName() === name) {
+        const at = parseCellRef(cell.getPropertyValue('CellName')), a = corners[0], b = corners[corners.length - 1];
+        return !!(at && a && b) && within(at.row, a.row, b.row) && within(at.col, a.col, b.col);
+      }
+      place = holder.getAnchor();
+    }
+    return false;
+  };
+}
+// References and numbers: the engine updates all of them at once, so those outside the selection get their text back.
+// `changed` takes the place and the old paragraph of every field that gets a new text (see reportFieldUpdates).
+function updateReferences(native, command, selected, changed) {
+  restoreFieldTexts();
+  const texts = heldFields(xModel);
+  const before = texts.filter(function (f) { try { return selected(f[0].getAnchor()); } catch (e) { return false; } });
+  if (!before.length) return;
+  const old = before.map(function (f) { return [f[0].getAnchor(), paragraphTextOf(f[0].getAnchor())]; });
+  // The engine writes a number again only when its value changes, and it has counted them all along: forget the value.
+  const numbers = before.filter(function (f) { return f[0].supportsService('com.sun.star.text.textfield.SetExpression'); });
+  eachFieldQuietly(numbers, function (field) { field.setPropertyValue('Value', -1); });
+  native.dispatch(command, [mkProp('SynchronMode', true)]);
+  const now = before.map(function (f) {
+    // Still forgotten: a number the engine cannot count (it reads a SEQ code without a switch as one without a name).
+    return numbers.includes(f) && f[0].getPropertyValue('Value') === -1 ? f : [f[0], String(f[0].getPropertyValue('CurrentPresentation'))];
+  });
+  writeFieldTexts(texts);
+  const put = function (changed) {
+    restoreFieldTexts();
+    writeFieldTexts(changed);
+    if (fieldTexts().length) fieldTexts().splice(0, Infinity, ...heldFields(xModel));
+  };
+  put(now);
+  const news = old.filter(function (v, i) { return now[i][1] !== before[i][1]; });
+  if (!news.length) return;
+  changed.push(...news);
+  // The engine keeps no undo of this. Without one, undo would take back the user's edit before it.
+  xModel.getUndoManager().addUndoAction(zetajs.unoObject([css.document.XUndoAction], {
+    getTitle() { return '更新域'; },
+    undo() { put(before); },
+    redo() { put(now); },
+  }));
+  xModel.setModified(true);
+}
+function updateHeldFields(selected, changed) {
   const en = xModel.getTextFields().createEnumeration(), now = new Date(), tables = new Map();
   while (en.hasMoreElements()) {
     const field = en.nextElement();
@@ -371,7 +439,9 @@ function updateHeldFields() {
       const given = parameters.hasByName(key) ? parameters.getByName(key) : '';
       const code = /^\s*ADDIN awd ([\s\S]*)$/.exec(String(given && given.val !== undefined ? given.val : given));
       if (!code) continue;
-      const result = field.getAnchor(), old = result.getString();
+      const result = field.getAnchor();
+      if (!selected(result)) continue;
+      const old = result.getString();
       let text = clockText(code[1], now) || propertyText(code[1]);
       if (/^\s*=/.test(code[1])) {
         const cell = result.getPropertyValue('Cell'), table = cell && result.getPropertyValue('TextTable');
@@ -384,6 +454,7 @@ function updateHeldFields() {
         if (rows && text !== null) rows[row][column] = rows[row][column].replace(old, function () { return text; }); // later formulas add it up
       }
       if (text === null || text === old) continue;
+      changed.push([result, paragraphTextOf(result)]);
       // Inside the field: replacing its whole range would leave plain text behind.
       withRecordChangesOff(function () {
         const c = result.getText().createTextCursorByRange(result.getEnd());
@@ -398,14 +469,32 @@ function updateHeldFields() {
   }
 }
 
+// The check of a save against the file (dev-board#2775) stops text that changed where the user did nothing: tell it
+// what F9 changed, after the undo step is closed, so that undoing it takes the exemption back too.
+function reportFieldUpdates(changed) {
+  if (typeof noteSessionText !== 'function') return; // that check is a change of its own
+  for (const [place, old] of changed) {
+    noteSessionText('removed', old);
+    noteSessionText('touched', paragraphTextOf(place));
+  }
+}
+
 // The user asks for new field results: these are the texts to keep from here on (see holdingFieldTexts).
 function fieldUpdateDispatch(native, url) {
   return zetajs.unoObject([css.frame.XDispatch], {
     dispatch(command, args) {
+      if (url.Complete === '.uno:UpdateFields') {
+        if (!isReviewWritable()) return;
+        const selected = selectionTest();
+        const changed = [];
+        inUndoStep('更新域', function () { updateReferences(native, command, selected, changed); updateHeldFields(selected, changed); });
+        reportFieldUpdates(changed);
+        return;
+      }
       native.dispatch(command, [mkProp('SynchronMode', true)]);
-      if (/(Fields|All)$/.test(url.Complete)) {
+      if (url.Complete === '.uno:UpdateAll') {
         fieldTexts().splice(0, Infinity, ...heldFields(xModel));
-        inUndoStep('更新域', updateHeldFields);
+        inUndoStep('更新域', function () { updateHeldFields(function () { return true; }, []); });
       }
       restoreFieldTexts();
     },
@@ -3188,6 +3277,7 @@ const UI_COMMANDS = {
   // ---- [P1 自建工具栏] 插入 / 视图 ----
   page_break: '.uno:InsertPagebreak',
   formatting_marks: '.uno:ControlCodes',                  // 显示/隐藏格式标记
+  update_fields: '.uno:UpdateFields',                     // F9，见 fieldUpdateDispatch；只对可编辑的 Writer 文档
 };
 
 // Shared verification snapshot returned by mutating commands: where the cursor
@@ -9818,6 +9908,7 @@ const EXEC = {
     if (name === 'escape') return deselect();
     const url = UI_COMMANDS[name];
     if (!url) return { success: false, message: 'ui_command not allowed: ' + (p.name || '') };
+    if (name === 'update_fields' && !(isWriterDoc() && isReviewWritable())) return { success: true, name: name, skipped: true };
     const alignMap = { align_left: 'left', align_center: 'center', align_right: 'right', align_justify: 'justify' };
     // 被拒绝（工作表受保护等）要原样回给工具栏，不能当成功（dev-board#2344）
     const done = (r) => (r && r.success === false ? r : { success: true, name: name });
