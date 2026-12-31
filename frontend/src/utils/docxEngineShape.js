@@ -495,6 +495,21 @@ function splitBreaks(from, to, last) {
   })
 }
 
+/**
+ * The empty paragraphs whose section the engine ends in one of its own after them, told by our character in them however
+ * many paragraphs there are by now: twice in one that ended a section deleted, since a deletion rejected elsewhere leaves
+ * it once; else in a change that no other empty paragraph of the opened file has.
+ */
+function splitEmpty(xml, from, to) {
+  return to.flatMap((its, k) => {
+    const before = to[k - 1]
+    if (!its.bare || !before?.empty || before.breaks || before.end < 0) return []
+    const words = xml.slice(before.start, before.end), held = changesIn(words)
+    const were = from.filter(one => one.empty && one.said?.some(({ tag }) => held.has(sameChange(tag))))
+    return words.split(FILL).length > 2 || words.includes(FILL) && were.length && were.every(one => one.breaks) ? [[before, its]] : []
+  })
+}
+
 /** Gives the end of a section back to the empty paragraph before the one the engine wrote for it. */
 function joinBreaks(xml, split) {
   return applied(xml, split.flatMap(([{ start, end: closed }, { start: from, end: to }]) => {
@@ -523,7 +538,7 @@ function partOf(some, all) {
  * certain with the change they belong to, accepted, rejected or taken out: the editor never knew of those marks.
  */
 function restoreMarks(xml, { lists, changes }, nth = 0, tell = () => {}) {
-  const now = outline(xml), joined = splitBreaks(lists[0], now.lists[0], now.continuous)
+  const now = outline(xml), joined = [...splitBreaks(lists[0], now.lists[0], now.continuous), ...splitEmpty(xml, lists[0], now.lists[0])]
   if (joined.length) return restoreMarks(joinBreaks(xml, joined), { lists, changes }, nth, tell)
   const left = changesIn(xml), open = !changes.size || [...changes].some(change => left.has(change))
   const split = [], loose = [], pairs = [], copied = new Set()
@@ -556,11 +571,15 @@ function restoreMarks(xml, { lists, changes }, nth = 0, tell = () => {}) {
   const without = (its, one) => one.last ? partOf(under(its, one), one.had.slice(0, one.had.length - one.last.length))
     : !left.has(sameChange(one.tag)) || one.count > 0 && !stretches(words(its), sameChange(one.tag))
   const unmarkedNow = (its, { tag }) => its.end >= 0 && !endMarks(xml.slice(tagEnd(xml, its.start), propertiesEnd(xml, its.start, 'w:pPr'))).some(other => kindOf(other) === kindOf(tag))
+  const owners = new Map(pairs.map(([one, its]) => [its, one]))
   const taken = new Set(pairs.filter(([one, its, how]) => how === 'same' && lettersOf(one) === lettersOf(its)).map(([, its]) => its)), everywhere = now.lists.flat()
   /** Whether a paragraph that is none of the others may be this one, moved to another place without its mark. */
   const moved = (paragraph, one) => {
-    const letters = lettersOf(paragraph)
-    return !!letters && everywhere.some(its => !taken.has(its) && lettersOf(its) === letters && (one.count ? holds(its, one) : true) && unmarkedNow(its, one))
+    const letters = lettersOf(paragraph), change = sameChange(one.tag)
+    // An empty one is told by our character in its change, where no other one of that change is.
+    if (!letters) return paragraph.empty && everywhere.some(its => its.empty && words(its).includes(FILL) && stretches(words(its), change) > 0
+      && !owners.get(its)?.said?.some(other => sameChange(other.tag) === change) && unmarkedNow(its, one))
+    return everywhere.some(its => !taken.has(its) && lettersOf(its) === letters && (one.count ? holds(its, one) : true) && unmarkedNow(its, one))
   }
   for (const pair of pairs) {
     const [paragraph, its, how] = pair, { said = [], former, kinds, lost: gone, next, row, empty } = paragraph

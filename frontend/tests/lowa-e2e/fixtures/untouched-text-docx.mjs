@@ -302,6 +302,9 @@ export const changedWhole = async () => {
     made.push([`two paragraphs ${said} in the text`, await file(whole('这一整段'), whole('下一整段')), '这一整段', 4])
     made.push([`two paragraphs ${said} before a table`, await file(whole('这一整段'), whole('下一整段'), front), '这一整段', 4])
     for (const [where, own] of [['a section', sect()], ['a continuous section', CONTINUOUS()]]) made.push([`a paragraph ${said} that ends ${where}`, await file(whole('这一整段').replace('</w:pPr>', () => own + '</w:pPr>')), '这一整段', 2])
+    // One paragraph fewer before it, and one more where the engine ends the section in a paragraph of its own.
+    for (const [where, own] of [['a section', sect()], ['a continuous section', CONTINUOUS()]]) for (const [after, end] of [['deleted', DEL_END()], ['added', INS_END()]])
+      made.push([`a paragraph ${said} with an empty one ${after} further on that ends ${where}`, await file(whole('这一整段'), p(''), p('', end + own)), '这一整段', 2])
     made.push([`words ${said} with a line break`, await file(p(r('前') + tracked(kind, words('这一整段') + '<w:r><w:br/></w:r>' + words('后半')) + r('后'))), '这一整段', 1])
   }
   return made

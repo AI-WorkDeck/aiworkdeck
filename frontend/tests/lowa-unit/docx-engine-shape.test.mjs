@@ -168,6 +168,30 @@ test('a section the engine ends in a paragraph of its own is given back to the o
   assert.equal(typed.said.match(/<w:p>/g).length, 4, 'typed there')
 })
 
+test('a section the engine ends in a paragraph of its own is given back when an earlier paragraph is gone', async () => {
+  const section = '<w:sectPr><w:type w:val="continuous"/></w:sectPr>', first = p(`<w:del ${by('丙', 8)}>${dt('删')}</w:del>`, `<w:rPr><w:del ${by('丙', 9)}/></w:rPr>`)
+  const named = xml => xml.replace(/ w:id="\d+"/g, '').replaceAll('<w:pPr></w:pPr>', '')
+  const apart = x => x.replace(/(<w:sectPr>.*?<\/w:sectPr>)<\/w:pPr>(.*?<\/w:p>)/, (_, own, rest) => '</w:pPr>' + rest + `<w:p><w:pPr>${own}</w:pPr></w:p>`)
+  const back = async (rest, change) => {
+    const { bytes, state } = await shapeForEngine(await docx(first + rest))
+    let told = [0, 0]
+    const xml = await read(await restoreFromEngine(await write(bytes, x => change(x.replace(/<w:p>.*?<\/w:p>/, ''))), state, [], new Set(), (...n) => { told = n }))
+    return { xml: named(xml), told }
+  }
+  for (const kind of ['del', 'ins']) {
+    const rest = p('') + p('', `<w:rPr><w:${kind} ${by('甲', 5)}/></w:rPr>${section}`) + p(t('后')), { xml, told } = await back(rest, apart)
+    assert.equal(xml, named(await read(await docx(rest))), kind + ': as it was, without the first')
+    assert.deepEqual(told, [0, 0], kind + ': none missing, none taken for settled')
+    // Not to be told from another empty one in the same change: left as it is, and told of.
+    const alike = p('') + p('', `<w:rPr><w:${kind} ${by('甲', 5)}/></w:rPr>${section}`) + p('', `<w:rPr><w:${kind} ${by('甲', 6)}/></w:rPr>`) + p('', section) + p(t('后'))
+    const other = await back(alike, apart), marks = xml => xml.match(new RegExp(`<w:rPr><w:${kind} `, 'g'))?.length || 0
+    assert.ok(marks(other.xml) + other.told[0] >= 2, kind + ': each is there or told of')
+  }
+  // An empty paragraph whose deletion was rejected stays one of its own before the one that ends the section.
+  const kept = await back(p('') + p('', `<w:rPr><w:del ${by('甲', 5)}/></w:rPr>`) + p('', section) + p(t('后')), x => x.replace(/<w:rPr><w:del [^>]*\/><\/w:rPr>/, '').replace(/<w:del [^>]*>(.*?)<\/w:del>/, (_, inner) => inner.replaceAll('delText', 't')))
+  assert.equal(kept.xml.match(/<w:p>/g).length, 4)
+})
+
 test('a mark whose change the engine gave another time is told of, not taken for settled', async () => {
   const table = '<w:tbl><w:tblPr/><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>'
   const file = await docx(p(`<w:del ${by()}>${dt('删掉的一段')}</w:del>`, `<w:rPr><w:del ${by('甲', 5)}/></w:rPr>`) + table), { bytes, state } = await shapeForEngine(file)
