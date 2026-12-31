@@ -7,7 +7,11 @@ import path from 'node:path'
 import { createHash, verify } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
 import { DEFAULT_BRAND_DIR } from '../../brand/tools/lib/brand.mjs'
+
+// The release's update channel, by the rule the release generator applies (0.99.2 ships in channel 0.100).
+const { channelOf } = createRequire(import.meta.url)('./release-channel.js')
 
 const repo = 'AI-WorkDeck/aiworkdeck'
 const run = (command, args, options = {}) => execFileSync(command, args, { encoding: 'utf8', timeout: 120000, ...options }).trim()
@@ -28,7 +32,7 @@ export function nsisDirectoryStyle(lock) {
 }
 export function signedInstaller(bytes, signature, publicKey, version, platform) {
   assert(verify(null, bytes, publicKey, Buffer.from(signature.trim(), 'base64')), 'Release manifest signature invalid')
-  const channel = JSON.parse(bytes).channels?.[version.split('.').slice(0, 2).join('.')]
+  const channel = JSON.parse(bytes).channels?.[channelOf(version)]
   assert.equal(channel?.latest, version, 'Release manifest version mismatch')
   const installer = channel.installers?.[platform]
   assert(installer?.version === version && /^[a-f\d]{64}$/.test(installer.sha256)

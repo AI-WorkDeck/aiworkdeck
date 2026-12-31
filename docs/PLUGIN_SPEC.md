@@ -913,7 +913,7 @@ manifest 与 contributes/settings 里的 `name`/`description`/`label` 值**整�
 - 切换皮肤时，`frontend/src/utils/appTheme.js` 将当前明暗模式对应的令牌写入 `document.documentElement` 并触发 `APP_THEME_EVENT`；所有打开的 Web 插件 iframe 通过既有 v2.6 主题通道（`collectThemeTokens()` -> `PluginPane.pushTheme()`）自动同步最新皮肤计算值。
 - 首批随包内置 3 款「圆融破圈」官方皮肤插件：`theme-inkwash-zen`（东方水墨 · 飞白禅圆）、`theme-anime-twilight`（日漫晨昏 · 逢魔之时）、`theme-aurora-glass`（深海极光 · 冰刃琉璃）。
 
-### 律所审批恢复能力（宿主 0.100.0）
+### 律所审批恢复能力（宿主 0.99.2）
 
 `lawfirm.request` 的方法签名不变。握手 `context.capabilities` 中的 `lawfirm.workflowRecovery` 表示桌面宿主能转发新动作；`workflowOverview.capabilities` 中的 `workflowReassign`、`workflowWithdraw` 表示云端支持相应动作。插件必须同时检查两层能力，旧宿主或旧云端缺少任一声明时隐藏新动作，保留旧流程。
 

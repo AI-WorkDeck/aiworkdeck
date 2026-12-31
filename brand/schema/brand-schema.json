@@ -614,7 +614,7 @@
         },
         "unlocks": {
           "type": "object", "additionalProperties": false,
-          "description": "One-time purchases for the clipboard and the file stage, sold on the website. The app no longer limits either of them (since 0.100.0). An unlock without a price here is not sold. Limits that protect a server (storage quota, file size, how long files are kept) are settings of the server and stay.",
+          "description": "One-time purchases for the clipboard and the file stage, sold on the website. The app no longer limits either of them (since 0.99.2). An unlock without a price here is not sold. Limits that protect a server (storage quota, file size, how long files are kept) are settings of the server and stay.",
           "properties": { "clipboard.unlimited": { "$ref": "#/$defs/unlockPrice" }, "stage.unlimited": { "$ref": "#/$defs/unlockPrice" } }
         },
         "marketplace": {

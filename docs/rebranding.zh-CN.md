@@ -3,7 +3,7 @@
 
 # 换标手册
 
-> `v0.100.0` 发布前，把命令里的 `v0.100.0` 换成 `master`（手机端仓库是 `main`）；桌面端试构建的版本号用 `0.99.0-代号.1`（以后正式版 `0.100.0-代号.1` 才会被当作升级）；这时只适合演练。
+> `v0.99.2` 发布前，把命令里的 `v0.99.2` 换成 `master`（手机端仓库是 `main`）；桌面端试构建的版本号用 `0.99.0-代号.1`（以后正式版 `0.99.2-代号.1` 才会被当作升级）；这时只适合演练。
 
 把整套产品换成自己的名称、标志、颜色、公司、域名和密钥，并且以后还能直接拉取上游的新版本。
 
@@ -13,7 +13,7 @@
 本手册只写看代码猜不到的事：先后顺序、要申请的账号、密钥、哪些事不能反悔。每个键的含义在 `brand/schema/brand-schema.json`，
 图片尺寸、价格写法在 [brand/README.md](../brand/README.md)，两个完整的例子在 `brand/fixtures/`。
 
-`v0.100.0` 是第一个支持换标的正式版。用更新的版本时，换成[发布页](https://github.com/AI-WorkDeck/aiworkdeck/releases)上最新的标签。
+`v0.99.2` 是第一个支持换标的正式版。用更新的版本时，换成[发布页](https://github.com/AI-WorkDeck/aiworkdeck/releases)上最新的标签。
 例子里的公司「青禾法律科技」是虚构的。
 
 ## 测过什么，没测过什么
@@ -32,7 +32,7 @@
 git clone https://github.com/你的组织/aiworkdeck.git && cd aiworkdeck
 git remote add upstream https://github.com/AI-WorkDeck/aiworkdeck.git
 git fetch upstream --tags
-git switch -c my-brand v0.100.0
+git switch -c my-brand v0.99.2
 ```
 
 ## 二、建品牌文件夹
@@ -105,7 +105,7 @@ name: My desktop app
 on:
   workflow_dispatch:
     inputs:
-      version: { description: '0.100.0-qinghe.1', required: true }
+      version: { description: '0.99.2-qinghe.1', required: true }
 jobs:
   desktop:
     uses: ./.github/workflows/brand-desktop.yml
@@ -133,7 +133,7 @@ macOS 会拦下，Windows 会警告「未知发布者」。
 结果在 `desktop/release/qinghe/`：
 
 ```bash
-AWD_BRAND_DIR=~/brand-qinghe desktop/scripts/build-app.sh 0.100.0-qinghe.1
+AWD_BRAND_DIR=~/brand-qinghe desktop/scripts/build-app.sh 0.99.2-qinghe.1
 ```
 
 **发布给用户**：更新和下载都来自你自己的服务器。两个系统要用同一个提交、同一个品牌文件夹、同一个版本号构建。
@@ -141,7 +141,7 @@ AWD_BRAND_DIR=~/brand-qinghe desktop/scripts/build-app.sh 0.100.0-qinghe.1
 ```bash
 gh run download 运行编号 -R 你的组织/aiworkdeck -D results
 AWD_BRAND_DIR=~/brand-qinghe UPDATE_SIGNING_KEY="$(cat ~/brand-qinghe-private/update.key)" \
-  node desktop/scripts/make-update-feed.mjs results 0.100.0-qinghe.1 feed --first
+  node desktop/scripts/make-update-feed.mjs results 0.99.2-qinghe.1 feed --first
 # 清单最后传，免得用户拿到清单时文件还没传完
 rsync -a --exclude 'manifest.json*' --exclude latest.json feed/ root@服务器:/opt/aiworkdeck/static/update/desktop/
 rsync -a feed/ root@服务器:/opt/aiworkdeck/static/update/desktop/
@@ -195,7 +195,7 @@ node brand/tools/check-output.mjs --brand ~/brand-qinghe results   # 查 Windows
 
 版本号用「上游版本-代号.序号」，每一段都按数字比大小：`0.100.0` 比 `0.99.0` 新。
 
-- 只改了自己的内容：序号加一，`0.100.0-qinghe.2`。已安装的软件当作小更新收到。
+- 只改了自己的内容：序号加一，`0.99.2-qinghe.2`。上游 0.99.2 是按完整安装包发布的，以它为底的品牌版之间更新也走完整安装包，已安装的软件会下载整个安装包，而不是小更新。以 0.100 起的上游版本为底后，这类更新恢复为小更新。
 - 上游版本变了：序号从 1 开始，`0.100.1-qinghe.1`。
 - 改了图标、名称、更新地址、预装技能：小更新带不过去，要等版本号的前两段变大时再发，或让用户重新安装。
 
@@ -209,4 +209,4 @@ git switch my-brand && git merge v0.100.1 && git push origin my-brand
 
 然后看 `brand/CHANGELOG.md` 有没有要新填的值，重新运行 `validate.mjs --release`，先升级测试服务器，再升级正式服务器，最后重新构建桌面端和手机端。
 
-合并时有冲突，说明有人改过上游的文件。`git diff --stat v0.100.0 my-brand` 只应列出你自己的流程文件；把其他改动移进品牌文件夹或做成插件。
+合并时有冲突，说明有人改过上游的文件。`git diff --stat v0.99.2 my-brand` 只应列出你自己的流程文件；把其他改动移进品牌文件夹或做成插件。

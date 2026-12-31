@@ -10,27 +10,31 @@ import { createServer } from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pipeline } from 'node:stream/promises'
+import { createRequire } from 'node:module'
+
+// Same channel rule as the release generator: X.Y, except a release registered as a full installer.
+const { channelOf, assertChannels } = createRequire(import.meta.url)('./release-channel.js')
+export { channelOf }
+// The channel an installed shell reads its patches from is its own X.Y.
+const shellChannel = version => version.split('.').slice(0, 2).join('.')
 
 export function validateVersions(baseline, candidate) {
   assert(/^\d+\.\d+\.\d+$/.test(baseline || '') && /^\d+\.\d+\.\d+$/.test(candidate || ''), 'Explicit semantic versions required')
   const old = baseline.split('.').map(Number), next = candidate.split('.').map(Number)
   const difference = next.map((n, i) => n - old[i]).find(n => n !== 0)
   assert(difference > 0, 'Candidate must be newer than baseline')
-  assert(next[0] !== old[0] || next[1] !== old[1], 'Native full-upgrade QA requires different update channels; same-channel releases use patches')
+  assert(shellChannel(baseline) !== channelOf(candidate), 'Native full-upgrade QA requires different update channels; same-channel releases use patches')
 }
 export function signedManifest(installer, baseline) {
   validateVersions(baseline, installer.version)
-  const candidateMajor = installer.version.split('.').slice(0, 2).join('.')
-  const baselineMajor = baseline.split('.').slice(0, 2).join('.')
+  const candidateMajor = channelOf(installer.version)
+  const baselineMajor = channelOf(baseline)
+  const channels = { [candidateMajor]: { latest: installer.version, components: [], installers: { 'darwin-arm64': installer } } }
+  if (baselineMajor !== candidateMajor) channels[baselineMajor] = { latest: baseline, components: [] }
+  const manifest = { schema: 1, latestMajor: candidateMajor, channels }
+  assertChannels(manifest)
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
-  const bytes = Buffer.from(JSON.stringify({
-    schema: 1,
-    latestMajor: candidateMajor,
-    channels: {
-      [baselineMajor]: { latest: baseline, components: [] },
-      [candidateMajor]: { latest: installer.version, components: [], installers: { 'darwin-arm64': installer } }
-    }
-  }) + '\n')
+  const bytes = Buffer.from(JSON.stringify(manifest) + '\n')
   const signature = sign(null, bytes, privateKey)
   assert(verify(null, bytes, publicKey, signature))
   return { bytes, signature: Buffer.from(signature.toString('base64') + '\n'),

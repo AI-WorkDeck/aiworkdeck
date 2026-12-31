@@ -13,7 +13,7 @@ import path from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { downloadBuild as downloadVerifiedBuild } from './download-upgrade-build.mjs'
-import { validateVersions } from './test-full-upgrade-mac-feed.mjs'
+import { channelOf, validateVersions } from './test-full-upgrade-mac-feed.mjs'
 
 const run = (file, args = [], options = {}) => execFileSync(file, args, { encoding: 'utf8', timeout: 120000, ...options }).trim()
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -245,7 +245,7 @@ try {
     fs.writeFileSync(path.join(out, 'live-manifest.json'), bytes); fs.writeFileSync(path.join(out, 'live-manifest.json.sig'), sig.toString('base64') + '\n')
     check(verify(null, bytes, createPublicKey(pem), sig), 'Live manifest verifies with the baseline built-in production key')
     const manifest = JSON.parse(bytes)
-    const major = versions.candidate.split('.').slice(0, 2).join('.')
+    const major = channelOf(versions.candidate)
     const installer = manifest.channels?.[major]?.installers?.['darwin-arm64']
     check(manifest.latestMajor === major && installer?.version === versions.candidate && installer.sha256 === evidence.candidate.sha256, `Live manifest latestMajor ${manifest.latestMajor} offers candidate ${installer?.version} with the release DMG SHA-256`)
     const download = requests.filter(r => installer.urls.includes(r.url))

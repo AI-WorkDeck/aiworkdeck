@@ -23,7 +23,7 @@ jobs:
       brand_repo: ${{ github.repository }}
       brand_ref: ${{ github.sha }}
       brand_path: brand/fixtures/onesite
-      version: 0.100.0-onesite.1
+      version: 0.99.2-onesite.1
 
   mac:
     name: Two brands on one Mac
@@ -47,7 +47,7 @@ jobs:
       - name: Build the default brand
         run: desktop/scripts/build-app.sh --dir
       - name: Build acme
-        run: AWD_BRAND_DIR="$PWD/brand/fixtures/acme" desktop/scripts/build-app.sh 0.100.0-acme.1 --dir
+        run: AWD_BRAND_DIR="$PWD/brand/fixtures/acme" desktop/scripts/build-app.sh 0.99.2-acme.1 --dir
       - name: No tracked file changed
         if: always()
         run: |

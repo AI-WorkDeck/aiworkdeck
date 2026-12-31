@@ -244,6 +244,112 @@ test('大版本：latestMajor 频道含具体补丁版本时展示具体版本�
   assert.equal(snapshots.at(-1).majorAvailable.major, '0.61.2')
 })
 
+// 0.99.2 ships in channel 0.100 (desktop/scripts/release-channel.js) so 0.99.0/0.99.1 get it as a full installer.
+// 0.99.2 itself reads latestMajor 0.100 > its own 0.99; a channel whose release is not newer than the app is not a
+// major version to offer, and the 0.99 channel (0.99.1) is not newer either: up to date, no prompt.
+function feed0992(channel0100) {
+  return {
+    schema: 1,
+    latestMajor: '0.100',
+    majorDownloadPage: 'https://www.aiworkdeck.com',
+    channels: {
+      '0.99': { latest: '0.99.1', components: [] },
+      '0.100': channel0100
+    }
+  }
+}
+
+for (const [label, channel0100] of [
+  ['without installers', { latest: '0.99.2', components: [] }],
+  ['with its own 0.99.2 installer', { latest: '0.99.2', components: [], installers: { 'darwin-arm64': { version: '0.99.2', size: 4, sha256: 'a'.repeat(64), urls: ['http://127.0.0.1:1/x.dmg'] } } }]
+]) {
+  test(`0.99.2 reading channel 0.100 at 0.99.2 (${label}): no major-version prompt, up to date`, async (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const ctx = { packaged: true, dataDir: root, appVersion: '0.99.2', platform: 'darwin', arch: 'arm64' }
+    const { server, origin } = await serve(signedManifestRoutes(feed0992(channel0100)))
+    t.after(() => server.close())
+    testEnv(t, origin, pubPem)
+    const events = []
+    let prepared = false
+    const svc = createUpdateService(ctx, { extractTar, retryDelaysMs: [], fetchRetryDelaysMs: [], prepareInstaller: async () => { prepared = true }, onEvent: (e) => events.push(e.type) })
+    const state = await svc.check()
+    assert.strictEqual(state.majorAvailable, null)
+    assert.strictEqual(state.available, null)
+    assert.strictEqual(state.phase, 'idle')
+    assert.strictEqual(prepared, false)
+    assert.ok(!events.includes('major-available'), events.join(','))
+    assert.ok(events.includes('up-to-date'), events.join(','))
+    assert.strictEqual(overlay.readCurrent(ctx), null)
+  })
+}
+
+test('0.99.2 reading channel 0.100 at 0.100.0: major-version prompt (manual page without an installer)', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const ctx = { packaged: true, dataDir: root, appVersion: '0.99.2', platform: 'darwin', arch: 'arm64' }
+  const { server, origin } = await serve(signedManifestRoutes(feed0992({ latest: '0.100.0', components: [] })))
+  t.after(() => server.close())
+  testEnv(t, origin, pubPem)
+  const events = []
+  const svc = createUpdateService(ctx, { extractTar, retryDelaysMs: [], fetchRetryDelaysMs: [], onEvent: (e) => events.push(e.type) })
+  const state = await svc.check()
+  assert.deepStrictEqual(state.majorAvailable, { major: '0.100.0', page: 'https://www.aiworkdeck.com' })
+  assert.ok(events.includes('major-available'))
+  assert.ok(!events.includes('up-to-date'))
+})
+
+test('0.99.2 reading channel 0.100 at 0.100.0 with an installer: downloads and prepares the 0.100.0 installer', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const dmg = Buffer.from('dmg-0.100.0')
+  const { server, origin } = await serve({})
+  t.after(() => server.close())
+  server.removeAllListeners('request')
+  const routes = signedManifestRoutes(feed0992({ latest: '0.100.0', components: [], installers: { 'darwin-arm64': {
+    version: '0.100.0', size: dmg.length, sha256: crypto.createHash('sha256').update(dmg).digest('hex'), urls: [origin + '/i.dmg'] } } }), { '/i.dmg': dmg })
+  server.on('request', (req, res) => { const b = routes[req.url]; if (!b) { res.writeHead(404).end(); return } res.writeHead(200); res.end(b) })
+  testEnv(t, origin, pubPem)
+  let prepared = null
+  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.99.2', platform: 'darwin', arch: 'arm64' },
+    { extractTar, retryDelaysMs: [], fetchRetryDelaysMs: [], prepareInstaller: async (file, version) => { prepared = version } })
+  const state = await svc.check()
+  assert.strictEqual(prepared, '0.100.0')
+  assert.deepStrictEqual(state.available, { version: '0.100.0', kind: 'installer' })
+  assert.strictEqual(state.majorAvailable, null)
+})
+
+test('0.99.0 (and 0.99.0 patched to 0.99.1) reading the 0.99.2 feed: takes the 0.100 channel full installer, not a patch', async (t) => {
+  for (const patched of [false, true]) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const ctx = { packaged: true, dataDir: root, appVersion: '0.99.0', platform: 'darwin', arch: 'arm64' }
+    if (patched) {
+      const dir = path.join(root, 'stage-jar'); fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, 'app.jar'), 'x')
+      overlay.activate(ctx, '0.99.1', { 'backend-app': dir })
+      assert.strictEqual(overlay.effectiveVersion(ctx), '0.99.1')
+    }
+    const dmg = Buffer.from('dmg-0.99.2')
+    const { server, origin } = await serve({})
+    t.after(() => server.close())
+    server.removeAllListeners('request')
+    const requests = []
+    const routes = signedManifestRoutes(feed0992({ latest: '0.99.2', components: [], installers: { 'darwin-arm64': {
+      version: '0.99.2', size: dmg.length, sha256: crypto.createHash('sha256').update(dmg).digest('hex'), urls: [origin + '/i.dmg'] } } }), { '/i.dmg': dmg })
+    server.on('request', (req, res) => { requests.push(req.url); const b = routes[req.url]; if (!b) { res.writeHead(404).end(); return } res.writeHead(200); res.end(b) })
+    testEnv(t, origin, pubPem)
+    let prepared = null
+    const svc = createUpdateService(ctx, { extractTar: async () => { throw new Error('patch path') }, retryDelaysMs: [], fetchRetryDelaysMs: [],
+      prepareInstaller: async (file, version) => { prepared = version } })
+    const state = await svc.check()
+    assert.strictEqual(prepared, '0.99.2', `patched=${patched}`)
+    assert.deepStrictEqual(state.available, { version: '0.99.2', kind: 'installer' })
+    assert.deepStrictEqual(requests, ['/manifest.json', '/manifest.json.sig', '/i.dmg'])
+    delete process.env.CHECKBA_UPDATE_MANIFEST_URL
+    delete process.env.CHECKBA_UPDATE_PUBKEY_FILE
+  }
+})
+
 test('多镜像回退：组件首个 URL 失败时 fetchFirst 落到第二个 URL，流程仍走完', async (t) => {
   // dev-board#74 稳定性审计：fetchFirst 按 urls 顺序回退的逻辑写了但从没被测过——
   // 全文件所有用例的 urls 都是单元素数组，把 fetchFirst 改成直接

@@ -34,6 +34,25 @@ if [ "$Y" -eq 0 ]; then
   exit 0
 fi
 
+# Registered full-installer releases (FULL_INSTALLER_RELEASES in release-channel.js, e.g. 0.99.2 → channel 0.100):
+# published in a newer channel, so installed X.Y apps get the full installer, not a patch. Only the versions named
+# there pass here; every other X.Y.Z (Y>0) is checked below as before.
+if node "$(dirname "$0")/release-channel.js" full "$VER"; then
+  CHANNEL=$(node "$(dirname "$0")/release-channel.js" channel "$VER")
+  echo "[patch-gate] $TAG ships as a full installer in update channel $CHANNEL (not as a $MAJOR patch); patch boundaries do not apply"
+  exit 0
+fi
+
+# An unregistered X.Y.Z above a registered full-installer release of the same X.Y (0.99.3 after 0.99.2) would reach
+# installed X.Y apps as a patch without that release's shell. Refuse it here, before the build, not at manifest time.
+if FULL_BEFORE=$(node "$(dirname "$0")/release-channel.js" after-full "$VER"); then
+  NEXT_MAJOR="${MAJOR%%.*}.$((X + 1)).0"
+  echo "[patch-gate] ❌ 拒绝发布 ${TAG}：${FULL_BEFORE} 已作为整包发布到更新通道 $(node "$(dirname "$0")/release-channel.js" channel "$FULL_BEFORE")，${MAJOR}.x 不能再出补丁版"
+  echo "[patch-gate] Refused $TAG: $FULL_BEFORE shipped as a full installer, so a later $MAJOR.x cannot be a patch release."
+  echo "[patch-gate] Register $VER in FULL_INSTALLER_RELEASES (desktop/scripts/release-channel.js) first, or release $NEXT_MAJOR instead."
+  exit 1
+fi
+
 # 同大版本上一个 tag：优先 v0.X.(Y-1)，缺失则取该大版本内比当前小的最大 tag
 PREV="v${MAJOR}.$((Y - 1))"
 if ! git rev-parse -q --verify "refs/tags/$PREV" >/dev/null; then

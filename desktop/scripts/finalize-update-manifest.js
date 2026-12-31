@@ -7,6 +7,7 @@ const path = require('path')
 const crypto = require('crypto')
 const { parseVersion } = require('../main/services/overlay')
 const { releaseUrls } = require('./build-patch-assets')
+const { channelOf, assertChannels } = require('./release-channel')
 
 const INSTALLERS = { 'mac-arm64': ['darwin-arm64', '-arm64.dmg'], 'win-x64': ['win32', '.exe'] }
 
@@ -19,7 +20,7 @@ async function finalize(dir, version, signingKey, platforms = Object.keys(INSTAL
   const sig = Buffer.from(fs.readFileSync(manifestPath + '.sig', 'utf8').trim(), 'base64')
   if (!crypto.verify(null, bytes, crypto.createPublicKey(key), sig)) throw new Error('Input manifest signature invalid')
   const manifest = JSON.parse(bytes)
-  const major = version.split('.').slice(0, 2).join('.')
+  const major = channelOf(version)
   const channel = manifest.channels && manifest.channels[major]
   if (!channel || channel.latest !== version) throw new Error('Manifest does not match release')
   const installers = {}
@@ -35,6 +36,7 @@ async function finalize(dir, version, signingKey, platforms = Object.keys(INSTAL
     installers[platform] = { version, size: fs.statSync(file).size, sha256: hash.digest('hex'), urls: releaseUrls('installers', version, encodeURIComponent(assetName)) }
   }
   channel.installers = installers
+  assertChannels(manifest) // both signed views below come from this one object
   // Two signed views of the same release (0.91.1 finding): the cn mirror serves manifest-cn.json (mirror first)
   // as its manifest.json; the GitHub Release's manifest.json, which intl clients read, lists GitHub first, so
   // intl users no longer download patches from the cn host. Same components, sizes and hashes in both.

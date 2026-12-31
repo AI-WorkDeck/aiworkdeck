@@ -148,13 +148,13 @@ AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP
 
 ### 换成自己的品牌，自己部署
 
-名称、标志、颜色、公司、域名、公钥、法律文本和自己的 AI 技能，都放在一个**品牌文件夹**里，放在仓库外面。代码不用改，以后照常合并新版本。从 `v0.100.0` 起支持；例子在 [`brand/fixtures/`](brand/fixtures/)。
+名称、标志、颜色、公司、域名、公钥、法律文本和自己的 AI 技能，都放在一个**品牌文件夹**里，放在仓库外面。代码不用改，以后照常合并新版本。从 `v0.99.2` 起支持；例子在 [`brand/fixtures/`](brand/fixtures/)。
 
 ```bash
 node brand/tools/new-brand.mjs ~/my-brand --id mybrand --domain example.com --name-zh 产品名 --name-en Name --company-zh 公司全称 --company-en "Company Ltd"
 node brand/tools/validate.mjs --draft ~/my-brand      # 还差什么、去哪里拿
 node brand/tools/validate.mjs --release ~/my-brand    # 构建前必须通过
-AWD_BRAND_DIR=~/my-brand desktop/scripts/build-app.sh 0.100.0-mybrand.1    # 桌面端
+AWD_BRAND_DIR=~/my-brand desktop/scripts/build-app.sh 0.99.2-mybrand.1    # 桌面端
 ```
 
 服务器用 [`deploy/self-host/awd-host.sh`](deploy/self-host/awd-host.sh) 安装，品牌文件夹的位置写在 `host.env` 的 `BRAND_DIR`。官网和手机端在 [aiworkdeck-website](https://github.com/AI-WorkDeck/aiworkdeck-website) 和 [aiworkdeck-mobile](https://github.com/AI-WorkDeck/aiworkdeck-mobile)，用同一个品牌文件夹。

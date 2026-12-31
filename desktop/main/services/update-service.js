@@ -420,7 +420,11 @@ function createUpdateService(ctx, hooks = {}) {
 
         // 大版本：manifest.latestMajor 比本机新 → 优先应用内自动下载完整安装包并静默准备自替换（§7）；
         // 仅当清单未提供对应平台安装包，或安装包下载/校验失败时，才退回官网手动下载提示（majorAvailable）。
-        if (manifest.latestMajor && !notForUs((manifest.channels || {})[manifest.latestMajor]) && overlay.compareVersions(manifest.latestMajor + '.0', myMajor + '.0') > 0) {
+        // A newer channel can hold a release that is not newer than this app: 0.99.2 ships in channel 0.100 so that
+        // 0.99.0/0.99.1 get it as a full installer (release-channel.js). 0.99.2 itself has nothing to take from it.
+        const newerChannel = (manifest.channels || {})[manifest.latestMajor]
+        const channelNotNewer = !!(newerChannel && overlay.parseVersion(newerChannel.latest) && overlay.compareVersions(newerChannel.latest, ctx.appVersion) <= 0)
+        if (manifest.latestMajor && !notForUs(newerChannel) && !channelNotNewer && overlay.compareVersions(manifest.latestMajor + '.0', myMajor + '.0') > 0) {
           const majorChannel = manifest.channels && manifest.channels[manifest.latestMajor]
           const majorVersion = (majorChannel && majorChannel.latest) || manifest.latestMajor
           const fallbackMajorInfo = { major: majorVersion, page: manifest.majorDownloadPage || brand.update.majorDownloadPage }

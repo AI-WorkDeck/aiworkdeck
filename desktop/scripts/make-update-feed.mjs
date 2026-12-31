@@ -5,7 +5,7 @@
 // in-app updates (manifest.json, its signature, assets/) and downloads for the website (installers/, latest.json).
 //
 //   AWD_BRAND_DIR=/path/to/my-brand UPDATE_SIGNING_KEY="$(cat update.pem)" \
-//     node desktop/scripts/make-update-feed.mjs <folder with the build results> 0.100.0-mybrand.1 <new folder> [--first]
+//     node desktop/scripts/make-update-feed.mjs <folder with the build results> 0.99.2-mybrand.1 <new folder> [--first]
 //       [--platforms win-x64]
 //
 // The key is the private half of update.publicKey in brand.json. Make the pair once and keep the private half safe:
@@ -28,7 +28,8 @@ import { brandFiles, PARTS } from './build-record.mjs'
 const require = createRequire(import.meta.url)
 const { brand } = require('../main/brand')
 const { brandDir, DEFAULT_BRAND_ID } = require('../../brand/tools/lib/brand.cjs')
-const { parseVersion, compareVersions, majorOf } = require('../main/services/overlay')
+const { parseVersion, compareVersions } = require('../main/services/overlay')
+const { channelOf } = require('./release-channel')
 const { finalize } = require('./finalize-update-manifest')
 
 const stop = (message) => { console.error(message); process.exit(1) }
@@ -43,7 +44,7 @@ if (!named.every((p) => both.includes(p))) stop(`--platforms takes ${both.join('
 const platforms = both.filter((p) => named.includes(p))
 const left = both.filter((p) => !platforms.includes(p))
 if (left.length && brand.isDefault) stop(`A release of ${brand.name.full} needs both platforms, --platforms is for other brands`)
-if (!parseVersion(version)) stop(`The version must look like 0.100.0-${brand.id}.1, got ${version}`)
+if (!parseVersion(version)) stop(`The version must look like 0.99.2-${brand.id}.1, got ${version}`)
 if (!brand.update.enabled) stop('update.enabled is false in brand.json: apps of this brand never ask for updates')
 if (fs.existsSync(out) && fs.readdirSync(out).length) stop(`${out} is not empty`)
 const signingKey = process.env.UPDATE_SIGNING_KEY
@@ -95,6 +96,15 @@ const described = (record, { name, sha256: expected }) => {
 const installers = chosen.map((record) => described(record, record.installer))
 const [parts] = chosen.map((record) => described(record, record.parts)) // the same for both platforms
 
+// The channel this release goes into, when installed apps take it as a patch: only apps whose own X.Y is that channel
+// do. A channel can hold a release of a lower X.Y (0.99.2 in channel 0.100, release-channel.js); its installed apps
+// get every later release there as a full installer, so what they hold is no limit and no base for the next one.
+const ownChannel = (v) => (/^(\d+)\.(\d+)\./.exec(String(v)) || []).slice(1, 3).map(Number).join('.')
+const patchedFrom = (channels) => {
+  const channel = (channels || {})[channelOf(version)]
+  return channel && ownChannel(channel.latest) === channelOf(version) ? channel : null
+}
+
 // They agree with the feed that is online
 let published = null
 if (!first) {
@@ -116,16 +126,16 @@ if (!first) {
   if (profile !== one.profile) fail(`it is of the ${profile} edition, these results are the ${one.profile} edition`)
   const newer = Object.values(channels).map((c) => c.latest).find((v) => compareVersions(v, version) >= 0)
   if (newer) stop(`${newer} is already published: ${version} must be higher`)
-  const channel = channels[majorOf(version)]
+  const channel = patchedFrom(channels)
   for (const { platform, installed } of channel ? chosen : []) {
     if (channel.installed && !channel.installed[platform]) continue // this X.Y was never offered for it
     const stay = differences((channel.installed || {})[platform] || {}, installed)
-    if (stay.length) stop(`Installed ${platform} apps of ${majorOf(version)} would not get all of ${version}: ${stay.join(', ')} changed since ${channel.latest}, and an update carries only our backend code (app.jar), the web UI and the editor pages. Give it a higher X.Y`)
+    if (stay.length) stop(`Installed ${platform} apps of ${channelOf(version)} would not get all of ${version}: ${stay.join(', ')} changed since ${channel.latest}, and an update carries only our backend code (app.jar), the web UI and the editor pages. Give it a higher X.Y`)
   }
 }
 
 // A platform that is left out keeps what its installed apps have, for the next release that has it again
-const before = published && (JSON.parse(published).channels[majorOf(version)] || {}).installed
+const before = published && (patchedFrom(JSON.parse(published).channels) || {}).installed
 const installed = { ...before, ...Object.fromEntries(chosen.map((r) => [r.platform, r.installed])) }
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-update-feed-'))
