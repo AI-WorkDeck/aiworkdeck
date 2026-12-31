@@ -4,6 +4,8 @@
 # Database export for awd-inc-backup.py ("db_export" in its config); the target folder is the last argument.
 # Writes role definitions, one checked custom-format dump per database, the row count of every table in that
 # dump (the baseline for a restore drill), and the website's latest SQLite snapshot, also checked.
+#   PG_DATABASES         the databases to export, separated by spaces; required. Never "all": a server can also
+#                        hold databases of other projects, which must not end up in this bucket
 #   SQLITE_SNAPSHOT_DIR  folder with awd-*.db snapshots; empty = this server has none
 #   PG_RUN               how to become the database superuser; default "runuser -u postgres --"
 set -Eeuo pipefail
@@ -13,14 +15,16 @@ here=$(cd "$(dirname "$0")" && pwd)
 read -r -a as_pg <<<"${PG_RUN-runuser -u postgres --}"
 pg() { (cd / && ${as_pg[@]+"${as_pg[@]}"} "$@"); }
 
+read -r -a dbs <<<"${PG_DATABASES:-}"
+[ "${#dbs[@]}" -gt 0 ] || { echo "PG_DATABASES is not set" >&2; exit 1; }
 pg pg_dumpall --globals-only | gzip -n >"$out/pg-globals.sql.gz"
-dbs=$(pg psql -d postgres -AtXc "select datname from pg_database where not datistemplate and datname <> 'postgres' order by 1")
-[ -n "$dbs" ] || { echo "no databases found" >&2; exit 1; }
-while IFS= read -r db; do
+total=$(pg psql -d postgres -AtXc "select count(*) from pg_database where not datistemplate and datname <> 'postgres'")
+echo "exporting ${#dbs[@]} of $total databases on this server"
+for db in "${dbs[@]}"; do
   pg pg_dump -Fc -d "$db" >"$out/pg-$db.dump"
   pg_restore -l "$out/pg-$db.dump" >/dev/null
   pg_restore --data-only -f - "$out/pg-$db.dump" | python3 -I "$here/awd-inc-backup.py" rows >"$out/pg-$db.rows"
-done <<<"$dbs"
+done
 
 if [ -n "${SQLITE_SNAPSHOT_DIR:-}" ]; then
   # Never the live database: the nightly snapshot made by the website's own backup, at most 26 hours old. The copy is

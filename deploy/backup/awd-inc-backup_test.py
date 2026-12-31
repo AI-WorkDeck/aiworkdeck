@@ -563,7 +563,8 @@ class BackupRestore(Case):
 
         def export():
             out = tempfile.mkdtemp(dir=self.tmp)
-            env = {"PATH": tools + ":" + os.environ["PATH"], "PG_RUN": "", "SQLITE_SNAPSHOT_DIR": snaps}
+            env = {"PATH": tools + ":" + os.environ["PATH"], "PG_RUN": "", "PG_DATABASES": "one",
+                   "SQLITE_SNAPSHOT_DIR": snaps}
             p = subprocess.run(["bash", os.path.join(HERE, "awd-inc-backup-db.sh"), out], env=env,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             return p.returncode, p.stdout.decode(), out
@@ -1170,6 +1171,8 @@ class Databases(Case):
                                   check=True, stdout=subprocess.PIPE).stdout.decode().strip()
         psql("create database inc_src;")
         self.addCleanup(psql, "drop database inc_src;")
+        psql("create database inc_other;")  # another project on the same server
+        self.addCleanup(psql, "drop database inc_other;")
         psql("create table t(a text); insert into t select 'line' || E'\\n' || g from generate_series(1, 57) g; create table e(a int);", "inc_src")
         snaps = os.path.join(self.tmp, "sqlite")
         os.mkdir(snaps)
@@ -1177,7 +1180,7 @@ class Databases(Case):
         db.execute("create table u(a)")
         db.commit()
         db.close()
-        env = {"PG_RUN": "", "SQLITE_SNAPSHOT_DIR": snaps, "PGUSER": "postgres"}
+        env = {"PG_RUN": "", "PG_DATABASES": "inc_src", "SQLITE_SNAPSHOT_DIR": snaps, "PGUSER": "postgres"}
         old = dict(os.environ)
         self.addCleanup(lambda: (os.environ.clear(), os.environ.update(old)))
         os.environ.update(env)
@@ -1188,10 +1191,17 @@ class Databases(Case):
         with gzip.open(out + "/db/pg-globals.sql.gz") as f:
             self.assertIn(b"CREATE ROLE", f.read())
         self.assertEqual(read(out + "/db/pg-inc_src.rows"), "public.e\t0\npublic.t\t57\n")
+        self.assertEqual(sorted(f for f in os.listdir(out + "/db") if f.startswith("pg-")),
+                         ["pg-globals.sql.gz", "pg-inc_src.dump", "pg-inc_src.rows"])
         psql("create database inc_dst;")
         self.addCleanup(psql, "drop database inc_dst;")
         subprocess.run(["pg_restore", "-U", "postgres", "--exit-on-error", "-d", "inc_dst", out + "/db/pg-inc_src.dump"], check=True)
         self.assertEqual(psql("select count(*) from t;", "inc_dst"), "57")
+        for names in ("", "inc_src no_such_database"):  # no list, or one that names a missing database
+            os.environ["PG_DATABASES"] = names
+            with self.assertRaisesRegex(B.BackupError, "数据库导出失败"):
+                self.backup(db_export=[os.path.join(HERE, "awd-inc-backup-db.sh")])
+        os.environ["PG_DATABASES"] = "inc_src"
         # An old SQLite snapshot must fail the whole backup.
         os.utime(os.path.join(snaps, "awd-2026.db"), (1, 1))
         with self.assertRaisesRegex(B.BackupError, "数据库导出失败"):
