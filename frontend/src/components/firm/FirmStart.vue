@@ -69,7 +69,7 @@ export default {
 .firm-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .firm-tile { border-radius: var(--awd-radius-sm); }
 .firm-chip-anchor { position: relative; }
-.firm-chip-menu { position: absolute; top: calc(100% + 6px); inset-inline-end: 0; z-index: 60; width: 260px; max-height: 280px; padding: 6px; box-sizing: border-box; overflow-y: auto; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-dialog); background: var(--awd-surface-elevated, var(--awd-surface)); box-shadow: var(--awd-shadow-lg); animation: firm-pop 140ms cubic-bezier(.16, 1, .3, 1); }
+.firm-chip-menu { position: absolute; top: calc(100% + 6px); inset-inline-end: 0; z-index: 60; width: 260px; max-height: 280px; padding: 6px; box-sizing: border-box; overflow-y: auto; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-dialog); background: var(--awd-surface); box-shadow: var(--awd-shadow-lg); animation: firm-pop 140ms cubic-bezier(.16, 1, .3, 1); }
 .firm-start .firm-chip-option { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border-radius: var(--awd-radius-md); font-size: var(--awd-panel-fs); }
 .firm-start .firm-chip-option:hover { background: var(--awd-surface-2); }
 @keyframes firm-pop { from { opacity: 0; transform: translateY(-4px); } }
