@@ -8456,15 +8456,14 @@ function repairMoveRangeBookmarks() {
     const text = start.getText();
     // One logical move can be split into several redlines after later edits.
     // Fold its native endpoints, including any intervening tracked edits.
-    try {
-      for (let i = 1; i < parts.length; i++) {
-        if (text.compareRegionStarts(parts[i].start, start) > 0) start = parts[i].start;
-        if (text.compareRegionEnds(parts[i].end, end) < 0) end = parts[i].end;
-      }
-      const cursor = text.createTextCursorByRange(start);
-      cursor.gotoRange(end, true);
-      return cursor;
-    } catch (e) { throw new Error('Could not preserve tracked movement across text regions'); }
+    for (let i = 1; i < parts.length; i++) {
+      if (text.compareRegionStarts(parts[i].start, start) > 0) start = parts[i].start;
+      if (text.compareRegionEnds(parts[i].end, end) < 0) end = parts[i].end;
+    }
+    const cursor = text.createTextCursorByRange(start);
+    cursor.gotoRange(end, true);
+    if (cursor.isCollapsed()) throw new Error('empty range');
+    return cursor;
   };
   const bookmarks = xModel.getBookmarks(), existing = [];
   const names = bookmarks.getElementNames();
@@ -8479,8 +8478,16 @@ function repairMoveRangeBookmarks() {
   };
   const plans = [];
   for (let i = 0; i < ids.length; i++) {
-    const id = ids[i], from = span(groups[id].Delete), to = span(groups[id].Insert);
-    if (from.isCollapsed() || to.isCollapsed()) throw new Error('Could not preserve empty tracked movement ranges');
+    const id = ids[i];
+    let from, to;
+    // A table row or a table dragged elsewhere in Word is one movement over several cells, and no range leaves a cell.
+    // The engine writes such a movement by itself: every word, still marked as moved, only the range markers around it
+    // are not there. Stopping the export here stopped every save of the document. Do not put a bookmark in each cell
+    // instead: the engine crashed on that (a table of four rows, second save).
+    try { from = span(groups[id].Delete); to = span(groups[id].Insert); } catch (e) {
+      log('repairMoveRangeBookmarks: movement ' + id + ' is left to the engine: ' + errStr(e));
+      continue;
+    }
     const oldFrom = existing.filter(b => b.type === 'Delete' && sameRange(b.bookmark.getAnchor(), from));
     const oldTo = existing.filter(b => b.type === 'Insert' && sameRange(b.bookmark.getAnchor(), to));
     if (oldFrom.length === 1 && oldTo.length === 1
