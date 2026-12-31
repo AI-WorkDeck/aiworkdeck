@@ -4,8 +4,10 @@
 package com.checkba.service.account;
 
 import com.checkba.service.CompanyNetworkBlock;
+import com.checkba.service.site.SiteProfileService;
 import com.checkba.util.ProductIdentity;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
@@ -41,6 +43,19 @@ public class HttpAccountTransport implements AccountTransport {
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
 
+    /** 账户站点；切站后地址会变，所以每次请求现问。 */
+    private final SiteProfileService site;
+
+    @Autowired
+    public HttpAccountTransport(SiteProfileService site) {
+        this.site = site;
+    }
+
+    /** 不知道账户站点（单测）：任何请求都不带产品版本。 */
+    public HttpAccountTransport() {
+        this.site = null;
+    }
+
     @Override
     public Reply send(String method, String url, String bearerKey, String jsonBody) {
         return send(method, url, bearerKey, jsonBody, java.util.Map.of());
@@ -55,7 +70,6 @@ public class HttpAccountTransport implements AccountTransport {
             HttpRequest.Builder builder = HttpRequest.newBuilder()
                     .uri(URI.create(url))
                     .timeout(TIMEOUT)
-                    .header("User-Agent", ProductIdentity.userAgent("account"))
                     .method(method, body);
             String path = URI.create(url).getPath();
             // 发 AI 前的余额确认也放宽（QA N1, rc-0.94.0）：官网偶发慢于 5 秒，整条消息就失败了
@@ -72,6 +86,7 @@ public class HttpAccountTransport implements AccountTransport {
             if (bearerKey != null) {
                 builder.header("Authorization", "Bearer " + bearerKey);
             }
+            identify(builder, url);
             HttpResponse<String> response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
             return reply(response);
         } catch (InterruptedException e) {
@@ -111,12 +126,12 @@ public class HttpAccountTransport implements AccountTransport {
             HttpRequest.Builder builder = HttpRequest.newBuilder()
                     .uri(URI.create(url))
                     .timeout(TIMEOUT)
-                    .header("User-Agent", ProductIdentity.userAgent("account"))
                     .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                     .method(method, HttpRequest.BodyPublishers.ofByteArray(body));
             if (bearerKey != null) {
                 builder.header("Authorization", "Bearer " + bearerKey);
             }
+            identify(builder, url);
             HttpResponse<String> response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
             return reply(response);
         } catch (InterruptedException e) {
@@ -126,6 +141,26 @@ public class HttpAccountTransport implements AccountTransport {
             log.debug("账户 multipart 请求失败 {} {}: {}", method, url, e.toString());
             return new Reply(Reply.networkStatus(CompanyNetworkBlock.of(e)), null);
         }
+    }
+
+    /**
+     * 产品版本只发给账户站点（协议、主机、端口都相同）。这个通道也用来读 OpenRouter，发给别家的请求不带。
+     */
+    private void identify(HttpRequest.Builder builder, String url) {
+        if (site != null && sameOrigin(URI.create(url), URI.create(site.baseUrl()))) {
+            builder.setHeader("User-Agent", ProductIdentity.userAgent("account"));
+        }
+    }
+
+    private static boolean sameOrigin(URI a, URI b) {
+        return a.getScheme().equalsIgnoreCase(b.getScheme())
+                && a.getHost() != null && a.getHost().equalsIgnoreCase(b.getHost())
+                && port(a) == port(b);
+    }
+
+    private static int port(URI uri) {
+        if (uri.getPort() != -1) return uri.getPort();
+        return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
     }
 
     /** 代理的 407 不是官网的答复：当成连不上，别落进 4xx 被说成验证码或口令不对（dev-board#1918）。 */

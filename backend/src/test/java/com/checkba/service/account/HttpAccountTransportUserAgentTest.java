@@ -3,6 +3,7 @@
 
 package com.checkba.service.account;
 
+import com.checkba.service.site.SiteProfileService;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /** 账户请求带产品版本：User-Agent 只有产品名、版本与组件名，且恰好一个。 */
 class HttpAccountTransportUserAgentTest {
@@ -48,7 +50,7 @@ class HttpAccountTransportUserAgentTest {
 
     @Test
     void jsonAndMultipartRequestsCarryTheProductUserAgent() {
-        HttpAccountTransport transport = new HttpAccountTransport();
+        HttpAccountTransport transport = transportFor(url);
         assertEquals(200, transport.send("GET", url, "awdk_x", null).status());
         assertEquals(200, transport.send("POST", url, null, "{}").status());
         assertEquals(200, transport.sendMultipart("POST", url, "awdk_x",
@@ -56,5 +58,24 @@ class HttpAccountTransportUserAgentTest {
 
         List<String> expected = List.of("AIWorkDeck/1.2.3 (account)");
         assertEquals(List.of(expected, expected, expected), seen);
+    }
+
+    @Test
+    void aRequestToAnotherHostDoesNotCarryIt() {
+        // 同一个本机测试服务器，按另一个主机名或另一个端口配账户站点
+        HttpAccountTransport otherHost = transportFor(url.replace("127.0.0.1", "localhost"));
+        HttpAccountTransport otherPort = transportFor("http://127.0.0.1:1");
+        for (HttpAccountTransport transport : List.of(otherHost, otherPort)) {
+            assertEquals(200, transport.send("GET", url, "awdk_x", null).status());
+            assertEquals(200, transport.sendMultipart("POST", url, "awdk_x",
+                    new AccountTransport.Multipart("file", "a.png", "image/png", new byte[]{1})).status());
+        }
+
+        assertEquals(4, seen.size());
+        assertFalse(seen.toString().contains("AIWorkDeck"), seen.toString());
+    }
+
+    private static HttpAccountTransport transportFor(String accountUrl) {
+        return new HttpAccountTransport(SiteProfileService.pinnedTo(accountUrl.replace("/api/account/me", "")));
     }
 }
