@@ -216,10 +216,11 @@ public final class SaveConflictGuard {
      * be written. Only a .docx on disk is checked. CLEAN writes without a compare while the file on disk is the one
      * the baseline was checked on or one this editor saved since (base, these bytes, its last save); otherwise it
      * is NONE. LOSSY: every save goes to a copy. NONE: the save is compared with the file on disk, and any
-     * difference sends it to a copy. UNCHECKED: written as before. saved is read lazily, only for a compare.
+     * difference, in the words or the sections, sends it to a copy. UNCHECKED: written as before. saved is read
+     * lazily, only for a compare; savedFile is the file it is read from.
      */
     TextLoss checkText(ProjectFile file, Expected expected, String stagedSha, String session,
-                       java.util.function.Supplier<DocxTextGuard.Snapshot> saved, Function<String, Path> resolve) {
+                       java.util.function.Supplier<DocxTextGuard.Snapshot> saved, Path savedFile, Function<String, Path> resolve) {
         if (expected == null || expected.baseline() == TextBaseline.UNCHECKED) return null;
         if (file == null || !"docx".equalsIgnoreCase(file.getFileType())) return null;
         if (expected.baseline() == TextBaseline.LOSSY) return currentSha256(file, resolve) == null ? null : new TextLoss(file, List.of(OPEN_LOSS));
@@ -233,6 +234,7 @@ public final class SaveConflictGuard {
         DocxTextGuard.Snapshot savedText = saved.get();
         if (savedText == null) return null;
         List<DocxTextGuard.Loss> losses = DocxTextGuard.compare(onDisk, savedText, DocxTextGuard.SessionEdits.NONE, MAX_DIFFERENCES);
+        if (losses.isEmpty() && !DocxSectionGuard.changes(resolve.apply(file.getFilePath()), savedFile).isEmpty()) losses = List.of(OPEN_LOSS);
         return losses.isEmpty() ? null : new TextLoss(file, losses);
     }
 
@@ -249,7 +251,12 @@ public final class SaveConflictGuard {
         if (before == null || after == null || before.broken() != null || after.broken() != null) {
             return new Baseline("unchecked", List.of(), List.of(), copyName);
         }
-        List<DocxTextGuard.Loss> all = DocxTextGuard.compare(before, after, DocxTextGuard.SessionEdits.NONE, 200);
+        List<DocxTextGuard.Loss> all = new java.util.ArrayList<>(DocxTextGuard.compare(before, after, DocxTextGuard.SessionEdits.NONE, 200));
+        List<String> sections = DocxSectionGuard.changes(original, reopened);
+        if (!sections.isEmpty()) {
+            log.info("Editor cannot keep the sections of fileId={}: {}", file.getId(), sections);
+            all.add(new DocxTextGuard.Loss(DocxSectionGuard.KIND, "", "", DocxSectionGuard.KIND));
+        }
         boolean titles = DocxTextGuard.wrongCoreLink(reopened);
         if (all.isEmpty() && !titles) return new Baseline("clean", List.of(), List.of(), copyName);
         java.util.Set<String> kinds = new java.util.LinkedHashSet<>();

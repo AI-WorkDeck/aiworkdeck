@@ -99,6 +99,18 @@ class TextBaselineControllerTest {
         assertTrue(((String) examples.get(0).get("before")).contains("Governing law"), examples.toString());
     }
 
+    @Test void changedSectionsAreLossyThoughNoWordIs() throws Exception {
+        String terms = "<w:p><w:pPr><w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr></w:pPr>" + run("Terms") + "</w:p>" + p("Table");
+        byte[] opened = docx(terms + "<w:sectPr><w:pgSz w:w=\"16838\" w:h=\"11906\" w:orient=\"landscape\"/></w:sectPr>", "");
+        Files.write(document, opened);
+        assertEquals("clean", check(opened, sha(opened)).getBody().get("verdict"));
+        for (String reopened : List.of(terms + "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr>", p("Terms") + p("Table") + "<w:sectPr><w:pgSz w:w=\"16838\" w:h=\"11906\"/></w:sectPr>")) {
+            var response = check(docx(reopened, ""), sha(opened));
+            assertEquals("lossy", response.getBody().get("verdict"));
+            assertTrue(((List<?>) response.getBody().get("kinds")).contains("section"), String.valueOf(response.getBody()));
+        }
+    }
+
     @Test void atMostThreeExamplesAndNeverTheWholeDocument() throws Exception {
         StringBuilder before = new StringBuilder(), after = new StringBuilder();
         for (int i = 0; i < 12; i++) {

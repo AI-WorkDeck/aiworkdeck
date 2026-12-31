@@ -809,6 +809,41 @@ class SaveConflictCopyTest {
         assertTrue(copies.isEmpty());
     }
 
+    // ---- Sections (dev-board#2775): the words are the same, the pages are not ----
+
+    private static final String TURNED = "<w:p>" + wrun("Terms") + "</w:p><w:p><w:pPr><w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr></w:pPr></w:p><w:p>" + wrun("Table") + "</w:p>"
+            + "<w:sectPr><w:type w:val=\"%s\"/><w:pgSz w:w=\"%s\" w:h=\"%s\"/></w:sectPr>";
+
+    @Test void noneSendsASaveThatChangesTheSectionsToACopy() throws Exception {
+        String opened = raw("s-opened", TURNED.formatted("nextPage", 16838, 11906), ""), saved = raw("s-saved", TURNED.formatted("nextPage", 11906, 16838), "");
+        Files.write(document, doc(opened));
+        assertKeptInCopy(opened, saved, save(saved, sha(opened), "editor-a", "1", "none", null));
+    }
+
+    @Test void noneWritesAnOddPageStartThatBecameTheNextPage() throws Exception {
+        String opened = raw("o-opened", TURNED.formatted("oddPage", 16838, 11906), ""), saved = raw("o-saved", TURNED.formatted("nextPage", 16838, 11906), "");
+        Files.write(document, doc(opened));
+        var response = save(saved, sha(opened), "editor-a", "1", "none", null);
+        assertNull(response.getBody().get("textLoss"), String.valueOf(response.getBody()));
+        assertEquals(saved, read());
+    }
+
+    @Test void sectionsTheUserAddedTurnedOrDeletedAreSavedOverTheFile() throws Exception {
+        String opened = raw("u-opened", TURNED.formatted("nextPage", 16838, 11906), "");
+        String turned = raw("u-turned", TURNED.formatted("continuous", 11906, 16838), "");
+        String joined = raw("u-joined", "<w:p>" + wrun("Terms") + "</w:p><w:p>" + wrun("Table") + "</w:p><w:sectPr><w:pgSz w:w=\"16838\" w:h=\"11906\"/></w:sectPr>", "");
+        Files.write(document, doc(opened));
+        String base = opened;
+        int seq = 0;
+        for (String saved : List.of(turned, joined, opened)) {
+            var response = save(saved, sha(base), "editor-a", String.valueOf(++seq), "clean", sha(opened));
+            assertNull(response.getBody().get("textLoss"), String.valueOf(response.getBody()));
+            assertEquals(saved, read());
+            base = saved;
+        }
+        assertTrue(copies.isEmpty());
+    }
+
     private String sha(String text) throws Exception {
         return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(doc(text)));
     }
