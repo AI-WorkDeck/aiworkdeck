@@ -843,7 +843,7 @@ async function trackedFormats(source) {
 
 /**
  * Of text given another font with changes recorded the engine writes both fonts in the run, the old one last, and none in
- * what it says the run had before: Word does not open the file, and the engine reads the old font again. The old one goes
+ * what it says the run had before: Word shows the old font, and the engine reads it again. The old one goes
  * where it belongs. Only a run with two is told apart from one that has no more than its own.
  */
 const TWO_FONTS = /(<w:rPr>(?:(?!<\/w:rPr>|<w:rPrChange[ >])[^])*<w:rFonts\s[^>]*\/>(?:(?!<\/w:rPr>|<w:rPrChange[ >])[^])*)(<w:rFonts\s[^>]*\/>)(<w:rPrChange\s[^>]*>)(?:<w:rPr>(<w:rStyle\s[^>]*\/>)?|(?:<w:rPr\/>)?(?=<\/w:rPrChange>))/g
