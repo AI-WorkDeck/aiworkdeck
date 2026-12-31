@@ -76,7 +76,7 @@ export const agentClientActionMethods = {
                     const owner = identity(), projectId = this.projectId
                     return () => owner === identity() && !this._versionStatusDisposed && this.hasNamedProject && !this.isClientView &&
                         this.isActiveOverviewInstance() && String(command.params?.projectId) === String(projectId) && this.projectId === projectId &&
-                        this.$refs.chatInterface?.currentConversationId === command.conversationId
+                        (this.chatPaneFor?.(command.conversationId) || this.$refs.chatInterface)?.currentConversationId === command.conversationId
                 },
                 unsupportedEditor: () => [...this.leftFiles, ...this.rightFiles].some(file => file && this.isDrawioFile(file)),
                 busy: () => !!this.documentMergeState?.running,
@@ -761,11 +761,11 @@ export const agentClientActionMethods = {
         const aimed = action.targetFileId != null || action.params?.fileId != null ||
             (action.editorRunId && this._agentOpenTargets?.has(action.conversationId))
         const assistantFile = !aimed && this.agentEditorRunCurrent(action) && (this.assistantFileOpen || this.editorHoldsAssistantFile())
-        if (assistantFile) this.$refs?.chatInterface?.addContextNotice?.({ kind: 'assistant_file' }, action.conversationId)
+        if (assistantFile) (this.chatPaneFor?.(action.conversationId) || this.$refs?.chatInterface)?.addContextNotice?.({ kind: 'assistant_file' }, action.conversationId)
         const kept = !assistantFile && this.agentEditorRunCurrent(action) && this.aiBlockedEditorTab()
         // 还原出来的文件（开关关着时）用自己的那条提示，请律师用脱敏后的那一份
         const restored = kept && !aiBlockedFeatureOn() && kept.aiBlockRestored === true
-        if (kept) this.$refs?.chatInterface?.addContextNotice?.(restored ? { kind: 'ai_blocked_restored' } : { kind: 'ai_blocked', ...this.openRedactedCopy() }, action.conversationId)
+        if (kept) (this.chatPaneFor?.(action.conversationId) || this.$refs?.chatInterface)?.addContextNotice?.(restored ? { kind: 'ai_blocked_restored' } : { kind: 'ai_blocked', ...this.openRedactedCopy() }, action.conversationId)
         const msg = assistantFile ? this.$t('assistants.file.notInMatter')
             : kept ? this.$t(aiRefusalKey(kept))
             : this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')

@@ -45,14 +45,25 @@ export const headerFoldComputed = {
     const folded = (key) => this.headerFolded.includes(key)
     const items = []
     const add = (key, label, run, on = false) => items.push({ key, label, run, on })
+    // 事务所布局的顶栏不放案件名和它的下拉（左栏已经有了），那几项收在这里
+    if (this.isFirmMode) {
+      if (this.hasNamedProject) {
+        if (this.canRenameProject) add('rename', this.$t('workbench.renameProject'), () => this.startRenameProject())
+        add('home', this.$t('workbench.projectHome'), () => this.goProjectHome())
+        add('export', this.$t('version.archiveMenuExport'), () => this.openMatterArchive('export'))
+      }
+      add('verify', this.$t('version.archiveMenuVerify'), () => this.openMatterArchive('verify'))
+      add('projects', this.$t('workbench.allProjects'), () => this.goAllProjects())
+      if (this.hasNamedProject) add('close', this.$t('workbench.closeProject'), () => this.closeProjectFromSwitcher())
+    }
     if (folded('promote')) add('promote', this.$t('workbench.chatMode.promoteAction'), () => this.handlePromoteScratchWorkspace())
     if (folded('copy')) add('copy', this.$t('workbench.scratchCopyAction'), () => this.openScratchTransfer())
     if (folded('lang')) add('language', this.$t('common.languagePickerLabel'), () => this.$refs.headerLangPicker.openDropdown())
     if (folded('theme')) add('appearance', this.$t('workbench.appearance'), () => this.openThemeMenu(this.themeCurrentIndex()))
-    if (folded('panels')) add('sidebar', this.sidebarCollapsed ? this.$t('workbench.expandSidebar') : this.$t('workbench.collapseSidebar'), () => this.toggleSidebar(), !this.sidebarCollapsed)
+    if (folded('panels') && !this.isFirmMode) add('sidebar', this.sidebarCollapsed ? this.$t('workbench.expandSidebar') : this.$t('workbench.collapseSidebar'), () => this.toggleSidebar(), !this.sidebarCollapsed)
     if (folded('bottom')) add('bottom', this.$t('workbench.toolsPanel'), () => this.toggleToolsPanel(), this.showToolsPanel)
-    if (folded('panels') && this.hasProject) add('ai', this.$t('workbench.aiAssistant'), () => this.toggleAiPanel(), this.showAiPanel)
-    if (folded('panels') && this.isChatMode && this.chatHasCanvasTabs) add('canvas', this.chatCanvasVisible ? this.$t('workbench.chatMode.closeCanvas') : this.$t('workbench.chatMode.showCanvas'), () => this.toggleChatCanvas(), this.chatCanvasVisible)
+    if (folded('panels') && !this.isFirmMode && this.hasProject) add('ai', this.$t('workbench.aiAssistant'), () => this.toggleAiPanel(), this.showAiPanel)
+    if (folded('panels') && !this.isFirmMode && this.isChatMode && this.chatHasCanvasTabs) add('canvas', this.chatCanvasVisible ? this.$t('workbench.chatMode.closeCanvas') : this.$t('workbench.chatMode.showCanvas'), () => this.toggleChatCanvas(), this.chatCanvasVisible)
     if (folded('split')) add('split', this.splitMode ? this.$t('workbench.closeSplit') : this.$t('workbench.openSplit'), () => this.toggleSplitMode(), this.splitMode)
     if (folded('tools')) {
       if (this.hasProject) add('ocr', this.$t('workbench.ocrCapture'), () => this.startOcrCapture())
@@ -123,6 +134,8 @@ export const headerFoldMethods = {
         write()
       }
     }
+    // 事务所布局：少用的一律收进「⋯」，顶上只留左右两个开关、消息和账户
+    if (this.isFirmMode && hasMenu) folded.push(...[...START_STEPS, ...END_STEPS].filter(({ sel, menu }) => menu && header.querySelector(sel)).map(({ key }) => key))
     write()
     fold(START_STEPS, () => this.headerStartFits(start))
     fold(END_STEPS, () => {

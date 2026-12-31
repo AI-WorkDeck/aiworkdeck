@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="chat-interface" :class="{ 'is-empty': bubbles.length === 0 && !isStreaming }">
+  <view class="chat-interface" :class="{ 'is-empty': bubbles.length === 0 && !isStreaming, 'is-opening': conversationOpening, 'in-pane': !!pane }">
 
     <view v-if="contextFiles.length > 10 || contextFiles.some(file => file.isDir)" class="attachment-status" role="status">
       <text>{{ $t('chat.attachmentBatchHint') }}</text>
@@ -356,13 +356,18 @@
              <text ref="projectNameEl" class="project-name-display" :title="projectNameOverflow ? chatHeaderTitle : null" @mouseenter="syncProjectNameOverflow">{{ chatHeaderTitle }}</text>
           </view>
           <view class="header-window-actions">
-             <view class="icon-btn" @tap="startNewChat" :title="$t('chat.newConversation')">
+             <component :is="'button'" v-if="pane" type="button" class="icon-btn chat-split-btn" :disabled="!canSplit" :title="$t('workbench.firm.splitChat')" :aria-label="$t('workbench.firm.splitChat')" @click="$emit('split')">
+                <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path v-for="(d, i) in SPLIT_ICON" :key="i" :d="d" />
+                </svg>
+             </component>
+             <view v-if="!pane" class="icon-btn" @tap="startNewChat" :title="$t('chat.newConversation')">
                 <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 5v14M5 12h14" />
                 </svg>
              </view>
              <!-- Round-4 Bug #11: keep history clock icon cleanly in the top icon-actions group (not mixed beside 交办/记忆 text pills) -->
-             <view class="icon-btn" @tap="$emit('toggle-history')" :title="$t('workbench.historyConversations')">
+             <view v-if="!pane" class="icon-btn" @tap="$emit('toggle-history')" :title="$t('workbench.historyConversations')">
                 <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="12" cy="12" r="9" />
                   <path d="M12 7v5l3 2" />
@@ -377,7 +382,7 @@
                      <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
                    </svg>
                 </component>
-                <ChatMoreMenu v-if="showMoreMenu" :matter-options="!assistantMode"
+                <ChatMoreMenu v-if="showMoreMenu" :matter-options="!assistantMode" :links="moreLinks" @open-link="key => { showMoreMenu = false; $emit('open-link', key) }"
                    :mode-id="currentModeId" :local-only="isLocalOnlyProvider"
                    :model-name="currentModelName" :model-groups="modelGroups" :current-model-id="currentModelId"
                    :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :models-state="modelsState"
@@ -388,14 +393,14 @@
                    @edit-rules="showMoreMenu = false; openBuiltinWorkflowEditor(contractReviewWorkflow, contractReviewWorkflow?.activeVersionId)"
                    @toggle-suggestion="chatSuggestions.toggle" @toggle-decision-assist="toggleDecisionAssist" />
              </view>
-             <view v-if="!assistantMode" class="icon-btn" @tap="$emit('close')" :title="$t('common.close')">
+             <view v-if="!assistantMode && pane !== 'main'" class="icon-btn chat-close-btn" @tap="$emit('close')" :title="$t('common.close')">
                 <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
              </view>
           </view>
        </view>
-       <view v-if="!assistantMode" class="chat-header-tools-row">
+       <view v-if="!assistantMode && !pane" class="chat-header-tools-row">
           <view class="header-actions">
              <!-- 交办（dev-board#2509）：仅桌面端、仅正式项目。带清晰悬停说明与运行状态点 -->
              <component :is="'button'" v-if="assignmentsAvailable" type="button" class="memory-header-btn chat-assign-btn"
@@ -419,6 +424,8 @@
       </span>
       <span v-if="assignmentActivityBanner.sub" class="assign-activity-sub">{{ assignmentActivityBanner.sub }}</span>
     </component>
+
+    <AwdLoadingBlock v-if="conversationOpening" class="conversation-opening" />
 
     <!-- Thinking, tools and replies stay in chronological order in the transcript.
          .message-area 是为钢琴键导航列加的定位层（dev-board#791）：滚动容器自己
@@ -801,7 +808,7 @@
                     <view v-if="isStreaming && inputPrompt.trim()" class="alternate-send" @tap="handleSubmit(followUpMode === 'steer' ? 'queue' : 'steer')">
                        {{ followUpMode === 'steer' ? $t('chat.queueInstead') : $t('chat.steerInstead') }}
                     </view>
-                    <ComposerModel v-if="composerModel" placement="down" :name="currentModelName" :groups="modelGroups" :current-model-id="currentModelId"
+                    <ComposerModel v-if="pane" placement="down" :name="currentModelName" :groups="modelGroups" :current-model-id="currentModelId"
                       :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :empty-state="modelsState"
                       @open="refreshAiState" @select="selectModel" @retry="refreshChangedAiState" />
                     <button :title="$t('chat.stop')" v-if="isStreaming" type="button" class="stop-btn" :aria-label="$t('chat.stop')" @click="handleAbort"><text>■</text></button>
@@ -1071,7 +1078,7 @@
                 <view v-if="isStreaming && inputPrompt.trim()" class="alternate-send" @tap="handleSubmit(followUpMode === 'steer' ? 'queue' : 'steer')">
                    {{ followUpMode === 'steer' ? $t('chat.queueInstead') : $t('chat.steerInstead') }}
                 </view>
-                <ComposerModel v-if="composerModel" placement="up" :name="currentModelName" :groups="modelGroups" :current-model-id="currentModelId"
+                <ComposerModel v-if="pane" placement="up" :name="currentModelName" :groups="modelGroups" :current-model-id="currentModelId"
                   :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :empty-state="modelsState"
                   @open="refreshAiState" @select="selectModel" @retry="refreshChangedAiState" />
                 <button :title="$t('chat.stop')" v-if="isStreaming" type="button" class="stop-btn" :aria-label="$t('chat.stop')" @click="handleAbort"><text>■</text></button>
@@ -1204,6 +1211,7 @@ import { useChatSuggestions } from '@/composables/useChatSuggestions.js'
 import { useKeepAsk } from '@/composables/useKeepAsk.js'
 import { memoryToOpen } from '@/composables/memoryToOpen.js'
 import KeepAsk from './AgentMessage/KeepAsk.vue'
+import AwdLoadingBlock from './AwdLoadingBlock.vue'
 import ChatMoreMenu from './chat/ChatMoreMenu.vue'
 import ComposerModel from './chat/ComposerModel.vue'
 import CrossBorderConsentCard from './account/CrossBorderConsentCard.vue'
@@ -1272,7 +1280,7 @@ import {
 
 export default {
   name: 'ChatInterface',
-  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, ComposerModel, CrossBorderConsentCard, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, KeepAsk, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
+  components: { AwdLoadingBlock, OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, ComposerModel, CrossBorderConsentCard, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, KeepAsk, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
   inject: { openSettingsTab: { default: null }, openFileCheckTab: { default: null } },
   methods: {
     goToMcpManagement() {
@@ -1302,8 +1310,11 @@ export default {
     openers: { type: Array, default: () => [] },
     // D11：临时工作区里没发出去的问题，换到下一个项目时带过去（工作台 reLaunch 会整页重挂）
     carryDraftOnLeave: { type: Boolean, default: false },
-    // 模型名放在输入框里（事务所布局）
-    composerModel: { type: Boolean, default: false },
+    // 事务所布局里的一格：'main' 是主对话，'side' 是并排开的另一条。标题行只留并排、「⋯」和关闭，模型名放进输入框；
+    // 「上次那段对话」、没撤完的提示和没发出去的字只归主对话管，并排的一格不碰。
+    pane: { type: String, default: '' },
+    canSplit: { type: Boolean, default: true },
+    moreLinks: { type: Array, default: () => [] },
     projectId: String,
     projectName: String,
     conversationTitle: {
@@ -1358,6 +1369,10 @@ export default {
       type: Boolean,
       default: false
     },
+    /** 宿主正在换到另一条对话：眼前的内容还是上一条的 */
+    conversationOpening: { type: Boolean, default: false },
+    /** 发送前问宿主：没有在换对话时返回 null，在换就等它，false = 没换成，这句话不发 */
+    awaitConversation: { type: Function, default: null },
     /**
      * 发消息前把当前活跃文档落盘（dev-board#793 K14 ⑤）。宿主传进来的函数，
      * 签名 `(fileId, { timeoutMs }) => Promise<boolean>`，返回 false = 没能落盘。
@@ -1943,7 +1958,7 @@ export default {
     // 所以写在这里、读在工作台。清空（点了「新对话」）即抹掉记录。
     // 刻意不加 immediate：挂载那一刻 currentConversationId 还是 null，立刻回写会把
     // 工作台正要读的那条记录当场抹掉——恢复永远不会发生，而且一点报错都没有。
-    watch(currentConversationId, (id) => saveLastConversation(uniStorage, props.projectId, id))
+    watch(currentConversationId, (id) => { if (props.pane !== 'side') saveLastConversation(uniStorage, props.projectId, id) })
     watch(currentConversationId, (id) => emit('conversation-changed', id || null), { immediate: true })
 
     // Context Files (for drag-drop file context)
@@ -2293,7 +2308,7 @@ export default {
         // INTERFACE.md §3 & REVIEW-FRONTEND-1 #6: when using own account, auto-selected defaults
         // stay in memory only and NEVER overwrite official `ai_selected_model` or own storage.
         if (isOwnAccountCatalog) {
-          noticeIfNoVision(list.find(m => m.id === fallbackId))
+          if (props.pane !== 'side') noticeIfNoVision(list.find(m => m.id === fallbackId))
           return
         }
         persistModelId(fallbackId, false)
@@ -2311,7 +2326,7 @@ export default {
           // 用户从没手动选过，默认模型是自动落到他头上的——今天的默认档恰好读不了图，
           // 「不支持看图」是常态而不是边缘情况，第一次落定就得说清楚。
           // 与上面那条互斥：两条 toast 叠在一起，后一条会顶掉前一条。
-          noticeIfNoVision(list.find(m => m.id === fallbackId))
+          if (props.pane !== 'side') noticeIfNoVision(list.find(m => m.id === fallbackId))
         }
       } catch (e) {
         // 拉不到目录不该让面板不可用：保留上次选择（可能为空），由发送时的后端校验兜底
@@ -4028,6 +4043,16 @@ export default {
       emit('new-chat')
     }
 
+    // 对话还在换的时候按了发送：等换好再发，话和刚加的附件跟到新的那条；没换成就原样留着
+    let sendHeld = false
+    const conversationReady = () => {
+      const opening = props.awaitConversation?.()
+      if (!opening) return true
+      if (sendHeld || isUploadingPasted.value || isUploading.value || importScanning.value) return false
+      sendHeld = true
+      return opening.then(async (ok) => { await nextTick(); return ok }).finally(() => { sendHeld = false })
+    }
+
     const handleSubmit = async (requestedMode = 'steer') => {
       const taskMessage = pendingTaskMessage.value
       pendingTaskMessage.value = null
@@ -4035,6 +4060,8 @@ export default {
       const openFileId = props.activeTab?.id ?? null   // 点发送的这一刻；下面还要存盘、传图，其间可能换文件
       const canned = sendingCanned
       sendingCanned = false
+      const ready = conversationReady()
+      if (ready !== true && !(await ready)) return
       // 插件镜像会话只读（dev-board#298）：输入区已换成说明条，这里再拦一道
       // 兜住空态输入框等旁路（后端对镜像会话追加也会拒，这是省一次报错）
       if (props.externalReadOnly) return
@@ -4485,7 +4512,7 @@ export default {
       })
     }
     onMounted(() => {
-      if (props.assistantMode || typeof localStorage === 'undefined') return
+      if (props.assistantMode || props.pane === 'side' || typeof localStorage === 'undefined') return
       const files = takeUnfinishedUndo(localStorage)
       if (files) uni.showModal({ title: t('chat.undoRunConfirmTitle'), content: t('chat.undoRunUnconfirmed', { files }), showCancel: false, confirmText: t('chat.gotIt') })
     })
@@ -4743,8 +4770,21 @@ export default {
        console.log('[ChatInterface] Loading history...', loadedMsgs.length)
        setConversationId(conversationId)  // This triggers resetSSE internally
        clearBubbles()  // Clear existing using composable method
-       selectedSkillIds.value = [] // 切会话即重置手动选择：技能是按轮携带的，不该跨会话粘住
-       clearAttachmentDraft()      // 同理：上一段对话挂着的材料不该跟进这一段
+       if (sendHeld) {
+         contextFiles.value = contextFiles.value.filter((f) => !carriedFileIds.value.includes(String(f.id)))
+         carriedFileIds.value = []
+       } else {
+         selectedSkillIds.value = [] // 切会话即重置手动选择：技能是按轮携带的，不该跨会话粘住
+         clearAttachmentDraft()      // 同理：上一段对话挂着的材料不该跟进这一段
+       }
+       const composer = richInput.value
+       const typed = composer?.innerHTML
+       // 空状态与有对话时是两个输入框：换过去之后把写了一半的话放回来
+       if (typed) nextTick(() => {
+         if (!richInput.value || richInput.value === composer || richInput.value.innerHTML) return
+         richInput.value.innerHTML = typed
+         inputPrompt.value = richInput.value.innerText
+       })
        giveBackBlockedWords(unsent)
        historyHasMore.value = !!page.hasMore
        historyBefore.value = page.nextBefore ?? null
@@ -5275,7 +5315,7 @@ export default {
     }
     // Q33: also used after a refused send; a blank text clears it once a send is accepted.
     function keepUnsentDraftAcrossReload(text) {
-      if (typeof sessionStorage === 'undefined' || props.assistantMode) return
+      if (typeof sessionStorage === 'undefined' || props.assistantMode || props.pane === 'side') return
       stashChatDraft(draftStorage, text)
     }
     onBeforeUnmount(() => {
@@ -5283,7 +5323,7 @@ export default {
       stashChatDraft(draftStorage, blockedWords() || (richInput.value ? richInput.value.innerText : ''))
     })
     onMounted(() => {
-      if (typeof sessionStorage === 'undefined' || props.assistantMode) return
+      if (typeof sessionStorage === 'undefined' || props.assistantMode || props.pane === 'side') return
       nextTick(() => {
         if (!richInput.value || (richInput.value.innerText || '').trim()) return
         const carried = takeChatDraft(draftStorage)
@@ -6082,16 +6122,19 @@ export default {
     // 返回本次会话 ID，供调用方把业务对象绑定到该会话。
     const sendExternalPrompt = async (prompt, options = {}) => {
       if (!prompt) return null
-      if (isStreaming.value) {
-        uni.showToast({ title: t('chat.busyToast'), icon: 'none' })
-        return null
-      }
       const openFileId = props.activeTab?.id ?? null
       let activeContext = null
       const selectionText = options && typeof options.selectionText === 'string' ? options.selectionText.trim() : ''
       const chipTab = activeDocChip.value || (props.activeTab && isContextEligibleTab(props.activeTab)
         ? { id: String(props.activeTab.id), name: props.activeTab.name || '' }
         : null)
+      // 文件与选区已按点发送那一刻记下，再等对话换好
+      const opening = props.awaitConversation?.()
+      if (opening && !(await opening)) return null
+      if (isStreaming.value) {
+        uni.showToast({ title: t('chat.busyToast'), icon: 'none' })
+        return null
+      }
       if (chipTab && (selectionText || (options && options.fileId != null))) {
         let activeDocFlushed = true
         if (typeof props.flushActiveDocument === 'function') {
@@ -6370,7 +6413,7 @@ export default {
        historyHasMore, historyLoadingOlder, loadOlderMessages,
        activeTurnKey, handleTurnJump,
        receiptLabel, inboxStreamIds, inboxRunActive, composerPlaceholder, nowDoingBubble, handleInboxLocate, assignmentsLabel, assignmentActivityBanner,
-       chatHeaderTitle, projectNameEl, projectNameOverflow, syncProjectNameOverflow,
+       SPLIT_ICON: ICONS.splitCols, chatHeaderTitle, projectNameEl, projectNameOverflow, syncProjectNameOverflow,
        contextFiles,
        pendingAudioFiles,
        handleTranscribeAudio,
@@ -6986,6 +7029,15 @@ export default {
   box-sizing: border-box;
 }
 
+/* 换对话：上一条的内容先隐去、也点不到。晚 200 毫秒才动，换得快时什么都不闪 */
+.message-area { transition: opacity var(--awd-motion-fast); }
+.is-opening .message-area { opacity: 0; pointer-events: none; transition-delay: 200ms; }
+.empty-top-section > :deep(*), .empty-bottom-section { transition: opacity var(--awd-motion-fast); }
+.is-opening .empty-top-section > :deep(*), .is-opening .empty-bottom-section { opacity: 0; pointer-events: none; transition-delay: 200ms; }
+.conversation-opening { position: absolute; inset-inline: 0; top: 40%; z-index: 1; pointer-events: none; animation: conversation-opening var(--awd-motion-fast) 200ms both; }
+.is-empty .conversation-opening { top: 28%; } /* 空对话的输入框在正中，转圈放在原来那句问话的位置 */
+@keyframes conversation-opening { from { opacity: 0; } }
+
 .message-list-content {
   padding-bottom: 0; /* 底部留白改由下方常驻的定位条留白带提供（dev-board#870，Round-4 Bug #2 去掉叠底空隙） */
   max-width: 100%; /* Use full available width */
@@ -7217,6 +7269,10 @@ export default {
 .chat-assign-btn[aria-expanded='true'] { color: var(--awd-accent-text); border-color: var(--awd-accent); background: var(--awd-accent-wash); }
 .chat-assign-btn:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
 .chat-more-btn::after { border: 0; }
+.chat-split-btn { margin: 0; border: 0; background: none; line-height: 1; appearance: none; }
+.chat-split-btn::after { border: 0; }
+.chat-split-btn[disabled] { opacity: 0.4; cursor: default; }
+.chat-split-btn:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
 .chat-more-btn[aria-expanded='true'] { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
 .chat-more-btn:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
 
@@ -7447,6 +7503,11 @@ export default {
 .input-footer .icon-btn.mini { border: 0; }
 .input-footer.is-streaming { grid-template-columns: minmax(0, 1fr); }
 .input-footer.is-streaming .composer-actions { flex-wrap: wrap; justify-content: flex-end; }
+/* 事务所里的一格少几个按钮，够宽就不折行，开始和停止回答时输入框不跳高 */
+@container chat-panel (min-width: 420px) {
+  .in-pane .input-footer.is-streaming { grid-template-columns: minmax(0, 1fr) auto; }
+  .in-pane .input-footer.is-streaming .composer-actions { flex-wrap: nowrap; }
+}
 
 @container chat-panel (max-width: 340px) {
   .action-bar-left { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; }

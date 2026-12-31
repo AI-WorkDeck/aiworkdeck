@@ -214,8 +214,10 @@ export const fileOpenTabsMethods = {
       if (projectId != null && String(projectId) !== String(this.projectId)) return
       const tree = this.$refs && this.$refs.fileTree
       if (tree && typeof tree.loadFiles === 'function') tree.loadFiles()
+      if (this.isFirmMode) this.loadChatWorkspaceFiles().catch(() => {})
     },
     async handleOpenFileFromChat({ name, fileId } = {}) {
+      this.firmFilesOpen = false
       const hasFileId = fileId !== null && fileId !== undefined && fileId !== ''
       if (!name && !hasFileId) return
       console.log('[project-overview] Open file from chat:', name, fileId)
@@ -452,6 +454,7 @@ export const fileOpenTabsMethods = {
     },
 
     activateTab(file, pane) {
+      this.firmFilesOpen = false
       // 点击 Tab 时，切换对应窗格的激活文件，并聚焦该窗格
       this.focusPane(pane)
       // 同上：再点一次已激活的标签（如滚出视野后经键盘/菜单激活）也滚回视野

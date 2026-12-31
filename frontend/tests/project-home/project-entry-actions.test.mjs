@@ -67,7 +67,8 @@ test('问题 19：整体转为新项目的预填名', () => {
 })
 
 test('问题 12：有项目时右栏「AI 助手 | 依据」tab 条常驻，没打开可解析文档时「依据」禁用而不是消失', () => {
-  assert.match(page, /<view v-if="rightDockTabs\.length" class="right-dock-tabs">/)
+  // 事务所布局看着对话时，这一行让给对话标题；「依据」在标题右边的「⋯」里
+  assert.match(page, /<view v-if="rightDockTabs\.length && !\(isFirmMode && rightPaneKey === 'ai'\)" class="right-dock-tabs">/)
   assert.match(page, /v-for="p in rightDockTabs"/)
   assert.match(page, /:class="\{ active: rightPaneKey === p\.key, 'is-disabled': p\.disabled, 'is-movable': !p\.disabled \}"/)
   assert.match(page, /@tap="!p\.disabled && switchRightPane\(p\.key\)"/)

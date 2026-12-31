@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="page-project-overview" :class="{ 'quick-look-open': !!quickLookFile, 'compact-mode': isCompactLayout, 'flyout-open': projectSwitcherOpen || themeMenuOpen, 'is-resizing': resizing && resizing.active, 'rail-edit-mode': railEditMode, 'no-project': !hasProject, 'chat-mode': isChatMode, 'firm-mode': isFirmMode, 'firm-assistant': firmAssistantShown, 'chat-canvas-open': chatCanvasVisible, 'scratch-workspace': isScratchWorkspace }">
+  <view class="page-project-overview" :class="{ 'quick-look-open': !!quickLookFile, 'compact-mode': isCompactLayout, 'flyout-open': projectSwitcherOpen || themeMenuOpen, 'is-resizing': resizing && resizing.active, 'rail-edit-mode': railEditMode, 'no-project': !hasProject, 'chat-mode': isChatMode, 'firm-mode': isFirmMode, 'firm-assistant': firmAssistantShown, 'firm-split': firmPanesShown, 'firm-side-open': isFirmMode && !chatSidebarCollapsed, 'chat-canvas-open': chatCanvasVisible, 'scratch-workspace': isScratchWorkspace }">
     <!-- 顶部固定项目信息 -->
     <view class="project-header">
       <view class="header-left">
@@ -9,6 +9,11 @@
              消失，只能自绘（spec §6.4）。读的是与 mac 完全同一份命令表数据。
              mac 上组件内部 visible=false，不渲染。 -->
         <AppMenuBar :refresh-key="menuBarRefreshKey" />
+        <view v-if="isFirmMode" class="top-bar-btn firm-side-btn" role="button" tabindex="0" :aria-expanded="chatSidebarCollapsed ? 'false' : 'true'"
+          :title="$t(chatSidebarCollapsed ? 'workbench.chatMode.expandSidebar' : 'workbench.chatMode.collapseSidebar')" :aria-label="$t(chatSidebarCollapsed ? 'workbench.chatMode.expandSidebar' : 'workbench.chatMode.collapseSidebar')"
+          @tap="toggleFirmSidebar" @keydown.enter.prevent="toggleFirmSidebar" @keydown.space.prevent="toggleFirmSidebar">
+          <svg class="tool-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path v-for="(d, gi) in GLYPHS.panelLeft" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        </view>
 
         <view class="project-info" :class="{ 'no-project-info': !hasNamedProject, 'is-solo-header': soloLocalProject && !collabLinked }">
           <!-- Logo moved to center -->
@@ -133,9 +138,14 @@
           <view class="mode-switch-item" :class="{ active: viewMode === 'ide' }" :title="$t('workbench.chatMode.modeIdeTitle')" role="tab" :aria-selected="viewMode === 'ide' ? 'true' : 'false'" @click="switchViewMode('ide')">
             <text class="mode-switch-label" :data-label="$t('workbench.chatMode.modeIde')">{{ $t('workbench.chatMode.modeIde') }}</text>
           </view>
-          <view class="mode-switch-item" :class="{ active: viewMode === 'firm' }" :title="$t('workbench.firm.modeTitle')" role="tab" :aria-selected="viewMode === 'firm' ? 'true' : 'false'" @click="switchViewMode('firm')">
+          <view class="mode-switch-item" :class="{ active: viewMode === 'firm' }" :title="`${$t('workbench.firm.mode')} · ${$t('workbench.firm.modeTitle')}`" role="tab" :aria-selected="viewMode === 'firm' ? 'true' : 'false'" @click="switchViewMode('firm')">
             <text class="mode-switch-label" :data-label="$t('workbench.firm.mode')">{{ $t('workbench.firm.mode') }}</text>
           </view>
+        </view>
+        <view v-if="firmNudge" class="firm-nudge awd-float" role="status">
+          <text class="firm-nudge-text">{{ $t('workbench.firm.nudge', { name: $t('workbench.firm.mode') }) }}</text>
+          <button type="button" class="firm-nudge-try" @click="tryFirmLayout">{{ $t('workbench.firm.nudgeTry') }}</button>
+          <button type="button" class="firm-nudge-close" :title="$t('common.close')" :aria-label="$t('common.close')" @click="firmNudge = false">×</button>
         </view>
       </view>
 
@@ -362,6 +372,11 @@
           @settings="onAvatarMenuSettings"
           @sign-out="onAvatarMenuSignOut"
         />
+        <view v-if="isFirmMode" class="top-bar-btn firm-files-toggle" :class="{ 'is-off': !hasProject || firmAssistantShown, active: chatCanvasVisible }" role="button" :tabindex="!hasProject || firmAssistantShown ? -1 : 0"
+          :aria-expanded="chatCanvasVisible ? 'true' : 'false'" :title="$t(chatCanvasVisible ? 'workbench.firm.hideFiles' : 'workbench.firm.showFiles')" :aria-label="$t(chatCanvasVisible ? 'workbench.firm.hideFiles' : 'workbench.firm.showFiles')"
+          @tap="toggleChatCanvas" @keydown.enter.prevent="toggleChatCanvas" @keydown.space.prevent="toggleChatCanvas">
+          <svg class="tool-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path v-for="(d, gi) in GLYPHS.panelRight" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        </view>
       </view>
     </view>
 
@@ -1042,23 +1057,24 @@
       </view>
 
       <FirmSidebar
-        v-if="isFirmMode"
-        :collapsed="chatSidebarCollapsed"
+        v-if="isFirmMode && !chatSidebarCollapsed"
         :project-id="projectId"
+        :beside-ids="firmBesideIds"
+        :can-split="firmCanSplit"
         :current-conversation-id="currentConversationId || ''"
         :conversations="chatHistoryList"
         :assistant-state="assistantState"
         :assistants-available="assistantsAvailable"
         :active-assistant-id="firmAssistantShown ? focusedAssistantId : null"
-        @toggle-collapse="chatSidebarCollapsed = !chatSidebarCollapsed; $nextTick(() => triggerWorkbenchResize())"
         @open-assistant="openAssistantTab"
+        @open-beside="openFirmBeside"
         @select-conversation="openFirmConversation"
         @new-chat="startFirmChat"
         @create-matter="leaveWorkbench('/pages/newproject/index')"
         @connect-ai="openSettingsTab({ nav: 'ai' })"
       />
       <ChatModeSidebar
-        v-else-if="isChatMode"
+        v-else-if="isChatMode && !isFirmMode"
         :collapsed="chatSidebarCollapsed"
         :project="project"
         :is-scratch="isScratchWorkspace"
@@ -1084,7 +1100,7 @@
           <view class="content-area">
             <!-- 顶部 Tab 栏：中间是律师的项目概览（一个标签都没有）时不占一条空带，见 overviewHidesTabs。
                  用 v-show：标签条上挂着滚轮监听（rebindTabsWheel），拆掉重建会丢 -->
-            <view v-show="!overviewHidesTabs" class="tabs-bar">
+            <view v-show="!overviewHidesTabs && !(firmFilesShown && !chatHasCanvasTabs)" class="tabs-bar">
               <!-- 左侧窗格的 Tabs -->
               <view class="tabs-pane tabs-pane-left" :class="{ 'half-width': splitMode }">
                 <scroll-view class="tabs-scroll awd-hairline-scroll" scroll-x scroll-with-animation
@@ -1097,7 +1113,7 @@
                     <view
                       v-for="file in leftFiles"
                       :key="file.id"
-                      v-show="isTabVisible(file)"
+                      v-show="isTabVisible(file) && !(isFirmMode && file.tabType === 'assistant')"
                       :id="tabDomId('left', file.id)"
                       class="tab-item"
                       :class="[tabKindClass(file), {
@@ -1142,7 +1158,7 @@
                     <view
                       v-for="file in rightFiles"
                       :key="file.id"
-                      v-show="isTabVisible(file)"
+                      v-show="isTabVisible(file) && !(isFirmMode && file.tabType === 'assistant')"
                       :id="tabDomId('right', file.id)"
                       class="tab-item"
                       :class="[tabKindClass(file), {
@@ -1175,7 +1191,18 @@
                 </view>
               </view>
               <view
-                v-if="isChatMode && chatCanvasVisible"
+                v-if="isFirmMode"
+                class="chat-canvas-close-btn firm-files-tab" :class="{ active: firmFilesShown }"
+                role="button" tabindex="0" :aria-pressed="firmFilesShown ? 'true' : 'false'"
+                @click="firmFilesOpen = !firmFilesOpen" @keydown.enter.prevent="firmFilesOpen = !firmFilesOpen" @keydown.space.prevent="firmFilesOpen = !firmFilesOpen"
+              >
+                <svg class="chat-canvas-close-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path v-for="(d, gi) in GLYPHS.folder" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <text>{{ $t('workbench.firm.files') }}</text>
+              </view>
+              <view
+                v-else-if="isChatMode && chatCanvasVisible"
                 class="chat-canvas-close-btn"
                 :title="$t('workbench.chatMode.closeCanvas')"
                 @click="chatCanvasOpen = false; $nextTick(() => triggerWorkbenchResize())"
@@ -1208,6 +1235,9 @@
                 />
               </view>
               <!-- 命名项目、一个标签都没开：项目概览的主列（dev-board#2641）。和空态同一层，只盖住下面的常驻网格 -->
+              <view v-if="firmFilesShown" class="project-next-host firm-files-host">
+                <FirmFiles :files="chatWorkspaceFiles" :open-ids="firmOpenFileIds" :can-add="hasProject" @open="openFirmFile" @create="handleChatSidebarCreateDoc('docx')" @add="addFirmFiles" />
+              </view>
               <view v-if="overviewCenter" class="project-next-host">
                 <ProjectNextPane
                   v-if="showProjectNext"
@@ -2059,14 +2089,14 @@
                  问题 12：「依据」只认 Word 文稿，原来没打开文稿时整条 tab 条消失、AI 头部随开关文档
                  上下跳；现在按全部面板排（rightDockTabs），不可用的「依据」显示禁用态，Word/PPT/Excel/PDF
                  打开时 tab 条一致。 -->
-            <view v-if="rightDockTabs.length" class="right-dock-tabs">
+            <view v-if="rightDockTabs.length && !(isFirmMode && rightPaneKey === 'ai')" class="right-dock-tabs">
               <view
                 v-if="hasProject"
                 class="right-dock-tab"
                 :class="{ active: rightPaneKey === 'ai' }"
                 @tap="switchRightPane('ai')"
               >
-                <text>{{ $t('workbench.aiAssistant') }}</text>
+                <text class="right-dock-tab-text">{{ isFirmMode ? (currentConversationTitle || $t('workbench.chatMode.newChat')) : $t('workbench.aiAssistant') }}</text>
               </view>
               <view
                 v-for="p in rightDockTabs"
@@ -2106,7 +2136,9 @@
                 v-if="hasProject"
                 ref="chatInterface"
                 :carry-draft-on-leave="isScratchWorkspace || carryDraftToMatter"
-                :composer-model="isFirmMode"
+                :pane="isFirmMode ? 'main' : ''"
+                :can-split="firmCanSplit"
+                :more-links="firmMoreLinks"
                 :visible="showAiPanel && rightPaneKey === 'ai'"
                 :onVnodeMounted="notifyRestartRecovery"
                 :project-id="String(projectId)"
@@ -2126,10 +2158,14 @@
                 :active-selection="activeSelection"
                 :drag-active="dragOverAiPanel"
                 :flush-active-document="flushActiveDocumentForChat"
+                :conversation-opening="chatOpening"
+                :await-conversation="awaitChatOpening"
                 :read-active-pointer="readActivePointerForChat"
                 :external-read-only="pluginReadOnlyLabel"
                 @fork-conversation="forkPluginConversation"
                 @fork-from-message="branchConversationFromMessage"
+                @split="addFirmPane()"
+                @open-link="openFirmLink"
                 @close="toggleAiPanel"
                 @toggle-history="toggleHistoryDrawer"
                 @toggle-assignments="toggleAssignmentsDrawer"
@@ -2270,6 +2306,47 @@
                 <AssignmentsPanel :project-id="String(projectId)" can-open-assistant @open-assistant="openAssistantTab($event, { page: 'assignments' })" @close="showAssignmentsDrawer = false" @open-entry="openAssignmentEntry" @start-in-chat="startAssignmentInChat" />
             </view>
             <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="dropdown-fixed-mask" @tap.stop="showAssignmentsDrawer = false"></view>
+          </view>
+          <!-- 事务所：并排开着的另外几条对话。看助理、换布局时只藏不卸载，写了一半的话还在 -->
+          <view
+            v-for="pane in firmPanes" v-show="firmPanesShown" :key="pane.key"
+            class="firm-pane-col" :class="{ 'is-drop': firmDropPane === pane.key }"
+            @dragover.prevent="firmDropPane = pane.key" @dragleave="firmDropPane = null" @drop="onFirmPaneDrop(pane, $event)"
+          >
+            <FirmChatPane
+              :ref="(el) => setFirmPane(pane.key, el)"
+              :project-id="String(projectId)"
+              :conversation-id="pane.conversationId"
+              :title="firmPaneTitle(pane)"
+              :visible="firmPanesShown"
+              :project-name="isLooseWorkspace ? $t('workbench.looseFiles') : project.name"
+              :can-split="firmCanSplit"
+              :active-tab="currentActiveTab"
+              :active-tab-pane="focusedPane"
+              :assistant-file-open="assistantFileOpen"
+              :active-selection="activeSelection"
+              :drag-active="firmDropPane === pane.key"
+              :flush-active-document="flushActiveDocumentForChat"
+              :read-active-pointer="readActivePointerForChat"
+              :external-read-only="firmPaneReadOnly(pane)"
+              @conversation="onFirmPaneConversation(pane, $event)"
+              @split="addFirmPane()"
+              @close="closeFirmPane(pane)"
+              @fork-conversation="forkPluginConversation(pane)"
+              @fork-from-message="branchConversationFromMessage($event, pane)"
+              @load-history="openFirmConversation({ projectId, conversationId: $event.conversationId })"
+              @message-action="handleChatInterfaceAction"
+              @client-action="handleClientAction"
+              @refresh-history="fetchChatHistory"
+              @menu-state="noteAiFilesDone()"
+              @artifact-open-tab="handleArtifactOpenTab"
+              @open-file="handleOpenFileFromChat"
+              @files-imported="onChatFilesImported"
+              @open-review-tab="handleOpenPlanReviewTab"
+              @open-settings="openSettingsTab"
+              @manage-skills="goToPluginMarket"
+              @transcribe-audio="onTranscribeAudio"
+            />
           </view>
         </view>
       </view>
@@ -3029,6 +3106,10 @@ import ChatInterface from '@/components/ChatInterface.vue'
 import ChatModeSidebar from '@/components/chat/ChatModeSidebar.vue'
 import FirmSidebar from '@/components/firm/FirmSidebar.vue'
 import FirmStart from '@/components/firm/FirmStart.vue'
+import FirmChatPane from '@/components/firm/FirmChatPane.vue'
+import FirmFiles from '@/components/firm/FirmFiles.vue'
+import { firmLayoutComputed, firmLayoutData, firmLayoutMethods } from './firmLayout.js'
+import { chatOpeningData, chatOpeningMethods } from './chatOpening.js'
 import {
   STARTUP_ENTRY_MODE_KEY,
   VIEW_MODE_STORAGE_KEY,
@@ -3246,6 +3327,8 @@ export default {
     ChatModeSidebar,
     FirmSidebar,
     FirmStart,
+    FirmChatPane,
+    FirmFiles,
     MarkdownPreview,
     BuiltinWorkflowEditor,
     PluginPane, // Added
@@ -3573,6 +3656,8 @@ export default {
       ...railSortData(),
       ...themeSwitchData(),
       ...headerFoldData(),
+      ...firmLayoutData(),
+      ...chatOpeningData(),
       // Desensitize Callback
       desensitizeFileSelectCallback: null,
       // 诉讼可视化面板的材料范围选择回调（复用同一个 FilePickerDialog）
@@ -3802,6 +3887,8 @@ export default {
     libreHiddenSpares() { return this.libreSpares.filter((sp) => sp.hidden) },
     ...themeSwitchComputed,
     ...headerFoldComputed,
+    ...firmLayoutComputed,
+    firmOpenFileIds() { return [...(this.leftFiles || []), ...(this.rightFiles || [])].map(tab => String(tab.id)) },
     GLYPHS() {
       return GLYPHS
     },
@@ -3893,7 +3980,7 @@ export default {
     historyBadge() {
       const list = this.chatHistoryList || []
       const activeId = this.currentConversationId || (this.$refs && this.$refs.chatInterface && this.$refs.chatInterface.currentConversationId) || null
-      const others = activeId ? list.filter(c => c.conversationId !== activeId) : list
+      const others = list.filter(c => c.conversationId !== activeId && !this.firmPaneOf?.(c.conversationId))
       // AWAITING_INPUT（模型反问等回答）与待审批同属「球在用户这边」，共用黄点
       if (others.some(c => c.runStatus === 'PAUSED' || c.runStatus === 'AWAITING_APPROVAL'
           || c.runStatus === 'AWAITING_INPUT' || c.runStatus === 'INTERRUPTED')) return 'dot-attention'
@@ -4118,7 +4205,7 @@ export default {
         viewMode: this.viewMode,
         chatCanvasOpen: this.chatCanvasOpen,
         openTabs: [...(this.leftFiles || []), ...(this.rightFiles || [])],
-      })
+      }) || !!this.firmFilesShown
     },
     /**
      * 顶栏账户入口的「已登录」判据。桌面端以「已连接账户」为准（spec §5.3：
@@ -4998,7 +5085,12 @@ export default {
       if (query && query.tab === 'calendar') {
         this.openCalendarTab({ focus: query.focus || '', group: query.group || '' })
       }
-      if (this.isChatMode) await this.switchViewMode(this.viewMode)
+      if (this.isChatMode && !(await this.switchViewMode(this.viewMode)) && !this.hasProject) {
+        // 默认的临时工作区没建成：退回工作台，别留一片空白
+        this.viewMode = 'ide'
+        this.openWelcomeTab()
+      }
+      this.nudgeFirmLayout()
     }).catch((error) => {
       console.error('[project-overview] 初始化对话模式失败', error)
       uni.showToast({ title: errorText(error, this.$t('workbench.chatMode.scratchFailed')), icon: 'none' })
@@ -5537,6 +5629,11 @@ export default {
     }
   },
   watch: {
+    // 打开或切到一份文件就看文件，不停在清单上
+    activeFileIdLeft() { this.firmFilesOpen = false },
+    activeFileIdRight() { this.firmFilesOpen = false },
+    viewMode() { this.firmNudge = false; this.$nextTick(() => this.fitHeader()) },
+    chatSidebarCollapsed() { this.$nextTick(() => this.fitHeader()) },
     activeDynamicPlugin(p) {
       if (p && p.sidebarView) this.sidePluginLru = touchSidePool(this.sidePluginLru, p.key)
     },
@@ -5848,6 +5945,8 @@ export default {
     ...reviewsEntryMethods,
     ...themeSwitchMethods,
     ...headerFoldMethods,
+    ...firmLayoutMethods,
+    ...chatOpeningMethods,
     // Phase 3a 外置的方法组
     ...clipboardBridgeMethods,
     // Phase 3b 外置的方法组
@@ -8988,6 +9087,8 @@ export default {
     async onPlanReviewSubmit(payload) {
       const ack = (payload && typeof payload.ack === 'function') ? payload.ack : () => {}
       try {
+        const beside = this.firmPaneChat?.(this.firmPaneOf(payload && payload.conversationId))
+        if (beside) { await beside.handleReviewSubmit(payload); return }
         const chat = await this.resolveChatInterface()
         if (!chat || typeof chat.handleReviewSubmit !== 'function') { ack(false); return }
         // 修订版必须回到开审阅的那个会话：用户中途切到别的会话（或新对话）时先切回去，
@@ -9024,9 +9125,11 @@ export default {
     },
     /** 把页面上留存的审阅态交给 ChatInterface（它不在就等 aiPanelMounted 的 watcher 再来）。 */
     flushPlanReviewStates() {
-      const chat = this.$refs.chatInterface
-      if (!chat || typeof chat.handleReviewState !== 'function' || !this._planReviewStates) return
-      for (const st of Object.values(this._planReviewStates)) chat.handleReviewState(st)
+      if (!this._planReviewStates) return
+      for (const chat of (this.openChats?.() || [this.$refs.chatInterface])) {
+        if (typeof chat?.handleReviewState !== 'function') continue
+        for (const st of Object.values(this._planReviewStates)) chat.handleReviewState(st)
+      }
     },
     /** 窗格把实体清单同步上来（宿主据此在正文点击时做匹配）。 */
     onInsightEntities(payload) {
@@ -9175,7 +9278,7 @@ export default {
       }
       if (this._aiMessageInsertBusy) return
       if (this._docStreamBusy || this._docStreamBuffer || this._docStreamTimer ||
-          this.$refs?.chatInterface?.menuState?.().aiRunning) {
+          (this.openChats?.() || [this.$refs?.chatInterface]).some(chat => !!chat?.menuState?.().aiRunning)) {
         uni.showToast({ title: this.$t('workbench.waitForDocumentWrite'), icon: 'none' })
         return
       }
@@ -9247,7 +9350,9 @@ export default {
             this.$refs.fileTree.handleDragEnd()
         }
     },
-    handleAiDrop(e) {
+    handleAiDrop(e, target) {
+        // 事务所里可以并排开几条对话：拖到哪一条上就进哪一条
+        const chat = target || this.$refs.chatInterface
         if (e && e.preventDefault) e.preventDefault()
         this.dragOverAiPanel = false
 
@@ -9287,7 +9392,7 @@ export default {
                       fileType: dragged.fileType,
                       wpsFileId: dragged.wpsFileId,
                       isDir: false
-                  })
+                  }, { chat })
              }
              return
         }
@@ -9324,7 +9429,7 @@ export default {
                  fileType: fileData.fileType,
                  wpsFileId: fileData.wpsFileId,
                  isDir: fileData.fileType === 'folder' || fileData.isDir
-             })
+             }, { chat })
              return
         }
 
@@ -9333,10 +9438,10 @@ export default {
         //    （uni-h5 重建 <view> 事件对象时把 drag 系字段全丢了，utils/fileTreeExternalDrop.js）。
         const dropped = captureDroppedFiles(dt, host.fs)
         if (dropped.length) {
-             if (this.$refs.chatInterface && this.$refs.chatInterface.uploadLocalFilesAndAddContext) {
+             if (chat && chat.uploadLocalFilesAndAddContext) {
                  // 落点固定项目根目录（工作台没有「当前文件夹」这个概念），先把落点说清楚
                  uni.showToast({ title: this.$t('workbench.dragUploadingToRoot'), icon: 'none' })
-                 this.$refs.chatInterface.uploadLocalFilesAndAddContext(dropped, dt)
+                 chat.uploadLocalFilesAndAddContext(dropped, dt)
              }
              return
         }
@@ -9347,9 +9452,8 @@ export default {
     addDraggedFileToAiContext(file, opts = {}) {
         if (!file || !file.id) return false
 
-        if (this.$refs.chatInterface) {
-            if (this.$refs.chatInterface.addFile(file) === false) return false
-        }
+        const chat = opts.chat || this.$refs.chatInterface
+        if (chat && chat.addFile(file) === false) return false
 
         // Note: Visual tag display is now handled within ChatInterface
         if (!opts.silent) uni.showToast({ title: this.$t('workbench.fileAdded', { name: file.name }), icon: 'none' })
@@ -9993,10 +10097,13 @@ export default {
       })
     },
     onChatConversationChanged(id) {
+      // 正在打开某一条：对话框刚挂上时报的「没有对话」不能把它冲掉
+      if (this._chatOpening) return
       this.currentConversationId = id || null
     },
     startNewChat() {
       this.cancelRestartRecovery()
+      this.cancelChatOpening()
       this.aiMessages = []
       this.currentConversationId = null
       this.pluginReadOnlySource = null // 新对话必然可写，清掉插件只读态
@@ -10026,7 +10133,7 @@ export default {
               const cid = item.conversationId
               if (!cid) continue
               if (prevStatuses[cid] === 'RUNNING' && item.runStatus && item.runStatus !== 'RUNNING'
-                      && cid !== this.currentConversationId && !this.unreadConversations.includes(cid)) {
+                      && cid !== this.currentConversationId && !this.firmPaneOf?.(cid) && !this.unreadConversations.includes(cid)) {
                   this.unreadConversations.push(cid)
               }
           }
@@ -10078,6 +10185,17 @@ export default {
     async loadHistoryChat(chat) {
         if (!chat?.restartRecovery) this.cancelRestartRecovery()
         if (!chat || !chat.conversationId) return
+        const beside = this.firmPaneOf?.(chat.conversationId)
+        if (beside && this.isFirmMode && !chat.restartRecovery) {
+            // 已经并排开着：看那一格，不再开第二份
+            this.showHistoryDrawer = false
+            this.focusFirmChat(chat.conversationId)
+            return true
+        }
+        if (beside) this.dropFirmPane(beside)
+        const opening = this.beginChatOpening(chat.conversationId)
+        let opened = false
+        const readOnlyBefore = this.pluginReadOnlySource
         this.currentConversationId = chat.conversationId
         // 插件镜像会话只读态（dev-board#298）：跟着会话走。深链只带 conversationId
         // 时从历史列表补查；两处都查不到按可写处理，fetchChatHistory 回来会再对齐。
@@ -10098,34 +10216,32 @@ export default {
                 conversationId: chat.conversationId,
                 limit: 60
             })
-            // 竞态防护：快速切换会话时，丢弃已不是当前选中会话的旧响应，避免旧数据覆盖新会话
-            if (this.currentConversationId !== chat.conversationId) return false
-            // Pass conversationId and messages to ChatInterface via $refs
-            if (this.$refs.chatInterface && typeof this.$refs.chatInterface.loadMessages === 'function') {
-                this.$refs.chatInterface.loadMessages(chat.conversationId, msgs)
-                // Load metadata (file changes + token usage) for historical display
-                if (typeof this.$refs.chatInterface.loadConversationMetadata === 'function') {
-                    this.$refs.chatInterface.loadConversationMetadata(chat.conversationId)
-                }
-            } else {
-                // Fallback for legacy - populate aiMessages directly
-                // 契约 D：用户看 displayContent、为空回退 content（模型永远只看 content）
-                this.aiMessages = ((Array.isArray(msgs) ? msgs : (msgs && msgs.messages)) || []).map(m => ({
-                    id: m.id,
-                    role: m.role ? m.role.toLowerCase() : 'user',
-                    // 助手行的 displayContent 是失败提示标记或 PPT 那句人话，正文以 content 为准
-                    content: (m.role === 'USER' && m.displayContent) || m.content
-                }))
+            const chatUi = await this.chatForOpening(opening)
+            // 竞态防护：等的时候又点了别的（或点了新对话），丢弃这份旧响应；又点了同一条就以后一次为准
+            if (this._chatOpening !== opening) {
+                return this._chatOpening?.id === opening.id ? this._chatOpening.done : false
+            }
+            if (!chatUi) throw new Error('chat panel not ready')
+            chatUi.loadMessages(chat.conversationId, msgs)
+            opened = true
+            // Load metadata (file changes + token usage) for historical display
+            if (typeof chatUi.loadConversationMetadata === 'function') {
+                chatUi.loadConversationMetadata(chat.conversationId)
             }
             this.showHistoryDrawer = false
             // 计划审阅提交前要确认切会话成功了（onPlanReviewSubmit）；其余调用方不看返回值
             return true
         } catch (e) {
             console.error('Load chat failed', e)
+            if (this._chatOpening !== opening) return false
+            // 没换成：标题和列表退回对话框里真正开着的那条，再点一次就是重试
+            this.currentConversationId = this.$refs.chatInterface?.currentConversationId || null
+            this.pluginReadOnlySource = readOnlyBefore
             uni.showToast({ title: this.$t('workbench.loadConversationFailed'), icon: 'none' })
             return false
         } finally {
-            this.loadingHistory = false
+            this.endChatOpening(opening, opened)
+            if (!this._chatOpening) this.loadingHistory = false
         }
     },
     /** 历史抽屉里的来源角标文案（映射唯一出处：utils/conversationSource.js）。 */
@@ -10217,6 +10333,8 @@ export default {
         this.historyActionBusy = true
         try {
             await deleteAiConversation(chat.conversationId)
+            const beside = this.firmPaneOf?.(chat.conversationId)
+            if (beside) this.dropFirmPane(beside)
             // 新建对话的 ID 由 ChatInterface 持有，宿主只在加载历史时更新自己的 ID。
             // 删除成功后立即读取当前面板，先清理再刷新列表，避免刷新期间切换的新会话被清空。
             const activeId = this.$refs.chatInterface
@@ -10254,8 +10372,8 @@ export default {
      * 插件镜像会话「另起分支继续」（dev-board#298）：把当前只读会话复制成一条
      * 可写本地会话，切过去并解除只读。ChatInterface 的 readonly-bar 按钮触发。
      */
-    async forkPluginConversation() {
-        const sourceId = this.currentConversationId
+    async forkPluginConversation(pane = null) {
+        const sourceId = pane ? pane.conversationId : this.currentConversationId
         if (!sourceId || this.forkingConversation) return
         this.forkingConversation = true
         try {
@@ -10266,7 +10384,8 @@ export default {
             // sourceChannel（本地分支为 null）从而解除只读
             await this.fetchChatHistory(true)
             // 用户等 fork 的间隙切走了会话就不抢占（同 loadHistoryChat 的竞态口径）
-            if (this.currentConversationId !== sourceId) return
+            if ((pane ? pane.conversationId : this.currentConversationId) !== sourceId) return
+            if (pane) { pane.conversationId = newId; return }
             await this.loadHistoryChat({ conversationId: newId })
         } catch (e) {
             console.error('Fork conversation failed', e)
@@ -10284,7 +10403,7 @@ export default {
      * 再 loadHistoryChat），列表里要先有这条新会话，loadHistoryChat 才查得到它的
      * sourceChannel（本地分支恒为 null，即可写）。
      */
-    async branchConversationFromMessage(payload) {
+    async branchConversationFromMessage(payload, pane = null) {
         // 源会话以 ChatInterface 报上来的为准：本页的 currentConversationId 只由
         // loadHistoryChat / startNewChat 维护，**在面板里新起的对话它一直是 null**
         // （最常见的那条路）。
@@ -10304,8 +10423,9 @@ export default {
             if (!newId) throw new Error(this.$t('chat.branchFailed', { error: this.$t('workbench.forkConversationFailed') }))
             await this.fetchChatHistory(true)
             // 用户等 fork 的间隙切走了会话就不抢占（同 loadHistoryChat 的竞态口径）
-            if (knownBefore && this.currentConversationId !== knownBefore) return
-            await this.loadHistoryChat({ conversationId: newId })
+            if (!pane && knownBefore && this.currentConversationId !== knownBefore) return
+            if (pane) pane.conversationId = newId
+            else await this.loadHistoryChat({ conversationId: newId })
             uni.showToast({ title: this.$t('chat.branchDone'), icon: 'none' })
         } catch (e) {
             console.error('Branch conversation failed', e)
@@ -10322,6 +10442,7 @@ export default {
         queryMode: query.mode,
         startupEntryMode: uni.getStorageSync(STARTUP_ENTRY_MODE_KEY),
         lastViewMode: uni.getStorageSync(VIEW_MODE_STORAGE_KEY),
+        layoutDefault: this.layoutDefault?.(),
       })
     },
 
@@ -10481,9 +10602,9 @@ export default {
         const current = tabs.find((tab) => tab.id === this[active])
         if (!current || current.tabType !== 'assistant') continue
         const other = tabs.find((tab) => tab.tabType !== 'assistant' && tab.tabType !== 'welcome')
-        if (other) this[active] = other.id
+        this[active] = other ? other.id : null
       }
-      if (this.assistantVisible) this.chatCanvasOpen = false
+      if (!this.chatHasCanvasTabs) this.chatCanvasOpen = false
       this.$nextTick(() => this.triggerWorkbenchResize?.())
     },
 
@@ -10492,6 +10613,7 @@ export default {
         this.leaveWorkbench(`/pages/project-overview/project-overview?id=${projectId}&mode=firm&conversationId=${encodeURIComponent(conversationId)}`)
         return
       }
+      if (this.firmPaneOf(conversationId)) return this.focusFirmChat(conversationId)
       this.leaveFirmAssistant()
       if (String(conversationId) !== String(this.currentConversationId || '')) this.loadHistoryChat({ conversationId })
     },

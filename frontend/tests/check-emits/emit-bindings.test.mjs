@@ -62,3 +62,23 @@ test('子组件确实 emit 的绑定不报错', () => {
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('把 $attrs 透传给子组件的外壳：子组件的事件可以从外面绑，没有的事件仍算死绑定', () => {
+  for (const [bind, event, status] of [
+    ['v-bind="$attrs"', 'other-event', 0],
+    ['v-bind="$attrs"', 'some-event', 1],
+    ['', 'other-event', 1],
+  ]) {
+    const root = makeFixture('')
+    try {
+      writeFileSync(join(root, 'components/WrapComp.vue'),
+        `<template>\n<ChildComp :wide="n > 1" ${bind} />\n</template>\n<script>\nimport ChildComp from './ChildComp.vue'\nexport default { inheritAttrs: false, components: { ChildComp } }\n</script>\n`)
+      writeFileSync(join(root, 'components/ParentComp.vue'),
+        `<template>\n<WrapComp @${event}="handler" />\n</template>\n<script setup>\nimport WrapComp from './WrapComp.vue'\n</script>\n`)
+      const r = run(root)
+      assert.equal(r.status, status, `${bind} @${event}：stdout=${r.stdout} stderr=${r.stderr}`)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+})

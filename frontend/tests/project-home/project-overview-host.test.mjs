@@ -36,7 +36,7 @@ test('中栏什么时候是概览：命名项目、不分屏、没有标签；�
   assert.deepEqual(at({ hasNamedProject: false }), [false, false], '无项目态与散文件工作区保持原空态')
   assert.deepEqual(at({ isChatMode: true }), [false, false])
   assert.deepEqual(at({ isChatMode: true, chatCanvasVisible: true }), [true, true])
-  assert.match(PAGE, /<view v-show="!overviewHidesTabs" class="tabs-bar">/, 'v-show 不拆滚轮监听')
+  assert.match(PAGE, /<view v-show="!overviewHidesTabs && !\(firmFilesShown && !chatHasCanvasTabs\)" class="tabs-bar">/, 'v-show 不拆滚轮监听')
   const hides = (over) => host(over).vm.overviewHidesTabs
   assert.equal(hides({}), true)
   assert.equal(hides({ isChatMode: true, chatCanvasVisible: true }), false, '对话模式保留标签栏里的「收起画布」')

@@ -2,18 +2,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- 「事务所」布局的左栏：上面是助理，下面是案件，案件下面是它的对话。只列、只选；打开哪段对话由工作台做。 -->
 <template>
-  <nav v-if="collapsed" class="firm-side is-collapsed" :aria-label="$t('workbench.firm.sidebar')">
-    <component :is="'button'" type="button" class="firm-icon" :title="$t('workbench.chatMode.expandSidebar')" :aria-label="$t('workbench.chatMode.expandSidebar')" @click="$emit('toggle-collapse')"><FirmGlyph name="panelLeft" /></component>
-    <component :is="'button'" type="button" class="firm-icon" :title="$t('workbench.chatMode.newChat')" :aria-label="$t('workbench.chatMode.newChat')" @click="$emit('new-chat', null)"><FirmGlyph name="plus" /></component>
-  </nav>
-  <nav v-else ref="root" class="firm-side" :aria-label="$t('workbench.firm.sidebar')">
+  <nav ref="root" class="firm-side" :aria-label="$t('workbench.firm.sidebar')">
     <div class="firm-top">
       <label class="firm-search">
         <FirmGlyph name="search" />
         <component :is="'input'" :value="query" type="text" class="firm-search-input" :placeholder="$t('common.search')" :aria-label="$t('workbench.firm.search')" @input="query = $event.target.value" @keydown.esc="query = ''" />
       </label>
       <component :is="'button'" type="button" class="firm-icon" :title="$t('workbench.chatMode.newChat')" :aria-label="$t('workbench.chatMode.newChat')" @click="$emit('new-chat', null)"><FirmGlyph name="pencil" /></component>
-      <component :is="'button'" type="button" class="firm-icon" :title="$t('workbench.chatMode.collapseSidebar')" :aria-label="$t('workbench.chatMode.collapseSidebar')" @click="$emit('toggle-collapse')"><FirmGlyph name="panelLeft" /></component>
     </div>
     <section v-if="assistantsShown" class="firm-section firm-assistants" :class="{ 'is-shut': !assistantsOpen }" :style="assistantStyle">
       <header class="firm-head">
@@ -77,14 +72,19 @@
           </div>
           <AwdFold :open="matter.open">
             <span v-if="matter.ready && !matter.conversations.length" class="firm-none">{{ $t('workbench.firm.noChats') }}</span>
-            <component
-              :is="'button'" v-for="chat in matter.shown" :key="chat.conversationId" type="button"
-              class="firm-chat" :class="{ 'is-active': isCurrent(chat), 'is-unread': chat.state === 'unread' }" :aria-current="isCurrent(chat) ? 'page' : null"
-              @click="$emit('select-conversation', { projectId: matter.id, conversationId: chat.conversationId })">
-              <span class="firm-chat-mark"><Transition name="firm-mark"><span v-if="chat.state && chat.state !== 'stopped'" :key="chat.state" class="firm-mark" :class="'is-' + chat.state"></span></Transition></span>
-              <span class="firm-chat-title" dir="auto">{{ chat.title || $t('workbench.chatMode.newChat') }}</span>
-              <span class="firm-chat-side" :class="'is-' + (chat.state || 'idle')">{{ chat.state && chat.state !== 'unread' ? stateLabel(chat.state) : ago(chat.updatedAt) }}</span>
-            </component>
+            <div v-for="chat in matter.shown" :key="chat.conversationId" class="firm-chat-row">
+              <component
+                :is="'button'" type="button"
+                class="firm-chat" :class="{ 'is-active': isCurrent(chat), 'is-beside': isBeside(chat), 'is-unread': chat.state === 'unread' }" :aria-current="isCurrent(chat) ? 'page' : null"
+                @click="$emit('select-conversation', { projectId: matter.id, conversationId: chat.conversationId })">
+                <span class="firm-chat-mark"><Transition name="firm-mark"><span v-if="chat.state && chat.state !== 'stopped'" :key="chat.state" class="firm-mark" :class="'is-' + chat.state"></span></Transition></span>
+                <span class="firm-chat-title" dir="auto" :title="chat.title || null">{{ chat.title || $t('workbench.chatMode.newChat') }}</span>
+                <span class="firm-chat-side" :class="'is-' + (chat.state || 'idle')">{{ chat.state && chat.state !== 'unread' ? stateLabel(chat.state) : ago(chat.updatedAt) }}</span>
+              </component>
+              <component
+                :is="'button'" v-if="canSplit && same(matter.id, projectId) && !isCurrent(chat) && !isBeside(chat)" type="button" class="firm-icon firm-hover"
+                :title="$t('workbench.firm.openBeside')" :aria-label="$t('workbench.firm.openBeside')" @click="$emit('open-beside', chat.conversationId)"><FirmGlyph name="splitCols" /></component>
+            </div>
             <component :is="'button'" v-if="matter.hidden > 0 || matter.all" type="button" class="firm-more" @click="showAll[matter.id] = !matter.all">{{ matter.all ? $t('workbench.firm.showLess') : $t('workbench.firm.showMore', { count: matter.hidden }) }}</component>
           </AwdFold>
         </div>
@@ -129,16 +129,18 @@ export default {
   components: { AwdFold, AwdLoadingBlock, AwdInlineError, AssistantAvatar, AssistantCreateDialog, FirmGlyph },
   inject: { host: { from: 'assistantHost' } },
   props: {
-    collapsed: { type: Boolean, default: false },
     projectId: { type: [String, Number], default: null },
     currentConversationId: { type: String, default: '' },
+    // 并排开着的另外几条对话
+    besideIds: { type: Array, default: () => [] },
+    canSplit: { type: Boolean, default: false },
     // 正在看的案件的对话清单：它一变就重取，不等下一拍
     conversations: { type: Array, default: () => [] },
     assistantState: { type: Object, required: true },
     assistantsAvailable: { type: Boolean, default: false },
     activeAssistantId: { type: [String, Number], default: null },
   },
-  emits: ['toggle-collapse', 'open-assistant', 'select-conversation', 'new-chat', 'create-matter', 'connect-ai'],
+  emits: ['open-assistant', 'select-conversation', 'open-beside', 'new-chat', 'create-matter', 'connect-ai'],
   data: () => ({
     projects: [], byMatter: {}, loaded: false, error: null, creating: false,
     assistantsOpen: true, mattersOpen: true, choices: {}, showAll: {}, query: '', assistantTalks: {},
@@ -150,7 +152,7 @@ export default {
       const rows = this.matters.map(project => {
         const list = this.byMatter[project.id]
         const conversations = sortConversations(list).map(item => ({
-          ...item, title: conversationTitle(item), state: conversationState(item, { currentId: this.shownConversationId, seen: this.seen }),
+          ...item, title: conversationTitle(item), state: conversationState(item, { currentId: this.isCurrent(item) || this.isBeside(item) ? item.conversationId : null, seen: this.seen }),
         }))
         const all = !!this.showAll[project.id]
         const shown = visibleConversations(conversations, { all, currentId: this.currentConversationId })
@@ -183,6 +185,7 @@ export default {
       if (this.projectId != null) this.keep(this.projectId, list.map(item => ({ ...item })))
     },
     shownConversationId: { immediate: true, handler() { this.markSeen() } },
+    besideIds() { this.markSeen() },
     projectId() { this.loadMatters() },
     assistantHomes: { immediate: true, handler(now, before) { if (String(now) !== String(before)) this.loadAssistantTalks() } },
   },
@@ -203,6 +206,7 @@ export default {
     matterAvatar,
     same: (a, b) => a != null && b != null && String(a) === String(b),
     isCurrent(chat) { return this.same(chat.conversationId, this.shownConversationId || null) },
+    isBeside(chat) { return this.activeAssistantId == null && this.besideIds.includes(String(chat.conversationId)) },
     stateLabel(state) { return this.$t('workbench.firm.state.' + state) },
     ago(value) { const ago = agoOf(value, this.now); return ago ? this.$t('chat.' + ago.key, { n: ago.n }) : '' },
     assistantLine(item) {
@@ -236,7 +240,7 @@ export default {
     },
     /** 窗口看得见才取；只取展开的和还在跑的案件 */
     async refresh() {
-      if (document.hidden || this.collapsed || this._refreshing) return
+      if (document.hidden || this._refreshing) return
       this._refreshing = true
       this.now = Date.now()
       try {
@@ -244,9 +248,9 @@ export default {
       } finally { this._refreshing = false }
     },
     markSeen() {
-      const id = this.shownConversationId
-      if (!id) return
-      this.seen = { ...this.seen, ids: { ...this.seen.ids, [id]: Date.now() } }
+      const ids = this.activeAssistantId == null ? [this.currentConversationId, ...this.besideIds].filter(Boolean) : []
+      if (!ids.length) return
+      this.seen = { ...this.seen, ids: { ...this.seen.ids, ...Object.fromEntries(ids.map(id => [id, Date.now()])) } }
       uni.setStorageSync(SEEN_KEY, this.seen)
     },
     /** Alt + 点击：全部一起展开或收起 */
@@ -288,7 +292,6 @@ export default {
 
 <style scoped>
 .firm-side { flex: none; display: flex; flex-direction: column; width: 272px; min-height: 0; box-sizing: border-box; background: var(--awd-bg); border-inline-end: 1px solid var(--awd-border-subtle); color: var(--awd-text); font-size: var(--awd-font-size-body); user-select: none; }
-.firm-side.is-collapsed { width: 40px; align-items: center; gap: 4px; padding-top: 6px; }
 .firm-side :where([type='button']) { margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; line-height: 1.4; cursor: pointer; }
 .firm-side :where([type='button'])::after { border: 0; }
 .firm-side :where([type='button']):focus-visible { outline: var(--awd-focus-width) solid var(--awd-accent-text); outline-offset: -2px; }
@@ -343,15 +346,19 @@ export default {
 .firm-tile { border-radius: var(--awd-radius-sm); }
 .firm-matter-count { color: var(--awd-text-3); font-size: var(--awd-panel-fs-meta); font-variant-numeric: tabular-nums; }
 .firm-hover { opacity: 0; }
-.firm-matter-head:hover .firm-hover, .firm-foot:hover .firm-hover, .firm-hover:focus-visible { opacity: 1; }
+.firm-matter-head:hover .firm-hover, .firm-chat-row:hover .firm-hover, .firm-foot:hover .firm-hover, .firm-hover:focus-visible { opacity: 1; }
 .firm-matter-head .firm-icon { position: absolute; inset-inline-end: 4px; width: 24px; height: 24px; }
 /* 悬停时「＋」占的就是计数那块地方，两样不同时出现 */
 .firm-matter-toggle > .firm-mark, .firm-matter-count { transition: opacity var(--awd-motion-fast) ease; }
 .firm-matter-head:is(:hover, :has(.firm-hover:focus-visible)) :is(.firm-matter-toggle > .firm-mark, .firm-matter-count) { opacity: 0; }
 
 .firm-chat { display: flex; align-items: flex-start; gap: 6px; width: 100%; padding-block: 6px; padding-inline: 18px 8px; border-radius: var(--awd-radius-md); box-sizing: border-box; transition: background-color var(--awd-motion-fast) ease; }
+.firm-chat-row { position: relative; }
+.firm-chat-row .firm-icon { position: absolute; inset-inline-end: 4px; top: 3px; width: 24px; height: 24px; }
+.firm-chat-row:has(.firm-icon):is(:hover, :has(.firm-hover:focus-visible)) .firm-chat-side { opacity: 0; }
+.firm-chat.is-beside { background: var(--awd-surface-2); }
 .firm-chat-mark { flex: none; display: grid; place-items: center; width: 12px; height: 18px; }
-.firm-chat-title { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 18px; overflow-wrap: anywhere; }
+.firm-chat-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 18px; }
 .firm-chat.is-unread .firm-chat-title { font-weight: 600; }
 .firm-chat-side { flex: none; color: var(--awd-text-3); font-size: var(--awd-panel-fs-meta); line-height: 18px; white-space: nowrap; }
 .firm-chat-side.is-waiting { color: var(--awd-gold-text); }

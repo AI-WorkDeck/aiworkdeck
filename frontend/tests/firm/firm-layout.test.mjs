@@ -1,0 +1,107 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { resolveInitialViewMode, resolveLayoutDefault } from '../../src/pages/project-overview/chatMode.js'
+
+const source = readFileSync(new URL('../../src/pages/project-overview/firmLayout.js', import.meta.url), 'utf8')
+const { firmLayoutData, firmLayoutComputed, firmLayoutMethods, FIRM_SIDE_PANES_MAX } = await import('data:text/javascript,' + encodeURIComponent(source
+  .replace("'./chatMode.js'", `'${new URL('../../src/pages/project-overview/chatMode.js', import.meta.url)}'`)
+  .replace("import { sourceChannelLabel } from '@/utils/conversationSource.js'", 'const sourceChannelLabel = () => null')))
+
+/** 只有这一份的页面：data、方法照搬，computed 现算 */
+function pageOf(extra = {}) {
+  const page = { isFirmMode: true, firmAssistantShown: false, unreadConversations: [], chatHistoryList: [], $refs: {}, $t: key => key,
+    $nextTick: fn => fn(), triggerWorkbenchResize() {}, leaveFirmAssistant() {}, fetchChatHistory() {}, ...firmLayoutData(), ...firmLayoutMethods }
+  for (const [key, get] of Object.entries(firmLayoutComputed)) Object.defineProperty(page, key, { get, configurable: true })
+  return Object.defineProperties(page, Object.getOwnPropertyDescriptors(extra))
+}
+function withStorage(store, run) {
+  const before = globalThis.uni
+  globalThis.uni = { getStorageSync: key => store[key] || '', setStorageSync: (key, value) => { store[key] = value } }
+  try { return run() } finally { globalThis.uni = before }
+}
+
+test('新用户默认事务所，用过的人不动，判过的不再改', () => {
+  assert.deepEqual(resolveLayoutDefault({}), { value: 'firm', fresh: true })
+  assert.deepEqual(resolveLayoutDefault({ used: true }), { value: 'ide', fresh: true })
+  assert.deepEqual(resolveLayoutDefault({ stored: 'firm', used: true }), { value: 'firm', fresh: false })
+  assert.deepEqual(resolveLayoutDefault({ stored: 'ide' }), { value: 'ide', fresh: false })
+})
+
+test('重开时：默认事务所的人照上次的布局，老用户仍是工作台', () => {
+  assert.equal(resolveInitialViewMode({ layoutDefault: 'firm' }), 'firm')
+  assert.equal(resolveInitialViewMode({ layoutDefault: 'firm', lastViewMode: 'ide' }), 'ide')
+  assert.equal(resolveInitialViewMode({ layoutDefault: 'ide', lastViewMode: 'chat' }), 'ide')
+  assert.equal(resolveInitialViewMode({ layoutDefault: 'ide', lastViewMode: 'firm' }), 'firm')
+  assert.equal(resolveInitialViewMode({ layoutDefault: 'firm', startupEntryMode: 'chat' }), 'chat')
+})
+
+test('新用户第一次开就记下来，开过项目之后也还是事务所', () => {
+  const store = {}
+  withStorage(store, () => {
+    const page = pageOf()
+    assert.equal(page.layoutDefault(), 'firm')
+    store.checkba_last_project_id = '7'
+    assert.equal(page.layoutDefault(), 'firm')
+  })
+})
+
+test('老用户只提示一次；新用户、客户、已经在用的人不提示', () => {
+  const store = { checkba_last_project_id: '7' }
+  withStorage(store, () => {
+    const seen = extra => { const page = pageOf({ isFirmMode: false, ...extra }); page.nudgeFirmLayout(); return page.firmNudge }
+    assert.equal(seen({ isClientView: true }), false)
+    assert.equal(seen({ isFirmMode: true }), false)
+    assert.equal(seen(), true)
+    assert.equal(seen(), false)
+  })
+  withStorage({}, () => { const page = pageOf({ isFirmMode: false }); page.nudgeFirmLayout(); assert.equal(page.firmNudge, false) })
+})
+
+test('并排的对话：最多三条，同一条不开两份', () => {
+  const page = pageOf({ currentConversationId: 'main' })
+  page.openFirmBeside('main'); assert.equal(page.firmPanes.length, 0, '正在看的那条不再开一份')
+  page.openFirmBeside('a'); page.openFirmBeside('a'); assert.deepEqual(page.firmBesideIds, ['a'])
+  page.addFirmPane(); page.addFirmPane(); page.openFirmBeside('b')
+  assert.equal(page.firmPanes.length, FIRM_SIDE_PANES_MAX)
+  assert.equal(page.firmCanSplit, false)
+  assert.equal(new Set(page.firmPanes.map(pane => pane.key)).size, FIRM_SIDE_PANES_MAX)
+})
+
+test('来自某条对话的动作送回开着它的那一格，没有就给主对话', () => {
+  const main = { name: 'main' }, side = { name: 'side' }
+  const page = pageOf({ $refs: { chatInterface: main } })
+  page.addFirmPane('a'); page.setFirmPane(page.firmPanes[0].key, { chat: () => side })
+  assert.equal(page.chatPaneFor('a'), side)
+  assert.equal(page.chatPaneFor('b'), main)
+  assert.deepEqual(page.openChats(), [main, side])
+})
+
+test('有没发的话时先问再关', () => {
+  let asked = null
+  const before = globalThis.uni
+  globalThis.uni = { showModal: options => { asked = options } }
+  try {
+    const page = pageOf()
+    let text = '写了一半'
+    page.addFirmPane('a'); page.setFirmPane(page.firmPanes[0].key, { chat: () => ({ unsentText: () => text }) })
+    page.closeFirmPane(page.firmPanes[0]); assert.equal(page.firmPanes.length, 1)
+    asked.success({ confirm: false }); assert.equal(page.firmPanes.length, 1)
+    asked.success({ confirm: true }); assert.equal(page.firmPanes.length, 0)
+    page.addFirmPane('b'); text = ''; page.closeFirmPane(page.firmPanes[0]); assert.equal(page.firmPanes.length, 0)
+  } finally { globalThis.uni = before }
+})
+
+test('并排打开一条已有对话：里面刚建好时报的「没有对话」不会把它冲掉', () => {
+  const sfc = readFileSync(new URL('../../src/components/firm/FirmChatPane.vue', import.meta.url), 'utf8')
+  const script = sfc.match(/<script>([\s\S]*)<\/script>/)[1].replace(/^import .*$/gm, '').replace('export default', 'return')
+  const pane = new Function('ChatInterface', 'AwdLoadingBlock', 'getAiHistory', 'errorText', script)()
+  const opened = id => { const sent = [], vm = { conversationId: id, $emit: (name, value) => sent.push([name, value]) }; Object.assign(vm, pane.data.call(vm)); return { vm, sent } }
+  const old = opened('c1'); pane.methods.changed.call(old.vm, null)
+  assert.deepEqual(old.sent, [])
+  const fresh = opened(null); assert.equal(fresh.vm.restoring, false)
+  pane.methods.changed.call(fresh.vm, 'c2')
+  assert.deepEqual(fresh.sent, [['conversation', 'c2']])
+})

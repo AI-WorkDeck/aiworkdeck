@@ -85,7 +85,7 @@ test('real workbench onLoad binds its compiled uni storage before snapshot reads
   const host = () => {
     const vm = { ...tabSnapshotMethods, projectId: null, hasProject: true, hasNamedProject: true,
       leftFiles: [], rightFiles: [], activeFileIdLeft: null, activeFileIdRight: null, splitMode: false, focusedPane: 'left',
-      initRestartRecovery() {}, loadLicenseMode() {}, loadWalletBalance() {}, loadProjectInfo() {}, toggleAiPanel() {},
+      initRestartRecovery() {}, nudgeFirmLayout() {}, loadLicenseMode() {}, loadWalletBalance() {}, loadProjectInfo() {}, toggleAiPanel() {},
       loadRealUserInfo() {}, loadPanelDocks() {}, loadRailOrder() {}, initThemeSwitch() {}, normalizeDockSelections() {},
       bindClipboardListener() {}, loadDynamicPlugins() {}, loadEnabledSkills() {}, maybeRegisterOpenWorkbench() {},
       scheduleTabSnapshotSave() {},

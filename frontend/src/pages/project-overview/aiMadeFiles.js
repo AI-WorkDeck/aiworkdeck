@@ -18,7 +18,7 @@ export default {
     this._labelPageGone = true
   },
   methods: {
-    aiAtWork() { return !!this.$refs.chatInterface?.menuState?.().aiRunning },
+    aiAtWork() { return (this.openChats?.() || [this.$refs.chatInterface]).some(chat => !!chat?.menuState?.().aiRunning) },
 
     /** 对话面板报告状态变化；只认「在跑 → 停了」。 */
     noteAiFilesDone() {

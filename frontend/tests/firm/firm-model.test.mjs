@@ -78,5 +78,5 @@ test('搜索：案件名对上留全部对话，否则只留标题对上的', ()
 test('工作台引入的左栏组件都登记过（漏登记时页面不报错，只是整栏不出现）', () => {
   const source = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
   const registered = source.slice(source.indexOf('\n  components: {'), source.indexOf('\n  },', source.indexOf('\n  components: {')))
-  for (const name of ['ChatModeSidebar', 'FirmSidebar', 'FirmStart']) assert.match(registered, new RegExp(`\\b${name},`))
+  for (const name of ['ChatModeSidebar', 'FirmSidebar', 'FirmStart', 'FirmChatPane', 'FirmFiles']) assert.match(registered, new RegExp(`\\b${name},`))
 })

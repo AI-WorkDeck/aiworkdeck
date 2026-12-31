@@ -113,7 +113,7 @@ for (const identityFirst of [true,false]) test(`initial onLoad/onShow restores m
  const project=deferred(), identity=deferred(), collab=deferred();let memberReads=0
  const vm=state({projectInfoLoaded:false,permissionUserLoaded:false,localProjectMembersLoaded:false,
    hasProject:true,hasNamedProject:true,isLooseWorkspace:false,showAiPanel:true,collabCloud:null,
-   initRestartRecovery(){},loadLicenseMode(){},loadWalletBalance(){},loadPanelDocks(){},loadRailOrder(){},initThemeSwitch(){},
+   initRestartRecovery(){},nudgeFirmLayout(){},loadLicenseMode(){},loadWalletBalance(){},loadPanelDocks(){},loadRailOrder(){},initThemeSwitch(){},
    normalizeDockSelections(){},bindClipboardListener(){},loadDynamicPlugins(){},loadEnabledSkills(){},
    restoreTabSnapshot:async()=>true,maybeRegisterOpenWorkbench(){},scheduleLibreSpare(){},registerMenuCommands(){},
    startActivityTracking(){},checkAdoptConflict(){},startCollabPolling(){},ensureStagingFolder:async()=>{},loadStagingFiles(){},
