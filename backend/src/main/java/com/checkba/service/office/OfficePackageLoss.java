@@ -20,6 +20,8 @@ public final class OfficePackageLoss {
     private static final int MAX_PART = 64 * 1024 * 1024;
     private static final long MAX_TOTAL = 256L * 1024 * 1024;
     private static final Pattern INFRASTRUCTURE = Pattern.compile("/(?:officeDocument|styles|stylesWithEffects|tableStyles|printerSettings|viewProps|settings|webSettings|fontTable|numbering|theme|themeOverride|sharedStrings|calcChain|worksheet|slide|slideLayout|slideMaster|notesMaster|notesSlide|header|footer|footnotes|endnotes|extended-properties|custom-properties|core-properties|thumbnail|hyperlink)$");
+    private static final Set<String> MOVE_MARKS = Set.of("customXmlMoveFromRangeStart", "customXmlMoveFromRangeEnd",
+            "customXmlMoveToRangeStart", "customXmlMoveToRangeEnd");
     public record Finding(String kind, int count, String fingerprint) {}
     private record Owner(PackagePart part, String role) {}
 
@@ -124,6 +126,8 @@ public final class OfficePackageLoss {
                         signature = local + ":" + attrs.getValue(uri, "author");
                         if (!signature.equals(previous.get(previous.size() - 1))) kind = "revisions";
                     }
+                    // dev-board#3201: move-range marks around whole paragraphs (tdf150166) are pending moves too.
+                    else if (MOVE_MARKS.contains(local)) kind = "revisions";
                 }
                 if (local.equals("comment") && uri.equals("http://schemas.openxmlformats.org/spreadsheetml/2006/main")) kind = "comments";
                 if (local.equals("cm") && uri.equals("http://schemas.openxmlformats.org/presentationml/2006/main")) kind = "comments";

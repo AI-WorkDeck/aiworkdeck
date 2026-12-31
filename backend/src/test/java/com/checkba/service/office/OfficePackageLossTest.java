@@ -107,6 +107,31 @@ class OfficePackageLossTest {
         assertEquals("contentControls", OfficePackageLoss.compare(source, exported).get(0).kind());
     }
 
+    // dev-board#3201: Word move-range marks around paragraphs (as in LibreOffice's tdf150166 sample) are pending revisions.
+    private static final String MOVE_MARKS = "<w:customXmlMoveFromRangeStart w:id=\"4\" w:author=\"Synthetic Reviewer\" w:date=\"2026-01-01T00:00:00Z\"/><w:p><w:r><w:t>Moved clause</w:t></w:r></w:p><w:customXmlMoveFromRangeEnd w:id=\"4\"/><w:customXmlMoveToRangeStart w:id=\"17\" w:author=\"Synthetic Reviewer\" w:date=\"2026-01-01T00:00:00Z\"/><w:p/><w:customXmlMoveToRangeEnd w:id=\"17\"/>";
+
+    private Path withBodyXml(String extra) throws Exception {
+        Path file = document("word/document.xml", "Contract");
+        try (var zip = java.nio.file.FileSystems.newFileSystem(file)) {
+            Path main = zip.getPath("word/document.xml");
+            Files.writeString(main, Files.readString(main).replace("</w:body>", extra + "</w:body>"));
+        }
+        return file;
+    }
+
+    @Test void customXmlMoveMarksDroppedOnSaveAreNamedAsRevisions() throws Exception {
+        Path source = withBodyXml(MOVE_MARKS);
+        Path exported = withBodyXml("<w:p><w:r><w:t>Moved clause</w:t></w:r></w:p><w:p/>");
+        var result = OfficePackageLoss.compare(source, exported);
+        assertEquals(List.of("revisions"), result.stream().map(OfficePackageLoss.Finding::kind).toList());
+    }
+
+    @Test void customXmlMoveMarksKeptOnSaveDoNotAlarm() throws Exception {
+        assertTrue(OfficePackageLoss.compare(withBodyXml(MOVE_MARKS), withBodyXml(MOVE_MARKS)).isEmpty());
+        assertTrue(OfficePackageLoss.compare(document("word/document.xml", "Contract"), withBodyXml(MOVE_MARKS)).isEmpty(),
+                "marks that appear only after the save are not a loss");
+    }
+
     @Test void unreadablePackageCannotBeCertifiedLossless() throws Exception {
         var invalid = Files.write(root.resolve("invalid.docx"), new byte[]{1, 2, 3});
         assertThrows(Exception.class, () -> OfficePackageLoss.compare(invalid, document("word/document.xml", "Contract")));
