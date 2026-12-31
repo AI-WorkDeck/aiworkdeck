@@ -151,6 +151,19 @@ test('Escape, the close button and clicking elsewhere all keep it personal', asy
   }
 })
 
+test('changed again so it no longer names this matter: the question goes away', async () => {
+  let names = true
+  const p = await open({ answers: { ...askingEdit, edit: ({ text, revision }) => ({ line: { ...B, revision: revision + 1, text }, here: false, askMove: names }) } })
+  p.write('b1.md', '给青砚的函用“贵公司”').blur(); await tick()
+  assert.ok(ask(p))
+  names = false
+  p.write('b1.md', '给客户的函用“贵公司”').blur(); await tick()
+  assert.equal(ask(p), null, 'no stale question for a line that no longer names the matter')
+  assert.deepEqual(moves(p), [])
+  assert.deepEqual(p.order(), ['本案', A.text, '所有案件', '给客户的函用“贵公司”', OLD.text])
+  p.close()
+})
+
 test('only when the lawyer chooses 移到项目笔记 does it move to this matter', async () => {
   const p = await open({ answers: askingEdit })
   p.write('b1.md', '给青砚的函用“贵公司”').blur(); await tick()

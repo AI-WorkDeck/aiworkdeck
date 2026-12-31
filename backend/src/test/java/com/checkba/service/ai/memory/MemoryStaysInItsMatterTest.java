@@ -483,6 +483,21 @@ class MemoryStaysInItsMatterTest {
         assertFalse(pages.contextIndexes(colleague, matter.getId(), 16_000).contains("远帆用贵公司"), "the colleague's AI does not see it");
     }
 
+    /** 改已有的个人记忆却传 revision 0：按改原文件处理，撞版本就报错，不另存一份到本项目。 */
+    @Test
+    void rewritingAnExistingPersonalFileWithRevisionZeroDoesNotCopyItIntoTheProject() {
+        Long colleague = USERS.incrementAndGet();
+        pages.write(user, space("user").id(), "topics/style.md", "# 函件\n\n给客户的函用贵公司", 0);
+        String answer = tools.memory_write("user", "topics/style.md", "# 函件\n\n给远帆的函用贵公司", 0);
+        assertFalse(answer.startsWith("✓"), answer);
+        assertFalse(answer.contains("本项目") || answer.contains("本案有效"), answer);
+        assertEquals("# 函件\n\n给客户的函用贵公司", pages.read(user, space("user").id(), "topics/style.md").content());
+        assertTrue(pages.listFiles(user, space("project").id()).stream().noneMatch(f -> f.path().startsWith("topics/")),
+                "nothing went into the project");
+        in(matter, colleague);
+        assertFalse(pages.contextIndexes(colleague, matter.getId(), 16_000).contains("远帆的函"), "the colleague's AI does not see it");
+    }
+
     @Test
     void namesAreTakenApartSensibly() {
         assertTrue(of("Acme v. Globex Ltd").containsAll(List.of("Acme", "Globex")));

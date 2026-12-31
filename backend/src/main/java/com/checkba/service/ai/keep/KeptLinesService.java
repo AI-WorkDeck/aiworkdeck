@@ -70,9 +70,18 @@ public class KeptLinesService {
         Line now = line(old, old.scope(), memory.write(userId, old.spaceId(), old.path(), "# " + text + "\n", old.revision()), text);
         // 个人笔记里新写进本案的人和事：留在个人笔记，不自动移到本案（项目成员都能看到）。问律师，同意了再由「只用在本案」挪过去。
         // 只有自己一个人的案件不问：没人看得到，问了只是多一步；它留在个人笔记，以后加了人也不会被看到。
-        boolean ask = matter != null && ALL.equals(old.scope()) && othersIn(userId, matter)
-                && writable(userId, matter, HERE).isPresent() && looksHere(userId, matter, text, old.text());
-        return new Changed(now, false, ask);
+        return new Changed(now, false, matter != null && ALL.equals(old.scope()) && askMove(userId, matter, text, old.text()));
+    }
+
+    /** 字已经存上了，这里只决定问不问：查不了（成员、空间、模型）就不问，留在个人笔记，不报「没改成」。 */
+    private boolean askMove(Long userId, Long matter, String text, String before) {
+        try {
+            return othersIn(userId, matter) && writable(userId, matter, HERE).isPresent()
+                    && asks.onlyHereAsked(userId, matter, text.replaceAll("\\s+", " "), before);
+        } catch (RuntimeException e) {
+            log.warn("Could not tell whether to ask, the line stays personal and nothing is asked: {}", LogSafe.why(e));
+            return false;
+        }
     }
 
     public Changed move(Long userId, Target target) {
@@ -120,16 +129,6 @@ public class KeptLinesService {
         } catch (RuntimeException e) {
             log.warn("The line could not be checked, it stays in the matter: {}", LogSafe.why(e));
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
-        }
-    }
-
-    /** 只是为了要不要问：看不成就不问，字照样改好、留在个人笔记。 */
-    private boolean looksHere(Long userId, Long matter, String text, String before) {
-        try {
-            return asks.onlyHereAsked(userId, matter, text.replaceAll("\\s+", " "), before);
-        } catch (RuntimeException e) {
-            log.warn("The line could not be checked, it stays personal and nothing is asked: {}", LogSafe.why(e));
-            return false;
         }
     }
 

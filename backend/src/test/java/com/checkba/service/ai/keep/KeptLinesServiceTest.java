@@ -180,6 +180,17 @@ class KeptLinesServiceTest {
         assertEquals("函里不写“违约金”", lines.edit(user, noMatter).line().text());
     }
 
+    /** 字已经存上了，之后查不了成员：不报「没改成」，不问，留在个人笔记。 */
+    @Test
+    void anEditThatWasSavedIsNotReportedAsFailedWhenTheMembersCannotBeRead() {
+        keep("user", "kept/b1.md", "函里不写“违约”");
+        when(members.getProjectMembers(matter.getId())).thenThrow(new IllegalStateException("members unavailable"));
+        KeptLinesService.Changed changed = lines.edit(user, with(only(), "给青砚的函里不写“违约”", null));
+        assertFalse(changed.askMove());
+        assertEquals("给青砚的函里不写“违约”", only().text());
+        assertEquals("user", only().space());
+    }
+
     @Test
     void deletedAndTakenBack() {
         keep("user", "kept/b1.md", "写函一律用“贵公司”");

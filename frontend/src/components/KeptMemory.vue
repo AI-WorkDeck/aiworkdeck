@@ -210,11 +210,8 @@ function edit(line) {
   if (line.held) return
   return change(line, 'edit', { text }, async (answer, project) => {
     place(line, answer.line, project)
-    if (answer.here) line.note = 'chat.keptStays'
-    if (answer.askMove && lines.value.includes(line)) {
-      line.ask = true
-      await refocus(line, '[data-stay]') // 默认是留下：回车就是留下；律师已经到别处写字了就不抢
-    }
+    line.ask = !!answer.askMove // 又改了一次、不再写着本案的人和事：问题收起
+    if (line.ask && lines.value.includes(line)) await refocus(line, '[data-stay]') // 默认是留下：回车就是留下；律师已经到别处写字了就不抢
   })
 }
 

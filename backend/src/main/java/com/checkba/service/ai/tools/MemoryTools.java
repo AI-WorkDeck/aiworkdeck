@@ -492,8 +492,10 @@ public class MemoryTools implements AgentToolComponent {
         try {
             MemorySpaceView space = resolveDocumentSpace(scope);
             requireWritable(space);
-            String word = "user".equals(space.scope()) ? onlyThisMatter(path + "\n" + content, currentText(space, path)).orElse(null) : null;
-            if (word != null && expectedRevision > 0) { // 改已有的个人记忆：没得到用户同意就留在个人记忆
+            String existing = "user".equals(space.scope()) ? existingText(space, path) : null;
+            String word = "user".equals(space.scope()) ? onlyThisMatter(path + "\n" + content, existing == null ? "" : existing).orElse(null) : null;
+            // 改已有的个人记忆：没得到用户同意就留在个人记忆。文件已在、却传了 revision 0，也按改原文件办：撞版本就报错，不另存到本项目
+            if (word != null && (existing != null || expectedRevision > 0)) {
                 MemoryFileView file = memoryDocumentService.write(currentUser(), space.id(), path, content, expectedRevision);
                 return "✓ 记忆已保存: " + file.path() + " revision=" + file.revision() + keptPersonalAsk(word);
             }
@@ -576,11 +578,17 @@ public class MemoryTools implements AgentToolComponent {
 
     /** 这个路径现在的正文；没有就是空串。 */
     private String currentText(MemorySpaceView space, String path) {
+        String text = existingText(space, path);
+        return text == null ? "" : text;
+    }
+
+    /** 文件在（没删）就给正文，不在给 null。 */
+    private String existingText(MemorySpaceView space, String path) {
         try {
             String text = memoryDocumentService.read(currentUser(), space.id(), path).content();
             return text == null ? "" : text;
         } catch (RuntimeException notFound) {
-            return "";
+            return null;
         }
     }
 
