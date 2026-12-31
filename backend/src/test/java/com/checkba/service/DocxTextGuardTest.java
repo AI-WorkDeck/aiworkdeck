@@ -958,6 +958,50 @@ class DocxTextGuardTest {
 
     private static final String V = "xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\"";
 
+    /** An EQ field as Word 16 writes it: an enclosed character has no result at all, the others an empty one. */
+    private static String equation(boolean separate, String... code) {
+        StringBuilder out = new StringBuilder("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>");
+        for (String piece : code) out.append("<w:r><w:instrText xml:space=\"preserve\">").append(piece).append("</w:instrText></w:r>");
+        return out + (separate ? "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>" : "") + "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+    }
+
+    private static final String CIRCLED = equation(false, " eq \\o\\ac(", "\u25cb", ",", "\u7532", ")"), FRACTION = equation(true, " EQ \\f(1,2) ");
+
+    private static String line(String... content) { return "<w:p>" + run("Item ") + String.join("", content) + run(" applies.") + "</w:p>"; }
+
+    @Test void anEquationFieldWithoutAStoredResultThatIsGoneIsReported() throws IOException {
+        // Word shows it all the same; the engine drops it on opening, so only the code tells that something is lost.
+        for (String eq : List.of(CIRCLED, FRACTION, equation(false, " EQ \\r(3,x) "), equation(true, " EQ \\x(", "ab", ") "))) {
+            assertEquals(java.util.Set.of("picture"), kinds(compare(line(eq), line(), "{}")), eq);
+            assertFalse(compare(line(eq), line(run("\u2460")), "{}").isEmpty(), "written as words: " + eq);
+            assertTrue(compare(line(eq), line(eq), "{}").isEmpty(), eq);
+            String deleted = "<w:del w:id=\"1\" w:author=\"A\">" + eq.replace("instrText", "delInstrText") + "</w:del>";
+            assertTrue(compare(line(deleted), line(deleted), "{}").isEmpty(), "deleted: " + eq);
+        }
+        // With or without an empty result part, or as one element, it is the same field.
+        assertTrue(compare(line(equation(false, " EQ \\f(1,2) ")), line(FRACTION), "{}").isEmpty());
+        assertTrue(compare(line("<w:fldSimple w:instr=\" EQ \\f(1,2) \"/>"), line(FRACTION), "{}").isEmpty());
+        assertFalse(compare(line(CIRCLED, FRACTION), line(FRACTION), "{}").isEmpty(), "one of two");
+        assertFalse(compare(p("Body.") + "<w:tbl><w:tr><w:tc>" + line(CIRCLED) + "</w:tc></w:tr></w:tbl>",
+                p("Body.") + "<w:tbl><w:tr><w:tc>" + line() + "</w:tc></w:tr></w:tbl>", "{}").isEmpty(), "in a table");
+    }
+
+    @Test void editingBesideOrDeletingAnEquationFieldIsNotHeldBack() throws IOException {
+        // The editor shows characters for the code (docxFieldShown.js): they are in what the session touched.
+        String shown = "Item \u2460 applies.";
+        assertTrue(compare(line(CIRCLED), "<w:p>" + run("Item ") + CIRCLED + run(" applies now.") + "</w:p>", "{\"touched\":[\"" + shown + "\",\"Item \u2460 applies now.\"]}").isEmpty());
+        assertTrue(compare(line(CIRCLED), line(), "{\"touched\":[\"" + shown + "\",\"Item  applies.\"]}").isEmpty(), "deleted by the user");
+        // Editing another paragraph is no reason to lose it.
+        assertFalse(compare(line(CIRCLED) + p("Other"), line() + p("Others"), "{\"touched\":[\"Other\",\"Others\"]}").isEmpty());
+    }
+
+    @Test void anEquationFieldWithAResultOrInsideAnotherCodeIsComparedAsBefore() throws IOException {
+        String full = field("<w:r><w:instrText> EQ \\f(1,2) </w:instrText></w:r>", run("1/2"));
+        assertTrue(compare(line(full), line(full), "{}").isEmpty());
+        assertEquals(java.util.Set.of("text"), kinds(compare(line(full), line(), "{}")));
+        assertTrue(compare(line(run("equal")), line(run("equal")), "{}").isEmpty());
+    }
+
     @Test void oleEquationSavedAsANativeFormulaIsNotAPictureLost() throws IOException {
         // An Equation.3 object: its picture is only the preview. The engine saves it as m:oMath and drops the preview.
         String object = "<w:p><w:r><w:object " + V + "><v:shape><v:imagedata r:id=\"rId9\"/></v:shape><o:OLEObject r:id=\"rId9\"/></w:object></w:r></w:p>";
