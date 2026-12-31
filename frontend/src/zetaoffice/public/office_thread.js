@@ -7719,7 +7719,8 @@ function revisionViewState() {
 // bookmarks under a new name (`x Copy 1`). Some originals stay in the body, and the next hiding copies those as well: 1, 2,
 // 3, 5, 8 … bookmarks, and after some twenty AI reads the engine hangs. Called right after hiding, with nothing run in
 // between, so a name that was not there before is such a copy, whatever the file looks like: it goes when its original
-// stayed, and gets its own name back when not.
+// stayed, and gets its own name back when not. The range of a comment is copied too, as `__Annotation__…`; the list never
+// has its original, which stays, so the copy just goes.
 function bookmarkNames() {
   if (!isWriterDoc()) return [];
   const bms = xModel.getBookmarks();
@@ -7734,9 +7735,9 @@ function settleCopiedBookmarks(before) {
     for (const name of copies) {
       const own = before.filter(function (n) { return name.startsWith(n) && /^\D+\d+$/.test(name.slice(n.length)); })
         .sort(function (a, b) { return b.length - a.length; })[0];
-      if (!own) continue;
+      if (!own && !name.startsWith('__Annotation__')) continue;
       const copy = bms.getByName(name);
-      try { if (bms.hasByName(own)) body.removeTextContent(copy); else copy.setName(own); } finally { releaseUno(copy); }
+      try { if (!own || bms.hasByName(own)) body.removeTextContent(copy); else copy.setName(own); } finally { releaseUno(copy); }
     }
   } finally {
     if (ownsUndoLock) undo.unlock();
