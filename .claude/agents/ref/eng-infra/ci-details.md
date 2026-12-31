@@ -5,7 +5,7 @@
 ## 持续契约检查
 
 `TaskViewContractTest` 与 `ClientDerivedTextHttpTest.taskViewSchema` 在每次 PR 的既有后端测试中核对事项投影和序列化字段。
-`frontend/tests/lowa-e2e/saved-text-preservation.mjs` 与 `docx-untouched-text.mjs`（没碰过的文字与修订，dev-board#3141）在既有 LOWA job 中每次 PR 运行，较长的旧引擎套件仍按改动区域选择。
+`frontend/tests/lowa-e2e/saved-text-preservation.mjs`、`docx-untouched-text.mjs`（没碰过的文字与修订，dev-board#3141）与 `docx-header-wrap.mjs`（页眉高图片不让存盘停住，dev-board#3164）在既有 LOWA job 中每次 PR 运行，较长的旧引擎套件仍按改动区域选择。
 合成 Word（全部文字 story、长文与重复目标）、Excel、PPT 由真实引擎编辑保存，再用 Python 标准库独立读取 OOXML；无模型调用。
 PPT 母版/版式仅对固定合成夹具保留精确已知结果（`fixtures/presentation-text-contract.mjs`），额外文字变化或故障修复都会失败，修复时必须移除对应预期。
 该检查不代表 Office/WPS 原生宿主、桌面自动保存上传、输入法组合态、链接格式或嵌入对象字节已经验证。

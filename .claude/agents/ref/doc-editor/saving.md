@@ -25,6 +25,14 @@
 - **没修的**（由存盘总保护拦）：单元格末段、全文末段、注末段的段末修订标记；`trPr` 里的整行标记（整行删除、格里某段既有 `pPrChange` 又有两截以上文字，如部分加粗或制表符时丢；删掉的字还在修订里）；绑定文档属性的控件。
 - 回归：`tests/lowa-unit/docx-engine-shape.test.mjs`；真引擎 `node tests/lowa-e2e/docx-untouched-text.mjs [名字里的字]`，每个样本测只存盘和改别处一个字再存，`DOCX_SHAPE=off` 应当失败，用来证明样本确实会丢。新增写法先加会丢的样本。
 
+## 页眉里的高图片让导出停不下来（dev-board#3164）
+
+- 原因：页眉、页脚里有文字环绕的高图片或形状，正文里又有嵌入型的宽图片或形状。它放不到图片旁边，图片下面剩的高度也不够，引擎就把它推到下一页，下一页页眉一样，于是一直加页。r16、r17 都有，`storeToURL` 不返回，不报错。导出 PDF 同样。
+- 绕法：`unwrapHeaderPictures()`（`office_thread.js`）只在写盘那一刻把环绕改成「不环绕」，锁撤销，写完或失败都改回。docx 把原来的环绕写进图片标题（`awdr:` 加 base64），宿主存盘前由 `utils/docxHeaderWraps.js` 按打开时记下的原文写回，读不回就拒绝保存。新增任何直接调 `storeToURL` 的地方都要包上它。
+- 条件：docx 从宽（两者高度之和超过页高的 0.4 倍），反正会还原；PDF 还原不了，从严（高度之和超过版心高，宽度之和也超过版心宽），那几页的字会按不环绕排。
+- 页眉里的形状，引擎每页给一个替身，页数变少后旧替身写了不生效也不报错，所以改回时逐个核对。`style.isInUse()` 恒为 false，不能用来挑页面样式。
+- 回归：`tests/lowa-unit/docx-header-wraps.test.mjs`；真引擎 `node tests/lowa-e2e/docx-header-wrap.mjs`，里面有不加绕法就停不下来的反证。
+
 ## Word 自动内容（域）不自行重算（dev-board#3118）
 
 - 规则：文件里原来显示什么，打开、排版、存盘后仍是什么；只有用户按 F9 才重算。PAGE、NUMPAGES、SECTION、SECTIONPAGES 仍随版面变。新插入的引用、题注、目录由引擎照常显示。

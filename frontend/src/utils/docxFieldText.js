@@ -3,6 +3,7 @@
 import JSZip from 'jszip'
 import { REPEATED } from './docxStuckLink.js'
 import { nameMarkAt, readableSequence, releaseNames, hasNameMark, entryNames, restoreEntries, isNumbering, restoreNumberings, uncountedNames } from './docxFieldNames.js'
+import { isHeaderPart, restoreHeaderWraps } from './docxHeaderWraps.js'
 
 // Word fields the user has not touched keep the words of the file, on screen and
 // in the saved file (dev-board#3118).
@@ -145,7 +146,7 @@ export async function holdFields(bytes, opening = {}) {
 /** The exported bytes without our marks, `opened` being what readDocxBaseline knows of the opened file; `zip` is their opened package and is brought along. Throws when a code cannot be read back or a mark is left. */
 export function releaseFields(zip, bytes, opened) {
   return rewriteParts(zip, bytes, (xml, name) => {
-    const own = restoreNumberings(restoreEntries(releaseFieldText(xml), name, opened), name, opened)
+    const own = restoreNumberings(restoreEntries(releaseFieldText(isHeaderPart(name) ? restoreHeaderWraps(xml, opened) : xml), name, opened), name, opened)
     if (hasNameMark(own) && [...own.matchAll(CODES)].some(([code]) => hasNameMark(code))) throw Error('A name mark is left')
     if (/<w:(?:instrText|delInstrText)\b[^>]*>[^<]*ADDIN\s+awd|\sw:instr="[^"]*ADDIN\s+awd/.test(own)) throw Error('A field mark is left')
     return own

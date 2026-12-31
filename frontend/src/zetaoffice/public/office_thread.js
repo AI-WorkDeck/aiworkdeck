@@ -776,6 +776,69 @@ function dropAiAnchors() {
   }
   return n;
 }
+// dev-board#3164: text wraps around a picture in a header or footer, and a picture or shape in line with the words of the
+// body fits neither beside it nor in what it leaves of the page: Writer moves the line to the next page, where the header
+// is the same, and never ends the export. Without the wrapping it does end. So the wrapping goes off for the export. In a
+// DOCX the title of the picture says what it was and the host puts it back (utils/docxHeaderWraps.js), so there we rather
+// do it once too often; a PDF keeps the text as it runs without the wrapping, so there only when the sizes cannot fit.
+// Returns what undoes it here, or null when the file is not like that.
+function unwrapHeaderPictures(forPdf) {
+  if (!isWriterDoc()) return null;
+  const W = css.text.WrapTextMode, SIDES = [[W.PARALLEL, 'bothSides'], [W.DYNAMIC, 'largest'], [W.LEFT, 'left'], [W.RIGHT, 'right']];
+  const wrapped = [], inLine = [];
+  const look = function (object) {
+    try {
+      const inHeader = /HeadFoot/.test(String(object.getAnchor().getText().getImplementationName())), size = object.getSize();
+      if (object.getPropertyValue('AnchorType') === css.text.TextContentAnchorType.AS_CHARACTER) {
+        if (!inHeader) inLine.push(size);
+        return;
+      }
+      const wrap = object.getPropertyValue('Surround'), side = inHeader && SIDES.find(function (s) { return s[0] === wrap; });
+      if (side) wrapped.push({ object, wrap, side: side[1], size, title: String(object.getPropertyValue('Title') || '') });
+    } catch (e) { /* no anchor: part of a group */ }
+  };
+  for (const objects of [xModel.getGraphicObjects(), xModel.getEmbeddedObjects()]) for (const all = objects.createEnumeration(); all.hasMoreElements();) look(all.nextElement());
+  const page = xModel.getDrawPage();
+  for (let i = 0; i < page.getCount(); i++) { const shape = page.getByIndex(i); if (!shape.supportsService('com.sun.star.text.BaseFrame')) look(shape); }
+  if (!wrapped.length || !inLine.length) return null;
+  const styles = xModel.getStyleFamilies().getByName('PageStyles'), pages = [];
+  for (const name of styles.getElementNames()) {
+    const style = styles.getByName(name), of = function (key) { return Number(style.getPropertyValue(key)); };
+    if (style.getPropertyValue('HeaderIsOn') || style.getPropertyValue('FooterIsOn')) pages.push({ height: of('Height'), body: of('Height') - of('TopMargin') - of('BottomMargin'), width: of('Width') - of('LeftMargin') - of('RightMargin') });
+  }
+  const tight = wrapped.filter(function (h) {
+    return pages.some(function (on) {
+      return inLine.some(function (b) {
+        const height = h.size.Height + b.Height;
+        return forPdf ? height > on.body && h.size.Width + b.Width > on.width : height > on.height * 0.4;
+      });
+    });
+  });
+  if (!tight.length) return null;
+  const undo = xModel.getUndoManager(), ownsUndoLock = !undo.isLocked(), held = [];
+  if (ownsUndoLock) undo.lock();
+  // Writer hands out the shape of a header once for every page. Those of pages that are gone by then take any value without
+  // a word, so each is asked whether it is done.
+  const put = function (object, key, value) { if (object.getPropertyValue(key) !== value) object.setPropertyValue(key, value); };
+  const back = function () {
+    for (const { object, wrap, title } of held) {
+      try { put(object, 'Surround', wrap); } catch (e) { log('header picture not wrapped again: ' + errStr(e)); }
+      try { put(object, 'Title', title); } catch (e) { log('header picture title: ' + errStr(e)); }
+    }
+    if (ownsUndoLock) undo.unlock();
+  };
+  try {
+    for (const picture of tight) {
+      const { object, wrap, side, title } = picture;
+      held.push(picture);
+      if (object.getPropertyValue('Surround') !== wrap) continue; // done, by way of another page
+      const kind = !object.getPropertyValue('SurroundContour') ? 'Square' : object.getPropertyValue('ContourOutside') ? 'Tight' : 'Through';
+      if (!forPdf) object.setPropertyValue('Title', 'awdr:' + btoa(Array.from(new TextEncoder().encode(JSON.stringify([title, kind, side, object.getPropertyValue('IsFollowingTextFlow') ? 1 : 0])), function (b) { return String.fromCharCode(b); }).join('')));
+      object.setPropertyValue('Surround', W.THROUGH);
+    }
+  } catch (e) { back(); throw e; }
+  return back;
+}
 // 导出期间把 __ai_anchor_* 书签摘下、存完按原名原区间挂回（dev-board#2194）：用户的文件
 // （自动保存、另存副本、比对导出都走 export_document）里一个都不留，活文档照旧有，同一会话后续回合的锚点仍然有效。
 // 区间靠摘前建的文字光标记住（光标不依附书签）；不进撤销栈、不记修订，modified 由导出方复原。
@@ -11903,7 +11966,7 @@ const EXEC = {
     let revisionMarks = null;
     try {
       if (ext === 'docx' && p && p.revisionMarks && isWriterDoc()) revisionMarks = markRevisions();
-      const store = function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); }); };
+      const store = function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); const wrapAgain = ext === 'docx' ? unwrapHeaderPictures(false) : null; try { xModel.storeToURL('private:stream', props); } finally { if (wrapAgain) wrapAgain(); } }); };
       withInlineMarkupForExport(store, revisionsHiddenInSettings);
     } finally {
       if (revisionMarks) revisionMarks.remove();
@@ -12021,11 +12084,14 @@ const EXEC = {
         return { success: false, error: 'PDF 导出失败：无法按最终稿排版', message: 'PDF 导出失败：无法按最终稿排版' };
       }
     }
+    let wrapAgain = null;
     try {
+      wrapAgain = unwrapHeaderPictures(true);
       xModel.storeToURL('private:stream', [mkProp('OutputStream', sink), mkProp('Overwrite', true), mkProp('FilterName', filter)]);
     } catch (e) {
       return { success: false, error: 'PDF 导出失败：' + errStr(e), message: 'PDF 导出失败：' + errStr(e) };
     } finally {
+      if (wrapAgain) wrapAgain();
       if (hideMarkup) {
         const st = applyRevisionView(viewBefore);
         try { xModel.refresh(); } catch (e) {}
