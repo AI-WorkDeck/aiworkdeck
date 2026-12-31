@@ -72,10 +72,10 @@ try {
         return said
       }
       anyone(before)
-      const check = async (bytes, step) => {
+      const check = async (bytes, step, typed = 1) => {
         const after = await story(bytes)
-        assert.ok(after.body.includes(TYPED), step + ': the typed word is saved')
-        after.body = after.body.replace(new RegExp('ins [^{}]*\\{(?:' + TYPED + ')+\\}|(?:' + TYPED + ')+'), '')
+        assert.equal(after.body.split(TYPED).length - 1, typed, step + ': the typed word is saved, once for each time')
+        after.body = after.body.replace(new RegExp('ins [^{}]*\\{(?:' + TYPED + ')+\\}|(?:' + TYPED + ')+', 'g'), '')
         anyone(after)
         assert.deepEqual(after, before, step)
       }
@@ -117,7 +117,7 @@ try {
       await check(await save('reopened'), 'opened again and saved')
       await read(2)
       await run('insert_at_cursor', { text: TYPED })
-      await check(await save('read-typed'), 'read by the assistant, typed in and saved')
+      await check(await save('read-typed'), 'read by the assistant, typed in and saved', 2)
     } catch (error) { problem = error.message }
     const right = off && loses ? !!problem : !problem
     console.log(right ? 'PASS' : 'FAIL', name + (off && problem ? ' (changes without the rewording)' : ''))
