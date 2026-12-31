@@ -53,6 +53,7 @@ public class HttpPlatformGatewayTransport implements PlatformGatewayTransport {
                 builder.header("Idempotency-Key", idempotencyKey);
             }
             HttpResponse<String> response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+            com.checkba.service.ServerMaintenance.note(url, response.statusCode(), response.body());
             return new Reply(response.statusCode(), response.body());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

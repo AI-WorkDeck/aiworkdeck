@@ -7,7 +7,8 @@
 // 状态用 Vue reactive 暴露，面板与全局浮动指示器（utils/recordingIndicator.js）都读它。
 //
 // 崩溃安全：MediaRecorder 按 5s 出 chunk，chunk 顺序追加上传（X-File-Offset 协议，
-// 与 FileTree 分片上传同一后端端点）——进程被杀最多丢最后 5 秒 + 未上传队列。
+// 与 FileTree 分片上传同一后端端点）；没传上的块同时存在本机（utils/recordingStore.js），
+// 窗口关了或进程被杀，最多丢还没出块的最后 5 秒，下次打开按原位置接着传（dev-board#3198）。
 // 录音配方（getUserMedia/pickAudioMime/轨道必须 stop）抄自 FeedbackWidget。
 import { reactive } from 'vue'
 import { getCloudWriteHeaders, getApiBaseUrl, createMeetingRecording, finishMeetingRecording, deleteMeetingRecording } from '@/services/api.js'
@@ -18,6 +19,9 @@ import { resolveTrackEndedStatus, decideAutoTranscribe } from '@/utils/meetingRe
 import { confirmPaidTranscription } from '@/utils/paidTranscribeGate.js'
 import { errorText } from '@/utils/errorToast.js'
 import { noteXhr, onServerRecovered } from '@/services/maintenance.js'
+import { isDesktopHost } from '@/services/host.js'
+import { getCurrentUser, onSessionChanged } from '@/utils/auth.js'
+import { keepTake, leftTakes, takeOver } from '@/utils/recordingStore.js'
 
 const CHUNK_TIMESLICE_MS = 5000
 const UPLOAD_TIMEOUT_MS = 60000
@@ -46,6 +50,8 @@ export const recorderState = reactive({
   autoInterview: false,
   // 有录音段停在本机、不再自动上传（dev-board#3198）。面板据此给「重新上传」
   unsent: false,
+  // 停下的这些段都在本机存着，关了窗口也不丢（写不进本机时为 false，只在这个窗口的内存里）
+  unsentKept: false,
 })
 
 let mediaRecorder = null
@@ -59,12 +65,23 @@ let peakLevel = 0
 let meterAvailable = false
 
 // 一场录音的上传队列：offset 严格递增、一次只发一块。每场一份，上一场没传完也能开下一场
-//   { meetingId, fileId, queue, offset, uploading, done, held, attempt, wake, onSettled, durationMs, transcribe }
+//   { meetingId, fileId, owner, kept, queue, recorded, offset, sent, uploading, done, held, binned, gone, attempt, wake, onSettled, durationMs, transcribe }
 let take = null
-// 已停止、但还有段没传上的录音；段只在内存里，关窗口就没了
+// 已停止、但还有段没传上的录音，包括以前的窗口留在本机的
 const heldTakes = []
+// 本窗口占着或在等的那些，按本机记录的编号
+const claimed = new Set()
 // 本模块最近写进 recorderState.error 的那条上传提示，传通之后据此清理，不抹掉别处的报错
 let uploadNotice = ''
+
+// 桌面端每次启动的端口可能不同，本机就一个后端；网页版按服务器和登录的人分开
+const currentOwner = () => isDesktopHost() ? 'desktop' : `${getCurrentUser()?.id ?? ''}@${getApiBaseUrl()}`
+const mine = (one) => one.owner === currentOwner()
+
+function letGo(one, finished) {
+  claimed.delete(`${one.owner}/${one.meetingId}`)
+  return finished ? one.kept.forget() : one.kept.release()
+}
 
 function pickAudioMime() {
   const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
@@ -166,7 +183,12 @@ export async function startRecording(projectId, deviceId, options = {}) {
     recorderState.autoInterview = meeting.autoInterview === 'PENDING'
     peakLevel = 0
     meterAvailable = false
-    const current = take = { meetingId: meeting.id, fileId: meeting.audioFileId, queue: [], offset: 0, attempt: 0 }
+    const owner = currentOwner(), id = `${owner}/${meeting.id}`
+    claimed.add(id)
+    const current = take = {
+      meetingId: meeting.id, fileId: meeting.audioFileId, owner, queue: [], recorded: 0, offset: 0, attempt: 0,
+      kept: keepTake({ id, owner, meetingId: meeting.id, fileId: meeting.audioFileId }),
+    }
 
     const mimeType = pickAudioMime()
     mediaRecorder = mimeType
@@ -175,6 +197,8 @@ export async function startRecording(projectId, deviceId, options = {}) {
     mediaRecorder.ondataavailable = (ev) => {
       if (ev.data && ev.data.size) {
         current.queue.push(ev.data)
+        current.kept.add(current.recorded, ev.data, recorderState.seconds * 1000)
+        current.recorded += ev.data.size
         drain(current)
       }
     }
@@ -189,6 +213,8 @@ export async function startRecording(projectId, deviceId, options = {}) {
     return meeting
   } catch (e) {
     cleanupMedia()
+    if (take) letGo(take, true)
+    take = null
     recorderState.status = 'idle'
     if (e && (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError')) {
       throw new Error(t('meeting.micPermissionDenied'))
@@ -244,6 +270,7 @@ export async function stopRecording() {
   const agreed = decision.transcribe && await consent
   // 还有段没传上：先不转写，免得拿半份录音去计费；传完后 retryHeldUploads 再提交
   const transcribe = agreed && !current.held
+  current.kept.update({ durationMs, transcribe: agreed, done: true })
   if (current.held) {
     Object.assign(current, { durationMs, transcribe: agreed })
     heldTakes.push(current)
@@ -253,8 +280,10 @@ export async function stopRecording() {
   try {
     // 过短 / 全程无声 / 用户没确认付费：只不自动提交，会议留在「未转写」，用户可手动点「开始转写」
     meeting = await finishMeetingRecording(meetingId, durationMs, transcribe ? undefined : false)
+    if (!current.held) letGo(current, true)
     recorderState.autoTranscribeSkipped = decision.transcribe && !agreed ? 'declined' : decision.reason
   } catch (e) {
+    if (!current.held) letGo(current, false) // 收尾那一步留给恢复以后或下次打开
     console.error('[meeting] finish 失败', e)
     recorderState.error = t('meeting.finishWriteBackFailed', { message: errorText(e) })
   }
@@ -274,6 +303,9 @@ async function drain(one) {
   while (one.queue.length > 0 && !one.held) {
     const blob = one.queue[0]
     if (await sendWithRetry(one, blob)) {
+      // 刚传上的这一块在本机多留一轮：窗口这时关掉，下次补传它就能带上总大小，把文件收完整
+      if (one.sent !== undefined) one.kept.drop(one.sent)
+      one.sent = one.offset
       one.offset += blob.size
       if (one === take) recorderState.uploadedBytes = one.offset
       one.queue.shift()
@@ -294,8 +326,13 @@ function showUploadNotice(text) {
   if (!text && recorderState.error === uploadNotice) recorderState.error = ''
   if (text) recorderState.error = text
   uploadNotice = text
-  recorderState.unsent = !!take?.held || heldTakes.some((one) => one.held)
+  // 换了人登录、或文件在回收站里的，不在这里提示
+  const waiting = [take, ...heldTakes.filter(mine)].filter((one) => one?.held && !one.binned)
+  recorderState.unsentKept = waiting.length > 0 && waiting.every((one) => one.kept.ok)
+  recorderState.unsent = waiting.length > 0
 }
+
+const heldText = (one) => t(one.kept.ok ? 'meeting.uploadHeldKept' : 'meeting.uploadHeld')
 
 /** Sends one part until the server has it (true), or the retries run out and it waits here (false). */
 async function sendWithRetry(one, blob) {
@@ -306,13 +343,18 @@ async function sendWithRetry(one, blob) {
       showUploadNotice('')
       return true
     } catch (e) {
+      if (one !== take && (e.gone || e.binned)) {
+        Object.assign(one, { held: true, gone: e.gone, binned: e.binned })
+        showUploadNotice('')
+        return false
+      }
       const live = one === take && recorderState.status !== 'stopping'
       const delays = live ? LIVE_RETRY_DELAYS_S : FINAL_RETRY_DELAYS_S
       // The server is down for maintenance: it has not taken the part, so waiting for it uses up no attempt
       const waiting = live && !!e.maintenance
       if (!waiting && (one.attempt += 1) > delays.length) {
         one.held = true
-        showUploadNotice(t('meeting.uploadHeld'))
+        showUploadNotice(heldText(one))
         return false
       }
       showUploadNotice(waiting ? e.message : t('meeting.uploadStalled', { attempt: one.attempt }))
@@ -340,17 +382,20 @@ let retrying = null
 export function retryHeldUploads() {
   retrying ||= (async () => {
     if (take && (take.held || take.wake)) resumeUpload(take)
-    for (const one of [...heldTakes]) {
+    for (const one of heldTakes.filter(mine)) {
       const settled = new Promise((resolve) => { one.onSettled = resolve })
       resumeUpload(one)
       await settled
-      if (one.held) continue
+      if (one.held && !one.gone) continue
       heldTakes.splice(heldTakes.indexOf(one), 1)
       showUploadNotice('')
+      if (one.gone) { letGo(one, true); continue }
       try {
         const meeting = await finishMeetingRecording(one.meetingId, one.durationMs, one.transcribe ? undefined : false)
+        letGo(one, true)
         try { uni.$emit('awd:meeting-recording-stopped', meeting) } catch (e) { /* ignore */ }
       } catch (e) {
+        letGo(one, false)
         recorderState.error = t('meeting.finishWriteBackFailed', { message: errorText(e) })
       }
     }
@@ -358,7 +403,43 @@ export function retryHeldUploads() {
   })().finally(() => { retrying = null })
   return retrying
 }
-onServerRecovered(() => { if (take || heldTakes.length) retryHeldUploads() })
+
+/** Picks up the recordings an earlier window left on this computer and sends the rest of them. */
+export async function resumeLeftTakes() {
+  for (const { id } of await leftTakes(currentOwner())) {
+    if (claimed.has(id)) continue
+    claimed.add(id)
+    // 别的窗口还占着时一直等到它关掉
+    takeOver(id).then(async (left) => {
+      if (!left) { claimed.delete(id); return }
+      const { record, parts, kept } = left
+      const one = {
+        ...record, kept, queue: parts.map((part) => part.blob), offset: parts[0]?.offset ?? 0, attempt: 0, done: true,
+      }
+      if (!parts.length) { letGo(one, true); return }
+      heldTakes.push(one)
+      if (retrying) await retrying
+      retryHeldUploads()
+    }).catch(() => { claimed.delete(id) })
+  }
+}
+
+function pickUp() {
+  if (take || heldTakes.length) retryHeldUploads()
+  resumeLeftTakes()
+}
+onServerRecovered(pickUp)
+onSessionChanged(() => { showUploadNotice(''); pickUp() })
+
+// 只认后端自己的回答：文件已删，或在回收站里。路上的代理回的 404 不算
+function refused(xhr) {
+  let body = null
+  try { body = JSON.parse(xhr.responseText) } catch (e) { /* not ours */ }
+  return Object.assign(new Error('HTTP ' + xhr.status), {
+    gone: xhr.status === 404 && body?.code === -1,
+    binned: xhr.status === 409 && body?.reason === 'FILE_IN_RECYCLE_BIN',
+  })
+}
 
 async function uploadChunk({ fileId, offset }, blob, isLast) {
   const url = `${getApiBaseUrl()}/api/files/${fileId}/upload`
@@ -378,7 +459,7 @@ async function uploadChunk({ fileId, offset }, blob, isLast) {
     xhr.onload = () => {
       clearTimeout(timer)
       if (xhr.status >= 200 && xhr.status < 300) resolve()
-      else reject(noteXhr(url, xhr, 'POST') || new Error('HTTP ' + xhr.status))
+      else reject(noteXhr(url, xhr, 'POST') || refused(xhr))
     }
     xhr.onerror = () => { clearTimeout(timer); reject(new Error(t('meeting.uploadNetworkError'))) }
     xhr.onabort = () => { clearTimeout(timer); reject(new Error(t('meeting.uploadTimeout'))) }

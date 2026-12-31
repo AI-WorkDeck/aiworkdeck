@@ -30,6 +30,8 @@
   界面读 `/api/desktop/maintenance`；探测由这个读取触发，没人看的窗口不发请求。
 - 桌面把远端合成一个键 `remote`。**本机后端的普通回答不能结束维护**，只有 `/api/desktop/maintenance` 说没有了才算恢复。
 - 本机后端自己的失败信封带 `reason:"maintenance"`（可附 `maintenanceUntil`），前端据此显示维护句，不当成登录失效。
+- 平台代付服务（听写、转写、识别、企业查询等）经 `PlatformGatewayClient`：官网回维护 503 时是 `GatewayException.maintenance()`，信封带 `reason:"maintenance"` 和时间；
+  **不带 `maintenance` 的 503（`service_unavailable`、`not_configured` 等）仍是「该服务暂未开放」**。维护时请求没被受理，不提示「可能再次计费」。
 - Git 只会报「失败」，`ServerMaintenance.check(url)` 补问一次同一台服务器，每台 30 秒内最多一次。
 
 ## 改动时注意

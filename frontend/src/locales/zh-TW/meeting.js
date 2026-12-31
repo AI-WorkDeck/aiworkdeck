@@ -66,6 +66,7 @@ export default {
   "finishWriteBackFailed": "錄音已儲存，但狀態回寫失敗：{message}",
   "uploadStalled": "上傳受阻，正在重試（第 {attempt} 次）",
   "uploadHeld": "錄音還在本機，沒有傳上。傳上之前別關閉視窗",
+  "uploadHeldKept": "錄下的內容存在本機，還沒有傳上。關了視窗，重新開啟後會接著傳",
   "uploadAgain": "重新上傳",
   "deviceInterrupted": "錄音裝置已斷開或權限被收回，錄音已中斷，請點選「停止」儲存已錄製內容",
   "sectionTitle": "錄音記錄",

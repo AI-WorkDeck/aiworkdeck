@@ -66,6 +66,7 @@ export default {
   "finishWriteBackFailed": "Rakaman telah disimpan, tetapi statusnya tidak dapat dikemas kini: {message}",
   "uploadStalled": "Muat naik terhenti, mencuba semula (cubaan {attempt})",
   "uploadHeld": "Rakaman masih berada pada komputer ini dan belum dimuat naik. Biarkan tetingkap ini terbuka sehingga selesai",
+  "uploadHeldKept": "Rakaman disimpan pada komputer ini dan belum dimuat naik. Jika tetingkap ditutup, muat naik akan disambung apabila dibuka semula",
   "uploadAgain": "Muat naik semula",
   "deviceInterrupted": "Peranti rakaman telah terputus sambungan atau kebenarannya telah dibatalkan. Rakaman telah berhenti — klik Hentikan untuk menyimpan apa yang telah dirakam.",
   "sectionTitle": "Rakaman",

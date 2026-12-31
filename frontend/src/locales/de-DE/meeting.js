@@ -66,6 +66,7 @@ export default {
   "finishWriteBackFailed": "Die Aufnahme wurde gespeichert, aber der Status konnte nicht zurückgeschrieben werden: {message}",
   "uploadStalled": "Upload stockt, neuer Versuch (Versuch {attempt})",
   "uploadHeld": "Die Aufnahme ist noch auf diesem Computer und wurde nicht hochgeladen. Fenster bis dahin geöffnet lassen",
+  "uploadHeldKept": "Die Aufnahme ist auf diesem Computer gespeichert und noch nicht hochgeladen. Wird das Fenster geschlossen, geht das Hochladen beim nächsten Öffnen weiter",
   "uploadAgain": "Erneut hochladen",
   "deviceInterrupted": "Das Aufnahmegerät wurde getrennt oder die Berechtigung entzogen. Die Aufnahme wurde gestoppt — klicken Sie auf „Stoppen“, um das bisher Aufgenommene zu speichern.",
   "sectionTitle": "Aufzeichnungen",

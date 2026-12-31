@@ -155,9 +155,9 @@
     <template v-else>
       <text class="mr-record-hint">{{ $t('meeting.otherProjectRecording') }}</text>
     </template>
-    <!-- 到上限没传上的录音段还在内存里（dev-board#3198）：说清楚，给一个手动再传 -->
+    <!-- 到上限没传上的录音段还在本机（dev-board#3198）：说清楚，给一个手动再传 -->
     <view v-if="recState.unsent" class="mr-unsent" role="status">
-      <text v-if="!recordingHere" class="mr-record-error">{{ $t('meeting.uploadHeld') }}</text>
+      <text v-if="!recordingHere" class="mr-record-error">{{ $t(recState.unsentKept ? 'meeting.uploadHeldKept' : 'meeting.uploadHeld') }}</text>
       <view class="mr-btn secondary" role="button" @tap="onRetryUpload">{{ $t('meeting.uploadAgain') }}</view>
     </view>
   </view>

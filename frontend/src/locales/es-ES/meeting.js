@@ -66,6 +66,7 @@ export default {
   "finishWriteBackFailed": "La grabación se guardó, pero no se pudo actualizar su estado: {message}",
   "uploadStalled": "Subida detenida, reintentando (intento {attempt})",
   "uploadHeld": "La grabación sigue en este equipo y no se ha subido. No cierre esta ventana hasta que se suba",
+  "uploadHeldKept": "La grabación está guardada en este equipo y aún no se ha subido. Si cierra la ventana, la subida continuará cuando vuelva a abrirla",
   "uploadAgain": "Subir de nuevo",
   "deviceInterrupted": "El dispositivo de grabación se desconectó o se revocó su permiso. La grabación se ha detenido — haz clic en Detener para guardar lo capturado.",
   "sectionTitle": "Grabaciones",

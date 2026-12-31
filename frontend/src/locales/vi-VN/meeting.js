@@ -66,6 +66,7 @@ export default {
   "finishWriteBackFailed": "Bản ghi âm đã được lưu nhưng không thể cập nhật trạng thái: {message}",
   "uploadStalled": "Tải lên bị ngưng trệ, đang thử lại (lần thử {attempt})",
   "uploadHeld": "Bản ghi âm vẫn ở trên máy tính này và chưa được tải lên. Hãy giữ cửa sổ này mở cho đến khi tải xong",
+  "uploadHeldKept": "Bản ghi âm đã được lưu trên máy tính này và chưa được tải lên. Nếu đóng cửa sổ, việc tải lên sẽ tiếp tục khi mở lại",
   "uploadAgain": "Tải lên lại",
   "deviceInterrupted": "Thiết bị ghi âm đã bị ngắt kết nối hoặc quyền truy cập bị thu hồi. Quá trình ghi âm đã dừng — nhấn Dừng để lưu phần đã ghi.",
   "sectionTitle": "Bản ghi âm",

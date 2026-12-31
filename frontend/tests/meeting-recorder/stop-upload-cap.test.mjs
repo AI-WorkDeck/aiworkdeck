@@ -28,6 +28,7 @@ function buildModuleUrl() {
     .replace(/from '@\/services\/maintenance\.js'/, `from '${stubsUrl}'`)
     .replace(/from '@\/i18n'/, `from '${stubsUrl}'`)
     .replace(/from '@\/utils\/errorToast\.js'/, `from '${stubsUrl}'`)
+    .replace(/from '@\/(services\/host|utils\/recordingStore)\.js'/g, `from '${stubsUrl}'`)
     .replace(/from '@\/utils\/paidTranscribeGate\.js'/, `from '${stubsUrl}'`)
     .replace(/from '@\/utils\/meetingRecorderStatus\.js'/,
       `from '${new URL('../../src/utils/meetingRecorderStatus.js', import.meta.url).href}'`)
@@ -71,7 +72,7 @@ test('上传永久失败时 stopRecording 会封顶放弃，而不是把 status 
     const deadline = Date.now() + 5000
     while (!rec.recorderState.unsent && Date.now() < deadline) await sleep(5)
     assert.equal(rec.recorderState.unsent, true)
-    assert.equal(rec.recorderState.error, 'meeting.uploadHeld')
+    assert.equal(rec.recorderState.error, 'meeting.uploadHeldKept')
     assert.equal(rec.recorderState.status, 'recording')
 
     const result = await Promise.race([
@@ -83,7 +84,7 @@ test('上传永久失败时 stopRecording 会封顶放弃，而不是把 status 
     assert.equal(rec.recorderState.status, 'idle')
     assert.equal(stubs.finishCallCount(), 1, '放弃上传后仍要回写 finish，别把会议留在 RECORDING')
     assert.equal(stubs.finishArgs()[0].transcribe, false, '录音没传完，不能拿半份去转写计费')
-    assert.equal(rec.recorderState.error, 'meeting.uploadHeld', '没传上要明说')
+    assert.equal(rec.recorderState.error, 'meeting.uploadHeldKept', '没传上要明说')
     assert.equal(rec.recorderState.unsent, true, '段还在本机，可以手动再传')
   } finally {
     globalThis.setTimeout = realSetTimeout

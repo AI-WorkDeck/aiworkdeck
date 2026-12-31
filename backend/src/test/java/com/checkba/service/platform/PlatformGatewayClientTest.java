@@ -402,4 +402,51 @@ class PlatformGatewayClientTest {
         assertEquals(GatewayException.Kind.SERVICE_DISABLED, disabled.getKind());
         assertEquals("该服务暂未开放，请稍后重试", disabled.getMessage());
     }
+
+    @Test
+    @DisplayName("dev-board#3198：带 maintenance 的 503 显示正在维护，不带的照旧是未开放，也都不重试")
+    void aMaintenance503IsNotAServiceThatIsNotOpen() {
+        transport.reply(503, "{\"code\":503,\"maintenance\":{\"until\":null},\"message\":\"x\"}");
+        GatewayException down = assertThrows(GatewayException.class,
+                () -> client.call("search", "web", Map.of("query", "x"), 30));
+        assertEquals(1, transport.calls.size());
+        assertEquals(GatewayException.Kind.GATEWAY_UNREACHABLE, down.getKind());
+        assertEquals("maintenance", down.getReason());
+        assertEquals("正在维护，稍后恢复。", down.getMessage());
+        assertEquals("", down.userHint(), "no \"contact support\" behind a planned stop");
+
+        for (String body : new String[]{"", "<html>503</html>", "{\"message\":\"maintenance\"}", "{\"maintenance\":true}"}) {
+            transport.reply(503, body);
+            GatewayException closed = assertThrows(GatewayException.class,
+                    () -> client.call("search", "web", Map.of(), 30));
+            assertEquals(GatewayException.Kind.SERVICE_DISABLED, closed.getKind(), body);
+            assertNull(closed.getReason(), body);
+        }
+    }
+
+    @Test
+    @DisplayName("dev-board#3198：真 HTTP 应答里的预计恢复时间记下来，恢复后清掉")
+    void theRealTransportRemembersTheExpectedTime() throws Exception {
+        var answer = new java.util.concurrent.atomic.AtomicReference<>(new Object[]{503, "{\"code\":503,\"maintenance\":{\"until\":\"2031-01-03T01:40:00+08:00\"}}"});
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            byte[] body = ((String) answer.get()[1]).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders((int) answer.get()[0], body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/api/gateway/pricing";
+        try {
+            var http = new HttpPlatformGatewayTransport();
+            assertEquals(503, http.send("GET", url, null, null, null, 5).status());
+            assertEquals("2031-01-03T01:40+08:00", com.checkba.service.ServerMaintenance.current().get("until"));
+            answer.set(new Object[]{200, "{}"});
+            assertEquals(200, http.send("GET", url, null, null, null, 5).status());
+            assertNull(com.checkba.service.ServerMaintenance.current());
+        } finally {
+            com.checkba.service.ServerMaintenance.note(url, 200, "");
+            server.stop(0);
+        }
+    }
 }

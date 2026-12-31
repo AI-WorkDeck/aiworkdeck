@@ -66,6 +66,7 @@ export default {
   "finishWriteBackFailed": "La registrazione è stata salvata, ma non è stato possibile scrivere il suo stato: {message}",
   "uploadStalled": "Caricamento interrotto, riprovo (tentativo {attempt})",
   "uploadHeld": "La registrazione è ancora su questo computer e non è stata caricata. Tenere aperta la finestra fino ad allora",
+  "uploadHeldKept": "La registrazione è salvata su questo computer e non è ancora stata caricata. Se si chiude la finestra, il caricamento riprende alla riapertura",
   "uploadAgain": "Carica di nuovo",
   "deviceInterrupted": "Il dispositivo di registrazione è stato disconnesso o il permesso è stato revocato. La registrazione si è interrotta — premi Stop per salvare quanto acquisito.",
   "sectionTitle": "Registrazioni",

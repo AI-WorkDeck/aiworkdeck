@@ -66,6 +66,7 @@ export default {
   "finishWriteBackFailed": "De opname is opgeslagen, maar de status kon niet worden bijgewerkt: {message}",
   "uploadStalled": "Uploaden gestagneerd, opnieuw proberen (poging {attempt})",
   "uploadHeld": "De opname staat nog op deze computer en is niet geüpload. Houd dit venster tot dan open",
+  "uploadHeldKept": "De opname is op deze computer bewaard en nog niet geüpload. Als u het venster sluit, gaat het uploaden verder wanneer u het weer opent",
   "uploadAgain": "Opnieuw uploaden",
   "deviceInterrupted": "Het opnameapparaat is losgekoppeld of de toestemming is ingetrokken. De opname is gestopt — klik op Stoppen om het opgenomene te bewaren.",
   "sectionTitle": "Opnamen",

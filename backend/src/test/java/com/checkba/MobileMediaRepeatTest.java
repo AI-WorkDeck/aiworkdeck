@@ -77,6 +77,7 @@ class MobileMediaRepeatTest {
     @Autowired MobileMediaInboxRepository inbox;
     @Autowired MobileCloudReceiptRepository cloudReceipts;
     @Autowired MobileMediaMoveRepository moves;
+    @Autowired MobileCaptureOrganizationRepository organized;
     @Autowired ProjectFileRepository files;
     @Autowired TokenUsageRepository charges;
     @Autowired CloudStorageQuotaService quota;
@@ -310,7 +311,9 @@ class MobileMediaRepeatTest {
         var first = phones.submit(() -> upload(device, project, id, true));
         assertTrue(modelReached.await(10, TimeUnit.SECONDS));
         JsonNode second = upload(device, project, id, true);
-        assertNotEquals(0, second.path("code").asInt(0), second.toString());
+        assertEquals(1, second.path("code").asInt(), second.toString());
+        assertEquals("CAPTURE_ORGANIZING", second.path("reason").asText(), second.toString());
+        assertEquals("这份采集正在整理，请稍后使用同一采集重试", second.path("message").asText());
         modelMayAnswer.countDown();
         JsonNode done = first.get(20, TimeUnit.SECONDS);
         assertEquals("ready", done.path("organization").path("state").asText(), done.toString());
@@ -318,6 +321,77 @@ class MobileMediaRepeatTest {
         assertEquals(1, asked.get());
         assertEquals(1, charges.findByUserId(user).size());
         assertKeptOnce(device, project, id);
+    }
+
+    /** Any other refusal of an upload keeps the shape without a reason. */
+    @Test
+    void otherRefusalsDoNotSayThatItIsBeingOrganized() throws Exception {
+        String id = UUID.randomUUID().toString();
+        upload("dev-a", "42", id, true);
+        JsonNode refused = upload("dev-a", "42", id, true, new MockMultipartFile("file", "photo.png", "image/png", new byte[]{1, 2, 3}));
+        assertEquals(1, refused.path("code").asInt(), refused.toString());
+        assertFalse(refused.has("reason"), refused.toString());
+    }
+
+    /** As if the first request had started so long ago that it no longer counts as running. */
+    private void startedLongAgo(String id) {
+        new TransactionTemplate(transactions).executeWithoutResult(ignored -> {
+            var row = organized.findByUserIdAndClientMediaId(user, id).orElseThrow();
+            assertEquals("processing", row.getState());
+            row.setStartedAt(row.getStartedAt().minusSeconds(121));
+            organized.saveAndFlush(row);
+        });
+    }
+
+    /** The first is still waiting for the model after 120 seconds: the second is kept under its own name, without a second question. */
+    @ParameterizedTest
+    @ValueSource(strings = {"dev-a", "cloud"})
+    void theSecondArrivingAfterTwoMinutesIsNotAskedOrChargedAgain(String device) throws Exception {
+        String project = target(device), id = UUID.randomUUID().toString();
+        modelReached = new CountDownLatch(1);
+        modelMayAnswer = new CountDownLatch(1);
+        var first = phones.submit(() -> upload(device, project, id, true));
+        assertTrue(modelReached.await(10, TimeUnit.SECONDS));
+        startedLongAgo(id);
+
+        JsonNode second = upload(device, project, id, true);
+        assertEquals("failed", second.path("organization").path("state").asText(), second.toString());
+        assertFalse(first.isDone(), "the first is still running");
+        assertKeptOnce(device, project, id);
+        int versions = "cloud".equals(device) ? versions(project) : 0;
+
+        modelMayAnswer.countDown();
+        assertEquals(second, first.get(20, TimeUnit.SECONDS), "the late first changes nothing and answers the same");
+        assertEquals(second, upload(device, project, id, true));
+        assertEquals(1, asked.get());
+        assertEquals(1, charges.findByUserId(user).size());
+        assertEquals(1, organized.findAll().stream().filter(row -> id.equals(row.getClientMediaId())).count());
+        assertKeptOnce(device, project, id);
+        if ("cloud".equals(device)) assertEquals(versions, versions(project), "no second version");
+    }
+
+    /** The first really broke off (the process ended while the model was working): the capture can still be sent. */
+    @ParameterizedTest
+    @ValueSource(strings = {"dev-a", "cloud"})
+    void afterTheFirstBrokeOffTheCaptureCanStillBeSent(String device) throws Exception {
+        String project = target(device), id = UUID.randomUUID().toString();
+        modelReached = new CountDownLatch(1);
+        modelMayAnswer = new CountDownLatch(1);
+        var first = phones.submit(() -> upload(device, project, id, true));
+        assertTrue(modelReached.await(10, TimeUnit.SECONDS));
+        // What a dead process leaves: the reserved record and nothing else
+        var left = organized.findByUserIdAndClientMediaId(user, id).orElseThrow();
+        assertEquals("processing", left.getState());
+        assertEquals("CAPTURE_ORGANIZING", upload(device, project, id, true).path("reason").asText());
+        startedLongAgo(id);
+        JsonNode sentAgain = upload(device, project, id, true);
+        assertTrue(sentAgain.path("code").asInt(0) == 0, sentAgain.toString());
+        assertEquals("photo.png", sentAgain.path("organization").path("fileName").asText(), sentAgain.toString());
+        assertKeptOnce(device, project, id);
+        assertEquals(1, asked.get());
+        assertEquals(0, charges.findByUserId(user).size(), "nothing was answered, nothing is charged");
+        modelMayAnswer.countDown();
+        first.get(20, TimeUnit.SECONDS);
     }
 
     // ---- 4. moves

@@ -45,8 +45,18 @@ public class GatewayException extends RuntimeException {
         MALFORMED
     }
 
+    /** Our server is under maintenance (dev-board#3198): it has not taken the request, so nothing was done or charged. */
+    public static GatewayException maintenance() {
+        return new GatewayException(Kind.GATEWAY_UNREACHABLE, com.checkba.service.ServerMaintenance.text(),
+                com.checkba.service.ServerMaintenance.REASON);
+    }
+
+    public boolean isMaintenance() {
+        return com.checkba.service.ServerMaintenance.REASON.equals(reason);
+    }
+
     private final Kind kind;
-    /** 官网给的机器码（目前只有包晴天积分通道的 bqt_*），前端据此取多语种文案；其余为 null。 */
+    /** 机器码：包晴天积分通道的 bqt_*，或停机维护的 maintenance；前端据此取多语种文案；其余为 null。 */
     private final String reason;
 
     public GatewayException(Kind kind, String message) {
@@ -81,6 +91,7 @@ public class GatewayException extends RuntimeException {
      * 提示稍后重试即可，不指一条不存在的路。
      */
     public String userHint() {
+        if (isMaintenance()) return ""; // the message already says to come back later
         return switch (kind) {
             case NO_CREDITS -> com.checkba.service.account.TopUp.offered() ? "账户余额不足，充值后重试。" : com.checkba.service.account.TopUp.without("creditsUsedUp");
             case NOT_CONNECTED -> com.checkba.service.LangText.zh("请登录 [[brand]] 账户后重试。");

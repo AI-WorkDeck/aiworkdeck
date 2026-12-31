@@ -81,6 +81,7 @@ public final class AiFailureNotices {
             // The AI service answered with its maintenance body (dev-board#3198)
             if (t.getMessage() != null && MAINTENANCE.matcher(t.getMessage()).find()) return "maintenance";
             if (t instanceof com.checkba.service.account.AccountException a && com.checkba.service.ServerMaintenance.REASON.equals(a.getReason())) return "maintenance";
+            if (t instanceof com.checkba.service.platform.GatewayException g && g.isMaintenance()) return "maintenance";
             if (t instanceof com.checkba.service.account.AccountException a
                     && com.checkba.service.account.AccountException.REASON_MAYBE_PROCESSED.equals(a.getReason())) return "maybeProcessed";
         }

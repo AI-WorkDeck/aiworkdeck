@@ -131,6 +131,7 @@ public class GlobalExceptionHandler {
         }
         result.put("gatewayKind", e.getKind().name());
         if (e.getReason() != null) result.put("reason", e.getReason());
+        com.checkba.service.ServerMaintenance.addUntil(result, e.getReason());
         result.put("canUseOwnKey", e.suggestsByok());
         result.put("message", e.getMessage());
         return ResponseEntity.ok().body(result);
@@ -243,6 +244,16 @@ public class GlobalExceptionHandler {
         result.put("code", 1);
         result.put("reason", com.checkba.service.mobile.OlderSourceException.REASON);
         result.put("newestSourceAt", e.getNewestSourceAt());
+        result.put("message", e.getMessage());
+        return ResponseEntity.ok().body(result);
+    }
+
+    /** dev-board#3198: an earlier request is still organizing this capture; the usual shape plus a reason. */
+    @ExceptionHandler(com.checkba.service.mobile.CaptureOrganizingException.class)
+    public ResponseEntity<Map<String, Object>> handleCaptureOrganizing(com.checkba.service.mobile.CaptureOrganizingException e) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 1);
+        result.put("reason", com.checkba.service.mobile.CaptureOrganizingException.REASON);
         result.put("message", e.getMessage());
         return ResponseEntity.ok().body(result);
     }

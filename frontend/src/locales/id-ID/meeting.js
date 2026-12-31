@@ -66,6 +66,7 @@ export default {
   "finishWriteBackFailed": "Rekaman telah disimpan, tetapi statusnya tidak dapat ditulis kembali: {message}",
   "uploadStalled": "Unggahan terhambat, mencoba lagi (percobaan {attempt})",
   "uploadHeld": "Rekaman masih ada di komputer ini dan belum diunggah. Biarkan jendela ini terbuka sampai terunggah",
+  "uploadHeldKept": "Rekaman tersimpan di komputer ini dan belum diunggah. Jika jendela ditutup, pengunggahan berlanjut saat dibuka lagi",
   "uploadAgain": "Unggah lagi",
   "deviceInterrupted": "Perangkat perekam terputus atau izinnya dicabut. Rekaman telah berhenti — klik Hentikan untuk menyimpan apa yang telah direkam.",
   "sectionTitle": "Daftar Rekaman",

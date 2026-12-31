@@ -86,6 +86,7 @@ export default {
   finishWriteBackFailed: 'The recording was saved, but its status could not be written back: {message}',
   uploadStalled: 'Upload stalled, retrying (attempt {attempt})',
   uploadHeld: 'The recording is still on this computer and has not been uploaded. Keep this window open until it is',
+  uploadHeldKept: 'The recording is saved on this computer and has not been uploaded yet. If you close this window, uploading continues when you open it again',
   uploadAgain: 'Upload again',
   deviceInterrupted: 'The recording device was disconnected or its permission was revoked. Recording has stopped — click Stop to save what was captured.',
 

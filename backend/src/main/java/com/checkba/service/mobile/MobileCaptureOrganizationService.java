@@ -124,7 +124,7 @@ public class MobileCaptureOrganizationService {
                     || size!=row.getFileSize()) throw conflict();
             if("processing".equals(row.getState())) {
                 if(row.getStartedAt().isAfter(LocalDateTime.now().minusSeconds(120)))
-                    throw bad("这份采集正在整理，请稍后使用同一采集重试","This capture is being organized; retry the same capture shortly");
+                    throw new CaptureOrganizingException();
                 // Unknown outcome after a crash: preserve the original and do not automatically pay again.
                 row.setState("failed"); records.saveAndFlush(row);
             }

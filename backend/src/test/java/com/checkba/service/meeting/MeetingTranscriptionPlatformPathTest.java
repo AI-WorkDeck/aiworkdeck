@@ -252,6 +252,14 @@ class MeetingTranscriptionPlatformPathTest {
             assertEquals(c.getValue(), m.getError().contains("可能再次计费"), m.getError());
             assertNoSignOutWords(m.getError());
         }
+        // Under maintenance the server took nothing (dev-board#3198)
+        MeetingRecording down = meeting(MeetingRecording.STATUS_RECORDED);
+        transport.ticket.add(new PlatformGatewayTransport.Reply(200, TICKET));
+        transport.submit.add(new PlatformGatewayTransport.Reply(503, "{\"code\":503,\"maintenance\":{\"until\":null}}"));
+        service().startTranscription(7L);
+        awaitUntil(() -> MeetingRecording.STATUS_FAILED.equals(down.getStatus()));
+        assertEquals("正在维护，稍后恢复。", down.getError());
+
         MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
         transport.ticket.add(new PlatformGatewayTransport.Reply(502, "{\"error\":\"upstream_failed\"}"));
         service().startTranscription(7L);

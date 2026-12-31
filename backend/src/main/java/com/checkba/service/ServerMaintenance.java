@@ -118,6 +118,12 @@ public final class ServerMaintenance {
         return LangText.of("正在维护，稍后恢复。", "Under maintenance. Please try again later.");
     }
 
+    /** An envelope that says "maintenance" also carries the expected time, when there is one. */
+    public static void addUntil(Map<String, Object> envelope, String reason) {
+        Map<String, Object> down = REASON.equals(reason) ? current() : null;
+        if (down != null && down.get("until") != null) envelope.put("maintenanceUntil", down.get("until"));
+    }
+
     private static void probeAgain(String origin) {
         HTTP.sendAsync(probe(origin), HttpResponse.BodyHandlers.ofString())
                 .thenAccept(reply -> note(origin, reply.statusCode(), reply.body(), retryAfter(reply)));
