@@ -370,7 +370,7 @@ public class ProjectFileContentService {
                     if (changed != null) return changed;
                     // The text baseline says the save would lose text: the file stays as it is (before the revision-count check).
                     var lost = conflicts.checkText(onDisk, textExpected, stagedSha, saveOrder == null ? null : saveOrder.session(),
-                            () -> savedText != null ? savedText : DocxTextGuard.read(staged), storageResolver::resolve);
+                            () -> savedText != null ? savedText : DocxTextGuard.read(staged), staged, storageResolver::resolve);
                     // Whatever the baseline says: Word would show the title, author and subject of this file empty.
                     if (lost == null && wrongCoreLink && "docx".equalsIgnoreCase(onDisk.getFileType())) {
                         lost = new SaveConflictGuard.TextLoss(onDisk, java.util.List.of(SaveConflictGuard.OPEN_LOSS));
