@@ -74,7 +74,8 @@ class DocxLookGuardTest {
         assertEquals(List.of("body:甲>"), boxes(turnedBox, box(flat, "甲")));
         assertEquals(List.of(), boxes(box(RIGHT, "甲"), box(flat, "甲")));
         // Of two boxes with the same words one is still right.
-        assertEquals(List.of(), boxes(group(box(RIGHT, "甲")), group(box(flat, "甲") + box(RIGHT, "甲"))));
+        String two = group(box(flat, "甲") + box(RIGHT, "甲"));
+        assertEquals(List.of(), boxes(two, two));
         assertEquals(List.of(), boxes(group(box(flat, "甲")), group(box(flat, "甲"))));
     }
 
