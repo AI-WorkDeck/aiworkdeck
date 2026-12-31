@@ -520,6 +520,11 @@ public class CodexAppServer {
     }
 
     @PreDestroy
+    void close() {
+        shutdown();
+        PlanProcessSupport.removeShutdownHook(shutdownHook);
+    }
+
     public void shutdown() {
         synchronized (lifecycleLock) {
             stopLocked(new PlanErrorException(PlanProvider.CHATGPT_PLAN, PlanErrorReason.OTHER));

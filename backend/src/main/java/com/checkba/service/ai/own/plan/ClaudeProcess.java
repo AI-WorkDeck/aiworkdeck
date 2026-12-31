@@ -695,6 +695,11 @@ public class ClaudeProcess {
     }
 
     @PreDestroy
+    void close() {
+        stopAll();
+        PlanProcessSupport.removeShutdownHook(shutdownHook);
+    }
+
     public void stopAll() {
         for (Instance instance : new ArrayList<>(liveInstances)) {
             instance.stop();

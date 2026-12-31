@@ -23,6 +23,7 @@
 - 启动时要清掉继承来的 `ANTHROPIC_*`、`CLAUDE_CODE_*`、`OPENAI_*`、`CODEX_*`，否则可能用到别的账户（`PlanProcessSupport`）。Codex 的 `code_mode_host` 不能关，关了我们的工具也调不动。
 - 套餐没有单价：`/api/ai/models` 的 `priceDisplay.channel` 照旧报 `byok`（已发布的界面靠它认出「不走官方 AI」），另加 `plan: true`；`/api/ai/config` 另有 `ownAccountPlan`。
 - 报错仍是 `AI_OWN_ACCOUNT:<provider>:<reason>`，套餐多了 `signed_out`、`not_installed`、`outdated`、`broken`、`usage_limit@<unix 秒>`（没有恢复时间就不带 `@`）。
+- 官方程序的 JVM 退出钩子要随 Spring 环境关闭取消（`CodexAppServer`、`ClaudeProcess` 的 `close()`）。不取消，关掉的整套环境会一直留在内存里，整套后端测试跑到后面内存用满（`PlanWiringTest` 守着）。
 - 自动补全默认不走套餐，要用户在设置里开（`PUT /api/ai/own-account/plan-autocomplete`），后端 `WritingSuggestionService` 也拦。
 - 两家的 `hasImageModel()` 都是 false：生图、整份生成 PPT 走官方图片的确认卡，许可绑定套餐名，重新登录或换账户即作废。
 

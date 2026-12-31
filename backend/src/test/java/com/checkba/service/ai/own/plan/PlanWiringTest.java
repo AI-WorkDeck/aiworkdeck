@@ -10,6 +10,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.convert.ApplicationConversionService;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -38,5 +42,20 @@ class PlanWiringTest {
     void theDesktopHasThem() {
         app.withPropertyValues("security.local-mode=true").run(context -> assertThat(context).hasNotFailed()
                 .hasSingleBean(PlanConversationManager.class).hasSingleBean(PlanMcpEndpoint.class));
+    }
+
+    /** A JVM shutdown hook left behind would keep the whole closed application context in memory. */
+    @Test
+    void aClosedContextLeavesNoShutdownHook() {
+        List<Thread> hooks = new ArrayList<>();
+        new ApplicationContextRunner()
+                .withBean(PlanPrograms.class, () -> mock(PlanPrograms.class))
+                .withUserConfiguration(CodexAppServer.class, ClaudeProcess.class)
+                .run(context -> {
+                    hooks.add((Thread) ReflectionTestUtils.getField(context.getBean(CodexAppServer.class), "shutdownHook"));
+                    hooks.add((Thread) ReflectionTestUtils.getField(context.getBean(ClaudeProcess.class), "shutdownHook"));
+                });
+        assertThat(hooks).hasSize(2).doesNotContainNull()
+                .allSatisfy(hook -> assertThat(Runtime.getRuntime().removeShutdownHook(hook)).isFalse());
     }
 }

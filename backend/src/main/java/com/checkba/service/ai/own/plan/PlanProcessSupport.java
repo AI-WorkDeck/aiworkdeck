@@ -227,6 +227,16 @@ final class PlanProcessSupport {
         return needsQuotes ? "\"" + arg + "\"" : arg;
     }
 
+    /** The hook reaches the whole application context, so a closed context must not leave it with the JVM. */
+    static void removeShutdownHook(Thread hook) {
+        if (hook == null) return;
+        try {
+            Runtime.getRuntime().removeShutdownHook(hook);
+        } catch (IllegalStateException alreadyShuttingDown) {
+            // The JVM is running its hooks and drops them all.
+        }
+    }
+
     static void terminateProcessTree(Process process, Duration grace) {
         terminateProcessTree(process, false, grace);
     }
