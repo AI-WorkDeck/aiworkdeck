@@ -7575,15 +7575,15 @@ export default {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 500;
-  text-align: left;
+  text-align: start;
 }
 
 .history-time {
   font-size: var(--awd-panel-fs-meta);
   color: var(--awd-text-3);
-  margin-left: 12px;
+  margin-inline-start: 12px;
   flex-shrink: 0;
-  text-align: right;
+  text-align: end;
   min-width: 60px;
 }
 
