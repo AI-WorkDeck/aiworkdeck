@@ -638,6 +638,8 @@ public class AgentOrchestrator {
         final long connectionEpoch;
         /** 这一轮成功写进文件的字（dev-board#2969）：收尾时核对里面的法条与利率。 */
         final List<String> writtenTexts = new java.util.concurrent.CopyOnWriteArrayList<>();
+        /** 这一轮真正写进文件的有哪几处：步骤没执行时附在回执后面，不让模型凭记忆说。 */
+        final TurnWrites writes = new TurnWrites();
         /** 回答里的违约金、利息金额在文件里没找到、法条或利率没有出处时给律师看的话（dev-board#2810、#2969）：随 bubble_end 下发、单独存一列，不进正文。 */
         String amountNote;
         /** 这一轮显示过的文字里的违约金、利息金额，和最近一段含金额的文字（定提醒用哪种语言）。 */
@@ -3562,6 +3564,11 @@ public class AgentOrchestrator {
         noteToolCategoryExpansion(guard, toolName, argsJson, result, disclosedCategories);
         recordToolTelemetry(toolName, result, conversationId, System.currentTimeMillis() - toolStartMs);
         applyToolSideEffects(result, toolName, argsJson, conversationId, guard, projectId);
+        if (guard != null) {
+            RunGuard writer = guard;
+            guard.writes.note(toolName, argsJson, result, () -> actsOnActiveDocument(toolName) && writer.activeFileId != null
+                    ? activeFileNameOrLookup(writer) : null);
+        }
         // A host service said something the user must see verbatim (e.g. project mapping terms were
         // not applied by an AI redaction): show it in the chat, not only in the model's context.
         if (guard != null && result.userNotice() != null) sendContextNotice(guard, result.userNotice());
@@ -4690,6 +4697,7 @@ public class AgentOrchestrator {
         json.set("triedModels", SKILL_UPDATE_MAPPER.valueToTree(guard.triedModels));
         json.set("stuck", SKILL_UPDATE_MAPPER.valueToTree(guard.stuck.snapshot()));
         json.set("reportedFiles", SKILL_UPDATE_MAPPER.valueToTree(guard.fileChangeTurn.reported));
+        json.set("writes", guard.writes.snapshot());
         if (guard.decisionContext != null && guard.decisionContext.expectedChannel() != null)
             json.put("decisionChannel", guard.decisionContext.expectedChannel().name());
         json.put("decisionAttempted", guard.decisionAttempted);
@@ -4745,6 +4753,7 @@ public class AgentOrchestrator {
         guard.fileChangeTurn.clientRequestId = guard.clientRequestId;
         guard.fileChangeTurn.assistantMessageId = guard.assistantMessageId;
         json.path("reportedFiles").forEach(value -> guard.fileChangeTurn.reported.add(value.asText()));
+        guard.writes.restore(json.path("writes"));
         guard.decisionAttempted = json.path("decisionAttempted").asBoolean();
         guard.decisionAbandoned = json.path("decisionAbandoned").asBoolean();
         guard.zeroRetentionRefused = json.path("zeroRetentionRefused").asBoolean();
@@ -9572,10 +9581,11 @@ public class AgentOrchestrator {
         return datesFromFiles(guard, conversationId) ? guard.modelNote::append : null;
     }
 
-    /** 工具结果进模型消息栈的那一份：读文件的正文先去掉冒充系统说明的字样，再接 {@link #dateAppendix}。 */
+    /** 工具结果进模型消息栈的那一份：读文件的正文先去掉冒充系统说明的字样，再接 {@link #dateAppendix}；没有执行的步骤再接「真正写进了哪几处」（{@link TurnWrites#receipt}，过程卡里不出现）。 */
     private String modelCopy(RunGuard guard, String toolName, String argsJson, String result, String conversationId) {
         String appendix = dateAppendix(guard, toolName, argsJson, result, conversationId);
-        return (DateSources.reads(toolName) && datesFromFiles(guard, conversationId) ? DateSources.safeBody(result) : result) + appendix;
+        String copy = (DateSources.reads(toolName) && datesFromFiles(guard, conversationId) ? DateSources.safeBody(result) : result) + appendix;
+        return guard == null ? copy : guard.writes.receipt(copy);
     }
 
     /**
@@ -10027,12 +10037,13 @@ public class AgentOrchestrator {
                 name.replace("\"", "'"), pending.tool(), AgentTagProtocol.escape(truncate(pending.argsJson(), limit)),
                 status, AgentTagProtocol.escape(truncate(out, limit))));
         if (tableChanged) return "[系统提醒] " + DestructiveConfirmation.tableChangedNote(pending.tool());
+        String modelOut = guard.writes.receipt(paid ? out : truncate(out, 4000));
         if (paid) {
             return "[系统提醒] 用户看过价格并同意，已按原参数调用「" + name + "」（" + (r.success() ? "成功" : "失败")
-                    + "）。结果：\n" + out + "\n接着完成用户原来的要求；还需要时可以继续用这项服务，不必再问价格。";
+                    + "）。结果：\n" + modelOut + "\n接着完成用户原来的要求；还需要时可以继续用这项服务，不必再问价格。";
         }
         return "[系统提醒] 用户已确认，已按原参数执行「" + name + "」（" + (r.success() ? "成功" : "失败")
-                + "）。结果：\n" + truncate(out, 4000) + "\n据此向用户汇报，不要再次执行这个操作。";
+                + "）。结果：\n" + modelOut + "\n据此向用户汇报，不要再次执行这个操作。";
     }
 
     /** What to tell the AI when the answer is not "use official AI once"; null = the user chose exactly that. */
