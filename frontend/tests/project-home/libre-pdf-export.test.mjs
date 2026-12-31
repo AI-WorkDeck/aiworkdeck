@@ -198,3 +198,15 @@ test('desktop: an export dropped while the record is added saves nothing', async
   assert.equal(await vm.exportPdf({ isCurrent: () => current }), false)
   assert.equal(clicks.length, 0)
 })
+
+test('页眉图片取消环绕后导出：提示里写明图片可能盖住文字，别的文件不写（dev-board#3164）', async () => {
+  const a = setup({ result: { ...PDF, headerPicturesUnwrapped: true } })
+  assert.equal(await a.vm.exportPdf(), true)
+  assert.match(a.toasts[0], /^editor\.pdfExported\{[^}]*\} editor\.pdfHeaderPicturesNote$/)
+  const b = setup({ result: { ...PDF, headerPicturesUnwrapped: true, revisionsHidden: 2 } })
+  await b.vm.exportPdf()
+  assert.match(b.toasts[0], /fileTree\.pdfFinalViewNote\{"n":2\} editor\.pdfHeaderPicturesNote$/)
+  const c = setup({ result: PDF })
+  await c.vm.exportPdf()
+  assert.doesNotMatch(c.toasts[0], /pdfHeaderPicturesNote/)
+})

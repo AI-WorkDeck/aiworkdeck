@@ -27,6 +27,20 @@ Module.zetajs = new Promise(function (resolve, reject) {
       Module.uno$zetajs_deleteRegistry.register(proxy, [obj]);
       return proxy
     }
+    // Local change: a UNO exception that reaches JS skips the epilogues of the wasm frames it leaves, so the stack
+    // pointer stays where the throwing frame had it. Each one kept 368 bytes or more of the 128 KB stack for good, until
+    // the engine died (see UPSTREAM.md). Put the pointer back to where this call found it: frames of callers lie above.
+    function keepStack(fn) {
+      return function() {
+        const sp = stackSave();
+        try {
+          return fn.apply(null, arguments);
+        } catch (e) {
+          stackRestore(sp);
+          throw e;
+        }
+      };
+    }
     function getEmbindSequenceCtor(componentType) {
       let typename = componentType.toString();
       let name = 'uno_Sequence';
@@ -416,7 +430,7 @@ Module.zetajs = new Promise(function (resolve, reject) {
         const invoke = Module.uno.com.sun.star.script.XInvocation2.query(inst);
         inst.delete();
         toDelete.push(invoke);
-        function invokeMethod(name, args, precise) {
+        const invokeMethod = keepStack(function(name, args, precise) {
           const info = invoke.getInfoForName(name, true);
           try {
             if (args.length != info.aParamTypes.size()) {
@@ -489,8 +503,8 @@ Module.zetajs = new Promise(function (resolve, reject) {
             info.aParamTypes.delete();
             info.aParamModes.delete();
           }
-        };
-        function invokeGetter(name, precise) {
+        });
+        const invokeGetter = keepStack(function(name, precise) {
           const info = invoke.getInfoForName(name, true);
           try {
             const ret = invoke.getValue(name);
@@ -500,8 +514,8 @@ Module.zetajs = new Promise(function (resolve, reject) {
             info.aParamTypes.delete();
             info.aParamModes.delete();
           }
-        };
-        function invokeSetter(name, value) {
+        });
+        const invokeSetter = keepStack(function(name, value) {
           const info = invoke.getInfoForName(name, true);
           const deleteArgs = [];
           const {any, owning} = translateToAny(value, info.aType);
@@ -515,7 +529,7 @@ Module.zetajs = new Promise(function (resolve, reject) {
             info.aParamTypes.delete();
             info.aParamModes.delete();
           }
-        };
+        });
         prox.queryInterface = function() {
             return invokeMethod('queryInterface', arguments, false); };
         prox.$precise.queryInterface = function() {
