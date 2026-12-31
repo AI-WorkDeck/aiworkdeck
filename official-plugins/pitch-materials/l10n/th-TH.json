@@ -331,7 +331,7 @@
   "panel.rfp.dropRfpHint": "สร้างร่างจากเนื้อหาประกาศแล้ว ลากเอกสารประกวดราคาฉบับจริงมาวางเพื่อเติมเกณฑ์ให้คะแนนอัตโนมัติ",
   "panel.rfp.dropRfpNoDraft": "เพิ่มเอกสารประกวดราคาฉบับจริงลงในโปรเจกต์นี้เพื่อเติมเกณฑ์ให้คะแนนโดยอัตโนมัติ",
   "panel.leads.searchOnce": "ค้นหาหนึ่งครั้ง {price}",
-  "panel.leads.autoRefresh": "อัปเดตอัตโนมัติวันละครั้ง",
+  "panel.leads.autoRefresh": "อัปเดตอัตโนมัติวันละครั้ง ครั้งละ {price}",
   "panel.leads.detailPrice": "อ่านประกาศ {price}",
   "panel.leads.noBody": "ประกาศไม่มีเนื้อหา",
   "panel.leads.updatedAt": "อัปเดตเมื่อ {time}",
