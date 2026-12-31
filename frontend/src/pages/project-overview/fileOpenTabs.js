@@ -124,12 +124,30 @@ export const fileOpenTabsMethods = {
       // A mouse click opens an image in a tab like any document; only arrow keys
       // (file-navigate) let an image preview follow the selection.
       this.openFile(file)
+      this.giveKeyboardToShownEditor(file)
     },
 
     handleFileTreeOpen(file) {
       if (!file || file.isFolder) return
       this.closeQuickLook()
       this.openFile(file)
+      this.giveKeyboardToShownEditor(file)
+    },
+    // A click in the file list leaves the keyboard on the list, so typing after switching back
+    // to an already-open document went nowhere (dev-board#3089). Hand the keyboard to the editor
+    // of the document now shown. Arrow keys in the list (file-navigate) do not come here and keep
+    // the list's focus; a document still loading takes the keyboard when its loading screen ends.
+    giveKeyboardToShownEditor(file) {
+      if (!file || file.isFolder) return
+      this.$nextTick(() => {
+        const refs = this._libreRefs || {}
+        for (const pane of ['left', 'right']) {
+          const ed = refs[pane + ':' + file.id]
+          if (!ed || ed.active === false || typeof ed.focusEditorIfSafe !== 'function') continue
+          try { ed.focusEditorIfSafe() } catch (e) { /* ignore */ }
+          return
+        }
+      })
     },
     toggleQuickLook(file) {
       if (this.quickLookFile) this.closeQuickLook()

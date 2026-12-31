@@ -3,6 +3,8 @@
 
 export default {
   invalidDocxSave: "此次儲存未成功，原檔案未被改動。請保持文件開啟，逐步復原最近幾次編輯，每次重試儲存，直到成功。",
+  invalidDocxNoCopy: "{reason}新輸入的文字還沒有存進檔案，請先把它們複製到別處保存。",
+  invalidDocxCopied: "{reason}您也可以點「{action}」，把帶有新輸入文字的檔案另外存一份。",
   invalidDocxLink: "此次儲存未成功：原檔案未被改動，您的修改還沒有存進去。問題出在「{paragraph}」這一段裡的連結「{link}」：它以頁碼（或其他自動內容）開頭，後面緊接註腳號、圖片或公式。請在連結裡的頁碼後面加一個空格，再儲存一次。如果仍然不行，請先關閉「記錄修訂」，再加這個空格。",
   officeToolNames: {
     "deadline_compute": "計演算法定期限",
