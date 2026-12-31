@@ -525,6 +525,61 @@ try {
     same(back.words, before.words, 'words')
     same(back.codes, before.codes, 'codes')
   })
+  // Marks, codes, words and what encloses them, one line for each paragraph. Neighbours of the same kind count as one, an empty simple field as its marks.
+  const shape = xml => [...xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)].map(([paragraph]) => {
+    let line = ''
+    const spelled = paragraph.replace(/<w:fldSimple[^>]*?w:instr="([^"]*)"[^>]*?(?:\/>|><\/w:fldSimple>)/g, (all, c) => bare(c))
+    for (const [, close, name, attributes, empty, words] of spelled.matchAll(/<(\/?)w:(hyperlink|ins|del|fldChar|t|delText|instrText|delInstrText|sym)\b([^>]*?)(\/?)>([^<]*)/g)) {
+      if (name === 'fldChar') { if (!close) line += `{${attributes.match(/fldCharType="(\w+)"/)[1]}}` }
+      else if (name === 'sym') line += '{sym}'
+      else if (/^(?:hyperlink|ins|del)$/.test(name)) line += close ? `</${name}>` : empty ? '' : `<${name}>`
+      else if (!close && words) line += /nstr/.test(name) ? `[${words.replace(/&quot;/g, '"').trim()}]` : words
+    }
+    return line.replace(/<\/(ins|del)><\1>/g, '').replaceAll('][', '')
+  }).filter(Boolean)
+  const EQ = ' EQ \\f(1,2) ', SYMBOL = ' SYMBOL 94 \\f &quot;Symbol&quot; '
+  const link = xml => `<w:hyperlink w:anchor="_R5">${xml}</w:hyperlink>`, simple = (c, rest = '/>') => `<w:fldSimple w:instr="${c}"${rest}`
+  const target = p(named(90, '_R5', text('链接目标')))
+  const twice = async (body, step) => {
+    const bytes = await docx(target + body + other), before = await read(bytes), expected = shape(before.xml).map(line => line.replace('别的', '<ins>改过</ins><del>别</del>的'))
+    await open(bytes)
+    await change('别的段落', '改过的段落')
+    let saved = await save()
+    same(shape(saved.xml), expected, step + ' after a save')
+    must(!/ADDIN\s*awd|\u2060/.test(saved.xml), 'mark left')
+    await open(saved.bytes)
+    saved = await save()
+    same(shape(saved.xml), expected, step + ' after a second save')
+  }
+  await check('a section number that opens a link is saved twice', () => twice(p(link(field(' SECTION ', '1') + text('条'))), 'section'))
+  const groups = {
+    'in a link': [link(empty(EQ) + text('条')), link(bare(EQ) + text('条')), link(text('第') + empty(EQ) + text('条')), link(text('第') + empty(EQ)), link(empty(EQ)), link(empty(SYMBOL) + text('条')), link(empty(EQ) + empty(EQ) + text('条'))],
+    'in a link, with other codes': [link(bare(' AUTONUM ') + text('条')), link(text('第') + bare(' MERGEREC ') + text('条'))],
+    'in a deletion': [del(1, empty(EQ)), del(2, text('甲') + bare(EQ) + text('乙')), del(3, empty(SYMBOL)), del(4, text('甲') + empty(SYMBOL) + text('乙')), link(del(5, empty(EQ) + text('条'))), del(6, bare(' MERGEREC ')), del(7, text('甲') + bare(' AUTONUM ') + text('乙'))],
+    'in an insertion': [ins(8, empty(EQ)), ins(9, text('甲') + bare(EQ) + text('乙')), ins(10, bare(' MERGEREC ')), ins(11, text('甲') + bare(' AUTONUM ') + text('乙')), ins(12, empty(SYMBOL)), link(ins(13, empty(EQ) + text('条')))],
+    'as one element': [simple(EQ), simple(EQ, '></w:fldSimple>'), simple(SYMBOL), simple(' MERGEREC '), simple(' AUTONUM '), simple(' SET 甲 乙 ', '></w:fldSimple>')],
+    'with other switches': ['SYMBOL 94 \\f &quot;Symbol&quot; \\h', 'SYMBOL 94 \\f &quot;Symbol&quot; \\s 10.5', 'SYMBOL 94 \\f Symbol', 'SYMBOL 94 \\f &quot;Symbol&quot; \\* MERGEFORMAT', 'SYMBOL 9746 \\u', 'SYMBOL 94 \\a'].flatMap(c => [bare(c), empty(c)]),
+  }
+  for (const [name, bodies] of Object.entries(groups)) await check('fields without a stored result are saved as they were: ' + name, () => twice(bodies.map((xml, i) => p(text(`第${i}行前`) + xml + text('之后'))).join(''), name))
+  for (const [kind, change] of [['deletion', del], ['insertion', ins]]) for (const action of ['accept', 'reject']) await check(`fields the file has in a revision: ${action} the ${kind}`, async () => {
+    await open(await docx(p(text('前') + change(1, empty(EQ)) + text('后')) + p(text('前') + change(2, text('甲') + bare(EQ) + text('乙')) + text('后')) + p(text('前') + change(3, bare(' MERGEREC ')) + text('后')) + other))
+    must((await call('resolve_all_revisions', { action })).success, 'not done')
+    const saved = await save()
+    same(shape(saved.xml).slice(0, 3), (action === 'accept') === (kind === 'deletion') ? ['前后', '前后', '前后'] : ['前{begin}[EQ \\f(1,2)]{separate}{end}后', '前甲{begin}[EQ \\f(1,2)]{end}乙后', '前{begin}[MERGEREC]{end}后'], action)
+    must(!/ADDIN\s*awd|\u2060/.test(saved.xml), 'mark left')
+  })
+  await check('a comment with fields without a result gets no characters it did not have', async () => {
+    const zip = await JSZip.loadAsync(await docx(p('<w:commentRangeStart w:id="1"/>' + text('有批注的字') + '<w:commentRangeEnd w:id="1"/>' + run('<w:commentReference w:id="1"/>')) + other))
+    const part = async (name, from, to) => zip.file(name, (await zip.file(name).async('string')).replace(from, to))
+    await part('[Content_Types].xml', '</Types>', `<Override PartName="/word/comments.xml" ContentType="${MIME}comments+xml"/></Types>`)
+    await part('word/_rels/document.xml.rels', '</Relationships>', '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/></Relationships>')
+    zip.file('word/comments.xml', `<?xml version="1.0" encoding="UTF-8"?><w:comments ${NS}><w:comment ${who(1)}>${p(text('批注前') + circled + empty(EQ) + empty(SYMBOL) + bare(' AUTONUM ') + text('批注后'))}</w:comment></w:comments>`)
+    await open(await zip.generateAsync({ type: 'uint8array' }))
+    await change('别的段落', '改过的段落')
+    const saved = await save(), xml = await (await JSZip.loadAsync(saved.bytes)).file('word/comments.xml').async('string')
+    same([...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)</g)].map(m => m[1]).join(''), '批注前批注后', 'comment')
+    must(!/<w:sym\b|ADDIN/.test(xml), 'left in the comment ' + xml.slice(-900))
+  })
   // ---- names and index entries, which the engine writes in its own way and in the language of its interface ----
   const entry = c => mark('begin') + code(` ${c} `) + mark('end')
   const captions = [

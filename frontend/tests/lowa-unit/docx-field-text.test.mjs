@@ -206,10 +206,113 @@ test('equations and symbols as Word 16 writes them, with an empty result, are sh
   assert.equal(releaseFieldText(asWriterLocks(held)), xml)
 })
 
-test('phonetic guides, symbols with other switches and other names stay as they are', () => {
-  for (const c of ['EQ \\* jc0 \\* &quot;Font:宋体&quot; \\* hps10 \\o\\ad(\\s\\up 9(yī),一)', 'SYMBOL 9746 \\u \\f &quot;MS Gothic&quot;', 'EQUAL (1)']) {
+test('phonetic guides and other names stay as they are', () => {
+  for (const c of ['EQ \\* jc0 \\* &quot;Font:宋体&quot; \\* hps10 \\o\\ad(\\s\\up 9(yī),一)', 'EQUAL (1)']) {
     const xml = part(noResult(c))
     assert.equal(holdFieldText(xml, 'word/document.xml'), xml, c)
+  }
+})
+
+test('the switches of a symbol Word knows are read, and a symbol with any other is saved as it was', () => {
+  const ends = [mark('end'), mark('separate') + mark('end')]
+  for (const end of ends) {
+    for (const c of ['SYMBOL 94 \\f &quot;Symbol&quot; \\h', 'SYMBOL 94 \\f &quot;Symbol&quot; \\s 10.5', 'SYMBOL 94 \\s 12 \\f &quot;Symbol&quot;', 'SYMBOL 94 \\f Symbol', 'SYMBOL 0x5E \\f Symbol\\h', ' symbol 94 \\f &quot;Symbol&quot; \\s 10.5 \\h \\* MERGEFORMAT ']) {
+      const xml = part(text('前') + mark('begin') + code(c) + end + text('后')), held = holdFieldText(xml, 'word/document.xml')
+      assert.ok(held.includes('<w:sym w:font="Symbol" w:char="F05E"/>'), c)
+      assert.equal(releaseFieldText(asWriterLocks(held)), xml, c)
+    }
+    for (const c of ['SYMBOL 9746 \\u \\f &quot;MS Gothic&quot;', '\\SYMBOL 94', 'SYMBOL 94 \\a', 'SYMBOL 94 \\f &quot;Symbol&quot; \\k', 'SYMBOL A \\f &quot;Symbol&quot;']) {
+      const xml = part(text('前') + mark('begin') + code(c) + end + text('后')), held = holdFieldText(xml, 'word/document.xml')
+      assert.match(codes(held).join(), /^ ADDIN awdw /, c)
+      assert.equal(words(held), '前后')
+      assert.equal(releaseFieldText(asWriterLocks(held)), xml, c)
+    }
+  }
+})
+
+test('a simple field without a result is saved with its code and its lock', () => {
+  for (const [c, shown] of [[' EQ \\f(1,2) ', '1/2'], [' SYMBOL 9746 \\u ', ''], [' MERGEREC ', ''], [' AUTONUM ', ''], [' SET 甲 乙 ', ''], ['IF 1 = 1 &quot;是&quot; &quot;否&quot;', '']]) {
+    for (const lock of ['', ' w:fldLock="true"']) for (const rest of ['/>', '></w:fldSimple>', '><w:r><w:rPr><w:b/></w:rPr></w:r></w:fldSimple>', '><w:r><w:t></w:t></w:r></w:fldSimple>']) {
+      const held = holdFieldText(part(text('前') + `<w:fldSimple w:instr="${c}"${lock}${rest}` + text('后')), 'word/document.xml')
+      assert.equal(words(held), `前${shown}后`, c + rest)
+      const back = releaseFieldText(asWriterLocks(held))
+      assert.deepEqual(codes(back), [c])
+      assert.equal(locks(back), lock ? 1 : 0)
+      assert.equal(words(back), '前后')
+      assert.ok(back.indexOf('前') < back.indexOf('"begin"') && back.indexOf('"end"') < back.indexOf('后'))
+    }
+  }
+  for (const xml of [part(`<w:fldSimple w:instr=" PAGE "/>`), part(`<w:fldSimple w:instr=" EQ \\* jc2 \\o(甲) "/>`)]) assert.equal(holdFieldText(xml, 'word/document.xml'), xml)
+})
+
+// How Writer writes a field that opens a link: it begins before the link. And one inside a revision: only its words are in there.
+const RUN = String.raw`<w:r><w:rPr><w:b/></w:rPr>(?:(?!</w:r>)[\s\S])*</w:r>`
+const asWriterLinks = xml => asWriterSaves(xml).replaceAll('</w:instrText><w:fldChar', `</w:instrText></w:r>${mark('separate')}<w:r><w:rPr><w:b/></w:rPr><w:fldChar`).replace(new RegExp(String.raw`(<w:hyperlink [^>]*>)(${RUN}<w:r>(?:(?!</w:r>)[\s\S])*instrText(?:(?!</w:r>)[\s\S])*</w:r>|${RUN}${RUN})`), '$2$1<w:r></w:r>')
+const asWriterRevises = xml => asWriterSaves(xml).replace(/<w:(ins|del) [^>]*>(?:(?!<\/w:\1>)[\s\S])*<\/w:\1>/, all => {
+  const [, open, , inside] = all.match(/^(<w:(ins|del) [^>]*>)([\s\S]*)<\/w:\2>$/), close = open.startsWith('<w:ins') ? '</w:ins>' : '</w:del>'
+  return inside.replaceAll('delInstrText', 'instrText').replace(/<w:r>(?:(?!<\/w:r>)[\s\S])*<w:(?:t|delText|sym)\b(?:(?!<\/w:r>)[\s\S])*<\/w:r>/g, '<w:r></w:r>' + open + '$&' + close + '<w:r></w:r>')
+})
+const inDeletion = xml => xml.replace(/(<\/?w:)t(?=[\s>])/g, '$1delText').replace(/(<\/?w:)instrText/g, '$1delInstrText')
+const change = (kind, xml) => `<w:${kind} w:id="7" w:author="甲" w:date="2026-01-01T00:00:00Z">${kind === 'del' ? inDeletion(xml) : xml}</w:${kind}>`
+const tidy = xml => xml.replace(/<w:r>(?:<w:rPr><w:b\/><\/w:rPr>)?<\/w:r>/g, '')
+const WITHOUT = { equation: ' EQ \\f(1,2) ', symbol: ' SYMBOL 94 \\f &quot;Symbol&quot; ', 'other symbol': ' SYMBOL 94 \\u \\f &quot;Symbol&quot; ', number: ' AUTONUM ', record: ' MERGEREC ' }
+
+test('a field without a result that opens a link goes back into the link', () => {
+  for (const [name, c] of Object.entries(WITHOUT)) for (const tail of ['', text('条'), noResult(c) + text('条')]) {
+    const xml = part(text('前') + `<w:hyperlink w:anchor="_R5">${noResult(c)}${tail}</w:hyperlink>`)
+    const written = asWriterLinks(holdFieldText(xml, 'word/document.xml'))
+    assert.match(written, /ADDIN awd[^<]*<\/w:instrText><\/w:r><w:hyperlink/, 'the shape Writer writes')
+    assert.equal(tidy(releaseFieldText(written)), xml, name)
+  }
+  const dated = part(`<w:hyperlink w:anchor="_R5">${field('DATE', '2019')}${text('条')}</w:hyperlink>`)
+  assert.equal(tidy(releaseFieldText(asWriterLinks(holdFieldText(dated, 'word/document.xml')))), dated)
+})
+
+test('a field that is not held and opens a link goes back into the link too', () => {
+  const rest = mark('separate') + text('1') + mark('end') + text('条') + '</w:hyperlink>', link = '<w:hyperlink w:anchor="_R5">'
+  for (const c of ['SECTION', 'ADDIN EN.CITE']) assert.equal(releaseFieldText(part(mark('begin') + code(c) + link + rest)), part(link + mark('begin') + code(c) + rest))
+})
+
+test('a field that ends behind the link it is written around stays where it is', () => {
+  const xml = part(mark('begin') + code('DATE') + '<w:hyperlink w:anchor="_R5">' + mark('separate') + text('2019') + '</w:hyperlink>' + mark('end'))
+  assert.equal(roundtrip(xml), xml)
+})
+
+test('a field without a result inside a deletion or an insertion of the file stays inside', () => {
+  for (const kind of ['del', 'ins']) for (const [name, c] of Object.entries(WITHOUT)) {
+    const xml = part(text('前') + change(kind, noResult(c)) + text('后'))
+    const written = asWriterRevises(holdFieldText(xml, 'word/document.xml'))
+    assert.match(written, /ADDIN awdq[^<]*<\/w:instrText>/, 'the shape Writer writes')
+    assert.equal(tidy(releaseFieldText(written)), xml, `${kind} ${name}`)
+  }
+  const goto = part(change('del', field('GOTOBUTTON a b', '甲')))
+  assert.equal(tidy(releaseFieldText(asWriterRevises(holdFieldText(goto, 'word/document.xml')))), goto)
+})
+
+test('a deleted field in a link goes back into both', () => {
+  const xml = part(`<w:hyperlink w:anchor="_R5">${change('del', noResult(WITHOUT.equation))}${change('del', text('条'))}</w:hyperlink>`)
+  const written = asWriterRevises(holdFieldText(xml, 'word/document.xml')).replace(new RegExp(`(<w:hyperlink [^>]*>)(${RUN}<w:r>(?:(?!</w:r>)[\\s\\S])*</w:r>|${RUN}${RUN})`), '$2$1')
+  assert.match(written, /ADDIN awdq[^<]*<\/w:instrText><\/w:r><w:hyperlink/)
+  assert.equal(tidy(releaseFieldText(written)), xml)
+})
+
+test('resolving the revision of a field without a result takes it away or leaves it as a normal one', () => {
+  for (const [name, c] of Object.entries(WITHOUT)) for (const kind of ['del', 'ins']) {
+    const written = asWriterRevises(holdFieldText(part(text('前') + change(kind, noResult(c)) + text('后')), 'word/document.xml'))
+    const gone = written.replace(/<w:(ins|del) [\s\S]*?<\/w:\1>/, ''), stays = written.replace(/<\/?w:(?:ins|del)(?: [^>]*)?>/g, '').replaceAll('delText', 't')
+    assert.equal(tidy(releaseFieldText(gone)), part(text('前') + text('后')), `${kind} ${name} gone`)
+    assert.equal(tidy(releaseFieldText(stays)), part(text('前') + noResult(c) + text('后')), `${kind} ${name} stays`)
+  }
+})
+
+test('a field inserted and deleted again gets no result: Writer writes those words as if they had never been deleted', () => {
+  const twice = `<w:ins w:id="8" w:author="甲" w:date="2026-01-01T00:00:00Z">${change('del', noResult(WITHOUT.equation))}</w:ins>`
+  assert.equal(holdFieldText(part(twice), 'word/document.xml'), part(twice))
+})
+
+test('a comment gets no result for a field without one, as Writer keeps only the words of comments', () => {
+  for (const c of ['EQ \\f(1,2)', 'SYMBOL 94 \\f &quot;Symbol&quot;', 'SYMBOL 94', 'AUTONUM']) {
+    for (const xml of [part(noResult(c)), part(`<w:fldSimple w:instr="${c}"/>`)]) assert.equal(holdFieldText(xml, 'word/comments.xml'), xml)
   }
 })
 
