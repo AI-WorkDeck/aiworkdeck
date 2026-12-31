@@ -186,4 +186,14 @@ class MobileVersionObjectIntegrationTest {
         service.cleanDeleted();put(bytes);service.complete(user,"device","42",hash(bytes),2);
         try(InputStream input=service.content(user,"device","42",hash(bytes),0).stream()){assertArrayEquals(bytes,input.readAllBytes());}
     }
+
+    /** dev-board#3198: every answer was lost and the desktop sends everything again. */
+    @Test void sentAndCompletedTwiceIsOneObjectAndCountsOnce() throws Exception {
+        consent(true);byte[] bytes={21,22,23};
+        for(int i=0;i<2;i++) {put(bytes);service.complete(user,"device","42",hash(bytes),bytes.length);}
+        assertEquals(1,service.list(user,"device","42").size());
+        assertEquals(2,objects.findByUserId(user).size()); // one part and the completion receipt
+        assertEquals((long)bytes.length,quota.usage(user).get("persistentUsedBytes"));
+        try(InputStream input=service.content(user,"device","42",hash(bytes),0).stream()){assertArrayEquals(bytes,input.readAllBytes());}
+    }
 }

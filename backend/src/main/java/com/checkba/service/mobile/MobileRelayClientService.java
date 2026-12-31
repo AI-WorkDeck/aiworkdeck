@@ -462,11 +462,16 @@ public class MobileRelayClientService {
         }
     }
 
+    // dev-board#3198: after failed rounds the scheduled ones wait longer and at different moments on every computer
+    private final com.checkba.service.BackgroundRetry backupRetry = new com.checkba.service.BackgroundRetry(120_000, 600_000);
+    private final com.checkba.service.BackgroundRetry versionBackupRetry = new com.checkba.service.BackgroundRetry(120_000, 600_000);
+    private final com.checkba.service.BackgroundRetry calendarRetry = new com.checkba.service.BackgroundRetry(120_000, 600_000);
+
     @Scheduled(initialDelay = 75_000, fixedDelay = 60_000)
     public void scheduleFileBackups() {
         if (active()) {
-            dispatchNudge("backup", this::syncFileBackups);
-            dispatchNudge("version-backup", this::syncVersionObjectBackups);
+            if (backupRetry.due()) dispatchNudge("backup", this::syncFileBackups);
+            if (versionBackupRetry.due()) dispatchNudge("version-backup", this::syncVersionObjectBackups);
         }
     }
 
@@ -632,6 +637,7 @@ public class MobileRelayClientService {
         int pending=0;
         long generation=versionBackupGeneration.get();
         JsonNode consent=null;
+        boolean ok=true;
         try {
             CatalogSession session=beginCatalogSession(catalogAccountScope());
             versionBackupScope=session.scope();
@@ -704,6 +710,7 @@ public class MobileRelayClientService {
                 versionBackupStatus=Map.of("state","disabled","pendingObjects",Math.max(0,pending),"lastError","");return;
             }
             if(e instanceof QuotaFullException full) { pauseForQuota(consent,full,pending); return; }
+            ok=false;
             if(e instanceof InterruptedException) Thread.currentThread().interrupt();
             String message=e instanceof IOException && e.getMessage()!=null
                     && (e.getMessage().contains("本地版本") || e.getMessage().contains("Local versions")) ? e.getMessage()
@@ -711,7 +718,7 @@ public class MobileRelayClientService {
                             "Large-file synchronization is unavailable. Local versions are safe; synchronization will retry");
             versionBackupStatus=Map.of("state","pending","pendingObjects",Math.max(1,pending),"lastError",message);
             log.warn("Version object backup incomplete; local objects retained ({})",e.getClass().getSimpleName());
-        } finally {versionBackupRunning.set(false);}
+        } finally {versionBackupRetry.done(ok);versionBackupRunning.set(false);}
     }
 
     /** Separate worker: large backups cannot block the camera inbox or desktop heartbeat. */
@@ -720,6 +727,7 @@ public class MobileRelayClientService {
     void syncFileBackups() {
         if (!active() || !backupRunning.compareAndSet(false, true)) return;
         JsonNode consent = null;
+        boolean ok = true;
         try {
             CatalogSession session = beginCatalogSession(catalogAccountScope());
             consent = readConsent(session);
@@ -804,9 +812,10 @@ public class MobileRelayClientService {
             }
         } catch (Exception e) {
             if (e instanceof QuotaFullException full) { pauseForQuota(consent, full, 1); return; }
+            ok = false;
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             log.warn("Cloud file backup incomplete; will retry on next scheduled check ({})", e.getClass().getSimpleName());
-        } finally { backupRunning.set(false); }
+        } finally { backupRetry.done(ok); backupRunning.set(false); }
     }
 
     private void deleteFileBackup(CatalogSession session, String device, JsonNode backup) {
@@ -1384,7 +1393,7 @@ public class MobileRelayClientService {
 
     @Scheduled(initialDelay = 70_000, fixedDelay = 60_000)
     public void scheduleMobileCalendar() {
-        if (active()) dispatchNudge("calendar-sync", this::syncMobileCalendar);
+        if (active() && calendarRetry.due()) dispatchNudge("calendar-sync", this::syncMobileCalendar);
     }
 
     @Scheduled(initialDelay = 90_000, fixedDelay = 600_000)
@@ -1395,6 +1404,7 @@ public class MobileRelayClientService {
     /** No task content leaves the desktop before the account's explicit calendar consent. */
     public void syncMobileCalendar() {
         if (!active() || mobileTasks == null || !calendarSyncRunning.compareAndSet(false, true)) return;
+        boolean ok = true;
         try {
             CatalogSession session = beginCatalogSession(catalogAccountScope());
             JsonNode settings = workspaceJson(session, "GET", "/api/mobile/calendar/settings", null);
@@ -1443,9 +1453,10 @@ public class MobileRelayClientService {
             // Publish only a fully read, explicitly capped snapshot. Failed reads never erase prior data.
             workspaceJson(session, "PUT", "/api/mobile/calendar/snapshots", body);
         } catch (Exception e) {
+            ok = false;
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             log.warn("Mobile calendar sync pending retry ({})", e.getClass().getSimpleName());
-        } finally { calendarSyncRunning.set(false); }
+        } finally { calendarRetry.done(ok); calendarSyncRunning.set(false); }
     }
 
     /** Cloud extracts document evidence from already consented backups; this sends only project facts and tasks. */

@@ -163,4 +163,57 @@ class TelemetryUploadServiceTest {
         assertEquals(java.util.List.of(), sent);
         verify(rollupRepository, never()).save(any());
     }
+
+    private java.util.List<String> eventBatchesSent(int firstAnswer) {
+        when(settings.rollupEnabled()).thenReturn(true);
+        when(settings.eventsEnabled()).thenReturn(true);
+        when(identity.installId()).thenReturn("install");
+        var cursor = new java.util.concurrent.atomic.AtomicReference<>(java.time.Instant.EPOCH);
+        when(settings.eventsCursor("cn")).thenAnswer(call -> cursor.get());
+        org.mockito.Mockito.doAnswer(call -> { cursor.set(call.getArgument(1)); return null; }).when(settings).setEventsCursor(eq("cn"), any());
+        var event = new com.checkba.model.entity.TelemetryEvent();
+        event.setTs(java.time.Instant.now().minusSeconds(60));
+        event.setEventName("opened");
+        when(eventRepository.findBySiteAndTsAfterOrderByTsAsc(eq("cn"), any())).thenAnswer(call ->
+                event.getTs().isAfter(call.getArgument(1)) ? java.util.List.of(event) : java.util.List.of());
+        var sent = new java.util.ArrayList<String>();
+        service = new TelemetryUploadService(rollupRepository, eventRepository, rollupService, settings, identity,
+                "https://example.invalid/telemetry", (url, body) -> {
+                    if (!url.endsWith("/events")) return 200;
+                    sent.add(body);
+                    return sent.size() == 1 ? firstAnswer : 200;
+                });
+        service.sync();
+        service.sync();
+        return sent;
+    }
+
+    @Test
+    @DisplayName("502：对方可能已经收下，事件没有编号认不出重复，那一批不再发")
+    void anEventBatchTheSiteMayHaveStoredIsNotSentAgain() {
+        assertEquals(1, eventBatchesSent(502).size());
+    }
+
+    @Test
+    @DisplayName("503：没有收下，下一轮照常补传")
+    void anEventBatchTheSiteDidNotTakeIsSentAgain() {
+        assertEquals(2, eventBatchesSent(503).size());
+    }
+
+    @Test
+    @DisplayName("日汇总回 502：下一轮再发同一天同一份，收下后不再发（收件端按安装编号加日期覆盖）")
+    void aDailyTotalWhoseAnswerWasLostIsSentAgainUnchanged() {
+        when(settings.rollupEnabled()).thenReturn(true);
+        var day = new TelemetryDailyRollup();
+        day.setDate(LocalDate.now().minusDays(1));
+        day.setPayload("{\"installId\":\"install\",\"date\":\"2026-12-30\"}");
+        when(rollupRepository.findBySiteAndUploadedFalseAndDateAfter(any(), any())).thenAnswer(call ->
+                day.isUploaded() ? java.util.List.of() : java.util.List.of(day));
+        var sent = new java.util.ArrayList<String>();
+        service = new TelemetryUploadService(rollupRepository, eventRepository, rollupService, settings, identity,
+                "https://example.invalid/telemetry", (url, body) -> { sent.add(body); return sent.size() == 1 ? 502 : 200; });
+        for (int i = 0; i < 3; i++) service.sync();
+        assertEquals(2, sent.size());
+        assertEquals(sent.get(0), sent.get(1));
+    }
 }

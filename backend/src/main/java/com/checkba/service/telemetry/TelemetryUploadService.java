@@ -231,7 +231,9 @@ public class TelemetryUploadService {
             Map<String, Object> body = Map.of("installId", identity.installId(), "events", items);
             if (!site.equals(currentSite())) return;
             int status = transport.post(url + "/events", mapper.writeValueAsString(body));
-            if (status >= 200 && status < 300) {
+            // 502: the site had the batch and may have stored it. It cannot tell a repeat (its table has no key for an
+            // event), so this batch is not sent again: losing a few anonymous events is better than counting them twice.
+            if (status >= 200 && status < 300 || status == 502) {
                 settings.setEventsCursor(site, events.get(events.size() - 1).getTs());
             }
         } catch (Exception e) {
