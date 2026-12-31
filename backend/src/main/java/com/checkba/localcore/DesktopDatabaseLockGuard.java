@@ -73,6 +73,7 @@ public final class DesktopDatabaseLockGuard implements ApplicationListener<Appli
         Path database = mvFile(env.getProperty("spring.datasource.url"));
         if (database == null || !Files.isRegularFile(database)) return;
         acquire(database, Owner.self(), GRACE);
+        DesktopDatabaseBackup.beforeOpen(database); // closed now, and H2 opens it only after this
     }
 
     /** Returns once no other process holds {@code database}; records {@code self} as its owner. */

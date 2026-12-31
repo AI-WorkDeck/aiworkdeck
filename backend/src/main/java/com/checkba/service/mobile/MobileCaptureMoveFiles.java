@@ -144,7 +144,7 @@ public class MobileCaptureMoveFiles {
 
     /** The copy that arrived in the other project stays kept from the AI like the one removed here (dev-board#2801). */
     private void keepMark(ProjectFile source,Long user,String capture) {
-        if(capture==null || ProjectFileAccessService.canAiRead(source)) return;
+        if(capture==null || !ProjectFileAccessService.isAiMarked(source)) return;
         for(Project project:projects.findByUserIdOrderByCreatedAtDesc(user)) for(ProjectFile file:files.findByProjectId(project.getId())) {
             if(!file.getId().equals(source.getId()) && file.getMetaJson()!=null && file.getMetaJson().contains(capture)
                     && capture.equals(captureId(file))) ProjectFileAccessService.inheritAiBlock(files,file,source);

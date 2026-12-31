@@ -5,7 +5,7 @@
 ## 桌面正常退出与重启接续（2026-10-19，dev-board#1356）
 
 - `AgentRestartController` 只在 local-mode 注册，`/api/agent/restart/{prepare,abort,pending,resume}` 沿现有本机认证；prepare/abort 使用同一 attemptId，迟到 prepare 不得把已取消退出重新冻结。prepare 先封住新 run 与插话消费，再等当前模型/工具到下一次 runLoop 安全边界；不把 SSE 重连当作进程恢复。只有轮次真正暂停、运行态写透 DB 后才返回 ready。桌面此后才 flushDirtyEditors、停止服务和退出。
-- 检查点放在原 inbox requestJson 的服务端 `_restartCheckpoint`，保留同 runId、完整模型消息栈及工具结果、原授权/模型/模式/技能、最初文档与当前文档、输出目录、检查与重试进度、助手消息行/思考轨迹、试用计量归属；正常恢复不重新保存 USER、不重发原请求、不重新执行已完成工具。仅本机 LOWA/纯对话参加，Office 原始正文隐私规则不变。检查点用于恢复的本地上下文在消费时删除；新用户轮替代旧任务时移除旧检查点，删会话沿 inbox 删除。
+- 检查点放在原 inbox requestJson 的服务端 `_restartCheckpoint`（远程发起的一轮用 `_remoteCheckpoint`，排队状态用 `remote_pending`，旧版不认，见 `remote-turn.md`），保留同 runId、完整模型消息栈及工具结果、原授权/模型/模式/技能、最初文档与当前文档、输出目录、检查与重试进度、助手消息行/思考轨迹、试用计量归属；正常恢复不重新保存 USER、不重发原请求、不重新执行已完成工具。仅本机 LOWA/纯对话参加，Office 原始正文隐私规则不变。检查点用于恢复的本地上下文在消费时删除；新用户轮替代旧任务时移除旧检查点，删会话沿 inbox 删除。
 - pending/resume 重新检查用户、项目访问与 CLIENT 限制、账户指纹、原目标 ID 和已激活技能；技能集合变化不静默放宽工具权限。工作台打开原项目/会话/文档，等真正 editor ready 才调用 `ChatInterface.resumeAfterRestart(fileId, canResume)`；无目标始终传 null，不能偷带当前其他文档。SSE 建连失败不启动。检查点先原子消费再提交执行，重复请求不重跑；执行队列拒绝（尚未执行任何工具）恢复检查点供重试。新增内部恢复提醒要求回读当前稿、重建编辑器锚点，不能重放已完成修改。
 - 退出被取消/保存失败时 abort 撤销本次意图；同账户且原 SSE 连接代次仍在时恢复本次已暂停任务，连接变化则保留检查点并返回 paused 数量由前端提示。`restartAdmission` 只负责入队与退出屏障，checkpoint 按 RunGuard 锁执行；不要恢复全局 this→inbox 与 inbox→this 的反向锁顺序。
 - 边界：强杀/断电、工具错误或 ACK 不明、仍在流式写文档、尚未完成的后台任务不制造自动恢复承诺；正常退出等待超时应留在应用并允许取消退出，不盲重放副作用。AWAITING_INPUT/AWAITING_APPROVAL/PAUSED 启动后只恢复等待 UI；CANCELLED/FINISHED/ERROR 不自动恢复。多项目未显示的目标不能向当前编辑器发指令，保留待恢复入口。
@@ -106,3 +106,11 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 用 `service/FirstCreate.run(transactions, work)` 把整段放进新事务重跑，第二遍就能查到。已在外层事务里时它加入外层、不重跑（只有外层能重来）；
 不要改成 `REQUIRES_NEW` 绕开：外层占着一条连接再要一条，连接池会被占满，外层回滚时记录也留了下来。已用：个人与项目记忆空间及索引、标签、系统设置。
 回归：`FirstCreateConcurrencyTest`（6 个线程同时起步）。
+
+## 只用本机 AI 的对话（dev-board#3009，2026-12-28）
+一轮用到了知识库「只用本机 AI」文件夹里的笔记，从那一轮的用户消息起，每一行都带 `ProjectAiMessage.localOnly`；对话里有这样的行就算带标记（`ProjectAiMessageService.localOnly`）。文件夹规则见 `team-vault.md`。
+- 先记标记再放进内容（`markLocalOnly` 记不上就抛，这一轮不放）。分叉、存档、临时对话转案件按行复制；从那一轮之前分叉的是普通对话。回退删掉那些行，标记随之消失。
+- 编排器两处拦云端：开轮时一次，每次发给模型前再取一次模型、再查一次（`LocalModelCheck.require`），中途换模型也拦得住。拦下时回 `[AI_NOTICE:localOnlyChat]`，前后端文字要一致（`ai-failure-notices.json` 与 `userMessage.js`）。
+- **标记只经 `ProjectAiMessageRepository.markLocalOnly` 写到已有的行**，列是 `updatable = false`：起标题与本轮并行，会把早先读出的整行存回来，曾经冲掉标记（`ProjectAiMessageLocalOnlyTest`）。
+- 带标记的一轮不带任何工具，也不从它生成别的东西：长期记忆、摘要、进化学习、「存入知识」、下一步建议、手机中转、插件镜像都跳过，压缩历史不调模型。**新加一处把对话内容交给辅助模型或发出本机的代码，先查 `localOnly`。**
+- 回归：`VaultLocalAiEgressTest`、`ProjectAiMessageImportForkTest`、`LocalModelCheckTest`。

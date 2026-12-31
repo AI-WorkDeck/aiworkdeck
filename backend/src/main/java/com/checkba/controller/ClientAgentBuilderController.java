@@ -4,7 +4,9 @@ package com.checkba.controller;
 
 import com.checkba.service.LangText;
 import com.checkba.service.clientagent.ClientAgentBuilderService;
+import com.checkba.service.clientagent.ClientAgentPublishedCopy;
 import com.checkba.service.clientagent.ClientAgentService;
+import com.checkba.util.LogSafe;
 import com.checkba.version.CloudSyncService;
 import com.checkba.version.VersionException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -85,6 +87,15 @@ public class ClientAgentBuilderController {
         return relay(builder.publish(projectId, body == null ? Map.of() : body));
     }
 
+    /** How far the notes have moved on from the version clients see, compared on this computer only (dev-board#3010). */
+    @GetMapping("/projects/{projectId}/updates")
+    public ResponseEntity<Map<String, Object>> updates(@PathVariable Long projectId, @RequestParam(defaultValue = "0") long agentId, @RequestParam(defaultValue = "0") long version,
+                                                       @RequestHeader(value = "X-Session-Id", required = false) String session) throws Exception {
+        lawyer(projectId, session);
+        ClientAgentPublishedCopy.Changes c = builder.changesSince(projectId, agentId, version);
+        return ok(c == null ? Map.of("known", false) : Map.of("known", true, "updates", c.updates(), "blocked", c.blocked(), "unreadable", c.unreadable()));
+    }
+
     @PostMapping("/projects/{projectId}/status")
     public ResponseEntity<Map<String, Object>> status(@PathVariable Long projectId, @RequestBody(required = false) Map<String, Object> body,
                                                       @RequestHeader(value = "X-Session-Id", required = false) String session) throws Exception {
@@ -102,7 +113,7 @@ public class ClientAgentBuilderController {
     @DeleteMapping("/projects/{projectId}")
     public ResponseEntity<Map<String, Object>> delete(@PathVariable Long projectId, @RequestHeader(value = "X-Session-Id", required = false) String session) throws Exception {
         lawyer(projectId, session);
-        return relay(builder.remote(projectId, "DELETE", "", null));
+        return relay(builder.delete(projectId));
     }
 
     @GetMapping("/projects/{projectId}/escalations")
@@ -186,7 +197,7 @@ public class ClientAgentBuilderController {
 
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, Object>> onUnreachable(IllegalStateException e) {
-        log.warn("client agent builder: {}", e.getMessage());
+        log.warn("client agent builder: {}", LogSafe.why(e));
         return error(HttpStatus.BAD_GATEWAY, "unreachable", LangText.of("案件库暂时无法连接，请稍后再试", "The case library can't be reached right now; please try again later"));
     }
 }

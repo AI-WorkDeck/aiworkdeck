@@ -4,6 +4,7 @@
 package com.checkba.service.mobile;
 
 import com.checkba.model.entity.MobileDeviceState;
+import com.checkba.model.entity.MobileFileBackup;
 import com.checkba.model.entity.MobileMediaInbox;
 import com.checkba.model.entity.MobileProjectDir;
 import com.checkba.repository.MobileDeviceStateRepository;
@@ -76,6 +77,7 @@ public class MobileRelayStoreService {
     private static final Pattern MEDIA_ID = Pattern.compile("^[A-Fa-f0-9-]{8,64}$");
     /** 单设备目录上限：正常律师机器几十个项目，超出多半是调用方出错，不让它撑爆表。 */
     private static final int MAX_DIR_ENTRIES = 1000;
+    private static final com.fasterxml.jackson.databind.ObjectMapper CALENDAR = new com.fasterxml.jackson.databind.ObjectMapper();
     /**
      * TTL 从 7 天延长到 30 天（dev-board#226）：7 天意味着桌面端一周不开机，用户拍的
      * 证据就被清掉——手机本地虽默认保留原件，但用户感知是「传上去的丢了」。
@@ -131,10 +133,16 @@ public class MobileRelayStoreService {
     private com.checkba.repository.MobileProjectManifestRepository directoryManifests;
     @Autowired(required = false)
     private com.checkba.repository.MobileFileBackupRepository fileBackups;
+    @Autowired(required = false)
+    private com.checkba.repository.MobileProjectSummaryRepository projectSummaries;
+    @Autowired(required = false)
+    private com.checkba.repository.MobileCalendarSnapshotRepository calendarSnapshots;
+    @Autowired(required = false)
+    private com.checkba.repository.MobileCaptureOrganizationRepository captureOrganizations;
 
     /**
-     * dev-board#2189: the desktop deleted this project. Its directory row, file snapshot and file backups go,
-     * so the account catalogue stops offering it. Targeted by key, so the empty-list guard in
+     * dev-board#2189: the desktop deleted this project. Its directory row, file snapshot, file backups, summary,
+     * calendar events and the names given to its captures go, so the account catalogue stops offering it. Targeted by key, so the empty-list guard in
      * replaceDirectory stays. Backups are queued for deletion whatever the consent state; the existing
      * cleaner deletes the bytes. Returns the number of backups queued.
      */
@@ -146,14 +154,34 @@ public class MobileRelayStoreService {
         dirRepository.deleteByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey);
         if (directoryManifests != null)
             directoryManifests.findByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey).ifPresent(directoryManifests::delete);
+        if (projectSummaries != null) projectSummaries.deleteByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey);
+        if (calendarSnapshots != null)
+            calendarSnapshots.findByUserIdAndDeviceId(userId, deviceId).ifPresent(row -> removeCalendarEvents(row, projectKey));
+        if (captureOrganizations != null) captureOrganizations.deleteByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey);
         int queued = 0;
         if (fileBackups != null) for (var row : fileBackups.findByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey)) {
-            if (row.isPendingDeletion()) continue;
-            row.setPendingDeletion(true); fileBackups.save(row); queued++;
+            // A null time is a mark by an older server that may still be read as a single deleted file: settle it here.
+            if (row.isPendingDeletion() && MobileFileBackup.PURGE_NOW.equals(row.getPurgeAfter())) continue;
+            row.purgeNow(); fileBackups.save(row); queued++;
         }
         log.info("[audit] mobile directory entry removed after desktop project delete: userId={}, deviceId={}, projectKey={}, backupsQueued={}",
                 userId, deviceId, projectKey, queued);
         return queued;
+    }
+
+    /** The snapshot keeps its source time, so the desktop's next complete one still replaces it. */
+    private void removeCalendarEvents(com.checkba.model.entity.MobileCalendarSnapshot row, String projectKey) {
+        try {
+            var events = CALENDAR.readTree(row.getEventsJson());
+            var kept = CALENDAR.createArrayNode();
+            for (var event : events) if (!projectKey.equals(event.path("projectKey").asText())) kept.add(event);
+            if (kept.size() == events.size()) return;
+            row.setEventsJson(CALENDAR.writeValueAsString(kept));
+            calendarSnapshots.save(row);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            // Rolls back; the desktop keeps its marker and asks again.
+            throw new IllegalStateException(LangText.of("暂时无法读取日程数据", "Calendar data unavailable"), e);
+        }
     }
 
     public record DirEntry(String key, String name, String projectUid, Long cloudProjectId, String projectType, Boolean owned) {
@@ -234,6 +262,7 @@ public class MobileRelayStoreService {
             }
             row.setProjectType(entry.projectType() == null ? null : truncate(entry.projectType(), 32));
             row.setOwned(entry.owned());
+            row.setDirectoryTruncated(truncated ? Boolean.TRUE : null);
             row.setUpdatedAt(now);
             dirRepository.save(row);
             stored++;
@@ -315,6 +344,13 @@ public class MobileRelayStoreService {
         row.setLastSeenAt(now);
         row.setDeviceName(name);
         deviceStateRepository.save(row);
+    }
+
+    /** 传输只对还在电脑目录里的案卷开始。调用方先锁账户：和 {@link #removeDirectoryEntry} 排队，删掉之后不会再有新的。 */
+    void requireDeviceProject(Long userId, String deviceId, String projectKey) {
+        if (!dirRepository.existsByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey)) {
+            throw new IllegalArgumentException(LangText.of("项目不存在", "Project not found"));
+        }
     }
 
     /** 在线判定：ONLINE_WINDOW 窗口内有心跳。没心跳记录（从没上过线）一律离线。 */

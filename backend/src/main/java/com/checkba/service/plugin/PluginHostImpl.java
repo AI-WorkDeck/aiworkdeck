@@ -477,7 +477,7 @@ class PluginHostImpl implements PluginHost {
         @Override
         public FileInfo move(long projectId, long fileId, Long newParentId) {
             ToolCall c = requireWrite(projectId);
-            requireProjectFile(projectId, fileId);
+            ProjectFileAccessService.requireNotLocalAiPlace(requireProjectFile(projectId, fileId));
             if (newParentId != null) {
                 ProjectFile target = requireProjectFile(projectId, newParentId);
                 if (!Boolean.TRUE.equals(target.getIsFolder())) {
@@ -491,7 +491,7 @@ class PluginHostImpl implements PluginHost {
         @Override
         public FileInfo rename(long projectId, long fileId, String newName) {
             ToolCall c = requireWrite(projectId);
-            requireProjectFile(projectId, fileId);
+            ProjectFileAccessService.requireNotLocalAiPlace(requireProjectFile(projectId, fileId));
             ProjectFile renamed = f.projectFileService.rename(fileId, newName, c.userId());
             return info(renamed, index(projectId));
         }
@@ -902,6 +902,10 @@ class PluginHostImpl implements PluginHost {
         public String complete(String systemPrompt, String userPrompt, LlmOptions o) {
             ToolCall c = enter();
             if (!StringUtils.hasText(userPrompt)) throw new IllegalArgumentException("userPrompt required");
+            // 案卷已删：还在跑的插件任务不再花钱（dev-board#3032）
+            if (f.presence != null && !f.presence.exists(c.projectId())) {
+                throw new IllegalStateException(LangText.of("项目已删除", "Project has been deleted"));
+            }
             LlmOptions opt = o == null ? LlmOptions.cheap() : o;
             // 平台通道：modelId 为空走辅助模型（便宜档，与自动打标签同一条）；温度/最大 token 由通道侧模型配置决定
             // dev-board#2280：插件点名的模型也受零留存约束——名单外的改走零留存辅助模型

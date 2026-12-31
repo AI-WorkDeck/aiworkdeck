@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { request } from '../adapters/bridge.js'
 export const voice = (operation, params = {}, options) => request('voice', operation, params, options)
-export const getTtsVoices = () => voice('voices')
-export const generateTtsAudio = (params, options) => voice('synthesize', params, options)
+// Both can start the local speech service (up to 60 s), and a reading then loads the model (the backend waits
+// 180 s for it, dev-board#2226). The plugin channel gives up after 60 s by default and allows 300 s at most.
+const TTS_TIMEOUT_MS = 270000
+export const getTtsVoices = () => voice('voices', {}, { timeoutMs: TTS_TIMEOUT_MS })
+export const generateTtsAudio = (params, options) => voice('synthesize', params, { timeoutMs: TTS_TIMEOUT_MS, ...options })
 export const promptFeatureNotConfigured = () => {
   let isEn = false
   try {

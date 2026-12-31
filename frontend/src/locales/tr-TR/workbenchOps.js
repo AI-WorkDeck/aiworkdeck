@@ -64,6 +64,7 @@ export default {
   "fileMoveOccupied": "Bu dosya kullanımda olabilir ve taşınamadı",
   "filesMoveOccupiedCount": "{count} dosya kullanımda olabilir ve taşınamadı",
   "ocrProgress": "Tanınıyor {index}/{total}",
+  "ocrStartingEngine": "Yerel tanıma başlatılıyor…",
   "ocrCancel": "İptal",
   "ocrCancelling": "İptal ediliyor…",
   "ocrBatchBusy": "Zaten bir tanıma işlemi sürüyor; bitmesini bekleyin veya iptal edin",

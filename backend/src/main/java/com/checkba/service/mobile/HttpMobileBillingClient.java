@@ -93,7 +93,7 @@ public class HttpMobileBillingClient implements MobileBillingClient {
     @Override
     public Map<String, Object> cloudOperation(String accountId, String action, Map<String, Object> parameters) {
         if (!java.util.Set.of("cloud-state", "postpaid-accept", "storage-usage", "notification-ack",
-                "cleanup-claim", "cleanup-complete", "cleanup-finish", "cleanup-reconciled", "resume-cloud", "storage-baseline", "egress-quote", "egress-reserve", "egress-settle", "shadow-storage", "shadow-egress").contains(action)) throw new IllegalArgumentException("Invalid cloud billing action");
+                "cleanup-claim", "cleanup-complete", "cleanup-finish", "cleanup-reconciled", "resume-cloud", "storage-baseline", "egress-quote", "egress-reserve", "egress-settle", "shadow-storage", "shadow-egress", "waive-turn").contains(action)) throw new IllegalArgumentException("Invalid cloud billing action");
         Map<String, Object> body = new LinkedHashMap<>(parameters);
         body.put("action", action);
         body.put("accountId", accountId);
@@ -105,6 +105,11 @@ public class HttpMobileBillingClient implements MobileBillingClient {
         Map<String, Object> body = new LinkedHashMap<>(report);
         body.put("action", "shadow-unmapped");
         return om.convertValue(call(body), new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+    }
+
+    @Override
+    public String contentCheck(String stage, String text) {
+        return call(Map.of("action", "content-check", "stage", stage, "text", text)).path("verdict").asText("");
     }
 
     @Override
@@ -126,6 +131,32 @@ public class HttpMobileBillingClient implements MobileBillingClient {
                         java.time.Instant.parse(c.path("at").asText()), keys, c.path("deleted").asBoolean(false)));
             }
             return new SignInChanges(changes, json.get("last").asLong());
+        } catch (java.time.DateTimeException e) {
+            throw unavailable();
+        }
+    }
+
+    /** 官网只认带三位毫秒的 UTC；{@code Instant.toString()} 在整秒时会省掉毫秒。 */
+    private static final java.time.format.DateTimeFormatter WEBSITE_TIME =
+            java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(java.time.ZoneOffset.UTC);
+
+    @Override
+    public ClosedAccounts closedAccounts(java.time.Instant since, String after) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("action", "closed-accounts");
+        if (since != null) body.put("since", WEBSITE_TIME.format(since));
+        if (after != null) body.put("after", after);
+        JsonNode json = call(body), rows = json.path("accounts"), more = json.path("more");
+        // 照着清单删人，看不懂的一行都不能猜；空页却说还有下一页会读个没完
+        if (!rows.isArray() || !more.isBoolean() || rows.isEmpty() && more.asBoolean()) throw unavailable();
+        try {
+            List<ClosedAccount> accounts = new java.util.ArrayList<>();
+            for (JsonNode row : rows) {
+                String account = row.path("accountId").asText();
+                if (account.isBlank() || !List.of("closing", "closed").contains(row.path("status").asText())) throw unavailable();
+                accounts.add(new ClosedAccount(account, java.time.Instant.parse(row.path("closedAt").asText())));
+            }
+            return new ClosedAccounts(accounts, more.asBoolean());
         } catch (java.time.DateTimeException e) {
             throw unavailable();
         }

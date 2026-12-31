@@ -191,6 +191,7 @@ function quitHarness({ stopAll, forceKillAll, prepare = async () => {}, fullUpda
     let quitInProgress = false
     let quitPreparation = null
     let backendSupervisor = null
+    let keepAwake = { dispose: () => globalThis.__events.push('keepAwakeDispose') }
     let nativeEditorManager = null
     let services = globalThis.__noServices ? null : { stopAll: globalThis.__stopAll, forceKillAll: globalThis.__forceKillAll }
     let modelManager = { killAllActive: () => globalThis.__events.push('killAllActive') }
@@ -214,6 +215,8 @@ test('before-quit：窗口先藏起来，再去 await stopAll（⌘Q 后不能�
     'stopAll 开始时所有窗口必须已经 hide——这几秒里窗口还能用，正是「闪退」观感的来源')
   assert.ok(h.events.indexOf('hide') < h.events.indexOf('log:quit-stopped'),
     'hide 必须发生在停服务之前')
+  assert.ok(h.events.indexOf('keepAwakeDispose') >= 0 && h.events.indexOf('keepAwakeDispose') < h.events.indexOf('log:quit-stopped'),
+    '停服务可能要很久，占住的唤醒要先放开')
   assert.ok(h.events.includes('exit:0'), '最终仍然要 app.exit(0)')
 })
 

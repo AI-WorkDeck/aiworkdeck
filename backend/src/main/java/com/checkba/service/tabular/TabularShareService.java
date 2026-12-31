@@ -294,12 +294,14 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
                 throw TabularShareException.unauthorized("PASSCODE_REQUIRED",
                         LangText.of("请输入访问密码", "Access passcode is required"));
             }
-            if (share.getPasscodeHash() == null || !BCRYPT.matches(presented, share.getPasscodeHash())) {
-                rateLimiter.recordPasscodeFailure(clientIp, tokenHash);
-                throw TabularShareException.unauthorized("INVALID_PASSCODE",
-                        LangText.of("访问密码不正确", "Incorrect passcode"));
+            try (var attempt = rateLimiter.reservePasscodeAttempt(clientIp, tokenHash)) {
+                if (share.getPasscodeHash() == null || !BCRYPT.matches(presented, share.getPasscodeHash())) {
+                    attempt.keep();
+                    throw TabularShareException.unauthorized("INVALID_PASSCODE",
+                            LangText.of("访问密码不正确", "Incorrect passcode"));
+                }
+                attempt.succeed();
             }
-            rateLimiter.clearPasscodeFailures(clientIp, tokenHash);
         }
 
         // Atomic update isolated from revocation fields: concurrent revoke immediately wins
@@ -603,8 +605,9 @@ public class TabularShareService implements PluginDocService.TableDeletionListen
         return share;
     }
 
-    private static void assertNotRevokedOrExpired(TabularTableShare share, LocalDateTime now) {
-        if (share.getRevokedAt() != null) {
+    private void assertNotRevokedOrExpired(TabularTableShare share, LocalDateTime now) {
+        // A deleted case answers like a revoked link, so the answer does not tell that the case ever existed
+        if (share.getRevokedAt() != null || !collabService.projectExists(share.getProjectId())) {
             throw TabularShareException.gone("SHARE_REVOKED",
                     LangText.of("此分享链接已被吊销", "This share link has been revoked"));
         }

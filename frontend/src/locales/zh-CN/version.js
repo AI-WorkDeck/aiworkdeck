@@ -571,6 +571,8 @@ export default {
   eventMemberAdded: '{who} 把 {name} 加进了案卷',
   eventMemberRemoved: '{who} 把 {name} 移出了案卷',
   eventMemberRoleChanged: '{who} 把 {name} 改为{role}',
+  eventOwnerTaken: '{who} 接手了项目，成为负责人',
+  eventOwnerAssigned: '{who} 指定 {name} 为负责人',
 
   // ---- 合并比对稿（MergeReviewTab.vue + ReviewPanel 的 merge 模式，dev-board#630） ----
   // 用词照 spec §2 的对照表：稿 / 版 / 裁决 / 合并比对稿 / 共同的上一版，一个 Git 词都不出现。

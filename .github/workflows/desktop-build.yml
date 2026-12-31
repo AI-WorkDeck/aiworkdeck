@@ -83,11 +83,26 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Enforce minor-release boundaries
         run: bash desktop/scripts/patch-gate.sh "$GITHUB_REF_NAME"
+      - name: Pinned previous manifest is the published one
+        # 发版前把 desktop/scripts/prev-manifest/ 换成当前线上那份；没换就停在这里，不用等到打包之后。
+        # 官网那份和 GitHub 最新公开版那份都要一样，取不到也停：官网还没同步时，只比官网会放过旧的。
+        # 这两份只用来比对，打包和收口用的都是仓库里固定的那份。
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | {tag_name, draft, prerelease} | tojson' \
+            | node desktop/scripts/previous-release-tag.js "$GITHUB_REF_NAME")
+          echo "newest public release: $tag"
+          cd desktop/scripts/prev-manifest
+          sha256sum -c SHA256SUMS
+          curl -fsSL --retry 5 --retry-all-errors https://www.aiworkdeck.com/update/desktop/manifest.json | cmp - manifest.json
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern manifest-cn.json --output - | cmp - manifest.json
 
   dependency-scope:
     name: Detect dependency acceptance changes
@@ -100,7 +115,7 @@ jobs:
       required: ${{ steps.scope.outputs.required }}
       build: ${{ steps.scope.outputs.build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -150,14 +165,14 @@ jobs:
     # 尚未做迁移后签名发版验证。job 必须保留此 environment，tag / 分支共用主体。
     environment: windows-signing
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # 全量历史：Detect drawio changes 需要拿 PR base / push before 做 diff
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         id: jdk
         with:
           distribution: temurin
@@ -166,7 +181,7 @@ jobs:
       # everything from Maven Central, which answers HTTP 429 under load. Restore the nearest older cache instead
       # (same key scheme, so existing setup-java caches still count) and fall back to Google's Central mirror on throttled downloads (.github/actions/maven-setup).
       - name: Cache Maven repository
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository
           key: setup-java-${{ runner.os }}-${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}-maven-${{ hashFiles('**/pom.xml') }}
@@ -193,7 +208,7 @@ jobs:
         # Fonts are sha256-pinned in fetch-lowa-assets.js (FONT_PINS), so the key
         # tracks that file; the script re-validates cached bytes and re-downloads
         # anything stale. Restored after the frontend build, which writes dist/.
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: frontend/dist/zetaoffice/cjk*
           key: ofl-fonts-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
@@ -304,7 +319,7 @@ jobs:
         run: npm run test:webrtc-no-listen
       - name: Upload runtime compatibility evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runtime-compat-${{ runner.os }}
           path: |
@@ -352,7 +367,7 @@ jobs:
       - name: Cache python runtime / graphviz (mac-arm64)
         id: cache-pybundle-mac
         if: runner.os == 'macOS'
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             desktop/bundled/mac-arm64/python
@@ -372,7 +387,7 @@ jobs:
           mvn -B -q -f backend/plugin-api/pom.xml install
           # Clean Enterprise Build: -Dawd.clean=true leaves out the MySQL driver (GPL-2.0 + FOSS exception).
           CLEAN_FLAG=""; if [ "$BUILD_PROFILE" = clean ]; then CLEAN_FLAG=-Dawd.clean=true; fi
-          mvn -B -q $CLEAN_FLAG -Dtest=MeetingAudioTranscoderVideoTest,MeetingAudioTranscoderQtaTest,UserMcpStdioClientTest,ProjectFileNameCaseTest -Djavacpp.platform=windows-x86_64 -f backend/pom.xml package
+          mvn -B -q $CLEAN_FLAG -Dtest=MeetingAudioTranscoderVideoTest,MeetingAudioTranscoderQtaTest,UserMcpStdioClientTest,ProjectFileNameCaseTest,OwnedTreeTest -Djavacpp.platform=windows-x86_64 -f backend/pom.xml package
           node desktop/scripts/prepare-backend.js \
             --jar backend/target/backend-0.0.1-SNAPSHOT.jar \
             --out desktop/bundled/win-x64 --native-platform windows-x86_64
@@ -402,7 +417,7 @@ jobs:
       - name: Cache python runtime / graphviz (win-x64)
         id: cache-pybundle-win
         if: runner.os == 'Windows'
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             desktop/bundled/win-x64/python
@@ -438,6 +453,10 @@ jobs:
           IDENTITY=$(security find-identity -v -p codesigning "$KC" | awk 'NR==1{print $2}')
           echo "Signing with identity: $IDENTITY"
           bash desktop/scripts/sign-mac-natives.sh "$IDENTITY" desktop/bundled/mac-arm64 desktop/build/entitlements.mac.plist
+      - name: The bundled backend loads our patched H2 (macOS)
+        # dev-board#3130: lib/ comes first on the class path, so the changed classes must be in its h2 jar.
+        if: runner.os == 'macOS'
+        run: node desktop/scripts/patched-h2.js desktop/bundled/mac-arm64
       - name: Smoke test bundled backend (macOS)
         if: runner.os == 'macOS'
         env:
@@ -561,6 +580,9 @@ jobs:
             cat "$RUNNER_TEMP/notary-log-$SUB_ID.json" || true
             echo
           done
+      - name: The bundled backend loads our patched H2 (Windows)
+        if: runner.os == 'Windows'
+        run: node desktop/scripts/patched-h2.js desktop/bundled/win-x64
       - name: Smoke test bundled backend (Windows)
         if: runner.os == 'Windows'
         shell: bash
@@ -622,7 +644,7 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Azure login for code signing (Windows, OIDC)
         if: runner.os == 'Windows' && steps.winsign.outputs.enabled == 'true'
-        uses: azure/login@v2
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ secrets.AZURE_SIGNING_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_SIGNING_TENANT_ID }}
@@ -674,7 +696,8 @@ jobs:
           # 未设 AZURE_SIGNING_*（普通 PR / fork PR）时钩子跳过，产物未签名。
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         # pwsh 会把未加引号的 -c.extraMetadata... 在点号处拆开（实测 ENOENT .extraMetadata...），必须整体加引号
-        run: npx electron-builder --publish never '-c.extraMetadata.awdReleaseBuild=true'
+        # makensis-limit.cjs: a slow runner needs more than electron-builder's fixed 4 minutes for makensis
+        run: node -r ./scripts/makensis-limit.cjs node_modules/electron-builder/cli.js --publish never '-c.extraMetadata.awdReleaseBuild=true'
       - name: Regress NSIS known-folder path copy
         if: runner.os == 'Windows'
         shell: pwsh
@@ -688,9 +711,18 @@ jobs:
           $installers = @(Get-ChildItem 'desktop/release/*.exe')
           if ($installers.Count -ne 1) { throw "Expected one NSIS installer, found $($installers.Count)" }
           & ./desktop/scripts/test-file-associations.ps1 -InstallerPath $installers[0].FullName
+      - name: Installed app closes its database on sign-out and under setup (Windows)
+        # dev-board#3130: a killed backend can leave the local database damaged
+        if: runner.os == 'Windows'
+        timeout-minutes: 30
+        shell: pwsh
+        run: |
+          $installers = @(Get-ChildItem 'desktop/release/*.exe')
+          if ($installers.Count -ne 1) { throw "Expected one NSIS installer, found $($installers.Count)" }
+          & ./desktop/scripts/test-backend-clean-stop.ps1 -InstallerPath $installers[0].FullName
       - name: Preserve failed Windows installer for diagnosis
         if: failure() && runner.os == 'Windows' && steps.file-associations.outcome == 'failure'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: failed-windows-installer-${{ github.run_attempt }}
           path: desktop/release/*.exe
@@ -715,6 +747,7 @@ jobs:
           if ($files.Count -eq 0) { throw 'no installer exe in release/' }
           $files += (Resolve-Path 'release\win-unpacked\AI WorkDeck.exe').Path
           $files += (Resolve-Path 'build\win\arm64-shell\AI WorkDeck.exe').Path
+          $files += @('x64', 'arm64' | ForEach-Object { (Resolve-Path "release\win-unpacked\resources\windows-power\$_\orca_windows_power.node").Path })
           foreach ($f in $files) {
             "=== $f"
             $out = & $signtool.FullName verify /pa /v $f 2>&1 | Out-String
@@ -722,24 +755,26 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "signtool verify failed: $f" }
             if ($out -notmatch 'The signature is timestamped') { throw "signature not timestamped: $f" }
           }
-      - name: Build patch assets + signed manifest (tag only)
+      - name: Build patch assets + unsigned manifest (tag only)
         # 补丁产物平台无关（业务 jar / h5 / 壳层 js 均无原生二进制，mac/win 共
         # 用），只在 windows runner 生成一次（快、且 tag 构建两平台都在矩阵里）。
         # 与上一版 manifest 内容级去重：未变组件沿用旧版本号与旧 asset URL。
+        # 上一版清单用仓库里固定的那份（desktop/scripts/prev-manifest/，每个版本更新一次），并校验它的签名。
+        # 这一步不签名；清单在 release job 核对后才签名，只进草稿 Release。
         if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
-        env:
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
+          (cd desktop/scripts/prev-manifest && sha256sum -c SHA256SUMS)
           node desktop/scripts/build-patch-assets.js \
             --version "${GITHUB_REF_NAME#v}" \
             --backend desktop/bundled/win-x64/backend/app.jar \
             --h5 frontend/dist/build/h5 \
             --zeta frontend/dist/zetaoffice \
-            --prev https://www.aiworkdeck.com/update/desktop/manifest.json \
+            --prev desktop/scripts/prev-manifest/manifest.json \
             --out desktop/release/patch
           ls -la desktop/release/patch
-      - uses: actions/upload-artifact@v4
+          sha256sum desktop/release/patch/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'pull_request'
         with:
           retention-days: 3
@@ -752,7 +787,7 @@ jobs:
 
       - name: Preserve unsigned PR installer for isolated dependency acceptance
         if: github.event_name == 'pull_request' && runner.os == 'Windows' && needs.dependency-scope.outputs.required == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-pr-dependency-installer
           path: desktop/release/*.exe
@@ -788,19 +823,21 @@ jobs:
     if: always() && !cancelled() && needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.repository_owner == 'AI-WorkDeck' && inputs.build_profile != 'clean'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
           pattern: aiworkdeck-*
           merge-multiple: true
-      - name: Bind full installers to signed update manifest
+      - name: Check the manifest, add full installers, sign
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: node desktop/scripts/finalize-update-manifest.js artifacts "${GITHUB_REF_NAME#v}"
+        run: |
+          (cd desktop/scripts/prev-manifest && sha256sum -c SHA256SUMS)
+          node desktop/scripts/finalize-update-manifest.js artifacts "${GITHUB_REF_NAME#v}" desktop/scripts/prev-manifest/manifest.json
       - name: Find the previous product release for the notes
         id: previous
         env:
@@ -813,7 +850,7 @@ jobs:
           echo "release notes start from $tag"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Attach to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           # Draft first: nothing is public (GitHub latest/download, the mirror cron) until the release lead has
           # verified manifest.json.sig, the version and the checksums and published it by hand.

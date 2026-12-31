@@ -288,3 +288,105 @@ export function substringEdits(oldStr, newStr) {
   }
   return widened
 }
+
+// 一句（到句末标点为止），或一行里剩下的部分（标题、编号）。与桌面端 office_thread.js 的 SENTENCE 同一条
+const SENTENCE = /\S(?:[^\n]*?(?:[。！？；!?;]|\.(?=\s|$))|[^\n]*)/g
+
+/**
+ * 可能带换行的一段文字的编辑段（dev-board#3097）：合同里常见粗体标题和正文同在一段、
+ * 中间是软换行。两边都有、先后次序也一致的句子和标题不进任何编辑段，隔在它们之间的
+ * 文字各自去比；没有共同句子的地方先按行配对再逐行比，所以改动不会跨过两边都有的换行。
+ *
+ * 返回形态与 minimalEdits 相同。\v（软换行）、\r、\n 都按换行比：原文里留着的换行不动，
+ * 新增的换行在 newText 里一律是 \n。
+ */
+export function lineEdits(oldStr, newStr) {
+  const raw = oldStr == null ? '' : String(oldStr)
+  const o = raw.replace(/[\v\r]/g, '\n')
+  const n = (newStr == null ? '' : String(newStr)).replace(/\r\n|[\v\r]/g, '\n')
+  const x = Array.from(o.matchAll(SENTENCE))
+  const y = Array.from(n.matchAll(SENTENCE))
+  // sum[i][j]：前 i 句与前 j 句里共有的句子最多有多少字
+  const sum = [new Array(y.length + 1).fill(0)]
+  for (let i = 1; i <= x.length; i++) {
+    sum[i] = [0]
+    for (let j = 1; j <= y.length; j++) {
+      const both = x[i - 1][0] === y[j - 1][0] ? sum[i - 1][j - 1] + x[i - 1][0].length : 0
+      sum[i][j] = Math.max(sum[i - 1][j], sum[i][j - 1], both)
+    }
+  }
+  const same = [{ o: o.length, n: n.length, len: 0 }]
+  for (let i = x.length, j = y.length; i && j;) {
+    if (x[i - 1][0] === y[j - 1][0]) same.unshift({ o: x[--i].index, n: y[--j].index, len: x[i][0].length })
+    else if (sum[i][j] === sum[i - 1][j]) i--
+    else j--
+  }
+  const edits = []
+  let fromO = 0
+  let fromN = 0
+  for (const s of same) {
+    for (const e of changedLineEdits(o.slice(fromO, s.o), n.slice(fromN, s.n))) {
+      const start = fromO + e.start
+      const end = fromO + e.end
+      edits.push({ start, end, oldText: raw.slice(start, end), newText: e.newText })
+    }
+    fromO = s.o + s.len
+    fromN = s.n + s.len
+  }
+  return edits
+}
+
+/** 没有共同句子的一截：先把最像的行配成对，再逐对比；配不上的整行加或删 */
+function changedLineEdits(oldStr, newStr) {
+  const o = oldStr.split('\n')
+  const n = newStr.split('\n')
+  if (o.length === 1 && n.length === 1) return minimalEdits(oldStr, newStr)
+  // 两行有多像（没改的字占长的一行的比例）；不像的也配，只是排在最后，空行只配空行
+  const alike = (a, b) => {
+    if (a === b) return 1
+    if (!a || !b) return 0
+    if (o.length * n.length > 900) return 0.001
+    const kept = a.length - minimalEdits(a, b).reduce((del, e) => del + e.end - e.start, 0)
+    const share = kept / Math.max(a.length, b.length)
+    return share > 0.3 ? share : 0.001
+  }
+  const like = []
+  const best = [new Array(n.length + 1).fill(0)]
+  for (let i = 1; i <= o.length; i++) {
+    like[i] = []
+    best[i] = [0]
+    for (let j = 1; j <= n.length; j++) {
+      like[i][j] = alike(o[i - 1], n[j - 1])
+      best[i][j] = Math.max(best[i - 1][j], best[i][j - 1], like[i][j] && like[i][j] + best[i - 1][j - 1])
+    }
+  }
+  const pairs = []
+  for (let i = o.length, j = n.length; i && j;) {
+    if (like[i][j] && best[i][j] === like[i][j] + best[i - 1][j - 1]) pairs.unshift([--i, --j])
+    else if (best[i][j] === best[i - 1][j]) i--
+    else j--
+  }
+  if (!pairs.length) return minimalEdits(oldStr, newStr)
+
+  const at = [0]
+  for (const line of o) at.push(at[at.length - 1] + line.length + 1)
+  const edits = []
+  const add = (start, end, newText) => {
+    const last = edits[edits.length - 1]
+    if (last && last.end === start) { last.end = end; last.newText += newText } else edits.push({ start, end, newText })
+  }
+  let doneO = 0
+  let doneN = 0
+  for (const [i, j] of pairs) {
+    // 留下的一行前面加的、删的行，连同它们后面的换行
+    if (i > doneO) add(at[doneO], at[i], '')
+    if (j > doneN) add(at[i], at[i], n.slice(doneN, j).join('\n') + '\n')
+    for (const e of minimalEdits(o[i], n[j])) add(at[i] + e.start, at[i] + e.end, e.newText)
+    doneO = i + 1
+    doneN = j + 1
+  }
+  // 最后留下的一行后面加的、删的行，连同它们前面的换行
+  if (doneO < o.length) add(at[doneO] - 1, oldStr.length, '')
+  if (doneN < n.length) add(oldStr.length, oldStr.length, '\n' + n.slice(doneN).join('\n'))
+  return edits
+}

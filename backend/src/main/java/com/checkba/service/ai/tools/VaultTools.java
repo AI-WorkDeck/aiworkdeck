@@ -79,7 +79,8 @@ public class VaultTools implements AgentToolComponent {
             String resolved = vault.resolve(rel, null);
             if (resolved == null) return "错误：团队知识库里没有「" + path.trim() + "」这篇笔记。先用 vault_search 找到准确路径。";
             VaultService.NoteView note = vault.read(resolved);
-            if (aiMarks.current().blocks(note)) return ProjectFileAccessService.aiBlockedNotice();
+            VaultAiMarks.Marks marks = aiMarks.current();
+            if (marks.blocks(note)) return marks.localOnly().covers(note.path()) ? ProjectFileAccessService.localAiPlaceNotice() : ProjectFileAccessService.aiBlockedNotice();
             String content = note.content();
             boolean cut = content.length() > VaultKnowledgeService.READ_CHARS;
             if (cut) content = content.substring(0, VaultKnowledgeService.READ_CHARS);

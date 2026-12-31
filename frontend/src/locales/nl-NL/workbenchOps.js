@@ -64,6 +64,7 @@ export default {
   "fileMoveOccupied": "Dit bestand is mogelijk in gebruik en kon niet worden verplaatst",
   "filesMoveOccupiedCount": "{count} bestand(en) mogelijk in gebruik en kon(den) niet worden verplaatst",
   "ocrProgress": "Herkennen {index}/{total}",
+  "ocrStartingEngine": "Lokale herkenning wordt gestart…",
   "ocrCancel": "Annuleren",
   "ocrCancelling": "Annuleren…",
   "ocrBatchBusy": "Er loopt al een herkenning; wacht of annuleer",

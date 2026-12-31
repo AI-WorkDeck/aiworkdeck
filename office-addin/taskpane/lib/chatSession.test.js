@@ -34,7 +34,7 @@ globalThis.Word = {
   run: async (cb) => cb({ document: { body: { load() {}, text: '' } }, sync: async () => {} })
 }
 
-const { activateSession, messages, stop, skillList, send, input, streaming, stopping, notice } = await import('./chatSession.js')
+const { activateSession, messages, stop, skillList, send, input, streaming, stopping, notice, selectedModel, chooseModel } = await import('./chatSession.js')
 const { createConversation } = await import('./api.js')
 // 会话 ID 的存储键除了项目与宿主，还按**文档**分一层（dev-board#717）：同项目里的两份
 // Word 必须拿到各自的 conversationId，否则跨文档读写按会话下发时两个窗格分不开。
@@ -153,6 +153,31 @@ test('自愈只针对空会话：有历史消息的会话 403 不重签（那是
     assert.equal(store.get(convKey(11)), 'conv-history-1')
     assert.ok(messages.value.length >= 1)
   } finally {
+    await stop()
+    f.restore()
+  }
+})
+
+test('记住的模型不在清单里了：回落默认，并说换成了哪个（dev-board#2286）', async () => {
+  const f = stubFetch((url) => {
+    if (url.includes('/api/ai/models')) return jsonReply({ models: [{ id: 'a/default', name: 'Default One' }], defaultModel: 'a/default' })
+    if (url.includes('/api/skills/list')) return jsonReply([])
+    if (url.includes('/api/ai/history')) return jsonReply([])
+    if (url.includes('/api/agent/connect/')) return sseOkResponse()
+    if (url.includes('/api/agent/cancel/')) return jsonReply({})
+    throw new Error(`未预期的请求: ${url}`)
+  })
+  try {
+    for (const [picked, said] of [['x/gone', true], ['a/default', false], ['', false]]) {
+      store.set(convKey(16), 'conv-models-1')
+      chooseModel(picked)
+      await activateSession({ settings: { serverUrl: 'https://cloud.example.models', token: 'awdt_' + (picked || 'none') }, projectId: '16' })
+      await new Promise(r => setTimeout(r, 20))
+      assert.equal(selectedModel.value, said ? '' : picked)
+      assert.equal(notice.value.includes('Default One'), said, picked + ': ' + notice.value)
+    }
+  } finally {
+    chooseModel('')
     await stop()
     f.restore()
   }

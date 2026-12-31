@@ -21,6 +21,14 @@
 
     <div v-if="consentNeeded" class="ca-notice"><CloudAiConsentCard blocked inline @answered="consentNeeded = !$event" /></div>
     <p v-if="loadError" class="ca-notice is-danger" role="alert">{{ loadError }}</p>
+    <div v-if="outdated" class="ca-notice is-warning ca-updates" role="status">
+      <p v-if="updates.blocked" class="ca-blocked">{{ $t('clientAgent.updates.blocked', { count: updates.blocked }) }}</p>
+      <p v-if="updates.updates">{{ $t('clientAgent.updates.count', { count: updates.updates, time: formatTime(remote.publishedAt) }) }}</p>
+      <component :is="'button'" type="button" class="ca-btn" :disabled="busy || !canPublish" @click="publish">{{ publishing ? $t('clientAgent.publishing') : $t('clientAgent.republish') }}</component>
+      <component :is="'button'" v-if="updates.blocked" type="button" class="ca-btn" :disabled="busy" @click="toggleStatus">{{ $t('clientAgent.pause') }}</component>
+    </div>
+    <p v-if="unreadable" class="ca-notice is-warning" role="status">{{ $t('clientAgent.updates.unreadable', { count: unreadable }) }}</p>
+    <p v-if="updatesFailed" class="ca-notice is-warning" role="status">{{ outdated || unreadable ? $t('clientAgent.updates.failedKept') : $t('clientAgent.updates.failed') }}</p>
     <p v-if="!linked && loaded" class="ca-notice">{{ $t('clientAgent.notLinked') }}</p>
     <p v-else-if="remoteError === 'unsupported'" class="ca-notice">{{ $t('clientAgent.remoteUnsupported') }}</p>
     <p v-else-if="remoteError" class="ca-notice">{{ $t('clientAgent.remoteUnreachable') }}</p>
@@ -36,6 +44,7 @@
       · {{ $t('clientAgent.billingNote') }}
     </p>
 
+    <p v-if="unknown" class="ca-meta">{{ $t('clientAgent.updates.unknown') }}</p>
     <p v-if="remote && remote.exists && remote.noBalanceAt" class="ca-notice is-warning" role="status">
       {{ noBalanceText }}
     </p>
@@ -185,7 +194,7 @@
 <script>
 import { personalName } from '@/utils/editorAuthor.js'
 import {
-  clientAgentFolders, clientAgentProject, saveClientAgentDraft, testClientAgent, publishClientAgent,
+  clientAgentFolders, clientAgentProject, clientAgentUpdates, saveClientAgentDraft, testClientAgent, publishClientAgent,
   setClientAgentStatus, setClientAgentLimit, deleteClientAgent, clientAgentEscalations, resolveClientAgentEscalation,
 } from '@/services/clientAgent.js'
 import { reconnectOfficialCloud } from '@/services/api.js'
@@ -208,7 +217,7 @@ export default {
   data: () => ({
     steps: STEPS, step: 0, def: EMPTY(), loaded: false, loadError: '', linked: false, remote: null, remoteError: '',
     folders: [], foldersLoading: false, foldersError: '', vaultName: '', busy: false, publishing: false, reconnecting: false,
-    testTurns: [], testDraft: '', testing: false, todos: [], replies: {}, savedJson: '', todoTimer: null, consentNeeded: false, limitDraft: '',
+    testTurns: [], testDraft: '', testing: false, todos: [], replies: {}, savedJson: '', todoTimer: null, consentNeeded: false, limitDraft: '', updates: null, updatesFailed: false,
   }),
   computed: {
     // 站点不卖充值时换第二套说法：请联系运营方（与 TopUp.java 同一条规则）
@@ -226,6 +235,11 @@ export default {
       if (this.remote.limit) return this.remote.exists ? 'on' : 'before'
       return this.remote.exists ? 'unsupported' : ''
     },
+    // Notes changed after publishing while clients still get the old copy (dev-board#3010); a paused assistant shows them nothing.
+    outdated() { return !!(this.remote && this.remote.exists && this.remote.status === 'ACTIVE' && this.updates && this.updates.known && (this.updates.updates || this.updates.blocked)) },
+    unreadable() { return (this.remote && this.remote.exists && this.remote.status === 'ACTIVE' && this.updates && this.updates.known && this.updates.unreadable) || 0 },
+    // An older case library cannot tell which version clients see: "not upgraded" already says it, publishing again would not help.
+    unknown() { return !!(this.remote && this.remote.exists && this.updates && !this.updates.known) && this.limitState !== 'unsupported' },
     savedLimit() { return this.remote && this.remote.limit ? String(this.remote.limit.monthlyCents / 100) : '' },
     openCount() { return this.todos.filter(t => t.status !== 'DONE').length },
     displayName() { return this.def.name || this.$t('clientAgent.portal.tab') },
@@ -235,7 +249,7 @@ export default {
     this.load()
     this.agreed({ opening: true })
     this.loadFolders()
-    this.todoTimer = setInterval(() => { if (this.remote && this.remote.exists && !this.busy) this.loadTodos() }, 30000)
+    this.todoTimer = setInterval(() => { if (this.remote && this.remote.exists && !this.busy) { this.loadTodos(); this.loadUpdates() } }, 30000)
   },
   beforeUnmount() { clearInterval(this.todoTimer); this.saveDraft(false) },
   methods: {
@@ -254,7 +268,8 @@ export default {
         const source = r.draft || (r.remote && r.remote.definition) || null
         this.def = { ...EMPTY(), ...(source || {}), folders: [...((source && source.folders) || [])] }
         this.savedJson = JSON.stringify(this.def)
-        if (this.remote && this.remote.exists) this.loadTodos()
+        this.updates = null; this.updatesFailed = false
+        if (this.remote && this.remote.exists) { this.loadTodos(); this.loadUpdates() }
       } catch (e) {
         this.loadError = errorText(e, this.$t('clientAgent.errors.loadFailed'))
       } finally { this.loaded = true }
@@ -269,6 +284,14 @@ export default {
     },
     async loadTodos() {
       try { this.todos = await clientAgentEscalations(this.projectId) || [] } catch (e) { /* the next refresh says what's wrong */ }
+    },
+    async loadUpdates() {
+      const projectId = this.projectId, { agentId, version } = this.remote
+      let updates = null
+      try { updates = await clientAgentUpdates(projectId, agentId, version) } catch (e) { /* said below; the next refresh tries again */ }
+      if (projectId !== this.projectId || !this.remote || agentId !== this.remote.agentId || version !== this.remote.version) return
+      this.updatesFailed = !updates
+      if (updates) this.updates = updates
     },
     depth(path) { return (path.split('/').length - 1) * 1.2 },
     leaf(path) { return path.split('/').pop() },
@@ -307,7 +330,8 @@ export default {
         this.remote = await publishClientAgent(this.projectId, this.def)
         this.savedJson = JSON.stringify(this.def)
         uni.showToast({ title: this.$t('clientAgent.publishedToast'), icon: 'none' })
-        this.loadTodos()
+        this.updates = null; this.updatesFailed = false
+        this.loadTodos(); this.loadUpdates()
       } catch (e) { this.toastError(e) } finally { this.busy = false; this.publishing = false }
     },
     // dev-board#2001: the case library gets the publisher's AI channel when the account is bridged; signing in
@@ -350,7 +374,7 @@ export default {
         success: async res => {
           if (!res.confirm) return
           this.busy = true
-          try { await deleteClientAgent(this.projectId); this.remote = { exists: false }; this.todos = []; uni.showToast({ title: this.$t('clientAgent.removedToast'), icon: 'none' }) }
+          try { await deleteClientAgent(this.projectId); this.remote = { exists: false }; this.updates = null; this.updatesFailed = false; this.todos = []; uni.showToast({ title: this.$t('clientAgent.removedToast'), icon: 'none' }) }
           catch (e) { this.toastError(e) } finally { this.busy = false }
         },
       })
@@ -388,6 +412,9 @@ export default {
 .ca-status.is-PAUSED { background: var(--awd-warning-soft); color: var(--awd-warning-text); }
 .ca-notice { margin: 0; padding: var(--awd-space-2) var(--awd-space-3); border-radius: var(--awd-radius-sm); background: var(--awd-surface-2); font-size: 0.92em; }
 .ca-notice.is-warning { background: var(--awd-warning-soft); color: var(--awd-warning-text); }
+.ca-updates { display: flex; flex-wrap: wrap; align-items: center; gap: var(--awd-space-2); }
+.ca-updates p { margin: 0; flex: 1 1 100%; }
+.ca-blocked { font-weight: 600; }
 .ca-notice.is-danger { background: var(--awd-danger-soft); color: var(--awd-danger-text); }
 .ca-body { display: flex; flex-wrap: wrap; gap: var(--awd-space-4); align-items: stretch; }
 .ca-col { flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: var(--awd-space-3); }

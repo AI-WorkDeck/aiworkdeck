@@ -136,7 +136,9 @@ public final class LocalCoreHttpReads {
             try (var r = s.executeQuery()) { if (r.next()) value = r.getString(1); }
         }
         return Map.of("code", 0, "enabled", Boolean.parseBoolean(value == null ? "true" : value),
-                "application", ProductIdentity.applicationName());
+                "application", ProductIdentity.applicationName(),
+                // The core only runs on the desktop, so the site alone decides, as in AigcFileLabels.enabled().
+                "aigcLabel", com.checkba.service.site.AigcProvider.nameFor(site) != null);
     }
 
     private Map<String, Object> licenseStatus() {

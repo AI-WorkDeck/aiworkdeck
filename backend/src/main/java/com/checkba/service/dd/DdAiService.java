@@ -41,6 +41,11 @@ public class DdAiService {
     private final StorageServiceFactory storage;
     private final TransactionTemplate transactions;
     private final org.springframework.beans.factory.ObjectProvider<DdMaterialService> materials;
+    /** dev-board#3049: the implicit label of files the AI makes. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcFileLabels aigcLabels;
+
+    public void setAigcLabelsForTest(com.checkba.service.aigc.AigcFileLabels labels) { this.aigcLabels = labels; }
     private final ExecutorService workers = Executors.newFixedThreadPool(2, r -> {
         Thread thread = new Thread(r, "dd-workflow"); thread.setDaemon(true); return thread;
     });
@@ -283,6 +288,8 @@ public class DdAiService {
             } finally { reader.dispose(); }
         }
         ByteArrayOutputStream png = new ByteArrayOutputStream(); javax.imageio.ImageIO.write(picture, "png", png);
+        byte[] example = aigcLabels == null ? png.toByteArray()
+                : aigcLabels.stamp(png.toByteArray(), "png", "dd-example-" + job.getId(), job.getUserId(), null);
         return transactions.execute(tx -> {
             Long requestId = items.findRequestIdById(job.getItemId()).orElseThrow();
             DdRequest request = requests.findByIdForUpdate(requestId).orElseThrow();
@@ -290,7 +297,7 @@ public class DdAiService {
             DdItem item = items.findByIdForUpdate(job.getItemId()).orElseThrow();
             if (!Objects.equals(item.getTitle(), input.path("title").asText()) || !Objects.equals(Objects.toString(item.getDescription(), ""), input.path("description").asText()))
                 throw new DdProcessingException(LangText.of("生成期间材料要求已修改，请按最新要求重新生成", "Material requirements changed during generation; please regenerate with the latest requirements"));
-            ProjectFile file = saveFile(job.getProjectId(), job.getUserId(), LangText.of("示例-", "Example-") + input.path("title").asText().substring(0, Math.min(60, input.path("title").asText().length())) + ".png", "png", png.toByteArray(), null);
+            ProjectFile file = saveFile(job.getProjectId(), job.getUserId(), LangText.of("示例-", "Example-") + input.path("title").asText().substring(0, Math.min(60, input.path("title").asText().length())) + ".png", "png", example, null);
             // 参考示例就是给客户看的：按普通文件共享，之后收回共享也照样生效
             file.setClientVisible(true); files.save(file);
             item.setExampleFileId(file.getId()); items.save(item);

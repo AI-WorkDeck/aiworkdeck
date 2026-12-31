@@ -62,6 +62,48 @@ class HttpMobileBillingClientTest {
         assertThrows(MobileBillingException.class, () -> stubbed(200, "{}").signInChanges(0));
     }
 
+    /** dev-board#2970 */
+    @Test
+    void closedAccountsReadsOnePageAndRejectsAnythingItDoesNotKnow() throws Exception {
+        String entry = "{\"accountId\":\"acc\",\"closedAt\":\"2026-12-15T02:00:00.000Z\",\"status\":\"closing\"}";
+        var client = stubbed(200, "{\"accounts\":[" + entry + "," + entry.replace("closing", "closed").replace("acc\"", "bcc\"") + "],\"more\":true}");
+        var page = client.closedAccounts(java.time.Instant.parse("2026-12-14T00:00:00Z"), "aaa");
+        var asked = om.readTree(lastRequest.get());
+        assertEquals("closed-accounts 2026-12-14T00:00:00.000Z aaa", asked.path("action").asText() + " " + asked.path("since").asText() + " " + asked.path("after").asText());
+        assertEquals(java.util.List.of("acc", "bcc"), page.accounts().stream().map(MobileBillingClient.ClosedAccount::accountId).toList());
+        assertEquals(java.time.Instant.parse("2026-12-15T02:00:00Z"), page.accounts().get(0).closedAt());
+        assertTrue(page.more());
+        client.closedAccounts(null, null);
+        assertEquals("{\"action\":\"closed-accounts\"}", lastRequest.get());
+        for (String odd : java.util.List.of("{}", "{\"accounts\":[],\"more\":true}", "{\"accounts\":[" + entry + "]}",
+                "{\"accounts\":[" + entry.replace("closing", "restored") + "],\"more\":false}",
+                "{\"accounts\":[" + entry.replace("acc\"", "\"") + "],\"more\":false}",
+                "{\"accounts\":[" + entry.replace("2026", "x") + "],\"more\":false}"))
+            assertThrows(MobileBillingException.class, () -> stubbed(200, odd).closedAccounts(null, null), odd);
+    }
+
+    /** The website takes three-digit milliseconds only; its own times fall on the hour, where Instant.toString() leaves them out (dev-board#2970). */
+    @Test
+    void closedAccountsAlwaysSendsTheTimeWithMilliseconds() throws Exception {
+        var client = stubbed(200, "{\"accounts\":[],\"more\":false}");
+        for (String time : java.util.List.of("2026-12-15T02:00:00.000Z", "2026-12-15T02:00:01.000Z", "2026-12-15T02:00:00.120Z", "2024-02-29T23:00:00.000Z")) {
+            client.closedAccounts(java.time.Instant.parse(time), null);
+            assertEquals(time, om.readTree(lastRequest.get()).path("since").asText());
+        }
+    }
+
+    /** dev-board#3046 */
+    @Test
+    void contentCheckSendsOnlyTheStageAndTheText() throws Exception {
+        assertEquals("REVIEW", stubbed(200, "{\"verdict\":\"REVIEW\"}").contentCheck("question", "合成\"问题"));
+        assertEquals(om.readTree("{\"action\":\"content-check\",\"stage\":\"question\",\"text\":\"合成\\\"问题\"}"), om.readTree(lastRequest.get()));
+        assertEquals("", stubbed(200, "{}").contentCheck("answer", "合成"));
+        assertThrows(MobileBillingException.class, () -> stubbed(503, "{\"error\":\"check_failed\"}").contentCheck("answer", "合成"));
+        stubbed(200, "{\"waived\":1,\"pending\":0}").cloudOperation("acc", "waive-turn", java.util.Map.of("turnTag", "0123456789abcdef0123456789abcdef"));
+        assertEquals("waive-turn", om.readTree(lastRequest.get()).path("action").asText());
+        assertEquals("acc", om.readTree(lastRequest.get()).path("accountId").asText());
+    }
+
     @Test
     void subscriptionCapabilityIncludesOnlyResolvedAccountWhenPresent() throws Exception {
         var client = stubbed(200, "{\"available\":true,\"productId\":\"pro.monthly.cny.149\"}");

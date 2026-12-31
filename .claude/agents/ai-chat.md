@@ -47,12 +47,13 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 
 **专题能力**
 
-- `document-output.md`：新建文件落点、`write_docx`、批量文书、`doc_start_stream`、等待组件、`EDITOR_BOOTING`、修订边界、法律意见书与收尾补检、AI 版本操作。红线：要用户下载组件的工具必须走 `sendComponentRequiredAction`；没写成绝不回成功；`file_change` 不按名字反查文件；失败提示不写「停止当前思路 / 换条路」；缺证时正文本身要限定；新建文件先查空间再写；撤销与清理只动本次写出的字节；新增「定名后写盘」的路径先 `claimPath`。
+- `document-output.md`：新建文件落点、`write_docx`、批量文书、`doc_start_stream`、等待组件、`EDITOR_BOOTING`、修订边界、法律意见书与收尾补检、AI 版本操作。红线：要用户下载组件的工具必须走 `sendComponentRequiredAction`；没写成绝不回成功；`file_change` 不按名字反查文件；失败提示不写「停止当前思路 / 换条路」；缺证时正文本身要限定；新建文件先查空间再写；撤销与清理只动本次写出的字节；新增「定名后写盘」的路径先 `claimPath`；AI 写整份新文件要接 `AigcFileLabels`（见 `ref/ai-doc-bridge/streaming-and-new-files.md`）。
 - `legal-sources.md`：法规与案例检索、法宝失败处置、法源不可用收口、企业数据、CourtListener、期限计算。红线：日历只放确定日期（`dateBasis` + `dateSource`，COMPUTED 必须真算过）；覆盖不全写下限或「无法确定」、不写 0%；法源失败不许说成已核实；算式复核宁可漏报，不许把对的金额「更正」掉；法条 / 利率没有出处只提醒「未核实」，不改正文、文件里有的绝不标。
 - `reference-sources.md`：`ref_*` 参考来源、跨窗格下发、随手工作区跨项目只读调取。红线：参考材料正文一个字不进日志；OCR 失败不当正文；跨窗格写入必须带 origin；窗格心跳里的 `conversationId` 必须过 `canUseConversation`；只改用户要求的那一份。
 - `ppt.md`：AI PPT 生成流程、出图模型、失败与缺页提示。红线：只做结构回读不得声称已视觉验收。
 - `standing-instructions.md`：交办（文件夹触发、定时、草稿、额度与上限）。红线：读不到的文件要报告、不跳过；读正文先过闸；过程话绝不当草稿；测试构造器并存时给生产构造器标 `@Autowired`；违约金 / 利息的金额提醒绝不写进草稿正文或修订建议的改动；交办运行不读记忆文档。
 - `assistant-and-dates.md`：助理、手机个人助理、消息助手、`UserClock`、`DateFacts`。红线：云备份同意不等于 AI 处理同意；服务器不用 `ZoneId.systemDefault()` / `LocalDate.now()` 算用户的今天；日期事实由代码给，绝不改写模型回答、不推年份（唯一例外：写着年份的日期后面括号里的星期，`WeekdayFix`）；普通对话绝不 `arm` `FileReadLedger`；跨项目读的工具过 `ToolFileGuard`；docx 渲染前先调 `DocxImagePolicy.apply`；助理不能自己存或删记忆；交办按确认卡上写的模型运行，本站没有就按 `MODEL_GONE` 暂停、不换模型。
+- `default-assistant-duplicates.md`：默认助理创建入口、数据库锁、只读重复计数和保留内容的处理。红线：锁后重读不复用 H2 旧结果；不通过删除助理消除重复。
 - `remote-turn.md`：手机 / 网页远程发起的一轮只读。红线：标记跟轮次走，不放会话能力；`RemoteTurnPolicy.READ_ONLY_TOOLS` 默认拒绝，加工具前看实现，不只看 `@ToolMeta`；下发与执行两处都拦；名单内工具往下一层的来源（插件、配置的 MCP、本机程序）也不许进，跨线程要显式传标记；远程的回答不算同意付费或上传。
 - `self-healing.md`：Harness² 自愈、证据挑战、自进化。红线：运行期噪音不写进用户记忆；`payloadJson` 不加 `@Lob`；隐藏的技能目录不被导入覆盖；学到的只留在当前案件，不自动写个人记忆、不自动升格技能，写不进本案就不学；没有 `projectId` 的旧规则不能改存本案。
 
@@ -179,6 +180,7 @@ ChatInterface.handleSubmit（~:927）→ useAgentStream.sendMessage（确保 SSE
   内部一致性错误的 SSE 载荷带 `LlmErrorClassifier.INTERNAL_ERROR_MARKER`（`AI_INTERNAL_ERROR`），
   前端 `useAgentStream` 据此换成人话（`agentStream.internalErrorNotice`，两套 locale 成对）——
   这个标记**不由 `classify()` 产出**，是编排器直接拼的，别往 `Kind` 枚举里加。
+- **已流出的正文一律经 `foldShownText` 并进执行日志（#3050 B5）**：十条纠正轮（声称做了、列事项、全文结论、文件覆盖、记住、法源、算式、写后核对、补汇报、改语言）与原生 / XML 工具轮（`toolRoundLead` 去掉模型自写的调用）都在分支开头调它：追加到执行日志、清流式缓冲、作废 `savedContent`。增量保存直接存 `executionLog`，于是实时流、增量保存、空末轮与取消落库同一顺序、各出现一次。新增纠正轮照此调用，别只 append 不清 `savedContent`（空末轮会退回旧保存，丢掉刚流出的正文）。回归 `AgentOrchestratorInboxTest` 的 `textShownBefore*` / `textBefore*ToolCall*`；意见书收尾补检的续轮与原生 LENGTH / XML 未闭合 tool_code 的纠正轮同样先 fold。工具轮里停机（ask_user、等组件）只存 `executionLog`（引导语已在日志里，再拼一次就重复）。**恢复内容与保存缓冲分开**：`RunGuard.recoveryContent` 是 state_recovery 的 `content`（Office/WPS 窗格只读它，旧窗格不用升级），整轮累积，只在 `startAssistantSegment` 清空，fold 不清；重启检查点另存 `recoveryContent`（旧检查点退回 `streamContent`）。各调用点清什么、存什么的表在 #3031 的 PR 描述里。回归另见 `AgentOrchestratorShownTextTest`、`AgentOrchestratorReviewCounterexampleTest`。
 - **一个字都没出就失败也要落库（dev-board#2320）**：正文与执行日志都空时，`finishWithError` 落 `AiFailureNotices` 的本地化提示
   （`backend/src/main/resources/i18n/ai-failure-notices.json`，20 语种，与前端 `agentStream.*Notice` / `errors.*` 逐字相同，
   `frontend/tests/chat/saved-failure-notice.test.mjs` 守着；改前端那几条文案要同步这份 JSON）。**不带中断标记**：没有可接着写的正文，
@@ -332,8 +334,7 @@ ChatInterface.handleSubmit（~:927）→ useAgentStream.sendMessage（确保 SSE
   **新增失败返回必须以 `Error` 或「错误」开头**，别写成「XX 失败：…」——判据看不见。
   反过来也别改成按包含匹配：合同正文里出现「失败」「违约」是家常便饭，误判成失败比漏判更糟
   （回归用例 `ToolFailureClassificationTest` 把这条也钉住了）。
-  **`GatewayException` 的 `unavailable()` 文案刻意没加标记**：`Kind.BUDGET_EXCEEDED`
-  按设计「是可恢复的确认，不是失败」，一并标成失败会误伤它——要动先想清楚这一档。
+  **`GatewayException` 在法宝工具里分三档（dev-board#3047）**：上游/平台故障（5xx、超时、不可达、未开放）与无错误标记的法宝 900001 积分耗尽返回 `Error: [pkulaw_unavailable]`；账户受阻（未登录、登录失效、余额不足）经 `ToolRegistry.accountActionResult` 发 `account_action_required` 并回 `LegalTools.accountBlocked`（带 `[pkulaw_unavailable]` 触发未核实与本轮下线，刻意不带 `Error` 前缀以免计入连续失败纠正）；仅 `BUDGET_EXCEEDED` / `BAD_REQUEST` 保留中英软跳过文案（不带 `Error` 前缀，不算出处）。
   **现在有源码扫描守着**（dev-board#1065 T-11）：`ToolFailureClassificationTest.everyFailureLiteralReturnedByAToolCarriesTheMarker`
   扫 `tools/*.java` 的每个 return，按顶层三元拆分支，分支以字面量 / `String.format(` / `LangText.of(` / 「变量 + 字符串」开头、
   且任一字面量含「失败」「出错」时，第一个字面量必须以 `Error` 或 `错误` 开头（`errorOf(...)` 这类帮手函数交给它自己的 return 去查）。

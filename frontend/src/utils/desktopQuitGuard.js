@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Pause model/tool writes first; only then can editor saves form an exit barrier.
-export function createDesktopQuitGuard({ prepare, abort, flush, confirm, progress, errorText,
+// leaveUnsaved(editors): asked when documents cannot be saved; true = leave without them (dev-board#3139).
+export function createDesktopQuitGuard({ prepare, abort, flush, confirm, leaveUnsaved, progress, errorText,
   now = Date.now, timeoutMs = 50000, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   let generation = 0
   let pending = null
@@ -41,6 +42,24 @@ export function createDesktopQuitGuard({ prepare, abort, flush, confirm, progres
           if (await progress(stage) === false) throw Object.assign(new Error(errorText('cancelled')), { cancelled: true })
           checkCancelled()
         }
+        // Editors the user chose to leave unsaved in this attempt only; anything else still blocks the quit.
+        const given = new Set()
+        const cancelled = () => Object.assign(new Error(errorText('cancelled')), { cancelled: true })
+        /** Returns true when the user was asked: the wait is not part of the save deadline, and saves need another look. */
+        const settleUnsaved = async (result) => {
+          if (!result.failed) return false
+          const unsaved = result.unsaved || []
+          // Something that cannot be named cannot be given up knowingly
+          if (!leaveUnsaved || unsaved.length < result.failed) throw new Error(errorText(saveFailedKey(result)))
+          const asking = unsaved.filter(editor => !given.has(editor))
+          if (!asking.length) return false
+          await report('confirming')
+          const leave = await leaveUnsaved(asking)
+          checkCancelled()
+          if (!leave) throw cancelled()
+          for (const editor of asking) given.add(editor)
+          return true
+        }
         try {
           await report('pausing')
           while (true) {
@@ -51,7 +70,8 @@ export function createDesktopQuitGuard({ prepare, abort, flush, confirm, progres
             } catch (error) {
               // 本机服务停了：没有任务能停在半路，照常检查哪些没存上，按实际情况说
               if (!reached && serviceUnreachable(error)) break
-              throw error
+              // A bare { errMsg } has nothing to show, and it is not about documents
+              throw error?.message ? error : new Error(errorText('timeout'))
             }
             reached = true
             busy = !(state && state.running === 0 && state.suspended === 0)
@@ -62,20 +82,22 @@ export function createDesktopQuitGuard({ prepare, abort, flush, confirm, progres
           await report('saving')
           const result = await flush()
           check()
-          if (result.failed) throw new Error(errorText(saveFailedKey(result)))
+          await settleUnsaved(result)
           if (confirm) {
             await report('confirming')
-            const accepted = await confirm({ isCurrent: () => current === generation })
+            const accepted = await confirm({ isCurrent: () => current === generation, offline: !reached })
             checkCancelled()
-            if (accepted === false) throw Object.assign(new Error(errorText('cancelled')), { cancelled: true })
+            if (accepted === false) throw cancelled()
             // Reading and choosing a version action is not part of the save deadline.
             // Recheck saves before ACK in case the confirmation itself edited a file.
-            started = now()
-            await report('saving')
-            // final：最后一道。这时还有没存上的就不能放行（dev-board#2954 复审 A-1）
-            const finalSave = await flush({ final: true })
-            check()
-            if (finalSave.failed) throw new Error(errorText(saveFailedKey(finalSave)))
+            // final：最后一道。这时还有没存上的就不能放行（dev-board#2954 复审 A-1），除非他明确选了不保存
+            let finalSave
+            do {
+              started = now()
+              await report('saving')
+              finalSave = await flush({ final: true })
+              check()
+            } while (await settleUnsaved(finalSave))
           }
           return { ok: true }
         } catch (error) {
@@ -102,17 +124,22 @@ const serviceUnreachable = (error) => {
 const saveFailedKey = ({ failed, profile = 0 }) => (!profile ? 'saveFailed' : profile < failed ? 'saveFailedBoth' : 'saveFailedProfile')
 
 const workbenches = new Map()
-/** profile：这一处存的是案件信息，不是文档 */
+/** profile：这一处存的是案件信息，不是文档。save 返回的 unsaved 是没存上的编辑器，退出时据此点名 */
 export function registerQuitSave(owner, save, { profile = false } = {}) { workbenches.set(owner, { save, profile }) }
 export function unregisterQuitSave(owner) { workbenches.delete(owner) }
 export async function flushQuitWorkbenches(options) {
   let failed = 0
   let profileFailed = 0
+  const unsaved = []
   for (const { save, profile } of workbenches.values()) {
     let count
-    try { count = (await save(options)).failed || 0 } catch (_) { count = 1 }
+    try {
+      const result = await save(options)
+      count = result.failed || 0
+      if (result.unsaved) unsaved.push(...result.unsaved)
+    } catch (_) { count = 1 }
     failed += count
     if (profile) profileFailed += count
   }
-  return profileFailed ? { failed, profile: profileFailed } : { failed }
+  return { failed, ...(profileFailed ? { profile: profileFailed } : {}), ...(unsaved.length ? { unsaved } : {}) }
 }

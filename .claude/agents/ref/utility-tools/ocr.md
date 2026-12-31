@@ -31,7 +31,7 @@
   逐行拼出（子图之间空一行），raw 无分块才退回 `content`；`raw` 原样保留。截图摘录、AI 读扫描件、
   右键导出同时受益。不改请求参数、不增调用次数。回归 `OcrLineBreaksTest`。
   阿里云把千分位写成全角「4，200，000」：凡读阿里云文字处（`lines`、`AliyunLayoutReader` 的段落与单元格、
-  可搜索 PDF 文字层）一律过 `OcrResult.digitGroups`，只改「数字，三位数字」里的逗号。回归 `OcrDigitGroupingTest`。
+  可搜索 PDF 文字层）一律过 `OcrResult.digitGroups`（逐行处再过 `commas`，见下），只改「数字，三位数字」里的逗号。回归 `OcrDigitGroupingTest`。
   **保留版式的 Word / 可搜索 PDF（tutorial-series#155 第二期）**：右键子菜单后两项，
   `FileOcrService.Output.LAYOUT_DOCX / SEARCHABLE_PDF` → `OcrExportService`。云端走同一扣费点
   `recognizeGeneral(base64, layout=true)`：两档同一白名单（`AliyunOcrClient.buildRequest` 与官网
@@ -40,7 +40,18 @@
   旧网关会忽略 layout，于是第 1 页识别后立即检查坐标、缺失即 `layout_unsupported` 停整批（只扣这一页）。
   版面重建 `AliyunLayoutReader`：阿里云自带的 paragraphInfo 在双栏页会把左右两栏同一行拼成一段，
   块顺序也是左右交错——阅读顺序只能按坐标自己做（找栏间空隙需≥3 对并排行；跨栏行/表格/单侧孤立行切带，
-  带内先左栏后右栏）。印章：剔除落在章内且与章识别文字吻合的块；章图只留红色像素（否则章下印刷字重影），
+  带内先左栏后右栏）。
+  **分段看本页自己的行距，不看外接框间隙**：扫描稍有歪斜，长行的外接框就变高、短行与它的间隙就变大，段尾「确认。」「元。」
+  曾被当成新段并加粗成小标题。现在用每行左上角算行距，与本页「上一行写满且没收尾」的行对比较，明显更大才分段；
+  上一行没写满时先估本行第一个词放不放得下。反过来，上文已收尾、本行是编号条目或短标签的，行距不变也要分开。
+  改阈值必须同时跑 `AliyunLayoutParagraphTailTest`（三份真实返回 + 两档行距的反例：标题、「附件：」、落款、日期、列表末项、表格短格）。
+  行距**按字号量**（小字附注有自己的行高与行距，不能拿正文的比）；上一行已说完（含右引号、「; and」）时，行首是
+  「1.1」「(a)」「Article 1」这类编号就另起一段，留白超过一成行宽也另起一段。金额「1.2 万元」、引用「第三条明确…」
+  「No.|1.2」不算编号。没有编号、段距又只多几个像素的单行条款仍会并在一起，坐标上分不出来。回归 `AliyunLayoutClauseSplitTest`。
+  **标题与称呼**：行高 ≥1.4 倍正文，或居中、较短且 ≥1.2 倍（英文字母占的行高小）算标题；「致：」「To:」开头一律按正文，不加粗。
+  **逗号**：`OcrResult.commas` 在千分位之外，只把整行没有中日韩文字的英文行里、前后都是半角字符的「，」换成半角；
+  行尾的逗号看下一行。中文行的逗号不动。回归 `AliyunLayoutTitleAndCommaTest`。
+  印章：剔除落在章内且与章识别文字吻合的块；章图只留红色像素（否则章下印刷字重影），
   锚定到它压着的段落（positionV relativeFrom=paragraph），重排后跟着签名走。`LayoutDocxWriter`
   **刻意不跑 `DocxStyleHelper.applyProfile`**（会重置纸张、给标题自动编号、重排表格）。本地档
   `MineruLayoutReader` 把 MinerU markdown（含 HTML 表格的 rowspan/colspan）映射到同一 `OcrLayout`。
@@ -52,11 +63,15 @@
   本地失败返回 `local_failed`，前端以同一勾选式告知询问是否本批改用云端（请求带 `route:"cloud"`，仍需同意版本）。
   **右键路径要自己拉起本地服务（0.79.0 真机复测）**：后端只判组件已装就选本地，但工作台里只有
   AI 工具/组件面板会 `host.services.ensure`；宿主 mixin 在批处理开始前尽力 ensure `pptx-service` 与
-  `mineru-service`（未装立即 disabled、不下载），否则每份都 `local_failed` 并劝用户改云端。
+  `mineru-service`（未装立即 disabled、不下载），否则每份都 `local_failed` 并劝用户改云端。拉起期间 `explorerOcr.starting` 为真，
+  进度条写「正在启动识别组件」，此时可取消，取消后不再启动第二个服务。
   发布版 MinerU 会输出跨空行的 `<details><summary>seal</summary>…</details>`（章面 OCR 乱码），
   `MineruLayoutReader` 整块丢弃、保留章图；以标签开头的其它块只取文本（夹具 `mineru-packaged.md`）。
   识别结果按文件内容 SHA-256 缓存在 `storage.local.root-path/.ocr-cache`（`OcrResultCache`，300 条），
-  两种导出只识别、只计费一次；无坐标的结果不入缓存。回归：`AliyunLayoutReaderTest`（真实返回夹具
+  两种导出只识别、只计费一次；无坐标的结果不入缓存。**结果跟着案卷删（dev-board#3063）**：每个用到它的案卷在
+  `.ocr-cache/used-by/<案卷编号>/` 下有一个同名空文件；删案卷时 `ProjectCleanupService` 叫 `OcrExportService.forgetProject`，
+  没有别的案卷在用的一起删，没删成每分钟再试。每天 `sweepRecognizedText` 再核一遍，删掉案卷已不在的，
+  以及旧版本留下、认不出案卷、30 天没用过的。新增读写缓存的地方必须带案卷编号。回归：`AliyunLayoutReaderTest`（真实返回夹具
   `src/test/resources/ocr/`）、`LayoutDocxWriterTest`、`SearchablePdfWriterTest`、`MineruLayoutReaderTest`、
   `OcrExportServiceTest`、`FileOcrServiceExportTest`、`OcrLayoutRequestTest`、`OcrResultCacheTest`；
   前端 `npm run test:explorer-ocr`；pptx-service `backend/tests/unit/test_ocr_layout.py`。

@@ -54,15 +54,19 @@ export default {
     "ACCESS": "Accès refusé"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Réattribuer l’examen de conflit",
+    "FIRM_WORKFLOW_WITHDRAWN": "Retirer la demande de conflit",
     "LOGIN": "Connexion",
     "LOGIN_FAILED": "Connexion",
     "DEVICE_TOKEN_ISSUED": "Appareil connecté (jeton d’appareil émis)",
     "DEVICE_TOKEN_REVOKED": "Jeton d’appareil révoqué",
     "PROJECT_SHARED": "Projet ajouté à la bibliothèque de dossiers",
     "PROJECT_CHECKOUT": "Dossier téléchargé pour la première fois sur un appareil",
+    "PROJECT_DELETED": "Projet supprimé",
     "PROJECT_MEMBER_ADDED": "Membre ajouté au projet",
     "PROJECT_MEMBER_REMOVED": "Membre retiré du projet",
     "PROJECT_MEMBER_ROLE_CHANGED": "Rôle d’un membre du projet modifié",
+    "PROJECT_OWNER_CHANGED": "Responsable du projet modifié",
     "CLIENT_INVITE_ISSUED": "Code d’accès client émis",
     "CLIENT_PORTAL_LOGIN": "Connexion au portail client",
     "CLIENT_PORTAL_CHAT_JOINED": "Le client a rejoint le chat du projet dans le portail",
@@ -90,6 +94,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Clé de compte révoquée"
   },
   "detail": {
+    "reviewerChanged": "Examinateur remplacé : {from} → {to}",
+    "reviewWithdrawn": "Demande retirée ; ancien examinateur : {from}",
     "sep": "; ",
     "roleChanged": "Modifié de {from} à {to}",
     "role": "Rôle : {role}",

@@ -64,6 +64,7 @@ export default {
   "fileMoveOccupied": "このファイルは使用中の可能性があるため、移動できませんでした",
   "filesMoveOccupiedCount": "{count} 件のファイルが使用中の可能性があるため、移動できませんでした",
   "ocrProgress": "認識中 {index}/{total}",
+  "ocrStartingEngine": "ローカルの認識コンポーネントを起動中…",
   "ocrCancel": "キャンセル",
   "ocrCancelling": "キャンセル中…",
   "ocrBatchBusy": "別の認識処理が実行中です。完了を待つかキャンセルしてください",

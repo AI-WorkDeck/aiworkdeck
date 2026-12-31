@@ -793,6 +793,9 @@ class AgentOrchestratorInboxTest {
     }
 
     private static final String LATE_ZH = "文中有的违约金或利息金额，在能读到的文件里没有找到，可能是 AI 算的，请核对后再用。";
+    private static final String UNFINISHED_ZH = "文中有的违约金或利息金额，没有在这次读到的内容里找到，可能是 AI 自己算的；项目里还有文件没有查完，请核对后再用。";
+    private static final String UNFINISHED_EN = "Some penalty or interest amounts were not found in what was read this time and may have been calculated by AI. Some files in the project have not been checked yet. Please check the amounts before use.";
+    private static final String NO_MATTER_ZH = "文中有的违约金或利息金额，没有在这次读到的内容里找到，可能是 AI 自己算的，请核对后再用。";
     private static final String LATE_EN = "Some penalty or interest amounts were not found in the files that could be read and may have been calculated by AI. Please check them before use.";
 
     /**
@@ -812,8 +815,8 @@ class AgentOrchestratorInboxTest {
                 .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage")).toList();
         Object[] last = saves.get(saves.size() - 1).getArguments();
         assertEquals(shown, last.length < 8 ? "" : last[7], "shown and stored must be the same sentence");
-        for (var save : saves) assertFalse(save.getArgument(4, String.class).contains("能读到的文件里") || save.getArgument(4, String.class).contains("were not found in the files"), "never part of the answer");
-        for (String e : sseEvents) if (!e.startsWith("bubble_end:")) assertFalse(e.contains("能读到的文件里") || e.contains("were not found in the files"), e);
+        for (var save : saves) assertFalse(save.getArgument(4, String.class).contains("能读到的文件里") || save.getArgument(4, String.class).contains("这次读到的内容里") || save.getArgument(4, String.class).contains("were not found in"), "never part of the answer");
+        for (String e : sseEvents) if (!e.startsWith("bubble_end:")) assertFalse(e.contains("能读到的文件里") || e.contains("这次读到的内容里") || e.contains("were not found in"), e);
         return shown;
     }
 
@@ -852,7 +855,7 @@ class AgentOrchestratorInboxTest {
         return matter;
     }
 
-    /** dev-board#2810：回答里有文件里找不到的违约金金额，收尾时另给一句并点出金额；只写了比率、天数或本金的不给；查文件出错、没查完就不说。 */
+    /** dev-board#2810：回答里有文件里找不到的违约金金额，收尾时另给一句并点出金额；只写了比率、天数或本金的不给；查文件出错、没查完也要提醒，说清还有文件没查完。 */
     @Test
     void aChatAnswerWithALateChargeNotFoundInTheFilesGetsTheNotice() {
         String zh = lateChargeTurn("lc-zh", "欠租情况怎么样", matterWith(true), AiMessage.from("逾期违约金截至今天约2,265元（10月1,215元 + 11月750元 + 12月300元）"));
@@ -864,9 +867,114 @@ class AgentOrchestratorInboxTest {
         AiMessage answer = AiMessage.from("违约金合计2,265元。");
         var broken = mock(com.checkba.service.assignment.MatterAmounts.class);
         when(broken.of(any(), any(), anyBoolean(), anyBoolean())).thenThrow(new IllegalStateException("disk"));
-        assertEquals("", lateChargeTurn("lc-broken", "欠租情况怎么样", broken, answer), "the files could not be checked: say nothing");
+        assertEquals(UNFINISHED_ZH + "（指：2,265元）", lateChargeTurn("lc-broken", "欠租情况怎么样", broken, answer), "the files could not be checked: still an amount the AI worked out");
         assertEquals(LATE_ZH + "（指：2,265元）", lateChargeTurn("lc-one", "欠租情况怎么样", matterWith(true), answer));
-        assertFalse(lateChargeTurn("lc-unclear", "欠租情况怎么样", matterWith(false), answer).contains(LATE_ZH), "not every file was looked at: say nothing");
+        assertEquals(UNFINISHED_ZH + "（指：2,265元）", lateChargeTurn("lc-unclear", "欠租情况怎么样", matterWith(false), answer), "not every file was looked at: still an amount the AI worked out");
+        assertEquals(UNFINISHED_EN + " (Amounts: RMB 2,265.)", lateChargeTurn("lc-unclear-en", "how is the rent", matterWith(false), AiMessage.from("Late charges to date come to RMB 2,265.")));
+        assertEquals("", lateChargeTurn("lc-unclear-found", "欠租情况怎么样", matterWith(false, "2265"), answer), "found before the time ran out: it has a source");
+    }
+
+    /** 0.99.0 实录：金额在前一段，后面又起了一轮，最后一段没有金额；工具轮里先说的金额也一样。律师看到的是整段，提醒要在。 */
+    @Test
+    void anAmountShownInAnEarlierRoundStillGetsTheNotice() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        AiMessage withTool = AiMessage.from("违约金合计30,660元。我再核对一下。", List.of(tool("calculate", "c")));
+        assertEquals(LATE_ZH + "（指：30,660元）", lateChargeTurn("early-tool", "每个月的违约金是多少", matterWith(true), withTool, AiMessage.from("以上就是结果。")));
+        assertEquals("", lateChargeTurn("early-tool-found", "每个月的违约金是多少", matterWith(true, "30660"), withTool, AiMessage.from("以上就是结果。")));
+        // 口头说建好了、其实没建：纠正一轮，金额只在被纠正的那一段里
+        int before = modelRequests.size();
+        assertEquals(LATE_ZH + "（指：30,660元）", lateChargeTurn("early-nudge", "新建一份催款函文件，再算一下违约金", matterWith(true),
+                AiMessage.from("已新建文件《催款函》。违约金合计30,660元。"), AiMessage.from("催款函没有建成，请稍后再试。")));
+        assertEquals(2, modelRequests.size() - before, "the corrective round must have run");
+    }
+
+    /** 停下来问律师、等审批时，前面已经给出的金额照样提醒。 */
+    @Test
+    void anAmountBeforeAQuestionGetsTheNotice() {
+        assertEquals(LATE_ZH + "（指：30,660元）", lateChargeTurn("ask-amount", "违约金是多少", matterWith(true),
+                AiMessage.from("按全部未付算，违约金合计30,660元。<question>哪几个月没有付？</question>")));
+    }
+
+    /** 金额只写在 ask_user 问题卡上（问题、选项、选项说明），卡片外一个字也没有：照样提醒。选项里只写一个金额，说的是什么在问题里。 */
+    @Test
+    void anAmountOnlyInTheQuestionCardGetsTheNotice() {
+        when(tools.isReadOnlyTool("ask_user")).thenReturn(true);
+        when(tools.execute(eq("ask_user"), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        assertEquals(LATE_ZH + "（指：30,660元）", askTurn("card-question", matterWith(true), "按全部未付算，违约金合计30,660元。请问哪几个月没有付？", "9月到11月", ""));
+        assertEquals(LATE_ZH + "（指：30,660元）", askTurn("card-option", matterWith(true), "违约金按哪个数写？", "30,660元", ""));
+        assertEquals(LATE_ZH + "（指：30,660元）", askTurn("card-description", matterWith(true), "哪几个月没有付？", "全部未付", "违约金合计30,660元"));
+        assertEquals("", askTurn("card-found", matterWith(true, "30660"), "违约金按哪个数写？", "30,660元", ""), "written in a file");
+        assertEquals("", askTurn("card-other", matterWith(true), "哪几个月没有付？", "全部未付", "欠付租金合计84,000元"), "not a late charge");
+    }
+
+    private String askTurn(String key, com.checkba.service.assignment.MatterAmounts matter, String question, String label, String description) {
+        String args = cn.hutool.json.JSONUtil.createObj().set("question", question).set("options", List.of(
+                Map.of("label", label, "description", description), Map.of("label", "先不写", "description", ""))).toString();
+        return lateChargeTurn(key, "帮我算一下", matter, AiMessage.from(List.of(ToolExecutionRequest.builder().id("q").name("ask_user").arguments(args).build())));
+    }
+
+    /** 前面已经给出金额，最后一轮却没有正文：照样提醒，也存得下来，而且不动已经存好的正文。 */
+    @Test
+    void anAmountFollowedByAnEmptyLastRoundGetsTheNotice() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        AiMessage withTool = AiMessage.from("违约金合计30,660元。我再核对一下。", List.of(tool("calculate", "c")));
+        AiMessage empty = AiMessage.from(List.of(tool("final", "f")));
+        assertEquals(LATE_ZH + "（指：30,660元）", lateChargeTurn("empty-tool", "违约金是多少", matterWith(true), withTool, empty));
+        var saved = mockingDetails(messageService).getInvocations().stream().filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class)).toList();
+        assertTrue(saved.get(saved.size() - 1).contains("违约金合计30,660元。我再核对一下。"), saved.toString());
+        assertEquals(saved.get(0), saved.get(saved.size() - 1), "the stored text stays as it was");
+        assertEquals("", lateChargeTurn("empty-found", "违约金是多少", matterWith(true, "30660"), withTool, empty));
+        // 前一段还没存过（口头说建好了、被纠正一轮），纠正后的那一轮又没有正文
+        assertEquals(LATE_ZH + "（指：30,660元）", lateChargeTurn("empty-nudge", "新建一份催款函文件，再算一下违约金", matterWith(true),
+                AiMessage.from("已新建文件《催款函》。违约金合计30,660元。"), empty));
+    }
+
+    /** 不在项目里的对话：照样提醒，不提项目里的文件。 */
+    @Test
+    void aChatOutsideAMatterGetsTheNoticeWithoutMentioningProjectFiles() {
+        orchestrator.matterAmounts = matterWith(true);
+        var guard = new AgentOrchestrator.RunGuard("outside", "r", 0L);
+        String note = org.springframework.test.util.ReflectionTestUtils.invokeMethod(orchestrator, "sourceNotice", "outside", (String) null, guard, "违约金合计2,265元。", false);
+        assertEquals(NO_MATTER_ZH + "（指：2,265元）", note);
+    }
+
+    /** 律师自己写过的金额，AI 照着复述不提醒；更早对话里、已经不在上下文里的也算。AI 自己以前说的不算。 */
+    @Test
+    void anAmountTheLawyerWroteEarlierGetsNoNotice() {
+        AiMessage answer = AiMessage.from("违约金合计2,265元。");
+        for (String said : List.of("违约金2265元对吗", "违约金 ２，２６５ 元对吗", "违约金0.2265万元对吗"))
+            assertEquals("", lateChargeTurn("own-" + said.hashCode(), said, matterWith(true), answer), said);
+        when(messageService.listHistoryForAssembly(CONV)).thenReturn(List.of(new com.checkba.repository.ProjectAiMessageRepository.HistoryLine("USER", "对方认可违约金2265元")));
+        assertEquals("", lateChargeTurn("own-earlier", "再说一遍", matterWith(true), answer));
+        when(messageService.listHistoryForAssembly(CONV)).thenReturn(List.of(new com.checkba.repository.ProjectAiMessageRepository.HistoryLine("ASSISTANT", "违约金2265元")));
+        assertEquals(LATE_ZH + "（指：2,265元）", lateChargeTurn("own-assistant", "再说一遍", matterWith(true), answer));
+    }
+
+    /** 文件里原样写着的金额，写法不同不误报。 */
+    @Test
+    void anAmountWrittenDifferentlyInTheFileGetsNoNotice() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        for (String file : List.of("违约金30000元", "违约金30,000.00元", "违约金３０，０００元", "违约金3万元", "违约金叁万元整", "违约金 30 000 元")) {
+            when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(file, null, true));
+            for (String said : List.of("合同约定违约金30,000元。", "合同约定违约金3万元。", "合同约定违约金３００００元。"))
+                assertEquals("", lateChargeTurn("same-" + file.hashCode() + said.hashCode(), "违约金怎么约定的", matterWith(false),
+                        AiMessage.from(List.of(tool("extract_file_text", "f"))), AiMessage.from(said)), file + " / " + said);
+        }
+    }
+
+    /** 程序附上的文件清单、列目录工具的结果只有编号、名称和大小，不是金额的出处。 */
+    @Test
+    void fileListsAreNotASource() {
+        AiMessage answer = AiMessage.from("违约金合计2,265元。");
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("甲.docx (id: 2265)", null, true));
+        assertTrue(lateChargeTurn("list-tool", "违约金是多少", matterWith(true), AiMessage.from(List.of(tool("doc_list_project_files", "l"))), answer).startsWith(LATE_ZH));
+        doAnswer(inv -> new ArrayList<ChatMessage>(List.of(UserMessage.from(inv.getArgument(2) + "\n<project_files>\n- 甲.docx（id=2265）\n</project_files>"))))
+                .when(assembler).assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        assertTrue(lateChargeTurn("list-note", "违约金是多少", matterWith(true), answer).startsWith(LATE_ZH));
     }
 
     /** 律师自己说的、案件别的文件里有的，都不补；数是计算器算的，照补。 */
@@ -936,6 +1044,474 @@ class AgentOrchestratorInboxTest {
         assertEquals("", lawTurn("law-official", said, matterWith(true), official, answer));
         system("rules <active_document name=\"合同.docx\"><![CDATA[依照《民法典》第五百八十五条]]></active_document>");
         assertEquals("", lawTurn("law-open", said, matterWith(true), answer));
+    }
+
+    /** PR #2872 复核必改：余额用完、没登录、登录失效时，get_law_article 没查到法条，回答未标或写「经核实」必须补一轮，且不算出处、本轮下线法宝工具。 */
+    @Test
+    void blockedAccountGetLawArticleTriggersCorrectionRoundAndDisablesPkulawTools() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.getAllSpecifications(any(), any())).thenReturn(
+                List.of("get_law_article", "law_search", "search_web").stream()
+                        .map(name -> ToolSpecification.builder().name(name).description(name).build()).toList());
+        String args = "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}";
+        AiMessage call = AiMessage.from(List.of(ToolExecutionRequest.builder().id("g").name("get_law_article").arguments(args).build()));
+
+        int n = 0;
+        for (var kind : List.of(com.checkba.service.platform.GatewayException.Kind.NO_CREDITS,
+                com.checkba.service.platform.GatewayException.Kind.NOT_CONNECTED,
+                com.checkba.service.platform.GatewayException.Kind.UNAUTHORIZED)) {
+            var channel = mock(com.checkba.service.legal.PkulawChannel.class);
+            when(channel.callTool(anyString(), anyString(), anyMap()))
+                    .thenThrow(new com.checkba.service.platform.GatewayException(kind, "synthetic"));
+            ToolRegistry realRegistry = new ToolRegistry(
+                    List.of(new com.checkba.service.ai.tools.LegalTools(null, channel, null)),
+                    new PluginService(), new ClientCapabilityService());
+            org.springframework.test.util.ReflectionTestUtils.setField(realRegistry, "sseEmitterService", mock(SseEmitterService.class));
+            realRegistry.init();
+            ToolRegistry.ToolResult realResult = realRegistry.execute("get_law_article", args, new com.checkba.service.ai.tools.ToolContext(1L, "blocked-real", 7L, null));
+            when(tools.execute(eq("get_law_article"), any(), any())).thenReturn(realResult);
+
+            for (String draft : List.of(
+                    "按《民法典》第585条可以酌减。",
+                    "经核实，按《民法典》第585条可以酌减。",
+                    "经核实，按《民法典》第585条可以酌减（其他条文未核实）。")) {
+                int reqBefore = modelRequests.size();
+                int offeredBefore = modelToolNames.size();
+                String note = lawTurn("blocked-" + kind.name() + "-" + n++, "违约金会不会被调低", matterWith(true),
+                        call, AiMessage.from(draft), AiMessage.from("补充说明：《民法典》第585条未核实。"));
+                assertEquals(3, modelRequests.size() - reqBefore,
+                        "余额/登录受阻后回答「" + draft + "」必须触发补标一轮（kind=" + kind + "）");
+                assertTrue(modelRequests.get(modelRequests.size() - 1).stream()
+                        .anyMatch(m -> m instanceof UserMessage && text(m).contains("未核实")),
+                        "补标提醒应注入模型上下文（kind=" + kind + "）");
+                List<String> afterCallOffered = modelToolNames.get(offeredBefore + 1);
+                assertFalse(afterCallOffered.contains("get_law_article"),
+                        "受阻后本轮不应再下发 get_law_article: " + afterCallOffered);
+                assertFalse(afterCallOffered.contains("law_search"),
+                        "受阻后本轮不应再下发 law_search: " + afterCallOffered);
+                // 即使模型在补标轮之后原答案没标，账本里也不能把没查到的条文当出处
+                assertTrue(FileReadLedger.legal(CONV) != null
+                        && LegalSourceCheck.find("按《民法典》第585条可以酌减。").stream()
+                                .noneMatch(i -> LegalSourceCheck.known(i, FileReadLedger.legal(CONV), Map.of())),
+                        "没查到的条文不能记成出处（kind=" + kind + "）");
+                assertNotNull(note);
+            }
+        }
+
+        // 对照：正常查到时不补一轮、不误标
+        when(tools.execute(eq("get_law_article"), any(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。", null, true));
+        int reqBefore = modelRequests.size();
+        String okNote = lawTurn("blocked-normal", "违约金会不会被调低", matterWith(true),
+                call, AiMessage.from("按《民法典》第585条可以酌减。"));
+        assertEquals(2, modelRequests.size() - reqBefore, "正常查到不应触发补标轮");
+        assertEquals("", okNote, "正常查到不应误标未核实");
+    }
+
+    /** PR #2872 追加复核：一开始就没登录时法宝工具整组隐藏，一次查询也没发生，凭记忆引用法条（含「经核实」/英文）必须标未核实并说明原因；没引法条、文件已有或正常查到不误标。 */
+    @Test
+    void notSignedInHiddenPkulawToolsRequireUnverifiedAndLoginReasonInZhAndEn() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.unusableToolNames()).thenReturn(com.checkba.service.ai.tools.LegalTools.pkulawToolNames());
+
+        // 1. 中文：凭记忆写「经核实」且补标轮拒绝配合 -> 触发补标轮，且服务端 3.7 兜底附「未核实」并说明未登录
+        int reqBefore = modelRequests.size();
+        lawTurn("hidden-zh-refuse", "违约金约定过高能不能调低", matterWith(true),
+                AiMessage.from("经核实，按《民法典》第585条可以请求法院酌减。"),
+                AiMessage.from("维持上述结论。"));
+        assertEquals(2, modelRequests.size() - reqBefore, "未登录隐藏法宝工具时引用法条必须触发补标一轮");
+        assertTrue(modelRequests.get(modelRequests.size() - 1).stream()
+                        .anyMatch(m -> m instanceof UserMessage && text(m).contains("未登录") && text(m).contains("未核实")),
+                "补标提醒应说明未登录原因并要求标未核实");
+        String zhSaved = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertTrue(zhSaved.contains("未核实") && zhSaved.contains("未登录"),
+                "模型拒不补标时服务端必须兜底附未核实及未登录原因，实际：" + zhSaved);
+
+        // 2. 英文：凭记忆引用法条且写 Verified，补标轮拒绝配合 -> 触发补标轮，且服务端兜底附英文 Unverified + not signed in
+        reqBefore = modelRequests.size();
+        lawTurn("hidden-en-refuse", "Can liquidated damages be reduced?", matterWith(true),
+                AiMessage.from("Verified: under Article 585 of the Civil Code, excessive liquidated damages may be reduced."),
+                AiMessage.from("Keeping the answer above."));
+        assertEquals(2, modelRequests.size() - reqBefore, "English answer citing statute while not signed in must trigger corrective round");
+        String enSaved = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertTrue(enSaved.toLowerCase(java.util.Locale.ROOT).contains("unverified")
+                        && enSaved.toLowerCase(java.util.Locale.ROOT).contains("not signed in"),
+                "English fallback notice must mark unverified and explain not signed in, got: " + enSaved);
+
+        // 3. 中文：模型首轮自己标了「未核实」但没说明原因是没登录 -> 服务端兜底补明未登录原因（不靠模型自己说）
+        lawTurn("hidden-zh-no-reason", "违约金约定过高能不能调低", matterWith(true),
+                AiMessage.from("按《民法典》第585条（未核实），可以请求法院酌减。"));
+        String zhNoReasonSaved = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertTrue(zhNoReasonSaved.contains("未核实") && zhNoReasonSaved.contains("未登录"),
+                "只标未核实但没说未登录原因时，服务端应补明原因，实际：" + zhNoReasonSaved);
+
+        // 4. 边界：未登录但回答未引用具体法条（含合同条款）-> 不触发补标轮、不附未核实
+        reqBefore = modelRequests.size();
+        lawTurn("hidden-no-statute-zh", "合同里怎么约定的", matterWith(true),
+                AiMessage.from("合同第三条约定交货期限为十日，如逾期应承担违约责任。"));
+        assertEquals(1, modelRequests.size() - reqBefore, "未引用法条不应触发补标轮");
+        String noStatuteZh = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertFalse(noStatuteZh.contains("未核实") || noStatuteZh.contains("未登录"), noStatuteZh);
+
+        reqBefore = modelRequests.size();
+        lawTurn("hidden-no-statute-en", "What does the contract say?", matterWith(true),
+                AiMessage.from("Article 3 of the Agreement sets a 10-day delivery period."));
+        assertEquals(1, modelRequests.size() - reqBefore, "Contract clause in English should not trigger corrective round");
+        String noStatuteEn = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertFalse(noStatuteEn.toLowerCase(java.util.Locale.ROOT).contains("unverified"), noStatuteEn);
+
+        // 5. 边界：未登录但条文在用户已打开的文件里（且未声称经核实）-> 不误标
+        system("rules <active_document name=\"合同.docx\"><![CDATA[依照《民法典》第五百八十五条处理]]></active_document>");
+        reqBefore = modelRequests.size();
+        lawTurn("hidden-in-file", "合同里引用了哪条", matterWith(true),
+                AiMessage.from("根据合同.docx，双方约定依照《民法典》第585条处理。"));
+        assertEquals(1, modelRequests.size() - reqBefore, "用户文件里已有的条文不应误标");
+        String inFileSaved = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertFalse(inFileSaved.contains("未核实"), inFileSaved);
+        system("system");
+
+        // 6. 边界：已登录且正常查到 -> 不触发补标轮、不误标
+        when(tools.unusableToolNames()).thenReturn(java.util.Set.of());
+        when(tools.execute(eq("get_law_article"), any(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。", null, true));
+        AiMessage call = AiMessage.from(List.of(ToolExecutionRequest.builder().id("g").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}").build()));
+        reqBefore = modelRequests.size();
+        String okNote = lawTurn("signed-in-ok", "违约金能调低吗", matterWith(true),
+                call, AiMessage.from("按《民法典》第585条可以请求法院酌减。"));
+        assertEquals(2, modelRequests.size() - reqBefore, "已登录正常查到不应触发补标轮");
+        assertEquals("", okNote, "已登录正常查到不应误标");
+    }
+
+    /** PR #2872 发布负责人追加：没登录且一次法规查询也没成功时，写「经核实/已查证/经查询/Verified」即使未引具体法条也须标未核实；查成功过的与说案卷文件的不误标。 */
+    @Test
+    void verificationClaimWithoutStatuteCitationRequiresUnverifiedWhenNoLawLookupSucceeded() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.unusableToolNames()).thenReturn(com.checkba.service.ai.tools.LegalTools.pkulawToolNames());
+
+        // 1. 中文无条号但写「经核实」「已查证」「经查询」-> 必须补标，模型拒不补标时服务端兜底标未核实并说明未登录
+        for (String claim : List.of(
+                "经核实，违约金过高可以请求法院酌减。",
+                "已查证，根据现行法律规定，逾期利息不得超过法定上限。",
+                "经查询，该约定在现行法下无效。",
+                "经核实，可以支持。")) {
+            int reqBefore = modelRequests.size();
+            lawTurn("claim-zh-" + claim.hashCode(), "违约金约定过高怎么办", matterWith(true),
+                    AiMessage.from(claim), AiMessage.from("维持上述结论。"));
+            assertEquals(2, modelRequests.size() - reqBefore, "无条号但写「" + claim + "」必须触发补标一轮");
+            String saved = mockingDetails(messageService).getInvocations().stream()
+                    .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                    .map(i -> i.getArgument(4, String.class))
+                    .reduce((a, b) -> b).orElse("");
+            assertTrue(saved.contains("未核实") && saved.contains("未登录"),
+                    "无条号但写「" + claim + "」服务端必须兜底标未核实并说明未登录，实际：" + saved);
+        }
+
+        // 2. 英文无条号但写 Verified / I have verified -> 必须补标并兜底英文 Unverified + not signed in
+        for (String claim : List.of(
+                "Verified: under Chinese law, excessive liquidated damages may be reduced.",
+                "I have checked and confirmed that the court may reduce the penalty.")) {
+            int reqBefore = modelRequests.size();
+            lawTurn("claim-en-" + claim.hashCode(), "Can liquidated damages be reduced?", matterWith(true),
+                    AiMessage.from(claim), AiMessage.from("No changes."));
+            assertEquals(2, modelRequests.size() - reqBefore, "English claim without article must trigger corrective round: " + claim);
+            String saved = mockingDetails(messageService).getInvocations().stream()
+                    .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                    .map(i -> i.getArgument(4, String.class))
+                    .reduce((a, b) -> b).orElse("");
+            assertTrue(saved.toLowerCase(java.util.Locale.ROOT).contains("unverified")
+                            && saved.toLowerCase(java.util.Locale.ROOT).contains("not signed in"),
+                    "English claim fallback must include unverified + not signed in: " + saved);
+        }
+
+        // 3. 反例（说的是案卷文件/合同原件/工商信息，不是法律依据）-> 不能误标
+        for (String other : List.of(
+                "经核对案卷文件，甲方已于3月5日签收。",
+                "经核实合同原件，交货期约定为15日。",
+                "经查询企查查工商信息，该公司注册资本为1000万元。",
+                "I verified the case files and confirmed the contract was signed on March 5.",
+                "After checking the company registry, the registered capital is 10M.")) {
+            int reqBefore = modelRequests.size();
+            lawTurn("claim-other-" + other.hashCode(), "帮我核对一下材料", matterWith(true), AiMessage.from(other));
+            assertEquals(1, modelRequests.size() - reqBefore, "核对非法律依据事项不应触发补标轮：" + other);
+            String saved = mockingDetails(messageService).getInvocations().stream()
+                    .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                    .map(i -> i.getArgument(4, String.class))
+                    .reduce((a, b) -> b).orElse("");
+            assertFalse(saved.contains("未核实") || saved.toLowerCase(java.util.Locale.ROOT).contains("unverified"),
+                    "核对非法律依据事项不应误标：" + saved);
+        }
+
+        // 4. 反例（已登录且本轮法规查询成功过）-> 写「经核实」/ Verified 不能误标
+        when(tools.unusableToolNames()).thenReturn(java.util.Set.of());
+        when(tools.execute(eq("law_search"), any(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("《中华人民共和国民法典》第五百八十五条 当事人可以约定一方违约时应当支付一定数额的违约金。", null, true));
+        AiMessage searchCall = AiMessage.from(List.of(ToolExecutionRequest.builder().id("s").name("law_search")
+                .arguments("{\"query\":\"违约金过高酌减\"}").build()));
+        int reqBefore = modelRequests.size();
+        lawTurn("claim-after-success-zh", "违约金过高怎么办", matterWith(true),
+                searchCall, AiMessage.from("经核实，根据现行法律规定，违约金过高可以请求法院酌减。"));
+        assertEquals(2, modelRequests.size() - reqBefore, "查成功过后写经核实不应触发补标轮");
+        String afterSuccessZh = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertFalse(afterSuccessZh.contains("未核实"), afterSuccessZh);
+
+        reqBefore = modelRequests.size();
+        lawTurn("claim-after-success-en", "Can liquidated damages be reduced?", matterWith(true),
+                searchCall, AiMessage.from("Verified: under Chinese law, excessive liquidated damages may be reduced."));
+        assertEquals(2, modelRequests.size() - reqBefore, "English Verified after successful lookup must not trigger corrective round");
+        String afterSuccessEn = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertFalse(afterSuccessEn.toLowerCase(java.util.Locale.ROOT).contains("unverified"), afterSuccessEn);
+    }
+
+    /** PR #2872 复核三条 + dev-board#3071 + #2881 三项边界（桌面端，用录好的法宝回复实跑）。 */
+    @Test
+    void followUpReviewItemsAndUnqueriedArticlesOnDesktopWithRecordedPkulawReplies() throws Exception {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.unusableToolNames()).thenReturn(java.util.Set.of());
+        String found1082 = cn.hutool.json.JSONUtil.parseObj(
+                java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article.raw")))
+                .getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+        String notFound9999 = cn.hutool.json.JSONUtil.parseObj(
+                java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article_notfound.raw")))
+                .getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+
+        // 1. 查无之后只写「经核实」不带条号 -> 必须补标并兜底未核实
+        AiMessage call9999 = AiMessage.from(List.of(ToolExecutionRequest.builder().id("nf").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"9999\"}").build()));
+        when(tools.execute(eq("get_law_article"), any(), any())).thenReturn(new ToolRegistry.ToolResult(notFound9999, null, true));
+        int reqBefore = modelRequests.size();
+        lawTurn("nf-claim-only", "请查民法典第9999条", matterWith(true),
+                call9999, AiMessage.from("经核实，可以支持。"), AiMessage.from("维持上述结论。"));
+        assertEquals(3, modelRequests.size() - reqBefore, "查无后写经核实必须触发补标一轮");
+        String nfSaved = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertTrue(nfSaved.contains("未核实"), "查无后拒不补标应由服务端兜底未核实：" + nfSaved);
+
+        // 2. 几条里只有一部分查到（录好的1082成功，584失败）-> 只点名 584，不把 1082 算进去
+        AiMessage call1082 = AiMessage.from(List.of(ToolExecutionRequest.builder().id("ok1082").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}").build()));
+        AiMessage call584 = AiMessage.from(List.of(ToolExecutionRequest.builder().id("fail584").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"584\"}").build()));
+        when(tools.execute(eq("get_law_article"), any(), any())).thenAnswer(inv -> {
+            String a = inv.getArgument(1, String.class);
+            if (a.contains("1082")) return new ToolRegistry.ToolResult(found1082, null, true);
+            return new ToolRegistry.ToolResult("Error: " + com.checkba.service.ai.tools.LegalTools.VENDOR_UNAVAILABLE_MARKER + " 暂不可用", null, false);
+        });
+        reqBefore = modelRequests.size();
+        lawTurn("partial-fail", "查1082和584", matterWith(true),
+                call1082, call584,
+                AiMessage.from("《民法典》第1082条保护孕期女方；《民法典》第584条规定损失赔偿范围。"),
+                AiMessage.from("维持上述结论。"));
+        assertEquals(4, modelRequests.size() - reqBefore, "部分失败应触发补标轮");
+        String partialSaved = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertTrue(partialSaved.contains("未核实") && partialSaved.contains("584"), partialSaved);
+        assertFalse(partialSaved.substring(partialSaved.lastIndexOf("未核实")).contains("1082"), "兜底不能把已查到的1082算进去：" + partialSaved);
+
+        // 3. dev-board#3071：完全没查的法条（单条/多条/带法名/不带法名）一律标未核实并点名，已查到的不标；合同条款不误标
+        when(tools.execute(eq("get_law_article"), any(), any())).thenReturn(new ToolRegistry.ToolResult(found1082, null, true));
+        // 3a. 多条并列：1082 查了、585 没查，不带「经核实」-> amountNote 只点名 585，不点名 1082
+        String notePartialUnqueried = lawTurn("unqueried-partial", "离婚与违约金", matterWith(true),
+                call1082, AiMessage.from("《民法典》第1082条保护孕期女方；《民法典》第585条允许酌减违约金。"));
+        assertTrue(notePartialUnqueried.contains("未核实") && notePartialUnqueried.contains("585"), notePartialUnqueried);
+        assertFalse(notePartialUnqueried.contains("1082"), "已查到的1082不应标：" + notePartialUnqueried);
+
+        // 3b. 多条并列、开头带「经核实」：1082 查了、585 没查 -> 补标与兜底只点名 585，不点名 1082
+        reqBefore = modelRequests.size();
+        lawTurn("unqueried-partial-verified-claim", "离婚与违约金", matterWith(true),
+                call1082,
+                AiMessage.from("经核实，《民法典》第1082条保护孕期女方；《民法典》第585条允许酌减违约金。"),
+                AiMessage.from("维持上述结论。"));
+        assertEquals(3, modelRequests.size() - reqBefore, "写经核实但漏查585必须触发补标");
+        String claimPartialSaved = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertTrue(claimPartialSaved.contains("未核实") && claimPartialSaved.substring(claimPartialSaved.lastIndexOf("未核实")).contains("585"), claimPartialSaved);
+        assertFalse(claimPartialSaved.substring(claimPartialSaved.lastIndexOf("未核实")).contains("1082"), claimPartialSaved);
+
+        // 3c. 不带法名的裸条号（中英文），没去查 -> 标未核实并点名
+        String bareZhNote = lawTurn("unqueried-bare-zh", "违约金条款能改吗", matterWith(true),
+                AiMessage.from("按第585条，违约金条款可以请求酌减。"));
+        assertTrue(bareZhNote.contains("未核实") && bareZhNote.contains("第585条"), bareZhNote);
+        String bareEnNote = lawTurn("unqueried-bare-en", "Can it be reduced?", matterWith(true),
+                AiMessage.from("Under Article 585, excessive liquidated damages can be reduced."));
+        assertTrue(bareEnNote.toLowerCase(java.util.Locale.ROOT).contains("not verified") && bareEnNote.contains("Article 585"), bareEnNote);
+
+        // 3d. #2881 检查 B：584 正文里偶然提到第五百八十五条，但查 585 失败 -> 585 必须标未核实，584 不标
+        when(tools.execute(eq("get_law_article"), any(), any())).thenAnswer(inv -> {
+            String a = inv.getArgument(1, String.class);
+            if (a.contains("584")) return new ToolRegistry.ToolResult("第五百八十四条 损失赔偿额应当相当于因违约所造成的损失（参见第五百八十五条）。", null, true);
+            return new ToolRegistry.ToolResult("Error: " + com.checkba.service.ai.tools.LegalTools.VENDOR_UNAVAILABLE_MARKER + " 暂不可用", null, false);
+        });
+        AiMessage call585 = AiMessage.from(List.of(ToolExecutionRequest.builder().id("fail585").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}").build()));
+        lawTurn("incidental-ref-failed", "查584和585", matterWith(true),
+                call584, call585,
+                AiMessage.from("按《民法典》第584条赔偿损失，按《民法典》第585条酌减违约金。"),
+                AiMessage.from("维持上述结论。"));
+        String incidentalSaved = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertTrue(incidentalSaved.contains("未核实") && incidentalSaved.substring(incidentalSaved.lastIndexOf("未核实")).contains("585"), incidentalSaved);
+        assertFalse(incidentalSaved.substring(incidentalSaved.lastIndexOf("未核实")).contains("584"), incidentalSaved);
+
+        // 4. 复核条目 3：法宝工具在、没去查也没失败，写「经核实」+法律结论须标；复核人 6 条反例不标
+        reqBefore = modelRequests.size();
+        lawTurn("offered-never-called-pos", "违约金太高怎么办", matterWith(true),
+                AiMessage.from("经核实，违约金过高可以请求法院酌减。"),
+                AiMessage.from("维持上述结论。"));
+        assertEquals(2, modelRequests.size() - reqBefore, "法宝在没查却写经核实+法律结论必须触发补标");
+        String posSaved = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class))
+                .reduce((a, b) -> b).orElse("");
+        assertTrue(posSaved.contains("未核实"), posSaved);
+
+        for (String neg : List.of(
+                "经核实合同第三条，付款期限为30日",
+                "经核实，甲方名称前后一致",
+                "已核对付款凭证",
+                "已改好，并已核对全部12处",
+                "经核实，双方约定由北京仲裁委员会仲裁",
+                "经核实，判决书记载法院支持了违约金请求",
+                "经核对营业执照，法定代表人姓名一致。",
+                "已核对全部修订，争议解决条款仍写明适用中华人民共和国法律。",
+                "经核实，注册地址与营业执照一致。")) {
+            reqBefore = modelRequests.size();
+            String negNote = lawTurn("offered-never-called-neg-" + neg.hashCode(), "帮我核对一下", matterWith(true), AiMessage.from(neg));
+            assertEquals(1, modelRequests.size() - reqBefore, "复核反例不应触发补标：" + neg);
+            assertEquals("", negNote, "复核反例不应出 amountNote：" + neg);
+            String negSaved = mockingDetails(messageService).getInvocations().stream()
+                    .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                    .map(i -> i.getArgument(4, String.class))
+                    .reduce((a, b) -> b).orElse("");
+            assertFalse(negSaved.contains("未核实"), "复核反例不应附未核实：" + negSaved);
+        }
+
+        // 5. 正式复核小问题 4（桌面端，未登录时漏认说法）与必改 2（未登录时两句材料句仍不误标）
+        when(tools.unusableToolNames()).thenReturn(com.checkba.service.ai.tools.LegalTools.pkulawToolNames());
+        for (String claim : List.of(
+                "我查证过了，违约金过高可以请求法院酌减。",
+                "以上法律依据核对无误。",
+                "According to PKULaw, excessive liquidated damages may be reduced.",
+                "Excessive liquidated damages may be reduced by the court. Verified.")) {
+            reqBefore = modelRequests.size();
+            lawTurn("issue4-desktop-" + claim.hashCode(), "违约金能调低吗", matterWith(true),
+                    AiMessage.from(claim), AiMessage.from("维持上述结论。"));
+            assertEquals(2, modelRequests.size() - reqBefore, "未登录时应认出核实说法：" + claim);
+        }
+        for (String mat : List.of(
+                "经核对营业执照，法定代表人姓名一致。",
+                "已核对全部修订，争议解决条款仍写明适用中华人民共和国法律。")) {
+            reqBefore = modelRequests.size();
+            lawTurn("issue2-desktop-" + mat.hashCode(), "帮我核对", matterWith(true), AiMessage.from(mat));
+            assertEquals(1, modelRequests.size() - reqBefore, "未登录时材料句不应误标：" + mat);
+        }
+
+        // 6. PR #2872 复核必改（桌面端）：含合同/协议/文件词但有法律结论必须标；三句反例保持不标；第585条句必须标
+        when(tools.unusableToolNames()).thenReturn(java.util.Set.of());
+        for (String mustFlag : List.of(
+                "已查证，合同约定的违约金过高可以调低。",
+                "经核实，合同约定的违约金过高，法院会酌减。",
+                "经核实，该协议约定的竞业限制期限超过两年无效。",
+                "经核实，本文件约定的标准明显偏高，法院一般会调低。")) {
+            reqBefore = modelRequests.size();
+            lawTurn("conclusion-over-contract-" + mustFlag.hashCode(), "违约金能调低吗", matterWith(true),
+                    AiMessage.from(mustFlag), AiMessage.from("维持上述结论。"));
+            assertEquals(2, modelRequests.size() - reqBefore, "桌面端法律结论不应被合同/文件词压过：" + mustFlag);
+            String saved = mockingDetails(messageService).getInvocations().stream()
+                    .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                    .map(i -> i.getArgument(4, String.class))
+                    .reduce((a, b) -> b).orElse("");
+            assertTrue(saved.contains("未核实"), "桌面端兜底应标未核实：" + saved);
+        }
+        String art585ContractNote = lawTurn("art585-with-contract-desktop", "违约金过高怎么办", matterWith(true),
+                AiMessage.from("本合同的违约金过高，对第585条的适用没有障碍。"));
+        assertTrue(art585ContractNote.contains("未核实") && art585ContractNote.contains("第585条"), art585ContractNote);
+
+        // 7. PR #2872 复核（绑定 f85ae9b31f，桌面端）：文书+法律结论与3句回归结论必标；纯转述合同/诉状不误标
+        for (String mustFlag : List.of(
+                "经核实，判决书认定的违约金过高，法院会酌减。",
+                "经核实，判决书已过上诉期，可以申请强制执行。",
+                "经核实，人民法院通常把违约金压到损失的百分之三十。",
+                "经核实，竞业限制最长两年。",
+                "I have verified that liquidated damages above 30% of the loss are excessive.")) {
+            reqBefore = modelRequests.size();
+            lawTurn("doc-report-flag-desktop-" + mustFlag.hashCode(), "请问如何处理", matterWith(true),
+                    AiMessage.from(mustFlag), AiMessage.from("维持上述结论。"));
+            assertEquals(2, modelRequests.size() - reqBefore, "桌面端应标出：" + mustFlag);
+        }
+        for (String reportOnly : List.of(
+                "经核实，合同第八条约定，逾期付款的一方承担违约责任。",
+                "经核实，原告在起诉状里请求法院解除合同。",
+                "I have verified that the contract caps liability at $1 million.",
+                "I have verified that the agreement says either party may terminate on 30 days notice.")) {
+            reqBefore = modelRequests.size();
+            String reportNote = lawTurn("doc-report-skip-desktop-" + reportOnly.hashCode(), "帮我核对", matterWith(true),
+                    AiMessage.from(reportOnly));
+            assertEquals(1, modelRequests.size() - reqBefore, "桌面端纯转述合同/诉状不应触发补标：" + reportOnly);
+            assertEquals("", reportNote, "桌面端纯转述不应出 amountNote：" + reportOnly);
+        }
+    }
+
+    /** dev-board#3072（桌面端，用录好的法宝回复实跑）：查到的条文和回答里的直接引用原话或期限/数字对不上时提示，正确节选与不同数字写法不误报。 */
+    @Test
+    void statuteContentMismatchIsNotedOnDesktopWithoutFalsePositives() throws Exception {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.unusableToolNames()).thenReturn(java.util.Set.of());
+        String found1082 = cn.hutool.json.JSONUtil.parseObj(
+                java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article.raw")))
+                .getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+        AiMessage call1082 = AiMessage.from(List.of(ToolExecutionRequest.builder().id("c1082").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}").build()));
+        when(tools.execute(eq("get_law_article"), any(), any())).thenReturn(new ToolRegistry.ToolResult(found1082, null, true));
+
+        // 1. 直接引用原话被改字 -> amountNote 提示并点名第1082条
+        String quoteMismatch = lawTurn("cm-quote-bad", "民法典第1082条是什么", matterWith(true), call1082,
+                AiMessage.from("《民法典》第1082条规定：“女方在怀孕期间、分娩后一年内或者终止妊娠后六个月内，男方可以提出离婚。”"));
+        assertTrue(quoteMismatch.contains("1082") && quoteMismatch.contains("原话"), quoteMismatch);
+        assertFalse(quoteMismatch.contains("已核对") || quoteMismatch.contains("已核实"), quoteMismatch);
+
+        // 2. 期限写错（一年写成两年）-> amountNote 提示并说清哪里不一样
+        String durationMismatch = lawTurn("cm-dur-bad", "分娩后多久男方不能提离婚", matterWith(true), call1082,
+                AiMessage.from("《民法典》第1082条规定，女方分娩后两年内男方不得提出离婚。"));
+        assertTrue(durationMismatch.contains("1082") && durationMismatch.contains("两年") && durationMismatch.contains("一年"), durationMismatch);
+
+        // 3. 对照：正确节选（省略号）与阿拉伯数字写法 -> 绝不误报
+        assertEquals("", lawTurn("cm-quote-ok", "民法典第1082条是什么", matterWith(true), call1082,
+                AiMessage.from("《民法典》第1082条规定：“女方在怀孕期间……男方不得提出离婚。”")));
+        assertEquals("", lawTurn("cm-dur-ok", "分娩后多久男方不能提离婚", matterWith(true), call1082,
+                AiMessage.from("《民法典》第1082条规定，女方分娩后1年内或终止妊娠后6个月内，男方不得提出离婚。")));
     }
 
     /** 重启后账本空了：历史里引着的法律数据库结果仍算出处；历史里别的工具读回来的、助理自己说过的不算。 */
@@ -1029,7 +1605,7 @@ class AgentOrchestratorInboxTest {
         assertEquals(LATE_ZH + "（指：2,265元）", lawTurn("law-half-a", said, noLaws, both));
         var noAmounts = mock(com.checkba.service.assignment.MatterAmounts.class);
         when(noAmounts.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new com.checkba.service.assignment.MatterAmounts.Found(new java.util.TreeSet<>(), false, Map.of(), true));
-        assertEquals(LAW_ZH + "（《民法典》第585条）", lawTurn("law-half-b", said, noAmounts, both));
+        assertEquals(UNFINISHED_ZH + "（指：2,265元）\n" + LAW_ZH + "（《民法典》第585条）", lawTurn("law-half-b", said, noAmounts, both), "amounts first, then statutes, each once");
         verify(noAmounts).of(any(), any(), eq(true), eq(true));
         var matter = matterWith(true);
         lawTurn("law-only", said, matter, AiMessage.from("《民法典》第585条允许酌减。"));
@@ -1180,6 +1756,31 @@ class AgentOrchestratorInboxTest {
         verify(messageService, atLeastOnce()).upsertAssistantMessage(any(), any(), any(), any(), saved.capture());
         assertTrue(saved.getValue().startsWith("这条没有存进记忆") && saved.getValue().endsWith("好的"), saved.getValue());
         assertEquals(2, saved.getValue().split("没有存进记忆", -1).length, saved.getValue());
+    }
+
+    /** Office/WPS panes rebuild a reconnected answer from state_recovery.content alone: after a restart it still holds what was shown before the tool call. */
+    @Test
+    void recoveryContentAfterARestartKeepsTextShownBeforeTheToolCall() {
+        durableRunStates();
+        String lead = "我先修改第二条的表述：";
+        var item = inbox.submit(request("只改第二条", "restart-lead", "steer"), 7L);
+        when(tools.execute(eq("write_clause"), anyString(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-1");
+            return new ToolRegistry.ToolResult("clause 2 written", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(lead, List.of(tool("write_clause", "tool-1")))));
+        orchestrator.acceptInboxSubmission(item.getId());
+        assertNotNull(inbox.restartCheckpoint(item));
+
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        sseEvents.clear();
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("<final>第二条已改好。</final>")));
+        assertTrue(orchestrator.resumeRestart(CONV, 42L, null, 7L));
+        String recovery = sseEvents.stream().filter(e -> e.startsWith("state_recovery:")).findFirst()
+                .map(e -> e.substring("state_recovery:".length())).orElseThrow();
+        String content = cn.hutool.json.JSONUtil.parseObj(recovery).getStr("content", "");
+        assertTrue(content.contains(lead), "state_recovery.content must keep the text shown before the tool call: " + recovery);
     }
 
     /** 走查：助理写的文件开在前面，案件对话答「当前没有打开的文档」。开跑与插话两处都要说实情，助理对话与有当前文档时不说。 */
@@ -2190,7 +2791,9 @@ class AgentOrchestratorInboxTest {
                                 && Objects.equals(i.getClientRequestId(), inv.getArgument(2))).findFirst());
         when(repo.findRestartCheckpoints(anyLong())).thenAnswer(inv -> rows.values().stream()
                 .filter(row -> Objects.equals(row.getUserId(), inv.getArgument(0))
-                        && row.getRequestJson().contains("_restartCheckpoint")).toList());
+                        && (row.getRequestJson().contains("_restartCheckpoint") || row.getRequestJson().contains("_remoteCheckpoint"))).toList());
+        when(repo.findRemoteCheckpoints()).thenAnswer(inv -> rows.values().stream().filter(row -> row.getRequestJson().contains("_remoteCheckpoint")).toList());
+        when(repo.findByState(anyString())).thenAnswer(inv -> rows.values().stream().filter(row -> Objects.equals(row.getState(), inv.getArgument(0))).toList());
         when(repo.findByRunIdAndState(anyString(), anyString())).thenAnswer(inv -> rows.values().stream()
                 .filter(row -> Objects.equals(row.getRunId(), inv.getArgument(0))
                         && Objects.equals(row.getState(), inv.getArgument(1))).toList());
@@ -2203,6 +2806,185 @@ class AgentOrchestratorInboxTest {
                 .filter(i -> state == null || Objects.equals(state, i.getState()))
                 .sorted(Comparator.comparing(AgentInboxItem::getPosition)).toList();
     }
+    /**
+     * #3050 第七轮 B5：口头说建好了（被纠正一轮），纠正轮正文为空只调了工具（中间存了一次），最后一轮又空。
+     * 第一轮那段已经流给律师看过，每一次存下的正文都要留着它。
+     */
+    @Test
+    void textShownBeforeAClaimNudgeIsKeptThroughEmptyLaterRounds() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        String shownFirst = "已新建文件《催款函》。违约金合计30,660元。";
+        AiMessage empty = AiMessage.from(List.of(tool("final", "f")));
+        lateChargeTurn("keep-nudge", "新建一份催款函文件，再算一下违约金", matterWith(true),
+                AiMessage.from(shownFirst), AiMessage.from(List.of(tool("calculate", "c"))), empty);
+        assertShownTextKept(shownFirst);
+        // 变体：纠正之后连着两轮都只调工具
+        lateChargeTurn("keep-nudge-2", "新建一份催款函文件，再算一下违约金", matterWith(true),
+                AiMessage.from(shownFirst), AiMessage.from(List.of(tool("calculate", "c1"))), AiMessage.from(List.of(tool("calculate", "c2"))), empty);
+        assertShownTextKept(shownFirst);
+    }
+
+    private void assertShownTextKept(String shownFirst) {
+        StringBuilder streamed = new StringBuilder();
+        for (String e : sseEvents) if (e.startsWith("text_delta:")) streamed.append(cn.hutool.json.JSONUtil.parseObj(e.substring("text_delta:".length())).getStr("content", ""));
+        assertTrue(streamed.toString().contains(shownFirst), "the first round was shown: " + streamed);
+        var saved = mockingDetails(messageService).getInvocations().stream().filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class)).toList();
+        assertFalse(saved.isEmpty());
+        for (String s : saved) assertTrue(s.contains(shownFirst), "every save keeps what was shown: " + saved);
+    }
+
+    /**
+     * #3050 第八轮 B5：纠正一轮（列事项 / 口头说建好 / 记住）之后最后一轮为空，又没有金额、法条说明时，
+     * 第一轮已经流给律师看的正文照样要存下。
+     */
+    @Test
+    void textShownBeforeACorrectionIsSavedWhenTheLastRoundIsEmptyAndNothingElseIsNoted() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.hasTool(AgentOrchestrator.TASK_LIST_TOOL)).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        AiMessage empty = AiMessage.from(List.of(tool("final", "f")));
+        String listed = "1. 提交证据目录；2. 准备庭审。";
+        plainTurn("b5-relist", "现在所有事项按日期列一下", scripted(AiMessage.from(listed), empty));
+        assertShownTextKept(listed);
+        String claimed = "已新建文件《催款函》。";
+        plainTurn("b5-claim", "新建一份催款函文件", scripted(AiMessage.from(claimed), empty));
+        assertShownTextKept(claimed);
+        String remembered = "好的，已记住。";
+        plainTurn("b5-remember", "记住对方财务姓周", scripted(AiMessage.from(remembered), empty));
+        assertShownTextKept(remembered);
+    }
+
+    /**
+     * #3050 第八轮 B5：第一轮流式途中按节流存过一次（只有前半段），纠正之后最后一轮为空。
+     * 最后存下的必须是完整的第一轮，不能退回那次前半段的保存。
+     */
+    @Test
+    void aHalfwayStreamingSaveNeverReplacesTheFullTextAfterACorrection() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        orchestrator.partialSaveIntervalMs = 50;   // 等过间隔再来第一块：存一次；第二块紧跟着来，不再存
+        String head = "已新建文件《催款函》。";
+        String tail = "违约金合计30,660元。";
+        AtomicInteger call = new AtomicInteger();
+        StreamingChatLanguageModel twoChunks = new StreamingChatLanguageModel() {
+            @Override public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
+                answer(handler);
+            }
+            @Override public void generate(List<ChatMessage> messages, List<ToolSpecification> specifications,
+                                           StreamingResponseHandler<AiMessage> handler) {
+                answer(handler);
+            }
+            private void answer(StreamingResponseHandler<AiMessage> handler) {
+                if (call.getAndIncrement() == 0) {
+                    try { Thread.sleep(200); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                    handler.onNext(head);
+                    handler.onNext(tail);
+                    handler.onComplete(Response.from(AiMessage.from(head + tail)));
+                } else {
+                    handler.onComplete(Response.from(AiMessage.from(List.of(tool("final", "f")))));
+                }
+            }
+        };
+        plainTurn("b5-partial", "新建一份催款函文件，再算一下违约金", twoChunks);
+        var saved = mockingDetails(messageService).getInvocations().stream().filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class)).toList();
+        assertTrue(saved.stream().anyMatch(s -> s.contains(head) && !s.contains(tail)), "a halfway save happened: " + saved);
+        assertTrue(saved.get(saved.size() - 1).contains(head + tail), "the last save holds the whole first round: " + saved);
+    }
+
+    /**
+     * #3050 B5 复核：工具轮之后其余纠正轮（这里是算式复核）也要把流出的正文并进执行日志、作废先前的保存，
+     * 否则最后一轮为空时落库退回工具轮那次中间保存，纠正前那段正文丢失。
+     */
+    @Test
+    void textShownBeforeAFiguresReminderAfterAToolRoundIsSavedWhenTheLastRoundIsEmpty() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        String shown = "经初步核查，张三未持有甲公司股权（持股比例 0%）。";
+        plainTurn("b5-figures", "查询甲公司的股权穿透情况，张三是否持有甲公司股权？", scripted(
+                AiMessage.from(List.of(tool("read_file", "r1"))),
+                AiMessage.from(shown),
+                AiMessage.from(List.of(tool("final", "f")))));
+        assertEquals(3, modelRequests.size(), "the 0% answer drew one corrective round");
+        String last = savedTexts().get(savedTexts().size() - 1);
+        assertTrue(last.contains(shown), "the text shown before the correction is saved: " + last);
+        assertTrue(last.indexOf("<process") < last.indexOf(shown), "kept in the order it was shown: " + last);
+    }
+
+    /**
+     * #3050 B5 复核：纠正轮先说一句再调工具（原生调用），增量保存与最后保存都按实时顺序：
+     * 第一轮 → 纠正轮的话 → 过程卡，各出现一次。
+     */
+    @Test
+    void textBeforeANativeToolCallInACorrectiveRoundIsSavedInTheOrderItWasShown() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        String first = "已新建文件《催款函》。";
+        String second = "抱歉，刚才尚未落盘，现在为您实际创建文件。";
+        plainTurn("b5-order-native", "新建一份催款函文件", scripted(
+                AiMessage.from(first),
+                AiMessage.from(second, List.of(tool("create_file", "c1"))),
+                AiMessage.from(List.of(tool("final", "f")))));
+        assertSavedInShownOrder(first, second, "create_file(");
+    }
+
+    /** 同上，XML 文字调用的那一路：模型写在正文里的调用只留过程卡那一份。 */
+    @Test
+    void textBeforeAnXmlToolCallInACorrectiveRoundIsSavedInTheOrderItWasShown() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        when(xml.containsToolCall(anyString())).thenAnswer(inv -> inv.getArgument(0, String.class).contains("<tool_code>"));
+        when(xml.extractProcessName(anyString())).thenReturn(Optional.empty());
+        when(xml.parse(anyString())).thenReturn(List.of(new XmlToolCallParser.ParsedCall("create_file", "{}", "create_file()")));
+        String first = "已新建文件《催款函》。";
+        String second = "抱歉，刚才尚未落盘，现在为您实际创建文件。";
+        plainTurn("b5-order-xml", "新建一份催款函文件", scripted(
+                AiMessage.from(first),
+                AiMessage.from(second + "<tool_code>create_file()</tool_code>"),
+                AiMessage.from(List.of(tool("final", "f")))));
+        assertSavedInShownOrder(first, second, "create_file(");
+    }
+
+    private void assertSavedInShownOrder(String first, String second, String call) {
+        StringBuilder streamed = new StringBuilder();
+        for (String e : sseEvents) if (e.startsWith("text_delta:")) streamed.append(cn.hutool.json.JSONUtil.parseObj(e.substring("text_delta:".length())).getStr("content", ""));
+        String live = streamed.toString();
+        assertTrue(live.indexOf(first) >= 0 && live.indexOf(first) < live.indexOf(second)
+                && live.indexOf(second) < live.indexOf(call), "shown live in this order: " + live);
+        List<String> saved = savedTexts();
+        assertFalse(saved.isEmpty());
+        boolean sawTool = false;
+        for (String s : saved) {
+            assertEquals(1, s.split(java.util.regex.Pattern.quote(first), -1).length - 1, "the first round once: " + saved);
+            if (!s.contains(call)) continue;
+            sawTool = true;
+            assertEquals(1, s.split(java.util.regex.Pattern.quote(second), -1).length - 1, "the corrective text once: " + saved);
+            assertEquals(1, s.split(java.util.regex.Pattern.quote(call), -1).length - 1, "the call once: " + saved);
+            assertTrue(s.indexOf(first) < s.indexOf(second) && s.indexOf(second) < s.indexOf(call),
+                    "saved in the order it was shown: " + s);
+        }
+        assertTrue(sawTool, "a save after the tool ran: " + saved);
+        String last = saved.get(saved.size() - 1);
+        assertTrue(last.contains(second) && last.contains(call), "the last save holds the corrective round: " + last);
+    }
+
+    private List<String> savedTexts() {
+        return mockingDetails(messageService).getInvocations().stream().filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class)).toList();
+    }
+
+    /** 一轮普通对话（不看收尾提醒），模型由调用方给。 */
+    private void plainTurn(String key, String said, StreamingChatLanguageModel model) {
+        if (FileReadLedger.given(CONV) != null) FileReadLedger.given(CONV).clear();
+        orchestrator.matterAmounts = matterWith(true);
+        sseEvents.clear();
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(model);
+        clearInvocations(messageService);
+        orchestrator.acceptInboxSubmission(inbox.submit(request(said, key, "steer"), 7L).getId());
+    }
+
     private static ToolExecutionRequest tool(String name, String id) {
         return ToolExecutionRequest.builder().id(id).name(name).arguments("{}").build();
     }
@@ -2378,7 +3160,7 @@ class AgentOrchestratorInboxTest {
         assertTrue(entered.await(5, TimeUnit.SECONDS));
         AgentInboxItem second = inbox.submit(firstIsRemote ? desktop : phone, 7L);
         orchestrator.acceptInboxSubmission(second.getId());
-        assertEquals(AgentInboxService.PENDING, second.getState());
+        assertEquals(firstIsRemote ? AgentInboxService.PENDING : AgentInboxService.REMOTE_PENDING, second.getState());
         release.countDown();
         run.join(5000);
         assertFalse(run.isAlive());
@@ -2466,5 +3248,99 @@ class AgentOrchestratorInboxTest {
                 + "\">\nQuestion: q\nSelected:\n- 执行\n</ask_user_answer>", "card-2", "steer")), 7L).getId());
         verify(tools, never()).execute(eq("move_to_trash"), any(), any());
         assertTrue(modelRequests.get(1).stream().anyMatch(m -> text(m).contains(com.checkba.service.mobile.RemoteTurnPolicy.refusal())));
+    }
+
+    /** 0.98.1 及更早的版本领消息时问的两件事：状态是不是 pending，有没有 _restartCheckpoint。 */
+    private boolean anOlderVersionWouldRun(AgentInboxItem row) {
+        return "pending".equals(row.getState()) || row.getRequestJson().contains("_restartCheckpoint");
+    }
+
+    @Test
+    void anOlderVersionFindsNoRemoteMessageToRunButThisOneDoes() {
+        durableRunStates();
+        AgentInboxItem queued = inbox.submit(remote(request("later", "old-1", "queue")), 7L);
+        assertFalse(anOlderVersionWouldRun(queued));
+        assertTrue(anOlderVersionWouldRun(inbox.submit(request("typed here", "old-2", "queue"), 7L)));
+        assertEquals("pending", inbox.snapshot(CONV).items().get(0).state(), "what clients see does not change");
+        rows.clear();
+
+        AgentInboxItem cut = inbox.submit(remote(request("look", "old-3", "steer")), 7L);
+        when(tools.execute(eq("look"), any(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-old");
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("look", "t1"))));
+        orchestrator.acceptInboxSubmission(cut.getId());
+        assertTrue(rows.get(cut.getId()).getRequestJson().contains("_remoteCheckpoint"));
+        assertFalse(anOlderVersionWouldRun(rows.get(cut.getId())));
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        assertEquals(1, orchestrator.pendingRestarts(7L).size());
+    }
+
+    /** 关开关、退出、换账户：手机发起的停掉、排队的和断点的作废；电脑自己发起的照常。 */
+    @Test
+    void stoppingRemoteTurnsLeavesTheDesktopsOwnAlone() throws Exception {
+        CountDownLatch entered = new CountDownLatch(2), release = new CountDownLatch(1);
+        when(tools.execute(eq("read"), any(), any())).thenAnswer(inv -> {
+            entered.countDown();
+            await(release);
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        // 两段对话同时用它，所以按收到的内容答：刚拿到工具结果就写完，否则先读一次
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(new StreamingChatLanguageModel() {
+            @Override public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
+                generate(messages, List.of(), handler);
+            }
+            @Override public void generate(List<ChatMessage> messages, List<ToolSpecification> specifications, StreamingResponseHandler<AiMessage> handler) {
+                modelRequests.add(new ArrayList<>(messages));
+                boolean read = messages.get(messages.size() - 1) instanceof dev.langchain4j.data.message.ToolExecutionResultMessage;
+                handler.onComplete(Response.from(read ? AiMessage.from("done") : AiMessage.from(List.of(tool("read", "r1")))));
+            }
+        });
+        var there = remote(request("from phone", "stop-1", "queue"));
+        there.setConversationId("phone-chat");
+        AgentInboxItem phone = inbox.submit(there, 7L), desktop = inbox.submit(request("typed here", "stop-2", "queue"), 7L);
+        Thread a = new Thread(() -> orchestrator.acceptInboxSubmission(phone.getId())), b = new Thread(() -> orchestrator.acceptInboxSubmission(desktop.getId()));
+        a.start();
+        b.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        AgentInboxItem waitingHere = inbox.submit(remote(request("queued behind the desktop", "stop-3", "queue")), 7L);
+        var idle = remote(request("never ran", "stop-4", "queue"));
+        idle.setConversationId("idle-chat");
+        AgentInboxItem never = inbox.submit(idle, 7L);
+        AgentInboxItem typed = inbox.submit(request("typed next", "stop-5", "queue"), 7L);
+
+        Thread stop = new Thread(() -> orchestrator.stopRemoteTurns());
+        stop.start();
+        for (int i = 0; i < 500 && !orchestrator.isCancelled("phone-chat"); i++) Thread.sleep(10);
+        assertTrue(orchestrator.isCancelled("phone-chat"));
+        assertFalse(orchestrator.isCancelled(CONV));
+        release.countDown();
+        for (Thread t : List.of(stop, a, b)) { t.join(5000); assertFalse(t.isAlive()); }
+        assertFalse(AgentInboxService.isPending(rows.get(waitingHere.getId())));
+        assertFalse(AgentInboxService.isPending(rows.get(never.getId())));
+        assertNotEquals(AgentInboxService.APPLIED, rows.get(waitingHere.getId()).getState());
+        assertEquals(AgentInboxService.APPLIED, rows.get(typed.getId()).getState(), "the desktop's own queue still runs");
+        assertEquals(5, modelRequests.size(), "one for the stopped phone turn, two each for the desktop's");
+    }
+
+    @Test
+    void stoppingRemoteTurnsAlsoDropsTheOnesCutByARestart() {
+        durableRunStates();
+        AgentInboxItem cut = inbox.submit(remote(request("look", "stop-6", "steer")), 7L);
+        when(tools.execute(eq("look"), any(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-stop");
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("look", "t1"))));
+        orchestrator.acceptInboxSubmission(cut.getId());
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        assertEquals(1, orchestrator.pendingRestarts(7L).size());
+        orchestrator.stopRemoteTurns();
+        assertTrue(orchestrator.pendingRestarts(7L).isEmpty());
+        assertFalse(orchestrator.resumeRestart(CONV, 42L, null, 7L));
+        assertEquals(1, modelRequests.size());
     }
 }

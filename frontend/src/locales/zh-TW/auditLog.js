@@ -54,15 +54,19 @@ export default {
     "ACCESS": "存取遭拒"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "改派利衝審批",
+    "FIRM_WORKFLOW_WITHDRAWN": "撤回利衝申請",
     "LOGIN": "登入",
     "LOGIN_FAILED": "登入",
     "DEVICE_TOKEN_ISSUED": "裝置連線（核發裝置權杖）",
     "DEVICE_TOKEN_REVOKED": "撤銷裝置權杖",
     "PROJECT_SHARED": "專案放入案件庫",
     "PROJECT_CHECKOUT": "案卷首次下載到裝置",
+    "PROJECT_DELETED": "刪除專案",
     "PROJECT_MEMBER_ADDED": "專案新增成員",
     "PROJECT_MEMBER_REMOVED": "專案移除成員",
     "PROJECT_MEMBER_ROLE_CHANGED": "專案成員角色變更",
+    "PROJECT_OWNER_CHANGED": "專案負責人變更",
     "CLIENT_INVITE_ISSUED": "核發客戶存取碼",
     "CLIENT_PORTAL_LOGIN": "客戶入口登入",
     "CLIENT_PORTAL_CHAT_JOINED": "客戶進入入口網站專案溝通",
@@ -90,6 +94,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "帳號金鑰已撤銷"
   },
   "detail": {
+    "reviewerChanged": "審批人由{from}改為{to}",
+    "reviewWithdrawn": "申請已撤回，原審批人：{from}",
     "sep": "；",
     "roleChanged": "由{from}改為{to}",
     "role": "角色：{role}",

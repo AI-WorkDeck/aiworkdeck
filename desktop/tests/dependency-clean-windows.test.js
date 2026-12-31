@@ -22,6 +22,13 @@ test('verified MSI downloads precede the live probe but installation follows mis
     'real installation must remain between the missing-dependency evidence and installed.ready')
   assert.match(read('desktop/scripts/dependency-clean-windows/DependencyProbe.java'), /TimeUnit\.MINUTES\.toNanos\(25\)/)
 })
+test('one LibreOffice site being down does not fail the acceptance', () => {
+  const script = read('desktop/scripts/dependency-clean-windows/run.ps1')
+  const block = script.slice(script.indexOf('$lo = Download '), script.indexOf("'libreoffice.msi'"))
+  const hosts = [...block.matchAll(/https:\/\/([^/]+)\//g)].map(m => m[1])
+  assert.equal(new Set(hosts).size, 2, `two different hosts, got ${hosts}`)
+  assert.match(script, /foreach \(\$candidate in \$Urls\)[\s\S]*?Get-FileHash \$path/, 'the hash check follows whichever source answered')
+})
 test('both probes download plugin packs from the international mirror only', () => {
   for (const name of ['DependencyProbe', 'RuntimeInstallProbe']) {
     assert.match(read(`desktop/scripts/dependency-clean-windows/${name}.java`),

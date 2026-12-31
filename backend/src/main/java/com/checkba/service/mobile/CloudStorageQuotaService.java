@@ -60,6 +60,7 @@ public class CloudStorageQuotaService {
         return plans == null || projectId == null ? 0 : plans.completedFreeBytes(projectId);
     }
     @Value("${storage.postpaid.enabled:false}") private boolean postpaidEnabled;
+    @Value("${" + com.checkba.config.RestoreIsolation.PROPERTY + ":false}") private boolean isolated;
     @Value("${storage.postpaid.safety-limit-bytes:107374182400}") private long safetyLimitBytes;
     @org.springframework.beans.factory.annotation.Autowired private org.springframework.beans.factory.ObjectProvider<CloudStorageMeterService> meters;
     private final MobileBillingService billing;
@@ -80,6 +81,20 @@ public class CloudStorageQuotaService {
         this.users = users;
         this.enabled = enabled;
         this.storage = storage;
+    }
+
+    /**
+     * About how much one project takes up: its files with the trash, and its version objects. For showing to a person,
+     * not for charging. Null when it can't be read just now.
+     */
+    public Long projectBytes(Long projectId) {
+        try {
+            long bytes = files.sumStoredSizeByProjectId(projectId);
+            var objects = localVersionObjects == null ? null : localVersionObjects.getIfAvailable();
+            return objects == null ? bytes : Math.addExact(bytes, Math.max(0, objects.usageBytes(projectId)));
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     public Map<String, Object> usage(Long userId) {
@@ -146,11 +161,27 @@ public class CloudStorageQuotaService {
         }
     }
     public void storageChanging(Long userId) {
-        if(postpaidEnabled && meters!=null && postpaidFor(userId)) meters.getObject().changing(userId);
+        if(!postpaidEnabled || meters==null) return;
+        // dev-board#2715: a server carrying closures out again after a restore can't ask the website. Changes of accounts
+        // metered already are noted here and charged for once it can; anyone else gets a first sample then.
+        if(isolated ? meters.getObject().isMetered(userId) : postpaidFor(userId)) meters.getObject().changing(userId);
     }
     public boolean canWrite(Long userId) { return can(userId,"canWrite"); }
     public boolean canRead(Long userId) { return can(userId,"canRead"); }
     public boolean canUse(Long userId) { return can(userId,"canUse"); }
+    /**
+     * dev-board#2265: reading back existing backups never needs a plan; after expiry they stay downloadable
+     * (website pricing FAQ). Only an accepted postpaid account can be stopped, by its own frozen state.
+     */
+    public boolean canReadBackups(Long userId) {
+        var access=liveAccess(userId);
+        return access==null || Boolean.TRUE.equals(access.get("canRead"));
+    }
+    /** New backup bytes and metadata do need a plan or accepted postpaid billing, even when they add no bytes. */
+    public void requireBackupWrite(Long userId) {
+        requireCloudWrite(userId);
+        if(!canWrite(userId)) throw new CloudNoSpaceException(CloudBillingText.get("storageLimit"));
+    }
     private boolean can(Long userId,String capability) {
         var access=liveAccess(userId);
         return access!=null ? Boolean.TRUE.equals(access.get(capability)) : subscriptionQuota(userId)>0;
@@ -159,6 +190,22 @@ public class CloudStorageQuotaService {
         if (postpaidEnabled) try { output.putAll(cloudState(userId)); }
         catch(MobileBillingFailureException unavailable) { output.put("cloudAccess", Map.of(
                 "canUse",false,"canWrite",false,"canRead",false,"reason","billing_unavailable")); }
+    }
+    /** As {@link #appendCloudState}, with cloudAccess.canRead answering for existing backups: every phone app asks it. */
+    public void appendBackupState(Long userId, boolean subscribed, Map<String,Object> output) {
+        appendCloudState(userId,output);
+        boolean known=!postpaidEnabled;
+        if(output.get("billing") instanceof Map<?,?> money) {
+            if(Boolean.TRUE.equals(money.get("accepted"))) return;
+            known=true;
+        }
+        try { if(!known && !canReadBackups(userId)) return; }
+        catch(MobileBillingFailureException unavailable) { return; }
+        Map<String,Object> access=new java.util.LinkedHashMap<>(Map.of("canUse",subscribed,"canWrite",subscribed,"reason","subscription"));
+        // Not an unavailable authority (that returned above): this account has no cloud billing, so the plan decides.
+        if(output.get("cloudAccess") instanceof Map<?,?> current && !"billing_unavailable".equals(current.get("reason"))) current.forEach((key,value)->access.put(String.valueOf(key),value));
+        access.put("canRead",true);
+        output.put("cloudAccess",access);
     }
     public long persistentQuota(Long userId) {
         var access=liveAccess(userId);
@@ -189,7 +236,8 @@ public class CloudStorageQuotaService {
     public void removeRolledBackFile(Long projectId, String path) {
         var project = projects.findById(projectId);
         if (project.isPresent()) {
-            users.lockStorageOwner(project.get().getUserId()).orElseThrow(() -> new IllegalArgumentException("User not found"));
+            // The owner may have closed their account since; the project row then keeps others out.
+            if (users.lockStorageOwner(project.get().getUserId()).isEmpty()) projects.lockForImWrite(projectId);
             if (files.findByProjectId(projectId).stream().anyMatch(file ->
                     path.equals(file.getFilePath()) || path.equals(file.getWpsFileId()))) return;
         }
@@ -223,6 +271,7 @@ public class CloudStorageQuotaService {
             total = Math.addExact(total, measuredBytes(file));
         }
         if (mobileBackups != null) for (var backup : mobileBackups.findByUserId(userId)) {
+            if (backup.isHeld()) continue; // dev-board#3025: kept for recovery only, at our cost
             total = Math.addExact(total, backup.getSize());
         }
         if (versionObjects != null) for (var object : versionObjects.findByUserId(userId)) {
@@ -378,6 +427,19 @@ public class CloudStorageQuotaService {
         if (entityManager != null && entityManager.contains(file)) entityManager.refresh(file);
     }
 
+    /** For deleting: also works once the owner's account is gone, when nobody's storage is measured any more. */
+    @Transactional
+    public void lockFileForCleanup(ProjectFile file) {
+        if (!enabled) return;
+        Long owner = projects.findById(file.getProjectId()).map(com.checkba.model.entity.Project::getUserId).orElse(null);
+        if (owner == null || users.existsById(owner)) {
+            lockFileForWrite(file);
+            return;
+        }
+        projects.lockForImWrite(file.getProjectId());
+        if (entityManager != null && entityManager.contains(file)) entityManager.refresh(file);
+    }
+
     /** Replacements only require their actual growth; append always requires every incoming byte. */
     @Transactional
     public void requireFileCapacity(ProjectFile file, long incomingBytes, boolean append) {
@@ -481,6 +543,21 @@ public class CloudStorageQuotaService {
         var project=lockedWriteProject(projectId);Long owner=billingOwnerForWrite(project);
         if(postpaidFor(owner)) {if(!canWrite(owner))throw new IllegalArgumentException(CloudBillingText.get("writesPaused"));requireProjectEpoch(projectId);}
         if (additionalBytes <= 0) return;
+        checkCapacity(owner, additionalBytes);
+    }
+
+    /**
+     * 生成耗时文件（如 PPT）前的无锁空间预检：在事务外查余额与已用空间，不占数据库连接与所有者锁；
+     * 真正落盘登记时仍走带锁的 {@link #requireProjectCapacity}（dev-board#2706）。
+     */
+    public void preflightProjectCapacity(Long projectId, long additionalBytes) {
+        if (!enabled || projectId == null || additionalBytes <= 0) return;
+        var project = projects.findById(projectId).orElse(null);
+        if (project == null) return;
+        Long owner = billingOwnerForWrite(project);
+        if (postpaidFor(owner) && !canWrite(owner)) {
+            throw new IllegalArgumentException(CloudBillingText.get("writesPaused"));
+        }
         checkCapacity(owner, additionalBytes);
     }
 

@@ -140,6 +140,28 @@ public class ProjectFile {
     public Long getAiRedactedFileId() { return aiRedactedFileId; }
     public void setAiRedactedFileId(Long aiRedactedFileId) { this.aiRedactedFileId = aiRedactedFileId; }
 
+    /**
+     * Transcription attempts whose names may be in this file, comma separated (dev-board#484): exports and everything made
+     * from them. Null when there are none. Not in any response; changes only through updateTranscriptSources.
+     */
+    @Column(columnDefinition = "TEXT", updatable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String transcriptSources;
+
+    public String getTranscriptSources() { return transcriptSources; }
+    public void setTranscriptSources(String transcriptSources) { this.transcriptSources = transcriptSources; }
+
+    /**
+     * File ids of the recordings this file was written from, comma separated (dev-board#484), kept by the same rules as
+     * transcriptSources. Only the AI rule looks at it: a lawyer may share the text without the recording.
+     */
+    @Column(columnDefinition = "TEXT", updatable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String transcriptRecordings;
+
+    public String getTranscriptRecordings() { return transcriptRecordings; }
+    public void setTranscriptRecordings(String transcriptRecordings) { this.transcriptRecordings = transcriptRecordings; }
+
     /** TRUE: marked because it may be a marked file that was renamed and edited outside the app; nobody has confirmed it yet. */
     @Column(updatable = false)
     @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
@@ -147,6 +169,18 @@ public class ProjectFile {
 
     public Boolean getAiBlockGuessed() { return aiBlockGuessed; }
     public void setAiBlockGuessed(Boolean aiBlockGuessed) { this.aiBlockGuessed = aiBlockGuessed; }
+
+    /**
+     * TRUE: the mark came from restoring a redacted file (复敏), or from such a file to a copy (dev-board#2801). Only the
+     * words of the refusal depend on it; set with the mark and after that only by
+     * {@link com.checkba.repository.ProjectFileRepository#markAiBlockRestored}. Not in tree.json.
+     */
+    @Column(updatable = false)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    private Boolean aiBlockRestored;
+
+    public Boolean getAiBlockRestored() { return aiBlockRestored; }
+    public void setAiBlockRestored(Boolean aiBlockRestored) { this.aiBlockRestored = aiBlockRestored; }
 
     /**
      * WPS 文件 ID（仅文件有效，用于 WPS 在线编辑）

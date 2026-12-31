@@ -103,11 +103,61 @@ test('a host without the built-in engine gets no dead button after a failed merg
   let modal
   const emitted = []
   const uni = { showLoading() {}, hideLoading() {}, showModal: o => { modal = o } }
-  const run = new Function('uni', 'mergeFilesToPdf', 'pdfConversionRecoveryOptions', `return async function () { ${body} }`)(
-    uni, async () => { throw new Error('failed') }, pdfConversionRecoveryOptions)
+  const run = new Function('uni', 'mergeFilesToPdf', 'pdfConversionRecoveryOptions', 'trackMergeProgress', 't$', `return async function () { ${body} }`)(
+    uni, async () => { throw new Error('failed') }, pdfConversionRecoveryOptions, () => () => {}, k => k)
   const items = [{ id: 1, name: 'a.docx' }, { id: 2, name: 'b.docx' }]
-  await run.call({ contextTargetItems: () => items, projectId: 1, builtInPdfExport: false, closeContextMenu() {}, $t: k => k, $emit: (...args) => emitted.push(args) })
+  await run.call({ contextTargetItems: () => items, projectId: 1, builtInPdfExport: false, closeContextMenu() {}, stopMergeProgress() { this._mergeRun = null }, $t: k => k, $emit: (...args) => emitted.push(args) })
   assert.equal(modal.showCancel, false)
   assert.equal(modal.content, 'failed')
   modal.success({ confirm: true }); assert.deepEqual(emitted, [])
+})
+
+// dev-board#2485：进度提示全局只有一条，同一时间只许一次合并；离开项目后旧合并不再碰它。
+function mergeHarness() {
+  const body = source.match(/    async handleContextMergeToPdf\(\) \{\n([\s\S]*?)\n    \},/)[1]
+  const stopBody = source.match(/    stopMergeProgress\(\) \{\n([\s\S]*?)\n    \},/)[1]
+  const log = [], pending = []
+  const uni = { showLoading() {}, hideLoading: () => log.push('hide'), showToast: o => log.push('toast:' + o.title), showModal: o => log.push('modal:' + o.showCancel) }
+  const merge = new Function('uni', 'mergeFilesToPdf', 'pdfConversionRecoveryOptions', 'trackMergeProgress', 'pdfDoneTitle', 't$', `return async function () { ${body} }`)(
+    uni, () => new Promise((resolve, reject) => pending.push({ resolve, reject })), pdfConversionRecoveryOptions,
+    () => { log.push('start'); return () => log.push('stop') }, (_res, t) => t('done'), k => k)
+  const vm = {
+    contextTargetItems: () => [{ id: 1, name: 'a.docx' }, { id: 2, name: 'b.docx' }], projectId: 1, builtInPdfExport: true,
+    closeContextMenu() {}, stopMergeProgress: new Function('uni', `return function () { ${stopBody} }`)(uni),
+    loadFiles: async () => log.push('load'), revealFile: id => log.push('reveal:' + id), $t: k => k, $emit() {},
+  }
+  return { log, pending, vm, merge: () => merge.call(vm) }
+}
+
+test('a second merge is refused while one is running, and allowed again afterwards', async () => {
+  const { log, pending, merge } = mergeHarness()
+  const first = merge()
+  await merge()
+  assert.equal(pending.length, 1)
+  assert.deepEqual(log, ['start', 'toast:fileTree.mergeBusy'])
+  pending[0].resolve({ data: { id: 9 } }); await first
+  assert.deepEqual(log.slice(2), ['stop', 'load', 'reveal:9', 'toast:done', 'stop', 'hide'])
+  const next = merge()
+  assert.equal(pending.length, 2)
+  pending[1].reject(new Error('x')); await next
+  assert.equal(log.at(-1), 'modal:true')
+})
+
+test('leaving the project stops the progress; the late result neither hides the new one nor moves the new tree', async () => {
+  const { log, pending, vm, merge } = mergeHarness()
+  const old = merge()
+  vm.stopMergeProgress(); vm.projectId = 2
+  assert.deepEqual(log, ['start', 'stop', 'hide'])
+  const next = merge()
+  log.length = 0
+  const $t = vm.$t
+  delete vm.$t // vue-i18n removes it when the component unmounts
+  pending[0].resolve({ data: { id: 9 } }); await old
+  assert.deepEqual(log, ['stop', 'toast:done'])
+  vm.$t = $t
+  pending[1].resolve({ data: { id: 10 } }); await next
+  assert.ok(log.includes('reveal:10'))
+  const hooks = source.slice(source.indexOf('  beforeUnmount() {'))
+  assert.match(hooks, /^  beforeUnmount\(\) \{\n    this\.stopMergeProgress\(\)/)
+  assert.match(source, /if \(key !== prevKey\) \{\n          this\.stopMergeProgress\(\)/)
 })

@@ -44,6 +44,8 @@ public class MobileRelayController {
     private com.checkba.service.mobile.MobileCloudCaptureService cloudCaptures;
     @org.springframework.beans.factory.annotation.Autowired
     private com.checkba.service.mobile.MobileCaptureOrganizationService captureOrganization;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.checkba.service.mobile.MobileTransferService transfers;
 
     public MobileRelayController(MobileRelayStoreService store) {
         this.store = store;
@@ -109,9 +111,18 @@ public class MobileRelayController {
             @PathVariable String sha,@PathVariable int index,@RequestParam String deviceId,@RequestParam String projectKey) throws IOException {
         Long user=requireUser(session);
         var content=versionObjects.content(user,deviceId,projectKey,sha,index);
-        com.checkba.service.mobile.CloudDownloadContext.mark(user,"version-object:"+deviceId+":"+projectKey+":"+sha.toLowerCase(java.util.Locale.ROOT)+":"+index);
+        com.checkba.service.mobile.CloudDownloadContext.mark(user,
+                com.checkba.service.mobile.MobileVersionObjectService.downloadResource(deviceId,projectKey,sha,index));
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM).contentLength(content.size())
                 .body(new InputStreamResource(content.stream()));
+    }
+
+    /** dev-board#2939：上面那一块的短时直连地址。地址就是凭证，不许任何一层缓存。 */
+    @GetMapping("/backup/version-objects/{sha}/parts/{index}/direct")
+    public ResponseEntity<Map<String,Object>> versionObjectDirect(@RequestHeader(value="X-Session-Id",required=false) String session,
+            @PathVariable String sha,@PathVariable int index,@RequestParam String deviceId,@RequestParam String projectKey) {
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(versionObjects.direct(requireUser(session),deviceId,projectKey,sha,index));
     }
 
     @Data
@@ -154,12 +165,16 @@ public class MobileRelayController {
                 "totalCount", result.totalCount(), "truncated", result.truncated());
     }
 
-    /** dev-board#2189: the desktop deleted a project; drop its directory row, snapshot and file backups. */
+    /** dev-board#2189: the desktop deleted a project; drop its directory row, snapshot and file backups, and end its transfers. */
     @DeleteMapping("/projects")
     public Map<String, Object> removeDirectoryEntry(
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
             @RequestParam String deviceId, @RequestParam String projectKey) {
-        return Map.of("code", 0, "backupsQueued", store.removeDirectoryEntry(requireUser(sessionId), deviceId, projectKey));
+        Long userId = requireUser(sessionId);
+        int queued = store.removeDirectoryEntry(userId, deviceId, projectKey);
+        // after the directory row is gone nothing new can start; on failure the desktop keeps its marker and asks again
+        transfers.endForDeletedProject(userId, deviceId, projectKey);
+        return Map.of("code", 0, "backupsQueued", queued);
     }
 
     /** 手机端：该账号全部设备的项目目录并集（裸数组）。 */

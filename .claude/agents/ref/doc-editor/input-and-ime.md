@@ -8,6 +8,12 @@
 - worker `delete_backward` / `delete_forward` 先 `stepOverCommentEnds`：光标贴着锚点就跨过去再交给引擎。**光标不一定是折叠的**：新建批注后点回正文、点在批注文字末尾，视图光标可能是「只选中锚点」的不可见选区（getString 为空），必须先收拢再跨（RC 0.94.1 退回，Q 的真实审阅稿）。
 - 回归：`test:lowa-comment-anchor-keys`，含 Q 的审阅稿夹具 `tests/lowa-e2e/fixtures/review-tracked-comment.docx`（同段有他人修订）与鼠标点击路径。
 
+## 加批注、回复批注后键盘要还给正文（2026-12-31）
+
+- `.uno:InsertAnnotation` 执行完，键盘停在新批注自己的编辑框里，引擎要等之后某次空闲才交还正文，页边视图里可能一直不还；回复批注时是稍后才被抢走。这段时间 `ctrl.getSelection()` 是 null，`vc.gotoRange` 抛空的 RuntimeException，用户打的字既不进正文也不进批注。以前多半碰巧等到了空闲，命令一变快就露出来。
+- `add_comment_at_selection`、`reply_comment` 派发后立即 `closeCommentEditor()`（关掉再恢复 `ShowAnnotations`）；AI 的 `add_comment` 早有同样处理（dev-board#1105）。**新增任何派发 InsertAnnotation 的命令都要接上它**，不要用等待来躲。
+- 回归：`npm run test:lowa-comment-keyboard`（真键盘，四种修订视图，加批注与回复，核保存后的 docx）。
+
 ## 输入法中间态光标（dev-board#1597）
 
 LOWA 与原生候选在组合期间显示同一个持有焦点的真实 input，保留浏览器的中间选区与长串水平滚动；测量节点保持隐藏，不再用纯文本预览冒充输入过程。LOWA 将可见输入框放在正文光标上方，结束恢复透明锚点，避免 #606 正文下划线重叠。原生候选在撤权、暂停、离开视口时隐藏。Word/Calc/Impress共用 LOWA 路径；PDF 的 FilePreview 浏览器 iframe 不经过它。验证含 ime-composition、document-input 与真实 LOWA ime-underline 像素回归；真实 Calc 单元格与 Impress 文本框的中间光标、取消、中文提交及 XLSX/PPTX 显式导出重开分别由 ime-calc-preedit、ime-impress-preedit 验证；这不代替产品自动保存。搜狗真机与原生候选完整保存重开仍需另验。
@@ -59,5 +65,5 @@ IME 光标定位优先用 `XController.getViewData()` 的实时分号数据与 V
 
 - **拖选中途不许跑选区端点读取（dev-board#2196）**：`get_cursor_rect({selectionRects:true})` 为量选区两端要临时挪视图光标；它若在鼠标按住期间执行，这次拖选到 Writer 那里就成了一次点击（格式刷只刷上段落格式，普通拖选丢选区）。真引擎上在拖到一半时发这条读取，r11 与 r14 都必现；不带 selectionRects 的读取无害。宿主只在松手后发它，但 worker 按顺序执行命令，队列里有活时它会晚几百毫秒落进下一次拖选。所以 `zetaOfficeSelectionDrag.refreshSelection` 先等执行器 `whenIdle()`（`libreofficeExecutorClient`：没有命令在等 worker 回包），再查一次没按着键才发；2 s 内不空闲就放弃这一次。别把这条读取改回「定时器一到就发」。单测 `tests/lowa-unit/selection-read-idle.test.mjs`。
 - **宿主闸门之外还要引擎侧的按键状态（dev-board#2538）**：页面在「没按键、队列空闲」时发出的那条读取，送到 office 线程时 Writer 可能已经处理了下一次按下（CI 的 Linux 机器上必现于第一次拖选：格式刷只刷段落格式，`runs:1, painted:false, jc:center`）。`office_thread.js` 的 `installMouseClickTracking` 随右键拦截一起在每个控制器上装 `XMouseClickHandler`（在 Writer 自己的按下/松开处理里同步回调），按着时 `readSelectionCaretRects` 直接返回 null，不挪视图光标。回归：`format-painter.mjs` 的「selection read during a held drag」两项（拖到一半发这条读取，去掉守卫即红）。
-- **同一点再按一次会被引擎算成双击（dev-board#2539）**：点击次数由引擎自己数（VCL `ImplHandleMouseEvent`：与上一次按下相距 2 px 内、按引擎的时钟不到 500 ms 就是双击），不看浏览器的 `detail`。格式刷开着时双击＝选中一个词再刷，结果只刷上那个词、段落格式不刷（Word 部分加粗、对齐不变）。Mac 上把两次按下压到 450 ms 即必现、520 ms 不现；Windows 上实际间隔约 0.6 s 也偶发（引擎时钟与真实时间的偏差来源未查明）。`format-painter.mjs` 曾在 TARGET two 同一点按两次（单次刷之后的「不刷」拖选与常驻的第一次拖选），现在前一次改成从右往左拖。写新的鼠标 e2e：同一点的两次按下要隔开 1 s 以上或换起点。
+- **同一点再按一次会被引擎算成双击（dev-board#2539）**：点击次数由引擎自己数（VCL `ImplHandleMouseEvent`：与上一次按下相距 2 px 内、按引擎的时钟不到 500 ms 就是双击），不看浏览器的 `detail`。格式刷开着时双击＝选中一个词再刷，结果只刷上那个词、段落格式不刷（Word 部分加粗、对齐不变）。Mac 上把两次按下压到 450 ms 即必现、520 ms 不现；Windows 上实际间隔约 0.6 s 也偶发（引擎时钟与真实时间的偏差来源未查明）。`format-painter.mjs` 曾在 TARGET two 同一点按两次（单次刷之后的「不刷」拖选与常驻的第一次拖选），现在前一次改成从右往左拖。写新的鼠标 e2e：同一点的两次按下要隔开 1 s 以上或换起点。Excel 同理（dev-board#3073）：点过 B3 再从 B3 拖选，被算成双击就是打开单元格、一格都没选中，之后按回车一路往下写到「选区」外；`calc-save-after-cell-edit.mjs` 在两次按下之间先点一下别的格，并先断言拖选确实选中了 B3:B5。
 - 测引擎时注意：`LOWA_ENGINE_DIR` 直接用构建产物目录时，`soffice.js` 没经过 `fetch-lowa-assets.js` 的 `stripEmbindLeakWarning`，每次 UNO 调用回 JS 都要造一次 Error 堆栈（实测 get_ui_state 约 35 ms，打过补丁约 2.5 ms），与产品不一致；对比引擎前先给它套上同一补丁。

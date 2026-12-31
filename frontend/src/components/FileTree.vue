@@ -197,8 +197,8 @@
             </view>
             <text class="context-menu-text">{{ $t('fileTree.addToAiChat') }}</text>
           </view>
-          <!-- 存入团队 vault（dev-board#1895）：文档转成 Markdown 笔记；紧跟「加入 AI 对话」，排第 2 项（dev-board#2472） -->
-          <view v-if="contextMenu.targetItem && !isContextMulti() && !contextMenu.targetItem.isFolder && isDesktopVault" class="context-menu-item"
+          <!-- 存入团队 vault（dev-board#1895）：文档转成 Markdown 笔记；紧跟「加入 AI 对话」，排第 2 项（dev-board#2472）；AI 助手计划文件不支持存入知识库（dev-board#2117） -->
+          <view v-if="contextMenu.targetItem && !isContextMulti() && !contextMenu.targetItem.isFolder && isDesktopVault && !isAiAssistantItem(contextMenu.targetItem)" class="context-menu-item"
             @tap="$emit('save-to-vault', contextMenu.targetItem); closeContextMenu()">
             <view class="context-menu-icon" style="display: flex; align-items: center; justify-content: center;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -269,7 +269,7 @@
             </view>
             <text class="context-menu-text">{{ $t('calendar.fileViewTasks', { count: openTaskCount(contextMenu.targetItem.id) }) }}</text>
           </view>
-          <view v-if="contextMenu.targetItem && !isContextMulti() && !contextMenu.targetItem.isFolder && !contextMenu.targetItem.readOnly && viewMode !== 'recycle'" class="context-menu-item" @tap="handleFileClientAccess(contextMenu.targetItem)">
+          <view v-if="contextMenu.targetItem && !isContextMulti() && !contextMenu.targetItem.isFolder && !contextMenu.targetItem.readOnly && viewMode !== 'recycle' && !isAiAssistantItem(contextMenu.targetItem)" class="context-menu-item" @tap="handleFileClientAccess(contextMenu.targetItem)">
             <view class="context-menu-icon" style="display: flex; align-items: center; justify-content: center;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <rect x="5" y="10" width="14" height="11" rx="2"/>
@@ -278,7 +278,7 @@
             </view>
             <text class="context-menu-text">{{ $t('fileTree.clientAccessTitle') }}</text>
           </view>
-          <view v-if="contextMenu.targetItem && !isContextMulti() && !contextMenu.targetItem.isFolder && !contextMenu.targetItem.readOnly && viewMode !== 'recycle'" class="context-menu-item" @tap="handleFileAiAccess(contextMenu.targetItem)">
+          <view v-if="aiBlockedOn() && contextMenu.targetItem && !isContextMulti() && !contextMenu.targetItem.isFolder && !contextMenu.targetItem.readOnly && viewMode !== 'recycle'" class="context-menu-item" @tap="handleFileAiAccess(contextMenu.targetItem)">
             <view class="context-menu-icon" style="display: flex; align-items: center; justify-content: center;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" stroke-linecap="round" stroke-linejoin="round"/>
@@ -597,7 +597,7 @@
             </text>
             <text v-if="isTagView && renamingId !== item.id" class="tag-file-location" :title="tagFileLocation(item)">{{ tagFileLocation(item) }}</text>
             <text
-              v-if="!item.isFolder && item.aiBlocked && viewMode !== 'recycle'"
+              v-if="aiBlockedOn() && !item.isFolder && item.aiBlocked && viewMode !== 'recycle'"
               class="tree-item-due"
               :title="$t('fileTree.aiAccessRefusal')"
             >{{ $t('fileTree.aiAccessBadge') }}</text>
@@ -747,7 +747,7 @@
             </text>
             <text v-if="isTagView && renamingId !== item.id" class="tag-file-location" :title="tagFileLocation(item)">{{ tagFileLocation(item) }}</text>
             <text
-              v-if="!item.isFolder && item.aiBlocked && viewMode !== 'recycle'"
+              v-if="aiBlockedOn() && !item.isFolder && item.aiBlocked && viewMode !== 'recycle'"
               class="tree-item-due"
               :title="$t('fileTree.aiAccessRefusal')"
             >{{ $t('fileTree.aiAccessBadge') }}</text>
@@ -916,11 +916,11 @@
 
 <script>
 import { errorText } from '@/utils/errorToast.js'
-import { subscribeLocalProjectFileChanges, getProjectFiles, createFolder, createFile, renameFile, deleteFile, deleteFilePerm, getFilePermDiskPaths, restoreFile as restoreFileApi, getRecycleBinFiles, moveFile, batchDeleteFiles, batchMoveFiles, batchCopyFiles, getContributedTemplates, createFileFromContributedTemplate, importLocalFile, getProjectFileAccess, updateProjectFileAccess, convertFileToPdf, mergeFilesToPdf, fetchPrintablePdf, compressFilesToZip, extractArchive, getFileLocalPath, getApiBaseUrl } from '@/services/api.js'
+import { subscribeLocalProjectFileChanges, getProjectFiles, createFolder, createFile, renameFile, deleteFile, deleteFilePerm, getFilePermDiskPaths, restoreFile as restoreFileApi, getRecycleBinFiles, moveFile, batchDeleteFiles, batchMoveFiles, batchCopyFiles, getContributedTemplates, createFileFromContributedTemplate, importLocalFile, getProjectFileAccess, updateProjectFileAccess, convertFileToPdf, mergeFilesToPdf, getMergePdfProgress, fetchPrintablePdf, compressFilesToZip, extractArchive, getFileLocalPath, getApiBaseUrl } from '@/services/api.js'
 import { getAuthHeaders } from '@/utils/auth.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { showDialog } from '@/utils/dialog.js'
-import { askGuessedFiles, changeAiAccess } from '@/utils/aiAccess.js'
+import { aiBlockedFeatureOn, askGuessedFiles, changeAiAccess, loadAiBlockedFeature } from '@/utils/aiAccess.js'
 import { findTopmostDeletedAncestor, summarizeDeleteResults, collapseToTopmostSelected, computeDisplayFiles, collectSubtreeIds } from '@/utils/fileTreeRecycle.js'
 import { groupByParent, buildTreeFromGroups } from '@/utils/fileTreeBuild.js'
 import { evidenceRefCounts } from '@/services/api.js'
@@ -932,8 +932,9 @@ import { getCloudLocalOnly } from '@/services/api.js'
 import { nativeEvent, nativeDataTransfer, isExternalFileDrag, compatibleDropEffect, claimExternalDrop, captureDroppedFiles, importDroppedFile, savedUnderAnotherName } from '@/utils/fileTreeExternalDrop.js'
 import { prefetchLocalFilePath, startExternalFileDrag, clearLocalPathCache } from '@/utils/fileLocalDrag.js'
 import { isTranscribableMedia as isTranscribableMediaItem } from '@/utils/audioAttachment.js'
-import { canConvertItemToPdf, canMergeItemsToPdf, pdfConversionRecoveryOptions, pdfDoneTitle, builtInPdfFallbackTarget } from '@/utils/fileTreePdfActions.js'
-import { canPrintItem, canExtractItem, canMoveItems, canCompressItems, printPdfBlob } from '@/utils/fileTreeExtraActions.js'
+import { t as t$ } from '@/i18n'
+import { canConvertItemToPdf, canMergeItemsToPdf, pdfConversionRecoveryOptions, pdfDoneTitle, builtInPdfFallbackTarget, trackMergeProgress } from '@/utils/fileTreePdfActions.js'
+import { canPrintItem, canExtractItem, canMoveItems, canCompressItems, isAiAssistantFileItem, printPdfBlob } from '@/utils/fileTreeExtraActions.js'
 import { isWithinSubmenuAim } from '@/utils/menuAim.js'
 import { copyToClipboard } from '@/utils/chatClipboard.js'
 import { canOcrItems } from '@/utils/explorerOcr.js'
@@ -1420,6 +1421,7 @@ export default {
         const key = newVal != null ? String(newVal) : ''
         const prevKey = oldVal != null ? String(oldVal) : ''
         if (key !== prevKey) {
+          this.stopMergeProgress()
           this.$refs?.createMenu?.close()
           this.refCounts = {}
           this.tagView = false
@@ -1476,6 +1478,7 @@ export default {
   },
   mounted() {
     this._fileChangesMounted = true
+    loadAiBlockedFeature()
     this.subscribeLocalFileChanges()
     // 预加载拖拽 ghost 小徽标（dragstart 现场加载来不及，见 utils/dragImage.js）
     warmDragImage()
@@ -1503,6 +1506,7 @@ export default {
     if (typeof window !== 'undefined') window.addEventListener('keydown', this._onTagDialogKeydown, true)
   },
   beforeUnmount() {
+    this.stopMergeProgress()
     if (this._stopRevisionRefresh) this._stopRevisionRefresh()
     this._fileChangesMounted = false
     this.tagsRequest++
@@ -1563,6 +1567,7 @@ export default {
         if (current()) this.fileAccessBusy = false
       }
     },
+    aiBlockedOn() { return aiBlockedFeatureOn() },
     async handleFileAiAccess(item) {
       this.closeContextMenu()
       if (!item || item.isFolder || item.readOnly || this.viewMode === 'recycle' || this.fileAccessBusy) return
@@ -1578,6 +1583,9 @@ export default {
       } finally {
         if (isCurrent()) this.fileAccessBusy = false
       }
+    },
+    isAiAssistantItem(item) {
+      return isAiAssistantFileItem(item, this.allFiles)
     },
     // BUG-40：Plan 模式落盘的根目录物理名是英文 "AI Assistant Files"（后端契约，
     // ProjectOverviewService.AI_ARTIFACT_FOLDER_NAME，改物理名要动落盘路径/统计条剔除
@@ -3263,40 +3271,61 @@ export default {
       }
     },
 
+    /** 收起本面板的合并进度。换项目、卸载时合并请求照常跑完，只是不再改提示。 */
+    stopMergeProgress() {
+      if (!this._mergeRun) return
+      this._mergeRun.stop()
+      this._mergeRun = null
+      uni.hideLoading()
+    },
+
     async handleContextMergeToPdf() {
       const items = this.contextTargetItems()
       this.closeContextMenu()
       if (!Array.isArray(items) || items.length < 2 || !this.projectId) return
       const projectId = typeof this.projectId === 'string' ? Number(this.projectId) : this.projectId
-      const fileIds = items.map(f => f.id)
-      if (typeof uni !== 'undefined' && typeof uni.showLoading === 'function') {
-        uni.showLoading({ title: this.$t('fileTree.mergingToPdf') })
+      // 进度提示全局只有一条：两次合并同时跑，份数会互相覆盖（dev-board#2485）
+      if (this._mergeRun) {
+        uni.showToast({ title: this.$t('fileTree.mergeBusy'), icon: 'none' })
+        return
       }
+      const fileIds = items.map(f => f.id)
+      const progressId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+      // 合并可能在离开项目后才结束，那时 this.$t 已随组件卸载被删，结果提示用全局的 t$
+      const run = {}
+      const current = () => this._mergeRun === run
+      this._mergeRun = run
+      run.stop = trackMergeProgress({
+        total: fileIds.length,
+        show: (n, total) => uni.showLoading({ title: this.$t('fileTree.mergingToPdf', { n, total }) }),
+        read: () => getMergePdfProgress(projectId, progressId).then(res => res.data.current),
+      })
       try {
-        const res = await mergeFilesToPdf(projectId, fileIds)
+        const res = await mergeFilesToPdf(projectId, fileIds, progressId).finally(run.stop)
         const created = res && (res.data || res)
-        await this.loadFiles()
-        this.$emit('files-changed')
-        if (created && created.id != null) {
+        if (current()) {
+          await this.loadFiles()
+          this.$emit('files-changed')
+        }
+        if (current() && created && created.id != null) {
           this.revealFile(created.id)
         }
         uni.showToast({
-          title: pdfDoneTitle(res, (k, p) => this.$t(k, p), 'fileTree.mergeToPdfSuccess'),
+          title: pdfDoneTitle(res, t$, 'fileTree.mergeToPdfSuccess'),
           icon: 'none',
           duration: res && res.revisionsHidden ? 5000 : 1500
         })
       } catch (e) {
         console.error('合并为 PDF 失败:', e)
-        uni.hideLoading()
+        const canRecover = current() && this.builtInPdfExport
+        if (current()) this.stopMergeProgress()
         uni.showModal(pdfConversionRecoveryOptions({
-          error: e, items, t: (key) => this.$t(key), canRecover: this.builtInPdfExport,
+          error: e, items, t: t$, canRecover,
           openFile: (file) => this.$emit('file-open', file),
           exportFile: (file) => { if (this.projectId === projectId) this.$emit('file-export-pdf', file) },
         }))
       } finally {
-        if (typeof uni !== 'undefined' && typeof uni.hideLoading === 'function') {
-          uni.hideLoading()
-        }
+        if (current()) this.stopMergeProgress()
       }
     },
 

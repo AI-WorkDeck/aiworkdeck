@@ -54,15 +54,19 @@ export default {
     "ACCESS": "การเข้าถึงถูกปฏิเสธ"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "มอบหมายการตรวจสอบผลประโยชน์ทับซ้อนใหม่",
+    "FIRM_WORKFLOW_WITHDRAWN": "ถอนคำขอตรวจสอบผลประโยชน์ทับซ้อน",
     "LOGIN": "เข้าสู่ระบบ",
     "LOGIN_FAILED": "เข้าสู่ระบบ",
     "DEVICE_TOKEN_ISSUED": "เชื่อมต่ออุปกรณ์ (ออกโทเค็นอุปกรณ์)",
     "DEVICE_TOKEN_REVOKED": "เพิกถอนโทเค็นอุปกรณ์",
     "PROJECT_SHARED": "เพิ่มโปรเจกต์ในคลังคดี",
     "PROJECT_CHECKOUT": "ดาวน์โหลดแฟ้มคดีลงอุปกรณ์เป็นครั้งแรก",
+    "PROJECT_DELETED": "ลบโปรเจกต์",
     "PROJECT_MEMBER_ADDED": "เพิ่มสมาชิกโปรเจกต์",
     "PROJECT_MEMBER_REMOVED": "ลบสมาชิกโปรเจกต์",
     "PROJECT_MEMBER_ROLE_CHANGED": "เปลี่ยนบทบาทสมาชิกโปรเจกต์",
+    "PROJECT_OWNER_CHANGED": "เปลี่ยนผู้รับผิดชอบโครงการ",
     "CLIENT_INVITE_ISSUED": "ออกรหัสเข้าถึงสำหรับลูกความ",
     "CLIENT_PORTAL_LOGIN": "ลูกความเข้าสู่ระบบพอร์ทัล",
     "CLIENT_PORTAL_CHAT_JOINED": "ลูกความเข้าร่วมแชตโครงการในพอร์ทัล",
@@ -90,6 +94,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "เพิกถอนคีย์บัญชี"
   },
   "detail": {
+    "reviewerChanged": "เปลี่ยนผู้พิจารณาจาก {from} เป็น {to}",
+    "reviewWithdrawn": "ถอนคำขอแล้ว ผู้พิจารณาเดิม: {from}",
     "sep": "; ",
     "roleChanged": "เปลี่ยนจาก{from}เป็น{to}",
     "role": "บทบาท: {role}",

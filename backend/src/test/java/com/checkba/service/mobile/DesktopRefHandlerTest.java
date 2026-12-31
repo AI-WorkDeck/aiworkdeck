@@ -361,4 +361,21 @@ class DesktopRefHandlerTest {
                 .containsEntry("error", com.checkba.service.ProjectFileAccessService.aiBlockedNotice());
         assertThat(opened).isEmpty();
     }
+
+    @Test
+    @DisplayName("开关关着（dev-board#2801）：带标记的文件照 0.99 代为打开，清单里照旧不给 AI")
+    void withTheSwitchOffAMarkedFileOpensAsIn099() throws Exception {
+        Files.writeString(storageRoot.resolve("projects").resolve(String.valueOf(projectId)).resolve("原件.txt"), "甲方", StandardCharsets.UTF_8);
+        ProjectFile original = row(projectId, null, "原件.txt", false, "projects/" + projectId + "/原件.txt");
+        original.setAiBlocked(true);
+        projectFileRepository.save(original);
+        boolean before = com.checkba.service.AiBlockedFeature.set(false);
+        try {
+            assertThat(handler.handle(req("OPEN", Map.of("projectKey", String.valueOf(projectId), "path", "原件.txt"))))
+                    .containsEntry("ok", true).containsEntry("opened", true);
+            assertThat(opened).singleElement().satisfies(p -> assertThat(p.toString()).endsWith("原件.txt"));
+        } finally {
+            com.checkba.service.AiBlockedFeature.set(before);
+        }
+    }
 }

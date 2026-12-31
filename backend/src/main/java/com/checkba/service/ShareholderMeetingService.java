@@ -8,7 +8,6 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.ShareholderMeetingCheck;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ShareholderMeetingCheckRepository;
-import com.checkba.storage.StorageServiceFactory;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -21,16 +20,16 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
-import java.io.ByteArrayInputStream;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /**
  * 股东大会核查会话管理：建档、材料关联。
@@ -57,7 +56,6 @@ public class ShareholderMeetingService {
     private final ShareholderMeetingCheckRepository checkRepository;
     private final ProjectFileRepository projectFileRepository;
     private final ProjectFileService projectFileService;
-    private final StorageServiceFactory storageServiceFactory;
     private final CninfoAnnouncementService cninfoService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -238,39 +236,12 @@ public class ShareholderMeetingService {
     }
 
     /**
-     * 把字节流保存为项目文件（幂等：同名同目录则覆盖更新）。
-     *
-     * createOrUpdateFile 自带 @Transactional，是独立于本类的一次提交；写字节失败时
-     * 行已经落库，不补偿就会在文件树里留一条有名有大小、内容不存在的僵尸文件。
-     * 只清理"这次新建的"行——如果 createOrUpdateFile 命中的是已有行（重复抓取覆盖
-     * 更新），那条行在写字节失败前还指向一份能打开的旧内容，删掉反而比"元数据先一步
-     * 被改成新值"更糟，所以只在确认是新建时才删除。
+     * 把字节流保存为项目文件，从不覆盖已有的：同名就另存带编号的一份（dev-board#3129），调用方以返回的那一行为准。
+     * 登记与写盘在同一笔事务里，写盘失败整笔回滚，不留没有内容的登记。
      */
     private ProjectFile saveBytesAsProjectFile(Long projectId, Long parentId, String fileName,
                                                String fileType, byte[] bytes, Long userId) {
-        String cleanName = sanitizeName(fileName);
-        boolean isNewFile = projectFileRepository
-                .findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parentId, cleanName)
-                .isEmpty();
-        ProjectFile file = projectFileService.createOrUpdateFile(
-                projectId, parentId, cleanName, fileType, (long) bytes.length, null, null, userId);
-        try {
-            String savedPath = storageServiceFactory.getStorageService()
-                    .save(file.getFilePath(), new ByteArrayInputStream(bytes));
-            file.setFilePath(savedPath);
-            file.setFileSize((long) bytes.length);
-            file.setUpdatedAt(LocalDateTime.now());
-            return projectFileRepository.save(file);
-        } catch (RuntimeException e) {
-            if (isNewFile) {
-                try {
-                    projectFileRepository.deleteById(file.getId());
-                } catch (Exception cleanupEx) {
-                    log.warn("写盘失败后清理孤儿文件行也失败: fileId={}", file.getId(), cleanupEx);
-                }
-            }
-            throw e;
-        }
+        return projectFileService.writeFileContent(projectId, parentId, sanitizeName(fileName), fileType, bytes, userId);
     }
 
     // ==================== 巨潮拉取 ====================
@@ -399,34 +370,51 @@ public class ShareholderMeetingService {
     }
 
     /**
-     * 把材料复制进底稿夹子目录（已在目录内的跳过），返回底稿夹内的有效文件列表。
+     * 把材料复制进底稿夹子目录，返回底稿夹内的有效文件列表。用户挂的是哪份就用哪份：已在目录内的直接用；
+     * 目录里有内容完全一样的同名副本才复用，否则复制一份，同名时加编号，原来那份不动。
+     * 读不到或没复制成就抛错，核查停下（dev-board#3131）。
      */
     private List<ProjectFile> copyIntoFolder(ShareholderMeetingCheck check, List<Long> fileIds,
                                              Long targetFolderId, Long userId) {
-        List<ProjectFile> effective = new ArrayList<>();
-        List<Long> toCopy = new ArrayList<>();
+        Map<Long, ProjectFile> effective = new LinkedHashMap<>();
         for (ProjectFile f : findFiles(fileIds)) {
-            if (targetFolderId.equals(f.getParentId())) {
-                effective.add(f);
-            } else {
-                // 目标目录下已有同名文件（往期已复制过）则直接复用，避免重复副本
-                Optional<ProjectFile> existing = projectFileRepository
-                        .findByProjectIdAndParentIdAndNameAndIsDeletedFalse(
-                                check.getProjectId(), targetFolderId, f.getName());
-                if (existing.isPresent()) {
-                    effective.add(existing.get());
-                } else {
-                    toCopy.add(f.getId());
-                }
-            }
+            byte[] content = bytesOf(f);
+            if (content == null) throw new IllegalArgumentException(LangText.of(
+                    "材料「" + f.getName() + "」读取不到，核查没有开始。请确认文件还在，或重新上传后再关联。",
+                    "Could not read \"" + f.getName() + "\", so the check did not start. Make sure the file still exists, "
+                            + "or upload it again and link it."));
+            ProjectFile used = targetFolderId.equals(f.getParentId()) ? f
+                    : sameCopyIn(targetFolderId, f, content)
+                            .orElseGet(() -> projectFileService.copyFileOrFail(f, targetFolderId, userId));
+            effective.put(used.getId(), used);
         }
-        if (!toCopy.isEmpty()) {
-            com.checkba.model.dto.ProjectFileBatchRequest req = new com.checkba.model.dto.ProjectFileBatchRequest();
-            req.setFileIds(toCopy);
-            req.setTargetParentId(targetFolderId);
-            effective.addAll(projectFileService.batchCopy(check.getProjectId(), req, userId));
+        return new ArrayList<>(effective.values());
+    }
+
+    /** 目录里与 file 同名（或同名加编号）、内容逐字节相同、且 AI 能不能看也相同的那份。 */
+    private Optional<ProjectFile> sameCopyIn(Long folderId, ProjectFile file, byte[] content) {
+        int dot = file.getName().lastIndexOf('.');
+        if (dot == file.getName().length() - 1) dot = -1; // 与加编号的规则一致：结尾的点号不算扩展名
+        String stem = dot > 0 ? file.getName().substring(0, dot) : file.getName();
+        String ext = dot > 0 ? file.getName().substring(dot) : "";
+        Pattern sameName = Pattern.compile(Pattern.quote(stem) + "( \\(\\d+\\))?" + Pattern.quote(ext));
+        for (ProjectFile f : projectFileRepository.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(
+                file.getProjectId(), folderId)) {
+            if (Boolean.TRUE.equals(f.getIsFolder()) || !sameName.matcher(f.getName()).matches()
+                    || ProjectFileAccessService.canAiRead(f) != ProjectFileAccessService.canAiRead(file)) continue;
+            if (Arrays.equals(content, bytesOf(f))) return Optional.of(f);
         }
-        return effective;
+        return Optional.empty();
+    }
+
+    /** 读不出来（文件不在磁盘上等）回 null。 */
+    private byte[] bytesOf(ProjectFile file) {
+        try {
+            return projectFileService.getFileBytes(file.getId());
+        } catch (Exception e) {
+            log.warn("材料内容读取失败: fileId={}", file.getId(), e);
+            return null;
+        }
     }
 
     /**

@@ -46,3 +46,13 @@
   改任一侧要两处同改；接线由 `ProjectStorageResolverTest.profilesWireTheSizeLimit` 钉住。
   回归：`UserRateLimiterTest`、`FileControllerUploadLimitsTest`、`AiAgentControllerTest`、`BrowserProxyControllerTest`、
   `FileOcrControllerTest`、前端 `tests/project-home/server-rate-limit-429.test.mjs`、加载项 `postChatRateLimit.test.js`。
+- **服务器增量备份（`deploy/backup/`，说明在同目录 README.md，dev-board#2940）**：取代每晚整份打包的备份；代码已写，**尚未在真实桶上跑过，也未上线**。
+  同一内容按 SHA-256 只传一次，每晚另写一份文件清单；桶里不靠脚本删，没人用的内容不再续期、按规则到期。
+  - 分片阈值 100 MiB、分片 64 MiB 写死：分片上传的 ETag 随切法变，改了会让站外核对误报「内容被换过」。
+  - 上传完成必须比对整文件 CRC64；正式桶只接受 20/4/5、19/4/4 两组天数；桶里读回的四条规则缺一条就不上传。
+  - 往桶里写过期规则要带 `x-oss-allow-same-action-overlap: true`，OSS 就不再拦写错的重叠规则；每次写之前先过 `check-rule-overlap.py`，不通过不写。
+  - 先导数据库、后扫文件；Git 仓库先读引用（`refs/` 在前、`packed-refs` 在后）、后读对象。顺序反了，恢复出来会缺文件、缺分支或缺对象，缺分支 `git fsck` 查不出来。
+  - 读三次都在变的文件算备份失败，只有 `allow_unstable` 写明的放行并每天告警；正在用的 SQLite 库必须排除，另走快照。
+  - OSS 返回的 XML 带默认命名空间，一律走 `parse_xml`，不直接用 `ET.fromstring`。
+  - 仓库公开：真实桶名、目录、IP 不写进配置样例和说明。
+  - 改动后跑 `python3 -I deploy/backup/awd-inc-backup_test.py`；CI 是 `server-backup.yml`，另跑 PostgreSQL、超过 5 GB 的文件和 Python 3.6。

@@ -15,12 +15,14 @@ const agentSource = read('pages/project-overview/agentClientActions.js').replace
   .replace('export function shouldFlushDocStream', 'function shouldFlushDocStream').replace('export const agentClientActionMethods = {', 'return {')
 function agent(fileId, tabs) {
   const ran = [], replies = [], notices = []
-  const methods = new Function('sendEditorResult', 'isDocMutatingAction', 'actionBudgetMs', 'uni', 'agentPdfExportResult', agentSource)(
-    async (...args) => replies.push(args), () => false, () => 11000, { showToast() {} }, () => ({ success: true }))
+  const methods = new Function('sendEditorResult', 'isDocMutatingAction', 'actionBudgetMs', 'uni', 'agentPdfExportResult', 'aiBlockedFeatureOn', 'aiRefusalKey', agentSource)(
+    async (...args) => replies.push(args), () => false, () => 11000, { showToast() {} }, () => ({ success: true }), () => true, () => REFUSED)
   const vm = { ...methods, projectId: 3, leftFiles: tabs, rightFiles: [], focusedPane: 'left', activeFileIdLeft: fileId, $t: key => key, libreOfficeActive: true,
     libreOfficeExecutor: { executeCommand: async action => { ran.push(action); return { success: true, text: PARTY, bytes: new Uint8Array(1) } } },
     resolveLibreExecutorFileId: executor => (executor ? String(fileId) : null) }
   vm.$refs = { chatInterface: { addContextNotice: (...args) => notices.push(args) } }
+  // 用户点发送时开着的就是这一份
+  vm.noteAgentTurnFile({ action: 'agent_turn_sent', conversationId: 'c', requestId: 'sent', fileId })
   return { vm, ran, replies, notices }
 }
 
@@ -82,9 +84,9 @@ const paneBody = paneSource.slice(paneSource.indexOf('<script>') + 8, paneSource
 const rows = [{ id: 7, name: '合同', isFolder: true }, { id: 8, parentId: 7, name: PARTY + '.docx', fileType: 'docx', aiBlocked: true }, { id: 9, parentId: 7, name: '合同_脱敏.docx', fileType: 'docx' }]
 function pane(editor) {
   const texts = [], ran = [], opened = []
-  const options = new Function('getProjectFiles', 'getFileText', 'uni', 'window', 'getAppLanguage', 'PLUGIN_DOC_ACTIONS', 'withdrawsChanges', paneBody)(
+  const options = new Function('getProjectFiles', 'getFileText', 'uni', 'window', 'getAppLanguage', 'PLUGIN_DOC_ACTIONS', 'withdrawsChanges', 'aiBlockedFeatureOn', 'aiRefusalKey', paneBody)(
     async () => rows, async id => { texts.push(id); return { data: '正文' } }, { $on() {}, $off() {}, $emit: (...args) => opened.push(args) },
-    { addEventListener() {}, removeEventListener() {} }, () => 'zh-CN', new Set(['get_document_text']), () => false)
+    { addEventListener() {}, removeEventListener() {} }, () => 'zh-CN', new Set(['get_document_text']), () => false, () => true, () => REFUSED)
   const vm = { ...options.data(), projectId: 5, pluginId: 'demo', permissions: ['file_read', 'editor'], $refs: {}, $emit() {}, $t: (key, args) => key + (args ? ':' + args.id : ''),
     getActiveEditor: () => editor && { ...editor, executor: async action => { ran.push(action); return { text: PARTY } } } }
   for (const [key, fn] of Object.entries(options.methods)) vm[key] = fn.bind(vm)
@@ -133,7 +135,7 @@ test('编辑器命令被拦时：知道脱敏后的那份，就在提示里带�
 })
 
 test('20 个语种都有这几句，对话里的提示走自己的那一句', () => {
-  assert.match(read('components/ChatInterface.vue'), /case 'ai_blocked': return t\('fileTree\.aiAccessChatNotice', \{ name \}\)/)
+  assert.match(read('components/ChatInterface.vue'), /case 'ai_blocked': return t\(aiBlockedFeatureOn\(\) \? 'fileTree\.aiAccessChatNotice' : 'fileTree\.aiAccessChatNoticeOff', \{ name \}\)/)
   const locales = readdirSync(new URL('../../src/locales/', import.meta.url)).filter(name => /^[a-z]{2}-[A-Z]{2}$/.test(name))
   assert.equal(locales.length, 20)
   for (const locale of locales) {

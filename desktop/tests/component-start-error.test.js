@@ -30,8 +30,8 @@ test('the sentence exists in all 20 app languages', () => {
 
 test('main.js routes every start failure path through it with the desktop.log writer', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'main', 'main.js'), 'utf8')
-  assert.match(src, /componentStartFailure\(payload && payload\.name, e, \{ logEvent: logDesktopEvent \}\)/)
-  assert.match(src, /new Error\('the service did not pass its HTTP startup check'\), \{ logEvent: logDesktopEvent \}/)
+  // Every ensure failure, a failed health check included, goes through onFailure (service-ensure.test.js).
+  assert.match(src, /onFailure: \(name, e\) => require\('\.\/component-start-error'\)\.componentStartFailure\(name, e, \{ logEvent: logDesktopEvent \}\)/)
   assert.match(src, /logDesktopEvent\('component-start-failed', \{ level: 'error', service: name/)
   assert.doesNotMatch(src, /did not pass its HTTP startup check\. Retry or repair/, 'the zh/en-only sentence is gone')
 })

@@ -104,7 +104,9 @@ public class VaultDocumentConverter {
      */
     static String docxToMarkdown(byte[] docx) throws IOException {
         StringBuilder md = new StringBuilder();
-        byte[] rendered = stripEmbeddedFontsForTextRead(DocxPendingRevisionText.render(docx));
+        DocxPendingRevisionText.Marked marked = DocxPendingRevisionText.mark(docx);
+        if (marked.notice() != null) md.append("> ").append(marked.notice()).append("\n\n");
+        byte[] rendered = stripEmbeddedFontsForTextRead(marked.bytes());
         try (XWPFDocument doc = new XWPFDocument(new java.io.ByteArrayInputStream(rendered))) {
             for (IBodyElement el : doc.getBodyElements()) {
                 if (el instanceof XWPFParagraph p) {

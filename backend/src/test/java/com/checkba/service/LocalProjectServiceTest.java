@@ -946,6 +946,37 @@ class LocalProjectServiceTest {
         assertEquals(12, rows.size(), "并发打开同一文件夹绝不能产生重复目录或文件行: " + rows);
     }
 
+    /** dev-board#484: two rows of one file become one, which must still know what the file was written from. */
+    @Test
+    void mergingDuplicateRowsKeepsWhatTheFileWasWrittenFrom(@TempDir Path folder) throws Exception {
+        Files.writeString(folder.resolve("转写稿.docx"), "abc");
+        Long pid = svc.openLocalFolder(folder.toString(), false, null, null, 1L).project().getId();
+        ProjectFile kept = live(projectFileRepository.findByProjectId(pid), "转写稿.docx");
+        ProjectFile dup = new ProjectFile();
+        dup.setProjectId(pid); dup.setIsFolder(false); dup.setName("转写稿.docx"); dup.setFilePath(kept.getFilePath());
+        dup.setSortOrder(9); dup.setUserId(1L); dup.setIsDeleted(false);
+        dup.setTranscriptSources("a1"); dup.setTranscriptRecordings("77");
+        projectFileRepository.saveAndFlush(dup);
+        ProjectFile recording = new ProjectFile(); // of another case, deleted together with its ignored folder's rows
+        recording.setProjectId(pid); recording.setIsFolder(false); recording.setName("~$会议.m4a"); recording.setSortOrder(9); recording.setUserId(1L);
+        recording.setIsDeleted(false); recording.setAiBlocked(true);
+        recording = projectFileRepository.saveAndFlush(recording);
+        ProjectFile elsewhere = new ProjectFile();
+        elsewhere.setProjectId(pid + 1000); elsewhere.setIsFolder(false); elsewhere.setName("导出稿.docx"); elsewhere.setSortOrder(0); elsewhere.setUserId(1L);
+        elsewhere.setIsDeleted(false); elsewhere.setTranscriptRecordings(String.valueOf(recording.getId()));
+        elsewhere = projectFileRepository.saveAndFlush(elsewhere);
+
+        svc.openLocalFolder(folder.toString(), false, null, null, 1L);
+        em.flush(); em.clear();
+
+        List<ProjectFile> left = projectFileRepository.findByProjectId(pid).stream().filter(f -> "转写稿.docx".equals(f.getName())).toList();
+        assertEquals(List.of(kept.getId()), left.stream().map(ProjectFile::getId).toList());
+        assertEquals("a1", left.get(0).getTranscriptSources());
+        assertEquals("77", left.get(0).getTranscriptRecordings());
+        assertTrue(projectFileRepository.findById(recording.getId()).isEmpty());
+        assertEquals(Boolean.TRUE, projectFileRepository.findById(elsewhere.getId()).orElseThrow().getAiBlocked());
+    }
+
     @Test
     void healsPreExistingDuplicateFoldersAndIgnoredDirectoryRows(@TempDir Path folder) throws Exception {
         Files.createDirectories(folder.resolve("15-境外工作台"));
@@ -1179,9 +1210,10 @@ class LocalProjectServiceTest {
         projectFileRepository.saveAndFlush(second);
         check(pid);
         assertEquals(1, projectFileRepository.findByProjectId(pid).size());
-        assertEquals(first.getId(), row(pid, "orig.txt").getId());
+        assertEquals(first.getId(), row(pid, "orig.txt").getId(), "the oldest row stays, everything points to it (dev-board#3044)");
         assertFalse(ProjectFileAccessService.canAiRead(row(pid, "orig.txt")));
-        assertEquals(MARKED_AT, row(pid, "orig.txt").getAiBlockedAt());
+        assertTrue(row(pid, "orig.txt").getAiBlockedAt().isAfter(MARKED_AT),
+                "the AI could read the file through the unmarked row until now, so conversations up to now count");
     }
 
     @Test
