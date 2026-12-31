@@ -77,7 +77,7 @@ function makeVm() {
       },
     },
   }
-  for (const name of ['finishDocLoad', 'prepareInitialChrome', 'loadDocument', 'retryLoad', 'bootMilestone', 'initWritingAssistance', 'countOfficeBaseline']) vm[name] = METHODS[name].bind(vm)
+  for (const name of ['finishDocLoad', 'prepareInitialChrome', 'loadDocument', 'retryLoad', 'bootMilestone', 'initWritingAssistance', 'countOfficeBaseline', 'startBaselineVerdict', 'checkBaseline']) vm[name] = METHODS[name].bind(vm)
   return vm
 }
 
