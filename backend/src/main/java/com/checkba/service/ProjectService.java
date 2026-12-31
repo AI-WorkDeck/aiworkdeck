@@ -25,7 +25,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -921,10 +920,9 @@ public class ProjectService {
     }
 
     private void deleteDirectoryStrictly(Path dir) {
-        // A link whose target is gone still has to go: ask about the entry itself, not where it leads.
-        if (dir == null || !Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) return;
-        try (var walk = Files.walk(dir)) {
-            for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
+        if (dir == null) return;
+        try {
+            com.checkba.storage.OwnedTree.delete(dir);
         } catch (IOException e) {
             throw new IllegalStateException("Cloud project deletion failed; retaining its storage records", e);
         }

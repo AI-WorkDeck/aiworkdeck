@@ -175,6 +175,10 @@
       <text user-select>{{ engineNotice }}</text>
       <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="engineNotice = ''">×</button>
     </view>
+    <view v-if="revisionsNotShown" class="libre-input-error libre-engine-notice" role="alert">
+      <text user-select>{{ $t('editor.revisionsNotShown') }}</text>
+      <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="revisionsNotShown = false">×</button>
+    </view>
     <!-- review-overview-open：审阅概览现在浮在画布右侧（不挤宽画布），画布上的
          宿主浮层据此让出面板宽度，见样式 .libre-review-overview 之后那一段。 -->
     <view class="libre-body" :class="{ 'review-overview-open': reviewOverviewShown, 'review-en': reviewPanelEn }">
@@ -304,6 +308,7 @@ import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFi
 import { createInputRecorder } from '@/utils/officeInputRecovery.js'
 import { officeInputStore } from '@/services/officeInputRecovery.js'
 import { getAuthHeaders, getCurrentUser } from '@/utils/auth.js'
+import { findRevisionsNotShown } from '@/utils/docxRevisionCheck.js'
 import { draftLoadOptions, resolveCurrentUserId } from '@/utils/ownBlankDraft.js'
 import { createAuthorNameResolver, REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS, needsAuthorPrompt, personalName } from '@/utils/editorAuthor.js'
 import { host } from '@/services/host.js'
@@ -505,6 +510,8 @@ export default {
       assignmentDraftActive: false,
       // 引擎意外停止后已自动恢复：告诉用户恢复到了哪一刻、哪些改动没保存上（R-086）
       engineNotice: '',
+      // 原文件里有修订、打开后的文档里没有（dev-board#3136）：屏幕上的部分文字可能是已删除的内容
+      revisionsNotShown: false,
       // 硬上限换引擎期间（dev-board#2174）：键盘在宿主的输入框里，记下的字换好后放回文档
       memoryRenewing: false,
       renewTyped: '',
@@ -554,6 +561,7 @@ export default {
       // >0：保存失败且已排上自动重试（秒数只用于状态文案）；0：只能手动重试。
       saveRetryDelaySec: 0,
       localSaveReason: null,
+      invalidDocxLink: null, // which link stops the save, when undoing would not help
       // Autosave: set by the worker's modify signal, cleared when a save starts;
       // read by the host (closeFile / evict) to know if a flush is needed.
       dirty: false,
@@ -629,7 +637,7 @@ export default {
     },
     localContentSaveText() {
       if (!this.statusKey.endsWith('Failed')) return ''
-      if (this.localSaveReason === 'DOCX_INVALID_XML') return this.$t('editor.invalidDocxSave')
+      if (this.localSaveReason === 'DOCX_INVALID_XML') return this.invalidDocxLink ? this.$t('editor.invalidDocxLink', this.invalidDocxLink) : this.$t('editor.invalidDocxSave')
       if (this.localSaveReason === 'OPERATION_CANCELLED') return this.$t('editor.status.contentSaveReloadRequired')
       if (this.localSaveReason === 'CONTENT_CONFLICT') return this.$t('editor.status.contentSaveConflict')
       if (this.localSaveReason === 'VERSION_BUSY') return this.$t('editor.status.localVersionSaveBusy')
@@ -787,6 +795,7 @@ export default {
         this.invalidateBackendSaveHint()
         this.assignmentDraftActive = false
         this.editedThisSession = false
+        this.revisionsNotShown = false
         this._inlineReviewHost?.setBallSuppressed?.(this.shouldSuppressInlineReviewBall())
       }
       if (!newFile || oldFile) return
@@ -941,6 +950,7 @@ export default {
     clearTimeout(this._saveTimer)
     clearTimeout(this._saveRetryTimer)
     clearTimeout(this._slowSaveTimer)
+    clearTimeout(this._officeCountTimer)
     clearTimeout(this._reviewRefreshTimer)
     clearTimeout(this._fitWidthTimer)
     clearInterval(this._bootTimer)
@@ -1009,8 +1019,45 @@ export default {
         this.retryLoad()
       }
     },
+    // dev-board#3142: _officeModelBaseline is how many revisions and comments the model held when it last matched the
+    // file on disk. Counting every revision of a long file takes seconds on the thread that also handles typing, so it is
+    // done after opening or saving, in slices, for exactly that state (`at`). An edit before it finishes ends it, and the
+    // baseline stays what it was: unknown after opening, never taken from the file itself.
+    countOfficeBaseline(at) {
+      clearTimeout(this._officeCountTimer)
+      const seq = this._officeCountSeq = (this._officeCountSeq || 0) + 1, context = this._backendSaveContext || 0
+      if (!at?.editSession || !Number.isSafeInteger(at.editGen)) return
+      this._officeCountTimer = setTimeout(async () => {
+        let res = null
+        try {
+          res = await this.executor?.executeCommand('get_office_features', { editSession: at.editSession, editGen: at.editGen }, { background: true, timeoutMs: 60000 })
+        } catch (e) { /* the baseline stays as it was */ }
+        if (res?.success && seq === this._officeCountSeq && context === (this._backendSaveContext || 0)) this._officeModelBaseline = res.officeFeatures || null
+      }, 500)
+    },
+    officeModelIntent(now) {
+      const intent = {}
+      for (const kind of ['comments', 'revisions']) {
+        const before = this._officeModelBaseline?.[kind], left = now?.[kind]
+        if (Number.isSafeInteger(before) && Number.isSafeInteger(left) && before > left && left >= 0) intent[kind] = before - left
+      }
+      return intent
+    },
+    // The server found fewer revisions or comments than the file had. Did the user remove them? Returns what the model
+    // holds now and at which edit, when it holds fewer than the baseline; {} = kept being edited, let the next export
+    // count; null = the model did not lose any, or cannot tell: ask the user.
+    async officeCountsAfterLoss(draft) {
+      if (!draft.findings?.some(({ kind }) => ['comments', 'revisions'].includes(kind) && this._officeModelBaseline?.[kind] > 0)) return null
+      try {
+        const res = await this.executor.executeCommand('get_office_features', { waitMs: 15000 }, { background: true, timeoutMs: 60000 })
+        if (res?.success) return Object.keys(this.officeModelIntent(res.officeFeatures)).length ? res : null
+        return res?.code === 'REVIEW_READ_SUPERSEDED' ? {} : null
+      } catch (e) { return null }
+    },
     invalidateBackendSaveHint() {
       this._officeModelBaseline = null
+      this._officeLossAsked = false
+      this.countOfficeBaseline(null)
       this._inputRecorder?.close()
       this._inputRecorder = null
       this.inputRecoverySession = ''
@@ -2660,6 +2707,7 @@ export default {
         this._perfOpenAt = 0
       }
       this.$emit('ready', this.executor)
+      if (this.file && !this.docLoadFailed) this.countOfficeBaseline(this._officeCountAt)
       if (this._engineRenewal && this.file && !this.docLoadFailed) this.afterEngineRenewed()
       // 备胎不再做 warm_engine 预热（dev-board#1939）：r11 上它只让首开快约 75 ms（docx/pptx/xlsx
       // 同），却多占约 90 MiB 常驻内存、后台跑约 1.3 s；见 desktop/scripts/bench-lowa.js 与 PR 记录。
@@ -3052,6 +3100,8 @@ export default {
       this._checkpointInvalidated = false
       this.embeddedReadOnly = res.readOnlyReason === 'embedded'
       this._officeModelBaseline = res.officeFeatures || null
+      this._officeLossAsked = false
+      this._officeCountAt = res.officeFeatures === undefined ? { editSession: res.editSession, editGen: res.editGen } : null
       if (res.kind) this.docKind = res.kind
       this.calcCellEditing = false // belonged to the document this one replaces
       this._calcCellEditLive = false
@@ -3069,7 +3119,29 @@ export default {
       // reloadFromBackend → loadDocument 换文档，面板不刷就端着上一份的修订清单。
       if (this.reviewOpen) this.reviewRefreshKey++
       await this.rehideChromeAfterRetarget?.()
+      this.checkRevisionsShown?.(bytes)
       return true
+    },
+    // 打开后在后台比一次：原文件里的修订，编辑器是否都认到了（dev-board#3136）。不 await：不拖打开速度，
+    // 读不到、比不了一律不出声。同一份文件换引擎（_engineRenewal）不再比，已有的提示照留。
+    checkRevisionsShown(bytes) {
+      if (this._engineRenewal) return
+      this.revisionsNotShown = false
+      if (this.docKind !== 'writer' || bytes[0] !== 0x50 || bytes[1] !== 0x4b) return
+      const gen = this._loadGen, fileId = this.file?.id, executor = this.executor, content = this.navigationContentKey
+      const isCurrent = () => !this._backendHealthDisposed && gen === this._loadGen && fileId === this.file?.id && executor === this.executor
+      const start = async (tries) => {
+        if (!isCurrent() || tries > 60) return
+        if (!this.ready || this._reloading) { setTimeout(() => start(tries + 1), 500); return }
+        const lost = await findRevisionsNotShown({
+          bytes, isCurrent, isEdited: () => content !== this.navigationContentKey,
+          execute: (action, params) => executor.executeCommand(action, params, { background: true }),
+        })
+        if (!lost || !isCurrent()) return
+        this.appendLog('revisions not shown: ' + JSON.stringify(lost))
+        this.revisionsNotShown = true
+      }
+      setTimeout(() => start(0), 500)
     },
     // 后端就地覆盖了本文件的内容（版本退回 / 检查点恢复 / AI 直接改文件），而
     // worker 里端着的还是改前的文档：律师继续编辑，autosave 就会把「旧内容 +
@@ -3216,6 +3288,7 @@ export default {
         await this.rehideChromeAfterRetarget?.()
         if (!ownsReload()) return false
         this.statusKey = prevStatusKey.endsWith('Failed') ? 'ready' : prevStatusKey
+        this.countOfficeBaseline(this._officeCountAt)
         this.appendLog('reload: 已就地换成后端最新内容')
         return true
       } catch (e) {
@@ -4038,7 +4111,8 @@ export default {
       // Starting a browser download is not proof it finished. Keep the recovery draft and dirty state.
       return true
     },
-    async saveDocument({ trackSnapshot = false, allowQuestion = true } = {}) {
+    // officeCounts: this save repeats one the server refused, with what officeCountsAfterLoss found (dev-board#3142).
+    async saveDocument({ trackSnapshot = false, allowQuestion = true, officeCounts = null } = {}) {
       this._savePending = false
       const f = this.file
       if (!f || !this.executor || this.saving || this._saveDiscarded || this._pendingReload) return false
@@ -4070,7 +4144,7 @@ export default {
       const saveContext = this._backendSaveContext || 0
       const saveProjectId = this.projectId
       let uploadRecoverySeq = null
-      let officeExport = null, officeInputCheck = null, officeInputKind = null
+      let officeExport = null, officeInputCheck = null, officeInputKind = null, officeCounted = false
       const inputRecorder = this._inputRecorder
       let inputRevision = 0
       this.backendFailedUpload = null
@@ -4092,7 +4166,13 @@ export default {
               pending.saveContext !== saveContext) throw new Error('保存上下文已变化，请保留当前文档并重新核对')
           lease.setOperationId(pending.operationId)
           safeToOverwrite = false; uploadRecoverySeq = this.backendHealthRecoverySeq || 0
-          await this.uploadPendingLocalContent(pending)
+          try { await this.uploadPendingLocalContent(pending) } catch (e) {
+            // Refused before anything was written: those bytes will never land. This save's own export replaces them
+            // (and counts what the user removed); re-sending them would be refused every time.
+            if (e?.saveNotPublished !== true || !e.officeDraft) throw e
+            resolveDocumentSaveOperation(saveProjectId, fileId, pending.operationId)
+            if (this._localContentPending === pending) this._localContentPending = null
+          }
           safeToOverwrite = true; uploadRecoverySeq = null
           if (this._reloading || this._saveDiscarded || saveContext !== (this._backendSaveContext || 0) ||
               this.file?.id !== fileId || this.projectId !== saveProjectId) return false
@@ -4108,10 +4188,11 @@ export default {
             this._saveSnapshot = { id: params.saveSnapshotId, fileId, projectId: saveProjectId,
               context: saveContext, generation, acknowledged: false }
           }
+          if (officeCounts) params.officeCountedAt = { editSession: officeCounts.editSession, editGen: officeCounts.editGen }
           const res = await this.executor.executeCommand('export_document', params)
           this._lastExportMs = Date.now() - tExp
           this.appendLog('  ← export ' + this._lastExportMs + 'ms')
-          if (!res || !res.success) throw Object.assign(new Error((res && res.message) || 'export_document returned no success'), { code: res?.code })
+          if (!res || !res.success) throw Object.assign(new Error((res && res.message) || 'export_document returned no success'), { code: res?.code, link: res?.link })
           // Structured clone across the relay hops may surface bytes as
           // Uint8Array / ArrayBuffer / plain array — normalize (mirror of the
           // worker's load_document normalization).
@@ -4122,12 +4203,10 @@ export default {
           else if (raw && raw.buffer instanceof ArrayBuffer) bytes = new Uint8Array(raw.buffer, raw.byteOffset || 0, raw.byteLength)
           else if (Array.isArray(raw)) bytes = new Uint8Array(raw)
           if (!bytes || bytes.length === 0) throw new Error('export produced no bytes')
-          res.officeIntent = {}
-          for (const kind of ['comments', 'revisions']) {
-            const before = this._officeModelBaseline?.[kind], now = res.officeFeatures?.[kind]
-            if (Number.isSafeInteger(before) && Number.isSafeInteger(now) && before > now && now >= 0)
-              res.officeIntent[kind] = before - now
-          }
+          // the engine counts in an export only when the document moved on after officeCounts
+          if (res.officeFeatures === undefined && officeCounts) res.officeFeatures = officeCounts.officeFeatures
+          officeCounted = res.officeFeatures !== undefined
+          res.officeIntent = this.officeModelIntent(res.officeFeatures)
           return { res, bytes }
         }
         let { res, bytes: u8 } = await exportOnce()
@@ -4216,7 +4295,11 @@ export default {
           }
         }
         safeToOverwrite = true
-        this._officeModelBaseline = res.officeFeatures || null
+        // Not counted: the last baseline stays until these bytes have been counted. After a question about revisions or
+        // comments it does not: the user may have accepted a loss, which the old number would let through once more.
+        if (officeCounted || this._officeLossAsked) this._officeModelBaseline = res.officeFeatures || null
+        this._officeLossAsked = false
+        this.countOfficeBaseline(officeCounted ? null : edit)
         inputRecorder?.saved(inputRevision, check)
         this._savedOnce = true
         this.officeLossWaiting = false
@@ -4267,6 +4350,14 @@ export default {
             resolveDocumentSaveOperation(saveProjectId, fileId, this._localContentPending.operationId)
             this._localContentPending = null
           }
+          if (!officeCounted && !officeCounts) {
+            const counts = await this.officeCountsAfterLoss(e.officeDraft)
+            if (this._reloading || this._saveDiscarded || saveContext !== (this._backendSaveContext || 0) || this.file?.id !== fileId || this.projectId !== saveProjectId) return false
+            // Runs right after `finally` has released this save: export and send again, this time with the counts.
+            if (counts) return Promise.resolve().then(() => this.saveDocument({ trackSnapshot, allowQuestion, officeCounts: counts }))
+              .then(ok => { if (!ok && !this._saveDiscarded) this.dirty = true; return ok })
+          }
+          if (e.officeDraft.findings?.some(({ kind }) => kind === 'comments' || kind === 'revisions')) this._officeLossAsked = true
           const candidateCurrent = !this.dirty && (officeInputCheck === 'ok' || officeInputCheck === 'none')
           this._officeDraftCurrent = candidateCurrent && e.officeDraft.retained !== false
           this.dirty = true
@@ -4297,7 +4388,7 @@ export default {
         else if (e?.reason === 'ORIGINAL_UNAVAILABLE') this.officeRecoveryError = 'storageFailed'
         const notPublished = uploadRecoverySeq !== null && e?.saveNotPublished === true
         this.localSaveReason = e?.code === 'DOCX_INVALID_XML' ? e.code : this._localContentPending ? e?.reason || null : null
-        if (e?.code === 'DOCX_INVALID_XML') this.noteInvalidDocxSave()
+        if (e?.code === 'DOCX_INVALID_XML') this.noteInvalidDocxSave(e.link)
         if (notPublished || (e?.operationFinished === true && e.operationId === this._localContentPending?.operationId)) safeToOverwrite = true
         this.versionSaveBusy = (notPublished || e?.reason === 'VERSION_BUSY') && saveContext === (this._backendSaveContext || 0) &&
           this.projectId === saveProjectId && this.file?.id === fileId
@@ -4359,8 +4450,9 @@ export default {
         this._localContentPending = null
       }
     },
-    noteInvalidDocxSave() {
+    noteInvalidDocxSave(link) {
       this.localSaveReason = 'DOCX_INVALID_XML'
+      this.invalidDocxLink = link || null
       this.statusKey = 'saveFailed'
       this.dirty = true
       if (!this._dirtySince) this._dirtySince = Date.now()
@@ -4378,7 +4470,7 @@ export default {
       const name = f.name || 'document.' + String(f.fileType || 'docx')
       let res = null, reason = ''
       try { res = await this.executor.executeCommand('export_document', { name }) }
-      catch (e) { reason = (e && e.message) || String(e); if (e?.code === 'DOCX_INVALID_XML') res = { code: e.code } }
+      catch (e) { reason = (e && e.message) || String(e); if (e?.code === 'DOCX_INVALID_XML') res = { code: e.code, link: e.link } }
       const raw = res && res.success ? res.bytes : null
       let u8 = null
       if (raw instanceof Uint8Array) u8 = raw
@@ -4387,7 +4479,7 @@ export default {
       else if (Array.isArray(raw)) u8 = new Uint8Array(raw)
       if (!u8 || !u8.length) {
         this._copyExporting = false
-        if (res?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(); return false }
+        if (res?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(res.link); return false }
         reason = reason || (res && (res.message || res.error)) || 'empty'
         this.appendLog('save copy failed: ' + reason)
         uni.showToast({ title: this.$t('editor.saveCopyAsFailed', { reason }), icon: 'none' })
@@ -4437,7 +4529,7 @@ export default {
         let u8 = raw instanceof Uint8Array ? raw : raw instanceof ArrayBuffer ? new Uint8Array(raw)
           : raw && raw.buffer instanceof ArrayBuffer ? new Uint8Array(raw.buffer, raw.byteOffset || 0, raw.byteLength)
             : Array.isArray(raw) ? new Uint8Array(raw) : null
-        if (!u8 || !u8.length) throw Object.assign(new Error((res && (res.message || res.error)) || 'export failed'), { code: res?.code })
+        if (!u8 || !u8.length) throw Object.assign(new Error((res && (res.message || res.error)) || 'export failed'), { code: res?.code, link: res?.link })
         u8 = await this.stampGeneratorMetadata(u8)
         const { createEncryptionSession, encryptOoxml, handOffSession } = await import('@/utils/officeEncryption.js')
         const session = plain ? null : await createEncryptionSession(c.password)
@@ -4460,7 +4552,7 @@ export default {
         return true
       } catch (e) {
         this.appendLog('protected copy failed: ' + (e && e.message ? e.message : e))
-        if (e?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(); return false }
+        if (e?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(e.link); return false }
         uni.showToast({ title: this.$t('editor.legacyProtected.copyFailed', { reason: errorText(e) }), icon: 'none' })
         return false
       } finally {

@@ -69,6 +69,7 @@
     "test:lowa-special-characters": "node tests/lowa-e2e/special-characters.mjs",
     "test:lowa-view-boundaries": "node tests/lowa-e2e/view-boundaries.mjs",
     "test:lowa-split-fit-zoom": "node tests/lowa-e2e/split-fit-zoom.mjs",
+    "test:lowa-revisions-not-shown": "node tests/lowa-e2e/revisions-not-shown.mjs",
     "test:lowa-open-revisions": "node tests/lowa-e2e/open-revisions.mjs",
     "test:lowa-review-list-performance": "node tests/lowa-e2e/review-list-performance.mjs",
     "test:lowa-native-caret": "node tests/lowa-e2e/native-caret-dpi.mjs",
@@ -111,6 +112,7 @@
     "test:lowa-table-cell-hidden-deletions": "node tests/lowa-e2e/table-cell-hidden-deletions.mjs",
     "test:lowa-ppt-ai-slide-body": "node tests/lowa-e2e/ppt-ai-slide-body.mjs",
     "test:lowa-word-parity": "node tests/lowa-e2e/word-parity.mjs",
+    "test:lowa-field-text": "node tests/lowa-e2e/docx-field-text.mjs",
     "test:lowa-generated": "node tests/lowa-e2e/generated-docx.mjs",
     "test:lowa-reply": "node tests/lowa-e2e/reply-insertion.mjs",
     "test:lowa-table-row-delete": "node tests/lowa-e2e/table-row-delete.mjs",
@@ -305,7 +307,7 @@
     "source-map-js": "^1.2.2",
     "uuid": "^11.1.1",
     "vite": "$vite",
-    "ws": "^8.21.0",
+    "ws": "^8.23.2",
     "zod": "^4.6.6",
     "@vue/compiler-core@3.4.21": {
       "@vue/shared": "3.4.21"

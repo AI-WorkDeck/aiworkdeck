@@ -545,6 +545,7 @@
           <div v-else-if="msg.role === 'ASSISTANT'" class="assistant-root-wrapper">
              <RootBubble
                :bubble="reviewBubbleView(turn, msg)"
+               :conversation-id="currentConversationId"
                :user-message="turn.user?.bubble.content || ''"
                :is-latest="index === bubbles.length - 1"
                :review-states="reviewStates"
@@ -1177,7 +1178,7 @@ import BackgroundTaskIndicator from './BackgroundTaskIndicator.vue'
 import AgentInbox from './AgentInbox.vue'
 import NowDoingStrip from './AgentMessage/NowDoingStrip.vue'
 import { useAgentStream } from '@/composables/useAgentStream.js'
-import { formatUndoFiles, isEmptyFailedTurn, needsServerRollback, shouldOfferRunUndo, undoResultView } from '@/utils/agentRunControl.js'
+import { beginUndoHold, formatUndoFiles, isEmptyFailedTurn, needsServerRollback, shouldOfferRunUndo, takeUnfinishedUndo, undoResultView } from '@/utils/agentRunControl.js'
 import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composables/useBuiltinWorkflows.js'
@@ -4409,7 +4410,7 @@ export default {
     // 撤销本次 AI 修改（用户控制 3/4）。快照只在后端内存里（24 小时、新一轮开始即替换），
     // 所以入口出不出要问后端；按「会话 + 最后一条气泡」记一份，换了就重新问。
     const runUndo = ref({ key: '', available: false, files: [], state: 'idle' })
-    const agentRunApi = (path, method = 'GET') => fetch(`${getApiBaseUrl()}/api/agent/${path}/${currentConversationId.value}`, {
+    const agentRunApi = (path, method = 'GET', id = currentConversationId.value) => fetch(`${getApiBaseUrl()}/api/agent/${path}/${id}`, {
       method,
       headers: { 'Content-Type': 'application/json', 'X-Session-Id': getSessionId() || '' }
     })
@@ -4438,6 +4439,7 @@ export default {
     }
     const handleUndoRun = () => {
       const current = runUndo.value
+      const conversationId = currentConversationId.value
       if (current.state !== 'idle' || !current.available || isStreaming.value) return
       uni.showModal({
         title: t('chat.undoRunConfirmTitle'),
@@ -4446,27 +4448,38 @@ export default {
         success: async (res) => {
           if (!res.confirm || runUndo.value !== current) return
           current.state = 'running'
+          const files = formatUndoFiles(current.files, t)
+          const release = beginUndoHold({ files, title: t('chat.undoRunRunning'), ui: { showLoading: o => uni.showLoading(o), hideLoading: () => uni.hideLoading() }, overlay: on => setGlobalOverlay(on, 'undo-run') })
           let view
           try {
             // dev-board#1963：轮次结束时后端关掉了本会话的 SSE，恢复要下发给编辑器的
             // doc_checkpoint_restore 没有通道可走。先接回来；接不上由后端回 EDITOR_DISCONNECTED。
-            await reattachSSE(currentConversationId.value)
-            const response = await agentRunApi('undo', 'POST')
+            await reattachSSE(conversationId)
+            const response = await agentRunApi('undo', 'POST', conversationId)
             let body = null
             try { body = await response.json() } catch (e) { /* 读不出来按状态码判 */ }
-            view = undoResultView(response.status, body, t)
+            view = undoResultView(response.status, body, t, files)
             if (view.state === 'done' || body?.status === 'partial') announceAiChangesWithdrawn()
           } catch (e) {
-            view = { state: 'idle', message: t('chat.undoRunFailed', { error: e.message || String(e) }) }
+            console.warn('[ChatInterface] undo result unknown:', e)
+            view = undoResultView(0, null, t, files)
+          } finally {
+            release()
           }
-          if (runUndo.value !== current) return
-          current.state = view.state === 'gone' ? 'idle' : view.state
-          if (view.state === 'gone') current.available = false
+          // 接回连接会重建气泡，入口可能已换成同一段对话的新一份；人在别的对话时只告知结果
+          const shown = runUndo.value.key.startsWith(`${conversationId}:`) ? runUndo.value : current
+          shown.state = view.state === 'gone' ? 'idle' : view.state
+          if (view.state === 'gone') shown.available = false
           if (view.state === 'done') uni.showToast({ title: view.message, icon: 'none' })
           else uni.showModal({ title: t('chat.undoRunConfirmTitle'), content: view.message, showCancel: false, confirmText: t('chat.gotIt') })
         }
       })
     }
+    onMounted(() => {
+      if (props.assistantMode || typeof localStorage === 'undefined') return
+      const files = takeUnfinishedUndo(localStorage)
+      if (files) uni.showModal({ title: t('chat.undoRunConfirmTitle'), content: t('chat.undoRunUnconfirmed', { files }), showCancel: false, confirmText: t('chat.gotIt') })
+    })
 
     const toggleFollowUpMode = () => {
       followUpMode.value = followUpMode.value === 'steer' ? 'queue' : 'steer'

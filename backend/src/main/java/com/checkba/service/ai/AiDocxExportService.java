@@ -326,6 +326,19 @@ public class AiDocxExportService {
     }
 
     /**
+     * 同上，另按可见标识的规矩处理（dev-board#3062）；只有要考虑可见标识时才走这里。
+     *
+     * @param record  隐藏标识可以写：整个对话都由平台生成
+     * @param visible 文首加「AI生成内容」；false = 用户申请过不加
+     */
+    @Transactional
+    public ProjectFile exportAnswerToDocx(Long projectId, Long parentId, Long userId, String fileName,
+                                          String markdownContent, String conversationId, boolean record, boolean visible) {
+        return export(projectId, parentId, userId, fileName, markdownContent, null,
+                bytes -> aigcLabels == null ? bytes : aigcLabels.exportAnswer(bytes, userId, conversationId, record, visible));
+    }
+
+    /**
      * AI 写的内容，国内版带 AIGC 标识（dev-board#3049）。
      *
      * @param profile 样式画像；null 时按 {@link StyleProfileResolver} 的顺序解析

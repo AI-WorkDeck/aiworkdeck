@@ -672,6 +672,8 @@ export default {
   "undoRunDoneLabel": "Questa esecuzione dell’IA è stata annullata",
   "undoRunPartial": "Ripristinato {files}. Questi documenti non è stato possibile ripristinarli: {failures}",
   "undoRunFailed": "L’annullamento non è stato completato: {error}",
+  "undoRunNotUndone": "Non è stato annullato nulla. Il documento contiene ancora le modifiche dell’IA. {error}",
+  "undoRunUnconfirmed": "Non è stato possibile confermare se l’annullamento è terminato. Apra {files} e controlli il contenuto.",
   "undoRunFailureItem": "{name} ({error})",
   "undoRunUnavailable": "L’istantanea di questa esecuzione non è più disponibile (più di 24 ore, app riavviata o nuova esecuzione avviata), quindi non è possibile annullare.",
   "undoRunBusy": "L’IA è ancora in esecuzione. Annulla dopo che si sarà fermata.",

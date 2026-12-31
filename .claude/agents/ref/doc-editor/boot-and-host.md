@@ -80,7 +80,7 @@
 - 根因有两处，都在引擎画布里（把客体底色、画布清屏色分别染色后实测，父合成器露出的是客体底色，不是黑）：
   1. Qt 给 OffscreenCanvas 赋 `width/height`（同值也算）会立刻把不透明 WebGL 画布清成黑色，重画排在后面的任务里，连续改尺寸时一再推后。
   2. 重画的第一帧只是把旧画面放在更大的表面上，新露出的部分 LibreOffice 稍后才画，这时像素全零，显示为黑。
-- 修法 `src/composables/zetaOfficeCanvasResize.js`：新尺寸先记账，到下一次 `clear/drawArrays/drawElements` 的同一任务里才应用；新表面的整幅上传里，全零像素在**副本**中填成工作区底色（不改引擎内存，画过的像素 alpha 恒为 255）。连续两次整幅都已画满即停止检查，平时打字、滚动不扫描像素。
+- 修法 `src/composables/zetaOfficeCanvasResize.js`：新尺寸先记账，到下一次 `clear/drawArrays/drawElements` 的同一任务里才应用；新表面的整幅上传里，全零像素在**副本**中填成工作区底色（不改引擎内存，画过的像素 alpha 恒为 255）。累计两次整幅都已画满即停止检查，每次改尺寸最多补 8 次，平时打字、滚动不扫描像素。整幅按画布尺寸 ±1 像素认（125%、150% 缩放下画布截断、Qt 四舍五入）。要替换的成员有一个换不了就整个不装，退回会闪黑的原样，编辑器照常打开。
 - 依赖的引擎行为：Qt 换尺寸时先 `texImage2D(..., null)` 分配与画布等大的贴图，再整幅上传两次（RGBA 不透明副本，随后 BGRA 覆盖）。**重烧引擎或升 Qt 后要重测**。底色取 `self.__awdEditorColours` 与 `self.__awdAppTheme`，后者由 `office_thread.js` 的 `set_app_theme` 随主题更新。
 - PDF 预览是 pdf.js 页面，没有这块画布，不受影响（实测修复前也没有黑帧）。
 - 回归：`node --test tests/lowa-unit/canvasResizeKeepsPicture.test.mjs`。
