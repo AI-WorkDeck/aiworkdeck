@@ -169,7 +169,9 @@ export const cases = async () => [
   ['sections text box where a section ends', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }, 2, BOX], ['continuous', ''], ['', '']]), true],
   ['sections table first after a continuous one', await varied([['', '', { 'header default': '甲' }], ['continuous', ''], ['', '', {}, 2, '', TABLE], ['continuous', ''], ['oddPage', '', {}, 2, '', TABLE]]), true],
   ['sections first page used later', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }], ['', ''], ['', FIRST]]), true],
-  ['sections cover with a header and no footer', await varied([['', FIRST, { 'header first': '首', 'footer default': '脚' }], ['', '']]), true],
+  ['sections cover with a header and no footer', await varied([['', FIRST, { 'footer default': '脚', 'header first': '首' }]]), true],
+  ['sections cover with a header and no footer, more sections', await varied([['', FIRST, { 'footer default': '脚', 'header first': '首' }], ['', FIRST]]), true],
+  ['sections cover with a footer and no header', await varied([['', FIRST, { 'footer first': '首', 'header default': '眉' }]]), true],
   ['sections first page left blank later', await varied([['', '', { 'header default': '常', 'footer default': '脚' }], ['', ''], ['', FIRST]]), true],
   ['sections number formats', await varied([['', numbered('w:fmt="numberInDash"')], ['', numbered('w:fmt="chineseCounting"')], ['', numbered('w:start="1" w:chapStyle="1" w:chapSep="hyphen"')]]), true],
   ['sections next column', await varied([['', '<w:cols w:num="2" w:space="425"/>'], ['nextColumn', '<w:cols w:num="2" w:space="425"/>'], ['', '']]), true],
@@ -264,7 +266,9 @@ export async function story(bytes) {
   const rels = Object.fromEntries([...(await read('word/_rels/document.xml.rels')).matchAll(/<Relationship\s[^>]*>/g)].map(([rel]) => [attr(rel, 'Id'), 'word/' + attr(rel, 'Target')]))
   const notes = {}
   const text = xml => {
-    let out = '', kind = '', last = ''
+    // A text box holds paragraphs inside one: the section ends with the outer one.
+    const ends = []
+    let out = '', kind = ''
     const say = (words, next = within.at(-1) || '') => { if (kind !== next) out += (kind && '}') + (next && next + '{'); kind = next; out += words }
     const within = [], who = tag => attr(tag, 'w:author') + ' ' + attr(tag, 'w:date')
     let rowOf = ''
@@ -286,13 +290,14 @@ export async function story(bytes) {
       else if (/^w:(foot|end)noteReference$/.test(name)) say('[' + notes[name[2] + attr(tag, 'w:id')] + ']')
       else if (name === 'w:framed') say(`(frame ${tag.match(/w:[a-zA-Z]+="[^"]*"/g).sort().join(' ')})`, '')
       else if (name === 'w:tblpPr') say(`(table at ${attr(tag, 'w:tblpX')} ${attr(tag, 'w:tblpY')})`, '')
-      else if (name === 'w:lastOfSection') last = '§'
+      else if (name === 'w:p') { if (!tag.endsWith('/>')) ends.push('') }
+      else if (name === 'w:lastOfSection') ends[ends.length - 1] = '§'
       else if (name === 'w:markOf') mark += `(${attr(tag, 'w:kind')} ${who(tag)})`
       else if (name === '/w:p') {
         // Known, and not written here: the engine keeps no such mark on the last paragraph of a cell, note or file.
         const rest = read.slice(found.index + found[0].length), kept = rest && !/^(?:<w:(?:bookmark|commentRange)(?:Start|End) [^>]*>)*\s*<\/w:(?:tc|body)>/.test(rest)
-        say('¶' + (kept ? mark : '') + last, '')
-        last = mark = ''
+        say('¶' + (kept ? mark : '') + (ends.pop() || ''), '')
+        mark = ''
       }
     }
     return out
