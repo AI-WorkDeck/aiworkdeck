@@ -31,10 +31,11 @@ try {
     const answer = await page.evaluate(async (a, p, b64) => {
       if (b64) p.bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
       const result = { ...await window.__loExecutor.executeCommand(a, p) }
-      if (result.bytes) result.bytes = btoa(Array.from(new Uint8Array(result.bytes), c => String.fromCharCode(c)).join(''))
+      for (const key of ['bytes', 'baselineBytes']) if (result[key]) result[key] = btoa(Array.from(new Uint8Array(result[key]), c => String.fromCharCode(c)).join(''))
       return result
     }, action, params, bytes && Buffer.from(bytes).toString('base64'))
-    return answer.bytes ? { ...answer, bytes: new Uint8Array(Buffer.from(answer.bytes, 'base64')) } : answer
+    for (const key of ['bytes', 'baselineBytes']) if (answer[key]) answer[key] = new Uint8Array(Buffer.from(answer[key], 'base64'))
+    return answer
   }
   let receive
   const relay = createRelayExecutor({
@@ -61,22 +62,24 @@ try {
     try {
       const before = await story(result || source), given = await story(source)
       const made = edits.some(([action]) => action === 'set_track_changes')   // here and now, so not by the fixture's author
+      // Margins the file does not give are the engine's to write.
+      const like = (after, file) => { after.sections.forEach((one, i) => { if (!file.sections[i]?.edges) delete one.edges }); return after }
       const anyone = said => { if (made) said.body = said.body.replace(/(ins|del) [^{}]*\{/g, '$1{') }
       anyone(before)
       const check = async (bytes, step) => {
-        const after = await story(bytes)
+        const after = like(await story(bytes), before)
         assert.ok(after.body.includes(TYPED), step + ': the typed word is saved')
         after.body = after.body.replace(new RegExp('ins [^{}]*\\{(?:' + TYPED + ')+\\}|(?:' + TYPED + ')+'), '')
         anyone(after)
         assert.deepEqual(after, before, step)
       }
-      await run('load_document', { name: 'a.docx', bytes: source })
+      await run('load_document', { name: 'a.docx', baseline: true, bytes: source })
       const { revisions } = await run('list_revisions', { limit: 500 })
       assert.ok(!revisions.some(v => /\u2063/.test(v.text + v.paragraph)), 'the character put in for the engine is not listed')
       for (const [, kind, author, words] of given.body.matchAll(/(?:^|[^{}]*?)(ins|del) ([^{} ]*) [^{} ]*\{([^{}]*)\}/g)) {
         for (const word of words.split(/\[picture\]|[#¶§\v\[\]]/)) assert.ok(!word || revisions.some(v => v.type === (kind === 'del' ? 'Delete' : 'Insert') && v.author === author && v.text.includes(word)), `listed as opened: ${kind} ${author} ${word}`)
       }
-      assert.deepEqual(await story(await save('untouched')), given, 'saved as it is')
+      assert.deepEqual(like(await story(await save('untouched')), given), given, 'saved as it is')
       await run('insert_at_cursor', { text: TYPED })
       for (const [action, { text, ...params }] of edits) {
         const found = async () => (await run('list_revisions', { limit: 500 })).revisions.find(v => v.text === text)?.index
@@ -104,7 +107,7 @@ try {
       }
       await read(1)
       await read(3)
-      await run('load_document', { name: 'a.docx', bytes: saved })
+      await run('load_document', { name: 'a.docx', baseline: true, bytes: saved })
       await check(await save('reopened'), 'opened again and saved')
       await read(2)
       await run('insert_at_cursor', { text: TYPED })
