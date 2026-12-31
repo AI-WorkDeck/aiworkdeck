@@ -5,7 +5,8 @@
 // engine takes it for 0 and writes that, which Word leaves out of a PDF: such lines get their width before opening.
 // The leader of an old callout (VML) is given as x, y in 1/21600 of the box; the engine writes the same numbers into the
 // new form, which wants y, x in 1/100000: they are turned into those in the export.
-// Some groups come out with sizes no drawing can have, and Word may not open the file at all: see oversizedOf.
+// Some old shapes come out many times their size: over the text, off the page, or so large that Word cannot open the file.
+// The one kind known to be the engine's reading is opened with its measure (measureOutlines); the rest is told by outgrown.
 
 const ATTRIBUTES = '(?:"[^"]*"|\'[^\']*\'|[^>"\'])*'
 const FALLBACK = '<mc:Fallback(?=[\\s>])[^]*?</mc:Fallback>|'
@@ -71,16 +72,43 @@ export function turnLeaders(xml, leaders) {
   })
 }
 
-const LARGEST = 0x7fffffff, UNITS = { pt: 12700, in: 914400, cm: 360000, mm: 36000, px: 9525 }
+// What Word takes at most, in EMU, and the largest page this side of the file's own.
+const LARGEST = 0x7fffffff, UNITS = { pt: 12700, in: 914400, cm: 360000, mm: 36000, pc: 152400, px: 9525 }, PAGE = 16838, TWIP = 635
 
-/** The sizes of drawings, in either form, that are more than Word can take, as they are written. */
-export function oversizedOf(xml) {
-  const found = []
-  if (/\d{10}/.test(xml)) {
-    for (const [tag] of xml.matchAll(/<(?:wp:extent|a:ext|a:chExt)\s[^>]*>/g)) for (const [, value] of tag.matchAll(/\sc[xy]="(-?\d{10,})"/g)) if (Math.abs(value) >= LARGEST) found.push(value)
+/** The sizes the drawings of a part are given in, either form, added to `sizes`: { largest, page, beyond } in EMU, `beyond`: those Word cannot take, as written. */
+export function sizesOf(xml, sizes = { largest: 0, page: 0, beyond: [] }) {
+  const add = (written, unit, own = true) => {
+    const size = Math.abs(written) * unit
+    if (own) sizes.largest = Math.max(sizes.largest, size)
+    if (size >= LARGEST) sizes.beyond.push(size)
+  }
+  for (const [tag, kind] of xml.matchAll(/<(wp:extent|a:ext|a:chExt|w:pgSz)\s[^>]*>/g)) {
+    if (kind === 'w:pgSz') for (const [, value] of tag.matchAll(/\sw:[wh]="(\d+)"/g)) sizes.page = Math.max(sizes.page, value * TWIP)
+    else for (const [, value] of tag.matchAll(/\sc[xy]="(-?\d+)"/g)) add(value, 1, kind === 'wp:extent')
   }
   if (xml.includes('<v:')) {
-    for (const [, value, unit] of xml.matchAll(/[";\s](?:width|height):\s*(-?\d{4,}(?:\.\d+)?)(pt|in|cm|mm|px)/g)) if (Math.abs(value) * UNITS[unit] >= LARGEST) found.push(value + unit)
+    for (const [tag] of xml.matchAll(new RegExp('<v:(?:group|image|' + SHAPE + ')\\s' + ATTRIBUTES + '>', 'g'))) {
+      for (const [, value, unit] of (attr(tag, 'style') || '').matchAll(/(?:^|[;\s])(?:width|height):\s*(-?[\d.]+)(pt|in|cm|mm|pc|px)/g)) add(value, UNITS[unit])
+      for (const end of ['from', 'to']) for (const [, value, unit] of (attr(tag, end) || '').matchAll(/(-?[\d.]+)(pt|in|cm|mm|pc|px)/g)) add(value, UNITS[unit])
+    }
   }
-  return found
+  return sizes
+}
+/** What sizesOf gave for several files, as one; null without any. */
+export const joinSizes = all => all.length ? { largest: Math.max(...all.map(s => s.largest)), page: Math.max(...all.map(s => s.page)), beyond: all.flatMap(s => s.beyond) } : null
+/**
+ * Whether the drawings of an export have grown beyond what the opened file had: past what Word can take, or to more than
+ * twice the largest one and well over the page, which nobody draws.
+ */
+export function outgrown(now, before) {
+  return now.beyond.some(size => !before.beyond.includes(size)) ||
+    before.largest > 0 && now.largest > 2 * before.largest && now.largest > 1.2 * (Math.max(now.page, before.page) || PAGE * TWIP)
+}
+
+/** The part with the usual measure given to shapes whose outline is in it, but whose type, which would say so, is not in the file. */
+export function measureOutlines(xml) {
+  if (!/<v:shape\s/.test(xml) || !xml.includes('21600')) return xml
+  const types = typesOf(xml)
+  return xml.replace(new RegExp(FALLBACK + '<v:(shape)(\\s' + ATTRIBUTES + '>)', 'g'), (tag, name, rest) =>
+    !name || !attr(tag, 'type') || typeOf(types, tag) || attr(tag, 'coordsize') !== undefined || !/(?<!\d)21600(?!\d)/.test(attr(tag, 'path') || '') ? tag : `<v:shape coordsize="21600,21600"${rest}`)
 }

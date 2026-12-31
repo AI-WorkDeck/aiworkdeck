@@ -42,12 +42,13 @@
 //   leaders    The engine writes a line that names no width as one of width 0, and the leader of an old callout into the
 //              wrong place. The width is written out before opening, the leader put right in the export
 //              (utils/docxShapeLines.js).
-//   sizes      Some groups of shapes get sizes Word cannot take. Not put right: an export with such a size the file did not
-//              have is refused with a copy.
+//   sizes      Some old shapes come out many times their size, up to one Word cannot take. A shape that only lacks the
+//              measure of its outline is opened with it. The rest is not put right: an export whose drawings have outgrown
+//              those of the file is refused with a copy.
 //
 // Anything not recognised is left alone, and a file without these forms passes as the very same bytes, both ways.
 import { MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
-import { usualWeight, widenLines, leadersOf, turnLeaders, oversizedOf } from './docxShapeLines.js'
+import { usualWeight, widenLines, leadersOf, turnLeaders, sizesOf, joinSizes, outgrown, measureOutlines } from './docxShapeLines.js'
 
 const DOCUMENT = 'word/document.xml'
 const MARK = '_awdsec_', MARK_ID = 990000000, REVISION_ID = 980000000
@@ -772,9 +773,9 @@ export async function shapeForEngine(source) {
     let weights
     const lined = async (part, kind) => {
       leadersOf(part, leaders)
-      if (/<w:(?:pict|object|drawing)[\s>]/.test(part)) sizes = [...sizes || [], ...oversizedOf(part)]
+      if (/<w:(?:pict|object|drawing)[\s>]/.test(part)) sizes = sizesOf(part, sizes || undefined)
       if (part.includes('<v:')) weights ??= (await settingsOf(bytes))[1] || ''
-      return widenLines(part, usualWeight(weights, kind))
+      return widenLines(measureOutlines(part), usualWeight(weights, kind))
     }
     const count = part => {
       for (const p of floatingPictures(part)) { if (p.tracked) pictures++; if (p.left >= 0 || p.right >= 0) known = true }
@@ -857,7 +858,7 @@ async function hasParagraphChanges(source) {
  * parts rewritten. Throws when the added marks cannot all be taken out.
  */
 export async function restoreFromEngine(exported, state, revisions = [], changed = new Set()) {
-  if (state) state.oversized = false
+  const sizes = state?.sizes ? sizesOf('') : null
   const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.leaders.length || state?.sizes || state?.beside.outside.size
   if (!all && !state?.sections.length && !state?.frames.length && !state?.ends.length && !state?.mode) return exported
   let bytes = asBytes(exported)
@@ -876,7 +877,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (state?.beside.outside.size && next.includes(' w:author="')) next = releaseNeighbours(next, state.beside)
     if (state?.numbers && next.includes(OF_NUMBER)) next = returnNumbers(next)
     if (state?.leaders.length) next = turnLeaders(next, state.leaders)
-    if (state?.sizes) state.oversized ||= oversizedOf(next).some(size => !state.sizes.includes(size))
+    if (sizes) sizesOf(next, sizes)
     if (state?.pictures) next = dropPictureMarks(next, state.known)
     if (state?.frames.length) next = restoreFrames(next, state.frames)
     if (state?.ends.length) next = restoreEnds(next, state.ends, state.changes)
@@ -886,6 +887,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     const xml = await read(name)
     if (editable(xml)) bytes = await rewritten(bytes, name, xml, change, changed)
   }
+  if (state) state.grown = !!sizes && outgrown(sizes, state.sizes)
   const [name, settings] = state?.mode ? await settingsOf(bytes, read) : []
   if (name) bytes = await rewritten(bytes, name, settings, s => restoreMode(s, state.mode), changed)
   return bytes
@@ -936,9 +938,9 @@ export function withEngineShape({ executeCommand, dispose }) {
     let bytes, refusal
     try {
       bytes = await restoreFromEngine(result.bytes, exporting, revisionMarks, changed)
-      const { oversized } = exporting
+      const { grown } = exporting
       if (changed.size) refusal = await (await guard()).recheckRewritten(result, bytes, changed)
-      if (!refusal && oversized) refusal = await (await guard()).refusedWithCopy({ ...result, bytes }, { checked: true })
+      if (!refusal && grown) refusal = await (await guard()).refusedWithCopy({ ...result, bytes }, { checked: true })
     } catch (error) {
       console.warn('[docx-shape] not saved:', error)
       refusal = await (await guard()).refusedWithCopy(result, { checked: true })
@@ -961,7 +963,7 @@ export function withEngineShape({ executeCommand, dispose }) {
         if (action === 'compare_document') states.push(state)
         result = run(action, files.length ? next : params, callOpts, files.length ? {
           sections: states.flatMap(s => s.sections), frames: states.flatMap(s => s.frames), ends: states.flatMap(s => s.ends), changes: new Set(states.flatMap(s => [...s.changes])), pictures: states.reduce((n, s) => n + s.pictures, 0), known: states.some(s => s.known), formatted: states.some(s => s.formatted),
-          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), leaders: states.flatMap(s => s.leaders), sizes: states.some(s => s.sizes) ? states.flatMap(s => s.sizes || []) : null, beside: noneBeside(states.map(s => s.beside)),
+          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), leaders: states.flatMap(s => s.leaders), sizes: joinSizes(states.map(s => s.sizes).filter(Boolean)), beside: noneBeside(states.map(s => s.beside)),
           mode: action === 'compare_document' ? state.mode : states[0]?.mode || '',
         } : blank)
       })
