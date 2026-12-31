@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Database export for awd-inc-backup.py ("db_export" in its config); the target folder is the last argument.
-# Writes role definitions, one checked custom-format dump per database, the row count of every table in that
+# Writes the roles those databases use, one checked custom-format dump per database, the row count of every table in that
 # dump (the baseline for a restore drill), and the website's latest SQLite snapshot, also checked.
 #   PG_DATABASES         the databases to export, separated by spaces; required. Never "all": a server can also
 #                        hold databases of other projects, which must not end up in this bucket
@@ -17,7 +17,34 @@ pg() { (cd / && ${as_pg[@]+"${as_pg[@]}"} "$@"); }
 
 read -r -a dbs <<<"${PG_DATABASES:-}"
 [ "${#dbs[@]}" -gt 0 ] || { echo "PG_DATABASES is not set" >&2; exit 1; }
-pg pg_dumpall --globals-only | gzip -n >"$out/pg-globals.sql.gz"
+# Only the roles these databases use, and no passwords: pg_dumpall would add every other project's roles and hashes.
+# Used = owns something, is granted something or has a setting in these databases, or is a member of such a role (a
+# login role often gets all its rights that way). Built-in roles (oid below 16384) exist everywhere and are not
+# followed: other projects' roles can be members of them too.
+pg psql -d postgres -qAtX -v ON_ERROR_STOP=1 -v dbs="${dbs[*]}" >"$out/pg-roles.sql" <<'SQL'
+create temp view used as
+with recursive mine as (select oid from pg_database where datname = any (string_to_array(:'dbs', ' '))),
+direct as (
+  select refobjid as oid from pg_shdepend where refclassid = 'pg_authid'::regclass and (dbid in (select oid from mine)
+    or (dbid = 0 and classid = 'pg_database'::regclass and objid in (select oid from mine)))
+  union select setrole from pg_db_role_setting where setdatabase in (select oid from mine)),
+r as (select oid from direct where oid >= 16384
+  union select m.member from pg_auth_members m join r on m.roleid = r.oid where m.member >= 16384)
+select p.* from pg_roles p join r on p.oid = r.oid;
+select '-- Roles without passwords. Set each login role''s password by hand after restoring.';
+select format('CREATE ROLE %I WITH %s %s %s %s %s %s %s CONNECTION LIMIT %s%s;', rolname,
+  case when rolsuper then 'SUPERUSER' else 'NOSUPERUSER' end, case when rolinherit then 'INHERIT' else 'NOINHERIT' end,
+  case when rolcreaterole then 'CREATEROLE' else 'NOCREATEROLE' end, case when rolcreatedb then 'CREATEDB' else 'NOCREATEDB' end,
+  case when rolcanlogin then 'LOGIN' else 'NOLOGIN' end, case when rolreplication then 'REPLICATION' else 'NOREPLICATION' end,
+  case when rolbypassrls then 'BYPASSRLS' else 'NOBYPASSRLS' end, rolconnlimit, ' VALID UNTIL ' || quote_literal(rolvaliduntil))
+  from used order by rolname;
+select distinct format('GRANT %I TO %I%s;', g.rolname, u.rolname, case when m.admin_option then ' WITH ADMIN OPTION' end)
+  from pg_auth_members m join used u on u.oid = m.member join pg_roles g on g.oid = m.roleid
+  where m.roleid in (select oid from used) or m.roleid between 11 and 16383 order by 1;
+select format('-- %I also has its own settings, values not saved: %s', rolname,
+  (select string_agg(split_part(c, '=', 1), ', ') from unnest(rolconfig) c)) from used where rolconfig is not null order by rolname;
+SQL
+echo "roles used by them: $(grep -c '^CREATE ROLE' "$out/pg-roles.sql" || true)"
 total=$(pg psql -d postgres -AtXc "select count(*) from pg_database where not datistemplate and datname <> 'postgres'")
 echo "exporting ${#dbs[@]} of $total databases on this server"
 for db in "${dbs[@]}"; do

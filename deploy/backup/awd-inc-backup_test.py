@@ -549,7 +549,7 @@ class BackupRestore(Case):
         """The export script with stand-ins for the PostgreSQL tools."""
         tools, snaps = os.path.join(self.tmp, "bin"), os.path.join(self.tmp, "sqlite")
         os.mkdir(snaps)
-        for name, body in (("pg_dumpall", "echo roles"), ("psql", "echo one"), ("pg_dump", "echo dump"), ("pg_restore", ":")):
+        for name, body in (("psql", "echo one"), ("pg_dump", "echo dump"), ("pg_restore", ":")):
             os.chmod(self.write(name, b"#!/bin/sh\n" + body.encode() + b"\n", tools), 0o755)
         snap = os.path.join(snaps, "awd-2026.db")
         db = sqlite3.connect(snap)
@@ -570,7 +570,7 @@ class BackupRestore(Case):
             return p.returncode, p.stdout.decode(), out
         code, text, out = export()
         self.assertEqual((code, sorted(os.listdir(out))),
-                         (0, ["pg-globals.sql.gz", "pg-one.dump", "pg-one.rows", "website-awd.db.gz"]), text)
+                         (0, ["pg-one.dump", "pg-one.rows", "pg-roles.sql", "website-awd.db.gz"]), text)
         with gzip.open(os.path.join(out, "website-awd.db.gz")) as f:
             self.assertEqual(f.read(), good)
         half = len(good) // 2
@@ -1166,14 +1166,27 @@ class Large(Case):
 @unittest.skipUnless(os.environ.get("AWD_BACKUP_TEST_PG"), "AWD_BACKUP_TEST_PG not set")
 class Databases(Case):
     def test_export_and_restore(self):
-        def psql(sql, db="postgres"):
-            return subprocess.run(["psql", "-U", "postgres", "-AtX", "-v", "ON_ERROR_STOP=1", "-d", db], input=sql.encode(),
+        def psql(sql, db="postgres", user="postgres"):
+            return subprocess.run(["psql", "-U", user, "-AtX", "-v", "ON_ERROR_STOP=1", "-d", db], input=sql.encode(),
                                   check=True, stdout=subprocess.PIPE).stdout.decode().strip()
+        no_roles = 'drop role if exists inc_owner, inc_reader, "inc App";'
+        self.addCleanup(psql, no_roles)
         psql("create database inc_src;")
-        self.addCleanup(psql, "drop database inc_src;")
-        psql("create database inc_other;")  # another project on the same server
-        self.addCleanup(psql, "drop database inc_other;")
-        psql("create table t(a text); insert into t select 'line' || E'\\n' || g from generate_series(1, 57) g; create table e(a int);", "inc_src")
+        self.addCleanup(psql, "drop database if exists inc_src;")
+        # Another project on the same server. Its role is in a built-in role that is also granted something in our database.
+        psql("create role inc_other_role login password 'theirs'; create database inc_other owner inc_other_role; "
+             "grant pg_read_all_stats to inc_other_role;".replace("; ", ";\n"))  # one statement at a time
+        self.addCleanup(psql, "drop database inc_other;\ndrop role inc_other_role;")
+        # Ours: an owner that cannot log in, the login role that is only its member, and a role with one grant.
+        roles = ("create role inc_owner;\ncreate role \"inc App\" login password 'ours' connection limit 9;\n"
+                 "create role inc_reader login;\n")
+        psql(roles + 'grant inc_owner to "inc App";\nalter role "inc App" set statement_timeout = 90000;\n'
+             "alter database inc_src owner to inc_owner;\n"
+             "alter role postgres in database inc_src set work_mem = '5MB';")  # must not become a CREATE ROLE postgres
+        hashes = psql("select rolpassword from pg_authid where rolpassword is not null and rolname like 'inc%';").split()
+        self.assertEqual(len(hashes), 2)
+        psql("create table t(a text); insert into t select 'line' || E'\\n' || g from generate_series(1, 57) g; create table e(a int); "
+             "alter table t owner to inc_owner; grant select on e to inc_reader; grant select on e to pg_read_all_stats;", "inc_src")
         snaps = os.path.join(self.tmp, "sqlite")
         os.mkdir(snaps)
         db = sqlite3.connect(os.path.join(snaps, "awd-2026.db"))
@@ -1188,15 +1201,33 @@ class Databases(Case):
         _, out = self.restore()
         check = B.check_restored(out, self.r.manifest, self.tmp)
         self.assertEqual(check["bad"], [])
-        with gzip.open(out + "/db/pg-globals.sql.gz") as f:
-            self.assertIn(b"CREATE ROLE", f.read())
+        with open(out + "/db/pg-roles.sql") as f:
+            made = f.read()
+        self.assertEqual([x.split(" WITH ")[0] for x in made.splitlines() if x.startswith("CREATE")],
+                         ['CREATE ROLE "inc App"', "CREATE ROLE inc_owner", "CREATE ROLE inc_reader"])
+        self.assertIn("NOSUPERUSER INHERIT NOCREATEROLE NOCREATEDB LOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 9;", made)
+        self.assertIn("statement_timeout", made)
+        # Nothing of the other project and no password hash in any exported file, packed or unpacked.
+        for name in os.listdir(out + "/db"):
+            path = os.path.join(out, "db", name)
+            with open(path, "rb") as f:
+                data = f.read()
+            if name.endswith(".dump"):
+                data += subprocess.run(["pg_restore", "-C", "-f", "-", path], check=True, stdout=subprocess.PIPE).stdout
+            elif name.endswith(".gz"):
+                data += gzip.decompress(data)
+            for secret in ["inc_other"] + hashes:
+                self.assertNotIn(secret.encode(), data, name)
         self.assertEqual(read(out + "/db/pg-inc_src.rows"), "public.e\t0\npublic.t\t57\n")
         self.assertEqual(sorted(f for f in os.listdir(out + "/db") if f.startswith("pg-")),
-                         ["pg-globals.sql.gz", "pg-inc_src.dump", "pg-inc_src.rows"])
-        psql("create database inc_dst;")
-        self.addCleanup(psql, "drop database inc_dst;")
-        subprocess.run(["pg_restore", "-U", "postgres", "--exit-on-error", "-d", "inc_dst", out + "/db/pg-inc_src.dump"], check=True)
-        self.assertEqual(psql("select count(*) from t;", "inc_dst"), "57")
+                         ["pg-inc_src.dump", "pg-inc_src.rows", "pg-roles.sql"])
+        # As on a new server: neither the database nor its roles exist. Roles first, then the database, then log in.
+        psql("drop database inc_src;\n" + no_roles)
+        psql(made)
+        subprocess.run(["pg_restore", "-U", "postgres", "--exit-on-error", "-C", "-d", "postgres", out + "/db/pg-inc_src.dump"], check=True)
+        self.assertEqual(psql("select count(*) from t;", "inc_src", "inc App"), "57")
+        self.assertEqual(psql("select count(*) from e;", "inc_src", "inc_reader"), "0")
+        self.assertEqual(psql("select pg_get_userbyid(datdba) from pg_database where datname = 'inc_src';"), "inc_owner")
         for names in ("", "inc_src no_such_database"):  # no list, or one that names a missing database
             os.environ["PG_DATABASES"] = names
             with self.assertRaisesRegex(B.BackupError, "数据库导出失败"):
