@@ -531,7 +531,7 @@ try {
     'in an index': list(' INDEX \\e &quot; &quot; ', [on(0, text('保密, 3')), on(1, text('违约, 5')), text('争议, 7')]),
   }
   for (const [name, body] of Object.entries(commented)) await check('comments keep their words: ' + name, async () => {
-    const bytes = await docx(body + headings + p(on(2, text('正文'))), { comments: remark(0, '甲说：<改>'.replace('<', '&lt;').replace('>', '&gt;'), '第二行') + remark(1, '批注乙') + remark(2, '目录外') }), before = await remarks(bytes)
+    const bytes = await docx(body + headings + p(on(2, text('正文'))), { comments: remark(0, '甲说：&lt;改&gt;', '第二行') + remark(1, '批注乙') + remark(2, '目录外') }), before = await remarks(bytes)
     await open(bytes)
     const shown = async () => (await call('list_comments')).comments.map(one => one.content.replace(/\r?\n/g, '\n')).sort()
     same(await shown(), ['甲说：<改>\n第二行', '批注乙', '目录外'].sort(), 'on screen')
