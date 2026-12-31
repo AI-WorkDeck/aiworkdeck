@@ -51,22 +51,42 @@ public final class SaveConflictGuard {
     { for (int i = 0; i < copyLocks.length; i++) copyLocks[i] = new Object(); }
 
     /** FileController, before calling upload: the base the editor sent for this file (query baseSha256). */
-    public static void expect(long fileId, String baseSha256) { expect(fileId, baseSha256, null); }
+    public static void expect(long fileId, String baseSha256) { expect(fileId, baseSha256, null, null); }
 
     /**
-     * Same, plus textGuard: the editor session's own edits (JSON, see {@link DocxTextGuard.SessionEdits}). Only a
-     * save that sends it gets the text compare; it needs a base too.
+     * Same, plus the text baseline the editor checked when it opened the file (see {@link TextBaseline} and
+     * POST /api/files/{id}/text-baseline) and baselineSha, the SHA-256 of the bytes it checked.
      */
-    public static void expect(long fileId, String baseSha256, String textGuard) {
+    public static void expect(long fileId, String baseSha256, String textBaseline, String baselineSha) {
         if (baseSha256 == null) EXPECTED.remove();
-        else EXPECTED.set(new String[]{String.valueOf(fileId), baseSha256, textGuard});
+        else EXPECTED.set(new String[]{String.valueOf(fileId), baseSha256, textBaseline, baselineSha});
     }
 
     /** FileController, in finally. */
     public static void clear() { EXPECTED.remove(); }
 
-    /** What the editor sent with one save: base SHA-256, and its session edits (null = no text compare). */
-    record Expected(String base, String textGuard) {}
+    /**
+     * What the editor found when it opened the file: CLEAN = opening and saving it in the editor loses nothing;
+     * LOSSY = it loses something, so its saves go to a copy; UNCHECKED = the check could not read the file (the
+     * save is written as before); NONE = no answer (missing, unknown, or the check failed): the save is compared
+     * with the file on disk and goes to a copy if anything differs.
+     */
+    public enum TextBaseline {
+        CLEAN, LOSSY, NONE, UNCHECKED;
+
+        static TextBaseline of(String value) {
+            if (value == null) return NONE;
+            return switch (value.trim().toLowerCase(java.util.Locale.ROOT)) {
+                case "clean" -> CLEAN;
+                case "lossy" -> LOSSY;
+                case "unchecked" -> UNCHECKED;
+                default -> NONE;
+            };
+        }
+    }
+
+    /** What the editor sent with one save: base SHA-256, text baseline, and the SHA-256 that baseline was checked on. */
+    record Expected(String base, TextBaseline baseline, String baselineSha) {}
 
     /**
      * The upload's base, removed on read. Null (no check) when none was sent, it is not a SHA-256, it was sent
@@ -76,8 +96,12 @@ public final class SaveConflictGuard {
         String[] expected = EXPECTED.get();
         EXPECTED.remove();
         if (expected == null || !String.valueOf(fileId).equals(expected[0]) || offset != null && offset != 0) return null;
-        String base = expected[1];
-        return base.matches("[0-9a-fA-F]{64}") ? new Expected(base.toLowerCase(java.util.Locale.ROOT), expected[2]) : null;
+        String base = hex(expected[1]);
+        return base == null ? null : new Expected(base, TextBaseline.of(expected[2]), hex(expected[3]));
+    }
+
+    private static String hex(String sha) {
+        return sha != null && sha.matches("[0-9a-fA-F]{64}") ? sha.toLowerCase(java.util.Locale.ROOT) : null;
     }
 
     public static String sha256(Path path) {
@@ -182,13 +206,49 @@ public final class SaveConflictGuard {
         }
     }
 
-    /** Under the content lock: places the save would lose; null = it may go on. */
-    TextLoss checkText(ProjectFile file, DocxTextGuard.Snapshot saved, String textGuard, Function<String, Path> resolve) {
-        if (saved == null || textGuard == null) return null;
+    /**
+     * Under the content lock, after {@link #check} let the save go on: places the save would lose; null = it may
+     * be written. Only a .docx on disk is checked. CLEAN writes without a compare while the file on disk is the one
+     * the baseline was checked on or one this editor saved since (base, these bytes, its last save); otherwise it
+     * is NONE. LOSSY: every save goes to a copy. NONE: the save is compared with the file on disk, and any
+     * difference sends it to a copy. UNCHECKED: written as before. saved is read lazily, only for a compare.
+     */
+    TextLoss checkText(ProjectFile file, Expected expected, String stagedSha, String session,
+                       java.util.function.Supplier<DocxTextGuard.Snapshot> saved, Function<String, Path> resolve) {
+        if (expected == null || expected.baseline() == TextBaseline.UNCHECKED) return null;
+        if (file == null || !"docx".equalsIgnoreCase(file.getFileType())) return null;
+        if (expected.baseline() == TextBaseline.LOSSY) return currentSha256(file, resolve) == null ? null : new TextLoss(file, List.of());
+        if (expected.baseline() == TextBaseline.CLEAN && expected.baselineSha() != null) {
+            String current = currentSha256(file, resolve);
+            if (current == null || current.equals(expected.baselineSha()) || current.equals(expected.base())
+                    || current.equals(stagedSha) || isOwnLastSave(file.getId(), session, current)) return null;
+        }
         DocxTextGuard.Snapshot onDisk = diskText(file, resolve);
         if (onDisk == null) return null;
-        List<DocxTextGuard.Loss> losses = DocxTextGuard.compare(onDisk, saved, DocxTextGuard.SessionEdits.parse(textGuard), MAX_DIFFERENCES);
+        DocxTextGuard.Snapshot savedText = saved.get();
+        if (savedText == null) return null;
+        List<DocxTextGuard.Loss> losses = DocxTextGuard.compare(onDisk, savedText, DocxTextGuard.SessionEdits.NONE, MAX_DIFFERENCES);
         return losses.isEmpty() ? null : new TextLoss(file, losses);
+    }
+
+    /** Result of {@link #textBaseline}: verdict clean|lossy|unchecked, the kinds lost, up to 3 examples. */
+    public record Baseline(String verdict, List<String> kinds, List<DocxTextGuard.Loss> examples, String copyName) {}
+
+    /**
+     * POST /api/files/{id}/text-baseline: would opening {@code original} (the file on disk) in the editor and
+     * saving it as {@code reopened} lose anything? Nothing is stored; the editor sends the verdict with its saves.
+     */
+    public static Baseline textBaseline(ProjectFile file, Path original, Path reopened) {
+        String copyName = SaveConflictText.copyName(file.getName());
+        DocxTextGuard.Snapshot before = DocxTextGuard.read(original), after = DocxTextGuard.read(reopened);
+        if (before == null || after == null || before.broken() != null || after.broken() != null) {
+            return new Baseline("unchecked", List.of(), List.of(), copyName);
+        }
+        List<DocxTextGuard.Loss> all = DocxTextGuard.compare(before, after, DocxTextGuard.SessionEdits.NONE, 200);
+        if (all.isEmpty()) return new Baseline("clean", List.of(), List.of(), copyName);
+        java.util.Set<String> kinds = new java.util.LinkedHashSet<>();
+        for (DocxTextGuard.Loss loss : all) kinds.add(loss.kind());
+        return new Baseline("lossy", List.copyOf(kinds), all.subList(0, Math.min(MAX_DIFFERENCES, all.size())), copyName);
     }
 
     /** The copy that already holds this session's refused saves, if it is still there. */

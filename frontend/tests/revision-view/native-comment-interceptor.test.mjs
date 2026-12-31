@@ -32,7 +32,7 @@ function environment({ width = 280, fails = false, canUndo = null, beside = fals
     css: { frame: { XDispatch: 'dispatch', XDispatchProviderInterceptor: 'interceptor', XInterceptorInfo: 'info' } },
     post: (cmd, payload) => events.push({ cmd, ...payload }), log() {}, errStr: e => e.message,
     xModel: { getUndoManager: () => (canUndo == null ? {} : { isUndoPossible: () => canUndo }) },
-    undoStepNoted: (_um, kind, run) => { inline.push('step ' + kind); run() },
+    undoStep: (_um, kind, run) => { inline.push('step ' + kind); run() },
     inlineTitle: action => action, mustRecordInline: () => beside,
     recordInline: (action, _p, run) => { inline.push('inline ' + action); run() },
     takingEmptiedSelectionComments: (title, run) => { inline.push('comments ' + title); run() },

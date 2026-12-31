@@ -74,7 +74,7 @@ function makeVm(exec, fileSize = 4096) {
       return exec(action, params, opts)
     } },
   }
-  for (const name of ['finishDocLoad', 'prepareInitialChrome', 'loadDocument', 'retryLoad', 'bootMilestone', 'initWritingAssistance', 'loadWaitBudgetMs', 'countOfficeBaseline']) if (METHODS[name]) vm[name] = METHODS[name].bind(vm)
+  for (const name of ['finishDocLoad', 'prepareInitialChrome', 'loadDocument', 'retryLoad', 'bootMilestone', 'initWritingAssistance', 'loadWaitBudgetMs', 'countOfficeBaseline', 'startBaselineVerdict', 'checkBaseline']) if (METHODS[name]) vm[name] = METHODS[name].bind(vm)
   // remountEditor 用真实现（它负责让在途链路作废），只把建元素那一步桩掉。
   // 新引擎的 executor 由 mountEditor 接线；这里复用同一个桩（各用例可改它的 executeCommand）。
   const execStub = vm.executor
@@ -291,7 +291,7 @@ test('带密码的旧格式（O14b）：输对密码后引擎拿到解开的 .xl
   vm.file = { id: 21, parentId: 5, name: '旧台账.xls', fileType: 'xls', fileSize: encrypted.length }
   Object.assign(vm, { passwordInput: '', passwordState: '', passwordAttempts: 0, legacyProtected: '', legacyCopyBusy: false, projectId: 3, dirty: false,
     $t: (k, p) => k + (p ? JSON.stringify(p) : ''), stampGeneratorMetadata: async (u8) => u8 })
-  for (const name of ['submitPassword', 'sealForStorage', 'scheduleAutoSave', 'saveDocument', 'saveProtectedCopy']) vm[name] = METHODS[name].bind(vm)
+  for (const name of ['submitPassword', 'sealForStorage', 'scheduleAutoSave', 'saveDocument', 'saveProtectedCopy', 'toSaveBytes', 'awaitBaselineVerdict']) vm[name] = METHODS[name].bind(vm)
   vm._bytesPromise = Promise.resolve(encrypted.slice().buffer)
   const loads = () => vm.calls.filter(c => c.action === 'load_document' && c.params.bytes)
 

@@ -821,6 +821,11 @@ export function withEngineShape({ executeCommand, dispose }) {
     const send = marked => executeCommand(action, marked ? { ...params, revisionMarks: true } : params, callOpts)
     let result = await send(action === 'export_document' && exporting.formatted)
     if (opened && result?.success === false && !result.outcomeUnknown && state === opened) state = previous
+    // The open-time baseline (dev-board#2775) is an export of the document just opened: put back what this load reworded.
+    if (action === 'load_document' && result?.success && result.baselineBytes) {
+      const { baselineRevisionMarks, ...rest } = result
+      return { ...rest, baselineBytes: await restoreFromEngine(result.baselineBytes, opened || state, baselineRevisionMarks || []) }
+    }
     if (action !== 'export_document' || !result?.success || !result.bytes) return result
     // Paragraph formatting tracked since the file was opened: known from the first export that holds it, asked for again.
     if (!exporting.formatted && await hasParagraphChanges(result.bytes)) {
