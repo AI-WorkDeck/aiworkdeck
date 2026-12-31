@@ -380,29 +380,26 @@ test('words kept in a copy are named with the copy and not called missing; a wor
 // The engine page reports an abort as 'engine-failed' and then keeps back its own 'boot-failed': while the engine is
 // still starting, that message is the only one the host gets.
 test('the engine stops while it is being started again: the panel says so at once, and its retry starts a new engine', async () => {
-  for (const later of [false, true]) { // later: the first stop is more than 10 s ago (a slow start)
+  for (const after of [2000, 11000]) { // a slow start is not started over and over either
     const vm = ready(engine(), { _endpointUp: true })
     await typedAndSaved(vm)
     key(vm)
     vm.say({ type: 'engine-failed' })
     await wait(0)
     assert.equal(vm.remounts, 1)
-    if (later) vm._guestGoneAt = Date.now() - 11000
+    vm._guestGoneAt = Date.now() - after
     vm.say({ type: 'engine-failed' })
     await wait(0)
-    if (later) { // the same rule as any other stop: past 10 s it is started again by itself
-      assert.equal(vm.remounts, 2)
-      assert.equal(vm.statusKey, 'booting')
-    } else {
-      assert.equal(vm.statusKey, 'bootFailed')
-      assert.equal(vm.stuck, true)
-      assert.match(vm.engineLossText, /engineReopenAt/)
-      assert.match(vm.engineLossText, MAYBE)
-      vm.retryLoad()
-      clearInterval(vm._bootTimer)
-      assert.equal(vm.remounts, 2, 'the button starts a new engine')
-    }
+    assert.equal(vm.remounts, 1)
+    assert.equal(vm.statusKey, 'bootFailed')
+    assert.equal(vm.stuck, true)
+    assert.match(vm.engineLossText, /engineReopenAt/)
+    assert.match(vm.engineLossText, MAYBE)
+    vm.retryLoad()
+    clearInterval(vm._bootTimer)
+    assert.equal(vm.remounts, 2, 'the button starts a new engine')
     await vm.reopened()
+    assert.match(vm.engineNotice, /engineRecoveredAt/)
     assert.match(vm.engineNotice, MAYBE, 'still said once it is open')
   }
 })
