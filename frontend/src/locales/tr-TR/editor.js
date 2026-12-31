@@ -105,6 +105,7 @@ export default {
   "engineOptimizing": "Düzenlemenin akıcı kalması için bellek iyileştiriliyor. Önce çalışmanız kaydedilir; birkaç saniye sürer.",
   "engineOptimizingHint": "Buraya yazmaya devam edin; metin bittiğinde belgeye eklenecek.",
   "engineTypedNotInserted": "Bellek iyileştirilirken yazılan metin belgeye eklenemedi. Buradan kopyalayın: {text}",
+  "revisionsNotShown": "Bu dosyadaki bazı izlenen değişiklikler gösterilemedi. Ekrandaki metnin bir kısmı silinmiş içerik olabilir. Word veya WPS’te gördüğünüzü esas alın.",
   "linkPreviewTitle": "Bağlantı Önizlemesi",
   "linkPreviewUnavailable": "Bu referans önizlenemiyor. Okuma konumunuz değişmedi.",
   "linkPreviewTruncated": "Alıntı kısaltıldı",

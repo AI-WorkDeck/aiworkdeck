@@ -176,6 +176,10 @@
       <text user-select>{{ engineNotice }}</text>
       <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="engineNotice = ''">×</button>
     </view>
+    <view v-if="revisionsNotShown" class="libre-input-error libre-engine-notice" role="alert">
+      <text user-select>{{ $t('editor.revisionsNotShown') }}</text>
+      <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="revisionsNotShown = false">×</button>
+    </view>
     <!-- review-overview-open：审阅概览现在浮在画布右侧（不挤宽画布），画布上的
          宿主浮层据此让出面板宽度，见样式 .libre-review-overview 之后那一段。 -->
     <view class="libre-body" :class="{ 'review-overview-open': reviewOverviewShown, 'review-en': reviewPanelEn }">
@@ -305,6 +309,7 @@ import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFi
 import { createInputRecorder } from '@/utils/officeInputRecovery.js'
 import { officeInputStore } from '@/services/officeInputRecovery.js'
 import { getAuthHeaders, getCurrentUser } from '@/utils/auth.js'
+import { findRevisionsNotShown } from '@/utils/docxRevisionCheck.js'
 import { draftLoadOptions, resolveCurrentUserId } from '@/utils/ownBlankDraft.js'
 import { createAuthorNameResolver, REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS, needsAuthorPrompt, personalName } from '@/utils/editorAuthor.js'
 import { host } from '@/services/host.js'
@@ -511,6 +516,8 @@ export default {
       assignmentDraftActive: false,
       // 引擎意外停止后已自动恢复：告诉用户恢复到了哪一刻、哪些改动没保存上（R-086）
       engineNotice: '',
+      // 原文件里有修订、打开后的文档里没有（dev-board#3136）：屏幕上的部分文字可能是已删除的内容
+      revisionsNotShown: false,
       // 硬上限换引擎期间（dev-board#2174）：键盘在宿主的输入框里，记下的字换好后放回文档
       memoryRenewing: false,
       renewTyped: '',
@@ -821,6 +828,7 @@ export default {
         this.invalidateBackendSaveHint()
         this.assignmentDraftActive = false
         this.editedThisSession = false
+        this.revisionsNotShown = false
         this._inlineReviewHost?.setBallSuppressed?.(this.shouldSuppressInlineReviewBall())
       }
       if (!newFile || oldFile) return
@@ -3682,7 +3690,29 @@ export default {
       // reloadFromBackend → loadDocument 换文档，面板不刷就端着上一份的修订清单。
       if (this.reviewOpen) this.reviewRefreshKey++
       await this.rehideChromeAfterRetarget?.()
+      this.checkRevisionsShown?.(bytes)
       return true
+    },
+    // 打开后在后台比一次：原文件里的修订，编辑器是否都认到了（dev-board#3136）。不 await：不拖打开速度，
+    // 读不到、比不了一律不出声。同一份文件换引擎（_engineRenewal）不再比，已有的提示照留。
+    checkRevisionsShown(bytes) {
+      if (this._engineRenewal) return
+      this.revisionsNotShown = false
+      if (this.docKind !== 'writer' || bytes[0] !== 0x50 || bytes[1] !== 0x4b) return
+      const gen = this._loadGen, fileId = this.file?.id, executor = this.executor, content = this.navigationContentKey
+      const isCurrent = () => !this._backendHealthDisposed && gen === this._loadGen && fileId === this.file?.id && executor === this.executor
+      const start = async (tries) => {
+        if (!isCurrent() || tries > 60) return
+        if (!this.ready || this._reloading) { setTimeout(() => start(tries + 1), 500); return }
+        const lost = await findRevisionsNotShown({
+          bytes, isCurrent, isEdited: () => content !== this.navigationContentKey,
+          execute: (action, params) => executor.executeCommand(action, params, { background: true }),
+        })
+        if (!lost || !isCurrent()) return
+        this.appendLog('revisions not shown: ' + JSON.stringify(lost))
+        this.revisionsNotShown = true
+      }
+      setTimeout(() => start(0), 500)
     },
     // 后端就地覆盖了本文件的内容（版本退回 / 检查点恢复 / AI 直接改文件），而
     // worker 里端着的还是改前的文档：律师继续编辑，autosave 就会把「旧内容 +
