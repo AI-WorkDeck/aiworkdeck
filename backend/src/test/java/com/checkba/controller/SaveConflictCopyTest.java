@@ -641,6 +641,44 @@ class SaveConflictCopyTest {
         assertEquals(EDITED, read());
     }
 
+    // dev-board#3186: the project has version history and the opened file is already committed there (prepare stubs
+    // recordVersionedOriginalBeforeSave to true), so until now no original was kept. A save the open-time check could not
+    // judge is written over the file; "恢复原件" must bring back the bytes as opened, also after a second save.
+    @Test void uncheckedFirstSaveKeepsTheOpenedFileForRestoreEvenWithVersionHistory() throws Exception {
+        Files.write(document, doc(CONTRACT));
+        assertNull(save(EDITED, sha(CONTRACT), "editor-a", "1", "unchecked", sha(CONTRACT)).getBody().get("textLoss"));
+        assertEquals(EDITED, read());
+        String second = EDITED + "\n4. Second save.";
+        assertNull(save(second, sha(EDITED), "editor-a", "2", "unchecked", sha(CONTRACT)).getBody().get("textLoss"));
+        assertEquals(second, read());
+        var state = content.originalState(11, 7, 3L);
+        assertNotNull(state.original(), "the opened bytes are kept");
+        assertEquals(sha(CONTRACT), state.original().sha256(), "the kept original is the file as opened, not a save's output");
+        content.restoreOriginal(11, 7, 3L, state.currentSha256());
+        assertArrayEquals(doc(CONTRACT), Files.readAllBytes(document), "restore brings back the bytes as opened");
+    }
+
+    @Test void anOriginalKeptByAnEarlierSessionIsNotReplacedByALaterUncheckedSave() throws Exception {
+        // Session A kept the file as opened; session B opens A's output and saves it unchecked. The kept original stays A's.
+        Files.write(document, doc(CONTRACT));
+        save(EDITED, sha(CONTRACT), "editor-a", "1", "unchecked", sha(CONTRACT));
+        String later = EDITED + "\n5. Later session.";
+        assertNull(save(later, sha(EDITED), "editor-b", "1", "unchecked", sha(EDITED)).getBody().get("textLoss"));
+        assertEquals(later, read());
+        var state = content.originalState(11, 7, 3L);
+        assertEquals(sha(CONTRACT), state.original().sha256(), "the earlier session's original wins");
+        content.restoreOriginal(11, 7, 3L, state.currentSha256());
+        assertArrayEquals(doc(CONTRACT), Files.readAllBytes(document));
+    }
+
+    @Test void aCheckedFirstSaveWithVersionHistoryStillKeepsNoExtraOriginal() throws Exception {
+        // Only UNCHECKED adds the kept original; a clean save relies on the version history as before.
+        Files.write(document, doc(CONTRACT));
+        save(EDITED, sha(CONTRACT), "editor-a", "1", "clean", sha(CONTRACT));
+        assertEquals(EDITED, read());
+        assertNull(content.originalState(11, 7, 3L).original());
+    }
+
     @Test void theBaselineAlsoComesInHeaders() throws Exception {
         Files.write(document, doc(CONTRACT));
         MockHttpServletRequest request = request(CONTRACT + "\nNew clause.", sha(CONTRACT), "editor-a", "1");
@@ -782,6 +820,23 @@ class SaveConflictCopyTest {
         Files.write(document, doc(opened));
         var response = save(saved, sha(opened), "editor-a", "1", "none", null);
         assertKeptInCopy(opened, saved, response);
+    }
+
+    /**
+     * dev-board#3197. With a clean baseline the change is the user's own: written. A formula taken out is not called lost
+     * text either; the older count of a file's contents still asks about it, as it does for a picture.
+     */
+    @Test void aWordLostInAFormulaGoesToACopyAndAFormulaTheUserChangedDoesNot() throws Exception {
+        String formula = "<w:p><m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"><m:r><m:t>%s</m:t></m:r></m:oMath></w:p>";
+        String opened = raw("formula-opened", formula.formatted("sum=x"), ""), saved = raw("formula-saved", formula.formatted("x"), "");
+        String without = raw("formula-removed", "<w:p>" + wrun("No formula.") + "</w:p>", "");
+        Files.write(document, doc(opened));
+        assertKeptInCopy(opened, saved, save(saved, sha(opened), "editor-a", "1", "none", null));
+        assertNull(save(saved, sha(opened), "editor-a", "2").getBody().get("textLoss"), "the user's own change");
+        assertEquals(saved, read());
+        var removed = save(without, sha(saved), "editor-a", "3");
+        assertNull(removed.getBody().get("textLoss"), "the user took it out");
+        assertEquals("OFFICE_CONTENT_LOSS", removed.getBody().get("reason"));
     }
 
     @Test void sampleAEditedThenUndoneGoesToACopy() throws Exception {
