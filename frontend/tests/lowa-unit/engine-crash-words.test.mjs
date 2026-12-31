@@ -414,3 +414,83 @@ test('it stops twice within 10 s: keys typed on that panel are not written into 
   assert.equal(vm.remounts, 0)
   assert.equal(vm._engineLostKeys, true)
 })
+
+// The engine page reports an abort as 'engine-failed' and then keeps back its own 'boot-failed': while the engine is
+// still starting, that message is the only one the host gets.
+test('the engine stops while it is being started again: the panel says so at once, and its retry starts a new engine', async () => {
+  for (const after of [2000, 11000]) { // a slow start is not started over and over either
+    const vm = ready(engine(), { _endpointUp: true })
+    await typedAndSaved(vm)
+    key(vm)
+    vm.say({ type: 'engine-failed' })
+    await wait(0)
+    assert.equal(vm.remounts, 1)
+    vm._guestGoneAt = Date.now() - after
+    vm.say({ type: 'engine-failed' })
+    await wait(0)
+    assert.equal(vm.remounts, 1)
+    assert.equal(vm.statusKey, 'bootFailed')
+    assert.equal(vm.stuck, true)
+    assert.match(vm.engineLossText, /engineReopenAt/)
+    assert.match(vm.engineLossText, MAYBE)
+    vm.retryLoad()
+    clearInterval(vm._bootTimer)
+    assert.equal(vm.remounts, 2, 'the button starts a new engine')
+    await vm.reopened()
+    assert.match(vm.engineNotice, /engineRecoveredAt/)
+    assert.match(vm.engineNotice, MAYBE, 'still said once it is open')
+  }
+})
+
+test('the engine stops while a file is first being opened: the start-up failure panel, with a retry that starts a new engine', async () => {
+  const vm = ready(engine(), { _endpointUp: false, ready: false, statusKey: 'booting' })
+  vm.say({ type: 'engine-failed' })
+  assert.equal(vm.statusKey, 'bootFailed')
+  assert.equal(vm.stuck, true)
+  assert.equal(vm.engineLossText, '', 'nothing was typed: no word about lost text')
+  vm.retryLoad()
+  clearInterval(vm._bootTimer)
+  assert.equal(vm.remounts, 1)
+})
+
+test('the file was replaced on disk and loaded again: a later stop names neither the time of the old save nor words typed before it', async () => {
+  const parts = { loadDocument: async () => true, rehideChromeAfterRetarget: async () => {}, invalidateBackendSaveHint() {}, initWritingAssistance() {}, loadProvenance() {} }
+  for (const notice of ['none', 'closed', 'open']) {
+    const vm = ready(engine(), { ...parts })
+    await typedAndSaved(vm)
+    key(vm)
+    if (notice !== 'none') { await vm.onGuestProcessGone('crashed'); await vm.reopened(); vm._guestGoneAt = 0; key(vm) }
+    const shown = vm.engineNotice
+    if (notice === 'closed') vm.engineNotice = ''
+    assert.equal(await vm.reloadFromBackend(), true)
+    if (notice === 'open') assert.equal(vm.engineNotice, shown, 'a notice the user has not closed is not taken away')
+    await vm.onGuestProcessGone('crashed')
+    await vm.reopened()
+    assert.match(vm.engineNotice, /engineRecoveredDisk/, notice)
+    // words lost at the first stop are still missing after an AI edit of the file: said until the user closes it
+    assert.equal(said(vm), notice === 'open', notice)
+  }
+  // loading it again failed: the old document is still on screen, so what was typed into it is still owed
+  const vm = ready(engine(), { ...parts, loadDocument: async () => false })
+  await typedAndSaved(vm)
+  key(vm)
+  assert.equal(await vm.reloadFromBackend(), false)
+  await vm.onGuestProcessGone('crashed')
+  await vm.reopened()
+  assert.match(vm.engineNotice, MAYBE)
+})
+
+test('the engine stops during an upload the server then settles as cancelled: the file is not held as "still being written"', async () => {
+  for (const settled of [true, false]) {
+    let fail
+    const projectId = settled ? 41 : 42, operationId = 'op-1'
+    const vm = ready(engine(), { projectId, _localContentPending: { fileId: 7, projectId, generation: 0, saveContext: 0, operationId },
+      uploadPendingLocalContent: () => new Promise((_, no) => { fail = () => no(Object.assign(new Error('done'), settled ? { operationFinished: true, operationId } : {})) }) })
+    const saving = vm.saveDocument()
+    while (!fail) await wait(1)
+    await vm.onGuestProcessGone('crashed')
+    fail()
+    await saving
+    assert.deepEqual(barriers.pendingDocumentSaveFileIds(projectId), settled ? [] : ['7'], 'an unknown outcome still holds it')
+  }
+})
