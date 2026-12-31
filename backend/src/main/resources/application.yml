@@ -974,7 +974,7 @@ platform:
     # gemini-3-pro-image-preview 2026-12-25 起没有零留存端点，闭源图像模型又被国际站 Workspace 拒。换模型改这一行和下面 only-providers，
     # 并同步 deploy/ops/health-check.env.example 的 AWD_HC_ZDR_MODELS（每日零留存巡检）。
     ppt-image-model: microsoft/mai-image-2.7-flash
-    ignore-providers: [DeepSeek, Moonshot AI, Alibaba, Baidu, SiliconFlow, StreamLake]
+    ignore-providers: [DeepSeek, Moonshot AI, Alibaba, Baidu, SiliconFlow, StreamLake, GMICloud]
     only-providers:
       # 2026-12-28 核对：零留存清单上只有这两家，价格相同（Google 即 Vertex）
       "[anthropic/claude-opus-5.5]": [Amazon Bedrock, Google]

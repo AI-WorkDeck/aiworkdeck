@@ -203,9 +203,13 @@ class PlatformIntlPolicyTest {
 
     /** With the current {@link #settings} and {@link #channel}. */
     private ChatModelFactory newFactory() {
+        return newFactory("https://openrouter.ai/api/v1");
+    }
+
+    private ChatModelFactory newFactory(String baseUrl) {
         AiModelProperties properties = new AiModelProperties();
         properties.getOpenRouter().setApiKey("sk-or-static-key");
-        properties.getOpenRouter().setBaseUrl("https://openrouter.ai/api/v1");
+        properties.getOpenRouter().setBaseUrl(baseUrl);
         ChatModelFactory f = new ChatModelFactory(properties, settings, channel, mock(PlatformCreditsGate.class),
                 mock(PlatformUsageAccountant.class),
                 new AuxModelResolver(settings, AllowedModels.QWEN_3_7_FLASH.getModelId()),
@@ -429,6 +433,47 @@ class PlatformIntlPolicyTest {
         when(settings.get(eq("ai.activeProvider"), any())).thenReturn("OPENROUTER");
         assertFalse(factory.intlPlatform());
         assertNull(factory.providerRoutingFor("deepseek/deepseek-v4-pro"));
+    }
+
+    @Test
+    @DisplayName("shipped config (application.yml): GMICloud is in provider.ignore of the outgoing request, whatever the model")
+    void shippedConfigExcludesGmiCloudInTheOutgoingRequest() throws Exception {
+        var sources = new org.springframework.boot.env.YamlPropertySourceLoader()
+                .load("application", new org.springframework.core.io.ClassPathResource("application.yml"));
+        PlatformIntlProperties shipped = PlatformIntlProperties.defaults();
+        shipped.setIgnoreProviders(new org.springframework.boot.context.properties.bind.Binder(
+                org.springframework.boot.context.properties.source.ConfigurationPropertySources.from(sources.get(0)))
+                .bind("platform.intl.ignore-providers", org.springframework.boot.context.properties.bind.Bindable.listOf(String.class))
+                .get());
+        assertTrue(shipped.ignore().contains("GMICloud"), shipped.ignore().toString());
+
+        java.util.concurrent.atomic.AtomicReference<String> sent = new java.util.concurrent.atomic.AtomicReference<>();
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            sent.set(new String(exchange.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            byte[] reply = ("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n"
+                    + "data: [DONE]\n\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, reply.length);
+            exchange.getResponseBody().write(reply);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1";
+            ChatModelFactory f = newFactory(url);
+            f.setPlatformIntlPropertiesForTest(shipped);
+            f.treatAsOpenRouterEndpointForTest(url);
+
+            PlatformAiUserScope.call(7L, () -> f.getChatModel("deepseek/deepseek-v4-pro")).generate("hi");
+            assertTrue(strings(json.readTree(sent.get()).path("provider").path("ignore")).contains("GMICloud"), sent.get());
+
+            // a model that is not in the app's model table gets the same list
+            assertFalse(AllowedModels.isAllowed("vendor/not-in-table"));
+            assertTrue(strings(provider(f.providerRoutingFor("vendor/not-in-table")).path("ignore")).contains("GMICloud"));
+        } finally {
+            server.stop(0);
+        }
     }
 
     // ---------------- transport ----------------
