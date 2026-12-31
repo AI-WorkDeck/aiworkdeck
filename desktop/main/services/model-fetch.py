@@ -22,6 +22,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import ssl
 import sys
 import time
@@ -31,6 +32,9 @@ import urllib.request
 
 ENDPOINT = "https://www.modelscope.cn"
 CHUNK = 1 << 20
+# 网络读取单位（dev-board#3167）：父进程按目录字节数判断「卡住」与「很慢」，所以收到的字节要立刻落盘。
+# 旧写法 resp.read(1 MB) 要攒满 1 MB 才返回，每秒 2–4 KB 时目录几分钟不变，慢源看起来和死源一样。
+NET_CHUNK = 64 << 10
 RETRIES = 4
 TIMEOUT = 60
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
@@ -58,6 +62,32 @@ class _TrackRedirect(urllib.request.HTTPRedirectHandler):
         _note_host(newurl)
         # 自带实现会把 req.headers（含 Range）带到新地址
         return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def prefer_ipv4_if_requested():
+    """AWD_PREFER_IPV4=1 时把 IPv4 地址排到 IPv6 前面（只排序、不丢弃），dev-board#3167。
+
+    只在父进程判定首次尝试卡住/太慢之后的重试里设置：实测同一主机部分 IPv6 下载节点每秒几 KB、IPv4 每秒数 MB。
+    Python 3.11 的 socket.create_connection（urllib / requests / httpx 同步后端都经它）按 getaddrinfo 的顺序
+    逐个尝试，所以排序即「先试 IPv4、连不上再用 IPv6」，纯 IPv6 网络照样能下。"""
+    if os.environ.get("AWD_PREFER_IPV4") != "1":
+        return
+    original = getattr(socket.getaddrinfo, "_awd_original", socket.getaddrinfo)
+
+    def _ipv4_first(*args, **kwargs):
+        # sorted 是稳定排序：同一族内保持系统给的顺序
+        return sorted(original(*args, **kwargs), key=lambda info: info[0] != socket.AF_INET)
+
+    _ipv4_first._awd_original = original
+    socket.getaddrinfo = _ipv4_first
+
+
+def _peer(resp):
+    """本次下载实际连到的地址（尽力而为，只用于日志排障）。"""
+    try:
+        return resp.fp.raw._sock.getpeername()[0]
+    except Exception:  # noqa: BLE001
+        return "?"
 
 
 def _ssl_context():
@@ -139,13 +169,17 @@ def fetch_blob(repo, entry, blobs_dir, label):
                 with _open(url, headers) as resp:
                     if have and resp.status != 206:
                         have = 0  # 服务端没理 Range：从头来
+                    log(f"{label} {rel} from {_peer(resp)} at {have} bytes")
                     done, last_print = have, 0.0
+                    # read1 收到多少给多少（不等攒满）；每块 flush，父进程看目录大小就能看到真实进度
+                    read = getattr(resp, "read1", None) or resp.read
                     with open(tmp, "ab" if have else "wb") as out:
                         while True:
-                            b = resp.read(CHUNK)
+                            b = read(NET_CHUNK)
                             if not b:
                                 break
                             out.write(b)
+                            out.flush()
                             done += len(b)
                             now = time.monotonic()
                             if now - last_print > 5:
@@ -233,15 +267,41 @@ def fetch_repo(repo, hf_home):
     return rev, len(files)
 
 
+# huggingface_hub 1.x 每个进程下到 blobs/<etag>.<8 位随机>.incomplete，只在 finally 里删；进程被父进程
+# 停掉时 finally 不跑，留下的文件不会被任何人续传，只占盘（asr 一份 1.5 GB）。父进程保证同一目录同一时刻
+# 只有一个下载进程，所以这里看到的都是孤儿。ModelScope 的可续传 blobs/<sha256>.incomplete 不匹配，保留。
+_HF_ORPHAN = re.compile(r"^[0-9a-f]{40,64}\.[0-9a-f]{8}\.incomplete$")
+
+
+def _remove_hf_orphans(blobs_dir):
+    try:
+        names = os.listdir(blobs_dir)
+    except OSError:
+        return
+    for name in names:
+        if _HF_ORPHAN.match(name):
+            try:
+                os.remove(os.path.join(blobs_dir, name))
+            except OSError:
+                pass
+
+
 def fetch_hf_repo(repo, hf_home):
     """Verify upstream metadata before trusting HF's existence-only cache fast path."""
     from huggingface_hub import HfApi, hf_hub_download
+    try:
+        # 与 ModelScope 路径同理：SDK 默认攒满 10 MB 才写一次盘，慢速时父进程看不到进度（dev-board#3167）
+        from huggingface_hub import constants as hf_constants
+        hf_constants.DOWNLOAD_CHUNK_SIZE = NET_CHUNK
+    except Exception:  # noqa: BLE001
+        pass
     info = HfApi().model_info(repo, files_metadata=True)
     revision = str(info.sha or "")
     if not HEX40.fullmatch(revision) or not info.siblings:
         raise ChecksumError("HuggingFace returned no verifiable model revision/files")
     cache = os.path.join(hf_home, "hub")
     storage = os.path.join(cache, "models--" + repo.replace("/", "--"))
+    _remove_hf_orphans(os.path.join(storage, "blobs"))
     for entry in info.siblings:
         rel = entry.rfilename
         if (not isinstance(rel, str) or not rel or "\\" in rel or ":" in rel
@@ -306,6 +366,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if not args.hf_home:
         ap.error("--hf-home (or HF_HOME) is required")
+    prefer_ipv4_if_requested()
     try:
         downloader = fetch_hf_repo if args.source == "hf" else fetch_repo
         rev, n = downloader(args.repo, args.hf_home)
