@@ -909,6 +909,13 @@ class DocxTextGuardTest {
                 "accepting or rejecting every tracked change may remove them");
     }
 
+    @Test void customXmlInsAndDelMarksLostIsKindRevision() throws IOException {
+        String marks = "<w:customXmlInsRangeStart w:id=\"21\" w:author=\"Synthetic Reviewer\" w:date=\"2026-01-01T00:00:00Z\"/>" + p("Added clause")
+                + "<w:customXmlInsRangeEnd w:id=\"21\"/><w:customXmlDelRangeStart w:id=\"22\" w:author=\"Synthetic Reviewer\" w:date=\"2026-01-01T00:00:00Z\"/><w:p/><w:customXmlDelRangeEnd w:id=\"22\"/>";
+        assertEquals(java.util.Set.of("revision"), kinds(compare(p("Contract") + marks, p("Contract") + p("Added clause") + "<w:p/>", "{}")));
+        assertTrue(compare(p("Contract") + marks, p("Contract") + marks, "{}").isEmpty());
+    }
+
     @Test void pictureLostIsKindPicture() throws IOException {
         assertEquals(java.util.Set.of("picture"), kinds(compare(p("Figure 1") + "<w:p>" + PICTURE + "</w:p>", p("Figure 1"), "{}")));
     }

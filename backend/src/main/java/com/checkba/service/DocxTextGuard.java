@@ -90,7 +90,7 @@ public final class DocxTextGuard {
      * fields left held by the editor; formatRevisions: tracked formatting changes (only logged); drawings: per story
      * (body, header, footer, footnotes, endnotes, comments), {pictures + charts + SmartArt, drawing shapes};
      * tocs: tables of contents that show something, chapterTocs: those with chapter numbers before the page numbers.
-     * moveMarks: Word move-range marks (customXmlMoveFrom/ToRangeStart/End) in all stories (dev-board#3201).
+     * moveMarks: Word whole-paragraph revision range marks (customXmlMoveFrom/To, Ins, Del RangeStart/End) in all stories (dev-board#3201).
      */
     public record Snapshot(Map<String, List<Para>> stories, String broken, int noteRefs, int orphanNotes, int heldFields,
                            int formatRevisions, Map<String, int[]> drawings, int tocs, int chapterTocs, int moveMarks) {
@@ -511,7 +511,8 @@ public final class DocxTextGuard {
         private static final java.util.regex.Pattern CHAPTER_SWITCH = java.util.regex.Pattern.compile("\\\\s", java.util.regex.Pattern.CASE_INSENSITIVE);
 
         private static final Set<String> MOVE_MARKS = Set.of("customXmlMoveFromRangeStart", "customXmlMoveFromRangeEnd",
-                "customXmlMoveToRangeStart", "customXmlMoveToRangeEnd");
+                "customXmlMoveToRangeStart", "customXmlMoveToRangeEnd",
+                "customXmlInsRangeStart", "customXmlInsRangeEnd", "customXmlDelRangeStart", "customXmlDelRangeEnd");
 
         private static String revKind(String name) {
             return switch (name) {
@@ -1102,12 +1103,12 @@ public final class DocxTextGuard {
             if (now[0] < d.getValue()[0] || now[1] < d.getValue()[1]) losses.add(new Loss(d.getKey(),
                     "pictures " + d.getValue()[0] + ", shapes " + d.getValue()[1], "pictures " + now[0] + ", shapes " + now[1], "picture"));
         }
-        // dev-board#3201: the engine drops Word move-range marks around whole paragraphs (tdf150166) while the
-        // paragraphs stay, so the text compare does not see that the pending move is gone.
+        // dev-board#3201: the engine drops Word range marks around whole paragraphs (moves, tdf150166; inserts and
+        // deletes) while the paragraphs stay, so the text compare does not see that the pending revision is gone.
         if (!session.revisionsResolved() && after.moveMarks() < before.moveMarks()) {
             // No excerpt: the paragraphs are still there; the editor names the kind ("修订") instead.
             losses.add(new Loss("body", "", "", "revision"));
-            log.info("[docx-guard] Word move-range marks {} -> {}", before.moveMarks(), after.moveMarks());
+            log.info("[docx-guard] Word revision range marks {} -> {}", before.moveMarks(), after.moveMarks());
         }
         if (after.formatRevisions() < before.formatRevisions()) {
             log.info("[docx-guard] tracked formatting changes {} -> {} (not blocking)", before.formatRevisions(), after.formatRevisions());
