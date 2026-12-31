@@ -508,7 +508,8 @@ try {
     const bytes = await docx(silent + other), before = await read(bytes)
     await open(bytes)
     must((await call('set_track_changes', { on: true })).success, 'revisions not on')
-    await behind('带圈')() // the engine's search does not run across a field: the line is selected with the keyboard
+    await behind('别的')() // the keyboard goes to the document
+    await select('带圈')() // the engine's search does not run across a field: the line is selected with the keyboard
     await input()
     await page.keyboard.press('Home')
     await page.keyboard.down('Shift')
