@@ -180,6 +180,7 @@ ChatInterface.handleSubmit（~:927）→ useAgentStream.sendMessage（确保 SSE
   内部一致性错误的 SSE 载荷带 `LlmErrorClassifier.INTERNAL_ERROR_MARKER`（`AI_INTERNAL_ERROR`），
   前端 `useAgentStream` 据此换成人话（`agentStream.internalErrorNotice`，两套 locale 成对）——
   这个标记**不由 `classify()` 产出**，是编排器直接拼的，别往 `Kind` 枚举里加。
+- **已流出的正文一律经 `foldShownText` 并进执行日志（#3050 B5）**：十条纠正轮（声称做了、列事项、全文结论、文件覆盖、记住、法源、算式、写后核对、补汇报、改语言）与原生 / XML 工具轮（`toolRoundLead` 去掉模型自写的调用）都在分支开头调它：追加到执行日志、清流式缓冲、作废 `savedContent`。增量保存直接存 `executionLog`，于是实时流、增量保存、空末轮与取消落库同一顺序、各出现一次。新增纠正轮照此调用，别只 append 不清 `savedContent`（空末轮会退回旧保存，丢掉刚流出的正文）。回归 `AgentOrchestratorInboxTest` 的 `textShownBefore*` / `textBefore*ToolCall*`。
 - **一个字都没出就失败也要落库（dev-board#2320）**：正文与执行日志都空时，`finishWithError` 落 `AiFailureNotices` 的本地化提示
   （`backend/src/main/resources/i18n/ai-failure-notices.json`，20 语种，与前端 `agentStream.*Notice` / `errors.*` 逐字相同，
   `frontend/tests/chat/saved-failure-notice.test.mjs` 守着；改前端那几条文案要同步这份 JSON）。**不带中断标记**：没有可接着写的正文，
