@@ -75,7 +75,7 @@ public class HttpAccountTransport implements AccountTransport {
             return reply(response);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return new Reply(Reply.NETWORK_FAILURE, null);
+            return new Reply(Reply.NETWORK_FAILURE, null, !"GET".equals(method)); // the app may be closing with the request on its way
         } catch (Exception e) {
             // 上层只会给用户一句「无法连接服务器」，具体死因必须留在日志里，否则无从排查。
             // URL 可以打，Key 只在 header 里，不会随异常信息泄露
