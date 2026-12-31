@@ -519,7 +519,13 @@ public class MemoryTools implements AgentToolComponent {
         try {
             MemorySpaceView space = resolveDocumentSpace(scope);
             requireWritable(space);
-            String existing = "user".equals(space.scope()) ? existingText(space, path) : null;
+            String existing;
+            try {
+                existing = "user".equals(space.scope()) ? existingText(space, path) : null;
+            } catch (RuntimeException lookupFailed) {
+                log.warn("Personal memory file lookup failed: {}", LogSafe.why(lookupFailed));
+                return personalLookupFailed();
+            }
             String word = "user".equals(space.scope()) ? onlyThisMatter(path + "\n" + content, existing == null ? "" : existing).orElse(null) : null;
             // 改已有的个人记忆：没得到用户同意就留在个人记忆。文件已在、却传了 revision 0，也按改原文件办：撞版本就报错，不另存到本项目
             if (word != null && (existing != null || expectedRevision > 0)) {
@@ -609,12 +615,13 @@ public class MemoryTools implements AgentToolComponent {
         return text == null ? "" : text;
     }
 
-    /** 文件在（没删）就给正文，不在给 null。 */
+    /** 文件在（没删）就给正文，不在给 null。别的读取失败照常抛出，不当成「没有这个文件」（dev-board#2669）。 */
     private String existingText(MemorySpaceView space, String path) {
         try {
             String text = memoryDocumentService.read(currentUser(), space.id(), path).content();
             return text == null ? "" : text;
-        } catch (RuntimeException notFound) {
+        } catch (com.checkba.service.ai.memory.document.MemoryDocumentException notFound) {
+            if (notFound.status() != 400) throw notFound;
             return null;
         }
     }

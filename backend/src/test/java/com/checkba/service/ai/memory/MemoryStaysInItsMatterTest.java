@@ -561,6 +561,24 @@ class MemoryStaysInItsMatterTest {
         verify(failing, never()).saveMemory(any());
     }
 
+    /** dev-board#2669 复核：查不了已有的个人记忆文件时 memory_write 报错，什么都不写，更不改存到本项目。 */
+    @Test
+    void aFailedPersonalFileLookupWritesNothing() {
+        MemoryDocumentService docs = mock(MemoryDocumentService.class);
+        when(docs.listSpaces(any(), any())).thenReturn(List.of(
+                new MemorySpaceView("mine", "user", "个人", true, true, true, null),
+                new MemorySpaceView("matter", "project", "项目", true, true, true, null)));
+        when(docs.read(any(), eq("mine"), any())).thenThrow(new RuntimeException("transient DB error"));
+        MemoryTools t = new MemoryTools(manager, mock(ProjectMemoryExtractor.class), mock(AgenticRetriever.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(t, "memoryDocumentService", docs);
+        t.setMatterNames(names);
+
+        String answer = t.memory_write("user", "topics/style.md", "# 函件\n\n给远帆的函用贵公司", 0);
+        verify(docs, never()).write(any(), any(), any(), any(), anyLong());
+        assertTrue(answer.startsWith("Error"), answer);
+        assertFalse(answer.contains("本项目：") || answer.contains("transient"), answer);
+    }
+
     /** dev-board#2669 复核：标题多了全角空格、全半角括号不同、大小写不同，还是同一条个人记忆。 */
     @Test
     void aTitleRetypedWithFullWidthSpacesBracketsOrCaseIsTheSameNote() {
