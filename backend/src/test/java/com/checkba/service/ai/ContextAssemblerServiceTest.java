@@ -106,6 +106,56 @@ class ContextAssemblerServiceTest {
         org.mockito.Mockito.verify(vault).context(eq("律师函落款怎么写"), eq(false), any());
     }
 
+    /** dev-board#2669：取共享记忆时官网说这个账户已离开团队，同时并行取好的旧团队摘录不许进上下文。 */
+    @Test
+    void excerptsOfATeamLeftDuringThisTurnAreNotInjected() {
+        com.checkba.service.vault.VaultKnowledgeService vault = mock(com.checkba.service.vault.VaultKnowledgeService.class);
+        when(vault.scope()).thenReturn("team:t1", "personal");
+        when(vault.context(eq("律师函落款怎么写"), eq(false), any())).thenReturn(
+                new com.checkba.service.vault.VaultKnowledgeService.Context("\n旧团队的摘录\n", false, 0),
+                new com.checkba.service.vault.VaultKnowledgeService.Context("\n个人知识库\n", false, 0));
+        assembler.setVaultKnowledgeServiceForTest(vault);
+        assembler.setContextExecutorForTest(Runnable::run);
+        String system = ((SystemMessage) assembler.assemble("conv-1", "run-1", "律师函落款怎么写", null, null,
+                null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text();
+        assertFalse(system.contains("旧团队的摘录"));
+        assertTrue(system.contains("个人知识库"));
+    }
+
+    /** Review of #2577: the excerpts fetched again can come from a team left during that fetch too; they are checked before going in. */
+    @Test
+    void excerptsFetchedAgainAreCheckedBeforeTheyGoIn() {
+        com.checkba.service.vault.VaultKnowledgeService vault = mock(com.checkba.service.vault.VaultKnowledgeService.class);
+        when(vault.scope()).thenReturn("team:t1", "team:t2", "personal");
+        when(vault.context(eq("律师函落款怎么写"), eq(false), any())).thenReturn(
+                new com.checkba.service.vault.VaultKnowledgeService.Context("\n第一个团队的摘录\n", false, 0),
+                new com.checkba.service.vault.VaultKnowledgeService.Context("\n第二个团队的摘录\n", false, 0),
+                new com.checkba.service.vault.VaultKnowledgeService.Context("\n个人知识库\n", false, 0));
+        assembler.setVaultKnowledgeServiceForTest(vault);
+        assembler.setContextExecutorForTest(Runnable::run);
+        String system = ((SystemMessage) assembler.assemble("conv-1", "run-1", "律师函落款怎么写", null, null,
+                null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text();
+        assertFalse(system.contains("第一个团队的摘录"));
+        assertFalse(system.contains("第二个团队的摘录"));
+        assertTrue(system.contains("个人知识库"));
+    }
+
+    /** A knowledge base that keeps changing during the turn gives no excerpts at all, after a few tries. */
+    @Test
+    void excerptsAreLeftOutWhenTheKnowledgeBaseKeepsChanging() {
+        com.checkba.service.vault.VaultKnowledgeService vault = mock(com.checkba.service.vault.VaultKnowledgeService.class);
+        java.util.concurrent.atomic.AtomicInteger scopes = new java.util.concurrent.atomic.AtomicInteger();
+        when(vault.scope()).thenAnswer(call -> "team:t" + scopes.incrementAndGet());
+        when(vault.context(eq("律师函落款怎么写"), eq(false), any()))
+                .thenReturn(new com.checkba.service.vault.VaultKnowledgeService.Context("\n某个团队的摘录\n", false, 0));
+        assembler.setVaultKnowledgeServiceForTest(vault);
+        assembler.setContextExecutorForTest(Runnable::run);
+        String system = ((SystemMessage) assembler.assemble("conv-1", "run-1", "律师函落款怎么写", null, null,
+                null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text();
+        assertFalse(system.contains("某个团队的摘录"));
+        org.mockito.Mockito.verify(vault, org.mockito.Mockito.atMost(3)).context(eq("律师函落款怎么写"), eq(false), any());
+    }
+
     @Test
     void historicalAttachmentsRemainReachableWithoutReadingTheirContents() {
         when(messageService.listHistoryForAssembly(anyString())).thenReturn(List.of(
