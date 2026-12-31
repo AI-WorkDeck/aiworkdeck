@@ -79,7 +79,8 @@ try {
   const open = async bytes => {
     baseline = await readDocxBaseline(bytes)
     found = new Map()
-    must((await call('load_document', { name: 't.docx', bytes: await holdFields(bytes), authorName: '乙' })).success, 'not opened')
+    const opening = {}, held = await holdFields(bytes, opening)
+    must((await call('load_document', { name: 't.docx', bytes: held, authorName: '乙', ...opening })).success, 'not opened')
   }
   const save = async () => {
     const result = await guardDocxExport(await call('export_document', { name: 't.docx', fileType: 'docx' }), { baseline, log() {} })
@@ -262,6 +263,27 @@ try {
     await open(await docx(number('图', ' SEQ 图 \\* ARABIC ', '8', '甲') + number('图', ' SEQ 图 ', '9', '乙') + number('图', ' SEQ 图 \\* ARABIC ', '9', '丙') + number('表', 'SEQ 表', '7', '丁') + other))
     await f9(all)
     same((await save()).words, ['图1甲', '图9乙', '图2丙', '表7丁', '别的段落'], 'numbers')
+  })
+  const numbered = (label, code, was, words) => p(text(label) + field(code, was) + text(words))
+  const series = {
+    'counted anew in every chapter': [numbered('图1-', ' SEQ 图 \\* ARABIC \\s 1 ', '1', '甲') + numbered('图1-', ' SEQ 图 \\* ARABIC \\s 1 ', '2', '乙') + p('<w:pPr><w:outlineLvl w:val="0"/></w:pPr>' + text('第二章')) + numbered('图2-', ' SEQ 图 \\* ARABIC \\s 1 ', '1', '丙')],
+    'in Chinese numerals': [numbered('图', ' SEQ 图 \\* CHINESENUM3 ', '一', '甲') + numbered('图', ' SEQ 图 \\* CHINESENUM3 ', '二', '乙')],
+    'with a name written in two ways': [numbered('图', ' SEQ Figure \\* ARABIC ', '1', '甲') + numbered('图', ' SEQ "Figure" \\* ARABIC ', '2', '乙')],
+    'that begins with 5': [numbered('图', ' SEQ 图 \\r 5 ', '9', '甲') + numbered('图', ' SEQ 图 \\* ARABIC ', '9', '乙'), ['图5甲', '图6乙']],
+  }
+  for (const [name, [body, updated]] of Object.entries(series)) await check('F9 on numbers ' + name, async () => {
+    const bytes = await docx(body + numbered('表', ' SEQ 表 \\* ARABIC ', '8', '丁') + other), file = await read(bytes)
+    await open(bytes)
+    await f9(all)
+    const saved = await save()
+    same(saved.words, [...updated || file.words.slice(0, -2), '表1丁', '别的段落'], 'words')
+    same(saved.codes, file.codes, 'codes')
+  })
+  await check('accepting all revisions leaves numbers of chapters alone', async () => {
+    const code = ' SEQ 图 \\* ARABIC \\s 1 ', gone = `<w:p><w:del w:id="9" w:author="甲" w:date="2026-01-01T00:00:00Z">${field(code, '1').replace(/<(\/?)w:t(?=[ >])/g, '<$1w:delText').replace(/instrText/g, 'delInstrText')}</w:del>${text('删')}</w:p>`
+    await open(await docx(gone + numbered('图1-', code, '2', '乙') + numbered('图2-', code, '1', '丙') + other))
+    must((await call('resolve_all_revisions', { action: 'accept' })).success, 'not accepted')
+    same((await save()).words, ['删', '图1-2乙', '图2-1丙', '别的段落'], 'words')
   })
   await check('F9 in a document that is only for reading changes nothing', async () => {
     const bytes = await mixed()

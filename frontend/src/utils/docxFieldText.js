@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import JSZip from 'jszip'
 import { REPEATED } from './docxStuckLink.js'
-import { nameMarkAt, readableSequence, releaseNames, hasNameMark, entryNames, restoreEntries, isNumbering, restoreNumberings } from './docxFieldNames.js'
+import { nameMarkAt, readableSequence, releaseNames, hasNameMark, entryNames, restoreEntries, isNumbering, restoreNumberings, numberingCodes, uncountedNames } from './docxFieldNames.js'
 
 // Word fields the user has not touched keep the words of the file, on screen and
 // in the saved file (dev-board#3118).
@@ -124,13 +124,16 @@ async function rewriteParts(zip, bytes, rewrite) {
   return changed ? zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }) : bytes
 }
 
-/** The bytes for the editor. The very same bytes when there is nothing to hold, or the file is not a docx. */
-export async function holdFields(bytes) {
+/** The bytes for the editor. The very same bytes when there is nothing to hold, or the file is not a docx. `opening.fixedNumbers` gets the names of the numberings F9 must leave alone. */
+export async function holdFields(bytes, opening = {}) {
   const head = bytes instanceof ArrayBuffer ? new Uint8Array(bytes, 0, Math.min(2, bytes.byteLength)) : bytes
   if (head?.[0] !== 0x50 || head?.[1] !== 0x4b) return bytes
   try {
     const zip = await JSZip.loadAsync(bytes)
-    return zip.file('word/document.xml') ? await rewriteParts(zip, bytes, holdFieldText) : bytes
+    if (!zip.file('word/document.xml')) return bytes
+    const codes = [], held = await rewriteParts(zip, bytes, (xml, name) => { for (const code of numberingCodes(xml)) codes.push(code); return holdFieldText(xml, name) })
+    opening.fixedNumbers = uncountedNames(codes)
+    return held
   } catch (error) {
     console.warn('[docx-fields] Opening without holding field texts:', error)
     return bytes
