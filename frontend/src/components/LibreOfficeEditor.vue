@@ -343,6 +343,7 @@ import { guestPointToHost } from '@/utils/insightPopup.js'
 import { alignProvenance, provenanceSummary } from '@/utils/provenanceAlign.js'
 import { localContentUrl, localContentCapability, observeLocalContentBackend, downloadLocalContent, createLocalContentSave, saveLocalContent, cancelLocalContent } from '@/utils/localContentProtocol.js'
 import { resolveDocumentSaveOperation } from '@/utils/checkpointSaveBarrier.js'
+import { runCommandById } from '@/utils/appMenuBridge.js'
 
 let seq = 0
 
@@ -831,7 +832,13 @@ export default {
     // 「依据」窗格开合 → 客体页的光标上报订阅（dev-board#182）
     insightSubscribed() { this.pushInsightSub() },
     // 退到后台的实例停掉即时审校；切回来若正文已变就补一轮（dev-board#724）。
-    active(v) { this._inlineReviewHost?.setActive(!!v); this._writingHost?.setActive(!!v) },
+    // 键盘跟着显示走：退到后台时交出焦点，切到前台时接过没人用的焦点——否则用程序或快捷键
+    // 切标签后，按键仍会进藏起来的那一份文档。
+    active(v) {
+      this._inlineReviewHost?.setActive(!!v); this._writingHost?.setActive(!!v)
+      if (v) this.$nextTick(() => { if (this.focusIsUnclaimed()) this.focusEditorIfSafe() })
+      else this.releaseEditorFocus()
+    },
     docKind() { this.$emit('menu-state'); this.initWritingAssistance() },
     canWrite() { this.syncNativeWritePermission(); this.initWritingAssistance() },
     // 宿主 openFile(file, {locator}) 把定位符挂在 tab 对象上；已打开的标签再次被
@@ -1528,6 +1535,21 @@ export default {
       if (typeof el.closest === 'function' && el.closest('[role="dialog"], [role="menu"], [role="listbox"], .libre-review-overview, .awd-dlg-mask, .awd-dialog-mask, .as-dialog-mask, .chat-input, .chat-composer')) return true
       return false
     },
+    // 焦点在自己的编辑器元素上就交出去（藏起来的编辑器不许留着键盘）。
+    releaseEditorFocus() {
+      const el = this.webviewEl
+      if (!el || typeof document === 'undefined' || document.activeElement !== el) return
+      try { el.blur() } catch (e) { /* ignore */ }
+    },
+    // 没有人在用键盘：焦点在页面本身，或留在一个已经藏起来的元素上。焦点在别处（文件树、
+    // 输入框、另一个正在显示的编辑器）时不抢。
+    focusIsUnclaimed() {
+      if (typeof document === 'undefined') return false
+      const el = document.activeElement
+      if (!el || el === document.body || el === document.documentElement) return true
+      if (el === this.webviewEl) return true
+      try { return typeof getComputedStyle === 'function' && getComputedStyle(el).visibility === 'hidden' } catch (e) { return false }
+    },
     focusEditorIfSafe() {
       if (this.active === false || !this.ready || this.loadingOverlayVisible || this.docLoadFailed) return
       const activeEl = typeof document !== 'undefined' ? document.activeElement : null
@@ -2094,6 +2116,12 @@ export default {
           // Cmd/Ctrl+S（WASM 覆盖层与原生输入同一条）：与「重试保存」同一路径，退避等待或暂停中也立即保存。
           // An explicit save commits an Excel cell still being typed into, the way Enter does (dev-board#2825).
           this.retrySave({ commitCell: true })
+        } else if (msg.type === 'tab-cycle') {
+          // Ctrl+Alt+←/→ (Cmd+Option on mac) typed in the document body: the same command as the Go menu item
+          // (dev-board#3089); only the shown document's editor may switch tabs
+          if (this.active !== false) {
+            Promise.resolve(runCommandById(Number(msg.step) < 0 ? 'go.prevTab' : 'go.nextTab')).catch(() => {})
+          }
         } else if (msg.type === 'cell-edit') {
           // dev-board#2825: a Calc cell holds typed input the model does not have yet (Calc reports no change then, so
           // an autosave has nothing to save): never "saved" while it does
