@@ -524,6 +524,7 @@ export default {
       assignmentDraftActive: false,
       // 引擎意外停止后已自动恢复：告诉用户恢复到了哪一刻、哪些改动没保存上（R-086）
       engineNotice: '',
+      noticeWordsLost: false, // that notice says words may be missing
       // 引擎停掉、文件还没重新打开（dev-board#3196）：{ at 盘上内容的时间, unsaved 有改动没存上, unsure 可能少了最后几个字 }
       engineLoss: null,
       // 原文件里有修订、打开后的文档里没有（dev-board#3136）：屏幕上的部分文字可能是已删除的内容
@@ -716,7 +717,8 @@ export default {
       if (this.dirty) return this.$t('editor.status.pendingSave')
       // 提示「修改未生效」时，这里说的是之前的内容，不能让人读成刚才那处改动已保存（V01）
       if (this.inputError) return this.$t('editor.notApplied.earlierSaved')
-      return this.$t('editor.status.' + (this.savedThisSession ? 'saved' : 'noPendingChanges'))
+      // beside the notice that words may be missing, "saved" would read as those words (dev-board#3196)
+      return this.$t('editor.status.' + (this.savedThisSession && !(this.engineNotice && this.noticeWordsLost) ? 'saved' : 'noPendingChanges'))
     },
     // 未编辑过的新开文档保持安静，隐藏冗余的「无待保存更改」条；一旦发生编辑/保存/异常或受保护只读则立刻显示
     saveBarQuiet() {
@@ -3205,6 +3207,7 @@ export default {
       if (renewal.unsaved) parts.push(this.$t('editor.engineUnsavedLost'))
       else if (renewal.unsure) parts.push(this.$t('editor.engineWordsUnsure'))
       this._noticeLoss = { unsaved: !!renewal.unsaved, unsure: !!renewal.unsure }
+      this.noticeWordsLost = !!(renewal.unsaved || renewal.unsure)
       this.engineLoss = null
       // 中日文句号后不加空格
       this.engineNotice = parts.join(/[。！？]$/.test(parts[0]) ? '' : ' ')

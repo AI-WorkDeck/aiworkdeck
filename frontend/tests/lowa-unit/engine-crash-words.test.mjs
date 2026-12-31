@@ -73,6 +73,23 @@ test('a word typed after the last save, the engine stops before it reports the c
   assert.doesNotMatch(vm.saveStateText, /status\.saved/)
 })
 
+test('typing on and saving below that notice: still no "saved" beside it until the notice is closed', async () => {
+  for (const before of [vm => key(vm), vm => { key(vm); vm.say({ type: 'modified' }) }]) {
+    const vm = ready()
+    await typedAndSaved(vm)
+    before(vm)
+    await vm.onGuestProcessGone('crashed')
+    await vm.reopened()
+    assert.equal(said(vm), true)
+    const uploads = vm.uploads
+    await typedAndSaved(vm)
+    assert.equal(vm.uploads, uploads + 1)
+    assert.match(vm.saveStateText, /status\.noPendingChanges/)
+    vm.engineNotice = ''
+    assert.match(vm.saveStateText, /status\.saved/)
+  }
+})
+
 test('everything typed is saved: no extra sentence, the bar keeps "saved"', async () => {
   const vm = ready()
   await typedAndSaved(vm)
