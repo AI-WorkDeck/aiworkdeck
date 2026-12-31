@@ -563,7 +563,7 @@ class BackupRestore(Case):
 
         def export():
             out = tempfile.mkdtemp(dir=self.tmp)
-            env = {"PATH": tools + ":" + os.environ["PATH"], "PG_RUN": "", "PG_DATABASES": "one",
+            env = {"PATH": tools + ":" + os.environ["PATH"], "PG_RUN": "", "PG_DATABASES": "one", "PG_ROLES": "one",
                    "SQLITE_SNAPSHOT_DIR": snaps}
             p = subprocess.run(["bash", os.path.join(HERE, "awd-inc-backup-db.sh"), out], env=env,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -1169,7 +1169,7 @@ class Databases(Case):
         def psql(sql, db="postgres", user="postgres"):
             return subprocess.run(["psql", "-U", user, "-AtX", "-v", "ON_ERROR_STOP=1", "-d", db], input=sql.encode(),
                                   check=True, stdout=subprocess.PIPE).stdout.decode().strip()
-        no_roles = 'drop role if exists inc_owner, inc_reader, "inc App";'
+        no_roles = 'drop role if exists inc_owner, inc_reader, "inc App", inc_set, inc_public, inc_group, "inc\nBad";'
         self.addCleanup(psql, no_roles)
         psql("create database inc_src;")
         self.addCleanup(psql, "drop database if exists inc_src;")
@@ -1177,11 +1177,13 @@ class Databases(Case):
         psql("create role inc_other_role login password 'theirs'; create database inc_other owner inc_other_role; "
              "grant pg_read_all_stats to inc_other_role;".replace("; ", ";\n"))  # one statement at a time
         self.addCleanup(psql, "drop database inc_other;\ndrop role inc_other_role;")
-        # Ours: an owner that cannot log in, the login role that is only its member, and a role with one grant.
+        # Ours: an owner that cannot log in, the login role that is only its member, a role with one grant, one that only
+        # has a setting in the database, and a login role PostgreSQL has no record of there, known from PG_ROLES alone.
         roles = ("create role inc_owner;\ncreate role \"inc App\" login password 'ours' connection limit 9;\n"
-                 "create role inc_reader login;\n")
+                 "create role inc_reader login;\ncreate role inc_set;\ncreate role inc_public login;\n")
         psql(roles + 'grant inc_owner to "inc App";\nalter role "inc App" set statement_timeout = 90000;\n'
              "alter database inc_src owner to inc_owner;\n"
+             "alter role inc_set in database inc_src set work_mem = '6MB';\n"
              "alter role postgres in database inc_src set work_mem = '5MB';")  # must not become a CREATE ROLE postgres
         hashes = psql("select rolpassword from pg_authid where rolpassword is not null and rolname like 'inc%';").split()
         self.assertEqual(len(hashes), 2)
@@ -1193,7 +1195,7 @@ class Databases(Case):
         db.execute("create table u(a)")
         db.commit()
         db.close()
-        env = {"PG_RUN": "", "PG_DATABASES": "inc_src", "SQLITE_SNAPSHOT_DIR": snaps, "PGUSER": "postgres"}
+        env = {"PG_RUN": "", "PG_DATABASES": "inc_src", "PG_ROLES": " inc_public  inc_reader", "SQLITE_SNAPSHOT_DIR": snaps, "PGUSER": "postgres"}
         old = dict(os.environ)
         self.addCleanup(lambda: (os.environ.clear(), os.environ.update(old)))
         os.environ.update(env)
@@ -1204,7 +1206,8 @@ class Databases(Case):
         with open(out + "/db/pg-roles.sql") as f:
             made = f.read()
         self.assertEqual([x.split(" WITH ")[0] for x in made.splitlines() if x.startswith("CREATE")],
-                         ['CREATE ROLE "inc App"', "CREATE ROLE inc_owner", "CREATE ROLE inc_reader"])
+                         ['CREATE ROLE "inc App"', "CREATE ROLE inc_owner", "CREATE ROLE inc_public", "CREATE ROLE inc_reader",
+                          "CREATE ROLE inc_set"])
         self.assertIn("NOSUPERUSER INHERIT NOCREATEROLE NOCREATEDB LOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 9;", made)
         self.assertIn("statement_timeout", made)
         # Nothing of the other project and no password hash in any exported file, packed or unpacked.
@@ -1228,11 +1231,45 @@ class Databases(Case):
         self.assertEqual(psql("select count(*) from t;", "inc_src", "inc App"), "57")
         self.assertEqual(psql("select count(*) from e;", "inc_src", "inc_reader"), "0")
         self.assertEqual(psql("select pg_get_userbyid(datdba) from pg_database where datname = 'inc_src';"), "inc_owner")
-        for names in ("", "inc_src no_such_database"):  # no list, or one that names a missing database
-            os.environ["PG_DATABASES"] = names
-            with self.assertRaisesRegex(B.BackupError, "数据库导出失败"):
-                self.backup(db_export=[os.path.join(HERE, "awd-inc-backup-db.sh")])
-        os.environ["PG_DATABASES"] = "inc_src"
+        self.assertEqual(psql("select setconfig from pg_db_role_setting where setrole = 'inc_set'::regrole;"), "{work_mem=6MB}")
+        self.assertEqual(psql("select current_user;", "inc_src", "inc_public"), "inc_public")
+
+        def export(**env):
+            out = tempfile.mkdtemp(dir=self.tmp)
+            run = subprocess.run([os.path.join(HERE, "awd-inc-backup-db.sh"), out], env=dict(os.environ, **env),
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            return run.returncode, run.stderr.decode(), sorted(os.listdir(out)), out
+
+        def refused(why, **env):
+            code, err, files, _ = export(**env)
+            self.assertNotEqual(code, 0, env)
+            self.assertIn(why, err)
+            self.assertEqual([f for f in files if f != "pg-roles.sql"], [], env)  # stopped before the first database
+        # A list that is missing, hides a name, or could be read as something other than names.
+        for name in ("PG_DATABASES", "PG_ROLES"):
+            for value in ("", "  "):
+                refused(name + " is not set", **{name: value})
+            for value in ("inc_src\ninc_other", "inc_src\tinc_other", "inc_src\n", "a/b", "../x", "dbname=inc_src", "inc'src", "incé"):
+                refused(name + ": only letters", **{name: value})
+        for value, found in (("no_such_database", "1 names, but this server has 0"), ("inc_src inc_src", "2 names, but this server has 1"),
+                             ("inc_src no_such_database", "2 names, but this server has 1")):
+            refused(found, PG_DATABASES=value)
+        refused("no such role on this server: no_such_role", PG_ROLES="inc_public no_such_role")
+        # A role of ours in a group that is not on the list: stop and name it; once the group is listed, it goes along.
+        psql("create role inc_group;\ngrant pg_read_all_data to inc_group;\ngrant inc_group to inc_set;")
+        refused("inc_set is in inc_group")
+        code, err, _, out = export(PG_ROLES="inc_public inc_group")
+        self.assertEqual(code, 0, err)
+        made = read(out + "/pg-roles.sql")
+        for line in ("CREATE ROLE inc_group WITH ", "GRANT inc_group TO inc_set;", "GRANT pg_read_all_data TO inc_group;"):
+            self.assertIn(line, made)
+        psql("drop role inc_group;\ngrant postgres to inc_set;")
+        refused("inc_set is in postgres")
+        refused("inc_set is in postgres", PG_ROLES="inc_public postgres")
+        psql("revoke postgres from inc_set;\ncreate role \"inc\nBad\";\ngrant inc_owner to \"inc\nBad\";")
+        refused(r'control character in a role name or in the name of its setting: "inc\nBad"')
+        psql('drop role "inc\nBad";')
+        self.assertEqual(export()[0], 0)
         # An old SQLite snapshot must fail the whole backup.
         os.utime(os.path.join(snaps, "awd-2026.db"), (1, 1))
         with self.assertRaisesRegex(B.BackupError, "数据库导出失败"):

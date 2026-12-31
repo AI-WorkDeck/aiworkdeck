@@ -9,6 +9,6 @@ Type=oneshot
 Nice=10
 IOSchedulingClass=idle
 UMask=0077
-# OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET of the write-only identity, PG_DATABASES, SQLITE_SNAPSHOT_DIR; mode 0600
+# OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET of the write-only identity, PG_DATABASES, PG_ROLES, SQLITE_SNAPSHOT_DIR; mode 0600
 EnvironmentFile=/etc/aiworkdeck/inc-backup.env
 ExecStart=/usr/bin/python3 -I /opt/aiworkdeck/ops/awd-inc-backup.py backup --config /etc/aiworkdeck/inc-backup.json

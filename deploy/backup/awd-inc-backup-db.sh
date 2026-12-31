@@ -6,6 +6,8 @@
 # dump (the baseline for a restore drill), and the website's latest SQLite snapshot, also checked.
 #   PG_DATABASES         the databases to export, separated by spaces; required. Never "all": a server can also
 #                        hold databases of other projects, which must not end up in this bucket
+#   PG_ROLES             the roles our services log in with, separated by spaces; required. PostgreSQL has no record of
+#                        a role that only uses what is open to everyone, so these are written even if nothing shows them
 #   SQLITE_SNAPSHOT_DIR  folder with awd-*.db snapshots; empty = this server has none
 #   PG_RUN               how to become the database superuser; default "runuser -u postgres --"
 set -Eeuo pipefail
@@ -15,22 +17,48 @@ here=$(cd "$(dirname "$0")" && pwd)
 read -r -a as_pg <<<"${PG_RUN-runuser -u postgres --}"
 pg() { (cd / && ${as_pg[@]+"${as_pg[@]}"} "$@"); }
 
-read -r -a dbs <<<"${PG_DATABASES:-}"
-[ "${#dbs[@]}" -gt 0 ] || { echo "PG_DATABASES is not set" >&2; exit 1; }
+# Letters, digits, "_" and "-" only: a line break would hide the names after it, "=" makes pg_dump read the name as a
+# connection string, "/" would leave the target folder.
+names() {
+  local LC_ALL=C
+  case ${2// /} in
+    "") echo "$1 is not set" >&2; return 1 ;;
+    *[!A-Za-z0-9_-]*) echo "$1: only letters, digits, _ and - in names, spaces between them" >&2; return 1 ;;
+  esac
+}
+names PG_DATABASES "${PG_DATABASES:-}"
+names PG_ROLES "${PG_ROLES:-}"
+read -r -a dbs <<<"$PG_DATABASES"
+read -r -a roles <<<"$PG_ROLES"
 # Only the roles these databases use, and no passwords: pg_dumpall would add every other project's roles and hashes.
-# Used = owns something, is granted something or has a setting in these databases, or is a member of such a role (a
-# login role often gets all its rights that way). Built-in roles (oid below 16384) exist everywhere and are not
-# followed: other projects' roles can be members of them too.
-pg psql -d postgres -qAtX -v ON_ERROR_STOP=1 -v dbs="${dbs[*]}" >"$out/pg-roles.sql" <<'SQL'
+# Used = in PG_ROLES, owns something, is granted something or has a setting in these databases, or is a member of such a
+# role (a login role often gets all its rights that way). Built-in roles (oid below 16384) exist everywhere and are not
+# followed: other projects' roles can be members of them too. A used role that is itself in a role not on the list stops
+# the export: leaving that out would lose rights without a word, adding it could bring in another project.
+pg psql -d postgres -qAtX -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v dbs="${dbs[*]}" -v roles="${roles[*]}" >"$out/pg-roles.sql" <<'SQL'
+create function pg_temp.stop(why text) returns void language plpgsql as $$ begin raise exception '%', why; end $$;
+select pg_temp.stop(format('PG_DATABASES has %s names, but this server has %s of them', named, found))
+  from (select cardinality(string_to_array(:'dbs', ' ')) named, count(*) found from pg_database
+    where datname = any (string_to_array(:'dbs', ' '))) x where named <> found;
 create temp view used as
 with recursive mine as (select oid from pg_database where datname = any (string_to_array(:'dbs', ' '))),
 direct as (
   select refobjid as oid from pg_shdepend where refclassid = 'pg_authid'::regclass and (dbid in (select oid from mine)
     or (dbid = 0 and classid = 'pg_database'::regclass and objid in (select oid from mine)))
-  union select setrole from pg_db_role_setting where setdatabase in (select oid from mine)),
+  union select setrole from pg_db_role_setting where setdatabase in (select oid from mine)
+  union select oid from pg_roles where rolname = any (string_to_array(:'roles', ' '))),
 r as (select oid from direct where oid >= 16384
   union select m.member from pg_auth_members m join r on m.roleid = r.oid where m.member >= 16384)
 select p.* from pg_roles p join r on p.oid = r.oid;
+select pg_temp.stop('PG_ROLES: no such role on this server: ' || string_agg(n, ', '))
+  from unnest(string_to_array(:'roles', ' ')) n where n not in (select rolname from pg_roles) having count(*) > 0;
+select pg_temp.stop('control character in a role name or in the name of its setting: ' || string_agg(to_json(rolname)::text, ', '))
+  from used where rolname ~ '[[:cntrl:]]' or exists (select 1 from unnest(rolconfig) c where split_part(c, '=', 1) ~ '[[:cntrl:]]')
+  having count(*) > 0;
+select pg_temp.stop('member of a role that is not on the list (if it is ours, add it to PG_ROLES; never postgres): '
+    || string_agg(format('%I is in %I', u.rolname, g.rolname), ', '))
+  from pg_auth_members m join used u on u.oid = m.member join pg_roles g on g.oid = m.roleid
+  where g.oid not in (select oid from used) and (g.oid >= 16384 or g.oid = 10) having count(*) > 0;
 select '-- Roles without passwords. Set each login role''s password by hand after restoring.';
 select format('CREATE ROLE %I WITH %s %s %s %s %s %s %s CONNECTION LIMIT %s%s;', rolname,
   case when rolsuper then 'SUPERUSER' else 'NOSUPERUSER' end, case when rolinherit then 'INHERIT' else 'NOINHERIT' end,
