@@ -1165,6 +1165,38 @@ class AgentOrchestratorInboxTest {
                 "empty last round: shown=" + shown + " saved=" + lastSavedAnswer());
     }
 
+    /**
+     * #3050：最后一轮没有正文，文档逐字写入又没写完整（只补了写入说明）：前面一段的金额、法条照样要查，
+     * 写入说明、「未核实」、出处提醒三样都在，各只出现一次。
+     */
+    @Test
+    void anEmptyLastRoundWithAnUnfinishedDocumentWriteStillChecksEarlierAmountsAndArticles() {
+        var bridge = (EditorBridgeService) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "editorBridgeService");
+        when(bridge.streamWriteOutcome(any())).thenReturn(EditorBridgeService.StreamWrite.INCOMPLETE);
+        try {
+            when(tools.isReadOnlyTool(any())).thenReturn(true);
+            when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+            AiMessage withTool = AiMessage.from("按《民法典》第585条，逾期违约金约2,265元。我再核对一下。", List.of(tool("calculate", "c")));
+            AiMessage empty = AiMessage.from(List.of(tool("final", "f")));
+            String shown = lawTurn("empty-last-write-note", "违约金会不会被调低", matterWith(true), withTool, empty);
+            String writeNote = "这次生成的正文没有完整写进文档，请打开文档核对，缺少的部分需要重新生成。";
+            String saved = lastSavedAnswer();
+            assertTrue(shown.contains(LATE_ZH), "source notice under the answer: " + shown);
+            assertTrue(saved.contains("\n\n" + writeNote), "write note saved: " + saved);
+            assertTrue(saved.contains("未核实"), "unverified article marked: " + saved);
+            assertEquals(1, saved.split("\n\n" + writeNote, -1).length - 1, "write note once: " + saved);
+            assertEquals(1, saved.split("未核实", -1).length - 1, "未核实 once: " + saved);
+            String streamed = String.join("", sseEvents.stream().filter(e -> e.startsWith("text_delta:")).toList());
+            assertEquals(1, streamed.split("未核实", -1).length - 1, "未核实 streamed once: " + streamed);
+            assertEquals(1, sseEvents.stream().filter(e -> e.startsWith("bubble_end:") && e.contains("amountNote")).count(), "source notice once");
+            assertEquals(1, mockingDetails(messageService).getInvocations().stream()
+                    .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                    .filter(i -> i.getArgument(4, String.class).contains("未核实")).count(), "saved with the notice once");
+        } finally {
+            when(bridge.streamWriteOutcome(any())).thenReturn(null);
+        }
+    }
+
     @Test
     void anArticleReadThisTurnHasASource() {
         String said = "违约金会不会被调低", text = "《民法典》第五百八十五条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。";

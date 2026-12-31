@@ -6786,6 +6786,8 @@ public class AgentOrchestrator {
             }
             // 逐字写进文档的正文没写完整：不管从哪条路走到正常收尾，都在这里如实补上（已说过就是空串）。
             // 放在语言检查之后：那一步只看模型自己写的那段话。
+            // 「最后一轮没有正文」按补说明之前判：只有这句写入说明时，前面几轮的金额、法条照样要查（#3050）
+            boolean lastRoundEmpty = content.isEmpty();
             content = content + streamWriteNote(guard);
             // 给过交办提示却走到了正常收尾：没有出确认卡（出卡、反问、取消、出错都在前面各自返回了），如实补一句
             // 两句只会补一句。能新设交办的工具只有 create_assignment（必出卡），没有改、停的工具；真建了或改了日程的也不说「没有新设」
@@ -6805,26 +6807,27 @@ public class AgentOrchestrator {
                     content = content + notSaved;
                 }
             }
-            if (!guard.assignmentRun && !content.isEmpty()) {
+            if (!guard.assignmentRun && !lastRoundEmpty) {
                 String notice = sourceNotice(conversationId, projectId, guard, userVisibleText(content), false);
                 guard.amountNote = notice.isEmpty() ? null : notice;
-            } else if (content.isEmpty()) {
+            } else if (lastRoundEmpty) {
                 // 最后一轮没有正文：前面给过的金额照样提醒；已流出的正文照样存（#3050 第八轮 B5）
                 noteAmountsBeforeStop(guard, projectId);
                 String before = guard.savedContent != null ? guard.savedContent : executionLog + guard.streamSnapshot();
                 // 前面一段引了法条：这一轮不走出处提醒与补标，同停机一样当场补「未核实」（#3050 第六轮复核）
                 String lawNote = lawNoteBeforeStop(guard, before);
                 if (lawNote != null) sendTextDelta(guard, lawNote);
-                String toSave = lawNote == null ? before : before + lawNote;
+                // 补过的说明（写入没写完整等）按流出的顺序接在后面，下面不再另存一次
+                String toSave = before + content + (lawNote == null ? "" : lawNote);
                 if (!toSave.isBlank()) saveAssistantMessage(guard, projectId, userId, toSave);
             }
             // 交给出处提醒、它却没拿定的带条号引用：在正文补「未核实」（#3050 第五轮 B3）
             String deferredLaw = guard.lawSource.deferredNotice(guard.sourceDecided);
-            if (deferredLaw != null && !content.isEmpty()) {
+            if (deferredLaw != null && !lastRoundEmpty) {
                 sendTextDelta(guard, deferredLaw);
                 content = content + deferredLaw;
             }
-            if (!content.isEmpty()) {
+            if (!lastRoundEmpty) {
                 // Prepend execution log for history persistence
                 String fullContent = executionLog.length() > 0 ? executionLog.toString() + content : content;
                 if (guard.assignmentRun && guard.conversationId != null) {
