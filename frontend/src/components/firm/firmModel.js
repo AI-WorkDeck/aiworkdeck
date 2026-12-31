@@ -54,6 +54,15 @@ export function firmMatters(projects) {
   return [...list.filter(item => item.projectType !== 'SCRATCH'), ...list.filter(item => item.projectType === 'SCRATCH')]
 }
 
+/** 把一次取回的「各案件最近几条」并进来；没回来的案件就是没有对话。whole 里的案件另取全部，手上已有的不动 */
+export function mergeRecent(byMatter, recent, matterIds, whole = []) {
+  const kept = new Set(whole.map(String))
+  return Object.fromEntries(matterIds.map(id => {
+    const got = (recent && recent[id]) || { total: 0, conversations: [] }
+    return [id, kept.has(String(id)) && byMatter[id] ? byMatter[id] : { total: got.total, list: got.conversations }]
+  }))
+}
+
 /** 案件的色块：同一个案件总是同一个颜色，字取名称的首字 */
 export function matterAvatar(id, name) {
   return formatAvatar({ tone: AVATAR_TONES[Number(id) % AVATAR_TONES.length], glyph: name })
@@ -84,9 +93,9 @@ export function isMatterOpen(id, choices, currentProjectId) {
   return chosen === undefined ? String(id) === String(currentProjectId ?? '') : !!chosen
 }
 
-/** 要一直露出来的对话：前几条，加上正在看的那条 */
-export function visibleConversations(list, { all = false, currentId = null, first = FIRST_CONVERSATIONS } = {}) {
-  if (all || list.length <= first + 1) return list
+/** 要一直露出来的对话：前几条，加上正在看的那条。total 是案件里一共有几条，手上可能只有其中一部分 */
+export function visibleConversations(list, { all = false, currentId = null, first = FIRST_CONVERSATIONS, total = list.length } = {}) {
+  if (all || total <= first + 1) return list
   const head = list.slice(0, first)
   const current = list.slice(first).find(item => String(item.conversationId) === String(currentId ?? ''))
   return current ? [...head, current] : head

@@ -66,12 +66,12 @@
               <Transition name="firm-mark">
                 <span v-if="!matter.open && matter.state" class="firm-mark" :class="'is-' + matter.state" role="img" :aria-label="stateLabel(matter.state)" :title="stateLabel(matter.state)"></span>
               </Transition>
-              <span v-if="!matter.open && matter.conversations.length" class="firm-matter-count">{{ matter.conversations.length }}</span>
+              <span v-if="!matter.open && matter.total" class="firm-matter-count">{{ matter.total }}</span>
             </component>
             <component :is="'button'" type="button" class="firm-icon firm-hover" :title="$t('workbench.firm.newChatIn')" :aria-label="$t('workbench.firm.newChatIn')" @click="$emit('new-chat', matter.id)"><FirmGlyph name="plus" /></component>
           </div>
           <AwdFold :open="matter.open">
-            <span v-if="matter.ready && !matter.conversations.length" class="firm-none">{{ $t('workbench.firm.noChats') }}</span>
+            <span v-if="matter.ready && !matter.total" class="firm-none">{{ $t('workbench.firm.noChats') }}</span>
             <div v-for="chat in matter.shown" :key="chat.conversationId" class="firm-chat-row">
               <component
                 :is="'button'" type="button"
@@ -85,7 +85,7 @@
                 :is="'button'" v-if="canSplit && same(matter.id, projectId) && !isCurrent(chat) && !isBeside(chat)" type="button" class="firm-icon firm-hover"
                 :title="$t('workbench.firm.openBeside')" :aria-label="$t('workbench.firm.openBeside')" @click="$emit('open-beside', chat.conversationId)"><FirmGlyph name="splitCols" /></component>
             </div>
-            <component :is="'button'" v-if="matter.hidden > 0 || matter.all" type="button" class="firm-more" @click="showAll[matter.id] = !matter.all">{{ matter.all ? $t('workbench.firm.showLess') : $t('workbench.firm.showMore', { count: matter.hidden }) }}</component>
+            <component :is="'button'" v-if="matter.hidden > 0 || matter.all" type="button" class="firm-more" @click="toggleAll(matter)">{{ matter.all ? $t('workbench.firm.showLess') : $t('workbench.firm.showMore', { count: matter.hidden }) }}</component>
           </AwdFold>
         </div>
       </div>
@@ -110,15 +110,19 @@ import AwdInlineError from '@/components/AwdInlineError.vue'
 import AssistantAvatar from '@/components/assistants/AssistantAvatar.vue'
 import AssistantCreateDialog from '@/components/assistants/AssistantCreateDialog.vue'
 import { ICONS } from '@/config/icons.js'
-import { getMyProjects, getAiConversations } from '@/services/api.js'
+import { getMyProjects, getAiConversations, getRecentAiConversations } from '@/services/api.js'
 import {
-  SEEN_KEY, OPEN_MATTERS_KEY, ASSISTANT_HEIGHT_KEY, AI_ENTRY_HIDDEN_KEY,
-  agoOf, matterAvatar, searchRows, clampAssistantHeight, conversationState, conversationTitle, firmMatters, isMatterOpen, matterState, sortConversations, visibleConversations,
+  FIRST_CONVERSATIONS, SEEN_KEY, OPEN_MATTERS_KEY, ASSISTANT_HEIGHT_KEY, AI_ENTRY_HIDDEN_KEY,
+  agoOf, matterAvatar, searchRows, clampAssistantHeight, conversationState, conversationTitle, firmMatters, isMatterOpen, matterState, mergeRecent, sortConversations, visibleConversations,
 } from './firmModel.js'
 
 const REFRESH_MS = 5000
-// 跨案件一次取全部对话的接口还没有：先逐个案件取，最多取这么多个，其余展开时再取
-const MATTERS_AHEAD = 12
+// 正在看的和还在跑的每拍都取；其余案件隔这么多拍一起取一次
+const RECENT_EVERY = 6
+// 每个案件先取的条数：正好够判断要不要「还有 n 条」
+const RECENT = FIRST_CONVERSATIONS + 1
+// 搜索要对得上没列出来的标题，多取一些
+const RECENT_SEARCHING = 200
 
 const FirmGlyph = ({ name }) => h('svg', { class: 'firm-glyph', viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' },
   ICONS[name].map(d => h('path', { d, stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })))
@@ -150,20 +154,21 @@ export default {
     matters() { return firmMatters(this.projects) },
     matterRows() {
       const rows = this.matters.map(project => {
-        const list = this.byMatter[project.id]
-        const conversations = sortConversations(list).map(item => ({
+        const held = this.byMatter[project.id]
+        const total = held ? held.total : 0
+        const conversations = sortConversations(held && held.list).map(item => ({
           ...item, title: conversationTitle(item), state: conversationState(item, { currentId: this.isCurrent(item) || this.isBeside(item) ? item.conversationId : null, seen: this.seen }),
         }))
         const all = !!this.showAll[project.id]
-        const shown = visibleConversations(conversations, { all, currentId: this.currentConversationId })
+        const shown = visibleConversations(conversations, { all, total, currentId: this.currentConversationId })
         return {
           id: project.id, name: project.projectType === 'SCRATCH' ? this.$t('workbench.chatMode.scratchTitle') : project.name, scratch: project.projectType === 'SCRATCH',
-          open: isMatterOpen(project.id, this.choices, this.projectId), ready: !!list, conversations, shown, all, hidden: conversations.length - shown.length,
+          open: isMatterOpen(project.id, this.choices, this.projectId), ready: !!held, conversations, total, shown, all, hidden: total - shown.length,
           state: matterState(conversations.map(item => item.state)),
         }
       })
       // 临时项目里没有对话、也不在看它时不占一行
-      return rows.filter(row => !row.scratch || row.conversations.length || this.same(row.id, this.projectId))
+      return rows.filter(row => !row.scratch || row.total || this.same(row.id, this.projectId))
     },
     searching() { return !!this.query.trim() },
     // 搜索时助理一个都没对上，就整段收走，不留空标题。
@@ -187,6 +192,7 @@ export default {
     shownConversationId: { immediate: true, handler() { this.markSeen() } },
     besideIds() { this.markSeen() },
     projectId() { this.loadMatters() },
+    searching(on) { if (on) this.loadRecent() },
     assistantHomes: { immediate: true, handler(now, before) { if (String(now) !== String(before)) this.loadAssistantTalks() } },
   },
   created() {
@@ -222,9 +228,23 @@ export default {
         this.projects = Array.isArray(res) ? res : (res?.data || [])
         this.loaded = true
         this.error = null
-        const ahead = this.matters.slice(0, MATTERS_AHEAD)
-        await Promise.all(this.matters.filter(item => ahead.includes(item) || isMatterOpen(item.id, this.choices, this.projectId)).map(item => this.loadConversations(item.id)))
+        await this.loadAllConversations()
       } catch (error) { this.error = error }
+    },
+    /** 正在看的案件和点开了「还有 n 条」的案件要全部，其余只要最近几条 */
+    wholeMatters() { return this.matters.map(item => item.id).filter(id => this.same(id, this.projectId) || this.showAll[id]) },
+    loadAllConversations() { return Promise.all([this.loadRecent(), ...this.wholeMatters().map(id => this.loadConversations(id))]) },
+    loadBusy() {
+      const busy = this.matterRows.filter(row => row.conversations.some(chat => chat.state === 'running')).map(row => row.id)
+      return Promise.all([...new Set([...this.wholeMatters(), ...busy])].map(id => this.loadConversations(id)))
+    },
+    async loadRecent() {
+      const turn = this._recentTurn = (this._recentTurn || 0) + 1
+      try {
+        const recent = await getRecentAiConversations(this.searching ? RECENT_SEARCHING : RECENT)
+        // 后发的已经在路上：以后发的为准
+        if (turn === this._recentTurn) this.byMatter = mergeRecent(this.byMatter, recent, this.matters.map(item => item.id), this.wholeMatters())
+      } catch { /* 留着上一次的，下一拍再取 */ }
     },
     /** 助理最近一次说了什么、什么时候 */
     async loadAssistantTalks() {
@@ -235,16 +255,17 @@ export default {
       try { this.keep(id, await getAiConversations(id) || []) } catch { /* 留着上一次的，下一拍再取 */ }
     },
     keep(id, list) {
-      this.byMatter = { ...this.byMatter, [id]: list }
+      this.byMatter = { ...this.byMatter, [id]: { total: list.length, list } }
       if (this.same(id, this.projectId)) this.markSeen()
     },
-    /** 窗口看得见才取；只取展开的和还在跑的案件 */
+    /** 窗口看得见才取 */
     async refresh() {
       if (document.hidden || this._refreshing) return
       this._refreshing = true
       this.now = Date.now()
       try {
-        await Promise.all([this.loadAssistantTalks(), ...this.matterRows.filter(row => row.open || row.state === 'running').map(row => this.loadConversations(row.id))])
+        this._beat = (this._beat || 0) + 1
+        await Promise.all([this.loadAssistantTalks(), this._beat % RECENT_EVERY ? this.loadBusy() : this.loadAllConversations()])
       } finally { this._refreshing = false }
     },
     markSeen() {
@@ -260,6 +281,10 @@ export default {
       this.choices = { ...this.choices, ...Object.fromEntries(targets.map(item => [String(item.id), open])) }
       uni.setStorageSync(OPEN_MATTERS_KEY, this.choices)
       if (open) targets.filter(item => !item.ready).forEach(item => this.loadConversations(item.id))
+    },
+    toggleAll(matter) {
+      this.showAll[matter.id] = !matter.all
+      if (!matter.all) this.loadConversations(matter.id)
     },
     hideAiEntry() {
       this.aiEntryShown = false

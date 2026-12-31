@@ -642,6 +642,11 @@ export function getAiConversations(projectId) {
   });
 }
 
+/** 每个案件最近几条对话，一次取齐：{ 案件: { total, conversations } }，没有对话的案件不在里面 */
+export function getRecentAiConversations(limit) {
+  return request({ url: '/api/ai/conversations/recent', method: 'GET', params: { limit } });
+}
+
 // 历史列表「按标题或内容过滤」的内容部分：返回问句或回答含 q 的会话 id（patrol 20261202-0450）
 export function searchAiConversations(projectId, q) {
   return request({

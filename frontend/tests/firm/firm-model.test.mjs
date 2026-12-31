@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  agoOf, clampAssistantHeight, conversationState, conversationTitle, firmMatters, isMatterOpen, matterState, matterAvatar, searchRows, sortConversations, startMatters, visibleConversations,
+  agoOf, clampAssistantHeight, conversationState, conversationTitle, firmMatters, isMatterOpen, matterState, matterAvatar, mergeRecent, searchRows, sortConversations, startMatters, visibleConversations,
 } from '../../src/components/firm/firmModel.js'
 
 const at = minutes => new Date(Date.UTC(2026, 11, 30, 8, minutes)).toISOString()
@@ -40,6 +40,18 @@ test('置顶在前，其余按最近更新；正在看的那条收不进「还�
   assert.deepEqual(visibleConversations(sorted, { currentId: 'c1' }).map(c => c.conversationId), ['c0', 'c8', 'c7', 'c6', 'c5', 'c1'])
   assert.equal(visibleConversations(sorted, { all: true }).length, 9)
   assert.equal(visibleConversations(sorted.slice(0, 6)).length, 6, '只多一条就直接列出来')
+})
+
+test('一次取回各案件最近几条：条数按总数算，另取全部的案件不被截短', () => {
+  const rows = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ conversationId: `c${from + i}` }))
+  const held = { 1: { total: 9, list: rows(9) }, 2: { total: 1, list: rows(1) } }
+  const next = mergeRecent(held, { 1: { total: 9, conversations: rows(6) }, 3: { total: 30, conversations: rows(6) } }, [1, 2, 3, 4], ['1', 4])
+  assert.equal(next[1].list.length, 9, '正在看的案件手上有全部，不能换成六条')
+  assert.deepEqual(next[2], { total: 0, list: [] }, '没回来的案件就是没有对话了')
+  assert.equal(next[3].total, 30)
+  assert.deepEqual(next[4], { total: 0, list: [] })
+  assert.equal(visibleConversations(next[3].list, { total: 30 }).length, 5, '手上六条、一共三十条，仍先列五条')
+  assert.equal(visibleConversations(rows(6), { total: 6 }).length, 6)
 })
 
 test('没点过的只展开正在看的案件，点过的照自己的', () => {
