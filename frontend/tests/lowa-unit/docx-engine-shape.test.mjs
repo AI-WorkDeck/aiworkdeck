@@ -775,3 +775,57 @@ test('a contract with fields to fill in gets its copy when putting back fails', 
   const copy = await read(saved.copy)
   assert.ok(copy.includes('[请输入甲方]') && copy.includes('尾') && !copy.includes('_awd'))
 })
+
+test('copies of _GoBack the engine left in a file go, and nothing else does', async () => {
+  const start = (id, name) => `<w:bookmarkStart w:id="${id}" w:name="${name}"/>`, end = id => `<w:bookmarkEnd w:id="${id}"/>`
+  const opened = async (...marks) => {
+    const body = p(marks.map(([id, name]) => start(id, name)).join('') + t('字') + marks.map(([id]) => end(id)).join(''))
+    const { bytes } = await shapeForEngine(await docx(body)), xml = await read(bytes)
+    assert.equal(xml.match(/<w:bookmarkStart/g)?.length, xml.match(/<w:bookmarkEnd/g)?.length)
+    return [...xml.matchAll(/<w:bookmarkStart w:id="(\d+)" w:name="([^"]*)"/g)].map(([, id, name]) => id + ' ' + name)
+  }
+  assert.deepEqual(await opened([1, '_GoBack_副本_2'], [2, '_GoBack'], [3, '_GoBack_Copy_1_副本_3'], [4, '_GoBack 副本 1']), ['2 _GoBack'])
+  assert.deepEqual(await opened([1, '_GoBack_副本_2'], [2, '_GoBack_副本_2_副本_1']), ['1 _GoBack'], 'the first copy where the original is gone')
+  const cut = ['副本', '副1', '副g'].map((end, i) => [i + 2, '_GoBack' + '_副本_1'.repeat(6) + '_' + end])
+  assert.deepEqual(await opened([1, '_GoBack'], ...cut, [9, '_GoBack' + '_Copy_1'.repeat(4) + '_Cop1']), ['1 _GoBack'], 'names the engine cut off at 40 characters')
+  assert.deepEqual(await opened([1, '_GoBack'], [2, '_GoBack_副本_1_副本_1_副本_1_副本']), ['1 _GoBack', '2 _GoBack_副本_1_副本_1_副本_1_副本'], 'shorter than that it was not cut off')
+  const others = [[1, '_GoBack'], [2, '_GoBack1'], [3, '条款_副本_1'], [4, '条款'], [5, '_Ref12_副本_1'], [6, '_GoBack_副本_x']]
+  assert.deepEqual(await opened(...others), others.map(mark => mark.join(' ')), 'other names stay')
+  assert.deepEqual(await opened([1, '_GoBack'], [2, '_GoBack_副本_1'], [2, '_GoBack_副本_2']), ['1 _GoBack', '2 _GoBack_副本_1', '2 _GoBack_副本_2'], 'ends that cannot be told apart')
+  const cited = p(start(1, '_GoBack') + start(2, '_GoBack_副本_1') + t('字') + end(1) + end(2) + `<w:hyperlink w:anchor="_GoBack_副本_1">${t('见')}</w:hyperlink>`), file = await docx(cited)
+  assert.equal((await shapeForEngine(file)).bytes, file, 'a copy something points to')
+})
+
+test('a file with thousands of copies of _GoBack is opened without delay', async () => {
+  const many = Array.from({ length: 20000 }, (_, i) => `<w:bookmarkStart w:id="${i}" w:name="_GoBack_副本_${i}_副本_1"/><w:bookmarkEnd w:id="${i}"/>`).join('')
+  const from = Date.now(), { bytes } = await shapeForEngine(await docx(p(many + t('字'))))
+  assert.equal((await read(bytes)).match(/<w:bookmarkStart/g).length, 1)
+  assert.ok(Date.now() - from < 5000)
+})
+
+// The open-time baseline (dev-board#2775) is put back like a save; when that fails the file still opens, without it.
+async function opening(file, baseline, marks) {
+  const relay = withEngineShape({ dispose() {}, async executeCommand(action) {
+    return action === 'load_document' ? { success: true, via: 'file', baselineBytes: await baseline(), baselineRevisionMarks: marks } : { success: true }
+  } })
+  return relay.executeCommand('load_document', { bytes: file })
+}
+
+test('a baseline whose parts cannot be read back is dropped, and the file opens', async () => {
+  const file = await docx(p(`<w:ins ${by()}>${t('加')}<w:del ${by('甲', 2)}>${dt('删')}</w:del></w:ins>`))
+  const { bytes: opened } = await shapeForEngine(file)
+  const res = await opening(file, async () => new Uint8Array([...opened, 0]), [])
+  assert.equal(res.success, true)
+  assert.equal(res.baselineBytes, undefined)
+  assert.equal(res.baselineError, 'baseline restore failed')
+  assert.equal('baselineRevisionMarks' in res, false)
+})
+
+test('a baseline that putting back would break is dropped, and the file opens', async () => {
+  const file = await docx(p(t('一'))), made = body => () => write(file, () => body)
+  const good = await opening(file, made(LEFT_OUT('')), change('甲'))
+  assert.match(await read(good.baselineBytes), /<w:ins [^>]*甲"><w:r>/)
+  assert.equal(good.baselineError, undefined)
+  const bad = await opening(file, made(LEFT_OUT('<w:r><w:t>尾\u2063</w:t></w:r>')), change('甲\u0001'))
+  assert.deepEqual([bad.success, bad.baselineBytes, bad.baselineError], [true, undefined, 'DOCX_INVALID_XML'])
+})

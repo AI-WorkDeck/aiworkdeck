@@ -7651,6 +7651,35 @@ function revisionViewState() {
     hideSupported: showChanges !== null,
   };
 }
+// dev-board#3141: hiding moves what each deletion holds into a section of its own by copying it (CopyToSection), its
+// bookmarks under a new name (`x Copy 1`). Some originals stay in the body, and the next hiding copies those as well: 1, 2,
+// 3, 5, 8 … bookmarks, and after some twenty AI reads the engine hangs. Called right after hiding, with nothing run in
+// between, so a name that was not there before is such a copy, whatever the file looks like: it goes when its original
+// stayed, and gets its own name back when not. The range of a comment is copied too, as `__Annotation__…`; the list never
+// has its original, which stays, so the copy just goes.
+function bookmarkNames() {
+  if (!isWriterDoc()) return [];
+  const bms = xModel.getBookmarks();
+  try { return bms.getElementNames().map(String); } finally { releaseUno(bms); }
+}
+function settleCopiedBookmarks(before) {
+  const known = new Set(before), copies = bookmarkNames().filter(function (n) { return !known.has(n); });
+  if (!copies.length) return;
+  const undo = xModel.getUndoManager(), ownsUndoLock = !undo.isLocked(), bms = xModel.getBookmarks(), body = xModel.getText();
+  if (ownsUndoLock) undo.lock();
+  try {
+    for (const name of copies) {
+      const own = before.filter(function (n) { return name.startsWith(n) && /^\D+\d+$/.test(name.slice(n.length)); })
+        .sort(function (a, b) { return b.length - a.length; })[0];
+      if (!own && !name.startsWith('__Annotation__')) continue;
+      const copy = bms.getByName(name);
+      try { if (!own || bms.hasByName(own)) body.removeTextContent(copy); else copy.setName(own); } finally { releaseUno(copy); }
+    }
+  } finally {
+    if (ownsUndoLock) undo.unlock();
+    releaseUno(bms, body);
+  }
+}
 // com.sun.star.document.RedlineDisplayType：0=NONE、1=INSERTED、2=INSERTED_AND_REMOVED。
 const REDLINE_DISPLAY_NONE = 0, REDLINE_DISPLAY_ALL = 2;
 // 显示/隐藏修订痕迹。**不能写 ShowChanges**——真机实证（本引擎 24.2.8-zhcn）
@@ -7663,6 +7692,14 @@ const REDLINE_DISPLAY_NONE = 0, REDLINE_DISPLAY_ALL = 2;
 // 兜底才用 .uno:ShowTrackedChanges：它是**切换**语义，想设成确定状态必须先读再
 // 判；读不回来就不敢派发（那等于蒙着切），宁可如实报失败。
 function applyShowChanges(on) {
+  let names = null;
+  const unsettled = function (e) { log('copied bookmarks not settled: ' + errStr(e)); };
+  if (!on) try { names = bookmarkNames(); } catch (e) { unsettled(e); }
+  const err = switchShowChanges(on);
+  if (names) try { settleCopiedBookmarks(names); } catch (e) { unsettled(e); }
+  return err;
+}
+function switchShowChanges(on) {
   let err = null;
   try { xModel.setPropertyValue('RedlineDisplayType', shortAny(on ? REDLINE_DISPLAY_ALL : REDLINE_DISPLAY_NONE)); }
   catch (e) { err = errStr(e); }
@@ -12010,6 +12047,36 @@ const EXEC = {
       try{if(isImpressDoc() && xModel.getPresentation().isRunning())xModel.getPresentation().end();}catch(_){}
       try{restoreSlideShowView();}catch(_){}
     }
+    // Open-time baseline (dev-board#2775): the host asks for it on a writable docx. The export runs inside this command,
+    // after the load-time normalisation and before the modify listener and ui_ready, so it holds no user edit: keys
+    // queued by the IME overlay run after this command. The host compares it with the file on disk.
+    let baseline = null;
+    let baselineOnThisLoad = false; // file path only: a stream fallback gives the host no verdict ('none')
+    const takeBaseline = () => {
+      const t0 = performance.now();
+      const shape = (r) => {
+        const ms = Math.round(performance.now() - t0);
+        if (!r || !r.success || !r.bytes) return { baselineError: (r && (r.message || r.code)) || 'baseline export failed', baselineMs: ms };
+        return Object.assign({ baselineBytes: r.bytes, baselineMs: ms }, r.revisionMarks ? { baselineRevisionMarks: r.revisionMarks } : {},
+          r.revisionsHiddenInSettings ? { baselineRevisionsHiddenInSettings: true } : {});
+      };
+      try {
+        let r;
+        // Keys still queued belong after this load: the export must not drain them into the baseline.
+        const keysPending = nativeKeysPending;
+        nativeKeysPending = false;
+        try { r = EXEC.export_document({ name: name, fileType: 'docx', revisionMarks: true }); }
+        finally { nativeKeysPending = nativeKeysPending || keysPending; }
+        if (r && typeof r.then === 'function') return r.then(shape, (e) => ({ baselineError: errStr(e), baselineMs: Math.round(performance.now() - t0) }));
+        return shape(r);
+      } catch (e) { return { baselineError: errStr(e), baselineMs: Math.round(performance.now() - t0) }; }
+    };
+    // The bytes are taken synchronously in takeBaseline; only the recompression of rewritten parts may be async.
+    const withBaseline = (res) => {
+      if (!baseline) return res;
+      if (typeof baseline.then === 'function') return baseline.then((b) => Object.assign(res, b));
+      return Object.assign(res, baseline);
+    };
     // Retarget the worker's model/controller onto a freshly-loaded component.
     const retarget = (loaded) => {
       const previous = xModel;
@@ -12060,6 +12127,7 @@ const EXEC = {
       // Input typed into the previous model is not this model's: a settle must not report it as a change of the new
       // document (a reload after discarding changes would otherwise save the file just opened, #2738 F2).
       inputSinceExport = false;
+      if (p && p.baseline === true && baselineOnThisLoad && !blank && ext === 'docx' && !formatReadOnlyReason && isWriterDoc()) baseline = takeBaseline();
       // 监听器放到规范化与清标志之后再装（台账 B10）：装早了，上面这些装载期改动（修订开关、
       // 显示模式、锚点清场；旧版 Word 2/6、Excel 5/95 导入时尤其多）会先向宿主报一声 modified，
       // 宿主若恰好已就绪就标脏、自动保存，把只是打开的原件按新格式写回磁盘。
@@ -12121,9 +12189,10 @@ const EXEC = {
       if (loaded) {
         try { if (ext === 'docx') applyWordDefaults(loaded, wordDefaults); } catch (e) { log('applyWordDefaults: ' + errStr(e)); }
         try { if (ext === 'docx') recordStatedDocx(loaded, url); } catch (e) { statedDocx = null; log('recordStatedDocx: ' + errStr(e)); }
+        baselineOnThisLoad = true;
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via file)');
-        return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq };
+        return withBaseline({ success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq });
       }
       errs.push('file: loadComponentFromURL returned null');
     } catch (e) { errs.push('file: ' + errStr(e)); }
@@ -12147,7 +12216,7 @@ const EXEC = {
         } else if (ext === 'docx') log('load_document: 原文件没能写进 MEMFS，不补 Word 缺省 / original not in MEMFS, Word defaults not applied');
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via stream)');
-        return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq };
+        return withBaseline({ success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq });
       }
       errs.push('stream: loadComponentFromURL returned null');
     } catch (e) { errs.push('stream: ' + errStr(e)); }
