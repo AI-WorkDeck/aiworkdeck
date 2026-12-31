@@ -102,9 +102,9 @@
       </div>
     </section>
 
-    <footer v-if="assistantsAvailable ? aiEntryShown : true" class="firm-foot">
+    <footer v-if="assistantsAvailable ? aiEntryShown : true" v-show="!assistantsAvailable || canSwitchAi" class="firm-foot">
       <template v-if="assistantsAvailable">
-        <component :is="'button'" type="button" class="firm-ai" @click="$emit('connect-ai')"><FirmGlyph name="link" /><span>{{ $t('workbench.firm.connectAi') }}</span></component>
+        <AiAccountSwitch @settings="$emit('connect-ai', $event)" @shown="canSwitchAi = $event"><FirmGlyph name="link" /></AiAccountSwitch>
         <component :is="'button'" type="button" class="firm-icon firm-hover" :title="$t('workbench.firm.hideEntry')" :aria-label="$t('workbench.firm.hideEntry')" @click="hideAiEntry"><FirmGlyph name="close" /></component>
       </template>
       <span v-else class="firm-foot-note">{{ $t('workbench.firm.assistantsOnDesktop') }}</span>
@@ -120,6 +120,7 @@ import AwdFold from '@/components/AwdFold.vue'
 import AwdLoadingBlock from '@/components/AwdLoadingBlock.vue'
 import AwdInlineError from '@/components/AwdInlineError.vue'
 import TabContextMenu from '@/components/TabContextMenu.vue'
+import AiAccountSwitch from './AiAccountSwitch.vue'
 import AssistantAvatar from '@/components/assistants/AssistantAvatar.vue'
 import AssistantCreateDialog from '@/components/assistants/AssistantCreateDialog.vue'
 import { ICONS } from '@/config/icons.js'
@@ -143,7 +144,7 @@ FirmGlyph.props = ['name']
 
 export default {
   name: 'FirmSidebar',
-  components: { AwdFold, AwdLoadingBlock, AwdInlineError, AssistantAvatar, AssistantCreateDialog, TabContextMenu, FirmGlyph },
+  components: { AiAccountSwitch, AwdFold, AwdLoadingBlock, AwdInlineError, AssistantAvatar, AssistantCreateDialog, TabContextMenu, FirmGlyph },
   inject: { host: { from: 'assistantHost' } },
   props: {
     projectId: { type: [String, Number], default: null },
@@ -161,7 +162,7 @@ export default {
   data: () => ({
     projects: [], byMatter: {}, loaded: false, error: null, creating: false,
     assistantsOpen: true, mattersOpen: true, choices: {}, showAll: {}, query: '', assistantTalks: {},
-    assistantHeight: 0, aiEntryShown: true, seen: { since: 0, ids: {} }, now: Date.now(),
+    assistantHeight: 0, aiEntryShown: true, canSwitchAi: true, seen: { since: 0, ids: {} }, now: Date.now(),
     menuFor: null, renaming: null,
   }),
   computed: {
@@ -478,8 +479,6 @@ export default {
 .firm-invite:hover { background: var(--awd-surface-2); color: var(--awd-text); }
 
 .firm-foot { flex: none; display: flex; align-items: center; height: 40px; padding-inline: 8px; border-top: 1px solid var(--awd-border-subtle); }
-.firm-ai { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 30px; padding-inline: 8px; border-radius: var(--awd-radius-md); color: var(--awd-text-2); }
-.firm-ai:hover { background: var(--awd-surface-2); color: var(--awd-text); }
 .firm-foot-note { padding-inline: 8px; color: var(--awd-text-3); font-size: var(--awd-panel-fs-meta); }
 
 @media (prefers-reduced-motion: reduce) {

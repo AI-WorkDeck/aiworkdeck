@@ -1073,7 +1073,7 @@
         @select-conversation="openFirmConversation"
         @new-chat="startFirmChat"
         @create-matter="leaveWorkbench('/pages/newproject/index')"
-        @connect-ai="openSettingsTab({ nav: 'ai' })"
+        @connect-ai="openSettingsTab({ nav: 'ai', service: $event ? 'own-ai:' + $event : '' })"
       />
       <ChatModeSidebar
         v-else-if="isChatMode && !isFirmMode"
