@@ -5125,6 +5125,8 @@ export default {
           this.appendLog('save aborted: 正在重载后端最新内容，丢弃这一笔在途导出')
           return false
         }
+        // The user edited a formula the engine could not read in full: the file keeps the formula, the edit goes to a copy.
+        if (res.formulasLost && textBaseline?.mode === 'clean') textBaseline.mode = 'lossy'
         u8 = await this.toSaveBytes(u8)
         u8 = await this.sealForStorage(u8, fileId)
         if (this._reloading || this._saveDiscarded || checkpointSaveBarrier(this.projectId, fileId) ||
