@@ -402,7 +402,7 @@ const loads = (vm) => vm.calls.filter(c => c.action === 'load_document').map(c =
 const fileWith = (vm, id, text) => { vm.file = { id, name: 'a.docx', fileType: 'docx', fileSize: text.length }; vm.fetchDocumentBytes = async () => new TextEncoder().encode(text).buffer }
 function checkVm(id, text, answer) {
   const vm = makeVm((action, params) => action === 'load_document' ? answer(params, vm) : { success: true })
-  for (const name of ['startBaselineVerdict', 'awaitBaselineVerdict', 'onGuestProcessGone', 'currentRevisionView']) vm[name] = METHODS[name].bind(vm)
+  for (const name of ['startBaselineVerdict', 'awaitBaselineVerdict', 'onGuestProcessGone', 'currentRevisionView', 'forgetTextLossCopy', 'dropSaveStateOfLostEngine']) vm[name] = METHODS[name].bind(vm)
   vm.checkBaseline = async () => ({ verdict: 'clean', kinds: [], sha: 'x' })
   vm.afterEngineRenewed = () => {}
   vm.$refs = {}
