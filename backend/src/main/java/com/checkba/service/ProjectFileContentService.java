@@ -88,8 +88,11 @@ public class ProjectFileContentService {
         public UploadResult(ProjectFile file, String path, boolean complete, boolean postProcess, String sha256) { this(file, path, complete, postProcess, sha256, null); }
     }
 
-    /** dev-board#2775: the copy that holds a save the text check kept off the file; first = made by this save. */
-    public record TextLossCopy(ProjectFile copy, boolean first, List<DocxTextGuard.Loss> losses) {}
+    /**
+     * dev-board#2775: the copy that holds a save the text check kept off the file; first = made by this save;
+     * previous = the copy earlier saves went to, left alone because it was changed or is open elsewhere (else null).
+     */
+    public record TextLossCopy(ProjectFile copy, boolean first, List<DocxTextGuard.Loss> losses, ProjectFile previous) {}
     /**
      * One editor instance's monotonic save order (query saveSession/saveSeq). Null = unfenced legacy caller.
      * editSession/editGen (dev-board#2262): the loaded document's session and its edit generation at export;
@@ -447,7 +450,7 @@ public class ProjectFileContentService {
                         projectFiles, storageResolver::resolve);
             }
             if (outcome instanceof SaveConflictGuard.TextLoss lost) {
-                return keepTextLossCopy(lost, staged, actor, saveOrder == null ? null : saveOrder.session());
+                return keepTextLossCopy(lost, staged, stagedSha, actor, saveOrder);
             }
             return (UploadResult) outcome;
         } finally {
@@ -582,43 +585,72 @@ public class ProjectFileContentService {
     }
 
     /**
-     * dev-board#2775: a save the text check kept off the file goes to one copy per editor session: the first such
-     * save makes it next to the file, later ones overwrite it. Throws TEXT_LOSS_NOT_KEPT when it cannot be written.
+     * dev-board#2775: a save the text check kept off the file goes to a copy next to it: the first such save makes
+     * the copy, later saves of the same opening overwrite it. The copy is overwritten only while it still holds what
+     * this editor last wrote there and no other program has it open; otherwise (edited in another tab or in Word,
+     * open in Word, deleted, not writable) it is left as it is and the save goes to a new copy, with the one left
+     * behind as {@code previous}. Throws TEXT_LOSS_NOT_KEPT when no copy can be written.
      */
-    private UploadResult keepTextLossCopy(SaveConflictGuard.TextLoss lost, Path staged, Long actor, String session) {
+    private UploadResult keepTextLossCopy(SaveConflictGuard.TextLoss lost, Path staged, String stagedSha, Long actor, SaveOrder order) {
         ProjectFile file = lost.file();
-        try {
-            Long earlier = conflicts.textLossCopy(file.getId(), session);
-            ProjectFile copy = earlier == null || projectFiles == null ? null : projectFiles.findFile(earlier)
-                    .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()) && StringUtils.hasText(f.getFilePath())).orElse(null);
-            if (copy != null) {
-                ProjectFile target = copy;
-                Object written = withContentLock(target.getProjectId(), () -> {
-                    String path;
-                    try (InputStream input = Files.newInputStream(staged)) { path = storage().save(target.getFilePath(), input); }
-                    catch (IOException e) { throw new java.io.UncheckedIOException(e); }
-                    Long size = null;
-                    try { long measured = storage().getSize(path); if (measured > 0) size = measured; }
-                    catch (Exception ignored) { /* best effort, as for a normal save */ }
-                    touch(target, path, size);
-                    return path;
-                });
-                if (written != null) return new UploadResult(file, file.getFilePath(), true, false, null, new TextLossCopy(copy, false, lost.losses()));
-            }
-            if (projectFiles != null) {
-                String meta = "{\"origin\":\"save-text-loss\",\"sourceFileId\":" + file.getId() + "}";
-                ProjectFile created = projectFiles.createFileWithContent(file.getProjectId(), file.getParentId(), SaveConflictText.copyName(file.getName()),
-                        file.getFileType(), actor, ProjectFileService.ConflictPolicy.RENAME, Files.readAllBytes(staged), meta);
-                if (created != null && created.getId() != null) {
-                    conflicts.rememberTextLossCopy(file.getId(), session, created.getId());
-                    log.warn("Save kept off the file (text would be lost): fileId={}, copyId={}", file.getId(), created.getId());
-                    return new UploadResult(file, file.getFilePath(), true, false, null, new TextLossCopy(created, true, lost.losses()));
+        String key = SaveConflictGuard.textLossKey(file.getId(), order == null ? null : order.session(), order == null ? null : order.editSession());
+        // One at a time per opening: two overlapping saves must not make two copies.
+        synchronized (conflicts.copyLock(key)) {
+            ProjectFile previous = null;
+            try {
+                if (projectFiles != null) {
+                    SaveConflictGuard.KeptCopy kept = conflicts.textLossCopy(key);
+                    if (kept != null) {
+                        previous = projectFiles.findFile(kept.copyId()).filter(f -> !Boolean.TRUE.equals(f.getIsDeleted())).orElse(null);
+                        if (overwriteTextLossCopy(file.getId(), file.getProjectId(), order, key, kept, previous, staged, stagedSha)) {
+                            return new UploadResult(file, file.getFilePath(), true, false, null, new TextLossCopy(previous, false, lost.losses(), null));
+                        }
+                    }
+                    String meta = "{\"origin\":\"save-text-loss\",\"sourceFileId\":" + file.getId() + "}";
+                    ProjectFile created = projectFiles.createFileWithContent(file.getProjectId(), file.getParentId(), SaveConflictText.copyName(file.getName()),
+                            file.getFileType(), actor, ProjectFileService.ConflictPolicy.RENAME, Files.readAllBytes(staged), meta);
+                    if (created != null && created.getId() != null) {
+                        conflicts.rememberTextLossCopy(key, created.getId(), stagedSha);
+                        log.warn("Save kept off the file (text would be lost): fileId={}, copyId={}, previousCopyId={}", file.getId(), created.getId(),
+                                previous == null ? null : previous.getId());
+                        return new UploadResult(file, file.getFilePath(), true, false, null, new TextLossCopy(created, true, lost.losses(), previous));
+                    }
                 }
+            } catch (ContentWriteException refused) {
+                throw refused; // an older save arriving late, or the project is busy: the editor handles both
+            } catch (IOException | RuntimeException failure) {
+                log.warn("Save kept off the file (text would be lost); the copy could not be written: fileId={}", file.getId(), failure);
             }
-        } catch (IOException | RuntimeException failure) {
-            log.warn("Save kept off the file (text would be lost); the copy could not be written: fileId={}", file.getId(), failure);
+            throw new SaveConflictGuard.TextLossNotKeptException(lost.losses());
         }
-        throw new SaveConflictGuard.TextLossNotKeptException(lost.losses());
+    }
+
+    /** False = the copy must not or cannot be overwritten; it is unchanged. */
+    private boolean overwriteTextLossCopy(long fileId, long projectId, SaveOrder order, String key, SaveConflictGuard.KeptCopy kept, ProjectFile copy,
+                                          Path staged, String stagedSha) {
+        return withContentLock(projectId, () -> {
+            // The file's own check ran before this lock was free again: a newer save may be in the copy by now.
+            requireFreshSave(fileId, order);
+            if (copy == null || !StringUtils.hasText(copy.getFilePath())) return false;
+            try {
+                Path onDisk = storageResolver.resolve(copy.getFilePath());
+                String current = SaveConflictGuard.currentSha256(copy, storageResolver::resolve);
+                if (current == null || !current.equals(kept.sha256()) && !current.equals(stagedSha)
+                        || SaveConflictGuard.openInAnotherProgram(onDisk)) return false;
+                String path;
+                try (InputStream input = Files.newInputStream(staged)) { path = storage().save(copy.getFilePath(), input); }
+                conflicts.rememberTextLossCopy(key, copy.getId(), stagedSha);
+                Long size = null;
+                try { long measured = storage().getSize(path); if (measured > 0) size = measured; }
+                catch (Exception ignored) { /* best effort, as for a normal save */ }
+                touch(copy, path, size);
+                return true;
+            } catch (IOException | RuntimeException failure) {
+                // Windows: another program holds the copy.
+                log.warn("The copy could not be overwritten; the save goes to a new one: fileId={}, copyId={}", fileId, copy.getId(), failure);
+                return false;
+            }
+        });
     }
 
     /** The disk write has already succeeded: optional metadata failure must not turn it into a failed save. */

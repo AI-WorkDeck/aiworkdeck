@@ -48,6 +48,7 @@ class SaveConflictCopyTest {
     private ProjectFileService projectFiles;
     private Path document;
     private ProjectFile file;
+    private ProjectFileRepository files;
     private final List<Path> copies = java.util.Collections.synchronizedList(new ArrayList<>());
     private final Map<String, byte[]> docs = new java.util.HashMap<>();
     private String type0;
@@ -78,7 +79,7 @@ class SaveConflictCopyTest {
     }
 
     private void prepare(String type) throws Exception {
-        ProjectFileRepository files = mock(ProjectFileRepository.class);
+        files = mock(ProjectFileRepository.class);
         file = new ProjectFile();
         file.setId(11L); file.setUid("file-uid"); file.setProjectId(7L); file.setUserId(3L); file.setParentId(5L);
         file.setName("contract." + type); file.setFileType(type); file.setFilePath("projects/7/contract." + type);
@@ -131,13 +132,16 @@ class SaveConflictCopyTest {
         when(projectFiles.createFileWithContent(anyLong(), any(), anyString(), anyString(), anyLong(),
                 eq(ProjectFileService.ConflictPolicy.RENAME), any(byte[].class), any())).thenAnswer(i -> {
             if (createDelayMs > 0) Thread.sleep(createDelayMs);
-            Path copy = directory.resolve((String) i.getArgument(2));
+            // ConflictPolicy.RENAME, as the real service: a taken name gets a number, nothing is overwritten.
+            String asked = i.getArgument(2), free = asked;
+            for (int n = 1; Files.exists(directory.resolve(free)); n++) free = asked.replace(".", " (" + n + ").");
+            Path copy = directory.resolve(free);
             Files.write(copy, (byte[]) i.getArgument(6));
             copies.add(copy);
             ProjectFile row = new ProjectFile();
             row.setId(90L + copies.size()); row.setProjectId(7L); row.setParentId(i.getArgument(1));
-            row.setName(i.getArgument(2)); row.setFileType(i.getArgument(3));
-            row.setFilePath("projects/7/" + i.getArgument(2));
+            row.setName(free); row.setFileType(i.getArgument(3));
+            row.setFilePath("projects/7/" + free);
             return row;
         });
         when(projectFiles.findFile(anyLong())).thenAnswer(i -> {
@@ -440,6 +444,167 @@ class SaveConflictCopyTest {
         assertEquals(CONTRACT, read(), "the original is untouched");
     }
 
+    // The copy is overwritten only while it holds what this editor last wrote there and nothing else has it open.
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> lossy(String body, String session, String seq, String editSession) throws Exception {
+        MockHttpServletRequest request = request(body, sha(CONTRACT), session, seq);
+        request.setParameter("textBaseline", "lossy");
+        request.setParameter("baselineSha", sha(CONTRACT));
+        request.setParameter("editSession", editSession);
+        request.setParameter("editGen", seq);
+        var response = upload(request);
+        assertEquals(CONTRACT, read(), "the original is untouched");
+        return (Map<String, Object>) response.getBody().get("textLoss");
+    }
+
+    private static Object copyName(Map<String, Object> textLoss) { return ((Map<?, ?>) textLoss.get("copy")).get("name"); }
+
+    @Test void everyAutosaveOfOneOpeningGoesToTheSameCopy() throws Exception {
+        Files.write(document, doc(CONTRACT));
+        for (int n = 1; n <= 12; n++) {
+            var kept = lossy(CONTRACT + "\nTyped " + n, "editor-a", String.valueOf(n), "load-1");
+            assertEquals(n == 1, kept.get("first"));
+            assertNull(kept.get("previous"));
+            assertArrayEquals(doc(CONTRACT + "\nTyped " + n), Files.readAllBytes(copies.get(0)));
+        }
+        assertEquals(1, copies.size());
+    }
+
+    @Test void aCopyChangedElsewhereIsLeftAloneAndTheSaveGoesToANewOne() throws Exception {
+        Files.write(document, doc(CONTRACT));
+        lossy(CONTRACT + "\nOne", "editor-a", "1", "load-1");
+        Files.write(copies.get(0), doc("edited in another tab or in Word"));
+
+        var kept = lossy(CONTRACT + "\nOne two", "editor-a", "2", "load-1");
+        assertEquals(2, copies.size());
+        assertArrayEquals(doc("edited in another tab or in Word"), Files.readAllBytes(copies.get(0)), "their edits stay");
+        assertArrayEquals(doc(CONTRACT + "\nOne two"), Files.readAllBytes(copies.get(1)));
+        assertEquals(Boolean.TRUE, kept.get("first"), "the editor must name the new copy");
+        assertEquals(copies.get(0).getFileName().toString(), kept.get("previous"), "and say which one was left alone");
+        assertEquals(copies.get(1).getFileName().toString(), copyName(kept));
+
+        // From here on the new copy is the one that is kept up to date.
+        var next = lossy(CONTRACT + "\nOne two three", "editor-a", "3", "load-1");
+        assertEquals(Boolean.FALSE, next.get("first"));
+        assertNull(next.get("previous"));
+        assertEquals(2, copies.size());
+        assertArrayEquals(doc(CONTRACT + "\nOne two three"), Files.readAllBytes(copies.get(1)));
+    }
+
+    @Test void theCopysOwnTabAndTheOriginalsTabBothKeepTheirText() throws Exception {
+        // The copy is open in a second tab, which loaded it before the original's next autosave.
+        Files.write(document, doc(CONTRACT));
+        lossy(CONTRACT + "\nOne", "editor-a", "1", "load-1");
+        String loadedByCopyTab = sha(CONTRACT + "\nOne");
+        lossy(CONTRACT + "\nOne two", "editor-a", "2", "load-1");
+        assertArrayEquals(doc(CONTRACT + "\nOne two"), Files.readAllBytes(copies.get(0)), "not saved by its own tab yet: still ours");
+
+        // The second tab now saves over newer content: refused, and kept next to it.
+        ProjectFile row = projectFiles.findFile(91L).orElseThrow();
+        row.setFileType("docx"); row.setUserId(3L);
+        when(files.findById(91L)).thenReturn(Optional.of(row));
+        MockHttpServletRequest request = request(CONTRACT + "\nOne edited in the copy", loadedByCopyTab, "editor-b", "1");
+        var refused = upload("91", request);
+        assertEquals("CONTENT_CHANGED_ON_DISK", refused.getBody().get("reason"), String.valueOf(refused.getBody()));
+        assertArrayEquals(doc(CONTRACT + "\nOne two"), Files.readAllBytes(copies.get(0)));
+        assertArrayEquals(doc(CONTRACT + "\nOne edited in the copy"), Files.readAllBytes(copies.get(1)));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"~$", "~$-1", "~$-2", ".~", ".~lock"})
+    void aCopyOpenInWordWpsOrLibreOfficeIsNotOverwritten(String marker) throws Exception {
+        Files.write(document, doc(CONTRACT));
+        lossy(CONTRACT + "\nOne", "editor-a", "1", "load-1");
+        String name = copies.get(0).getFileName().toString();
+        Files.writeString(directory.resolve(switch (marker) {
+            case "~$-1" -> "~$" + name.substring(1);
+            case "~$-2" -> "~$" + name.substring(2);
+            case ".~lock" -> ".~lock." + name + "#";
+            default -> marker + name;
+        }), "open");
+
+        var kept = lossy(CONTRACT + "\nOne two", "editor-a", "2", "load-1");
+        assertArrayEquals(doc(CONTRACT + "\nOne"), Files.readAllBytes(copies.get(0)));
+        assertArrayEquals(doc(CONTRACT + "\nOne two"), Files.readAllBytes(copies.get(1)));
+        assertEquals(name, kept.get("previous"));
+        lossy(CONTRACT + "\nOne two three", "editor-a", "3", "load-1");
+        assertEquals(2, copies.size(), "not one more copy per autosave while Word stays open");
+    }
+
+    @Test void aCopyHeldByAnotherProgramGoesToANewOne() throws Exception {
+        // Windows: replacing the file throws while Word has it open.
+        Files.write(document, doc(CONTRACT));
+        lossy(CONTRACT + "\nOne", "editor-a", "1", "load-1");
+        String held = copies.get(0).getFileName().toString();
+        doThrow(new com.checkba.storage.StorageException("in use")).when(storage).save(endsWith("/" + held), any());
+        var kept = lossy(CONTRACT + "\nOne two", "editor-a", "2", "load-1");
+        assertArrayEquals(doc(CONTRACT + "\nOne"), Files.readAllBytes(copies.get(0)));
+        assertArrayEquals(doc(CONTRACT + "\nOne two"), Files.readAllBytes(copies.get(1)));
+        assertEquals(held, kept.get("previous"));
+    }
+
+    @Test void aCopyThatWasDeletedIsMadeAgain() throws Exception {
+        Files.write(document, doc(CONTRACT));
+        lossy(CONTRACT + "\nOne", "editor-a", "1", "load-1");
+        Files.delete(copies.get(0));
+        var kept = lossy(CONTRACT + "\nOne two", "editor-a", "2", "load-1");
+        assertEquals(Boolean.TRUE, kept.get("first"));
+        assertArrayEquals(doc(CONTRACT + "\nOne two"), Files.readAllBytes(copies.get(1)));
+    }
+
+    @Test void theEditorLoadingTheFileAgainDoesNotOverwriteTheEarlierCopy() throws Exception {
+        // Same tab, same save session, but the engine restarted or reloaded: it holds the original again.
+        Files.write(document, doc(CONTRACT));
+        lossy(CONTRACT + "\nAn hour of work", "editor-a", "1", "load-1");
+        var kept = lossy(CONTRACT + "\nx", "editor-a", "2", "load-2");
+        assertEquals(Boolean.TRUE, kept.get("first"));
+        assertArrayEquals(doc(CONTRACT + "\nAn hour of work"), Files.readAllBytes(copies.get(0)));
+        assertArrayEquals(doc(CONTRACT + "\nx"), Files.readAllBytes(copies.get(1)));
+    }
+
+    @Test void afterARestartOpeningTheOriginalAgainDoesNotOverwriteTheEarlierCopy() throws Exception {
+        Files.write(document, doc(CONTRACT));
+        lossy(CONTRACT + "\nBefore the restart", "editor-a", "1", "load-1");
+        ReflectionTestUtils.setField(content, "conflicts", newGuard());
+        lossy(CONTRACT + "\nAfter the restart", "editor-b", "1", "load-1");
+        assertArrayEquals(doc(CONTRACT + "\nBefore the restart"), Files.readAllBytes(copies.get(0)));
+        assertArrayEquals(doc(CONTRACT + "\nAfter the restart"), Files.readAllBytes(copies.get(1)));
+    }
+
+    @Test void anOlderSaveArrivingLateDoesNotOverwriteANewerOneInTheCopy() throws Exception {
+        // Save 2 is past the file's own check and waits for the copy while save 3 (sent after a timeout) lands first.
+        Files.write(document, doc(CONTRACT));
+        lossy(CONTRACT + "\nOne", "editor-a", "1", "load-1");
+        var waiting = new java.util.concurrent.atomic.AtomicBoolean(true);
+        // The copy is looked up between the file's own check and the write.
+        doAnswer(i -> {
+            if (waiting.getAndSet(false)) ReflectionTestUtils.invokeMethod(content, "recordAppliedSave", 11L,
+                    new ProjectFileContentService.SaveOrder("editor-a", 3L, "load-1", 3L));
+            ProjectFile row = new ProjectFile();
+            row.setId(91L); row.setProjectId(7L); row.setName(copies.get(0).getFileName().toString());
+            row.setFilePath("projects/7/" + row.getName());
+            return Optional.of(row);
+        }).when(projectFiles).findFile(91L);
+        assertNull(lossy(CONTRACT + "\nOne two", "editor-a", "2", "load-1"), "refused as STALE_SAVE");
+        assertArrayEquals(doc(CONTRACT + "\nOne"), Files.readAllBytes(copies.get(0)));
+        assertEquals(1, copies.size());
+    }
+
+    @Test void twoOverlappingFirstSavesMakeOneCopy() throws Exception {
+        createDelayMs = 500;
+        Files.write(document, doc(CONTRACT));
+        doc(CONTRACT + "\nOne"); doc(CONTRACT + "\nOne two");
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var a = pool.submit(() -> lossy(CONTRACT + "\nOne", "editor-a", "1", "load-1"));
+            Thread.sleep(150);
+            var b = pool.submit(() -> lossy(CONTRACT + "\nOne two", "editor-a", "2", "load-1"));
+            a.get(30, java.util.concurrent.TimeUnit.SECONDS); b.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        } finally { pool.shutdownNow(); }
+        assertEquals(1, copies.size());
+        assertArrayEquals(doc(CONTRACT + "\nOne two"), Files.readAllBytes(copies.get(0)));
+    }
+
     @Test void uncheckedKeepsTodaysBehaviour() throws Exception {
         // The baseline could not read the file (encrypted, not a package it understands): saved as before.
         Files.write(document, doc(CONTRACT));
@@ -644,10 +809,12 @@ class SaveConflictCopyTest {
         return request;
     }
 
-    private ResponseEntity<Map<String, Object>> upload(MockHttpServletRequest request) {
+    private ResponseEntity<Map<String, Object>> upload(MockHttpServletRequest request) { return upload("11", request); }
+
+    private ResponseEntity<Map<String, Object>> upload(String fileId, MockHttpServletRequest request) {
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("session")).thenReturn(3L);
-            return controller.uploadFile("11", null, null, "session", null, request);
+            return controller.uploadFile(fileId, null, null, "session", null, request);
         }
     }
 

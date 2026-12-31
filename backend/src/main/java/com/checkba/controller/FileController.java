@@ -803,6 +803,8 @@ public class FileController {
                 Map<String, Object> textLoss = new HashMap<>();
                 textLoss.put("copy", copy);
                 textLoss.put("first", kept.first());
+                // The copy earlier saves went to: changed or open elsewhere since, so it was left alone.
+                if (kept.previous() != null) textLoss.put("previous", kept.previous().getName());
                 textLoss.put("differences", textLossDifferences(kept.losses()));
                 result.put("textLoss", textLoss);
             }
