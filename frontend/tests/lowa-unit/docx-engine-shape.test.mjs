@@ -410,6 +410,13 @@ test('what the engine changes in a section nobody touched comes back, in schema 
   assert.doesNotMatch(bordered, /"single"/)
 })
 
+test('what the engine changes comes back in a file whose headers are gone through as well', async () => {
+  const body = p(`<w:ins ${by()}>${PICTURE}</w:ins>`) + section(headed([['default', 'header1']]) + A4 + margins(1800) + BORDERS)
+  const { first, save } = await laidOut(body, xml => xml.replace(BORDERS, '').replace('w:left="1800"', 'w:left="1900"'), { headers: { header1: p(t('页眉')) } })
+  assert.match(first[0], /w:left="1800".*<w:pgBorders/)
+  assert.deepEqual(await save(), first)
+})
+
 test('the same written another way is left as the engine writes it', async () => {
   const body = p(t('一')) + section('<w:pgSz w:w="11907" w:h="16840"/>' + margins(1800) + '<w:cols w:space="425"/><w:docGrid w:linePitch="312"/>')
   const written = section(A4 + margins(1801) + '<w:paperSrc w:first="0" w:other="0"/><w:cols w:num="1"/><w:vAlign w:val="top"/><w:textDirection w:val="lrTb"/><w:docGrid w:type="default" w:linePitch="100"/>')

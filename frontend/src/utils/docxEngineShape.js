@@ -1012,7 +1012,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     return xml
   }
   for (const name of [DOCUMENT, 'word/_rels/document.xml.rels']) await read(name)
-  const change = xml => {
+  const change = (xml, name) => {
     let next = revisions.length ? restoreRevisions(xml, revisions) : xml
     if (state?.nested) next = next.replace(new RegExp('( w:author="[^"]*)' + OTHER_AUTHOR + '"', 'g'), '$1"')
     if (state?.filled && next.includes(FILL)) next = dropFill(next)
@@ -1021,11 +1021,11 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (state?.pictures) next = dropPictureMarks(next, state.known)
     if (state?.frames.length) next = restoreFrames(next, state.frames)
     if (state?.ends.length) next = restoreEnds(next, state.ends, state.changes)
-    return laidOut ? restoreSections(next, state.sections, opening) : next
+    return laidOut ? restoreSections(next, state.sections, opening && name === DOCUMENT) : next
   }
   for (const name of all ? await storiesOf(bytes, STORIES) : [DOCUMENT]) {
     const xml = await read(name)
-    if (editable(xml)) bytes = await rewritten(bytes, name, xml, change, changed)
+    if (editable(xml)) bytes = await rewritten(bytes, name, xml, x => change(x, name), changed)
   }
   const [name, settings] = state?.mode || mirror ? await settingsOf(bytes, read) : []
   if (mirror && opening) mirror.lost = !!name && !on(settings, MIRROR)

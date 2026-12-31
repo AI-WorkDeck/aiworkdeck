@@ -194,6 +194,7 @@ export const cases = async () => [
   ['sections with a page setup of their own', await setUp(), true],
   ['sections with a page setup of their own, running on', await varied([['', margins(720) + BORDERS, {}, 2], ['continuous', margins(1800, 1440, 283) + TWO], ['continuous', margins(720) + BORDERS]]), true],
   ['sections one with borders and a gutter', await varied([['', margins(1440, -1700, 567) + BORDERS]], { mirrored: true }), true],
+  ['sections with borders, a picture in a tracked change and a header', await varied([['', margins(1440, -1700, 567) + BORDERS, { 'header default': '甲' }, 2, tracked('ins', PICTURE)], ['', margins(1800, -1440)]]), true],
   ...await userMade(),
   ['header ends with a floating table', await docx(p(r('正文第一段')) + sect({ refs: [['header', 'default', 'header1']] }), { headers: {
     header1: `<w:tbl><w:tblPr><w:tblpPr w:vertAnchor="page" w:horzAnchor="page" w:tblpX="500" w:tblpY="400"/><w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid><w:tr>${cell(p(r('标志')))}${cell(p(r('某某律师事务所')) + p(r('地址一行')) + p(r('电话末行')))}</w:tr></w:tbl>` } }), true],
