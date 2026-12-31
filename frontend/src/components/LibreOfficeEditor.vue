@@ -5177,6 +5177,10 @@ export default {
           if (!changedSince) this._dirtySince = 0
           this.statusKey = 'ready'
           this.diskConflictNotKept = false
+          // this save's own message (the copy) replaces an earlier save's prompt, as a save to the file itself does
+          this.officeLossWaiting = false
+          this.officeRecoveryError = ''
+          this._invalidDocxCopy = null; this.invalidDocxCopied = false
           this._exportUnsettled = false
           this.latestUnsaved = false
           this.saveUnconfirmed = false
@@ -5403,6 +5407,7 @@ export default {
     // `copy`: the document as the engine wrote it, when only our own rewriting of it failed.
     noteInvalidDocxSave(link, copy, ask = false) {
       this.localSaveReason = 'DOCX_INVALID_XML'
+      this.diskConflictNotKept = false // one prompt: its own button replaces an earlier refusal's "Save as…"
       this.invalidDocxLink = link || null
       const held = this._invalidDocxCopy = copy ? { bytes: copy, fileId: this.file?.id, fileName: this.file?.name } : null
       this.invalidDocxCopied = !!held
