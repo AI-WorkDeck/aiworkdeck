@@ -132,4 +132,17 @@ class LawReviewRound12Of3050Test {
         assertEquals(reply, record);
         assertTrue(ms < 2_000, "took " + ms + " ms");
     }
+
+    @Test
+    @DisplayName("英文回执：所查《民法典》第585条回来「Article 585 …」算出处；前面先是别的法的记录、或写明是别的法的，不算")
+    void englishRecordOfTheRequestedLaw() {
+        String args = "{\"title\":\"Civil Code\",\"number\":\"585\"}";
+        String civil = "Article 585 The parties may agree that when one party breaches the contract, it shall pay a certain amount of liquidated damages.";
+        String company = "Article 585 of the Company Law A company shall keep its accounting books in accordance with the law.";
+        String a585 = "Article 585 of the Civil Code applies.";
+        assertTrue(backed(a585, get(args, civil)));
+        assertTrue(backed(a585, get(args, civil + "\n" + company)));
+        assertFalse(backed(a585, get(args, company)));
+        assertFalse(backed(a585, get(args, company + "\n" + civil)));
+    }
 }

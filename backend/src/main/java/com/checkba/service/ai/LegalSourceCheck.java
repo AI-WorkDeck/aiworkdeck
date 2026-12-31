@@ -579,11 +579,35 @@ public final class LegalSourceCheck {
     static String matchingRecord(String law, String key, String output) {
         if (law == null || key == null || output == null || ascii(law)) return null;
         int start = -1;
+        boolean headed = false;
         for (Matcher m = HEADED_LAW_ARTICLE.matcher(output); m.find(); ) {
+            headed = true;
             if (start >= 0) return output.substring(start, m.start());
             String named = norm(m.group(1));
             if (ascii(named) || !sameLaw(law, named)) return null;
             if (key.equals(articleKey(m.group(2), m.group(3)))) start = m.start();
+        }
+        if (start >= 0) return output.substring(start);
+        return headed ? null : matchingEnglishRecord(law, key, output);
+    }
+
+    /** 英文记录的抬头：行首「Article 585」「Article 133-1」，可带「of the Civil Code」。 */
+    private static final Pattern EN_HEADED_ARTICLE = Pattern.compile(
+            "(?m)^[ \\t]*Article[ \\t]+(\\d{1,4})(?:-(\\d{1,3}))?\\b(?:[ \\t]+of[ \\t]+(?:the[ \\t]+)?((?:[A-Z][\\w'-]*[ \\t]+){0,8}?(?:Law|Code|Act)))?");
+
+    /**
+     * 回执里没有中文抬头时按英文记录找（#2924 r13）：没写法名的记录算所查那部法的；写了法名的，要换得成中文且是同一部。
+     * 这一条前面已有写明别的法的记录时返回 null，同中文。
+     */
+    private static String matchingEnglishRecord(String law, String key, String output) {
+        int start = -1;
+        for (Matcher m = EN_HEADED_ARTICLE.matcher(output); m.find(); ) {
+            if (start >= 0) return output.substring(start, m.start());
+            if (m.group(3) != null) {
+                String named = norm(m.group(3));
+                if (ascii(named) || !sameLaw(law, named)) return null;
+            }
+            if (key.equals(articleKey(m.group(1), m.group(2)))) start = m.start();
         }
         return start >= 0 ? output.substring(start) : null;
     }
