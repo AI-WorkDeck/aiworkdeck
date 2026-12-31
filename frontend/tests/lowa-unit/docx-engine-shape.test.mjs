@@ -151,6 +151,21 @@ test('a frame the engine reads correctly is left alone', async () => {
   assert.equal(await left(p(t('正文')) + p(t('信头'), FRAME) + cell + p(t('正文')) + p(t('正文')) + change), 1)
 })
 
+test('a deleted paragraph end in a content control gets no bookmark', async () => {
+  const table = '<w:tbl><w:tblPr/><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>', control = x => `<w:sdt><w:sdtPr><w:id w:val="1"/></w:sdtPr><w:sdtContent>${x}</w:sdtContent></w:sdt>`
+  const whole = kind => p(`<w:${kind} ${by()}>${kind === 'ins' || kind === 'moveTo' ? t('一段') : dt('一段')}</w:${kind}>`, `<w:rPr><w:${kind} ${by()}/></w:rPr>`)
+  const both = p(`<w:ins ${by()}><w:del ${by()}>${dt('一段')}</w:del></w:ins>`, `<w:rPr><w:ins ${by()}/><w:del ${by()}/></w:rPr>`)
+  const row = inner => `<w:tbl><w:tblPr/>${inner}</w:tbl>`, cell = inner => `<w:tc>${inner}${table}<w:p/></w:tc>`
+  const marks = async body => (await read((await shapeForEngine(await docx(p(t('前')) + body + p(t('后'))))).bytes)).split('<w:bookmarkStart').length - 1
+  for (const gone of [whole('del'), whole('moveFrom'), both]) {
+    for (const body of [control(gone) + table, control(gone + table), control(control(gone)) + table, control(p(t('留')) + gone) + table,
+      row(`<w:tr>${cell(control(gone))}</w:tr>`), row(`<w:tr>${control(cell(gone))}</w:tr>`), row(control(`<w:tr>${cell(gone)}</w:tr>`))]) assert.equal(await marks(body), 0, body)
+    assert.equal(await marks(control(p(t('留'))) + gone + table), 1, 'after the content control')
+    assert.equal(await marks(gone + control(table)), 1, 'before the content control')
+  }
+  assert.equal(await marks(control(whole('ins')) + table), 1, 'added, not deleted')
+})
+
 test('a paragraph end before a table is a change again only while its own change is there', async () => {
   const table = '<w:tbl><w:tblPr/><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>', change = (kind, inner) => `<w:${kind} ${by()}>${inner}</w:${kind}>`
   const end = (kind, more = '') => `<w:rPr><w:${kind} ${by('甲', 5)}/>${more}</w:rPr>`, gone = change('del', dt('删掉的一段'))

@@ -171,7 +171,7 @@ export const cases = async () => [
   ['paragraphs formatted and deleted whole before a table', await beforeTable(whole('del', '删的一段'), whole('ins', '加的一段')), true],
   ['paragraph deleted whole before a table in a cell', await one(table([[DELETED('格里删的') + GRID() + p(r('格尾')), p(r('乙'))]]) + p(r('最后一段'))), true],
   ['paragraph moved away from before a table', await one(movedWhole('moveFrom', 9001) + GRID() + p(r('隔开')) + movedWhole('moveTo', 9002) + p(r('最后一段'))), true],
-  ['paragraphs deleted whole before a table, content controls', await one(DELETED('删的一段') + controlled(GRID()) + controlled(DELETED('控件里删的')) + GRID() + p(r('最后一段'))), true],
+  ['paragraphs deleted whole before a table, content controls', await one(DELETED('删的一段') + controlled(GRID()) + controlled(INSERTED('控件里加的')) + GRID() + p(r('最后一段'))), true],
   ...await settled('accept', ''), ...await settled('reject', r('删掉的一段')),
   ['blanks to sign on, Word 2007 layout', await signature(12), true],
   ['blanks to sign on, Word 2010 layout', await signature(14), true],
@@ -182,6 +182,23 @@ const decode = t => t.replace(/&(lt|gt|quot|apos|amp);/g, (_, n) => ({ lt: '<', 
 const attr = (tag, name) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]
 
 /** Paragraph properties that hold rPr twice: Word takes that for a damaged file, and the text alone does not show it. */
+const CELL = '<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>'
+const inTable = rows => `<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>${rows}</w:tbl>`
+/** Paragraphs deleted whole in content controls, before a table: [name, file, the file without the marks of those paragraph ends]. */
+export const inControls = async () => Promise.all([
+  ['in a content control', gone => p(r('正文')) + controlled(gone(DELETED('控件里删的'))) + GRID()],
+  ['in a content control, between tables', gone => DELETED('删的一段') + controlled(GRID()) + controlled(gone(DELETED('控件里删的'))) + GRID()],
+  ['in a content control with the table', gone => p(r('正文')) + controlled(gone(DELETED('控件里删的')) + GRID())],
+  ['in a content control in another one', gone => p(r('正文')) + controlled(controlled(gone(DELETED('控件里删的')))) + GRID()],
+  ['in a content control in a cell', gone => p(r('正文')) + table([[controlled(gone(DELETED('格里删的'))) + GRID() + p(r('格尾')), p(r('乙'))]])],
+  ['in a cell that is a content control', gone => p(r('正文')) + inTable(`<w:tr>${controlled(CELL + gone(DELETED('格里删的')) + GRID() + p(r('格尾')) + '</w:tc>')}${CELL}${p(r('乙'))}</w:tc></w:tr>`)],
+  ['in a row that is a content control', gone => p(r('正文')) + inTable(controlled(`<w:tr>${CELL}${gone(DELETED('格里删的'))}${GRID()}${p(r('格尾'))}</w:tc>${CELL}${p(r('乙'))}</w:tc></w:tr>`))],
+  ['in a content control, words left', gone => p(r('正文')) + controlled(gone(p(r('留下的') + tracked('del', d('删掉的')), DEL_END()))) + GRID()],
+  ['in a content control, moved away', gone => p(r('正文')) + controlled(gone(movedWhole('moveFrom', 9001))) + GRID() + p(r('隔开')) + movedWhole('moveTo', 9002)],
+  ['in a content control in a header', gone => controlled(gone(DELETED('页眉里删的'))) + GRID() + p(r('页眉尾')), true],
+].map(async ([name, body, header]) => [name, ...await Promise.all([x => x, x => x.replace(/<w:rPr><w:(?:del|moveFrom) [^>]*\/><\/w:rPr>/, '')].map(gone => header
+  ? docx(p(r('正文')) + p(r('最后一段')) + sect({ refs: [['header', 'default', 'header1']] }), { headers: { header1: body(gone) } }) : one(body(gone) + p(r('最后一段')))))]))
+
 export async function doubled(bytes) {
   const xml = await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')
   const own = xml.replace(/<w:pPrChange [^>]*(?:\/>|>(?:<w:pPr>[^]*?<\/w:pPr>|<w:pPr\/>)?<\/w:pPrChange>)/g, '')

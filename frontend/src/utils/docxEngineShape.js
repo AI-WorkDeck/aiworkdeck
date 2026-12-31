@@ -284,14 +284,16 @@ function tableNext(xml, at) {
   }
   return true
 }
-/** The paragraphs a table follows, as [start, position of the end tag]. */
+/** The paragraphs a table follows, as [start, position of the end tag, whether it is in a content control, however deep]. */
 function beforeTables(xml) {
   const open = [], found = []
-  for (const m of xml.matchAll(/<w:p(?: [^>]*)?>|<\/w:p>/g)) {
+  let controls = 0
+  for (const m of xml.matchAll(/<w:p(?: [^>]*)?>|<\/w:p>|<(\/?)w:sdtContent(?: [^>]*)?>/g)) {
     if (m[0].endsWith('/>')) continue
+    if (m[1] !== undefined) { controls += m[1] ? -1 : 1; continue }
     if (m[0][1] !== '/') { open.push(m.index); continue }
     const start = open.pop()
-    if (start >= 0 && tableNext(xml, m.index + m[0].length)) found.push([start, m.index])
+    if (start >= 0 && tableNext(xml, m.index + m[0].length)) found.push([start, m.index, controls > 0])
   }
   return found
 }
@@ -309,9 +311,11 @@ const endMarks = properties => properties.replace(OWN_CHANGES, '').match(/<w:rPr
 function markEnds(xml, token, taken) {
   if (!xml.includes('<w:tbl>')) return xml
   const edits = []
-  for (const [start, end] of beforeTables(xml)) {
+  for (const [start, end, controlled] of beforeTables(xml)) {
     const tags = endMarks(xml.slice(tagEnd(xml, start), propertiesEnd(xml, start, 'w:pPr')))
-    if (!tags.length) continue
+    // Each time the revision view is switched, as an AI read does, the engine copies any bookmark at a deleted end in a
+    // content control, the copies too: after twenty reads it hangs. Such an end loses its mark instead.
+    if (!tags.length || controlled && tags.some(tag => /^<w:(?:del|moveFrom) /.test(tag))) continue
     const name = END + token + '_' + taken.length + '_is', id = END_ID + taken.length
     taken.push([name, tags.map(tag => [tag, stretches(xml.slice(start, end), sameChange(tag))])])
     edits.push([end, end, '<w:bookmarkStart w:id="' + id + '" w:name="' + name + '"/><w:bookmarkEnd w:id="' + id + '"/>'])

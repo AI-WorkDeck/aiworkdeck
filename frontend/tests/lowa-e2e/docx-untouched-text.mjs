@@ -13,7 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
-import { cases, doubled, ours, story } from './fixtures/untouched-text-docx.mjs'
+import { cases, doubled, inControls, ours, story } from './fixtures/untouched-text-docx.mjs'
 
 const TYPED = 'ZQX改动处', off = process.env.DOCX_SHAPE === 'off', keep = process.env.LOWA_E2E_OUT
 preflight()
@@ -106,6 +106,30 @@ try {
     console.log(right ? 'PASS' : 'FAIL', name + (off && problem ? ' (changes without the rewording)' : ''))
     if (!right) console.log(problem.slice(0, 300))
     if (!right) failures.push(name + ': ' + (problem.slice(0, 3000) || 'nothing was lost without the rewording: this file proves nothing'))
+  }
+  // The engine copies a bookmark in such a paragraph at every reading, the copies too, until it hangs: there must be none of ours.
+  for (const [where, source, left] of off ? [] : await inControls()) {
+    const name = 'read thirty times, paragraph deleted whole ' + where
+    if (!name.includes(process.argv[2] || '')) continue
+    count++
+    let problem = ''
+    try {
+      await run('load_document', { name: 'a.docx', bytes: source })
+      const marks = async () => (await ours((await inPage('export_document', { name: 'a.docx' })).bytes)).length
+      const first = await marks(), took = []
+      for (let i = 1; i <= 30; i++) {
+        const from = Date.now()
+        await run('get_document_text', { __agent: true })
+        took.push(Date.now() - from)
+        assert.equal(await marks(), first, `bookmarks of ours after ${i} readings`)
+      }
+      assert.ok(Math.max(...took.slice(-5)) < 3 * Math.max(...took.slice(0, 5)) + 1000, 'readings take no longer: ' + took.join(' ') + ' ms')
+      const { bytes } = await run('export_document', { name: 'a.docx' })
+      assert.deepEqual(await ours(bytes), [], 'no bookmark of ours in the file')
+      assert.deepEqual(await story(bytes), await story(left), 'the words and their changes are saved')
+    } catch (error) { problem = error.message }
+    console.log(problem ? 'FAIL' : 'PASS', name)
+    if (problem) { console.log(problem.slice(0, 300)); failures.push(name + ': ' + problem.slice(0, 3000)) }
   }
 } finally { await browser.close(); server.close() }
 console.log(`${count - failures.length} of ${count} passed`)
