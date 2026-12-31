@@ -521,7 +521,7 @@ Module.zetajs = new Promise(function (resolve, reject) {
         prox.$precise.queryInterface = function() {
             return invokeMethod('queryInterface', arguments, true); };
         // Local change: upstream reads every interface's members through type reflection again for each
-        // proxy, 25-50 ms for a document model. An interface type never changes while the office runs,
+        // proxy, about 1.6 ms for a document model against 0.2 ms. An interface type never changes while the office runs,
         // so each one is read once and kept in `interfaces` (see UPSTREAM.md).
         const seen = {'com.sun.star.uno.XInterface': true};
         function define(iname) {
