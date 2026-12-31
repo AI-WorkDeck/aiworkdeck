@@ -6,10 +6,11 @@
 | 文件 | 用途 |
 |---|---|
 | `awd-inc-backup.py` | 备份、恢复、核对、查规则、量过期延迟 |
-| `awd-inc-backup-db.sh` | 导出 PostgreSQL 和官网 SQLite 快照，由备份脚本先调用 |
+| `awd-inc-backup-db.sh` | 导出 PostgreSQL，带上官网和其他 SQLite 库的最新快照，由备份脚本先调用 |
 | `check-rule-overlap.py` | 往桶里写过期规则之前，查规则有没有写重叠 |
-| `awd-inc-backup.service`、`.timer` | 每晚北京 04:30 |
-| `awd-inc-backup-alert.py`、`.service` | 备份失败时发邮件和短信，由备份服务的 `OnFailure` 触发 |
+| `awd-inc-backup.service`、`.timer` | 每晚北京 04:05，见「开始时间」 |
+| `awd-inc-backup-alert.py`、`.service` | 备份失败时发邮件和短信，由备份服务的 `OnFailure` 触发。看板库快照失败也用它 |
+| `sqlite-snapshot/` | 给一个正在用的 SQLite 库每晚做一份快照。北京的看板库用，新备份启用前先让旧备份带上它 |
 | `offsite-verify/` | 站外每天的核对：定时任务、告警，和发现它自己停了的办法 |
 | `offsite-alert/` | 旧备份的告警改后的文件，附写入和还原步骤 |
 | `offsite-roles/` | 旧备份脚本改后的两份：角色只导我们自己的，不带口令。附写入、核对、还原步骤 |
@@ -40,6 +41,8 @@
 - **先导数据库，后扫文件；Git 仓库先读引用，后读对象；引用里先读 `refs/`，后读 `packed-refs`。**
 - **读三次都在变的文件，算备份失败**，文件名记在 `state_dir` 的 `unsettled-file.txt`，日志里不写。确实一直在写、写坏一点也无妨的（如日志），在该来源的 `allow_unstable` 里写明路径，写法同 `exclude`；放行的个数记进 `DONE`，`verify` 每天告警。超过 100 MiB 的不放行。
 - **正在用的 SQLite 库（连同 `-wal`、`-shm`）必须写进 `exclude`，另走快照。** 主文件和 `-wal` 分开读，各自读得稳，合起来也可能是坏的，脚本查不出来。官网的 `data/` 下有两个：`awd.db` 有每晚快照；`appstore-sandbox.sqlite`（App Store 沙盒测试购买记录）没有快照，排除后就不在备份里。
+- **其他正在用的 SQLite 库**，用 `sqlite-snapshot/` 每晚做快照，再写进 `SQLITE_MORE_SNAPSHOTS="名称=/快照目录"`，多个用空格隔开，内容进 `db/名称.db.gz`。写了却没有 26 小时以内的快照，当晚算失败。快照目录在受备目录里的，要同时写进 `exclude`。
+- **官网快照取最新的一份，手动做的也算。** 本机留的是最近 14 **份**，不是 14 天：发布前手动做的也占名额，发布多的时候本机可能只回得到一两天前。14 份不要改大，它是隐私政策保留期的一部分。要回到更早的某一晚，从站外备份取。
 - **`verify` 出的超期清单只给本脚本写的对象标 `yes`。** 目录里有不认识的对象，或快照文件被改写过，整份清单都标 `NO`。
 - **告警里不放日志。** 日志里有数据库名，同机还有其他项目。邮件只写主机、服务名、时间、退出码和查看命令；短信模板只有名称和时间两处可填，写不下主机和退出码。
 - **脚本不删桶里任何东西。** 没人用的内容不再续期，自己到期。
@@ -68,6 +71,26 @@ $T verify  --config C --overdue-out 超期.tsv     # 在服务器之外跑，每
 
 `exclude` 从 `base` 起逐级匹配，只排除写明的那个位置，不会误伤用户在别处的同名文件。
 
+## 开始时间
+
+每晚北京 04:05，两站相同：
+
+- 晚于旧备份（北京 03:30、新加坡 03:50，各跑不到一分钟）、官网快照和本机打包，不抢磁盘和网络，也能带上当晚的官网快照。
+- 北京 04:00 有赠送额度到期的任务，04:05 在它之后。新加坡的在 04:30，04:05 开始有 25 分钟的余量。
+- 两台 05:30 都有遥测清理，前面有 85 分钟。平时每晚只传有变化的内容。
+- 上面两个任务只改官网的库，备份读的是快照，**撞上了也不会读坏**，错开只是为了不抢负载。
+
+**首晚要传全部内容，用多久没有数据**，要看着跑；跑过 05:30 不用停，过了 08:00 则当天的过期清理已经开始，记下来报给派单的人。新加坡每月 1 日 04:17 还有日志归档，首晚避开 1 日。
+
+## 几类特殊内容怎么处理
+
+- **链接**：只记它指向哪里，不跟进去。指向目录之外的，外面的内容不在备份里。恢复时最后按原来的指向重建，不检查目标在不在。
+- **Git 仓库**：目录里同时有 `HEAD`、`objects`、`refs` 的就按仓库读，先引用后对象；读的时候正好在整理，就从头再读，最多三次。不带锁文件和没写完的临时文件。`restore --check` 会对恢复出来的每个仓库跑 `git fsck --full`。
+- **小的库文件**：正在写的 SQLite 必须走快照（见上）。没有人在写的，按普通文件备。浏览器组件自己建的 `.pki` 里是密钥库，不备，会重新生成。
+- **可以重新生成的缓存**：`.cache`（浏览器组件和字体缓存，每份约 1 GB）和 `data/.ocr-cache` 不备。
+- **程序包**：`backend.jar` 和它的旧版 `backend.jar.pre-*`、`backend.jar.new` 不备。恢复时按那台机器当时用的提交重新构建，步骤见 `.claude/agents/eng-infra.md` 的服务器发版一节。
+- **服务器的 `env` 等配置不备**，里面是密钥，另行保管。
+
 ## 把数据库恢复到新服务器
 
 `db/` 目录里：`pg-roles.sql` 是角色清单，`pg-库名.dump` 是数据，`pg-库名.rows` 是备份时各表的行数。用数据库超级用户执行：
@@ -75,7 +98,7 @@ $T verify  --config C --overdue-out 超期.tsv     # 在服务器之外跑，每
 0. 先给新机器的 PostgreSQL 装上 pgvector，版本不低于原服务器（原服务器上用 `select extversion from pg_extension where extname = 'vector'` 看）。我们三个库都用了 `vector` 扩展，备份里只有「启用它」这一句，没有扩展本身；没装，第 4 步会停在 `CREATE EXTENSION`。
    Ubuntu 22.04 自带的源里没有 pgvector，PostgreSQL 官方的 apt 源里有，包名是 `postgresql-主版本号-pgvector`。装好后 `select 1 from pg_available_extensions where name = 'vector'` 应返回一行。
 1. `psql -X -v ON_ERROR_STOP=1 -d postgres -f pg-roles.sql`。先建角色，否则下一步会因为找不到所有者而失败。服务器上已经有这些角色的，跳过这一步。
-2. 给要登录的角色设口令：`psql -d postgres` 里用 `\password 角色名`，名字里有大写、空格或横杠的要加双引号。口令从服务器自己的配置里取，备份里没有。
+2. 给要登录的角色设口令：`psql -d postgres` 里用 `\password 角色名`，名字里有大写、空格或横杠的要加双引号。口令从服务器自己的配置里取，备份里没有。整台机器丢失、原配置也不在时，新设一个口令，同时写进 PostgreSQL 和新机的服务配置，两处一致即可。
 3. 打开 `pg-roles.sql` 看末尾，执行时不会提示：有 `also has its own settings` 的，按那里列的参数名用 `ALTER ROLE … SET` 补上，值不在备份里。只对某个库生效的设置不用补，下一步会带回来。
 4. `pg_restore --exit-on-error -C -d postgres pg-库名.dump`。`-C` 连库一起建，库的所有者、授权和设置才会回来；目标库必须还不存在。
 5. 用应用的账号连一次，各表行数和 `pg-库名.rows` 对上，再做下一节。
@@ -84,7 +107,7 @@ $T verify  --config C --overdue-out 超期.tsv     # 在服务器之外跑，每
 
 ## 失败告警
 
-`awd-inc-backup-alert.py` 装在 `/opt/aiworkdeck/ops/`，用服务器上已有的 `/usr/local/sbin/site-probe.py` 发送，收件人和密钥都沿用它的配置。
+`awd-inc-backup-alert.py` 不带参数时报增量备份，带上服务名时报那个服务，目前认得 `awd-inc-backup.service` 和 `awd-sqlite-snapshot.service`。装在 `/opt/aiworkdeck/ops/`，用服务器上已有的 `/usr/local/sbin/site-probe.py` 发送，收件人和密钥都沿用它的配置。
 每个通道的结果写进告警自己的日志（`journalctl -u awd-inc-backup-alert`），`FAILED` 就是没发出去；有一个没发出去，告警服务就显示失败。一个通道出错不影响另一个。
 
 只有返回值恰好是 `True` 才算发出去，返回文字、数字等别的一律算失败。2026-12-31 上机看过 `site-probe.py`（SHA-256 `0200dbbc035fb095a47670365abc056b7a03eeb4e46009fbb745c4623b08ba27`）：`send_mail`、`send_sms` 成功返回 `True`，缺配置、网络或服务商出错都返回 `False`。
@@ -164,10 +187,14 @@ $T verify  --config C --overdue-out 超期.tsv     # 在服务器之外跑，每
 
 前三个的策略原文。`SITE-inc/*` 的斜杠不能漏，漏了会连带 `SITE-inc` 开头的别的目录；报到文件不带通配符。
 
+备份：
+
 ```json
 {"Version": "1", "Statement": [
   {"Effect": "Allow", "Action": "oss:PutObject", "Resource": "acs:oss:*:*:BUCKET/SITE-inc/*"}]}
 ```
+
+站外核对：
 
 ```json
 {"Version": "1", "Statement": [
@@ -177,6 +204,8 @@ $T verify  --config C --overdue-out 超期.tsv     # 在服务器之外跑，每
    "Resource": ["acs:oss:*:*:BUCKET/SITE-inc/snapshots/*/blobs.idx", "acs:oss:*:*:BUCKET/SITE-inc/snapshots/*/DONE"]},
   {"Effect": "Allow", "Action": "oss:PutObject", "Resource": "acs:oss:*:*:BUCKET/SITE-verify/heartbeat"}]}
 ```
+
+看报到：
 
 ```json
 {"Version": "1", "Statement": [
@@ -208,9 +237,10 @@ $T lag report  --config C
 python3 -I deploy/backup/awd-inc-backup_test.py
 python3 -I deploy/backup/check-rule-overlap_test.py
 python3 -I deploy/backup/awd-inc-backup-alert_test.py
+python3 -I deploy/backup/sqlite-snapshot/awd-sqlite-snapshot_test.py
 python3 -I deploy/backup/offsite-verify/awd-offsite-verify_test.py
 python3 -I deploy/backup/offsite-roles/awd-offsite-backup_test.py
 ```
 
 超过 5 GB 的文件要加 `AWD_BACKUP_TEST_LARGE=1`，数据库导出要加 `AWD_BACKUP_TEST_PG=1`，CI 两样都跑。
-CI 还用 `AWD_BACKUP_TEST_SYSTEMD=1` 在真的 systemd 下让备份失败，看告警有没有发出。它会往 `/etc`、`/opt` 写文件，只在用完就扔的机器上跑。
+CI 还用 `AWD_BACKUP_TEST_SYSTEMD=1` 在真的 systemd 下让备份和快照失败，看告警有没有发出。它会往 `/etc`、`/opt` 写文件，只在用完就扔的机器上跑。

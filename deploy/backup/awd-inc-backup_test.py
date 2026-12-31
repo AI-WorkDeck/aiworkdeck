@@ -1056,11 +1056,11 @@ class Timeline(Case):
         self.assertAlmostEqual(self.simulate(1.05, 32), 27.20, delta=0.03)
 
     def test_deleted_file_uploaded_after_eight(self):
-        self.assertAlmostEqual(self.simulate(1.05, 32, late=3.5 * 3600 + 300), 28.05, delta=0.03)
+        self.assertAlmostEqual(self.simulate(1.05, 32, late=4 * 3600), 28.05, delta=0.03)
 
     def test_deleted_file_with_the_other_set(self):
         # 1.97, not 2: at two full days each stage crosses one more midnight and the total jumps to 29.
-        self.assertAlmostEqual(self.simulate(1.97, 32, late=3.5 * 3600 + 300, sets=(19, 4)), 27.98, delta=0.03)
+        self.assertAlmostEqual(self.simulate(1.97, 32, late=4 * 3600, sets=(19, 4)), 27.98, delta=0.03)
 
 
 class Lag(Case):

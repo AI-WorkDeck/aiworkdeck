@@ -275,7 +275,7 @@ mkdir -p /etc/systemd/system/awd-health-check.service.d
 printf '[Service]\nUser=www\n' > /etc/systemd/system/awd-health-check.service.d/ai-log.conf
 systemctl daemon-reload
 ```
-离线自测：`python3 -I deploy/ops/awd-health-check_test.py`。
+离线自测：`python3 -I deploy/ops/awd-health-check_test.py`。已经装着旧版的机器换新版，照 `deploy/ops/health-check-upgrade.md`。
 
 安装（每台跑后端的机器各一次，root）：
 ```bash
