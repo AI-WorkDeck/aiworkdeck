@@ -145,16 +145,19 @@ test('everything else leaves the answer unknown (next view change or export resc
 test('a kept edit carries the answer through the full-path invalidation; others do not', () => {
   const fn = source.slice(source.indexOf('function invalidateParaIndex('), source.indexOf('// AI 的最终文本守卫切隐藏修订'))
   const xModel = {}
-  const run = (keep, cache) => new Function('xModel', 'spanningDeletionCache', 'retireRanges', `
+  let plans = 0   // the hidden-content plan is carried by the same edits (dev-board#3162)
+  const run = (keep, cache) => new Function('xModel', 'spanningDeletionCache', 'retireRanges', 'carryHiddenPlan', `
     let paraIndexEpoch = 0, exportInFlight = false, viewChangeInFlight = false, textOnlyEditDepth = 0, completionSnapshot = 1
     let reviewRevision = 7, spanningKeepDepth = ${keep}; const paraIndex = { ranges: null }, parkedParaIndexes = new Map()
     function retireParkedParaIndexes() {}
     ${fn}
-    invalidateParaIndex(); invalidateParaIndex(); return reviewRevision`)(xModel, cache, () => {})
+    invalidateParaIndex(); invalidateParaIndex(); return reviewRevision`)(xModel, cache, () => {}, () => { plans++ })
   const kept = { model: xModel, revision: 7, value: false }
   assert.equal(run(1, kept), 9); assert.equal(kept.revision, 9, 'carried across both broadcasts')
+  assert.equal(plans, 2, 'and so is the hidden-content plan')
   const plain = { model: xModel, revision: 7, value: false }
   run(0, plain); assert.equal(plain.revision, 7, 'an unhinted edit leaves it stale')
+  assert.equal(plans, 2, 'an unhinted edit does not carry the plan')
   const stale = { model: xModel, revision: 5, value: false }
   run(1, stale); assert.equal(stale.revision, 5, 'an older answer is not revived')
 })
@@ -174,13 +177,16 @@ test('the carry spans the deferred invalidation fired when the listener resumes'
 test('a text-only edit carries the deleted-paragraph-mark answer to the next revision (no rescan per key)', () => {
   const fn = source.slice(source.indexOf('function invalidateParaIndex('), source.indexOf('// AI 的最终文本守卫切隐藏修订'))
   const xModel = {}
-  const run = new Function('xModel', 'spanningDeletionCache', 'start', `
+  let plans = 0
+  const edit = new Function('xModel', 'spanningDeletionCache', 'start', 'carryHiddenPlan', `
     let paraIndexEpoch = 0, exportInFlight = false, viewChangeInFlight = false, textOnlyEditDepth = 1, completionSnapshot = 1
     let reviewRevision = start; const paraIndex = { ranges: null }, parkedParaIndexes = new Map()
     ${fn}
     invalidateParaIndex(); return reviewRevision`)
+  const run = (...args) => edit(...args, () => { plans++ })
   const cache = { model: xModel, revision: 7, value: true }
   assert.equal(run(xModel, cache, 7), 8); assert.equal(cache.revision, 8)
+  assert.equal(plans, 1, 'the hidden-content plan too (dev-board#3162)')
   const stale = { model: xModel, revision: 5, value: true }
   run(xModel, stale, 7); assert.equal(stale.revision, 5, 'an older answer is not revived')
   const other = { model: {}, revision: 7, value: false }
@@ -193,19 +199,23 @@ test('Final/Margin view: a deleted paragraph mark is found through the redline h
   const fn = source.slice(source.indexOf('function hasParagraphSpanningDeletion('), source.indexOf('// 台账 B11'))
   const scan = (redlines) => {
     const made = [], released = []
+    let asked = 0
     const own = (o) => { made.push(o); return o }
     const enumOf = (items, mine = true) => { const e = { i: 0, hasMoreElements() { return this.i < items.length }, nextElement() { return own(items[this.i++]) } }; return mine ? own(e) : e }
-    const body = { createTextCursorByRange: () => own({ gotoEndOfParagraph() {} }), compareRegionStarts: () => -1 }
+    const body = { createTextCursorByRange: () => { asked++; return own({ gotoEndOfParagraph() {} }) }, compareRegionStarts: () => -1 }
     const xModel = { getText: () => body, getRedlines: () => ({ createEnumeration: () => enumOf(redlines.map((r) => ({
-      getPropertyValue: (n) => n === 'RedlineType' ? r.type : n === 'RedlineText' ? (r.broken ? (() => { throw Error('UnknownProperty') })() : r.paras == null ? null : own({ createEnumeration: () => enumOf(Array.from({ length: r.paras }, () => ({}))) })) : own({}),
+      getPropertyValue: (n) => n === 'RedlineType' ? r.type : n === 'RedlineText' ? (r.broken ? (() => { throw Error('UnknownProperty') })() : r.paras == null ? null : own({ createEnumeration: () => enumOf(Array.from({ length: r.paras }, () => ({}))) })) : own({ getText: () => r.inNote ? {} : body }),
     }))) }) }
-    const value = new Function('xModel', 'releaseUno', `let reviewRevision = 1, spanningDeletionCache = { model: null }
-      ${fn}; return hasParagraphSpanningDeletion()`)(xModel, (...o) => released.push(...o.filter(Boolean)))
+    const value = new Function('xModel', 'releaseUno', 'zetajs', `let reviewRevision = 1, spanningDeletionCache = { model: null }
+      ${fn}; return hasParagraphSpanningDeletion()`)(xModel, (...o) => released.push(...o.filter(Boolean)), { sameUnoObject: (a, b) => a === b })
+    if (redlines.some((r) => r.inNote)) return { value, asked }
     return { value, leaked: made.filter((o) => !released.includes(o)).length }
   }
   assert.deepEqual(scan([{ type: 'Delete', paras: 1 }, { type: 'Delete', paras: 2 }]), { value: true, leaked: 0 })
   assert.deepEqual(scan([{ type: 'Delete', paras: 1 }, { type: 'Insert' }, { type: 'Delete', paras: 1 }]), { value: false, leaked: 0 })
   assert.deepEqual(scan([{ type: 'Delete', paras: null }]), { value: false, leaked: 0 }, 'inline view: position check')
+  // The body throws when asked for a place in a note, and hundreds of throws in one command crash the engine (dev-board#3162).
+  assert.deepEqual(scan([{ type: 'Delete', paras: null, inNote: true }, { type: 'Delete', paras: null, inNote: true }]), { value: false, asked: 0 }, 'a change in a note is not looked up in the body')
   assert.deepEqual(scan([{ type: 'Delete', broken: true }]), { value: true, leaked: 0 }, 'an unreliable read counts as yes')
 })
 

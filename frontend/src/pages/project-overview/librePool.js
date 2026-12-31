@@ -450,6 +450,15 @@ export const librePoolMethods = {
             this.releaseLibreHiddenInstance(handle, { recycle: true })
         }
     },
+    // 打开时核对让编辑器引擎挂住的 docx，换一台隐藏引擎补核对（dev-board#3186）。
+    // 低内存机器（≤8 GiB，Windows <12 GiB）不再拉第二台引擎：返回 null，编辑器按「核对不了」提示。
+    async borrowLibreRecheckEngine({ timeoutMs = 90000, isCancelled = null } = {}) {
+        if (useConservativeLibrePool()) return null
+        return this.acquireLibreHiddenInstance({ timeoutMs, isCancelled })
+    },
+    returnLibreRecheckEngine(handle) {
+        this.releaseLibreHiddenInstance(handle)
+    },
     // recycle（台账 B5，QuickLook 用）：借的是预热备胎时，先让它换回空白文档再原样归还，
     // 而不是丢掉重建——空格预览后马上打开文件是常见动作，丢掉就得冷启动 4–6 秒。清场
     // 期间仍是 borrowed，不会被过继；清场失败才按老规矩丢掉、重排预热。

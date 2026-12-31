@@ -136,7 +136,7 @@ export default {
           return reportQuitStage(stage)
         },
         // 提到案件信息的两句在 projects 里：admin 词条打进了语音插件包，改它要重建插件
-        errorText: key => this.$t((['saveFailedProfile', 'saveFailedBoth'].includes(key) ? 'projects' : 'admin') + '.quitErrors.' + key),
+        errorText: key => key === 'copyOnly' ? this.$t('editor.copyOnlyLeave') : this.$t((['saveFailedProfile', 'saveFailedBoth'].includes(key) ? 'projects' : 'admin') + '.quitErrors.' + key),
       })
       let preparing = false
       const releaseQuitOverlay = () => {

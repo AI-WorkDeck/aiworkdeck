@@ -124,23 +124,38 @@ export const fileOpenTabsMethods = {
       if (this.quickLookFile) { this.quickLookFile = file; return }
       // A mouse click opens an image in a tab like any document; only arrow keys
       // (file-navigate) let an image preview follow the selection.
+      this.releaseListKeyboard(file)
       this.openFile(file)
       this.giveKeyboardToShownEditor(file)
     },
 
     handleFileTreeOpen(file) {
       if (!file || file.isFolder) return
-      this.closeQuickLook()
+      // closeQuickLook gives the keyboard to the list; a document wants it for itself
+      if (this.useLibreEditor(file)) this.quickLookFile = null
+      else this.closeQuickLook()
+      this.releaseListKeyboard(file)
       this.openFile(file)
       this.giveKeyboardToShownEditor(file)
+    },
+    // A click on a document in the list asks for the document, so the list lets go of the keyboard
+    // before the document opens: an editor that starts while the list holds it leaves it there, and
+    // what is typed during and after loading is lost (dev-board#3089). Previews (PDF, image, text)
+    // take no keyboard, so the list keeps it for them, and so does a text field in it (rename box).
+    releaseListKeyboard(file) {
+      if (!this.useLibreEditor(file)) return
+      const el = typeof document !== 'undefined' ? document.activeElement : null
+      if (!el || typeof el.closest !== 'function' || !el.closest('.file-tree')) return
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(String(el.tagName || '').toUpperCase()) || el.isContentEditable) return
+      try { el.blur() } catch (e) { /* ignore */ }
     },
     // A click in the file list leaves the keyboard on the list, so typing after switching back
     // to an already-open document went nowhere (dev-board#3089). Hand the keyboard to the editor
     // of the document now shown. The editor itself never takes the keyboard from the file list
-    // (it is an outside control), so the list lets go here: the click asked for the document.
-    // Arrow keys in the list (file-navigate) do not come here and keep the list's focus; a
-    // document still loading leaves the keyboard on the list. With the same document open in
-    // both panes, the editor of the focused pane takes it.
+    // (it is an outside control): releaseListKeyboard lets go first. Arrow keys in the list
+    // (file-navigate) do not come here and keep the list's focus; a document still loading keeps
+    // what is typed and takes the keyboard when it is ready. With the same document open in both
+    // panes, the editor of the focused pane takes it.
     giveKeyboardToShownEditor(file) {
       if (!file || file.isFolder) return
       this.$nextTick(() => {
@@ -152,12 +167,6 @@ export const fileOpenTabsMethods = {
           if (!shown || ed.paneFocused === false) continue
           if (!ed.ready || ed.loadingOverlayVisible || ed.docLoadFailed) return
           if (ed._inputHandoff?.isReplaying?.()) return // the replay hands the keyboard over when it ends
-          const el = typeof document !== 'undefined' ? document.activeElement : null
-          // Only the list itself lets go; a text field inside it (rename box) keeps the keyboard
-          const typing = el && (/^(INPUT|TEXTAREA|SELECT)$/.test(String(el.tagName || '').toUpperCase()) || el.isContentEditable)
-          if (el && !typing && typeof el.closest === 'function' && el.closest('.file-tree') && typeof el.blur === 'function') {
-            try { el.blur() } catch (e) { /* ignore */ }
-          }
           try { ed.focusEditorIfSafe() } catch (e) { /* ignore */ }
           return
         }
@@ -262,6 +271,7 @@ export const fileOpenTabsMethods = {
           this.$nextTick(() => this.triggerWorkbenchResize())
         }
         this.activateTab(active, pane)
+        this.giveKeyboardToShownEditor(active)
         return
       }
       // 「当前文档」占位（含历史会话里的 "Current Document"）而此刻没有打开的文档：
@@ -286,6 +296,7 @@ export const fileOpenTabsMethods = {
         if (targetFile) {
           console.log('[project-overview] Found file:', targetFile.id, targetFile.name)
           this.openFile(targetFile)
+          this.giveKeyboardToShownEditor(targetFile)
         } else if (isCurrentDocSentinel(name)) {
           uni.showToast({
             title: this.$t('workbenchOps.openDocumentFirst', { name: this.$t('chat.activeDocChipLabel') }),
@@ -651,14 +662,16 @@ export const fileOpenTabsMethods = {
             // 交互关闭等真实保存结果，不沿用后台 LRU 的十秒预算把慢保存报成失败；引擎停住不回话时不无限等，改为问用户（dev-board#3178）。
             const { saved, failed, timedOut } = await saveWithin(inst, { final: true })
             if (!saved || inst.dirty || inst.saving) {
-              if (!failed && !timedOut && !inst.isError && !inst._savePaused && (inst.dirty || inst.saving)) {
+              // dev-board#2775: everything is in a copy; the file itself was not written, so still ask, and say so
+              const copy = !failed && !timedOut && inst.savedCopyName
+              if (!copy && !failed && !timedOut && !inst.isError && !inst._savePaused && (inst.dirty || inst.saving)) {
                 uni.showToast({ title: this.$t('editor.closeNewChanges'), icon: 'none' })
                 return
               }
               const discard = await new Promise((resolve) => uni.showModal({
-                title: this.$t('editor.unsavedCloseTitle'),
-                content: [this.$t('editor.unsavedCloseBody'), inst.unsavedCloseDetail?.()].filter(Boolean).join('\n'),
-                confirmText: this.$t('editor.discardAndClose'),
+                title: this.$t(copy ? 'editor.copyCloseTitle' : 'editor.unsavedCloseTitle'),
+                content: copy ? this.$t('editor.copyCloseBody', { name: copy }) : [this.$t('editor.unsavedCloseBody'), inst.unsavedCloseDetail?.()].filter(Boolean).join('\n'),
+                confirmText: this.$t(copy ? 'common.close' : 'editor.discardAndClose'),
                 cancelText: this.$t('editor.keepEditing'),
                 success: (res) => resolve(!!res.confirm),
                 fail: () => resolve(false),

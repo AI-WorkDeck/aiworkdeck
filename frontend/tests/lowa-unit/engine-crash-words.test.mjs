@@ -359,3 +359,20 @@ test('the editor page marks those keys, and only keys', () => {
   const page = readFileSync(new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
   assert.match(page, /type: 'user-input', \.\.\.\(event === 'keydown' && keyMayChangeText\(e\) \? \{ edit: true \} : \{\}\)/)
 })
+
+// dev-board#2775 + #3196: the last save went to a copy, the file itself was not written
+test('words kept in a copy are named with the copy and not called missing; a word typed after that save is', async () => {
+  const kept = JSON.stringify({ code: 0, textLoss: { copy: { fileId: 9, name: 'b.docx' }, differences: [] } })
+  for (const more of [false, true]) {
+    const vm = ready(engine(), { uploadBytes: async () => kept })
+    await typedAndSaved(vm)
+    assert.equal(vm.savedCopyName, 'b.docx')
+    if (more) key(vm)
+    await vm.onGuestProcessGone('crashed')
+    vm.engineLoss.slow = true
+    assert.match(vm.engineLossText, /engineCopyKept\{"name":"b\.docx"\}/, 'also when opening it again takes long or fails')
+    await vm.reopened()
+    assert.match(vm.engineNotice, /engineCopyKept\{"name":"b\.docx"\}/)
+    assert.equal(said(vm), more)
+  }
+})
