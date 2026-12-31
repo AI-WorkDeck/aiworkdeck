@@ -8,6 +8,7 @@ import logging
 import zipfile
 import io
 import base64
+import json
 import requests
 import tempfile
 from typing import Optional, List
@@ -16,8 +17,12 @@ from PIL import Image
 from markitdown import MarkItDown
 from services.ai_providers.lazyllm_env import ensure_lazyllm_namespace_key, get_lazyllm_api_key
 from services.ai_providers.text import strip_think_tags
+from utils import safe_fetch
 
 logger = logging.getLogger(__name__)
+
+RESULT_JSON_MAX_BYTES = 10 * 1024 * 1024
+RESULT_ZIP_MAX_BYTES = 500 * 1024 * 1024
 
 
 def _validate_local_file_path(file_path: str) -> str:
@@ -700,9 +705,9 @@ class FileParserService:
                 return None, None, error_msg
             
             try:
-                response = requests.get(result_url, headers=headers, timeout=30)
-                response.raise_for_status()
-                task_info = response.json()
+                # [checkba] dev-board#2624: no redirect may carry the token (or the request) to a private address
+                task_info = json.loads(safe_fetch.fetch(result_url, headers=headers,
+                                                        max_bytes=RESULT_JSON_MAX_BYTES, timeout=30))
                 
                 if task_info.get("code") != 0:
                     error_msg = f"Failed to query task status: {task_info.get('msg')}"
@@ -725,6 +730,10 @@ class FileParserService:
                     logger.debug(f"Current task status: {task_status}, waiting...")
                     time.sleep(2)  # Wait 2 seconds before next poll
                     
+            except safe_fetch.UnsafeURLError as e:
+                error_msg = f"Refused to query parsing result: {str(e)}"
+                logger.error(error_msg)
+                return None, None, error_msg
             except requests.exceptions.RequestException as e:
                 logger.warning(f"Network error while polling result: {str(e)}, retrying...")
                 time.sleep(2)
@@ -736,8 +745,8 @@ class FileParserService:
             Tuple of (markdown_content, extract_id, error_message)
         """
         try:
-            response = requests.get(zip_url, timeout=60)
-            response.raise_for_status()
+            # [checkba] dev-board#2624: the zip URL comes from the parse result; every hop is address-checked
+            zip_content = safe_fetch.fetch(zip_url, max_bytes=RESULT_ZIP_MAX_BYTES, timeout=300)
             
             # Generate unique directory name for this extraction
             import uuid
@@ -754,7 +763,7 @@ class FileParserService:
             markdown_content = None
             markdown_file_path = None
             
-            with zipfile.ZipFile(io.BytesIO(response.content)) as z:
+            with zipfile.ZipFile(io.BytesIO(zip_content)) as z:
                 # Extract all files
                 z.extractall(mineru_storage)
                 logger.info(f"Extracted {len(z.namelist())} files from ZIP")
@@ -1014,9 +1023,9 @@ class FileParserService:
             # Load image based on URL type
             if image_url.startswith('http://') or image_url.startswith('https://'):
                 # Download from HTTP(S) URL
-                response = requests.get(image_url, timeout=30)
-                response.raise_for_status()
-                image = Image.open(io.BytesIO(response.content))
+                # [checkba] dev-board#2624: the URL comes from the parsed document; every hop is address-checked
+                data = safe_fetch.fetch(image_url, max_bytes=safe_fetch.IMAGE_MAX_BYTES, timeout=30)
+                image = Image.open(io.BytesIO(data))
             elif image_url.startswith('/files/mineru/'):
                 # Local MinerU extracted file with prefix matching support
                 from utils.path_utils import find_mineru_file_with_prefix
