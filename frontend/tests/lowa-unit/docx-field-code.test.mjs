@@ -98,7 +98,7 @@ const read = async (bytes, name) => (await JSZip.loadAsync(bytes)).file(name)?.a
 // Writer keeps nothing of a picture that is only in a code: not the file, the relation or the type.
 async function engineSaves(held) {
   const zip = await JSZip.loadAsync(held)
-  zip.remove('word/_rels/footer1.xml.rels'); zip.remove('word/media/logo.png')
+  zip.remove('word/_rels/footer1.xml.rels'); zip.remove('word/media')
   zip.file('[Content_Types].xml', (await zip.file('[Content_Types].xml').async('string')).replace(/<Default Extension="png"[^>]*>/, ''))
   zip.file('word/footer1.xml', asWriterSaves(await zip.file('word/footer1.xml').async('string')).replace(/ xmlns:(?:wp|wp14)="[^"]*"/g, (all, at, xml) => at < xml.indexOf('>') ? '' : all))
   return zip.generateAsync({ type: 'uint8array' })
@@ -125,14 +125,15 @@ test('a picture inside a condition travels with it: file, relation and type come
   }
 })
 test('two copies of it share one file, and a deleted one leaves none', async () => {
-  const held = await engineSaves(await holdFields(await packed(wrap(P(SIGN), 'ftr')))), zip = await JSZip.loadAsync(held), footer = await zip.file('word/footer1.xml').async('string')
+  const bytes = await packed(wrap(P(SIGN), 'ftr')), baseline = await readDocxBaseline(bytes)
+  const held = await engineSaves(await holdFields(bytes)), zip = await JSZip.loadAsync(held), footer = await zip.file('word/footer1.xml').async('string')
   const one = footer.match(/<w:p>[\s\S]*<\/w:p>/)[0]
   zip.file('word/footer1.xml', footer.replace(one, one + one))
-  const twice = await guardDocxExport({ success: true, bytes: await zip.generateAsync({ type: 'uint8array' }) })
+  const twice = await guardDocxExport({ success: true, bytes: await zip.generateAsync({ type: 'uint8array' }) }, { baseline })
   assert.equal((await pictureOf(twice.bytes)).media.length, 1)
   assert.equal((await read(twice.bytes, 'word/footer1.xml')).match(/r:embed/g).length, 2)
   zip.file('word/footer1.xml', footer.replace(one, P(text('没了'))))
-  const none = await guardDocxExport({ success: true, bytes: await zip.generateAsync({ type: 'uint8array' }) })
+  const none = await guardDocxExport({ success: true, bytes: await zip.generateAsync({ type: 'uint8array' }) }, { baseline })
   assert.ok(!Object.keys((await JSZip.loadAsync(none.bytes)).files).some(name => name.startsWith('word/media/')))
 })
 test('a picture outside the file, a missing one and a text box are not carried', async () => {
