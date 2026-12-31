@@ -90,11 +90,12 @@ public final class DocxTextGuard {
      * fields left held by the editor; formatRevisions: tracked formatting changes (only logged); drawings: per story
      * (body, header, footer, footnotes, endnotes, comments), {pictures + charts + SmartArt, drawing shapes};
      * tocs: tables of contents that show something, chapterTocs: those with chapter numbers before the page numbers.
+     * moveMarks: Word move-range marks (customXmlMoveFrom/ToRangeStart/End) in all stories (dev-board#3201).
      */
     public record Snapshot(Map<String, List<Para>> stories, String broken, int noteRefs, int orphanNotes, int heldFields,
-                           int formatRevisions, Map<String, int[]> drawings, int tocs, int chapterTocs) {
-        Snapshot(Map<String, List<Para>> stories) { this(stories, null, 0, 0, 0, 0, Map.of(), 0, 0); }
-        Snapshot(Map<String, List<Para>> stories, String broken) { this(stories, broken, 0, 0, 0, 0, Map.of(), 0, 0); }
+                           int formatRevisions, Map<String, int[]> drawings, int tocs, int chapterTocs, int moveMarks) {
+        Snapshot(Map<String, List<Para>> stories) { this(stories, null, 0, 0, 0, 0, Map.of(), 0, 0, 0); }
+        Snapshot(Map<String, List<Para>> stories, String broken) { this(stories, broken, 0, 0, 0, 0, Map.of(), 0, 0, 0); }
     }
 
     /** One place where text of the original is gone or different. before/after are readable excerpts. */
@@ -181,7 +182,7 @@ public final class DocxTextGuard {
                 body.anchors = true;
                 try (InputStream in = zip.getInputStream(main)) { body.read(in); }
                 Map<String, String> commentKeys = new HashMap<>();
-                int held = body.held, formatRevisions = body.formatRevisions, orphanNotes = 0;
+                int held = body.held, formatRevisions = body.formatRevisions, moveMarks = body.moveMarks, orphanNotes = 0;
                 Map<String, int[]> drawings = new LinkedHashMap<>();
                 drawings.put("body", new int[]{body.pictures, body.shapes});
                 Set<String> parsed = new java.util.HashSet<>(Set.of("word/document.xml"));
@@ -204,7 +205,7 @@ public final class DocxTextGuard {
                         Reader reader = reader(zip, false, target);
                         try (InputStream in = zip.getInputStream(part)) { reader.read(in); }
                         parsed.add(target);
-                        held += reader.held; formatRevisions += reader.formatRevisions;
+                        held += reader.held; formatRevisions += reader.formatRevisions; moveMarks += reader.moveMarks;
                         int[] count = drawings.computeIfAbsent(section, k -> new int[2]);
                         count[0] += reader.pictures; count[1] += reader.shapes;
                         Para joined = join(reader.paragraphs);
@@ -226,7 +227,7 @@ public final class DocxTextGuard {
                         reader.itemElement = notes[1];
                         try (InputStream in = zip.getInputStream(part)) { reader.read(in); }
                         parsed.add("word/" + notes[0] + ".xml");
-                        held += reader.held; formatRevisions += reader.formatRevisions;
+                        held += reader.held; formatRevisions += reader.formatRevisions; moveMarks += reader.moveMarks;
                         drawings.put(notes[0], new int[]{reader.pictures, reader.shapes});
                         Map<String, Integer> sameText = new HashMap<>();
                         for (String id : used) {
@@ -257,7 +258,7 @@ public final class DocxTextGuard {
                     try (InputStream in = zip.getInputStream(entry)) { wellFormed(in); }
                     catch (XMLStreamException bad) { return new Snapshot(Map.of(), name + ": " + where(bad)); }
                 }
-                return new Snapshot(stories, null, noteRefs, orphanNotes, held, formatRevisions, drawings, body.tocs, body.chapterTocs);
+                return new Snapshot(stories, null, noteRefs, orphanNotes, held, formatRevisions, drawings, body.tocs, body.chapterTocs, moveMarks);
             }
         } catch (XMLStreamException bad) {
             return new Snapshot(Map.of(), reading[0] + ": " + where(bad));
@@ -400,7 +401,7 @@ public final class DocxTextGuard {
         final Set<String> separators = new java.util.HashSet<>();
         /** Body only: write comment range starts and ends into rev. */
         boolean anchors;
-        int held, formatRevisions;
+        int held, formatRevisions, moveMarks;
         /** Tables of contents that show something, and those of them with chapter numbers before the page numbers. */
         int tocs, chapterTocs;
         /** Pictures, charts and SmartArt whose parts exist; drawing shapes (text box shapes, canvas leaves). */
@@ -483,6 +484,9 @@ public final class DocxTextGuard {
         private static final java.util.regex.Pattern QUOTED = java.util.regex.Pattern.compile("\"(?:\\\\.|[^\"\\\\])*\"");
         private static final java.util.regex.Pattern CHAPTER_SWITCH = java.util.regex.Pattern.compile("\\\\s", java.util.regex.Pattern.CASE_INSENSITIVE);
 
+        private static final Set<String> MOVE_MARKS = Set.of("customXmlMoveFromRangeStart", "customXmlMoveFromRangeEnd",
+                "customXmlMoveToRangeStart", "customXmlMoveToRangeEnd");
+
         private static String revKind(String name) {
             return switch (name) {
                 case "ins", "cellIns" -> "I"; case "del", "cellDel" -> "D"; case "moveTo" -> "MT"; case "moveFrom" -> "MF";
@@ -500,6 +504,7 @@ public final class DocxTextGuard {
                     if (event == XMLStreamConstants.START_ELEMENT) {
                         String name = r.getLocalName();
                         if (name.endsWith("PrChange") || name.equals("numberingChange")) formatRevisions++;
+                        if (MOVE_MARKS.contains(name) && wordNamespace(r)) moveMarks++;
                         if (skip > 0) { skip++; continue; }
                         if (container != null) {
                             // A direct child of a paragraph mark's or a table row's properties: only ins/del count.
@@ -1070,6 +1075,13 @@ public final class DocxTextGuard {
             int[] now = after.drawings().getOrDefault(d.getKey(), new int[2]);
             if (now[0] < d.getValue()[0] || now[1] < d.getValue()[1]) losses.add(new Loss(d.getKey(),
                     "pictures " + d.getValue()[0] + ", shapes " + d.getValue()[1], "pictures " + now[0] + ", shapes " + now[1], "picture"));
+        }
+        // dev-board#3201: the engine drops Word move-range marks around whole paragraphs (tdf150166) while the
+        // paragraphs stay, so the text compare does not see that the pending move is gone.
+        if (!session.revisionsResolved() && after.moveMarks() < before.moveMarks()) {
+            // No excerpt: the paragraphs are still there; the editor names the kind ("修订") instead.
+            losses.add(new Loss("body", "", "", "revision"));
+            log.info("[docx-guard] Word move-range marks {} -> {}", before.moveMarks(), after.moveMarks());
         }
         if (after.formatRevisions() < before.formatRevisions()) {
             log.info("[docx-guard] tracked formatting changes {} -> {} (not blocking)", before.formatRevisions(), after.formatRevisions());

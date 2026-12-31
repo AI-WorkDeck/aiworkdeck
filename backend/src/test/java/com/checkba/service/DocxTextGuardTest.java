@@ -893,6 +893,22 @@ class DocxTextGuardTest {
         assertEquals(java.util.Set.of("picture"), kinds(compare(p("E") + vml, p("E") + formula, "{}")));
     }
 
+    // dev-board#3201: Word move-range marks around whole paragraphs (LibreOffice's tdf150166 sample) are pending
+    // moves; the engine drops them on save while the paragraphs stay.
+    private static final String MOVE_MARKS = "<w:customXmlMoveFromRangeStart w:id=\"4\" w:author=\"Synthetic Reviewer\" w:date=\"2026-01-01T00:00:00Z\"/>"
+            + p("Moved clause") + "<w:customXmlMoveFromRangeEnd w:id=\"4\"/>"
+            + "<w:customXmlMoveToRangeStart w:id=\"17\" w:author=\"Synthetic Reviewer\" w:date=\"2026-01-01T00:00:00Z\"/><w:p/><w:customXmlMoveToRangeEnd w:id=\"17\"/>";
+
+    @Test void customXmlMoveMarksLostIsKindRevision() throws IOException {
+        List<DocxTextGuard.Loss> lost = compare(p("Contract") + MOVE_MARKS, p("Contract") + p("Moved clause") + "<w:p/>", "{}");
+        assertEquals(java.util.Set.of("revision"), kinds(lost));
+        assertEquals(List.of(new DocxTextGuard.Loss("body", "", "", "revision")), lost);
+        assertTrue(compare(p("Contract") + MOVE_MARKS, p("Contract") + MOVE_MARKS, "{}").isEmpty());
+        assertTrue(compare(p("Contract") + p("Moved clause"), p("Contract") + MOVE_MARKS, "{}").isEmpty(), "marks added by the save are not a loss");
+        assertTrue(compare(p("Contract") + MOVE_MARKS, p("Contract") + p("Moved clause") + "<w:p/>", "{\"revisionsResolved\":true}").isEmpty(),
+                "accepting or rejecting every tracked change may remove them");
+    }
+
     @Test void pictureLostIsKindPicture() throws IOException {
         assertEquals(java.util.Set.of("picture"), kinds(compare(p("Figure 1") + "<w:p>" + PICTURE + "</w:p>", p("Figure 1"), "{}")));
     }

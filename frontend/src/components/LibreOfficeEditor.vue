@@ -5796,6 +5796,8 @@ export default {
         const place = this.$t('editor.textLoss.place.' + (places.includes(d.story) ? d.story : 'other'))
         if (d.kind === 'toc') return this.$t('editor.textLoss.excerptGone', { place, before: this.$t('editor.openLoss.kind.toc') })
         const before = String(d.before || ''), after = String(d.after || '')
+        // dev-board#3201: dropped Word move marks have no excerpt (the paragraphs stay); name the kind.
+        if (d.kind === 'revision' && !before && !after) return this.$t('editor.textLoss.excerptGone', { place, before: this.$t('editor.openLoss.kind.revision') })
         if (!after) return this.$t('editor.textLoss.excerptGone', { place, before })
         if (!before) return this.$t('editor.textLoss.excerptAdded', { place, after })
         return this.$t('editor.textLoss.excerpt', { place, before, after })

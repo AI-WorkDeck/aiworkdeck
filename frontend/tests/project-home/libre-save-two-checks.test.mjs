@@ -267,6 +267,17 @@ test('the copy notice lists where the copy differs from the original, one line e
   }
 })
 
+test('dropped Word move marks (no excerpt) are named as a revision, not an empty quote (dev-board#3201)', () => {
+  const { vm } = makeVm({ exportXml: () => GOOD, upload: fine })
+  const reply = JSON.stringify({ code: 0, textLoss: { first: true, copy: { fileId: 8, name: '合同 (副本).docx' }, differences: [
+    { story: 'body', before: '', after: '', kind: 'revision' },
+  ] } })
+  assert.equal(vm.noteTextLossCopy(reply, 7), true)
+  assert.deepEqual(vm.textLossLines(), [
+    'editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"editor.openLoss.kind.revision"}',
+  ])
+})
+
 // The save-to-copy path is a normal save as far as the user's text goes: every later edit reaches the same copy at the
 // usual autosave time, and the bar says where the text is, or that it is not there yet.
 const COPY = '合同 (副本).docx'
