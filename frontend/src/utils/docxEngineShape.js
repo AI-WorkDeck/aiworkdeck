@@ -186,14 +186,14 @@ function marksIn(xml, pattern) {
   }
   const marks = [...found].flatMap(([name, { own, renamed }]) => {
     if (own.length) return own.map(at => [at, name])
-    return new Set(renamed.map(at => xml.indexOf('</w:p>', at))).size === 1 ? [[renamed[0], name]] : []
+    return new Set(renamed.map(at => xml.indexOf('</w:p>', at))).size === 1 ? [[renamed[0], name, true]] : []
   })
   return { marks: marks.sort((a, b) => a[0] - b[0]), edits }
 }
 /** The same for bookmarks something was kept under: [position, what was kept]. */
 function keptMarks(xml, prefix, taken) {
   const kept = new Map(taken), { marks, edits } = marksIn(xml, prefix + '(?:' + [...new Set(taken.map(([name]) => name.slice(prefix.length).split('_')[0]))].join('|') + ')_\\d+_is')
-  return { marks: marks.filter(([, name]) => kept.has(name)).map(([at, name]) => [at, kept.get(name)]), edits }
+  return { marks: marks.filter(([, name]) => kept.has(name)).map(([at, name, renamed]) => [at, kept.get(name), renamed]), edits }
 }
 
 const sectionMarks = (xml, tokens) => marksIn(xml, MARK + '(?:' + tokens.join('|') + ')_\\d+_(?:odd|even|cont)')
@@ -324,9 +324,20 @@ function markEnds(xml, token, taken) {
 /** The changes in the text itself, those at paragraph ends left out. */
 const changesIn = xml => new Set([...xml.replace(/<w:rPr>(?:(?!<\/w:rPr>)[^])*<\/w:rPr>/g, '').matchAll(TRACKED_TAG)].filter(([tag]) => tag[1] !== '/').map(([tag]) => sameChange(tag)))
 
+/**
+ * The end of the paragraph a paragraph end's bookmark stands for. One the engine renamed when the revision view was switched
+ * (an AI read) can have slid over a deleted paragraph end to the start of the next paragraph: it stands for the one before.
+ */
+function endOfMark(xml, at, renamed) {
+  const end = xml.indexOf('</w:p>', at)
+  if (!renamed) return end
+  const start = lastStart(xml, at, 'w:p'), before = start < 0 ? null : xml.slice(0, start).match(/<\/w:p>\s*$/)
+  if (!before || !/^(?:<w:bookmark(?:Start|End)\s[^>]*\/>)*$/.test(xml.slice(propertiesEnd(xml, start, 'w:pPr'), at))) return end
+  return start - before[0].length
+}
 /** `changes`: those the opened file had in its text. With none of them left, all have been accepted or rejected. */
 function restoreEnds(xml, taken, changes) {
-  const { marks, edits } = keptMarks(xml, END, taken), ends = new Map(marks.map(([at, said]) => [xml.indexOf('</w:p>', at), said]))
+  const { marks, edits } = keptMarks(xml, END, taken), ends = new Map(marks.map(([at, said, renamed]) => [endOfMark(xml, at, renamed), said]))
   let id = REVISION_ID + 9000000
   if (!ends.size) return applied(xml, edits)
   const left = changesIn(xml), open = !changes.size || [...changes].some(change => left.has(change))
@@ -369,7 +380,11 @@ function fillEnds(xml) {
       const last = paragraphs.pop()?.last || [], deletion = last.findLast(change => kindOf(change) === 'del')
       if (!deletion || last.every(change => kindOf(change) === 'del')) continue
       const name = deletion.slice(1, deletion.indexOf(' '))
-      edits.push([m.index, m.index, deletion.replace(/ w:id="[^"]*"/, () => ' w:id="' + id++ + '"') + '<w:r><w:delText>' + FILL + '</w:delText></w:r></' + name + '>'])
+      // After it, a paragraph end's bookmark (markEnds) stays outside the deletion: inside one it is lost when the
+      // revision view is switched, as an AI read does.
+      const mark = xml.slice(0, m.index).match(new RegExp('<w:bookmarkStart w:id="\\d+" w:name="' + END + '[^"]*"/><w:bookmarkEnd w:id="\\d+"/>$'))
+      const at = mark ? m.index - mark[0].length : m.index
+      edits.push([at, at, deletion.replace(/ w:id="[^"]*"/, () => ' w:id="' + id++ + '"') + '<w:r><w:delText>' + FILL + '</w:delText></w:r></' + name + '>'])
     } else if (new RegExp('^</?w:' + TRACKED + '[ >]').test(tag)) { if (tag[1] === '/') open.pop(); else open.push(tag) }
     else if (paragraphs.length) paragraphs.at(-1).last = open.slice(paragraphs.at(-1).from)
   }
