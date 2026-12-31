@@ -672,6 +672,8 @@ export default {
   "undoRunDoneLabel": "Larian AI ini telah dibuat asal",
   "undoRunPartial": "{files} dipulihkan. Dokumen berikut tidak dapat dipulihkan: {failures}",
   "undoRunFailed": "Buat asal tidak selesai: {error}",
+  "undoRunNotUndone": "Tiada apa-apa dibuat asal. Dokumen masih mengandungi perubahan AI. {error}",
+  "undoRunUnconfirmed": "Tidak dapat dipastikan sama ada buat asal telah selesai. Buka {files} dan semak kandungannya.",
   "undoRunFailureItem": "{name} ({error})",
   "undoRunUnavailable": "Syot kilat larian ini tidak lagi tersedia (lebih 24 jam, aplikasi dimulakan semula atau larian baharu telah bermula), jadi ia tidak dapat dibuat asal.",
   "undoRunBusy": "AI masih berjalan. Buat asal selepas ia berhenti.",

@@ -14,8 +14,8 @@ function fixture(instances, send, writeState) {
     ...Object.values(barriers), id => withdrawn.push(id), writeState || (async () => ({ mayWrite: true })), async (...args) => { replies.push(args); await send?.(...args) })
   const page = Object.assign({ projectId: 'checkpoint-test-' + (++projectSequence), _libreRefs: Object.fromEntries(instances.map((inst, i) => [i, inst])),
     conversationId: 'conv-' + projectSequence, activeFileIdLeft: 50, activeFileIdRight: null, resolveLibreExecutorFileId: () => 50 }, methods)
-  const run = (phase, restoreId = 'restore-1', extra = {}) => page.handleEditorCommand({ action: 'doc_checkpoint_restore',
-    conversationId: page.conversationId, requestId: phase, params: { fileId: 50, restoreId, phase, ...extra } })
+  const run = (phase, restoreId = 'restore-1', extra = {}, claim) => page.handleEditorCommand({ action: 'doc_checkpoint_restore',
+    conversationId: page.conversationId, requestId: phase, params: { fileId: 50, restoreId, phase, ...extra }, ...(claim && { claim }) })
   return { page, replies, run, withdrawn }
 }
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r }); return { promise, resolve } }
@@ -339,4 +339,27 @@ test('dev-board#2793: without the confirmation mark, or when the restore was giv
   const unknown = fixture([inst()])
   await unknown.run('reload', 'never-prepared', { lawyerConfirmed: true })
   assert.deepEqual([unmarked.withdrawn, aborted.withdrawn, unknown.withdrawn], [[], [], []])
+})
+
+test('the backend already gave up on this step: nothing is locked, saved or reloaded, and no answer is sent', async () => {
+  const calls = []
+  const { page, replies, run } = fixture([{ file: { id: 50 }, dirty: true, flushSave: async () => calls.push('save'),
+    prepareCheckpointRestore: async () => calls.push('prepare'), reloadFromBackend: async () => calls.push('reload'), failCheckpointRestore: () => calls.push('fail') }])
+  for (const phase of ['prepare', 'reload', 'abort']) await run(phase, 'restore-1', {}, async () => false)
+  assert.deepEqual(calls, [])
+  assert.deepEqual(replies, [])
+  assert.equal(page._checkpointRestores?.size || 0, 0)
+  await run('prepare', 'restore-1', {}, async () => { calls.push('claim'); return true })
+  assert.deepEqual(calls, ['claim', 'save', 'prepare'])
+})
+
+test('unsaved typing is written to the file before the editor is paused, so a failed undo keeps it; a failed save does not stop the undo', async () => {
+  for (const save of [async () => true, async () => false, async () => { throw Error('offline') }]) {
+    const calls = []
+    const { replies, run } = fixture([{ file: { id: 50 }, dirty: true, flushSave: async options => { calls.push(options); return save() },
+      prepareCheckpointRestore: async () => { calls.push('prepare'); return true }, failCheckpointRestore() {} }])
+    await run('prepare')
+    assert.deepEqual(calls, [{ timeoutMs: 30000, commitCell: true }, 'prepare'])
+    assert.equal(replies[0][2], true)
+  }
 })

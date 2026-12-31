@@ -530,7 +530,7 @@ export function bootZetaOffice(options = {}) {
           + 'self.__awdAiAuthor = ' + JSON.stringify(AI_AUTHOR) + ';self.__awdNoteAiAuthor = ' + !IS_DEFAULT_BRAND + ';'
           + 'self.__awdEditorColours = ' + JSON.stringify(EDITOR_COLOURS) + ';'
           + (appTheme === 'dark' || appTheme === 'light' ? "self.__awdAppTheme = '" + appTheme + "';" : '')
-          + '(' + keepCanvasPictureOnResize + ')(self);'
+          + 'try{(' + keepCanvasPictureOnResize + ')(self);}catch(e){}'
           + langShim + "importScripts('" + absBase + "soffice.js');"], { type: 'text/javascript' })
     }
     globalThis.Module = Module

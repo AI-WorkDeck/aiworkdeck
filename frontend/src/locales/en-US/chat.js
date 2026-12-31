@@ -717,6 +717,8 @@ export default {
   undoRunDoneLabel: 'This AI run was undone',
   undoRunPartial: 'Restored {files}. These documents could not be restored: {failures}',
   undoRunFailed: 'Undo did not complete: {error}',
+  undoRunNotUndone: "Nothing was undone. The document still has the AI's changes. {error}",
+  undoRunUnconfirmed: 'We could not confirm whether the undo finished. Open {files} and check the content.',
   undoRunFailureItem: '{name} ({error})',
   undoRunUnavailable: 'The snapshot for this run is no longer available (older than 24 hours, the app restarted, or a new run has started), so it cannot be undone.',
   undoRunBusy: 'The AI is still running. Undo after it stops.',

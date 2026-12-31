@@ -32,7 +32,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 - `mac-dmg.md`：DMG 压缩、安装窗口视觉、`dmg-builder` 补丁。红线：换压缩格式后必须挂载逐文件核对并验签名公证；改图标落位要同步改 HTML；升级 electron-builder 后补丁报「结构已变」不许盲目跳过。
 - `windows-installer.md`：NSIS 一键安装界面、位图管线、磁盘空间闸、首装门、缺依赖验收。改 `build/win` 或 `installer.nsh` 前必读。红线：位图用 `magick` 出，不用 sips；nsDialogs 回调里不用 `Quit`；自己掌握页序的调用方用原子宏；用例必须复刻 electron-builder 的页序；透明热区带 `WS_EX_TRANSPARENT`；体积不手抄常量；取不到可用空间一律放行；未知模板结构必须失败。
 - `installer-slimming.md`：安装包瘦身的各处裁剪。红线：不引回 `javacv-platform` 聚合体；`lzma` 不加 `/SOLID`；`testing/` 与 `dist-info/RECORD` 不能删。
-- `build-scripts.md`：`desktop/scripts/` 清单、CDS 归档、JRE 权限、FFmpeg 依赖、Spring Boot 与 BOM 覆盖。红线：app.jar 不得与 lib 有同名类；依赖变更随完整安装包发布；CVE 在 `backend/pom.xml` 属性里逐项覆盖；新实体不手设 `@GeneratedValue` 的 id；不从数据目录根递归删除或打包；拆 app.jar 要连 jar 根的 `META-INF/` 一起拷，否则国际站用户重启变回国内站。
+- `build-scripts.md`：`desktop/scripts/` 清单、CDS 归档、JRE 权限、FFmpeg 依赖、Spring Boot 与 BOM 覆盖。红线：app.jar 不得与 lib 有同名类；`org/h2` 两个改过的类写进 lib 的 h2 jar，升级 H2 先重做补丁；依赖变更随完整安装包发布；CVE 在 `backend/pom.xml` 属性里逐项覆盖；新实体不手设 `@GeneratedValue` 的 id；不从数据目录根递归删除或打包；拆 app.jar 要连 jar 根的 `META-INF/` 一起拷，否则国际站用户重启变回国内站。
 - `packs-and-models.md`：Python 运行时 pack、native pack 上架、可选组件面板、模型下载与校验。红线：发版先上 pack 再发壳；pptx 与 mineru 是主辅链，`return_middle_json=true` 必须显式传；真服务用例不许改成 mock；读空闲超时按标志判「中断」；安装失败后按任务对象区分占用，不退回按 packId 去重；总进度不许回退。
 - `frontend-build.md`：`uni-h5` 补丁、动态插槽兼容、语言包按需加载、业务插件包。红线：补丁锚点必须唯一匹配，对不上就让安装失败；业务代码不静态 import 非中英语言文件；不软链别的 checkout 的依赖；反代不得剥掉插件的 CORP 头；QA 先把 jar 复制到隔离目录再跑；运行时 `@vue/shared` 3.5.44 与编译器私有的 3.4.21 不许合并，升级时两类契约一起审。
 

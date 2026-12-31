@@ -372,7 +372,7 @@ jobs:
           mvn -B -q -f backend/plugin-api/pom.xml install
           # Clean Enterprise Build: -Dawd.clean=true leaves out the MySQL driver (GPL-2.0 + FOSS exception).
           CLEAN_FLAG=""; if [ "$BUILD_PROFILE" = clean ]; then CLEAN_FLAG=-Dawd.clean=true; fi
-          mvn -B -q $CLEAN_FLAG -Dtest=MeetingAudioTranscoderVideoTest,MeetingAudioTranscoderQtaTest,UserMcpStdioClientTest,ProjectFileNameCaseTest -Djavacpp.platform=windows-x86_64 -f backend/pom.xml package
+          mvn -B -q $CLEAN_FLAG -Dtest=MeetingAudioTranscoderVideoTest,MeetingAudioTranscoderQtaTest,UserMcpStdioClientTest,ProjectFileNameCaseTest,OwnedTreeTest -Djavacpp.platform=windows-x86_64 -f backend/pom.xml package
           node desktop/scripts/prepare-backend.js \
             --jar backend/target/backend-0.0.1-SNAPSHOT.jar \
             --out desktop/bundled/win-x64 --native-platform windows-x86_64
@@ -438,6 +438,10 @@ jobs:
           IDENTITY=$(security find-identity -v -p codesigning "$KC" | awk 'NR==1{print $2}')
           echo "Signing with identity: $IDENTITY"
           bash desktop/scripts/sign-mac-natives.sh "$IDENTITY" desktop/bundled/mac-arm64 desktop/build/entitlements.mac.plist
+      - name: The bundled backend loads our patched H2 (macOS)
+        # dev-board#3130: lib/ comes first on the class path, so the changed classes must be in its h2 jar.
+        if: runner.os == 'macOS'
+        run: node desktop/scripts/patched-h2.js desktop/bundled/mac-arm64
       - name: Smoke test bundled backend (macOS)
         if: runner.os == 'macOS'
         env:
@@ -561,6 +565,9 @@ jobs:
             cat "$RUNNER_TEMP/notary-log-$SUB_ID.json" || true
             echo
           done
+      - name: The bundled backend loads our patched H2 (Windows)
+        if: runner.os == 'Windows'
+        run: node desktop/scripts/patched-h2.js desktop/bundled/win-x64
       - name: Smoke test bundled backend (Windows)
         if: runner.os == 'Windows'
         shell: bash

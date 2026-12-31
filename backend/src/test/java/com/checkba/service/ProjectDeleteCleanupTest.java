@@ -372,6 +372,79 @@ class ProjectDeleteCleanupTest {
         assertTrue(records.existsById(gone));
     }
 
+    // ---- Windows 不让删只读的版本库对象（dev-board#3137） ----
+
+    @Test void readOnlyRepositoriesGoWithTheCaseAndOnlyWithIt() throws Exception {
+        long gone = project(), kept = project();
+        List<Path> goneRepos = repositories(gone), keptRepos = repositories(kept);
+        try (var disk = new com.checkba.storage.WindowsLikeDisk()) {
+            projectService.deleteProject(gone);
+            for (Path file : disk.cleared) assertTrue(goneRepos.stream().anyMatch(file::startsWith), file + " 不是这个案卷的");
+        }
+        for (Path dir : goneRepos) assertFalse(Files.exists(dir), dir + " 还在");
+        for (Path dir : keptRepos) assertFalse(dir.resolve("objects/ab/cd").toFile().canWrite());
+    }
+
+    /** 被别的程序占着的：先每分钟试，之后一小时一次，警告也跟着少；松开以后接着删掉。 */
+    @Test void aRepositoryInUseIsTriedLessAndLessOften() throws Exception {
+        long gone = project();
+        Path dir = repositories(gone).get(0);
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(ProjectCleanupService.class);
+        var seen = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        seen.start();
+        logger.addAppender(seen);
+        try (var disk = new com.checkba.storage.WindowsLikeDisk()) {
+            disk.inUse.add(dir.resolve("objects/ab/cd"));
+            projectService.deleteProject(gone);
+            int perTry = disk.refused.getAndSet(0);
+            for (int minute = 0; minute < 180; minute++) cleanups.sweep();
+            assertEquals(12, disk.refused.get() / perTry, "三个小时里：头十分钟十次，之后每小时一次");
+            assertEquals(2, seen.list.stream().filter(e -> e.getLevel() == ch.qos.logback.classic.Level.WARN
+                    && e.getFormattedMessage().endsWith("project=" + gone)).count());
+
+            disk.inUse.clear();
+            for (int minute = 0; minute < 60; minute++) cleanups.sweep();
+        } finally {
+            logger.detachAppender(seen);
+        }
+        assertFalse(Files.exists(dir));
+        assertEquals(1, registered(gone));
+        overdue(gone);
+        cleanups.sweep();
+        assertEquals(0, registered(gone));
+    }
+
+    /** 还没删成就换了数据库、又换回来：同号的位置上已经是另一个案卷的版本库。 */
+    @Test void aRepositoryThatNowBelongsToAnotherCaseIsNotSwept() throws Exception {
+        long gone = project();
+        List<Path> dirs = repositories(gone);
+        projectService.deleteProject(gone);
+        for (Path dir : dirs) assertFalse(Files.exists(dir));
+        repositories(gone, "another");
+
+        overdue(gone);
+        cleanups.sweep();
+
+        for (Path dir : dirs) assertTrue(Files.exists(dir.resolve("objects/ab/cd")), dir + " 被误删");
+        assertEquals(0, registered(gone));
+    }
+
+    /** 版本库和项目记忆库：对象只读，config 里写着归属。 */
+    private List<Path> repositories(long project) throws Exception {
+        return repositories(project, projects.findById(project).orElseThrow().getUid());
+    }
+
+    private List<Path> repositories(long project, String owner) throws Exception {
+        List<Path> dirs = List.of(repos.gitDir(project), storage.globalRoot().resolve("repos/project-" + project + "-memory.git"));
+        for (Path dir : dirs) {
+            Path object = Files.createDirectories(dir.resolve("objects/ab")).resolve("cd");
+            Files.writeString(object, "object");
+            assertTrue(object.toFile().setReadOnly());
+            Files.writeString(dir.resolve("config"), "[awd]\n\tprojectUid = " + owner + "\n");
+        }
+        return dirs;
+    }
+
     // ---- 自备钥匙转写时放在用户自己存储空间里的录音（dev-board#3032） ----
 
     @Test void recordingsLeftInTheOwnBucketAreRemovedAndOnlyThose() throws Exception {

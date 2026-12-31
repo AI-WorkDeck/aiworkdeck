@@ -672,6 +672,8 @@ export default {
   "undoRunDoneLabel": "Esta execução da IA foi desfeita",
   "undoRunPartial": "{files} restaurado. Estes documentos não puderam ser restaurados: {failures}",
   "undoRunFailed": "A reversão não foi concluída: {error}",
+  "undoRunNotUndone": "Nada foi desfeito. O documento ainda tem as alterações da IA. {error}",
+  "undoRunUnconfirmed": "Não foi possível confirmar se a reversão terminou. Abra {files} e confira o conteúdo.",
   "undoRunFailureItem": "{name} ({error})",
   "undoRunUnavailable": "O instantâneo desta execução não está mais disponível (mais de 24 horas, o app foi reiniciado ou uma nova execução começou); não é possível desfazer.",
   "undoRunBusy": "A IA ainda está em execução. Desfaça depois que ela parar.",

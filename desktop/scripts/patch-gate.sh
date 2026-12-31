@@ -7,6 +7,7 @@
 #   1. desktop/ 无改动（仅允许 desktop/package.json 的 version 行）——
 #      Electron 壳在 mac 签名密封内，补丁到不了用户手里；
 #   2. backend 任何 pom.xml 无改动——补丁只发业务 jar，依赖 lib/ 留在安装包；
+#      backend/src/main/java/org/h2 同理：改过的 H2 类写在 lib/ 的 h2 jar 里（dev-board#3130）；
 #   3. LOWA 引擎来源（desktop-build.yml 的 LOWA_BASE_URL / fetch-lowa-assets.js）无改动。
 #   4. backend/skills 无改动——内置 skill 是安装包独立资源，不在 app.jar 补丁内。
 #   6. 编辑器不新请求字体文件——字体（cjk*）只随安装包走，补丁 overlay 不带（dev-board#2231：0.94.2 的
@@ -67,6 +68,11 @@ fi
 pom_changed=$(git diff --name-only "$PREV..$TAG" -- 'backend/pom.xml' 'backend/**/pom.xml' || true)
 if [ -n "$pom_changed" ]; then
   violations+=("backend pom.xml 有改动（依赖 lib/ 只随大版本走）：$pom_changed")
+fi
+
+h2_changed=$(git diff --name-only "$PREV..$TAG" -- backend/src/main/java/org/h2/ || true)
+if [ -n "$h2_changed" ]; then
+  violations+=("改过的 H2 类有改动（写在 lib/ 的 h2 jar 里，只随大版本走）：$(echo "$h2_changed" | tr '\n' ' ')")
 fi
 
 # 3) LOWA 引擎来源
