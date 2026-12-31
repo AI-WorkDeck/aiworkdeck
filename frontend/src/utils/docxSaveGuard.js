@@ -114,6 +114,15 @@ export function repairCrossedDeletionEnd(xml, deadline = Date.now() + 1500) {
   return Date.now() >= deadline ? null : repaired
 }
 
+// In a table of contents or of figures whose link text has theme fonts, LO writes a theme font twice in one w:rFonts, and
+// an attribute may stand there only once. The second one goes when it says exactly the same; two that differ stay refused.
+export function repairRepeatedFont(xml) {
+  return xml.replace(/<w:rFonts\s[^<>]*>/g, tag => {
+    const seen = new Set()
+    return tag.replace(/\s+([\w:]+="[^"]*")/g, (all, attribute) => seen.has(attribute) ? '' : (seen.add(attribute), all))
+  })
+}
+
 function repairText(entry, deadline) {
   return new Promise(resolve => {
     const stream = entry.internalStream('string')
@@ -324,12 +333,13 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
       if (!lost && !mustReject(entry.name) && !await cameWhole(entry.name)) { preserved(entry.name); return null }
       knownInvalid = true
       const until = own ? Date.now() + Math.max(budgetMs, 1500) : deadline
-      const text = await repairText(entry, until)
-      if (!text) return blocked()
+      const written = await repairText(entry, until)
+      if (!written) return blocked()
+      const text = valid ? written : repairRepeatedFont(written)
       const main = entry.name === 'word/document.xml'
       const deleted = main && repairDeletedFieldStart(text, until)
       const moved = repairFieldStart(deleted || text, until) || deleted
-      const repaired = (main && !valid && repairCrossedDeletionEnd(moved || text, until)) || moved
+      const repaired = (main && !valid && repairCrossedDeletionEnd(moved || text, until)) || moved || (text !== written && text)
       if (!repaired) return blocked()
       const candidate = new JSZip().file(entry.name, repaired).file(entry.name), recheck = fieldCodeCheck()
       if (!await checkPart(candidate, limit, recheck.onTag, recheck.onText) || losesWords(recheck)) return blocked()
