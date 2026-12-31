@@ -32,6 +32,8 @@ public class MobileAssistantService {
     /** Prompt material cap (dev-board#1898): 100k chars timed out at 45 s in production; the coverage note reports what was left out. */
     private static final int MATERIAL_LIMIT = 60_000;
     private static final String BLOCKED = "blocked", FAILED = "failed";
+    private static final String FAILURE_UNCERTAIN = "uncertain", FAILURE_BACKOFF = "backoff", FAILURE_NO_CREDITS = "no_credits";
+    private static final long[] SUMMARY_BACKOFF_MINUTES = {15, 30, 60, 120, 240};
     private final MobileAssistantConsentRepository consents;
     private final MobileProjectSummaryRepository summaries;
     private final MobileAssistantTurnRepository turns;
@@ -78,6 +80,12 @@ public class MobileAssistantService {
             @org.springframework.beans.factory.annotation.Value("${mobile.assistant.summary-check-enabled:false}") boolean checkSummaries) {
         this.labelAnswers=labelAnswers;this.checkSummaries=checkSummaries;
     }
+    private MobileBillingService summaryBilling;
+    private Clock clock = Clock.systemUTC();
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    void setSummaryBilling(MobileBillingService summaryBilling) {this.summaryBilling=summaryBilling;}
+    void setClock(Clock clock) {this.clock=clock==null ? Clock.systemUTC() : clock;}
+    private MobileBillingService billingForSummary() {return summaryBilling;}
     private String producer() {return labelAnswers ? com.checkba.service.site.AigcProvider.nameFor(sites) : null;}
 
     /** What an operator checks after changing a switch. */
@@ -166,24 +174,37 @@ public class MobileAssistantService {
         String sourceDate=required(input.sourceUpdatedAt(),64);
         Instant sourceTime;
         try { sourceTime=Instant.parse(sourceDate); } catch (RuntimeException e) {throw bad("sourceUpdatedAt必须是带时区的时间","sourceUpdatedAt must be a timestamp with a time zone");}
-        if (sourceTime.isAfter(Instant.now().plusSeconds(300))) throw bad("项目快照时间无效","Invalid project snapshot time");
+        Instant now=clock.instant();
+        if (sourceTime.isAfter(now.plusSeconds(300))) throw bad("项目快照时间无效","Invalid project snapshot time");
         var dir=directory(user,device,key);
         var files=sourceFiles(user,device,key);
         String backupHash=backupHash(files), sourceHash=hash(dir.getName()+"\n"+context+"\n"+backupHash);
         var prior=summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key);
         if (prior.isPresent() && sourceTime.isBefore(Instant.parse(prior.get().getSourceUpdatedAt()))) throw bad("已有较新的项目快照","A newer project snapshot is already available");
-        // A blocked or gateway-failed summary is kept so the same material is not sent to the model again on automatic syncs;
-        // content changes, new safety rules, or an explicit force=true retry regenerate it (dev-board#3172).
+        // A blocked or ready summary matching current content returns without buying another model call.
         boolean forced=Boolean.TRUE.equals(input.force());
         String blockedHash=hash(sourceHash+"\n"+MobileAssistantContentSafetyService.RULES_VERSION);
         if (prior.isPresent() && (BLOCKED.equals(prior.get().getStatus()) ? checkSummaries ? blockedHash : ""
-                : "ready".equals(prior.get().getStatus()) ? sourceHash
-                : !forced && FAILED.equals(prior.get().getStatus()) ? sourceHash : "").equals(prior.get().getSourceHash())) {
+                : "ready".equals(prior.get().getStatus()) ? sourceHash : "").equals(prior.get().getSourceHash())) {
             requireRevision(user,revision);
             // A new desktop heartbeat proves metadata freshness without buying another model call.
             tx.executeWithoutResult(s -> {var c=consents.lockByUserId(user).orElseThrow();
                 checkConsent(c,revision); var row=summaries.findById(prior.get().getId()).orElseThrow();
-                row.setSourceUpdatedAt(sourceDate); row.setProjectName(dir.getName()); summaries.save(row);});
+                row.setSourceUpdatedAt(sourceDate); row.setProjectName(dir.getName()); clearFailureState(row); summaries.save(row);});
+            var result=publicSummaryView(user,summaries.findById(prior.get().getId()).orElseThrow());
+            requireRevision(user,revision);return result;
+        }
+        // Prior failed attempt for the same content (dev-board#3172):
+        // - uncertain failure: pause until content changes (or explicit force=true), keeping any prior ready summary intact;
+        // - network / 429 / uncharged 503 failure: exponential backoff, auto-retrying once nextRetryAt passes;
+        // - insufficient balance (402 / no_credits): auto-retry once account balance changes.
+        if (prior.isPresent() && shouldSkipDueToPriorFailure(user,prior.get(),sourceHash,forced,now)) {
+            requireRevision(user,revision);
+            if (FAILED.equals(prior.get().getStatus())) {
+                tx.executeWithoutResult(s -> {var c=consents.lockByUserId(user).orElseThrow();
+                    checkConsent(c,revision); var row=summaries.findById(prior.get().getId()).orElseThrow();
+                    row.setSourceUpdatedAt(sourceDate); row.setProjectName(dir.getName()); summaries.save(row);});
+            }
             var result=publicSummaryView(user,summaries.findById(prior.get().getId()).orElseThrow());
             requireRevision(user,revision);return result;
         }
@@ -214,8 +235,13 @@ public class MobileAssistantService {
             return response.content()==null ? "" : Objects.toString(response.content().text(),"");
         }); } catch (RuntimeException e) {
             if (usedWebsiteGateway[0]) {
-                recordFailedSummary(user,revision,device,key,dir.getName(),sourceDate,sourceTime,sourceHash,backupHash,context);
-                if (timedOut(e)) throw bad("摘要生成超时，已暂停自动重试；内容更新或手动重试后会重新生成","Summary generation timed out; automatic retries are paused until content changes or you retry manually");
+                String kind=recordFailedSummary(user,revision,device,key,dir.getName(),sourceDate,sourceTime,sourceHash,backupHash,context,e);
+                if (timedOut(e)) {
+                    if (FAILURE_BACKOFF.equals(kind)) {
+                        throw bad("摘要生成连接超时，稍后同步时会自动重试","Summary generation connection timed out; it will retry automatically on a later sync");
+                    }
+                    throw bad("摘要生成超时，已暂停自动重试；项目资料更新后会重新生成","Summary generation timed out; automatic retries are paused until project materials change");
+                }
                 throw e;
             }
             // No inline retry: a timed-out call may already be billed, and the desktop re-pushes on its next sync cycle.
@@ -223,13 +249,14 @@ public class MobileAssistantService {
             throw e;
         }
         if(summary.isBlank()) {
-            if (usedWebsiteGateway[0]) recordFailedSummary(user,revision,device,key,dir.getName(),sourceDate,sourceTime,sourceHash,backupHash,context);
+            if (usedWebsiteGateway[0]) recordFailedSummary(user,revision,device,key,dir.getName(),sourceDate,sourceTime,sourceHash,backupHash,context,null);
             throw bad("摘要暂未生成，请重试","The summary could not be generated; please retry");
         }
         requireRevision(user,revision); directory(user,device,key);
         if (!backupHash.equals(backupHash(sourceFiles(user,device,key)))) throw bad("云备份已变化，稍后重新生成摘要","Cloud backups changed; regenerate the summary later");
         String resultSummary=bounded(summary,16000);
         boolean blocked=checkSummaries && generated && !passesCheck(user,blockedHash,resultSummary);
+        Instant savedAt=clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         MobileProjectSummary row=tx.execute(s -> {
             users.lockStorageOwner(user).orElseThrow();quota.requireCloudWrite(user);
             checkConsent(consents.lockByUserId(user).orElseThrow(),revision);
@@ -240,28 +267,113 @@ public class MobileAssistantService {
             current.setUserId(user);current.setDeviceId(device);current.setProjectKey(key);current.setProjectName(dir.getName());
             current.setSourceUpdatedAt(sourceDate);current.setSourceHash(blocked ? blockedHash : sourceHash);current.setBackupHash(backupHash);
             current.setContext(context);current.setSummary(blocked ? "" : resultSummary);current.setSourcesJson(encode(blocked ? List.of() : sources));
-            current.setStatus(blocked ? BLOCKED : "ready");current.setUpdatedAt(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));return summaries.saveAndFlush(current);
+            current.setStatus(blocked ? BLOCKED : "ready");current.setUpdatedAt(savedAt);clearFailureState(current);return summaries.saveAndFlush(current);
         });
         var result=publicSummaryView(user,row);requireRevision(user,revision);return result;
     }
 
-    /** Records a failed website-gateway attempt so unchanged 10-minute sync pushes do not keep calling the model (dev-board#3172). */
-    private void recordFailedSummary(Long user,long revision,String device,String key,String projectName,
-            String sourceDate,Instant sourceTime,String sourceHash,String backupHash,String context) {
+    private static void clearFailureState(MobileProjectSummary row) {
+        row.setFailedSourceHash(null);
+        row.setFailureKind(null);
+        row.setFailureAttempts(null);
+        row.setNextRetryAt(null);
+        row.setFailedBalance(null);
+    }
+
+    private static String classifySummaryFailure(Throwable failure) {
+        if (failure == null) return FAILURE_UNCERTAIN;
+        if (LlmErrorClassifier.isPayerBalance(failure)) return FAILURE_NO_CREDITS;
+        if (LlmErrorClassifier.isUnsentConnectionFailure(failure)) return FAILURE_BACKOFF;
+        LlmErrorClassifier.Kind kind = LlmErrorClassifier.classify(failure);
+        if (kind == LlmErrorClassifier.Kind.NETWORK_UNREACHABLE || kind == LlmErrorClassifier.Kind.RATE_LIMITED) {
+            return FAILURE_BACKOFF;
+        }
+        if (kind == LlmErrorClassifier.Kind.TRANSIENT && LlmErrorClassifier.isSurelyUncharged(failure)) {
+            return FAILURE_BACKOFF;
+        }
+        return FAILURE_UNCERTAIN;
+    }
+
+    private static Duration summaryBackoff(int attempts) {
+        int idx = Math.max(0, Math.min(attempts - 1, SUMMARY_BACKOFF_MINUTES.length - 1));
+        return Duration.ofMinutes(SUMMARY_BACKOFF_MINUTES[idx]);
+    }
+
+    private String balanceFingerprint(Long user) {
+        MobileBillingService billing = billingForSummary();
+        if (billing == null) return null;
         try {
+            var b = billing.balance(user);
+            if (b == null) return null;
+            Object member = b.billing() == null ? null : b.billing().get("bqtMember");
+            String points = member instanceof Map<?, ?> m
+                    ? Objects.toString(m.get("points"), Objects.toString(m.get("balanceCents"), ""))
+                    : "";
+            return b.balanceCents() + "|" + points;
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    private boolean shouldSkipDueToPriorFailure(Long user, MobileProjectSummary prior, String sourceHash, boolean forced, Instant now) {
+        if (forced) return false;
+        String recordedHash = prior.getFailedSourceHash() != null ? prior.getFailedSourceHash()
+                : (FAILED.equals(prior.getStatus()) ? prior.getSourceHash() : null);
+        if (!sourceHash.equals(recordedHash)) return false;
+        String kind = prior.getFailureKind();
+        if (FAILURE_BACKOFF.equals(kind)) {
+            return prior.getNextRetryAt() != null && now.isBefore(prior.getNextRetryAt());
+        }
+        if (FAILURE_NO_CREDITS.equals(kind)) {
+            if (prior.getFailedBalance() != null) {
+                String current = balanceFingerprint(user);
+                return current == null || current.equals(prior.getFailedBalance());
+            }
+            return prior.getNextRetryAt() != null && now.isBefore(prior.getNextRetryAt());
+        }
+        return true;
+    }
+
+    /**
+     * Records a failed website-gateway attempt (dev-board#3172):
+     * - Preserves any existing usable {@code ready} summary and its sources intact instead of clearing them.
+     * - Stores retry policy: uncertain failures pause until content changes; network/429 failures back off
+     *   exponentially; insufficient-balance failures wait until the user's balance changes.
+     */
+    private String recordFailedSummary(Long user,long revision,String device,String key,String projectName,
+            String sourceDate,Instant sourceTime,String sourceHash,String backupHash,String context,Throwable failure) {
+        String kind=classifySummaryFailure(failure);
+        try {
+            // Read balance outside the DB transaction / user lock to avoid outbound HTTP while holding locks.
+            String balance=FAILURE_NO_CREDITS.equals(kind) ? balanceFingerprint(user) : null;
+            Instant now=clock.instant();
             tx.executeWithoutResult(s -> {
                 users.lockStorageOwner(user).orElseThrow();quota.requireCloudWrite(user);
                 checkConsent(consents.lockByUserId(user).orElseThrow(),revision);
                 directory(user,device,key);
                 var current=summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key).orElseGet(MobileProjectSummary::new);
                 if(current.getSourceUpdatedAt()!=null && sourceTime.isBefore(Instant.parse(current.getSourceUpdatedAt()))) return;
-                current.setUserId(user);current.setDeviceId(device);current.setProjectKey(key);current.setProjectName(projectName);
-                current.setSourceUpdatedAt(sourceDate);current.setSourceHash(sourceHash);current.setBackupHash(backupHash);
-                current.setContext(context);current.setSummary("");current.setSourcesJson(encode(List.of()));
-                current.setStatus(FAILED);current.setUpdatedAt(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+                int attempts=sourceHash.equals(current.getFailedSourceHash()) && kind.equals(current.getFailureKind())
+                        ? (current.getFailureAttempts()==null ? 0 : current.getFailureAttempts())+1 : 1;
+                Instant nextRetry=(FAILURE_BACKOFF.equals(kind) || (FAILURE_NO_CREDITS.equals(kind) && balance==null))
+                        ? now.plus(summaryBackoff(attempts)) : null;
+                boolean preserveReady="ready".equals(current.getStatus())
+                        && current.getSummary()!=null && !current.getSummary().isBlank();
+                if (!preserveReady) {
+                    current.setUserId(user);current.setDeviceId(device);current.setProjectKey(key);current.setProjectName(projectName);
+                    current.setSourceUpdatedAt(sourceDate);current.setSourceHash(sourceHash);current.setBackupHash(backupHash);
+                    current.setContext(context);current.setSummary("");current.setSourcesJson(encode(List.of()));
+                    current.setStatus(FAILED);current.setUpdatedAt(now.truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+                }
+                current.setFailedSourceHash(sourceHash);
+                current.setFailureKind(kind);
+                current.setFailureAttempts(attempts);
+                current.setNextRetryAt(nextRetry);
+                current.setFailedBalance(balance);
                 summaries.saveAndFlush(current);
             });
         } catch (RuntimeException ignored) { /* Best-effort record; never hide the original model failure. */ }
+        return kind;
     }
 
     /** The check of every answer, for a summary too. A repeated push of the same material keeps one review ticket. */
@@ -296,10 +408,25 @@ public class MobileAssistantService {
         return stale(s,backupHash(sourceFiles(user,s.getDeviceId(),s.getProjectKey())));
     }
     /** A blocked or failed summary does not go stale with time: it keeps saying why there is none until the files change. */
-    private static boolean stale(MobileProjectSummary s,String fingerprint) {
+    private boolean stale(MobileProjectSummary s,String fingerprint) {
         return !s.getBackupHash().equals(fingerprint)
                 || !BLOCKED.equals(s.getStatus()) && !FAILED.equals(s.getStatus())
-                && Instant.parse(s.getSourceUpdatedAt()).isBefore(Instant.now().minus(Duration.ofHours(24)));
+                && Instant.parse(s.getSourceUpdatedAt()).isBefore(clock.instant().minus(Duration.ofHours(24)));
+    }
+    private static String failedSummaryNotice(String failureKind) {
+        if (FAILURE_NO_CREDITS.equals(failureKind)) {
+            return LangText.of(
+                    "这个项目的摘要上次因账户余额不足未生成，充值后同步时会自动重新生成。",
+                    "The previous summary for this project could not be generated due to insufficient balance. It will regenerate automatically on sync after you top up.");
+        }
+        if (FAILURE_BACKOFF.equals(failureKind)) {
+            return LangText.of(
+                    "这个项目的摘要上次生成失败，稍后同步时会自动重试。",
+                    "The previous summary generation for this project failed and will retry automatically on a later sync.");
+        }
+        return LangText.of(
+                "这个项目的摘要上次生成未完成，已暂停自动重试。项目资料更新后会重新生成。",
+                "The previous summary generation for this project did not finish, so automatic retries are paused. A new summary is generated when project materials change.");
     }
     private Map<String,Object> view(MobileProjectSummary s,boolean stale) {
         Map<String,Object> out=new LinkedHashMap<>();
@@ -307,8 +434,7 @@ public class MobileAssistantService {
         out.put("projectName",s.getProjectName());out.put("sourceUpdatedAt",s.getSourceUpdatedAt());
         out.put("updatedAt",s.getUpdatedAt().toString());out.put("status",stale ? "stale" : s.getStatus());out.put("summary",BLOCKED.equals(s.getStatus())
                 ? LangText.of("这个项目的摘要没有通过内容安全检查，所以没有显示，也没有保存。原文件不受影响，项目资料更新后会重新生成。","The summary of this project did not pass the safety check, so it is not shown and was not saved. Your files are not affected. A new summary is generated when the project materials change.")
-                : FAILED.equals(s.getStatus())
-                ? LangText.of("这个项目的摘要上次生成失败，已暂停自动重试。项目资料更新或手动重试后会重新生成。","The previous summary generation for this project failed, so automatic retries are paused. A new summary is generated when project materials change or when you retry manually.")
+                : FAILED.equals(s.getStatus()) ? failedSummaryNotice(s.getFailureKind())
                 : s.getSummary());
         out.put("sources",decode(s.getSourcesJson()));return out;
     }
