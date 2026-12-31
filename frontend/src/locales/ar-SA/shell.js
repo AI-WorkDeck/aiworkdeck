@@ -10,7 +10,7 @@ export default {
   "updatePreparingVerify": "جارٍ تحضير التحديث: التحقق من التوقيع (يستغرق عادةً بضع دقائق)…",
   "updateRestart": "أعد التشغيل للتحديث",
   "updateRestarting": "جارٍ الحفظ والتحضير لإعادة التشغيل…",
-  "updateWaitExtract": "جارٍ فك ضغط ملف مضغوط. حدّث بعد اكتماله.",
+  "updateWaitFiles": "جارٍ معالجة الملفات. حدّث بعد اكتمالها.",
   "updateDownloading": "جارٍ تنزيل التحديث",
   "updateProgress": "جارٍ تنزيل التحديث {percent}%",
   "updateFailed": "التحديث غير مكتمل",

@@ -10,7 +10,7 @@ export default {
   "updatePreparingVerify": "正在準備更新：驗證簽章（通常需要幾分鐘）…",
   "updateRestart": "重啟更新",
   "updateRestarting": "正在儲存並準備重啟…",
-  "updateWaitExtract": "正在解壓縮壓縮檔，完成後再更新",
+  "updateWaitFiles": "正在處理檔案，完成後再更新",
   "updateDownloading": "正在下載更新",
   "updateProgress": "正在下載更新 {percent}%",
   "updateFailed": "更新未完成",

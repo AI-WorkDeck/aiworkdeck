@@ -10,7 +10,7 @@ export default {
   "updatePreparingVerify": "Đang chuẩn bị cập nhật: xác minh chữ ký (thường mất vài phút)…",
   "updateRestart": "Khởi động lại để cập nhật",
   "updateRestarting": "Đang lưu và chuẩn bị khởi động lại…",
-  "updateWaitExtract": "Đang giải nén tệp nén. Hãy cập nhật sau khi hoàn tất.",
+  "updateWaitFiles": "Đang xử lý tệp. Hãy cập nhật sau khi hoàn tất.",
   "updateDownloading": "Đang tải bản cập nhật",
   "updateProgress": "Đang tải bản cập nhật {percent}%",
   "updateFailed": "Cập nhật chưa hoàn tất",

@@ -10,7 +10,7 @@ export default {
   "updatePreparingVerify": "アップデートを準備中：署名を検証しています（通常は数分かかります）…",
   "updateRestart": "再起動してアップデート",
   "updateRestarting": "保存して再起動の準備をしています…",
-  "updateWaitExtract": "圧縮ファイルを展開中です。完了後に更新してください。",
+  "updateWaitFiles": "ファイルを処理中です。完了後に更新してください。",
   "updateDownloading": "アップデートをダウンロード中",
   "updateProgress": "アップデートをダウンロード中 {percent}%",
   "updateFailed": "アップデート未完了",

@@ -93,6 +93,9 @@ public class LocalRootWatchService {
 
     private final Map<Long, WatchState> watchers = new ConcurrentHashMap<>();
     private final Map<Long, ScheduledFuture<?>> pending = new ConcurrentHashMap<>();
+    /** Projects whose pending reconcile registers files the app itself has just written. */
+    private final java.util.Set<Long> owed = ConcurrentHashMap.newKeySet();
+    private volatile boolean reconciling;
     private final AtomicBoolean startupScheduled = new AtomicBoolean();
     private volatile Future<?> startupTask;
     private volatile boolean closing;
@@ -330,6 +333,26 @@ public class LocalRootWatchService {
         }
     }
 
+    /** Registers what a finished request wrote into a watched folder without waiting for the file events. */
+    public void reconcileSoon(long projectId) {
+        WatchState state = watchers.get(projectId);
+        if (state == null) return;
+        synchronized (state) {
+            if (closing || state.deleted || !state.registered) return;
+            scheduleReconcile(projectId);
+            owed.add(projectId);
+        }
+    }
+
+    /**
+     * Whether files are being registered, or are about to be after {@link #reconcileSoon}. A reconcile that merely
+     * waits after some outside change does not count: a file that keeps changing would then keep this true for good.
+     */
+    public boolean isRegistering() {
+        // In this order: the task raises reconciling before it leaves pending.
+        return owed.stream().map(pending::get).anyMatch(f -> f != null && !f.isDone()) || reconciling;
+    }
+
     private void scheduleReconcile(long projectId) {
         WatchState state = watchers.computeIfAbsent(projectId, id -> new WatchState());
         synchronized (state) {
@@ -342,17 +365,22 @@ public class LocalRootWatchService {
             }
             long elapsedMs = TimeUnit.NANOSECONDS.toMillis(Math.max(0L, nowNanos - state.burstStartNanos));
             long delayMs = Math.max(0L, Math.min(DEBOUNCE_MILLIS, MAX_DEBOUNCE_MILLIS - elapsedMs));
-            ScheduledFuture<?> prev = pending.get(projectId);
-            if (prev != null) prev.cancel(false);
-            pending.put(projectId, executor.schedule(() -> {
+            ScheduledFuture<?> prev = pending.put(projectId, executor.schedule(() -> {
                 synchronized (state) {
                     if (closing || state.deleted || state.generation != generation
                             || state.reconcileGeneration != reconcileGeneration) return;
                     state.burstStartNanos = 0L;
+                    reconciling = true;
+                    owed.remove(projectId);
                     pending.remove(projectId);
                 }
                 try {
-                    LocalProjectService.ReconcileResult r = localProjectService.reconcileProject(projectId);
+                    LocalProjectService.ReconcileResult r;
+                    try {
+                        r = localProjectService.reconcileProject(projectId);
+                    } finally {
+                        reconciling = false;
+                    }
                     // 独立事务已提交、整轮对账结束后才通知，避免文件树读到搬移的中间态。
                     synchronized (state) {
                         if (closing || state.deleted || state.generation != generation) return;
@@ -367,6 +395,8 @@ public class LocalRootWatchService {
                     log.warn("对账失败: project={} ({})", projectId, e.getMessage());
                 }
             }, delayMs, TimeUnit.MILLISECONDS));
+            // Cancelled only once replaced, so that isRegistering() never finds the project without a live task.
+            if (prev != null) prev.cancel(false);
         }
     }
 

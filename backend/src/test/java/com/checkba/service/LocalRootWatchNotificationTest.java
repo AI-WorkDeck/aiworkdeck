@@ -146,4 +146,45 @@ class LocalRootWatchNotificationTest {
             service.shutdown();
         }
     }
+
+    /** The desktop does not restart for an update while this is true. */
+    @Test
+    void registeringLastsFromTheRequestUntilTheReconcileReturns(@TempDir Path root) throws Exception {
+        var projects = mock(LocalProjectService.class);
+        var service = new LocalRootWatchService(mock(ProjectRepository.class), projects, mock(LocalProjectFileChangeService.class));
+        var started = new java.util.concurrent.Semaphore(0);
+        var finish = new java.util.concurrent.Semaphore(0);
+        when(projects.reconcileProject(7L)).thenAnswer(call -> {
+            started.release();
+            assertTrue(finish.tryAcquire(5, TimeUnit.SECONDS));
+            throw new IllegalStateException("synthetic failure");
+        });
+        var executor = (java.util.concurrent.ScheduledExecutorService) ReflectionTestUtils.getField(service, "executor");
+        try {
+            service.reconcileSoon(7L);
+            assertFalse(service.isRegistering(), "a project without a watched folder owes nothing");
+            assertTrue(service.ensureWatch(7L, root.toString()));
+
+            ReflectionTestUtils.invokeMethod(service, "scheduleReconcile", 7L);
+            assertFalse(service.isRegistering(), "a file that keeps changing must not hold updates back for good");
+
+            service.reconcileSoon(7L);
+            assertTrue(service.isRegistering());
+            ReflectionTestUtils.invokeMethod(service, "scheduleReconcile", 7L);
+            assertTrue(service.isRegistering(), "a file event that restarts the wait does not cancel what is owed");
+            assertTrue(started.tryAcquire(3, TimeUnit.SECONDS));
+            assertTrue(service.isRegistering());
+            finish.release();
+            executor.submit(() -> {}).get(5, TimeUnit.SECONDS);
+            assertFalse(service.isRegistering(), "released even though the reconcile failed");
+
+            service.reconcileSoon(7L);
+            assertTrue(service.isRegistering());
+            service.stopWatch(7L);
+            assertFalse(service.isRegistering(), "a folder that is no longer watched owes nothing");
+        } finally {
+            finish.release(10);
+            service.shutdown();
+        }
+    }
 }
