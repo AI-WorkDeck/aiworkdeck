@@ -47,7 +47,7 @@ async function looks(bytes) {
     return [...run.matchAll(/<w:sym w:font="([^"]+)" w:char="(\w+)"\/>|<w:t(?: [^>]*)?>([^<]+)/g)].map(([, f, c, text]) => text ? [...text].map(shown).join('') : `<${f} ${parseInt(c, 16).toString(16).toUpperCase()}>`).join('')
   }).join('')
   const xml = await part('document')
-  // Each run with its font, and in brackets the one it had before a recorded change; Word opens no file that gives two.
+  // Each run with its font, and in brackets the one it had before a recorded change; Word shows the last of two.
   const fonts = [...xml.matchAll(/<w:r><w:rPr>((?:(?!<\/w:rPr>|<w:rPrChange[ >])[^])*)(?:<w:rPrChange[ >]((?:(?!<\/w:rPrChange>)[^])*)<\/w:rPrChange>)?<\/w:rPr><w:t(?: [^>]*)?>([^<]*)/g)].map(([, own, had = '', words]) => {
     const named = inner => [...inner.matchAll(/<w:rFonts [^>]*w:eastAsia="([^"]*)"/g)].map(([, f]) => f).join('+')
     return words + ':' + named(own) + (named(had) && `(${named(had)})`)

@@ -55,7 +55,7 @@ const signs = (inner, font) => SIGN_FONT.test(font) ? inner.replace(/<w:t(?:\s[^
 const fontIn = (properties = '') => properties.split('<w:rPrChange')[0].match(/<w:rFonts(?=\s)[^>]*\sw:ascii="([^"]+)"[^>]*\/>/) || []
 export const restoreSigns = xml => !xml.includes('w:customMarkFollows=') ? xml : ['footnote', 'endnote'].reduce((next, kind) =>
   next.replace(OWN_MARK(kind), (run, properties, reference, id, inner) => oneFont(run.slice(0, run.length - inner.length)) + signs(inner, fontIn(properties)[1])), xml)
-/** Of a sign the user has given another font the engine writes both, the user's first; Word reads no file that says so twice. */
+/** Of a sign the user has given another font the engine writes both, the user's first; Word shows the last. */
 const oneFont = run => run.replace(/(<w:rFonts\s[^>]*\/>)<w:rFonts\s[^>]*\/>/, '$1')
 
 /** Without the letters a mark of several characters leaves behind the note. */
