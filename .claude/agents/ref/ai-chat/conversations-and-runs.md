@@ -37,6 +37,7 @@
   - **点开一条历史 → 进工作台并打开它**：概览页 `reLaunch` 到工作台时带 `conversationId` query，工作台 `onLoad` 读到后调既有 `loadHistoryChat({ conversationId })`（`pages/project-overview/project-overview.vue:4729`）。那个方法内部要 `$refs.chatInterface.loadMessages(...)`，**必须在 mounted 且 AI 面板已渲染之后调**；它同时会清掉该会话的未读蓝点、并带竞态防护（快速切换时丢弃已不是当前会话的旧响应）。概览页本身**绝不内嵌 ChatInterface**——`loadHistoryChat` 是完整切换会话，会在用户还没进工作台时就抢占当前会话。
 - **跨案件的最近对话**：`GET /api/ai/conversations/recent?limit=6`（1–200，`controller/ai/RecentConversationsController.java`），左栏把多个案件的对话一次列出时用，别再逐案请求 `/api/ai/conversations`。
   - 只含本人的对话，范围是本人能看的案件加本人的临时项目；助理的隐藏项目、以客户身份参加的案件和专用流程的对话都不出现。
+  - 客户身份用 `ProjectMemberService.withoutClientProjects` 整批排除，排在查对话之前；不要在循环里逐案调 `isClient`，`RecentConversationsDatabaseTest` 限定了查询条数。
   - 每案先给 `limit` 条，置顶在前；在跑、等处理、出错和中断的不受条数限制，否则旧对话还在跑时列表上看不见。另报 `total`，界面据此写「还有 n 条」。
   - 未登录抛「请先登录」原字，不能换成双语文字，否则英文界面认不出是未登录。
   - 案件多时要查整批案件的消息，不要每几秒取一次整批；正在看的和在跑的案件单独取。

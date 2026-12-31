@@ -43,10 +43,11 @@ public class RecentConversationsController {
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) throw new IllegalArgumentException("请先登录");
-        List<Long> projectIds = projectService.getTaskVisibleProjects(userId).stream().map(Project::getId).toList();
+        // 先去掉客户身份的案件再查对话，那些案件的内容一条也不取
+        List<Long> projectIds = projectMemberService.withoutClientProjects(projectService.getTaskVisibleProjects(userId), userId)
+                .stream().map(Project::getId).toList();
         Map<Long, Map<String, Object>> found = projectAiMessageService.listRecentConversations(projectIds, userId,
                 Math.max(1, Math.min(limit, MAX_PER_PROJECT)), id -> PRESSING.contains(String.valueOf(agentRunStateService.statusName(id))));
-        found.keySet().removeIf(projectId -> projectMemberService.isClient(projectId, userId));
         for (Map<String, Object> project : found.values()) {
             for (Map<String, Object> row : rows(project)) {
                 row.put("runStatus", agentRunStateService.statusName(row.get("conversationId").toString()));
