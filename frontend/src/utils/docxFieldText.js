@@ -1,0 +1,290 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import JSZip from 'jszip'
+import { REPEATED } from './docxStuckLink.js'
+
+// Word fields the user has not touched keep the words of the file, on screen and
+// in the saved file (dev-board#3118).
+//
+// Writer recomputes fields while it opens, lays out and exports: a sum becomes
+// another number or "** error **", STYLEREF "reference source not found", a date
+// today's. It leaves a field it does not know alone, code and words, and ADDIN is
+// Word's own kind for that. So before the editor opens a file the code of such a
+// field gets the mark ADDIN awd in front, and saving takes the mark off. A save that
+// would leave a mark behind is refused: Word could never update that field again.
+//   ADDIN awd  CODE   the code itself
+//   ADDIN awdx DATA   a code with fields inside: its elements, base64
+//   ADDIN awdw DATA   the same with the result, for fields that show nothing, and
+//                     GOTOBUTTON, which Writer would drop; it is not shown meanwhile
+// On F9 the editor works out new words for awd fields (office_thread.js, updateHeldFields).
+// These stay live: page numbers follow the layout; references and captions are
+// kept by the editor (office_thread.js, holdingFieldTexts), so that following a
+// link and F9 still work; links, tables of contents and form fields are parts of
+// the document of their own.
+const LIVE = new Set(['PAGE', 'NUMPAGES', 'SECTION', 'SECTIONPAGES', 'REF', 'PAGEREF', 'NOTEREF', 'SEQ', 'HYPERLINK', 'TOC', 'TOA', 'INDEX', 'BIBLIOGRAPHY', 'FORMTEXT', 'FORMCHECKBOX', 'FORMDROPDOWN', 'ADDIN'])
+const REFERENCES = new Set(['REF', 'PAGEREF', 'NOTEREF'])
+const SILENT = new Set(['SET', 'ASK', 'GOTOBUTTON'])
+const PARTS = /^word\/(?:document|footnotes|endnotes|comments|header\d*|footer\d*)\.xml$/
+const encode = text => btoa(Array.from(new TextEncoder().encode(text), byte => String.fromCharCode(byte)).join(''))
+const decode = data => new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(data), c => c.charCodeAt(0)))
+
+// Elements between two marks can travel inside a code when they are plain runs
+// and closing and opening them again leaves the paragraph as it was.
+function portable(xml) {
+  let depth = 0, least = 0, starts = 0
+  for (const [tag, close, name, empty] of xml.replace(/<w:rPr>[\s\S]*?<\/w:rPr>/g, '').matchAll(/<(\/?)([^\s/>]+)[^>]*?(\/?)>/g)) {
+    if (!/^w:(?:r|rPr|t|delText|instrText|delInstrText|fldChar|fldSimple|tab|br|cr|sym|noBreakHyphen|softHyphen|proofErr|lastRenderedPageBreak|bookmarkStart|bookmarkEnd)$/.test(name) || /\sr:/.test(tag)) return false
+    if (name === 'w:bookmarkStart') starts++
+    if (name === 'w:bookmarkEnd') starts--
+    if (!empty) least = Math.min(least, depth += close ? -1 : 1)
+  }
+  return depth === 0 && least >= -1 && starts === 0
+}
+
+export function holdFieldText(xml, name) {
+  if (!/<w:(?:fldChar|fldSimple)\b/.test(xml)) return xml
+  const comment = name === 'word/comments.xml', open = [], edits = []
+  // Text between `from` and `to` is a field's result; `where` is just inside its first code element with more than spaces.
+  const decide = ({ code, where, start, inner, separate }, end) => {
+    if (where < 0) return
+    const type = (code.trim().match(/^(?:=|[^\s\\"=]+)/)?.[0] || '').toUpperCase()
+    const deleted = xml.startsWith('<w:delInstrText', start.at)
+    const carry = (to, kind) => {
+      const data = xml.slice(start.at, to)
+      if (portable(data)) edits.push([start.at, to, `<w:${deleted ? 'delI' : 'i'}nstrText xml:space="preserve"> ADDIN ${kind} ${encode(data)} </w:${deleted ? 'delI' : 'i'}nstrText>`])
+    }
+    if (SILENT.has(type)) return carry(end, 'awdw')
+    if (!type || separate < 0) return
+    const result = xml.slice(separate, end)
+    if (LIVE.has(type) && !(comment && type !== 'HYPERLINK' && type !== 'ADDIN') && !(REFERENCES.has(type) && /<\/w:p>/.test(result))) return
+    if (/<w:(?:object|drawing|pict)\b/.test(result)) return
+    if (inner) carry(separate, 'awdx')
+    else edits.push([where, where, xml[where] === ' ' ? ' ADDIN awd' : 'ADDIN awd '])
+  }
+  const tokens = /<w:fldChar\b[^>]*?w:fldCharType="(begin|separate|end)"[^>]*>|<w:(?:instrText|delInstrText)\b[^>]*?(?:\/>|>([^<]*)<)|<w:fldSimple\b([^>]*?\sw:instr=")([^"]*)"[^>]*?(\/?)>|<\/w:fldSimple>/g
+  for (let m; (m = tokens.exec(xml));) {
+    const field = open.at(-1), [token, kind, code, attributes, instruction, empty] = m
+    if (kind === 'begin' || attributes !== undefined) {
+      if (field && field.separate < 0) field.inner = true
+      if (empty) continue
+      const simple = attributes !== undefined
+      // A field inside another one's code belongs to that code.
+      open.push({ code: simple ? instruction.replaceAll('&quot;', '"') : '', where: simple ? m.index + '<w:fldSimple'.length + attributes.length : -1, start: {}, inner: false, separate: simple ? tokens.lastIndex : -1, within: field ? field.within || field.separate < 0 : false })
+    } else if (code !== undefined) {
+      if (!field || field.separate >= 0) continue
+      field.start.at ??= m.index
+      if (field.where < 0 && code.trim()) field.where = m.index + token.indexOf('>') + 1
+      field.code += code.replaceAll('&quot;', '"')
+    } else if (kind === 'separate') { if (field) field.separate = m.index }
+    else if (kind === 'end' || token === '</w:fldSimple>') {
+      if (field) { open.pop(); if (!field.within) decide(field, m.index) }
+    }
+  }
+  if (!edits.length) return xml
+  edits.sort((a, b) => a[0] - b[0])
+  let out = '', at = 0
+  for (const [from, to, value] of edits) {
+    if (from < at) continue // inside a field that is carried whole
+    out += xml.slice(at, from) + value
+    at = to
+  }
+  return out + xml.slice(at)
+}
+
+export function releaseFieldText(xml) {
+  return xml.replace(/(<w:fldSimple\b[^>]*?\sw:instr="\s*)ADDIN awd /g, '$1').replace(/<w:(instrText|delInstrText)\b([^>]*)>(\s*)ADDIN awd([xw]?) ([^<]*)<\/w:\1>((?:(?!<w:(?:fldChar|instrText|delInstrText)\b)[\s\S])*?<w:fldChar\b[^>]*?w:fldCharType="separate"[^>]*?(?:\/>|><\/w:fldChar>))?/g, (all, element, attributes, space, kind, data, rest = '') => {
+    if (!kind) return `<w:${element}${attributes}>${space}${data}</w:${element}>${rest}`
+    const deleted = element === 'delInstrText'
+    const own = decode(data.trim())
+      .replace(/(<\/?w:)(?:t|delText)(?=[\s/>])/g, deleted ? '$1delText' : '$1t')
+      .replace(/(<\/?w:)(?:instrText|delInstrText)(?=[\s/>])/g, deleted ? '$1delInstrText' : '$1instrText')
+      // Writer has numbered its bookmarks anew: keep clear of those.
+      .replace(/(<w:bookmark(?:Start|End)\b[^>]*?\sw:id=")(\d+)"/g, (match, before, id) => `${before}${1e7 + Number(id) % 1e7}"`)
+    // Writer gives every field a result part; one carried whole has its own.
+    return own + (kind === 'w' ? rest.replace(/<w:fldChar\b[^>]*>(?:<\/w:fldChar>)?$/, '') : rest)
+  })
+}
+
+async function rewriteParts(zip, bytes, rewrite) {
+  let changed = false
+  for (const entry of Object.values(zip.files)) {
+    if (!PARTS.test(entry.name)) continue
+    const xml = await entry.async('string'), next = rewrite(xml, entry.name)
+    if (next === xml) continue
+    zip.file(entry.name, next)
+    changed = true
+  }
+  return changed ? zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }) : bytes
+}
+
+/** The bytes for the editor. The very same bytes when there is nothing to hold, or the file is not a docx. */
+export async function holdFields(bytes) {
+  const head = bytes instanceof ArrayBuffer ? new Uint8Array(bytes, 0, Math.min(2, bytes.byteLength)) : bytes
+  if (head?.[0] !== 0x50 || head?.[1] !== 0x4b) return bytes
+  try {
+    const zip = await JSZip.loadAsync(bytes)
+    return zip.file('word/document.xml') ? await rewriteParts(zip, bytes, holdFieldText) : bytes
+  } catch (error) {
+    console.warn('[docx-fields] Opening without holding field texts:', error)
+    return bytes
+  }
+}
+
+/** The exported bytes without our marks; `zip` is their opened package and is brought along. Throws when a code cannot be read back or a mark is left. */
+export function releaseFields(zip, bytes) {
+  return rewriteParts(zip, bytes, xml => {
+    const own = releaseFieldText(xml)
+    if (/<w:(?:instrText|delInstrText)\b[^>]*>[^<]*ADDIN\s+awd|\sw:instr="[^"]*ADDIN\s+awd/.test(own)) throw Error('A field mark is left')
+    return own
+  })
+}
+
+// The same Writer defect in every other form (dev-board#3118). The field that
+// opens a link is finished only after the next run P has been written, so P's
+// words lie inside the field code, where no reader shows them, and the rest of
+// the field takes P's format and revision:
+//   link [W1 BEGIN [W2 P rest-of-field …   ->   link [W1 BEGIN rest-of-field] [W2 P …
+// Move only that rest back, give it BEGIN's format and W1's kind of text, and
+// close W1 (an insertion/deletion Writer left open). P, W2 and all that follows
+// stay as they are. P is one run of plain characters, the BEGIN of the next
+// field, or floating pictures and shapes (the rest then has the format of what
+// follows them). Anything else returns null or stays as it is, for the check to refuse.
+// A note mark, inline picture or formula as P is refused too: Writer then writes it
+// again with every following run, so moving the field alone would add copies.
+const FORMAT = String.raw`<w:rPr/>|<w:rPr>(?:(?!<w:rPrChange|</w:rPr>)[\s\S])*(?:<w:rPrChange\s(?:(?!</w:rPrChange>)[\s\S])*</w:rPrChange>)?</w:rPr>`
+const CHARACTERS = String.raw`<w:(?:t|delText)(?:\s[^>]*)?>[^<]*</w:(?:t|delText)>|<w:(?:t|tab|br|cr|noBreakHyphen|softHyphen|sym|ptab)(?:\s[^>]*)?/>`
+const fieldRun = content => new RegExp(`<w:r>(${FORMAT})?(?:${content})</w:r>`, 'y')
+const fieldChar = kind => fieldRun(`<w:fldChar w:fldCharType="${kind}"(?:/>|></w:fldChar>)`)
+const FIELD = {
+  link: /<w:hyperlink(?:\s[^>]*)?>/y,
+  change: /<w:(ins|del)\s[^>]*>/y,
+  anchor: /<w:(?:bookmarkStart|bookmarkEnd|commentRangeStart|commentRangeEnd)\s[^>]*\/>/y,
+  begin: fieldChar('begin'), separate: fieldChar('separate'), end: fieldChar('end'),
+  code: fieldRun(String.raw`(?:<w:(?:instrText|delInstrText)(?:\s[^>]*)?>[^<]*</w:(?:instrText|delInstrText)>|<w:tab/>)+`),
+  words: fieldRun(`(?:${CHARACTERS})+`),
+  result: fieldRun(`(?:${CHARACTERS})*`),
+  float: fieldRun(['<w:drawing><wp:anchor', '<mc:AlternateContent(?: [^>]*)?><mc:Choice [^>]*><w:drawing><wp:anchor']
+    .map((open, i) => String.raw`${open}\s(?:(?!<w:(?:r|p|fldChar)[\s/>]|<mc:AlternateContent[\s>]|</w:r>)[\s\S])*${['</w:drawing>', '</mc:AlternateContent>'][i]}`).join('|')),
+}
+export function repairFieldStart(xml, deadline = Date.now() + 1500) {
+  if (Date.now() >= deadline || xml.indexOf('xmlns:w=') !== xml.lastIndexOf('xmlns:w=') || !xml.includes('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"')) return null
+  let at = 0, copied = 0
+  const take = name => {
+    const pattern = FIELD[name]
+    pattern.lastIndex = at
+    const match = pattern.exec(xml)
+    if (match) at = pattern.lastIndex
+    return match
+  }
+  const pieces = []
+  for (let start = xml.indexOf('<w:hyperlink'); start >= 0; start = xml.indexOf('<w:hyperlink', start + 1)) {
+    if (Date.now() >= deadline) return null
+    at = start
+    if (!take('link')) continue
+    while (take('anchor'));
+    const outer = take('change')
+    while (take('anchor'));
+    const begin = take('begin')
+    if (!begin) continue
+    const head = at
+    while (take('anchor'));
+    const inner = take('change')
+    while (take('anchor'));
+    const next = take('begin')
+    const float = !next && !outer && !inner && take('float')
+    while (float && take('float'));
+    const words = next || float || take('words')
+    if (!words && (!outer || inner)) continue // already whole, or not this defect
+    const rest = at, parts = [take('code')]
+    if (!parts[0]) continue
+    for (let part; (part = take('code'));) parts.push(part)
+    const separate = take('separate')
+    if (separate) {
+      parts.push(separate)
+      for (let part; (part = take('result'));) parts.push(part)
+    }
+    parts.push(take('end'))
+    if (!parts.at(-1)) continue
+    const tail = at, format = parts[0][1] || '', field = xml.slice(rest, tail)
+    if (parts.some(part => (part[1] || '') !== format)) continue
+    REPEATED.lastIndex = at
+    if (float && REPEATED.test(xml)) continue
+    if (!float && words && format !== (words[1] || '').replace(/<w:rPrChange\s[\s\S]*<\/w:rPrChange>/, '')) continue
+    // Text inside a deletion has its own element names; a mix is not this defect.
+    if (inner?.[1] === 'del' ? /<w:(?:t|instrText)[\s>]/.test(field) : /<w:del(?:Text|InstrText)[\s>]/.test(field)) continue
+    if (next && !take('code')) continue
+    if (!words && !xml.startsWith('</w:hyperlink>', tail)) continue
+    const metadata = tag => tag[0].replace(/\s+w:id="\d+"/, '')
+    if (outer && outer[1] === inner?.[1] && metadata(outer) !== metadata(inner)) return null
+    // Writer may also have pulled the following link inside this one: its range is unknown.
+    const nested = xml.indexOf('<w:hyperlink', start + 1), close = xml.indexOf('</w:hyperlink>', start)
+    if (nested >= 0 && nested < close) return null
+    const moved = parts.map(part => part[0].replace(part[1] ? '<w:r>' + part[1] : '<w:r>', () => '<w:r>' + (begin[1] || ''))).join('')
+      .replace(/(<\/?w:)(?:t|delText)(?=[\s>])/g, outer?.[1] === 'del' ? '$1delText' : '$1t')
+      .replace(/(<\/?w:)(?:instrText|delInstrText)(?=[\s>])/g, outer?.[1] === 'del' ? '$1delInstrText' : '$1instrText')
+    pieces.push(xml.slice(copied, head), moved, outer ? `</w:${outer[1]}>` : '', xml.slice(head, rest))
+    copied = tail
+  }
+  if (!pieces.length || Date.now() >= deadline) return null
+  pieces.push(xml.slice(copied))
+  return pieces.join('')
+}
+
+// Document content between a field's begin and separate marks is invisible in
+// every reader. Whatever wrote it there, saving it loses words without a trace.
+// Only the innermost open field counts: a nested field's result is normal there.
+// A code may start with a field; it is the defect above only at the start of a link.
+// found() names each place by its code and the words in it, so that a save can
+// tell what it lost itself from what the opened file already had.
+const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+const CONTENT = new Set(['t', 'delText', 'sym', 'cr', 'noBreakHyphen', 'softHyphen', 'ptab', 'drawing', 'pict', 'object', 'footnoteReference', 'endnoteReference', 'commentReference'])
+export function fieldCodeCheck() {
+  let open = [], reading = '', link = false // link: nothing but its tag has been read
+  const lost = new Set()
+  const lose = (field, what) => { if (what) field.lost += '<' + what + '>'; lost.add(field) }
+  return {
+    found() {
+      const seen = new Map()
+      return [...lost].map(({ lost, code }) => {
+        const name = 'field:' + (lost + '|' + code).replace(/\s+/g, ''), count = (seen.get(name) || 0) + 1
+        seen.set(name, count)
+        // A copied field that starts with a field is as good as the first; lost words count each time.
+        return lost === '<field>' ? name : name + '#' + count
+      })
+    },
+    onText(text) {
+      const field = open.at(-1)
+      if (!reading || !field) return
+      if (reading === 'words') { if (field.state) field.lost += text; return }
+      for (let i = open.length - 1; i >= 0 && open[i].state; i--) open[i].code += text
+    },
+    onTag(tag) {
+      reading = ''
+      const field = open.at(-1) // state: 'new' (no instruction yet), 'code' or '' (result)
+      if (tag.uri !== WORD) {
+        if (tag.local === 'oMath' && field?.state) lose(field, 'oMath')
+        return
+      }
+      const name = tag.local
+      if (name === 'hyperlink') link = true
+      if (name === 'fldChar') {
+        const kind = Object.values(tag.attributes).find(a => a.local === 'fldCharType')?.value
+        if (kind === 'begin') {
+          if (field?.state === 'new' && field.link) lose(field, 'field')
+          open.push({ state: 'new', code: '', lost: '', link })
+          link = false
+        } else if (kind === 'separate' && field) field.state = ''
+        else if (kind === 'end') open.pop()
+      } else if (name === 'footnote' || name === 'endnote' || name === 'comment') open = [] // a field never spans two notes
+      else if (name === 'instrText' || name === 'delInstrText') {
+        reading = 'code'
+        if (field?.state) field.state = 'code'
+      } else if (CONTENT.has(name) || name === 'tab' || name === 'br') {
+        link = false
+        if (!field?.state || (!CONTENT.has(name) && field.state !== 'new')) return
+        reading = name === 't' || name === 'delText' ? 'words' : ''
+        lose(field, reading ? '' : name) // the words themselves come in onText
+      }
+    },
+  }
+}
