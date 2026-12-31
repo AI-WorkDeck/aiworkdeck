@@ -77,7 +77,7 @@ function api(req, res, url) {
   if (p === '/api/projects/42/search') return send({ totalMatches: 0, totalFiles: 2, results: FILES.filter((f) => f.id === 11 || f.id === 12).map((f) => ({ fileId: f.id, fileName: f.name, fileType: f.fileType, filePath: f.name, matchCount: 0, matches: [], tags: [] })) })
   if (p === '/api/projects/my') return send([PROJECT])
   if (p === '/api/desktop/startup-health') return res.writeHead(404).end() // no fast local content path
-  if (p === '/api/auth/me') return send({ id: 7, username: 'synthetic', role: 'USER' })
+  if (p === '/api/auth/me') return send({ code: 0, data: { id: 7, username: 'synthetic', role: 'USER' } }) // without it every file is read-only
   if (p === '/api/plugins/list') return send([{ ...JSON.parse(fs.readFileSync(path.join(searchPlugin, 'manifest.json'), 'utf8')), enabled: true }])
   if (p === '/api/plugins/market/list' || p === '/api/plugins/bundled') return send({ plugins: [], accountConnected: false })
   if (p.includes('/license/status')) return send({ mode: 'none', accountConnected: false })
@@ -191,15 +191,16 @@ try {
       if (OUT) await page.screenshot({ path: path.join(OUT, `fail-${failures.length}.png`) }).catch(() => {})
     }
   }
-  // type, then the text must be in `into` and every other open file unchanged
+  // type, then the text must be in `into` and every other file still open unchanged (the page keeps only a few editors alive)
   async function typed(into, others, { delay = 30 } = {}) {
     const before = {}
-    for (const n of others) before[n] = await text(n)
+    const alive = (n) => page.evaluate((f) => Object.values(window.__checkbaActiveOverviewVm._libreRefs || {}).some((e) => e?.file?.name === f && e.ready && e.executor), n)
+    for (const n of others) if (await alive(n)) before[n] = await text(n)
     const k = mark(), had = await keyboard()
     await page.keyboard.type(k, { delay })
     let now = ''
     await until('typed text', async () => (now = await text(into)).includes(k), 6000).catch(() => {})
-    for (const n of others) assert.equal(await text(n), before[n], `${n} is unchanged`)
+    for (const n of Object.keys(before)) if (await alive(n)) assert.equal(await text(n), before[n], `${n} is unchanged`)
     assert.ok(now.includes(k), `typed text reached ${into}; the keyboard was on: ${had}`)
   }
 
