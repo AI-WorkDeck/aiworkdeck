@@ -445,7 +445,7 @@ public final class LegalSourceCheck {
         Long n = null;
         try {
             String number = cn.hutool.json.JSONUtil.parseObj(argsJson).getStr("number", "").strip()
-                    .replaceAll("^第\\s*|\\s*条.*$", "").replaceAll("之.*$", "");
+                    .replaceAll("^第\\s*|\\s*条.*$", "").replaceAll("(?:之|\\.).*$", "");   // 「133.1」看第133条那一块
             n = ChineseNumerals.parse(number);
         } catch (RuntimeException e) {
             // 参数读不出来：看整段
@@ -508,13 +508,18 @@ public final class LegalSourceCheck {
             String title = args.getStr("title", "").replaceAll("[《》]", "").strip();
             String number = args.getStr("number", "").strip().replaceAll("^第|条$", "");
             if (!title.isEmpty() && !number.isEmpty()) {
-                // 只把本次实际查到的这一条记成法条出处，不把正文里偶然交叉引用的别条当成已查到（#2881）；正文里的利率/LPR仍保留
-                Doc queried = collect("《" + title + "》第" + number + "条", true);
+                // 只把本次实际查到的这一条记成法条出处，不把正文里偶然交叉引用的别条当成已查到（#2881）。
                 // 法名取回执里这一条自己的抬头（「《中华人民共和国民法典》第一千零八十二条」，录下的真实回执就这样写），
-                // 要与所查的法名对上；没写法名、写的是别的法，都不算出处，不拿请求参数补（#2924 r11 BLOCKING 1）
-                if (!queried.cites().isEmpty() && !returnedLawMatches(queried, number, output)) return null;
-                Doc body = collect(output, true);
-                return new Doc(queried.cites(), queried.laws(), queried.articles(), queried.ranges(), body.rates(), body.lpr(), true);
+                // 要与所查的法名对上；没写法名、写的是别的法，都不算出处，不拿请求参数补（#2924 r11 BLOCKING 1）。
+                // 所查的法名比不了（英文名没有对应的中文）、条号读不出来：分不清，不算出处（#2924 r12 BLOCKING 1、4）
+                String law = norm(title);
+                String key = queriedArticleKey(number);
+                if (ascii(law) || key == null) return null;
+                // 回执里有几条记录时只认法名与条号都对上的那一条，利率、LPR 也只从这一条里取（#2924 r12 BLOCKING 3）
+                String record = matchingRecord(law, key, output);
+                if (record == null || !requestedArticleHasText(argsJson, record)) return null;
+                Doc body = collect(record, true);
+                return new Doc(Set.of(law + "#" + key), Set.of(law), Set.of(key), Set.of(), body.rates(), body.lpr(), true);
             }
         } catch (RuntimeException e) {
             // 参数读不出来：只看结果正文
@@ -531,27 +536,50 @@ public final class LegalSourceCheck {
         return new Doc(records.cites(), Set.of(), records.articles(), records.ranges(), all.rates(), all.lpr(), false);
     }
 
-    /** 回执里「《法名》第N条」的抬头（N 为所查条号）。 */
+    /**
+     * 回执里一条记录的抬头「《法名》第N条」「《法名》第N条之一」：在一行开头（可带序号、【…】），紧跟在引号、JSON 里的 \\n 后面，或整份回执开头一个「查询结果：」这样的短标签之后。
+     * 正文中间顺带提到的「参照《民法典》第四十七条」不是抬头。
+     */
     private static final Pattern HEADED_LAW_ARTICLE = Pattern.compile(
-            "《([^《》\\n]{1,60})》[\\s　]*第\\s*([零〇一二三四五六七八九十百千万两0-9０-９]{1,8})\\s*条");
+            "(?m)(?:\\A[\\s　]*[^\\n《》：:。，,；;“”\"]{0,12}[：:][\\s　]*"
+                    + "|(?:^|(?<=[\"\\n]|\\\\n))[\\s　]*(?:\\d{1,3}[.、．)）]\\s*)?(?:【[^】\\n]{0,30}】)?[\\s　]*)《([^《》\\n]{1,60})》[\\s　]*"
+                    + "第\\s*([零〇一二三四五六七八九十百千万两0-9０-９]{1,8})\\s*条(?:\\s*之\\s*([一二三四五六七八九十0-9０-９]{1,3})(?![般些切定种个]))?");
+
+    private static final Pattern QUERIED_NUMBER = Pattern.compile(
+            "第?([零〇一二三四五六七八九十百千万两0-9]{1,12})条?(?:(?:之|\\.)([一二三四五六七八九十0-9]{1,3}))?条?");
+
+    /** 请求参数里的条号：「585」「第五百八十五条」→「585」；「133.1」「第133条之一」→「133.1」。读不出来返回 null。 */
+    static String queriedArticleKey(String number) {
+        if (number == null) return null;
+        Matcher m = QUERIED_NUMBER.matcher(fullWidthDigits(number).replaceAll("[\\s　]", ""));
+        if (!m.matches()) return null;
+        return articleKey(m.group(1), m.group(2));
+    }
+
+    /** 主条号与之几拼成「133.1」；之几是 0（「585.0」）当没有；之几不小于主条号、读不出来返回 null。 */
+    private static String articleKey(String main, String sub) {
+        int n = number(fullWidthDigits(main));
+        if (n == 0) return null;
+        if (sub == null) return String.valueOf(n);
+        String s = fullWidthDigits(sub);
+        if (s.matches("0+")) return String.valueOf(n);
+        int k = number(s);
+        return k > 0 && k < n ? n + "." + k : null;
+    }
 
     /**
-     * 单条查询的回执里，所查那一条前面写着的法名都与所查的法名是同一部（按 {@link #collect} 的归一）；一处都没写不算。
-     * {@code queried} 是按请求参数拼出的「《法名》第N条」。
+     * 单条查询的回执里法名（按 {@link #norm} 归一、{@link #sameLaw} 比较，英文名一概不认）与条号（之几也要一样）都对上的那一条记录：
+     * 从它的抬头到下一条记录的抬头。没有这样一条返回 null；别的记录写着同一条号、法名不同的，不影响这一条，也不取它的文字。
      */
-    static boolean returnedLawMatches(Doc queried, String number, String output) {
-        if (queried == null || queried.cites().isEmpty() || output == null) return false;
-        Long n = ChineseNumerals.parse(fullWidthDigits(number));
-        if (n == null) return false;
-        boolean named = false;
+    static String matchingRecord(String law, String key, String output) {
+        if (law == null || key == null || output == null || ascii(law)) return null;
+        int start = -1;
         for (Matcher m = HEADED_LAW_ARTICLE.matcher(output); m.find(); ) {
-            Long k = ChineseNumerals.parse(fullWidthDigits(m.group(2)));
-            if (k == null || k.longValue() != n.longValue()) continue;
-            Doc returned = collect("《" + m.group(1) + "》第" + n + "条", true);
-            if (!returned.cites().equals(queried.cites())) return false;
-            named = true;
+            if (start >= 0) return output.substring(start, m.start());
+            String named = norm(m.group(1));
+            if (key.equals(articleKey(m.group(2), m.group(3))) && !ascii(named) && sameLaw(law, named)) start = m.start();
         }
-        return named;
+        return start >= 0 ? output.substring(start) : null;
     }
 
     /** law_search 的语义检索（缺省）才给逐条记录；关键词检索（mode=keyword）给的是法规列表和片段。参数读不出来不算。 */

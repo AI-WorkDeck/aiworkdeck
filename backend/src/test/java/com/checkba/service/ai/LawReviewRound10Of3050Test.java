@@ -228,9 +228,15 @@ class LawReviewRound10Of3050Test {
         assertFalse(backed(A585, doc), String.valueOf(doc));
         assertFalse(backed(COMPANY_585, doc), String.valueOf(doc));
         assertMarkedUnverified(A585, "get_law_article", GET_CIVIL_585, HEADED_COMPANY_585);
-        // 抬头里两处都写了这一条、其中一处是别的法：同样不算
+    }
+
+    @Test
+    @DisplayName("回执里民法典这一条后面又接一条《公司法》的同号记录：民法典这一条照样算，公司法那条不算"
+            + "（#2924 r12 BLOCKING 3：r11 这里断言整份不算，把对的那一条也否了，改正）")
+    void matchingRecordStillCountsWhenAnotherLawWithTheSameNumberFollows() {
         var mixed = LegalSourceCheck.fromDatabase("get_law_article", GET_CIVIL_585, HEADED_CIVIL_585 + "\n" + HEADED_COMPANY_585);
-        assertFalse(backed(A585, mixed), String.valueOf(mixed));
+        assertTrue(backed(A585, mixed), String.valueOf(mixed));
+        assertFalse(backed(COMPANY_585, mixed), String.valueOf(mixed));
     }
 
     @Test

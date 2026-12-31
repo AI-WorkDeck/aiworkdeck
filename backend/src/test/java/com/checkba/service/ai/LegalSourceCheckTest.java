@@ -166,8 +166,10 @@ class LegalSourceCheckTest {
             assertNull(LegalSourceCheck.fromDatabase("get_law_article", args, none), none);
         }
         // 正文里偶然提到「会员积分不足」或金额「900001元」的真实法条/案例不能误判成法宝积分用完
+        // #2924 r12：单条查询的法名抬头要在一条记录的开头（正文中间顺带提到的不算），输入补上这一条的抬头，断言不变
         assertTrue(backed("《民法典》第585条", LegalSourceCheck.fromDatabase("get_law_article", args,
-                "案情：原告主张其会员积分不足无法兑换，请求赔偿900001元，本院援引《民法典》第五百八十五条予以酌减。")));
+                "《中华人民共和国民法典》第五百八十五条 当事人可以约定一方违约时应当支付一定数额的违约金。\n"
+                        + "案情：原告主张其会员积分不足无法兑换，请求赔偿900001元，本院援引《民法典》第五百八十五条予以酌减。")));
         for (String t : List.of("law_search", "get_law_article", "law_recognition", "case_search", "courtlistener_search", "mcp__legal__find")) assertTrue(LegalSourceCheck.isLegalDatabase(t), t);
         for (String t : List.of("search_web", "browse_url", "qichacha_query", "extract_file_text")) assertFalse(LegalSourceCheck.isLegalDatabase(t), t);
     }
