@@ -128,6 +128,7 @@ export default {
   "keepEditing": "Teruskan Menyunting",
   "pdfExporting": "Mengeksport PDF…",
   "pdfExported": "PDF dieksport: {name}",
+  "pdfHeaderPicturesNote": "(gambar dalam pengepala atau pengaki mungkin menutupi teks, sila semak PDF)",
   "pdfExportFailed": "Eksport PDF gagal: {reason}",
   "saveCopyAs": "Simpan Sebagai…",
   "savedCopyAs": "Salinan disimpan: {name} (fail projek masih belum dikemas kini)",
