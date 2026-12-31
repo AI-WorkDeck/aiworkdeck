@@ -17,6 +17,8 @@
           <text v-if="openFailed" class="libre-strip-text libre-strip-error">{{ $t('editor.openFailed.previewNotice', { code: openFailCode }) }}</text>
           <text v-else-if="stuck" class="libre-strip-text" role="status">{{ $t('editor.loadStalled') }}</text>
           <text v-else class="libre-strip-text">{{ bootStageText }} {{ Math.round(bootPct) }}% — {{ $t('editor.previewReadableHint') }}</text>
+          <!-- 引擎中途停掉、又没能重新打开（dev-board#3196）：磁盘上是几点的内容、哪些字可能没存进去 -->
+          <text v-if="engineLossText" class="libre-strip-text libre-strip-error" role="alert">{{ engineLossText }}</text>
           <!-- 预览显示时加载卡片是藏着的：装载卡住或判定打不开时，出路放在这一行上（dev-board#2545） -->
           <view v-if="stripReloadVisible" class="libre-loading-retry libre-strip-reload" @click="retryLoad">
             <text>{{ openFailed ? $t('editor.openFailed.retry') : $t('editor.reloadEditor') }}</text>
@@ -43,6 +45,7 @@
         </view>
         <text v-if="!passwordPromptVisible" class="libre-loading-error">{{ openFailCode === 'DOC_ENCRYPTED' ? $t('editor.openFailed.encryptedTitle') : (openFailLegacy && openFailCode === 'DOC_REJECTED' ? $t('editor.openFailed.legacyTitle') : $t('editor.openFailed.title')) }}</text>
         <text v-if="!passwordPromptVisible" class="libre-loading-dl">{{ $t('editor.openFailed.code', { code: openFailCode }) }}</text>
+        <text v-if="engineLossText" class="libre-loading-error" role="alert">{{ engineLossText }}</text>
         <view v-if="canReadOnlyPreview && openFailCode !== 'DOC_ENCRYPTED'" class="libre-loading-retry" @click="openReadOnlyPreview">
           <text>{{ $t('editor.openFailed.readOnlyPreview') }}</text>
         </view>
@@ -62,6 +65,7 @@
         <text class="libre-loading-name">{{ loadingTitle }}</text>
         <text class="libre-loading-error">{{ $t('editor.status.' + statusKey) }}</text>
         <text v-if="readRetryable" class="libre-loading-dl">{{ $t('editor.readFailed.autoRetry') }}</text>
+        <text v-if="engineLossText" class="libre-loading-error">{{ engineLossText }}</text>
         <view v-if="readRetryable" class="libre-loading-retry" @click="retryLoad">
           <text>{{ $t('editor.readFailed.retry') }}</text>
         </view>
@@ -89,6 +93,7 @@
         <!-- 引擎 boot 失败：说清楚原因，否则用户只看得到一根不动的进度条。 -->
         <text v-if="bootFailReason" class="libre-loading-error">{{ $t('editor.bootFailedHint', { reason: bootFailReason }) }}</text>
         <text v-if="chromeInitFailed" class="libre-loading-error">{{ $t('editor.toolbar.viewPrefsFailed') }}</text>
+        <text v-if="engineLossText" class="libre-loading-error" role="alert">{{ engineLossText }}</text>
         <!-- 同一阶段长时间无进展（大概率是下载/装载卡住）：给出可点的出路，
              而不是让用户对着一根不动的进度条干等。 -->
         <view v-if="stuck || chromeInitFailed" class="libre-loading-retry" @click="retryLoad">
@@ -345,6 +350,7 @@ import { alignProvenance, provenanceSummary } from '@/utils/provenanceAlign.js'
 import { localContentUrl, localContentCapability, observeLocalContentBackend, downloadLocalContent, createLocalContentSave, saveLocalContent, cancelLocalContent } from '@/utils/localContentProtocol.js'
 import { resolveDocumentSaveOperation } from '@/utils/checkpointSaveBarrier.js'
 import { runCommandById } from '@/utils/appMenuBridge.js'
+import { createTypingLedger } from '@/utils/unsavedTyping.js'
 
 let seq = 0
 
@@ -512,6 +518,8 @@ export default {
       assignmentDraftActive: false,
       // 引擎意外停止后已自动恢复：告诉用户恢复到了哪一刻、哪些改动没保存上（R-086）
       engineNotice: '',
+      // 引擎停掉、文件还没重新打开（dev-board#3196）：{ at 盘上内容的时间, unsaved 有改动没存上, unsure 可能少了最后几个字 }
+      engineLoss: null,
       // 原文件里有修订、打开后的文档里没有（dev-board#3136）：屏幕上的部分文字可能是已删除的内容
       revisionsNotShown: false,
       // 硬上限换引擎期间（dev-board#2174）：键盘在宿主的输入框里，记下的字换好后放回文档
@@ -738,6 +746,15 @@ export default {
       if (!this.previewReady || this.noWebGL || this.chromeInitFailed) return false
       return this.openFailed ? this.openFailCode !== 'DOC_ENCRYPTED' : this.stuck
     },
+    // 重新打开失败时说清楚：磁盘上是几点的内容、之后打的字可能没存进去、文件能关掉再打开（dev-board#3196）
+    engineLossText() {
+      const loss = this.engineLoss
+      if (!loss || !(this.stuck || this.openFailed || this.readFailed)) return ''
+      const parts = [loss.at ? this.$t('editor.engineReopenAt', { time: new Date(loss.at).toLocaleTimeString() }) : this.$t('editor.engineReopenDisk')]
+      if (loss.unsaved || loss.unsure) parts.push(this.$t(loss.unsaved ? 'editor.engineUnsavedLost' : 'editor.engineWordsUnsure'))
+      parts.push(this.$t('editor.engineReopenClose'))
+      return parts.join(/[。！？]$/.test(parts[0]) ? '' : ' ')
+    },
     // 读取失败（D2）：盖住空白原型画布，说清原因并给重试；本机服务恢复后自动重读。
     readFailed() {
       return isReadFailure(this.docLoadFailed, this.statusKey)
@@ -773,7 +790,7 @@ export default {
       if (this.readFailed) return true
       // 「仅桌面版可用」是终态（h5 预览等场景），不是加载中——不展示进度面板。
       // boot 失败是唯一保留面板的失败态：原因与重试按钮都只有这块地方能放。
-      if (this.statusKey === 'bootFailed') return !this.ready
+      if (this.statusKey === 'bootFailed' || (this.statusKey === 'initFailed' && this.engineLoss)) return !this.ready
       return !this.ready && !this.isError && this.statusKey !== 'desktopOnly'
     },
     loadingTitle() {
@@ -938,6 +955,7 @@ export default {
     clearTimeout(this._heapTimer)
     clearTimeout(this._heapWatchTimer)
     clearTimeout(this._ceilingGuardTimer)
+    clearTimeout(this._typingProbeTimer)
     this._provSeq = (this._provSeq || 0) + 1
     if (this._writingHost) { this._writingHost.destroy(); this._writingHost = null }
     if (this._inlineReviewHost) { this._inlineReviewHost.destroy(); this._inlineReviewHost = null }
@@ -1847,7 +1865,7 @@ export default {
       if (this.chromeInitFailed) { this.prepareInitialChrome(); return }
       this.stuck = false
       this._stageChangedAt = Date.now()
-      if (!this._endpointUp && this.statusKey === 'bootFailed') {
+      if (!this._endpointUp && (this.statusKey === 'bootFailed' || (this.statusKey === 'initFailed' && this.engineLoss))) {
         this.remountEditor()
         return
       }
@@ -1923,6 +1941,7 @@ export default {
         await this.mountEditor(info)
       } catch (e) {
         this.statusKey = 'initFailed'
+        if (this.engineLoss) this.stuck = true // say what is on disk and offer the retry
         this.appendLog('init failed: ' + (e && e.message ? e.message : e))
       }
     },
@@ -2068,6 +2087,7 @@ export default {
       // 表现就是「界面还在，命令全部石沉大海」——下一次装载撞 180s 超时，
       // 用户看到空白页。这里立刻重启引擎并重装当前文档。
       wv.addEventListener('render-process-gone', (e) => {
+        if (this.webviewEl !== wv) return // a late signal from the one already replaced
         const d = (e && e.details) || {}
         this.onGuestProcessGone(String(d.reason || (e && e.reason) || 'unknown'))
       })
@@ -2147,6 +2167,7 @@ export default {
             if (this._nativeSurface === owner && this.reviewOpen) this.reviewRefreshKey++
           }, 1000)
         } else if (msg.type === 'user-input') {
+          if (msg.edit) this.noteTyping()
           this._userInputSeq = (this._userInputSeq || 0) + 1 // every real input, including those inside the activity throttle
         } else if (msg.type === 'interaction') {
           this._lastInteractionAt = Date.now()
@@ -2213,7 +2234,10 @@ export default {
           this._imeComposing = !!msg.composing
           this._lastInteractionAt = Date.now()
           this._userInputSeq = (this._userInputSeq || 0) + 1
-          if (wasComposing && !this._imeComposing) this._imeEndedAt = this._lastInteractionAt // IME_END_COMMIT_GUARD_MS
+          if (wasComposing && !this._imeComposing) {
+            this._imeEndedAt = this._lastInteractionAt // IME_END_COMMIT_GUARD_MS
+            this.noteTyping()
+          }
           if (this._imeComposing) {
             this._imeComposingAt = this._lastInteractionAt
             this._imeCompositionSeq = (this._imeCompositionSeq || 0) + 1 // a save started before it never commits the cell
@@ -2584,10 +2608,54 @@ export default {
         ? this.$t('editor.engineRecoveredAt', { time: new Date(renewal.lastSavedAt).toLocaleTimeString() })
         : this.$t('editor.engineRecoveredDisk')]
       if (renewal.unsaved) parts.push(this.$t('editor.engineUnsavedLost'))
+      else if (renewal.unsure) parts.push(this.$t('editor.engineWordsUnsure'))
+      this._noticeLoss = { unsaved: !!renewal.unsaved, unsure: !!renewal.unsure }
+      this.engineLoss = null
       // 中日文句号后不加空格
       this.engineNotice = parts.join(/[。！？]$/.test(parts[0]) ? '' : ' ')
       // 硬上限换引擎途中引擎没了：记下的字接在提示后面，不丢
       if (this.memoryRenewing) await this.finishCeilingRenew(false)
+    },
+    // dev-board#3196: a key that may change the text reached the page. It counts as "may be missing" until a save that
+    // was exported after it lands, or the engine says it changed nothing (Backspace at the start of the document).
+    noteTyping() {
+      if (!this.ready || !this.file || this.docLoadFailed || this.canWrite === false || this.formatReadOnly) return
+      if (!this._typing) this._typing = createTypingLedger()
+      this._typing.typed()
+      clearTimeout(this._typingProbeTimer)
+      this._typingProbeTimer = setTimeout(() => this.probeTyping(), 1000)
+    },
+    // Only asks; it never marks the document unsaved. A change that is there is reported by the engine as before.
+    async probeTyping() {
+      const typing = this._typing, executor = this.executor
+      if (!typing?.unsure() || !executor || this.dirty || this.saving || this._imeComposing || this._calcCellEditLive) return
+      const seq = typing.seq()
+      let r = null
+      try { r = await executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: false }, { background: true, timeoutMs: 5000 }) } catch (e) { /* stays unsure */ }
+      if (r?.success === true && r.settled === true && r.changed === false && !this.dirty && !this.saving && this.executor === executor) typing.confirm(seq)
+    },
+    // Nothing of the engine that stopped belongs to the document opened again: no retry, no failed or unconfirmed
+    // save, no pending upload. A save still on its way sees _crashSeq move and leaves the new document's state alone.
+    dropSaveStateOfLostEngine() {
+      this._crashSeq = (this._crashSeq || 0) + 1
+      clearTimeout(this._saveTimer); clearTimeout(this._saveRetryTimer); clearTimeout(this._slowSaveTimer)
+      this._saveTimer = null
+      this._saveRetryTimer = null
+      this.saveRetryDelaySec = 0
+      this._saveRetryKind = null
+      this._saveRetryAttempt = 0
+      this._savePaused = !!this._saveDiscarded
+      this._savePending = false
+      this._dirtySince = 0
+      this._exportUnsettled = false
+      this._latestMismatch = false
+      this.latestUnsaved = false
+      this.saveUnconfirmed = false
+      this.localSaveReason = null
+      this.backendFailedUpload = null
+      this.versionSaveBusy = false
+      this._localContentPending = null
+      this._saveSessionId = null
     },
     // webview 的渲染进程没了（被系统回收 / OOM / 崩溃）。引擎连同文档一起消失，
     // 界面上却什么都看不出来——不重启的话下一条命令要等到 relay 超时才报错。
@@ -2596,19 +2664,39 @@ export default {
     async onGuestProcessGone(reason) {
       // Even a second crash must settle pending commands before restart throttling.
       if (this.executor && typeof this.executor.dispose === 'function') this.executor.dispose()
-      // 崩溃风暴防抖：起不来的引擎会连着 gone 好几次，别陷进重启循环。
+      // 重装后告诉用户恢复到了哪一刻、有没有没保存上的改动（不能静默丢改动）。
+      // 说不准最后打的字是否都在文件里，就按可能少了说；上一次停掉时少的字，还没让用户看过的也要接着说（dev-board#3196）。
+      const last = this._lastViewPosition
+      const prev = this._engineRenewal?.kind === 'crashed' ? this._engineRenewal : this.engineNotice ? this._noticeLoss : null
+      const unsaved = !!this.dirty || !!prev?.unsaved
+      const unsure = !unsaved && !!(this.saving || this._typing?.unsure() || this.latestUnsaved || this.saveUnconfirmed || this._imeComposing ||
+        this.calcCellEditing || this._calcCellEditLive || prev?.unsure)
+      this._engineRenewal = { kind: 'crashed', unsaved, unsure, lastSavedAt: this._savedContentAt || this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
+        position: last && this.file && last.fileId === this.file.id ? last.position : null }
+      this.engineLoss = { unsaved, unsure, at: this._engineRenewal.lastSavedAt }
+      if (unsaved || unsure) this.savedThisSession = false // nothing says "saved" over words that may be missing
+      this._typing = null
+      // 崩溃风暴防抖：起不来的引擎会连着 gone 好几次，别陷进重启循环。停在可重试的面板上，不留一块不会动的画面。
       if (this._guestGoneAt && Date.now() - this._guestGoneAt < 10000) {
         this.appendLog('render-process-gone 再次发生（10s 内），不再重启：' + reason)
+        this.dirty = false
+        this.dropSaveStateOfLostEngine?.()
+        this._docLoadSeq = (this._docLoadSeq || 0) + 1
+        this._loadInFlight = null
+        clearInterval(this._bootTimer)
+        this._endpointUp = false
+        this.ready = false
+        this.chromeInitialized = false
+        this.docLoadFailed = false
+        this.statusKey = 'bootFailed'
+        this.stuck = true
         return
       }
       this._guestGoneAt = Date.now()
-      // 重装后告诉用户恢复到了哪一刻、有没有没保存上的改动（不能静默丢改动）。
-      const last = this._lastViewPosition
-      this._engineRenewal = { kind: 'crashed', unsaved: !!this.dirty || !!this.saving, lastSavedAt: this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
-        position: last && this.file && last.fileId === this.file.id ? last.position : null }
       this.appendLog('render-process-gone（' + reason + '）→ 重启引擎并重装当前文档')
       // 进程里的文档已经没了：脏标记与预取字节都作废，保存闸等重装结果说话。
       this.dirty = false
+      this.dropSaveStateOfLostEngine?.()
       this.docLoadFailed = false
       this._bytesPromise = null
       this.dlLoaded = 0
@@ -3656,7 +3744,9 @@ export default {
       const inputSeq = this._userInputSeq || 0
       this.dirty = false
       this._dirtySince = 0
+      const crashSeq = this._crashSeq || 0
       const ok = await this.saveDocument({ trackSnapshot: true, allowQuestion: false })
+      if ((this._crashSeq || 0) !== crashSeq) { if (this.dirty) this.scheduleAutoSave(); return } // the engine stopped: this was the old document
       // user-input 也包括滚动和选格；序号变化时先复核，只有 cell-edit 才显示单元格编辑提示。
       if (ok && this.docKind === 'calc' && (this._userInputSeq || 0) !== inputSeq && !this._calcCellEditLive) {
         this.dirty = true
@@ -3886,7 +3976,9 @@ export default {
       if (this.dirty) {
         this.dirty = false
         this._dirtySince = 0
+        const crashSeq = this._crashSeq || 0
         const ok = await this.saveDocument({ trackSnapshot: true, allowQuestion })
+        if ((this._crashSeq || 0) !== crashSeq) return false // the engine stopped: this was the old document
         if (!ok && !this._saveDiscarded && this._savePending) {
           this.dirty = true
           // 已落盘的其它改动保留；final 没等到的单元格输入仍按未保存处理，让关闭方弹出放弃确认。
@@ -4183,6 +4275,10 @@ export default {
       let officeExport = null, officeInputCheck = null, officeInputKind = null, officeCounted = false
       const inputRecorder = this._inputRecorder
       let inputRevision = 0
+      const typing = this._typing
+      let typedSeq = 0, contentAt = 0
+      const crashSeq = this._crashSeq || 0
+      const engineLost = () => (this._crashSeq || 0) !== crashSeq
       this.backendFailedUpload = null
       this.versionSaveBusy = false
       this.localSaveReason = null
@@ -4218,6 +4314,8 @@ export default {
         const tExp = Date.now()
         const exportOnce = async () => {
           inputRevision = inputRecorder?.snapshot() || 0
+          typedSeq = typing?.seq() || 0
+          contentAt = Date.now()
           const params = { name, fileType: f.fileType }
           if (trackSnapshot) {
             params.saveSnapshotId = this._saveSnapshotSeq = (this._saveSnapshotSeq || 0) + 1
@@ -4256,7 +4354,7 @@ export default {
         if (check === 'missing') {
           this._latestMismatch = true
           this.appendLog('save check: the latest input is missing from the export; exporting again')
-          if (this._reloading || this._saveDiscarded) return false
+          if (this._reloading || this._saveDiscarded || engineLost()) return false
           ;({ res, bytes: u8 } = await exportOnce())
           check = await checkOf(res)
         }
@@ -4331,12 +4429,16 @@ export default {
           }
         }
         safeToOverwrite = true
+        if (engineLost()) return false // written, but the document opened again is not the one that was written
         // Not counted: the last baseline stays until these bytes have been counted. After a question about revisions or
         // comments it does not: the user may have accepted a loss, which the old number would let through once more.
         if (officeCounted || this._officeLossAsked) this._officeModelBaseline = res.officeFeatures || null
         this._officeLossAsked = false
         this.countOfficeBaseline(officeCounted ? null : edit)
         inputRecorder?.saved(inputRevision, check)
+        if (check === 'ok' || check === 'none') typing?.confirm(typedSeq)
+        this._savedContentAt = contentAt
+        this._noticeLoss = null // the words typed below that notice are saved: a later stop does not say it again
         this._savedOnce = true
         this.officeLossWaiting = false
         this.officeRecoveryError = ''
@@ -4374,6 +4476,11 @@ export default {
         this.scheduleProvenanceReload()
         return true
       } catch (e) {
+        if (engineLost()) {
+          if (e?.saveNotPublished === true || (e?.operationFinished === true && e.operationId === this._localContentPending?.operationId)) safeToOverwrite = true
+          this.appendLog('save aborted: document engine stopped')
+          return false
+        }
         // 引擎已经停了（R-086 OOM 中止）：换引擎恢复接管全部状态，这笔不落 saveFailed、也不排重试，
         // 否则恢复期间状态栏会闪「保存失败」、重试还会去导一台新引擎里的旧内容。
         if (e?.code === 'EDITOR_ENGINE_FAILED' || (e?.code === 'EDITOR_DISPOSED' && this._engineRenewal)) {
@@ -4456,7 +4563,7 @@ export default {
         this.saving = false
         clearTimeout(this._slowSaveTimer)
         // 只收回自己挂上去的「保存中…」；失败态是 catch 里刚设的，必须留着
-        if (this.statusKey === 'saving') this.statusKey = prevStatusKey
+        if (this.statusKey === 'saving' && !engineLost()) this.statusKey = prevStatusKey
       }
     },
     async uploadPendingLocalContent(pending) {
