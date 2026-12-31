@@ -28,6 +28,8 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -42,8 +44,11 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
@@ -62,8 +67,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:mobile-media-repeat;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1",
-        "security.local-mode=false",
-        "storage.local.root-path=${java.io.tmpdir}/mobile-media-repeat-store"
+        "security.local-mode=false"
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("desktop")
@@ -79,10 +83,15 @@ class MobileMediaRepeatTest {
     @Autowired ProjectRepoService repo;
     @Autowired WorkSessionService work;
     @Autowired PlatformTransactionManager transactions;
-    @Autowired org.springframework.core.env.Environment env;
     @SpyBean ChatModelFactory models;
     @SpyBean com.checkba.service.mobile.MobileBillingService billing;
     @MockBean WebTools webTools;
+
+    /** A new folder each run: project ids start over with the database, and a repository left by an earlier run is refused. */
+    private static final Path STORE = Path.of("target", "mobile-media-repeat-" + UUID.randomUUID()).toAbsolutePath();
+
+    @DynamicPropertySource
+    static void store(DynamicPropertyRegistry registry) { registry.add("storage.local.root-path", STORE::toString); }
 
     private static final AtomicInteger ADDRESSES = new AtomicInteger();
     private final AtomicInteger asked = new AtomicInteger();
@@ -179,10 +188,18 @@ class MobileMediaRepeatTest {
     }
 
     private long blobs(String name) throws IOException {
-        Path root = Path.of(env.getRequiredProperty("storage.local.root-path"));
-        try (var all = Files.walk(root)) {
-            return all.filter(Files::isRegularFile).filter(p -> p.toString().contains(name)).count();
-        }
+        AtomicInteger found = new AtomicInteger();
+        Files.walkFileTree(STORE, new SimpleFileVisitor<>() {
+            // Version repositories are written in the background; their temporary files come and go.
+            @Override public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                return dir.getFileName().toString().endsWith(".git") ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+            }
+            @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                if (file.toString().contains(name)) found.incrementAndGet();
+                return FileVisitResult.CONTINUE;
+            }
+        });
+        return found.get();
     }
 
     private int versions(String project) {
