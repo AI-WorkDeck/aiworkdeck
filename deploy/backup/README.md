@@ -8,8 +8,10 @@
 | `awd-inc-backup.py` | 备份、恢复、核对、查规则、量过期延迟 |
 | `awd-inc-backup-db.sh` | 导出 PostgreSQL 和官网 SQLite 快照，由备份脚本先调用 |
 | `awd-inc-backup.service`、`.timer` | 每晚北京 04:30 |
+| `awd-inc-backup-alert.py`、`.service` | 备份失败时发邮件和短信，由备份服务的 `OnFailure` 触发 |
+| `offsite-alert/` | 旧备份的告警改后的文件，附写入和还原步骤 |
 | `config.example.json` | 配置样例。真实目录和桶名不进仓库 |
-| `fake_oss.py`、`awd-inc-backup_test.py` | 测试 |
+| `fake_oss.py`、`awd-inc-backup_test.py`、`awd-inc-backup-alert_test.py` | 测试 |
 
 ## 不能改的几条
 
@@ -27,6 +29,7 @@
 - **读三次都在变的文件，算备份失败**，文件名记在 `state_dir` 的 `unsettled-file.txt`，日志里不写。确实一直在写、写坏一点也无妨的（如日志），在该来源的 `allow_unstable` 里写明路径，写法同 `exclude`；放行的个数记进 `DONE`，`verify` 每天告警。超过 100 MiB 的不放行。
 - **正在用的 SQLite 库（连同 `-wal`、`-shm`）必须写进 `exclude`，另走快照。** 主文件和 `-wal` 分开读，各自读得稳，合起来也可能是坏的，脚本查不出来。官网的 `data/` 下有两个：`awd.db` 有每晚快照；`appstore-sandbox.sqlite`（App Store 沙盒测试购买记录）没有快照，排除后就不在备份里。
 - **`verify` 出的超期清单只给本脚本写的对象标 `yes`。** 目录里有不认识的对象，或快照文件被改写过，整份清单都标 `NO`。
+- **告警里不放日志。** 日志里有数据库名，同机还有其他项目。邮件只写主机、服务名、时间、退出码和查看命令；短信模板只有名称和时间两处可填，写不下主机和退出码。
 - **脚本不删桶里任何东西。** 没人用的内容不再续期，自己到期。
 - `manifest.json` 有文件名，不出本站。站外只读 `blobs.idx` 和 `DONE`。
 
@@ -63,6 +66,14 @@ $T verify  --config C --overdue-out 超期.tsv     # 在服务器之外跑，每
 5. 用应用的账号连一次，各表行数和 `pg-库名.rows` 对上，再做下一节。
 
 角色清单包括：`PG_ROLES` 写明的账号、库和对象的所有者、被授权的角色、在这些库里有单独设置的角色，以及它们的成员。
+
+## 失败告警
+
+`awd-inc-backup-alert.py` 装在 `/opt/aiworkdeck/ops/`，用服务器上已有的 `/usr/local/sbin/site-probe.py` 发送，收件人和密钥都沿用它的配置。
+每个通道的结果写进告警自己的日志（`journalctl -u awd-inc-backup-alert`），`FAILED` 就是没发出去；有一个没发出去，告警服务就显示失败。一个通道出错不影响另一个。
+启用备份之前先跑一次 `python3 -I /opt/aiworkdeck/ops/awd-inc-backup-alert.py --test`，它真发一封测试邮件，不发短信。
+
+服务器断电、定时器没启用时不会有这个告警，要靠站外每天的 `verify`。
 
 ## 恢复数据库之后：先补做注销，再开放（dev-board#2715）
 
@@ -148,6 +159,8 @@ $T lag report  --config C
 
 ```bash
 python3 -I deploy/backup/awd-inc-backup_test.py
+python3 -I deploy/backup/awd-inc-backup-alert_test.py
 ```
 
 超过 5 GB 的文件要加 `AWD_BACKUP_TEST_LARGE=1`，数据库导出要加 `AWD_BACKUP_TEST_PG=1`，CI 两样都跑。
+CI 还用 `AWD_BACKUP_TEST_SYSTEMD=1` 在真的 systemd 下让备份失败，看告警有没有发出。它会往 `/etc`、`/opt` 写文件，只在用完就扔的机器上跑。
