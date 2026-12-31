@@ -135,7 +135,7 @@ LibreOfficePdfConverter 2
 LocalCoreContentHttp 3
 LocalCoreContentService 9
 LocalCoreStore 2
-LocalFileStorageService 3
+LocalFileStorageService 4
 LocalProjectService 7
 LocalVersionObjectStore 11
 MatterArchiveController 1
@@ -150,7 +150,7 @@ OfficeSaveGuard 2
 PendingMergeStore 1
 PendingOfficeDraftStore 5
 ProjectFileCleanCopyService 1
-ProjectFileContentService 10
+ProjectFileContentService 11
 ProjectFilePdfLocateController 1
 ProjectFilePdfService 3
 ProjectObjectTransferService 5
@@ -168,6 +168,7 @@ ScratchTransferService 2
 SensitiveOoxml 1
 SensitiveService 4
 # ShareholderMeetingService compares the bytes of two files to see whether the copy in the workpaper folder is the same one; the AI is given the file id and name.
+# LocalFileStorageService and ProjectFileContentService compare the bytes of a stored file with the blank templates, and with the file being uploaded over it, to see whether the upload replaces anything; only yes or no comes out, and it only decides whether the save check runs.
 ShareholderMeetingService 1 checked
 StorageLocationService 6
 UserController 1
