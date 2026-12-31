@@ -420,7 +420,7 @@ export default {
 .firm-line-row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 18px; }
 .firm-line-row > :first-child { flex: 1; min-width: 0; }
 .firm-assistant-time { flex: none; color: var(--awd-text-3); font-size: var(--awd-panel-fs-meta); }
-.firm-assistant-name, .firm-assistant-line, .firm-matter-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.firm-assistant-name, .firm-assistant-line, .firm-matter-name { text-align: match-parent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .firm-assistant-name { font-weight: 500; }
 .firm-assistant-line { color: var(--awd-text-2); font-size: var(--awd-panel-fs); }
 .firm-count { flex: none; min-width: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--awd-accent); color: var(--awd-text-on-accent); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
@@ -457,7 +457,7 @@ export default {
 .firm-rename { flex: 1; min-width: 0; width: 0; height: 26px; margin-inline-start: -7px; padding: 0 6px; box-sizing: border-box; border: 1px solid var(--awd-accent); border-radius: var(--awd-radius-sm); outline: none; background: var(--awd-surface); color: var(--awd-text); font: inherit; user-select: text; }
 .firm-chat.is-beside { background: var(--awd-surface-2); }
 .firm-chat-mark { flex: none; display: grid; place-items: center; width: 12px; height: 18px; }
-.firm-chat-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 18px; }
+.firm-chat-title { flex: 1; min-width: 0; text-align: match-parent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 18px; }
 .firm-chat.is-unread .firm-chat-title { font-weight: 600; }
 .firm-chat-side { flex: none; color: var(--awd-text-3); font-size: var(--awd-panel-fs-meta); line-height: 18px; white-space: nowrap; }
 .firm-chat-side.is-waiting { color: var(--awd-gold-text); }
