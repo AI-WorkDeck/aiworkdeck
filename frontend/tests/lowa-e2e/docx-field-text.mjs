@@ -278,6 +278,38 @@ try {
     must((await call('load_document', { name: 't.' + type, bytes: blank })).success, 'not opened')
     must((await call('ui_command', { name: 'update_fields' })).skipped, 'not skipped')
   })
+  // ---- a save says which totals have not followed the user's change ----
+  const priced = table([[text('甲'), text('100')], [text('乙'), text('200')], [text('合计'), field('=SUM(ABOVE)', '300')]])
+  const stale = async () => {
+    const result = await call('export_document', { name: 't.docx', fileType: 'docx', saveSnapshotId: ++snapshots })
+    must(result.success, 'not saved')
+    return result.staleTotals
+  }
+  let snapshots = 0
+  const totals = {
+    'the price changed': [priced, ['200', '500'], [{ table: 1, shown: '300', value: '600' }]],
+    'other words in the table changed': [priced, ['乙', '丙'], []],
+    'words outside the table changed': [priced, ['别的段落', '改过的段落'], []],
+    'the file came with a total that is not right': [table([[text('甲'), text('100')], [text('合计'), field('=SUM(ABOVE)', '301')]]), ['别的段落', '改过的段落'], []],
+    'a total of totals, in the second table': [priced + p(text('中间')) + table([[text('单价'), text('70')], [text('小计'), field('=SUM(B1)', '70')], [text('合计'), field('=B2', '70')]]), ['70', '80'], [{ table: 2, shown: '70', value: '80' }, { table: 2, shown: '70', value: '80' }]],
+    'a formula the editor cannot work out': [table([[text('甲'), text('100')], [text('合计'), field('=ROUND(B1,0)', '100')]]), ['100', '500'], [{ table: 1, shown: '100', value: '' }]],
+    'a formula the editor cannot work out, other words changed': [table([[text('甲'), text('100')], [text('合计'), field('=ROUND(B1,0)', '100')]]), ['甲', '乙'], []],
+  }
+  for (const [name, [body, [from, to], expected]] of Object.entries(totals)) await check('totals that did not follow, as a save tells: ' + name, async () => {
+    await open(await docx(body + other))
+    same(await stale(), [], 'before the change')
+    await change(from, to)
+    same(await stale(), expected, 'after the change')
+  })
+  await check('totals that did not follow, as a save tells: none after F9; nothing for a copy or a file without formulas', async () => {
+    await open(await docx(priced + other))
+    await change('200', '500')
+    same((await call('export_document', { name: 't.docx', fileType: 'docx' })).staleTotals, undefined, 'a copy')
+    await f9(all)
+    same(await stale(), [], 'after F9')
+    await open(await docx(other))
+    same(await stale(), undefined, 'no formulas')
+  })
   await check('F9 on one reference after another: every undo takes back its own', async () => {
     await open(await mixed())
     await find('手打编号：')

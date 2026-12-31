@@ -98,6 +98,8 @@ export default {
   "engineOptimizingHint": "Continue digitando aqui; o texto será inserido no documento ao terminar.",
   "engineTypedNotInserted": "O texto digitado durante a otimização da memória não pôde ser inserido no documento. Copie-o daqui: {text}",
   "revisionsNotShown": "Não foi possível exibir algumas alterações controladas deste arquivo. Parte do texto na tela pode já ter sido excluída. Considere o que aparece no Word ou no WPS.",
+  "staleTotals": "Um total calculado por fórmula nesta tabela não foi atualizado. Confira e corrija manualmente.",
+  "staleTotalsItem": "Tabela {table}: consta {shown}; pelos números atuais, deveria ser {value}.",
   "linkPreviewTitle": "Pré-visualização do link",
   "linkPreviewUnavailable": "Não é possível pré-visualizar esta referência. Sua posição de leitura foi mantida.",
   "linkPreviewTruncated": "Trecho truncado",

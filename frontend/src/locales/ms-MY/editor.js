@@ -98,6 +98,8 @@ export default {
   "engineOptimizingHint": "Teruskan menaip di sini; teks akan dimasukkan ke dalam dokumen apabila selesai.",
   "engineTypedNotInserted": "Teks yang ditaip semasa memori dioptimumkan tidak dapat dimasukkan ke dalam dokumen. Salin dari sini: {text}",
   "revisionsNotShown": "Sebahagian perubahan yang dijejak dalam fail ini tidak dapat dipaparkan. Sebahagian teks pada skrin mungkin telah dipadamkan. Rujuk paparan dalam Word atau WPS.",
+  "staleTotals": "Jumlah yang dikira dengan formula dalam jadual ini tidak dikemas kini. Sila semak dan betulkan secara manual.",
+  "staleTotalsItem": "Jadual {table}: tertulis {shown}; mengikut nombor semasa sepatutnya {value}.",
   "linkPreviewTitle": "Pratonton Pautan",
   "linkPreviewUnavailable": "Rujukan ini tidak dapat dipratonton. Kedudukan bacaan anda tidak berubah.",
   "linkPreviewTruncated": "Petikan dipendekkan",

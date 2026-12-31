@@ -98,6 +98,8 @@ export default {
   "engineOptimizingHint": "ここで入力を続けられます。完了後に文書へ戻ります。",
   "engineTypedNotInserted": "メモリ最適化中に入力したテキストを文書に戻せませんでした。ここからコピーしてください：{text}",
   "revisionsNotShown": "このファイルの変更履歴の一部を表示できませんでした。画面上の文字の一部は、すでに削除された内容の可能性があります。Word または WPS での表示を正としてください。",
+  "staleTotals": "この表には数式で計算された合計があり、更新されていません。確認のうえ、手作業で修正してください。",
+  "staleTotalsItem": "{table} 番目の表：{shown} と書かれていますが、現在の数値では {value} になるはずです。",
   "linkPreviewTitle": "リンクのプレビュー",
   "linkPreviewUnavailable": "この参照はプレビューできません。読んでいた位置はそのままです。",
   "linkPreviewTruncated": "抜粋は途中までです",

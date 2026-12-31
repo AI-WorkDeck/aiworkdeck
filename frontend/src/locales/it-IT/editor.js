@@ -98,6 +98,8 @@ export default {
   "engineOptimizingHint": "Continua a scrivere qui; il testo verrà inserito nel documento al termine.",
   "engineTypedNotInserted": "Il testo digitato durante l'ottimizzazione della memoria non è stato inserito nel documento. Copialo da qui: {text}",
   "revisionsNotShown": "Alcune revisioni di questo file non sono state visualizzate. Parte del testo sullo schermo potrebbe essere già stata eliminata. Fare riferimento a quanto visualizzato in Word o WPS.",
+  "staleTotals": "Un totale calcolato con una formula in questa tabella non è stato aggiornato. Verificarlo e correggerlo a mano.",
+  "staleTotalsItem": "Tabella {table}: è riportato {shown}; in base ai numeri attuali dovrebbe essere {value}.",
   "linkPreviewTitle": "Anteprima del collegamento",
   "linkPreviewUnavailable": "Impossibile visualizzare l’anteprima di questo riferimento. La posizione di lettura non è cambiata.",
   "linkPreviewTruncated": "Estratto troncato",

@@ -98,6 +98,8 @@ export default {
   "engineOptimizingHint": "Buraya yazmaya devam edin; metin bittiğinde belgeye eklenecek.",
   "engineTypedNotInserted": "Bellek iyileştirilirken yazılan metin belgeye eklenemedi. Buradan kopyalayın: {text}",
   "revisionsNotShown": "Bu dosyadaki bazı izlenen değişiklikler gösterilemedi. Ekrandaki metnin bir kısmı silinmiş içerik olabilir. Word veya WPS’te gördüğünüzü esas alın.",
+  "staleTotals": "Bu tabloda formülle hesaplanan bir toplam güncellenmedi. Lütfen kontrol edip elle düzeltin.",
+  "staleTotalsItem": "Tablo {table}: {shown} yazıyor, şu anki sayılara göre {value} olmalı.",
   "linkPreviewTitle": "Bağlantı Önizlemesi",
   "linkPreviewUnavailable": "Bu referans önizlenemiyor. Okuma konumunuz değişmedi.",
   "linkPreviewTruncated": "Alıntı kısaltıldı",
