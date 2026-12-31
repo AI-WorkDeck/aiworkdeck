@@ -4,6 +4,8 @@
 // DocDiffViewer / CompareDocDialog / VariablePanel / DrawioEditor.
 export default {
   invalidDocxSave: "This save did not work. The earlier file is unchanged. Keep the document open. Undo the last few edits one by one, retrying the save after each until it works.",
+  invalidDocxNoCopy: "{reason} The text you just typed is not in the file yet. Copy it and keep it somewhere else first.",
+  invalidDocxCopied: "{reason} Choose “{action}” to keep a separate file that has the text you just typed.",
   invalidDocxLink: "This save did not work: the earlier file is unchanged and your edits are not saved yet. The cause is the link “{link}” in the paragraph “{paragraph}”. It starts with a page number (or other automatic text) followed directly by a note mark, picture or formula. Type a space after the page number inside the link, then save again. If that is not enough, turn off “Record changes” before typing the space.",
   officeToolNames: {
     "deadline_compute": "Compute deadline",
