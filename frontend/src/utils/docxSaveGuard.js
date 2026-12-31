@@ -7,6 +7,7 @@ import { rewriteEntry } from './docxAppProps.js'
 import { fieldCodeCheck, releaseFields, repairFieldStart } from './docxFieldText.js'
 import { numberingNames } from './docxFieldNames.js'
 import { contentsNames, restoreContents } from './docxContents.js'
+import { commentLines } from './docxListComments.js'
 
 export const INVALID_DOCX = 'DOCX_INVALID_XML'
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types'
@@ -192,7 +193,10 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
       if (!await checkPart(entry, deadline, fields.onTag, fields.onText)) inherited.add(entry.name)
       for (const place of [...fields.found(), ...fields.entries(entry.name)]) inherited.add(place)
       if (fields.numbered()) for (const place of numberingNames(entry.name, await entry.async('string'))) inherited.add(place)
-      if (fields.contents() && entry.name === 'word/document.xml') for (const place of contentsNames(await entry.async('string'))) inherited.add(place)
+      if (fields.contents() && entry.name === 'word/document.xml') {
+        const xml = await entry.async('string'), comments = await zip.file('word/comments.xml')?.async('string')
+        for (const place of [...contentsNames(xml), ...(comments ? commentLines(comments, xml) : [])]) inherited.add(place)
+      }
     }
     return inherited
   } catch (error) {

@@ -132,3 +132,12 @@ test('no mark stays in a saved comment, and one the editor left empty has its wo
     assert.deepEqual(words(saved), [empty ? '' : 'outside', 'first &lt;line&gt; 第一', 'second'])
   }
 })
+test('words the editor filled in get their paragraphs back, a comment the user changed does not', async () => {
+  const opened = await readDocxBaseline(await commented)
+  const filled = second => `<w:comment w:id="1" w:initials="J"><w:p w14:paraId="0A"><w:r><w:t>first &lt;line&gt; 第一</w:t><w:t>${second}</w:t></w:r></w:p></w:comment>`
+  const saved = async comments => { const bytes = await docx(p(text('one') + on(1)), comments); return commentsOf(await releaseFields(await JSZip.loadAsync(bytes), bytes, opened)) }
+  const back = await saved(filled('second'))
+  assert.deepEqual(words(back), ['first &lt;line&gt; 第一', 'second'])
+  assert.ok(back.lastIndexOf('<w:p') === back.indexOf('<w:p w14:paraId="0A">'))
+  assert.ok((await saved(filled('third'))).includes(filled('third')))
+})

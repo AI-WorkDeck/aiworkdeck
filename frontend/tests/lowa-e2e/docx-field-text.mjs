@@ -526,9 +526,9 @@ try {
   const remarks = async bytes => (await (await JSZip.loadAsync(bytes)).file('word/comments.xml').async('string')).split('</w:comment>').slice(0, -1)
     .map(one => [one.match(/w:initials="([^"]*)"/)?.[1], ...one.split('</w:p>').slice(0, -1).map(line => [...line.matchAll(/<w:t(?: [^>]*)?>([^<]*)/g)].map(m => m[1]).join(''))].join('\n')).sort()
   const commented = {
-    'in a table of contents': list(' TOC \\o &quot;1-3&quot; \\h \\z ', [link('_Toc1', on(0, text('第一章 总则')) + tab + page9('_Toc1')), on(1, link('_Toc2', text('第一条 定义') + tab + page9('_Toc2')))]),
-    'in one without links': list(' TOC \\o &quot;1-3&quot; ', [on(0, text('第一章 总则')) + tab + page9('_Toc1'), text('第一条 定义') + tab + page9('_Toc2') + on(1, '')]),
-    'in an index': list(' INDEX \\e &quot; &quot; ', [on(0, text('保密, 3')), on(1, text('违约, 5'))]),
+    'in a table of contents': list(' TOC \\o &quot;1-3&quot; \\h \\z ', [link('_Toc1', on(0, text('第一章 总则')) + tab + page9('_Toc1')), on(1, link('_Toc2', text('第一条 定义') + tab + page9('_Toc2'))), link('_Toc3', text('第二条 价款') + tab + page9('_Toc3'))]),
+    'in one without links': list(' TOC \\o &quot;1-3&quot; ', [on(0, text('第一章 总则')) + tab + page9('_Toc1'), text('第一条 定义') + tab + page9('_Toc2') + on(1, ''), text('第二条 价款') + tab + page9('_Toc3')]),
+    'in an index': list(' INDEX \\e &quot; &quot; ', [on(0, text('保密, 3')), on(1, text('违约, 5')), text('争议, 7')]),
   }
   for (const [name, body] of Object.entries(commented)) await check('comments keep their words: ' + name, async () => {
     const bytes = await docx(body + headings + p(on(2, text('正文'))), { comments: remark(0, '甲说：<改>'.replace('<', '&lt;').replace('>', '&gt;'), '第二行') + remark(1, '批注乙') + remark(2, '目录外') }), before = await remarks(bytes)
