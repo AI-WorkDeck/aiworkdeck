@@ -7949,6 +7949,68 @@ function repairMoveRangeBookmarks() {
   }
 }
 
+// The docx export finds a paragraph's first tracked change by a binary search and, where the paragraph also has a tracked
+// formatting change, may land on that one: a deletion or insertion that covers the paragraph's start is then written as
+// plain text, so the deleted words come back (dev-board#3141; SwWW8AttrIter, wrtw8nds.cxx). Which paragraphs are hit
+// depends on how many changes the document holds, so every change next to a formatting change gets a hidden bookmark
+// over its words while the file is written; the host (docxEngineShape.js) puts back what is missing there and drops the
+// bookmarks. Asking where each change stands would cost several times as much: every range the engine hands out takes
+// 2-4 ms, and a contract can hold hundreds of changes.
+const REVISION_MARK = '_awdrev_';
+function markRevisions() {
+  const marks = [], added = [], beside = [];
+  // The list comes in document order. A change covering the start of a formatted paragraph either starts there (right
+  // after its formatting change) or began earlier (right before it).
+  for (let en = xModel.getRedlines().createEnumeration(), last = '', change = null; en.hasMoreElements();) {
+    const redline = en.nextElement(), type = String(redline.getPropertyValue('RedlineType'));
+    if (type === 'ParagraphFormat') {
+      if (change) beside.push(change);
+      change = null;
+    } else if (type === 'Insert' || type === 'Delete') {
+      if (last === 'ParagraphFormat') beside.push({ redline: redline, type: type });
+      change = last === 'ParagraphFormat' ? null : { redline: redline, type: type };
+    } else continue;
+    last = type;
+  }
+  // As quiet as the export itself: no layout and no word to the host in between (130 ms a bookmark otherwise), no undo
+  // step, nothing recorded.
+  const quietly = function (fn) {
+    const recording = xModel.getPropertyValue('RecordChanges'), undo = xModel.getUndoManager(), ownsUndoLock = !undo.isLocked(), listening = !!modifyListener && !modifySuspended;
+    if (ownsUndoLock) undo.lock();
+    if (listening) xModel.removeModifyListener(modifyListener);
+    xModel.lockControllers();
+    try {
+      if (recording) xModel.setPropertyValue('RecordChanges', false);
+      fn();
+    } catch (e) { log('markRevisions: ' + errStr(e)); } finally {
+      if (recording) xModel.setPropertyValue('RecordChanges', true);
+      xModel.unlockControllers();
+      if (listening) xModel.addModifyListener(modifyListener);
+      if (ownsUndoLock) undo.unlock();
+    }
+  };
+  if (beside.length) quietly(function () {
+    // Some changes have no range of words (a table row, for one). Some two hundred throws in one command crash the engine.
+    for (let i = 0, failed = 0; i < beside.length && failed < 50; i++) {
+      try {
+        const redline = beside[i].redline, start = redline.getPropertyValue('RedlineStart'), text = start.getText(), cursor = text.createTextCursorByRange(start);
+        cursor.gotoRange(redline.getPropertyValue('RedlineEnd'), true);
+        if (cursor.isCollapsed()) continue;
+        const bookmark = xModel.createInstance('com.sun.star.text.Bookmark'), info = redlinePortionInfo(redline, true), top = { type: beside[i].type, author: info.author, date: info.date };
+        bookmark.setName(REVISION_MARK + i);
+        text.insertTextContent(cursor, bookmark, true);
+        added.push({ text: text, bookmark: bookmark });
+        marks.push({ name: String(bookmark.getName()), changes: info.under ? [info.under, top] : [top] });
+      } catch (e) { failed++; }
+    }
+  });
+  return { marks: marks, remove: function () {
+    if (added.length) quietly(function () {
+      for (const item of added) { try { item.text.removeTextContent(item.bookmark); } catch (e) { log('markRevisions: ' + errStr(e)); } }
+    });
+  } };
+}
+
 // 导出期间**强制切成「全部修订」内联视图**（dev-board#367 的 withMarginOff + #368 三态）。
 // 两种非默认显示态都会把 docx 导坏，而自动保存 / 版本记录 / 版本对比全走这条导出：
 //   页边（margin）——ShowChangesInMargin 开着时删除文本被并出版面，导出器却按并合后的
@@ -8128,10 +8190,27 @@ function revisionIndexAtCursor() {
     const text = vc.getText(), start = vc.getStart(), end = vc.getEnd();
     const en = xModel.getRedlines().createEnumeration();
     let index = 0;
+    // A deletion of the one character docxEngineShape.js puts at a paragraph's end stands for the change right before it.
+    const inPlaceOf = function (r) {
+      const ends = function (x) {
+        const a = x.getPropertyValue('RedlineStart'), b = x.getPropertyValue('RedlineEnd');
+        return a.getText().compareRegionStarts(a, b) < 0 ? [b, a] : [a, b];
+      };
+      try {
+        const own = ends(r), hidden = r.getPropertyValue('RedlineText'), at = own[0].getText().createTextCursorByRange(own[0]);
+        at.gotoRange(own[1], true);
+        if (String((hidden || at).getString() || '') !== '\u2063') return r;
+        const before = redlineAt(index - 1);
+        return before && own[0].getText().compareRegionStarts(ends(before)[1], own[0]) === 0 ? before : null;
+      } catch (e) { return r; }
+    };
     const entry = function (r) {
+      const shown = inPlaceOf(r);
+      if (!shown) return null;
+      if (shown !== r) { index--; try { return entry(shown); } finally { index++; } }
       const e = { index: index, identifier: '', type: '', author: '' };
       try { e.identifier = String(r.getPropertyValue('RedlineIdentifier') || ''); } catch (ignored) {}
-      try { e.type = String(r.getPropertyValue('RedlineType') || ''); e.author = String(r.getPropertyValue('RedlineAuthor') || ''); } catch (ignored) {}
+      try { e.type = String(r.getPropertyValue('RedlineType') || ''); e.author = String(r.getPropertyValue('RedlineAuthor') || '').replace(/[\u2062\u2064]+$/, ''); } catch (ignored) {}
       return e;
     };
     while (en.hasMoreElements()) {
@@ -9259,13 +9338,16 @@ function propOf(list, name) {
 // 一条修订开头处的描述：类型、作者、日期，以及「删除叠在别人的待处理插入上」时底下那条插入
 // （LO 把它表示成一条 Delete，RedlineSuccessorData 里是被删掉的 Insert——律师删 AI 的建议
 // 就是这样，产品里 AI 改稿默认带修订，所以这是常态）。
-function redlinePortionInfo(t) {
+/** An author as the file names them: docxEngineShape.js adds these two while the file is open, to keep two changes by one author apart. */
+function shownAuthor(name) { return String(name || '').replace(/[\u2062\u2064]+$/, ''); }
+function redlinePortionInfo(t, asHeld) {
+  const author = asHeld ? function (name) { return String(name || ''); } : shownAuthor;
   const g = function (n) { try { return t.getPropertyValue(n); } catch (e) { return undefined; } };
   const info = { id: String(g('RedlineIdentifier') || ''), type: String(g('RedlineType') || ''),
-    author: String(g('RedlineAuthor') || ''), date: redlineDateIso(g('RedlineDateTime')), isStart: !!g('IsStart'), under: null };
+    author: author(g('RedlineAuthor')), date: redlineDateIso(g('RedlineDateTime')), isStart: !!g('IsStart'), under: null };
   try {
     const sd = g('RedlineSuccessorData');
-    if (sd && sd.length) info.under = { type: String(propOf(sd, 'RedlineType') || ''), author: String(propOf(sd, 'RedlineAuthor') || ''), date: redlineDateIso(propOf(sd, 'RedlineDateTime')) };
+    if (sd && sd.length) info.under = { type: String(propOf(sd, 'RedlineType') || ''), author: author(propOf(sd, 'RedlineAuthor')), date: redlineDateIso(propOf(sd, 'RedlineDateTime')) };
   } catch (e) {}
   return info;
 }
@@ -11782,10 +11864,13 @@ const EXEC = {
     // out of the bytes; showing the changes for the export instead would pull the page to the caret on every autosave.
     const officeFeatures = exportFeatures(p, edit);
     const revisionsHiddenInSettings = ext === 'docx' && isWriterDoc() && layoutHidesChanges() && !(p && p.showChanges);
+    let revisionMarks = null;
     try {
+      if (ext === 'docx' && p && p.revisionMarks && isWriterDoc()) revisionMarks = markRevisions();
       const store = function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); }); };
       withInlineMarkupForExport(store, revisionsHiddenInSettings);
     } finally {
+      if (revisionMarks) revisionMarks.remove();
       // 宿主的保存（带 saveSnapshotId）落下快照后，引擎这边就是「自上次保存以来没改过」：标志清成 false。
       // Impress 的 modify 广播只在 false→true 那一下发，复原成 true 的话之后单条格式类命令（如 AI 把标题
       // 改红）再也报不上来，宿主不标脏、不自动保存、关标签也不拦——改动丢失（O7 实测）。
@@ -11812,7 +11897,8 @@ const EXEC = {
     let u8 = new Uint8Array(total);
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
-    const done = function (bytes) {
+    const done = function (bytes) { return Object.assign(written(bytes), revisionMarks ? { revisionMarks: revisionMarks.marks } : {}); };
+    const written = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
       return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, officeFeatures === undefined ? {} : { officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
     };
@@ -14031,6 +14117,8 @@ const EXEC = {
         try { it.type = String(r.getPropertyValue('RedlineType')); } catch (e) {}
         try { const id = Number(r.getPropertyValue('RedlineMovedID')); it.movedId = id > 1 ? id : 0; } catch (e) { it.movedId = 0; }
         try { it.author = r.getPropertyValue('RedlineAuthor'); } catch (e) {}
+        // Added by docxEngineShape.js while the file is open, to keep two changes by one author apart.
+        if (typeof it.author === 'string') it.author = it.author.replace(/[\u2062\u2064]+$/, '');
         // 三方合并自己产生的修订（署名带 U+2060，台账 B13）：面板只把这些算作「某一侧的改动」
         // （就地判断，不引别的函数：审阅清单的沙箱测试单独抽出这一段来跑）
         if (typeof it.author === 'string' && it.author.charAt(it.author.length - 1) === '\u2060') it.mergeMechanics = true;
@@ -14124,6 +14212,10 @@ const EXEC = {
         if (sliced) releaseUno(prevEnd);
         prevEnd = curEnd;
         it.text = String(it.text || '');
+        // docxEngineShape.js puts this character, deleted, at the end of some paragraphs while the file is open; a row of
+        // nothing else is left out below.
+        if (it.text !== '\u2063') it.text = it.text.replace(/\u2063/g, '');
+        if (it.paragraph) it.paragraph = it.paragraph.replace(/\u2063/g, '');
         return it;
     };
     const finishList = function () {
@@ -14167,7 +14259,7 @@ const EXEC = {
               sliceStart = Date.now();
             }
             const r = redlines.getByIndex(i);
-            try { out.push(readOne(r, i)); } finally {
+            try { const row = readOne(r, i); if (row.text !== '\u2063') out.push(row); } finally {
               if (locatorCache.currentStart === lastStart) locatorCache.currentStart = null;
               releaseUno(lastStart, r); lastStart = null;
             }
@@ -14183,7 +14275,8 @@ const EXEC = {
       let position = 0;
       while (index != null ? !out.length && index < redlines.getCount() : en.hasMoreElements() && out.length < limit) {
         const r = index != null ? redlines.getByIndex(index) : en.nextElement();
-        out.push(readOne(r, index != null ? index : position++));
+        const row = readOne(r, index != null ? index : position++);
+        if (index != null || row.text !== '\u2063') out.push(row);
       }
     } catch (e) { return tableFail(errStr(e)); }
     finally { releaseLocatorCache(locatorCache); }
@@ -14223,6 +14316,7 @@ const EXEC = {
     const action = String((p && p.action) || 'accept').toLowerCase();
     if (action !== 'accept' && action !== 'reject') return tableFail("action must be accept|reject");
     const at = revisionIndexAtCursor();
+    ['hits', 'touches'].forEach(function (k) { if (at[k]) at[k] = at[k].filter(function (e, i, all) { return e && !(i && all[i - 1] && all[i - 1].index === e.index); }); });
     const confirmedToken = p && typeof p.__atCursorConfirmed === 'string' ? p.__atCursorConfirmed : null;
     const want = p && typeof p.expectedIdentifier === 'string' && p.expectedIdentifier ? p.expectedIdentifier : null;
     const confirmed = confirmedToken && (!want || want === confirmedToken)
