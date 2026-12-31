@@ -73,3 +73,14 @@
 - `./scripts/quickstart.sh` 默认执行 `npm run build:zetaoffice` + `DEMO_STRICT_ENGINE=1 node demo/tools/fetch-lowa.mjs`（无需环境变量；`AWD_NO_EDITOR=1` 排错关闭）。北京 OSS 源已切至公开只读桶 `awd-gf-demo-image`（`demo/lowa/<引擎版本>/` 与 `demo/fonts/`），校验仅信任仓库内 `demo/lowa-engine.sha256.json` 与 `desktop/scripts/fetch-lowa-assets.js`（`FONT_PINS` / `METRIC_FONT_PINS`），不信任桶内 `.sha256`；源码包剔除 `.github/` 时 `demo/tools/lowa-pin.sh` 读取打包生成的 `scripts/quickstart/lowa-pin.txt`。
 - `frontend/scripts/quickstart-editor-plugin.mjs` 在 Vite quickstart 模式（仅监听 `127.0.0.1`、`cors: false`）下托管 `/zetaoffice/*` 并按 `lowa/.encodings.json` 回放 `Content-Encoding: br`、下发 `COOP: same-origin` / `COEP: require-corp`，且同源代理 `/api` 与 `/git` 到本机回环后端（保留全部后端安全头、未登录仍 401/403、外站 Origin 与 CORS 预检回 403）。该中间件排在 Vite 自带 host 检查之前，所以自己先校验 `Host`：只认 `127.0.0.1` / `localhost` / `[::1]`（可带端口），其余一律 403（防 DNS rebinding）。页面「示例」标注只给 seed 建的演示项目：`seed-demo.mjs` 输出的项目 id 经 `quickstart.sh` 导出为 `VITE_QUICKSTART_DEMO_PROJECT_ID`、由插件注入，`isQuickstartSampleProject` 按 id 比对，用户自建项目不标。
 - 构建、下载或校验任一失败时，清除未校验引擎文件、`/zetaoffice/*` 一律返回 404（绝不加载未通过校验的引擎），演示照样启动，终端与工作台/FilePreview 页面（`utils/quickstartNotice.js`，20 语种）均显示「编辑器没装上，现在只能预览」。回归：`node --test scripts/quickstart/editor.test.mjs demo/tools/fetch-lowa.test.mjs`。
+
+## 改尺寸时不露黑（2026-12-31）
+
+- 现象：窗口、左栏、AI 助手、分栏线、全屏一改编辑区宽度，Word / Excel / PPT 正文就变黑几十到几百毫秒，连续拖动时一直黑，停手后自己恢复；只影响画面，内容与保存不受影响。
+- 根因有两处，都在引擎画布里（把客体底色、画布清屏色分别染色后实测，父合成器露出的是客体底色，不是黑）：
+  1. Qt 给 OffscreenCanvas 赋 `width/height`（同值也算）会立刻把不透明 WebGL 画布清成黑色，重画排在后面的任务里，连续改尺寸时一再推后。
+  2. 重画的第一帧只是把旧画面放在更大的表面上，新露出的部分 LibreOffice 稍后才画，这时像素全零，显示为黑。
+- 修法 `src/composables/zetaOfficeCanvasResize.js`：新尺寸先记账，到下一次 `clear/drawArrays/drawElements` 的同一任务里才应用；新表面的整幅上传里，全零像素在**副本**中填成工作区底色（不改引擎内存，画过的像素 alpha 恒为 255）。累计两次整幅都已画满即停止检查，每次改尺寸最多补 8 次，平时打字、滚动不扫描像素。整幅按画布尺寸 ±1 像素认（125%、150% 缩放下画布截断、Qt 四舍五入）。要替换的成员有一个换不了就整个不装，退回会闪黑的原样，编辑器照常打开。
+- 依赖的引擎行为：Qt 换尺寸时先 `texImage2D(..., null)` 分配与画布等大的贴图，再整幅上传两次（RGBA 不透明副本，随后 BGRA 覆盖）。**重烧引擎或升 Qt 后要重测**。底色取 `self.__awdEditorColours` 与 `self.__awdAppTheme`，后者由 `office_thread.js` 的 `set_app_theme` 随主题更新。
+- PDF 预览是 pdf.js 页面，没有这块画布，不受影响（实测修复前也没有黑帧）。
+- 回归：`node --test tests/lowa-unit/canvasResizeKeepsPicture.test.mjs`。

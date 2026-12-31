@@ -19,6 +19,7 @@ description: AI↔文档编辑桥接领域。任务涉及 doc_*/sheet_*/slide_* 
 
 - `code-map.md`：前后端关键文件逐个说明。红线：改 `office_thread.js` 后先 `npm run build:zetaoffice` 再验证；`TIMEOUT_RESULT_JSON` 里不许点名任何读取工具；每个 `@Tool` 都带 `@ToolMeta`，新工具同步加中文名。
 - `open-and-routing.md`：新建文档打开与下一步编辑、项目版本操作的保存与回执、EDITOR_BOOTING。红线：命令认可信的 `targetFileId`，不用模型参数里的 fileId，也不借用仍活动的参考文档执行器；版本操作必须先 flush 成功，不能反过来调用会丢弃脏态的检查点 prepare；重载失败或写入结果未知时不解开旧实例的保存保护；EDITOR_BOOTING 可以重试，超时不许重发，两者不能混。
+- `edits-while-away.md`：用户切走时编辑器指令由谁执行、认领、没写进去怎么说。红线：动文件的事件在气泡守卫之前转交；先认领再执行；「没有写入」与「不确定」不能混。
 - `checkpoints.md`：撤回 / 接受后的下一轮、检查点恢复确认。红线：失败或上传结果未知时不写回快照；只有实际重载完成才报告恢复成功；重放前必须先设当前会话；`AI WorkDeck` 署名与 `EditStateLedger.AI_AUTHOR` 同步改；普通 `doc_reload_file` 不能当作已恢复的依据。
 
 **Word 文档**
@@ -114,7 +115,7 @@ EDITOR_ACTIONS 全集在 `libreofficeExecutorClient.js:15-174`（含宿主自发
 - **worker 失败返回都写 `error` 字段（历史遗留建议，已不是硬要求）**：2026-09-22 复核确认前端 `agentClientActions.js:597` 的 `handleEditorCommand` 早已改成 `result.error || result.message || null`，只写 `message` 不再丢失原因，回归见 `frontend/tests/project-home/editor-command-failure-reason.test.mjs`（下文「已知地雷」那条）。这条曾经是「现存地雷」，**已修复，回退逻辑不许再删**；`doc_table_*` 的 `tableFail()` 仍然同时写两个字段，是保险不是必须。
 - **office 线程会被 export 冻结**：长 export 期间同步命令假死是已知模式，autoSave 需让路（PR#182）。
 - **桥超时按 action 分级**（dev-board#108，dev-board#464 补齐插入类）：`EditorBridgeService.ACTION_TIMEOUT_SECONDS`（doc_open_file_sync/export_document 180s，find_replace/apply_house_style/apply_style_profile/resolve_all_revisions/resolve_revisions/insert_table 与**四个插入类** insert_at_cursor/insert_under_heading/replace_selection/modify_paragraph 以及 replace_at_position 120s，**sheet_/slide_ 两族除 sheet_select_range / slide_goto 外全部 120s**（dev-board#806：读取类早在 dev-board#729 ③ 就进了表，写入类却一条没进、全吊在 30s 上，而写入超时的代价是重复写入，且 `BULK_INSERT_TEXT_PARAM` 去重闸只覆盖四个 doc_ 插入 action、完全不管这两族；立的规矩是**整族登记**而不是挑几个，护栏 `EditorBridgeSheetSlideTimeoutTest` 从工具层源码抽 action 名逐条对拍），其余 30s），与前端两处 `ACTION_BUDGET_MS` 同表——三处同表现在有用例守着（`frontend/tests/zeta-relay/action-budget-parity.test.mjs` 直接读三份源码比键集合与秒/毫秒换算，漏登记即转红），`Map.of` 已到十对上限，新增走 `Map.ofEntries`。新增会跑很久的批量原语要三处一起加，否则后端先放弃、模型重发一次造成双改。`find_replace` 全部替换走引擎原生 replaceAll 一次完成（150 命中 0.2s），纯插入型回退逐命中路径并在命中 > 50 时分批回传进度；`apply_house_style` 在 worker 内分批并回传进度（契约见 doc-editor.md），结果可能带 `cancelled:true`（用户中途取消）——工具描述里已告诉模型不要重复调用。
-- **超时不等于没执行，模型不许重发**（dev-board#464）：worker 打不断，后端超时那一刻内容很可能已经落进文档。回执改成 `EditorBridgeService.TIMEOUT_RESULT_JSON`（「可能已写入…不要重发同一命令，先用读取工具确认」），旧文案「操作超时。请确保编辑器已打开并可用。」把「不再等」说成「没执行」。**但这层只是提示**：`ToolRegistry` 仍按 `{"error"` 前缀判失败、`AgentOrchestrator` 还会在末位追一句 "the operation did NOT take effect"，末位最强指令会赢——真正拦住双写的是「本轮整段插入去重闸」（ref/ai-doc-bridge/anchors-and-insert.md）。
+- **超时不等于没执行，模型不许重发**（dev-board#464）：worker 打不断，后端超时那一刻内容很可能已经落进文档。回执改成 `EditorBridgeService.TIMEOUT_RESULT_JSON`（「可能已写入…不要重发同一命令，先用读取工具确认」），旧文案「操作超时。请确保编辑器已打开并可用。」把「不再等」说成「没执行」。**但这层只是提示**：`ToolRegistry` 仍按 `{"error"` 前缀判失败、`AgentOrchestrator` 还会在末位追一句 "the operation did NOT take effect"，末位最强指令会赢——真正拦住双写的是「本轮整段插入去重闸」（ref/ai-doc-bridge/anchors-and-insert.md）。页面还没认领就放弃的是另一回事：确知没执行，回 `EDITOR_NOT_EXECUTED`，可以重做（ref/ai-doc-bridge/edits-while-away.md）。
 - **工具位置参数按签名映射为命名参数**（PR#193），改工具签名要考虑旧会话回放。
 - 改 AgentOrchestrator 构造器必须同步 EvalHarness（踩过两次）。
 - **两族对拍有 CI 护栏**（dev-board#806，审计 A10/B-16）：`scripts/check-tool-parity.mjs`（进 CI 的 `spdx-check` job）把

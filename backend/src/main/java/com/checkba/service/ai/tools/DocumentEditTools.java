@@ -694,7 +694,7 @@ public class DocumentEditTools implements AgentToolComponent {
      * 超时/停止回执的「结局未知、不要原样重发」那句话就在里面。
      */
     static String insertStepFailure(String raw, String step) {
-        if (EditorBridgeService.isEditorBootingOutput(raw)) {
+        if (EditorBridgeService.isEditorBootingOutput(raw) || EditorBridgeService.isNotExecutedOutput(raw)) {
             return raw;
         }
         try {

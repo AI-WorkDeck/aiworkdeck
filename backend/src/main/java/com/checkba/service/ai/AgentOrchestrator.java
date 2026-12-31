@@ -933,6 +933,8 @@ public class AgentOrchestrator {
         // rewrite round in the user's language (the summary-only machinery, without its fallback text)
         boolean languageRewrite;
         boolean languageChecked;
+        // 「正文没有完整写进文档」本轮已经说过（PR #2950）：各条收尾都会查，只说一次
+        boolean streamWriteTold;
         // The summary-only round answered with a tool call once already; the next one is final (dev-board#2229).
         boolean documentSummaryRetried;
         // 流式写入轮一个字正文都没落进文档的悄悄重试已用掉（dev-board#2238）：再空一次就是真错误，结束本轮
@@ -1506,7 +1508,7 @@ public class AgentOrchestrator {
         String notice = LangText.of(PAUSED_BY_USER[0], PAUSED_BY_USER[1]);
         sendTextDelta(guard, notice);
         noteAmountsBeforeStop(guard, projectId);
-        saveAssistantMessage(guard, projectId, userId, executionLog + guard.streamSnapshot() + notice);
+        saveAssistantMessage(guard, projectId, userId, executionLog + guard.streamSnapshot() + notice + streamWriteNote(guard));
         markRunState(guard, AgentRunStateService.RunStatus.PAUSED);
         sendRunEvent(guard, "bubble_end", bubbleEndPayload(guard, "paused", "user_pause"));
         closeSse(guard);
@@ -2530,7 +2532,7 @@ public class AgentOrchestrator {
         String notice = LangText.of(PAUSED_NO_PROGRESS[0], PAUSED_NO_PROGRESS[1]);
         sendTextDelta(guard, notice);
         noteAmountsBeforeStop(guard, projectId);
-        saveAssistantMessage(guard, projectId, userId, executionLog + guard.streamSnapshot() + notice);
+        saveAssistantMessage(guard, projectId, userId, executionLog + guard.streamSnapshot() + notice + streamWriteNote(guard));
         markRunState(guard, AgentRunStateService.RunStatus.PAUSED);
         sendRunEvent(guard, "bubble_end", bubbleEndPayload(guard, "paused", "no_progress"));
         closeSse(guard);
@@ -5620,6 +5622,13 @@ public class AgentOrchestrator {
                 } else {
                 String summary = documentSummaryReply(aiMessage, response.finishReason(), guard,
                         () -> awaitSummarySave(guard));
+                EditorBridgeService.StreamWrite unwritten = untoldStreamWrite(guard);
+                if (unwritten != null) {   // 步骤进执行日志，不拼进 summary：后面还会按标签解析它
+                    String step = streamWriteStep(unwritten);
+                    appendBoundedExecutionLog(executionLog, step);
+                    sendTextDelta(guard, step);
+                }
+                summary = withStreamWriteProblem(summary, unwritten);
                 sendTextDelta(guard, summary);
                 aiMessage = dev.langchain4j.data.message.AiMessage.from(summary);
                 }
@@ -5728,7 +5737,7 @@ public class AgentOrchestrator {
                 String notice = LangText.of(PAUSED_STEP_TOO_LONG[0], PAUSED_STEP_TOO_LONG[1]);
                 sendTextDelta(guard, notice);
                 String truncPersisted = (executionLog.length() > 0 ? executionLog.toString() : "")
-                        + (aiMessage.text() != null ? aiMessage.text() : "") + notice;
+                        + (aiMessage.text() != null ? aiMessage.text() : "") + notice + streamWriteNote(guard);
                 noteShownAmounts(guard, aiMessage.text());
                 noteAmountsBeforeStop(guard, projectId);
                 saveAssistantMessage(guard, projectId, userId, truncPersisted);
@@ -6432,6 +6441,7 @@ public class AgentOrchestrator {
 
                 if (type.equals("implementation_plan")) {
                     log.info("Detected Implementation Plan. STOPPING LOOP for user approval.");
+                    content = content + streamWriteNote(guard);
                     // Save assistant message with execution log prepended
                     String fullContent = executionLog.length() > 0 ? executionLog.toString() + content : content;
                     noteAmountsBeforeStop(guard, projectId);
@@ -6465,7 +6475,7 @@ public class AgentOrchestrator {
                 log.warn("Answer truncated by output length limit for {}, pausing for continuation", conversationId);
                 String notice = LangText.of(PAUSED_ANSWER_TOO_LONG[0], PAUSED_ANSWER_TOO_LONG[1]);
                 sendTextDelta(guard, notice);
-                String truncContent = (executionLog.length() > 0 ? executionLog.toString() + content : content) + notice;
+                String truncContent = (executionLog.length() > 0 ? executionLog.toString() + content : content) + notice + streamWriteNote(guard);
                 noteAmountsBeforeStop(guard, projectId);
                 saveAssistantMessage(guard, projectId, userId, truncContent);
                 markRunState(guard, AgentRunStateService.RunStatus.PAUSED);
@@ -6697,7 +6707,7 @@ public class AgentOrchestrator {
                             conversationId);
                     guard.documentSummaryOnly = true;
                     guard.languageRewrite = true;
-                    appendBoundedExecutionLog(executionLog, content + "\n");
+                    appendBoundedExecutionLog(executionLog, content + streamWriteNote(guard) + "\n");
                     guard.takeStreamSnapshot();
                     String requestedLanguage = ReplyLanguageCheck.requestLanguageName(said);
                     String languageInstruction = requestedLanguage == null
@@ -6713,6 +6723,9 @@ public class AgentOrchestrator {
                     return;
                 }
             }
+            // 逐字写进文档的正文没写完整：不管从哪条路走到正常收尾，都在这里如实补上（已说过就是空串）。
+            // 放在语言检查之后：那一步只看模型自己写的那段话。
+            content = content + streamWriteNote(guard);
             // 给过交办提示却走到了正常收尾：没有出确认卡（出卡、反问、取消、出错都在前面各自返回了），如实补一句
             // 两句只会补一句。能新设交办的工具只有 create_assignment（必出卡），没有改、停的工具；真建了或改了日程的也不说「没有新设」
             if ((guard.standingHinted || !guard.standingUnclear.isEmpty()) && !content.isEmpty()) {
@@ -7449,6 +7462,55 @@ public class AgentOrchestrator {
             text = documentSummaryFallback(guard, saved.getAsBoolean());
         }
         return "<final>" + text + "</final>";
+    }
+
+    /** 逐字写进文档的正文没写完整（或分不清）时，汇报第一句先说这件事：模型只管生成，不知道页面写成了没有。 */
+    static String withStreamWriteProblem(String summary, EditorBridgeService.StreamWrite outcome) {
+        if (outcome == null || outcome == EditorBridgeService.StreamWrite.WRITTEN) return summary;
+        return "<final>" + streamWriteNotice(outcome) + "\n\n" + summary.substring("<final>".length());
+    }
+
+    private static String streamWriteNotice(EditorBridgeService.StreamWrite outcome) {
+        return outcome == EditorBridgeService.StreamWrite.INCOMPLETE
+                ? LangText.of("这次生成的正文没有完整写进文档，请打开文档核对，缺少的部分需要重新生成。",
+                        "The text generated this time was not fully written to the document. Please check the document; the missing part needs to be generated again.")
+                : LangText.of("不确定这次生成的正文是否已完整写进文档，请打开文档核对。",
+                        "It is not certain that the text generated this time was fully written to the document. Please check the document.");
+    }
+
+    /** 逐字写入有问题、本轮还没说过时返回它（并记为已说）；都写进去了或已说过返回 null。会等页面的回执。 */
+    private EditorBridgeService.StreamWrite untoldStreamWrite(RunGuard guard) {
+        if (guard.streamWriteTold) return null;
+        EditorBridgeService.StreamWrite outcome = editorBridgeService.streamWriteOutcome(guard.conversationId);
+        if (outcome == null || outcome == EditorBridgeService.StreamWrite.WRITTEN) return null;
+        guard.streamWriteTold = true;
+        return outcome;
+    }
+
+    /** 没写完整的那次写入，记成一步没成功的操作：步骤角标和文件卡都从它来，重开对话也看得到。 */
+    private String streamWriteStep(EditorBridgeService.StreamWrite outcome) {
+        Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("error", streamWriteNotice(outcome));
+        if (outcome == EditorBridgeService.StreamWrite.INCOMPLETE) result.put("code", "EDITOR_NOT_EXECUTED");
+        else result.put("outcomeUnknown", true);
+        String json;
+        try { json = SKILL_UPDATE_MAPPER.writeValueAsString(result); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException(e); }
+        return String.format("<process name=\"%s\"><tool_code>doc_start_stream()</tool_code></process>"
+                        + "<tool_output status=\"FAILURE\">%s</tool_output>\n",
+                displayNameOf("doc_start_stream").replace("\"", "'"), AgentTagProtocol.escape(json));
+    }
+
+    /**
+     * 正常收尾（完成、暂停、反问、等审批、等组件）存档前调用：把没写完整的那一步和一句提醒发给界面，
+     * 并原样返回，由调用方接在要存的正文后面。没有问题或本轮已说过时是空串。取消和出错不走这里。
+     */
+    private String streamWriteNote(RunGuard guard) {
+        EditorBridgeService.StreamWrite outcome = untoldStreamWrite(guard);
+        if (outcome == null) return "";
+        String note = "\n" + streamWriteStep(outcome) + "\n\n" + streamWriteNotice(outcome);
+        sendTextDelta(guard, note);
+        return note;
     }
 
     /**
@@ -9058,7 +9120,7 @@ public class AgentOrchestrator {
         log.info("Detected <question> for {}, stopping loop and waiting for user answer", guard.conversationId);
         recordEditState(guard, guard.conversationId);
         noteAmountsBeforeStop(guard, projectId);
-        saveAssistantMessage(guard, projectId, userId, persistedContent);
+        saveAssistantMessage(guard, projectId, userId, persistedContent + streamWriteNote(guard));
         markRunState(guard, AgentRunStateService.RunStatus.AWAITING_INPUT);
         // status=awaiting_input：会话列表显示「待回答」（区别于待审批），前端解锁输入区
         sendRunEvent(guard, "bubble_end", bubbleEndPayload(guard, "awaiting_input"));
@@ -9129,7 +9191,7 @@ public class AgentOrchestrator {
         sendTextDelta(guard, notice);
         log.info("component_required for {}: ending the turn and waiting for the download", guard.conversationId);
         noteAmountsBeforeStop(guard, projectId);
-        saveAssistantMessage(guard, projectId, userId, persistedPrefix + notice);
+        saveAssistantMessage(guard, projectId, userId, persistedPrefix + notice + streamWriteNote(guard));
         // 运行状态记 FINISHED 而不是 AWAITING_INPUT：重连时的 run_state 事件只带 status 不带 reason，
         // 记 AWAITING_INPUT 会让刷新后的前端把它当成模型的反问（输入区「等你回答」、会话列表「待回答」）。
         // 「等组件」的续跑由前端在组件装好后重发原消息触发，后台没有任何东西在等，就是 FINISHED。

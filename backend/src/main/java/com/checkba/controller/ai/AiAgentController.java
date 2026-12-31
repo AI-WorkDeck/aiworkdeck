@@ -137,6 +137,11 @@ public class AiAgentController {
         return connect(conversationId, sessionId, clientInstance, lastEventId, response, conversationScope, null);
     }
 
+    public ResponseEntity<SseEmitter> connect(String conversationId, String sessionId, String clientInstance,
+            String lastEventId, HttpServletResponse response, String conversationScope, String origin) {
+        return connect(conversationId, sessionId, clientInstance, lastEventId, response, conversationScope, origin, false);
+    }
+
     @GetMapping(value = "/connect/{conversationId}", produces = "text/event-stream")
     public ResponseEntity<SseEmitter> connect(@PathVariable String conversationId,
                               @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
@@ -144,7 +149,8 @@ public class AiAgentController {
                               @RequestHeader(value = "Last-Event-ID", required = false) String lastEventId,
                               HttpServletResponse response,
                               @RequestParam(required = false) String conversationScope,
-                              @RequestHeader(value = "Origin", required = false) String origin) {
+                              @RequestHeader(value = "Origin", required = false) String origin,
+                              @RequestParam(defaultValue = "false") boolean editorClaim) {
         // 归属校验：emitter 表只按 conversationId 索引且新连接直接覆盖旧连接，
         // 此前 userId 仅用于打日志，任何人猜到会话 ID 即可劫持他人的整条输出流
         Long userId = AuthController.getUserIdFromSession(sessionId);
@@ -179,6 +185,8 @@ public class AiAgentController {
         // clientInstance = 任务窗格实例身份（缺省 null：桌面端与旧版插件不上送，行为不变）。
         // 换了实例时后端做一次性移交而不是无声互顶，见 SseEmitterService.createConnection。
         // lastEventId = SSE 规范的断点续传游标（缺省 null：桌面端与旧版插件不上送，行为不变）。
+        // editorClaim = 这个页面执行编辑器命令之前会先认领（/editor-claim）；补发在建连里就开始，所以先登记
+        sseEmitterService.setClaimsEditorCommands(conversationId, editorClaim);
         SseEmitter emitter = sseEmitterService.createConnection(conversationId, clientInstance, lastEventId);
         
         // Check for active stream recovery
@@ -460,8 +468,8 @@ public class AiAgentController {
                         "message", LangText.of("撤销正在进行中", "An undo is already in progress")));
             case EDITOR_DISCONNECTED:
                 return ResponseEntity.status(409).body(java.util.Map.of("status", "error", "code", "EDITOR_DISCONNECTED",
-                        "message", LangText.of("编辑器没有连上这段对话，未撤销任何内容。请重新打开这段对话后再试，或在「版本」中恢复本次修改之前的版本。",
-                                "The editor isn't connected to this conversation, so nothing was undone. Reopen the conversation and try again, or restore the version from before this run in Versions.")));
+                        "message", LangText.of("编辑器没有连上这段对话。请重新打开这段对话再试一次。",
+                                "The editor isn't connected to this conversation. Reopen the conversation and try again.")));
             default:
                 break;
         }
@@ -474,7 +482,8 @@ public class AiAgentController {
                         "fileId", f.fileId(),
                         "name", f.name() == null ? "" : f.name(),
                         "error", f.missing() ? LangText.of("文件已不存在", "The file no longer exists")
-                                : (f.error() == null ? "" : f.error())))
+                                : (f.error() == null ? "" : f.error()),
+                        "unchanged", f.unchanged()))
                 .toList();
         String status = failures.isEmpty() ? "ok" : outcome.restored().isEmpty() ? "failed" : "partial";
         return ResponseEntity.ok(java.util.Map.of("status", status, "restored", outcome.restored(), "failures", failures));
