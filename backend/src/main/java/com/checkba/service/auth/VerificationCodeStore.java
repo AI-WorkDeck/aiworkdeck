@@ -74,19 +74,11 @@ public class VerificationCodeStore {
                         "Verification codes are being requested too often, please try again later"));
             }
             // 嵌套 compute 的是另一张表（dailySends），CHM 只禁止在 compute 里改「本表」；
-            // 全局只有这一处按 codes -> dailySends 的顺序取锁，不存在反向路径。
-            dailySends.compute(target, (t, c) -> {
-                if (c == null || now - c.windowStart > DAY_WINDOW.toMillis()) {
-                    c = new WindowCounter();
-                    c.windowStart = now;
-                }
-                if (c.count >= MAX_PER_TARGET_PER_DAY) {
-                    throw new IllegalArgumentException(LangText.of("该账号今日验证码条数已达上限，请明天再试",
-                            "This account has reached today's verification code limit, please try again tomorrow"));
-                }
-                c.count++;
-                return c;
-            });
+            // 全局只按 codes -> dailySends 的顺序取锁（这里和 claimResend），不存在反向路径。
+            if (!countSend(target, now)) {
+                throw new IllegalArgumentException(LangText.of("该账号今日验证码条数已达上限，请明天再试",
+                        "This account has reached today's verification code limit, please try again tomorrow"));
+            }
             String code = String.valueOf(100000 + SECURE_RANDOM.nextInt(900000));
             issued[0] = code;
             Entry entry = new Entry();
@@ -119,6 +111,36 @@ public class VerificationCodeStore {
             }
             ok[0] = true;
             return null; // 一次性：成功即核销
+        });
+        return ok[0];
+    }
+
+    /**
+     * 为同一枚码再发一条占一个当日名额。这枚码已不用等（核销、换了新码、过期）或当日条数已满时
+     * 返回 false，不占名额。不计验错次数。
+     */
+    public boolean claimResend(String scene, String target, String code) {
+        byte[] hash = sha256(code);
+        boolean[] ok = new boolean[1];
+        codes.computeIfPresent(key(scene, target), (k, entry) -> {
+            long now = nowMillis.getAsLong();
+            ok[0] = now <= entry.expiresAt && constantTimeEquals(entry.codeHash, hash) && countSend(target, now);
+            return entry;
+        });
+        return ok[0];
+    }
+
+    /** 记一条当日发送；已满则不记，返回 false。 */
+    private boolean countSend(String target, long now) {
+        boolean[] ok = new boolean[1];
+        dailySends.compute(target, (t, c) -> {
+            if (c == null || now - c.windowStart > DAY_WINDOW.toMillis()) {
+                c = new WindowCounter();
+                c.windowStart = now;
+            }
+            ok[0] = c.count < MAX_PER_TARGET_PER_DAY;
+            if (ok[0]) c.count++;
+            return c;
         });
         return ok[0];
     }

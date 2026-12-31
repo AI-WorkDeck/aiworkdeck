@@ -18,10 +18,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import {
-  DEFAULT_OSS_BASE,
   buildEngineSources,
   engineSourceTimeoutMs,
-  ossFontBase,
   verifyEngineDir,
 } from './fetch-lowa.mjs'
 
@@ -59,19 +57,25 @@ test('a silent source fails after the idle window, not after a long cap', async 
   assert.ok(took >= IDLE - 50 && took < IDLE + 5000, `failed after the idle window, not after a long cap (${took} ms)`)
 })
 
-test('北京 OSS 默认使用 awd-gf-demo-image 新目录 demo/lowa/<版本>/ 与 demo/fonts/', () => {
-  assert.equal(DEFAULT_OSS_BASE, 'https://awd-gf-demo-image.oss-cn-beijing.aliyuncs.com/demo')
-  assert.equal(ossFontBase(), 'https://awd-gf-demo-image.oss-cn-beijing.aliyuncs.com/demo/fonts/')
+test('engine sources: the pinned host, then the intl mirror; LOWA_BASE_URL goes first when set', () => {
   const sources = buildEngineSources({
     pin: 'https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r16-1g/',
     pinPath: 'lowa-engine/24.2.8-zh-r16-1g',
     env: {},
   })
   assert.deepEqual(sources, [
-    'https://awd-gf-demo-image.oss-cn-beijing.aliyuncs.com/demo/lowa/24.2.8-zh-r16-1g/',
     'https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r16-1g/',
     'https://www.workdeck.ai/lowa-engine/24.2.8-zh-r16-1g/',
   ])
+  assert.deepEqual(buildEngineSources({ pin: 'https://a/x/', pinPath: 'x', env: { LOWA_BASE_URL: 'https://b/x/' } }),
+    ['https://b/x/', 'https://a/x/', 'https://www.workdeck.ai/x/'])
+})
+
+// dev-board#2971: every run asked the bucket for 13 fonts and the engine, none of which it holds.
+test('the downloader does not name the awd-gf-demo-image bucket as a source', () => {
+  const src = fs.readFileSync(new URL('./fetch-lowa.mjs', import.meta.url), 'utf8')
+  assert.doesNotMatch(src, /https?:\/\/awd-gf-demo-image/)
+  assert.doesNotMatch(src, /LOWA_FONT_BASE:/)
 })
 
 test('verifyEngineDir 仅采信仓库清单，拒绝篡改文件（即便同目录放了伪造 .sha256）', (t) => {
