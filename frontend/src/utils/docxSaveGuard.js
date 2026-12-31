@@ -3,8 +3,8 @@
 import JSZip from 'jszip'
 import { SaxesParser } from 'saxes'
 import { findStuckLink } from './docxStuckLink.js'
-import { rewriteEntry } from './docxAppProps.js'
-import { fieldCodeCheck, releaseFields, repairFieldStart } from './docxFieldText.js'
+import { rewriteEntry, showRevisionsInWord } from './docxAppProps.js'
+import { fieldCodeCheck, releaseFields, repairFieldStart, withoutFieldMarks } from './docxFieldText.js'
 import { numberingNames } from './docxFieldNames.js'
 
 export const INVALID_DOCX = 'DOCX_INVALID_XML'
@@ -138,7 +138,7 @@ function checkPart(entry, deadline, onTag, onText) {
       finished = true; clearTimeout(timer); stream.pause()
       if (error) reject(error); else resolve(valid)
     }
-    const timer = setTimeout(() => end(Error('XML check timed out')), Math.max(0, deadline - Date.now()))
+    const timer = deadline < Infinity && setTimeout(() => end(Error('XML check timed out')), Math.max(0, deadline - Date.now()))
     parser.on('error', () => { invalid = true })
     parser.on('doctype', () => { throw Error('DTD is outside the save check') })
     if (onTag) parser.on('opentag', onTag)
@@ -199,15 +199,64 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
   }
 }
 
+const refused = (link, copy) => ({ success: false, code: INVALID_DOCX, message: INVALID_DOCX, retryable: false, ...(link && { link }), ...(copy && { copy }) })
+
+/**
+ * The refusal of a save that broke while our own marks were being taken out. The engine wrote it whole, so it goes along
+ * as `copy`, for the user to keep: every word is in it, and what we changed for the engine stays changed, without its
+ * marks. No copy when a core part of it is broken or has words in a field code that `baseline` does not know.
+ */
+export async function refusedWithCopy({ bytes, revisionsHiddenInSettings }, { link, baseline } = {}) {
+  let copy = null
+  try {
+    const zip = await JSZip.loadAsync(bytes), ends = []
+    for (const entry of Object.values(zip.files)) {
+      if (!corePart.test(entry.name)) continue
+      if (/^word\/[^/]+\.xml$/.test(entry.name)) {
+        const xml = await entry.async('string'), plain = withoutFieldMarks(xml)
+          .replace(/[\u2062-\u2064]/g, '')
+          .replace(/<w:bookmarkStart\s[^>]*w:name="_awd[a-z]+_[^>]*\/>/g, tag => (ends.push(/w:id="(\d+)"/.exec(tag)?.[1]), ''))
+        const ids = new Set(ends.splice(0))
+        if (plain !== xml) zip.file(entry.name, plain.replace(/<w:bookmarkEnd\s[^>]*w:id="(\d+)"[^>]*\/>/g, (tag, id) => ids.has(id) ? '' : tag))
+      }
+      const fields = fieldCodeCheck()
+      if (!await checkPart(zip.file(entry.name), Infinity, fields.onTag, fields.onText) || fields.found().some(place => !baseline?.has(place))) return refused(link)
+    }
+    copy = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
+    if (revisionsHiddenInSettings) copy = await showRevisionsInWord(copy)
+  } catch (error) { console.warn('[docx-save-check] No copy:', error) }
+  return refused(link, copy)
+}
+
+/**
+ * After utils/docxEngineShape.js has rewritten the parts `names` of a checked save: null, or the refusal. They are read
+ * to the end, without a time limit. A fault that `result`, as checked, has too came through the check above, and is not its doing.
+ */
+export async function recheckRewritten(result, after, names) {
+  const read = async (zip, name) => {
+    const fields = fieldCodeCheck()
+    return { valid: await checkPart(zip.file(name), Infinity, fields.onTag, fields.onText), lost: fields.found().length }
+  }
+  const zip = await JSZip.loadAsync(after)
+  for (const name of names) {
+    const now = await read(zip, name)
+    if (now.valid && !now.lost) continue
+    const then = await read(await JSZip.loadAsync(result.bytes), name)
+    if (then.valid > now.valid || now.lost > then.lost) return refusedWithCopy(result)
+  }
+  return null
+}
+
 /** The result stays byte-identical unless an explicitly verified repair succeeds. */
 export async function guardDocxExport(result, { budgetMs = 1500, log = console.warn, baseline = new Set() } = {}) {
   if (!result?.success || !result.bytes) return result
   const deadline = Date.now() + budgetMs
   let knownInvalid = false, bytes = result.bytes
-  const blocked = async () => {
-    const link = await findStuckLink(bytes)
-    return { success: false, code: INVALID_DOCX, message: INVALID_DOCX, retryable: false, ...(link && { link }) }
-  }
+  // The parts releaseFields rewrote are checked to the end; the rest shares the time limit.
+  const rewritten = new Set()
+  const blocked = async () => refusedWithCopy(result, { link: await findStuckLink(bytes), baseline })
+  // Without a baseline: was this part, which we rewrote, whole when the engine wrote it?
+  const cameWhole = async name => rewritten.has(name) && baseline === null && checkPart((await JSZip.loadAsync(result.bytes)).file(name), Infinity)
   const output = () => bytes === result.bytes ? result : { ...result, bytes, size: bytes.length }
   const mustReject = name => corePart.test(name) && baseline !== null && !baseline.has(name)
   const losesWords = fields => fields.found().some(place => !baseline?.has(place))
@@ -216,7 +265,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
     const zip = await JSZip.loadAsync(bytes)
     if (!zip.file('word/document.xml')) return result
     knownInvalid = true
-    bytes = await releaseFields(zip, bytes, baseline)
+    bytes = await releaseFields(zip, bytes, baseline, rewritten)
     knownInvalid = false
     const types = zip.file('[Content_Types].xml')
     if (!types) throw Error('No content types for the XML check')
@@ -226,34 +275,38 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
       if (tag.local === 'Default') defaults.add((tag.attributes.Extension?.value || '').toLowerCase())
       if (tag.local === 'Override') overrides.add((tag.attributes.PartName?.value || '').replace(/^\//, ''))
     }
-    if (!await checkPart(types, deadline, readType)) {
+    if (!await checkPart(types, rewritten.size ? Infinity : deadline, readType)) {
       if (mustReject(types.name)) return blocked()
       preserved(types.name)
     }
-    // Check owned streams first: carried data must not consume the budget that
-    // could detect a new broken document stream.
-    const entries = Object.values(zip.files).sort((a, b) => Number(corePart.test(b.name)) - Number(corePart.test(a.name)))
+    // Check owned streams first, ours before the others: carried data must not consume
+    // the budget that could detect a new broken document stream.
+    const rank = ({ name }) => rewritten.has(name) ? 2 : Number(corePart.test(name))
+    const entries = Object.values(zip.files).sort((a, b) => rank(b) - rank(a))
     for (const entry of entries) {
       if (entry.dir || entry.name === '[Content_Types].xml') continue
       if (!overrides.has(entry.name) && !defaults.has(entry.name.split('.').pop().toLowerCase())) continue
       const fields = fieldCodeCheck(), core = corePart.test(entry.name)
-      const valid = await checkPart(entry, deadline, core && fields.onTag, core && fields.onText)
-      const lost = losesWords(fields)
+      const own = rewritten.has(entry.name), limit = own ? Infinity : deadline
+      const valid = await checkPart(entry, limit, core && fields.onTag, core && fields.onText)
+      // Past the time limit and without a baseline nobody can tell whether the opened file had these words there.
+      const lost = losesWords(fields) && !(own && valid && baseline === null && Date.now() >= deadline)
       if (!valid || lost) {
-        if (!lost && !mustReject(entry.name)) { preserved(entry.name); continue }
+        if (!lost && !mustReject(entry.name) && !await cameWhole(entry.name)) { preserved(entry.name); continue }
         knownInvalid = true
-        const text = await repairText(entry, deadline)
+        const until = own ? Date.now() + Math.max(budgetMs, 1500) : deadline
+        const text = await repairText(entry, until)
         if (!text) return blocked()
         const main = entry.name === 'word/document.xml'
-        const deleted = main && repairDeletedFieldStart(text, deadline)
-        const moved = repairFieldStart(deleted || text, deadline) || deleted
-        const repaired = (main && !valid && repairCrossedDeletionEnd(moved || text, deadline)) || moved
+        const deleted = main && repairDeletedFieldStart(text, until)
+        const moved = repairFieldStart(deleted || text, until) || deleted
+        const repaired = (main && !valid && repairCrossedDeletionEnd(moved || text, until)) || moved
         if (!repaired) return blocked()
         const candidate = new JSZip().file(entry.name, repaired).file(entry.name), recheck = fieldCodeCheck()
-        if (!await checkPart(candidate, deadline, recheck.onTag, recheck.onText) || losesWords(recheck)) return blocked()
+        if (!await checkPart(candidate, limit, recheck.onTag, recheck.onText) || losesWords(recheck)) return blocked()
         const patchInput = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
         const patched = await rewriteEntry(patchInput, entry.name, () => repaired)
-        if (patched === patchInput || Date.now() >= deadline) return blocked()
+        if (patched === patchInput || Date.now() >= until) return blocked()
         bytes = patched
         knownInvalid = false
       }

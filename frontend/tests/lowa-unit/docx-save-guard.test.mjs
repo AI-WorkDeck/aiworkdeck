@@ -284,3 +284,43 @@ for (const [name, part] of [['a.xlsx', 'xl/workbook.xml'], ['a.pptx', 'ppt/prese
     finally { executor.dispose() }
   })
 }
+
+// releaseFields rewrites parts before the check. What it rewrote is checked to the end, however long that takes; the
+// rest keeps the time limit.
+const heldField = code => `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> ADDIN awdx ${Buffer.from(code).toString('base64')}</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`
+const holding = code => document.replace('<w:body>', () => '<w:body>' + heldField(code))
+const own = '<w:instrText> PAGE </w:instrText>'
+
+test('a part whose fields were put back is checked past the time limit, the others are not', async () => {
+  const words = async result => (await JSZip.loadAsync(result.bytes)).file('word/document.xml').async('string')
+  const good = await guardDocxExport(await exported({ 'word/document.xml': holding(own) }), { budgetMs: -1, log() {} })
+  assert.ok((await words(good)).includes(own))
+  const bad = await guardDocxExport(await exported({ 'word/document.xml': holding('<w:instrText> PAGE <') }), { budgetMs: -1, log() {} })
+  assert.equal(bad.code, INVALID_DOCX)
+  assert.equal(bad.bytes, undefined)
+  const other = await guardDocxExport(await exported({ 'word/document.xml': holding(own), 'word/comments.xml': '<bad>' }), { budgetMs: -1, log() {} })
+  assert.equal(other.success, true)
+})
+
+test('without a baseline a part that putting back broke is refused, one that came broken is kept', async () => {
+  const save = async xml => guardDocxExport(await exported({ 'word/document.xml': xml }), { baseline: null, budgetMs: -1, log() {} })
+  assert.equal((await save(holding('<w:instrText> PAGE <'))).code, INVALID_DOCX)
+  assert.equal((await save(holding(own).replace('</w:body>', '<x:odd/></w:body>'))).success, true)
+  // Words in a field code: the opened file may have had them, and nobody can tell.
+  const words = document.replace('<w:body>', '<w:body><w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:t>字</w:t></w:r><w:r><w:instrText> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>' + heldField(own))
+  assert.equal((await save(words)).success, true)
+})
+
+test('a refusal for our own marks leaves a copy with every word and no mark; one for what the engine wrote does not', async () => {
+  const text = async bytes => (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')
+  const save = async (xml, more) => guardDocxExport(await exported({ 'word/document.xml': xml, ...more }), { log() {} })
+  const fine = heldField(own).replace('>1<', '>7<'), odd = heldField('').replace(/awdx [^<]*/, 'awdx %%%')
+  const { code, bytes, copy } = await save(document.replace('<w:body>', () => '<w:body>' + fine + odd))
+  assert.deepEqual([code, bytes], [INVALID_DOCX, undefined])
+  const xml = await text(copy)
+  assert.ok(!/awd/.test(xml) && xml.includes('<w:t>7</w:t>') && xml.includes('<w:t>1</w:t>'), xml)
+  assert.equal((await guardDocxExport({ success: true, bytes: copy }, { log() {} })).success, true, 'the copy is a file that can be saved')
+  assert.equal((await save(document.replace('<w:body>', () => '<w:body>' + odd.replace('awdx', 'awdw')))).copy, undefined, 'its words were in the code')
+  assert.equal((await save(document + '<bad>')).copy, undefined)
+  assert.equal((await save(document.replace('<w:body>', () => '<w:body>' + odd), { 'word/styles.xml': '<bad>' })).copy, undefined)
+})

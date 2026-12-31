@@ -296,3 +296,53 @@ test('a relay closed while an export is under way does not hand the file out', a
   relay.dispose()
   assert.equal((await saved).success, false)
 })
+
+// The putting back comes after the check of the save (utils/docxSaveGuard.js), so what it wrote is read once more.
+/** Saves `made` out of a relay that has `file` open; `marks` is what the engine says of the changes it left out. */
+async function saving(file, made, marks) {
+  const relay = withEngineShape({ dispose() {}, async executeCommand(action, params) {
+    if (action === 'export_document') return { success: true, bytes: await made(), editGen: 4, ...(marks ? { revisionMarks: marks } : {}) }
+    return { success: true }
+  } })
+  await relay.executeCommand('load_document', { bytes: file })
+  return relay.executeCommand('export_document', {})
+}
+const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+const LEFT_OUT = inner => `<w:document ${W}><w:body>${p('<w:bookmarkStart w:id="1" w:name="_awdrev_0"/>' + t('字') + '<w:bookmarkEnd w:id="1"/>' + inner)}</w:body></w:document>`
+const change = author => [{ name: '_awdrev_0', changes: [{ type: 'Insert', author }] }]
+
+test('a save that putting back would break is refused, with the message there is', async () => {
+  const file = await docx(p(t('一'))), made = body => () => write(file, () => body)
+  const good = await saving(file, made(LEFT_OUT('')), change('甲'))
+  assert.match(await read(good.bytes), /<w:ins [^>]*甲"><w:r>/)
+  assert.equal(good.editGen, 4)
+  const { bytes, copy, ...bad } = await saving(file, made(LEFT_OUT('<w:r><w:t>尾\u2063</w:t></w:r>')), change('甲\u0001'))
+  assert.equal(bytes, undefined)
+  assert.deepEqual(bad, { success: false, code: 'DOCX_INVALID_XML', message: 'DOCX_INVALID_XML', retryable: false })
+  assert.equal(await read(copy), `<w:document ${W}><w:body>${p(t('字') + '<w:r><w:t>尾</w:t></w:r>')}</w:body></w:document>`, 'the user can keep a copy: every word, none of our marks')
+})
+
+test('a part that was broken before it was put back is not held against the save', async () => {
+  const file = await docx(p(t('一')))
+  const saved = await saving(file, () => write(file, () => LEFT_OUT('<w:r><x:odd/></w:r>')), change('甲'))
+  assert.equal(saved.success, true)
+  assert.match(await read(saved.bytes), /<w:ins [^>]*甲"><w:r>/)
+})
+
+test('a save whose marks cannot be taken out is refused, not written with them', async () => {
+  const file = await docx(p(`<w:ins ${by()}>${t('加')}<w:del ${by('甲', 2)}>${dt('删')}</w:del></w:ins>`))
+  let opened
+  const relay = withEngineShape({ dispose() {}, async executeCommand(action, params) {
+    if (action === 'load_document') opened = params.bytes
+    return action === 'export_document' ? { success: true, bytes: opened } : { success: true }
+  } })
+  await relay.executeCommand('load_document', { bytes: file })
+  const replace = String.prototype.replace
+  String.prototype.replace = function (what, ...rest) { if (what instanceof RegExp && what.source.startsWith('( w:author=')) throw Error('no'); return replace.call(this, what, ...rest) }
+  let saved
+  try { saved = await relay.executeCommand('export_document', {}) } finally { String.prototype.replace = replace }
+  assert.equal(saved.code, 'DOCX_INVALID_XML')
+  assert.equal(saved.bytes, undefined)
+  const copy = await read(saved.copy)
+  assert.ok(copy.includes('加') && copy.includes('删') && !/[\u2062-\u2064]|_awd/.test(copy))
+})
