@@ -909,6 +909,32 @@ class DocxTextGuardTest {
                 p("Body.") + "<w:tbl><w:tr><w:tc>" + line() + "</w:tc></w:tr></w:tbl>", "{}").isEmpty(), "in a table");
     }
 
+    @Test void aSymbolFieldWithoutAStoredResultThatIsGoneIsReported() throws IOException {
+        for (boolean separate : new boolean[]{false, true}) for (String code : List.of(" SYMBOL 94 \\f &quot;Symbol&quot; \\h ", " SYMBOL 9746 \\u ")) {
+            String symbol = equation(separate, code);
+            assertFalse(compare(line(symbol), line(), "{}").isEmpty(), code);
+            assertTrue(compare(line(symbol), line(symbol), "{}").isEmpty(), code);
+        }
+        String full = field("<w:r><w:instrText> SYMBOL 94 \\f &quot;Symbol&quot; </w:instrText></w:r>", "<w:r><w:sym w:font=\"Symbol\" w:char=\"F05E\"/></w:r>");
+        assertTrue(compare(line(full), line(full), "{}").isEmpty());
+    }
+
+    @Test void anEquationOrSymbolFieldThatIsGoneFromACommentIsReported() throws IOException {
+        String body = "<w:p>" + comment(1, "Price clause") + "</w:p>";
+        for (String field : List.of(CIRCLED, FRACTION, equation(false, " SYMBOL 94 \\f &quot;Symbol&quot; "), equation(true, " SYMBOL 94 \\f &quot;Symbol&quot; "))) {
+            String with = comments("Check").replace("</w:p>", field + "</w:p>");
+            assertTrue(with.contains(field));
+            assertFalse(compare(docxWith(body, "word/comments.xml", with), docxWith(body, "word/comments.xml", comments("Check")), "{}").isEmpty(), field);
+            assertTrue(compare(docxWith(body, "word/comments.xml", with), docxWith(body, "word/comments.xml", with), "{}").isEmpty(), field);
+        }
+    }
+
+    @Test void aDeletedEquationFieldThatComesBackIsReported() throws IOException {
+        String deleted = "<w:del w:id=\"1\" w:author=\"A\">" + FRACTION.replace("instrText", "delInstrText") + "</w:del>";
+        assertFalse(compare(line(deleted), line(FRACTION), "{}").isEmpty());
+        assertFalse(compare(line(deleted), line(), "{}").isEmpty());
+    }
+
     @Test void editingBesideOrDeletingAnEquationFieldIsNotHeldBack() throws IOException {
         // The editor shows characters for the code (docxFieldShown.js): they are in what the session touched.
         String shown = "Item \u2460 applies.";

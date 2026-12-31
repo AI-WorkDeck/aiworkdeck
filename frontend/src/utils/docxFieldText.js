@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import JSZip from 'jszip'
-import { isEquation, shownByCode, resultFor, untouchedResult } from './docxFieldShown.js'
+import { isEquation, isSymbol, spelledOut, shownByCode, resultFor, untouchedResult } from './docxFieldShown.js'
 import { REPEATED } from './docxStuckLink.js'
 import { nameMarkAt, readableSequence, releaseNames, hasNameMark, entryNames, restoreEntries, isNumbering, restoreNumberings, uncountedNames } from './docxFieldNames.js'
 import { isHeaderPart, restoreHeaderWraps } from './docxHeaderWraps.js'
@@ -54,14 +54,18 @@ function portable(xml) {
   return depth === 0 && least >= -1 && starts === 0
 }
 
+const typeOf = code => (code.trim().match(/^(?:=|[^\s\\"=]+)/)?.[0] || '').toUpperCase()
+const lostWithoutResult = code => isEquation(code) || isSymbol(code) || UNREAD.has(typeOf(code))
+
 /** `sequences`, when given, receives the code of every numbering (SEQ). */
 export function holdFieldText(xml, name, sequences) {
   if (!/<w:(?:fldChar|fldSimple)\b/.test(xml)) return xml
-  const comment = name === 'word/comments.xml', open = [], edits = []
+  const comment = name === 'word/comments.xml', open = [], edits = [], original = xml
+  if (!comment) xml = spelledOut(xml, code => lostWithoutResult(code) || SILENT.has(typeOf(code)))
   // Text between `from` and `to` is a field's result; `where` is just inside its first code element with more than spaces.
   const decide = ({ code, where, start, inner, separate, pieces, locked }, end) => {
     if (where < 0) return
-    const type = (code.trim().match(/^(?:=|[^\s\\"=]+)/)?.[0] || '').toUpperCase()
+    const type = typeOf(code)
     if (type === 'SEQ') sequences?.push(code)
     const deleted = xml.startsWith('<w:delInstrText', start.at)
     const lock = locked ? 'l' : ''
@@ -70,11 +74,13 @@ export function holdFieldText(xml, name, sequences) {
       if (portable(data)) edits.push([start.at, to, `<w:${deleted ? 'delI' : 'i'}nstrText xml:space="preserve"> ADDIN awd${lock}${kind} ${encode(data)} </w:${deleted ? 'delI' : 'i'}nstrText>${result}`])
     }
     if (SILENT.has(type)) return carry(end, 'w')
-    if (!inner && start.at !== undefined && (separate < 0 || !/<w:(?!(?:r|rPr|fldChar|bookmarkStart|bookmarkEnd|proofErr)[\s/>])/.test(xml.slice(separate, end).replace(/<w:rPr>[\s\S]*?<\/w:rPr>/g, '')))) {
-      const shown = shownByCode(code)
+    // Writer keeps no field in a comment, only words: ours would stay there.
+    if (!comment && start.at !== undefined) {
+      const empty = separate < 0 || !/<w:(?!(?:r|rPr|fldChar|bookmarkStart|bookmarkEnd|proofErr)[\s/>])/.test(xml.slice(separate, end).replace(/<w:rPr>[\s\S]*?<\/w:rPr>/g, ''))
+      const shown = empty && !inner && shownByCode(code)
       if (shown) return carry(end, 'q', resultFor(shown, formatAt(xml, start.at), deleted))
+      if (separate < 0 ? lostWithoutResult(code) : empty && isSymbol(code)) return carry(end, 'w')
     }
-    if (separate < 0 && (isEquation(code) || UNREAD.has(type))) return carry(end, 'w')
     if (!type || separate < 0) return
     const result = xml.slice(separate, end)
     const named = comment ? -1 : nameMarkAt(type, pieces)
@@ -105,7 +111,7 @@ export function holdFieldText(xml, name, sequences) {
       if (field) { open.pop(); if (!field.within) decide(field, m.index) }
     }
   }
-  if (!edits.length) return xml
+  if (!edits.length) return original
   edits.sort((a, b) => a[0] - b[0])
   let out = '', at = 0
   for (const [from, to, value] of edits) {

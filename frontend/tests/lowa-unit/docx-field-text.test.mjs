@@ -206,10 +206,48 @@ test('equations and symbols as Word 16 writes them, with an empty result, are sh
   assert.equal(releaseFieldText(asWriterLocks(held)), xml)
 })
 
-test('phonetic guides, symbols with other switches and other names stay as they are', () => {
-  for (const c of ['EQ \\* jc0 \\* &quot;Font:宋体&quot; \\* hps10 \\o\\ad(\\s\\up 9(yī),一)', 'SYMBOL 9746 \\u \\f &quot;MS Gothic&quot;', 'EQUAL (1)']) {
+test('phonetic guides and other names stay as they are', () => {
+  for (const c of ['EQ \\* jc0 \\* &quot;Font:宋体&quot; \\* hps10 \\o\\ad(\\s\\up 9(yī),一)', 'EQUAL (1)']) {
     const xml = part(noResult(c))
     assert.equal(holdFieldText(xml, 'word/document.xml'), xml, c)
+  }
+})
+
+test('the switches of a symbol Word knows are read, and a symbol with any other is saved as it was', () => {
+  const ends = [mark('end'), mark('separate') + mark('end')]
+  for (const end of ends) {
+    for (const c of ['SYMBOL 94 \\f &quot;Symbol&quot; \\h', 'SYMBOL 94 \\f &quot;Symbol&quot; \\s 10.5', 'SYMBOL 94 \\s 12 \\f &quot;Symbol&quot;', 'SYMBOL 94 \\f Symbol', 'SYMBOL 0x5E \\f Symbol\\h', ' symbol 94 \\f &quot;Symbol&quot; \\s 10.5 \\h \\* MERGEFORMAT ']) {
+      const xml = part(text('前') + mark('begin') + code(c) + end + text('后')), held = holdFieldText(xml, 'word/document.xml')
+      assert.ok(held.includes('<w:sym w:font="Symbol" w:char="F05E"/>'), c)
+      assert.equal(releaseFieldText(asWriterLocks(held)), xml, c)
+    }
+    for (const c of ['SYMBOL 9746 \\u \\f &quot;MS Gothic&quot;', '\\SYMBOL 94', 'SYMBOL 94 \\a', 'SYMBOL 94 \\f &quot;Symbol&quot; \\k', 'SYMBOL A \\f &quot;Symbol&quot;']) {
+      const xml = part(text('前') + mark('begin') + code(c) + end + text('后')), held = holdFieldText(xml, 'word/document.xml')
+      assert.match(codes(held).join(), /^ ADDIN awdw /, c)
+      assert.equal(words(held), '前后')
+      assert.equal(releaseFieldText(asWriterLocks(held)), xml, c)
+    }
+  }
+})
+
+test('a simple field without a result is saved with its code and its lock', () => {
+  for (const [c, shown] of [[' EQ \\f(1,2) ', '1/2'], [' SYMBOL 9746 \\u ', ''], [' MERGEREC ', ''], [' AUTONUM ', ''], [' SET 甲 乙 ', ''], ['IF 1 = 1 &quot;是&quot; &quot;否&quot;', '']]) {
+    for (const lock of ['', ' w:fldLock="true"']) for (const rest of ['/>', '></w:fldSimple>', '><w:r><w:rPr><w:b/></w:rPr></w:r></w:fldSimple>', '><w:r><w:t></w:t></w:r></w:fldSimple>']) {
+      const held = holdFieldText(part(text('前') + `<w:fldSimple w:instr="${c}"${lock}${rest}` + text('后')), 'word/document.xml')
+      assert.equal(words(held), `前${shown}后`, c + rest)
+      const back = releaseFieldText(asWriterLocks(held))
+      assert.deepEqual(codes(back), [c])
+      assert.equal(locks(back), lock ? 1 : 0)
+      assert.equal(words(back), '前后')
+      assert.ok(back.indexOf('前') < back.indexOf('"begin"') && back.indexOf('"end"') < back.indexOf('后'))
+    }
+  }
+  for (const xml of [part(`<w:fldSimple w:instr=" PAGE "/>`), part(`<w:fldSimple w:instr=" EQ \\* jc2 \\o(甲) "/>`)]) assert.equal(holdFieldText(xml, 'word/document.xml'), xml)
+})
+
+test('a comment gets no result for a field without one, as Writer keeps only the words of comments', () => {
+  for (const c of ['EQ \\f(1,2)', 'SYMBOL 94 \\f &quot;Symbol&quot;', 'SYMBOL 94', 'AUTONUM']) {
+    for (const xml of [part(noResult(c)), part(`<w:fldSimple w:instr="${c}"/>`)]) assert.equal(holdFieldText(xml, 'word/comments.xml'), xml)
   }
 })
 

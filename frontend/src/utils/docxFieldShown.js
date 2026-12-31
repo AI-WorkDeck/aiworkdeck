@@ -37,6 +37,8 @@ const plain = text => text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').repla
 /** Whether Writer drops the field when it has no result. Phonetic guides (\* jc) are EQ too, but Writer reads those. */
 export const isEquation = code => /^\s*EQ(?![A-Za-z])/i.test(code) && !/\\\*\s*jc/i.test(code)
 
+export const isSymbol = code => /^\s*\\?SYMBOL(?![A-Za-z])/i.test(code)
+
 /** What a code without a result shows: { text } or { font, char }; null when that is not known. */
 export function shownByCode(code) {
   const own = plain(code)
@@ -44,8 +46,13 @@ export function shownByCode(code) {
     const text = equationText(own)
     return text ? { text } : null
   }
-  const [, number, font] = own.match(/^\s*\\?SYMBOL\s+(\d+|0x[0-9a-f]+)\s+\\f\s+"([^"]+)"(?:\s+\\s\s+\d+)?\s*$/i) || []
-  return number && Number(number) > 31 && Number(number) < 256 ? { font, char: Number(number) } : null
+  // \h and \* MERGEFORMAT change nothing here, and \s only the size. With any other switch
+  // (\u, \a, \j) the number is not one of the font's own.
+  const [, number, switches] = own.match(/^\s*\\?SYMBOL\s+(\d+|0x[0-9a-f]+)(?![^\s\\])([\s\S]*)$/i) || []
+  if (!(Number(number) > 31 && Number(number) < 256)) return null
+  let font
+  const rest = switches.replace(/\\f\s*(?:"([^"]+)"|([^\s\\"]+))|\\s\s*(?:"[\d.]+"|[\d.]+)(?![^\s\\])|\\h(?![^\s\\])|\\\*\s*(?:MERGE|CHAR)FORMAT(?![^\s\\])/gi, (all, quoted, bare) => { font ??= quoted || bare; return '' })
+  return font && !rest.trim() ? { font, char: Number(number) } : null
 }
 
 const asRun = ({ text, font, char }, deleted) => text
@@ -54,6 +61,15 @@ const asRun = ({ text, font, char }, deleted) => text
 
 /** The result part for the editor, from inside the run of the code to inside the run of the end. */
 export const resultFor = (shown, format, deleted) => `</w:r><w:r>${format}<w:fldChar w:fldCharType="separate"/></w:r><w:r>${format}${asRun(shown, deleted)}</w:r><w:r>${format}`
+
+const EMPTY_RUNS = String.raw`(?:<w:r(?:\s[^>]*)?>(?:<w:rPr/>|<w:rPr>(?:(?!</w:rPr>)[\s\S])*</w:rPr>)?(?:<w:t(?:\s[^>]*)?(?:/>|></w:t>))*</w:r>)*`
+const SIMPLE = new RegExp(String.raw`<w:fldSimple\b([^>]*?\sw:instr="([^"]*)"[^>]*?)(?:/>|>(${EMPTY_RUNS})</w:fldSimple>)`, 'g')
+/** Simple fields with nothing in them that `wanted` says yes to, by their code, written with the marks of a complex one: only that form can carry a code. */
+export const spelledOut = (xml, wanted) => !xml.includes('<w:fldSimple') ? xml : xml.replace(SIMPLE, (all, attributes, code, runs = '') => {
+  if (!wanted(plain(code))) return all
+  const format = runs.match(/<w:rPr>[\s\S]*?<\/w:rPr>/)?.[0] || '', flags = (attributes.match(/\sw:(?:fldLock|dirty)="[^"]*"/g) || []).join('')
+  return `<w:r>${format}<w:fldChar w:fldCharType="begin"${flags}/></w:r><w:r>${format}<w:instrText xml:space="preserve">${code}</w:instrText></w:r><w:r>${format}<w:fldChar w:fldCharType="end"/></w:r>`
+})
 
 // Tags opened and closed between two places, without what is complete in between.
 function crossed(xml) {
