@@ -54,6 +54,7 @@ RESTORE_DAYS = 14
 STALE_HOURS = 26
 RENEW_SLACK = 6 * 3600                # a run that starts a little earlier than last time still renews
 TRIES = 3
+TIMEOUT = 120                         # seconds without any progress on the connection, not for a whole request
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")  # \Z, not $: "$" also matches before a trailing newline
 SNAP_ID = re.compile(r"[0-9]{8}T[0-9]{6}Z\Z")
 SNAP_FILES = ("manifest.json", "blobs.idx", "DONE")
@@ -212,10 +213,15 @@ class OSS:
             self.ak, stamp[:8], self.region, sig)
         if not self.conn:
             cls = http.client.HTTPSConnection if self.https else http.client.HTTPConnection
-            self.conn = cls(self.host, timeout=120)
+            self.conn = cls(self.host, timeout=TIMEOUT)
         q = canonical_query(query)
         path = "/" + urllib.parse.quote(key, safe="-_.~/") + ("?" + q if q else "")
-        self.conn.request(method, path, body=body, headers=h)  # adds Content-Length, except to a GET
+        if body:
+            # Python counts the timeout over one whole sendall(). As a file the body goes out in small blocks, so a
+            # 100 MiB object on a slow line does not time out while it is still moving.
+            h["content-length"] = str(len(body))
+            body = io.BytesIO(body)
+        self.conn.request(method, path, body=body, headers=h)  # without a body: Content-Length 0, except to a GET
         return self.conn.getresponse()
 
     def open(self, method, key, query=(), body=None, headers=None):
