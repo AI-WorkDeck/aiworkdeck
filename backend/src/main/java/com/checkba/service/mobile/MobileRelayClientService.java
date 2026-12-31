@@ -39,6 +39,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayDeque;
@@ -1529,13 +1530,15 @@ public class MobileRelayClientService {
         synchronized (directoryTurn) {
             purgeDeletedDirectoryEntries((method, path) -> catalogExchange(session, method, path, null));
             requireCatalogAccountScope(session.scope());
+            Instant readAt = Instant.now();
             List<Project> projects = mobileWorkspaceProjects();
-            return projects.isEmpty() ? projects : sendWorkspaceDirectory(session, projects);
+            return projects.isEmpty() ? projects : sendWorkspaceDirectory(session, projects, readAt);
         }
     }
 
-    private List<Project> sendWorkspaceDirectory(CatalogSession session, List<Project> projects) throws IOException {
+    private List<Project> sendWorkspaceDirectory(CatalogSession session, List<Project> projects, Instant readAt) throws IOException {
         ObjectNode body = mapper.createObjectNode().put("deviceId", deviceId()).put("deviceName", deviceName());
+        body.put("sourceUpdatedAt", readAt.toString());
         ArrayNode entries = body.putArray("projects");
         for (Project p : projects) {
             ObjectNode entry = entries.addObject().put("key", p.getId().toString()).put("name", p.getName());
@@ -1625,6 +1628,7 @@ public class MobileRelayClientService {
         try {
             purgeDeletedDirectoryEntries((method, path) -> authed(method, path, null));
             Long userId = localIdentityService.localUserId();
+            String readAt = Instant.now().toString();
             List<Project> projects = projectRepository.findByUserIdOrderByCreatedAtDesc(userId);
             ObjectNode body = mapper.createObjectNode();
             body.put("deviceId", deviceId());
@@ -1649,9 +1653,11 @@ public class MobileRelayClientService {
                 log.info("手机同步：本机项目清单为空，跳过目录推送（防空清单顶掉云端目录）");
                 return;
             }
-            String payload = mapper.writeValueAsString(body);
-            String hash = sha256(payload);
+            String hash = sha256(mapper.writeValueAsString(body));
             if (hash.equals(lastPushedHash)) return;
+            String payload = mapper.writeValueAsString(body.put("sourceUpdatedAt", readAt));
+            // The cloud may store this and lose the answer; until it answers, what it holds is unknown.
+            lastPushedHash = null;
 
             HttpResponse<String> resp = authed("PUT", "/api/mobile/projects", payload);
             if (okEnvelope(resp)) {

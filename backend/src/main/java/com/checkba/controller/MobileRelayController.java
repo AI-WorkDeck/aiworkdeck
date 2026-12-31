@@ -130,6 +130,7 @@ public class MobileRelayController {
         private String deviceId;
         private String deviceName;
         private List<Entry> projects;
+        private java.time.Instant sourceUpdatedAt;
 
         @Data
         public static class Entry {
@@ -158,7 +159,7 @@ public class MobileRelayController {
             }
         }
         MobileRelayStoreService.DirectoryReplaceResult result =
-                store.replaceDirectory(userId, request.getDeviceId(), request.getDeviceName(), entries);
+                store.replaceDirectory(userId, request.getDeviceId(), request.getDeviceName(), entries, request.getSourceUpdatedAt());
         // truncated/totalCount 明确带回（尽调 P3#5）：桌面端据此判断本轮推送有没有被截断，
         // 不能只看 HTTP 2xx 就当成"全部同步成功"。
         return Map.of("code", 0, "count", result.storedCount(),

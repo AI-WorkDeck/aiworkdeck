@@ -517,6 +517,36 @@ class MobileRelayClientHttpTest {
         assertEquals(1, bridgeBodies.size(), "令牌已持久化，不该重复桥接");
     }
 
+    /** The cloud stored the new name and only its answer was lost; the old name coming back must still be sent. */
+    @Test
+    void aDirectoryWhoseAnswerWasLostIsSentAgainEvenWhenItIsBackToTheLastConfirmedOne() {
+        Project project = projectRepository.findByUserIdOrderByCreatedAtDesc(7L).get(0);
+        String name = project.getName();
+        var status = new java.util.concurrent.atomic.AtomicInteger(200);
+        server.removeContext("/api/mobile/projects");
+        server.createContext("/api/mobile/projects", ex -> {
+            dirBodies.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] out = (status.get() == 200 ? "{\"code\":0,\"count\":1,\"totalCount\":1,\"truncated\":false}" : "<html>502</html>")
+                    .getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(status.get(), out.length);
+            ex.getResponseBody().write(out);
+            ex.close();
+        });
+        MobileRelayClientService svc = service();
+        svc.pushDirectory();
+        project.setName("Renamed fixture");
+        status.set(502);
+        svc.pushDirectory();
+        project.setName(name);
+        status.set(200);
+        svc.pushDirectory();
+        assertEquals(3, dirBodies.size());
+        assertTrue(dirBodies.get(2).contains(name));
+        assertTrue(dirBodies.get(2).contains("\"sourceUpdatedAt\""));
+        svc.pushDirectory();
+        assertEquals(3, dirBodies.size(), "Confirmed and unchanged: not sent again");
+    }
+
     @Test
     @DisplayName("助理自有工作区不进手机目录：与正式项目并存时只推正式项目，只有它时一条都不发")
     void pushDirectoryLeavesOutAssistantWorkspaces() {

@@ -131,6 +131,18 @@ class MobileWorkspaceApiContractTest {
         assertEquals(2,directories.findByUserIdAndDeviceId(user,device).size());
 
         Instant now=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        var newer=new HashMap<String,Object>(projects);newer.put("sourceUpdatedAt",now.toString());
+        var older=Map.of("deviceId",device,"deviceName","Synthetic desktop","sourceUpdatedAt",now.minusSeconds(60).toString(),"projects",List.of(Map.of("key","42","name","Old name")));
+        put("/api/mobile/projects",sid,newer).andExpect(jsonPath("$.count").value(2));
+        put("/api/mobile/projects",sid,older).andExpect(jsonPath("$.code").value(0));
+        assertEquals(Set.of("Fixture project","Second project"),directories.findByUserIdAndDeviceId(user,device).stream()
+                .map(com.checkba.model.entity.MobileProjectDir::getName).collect(java.util.stream.Collectors.toSet()),"An older list arriving late changes nothing");
+        // A clock that runs ahead is not used for ordering, so it cannot block the next list.
+        var ahead=new HashMap<String,Object>(newer);ahead.put("sourceUpdatedAt",now.plusSeconds(86400).toString());
+        put("/api/mobile/projects",sid,ahead);
+        newer.put("sourceUpdatedAt",now.plusMillis(1).toString());newer.put("projects",List.of(Map.of("key","42","name","Fixture project")));
+        put("/api/mobile/projects",sid,newer).andExpect(jsonPath("$.count").value(1));
+        assertEquals(1,directories.findByUserIdAndDeviceId(user,device).size());
         var task=Map.of("projectKey","42","taskId","7","title","Synthetic hearing","dueDate","2026-11-02","dueTime","09:00","status","OPEN");
         var calendar=Map.of("deviceId",device,"timeZone","Asia/Shanghai","sourceUpdatedAt",now.toString(),"events",List.of(task));
         put("/api/mobile/calendar/snapshots",sid,calendar).andExpect(jsonPath("$.data.accepted").value(true));

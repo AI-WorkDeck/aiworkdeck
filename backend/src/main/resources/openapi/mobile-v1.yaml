@@ -2752,6 +2752,7 @@ paths:
               properties:
                 deviceId: { type: string }
                 deviceName: { type: string, nullable: true }
+                sourceUpdatedAt: { type: string, format: date-time, description: 桌面端读出这份目录的时间，可选；比已存的早就不替换 }
                 projects:
                   type: array
                   items:

@@ -44,4 +44,7 @@ public class MobileDeviceState {
     /** 设备自报的名字（目录行为 0 时 listDevices 的唯一名字来源）。nullable：存量行没有。 */
     @Column(length = 128)
     private String deviceName;
+
+    /** When the desktop read the project directory it last sent (epoch ms); an older one arriving late is ignored. */
+    private Long directorySourceAt;
 }

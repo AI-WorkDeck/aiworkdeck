@@ -207,6 +207,13 @@ public class MobileRelayStoreService {
      */
     @Transactional
     public DirectoryReplaceResult replaceDirectory(Long userId, String deviceId, String deviceName, List<DirEntry> projects) {
+        return replaceDirectory(userId, deviceId, deviceName, projects, null);
+    }
+
+    /** @param sourceUpdatedAt when the desktop read the list; null from older desktops, which are taken in order of arrival. */
+    @Transactional
+    public DirectoryReplaceResult replaceDirectory(Long userId, String deviceId, String deviceName, List<DirEntry> projects,
+            java.time.Instant sourceUpdatedAt) {
         requireCloudPublication(userId);
         requireDeviceId(deviceId);
         if (projects == null) projects = List.of();
@@ -224,6 +231,20 @@ public class MobileRelayStoreService {
             log.info("手机同步：收到空项目清单但该设备已有目录行，跳过整批替换（防多实例共享 relay 身份互相顶掉）: userId={}, deviceId={}",
                     userId, deviceId);
             return new DirectoryReplaceResult(0, 0, false);
+        }
+
+        // A desktop clock running ahead must not block later lists, so such a time is not used for ordering.
+        if (sourceUpdatedAt != null && !sourceUpdatedAt.isAfter(java.time.Instant.now().plusSeconds(300))) {
+            long sourceAt = sourceUpdatedAt.toEpochMilli();
+            MobileDeviceState device = deviceStateRepository.findByUserIdAndDeviceId(userId, deviceId).orElse(null);
+            if (device != null && device.getDirectorySourceAt() != null && sourceAt < device.getDirectorySourceAt()) {
+                int kept = dirRepository.findByUserIdAndDeviceId(userId, deviceId).size();
+                return new DirectoryReplaceResult(kept, kept, false);
+            }
+            if (device != null) {
+                device.setDirectorySourceAt(sourceAt);
+                deviceStateRepository.save(device);
+            }
         }
 
         int totalCount = projects.size();
