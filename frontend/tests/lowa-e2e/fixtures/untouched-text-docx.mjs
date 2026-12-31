@@ -312,6 +312,8 @@ export const changedWhole = async () => {
     // One paragraph fewer before it, and one more where the engine ends the section in a paragraph of its own.
     for (const [where, own] of [['a section', sect()], ['a continuous section', CONTINUOUS()]]) for (const [after, end] of [['deleted', DEL_END()], ['added', INS_END()]])
       made.push([`a paragraph ${said} with an empty one ${after} further on that ends ${where}`, await file(whole('这一整段'), p(''), p('', end + own)), '这一整段', 2])
+    // Nothing but the mark at its end: it is found by its place among the changes, not by its words.
+    made.push([`an empty paragraph ${said}`, await file(whole('这一整段').replace(/(<\/w:pPr>)[^]*(?=<\/w:p>)/, '$1')), '\n', 1])
     made.push([`words ${said} with a line break`, await file(p(r('前') + tracked(kind, words('这一整段') + '<w:r><w:br/></w:r>' + words('后半')) + r('后'))), '这一整段', 1])
   }
   return made

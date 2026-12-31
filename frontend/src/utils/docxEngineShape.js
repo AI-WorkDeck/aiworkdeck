@@ -47,6 +47,9 @@
 //              character above behind a deletion, outside it; an empty paragraph gets one in its change as well.
 //              Next to a continuous section the engine ends it in an empty paragraph of its own: joined again.
 //              An empty cell that is tracked itself gets a U+200D, added; the export drops it again.
+//   hollow     Into a paragraph with nothing but a tracked end the engine writes a second change, around no text at all.
+//              The export goes without: accepting the paragraph would take two marks out of the file and the editor
+//              knows of one, and elsewhere such a change would stand in for a mark that was lost.
 //
 // Anything not recognised is left alone, and a file without these forms passes as the very same bytes, both ways.
 import { MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
@@ -878,6 +881,28 @@ function withoutEmptied(xml) {
   return xml.replaceAll(GONE, '')
 }
 const withoutEmptyRuns = xml => xml.replace(new RegExp('<w:r(?: [^>]*)?>(?:<w:rPr/>|<w:rPr>(?:(?!</w:rPr>)[^])*</w:rPr>)?<w:(t|delText)(?: [^>]*)?>' + GONE + '+</w:\\1></w:r>', 'g'), GONE)
+/** Drops the changes around runs that hold nothing, with those runs. */
+function withoutHollow(xml) {
+  if (!TRACKS.test(xml) || xml.includes(GONE)) return xml
+  const hollow = new RegExp('<w:(' + TRACKED.slice(3, -1) + ') [^>]*[^/]>(?:' + GONE + '|<w:r(?: [^>]*)?>(?:<w:rPr/>|<w:rPr>(?:(?!</w:rPr>)[^])*</w:rPr>)?</w:r>)+</w:\\1>', 'g')
+  for (let next; (next = xml.replace(hollow, GONE)) !== xml;) xml = next
+  return xml.replaceAll(GONE, '')
+}
+/** The changes in a part as the server counts them (OfficePackageLoss): one next to another of its kind by the same person is the same. */
+function countedChanges(xml) {
+  const previous = ['']
+  let count = 0
+  for (const [tag, close, name] of xml.matchAll(/<(\/?)([\w:]+)(?:"[^"]*"|[^">])*>/g)) {
+    if (close) { previous.pop(); continue }
+    const said = /^w:(?:ins|del|moveFrom|moveTo)$/.test(name) ? name + ' ' + attr(tag, 'w:author') : ''
+    if (said && said !== previous.at(-1)) count++
+    previous[previous.length - 1] = said
+    if (!tag.endsWith('/>')) previous.push('')
+  }
+  return count
+}
+/** How many of them go when an opened part is saved without its hollow ones. */
+const hollowIn = xml => { const without = withoutHollow(xml); return without === xml ? 0 : countedChanges(xml) - countedChanges(without) }
 const escaped = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 /** A run's own text as deleted text; the text of a box it holds stays. */
 const asDeleted = run => run.split(/(<mc:AlternateContent>[^]*<\/mc:AlternateContent>|<w:pict[ >][^]*<\/w:pict>)/)
@@ -1180,7 +1205,7 @@ export async function shapeForEngine(source) {
     const headers = await targetsOf(bytes, DOCUMENT, HEADERS), text = new Map(), done = new Map()
     const sections = [], frames = [], marks = []
     let joined = false
-    let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
+    let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false, hollow = 0
     const beside = noneBeside()
     const count = part => {
       for (const p of floatingPictures(part)) { if (p.tracked) pictures++; if (p.left >= 0 || p.right >= 0) known = true }
@@ -1189,6 +1214,7 @@ export async function shapeForEngine(source) {
     // Read with the characters fillEnds puts in, so that an empty paragraph can be told from one whose change was accepted.
     const noteMarks = (part, name) => {
       const kind = partOfFile(name), own = marksOf(fillEnds(part), kind === 'header')
+      hollow += hollowIn(part)
       if (own) marks.push({ ...own, part: kind })
       if (EMPTY_CELLS.test(part) && !part.includes(JOINER)) joined = true
     }
@@ -1243,7 +1269,7 @@ export async function shapeForEngine(source) {
     bytes = await rewritten(bytes, DOCUMENT, xml, () => next)
     const [name, settings] = tables ? await settingsOf(bytes) : []
     if (name && (mode = olderMode(settings))) bytes = await rewritten(bytes, name, settings, s => s.replace(MODE, ''))
-    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || marks.length || joined || pictures || formatted || mode || nested || numbers || filled || beside.outside.size ? { sections, frames, marks, joined, pictures, known, formatted, mode, nested, numbers, filled, beside } : null }
+    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || marks.length || joined || pictures || formatted || mode || nested || numbers || filled || hollow || beside.outside.size ? { sections, frames, marks, joined, pictures, known, formatted, mode, nested, numbers, filled, hollow, beside } : null }
   } catch (error) {
     console.warn('[docx-shape] opened as is:', error)
     return { bytes: source, state: null }
@@ -1273,7 +1299,6 @@ async function hasParagraphChanges(source) {
  */
 export async function restoreFromEngine(exported, state, revisions = [], changed = new Set(), tell = () => {}) {
   const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size || state?.joined || state?.marks.some(one => one.part !== 'document')
-  if (!all && !state?.sections.length && !state?.frames.length && !state?.marks.length && !state?.joined && !state?.mode) return exported
   const headers = (state?.marks || []).filter(one => one.part === 'header')
   const settled = new Map()
   let missed = 0
@@ -1285,7 +1310,9 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (xml === null) throw Error('Not read: ' + name)
     return xml
   }
-  for (const name of [DOCUMENT, 'word/_rels/document.xml.rels']) await read(name)
+  // With nothing to put back a part that cannot be read stays as the engine wrote it.
+  const plain = !all && !state?.sections.length && !state?.frames.length && !state?.marks.length && !state?.joined && !state?.mode
+  if (!plain) for (const name of [DOCUMENT, 'word/_rels/document.xml.rels']) await read(name)
   const change = xml => {
     let next = revisions.length ? restoreRevisions(xml, revisions) : xml
     if (state?.nested) next = next.replace(new RegExp('( w:author="[^"]*?)' + OTHER_AUTHOR + '+"', 'g'), '$1"')
@@ -1295,8 +1322,8 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (state?.frames.length) next = restoreFrames(next, state.frames)
     return state?.sections.length ? restoreSections(next, state.sections) : next
   }
-  for (const name of all ? await storiesOf(bytes, STORIES) : [DOCUMENT]) {
-    const xml = await read(name)
+  for (const name of await storiesOf(bytes, STORIES)) {
+    const xml = plain ? await readZipEntryText(bytes, name) : await read(name)
     if (editable(xml)) bytes = await rewritten(bytes, name, xml, text => {
       let next = change(state?.joined ? dropJoiners(text) : text)
       if (state?.marks.length) {
@@ -1311,11 +1338,11 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
           }
         })
       }
-      return state?.filled && next.includes(FILL) ? dropFill(next) : next
+      return withoutHollow(state?.filled && next.includes(FILL) ? dropFill(next) : next)
     }, changed)
   }
   // Of a header written several times only one is counted.
-  const gone = [...settled.values()].reduce((sum, n) => sum + n, 0)
+  const gone = [...settled.values()].reduce((sum, n) => sum + n, state?.hollow || 0)
   if (missed || gone) tell(missed, gone)
   const [name, settings] = state?.mode ? await settingsOf(bytes, read) : []
   if (name) bytes = await rewritten(bytes, name, settings, s => restoreMode(s, state.mode), changed)
@@ -1327,7 +1354,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
 const FILES = { load_document: ['bytes'], compare_document: ['baseBytes'],
   build_comparison_document: ['baseBytes', 'revisedBytes'], build_merge_draft: ['baseBytes', 'otherBytes', 'mainBytes'] }
 
-const NOTHING = () => ({ own: false, sections: [], frames: [], marks: [], joined: false, pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, beside: noneBeside() })
+const NOTHING = () => ({ own: false, sections: [], frames: [], marks: [], joined: false, pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, hollow: 0, beside: noneBeside() })
 
 /** The host's executor with both directions applied. Commands sent while a file is being reworded go after it, in order. */
 export function withEngineShape({ executeCommand, dispose }) {
@@ -1394,7 +1421,7 @@ export function withEngineShape({ executeCommand, dispose }) {
         result = run(action, files.length ? next : params, callOpts, files.length ? {
           own: action === 'load_document' || action === 'compare_document' && state.own,
           sections: states.flatMap(s => s.sections), frames: states.flatMap(s => s.frames), marks: action === 'compare_document' ? state.marks : states.flatMap(s => s.marks), joined: states.some(s => s.joined), pictures: states.reduce((n, s) => n + s.pictures, 0), known: states.some(s => s.known), formatted: states.some(s => s.formatted),
-          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), beside: noneBeside(states.map(s => s.beside)),
+          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), hollow: action === 'compare_document' ? state.hollow : states.reduce((n, s) => n + s.hollow, 0), beside: noneBeside(states.map(s => s.beside)),
           mode: action === 'compare_document' ? state.mode : states[0]?.mode || '',
         } : blank)
       })

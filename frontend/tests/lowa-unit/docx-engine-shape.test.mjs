@@ -720,6 +720,27 @@ const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main
 const LEFT_OUT = inner => `<w:document ${W}><w:body>${p('<w:bookmarkStart w:id="1" w:name="_awdrev_0"/>' + t('字') + '<w:bookmarkEnd w:id="1"/>' + inner)}</w:body></w:document>`
 const change = author => [{ name: '_awdrev_0', changes: [{ type: 'Insert', author }] }]
 
+// Copied from the real engine: it writes a change around an empty run into a paragraph with nothing but a tracked end.
+test('a change around no text is not saved, and one the file came with is told of', async () => {
+  const run = '<w:r><w:rPr></w:rPr></w:r>', end = kind => `<w:rPr><w:${kind} ${by()}></w:${kind}></w:rPr>`
+  const xml = body => `<w:document ${W}><w:body>${body}</w:body></w:document>`
+  const hollow = p(t('前')) + p(`<w:ins ${by()}>${run}</w:ins>`, end('ins')) + p(`<w:ins ${by()}><w:del ${by('乙')}>${run}<w:r/></w:del></w:ins>`.replace('<w:r/>', '<w:r w:rsidR="1"></w:r>'), end('del')) + p(t('尾'))
+  const clean = p(t('前')) + p('', end('ins')) + p('', end('del')) + p(t('尾'))
+  // A new document, and one the editor never had to reword.
+  for (const file of [undefined, await docx(p(t('一')))]) {
+    const state = file && (await shapeForEngine(file)).state
+    assert.equal(await read(await restoreFromEngine(await write(await docx(p(t('一'))), () => xml(hollow)), state)), xml(clean))
+  }
+  const file = await docx(hollow), saved = await saving(file, () => write(file, () => xml(hollow)))
+  assert.equal(await read(saved.bytes), xml(clean))
+  assert.deepEqual([saved.settledRevisions, saved.unplacedRevisions || 0], [3, 0], 'as many as the server finds fewer')
+  // Anything in it, and it stays.
+  for (const inner of [t('字'), '<w:r><w:tab/></w:r>', '<w:r><w:br/></w:r>', PICTURE, run + t('字'), '<w:bookmarkStart w:id="3" w:name="B"/>' + run]) {
+    const body = xml(p(`<w:ins ${by()}>${inner}</w:ins>`)), made = await write(await docx(p(t('一'))), () => body)
+    assert.equal(await restoreFromEngine(made, null), made, inner)
+  }
+})
+
 test('a save that putting back would break is refused, with the message there is', async () => {
   const file = await docx(p(t('一'))), made = body => () => write(file, () => body)
   const good = await saving(file, made(LEFT_OUT('')), change('甲'))

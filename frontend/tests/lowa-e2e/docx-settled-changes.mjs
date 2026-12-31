@@ -56,21 +56,25 @@ const run = async (action, params = {}) => {
 }
 const features = async () => (await run('get_office_features', { waitMs: 60000 })).officeFeatures
 /** Opens a file, settles changes in it and saves: how many marks went, and how many the save would tell of. */
-async function settle(source, edit) {
+async function settle(source, edit, savedBefore) {
   await run('load_document', { name: 'a.docx', bytes: source })
+  if (savedBefore) {
+    source = (await run('export_document', { name: 'a.docx' })).bytes
+    await run('load_document', { name: 'a.docx', bytes: source })
+  }
   const before = await features()
   await edit()
   const { bytes, settledRevisions = 0, unplacedRevisions = 0 } = await run('export_document', { name: 'a.docx' }), after = await features()
   return { gone: fewer(await marks(source), await marks(bytes)), told: Math.max(0, before.ins - after.ins) + Math.max(0, before.del - after.del) + settledRevisions, unplaced: unplacedRevisions }
 }
-const check = async (name, source, edit, expected, exact) => {
+const check = async (name, source, edit, expected, exact, savedBefore) => {
   if (!name.includes(process.argv[2] || '') || seen++ % parts !== part - 1) return
   // The engine keeps memory of every file; a new one now and then keeps a long run inside it.
   if (!page || ++used > 40) { await browser?.close(); used = 0; page = await openEditor(browser = await launchBrowser(puppeteer), { clipboard: false }) }
   count++
   let problem = '', said = ''
   try {
-    const { gone, told, unplaced } = await settle(source, edit)
+    const { gone, told, unplaced } = await settle(source, edit, savedBefore)
     said = `${gone} gone, ${told} told` + (unplaced ? `, ${unplaced} without a place` : '')
     if (expected !== undefined) assert.equal(gone, expected, 'marks gone from the file')
     assert.ok(told <= gone, 'no more told of than are gone')
@@ -83,10 +87,13 @@ const told = said => { const [gone, one] = said.match(/\d+/g).map(Number); retur
 try {
   for (const [name, source, text, gone] of await changedWhole()) {
     for (const action of ['accept', 'reject']) {
-      await check(`${action} ${name}`, source, async () => {
+      const one = async () => {
         const { revisions } = await run('list_revisions', { limit: 500 }), index = revisions.findIndex(v => v.text.includes(text))
         await run('resolve_revision', { index: revisions[index].index, action })
-      }, gone, true)
+      }
+      await check(`${action} ${name}`, source, one, gone, true)
+      // The file as the editor saved it a moment ago, as with every change settled after a first automatic save.
+      await check(`${action} ${name}, saved before`, source, one, gone, true, true)
     }
   }
   for (const [name, source] of await cases()) {
