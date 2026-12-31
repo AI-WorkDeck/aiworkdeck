@@ -245,6 +245,27 @@ test('opening it again fails: every failure panel says the time of the content o
   assert.equal(template.split('{{ engineLossText }}').length - 1, 4, 'preview strip, cannot-open card, read-failed card, loading card')
 })
 
+test('words typed for a minute without a save, then opening again takes several tries: said after 30 s, not only when one step stalls', async () => {
+  const vm = ready()
+  await typedAndSaved(vm)
+  for (let i = 0; i < 7; i++) { key(vm); vm.say({ type: 'modified' }) }
+  await vm.onGuestProcessGone('crashed')
+  vm.startBootTrickle()
+  try {
+    await wait(500)
+    assert.equal(vm.engineLossText, '', 'a normal recovery takes a few seconds: nothing yet')
+    vm.engineLoss.since -= 31000
+    // each step moves on (engine starting, load timed out, engine started once more), so no single step counts as stalled
+    vm.bootMilestone(86, 95, 'openingDoc')
+    await wait(500)
+    assert.equal(vm.stuck, false)
+    assert.match(vm.engineLossText, /engineReopenAt.*engineUnsavedLost.*engineReopenClose/)
+  } finally { clearInterval(vm._bootTimer) }
+  await vm.reopened()
+  assert.match(vm.engineNotice, LOST)
+  assert.equal(vm.engineLossText, '')
+})
+
 test('after it opened again the panel text is gone', async () => {
   const vm = ready()
   key(vm)

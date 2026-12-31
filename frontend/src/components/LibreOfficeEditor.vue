@@ -755,7 +755,7 @@ export default {
     // 重新打开失败时说清楚：磁盘上是几点的内容、之后打的字可能没存进去、文件能关掉再打开（dev-board#3196）
     engineLossText() {
       const loss = this.engineLoss
-      if (!loss || !(this.stuck || this.openFailed || this.readFailed)) return ''
+      if (!loss || !(loss.slow || this.stuck || this.openFailed || this.readFailed)) return ''
       const parts = [loss.at ? this.$t('editor.engineReopenAt', { time: new Date(loss.at).toLocaleTimeString() }) : this.$t('editor.engineReopenDisk')]
       if (loss.unsaved || loss.unsure) parts.push(this.$t(loss.unsaved ? 'editor.engineUnsavedLost' : 'editor.engineWordsUnsure'))
       parts.push(this.$t('editor.engineReopenClose'))
@@ -2325,6 +2325,9 @@ export default {
       this._bootTimer = setInterval(() => {
         if (this.ready || this.isError) { clearInterval(this._bootTimer); return }
         if (this.bootPct < this.bootCap) this.bootPct = Math.min(this.bootCap, this.bootPct + 0.6)
+        // Opening again can move from step to step (a load that timed out starts the engine once more) without any one
+        // step stalling: after 30 s in all, say what is on disk and which words may be missing (dev-board#3196).
+        if (this.engineLoss && !this.engineLoss.slow && Date.now() - this.engineLoss.since > 30000) this.engineLoss.slow = true
         // 同一阶段停了太久（典型是文档下载挂起）：亮出重试按钮，别让用户对着
         // 一根不动的进度条干等——超时/下载失败已有 fetchArrayBuffer 的 reject
         // 路径兜底，这里是给"没有报错、就是卡住"的情形一个出路。
@@ -3265,7 +3268,7 @@ export default {
         this.calcCellEditing || this._calcCellEditLive || this._inputHandoff?.pendingCount?.() > 0 || this._inputHandoff?.isReplaying?.() || prev?.unsure)
       this._engineRenewal = { kind: 'crashed', unsaved, unsure, lastSavedAt: this._savedContentAt || this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
         position: last && this.file && last.fileId === this.file.id ? last.position : null }
-      this.engineLoss = { unsaved, unsure, at: this._engineRenewal.lastSavedAt }
+      this.engineLoss = { unsaved, unsure, at: this._engineRenewal.lastSavedAt, since: Date.now(), slow: false }
       if (unsaved || unsure) this.savedThisSession = false // nothing says "saved" over words that may be missing
       this._typing = null
       // 崩溃风暴防抖：起不来的引擎会连着 gone 好几次，别陷进重启循环。停在可重试的面板上，不留一块不会动的画面。
