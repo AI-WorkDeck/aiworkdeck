@@ -148,7 +148,7 @@ class ThreeTierMemorySystemTest {
                 .build();
         existing.setUid("uid-pref-42");
         existing.setAccessCount(1);
-        when(memoryEntryRepository.findByUserIdAndScope(eq(7L), eq(MemoryEntry.MemoryScope.USER), any()))
+        when(memoryEntryRepository.findAllPersonalByUserId(eq(7L)))
                 .thenReturn(List.of(existing));
 
         MemoryEntry update = MemoryEntry.builder()
