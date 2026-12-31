@@ -124,7 +124,11 @@ class VaultOnboardingServiceTest {
     }
 
     private VaultOnboardingService service() {
-        return new VaultOnboardingService(vault, VaultOnboardingServiceTest::readText, ai, marks,
+        return service(ai);
+    }
+
+    private VaultOnboardingService service(VaultOnboardingService.Ai with) {
+        return new VaultOnboardingService(vault, VaultOnboardingServiceTest::readText, with, marks,
                 (files, chars) -> new VaultOnboardingService.Estimate("CNY", 0.12, "platform"), Runnable::run, 1);
     }
 
@@ -507,5 +511,51 @@ class VaultOnboardingServiceTest {
 
     private static String reason(VaultOnboardingService s, String name) {
         return s.status().items().stream().filter(i -> name.equals(i.name())).findFirst().orElseThrow().reason();
+    }
+
+    @Test
+    void websiteGatewayEmptyAnswerStopsAtOneCallWhileBadJsonAndDirectKeepTwo() throws Exception {
+        Path singleDir = Files.createDirectory(tmp.resolve("single-doc"));
+        Files.writeString(singleDir.resolve("独一份合同.txt"), "第一条 双方约定合同价款一百万元。");
+
+        // 1) Website gateway + empty answer -> 1 call only, item marked failed/ai_failed
+        var gwEmptyCalls = new java.util.concurrent.atomic.AtomicInteger();
+        VaultOnboardingService sGwEmpty = service(new VaultOnboardingService.Ai() {
+            @Override public String complete(Long u, String sys, String usr) { return ""; }
+            @Override public Reply completeWithChannel(Long u, String sys, String usr) {
+                gwEmptyCalls.incrementAndGet();
+                return new Reply("   ", true);
+            }
+        });
+        sGwEmpty.start(1L, singleDir.toString());
+        assertEquals(1, gwEmptyCalls.get(), "website gateway empty answer must send 1 request only");
+        assertEquals("ai_failed", reason(sGwEmpty, "独一份合同.txt"));
+        sGwEmpty.dismiss();
+
+        // 2) Website gateway + non-blank bad JSON -> keeps 2 attempts (per scope decision)
+        var gwBadJsonCalls = new java.util.concurrent.atomic.AtomicInteger();
+        VaultOnboardingService sGwBad = service(new VaultOnboardingService.Ai() {
+            @Override public String complete(Long u, String sys, String usr) { return "not json"; }
+            @Override public Reply completeWithChannel(Long u, String sys, String usr) {
+                gwBadJsonCalls.incrementAndGet();
+                return new Reply("not valid json", true);
+            }
+        });
+        sGwBad.start(1L, singleDir.toString());
+        assertEquals(2, gwBadJsonCalls.get(), "non-blank bad JSON keeps 2 attempts");
+        assertEquals("ai_failed", reason(sGwBad, "独一份合同.txt"));
+        sGwBad.dismiss();
+
+        // 3) Direct channel (non-gateway) + empty answer -> keeps 2 attempts
+        var directEmptyCalls = new java.util.concurrent.atomic.AtomicInteger();
+        VaultOnboardingService sDirectEmpty = service(new VaultOnboardingService.Ai() {
+            @Override public String complete(Long u, String sys, String usr) {
+                directEmptyCalls.incrementAndGet();
+                return "   ";
+            }
+        });
+        sDirectEmpty.start(1L, singleDir.toString());
+        assertEquals(2, directEmptyCalls.get(), "direct channel empty answer keeps 2 attempts");
+        assertEquals("ai_failed", reason(sDirectEmpty, "独一份合同.txt"));
     }
 }

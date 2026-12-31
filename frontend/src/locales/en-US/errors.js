@@ -30,6 +30,7 @@ export default {
   "streamInterruptedResumable": "The answer was cut off; what arrived so far is kept above. Select Continue to pick up where it stopped, or Retry to start over.",
   "streamInterruptedTwice": "It was cut off again. Select Retry to generate the whole answer again.",
   "serverError": "Something went wrong on our side and this action didn't finish. Try again later; if it keeps happening, send us feedback.",
+  "requestOutcomeUncertain": "This request may already have been processed, and retrying could be charged again. It was not sent again automatically; please decide whether to retry.",
   "conflict": "This was changed elsewhere, or the previous action is still running. Refresh and try again.",
   "fileTooLarge": "The file is too large (limit {limit}). Compress or split it, then upload again.",
   "fileUnreadable": "This file can't be opened; it may be damaged or password-protected. Save a fresh copy from the original app and try again.",
