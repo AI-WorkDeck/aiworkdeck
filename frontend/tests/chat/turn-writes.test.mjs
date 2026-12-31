@@ -3,7 +3,7 @@
 // 文件中途关掉，AI 仍说没写的那处「已改」：界面写几处、写了哪几处，只按工具回执算，不看 AI 的话。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { computed, ref } from 'vue'
 import { createI18n } from 'vue-i18n'
 import chatZh from '../../src/locales/zh-CN/chat.js'
@@ -35,12 +35,12 @@ function turn(steps, final) {
 }
 
 /** 执行 RootBubble 的 script，取出界面上那几句。 */
-function view(bubble, fileChanges) {
+function view(bubble, fileChanges, startFileId = null) {
   const source = readFileSync(new URL('../../src/components/AgentMessage/RootBubble.vue', import.meta.url), 'utf8')
   const body = source.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '')
   const deps = {
     inject: () => null, computed, ref, watch: () => {}, onBeforeUnmount: () => {},
-    t: (key, named, n) => i18n.global.t(key, named || {}, n), defineProps: () => ({ bubble, isLatest: true, fileChanges }), defineEmits: () => () => {},
+    t: (key, named, n) => i18n.global.t(key, named || {}, n), defineProps: () => ({ bubble, isLatest: true, fileChanges, startFileId }), defineEmits: () => () => {},
     visibleChatTimeline, isTimelineEntryActive, APPROVAL_PLAN_TYPES, toolDisplayName: () => '编辑', ...errors,
   }
   const api = new Function(...Object.keys(deps), body
@@ -120,4 +120,116 @@ test('with two files, only the one that was closed says so', () => {
   ], '好了。'), [contract, { ...contract, fileId: 8 }])
   assert.deepEqual(shown.notes, [' · 写进了 2 处，其余没有写进', ''])
   assert.match(shown.notice.text, /写进了 3 处/)
+})
+
+// —— 哪些工具算「写进了文件」——
+/** 后端全部 @Tool：[工具名, @ToolMeta.fileEffect（只读的是空串）]。 */
+function backendTools() {
+  const root = new URL('../../../backend/src/main/java/', import.meta.url)
+  const tools = []
+  let annotated = 0
+  for (const path of readdirSync(root, { recursive: true })) {
+    if (!path.endsWith('.java')) continue
+    const source = readFileSync(new URL(path, root), 'utf8')
+    annotated += (source.match(/^ {4}@Tool\b/gm) || []).length
+    let from = 0
+    for (const method of source.matchAll(/^ {4}public\s+[^\n(=]*?(\w+)\s*\(/gm)) {
+      const before = source.slice(from, method.index)
+      from = method.index
+      const annotations = before.slice(before.lastIndexOf('\n    }\n') + 1)
+      if (/^ {4}@Tool\b/m.test(annotations)) tools.push([method[1], (annotations.match(/fileEffect\s*=\s*"(\w+)"/) || [])[1] || ''])
+    }
+  }
+  assert.equal(tools.length, annotated, '有 @Tool 没被扫到，先修这里的扫描')
+  return tools
+}
+
+test('every doc_ / sheet_ / slide_ / text_ / pdf_ tool: read-only ones never count as a change, ones that edit always do', () => {
+  const tools = backendTools().filter(([name]) => /^(doc|sheet|slide|text|pdf)_/.test(name))
+  assert.ok(tools.filter(([, effect]) => !effect).length > 20 && tools.filter(([, effect]) => effect).length > 60)
+  const wrong = tools.filter(([name, effect]) =>
+    errors.isEditTool(name) !== (effect === 'MODIFIED' || name === 'doc_start_stream'))
+  assert.deepEqual(wrong, [], '只读工具（fileEffect 为空）和新建文件的工具不能算「写进了几处」，会改文件的必须算：改 executionErrors.js 的 NOT_EDIT / NEW_FILE')
+})
+
+test('reading a contract or a PDF is not a change, and does not take back the notice', () => {
+  for (const read of ['doc_review_full_text({"focus":"付款"})', 'pdf_inspect({"fileId":10})', 'pdf_inspect_visual({"fileId":10})']) {
+    const lost = ['doc_find_text({"text":"甲02"})', false, NOT_RUN]
+    assert.deepEqual(view(turn([[read, true, '{"ok":true}'], lost], '已改好。'), []).labels, ['没有写进任何修改'], read)
+    assert.deepEqual(view(turn([[edit(1), true, '{"replaced":1}'], lost, [read, true, '{"ok":true}']], '已改好。'), [contract]).notice?.places, ['甲01'], read)
+  }
+})
+
+test('listing named ranges is not a change; the tool lists when no op is given', () => {
+  for (const [args, places] of [['{"name":""}', 0], ['{"op":"","name":""}', 0], ['{"op":"add","name":"价款","range":"A1"}', 1]]) {
+    const shown = view(turn([[`sheet_define_name(${args})`, true, '{"success":true}'], ['sheet_read_range({})', false, NOT_RUN]], '好了。'), [])
+    assert.equal(shown.notice.places.length, places, args)
+  }
+})
+
+test('a text file: a replace that hit several places counts each', () => {
+  const shown = view(turn([
+    ['text_find_replace({"fileId":9,"find":"旧"})', true, '已在 备注.md 中替换 3 处（命中 3 处）。改动已进入版本记录。'],
+    ['doc_find_text({"text":"甲"})', false, NOT_RUN],
+  ], '好了。'), [])
+  assert.deepEqual(shown.notice.places, ['旧 ×3'])
+})
+
+// —— 「后来补上了」只认同一份文件 ——
+const readLost = ['doc_find_text({"text":"甲02"})', false, NOT_RUN]
+const open = id => [`doc_open_file({"fileId":${id}})`, true, '已发送打开文件指令。']
+const wrote = i => [edit(i), true, '{"success":true,"replaced":1}']
+const memo = { fileId: 9, fileName: '备注.md', changeType: 'MODIFIED' }
+const annex = { fileId: 8, fileName: '附件.docx', changeType: 'MODIFIED' }
+
+test('writing another file does not take back what the closed file is missing', () => {
+  const cases = [
+    ['text file', [['text_find_replace({"fileId":9,"find":"旧"})', true, '已在 备注.md 中替换 1 处（命中 1 处）。']], [contract, memo]],
+    ['PDF', [['pdf_highlight({"fileId":10,"text":"金额"})', true, '已高亮 1 处']], [contract]],
+    ['another Word file', [open(8), wrote(5)], [contract, annex]],
+    ['another Word file, read again there', [open(8), ['doc_find_text({"text":"甲02"})', true, '[]'], wrote(5)], [contract, annex]],
+    ['a new sheet', [['sheet_create_file({"fileName":"清单.xlsx"})', true, '{"status":"success","db_id":20}'],
+      ['sheet_write_cells({"startCell":"A1","rowsJson":"[]"})', true, '{"success":true}']], [contract, { fileId: 20, fileName: '清单.xlsx', changeType: 'ADDED' }]],
+  ]
+  for (const start of [null, 7]) {
+    for (const [what, later, files] of cases) {
+      const shown = view(turn([wrote(1), readLost, ...later], '都改好了。'), files, start)
+      assert.equal(shown.notice?.places[0], '甲01', `${what}, start ${start}`)
+      assert.equal(shown.notes[0], ' · 写进了 1 处，其余没有写进', `${what}, start ${start}`)
+      assert.deepEqual(shown.notes.slice(1).filter(Boolean), [], `${what}, start ${start}`)
+    }
+  }
+})
+
+test('the same words changed in another file do not stand in for the change that was lost', () => {
+  const steps = [open(7), [edit(1), false, NOT_RUN], open(8), wrote(1)]
+  const shown = view(turn(steps, '两份都改好了。'), [contract, annex])
+  assert.deepEqual(shown.notes, [' · 有 1 处没有写入', ''])
+  assert.deepEqual(shown.notice.places, ['甲01'])
+})
+
+test('opened again and finished: no notice, whichever way the file at the start is known', () => {
+  assert.equal(view(turn([wrote(1), readLost, open(7), wrote(2)], '好了。'), [contract], 7).notice, null)
+  // 刷新后的历史对话没有「提问时打开的是哪份」，但前面写进过，本轮又只改过这一份
+  assert.equal(view(turn([wrote(1), readLost, open(7), wrote(2)], '好了。'), [contract]).notice, null)
+  assert.equal(view(turn([[edit(1), false, NOT_RUN], open(7), wrote(1)], '好了。'), [contract], 7).notice, null)
+})
+
+test('not sure it is the same file: the notice stays', () => {
+  assert.ok(view(turn([readLost, open(7), wrote(2)], '好了。'), [contract]).notice)
+  assert.ok(view(turn([wrote(1), readLost, open(8), wrote(2)], '好了。'), [annex, { ...contract, fileId: null }]).notice)
+})
+
+test('a file that failed to open does not take over the changes made in the one already open', () => {
+  const failed = ['doc_open_file({"fileId":8})', false, NOT_RUN]
+  const done = view(turn([wrote(1), wrote(2), failed], '两份都改好了。'), [contract], 7)
+  assert.deepEqual(done.notes, [''])
+  assert.match(done.notice.text, /写进了 2 处/)
+  const back = view(turn([failed, wrote(1), readLost], '好了。'), [contract, annex], 7)
+  assert.deepEqual(back.notes, [' · 写进了 1 处，其余没有写进', ''])
+})
+
+test('the file id of an inserted picture is not the file being edited', () => {
+  const shown = view(turn([['doc_insert_image({"fileId":99})', true, '{"success":true}'], readLost], '好了。'), [contract], 7)
+  assert.deepEqual(shown.notes, [' · 写进了 1 处，其余没有写进'])
 })

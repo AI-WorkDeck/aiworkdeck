@@ -3532,10 +3532,6 @@ public class AgentOrchestrator {
             RunGuard writer = guard;
             guard.writes.note(toolName, argsJson, result, () -> actsOnActiveDocument(toolName) && writer.activeFileId != null
                     ? activeFileNameOrLookup(writer) : null);
-            String receipt = guard.writes.receipt(result.output());
-            if (!java.util.Objects.equals(receipt, result.output())) {
-                result = new ToolRegistry.ToolResult(receipt, result.tool(), result.found(), result.userNotice());
-            }
         }
         // A host service said something the user must see verbatim (e.g. project mapping terms were
         // not applied by an AI redaction): show it in the chat, not only in the model's context.
@@ -9549,10 +9545,11 @@ public class AgentOrchestrator {
         return datesFromFiles(guard, conversationId) ? guard.modelNote::append : null;
     }
 
-    /** 工具结果进模型消息栈的那一份：读文件的正文先去掉冒充系统说明的字样，再接 {@link #dateAppendix}。 */
+    /** 工具结果进模型消息栈的那一份：读文件的正文先去掉冒充系统说明的字样，再接 {@link #dateAppendix}；没有执行的步骤再接「真正写进了哪几处」（{@link TurnWrites#receipt}，过程卡里不出现）。 */
     private String modelCopy(RunGuard guard, String toolName, String argsJson, String result, String conversationId) {
         String appendix = dateAppendix(guard, toolName, argsJson, result, conversationId);
-        return (DateSources.reads(toolName) && datesFromFiles(guard, conversationId) ? DateSources.safeBody(result) : result) + appendix;
+        String copy = (DateSources.reads(toolName) && datesFromFiles(guard, conversationId) ? DateSources.safeBody(result) : result) + appendix;
+        return guard == null ? copy : guard.writes.receipt(copy);
     }
 
     /**
@@ -10004,12 +10001,13 @@ public class AgentOrchestrator {
                 name.replace("\"", "'"), pending.tool(), AgentTagProtocol.escape(truncate(pending.argsJson(), limit)),
                 status, AgentTagProtocol.escape(truncate(out, limit))));
         if (tableChanged) return "[系统提醒] " + DestructiveConfirmation.tableChangedNote(pending.tool());
+        String modelOut = guard.writes.receipt(paid ? out : truncate(out, 4000));
         if (paid) {
             return "[系统提醒] 用户看过价格并同意，已按原参数调用「" + name + "」（" + (r.success() ? "成功" : "失败")
-                    + "）。结果：\n" + out + "\n接着完成用户原来的要求；还需要时可以继续用这项服务，不必再问价格。";
+                    + "）。结果：\n" + modelOut + "\n接着完成用户原来的要求；还需要时可以继续用这项服务，不必再问价格。";
         }
         return "[系统提醒] 用户已确认，已按原参数执行「" + name + "」（" + (r.success() ? "成功" : "失败")
-                + "）。结果：\n" + truncate(out, 4000) + "\n据此向用户汇报，不要再次执行这个操作。";
+                + "）。结果：\n" + modelOut + "\n据此向用户汇报，不要再次执行这个操作。";
     }
 
     /** What to tell the AI when the answer is not "use official AI once"; null = the user chose exactly that. */

@@ -10,6 +10,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 一轮里真正写进文件的有哪几处，只按工具回执记。
@@ -25,6 +27,8 @@ public final class TurnWrites {
     private static final List<String> PLACE_ARGS = List.of("findText", "searchText", "find", "anchorText",
             "startCell", "cell", "cellAddress", "range", "rangeAddress", "headingText", "expectedText",
             "newText", "text", "content", "value", "title", "fileName");
+    /** text_find_replace 的回执是一句话，不是 JSON（前端 executionErrors.js 同一条）。 */
+    private static final Pattern TEXT_REPLACED = Pattern.compile(" 中替换 (\\d+) 处（命中 ");
     private static final int LISTED = 30;
     private static final int PLACE_CHARS = 40;
 
@@ -47,9 +51,11 @@ public final class TurnWrites {
         JsonNode args = json(argsJson);
         // 「管理类」工具（修订、工作表、名称…）整个标着会改文件，列出和查看这两个动作其实没改
         String action = args.path("action").asText(args.path("op").asText(""));
-        if (action.equalsIgnoreCase("list") || action.equalsIgnoreCase("get")) return;
+        if (action.equalsIgnoreCase("list") || action.equalsIgnoreCase("get")
+                || "sheet_define_name".equals(toolName) && action.isBlank()) return; // 它不写 op 就是列出
         JsonNode replaced = json(result.output()).path("replaced");
-        int count = replaced.isNumber() ? replaced.asInt() : 1;
+        Matcher textReplaced = TEXT_REPLACED.matcher("text_find_replace".equals(toolName) ? result.output() : "");
+        int count = replaced.isNumber() ? replaced.asInt() : textReplaced.find() ? Integer.parseInt(textReplaced.group(1)) : 1;
         if (count <= 0) return;
         boolean created = "doc_start_stream".equals(toolName) || "ADDED".equals(result.tool().meta().fileEffect());
         add(created ? LangText.of("新建 ", "Created ") + place(toolName, args, null)

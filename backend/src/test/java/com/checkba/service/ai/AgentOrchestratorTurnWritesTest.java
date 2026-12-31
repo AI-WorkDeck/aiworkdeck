@@ -241,4 +241,41 @@ class AgentOrchestratorTurnWritesTest {
         assertTrue(receipt(model, "r1").contains("只有 3 处"), receipt(model, "r1"));
         assertTrue(receipt(model, "r1").contains("第1处原文」 ×3"), receipt(model, "r1"));
     }
+
+    @Test
+    @DisplayName("文本文件替换多处按处数算；命名区域没写操作就是列出，不算写进")
+    void countsTextFilesAndIgnoresNamedRangeListing() throws Exception {
+        when(toolRegistry.execute(any(), any(), any())).thenReturn(
+                result("text_find_replace", "fakeEdit", "已在 备注.md 中替换 3 处（命中 3 处）。改动已进入版本记录。"),
+                result("sheet_define_name", "fakeEdit", "{\"success\":true,\"names\":[]}"),
+                result("sheet_define_name", "fakeEdit", "{\"success\":true,\"names\":[]}"),
+                result("doc_find_text", "fakeRead", EditorBridgeService.notExecutedResultJson()));
+
+        ScriptModel model = run("conv-text", call("t1", "text_find_replace", "{\"fileId\":9,\"find\":\"旧\"}"),
+                call("n1", "sheet_define_name", "{\"name\":\"\"}"), call("n2", "sheet_define_name", "{\"op\":\" \"}"),
+                READ, CLAIMS_TWO);
+
+        assertTrue(receipt(model, "r1").contains("只有 3 处"), receipt(model, "r1"));
+        assertTrue(receipt(model, "r1").contains("「旧」 ×3"), receipt(model, "r1"));
+    }
+
+    @Test
+    @DisplayName("清单只给模型：界面上那一步和落库的过程里是工具原文")
+    void listStaysOutOfTheProcessCard() throws Exception {
+        String notExecuted = EditorBridgeService.notExecutedResultJson();
+        when(toolRegistry.execute(any(), any(), any())).thenReturn(
+                result("doc_find_replace", "fakeEdit", WRITTEN), result("doc_find_text", "fakeRead", notExecuted));
+
+        ScriptModel model = run("conv-card", replace(1), READ, CLAIMS_TWO);
+
+        assertTrue(receipt(model, "r1").contains("System Note"), receipt(model, "r1"));
+        String shown = String.join("\n", sseData);
+        assertTrue(shown.contains("EDITOR_NOT_EXECUTED"), shown);
+        assertFalse(shown.contains("System Note"), shown);
+        String saved = org.mockito.Mockito.mockingDetails(messageService).getInvocations().stream()
+                .filter(call -> "upsertAssistantMessage".equals(call.getMethod().getName()))
+                .map(call -> java.util.Arrays.toString(call.getArguments())).collect(java.util.stream.Collectors.joining());
+        assertTrue(saved.contains("EDITOR_NOT_EXECUTED"), saved);
+        assertFalse(saved.contains("System Note"), saved);
+    }
 }

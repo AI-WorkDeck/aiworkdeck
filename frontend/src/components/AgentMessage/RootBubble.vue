@@ -265,7 +265,7 @@ import { APPROVAL_PLAN_TYPES } from './chatTurns.mjs'
 import { shouldShowUseInDocument, isAssignmentConfirmationReply } from '@/utils/useInDocumentVisibility.js'
 import { answerPlainText, copyToClipboard } from '@/utils/chatClipboard.js'
 import { toolDisplayName, humanizeToolNames } from '@/utils/toolDisplayNames.js'
-import { hasUnrecoveredError, unwrittenEdits, interruptedWrites } from '@/utils/executionErrors.js'
+import { hasUnrecoveredError, unwrittenEdits, interruptedWrites, startFileOf } from '@/utils/executionErrors.js'
 import { resolveSavedPath } from '@/utils/planReview.js'
 import { vaultCitations } from '@/utils/markdownRenderer.js'
 import { visibleTop, menuPosition } from '@/utils/visibleTop.js'
@@ -273,6 +273,8 @@ import { visibleTop, menuPosition } from '@/utils/visibleTop.js'
 const props = defineProps({
   bubble: { type: Object, required: true },
   userMessage: { type: String, default: '' },
+  /** 提问时编辑器里开着的文件编号；历史对话里没有 */
+  startFileId: { type: [Number, String], default: null },
   fileChanges: { type: Array, default: () => [] },
   // 助理对话：文件卡片旁给「存到案件…」「存入知识库」
   fileActions: { type: Boolean, default: false },
@@ -492,7 +494,8 @@ const toggleEntry = (entry, index) => {
 // 失败后同名工具又成功了不算（dev-board#2086）：展开里那条失败照旧可见
 // AI 要改却没写进去的那几处按整轮算：补写可能落在后面另一组操作里
 const turnProcs = computed(() => timeline.value.flatMap(entry => (entry.type === 'execution' ? entry.procs : [])))
-const missedEdits = computed(() => unwrittenEdits(turnProcs.value))
+const startFile = computed(() => props.startFileId ?? startFileOf(turnProcs.value, props.fileChanges))
+const missedEdits = computed(() => unwrittenEdits(turnProcs.value, startFile.value))
 const missedIn = entry => missedEdits.value.filter(edit => entry.procs.some(proc => (proc.items || []).includes(edit.item)))
 const missedText = (edits, missingText, unknownText) => {
   const missing = edits.filter(edit => edit.kind === 'missing').length
@@ -500,7 +503,7 @@ const missedText = (edits, missingText, unknownText) => {
   return [missing && missingText(missing), unknown && unknownText(unknown)].filter(Boolean).join(' · ')
 }
 // 文件关掉或切走后停下来：写进几处、写了哪几处只按回执说，不看 AI 的话
-const stoppedWrites = computed(() => interruptedWrites(turnProcs.value))
+const stoppedWrites = computed(() => interruptedWrites(turnProcs.value, startFile.value))
 const wroteText = n => (n ? t('chat.wroteOnly', { n }, n) : t('chat.wroteNone'))
 const writeNotice = computed(() => {
   const stopped = stoppedWrites.value
@@ -513,11 +516,12 @@ const writeNotice = computed(() => {
   }
 })
 const fileEditNote = file => {
-  const edits = props.fileChanges.length === 1 ? missedEdits.value
-    : missedEdits.value.filter(edit => edit.fileId && String(edit.fileId) === String(file.fileId))
+  // 认不出是哪份文件的，只在本轮只有一份、又没有在别处点过它的名时才标上去
+  const only = props.fileChanges.length === 1
+  const edits = missedEdits.value.filter(edit => (file.fileId && (edit.fileId || only) ? edit.mayBeIn(file.fileId) : only))
   if (edits.length) return ' · ' + missedText(edits, n => t('chat.fileEditsNotWritten', { n }, n), n => t('chat.fileEditsToCheck', { n }, n))
   const stopped = stoppedWrites.value
-  const written = !stopped ? 0 : props.fileChanges.length === 1 ? stopped.total : stopped.inFile(file.fileId)
+  const written = !stopped ? 0 : file.fileId ? stopped.inFile(file.fileId) : only ? stopped.total : 0
   return written ? ' · ' + wroteText(written) : ''
 }
 const hasError = entry => entry.type === 'execution' && (missedIn(entry).length > 0 || hasUnrecoveredError(entry.procs))

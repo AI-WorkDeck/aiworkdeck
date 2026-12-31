@@ -546,6 +546,7 @@
              <RootBubble
                :bubble="reviewBubbleView(turn, msg)"
                :user-message="turn.user?.bubble.content || ''"
+               :start-file-id="turn.user?.bubble.openFileId"
                :is-latest="index === bubbles.length - 1"
                :review-states="reviewStates"
                :file-changes="filesForBubble(msg)"
