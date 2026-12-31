@@ -218,7 +218,7 @@
         <view v-else-if="textLossCopyName && !openNoticeHoldsCopy" class="libre-not-applied libre-text-loss" role="alert">
           <view class="libre-not-applied-text">
             <text class="libre-not-applied-title">{{ $t('editor.textLoss.title') }}</text>
-            <text class="libre-not-applied-reason" user-select>{{ $t(textLossDifferences.length >= 3 ? 'editor.textLoss.copySavedMore' : 'editor.textLoss.copySaved', { name: textLossCopyName, count: textLossDifferences.length }, textLossDifferences.length) }}</text>
+            <text class="libre-not-applied-reason" user-select>{{ textLossMessage() }}</text>
             <text v-for="(line, i) in textLossLines()" :key="i" class="libre-not-applied-reason libre-text-loss-line" user-select>{{ line }}</text>
           </view>
           <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="textLossCopyName = ''">×</button>
@@ -5437,6 +5437,8 @@ export default {
         if (this._baselineVerdict === entry && this.file?.id === fileId) {
           this.appendLog('text baseline: ' + v.verdict + (v.kinds?.length ? ' (' + v.kinds.join(', ') + ')' : ''))
           this.openNotice = v.verdict === 'lossy' && v.kinds?.length ? { kinds: v.kinds, copyName: '' } : null
+          // what the file loses is shown when it is known, also when an earlier notice (#3136) was closed meanwhile
+          if (this.openNotice) this.openNoticeClosed = false
         }
         return v
       })
@@ -5603,10 +5605,21 @@ export default {
       if (differences.length || kept.first) this.textLossDifferences = differences
       return true
     },
+    // The save-to-copy message when the open notice does not hold it. A lossy save lists no places ('open': the file
+    // loses content as soon as it is opened): name the kinds the open check found, never "0 places".
+    textLossMessage() {
+      const places = this.textLossDifferences.filter(d => d.story !== 'open')
+      const name = this.textLossCopyName
+      if (places.length) return this.$t(places.length >= 3 ? 'editor.textLoss.copySavedMore' : 'editor.textLoss.copySaved', { name, count: places.length }, places.length)
+      const kinds = (this.openNotice?.kinds || this._baselineVerdict?.settled?.kinds || []).filter(k => OPEN_LOSS_KINDS.includes(k))
+      if (!kinds.length) return this.$t('editor.textLoss.copySavedOpenUnnamed', { name })
+      const joiner = this.$t('editor.openLoss.joiner')
+      return this.$t('editor.textLoss.copySavedOpen', { name, kinds: kinds.map(k => this.$t('editor.openLoss.kind.' + k)).join(joiner) })
+    },
     // One line per difference the server listed. The copy is the editor's saved result, not a clean version.
     textLossLines() {
       const places = ['body', 'header', 'footer', 'footnotes', 'endnotes', 'comments']
-      return this.textLossDifferences.map(d => {
+      return this.textLossDifferences.filter(d => d.story !== 'open').map(d => {
         if (d.story === 'noteCount') return this.$t('editor.textLoss.notesChanged')
         if (d.story === 'fields') return this.$t('editor.textLoss.fieldsHeld')
         const place = this.$t('editor.textLoss.place.' + (places.includes(d.story) ? d.story : 'other'))

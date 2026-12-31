@@ -42,6 +42,8 @@ export default {
     title: "Lưu sẽ làm mất văn bản bạn không sửa",
     copySaved: "Tệp gốc không bị thay đổi. Các chỉnh sửa của bạn nằm trong bản sao \"{name}\" ở cùng thư mục, và các lần lưu sau sẽ ghi vào bản sao đó. Bản sao là kết quả trình soạn thảo đã lưu: nó khác bản gốc ở {count} chỗ bạn không chỉnh sửa. Hãy kiểm tra trước khi dùng bản sao:",
     copySavedMore: "Tệp gốc không bị thay đổi. Các chỉnh sửa của bạn nằm trong bản sao \"{name}\" ở cùng thư mục, và các lần lưu sau sẽ ghi vào bản sao đó. Bản sao là kết quả trình soạn thảo đã lưu: nó khác bản gốc ở ít nhất {count} chỗ bạn không chỉnh sửa. Hãy kiểm tra trước khi dùng bản sao:",
+    copySavedOpen: "Tệp gốc không bị thay đổi. Các chỉnh sửa của bạn nằm trong bản sao \"{name}\" ở cùng thư mục, và các lần lưu sau sẽ ghi vào bản sao đó. Tệp này có {kinds} mà trình soạn thảo không giữ được, nên bản sao có thể khác bản gốc ở những chỗ đó. Hãy kiểm tra trước khi dùng bản sao.",
+    copySavedOpenUnnamed: "Tệp gốc không bị thay đổi. Các chỉnh sửa của bạn nằm trong bản sao \"{name}\" ở cùng thư mục, và các lần lưu sau sẽ ghi vào bản sao đó. Tệp này có nội dung mà trình soạn thảo không giữ được, nên bản sao có thể khác bản gốc. Hãy kiểm tra trước khi dùng bản sao.",
     excerpt: "{place}: \"{before}\" thành \"{after}\"",
     excerptGone: "{place}: thiếu \"{before}\"",
     excerptAdded: "{place}: thêm \"{after}\"",

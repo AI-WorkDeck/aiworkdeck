@@ -42,6 +42,8 @@ export default {
     title: "Al guardar se perdería texto que no ha modificado",
     copySaved: "El archivo original no se ha modificado. Tus cambios están en la copia «{name}» de la misma carpeta, y los guardados posteriores van a esa copia. La copia es lo que guardó el editor: difiere del original en {count} lugar que no editaste. Revísalo antes de usar la copia: | El archivo original no se ha modificado. Tus cambios están en la copia «{name}» de la misma carpeta, y los guardados posteriores van a esa copia. La copia es lo que guardó el editor: difiere del original en {count} lugares que no editaste. Revísalos antes de usar la copia:",
     copySavedMore: "El archivo original no se ha modificado. Tus cambios están en la copia «{name}» de la misma carpeta, y los guardados posteriores van a esa copia. La copia es lo que guardó el editor: difiere del original en al menos {count} lugares que no editaste. Revísalos antes de usar la copia:",
+    copySavedOpen: "El archivo original no se ha modificado. Tus cambios están en la copia «{name}» de la misma carpeta, y los guardados posteriores van a esa copia. Este archivo tiene {kinds} que el editor no puede conservar, así que la copia puede diferir del original en esos puntos. Revísala antes de usar la copia.",
+    copySavedOpenUnnamed: "El archivo original no se ha modificado. Tus cambios están en la copia «{name}» de la misma carpeta, y los guardados posteriores van a esa copia. Este archivo tiene contenido que el editor no puede conservar, así que la copia puede diferir del original. Revísala antes de usar la copia.",
     excerpt: "{place}: «{before}» pasó a ser «{after}»",
     excerptGone: "{place}: falta «{before}»",
     excerptAdded: "{place}: se añadió «{after}»",
