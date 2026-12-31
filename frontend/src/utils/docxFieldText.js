@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import JSZip from 'jszip'
 import { REPEATED } from './docxStuckLink.js'
-import { nameMarkAt, releaseNames, hasNameMark, entryNames, restoreEntries } from './docxFieldNames.js'
+import { nameMarkAt, readableSequence, releaseNames, hasNameMark, entryNames, restoreEntries, isNumbering, restoreNumberings } from './docxFieldNames.js'
 
 // Word fields the user has not touched keep the words of the file, on screen and
 // in the saved file (dev-board#3118).
@@ -59,6 +59,7 @@ export function holdFieldText(xml, name) {
     const result = xml.slice(separate, end)
     const named = comment ? -1 : nameMarkAt(type, pieces)
     if (named >= 0) edits.push([named, named, '_awd'])
+    if (type === 'SEQ' && !comment && !inner) edits.push(...readableSequence(pieces))
     if (LIVE.has(type) && !(comment && type !== 'HYPERLINK' && type !== 'ADDIN') && !(REFERENCES.has(type) && /<\/w:p>/.test(result))) return
     if (/<w:(?:object|drawing|pict)\b/.test(result)) return
     if (inner) carry(separate, 'awdx')
@@ -139,7 +140,7 @@ export async function holdFields(bytes) {
 /** The exported bytes without our marks, `opened` being what readDocxBaseline knows of the opened file; `zip` is their opened package and is brought along. Throws when a code cannot be read back or a mark is left. */
 export function releaseFields(zip, bytes, opened) {
   return rewriteParts(zip, bytes, (xml, name) => {
-    const own = restoreEntries(releaseFieldText(xml), name, opened)
+    const own = restoreNumberings(restoreEntries(releaseFieldText(xml), name, opened), name, opened)
     if (hasNameMark(own) && [...own.matchAll(CODES)].some(([code]) => hasNameMark(code))) throw Error('A name mark is left')
     if (/<w:(?:instrText|delInstrText)\b[^>]*>[^<]*ADDIN\s+awd|\sw:instr="[^"]*ADDIN\s+awd/.test(own)) throw Error('A field mark is left')
     return own
@@ -247,12 +248,14 @@ const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 const CONTENT = new Set(['t', 'delText', 'sym', 'cr', 'noBreakHyphen', 'softHyphen', 'ptab', 'drawing', 'pict', 'object', 'footnoteReference', 'endnoteReference', 'commentReference'])
 export function fieldCodeCheck() {
   const entries = []
+  let numbered = false // is there a SEQ
   let open = [], reading = '', link = false // link: nothing but its tag has been read
   const lost = new Set()
   const lose = (field, what) => { if (what) field.lost += '<' + what + '>'; lost.add(field) }
   return {
     // Index and contents entries, by their codes, for restoreEntries.
     entries: part => entryNames(part, entries),
+    numbered: () => numbered,
     found() {
       const seen = new Map()
       return [...lost].map(({ lost, code }) => {
@@ -277,6 +280,7 @@ export function fieldCodeCheck() {
       }
       const name = tag.local
       if (name === 'hyperlink') link = true
+      if (name === 'fldSimple' && Object.values(tag.attributes).some(a => a.local === 'instr' && isNumbering(a.value))) numbered = true
       if (name === 'fldChar') {
         const kind = Object.values(tag.attributes).find(a => a.local === 'fldCharType')?.value
         if (kind === 'begin') {
@@ -288,6 +292,7 @@ export function fieldCodeCheck() {
         else if (kind === 'end') {
           const done = open.pop()
           if (done && !done.outer) entries.push(done.code)
+          if (done && isNumbering(done.code)) numbered = true
         }
       } else if (name === 'footnote' || name === 'endnote' || name === 'comment') open = [] // a field never spans two notes
       else if (name === 'instrText' || name === 'delInstrText') {

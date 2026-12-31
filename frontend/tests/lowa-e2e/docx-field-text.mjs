@@ -386,6 +386,10 @@ try {
   const captions = [
     p(field('TOC \\c &quot;Figure&quot; \\h', '图一的目录行')), // the switches of a table of figures as the engine orders them: only the name is looked at
     ...['Figure', 'Table', 'Illustration', 'Drawing', 'Text', 'Equation', '图', '图示'].map(name => p(text(name + ' ') + field(`SEQ ${name} \\* ARABIC`, '1') + text(' 图注'))),
+    // what else a caption's code can say; Writer drops it, or the name itself when no switch follows
+    ...[['SEQ 甲 \\* ARABIC \\s 1', '1'], ['SEQ 甲 \\* ARABIC \\s 1', '2'], ['SEQ 甲 \\r 5', '5'], ['SEQ 乙 \\h', ''], ['SEQ 乙 \\c', '1'], ['SEQ 乙 \\n', '3'],
+      ['SEQ 丙 \\* MERGEFORMAT', '1'], ['SEQ 丁 \\* CHINESENUM3', '一'], ['SEQ 戊 \\* roman \\* MERGEFORMAT', 'i'], ['SEQ 己', '1'], ['SEQ &quot;庚&quot;', '1'], ['seq 辛 \\* arabic', '1'], ['SEQ Figure', '2'], ['SEQ Table \\s 1', '1'],
+    ].map(([code, shown]) => p(text('编号 ') + field(code, shown) + text(' 其他写法'))),
     p(text('条目') + entry('XE &quot;合同:解除&quot; \\b') + entry('XE &quot;违约&quot; \\i') + entry('XE &quot;管辖&quot; \\t &quot;见仲裁&quot;') + entry('XE &quot;保密&quot;') + entry('TC &quot;附件一&quot; \\f C \\l 2') + entry('TC &quot;附件二&quot;')),
   ].join('') + other
   for (const language of ['zh-CN', 'zh-TW', 'en-US']) await check(`names of numberings and index entries keep the code they have, interface in ${language}`, async () => {

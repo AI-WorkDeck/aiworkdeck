@@ -27,6 +27,21 @@ export function nameMarkAt(type, pieces) {
   }
   return -1
 }
+/** What Writer needs to read the name of a numbering, as edits [from, to, text]: SEQ in capitals, and a switch after the name. */
+export function readableSequence(pieces) {
+  const code = pieces.map(piece => piece.text).join(''), edits = []
+  if (!/^\s*SEQ\s+[^\s\\]/i.test(code)) return edits
+  let word = code.search(/\S/), left = 3
+  for (const { at, text } of pieces) {
+    const part = left > 0 && word < text.length ? text.slice(Math.max(word, 0), Math.max(word, 0) + left) : ''
+    if (part !== part.toUpperCase()) edits.push([at + Math.max(word, 0), at + Math.max(word, 0) + part.length, part.toUpperCase()])
+    left -= part.length
+    word -= text.length
+  }
+  const last = pieces.findLast(piece => piece.text.trim()), end = last.at + last.text.trimEnd().length
+  if (!code.includes('\\')) edits.push([end, end, ' \\* ARABIC'])
+  return edits
+}
 export const releaseNames = code => code.replace(MARKED, '$1$2')
 export const hasNameMark = code => LEFT.test(code)
 
@@ -74,4 +89,74 @@ export function restoreEntries(xml, part, opened) {
     const possible = codes.length === count.get(key) ? new Set(codes[index]) : new Set(codes.flat())
     return tag + escaped(possible.size === 1 ? [...possible][0] : now)
   })
+}
+
+// Numberings: Writer keeps the name of a SEQ and one of five formats, and drops all
+// else: \s 1 (count anew in every chapter), \r 5, \h, \* CHINESENUM3, \* MERGEFORMAT.
+// So a save puts back the codes of the opened file here as well. A code belongs to the
+// same name in the same format; if those differ, to the one showing the same number, or
+// after an update of the numbers to the same place among as many. Otherwise it stays.
+const NUMBERING = 'numbering\0'
+const FORMATS = /^\\\*\s*(ARABIC|ROMAN|roman|ALPHABETIC|alphabetic)(?![^\s\\])/
+const numberingOf = code => {
+  const [, name, switches = ''] = plain(code).match(/^\s*SEQ\s+("[^"]*"|[^\\]*[^\\\s])\s*(\\[\s\S]*)?$/i) || []
+  return name && name.replaceAll('"', '').toLowerCase() + ' ' + (switches.match(/\\\*[^\\]*/)?.[0].match(FORMATS)?.[1] || 'ARABIC')
+}
+// The numberings of a part: { key, code, shown, at }, `at` being where the code stands if it is in one piece.
+function numberings(xml) {
+  const found = [], open = []
+  const tokens = /<w:fldChar\b[^>]*?w:fldCharType="(begin|separate|end)"|<w:(?:instrText|delInstrText)\b[^>]*?(?:\/>|>([^<]*))|<w:(?:t|delText)(?:\s[^>]*)?>([^<]*)|<w:fldSimple\b[^>]*?\sw:instr="([^"]*)"[^>]*?(\/?)>|<\/w:fldSimple>/g
+  for (let m; (m = tokens.exec(xml));) {
+    const field = open.at(-1), [token, kind, code, words, instruction, empty] = m
+    if (kind === 'begin' || instruction !== undefined) {
+      if (field?.reading) field.inner = true
+      if (!empty) open.push({ code: instruction || '', shown: '', reading: instruction === undefined, inner: false, at: [] })
+    } else if (code !== undefined) {
+      if (!field?.reading) continue
+      field.code += code
+      if (code.trim()) field.at.push(m.index + token.length - code.length)
+    } else if (words !== undefined) { for (const outer of open) if (!outer.reading) outer.shown += words }
+    else if (kind === 'separate') { if (field) field.reading = false }
+    else if (token.startsWith('</') || kind === 'end') {
+      const done = open.pop(), key = done && !done.inner && numberingOf(done.code)
+      if (key) found.push({ key, code: done.code, shown: done.shown, at: done.at.length === 1 ? done.at[0] : -1 })
+    }
+  }
+  return found
+}
+export const isNumbering = code => /^\s*SEQ\s/i.test(code)
+export const numberingNames = (part, xml) => numberings(xml).map(({ key, code, shown }, index) => NUMBERING + [part, index, key, shown, code].join('\0'))
+
+const groups = (list, keyOf) => {
+  const all = new Map()
+  for (const one of list) all.has(keyOf(one)) ? all.get(keyOf(one)).push(one) : all.set(keyOf(one), [one])
+  return all
+}
+export function restoreNumberings(xml, part, opened) {
+  if (!/<w:(?:instrText|delInstrText)\b[^>]*>\s*SEQ\s/i.test(xml)) return xml
+  const own = []
+  for (const name of opened || []) {
+    if (!name.startsWith(NUMBERING + part + '\0')) continue
+    const [, , index, key, shown, code] = name.split('\0')
+    own[index] = { key, shown, code }
+  }
+  if (!own.length) return xml
+  const before = groups(own, one => one.key), edits = []
+  // Codes for `now` out of `was`, when they are certain.
+  const pair = (now, was = []) => {
+    if (new Set(was.map(one => one.code)).size === 1) return now.map(() => was[0].code)
+    return now.length === was.length ? was.map(one => one.code) : null
+  }
+  for (const [key, now] of groups(numberings(xml), one => one.key)) {
+    const was = before.get(key)
+    if (!was) continue
+    const shownNow = groups(now, one => one.shown), shownWas = groups(was, one => one.shown)
+    const updated = now.length === was.length && [...shownNow].some(([shown, list]) => list.length !== shownWas.get(shown)?.length)
+    const put = (list, codes) => codes?.forEach((code, i) => { if (list[i].at >= 0) edits.push([list[i].at, list[i].at + list[i].code.length, code]) })
+    if (updated || new Set(was.map(one => one.code)).size === 1) put(now, pair(now, was))
+    else for (const [shown, list] of shownNow) put(list, pair(list, shownWas.get(shown)))
+  }
+  let out = '', at = 0
+  for (const [from, to, code] of edits.sort((a, b) => a[0] - b[0])) { out += xml.slice(at, from) + code; at = to }
+  return out + xml.slice(at)
 }

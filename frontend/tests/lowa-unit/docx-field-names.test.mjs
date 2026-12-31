@@ -34,7 +34,7 @@ const saved = async (opened, exported, baseline) => {
 for (const [c, held] of [
   [' SEQ Figure \\* ARABIC ', ' SEQ Figure_awd \\* ARABIC '],
   [' SEQ Table \\* ARABIC \\s 1 ', ' SEQ Table_awd \\* ARABIC \\s 1 '],
-  ['SEQ "Drawing"', 'SEQ "Drawing_awd"'], [' seq text ', ' seq text_awd '], [' SEQ Illustration', ' SEQ Illustration_awd'],
+  ['SEQ "Drawing" \\h', 'SEQ "Drawing_awd" \\h'], [' SEQ text \\h ', ' SEQ text_awd \\h '],
   [' TOC \\h \\z \\c "Figure" ', ' TOC \\h \\z \\c "Figure_awd" '], [' TOC \\a Table \\h ', ' TOC \\a Table_awd \\h '],
 ]) test(`a name Writer would translate is not one it knows while the file is open: ${c.trim()}`, () => {
   const xml = part(field(c, '1')), opened = holdFieldText(xml, 'word/document.xml')
@@ -48,11 +48,11 @@ test('in a simple field and in a code split over runs the name is found too', ()
   assert.equal(releaseFieldText(opened), simple)
   const split = x => mark('begin') + x.map(code).join('') + mark('separate') + run('<w:t>1</w:t>') + mark('end')
   assert.deepEqual(codes(hold(split([' SEQ ', 'Fig', 'ure', ' \\* ARABIC ']))), [' SEQ ', 'Fig', 'ure_awd', ' \\* ARABIC '])
-  assert.deepEqual(codes(hold(split([' SE', 'Q Table ']))), [' SE', 'Q Table_awd '])
+  assert.deepEqual(codes(hold(split([' SE', 'Q Table \\h ']))), [' SE', 'Q Table_awd \\h '])
 })
 
 test('other names stay as they are', () => {
-  for (const c of [' SEQ 图 \\* ARABIC ', ' SEQ 图示 ', ' SEQ Equation ', ' SEQ Figures ', ' SEQ Figure_1 ', ' SEQ Figure-1 ', ' TOC \\o "1-3" \\t "Figure,1" ', ' TOC \\c "Tables" ', ' REF Figure ']) {
+  for (const c of [' SEQ 图 \\* ARABIC ', ' SEQ 图示 \\h ', ' SEQ Equation \\h ', ' SEQ Figures \\h ', ' SEQ Figure_1 \\h ', ' SEQ Figure-1 \\h ', ' TOC \\o "1-3" \\t "Figure,1" ', ' TOC \\c "Tables" ', ' REF Figure ']) {
     assert.equal(hold(field(c, '1')), part(field(c, '1')), c)
   }
 })
@@ -93,4 +93,45 @@ test('entries with the same words are not guessed when one is gone; without the 
 test('an entry the user wrote or changed is kept, without the added colon', async () => {
   assert.deepEqual(await saved(entry(' XE "旧" \\b '), written(' XE "新: " ')), [' XE "新" '])
   assert.deepEqual(await saved('', written(' XE "新: " '), null), [' XE "新" '])
+})
+
+// Writer reads the name of a SEQ between "SEQ " and the first switch, and writes it with one of five formats and nothing else.
+test('Writer can read the name of every numbering while the file is open', () => {
+  const split = x => mark('begin') + x.map(code).join('') + mark('separate') + run('<w:t>1</w:t>') + mark('end')
+  for (const [given, held] of [
+    [[' SEQ 图 '], [' SEQ 图 \\* ARABIC ']], [['SEQ "图"'], ['SEQ "图" \\* ARABIC']], [[' SEQ Illustration'], [' SEQ Illustration_awd \\* ARABIC']],
+    [[' seq 图 \\* ARABIC '], [' SEQ 图 \\* ARABIC ']], [[' Seq Figure \\s 1'], [' SEQ Figure_awd \\s 1']],
+    [[' ', 's', 'eq 图', ' '], [' ', 'S', 'EQ 图 \\* ARABIC', ' ']],
+  ]) assert.deepEqual(codes(hold(split(given))), held)
+  assert.match(hold(`<w:fldSimple w:instr=" seq 图 ">${run('<w:t>1</w:t>')}</w:fldSimple>`), /w:instr=" SEQ 图 \\\* ARABIC "/)
+  for (const c of [' SEQ ', ' SEQUENCE ']) assert.ok(!codes(hold(field(c, '1')))[0].includes('SEQ  \\*'), c)
+})
+
+const numbered = list => list.map(([c, shown]) => field(c, shown)).join('')
+const A = ' SEQ 图 \\* ARABIC '
+for (const [c, writer] of [
+  [' SEQ 图 \\* ARABIC \\s 1 ', A], [' SEQ 图 \\r 5 ', A], [' SEQ 图 \\h ', A], [' SEQ 图 \\c ', A], [' SEQ 图 \\n ', A], [' SEQ 图 ', A], [' seq 图 \\* arabic ', A],
+  [' SEQ 图 \\* MERGEFORMAT ', A], [' SEQ 图 \\* CHINESENUM3 ', A], ['SEQ "图" \\* Roman', ' SEQ "图" \\* ARABIC '], [' SEQ Figure\\s 1 ', ' SEQ Figure_awd \\* ARABIC '],
+  [' SEQ 图 \\s 1 \\* roman \\* MERGEFORMAT ', ' SEQ 图 \\* roman '],
+]) test(`a numbering nobody touched keeps its code: ${c.trim()}`, async () => {
+  assert.deepEqual(await saved(field(c, '1') + field(c, '2'), field(writer, '1') + field(writer, '2')), [c, c])
+  assert.deepEqual(await saved(`<w:fldSimple w:instr="${esc(c)}">${run('<w:t>1</w:t>')}</w:fldSimple>`, field(writer, '1')), [c])
+})
+
+const [chapter, first, plainOne] = [' SEQ 图 \\* ARABIC \\s 1 ', ' SEQ 图 \\* ARABIC \\r 7 ', A]
+for (const [name, opened, exported, expected] of [
+  ['in their order', [[first, '7'], [chapter, '1'], [plainOne, '2']], [[A, '7'], [A, '1'], [A, '2']], [first, chapter, plainOne]],
+  ['moved', [[first, '7'], [chapter, '1'], [plainOne, '2']], [[A, '2'], [A, '7'], [A, '1']], [plainOne, first, chapter]],
+  ['one deleted', [[first, '7'], [chapter, '1'], [plainOne, '2']], [[A, '1'], [A, '2']], [chapter, plainOne]],
+  ['numbers updated', [[first, '7'], [chapter, '7'], [plainOne, '2']], [[A, '1'], [A, '2'], [A, '3']], [first, chapter, plainOne]],
+  ['one added, all alike', [[chapter, '1'], [chapter, '1']], [[A, '1'], [A, '2'], [A, '1']], [chapter, chapter, chapter]],
+  ['not certain', [[first, '1'], [chapter, '1'], [plainOne, '2']], [[A, '1'], [A, '2']], [A, plainOne]],
+  ['another format is the user\'s', [[chapter, '1']], [[' SEQ 图 \\* ROMAN ', 'I']], [' SEQ 图 \\* ROMAN ']],
+  ['another name', [[chapter, '1']], [[' SEQ 表 \\* ARABIC ', '1']], [' SEQ 表 \\* ARABIC ']],
+]) test(`codes of one numbering that differ: ${name}`, async () => {
+  assert.deepEqual(await saved(numbered(opened), numbered(exported)), expected)
+})
+
+test('without knowledge of the opened file a numbering stays as Writer has it', async () => {
+  assert.deepEqual(await saved('', field(A, '1'), null), [A])
 })
