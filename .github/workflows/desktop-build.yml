@@ -835,6 +835,7 @@ jobs:
       - name: Check the manifest, add full installers, sign
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_SIGNING_KEY_NEXT: ${{ secrets.UPDATE_SIGNING_KEY_NEXT }} # optional second signature (.sig2)
         run: |
           (cd desktop/scripts/prev-manifest && sha256sum -c SHA256SUMS)
           node desktop/scripts/finalize-update-manifest.js artifacts "${GITHUB_REF_NAME#v}" desktop/scripts/prev-manifest/manifest.json

@@ -87,7 +87,7 @@ function releaseDir(t) {
   const file = path.join(dir, 'patch/manifest.json')
   const write = (change = () => {}) => { const m = structuredClone(manifest); change(m); fs.writeFileSync(file, JSON.stringify(m)) }
   write()
-  const run = (before = prev) => finalize(dir, '0.12.1', privateKey.export({ type: 'pkcs8', format: 'pem' }), { prev: before })
+  const run = (before = prev, options = {}) => finalize(dir, '0.12.1', privateKey.export({ type: 'pkcs8', format: 'pem' }), { prev: before, ...options })
   const refused = async (message, before) => {
     const bytes = fs.readFileSync(file)
     await assert.rejects(run(before), message)
@@ -124,6 +124,21 @@ test('发布汇总：缺任一平台拒绝，齐套后绑定真实字节哈希�
   assert.equal(cnEntry.sha256, entry.sha256)
   const mac = JSON.parse(fs.readFileSync(file)).channels['0.12'].installers['darwin-arm64']
   assert.ok(mac.urls.every(url => url.endsWith('/AI.WorkDeck-0.12.1-arm64.dmg')))
+})
+
+test('发布汇总：有第二把钥匙时两份清单各多一份 .sig2；没有就只有 .sig', async (t) => {
+  const next = crypto.generateKeyPairSync('ed25519')
+  const plain = releaseDir(t), both = releaseDir(t)
+  for (const { dir } of [plain, both]) writeInstallers(dir)
+  await plain.run()
+  await both.run(undefined, { signingKeyNext: next.privateKey.export({ type: 'pkcs8', format: 'pem' }) })
+  for (const name of ['manifest.json', 'manifest-cn.json']) {
+    assert.ok(!fs.existsSync(path.join(plain.dir, 'patch', name + '.sig2')))
+    const file = path.join(both.dir, 'patch', name)
+    for (const [ext, key] of [['.sig', both.publicKey], ['.sig2', next.publicKey]]) {
+      assert.ok(crypto.verify(null, fs.readFileSync(file), key, Buffer.from(fs.readFileSync(file + ext, 'utf8'), 'base64')), name + ext)
+    }
+  }
 })
 
 test('发布汇总：命令行没给上一版清单就停，不签名', (t) => {
@@ -185,7 +200,8 @@ test('发布实际接线：先checkout再下载双平台产物，签名汇总在
   const finalize = steps.findIndex((s) => s.run?.includes('finalize-update-manifest.js'))
   const release = steps.findIndex((s) => s.uses?.startsWith('softprops/action-gh-release'))
   assert.ok(checkout >= 0 && download > checkout && finalize > download && release > finalize)
-  assert.ok(steps[finalize].env.UPDATE_SIGNING_KEY.includes('secrets.UPDATE_SIGNING_KEY'))
+  assert.equal(steps[finalize].env.UPDATE_SIGNING_KEY, '${{ secrets.UPDATE_SIGNING_KEY }}')
+  assert.equal(steps[finalize].env.UPDATE_SIGNING_KEY_NEXT, '${{ secrets.UPDATE_SIGNING_KEY_NEXT }}')
 })
 
 
