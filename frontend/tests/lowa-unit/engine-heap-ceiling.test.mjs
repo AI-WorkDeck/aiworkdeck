@@ -27,7 +27,7 @@ const ctx = vm.createContext({ setTimeout: timer, clearTimeout, Promise, Date, J
 vm.runInContext(moduleSlice('const ENGINE_HEAP_HARD_AT', '\n}\n'), ctx)
 const methods = vm.runInContext('({' + ['engineHeapPolicy', 'scheduleEngineHeapCheck', 'checkEngineHeap', 'watchEngineHeap', 'engineRenewBlocked',
   'renewAtCeiling', 'finishCeilingRenew', 'afterEngineRenewed', 'currentRevisionView', 'noteViewPosition', 'onGuestProcessGone',
-  'forgetTextLossCopy', 'dropSaveStateOfLostEngine'].map(body).join(',\n') + '})', ctx)
+  'forgetTextLossCopy', 'dropSaveStateOfLostEngine', 'dropBaselineVerdict'].map(body).join(',\n') + '})', ctx)
 ctx.uni = { showToast() {} }
 
 const MB = 1048576

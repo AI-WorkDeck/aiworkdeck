@@ -230,6 +230,7 @@ test('换文档（版本退回 / 检查点恢复 / AI 直改文件）之后，�
   })
   vm.loadDocument = METHODS.loadDocument.bind(vm)
   vm.startBaselineVerdict = METHODS.startBaselineVerdict.bind(vm)
+  vm.dropBaselineVerdict = METHODS.dropBaselineVerdict.bind(vm)
   vm.checkBaseline = METHODS.checkBaseline.bind(vm)
   const loaded = await vm.loadDocument()
   assert.equal(loaded, true)
