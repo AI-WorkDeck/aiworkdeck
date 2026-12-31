@@ -4,6 +4,7 @@
 export default {
   invalidDocxSave: "Il salvataggio non è riuscito. Il file precedente è invariato. Tenga aperto il documento. Annulli le ultime modifiche una alla volta e riprovi a salvare dopo ogni passaggio, finché non riesce.",
   invalidDocxNoCopy: "{reason} Il testo appena digitato non è ancora nel file. Lo copi prima e lo conservi altrove.",
+  invalidDocxCopied: "{reason} Con “{action}” può salvare un file separato che contiene il testo appena digitato.",
   invalidDocxLink: "Il salvataggio non è riuscito: il file precedente è invariato e le Sue modifiche non sono ancora salvate. La causa è il collegamento «{link}» nel paragrafo «{paragraph}». Inizia con un numero di pagina (o altro testo automatico) seguito direttamente da un rimando di nota, un’immagine o una formula. Inserisca uno spazio dopo il numero di pagina all’interno del collegamento e salvi di nuovo. Se non basta, disattivi «Registra modifiche» prima di inserire lo spazio.",
   officeToolNames: {
     "deadline_compute": "Calcola scadenza",

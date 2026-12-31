@@ -4,6 +4,7 @@
 export default {
   invalidDocxSave: "Opslaan is mislukt. Het eerdere bestand is ongewijzigd. Houd het document open. Maak de laatste bewerkingen één voor één ongedaan en probeer na elke stap opnieuw op te slaan, totdat het lukt.",
   invalidDocxNoCopy: "{reason} De tekst die u net hebt getypt, staat nog niet in het bestand. Kopieer die eerst en bewaar die ergens anders.",
+  invalidDocxCopied: "{reason} Met “{action}” kunt u een apart bestand opslaan met de tekst die u net hebt getypt.",
   invalidDocxLink: "Opslaan is mislukt: het eerdere bestand is ongewijzigd en uw bewerkingen zijn nog niet opgeslagen. De oorzaak is de link ‘{link}’ in de alinea ‘{paragraph}’. Deze begint met een paginanummer (of andere automatische tekst), direct gevolgd door een nootverwijzing, afbeelding of formule. Typ in de link een spatie na het paginanummer en sla opnieuw op. Helpt dat niet, schakel dan ‘Wijzigingen bijhouden’ uit voordat u de spatie typt.",
   officeToolNames: {
     "deadline_compute": "Termijn berekenen",

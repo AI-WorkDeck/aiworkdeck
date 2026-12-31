@@ -4,6 +4,7 @@
 export default {
   invalidDocxSave: "Kaydedilemedi. Önceki dosya değişmedi. Belgeyi açık tutun. Son birkaç düzenlemeyi tek tek geri alın ve başarılı olana kadar her adımda yeniden kaydetmeyi deneyin.",
   invalidDocxNoCopy: "{reason} Yeni yazdığınız metin henüz dosyaya kaydedilmedi. Önce metni kopyalayıp başka bir yerde saklayın.",
+  invalidDocxCopied: "{reason} “{action}” seçeneğiyle, yeni yazdığınız metni içeren ayrı bir dosya kaydedebilirsiniz.",
   invalidDocxLink: "Kaydedilemedi: önceki dosya değişmedi ve düzenlemeleriniz henüz kaydedilmedi. Neden, “{paragraph}” paragrafındaki “{link}” bağlantısı. Bu bağlantı bir sayfa numarasıyla (veya başka bir otomatik metinle) başlıyor ve hemen ardından not işareti, resim veya formül geliyor. Bağlantının içinde sayfa numarasından sonra bir boşluk yazın ve yeniden kaydedin. Bu yeterli olmazsa boşluğu yazmadan önce “Değişiklikleri kaydet” seçeneğini kapatın.",
   officeToolNames: {
     "deadline_compute": "Süre hesapla",

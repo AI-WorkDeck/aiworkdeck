@@ -642,7 +642,7 @@ export default {
       if (!this.statusKey.endsWith('Failed')) return ''
       if (this.localSaveReason === 'DOCX_INVALID_XML') {
         const reason = this.invalidDocxLink ? this.$t('editor.invalidDocxLink', this.invalidDocxLink) : this.$t('editor.invalidDocxSave')
-        return this.invalidDocxCopied ? reason : this.$t('editor.invalidDocxNoCopy', { reason })
+        return this.invalidDocxCopied ? this.$t('editor.invalidDocxCopied', { reason, action: this.$t('editor.officeRecovery.saveCopy') }) : this.$t('editor.invalidDocxNoCopy', { reason })
       }
       if (this.localSaveReason === 'OPERATION_CANCELLED') return this.$t('editor.status.contentSaveReloadRequired')
       if (this.localSaveReason === 'CONTENT_CONFLICT') return this.$t('editor.status.contentSaveConflict')
@@ -1083,6 +1083,7 @@ export default {
       this.versionSaveBusy = false
       this.localSaveReason = null
       this._invalidDocxCopy = null
+      this.invalidDocxCopied = false
       this._invalidDocxAsked = false
       this._backendSaveContext = (this._backendSaveContext || 0) + 1
     },
@@ -4353,7 +4354,7 @@ export default {
         this.noteViewPosition()
         this.appendLog('[perf] save bytes=' + (u8 ? u8.length : 0) + ' export=' + (tUpload - tExp) + 'ms upload=' + (Date.now() - tUpload) + 'ms total=' + (Date.now() - tExp) + 'ms')
         this._savePaused = false
-        this._invalidDocxCopy = null; this._invalidDocxAsked = false
+        this._invalidDocxCopy = null; this.invalidDocxCopied = false; this._invalidDocxAsked = false
         this._saveRetryAttempt = 0
         this._exportUnsettled = false
         this.statusKey = prevStatusKey
@@ -4499,7 +4500,7 @@ export default {
       this._saveRetryKind = null
       if (!held || !ask || this._invalidDocxAsked) return
       this._invalidDocxAsked = true // once per document: the button stays in the bar
-      showDialog({ content: this.localContentSaveText, showCancel: false, danger: false, confirmText: this.$t('editor.officeRecovery.saveCopy') })
+      showDialog({ content: this.localContentSaveText, danger: false, confirmText: this.$t('editor.officeRecovery.saveCopy') })
         .then(result => { if (result?.confirm === true) return this.saveInvalidDocxCopy(held) })
     },
     // Like the copy of a save that would lose content: a download, sealed as the file was. The document stays unsaved.
@@ -4581,7 +4582,7 @@ export default {
         let u8 = raw instanceof Uint8Array ? raw : raw instanceof ArrayBuffer ? new Uint8Array(raw)
           : raw && raw.buffer instanceof ArrayBuffer ? new Uint8Array(raw.buffer, raw.byteOffset || 0, raw.byteLength)
             : Array.isArray(raw) ? new Uint8Array(raw) : null
-        if (!u8 || !u8.length) throw Object.assign(new Error((res && (res.message || res.error)) || 'export failed'), { code: res?.code, link: res?.link })
+        if (!u8 || !u8.length) throw Object.assign(new Error((res && (res.message || res.error)) || 'export failed'), { code: res?.code, link: res?.link, copy: res?.copy })
         u8 = await this.stampGeneratorMetadata(u8)
         const { createEncryptionSession, encryptOoxml, handOffSession } = await import('@/utils/officeEncryption.js')
         const session = plain ? null : await createEncryptionSession(c.password)
@@ -4604,7 +4605,7 @@ export default {
         return true
       } catch (e) {
         this.appendLog('protected copy failed: ' + (e && e.message ? e.message : e))
-        if (e?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(e.link); return false }
+        if (e?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(e.link, e.copy); return false }
         uni.showToast({ title: this.$t('editor.legacyProtected.copyFailed', { reason: errorText(e) }), icon: 'none' })
         return false
       } finally {

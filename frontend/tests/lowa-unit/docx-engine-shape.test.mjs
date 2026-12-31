@@ -346,3 +346,23 @@ test('a save whose marks cannot be taken out is refused, not written with them',
   const copy = await read(saved.copy)
   assert.ok(copy.includes('加') && copy.includes('删') && !/[\u2062-\u2064]|_awd/.test(copy))
 })
+
+test('an export whose parts cannot be read back is refused, not written with our marks', async () => {
+  const file = await docx(p(`<w:ins ${by()}>${t('加')}<w:del ${by('甲', 2)}>${dt('删')}</w:del></w:ins>`))
+  const { bytes: opened } = await shapeForEngine(file)
+  assert.match(await read(opened), /\u2062/)
+  // One byte behind the end of the archive: JSZip opens it, the reader of single parts does not.
+  const saved = await saving(file, async () => new Uint8Array([...opened, 0]))
+  assert.deepEqual([saved.code, saved.bytes], ['DOCX_INVALID_XML', undefined])
+  const copy = await read(saved.copy)
+  assert.ok(copy.includes('加') && copy.includes('删') && !/[\u2062-\u2064]|_awd/.test(copy))
+})
+
+test('a contract with fields to fill in gets its copy when putting back fails', async () => {
+  const button = '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> MACROBUTTON NoMacro </w:instrText></w:r><w:r><w:t>[请输入甲方]</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'
+  const file = await docx(p(button)), made = LEFT_OUT(button + '<w:r><w:t>尾</w:t></w:r>')
+  const saved = await saving(file, () => write(file, () => made), change('甲\u0001'))
+  assert.equal(saved.code, 'DOCX_INVALID_XML')
+  const copy = await read(saved.copy)
+  assert.ok(copy.includes('[请输入甲方]') && copy.includes('尾') && !copy.includes('_awd'))
+})

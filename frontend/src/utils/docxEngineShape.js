@@ -672,8 +672,8 @@ async function targetsOf(bytes, part, type = /./) {
 }
 const HEADERS = /\/(?:header|footer)$/, SETTINGS = /\/settings$/
 /** The settings part as [name, text]; [] when there is none to read. */
-async function settingsOf(bytes) {
-  const [name] = (await targetsOf(bytes, DOCUMENT, SETTINGS)).values(), xml = name && await readZipEntryText(bytes, name)
+async function settingsOf(bytes, read = name => readZipEntryText(bytes, name)) {
+  const [name] = (await targetsOf(bytes, DOCUMENT, SETTINGS)).values(), xml = name && await read(name)
   return editable(xml) ? [name, xml] : []
 }
 const rewritten = async (bytes, name, xml, change, changed) => {
@@ -785,6 +785,13 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
   if (!all && !state?.sections.length && !state?.frames.length && !state?.ends.length && !state?.mode) return exported
   let bytes = asBytes(exported)
   if (!isPackage(bytes)) return exported
+  // A part that cannot be read may hold our marks.
+  const read = async name => {
+    const xml = await readZipEntryText(bytes, name)
+    if (xml === null) throw Error('Not read: ' + name)
+    return xml
+  }
+  for (const name of [DOCUMENT, 'word/_rels/document.xml.rels']) await read(name)
   const change = xml => {
     let next = revisions.length ? restoreRevisions(xml, revisions) : xml
     if (state?.nested) next = next.replace(new RegExp('( w:author="[^"]*)' + OTHER_AUTHOR + '"', 'g'), '$1"')
@@ -797,10 +804,10 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     return state?.sections.length ? restoreSections(next, state.sections) : next
   }
   for (const name of all ? await storiesOf(bytes, STORIES) : [DOCUMENT]) {
-    const xml = await readZipEntryText(bytes, name)
+    const xml = await read(name)
     if (editable(xml)) bytes = await rewritten(bytes, name, xml, change, changed)
   }
-  const [name, settings] = state?.mode ? await settingsOf(bytes) : []
+  const [name, settings] = state?.mode ? await settingsOf(bytes, read) : []
   if (name) bytes = await rewritten(bytes, name, settings, s => restoreMode(s, state.mode), changed)
   return bytes
 }
@@ -839,7 +846,7 @@ export function withEngineShape({ executeCommand, dispose }) {
       if (changed.size) refusal = await (await guard()).recheckRewritten(result, bytes, changed)
     } catch (error) {
       console.warn('[docx-shape] not saved:', error)
-      refusal = await (await guard()).refusedWithCopy(result)
+      refusal = await (await guard()).refusedWithCopy(result, { checked: true })
     }
     return closed ? executeCommand(action) : refusal || (bytes === result.bytes && !revisionMarks ? result : { ...rest, bytes })
   }
