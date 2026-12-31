@@ -50,6 +50,7 @@
   - **用户自己发的**：`handleSubmit` 直接返回，不排队、不补发；字留在框里，旁边常显 `chat.openingHint`，打开后由用户自己按。不要再做「先按下、等打开再补发」：中途改点别的对话，那句话就会进错案子。
   - **软件替用户发的**（插件、面板、首页、会议纪要等）：一律走 `sendToChat(prompt, options, stillWanted)`，不许直接调 `sendExternalPrompt`。它认准点下那一刻的对话，等那条打开才发；中途换了别的、没打开、离开了页面都不发，话交给 `keepUnsent` 留在输入框里；同一句连点只发一次。
   - 上一条对话的停止键、插话、Esc、续跑条、确认卡、回退框在这段时间都按不到。**消息区外新增能作用到对话的按钮，也要看 `conversationOpening`**。
+  - **「等一会儿再自动发」的都要认准原来那条对话**：装好组件后的自动重发（`useComponentRequired.js` 的 `conversation`）、云端识别选完后续跑（`useOcrRouting.js` 的 `valid`）、宿主按修订版推进（`onPlanReviewSubmit`）都已核对，新增的照做。组件卡在换走时：没回答就收掉，正在装就转后台；装好时不在原来那条只提示可以重发，已经换回来则重发一次，文件沿用拦下那一刻记住的（换回来后气泡是重新取的，现查查不到）。
   - 没打开（报错，或 30 秒没回来）时 `showOpenConversation` 按对话框里真正开着的那条恢复标题和能不能写，再点一次就是重试。作废的那次要连请求一起断开：同一地址的请求还挂着时，浏览器会让重试的那次排在它后面。
   - 点新对话、换案件、关页面都要作废在途的那次（`cancelChatOpening`、`leaveChat`；没走成用 `stayInChat` 恢复）。
   - 守护测试：`frontend/tests/chat-opening-e2e/run.mjs`（编译好的 H5＋真浏览器，`npm run test:chat-opening-e2e`，CI 在 Build H5 之后跑）和 `frontend/tests/project-home/chat-opening.test.mjs`。

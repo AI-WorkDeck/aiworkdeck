@@ -26,6 +26,8 @@ const conversations = [[A, '对话甲'], [B, '对话乙'], [C, '对话丙'], [MI
 const historyOf = (id) => [
   { id: 101, role: 'USER', content: `${id} 的问题`, createdAt: '2026-12-30T10:00:00Z' },
   { id: 102, role: 'ASSISTANT', content: `${id} 的回答`, createdAt: '2026-12-30T10:00:05Z' },
+  // 已经发进去的也在历史里
+  ...(back.keepPosts ? back.posts : []).filter((p) => p.to === id).map((p, i) => ({ id: 200 + i, role: 'USER', content: p.text, createdAt: '2026-12-30T10:01:00Z' })),
 ]
 const FILES = [101, 102].map((id) => ({ id, name: id === 101 ? '收购协议.docx' : '补充协议.docx', fileType: 'docx', parentId: null, isFolder: false, isDir: false, projectId: 1 }))
 
@@ -52,6 +54,8 @@ function api(pathname, method, query, body) {
   }
   if (/rollback/.test(pathname)) back.rolledBack.push(query.get('conversationId') || body?.conversationId || pathname)
   if (pathname.includes('/metadata')) return { fileChanges: [], tokenUsage: null }
+  if (/^\/api\/packs\/[^/]+\/install$/.test(pathname)) { back.installed.push(pathname); return { state: 'downloading' } }
+  if (/^\/api\/packs\/[^/]+\/status$/.test(pathname)) return { status: { state: back.packReady ? 'ready' : 'downloading', bytesDownloaded: 1, bytesTotal: 2 } }
   if (/\/(skills|tasks|plugins|assistants|restarts)/.test(pathname)) return []
   return { code: 0, data: {} }
 }
@@ -64,6 +68,7 @@ before(async () => {
     if (url.pathname.startsWith('/api/agent/connect/')) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
       res.write(': connected\n\n')
+      res.conversation = decodeURIComponent(url.pathname.slice('/api/agent/connect/'.length))
       streams.add(res); req.on('close', () => streams.delete(res))
       return
     }
@@ -102,7 +107,7 @@ after(async () => {
 })
 beforeEach(async () => {
   await page?.close()
-  back = { hold: false, asked: [], waiting: [], posts: [], cancelled: [], rolledBack: [] }
+  back = { hold: false, asked: [], waiting: [], posts: [], cancelled: [], rolledBack: [], installed: [], packReady: false }
 })
 
 /** 打开工作台，停在甲 */
@@ -505,5 +510,106 @@ for (const [name, order] of [['丙先回来', [C, B]], ['乙先回来', [B, C]]]
     assert.deepEqual([sent(), now.open], [[], C])
     assert.match(now.box, /写给乙的核查要求/)
     assert.deepEqual(await page.evaluate(() => window.__given), [null])
+  })
+}
+
+/** 甲里发一句，回答中弹出一张卡，回答结束；卡还留在屏幕上 */
+async function cardInA(action, selector) {
+  await workbench()
+  await type('让甲做一份 PPT')
+  await pressSend()
+  const push = (event, data) => { for (const res of streams) if (res.conversation === A) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) }
+  push('client_action', { ...action, conversationId: A })
+  await page.waitForSelector(selector, { timeout: 5000, visible: true })
+  push('bubble_end', { status: 'finished' })
+  await sleep(200)
+  assert.equal((await look()).stop, false, '甲已经答完')
+}
+const missingComponentInA = () => cardInA({ action: 'component_required', packId: 'pptx-runtime', service: 'pptx-service', modelId: null, sizeMb: 165, features: ['pptxGenerate'] }, '.chat-component-gate .cg-btn.primary')
+/** 下载好了；网页里没有本机服务，替它答一句「已启动」 */
+const packReady = async () => {
+  await page.evaluate(() => { window.checkbaDesktop = { ...window.checkbaDesktop, services: { ensure: async () => ({ ok: true }) } } })
+  back.packReady = true
+}
+const gateShown = () => page.evaluate(() => !!document.querySelector('.chat-component-gate'))
+const readyShown = () => page.evaluate(() => !!document.querySelector('.chat-component-ready'))
+
+test('甲里问要不要装组件，没回答就换到乙：途中看不见，到乙也不再问，什么都没装', async () => {
+  await missingComponentInA()
+  await openSlowly(B)
+  assert.equal(await gateShown(), false)
+  await release(B)
+  assert.equal(await gateShown(), false)
+  assert.deepEqual([back.installed, sent()], [[], [[A, '让甲做一份 PPT']]])
+})
+
+for (const streaming of [false, true]) {
+  test(`甲里正在装组件时换到乙${streaming ? '、乙正在回答' : ''}：装完甲的话不进乙，也没有「继续」，只说可以重发`, async () => {
+    await missingComponentInA()
+    await page.click('.chat-component-gate .cg-btn.primary')
+    for (let i = 0; i < 50 && !back.installed.length; i++) await sleep(20)
+    assert.equal(back.installed.length, 1, '确实开始装了')
+    await settle(B)
+    assert.equal(await gateShown(), false, '甲的卡不挡着乙')
+    const mine = [[A, '让甲做一份 PPT']]
+    if (streaming) { await type('问乙一句'); await pressSend(); mine.push([B, '问乙一句']) }
+    await packReady()
+    await page.waitForFunction(() => window.__toasts.some((text) => text.includes('组件已就绪')), { timeout: 5000 }).catch(() => {})
+    await sleep(300)
+    assert.deepEqual([sent(), await readyShown()], [mine, false])
+    assert.ok((await look()).toasts.some((text) => text.includes('组件已就绪，可以重新发送')))
+  })
+}
+
+for (const asked of [false, true]) {
+  test(`甲里正在装组件时换到乙，又换回甲${asked ? '、又问了一句' : ''}：${asked ? '不自动重发，只给「继续」' : '装完只重发一次，进甲'}`, async () => {
+    await missingComponentInA()
+    back.keepPosts = true
+    await page.click('.chat-component-gate .cg-btn.primary')
+    for (let i = 0; i < 50 && !back.installed.length; i++) await sleep(20)
+    await settle(B)
+    await settle(A)
+    const mine = [[A, '让甲做一份 PPT']]
+    if (asked) {
+      await type('先说说大纲'); await pressSend(); mine.push([A, '先说说大纲'])
+      for (const res of streams) if (res.conversation === A) res.write(`event: bubble_end\ndata: ${JSON.stringify({ status: 'finished' })}\n\n`)
+      await sleep(200)
+    } else mine.push([A, '让甲做一份 PPT'])
+    await packReady()
+    for (let i = 0; i < 100 && !(asked ? await readyShown() : back.posts.length > 1); i++) await sleep(40)
+    await sleep(1500)
+    assert.deepEqual([sent(), await readyShown(), await gateShown()], [mine, asked, false])
+  })
+}
+
+test('甲里的 PPT 设置框没确认就换到乙：收掉，不会算到乙头上', async () => {
+  await cardInA({ action: 'ppt_config_required', topic: '甲的汇报', projectId: 1 }, '.ppt-config-section')
+  await settle(B)
+  assert.equal(await page.evaluate(() => !!document.querySelector('.ppt-config-section')), false)
+})
+
+test('一直停在甲：装完照旧自动重发进甲', async () => {
+  await missingComponentInA()
+  await packReady()
+  await page.click('.chat-component-gate .cg-btn.primary')
+  for (let i = 0; i < 100 && back.posts.length < 2; i++) await sleep(40)
+  assert.deepEqual(sent(), [[A, '让甲做一份 PPT'], [A, '让甲做一份 PPT']])
+})
+
+for (const [name, action, selector] of [
+  ['云端识别选择卡', { action: 'ocr_route_required', decisionId: 'd-1', version: 1, reason: '这份扫描件需要识别文字', notice: '', localAvailable: true }, '.ocr-choice'],
+  ['云端识别同意卡', { action: 'ocr_consent_required', decisionId: 'd-2', version: 1, notice: '', files: [] }, '.ocr-consent'],
+]) {
+  test(`甲里的${name}：换到乙的途中看不见；没打开就退回来还在，打开了就收掉`, async () => {
+    await cardInA(action, selector)
+    const shown = () => page.evaluate((s) => { const el = document.querySelector(s); return !!el && el.getClientRects().length > 0 }, selector)
+    await openSlowly(B)
+    assert.equal(await shown(), false)
+    await release(B, false)
+    assert.equal(await shown(), true)
+    await openSlowly(B)
+    await release(B)
+    assert.equal(await page.evaluate((s) => !!document.querySelector(s), selector), false)
+    assert.equal(sent().length, 1)
   })
 }

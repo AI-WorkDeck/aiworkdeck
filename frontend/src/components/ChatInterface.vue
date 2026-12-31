@@ -1443,6 +1443,10 @@ export default {
       [...bubbles.value].reverse().find(b => String(b?.role).toUpperCase() === 'USER')?.openFileId ?? null
     const userMessageCount = () =>
       bubbles.value.filter((b) => b && String(b.role).toUpperCase() === 'USER').length
+    // 换走又换回来，气泡是按页重新取的：条数和开着的文件都不能再现查，改认最近三句、沿用拦下那一刻的文件
+    const lastAsks = () => JSON.stringify(
+      bubbles.value.filter((b) => b && String(b.role).toUpperCase() === 'USER').slice(-3).map((b) => b.content || ''))
+    let conversationSwitches = 0
     const releaseComponentClaim = (packId) => {
       const release = componentClaims.get(packId)
       if (release) release()
@@ -1466,13 +1470,14 @@ export default {
         return componentDownloads.installOne(item)
       },
       fillSizes: (item) => componentDownloads.fillSizes(item),
-      mark: () => userMessageCount(),
+      mark: () => ({ count: userMessageCount(), asks: lastAsks(), switches: conversationSwitches, openFileId: openFileWhenAsked() }),
+      conversation: () => currentConversationId.value,
       shouldResend: (mark, item) => shouldAutoResend({
         alive: chatAlive,
         backgrounded: backgroundedPacks.has(item.packId),
         streaming: isStreaming.value,
-        userCountAtGate: mark,
-        userCountNow: userMessageCount(),
+        userCountAtGate: mark.count,
+        userCountNow: mark.switches !== conversationSwitches && lastAsks() === mark.asks ? mark.count : userMessageCount(),
       }),
       readyNotice: (item, opts) => {
         closeComponentGate(item.packId)
@@ -1495,12 +1500,12 @@ export default {
         }
         return ''
       },
-      resend: async (text, item) => {
+      resend: async (text, item, mark) => {
         closeComponentGate(item.packId)
         uni.showToast({ title: t('components.chatResending'), icon: 'none' })
         await sendMessage({
           prompt: text,
-          fileId: openFileWhenAsked(),
+          fileId: mark.openFileId,
           projectId: props.projectId,
           modelId: currentModelId.value,
           mode: currentModeId.value,
@@ -1534,6 +1539,14 @@ export default {
       if (!ok) componentGateItem.value = null
       if (resolve) resolve(ok)
     }
+    // 卡属于上一条对话：没回答的收掉，正在装的转到后台，不挡着换过去的这条
+    watch(currentConversationId, () => {
+      conversationSwitches++
+      showPptConfigDialog.value = false
+      pptConfigData.value = null
+      if (componentGateResolve.value) resolveComponentGate(false)
+      else backgroundComponentGate()
+    })
 
     const ocrRouteState = ref(null)
     const ocrRouteHandler = createOcrRoutingHandler({
@@ -3377,7 +3390,8 @@ export default {
     }
 
     // --- PPT Config Logic ---
-    // Rule 1: PPT config events/dialogs WITHOUT `officialPermit` (Official AI users) follow exact master behavior.
+    // Rule 1: PPT config events/dialogs WITHOUT `officialPermit` (Official AI users) follow exact master behavior,
+    // except that switching conversation closes the dialog: its confirm would act on the conversation now open.
     // Rule 2: Permit-bearing events/dialogs invalidate by `clientRequestId` on Stop, truly new turns (not steer/queue),
     // unmount, and (for already-open dialogs only) conversation switch; untagged permit events are dropped only
     // between Stop and the next new-turn send (or after unmount).
