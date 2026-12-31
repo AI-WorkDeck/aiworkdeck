@@ -46,6 +46,11 @@
   - 三条闸缺一不可：① `restoredLastConversation` 每个页面实例只试一次（关掉面板再打开不再恢复）；② 会话必须还在 `chatHistoryList` 里（已删除/换账号/脏值静默放弃）；③ 等待期间 `currentConversationId` 已经有值就让开，绝不覆盖正在进行的会话。全程不弹提示。
   - **三条「已经指定了要开哪一条」的入口必须先把闸关掉**（`onLoad` 的 `query.conversationId`、`openConversationInPanel`、`resolveChatInterface`），否则两条路会同时调 `loadHistoryChat`。
   - 点「新对话」把 `currentConversationId` 置空，watcher 随即清除记录——刷新后再把旧会话拽回来是违背用户刚表达的意图。
+- **换对话没完成时发的话，要进用户点中的那条**：`loadHistoryChat` 一开始就把 `currentConversationId` 指向新的那条，`ChatInterface` 却要等历史取回、`loadMessages` 之后才换；这段时间直接发，话会进原来那条或另起一条。这一段由 `pages/project-overview/chatOpening.js` 管：
+  - `beginChatOpening` / `endChatOpening` 包住整次载入；`ChatInterface` 发送前调 `await-conversation`（`awaitChatOpening`），返回 null 照常同步走，否则等最后点的那条换好；返回 false 就不发，字和附件留着。**新增发送入口也要先问它**（现有两处：`handleSubmit`、`sendExternalPrompt`）。
+  - 当前文件、选区、任务消息在等之前就记下，按点发送那一刻的算。
+  - 载入失败时 `currentConversationId` 退回对话框里真正开着的那条，再点一次就是重试；`onChatConversationChanged` 在换的途中不回写。
+  - 守护测试：`frontend/tests/project-home/chat-opening.test.mjs`。
 - **菜单「停止当前任务」（dev-board#779 K5）**：`ChatInterface.menuStop` 先 `await handleAbort()`（`isStreaming` 时）再逐个取消 `runningTasks`，返回「AI 轮次算 1 + 后台任务数」。**判据必须与菜单项的置灰判据 `menuState().aiRunning`（`isStreaming || runningTasks.length`）对齐**——此前只遍历 runningTasks，于是最常见的「只有 AI 在生成」点了循环零次、什么都不发生，而模型照样在跑、在改文档、在烧 token。停 AI 复用 `handleAbort`（输入区停止键的同一条路，附带提示；它现在 `return abort()` 以便被 await）。
 
 ## 被跨境同意卡拦下的提问（dev-board#2750）
