@@ -132,3 +132,52 @@ test('code is told from comments, also behind a quote in a regular expression', 
     assert.equal(has('String s = """\n it\'s "one" // text\n """; /* brandText(x) */\n'), false, 'a Java text block')
   } finally { fs.rmSync(path.dirname(file), { recursive: true }) }
 })
+
+/** A website with nothing but texts that show the time they see: when a module loads, when a text is asked for, and through each way to ask. */
+function clockWebsite(use) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-clock-'))
+  const [root, golden] = [path.join(dir, 'site'), path.join(dir, 'golden')]
+  const write = (at, text) => { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, text) }
+  for (const [file, text] of Object.entries({
+    'app/globals.css': ':root { --a: 1px; }',
+    'lib/site-config.ts': "export const siteConfig = { otherSite: { id: 'x' } }, siteOrigins = {}, siteConfigOf = () => ({}), publicEntityForHost = () => 'x', SITE_LEGAL_EFFECTIVE_DATE = '', SITE_PRIVACY_EFFECTIVE_DATE = '', US_SITE_ORIGIN = ''",
+    'next.config.ts': 'export default { headers: async () => [] }',
+    'i18n-config.ts': "export const i18n = { locales: ['en'] }",
+    'get-dictionary.ts': "const loaded = Date.now()\nexport const getDictionary = async () => ({ loaded: `AI WorkDeck ${loaded}`, now: `AI WorkDeck ${Date.now()}`, date: `AI WorkDeck ${new Date().toISOString()}`, called: `AI WorkDeck ${Date.parse(Date())}`, given: `AI WorkDeck ${new Date('2001-02-03').toISOString()} ${new Date(5).getTime()} ${new Date() instanceof Date}` })",
+    'content/legal/index.ts': "export const loadLegalDoc = async (kind: string) => ({ doc: kind + (Date.now() >= Date.parse('2027-01-02T00:00:00+08:00') ? ' new' : ' old') })",
+  })) write(path.join(root, file), text)
+  const setClock = (text) => write(path.join(golden, 'website/clock.json'), text)
+  const run = (mode) => spawnSync(process.execPath, ['--no-warnings', path.join(KIT_DIR, 'tools/snapshot.mjs'), mode, '--root', root, '--golden', golden], { encoding: 'utf8' })
+  return Promise.resolve(use({ root, golden, setClock, run })).finally(() => fs.rmSync(dir, { recursive: true }))
+}
+
+test('the website is read at the time in the golden files, never at the time of today', () => clockWebsite(async ({ root, golden, setClock }) => {
+  setClock('{ "now": "2031-05-06T07:08:09Z" }')
+  const { website } = await collect(root, ['website'], golden)
+  const at = Date.parse('2031-05-06T07:08:09Z')
+  assert.deepEqual(website['strings.json'].en, {
+    loaded: `AI WorkDeck ${at}`, now: `AI WorkDeck ${at}`, date: 'AI WorkDeck 2031-05-06T07:08:09.000Z', called: `AI WorkDeck ${at}`, given: 'AI WorkDeck 2001-02-03T00:00:00.000Z 5 true',
+  })
+}))
+
+test('recording keeps the time; a text that changes at its date is seen when that time moves', () => clockWebsite(({ golden, setClock, run }) => {
+  setClock('{ "now": "2027-01-01T23:59:59+08:00" }')
+  const recorded = run('--record')
+  assert.equal(recorded.status, 0, recorded.stderr)
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(golden, 'website/clock.json'), 'utf8')), { now: '2027-01-01T23:59:59+08:00' })
+  const same = run('--compare')
+  assert.equal(same.status, 0, same.stderr)
+  setClock('{ "now": "2027-01-02T00:00:00+08:00" }')
+  const moved = run('--compare')
+  assert.equal(moved.status, 1)
+  for (const kind of ['terms', 'privacy', 'mobile-privacy']) assert.match(moved.stderr, new RegExp(`DIFF {2}website/legal-cn\\.json ${kind} en`))
+}))
+
+test('without a clear time in the golden files the website is not read at all', () => clockWebsite(async ({ root, golden, setClock }) => {
+  await assert.rejects(collect(root, ['website'], golden), /clock\.json/)
+  // Without a zone the time would depend on the computer.
+  for (const bad of ['{}', '{ "now": "" }', '{ "now": "soon" }', '{ "now": 5 }', '{ "now": "2026-12-31" }', '{ "now": "2026-12-31T12:00:00" }', '{ "now": "2026-13-31T12:00:00Z" }']) {
+    setClock(bad)
+    await assert.rejects(collect(root, ['website'], golden), /clock\.json/, bad)
+  }
+}))
