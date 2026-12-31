@@ -145,4 +145,28 @@ class LawReviewRound12Of3050Test {
         assertFalse(backed(a585, get(args, company)));
         assertFalse(backed(a585, get(args, company + "\n" + civil)));
     }
+
+    private static final int BLANK_LINES = 100_000, SPACES = 100_000;
+
+    private static void fastFromDatabase(String padding) {
+        String reply = "《中华人民共和国民法典》第一百三十三条 民事法律行为是民事主体通过意思表示设立、变更、终止民事法律关系的行为。" + padding;
+        get("{\"title\":\"民法典\",\"number\":\"133\"}", "《中华人民共和国民法典》第一百三十三条 预热"); // 类加载与正则编译不计时
+        long t0 = System.nanoTime();
+        var doc = get("{\"title\":\"民法典\",\"number\":\"133\"}", reply);
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        assertTrue(backed("按《民法典》第133条处理。", doc), String.valueOf(doc));
+        assertTrue(ms < 1_000, "took " + ms + " ms");
+    }
+
+    @Test
+    @DisplayName("单条查询回执后面跟十万个空行：读回执不会回退得很慢")
+    void fromDatabaseWithManyBlankLines() {
+        fastFromDatabase("\n".repeat(BLANK_LINES));
+    }
+
+    @Test
+    @DisplayName("单条查询回执后面一行十万个空格：读回执不会回退得很慢")
+    void fromDatabaseWithOneLongLineOfSpaces() {
+        fastFromDatabase("\n" + " ".repeat(SPACES));
+    }
 }
