@@ -33,6 +33,7 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 **模型与供应商**
 
 - `models-and-providers.md`：`ChatModelFactory`、平台通道、模型目录、区域判定、价格显示、Ollama、百炼、支出准入、模拟模型。红线：判定顺序不变；平台通道取不到 key 绝不回退 BYOK；两套费用分开标注；账户类失败不带 `code=4010`；前端不硬编码模型清单、不自取 `models[0]`；价格测试红了不放宽容差；不编造汇率，自备 Key 不乘平台汇率；账户指纹在入执行队列前写入 `RunGuard`；connect / disconnect 必须 `resetBaseline()`；读 `inputPricePerMillion` 前先看 `priceKnown`；三张价目不混用；是不是用户自己的账户只问 `usesOwnAccount()`，不看 `resolveProvider()`；自己的账户出错绝不自动重试、换模型或改走官方；后台请求只走 `getAuxChatModel` / `helperModelId` / `namedHelperModelId`；`PendingCall.ownAccount` 与 `payer` 不合并；用官方生图先问同意再取许可，同一许可不用两次，余额检查写在 `runAuthorizedOfficial` 里面。
+- `plan-accounts.md`：用自己的 ChatGPT、Claude 套餐回答（`service/ai/own/plan/`、`/internal/ai-plan/mcp`）。红线：不读不搬官方程序的登录文件；MCP 入口绝不自己执行工具；对话范围由编排器显式给出，范围外的调用一律一次性会话；收尾要在摘登记之前且只由当前轮次做。
 - `smart-routing.md`：智能模式（Auto）、价格上限、Jev / 决策辅助、辅助模型与子 Agent 的模型和身份作用域。红线：预选不等于授权，不放回无权工具；不把整份 messages、工具参数或文档内容传给判断模型；`PlatformAiUserScope` 跨线程必须带过去；记账带模型 ID；国际平台通道的请求都带 `service_tier:"default"`，价目表里有的模型并带 `max_price`；平台累计差额与 Jev 的 cost 不叠加；自己拼请求体的平台调用必须过 `withPlatformRouting`，新增取平台密钥或建模型请求的地方先登记进 `IntlPlatformCallSitesTest`。
 - `provider-streaming-and-errors.md`：`OpenRouterStreamingChatModel`、思考强度、供应商路由与换家、零留存、看门狗、失败分类、故障转移、预算基数、代理端口。红线：不整体放宽 403；故障转移只换 modelId、通道不变、候选必须在白名单；零留存模型只转移到零留存模型，对用户不提零留存；有 token 流出就不重放；历史可用预算不低于 79000；辅助调用记账一律用 `modelIdOf(模型对象)`。
 
