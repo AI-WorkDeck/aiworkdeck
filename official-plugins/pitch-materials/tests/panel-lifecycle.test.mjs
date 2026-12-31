@@ -982,34 +982,99 @@ test('取不到价格：不能搜索也不能准备投标，写明原因并可�
   assert.equal(env.calls.search.length, 1)
 })
 
-test('每天最多自动更新一次：当天重开不付费，隔天更新一次，关掉或换价后不再自动', async () => {
-  const env = createSharedBackendEnv()
-  env.searchLeads = [LEAD]
-  await searched(env)
-  const auto = () => env.getStore('u1')['acct:u1:bidLeadAuto']
-  const open = async () => { const p = env.mountPanel({ accountKey: 'u1' }); await p.flush(70); return p }
-  let p = await open()
-  assert.equal(env.calls.search.length, 1)
-  assert.ok(p.text().includes(LEAD.title), '当天重开直接显示上次结果')
-  auto().lastDate = '2020-01-01'
-  await open()
-  assert.equal(env.calls.search.length, 2)
-  await open()
-  assert.equal(env.calls.search.length, 2)
-  auto().lastDate = '2020-01-01'
-  env.status = Object.assign({}, env.status, { priceHint: '¥0.50/次' })
-  await open()
-  assert.equal(env.calls.search.length, 2, '价格变了，要律师先看到新价格')
-  env.status = Object.assign({}, env.status, { priceHint: PRICE })
-  p = await open()
-  assert.equal(env.calls.search.length, 3)
-  const box = p.dom.findAll(p.dom.byId.get('view'), (n) => n.className === 'pm-check pm-auto-toggle')[0].children[0]
-  box.checked = false
+const AUTO = 'acct:u1:bidLeadAuto'
+const autoBox = (p) => p.dom.findAll(p.dom.byId.get('view'), (n) => n.className === 'pm-check pm-auto-toggle')[0].children[0]
+const setAuto = async (p, on) => {
+  const box = autoBox(p)
+  box.checked = on
   box.trigger('change', { target: box })
   await p.flush(30)
-  auto().lastDate = '2020-01-01'
-  await open()
-  assert.equal(env.calls.search.length, 3)
+}
+const openPanel = async (env) => { const p = env.mountPanel({ accountKey: 'u1' }); await p.flush(70); return p }
+/** 隔一天再打开。 */
+const nextDay = (env) => {
+  if (env.getStore('u1')[AUTO]) env.getStore('u1')[AUTO].lastDate = '2020-01-01'
+  return openPanel(env)
+}
+
+test('每天自动更新默认不勾：搜过一次、没勾，隔天打开不付费；勾选框写明每次多少钱', async () => {
+  const env = createSharedBackendEnv()
+  env.searchLeads = [LEAD]
+  let p = await searched(env)
+  assert.equal(autoBox(p).checked, false)
+  assert.ok(p.text().includes('每天自动更新一次，每次 ¥0.36'), p.text())
+  p = await openPanel(env)
+  assert.ok(p.text().includes(LEAD.title), '当天重开直接显示上次结果')
+  p = await nextDay(env)
+  assert.equal(env.calls.search.length, 1)
+  assert.equal(autoBox(p).checked, false)
+})
+
+test('勾上以后：勾的当天不付费，隔天只付一次；取消后不再付', async () => {
+  const env = createSharedBackendEnv()
+  env.searchLeads = [LEAD]
+  let p = await openPanel(env)
+  await setAuto(p, true)
+  assert.equal(autoBox(p).checked, true)
+  p = await openPanel(env)
+  assert.equal(autoBox(p).checked, true)
+  assert.equal(env.calls.search.length, 0, '勾的当天不自动搜')
+  await nextDay(env)
+  assert.equal(env.calls.search.length, 1)
+  p = await openPanel(env)
+  assert.equal(env.calls.search.length, 1, '同一天再打开不再付')
+  await setAuto(p, false)
+  p = await nextDay(env)
+  assert.equal(env.calls.search.length, 1)
+  assert.equal(autoBox(p).checked, false)
+})
+
+test('勾着时手动搜过，当天不再自动搜，勾选不变', async () => {
+  const env = createSharedBackendEnv()
+  env.searchLeads = [LEAD]
+  let p = await openPanel(env)
+  await setAuto(p, true)
+  env.getStore('u1')[AUTO].lastDate = '2020-01-01'
+  p.submitSearch()
+  await p.flush(60)
+  p = await openPanel(env)
+  assert.equal(env.calls.search.length, 1)
+  assert.equal(autoBox(p).checked, true)
+})
+
+test('价格变了自动更新就停：变回原价也不恢复，重新勾上才继续', async () => {
+  const env = createSharedBackendEnv()
+  env.searchLeads = [LEAD]
+  await setAuto(await openPanel(env), true)
+  env.status = Object.assign({}, env.status, { priceHint: '¥0.50/次' })
+  let p = await nextDay(env)
+  assert.equal(env.calls.search.length, 0)
+  assert.equal(autoBox(p).checked, false)
+  assert.ok(p.text().includes('每天自动更新一次，每次 ¥0.50'))
+  env.status = Object.assign({}, env.status, { priceHint: PRICE })
+  p = await nextDay(env)
+  assert.equal(env.calls.search.length, 0)
+  assert.equal(autoBox(p).checked, false)
+  await setAuto(p, true)
+  await nextDay(env)
+  assert.equal(env.calls.search.length, 1)
+})
+
+test('以前被自动勾上的，更新后变回不勾、不付费', async () => {
+  for (const old of [{}, { off: false }, { off: true }, { claim: 'x' }]) {
+    const env = createSharedBackendEnv()
+    env.searchLeads = [LEAD]
+    env.getStore('u1')[AUTO] = Object.assign({ seenPrice: PRICE, lastDate: '2020-01-01' }, old)
+    let p = await openPanel(env)
+    assert.equal(env.calls.search.length, 0, JSON.stringify(old))
+    assert.equal(autoBox(p).checked, false)
+    // 之后自己点一次搜索，也不会带着旧记录重新勾上
+    p.submitSearch()
+    await p.flush(60)
+    p = await nextDay(env)
+    assert.equal(env.calls.search.length, 1)
+    assert.equal(autoBox(p).checked, false)
+  }
 })
 
 test('点击时价格已变：不搜索，换上新价格请律师再点', async () => {
@@ -1156,7 +1221,6 @@ test('审阅条：列出缺的资料、暂用的报价、没有原公告链接',
 
 // ---------- 复核意见与真机走查的回归（PR #2926） ----------
 
-const AUTO = 'acct:u1:bidLeadAuto'
 const noticeOf = (p) => p.dom.byId.get('notice').textContent
 
 test('付费调用带上看价时的账户；看价后账户变了，不付费，换上新价格再点', async () => {
@@ -1190,7 +1254,7 @@ test('付费调用带上看价时的账户；看价后账户变了，不付费�
 test('两个窗口同时打开：每日自动更新只付费一次', async () => {
   const env = createSharedBackendEnv()
   env.searchLeads = [LEAD]
-  env.getStore('u1')[AUTO] = { seenPrice: PRICE, lastDate: '2020-01-01' }
+  env.getStore('u1')[AUTO] = { onPrice: PRICE, lastDate: '2020-01-01' }
   const w1 = env.mountPanel({ accountKey: 'u1' })
   const w2 = env.mountPanel({ accountKey: 'u1' })
   await Promise.all([w1.flush(150), w2.flush(150)])
@@ -1198,16 +1262,16 @@ test('两个窗口同时打开：每日自动更新只付费一次', async () =>
 })
 
 test('别的窗口已经更新过或关掉了自动更新：这个窗口不再付费', async () => {
-  for (const other of [{ lastDate: 'today' }, { off: true }]) {
+  for (const other of [{ lastDate: 'today' }, { onPrice: '' }]) {
     const env = createSharedBackendEnv()
-    env.getStore('u1')[AUTO] = { seenPrice: PRICE, lastDate: '2020-01-01' }
+    env.getStore('u1')[AUTO] = { onPrice: PRICE, lastDate: '2020-01-01' }
     const p = env.mountPanel({ accountKey: 'u1' })
     const d = new Date()
     const today = [d.getFullYear(), d.getMonth() + 1, d.getDate()].join('-')
     // 面板读完设置、还没搜索时，另一窗口写入
     const orig = p.awd.services.request
     p.awd.services.request = async (s, op, params) => {
-      if (op === 'status') env.getStore('u1')[AUTO] = Object.assign({ seenPrice: PRICE, lastDate: '2020-01-01' }, other, other.lastDate ? { lastDate: today } : {})
+      if (op === 'status') env.getStore('u1')[AUTO] = Object.assign({ onPrice: PRICE, lastDate: '2020-01-01' }, other, other.lastDate ? { lastDate: today } : {})
       return orig(s, op, params)
     }
     await p.flush(120)
@@ -1215,27 +1279,16 @@ test('别的窗口已经更新过或关掉了自动更新：这个窗口不再�
   }
 })
 
-test('第一次搜索没成功，不开启每日自动更新', async () => {
-  const env = createSharedBackendEnv()
-  env.searchHandler = () => Promise.reject(Object.assign(new Error('x'), { code: 'NO_CREDITS' }))
-  await searched(env)
-  assert.equal(env.calls.search.length, 1)
-  const saved = env.getStore('u1')[AUTO]
-  assert.ok(!saved || !saved.seenPrice)
-})
-
-test('关闭自动更新没有保存成功：勾选还原并说明', async () => {
-  const env = createSharedBackendEnv()
-  env.searchLeads = [LEAD]
-  const p = await searched(env)
-  const toggle = () => p.dom.findAll(p.dom.byId.get('view'), (n) => n.className === 'pm-check pm-auto-toggle')[0].children[0]
-  env.storageQuotaForceFail = true
-  const box = toggle()
-  box.checked = false
-  box.trigger('change', { target: box })
-  await p.flush(30)
-  assert.equal(toggle().checked, true)
-  assert.ok(noticeOf(p).includes('没有保存成功'), noticeOf(p))
+test('勾选或取消没有保存成功：勾选框还原并说明', async () => {
+  for (const on of [true, false]) {
+    const env = createSharedBackendEnv()
+    const p = await openPanel(env)
+    if (!on) await setAuto(p, true)
+    env.storageQuotaForceFail = true
+    await setAuto(p, on)
+    assert.equal(autoBox(p).checked, !on)
+    assert.ok(noticeOf(p).includes('没有保存成功'), noticeOf(p))
+  }
 })
 
 test('归档的公告不见了：先显示价格，再点才重新读取', async () => {

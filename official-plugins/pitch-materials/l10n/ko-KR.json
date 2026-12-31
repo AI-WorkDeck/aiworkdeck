@@ -331,7 +331,7 @@
   "panel.rfp.dropRfpHint": "공고 본문으로 초안을 작성했습니다. 정식 제안요청서를 끌어다 놓으면 평가 기준을 자동 보완합니다.",
   "panel.rfp.dropRfpNoDraft": "정식 제안요청서를 이 프로젝트에 넣으면 평가 기준을 자동으로 보완합니다.",
   "panel.leads.searchOnce": "한 번 검색 {price}",
-  "panel.leads.autoRefresh": "하루 한 번 자동 업데이트",
+  "panel.leads.autoRefresh": "하루 한 번 자동 업데이트, 1회 {price}",
   "panel.leads.detailPrice": "본문 가져오기 {price}",
   "panel.leads.noBody": "공고 본문 없음",
   "panel.leads.updatedAt": "업데이트: {time}",

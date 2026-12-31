@@ -331,7 +331,7 @@
   "panel.rfp.dropRfpHint": "Bozza creata dal testo dell’avviso. Trascina il disciplinare ufficiale per completare i criteri di punteggio.",
   "panel.rfp.dropRfpNoDraft": "Aggiungi il disciplinare ufficiale a questo progetto per completare automaticamente i criteri di punteggio.",
   "panel.leads.searchOnce": "Cerca una volta {price}",
-  "panel.leads.autoRefresh": "Aggiorna automaticamente una volta al giorno",
+  "panel.leads.autoRefresh": "Aggiorna automaticamente una volta al giorno, {price} ogni volta",
   "panel.leads.detailPrice": "Leggi il bando {price}",
   "panel.leads.noBody": "Avviso senza testo",
   "panel.leads.updatedAt": "Aggiornato: {time}",

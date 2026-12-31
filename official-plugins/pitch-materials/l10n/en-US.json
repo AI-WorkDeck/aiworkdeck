@@ -331,7 +331,7 @@
   "panel.rfp.dropRfpHint": "Draft built from the notice body. Drop the official RFP to complete scoring criteria.",
   "panel.rfp.dropRfpNoDraft": "Add the official RFP to this project to fill in the scoring criteria automatically.",
   "panel.leads.searchOnce": "Search once {price}",
-  "panel.leads.autoRefresh": "Update automatically once a day",
+  "panel.leads.autoRefresh": "Update automatically once a day, {price} each time",
   "panel.leads.detailPrice": "Read notice {price}",
   "panel.leads.noBody": "No notice text",
   "panel.leads.updatedAt": "Updated {time}",
