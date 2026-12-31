@@ -2433,6 +2433,14 @@ function setFont(range, k, font) {
     try { range.setPropertyValue(FONT_PARTS[i] + FONT_KINDS[k], i < 2 ? String(value) : shortAny(Number(value))); } catch (e) { log('setFont ' + FONT_PARTS[i] + ': ' + errStr(e)); }
   });
 }
+// The user has just given `range` an ordinary font. The engine keeps the character set of the symbol font, and with that
+// every character is saved as a symbol (w:sym) of the new font. Symbols themselves (U+F000 to U+F0FF) stay as they are.
+function plainCharset(range) {
+  if (/[\uF000-\uF0FF]/.test(String(range.getString() || ''))) return;
+  fontsOf(range).forEach(function (font, k) {
+    if (font[0] && !SYMBOL_FONT.test(String(font[0])) && (font[3] == null || Number(font[3]) === SYMBOL_CHARSET)) setFont(range, k, [null, '', 0, 0, 0]);
+  });
+}
 let symbolChosen = null; // a text cursor where the user chose a symbol font to type in; it moves along with the typing
 function noteFontChoice(vc) {
   releaseUno(symbolChosen);
@@ -12764,6 +12772,7 @@ const EXEC = {
         try { target.setPropertyValue('CharFontNameComplex', String(p.fontNameWestern)); } catch (e) {}
       }
       if (p.fontNameAsian != null) target.setPropertyValue('CharFontNameAsian', String(p.fontNameAsian));
+      if (p.fontName != null || p.fontNameWestern != null || p.fontNameAsian != null) plainCharset(target);
     };
     const selStr = vc.getString() || '';
     const coverWholeParas = tgt.explicitRange

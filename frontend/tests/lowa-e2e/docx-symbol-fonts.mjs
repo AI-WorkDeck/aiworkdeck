@@ -44,7 +44,7 @@ async function looks(bytes) {
   const signs = inner => [...inner.matchAll(/<w:del [^>]*[^/]>(?:(?!<\/w:del>)[^])*<\/w:del>|<w:r>(?:<w:rPr>((?:(?!<\/w:rPr>)[^])*)<\/w:rPr>)?((?:(?!<\/w:r>)[^])*)<\/w:r>/g)].map(([, own = '', run = '']) => {
     const fonts = own.split('<w:rPrChange')[0].match(/<w:rFonts [^>]*>/)?.[0] || '', named = kind => (fonts.match(new RegExp(` w:${kind}="([^"]*)"`)) || [])[1] || ''
     const shown = c => { const f = named(c >= '\u2e80' && !/[\uf000-\uf0ff]/.test(c) ? 'eastAsia' : 'ascii'); return c === ' ' || !PICTURES.test(f) ? c : `<${f} ${/[\uf000-\uf0ff]/.test(c) ? c.charCodeAt(0).toString(16).toUpperCase() : c}>` }
-    return [...run.matchAll(/<w:sym w:font="([^"]+)" w:char="(\w+)"\/>|<w:t(?: [^>]*)?>([^<]+)/g)].map(([, f, c, text]) => text ? [...text].map(shown).join('') : `<${f} ${c.toUpperCase()}>`).join('')
+    return [...run.matchAll(/<w:sym w:font="([^"]+)" w:char="(\w+)"\/>|<w:t(?: [^>]*)?>([^<]+)/g)].map(([, f, c, text]) => text ? [...text].map(shown).join('') : `<${f} ${parseInt(c, 16).toString(16).toUpperCase()}>`).join('')
   }).join('')
   const xml = await part('document')
   return { text: signs(xml.slice(xml.indexOf('<w:body>'))), notes: (await Promise.all(['footnotes', 'endnotes'].map(part))).map(signs).join('') }
@@ -103,8 +103,9 @@ const [wingdings, sign] = BOXES['w:sym of Wingdings'], pick = fontName => ['form
 const replaceAll = (at, length, text) => [track, select(at, length), ['replace_selection', { text }]]
 Object.assign(TYPED, {
   'the user picks Wingdings to type in': [choice(wingdings), null, [select(3), pick('Wingdings'), type('a'), type('b')], { text: `${sign} 是<Wingdings a><Wingdings b> ${sign} 否` }],
-  'the user picks Wingdings right behind a symbol': [choice(wingdings), null, [select(1), pick('Wingdings'), type('a'), type('b')], { text: `${sign}<Wingdings a><Wingdings b> 是 ${sign} 否` }],
+  'the user picks Wingdings right behind a symbol': [choice(wingdings), null, [select(1), pick('Wingdings'), type('a'), type('b')], { text: `${sign}<Wingdings 61><Wingdings 62> 是 ${sign} 否` }],
   'the user picks another font right behind a symbol': [choice(wingdings), null, [select(1), pick('Arial'), type('ab')], { text: `${sign}ab 是 ${sign} 否` }],
+  'the user gives text saved as symbols an ordinary font': [choice(wingdings + w('<w:sym w:font="Wingdings" w:char="0041"/><w:sym w:font="Wingdings" w:char="6539"/>', SONG)), null, [select(1, 2), ['format_selection', { fontName: '宋体' }]], { text: `${sign}A改 是 ${sign}<Wingdings 41><Wingdings 6539> 否` }],
   'a symbol of the font typed beside one': [choice(wingdings), null, [select(1), type('\uf0fe')], { text: `${sign}<Wingdings F0FE> 是 ${sign} 否` }],
   'one undo takes the typed text away': [choice(wingdings), null, [select(1), type('改c'), undo], { text: `${sign} 是 ${sign} 否` }],
   'bold text in Markdown behind a symbol': [choice(wingdings), null, [select(1), type('**粗A**后')], { text: `${sign}粗A后 是 ${sign} 否` }],
