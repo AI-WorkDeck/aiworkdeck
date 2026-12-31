@@ -7172,6 +7172,35 @@ function revisionViewState() {
     hideSupported: showChanges !== null,
   };
 }
+// dev-board#3141: hiding moves what each deletion holds into a section of its own by copying it (CopyToSection), its
+// bookmarks under a new name (`x Copy 1`). Some originals stay in the body, and the next hiding copies those as well: 1, 2,
+// 3, 5, 8 … bookmarks, and after some twenty AI reads the engine hangs. Called right after hiding, with nothing run in
+// between, so a name that was not there before is such a copy, whatever the file looks like: it goes when its original
+// stayed, and gets its own name back when not. The range of a comment is copied too, as `__Annotation__…`; the list never
+// has its original, which stays, so the copy just goes.
+function bookmarkNames() {
+  if (!isWriterDoc()) return [];
+  const bms = xModel.getBookmarks();
+  try { return bms.getElementNames().map(String); } finally { releaseUno(bms); }
+}
+function settleCopiedBookmarks(before) {
+  const known = new Set(before), copies = bookmarkNames().filter(function (n) { return !known.has(n); });
+  if (!copies.length) return;
+  const undo = xModel.getUndoManager(), ownsUndoLock = !undo.isLocked(), bms = xModel.getBookmarks(), body = xModel.getText();
+  if (ownsUndoLock) undo.lock();
+  try {
+    for (const name of copies) {
+      const own = before.filter(function (n) { return name.startsWith(n) && /^\D+\d+$/.test(name.slice(n.length)); })
+        .sort(function (a, b) { return b.length - a.length; })[0];
+      if (!own && !name.startsWith('__Annotation__')) continue;
+      const copy = bms.getByName(name);
+      try { if (!own || bms.hasByName(own)) body.removeTextContent(copy); else copy.setName(own); } finally { releaseUno(copy); }
+    }
+  } finally {
+    if (ownsUndoLock) undo.unlock();
+    releaseUno(bms, body);
+  }
+}
 // com.sun.star.document.RedlineDisplayType：0=NONE、1=INSERTED、2=INSERTED_AND_REMOVED。
 const REDLINE_DISPLAY_NONE = 0, REDLINE_DISPLAY_ALL = 2;
 // 显示/隐藏修订痕迹。**不能写 ShowChanges**——真机实证（本引擎 24.2.8-zhcn）
@@ -7184,6 +7213,14 @@ const REDLINE_DISPLAY_NONE = 0, REDLINE_DISPLAY_ALL = 2;
 // 兜底才用 .uno:ShowTrackedChanges：它是**切换**语义，想设成确定状态必须先读再
 // 判；读不回来就不敢派发（那等于蒙着切），宁可如实报失败。
 function applyShowChanges(on) {
+  let names = null;
+  const unsettled = function (e) { log('copied bookmarks not settled: ' + errStr(e)); };
+  if (!on) try { names = bookmarkNames(); } catch (e) { unsettled(e); }
+  const err = switchShowChanges(on);
+  if (names) try { settleCopiedBookmarks(names); } catch (e) { unsettled(e); }
+  return err;
+}
+function switchShowChanges(on) {
   let err = null;
   try { xModel.setPropertyValue('RedlineDisplayType', shortAny(on ? REDLINE_DISPLAY_ALL : REDLINE_DISPLAY_NONE)); }
   catch (e) { err = errStr(e); }
