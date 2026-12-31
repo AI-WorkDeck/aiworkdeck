@@ -291,6 +291,26 @@ class AgentOrchestratorUserPauseTest {
     }
 
     @Test
+    @DisplayName("暂停时，前面逐字写进文档的正文没写完整也要说：对话里和落库的都有")
+    void pauseStillSaysTheStreamedTextWasNotFullyWritten() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        pauseDuringFirstTool(started, release);
+        when(editorBridge.streamWriteOutcome(CONV)).thenReturn(EditorBridgeService.StreamWrite.INCOMPLETE);
+        Thread t = runAsync("改一处", GatedModel.ungated(
+                AiMessage.from(List.of(ToolExecutionRequest.builder().id("1").name("doc_replace_selection").arguments("{}").build()))));
+        assertTrue(started.await(10, TimeUnit.SECONDS));
+        assertTrue(orchestrator.requestPause(CONV));
+        release.countDown();
+        join(t);
+
+        String saved = String.join("\n", rows.values());
+        assertTrue(payloadOf("bubble_end").contains("\"reason\":\"user_pause\""));
+        assertTrue(saved.contains("没有完整写进文档") && saved.contains("EDITOR_NOT_EXECUTED"), saved);
+        assertEquals(1, sseEvents.stream().filter(e -> "text_delta".equals(e[0]) && e[1].contains("EDITOR_NOT_EXECUTED")).count());
+    }
+
+    @Test
     @DisplayName("XML 兜底工具：同一安全边界生效")
     void xmlPauseTakesEffectAfterTheToolBatch() throws Exception {
         CountDownLatch started = new CountDownLatch(1);

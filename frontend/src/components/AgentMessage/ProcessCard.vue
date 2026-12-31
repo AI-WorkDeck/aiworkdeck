@@ -22,7 +22,7 @@
       </div>
       <div class="right">
 
-        <div v-if="hasError" class="status-badge error">{{ $t('chat.statusError') }}</div>
+        <div v-if="hasError" class="status-badge error">{{ errorLabel(process.items.find(item => editProblem(item))) }}</div>
         <div v-else-if="isFinished" class="status-badge success">{{ $t('chat.statusSuccess') }}</div>
         <div v-else class="status-badge processing">{{ $t('chat.statusRunning') }}</div>
         <div class="chevron-wrapper" :class="{ 'is-rotated': isExpanded }">
@@ -91,6 +91,7 @@
                 >
                     <div class="tool-content">
                          <span class="tool-name">{{ formatToolLabel(item) }}</span>
+                         <span v-if="editProblem(item) && editTargetStart(item)" class="tool-target">{{ editTargetStart(item) }}</span>
                     </div>
                     <div class="tool-right">
                          <!-- 可核查的业务结果仍可复制；内部工具说明不放进用户操作区。 -->
@@ -105,7 +106,7 @@
                          <div v-if="noHeader || !soleTool" class="tool-status">
                               <span v-if="item.status === 'loading'" class="status-loading">{{ $t('chat.toolCalling') }}</span>
                               <span v-else-if="item.status === 'success'" class="status-success">{{ $t('chat.done') }}</span>
-                              <span v-else class="status-error">{{ $t('chat.statusError') }}</span>
+                              <span v-else class="status-error">{{ errorLabel(item) }}</span>
                          </div>
                          <div v-if="hasOutput(item)" class="output-chevron" :class="{ 'is-rotated': isOutputOpen(idx) }">
                             <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -155,6 +156,7 @@ import SubtaskResultCard from './SubtaskResultCard.vue'
 import FileTypeIcon from '../FileTypeIcon.vue'
 import { toolDisplayName } from '@/utils/toolDisplayNames.js'
 import { toolFileSubject } from './fileBasis.mjs'
+import { editProblem, editTarget, editTargetStart } from '@/utils/executionErrors.js'
 import { humanizeToolOutput, isInternalToolOutput } from '@/utils/toolOutputHumanize.js'
 import { copyToClipboard } from '@/utils/chatClipboard.js'
 import { isEnglish } from '@/utils/appLanguage.js'
@@ -213,6 +215,11 @@ const hasError = computed(() => {
     return props.process.items.some(item => item.status === 'error')
 })
 
+const errorLabel = (item) => {
+    const problem = editProblem(item)
+    return t(problem === 'missing' ? 'chat.editNotWritten' : problem === 'unknown' ? 'chat.editMaybeWritten' : 'chat.statusError')
+}
+
 const userHasToggled = ref(false)
 
 const toggle = () => {
@@ -259,6 +266,8 @@ const outputText = (item) => String((item && item.output) || '').trim()
 // 可读化缓存：与 subtaskCache 同理，流式中 output 每个 token 都在变。
 const humanCache = new Map()
 const humanOutput = (item) => {
+    // 这份回执是写给模型的（代号、能不能重做）；给人看的只有结果和要改的那段文字
+    if (editProblem(item)) return [errorLabel(item), editTarget(item)].filter(Boolean).join('\n')
     const raw = outputText(item)
     if (humanCache.has(raw)) return humanCache.get(raw)
     const human = humanizeToolOutput(raw)
@@ -269,7 +278,7 @@ const humanOutput = (item) => {
 }
 
 // Copy a readable business result as returned; internal instruction tools have no control here.
-const copyOutput = (item) => copyToClipboard(outputText(item))
+const copyOutput = (item) => copyToClipboard(editProblem(item) ? humanOutput(item) : outputText(item))
 
 const isOutputOpen = (idx) => !!openOutputs.value[idx]
 
@@ -703,6 +712,7 @@ const renderItems = computed(() => {
 .status-loading { color: var(--awd-text-2); }
 .status-success { color: var(--awd-mint); }
 .status-error { color: var(--awd-danger-text); }
+.tool-target { font-size: var(--awd-font-size-body); color: var(--awd-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Thinking Row */
 .thinking-row {
