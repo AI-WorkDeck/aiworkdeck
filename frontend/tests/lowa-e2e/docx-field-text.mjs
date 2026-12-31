@@ -42,7 +42,7 @@ async function docx(body, { header, footer } = {}) {
 
 // Every story of a saved file: its words by paragraph, the deleted ones, and the code of every field, spaces trimmed.
 async function read(bytes) {
-  const zip = await JSZip.loadAsync(bytes), out = { words: [], deleted: '', codes: [], xml: '' }
+  const zip = await JSZip.loadAsync(bytes), out = { bytes, words: [], deleted: '', codes: [], xml: '' }
   for (const name of Object.keys(zip.files).filter(n => /^word\/(?:document|header\d*|footer\d*)\.xml$/.test(n)).sort()) {
     const xml = await zip.file(name).async('string')
     out.xml += xml
@@ -59,7 +59,7 @@ async function read(bytes) {
 const server = await startServer(), browser = await launchBrowser(await loadPuppeteer())
 let failed = 0
 try {
-  const page = await openEditor(browser, { clipboard: false })
+  let page = await openEditor(browser, { clipboard: false })
   const call = async (action, params = {}) => {
     const { bytes, ...rest } = params
     const answer = await page.evaluate(async (a, q, data) => {
@@ -380,6 +380,28 @@ try {
     const after = await save()
     same(after.words, before.words.map(w => w.replace('别的', '改过的')), 'words')
     same((after.xml.match(/<wp:anchor/g) || []).length, 1, 'shapes')
+  })
+  // ---- names and index entries, which the engine writes in its own way and in the language of its interface ----
+  const entry = c => mark('begin') + code(` ${c} `) + mark('end')
+  const captions = [
+    p(field('TOC \\c &quot;Figure&quot; \\h', '图一的目录行')), // the switches of a table of figures as the engine orders them: only the name is looked at
+    ...['Figure', 'Table', 'Illustration', 'Drawing', 'Text', 'Equation', '图', '图示'].map(name => p(text(name + ' ') + field(`SEQ ${name} \\* ARABIC`, '1') + text(' 图注'))),
+    p(text('条目') + entry('XE &quot;合同:解除&quot; \\b') + entry('XE &quot;违约&quot; \\i') + entry('XE &quot;管辖&quot; \\t &quot;见仲裁&quot;') + entry('XE &quot;保密&quot;') + entry('TC &quot;附件一&quot; \\f C \\l 2') + entry('TC &quot;附件二&quot;')),
+  ].join('') + other
+  for (const language of ['zh-CN', 'zh-TW', 'en-US']) await check(`names of numberings and index entries keep the code they have, interface in ${language}`, async () => {
+    await page.close()
+    page = await openEditor(browser, { clipboard: false, query: 'uilang=' + language })
+    const bytes = await docx(captions), before = await read(bytes)
+    await open(bytes)
+    await change('别的段落', '改过的段落')
+    const saved = await save(), words = before.words.map(w => w.replace('别的', '改过的')), codes = file => file.codes.map(c => c.replaceAll('&quot;', '"'))
+    same(codes(saved), codes(before), 'codes')
+    same(saved.words, words, 'words')
+    must(!/_awd|ADDIN awd/.test(saved.xml), 'a mark is left')
+    await open(saved.bytes)
+    const again = await save()
+    same(codes(again), codes(before), 'codes after a second save')
+    same(again.words, words, 'words after a second save')
   })
 } finally { await browser.close(); server.close() }
 console.log(failed ? failed + ' failed' : 'all passed')

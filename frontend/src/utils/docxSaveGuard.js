@@ -174,7 +174,8 @@ function checkPart(entry, deadline, onTag, onText) {
 }
 
 // Capture only names, never retain the opened document's bytes: the parts whose XML
-// was already broken, and the field codes that already had words in them. null means the
+// was already broken, the field codes that already had words in them, and the codes
+// of its index entries. null means the
 // baseline could not be checked: a later save must not guess that damage is new.
 export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.warn } = {}) {
   const inherited = new Set(), deadline = Date.now() + budgetMs
@@ -187,7 +188,7 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
       if (entry.dir || !corePart.test(entry.name)) continue
       const fields = fieldCodeCheck()
       if (!await checkPart(entry, deadline, fields.onTag, fields.onText)) inherited.add(entry.name)
-      for (const place of fields.found()) inherited.add(place)
+      for (const place of [...fields.found(), ...fields.entries(entry.name)]) inherited.add(place)
     }
     return inherited
   } catch (error) {
@@ -213,7 +214,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
     const zip = await JSZip.loadAsync(bytes)
     if (!zip.file('word/document.xml')) return result
     knownInvalid = true
-    bytes = await releaseFields(zip, bytes)
+    bytes = await releaseFields(zip, bytes, baseline)
     knownInvalid = false
     const types = zip.file('[Content_Types].xml')
     if (!types) throw Error('No content types for the XML check')
