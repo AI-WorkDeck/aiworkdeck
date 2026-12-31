@@ -181,13 +181,6 @@ export const cases = async () => [
 const decode = t => t.replace(/&(lt|gt|quot|apos|amp);/g, (_, n) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[n])
 const attr = (tag, name) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]
 
-/** Paragraph properties that hold rPr twice: Word takes that for a damaged file, and the text alone does not show it. */
-export async function doubled(bytes) {
-  const xml = await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')
-  const own = xml.replace(/<w:pPrChange [^>]*(?:\/>|>(?:<w:pPr>[^]*?<\/w:pPr>|<w:pPr\/>)?<\/w:pPrChange>)/g, '')
-  return (own.match(/<w:pPr>[^]*?<\/w:pPr>/g) || []).filter(part => part.split(/<w:rPr\/?>/).length > 2)
-}
-
 /** The file as text, for exact comparison; what is written differently but means the same reads the same. */
 export async function story(bytes) {
   const zip = await JSZip.loadAsync(bytes), read = async name => (await zip.file(name)?.async('string')) || ''

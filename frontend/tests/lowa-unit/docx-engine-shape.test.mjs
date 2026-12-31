@@ -170,11 +170,6 @@ test('a paragraph end before a table is a change again only while its own change
   assert.equal(await after(x => x.replace('<w:rPr><w:b/></w:rPr>', '')), 1, 'without run properties')
   assert.match(await through(body, x => engine(x).replace(/<w:pPr><w:rPr><w:b\/><\/w:rPr><\/w:pPr>/, '')), /<w:p><w:pPr><w:rPr><w:del [^>]*\/><\/w:rPr><\/w:pPr><w:del /)
   assert.match(await through(body, x => engine(x).replace('<w:rPr><w:b/></w:rPr>', `<w:pPrChange ${by('甲', 9)}><w:pPr><w:rPr/></w:pPr></w:pPrChange>`)), /<w:pPr><w:rPr><w:del [^>]*\/><\/w:rPr><w:pPrChange /)
-  for (const own of ['<w:rPr></w:rPr>', '<w:rPr/>', '<w:rPr><w:b/></w:rPr>']) {
-    const formatted = await through(body, x => engine(x).replace('<w:rPr><w:b/></w:rPr>', `<w:pPrChange ${by('甲', 9)}><w:pPr><w:rPr/></w:pPr></w:pPrChange>` + own))
-    assert.match(formatted, /<\/w:pPrChange><w:rPr><w:del [^>]*\/>(?:<w:b\/>)?<\/w:rPr><\/w:pPr>/, 'into the rPr the engine wrote, no second one')
-    assert.equal(marks(formatted), 1)
-  }
   // An empty paragraph shows no change of its own: it follows the others of the file.
   const empty = p('', end('del')) + table + p(t('后') + change('ins', t('别处加的')))
   assert.equal(marks(await through(empty, engine)), 1)

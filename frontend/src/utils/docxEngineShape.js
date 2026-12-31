@@ -326,15 +326,14 @@ function restoreEnds(xml, taken, changes) {
       .map(([tag]) => tag.replace(/ w:id="[^"]*"/, () => ' w:id="' + id++ + '"').replace(/\/?>$/, '/>')).join('')
     if (!back) continue
     // Schema order: in the paragraph's properties rPr, sectPr, pPrChange; in rPr an insertion, a deletion, the rest.
-    // The engine writes its rPr after pPrChange; a second one before it would make the file invalid.
-    const own = properties.replace(OWN_CHANGES, part => GONE.repeat(part.length)), rPr = own.indexOf('<w:rPr>'), none = own.indexOf('<w:rPr/>')
+    const own = properties.split('<w:pPrChange')[0], rPr = own.indexOf('<w:rPr>')
     if (!/^<w:pPr>/.test(properties)) edits.push([inside, after, '<w:pPr><w:rPr>' + back + '</w:rPr></w:pPr>'])
     else if (rPr >= 0) {
       const first = inside + rPr + 7, at = first + (/^<w:ins /.test(back) ? 0 : (own.slice(rPr + 7).match(/^\s*<w:ins [^>]*(?:\/>|><\/w:ins>)/)?.[0].length || 0))
       edits.push([at, at, back])
     } else {
-      const at = inside + (none >= 0 ? none : own.search(new RegExp('<w:sectPr[ >]|' + GONE + '|</w:pPr>$')))
-      edits.push([at, at + (none >= 0 ? 8 : 0), '<w:rPr>' + back + '</w:rPr>'])
+      const at = inside + own.slice(0, own.length).search(/<w:rPr\/>|<w:sectPr[ >]|<\/w:pPr>$|$/), empty = xml.startsWith('<w:rPr/>', at) ? 8 : 0
+      edits.push([at, at + empty, '<w:rPr>' + back + '</w:rPr>'])
     }
   }
   return applied(xml, edits.sort((a, b) => a[0] - b[0]))
