@@ -1570,7 +1570,7 @@ function writeRangeTrackedStep(range, newText, title, asParagraphs) {
   const txt = String(newText == null ? '' : newText);
   const write = function (r) {
     if (applyMinimalRedline(r, txt, asParagraphs)) return;
-    if (!asParagraphs || !txt.includes('\n')) { r.setString(txt); return; }
+    if (!asParagraphs || !txt.includes('\n')) { r.setString(txt); newTextReadable(r); return; }
     r.setString('');
     r.collapseToEnd();
     insertTextAtCursor(r, txt);
@@ -2442,6 +2442,10 @@ function noteFontChoice(vc) {
 function symbolChosenAt(vc) {
   if (!symbolChosen) return false;
   try { return vc.getText().compareRegionStarts(vc.getStart(), symbolChosen.getStart()) === 0; } catch (e) { return false; } // other text, or a closed document
+}
+function newTextReadable(range) {
+  const text = String(range.getString() || '');
+  if (text && !SYMBOL_ONLY.test(text)) readableFont(range);
 }
 // range: the new text
 function readableFont(range) {
@@ -3371,7 +3375,7 @@ function applyMinimalRedline(range, newText, asParagraphs) {
           c.collapseToEnd();
           c.goRight(part.len, true);
           setCharFormat(c, part.format);
-          if (!SYMBOL_ONLY.test(String(c.getString()))) readableFont(c);
+          newTextReadable(c);
         }
         if (!parts.length) readableFont(at);
       } finally { releaseUno(c, at); }
@@ -4962,6 +4966,7 @@ function writeStyledRuns(vc, runs, kindOpts) {
     const cur = xText.createTextCursorByRange(vc.getEnd());
     xText.insertString(cur, run.text, true); // bAbsorb: cur 跨住刚插入的文本
     applyHouseChar(cur, { sizePt: o.sizePt, bold: o.bold || !!run.bold, fontAsian: o.fontAsian, fontWestern: o.fontWestern, color: o.color });
+    newTextReadable(cur);
     try { setCharProp(cur, 'CharPosture', run.italic ? css.awt.FontSlant.ITALIC : css.awt.FontSlant.NONE); } catch (e) {}
     if (run.url) { try { cur.setPropertyValue('HyperLinkURL', run.url); } catch (e) {} }
     try { vc.gotoRange(cur.getEnd(), false); } catch (e) {}
@@ -9775,6 +9780,7 @@ function writeTrackedText(range, newText) {
   try {
     if (applyMinimalRedline(range, txt)) return true;
     range.setString(txt);
+    newTextReadable(range);
     return true;
   } catch (e) { return false; }
 }
@@ -13723,6 +13729,7 @@ const EXEC = {
     const xText = vc.getText(); // the story the cursor is in (body / table cell / frame)
     const cur = xText.createTextCursorByRange(vc.getEnd());
     xText.insertString(cur, value, true); // bAbsorb: cur now spans the inserted value
+    newTextReadable(cur);
     const id = newVarFieldName(scope, name);
     const bm = xModel.createInstance('com.sun.star.text.Bookmark');
     bm.setName(id);
@@ -13743,6 +13750,7 @@ const EXEC = {
     const cur = xText.createTextCursorByRange(anchor);
     xText.removeTextContent(bm); // setString over the span would swallow the marker; re-add below
     cur.setString(value);
+    newTextReadable(cur);
     const bm2 = xModel.createInstance('com.sun.star.text.Bookmark');
     bm2.setName(id);
     xText.insertTextContent(cur, bm2, true);
@@ -13838,6 +13846,7 @@ const EXEC = {
     const xText = vc.getText();
     const cur = xText.createTextCursorByRange(vc.getEnd());
     xText.insertString(cur, text, true); // bAbsorb: cur spans the inserted text
+    newTextReadable(cur);
     if (url) cur.setPropertyValue('HyperLinkURL', url);
     const bms = xModel.getBookmarks();
     let name = requested, n = 0;
@@ -15446,7 +15455,9 @@ const EXEC = {
       if (next) {
         const cur = body.createTextCursorByRange(next.getStart());
         for (let i = 0; i < texts.length; i++) {
-          body.insertString(cur, String(texts[i] == null ? '' : texts[i]), false);
+          body.insertString(cur, String(texts[i] == null ? '' : texts[i]), true);
+          newTextReadable(cur);
+          cur.collapseToEnd();
           body.insertControlCharacter(cur, css.text.ControlCharacter.PARAGRAPH_BREAK, false);
         }
       } else {
@@ -15455,7 +15466,9 @@ const EXEC = {
         const cur = body.createTextCursorByRange(anchor ? anchor.getEnd() : body.getEnd());
         for (let i = 0; i < texts.length; i++) {
           body.insertControlCharacter(cur, css.text.ControlCharacter.PARAGRAPH_BREAK, false);
-          body.insertString(cur, String(texts[i] == null ? '' : texts[i]), false);
+          body.insertString(cur, String(texts[i] == null ? '' : texts[i]), true);
+          newTextReadable(cur);
+          cur.collapseToEnd();
         }
       }
       invalidateParaIndex();
