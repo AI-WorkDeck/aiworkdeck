@@ -105,6 +105,9 @@ test('WordArt that opening made plain text is kept as a copy', async () => {
   kept(await save(file, p(DRAWN_ART('Annual &amp; Report', 'textNoShape'))))
   kept(await save(file, p(DRAWN_ART(''))))
   saved(await save(file, opened, p(t('字'))))
+  // Deleted, and another text box added in the same edit.
+  saved(await save(file, opened, p(DRAWN_ART('另一个框'))))
+  saved(await save(file, opened, p(DRAWN_ART('Notes for the board'))))
 })
 
 test('bent words the engine wrote straight are bent again, and save', async () => {

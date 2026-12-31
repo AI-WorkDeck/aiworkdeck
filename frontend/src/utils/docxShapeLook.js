@@ -122,11 +122,19 @@ export function turnedBoxes(original, opened) {
     return covered || fills.length ? [{ key: b.key, body: b.body, covered: covered ? b.covered : null, lift: b.covered && !b.front && from.every(f => f.front && !f.covered), fills }] : []
   })]
 }
+/** Whether `words` are `art` with a part of it rewritten: they begin and end alike for a third of it or more. */
+function rewordedFrom(art, words) {
+  const most = Math.min(art.length, words.length)
+  let start = 0, end = 0
+  while (start < most && art[start] === words[start]) start++
+  while (end < most - start && art.at(-1 - end) === words.at(-1 - end)) end++
+  return (start + end) * 3 >= art.length
+}
 /** Whether a save still has one of them that way. A box somebody has since put right, deleted, or given another fill, is theirs. */
 export function stillTurned(turned, opened, saved) {
   const boxes = looks => looks.filter(b => !b.art), before = new Set(boxes(opened).map(b => b.key)), now = new Set(boxes(saved).map(b => b.key))
   return turned.some(t => t.art
-    ? count(saved, t.art, t.body) <= t.left && (!t.boxed || inBox(saved, t.art, t.body) || boxes(saved).length >= boxes(opened).length)
+    ? count(saved, t.art, t.body) <= t.left && (!t.boxed || inBox(saved, t.art, t.body) || boxes(saved).some(b => b.body === t.body && !before.has(b.key) && rewordedFrom(t.art, plain(b.words))))
     : boxes(saved).some(b => b.body === t.body && (b.key === t.key || (!now.has(t.key) && !before.has(b.key))) &&
       ((t.covered !== null && b.covered === t.covered && b.pictured) || b.gradients.some(g => g && t.fills.includes(g.fill)))))
 }
