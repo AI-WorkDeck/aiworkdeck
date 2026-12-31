@@ -696,6 +696,15 @@ jobs:
           $installers = @(Get-ChildItem 'desktop/release/*.exe')
           if ($installers.Count -ne 1) { throw "Expected one NSIS installer, found $($installers.Count)" }
           & ./desktop/scripts/test-file-associations.ps1 -InstallerPath $installers[0].FullName
+      - name: Installed app closes its database on sign-out and under setup (Windows)
+        # dev-board#3130: a killed backend can leave the local database damaged
+        if: runner.os == 'Windows'
+        timeout-minutes: 30
+        shell: pwsh
+        run: |
+          $installers = @(Get-ChildItem 'desktop/release/*.exe')
+          if ($installers.Count -ne 1) { throw "Expected one NSIS installer, found $($installers.Count)" }
+          & ./desktop/scripts/test-backend-clean-stop.ps1 -InstallerPath $installers[0].FullName
       - name: Preserve failed Windows installer for diagnosis
         if: failure() && runner.os == 'Windows' && steps.file-associations.outcome == 'failure'
         uses: actions/upload-artifact@v4
