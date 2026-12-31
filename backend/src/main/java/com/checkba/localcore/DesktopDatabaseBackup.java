@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.OpenOption;
@@ -111,16 +112,23 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
             boolean unclean = !closedNormally(database);
             boolean wanted = unclean ? !state.equals(UNCLEAN)
                     : !lastStartFailed && !hasDailyOf(database, now);
-            if (!lastStartFailed) Files.writeString(pending, "");
+            if (!lastStartFailed) mark(pending, "");
             if (!wanted) return;
             String kind = unclean ? UNCLEAN : DAILY;
             if (copy(database, folder.resolve(prefix(database) + STAMP.format(now) + "-" + kind + ".mv.db"), limits)) {
-                if (unclean) Files.writeString(pending, UNCLEAN);
+                if (unclean) mark(pending, UNCLEAN);
                 prune(database, kind, unclean ? KEEP_UNCLEAN : KEEP_DAILY);
             }
         } catch (IOException | RuntimeException e) {
             log.warn("Could not copy the local database before opening it: {}", e.toString());
         }
+    }
+
+    /** Checked again here: a copy may have taken half a minute since the first check. */
+    private static void mark(Path pending, String state) throws IOException {
+        if (linked(pending.getParent())) throw new IOException(pending.getParent() + " is a link");
+        Files.writeString(pending, state, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+                StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS);
     }
 
     static void ready(Path database) {
@@ -167,6 +175,7 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
         if (DesktopDatabaseLockGuard.heldElsewhere(database)) return false;
         Path half = target.resolveSibling(target.getFileName() + ".tmp");
         long start = System.nanoTime();
+        boolean ours = true;
         try {
             var store = Files.getFileStore(database);
             if (limits.fastCopy() && "apfs".equals(store.type()) && store.equals(Files.getFileStore(target.getParent()))) {
@@ -185,8 +194,11 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
             log.info("Copied the local database ({} MB) to {} in {} ms", size >> 20, target.getFileName(),
                     (System.nanoTime() - start) / 1_000_000);
             return true;
+        } catch (FileAlreadyExistsException e) {
+            ours = false;
+            throw e;
         } finally {
-            Files.deleteIfExists(half);
+            if (ours && !linked(half.getParent()) && !linked(half)) Files.deleteIfExists(half);
         }
     }
 
@@ -275,7 +287,7 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
     }
 
     private static void createPrivate(Path folder) throws IOException {
-        if (Files.isDirectory(folder)) return;
+        if (Files.isDirectory(folder) && !linked(folder)) return;
         Files.createDirectory(folder, ownerOnly(folder.getParent(), "rwx------"));
     }
 

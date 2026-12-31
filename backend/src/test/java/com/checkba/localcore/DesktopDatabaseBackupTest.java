@@ -17,6 +17,7 @@ import org.springframework.core.env.StandardEnvironment;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,6 +30,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -182,6 +184,46 @@ class DesktopDatabaseBackupTest {
         start(db, DAY.plusDays(9));
         assertTrue(Files.isSymbolicLink(mark));
         assertEquals("theirs", Files.readString(outside));
+    }
+
+    /** The copy may take half a minute; what was checked before it is checked again after it. */
+    @Test void aMarkThatBecomesALinkDuringTheCopyIsNotFollowed() throws Exception {
+        Path outside = Files.writeString(dir.resolve("outside"), "theirs");
+        if (!link(dir.resolve("probe"), outside)) return;
+        boolean inTime = false;
+        for (int attempt = 0; attempt < 10 && !inTime; attempt++) {
+            Path db = Files.createDirectory(dir.resolve("big" + attempt)).resolve("local.mv.db");
+            try (var file = new RandomAccessFile(db.toFile(), "rw")) { file.setLength(128L << 20); }
+            Path half = DesktopDatabaseBackup.folder(db).resolve("local-20261231-090000-unclean.mv.db.tmp");
+            Path mark = half.resolveSibling(".start-pending");
+            var swap = CompletableFuture.supplyAsync(() -> {
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+                while (!Files.exists(half) && System.nanoTime() < deadline) Thread.onSpinWait();
+                try {
+                    Files.delete(mark);
+                    return link(mark, outside) && Files.exists(half);
+                } catch (Exception e) { throw new IllegalStateException(e); }
+            });
+            DesktopDatabaseBackup.beforeOpen(db, DAY, new Limits(0, Duration.ofSeconds(30), false));
+            inTime = swap.get(30, TimeUnit.SECONDS);
+            assertEquals("theirs", Files.readString(outside));
+            assertTrue(Files.isSymbolicLink(mark));
+            Files.delete(db);
+        }
+        assertTrue(inTime, "the mark was never swapped while the copy was running");
+    }
+
+    @Test void aLinkWithTheNameOfTheHalfCopyIsNeitherFollowedNorDeleted() throws Exception {
+        Path db = createDatabase();
+        Path outside = Files.writeString(dir.resolve("outside"), "theirs");
+        Path half = Files.createDirectories(backups()).resolve("local-20261231-090000-daily.mv.db.tmp");
+        if (!link(half, outside)) return;
+        for (boolean fastCopy : new boolean[] {true, false}) {
+            DesktopDatabaseBackup.beforeOpen(db, DAY, new Limits(0, Duration.ofSeconds(30), fastCopy));
+            DesktopDatabaseBackup.ready(db);
+            assertTrue(Files.isSymbolicLink(half));
+            assertEquals("theirs", Files.readString(outside));
+        }
     }
 
     @Test void aLinkedDatabaseFileIsNotCopied() throws Exception {
