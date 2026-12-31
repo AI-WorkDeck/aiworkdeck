@@ -230,7 +230,7 @@ test('附件跨轮保留只在同一段对话里成立：换会话/换项目必�
   const newChat = CI.slice(CI.indexOf('const startNewChat'), CI.indexOf('const handleSubmit'))
   assert.ok(newChat.includes('clearAttachmentDraft()'), '新对话')
   const load = CI.slice(CI.indexOf('const loadMessages'), CI.indexOf('const recentDotClass'))
-  assert.ok(load.includes('clearAttachmentDraft()'), '切到历史会话')
+  assert.ok(load.includes('clearAttachmentDraft(attachedBefore)'), '切到历史会话')
   assert.ok(/watch\(\(\)\s*=>\s*props\.projectId,\s*\(\)\s*=>\s*\{\s*clearAttachmentDraft\(\)/.test(CI), '换项目')
 })
 
