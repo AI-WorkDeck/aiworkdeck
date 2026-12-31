@@ -42,7 +42,7 @@ export function cellWatch() {
       else if (name === 'tc') { table.cells++; table.text = '' }
       else if (name === 't' || name === 'delText') reading = true
       else if (name === 'tblStyle') table.style = value(tag, 'val')
-      else if (name === 'tblInd') table.indent = { w: value(tag, 'w'), type: value(tag, 'type'), at: tag.at, to: tag.to }
+      else if (name === 'tblInd' && !table.rows) table.indent = { w: value(tag, 'w'), type: value(tag, 'type'), at: tag.at, to: tag.to }
       else if (name === 'tcMar' || name === 'tblCellMar' && (table.margins || table.rows)) table.own = true // of a cell or a row
       else if (name === 'tblCellMar') table.margins = sides = { at: tag.at }
       else if (sides && SIDES[name]) sides[SIDES[name]] = value(tag, 'type') === 'dxa' ? Number(value(tag, 'w')) : NaN
@@ -100,37 +100,62 @@ export function cellNames({ tables, styles, mode }) {
   return all.some(one => one.bare) ? [PLACE + JSON.stringify({ mode: mode(), tables: all })] : []
 }
 
-// Tables with the same words count as one kind; of those without words, the ones of the same shape.
+// Tables of the same words, rows and cells are of one kind.
 function kinds(tables) {
   const all = new Map()
   tables.forEach(({ rows, cells, words }, i) => {
-    const key = words.join(' ') || rows + 'x' + cells
-    if (!all.has(key)) all.set(key, { key, words, at: [], like: new Set() })
+    const key = [rows, cells, ...words].join(' ')
+    if (!all.has(key)) all.set(key, { words, at: [], like: new Set(), same: new Set() })
     all.get(key).at.push(i)
   })
   return all
 }
 const counted = words => words.reduce((all, word) => all.set(word, (all.get(word) || 0) + 1), new Map())
-// The same table, perhaps edited: at least half of its cells with words are still there. Without words, its shape.
-function findAlike(was, now) {
-  const holders = new Map()
-  for (const old of was.values()) for (const [word, times] of counted(old.words)) {
+const MOST = 200000
+// [old, one, cells with the same words] for all that have some; null if there are too many to go through.
+function overlaps(was, now) {
+  const holders = new Map(), found = []
+  let steps = 0
+  for (const old of was) for (const [word, times] of counted(old.words)) {
     if (!holders.has(word)) holders.set(word, [])
     holders.get(word).push([old, times])
   }
-  const join = (old, one) => { old.like.add(one); one.like.add(old) }
-  for (const one of now.values()) {
-    if (!one.words.length) { if (was.has(one.key)) join(was.get(one.key), one); continue }
+  for (const one of now) {
     const kept = new Map()
-    for (const [word, times] of counted(one.words)) for (const [old, had] of holders.get(word) || []) kept.set(old, (kept.get(old) || 0) + Math.min(times, had))
-    for (const [old, cells] of kept) if (cells * 2 >= old.words.length) join(old, one)
+    for (const [word, times] of counted(one.words)) {
+      const list = holders.get(word) || []
+      if ((steps += list.length) > MOST) return null
+      for (const [old, had] of list) kept.set(old, (kept.get(old) || 0) + Math.min(times, had))
+    }
+    for (const [old, cells] of kept) found.push([old, one, cells])
   }
+  return found
 }
-// [opened, saved] for each saved table that is certain. Tables like one another count together, and only if there are as
-// many of them as before, in an order that fits: with one added, copied or removed among them nobody can tell.
+// [opened, saved] for each saved table that is certain. First those that are just as they were, as many as before. An
+// edited one has to keep half of its cells with words, and these have to be half of what it has now; one or two such
+// cells are too few to tell. Tables that share words with the same ones count together, and only if there are as many
+// of them as before, in an order that fits: with one added, copied or removed among them nobody can tell.
 function pairs(was, now) {
-  const before = kinds(was), after = kinds(now), found = [], done = new Set()
-  findAlike(before, after)
+  const before = kinds(was), after = kinds(now), found = [], exact = new Map(), bare = kind => kind.at.every(i => was[i].bare)
+  for (const [key, one] of after) {
+    const old = before.get(key)
+    if (old?.at.length !== one.at.length) continue
+    before.delete(key)
+    after.delete(key)
+    if (bare(old)) exact.set(one, old)
+  }
+  // One with margins that is gone or edited may by now look like one that had none.
+  const doubts = overlaps([...before.values()].filter(old => !bare(old)), exact.keys())
+  if (!doubts) return found
+  for (const [old, one, cells] of doubts) if (cells * 2 >= Math.min(old.words.length, one.words.length)) exact.delete(one)
+  for (const [one, old] of exact) one.at.forEach((i, n) => found.push([was[old.at[n]], now[i]]))
+
+  for (const [old, one, cells] of overlaps(before.values(), after.values()) || []) {
+    const least = Math.min(old.words.length, one.words.length), most = Math.max(old.words.length, one.words.length)
+    if (cells * 2 >= least) { old.like.add(one); one.like.add(old) }
+    if (cells * 2 >= most && least > 2) one.same.add(old)
+  }
+  const done = new Set()
   for (const first of after.values()) {
     if (done.has(first)) continue
     const mine = new Set([first]), theirs = new Set()
@@ -142,18 +167,19 @@ function pairs(was, now) {
     for (const one of mine) done.add(one)
     const places = set => [...set].flatMap(kind => kind.at.map(i => [i, kind])).sort((a, b) => a[0] - b[0])
     const saved = places(mine), opened = places(theirs)
-    if (saved.length !== opened.length || !saved.every(([, kind], n) => kind.like.has(opened[n][1])) || !opened.every(([k]) => was[k].bare)) continue
+    if (saved.length !== opened.length || !saved.every(([, kind], n) => kind.same.has(opened[n][1])) || ![...theirs].every(bare)) continue
     saved.forEach(([i], n) => found.push([was[opened[n][0]], now[i]]))
   }
   return found
 }
 
 // The indent of a table without Writer's margin. Before Word 2013 the edge of a table lies its left margin outside the
-// indent, so Writer adds the margin and half a border to it. null: it stays.
+// indent, so Writer adds the margin and half a border to it. Writer reads an indent that does not say it is in twips
+// (nil, auto, pct or no type at all) as none. null: the indent stays.
 function indentOf({ indent }, now, mode) {
-  const old = Number(indent?.[0] ?? 0), by = Number(now.w) - old
-  if (indent && indent[1] !== 'dxa' || Math.abs(by) <= 6 || mode < 15 && by >= OURS - 6 && by <= OURS + 12) {
-    return indent ? `<w:tblInd w:w="${indent[0]}"${indent[1] ? ` w:type="${indent[1]}"` : ''}/>` : ''
+  const [w, type] = indent || [], old = type === 'dxa' ? Number(w ?? 0) : 0, by = Number(now.w) - old
+  if (Math.abs(by) <= 6 || mode < 15 && by >= OURS - 6 && by <= OURS + 12) {
+    return indent ? `<w:tblInd${w == null ? '' : ` w:w="${w}"`}${type ? ` w:type="${type}"` : ''}/>` : ''
   }
   return mode < 15 ? `<w:tblInd w:w="${now.w - OURS}" w:type="dxa"/>` : null // moved since
 }

@@ -318,10 +318,10 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
   const losesWords = fields => fields.found().some(place => !baseline?.has(place))
   const preserved = name => log('[docx-save-check] Keeping carried or previously unverified XML part: ' + name)
   let restore = null
+  const ready = new Map() // the texts it has changed already, by part
   // Puts back what the opened file had in a part, if the part is then as sound as every part has to be.
-  const restored = async (name, text) => {
-    const own = restore ? restore(name, text) : text, check = fieldCodeCheck()
-    if (own === text) return false
+  const restored = async (name, own) => {
+    const check = fieldCodeCheck()
     if (!await checkPart(new JSZip().file(name, own).file(name), Infinity, check.onTag, check.onText) || losesWords(check)) return false
     bytes = await rewriteEntry(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), name, () => own)
     return true
@@ -330,7 +330,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
   const refusal = async entry => {
     const fields = fieldCodeCheck(), core = corePart.test(entry.name)
     const own = rewritten.has(entry.name), limit = own ? Infinity : deadline
-    if (own && await restored(entry.name, await entry.async('string'))) return null
+    if (ready.has(entry.name) && await restored(entry.name, ready.get(entry.name))) return null
     const valid = await checkPart(entry, limit, core && fields.onTag, core && fields.onText)
     const lost = losesWords(fields) && !(own && valid && baseline === null && fields.found().length <= await explained(entry.name))
     if (!valid || lost) {
@@ -353,7 +353,8 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
       bytes = patched
       knownInvalid = false
       // Only now, for the repairs know a page field by the code Writer gives it.
-      await restored(entry.name, repaired)
+      const back = restore ? restore(entry.name, repaired) : repaired
+      if (back !== repaired) await restored(entry.name, back)
     }
     return null
   }
@@ -371,9 +372,11 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
       try { return cells ? cells(name, own) : own } catch { return own } // unlike page numbers, margins stop no save
     }
     if (restore) for (const entry of Object.values(zip.files)) {
-      if (!corePart.test(entry.name)) continue
-      const text = await entry.async('string')
-      if (restore(entry.name, text) !== text) rewritten.add(entry.name)
+      if (!corePart.test(entry.name) || !pages && entry.name !== 'word/document.xml') continue
+      const text = await entry.async('string'), own = restore(entry.name, text)
+      if (own === text) continue
+      rewritten.add(entry.name)
+      ready.set(entry.name, own)
     }
     for (const name of rewritten) {
       const refused = await refusal(zip.file(name))

@@ -46,6 +46,11 @@ const DEBUG = `
     for (const name of one.getCellNames()) for (const side of ['Left', 'Right']) one.getCellByName(name).setPropertyValue(side + 'BorderDistance', p.to);
     return { success: true };
   },
+  debug_move_table(p) {
+    const one = xModel.getTextTables().getByIndex(0);
+    one.setPropertyValue('LeftMargin', one.getPropertyValue('LeftMargin') + p.by);
+    return { success: true };
+  },
 `
 function patchServed(urlPath, content) {
   if (urlPath === '/office_thread.js') {
@@ -53,7 +58,7 @@ function patchServed(urlPath, content) {
     assert.ok(s.includes('const EXEC = {'), 'office_thread.js: anchor missing')
     return Buffer.from(s.replace('const EXEC = {', 'const EXEC = {\n' + DEBUG), 'utf8')
   }
-  if (/^\/assets\/editor-.*\.js$/.test(urlPath)) return Buffer.from(content.toString('utf8').replace(/(["'])get_hyperlink_at_cursor\1/, '$&,"debug_cell_margins"'), 'utf8')
+  if (/^\/assets\/editor-.*\.js$/.test(urlPath)) return Buffer.from(content.toString('utf8').replace(/(["'])get_hyperlink_at_cursor\1/, '$&,"debug_cell_margins","debug_move_table"'), 'utf8')
   return content
 }
 
@@ -110,6 +115,18 @@ try {
       assert.deepEqual(of(found), [null, null])
       assert.deepEqual(found.map(one => one.indent), [0, 300])
     })
+  }
+  // An indent that is not in twips, which Writer reads as none: as it is, and after the table was moved by an inch.
+  for (const own of ['w:w="0" w:type="nil"', 'w:w="0" w:type="auto"', 'w:w="300"', 'w:w="500" w:type="pct"']) for (const mode of [12, 15]) {
+    const source = await contract(table(PRICES, `<w:tblInd ${own}/>`), { mode }), was = Number(own.match(/\d+/)[0])
+    await check(`indent ${own}, mode ${mode}`.replace(/"/g, ''), source, found => {
+      assert.deepEqual(of(found), [null])
+      assert.equal(found[0].indent, was)
+    })
+    await check(`indent ${own}, moved, mode ${mode}`.replace(/"/g, ''), source, found => {
+      assert.deepEqual(of(found), [null])
+      assert.ok(Math.abs(found[0].indent - 1440) <= 12, JSON.stringify(found))
+    }, () => inPage('debug_move_table', { by: 2540 }).then(answer => assert.equal(answer.success, true, JSON.stringify(answer))))
   }
   const style = own => `<w:style w:type="table" w:styleId="Prices"><w:name w:val="Prices"/>${own && `<w:tblPr>${own}</w:tblPr>`}</w:style>`
   await check('a style without them', await contract(table(PRICES, '<w:tblStyle w:val="Prices"/>'), { styles: style('') }), found => assert.deepEqual(of(found), [null]))

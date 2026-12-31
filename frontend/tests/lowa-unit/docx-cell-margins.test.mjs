@@ -47,6 +47,20 @@ test('a table moved since stays where it was put', async () => {
   await becomes(await docx(table()), await docx(written(PRICES, 713)), back(PRICES, indent(605)))
   await becomes(await docx(table(), { mode: 15 }), await docx(written(PRICES, 600)), back(PRICES, indent(600)))
 })
+test('an indent that is not in twips comes back as it was, unless the table was moved', async () => {
+  for (const own of ['<w:tblInd w:w="0" w:type="nil"/>', '<w:tblInd w:w="500" w:type="nil"/>', '<w:tblInd w:w="0" w:type="auto"/>', '<w:tblInd w:w="0"/>', '<w:tblInd w:type="nil"/>',
+    '<w:tblInd w:w="300"/>', '<w:tblInd w:w="250" w:type="pct"/>', '<w:tblInd w:w="5%"/>']) { // Writer reads each as none
+    for (const [mode, same, moved] of [[12, 113, 1548], [15, -5, 1440]]) {
+      const opened = await docx(table(own), { mode })
+      await becomes(opened, await docx(written(PRICES, same)), back(PRICES, own))
+      await becomes(opened, await docx(written(PRICES, moved)), back(PRICES, indent(1440)))
+    }
+  }
+})
+test('the indent of a row is not that of the table', async () => {
+  const row = xml => xml.replace('<w:tr>', `<w:tr><w:tblPrEx>${indent(500)}</w:tblPrEx>`)
+  await becomes(await docx(row(table(indent(0))), { mode: 15 }), await docx(row(written(PRICES, -5))), row(back(PRICES, indent(0))))
+})
 test('margins the file has stay: of the table, a cell, a row, its style, one that is based on, the one of all tables', async () => {
   const own = '<w:tblPr><w:tblCellMar><w:left w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr>', exported = await docx(written())
   await stays(await docx(table('<w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar>')), exported)
@@ -73,6 +87,23 @@ test('a new table keeps its margins, and the one of the file is still found', as
   await stays(await docx(table()), await docx(written(PARTIES)))
   await stays(await docx(table()), await docx(written([['', ''], ['', '']])))
 })
+test('a table that shares a few words with a removed one is another table', async () => {
+  const sign = [['甲方（盖章）', '乙方（盖章）'], ['', '']], opened = await docx(table('', sign))
+  await stays(opened, await docx(written([['甲方（盖章）', '项目名称', '交付物', '金额'], ...['一', '二', '三', '四'].map(n => [n, '项目' + n, '说明' + n, n + '万元'])])))
+  await stays(opened, await docx(written([['甲方（盖章）', '丙方（盖章）'], ['', '']]))) // too few words to tell
+  await stays(opened, await docx(written([['甲方（盖章）', '乙方（盖章）']])))
+  await becomes(opened, await docx(written(sign)), back(sign))
+  // More than half of a small one, but few of the many cells of the new one; and the other way round.
+  const big = [...PRICES, ...Array.from({ length: 8 }, (_, i) => ['新项' + i, '新价' + i])]
+  await stays(await docx(table()), await docx(written(big)))
+  await stays(await docx(table('', big)), await docx(written()))
+})
+test('a table with margins keeps them when it takes words of a removed one, or looks just like it', async () => {
+  const sign = [['甲方', '乙方'], ['', '']]
+  for (const [was, now] of [[[['旧栏一', '旧栏二']], [['甲方', '新内容']]], [[['甲方', '丙方'], ['', '']], sign]]) await stays(await docx(table('', sign) + table(margins(), was)), await docx(written(now)))
+  const other = [['产品', '数量'], ['电脑', '10 台']]
+  await becomes(await docx(table() + table(margins(), other)), await docx(written() + written([...other, PRICES[0]])), back() + written([...other, PRICES[0]]))
+})
 test('tables that cannot be told apart come back only if none was added or removed', async () => {
   const two = await docx(table() + table()), three = written() + written() + written()
   await becomes(two, await docx(written() + written()), back() + back())
@@ -94,6 +125,22 @@ test('thousands of tables, alike or not, hold up no save', async () => {
   const saved = restore('word/document.xml', xml)
   assert.ok(performance.now() - start < 3000, 'took ' + (performance.now() - start))
   assert.equal(saved, wrap(many(i => back(rows(i % 2 ? i : 0)))))
+})
+test('thousands of edited tables with the same headings: too many to tell, and no save waits for it', async () => {
+  const many = make => Array.from({ length: 3000 }, (_, i) => make(i)).join(''), rows = (i, price) => [['序号', '金额', '备注'], ['第' + i + '项', price, '无']]
+  const opened = await docx(many(i => table('', rows(i, i + ' 元')))), xml = wrap(many(i => written(rows(i, i + ' 万元'))))
+  const baseline = await readDocxBaseline(opened, { budgetMs: Infinity }), { cellRestorer } = await import('../../src/utils/docxCellMargins.js')
+  const restore = await cellRestorer(await JSZip.loadAsync(opened), baseline), start = performance.now()
+  assert.equal(restore('word/document.xml', xml), xml)
+  assert.ok(performance.now() - start < 3000, 'took ' + (performance.now() - start))
+})
+test('a save reads the document once to put margins back, and no other part', async () => {
+  const opened = await docx(table(), { header: '<w:p/>' }), exported = await docx(written(), { header: '<w:p/>' }), baseline = await readDocxBaseline(opened), read = []
+  const file = Object.getPrototypeOf(Object.values((await JSZip.loadAsync(opened)).files)[0]), own = file.async
+  file.async = function (...rest) { read.push(this.name); return own.apply(this, rest) }
+  try { await guardDocxExport({ success: true, bytes: exported }, { baseline, log() {} }) } finally { file.async = own }
+  // The styles are read first to put margins back; what comes before looks for field codes.
+  assert.deepEqual(read.slice(read.indexOf('word/styles.xml')), ['word/styles.xml', 'word/document.xml'])
 })
 test('a table inside a cell is one of its own', async () => {
   const nest = inner => [['外层', `<w:tc><w:p><w:r><w:t>说明</w:t></w:r></w:p>${inner}</w:tc>`]]
