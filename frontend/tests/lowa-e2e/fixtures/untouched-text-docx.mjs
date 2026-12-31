@@ -194,6 +194,11 @@ export const cases = async () => [
   ['insertion deleted again in a header, a footer and notes', await docx(p(r('正文') + cite(1) + r('后文') + cite(1, 'endnote') + r('完')) + sect({ refs: [['header', 'default', 'header1'], ['footer', 'default', 'footer1']] }),
     { headers: { header1: p(r('页眉') + again('页眉里的')), footer1: p(r('页脚') + again('页脚里的')) }, footnotes: { 1: p(FOOT + r('注') + again('脚注里的')) }, endnotes: { 1: p(END + r('注') + again('尾注里的')) } }), true],
   ['insertion deleted again beside tracked formatting', await one(realigned(r('前文') + again('先加后删')) + p(r('隔开')) + realigned(again('整段')).replace('<w:pPrChange', () => BOTH() + '<w:pPrChange') + p(r('最后一段'))), true],
+  // The engine renames such a paragraph's end bookmark on an AI read, and slides it into the next paragraph: past the
+  // change that one opens with.
+  ['paragraph added and deleted again, the next one opening with an insertion made with it', await one(WHOLE('自己加自己删', '张三') + p(tracked('ins', r('同时加的')) + r('原来就有')) + p(r('最后一段'))), true],
+  ['paragraphs added and deleted again in a row, and before paragraphs opening with a change', await one(WHOLE('连着一', '张三') + WHOLE('连着二') + WHOLE('连着三') + p(r('隔开'))
+    + WHOLE('又一段', '张三') + p(tracked('ins', r('别人加的'), '李四') + r('原来就有')) + p(r('隔开')) + WHOLE('再一段', '张三') + p(tracked('del', d('删掉的')) + r('原来就有')) + p(r('最后一段'))), true],
   ['paragraphs added and deleted again before a table', await beforeTable(WHOLE('先加后删'), p(r('前文') + again('段尾')), p('', BOTH())), true],
   ['insertion with a note number, a tab and a break deleted again', await one(p(r('前文') + tracked('ins', tracked('del', d('注号') + cite(1), '李四'))) + p(r('前文') + tracked('ins', tracked('del', '<w:r><w:delText>制表</w:delText><w:tab/></w:r>', '李四'))) + p(r('前文') + tracked('ins', tracked('del', '<w:r><w:delText>换行</w:delText><w:br/></w:r>', '李四'))) + p(r('最后一段')), { footnotes: { 1: p(tracked('ins', tracked('del', FOOT + d('注一'), '李四'))) } }), true],
   ...await settledAgain('accept', () => ''), ...await settledAgain('reject', () => tracked('ins', r('先加后删'))),
