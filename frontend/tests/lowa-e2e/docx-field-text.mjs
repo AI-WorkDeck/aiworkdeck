@@ -29,14 +29,15 @@ const p = xml => `<w:p>${xml}</w:p>`
 const cell = xml => `<w:tc><w:tcPr><w:tcW w:w="2800" w:type="dxa"/></w:tcPr>${p(xml)}</w:tc>`
 const table = rows => `<w:tbl><w:tblPr><w:tblW w:w="5600" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2800"/><w:gridCol w:w="2800"/></w:tblGrid>${rows.map(r => `<w:tr>${r.map(cell).join('')}</w:tr>`).join('')}</w:tbl>`
 
-async function docx(body, { header, footer } = {}) {
-  const zip = new JSZip(), parts = [['header1', 'header', header], ['footer1', 'footer', footer]].filter(part => part[2])
+async function docx(body, { header, footer, comments } = {}) {
+  const zip = new JSZip(), parts = [['header1', 'header', header], ['footer1', 'footer', footer], ['comments', 'comments', comments]].filter(part => part[2])
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${MIME}document.main+xml"/>${parts.map(([name, kind]) => `<Override PartName="/word/${name}.xml" ContentType="${MIME}${kind}+xml"/>`).join('')}</Types>`)
   const relations = items => `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${items.map(([id, type, target]) => `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/>`).join('')}</Relationships>`
   zip.file('_rels/.rels', relations([['rId1', 'officeDocument', 'word/document.xml']]))
   zip.file('word/_rels/document.xml.rels', relations(parts.map(([name, kind]) => [name, kind, name + '.xml'])))
-  for (const [name, kind, xml] of parts) zip.file(`word/${name}.xml`, `<?xml version="1.0" encoding="UTF-8"?><w:${kind === 'header' ? 'hdr' : 'ftr'} ${NS}>${xml}</w:${kind === 'header' ? 'hdr' : 'ftr'}>`)
-  zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8"?><w:document ${NS}><w:body>${body}<w:sectPr>${parts.map(([name, kind]) => `<w:${kind}Reference w:type="default" r:id="${name}"/>`).join('')}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`)
+  const root = { header: 'hdr', footer: 'ftr', comments: 'comments' }
+  for (const [name, kind, xml] of parts) zip.file(`word/${name}.xml`, `<?xml version="1.0" encoding="UTF-8"?><w:${root[kind]} ${NS}>${xml}</w:${root[kind]}>`)
+  zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8"?><w:document ${NS}><w:body>${body}<w:sectPr>${parts.filter(([, kind]) => kind !== 'comments').map(([name, kind]) => `<w:${kind}Reference w:type="default" r:id="${name}"/>`).join('')}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`)
   return zip.generateAsync({ type: 'uint8array' })
 }
 
@@ -56,7 +57,10 @@ async function read(bytes) {
   return out
 }
 
-const server = await startServer(), browser = await launchBrowser(await loadPuppeteer())
+// The product has no command of its own that updates a table of contents: the native menu does it. A test asks the engine.
+const updateIndex = `update_index(q) { const index = xModel.getDocumentIndexes().getByIndex(0); if (q.level) index.setPropertyValue('Level', shortAny(q.level)); index.update(); return { success: true, text: index.getAnchor().getString() }; },`
+const server = await startServer({ patchServed: (url, body) => url.endsWith('/office_thread.js') ? Buffer.from(body.toString().replace('const EXEC = {', 'const EXEC = {\n' + updateIndex))
+  : /^\/assets\/editor-.*\.js$/.test(url) ? Buffer.from(body.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"update_index"')) : body }), browser = await launchBrowser(await loadPuppeteer())
 let failed = 0
 try {
   let page = await openEditor(browser, { clipboard: false })
@@ -477,6 +481,73 @@ try {
     const again = await save()
     same(codes(again), codes(before), 'codes after a second save')
     same(again.words, words, 'words after a second save')
+  })
+
+  // ---- tables of contents: the codes and fields around words that stay ----
+  // A document as its words with every field where it stands: {code|result}, <target:link>.
+  const shape = async bytes => (await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')).split('</w:p>').map(paragraph => {
+    let out = '', inside = false
+    for (const [, kind, code, words, tab, link, close] of paragraph.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/g, '').matchAll(/<w:fldChar\b[^>]*?w:fldCharType="(\w+)"|<w:instrText\b[^>]*>([^<]*)|<w:t(?: [^>]*)?>([^<]*)|<w:(tab)\/>|<w:hyperlink\b[^>]*?w:anchor="([^"]*)"|(<\/w:hyperlink>)/g)) {
+      if (kind) { inside = kind === 'begin'; out += { begin: '{', separate: '|', end: '}' }[kind] }
+      else if (link !== undefined) out += '<' + link + ':'
+      else out += close ? '>' : tab ? '\t' : inside ? code?.replaceAll('&quot;', '"') ?? '' : words ?? ''
+    }
+    return out.replace(/ *([{|}]) */g, '$1')
+  }).filter(Boolean)
+  const tab = run('<w:tab/>'), styled = (level, xml) => `<w:p><w:pPr><w:outlineLvl w:val="${level}"/></w:pPr>${xml}</w:p>`
+  const link = (target, xml) => `<w:hyperlink w:anchor="${target}" w:history="1">${xml}</w:hyperlink>`, page9 = target => field(` PAGEREF ${target} \\h `, '9')
+  const list = (code, entries) => entries.map((entry, i) => p((i ? '' : mark('begin') + code_(code) + mark('separate')) + entry)).join('') + p(mark('end'))
+  const code_ = code
+  // The paragraph with nothing but the end of the field is gone once the engine has read the file, unless it is in a content control.
+  const ended = shapes => shapes.join('\n').replace(/\n}/g, '}').split('\n')
+  const headings = styled(0, named(1, '_Toc1', text('第一章 总则'))) + styled(1, named(2, '_Toc2', text('第一条 定义'))) + styled(1, named(3, '_Toc3', text('第二条 价款'))) + other
+  const contents = {
+    'as Word writes it': list(' TOC \\o &quot;1-3&quot; \\h \\z \\u ', [link('_Toc1', text('第一章 总则') + tab + page9('_Toc1')), link('_Toc2', text('第一条 定义') + tab + page9('_Toc2')), link('_Toc3', text('第二条 价款') + tab + page9('_Toc3'))]),
+    'without links': list(' TOC \\o &quot;1-3&quot; ', [text('第一章 总则') + tab + page9('_Toc1'), text('第一条 定义') + tab + page9('_Toc2')]),
+    'other levels, some entries without a page': list(' TOC \\o &quot;2-3&quot; \\n &quot;2-2&quot; \\h \\z ', [link('_Toc2', text('第一条 定义')), link('_Toc3', text('第二条 价款') + tab + page9('_Toc3'))]),
+    'numbers of chapters': list(' TOC \\o &quot;1-3&quot; \\h \\s chapter \\d &quot;-&quot; ', [link('_Toc1', text('第一章 总则') + tab + field(' SEQ chapter _Toc1 \\* ARABIC ', '1') + text('-') + page9('_Toc1')), link('_Toc2', text('第一条 定义') + tab + field(' SEQ chapter _Toc2 \\* ARABIC ', '1') + text('-') + page9('_Toc2'))]),
+    'figures': list(' TOC \\h \\z \\c &quot;图&quot; ', [link('_Toc1', text('图 1 流程') + tab + page9('_Toc1')), link('_Toc2', text('图 2 架构') + tab + page9('_Toc2'))]),
+    'index': list(' INDEX \\e &quot; &quot; \\c &quot;2&quot; \\z &quot;2052&quot; ', [text('保密, 3'), text('违约, 5')]),
+  }
+  await page.close()
+  page = await openEditor(browser, { clipboard: false })
+  for (const [name, body] of Object.entries(contents)) await check('a table of contents stays as it is: ' + name, async () => {
+    const bytes = await docx(body + headings), before = ended(await shape(bytes)).map(w => w.replace('别的', '改过的'))
+    await open(bytes)
+    await change('别的段落', '改过的段落')
+    const saved = await save()
+    same(await shape(saved.bytes), before, 'document')
+    await open(saved.bytes)
+    same(await shape((await save()).bytes), before, 'after a second save')
+  })
+  // Writer opens these comments without their words.
+  const remark = (id, ...lines) => `<w:comment ${who(id)} w:initials="J">${lines.map(line => p(text(line))).join('')}</w:comment>`
+  const on = (id, xml) => `<w:commentRangeStart w:id="${id}"/>${xml}<w:commentRangeEnd w:id="${id}"/>${run(`<w:commentReference w:id="${id}"/>`)}`
+  const remarks = async bytes => (await (await JSZip.loadAsync(bytes)).file('word/comments.xml').async('string')).split('</w:comment>').slice(0, -1)
+    .map(one => [one.match(/w:initials="([^"]*)"/)?.[1], ...one.split('</w:p>').slice(0, -1).map(line => [...line.matchAll(/<w:t(?: [^>]*)?>([^<]*)/g)].map(m => m[1]).join(''))].join('\n')).sort()
+  const commented = {
+    'in a table of contents': list(' TOC \\o &quot;1-3&quot; \\h \\z ', [link('_Toc1', on(0, text('第一章 总则')) + tab + page9('_Toc1')), on(1, link('_Toc2', text('第一条 定义') + tab + page9('_Toc2'))), link('_Toc3', text('第二条 价款') + tab + page9('_Toc3'))]),
+    'in one without links': list(' TOC \\o &quot;1-3&quot; ', [on(0, text('第一章 总则')) + tab + page9('_Toc1'), text('第一条 定义') + tab + page9('_Toc2') + on(1, ''), text('第二条 价款') + tab + page9('_Toc3')]),
+    'in an index': list(' INDEX \\e &quot; &quot; ', [on(0, text('保密, 3')), on(1, text('违约, 5')), text('争议, 7')]),
+  }
+  for (const [name, body] of Object.entries(commented)) await check('comments keep their words: ' + name, async () => {
+    const bytes = await docx(body + headings + p(on(2, text('正文'))), { comments: remark(0, '甲说：&lt;改&gt;', '第二行') + remark(1, '批注乙') + remark(2, '目录外') }), before = await remarks(bytes)
+    await open(bytes)
+    const shown = async () => (await call('list_comments')).comments.map(one => one.content.replace(/\r?\n/g, '\n')).sort()
+    same(await shown(), ['甲说：<改>\n第二行', '批注乙', '目录外'].sort(), 'on screen')
+    await change('别的段落', '改过的段落')
+    const saved = await save()
+    same(await remarks(saved.bytes), before, 'saved')
+    await open(saved.bytes)
+    same(await shown(), ['甲说：<改>\n第二行', '批注乙', '目录外'].sort(), 'opened again')
+    same(await remarks((await save()).bytes), before, 'after a second save')
+  })
+  await check('a table of contents the user updates shows and keeps the new entries', async () => {
+    await open(await docx(contents['as Word writes it'] + headings))
+    await change('第二条 价款', '第二条 价款')
+    must((await call('update_index', { level: 1 })).success, 'not updated')
+    const saved = await shape((await save()).bytes)
+    must(saved[0].startsWith('{TOC \\z \\o "1-1"') && /^[^\n]*:第一章 总则\t1>}$/.test(saved[0]) && !saved[1].includes('{'), 'saved ' + saved)
   })
 } finally { await browser.close(); server.close() }
 console.log(failed ? failed + ' failed' : 'all passed')

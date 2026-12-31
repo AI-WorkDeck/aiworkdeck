@@ -209,15 +209,31 @@ function fieldsIn(range) {
 }
 function fieldTexts() { try { return (heldTexts.size && heldTexts.get(xModel.getPropertyValue('RuntimeUID'))) || []; } catch (e) { return []; } }
 function heldFields(model) {
-  const found = [], en = model.getTextFields().createEnumeration();
+  const found = [], comments = [], en = model.getTextFields().createEnumeration();
   while (en.hasMoreElements()) {
     const field = en.nextElement();
     try {
       const sequence = field.supportsService('com.sun.star.text.textfield.SetExpression') && field.getTextFieldMaster().getPropertyValue('SubType') === 1;
       if (sequence || field.supportsService('com.sun.star.text.textfield.GetReference')) found.push([field, String(field.getPropertyValue('CurrentPresentation'))]);
+      else if (field.supportsService('com.sun.star.text.textfield.Annotation') && String(field.getPropertyValue('Initials')).startsWith('awd:')) comments.push(field);
     } catch (e) { log('field text not read: ' + errStr(e)); }
   }
+  if (comments.length) fillComments(model, comments);
   return found;
+}
+// Writer opens a comment inside a table of contents without its words; the host sends them in the initials of the
+// comment (utils/docxListComments.js). Part of opening the file: no undo step.
+function fillComments(model, comments) {
+  const um = model.getUndoManager();
+  um.lock();
+  try {
+    for (const field of comments) try {
+      const mark = String(field.getPropertyValue('Initials')).slice(4);
+      const [initials, text] = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(mark), function (c) { return c.charCodeAt(0); })));
+      if (!String(field.getPropertyValue('Content')).trim()) field.setPropertyValue('Content', text);
+      field.setPropertyValue('Initials', initials);
+    } catch (e) { log('comment not filled: ' + errStr(e)); }
+  } finally { um.unlock(); }
 }
 function holdingFieldTexts(load) {
   let broadcaster = null, listener = null;
