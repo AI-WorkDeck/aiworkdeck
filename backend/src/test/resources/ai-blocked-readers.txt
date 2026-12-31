@@ -76,6 +76,7 @@ LocalCoreBootstrap 1
 LocalCorePersistenceContract 2
 LocalStorageMessageCenterSource 1
 MemoryFileCodec 1
+MemoryReceiveGuard 1
 ModelPresence 9
 NativePackService 11
 OcrService 1
@@ -140,7 +141,7 @@ LocalProjectService 7
 LocalVersionObjectStore 11
 MatterArchiveController 1
 MatterArchiveExportService 4
-MemoryRepoService 1
+MemoryRepoService 2
 MemorySyncService 5
 MergeAnalysisService 3
 OcrExportService 1

@@ -5,22 +5,38 @@ package com.checkba.version.memory;
 
 import com.checkba.service.AppLanguageScope;
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.lib.ObjectLoader;
+import org.eclipse.jgit.lib.ObjectReader;
+import org.eclipse.jgit.lib.ObjectStream;
 import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.ReceiveCommand;
 import org.eclipse.jgit.transport.ReceivePack;
+import org.eclipse.jgit.treewalk.TreeWalk;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 /**
  * What the shared memory repository of a matter turns away. The library already holds what earlier versions pushed;
@@ -195,13 +211,131 @@ class MemoryReceiveGuardTest {
         turnedAway(push(library, commit()));
     }
 
-    // ---- S5: size ----
+    // ---- large files: checked without loading them whole, and not turned away for their size ----
+
+    private static final String LARGE = "x".repeat((int) (5L * 1024 * 1024));
+
+    /**
+     * The guard reads only the start of a large note: it never asks for the whole bytes, and what it reads through
+     * the stream stays within {@link MemoryReceiveGuard#FRONT_MATTER_BYTES}. (Whether JGit itself inflates a loose
+     * object into memory below its stream threshold is JGit's business and not checked here.)
+     */
+    @Test
+    void aLargeProjectNoteIsTakenAndOnlyItsStartIsRead() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + OTHER + ".md", note(OTHER, "project", LARGE));
+        ObjectId tip = commit();
+        ObjectId big;
+        try (RevWalk rw = new RevWalk(repo)) {
+            big = TreeWalk.forPath(repo, "project/" + OTHER + ".md", rw.parseCommit(tip).getTree()).getObjectId(0);
+        }
+        List<ObjectLoader> opened = new ArrayList<>();
+        long[] streamed = {0};
+        Repository watched = spy(repo);
+        doAnswer(inv -> {
+            ObjectReader reader = spy((ObjectReader) inv.callRealMethod());
+            doAnswer(open -> {
+                ObjectLoader loader = (ObjectLoader) open.callRealMethod();
+                if (!big.equals(open.getArgument(0))) return loader;
+                ObjectLoader spied = spy(loader);
+                doAnswer(s -> {
+                    ObjectStream real = (ObjectStream) s.callRealMethod();
+                    return new ObjectStream.Filter(real.getType(), real.getSize(), new FilterInputStream(real) {
+                        @Override
+                        public int read() throws IOException {
+                            int b = super.read();
+                            if (b >= 0) streamed[0]++;
+                            return b;
+                        }
+
+                        @Override
+                        public int read(byte[] buf, int off, int len) throws IOException {
+                            int n = super.read(buf, off, len);
+                            if (n > 0) streamed[0] += n;
+                            return n;
+                        }
+                    });
+                }).when(spied).openStream();
+                opened.add(spied);
+                return spied;
+            }).when(reader).open(any(AnyObjectId.class), anyInt());
+            return reader;
+        }).when(watched).newObjectReader();
+
+        assertNull(MemoryReceiveGuard.privateChange(watched, tip, List.of(library)), "a large project note is taken");
+        assertFalse(opened.isEmpty(), "the large note was looked at");
+        for (ObjectLoader loader : opened) verify(loader, never()).getBytes();
+        assertTrue(streamed[0] <= 64 * 1024, "read through the stream: " + streamed[0]);
+        taken(push(library, tip));
+    }
 
     @Test
-    void aFileTooLargeToCheckIsTurnedAwayUnread() throws Exception {
+    void aLargeNoteThatSaysItBelongsToOneConversationIsTurnedAway() throws Exception {
         ObjectId library = libraryWithAConversationNote();
-        write("project/" + OTHER + ".md", note(OTHER, "project", "x".repeat((int) (5L * 1024 * 1024))));
+        write("project/" + OTHER + ".md", note(OTHER, "conversation", LARGE));
         turnedAway(push(library, commit()));
+    }
+
+    @Test
+    void aLargeNoteWithTheIdOfAConversationNoteIsTurnedAway() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + NOTE + ".md", note(NOTE, "project", LARGE));
+        turnedAway(push(library, commit()));
+    }
+
+    // ---- front matter is read as YAML, not matched as text ----
+
+    private static String frontMatter(String yaml, String body) {
+        return "---\n" + yaml + "\n---\n\n" + body + "\n";
+    }
+
+    @Test
+    void aScopeWithACommentIsTurnedAway() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + OTHER + ".md", frontMatter("uid: " + OTHER + "\nscope: conversation # only this conversation", PRIVATE_TEXT));
+        turnedAway(push(library, commit()));
+    }
+
+    @Test
+    void aQuotedScopeIsTurnedAway() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + OTHER + ".md", frontMatter("uid: " + OTHER + "\nscope: \"conversation\"", PRIVATE_TEXT));
+        turnedAway(push(library, commit()));
+    }
+
+    @Test
+    void aFlowStyleFrontMatterIsTurnedAway() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + OTHER + ".md", frontMatter("{uid: " + OTHER + ", scope: conversation}", PRIVATE_TEXT));
+        turnedAway(push(library, commit()));
+    }
+
+    @Test
+    void theIdOfAConversationNoteWithACommentIsTurnedAway() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + OTHER + ".md", frontMatter("uid: " + NOTE + " # was private\nscope: project", PRIVATE_TEXT));
+        turnedAway(push(library, commit()));
+    }
+
+    @Test
+    void theIdOfAConversationNoteInFlowStyleIsTurnedAway() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + OTHER + ".md", frontMatter("{scope: project, uid: '" + NOTE + "'}", PRIVATE_TEXT));
+        turnedAway(push(library, commit()));
+    }
+
+    @Test
+    void frontMatterThatCannotBeReadIsTurnedAway() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + OTHER + ".md", frontMatter("uid: " + OTHER + "\nscope: [conversation", PRIVATE_TEXT));
+        turnedAway(push(library, commit()));
+    }
+
+    @Test
+    void aProjectNoteWithCommentsAndQuotesIsTaken() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + OTHER + ".md", frontMatter("uid: '" + OTHER + "' # id\nscope: \"project\" # shared", "新的一条"));
+        taken(push(library, commit()));
     }
 
     // ---- S4: the reason is in the language of the app ----

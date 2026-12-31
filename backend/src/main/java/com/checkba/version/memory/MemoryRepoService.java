@@ -340,7 +340,8 @@ public class MemoryRepoService {
         try (Repository repo = open(repoKey); Git git = new Git(repo)) {
             Iterable<PushResult> results = git.push()
                     .setRemote(url)
-                    .setTransportConfigCallback(com.checkba.version.CloudGitEpochClient.transport(repo.getConfig(),url,username,secret))
+                    .setTransportConfigCallback(pushTransport(
+                            com.checkba.version.CloudGitEpochClient.frozenHeaders(repo.getConfig(), url, username, secret)))
                     .setCredentialsProvider(new UsernamePasswordCredentialsProvider(
                             username == null ? "" : username, secret == null ? "" : secret))
                     .setRefSpecs(new RefSpec("refs/heads/" + MAIN_BRANCH + ":refs/heads/" + MAIN_BRANCH))
@@ -354,7 +355,9 @@ public class MemoryRepoService {
                         case OK, UP_TO_DATE -> { }
                         default -> {
                             rejected = true;
-                            msg.append(u.getRemoteName()).append(':').append(u.getStatus()).append(' ');
+                            msg.append(u.getRemoteName()).append(':').append(u.getStatus());
+                            if (u.getMessage() != null && !u.getMessage().isBlank()) msg.append(" (").append(u.getMessage()).append(')');
+                            msg.append(' ');
                         }
                     }
                 }
@@ -364,6 +367,23 @@ public class MemoryRepoService {
         } catch (Exception e) {
             throw new VersionException("推送记忆仓库失败: " + repoKey, e);
         }
+    }
+
+    /**
+     * The headers of a push over HTTP: the cloud epoch headers, plus the language of the app, so the reason a case
+     * library gives for turning a push away comes back in that language.
+     */
+    static java.util.Map<String, String> pushHeaders(java.util.Map<String, String> cloudHeaders) {
+        java.util.Map<String, String> headers = new java.util.LinkedHashMap<>(cloudHeaders);
+        headers.put(com.checkba.config.AppLanguageRequestFilter.HEADER, com.checkba.service.LangText.localeCode());
+        return java.util.Map.copyOf(headers);
+    }
+
+    private static org.eclipse.jgit.api.TransportConfigCallback pushTransport(java.util.Map<String, String> cloudHeaders) {
+        java.util.Map<String, String> headers = pushHeaders(cloudHeaders);
+        return transport -> {
+            if (transport instanceof org.eclipse.jgit.transport.TransportHttp http) http.setAdditionalHeaders(headers);
+        };
     }
 
     /** 本地已知的 origin/master sha（不联网）。 */

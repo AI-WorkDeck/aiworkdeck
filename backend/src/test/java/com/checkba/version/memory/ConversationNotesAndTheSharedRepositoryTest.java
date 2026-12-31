@@ -250,6 +250,37 @@ class ConversationNotesAndTheSharedRepositoryTest {
         assertFalse(hubTree(old.m).contains("九千万"));
     }
 
+    /** The library says why it turned a push away, and the reason reaches the computer that pushed. */
+    @Test
+    void aTurnedAwayPushSaysWhy() throws Exception {
+        old.sync();
+        old.url = upgradedLibrary();
+        old.secretText = "新的底价是九千万";
+        MemoryRepoService.PushOutcome note = old.trySync();
+        assertFalse(note.pushed());
+        assertTrue(note.message().contains(MemoryReceiveGuard.rejectedReason()), note.message());
+    }
+
+    /**
+     * A project note larger than the size the library reads whole is still shared. Before, the library turned it
+     * away, the computer dropped its unsent history, exported the same note again from its database, and was turned
+     * away again on every sync.
+     */
+    @Test
+    void aLargeProjectNoteIsSentAndNothingIsLeftWaiting() {
+        MemorySyncTestMachine m = machine("large", 1);
+        m.cfg.setUrl(upgradedLibrary());
+        String text = "大".repeat((int) (MemoryReceiveGuard.MAX_BLOB_BYTES / 2)) + "末尾";
+        m.addEntry("project", "长篇", text).setUid(UUID.randomUUID().toString());
+        m.syncNow();
+        assertFalse(Boolean.TRUE.equals(m.cfg.getPendingUpload()), "nothing is left waiting to be sent");
+        assertTrue(hubTree(m).contains("末尾"), "the large note is in the library");
+        m.addEntry("project", "短的", "后来的一条").setUid(UUID.randomUUID().toString());
+        m.syncNow();
+        assertFalse(Boolean.TRUE.equals(m.cfg.getPendingUpload()));
+        assertTrue(hubTree(m).contains("后来的一条"));
+    }
+
     /** A computer that synced with an old version while offline is upgraded: its private notes stay home and it is not stuck. */
     @Test
     void anUpgradedComputerWithPrivateNotesItNeverSentIsNotStuck() throws Exception {
