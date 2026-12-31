@@ -600,6 +600,16 @@ function createMainWindow() {
       mainWindow.setMenuBarVisibility(false)
       mainWindow.setAutoHideMenuBar(false)
     } catch (e) { /* ignore */ }
+    // Shutdown and sign-out skip before-quit; without this the backend is killed while its database is open (dev-board#3130).
+    mainWindow.on('session-end', (event) => {
+      if (quitInProgress) return // the ordinary quit is already stopping it
+      quitInProgress = true
+      const startedAt = Date.now()
+      backendSupervisor?.stop()
+      const stopped = require('./services/session-end').stopBackendBlocking(services)
+      logDesktopEvent('session-end', { stopped, elapsedMs: Date.now() - startedAt, reasons: event?.reasons })
+      if (stopped) app.exit(0)
+    })
   }
 
   // Schedule startup requests before navigation; authentication is installed below.

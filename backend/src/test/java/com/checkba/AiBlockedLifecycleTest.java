@@ -66,6 +66,7 @@ class AiBlockedLifecycleTest {
     @Autowired ProjectRepository projects;
     @Autowired ProjectFileAccessService access;
     @Autowired com.checkba.repository.RememberedAiMarkRepository rememberedMarks;
+    @Autowired com.checkba.service.LocalRootWatchService watch;
     @Autowired com.checkba.version.WorkSessionService sessions;
     @Autowired com.checkba.version.ProjectRepoService repos;
     @Autowired com.checkba.service.vault.VaultService vault;
@@ -244,6 +245,7 @@ class AiBlockedLifecycleTest {
 
     /** The first-time setup of the vault reads any folder of the disk, and that may be the folder of a project. */
     @Test void aFolderPickedFromTheDiskIsCheckedAgainstTheFilesOfEveryProject() throws Exception {
+        stopFollowingTheFolder(); // otherwise the file below may be listed before it is looked up (dev-board#3128)
         Path plain = Files.writeString(root.resolve("普通材料.txt"), "普通材料");
         assertTrue(vaultMarks.onDisk().test(root.resolve(NAME)));
         assertFalse(vaultMarks.onDisk().test(plain));
@@ -384,6 +386,13 @@ class AiBlockedLifecycleTest {
         long user = projects.findById(project).orElseThrow().getUserId();
         return registry.execute("extract_file_text", "{\"fileId\":\"" + id + "\"}", new ToolContext(project, "life" + project, user, null,
                 List.of(), null, "run", null, null, null, null, null, "请看付款", null)).output();
+    }
+
+    /** Ends the folder watch, then waits for a comparison already running: they all run on this one thread. */
+    private void stopFollowingTheFolder() throws Exception {
+        watch.stopWatch(project);
+        ((java.util.concurrent.ExecutorService) org.springframework.test.util.ReflectionTestUtils.getField(watch, "executor"))
+                .submit(() -> { }).get();
     }
 
     private JsonNode api(HttpMethod method, String path, Object body) throws Exception {

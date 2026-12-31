@@ -68,6 +68,31 @@ public class AigcFileLabels {
         }
     }
 
+    /**
+     * An answer the user exports to Word, or sends out of the app: one line in the ledger either way, with the time and
+     * whether the visible label was on it (dev-board#3062).
+     *
+     * @param record  every call of the conversation was the platform's, so the implicit record may name our provider
+     * @param visible put "AI生成内容" on top; false = the user asked for no visible label
+     */
+    public byte[] exportAnswer(byte[] docx, Long userId, String conversationId, boolean record, boolean visible) {
+        try {
+            byte[] shown = visible ? AigcVisibleMark.docx(docx) : docx;
+            String id = UUID.randomUUID().toString();
+            String producer = record ? generatedBy() : null;
+            byte[] marked = producer == null ? shown : AigcFileMark.write(shown, "docx", AigcLabel.content(producer, id));
+            remember(id, "export-answer", userId, conversationId, visible && AigcVisibleMark.onDocx(shown));
+            return marked;
+        } catch (RuntimeException e) {
+            return unmarked(docx, e);
+        }
+    }
+
+    /** An answer the user copied. Only the time, a number and the conversation, not the text. */
+    public void copiedAnswer(Long userId, String conversationId, boolean visible) {
+        remember(UUID.randomUUID().toString(), "copy-answer", userId, conversationId, visible);
+    }
+
     public void stamp(Path file, String ext, String source) {
         ToolContext ctx = ToolContextHolder.get();
         stamp(file, ext, source, ctx == null ? null : ctx.userId(), ctx == null ? null : ctx.conversationId());
@@ -153,8 +178,12 @@ public class AigcFileLabels {
     }
 
     private void remember(String id, String source, Long userId, String conversationId) {
+        remember(id, source, userId, conversationId, null);
+    }
+
+    private void remember(String id, String source, Long userId, String conversationId, Boolean visible) {
         try {
-            ledger.add(id, userId, conversationId, source);
+            ledger.add(id, userId, conversationId, source, visible);
         } catch (java.io.IOException e) {
             // The label is what the standard asks for; without the line the number just cannot be looked up here.
             log.warn("[AIGC] label record not kept: {}", e.getClass().getSimpleName());
