@@ -39,6 +39,15 @@ class DocxLookGuardTest {
         return DocxTextGuard.read(out);
     }
 
+    private DocxTextGuard.Snapshot headed(String run, String header) throws IOException {
+        Path out = dir.resolve("f" + files++ + ".docx");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(out))) {
+            put(zip, "word/document.xml", "<w:document " + NS + "><w:body><w:p><w:r>" + run + "</w:r></w:p></w:body></w:document>");
+            put(zip, "word/header1.xml", "<w:hdr " + NS + "><w:p><w:r>" + header + "</w:r></w:p></w:hdr>");
+        }
+        return DocxTextGuard.read(out);
+    }
+
     private static void put(ZipOutputStream zip, String name, String xml) throws IOException {
         zip.putNextEntry(new ZipEntry(name));
         zip.write(xml.getBytes(StandardCharsets.UTF_8));
@@ -94,6 +103,27 @@ class DocxLookGuardTest {
         assertEquals(List.of(), lost(docx(cited("", letter), letter), docx(cited("", letter), letter)));
         // A sign in letters needs no font.
         assertEquals(List.of(), lost(docx(cited("", "<w:t>*</w:t>"), "<w:t>*</w:t>"), docx(cited("", "<w:t>*</w:t>"), "<w:t>*</w:t>")));
+    }
+
+    @Test void aSignWithItsFontForOtherLettersOnlyIsNoLoss() throws IOException {
+        // Word takes the font of U+F000 to U+F0FF from hAnsi, that of a plain letter from ascii.
+        String symbol = "<w:rPr><w:rFonts w:hAnsi=\"Symbol\"/></w:rPr>", sym = "<w:sym w:font=\"Symbol\" w:char=\"F0A7\"/>", letter = "<w:t>\uF0A7</w:t>";
+        assertEquals(List.of(), lost(docx(cited("", sym), sym), docx(cited("<w:rFonts w:ascii=\"Symbol\" w:hAnsi=\"Symbol\"/>", letter), symbol + letter)));
+        String star = cited("<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Symbol\"/>", "<w:t>*</w:t>");
+        assertEquals(List.of(), lost(docx(cited("", "<w:t>*</w:t>"), "<w:t>*</w:t>"), docx(star, "<w:t>*</w:t>")));
+    }
+
+    @Test void aSignInAnOrdinaryFontMayBecomeALetter() throws IOException {
+        String star = "<w:sym w:font=\"Times New Roman\" w:char=\"002A\"/>", letter = "<w:t>*</w:t>";
+        assertEquals(List.of(), lost(docx(cited("", star), star), docx(cited("", star), letter)));
+        assertEquals(List.of(), lost(docx(cited("", star), star), docx(cited("", letter), letter)));
+    }
+
+    @Test void aBoxInAHeaderIsNotTakenForOneInTheBody() throws IOException {
+        String upwards = " vert=\"vert270\" lIns=\"1000\" tIns=\"20000\" rIns=\"30000\" bIns=\"40000\"", next = " vert=\"vert270\" bIns=\"1000\" lIns=\"20000\" tIns=\"30000\" rIns=\"40000\"";
+        String body = "<w:t>正文</w:t>" + box("", "密级");
+        assertEquals(List.of("header:密级>"), lost(headed(body, box(upwards, "密级")), headed(body, box(next, "密级"))));
+        assertEquals(List.of(), lost(headed(body, box(upwards, "密级")), headed(body, box(upwards, "密级"))));
     }
 
     @Test void aFileWithNothingOfThisIsNotReadTwice() throws IOException {

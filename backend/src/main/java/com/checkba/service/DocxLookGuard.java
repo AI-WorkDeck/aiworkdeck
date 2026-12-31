@@ -85,7 +85,7 @@ final class DocxLookGuard {
             if (was.direction().equals("horz") || was.text().isEmpty()) continue;
             boolean gone = false;
             for (Box now : after.boxes()) {
-                if (!now.text().equals(was.text())) continue;
+                if (!now.story().equals(was.story()) || !now.text().equals(was.text())) continue;
                 gone = was.held() && now.direction().equals("horz") || turned(was, now);
                 if (!gone) break;
             }
@@ -125,6 +125,7 @@ final class DocxLookGuard {
         for (int n; (n = in.readNBytes(buffer, kept, buffer.length - kept)) > 0;) {
             int size = kept + n;
             for (int i = 0; i < size; i++) {
+                if (buffer[i] != ':' && buffer[i] != 'l' && buffer[i] != 'c') continue;
                 for (byte[] sought : SOUGHT) {
                     if (at(buffer, i, size, sought)) return true;
                 }
@@ -159,7 +160,7 @@ final class DocxLookGuard {
         private final String story;
         private final Deque<Open> open = new ArrayDeque<>();
         private int groups;
-        private String note, reference, font;
+        private String note, reference, font, otherFont;
         private boolean properties, inText, signed;
         private final StringBuilder run = new StringBuilder();
 
@@ -209,9 +210,9 @@ final class DocxLookGuard {
                     for (int i = 0; i < 4; i++) box.margins[i] = number(attr(r, names[i]), box.margins[i]);
                 }
                 case "footnote", "endnote" -> note = attr(r, "id");
-                case "r" -> { run.setLength(0); font = null; reference = null; signed = false; }
+                case "r" -> { run.setLength(0); font = otherFont = null; reference = null; signed = false; }
                 case "rPr" -> properties = true;
-                case "rFonts" -> { if (properties) font = attr(r, "ascii"); }
+                case "rFonts" -> { if (properties) { font = attr(r, "ascii"); otherFont = attr(r, "hAnsi"); } }
                 case "footnoteReference", "endnoteReference" -> {
                     String own = attr(r, "customMarkFollows");
                     if (own == null || own.equals("0") || own.equals("false") || own.equals("off")) return;
@@ -222,7 +223,7 @@ final class DocxLookGuard {
                     String code = attr(r, "char");
                     if (code == null) return;
                     try { run.append((char) Integer.parseInt(code, 16)); } catch (NumberFormatException ignored) { return; }
-                    signed = true;
+                    signed |= isSignFont(attr(r, "font"));
                 }
                 case "t" -> inText = true;
                 default -> { }
@@ -249,7 +250,6 @@ final class DocxLookGuard {
         /** A sign counts the same from the private range or as the letter on its key. */
         private void run() {
             String text = run.toString();
-            boolean sign = signed || font != null && SIGN_FONTS.contains(font);
             StringBuilder plain = new StringBuilder();
             boolean fromPrivate = false;
             for (char c : text.toCharArray()) {
@@ -257,6 +257,8 @@ final class DocxLookGuard {
                 fromPrivate |= its;
                 plain.append(its ? (char) (c - 0xF000) : c);
             }
+            // Word takes the font of the private range from hAnsi, that of a plain letter from ascii.
+            boolean sign = signed || isSignFont(font) || fromPrivate && isSignFont(otherFont);
             if (reference != null && !text.isEmpty()) {
                 if (sign) cited.put(reference, plain.toString()); else if (fromPrivate) bare.add(new Sign(storyOf(reference), plain.toString()));
             }
@@ -264,6 +266,8 @@ final class DocxLookGuard {
             reference = null;
             run.setLength(0);
         }
+
+        private static boolean isSignFont(String name) { return name != null && SIGN_FONTS.contains(name); }
 
         private Open open() {
             Open box = new Open();
