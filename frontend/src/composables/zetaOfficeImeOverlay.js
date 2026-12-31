@@ -126,10 +126,11 @@ export function nativeCursorRectToPixels(raw, surface) {
  *        for Ctrl/Cmd+Alt+C without creating an empty native annotation.
  * @param {()=>void} [options.onSaveRequested] Ctrl/Cmd+S: ask the host to save now
  *        (the engine's own .uno:Save would only write into the WASM MEMFS).
+ * @param {(step:number)=>void} [options.onTabCycleRequested] Ctrl+Alt+←/→ (Cmd+Option on mac): ask the host to switch tabs
  * @param {(msg:string)=>void} [options.onLog] optional progress/diagnostic log.
  * @returns {{element, focus, reposition, computeRect, destroy}}
  */
-export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCommand, onCursorMoved, onCommitted, onAssistanceKey, onCommentRequested, onSaveRequested, onRecovery, getRecoveryContext, onError, onLog } = {}) {
+export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCommand, onCursorMoved, onCommitted, onAssistanceKey, onCommentRequested, onSaveRequested, onTabCycleRequested, onRecovery, getRecoveryContext, onError, onLog } = {}) {
   if (!canvas) throw new Error('attachImeOverlay: canvas is required')
   if (typeof commit !== 'function') throw new Error('attachImeOverlay: commit(text) is required')
   const log = (m) => { if (onLog) onLog(m) }
@@ -483,6 +484,16 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       e.preventDefault()
       e.stopPropagation()
       if (!e.repeat) onSaveRequested()
+      return
+    }
+    // The workbench's next/previous tab shortcut (Alt+CmdOrCtrl+Right/Left). The Ctrl/Cmd arrow branch below would
+    // take it as a word/line move, so it never switched files from the document body (dev-board#3089).
+    if ((isMac ? e.metaKey : e.ctrlKey) && e.altKey && !e.shiftKey
+      && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+      && typeof onTabCycleRequested === 'function') {
+      e.preventDefault()
+      e.stopPropagation()
+      if (!e.repeat) onTabCycleRequested(e.key === 'ArrowRight' ? 1 : -1)
       return
     }
     if (typeof onAssistanceKey === 'function' && onAssistanceKey(e)) return
