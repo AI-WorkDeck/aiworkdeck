@@ -60,7 +60,7 @@ test('handleOpenFileFromChat：对话卡片点开子文件夹里的文件，不�
   const toasts = []
   globalThis.uni = { showToast: (o) => toasts.push(o.title) }
   const opened = []
-  const vm = { ...methods, projectId: 7, currentActiveTab: null, rightFiles: [], $t: (k) => k, openFile: (f) => opened.push(f) }
+  const vm = { ...methods, projectId: 7, currentActiveTab: null, rightFiles: [], $t: (k) => k, giveKeyboardToShownEditor() {}, openFile: (f) => opened.push(f) }
   // 按 fileId（dev-board#852 起卡片带 id）与只有名字两条路都要能打开
   await vm.handleOpenFileFromChat({ name: '录音样本.mp3', fileId: 15 })
   await vm.handleOpenFileFromChat({ name: '股权转让协议.docx' })
@@ -120,7 +120,7 @@ test('按名字打开：根目录与子文件夹同名时打开根目录那份�
     'return fileOpenTabsMethods', { getProjectFiles: (pid, parentId, tree) => Promise.resolve(tree ? rows : rows.filter((f) => f.parentId == null)), ...chatFileChange })
   globalThis.uni = { showToast() {} }
   const opened = []
-  const vm = { ...methods, projectId: 7, currentActiveTab: null, rightFiles: [], $t: (k) => k, openFile: (f) => opened.push(f) }
+  const vm = { ...methods, projectId: 7, currentActiveTab: null, rightFiles: [], $t: (k) => k, giveKeyboardToShownEditor() {}, openFile: (f) => opened.push(f) }
   await vm.handleOpenFileFromChat({ name: '起诉状.docx' })
   // 基名兜底（诉讼可视化报图名）：暂存区的 .drawio 排序更靠前也不许命中；同档里根目录优先
   await vm.handleOpenFileFromChat({ name: '关系图' })
