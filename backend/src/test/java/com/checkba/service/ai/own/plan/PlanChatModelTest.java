@@ -3,6 +3,8 @@
 
 package com.checkba.service.ai.own.plan;
 
+import com.checkba.service.ai.tools.ToolContext;
+import com.checkba.service.ai.tools.ToolContextHolder;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
@@ -717,6 +719,19 @@ class PlanChatModelTest {
         assertEquals(1, r.content().toolExecutionRequests().size());
         assertEquals(0, manager.activeSessionCount());
         assertEquals(0, mcpRegistry.activeCount());
+    }
+
+    @Test
+    void aCallMadeInsideAToolNeverTakesOverTheChatItsThreadBelongsTo() {
+        ToolContextHolder.set(new ToolContext(7L, "parent-chat", 3L, "m", List.of(), java.util.Set.of(), "run", java.util.Set.of(), () -> false, null, null));
+        try {
+            PlanConversationManager.ConversationScope scope = PlanConversationManager.resolveScope(false, null);
+            assertTrue(scope.conversationId().startsWith("ephemeral-"), scope.conversationId());
+            assertEquals(3L, scope.userId());
+            assertEquals(7L, scope.projectId());
+        } finally {
+            ToolContextHolder.clear();
+        }
     }
 
     @Test
