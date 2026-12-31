@@ -124,12 +124,43 @@ export const fileOpenTabsMethods = {
       // A mouse click opens an image in a tab like any document; only arrow keys
       // (file-navigate) let an image preview follow the selection.
       this.openFile(file)
+      this.giveKeyboardToShownEditor(file)
     },
 
     handleFileTreeOpen(file) {
       if (!file || file.isFolder) return
       this.closeQuickLook()
       this.openFile(file)
+      this.giveKeyboardToShownEditor(file)
+    },
+    // A click in the file list leaves the keyboard on the list, so typing after switching back
+    // to an already-open document went nowhere (dev-board#3089). Hand the keyboard to the editor
+    // of the document now shown. The editor itself never takes the keyboard from the file list
+    // (it is an outside control), so the list lets go here: the click asked for the document.
+    // Arrow keys in the list (file-navigate) do not come here and keep the list's focus; a
+    // document still loading leaves the keyboard on the list. With the same document open in
+    // both panes, the editor of the focused pane takes it.
+    giveKeyboardToShownEditor(file) {
+      if (!file || file.isFolder) return
+      this.$nextTick(() => {
+        const refs = this._libreRefs || {}
+        for (const pane of ['left', 'right']) {
+          const ed = refs[pane + ':' + file.id]
+          if (!ed || typeof ed.focusEditorIfSafe !== 'function') continue
+          const shown = typeof ed.isEditorInputActive === 'function' ? ed.isEditorInputActive() : ed.active !== false
+          if (!shown || ed.paneFocused === false) continue
+          if (!ed.ready || ed.loadingOverlayVisible || ed.docLoadFailed) return
+          if (ed._inputHandoff?.isReplaying?.()) return // the replay hands the keyboard over when it ends
+          const el = typeof document !== 'undefined' ? document.activeElement : null
+          // Only the list itself lets go; a text field inside it (rename box) keeps the keyboard
+          const typing = el && (/^(INPUT|TEXTAREA|SELECT)$/.test(String(el.tagName || '').toUpperCase()) || el.isContentEditable)
+          if (el && !typing && typeof el.closest === 'function' && el.closest('.file-tree') && typeof el.blur === 'function') {
+            try { el.blur() } catch (e) { /* ignore */ }
+          }
+          try { ed.focusEditorIfSafe() } catch (e) { /* ignore */ }
+          return
+        }
+      })
     },
     toggleQuickLook(file) {
       if (this.quickLookFile) this.closeQuickLook()

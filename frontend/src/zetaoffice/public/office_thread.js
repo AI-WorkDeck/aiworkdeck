@@ -8230,6 +8230,18 @@ function withRecordChangesOff(fn) {
 // 的菜单栏里删掉条目；installReviewCommentInterceptor 在派发层把它们拦成 null（快捷键同样失效，
 // 菜单没裁掉时也只是灰掉）。
 const NATIVE_MENU_BLOCKED = ['.uno:Quit', '.uno:OpenRemote', '.uno:WebHtml'];
+// InsertAnnotation leaves the keyboard in the new comment's own editor, and the engine hands it back to the page only
+// at some later idle, or not at all. Until then there is no text selection, moving the view cursor throws an empty
+// RuntimeException, and typed characters reach neither the page nor the comment. Hiding the comments closes that
+// editor; the setting read here is the one the insert left behind, so what is shown does not change.
+function closeCommentEditor() {
+  withViewOnlyChange(function () {
+    const view = ctrl.getViewSettings(), shown = view.getPropertyValue('ShowAnnotations');
+    view.setPropertyValue('ShowAnnotations', false);
+    view.setPropertyValue('ShowAnnotations', shown);
+  });
+}
+
 // Native InsertAnnotation without Text focuses its own editor. The external
 // gutter hides that editor, so open the existing host form BEFORE insertion.
 let reviewCommentInterceptor = null;
@@ -13913,6 +13925,7 @@ const EXEC = {
         ctrl.getFrame(), '.uno:InsertAnnotation', '', 0,
         [mkProp('Text', comment), mkProp('Author', author)]);
     });
+    closeCommentEditor();
     // 派发不报错也可能没命中——用批注条数变化确认，别对用户谎报成功
     const after = countComments();
     if (after <= before) return tableFail('批注未被插入（引擎未命中）');
@@ -14742,6 +14755,7 @@ const EXEC = {
         ctrl.getFrame(), '.uno:InsertAnnotation', '', 0,
         [mkProp('Text', replyContent), mkProp('Author', author)]);
     });
+    closeCommentEditor();
     let newField = null, newName = '';
     try {
       const en2 = xModel.getTextFields().createEnumeration();

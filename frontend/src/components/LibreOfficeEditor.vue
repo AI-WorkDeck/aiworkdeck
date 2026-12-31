@@ -146,6 +146,7 @@
         <text class="libre-save-label" :title="saveStateText">{{ saveStateText }}</text>
         <text v-if="(statusKey === 'saveFailed' || statusKey === 'movedSaveFailed') && !saving" class="libre-save-retry" @tap="retrySave({ commitCell: true })">{{ $t('editor.retrySave') }}</text>
         <text v-if="statusKey === 'movedSaveFailed' && !saving" class="libre-save-retry" @tap="saveCopyAs">{{ $t('editor.saveCopyAs') }}</text>
+        <text v-if="invalidDocxCopied && localSaveReason === 'DOCX_INVALID_XML' && !saving" class="libre-save-retry" @tap="saveInvalidDocxCopy()">{{ $t('editor.officeRecovery.saveCopy') }}</text>
         <text v-if="statusKey === 'binnedSaveFailed' && !saving" class="libre-save-retry" :class="{ busy: binRestoreBusy }" @tap="restoreFromBin">{{ $t('editor.restoreFromBin') }}</text>
         <text v-if="statusKey === 'binnedSaveFailed' && !saving" class="libre-save-retry" @tap="closeBinnedTab">{{ $t('editor.closeBinnedTab') }}</text>
         <text v-if="legacyProtected" class="libre-save-retry libre-legacy-copy" :class="{ busy: legacyCopyBusy }" @tap="saveProtectedCopy">{{ legacyCopyBusy ? $t('editor.legacyProtected.copying') : $t(legacyImport ? 'editor.legacyProtected.saveCopyPlain' : 'editor.legacyProtected.saveCopy', { ext: legacyProtected }) }}</text>
@@ -345,6 +346,7 @@ import { guestPointToHost } from '@/utils/insightPopup.js'
 import { alignProvenance, provenanceSummary } from '@/utils/provenanceAlign.js'
 import { localContentUrl, localContentCapability, observeLocalContentBackend, downloadLocalContent, createLocalContentSave, saveLocalContent, cancelLocalContent } from '@/utils/localContentProtocol.js'
 import { resolveDocumentSaveOperation } from '@/utils/checkpointSaveBarrier.js'
+import { runCommandById } from '@/utils/appMenuBridge.js'
 
 let seq = 0
 
@@ -567,6 +569,7 @@ export default {
       // >0：保存失败且已排上自动重试（秒数只用于状态文案）；0：只能手动重试。
       saveRetryDelaySec: 0,
       localSaveReason: null,
+      invalidDocxCopied: false, // the refused save left a copy that opens
       invalidDocxLink: null, // which link stops the save, when undoing would not help
       // Autosave: set by the worker's modify signal, cleared when a save starts;
       // read by the host (closeFile / evict) to know if a flush is needed.
@@ -643,7 +646,10 @@ export default {
     },
     localContentSaveText() {
       if (!this.statusKey.endsWith('Failed')) return ''
-      if (this.localSaveReason === 'DOCX_INVALID_XML') return this.invalidDocxLink ? this.$t('editor.invalidDocxLink', this.invalidDocxLink) : this.$t('editor.invalidDocxSave')
+      if (this.localSaveReason === 'DOCX_INVALID_XML') {
+        const reason = this.invalidDocxLink ? this.$t('editor.invalidDocxLink', this.invalidDocxLink) : this.$t('editor.invalidDocxSave')
+        return this.invalidDocxCopied ? this.$t('editor.invalidDocxCopied', { reason, action: this.$t('editor.officeRecovery.saveCopy') }) : this.$t('editor.invalidDocxNoCopy', { reason })
+      }
       if (this.localSaveReason === 'OPERATION_CANCELLED') return this.$t('editor.status.contentSaveReloadRequired')
       if (this.localSaveReason === 'CONTENT_CONFLICT') return this.$t('editor.status.contentSaveConflict')
       if (this.localSaveReason === 'VERSION_BUSY') return this.$t('editor.status.localVersionSaveBusy')
@@ -1130,6 +1136,9 @@ export default {
       this.backendFailedUpload = null
       this.versionSaveBusy = false
       this.localSaveReason = null
+      this._invalidDocxCopy = null
+      this.invalidDocxCopied = false
+      this._invalidDocxAsked = false
       this._backendSaveContext = (this._backendSaveContext || 0) + 1
     },
     backendSaveRetryReady() {
@@ -2620,6 +2629,12 @@ export default {
           // Cmd/Ctrl+S（WASM 覆盖层与原生输入同一条）：与「重试保存」同一路径，退避等待或暂停中也立即保存。
           // An explicit save commits an Excel cell still being typed into, the way Enter does (dev-board#2825).
           this.retrySave({ commitCell: true })
+        } else if (msg.type === 'tab-cycle') {
+          // Ctrl+Alt+←/→ (Cmd+Option on mac) typed in the document body: the same command as the Go menu item
+          // (dev-board#3089); only the shown document's editor may switch tabs
+          if (this.active !== false) {
+            Promise.resolve(runCommandById(Number(msg.step) < 0 ? 'go.prevTab' : 'go.nextTab')).catch(() => {})
+          }
         } else if (msg.type === 'cell-edit') {
           // dev-board#2825: a Calc cell holds typed input the model does not have yet (Calc reports no change then, so
           // an autosave has nothing to save): never "saved" while it does
@@ -4832,7 +4847,7 @@ export default {
           const res = await this.executor.executeCommand('export_document', params)
           this._lastExportMs = Date.now() - tExp
           this.appendLog('  ← export ' + this._lastExportMs + 'ms')
-          if (!res || !res.success) throw Object.assign(new Error((res && res.message) || 'export_document returned no success'), { code: res?.code, link: res?.link })
+          if (!res || !res.success) throw Object.assign(new Error((res && res.message) || 'export_document returned no success'), { code: res?.code, link: res?.link, copy: res?.copy })
           // Structured clone across the relay hops may surface bytes as
           // Uint8Array / ArrayBuffer / plain array — normalize (mirror of the
           // worker's load_document normalization).
@@ -4958,6 +4973,7 @@ export default {
         this.noteViewPosition()
         this.appendLog('[perf] save bytes=' + (u8 ? u8.length : 0) + ' export=' + (tUpload - tExp) + 'ms upload=' + (Date.now() - tUpload) + 'ms total=' + (Date.now() - tExp) + 'ms')
         this._savePaused = false
+        this._invalidDocxCopy = null; this.invalidDocxCopied = false; this._invalidDocxAsked = false
         this._saveRetryAttempt = 0
         this._exportUnsettled = false
         this.statusKey = prevStatusKey
@@ -5028,7 +5044,7 @@ export default {
         else if (e?.reason === 'ORIGINAL_UNAVAILABLE') this.officeRecoveryError = 'storageFailed'
         const notPublished = uploadRecoverySeq !== null && e?.saveNotPublished === true
         this.localSaveReason = e?.code === 'DOCX_INVALID_XML' ? e.code : this._localContentPending ? e?.reason || null : null
-        if (e?.code === 'DOCX_INVALID_XML') this.noteInvalidDocxSave(e.link)
+        if (e?.code === 'DOCX_INVALID_XML') this.noteInvalidDocxSave(e.link, e.copy, allowQuestion)
         if (notPublished || (e?.operationFinished === true && e.operationId === this._localContentPending?.operationId)) safeToOverwrite = true
         this.versionSaveBusy = (notPublished || e?.reason === 'VERSION_BUSY') && saveContext === (this._backendSaveContext || 0) &&
           this.projectId === saveProjectId && this.file?.id === fileId
@@ -5090,14 +5106,30 @@ export default {
         this._localContentPending = null
       }
     },
-    noteInvalidDocxSave(link) {
+    // `copy`: the document as the engine wrote it, when only our own rewriting of it failed.
+    noteInvalidDocxSave(link, copy, ask = false) {
       this.localSaveReason = 'DOCX_INVALID_XML'
       this.invalidDocxLink = link || null
+      const held = this._invalidDocxCopy = copy ? { bytes: copy, fileId: this.file?.id, fileName: this.file?.name } : null
+      this.invalidDocxCopied = !!held
       this.statusKey = 'saveFailed'
       this.dirty = true
       if (!this._dirtySince) this._dirtySince = Date.now()
       this._savePaused = true
       this._saveRetryKind = null
+      if (!held || !ask || this._invalidDocxAsked) return
+      this._invalidDocxAsked = true // once per document: the button stays in the bar
+      showDialog({ content: this.localContentSaveText, danger: false, confirmText: this.$t('editor.officeRecovery.saveCopy') })
+        .then(result => { if (result?.confirm === true) return this.saveInvalidDocxCopy(held) })
+    },
+    // Like the copy of a save that would lose content: a download, sealed as the file was. The document stays unsaved.
+    async saveInvalidDocxCopy(held = this._invalidDocxCopy) {
+      if (!held) return false
+      try { return await this.saveOfficeRecoveryCopy({ fileName: held.fileName, bytes: await this.sealForStorage(held.bytes, held.fileId) }) }
+      catch (e) {
+        uni.showToast({ title: this.$t('editor.saveCopyAsFailed', { reason: errorText(e) }), icon: 'none' })
+        return false
+      }
     },
     // 「另存为…」（BUG-14）：目标文件已被外部移走 / 改名且对账认不出新位置时，重试保存
     // 永远 409。导出当前内容，走与 exportPdf 同一条下载链路（桌面主进程接管成系统
@@ -5110,7 +5142,7 @@ export default {
       const name = f.name || 'document.' + String(f.fileType || 'docx')
       let res = null, reason = ''
       try { res = await this.executor.executeCommand('export_document', { name }) }
-      catch (e) { reason = (e && e.message) || String(e); if (e?.code === 'DOCX_INVALID_XML') res = { code: e.code, link: e.link } }
+      catch (e) { reason = (e && e.message) || String(e); if (e?.code === 'DOCX_INVALID_XML') res = { code: e.code, link: e.link, copy: e.copy } }
       const raw = res && res.success ? res.bytes : null
       let u8 = null
       if (raw instanceof Uint8Array) u8 = raw
@@ -5119,7 +5151,7 @@ export default {
       else if (Array.isArray(raw)) u8 = new Uint8Array(raw)
       if (!u8 || !u8.length) {
         this._copyExporting = false
-        if (res?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(res.link); return false }
+        if (res?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(res.link, res.copy); return this.saveInvalidDocxCopy() }
         reason = reason || (res && (res.message || res.error)) || 'empty'
         this.appendLog('save copy failed: ' + reason)
         uni.showToast({ title: this.$t('editor.saveCopyAsFailed', { reason }), icon: 'none' })
@@ -5169,7 +5201,7 @@ export default {
         let u8 = raw instanceof Uint8Array ? raw : raw instanceof ArrayBuffer ? new Uint8Array(raw)
           : raw && raw.buffer instanceof ArrayBuffer ? new Uint8Array(raw.buffer, raw.byteOffset || 0, raw.byteLength)
             : Array.isArray(raw) ? new Uint8Array(raw) : null
-        if (!u8 || !u8.length) throw Object.assign(new Error((res && (res.message || res.error)) || 'export failed'), { code: res?.code, link: res?.link })
+        if (!u8 || !u8.length) throw Object.assign(new Error((res && (res.message || res.error)) || 'export failed'), { code: res?.code, link: res?.link, copy: res?.copy })
         u8 = await this.stampGeneratorMetadata(u8)
         const { createEncryptionSession, encryptOoxml, handOffSession } = await import('@/utils/officeEncryption.js')
         const session = plain ? null : await createEncryptionSession(c.password)
@@ -5192,7 +5224,7 @@ export default {
         return true
       } catch (e) {
         this.appendLog('protected copy failed: ' + (e && e.message ? e.message : e))
-        if (e?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(e.link); return false }
+        if (e?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(e.link, e.copy); return false }
         uni.showToast({ title: this.$t('editor.legacyProtected.copyFailed', { reason: errorText(e) }), icon: 'none' })
         return false
       } finally {
