@@ -149,6 +149,8 @@ export const EDITOR_ACTIONS = [
   // [#1088 / #66 PR-B] toolbar Accept/Reject current — worker has the action; whitelist was missed.
   'resolve_revision_at_cursor',
   'list_comments', 'goto_comment', 'set_comment_resolved', 'delete_comment',
+  // dev-board#3142: revisions and comments the model holds, counted in slices (save-loss evidence, host only).
+  'get_office_features',
   // [批注回复] doc_reply_comment 的落点——同一批注锚点上追加一条新批注，见
   // office_thread.js reply_comment 的实现注释（原生线程属性 best-effort）。
   'reply_comment',
