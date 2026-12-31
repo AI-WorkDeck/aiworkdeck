@@ -39,9 +39,12 @@
 //   ends       The end of a paragraph right before a table loses that it was added or deleted: a paragraph deleted
 //              whole would leave an empty line behind. Any other end that was both added and deleted keeps the deletion
 //              only. A hidden bookmark at that end keeps it for the export.
+//   gaps       A table row that starts or ends short of the table's edge gets real empty cells there. Not put right: a save
+//              that still holds such a row is refused with a copy (utils/docxGridGaps.js).
 //
 // Anything not recognised is left alone, and a file without these forms passes as the very same bytes, both ways.
 import { MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
+import { markGaps, gapLost } from './docxGridGaps.js'
 
 const DOCUMENT = 'word/document.xml'
 const MARK = '_awdsec_', MARK_ID = 990000000, REVISION_ID = 980000000
@@ -305,6 +308,22 @@ function restoreFrames(xml, taken) {
     if (!head) edits.push([inside, end, '<w:pPr>' + position + '</w:pPr>'])
     else if (!properties.startsWith('<w:framePr', head.length)) edits.push([inside + head.length, inside + head.length, position])
   }
+  return applied(xml, edits.sort((a, b) => a[0] - b[0]))
+}
+
+// ---- table rows that start or end short of the table's edge
+
+const GRID = '_awdgrid_', GRID_ID = 993000000
+const shapeGaps = (xml, token, taken) => markGaps(xml, gaps => {
+  const name = GRID + token + '_' + taken.length + '_is', id = GRID_ID + taken.length
+  taken.push([name, gaps])
+  return '<w:bookmarkStart w:id="' + id + '" w:name="' + name + '"/><w:bookmarkEnd w:id="' + id + '"/>'
+})
+/** Takes the marks out, and notes in `state` when a row has lost its gap. */
+function dropGapMarks(xml, state) {
+  if (!xml.includes('"' + GRID)) return xml
+  const { marks, edits } = keptMarks(xml, GRID, state.gaps)
+  state.gapLost ||= gapLost(xml, marks)
   return applied(xml, edits.sort((a, b) => a[0] - b[0]))
 }
 
@@ -758,7 +777,7 @@ export async function shapeForEngine(source) {
     const xml = await readZipEntryText(bytes, DOCUMENT)
     if (!editable(xml)) return { bytes: source, state: null }
     const headers = await targetsOf(bytes, DOCUMENT, HEADERS), text = new Map(), done = new Map()
-    const sections = [], frames = [], ends = []
+    const sections = [], frames = [], ends = [], gaps = [], gapToken = Math.random().toString(36).slice(2, 10)
     let changes = new Set()
     let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
     const beside = noneBeside()
@@ -781,7 +800,7 @@ export async function shapeForEngine(source) {
           count(part)
           elsewhere ||= TRACKS.test(part)
           tables ||= part.includes('</w:tbl>')
-          bytes = await rewritten(bytes, name, part, x => named(closeFloatingTable(dropCopiedGoBacks(x))))
+          bytes = await rewritten(bytes, name, part, x => named(shapeGaps(closeFloatingTable(dropCopiedGoBacks(x)), gapToken, gaps)))
         }
       }
       text.set(id, done.get(name))
@@ -797,11 +816,12 @@ export async function shapeForEngine(source) {
         numbers ||= freed !== notes
         besideOf(freed, beside)
         elsewhere ||= TRACKS.test(notes)
-        bytes = await rewritten(bytes, name, notes, () => named(plainNoteControls(dropCopiedGoBacks(freed))))
+        bytes = await rewritten(bytes, name, notes, () => named(shapeGaps(plainNoteControls(dropCopiedGoBacks(freed)), gapToken, gaps)))
       }
     }
     if (/<w:delText[\s>]/.test(next)) next = gatherDeletedText(next)
     next = shapeFrames(next, elsewhere, Math.random().toString(36).slice(2, 10), frames)
+    next = shapeGaps(next, gapToken, gaps)
     next = markEnds(next, Math.random().toString(36).slice(2, 10), ends)
     if (ends.length) changes = changesIn(next)
     if (/<w:type\s[^>]*"(?:oddPage|evenPage|continuous)"/.test(next)) {
@@ -814,7 +834,7 @@ export async function shapeForEngine(source) {
     bytes = await rewritten(bytes, DOCUMENT, xml, () => next)
     const [name, settings] = tables ? await settingsOf(bytes) : []
     if (name && (mode = olderMode(settings))) bytes = await rewritten(bytes, name, settings, s => s.replace(MODE, ''))
-    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || pictures || formatted || mode || nested || numbers || filled || beside.outside.size ? { sections, frames, ends, changes, pictures, known, formatted, mode, nested, numbers, filled, beside } : null }
+    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || gaps.length || pictures || formatted || mode || nested || numbers || filled || beside.outside.size ? { sections, frames, ends, gaps, changes, pictures, known, formatted, mode, nested, numbers, filled, beside } : null }
   } catch (error) {
     console.warn('[docx-shape] opened as is:', error)
     return { bytes: source, state: null }
@@ -842,7 +862,8 @@ async function hasParagraphChanges(source) {
  * parts rewritten. Throws when the added marks cannot all be taken out.
  */
 export async function restoreFromEngine(exported, state, revisions = [], changed = new Set()) {
-  const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size
+  if (state) state.gapLost = false
+  const all = revisions.length || state?.gaps.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size
   if (!all && !state?.sections.length && !state?.frames.length && !state?.ends.length && !state?.mode) return exported
   let bytes = asBytes(exported)
   if (!isPackage(bytes)) return exported
@@ -861,6 +882,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (state?.numbers && next.includes(OF_NUMBER)) next = returnNumbers(next)
     if (state?.pictures) next = dropPictureMarks(next, state.known)
     if (state?.frames.length) next = restoreFrames(next, state.frames)
+    if (state?.gaps.length) next = dropGapMarks(next, state)
     if (state?.ends.length) next = restoreEnds(next, state.ends, state.changes)
     return state?.sections.length ? restoreSections(next, state.sections) : next
   }
@@ -878,7 +900,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
 const FILES = { load_document: ['bytes'], compare_document: ['baseBytes'],
   build_comparison_document: ['baseBytes', 'revisedBytes'], build_merge_draft: ['baseBytes', 'otherBytes', 'mainBytes'] }
 
-const NOTHING = () => ({ sections: [], frames: [], ends: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, beside: noneBeside() })
+const NOTHING = () => ({ sections: [], frames: [], ends: [], gaps: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, beside: noneBeside() })
 
 /** The host's executor with both directions applied. Commands sent while a file is being reworded go after it, in order. */
 export function withEngineShape({ executeCommand, dispose }) {
@@ -918,7 +940,9 @@ export function withEngineShape({ executeCommand, dispose }) {
     let bytes, refusal
     try {
       bytes = await restoreFromEngine(result.bytes, exporting, revisionMarks, changed)
+      const lost = exporting.gapLost
       if (changed.size) refusal = await (await guard()).recheckRewritten(result, bytes, changed)
+      if (!refusal && lost) refusal = await (await guard()).refusedWithCopy({ ...result, bytes }, { checked: true })
     } catch (error) {
       console.warn('[docx-shape] not saved:', error)
       refusal = await (await guard()).refusedWithCopy(result, { checked: true })
@@ -937,10 +961,12 @@ export function withEngineShape({ executeCommand, dispose }) {
         const next = { ...params }
         files.forEach((key, i) => { next[key] = shaped[i].bytes })
         const states = shaped.map(s => s.state).filter(Boolean)
+        // Only the file that is being edited is held to its gaps, not one it is compared with or made from.
+        if (action !== 'load_document') for (const s of states) s.gaps = s.gaps.map(([name]) => [name, []])
         // A comparison against an older version keeps the open document, and so what its export needs.
         if (action === 'compare_document') states.push(state)
         result = run(action, files.length ? next : params, callOpts, files.length ? {
-          sections: states.flatMap(s => s.sections), frames: states.flatMap(s => s.frames), ends: states.flatMap(s => s.ends), changes: new Set(states.flatMap(s => [...s.changes])), pictures: states.reduce((n, s) => n + s.pictures, 0), known: states.some(s => s.known), formatted: states.some(s => s.formatted),
+          sections: states.flatMap(s => s.sections), frames: states.flatMap(s => s.frames), ends: states.flatMap(s => s.ends), gaps: states.flatMap(s => s.gaps), changes: new Set(states.flatMap(s => [...s.changes])), pictures: states.reduce((n, s) => n + s.pictures, 0), known: states.some(s => s.known), formatted: states.some(s => s.formatted),
           nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), beside: noneBeside(states.map(s => s.beside)),
           mode: action === 'compare_document' ? state.mode : states[0]?.mode || '',
         } : blank)
