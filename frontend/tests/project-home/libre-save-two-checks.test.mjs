@@ -358,6 +358,134 @@ test('a second copy because the first was changed elsewhere: both are named', as
   assert.equal(vm.savedCopyName, '合同 (副本) (1).docx')
 })
 
+// The engine dies and the file is opened again: what was typed next belongs to that new load, not to the old copy.
+function crashable(vm) {
+  vm.remountEditor = async () => { vm.executor.dispose(); vm.executor = null }
+  return () => {
+    let receive
+    vm.executor = createRelayExecutor({ subscribe: fn => { receive = fn; return () => {} }, send: async msg => {
+      const result = msg.action === 'get_doc_kind' ? { success: true, kind: 'writer', settled: true }
+        : msg.action === 'export_document' ? { success: true, bytes: await docx(GOOD) } : { success: true }
+      queueMicrotask(() => receive({ __lo: 'lo-relay', type: 'result', reqId: msg.reqId, result }))
+    } })
+  }
+}
+const second = () => JSON.stringify({ code: 0, textLoss: { first: true, copy: { fileId: 9, name: '合同 (副本) (1).docx' }, differences: [] } })
+
+test('the engine crashes after a save to a copy: the reloaded file is not said to be saved, the next edit is saved and its own copy named', async () => {
+  let answer = later
+  const { vm, uploads } = editable(() => answer())
+  const restart = crashable(vm)
+  await vm.autoSave()
+  assert.equal(vm.savedCopyName, COPY)
+  await vm.onGuestProcessGone('crashed')
+  assert.deepEqual([vm.dirty, vm.savedCopyName, vm.textLossCopyName], [false, '', ''])
+  assert.deepEqual([vm._engineRenewal.copyName, vm._engineRenewal.unsaved], [COPY, false], 'the recovery notice says where the edits are')
+  restart(); answer = second
+  vm.type()
+  assert.equal(bar(vm), 'editor.status.pendingSave')
+  await vm.autoSave()
+  assert.equal(uploads.length, 2)
+  assert.equal(vm.textLossCopyName, '合同 (副本) (1).docx'); assert.equal(vm.savedCopyName, '合同 (副本) (1).docx')
+})
+
+// #3071 review A: an upload that ends after the crash writes nothing into the reopened document's state.
+const noCopy = () => { throw Object.assign(new Error('HTTP 409'), { status: 409, contentChanged: true, copy: { name: COPY } }) }
+const down = () => { throw Object.assign(new Error('HTTP 503'), { status: 503, backendUnavailable: true }) }
+const ends = { 'saved to a copy': [() => later(true), true], 'saved to the file': [fine, false], 'kept as a copy (changed on disk)': [noCopy, true],
+  'refused, no copy made': [refused, false], 'server unreachable': [down, false] }
+for (const [how, [outcome, named]] of Object.entries(ends)) {
+  test('the engine crashes while a save is on its way, which then ends: ' + how, async () => {
+    for (const shown of [false, true]) for (const typed of [false, true]) {
+      let release, answer = () => new Promise((resolve, reject) => { release = () => { try { resolve(outcome()) } catch (e) { reject(e) } } })
+      const { vm, uploads } = editable(() => answer())
+      vm.engineNotice = ''
+      const restart = crashable(vm)
+      const saving = vm.autoSave()
+      while (!release) await new Promise(resolve => setImmediate(resolve))
+      await vm.onGuestProcessGone('crashed')
+      const renewal = vm._engineRenewal
+      assert.equal(renewal.unsaved, true, 'not known yet whether the last edits were written')
+      restart(); vm.statusKey = 'ready'
+      if (shown) { vm._engineRenewal = null; vm.engineNotice = 'recovered' } // the recovery notice is already on screen
+      if (typed) vm.type()
+      const session = vm._lastSavedAt
+      release(); await saving
+      assert.equal(vm.statusKey, 'ready', 'the reopened document did not fail to save')
+      assert.equal(bar(vm), typed ? 'editor.status.pendingSave' : bar(Object.assign(Object.create(vm), { dirty: false })))
+      assert.deepEqual([vm.savedCopyName, vm.textLossCopyName, vm.diskConflictCopyName, vm.inputError], ['', '', '', ''], 'nothing is said about the text on screen')
+      assert.deepEqual([vm.dirty, !!vm._savePaused, vm.localSaveReason, vm.diskConflictNotKept, vm.saving], [typed, false, null, false, false])
+      assert.equal(vm._lastSavedAt, session)
+      const line = 'editor.engineCopyKept' + JSON.stringify({ name: COPY })
+      if (shown) assert.equal(vm.engineNotice, named ? 'recovered ' + line : 'recovered')
+      else assert.equal(renewal.copyName, named ? COPY : '', 'the recovery notice names the copy that holds the earlier edits')
+      answer = second
+      if (!typed) vm.type()
+      assert.ok(vm._saveTimer, 'the ordinary autosave is scheduled')
+      await vm.autoSave()
+      assert.equal(uploads.length, 2); assert.equal(vm.savedCopyName, '合同 (副本) (1).docx')
+    }
+  })
+}
+
+test('the engine crashes while the document is being exported: the next edit is saved as usual', async () => {
+  const { vm, uploads } = editable(second)
+  const restart = crashable(vm)
+  let stop
+  vm.executor = { dispose() { stop(Object.assign(new Error('disposed'), { code: 'EDITOR_DISPOSED' })) },
+    executeCommand: () => new Promise((_, reject) => { stop = reject }) }
+  const saving = vm.autoSave()
+  while (!stop) await new Promise(resolve => setImmediate(resolve))
+  await vm.onGuestProcessGone('crashed'); await saving
+  assert.deepEqual([vm.dirty, !!vm._savePaused, uploads.length], [false, false, 0])
+  restart(); vm.statusKey = 'ready'
+  vm.type()
+  assert.ok(vm._saveTimer, 'the ordinary autosave is scheduled')
+  await vm.autoSave()
+  assert.equal(uploads.length, 1); assert.equal(vm.savedCopyName, '合同 (副本) (1).docx')
+})
+
+// #3071 review B
+test('the engine crashes after no copy could be made: the failure is over and the next edit is saved as usual', async () => {
+  let answer = refused
+  const { vm, uploads } = editable(() => answer())
+  vm.saveRetryAllowed = () => true
+  const restart = crashable(vm)
+  await vm.autoSave()
+  assert.deepEqual([vm._savePaused, vm.localSaveReason, !!vm._saveRetryTimer], [true, 'TEXT_LOSS_NOT_KEPT', true])
+  await vm.onGuestProcessGone('crashed')
+  assert.equal(vm._engineRenewal.unsaved, true, 'the recovery notice says the edits are gone')
+  assert.deepEqual([vm._savePaused, vm.localSaveReason, vm.diskConflictNotKept, vm._saveRetryKind, vm._saveRetryTimer, vm.saveRetryDelaySec],
+    [false, null, false, null, null, 0])
+  restart(); vm.statusKey = 'ready'; answer = second
+  vm.type()
+  assert.equal(bar(vm), 'editor.status.pendingSave')
+  assert.ok(vm._saveTimer, 'the ordinary autosave is scheduled')
+  await vm.autoSave()
+  assert.equal(uploads.length, 2); assert.equal(vm.savedCopyName, '合同 (副本) (1).docx')
+})
+
+// A late "saved" must not become the reopened document's base: its next save would write over these edits unseen.
+test('the engine crashes while a save is on its way: its hash does not become the base of the reopened document', async () => {
+  for (const crash of [false, true]) {
+    const { vm } = editable(fine)
+    const restart = crashable(vm)
+    vm.uploadBytes = options.methods.uploadBytes
+    vm._diskBase = { fileId: 7, sha: 'before' }
+    let xhr
+    const real = globalThis.XMLHttpRequest
+    globalThis.XMLHttpRequest = class { constructor() { xhr = this } open() {} setRequestHeader() {} send() {} }
+    try {
+      const sent = vm.uploadBytes('/upload/7', new Uint8Array([1]), 'a.docx')
+      while (!xhr) await new Promise(resolve => setImmediate(resolve))
+      if (crash) { await vm.onGuestProcessGone('crashed'); restart() }
+      Object.assign(xhr, { status: 200, response: JSON.stringify({ code: 0, sha256: 'after' }) }); xhr.onload()
+      await sent
+      assert.equal(vm._diskBase.sha, crash ? 'before' : 'after')
+    } finally { globalThis.XMLHttpRequest = real }
+  }
+})
+
 test('a save that reaches the file itself ends the copy state', async () => {
   let answer = later
   const { vm } = editable(() => answer())
