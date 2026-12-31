@@ -10,6 +10,7 @@ import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.*;
 import java.nio.file.*;
@@ -333,6 +334,26 @@ class CloudBackupCopyTest extends DesktopBackupFixture {
             assertTrue(copied().isEmpty());
             copies.whileCopying = path -> {};
             assertEquals(0, copier.copyNew());
+        } finally { pool.shutdownNow(); }
+    }
+
+    /** Otherwise support restores the file while its copy goes, and nobody notices before the next comparison. */
+    @Test void removingWaitsForARestoreInProgressAndThenKeepsTheCopy() throws Exception {
+        Desktop desktop = new Desktop(1);
+        Set<String> all = copyAll(desktop);
+        desktop.lose(1); desktop.minutes(1);
+        days(29);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<Integer> removing = new TransactionTemplate(manager).execute(status -> {
+                service.restoreDeleted(desktop.userId, null, null);
+                Future<Integer> started = pool.submit(copier::removeDue);
+                assertThrows(TimeoutException.class, () -> started.get(500, TimeUnit.MILLISECONDS), "must wait for the owner's row");
+                assertEquals(all, copied(), "nothing may go before the restore is decided");
+                return started;
+            });
+            assertEquals(0, removing.get(10, TimeUnit.SECONDS));
+            assertEquals(all, copied());
         } finally { pool.shutdownNow(); }
     }
 
