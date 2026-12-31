@@ -472,9 +472,9 @@
   const yuanText = (n) => '¥' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   /** 初稿报价合计是否高于公告写的最高限价或预算。 */
-  function overCeiling(review) {
-    if (!review || !review.ceiling || !review.quoteTotal) return false;
-    return Number(String(review.quoteTotal).replace(/[^0-9.]/g, '')) > review.ceiling;
+  function overCeiling(review, ceiling) {
+    if (!review || !ceiling || !review.quoteTotal) return false;
+    return Number(String(review.quoteTotal).replace(/[^0-9.]/g, '')) > ceiling;
   }
 
   /** 报价是不是一个确定的总价：每项都是固定金额，说明里也没有计时、风险或另行收费。 */
@@ -490,9 +490,11 @@
     const r = review || {};
     const found = Array.isArray(r.ceilingFound) ? r.ceilingFound : [];
     const out = [];
-    if (r.quoteTotal && (r.ceilingUnsure || (r.quoteLoose && r.ceiling))) {
+    if (!r.quoteLoose && overCeiling(r, r.ceilingShared)) {
+      out.push(['panel.review.overShared', { total: r.quoteTotal, limit: yuanText(r.ceilingShared) }, true]);
+    } else if (r.quoteTotal && (r.ceilingUnsure || (r.quoteLoose && r.ceiling))) {
       out.push(['panel.review.limitUnsure', { total: r.quoteTotal, list: found.join('；') }, false]);
-    } else if (overCeiling(r)) {
+    } else if (overCeiling(r, r.ceiling)) {
       out.push([r.ceilingKind === 'budget' ? 'panel.review.overBudget' : 'panel.review.overLimit', { total: r.quoteTotal, limit: yuanText(r.ceiling) }, true]);
     }
     if (r.quotePending) out.push(['panel.review.quotePending', {}, true]);

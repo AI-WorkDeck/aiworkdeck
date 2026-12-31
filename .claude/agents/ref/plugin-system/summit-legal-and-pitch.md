@@ -12,9 +12,9 @@
 
 **投标与提案 0.3.1：案源到初稿一次点击（dev-board#2934）**：面板 `web/{leads-core,auto-bid,pitch-core,panel}.js`，宿主标讯通道 `service/bidleads/*` + `PluginBidLeadsController`。改这条路时守住：
 - **先见价格再扣费**：搜索和读正文都带 `priceShown` + `connectionRevision`，价格或账户对不上就重新给价；AI 与插件 JAR 从 `HostServiceRegistry` 调 `bidLeads.search/detail` 一律拒绝（没有界面给人看价）。没有结果、没有正文也收费，两句提示都在价格旁。付款一律沿用外层 `PaidCallScope` 里核对过的账户（`payFor`），不在中途重新取当前账户。
-- **收过一次不再收**：`bidLeadProjects[leadId]` 记 `noBody` 或 `noticePath`，待办记录 `pendingAutoBid` 只有一条、会被别的标讯占用，不能只靠它。
+- **收过一次不再收**：`bidLeadProjects[leadId]` 记 `noBody` 或 `noticePath`，待办记录 `pendingAutoBid` 只有一条、会被别的标讯占用，不能只靠它。从它继承稿子记录（`generatedDraft`、`autoDraft`）前要核对 `projectId` 相同。
 - **有没有正文看内容，不看字数**（`leadsCore.hasNoticeBody`）：去掉网址、标题和「详见附件」一类指路话后什么都不剩的才算没有，不归档、不出稿；律师放入招标文件后接着写。拿不准的一律放行，内容不足 150 字由 `isShortNotice` 提醒「这条公告正文很短」。
-- **限价只在一种情况下比**（`leadsCore.priceCeiling` + `pitchCore.isFixedQuote`）：只有一个限价（没有限价才看预算），单位和口径都清楚，报价也是一个固定总价。多包件、多个限价、费率、按年或单价、固定加风险代理等一律 `unsure`：不比、不改报价，把 `found` 里的原文全部列出来请律师核对。`plainTotal` 是白名单写法，遇到新写法应当落到 `unsure`，不要再为某一种写法补判断。数字来自预算的只叫「预算」。确实超了时 `generate` 收到 `quoteLimit`，稿子里报价全部写「【待定】」、报价说明留空，面板和内部核对清单（共用 `core.quoteWarnings`）写明说明没有放进稿子，结果卡片不写合计。
+- **限价只在一种情况下比**（`leadsCore.priceCeiling` + `pitchCore.isFixedQuote`）：只有一个限价（没有限价才看预算），单位和口径都清楚，报价也是一个固定总价。多包件、多个限价、费率、按年或单价、固定加风险代理等一律 `unsure`：不比、不改报价，把 `found` 里的原文全部列出来请律师核对。`plainTotal` 是白名单写法，遇到新写法应当落到 `unsure`，不要再为某一种写法补判断。千位逗号同理：全角逗号只在整串都是标准千位写法、后面紧跟货币单位、句末标点或结尾时才合并；逗号后面又是数字而分不清的（「20，180日历天」「20，0000」），由 `commaUnclear` 落到 `unsure`，既不能读成别的数，也不能丢掉不提示。唯一的例外是 `shared`：分了多个包组、但每处最高限价都是同一个清楚的数（不看预算；有费率、风险代理的不算），报价是固定总价且高过它，就照样留【待定】，提示 `panel.review.overShared` 请律师核对是单个包组的限价还是总价；没高过仍按 `unsure` 列原文。公告只写了预算、正式招标文件才写同一个限价的，也用这条；公告提过费率或风险代理（`rated`）的不用。数字来自预算的只叫「预算」。确实超了时 `generate` 收到 `quoteLimit`，稿子里报价全部写「【待定】」、报价说明留空，面板和内部核对清单（共用 `core.quoteWarnings`）写明说明没有放进稿子，结果卡片不写合计。
 - **联系人不落盘**：`BidLeadContactScrubber` 在后端清掉电话、手机、邮箱和联系人后才给插件；单位名称不动。
 - **按钮按下先 `window.parent.focus()`**：宿主建项目前要确认律师刚点过面板（`PluginPane.vue` 的 `userJustActedHere`，看焦点是不是刚移进来）。焦点一直留在面板里时，刚点过页签再点「准备投标」会被拒；先还焦点，浏览器随后把焦点移回来。宿主的校验没有放宽。
 - **切进新项目后没做成**：读回上次搜到的列表用 `searchLeads('cache')`，绝不付费；缓存键不分关键词先后。
