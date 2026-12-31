@@ -61,7 +61,7 @@ async function looks(bytes) {
   const xml = await part('document')
   const signs = inner => [...inner.matchAll(/<w:r>(?:<w:rPr>((?:(?!<\/w:rPr>)[^])*)<\/w:rPr>)?((?:(?!<\/w:r>)[^])*)<\/w:r>/g)].map(([, own = '', run]) => {
     const font = own.match(/ w:ascii="(Symbol|Wingdings)"/)?.[1] || ''
-    return run.replace(/<w:sym w:font="(\w+)" w:char="(\w+)"\/>/g, (_, f, c) => `${f}:${c.toUpperCase()} `).replace(/<[^>]*>/g, '').replace(/[\uf000-\uf0ff]/g, c => `${font}:${c.charCodeAt(0).toString(16).toUpperCase()} `).replace(/^[a-z]$/, c => `${font}:${c}`)
+    return [...run.matchAll(/<w:sym w:font="(\w+)" w:char="(\w+)"\/>|>([^<]+)/g)].map(([, f, c, text]) => text ?? `${f}:${c.toUpperCase()} `).join('').replace(/[\uf000-\uf0ff]/g, c => `${font}:${c.charCodeAt(0).toString(16).toUpperCase()} `).replace(/^[a-z]$/, c => `${font}:${c}`)
   }).join('')
   return {
     boxes: [...xml.matchAll(/<wps:wsp>((?:(?!<\/wps:wsp>)[^])*)/g)].map(([, box]) => {
