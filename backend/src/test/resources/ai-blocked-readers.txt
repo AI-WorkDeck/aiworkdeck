@@ -147,7 +147,7 @@ SaveConflictGuard 2
 PendingMergeStore 1
 PendingOfficeDraftStore 5
 ProjectFileCleanCopyService 1
-ProjectFileContentService 9
+ProjectFileContentService 10
 ProjectFilePdfLocateController 1
 ProjectFilePdfService 3
 ProjectObjectTransferService 5
