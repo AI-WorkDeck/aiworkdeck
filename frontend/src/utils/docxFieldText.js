@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import JSZip from 'jszip'
 import { REPEATED } from './docxStuckLink.js'
+import { uncountedNames } from './docxFieldNames.js'
 
 // Word fields the user has not touched keep the words of the file, on screen and
 // in the saved file (dev-board#3118).
@@ -41,13 +42,15 @@ function portable(xml) {
   return depth === 0 && least >= -1 && starts === 0
 }
 
-export function holdFieldText(xml, name) {
+/** `sequences`, when given, receives the code of every numbering (SEQ). */
+export function holdFieldText(xml, name, sequences) {
   if (!/<w:(?:fldChar|fldSimple)\b/.test(xml)) return xml
   const comment = name === 'word/comments.xml', open = [], edits = []
   // Text between `from` and `to` is a field's result; `where` is just inside its first code element with more than spaces.
   const decide = ({ code, where, start, inner, separate }, end) => {
     if (where < 0) return
     const type = (code.trim().match(/^(?:=|[^\s\\"=]+)/)?.[0] || '').toUpperCase()
+    if (type === 'SEQ') sequences?.push(code)
     const deleted = xml.startsWith('<w:delInstrText', start.at)
     const carry = (to, kind) => {
       const data = xml.slice(start.at, to)
@@ -117,13 +120,16 @@ async function rewriteParts(zip, bytes, rewrite) {
   return changed ? zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }) : bytes
 }
 
-/** The bytes for the editor. The very same bytes when there is nothing to hold, or the file is not a docx. */
-export async function holdFields(bytes) {
+/** The bytes for the editor. The very same bytes when there is nothing to hold, or the file is not a docx. `opening.fixedNumbers` gets the names of the numberings F9 must leave alone. */
+export async function holdFields(bytes, opening = {}) {
   const head = bytes instanceof ArrayBuffer ? new Uint8Array(bytes, 0, Math.min(2, bytes.byteLength)) : bytes
   if (head?.[0] !== 0x50 || head?.[1] !== 0x4b) return bytes
   try {
     const zip = await JSZip.loadAsync(bytes)
-    return zip.file('word/document.xml') ? await rewriteParts(zip, bytes, holdFieldText) : bytes
+    if (!zip.file('word/document.xml')) return bytes
+    const sequences = [], held = await rewriteParts(zip, bytes, (xml, name) => holdFieldText(xml, name, sequences))
+    opening.fixedNumbers = uncountedNames(sequences)
+    return held
   } catch (error) {
     console.warn('[docx-fields] Opening without holding field texts:', error)
     return bytes
