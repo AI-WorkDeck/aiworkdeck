@@ -4,7 +4,7 @@
 // Symbols that come from a font of pictures, Wingdings or Symbol (dev-board#3200): the □ of 「□ 是 □ 否」 and notes with a
 // sign of their own. Text typed beside one must stay readable in Word, and the sign of a note must keep its font. Through the
 // host's own relay, in the real engine; every file is saved three times over and must say the same each time.
-//   node tests/lowa-e2e/docx-symbol-fonts.mjs
+//   node tests/lowa-e2e/docx-symbol-fonts.mjs [pattern of case names]
 // Env: LOWA_DIST_DIR, LOWA_ENGINE_DIR, LOWA_E2E_PORT, PUPPETEER_EXECUTABLE_PATH (see _boot.mjs); LOWA_E2E_OUT keeps the files.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -41,7 +41,7 @@ const noted = (mark, { properties, kind = 'footnote', alone = false, inNote = ma
 async function looks(bytes) {
   const zip = await JSZip.loadAsync(bytes), part = async name => (await zip.file(`word/${name}.xml`)?.async('string')) || ''
   const PICTURES = /^(?:Symbol|Webdings|Wingdings(?: [23])?)$/
-  const signs = inner => [...inner.matchAll(/<w:r>(?:<w:rPr>((?:(?!<\/w:rPr>)[^])*)<\/w:rPr>)?((?:(?!<\/w:r>)[^])*)<\/w:r>/g)].map(([, own = '', run]) => {
+  const signs = inner => [...inner.matchAll(/<w:del [^>]*[^/]>(?:(?!<\/w:del>)[^])*<\/w:del>|<w:r>(?:<w:rPr>((?:(?!<\/w:rPr>)[^])*)<\/w:rPr>)?((?:(?!<\/w:r>)[^])*)<\/w:r>/g)].map(([, own = '', run = '']) => {
     const fonts = own.split('<w:rPrChange')[0].match(/<w:rFonts [^>]*>/)?.[0] || '', named = kind => (fonts.match(new RegExp(` w:${kind}="([^"]*)"`)) || [])[1] || ''
     const shown = c => { const f = named(c >= '\u2e80' && !/[\uf000-\uf0ff]/.test(c) ? 'eastAsia' : 'ascii'); return c === ' ' || !PICTURES.test(f) ? c : `<${f} ${/[\uf000-\uf0ff]/.test(c) ? c.charCodeAt(0).toString(16).toUpperCase() : c}>` }
     return [...run.matchAll(/<w:sym w:font="([^"]+)" w:char="(\w+)"\/>|<w:t(?: [^>]*)?>([^<]+)/g)].map(([, f, c, text]) => text ? [...text].map(shown).join('') : `<${f} ${c.toUpperCase()}>`).join('')
@@ -146,7 +146,7 @@ try {
   }
   for (const [name, [body, parts, steps, expected]] of [...Object.entries(NOTES).map(([name, [body, parts, expected]]) => [name, [body, parts, [], expected]]), ...Object.entries(TYPED),
     ['the user gives a sign another font', [...noted(sym), [['probe_js', { code: `xModel.getFootnotes().getByIndex(0).getAnchor().setPropertyValue('CharFontName', 'Wingdings')` }]], { text: '正文<Wingdings F0A7>末段', notes: '<Wingdings F0A7> 注文' }]]]) {
-    if (process.argv[2] && !name.includes(process.argv[2])) continue
+    if (process.argv[2] && !new RegExp(process.argv[2]).test(name)) continue
     try {
       let bytes = await docx(body, parts || undefined)
       for (let round = 1; round <= 3; round++) {
