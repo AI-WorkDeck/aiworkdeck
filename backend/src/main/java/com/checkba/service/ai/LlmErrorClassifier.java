@@ -353,11 +353,37 @@ public final class LlmErrorClassifier {
 
     private static final java.util.regex.Pattern SERVICE_UNAVAILABLE_ERROR =
             java.util.regex.Pattern.compile("\"error\"\\s*:\\s*\"service_unavailable\"", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern USAGE_PENDING_ERROR =
+            java.util.regex.Pattern.compile("\"error\"\\s*:\\s*\"usage_pending\"", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern ALREADY_SUBMITTED_ERROR =
+            java.util.regex.Pattern.compile("\"error\"\\s*:\\s*\"request_already_submitted\"", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Failures guaranteed to have happened before the request ever reached the gateway (offline, DNS failure,
+     * connection refused, no route, TLS handshake failure, or TCP connect timeout).
+     */
+    public static boolean isUnsentConnectionFailure(Throwable err) {
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof java.net.UnknownHostException
+                    || t instanceof java.net.ConnectException
+                    || t instanceof java.net.NoRouteToHostException
+                    || t instanceof javax.net.ssl.SSLHandshakeException) {
+                return true;
+            }
+            String msg = t.getMessage();
+            if (msg != null) {
+                if (msg.contains("云端不可达")) return true;
+                if (msg.toLowerCase(Locale.ROOT).contains("connect timed out")) return true;
+            }
+        }
+        return false;
+    }
 
     /**
      * Our website gateway returned an uncertain outcome where the request may already have been accepted and processed
-     * (dev-board#3172): HTTP 409 with JSON {@code "error":"service_unavailable"} from nginx fallback, or legacy nginx
-     * HTML {@code 405 Not Allowed} on POST. Other providers' 409 responses and own-AI accounts return false.
+     * (dev-board#3172): HTTP 409 ({@code service_unavailable} or {@code request_already_submitted}), HTTP 503
+     * ({@code usage_pending} or unfinished-response {@code service_unavailable}), or legacy nginx HTML
+     * {@code 405 Not Allowed} on POST. Other providers' 409/503 responses and own-AI accounts return false.
      */
     public static boolean isGatewayUncertainOutcome(Throwable err) {
         if (findOwnAi(err) != null) return false;
@@ -369,9 +395,52 @@ public final class LlmErrorClassifier {
         return false;
     }
 
+    /**
+     * For requests sent through our website gateway (dev-board#3172), failures where the request may already have
+     * been accepted before failing: timeout, disconnect / mid-stream cut, 502/504, 408, usage_pending /
+     * unfinished 503, and gateway 409/405. Unsent failures (offline, DNS, connect refused, no route, TLS handshake,
+     * connect timed out) return false so the user still receives the network-check notice.
+     */
+    public static boolean isWebsiteGatewayUncertainFailure(Throwable err) {
+        if (err == null || findOwnAi(err) != null) return false;
+        if (isGatewayUncertainOutcome(err)) return true;
+        if (isUnsentConnectionFailure(err)) return false;
+        if (emptyAnswer(err) != null) return false;
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof com.checkba.service.account.AccountException
+                    || t instanceof ChatModelFactory.ModelNotConfiguredException
+                    || t instanceof ChatModelFactory.RegionNotAllowedException) {
+                return false;
+            }
+            if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http) {
+                int code = http.code();
+                return code == 502 || code == 504 || code == 408
+                        || isGatewayUncertainStatus(code, http.getMessage());
+            }
+        }
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof java.net.SocketTimeoutException
+                    || t instanceof java.util.concurrent.TimeoutException
+                    || t instanceof java.io.InterruptedIOException
+                    || t instanceof java.io.IOException) {
+                return true;
+            }
+        }
+        return classify(err) == Kind.TRANSIENT;
+    }
+
     static boolean isGatewayUncertainStatus(int code, String body) {
         if (body == null) return false;
-        if (code == 409) return SERVICE_UNAVAILABLE_ERROR.matcher(body).find();
+        if (code == 409) {
+            return SERVICE_UNAVAILABLE_ERROR.matcher(body).find()
+                    || ALREADY_SUBMITTED_ERROR.matcher(body).find();
+        }
+        if (code == 503) {
+            if (USAGE_PENDING_ERROR.matcher(body).find()) return true;
+            String b = body.toLowerCase(Locale.ROOT);
+            return SERVICE_UNAVAILABLE_ERROR.matcher(body).find()
+                    && (b.contains("may already have been processed") || b.contains("did not finish responding"));
+        }
         if (code == 405) {
             String b = body.toLowerCase(Locale.ROOT);
             return b.contains("405 not allowed") && (b.contains("<html") || b.contains("nginx"));
@@ -381,14 +450,14 @@ public final class LlmErrorClassifier {
 
     /**
      * Surely nothing was charged for this failed request: it never left, or was refused before a model ran. False when in doubt
-     * (a timeout, a broken connection, a gateway error, or our website gateway's uncertain 409/405), because the model may have
+     * (a timeout, a broken connection, a gateway error, or our website gateway's uncertain 503/409/405), because the model may have
      * answered all the same (dev-board#3010, dev-board#3172).
      */
     public static boolean isSurelyUncharged(Throwable err) {
         for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
             if (t instanceof com.checkba.service.account.AccountException || t instanceof ChatModelFactory.RegionNotAllowedException) return true;
             if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http)
-                return http.code() == 503
+                return (http.code() == 503 && !isGatewayUncertainStatus(http.code(), http.getMessage()))
                         || (http.code() >= 400 && http.code() < 500 && http.code() != 408
                                 && !isGatewayUncertainStatus(http.code(), http.getMessage()));
         }

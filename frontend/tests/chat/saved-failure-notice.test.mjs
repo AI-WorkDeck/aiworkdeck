@@ -119,3 +119,20 @@ test('gateway 409 uncertain outcome: warns about possible repeat charge, lets us
   // Another provider's 409 still carries [AI_NOTICE:unknown] from the backend and keeps generic wording.
   assert.equal(toUserMessage('Stream Error: {"error":"conflict"} [AI_NOTICE:unknown]', { partial: false }).key, 'unknown')
 })
+
+// dev-board#3172 Item 11: mid-stream cut (partial=true) on website gateway must still show requestOutcomeUncertain
+// rather than falling back to streamInterrupted, while direct channel unknown/terminated keeps streamInterrupted.
+test('gateway mid-stream cut (partial=true) preserves requestOutcomeUncertain notice', () => {
+  const cut = toUserMessage(
+    'Stream Error: Connection reset [AI_NOTICE:requestOutcomeUncertain]',
+    { partial: true },
+  )
+  assert.equal(cut.key, 'requestOutcomeUncertain')
+  assert.equal(cut.action, 'retry')
+  assert.doesNotMatch(cut.detail, /AI_NOTICE/)
+  // Direct channel mid-stream cut without requestOutcomeUncertain keeps streamInterrupted
+  assert.equal(
+    toUserMessage('Stream Error: Connection reset [AI_NOTICE:unknown]', { partial: true }).key,
+    'streamInterrupted',
+  )
+})

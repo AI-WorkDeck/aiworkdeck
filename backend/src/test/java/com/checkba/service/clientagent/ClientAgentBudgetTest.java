@@ -974,5 +974,25 @@ class ClientAgentBudgetTest {
         assertEquals("ESCALATED", ask(client).get("outcome"));
         assertEquals(List.of(MAIN), host.asked);
         assertEquals(0, row(client).getUsedMicros(), "other provider 409 stays uncharged");
+
+        // dev-board#3172 Item 12: gateway 503 usage_pending, 503 unfinished, and 409 request_already_submitted
+        // may have been charged and MUST count toward monthly budget; connect-refused 503 stays uncharged.
+        for (AnswerHost.RawReply uncertain : List.of(
+                new AnswerHost.RawReply(503, "application/json", "{\"error\":\"usage_pending\",\"message\":\"Usage is still being settled\"}"),
+                new AnswerHost.RawReply(503, "application/json", "{\"error\":\"service_unavailable\",\"message\":\"The service did not finish responding; your request may already have been processed.\"}"),
+                new AnswerHost.RawReply(409, "application/json", "{\"error\":\"request_already_submitted\",\"message\":\"Request already submitted\"}"))) {
+            host.asked.clear();
+            host.does.put(MAIN, uncertain);
+            used(client, 0);
+            ask(client);
+            assertTrue(row(client).getUsedMicros() > 0, "uncertain gateway response must count toward budget: " + uncertain);
+        }
+
+        host.asked.clear();
+        host.does.put(MAIN, new AnswerHost.RawReply(503, "application/json",
+                "{\"error\":\"service_unavailable\",\"message\":\"AI service is temporarily unavailable. Please try again later.\"}"));
+        used(client, 0);
+        ask(client);
+        assertEquals(SECOND_COST, row(client).getUsedMicros(), "connect-refused 503.json stays uncharged for first model");
     }
 }
