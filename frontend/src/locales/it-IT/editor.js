@@ -121,7 +121,7 @@ export default {
   "revisionsNotShown": "Alcune revisioni di questo file non sono state visualizzate. Il testo eliminato o aggiunto può apparire sullo schermo come testo normale. Fare riferimento a quanto visualizzato in Word o WPS.",
   "openLoss": {
     "kinds": "Questo file contiene elementi che l’editor non può mantenere: {kinds}.",
-    "kind": { "text": "testo", "revision": "revisioni", "comment": "commenti", "link": "collegamenti", "picture": "immagini o disegni" },
+    "kind": { "text": "testo", "revision": "revisioni", "comment": "commenti", "link": "collegamenti", "picture": "immagini o disegni", "toc": "numeri di capitolo nell'indice generale" },
     "joiner": ", ",
     "deletedMayShow": "Le eliminazioni e gli inserimenti revisionati possono apparire sullo schermo come testo normale.",
     "originalKept": "Il file originale resta invariato.",

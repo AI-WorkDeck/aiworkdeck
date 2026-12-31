@@ -121,7 +121,7 @@ export default {
   "revisionsNotShown": "Không thể hiển thị một số thay đổi được theo dõi trong tệp này. Văn bản đã xóa hoặc thêm có thể trông như văn bản thường trên màn hình. Hãy căn cứ vào nội dung hiển thị trong Word hoặc WPS.",
   "openLoss": {
     "kinds": "Tệp này có các thành phần mà trình soạn thảo không thể giữ lại: {kinds}.",
-    "kind": { "text": "văn bản", "revision": "thay đổi được theo dõi", "comment": "chú thích", "link": "liên kết", "picture": "hình ảnh hoặc hình vẽ" },
+    "kind": { "text": "văn bản", "revision": "thay đổi được theo dõi", "comment": "chú thích", "link": "liên kết", "picture": "hình ảnh hoặc hình vẽ", "toc": "số chương trong mục lục" },
     "joiner": ", ",
     "deletedMayShow": "Nội dung đã xóa hoặc chèn trong thay đổi được theo dõi có thể trông như văn bản thường trên màn hình.",
     "originalKept": "Tệp gốc được giữ nguyên.",

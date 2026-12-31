@@ -121,7 +121,7 @@ export default {
   "revisionsNotShown": "Einige Änderungen aus der Änderungsverfolgung dieser Datei konnten nicht angezeigt werden. Gelöschter oder hinzugefügter Text kann auf dem Bildschirm wie normaler Text aussehen. Maßgeblich ist die Anzeige in Word oder WPS.",
   "openLoss": {
     "kinds": "Diese Datei enthält {kinds}, die der Editor nicht beibehalten kann.",
-    "kind": { "text": "Text", "revision": "Nachverfolgte Änderungen", "comment": "Kommentare", "link": "Links", "picture": "Bilder oder Zeichnungen" },
+    "kind": { "text": "Text", "revision": "Nachverfolgte Änderungen", "comment": "Kommentare", "link": "Links", "picture": "Bilder oder Zeichnungen", "toc": "Kapitelnummern im Inhaltsverzeichnis" },
     "joiner": ", ",
     "deletedMayShow": "Nachverfolgte Löschungen und Einfügungen können auf dem Bildschirm wie normaler Text aussehen.",
     "originalKept": "Die Originaldatei bleibt unverändert.",

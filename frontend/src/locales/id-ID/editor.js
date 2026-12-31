@@ -121,7 +121,7 @@ export default {
   "revisionsNotShown": "Sebagian perubahan terlacak dalam file ini tidak dapat ditampilkan. Teks yang dihapus atau ditambahkan dapat terlihat seperti teks biasa di layar. Jadikan tampilan di Word atau WPS sebagai acuan.",
   "openLoss": {
     "kinds": "File ini berisi elemen yang tidak dapat dipertahankan editor: {kinds}.",
-    "kind": { "text": "teks", "revision": "perubahan terlacak", "comment": "komentar", "link": "tautan", "picture": "gambar atau bentuk" },
+    "kind": { "text": "teks", "revision": "perubahan terlacak", "comment": "komentar", "link": "tautan", "picture": "gambar atau bentuk", "toc": "nomor bab di daftar isi" },
     "joiner": ", ",
     "deletedMayShow": "Penghapusan dan penyisipan terlacak dapat terlihat seperti teks biasa di layar.",
     "originalKept": "File asli tetap seperti semula.",
