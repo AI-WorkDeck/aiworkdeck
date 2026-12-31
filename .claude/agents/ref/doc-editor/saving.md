@@ -5,8 +5,7 @@
 ## DOCX 保存前的 XML 检查（dev-board#2889）
 
 - `zetaOfficeRelay.createRelayExecutor` 是宿主接收 LOWA、原生 Writer 导出结果的共同边界。`export_document` 的字节先经 `utils/docxSaveGuard.js`，按 ZIP 内是否有 `word/document.xml` 判断 DOCX，再交自动保存、手动保存、另存副本及比对稿调用方；不能按名称后缀跳过检查，也不能移到上传之后。其他格式保持原字节。
-- 存盘前后「看得见的内容少没少」由后端 `DocxTextGuard` 比对，少了就只存副本、原文件不动。损失类别（`Loss.kind`）有 text / revision / comment / link / picture / toc，新增类别要同时补 `LibreOfficeEditor.vue` 的 `OPEN_LOSS_KINDS`、`textLossLines()` 和 20 语种的 `openLoss.kind.*`。`toc` 只管一件事：目录指令里的 `\s`（页码带章号）存出来没有了；目录里的字会重算，不逐字比，只有 `\d` 没有 `\s` 不拦，整张目录被删也不拦。页眉页脚的 `w:type` 是规范外的值（如 `odd`）时按会显示处理，因为引擎存盘会丢掉它。
-- `DocxTextGuard` 的 `Places` 补三处只比字看不出的内容：旧式艺术字（`v:textpath` 的 `string`，水印也是）没了算 text；字没少但从表格格子里挪到了表外算 text，只在本次没有编辑时判；旧公式对象（ProgID 以 `Equation` 开头）变成新式公式算 picture，因为对象里的内容读不了，不能说没丢。这些不能报成「没核过」：没核过照旧直接存进原文件。
+- 存盘前后「看得见的内容少没少」由后端 `DocxTextGuard` 比对，少了就只存副本、原文件不动。损失类别（`Loss.kind`）有 text / revision / comment / link / picture / toc，新增类别要同时补 `LibreOfficeEditor.vue` 的 `OPEN_LOSS_KINDS`、`textLossLines()` 和 20 语种的 `openLoss.kind.*`。`toc` 只管一件事：目录指令里的 `\s`（页码带章号）存出来没有了；目录里的字会重算，不逐字比，只有 `\d` 没有 `\s` 不拦，整张目录被删也不拦。页眉页脚的 `w:type` 是规范外的值（如 `odd`）时按会显示处理，因为引擎存盘会丢掉它。公式域（`EQ`：带圈字符、分数、根号等）在 Word 存的文件里没有显示结果，只有代码，比对时按一个公式计数，少了报 `picture`。
 - SAX 流式检查包内 XML；只拒绝引擎写出的核心部件的新损坏（document、footnotes/endnotes、comments、header/footer、styles、numbering、settings、fontTable、内容类型及这些流的关系）。customXml、VML、webSettings 等其他部件异常只记日志。打开文件时记录已坏的核心部件名，不保留源字节；它们不阻止后来保存。基线检查失败/超时则不推测损坏是否新增。正常文件保持字节相同；检查异常、超时或不支持的 DTD/编码只记录日志并沿用原导出。已经证实核心 XML 新增损坏时，修复不成功则返回 `DOCX_INVALID_XML`，不返回可发布字节。
 - 修复只处理两类已验证结构：链接开头 PAGE 域被删除时漏掉的删除结束标记（还必须把错放在域代码前的后续文字放回域后）；以及开元素栈证明次序颠倒、且中间没有内容的相邻 hyperlink/del 结束标记。后者不移动任何内容。其他结构不推测；修复后须重新通过 XML 检查。修复与检查共用 1500 ms 预算，不再设 1 MiB 修复限制；字段匹配限于不重叠的链接片段，闭标签扫描及拼接均向前处理。**存盘前被我们自己还原过域代码的部件例外**：排在最前、不受 1500 ms 限制查完，修复另给一份时间；其余部件照旧受限。
 - **我们自己的还原出错就拒存，并带副本**：域代码还原（检查之前）或打开前改写的还原（检查之后）抛错、写坏部件、弄丢字时，返回 `DOCX_INVALID_XML`，另带 `copy`（`refusedWithCopy`）：引擎写出的完整文件，字都在，去掉我们的全部记号，为引擎改过的写法保持改过的样子。引擎自己写坏的、字已在域代码里而又读不回的，没有副本；原件里就有的（`MACROBUTTON` 的字、随 `awdw` 带回的字、本来就坏的附带部件）不算。我们改写过的部件在看包里其他东西之前单独查完，中途出什么错都不放行；没拿到打开时的底稿时，和引擎刚写出的那份比，域代码里多出字就拒存。要还原的部件读不出来也拒存，不能当作没有。编辑器不上传 `copy`：状态条给「另存副本」并说明（`editor.invalidDocxCopied`），没有 `copy` 时提示（`editor.invalidDocxNoCopy`）请用户先把新打的字复制出来；用户主动保存时再弹一次框，走 `saveInvalidDocxCopy` 下载，带密码的文件照样加密。
@@ -27,6 +26,16 @@
 - 打开期间，受影响文件里的框段落、首字下沉显示成普通段落，存盘后位置复原。
 - **没修的**（由存盘总保护拦）：单元格末段、全文末段、注末段的段末修订标记；`trPr` 里的整行标记（整行删除、格里某段既有 `pPrChange` 又有两截以上文字，如部分加粗或制表符时丢；删掉的字还在修订里）；绑定文档属性的控件。
 - 回归：`tests/lowa-unit/docx-engine-shape.test.mjs`；真引擎 `node tests/lowa-e2e/docx-untouched-text.mjs [名字里的字]`，每个样本测只存盘和改别处一个字再存，`DOCX_SHAPE=off` 应当失败，用来证明样本确实会丢。还原出错与误拦测 `npm run test:lowa-restore-check`：20 份普通合同一份都不能拦，两种弄坏的导出都要拒存并给出能打开的副本。新增写法先加会丢的样本。
+
+## 页眉里的高图片让导出停不下来（dev-board#3164）
+
+- 原因：页眉、页脚里有文字环绕的高图片或形状，正文里又有嵌入型的宽图片或形状。它放不到图片旁边，图片下面剩的高度也不够，引擎就把它推到下一页，下一页页眉一样，于是一直加页。r16、r17 都有，`storeToURL` 不返回，不报错。导出 PDF 同样。
+- 绕法：`unwrapHeaderPictures()`（`office_thread.js`）只在写盘那一刻把环绕改成「不环绕」，锁撤销，写完或失败都改回。docx 把原来的环绕写进图片标题（`awdr:` 加 base64），宿主存盘前由 `utils/docxHeaderWraps.js` 按打开时记下的原文写回，读不回就拒绝保存。docx 导出由 `withoutAiAnchors` 统一包上（`exportInFlight` 记着正在写 docx），PDF 由 `export_pdf` 自己包；新增任何直接调 `storeToURL` 的地方都要包上它。
+- 条件：docx 从宽（两者高度之和超过页高的 0.4 倍，全文一起比），反正会还原。PDF 还原不了，从严（高度之和超过版心高，宽度之和也超过版心宽），由 `headerPicturesInTheWay()` 逐页判断：正文图只和自己那种页、以及往后一直重复的那种页（顺着 `FollowStyle`，左右页各算各的）的页眉页脚比，每一种都放不下才取消环绕；首页专用的页眉只出现一次，不会卡，不动。首页放得下、其余页放不下时，取消后再看正文图是不是就在首页，是就改回来，不提示。
+- PDF 里归不到哪种页的（页面样式读不到、图片认不出在哪个页眉）一律当作会卡：取消环绕并提示，因为另一头是 PDF 根本导不出来。12 种首页、奇偶页、分节的组合在 `docx-header-wrap.mjs` 的「several headers」
+- 页眉里的形状，引擎每页给一个替身，页数变少后旧替身写了不生效也不报错，所以改回时逐个核对。`style.isInUse()` 恒为 false，不能用来挑页面样式。
+- 导出 PDF 时取消过环绕，`export_pdf` 回 `headerPicturesUnwrapped`，编辑器在「已导出 PDF」后面接一句「图片可能盖住文字，请核对 PDF」（`editor.pdfHeaderPicturesNote`）。文件树的转 PDF 走后端程序，与此无关；AI 导出 PDF 目前不带这句。
+- 回归：`tests/lowa-unit/docx-header-wraps.test.mjs`；真引擎 `node tests/lowa-e2e/docx-header-wrap.mjs`，里面有不加绕法就停不下来的反证。
 
 ## 读取不许改动文档（dev-board#3162）
 
@@ -117,6 +126,10 @@ FileTree 移入回收站（单个/批量）前按 `allFiles` 的 parentId 链算
 - 接线：`LibreOfficeEditor.saveDocument` 在 `uploadBytes` 之前调 `stampGeneratorMetadata(u8)`，开关与串从 `GET /api/document/generator/settings` 取一次、`utils/documentGeneratorSetting.js` 按会话缓存（**读失败不入缓存**，后端刚起来那几秒读不到是常态）。打标链路任何异常都退回导出原字节，绝不影响保存。
 - 覆盖边界：lowa-e2e 跑的是 dist 的 editor-main.js，**打标那一步经不过来**——纯函数由 `tests/lowa-unit/docxAppProps.test.mjs` 守，宿主接线由 `tests/project-home/libre-save-generator-stamp.test.mjs` 守（删掉 saveDocument 里那一行即转红），真产物+真引擎回读由 lowa-e2e 组 32 第 5 项守。
 - 后端 POI 落盘路径同口径：`DocumentGeneratorStamp.apply(doc, documentGeneratorSettings)` 一行，已接 SensitiveService / MeetingRecordingService / LitigationTimelineTools / DdExportService(xlsx) / DocumentEditTools(xlsx)。**docx4j 的两条路径（`doc_start_stream` 建空白 docx、DdExportService 的 markdown→docx）没接**——docx4j 不走 POI 的属性 API，且前者随即由编辑器接管保存、自然会被宿主打上。
+
+### 标题、作者、主题的关系类型（dev-board#3197）
+
+引擎存 docx 时把 `_rels/.rels` 里指向 `docProps/core.xml` 的关系类型写成 `officedocument/2006/…/metadata/core-properties`，Word 不认，绑定「文档标题、作者、主题」的内容控件显示成空的（xlsx、pptx 实测写得对）。`createRelayExecutor` 对每份存出件和打开时的基线调 `repairCoreLink()`（`utils/docxAppProps.js`）改成标准的 `package/2006/…`，只动这一个条目，已经对的原字节返回。`window.__loExecutor` 不经过这一层，拿它取存出件的脚本看到的仍是错的。后端 `DocxTextGuard.wrongCoreLink` 再核一次：类型还不对就只存副本，不看基线结论；加密的 docx 读不了，不核。守门：`tests/lowa-unit/core-link.test.mjs`、`SaveConflictCopyTest`、`TextBaselineControllerTest`。
 
 ### AIGC 隐藏标识（dev-board#3049）
 
