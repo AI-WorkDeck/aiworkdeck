@@ -17,7 +17,7 @@ function rig({ hidden = true, crosses = false, collapsed = false, selectable = t
   const range = { setString: (t) => log.push('range.setString:' + t), getText: () => own }
   let anyStory = null
   const realm = vm.createContext({
-    releaseUno() {}, SELECTION_SCAN_PARAS: 40,
+    releaseUno() {}, newTextReadable() {}, SELECTION_SCAN_PARAS: 40,
     finalViewTracked: () => hidden,
     xModel: { getUndoManager: () => ({ enterUndoContext() {}, leaveUndoContext() {} }), getText: () => ({ createTextCursorByRange() { throw Error('IllegalArgumentException') } }) },
     hiddenMarkAfter: (b, s, e, sel, cap) => { log.push(`scan:${sel}:${cap}`); return crosses },
