@@ -232,7 +232,7 @@ function realEdits(h) {
     tableCellOf: () => null,   // dev-board#3097: no table in this fixture
     isCalcDoc: () => false, layoutHidesChanges: () => hidden, setLayoutShowChanges(on) { hidden = !on }, finalViewTracked: () => false, replaceAllIsSingleBlock: () => false, selectVisibly: () => true,
     lockModel() {}, unlockModel() {}, invalidateParaIndex() {}, paraAt: () => hit, anchorRange: () => hit, anchorEditError: () => null,
-    ANCHOR_PREFIX: '__ai_anchor_', finalParagraphTextOf: () => doc.text, rangeCrossesHiddenDeletion: () => false, applyMinimalRedline: () => false,
+    ANCHOR_PREFIX: '__ai_anchor_', finalParagraphTextOf: () => doc.text, rangeCrossesHiddenDeletion: () => false, applyMinimalRedline: () => false, newTextReadable() {},
   })
   vm.runInContext(cut('function recordChangesOn(', '\n}\n') + cut('function writeRangeTracked(', '\n}\n') + cut('function inUndoStep(', '\n}\n') + cut('function writeRangeTrackedStep(', '\n}\n'), h.ctx)
   for (const name of EDITS) {

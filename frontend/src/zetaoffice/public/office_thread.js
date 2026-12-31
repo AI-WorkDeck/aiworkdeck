@@ -1698,7 +1698,7 @@ function writeRangeTrackedStep(range, newText, title, asParagraphs) {
   const txt = String(newText == null ? '' : newText);
   const write = function (r) {
     if (applyMinimalRedline(r, txt, asParagraphs)) return;
-    if (!asParagraphs || !txt.includes('\n')) { r.setString(txt); return; }
+    if (!asParagraphs || !txt.includes('\n')) { r.setString(txt); newTextReadable(r); return; }
     r.setString('');
     r.collapseToEnd();
     insertTextAtCursor(r, txt);
@@ -2640,6 +2640,109 @@ function commentIdOf(f) {
   } catch (e) {}
   return '';
 }
+// A symbol font (Wingdings, Symbol) draws ordinary letters as pictures or Greek (dev-board#3200): the □ of a contract's
+// 「□ 是 □ 否」 often comes from one, and new text takes the font of the character beside it. Word then shows a picture for
+// every character typed. New text therefore gets the font of the nearest ordinary text in its paragraph, unless the
+// user has just chosen the symbol font at this place, or it is a symbol of that font itself (U+F000 to U+F0FF).
+const SYMBOL_FONT = /^\s*(symbol|webdings|wingdings( [23])?|marlett|mt extra|monotype sorts|zapf ?dingbats)\s*$/i;
+const SYMBOL_ONLY = /^[\uF000-\uF0FF\s]+$/;
+const SYMBOL_CHARSET = 10; // com.sun.star.awt.CharSet.SYMBOL
+const FONT_KINDS = ['', 'Asian', 'Complex']; // Latin, Chinese and complex text each have their own font
+const FONT_PARTS = ['CharFontName', 'CharFontStyleName', 'CharFontFamily', 'CharFontCharSet', 'CharFontPitch'];
+const FONT_PROPS = [].concat(...FONT_KINDS.map(function (kind) { return FONT_PARTS.map(function (p) { return p + kind; }); }));
+function fontsOf(range) {   // one [name, style, family, charset, pitch] for each kind
+  let v = [];
+  try { v = Array.from(range.getPropertyValues(FONT_PROPS)); } catch (e) {}
+  if (v.length !== FONT_PROPS.length) v = FONT_PROPS.map(function (p) { try { return range.getPropertyValue(p); } catch (e) { return null; } });
+  return FONT_KINDS.map(function (kind, k) { return v.slice(k * FONT_PARTS.length, (k + 1) * FONT_PARTS.length).map(plainValue); });
+}
+function isSymbolFont(font) { return SYMBOL_FONT.test(String(font[0] || '')) || Number(font[3]) === SYMBOL_CHARSET; }
+function hasSymbolFont(range) { return fontsOf(range).some(isSymbolFont); }
+function setFont(range, k, font) {
+  font.forEach(function (value, i) {
+    if (value == null) return;
+    try { range.setPropertyValue(FONT_PARTS[i] + FONT_KINDS[k], i < 2 ? String(value) : shortAny(Number(value))); } catch (e) { log('setFont ' + FONT_PARTS[i] + ': ' + errStr(e)); }
+  });
+}
+// The user has just given `range` an ordinary font. The engine keeps the character set of the symbol font, and with that
+// every character is saved as a symbol (w:sym) of the new font. Symbols themselves (U+F000 to U+F0FF) stay as they are.
+function plainCharset(range) {
+  if (/[\uF000-\uF0FF]/.test(String(range.getString() || ''))) return;
+  fontsOf(range).forEach(function (font, k) {
+    if (font[0] && !SYMBOL_FONT.test(String(font[0])) && (font[3] == null || Number(font[3]) === SYMBOL_CHARSET)) setFont(range, k, [null, '', 0, 0, 0]);
+  });
+}
+let symbolChosen = null; // a text cursor where the user chose a symbol font to type in; it moves along with the typing
+function noteFontChoice(vc) {
+  releaseUno(symbolChosen);
+  symbolChosen = null;
+  try { if (hasSymbolFont(vc)) symbolChosen = vc.getText().createTextCursorByRange(vc.getStart()); } catch (e) {}
+}
+function symbolChosenAt(vc) {
+  if (!symbolChosen) return false;
+  try { return vc.getText().compareRegionStarts(vc.getStart(), symbolChosen.getStart()) === 0; } catch (e) { return false; } // other text, or a closed document
+}
+function newTextReadable(range) {
+  const text = String(range.getString() || '');
+  if (text && !SYMBOL_ONLY.test(text)) readableFont(range);
+}
+// range: the new text
+function readableFont(range) {
+  const wrong = fontsOf(range).map(function (font, k) { return { k: k, font: font }; }).filter(function (x) { return isSymbolFont(x.font); });
+  if (!wrong.length) return;
+  const near = {};
+  const own = [];
+  try {
+    const story = range.getText(), para = story.createTextCursorByRange(range.getStart());
+    own.push(para);
+    para.gotoStartOfParagraph(false);
+    para.gotoEndOfParagraph(true);
+    const paras = para.createEnumeration(), p = paras.nextElement(), portions = p.createEnumeration();
+    own.push(paras, p, portions);
+    while (portions.hasMoreElements()) {
+      const portion = portions.nextElement();
+      own.push(portion);
+      if (String(portion.getPropertyValue('TextPortionType')) !== 'Text' || !String(portion.getString())) continue;
+      const before = story.compareRegionEnds(portion.getEnd(), range.getStart()) >= 0;
+      if (!before && story.compareRegionStarts(portion.getStart(), range.getEnd()) > 0) continue; // the new text itself
+      const fonts = fontsOf(portion);
+      let found = true;
+      for (const x of wrong) {
+        if (!isSymbolFont(fonts[x.k]) && (before || !near[x.k])) near[x.k] = fonts[x.k];
+        if (!near[x.k]) found = false;
+      }
+      if (!before && found) break;
+    }
+  } catch (e) { log('readableFont: ' + errStr(e)); } finally { releaseUno.apply(null, own); }
+  withRecordChangesOff(function () {
+    for (const x of wrong) {
+      if (!SYMBOL_FONT.test(String(x.font[0] || ''))) { setFont(range, x.k, [null, '', 0, 0, 0]); continue; } // an ordinary font, still marked as symbols
+      if (near[x.k]) { setFont(range, x.k, near[x.k]); continue; }
+      for (const name of FONT_PARTS) try { range.setPropertyToDefault(name + FONT_KINDS[x.k]); } catch (e) {}
+      if (!isSymbolFont(fontsOf(range)[x.k])) continue;
+      try { setFont(range, x.k, fontsOf(xModel.getStyleFamilies().getByName('ParagraphStyles').getByName('Standard'))[x.k]); } catch (e) { log('readableFont: ' + errStr(e)); }
+    }
+  });
+}
+function setCellText(cell, text) {
+  cell.setString(text);
+  if (!text || SYMBOL_ONLY.test(text)) return;
+  const all = cell.createTextCursor();
+  try { all.gotoStart(false); all.gotoEnd(true); readableFont(all); } finally { releaseUno(all); }
+}
+// One piece of new text without a line break, at the cursor
+function putText(vc, text) {
+  const xText = vc.getText();
+  if (SYMBOL_ONLY.test(text) || !hasSymbolFont(vc) || symbolChosenAt(vc)) { xText.insertString(vc, text, false); return; }
+  inUndoStep('输入', function () {
+    const cur = xText.createTextCursorByRange(vc.getEnd());
+    try {
+      xText.insertString(cur, text, true);
+      readableFont(cur);
+      vc.gotoRange(cur.getEnd(), false);
+    } finally { releaseUno(cur); }
+  });
+}
 // A comment's line breaks must become paragraphs (dev-board#3173). The Text argument of
 // InsertAnnotation and the Content property only store a plain string: reading Content back
 // still shows '\n', but the docx writer puts that string in one paragraph and drops the
@@ -2697,7 +2800,7 @@ function insertTextAtCursor(vc, text) {
   const parts = String(text).split('\n');
   for (let i = 0; i < parts.length; i++) {
     if (i > 0) xText.insertControlCharacter(vc, css.text.ControlCharacter.PARAGRAPH_BREAK, false);
-    if (parts[i]) xText.insertString(vc, parts[i], false);
+    if (parts[i]) putText(vc, parts[i]);
   }
 }
 
@@ -3534,6 +3637,10 @@ function applyMinimalRedline(range, newText, asParagraphs) {
     const formats = edits.map(function (e, k) {
       try { return formatsOf(e, plans[k]); } catch (err) { log('applyMinimalRedline: format not read: ' + errStr(err)); return null; }
     });
+    // A symbol that gives way to text (□ to 是), or text beside a symbol: see readableFont
+    edits.forEach(function (e, k) {
+      if (!formats[k] && e.insText && !SYMBOL_ONLY.test(e.insText) && hasSymbolFont(plans[k])) formats[k] = { insert: [], pin: [] };
+    });
     if (rewritten && !formats[0]) return false; // the caller's own write does it
     pins = [].concat(...formats.map(function (f) { return f ? f.pin : []; }));
     pinCharFormat(pins);
@@ -3550,7 +3657,9 @@ function applyMinimalRedline(range, newText, asParagraphs) {
           c.collapseToEnd();
           c.goRight(part.len, true);
           setCharFormat(c, part.format);
+          newTextReadable(c);
         }
+        if (!parts.length) readableFont(at);
       } finally { releaseUno(c, at); }
     };
     let applied = 0;
@@ -5139,6 +5248,7 @@ function writeStyledRuns(vc, runs, kindOpts) {
     const cur = xText.createTextCursorByRange(vc.getEnd());
     xText.insertString(cur, run.text, true); // bAbsorb: cur 跨住刚插入的文本
     applyHouseChar(cur, { sizePt: o.sizePt, bold: o.bold || !!run.bold, fontAsian: o.fontAsian, fontWestern: o.fontWestern, color: o.color });
+    newTextReadable(cur);
     try { setCharProp(cur, 'CharPosture', run.italic ? css.awt.FontSlant.ITALIC : css.awt.FontSlant.NONE); } catch (e) {}
     if (run.url) { try { cur.setPropertyValue('HyperLinkURL', run.url); } catch (e) {} }
     try { vc.gotoRange(cur.getEnd(), false); } catch (e) {}
@@ -5154,6 +5264,7 @@ function writeInlineRuns(vc, runs) {
     if (!run.text) continue;
     const cur = xText.createTextCursorByRange(vc.getEnd());
     xText.insertString(cur, run.text, true);
+    if (!SYMBOL_ONLY.test(run.text) && !symbolChosenAt(vc)) readableFont(cur);
     if (run.bold) { try { setCharProp(cur, 'CharWeight', css.awt.FontWeight.BOLD); } catch (e) {} }
     if (run.italic) { try { setCharProp(cur, 'CharPosture', css.awt.FontSlant.ITALIC); } catch (e) {} }
     if (run.url) { try { cur.setPropertyValue('HyperLinkURL', run.url); } catch (e) {} }
@@ -8551,15 +8662,14 @@ function repairMoveRangeBookmarks() {
     const text = start.getText();
     // One logical move can be split into several redlines after later edits.
     // Fold its native endpoints, including any intervening tracked edits.
-    try {
-      for (let i = 1; i < parts.length; i++) {
-        if (text.compareRegionStarts(parts[i].start, start) > 0) start = parts[i].start;
-        if (text.compareRegionEnds(parts[i].end, end) < 0) end = parts[i].end;
-      }
-      const cursor = text.createTextCursorByRange(start);
-      cursor.gotoRange(end, true);
-      return cursor;
-    } catch (e) { throw new Error('Could not preserve tracked movement across text regions'); }
+    for (let i = 1; i < parts.length; i++) {
+      if (text.compareRegionStarts(parts[i].start, start) > 0) start = parts[i].start;
+      if (text.compareRegionEnds(parts[i].end, end) < 0) end = parts[i].end;
+    }
+    const cursor = text.createTextCursorByRange(start);
+    cursor.gotoRange(end, true);
+    if (cursor.isCollapsed()) throw new Error('empty range');
+    return cursor;
   };
   const bookmarks = xModel.getBookmarks(), existing = [];
   const names = bookmarks.getElementNames();
@@ -8574,8 +8684,16 @@ function repairMoveRangeBookmarks() {
   };
   const plans = [];
   for (let i = 0; i < ids.length; i++) {
-    const id = ids[i], from = span(groups[id].Delete), to = span(groups[id].Insert);
-    if (from.isCollapsed() || to.isCollapsed()) throw new Error('Could not preserve empty tracked movement ranges');
+    const id = ids[i];
+    let from, to;
+    // A table row or a table dragged elsewhere in Word is one movement over several cells, and no range leaves a cell.
+    // The engine writes such a movement by itself: every word, still marked as moved, only the range markers around it
+    // are not there. Stopping the export here stopped every save of the document. Do not put a bookmark in each cell
+    // instead: the engine crashed on that (a table of four rows, second save).
+    try { from = span(groups[id].Delete); to = span(groups[id].Insert); } catch (e) {
+      log('repairMoveRangeBookmarks: movement ' + id + ' is left to the engine: ' + errStr(e));
+      continue;
+    }
     const oldFrom = existing.filter(b => b.type === 'Delete' && sameRange(b.bookmark.getAnchor(), from));
     const oldTo = existing.filter(b => b.type === 'Insert' && sameRange(b.bookmark.getAnchor(), to));
     if (oldFrom.length === 1 && oldTo.length === 1
@@ -10011,6 +10129,7 @@ function writeTrackedText(range, newText) {
   try {
     if (applyMinimalRedline(range, txt)) return true;
     range.setString(txt);
+    newTextReadable(range);
     return true;
   } catch (e) { return false; }
 }
@@ -10493,7 +10612,7 @@ const EXEC = {
     const suffix = text.slice(prefix.length);
     return completionEdit('补全文字', function () {
       const vc = checked.cursor;
-      vc.getText().insertString(vc, suffix, false);
+      putText(vc, suffix);
       vc.collapseToEnd();
       return { inserted: suffix, text: text };
     });
@@ -10543,7 +10662,7 @@ const EXEC = {
       if (rows) lines.push('');
       for (let i = 0; i < lines.length; i++) {
         story.insertControlCharacter(vc, css.text.ControlCharacter.PARAGRAPH_BREAK, false);
-        if (lines[i]) story.insertString(vc, lines[i], false);
+        if (lines[i]) putText(vc, lines[i]);
       }
       vc.collapseToEnd();
       let name = null;
@@ -13031,6 +13150,7 @@ const EXEC = {
         try { target.setPropertyValue('CharFontNameComplex', String(p.fontNameWestern)); } catch (e) {}
       }
       if (p.fontNameAsian != null) target.setPropertyValue('CharFontNameAsian', String(p.fontNameAsian));
+      if (p.fontName != null || p.fontNameWestern != null || p.fontNameAsian != null) plainCharset(target);
     };
     const selStr = vc.getString() || '';
     const coverWholeParas = tgt.explicitRange
@@ -13053,6 +13173,7 @@ const EXEC = {
       } finally { unlockModel(); }
     } else {
       applyCharProps(vc);
+      if (collapsed && (p.fontName != null || p.fontNameWestern != null || p.fontNameAsian != null)) noteFontChoice(vc);
     }
     const res = { success: true, applied: applied, selectedText: (vc.getString() || '').slice(0, 100), atCursor: collapsed };
     if (tgt.explicitRange) {
@@ -13435,7 +13556,7 @@ const EXEC = {
     try {
       // one undo step, however many pieces the minimal redline writes (dev-board#3097)
       const refused = inUndoStep('写入单元格', function () {
-        if (!rcOn || !oldText.length) { cell.setString(text); return; }
+        if (!rcOn || !oldText.length) { setCellText(cell, text); return; }
         const cur = cell.createTextCursor();
         cur.gotoStart(false);
         cur.gotoEnd(true);
@@ -13446,7 +13567,7 @@ const EXEC = {
           if (w && w.success === false) return Object.assign(tableFail(w.message), w.code ? { code: w.code } : {});
           via = 'trackedAcrossHidden';
         } else if (applyMinimalRedline(cur, text)) via = 'minimalRedline';
-        else cell.setString(text);
+        else setCellText(cell, text);
       });
       if (refused) return refused;
     } catch (e) { return tableFail('写入单元格失败: ' + errStr(e)); } finally { unlockModel(); }
@@ -13995,6 +14116,7 @@ const EXEC = {
     const xText = vc.getText(); // the story the cursor is in (body / table cell / frame)
     const cur = xText.createTextCursorByRange(vc.getEnd());
     xText.insertString(cur, value, true); // bAbsorb: cur now spans the inserted value
+    newTextReadable(cur);
     const id = newVarFieldName(scope, name);
     const bm = xModel.createInstance('com.sun.star.text.Bookmark');
     bm.setName(id);
@@ -14015,6 +14137,7 @@ const EXEC = {
     const cur = xText.createTextCursorByRange(anchor);
     xText.removeTextContent(bm); // setString over the span would swallow the marker; re-add below
     cur.setString(value);
+    newTextReadable(cur);
     const bm2 = xModel.createInstance('com.sun.star.text.Bookmark');
     bm2.setName(id);
     xText.insertTextContent(cur, bm2, true);
@@ -14110,6 +14233,7 @@ const EXEC = {
     const xText = vc.getText();
     const cur = xText.createTextCursorByRange(vc.getEnd());
     xText.insertString(cur, text, true); // bAbsorb: cur spans the inserted text
+    newTextReadable(cur);
     if (url) cur.setPropertyValue('HyperLinkURL', url);
     const bms = xModel.getBookmarks();
     let name = requested, n = 0;
@@ -15701,7 +15825,9 @@ const EXEC = {
       if (next) {
         const cur = body.createTextCursorByRange(next.getStart());
         for (let i = 0; i < texts.length; i++) {
-          body.insertString(cur, String(texts[i] == null ? '' : texts[i]), false);
+          body.insertString(cur, String(texts[i] == null ? '' : texts[i]), true);
+          newTextReadable(cur);
+          cur.collapseToEnd();
           body.insertControlCharacter(cur, css.text.ControlCharacter.PARAGRAPH_BREAK, false);
         }
       } else {
@@ -15710,7 +15836,9 @@ const EXEC = {
         const cur = body.createTextCursorByRange(anchor ? anchor.getEnd() : body.getEnd());
         for (let i = 0; i < texts.length; i++) {
           body.insertControlCharacter(cur, css.text.ControlCharacter.PARAGRAPH_BREAK, false);
-          body.insertString(cur, String(texts[i] == null ? '' : texts[i]), false);
+          body.insertString(cur, String(texts[i] == null ? '' : texts[i]), true);
+          newTextReadable(cur);
+          cur.collapseToEnd();
         }
       }
       invalidateParaIndex();

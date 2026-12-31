@@ -30,6 +30,7 @@ export default {
   "streamInterruptedResumable": "Yanıt yarıda kesildi; şimdiye kadar gelen kısım yukarıda duruyor. Kaldığı yerden devam etmek için “Devam Et”i, baştan başlamak için “Tekrar dene”yi seçin.",
   "streamInterruptedTwice": "Yeniden kesildi. Yanıtın tamamını yeniden oluşturmak için “Tekrar dene”yi seçin.",
   "serverError": "Bizim tarafımızda bir sorun oluştu ve işlem tamamlanmadı. Daha sonra tekrar deneyin; sorun sürerse bize “Geri Bildirim” gönderin.",
+  "requestOutcomeUncertain": "Bu istek zaten işlenmiş olabilir ve yeniden denemek tekrar ücretlendirilmesine yol açabilir. Otomatik olarak yeniden gönderilmedi; yeniden deneyip denemeyeceğinize lütfen kendiniz karar verin.",
   "conflict": "Bu başka bir yerde değiştirildi ya da önceki işlem hâlâ çalışıyor. Yenileyip tekrar deneyin.",
   "fileTooLarge": "Dosya çok büyük (sınır {limit}). Sıkıştırın veya bölün, ardından yeniden yükleyin.",
   "fileUnreadable": "Bu dosya açılamıyor; zarar görmüş veya parolayla korunuyor olabilir. Özgün uygulamadan yeni bir kopya kaydedip tekrar deneyin.",

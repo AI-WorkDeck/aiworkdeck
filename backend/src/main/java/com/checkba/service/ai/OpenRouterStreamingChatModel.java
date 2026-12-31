@@ -418,10 +418,21 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
 
     /** International platform channel, paid by the platform account: its calls are reported to the website. */
     private volatile boolean platformChannel;
+    /** Website AI gateway channel (China site or international firm gateway), bound to this connection instance. */
+    private volatile boolean websiteGateway;
 
     OpenRouterStreamingChatModel withPlatformChannel() {
         this.platformChannel = true;
         return this;
+    }
+
+    OpenRouterStreamingChatModel withWebsiteGateway() {
+        this.websiteGateway = true;
+        return this;
+    }
+
+    public boolean isWebsiteGateway() {
+        return !ownAccount && (websiteGateway || (apiKey != null && apiKey.startsWith("awdai_")));
     }
 
     /** Price caps, looked up on every send (instances are cached, prices are not). Null = the channel has none. */
@@ -676,7 +687,7 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
         // International general chat retains its original policy; domestic requests never replay uncertain charges.
         OkHttpClient transport = ownAccount
                 ? client.newBuilder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
-                : (maxOutputTokens == null && !(apiKey != null && apiKey.startsWith("awdai_"))
+                : (maxOutputTokens == null && !isWebsiteGateway()
                         ? client : client.newBuilder().retryOnConnectionFailure(false).build());
         // Q19：平台通道（awdai_ 账户 Key）的网关按 X-Request-Id 幂等预扣——同一个 id 重发要么被受理
         // （第一次根本没到网关），要么被拒成 request_already_submitted，绝不重复扣费。
