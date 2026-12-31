@@ -27,12 +27,14 @@ const p = xml => `<w:p>${xml}</w:p>`
 let id = 100
 const control = (binding, words, kind = '<w:text/>') => `<w:sdt><w:sdtPr><w:id w:val="${id++}"/>${binding}${kind}</w:sdtPr><w:sdtContent>${text(words)}</w:sdtContent></w:sdt>`
 const day = '<w:date w:fullDate="2017-11-22T00:00:00Z"><w:dateFormat w:val="M/d/yyyy"/><w:lid w:val="en-US"/><w:storeMappedDataAs w:val="dateTime"/><w:calendar w:val="gregorian"/></w:date>'
+// The engine takes this year for a count of days and shows 1905.
+const year = '<w:date w:fullDate="2011-01-01T00:00:00Z"><w:dateFormat w:val="yyyy"/><w:lid w:val="en-US"/><w:storeMappedDataAs w:val="dateTime"/><w:calendar w:val="gregorian"/></w:date>'
 
 const COVER_DATA = cover({ PublishDate: '2017-11-22T00:00:00', Abstract: '', CompanyAddress: '甲路一号', CompanyPhone: '', CompanyFax: '', CompanyEmail: '' })
-const OWN_DATA = own({ party: '甲公司', court: '乙法院', kept: '不在文中' })
+const OWN_DATA = own({ party: '甲公司', court: '乙法院', kept: '不在文中', year: '2011' })
 const BODY = p(text('合同标题：') + control(title, '租赁合同')) + p(text('公司：') + control(company, '旧公司')) + p(text('日期：') + control(inCover('PublishDate'), '11/22/2017', day)) +
   p(text('地址：') + control(inCover('CompanyAddress'), '甲路一号')) + p(text('电话：') + control(inCover('CompanyPhone'), '[Phone]', '<w:showingPlcHdr/><w:text/>')) +
-  p(text('当事人：') + control(inOwn('party'), '甲公司')) + p(text('别的段落'))
+  p(text('当事人：') + control(inOwn('party'), '甲公司')) + p(text('年份：') + control(inOwn('year'), '2011', year)) + p(text('别的段落'))
 
 async function docx({ body = BODY, header = p(text('页眉法院：') + control(inOwn('court'), '乙法院')), items = { 3: [COVER, COVER_DATA], 7: [OWN, OWN_DATA] } } = {}) {
   const zip = new JSZip(), part = (name, type) => `<Override PartName="/${name}" ContentType="${type}"/>`
@@ -71,7 +73,7 @@ async function dataOf(bytes) {
   }
   return { data: out, stores }
 }
-const OPENED = { title: '租赁合同', Company: '旧公司', PublishDate: '2017-11-22T00:00:00', CompanyAddress: '甲路一号', CompanyPhone: '', party: '甲公司', court: '乙法院' }
+const OPENED = { title: '租赁合同', Company: '旧公司', PublishDate: '2017-11-22T00:00:00', CompanyAddress: '甲路一号', CompanyPhone: '', party: '甲公司', court: '乙法院', year: '2011' }
 
 const server = await startServer(), browser = await launchBrowser(await loadPuppeteer())
 let failed = 0
@@ -131,7 +133,7 @@ try {
       const read = await dataOf(bytes)
       same(read.data, expected, round)
       await more(read)
-      if (round === 'saved') { await open(bytes); await change('改过的段落', '改过的段落。'); bytes = await save() }
+      if (round === 'saved') { await open(bytes); await change('段落', '段落。'); bytes = await save() }
     }
   }
 

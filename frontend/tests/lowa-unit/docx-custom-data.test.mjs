@@ -213,3 +213,13 @@ test('a date control nobody touched keeps its day, and none is written that is n
   assert.equal(await days(day('   2012./2013.T00:00:00Z'), day('   2012./2013.T00:00:00Z'), '   2012./2013.', '   2012./2013.'), '<w:date>')
   assert.equal(await days(day('2022-04-26T00:00:00Z'), day('2012-04-26T00:00:00'), '2022-04-26T00:00:00', '4/26/2022'), '<w:date w:fullDate="2022-04-26T00:00:00Z">')
 })
+
+test('a year in the data that the engine takes for a count of days is no change', async () => {
+  const data = cover({ PublishDate: '2011' }), date = full => `<w:date${full}><w:dateFormat w:val="yyyy"/></w:date>`
+  const opened = await docx(control(at('PublishDate'), '2011', date(' w:fullDate="2011-01-01T00:00:00Z"')), { 1: [COVER, data] })
+  const shown = await save(opened, await engine(control(at('PublishDate'), '1905', date(' w:fullDate="2011"')), { 1: [COVER, cover({ PublishDate: '1905' })] }))
+  assert.equal(await shown.text('customXml/item1.xml'), data)
+  assert.match(await shown.text('word/document.xml'), /w:fullDate="2011-01-01T00:00:00Z"[\s\S]*>2011</)
+  const typed = await save(opened, await engine(control(at('PublishDate'), '2012', date(' w:fullDate="2011"')), { 1: [COVER, cover({ PublishDate: '2012' })] }))
+  assert.equal(await typed.text('customXml/item1.xml'), cover({ PublishDate: '2012' }))
+})

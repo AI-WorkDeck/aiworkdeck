@@ -202,8 +202,11 @@ export async function dataNames(zip) {
 // What stands in the data for the words of a control the user has changed; null when that cannot be said.
 function valueOf(control, was, dates) {
   const { kind, text, date, as, items, checked, rich } = control
-  // Data that is no date at all: the engine shows its day zero for it, 30 December 1899.
-  if (kind === 'date' && was && !DAY.test(was) && date === was && text.match(/\d+/g)?.every(number => ['30', '12', '1899', '99'].includes(number))) return was
+  // Data that is no date: the engine takes a number for a day counted from 30 December 1899 ("2011" is in 1905), and the rest for day zero.
+  if (kind === 'date' && was && !DAY.test(was) && !DAY.test(date)) {
+    const shown = new Date(Date.UTC(1899, 11, 30 + (/^\s*\d{1,6}\s*$/.test(was) ? +was : 0))).toISOString().slice(0, 10).split('-').flatMap(part => [part, String(+part), part.slice(-2)])
+    if (text.match(/\d+/g)?.every(number => shown.includes(number))) return was
+  }
   if (rich || /^\s*<(?:\?xml|pkg:)/.test(was)) return null
   if (kind === 'checkbox') return /^(?:true|false)$/.test(was) ? String(checked) : checked ? '1' : '0'
   if (kind === 'dropDownList' || kind === 'comboBox') return items.find(([shown]) => shown === text)?.[1] ?? text
