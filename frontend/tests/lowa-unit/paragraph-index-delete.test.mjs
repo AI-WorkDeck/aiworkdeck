@@ -145,16 +145,19 @@ test('everything else leaves the answer unknown (next view change or export resc
 test('a kept edit carries the answer through the full-path invalidation; others do not', () => {
   const fn = source.slice(source.indexOf('function invalidateParaIndex('), source.indexOf('// AI 的最终文本守卫切隐藏修订'))
   const xModel = {}
-  const run = (keep, cache) => new Function('xModel', 'spanningDeletionCache', 'retireRanges', `
+  let plans = 0   // the hidden-content plan is carried by the same edits (dev-board#3162)
+  const run = (keep, cache) => new Function('xModel', 'spanningDeletionCache', 'retireRanges', 'carryHiddenPlan', `
     let paraIndexEpoch = 0, exportInFlight = false, viewChangeInFlight = false, textOnlyEditDepth = 0, completionSnapshot = 1
     let reviewRevision = 7, spanningKeepDepth = ${keep}; const paraIndex = { ranges: null }, parkedParaIndexes = new Map()
     function retireParkedParaIndexes() {}
     ${fn}
-    invalidateParaIndex(); invalidateParaIndex(); return reviewRevision`)(xModel, cache, () => {})
+    invalidateParaIndex(); invalidateParaIndex(); return reviewRevision`)(xModel, cache, () => {}, () => { plans++ })
   const kept = { model: xModel, revision: 7, value: false }
   assert.equal(run(1, kept), 9); assert.equal(kept.revision, 9, 'carried across both broadcasts')
+  assert.equal(plans, 2, 'and so is the hidden-content plan')
   const plain = { model: xModel, revision: 7, value: false }
   run(0, plain); assert.equal(plain.revision, 7, 'an unhinted edit leaves it stale')
+  assert.equal(plans, 2, 'an unhinted edit does not carry the plan')
   const stale = { model: xModel, revision: 5, value: false }
   run(1, stale); assert.equal(stale.revision, 5, 'an older answer is not revived')
 })
@@ -174,13 +177,16 @@ test('the carry spans the deferred invalidation fired when the listener resumes'
 test('a text-only edit carries the deleted-paragraph-mark answer to the next revision (no rescan per key)', () => {
   const fn = source.slice(source.indexOf('function invalidateParaIndex('), source.indexOf('// AI 的最终文本守卫切隐藏修订'))
   const xModel = {}
-  const run = new Function('xModel', 'spanningDeletionCache', 'start', `
+  let plans = 0
+  const edit = new Function('xModel', 'spanningDeletionCache', 'start', 'carryHiddenPlan', `
     let paraIndexEpoch = 0, exportInFlight = false, viewChangeInFlight = false, textOnlyEditDepth = 1, completionSnapshot = 1
     let reviewRevision = start; const paraIndex = { ranges: null }, parkedParaIndexes = new Map()
     ${fn}
     invalidateParaIndex(); return reviewRevision`)
+  const run = (...args) => edit(...args, () => { plans++ })
   const cache = { model: xModel, revision: 7, value: true }
   assert.equal(run(xModel, cache, 7), 8); assert.equal(cache.revision, 8)
+  assert.equal(plans, 1, 'the hidden-content plan too (dev-board#3162)')
   const stale = { model: xModel, revision: 5, value: true }
   run(xModel, stale, 7); assert.equal(stale.revision, 5, 'an older answer is not revived')
   const other = { model: {}, revision: 7, value: false }
