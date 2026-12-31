@@ -1019,8 +1019,11 @@ test('public list from CI: clean build rejects it', async (t) => {
   const built = spawnSync(process.execPath, [path.join(__dirname, '../scripts/build-patch-assets.js'),
     '--version', '0.98.0', '--backend', path.join(dir, 'app.jar'), '--h5', path.join(dir, 'h5'),
     '--zeta', path.join(dir, 'zeta'), '--out', path.join(dir, 'out')],
-  { env: { ...process.env, UPDATE_SIGNING_KEY: testKeyPem }, encoding: 'utf8' })
+  { encoding: 'utf8' })
   assert.equal(built.status, 0, built.stderr)
+  const list = path.join(dir, 'out/manifest.json')
+  assert.ok(!fs.existsSync(list + '.sig'), 'the build does not sign')
+  fs.writeFileSync(list + '.sig', crypto.sign(null, fs.readFileSync(list), privateKey).toString('base64'))
 
   asBrand(t, { features: { ...brand.features, buildProfile: 'clean' } })
   const s = await manifestCheck(t, { routes: listRoutes(path.join(dir, 'out')) })

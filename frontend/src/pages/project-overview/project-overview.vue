@@ -6090,7 +6090,7 @@ export default {
           const refused = Object.values(this._libreRefs || {}).find(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')
           if (refused) {
             uni.showModal({ title: this.$t('editor.unsavedCloseTitle'),
-              content: refused.invalidDocxLink ? this.$t('editor.invalidDocxLink', refused.invalidDocxLink) : this.$t('editor.invalidDocxSave'),
+              content: refused.localContentSaveText || (refused.invalidDocxLink ? this.$t('editor.invalidDocxLink', refused.invalidDocxLink) : this.$t('editor.invalidDocxSave')),
               showCancel: false, confirmText: this.$t('editor.keepEditing') })
           } else uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
@@ -8130,7 +8130,7 @@ export default {
           const refused = Object.values(this._libreRefs || {}).find(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')
           if (refused) {
             uni.showModal({ title: this.$t('editor.unsavedCloseTitle'),
-              content: refused.invalidDocxLink ? this.$t('editor.invalidDocxLink', refused.invalidDocxLink) : this.$t('editor.invalidDocxSave'),
+              content: refused.localContentSaveText || (refused.invalidDocxLink ? this.$t('editor.invalidDocxLink', refused.invalidDocxLink) : this.$t('editor.invalidDocxSave')),
               showCancel: false, confirmText: this.$t('editor.keepEditing') })
           } else uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
