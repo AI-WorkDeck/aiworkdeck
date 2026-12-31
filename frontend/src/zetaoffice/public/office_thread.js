@@ -18767,7 +18767,7 @@ function markSlideWriteModified(action, result) {
 Module.zetajs.then(function (pZetajs) {
   zetajs = pZetajs;
   css = zetajs.uno.com.sun.star;
-  zetajs.mainPort.onmessage = function (e) {
+  const handle = function (e) {
     if (formatReadOnlyModel && formatReadOnlyModel === xModel && ['redline', 'perf', 'inserttext'].includes(e.data.cmd)) {
       log('Read-only document: diagnostic write skipped');
       return;
@@ -18780,6 +18780,15 @@ Module.zetajs.then(function (pZetajs) {
       case 'inserttext': testInsertText(e.data.text); break;
       default: log('unknown cmd: ' + e.data.cmd);
     }
+  };
+  // Second line behind keepStack in zeta.js, for exceptions that reach JS outside a UNO proxy call. A message starts from
+  // the event loop with no JS or wasm frame above it, and a wasm frame cannot stay suspended (the engine has neither
+  // Asyncify nor JSPI), so whatever the handler leaves below its entry point belongs to nobody. What runs after an await
+  // or from a timer is covered by keepStack.
+  zetajs.mainPort.onmessage = function (e) {
+    const sp = stackSave();
+    try { handle(e); }
+    finally { if (stackSave() < sp) stackRestore(sp); }
   };
   bootDoc(self.__awdInitialDocument === true);
   post('thr_running');
