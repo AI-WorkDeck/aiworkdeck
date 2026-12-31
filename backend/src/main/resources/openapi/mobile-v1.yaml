@@ -2279,6 +2279,7 @@ paths:
         - { name: path, in: query, required: true, schema: { type: string } }
         - { name: parentId, in: query, schema: { type: string } }
         - { name: sha256, in: query, required: true, schema: { type: string } }
+        - { name: sourceUpdatedAt, in: query, description: '桌面读取这份文件的时间；比云端已有的早就不保存，返回云端较新的那份', schema: { type: string, format: date-time } }
       requestBody:
         required: true
         content:
@@ -2305,6 +2306,7 @@ paths:
         - { name: deviceId, in: query, required: true, schema: { type: string } }
         - { name: projectKey, in: query, required: true, schema: { type: string } }
         - { name: fileId, in: query, required: true, schema: { type: string } }
+        - { name: sourceUpdatedAt, in: query, description: '桌面决定删除的时间；比云端已有的那份早就不删除，返回错误信封', schema: { type: string, format: date-time } }
       responses:
         "200":
           description: 处理结果
@@ -2327,6 +2329,7 @@ paths:
                 deviceId: { type: string }
                 projectKey: { type: string }
                 totalCount: { type: integer }
+                sourceUpdatedAt: { type: string, format: date-time, description: 桌面读出清单的时间；比已存的早就不替换 }
                 files:
                   type: array
                   items: { $ref: '#/components/schemas/TransferFile' }

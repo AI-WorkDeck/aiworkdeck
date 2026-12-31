@@ -16,4 +16,6 @@ public class MobileProjectManifest {
     @Column(nullable = false, length = 64) private String projectKey;
     @Column(nullable = false, columnDefinition = "TEXT") private String payloadJson;
     @Column(nullable = false) private LocalDateTime updatedAt;
+    /** dev-board#3198: when the desktop read the list it backs up with (milliseconds). Null from older desktops. */
+    private Long sourceAt;
 }

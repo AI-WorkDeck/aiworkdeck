@@ -47,19 +47,21 @@ public class MobileBackupController {
     @PutMapping("/backup/files") public Map<String,Object> put(@RequestHeader(value="X-Session-Id",required=false) String session,
             @RequestParam String deviceId,@RequestParam String projectKey,@RequestParam String fileId,@RequestParam String uid,
             @RequestParam String name,@RequestParam String path,@RequestParam(required=false) String parentId,@RequestParam String sha256,
-            @RequestParam MultipartFile file) throws IOException {
+            @RequestParam(required=false) java.time.Instant sourceUpdatedAt,@RequestParam MultipartFile file) throws IOException {
         try(InputStream in=file.getInputStream()) {
-            return backups.put(user(session),deviceId,projectKey,fileId,uid,name,path,parentId,sha256,in,file.getSize());
+            return backups.put(user(session),deviceId,projectKey,fileId,uid,name,path,parentId,sha256,in,file.getSize(),sourceUpdatedAt);
         }
     }
     @DeleteMapping("/backup/files") public Map<String,Object> delete(@RequestHeader(value="X-Session-Id",required=false) String session,
-            @RequestParam String deviceId,@RequestParam String projectKey,@RequestParam String fileId) {
-        backups.delete(user(session),deviceId,projectKey,fileId);return Map.of("code",0);
+            @RequestParam String deviceId,@RequestParam String projectKey,@RequestParam String fileId,
+            @RequestParam(required=false) java.time.Instant sourceUpdatedAt) {
+        backups.delete(user(session),deviceId,projectKey,fileId,sourceUpdatedAt);return Map.of("code",0);
     }
-    public record ManifestRequest(String deviceId,String projectKey,List<Map<String,Object>> files,Integer totalCount) {}
+    public record ManifestRequest(String deviceId,String projectKey,List<Map<String,Object>> files,Integer totalCount,
+            java.time.Instant sourceUpdatedAt) {}
     @PutMapping("/backup/manifest") public Map<String,Object> manifest(@RequestHeader(value="X-Session-Id",required=false) String session,
             @RequestBody ManifestRequest request) {
-        backups.manifest(user(session),request.deviceId(),request.projectKey(),request.files(),request.totalCount());return Map.of("code",0);
+        backups.manifest(user(session),request.deviceId(),request.projectKey(),request.files(),request.totalCount(),request.sourceUpdatedAt());return Map.of("code",0);
     }
     public record PullRequest(String deviceId,String projectKey,String remoteFileId,String requestId) {}
     @PostMapping("/preview/pull") public Map<String,Object> pull(@RequestHeader(value="X-Session-Id",required=false) String session,

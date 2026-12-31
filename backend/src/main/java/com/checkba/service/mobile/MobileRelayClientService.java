@@ -743,10 +743,12 @@ public class MobileRelayClientService {
                 if (project.isLooseFileWorkspace() || project.isAssistantWorkspace()) continue;
                 requireCatalogAccountScope(session.scope());
                 String projectKey = project.getId().toString();
+                String listedAt = Instant.now().toString(); // before reading: a late request must not pass for a newer one
                 List<ProjectFile> tree = projectFileService.getFileTree(project.getId());
                 Map<Long, ProjectFile> byId = new HashMap<>();
                 for (ProjectFile file : tree) if (file.getId() != null) byId.put(file.getId(), file);
-                ObjectNode manifest = mapper.createObjectNode().put("deviceId", device).put("projectKey", projectKey);
+                ObjectNode manifest = mapper.createObjectNode().put("deviceId", device).put("projectKey", projectKey)
+                        .put("sourceUpdatedAt", listedAt);
                 ArrayNode entries = manifest.putArray("files");
                 for (ProjectFile file : tree) {
                     boolean folder = Boolean.TRUE.equals(file.getIsFolder());
@@ -779,6 +781,7 @@ public class MobileRelayClientService {
                     long size = resource.contentLength();
                     if (size > MobileTransferService.MAX_TRANSFER_BYTES) continue;
                     JsonNode old = previous.get(identity);
+                    String fileReadAt = Instant.now().toString();
                     MessageDigest digest = MessageDigest.getInstance("SHA-256");
                     try (InputStream input = resource.getInputStream()) {
                         byte[] buffer = new byte[65536]; int count;
@@ -792,7 +795,8 @@ public class MobileRelayClientService {
                     if (ProjectCatalogService.validUid(uid) == null) continue;
                     String query = "?deviceId=" + queryValue(device) + "&projectKey=" + queryValue(projectKey)
                             + "&fileId=" + file.getId() + "&uid=" + queryValue(uid)
-                            + "&name=" + queryValue(file.getName()) + "&path=" + queryValue(path) + "&sha256=" + hash;
+                            + "&name=" + queryValue(file.getName()) + "&path=" + queryValue(path) + "&sha256=" + hash
+                            + "&sourceUpdatedAt=" + queryValue(fileReadAt);
                     if (file.getParentId() != null) query += "&parentId=" + file.getParentId();
                     requireCatalogAccountScope(session.scope());
                     String boundary = MultipartBody.newBoundary();
@@ -822,7 +826,8 @@ public class MobileRelayClientService {
     private void deleteFileBackup(CatalogSession session, String device, JsonNode backup) {
         backupJson(session, "DELETE", "/api/mobile/backup/files?deviceId=" + queryValue(device)
                 + "&projectKey=" + queryValue(backup.path("projectKey").asText())
-                + "&fileId=" + queryValue(backup.path("id").asText()), null);
+                + "&fileId=" + queryValue(backup.path("id").asText())
+                + "&sourceUpdatedAt=" + queryValue(Instant.now().toString()), null);
     }
 
     /** Backups nobody deleted in the app whose file is not on this computer. The user decides about them. */

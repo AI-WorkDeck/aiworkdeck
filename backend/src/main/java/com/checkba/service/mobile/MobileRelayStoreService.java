@@ -233,11 +233,10 @@ public class MobileRelayStoreService {
             return new DirectoryReplaceResult(0, 0, false);
         }
 
-        // A desktop clock running ahead must not block later lists, so such a time is not used for ordering.
-        if (sourceUpdatedAt != null && !sourceUpdatedAt.isAfter(java.time.Instant.now().plusSeconds(300))) {
-            long sourceAt = sourceUpdatedAt.toEpochMilli();
+        Long sourceAt = MobileSourceTime.comparable(sourceUpdatedAt);
+        if (sourceAt != null) {
             MobileDeviceState device = deviceStateRepository.findByUserIdAndDeviceId(userId, deviceId).orElse(null);
-            if (device != null && device.getDirectorySourceAt() != null && sourceAt < device.getDirectorySourceAt()) {
+            if (device != null && MobileSourceTime.isOlder(sourceAt, device.getDirectorySourceAt())) {
                 int kept = dirRepository.findByUserIdAndDeviceId(userId, deviceId).size();
                 return new DirectoryReplaceResult(kept, kept, false);
             }
