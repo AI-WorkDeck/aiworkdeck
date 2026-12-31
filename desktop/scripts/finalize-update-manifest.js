@@ -5,6 +5,7 @@
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const { checkOrigins } = require('./build-patch-assets')
 
 async function finalize(dir, version, signingKey) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid release version')
@@ -17,6 +18,10 @@ async function finalize(dir, version, signingKey) {
   const major = version.split('.').slice(0, 2).join('.')
   const channel = manifest.channels && manifest.channels[major]
   if (!channel || channel.latest !== version) throw new Error('Manifest does not match release')
+  // The build compared everything older with the previous manifest before it signed this one; here the patches of
+  // this version must be the files that are about to be published.
+  const older = (channel.components || []).filter((c) => c.version !== version)
+  checkOrigins(manifest, { version, major, dir: path.join(dir, 'patch'), prev: { channels: { ...manifest.channels, [major]: { components: older } } } })
   const installers = {}
   for (const [platform, suffix] of [['darwin-arm64', '-arm64.dmg'], ['win32', '.exe']]) {
     const names = fs.readdirSync(dir).filter((n) => n.endsWith(suffix) && n.includes(version))
