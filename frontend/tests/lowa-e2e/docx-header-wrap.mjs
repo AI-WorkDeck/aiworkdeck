@@ -19,7 +19,8 @@ const patchServed = (url, content) => {
   if (!url.endsWith('office_thread.js')) return content
   const code = content.toString('utf8')
   assert.equal(code.split(STORE).length, 2, 'one place that writes the file')
-  const own = code.replace(STORE, `(function () { if (p.failStore) throw Error('store failed'); ${STORE}; })()`).replace(/unwrapHeaderPictures\((false|true)\)/g, '(p.asIs ? null : $&)')
+  const own = code.replace(STORE, `(function () { if (p.failStore) throw Error('store failed'); ${STORE}; })()`)
+    .replace("ext === 'docx' ? 'docx' : true", "ext === 'docx' && !p.asIs ? 'docx' : true").replace('unwrapHeaderPictures(true)', '(p.asIs ? null : $&)')
   assert.equal(own.split('p.asIs').length, 3, 'the save and the PDF')
   return Buffer.from(own)
 }
