@@ -218,6 +218,56 @@ test('OfficeAddinSection honors HAS_OFFICE_ADDIN=false and retries uninstall (no
   assert.match(withBrand.vueSrc, /v-if="!isPendingUninstall"/)
 })
 
+test('OfficeAddinSection ordinary failure Retry remembers lastFailedAction (uninstall vs install)', async () => {
+  const calls = []
+  let failUninstall = true
+  let failInstall = true
+  const comp = loadOfficeAddinComponent({
+    hasOfficeAddin: true,
+    officeAddinApi: {
+      getStatus: async () => ({ supported: true, platform: 'win32', installed: true, anyInstalled: true }),
+      install: async () => {
+        calls.push('install')
+        if (failInstall) return { ok: false, code: 'INSTALL_FAILED', status: { supported: true, platform: 'win32', installed: false, anyInstalled: false } }
+        return { ok: true, code: 'OK', status: { supported: true, platform: 'win32', installed: true, anyInstalled: true } }
+      },
+      uninstall: async () => {
+        calls.push('uninstall')
+        if (failUninstall) return { ok: false, code: 'REGISTRY_READ_FAILED', status: { supported: true, platform: 'win32', installed: true, anyInstalled: true } }
+        return { ok: true, code: 'OK', status: { supported: true, platform: 'win32', installed: false, anyInstalled: false } }
+      },
+    },
+  })
+  await comp.vm.refresh()
+
+  // Ordinary uninstall failure sets lastFailedAction = 'uninstall'; Retry must call uninstall(), NEVER install()
+  await comp.vm.performUninstall()
+  assert.equal(comp.vm.lastFailedAction, 'uninstall')
+  assert.equal(comp.vm.errorMessage, 'officeAddin.uninstallFailed')
+  calls.length = 0
+  failUninstall = false
+  await comp.vm.handleErrorRetry()
+  assert.deepEqual(calls, ['uninstall'], 'Retry after ordinary uninstall failure must call uninstall, never install')
+  assert.equal(comp.vm.lastFailedAction, null)
+  assert.equal(comp.vm.errorMessage, '')
+
+  // Ordinary install failure sets lastFailedAction = 'install'; Retry calls install()
+  calls.length = 0
+  await comp.vm.handleInstall()
+  assert.equal(comp.vm.lastFailedAction, 'install')
+  assert.equal(comp.vm.errorMessage, 'officeAddin.installFailedWin')
+  calls.length = 0
+  failInstall = false
+  await comp.vm.handleErrorRetry()
+  assert.deepEqual(calls, ['install'], 'Retry after ordinary install failure must call install')
+  assert.equal(comp.vm.lastFailedAction, null)
+  assert.equal(comp.vm.errorMessage, '')
+
+  // Template wiring: error banner Retry uses handleErrorRetry and hides download fallback after uninstall failure
+  assert.match(comp.vueSrc, /@click="handleErrorRetry"/)
+  assert.match(comp.vueSrc, /v-if="lastFailedAction !== 'uninstall'"/)
+})
+
 test('OfficeAddinSection enforces plain user-facing copy, parent-folder wef guidance, external registration notice, and brand gating', () => {
   const src = read('src/components/settings/OfficeAddinSection.vue')
   // Uses SettingsSection directly (no nested cards), no literal <button>, and pure --awd-* tokens
