@@ -31,6 +31,7 @@ const Welcome = component('../../src/components/welcome/WelcomePane.vue', {
   getMyProjects: async () => [], getTelemetrySettings: async () => ({ enabled: false }), getRecentProjectIds: () => [],
   getCurrentUser: () => null, isDesktopHost: () => false, host: {}, siteBaseUrl: () => '', setGlobalOverlay: noop,
   ICONS: {}, buildRecentProjects: () => [], loadTelemetryNoticeDismissed: () => true, uniStorage: {}, saveTelemetryNoticeDismissed: noop,
+  onServerRecovered: () => noop, serverMaintenance: { active: false }, maintenanceText: () => '', unreachableText: (otherwise) => otherwise,
   createLocalServiceRetry: () => ({ failed: noop, dispose: noop }),
 })
 const settle = async () => { await new Promise(resolve => setTimeout(resolve, 0)); await Vue.nextTick() }

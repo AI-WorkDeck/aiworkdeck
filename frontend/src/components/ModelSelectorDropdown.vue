@@ -59,7 +59,7 @@
     </view>
     <view v-if="!groups.length" class="model-empty" :role="emptyState === 'loading' ? 'status' : null">
       <!-- D38：已登录时清单还在加载 / 加载失败，不能再说「请登录」 -->
-      <text>{{ $t(emptyState === 'loading' ? 'chat.modelsLoading' : emptyState === 'failed' ? 'chat.modelsLoadFailed' : 'chat.noModels') }}</text>
+      <text>{{ emptyState === 'failed' ? failedText() : $t(emptyState === 'loading' ? 'chat.modelsLoading' : 'chat.noModels') }}</text>
       <!-- D5：没登录时模型列表为空，给出路而不是一句死胡同（已登录时 requireAccount 直接放行，不弹层） -->
       <view v-if="emptyState === 'signin'" class="model-empty-action" role="button" tabindex="0" @tap.stop="signIn" @keydown.enter.prevent="signIn">{{ $t('welcome.signIn') }}</view>
       <view v-else-if="emptyState === 'failed'" class="model-empty-action" role="button" tabindex="0" @tap.stop="$emit('retry')" @keydown.enter.prevent="$emit('retry')">{{ $t('common.retry') }}</view>
@@ -92,6 +92,7 @@ import {
   priceLevelOf,
 } from '@/utils/modelPricing.js'
 import { requireAccount } from '@/utils/requireAccount.js'
+import { unreachableText } from '@/services/maintenance.js'
 
 // 清单里 note 是网关或官网清单下发的提示键，文案在本地；不认识的键不显示
 const NOTE_KEYS = { long_files: 'chat.modelNoteLongFiles', safety_retention: 'chat.modelNoteSafetyRetention' }
@@ -161,6 +162,7 @@ export default {
     },
   },
   methods: {
+    failedText() { return unreachableText(this.$t('chat.modelsLoadFailed')) },
     signIn() {
       return requireAccount({ reason: 'ai' })
     },

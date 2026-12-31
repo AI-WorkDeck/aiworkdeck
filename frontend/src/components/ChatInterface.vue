@@ -677,7 +677,7 @@
        <view class="empty-middle-section">
           <text v-if="assistantMode && localModeNotice" class="input-images-note assistant-mode-note">{{ localModeNotice }}</text>
           <view v-if="modelsUnavailable" class="models-unavailable" :class="{ 'is-signin': modelsState === 'signin' }" :role="modelsState === 'signin' ? 'status' : 'alert'">
-            <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
+            <text>{{ modelsState === 'signin' ? $t('chat.modelsUnavailableSignin') : unreachableText($t('chat.modelsUnavailableFailed')) }}</text>
             <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
           </view>
           <CrossBorderConsentCard v-if="pendingModel" :key="pendingModel.id" class="composer-consent" can-switch :model-name="pendingModel.name" @accepted="usePendingModel" @use-mainland="switchToMainland" />
@@ -944,7 +944,7 @@
        </view>
        <text v-if="assistantMode && localModeNotice" class="input-images-note assistant-mode-note">{{ localModeNotice }}</text>
        <view v-if="modelsUnavailable" class="models-unavailable" :class="{ 'is-signin': modelsState === 'signin' }" :role="modelsState === 'signin' ? 'status' : 'alert'">
-            <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
+            <text>{{ modelsState === 'signin' ? $t('chat.modelsUnavailableSignin') : unreachableText($t('chat.modelsUnavailableFailed')) }}</text>
             <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
           </view>
           <CrossBorderConsentCard v-if="pendingModel" :key="pendingModel.id" class="composer-consent" can-switch :model-name="pendingModel.name" @accepted="usePendingModel" @use-mainland="switchToMainland" />
@@ -1192,7 +1192,7 @@ import { ownAiProviderDisplayName } from '@/utils/ownAiAccounts.js'
 import { audioNeedingTranscription, isTranscribableMedia, transcribedAudioFileIds } from '@/utils/audioAttachment.js'
 import { getAuthHeaders, getCurrentUser, getSessionId } from '@/utils/auth.js'
 import { host } from '@/services/host.js'
-import { noteXhr } from '@/services/maintenance.js'
+import { noteXhr, onServerRecovered, unreachableText } from '@/services/maintenance.js'
 import { watchLocalServiceRecovery } from '@/utils/localServiceRecovery.js'
 import { captureDroppedFiles, importDroppedFile, isPreImportReadError, savedUnderAnotherName } from '@/utils/fileTreeExternalDrop.js'
 import ChatSuggestionControl from './ChatSuggestionControl.vue'
@@ -3315,8 +3315,11 @@ export default {
     }
 
     // v-show 保留的聊天不会重新挂载，因此还需账户/配置事件与打开选择器时刷新。
+    let stopServerRecovered = null
     onMounted(() => {
       uni.$on(ACCOUNT_CHANGED_EVENT, refreshChangedAiState)
+      // dev-board#3198: the list that maintenance kept from loading; a loaded one stays as it is
+      stopServerRecovered = onServerRecovered(() => { if (modelsUnavailable.value) refreshAiState(true) })
       uni.$on('awd:ai-config-changed', onAiConfigChanged)
       refreshAiState()
       restoreRunningPluginJobs()
@@ -3325,6 +3328,7 @@ export default {
       aiRefreshDisposed = true
       aiRefreshGeneration++
       uni.$off(ACCOUNT_CHANGED_EVENT, refreshChangedAiState)
+      stopServerRecovered?.()
       uni.$off('awd:ai-config-changed', onAiConfigChanged)
     })
 
@@ -6455,6 +6459,7 @@ export default {
        openModelPicker,
        setModeById,
        modelsUnavailable,
+       unreachableText,
        signInForModels,
        homeTasks,
        sendOpener,

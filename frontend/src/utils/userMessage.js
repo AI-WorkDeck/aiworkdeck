@@ -197,6 +197,7 @@ function isTechnical(msg) {
  * @param {object} [ctx] toUserMessage context
  */
 export function errorTextFor(err, fallbackText, translate, ctx = {}) {
+  if (err?.name === 'MaintenanceError') return err.message // the sentence with the expected time (dev-board#3198)
   const m = toUserMessage(err, ctx)
   const msg = typeof err === 'string' ? err.trim() : (err && typeof err.message === 'string' ? err.message.trim() : '')
   const o = err && typeof err === 'object' ? err : {}

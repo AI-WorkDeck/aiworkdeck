@@ -9,6 +9,7 @@ import { nextTick, reactive } from 'vue'
 import { buildAgentStreamFactory } from '../_lib/agent-stream-factory.mjs'
 import { needsCloudEpoch } from '../../../shared/cloud-epoch.mjs'
 import { createMaintenanceMonitor, describeMaintenance } from '../../../shared/maintenance.mjs'
+import { errorTextFor } from '../../src/utils/userMessage.js'
 import { accountRequiredError, isAccountRequired, isCreditsRequired } from '../../src/utils/requireAccountCore.js'
 
 const read = (path) => readFileSync(new URL('../../src/' + path, import.meta.url), 'utf8')
@@ -149,6 +150,40 @@ test('the conversation list is kept, and an unread one says maintenance instead 
   assert.match(WORKBENCH, /:unread-text="chatHistoryUnread"/)
   assert.match(WORKBENCH, /chatHistoryUnread \|\| \$t\('workbench\.noHistory'\)/)
   await p.recover()
+})
+
+test('error boxes and toasts carry the expected time', async () => {
+  const p = page()
+  p.server.down = down('2099-01-03T01:40:00+08:00')
+  const error = await p.request({ url: '/api/projects' }).catch((e) => e)
+  const sentence = p.maintenance.maintenanceText()
+  assert.match(sentence, /^errors\.maintenanceOn .+/)
+  assert.equal(errorTextFor(error, 'fallback', (key) => key), sentence)
+  const box = read('components/AwdInlineError.vue')
+  const text = box.slice(box.indexOf('    text() {'), box.indexOf('    showAction() {')).trim().replace(/,$/, '')
+  const show = (error) => new Function(`return ({ ${text} }).text`)().call({ error, message: { key: 'timeout' }, messageText: '', $t: (key) => key })
+  assert.equal(show(error), sentence)
+  assert.equal(show(new Error('timeout')), 'errors.timeout')
+  await p.recover()
+})
+
+test('the model list that maintenance kept from loading says so and loads after recovery', async () => {
+  const chat = read('components/ChatInterface.vue')
+  assert.equal(chat.split("unreachableText($t('chat.modelsUnavailableFailed'))").length, 3, 'both input boxes')
+  const p = page()
+  let loads = 0
+  const modelsUnavailable = { value: true }
+  const line = chat.match(/stopServerRecovered = (onServerRecovered\(.*\))\n/)[1]
+  const stop = new Function('onServerRecovered', 'modelsUnavailable', 'refreshAiState', 'return ' + line)(
+    p.maintenance.onServerRecovered, modelsUnavailable, () => { loads++; modelsUnavailable.value = false })
+  for (let i = 0; i < 2; i++) { // the second time the list is there and is left alone
+    p.server.down = down()
+    await p.request({ url: '/api/ai/models' }).catch(() => {})
+    assert.equal(p.maintenance.unreachableText('models unavailable'), 'errors.maintenance')
+    await p.recover()
+    assert.equal(loads, 1)
+  }
+  stop()
 })
 
 test('opening the page during maintenance does not ask a signed-in user to sign in, and goes on after recovery', async () => {
