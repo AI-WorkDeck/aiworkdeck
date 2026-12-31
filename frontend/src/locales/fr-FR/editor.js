@@ -167,6 +167,7 @@ export default {
   "keepEditing": "Continuer l’édition",
   "pdfExporting": "Exportation du PDF…",
   "pdfExported": "PDF exporté : {name}",
+  "pdfHeaderPicturesNote": "(une image de l’en-tête ou du pied de page peut masquer du texte, veuillez vérifier le PDF)",
   "pdfExportFailed": "Échec de l’exportation PDF : {reason}",
   "saveCopyAs": "Enregistrer sous…",
   "savedCopyAs": "Copie enregistrée : {name} (le fichier du projet n’est toujours pas mis à jour)",

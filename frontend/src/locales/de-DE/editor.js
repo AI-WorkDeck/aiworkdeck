@@ -167,6 +167,7 @@ export default {
   "keepEditing": "Weiter bearbeiten",
   "pdfExporting": "PDF wird exportiert…",
   "pdfExported": "PDF exportiert: {name}",
+  "pdfHeaderPicturesNote": "(Ein Bild in der Kopf- oder Fußzeile kann Text verdecken, bitte das PDF prüfen)",
   "pdfExportFailed": "PDF-Export fehlgeschlagen: {reason}",
   "saveCopyAs": "Speichern unter…",
   "savedCopyAs": "Kopie gespeichert: {name} (die Projektdatei selbst ist noch nicht aktualisiert)",

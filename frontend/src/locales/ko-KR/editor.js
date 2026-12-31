@@ -167,6 +167,7 @@ export default {
   "keepEditing": "계속 편집",
   "pdfExporting": "PDF 내보내는 중…",
   "pdfExported": "PDF 내보내기 완료: {name}",
+  "pdfHeaderPicturesNote": "(머리글이나 바닥글의 그림이 글자를 가릴 수 있으니 PDF를 확인하세요)",
   "pdfExportFailed": "PDF 내보내기 실패: {reason}",
   "saveCopyAs": "다른 이름으로 저장…",
   "savedCopyAs": "사본 저장 완료: {name}(프로젝트 내 원본 파일은 아직 업데이트되지 않음)",

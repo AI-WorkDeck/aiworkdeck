@@ -50,6 +50,7 @@ function makeVm({ activeTab = null, rightFiles = [] } = {}) {
     activated: [],
     $t: (k, p) => (p ? `${k}|${JSON.stringify(p)}` : k),
     openFile(f) { vm.opened.push(f) },
+    giveKeyboardToShownEditor() {},
     // 两个桩必须写在 ...methods 之后，否则被真实现盖掉
     activateTab(f, pane) { vm.activated.push({ id: f.id, pane }) }
   }

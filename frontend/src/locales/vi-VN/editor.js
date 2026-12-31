@@ -167,6 +167,7 @@ export default {
   "keepEditing": "Tiếp tục chỉnh sửa",
   "pdfExporting": "Đang xuất PDF…",
   "pdfExported": "Đã xuất PDF: {name}",
+  "pdfHeaderPicturesNote": "(hình ảnh ở đầu trang hoặc chân trang có thể che chữ, vui lòng kiểm tra PDF)",
   "pdfExportFailed": "Xuất PDF thất bại: {reason}",
   "saveCopyAs": "Lưu bản sao dưới dạng…",
   "savedCopyAs": "Đã lưu bản sao: {name} (tệp trong dự án vẫn chưa được cập nhật)",

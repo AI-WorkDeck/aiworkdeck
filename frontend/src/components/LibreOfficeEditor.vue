@@ -2109,6 +2109,9 @@ export default {
     scheduleFocusRetry(epoch) {
       if (this._backendHealthDisposed || !epoch || epoch !== this._activeEpoch) return
       if (this._focusRetryTimer) return
+      // Not answered yet, or a replay is running: the handoff gives the keyboard over when it is done. Retrying
+      // meanwhile cannot succeed, and on a busy computer the used-up budget dropped the keys still waiting (dev-board#3089).
+      if (this._awaitingActiveAck || this._inputHandoff?.isReplaying?.()) return
       const activeEl = typeof document !== 'undefined' ? document.activeElement : null
       if (this.isInteractiveFocusOutsideEditor(activeEl, { respectSiblingFrame: true })) return
       if (!this.isHostWindowFocused()) return
@@ -2136,6 +2139,7 @@ export default {
       }, delay)
     },
     focusEditorIfSafe() {
+      if (this._inputHandoff?.isReplaying?.()) return false // the frame is inert; the replay hands the keyboard over when it ends
       if (!this.isEditorInputActive() || this.paneFocused === false || !this.ready || this.loadingOverlayVisible || this.docLoadFailed) return false
       const activeEl = typeof document !== 'undefined' ? document.activeElement : null
       if (this.isInteractiveFocusOutsideEditor(activeEl, { respectSiblingFrame: true })) {
@@ -2370,15 +2374,17 @@ export default {
       setTimeout(() => URL.revokeObjectURL(url), 60000)
       // dev-board#1967: say when pending tracked changes were laid out as the final version.
       const hidden = Number(res && res.revisionsHidden) || 0
+      const covered = !!(res && res.headerPicturesUnwrapped) // dev-board#3164
       const doneTitle = (shown) => this.$t('editor.pdfExported', { name: shown }) + (hidden > 0 ? ' ' + this.$t('fileTree.pdfFinalViewNote', { n: hidden }) : '')
+        + (covered ? ' ' + this.$t('editor.pdfHeaderPicturesNote') : '')
       if (!done) {
-        uni.showToast({ title: doneTitle(name), icon: 'none', duration: hidden > 0 ? 5000 : 1500 })
+        uni.showToast({ title: doneTitle(name), icon: 'none', duration: hidden > 0 || covered ? 5000 : 1500 })
         return true
       }
       done.then((r) => {
         if (!r) return
         if (r.state === 'completed') {
-          uni.showToast({ title: doneTitle(displayName(r.savePath, name)), icon: 'none', duration: hidden > 0 ? 5000 : 3000 })
+          uni.showToast({ title: doneTitle(displayName(r.savePath, name)), icon: 'none', duration: hidden > 0 || covered ? 5000 : 3000 })
         } else if (r.state === 'interrupted') {
           this.appendLog('PDF 存盘中断 / download interrupted: ' + name)
           uni.showToast({ title: this.$t('editor.pdfExportFailed', { reason: r.state }), icon: 'none' })

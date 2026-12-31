@@ -731,6 +731,30 @@ test('repeated active-acks after a stall hand the keyboard over once, never whil
   }
 })
 
+test('a click in the file list asks for the keyboard while the editor has not answered: no key typed meanwhile is dropped', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: false, stallMs: 900, execDelay: 300 })
+    try {
+      e.setActive(true)
+      e.vm.focusEditorIfSafe() // giveKeyboardToShownEditor
+      for (const ch of 'abcdefghijklmnopqrst') { // goes on through the stall and the replay
+        e.userKey(ch)
+        if (ch === 'r') e.vm.focusEditorIfSafe()
+        await new Promise(r => setTimeout(r, 60))
+      }
+      await new Promise(r => setTimeout(r, 1200))
+      assert.equal(e.vm.inputError, '')
+      assert.equal(e.written(), 'abcdefghijklmnopqrst')
+      assert.equal(h.doc.activeElement, e.el)
+    } finally {
+      e.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
 test('a target editor that never answers: typed keys are reported on screen, never replayed late, and typing works once it recovers', async () => {
   const h = createPairedHostGuestHarness()
   try {
