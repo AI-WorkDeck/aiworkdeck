@@ -279,7 +279,7 @@ public class ProjectFileContentService {
         public com.checkba.storage.PendingOfficeDraftStore.Draft draft() { return draft; }
     }
 
-    private void guardOfficeUpload(ProjectFile file, Long actor, Path staged, Long offset, String totalSize,
+    private void guardOfficeUpload(ProjectFile file, Long actor, Path staged, long incoming, Long offset, String totalSize,
                                   SaveOrder saveOrder, java.util.Set<String> accepted, boolean retainOriginal) {
         if (!com.checkba.service.office.OfficeSaveGuard.supports(file.getFileType())
                 || !StringUtils.hasText(file.getFilePath()) || !storage().exists(file.getFilePath())) return;
@@ -291,6 +291,8 @@ public class ProjectFileContentService {
                 catch (NumberFormatException invalid) { partial = true; }
             }
             if (partial && com.checkba.service.office.OfficeSaveGuard.supports(file.getFileType())) throw new ContentWriteException(409, "OFFICE_COMPLETE_EXPORT_REQUIRED", "OFFICE_COMPLETE_EXPORT_REQUIRED");
+            if (saveOrder == null && (StringUtils.hasText(totalSize) || offset == null && incoming == size)
+                    && replacesNothing(file.getFilePath(), staged)) return;
             String session = saveOrder == null ? java.util.UUID.randomUUID().toString()
                     : StringUtils.hasText(saveOrder.editSession()) ? saveOrder.editSession() : saveOrder.session();
             var context = new com.checkba.storage.PendingOfficeDraftStore.Context(actor, file.getUid(), session);
@@ -301,6 +303,15 @@ public class ProjectFileContentService {
         } catch (com.checkba.service.office.OfficeSaveGuard.DecisionRequired failure) {
             throw new OfficeLossException(failure.getMessage(), failure.draft());
         } catch (IOException failure) { throw originalUnavailable(failure); }
+    }
+
+    /**
+     * A new file's own content arriving (the protected copy of a legacy document): the stored file is still the blank document
+     * creation put there, or already these very bytes (a retry after a lost answer). Nothing of the user's can be lost, so
+     * a file this server cannot inspect is taken as it is (dev-board#3193). Decided from the stored bytes, never from a client's word.
+     */
+    private boolean replacesNothing(String key, Path staged) throws IOException {
+        return storage().isUntouchedTemplate(key) || Files.mismatch(storageResolver.resolve(key), staged) < 0;
     }
 
     private record UploadSource(String uid, String key, String externalPath, String type, Path path, String sha256) {}
@@ -388,7 +399,7 @@ public class ProjectFileContentService {
                     boolean versioned = !standalone && sessions.recordVersionedOriginalBeforeSave(projectId, original.getFilePath(), actor);
                     retainOriginal = standalone || unchecked || !versioned;
                 }
-                guardOfficeUpload(checked, actor, staged, offset, totalSize, saveOrder, acceptedOfficeLosses, retainOriginal);
+                guardOfficeUpload(checked, actor, staged, incoming, offset, totalSize, saveOrder, acceptedOfficeLosses, retainOriginal);
                 UploadResult result;
                 if (subscriptionQuotaEnabled) {
                     // Same order as project deletion: repo -> transaction -> quota owner. The owner
