@@ -429,6 +429,14 @@ test('a file laid out as it was is handed on as the same object when saved', asy
   assert.equal(await restoreFromEngine(bytes, state), bytes)
 })
 
+test('a header at a fixed height comes back without the first-page one the engine names itself, or the file would not open again', async () => {
+  const fixed = margins(1800).replace('w:top="1440"', 'w:top="-1440"'), title = '<w:titlePg/>', refs = headed([['default', 'header1']]), more = headed([['first', 'header2'], ['default', 'header1']])
+  const engine = xml => xml.replaceAll('w:top="-1440"', 'w:top="1440"').replaceAll(refs, more), parts = { headers: { header1: p(t('页眉')), header2: p(t('首页')) } }
+  const two = own => p(t('一'), section(refs + A4 + fixed)) + p(t('二')) + section((own ? more : refs) + A4 + fixed + own)
+  assert.deepEqual(await (await laidOut(two(''), engine, parts)).save(), [section(more + A4 + fixed), section(refs + A4 + fixed)])
+  assert.match((await (await laidOut(two(title), engine, parts)).save())[1], /"first".*w:top="-1440".*titlePg/, 'one that is shown stays')
+})
+
 test('page setup the user changes, and sections the user adds or takes away, stay', async () => {
   const body = p(t('一'), section(A4 + margins(1800) + BORDERS)) + p(t('二'), section(LAND + margins(1000), 'continuous')) + p(t('三')) + section(A4 + margins(1200) + TWO, 'continuous')
   // Known from real files: the first section loses its borders, one that runs on its margins, the last one its start.

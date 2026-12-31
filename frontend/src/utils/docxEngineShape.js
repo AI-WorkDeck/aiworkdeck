@@ -333,6 +333,14 @@ function asLaidOut(sect, from, own) {
   }
   return margins ? withPart(sect, 'pgMar', margins) : sect
 }
+/**
+ * After the first section the engine opens no file with a header or footer at a fixed height (a negative margin) that
+ * also names one for a first page the section does not set apart. It names them itself, in every section it writes.
+ */
+function openable(sect) {
+  if (!/\sw:(?:top|bottom)="-/.test(partOf(sect, 'pgMar')) || on(sect, 'w:titlePg')) return sect
+  return sect.replace(/<w:(?:header|footer)Reference\s[^>]*w:type="first"[^>]*\/>/g, '')
+}
 
 /**
  * This opening's bookmarks in an export, as [position, name, renamed, position of its end], and the edits that remove them. `pattern`: their names.
@@ -382,7 +390,7 @@ function restoreSections(xml, kept, opening) {
     if (own.length) sources = own
     else if (file.length === 1) sources = file
     if (opening) for (const was of own) if (was.layout && !was.seen) was.seen = layoutOf(sect)
-    const next = asLaidOut(sect, sources.filter(was => was.seen), own.length && i > 0)
+    const laidOut = asLaidOut(sect, sources.filter(was => was.seen), own.length && i > 0), next = i ? openable(laidOut) : laidOut
     if (next !== before) { edits.push([start, end, next]); changed = true }
     unplaced = unplaced.filter(({ at }) => at >= to)
     from = to
