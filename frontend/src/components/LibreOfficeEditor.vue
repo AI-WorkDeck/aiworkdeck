@@ -3303,6 +3303,7 @@ export default {
       if (this.executor && typeof this.executor.dispose === 'function') this.executor.dispose()
       // 崩溃风暴防抖：起不来的引擎会连着 gone 好几次，别陷进重启循环。
       if (this._guestGoneAt && Date.now() - this._guestGoneAt < 10000) {
+        this.dropBaselineVerdict() // dev-board#3186: this path skips dropSaveStateOfLostEngine
         this.appendLog('render-process-gone 再次发生（10s 内），不再重启：' + reason)
         return
       }
@@ -3350,6 +3351,7 @@ export default {
       this.versionSaveBusy = false
       this._localContentPending = null
       this._saveSessionId = null // the next save is a new session: it never writes into the lost document's copy
+      this.dropBaselineVerdict() // dev-board#3186: the second check was for the lost engine's load
     },
     // A save that was on its way when the engine stopped did go to a copy: the recovery notice names it.
     noteLateCopy(name) {
@@ -5623,7 +5625,8 @@ export default {
       if (!this._engineRenewal) { this.openNotice = null; this.openNoticeClosed = false }
       this.dropBaselineVerdict()
       if (!res) return null
-      const entry = { fileId, seq, settled: null, promise: null, cancel: null, recheck: !!res.recheck, wroteFile: false }
+      const entry = { fileId, seq, settled: null, promise: null, cancel: null, recheck: !!res.recheck, wroteFile: false, dropped: null, wake: null }
+      entry.dropped = new Promise(resolve => { entry.wake = resolve })
       const unchecked = () => Promise.resolve(diskShaP).then(sha => ({ verdict: 'unchecked', kinds: [], sha: sha || null }), () => ({ verdict: 'unchecked', kinds: [], sha: null }))
       entry.promise = (res === 'unchecked' ? unchecked()
         : res.recheck ? this.recheckBaseline(entry, res.recheck, { fileId, name, shaOfDisk: diskShaP }).then(v => v || unchecked())
@@ -5647,6 +5650,9 @@ export default {
       const entry = this._baselineVerdict
       this._baselineVerdict = null
       if (entry?.cancel) entry.cancel()
+      // a save waiting for it lets go now; its answer no longer belongs to this load (written as unchecked: the
+      // backend keeps the file as opened)
+      entry?.wake?.({ verdict: 'unchecked', kinds: [], sha: null, dropped: true })
     },
     // dev-board#3186: the open-time check again, in a hidden engine borrowed from the workbench; the user's engine is not
     // touched. Answers clean / lossy, or null when it cannot (no engine to spare, the second engine fails or runs out of
@@ -5730,6 +5736,9 @@ export default {
       if (!entry || entry.fileId !== fileId) return { entry, verdict: null }
       if (entry.settled) return { entry, verdict: entry.settled }
       const hadDirty = this.dirty
+      // this wait's round: a crash, a drop or a later wait makes it stale, and a stale wait leaves the state alone
+      const crashSeq = this._crashSeq || 0
+      const waitSeq = this._verdictWaitSeq = (this._verdictWaitSeq || 0) + 1
       this.waitingVerdict = true
       this.dirty = true
       if (!this._dirtySince) this._dirtySince = Date.now()
@@ -5738,16 +5747,18 @@ export default {
         // a second check (#3186) may take up to its load budget: past the gate the save writes the file as 'unchecked'
         // (the backend keeps the file as opened, for "恢复原件") and the check goes on; its answer still counts
         const late = entry.recheck ? { verdict: 'unchecked', kinds: [], sha: null, pending: true } : { verdict: 'none', kinds: [], sha: null }
-        const verdict = await Promise.race([entry.promise,
+        const verdict = await Promise.race([entry.promise, entry.dropped || new Promise(() => {}),
           new Promise(resolve => { timer = setTimeout(() => resolve(entry.settled || late), BASELINE_GATE_MS) })])
         if (verdict?.pending) this.appendLog('text baseline: still checking after ' + BASELINE_GATE_MS + 'ms; this save writes the file (unchecked)')
         return { entry, verdict: verdict || { verdict: 'none', kinds: [], sha: null } }
       } finally {
         clearTimeout(timer)
-        this.waitingVerdict = false
+        if (this._verdictWaitSeq === waitSeq) this.waitingVerdict = false
         // the export below holds whatever was typed while waiting; the callers re-mark the document if the save fails
-        this.dirty = hadDirty
-        if (!hadDirty) this._dirtySince = 0
+        if (this._verdictWaitSeq === waitSeq && (this._crashSeq || 0) === crashSeq && this._baselineVerdict === entry) {
+          this.dirty = hadDirty
+          if (!hadDirty) this._dirtySince = 0
+        }
       }
     },
     closeOpenNotice() {
