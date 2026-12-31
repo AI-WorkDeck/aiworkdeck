@@ -7,6 +7,7 @@ heartbeat with the server's own health check, so the two halves cannot drift apa
 """
 import calendar
 import contextlib
+import fcntl
 import importlib.util
 import io
 import json
@@ -212,10 +213,41 @@ class Daily(Case):
         path = os.path.join(self.base, "one", "config.json")
         with open(path) as f:
             conf = json.load(f)
-        for bad in ({"notify": ["mail"]}, {"heartbeat": "inc/heartbeat"}):
+        for bad in ({"notify": ["mail"]}, {"heartbeat": "inc/heartbeat"}, {"heartbeat": ""}, {"heartbeat": "/inc/heartbeat"},
+                    {"heartbeat": "/inc-verify/heartbeat"}, {"heartbeat": "inc-verify/../inc/heartbeat"}):
             self.write(path, json.dumps(dict(conf, **bad)))
-            self.assertIn("did not finish", self.tick())
+            self.assertIn("did not finish", self.tick(), bad)
         self.assertEqual(self.checks(), 0)
+
+    def test_settings_others_can_change_are_refused(self):
+        config, settings = os.path.join(self.base, "one", "config.json"), os.path.join(self.base, "settings.json")
+        for mode in (0o620, 0o602):
+            os.chmod(config, mode)
+            self.assertIn("did not finish", self.tick())
+            os.chmod(settings, mode)
+            with self.assertRaisesRegex(ValueError, "settings.json"):
+                V.main([], self.base)
+        self.assertEqual((self.checks(), self.beats()), (0, 0))
+
+    def test_second_start_while_running_does_nothing(self):
+        with open(os.path.join(self.base, ".lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertIn("still running", self.tick())
+        self.assertEqual((self.code, self.checks()), (0, 0))
+        self.tick()
+        self.assertEqual(self.checks(), 1)
+
+    def test_log_is_set_aside_when_it_gets_large(self):
+        log = os.path.join(self.base, "one", "verify.log")
+        for size, moved in ((V.LOG_LIMIT, False), (V.LOG_LIMIT + 1, True)):
+            with open(log, "wb") as f:
+                f.truncate(size)
+            self.tick()
+            self.assertEqual(os.path.exists(log + ".1"), moved)
+            self.later(days=1)
+        self.assertEqual(os.path.getsize(log + ".1"), V.LOG_LIMIT + 1)
+        self.assertLess(os.path.getsize(log), 10000)
+        self.assertEqual(self.checks(), 2)
 
 
 class Messages(Case):
@@ -243,6 +275,25 @@ class Messages(Case):
         self.later()
         self.tick()
         self.assertEqual(self.beats(), 0)
+
+    def test_heartbeat_refused_at_one_site_is_still_written_at_the_next(self):
+        self.site("two")
+        self.settings["sites"] = ["one", "two"]
+        self.fakes["one"].fault = lambda who, m, *a: 403 if m == "PUT" else None
+        self.tick()
+        self.assertEqual((self.code, self.beats("one"), self.beats("two")), (1, 0, 1))
+
+    def test_heartbeat_address_is_checked_again_before_writing(self):
+        self.lose_a_blob()
+        self.write(self.broken, "")
+        self.tick()  # checked, but the message is stuck; then someone edits the configuration
+        os.remove(self.broken)
+        path = os.path.join(self.base, "one", "config.json")
+        with open(path) as f:
+            conf = json.load(f)
+        self.write(path, json.dumps(dict(conf, heartbeat="inc/heartbeat")))
+        self.tick()
+        self.assertIn("heartbeat not written: ValueError", self.out)
 
     def test_test_message(self):
         self.tick("--test")
@@ -305,7 +356,7 @@ class Plist(unittest.TestCase):
 class ServerSide(Case):
     """The health check on the server reads what this job wrote, with its real request."""
 
-    def look(self, hours=0, who="heartbeat", key=BEAT):
+    def look(self, hours=0, who="heartbeat", key=BEAT, **env):
         fake, real, now = self.fakes["one"], urllib.request.urlopen, time.time() + hours * 3600
         fake.time = now
 
@@ -313,10 +364,11 @@ class ServerSide(Case):
             self.assertTrue(req.full_url.startswith("https://synthetic-test.oss-cn-test-internal.aliyuncs.com/"))
             return real(urllib.request.Request(fake.endpoint + "/" + req.full_url.split("/", 3)[3],
                                                headers=dict(req.header_items())), timeout=timeout)
-        env = {"AWD_HC_HEARTBEAT_KEY_ID": who, "AWD_HC_HEARTBEAT_KEY_SECRET": "secret-" + who}
+        env.update(AWD_HC_HEARTBEAT_KEY_ID=who, AWD_HC_HEARTBEAT_KEY_SECRET="secret-" + who)
         with mock.patch.dict(H.ENV, env), mock.patch.object(urllib.request, "urlopen", to_the_fake):
-            label, kind, ok, detail = H.check_heartbeat(
-                "备份站外核对", "https://synthetic-test.oss-cn-test-internal.aliyuncs.com/" + key, now)
+            settings, (label, kind, ok, detail) = H.check_heartbeats(
+                ["备份站外核对=https://synthetic-test.oss-cn-test-internal.aliyuncs.com/" + key], now)
+        self.assertTrue(settings[2])
         self.assertEqual((label, kind), ("备份站外核对", "heartbeat"))
         return ok, detail
 
@@ -326,8 +378,21 @@ class ServerSide(Case):
         self.assertEqual(self.look(), (True, "last run 0.0h ago"))
         self.assertTrue(self.look(hours=25.9)[0])
         self.assertEqual(self.look(hours=26.1), (False, "last run 26.1h ago"))
+        self.assertFalse(self.look(hours=2.1, AWD_HC_HEARTBEAT_HOURS="2")[0])
+        self.assertTrue(self.look(hours=47.9, AWD_HC_HEARTBEAT_HOURS="48")[0])
         self.assertEqual(self.look(who="backup"), (False, "cannot read: HTTP 403"))
         self.assertEqual(self.look(key="inc/snapshots/x/DONE"), (False, "cannot read: HTTP 403"))
+
+    def test_the_server_cannot_report_for_the_check(self):
+        """Whoever takes over the server has its backup key; that key must not be able to say "checked"."""
+        with open(os.path.join(self.tmp, "backup-one.json")) as f:
+            conf = json.load(f)
+        for who in ("backup", "heartbeat"):
+            oss = B.OSS(conf, {"OSS_ACCESS_KEY_ID": who, "OSS_ACCESS_KEY_SECRET": "secret-" + who})
+            self.addCleanup(oss.close)
+            with self.assertRaisesRegex(B.OSSError, "403"):
+                oss.put_bytes(BEAT, b"x")
+        self.assertEqual(self.look(), (False, "cannot read: HTTP 404"))
 
 
 if __name__ == "__main__":

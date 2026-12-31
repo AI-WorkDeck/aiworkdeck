@@ -66,11 +66,12 @@ ZDR_URL = ENV.get("AWD_HC_ZDR_URL", "https://openrouter.ai/api/v1/endpoints/zdr"
 ZDR_INTERVAL = 24 * 3600
 # Jobs that run elsewhere, e.g. the daily off-site backup check: label=https://BUCKET.oss-REGION[-internal].aliyuncs.com/KEY.
 # The label is the alert name; at most 20 characters, the SMS template cuts the rest. Empty = check off, no outbound request.
-HEARTBEATS = [h.split("=", 1) for h in ENV.get("AWD_HC_HEARTBEATS", "").split()]
-HEARTBEAT_MAX_AGE = env_float("AWD_HC_HEARTBEAT_HOURS", "26") * 3600
+# Taken apart in check_heartbeats: a mistake in it must not stop the other checks.
+HEARTBEATS = ENV.get("AWD_HC_HEARTBEATS", "").split()
+HEARTBEAT_HOURS = 26
 # consecutive failures before alerting (heap and pool waits are noisy by nature; the AI window debounces itself)
 NEEDED = {"health": 2, "5xx": 2, "heap": 3, "dbpool": 3, "disk": 2, "ai": 1, "ailog": 2, "zdr": 1,
-          "heartbeat": 10}  # hours matter here, not minutes: ride out a short OSS or network problem
+          "heartbeat": 30}  # hours matter here, not minutes: ride out a short OSS or network problem
 
 SAMPLE = re.compile(r'^([a-zA-Z_:][a-zA-Z0-9_:]*)(\{(.*)\})?\s+(\S+)')
 LABEL = re.compile(r'(\w+)="((?:[^"\\]|\\.)*)"')
@@ -231,7 +232,7 @@ def check_zdr(models):
             for m in models]
 
 
-def check_heartbeat(label, url, now):
+def check_heartbeat(label, url, now, hours):
     """Age of one OSS object by its Last-Modified, i.e. OSS's clock. The key may only read this object."""
     try:
         u = urllib.parse.urlsplit(url)
@@ -255,7 +256,26 @@ def check_heartbeat(label, url, now):
         return label, "heartbeat", False, f"cannot read: HTTP {e.code}"
     except Exception as e:  # wrong setting, network, no Last-Modified
         return label, "heartbeat", False, f"cannot read: {e.__class__.__name__}"
-    return label, "heartbeat", age <= HEARTBEAT_MAX_AGE, f"last run {age / 3600:.1f}h ago"
+    return label, "heartbeat", age <= hours * 3600, f"last run {age / 3600:.1f}h ago"
+
+
+def check_heartbeats(entries, now):
+    """A wrong setting is a failed check of its own; everything that can still be read is checked."""
+    if not entries:
+        return []
+    problems, hours = [], HEARTBEAT_HOURS
+    try:
+        hours = float(ENV.get("AWD_HC_HEARTBEAT_HOURS", hours))
+        if not 0 < hours < float("inf"):
+            raise ValueError
+    except ValueError:
+        hours = HEARTBEAT_HOURS
+        problems.append(f"AWD_HC_HEARTBEAT_HOURS is not a number above 0, using {hours}")
+    good = [(label, url) for label, _, url in (e.partition("=") for e in entries) if label and url]
+    if len(good) < len(entries):  # the entry itself is not shown: it may be an address
+        problems.append(f"AWD_HC_HEARTBEATS: {len(entries) - len(good)} of {len(entries)} entries are not NAME=URL")
+    return [("报到检查设置", "heartbeat", not problems, "; ".join(problems))] + [
+        check_heartbeat(label, url, now, hours) for label, url in good]
 
 
 # ---- alert channels (same as site-probe) ----
@@ -352,8 +372,7 @@ def main(argv):
             results.append((label + "-disk", "disk", False, f"{path}: {e.strerror}"))
     for label, log in AI_SITES:
         results.append(check_ai_site(label, log, bool(checks.get(label + "-ai", {}).get("alerted_at")), time.time()))
-    for label, url in HEARTBEATS:
-        results.append(check_heartbeat(label, url, time.time()))
+    results += check_heartbeats(HEARTBEATS, time.time())
 
     now = time.time()
     # Once a day per model. Between runs the key is simply not evaluated, so its stored state

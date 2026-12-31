@@ -469,6 +469,7 @@ class BackupRestore(Case):
         self.backup(prefix="inc")  # same target: state kept
         self.assertEqual(self.last.sent, 0)
         self.set_rules(prefix="new")
+        self.fake.prefix = "new"
         self.backup(prefix="new")  # other target: state of the old one says nothing about it
         self.assertEqual(self.last.sent, total)
 
@@ -768,6 +769,8 @@ class BackupRestore(Case):
                 ("backup", "GET", self.blob(b"a"), ()), ("backup", "GET", "", [("versions", None)]),
                 ("backup", "DELETE", self.blob(b"a"), ()), ("backup", "DELETE", self.blob(b"a"), [("versionId", "V1")]),
                 ("backup", "PUT", "", [("lifecycle", None)]),
+                ("backup", "PUT", "inc-verify/heartbeat", ()), ("backup", "PUT", "inc-other/x", ()), ("backup", "PUT", "x", ()),
+                ("verify", "GET", "other/snapshots/x/DONE", ()), ("verify", "GET", "inc-verify/heartbeat", ()),
                 ("verify", "GET", self.blob(b"a"), ()), ("verify", "GET", snap + "manifest.json", ()),
                 ("verify", "HEAD", self.blob(b"a"), ()), ("verify", "PUT", snap + "DONE", ()),
                 ("restore", "PUT", self.blob(b"a"), ()), ("restore", "DELETE", self.blob(b"a"), ())):

@@ -115,15 +115,23 @@ class Job:
 
     # -- the daily check
 
+    def config(self, site):
+        """(path, content) of a site's configuration, checked before every use."""
+        path = os.path.join(self.base, site, "config.json")
+        conf = private_json(path)
+        if conf.get("notify"):
+            raise ValueError("config.json 里不能有 notify：它会把核对原文发出去")
+        beat = conf["heartbeat"]
+        if not beat or beat.startswith("/") or ".." in beat:
+            raise ValueError("heartbeat 不能为空，不能以 / 开头，不能带 ..")
+        if beat.startswith(conf["prefix"].strip("/") + "/"):
+            raise ValueError("heartbeat 不能放在备份目录里")
+        return path, conf
+
     def check(self, site):
         """(number of alerts, highest level among them). Raises if the check did not finish."""
         folder = os.path.join(self.base, site)
-        config = os.path.join(folder, "config.json")
-        conf = private_json(config)
-        if conf.get("notify"):
-            raise ValueError("config.json 里不能有 notify：它会把核对原文发出去")
-        if conf["heartbeat"].startswith(conf["prefix"].strip("/") + "/"):
-            raise ValueError("heartbeat 不能放在备份目录里")
+        config, conf = self.config(site)
         env = {"PATH": "/usr/bin:/bin", "HOME": os.path.expanduser("~")}
         env.update(read_key(os.path.join(folder, "key.env")))
         cmd = [sys.executable, "-I", "-X", "utf8", os.path.join(self.base, TOOL), "verify", "--config", config,
@@ -180,7 +188,7 @@ class Job:
         oss = None
         try:
             tool = load_tool(self.base)
-            conf = private_json(os.path.join(self.base, site, "config.json"))
+            conf = self.config(site)[1]
             oss = tool.OSS(conf, read_key(os.path.join(self.base, site, "key.env")))
             oss.put_bytes(conf["heartbeat"], (tool.iso(now()) + "\n").encode())
         except Exception as e:  # tried again at the next start; the server reports it if it stays this way

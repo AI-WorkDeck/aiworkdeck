@@ -151,13 +151,39 @@ $T verify  --config C --overdue-out 超期.tsv     # 在服务器之外跑，每
 - 至少每 7 天更新一次；先写临时文件再改名。文件缺失、读不懂、不完整或过旧时，后端什么都不删。
 - 本目录的脚本**还不会**生成这份清单。生成之前不要设这一项，登记会一直保留。
 
-## 三个身份
+## 身份
+
+都限到目录或单个文件。`SITE-inc` 是配置里的 `prefix`，`SITE-verify/heartbeat` 是报到文件，在备份目录之外。
 
 | 身份 | 权限 | 放在哪 |
 |---|---|---|
-| 备份 | 只有 `oss:PutObject` | 服务器 |
-| 站外核对 | `oss:ListObjects`、`oss:ListObjectVersions`、`oss:GetBucketLifecycle`；`oss:GetObject` 只限 `*/blobs.idx`、`*/DONE`；`oss:PutObject` 只限报到文件这一个键 | 核对用的机器 |
-| 同站恢复 | `oss:ListObjects`、`oss:ListObjectVersions`、`oss:GetObject`、`oss:GetObjectVersion` | 不存放，每次签发，限时 |
+| 备份 | 只有 `oss:PutObject`，只限备份目录 | 服务器 |
+| 站外核对 | 列举、读过期规则；读只限备份目录里的 `blobs.idx`、`DONE`；写只限报到文件 | 核对用的机器 |
+| 看报到 | 只有 `oss:GetObject`，只限报到文件 | 服务器，和备份身份分开 |
+| 同站恢复 | `oss:ListObjects`、`oss:ListObjectVersions` 给桶；`oss:GetObject`、`oss:GetObjectVersion` 只限 `BUCKET/SITE-inc/*` | 不存放，每次签发，限时 |
+
+前三个的策略原文。`SITE-inc/*` 的斜杠不能漏，漏了会连带 `SITE-inc` 开头的别的目录；报到文件不带通配符。
+
+```json
+{"Version": "1", "Statement": [
+  {"Effect": "Allow", "Action": "oss:PutObject", "Resource": "acs:oss:*:*:BUCKET/SITE-inc/*"}]}
+```
+
+```json
+{"Version": "1", "Statement": [
+  {"Effect": "Allow", "Action": ["oss:ListObjects", "oss:ListObjectVersions", "oss:GetBucketLifecycle"],
+   "Resource": "acs:oss:*:*:BUCKET"},
+  {"Effect": "Allow", "Action": "oss:GetObject",
+   "Resource": ["acs:oss:*:*:BUCKET/SITE-inc/snapshots/*/blobs.idx", "acs:oss:*:*:BUCKET/SITE-inc/snapshots/*/DONE"]},
+  {"Effect": "Allow", "Action": "oss:PutObject", "Resource": "acs:oss:*:*:BUCKET/SITE-verify/heartbeat"}]}
+```
+
+```json
+{"Version": "1", "Statement": [
+  {"Effect": "Allow", "Action": "oss:GetObject", "Resource": "acs:oss:*:*:BUCKET/SITE-verify/heartbeat"}]}
+```
+
+备份身份能写报到文件的话，服务器被人控制后就能伪造报到。建好后先逐条试该拒的确实返回 403，再启用。
 
 核对机的 `state_dir` 里记着每一块第一次见到时的大小和 ETag，用来发现「块和索引一起被换掉」。**别清空它。**
 
@@ -174,7 +200,7 @@ $T lag report  --config C
 多出的天数 = 从上传到彻底清除的天数 −（过期 + 再留），取最坏的一批：不超过 3 天用 20/4/5；超过 3、不超过 4 天用 19/4/4；超过 4 天两组都不用，停下来报。
 批次不够、有批次没清完、没有北京 08:00 后的一批、或续期的对照对象提前消失，`report` 都不给结论。
 
-还要在真桶上核的：返回的 XML 能不能照样解析（含翻页）；续期重传后 ETag 是否不变；合并分片的响应里有没有 CRC64；三个身份该拒的是否真的被拒。
+还要在真桶上核的：返回的 XML 能不能照样解析（含翻页）；续期重传后 ETag 是否不变；合并分片的响应里有没有 CRC64；各身份该拒的是否真的被拒。
 
 ## 测试
 
@@ -182,8 +208,8 @@ $T lag report  --config C
 python3 -I deploy/backup/awd-inc-backup_test.py
 python3 -I deploy/backup/check-rule-overlap_test.py
 python3 -I deploy/backup/awd-inc-backup-alert_test.py
-python3 -I deploy/backup/offsite-roles/awd-offsite-backup_test.py
 python3 -I deploy/backup/offsite-verify/awd-offsite-verify_test.py
+python3 -I deploy/backup/offsite-roles/awd-offsite-backup_test.py
 ```
 
 超过 5 GB 的文件要加 `AWD_BACKUP_TEST_LARGE=1`，数据库导出要加 `AWD_BACKUP_TEST_PG=1`，CI 两样都跑。

@@ -22,16 +22,16 @@
 
 ## 身份和钥匙
 
-每站两个，各用各的，不和别的用途共用。
+每站两个，各用各的，不和别的用途共用。策略原文见上一级 README「身份」。
 
 | 身份 | 权限 | 钥匙放哪 |
 |---|---|---|
-| 站外核对 | 上一级 README「三个身份」里写的，**另加 `oss:PutObject`，只限报到文件这一个键** | 核对机 `<目录>/<站点>/key.env`，600 |
+| 站外核对 | 列举；读只限备份目录里的索引和完成标记；**写只限报到文件这一个键** | 核对机 `<目录>/<站点>/key.env`，600 |
 | 看报到 | `oss:GetObject`，只限报到文件这一个键 | 本站服务器 `/etc/aiworkdeck/health-check.env`，600 |
 
-- 报到文件放在备份目录之外（`SITE-verify/heartbeat`），放在里面程序会拒绝。
-- 备份身份的 `oss:PutObject` 要限在备份目录，不然服务器被人控制后可以伪造报到。
-- 桶开了版本控制，报到文件每天留下一个旧版本，几十字节，只有时间。现有过期规则不清它。
+- 报到文件放在备份目录之外（`SITE-verify/heartbeat`），放在里面、留空、以 `/` 开头或带 `..`，程序都会拒绝。
+- 备份身份的 `oss:PutObject` 要限在备份目录（`SITE-inc/*`，斜杠不能漏），不然服务器被人控制后可以伪造报到。
+- 桶开了版本控制，报到文件每天留下一个旧版本，几十字节，只有时间，一年不到 10 KB。不另加清理规则。
 - 钥匙内容不写进工单、日志和对话。换钥匙时直接改 `key.env`，下次启动就用新的。
 
 ## 安装（在核对机上，用平时登录的账号，不用 root）
@@ -52,12 +52,14 @@
 
 2. 填 `settings.json` 和两份 `config.json`。`state_dir` 写绝对路径。天数和桶里正在用的过期规则一致。
    `notify` 是发消息的命令：标题是最后一个参数，正文走标准输入，发出去才返回 0。没有要看的任务，`watch` 写 `[]`。
-3. 每站放 `key.env`，两行：`OSS_ACCESS_KEY_ID=…`、`OSS_ACCESS_KEY_SECRET=…`，权限 600。用编辑器写，不要写在命令行里。
+3. 每站放 `key.env`，两行：`OSS_ACCESS_KEY_ID=…`、`OSS_ACCESS_KEY_SECRET=…`，权限 600，不加引号，等号两边不留空格。用编辑器写，不要写在命令行里。
 4. 试发一条：`/usr/bin/python3 -I -X utf8 "$D/awd-offsite-verify.py" --test`，确认收到。
 5. 装任务：
 
    ```bash
+   D="$HOME/.local/share/awd-offsite-verify"
    P="$HOME/Library/LaunchAgents/com.aiworkdeck.offsite-verify.plist"
+   mkdir -p "$HOME/Library/LaunchAgents"
    sed "s|__DIR__|$D|g" deploy/backup/offsite-verify/com.aiworkdeck.offsite-verify.plist > "$P" && plutil -lint "$P" &&
    launchctl bootstrap gui/$(id -u) "$P" && launchctl kickstart gui/$(id -u)/com.aiworkdeck.offsite-verify
    ```
@@ -72,7 +74,15 @@
 7. 两站都报到过之后，再打开服务器那一头。每台只看本站的桶，在 `/etc/aiworkdeck/health-check.env` 里填
    `AWD_HC_HEARTBEATS`、`AWD_HC_HEARTBEAT_KEY_ID`、`AWD_HC_HEARTBEAT_KEY_SECRET`，写法见 `deploy/ops/health-check.env.example`。
    服务器上的 `awd-health-check.py` 要先换成带这一项的版本，并确认 `awd-health-check.timer` 在跑，装法见 `deploy/cloud/README.md`「运维监控」。
-   `--dry-run` 看到 `last run …h ago` 才算接上。
+   再用 root 试跑。设置由系统加载，不显示内容；试跑不发告警，不改状态：
+
+   ```bash
+   systemd-run --quiet --pipe --wait --collect -p EnvironmentFile=-/opt/aiworkdeck/cloud/env \
+     -p EnvironmentFile=/etc/aiworkdeck/health-check.env /usr/bin/python3 /usr/local/sbin/awd-health-check.py --dry-run
+   ```
+
+   看到 `OK   报到检查设置` 和 `OK   备份站外核对 last run …h ago` 才算接上。
+   设置写错时，`报到检查设置` 报没通过，这台机的其他检查照常跑。
 8. 验一次停跑告警：只停核对机的任务，等报到文件超过 26 小时，看短信和邮件到没到，再装回来。
 
 ## 停用和还原
@@ -93,6 +103,8 @@ rm "$HOME/Library/LaunchAgents/com.aiworkdeck.offsite-verify.plist"
 - 收到告警：在核对机上看 `<目录>/<站点>/verify.log`，超期清单在同目录 `overdue.tsv`。里面可能有名字，不要转发原文。
 - 今天要重跑一次：删掉 `state.json` 里这一站的 `done`，等下一个 15 分钟。
 - 服务器报「备份站外核对」：先看核对机开没开、登录没有，再看 `launchd.log`。`message not sent` 是消息通道不通，核对本身可能是好的。
+- **服务器的健康检查自己停了没有人知道**：`awd-health-check.timer` 停用，或程序一启动就退出时，不会有告警，报到再旧也没人报。
+  换过程序或设置之后，看 `systemctl list-timers awd-health-check.timer` 和 `systemctl status awd-health-check`。
 - 两头同时停（核对机和本站服务器都坏了）没有告警。整台服务器停了由站外的网站监测发现，见 `deploy/cloud/README.md`。
 
 测试：`python3 -I deploy/backup/offsite-verify/awd-offsite-verify_test.py`，服务器那一头是 `python3 -I deploy/ops/awd-health-check_test.py`。

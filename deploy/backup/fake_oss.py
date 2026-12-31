@@ -47,6 +47,7 @@ class FakeOSS:
     def __init__(self, tool, bucket="synthetic-test"):
         self.tool, self.bucket, self.region = tool, bucket, "cn-test"
         self.time = 0.0
+        self.prefix = "inc"    # the backup folder the identities are limited to
         self.objects = {}      # key -> versions, oldest first
         self.uploads = {}      # id -> {key, at, parts}
         self.lifecycle_xml = rules()
@@ -84,15 +85,15 @@ class FakeOSS:
         self.server.shutdown()
         self.server.server_close()
 
-    # -- what each identity may do; mirrors the permission table in the design, section 8
+    # -- what each identity may do; mirrors the policies in README, "身份"
 
-    @staticmethod
-    def allowed(who, action, key):
+    def allowed(self, who, action, key):
         if who == "backup":
-            return action == "PutObject"
+            return action == "PutObject" and key.startswith(self.prefix + "/")
         if who == "verify":
             return action in ("ListObjects", "ListObjectVersions", "GetBucketLifecycle") or (
-                action == "GetObject" and key.endswith(("/blobs.idx", "/DONE"))) or (
+                action == "GetObject" and key.startswith(self.prefix + "/snapshots/")
+                and key.endswith(("/blobs.idx", "/DONE"))) or (
                 action == "PutObject" and key == "inc-verify/heartbeat")
         if who == "heartbeat":  # the server's health check
             return action == "GetObject" and key == "inc-verify/heartbeat"

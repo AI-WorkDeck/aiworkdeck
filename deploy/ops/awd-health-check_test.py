@@ -171,7 +171,9 @@ class HeartbeatTest(unittest.TestCase):
     the job that writes it: deploy/backup/offsite-verify/awd-offsite-verify_test.py."""
     def run_check(self, **extra):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("SMS_", "RESEND", "AWD_HC_"))}
-        env.update(AWD_HC_TARGETS="", AWD_HC_DISK_PATHS="", AWD_HC_STATE=os.path.join(self.dir, "state.json"), **extra)
+        env.update(AWD_HC_TARGETS="", AWD_HC_DISK_PATHS="other=" + self.dir, AWD_HC_STATE=os.path.join(self.dir, "state.json"),
+                   AWD_HC_DISK_FREE_MIN_GB="0", AWD_HC_DISK_FREE_RATIO="0")
+        env.update(extra)
         return subprocess.run([sys.executable, "-I", "-X", "utf8", SCRIPT], env=env, stdout=subprocess.PIPE, check=True).stdout.decode()
 
     def setUp(self):
@@ -182,15 +184,28 @@ class HeartbeatTest(unittest.TestCase):
     def test_off_by_default(self):
         self.assertNotIn("cannot read", self.run_check())
 
-    def test_unreadable_alerts_after_ten_rounds(self):
+    def test_unreadable_alerts_after_thirty_rounds(self):
         # no key configured: refused before any request is made
-        rounds = [self.run_check(AWD_HC_HEARTBEATS=f"备份站外核对={self.URL}") for _ in range(11)]
+        rounds = [self.run_check(AWD_HC_HEARTBEATS=f"备份站外核对={self.URL}") for _ in range(31)]
         self.assertIn("FAIL 备份站外核对 cannot read: KeyError", rounds[0])
-        self.assertEqual([i for i, out in enumerate(rounds, 1) if "alert ->" in out], [10])
+        self.assertEqual([i for i, out in enumerate(rounds, 1) if "alert ->" in out], [30])
 
     def test_wrong_address_is_a_fail_not_a_crash(self):
         for url in ("https://example.invalid/one", "nonsense"):
             self.assertIn("FAIL x cannot read: ", self.run_check(AWD_HC_HEARTBEATS="x=" + url))
+
+    def test_wrong_settings_fail_only_this_check(self):
+        good = f"x={self.URL}"
+        for beats, hours in ((f"备份 核对={self.URL}", "26"), (self.URL, "26"), (f"={self.URL}", "26"), ("x=", "26"),
+                             (good, ""), (good, "26h"), (good, "nan"), (good, "inf"), (good, "0")):
+            out = self.run_check(AWD_HC_HEARTBEATS=beats, AWD_HC_HEARTBEAT_HOURS=hours)
+            self.assertIn("FAIL 报到检查设置 AWD_HC_", out, (beats, hours))
+            self.assertIn("OK   other-disk", out)
+            self.assertNotIn("aliyuncs", out)
+            self.assertEqual("FAIL x cannot read: KeyError" in out, beats == good)  # still looked at
+        self.assertIn("OK   报到检查设置", self.run_check(AWD_HC_HEARTBEATS=good))
+        out = self.run_check(AWD_HC_HEARTBEAT_HOURS="")  # check off
+        self.assertNotIn("报到", out)
 
 
 CHAT = "/api/account/ai/v1/chat/completions"
