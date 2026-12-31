@@ -2594,4 +2594,70 @@ class ExtractionRunServiceTest {
         assertThrows(PluginBridgeException.class, () -> service.passage(PLUGIN, PROJECT,
                 Map.of("tableId", table, "fileId", "90", "quote", "本合同适用新加坡法律。")));
     }
+
+    private static final class GatewayCountingModel implements ChatLanguageModel, com.checkba.service.ai.WebsiteGatewayModel {
+        final java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        final Function<List<ChatMessage>, Response<AiMessage>> handler;
+        GatewayCountingModel(Function<List<ChatMessage>, Response<AiMessage>> handler) { this.handler = handler; }
+        @Override public Response<AiMessage> generate(List<ChatMessage> messages) {
+            calls.incrementAndGet();
+            return handler.apply(messages);
+        }
+    }
+
+    @Test
+    @DisplayName("dev-board#3172 Item 2：审阅表走网站网关时 503 与空回答只发 1 次、格标失败；非空坏 JSON 留 2 次；直连仍重试 3 次/2 次")
+    void websiteGatewayStopsOnErrorOrBlankWhileDirectKeepsRetriesAndBadJsonKeepsTwo() throws Exception {
+        file(95, "单文件.docx", "第一条 违约金为合同总价的百分之十。");
+        service.backoffMs = 1;
+
+        // 1) Website gateway + 503 -> 1 call only, cell visibly marked not_read
+        var gw503 = new GatewayCountingModel(msgs -> {
+            throw new dev.ai4j.openai4j.OpenAiHttpException(503, "{\"error\":\"service_unavailable\"}");
+        });
+        when(factory.getAuxChatModel(any(Duration.class))).thenReturn(gw503);
+        String tbl503 = table();
+        String run503 = start(tbl503, List.of(95L), List.of(col("penalty", "text", "违约金？")));
+        awaitFinished(run503);
+        assertEquals(1, gw503.calls.get(), "website gateway 503 must send only 1 request");
+        ExtractionCell cell503 = cells.findByPluginIdAndProjectIdAndTableRefAndRunId(PLUGIN, PROJECT, tbl503, run503).get(0);
+        assertEquals("not_read", cell503.getBasis());
+        assertNotNull(cell503.getFailureJson());
+        assertTrue(cell503.getFailureJson().contains("model_error"), cell503.getFailureJson());
+
+        // 2) Website gateway + blank answer -> 1 call only
+        var gwBlank = new GatewayCountingModel(msgs -> Response.from(AiMessage.from("   ")));
+        when(factory.getAuxChatModel(any(Duration.class))).thenReturn(gwBlank);
+        String runBlank = start(table(), List.of(95L), List.of(col("penalty", "text", "违约金？")));
+        awaitFinished(runBlank);
+        assertEquals(1, gwBlank.calls.get(), "website gateway blank answer must send only 1 request");
+
+        // 3) Website gateway + non-blank malformed JSON -> keeps 2 attempts (per scope decision)
+        var gwBadJson = new GatewayCountingModel(msgs -> Response.from(AiMessage.from("not json at all")));
+        when(factory.getAuxChatModel(any(Duration.class))).thenReturn(gwBadJson);
+        String runBadJson = start(table(), List.of(95L), List.of(col("penalty", "text", "违约金？")));
+        awaitFinished(runBadJson);
+        assertEquals(2, gwBadJson.calls.get(), "non-blank malformed JSON keeps 2 attempts");
+
+        // 4) Direct channel (non-gateway) + 503 -> still 3 calls (1 + 2 retries); blank -> still 2 calls
+        var direct503Calls = new java.util.concurrent.atomic.AtomicInteger();
+        ChatLanguageModel direct503 = msgs -> {
+            direct503Calls.incrementAndGet();
+            throw new dev.ai4j.openai4j.OpenAiHttpException(503, "{\"error\":\"service_unavailable\"}");
+        };
+        when(factory.getAuxChatModel(any(Duration.class))).thenReturn(direct503);
+        String runDirect503 = start(table(), List.of(95L), List.of(col("penalty", "text", "违约金？")));
+        awaitFinished(runDirect503);
+        assertEquals(3, direct503Calls.get(), "direct channel 503 keeps all 3 attempts");
+
+        var directBlankCalls = new java.util.concurrent.atomic.AtomicInteger();
+        ChatLanguageModel directBlank = msgs -> {
+            directBlankCalls.incrementAndGet();
+            return Response.from(AiMessage.from("   "));
+        };
+        when(factory.getAuxChatModel(any(Duration.class))).thenReturn(directBlank);
+        String runDirectBlank = start(table(), List.of(95L), List.of(col("penalty", "text", "违约金？")));
+        awaitFinished(runDirectBlank);
+        assertEquals(2, directBlankCalls.get(), "direct channel blank answer keeps 2 attempts");
+    }
 }

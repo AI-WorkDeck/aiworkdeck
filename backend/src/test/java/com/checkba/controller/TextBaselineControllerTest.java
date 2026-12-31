@@ -99,6 +99,21 @@ class TextBaselineControllerTest {
         assertTrue(((String) examples.get(0).get("before")).contains("Governing law"), examples.toString());
     }
 
+    /** dev-board#3197: the formula is still there, the word in it is not. */
+    @Test void aWordLostInAFormulaIsLossyText() throws Exception {
+        byte[] opened = docx(p("Fee:") + "<w:p>" + formula("sum=x") + "</w:p>", "");
+        Files.write(document, opened);
+        var response = check(docx(p("Fee:") + "<w:p>" + formula("x") + "</w:p>", ""), sha(opened));
+        assertEquals("lossy", response.getBody().get("verdict"));
+        assertEquals(List.of("text"), response.getBody().get("kinds"));
+        assertTrue(String.valueOf(response.getBody().get("examples")).contains("sum=x"), String.valueOf(response.getBody()));
+        assertEquals("clean", check(opened, sha(opened)).getBody().get("verdict"));
+    }
+
+    private static String formula(String text) {
+        return "<m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"><m:r><m:t>" + text + "</m:t></m:r></m:oMath>";
+    }
+
     @Test void atMostThreeExamplesAndNeverTheWholeDocument() throws Exception {
         StringBuilder before = new StringBuilder(), after = new StringBuilder();
         for (int i = 0; i < 12; i++) {
@@ -188,7 +203,7 @@ class TextBaselineControllerTest {
         assertEquals(403, check(opened, sha(opened)).getStatusCode().value(), "a client reads but does not write");
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession(any())).thenReturn(null);
-            assertEquals(403, controller.textBaseline("11", multipart(opened), sha(opened), "session", null).getStatusCode().value());
+            assertEquals(403, controller.textBaseline("11", multipart(opened), null, sha(opened), "session", null).getStatusCode().value());
         }
     }
 
@@ -196,10 +211,30 @@ class TextBaselineControllerTest {
         byte[] opened = docx(p("Loaded."), "");
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("session")).thenReturn(3L);
-            assertEquals(404, controller.textBaseline("12", multipart(opened), sha(opened), "session", null).getStatusCode().value());
-            assertEquals(404, controller.textBaseline("abc", multipart(opened), sha(opened), "session", null).getStatusCode().value());
+            assertEquals(404, controller.textBaseline("12", multipart(opened), null, sha(opened), "session", null).getStatusCode().value());
+            assertEquals(404, controller.textBaseline("abc", multipart(opened), null, sha(opened), "session", null).getStatusCode().value());
             file.setIsDeleted(true);
-            assertEquals(404, controller.textBaseline("11", multipart(opened), sha(opened), "session", null).getStatusCode().value());
+            assertEquals(404, controller.textBaseline("11", multipart(opened), null, sha(opened), "session", null).getStatusCode().value());
+        }
+    }
+
+    // dev-board#3186: a late check answers after a save already replaced the file. The bytes it opened stand in for
+    // the file on disk, but only when they are the bytes named by sha.
+    @Test void aLateCheckComparesAgainstTheBytesItOpened() throws Exception {
+        byte[] opened = docx(p("1. The buyer pays 100.") + p("3. Governing law is Singapore."), "");
+        Files.write(document, docx(p("Saved before the check answered."), ""));
+        byte[] reopened = docx(p("1. The buyer pays 100."), "");
+        try (var auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("session")).thenReturn(3L);
+            var response = controller.textBaseline("11", multipart(reopened),
+                    new MockMultipartFile("opened", "contract.docx", "application/octet-stream", opened), sha(opened), "session", null);
+            assertEquals(200, response.getStatusCode().value(), String.valueOf(response.getBody()));
+            assertEquals("lossy", response.getBody().get("verdict"));
+            assertEquals(List.of("text"), response.getBody().get("kinds"));
+            byte[] other = docx(p("Something else."), "");
+            var mismatch = controller.textBaseline("11", multipart(reopened),
+                    new MockMultipartFile("opened", "contract.docx", "application/octet-stream", other), sha(opened), "session", null);
+            assertEquals(409, mismatch.getStatusCode().value(), "bytes that are not the ones named by sha do not count");
         }
     }
 
@@ -208,7 +243,7 @@ class TextBaselineControllerTest {
     private ResponseEntity<Map<String, Object>> check(byte[] reopened, String sha) {
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("session")).thenReturn(3L);
-            return controller.textBaseline("11", multipart(reopened), sha, "session", null);
+            return controller.textBaseline("11", multipart(reopened), null, sha, "session", null);
         }
     }
 

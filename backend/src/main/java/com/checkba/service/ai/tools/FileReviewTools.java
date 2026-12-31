@@ -490,6 +490,7 @@ public class FileReviewTools implements AgentToolComponent {
         final Long userId;
         final String modelId;
         final ToolContext ctx;
+        final boolean websiteGateway;
 
         Judge(ChatLanguageModel model, String question, String guidance, Long projectId, Long userId, String modelId,
               ToolContext ctx) {
@@ -500,6 +501,7 @@ public class FileReviewTools implements AgentToolComponent {
             this.userId = userId;
             this.modelId = modelId;
             this.ctx = ctx;
+            this.websiteGateway = ChatModelFactory.isWebsiteGateway(model);
         }
 
         /** 花费闸停过一次就不再发（各线程共用）。 */
@@ -548,7 +550,8 @@ public class FileReviewTools implements AgentToolComponent {
             } catch (Exception e) {
                 log.warn("review_files judge call failed: {}", LogSafe.why(e));
             }
-            if (!retryMissing) return;
+            // 网站网关打包请求失败/漏答时不拆成逐份重发（dev-board#3172）；未答文件照常由 Item.settle 标为未核查
+            if (!retryMissing || websiteGateway) return;
             // 打包里漏答的：单独再问一次
             for (Part p : pack) {
                 if (!p.answered && pack.size() > 1) run(List.of(p), false);

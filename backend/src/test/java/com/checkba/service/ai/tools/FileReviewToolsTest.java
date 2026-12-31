@@ -560,4 +560,55 @@ class FileReviewToolsTest {
         kept.setAiBlocked(false);
         assertTrue(tools.review_files("控制权变更条款", null).contains("实际控制人保持不变"));
     }
+
+    private interface FakeGatewayChatModel extends ChatLanguageModel, com.checkba.service.ai.WebsiteGatewayModel {}
+
+    @Test
+    @DisplayName("dev-board#3172 Item 6：多文件核查走网站网关时打包失败直接停（4 份文件 1 次调用），未答文件显式标未核查；直连仍逐份补问（5 次）")
+    void websiteGatewayPackedFailureStopsWithoutPerFileFallbackWhileDirectKeepsPerFileRetry() throws Exception {
+        List<ProjectFile> rows = List.of(
+                row(101L, "合同A.docx", null, false),
+                row(102L, "合同B.docx", null, false),
+                row(103L, "合同C.docx", null, false),
+                row(104L, "合同D.docx", null, false));
+        when(repo.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(7L)).thenReturn(rows);
+        when(repo.findTreeSkeletonByProjectId(7L)).thenReturn(List.of());
+        when(extractor.extractText(any())).thenReturn("第3条 控制权变更条款正文。");
+        when(models.modelIdOf(any())).thenReturn("aux");
+        ProjectContextHolder.setProjectId("7");
+
+        // 1) Website gateway + 503 -> 1 packed call only (NOT 5), all 4 files visibly listed as unread
+        var gwCalls = new java.util.concurrent.atomic.AtomicInteger();
+        FakeGatewayChatModel gw503 = msgs -> {
+            gwCalls.incrementAndGet();
+            throw new dev.ai4j.openai4j.OpenAiHttpException(503, "{\"error\":\"service_unavailable\"}");
+        };
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(gw503);
+        String gwOut = tools.review_files("控制权变更条款", null);
+        assertEquals(1, gwCalls.get(), "website gateway packed failure must stop at 1 call");
+        for (String name : List.of("合同A.docx", "合同B.docx", "合同C.docx", "合同D.docx")) {
+            assertTrue(gwOut.contains(name), "failed file must remain visible: " + name + "\n" + gwOut);
+        }
+        assertTrue(gwOut.contains("核查未完成") || gwOut.contains("not completed"), gwOut);
+
+        // 2) Website gateway + blank answer -> 1 packed call only
+        var gwBlankCalls = new java.util.concurrent.atomic.AtomicInteger();
+        FakeGatewayChatModel gwBlank = msgs -> {
+            gwBlankCalls.incrementAndGet();
+            return Response.from(AiMessage.from(""));
+        };
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(gwBlank);
+        tools.review_files("控制权变更条款", null);
+        assertEquals(1, gwBlankCalls.get(), "website gateway blank packed answer must stop at 1 call");
+
+        // 3) Direct channel (non-gateway) + 503 -> still 1 packed + 4 per-file retries = 5 calls
+        var directCalls = new java.util.concurrent.atomic.AtomicInteger();
+        ChatLanguageModel direct503 = msgs -> {
+            directCalls.incrementAndGet();
+            throw new dev.ai4j.openai4j.OpenAiHttpException(503, "{\"error\":\"service_unavailable\"}");
+        };
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(direct503);
+        tools.review_files("控制权变更条款", null);
+        assertEquals(5, directCalls.get(), "direct channel keeps per-file fallback (1 pack + 4 singles)");
+    }
 }

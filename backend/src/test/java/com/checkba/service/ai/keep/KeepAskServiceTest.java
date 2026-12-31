@@ -558,4 +558,47 @@ class KeepAskServiceTest {
         p.setTargetCompanyName("");
         return projects.saveAndFlush(p);
     }
+
+    private interface FakeGatewayChatModel extends dev.langchain4j.model.chat.ChatLanguageModel, com.checkba.service.ai.WebsiteGatewayModel {}
+
+    @Test
+    void websiteGatewaySplitNeverRetriesOnErrorOrEmptyWhileDirectKeepsTwoAttempts() {
+        // 1) Website gateway + 503 -> 1 call only, returns none=true
+        var gw503 = mock(FakeGatewayChatModel.class);
+        when(gw503.generate(any(ChatMessage[].class)))
+                .thenThrow(new dev.ai4j.openai4j.OpenAiHttpException(503, "{\"error\":\"service_unavailable\"}"));
+        when(models.getChatModel(any(), any(), any())).thenReturn(gw503);
+        said("以后写函一律用贵公司");
+        KeepAskService.Question qGw503 = service.question(user, "c");
+        assertTrue(qGw503.none());
+        verify(gw503, times(1)).generate(any(ChatMessage[].class));
+
+        // 2) Website gateway + empty items -> 1 call only, returns none=true
+        var gwEmpty = mock(FakeGatewayChatModel.class);
+        when(gwEmpty.generate(any(ChatMessage[].class))).thenReturn(answer("{\"items\":[]}"));
+        when(models.getChatModel(any(), any(), any())).thenReturn(gwEmpty);
+        said("以后写函一律用贵公司");
+        KeepAskService.Question qGwEmpty = service.question(user, "c");
+        assertTrue(qGwEmpty.none());
+        verify(gwEmpty, times(1)).generate(any(ChatMessage[].class));
+
+        // 3) Direct channel (non-gateway) + 503 -> still 2 calls
+        var direct503 = mock(dev.langchain4j.model.chat.ChatLanguageModel.class);
+        when(direct503.generate(any(ChatMessage[].class)))
+                .thenThrow(new dev.ai4j.openai4j.OpenAiHttpException(503, "{\"error\":\"service_unavailable\"}"));
+        when(models.getChatModel(any(), any(), any())).thenReturn(direct503);
+        said("以后写函一律用贵公司");
+        KeepAskService.Question qDirect503 = service.question(user, "c");
+        assertTrue(qDirect503.none());
+        verify(direct503, times(2)).generate(any(ChatMessage[].class));
+
+        // 4) Direct channel + empty items -> still 2 calls
+        var directEmpty = mock(dev.langchain4j.model.chat.ChatLanguageModel.class);
+        when(directEmpty.generate(any(ChatMessage[].class))).thenReturn(answer("{\"items\":[]}"));
+        when(models.getChatModel(any(), any(), any())).thenReturn(directEmpty);
+        said("以后写函一律用贵公司");
+        KeepAskService.Question qDirectEmpty = service.question(user, "c");
+        assertTrue(qDirectEmpty.none());
+        verify(directEmpty, times(2)).generate(any(ChatMessage[].class));
+    }
 }

@@ -30,6 +30,7 @@ export default {
   "streamInterruptedResumable": "Het antwoord is afgebroken; wat tot nu toe binnenkwam blijft hierboven staan. Kies “Doorgaan” om verder te gaan waar het stopte, of “Opnieuw proberen” om opnieuw te beginnen.",
   "streamInterruptedTwice": "Het is opnieuw afgebroken. Kies “Opnieuw proberen” om het hele antwoord opnieuw te genereren.",
   "serverError": "Er ging iets mis aan onze kant en deze actie is niet afgerond. Probeer het later opnieuw; blijft het gebeuren, stuur ons dan “Meldingen”.",
+  "requestOutcomeUncertain": "Dit verzoek is mogelijk al verwerkt en opnieuw proberen kan opnieuw in rekening worden gebracht. Het is niet automatisch opnieuw verzonden; beslis zelf of u opnieuw wilt proberen.",
   "conflict": "Dit is elders gewijzigd, of de vorige actie loopt nog. Vernieuw en probeer het opnieuw.",
   "fileTooLarge": "Het bestand is te groot (limiet {limit}). Comprimeer of splits het en upload het opnieuw.",
   "fileUnreadable": "Dit bestand kan niet worden geopend; het is mogelijk beschadigd of met een wachtwoord beveiligd. Sla een nieuw exemplaar op vanuit de oorspronkelijke app en probeer het opnieuw.",

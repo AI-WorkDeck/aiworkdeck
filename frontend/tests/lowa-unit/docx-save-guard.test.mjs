@@ -103,6 +103,18 @@ test('the proven deleted PAGE defect closes the wrapper and preserves following 
   assert.equal(await guardDocxExport(fixed), fixed, 'a repaired file is never rewritten again')
 })
 
+test('a theme font written twice in a table of figures is saved once, and nothing else in the file changes', async () => {
+  const fonts = again => `<w:rFonts w:ascii="Calibri" w:asciiTheme="minorHAnsi" w:cs="Calibri"${again} w:hAnsiTheme="minorHAnsi"/>`
+  const figures = again => document.replace('<w:r><w:t>', `<w:hyperlink w:anchor="_Toc1"><w:r><w:rPr>${fonts(again)}</w:rPr><w:t>图 1</w:t></w:r></w:hyperlink><w:r><w:t>`)
+  const twice = await exported({ 'word/document.xml': figures(' w:asciiTheme="minorHAnsi"'), 'word/embeddings/item.bin': Uint8Array.of(255, 0, 39) })
+  const saved = await guardDocxExport(twice)
+  assert.equal(saved.success, true)
+  const zip = await JSZip.loadAsync(saved.bytes)
+  assert.equal(await zip.file('word/document.xml').async('string'), figures(''))
+  assert.deepEqual(await zip.file('word/embeddings/item.bin').async('uint8array'), Uint8Array.of(255, 0, 39))
+  assert.equal((await guardDocxExport(await exported({ 'word/document.xml': figures(' w:asciiTheme="majorHAnsi"') }))).code, INVALID_DOCX, 'two different fonts: which one is right is not known')
+})
+
 test('uncertain repair, namespace rebinding and unrelated malformed parts stay blocked', async () => {
   for (const xml of [brokenField.replace(deletion(2), deletion(2).replace('Reviewer', 'Other')),
     brokenField.replace('w:fldCharType="end"', 'w:fldCharType="begin"'),

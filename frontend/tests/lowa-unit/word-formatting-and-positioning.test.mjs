@@ -227,6 +227,7 @@ function buildTestHarness(paragraphs) {
     verifySnapshot: () => ({}),
     tableCellOf: () => null,   // dev-board#3097: no table in this fixture
     currentTextTable: () => null,
+    plainCharset: () => {},    // dev-board#3200: no symbol fonts in this fixture
     styleTableStandard: () => {},
     batchBreak: async () => false,
     postProgress: () => {},

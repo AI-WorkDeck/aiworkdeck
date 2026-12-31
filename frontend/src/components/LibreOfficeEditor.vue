@@ -425,6 +425,13 @@ const BASELINE_GATE_MS = 65000 // the save never waits longer than this, whateve
 // be read and nothing loops. Every other file, and this one once its bytes change, is checked as usual.
 const baselineBrokeEngine = new Map()
 const BASELINE_ABANDONED_MS = 10000 // closed or retried after waiting this long counts as a hang; sooner is just a quick close
+// dev-board#3186: such a file is checked again in a second, hidden engine (the user's engine keeps the file open and
+// editable meanwhile). Borrowing waits at most RECHECK_BORROW_MS for an engine, the check itself gets the largest load
+// budget. Machines that keep one or two engines (useConservativeLibrePool) lend none: the file is 'unchecked'. File id ->
+// SHA-256 of bytes the second engine could not check either, so the same bytes are not tried a third time.
+const RECHECK_BORROW_MS = 90000
+const RECHECK_LOAD_MS = 180000
+const recheckFailed = new Map()
 const ENGINE_BROKEN = /call stack|too much recursion|out of bounds|unreachable|signature mismatch|\baborted\b/i // a wasm trap, not a file the engine refuses to export
 function engineBytes(raw) {
   if (raw instanceof Uint8Array) return raw
@@ -498,7 +505,9 @@ export default {
   emits: ['close', 'ready', 'engine-failed', 'open-url', 'menu-state', 'evidence-drop', 'locator-consumed', 'open-evidence-target', 'command-progress', 'cursor-context', 'open-history', 'restore-original'],
   // 写作辅助卡片遇到配置类检索失败时要指一条真路（dev-board#688 D3）。设置在工作台里是
   // 一个标签（dev-board#582），组件拿不到页面实例，只能靠宿主注入——与 MarketDetailPane 同口径。
-  inject: { openSettingsTab: { default: null }, openLegalReferenceTab: { default: null } },
+  inject: { openSettingsTab: { default: null }, openLegalReferenceTab: { default: null },
+    // dev-board#3186: the workbench lends a hidden engine for a second open-time check (null where it has none to spare)
+    borrowHiddenEngine: { default: null }, returnHiddenEngine: { default: null } },
   props: {
     // Track D: the Office file to load into the editor ({ id, name, fileType,
     // wpsFileId }). When set, the editor fetches its bytes (authed) and loads the
@@ -784,12 +793,19 @@ export default {
     openNoticeLines() {
       if (this.openNoticeClosed || !this.ready || this.loadingOverlayVisible || this.docLoadFailed) return []
       const kinds = (this.openNotice?.kinds || []).filter(k => OPEN_LOSS_KINDS.includes(k))
+      // dev-board#3186: a Word file the check could not judge says so (with any #3136 line); a save writes the file
+      // and keeps it as opened, which "恢复原件" brings back
+      if (!kinds.length && this.openNotice?.unverified) {
+        return [this.$t('editor.openLoss.unverified'), this.$t('editor.openLoss.unverifiedKept'),
+          ...(this.revisionsNotShown ? [this.$t('editor.revisionsNotShown')] : [])]
+      }
       if (!kinds.length) return this.revisionsNotShown ? [this.$t('editor.revisionsNotShown')] : []
       const names = kinds.map(k => this.$t('editor.openLoss.kind.' + k))
       const joiner = this.$t('editor.openLoss.joiner')
       const lines = [this.$t('editor.openLoss.kinds', { kinds: names.join(joiner) })]
       if (this.revisionsNotShown || kinds.includes('revision')) lines.push(this.$t('editor.openLoss.deletedMayShow'))
-      lines.push(this.$t('editor.openLoss.originalKept'))
+      // the answer came after a save had already written the file: say so and where the file as opened is
+      lines.push(this.$t(this.openNotice.savedBefore ? 'editor.openLoss.savedBeforeCheck' : 'editor.openLoss.originalKept'))
       if (this.openNoticeHoldsCopy) {
         lines.push(this.$t('editor.openLoss.copy', { name: this.textLossCopyName }))
         if (this.textLossPreviousName) lines.push(this.$t('editor.textLoss.previousLeft', { previous: this.textLossPreviousName }))
@@ -921,7 +937,7 @@ export default {
         this.revisionsNotShown = false
         this.openNotice = null
         this.openNoticeClosed = false
-        this._baselineVerdict = null
+        this.dropBaselineVerdict()
         this.forgetTextLossCopy()
         this._inlineReviewHost?.setBallSuppressed?.(this.shouldSuppressInlineReviewBall())
       }
@@ -1073,6 +1089,7 @@ export default {
     this._backendHealthUnsubscribe?.()
     this._backendHealthUnsubscribe = null
     this.invalidateBackendSaveHint()
+    this.dropBaselineVerdict() // dev-board#3186: a second check still running hands its engine back now
     clearTimeout(this._provReloadTimer)
     clearTimeout(this._provRetryTimer)
     clearTimeout(this._renewTimer)
@@ -3292,6 +3309,7 @@ export default {
       if (this.executor && typeof this.executor.dispose === 'function') this.executor.dispose()
       // 崩溃风暴防抖：起不来的引擎会连着 gone 好几次，别陷进重启循环。
       if (this._guestGoneAt && Date.now() - this._guestGoneAt < 10000) {
+        this.dropBaselineVerdict() // dev-board#3186: this path skips dropSaveStateOfLostEngine
         this.appendLog('render-process-gone 再次发生（10s 内），不再重启：' + reason)
         return
       }
@@ -3339,6 +3357,7 @@ export default {
       this.versionSaveBusy = false
       this._localContentPending = null
       this._saveSessionId = null // the next save is a new session: it never writes into the lost document's copy
+      this.dropBaselineVerdict() // dev-board#3186: the second check was for the lost engine's load
     },
     // A save that was on its way when the engine stopped did go to a copy: the recovery notice names it.
     noteLateCopy(name) {
@@ -3859,7 +3878,10 @@ export default {
       const checkable = docx && !crypt && !pre97 && this.canWrite !== false
       const contentKey = () => diskShaP.then(sha => sha || bytes.length)
       // only a file that already broke the engine waits for its hash here
-      const skipCheck = checkable && baselineBrokeEngine.has(fileId) && baselineBrokeEngine.get(fileId) === await contentKey()
+      const brokeKey = checkable && baselineBrokeEngine.has(fileId) ? await contentKey() : null
+      const skipCheck = brokeKey !== null && baselineBrokeEngine.get(fileId) === brokeKey
+      // dev-board#3186: its check runs again in a second engine, on these bytes as they are now (the load may hand them on)
+      const recheck = skipCheck ? { bytes: bytes.slice(), key: brokeKey } : null
       const baseline = checkable && !skipCheck
       if (skipCheck) assertCurrentGeneration()
       // office 是单线程消息循环，两条 load_document 会按到达顺序依次执行，后到的
@@ -3902,7 +3924,7 @@ export default {
       assertCurrentGeneration()
       this._localContentMetadata = this._contentSnapshots?.get(buf) || null
       setDiskBase()
-      this.startBaselineVerdict(docx ? (crypt || skipCheck ? 'unchecked' : res) : null, { fileId, name, diskShaP, seq })
+      this.startBaselineVerdict(docx ? (crypt ? 'unchecked' : recheck ? { recheck } : res) : null, { fileId, name, diskShaP, seq })
       this._checkpointGeneration = generation
       this._checkpointInvalidated = false
       this.embeddedReadOnly = res.readOnlyReason === 'embedded'
@@ -5018,7 +5040,7 @@ export default {
       try {
         // dev-board#2775 (B2): a Word file's first save waits for the open-time text check. This save holds `saving`,
         // so a later save, Cmd+S or a close joins it instead of overtaking it.
-        const { verdict: baseline } = await this.awaitBaselineVerdict(fileId)
+        const { entry: verdictEntry, verdict: baseline } = await this.awaitBaselineVerdict(fileId)
         if (engineLost()) return false
         if (baseline && (this._reloading || this._saveDiscarded || this._pendingReload ||
             saveContext !== (this._backendSaveContext || 0) || this.file?.id !== fileId || this.projectId !== saveProjectId)) return false
@@ -5210,6 +5232,15 @@ export default {
         this.countOfficeBaseline(officeCounted ? null : edit)
         inputRecorder?.saved(inputRevision, check)
         this._savedOnce = true
+        // dev-board#3186: written while the second check was still running. If it finds a loss, its notice says this save
+        // already wrote the file (kept as opened for "恢复原件"); every later save goes to the copy.
+        if (baseline?.pending && verdictEntry && verdictEntry === this._baselineVerdict) {
+          verdictEntry.wroteFile = true
+          if (verdictEntry.settled?.verdict === 'lossy' && this.openNotice?.kinds?.length && !this.openNotice.savedBefore) {
+            this.openNotice = { ...this.openNotice, savedBefore: true }
+            this.openNoticeClosed = false
+          }
+        }
         this.officeLossWaiting = false
         this.officeRecoveryError = ''
         this.savedThisSession = true
@@ -5594,17 +5625,23 @@ export default {
       return this.stampGeneratorMetadata(u8)
     },
     // dev-board#2775: start the open-time text check for this load. res: the load_document reply (docx), 'unchecked'
-    // (password-protected docx) or null (not a Word file: no check, saves go as before).
+    // (password-protected docx), { recheck } (the check broke the user's engine: run it in a second engine, #3186) or
+    // null (not a Word file: no check, saves go as before). 'unchecked' always tells the user the file was not checked.
     startBaselineVerdict(res, { fileId, name, diskShaP, seq } = {}) {
       if (!this._engineRenewal) { this.openNotice = null; this.openNoticeClosed = false }
-      if (!res) { this._baselineVerdict = null; return null }
-      const entry = { fileId, seq, settled: null, promise: null }
-      entry.promise = (res === 'unchecked' ? Promise.resolve(diskShaP).then(sha => ({ verdict: 'unchecked', kinds: [], sha: sha || null }), () => ({ verdict: 'unchecked', kinds: [], sha: null }))
-        : this.checkBaseline(res, { fileId, name, shaOfDisk: diskShaP })).then(v => {
+      this.dropBaselineVerdict()
+      if (!res) return null
+      const entry = { fileId, seq, settled: null, promise: null, cancel: null, recheck: !!res.recheck, wroteFile: false, dropped: null, wake: null }
+      entry.dropped = new Promise(resolve => { entry.wake = resolve })
+      const unchecked = () => Promise.resolve(diskShaP).then(sha => ({ verdict: 'unchecked', kinds: [], sha: sha || null }), () => ({ verdict: 'unchecked', kinds: [], sha: null }))
+      entry.promise = (res === 'unchecked' ? unchecked()
+        : res.recheck ? this.recheckBaseline(entry, res.recheck, { fileId, name, shaOfDisk: diskShaP }).then(v => v || unchecked())
+          : this.checkBaseline(res, { fileId, name, shaOfDisk: diskShaP })).then(v => {
         entry.settled = v
         if (this._baselineVerdict === entry && this.file?.id === fileId) {
-          this.appendLog('text baseline: ' + v.verdict + (v.kinds?.length ? ' (' + v.kinds.join(', ') + ')' : ''))
-          this.openNotice = v.verdict === 'lossy' && v.kinds?.length ? { kinds: v.kinds, copyName: '' } : null
+          this.appendLog('text baseline: ' + v.verdict + (v.kinds?.length ? ' (' + v.kinds.join(', ') + ')' : '') + (entry.wroteFile ? ' (after a save)' : ''))
+          this.openNotice = v.verdict === 'lossy' && v.kinds?.length ? { kinds: v.kinds, copyName: '', savedBefore: entry.wroteFile }
+            : v.verdict === 'unchecked' ? { kinds: [], unverified: true } : null
           // what the file loses is shown when it is known, also when an earlier notice (#3136) was closed meanwhile
           if (this.openNotice) this.openNoticeClosed = false
         }
@@ -5613,7 +5650,49 @@ export default {
       this._baselineVerdict = entry
       return entry
     },
-    async checkBaseline(res, { fileId, name, shaOfDisk }) {
+    // dev-board#3186: the current check is dropped (another load, another file, the editor closes); a second engine
+    // still busy with it is handed back right away.
+    dropBaselineVerdict() {
+      const entry = this._baselineVerdict
+      this._baselineVerdict = null
+      if (entry?.cancel) entry.cancel()
+      // a save waiting for it lets go now; its answer no longer belongs to this load (written as unchecked: the
+      // backend keeps the file as opened)
+      entry?.wake?.({ verdict: 'unchecked', kinds: [], sha: null, dropped: true })
+    },
+    // dev-board#3186: the open-time check again, in a hidden engine borrowed from the workbench; the user's engine is not
+    // touched. Answers clean / lossy, or null when it cannot (no engine to spare, the second engine fails or runs out of
+    // time, the answer cannot be had): the caller makes that 'unchecked'.
+    async recheckBaseline(entry, { bytes, key }, { fileId, name, shaOfDisk }) {
+      const borrow = this.borrowHiddenEngine
+      if (recheckFailed.get(fileId) === key) { this.appendLog('text baseline: second engine already failed on these bytes'); return null }
+      if (typeof borrow !== 'function') { this.appendLog('text baseline: no second engine here'); return null }
+      let handle = null, dropped = false
+      const giveBack = () => { const h = handle; handle = null; if (h) { try { this.returnHiddenEngine?.(h) } catch (e) { /* ignore */ } } }
+      entry.cancel = () => { dropped = true; giveBack() }
+      const failed = (why) => { recheckFailed.set(fileId, key); this.appendLog('text baseline: second engine could not check (' + why + ')'); return null }
+      try {
+        handle = await borrow({ timeoutMs: RECHECK_BORROW_MS, isCancelled: () => dropped })
+        if (dropped) return null
+        if (!handle) { this.appendLog('text baseline: no engine to spare'); return null }
+        const t0 = Date.now()
+        const res = await handle.run('load_document', { bytes, name, baseline: true, fileType: 'docx' }, { timeoutMs: RECHECK_LOAD_MS })
+        if (dropped) return null
+        this.appendLog('text baseline: second engine answered in ' + (Date.now() - t0) + 'ms')
+        if (!res?.success) return failed(res?.code || res?.message || 'no answer')
+        if (ENGINE_BROKEN.test(res.baselineError || '')) return failed(res.baselineError)
+        giveBack() // its part is done; the backend answers the rest
+        const v = await this.checkBaseline(res, { fileId, name, shaOfDisk, opened: bytes })
+        if (v.verdict !== 'clean' && v.verdict !== 'lossy') return null
+        return v
+      } catch (e) {
+        return dropped ? null : failed(e && e.message ? e.message : String(e))
+      } finally {
+        giveBack()
+        if (this._baselineVerdict !== entry || dropped) entry.cancel = null
+      }
+    },
+    async checkBaseline(res, { fileId, name, shaOfDisk, opened = null }) {
       let sha = null
       try {
         sha = (await shaOfDisk) || null
@@ -5623,7 +5702,8 @@ export default {
         if (!raw || !raw.length) return { verdict: 'none', kinds: [], sha }
         const bytes = await this.toSaveBytes(raw)
         const url = getFileWriteUrl(fileId).replace(/\/upload$/, '/text-baseline') + '?sha=' + sha
-        const reply = await this.postBaseline(url, bytes, name || 'document.docx')
+        // a second check (#3186) also sends the bytes it opened: a save may have replaced the file meanwhile
+        const reply = await this.postBaseline(url, bytes, name || 'document.docx', opened)
         const data = reply && typeof reply === 'object' && typeof reply.verdict === 'string' ? reply : reply?.data
         if (data?.verdict !== 'clean' && data?.verdict !== 'lossy') return { verdict: 'none', kinds: [], sha }
         const kinds = Array.isArray(data.kinds) ? data.kinds.filter(k => OPEN_LOSS_KINDS.includes(k)) : []
@@ -5635,11 +5715,12 @@ export default {
         return { verdict: 'none', kinds: [], sha }
       }
     },
-    async postBaseline(url, u8, filename) {
+    async postBaseline(url, u8, filename, opened = null) {
       const headers = await getCloudWriteHeaders(url)
       return new Promise((resolve, reject) => {
         const form = new FormData()
         form.append('file', new Blob([u8]), filename)
+        if (opened) form.append('opened', new Blob([opened]), filename)
         const xhr = new XMLHttpRequest()
         xhr.open('POST', url, true)
         xhr.timeout = BASELINE_TIMEOUT_MS
@@ -5661,20 +5742,29 @@ export default {
       if (!entry || entry.fileId !== fileId) return { entry, verdict: null }
       if (entry.settled) return { entry, verdict: entry.settled }
       const hadDirty = this.dirty
+      // this wait's round: a crash, a drop or a later wait makes it stale, and a stale wait leaves the state alone
+      const crashSeq = this._crashSeq || 0
+      const waitSeq = this._verdictWaitSeq = (this._verdictWaitSeq || 0) + 1
       this.waitingVerdict = true
       this.dirty = true
       if (!this._dirtySince) this._dirtySince = Date.now()
       let timer
       try {
-        const verdict = await Promise.race([entry.promise,
-          new Promise(resolve => { timer = setTimeout(() => resolve({ verdict: 'none', kinds: [], sha: null }), BASELINE_GATE_MS) })])
+        // a second check (#3186) may take up to its load budget: past the gate the save writes the file as 'unchecked'
+        // (the backend keeps the file as opened, for "恢复原件") and the check goes on; its answer still counts
+        const late = entry.recheck ? { verdict: 'unchecked', kinds: [], sha: null, pending: true } : { verdict: 'none', kinds: [], sha: null }
+        const verdict = await Promise.race([entry.promise, entry.dropped || new Promise(() => {}),
+          new Promise(resolve => { timer = setTimeout(() => resolve(entry.settled || late), BASELINE_GATE_MS) })])
+        if (verdict?.pending) this.appendLog('text baseline: still checking after ' + BASELINE_GATE_MS + 'ms; this save writes the file (unchecked)')
         return { entry, verdict: verdict || { verdict: 'none', kinds: [], sha: null } }
       } finally {
         clearTimeout(timer)
-        this.waitingVerdict = false
+        if (this._verdictWaitSeq === waitSeq) this.waitingVerdict = false
         // the export below holds whatever was typed while waiting; the callers re-mark the document if the save fails
-        this.dirty = hadDirty
-        if (!hadDirty) this._dirtySince = 0
+        if (this._verdictWaitSeq === waitSeq && (this._crashSeq || 0) === crashSeq && this._baselineVerdict === entry) {
+          this.dirty = hadDirty
+          if (!hadDirty) this._dirtySince = 0
+        }
       }
     },
     closeOpenNotice() {
