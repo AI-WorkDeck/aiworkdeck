@@ -62,3 +62,13 @@ test('no save when a mark cannot be read or there is no place for the wrapping',
     assert.equal((await saved({ header1: picture('P', through) }, { header1: broken })).success, false)
   }
 })
+
+test('the copy that comes with such a refusal has no mark: the wrapping is back where it can be', async () => {
+  const good = picture('P', none, { title: mark('a & b', 'Through', 'bothSides') })
+  for (const broken of [picture('P', none, { title: 'awdr:%%' }), picture('P', '<wp:wrapTopAndBottom/>', { title: mark('', 'Square', 'bothSides') })]) {
+    const { copy } = await saved({ header1: picture('P', through) }, { header1: good, header2: broken })
+    const zip = await JSZip.loadAsync(copy), read = name => zip.file(`word/${name}.xml`).async('string')
+    assert.equal(await read('header1'), `<w:hdr ${NS}>${picture('P', through, { title: 'a &amp; b' })}</w:hdr>`)
+    assert.equal(await read('header2'), `<w:hdr ${NS}>${broken.replace(/ title="[^"]*"/, '')}</w:hdr>`)
+  }
+})

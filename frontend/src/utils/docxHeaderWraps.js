@@ -51,3 +51,8 @@ export function restoreHeaderWraps(xml, baseline) {
   if (own.includes(`"${MARK}`)) throw Error('A wrapping mark is left')
   return own
 }
+
+/** For the copy when a save is refused: the part without our marks, with the wrapping back unless a mark in it is broken. */
+export function withoutWrapMarks(xml, baseline) {
+  try { return restoreHeaderWraps(xml, baseline) } catch { return xml.replace(/\stitle="awdr:[^"]*"/g, '') }
+}
