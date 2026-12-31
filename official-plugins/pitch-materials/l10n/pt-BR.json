@@ -329,6 +329,7 @@
   "panel.leads.errBudgetExceeded": "Limite de uso atingido. Tente mais tarde ou ajuste seu limite.",
   "panel.leads.errUpstream": "O serviço de licitações está ocupado. Tente novamente em instantes.",
   "panel.rfp.dropRfpHint": "Minuta gerada a partir do aviso. Arraste o edital oficial para completar os critérios de pontuação.",
+  "panel.rfp.dropRfpNoDraft": "Adicione o edital oficial a este projeto para completar automaticamente os critérios de pontuação.",
   "panel.leads.searchOnce": "Buscar uma vez {price}",
   "panel.leads.autoRefresh": "Atualizar automaticamente uma vez por dia",
   "panel.leads.detailPrice": "Ler o edital {price}",

@@ -329,6 +329,7 @@
   "panel.leads.errBudgetExceeded": "Plafond d’utilisation atteint. Réessayez plus tard ou ajustez votre limite.",
   "panel.leads.errUpstream": "Le service d’appels d’offres est momentanément occupé. Réessayez sous peu.",
   "panel.rfp.dropRfpHint": "Brouillon généré depuis l’avis. Déposez le dossier d’appel d’offres officiel pour compléter les critères de notation.",
+  "panel.rfp.dropRfpNoDraft": "Ajoutez le dossier d’appel d’offres officiel à ce projet pour compléter automatiquement les critères de notation.",
   "panel.leads.searchOnce": "Rechercher une fois {price}",
   "panel.leads.autoRefresh": "Actualiser automatiquement une fois par jour",
   "panel.leads.detailPrice": "Lire l’avis {price}",

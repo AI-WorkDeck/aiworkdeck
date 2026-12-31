@@ -1068,9 +1068,12 @@
     }
 
     const hasFormalRfp = leadsCore.isCandidateRfpFile(state.tenderPath);
+    // 准备失败时还没有稿子，不能说“已生成初稿”
+    const failedJob = state.leads.failedPendingJob;
+    const hasDraft = !!(latest || state.matrix.autoDraft || (failedJob && failedJob.generatedDraft && String(failedJob.projectId) === String(state.projectId)));
     if (state.leads.activeLeadSourceUrl) {
       bar.appendChild(el('div', { className: 'pm-rfp-source-row' }, [
-        hasFormalRfp ? null : el('span', { className: 'pm-rfp-source-note', text: t('panel.rfp.draftFromNotice') }),
+        hasFormalRfp ? null : el('span', { className: 'pm-rfp-source-note', text: t(hasDraft ? 'panel.rfp.draftFromNotice' : 'panel.rfp.dropRfpNoDraft') }),
         el('button', {
           type: 'button', className: 'pm-link',
           text: t('panel.rfp.openSourceBtn'),
@@ -1079,7 +1082,7 @@
       ]));
     } else if (!hasFormalRfp && (isLeadProject || /^01-[^/\\]+\.md$/i.test((state.tenderPath || '').split('/').pop() || ''))) {
       bar.appendChild(el('div', { className: 'pm-rfp-source-row' }, [
-        el('span', { className: 'pm-rfp-source-note', text: t('panel.rfp.dropRfpHint') }),
+        el('span', { className: 'pm-rfp-source-note', text: t(hasDraft ? 'panel.rfp.dropRfpHint' : 'panel.rfp.dropRfpNoDraft') }),
         el('span', { className: 'pm-rfp-source-note', text: t('panel.rfp.noSourceLink') })
       ]));
     }

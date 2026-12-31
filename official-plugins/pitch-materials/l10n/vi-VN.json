@@ -329,6 +329,7 @@
   "panel.leads.errBudgetExceeded": "Đã đạt giới hạn sử dụng. Vui lòng thử lại sau hoặc điều chỉnh hạn mức.",
   "panel.leads.errUpstream": "Dịch vụ gói thầu đang bận. Vui lòng thử lại sau ít phút.",
   "panel.rfp.dropRfpHint": "Bản nháp được tạo từ nội dung thông báo. Kéo thả hồ sơ mời thầu chính thức để bổ sung tiêu chí chấm điểm.",
+  "panel.rfp.dropRfpNoDraft": "Thêm hồ sơ mời thầu chính thức vào dự án này để tự động bổ sung tiêu chí chấm điểm.",
   "panel.leads.searchOnce": "Tìm một lần {price}",
   "panel.leads.autoRefresh": "Tự động cập nhật mỗi ngày một lần",
   "panel.leads.detailPrice": "Đọc thông báo {price}",

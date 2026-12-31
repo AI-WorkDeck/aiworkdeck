@@ -329,6 +329,7 @@
   "panel.leads.errBudgetExceeded": "Usage limit reached. Try again later or adjust your limit.",
   "panel.leads.errUpstream": "Tender search is busy right now. Please try again shortly.",
   "panel.rfp.dropRfpHint": "Draft built from the notice body. Drop the official RFP to complete scoring criteria.",
+  "panel.rfp.dropRfpNoDraft": "Add the official RFP to this project to fill in the scoring criteria automatically.",
   "panel.leads.searchOnce": "Search once {price}",
   "panel.leads.autoRefresh": "Update automatically once a day",
   "panel.leads.detailPrice": "Read notice {price}",

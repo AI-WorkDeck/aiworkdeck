@@ -329,6 +329,7 @@
   "panel.leads.errBudgetExceeded": "Límite de uso alcanzado. Inténtalo más tarde o ajusta tu límite.",
   "panel.leads.errUpstream": "El servicio de licitaciones está ocupado. Vuelve a intentarlo en unos momentos.",
   "panel.rfp.dropRfpHint": "Borrador creado desde el anuncio. Arrastra el pliego oficial para completar los criterios de puntuación.",
+  "panel.rfp.dropRfpNoDraft": "Añada el pliego oficial a este proyecto para completar automáticamente los criterios de puntuación.",
   "panel.leads.searchOnce": "Buscar una vez {price}",
   "panel.leads.autoRefresh": "Actualizar automáticamente una vez al día",
   "panel.leads.detailPrice": "Leer el anuncio {price}",

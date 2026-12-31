@@ -912,7 +912,8 @@ test('Gateway Pivot (real panel.js): active bidStatuses default, forecast toggle
     tenderPath: '01-招标公告.md',
     tenderer: '某采购人',
     project: '法律服务项目',
-    items: [{ id: 'r1', kind: 'qualification', text: '执业满5年', status: 'met', evidence: ['q1'], edited: false }]
+    items: [{ id: 'r1', kind: 'qualification', text: '执业满5年', status: 'met', evidence: ['q1'], edited: false }],
+    autoDraft: { path: '投标材料/投标文件.docx', id: '1', size: 10 }
   }
   env.getStore('u1')['acct:u1:bidLeadProjects'] = {
     'LIVE-1': { projectId: pid, title: '法律服务项目', sourceUrl: '', createdAt: new Date().toISOString() }
@@ -1080,6 +1081,39 @@ test('AI 没写成：面板写清缺哪几部分，不打开稿子；重试不�
   assert.equal(env.calls.generate.length, 1)
   assert.equal(env.calls.detail.length, 1)
 })
+
+for (const [pid, sourceUrl] of [['931', ''], ['932', 'https://example.com/notice/932']]) {
+  test('没写成、还没有稿子时不说“已生成初稿”，写成后才说（' + (sourceUrl ? '有' : '没有') + '原公告链接）', async () => {
+    const env = pendingEnv(pid)
+    const store = env.getStore('u1')
+    store['acct:u1:pendingAutoBid'].lead = Object.assign({}, LEAD, { sourceUrl })
+    store['acct:u1:bidLeadProjects'] = { [LEAD.leadId]: { projectId: pid, title: LEAD.title, sourceUrl, createdAt: new Date().toISOString() } }
+    const showGenerate = async (panel) => { panel.dom.tabs.find((n) => n.dataset.tab === 'generate').click(); await panel.flush(20) }
+    env.detailByLead.set(LEAD.leadId, Object.assign({}, LEAD, { fullText: FULL_TEXT, sourceUrl }))
+    env.aiHandler = () => Promise.reject(new Error('ai down'))
+    const p = env.mountPanel({ projectId: pid, accountKey: 'u1' })
+    await p.waitFor(() => p.button('重试准备'), 15000)
+    await p.flush(60)
+    const reopened = env.mountPanel({ projectId: pid, accountKey: 'u1' })
+    await reopened.flush(60)
+    for (const panel of [p, reopened]) {
+      await showGenerate(panel)
+      assert.equal(!!panel.button('打开原公告'), !!sourceUrl)
+      assert.ok(!/已按公告(正文)?生成初稿/.test(panel.text()), panel.text())
+      assert.ok(panel.text().includes('把正式招标文件放进这个项目，可以自动补全评分细则。'), panel.text())
+    }
+    env.aiHandler = null
+    reopened.button('重试准备').click()
+    await reopened.waitFor(() => env.calls.generate.length)
+    await reopened.flush(80)
+    const after = env.mountPanel({ projectId: pid, accountKey: 'u1' })
+    await after.flush(60)
+    for (const panel of [reopened, after]) {
+      await showGenerate(panel)
+      assert.ok(/已按公告(正文)?生成初稿/.test(panel.text()), panel.text())
+    }
+  })
+}
 
 test('没有建成项目时只对这一条提示再点一次', async () => {
   const env = createSharedBackendEnv()

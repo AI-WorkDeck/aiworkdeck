@@ -329,6 +329,7 @@
   "panel.leads.errBudgetExceeded": "Had penggunaan dicapai. Cuba lagi nanti atau laraskan had anda.",
   "panel.leads.errUpstream": "Perkhidmatan tender sedang sibuk. Sila cuba sebentar lagi.",
   "panel.rfp.dropRfpHint": "Draf dijana daripada teks notis. Seret dokumen tender rasmi untuk melengkapkan kriteria pemarkahan.",
+  "panel.rfp.dropRfpNoDraft": "Tambahkan dokumen tender rasmi ke projek ini untuk melengkapkan kriteria pemarkahan secara automatik.",
   "panel.leads.searchOnce": "Cari sekali {price}",
   "panel.leads.autoRefresh": "Kemas kini automatik sekali sehari",
   "panel.leads.detailPrice": "Baca notis {price}",

@@ -229,6 +229,7 @@ function realEdits(h) {
   })
   let hidden = false
   Object.assign(h.ctx, {
+    tableCellOf: () => null,   // dev-board#3097: no table in this fixture
     isCalcDoc: () => false, layoutHidesChanges: () => hidden, setLayoutShowChanges(on) { hidden = !on }, finalViewTracked: () => false, replaceAllIsSingleBlock: () => false, selectVisibly: () => true,
     lockModel() {}, unlockModel() {}, invalidateParaIndex() {}, paraAt: () => hit, anchorRange: () => hit, anchorEditError: () => null,
     ANCHOR_PREFIX: '__ai_anchor_', finalParagraphTextOf: () => doc.text, rangeCrossesHiddenDeletion: () => false, applyMinimalRedline: () => false,
