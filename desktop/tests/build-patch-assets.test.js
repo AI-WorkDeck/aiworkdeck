@@ -20,13 +20,13 @@ const crypto = require('crypto')
 const { spawnSync } = require('node:child_process')
 const { writeFrontend, code: frontendCode } = require('../../frontend/tests/build/vue-shared-fixture.cjs')
 
-const { loadPrevManifest, checkOrigins, releaseUrls, releaseNotesUrl } = require('../scripts/build-patch-assets')
+const { loadPrevManifest, checkOrigins, buildManifest, releaseUrls, releaseNotesUrl } = require('../scripts/build-patch-assets')
 
 const own = crypto.generateKeyPairSync('ed25519')
 const FAST = { attempts: 3, retryDelayMs: 5, publicKey: own.publicKey }
 const sign = (bytes, key = own.privateKey) => crypto.sign(null, Buffer.from(bytes), key).toString('base64') + '\n'
 
-test('patch CLI rejects an old frontend before writing or signing assets', t => {
+test('patch CLI rejects an old frontend before writing assets', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'patch-frontend-gate-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   writeFrontend(dir, frontendCode.replace('@vue/shared v3.5.44', '@vue/shared v3.4.21'))
@@ -179,17 +179,17 @@ test('验签程序报错（公钥读不了）：停', async (t) => {
   await assert.rejects(() => loadPrevManifest(url, { ...FAST, publicKey: 'not a key' }))
 })
 
-test('签名前核对来历：本版对本次产出，旧版对上一版，其余都停', (t) => {
+test('核对来历：本版对本次产出，旧版对上一版，三个组件各一个，其余都停', (t) => {
   const dir = localDir(t)
   const component = (name, version, text) => {
     const file = `patch-${name}-${version}.tar.gz`
     return { name, version, sha256: crypto.createHash('sha256').update(text).digest('hex'), size: text.length, contentHash: 'c', urls: releaseUrls('assets', version, file) }
   }
   fs.writeFileSync(path.join(dir, 'patch-backend-app-0.99.1.tar.gz'), 'new jar')
-  const kept = component('frontend-h5', '0.99.0', 'old page')
-  const prev = { channels: { '0.98': { latest: '0.98.1', components: [component('backend-app', '0.98.1', 'x')] }, 0.99: { latest: '0.99.0', components: [component('backend-app', '0.99.0', 'old jar'), kept] } } }
+  const kept = component('frontend-h5', '0.99.0', 'old page'), wrapper = component('zetaoffice-wrapper', '0.99.0', 'old editor')
+  const prev = { channels: { '0.98': { latest: '0.98.1', components: [component('backend-app', '0.98.1', 'x')] }, 0.99: { latest: '0.99.0', components: [component('backend-app', '0.99.0', 'old jar'), kept, wrapper] } } }
   const check = (change = () => {}, before = prev) => {
-    const manifest = structuredClone({ channels: { ...prev.channels, 0.99: { latest: '0.99.1', components: [component('backend-app', '0.99.1', 'new jar'), kept] } } })
+    const manifest = structuredClone({ channels: { ...prev.channels, 0.99: { latest: '0.99.1', components: [component('backend-app', '0.99.1', 'new jar'), kept, wrapper] } } })
     change(manifest.channels)
     checkOrigins(manifest, { version: '0.99.1', major: '0.99', dir, prev: before })
   }
@@ -202,10 +202,30 @@ test('签名前核对来历：本版对本次产出，旧版对上一版，其�
   refused((c) => { c['0.99'].components.push(component('extra', '0.99.1', 'x')) }, /extra 0\.99\.1 既不是本次产出/)
   refused((c) => { c['0.99'].components.push(c['0.99'].components[0]) }, /backend-app 0\.99\.1 既不是本次产出/)
   refused((c) => { c['0.99'].components.shift() }, /patch-backend-app-0\.99\.1\.tar\.gz 不在清单里/)
+  refused((c) => { c['0.99'].components.pop() }, /各一个，实际是 backend-app、frontend-h5$/)
+  refused((c) => { c['0.99'].components.push(kept) }, /各一个/)
+  refused((c) => { c['0.99'].components.push(prev.channels['0.99'].components[0]) }, /各一个/)
   refused((c) => { c['0.98'].components[0].sha256 = '0'.repeat(64) }, /0\.98 通道和上一版不一致/)
   refused((c) => { c['0.97'] = c['0.98'] }, /0\.97 通道和上一版不一致/)
   refused((c) => { delete c['0.98'] }, /0\.98 通道和上一版不一致/)
   assert.throws(() => check(undefined, null), /0\.98 通道和上一版不一致/)
+})
+
+test('组件以外的内容只由版本号和上一版决定；latestMajor 不降', () => {
+  const generatedAt = '2026-12-31T00:00:00.000Z'
+  const next = buildManifest({ version: '0.20.4', components: ['c'], prev: PREV, generatedAt })
+  assert.deepStrictEqual(next, { ...PREV, generatedAt, channels: { ...PREV.channels, '0.20': { latest: '0.20.4', notes: 'https://github.com/AI-WorkDeck/aiworkdeck/releases/tag/v0.20.4', components: ['c'] } } })
+  assert.strictEqual(buildManifest({ version: '0.23.0', components: [], prev: PREV, generatedAt }).latestMajor, '0.23')
+  const first = buildManifest({ version: '0.1.0', components: [], prev: null, generatedAt })
+  assert.deepStrictEqual([first.latestMajor, first.majorDownloadPage, Object.keys(first.channels)], ['0.1', 'https://www.aiworkdeck.com', ['0.1']])
+})
+
+test('仓库里固定的上一版清单：哈希和签名都对', async () => {
+  const dir = path.join(__dirname, '../scripts/prev-manifest')
+  const sums = fs.readFileSync(path.join(dir, 'SHA256SUMS'), 'utf8').trim().split('\n').map((line) => line.split('  '))
+  assert.deepStrictEqual(sums.map(([, name]) => name), ['manifest.json', 'manifest.json.sig'])
+  for (const [hash, name] of sums) assert.strictEqual(crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, name))).digest('hex'), hash)
+  assert.ok((await loadPrevManifest(path.join(dir, 'manifest.json'))).channels)
 })
 
 test('整条命令：上一版签名不对就退出，不产出新清单', (t) => {
@@ -219,7 +239,7 @@ test('整条命令：上一版签名不对就退出，不产出新清单', (t) =
   const out = path.join(dir, 'out')
   const result = spawnSync(process.execPath, [path.resolve(__dirname, '../scripts/build-patch-assets.js'), '--version', '0.99.0',
     '--backend', path.join(dir, 'app.jar'), '--h5', path.join(dir, 'h5'), '--zeta', path.join(dir, 'zeta'), '--prev', path.join(dir, 'prev.json'), '--out', out],
-  { env: { ...process.env, UPDATE_SIGNING_KEY: own.privateKey.export({ type: 'pkcs8', format: 'pem' }) }, encoding: 'utf8' })
+  { encoding: 'utf8' })
   assert.strictEqual(result.status, 1)
   assert.match(result.stderr, /签名不对/)
   assert.ok(!fs.existsSync(path.join(out, 'manifest.json')))

@@ -64,11 +64,11 @@ async function release(version, prev) {
   fs.writeFileSync(path.join(dir, 'prev.json.sig'), crypto.sign(null, Buffer.from(JSON.stringify(prev)), privateKey).toString('base64'))
   const r = spawnSync(process.execPath, ['--require', preload, path.join(__dirname, '../scripts/build-patch-assets.js'), '--version', version,
     '--backend', path.join(dir, 'app.jar'), '--h5', path.join(dir, 'h5'), '--zeta', path.join(dir, 'zeta'),
-    '--prev', path.join(dir, 'prev.json'), '--out', path.join(dir, 'patch')], { env: { ...process.env, UPDATE_SIGNING_KEY: keyPem }, encoding: 'utf8' })
+    '--prev', path.join(dir, 'prev.json'), '--out', path.join(dir, 'patch')], { encoding: 'utf8' })
   assert.equal(r.status, 0, `${version}: ${r.stderr}`)
   fs.writeFileSync(path.join(dir, `AI WorkDeck-${version}-arm64.dmg`), `dmg ${version}`)
   fs.writeFileSync(path.join(dir, `AI WorkDeck Setup ${version}.exe`), `exe ${version}`)
-  await finalize(dir, version, keyPem)
+  await finalize(dir, version, keyPem, { prev })
   for (const name of ['manifest.json', 'manifest-cn.json']) {
     const bytes = fs.readFileSync(path.join(dir, 'patch', name))
     assert.ok(crypto.verify(null, bytes, publicKey, Buffer.from(fs.readFileSync(path.join(dir, 'patch', name + '.sig'), 'utf8').trim(), 'base64')), name)

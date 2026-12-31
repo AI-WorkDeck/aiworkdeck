@@ -73,7 +73,7 @@ function buildPatch(t, version, prev = PREV) {
   fs.writeFileSync(preload, `require(${JSON.stringify(require.resolve('../main/brand'))}).brand.keys.update = ${JSON.stringify(pubPem)}`)
   const r = spawnSync(process.execPath, ['--require', preload, path.join(__dirname, '../scripts/build-patch-assets.js'), '--version', version,
     '--backend', path.join(dir, 'app.jar'), '--h5', path.join(dir, 'h5'), '--zeta', path.join(dir, 'zeta'),
-    '--prev', path.join(dir, 'prev.json'), '--out', path.join(dir, 'patch')], { env: { ...process.env, UPDATE_SIGNING_KEY: keyPem }, encoding: 'utf8' })
+    '--prev', path.join(dir, 'prev.json'), '--out', path.join(dir, 'patch')], { encoding: 'utf8' })
   return { dir, ...r }
 }
 
@@ -83,7 +83,7 @@ test('0.99.2 feed: latestMajor 0.100, channel 0.100 offers the 0.99.2 installers
   assert.match(stdout, /0\.99\.2 ships as a full installer in channel 0\.100/)
   fs.writeFileSync(path.join(dir, 'AI WorkDeck-0.99.2-arm64.dmg'), 'dmg')
   fs.writeFileSync(path.join(dir, 'AI WorkDeck Setup 0.99.2.exe'), 'exe')
-  await finalize(dir, '0.99.2', keyPem)
+  await finalize(dir, '0.99.2', keyPem, { prev: PREV })
   const publicKey = crypto.createPublicKey(privateKey)
   for (const name of ['manifest.json', 'manifest-cn.json']) {
     const file = path.join(dir, 'patch', name)
@@ -129,7 +129,6 @@ test('finalize refuses a 0.99.2 manifest in the old shape (channel 0.99 at 0.99.
   fs.mkdirSync(path.join(dir, 'patch'))
   const bytes = Buffer.from(JSON.stringify({ schema: 1, latestMajor: '0.100', channels: { '0.99': { latest: '0.99.2', components: [] }, '0.100': { latest: '0.99.2', components: [] } } }))
   fs.writeFileSync(path.join(dir, 'patch/manifest.json'), bytes)
-  fs.writeFileSync(path.join(dir, 'patch/manifest.json.sig'), crypto.sign(null, bytes, privateKey).toString('base64'))
   fs.writeFileSync(path.join(dir, 'AI WorkDeck-0.99.2-arm64.dmg'), 'dmg')
   fs.writeFileSync(path.join(dir, 'AI WorkDeck Setup 0.99.2.exe'), 'exe')
   await assert.rejects(finalize(dir, '0.99.2', keyPem), /channels\["0\.99"\]\.latest is 0\.99\.2/)
