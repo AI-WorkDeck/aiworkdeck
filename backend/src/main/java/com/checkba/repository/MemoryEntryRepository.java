@@ -118,6 +118,14 @@ public interface MemoryEntryRepository extends JpaRepository<MemoryEntry, Long> 
                                             Pageable pageable);
 
     /**
+     * 这个用户的全部个人记忆（不分页），找同一标题的个人记忆用；次序与 {@link #findByUserIdAndScope} 相同，
+     * 再按 id 兜底，同分同毫秒时每次认的都是同一条（dev-board#2669）。
+     */
+    @Query("SELECT m FROM MemoryEntry m WHERE m.userId = :userId AND m.scope = 'user' " +
+           "ORDER BY m.importanceScore DESC, m.updatedAt DESC, m.id DESC")
+    List<MemoryEntry> findAllPersonalByUserId(@Param("userId") Long userId);
+
+    /**
      * 按作用域查找通用知识记忆（跨用户跨项目）
      */
     @Query("SELECT m FROM MemoryEntry m WHERE m.scope = :scope " +

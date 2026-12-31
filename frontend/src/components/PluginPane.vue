@@ -593,7 +593,12 @@ export default {
           pluginId: () => this.pluginId,
           isCurrent: () => generation === this.sessionGeneration,
           listFiles: () => this.listProjectFiles(),
-          openFile: file => uni.$emit('awd:open-evidence-target', { fileId: file.id, locator: null, linkKey: null }),
+          // A click on a search result asks for the document: the panel lets go of the keyboard and the document takes it (dev-board#3089)
+          openFile: file => {
+            const frame = this.$refs.pluginFrame
+            if (frame && document.activeElement === frame) frame.blur()
+            uni.$emit('awd:open-evidence-target', { fileId: file.id, locator: null, linkKey: null, takeKeyboard: true })
+          },
           actions,
         })
       }
