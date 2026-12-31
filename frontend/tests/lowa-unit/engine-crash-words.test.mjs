@@ -1,0 +1,323 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// dev-board#3196: the engine stopped right after a few words were typed; the file was opened again without the last
+// one, the notice only named the time of the save and the bar still said "saved". The key had reached the host, but
+// the engine reports a change only after it has applied it, so the host took the document for clean.
+// Rule: unless the last typed words are known to be in the file, the notice says so and nothing says "saved"; when
+// they are, nothing more is said. The real component methods and computeds, a fake engine behind the real relay.
+import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
+import { observeLocalContentBackend } from '../../src/utils/localContentProtocol.js'
+import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
+import { exportHasLatestInput } from '../../src/utils/savedInputCheck.js'
+import * as loadFailure from '../../src/utils/editorLoadFailure.js'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+const typing = await import('../../src/utils/unsavedTyping.js').catch(() => ({}))
+
+const source = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
+const template = source.slice(0, source.indexOf('<script>'))
+const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
+  .replace(/^import OfficeNavigation .*$/m, 'const OfficeNavigation = {}')
+  .replace(/^import .*$/gm, '').replace(/export default \{/, 'return {')
+const scope = { ...barriers, ...loadFailure, observeLocalContentBackend, exportHasLatestInput, createTypingLedger: typing.createTypingLedger,
+  ReviewPanel: null, EditorToolbar: null, EvidenceStaleBar: null, getFileWriteUrl: id => '/upload/' + id,
+  stampApplication: async b => b, documentStampApplication: async () => null, confirmOfficeDraft: async () => true,
+  uni: { $emit() {}, showToast() {} }, host: { zetaoffice: { getEditor: async () => ({}) } } }
+const options = new Function(...Object.keys(scope), body)(...Object.values(scope))
+const COMPUTED = ['saveStateText', 'saveBarQuiet', 'openFailed', 'readFailed', 'loadingOverlayVisible', 'engineLossText', 'isError', 'localContentSaveText']
+
+const wait = ms => new Promise(r => setTimeout(r, ms))
+// answer(msg) -> the engine's answer to a command, or undefined to leave it hanging
+function editor(answer = () => undefined, extra = {}) {
+  const vm = { ready: true, file: { id: 7, name: 'a.docx', fileType: 'docx', fileSize: 9 }, projectId: 1, active: true, canWrite: true, docKind: 'writer', statusKey: 'ready',
+    dirty: false, saving: false, engineNotice: '', inputError: '', savedThisSession: false, chromeInitialized: true, engineLoss: null,
+    remounts: 0, uploads: 0, $emit() {}, $t: (k, p) => k + (p ? JSON.stringify(p) : '') + '。', $refs: {} }
+  for (const [k, fn] of Object.entries(options.methods)) vm[k] = fn.bind(vm)
+  for (const k of COMPUTED) if (options.computed[k]) Object.defineProperty(vm, k, { get: () => options.computed[k].call(vm) })
+  const subs = new Set()
+  const transport = { subscribe: fn => { subs.add(fn); return () => subs.delete(fn) },
+    send: msg => { if (msg.type !== 'exec') return; const r = answer(msg, vm); if (r !== undefined) setTimeout(() => vm.say({ type: 'result', reqId: msg.reqId, result: r }), 0) } }
+  Object.assign(vm, { log: [], appendLog(m) { vm.log.push(m) }, scheduleAnchorCheck() {}, scheduleSlidePreviewCapture() {}, scheduleProvenanceReload() {}, countOfficeBaseline() {},
+    noteViewPosition() {}, scheduleEngineHeapCheck() {}, scheduleAutoSave() {}, armSaveRetry() {}, currentRevisionView: () => null, recentLostInputNotice: () => null,
+    uploadBytes: async () => { vm.uploads++ }, remountEditor: async () => { vm.remounts++; vm.ready = false; vm._endpointUp = false; vm.statusKey = 'booting' } }, extra)
+  vm.say = m => { for (const s of [...subs]) s({ __lo: 'lo-relay', ...m }) }
+  vm.executor = createRelayExecutor(transport)
+  vm.subscribeHostEvents(transport)
+  // the file is open again: what finishDocLoad does after a load that worked
+  vm.reopened = async () => { vm.executor = createRelayExecutor(transport); vm.ready = true; vm.statusKey = 'ready'; await vm.afterEngineRenewed() }
+  return vm
+}
+const engine = (o = {}) => msg => msg.action === 'export_document' ? { success: true, bytes: [1, 2, 3], ...o.export }
+  : msg.action === 'get_doc_kind' ? { success: true, kind: 'writer', settled: true, changed: false, ...o.settle } : { success: true }
+const key = (vm, edit = true) => vm.say({ type: 'user-input', ...(edit ? { edit: true } : {}) })
+// types a word the engine reports, and saves it
+async function typedAndSaved(vm) { key(vm); vm.say({ type: 'modified' }); await vm.autoSaveNow() }
+function ready(answer = engine(), extra) {
+  const vm = editor(answer, extra)
+  vm.autoSaveNow = async () => { vm._lastInteractionAt = 0; await vm.autoSave() }
+  return vm
+}
+const MAYBE = /engineWordsUnsure/, LOST = /engineUnsavedLost/
+const said = vm => MAYBE.test(vm.engineNotice) || LOST.test(vm.engineNotice)
+
+test('a word typed after the last save, the engine stops before it reports the change: the notice says it may be missing, nothing says saved', async () => {
+  const vm = ready()
+  await typedAndSaved(vm)
+  assert.match(vm.saveStateText, /status\.saved/)
+  key(vm)
+  await vm.onGuestProcessGone('crashed')
+  await vm.reopened()
+  assert.match(vm.engineNotice, /engineRecoveredAt/)
+  assert.match(vm.engineNotice, MAYBE)
+  assert.doesNotMatch(vm.saveStateText, /status\.saved/)
+})
+
+test('everything typed is saved: no extra sentence, the bar keeps "saved"', async () => {
+  const vm = ready()
+  await typedAndSaved(vm)
+  await vm.onGuestProcessGone('crashed')
+  await vm.reopened()
+  assert.match(vm.engineNotice, /engineRecoveredAt/)
+  assert.equal(said(vm), false)
+  assert.match(vm.saveStateText, /status\.saved/)
+})
+
+test('arrows, clicks and the wheel after the save change nothing: no extra sentence', async () => {
+  const vm = ready()
+  await typedAndSaved(vm)
+  for (let i = 0; i < 3; i++) key(vm, false)
+  await vm.onGuestProcessGone('crashed')
+  await vm.reopened()
+  assert.equal(said(vm), false)
+})
+
+test('a key that changed nothing (Backspace at the start): asked once, the engine says unchanged, no extra sentence', async () => {
+  const vm = ready()
+  await typedAndSaved(vm)
+  key(vm)
+  await wait(1200)
+  await vm.onGuestProcessGone('crashed')
+  await vm.reopened()
+  assert.equal(said(vm), false)
+})
+
+test('the engine cannot say, answers "changed", or never answers: it stays "may be missing"', async () => {
+  for (const settle of [{ settled: false }, { changed: true }, { changed: undefined }, null]) {
+    const vm = ready(msg => msg.action === 'get_doc_kind' && !settle ? undefined : engine({ settle: settle || {} })(msg))
+    await typedAndSaved(vm)
+    key(vm)
+    await wait(1100)
+    await vm.onGuestProcessGone('crashed')
+    await vm.reopened()
+    assert.equal(said(vm), true, JSON.stringify(settle))
+  }
+})
+
+test('typed while the save was on its way: that save does not vouch for it', async () => {
+  let vm
+  vm = ready(engine(), { uploadBytes: async () => { key(vm) } })
+  await typedAndSaved(vm)
+  await vm.onGuestProcessGone('crashed')
+  await vm.reopened()
+  assert.equal(said(vm), true)
+})
+
+test('a phrase still being composed, or a cell still being typed into: may be missing', async () => {
+  for (const extra of [{ _imeComposing: true }, { _calcCellEditLive: true }]) {
+    const vm = ready(engine(), extra)
+    await vm.onGuestProcessGone('crashed')
+    await vm.reopened()
+    assert.equal(said(vm), true, JSON.stringify(extra))
+  }
+})
+
+test('nothing typed at all, or a file that cannot be edited: no extra sentence', async () => {
+  for (const extra of [{}, { canWrite: false }, { formatReadOnly: true }]) {
+    const vm = ready(engine(), extra)
+    if (Object.keys(extra).length) key(vm)
+    await vm.onGuestProcessGone('crashed')
+    await vm.reopened()
+    assert.equal(said(vm), false, JSON.stringify(extra))
+  }
+})
+
+test('unsaved changes the host knew about: the existing sentence, and nothing says saved', async () => {
+  const vm = ready()
+  await typedAndSaved(vm)
+  vm.say({ type: 'modified' })
+  await vm.onGuestProcessGone('crashed')
+  await vm.reopened()
+  assert.match(vm.engineNotice, LOST)
+  assert.doesNotMatch(vm.saveStateText, /status\.saved/)
+})
+
+test('it stops again while the file is being opened again: what was lost the first time is still said', async () => {
+  for (const known of [true, false]) {
+    const vm = ready()
+    await typedAndSaved(vm)
+    if (known) vm.say({ type: 'modified' }); else key(vm)
+    await vm.onGuestProcessGone('crashed')
+    vm._guestGoneAt = Date.now() - 20000
+    await vm.onGuestProcessGone('crashed')
+    assert.equal(vm.remounts, 2)
+    await vm.reopened()
+    assert.match(vm.engineNotice, known ? LOST : MAYBE)
+  }
+})
+
+test('it stops again after the file was opened: the sentence still on screen is not dropped; once closed it is', async () => {
+  for (const closed of [false, true]) {
+    const vm = ready()
+    key(vm)
+    await vm.onGuestProcessGone('crashed')
+    await vm.reopened()
+    assert.equal(said(vm), true)
+    if (closed) vm.engineNotice = ''
+    vm._guestGoneAt = Date.now() - 20000
+    await vm.onGuestProcessGone('crashed')
+    await vm.reopened()
+    assert.equal(said(vm), !closed)
+  }
+})
+
+test('it stops again after new words were typed and saved below that sentence: nothing is missing now, so it is not said again', async () => {
+  const vm = ready()
+  await typedAndSaved(vm)
+  key(vm); vm.say({ type: 'modified' })
+  await vm.onGuestProcessGone('crashed')
+  await vm.reopened()
+  assert.match(vm.engineNotice, LOST)
+  await typedAndSaved(vm)
+  assert.match(vm.engineNotice, LOST, 'the sentence itself stays until it is closed')
+  vm._guestGoneAt = 0
+  await vm.onGuestProcessGone('crashed')
+  await vm.reopened()
+  assert.match(vm.engineNotice, /engineRecoveredAt/)
+  assert.equal(said(vm), false)
+})
+
+test('it stops twice within 10 s: not started a third time, but the panel says what is on disk and offers a retry that works', async () => {
+  const vm = ready()
+  await typedAndSaved(vm)
+  key(vm)
+  await vm.onGuestProcessGone('crashed')
+  await vm.onGuestProcessGone('crashed')
+  assert.equal(vm.remounts, 1)
+  assert.equal(vm.loadingOverlayVisible, true)
+  assert.equal(vm.stuck, true)
+  assert.match(vm.engineLossText, /engineReopenAt\{"time":"[^"]+"\}/)
+  assert.match(vm.engineLossText, MAYBE)
+  assert.match(vm.engineLossText, /engineReopenClose/)
+  vm.retryLoad()
+  assert.equal(vm.remounts, 2)
+})
+
+test('opening it again fails: every failure panel says the time of the content on disk, the words and that it can be closed', async () => {
+  for (const failed of [{ docLoadFailed: true, statusKey: loadFailure.STATUS_OPEN_FAILED, ready: true }, { docLoadFailed: true, statusKey: loadFailure.STATUS_DOWNLOAD_FAILED, ready: true },
+    { stuck: true }, { statusKey: 'initFailed', stuck: true }]) {
+    const vm = ready()
+    await typedAndSaved(vm)
+    key(vm)
+    await vm.onGuestProcessGone('crashed')
+    assert.equal(vm.engineLossText, '', 'still opening: nothing yet')
+    Object.assign(vm, failed)
+    assert.equal(vm.loadingOverlayVisible, true, JSON.stringify(failed))
+    assert.match(vm.engineLossText, /engineReopenAt.*engineWordsUnsure.*engineReopenClose/)
+  }
+  // nothing was lost: the time and the way out, no frightening sentence
+  const calm = ready()
+  await typedAndSaved(calm)
+  await calm.onGuestProcessGone('crashed')
+  calm.stuck = true
+  assert.match(calm.engineLossText, /engineReopenAt.*engineReopenClose/)
+  assert.doesNotMatch(calm.engineLossText, /engineWordsUnsure|engineUnsavedLost/)
+  // never saved here: no time is invented
+  const never = ready()
+  key(never)
+  await never.onGuestProcessGone('crashed')
+  never.stuck = true
+  assert.match(never.engineLossText, /engineReopenDisk.*engineWordsUnsure/)
+  // an ordinary first open that is slow or fails says none of this
+  const first = ready()
+  first.stuck = true
+  assert.equal(first.engineLossText, '')
+  assert.equal(template.split('{{ engineLossText }}').length - 1, 4, 'preview strip, cannot-open card, read-failed card, loading card')
+})
+
+test('after it opened again the panel text is gone', async () => {
+  const vm = ready()
+  key(vm)
+  await vm.onGuestProcessGone('crashed')
+  await vm.reopened()
+  vm.stuck = true
+  assert.equal(vm.engineLossText, '')
+})
+
+test('the time named is when the content on disk was read out of the editor, not when its upload ended', async () => {
+  let t0
+  const vm = ready(engine(), { uploadBytes: async () => { t0 = Date.now(); await wait(60) } })
+  await typedAndSaved(vm)
+  await vm.onGuestProcessGone('crashed')
+  assert.ok(vm._engineRenewal.lastSavedAt <= t0, 'content time')
+})
+
+test('the engine stops while a save is on its way: may be missing; the save ending later neither marks the reopened file unsaved nor saved', async () => {
+  for (const fails of [false, true]) {
+    let end
+    const vm = ready(engine(), { uploadBytes: () => new Promise((ok, no) => { end = () => fails ? no(Object.assign(new Error('x'), { backendUnavailable: true })) : ok() }) })
+    key(vm); vm.say({ type: 'modified' })
+    const saving = vm.autoSaveNow()
+    while (!end) await wait(5)
+    await vm.onGuestProcessGone('crashed')
+    end(); await saving
+    assert.equal(vm.statusKey, 'booting', 'fails=' + fails)
+    await vm.reopened()
+    assert.equal(said(vm), true)
+    assert.equal(vm.dirty, false)
+    assert.equal(!!vm._savePaused, false, 'autosave goes on for what is typed next')
+    assert.doesNotMatch(vm.saveStateText, /status\.saved/)
+  }
+})
+
+test('the engine dies during the export itself: the reopened file is not marked unsaved, autosave is not paused', async () => {
+  const vm = ready(msg => msg.action === 'export_document' ? undefined : engine()(msg))
+  key(vm); vm.say({ type: 'modified' })
+  const saving = vm.autoSaveNow()
+  await wait(5)
+  await vm.onGuestProcessGone('crashed')
+  await saving
+  await vm.reopened()
+  assert.equal(said(vm), true)
+  assert.equal(vm.dirty, false)
+  assert.equal(!!vm._savePaused, false)
+})
+
+test('a failed save before the engine stopped: its paused autosave does not stay with the reopened file', async () => {
+  const vm = ready(engine(), { uploadBytes: async () => { throw new Error('x') } })
+  await typedAndSaved(vm)
+  assert.equal(vm._savePaused, true)
+  await vm.onGuestProcessGone('crashed')
+  await vm.reopened()
+  assert.match(vm.engineNotice, LOST)
+  assert.equal(!!vm._savePaused, false)
+})
+
+test('which keys may change the text', () => {
+  const may = (key, o = {}) => typing.keyMayChangeText({ key, keyCode: 0, ...o })
+  for (const k of ['a', '中', ' ', 'Enter', 'Tab', 'Backspace', 'Delete', 'Process', 'Unidentified', 'Dead']) assert.equal(may(k), true, k)
+  for (const k of ['ArrowLeft', 'ArrowDown', 'Home', 'End', 'PageUp', 'Escape', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'F5', 'F12']) assert.equal(may(k), false, k)
+  assert.equal(may('ArrowLeft', { shiftKey: true }), false)
+  for (const m of ['ctrlKey', 'metaKey']) {
+    for (const k of ['c', 'C', 'a', 's', 'f']) assert.equal(may(k, { [m]: true }), false, m + k)
+    for (const k of ['v', 'x', 'z', 'y', 'Backspace', 'Enter']) assert.equal(may(k, { [m]: true }), true, m + k)
+  }
+  assert.equal(may('c', { ctrlKey: true, altKey: true }), true, 'AltGr types a character')
+  assert.equal(may('ArrowDown', { isComposing: true }), true, 'an input method takes it')
+  assert.equal(may('ArrowDown', { keyCode: 229 }), true)
+})
+
+test('the editor page marks those keys, and only keys', () => {
+  const page = readFileSync(new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
+  assert.match(page, /type: 'user-input', \.\.\.\(event === 'keydown' && keyMayChangeText\(e\) \? \{ edit: true \} : \{\}\)/)
+})
