@@ -166,6 +166,31 @@ test('every other 0.99.x stays a patch release and is checked as before', (t) =>
   repo.commit('v0.99.3')
   const three = repo.run('v0.99.3')
   assert.equal(three.status, 1, three.stdout + three.stderr)
-  assert.match(three.stdout, /backend\/skills/)
-  assert.doesNotMatch(three.stdout, /full installer/)
+  assert.match(three.stdout, /FULL_INSTALLER_RELEASES/)
+  assert.doesNotMatch(three.stdout, /full installer in update channel/)
+})
+
+test('an unregistered 0.99.3 after the full-installer 0.99.2 is refused up front, even with only Java changed', (t) => {
+  // 0.99.0 / 0.99.1 apps would take it as a patch without 0.99.2's shell; the diff checks would let a Java-only
+  // change through and the pipeline would refuse it only at the very end.
+  const repo = fixture(t)
+  repo.write('desktop/main/main.js', 'old shell\n')
+  repo.commit('v0.99.0')
+  repo.write('desktop/main/main.js', 'new shell\n')
+  repo.commit('v0.99.2')
+  repo.write('backend/src/main/java/example/Later.java', 'class Later {}\n')
+  repo.commit('v0.99.3')
+  const three = repo.run('v0.99.3')
+  assert.equal(three.status, 1, three.stdout + three.stderr)
+  assert.match(three.stdout, /0\.99\.2/)
+  assert.match(three.stdout, /FULL_INSTALLER_RELEASES/)
+  assert.match(three.stdout, /0\.100\.0/)
+  // 0.99.1, below the registered release, is still an ordinary patch release
+  const repo1 = fixture(t)
+  repo1.write('desktop/main/main.js', 'old shell\n')
+  repo1.commit('v0.99.0')
+  repo1.write('backend/src/main/java/example/Later.java', 'class Later {}\n')
+  repo1.commit('v0.99.1')
+  const one = repo1.run('v0.99.1')
+  assert.equal(one.status, 0, one.stdout + one.stderr)
 })

@@ -23,7 +23,8 @@ const { majorDownloadPage } = brand.update
 const CONTACT_PAGE = brand.isDefault ? new URL('/about', majorDownloadPage).href : majorDownloadPage
 
 function buildCleanFeed({ version, outDir, signingKey, publicKeyPem = UPDATE_PUBKEY_PEM }) {
-  // 只收 X.Y.0。客户端对同大版本的更高小版本走补丁路径：清单里没有组件也会激活一个空
+  // 只收 X.Y.0。0.99.2 不发洁净版清单（它走 0.100 通道整包，见 release-channel.js），洁净版下一条是 0.100.0。
+  // 客户端对同大版本的更高小版本走补丁路径：清单里没有组件也会激活一个空
   // overlay，把自己报成新版本（0.98.0 读到 0.98.1 清单就显示已更新到 0.98.1，复核 47417f7f）。
   // 清单只是公告，latest 是 X.Y.0 时同大版本客户端比较结果不大于自身、不进补丁路径；
   // 更低大版本的客户端照旧看到新大版本、被引到联系页。

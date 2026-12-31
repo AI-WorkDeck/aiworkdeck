@@ -20,9 +20,10 @@ Step by step, in Chinese: [docs/rebranding.zh-CN.md](../docs/rebranding.zh-CN.md
 4. Before a release: `node brand/tools/validate.mjs --release /path/to/your-brand` must pass, and
    `node brand/tools/check-output.mjs --brand /path/to/your-brand <build output>` must find nothing.
 
-Number your builds `X.Y.Z-<brand id>.<n>`, for example `0.99.2-acme.2`, where X.Y.Z is our release; a higher `<n>` reaches
+Number your builds `X.Y.Z-<brand id>.<n>`, for example `0.100.0-acme.2`, where X.Y.Z is our release; a higher `<n>` reaches
 installed apps as a patch (backend and web UI only), so a change to the desktop shell, the installer or the bundled
-services needs a release with a higher X.Y.
+services needs a release with a higher X.Y. Builds on 0.99.2 are the exception: 0.99.2 ships as a full installer, so
+every `0.99.2-<brand id>.<n>` and the first build on 0.100.0 reach installed apps as full installers, whatever changed.
 
 Do not edit any tracked file. After a full build, `git status --porcelain` must print nothing. See "Keep up with our
 releases".

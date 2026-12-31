@@ -96,6 +96,15 @@ const described = (record, { name, sha256: expected }) => {
 const installers = chosen.map((record) => described(record, record.installer))
 const [parts] = chosen.map((record) => described(record, record.parts)) // the same for both platforms
 
+// The channel this release goes into, when installed apps take it as a patch: only apps whose own X.Y is that channel
+// do. A channel can hold a release of a lower X.Y (0.99.2 in channel 0.100, release-channel.js); its installed apps
+// get every later release there as a full installer, so what they hold is no limit and no base for the next one.
+const ownChannel = (v) => (/^(\d+)\.(\d+)\./.exec(String(v)) || []).slice(1, 3).map(Number).join('.')
+const patchedFrom = (channels) => {
+  const channel = (channels || {})[channelOf(version)]
+  return channel && ownChannel(channel.latest) === channelOf(version) ? channel : null
+}
+
 // They agree with the feed that is online
 let published = null
 if (!first) {
@@ -117,7 +126,7 @@ if (!first) {
   if (profile !== one.profile) fail(`it is of the ${profile} edition, these results are the ${one.profile} edition`)
   const newer = Object.values(channels).map((c) => c.latest).find((v) => compareVersions(v, version) >= 0)
   if (newer) stop(`${newer} is already published: ${version} must be higher`)
-  const channel = channels[channelOf(version)]
+  const channel = patchedFrom(channels)
   for (const { platform, installed } of channel ? chosen : []) {
     if (channel.installed && !channel.installed[platform]) continue // this X.Y was never offered for it
     const stay = differences((channel.installed || {})[platform] || {}, installed)
@@ -126,7 +135,7 @@ if (!first) {
 }
 
 // A platform that is left out keeps what its installed apps have, for the next release that has it again
-const before = published && (JSON.parse(published).channels[channelOf(version)] || {}).installed
+const before = published && (patchedFrom(JSON.parse(published).channels) || {}).installed
 const installed = { ...before, ...Object.fromEntries(chosen.map((r) => [r.platform, r.installed])) }
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-update-feed-'))

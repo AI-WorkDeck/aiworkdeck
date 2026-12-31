@@ -10,7 +10,7 @@ const path = require('node:path')
 const crypto = require('node:crypto')
 const { spawnSync } = require('node:child_process')
 const { writeFrontend } = require('../../frontend/tests/build/vue-shared-fixture.cjs')
-const { FULL_INSTALLER_RELEASES, channelOf, isFullInstallerRelease, assertChannels } = require('../scripts/release-channel')
+const { FULL_INSTALLER_RELEASES, channelOf, isFullInstallerRelease, fullInstallerBefore, assertChannels } = require('../scripts/release-channel')
 const { finalize } = require('../scripts/finalize-update-manifest')
 
 const { privateKey } = crypto.generateKeyPairSync('ed25519')
@@ -129,4 +129,14 @@ test('finalize refuses a 0.99.2 manifest in the old shape (channel 0.99 at 0.99.
   fs.writeFileSync(path.join(dir, 'AI WorkDeck Setup 0.99.2.exe'), 'exe')
   await assert.rejects(finalize(dir, '0.99.2', keyPem), /channels\["0\.99"\]\.latest is 0\.99\.2/)
   assert.ok(!fs.existsSync(path.join(dir, 'patch/manifest-cn.json')), 'nothing written')
+})
+
+test('fullInstallerBefore: an unregistered 0.99.x above 0.99.2 names 0.99.2, everything else names nothing', () => {
+  assert.equal(fullInstallerBefore('0.99.3'), '0.99.2')
+  assert.equal(fullInstallerBefore('0.99.10'), '0.99.2')
+  for (const v of ['0.99.0', '0.99.1', '0.99.2', '0.100.0', '0.100.1', '0.98.5', 'nope']) assert.equal(fullInstallerBefore(v), null, v)
+  const r = spawnSync(process.execPath, [path.join(__dirname, '../scripts/release-channel.js'), 'after-full', '0.99.3'], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout.trim(), '0.99.2')
+  assert.equal(spawnSync(process.execPath, [path.join(__dirname, '../scripts/release-channel.js'), 'after-full', '0.99.1']).status, 1)
 })

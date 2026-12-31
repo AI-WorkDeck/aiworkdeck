@@ -403,3 +403,39 @@ test('build-app.sh packs into an empty folder and stops when the record fails', 
   assert.ok(at('rm -rf "$out"') < at('package() {'))
   assert.match(lines[at('build-record.mjs "release/')], /^\(cd desktop && /, 'inside echo "$(...)" a failure is lost')
 })
+
+// 0.99.2 is published in channel 0.100 (release-channel.js). Installed 0.99.2-<brand> apps are of X.Y 0.99 and read
+// channel 0.100 as a full installer, so a later 0.99.2-<brand>.N or 0.100.0-<brand>.1 may change the shell, and
+// nothing installed there is a patch base. Only once 0.100.0-<brand>.1 is in the channel do the patch limits come back.
+test('a brand on 0.99.2 goes on to 0.99.2-<brand>.2 and 0.100.0 as full installers; the patch limits start at 0.100.0', unix, async (t) => {
+  const w = await workshop(t)
+  await w.both('0.99.2-acme.1', { into: 'a1' })
+  const first = w.make('0.99.2-acme.1', 'o1', { results: 'a1' })
+  assert.equal(first.status, 0, first.stderr)
+  assert.equal(w.manifest('o1').channels['0.100'].latest, '0.99.2-acme.1')
+  assert.equal(w.manifest('o1').channels['0.99'], undefined)
+
+  const step = async (version, n, options = {}, platforms = ['mac-arm64', 'win-x64'], from = n - 1) => {
+    for (const p of platforms) await w.build(p, version, { into: `a${n}`, ...options })
+    return w.make(version, `o${n}`, { results: `a${n}`, args: ['--online', path.join(w.root, `o${from}/manifest.json`), ...(platforms.length === 1 ? ['--platforms', platforms[0]] : [])] })
+  }
+  const shell = await step('0.99.2-acme.2', 2, { shell: 'changed shell', jar: 'jar 2' })
+  assert.equal(shell.status, 0, shell.stderr)
+  assert.equal(w.manifest('o2').channels['0.100'].latest, '0.99.2-acme.2')
+  assert.deepEqual(await checkForUpdate(t, w, 'o2', '0.99.2-acme.1'), { phase: 'idle', error: null, major: '0.99.2-acme.2', version: '0.99.2-acme.1', jar: null })
+
+  // 0.100.0 for one system first: the Mac apps of 0.99.2 are not carried into channel 0.100 as installed 0.100 apps
+  const win = await step('0.100.0-acme.1', 3, { shell: 'shell 0.100', jar: 'jar 3', files: { 'skills/a/skill.yml': 'changed' } }, ['win-x64'])
+  assert.equal(win.status, 0, win.stderr)
+  assert.deepEqual(Object.keys(w.manifest('o3').channels['0.100'].installed), ['win-x64'])
+  assert.equal((await checkForUpdate(t, w, 'o3', '0.99.2-acme.2', ['win32', 'x64'])).major, '0.100.0-acme.1')
+
+  // From 0.100.0 on, installed 0.100 apps take a later 0.100.0-<brand> as a patch, so the limits apply again
+  const refused = await step('0.100.0-acme.2', 4, { shell: 'another shell', jar: 'jar 3' }, ['win-x64'])
+  assert.notEqual(refused.status, 0)
+  assert.match(refused.stderr, /Installed win-x64 apps of 0\.100 would not get .*app\.asar.*since 0\.100\.0-acme\.1/)
+  const patch = await step('0.100.0-acme.2', 5, { shell: 'shell 0.100', jar: 'jar 5', files: { 'skills/a/skill.yml': 'changed' } }, ['win-x64'], 3)
+  assert.equal(patch.status, 0, patch.stderr)
+  fs.cpSync(path.join(w.root, 'o3/assets'), path.join(w.root, 'o5/assets'), { recursive: true }) // the server keeps them
+  assert.equal((await checkForUpdate(t, w, 'o5', '0.100.0-acme.1', ['win32', 'x64'])).jar, 'jar 5')
+})

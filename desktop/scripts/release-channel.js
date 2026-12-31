@@ -13,6 +13,8 @@
 //
 //   node desktop/scripts/release-channel.js channel 0.99.2   -> 0.100
 //   node desktop/scripts/release-channel.js full 0.99.2      -> exit 0 if a registered full-installer release, else 1
+//   node desktop/scripts/release-channel.js after-full 0.99.3 -> prints 0.99.2 and exits 0 if an unregistered release
+//                                                               comes after a registered one of the same X.Y, else 1
 
 // 0.99.2 carries the batch planned as 0.100.0 (new shell, LOWA engine, dependencies, fonts, built-in skills).
 // Installed 0.99.0 / 0.99.1 apps must take it as a full installer, so it is published in channel 0.100; channel 0.99
@@ -58,6 +60,18 @@ function createReleaseChannel(releases) {
   }
 
   /**
+   * For an unregistered X.Y.Z above a registered full-installer release of the same X.Y (0.99.3 after 0.99.2), that
+   * registered release; otherwise null. Such a release would reach installed X.Y apps as a patch without the newer
+   * shell, so patch-gate.sh refuses it before anything is built.
+   */
+  function fullInstallerBefore(version) {
+    const t = triple(version)
+    if (!t || isFullInstallerRelease(version)) return null
+    const below = Object.keys(releases).filter((r) => ownMajor(r) === ownMajor(t) && compare(r, t) < 0)
+    return below.sort(compare).pop() || null
+  }
+
+  /**
    * Refuses a manifest that would offer a full-installer release as a patch: its own channel X.Y must stay below it.
    * Also refuses any channel holding a release that belongs elsewhere, and a latestMajor below a written channel.
    */
@@ -85,15 +99,19 @@ function createReleaseChannel(releases) {
     return manifest
   }
 
-  return { channelOf, isFullInstallerRelease, assertChannels }
+  return { channelOf, isFullInstallerRelease, fullInstallerBefore, assertChannels }
 }
 
 module.exports = { FULL_INSTALLER_RELEASES, createReleaseChannel, ...createReleaseChannel(FULL_INSTALLER_RELEASES) }
 
 if (require.main === module) {
-  const { channelOf, isFullInstallerRelease } = module.exports
+  const { channelOf, isFullInstallerRelease, fullInstallerBefore } = module.exports
   const [cmd, version] = process.argv.slice(2)
   if (cmd === 'channel' && channelOf(version)) console.log(channelOf(version))
   else if (cmd === 'full') process.exitCode = isFullInstallerRelease(version) ? 0 : 1
-  else { console.error('usage: release-channel.js channel|full <X.Y.Z>'); process.exitCode = 2 }
+  else if (cmd === 'after-full') {
+    const before = fullInstallerBefore(version)
+    if (before) console.log(before)
+    process.exitCode = before ? 0 : 1
+  } else { console.error('usage: release-channel.js channel|full|after-full <X.Y.Z>'); process.exitCode = 2 }
 }
