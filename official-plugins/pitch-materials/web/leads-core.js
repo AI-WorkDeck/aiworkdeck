@@ -394,8 +394,10 @@
   // 价格前后允许出现的字；出现别的字就算口径不清
   const PLAIN_WORDS = /不得超过|不得高于|不超过|不高于|人民币|RMB|金额|价格|资金|总价|总额|合计|限额|额度|控制|大写|小写|含税|单位|以内|[为是即价额整元万亿:：|*()（）¥￥\s]/g;
   const NOT_TOTAL = /每|单[价案件次项]|按[年月季日次件案]|人均|年均|年度|[/／]|费率|折扣|下浮|风险|小时|不含税|其中|另[计加收行]|[+＋%％]/;
-  const PACKAGE = /第?\s?([一二三四五六七八九十]{1,3}|\d{1,3}|[A-Z])\s?(?:分包|标包|标段|标项|包件|包(?![括含装]))|(?:分包|标包|标段|标项|包件|包)([一二三四五六七八九十]{1,3}|\d{1,3}(?!\d)|[A-Z])/g;
+  const PACKAGE = /第?\s?([一二三四五六七八九十]{1,3}|\d{1,3}|[A-Z])\s?(?:分包|标包|标段|标项|包件|包组|包(?![括含装]))|(?:分包|标包|标段|标项|包件|包组\s?|包)([一二三四五六七八九十]{1,3}|\d{1,3}(?!\d)|[A-Z])/g;
   const PACKAGE_COUNT = /[分共为]\s?(?:成|为)?\s?(?:[两二三四五六七八九十]|[2-9]|\d\d)\s?个?\s?(?:标包|标段|标项|包)/;
+  // 服务期「1+1+1」里的加号不是价格的加号；只在比多包组的同一个限价时去掉
+  const TERM = /[“"]?1(?:\s?[+＋]\s?1){1,4}[”"]?/g;
   const NOT_FIXED = /风险代理|风险收费|费率报价|报价费率|下浮率|折扣率/;
 
   function parseCnYuan(raw) {
@@ -433,7 +435,29 @@
     return amounts.size === 1 ? [...amounts][0] || 0 : 0;
   }
 
-  /** 公告里每一处写了数的限价与预算：{ kind, amount（清楚的总价才有）, text（原文） }。 */
+  /**
+   * 价格后面隔着逗号又是数字，分不清是千位逗号还是下一句（「20，180日历天」「200 ，000」「20，0000」）。
+   * size 是这一格的长度，只看从这一格里开始的数。
+   */
+  function commaUnclear(first, size) {
+    for (const m of first.matchAll(/(\d[\d.]{0,20}(?:,\d[\d.]{0,20}){0,8})(?:\s{0,3}[，,]\s{0,3}(\d{1,20}))?/g)) {
+      if (m.index >= size) break;
+      const [all, n, more] = m;
+      const tail = first.slice(m.index + all.length);
+      const grouped = /^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(n);
+      if (n.includes(',') && !grouped) return true;
+      // 「200,000,180日历天」：后面接着别的字。接的是币种、「以内」这类字，或表格下一栏的名称（「 采购需求：」）才算这个数写完了
+      if (grouped && !more && /^\s{0,3}\p{L}/u.test(tail) && !/^\s{0,3}(?:[元万亿整]|人民币|RMB|以内|含税|不含税|大写)/.test(tail) &&
+        !/^\s{1,3}[^\s\d：:。；;，,]{2,16}\s?[：:]/.test(tail)) return true;
+      if (!more) continue;
+      // 后一串数就此结束或带着货币单位：可能是同一个数
+      if (/^(?:\.\d{1,2})?\s{0,3}(?:[元万亿；;、)）|*]|$)/.test(tail)) return true;
+      if (/^\d{1,3}$/.test(n) && more.length > 1) return true;
+    }
+    return false;
+  }
+
+  /** 公告里每一处写了数的限价与预算：{ kind, amount（清楚的总价才有）, loose（不计服务期写法后的总价）, text（原文） }。 */
   function priceMentions(src) {
     const out = [];
     let prevEnd = 0;
@@ -459,17 +483,21 @@
       const listed = /如下|分别|下表|以下/.test(clause);
       const pointer = m[0] !== '预算' && /详见|见附件|见招标|见采购|另行/.test(clause);
       const bare = /^[\s:：*|()（）金额价元万亿¥￥/／每年月日小时次件案]*\d[\d,.]*\s*$/.test(cell);
-      if (!pointer && !bare && !PRICE_TEXT.test(clause) && clause.search(CN_AMOUNT) < 0 && !(listed && PRICE_TEXT.test(rest))) return;
+      const unclear = commaUnclear(first, cell.length);
+      // 名目后面直接就是这个分不清的数：不能当没写价格丢掉
+      const unclearPrice = unclear && !first.slice(0, first.search(/\d/)).replace(PLAIN_WORDS, '');
+      if (!pointer && !bare && !unclearPrice && !PRICE_TEXT.test(clause) && clause.search(CN_AMOUNT) < 0 && !(listed && PRICE_TEXT.test(rest))) return;
       const before = lead.split(/\s/).pop().replace(/20\d\d\s?年度?/g, '');
       const after = (first.slice(cell.length, cell.length + 40) + '\n' + (lines[1] || '').slice(0, 20));
-      const amount = listed ? 0 : plainTotal(before, cell, after);
+      const amount = listed || unclear ? 0 : plainTotal(before, cell, after);
+      const loose = amount || (listed || unclear ? 0 : plainTotal(before, cell, after.replace(TERM, ' ')));
       let text = amount ? lead + m[0] + cell : lead + m[0] + first;
       if (!amount) {
         for (let n = 1; n < lines.length && (!lines[n].trim() || (lines[n].length <= 40 && PRICE_TEXT.test(lines[n]))); n++) text += ' ' + lines[n];
       }
       text = text.replace(/[*|]+/g, ' ').replace(/\s+/g, ' ').replace(/[\s；;，,（(]+$/, '').trim();
       prevEnd = end + cell.length;
-      out.push({ kind: m[0] === '预算' ? 'budget' : 'cap', amount, text });
+      out.push({ kind: m[0] === '预算' ? 'budget' : 'cap', amount, loose, text });
     });
     return out;
   }
@@ -477,21 +505,31 @@
   /**
    * 公告写明的最高限价，没有限价才看预算。只有一种情况给结论（amount）：只有一个数，单位和口径都清楚。
    * 其余一律 unsure，不比、不猜，把查到的原文放在 found 里给律师看。
+   * 例外：分了多个包组、但每处最高限价都是同一个数，这个数放在 shared：报价高过它时留【待定】，请律师核对口径。
    */
   function priceCeiling(text) {
-    const src = str(text).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+    const src = str(text).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+      .replace(/(\d)．(?=\d)/g, '$1.')
+      // 全角逗号只在整串都是标准千位写法、后面紧跟货币单位、句末标点或结尾时才当千位逗号；其余见 commaUnclear
+      .replace(/(?<![\d.,，])\d{1,3}(?:，\d{3}){1,6}(?:\.\d{1,2})?(?=\s{0,3}(?:[元万亿。；;、)）|*\n]|$))/g, (n) => n.replace(/，/g, ','));
     const mentions = priceMentions(src);
     if (!mentions.length) return null;
     const caps = mentions.filter((x) => x.kind === 'cap');
     const used = caps.length ? caps : mentions;
     const packages = new Set([...src.matchAll(PACKAGE)].map((m) => m[1] || m[2]));
-    const mixed = packages.size > 1 || PACKAGE_COUNT.test(src) || NOT_FIXED.test(src);
+    const packaged = packages.size > 1 || PACKAGE_COUNT.test(src);
+    const rated = NOT_FIXED.test(src);
+    const mixed = packaged || rated;
     const sure = !mixed && used[0].amount > 0 && used.every((x) => x.amount === used[0].amount);
+    const same = caps.length && !rated && caps.every((x) => x.loose === caps[0].loose) ? caps[0].loose : 0;
     return {
       amount: sure ? used[0].amount : 0,
+      same,
+      shared: packaged ? same : 0,
       kind: caps.length ? 'cap' : 'budget',
       unsure: !sure,
       mixed,
+      rated,
       found: [...new Set(mentions.map((x) => x.text))]
     };
   }

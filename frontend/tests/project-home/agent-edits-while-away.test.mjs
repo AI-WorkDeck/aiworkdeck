@@ -312,6 +312,32 @@ test('两段对话轮流切换，各自的修改只写进各自的文件', async
   assert.deepEqual(w.files.get(7), ['a'])
 })
 
+for (const format of Object.keys(FORMATS)) {
+  test(`${format}：AI 改完后开两次新对话再切回来撤销，编辑器真的收到并完成退回`, async t => {
+    const w = world(t)
+    const chat = w.conversation('c1')
+    w.show(7)
+    const done = []
+    w.page.handleCheckpointRestore = async action => {
+      if (!await action.claim()) return
+      done.push(action.params.phase)
+      chat.pending.get(action.requestId).resolve({ success: true })
+    }
+    await w.visit('c1')
+    chat.finish()
+    await w.visit(null)
+    await w.visit(null)
+    await w.visit('c1')                                    // 点最上面那条回到原对话
+    await w.visit('c1')                                    // 点「撤销」：先把连接接回来
+    for (const phase of ['prepare', 'reload']) {
+      const step = chat.command('doc_checkpoint_restore', { fileId: 7, restoreId: 'r', phase })
+      await w.wait(1000)
+      assert.equal(step.result?.success, true, `${phase} 没有送到编辑器`)
+    }
+    assert.deepEqual(done, ['prepare', 'reload'])
+  })
+}
+
 /** 复核反例 CE-1：c1 的长文没落地就收尾、还在等；这时 c2 打开自己的文件开始写。 */
 test('两段对话都在逐字写：前一段的收尾不碰后一段的文件和状态，只如实说自己没写完', async t => {
   const w = world(t)

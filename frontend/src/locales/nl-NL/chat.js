@@ -672,6 +672,8 @@ export default {
   "undoRunDoneLabel": "Deze AI-run is ongedaan gemaakt",
   "undoRunPartial": "{files} teruggezet. Deze documenten konden niet worden teruggezet: {failures}",
   "undoRunFailed": "Ongedaan maken is niet voltooid: {error}",
+  "undoRunNotUndone": "Er is niets ongedaan gemaakt. Het document bevat nog steeds de wijzigingen van de AI. {error}",
+  "undoRunUnconfirmed": "We konden niet bevestigen of het ongedaan maken is voltooid. Open {files} en controleer de inhoud.",
   "undoRunFailureItem": "{name} ({error})",
   "undoRunUnavailable": "De momentopname van deze run is niet meer beschikbaar (ouder dan 24 uur, de app is herstart of er is een nieuwe run gestart), dus ongedaan maken kan niet.",
   "undoRunBusy": "De AI is nog bezig. Maak ongedaan nadat de AI is gestopt.",
