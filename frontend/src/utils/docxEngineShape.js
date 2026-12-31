@@ -179,6 +179,7 @@ const BLANK = 'awdBlank_'
  * For each section whether it has a header or footer the one before it does not show (a first-page one counts only when in
  * use), whether there is any, and the references to first-page ones taken over from sections that do not use them. Where
  * there is none to take over, Word leaves the first page blank and the engine repeats the usual one: it gets a blank one.
+ * `early`: a first-page one is named before another. The engine drops its words when it comes to the other one.
  */
 function headersOf(sections, headerText) {
   const current = {}, ids = {}
@@ -204,7 +205,7 @@ function headersOf(sections, headerText) {
     for (const [key, text] of Object.entries(current)) {
       if (!key.endsWith('first') || own) shown[key] = text
     }
-    return { own: Object.keys(shown).some(key => shown[key] !== (previous[key] || '')), any: Object.values(current).some(Boolean), missing: missing.join('') }
+    return { own: Object.keys(shown).some(key => shown[key] !== (previous[key] || '')), any: Object.values(current).some(Boolean), missing: missing.join(''), early: own && /"first"[^]*Reference\s[^>]*w:type="(?:default|even)"/.test(sect) }
   })
 }
 
@@ -242,7 +243,7 @@ function shapeSections(xml, headerText, token, kept) {
   // With one mark goes one for every section: of two sections made one by deleting the break, the first says what it is.
   const marked = needs.some(({ paged, lost }) => paged || lost)
   sections.forEach(({ start, end }, i) => {
-    const { sect, ...was } = read[i], { missing } = headers[i], p = /<w:p(?=[\s>])[^>]*>/g
+    const { sect, ...was } = read[i], { missing, early } = headers[i], p = /<w:p(?=[\s>])[^>]*>/g
     let { paged } = needs[i], m = null
     p.lastIndex = froms[i]
     if (marked) do m = p.exec(xml); while (m?.[0].endsWith('/>'))
@@ -251,15 +252,16 @@ function shapeSections(xml, headerText, token, kept) {
       edits.push([at, at, '<w:bookmarkStart w:id="' + id + '" w:name="' + MARK + token + '_' + i + '_' + (paged || was.type === 'nextColumn' ? STARTS[was.type] : 'is') + '"/><w:bookmarkEnd w:id="' + id + '"/>'])
       kept.push([token + '_' + i, was])
     } else paged = false
-    if (paged || missing) {
-      const now = withReferences(xml.slice(start, end), missing)
+    if (paged || missing || early) {
+      const now = missing || early ? withReferences(xml.slice(start, end), missing) : xml.slice(start, end)
       edits.push([start, end, paged ? withType(now, 'nextPage') : now])
     }
   })
   return applied(xml, edits.sort((a, b) => a[0] - b[0]))
 }
+/** With `references` added, and those to first-page headers and footers behind the others, as Word writes them. */
 function withReferences(sect, references) {
-  if (!references) return sect
+  sect = sect.replace(/<w:(?:header|footer)Reference\s[^>]*w:type="first"[^>]*\/>/g, first => { references = first + references; return '' })
   const at = sect.search(new RegExp('<w:(?:' + AFTER_REFERENCES.join('|') + ')[\\s/>]|</w:sectPr>'))
   return sect.slice(0, at) + references + sect.slice(at)
 }
