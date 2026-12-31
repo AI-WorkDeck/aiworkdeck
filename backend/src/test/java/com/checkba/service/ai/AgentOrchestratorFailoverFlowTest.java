@@ -1615,4 +1615,136 @@ class AgentOrchestratorFailoverFlowTest {
         assertEquals(0, asked.get());
         assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-local-fails").status());
     }
+
+    /** 用真实的 ChatModelFactory 跑站点 + 通道连接判定，仅把流式模型本身替换成本地脚本桩（dev-board#3172）。 */
+    private void useRealPlatformFactory(boolean domesticSite, PlatformAiKeyService.Resolved connection) {
+        com.checkba.config.AiModelProperties props = new com.checkba.config.AiModelProperties();
+        props.setProvider(com.checkba.config.AiModelProperties.Provider.AWD_CLOUD);
+        com.checkba.service.SystemSettingService settings = mock(com.checkba.service.SystemSettingService.class);
+        when(settings.get(any(), any())).thenAnswer(i -> i.getArgument(1));
+        PlatformAiChannel channel = mock(PlatformAiChannel.class);
+        when(channel.isBailian()).thenReturn(domesticSite);
+        when(channel.connection()).thenReturn(connection);
+        ChatModelFactory spyFactory = org.mockito.Mockito.spy(new ChatModelFactory(
+                props, settings, channel, mock(PlatformCreditsGate.class), mock(PlatformUsageAccountant.class),
+                new AuxModelResolver(settings, "qwen/qwen3.7-flash"), mock(com.checkba.service.telemetry.TelemetryService.class)));
+        doAnswer(i -> i.getArgument(0)).when(spyFactory).resolveEffectiveModelId(any());
+        org.mockito.Mockito.doReturn(false).when(spyFactory).notOffered(any());
+        org.mockito.Mockito.doReturn(false).when(spyFactory).usesOwnAccount();
+        org.mockito.Mockito.doReturn(false).when(spyFactory).intlPlatform();
+        this.chatModelFactory = spyFactory;
+        org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "chatModelFactory", spyFactory);
+    }
+
+    private static Step fails503() {
+        return h -> h.onError(new dev.ai4j.openai4j.OpenAiHttpException(
+                503, "{\"error\":\"service_unavailable\",\"message\":\"The service is updating, please try again in a moment.\"}"));
+    }
+
+    @Test
+    @DisplayName("dev-board#3172：国际站走官网网关的律所账户收到 503 时只发 1 次，不重试也不换模型")
+    void intlFirmGateway503NeverRetriesOrSwitchesModel() {
+        useRealPlatformFactory(false, new PlatformAiKeyService.Resolved(
+                "awdai_firm_synthetic", "fp", null, "bailian", "https://workdeck.ai/api/account/ai/v1", PRIMARY));
+        var primary = script(PRIMARY, fails503());
+        var backup = script(BACKUP, answers("不该问到"));
+        try {
+            run("conv-intl-firm-503");
+            assertEquals(1, primary.get());
+            assertEquals(0, backup.get());
+            assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-intl-firm-503").status());
+            assertFalse(allText().contains("自动重试"), allText());
+        } finally {
+            orchestrator.setCancelled("conv-intl-firm-503");
+        }
+
+        var emptyPrimary = script(PRIMARY, h -> h.onComplete(Response.from(AiMessage.from(""))));
+        try {
+            run("conv-intl-firm-empty");
+            assertEquals(1, emptyPrimary.get());
+            assertEquals(0, backup.get());
+            assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-intl-firm-empty").status());
+            assertFalse(allText().contains("自动重试"), allText());
+        } finally {
+            orchestrator.setCancelled("conv-intl-firm-empty");
+        }
+    }
+
+    @Test
+    @DisplayName("dev-board#3172：国内站收到 503 仍只发 1 次，不重试也不换模型")
+    void domesticPlatform503StillSendsOnlyOnce() {
+        useRealPlatformFactory(true, new PlatformAiKeyService.Resolved(
+                "awdai_cn_synthetic", "fp", null, "bailian", "https://www.aiworkdeck.com/api/account/ai/v1", PRIMARY));
+        var primary = script(PRIMARY, fails503());
+        var backup = script(BACKUP, answers("不该问到"));
+        try {
+            run("conv-cn-503");
+            assertEquals(1, primary.get());
+            assertEquals(0, backup.get());
+            assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-cn-503").status());
+            assertFalse(allText().contains("自动重试"), allText());
+        } finally {
+            orchestrator.setCancelled("conv-cn-503");
+        }
+    }
+
+    @Test
+    @DisplayName("dev-board#3172：国际站普通直连账户收到 503 仍按原来自动重试")
+    void intlOrdinaryDirectAccountStillRetriesOn503() throws Exception {
+        useRealPlatformFactory(false, new PlatformAiKeyService.Resolved(
+                "sk-or-v1-ordinary", "fp", null, "openrouter", null, PRIMARY));
+        var primary = script(PRIMARY, fails503(), answers("重试后已恢复"));
+        var backup = script(BACKUP, answers("不该换模型"));
+        try {
+            run("conv-intl-ordinary-503");
+            assertTrue(allText().contains("8 秒后自动重试"), allText());
+            long deadline = System.currentTimeMillis() + 30_000;
+            while (runState.get("conv-intl-ordinary-503").status() == AgentRunStateService.RunStatus.RUNNING
+                    && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50);
+            }
+            assertEquals(2, primary.get());
+            assertEquals(0, backup.get());
+            assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-intl-ordinary-503").status());
+            assertTrue(allText().contains("重试后已恢复"), allText());
+        } finally {
+            orchestrator.setCancelled("conv-intl-ordinary-503");
+        }
+    }
+
+    @Test
+    @DisplayName("dev-board#3172：官网网关 409 service_unavailable 还没出字时不重发、不换模型，发专属提示；别家 409 保持原样")
+    void gateway409ServiceUnavailableShowsUncertainNoticeWithoutRetryWhileOther409StaysUnknown() {
+        useRealPlatformFactory(false, new PlatformAiKeyService.Resolved(
+                "awdai_firm_synthetic", "fp", null, "bailian", "https://workdeck.ai/api/account/ai/v1", PRIMARY));
+        String unfinished409 = "{\"error\":\"service_unavailable\",\"message\":\"The server did not finish responding. Your request may already have been processed. Please check the result before trying again.\"}";
+        var primary409 = script(PRIMARY, h -> h.onError(new dev.ai4j.openai4j.OpenAiHttpException(409, unfinished409)));
+        var backup = script(BACKUP, answers("不该换模型"));
+        try {
+            run("conv-gateway-409");
+            assertEquals(1, primary409.get());
+            assertEquals(0, backup.get());
+            assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-gateway-409").status());
+            assertFalse(allText().contains("自动重试"), allText());
+            assertTrue(allText().contains("[AI_NOTICE:requestOutcomeUncertain]"), allText());
+            assertFalse(allText().contains("[AI_NOTICE:unknown]"), allText());
+        } finally {
+            orchestrator.setCancelled("conv-gateway-409");
+        }
+
+        sseData.clear();
+        sseEvents.clear();
+        var other409 = script(PRIMARY, h -> h.onError(new dev.ai4j.openai4j.OpenAiHttpException(
+                409, "{\"error\":\"conflict\",\"message\":\"Resource conflict\"}")));
+        try {
+            run("conv-other-409");
+            assertEquals(1, other409.get());
+            assertEquals(0, backup.get());
+            assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-other-409").status());
+            assertTrue(allText().contains("[AI_NOTICE:unknown]"), allText());
+            assertFalse(allText().contains("[AI_NOTICE:requestOutcomeUncertain]"), allText());
+        } finally {
+            orchestrator.setCancelled("conv-other-409");
+        }
+    }
 }

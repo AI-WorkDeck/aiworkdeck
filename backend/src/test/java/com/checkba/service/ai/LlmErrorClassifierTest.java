@@ -345,4 +345,48 @@ class LlmErrorClassifierTest {
         }
         assertEquals("没有给出回答", LlmErrorClassifier.Kind.EMPTY_ANSWER.userFacingReason());
     }
+
+    @Test
+    @DisplayName("dev-board#3172：官网网关 409 service_unavailable 与 nginx 405 不算没扣费、不重试不换模型、走专属提示")
+    void gatewayUncertain409AndNginx405AreNotSurelyUnchargedAndGetOwnNotice() {
+        String unfinished409 = "{\"error\":\"service_unavailable\",\"message\":\"The server did not finish responding. Your request may already have been processed. Please check the result before trying again.\"}";
+        var http409 = new dev.ai4j.openai4j.OpenAiHttpException(409, unfinished409);
+        var wrapped409 = new RuntimeException("Error while streaming response", http409);
+        for (Throwable err : List.of(http409, wrapped409)) {
+            LlmErrorClassifier.Kind kind = LlmErrorClassifier.classify(err);
+            assertEquals(LlmErrorClassifier.Kind.FATAL, kind);
+            assertFalse(kind.retryable());
+            assertFalse(kind.failoverable());
+            assertFalse(LlmErrorClassifier.isSurelyUncharged(err), "gateway 409 service_unavailable may have been charged");
+            assertEquals("requestOutcomeUncertain", AiFailureNotices.keyFor(kind, err));
+        }
+
+        String nginx405 = "<html>\r\n<head><title>405 Not Allowed</title></head>\r\n<body>\r\n<center><h1>405 Not Allowed</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n";
+        var http405 = new dev.ai4j.openai4j.OpenAiHttpException(405, nginx405);
+        LlmErrorClassifier.Kind kind405 = LlmErrorClassifier.classify(http405);
+        assertEquals(LlmErrorClassifier.Kind.FATAL, kind405);
+        assertFalse(kind405.retryable());
+        assertFalse(kind405.failoverable());
+        assertFalse(LlmErrorClassifier.isSurelyUncharged(http405), "legacy nginx 405 on POST may have been processed");
+        assertEquals("requestOutcomeUncertain", AiFailureNotices.keyFor(kind405, http405));
+    }
+
+    @Test
+    @DisplayName("dev-board#3172：别的供应商的 409 与非 nginx 405 行为不变；503 仍按没扣费算")
+    void otherProviders409AndJson405KeepExistingBehavior() {
+        for (Throwable other409 : List.of(
+                new dev.ai4j.openai4j.OpenAiHttpException(409, "{\"error\":\"conflict\",\"message\":\"Resource conflict\"}"),
+                new dev.ai4j.openai4j.OpenAiHttpException(409, "{\"error\":{\"type\":\"conflict\",\"message\":\"Another request in progress\"}}"),
+                new dev.ai4j.openai4j.OpenAiHttpException(405, "{\"error\":\"method_not_allowed\"}"))) {
+            LlmErrorClassifier.Kind kind = LlmErrorClassifier.classify(other409);
+            assertEquals(LlmErrorClassifier.Kind.FATAL, kind);
+            assertTrue(LlmErrorClassifier.isSurelyUncharged(other409), "other provider 409/405 stays uncharged: " + other409);
+            assertEquals("unknown", AiFailureNotices.keyFor(kind, other409), "other provider 409/405 keeps unknown notice: " + other409);
+        }
+
+        var connectRefused503 = new dev.ai4j.openai4j.OpenAiHttpException(
+                503, "{\"error\":\"service_unavailable\",\"message\":\"The service is updating, please try again in a moment.\"}");
+        assertEquals(LlmErrorClassifier.Kind.TRANSIENT, LlmErrorClassifier.classify(connectRefused503));
+        assertTrue(LlmErrorClassifier.isSurelyUncharged(connectRefused503));
+    }
 }

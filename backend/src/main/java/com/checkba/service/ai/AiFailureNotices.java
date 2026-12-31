@@ -71,6 +71,8 @@ public final class AiFailureNotices {
         for (Throwable t = err; t != null; t = t.getCause() == t ? null : t.getCause()) {
             if (t instanceof ChatModelFactory.ModelNotConfiguredException) return MODEL_NOT_CONFIGURED;
         }
+        // 官网网关在请求可能已收下后断开或超时（409 service_unavailable / nginx 405，dev-board#3172）：提醒用户可能已计费、自行决定是否重试
+        if (LlmErrorClassifier.isGatewayUncertainOutcome(err)) return REQUEST_OUTCOME_UNCERTAIN;
         LlmErrorClassifier.Kind k = kind != null ? kind : LlmErrorClassifier.classify(err);
         String raw = err == null || err.getMessage() == null ? "" : err.getMessage();
         return switch (k) {
@@ -147,6 +149,9 @@ public final class AiFailureNotices {
 
     /** 这台服务器没有配置任何模型（dev-board#2611）。 */
     public static final String MODEL_NOT_CONFIGURED = "modelNotConfigured";
+
+    /** 官网网关在请求可能已被上游收下后断开或超时（dev-board#3172）。 */
+    public static final String REQUEST_OUTCOME_UNCERTAIN = "requestOutcomeUncertain";
 
     /** 用过「只用本机 AI」的知识库笔记的对话，不能换成云端模型继续（dev-board#3009）。 */
     static final String LOCAL_ONLY_CHAT = "localOnlyChat";

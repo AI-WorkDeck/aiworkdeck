@@ -202,6 +202,11 @@ public class ChatModelFactory {
         }
     }
 
+    /** True when platform AI calls go through our website gateway (China site or international firm gateway), not direct to OpenRouter (dev-board#3172). */
+    public boolean usesWebsiteGateway() {
+        return isDomesticPlatform() || (resolveProvider() == AiModelProperties.Provider.AWD_CLOUD && firmGateway());
+    }
+
     private String offeredOrDefault(String resolved) {
         return notOffered(resolved) ? platformModelCatalog.current().defaultModel() : resolved;
     }
@@ -869,6 +874,8 @@ public class ChatModelFactory {
             String main = mainAnswerModel();
             if (main == null || !AiRegionPolicy.isClosedWeight(main)) return platformChatModel(remainingTimeout(timeout, started), maxOutputTokens, null);
             PlatformChatModel first = platformChatModel(remainingTimeout(timeout, started), maxOutputTokens + ANSWER_THINKING_TOKENS, main);
+            // Website gateway calls may already have been accepted before a disconnect or timeout; do not send a second paid model (dev-board#3172).
+            if (usesWebsiteGateway()) return first;
             Long userId = PlatformAiUserScope.current();
             boolean exempt = ConsentExemption.active();
             // Looked up once: what a caller counted on before asking is what is asked (dev-board#3010).

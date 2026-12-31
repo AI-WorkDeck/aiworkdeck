@@ -6938,8 +6938,10 @@ public class AgentOrchestrator {
                 finishWithError(guard, projectId, userId, summaryFailed, executionLog, summaryFailed);
                 return;
             }
-            // 空回答里只有空白也会算「已流出」，画面上其实什么都没有，不挡换模型
-            boolean replayable = !chatModelFactory.isDomesticPlatform() && (emptyAnswer || !handler.hasStreamedTokens());
+            // 空回答里只有空白也会算「已流出」，画面上其实什么都没有，不挡换模型；
+            // 走官网网关的通道（国内站或国际站律所网关）不自动重放也不自动换模型（dev-board#3172）
+            boolean replayable = !(chatModelFactory.isDomesticPlatform() || chatModelFactory.usesWebsiteGateway())
+                    && (emptyAnswer || !handler.hasStreamedTokens());
             // 没有给出回答（dev-board#2894）：一轮只为它换一次模型，换过之后不论什么错误都不再换；
             // 本轮已经改动过东西时不换——另一个模型可能把同样的改动再做一遍
             boolean mayChangeModel = !guard.emptyAnswerSwitched && !(emptyAnswer && changedSomething(guard));
@@ -8731,7 +8733,8 @@ public class AgentOrchestrator {
         LlmErrorClassifier.Kind kind = LlmErrorClassifier.Kind.TRANSIENT;
         // 已改动过东西、或已为空回答换过一次模型（dev-board#2894）：不再付费多问一次
         if (!guard.emptyAnswerSwitched && !changedSomething(guard)
-                && !chatModelFactory.isDomesticPlatform() && !chatModelFactory.usesOwnAccount() && guard.llmRetries < kind.maxRetries()) {
+                && !(chatModelFactory.isDomesticPlatform() || chatModelFactory.usesWebsiteGateway())
+                && !chatModelFactory.usesOwnAccount() && guard.llmRetries < kind.maxRetries()) {
             int attempt = ++guard.llmRetries;
             long delaySec = kind.retryDelaySeconds(attempt);
             log.warn("Empty LLM response for {} (attempt {}/{}), retrying in {}s",
