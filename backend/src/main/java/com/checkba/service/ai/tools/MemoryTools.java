@@ -72,15 +72,19 @@ public class MemoryTools implements AgentToolComponent {
         this.matterNames = matterNames;
     }
 
-    /** 这个用户已有的同一标题的个人记忆；查不到或查失败就是 null（dev-board#2669）。 */
+    /** 这个用户已有的同一标题的个人记忆；没有就是 null。查失败照常抛出，由 save_memory 报错、什么都不存（dev-board#2669）。 */
     private MemoryEntry existingPersonal(Long userId, String key) {
-        try {
-            java.util.Optional<MemoryEntry> found = memoryManager.findPersonalEntry(userId, key);
-            return found == null ? null : found.orElse(null);
-        } catch (RuntimeException e) {
-            log.warn("Personal memory lookup failed: {}", LogSafe.why(e));
-            return null;
-        }
+        java.util.Optional<MemoryEntry> found = memoryManager.findPersonalEntry(userId, key);
+        return found == null ? null : found.orElse(null);
+    }
+
+    /** 查不了已有的个人记忆：分不清是改个人记忆还是新存，这一步不执行（dev-board#2669）。 */
+    private static String personalLookupFailed() {
+        return "Error: " + com.checkba.service.LangText.of(
+                "暂时查不到你已有的个人记忆，没法确定这条该改哪一条、存在哪里。这一步没有执行，什么都没有保存。"
+                        + "请如实告诉用户这次没有保存，稍后再试一次。",
+                "Your existing personal memory could not be checked just now, so it is unclear which note this changes and where it belongs. "
+                        + "This step was not run and nothing was saved. Tell the user it was not saved and to try again shortly.");
     }
 
     /** 要写进个人记忆的话里属于本案的词（dev-board#2816）；没有就是空。 */
@@ -161,8 +165,14 @@ public class MemoryTools implements AgentToolComponent {
         boolean projectFree = MemoryEntry.MemoryScope.USER.equals(normalizedScope)
                 || MemoryEntry.MemoryScope.GLOBAL.equals(normalizedScope);
         // 再存一次已有的个人记忆：照旧原位改个人记忆，不另存一份到本项目；新加进来的本案名称只提醒要先问（dev-board#2669）。
-        MemoryEntry personal = MemoryEntry.MemoryScope.USER.equals(normalizedScope) && userId != null
-                ? existingPersonal(userId, key) : null;
+        MemoryEntry personal;
+        try {
+            personal = MemoryEntry.MemoryScope.USER.equals(normalizedScope) && userId != null
+                    ? existingPersonal(userId, key) : null;
+        } catch (RuntimeException e) {
+            log.warn("Personal memory lookup failed: {}", LogSafe.why(e));
+            return personalLookupFailed();
+        }
         String keptWord = personal == null ? null
                 : onlyThisMatter(key + "\n" + value, personal.getMemoryKey() + "\n" + personal.getMemoryValue()).orElse(null);
         String matterWord = projectFree && personal == null ? onlyThisMatter(key + "\n" + value, null).orElse(null) : null;
@@ -509,7 +519,13 @@ public class MemoryTools implements AgentToolComponent {
         try {
             MemorySpaceView space = resolveDocumentSpace(scope);
             requireWritable(space);
-            String existing = "user".equals(space.scope()) ? existingText(space, path) : null;
+            String existing;
+            try {
+                existing = "user".equals(space.scope()) ? existingText(space, path) : null;
+            } catch (RuntimeException lookupFailed) {
+                log.warn("Personal memory file lookup failed: {}", LogSafe.why(lookupFailed));
+                return personalLookupFailed();
+            }
             String word = "user".equals(space.scope()) ? onlyThisMatter(path + "\n" + content, existing == null ? "" : existing).orElse(null) : null;
             // 改已有的个人记忆：没得到用户同意就留在个人记忆。文件已在、却传了 revision 0，也按改原文件办：撞版本就报错，不另存到本项目
             if (word != null && (existing != null || expectedRevision > 0)) {
@@ -599,12 +615,13 @@ public class MemoryTools implements AgentToolComponent {
         return text == null ? "" : text;
     }
 
-    /** 文件在（没删）就给正文，不在给 null。 */
+    /** 文件在（没删）就给正文，不在给 null。别的读取失败照常抛出，不当成「没有这个文件」（dev-board#2669）。 */
     private String existingText(MemorySpaceView space, String path) {
         try {
             String text = memoryDocumentService.read(currentUser(), space.id(), path).content();
             return text == null ? "" : text;
-        } catch (RuntimeException notFound) {
+        } catch (com.checkba.service.ai.memory.document.MemoryDocumentException notFound) {
+            if (notFound.status() != 400) throw notFound;
             return null;
         }
     }
