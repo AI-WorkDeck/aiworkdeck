@@ -37,9 +37,11 @@
 //   ends       The end of a paragraph right before a table loses that it was added or deleted: a paragraph deleted
 //              whole would leave an empty line behind. Any other end that was both added and deleted keeps the deletion
 //              only. A hidden bookmark at that end keeps it for the export.
+//   looks      Vertical text boxes, notes with a sign of their own and letters in old groups: see docxBoxLook.js.
 //
 // Anything not recognised is left alone, and a file without these forms passes as the very same bytes, both ways.
 import { MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
+import { dropDoubled, dropMarks, looksOf, looksOtherwise, marksOf, nameDirections, restoreDirections, restoreLetters, restoreMargins, restoreMarks, restoreSigns } from './docxBoxLook.js'
 
 const DOCUMENT = 'word/document.xml'
 const MARK = '_awdsec_', MARK_ID = 990000000, REVISION_ID = 980000000
@@ -726,8 +728,9 @@ export async function shapeForEngine(source) {
     const sections = [], frames = [], ends = []
     let changes = new Set()
     let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
-    const beside = noneBeside()
+    const beside = noneBeside(), letters = new Map()
     const count = part => {
+      for (const [text, look] of looksOf(part)) letters.set(text, look)
       for (const p of floatingPictures(part)) { if (p.tracked) pictures++; if (p.left >= 0 || p.right >= 0) known = true }
       besideOf(part, beside)
     }
@@ -736,7 +739,7 @@ export async function shapeForEngine(source) {
       if (next !== part) nested = true
       const full = fillEnds(next)
       if (full !== next) filled = true
-      return full
+      return nameDirections(full)
     }
     for (const [id, name] of headers) {
       if (!done.has(name)) {
@@ -762,7 +765,7 @@ export async function shapeForEngine(source) {
         numbers ||= freed !== notes
         besideOf(freed, beside)
         elsewhere ||= TRACKS.test(notes)
-        bytes = await rewritten(bytes, name, notes, () => named(plainNoteControls(freed)))
+        bytes = await rewritten(bytes, name, notes, () => named(dropMarks(plainNoteControls(freed), xml, name.slice(5, -5))))
       }
     }
     if (/<w:delText[\s>]/.test(next)) next = gatherDeletedText(next)
@@ -775,11 +778,11 @@ export async function shapeForEngine(source) {
       next = marked
     }
     count(next)
-    next = named(next)
+    next = restoreSigns(named(next))
     bytes = await rewritten(bytes, DOCUMENT, xml, () => next)
     const [name, settings] = tables ? await settingsOf(bytes) : []
     if (name && (mode = olderMode(settings))) bytes = await rewritten(bytes, name, settings, s => s.replace(MODE, ''))
-    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || pictures || formatted || mode || nested || numbers || filled || beside.outside.size ? { sections, frames, ends, changes, pictures, known, formatted, mode, nested, numbers, filled, beside } : null }
+    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || pictures || formatted || mode || nested || numbers || filled || beside.outside.size || letters.size ? { sections, frames, ends, changes, pictures, known, formatted, mode, nested, numbers, filled, beside, letters } : null }
   } catch (error) {
     console.warn('[docx-shape] opened as is:', error)
     return { bytes: source, state: null }
@@ -788,17 +791,24 @@ export async function shapeForEngine(source) {
 
 const STORIES = /\/(?:header|footer|footnotes|endnotes)$/
 const storiesOf = async (bytes, type) => [DOCUMENT, ...new Set((await targetsOf(bytes, DOCUMENT, type)).values())]
-/** Whether a file holds tracked paragraph formatting, next to which the engine's export can leave out other changes. */
-async function hasParagraphChanges(source) {
+/**
+ * Whether an export holds tracked paragraph formatting, next to which the engine can leave out other changes, and whether it
+ * holds something Word would show otherwise (docxBoxLook.js).
+ */
+async function lookThrough(source) {
+  const found = { formatted: false, looks: false }
   try {
     const bytes = asBytes(source)
-    if (!isPackage(bytes) || await readZipEntryText(bytes, DOCUMENT) === MISSING_PART) return false
+    if (!isPackage(bytes) || await readZipEntryText(bytes, DOCUMENT) === MISSING_PART) return found
     for (const name of await storiesOf(bytes, STORIES)) {
       const xml = await readZipEntryText(bytes, name)
-      if (typeof xml === 'string' && xml.includes('<w:pPrChange')) return true
+      if (typeof xml !== 'string') continue
+      found.formatted ||= xml.includes('<w:pPrChange')
+      found.looks ||= looksOtherwise(xml)
+      if (found.formatted) break
     }
   } catch (error) { console.warn('[docx-shape] not checked for tracked formatting:', error) }
-  return false
+  return found
 }
 
 /**
@@ -807,7 +817,7 @@ async function hasParagraphChanges(source) {
  * parts rewritten. Throws when the added marks cannot all be taken out.
  */
 export async function restoreFromEngine(exported, state, revisions = [], changed = new Set()) {
-  const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size
+  const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size || state?.letters.size || state?.formatted || state?.looks
   if (!all && !state?.sections.length && !state?.frames.length && !state?.ends.length && !state?.mode) return exported
   let bytes = asBytes(exported)
   if (!isPackage(bytes)) return exported
@@ -825,6 +835,8 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (state?.beside.outside.size && next.includes(' w:author="')) next = releaseNeighbours(next, state.beside)
     if (state?.numbers && next.includes(OF_NUMBER)) next = returnNumbers(next)
     if (state?.pictures) next = dropPictureMarks(next, state.known)
+    if (state?.letters.size) next = restoreLetters(next, state.letters)
+    next = restoreSigns(dropDoubled(restoreDirections(restoreMargins(next), state?.letters)))
     if (state?.frames.length) next = restoreFrames(next, state.frames)
     if (state?.ends.length) next = restoreEnds(next, state.ends, state.changes)
     return state?.sections.length ? restoreSections(next, state.sections) : next
@@ -832,6 +844,11 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
   for (const name of all ? await storiesOf(bytes, STORIES) : [DOCUMENT]) {
     const xml = await read(name)
     if (editable(xml)) bytes = await rewritten(bytes, name, xml, change, changed)
+  }
+  const document = all ? await read(DOCUMENT) : ''
+  if (document.includes('w:customMarkFollows=')) for (const kind of ['footnote', 'endnote']) {
+    const marks = marksOf(document, kind), part = 'word/' + kind + 's.xml', xml = marks.size && await read(part)
+    if (editable(xml)) bytes = await rewritten(bytes, part, xml, notes => restoreMarks(notes, kind, marks), changed)
   }
   const [name, settings] = state?.mode ? await settingsOf(bytes, read) : []
   if (name) bytes = await rewritten(bytes, name, settings, s => restoreMode(s, state.mode), changed)
@@ -843,7 +860,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
 const FILES = { load_document: ['bytes'], compare_document: ['baseBytes'],
   build_comparison_document: ['baseBytes', 'revisedBytes'], build_merge_draft: ['baseBytes', 'otherBytes', 'mainBytes'] }
 
-const NOTHING = () => ({ sections: [], frames: [], ends: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, beside: noneBeside() })
+const NOTHING = () => ({ sections: [], frames: [], ends: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, beside: noneBeside(), letters: new Map(), looks: false })
 
 /** The host's executor with both directions applied. Commands sent while a file is being reworded go after it, in order. */
 export function withEngineShape({ executeCommand, dispose }) {
@@ -856,7 +873,9 @@ export function withEngineShape({ executeCommand, dispose }) {
     if (opened && result?.success === false && !result.outcomeUnknown && state === opened) state = previous
     if (action !== 'export_document' || !result?.success || !result.bytes) return result
     // Paragraph formatting tracked since the file was opened: known from the first export that holds it, asked for again.
-    if (!exporting.formatted && await hasParagraphChanges(result.bytes)) {
+    const { formatted, looks } = exporting.formatted ? {} : await lookThrough(result.bytes)
+    if (looks) exporting.looks = true
+    if (formatted) {
       exporting.formatted = true
       if (closed) return executeCommand(action)
       result = await send(true)
@@ -892,7 +911,7 @@ export function withEngineShape({ executeCommand, dispose }) {
         if (action === 'compare_document') states.push(state)
         result = run(action, files.length ? next : params, callOpts, files.length ? {
           sections: states.flatMap(s => s.sections), frames: states.flatMap(s => s.frames), ends: states.flatMap(s => s.ends), changes: new Set(states.flatMap(s => [...s.changes])), pictures: states.reduce((n, s) => n + s.pictures, 0), known: states.some(s => s.known), formatted: states.some(s => s.formatted),
-          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), beside: noneBeside(states.map(s => s.beside)),
+          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), beside: noneBeside(states.map(s => s.beside)), letters: new Map(states.flatMap(s => [...s.letters])),
           mode: action === 'compare_document' ? state.mode : states[0]?.mode || '',
         } : blank)
       })

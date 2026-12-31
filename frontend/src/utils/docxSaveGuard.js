@@ -215,7 +215,7 @@ export async function refusedWithCopy({ bytes, revisionsHiddenInSettings }, { li
       if (!corePart.test(entry.name)) continue
       if (/^word\/[^/]+\.xml$/.test(entry.name)) {
         const xml = await entry.async('string'), plain = withoutFieldMarks(xml)
-          .replace(/[\u2062-\u2064]/g, '')
+          .replace(/[\u2062-\u2064]|_awdvert_\w*/g, '')
           .replace(/<w:bookmarkStart\s[^>]*w:name="_awd[a-z]+_[^>]*\/>/g, tag => (ends.push(/w:id="(\d+)"/.exec(tag)?.[1]), ''))
         const ids = new Set(ends.splice(0))
         if (plain !== xml) zip.file(entry.name, plain.replace(/<w:bookmarkEnd\s[^>]*w:id="(\d+)"[^>]*\/>/g, (tag, id) => ids.has(id) ? '' : tag))
