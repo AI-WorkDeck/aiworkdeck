@@ -81,6 +81,8 @@ function prompts(vm) {
   return out
 }
 
+// The file check's one prompt names the reason and, with no copy made here, says to copy the new text out.
+const BROKEN_FILE = 'editor.invalidDocxNoCopy{"reason":"editor.invalidDocxSave"}'
 const copied = () => JSON.stringify({ code: 0, textLoss: { first: true, copy: { fileId: 8, name: '合同 (副本).docx' }, differences: [{ before: 'The buyer pays 100.' }] } })
 const refused = () => { throw Object.assign(new Error('HTTP 409'), { status: 409, textLossRefused: true, reason: 'TEXT_LOSS_NOT_KEPT' }) }
 const fine = () => JSON.stringify({ code: 0 })
@@ -89,7 +91,7 @@ test('only the file check fires: the upload never happens, one prompt, the edits
   const { vm, uploads } = makeVm({ exportXml: () => BROKEN, upload: fine })
   assert.equal(await vm.saveDocument(), false)
   assert.equal(uploads.length, 0, 'the text check is never reached')
-  assert.deepEqual(prompts(vm), ['editor.invalidDocxSave'])
+  assert.deepEqual(prompts(vm), [BROKEN_FILE])
   assert.equal(vm.dirty, true); assert.equal(vm.statusKey, 'saveFailed')
   assert.equal(await vm.saveDocument(), false, 'a later save is blocked again, never reported as saved')
   assert.equal(vm.dirty, true)
@@ -116,7 +118,7 @@ test('both would fire on the same save: the file check comes first and is the on
   const { vm, uploads } = makeVm({ exportXml: () => BROKEN, upload: refused })
   assert.equal(await vm.saveDocument(), false)
   assert.equal(uploads.length, 0)
-  assert.deepEqual(prompts(vm), ['editor.invalidDocxSave'])
+  assert.deepEqual(prompts(vm), [BROKEN_FILE])
   assert.equal(vm.dirty, true)
 })
 
@@ -127,7 +129,7 @@ test('a later save that hits the other check replaces the earlier prompt, never 
   assert.deepEqual(prompts(vm), ['editor.textLoss.copySaved'])
   xml = BROKEN; vm.dirty = true
   assert.equal(await vm.saveDocument(), false)
-  assert.deepEqual(prompts(vm), ['editor.invalidDocxSave'])
+  assert.deepEqual(prompts(vm), [BROKEN_FILE])
   xml = GOOD; answer = refused
   assert.equal(await vm.saveDocument(), false)
   assert.deepEqual(prompts(vm), ['editor.textLoss.notKept'])
