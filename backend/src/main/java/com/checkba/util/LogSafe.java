@@ -31,7 +31,7 @@ public final class LogSafe {
             + "cancelled canceled capacity cert certificate changed client closed cloud code concurrency concurrent config configuration "
             + "configured confirm conflict connect connection consent content context credential credentials credits data database daily "
             + "data deadline delete directory denied deploy deployment deprecated desktop digest disabled dns does down duplicate empty endpoint "
-            + "engine entity error exceed exceeded exception exist exists expired external fail failed failure feature field file fair filter "
+            + "engine enough entity error exceed exceeded exception exist exists expired external fail failed failure feature field file fair filter "
             + "folder forbidden found format free frequency function gateway gone group header http id image import in inactive input inspection instance "
             + "insufficient internal interrupted invalid is job key large length library license limit limited limitation limits location locked login long "
             + "market match max maximum meeting member message messages method min minute missing model moderation month monthly name "
