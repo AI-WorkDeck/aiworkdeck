@@ -17,6 +17,7 @@
 
 ## 地雷
 
+- **套餐会话只在本机模式装配**：`PlanMcpEndpoint`、`PlanConversationManager` 都标了 `security.local-mode=true`，依赖它们的也要照标，或像 `OwnAiRouting` 那样允许没有，否则服务器模式的后端起不来（`PlanWiringTest` 守着）。
 - **对话范围由编排器显式给**：`PlanConversationManager.inConversation(...)` 包住 `startGeneration`。不能拿线程上下文当依据：工具跑完会清空它，子任务的线程上带着父对话的编号。范围外的调用（标题、记忆、工具里的小请求）一律是一次性会话，用完即关，否则会占掉所在对话正等着的那一段。
 - `/internal/ai-plan/mcp` 的令牌每段对话一个、绑定用户与对话、结束即作废；`LocalModeAccessFilter.hasPlanToken` 只对这一个路径放行，带 `Origin` 的拒绝。GET、DELETE 要放到端点由它回 405：官方程序会先试 GET，收到 403 会当成没有权限。`Mcp-Session-Id` 写字面量。
 - 启动时要清掉继承来的 `ANTHROPIC_*`、`CLAUDE_CODE_*`、`OPENAI_*`、`CODEX_*`，否则可能用到别的账户（`PlanProcessSupport`）。Codex 的 `code_mode_host` 不能关，关了我们的工具也调不动。

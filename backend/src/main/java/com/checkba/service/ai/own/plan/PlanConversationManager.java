@@ -36,6 +36,7 @@ import dev.langchain4j.model.output.TokenUsage;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -79,6 +80,7 @@ import java.util.function.Supplier;
  * </ul>
  */
 @Component
+@ConditionalOnProperty(name = "security.local-mode", havingValue = "true") // needs PlanMcpEndpoint, which servers do not have
 @Slf4j
 public class PlanConversationManager {
 

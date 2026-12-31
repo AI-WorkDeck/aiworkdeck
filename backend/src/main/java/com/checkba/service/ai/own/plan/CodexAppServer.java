@@ -5,6 +5,7 @@ package com.checkba.service.ai.own.plan;
 
 import com.checkba.service.ai.ContextAssemblerService;
 import com.checkba.service.ai.own.OwnAiProvider;
+import com.checkba.brand.BrandConfig;
 import com.checkba.util.ProductIdentity;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -278,7 +279,7 @@ public class CodexAppServer {
      */
     static String buildConfigToml() {
         StringBuilder sb = new StringBuilder(1024);
-        sb.append("# Managed by AI WorkDeck; rewritten before every launch.\n");
+        sb.append("# Managed by the app; rewritten before every launch.\n");
         sb.append("web_search = \"disabled\"\n");
         sb.append("approval_policy = \"never\"\n");
         sb.append("sandbox_mode = \"read-only\"\n");
@@ -360,7 +361,7 @@ public class CodexAppServer {
             try {
                 ObjectNode initParams = JSON.createObjectNode();
                 ObjectNode clientInfo = initParams.putObject("clientInfo");
-                clientInfo.put("name", "aiworkdeck");
+                clientInfo.put("name", BrandConfig.get().text("name.ascii").toLowerCase(Locale.ROOT));
                 clientInfo.put("title", ProductIdentity.productName());
                 clientInfo.put("version", ProductIdentity.version());
                 ObjectNode capabilities = initParams.putObject("capabilities");

@@ -515,7 +515,7 @@ public final class OwnAiException extends RuntimeException {
                     name + " 套餐凭证已失效，可在设置中重新连接或切换其他账户",
                     name + " plan session is no longer valid; reconnect in settings or switch accounts");
             case USAGE_LIMIT -> LangText.of(
-                    name + " 套餐额度已用完，官方 AI 不会自动接手",
+                    name + " 套餐用量已用完，官方 AI 不会自动接手",
                     name + " plan usage limit reached; official AI will not take over automatically");
             case NOT_INSTALLED -> LangText.of(
                     "未找到 " + cli + " 程序，可在设置中查看安装说明",
