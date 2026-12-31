@@ -280,3 +280,35 @@ for (const cloud of [false, true]) {
     p.close()
   })
 }
+
+// 协作抽屉（案件库成员管理）里加人：抽屉报 members-changed，工作台接到后重读名单并广播，开着的记忆页马上出现提示。
+test('collab drawer: adding a case-library member updates an open memory page', async () => {
+  const members = server({ cloud: [{ accountId: 'acc-1', username: 'awd_lin', role: 'OWNER' }] })
+  members.local = [{ ...OWNER, accountId: 'acc-1' }]
+  const p = await mountBrowser({ members })
+  assert.equal(p.notice(), null)
+  assert.match(overview, /<CollabDialog[\s\S]*?@members-changed="loadProjectMembers"/)
+  const { mergeMembers } = await import('../../src/utils/mergeMembers.js')
+  const wb = { projectId: 7, projectInfoLoaded: true, hasNamedProject: true, collabCloud: { linked: true }, async fetchCollabState() {} }
+  wb.loadProjectMembers = overviewMethod('loadProjectMembers', {
+    uni: p.uni, mergeMembers,
+    getProjectMembers: (id) => members.getProjectMembers(id),
+    getCloudMembers: (id) => members.getCloudMembers(id),
+  }).bind(wb)
+  const drawer = read('components/collab/CollabDialog.vue')
+  const match = drawer.match(/\n    async onAddMember\(\) \{\n([\s\S]*?)\n    \},/)
+  assert.ok(match, 'onAddMember')
+  const add = new Function('uni', 'addCloudMember', 'errorText', `return async function() {${match[1]}}`)(
+    p.uni,
+    async () => { members.cloud = [...members.cloud, { accountId: 'acc-2', username: 'awd_zhou', role: 'MEMBER' }] },
+    (e, d) => d)
+  const pending = []
+  const vm = { memberBusy: false, candidate: { alreadyMember: false }, projectId: 7, addContact: 'awd_zhou', addRole: 'MEMBER',
+    $t: (k) => k, clearCandidate() {}, async loadMembers() {},
+    $emit(name) { if (name === 'members-changed') pending.push(wb.loadProjectMembers()) } }
+  await add.call(vm)
+  await Promise.all(pending)
+  await tick()
+  assert.equal(p.notice()?.textContent.trim(), NOTICE)
+  p.close()
+})

@@ -915,6 +915,7 @@ export default {
         uni.showToast({ title: this.$t('version.addedSuccess'), icon: 'none' })
         await this.loadMembers()
         this.$emit('changed')
+        this.$emit('members-changed') // an open memory page shows the shared-matter notice at once
       } catch (e) {
         uni.showToast({ title: errorText(e, this.$t('version.addMemberFailed')), icon: 'none' })
       } finally {
