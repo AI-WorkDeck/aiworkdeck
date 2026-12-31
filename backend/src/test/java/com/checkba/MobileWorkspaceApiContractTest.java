@@ -136,7 +136,19 @@ class MobileWorkspaceApiContractTest {
                 .andExpect(jsonPath("$.data.consentEnabled").value(true)).andExpect(jsonPath("$.data.reconfirmRequired").value(true));
         put("/api/mobile/calendar/settings",sid,Map.of("enabled",true,"consentVersion","2026-12-29")).andExpect(jsonPath("$.code").value(1));
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(path).contentType(APPLICATION_JSON)
-                .content("{\"enabled\":false}")).andExpect(jsonPath("$.data").doesNotExist());
+                .content("{\"enabled\":false}")).andExpect(jsonPath("$.code").value(4010)).andExpect(jsonPath("$.data").doesNotExist());
+        mvc.perform(get("/api/mobile/assistant/status").header("X-Session-Id",other)).andExpect(jsonPath("$.data.consentEnabled").value(true));
+    }
+    /** 请求格式按接口文件逐条核对：停用时版本号可以不传、为 null 或任意值。 */
+    @Test void assistantSettingsRequestsMatchTheApiFile() throws Exception {
+        String spec=new String(getClass().getResourceAsStream("/openapi/mobile-v1.yaml").readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+        var strict=OpenApiInteractionValidator.createForInlineApiSpecification(spec).build();
+        for(String body:List.of("{\"enabled\":false}","{\"enabled\":false,\"consentVersion\":null}","{\"enabled\":false,\"consentVersion\":\"2099-01-01\"}",
+                "{\"enabled\":true,\"consentVersion\":\"2026-10-27\"}","{\"enabled\":true,\"consentVersion\":\"2026-12-29\"}")) {
+            var report=strict.validateRequest(com.atlassian.oai.validator.model.SimpleRequest.Builder.put("/api/mobile/assistant/settings")
+                    .withHeader("X-Session-Id","synthetic").withContentType("application/json").withBody(body).build());
+            assertFalse(report.hasErrors(),body+" "+report.getMessages());
+        }
     }
     @Test void feedbackMineReturnsOnlyOwnPublishedReplyAndMatchesOpenApi() throws Exception {
         assertFalse(feedbackUpload.isConfigured(), "Synthetic feedback must never reach the production inbox");

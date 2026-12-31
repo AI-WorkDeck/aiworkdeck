@@ -128,6 +128,7 @@ public class MobileAssistantService {
 
     public Map<String,Object> settings(Long user, boolean enabled, String version) {
         // Turning off never depends on the version: an app of any age must be able to stop the processing.
+        if (enabled && latestConsentOnly && CONSENT_VERSION.equals(version)) throw bad("请先更新应用，再阅读并确认最新个人助理说明","Please update the app first, then review and accept the latest personal assistant notice");
         if (enabled && !accepts(version)) throw bad("请阅读并确认最新个人助理说明","Please review and accept the latest personal assistant notice");
         if (enabled && (!quota.canUse(user) || !Boolean.TRUE.equals(consents.backupEnabled(user)))) throw new IllegalArgumentException(CloudBillingText.get("assistantEnableBilling"));
         tx.executeWithoutResult(s -> {
@@ -135,11 +136,11 @@ public class MobileAssistantService {
             var consent=consents.findById(user).orElse(null);
             if (enabled) {
                 if (consent==null) {consent=new MobileAssistantConsent(); consent.setUserId(user);}
+                // Turning off withdrew the earlier agreement, so turning on again records the notice shown this time.
+                // While on, only the latest notice replaces the record: an older app resending its version changes nothing.
+                if (!consent.isEnabled() || LATEST_CONSENT_VERSION.equals(version)) consent.setConsentVersion(version);
                 // Agreeing again while on is the same grant: a new revision would stop running answers and waiting desktop copies.
                 if (!consent.isEnabled()) consent.setRevision(consent.getRevision()+1);
-                // An older app sends the older version; what was already agreed to never goes back.
-                String agreed=consent.getConsentVersion();
-                if (agreed==null || CONSENT_VERSIONS.indexOf(version)>CONSENT_VERSIONS.indexOf(agreed)) consent.setConsentVersion(version);
                 consent.setEnabled(true); consents.saveAndFlush(consent);
             } else if (consent!=null) {
                 consent.setEnabled(false); consent.setRevision(consent.getRevision()+1); consents.saveAndFlush(consent);
@@ -149,8 +150,11 @@ public class MobileAssistantService {
         return status(user);
     }
 
-    private long requireEnabled(Long user) {
+    private void requireAccess(Long user) {
         if (!quota.canRead(user) || !Boolean.TRUE.equals(consents.backupEnabled(user))) throw new IllegalArgumentException(CloudBillingText.get("assistantReadAccess"));
+    }
+    private long requireEnabled(Long user) {
+        requireAccess(user);
         var consent=consents.accessState(user).filter(this::granted)
                 .orElseThrow(() -> bad("请先阅读并开通云端个人助理","Please review the notice and enable the cloud personal assistant first"));
         return consent.getRevision();
@@ -704,6 +708,18 @@ public class MobileAssistantService {
         long revision = requireEnabled(user);
         if (expectedRevision != null && revision != expectedRevision) throw bad("个人助理授权已改变", "Personal assistant consent changed");
         checkConsent(consents.lockByUserId(user).orElseThrow(), revision);
+        var rows = copySource(user, conversationId, turnIds);
+        requireRevision(user, revision);
+        return rows;
+    }
+    /** On, but the recorded notice does not count at the moment. A waiting desktop copy pauses instead of ending. */
+    public boolean noticePending(MobileAssistantConsentRepository.AccessState c) {return c.getEnabled() && !accepts(c.getConsentVersion());}
+    /** For a paused copy: everything {@link #readableCopyTurns} checks except the notice version. Returns no content. */
+    public void requireCopySource(Long user, String conversationId, List<Long> turnIds) {
+        requireAccess(user);
+        copySource(user, conversationId, turnIds);
+    }
+    private List<MobileAssistantTurn> copySource(Long user, String conversationId, List<Long> turnIds) {
         var rows = turns.findByUserIdAndConversationIdOrderByCreatedAtAscIdAsc(user, uuid(conversationId));
         if (turnIds != null) {
             var frozenIds = new java.util.HashSet<>(turnIds);
@@ -715,7 +731,6 @@ public class MobileAssistantService {
             if ("running".equals(row.getStatus())) throw bad("请等待回复完成后再转存", "Wait for the reply to finish before copying");
             if ("completed".equals(row.getStatus())) requireTurnSources(user, row);
         }
-        requireRevision(user, revision);
         return rows;
     }
 

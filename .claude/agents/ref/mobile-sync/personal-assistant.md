@@ -7,8 +7,9 @@
 - 手机个人助理直接从账户全部可用项目检索，不要求先选择项目。助理经只读 `read_calendar` 读本段日程镜像（同一 `MobileCalendarService.events` 闸门，dev-board#2529，细节见 `ref/ai-chat/assistant-and-dates.md`）；改 `events()` 的过滤或返回字段时同时跑 `MobileAssistantServiceTest` 的日程用例。独立云端分析同意、既有文件备份同意、有效持久云存储订阅同时满足后启用；不新增收费档位。详细模型/工具/来源复验契约见 `ref/ai-chat/assistant-and-dates.md` 的手机个人助理段。
 - **个人助理说明的版本**（dev-board#3088）：`MobileAssistantService.CONSENT_VERSION`（`2026-10-27`）与 `LATEST_CONSENT_VERSION`（`2026-12-29`，对应手机端开启前的说明页）都有效，判断只在 `accepts()` 一处；`mobile.assistant.latest-consent-only`（`AWD_ASSISTANT_LATEST_CONSENT_ONLY`，默认关）切成只认新版，关掉即恢复，不改库。日程同步有自己的常量，只认 `2026-10-27`，两边不要再共用。
   - **停用不看版本号**，不改已记的版本；从没开过的账户停用不留记录。开启必须带认识的版本。
-  - 记录的版本只往新走：旧应用再发旧版，照常开启，仍记新版。已开着时再确认不加 `revision`，否则会打断正在生成的回答、作废等待送到电脑的对话。
-  - 状态接口的 `consentVersion` 是服务端认的最早一版，**不是用户同意的版本**；用户同意旧版且开着时 `reconfirmRequired=true`，不受计费和备份状态影响。
+  - **停用等于撤回**：之后再开启是一次新的同意，按这次传的版本记（旧应用开的就记旧版，`reconfirmRequired=true`）。只有正开着时，旧应用重发旧版不改记录。已开着时再确认不加 `revision`，否则会打断正在生成的回答、作废等待送到电脑的对话。
+  - 状态接口的 `consentVersion` 是服务端认的最早一版，**不是用户同意的版本**；用户同意旧版且开着时 `reconfirmRequired=true`，不受计费、备份和只认新版开关影响。
+  - 只认新版期间，只差确认新版的待转存（`desktop-copies`）**暂停、不作废**：不投递，也不写 `FAILED`；确认新版或关回开关后继续。停用、修订次数变了、来源或备份授权没了、过期，照旧作废。旧应用传旧版开启时，提示先更新应用。
   - 同意表只有账户、开关、版本号、修订次数。同意时间、文字版本、语种在两站隐私政策里没有写到个人助理，写明之前不要加收。
 - `MobileRelayClientService` 独立 worker：日程每60秒、摘要每10分钟。先查云端开关与权益，再读本机项目；冻结 `CatalogSession` 覆盖目录前置上传与内容上传，任何步骤换账号即拒绝旧请求。项目摘要逐项失败重试，日程只有完整读取后才整批替换；超过5000条时按“有待提醒优先、未完成优先、截止日期升序”上传前5000，保留活动提醒，并在请求、响应和快照读取中显式标记 `truncated`，不得当作完整历史。目录截断时仅同步云端接纳的前N个项目；空本地库沿用现有目录保护，不清空其它实例的日程或摘要。摘要清理使用 `includeRemoved=true` 的账户内全部候选，独立目录推送先于清理也不会漏掉已删项目。
 - `MobileCalendarService` + 独立 consent/snapshot 表保存 `(userId,deviceId)` 日程只读镜像，任务权威仍在桌面。`GET/PUT /api/mobile/calendar/settings` 同意版本 `2026-10-27`；`PUT /snapshots` 收全量任务（至多5000条，含项目、日期/时间、状态、提醒提前分钟、文件关联）；`GET /events` 按当前账户目录和权益过滤。撤销同意清除镜像；不接受跨账号、未知项目、倒退时间或重复任务。未指定事项时间的提醒按桌面所报时区09:00计算，已完成事项不提醒。移动助手摘要与对话的同步模型调用排除 OSIV，避免长请求占满数据库连接池。

@@ -744,10 +744,8 @@ components:
         enabled: *a1
         consentVersion:
           type: string
-          description: 开启时必填，填用户看到并同意的说明的版本；不认识的版本不能开启。停用时可以不传，传什么都不核对。已同意较新的一版后再传较旧的，记录仍保留较新的。
-          enum:
-            - "2026-10-27"
-            - "2026-12-29"
+          nullable: true
+          description: 开启时必填，填用户这次看到并同意的说明的版本，只接受 2026-10-27 或 2026-12-29。停用时可以不传、为 null 或任意值，都不核对。正开着时再传较旧的一版，记录不变；停用后再开启，按这次传的版本记录。
     MobileAssistantStatus:
       type: object
       required:
@@ -769,7 +767,7 @@ components:
           description: 服务端认的最早一版说明，不是该账户同意的版本
         reconfirmRequired:
           type: boolean
-          description: 同意的是旧版说明且助理开着时为 true，客户端应请用户重新确认最新一版；只有 consentEnabled 为 false 时才停止使用
+          description: 用户没有停用助理、且记录的不是最新一版说明时为 true，客户端应请用户重新确认最新一版。不受计费、备份和「只认新版」开关影响，所以 enabled 或 consentEnabled 为 false 时也可能为 true
         notice:
           type: string
         summaryCount:
