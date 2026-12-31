@@ -3,7 +3,7 @@
 // Small made-up .docx files, one per form the engine reads wrongly (dev-board#3141), and `story`, which writes a
 // file out as text: words, pictures and note numbers with the deletion or insertion they stand in, who made it and when,
 // notes where they are cited, table rows added or deleted, the place of frames, section ends (§), starts and headers, and
-// the Word version the file is laid out for. A changed paragraph end is written after its ¶, but for the ends the engine loses.
+// the Word version the file is laid out for. A changed paragraph end is written after its ¶.
 import JSZip from 'jszip'
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -127,11 +127,42 @@ const settledAgain = async (action, left) => {
     [`insertion deleted again: ${action} at the end of the paragraph`, await file(() => again('先加后删')), true, [['resolve at the end', { text: '先加后删', action }]], await file(left)]]
 }
 
+/** Rows marked as added or deleted, between two that are not. `marks` are [kind, author], `cells` what the row holds. */
+const markedRow = (marks, ...cells) => `<w:tr><w:trPr>${marks.map(([kind, author]) => `<w:${kind} ${by(author)}/>`).join('')}</w:trPr>${cells.map(cell).join('')}</w:tr>`
+const gridOf = (...rows) => table([[p(r('表头')), p(r('表头二'))], [p(r('表尾')), p(r('表尾二'))]]).replace('</w:tr>', () => '</w:tr>' + rows.join(''))
+const withRows = (...rows) => one(gridOf(...rows) + p(r('最后一段')))
+const BOLD = t => `<w:r><w:rPr><w:b/></w:rPr><w:delText>${t}</w:delText></w:r>`
+/** Deleted in two pieces, one of them bold, and realigned: the engine loses the mark of such a row. */
+const PIECES = (one, two) => whole('del', one).replace(/<\/w:del>(?=<\/w:p>$)/, () => BOLD(two) + '</w:del>')
+const DEL = [['del']], INS = [['ins']]
+/** What is settled in or around such a row; `left` is the row, and the words elsewhere, that must then be there. */
+const settledRow = async (said, edits, left, cells = [PIECES('删甲', '粗甲'), DELETED('删乙')], loses = true, notes = {}) => {
+  const file = (row, elsewhere) => { ids = 1100; return one(gridOf(row) + p(r('后文') + elsewhere) + p(r('最后一段'))) }
+  return [`row deleted whole: ${said}`, await file(markedRow(DEL, ...cells), tracked('ins', r('别处加的'))), loses, edits, await file(...left), notes]
+}
+
+/** What a paragraph end says of its former formatting, its own deletion once more: older files have it so. */
+const FORMER = () => `<w:rPr><w:del ${by()}/><w:b/><w:rPrChange ${by()}><w:rPr><w:del ${by()}/></w:rPr></w:rPrChange></w:rPr>`
+const emptyCells = (...kinds) => table([[p(r('甲')), p(r('乙'))]]).replace('</w:tbl>', () => '<w:tr>' + kinds.map(kind => `<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/><w:cell${kind} ${by()}/></w:tcPr>${p('')}</w:tc>`).join('') + '</w:tr></w:tbl>')
+const CONTINUOUS = () => sect({ type: 'continuous' })
+/** The same text in a header, a footer, a footnote and an endnote, `said` telling them apart. */
+const everywhere = inner => docx(p(r('正文') + cite(1) + r('后文') + cite(1, 'endnote') + r('完')) + sect({ refs: [['header', 'default', 'header1'], ['footer', 'default', 'footer1']] }),
+  { headers: { header1: inner('页眉', ''), footer1: inner('页脚', '') }, footnotes: { 1: inner('脚注', FOOT) }, endnotes: { 1: inner('尾注', END) } })
+
+/**
+ * Known, and not mended here: reading for the AI hides the changes for a moment, and the engine then drops a floating picture
+ * next to deleted words, the changes inside a note that is deleted whole, and a section with nothing in it but what is deleted.
+ */
+const UNREAD = ['deleted text around a floating picture', 'deleted text left outside its deletion', 'floating picture after a deletion', 'floating picture between deletions',
+  'footnotes deleted whole', 'endnotes deleted whole', 'insertion with a note number, a tab and a break deleted again', 'empty deleted paragraphs that end sections one after the other']
+
 /**
  * [name, file, whether the engine loses something of it when it is opened as it is, and for a file changed on the way:
- * the commands (`resolve` takes the change by its words, `resolve at the end` with the caret behind them), and the file it must then say the same as]
+ * the commands (`resolve` takes the change by its words, `resolve at the end` with the caret behind them), and the file it must then say the same as,
+ * `unplaced`: marks the save must report as left out; `unread`: not read as the AI does, for the engine then loses more of it, see UNREAD]
  */
-export const cases = async () => [
+export const cases = async () => (await all()).map(([name, file, loses, edits, result, notes]) => [name, file, loses, edits, result, { ...notes, unread: UNREAD.includes(name) }])
+const all = async () => [
   ['sections odd', await sections(['', '', 'oddPage', '']), true],
   ['sections even and odd', await sections(['', '', 'evenPage', 'oddPage']), true],
   ['sections all odd', await sections(['oddPage', 'oddPage', 'oddPage']), true],
@@ -197,6 +228,28 @@ export const cases = async () => [
   ['paragraphs added and deleted again before a table', await beforeTable(WHOLE('先加后删'), p(r('前文') + again('段尾')), p('', BOTH())), true],
   ['insertion with a note number, a tab and a break deleted again', await one(p(r('前文') + tracked('ins', tracked('del', d('注号') + cite(1), '李四'))) + p(r('前文') + tracked('ins', tracked('del', '<w:r><w:delText>制表</w:delText><w:tab/></w:r>', '李四'))) + p(r('前文') + tracked('ins', tracked('del', '<w:r><w:delText>换行</w:delText><w:br/></w:r>', '李四'))) + p(r('最后一段')), { footnotes: { 1: p(tracked('ins', tracked('del', FOOT + d('注一'), '李四'))) } }), true],
   ...await settledAgain('accept', () => ''), ...await settledAgain('reject', () => tracked('ins', r('先加后删'))),
+  ['rows deleted whole, words in pieces and formatted', await withRows(markedRow(DEL, PIECES('删甲', '粗甲'), DELETED('删乙方')), markedRow(DEL, DELETED('删丙方'), DELETED('删丁方')), markedRow(DEL, PIECES('删戊', '粗戊'), DELETED('删己方'))), true],
+  ['row deleted whole, cells of two paragraphs and a tab', await withRows(markedRow(DEL, whole('del', '一段') + whole('del', '二段'), p(tracked('del', '<w:r><w:delText>前</w:delText><w:tab/><w:delText>后</w:delText></w:r>')))), true],
+  ['rows marked as added or deleted, words in them not', await withRows(markedRow(DEL, p(r('没标删的')), DELETED('删乙方')), markedRow(INS, p(r('没标加的')), p(r('没标加的二')))), true],
+  ['row added, words in it deleted again', await withRows(markedRow(INS, p(again('先加后删')), INSERTED('加的'))), true],
+  ['row added and deleted again whole', await withRows(markedRow([['ins'], ['del', '李四']], WHOLE('先加后删'), WHOLE('又一格'))), true],
+  ['row deleted whole with a table in it', await withRows(markedRow(DEL, DELETED('外层') + gridOf(markedRow(DEL, PIECES('内甲', '粗内'), DELETED('内乙'))) + p(''), DELETED('删乙方'))), true],
+  ['empty rows added or deleted', await withRows(markedRow(INS, p(''), p('')), markedRow(DEL, p('', DEL_END()), p('', DEL_END()))), true],
+  ['row deleted by one person, words in it by another', await withRows(markedRow(DEL, p(tracked('del', d('他人删的'), '李四')), DELETED('删乙方'))), true],
+  ['rows added or deleted with nothing beside it', await withRows(markedRow(INS, INSERTED('加甲方'), INSERTED('加乙方')), markedRow(DEL, DELETED('删甲方'), DELETED('删乙方'))), false],
+  await settledRow('another change accepted', [['resolve', { text: '别处加的', action: 'accept' }]], [markedRow(DEL, PIECES('删甲', '粗甲'), DELETED('删乙')), r('别处加的')]),
+  await settledRow('one cell rejected', [['resolve', { text: '删乙', action: 'reject' }]], [markedRow([], PIECES('删甲', '粗甲'), p(r('删乙'))), tracked('ins', r('别处加的'))], undefined, true, { unplaced: 1 }),
+  await settledRow('all accepted', [['resolve_all_revisions', { action: 'accept' }]], ['', r('别处加的')], [DELETED('删甲'), DELETED('删乙')], false),
+  ['paragraph ends added or deleted, last in a cell', await one(table([[INSERTED('加的一格'), DELETED('删的一格')], [p('', INS_END()), p(r('留下的') + tracked('del', d('删掉的')), DEL_END())]]) + p(r('最后一段'))), true],
+  ['paragraph deleted whole, the last one of the file', await one(p(r('前文')) + DELETED('删的末段')), true],
+  ['paragraphs before a table, in cells and rows, in a header, a footer and notes', await everywhere((said, number) => p(number + r(said)) + DELETED(said + '删的一段')
+    + gridOf(markedRow(DEL, PIECES('删甲', '粗甲'), DELETED('删乙')), markedRow(INS, INSERTED('加甲'), INSERTED('加乙'))) + INSERTED(said + '加的一段') + GRID() + p(r(said + '最后一段'))), true],
+  ['last paragraph deleted or added whole in a header, a footer and notes', await everywhere((said, number) => p(number + r(said)) + (said.startsWith('页') ? DELETED : INSERTED)(said + '的末段')), true],
+  ['former formatting of a deleted paragraph end, the deletion in it', await one(p(tracked('del', d('删的一段')), FORMER()) + p(r('最后一段'))), true],
+  ['empty deleted paragraph that ends a section before a table', await one(p('', DEL_END() + sect()) + GRID() + p(r('最后一段'))), true],
+  ['empty deleted paragraphs that end sections one after the other', await one(p('', DEL_END() + sect()) + p('', DEL_END() + CONTINUOUS()) + p(r('隔开')) + p('', DEL_END() + CONTINUOUS()) + p('', DEL_END() + CONTINUOUS()) + p(r('最后一段'))), true],
+  ['empty deleted paragraph between a table and the one that ends the section', await one(GRID() + p('', DEL_END()) + p('', DEL_END() + sect()) + DELETED('删的一段') + p(r('最后一段'))), true],
+  ['empty cells added or deleted', await one(emptyCells('Ins', 'Del') + p(r('最后一段'))), true],
   ['blanks to sign on, Word 2007 layout', await signature(12), true],
   ['blanks to sign on, Word 2010 layout', await signature(14), true],
   ['blanks to sign on, current layout', await signature(15), false],
@@ -208,7 +261,7 @@ const attr = (tag, name) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]
 /** Paragraph properties that hold rPr twice: Word takes that for a damaged file, and the text alone does not show it. */
 export async function doubled(bytes) {
   const xml = await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')
-  const own = xml.replace(/<w:pPrChange [^>]*(?:\/>|>(?:<w:pPr>[^]*?<\/w:pPr>|<w:pPr\/>)?<\/w:pPrChange>)/g, '')
+  const own = xml.replace(/<w:pPrChange [^>]*(?:\/>|>(?:<w:pPr>[^]*?<\/w:pPr>|<w:pPr\/>)?<\/w:pPrChange>)|<w:rPrChange [^]*?<\/w:rPrChange>/g, '')
   return (own.match(/<w:pPr>[^]*?<\/w:pPr>/g) || []).filter(part => part.split(/<w:rPr\/?>/).length > 2)
 }
 
@@ -223,7 +276,7 @@ export async function story(bytes) {
     const within = [], who = tag => attr(tag, 'w:author') + ' ' + attr(tag, 'w:date')
     let rowOf = ''
     let mark = ''
-    const read = xml.replace(/<w:pPrChange [^>]*(?:\/>|>(?:<w:pPr>[^]*?<\/w:pPr>|<w:pPr\/>)?<\/w:pPrChange>)/g, '').replace(/<mc:Fallback>[^]*?<\/mc:Fallback>|<w:[pr]Pr>[^]*?<\/w:[pr]Pr>|<w:sectPr[ >][^]*?<\/w:sectPr>/g, part => part.startsWith('<w:pPr') ? (part.match(/<w:framePr [^>]*>/)?.[0].replace('w:framePr', 'w:framed') || '') + (part.match(/<w:(?:ins|del|moveFrom|moveTo) [^>]*>/g) || []).join('').replace(/w:(?:ins|moveTo) /g, 'w:markOf w:kind="ins" ').replace(/w:(?:del|moveFrom) /g, 'w:markOf w:kind="del" ') + (part.includes('<w:sectPr') ? '<w:lastOfSection/>' : '') : '')
+    const read = xml.replace(/<w:pPrChange [^>]*(?:\/>|>(?:<w:pPr>[^]*?<\/w:pPr>|<w:pPr\/>)?<\/w:pPrChange>)/g, '').replace(/<mc:Fallback>[^]*?<\/mc:Fallback>|<w:pPr>[^]*?<\/w:pPr>|<w:rPr>[^]*?<\/w:rPr>|<w:sectPr[ >][^]*?<\/w:sectPr>/g, part => part.startsWith('<w:pPr') ? (part.match(/<w:framePr [^>]*>/)?.[0].replace('w:framePr', 'w:framed') || '') + (part.match(/<w:(?:ins|del|moveFrom|moveTo) [^>]*>/g) || []).join('').replace(/w:(?:ins|moveTo) /g, 'w:markOf w:kind="ins" ').replace(/w:(?:del|moveFrom) /g, 'w:markOf w:kind="del" ') + (part.includes('<w:sectPr') ? '<w:lastOfSection/>' : '') : '')
     for (const found of read.matchAll(/<(\/?[\w:]+)[^>]*>([^<]*)/g)) {
       const [tag, name, words] = found
       if (name === 'w:trPr') { rowOf = '-'; continue }
@@ -243,9 +296,7 @@ export async function story(bytes) {
       else if (name === 'w:lastOfSection') last = '§'
       else if (name === 'w:markOf') mark += `(${attr(tag, 'w:kind')} ${who(tag)})`
       else if (name === '/w:p') {
-        // Known, and not written here: the engine keeps no such mark on the last paragraph of a cell, note or file.
-        const rest = read.slice(found.index + found[0].length), kept = rest && !/^(?:<w:(?:bookmark|commentRange)(?:Start|End) [^>]*>)*\s*<\/w:(?:tc|body)>/.test(rest)
-        say('¶' + (kept ? mark : '') + last, '')
+        say('¶' + mark + last, '')
         last = mark = ''
       }
     }

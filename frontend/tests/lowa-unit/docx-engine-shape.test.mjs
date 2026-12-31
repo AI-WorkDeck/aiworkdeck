@@ -166,7 +166,7 @@ test('a paragraph end before a table is a change again only while its own change
   assert.equal(await after(x => x.replace(gone, t('删掉的一段'))), 0, 'rejected')
   assert.equal(await after(x => x.replace(gone, gone + t('后打的字'))), 1, 'typed after it')
   assert.equal(await after(x => x.replace(table, p(t('表没了')))), 0, 'no table any more')
-  assert.equal(await after(x => x.replace(/<w:p><w:pPr>.*?<\/w:p>/, para => para.replace('_is"', '_is1"'))), 0, 'a copy')
+  assert.equal(await after(x => x.replace(/<w:p><w:pPr>.*?<\/w:p>/, para => para + para)), 1, 'copied: only the one before the table')
   assert.equal(await after(x => x.replace('<w:rPr><w:b/></w:rPr>', '')), 1, 'without run properties')
   assert.match(await through(body, x => engine(x).replace(/<w:pPr><w:rPr><w:b\/><\/w:rPr><\/w:pPr>/, '')), /<w:p><w:pPr><w:rPr><w:del [^>]*\/><\/w:rPr><\/w:pPr><w:del /)
   assert.match(await through(body, x => engine(x).replace('<w:rPr><w:b/></w:rPr>', `<w:pPrChange ${by('甲', 9)}><w:pPr><w:rPr/></w:pPr></w:pPrChange>`)), /<w:pPr><w:rPr><w:del [^>]*\/><\/w:rPr><w:pPrChange /)
@@ -180,6 +180,159 @@ test('a paragraph end before a table is a change again only while its own change
   assert.equal(marks(await through(empty, engine)), 1)
   assert.equal(marks(await through(empty, x => engine(x).replace(/<\/?w:ins[^>]*>/g, ''))), 0, 'all of them accepted')
   assert.equal(marks(await through(p('', end('ins')) + table, engine)), 1, 'none but this one')
+})
+
+// ---- marks the engine loses: of paragraph ends before a table, last in a cell, a box, a note or the text, and of rows
+
+/** What the engine writes of the marks: none at such an end, none for a row. Every mark made by `end` and `row` below has id 5. */
+const unmarked = x => x.replace(/<w:(?:ins|del) w:id="5"[^>]*\/>/g, '')
+const change = (kind, inner, author, id = 1) => `<w:${kind} ${by(author, id)}>${inner}</w:${kind}>`
+const end = (kind, author) => `<w:rPr><w:${kind} ${by(author, 5)}/></w:rPr>`
+const cells = (...inner) => inner.map(one => `<w:tc><w:tcPr/>${one}</w:tc>`).join('')
+const row = (inner, ...marks) => `<w:tr>${marks.length ? `<w:trPr>${marks.map(([kind, author]) => `<w:${kind} ${by(author, 5)}/>`).join('')}</w:trPr>` : ''}${inner}</w:tr>`
+const table = (...rows) => `<w:tbl><w:tblPr/>${rows.join('')}</w:tbl>`
+const removed = (words, author) => p(change('del', dt(words), author), end('del', author))
+const once = (x, what, by) => { assert.ok(x.includes(what), what); return x.replace(what, by) }
+/** Saves `body` after `edit` in the engine: the words of each paragraph with the marks at its end, those of the rows, and how many were told of as not put back. */
+async function kept(body, edit = x => x, parts, name = 'document') {
+  const { bytes, state } = await shapeForEngine(await docx(body, parts))
+  let unplaced = 0
+  const back = await restoreFromEngine(await write(bytes, x => edit(unmarked(x)), name), state, [], n => { unplaced = n }), xml = await read(back, name)
+  const marks = part => (part.match(/<w:(?:ins|del) [^>]*\/>/g) || []).map(tag => tag.slice(3, 6) + ' ' + tag.match(/author="([^"]*)" w:date="2026-12-01T00:00:00Z"/)[1])
+  const ends = [...xml.matchAll(/<w:p>(?:<w:pPr>(.*?)<\/w:pPr>)?((?:(?!<\/?w:p>).)*)/g)].map(([, own = '', inner]) => [text(inner).replace(/[\u200d\u2063]/g, ''), ...marks(own)].join('|')).filter(one => one.includes('|'))
+  const rows = [...xml.matchAll(/<w:tr>((?:<w:trPr>.*?<\/w:trPr>)?)(.*?)<\/w:tr>/g)].map(([, own, inner]) => [text(inner), ...marks(own)].join('|')).filter(one => one.includes('|'))
+  return { ends, rows, unplaced, xml }
+}
+const same = async (promise, ends, rows = [], unplaced = 0, why = '') => { const { xml, ...is } = await promise; assert.deepEqual(is, { ends, rows, unplaced }, why) }
+const TAIL = p(t('后') + change('ins', t('别处加的')))
+
+test('a lost paragraph end comes back last in a cell, a box, a note, a header and the text, as it was', async () => {
+  await same(kept(table(row(cells(p(t('一')) + removed('删一', '乙'), p(t('二'))))) + TAIL), ['删一|del 乙'])
+  await same(kept(p(t('前')) + removed('删末', '乙')), ['删末|del 乙'])
+  const box = inner => `<w:r><w:pict><v:textbox><w:txbxContent>${inner}</w:txbxContent></v:textbox></w:pict></w:r>`
+  await same(kept(p(box(p(t('框')) + removed('删框', '乙'))) + TAIL), ['删框|del 乙'])
+  const note = { footnotes: { 1: p(t('注')) + removed('删注', '乙') } }, cited = p(t('文') + '<w:r><w:footnoteReference w:id="1"/></w:r>') + TAIL
+  await same(kept(cited, x => x, note, 'footnotes'), ['删注|del 乙'])
+  const header = { headers: { header1: p(t('页')) + removed('删页眉', '乙') + table(row(cells(p(change('ins', t('格'), '丙'))), ['ins', '丙'])) + p('') } }
+  const cites = '<w:sectPr><w:headerReference w:type="default" r:id="header1"/></w:sectPr>'
+  await same(kept(TAIL + cites, x => x, header, 'header1'), ['删页眉|del 乙'], ['格|ins 丙'])
+  // A header that no longer says what it said is none of the opened ones for certain: nothing is put in, and that is told.
+  await same(kept(TAIL + cites, x => once(x, '页', '新页'), header, 'header1'), [], [], 2)
+})
+
+test('of several paragraphs or rows that say the same only the marked one is marked again', async () => {
+  const plain = p(change('del', dt('同'))), marked = removed('同'), front = table(row(cells(p(t('格')))))
+  // Equal cells, the mark in the second; equal paragraphs, each before a table; empty ones.
+  const three = table(row(cells(plain, marked, plain))) + TAIL
+  await same(kept(three), ['同|del 甲'])
+  assert.equal((await kept(three)).xml.split('</w:tc>')[1].includes('/></w:rPr>'), true, 'the second cell')
+  const blank = p('', end('ins')), blanks = table(row(cells(p(''), blank, p('')))) + TAIL
+  assert.equal((await kept(blanks)).xml.split('</w:tc>')[1].includes('<w:ins '), true, 'the second empty cell')
+  const fronts = plain + front + marked + front + plain + front + TAIL
+  assert.equal((await kept(fronts)).xml.split('</w:tbl>')[1].includes('/></w:rPr>'), true, 'before the second table')
+  // One of them taken out, or one more put in: which one is left cannot be told, so none is marked, and that is told.
+  const cell = `<w:tc><w:tcPr/>${plain}</w:tc>`
+  await same(kept(three, x => once(x, cell, '')), [], [], 1, 'one less')
+  await same(kept(three, x => once(x, cell, cell + cell)), [], [], 1, 'one more')
+  const rows = table(...[0, 1, 2].map(i => row(cells(p(change('del', dt('行')))), ...(i === 1 ? [['del']] : [])))) + TAIL
+  await same(kept(rows), [], ['行|del 甲'])
+  assert.equal((await kept(rows)).xml.split('</w:tr>')[1].includes('<w:trPr>'), true, 'the second row')
+  const line = row(cells(p(change('del', dt('行')))))
+  await same(kept(rows, x => once(x, line, '')), [], [], 1, 'a row less')
+  await same(kept(rows, x => once(x, line, line + line)), [], [], 1, 'a row more')
+})
+
+test('a mark whose paragraph was deleted, moved, copied, split, joined, accepted or rejected does not come back', async () => {
+  const front = table(row(cells(p(t('格'))))), gone = change('del', dt('删掉的一段')), it = p(gone, '<w:rPr></w:rPr>'), body = p(t('前')) + removed('删掉的一段') + front + p(t('中')) + front + TAIL
+  await same(kept(body), ['删掉的一段|del 甲'])
+  await same(kept(body, x => once(x, it, '')), [], [], 0, 'accepted, or deleted for good')
+  await same(kept(body, x => once(x, it, p(t('删掉的一段')))), [], [], 0, 'rejected')
+  await same(kept(body, x => once(x, it, p(''))), [], [], 0, 'its words accepted, the empty paragraph left')
+  await same(kept(body, x => once(once(x, it, ''), p(t('中')), p(t('中')) + it)), ['删掉的一段|del 甲'], [], 0, 'moved to the front of the other table')
+  const copied = kept(body, x => once(x, p(t('中')), p(t('中')) + it))
+  await same(copied, ['删掉的一段|del 甲'], [], 0, 'copied to the front of the other table')
+  assert.ok((await copied).xml.split('</w:tbl>')[0].includes('/></w:rPr>'), 'the first one keeps it')
+  const earlier = kept(p(t('前')) + front + p(t('中')) + removed('删掉的一段') + front + TAIL, x => once(x, p(t('前')), p(t('前')) + it))
+  await same(earlier, ['删掉的一段|del 甲'], [], 0, 'copied to the front of a table before it')
+  assert.ok((await earlier).xml.split('</w:tbl>')[1].includes('/></w:rPr>'), 'the last one keeps it')
+  await same(kept(body, x => once(x, p(t('前')), p(t('前')) + it)), ['删掉的一段|del 甲'], [], 0, 'copied to another place')
+  await same(kept(body, x => once(x, it, p(change('del', dt('删掉'))) + p(change('del', dt('的一段'))))), ['的一段|del 甲'], [], 0, 'split: the end stays with the last part')
+  await same(kept(body, x => once(x, p(t('前')) + it, p(t('前') + gone))), [], [], 1, 'joined to the one before: not certain any more')
+  // Other words of the same place, of another change.
+  await same(kept(body, x => once(x, it, p(change('del', dt('另一段'), '乙')))), [], [], 0, 'the change of somebody else')
+  await same(kept(body, x => once(x, it, p(t('新写的一段')))), [], [], 0, 'new words in its place')
+})
+
+test('a row is marked again only while it holds what it held', async () => {
+  const first = change('del', dt('删一')), second = change('del', dt('删二')), body = table(row(cells(p(first), p(second)), ['del'])) + TAIL
+  await same(kept(body), [], ['删一删二|del 甲'])
+  // Accepted or rejected in part, typed into: the row still holds a deletion of the mark's own, and that is told.
+  await same(kept(body, x => once(x, second, '')), [], [], 1, 'one accepted')
+  await same(kept(body, x => once(x, second, t('删二'))), [], [], 1, 'one rejected')
+  await same(kept(body, x => once(x, second, second + t('后打的字'))), [], [], 1, 'typed into it')
+  await same(kept(body, x => once(once(x, first, t('删一')), second, t('删二'))), [], [], 0, 'all rejected')
+  await same(kept(body, x => x.replace(/<w:tbl>.*<\/w:tbl>/, '')), [], [], 0, 'the table taken out')
+  await same(kept(body, x => once(x, first, change('del', '<w:r><w:delText>删</w:delText></w:r><w:r><w:lastRenderedPageBreak/><w:delText>一</w:delText></w:r>'))), [], ['删一删二|del 甲'], 0, 'cut into other runs')
+  // Order in the properties, and an author the engine took from the first cell.
+  const both = await kept(table(row(cells(p(change('ins', first)), p('')), ['ins'], ['del', '乙'])) + TAIL,
+    x => x.replace(/<w:trPr>.*?<\/w:trPr>/, `<w:trPr><w:cantSplit/><w:del ${by('甲', 7)}/><w:trPrChange ${by()}><w:trPr/></w:trPrChange></w:trPr>`))
+  assert.match(both.xml, /<w:trPr><w:cantSplit\/><w:ins [^>]*"甲"[^>]*\/><w:del [^>]*"乙"[^>]*\/><w:trPrChange /)
+  // Without words in a change of its own it follows the others of the file.
+  const plain = table(row(cells(p(t('没标的'))), ['ins'])) + TAIL
+  await same(kept(plain), [], ['没标的|ins 甲'])
+  await same(kept(plain, x => x.replace(/<\/?w:ins [^>]*>|<\/w:ins>/g, '')), [], [], 0, 'all of them accepted')
+  // A table in a cell: its row is its own.
+  const nested = await kept(table(row(cells(p(first) + table(row(cells(p(second)), ['del'])) + p('')))) + TAIL)
+  assert.equal(nested.xml.match(/<w:trPr>/g).length, 1)
+  assert.ok(nested.xml.indexOf('<w:trPr>') > nested.xml.indexOf('删一'))
+  // An empty row: the engine fills it with a character, added, and dates it with zeros.
+  const empty = await kept(table(row(cells(p(''), p('')), ['ins'])) + TAIL, x => x.replace('<w:tcPr/><w:p></w:p>', `<w:tcPr/><w:p><w:ins w:id="8" w:author="" w:date="0-00-00T00:00:00Z">${t('\u200d')}</w:ins></w:p>`))
+  assert.deepEqual([empty.rows, empty.unplaced], [['|ins 甲'], 0])
+  assert.doesNotMatch(empty.xml, /\u200d|0-00-00/)
+})
+
+test('an empty tracked paragraph that ends a section stays with its change, and what the engine adds goes', async () => {
+  const section = '<w:sectPr><w:type w:val="continuous"/></w:sectPr>', front = table(row(cells(p(t('格')))))
+  const ends = kind => `<w:rPr><w:${kind} ${by('甲', 5)}/></w:rPr>${section}`, body = p(t('前')) + p('', ends('del')) + front + TAIL
+  const { bytes } = await shapeForEngine(await docx(body))
+  assert.match(await read(bytes), /<w:delText>\u2063<\/w:delText>/, 'something for the engine to hold the change by')
+  assert.doesNotMatch((await read(bytes)).replace(/<w:tbl>[^]*/, ''), /<w:rPr>[^/]*<w:del /, 'no mark that reaches into the table: hiding the changes would move the paragraph there')
+  const back = await kept(body)
+  assert.deepEqual([back.ends, back.unplaced], [['|del 甲'], 0])
+  assert.doesNotMatch(back.xml, /\u2063/)
+  await same(kept(body, x => x.replace(/<w:del [^>]*><w:r><w:delText>\u2063.*?<\/w:del>/, '')), [], [], 0, 'accepted')
+  await same(kept(body, x => x.replace(/<w:del [^>]*>(<w:r><w:)delText>\u2063<\/w:delText>(.*?)<\/w:del>/, '$1t>\u2063</w:t>$2')), [], [], 0, 'rejected')
+  // One the engine writes for the section alone, after the paragraph that ended it.
+  const plain = p(t('前')) + p('', section) + removed('删') + front + TAIL
+  const joined = await kept(plain, x => x.replace(/<w:p><w:pPr>(<w:sectPr>.*?<\/w:sectPr>)<\/w:pPr>/, (all, own) => `<w:p></w:p><w:p><w:pPr>${own}</w:pPr>`))
+  assert.equal(joined.xml.match(/<w:p[ >]/g).length, (await read(await docx(plain))).match(/<w:p[ >]/g).length)
+})
+
+test('the former formatting of a tracked paragraph end keeps the changes named in it', async () => {
+  const former = `<w:rPrChange ${by('乙', 6)}><w:rPr><w:del ${by('甲', 7)}/><w:b/></w:rPr></w:rPrChange>`
+  const body = p(change('del', dt('删')), `<w:rPr><w:del ${by('甲', 5)}/>${former}</w:rPr>`) + table(row(cells(p(t('格'))))) + TAIL
+  const { xml } = await kept(body, x => once(x, former, ''))
+  assert.match(xml, /<w:rPr><w:del [^>]*\/><w:rPrChange [^>]*"乙"[^>]*><w:rPr><w:del [^>]*"甲"[^>]*\/><w:b\/><\/w:rPr><\/w:rPrChange><\/w:rPr>/)
+})
+
+test('a frame and a section keep their place when the engine renames the bookmarks in a copy or in deleted text', async () => {
+  for (const name of [n => n + '_副本_1', n => n + ' Copy 1']) {
+    const xml = await through(p(t('框里'), FRAME) + p(t('正文'), '<w:sectPr><w:type w:val="oddPage"/></w:sectPr>') + p(t('后')) + '<w:sectPr><w:type w:val="continuous"/></w:sectPr>', x => x.replace(/w:name="(_awd[^"]*)"/g, (all, n) => `w:name="${name(n)}"`))
+    assert.doesNotMatch(xml, /_awd/)
+  }
+})
+
+test('marks that were not put back are told of with the export of the opened document, and only then', async () => {
+  const gone = p(change('del', dt('同'))), three = await docx(table(row(cells(gone, removed('同'), gone))) + TAIL)
+  let held, edit = x => x
+  const relay = withEngineShape({ dispose() {}, async executeCommand(action, params) {
+    if (params?.bytes) held = params.bytes
+    return action === 'export_document' ? { success: true, bytes: await write(held, x => edit(unmarked(x))) } : { success: true }
+  } })
+  await relay.executeCommand('load_document', { bytes: three })
+  assert.equal((await relay.executeCommand('export_document', {})).unplacedRevisions, undefined)
+  edit = x => once(x, '<w:tc><w:tcPr/>' + gone + '</w:tc>', '')
+  assert.equal((await relay.executeCommand('export_document', {})).unplacedRevisions, 1)
 })
 
 test('an insertion deleted again at the end of a paragraph gets a character after it, for the engine only', async () => {

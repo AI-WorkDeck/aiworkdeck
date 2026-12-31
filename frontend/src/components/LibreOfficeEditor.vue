@@ -4852,6 +4852,8 @@ export default {
           if (res.officeFeatures === undefined && officeCounts) res.officeFeatures = officeCounts.officeFeatures
           officeCounted = res.officeFeatures !== undefined
           res.officeIntent = this.officeModelIntent(res.officeFeatures)
+          // Marks of changes that the export could not be given back for certain (utils/docxEngineShape.js).
+          if (res.unplacedRevisions > 0) res.officeIntent.unplacedRevisions = res.unplacedRevisions
           return { res, bytes }
         }
         let { res, bytes: u8 } = await exportOnce()

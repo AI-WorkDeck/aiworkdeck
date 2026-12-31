@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Words nobody touched stay as they are (dev-board#3141): each made-up file goes through the host's own relay into the
-// real engine, its changes are listed, it is saved as it is, one word is typed elsewhere, it is saved twice, opened again,
-// saved again, and read back.
+// real engine, its changes are listed, it is saved as it is, one word is typed elsewhere, it is saved, read as the AI does
+// and saved again, opened again, read three times, saved, and compared.
 //   node tests/lowa-e2e/docx-untouched-text.mjs            all must stay the same
 //   node tests/lowa-e2e/docx-untouched-text.mjs picture    only the files whose name matches
 //   DOCX_SHAPE=off node tests/lowa-e2e/docx-untouched-text.mjs   without the rewording: the marked ones must NOT
@@ -43,12 +43,15 @@ try {
     assert.equal(result.success, true, action + ': ' + JSON.stringify(result).slice(0, 300))
     return result
   }
-  for (const [name, source, loses, edits = [], result] of await cases()) {
+  // Reading for the AI switches how changes are shown, and in a Chinese interface that renames hidden bookmarks.
+  const read = async times => { for (let i = 0; i < times; i++) await run('get_document_text', { __agent: true }) }
+  for (const [name, source, loses, edits = [], result, { unplaced = 0, unread } = {}] of await cases()) {
     if (!name.includes(process.argv[2] || '')) continue
     count++
-    const save = async step => {
-      const { bytes } = await run('export_document', { name: 'a.docx' })
+    const save = async (step, left = 0) => {
+      const { bytes, unplacedRevisions = 0 } = await run('export_document', { name: 'a.docx' })
       if (keep) fs.writeFileSync(path.join(keep, `${name}-${step}.docx`), bytes)
+      assert.equal(unplacedRevisions, off ? 0 : left, step + ': marks without a place')
       assert.deepEqual(await doubled(bytes), [], step + ': no paragraph with its properties written twice')
       return bytes
     }
@@ -85,10 +88,12 @@ try {
           await run('resolve_revision_at_cursor', params)
         } else await run(action, { text, ...params })
       }
-      const saved = await save('saved')
+      const saved = await save('saved', unplaced)
       await check(saved, 'saved')
-      await check(await save('again'), 'saved a second time')
+      if (!unread) await read(1)
+      await check(await save('again', unplaced), 'saved a second time')
       await run('load_document', { name: 'a.docx', bytes: saved })
+      if (!unread) await read(3)
       await check(await save('reopened'), 'opened again and saved')
     } catch (error) { problem = error.message }
     const right = off && loses ? !!problem : !problem
