@@ -195,16 +195,37 @@ public class MemoryManager {
      * save_memory 再存一次已有的个人记忆时据此判断（dev-board#2669）。
      */
     public Optional<MemoryEntry> findPersonalEntry(Long userId, String key) {
-        if (userId == null || key == null || key.isBlank()) return Optional.empty();
-        String wanted = key.trim();
-        List<MemoryEntry> existingUserEntries = memoryEntryRepository.findByUserIdAndScope(
-                userId, MemoryEntry.MemoryScope.USER, PageRequest.of(0, 50));
+        String wanted = normalizeTitle(key);
+        if (userId == null || wanted.isEmpty()) return Optional.empty();
+        List<MemoryEntry> existingUserEntries = memoryEntryRepository.findAllPersonalByUserId(userId);
         if (existingUserEntries == null) return Optional.empty();
         for (MemoryEntry existing : existingUserEntries) {
             if (existing == null || isIndexDocumentEntry(existing) || existing.getMemoryKey() == null) continue;
-            if (wanted.equals(existing.getMemoryKey().trim())) return Optional.of(existing);
+            if (wanted.equals(normalizeTitle(existing.getMemoryKey()))) return Optional.of(existing);
         }
         return Optional.empty();
+    }
+
+    /**
+     * 记忆标题比对用：去掉首尾空白（含全角空格、不换行空格），NFKC 归一全半角，再统一小写。
+     * 两边都走这一个方法，同一标题多一个全角空格、括号全半角不同或大小写不同都算同一条。
+     */
+    public static String normalizeTitle(String title) {
+        if (title == null) return "";
+        String folded = java.text.Normalizer.normalize(stripSpaces(title), java.text.Normalizer.Form.NFKC);
+        return stripSpaces(folded).toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static String stripSpaces(String s) {
+        int start = 0;
+        int end = s.length();
+        while (start < end && isSpace(s.charAt(start))) start++;
+        while (end > start && isSpace(s.charAt(end - 1))) end--;
+        return s.substring(start, end);
+    }
+
+    private static boolean isSpace(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
     /**

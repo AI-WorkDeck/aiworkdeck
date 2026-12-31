@@ -533,6 +533,61 @@ class MemoryStaysInItsMatterTest {
         assertTrue(inProject("远帆称谓").isEmpty(), "no project copy");
     }
 
+    /** dev-board#2669 复核：个人记忆多过 50 条时，排在后面的旧条目也认得出，不另存到本项目。 */
+    @Test
+    void aPersonalNoteBehindFiftyOthersIsStillFound() {
+        assertTrue(tools.save_memory("preference", "函件称谓", "函件一律用贵公司", false, "user", null).contains("作用域: user"));
+        for (int i = 0; i < 50; i++) {
+            assertTrue(tools.save_memory("preference", "习惯" + i, "第" + i + "条习惯", true, "user", null).contains("作用域: user"));
+        }
+
+        String again = tools.save_memory("preference", "函件称谓", "给远帆的函一律用贵公司", false, "user", null);
+        assertTrue(again.startsWith("✓") && again.contains("作用域: user"), again);
+        assertEquals(List.of("给远帆的函一律用贵公司"), personal("函件称谓"), "updated in place");
+        assertTrue(inProject("函件称谓").isEmpty(), "no project copy");
+    }
+
+    /** dev-board#2669 复核：查不了已有的个人记忆时这一步失败，什么都不存，更不改存到本项目。 */
+    @Test
+    void aFailedPersonalLookupSavesNothing() {
+        MemoryManager failing = mock(MemoryManager.class);
+        when(failing.findPersonalEntry(any(), any())).thenThrow(new RuntimeException("transient DB error"));
+        MemoryTools t = new MemoryTools(failing, mock(ProjectMemoryExtractor.class), mock(AgenticRetriever.class));
+        t.setMatterNames(names);
+
+        String answer = t.save_memory("preference", "函件称谓", "给远帆的函一律用贵公司", false, "user", null);
+        assertTrue(answer.startsWith("Error"), answer);
+        assertFalse(answer.contains("作用域") || answer.contains("本项目：") || answer.contains("transient"), answer);
+        verify(failing, never()).saveMemory(any());
+    }
+
+    /** dev-board#2669 复核：标题多了全角空格、全半角括号不同、大小写不同，还是同一条个人记忆。 */
+    @Test
+    void aTitleRetypedWithFullWidthSpacesBracketsOrCaseIsTheSameNote() {
+        assertTrue(tools.save_memory("preference", "函件称谓（英文）", "英文函用 Dear Sirs", false, "user", null).contains("作用域: user"));
+        assertTrue(tools.save_memory("preference", "Email Style", "keep emails short", false, "user", null).contains("作用域: user"));
+
+        String a = tools.save_memory("preference", "\u3000函件称谓(英文)\u00A0", "给远帆的英文函用 Dear Sirs", false, "user", null);
+        assertTrue(a.startsWith("✓") && a.contains("作用域: user"), a);
+        String b = tools.save_memory("preference", "email style", "emails to 远帆 stay short", false, "user", null);
+        assertTrue(b.startsWith("✓") && b.contains("作用域: user"), b);
+
+        assertEquals(List.of("给远帆的英文函用 Dear Sirs"), personal("函件称谓（英文）"));
+        assertEquals(List.of("emails to 远帆 stay short"), personal("Email Style"));
+        assertTrue(entries.findByProjectIdAndMemoryKeyIn(matter.getId(),
+                        List.of("\u3000函件称谓(英文)\u00A0", "email style", "函件称谓（英文）", "Email Style")).stream()
+                .noneMatch(e -> !"user".equals(e.getScope()) && !"global".equals(e.getScope())), "no project copy");
+    }
+
+    @Test
+    void titlesAreComparedOneWay() {
+        assertEquals("函件称谓(英文)", MemoryManager.normalizeTitle("\u3000 函件称谓（英文）\u00A0\t"));
+        assertEquals("email style", MemoryManager.normalizeTitle("ＥＭＡＩＬ Style"));
+        assertEquals("", MemoryManager.normalizeTitle("\u3000\u00A0 "));
+        assertEquals("", MemoryManager.normalizeTitle(null));
+        assertEquals("a b", MemoryManager.normalizeTitle(" ".repeat(200_000) + "a b" + "\u3000".repeat(200_000)));
+    }
+
     @Test
     void namesAreTakenApartSensibly() {
         assertTrue(of("Acme v. Globex Ltd").containsAll(List.of("Acme", "Globex")));
