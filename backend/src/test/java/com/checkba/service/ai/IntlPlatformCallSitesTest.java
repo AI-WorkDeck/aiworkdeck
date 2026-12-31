@@ -263,6 +263,11 @@ class IntlPlatformCallSitesTest {
                 org.springframework.boot.context.properties.source.ConfigurationPropertySources.from(yml))
                 .bindOrCreate("platform.intl.only-providers", HostLists.class);
         assertEquals(PlatformIntlProperties.defaults().getOnlyProviders(), shipped);
+        List<String> shippedIgnore = new org.springframework.boot.context.properties.bind.Binder(
+                org.springframework.boot.context.properties.source.ConfigurationPropertySources.from(yml))
+                .bind("platform.intl.ignore-providers", org.springframework.boot.context.properties.bind.Bindable.listOf(String.class))
+                .get();
+        assertEquals(shippedIgnore, PlatformIntlProperties.defaults().ignore());
         assertEquals(List.of("TypeSafe"), shipped.get(DecisionAssistService.MODEL));
         assertEquals(List.of("Azure"), shipped.get(String.valueOf(yml.getProperty("platform.intl.ppt-image-model"))));
     }

@@ -34,8 +34,8 @@ class PlatformIntlPolicyTest {
 
     private static final String ROW = "{\"id\":\"%s\",\"architecture\":{\"input_modalities\":%s,\"output_modalities\":[\"text\"]},"
             + "\"supported_parameters\":[\"tools\"],\"pricing\":{\"prompt\":\"0.000002\",\"completion\":\"0.00001\"}}";
-    private static final List<String> CHINA_HOSTS =
-            List.of("DeepSeek", "Moonshot AI", "Alibaba", "Baidu", "SiliconFlow", "StreamLake");
+    private static final List<String> IGNORED_HOSTS =
+            List.of("DeepSeek", "Moonshot AI", "Alibaba", "Baidu", "SiliconFlow", "StreamLake", "GMICloud");
 
     private static String row(String id, boolean vision) {
         return String.format(ROW, id, vision ? "[\"text\",\"image\"]" : "[\"text\"]");
@@ -236,7 +236,7 @@ class PlatformIntlPolicyTest {
         assertTrue(p.path("zdr").asBoolean(), p.toString());
         assertEquals("deny", p.path("data_collection").asText(), p.toString());
         assertEquals(only, strings(p.path("only")), p.toString());
-        assertEquals(CHINA_HOSTS, strings(p.path("ignore")), p.toString());
+        assertEquals(IGNORED_HOSTS, strings(p.path("ignore")), p.toString());
         assertFalse(p.has("order"), "priority order must not point outside the allow-list: " + p);
     }
 
@@ -388,7 +388,7 @@ class PlatformIntlPolicyTest {
         JsonNode other = provider(factory.providerRoutingFor("z-ai/glm-5.2"));
         assertTrue(other.path("zdr").asBoolean());
         assertEquals("deny", other.path("data_collection").asText());
-        assertEquals(CHINA_HOSTS, strings(other.path("ignore")));
+        assertEquals(IGNORED_HOSTS, strings(other.path("ignore")));
 
         OpenRouterStreamingChatModel stream = (OpenRouterStreamingChatModel) PlatformAiUserScope.call(7L,
                 () -> factory.getStreamingChatModel("deepseek/deepseek-v4-pro"));
@@ -440,12 +440,14 @@ class PlatformIntlPolicyTest {
     void shippedConfigExcludesGmiCloudInTheOutgoingRequest() throws Exception {
         var sources = new org.springframework.boot.env.YamlPropertySourceLoader()
                 .load("application", new org.springframework.core.io.ClassPathResource("application.yml"));
-        PlatformIntlProperties shipped = PlatformIntlProperties.defaults();
-        shipped.setIgnoreProviders(new org.springframework.boot.context.properties.bind.Binder(
+        List<String> shippedIgnore = new org.springframework.boot.context.properties.bind.Binder(
                 org.springframework.boot.context.properties.source.ConfigurationPropertySources.from(sources.get(0)))
                 .bind("platform.intl.ignore-providers", org.springframework.boot.context.properties.bind.Bindable.listOf(String.class))
-                .get());
-        assertTrue(shipped.ignore().contains("GMICloud"), shipped.ignore().toString());
+                .get();
+        assertTrue(shippedIgnore.contains("GMICloud"), shippedIgnore.toString());
+        // the code default alone, not the yml pasted over it
+        PlatformIntlProperties shipped = PlatformIntlProperties.defaults();
+        assertEquals(shippedIgnore, shipped.ignore());
 
         java.util.concurrent.atomic.AtomicReference<String> sent = new java.util.concurrent.atomic.AtomicReference<>();
         var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
@@ -484,7 +486,7 @@ class PlatformIntlPolicyTest {
         String body = OpenRouterStreamingChatModel.withProviderRouting("{\"model\":\"m\"}",
                 factory.providerRoutingFor("moonshotai/kimi-k3"));
         JsonNode p = json.readTree(OpenRouterStreamingChatModel.withProviderRequeue(body, "Together", "latency")).path("provider");
-        List<String> expected = new java.util.ArrayList<>(CHINA_HOSTS);
+        List<String> expected = new java.util.ArrayList<>(IGNORED_HOSTS);
         expected.add("Together");
         assertEquals(expected, strings(p.path("ignore")));
         assertTrue(p.path("zdr").asBoolean());
