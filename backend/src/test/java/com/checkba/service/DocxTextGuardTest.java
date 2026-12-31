@@ -1029,6 +1029,95 @@ class DocxTextGuardTest {
         assertEquals(java.util.Set.of("revision"), kinds(compare(p("x") + both + p("y"), p("x") + delOnly + p("y"), "{}")));
     }
 
+    // ---- WordArt, words in table cells, old equation objects (dev-board#3197) ----
+
+    private static String wordArt(String attributes) {
+        return "<w:p><w:r><w:pict><v:shape " + V + " id=\"s1\"><v:textpath " + attributes + "/></v:shape></w:pict></w:r></w:p>";
+    }
+
+    private Path withHeader(String header) throws IOException {
+        Path out = dir.resolve("h" + (files++) + ".docx");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(out))) {
+            put(zip, "word/header1.xml", "<w:hdr " + W + ">" + header + "</w:hdr>");
+            put(zip, "word/_rels/document.xml.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                    + "<Relationship Id=\"h1\" Type=\"header\" Target=\"header1.xml\"/></Relationships>");
+            put(zip, "word/document.xml", "<w:document " + W + "><w:body>" + p("Body.")
+                    + "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"h1\"/></w:sectPr></w:body></w:document>");
+        }
+        return out;
+    }
+
+    @Test void wordArtThatLosesItsWordsIsALoss() throws IOException {
+        // tdf138739: the engine kept the shape as a thin line and dropped its v:textpath.
+        String art = wordArt("on=\"t\" string=\"DRAFT&#xA;\""), line = "<w:p><w:r><w:pict><v:shape " + V + " id=\"s1\" path=\"m0,0l0,9xe\"/></w:pict></w:r></w:p>";
+        assertEquals(java.util.Set.of("text"), kinds(compare(p("Price") + art, p("Price") + line, "{}")));
+        assertEquals(java.util.Set.of("text"), kinds(compare(p("Price") + art + art, p("Price") + art + line, "{}")));
+        assertEquals(java.util.Set.of("text"), kinds(compare(p("DRAFT") + art, p("DRAFT") + line, "{}")), "the same word in the text is not the WordArt");
+        assertEquals(java.util.Set.of("text"), kinds(compare(p("Price") + art, p("Price") + wordArt("on=\"t\" string=\"DRAF\""), "{}")));
+        assertTrue(compare(p("Price") + art, p("Price") + wordArt("string=\"DRAFT\""), "{}").isEmpty());
+        // A shape type's or a switched-off text path shows no words.
+        for (String none : List.of("on=\"t\"", "on=\"t\" string=\" \"", "on=\"f\" string=\"DRAFT\"")) {
+            assertTrue(compare(p("Price") + wordArt(none), p("Price") + line, "{}").isEmpty(), none);
+        }
+    }
+
+    @Test void watermarkInAHeaderThatIsGoneIsALoss() throws IOException {
+        String mark = wordArt("string=\"CONFIDENTIAL\"");
+        List<DocxTextGuard.Loss> losses = compare(withHeader(p("Firm") + mark), withHeader(p("Firm")), "{}");
+        assertEquals(java.util.Set.of("text"), kinds(losses));
+        assertEquals("header", losses.get(0).story());
+        assertTrue(compare(withHeader(p("Firm") + mark + mark), withHeader(p("Firm") + mark), "{}").isEmpty());
+    }
+
+    @Test void wordsMovedOutOfTheirTableCellsAreALoss() throws IOException {
+        // tdf171299_tableInField: the cells came back empty, their words in one paragraph after the table.
+        String before = p("Summary:") + "<w:tbl><w:tr><w:tc>" + p("ID") + "</w:tc><w:tc>" + p("Who") + "</w:tc><w:tc>" + p("Status") + "</w:tc></w:tr></w:tbl>" + p("End.");
+        String empty = "<w:tc><w:p/></w:tc>";
+        String after = p("Summary:") + "<w:tbl><w:tr>" + empty + empty + empty + "</w:tr></w:tbl>" + p("IDWhoStatus") + p("End.");
+        assertEquals(java.util.Set.of("text"), kinds(compare(before, after, "{}")));
+        assertEquals(java.util.Set.of("text"), kinds(compare(withHeader(before), withHeader(after), "{}")), "in a header");
+        // One cell only.
+        String one = before.replace("<w:tc>" + p("Who") + "</w:tc>", empty).replace(p("End."), p("Who") + p("End."));
+        assertEquals(java.util.Set.of("text"), kinds(compare(p("Term") + before, p("Term") + one, "{}")));
+    }
+
+    @Test void tablesWhoseWordsStayInCellsAreNotHeldBack() throws IOException {
+        String cells = "<w:tr><w:tc>" + p("ID") + p("No.") + "</w:tc><w:tc>" + p("Who") + "</w:tc></w:tr>";
+        // Cells merged, a paragraph split, a table inside a table, a table split in two.
+        for (String after : List.of("<w:tbl><w:tr><w:tc>" + p("IDNo.") + p("Who") + "</w:tc></w:tr></w:tbl>",
+                "<w:tbl><w:tr><w:tc>" + p("I") + p("D") + p("No.") + "</w:tc><w:tc><w:tbl><w:tr><w:tc>" + p("Who") + "</w:tc></w:tr></w:tbl></w:tc></w:tr></w:tbl>",
+                "<w:tbl><w:tr><w:tc>" + p("ID") + p("No.") + "</w:tc></w:tr></w:tbl><w:p/><w:tbl><w:tr><w:tc>" + p("Who") + "</w:tc></w:tr></w:tbl>")) {
+            assertTrue(compare(p("List") + "<w:tbl>" + cells + "</w:tbl>", p("List") + after, "{}").isEmpty(), after);
+        }
+        // A text box anchored in a cell is not in the table: the engine may anchor it in the paragraph after it.
+        String box = "<w:r><w:pict><v:shape " + V + "><v:textbox><w:txbxContent>" + p("Seal") + "</w:txbxContent></v:textbox></v:shape></w:pict></w:r>";
+        String in = "<w:tbl><w:tr><w:tc><w:p>" + run("ID") + box + "</w:p></w:tc></w:tr></w:tbl><w:p/>";
+        String out = "<w:tbl><w:tr><w:tc><w:p>" + run("ID") + "</w:p></w:tc></w:tr></w:tbl><w:p>" + box + "</w:p>";
+        assertTrue(compare(p("List") + in, p("List") + out, "{}").isEmpty());
+        // The user deleted a row and typed under the table.
+        assertTrue(compare("<w:tbl>" + cells + "</w:tbl>" + p("End"), "<w:tbl><w:tr><w:tc>" + p("ID") + p("No.") + "</w:tc></w:tr></w:tbl>" + p("End of list"),
+                "{\"touched\":[\"End of list\"],\"removed\":[\"Who\"]}").isEmpty());
+    }
+
+    @Test void oldEquationTurnedIntoAFormulaIsNotCalledKept() throws IOException {
+        // wrapped-math-object: the integral came back without its limits; the object's data cannot be read to tell.
+        String m = "xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"";
+        String formula = "<w:p>" + run("Let ") + "<m:oMath " + m + "><m:r><m:t>x=1</m:t></m:r></m:oMath></w:p>";
+        for (String id : List.of("Equation.3", "Equation.DSMT4")) {
+            String equation = "<w:p>" + run("Let ") + "<w:r><w:object><v:shape " + V + "><v:imagedata r:id=\"rId9\"/></v:shape>"
+                    + "<o:OLEObject " + V + " Type=\"Embed\" ProgID=\"" + id + "\" r:id=\"rId9\"/></w:object></w:r></w:p>";
+            assertEquals(java.util.Set.of("picture"), kinds(compare(equation, formula, "{}")), id);
+            assertEquals(java.util.Set.of("picture"), kinds(compare(equation.replace("w:object>", "w:pict>"), formula, "{}")), id + " in w:pict");
+            assertTrue(compare(equation, equation, "{}").isEmpty(), id);
+            assertTrue(compare(equation + formula, equation + formula, "{}").isEmpty(), id);
+        }
+        assertTrue(compare(formula, formula, "{}").isEmpty());
+        // Kept as an object of another kind: nothing was turned into a formula, so nothing is in doubt.
+        String kept = "<w:p>" + run("Let ") + "<w:r><w:object><v:shape " + V + "><v:imagedata r:id=\"rId9\"/></v:shape>"
+                + "<o:OLEObject " + V + " Type=\"Embed\" ProgID=\"Equation.3\" r:id=\"rId9\"/></w:object></w:r></w:p>";
+        assertTrue(compare(kept, kept.replace("Equation.3", "Package"), "{}").isEmpty());
+    }
+
     // ---- a table of contents with chapter numbers before its page numbers ----
 
     /** A complex field whose code is written in these pieces, around this result. */

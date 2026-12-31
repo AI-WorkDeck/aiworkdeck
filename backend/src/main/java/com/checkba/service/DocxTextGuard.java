@@ -89,12 +89,30 @@ public final class DocxTextGuard {
      * noteRefs: footnote and endnote references in the body; orphanNotes: notes nobody refers to; heldFields:
      * fields left held by the editor; formatRevisions: tracked formatting changes (only logged); drawings: per story
      * (body, header, footer, footnotes, endnotes, comments), {pictures + charts + SmartArt, drawing shapes};
-     * tocs: tables of contents that show something, chapterTocs: those with chapter numbers before the page numbers.
+     * tocs: tables of contents that show something, chapterTocs: those with chapter numbers before the page numbers;
+     * places: per story, see {@link Places}.
      */
     public record Snapshot(Map<String, List<Para>> stories, String broken, int noteRefs, int orphanNotes, int heldFields,
-                           int formatRevisions, Map<String, int[]> drawings, int tocs, int chapterTocs) {
-        Snapshot(Map<String, List<Para>> stories) { this(stories, null, 0, 0, 0, 0, Map.of(), 0, 0); }
-        Snapshot(Map<String, List<Para>> stories, String broken) { this(stories, broken, 0, 0, 0, 0, Map.of(), 0, 0); }
+                           int formatRevisions, Map<String, int[]> drawings, int tocs, int chapterTocs, Map<String, Places> places) {
+        Snapshot(Map<String, List<Para>> stories) { this(stories, null, 0, 0, 0, 0, Map.of(), 0, 0, Map.of()); }
+        Snapshot(Map<String, List<Para>> stories, String broken) { this(stories, broken, 0, 0, 0, 0, Map.of(), 0, 0, Map.of()); }
+    }
+
+    /**
+     * What the words of a story alone do not tell (dev-board#3197). wordArt: the words of old (VML) WordArt, which are
+     * an attribute of the shape; inTables, outside: how many characters are in table cells and outside them;
+     * oldEquations: Equation Editor and MathType objects; formulas: Word's own formulas.
+     */
+    record Places(List<String> wordArt, int inTables, int outside, int oldEquations, int formulas) {
+        static final Places NONE = new Places(List.of(), 0, 0, 0, 0);
+
+        Places wordArtOnly() { return new Places(wordArt, 0, 0, 0, 0); }
+
+        Places plus(Places o) {
+            List<String> art = new ArrayList<>(wordArt);
+            art.addAll(o.wordArt);
+            return new Places(art, inTables + o.inTables, outside + o.outside, oldEquations + o.oldEquations, formulas + o.formulas);
+        }
     }
 
     /** One place where text of the original is gone or different. before/after are readable excerpts. */
@@ -184,6 +202,8 @@ public final class DocxTextGuard {
                 int held = body.held, formatRevisions = body.formatRevisions, orphanNotes = 0;
                 Map<String, int[]> drawings = new LinkedHashMap<>();
                 drawings.put("body", new int[]{body.pictures, body.shapes});
+                Map<String, Places> places = new HashMap<>();
+                places.put("body", body.places());
                 Set<String> parsed = new java.util.HashSet<>(Set.of("word/document.xml"));
                 Map<String, List<Para>> stories = new LinkedHashMap<>();
                 stories.put("body", body.paragraphs);
@@ -208,7 +228,10 @@ public final class DocxTextGuard {
                         int[] count = drawings.computeIfAbsent(section, k -> new int[2]);
                         count[0] += reader.pictures; count[1] += reader.shapes;
                         Para joined = join(reader.paragraphs);
-                        if (!joined.all().isEmpty()) unique.putIfAbsent(joined.all() + "\u0001" + joined.rev(), joined);
+                        Places at = reader.places();
+                        // The same header written for several sections counts once.
+                        if (!joined.all().isEmpty() && unique.putIfAbsent(joined.all() + "\u0001" + joined.rev(), joined) != null) at = at.wordArtOnly();
+                        places.merge(section, at, Places::plus);
                     }
                     List<String> keys = new ArrayList<>(unique.keySet());
                     Collections.sort(keys);
@@ -228,6 +251,7 @@ public final class DocxTextGuard {
                         parsed.add("word/" + notes[0] + ".xml");
                         held += reader.held; formatRevisions += reader.formatRevisions;
                         drawings.put(notes[0], new int[]{reader.pictures, reader.shapes});
+                        places.put(notes[0], reader.places());
                         Map<String, Integer> sameText = new HashMap<>();
                         for (String id : used) {
                             List<Para> item = reader.items.get(id);
@@ -257,7 +281,7 @@ public final class DocxTextGuard {
                     try (InputStream in = zip.getInputStream(entry)) { wellFormed(in); }
                     catch (XMLStreamException bad) { return new Snapshot(Map.of(), name + ": " + where(bad)); }
                 }
-                return new Snapshot(stories, null, noteRefs, orphanNotes, held, formatRevisions, drawings, body.tocs, body.chapterTocs);
+                return new Snapshot(stories, null, noteRefs, orphanNotes, held, formatRevisions, drawings, body.tocs, body.chapterTocs, places);
             }
         } catch (XMLStreamException bad) {
             return new Snapshot(Map.of(), reading[0] + ": " + where(bad));
@@ -431,6 +455,10 @@ public final class DocxTextGuard {
         int tocs, chapterTocs;
         /** Pictures, charts and SmartArt whose parts exist; drawing shapes (text box shapes, canvas leaves). */
         int pictures, shapes;
+        /** See {@link Places}. tables: how deep in tables, counted anew inside a text box. */
+        private final List<String> wordArt = new ArrayList<>();
+        private int inTables, outside, oldEquations, formulas, tables;
+        private final Deque<Integer> savedTables = new ArrayDeque<>();
         private String currentItem;
         private final Deque<Frame> stack = new ArrayDeque<>();
         private Deque<Field> fields = new ArrayDeque<>();
@@ -488,6 +516,17 @@ public final class DocxTextGuard {
             }
             else if (name.equals("wsp") && ns.contains("wordprocessingShape")
                     || (name.equals("sp") || name.equals("cxnSp")) && ns.endsWith("drawingml/2006/main")) shapes++;
+        }
+
+        Places places() { return new Places(wordArt, inTables, outside, oldEquations, formulas); }
+
+        private void countPlace(XMLStreamReader r, String name) {
+            if (name.equals("textpath")) {
+                String on = attr(r, "on"), words = norm(String.valueOf(attr(r, "string")));
+                boolean shown = on == null || !Set.of("f", "false", "0").contains(on);
+                if (shown && attr(r, "string") != null && !words.isEmpty()) wordArt.add(words);
+            } else if (name.equals("oMath")) formulas++;
+            else if (name.equals("OLEObject") && String.valueOf(attr(r, "ProgID")).startsWith("Equation")) oldEquations++;
         }
 
         private boolean live(XMLStreamReader r) {
@@ -549,6 +588,7 @@ public final class DocxTextGuard {
                             // Pictures, charts, SmartArt and formulas: what the user would miss. Plain shapes are
                             // not counted (the engine regroups them); text in text boxes is read as text.
                             countDrawing(r, name);
+                            countPlace(r, name);
                             if (name.equals("oMath") && inObject == 0) emitObject();
                             else if ((name.equals("imagedata") || name.equals("blip") || name.equals("chart") || name.equals("relIds")
                                     || name.equals("OLEObject") && inObject > 0) && live(r)) {
@@ -617,7 +657,8 @@ public final class DocxTextGuard {
                 case "pPr" -> pPrDepth++;
                 case "tr" -> rowMarks.push("");
                 case "tc" -> cellMarks.push("");
-                case "txbxContent" -> { savedFields.push(fields); fields = new ArrayDeque<>(); }
+                case "tbl" -> tables++;
+                case "txbxContent" -> { savedFields.push(fields); fields = new ArrayDeque<>(); savedTables.push(tables); tables = 0; }
                 case "del", "moveFrom" -> { deleted++; revs.push(revKind(name) + ":" + attr(r, "author")); }
                 case "ins", "moveTo" -> { inserted++; revs.push(revKind(name) + ":" + attr(r, "author")); }
                 case "hyperlink" -> {
@@ -694,13 +735,19 @@ public final class DocxTextGuard {
                     p.links.sort(null);
                     for (String link : p.links) p.rev.append(link);
                     Para para = new Para(p.raw.toString().strip(), norm(p.all), norm(p.base), p.rev.toString());
+                    int length = stripTokens(words(para.all())).length();
+                    if (tables > 0) inTables += length; else outside += length;
                     if (currentItem != null && items.containsKey(currentItem)) items.get(currentItem).add(para);
                     else paragraphs.add(para);
                 }
                 case "pPr" -> pPrDepth = Math.max(0, pPrDepth - 1);
                 case "tr" -> { if (!rowMarks.isEmpty()) rowMarks.pop(); }
                 case "tc" -> { if (!cellMarks.isEmpty()) cellMarks.pop(); }
-                case "txbxContent" -> fields = savedFields.isEmpty() ? new ArrayDeque<>() : savedFields.pop();
+                case "tbl" -> tables = Math.max(0, tables - 1);
+                case "txbxContent" -> {
+                    fields = savedFields.isEmpty() ? new ArrayDeque<>() : savedFields.pop();
+                    tables = savedTables.isEmpty() ? 0 : savedTables.pop();
+                }
                 case "object" -> inObject = Math.max(0, inObject - 1);
                 case "pict" -> { if (inPict > 0 && --inPict == 0 && !pictOle) pictures += pictPictures; }
                 case "hyperlink" -> { if (!openLinks.isEmpty()) { Object[] l = openLinks.pop(); addLink((String) l[0], (int) l[1]); } }
@@ -1100,6 +1147,22 @@ public final class DocxTextGuard {
             if (now[0] < d.getValue()[0] || now[1] < d.getValue()[1]) losses.add(new Loss(d.getKey(),
                     "pictures " + d.getValue()[0] + ", shapes " + d.getValue()[1], "pictures " + now[0] + ", shapes " + now[1], "picture"));
         }
+        for (Map.Entry<String, Places> place : before.places().entrySet()) {
+            String story = place.getKey();
+            Places old = place.getValue(), now = after.places().getOrDefault(story, Places.NONE);
+            String gone = goneWordArt(story, old.wordArt(), now.wordArt());
+            if (gone != null) losses.add(new Loss(story, excerpt(gone), ""));
+            // Words that left their table cells are all still there, but nobody can tell what they belong to
+            // (tdf171299_tableInField). What the session typed or deleted would look the same.
+            if (touched.isEmpty() && removed.isEmpty() && now.inTables() < old.inTables() && now.outside() > old.outside()) {
+                losses.add(new Loss(story, "in tables " + old.inTables(), "in tables " + now.inTables()));
+            }
+            // The engine turns an old equation object into a formula and can drop parts of it, such as the limits of an
+            // integral (wrapped-math-object). The object's own data is not read here, so what it lost is not known.
+            if (now.oldEquations() < old.oldEquations() && now.formulas() > old.formulas()) {
+                losses.add(new Loss(story, "equation objects " + old.oldEquations(), "equation objects " + now.oldEquations(), "picture"));
+            }
+        }
         if (after.formatRevisions() < before.formatRevisions()) {
             log.info("[docx-guard] tracked formatting changes {} -> {} (not blocking)", before.formatRevisions(), after.formatRevisions());
         }
@@ -1111,6 +1174,19 @@ public final class DocxTextGuard {
             if (losses.size() >= max) break;
         }
         return losses;
+    }
+
+    /**
+     * Words of old WordArt that the story has fewer times as WordArt, or null. Headers and footers are written once per
+     * section, so there only presence counts.
+     */
+    private static String goneWordArt(String story, List<String> old, List<String> now) {
+        boolean once = story.equals("header") || story.equals("footer");
+        for (String words : old) {
+            int left = Collections.frequency(now, words);
+            if (once ? left == 0 : left < Collections.frequency(old, words)) return words;
+        }
+        return null;
     }
 
     /**
