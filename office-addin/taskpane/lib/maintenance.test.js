@@ -237,6 +237,13 @@ test('a 502 on something that changes or charges: sent once, says it may be done
   // The backend's own 502 keeps its own words
   globalThis.fetch = async () => json({ code: 1, message: 'upstream busy' }, 502)
   await assert.rejects(postChat(SETTINGS, {}), (e) => !e.maybeProcessed)
+  // Its words differ, but it is not sent again either
+  for (const send of [() => createPull(SETTINGS, { requestId: 'r-2' }), () => saveToProject(SETTINGS, 5, 7)]) {
+    let sent = 0
+    globalThis.fetch = async () => { sent++; return json({ code: 502, message: 'upstream busy' }, 502) }
+    await assert.rejects(send, (e) => !e.maybeProcessed)
+    assert.equal(sent, 1, String(send))
+  }
   // The proxy's answer as JSON is marked; its sentence, written in two languages, is never shown
   globalThis.fetch = async () => json({ code: 502, reason: 'maybe_processed', message: '甲 / A' }, 502)
   await assert.rejects(postChat(SETTINGS, {}), maybe)

@@ -664,11 +664,11 @@ test('后端收下回执后凭证就清掉；没送到的留着，重发仍带�
   assert.deepEqual(sent, [sent[0], sent[0], undefined])
 })
 
-test('认领回了 502：可能已经处理，不自动认领第二次，也不执行', async () => {
+for (const maybeProcessed of [true, undefined]) test(`认领回了 502（${maybeProcessed ? '代理断开' : '后端自己答的'}）：不自动认领第二次，也不执行`, async () => {
   const sent = []
   const api = claimApi(async ({ url, data }) => {
     sent.push({ url, data })
-    if (url.endsWith('editor-claim')) throw Object.assign(new Error('x'), { status: 502, maybeProcessed: true })
+    if (url.endsWith('editor-claim')) throw Object.assign(new Error('x'), { status: 502, maybeProcessed })
   })
   assert.equal(await api.claimEditorCommand('c1', 'r1'), false)
   assert.deepEqual(sent.map(s => s.url.split('/').at(-1)), ['editor-claim', 'editor-result'])

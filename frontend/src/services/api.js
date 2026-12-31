@@ -4285,7 +4285,7 @@ export async function claimEditorCommand(conversationId, requestId) {
       wonClaims.set(requestId, claimToken)
       return true
     } catch (e) {
-      if (e?.maybeProcessed) break // 可能已经处理：不再自动发第二次（dev-board#3198）
+      if (e?.maybeProcessed || e?.status === 502) break // 可能已经处理：不再自动发第二次（dev-board#3198）
       /* 没连上，再试一次 */
     }
   }

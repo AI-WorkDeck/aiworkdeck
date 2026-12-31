@@ -84,7 +84,8 @@ async function resendUnanswered(send) {
 async function readEnvelope(resp) {
   if (!resp.ok) {
     const message = t('transferHttpFailed', { status: resp.status })
-    throw resp.status >= 500 ? unanswered(message) : new Error(message)
+    // 502 不重发，不管是谁答的（dev-board#3198）
+    throw resp.status >= 500 && resp.status !== 502 ? unanswered(message) : new Error(message)
   }
   let data
   try {
