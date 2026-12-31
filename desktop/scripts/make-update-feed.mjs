@@ -97,6 +97,7 @@ const [parts] = chosen.map((record) => described(record, record.parts)) // the s
 
 // They agree with the feed that is online
 let published = null
+let signature = null
 if (!first) {
   const read = async (address) => {
     if (!/^https?:/.test(address)) return fs.readFileSync(address)
@@ -104,13 +105,12 @@ if (!first) {
     if (!answer.ok) throw new Error(`HTTP ${answer.status}`)
     return Buffer.from(await answer.arrayBuffer())
   }
-  let signature
   try {
     published = await read(online)
-    signature = Buffer.from((await read(`${online}.sig`)).toString(), 'base64')
+    signature = await read(`${online}.sig`)
   } catch (e) { stop(`The feed that is online could not be read from ${online} and ${online}.sig: ${e.message}. Only if this brand never had a release, add --first`) }
   const fail = (what) => stop(`${online} is not the feed this release continues: ${what}`)
-  if (!crypto.verify(null, published, own, signature)) fail('its signature does not belong to update.publicKey in brand.json')
+  if (!crypto.verify(null, published, own, Buffer.from(signature.toString(), 'base64'))) fail('its signature does not belong to update.publicKey in brand.json')
   const { brand: of = DEFAULT_BRAND_ID, profile = 'standard', channels } = JSON.parse(published)
   if (of !== brand.id) fail(`it is of the brand "${of}"`)
   if (profile !== one.profile) fail(`it is of the ${profile} edition, these results are the ${one.profile} edition`)
@@ -133,7 +133,10 @@ process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }))
 fs.mkdirSync(path.join(work, 'parts'))
 execFileSync('tar', ['-xzf', path.resolve(parts), '-C', path.join(work, 'parts')])
 for (const file of installers) fs.copyFileSync(file, path.join(work, path.basename(file)))
-if (published) fs.writeFileSync(path.join(work, 'online.json'), published)
+if (published) {
+  fs.writeFileSync(path.join(work, 'online.json'), published)
+  fs.writeFileSync(path.join(work, 'online.json.sig'), signature)
+}
 const patch = spawnSync(process.execPath, [fileURLToPath(new URL('./build-patch-assets.js', import.meta.url)), '--version', version,
   '--backend', path.join(work, 'parts/app.jar'), '--h5', path.join(work, 'parts/h5'), '--zeta', path.join(work, 'parts/zetaoffice'),
   ...(one.profile === 'standard' ? [] : ['--profile', one.profile]), '--installed', JSON.stringify(installed),

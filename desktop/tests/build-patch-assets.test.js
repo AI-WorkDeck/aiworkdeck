@@ -7,7 +7,8 @@
 // 通道（channels 从 {} 起算，latestMajor/majorDownloadPage/telemetryUrl 也回落默认
 // 值），随后被 update-mirror-sync.sh 原子替换到线上，旧大版本用户静默失去增量更新。
 //
-// 口径：只有 404 / ENOENT（确实没有上一版）才返回 null，其余失败重试后抛错炸构建。
+// 口径：首个版本不传 --prev。传了就必须拿到清单和它的 .sig，并用品牌的更新公钥验过；404、签名缺失或不对、
+// 品牌或档位不符都立刻停，网络失败重试后停。
 
 const test = require('node:test')
 const assert = require('node:assert')
@@ -15,12 +16,15 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const http = require('http')
+const crypto = require('crypto')
 const { spawnSync } = require('node:child_process')
 const { writeFrontend, code: frontendCode } = require('../../frontend/tests/build/vue-shared-fixture.cjs')
 
-const { loadPrevManifest, releaseUrls, releaseNotesUrl } = require('../scripts/build-patch-assets')
+const { loadPrevManifest, checkOrigins, releaseUrls, releaseNotesUrl } = require('../scripts/build-patch-assets')
 
-const FAST = { attempts: 3, retryDelayMs: 5 }
+const own = crypto.generateKeyPairSync('ed25519')
+const FAST = { attempts: 3, retryDelayMs: 5, publicKey: own.publicKey }
+const sign = (bytes, key = own.privateKey) => crypto.sign(null, Buffer.from(bytes), key).toString('base64') + '\n'
 
 test('patch CLI rejects an old frontend before writing or signing assets', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'patch-frontend-gate-'))
@@ -42,6 +46,12 @@ function startServer(handler) {
   })
 }
 
+function localDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'patch-prev-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
 const PREV = {
   schema: 1,
   latestMajor: '0.22',
@@ -58,67 +68,161 @@ test('镜像 500：重试后抛错炸构建，绝不吞成 null', async (t) => {
   assert.strictEqual(hits, 3, '应当重试满 3 次')
 })
 
-test('WAF 返回 200 + HTML（JSON 解析失败）：抛错，不得当成首个补丁版本', async (t) => {
+/** Serves one manifest and its signature. */
+async function serve(t, manifest, sig = sign(manifest)) {
+  const seen = []
   const { srv, url } = await startServer((req, res) => {
-    res.writeHead(200, { 'content-type': 'text/html' }); res.end('<html>blocked</html>')
+    seen.push(req.url)
+    const body = req.url.endsWith('.sig') ? sig : manifest
+    res.writeHead(body === null ? 404 : 200); res.end(body === null ? 'not found' : body)
+  })
+  t.after(() => srv.close())
+  return { url, seen }
+}
+
+test('签名对：原样返回，channels/latestMajor 等字段完整', async (t) => {
+  const { url, seen } = await serve(t, JSON.stringify(PREV))
+  assert.deepStrictEqual(await loadPrevManifest(url, FAST), PREV)
+  assert.deepStrictEqual(seen, ['/manifest.json', '/manifest.json.sig'])
+})
+
+test('清单被改一个字：立刻停，不重试', async (t) => {
+  const text = JSON.stringify(PREV)
+  const { url, seen } = await serve(t, text.replace('0.22.0', '0.22.1'), sign(text))
+  await assert.rejects(() => loadPrevManifest(url, FAST), /签名不对/)
+  assert.strictEqual(seen.length, 2)
+})
+
+test('别的钥匙签的、签名是空的或乱码：立刻停', async (t) => {
+  const text = JSON.stringify(PREV)
+  for (const sig of [sign(text, crypto.generateKeyPairSync('ed25519').privateKey), '', '<html>blocked</html>']) {
+    const { url } = await serve(t, text, sig)
+    await assert.rejects(() => loadPrevManifest(url, FAST), /签名不对/)
+  }
+})
+
+test('签名文件缺（404 / 本地没有）：立刻停，不当成首个版本', async (t) => {
+  const { url, seen } = await serve(t, JSON.stringify(PREV), null)
+  await assert.rejects(() => loadPrevManifest(url, FAST), /manifest\.json\.sig 不存在/)
+  assert.strictEqual(seen.length, 2)
+  const fp = path.join(localDir(t), 'manifest.json')
+  fs.writeFileSync(fp, JSON.stringify(PREV))
+  await assert.rejects(() => loadPrevManifest(fp, FAST), /manifest\.json\.sig 不存在/)
+})
+
+test('不给公钥时用品牌的更新公钥', async (t) => {
+  const { url } = await serve(t, JSON.stringify(PREV))
+  await assert.rejects(() => loadPrevManifest(url, { ...FAST, publicKey: undefined }), /签名不对/)
+})
+
+test('传了 --prev 但清单不存在（404 / 本地没有）：停，首个版本不传 --prev', async (t) => {
+  const { url, seen } = await serve(t, null, null)
+  await assert.rejects(() => loadPrevManifest(url, FAST), /manifest\.json 不存在.*不传 --prev/)
+  assert.strictEqual(seen.length, 1)
+  await assert.rejects(() => loadPrevManifest(path.join(localDir(t), 'manifest.json'), FAST), /不存在/)
+})
+
+test('未传 --prev：返回 null（首个版本）', async () => {
+  assert.strictEqual(await loadPrevManifest(undefined, FAST), null)
+})
+
+test('WAF 返回 200 + HTML：停', async (t) => {
+  const { url } = await serve(t, '<html>blocked</html>', '<html>blocked</html>')
+  await assert.rejects(() => loadPrevManifest(url, FAST), /签名不对/)
+})
+
+test('签名对但 schema、品牌或档位不符：立刻停', async (t) => {
+  for (const [change, options, message] of [
+    [{ schema: 2 }, {}, /schema 不是 1/],
+    [{ brand: 'acme' }, {}, /品牌/],
+    [{ profile: 'clean' }, {}, /档位/],
+    [{}, { profile: 'clean' }, /档位/],
+  ]) {
+    const { url, seen } = await serve(t, JSON.stringify({ ...PREV, ...change }))
+    await assert.rejects(() => loadPrevManifest(url, { ...FAST, ...options }), message)
+    assert.strictEqual(seen.length, 2)
+  }
+  const { url } = await serve(t, JSON.stringify({ ...PREV, profile: 'clean' }))
+  assert.strictEqual((await loadPrevManifest(url, { ...FAST, profile: 'clean' })).profile, 'clean')
+})
+
+test('第一次抖动、第二次成功：清单和签名都能重试救回', async (t) => {
+  for (const flaky of ['/manifest.json', '/manifest.json.sig']) {
+    let failed = false
+    const { srv, url } = await startServer((req, res) => {
+      if (req.url === flaky && !failed) { failed = true; res.writeHead(502); res.end('bad gateway'); return }
+      const text = JSON.stringify(PREV)
+      res.end(req.url.endsWith('.sig') ? sign(text) : text)
+    })
+    t.after(() => srv.close())
+    assert.deepStrictEqual(await loadPrevManifest(url, FAST), PREV)
+  }
+})
+
+test('签名一直取不到（5xx）：重试后停', async (t) => {
+  const { srv, url } = await startServer((req, res) => {
+    res.writeHead(req.url.endsWith('.sig') ? 503 : 200); res.end(JSON.stringify(PREV))
   })
   t.after(() => srv.close())
   await assert.rejects(() => loadPrevManifest(url, FAST), /拉取失败，已重试 3 次/)
 })
 
-test('schema 不是 1：立刻抛错，不重试也不吞', async (t) => {
-  let hits = 0
-  const { srv, url } = await startServer((req, res) => {
-    hits++; res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ schema: 2 }))
-  })
-  t.after(() => srv.close())
-  await assert.rejects(() => loadPrevManifest(url, FAST), /schema 不是 1/)
-  assert.strictEqual(hits, 1, 'schema 不符是确定性错误，不该重试')
-})
-
-test('镜像 404：视为首个补丁版本，返回 null（既有行为不变）', async (t) => {
-  const { srv, url } = await startServer((req, res) => { res.writeHead(404); res.end('not found') })
-  t.after(() => srv.close())
-  assert.strictEqual(await loadPrevManifest(url, FAST), null)
-})
-
-test('本地文件不存在：返回 null（既有行为不变）', async () => {
-  assert.strictEqual(await loadPrevManifest(path.join(os.tmpdir(), 'no-such-manifest-xyz.json'), FAST), null)
-})
-
-test('未传 --prev：返回 null（既有行为不变）', async () => {
-  assert.strictEqual(await loadPrevManifest(undefined, FAST), null)
-})
-
-test('正常拿到上一版：原样返回，channels/latestMajor 等字段完整', async (t) => {
-  const { srv, url } = await startServer((req, res) => {
-    res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(PREV))
-  })
-  t.after(() => srv.close())
-  const m = await loadPrevManifest(url, FAST)
-  assert.deepStrictEqual(Object.keys(m.channels).sort(), ['0.20', '0.22'])
-  assert.strictEqual(m.telemetryUrl, PREV.telemetryUrl)
-})
-
-test('第一次抖动、第二次成功：重试救回上一版，通道不丢', async (t) => {
-  let hits = 0
-  const { srv, url } = await startServer((req, res) => {
-    hits++
-    if (hits === 1) { res.writeHead(502); res.end('bad gateway'); return }
-    res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(PREV))
-  })
-  t.after(() => srv.close())
-  const m = await loadPrevManifest(url, FAST)
-  assert.deepStrictEqual(Object.keys(m.channels).sort(), ['0.20', '0.22'])
-})
-
-test('本地路径：能正常读回上一版 manifest', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'patch-prev-'))
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const fp = path.join(dir, 'manifest.json')
+test('本地路径：签名对才能读回上一版', async (t) => {
+  const fp = path.join(localDir(t), 'manifest.json')
   fs.writeFileSync(fp, JSON.stringify(PREV))
-  const m = await loadPrevManifest(fp, FAST)
-  assert.strictEqual(m.latestMajor, '0.22')
+  fs.writeFileSync(`${fp}.sig`, sign(JSON.stringify(PREV)))
+  assert.deepStrictEqual(await loadPrevManifest(fp, FAST), PREV)
+})
+
+test('验签程序报错（公钥读不了）：停', async (t) => {
+  const { url } = await serve(t, JSON.stringify(PREV))
+  await assert.rejects(() => loadPrevManifest(url, { ...FAST, publicKey: 'not a key' }))
+})
+
+test('签名前核对来历：本版对本次产出，旧版对上一版，其余都停', (t) => {
+  const dir = localDir(t)
+  const component = (name, version, text) => {
+    const file = `patch-${name}-${version}.tar.gz`
+    return { name, version, sha256: crypto.createHash('sha256').update(text).digest('hex'), size: text.length, contentHash: 'c', urls: releaseUrls('assets', version, file) }
+  }
+  fs.writeFileSync(path.join(dir, 'patch-backend-app-0.99.1.tar.gz'), 'new jar')
+  const kept = component('frontend-h5', '0.99.0', 'old page')
+  const prev = { channels: { '0.98': { latest: '0.98.1', components: [component('backend-app', '0.98.1', 'x')] }, 0.99: { latest: '0.99.0', components: [component('backend-app', '0.99.0', 'old jar'), kept] } } }
+  const check = (change = () => {}, before = prev) => {
+    const manifest = structuredClone({ channels: { ...prev.channels, 0.99: { latest: '0.99.1', components: [component('backend-app', '0.99.1', 'new jar'), kept] } } })
+    change(manifest.channels)
+    checkOrigins(manifest, { version: '0.99.1', major: '0.99', dir, prev: before })
+  }
+  check()
+  const refused = (change, message) => assert.throws(() => check(change), message)
+  refused((c) => { c['0.99'].components[0].sha256 = '0'.repeat(64) }, /和本次产出的/)
+  refused((c) => { c['0.99'].components[0].size++ }, /和本次产出的/)
+  refused((c) => { c['0.99'].components[0].urls.push('https://files.example/a.tar.gz') }, /和本次产出的/)
+  refused((c) => { c['0.99'].components[1].urls[0] = 'https://files.example/a.tar.gz' }, /frontend-h5 0\.99\.0 既不是本次产出，也不在上一版里/)
+  refused((c) => { c['0.99'].components.push(component('extra', '0.99.1', 'x')) }, /extra 0\.99\.1 既不是本次产出/)
+  refused((c) => { c['0.99'].components.push(c['0.99'].components[0]) }, /backend-app 0\.99\.1 既不是本次产出/)
+  refused((c) => { c['0.99'].components.shift() }, /patch-backend-app-0\.99\.1\.tar\.gz 不在清单里/)
+  refused((c) => { c['0.98'].components[0].sha256 = '0'.repeat(64) }, /0\.98 通道和上一版不一致/)
+  refused((c) => { c['0.97'] = c['0.98'] }, /0\.97 通道和上一版不一致/)
+  refused((c) => { delete c['0.98'] }, /0\.98 通道和上一版不一致/)
+  assert.throws(() => check(undefined, null), /0\.98 通道和上一版不一致/)
+})
+
+test('整条命令：上一版签名不对就退出，不产出新清单', (t) => {
+  const dir = localDir(t)
+  fs.mkdirSync(path.join(dir, 'zeta'))
+  fs.writeFileSync(path.join(dir, 'zeta/editor.html'), 'editor')
+  fs.writeFileSync(path.join(dir, 'app.jar'), 'jar')
+  writeFrontend(path.join(dir, 'h5'))
+  fs.writeFileSync(path.join(dir, 'prev.json'), JSON.stringify(PREV))
+  fs.writeFileSync(path.join(dir, 'prev.json.sig'), sign(JSON.stringify(PREV))) // not the key of the brand
+  const out = path.join(dir, 'out')
+  const result = spawnSync(process.execPath, [path.resolve(__dirname, '../scripts/build-patch-assets.js'), '--version', '0.99.0',
+    '--backend', path.join(dir, 'app.jar'), '--h5', path.join(dir, 'h5'), '--zeta', path.join(dir, 'zeta'), '--prev', path.join(dir, 'prev.json'), '--out', out],
+  { env: { ...process.env, UPDATE_SIGNING_KEY: own.privateKey.export({ type: 'pkcs8', format: 'pem' }) }, encoding: 'utf8' })
+  assert.strictEqual(result.status, 1)
+  assert.match(result.stderr, /签名不对/)
+  assert.ok(!fs.existsSync(path.join(out, 'manifest.json')))
 })
 
 test('补丁组件收敛为三个，pysvc-src 已废除（服务源码修复走 pack 新版本 + 24h 自动追新）', () => {
