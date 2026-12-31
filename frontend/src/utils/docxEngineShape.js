@@ -273,7 +273,7 @@ function restoreFrames(xml, taken) {
 
 // ---- paragraph ends and table rows
 
-const NO_CONTENT = /^(?:\s+|<w:(?:bookmark|commentRange|moveFromRange|moveToRange)(?:Start|End) [^>]*\/>|<w:proofErr [^>]*\/>|<\/?w:sdt(?:Content)?>|<w:sdtEndPr\/>)/
+const NO_CONTENT = /^(?:\s+|<w:(?:bookmark|commentRange|moveFromRange|moveToRange)(?:Start|End) [^>]*\/>|<w:proofErr [^>]*\/>|<\/?w:sdt(?:Content)?>|<w:sdt(?:End)?Pr ?\/>)/
 /** What comes next in the text after `at`, in a content control or not: a table, the end of a cell, a box, a note or the whole part, or ''. */
 function followedBy(xml, at) {
   for (let m; !xml.startsWith('<w:tbl>', at);) {
@@ -292,6 +292,15 @@ function stretches(paragraph, change) {
   const inside = runsOf(paragraph).filter(run => run.tags && !run.beside).map(run => run.tags.some(tag => sameChange(tag) === change))
   return inside.filter((is, i) => is && !inside[i - 1]).length
 }
+/** The words of the last stretch of a paragraph when that stands in `change`; null when something else ends it. */
+function lastStretch(paragraph, change) {
+  const runs = runsOf(paragraph).filter(run => run.tags && !run.beside)
+  let i = runs.length
+  while (i && runs[i - 1].tags.some(tag => sameChange(tag) === change)) i--
+  return i === runs.length ? null : runs.slice(i).map(({ at, end }) => wordsIn(paragraph.slice(at, end))).join('')
+}
+/** The words of a paragraph that are not an insertion still open. */
+const settledWords = paragraph => runsOf(paragraph).filter(run => run.tags && !run.tags.some(tag => kindOf(tag) === 'ins')).map(({ at, end }) => wordsIn(paragraph.slice(at, end))).join('')
 const OWN_CHANGES = /<w:pPrChange [^]*<\/w:pPrChange>/, FORMER = /<w:rPrChange [^]*<\/w:rPrChange>/
 /** The changes at the end of a paragraph, from its properties; the engine writes them after the other run properties. */
 const endMarks = properties => properties.replace(OWN_CHANGES, '').replace(FORMER, '').match(/<w:rPr>[^]*<\/w:rPr>/)?.[0].match(/<w:(?:ins|del|moveFrom|moveTo) [^>]*>/g) || []
@@ -329,7 +338,7 @@ function wordsOf(row) {
 function outline(xml) {
   const lists = [[], [], []], open = [], rows = [], within = []
   let fallback = 0
-  for (const m of xml.matchAll(/<w:p(?: [^>]*)?>|<\/w:p>|<w:(?:t|delText)(?: [^>]*)?>([^<]*)|<(\/?)(w:tr|w:txbxContent|mc:Fallback)(?: [^>]*)?>/g)) {
+  for (const m of xml.matchAll(/<w:p(?=[ />])[^>]*>|<\/w:p>|<w:(?:t|delText)(?: [^>]*)?>([^<]*)|<(\/?)(w:tr|w:txbxContent|mc:Fallback)(?: [^>]*)?>/g)) {
     const [tag, words, close, name] = m
     if (words !== undefined) { if (open.length) open.at(-1).key += words }
     else if (name === 'mc:Fallback') fallback += close ? -1 : 1
@@ -360,8 +369,8 @@ function outline(xml) {
 }
 
 /** What the paragraph ends and the rows of an opened file say, or null when they say nothing the engine loses. */
-function marksOf(xml) {
-  if (!/<w:(?:ins|del|moveFrom|moveTo) /.test(xml)) return null
+function marksOf(xml, always = false) {
+  if (!always && !/<w:(?:ins|del|moveFrom|moveTo) /.test(xml)) return null
   const { lists, rows } = outline(xml)
   let some = false
   for (const paragraph of lists.flat()) {
@@ -375,37 +384,46 @@ function marksOf(xml) {
     const lost = !!next || properties.replace(OWN_CHANGES, '').includes('<w:sectPr')
     if (!tags.length || !lost && !paragraph.empty && new Set(tags.map(kindOf)).size < 2) continue
     some = true
-    Object.assign(paragraph, { lost, said: tags.map(tag => [tag, stretches(xml.slice(start, end), sameChange(tag)), wordsUnder(xml.slice(start, end), sameChange(tag))]) })
+    Object.assign(paragraph, { lost, said: tags.map(tag => {
+      const own = xml.slice(start, end), change = sameChange(tag)
+      return { tag, count: stretches(own, change), had: wordsUnder(own, change), last: lastStretch(own, change), settled: settledWords(own) }
+    }) })
   }
   for (const row of rows) {
     Object.assign(row, wordsOf(xml.slice(row.start, row.end)), { tags: rowMarks(xml.slice(...rowProperties(xml, row.start))) })
     some ||= row.tags.length > 0
   }
-  return some ? { lists, changes: changesIn(xml) } : null
+  return some || always ? { lists, changes: changesIn(xml), some } : null
 }
+
+const lettersOf = ({ key }) => key.slice(key.indexOf('|') + 1)
 
 /**
  * Pairs the paragraphs of the opened file with those of its export: by what they say, in order ('same'), and one in
  * between two pairs by its place: alone there ('same'), one of as many as there were ('place'), or the last of more
- * ('more') or of fewer ('end'). Whichever of several equal ones could be meant is left out, and goes to `loose` with those it could be.
+ * ('more') or of fewer ('end'). Whichever of several equal ones could be meant is left out, and goes to `loose` with those it could be: none when it is gone.
  * One that the engine added only to end a section, after the empty paragraph that ended it, goes to `split`.
  */
 function paired(from, to, split = [], loose = []) {
   const pairs = [], gaps = [[0, from.length, 0, to.length]]
   while (gaps.length) {
     let [a, aEnd, b, bEnd] = gaps.pop()
-    if (a >= aEnd || b >= bEnd) continue
-    // Said once on both sides, and in the same order.
-    const seen = new Map(), note = (list, i, side) => { const at = seen.get(list[i].key) || [[], []]; at[side].push(i); seen.set(list[i].key, at) }
-    for (let i = a; i < aEnd; i++) note(from, i, 0)
-    for (let i = b; i < bEnd; i++) note(to, i, 1)
-    const chains = []
-    for (const [mine, its] of seen.values()) {
-      if (mine.length !== 1 || its.length !== 1) continue
-      let low = 0, high = chains.length
-      while (low < high) { const mid = (low + high) >> 1; if (chains[mid].at < its[0]) low = mid + 1; else high = mid }
-      chains[low] = { i: mine[0], at: its[0], before: chains[low - 1] }
+    if (a >= aEnd || b >= bEnd) { loose.push(...from.slice(a, aEnd).map(one => [one, []])); continue }
+    // Said once on both sides, and in the same order: with the same next to it, or else with something put in after it.
+    const once = said => {
+      const seen = new Map(), chains = [], note = (list, i, side) => { const key = said(list[i]), at = seen.get(key) || [[], []]; at[side].push(i); if (key) seen.set(key, at) }
+      for (let i = a; i < aEnd; i++) note(from, i, 0)
+      for (let i = b; i < bEnd; i++) note(to, i, 1)
+      for (const [mine, its] of seen.values()) {
+        if (mine.length !== 1 || its.length !== 1) continue
+        let low = 0, high = chains.length
+        while (low < high) { const mid = (low + high) >> 1; if (chains[mid].at < its[0]) low = mid + 1; else high = mid }
+        chains[low] = { i: mine[0], at: its[0], before: chains[low - 1] }
+      }
+      return chains
     }
+    let chains = once(one => one.key)
+    if (!chains.length) chains = once(lettersOf)
     if (chains.length) {
       for (let link = chains.at(-1); link; link = link.before) {
         pairs.push([from[link.i], to[link.at], 'same'])
@@ -451,9 +469,10 @@ function paired(from, to, split = [], loose = []) {
 
 /** Gives the end of a section back to the empty paragraph before the one the engine wrote for it. */
 function joinBreaks(xml, split) {
-  return applied(xml, split.flatMap(([{ start }, { start: from, end: to }]) => {
+  return applied(xml, split.flatMap(([{ start, end: closed }, { start: from, end: to }]) => {
     const inside = tagEnd(xml, start), end = propertiesEnd(xml, start, 'w:pPr')
     const section = xml.slice(tagEnd(xml, from) + '<w:pPr>'.length, to - '</w:pPr>'.length), removed = [from, to + '</w:p>'.length, '']
+    if (closed < 0) return [[start, inside, xml.slice(start, inside).replace(/ ?\/>$/, '>') + '<w:pPr>' + section + '</w:pPr></w:p>'], removed]
     if (end <= inside || xml.startsWith('<w:pPr/>', inside)) return [[inside, Math.max(inside, end), '<w:pPr>' + section + '</w:pPr>'], removed]
     const own = xml.slice(inside, end).replace(OWN_CHANGES, part => GONE.repeat(part.length)), rPr = own.lastIndexOf('</w:rPr>')
     const at = inside + (rPr >= 0 ? rPr + '</w:rPr>'.length : own.search(new RegExp(GONE + '|</w:pPr>$')))
@@ -472,16 +491,26 @@ function partOf(some, all) {
  * Puts back what the export does not say of the paragraph ends and rows of the opened file, only where the changes they
  * had are still there. Nothing is added to the text for it: a bookmark in deleted text is renamed or copied by the engine.
  * `tell` gets how many of them it had to leave out although their changes may still be there: the save must not pass
- * for complete then, and the count of all changes alone does not show it once others were made.
+ * for complete then, and the count of all changes alone does not show it once others were made. And how many went for
+ * certain with the change they belong to, accepted, rejected or taken out: the editor never knew of those marks.
  */
 function restoreMarks(xml, { lists, changes }, nth = 0, tell = () => {}) {
   const now = outline(xml), left = changesIn(xml), open = !changes.size || [...changes].some(change => left.has(change))
-  const split = [], loose = [], pairs = lists.flatMap((list, i) => paired(i === 2 && !list.length ? lists[1] : list, now.lists[i], split, loose))
+  const split = [], loose = [], pairs = [], copied = new Set()
+  lists.forEach((list, i) => {
+    // A box written for older programs only: the engine writes both, and each gets the marks.
+    const both = i === 2 && !list.length && now.lists[2].length > 0, nearby = []
+    for (const pair of paired(both ? lists[1] : list, now.lists[i], split, nearby)) { pairs.push(pair); if (both) copied.add(pair) }
+    for (const one of nearby) { loose.push(one); if (both) copied.add(one) }
+  })
   if (split.length) return restoreMarks(joinBreaks(xml, split), { lists, changes }, nth, tell)
-  const edits = [], rows = new Map()
-  let id = REVISION_ID + 9000000 + nth * 300000, missed = 0
+  const edits = [], rows = new Map(), copies = new Map(), unsure = new Map()
+  let id = REVISION_ID + 9000000 + nth * 300000, missed = 0, settled = 0
   const numbered = tag => tag.replace(/ w:id="[^"]*"/, () => ' w:id="' + id++ + '"').replace(/\/?>$/, '/>')
-  for (const [{ row }, its, how] of pairs) if (row?.tags.length && its.row && how !== 'end') (rows.get(row) || rows.set(row, new Set()).get(row)).add(its.row)
+  for (const pair of pairs) {
+    const [{ row }, its, how] = pair, into = how === 'end' ? unsure : copied.has(pair) ? copies : rows
+    if (row?.tags.length && its.row) (into.get(row) || into.set(row, new Set()).get(row)).add(its.row)
+  }
   const wordsNow = row => (row.under ? row : Object.assign(row, wordsOf(xml.slice(row.start, row.end))))
   /** An end without words of its own in its change follows those of its row in that change, or else those of the file. */
   const stands = (change, row, its) => {
@@ -489,27 +518,54 @@ function restoreMarks(xml, { lists, changes }, nth = 0, tell = () => {}) {
     return keys.length ? !!its && keys.every(key => wordsNow(its).under.has(key)) : changes.has(change) ? left.has(change) : open
   }
   const words = p => (p.words ??= p.end < 0 ? '' : xml.slice(p.start, p.end))
+  const under = (its, { tag }) => wordsUnder(words(its), sameChange(tag))
   /** Whether a paragraph still holds all that the opened one had in a change; `count` 0: it had nothing in it. */
-  const holds = (its, [tag, count, had]) => count > 0 && stretches(words(its), sameChange(tag)) >= count && wordsUnder(words(its), sameChange(tag)) === had
-  for (const [{ said = [], former, kinds, lost: gone, next, row, key }, its, how] of pairs) {
+  const holds = (its, one) => one.count > 0 && stretches(words(its), sameChange(one.tag)) >= one.count && under(its, one) === one.had
+  const ended = (its, one) => one.last !== null && lastStretch(words(its), sameChange(one.tag)) === one.last
+  /** Whether what the end of a paragraph belonged to, the last stretch of its change, is no longer in this one. */
+  const without = (its, one) => one.last ? partOf(under(its, one), one.had.slice(0, one.had.length - one.last.length))
+    : !left.has(sameChange(one.tag)) || one.count > 0 && !stretches(words(its), sameChange(one.tag))
+  const unmarkedNow = (its, { tag }) => its.end >= 0 && !endMarks(xml.slice(tagEnd(xml, its.start), propertiesEnd(xml, its.start, 'w:pPr'))).some(other => kindOf(other) === kindOf(tag))
+  const taken = new Set(pairs.filter(([one, its, how]) => how === 'same' && lettersOf(one) === lettersOf(its)).map(([, its]) => its)), everywhere = now.lists.flat()
+  /** Whether a paragraph that is none of the others may be this one, moved to another place without its mark. */
+  const moved = (paragraph, one) => {
+    const letters = lettersOf(paragraph)
+    return !!letters && everywhere.some(its => !taken.has(its) && lettersOf(its) === letters && (one.count ? holds(its, one) : true) && unmarkedNow(its, one))
+  }
+  for (const pair of pairs) {
+    const [paragraph, its, how] = pair, { said = [], former, kinds, lost: gone, next, row, empty } = paragraph
     const { start, end, next: nextNow, bare } = its, lost = gone || bare
     if (!said.length && !former || !lost && !former && said.length < 2) continue
     const inside = tagEnd(xml, start), after = end < 0 ? inside : propertiesEnd(xml, start, 'w:pPr'), properties = after > inside ? xml.slice(inside, after) : ''
     const there = endMarks(properties).map(kindOf)
     // Split since then, the last part ends as the whole did; joined to another one, or one of several, it must say the same.
-    const text = its.key.slice(its.key.indexOf('|') + 1), tail = !!text && text !== key && key.endsWith(text)
+    const text = lettersOf(its), whole = lettersOf(paragraph), tail = !!text && text !== whole && whole.endsWith(text)
+    // An empty one may hold a character of ours, in its change as long as that is there.
+    const stillStands = ({ tag }) => empty && words(its).includes(FILL) ? stretches(words(its), sameChange(tag)) > 0 : stands(sameChange(tag), row, its.row)
     const same = one => {
-      const [tag, count, had] = one, change = sameChange(tag)
-      if (!count) return how === 'same' && (lost ? stands(change, row, its.row) : there.includes('del'))
-      if (stretches(words(its), change) < (tail ? 1 : count)) return false
-      const has = wordsUnder(words(its), change)
+      const { tag, count, had, settled: before } = one, change = sameChange(tag)
+      if (!count) {
+        if (how !== 'same' || !lost) return how === 'same' && there.includes('del')
+        // Words put in or taken out leave it the same paragraph; others in their place do not.
+        const is = settledWords(words(its))
+        return stillStands(one) && (before && is ? partOf(is, before) || partOf(before, is) : is === before)
+      }
+      const has = under(its, one), last = ended(its, one)
+      if (stretches(words(its), change) < (tail ? 1 : count) && !last || has !== had && !tail && one.last !== null && !last) return false
       return how === 'same' ? !had || !!has && partOf(has, had) : how === 'end' || tail ? tail && had.endsWith(has) : has === had
     }
+    // Something else follows by now: only one that says and ends all the same is still sure to be this one.
+    const sure = one => next === nextNow || how === 'same' && !!text && text === whole && (!one.count || ended(its, one))
     // Elsewhere the engine keeps the deletion, so a paragraph without it has had it rejected.
-    const missing = said.filter(([tag]) => !there.includes(kindOf(tag))), ends = end < 0 || next !== nextNow ? [] : missing.filter(same)
-    if (lost) missed += missing.filter(one => !ends.includes(one) && holds(its, one)).length
-    const own = properties.replace(OWN_CHANGES, part => GONE.repeat(part.length)), back = ends.map(([tag]) => numbered(tag)).join('')
-    const old = former && how === 'same' && next === nextNow && !own.includes('<w:rPrChange ') && kinds.every(kind => there.includes(kind) || ends.some(([tag]) => kindOf(tag) === kind))
+    const missing = said.filter(({ tag }) => !there.includes(kindOf(tag))), put = end < 0 ? [] : missing.filter(one => sure(one) && same(one)), ends = put.map(({ tag }) => tag)
+    if (lost) for (const one of missing) {
+      if (put.includes(one)) continue
+      if (one.count ? !without(its, one) : stillStands(one)) missed++
+      else if (moved(paragraph, one)) missed++
+      else if (!copied.has(pair)) settled++
+    }
+    const own = properties.replace(OWN_CHANGES, part => GONE.repeat(part.length)), back = ends.map(numbered).join('')
+    const old = former && how === 'same' && next === nextNow && !own.includes('<w:rPrChange ') && kinds.every(kind => there.includes(kind) || ends.some(tag => kindOf(tag) === kind))
       ? former.replace(/ w:id="[^"]*"/g, () => ' w:id="' + id++ + '"') : ''
     if (!back && !old) continue
     // Schema order: in the paragraph's properties rPr, sectPr, pPrChange; in rPr an insertion, a deletion, the rest.
@@ -526,19 +582,27 @@ function restoreMarks(xml, { lists, changes }, nth = 0, tell = () => {}) {
     }
   }
   // One of several that say the same, or without a place of its own: left out, and told of when one of them has its change.
-  for (const [{ said = [], lost, key, row }, could] of loose) {
-    if (lost) missed += said.filter(one => could.some(its => its.end >= 0 && !endMarks(xml.slice(tagEnd(xml, its.start), propertiesEnd(xml, its.start, 'w:pPr'))).some(tag => kindOf(tag) === kindOf(one[0]))
-      && (one[1] ? holds(its, one) : its.key === key && stands(sameChange(one[0]), row, its.row)))).length
+  for (const pair of loose) {
+    const [paragraph, could] = pair, { said = [], lost, key, row } = paragraph
+    if (lost) for (const one of said) {
+      const change = sameChange(one.tag)
+      if (could.some(its => unmarkedNow(its, one) && (one.count ? holds(its, one) : its.key === key && stands(change, row, its.row))) || moved(paragraph, one)) missed++
+      else if (!copied.has(pair) && (could.length ? !left.has(change) || one.count > 0 && !could.some(its => stretches(words(its), change)) : true)) settled++
+    }
   }
   // A row: the engine loses the mark, or gives it the author of the first cell. Only for a row with every word in its place.
-  for (const row of lists.flat().map(p => p.row).filter((row, i, all) => row?.tags.length && all.indexOf(row) === i)) {
-    const could = rows.get(row) || new Set(loose.filter(([p]) => p.row === row).flatMap(([, its]) => its.map(p => p.row).filter(Boolean)))
+  const marked = [...new Set(lists.flat().map(p => p.row).filter(row => row?.tags.length))]
+  for (const [row, into] of [...marked.map(row => [row, rows]), ...[...copies.keys()].map(row => [row, copies])]) {
+    const could = into.get(row) || new Set(loose.filter(one => one[0].row === row && copied.has(one) === (into === copies)).flatMap(([, its]) => its.map(p => p.row).filter(Boolean)).concat(...(unsure.get(row) || [])))
     const [its] = could, missingIn = its => row.tags.filter(tag => !rowMarks(xml.slice(...rowProperties(xml, its.start))).some(other => sameChange(other) === sameChange(tag)))
     const intact = its => wordsNow(its).words === row.words && row.tags.every(tag => [...row.under].some(key => key.split('\n').includes(sameChange(tag))) || stands(sameChange(tag)))
-    if (!rows.has(row) || could.size > 1 || !intact(its)) {
-      // Something of its change is still there, in one of the rows it may be now.
+    if (!into.has(row) || could.size > 1 || !intact(its)) {
+      // Something of its change is still there, in one of the rows it may be now, or in one that says the same elsewhere.
       const still = its => missingIn(its).filter(tag => (row.under.size ? [...wordsNow(its).under].some(key => key.split('\n').includes(sameChange(tag))) : wordsNow(its).words === row.words && stands(sameChange(tag)))).length
-      missed += Math.max(0, ...[...could].map(still))
+      const others = could.size || !left.size ? [] : now.rows.filter(other => wordsNow(other).words === row.words && ![...rows.values()].some(set => set.has(other)))
+      const lost = Math.max(0, ...[...could, ...others].map(still))
+      missed += lost
+      if (!lost && into === rows) settled += Math.min(row.tags.length, ...[...could].map(its => missingIn(its).length))
       continue
     }
     const [from, to] = rowProperties(xml, its.start), properties = xml.slice(from, to), there = rowMarks(properties), missing = missingIn(its)
@@ -551,26 +615,29 @@ function restoreMarks(xml, { lists, changes }, nth = 0, tell = () => {}) {
     const inner = properties.replace(/^<w:trPr ?\/>$|^<w:trPr>|<\/w:trPr>$/g, ''), former = inner.indexOf('<w:trPrChange'), own = former < 0 ? inner : inner.slice(0, former)
     edits.push([from, to, '<w:trPr>' + own.replace(/<w:(ins|del) [^>]*(?:\/>|><\/w:\1>)/g, '') + text('ins') + text('del') + inner.slice(own.length) + '</w:trPr>'])
   }
-  tell(missed)
+  tell(missed, settled)
   return applied(xml, edits.sort((a, b) => a[0] - b[0]))
 }
 
 /** How many marks of an opened part the engine may lose, only those whose change is in `left` when that is given. */
 const marksCount = ({ lists }, left) => {
   const paragraphs = lists.flat(), rows = new Set(paragraphs.map(p => p.row).filter(Boolean))
-  return [...paragraphs.flatMap(p => p.lost ? p.said.map(([tag]) => tag) : []), ...[...rows].flatMap(row => row.tags)].filter(tag => !left || left.has(sameChange(tag))).length
+  return [...paragraphs.flatMap(p => p.lost ? p.said.map(({ tag }) => tag) : []), ...[...rows].flatMap(row => row.tags)].filter(tag => !left || left.has(sameChange(tag))).length
 }
 /**
  * The marks that belong to an exported part. The engine names headers and footers anew and writes one for each section,
- * so such a part must say what one of the opened file says from end to end; two of those with other marks leave it open.
+ * so such a part must say what one of the opened file says from end to end. Of two of those with other marks it is the one
+ * with the same changes in its text, and with both alike it is left open: null.
  */
 function marksFor(name, xml, marks) {
   const kind = partOfFile(name)
   if (kind !== 'header') return marks.filter(one => one.part === kind)
   const saying = ({ lists }) => lists.map(list => list.map(p => p.key).join('\n')).join('\n\n')
-  const marked = ({ lists }) => JSON.stringify(lists.map(list => list.map(p => [p.said?.map(([tag]) => sameChange(tag)), p.row?.tags.map(sameChange)])))
-  const own = marks.some(one => one.part === kind) && saying(outline(xml)), could = marks.filter(one => one.part === kind && saying(one) === own)
-  return could.every(one => marked(one) === marked(could[0])) ? could.slice(0, 1) : []
+  const marked = ({ lists }) => JSON.stringify(lists.map(list => list.map(p => [p.said?.map(({ tag }) => sameChange(tag)), p.row?.tags.map(sameChange)])))
+  const headers = marks.filter(one => one.part === kind), own = headers.length && saying(outline(xml)), said = headers.filter(one => saying(one) === own)
+  const alike = could => could.every(one => marked(one) === marked(could[0])), changes = [...changesIn(xml)].sort().join('\n')
+  const could = alike(said) ? said : said.filter(one => [...one.changes].sort().join('\n') === changes)
+  return !headers.length ? [] : could.length && alike(could) ? could.slice(0, 1) : null
 }
 const partOfFile = name => name.match(/(document|footnotes|endnotes)\.xml$/)?.[1] || 'header'
 
@@ -973,8 +1040,8 @@ export async function shapeForEngine(source) {
     }
     // Read with the characters fillEnds puts in, so that an empty paragraph can be told from one whose change was accepted.
     const noteMarks = (part, name) => {
-      const own = marksOf(fillEnds(part))
-      if (own) marks.push({ ...own, part: partOfFile(name) })
+      const kind = partOfFile(name), own = marksOf(fillEnds(part), kind === 'header')
+      if (own) marks.push({ ...own, part: kind })
       if (EMPTY_CELLS.test(part) && !part.includes(JOINER)) joined = true
     }
     noteMarks(xml, DOCUMENT)
@@ -999,6 +1066,8 @@ export async function shapeForEngine(source) {
       }
       text.set(id, done.get(name))
     }
+    // One without marks matters only beside one that has some: it may say the same.
+    if (!marks.some(one => one.part === 'header' && one.some)) marks.splice(0, Infinity, ...marks.filter(one => one.part !== 'header'))
     const formatted = xml.includes('<w:pPrChange')
     let next = xml
     if (/<w:(?:footnote|endnote)Reference\s/.test(next)) {
@@ -1051,13 +1120,14 @@ async function hasParagraphChanges(source) {
 /**
  * The export of a document opened from shapeForEngine's bytes, with its own section starts and without added marks.
  * `revisions`: the places the export marked where it may have left a tracked change out. `changed` gets the names of the
- * parts rewritten; `tell` the number of marks of paragraph ends and rows that could not be put back for certain, and is not
- * called when there is none. Throws when the added marks cannot all be taken out.
+ * parts rewritten; `tell` the number of marks of paragraph ends and rows that could not be put back for certain, and of those
+ * that went with their change, and is not called when there is none. Throws when the added marks cannot all be taken out.
  */
 export async function restoreFromEngine(exported, state, revisions = [], changed = new Set(), tell = () => {}) {
   const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size || state?.joined || state?.marks.some(one => one.part !== 'document')
   if (!all && !state?.sections.length && !state?.frames.length && !state?.marks.length && !state?.joined && !state?.mode) return exported
-  const placed = new Set(), left = new Set()
+  const headers = (state?.marks || []).filter(one => one.part === 'header')
+  const settled = new Map()
   let missed = 0
   let bytes = asBytes(exported)
   if (!isPackage(bytes)) return exported
@@ -1082,21 +1152,23 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (editable(xml)) bytes = await rewritten(bytes, name, xml, text => {
       let next = change(state?.joined ? dropJoiners(text) : text)
       if (state?.marks.length) {
-        marksFor(name, next, state.marks).forEach((marks, nth) => {
-          placed.add(marks)
+        const own = marksFor(name, next, state.marks)
+        // None of the opened headers for certain: any of them may be meant whose changes are still in it.
+        if (!own) missed += Math.max(...headers.map(marks => marksCount(marks, changesIn(next))))
+        own?.forEach((marks, nth) => {
           // Without these marks the rest of the export is still right, and none of ours is in it, so only they stay out.
-          try { next = restoreMarks(next, marks, nth, n => { missed += n }) } catch (error) {
+          try { next = restoreMarks(next, marks, nth, (left, gone) => { missed += left; settled.set(marks, Math.max(gone, settled.get(marks) || 0)) }) } catch (error) {
             console.warn('[docx-shape] tracked paragraph ends and rows left out:', error)
             missed += marksCount(marks)
           }
         })
-        if (partOfFile(name) === 'header') for (const one of changesIn(next)) left.add(one)
       }
       return state?.filled && next.includes(FILL) ? dropFill(next) : next
     }, changed)
   }
-  for (const marks of state?.marks || []) if (marks.part === 'header' && !placed.has(marks)) missed += marksCount(marks, left)
-  if (missed) tell(missed)
+  // Of a header written several times only one is counted.
+  const gone = [...settled.values()].reduce((sum, n) => sum + n, 0)
+  if (missed || gone) tell(missed, gone)
   const [name, settings] = state?.mode ? await settingsOf(bytes, read) : []
   if (name) bytes = await rewritten(bytes, name, settings, s => restoreMode(s, state.mode), changed)
   return bytes
@@ -1130,9 +1202,9 @@ export function withEngineShape({ executeCommand, dispose }) {
     // The save was checked before this: what is rewritten here is checked again, and never sent out broken or with a mark.
     const changed = new Set()
     const guard = () => import('./docxSaveGuard.js')
-    let bytes, refusal, unplaced = 0
+    let bytes, refusal, unplaced = 0, settled = 0
     try {
-      bytes = await restoreFromEngine(result.bytes, exporting, revisionMarks, changed, n => { unplaced = n })
+      bytes = await restoreFromEngine(result.bytes, exporting, revisionMarks, changed, (left, gone) => { unplaced = left; settled = gone })
       if (changed.size) refusal = await (await guard()).recheckRewritten(result, bytes, changed)
     } catch (error) {
       console.warn('[docx-shape] not saved:', error)
@@ -1140,7 +1212,7 @@ export function withEngineShape({ executeCommand, dispose }) {
     }
     if (closed || refusal) return closed ? executeCommand(action) : refusal
     // Told only of a document as it was opened: one built from several is compared with none of them when it is saved.
-    if (unplaced && exporting.own) return { ...rest, bytes, unplacedRevisions: unplaced }
+    if ((unplaced || settled) && exporting.own) return { ...rest, bytes, ...(unplaced && { unplacedRevisions: unplaced }), ...(settled && { settledRevisions: settled }) }
     return bytes === result.bytes && !revisionMarks ? result : { ...rest, bytes }
   }
   return {

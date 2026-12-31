@@ -159,7 +159,8 @@ const UNREAD = ['deleted text around a floating picture', 'deleted text left out
 /**
  * [name, file, whether the engine loses something of it when it is opened as it is, and for a file changed on the way:
  * the commands (`resolve` takes the change by its words, `resolve at the end` with the caret behind them), and the file it must then say the same as,
- * `unplaced`: marks the save must report as left out; `unread`: not read as the AI does, for the engine then loses more of it, see UNREAD]
+ * `unplaced`: marks the save must report as left out; `unread`: not read as the AI does, for the engine then loses more of it, see UNREAD;
+ * `floats`: with a table in a footnote, which the engine always writes as a floating one with an empty paragraph after it]
  */
 export const cases = async () => (await all()).map(([name, file, loses, edits, result, notes]) => [name, file, loses, edits, result, { ...notes, unread: UNREAD.includes(name) }])
 const all = async () => [
@@ -243,7 +244,7 @@ const all = async () => [
   ['paragraph ends added or deleted, last in a cell', await one(table([[INSERTED('加的一格'), DELETED('删的一格')], [p('', INS_END()), p(r('留下的') + tracked('del', d('删掉的')), DEL_END())]]) + p(r('最后一段'))), true],
   ['paragraph deleted whole, the last one of the file', await one(p(r('前文')) + DELETED('删的末段')), true],
   ['paragraphs before a table, in cells and rows, in a header, a footer and notes', await everywhere((said, number) => p(number + r(said)) + DELETED(said + '删的一段')
-    + gridOf(markedRow(DEL, PIECES('删甲', '粗甲'), DELETED('删乙')), markedRow(INS, INSERTED('加甲'), INSERTED('加乙'))) + INSERTED(said + '加的一段') + GRID() + p(r(said + '最后一段'))), true],
+    + gridOf(markedRow(DEL, PIECES('删甲', '粗甲'), DELETED('删乙')), markedRow(INS, INSERTED('加甲'), INSERTED('加乙'))) + INSERTED(said + '加的一段') + GRID() + p(r(said + '最后一段'))), true, [], undefined, { floats: true }],
   ['last paragraph deleted or added whole in a header, a footer and notes', await everywhere((said, number) => p(number + r(said)) + (said.startsWith('页') ? DELETED : INSERTED)(said + '的末段')), true],
   ['former formatting of a deleted paragraph end, the deletion in it', await one(p(tracked('del', d('删的一段')), FORMER()) + p(r('最后一段'))), true],
   ['empty deleted paragraph that ends a section before a table', await one(p('', DEL_END() + sect()) + GRID() + p(r('最后一段'))), true],

@@ -165,7 +165,7 @@ test('a paragraph end before a table is a change again only while its own change
   assert.equal(await after(x => x.replace(gone, '')), 0, 'accepted')
   assert.equal(await after(x => x.replace(gone, t('删掉的一段'))), 0, 'rejected')
   assert.equal(await after(x => x.replace(gone, gone + t('后打的字'))), 1, 'typed after it')
-  assert.equal(await after(x => x.replace(table, p(t('表没了')))), 0, 'no table any more')
+  assert.equal(await after(x => x.replace(table, p(t('表没了')))), 1, 'no table any more: the change and its end are still what they were')
   assert.equal(await after(x => x.replace(/<w:p><w:pPr>.*?<\/w:p>/, para => para + para)), 1, 'copied: only the one before the table')
   assert.equal(await after(x => x.replace('<w:rPr><w:b/></w:rPr>', '')), 1, 'without run properties')
   assert.match(await through(body, x => engine(x).replace(/<w:pPr><w:rPr><w:b\/><\/w:rPr><\/w:pPr>/, '')), /<w:p><w:pPr><w:rPr><w:del [^>]*\/><\/w:rPr><\/w:pPr><w:del /)
@@ -218,6 +218,21 @@ test('a lost paragraph end comes back last in a cell, a box, a note, a header an
   await same(kept(TAIL + cites, x => x, header, 'header1'), ['删页眉|del 乙'], ['格|ins 丙'])
   // A header that no longer says what it said is none of the opened ones for certain: nothing is put in, and that is told.
   await same(kept(TAIL + cites, x => once(x, '页', '新页'), header, 'header1'), [], [], 2)
+})
+
+test('headers that say the same: each copy gets the marks back, one changed since then is told of, another one gets none', async () => {
+  const marked = p(t('页')) + removed('删页眉', '乙'), refs = '<w:sectPr>' + ['default', 'first'].map((type, i) => `<w:headerReference w:type="${type}" r:id="header${i + 1}"/>`).join('') + '</w:sectPr>'
+  const saved = async (first, second, edit = x => x) => {
+    const { bytes, state } = await shapeForEngine(await docx(TAIL + refs, { headers: { header1: first, header2: second } }))
+    let unplaced = 0
+    const out = await write(await write(bytes, unmarked, 'header1'), x => edit(unmarked(x)), 'header2')
+    const back = await restoreFromEngine(out, state, [], undefined, n => { unplaced = n })
+    return [...await Promise.all(['header1', 'header2'].map(async name => ((await read(back, name)).match(/<w:rPr><w:del /g) || []).length)), unplaced]
+  }
+  assert.deepEqual(await saved(marked, marked), [1, 1, 0], 'the engine writes one header for several kinds of page')
+  assert.deepEqual(await saved(marked, marked, x => once(x, '页', '新页')), [1, 0, 1], 'one of the two was changed')
+  assert.deepEqual(await saved(marked, p(t('页')) + p(t('删页眉'))), [1, 0, 0], 'the other one never had a change')
+  assert.deepEqual(await saved(marked, p(t('页')) + p(wrapped('del', dt('删页眉'), '乙'))), [0, 0, 2], 'the other one has the change but not at its end: nothing is guessed')
 })
 
 test('of several paragraphs or rows that say the same only the marked one is marked again', async () => {
@@ -306,6 +321,82 @@ test('an empty tracked paragraph that ends a section stays with its change, and 
   const plain = p(t('前')) + p('', section) + removed('删') + front + TAIL
   const joined = await kept(plain, x => x.replace(/<w:p><w:pPr>(<w:sectPr>.*?<\/w:sectPr>)<\/w:pPr>/, (all, own) => `<w:p></w:p><w:p><w:pPr>${own}</w:pPr>`))
   assert.equal(joined.xml.match(/<w:p[ >]/g).length, (await read(await docx(plain))).match(/<w:p[ >]/g).length)
+})
+
+test('a change taken back in part: the end goes with the last stretch, not with one before it', async () => {
+  const first = wrapped('del', dt('删一')), last = wrapped('del', dt('删二'), '甲', 2), front = table(row(cells(p(t('格')))))
+  const body = p(t('前')) + p(first + t('中') + last, end('del')) + front + p(t('后') + wrapped('del', dt('别处删的'), '甲', 9))
+  await same(kept(body), ['删一中删二|del 甲'])
+  await same(kept(body, x => once(x, last, t('删二'))), [], [], 0, 'the last one rejected')
+  await same(kept(body, x => once(x, last, '')), [], [], 0, 'the last one accepted')
+  await same(kept(body, x => once(x, first, t('删一'))), ['删一中删二|del 甲'], [], 0, 'the first one rejected')
+  await same(kept(body, x => once(x, first, '')), ['中删二|del 甲'], [], 0, 'the first one accepted')
+})
+
+test('a paragraph with a change at its end only is not marked once it says something else, and that is told', async () => {
+  const front = table(row(cells(p(t('格'))))), other = p(t('后') + wrapped('del', dt('别处删的'), '甲', 9)), none = '<w:p><w:pPr><w:rPr></w:rPr></w:pPr>'
+  const empty = p(t('前')) + p('', end('del')) + front + other, plain = p(t('前')) + p(t('原条款'), end('del')) + front + other
+  await same(kept(empty), ['|del 甲'])
+  await same(kept(plain), ['原条款|del 甲'])
+  await same(kept(empty, x => once(x, none, none + t('新写的正常条款'))), [], [], 1, 'typed into the empty one')
+  await same(kept(plain, x => once(x, t('原条款'), t('彻底改写过'))), [], [], 1, 'other words in its place')
+  await same(kept(plain, x => once(x, t('原条款'), t('原有条款'))), ['原有条款|del 甲'], [], 0, 'a word typed into it')
+  await same(kept(empty, x => once(x, none, none + wrapped('ins', t('跟踪着打的'), '丙', 8))), ['跟踪着打的|del 甲'], [], 0, 'typed with changes tracked')
+  await same(kept(empty, x => once(x, wrapped('del', dt('别处删的'), '甲', 9), '')), [], [], 0, 'all changes accepted')
+})
+
+test('marks that went with their change are counted apart from those not put back', async () => {
+  const front = table(row(cells(p(t('格'))))), gone = wrapped('del', dt('整段')), it = p(gone, '<w:rPr></w:rPr>'), other = p(t('后') + wrapped('del', dt('别处删的'), '甲', 9))
+  const count = async (body, edit) => {
+    const { bytes, state } = await shapeForEngine(await docx(body))
+    let told = [0, 0]
+    await restoreFromEngine(await write(bytes, x => edit(unmarked(x))), state, [], undefined, (...n) => { told = n })
+    return told
+  }
+  const body = p(t('前')) + removed('整段') + front + p(t('中')) + front + other
+  assert.deepEqual(await count(body, x => x), [0, 0], 'put back')
+  assert.deepEqual(await count(body, x => once(x, it, '')), [0, 1], 'accepted')
+  assert.deepEqual(await count(body, x => once(x, it, p(''))), [0, 1], 'accepted, the empty paragraph left')
+  assert.deepEqual(await count(body, x => once(x, it, p(t('整段')))), [0, 1], 'rejected')
+  assert.deepEqual(await count(body, x => once(x, it, p(gone + t('后打的')))), [0, 0], 'typed after it')
+  assert.deepEqual(await count(p(t('首')) + body, x => once(once(x, it, ''), p(t('首')), it + p(t('首')))), [1, 0], 'moved: its change is still there, the end is not')
+  assert.deepEqual(await count(body, x => once(x, p(t('前')) + it, p(t('前') + gone))), [1, 0], 'joined to the one before')
+  const block = p(t('前')) + p('', end('del')) + front + other
+  assert.deepEqual(await count(block, x => once(x, '<w:p><w:pPr><w:rPr></w:rPr></w:pPr></w:p>', '')), [0, 1], 'an empty one taken out')
+  const first = wrapped('del', dt('删一')), second = wrapped('del', dt('删二')), rows = table(row(cells(p(first), p(second)), ['del'])) + p(t('中')) + other
+  assert.deepEqual(await count(rows, x => x.replace(/<w:tbl>.*<\/w:tbl>/, '')), [0, 1], 'the row accepted')
+  assert.deepEqual(await count(rows, x => once(once(x, first, t('删一')), second, t('删二'))), [0, 1], 'the row rejected')
+  assert.deepEqual(await count(rows, x => once(x, first, t('删一'))), [1, 0], 'half of it')
+})
+
+test('a table in a content control with nothing said of the control is a table', async () => {
+  const front = table(row(cells(p(t('格')))))
+  for (const properties of ['<w:sdtPr/>', '<w:sdtPr />', '<w:sdtPr><w:alias w:val="x"/></w:sdtPr>', '<w:sdtPr/><w:sdtEndPr/>'])
+    await same(kept(p(t('前')) + removed('控件前') + `<w:sdt>${properties}<w:sdtContent>${front}</w:sdtContent></w:sdt>` + TAIL), ['控件前|del 甲'], [], 0, properties)
+})
+
+test('a paragraph put in between the marked one and its table takes no mark, and the marked one keeps its own', async () => {
+  const front = table(row(cells(p(t('格'))))), body = p(t('前')) + removed('表前删') + front + TAIL
+  for (const more of [p(t('新加的')), p(''), p(t('新一')) + p(t('新二'))])
+    await same(kept(body, x => once(x, '<w:tbl>', more + '<w:tbl>')), ['表前删|del 甲'], [], 0, more)
+  await same(kept(body, x => once(once(x, '<w:tbl>', p(t('新加的')) + '<w:tbl>'), wrapped('del', dt('表前删')), t('表前删'))), [], [], 0, 'rejected as well')
+  // Its words are in a paragraph that cannot be the same one for certain.
+  await same(kept(body, x => once(x, '<w:tbl>', p(wrapped('del', dt('表前删'))) + '<w:tbl>')), ['表前删|del 甲'], [], 0, 'a copy: only the one before the table')
+})
+
+test('a row in a box gets its mark back in both copies that the engine writes of the box', async () => {
+  const box = p('<w:r><w:pict><v:textbox><w:txbxContent>' + table(row(cells(p(wrapped('del', dt('框行')))), ['del'])) + p(t('框')) + '</w:txbxContent></v:textbox></w:pict></w:r>')
+  const both = x => x.replace(/<w:pict>(.*?)<\/w:pict>/, '<mc:AlternateContent><mc:Choice>$1</mc:Choice><mc:Fallback><w:pict>$1</w:pict></mc:Fallback></mc:AlternateContent>')
+  await same(kept(box + TAIL), [], ['框行|del 甲'])
+  await same(kept(box + TAIL, both), [], ['框行|del 甲', '框行|del 甲'])
+})
+
+test('a section goes back to an empty paragraph written as one tag', async () => {
+  const section = '<w:sectPr><w:type w:val="continuous"/></w:sectPr>', front = table(row(cells(p(t('格')))))
+  for (const tag of ['<w:p/>', '<w:p />']) {
+    const { xml } = await kept(p(t('前')) + p('', section) + removed('删') + front + TAIL, x => x.replace(/<w:p><w:pPr>(<w:sectPr>.*?<\/w:sectPr>)<\/w:pPr>/, (all, own) => `${tag}<w:p><w:pPr>${own}</w:pPr>`))
+    assert.match(xml, /前<\/w:t><\/w:r><\/w:p><w:p><w:pPr><w:sectPr>(?:(?!<w:p>).)*<\/w:sectPr><\/w:pPr><\/w:p><w:p>(?:(?!<w:p>).)*删/, tag)
+  }
 })
 
 test('the former formatting of a tracked paragraph end keeps the changes named in it', async () => {
