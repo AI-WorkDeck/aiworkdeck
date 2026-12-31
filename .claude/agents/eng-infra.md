@@ -28,7 +28,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 **打包与更新**
 
 - `app-update.md`：补丁 overlay、完整版本退出安装、清单顺序、升级验收。红线：服务上下文必须传 `appVersion`；签名校验不能删；不得声称补丁能升级旧壳；带 `--updated` 的卸载不删更新目录；隔离实例不更新；`quitAndInstall` 后仍要监听安装错误；helper 握手超时先结束它再清理；完整安装器清单 URL 用发布资产名（空格换成点号）。
-- `signing.md`：macOS 签名公证、Windows 代码签名、安装器挑签名身份。红线：`APPLE_API_KEY` 是文件路径，三个变量全有或全无，解码必须包在非空判断里；普通 PR 与 fork PR 不签名；签名后必须回读 Valid 且有时间戳；不把 `InvalidConfigurationError` 误判成口令失效而轮换 secrets；ARM64 壳那一步必须在签名环境变量生效之后跑。
+- `signing.md`：macOS 签名公证、Windows 代码签名、安装器挑签名身份。红线：`APPLE_API_KEY` 是文件路径，三个变量全有或全无，解码必须包在非空判断里；普通 PR 与 fork PR 不签名；签名后必须回读 Valid 且有时间戳；不把 `InvalidConfigurationError` 误判成口令失效而轮换 secrets；ARM64 壳那一步必须在签名环境变量生效之后跑；启动随包 Python 必须带 `PYTHONDONTWRITEBYTECODE=1`，用 `-I` 时另加 `-B`。
 - `mac-dmg.md`：DMG 压缩、安装窗口视觉、`dmg-builder` 补丁。红线：换压缩格式后必须挂载逐文件核对并验签名公证；改图标落位要同步改 HTML；升级 electron-builder 后补丁报「结构已变」不许盲目跳过。
 - `windows-installer.md`：NSIS 一键安装界面、位图管线、磁盘空间闸、首装门、缺依赖验收。改 `build/win` 或 `installer.nsh` 前必读。红线：位图用 `magick` 出，不用 sips；nsDialogs 回调里不用 `Quit`；自己掌握页序的调用方用原子宏；用例必须复刻 electron-builder 的页序；透明热区带 `WS_EX_TRANSPARENT`；体积不手抄常量；取不到可用空间一律放行；未知模板结构必须失败；软件开着时装或注销都先让后端关库（6.5.8），`session-end` 里只能同步等。
 - `installer-slimming.md`：安装包瘦身的各处裁剪。红线：不引回 `javacv-platform` 聚合体；`lzma` 不加 `/SOLID`；`testing/` 与 `dist-info/RECORD` 不能删。
