@@ -181,6 +181,16 @@ try {
     assert.ok(after.body.words.startsWith('共五页'), after.body.words)
   })
 
+  await check('a condition that cannot travel, taken apart by the engine: a copy, and no save', async () => {
+    const cell = x => `<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${p(x)}</w:tc>`
+    const over = `<w:tbl><w:tblPr><w:tblW w:w="8000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid><w:tr>`
+      + cell(mark('begin') + code(' IF ') + page + code(' = 1 "甲')) + cell(code('乙" "丙" ') + mark('separate') + text('甲') + mark('end')) + '</w:tr></w:tbl>'
+    await open(await docx(over + OTHER))
+    const answer = await relay.executeCommand('export_document', { name: 'a.docx', fileType: 'docx' })
+    assert.equal(answer.success, false)
+    assert.ok(answer.copy?.length)
+  })
+
   // ---- Indents ----
   const LEFT = 'w:leftChars="0"', FIRST = 'w:firstLineChars="0"', BOTH = 'w:leftChars="0" w:left="0" w:firstLineChars="0" w:firstLine="0"'
   const indented = () => docx(styled('甲段按样式', '') + styled('乙段没有左缩进', LEFT) + styled('丙段没有首行缩进', FIRST) + styled('丁段两种都写', BOTH) + styled('', LEFT) + styled('戊段样式里就没有', '', 'A2') + OTHER)
