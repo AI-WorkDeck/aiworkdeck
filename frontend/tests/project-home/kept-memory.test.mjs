@@ -113,11 +113,50 @@ test('changed elsewhere: it says so, keeps the words written here, and trying ag
   p.close()
 })
 
-test('a change to a line for all matters that is about this one: it comes here and says why', async () => {
-  const p = await open({ answers: { edit: ({ text }) => ({ line: { ...B, space: 'project', revision: 1, text }, here: true }) } })
+// 个人笔记里写进了本案的人和事：不移走，先问；默认（有焦点、回车按到的）是留在个人笔记，Esc、×、点别处也都是留下
+const askingEdit = { edit: ({ text }) => ({ line: { ...B, revision: 5, text }, here: false, askMove: true }), move: (d) => ({ line: { ...B, space: 'project', revision: 1, text: '给青砚的函用“贵公司”' }, here: false }) }
+const ask = (p) => p.line('b1.md').querySelector('[data-kept-ask]')
+const moves = (p) => p.calls.filter((c) => c[0] === 'move')
+
+test('a personal line that now names this matter stays personal and asks; the default, focused button keeps it', async () => {
+  const p = await open({ answers: askingEdit })
+  const t = p.write('b1.md', '给青砚的函用“贵公司”')
+  t.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await tick()
+  assert.deepEqual(p.order(), ['本案', A.text, '所有案件', '给青砚的函用“贵公司”', OLD.text], 'still with the personal lines')
+  assert.equal(ask(p).getAttribute('role'), 'alertdialog')
+  assert.match(ask(p).textContent, /移到项目笔记后，项目成员都能看到/)
+  const stay = document.activeElement
+  assert.equal(stay.textContent.trim(), zhChat.keptStayPersonal, 'Enter lands on 留在个人笔记')
+  stay.click(); await tick() // 回车按的就是有焦点的这个
+  assert.equal(ask(p), null)
+  assert.deepEqual(moves(p), [])
+  assert.equal(p.order()[3], '给青砚的函用“贵公司”')
+  p.close()
+})
+
+test('Escape, the close button and clicking elsewhere all keep it personal', async () => {
+  for (const close of [
+    (p) => ask(p).dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })),
+    (p) => p.button('b1.md', '×').click(),
+    (p) => p.line('a1.md').querySelector('textarea').dispatchEvent(new window.Event('pointerdown', { bubbles: true })),
+  ]) {
+    const p = await open({ answers: askingEdit })
+    p.write('b1.md', '给青砚的函用“贵公司”').blur(); await tick()
+    assert.ok(ask(p))
+    close(p); await tick()
+    assert.equal(ask(p), null)
+    assert.deepEqual(moves(p), [])
+    assert.deepEqual(p.order(), ['本案', A.text, '所有案件', '给青砚的函用“贵公司”', OLD.text])
+    p.close()
+  }
+})
+
+test('only when the lawyer chooses 移到项目笔记 does it move to this matter', async () => {
+  const p = await open({ answers: askingEdit })
   p.write('b1.md', '给青砚的函用“贵公司”').blur(); await tick()
+  p.button('b1.md', zhChat.keptMoveToProject).click(); await tick()
+  assert.deepEqual(moves(p).map((c) => [c[1].space, c[1].to, c[1].revision]), [['user', 'project', 5]])
   assert.deepEqual(p.order(), ['本案', '给青砚的函用“贵公司”', A.text, '所有案件', OLD.text])
-  assert.equal(p.line('b1.md').querySelector('.kept-note').textContent.trim(), zhChat.keptStays)
   p.close()
 })
 

@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.ai.keep;
 
+import com.checkba.model.entity.Project;
 import com.checkba.repository.ProjectRepository;
+import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ai.memory.document.MemoryDocumentService;
 import com.checkba.service.ai.memory.document.MemoryDocumentService.KeptPage;
 import com.checkba.service.ai.memory.document.MemoryFileView;
@@ -19,7 +21,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
-/** 「AI 记住的」那一页（dev-board#2816 第四步）：一条一句，改、删、在本案与所有案件之间挪。带着本案名称的不出本案。 */
+/** 「AI 记住的」那一页（dev-board#2816 第四步）：一条一句，改、删、在本案与所有案件之间挪。带着本案名称的不出本案；个人笔记改进了本案的名称，问过律师才挪进本案。 */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -32,6 +34,7 @@ public class KeptLinesService {
     private final MemoryDocumentService memory;
     private final KeepAskService asks;
     private final ProjectRepository projects;
+    private final ProjectMemberService members;
 
     public record Line(String space, String path, long revision, String text, LocalDateTime date, boolean writable) {}
 
@@ -41,8 +44,15 @@ public class KeptLinesService {
     /** 哪一条。text、to、date 只在改、挪、撤销删除时用。 */
     public record Target(Long projectId, String space, String path, long revision, String text, String to, LocalDateTime date) {}
 
-    /** here：这句说的是本案，所以留在（或改到）本案。 */
-    public record Changed(Line line, boolean here) {}
+    /**
+     * here：这句说的是本案，所以留在本案（挪到所有案件时）。
+     * askMove：个人笔记里新写进了本案的人和事，还在个人笔记；问律师要不要移到本案（项目成员都能看到），同意了再挪。
+     */
+    public record Changed(Line line, boolean here, boolean askMove) {
+        Changed(Line line, boolean here) {
+            this(line, here, false);
+        }
+    }
 
     public Page page(Long userId, Long projectId) {
         Long matter = matter(userId, projectId);
@@ -57,13 +67,12 @@ public class KeptLinesService {
         String text = target.text() == null ? "" : target.text().replaceAll("\\s+", " ").strip();
         if (text.isEmpty() || text.length() > Math.max(KeepAskService.MAX_LINE, old.text().length())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         if (text.equals(old.text())) return new Changed(line(old), false);
-        // 新写进来的本案的人和事不带到别的案件；原来就有的是律师自己放的，不动
-        if (matter != null && ALL.equals(old.scope()) && onlyHere(userId, matter, text, old.text())) {
-            Optional<String> here = writable(userId, matter, HERE);
-            if (here.isEmpty()) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-            return new Changed(line(old, HERE, memory.moveKept(userId, old, here.get(), "# " + text + "\n", null), text), true);
-        }
-        return new Changed(line(old, old.scope(), memory.write(userId, old.spaceId(), old.path(), "# " + text + "\n", old.revision()), text), false);
+        Line now = line(old, old.scope(), memory.write(userId, old.spaceId(), old.path(), "# " + text + "\n", old.revision()), text);
+        // 个人笔记里新写进本案的人和事：留在个人笔记，不自动移到本案（项目成员都能看到）。问律师，同意了再由「只用在本案」挪过去。
+        // 只有自己一个人的案件不问：没人看得到，问了只是多一步；它留在个人笔记，以后加了人也不会被看到。
+        boolean ask = matter != null && ALL.equals(old.scope()) && othersIn(userId, matter)
+                && writable(userId, matter, HERE).isPresent() && looksHere(userId, matter, text, old.text());
+        return new Changed(now, false, ask);
     }
 
     public Changed move(Long userId, Target target) {
@@ -112,6 +121,23 @@ public class KeptLinesService {
             log.warn("The line could not be checked, it stays in the matter: {}", LogSafe.why(e));
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         }
+    }
+
+    /** 只是为了要不要问：看不成就不问，字照样改好、留在个人笔记。 */
+    private boolean looksHere(Long userId, Long matter, String text, String before) {
+        try {
+            return asks.onlyHereAsked(userId, matter, text.replaceAll("\\s+", " "), before);
+        } catch (RuntimeException e) {
+            log.warn("The line could not be checked, it stays personal and nothing is asked: {}", LogSafe.why(e));
+            return false;
+        }
+    }
+
+    /** 案件里除了自己还有别人（所有者或成员）。 */
+    private boolean othersIn(Long userId, Long matter) {
+        Long owner = projects.findById(matter).map(Project::getUserId).orElse(null);
+        return owner != null && !owner.equals(userId)
+                || members.getProjectMembers(matter).stream().anyMatch(m -> !userId.equals(m.getUserId()));
     }
 
     /** 随手对话、独立文件、助理工作区不是案件：只有「所有案件」。 */

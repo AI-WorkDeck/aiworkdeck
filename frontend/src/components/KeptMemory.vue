@@ -37,6 +37,13 @@
                 <component :is="'button'" type="button" class="kept-btn" :aria-label="named('chat.memoryDelete', row)" @click="remove(row)">{{ $t('chat.memoryDelete') }}</component>
               </span>
             </div>
+            <!-- 个人笔记里写进了本案的人和事：问一下，默认留在个人笔记；关掉、按 Esc、点别处都是留下 -->
+            <div v-if="row.ask" class="kept-ask" role="alertdialog" :aria-label="$t('chat.keptMoveAsk')" data-kept-ask @keydown.esc.stop.prevent="stay(row, true)">
+              <span class="kept-ask-text">{{ $t('chat.keptMoveAsk') }}</span>
+              <component :is="'button'" type="button" class="kept-btn" data-stay @click="stay(row, true)">{{ $t('chat.keptStayPersonal') }}</component>
+              <component :is="'button'" type="button" class="kept-btn" data-move-here @click="moveHere(row)">{{ $t('chat.keptMoveToProject') }}</component>
+              <component :is="'button'" type="button" class="kept-btn kept-ask-close" data-ask-close :aria-label="$t('chat.keptStayPersonal')" @click="stay(row, true)">×</component>
+            </div>
             <p v-if="row.note" class="kept-note" :class="{ 'is-error': row.again }" :role="row.again ? 'alert' : 'status'">
               {{ $t(row.note) }}
               <component :is="'button'" v-if="row.again" type="button" class="kept-btn" :aria-label="named('chat.memoryRetry', row)" @click="row.again()">{{ $t('chat.memoryRetry') }}</component>
@@ -86,7 +93,7 @@ const rows = computed(() => [HERE, ALL].flatMap((group) => {
 }))
 
 const keyOf = (line) => `${line.space}/${line.path}` // 挪了组也不换，才看得见它走过去
-const fresh = (project) => (line) => ({ ...line, matter: line.space === HERE ? project : null, writtenIn: project, key: keyOf(line), draft: line.text, busy: '', gone: false, note: '', again: null, held: false, lost: false })
+const fresh = (project) => (line) => ({ ...line, matter: line.space === HERE ? project : null, writtenIn: project, key: keyOf(line), draft: line.text, busy: '', gone: false, note: '', again: null, held: false, lost: false, ask: false })
 const named = (words, line) => `${t(words)} ${line.text}` // 读屏时听得出是哪一句
 
 async function load() {
@@ -201,10 +208,33 @@ function edit(line) {
     return
   }
   if (line.held) return
-  return change(line, 'edit', { text }, (answer, project) => {
+  return change(line, 'edit', { text }, async (answer, project) => {
     place(line, answer.line, project)
     if (answer.here) line.note = 'chat.keptStays'
+    if (answer.askMove && lines.value.includes(line)) {
+      line.ask = true
+      await refocus(line, '[data-stay]') // 默认是留下：回车就是留下；律师已经到别处写字了就不抢
+    }
   })
+}
+
+/** 留在个人笔记：什么都不用做。 */
+async function stay(line, back) {
+  if (!line.ask) return
+  line.ask = false
+  if (back) await refocus(line, 'textarea')
+}
+
+/** 律师同意了才挪到本案。 */
+function moveHere(line) {
+  line.ask = false
+  if (line.space === ALL) return move(line)
+}
+
+/** 点在提示外面也是留下。 */
+function outside(event) {
+  if (event.target?.closest?.('[data-kept-ask]')) return
+  for (const line of lines.value) if (line.ask) stay(line, false)
 }
 
 function cancel(line, event) {
@@ -263,8 +293,8 @@ function restore(line) {
 watch(() => props.projectId, load)
 watch(() => props.scope, (scope) => { if (scope === 'project') notes.value = true })
 watch(memoryToOpen, (wanted) => { if (wanted) { notes.value = false; load() } })
-onMounted(load)
-onBeforeUnmount(() => { closed = true; turn += 1; clearTimeout(fading) })
+onMounted(() => { document.addEventListener('pointerdown', outside, true); load() })
+onBeforeUnmount(() => { closed = true; turn += 1; clearTimeout(fading); document.removeEventListener('pointerdown', outside, true) })
 </script>
 
 <style scoped>
@@ -303,6 +333,10 @@ onBeforeUnmount(() => { closed = true; turn += 1; clearTimeout(fading) })
   .kept-line:not(:hover, :focus-within) .kept-acts { opacity: 0; }
 }
 .kept-gone { display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: 2px 14px; margin: 0; color: var(--awd-text-2); }
+.kept-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin: 4px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--awd-accent-soft); font-size: 12px; }
+.kept-ask .kept-btn { font-size: 12px; }
+.kept-ask-text { flex: 1 1 100%; color: var(--awd-text); }
+.kept-ask-close { margin-inline-start: auto; color: var(--awd-text-2); }
 .kept-note { margin: 2px 0 0; color: var(--awd-text-2); font-size: 12px; }
 .kept-note.is-error { color: var(--awd-danger-text); }
 .kept-btn {

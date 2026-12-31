@@ -112,43 +112,68 @@ class KeptLinesServiceTest {
         assertEquals("函末写明三日内回复", only().text());
     }
 
+    /** 两个人的案件：个人笔记里加进本案的名称，不自动移走；问律师，同意了才移到本案，同事才看得到。 */
     @Test
-    void theNameOfTheMatterWrittenIntoALineForAllMattersBringsItHere() {
+    void aMatterNameWrittenIntoAPersonalLineStaysPersonalUntilTheLawyerAgrees() {
+        Long colleague = aColleague();
         keep("user", "kept/b1.md", "函里不写“违约”");
         KeptLinesService.Changed changed = lines.edit(user, with(only(), "给青砚的函里不写“违约”", null));
-        assertTrue(changed.here());
-        assertEquals("project", changed.line().space());
-        assertEquals(List.of(), lines.page(user, null).lines());
+        assertFalse(changed.here());
+        assertTrue(changed.askMove(), "the lawyer is asked before it goes where the project can see it");
+        assertEquals("user", changed.line().space());
+        assertEquals("user", only().space());
+        assertEquals("给青砚的函里不写“违约”", only().text());
+        assertEquals(List.of(), lines.page(colleague, matter.getId()).lines(), "not agreed: the colleague does not see it");
+        // 同意：移到本案
+        KeptLinesService.Changed moved = lines.move(user, with(only(), null, "project"));
+        assertEquals("project", moved.line().space());
         assertEquals("project", only().space());
+        assertEquals(List.of("给青砚的函里不写“违约”"), lines.page(colleague, matter.getId()).lines().stream().map(KeptLinesService.Line::text).toList());
     }
 
     @Test
-    void aNameOrAnAmountWrittenIntoALineForAllMattersBringsItHereToo() {
+    void aNameOrAnAmountWrittenIntoAPersonalLineIsOnlyAskedAbout() {
+        aColleague();
         keep("user", "kept/b1.md", "函里不写“违约”");
         looksLike("{\"text\":\"先发给赵一看，不写“违约”\",\"names\":[\"赵一\"],\"fact\":false}");
-        assertTrue(lines.edit(user, with(only(), "先发给赵一看，不写“违约”", null)).here());
-        assertEquals("project", only().space());
+        assertTrue(lines.edit(user, with(only(), "先发给赵一看，不写“违约”", null)).askMove());
+        assertEquals("user", only().space());
         lines.delete(user, with(only(), null, null));
         keep("user", "kept/b2.md", "函里写明预付款");
-        assertTrue(lines.edit(user, with(only(), "函里写明预付款 86,000 元", null)).here());
-        assertEquals("project", only().space());
+        assertTrue(lines.edit(user, with(only(), "函里写明预付款 86,000 元", null)).askMove());
+        assertEquals("user", only().space());
         verify(model, times(1)).generate(any(ChatMessage.class));
+    }
+
+    /** 只有自己一个人的案件：不问，留在个人笔记，也不为了问去看一遍。 */
+    @Test
+    void inAMatterOfOneTheLineStaysPersonalWithoutAQuestion() {
+        keep("user", "kept/b1.md", "函里不写“违约”");
+        KeptLinesService.Changed changed = lines.edit(user, with(only(), "先发给赵一看，不写“违约”", null));
+        assertFalse(changed.askMove());
+        assertEquals("user", only().space());
+        verify(models, never()).getAuxChatModel(any(Duration.class));
     }
 
     @Test
     void whatWasInTheLineBeforeDoesNotMoveIt() {
+        aColleague();
         keep("user", "kept/b1.md", "超过 5 万元的发给赵一看");
         looksLike("{\"text\":\"超过 5 万元的先发给赵一看\",\"names\":[\"赵一\"],\"fact\":false}");
-        assertFalse(lines.edit(user, with(only(), "超过 5 万元的先发给赵一看", null)).here());
+        assertFalse(lines.edit(user, with(only(), "超过 5 万元的先发给赵一看", null)).askMove());
         assertEquals("user", only().space());
     }
 
+    /** 看不成说的是不是本案：照样改，留在个人笔记，不问。 */
     @Test
-    void aChangeThatCannotBeLookedAtIsNotMade() {
+    void aChangeThatCannotBeLookedAtIsStillMadeAndStaysPersonal() {
+        aColleague();
         keep("user", "kept/b1.md", "函里不写“违约”");
         when(model.generate(any(ChatMessage.class))).thenThrow(new IllegalStateException("no answer"));
-        assertStatus(503, () -> lines.edit(user, with(only(), "先发给赵一看", null)));
-        assertEquals("函里不写“违约”", only().text());
+        KeptLinesService.Changed changed = lines.edit(user, with(only(), "先发给赵一看", null));
+        assertFalse(changed.askMove());
+        assertEquals("先发给赵一看", only().text());
+        assertEquals("user", only().space());
         // 没开案件：没有「本案」可比，照写
         KeptLinesService.Line l = only();
         KeptLinesService.Target noMatter = new KeptLinesService.Target(null, l.space(), l.path(), l.revision(), "函里不写“违约金”", null, null);
@@ -259,6 +284,16 @@ class KeptLinesServiceTest {
         Long other = USERS.incrementAndGet();
         assertEquals(List.of(), lines.page(other, matter.getId()).lines());
         assertStatus(409, () -> lines.edit(other, with(mine, "别的字", null)));
+    }
+
+    private Long aColleague() {
+        Long colleague = USERS.incrementAndGet();
+        com.checkba.model.entity.ProjectMember member = new com.checkba.model.entity.ProjectMember();
+        member.setProjectId(matter.getId());
+        member.setUserId(colleague);
+        member.setRole("PARTICIPANT");
+        when(members.getProjectMembers(matter.getId())).thenReturn(List.of(member));
+        return colleague;
     }
 
     private KeptLinesService.Target with(KeptLinesService.Line l, String text, String to) {
