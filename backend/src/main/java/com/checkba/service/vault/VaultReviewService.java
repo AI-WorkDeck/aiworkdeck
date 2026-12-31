@@ -99,24 +99,27 @@ public class VaultReviewService {
 
     /** 首页：全部笔记及可编辑 Word 范本的分类与状态（按修改时间新到旧）。 */
     public Home home() throws IOException {
-        long chosen = vault.selectionNumber();
-        Team team = team();
-        List<NoteMeta> out = new ArrayList<>();
-        List<VaultService.Entry> entries = new ArrayList<>(vault.tree());
-        entries.sort((a, b) -> Long.compare(b.modified(), a.modified()));
-        for (VaultService.Entry e : entries) {
-            if (e.dir()) continue;
-            if (VaultLinkIndex.isNote(e.path())) {
-                try {
-                    out.add(meta(e.path(), vault.read(e.path()).content(), team));
-                } catch (IOException | RuntimeException ignored) {
-                    // 刚被删掉或读不了：这篇不上首页（左栏目录照样有）
+        for (int tried = 1; ; tried++) {
+            long chosen = vault.selectionNumber();
+            Team team = team();
+            List<NoteMeta> out = new ArrayList<>();
+            List<VaultService.Entry> entries = new ArrayList<>(vault.tree());
+            entries.sort((a, b) -> Long.compare(b.modified(), a.modified()));
+            for (VaultService.Entry e : entries) {
+                if (e.dir()) continue;
+                if (VaultLinkIndex.isNote(e.path())) {
+                    try {
+                        out.add(meta(e.path(), vault.read(e.path()).content(), team));
+                    } catch (IOException | RuntimeException ignored) {
+                        // 刚被删掉或读不了：这篇不上首页（左栏目录照样有）
+                    }
+                } else if (isWordDocument(e.path())) {
+                    out.add(wordDocMeta(e.path()));
                 }
-            } else if (isWordDocument(e.path())) {
-                out.add(wordDocMeta(e.path()));
             }
+            if (vault.isSelected(chosen)) return new Home(team, out.size(), out);
+            if (tried >= VaultService.SELECTION_TRIES) throw VaultService.changed(); // 一直在换：不再重读
         }
-        return vault.isSelected(chosen) ? new Home(team, out.size(), out) : home();
     }
 
     private static boolean isWordDocument(String path) {

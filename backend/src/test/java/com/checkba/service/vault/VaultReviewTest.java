@@ -18,6 +18,9 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
 /** 知识库方案 A（dev-board#2472）：已核 / 待核、存入人不能自核、客户名称替换、问知识库。 */
@@ -362,5 +365,83 @@ class VaultReviewTest {
         vault.teamAnswered(vault.askTeam(), new TeamAnswer("team:7", "争议解决组"), false);
         assertFalse(vault.teamAnswerOlderThan(VaultService.TEAM_REFRESH_MILLIS));
         assertTrue(vault.teamAnswerOlderThan(0));
+    }
+
+    /** Review of #2577: the website may say "you left" while the request is being prepared; the old team's notes are not sent. */
+    @Test
+    void askNeverSendsTheNotesOfATeamLeftWhileTheRequestIsPrepared() throws Exception {
+        vault.create("规矩.md", "律师函落款写律所全称。", false);
+        com.checkba.service.ai.ChatModelFactory models = mock(com.checkba.service.ai.ChatModelFactory.class);
+        Map<String, Object> left = new LinkedHashMap<>();
+        left.put("team", null);
+        left.put("invites", List.of());
+        doAnswer(call -> {
+            vault.teamAnswered(vault.askTeam(), TeamAnswer.ofAccount(left), false); // arrives between the last check and the send
+            return null;
+        }).when(models).ensurePaidAccess(1L);
+        List<String> sent = new java.util.ArrayList<>();
+        dev.langchain4j.model.chat.ChatLanguageModel model = mock(dev.langchain4j.model.chat.ChatLanguageModel.class);
+        when(model.generate(anyList())).thenAnswer(call -> {
+            sent.add(String.valueOf(call.getArgument(0, List.class)));
+            return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("{\"answer\":\"x\",\"used\":[]}"));
+        });
+        when(models.getChatModel(any(), any(java.time.Duration.class))).thenReturn(model);
+        VaultAskService asker = new VaultAskService(vault, mock(VaultKnowledgeService.class), review, VaultAiMarksTest.nothing(), models,
+                mock(com.checkba.service.ai.TokenUsageService.class), mock(com.checkba.service.ai.LocalModelCheck.class));
+
+        VaultAskService.Answer a = asker.ask(1L, "落款怎么写");
+
+        assertEquals("personal", vault.scope());
+        assertTrue(sent.stream().noneMatch(m -> m.contains("律所全称")), "the departed team's note reached the AI request: " + sent);
+        assertEquals(0, a.total(), "asked again in the knowledge base chosen now");
+    }
+
+    /** Review of #2577: a knowledge base that keeps changing is tried a few times, not until the stack runs out. */
+    @Test
+    void askGivesUpWhenTheKnowledgeBaseKeepsChanging() throws Exception {
+        vault.create("规矩.md", "律师函落款写律所全称。", false);
+        VaultService flapping = spy(vault);
+        doReturn(false).when(flapping).isSelected(anyLong());
+        List<String> sent = new java.util.ArrayList<>();
+        VaultAskService asker = new VaultAskService(flapping, mock(VaultKnowledgeService.class), review, VaultAiMarksTest.nothing(),
+                (u, sys, user) -> { sent.add(user); return "{}"; });
+        VaultService.VaultException e = assertThrows(VaultService.VaultException.class, () -> asker.ask(1L, "落款怎么写"));
+        assertEquals("vault_changed", e.code());
+        assertTrue(sent.isEmpty());
+        verify(flapping, atMost(VaultService.SELECTION_TRIES)).tree();
+    }
+
+    @Test
+    void askAnswersOnceTheKnowledgeBaseSettles() throws Exception {
+        vault.create("规矩.md", "律师函落款写律所全称。", false);
+        VaultService settling = spy(vault);
+        doReturn(false, true).when(settling).isSelected(anyLong());
+        List<String> sent = new java.util.ArrayList<>();
+        VaultAskService asker = new VaultAskService(settling, mock(VaultKnowledgeService.class), review, VaultAiMarksTest.nothing(),
+                (u, sys, user) -> { sent.add(user); return "{\"answer\":\"写全称\",\"used\":[]}"; });
+        assertEquals("写全称", asker.ask(1L, "落款怎么写").answer());
+        assertEquals(1, sent.size());
+    }
+
+    @Test
+    void homeGivesUpWhenTheKnowledgeBaseKeepsChanging() throws Exception {
+        vault.create("范本/a.md", "# a\n", false);
+        VaultService flapping = spy(vault);
+        doReturn(false).when(flapping).isSelected(anyLong());
+        VaultReviewService flappingReview = new VaultReviewService(flapping, mock(ObjectProvider.class));
+        flappingReview.setTeamForTest(new VaultReviewService.Team(true, "组", "", 3, "ADMIN", "acc-lin", "林"));
+        VaultService.VaultException e = assertThrows(VaultService.VaultException.class, flappingReview::home);
+        assertEquals("vault_changed", e.code());
+        verify(flapping, atMost(VaultService.SELECTION_TRIES)).tree();
+    }
+
+    @Test
+    void homeListsTheNotesOnceTheKnowledgeBaseSettles() throws Exception {
+        vault.create("范本/a.md", "# a\n", false);
+        VaultService settling = spy(vault);
+        doReturn(false, true).when(settling).isSelected(anyLong());
+        VaultReviewService settlingReview = new VaultReviewService(settling, mock(ObjectProvider.class));
+        settlingReview.setTeamForTest(new VaultReviewService.Team(true, "组", "", 3, "ADMIN", "acc-lin", "林"));
+        assertEquals(1, settlingReview.home().total());
     }
 }

@@ -24,6 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /**
  * 知识库首页的「问知识库」（dev-board#2472，知识库方案 A 流程一）。
@@ -52,6 +53,22 @@ public class VaultAskService {
         /** The same, but only by a model on this computer: fails when that is no longer so. */
         default String completeOnThisComputer(Long userId, String system, String user) throws Exception {
             throw new LocalModelCheck.NotLocalException();
+        }
+
+        /**
+         * Either of the above, but asks {@code stillChosen} last thing before the request leaves and sends nothing when the
+         * knowledge base the prompt was read from is no longer the chosen one (the website may say "you left" meanwhile).
+         */
+        default String complete(Long userId, String system, String user, boolean onlyHere, BooleanSupplier stillChosen) throws Exception {
+            if (!stillChosen.getAsBoolean()) throw new Changed();
+            return onlyHere ? completeOnThisComputer(userId, system, user) : complete(userId, system, user);
+        }
+    }
+
+    /** The knowledge base changed before the request left; nothing was sent. */
+    static final class Changed extends RuntimeException {
+        Changed() {
+            super(null, null, false, false);
         }
     }
 
@@ -87,12 +104,22 @@ public class VaultAskService {
                 return run(userId, system, user, true);
             }
 
+            @Override
+            public String complete(Long userId, String system, String user, boolean onlyHere, BooleanSupplier stillChosen) throws Exception {
+                return run(userId, system, user, onlyHere, stillChosen);
+            }
+
             private String run(Long userId, String system, String user, boolean onlyHere) throws Exception {
+                return run(userId, system, user, onlyHere, () -> true);
+            }
+
+            private String run(Long userId, String system, String user, boolean onlyHere, BooleanSupplier stillChosen) throws Exception {
                 models.ensurePaidAccess(userId);
                 return PlatformAiUserScope.call(userId, () -> {
                     String modelId = models.resolveMainModel();
                     Duration timeout = Duration.ofSeconds(120);
                     var model = onlyHere ? local.require(modelId, () -> models.getChatModel(modelId, timeout)) : models.getChatModel(modelId, timeout);
+                    if (!stillChosen.getAsBoolean()) throw new Changed(); // 准备请求时知识库换了：一个字也不发
                     var response = model.generate(List.of(SystemMessage.from(system), UserMessage.from(user)));
                     if (response.tokenUsage() != null) usage.recordUsage(null, userId, modelId, response.tokenUsage(), "vault-ask");
                     return response.content() == null ? "" : String.valueOf(response.content().text());
@@ -114,6 +141,19 @@ public class VaultAskService {
         if (question.isEmpty()) throw new VaultService.VaultException("invalid_request", "empty question");
         if (question.length() > 2000) question = question.substring(0, 2000);
         vault.refreshTeamInBackground();
+        for (int tried = 1; ; tried++) {
+            try {
+                Answer answer = askOnce(userId, question);
+                if (answer != null) return answer;
+            } catch (Changed e) {
+                // 发出之前知识库换了：在现在的知识库里重新选
+            }
+            if (tried >= VaultService.SELECTION_TRIES) throw VaultService.changed(); // 一直在换：不再重读
+        }
+    }
+
+    /** One try; null when the knowledge base changed while the notes were picked. */
+    private Answer askOnce(Long userId, String question) throws Exception {
         long chosen = vault.selectionNumber();
         VaultReviewService.Team team = review.lastKnownTeam();
         List<String> all = new ArrayList<>();
@@ -163,10 +203,10 @@ public class VaultAskService {
                  .append(meta.checked() ? "checked" : "pending").append("\" category=\"").append(meta.category())
                  .append("\"><![CDATA[\n").append(body.replace("]]>", "]]&gt;")).append("\n]]></note>\n");
         }
-        if (!vault.isSelected(chosen)) return ask(userId, question); // 选笔记时知识库换了：重新选，不混着用
+        if (!vault.isSelected(chosen)) return null; // 选笔记时知识库换了：重新选，不混着用
         boolean english = LangText.isEnglish();
         String user = "<question>" + question + "</question>\n<notes>\n" + notes + "</notes>";
-        String raw = usesLocalOnly ? ai.completeOnThisComputer(userId, system(english), user) : ai.complete(userId, system(english), user);
+        String raw = ai.complete(userId, system(english), user, usesLocalOnly, () -> vault.isSelected(chosen));
         JsonNode node = parse(raw);
         String answer = node == null ? raw.trim() : node.path("answer").asText("").trim();
         String missing = node == null ? "" : node.path("missing").asText("").trim();

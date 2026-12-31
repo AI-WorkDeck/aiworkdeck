@@ -62,6 +62,8 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 
 **离开团队（dev-board#2669）**：官网明确说这个账户不在本机知识库的那个团队时，范围立刻换成个人（或新团队），团队记忆、`vault_search` / `vault_read`、自动摘录与知识库问答随之不再用旧文件夹。
 - **只有一处决定属于哪个团队**：`VaultService.teamAnswered`。会带回答案的请求先 `askTeam()` 取号，晚到的旧回答丢掉（现在是个人知识库也一样）。来源：每轮取共享记忆（`VaultMemoryGateway.listSpaces`）、打开知识库、知识库首页、同步回 403、每 6 小时；知识库问答不等官网，超过 3 分钟没有回答才在后台问，下一个问题起生效。
+- **发出前再核一次**：知识库问答在真正调模型前（`VaultAskService.Ai.complete` 的 `stillChosen`）、对话摘录在第二次取回后拼进上下文前，都再核选择号；变了就不发、重新读。最多试 `VaultService.SELECTION_TRIES`（3）次，仍在变就抛 `vault_changed`（`VaultService.changed()`），对话这一轮不带知识库摘录。
+- 后台来的回答（`mayJoin=false`：共享记忆、首页、同步、定时）只管离开与换团队；同一团队改名不更新 `scopeName`（默认文件夹名取自它，不能在后台换文件夹），打开知识库（`info?refresh=true`）时才更新。
 - **只认完整的回答**（`TeamAnswer`）：团队要有有效 id 与名称；「不在团队」要明说（`team:null` 且带 `invites`，或唯一一行 `no_team` 且 `available:false`）。其余一律不改，也不记为核对过。
 - `VaultMemoryGateway.listSpaces` 只在官网没给出有效回答（离线、未连接、回包不全）或回答就是这个团队时，才用本机同步文件夹顶上团队那一行；这一轮官网明说「不在团队 / 在另一个团队」，即使旧回答被丢掉、范围还没换，也不顶上。官网（`lib/shared-memory.ts` `memorySpaces`）对已移出的账户回 `{id:null, scope:"team", available:false, reason:"no_team"}`，`GET /api/account/team` 回 `{team:null, invites:[…]}`。
 - `VaultSyncService` 两把锁：`round` 排同步与其他联网操作；`lock` 只护引擎更换与排程，不跨网络、不推送——每轮对话取本机总表与换知识库都要它。

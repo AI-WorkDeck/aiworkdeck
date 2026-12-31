@@ -130,6 +130,8 @@ public class VaultService {
     private Path root;
     /** 持 lock 修改；每次换范围或换位置加一。 */
     private volatile long selectionNumber;
+    /** How often a read is redone because the knowledge base changed while it ran, before giving up with vault_changed. */
+    static final int SELECTION_TRIES = 3;
     private String scopeKey;
     private String scopeName;
     private DirectoryWatcher watcher;
@@ -224,10 +226,14 @@ public class VaultService {
     public <T> T whileSelected(long number, Op<T> op) throws IOException {
         synchronized (lock) {
             if (number != selectionNumber) {
-                throw new VaultException("vault_changed", LangText.of("知识库刚换了，请重试", "The knowledge base has just changed; please try again"));
+                throw changed();
             }
             return op.run();
         }
+    }
+
+    static VaultException changed() {
+        return new VaultException("vault_changed", LangText.of("知识库刚换了，请重试", "The knowledge base has just changed; please try again"));
     }
 
     /** 当前 vault 根（realpath）。要同时知道它属于谁时用 {@link #teamSelection()}。 */
