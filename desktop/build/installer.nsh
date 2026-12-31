@@ -77,6 +77,37 @@ SetCompressorDictSize 32
 !include "win\awd-oneclick-ui.nsh"
 !include "win\file-associations.nsh"
 
+; dev-board#3130: installing (or uninstalling) over a running app used to kill every process in the folder at once,
+; the backend with its open database included. Ask the window to close first: that is the ordinary quit, which stops the
+; backend properly, and it also works for the version already installed. electron-builder's own check runs afterwards and
+; still ends whatever has not gone by then. Defining this macro turns off electron-builder's own two lines below.
+!include "getProcessInfo.nsh"
+Var pid
+
+!macro customCheckAppRunning
+  !insertmacro IS_POWERSHELL_AVAILABLE
+  !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
+  ${if} $R0 == 0
+    ${ifNot} ${isUpdated}
+      MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(appRunning)" /SD IDOK IDOK +2
+      Quit
+    ${endIf}
+    DetailPrint "$(appClosing)"
+    ; Without /F taskkill only posts WM_CLOSE to the app's windows.
+    nsExec::Exec `"$CmdPath" /C taskkill /IM "${APP_EXECUTABLE_FILENAME}" /FI "USERNAME eq %USERNAME%"`
+    Pop $R0
+    ; The ordinary quit gives up after 55 seconds; checking takes time too, so this is 60 seconds or a little more.
+    ${For} $R1 1 60
+      Sleep 1000
+      !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
+      ${if} $R0 != 0
+        ${ExitFor}
+      ${endIf}
+    ${Next}
+  ${endIf}
+  !insertmacro _CHECK_APP_RUNNING
+!macroend
+
 !macro customWelcomePage
   !insertmacro AWD_UI_PAGE_WELCOME
 !macroend
