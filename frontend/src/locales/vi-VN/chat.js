@@ -367,6 +367,7 @@ export default {
   "queueInstead": "Hàng đợi",
   "steerInstead": "Điều hướng ngay",
   "sendFailedDraftKept": "Gửi thất bại. Bản nháp và tệp đính kèm của bạn đã được giữ lại.",
+  "openingHint": "Đang mở cuộc trò chuyện. Hãy gửi sau khi mở xong.",
   "inboxTitle": "Tin nhắn đang chờ",
   "inboxSteer": "Điều hướng ngay",
   "inboxQueued": "Đang trong hàng đợi",

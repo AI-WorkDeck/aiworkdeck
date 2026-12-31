@@ -4,6 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { flushDirtyEditors } from '../../src/pages/project-overview/flushDirtyEditors.js'
+import { chatOpeningMethods } from '../../src/pages/project-overview/chatOpening.js'
 import { FILE_COMMANDS } from '../../src/config/commands/file.js'
 import { createLocalOpenCoordinator } from '../../src/utils/localOpenCoordinator.js'
 const read = name => readFileSync(new URL('../../src/' + name, import.meta.url), 'utf8')
@@ -22,7 +23,7 @@ function setup({ failed, workbench = true }) {
     $emit: (_event, payload) => { pending.push(vm.runMenuCommand(payload)) },
   }
   const host = {}
-  const vm = { _libreRefs: { editor }, $t: k => k, $nextTick() {} }
+  const vm = { ...chatOpeningMethods, $refs: {}, _libreRefs: { editor }, $t: k => k, $nextTick() {} }
   const methods = new Function('flushDirtyEditors', 'uni', 'confirmLeaveWithDrafts', 'leaveAttempt', 'return {' + method('leaveWorkbench', '    goAllProjects()') + method('flushBeforeLeaving', '    async deleteWorkspaceProject(') + '}')(flushDirtyEditors, uni, async () => true, () => ({}))
   for (const [name, fn] of Object.entries({ ...methods, ...new Function(menu)() })) vm[name] = fn.bind(vm)
   const runtime = new Function('uni', 'host', 'COMMAND_BY_ID', 'isEnabled', bridge + ';state.page = ' + JSON.stringify(workbench ? 'workbench' : 'project-list') + ';return { handleAction };')(uni, host, new Map(FILE_COMMANDS.map(c => [c.id, c])), () => true)

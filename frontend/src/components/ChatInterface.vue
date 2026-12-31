@@ -6,12 +6,12 @@
     <view v-if="contextFiles.length > 10 || contextFiles.some(file => file.isDir)" class="attachment-status" role="status">
       <text>{{ $t('chat.attachmentBatchHint') }}</text>
     </view>
-    <view v-if="contextProgress && isStreaming" class="attachment-status" role="status" aria-live="polite">
+    <view v-if="contextProgress && isStreaming && !conversationOpening" class="attachment-status" role="status" aria-live="polite">
       <text>{{ $t('chat.contextPreparingProgress', contextProgress) }}</text>
       <text v-if="contextProgress.name">{{ contextProgress.name }}</text>
       <button type="button" @click="handleAbort">{{ $t('chat.cancel') }}</button>
     </view>
-    <view v-if="saveWaiting && isStreaming" class="attachment-status" role="status" aria-live="polite">
+    <view v-if="saveWaiting && isStreaming && !conversationOpening" class="attachment-status" role="status" aria-live="polite">
       <text>{{ $t('chat.saveWaiting') }}</text>
     </view>
     <view v-if="importBatch" class="attachment-status" role="status" aria-live="polite">
@@ -199,7 +199,7 @@
     </view>
 
     <!-- Rollback Confirmation Dialog -->
-    <view v-awd-modal="cancelRollback" v-if="showRollbackDialog" class="awd-dialog-mask awd-scrim" style="z-index: 3100;" @tap="cancelRollback">
+    <view v-awd-modal="cancelRollback" v-if="showRollbackDialog && !conversationOpening" class="awd-dialog-mask awd-scrim" style="z-index: 3100;" @tap="cancelRollback">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header warning-header">
           <text class="awd-dialog-title warning-title">{{ rollbackResend ? $t('chat.regenerateConfirmTitle') : $t('chat.rollbackConfirmTitle') }}</text>
@@ -288,7 +288,7 @@
     </view>
 
     <!-- "Official AI this once" was approved but the cross-border consent is missing: ask here, then send the same request again -->
-    <view v-awd-modal="declineImageConsent" v-if="imageConsentDialog" class="awd-dialog-mask" style="z-index: 3250;" @tap="declineImageConsent">
+    <view v-awd-modal="declineImageConsent" v-if="imageConsentDialog && !conversationOpening" class="awd-dialog-mask" style="z-index: 3250;" @tap="declineImageConsent">
       <view class="awd-dialog" role="dialog" aria-modal="true" @tap.stop>
         <view class="awd-dialog-body">
           <CrossBorderConsentCard bare @accepted="acceptImageConsent" />
@@ -302,7 +302,7 @@
     <!-- Official AI one-time image confirmation modal for retrying missing PPT slides (INTERFACE.md §7.4) -->
     <view
       v-awd-modal="cancelOfficialImageRetry"
-      v-if="officialImageRetryDialog"
+      v-if="officialImageRetryDialog && !conversationOpening"
       class="awd-dialog-mask"
       style="z-index: 3250;"
       @tap="cancelOfficialImageRetry"
@@ -425,7 +425,7 @@
     <!-- Thinking, tools and replies stay in chronological order in the transcript.
          .message-area 是为钢琴键导航列加的定位层（dev-board#791）：滚动容器自己
          overflow 两层全裁，浮层只能挂在它外面。 -->
-    <div v-if="bubbles.length > 0 || isStreaming" class="message-area">
+    <div v-if="bubbles.length > 0 || isStreaming" class="message-area" :inert="conversationOpening">
       <div
         class="message-list"
         ref="messageList"
@@ -684,6 +684,7 @@
           </view>
           <CrossBorderConsentCard v-if="pendingModel" :key="pendingModel.id" class="composer-consent" can-switch :model-name="pendingModel.name" @accepted="usePendingModel" @use-mainland="switchToMainland" />
           <view class="input-card centered-style" :class="{ 'is-drop-target': dragActive }">
+               <text v-if="conversationOpening" class="opening-hint" role="status">{{ $t('chat.openingHint') }}</text>
                <!-- Image Thumbnails Preview (top-left) -->
                <view v-if="pastedImages.length > 0" class="input-images-preview">
                   <view v-for="(img, index) in pastedImages" :key="index" class="preview-image-item">
@@ -798,14 +799,14 @@
                     </view>
                  </view>
                  <view class="composer-actions">
-                    <view v-if="isStreaming && inputPrompt.trim()" class="follow-mode" @tap="toggleFollowUpMode">
+                    <view v-if="isStreaming && inputPrompt.trim() && !conversationOpening" class="follow-mode" @tap="toggleFollowUpMode">
                        {{ followUpMode === 'steer' ? $t('chat.followUpSteer') : $t('chat.followUpQueue') }}
                     </view>
-                    <view v-if="isStreaming && inputPrompt.trim()" class="alternate-send" @tap="handleSubmit(followUpMode === 'steer' ? 'queue' : 'steer')">
+                    <view v-if="isStreaming && inputPrompt.trim() && !conversationOpening" class="alternate-send" @tap="handleSubmit(followUpMode === 'steer' ? 'queue' : 'steer')">
                        {{ followUpMode === 'steer' ? $t('chat.queueInstead') : $t('chat.steerInstead') }}
                     </view>
-                    <button :title="$t('chat.stop')" v-if="isStreaming" type="button" class="stop-btn" :aria-label="$t('chat.stop')" @click="handleAbort"><text>■</text></button>
-                    <button :title="$t('chat.sendAria')" type="button" class="send-btn" :class="{ disabled: !inputPrompt.trim() || isUploadingPasted }" :aria-label="$t('chat.sendAria')" @click="handleSubmit(followUpMode)">
+                    <button :title="$t('chat.stop')" v-if="isStreaming && !conversationOpening" type="button" class="stop-btn" :aria-label="$t('chat.stop')" @click="handleAbort"><text>■</text></button>
+                    <button :title="$t('chat.sendAria')" type="button" class="send-btn" :class="{ disabled: !inputPrompt.trim() || isUploadingPasted || conversationOpening }" :aria-disabled="conversationOpening || null" :aria-label="$t('chat.sendAria')" @click="handleSubmit(followUpMode)">
                        <text class="send-icon">↑</text>
                     </button>
                  </view>
@@ -824,7 +825,7 @@
             唯一动作是「另起分支继续」（fork 后由宿主切到新会话并解除只读） -->
        <view v-if="externalReadOnly" class="readonly-bar">
           <text class="readonly-text">{{ $t('chat.pluginReadOnlyNotice', { source: externalReadOnly }) }}</text>
-          <view class="readonly-fork-btn" @tap="$emit('fork-conversation')">{{ $t('chat.forkToContinue') }}</view>
+          <view class="readonly-fork-btn" @tap="!conversationOpening && $emit('fork-conversation')">{{ $t('chat.forkToContinue') }}</view>
        </view>
        <template v-else>
        <!-- 任务清单进度卡已随消息流内联展示（RootBubble），不再常驻输入框上方，
@@ -834,7 +835,7 @@
        <view v-if="isStreaming && pausePending" class="link-bar">
           <text class="link-hint">{{ $t('chat.pausePending') }}</text>
        </view>
-       <view v-if="agentPaused && !isStreaming" class="continue-bar">
+       <view v-if="agentPaused && !isStreaming" class="continue-bar" :inert="conversationOpening">
           <text class="continue-hint">{{ continueHint }}</text>
           <view class="continue-btn" @tap="handleContinue">{{ $t('chat.continueRun') }}</view>
        </view>
@@ -851,7 +852,7 @@
        <!-- 长任务可控：进度条在浮窗里（BackgroundTaskIndicator），控制放在输入框上方——
             用户想停的时候手在输入区，不该先去浮窗里找按钮。
             文案只说「正在停止」：取消打不断已经发出去的调用（PPT 服务那边还会跑完）。 -->
-       <view v-if="runningTasks.length > 0" class="task-control-bar">
+       <view v-if="runningTasks.length > 0" class="task-control-bar" :inert="conversationOpening">
           <view v-for="t in runningTasks" :key="t.taskId" class="task-control-row">
              <text class="task-control-name">{{ taskTypeName(t.type) }}</text>
              <text class="task-control-msg">{{ t.message }}</text>
@@ -861,7 +862,7 @@
           </view>
        </view>
        <!-- File Changes & Token Usage Bar (dev-board#2520: hide 0-count noise) -->
-       <view v-if="modifiedFiles.length > 0 || createdFiles.length > 0 || legacyFileChanges.length > 0 || (tokenUsage && tokenUsage.totalTokens > 0)" class="status-bar-row" :class="{ 'status-bar-quiet': modifiedFiles.length === 0 && createdFiles.length === 0 && legacyFileChanges.length === 0 && !showTurnUsage }">
+       <view v-if="modifiedFiles.length > 0 || createdFiles.length > 0 || legacyFileChanges.length > 0 || (tokenUsage && tokenUsage.totalTokens > 0)" class="status-bar-row" :class="{ 'status-bar-quiet': modifiedFiles.length === 0 && createdFiles.length === 0 && legacyFileChanges.length === 0 && !showTurnUsage }" :inert="conversationOpening">
            <!-- Left: File Changes -->
            <view class="status-bar-left">
                <!-- Modified Files -->
@@ -926,6 +927,8 @@
        </view>
        <NowDoingStrip :active="isStreaming" :bubble="nowDoingBubble" :follow-latest="followLatest" />
        <AgentInbox
+         :inert="conversationOpening"
+         class="previous-chat"
          :items="pendingInbox"
          :stream-ids="inboxStreamIds"
          :run-active="inboxRunActive"
@@ -951,6 +954,7 @@
           </view>
           <CrossBorderConsentCard v-if="pendingModel" :key="pendingModel.id" class="composer-consent" can-switch :model-name="pendingModel.name" @accepted="usePendingModel" @use-mainland="switchToMainland" />
           <view class="input-card" :class="{ 'is-drop-target': dragActive }">
+           <text v-if="conversationOpening" class="opening-hint" role="status">{{ $t('chat.openingHint') }}</text>
            <!-- Image Thumbnails Preview (top-left) -->
            <view v-if="pastedImages.length > 0" class="input-images-preview">
               <view v-for="(img, index) in pastedImages" :key="index" class="preview-image-item">
@@ -1065,14 +1069,14 @@
                 </view>
              </view>
              <view class="composer-actions">
-                <view v-if="isStreaming && inputPrompt.trim()" class="follow-mode" @tap="toggleFollowUpMode">
+                <view v-if="isStreaming && inputPrompt.trim() && !conversationOpening" class="follow-mode" @tap="toggleFollowUpMode">
                    {{ followUpMode === 'steer' ? $t('chat.followUpSteer') : $t('chat.followUpQueue') }}
                 </view>
-                <view v-if="isStreaming && inputPrompt.trim()" class="alternate-send" @tap="handleSubmit(followUpMode === 'steer' ? 'queue' : 'steer')">
+                <view v-if="isStreaming && inputPrompt.trim() && !conversationOpening" class="alternate-send" @tap="handleSubmit(followUpMode === 'steer' ? 'queue' : 'steer')">
                    {{ followUpMode === 'steer' ? $t('chat.queueInstead') : $t('chat.steerInstead') }}
                 </view>
-                <button :title="$t('chat.stop')" v-if="isStreaming" type="button" class="stop-btn" :aria-label="$t('chat.stop')" @click="handleAbort"><text>■</text></button>
-                <button :title="$t('chat.sendAria')" type="button" class="send-btn" :class="{ disabled: !inputPrompt.trim() || isUploadingPasted }" :aria-label="$t('chat.sendAria')" @click="handleSubmit(followUpMode)">
+                <button :title="$t('chat.stop')" v-if="isStreaming && !conversationOpening" type="button" class="stop-btn" :aria-label="$t('chat.stop')" @click="handleAbort"><text>■</text></button>
+                <button :title="$t('chat.sendAria')" type="button" class="send-btn" :class="{ disabled: !inputPrompt.trim() || isUploadingPasted || conversationOpening }" :aria-disabled="conversationOpening || null" :aria-label="$t('chat.sendAria')" @click="handleSubmit(followUpMode)">
                    <text class="send-icon">↑</text>
                 </button>
              </view>
@@ -1085,6 +1089,8 @@
 
     <!-- Background Task Progress Indicator -->
     <BackgroundTaskIndicator
+      :inert="conversationOpening"
+      class="previous-chat"
       :backgroundTasks="backgroundTasks"
       :lastHeartbeat="lastHeartbeat"
       @dismiss="dismissBackgroundTask"
@@ -1093,13 +1099,13 @@
     <!-- 可选组件缺失（设计 §4.2）：确认前把体积、解锁什么、不装则什么不可用都说全，
          确认后卡片就地跳进度，装完自动重发原消息。下载中可「后台下载」收起卡片继续用对话
          （dev-board#581），装完是否重发见 useComponentRequired.shouldAutoResend。 -->
-    <OcrRoutingCard v-if="ocrRouteState" :key="ocrRouteState.decisionId" :state="ocrRouteState" :price="ocrPrice" @retry-price="cardPrice.load" @choose="chooseOcrRoute" @cancel="cancelOcrRoute" />
-    <OcrConsentCard v-if="ocrConsentState" :key="ocrConsentState.decisionId" :state="ocrConsentState" :price="ocrPrice" @retry-price="cardPrice.load" @choose="chooseOcrConsentChoice" @cancel="dismissOcrConsent" />
-    <view v-if="componentReadyContinue" class="chat-component-ready">
+    <OcrRoutingCard v-if="ocrRouteState" v-show="!conversationOpening" :key="ocrRouteState.decisionId" :state="ocrRouteState" :price="ocrPrice" @retry-price="cardPrice.load" @choose="chooseOcrRoute" @cancel="cancelOcrRoute" />
+    <OcrConsentCard v-if="ocrConsentState" v-show="!conversationOpening" :key="ocrConsentState.decisionId" :state="ocrConsentState" :price="ocrPrice" @retry-price="cardPrice.load" @choose="chooseOcrConsentChoice" @cancel="dismissOcrConsent" />
+    <view v-if="componentReadyContinue && !conversationOpening" class="chat-component-ready">
       <text class="ccr-text">{{ $t('components.chatReadyContinue') }}</text>
       <view class="cg-btn primary" :class="{ disabled: isStreaming }" @tap="continueComponentPending">{{ $t('components.chatReadyContinueBtn') }}</view>
     </view>
-    <view v-if="componentGateItem" class="chat-component-gate">
+    <view v-if="componentGateItem && !conversationOpening" class="chat-component-gate">
       <view class="cg-panel">
         <text class="cg-title">{{ $t('components.chatTitle') }}</text>
         <OptionalComponentCard :item="componentGateItem" :selectable="false" :busy="true" />
@@ -1353,10 +1359,8 @@ export default {
       type: Boolean,
       default: false
     },
-    /** 宿主正在换到另一条对话：眼前的内容还是上一条的 */
+    /** 宿主正在换到另一条对话：眼前的内容还是上一条的。这期间照常能打字，不发送，也停不到、续不了上一条 */
     conversationOpening: { type: Boolean, default: false },
-    /** 发送前问宿主：没有在换对话时返回 null，在换就等它，false = 没换成，这句话不发 */
-    awaitConversation: { type: Function, default: null },
     /**
      * 发消息前把当前活跃文档落盘（dev-board#793 K14 ⑤）。宿主传进来的函数，
      * 签名 `(fileId, { timeoutMs }) => Promise<boolean>`，返回 false = 没能落盘。
@@ -2803,6 +2807,7 @@ export default {
       reviewTask.choice = choice || null
       const run = ++reviewRunSeq
       const cancelled = () => run !== reviewRunSeq || !reviewTask.open
+      const askedIn = currentConversationId.value
       reviewTask.busy = true
       reviewTask.error = ''
       try {
@@ -2846,6 +2851,11 @@ export default {
         if (cancelled()) return
         if (!opened) {
           reviewTask.error = t('chat.reviewOpenFailed', { output: finalName })
+          return
+        }
+        // 等副本打开的工夫换了对话：不发进后来那条
+        if (currentConversationId.value !== askedIn) {
+          reviewTask.error = t('chat.reviewSendFailed', { output: finalName })
           return
         }
         const workflow = builtinQuickWorkflows.value.find(w => w.id === 'contract-review')
@@ -2957,6 +2967,7 @@ export default {
       if (!hit || reviewActionBusy.value || isStreaming.value) return
       const item = decisionsOf(turn.assistants[turn.assistants.length - 1].bubble).items[i]
       if (!item) return
+      const askedIn = currentConversationId.value
       reviewActionBusy.value = true
       try {
         // 采纳要改的是我方修订稿：先切过去，没切到不发
@@ -2965,6 +2976,7 @@ export default {
           uni.showToast({ title: t('chat.reviewAdoptOpenFailed', { output: hit.run.copyName }), icon: 'none' })
           return
         }
+        if (currentConversationId.value !== askedIn) return
         switchToAgentForTask()
         pendingTaskMessage.value = { prompt: adoptPrompt(t, item, hit.run.copyName), display: t('chat.reviewAdoptDisplay', { clause: item.clause }) }
         if (await handleSubmit()) {
@@ -3065,11 +3077,16 @@ export default {
     const startBatchTask = async ({ question, scope }) => {
       if (batchTask.busy || !props.projectId) return
       const seq = ++batchSeq
+      const askedIn = currentConversationId.value
       batchTask.busy = true
       batchTask.error = ''
       batchTask.question = question
       try {
         if (!(await ensureAiAccount()) || seq !== batchSeq) return
+        if (currentConversationId.value !== askedIn) {
+          batchTask.error = t('chat.batchSendFailed')
+          return
+        }
         switchToAgentForTask()
         pendingTaskMessage.value = batchMessage(t, question, scope)
         batchTask.open = false
@@ -3861,8 +3878,12 @@ export default {
       rollbackTargetId.value = null
       rollbackResend.value = false
     }
+    // 确认框问的是那一条对话里的话：换到别的对话就收掉，不能带过去
+    watch(currentConversationId, cancelRollback)
 
     const confirmRollback = async () => {
+      if (props.conversationOpening) { cancelRollback(); return }
+      const askedIn = currentConversationId.value
       const resendDecisionAssist = syncDecisionAssistPreference()
       const resendDecisionAssistOwner = decisionAssistOwner
       const openFileId = props.activeTab?.id ?? null
@@ -3911,6 +3932,13 @@ export default {
         if (locator && currentConversationId.value && needsServerRollback({ resend, source })) {
           const res = await rollbackConversation(currentConversationId.value, locator)
           archived = res && (res.archivedConversationId || (res.data && res.data.archivedConversationId))
+        }
+
+        // 等服务端的工夫换了对话：眼前已是另一条，不去截断它，也不往它里面重发
+        if (currentConversationId.value !== askedIn) {
+          cancelRollback()
+          emit('refresh-history')
+          return
         }
 
         // 2. 在前端删除bubbles（目标一起删——与后端同语义，用户接着在输入框里改了重发）
@@ -4001,18 +4029,27 @@ export default {
      * 那个 fileId 属于别的项目，后端 ToolFileGuard 会拒，用户看到的是
      * 「该附件内容暂不可读」，而他压根不知道自己带了这份东西。
      */
-    const clearAttachmentDraft = () => {
+    const clearAttachmentDraft = (before = null) => {
       cancelImport()
       importBatch.value = null
       isUploading.value = false
-      contextFiles.value = []
+      contextFiles.value = before ? contextFiles.value.filter((f) => !before.files.has(String(f.id))) : []
       carriedFileIds.value = []
-      pastedImages.value = []
+      pastedImages.value = before ? pastedImages.value.filter((image) => !before.images.has(image)) : []
       if (richInput.value) {
-        richInput.value.querySelectorAll('[data-file-id]').forEach((el) => el.remove())
+        const kept = new Set(contextFiles.value.map((f) => String(f.id)))
+        richInput.value.querySelectorAll('[data-file-id]').forEach((el) => { if (!kept.has(el.getAttribute('data-file-id'))) el.remove() })
         inputPrompt.value = richInput.value.innerText
       }
     }
+
+    // 开始换对话时已经挂着的材料属于上一条；之后才加的跟着写了一半的话走
+    let attachedBefore = null
+    watch(() => props.conversationOpening, (opening) => {
+      attachedBefore = opening
+        ? { files: new Set(contextFiles.value.map((f) => String(f.id))), images: new Set(pastedImages.value) }
+        : null
+    })
 
     const startNewChat = () => {
       dropComponentPending()
@@ -4027,25 +4064,20 @@ export default {
       emit('new-chat')
     }
 
-    // 对话还在换的时候按了发送：等换好再发，话和刚加的附件跟到新的那条；没换成就原样留着
-    let sendHeld = false
-    const conversationReady = () => {
-      const opening = props.awaitConversation?.()
-      if (!opening) return true
-      if (sendHeld || isUploadingPasted.value || isUploading.value || importScanning.value) return false
-      sendHeld = true
-      return opening.then(async (ok) => { await nextTick(); return ok }).finally(() => { sendHeld = false })
-    }
-
     const handleSubmit = async (requestedMode = 'steer') => {
+      // 对话还没打开：不发，也不留着等会儿补发。字在框里，打开后由用户自己按
+      if (props.conversationOpening) {
+        pendingTaskMessage.value = null
+        sendingCanned = false
+        return
+      }
       const taskMessage = pendingTaskMessage.value
       pendingTaskMessage.value = null
       dropComponentPending()
       const openFileId = props.activeTab?.id ?? null   // 点发送的这一刻；下面还要存盘、传图，其间可能换文件
       const canned = sendingCanned
       sendingCanned = false
-      const ready = conversationReady()
-      if (ready !== true && !(await ready)) return
+      const askedIn = currentConversationId.value
       // 插件镜像会话只读（dev-board#298）：输入区已换成说明条，这里再拦一道
       // 兜住空态输入框等旁路（后端对镜像会话追加也会拒，这是省一次报错）
       if (props.externalReadOnly) return
@@ -4155,6 +4187,13 @@ export default {
       // 平台通道且这台电脑还没登录账户：发送前就地登录（登录后置，dev-board#1046）。
       // 取消就停在原地，草稿与附件一个都不动；已连接时 requireAccount 走缓存，不多一次请求。
       if (!(await ensureAiAccount())) return
+      // 登录、存盘、传图都要等。其间真的换成了别的对话，这句话就不发，留在框里
+      const movedOn = (id) => {
+        if (chatAlive && currentConversationId.value === id) return false
+        if (chatAlive && !taskMessage) uni.showToast({ title: t('chat.sendFailedDraftKept'), icon: 'none' })
+        return true
+      }
+      if (movedOn(askedIn)) return
 
       const suggestionSnapshot = chatSuggestions.capture()
       const prompt = text
@@ -4210,6 +4249,7 @@ export default {
           console.warn('[ChatInterface] read active pointer failed', e)
         }
       }
+      if (movedOn(conversationId)) return
       const pointerKnown = Object.keys(pointerFields).length > 0
       const activeContext = chipTab ? {
         id: chipTab.id,
@@ -4264,6 +4304,10 @@ export default {
         }
         attempt.pastedFileList = pastedFileList
         attempt.pastedPrepared = true
+        if (movedOn(conversationId)) {
+          failChatSubmission(submissionTracker, attempt)
+          return
+        }
       }
 
       // Use context files as fileList；粘贴的图片走同一条 contextItems 通道
@@ -4295,6 +4339,7 @@ export default {
         console.log('[ChatInterface] Auto-attaching active context:', activeContext.name)
       }
 
+      const typedAtSend = typedText()
       const receipt = await submitChatAttempt(attempt, () => sendMessage({
         prompt,
         displayText,
@@ -4343,13 +4388,19 @@ export default {
         }
         const visibleText = richInput.value ? (richInput.value.innerText || '').trim() : ''
         const refusedText = visibleText || displayText || prompt
-        if (!visibleText && refusedText) { await nextTick(); applyRecall(refusedText) }
+        if (!visibleText && refusedText && currentConversationId.value === conversationId) { await nextTick(); applyRecall(refusedText) }
         keepUnsentDraftAcrossReload(refusedText)
         uni.showToast({ title: t('chat.sendFailedDraftKept'), icon: 'none' })
         return
       }
       keepUnsentDraftAcrossReload('')
       if (blockedDraft?.requestId === attempt.clientRequestId) blockedDraft = null
+
+      // 话已送到原来那条，人已在另一条：框里还是这句就清掉，附件不挂过来
+      if (currentConversationId.value !== conversationId) {
+        if (!taskMessage && typedAtSend && typedText() === typedAtSend && !contextFiles.value.length) clearComposer()
+        return attempt.clientRequestId || true
+      }
 
       chatSuggestions.received(suggestionSnapshot, attempt.clientRequestId)
 
@@ -4415,6 +4466,7 @@ export default {
     // 返回 abort 的 promise：菜单栏那条「停止当前任务」要等它真发完取消请求再去收
     // 后台任务，两个入口必须是同一条路（menuStop 复用本函数）。
     const handleAbort = () => {
+      if (props.conversationOpening) return
       invalidateOfficialImagePrompts({ invalidateRunning: true, blockUntaggedAfterStop: true })
       uni.showToast({ title: t('chat.abortToast'), icon: 'none' })
       return abort()
@@ -4422,7 +4474,7 @@ export default {
 
     // 暂停（用户控制 5）：后端在下一个安全步骤收尾成 paused/user_pause，之后用「继续执行」续跑
     const handlePause = async () => {
-      if (!isStreaming.value || pausePending.value) return
+      if (!isStreaming.value || pausePending.value || props.conversationOpening) return
       const outcome = await pause()
       if (outcome === 'failed') uni.showToast({ title: t('chat.pauseFailed'), icon: 'none' })
     }
@@ -4613,7 +4665,7 @@ export default {
     // 一键续跑（步数超限暂停 / 进程中断）：等价于用户输入「继续」（后端 depth 归零重新起循环），
     // 复用 sendMessage 的会话/模型/助手上下文。
     const handleContinue = async () => {
-      if (isStreaming.value) return
+      if (isStreaming.value || props.conversationOpening) return
       await sendMessage({
         prompt: t('chat.continuePrompt'),
         projectId: props.projectId,
@@ -4754,13 +4806,8 @@ export default {
        console.log('[ChatInterface] Loading history...', loadedMsgs.length)
        setConversationId(conversationId)  // This triggers resetSSE internally
        clearBubbles()  // Clear existing using composable method
-       if (sendHeld) {
-         contextFiles.value = contextFiles.value.filter((f) => !carriedFileIds.value.includes(String(f.id)))
-         carriedFileIds.value = []
-       } else {
-         selectedSkillIds.value = [] // 切会话即重置手动选择：技能是按轮携带的，不该跨会话粘住
-         clearAttachmentDraft()      // 同理：上一段对话挂着的材料不该跟进这一段
-       }
+       selectedSkillIds.value = [] // 切会话即重置手动选择：技能是按轮携带的，不该跨会话粘住
+       clearAttachmentDraft(attachedBefore) // 同理：上一段对话挂着的材料不该跟进这一段
        const composer = richInput.value
        const typed = composer?.innerHTML
        // 空状态与有对话时是两个输入框：换过去之后把写了一半的话放回来
@@ -5260,7 +5307,7 @@ export default {
         closeMention()
         return
       }
-      if (isStreaming.value) {
+      if (isStreaming.value && !props.conversationOpening) {
         disarmEsc()
         handleAbort()
         return
@@ -6093,65 +6140,80 @@ export default {
       uni.showToast({ title: t('chat.crossProjectAttached', { name: contextItem.name }), icon: 'none' })
     }
 
-    const sendQuickPrompt = (promptText) => {
+    const sendQuickPrompt = async (promptText) => {
       const prompt = String(promptText || '').trim()
       if (!prompt) return
+      const askedIn = currentConversationId.value
       inputPrompt.value = prompt
       if (richInput.value) richInput.value.textContent = prompt
-      nextTick(() => { sendingCanned = true; handleSubmit() })
+      await nextTick()
+      if (props.conversationOpening || currentConversationId.value !== askedIn) return
+      sendingCanned = true
+      return handleSubmit()
     }
 
     // 外部面板（如股东大会核查）注入预设 prompt：强制 AGENT 模式发送
     // （skill 注入依赖 prompt 文本内的触发词；ASK 模式会跳过注入）。
     // 返回本次会话 ID，供调用方把业务对象绑定到该会话。
+    // options.tab / options.pane：宿主在点下那一刻记的标签与窗格，等对话打开期间换了文件也以它为准。
+    let externalSending = false
     const sendExternalPrompt = async (prompt, options = {}) => {
-      if (!prompt) return null
-      const openFileId = props.activeTab?.id ?? null
-      let activeContext = null
-      const selectionText = options && typeof options.selectionText === 'string' ? options.selectionText.trim() : ''
-      const chipTab = activeDocChip.value || (props.activeTab && isContextEligibleTab(props.activeTab)
-        ? { id: String(props.activeTab.id), name: props.activeTab.name || '' }
-        : null)
-      // 文件与选区已按点发送那一刻记下，再等对话换好
-      const opening = props.awaitConversation?.()
-      if (opening && !(await opening)) return null
-      if (isStreaming.value) {
+      if (!prompt || props.conversationOpening) return null
+      if (isStreaming.value || externalSending) {
         uni.showToast({ title: t('chat.busyToast'), icon: 'none' })
         return null
       }
-      if (chipTab && (selectionText || (options && options.fileId != null))) {
-        let activeDocFlushed = true
-        if (typeof props.flushActiveDocument === 'function') {
-          try {
-            activeDocFlushed = await props.flushActiveDocument(chipTab.id, { timeoutMs: 1500 }) !== false
-          } catch (e) {
-            activeDocFlushed = false
+      const tab = options.tab !== undefined ? options.tab : props.activeTab
+      const openFileId = tab?.id ?? null
+      let activeContext = null
+      const selectionText = typeof options.selectionText === 'string' ? options.selectionText.trim() : ''
+      const chipTab = tab && isContextEligibleTab(tab) ? { id: String(tab.id), name: tab.name || '' } : null
+      const askedIn = currentConversationId.value
+      externalSending = true
+      try {
+        if (chipTab && (selectionText || options.fileId != null)) {
+          let activeDocFlushed = true
+          if (typeof props.flushActiveDocument === 'function') {
+            try {
+              activeDocFlushed = await props.flushActiveDocument(chipTab.id, { timeoutMs: 1500 }) !== false
+            } catch (e) {
+              activeDocFlushed = false
+            }
+            // 存盘的工夫换了对话，或用户自己先发了一句：不发，留在输入框里
+            if (!chatAlive) return null
+            if (currentConversationId.value !== askedIn || isStreaming.value) {
+              keepUnsent(prompt)
+              uni.showToast({ title: t('chat.sendFailedDraftKept'), icon: 'none' })
+              return null
+            }
+          }
+          activeContext = {
+            id: chipTab.id,
+            name: chipTab.name,
+            fileType: tab.fileType,
+            wpsFileId: tab.wpsFileId,
+            pane: options.pane !== undefined ? options.pane : props.activeTabPane,
+            staleBody: !activeDocFlushed,
+            ...(selectionText ? { selectionText } : {})
           }
         }
-        activeContext = {
-          id: chipTab.id,
-          name: chipTab.name,
-          fileType: props.activeTab ? props.activeTab.fileType : '',
-          wpsFileId: props.activeTab ? props.activeTab.wpsFileId : null,
-          pane: props.activeTabPane,
-          staleBody: !activeDocFlushed,
-          ...(selectionText ? { selectionText } : {})
-        }
+        const pending = sendMessage({
+          prompt,
+          projectId: props.projectId,
+          modelId: currentModelId.value,
+          mode: 'AGENT',
+          fileId: openFileId,
+          skillIds: currentSkillIds(),
+          ...(activeContext ? { activeContext } : {})
+        })
+        const conversationId = currentConversationId.value
+        const receipt = await pending
+        if (!receipt || receipt.status !== 'accepted' || !receipt.messageId) return null
+        scrollToBottom()
+        return conversationId
+      } finally {
+        externalSending = false
       }
-      const pending = sendMessage({
-        prompt,
-        projectId: props.projectId,
-        modelId: currentModelId.value,
-        mode: 'AGENT',
-        fileId: openFileId,
-        skillIds: currentSkillIds(),
-        ...(activeContext ? { activeContext } : {})
-      })
-      const conversationId = currentConversationId.value
-      const receipt = await pending
-      if (!receipt || receipt.status !== 'accepted' || !receipt.messageId) return null
-      scrollToBottom()
-      return conversationId
     }
 
     // ---- 菜单栏「AI」命令入口 ----
@@ -6179,6 +6241,7 @@ export default {
      * @returns {Promise<number>} 实际停掉的条数：AI 轮次算 1，加上取消掉的后台任务数。
      */
     const menuStop = async () => {
+      if (props.conversationOpening) return 0
       const stoppedAi = isStreaming.value
       if (stoppedAi) await handleAbort()
       const list = runningTasks.value.slice()
@@ -6187,12 +6250,12 @@ export default {
     }
     /** 菜单读勾选/置灰用的状态快照。全是布尔或短枚举，不放计数器。 */
     const menuState = () => ({
-      aiRunning: !!isStreaming.value || runningTasks.value.length > 0,
+      aiRunning: !props.conversationOpening && (!!isStreaming.value || runningTasks.value.length > 0),
       aiMode: currentModeId.value,
     })
     // 菜单栏的「停止当前任务」置灰与「模式」勾选跟着这些信号走；最后一问换了也报，欢迎页示例靠它知道那一问被回退了。
     // 不轮询：变了才广播一次，宿主收到后重推菜单状态。
-    watch([isStreaming, currentModeId, runningTasks, () => lastAsked(bubbles.value)?.id], () => emit('menu-state'))
+    watch([isStreaming, currentModeId, runningTasks, () => props.conversationOpening, () => lastAsked(bubbles.value)?.id], () => emit('menu-state'))
 
     // ---- 计划审阅（dev-board#1022）----
     // 编辑器回传的审阅态，按 fileId 索引，传给 RootBubble → ArtifactCard 显示「修订中 · …」。
@@ -6245,7 +6308,7 @@ export default {
     // 不等整轮流结束；没消息可发 ack(false)。ack 可能被调两次时以第一次为准（编辑器侧兜住）。
     const handleReviewSubmit = async ({ fileId, artifactId, message, displayText, ack } = {}) => {
       const reply = typeof ack === 'function' ? ack : () => {}
-      if (!message) { reply(false); return }
+      if (!message || props.conversationOpening) { reply(false); return }
       if (fileId != null) {
         const prev = reviewStates.value[fileId] || {}
         reviewStates.value = {
@@ -6339,12 +6402,23 @@ export default {
     // 用户自己写的字：不含「@文件」标签
     const typedText = () => [...(richInput.value?.querySelectorAll('.context-tag-inline') || [])]
       .reduce((text, tag) => text.replace(String(tag.innerText || ''), ''), composerText()).trim()
+    // 软件替用户发的话没发成：放回输入框，框里已有的字和附件标签都不动
+    const keepUnsent = (text) => {
+      const words = String(text || '').trim()
+      const box = richInput.value
+      if (!words || !box) return false // 只读对话没有输入框
+      if (composerText().includes(words)) return true
+      if (composerText()) box.append(document.createElement('br'))
+      box.append(words)
+      inputPrompt.value = box.innerText
+      return true
+    }
     // 点开场句：输入框空着才发，已经写了字就不动它，只把光标放回去
     const sendOpener = (text) => (composerText() ? focusComposer() : sendQuickPrompt(text))
 
     // Expose methods for parent ref access
     expose({
-      fillComposer, clearComposer, composerText, typedText,
+      fillComposer, clearComposer, keepUnsent, composerText, typedText,
       addFile, loadMessages, loadConversationMetadata, sendExternalPrompt, resumeAfterRestart,
       attachCrossProjectFile, sendQuickPrompt, selectModel,
       startNewChat, menuSetMode, menuStop, menuState,
@@ -7019,6 +7093,9 @@ export default {
 .empty-top-section > :deep(*), .empty-bottom-section { transition: opacity var(--awd-motion-fast); }
 .is-opening .empty-top-section > :deep(*), .is-opening .empty-bottom-section { opacity: 0; pointer-events: none; transition-delay: 200ms; }
 .conversation-opening { position: absolute; inset-inline: 0; top: 40%; z-index: 1; pointer-events: none; animation: conversation-opening var(--awd-motion-fast) 200ms both; }
+/* 上一条对话的暂停、后台任务、排队的话、用量：一起隐去，占着位置，输入框不跳 */
+.is-opening :is(.continue-bar, .link-bar, .task-control-bar, .status-bar-row, .previous-chat) { opacity: 0; pointer-events: none; transition: opacity var(--awd-motion-fast) 200ms; }
+.opening-hint { position: absolute; bottom: calc(100% + 6px); inset-inline-end: 4px; font-size: var(--awd-panel-fs); color: var(--awd-text-3); pointer-events: none; animation: conversation-opening var(--awd-motion-fast) 200ms both; }
 .is-empty .conversation-opening { top: 28%; } /* 空对话的输入框在正中，转圈放在原来那句问话的位置 */
 @keyframes conversation-opening { from { opacity: 0; } }
 
