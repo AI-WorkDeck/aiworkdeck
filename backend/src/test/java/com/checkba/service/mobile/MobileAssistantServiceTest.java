@@ -1261,4 +1261,55 @@ class MobileAssistantServiceTest {
         verify(safety).checkOutput(any(),any(),any(),any(),any());
         assertTrue(summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key).isEmpty());
     }
+
+    /** dev-board#3172 Item 10: reproducing the 10-minute repeating model call loop on website gateway. */
+    private interface FakeGatewayModel extends dev.langchain4j.model.chat.ChatLanguageModel, WebsiteGatewayModel {}
+
+    @Test void websiteGatewaySummaryFailureIsRecordedAndStopsTenMinuteSyncLoopUntilChangedOrForced() {
+        enable();
+        var gatewayModel = mock(FakeGatewayModel.class);
+        doReturn(new ChatModelFactory.PlatformChatModel(gatewayModel, "gateway-model"))
+                .when(models).getPlatformChatModel(any(), eq(2200));
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenThrow(new RuntimeException(new java.io.InterruptedIOException("timeout")));
+
+        Instant t0 = Instant.now().minus(Duration.ofMinutes(25));
+        assertThrows(IllegalArgumentException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.toString(), "未变更的案卷资料")));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        var cycle2 = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(10)).toString(), "未变更的案卷资料"));
+        var cycle3 = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(20)).toString(), "未变更的案卷资料"));
+        assertEquals("failed", cycle2.get("status"));
+        assertEquals("failed", cycle3.get("status"));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        doReturn(Response.from(AiMessage.from("用户手动触发后生成的摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var forced = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(21)).toString(), "未变更的案卷资料", true));
+        assertEquals("ready", forced.get("status"));
+        assertEquals("用户手动触发后生成的摘要", forced.get("summary"));
+        verify(gatewayModel, times(2)).generate(any(ChatMessage[].class));
+
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenReturn(Response.from(AiMessage.from("   ")));
+        assertThrows(IllegalArgumentException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(22)).toString(), "第二版资料")));
+        verify(gatewayModel, times(3)).generate(any(ChatMessage[].class));
+        var skippedBlank = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(23)).toString(), "第二版资料"));
+        assertEquals("failed", skippedBlank.get("status"));
+        verify(gatewayModel, times(3)).generate(any(ChatMessage[].class));
+
+        doReturn(Response.from(AiMessage.from("第三版资料的新摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var changed = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(24)).toString(), "第三版资料"));
+        assertEquals("ready", changed.get("status"));
+        assertEquals("第三版资料的新摘要", changed.get("summary"));
+        verify(gatewayModel, times(4)).generate(any(ChatMessage[].class));
+    }
 }
