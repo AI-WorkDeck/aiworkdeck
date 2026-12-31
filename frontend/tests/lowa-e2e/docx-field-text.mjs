@@ -546,7 +546,7 @@ try {
     await change('别的段落', '改过的段落')
     let saved = await save()
     same(shape(saved.xml), expected, step + ' after a save')
-    must(!/ADDIN\s*awd/.test(saved.xml), 'mark left')
+    must(!/ADDIN\s*awd|\u2060/.test(saved.xml), 'mark left')
     await open(saved.bytes)
     saved = await save()
     same(shape(saved.xml), expected, step + ' after a second save')
@@ -554,17 +554,18 @@ try {
   const groups = {
     'in a link': [link(empty(EQ) + text('条')), link(bare(EQ) + text('条')), link(text('第') + empty(EQ) + text('条')), link(text('第') + empty(EQ)), link(empty(EQ)), link(empty(SYMBOL) + text('条')), link(empty(EQ) + empty(EQ) + text('条'))],
     'in a link, with other codes': [link(bare(' AUTONUM ') + text('条')), link(text('第') + bare(' MERGEREC ') + text('条'))],
-    'in a deletion': [del(1, empty(EQ)), del(2, text('甲') + bare(EQ) + text('乙')), del(3, empty(SYMBOL)), del(4, text('甲') + empty(SYMBOL) + text('乙')), link(del(5, empty(EQ) + text('条')))],
-    'in an insertion': [ins(8, empty(EQ)), ins(9, text('甲') + bare(EQ) + text('乙')), ins(10, bare(' MERGEREC '))],
+    'in a deletion': [del(1, empty(EQ)), del(2, text('甲') + bare(EQ) + text('乙')), del(3, empty(SYMBOL)), del(4, text('甲') + empty(SYMBOL) + text('乙')), link(del(5, empty(EQ) + text('条'))), del(6, bare(' MERGEREC ')), del(7, text('甲') + bare(' AUTONUM ') + text('乙'))],
+    'in an insertion': [ins(8, empty(EQ)), ins(9, text('甲') + bare(EQ) + text('乙')), ins(10, bare(' MERGEREC ')), ins(11, text('甲') + bare(' AUTONUM ') + text('乙')), ins(12, empty(SYMBOL)), link(ins(13, empty(EQ) + text('条')))],
     'as one element': [simple(EQ), simple(EQ, '></w:fldSimple>'), simple(SYMBOL), simple(' MERGEREC '), simple(' AUTONUM '), simple(' SET 甲 乙 ', '></w:fldSimple>')],
     'with other switches': ['SYMBOL 94 \\f &quot;Symbol&quot; \\h', 'SYMBOL 94 \\f &quot;Symbol&quot; \\s 10.5', 'SYMBOL 94 \\f Symbol', 'SYMBOL 94 \\f &quot;Symbol&quot; \\* MERGEFORMAT', 'SYMBOL 9746 \\u', 'SYMBOL 94 \\a'].flatMap(c => [bare(c), empty(c)]),
   }
   for (const [name, bodies] of Object.entries(groups)) await check('fields without a stored result are saved as they were: ' + name, () => twice(bodies.map((xml, i) => p(text(`第${i}行前`) + xml + text('之后'))).join(''), name))
-  for (const action of ['accept', 'reject']) await check(`an equation the file has as deleted: ${action} the deletion`, async () => {
-    await open(await docx(p(text('前') + del(1, empty(EQ)) + text('后')) + p(text('前') + del(2, text('甲') + bare(EQ) + text('乙')) + text('后')) + other))
+  for (const [kind, change] of [['deletion', del], ['insertion', ins]]) for (const action of ['accept', 'reject']) await check(`fields the file has in a revision: ${action} the ${kind}`, async () => {
+    await open(await docx(p(text('前') + change(1, empty(EQ)) + text('后')) + p(text('前') + change(2, text('甲') + bare(EQ) + text('乙')) + text('后')) + p(text('前') + change(3, bare(' MERGEREC ')) + text('后')) + other))
     must((await call('resolve_all_revisions', { action })).success, 'not done')
     const saved = await save()
-    same(shape(saved.xml).slice(0, 2), action === 'accept' ? ['前后', '前后'] : ['前{begin}[EQ \\f(1,2)]{separate}{end}后', '前甲{begin}[EQ \\f(1,2)]{end}乙后'], action)
+    same(shape(saved.xml).slice(0, 3), (action === 'accept') === (kind === 'deletion') ? ['前后', '前后', '前后'] : ['前{begin}[EQ \\f(1,2)]{separate}{end}后', '前甲{begin}[EQ \\f(1,2)]{end}乙后', '前{begin}[MERGEREC]{end}后'], action)
+    must(!/ADDIN\s*awd|\u2060/.test(saved.xml), 'mark left')
   })
   await check('a comment with fields without a result gets no characters it did not have', async () => {
     const zip = await JSZip.loadAsync(await docx(p('<w:commentRangeStart w:id="1"/>' + text('有批注的字') + '<w:commentRangeEnd w:id="1"/>' + run('<w:commentReference w:id="1"/>')) + other))
