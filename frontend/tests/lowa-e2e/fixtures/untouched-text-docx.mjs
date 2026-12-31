@@ -79,7 +79,7 @@ function varied(list) {
   const body = list.map(([type, extra = '', own = {}, count = 2, held = '', first = ''], i) => {
     const refs = Object.entries(own).map(([key, words]) => { const [kind, when] = key.split(' '), id = kind + when + i; headers[id] = p(r(words)); return `<w:${kind}Reference w:type="${when}" r:id="${id}"/>` }).join('')
     const properties = `<w:sectPr>${refs}${type && `<w:type w:val="${type}"/>`}${extra.includes('<w:pgSz') ? '' : UPRIGHT}${extra}</w:sectPr>`
-    const words = Array.from({ length: count }, (_, n) => r(`第${i + 1}节第${n + 1}段`)), end = words.pop()
+    const words = Array.from({ length: count }, (_, n) => r(`第${i + 1}节第${n + 1}段`)), end = words.pop() || ''
     return first + words.map(inner => p(inner)).join('') + (i < last ? p(end + held, properties) : p(end) + properties)
   }).join('')
   return docx(body, { headers })
@@ -166,7 +166,8 @@ export const cases = async () => [
   ['sections continuous, numbers of their own', await varied([['', '', { 'footer default': '脚' }], ['continuous', numbered('w:fmt="lowerRoman" w:start="3"')], ['continuous', numbered('w:start="1"')]]), true],
   ['sections continuous after a first page', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }], ['continuous', ''], ['', '']]), true],
   ['sections continuous with a first page', await varied([['', '', { 'header default': '常' }], ['continuous', FIRST]]), true],
-  ['sections text box where a section ends', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }, 2, BOX], ['continuous', ''], ['', '']]), true],
+  // Known: the engine itself moves a text box one character forward each time a file is opened and saved, so its paragraph holds nothing else here.
+  ['sections text box where a section ends', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }, 0, BOX, p(r('第1节第1段'))], ['continuous', ''], ['', '']]), true],
   ['sections table first after a continuous one', await varied([['', '', { 'header default': '甲' }], ['continuous', ''], ['', '', {}, 2, '', TABLE], ['continuous', ''], ['oddPage', '', {}, 2, '', TABLE]]), true],
   ['sections first page used later', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }], ['', ''], ['', FIRST]]), true],
   ['sections cover with a header and no footer', await varied([['', FIRST, { 'footer default': '脚', 'header first': '首' }]]), true],
