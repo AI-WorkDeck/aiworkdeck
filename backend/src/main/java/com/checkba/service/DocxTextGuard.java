@@ -879,9 +879,12 @@ public final class DocxTextGuard {
             if (!field.marked || stack.isEmpty()) return;
             Frame p = stack.peek();
             p.all.append(RESULT_END); p.base.append(RESULT_END); p.rev.append(RESULT_END);
-            // Word draws an EQ field (a circled number, a fraction) from its code and stores no result: the field is
-            // all there is of it, so it counts as a formula does. The engine drops such a field on opening.
-            if (field.kind.equals("EQ") && !field.showed) emitObject();
+            // Word draws an EQ (a circled number, a fraction) or SYMBOL field from its code and stores no result: the
+            // field is all there is of it, so it counts as a formula does. The engine drops such a field on opening.
+            if (field.showed || !field.kind.equals("EQ") && !field.kind.equals("SYMBOL")) return;
+            emitObject();
+            // It has no words to carry the mark of a deletion: without it, a deleted field that comes back looks the same.
+            if (deleted > 0) p.rev.append(FIELD_REV_START).append('F').append(revState()).append(FIELD_REV_END);
         }
 
         /** A field Word shows nothing of (or only its code): the editor may write a result for it. */
