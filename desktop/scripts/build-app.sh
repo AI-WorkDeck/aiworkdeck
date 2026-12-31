@@ -6,7 +6,7 @@
 # In GitHub Actions: .github/workflows/brand-desktop.yml. Our own releases: desktop-build.yml.
 #
 #   desktop/scripts/build-app.sh                                          the default brand
-#   AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app.sh 0.100.0-mybrand.1
+#   AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app.sh 0.99.2-mybrand.1
 #                                        (with a version it is a release build, without one a development build)
 #   ... --dir                                                             only the unpacked app, no installer
 #
@@ -45,7 +45,7 @@ if [ -n "${AWD_BRAND_DIR:-}" ]; then node brand/tools/validate.mjs --release "$A
 read -r brand clean version < <(VERSION=$version node -e "
   const { brand } = require('./desktop/main/brand')
   const version = process.env.VERSION || require('./desktop/package.json').version
-  if (!require('./desktop/main/services/overlay').parseVersion(version)) throw new Error('The version must look like 0.100.0-' + brand.id + '.1, got ' + version)
+  if (!require('./desktop/main/services/overlay').parseVersion(version)) throw new Error('The version must look like 0.99.2-' + brand.id + '.1, got ' + version)
   console.log(brand.id, process.env.AWD_BUILD_PROFILE === 'clean' || brand.features.buildProfile === 'clean', version)")
 [ -n "$brand" ] || exit 1
 echo "$brand $version for $platform"

@@ -20,7 +20,7 @@ Step by step, in Chinese: [docs/rebranding.zh-CN.md](../docs/rebranding.zh-CN.md
 4. Before a release: `node brand/tools/validate.mjs --release /path/to/your-brand` must pass, and
    `node brand/tools/check-output.mjs --brand /path/to/your-brand <build output>` must find nothing.
 
-Number your builds `X.Y.Z-<brand id>.<n>`, for example `0.100.0-acme.2`, where X.Y.Z is our release; a higher `<n>` reaches
+Number your builds `X.Y.Z-<brand id>.<n>`, for example `0.99.2-acme.2`, where X.Y.Z is our release; a higher `<n>` reaches
 installed apps as a patch (backend and web UI only), so a change to the desktop shell, the installer or the bundled
 services needs a release with a higher X.Y.
 
@@ -45,7 +45,7 @@ Once:
 git clone https://github.com/my-org/aiworkdeck.git && cd aiworkdeck
 git remote add upstream https://github.com/AI-WorkDeck/aiworkdeck.git
 git fetch upstream --tags
-git switch -c my-brand v0.100.0     # the release you want to build, not the newest commit
+git switch -c my-brand v0.99.2     # the release you want to build, not the newest commit
 # add .github/workflows/my-desktop.yml, then:
 git add .github/workflows/my-desktop.yml && git commit -m "Build workflow of my brand"
 git push -u origin my-brand
@@ -73,7 +73,7 @@ name: My desktop app
 on:
   workflow_dispatch:
     inputs:
-      version: { description: '0.100.0-mybrand.1', required: true }
+      version: { description: '0.99.2-mybrand.1', required: true }
 jobs:
   desktop:
     uses: ./.github/workflows/brand-desktop.yml
@@ -94,7 +94,7 @@ Secrets, all optional; the summary of the run says what is not signed:
 | `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` | Windows: certificate (.pfx, base64) and its password |
 | `AZURE_SIGNING_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_ENDPOINT`, `_ACCOUNT`, `_PROFILE` | Windows with Azure Artifact Signing instead of a .pfx |
 
-On your own computer: `AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app.sh 0.100.0-mybrand.1`.
+On your own computer: `AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app.sh 0.99.2-mybrand.1`.
 
 ## Files
 
@@ -168,7 +168,7 @@ AI use costs your users is then only a setting of your own server. To sell somet
 - Every block is optional and counts by itself: `pro` (the plan, 30 days), `topUp`, `unlocks` (one-time purchases) and
   `marketplace`. What is absent is not sold on that site. An empty block is an error.
 - `unlocks` are one-time purchases for the clipboard and the file stage, sold on the website. The app no longer limits either
-  of them (since 0.100.0), so a new brand leaves this block out. Our own brand must keep both prices.
+  of them (since 0.99.2), so a new brand leaves this block out. Our own brand must keep both prices.
   Limits that protect your server (storage, file size, how long files are kept) are settings of the server and stay.
 - `intro` is the price for each of the first three months. `credits` is the AI use included, in the same unit.
 - `pro` and `topUp.amounts` apply to the website and the desktop app, for `cn` also to the Android app, which pays with

@@ -25,7 +25,7 @@ checked_out() {
 }
 tag_or_rehearsal() { # 版本
   case "$1" in v[0-9]*) return;; esac
-  [ "${REHEARSAL:-1}" = 1 ] || die "$1 不是正式版标签，不能正式上线。先换到正式版（换成要装的版本）：$HERE/awd-host.sh upgrade v0.100.0"
+  [ "${REHEARSAL:-1}" = 1 ] || die "$1 不是正式版标签，不能正式上线。先换到正式版（换成要装的版本）：$HERE/awd-host.sh upgrade v0.99.2"
   printf '\n**** 注意：%s 不是正式版，只能用来演练，不能正式上线。正式版发布后运行 upgrade 加版本标签换过去。 ****\n' "$1" >&2
 }
 usage() {

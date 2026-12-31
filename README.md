@@ -147,13 +147,13 @@ The command creates an isolated demo account, verifies and uses the commit-match
 
 ### Your own brand on your own servers
 
-Names, logo, colours, company, domains, public keys, legal texts and your own AI skills live in one **brand folder** outside this repo. No code changes, so you keep merging our releases. Works from `v0.100.0`; examples are in [`brand/fixtures/`](brand/fixtures/).
+Names, logo, colours, company, domains, public keys, legal texts and your own AI skills live in one **brand folder** outside this repo. No code changes, so you keep merging our releases. Works from `v0.99.2`; examples are in [`brand/fixtures/`](brand/fixtures/).
 
 ```bash
 node brand/tools/new-brand.mjs ~/my-brand --id mybrand --domain example.com --name-zh 产品名 --name-en Name --company-zh 公司全称 --company-en "Company Ltd"
 node brand/tools/validate.mjs --draft ~/my-brand      # what is missing and where to get it
 node brand/tools/validate.mjs --release ~/my-brand    # must pass before a build
-AWD_BRAND_DIR=~/my-brand desktop/scripts/build-app.sh 0.100.0-mybrand.1    # desktop app
+AWD_BRAND_DIR=~/my-brand desktop/scripts/build-app.sh 0.99.2-mybrand.1    # desktop app
 ```
 
 [`deploy/self-host/awd-host.sh`](deploy/self-host/awd-host.sh) installs the servers; `BRAND_DIR` in its `host.env` names the brand folder. The website and the phone apps are in [aiworkdeck-website](https://github.com/AI-WorkDeck/aiworkdeck-website) and [aiworkdeck-mobile](https://github.com/AI-WorkDeck/aiworkdeck-mobile) and build from the same folder.

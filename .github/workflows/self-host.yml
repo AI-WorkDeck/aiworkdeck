@@ -57,7 +57,7 @@ jobs:
           HERE=$PWD/deploy/self-host; v=$(checked_out); [ "$v" = "$(git rev-parse --short=12 HEAD)" ]
           REHEARSAL=1 tag_or_rehearsal "$v" 2>&1 | grep 只能用来演练
           if (REHEARSAL=0; tag_or_rehearsal "$v"); then exit 1; fi
-          (REHEARSAL=0; tag_or_rehearsal v0.100.0)
+          (REHEARSAL=0; tag_or_rehearsal v0.99.2)
       # GitHub's own proxy holds port 443 of 127.0.0.2 on some runners, hence LISTEN_IPS
       - name: init
         run: |

@@ -34,6 +34,15 @@ if [ "$Y" -eq 0 ]; then
   exit 0
 fi
 
+# Registered full-installer releases (FULL_INSTALLER_RELEASES in release-channel.js, e.g. 0.99.2 → channel 0.100):
+# published in a newer channel, so installed X.Y apps get the full installer, not a patch. Only the versions named
+# there pass here; every other X.Y.Z (Y>0) is checked below as before.
+if node "$(dirname "$0")/release-channel.js" full "$VER"; then
+  CHANNEL=$(node "$(dirname "$0")/release-channel.js" channel "$VER")
+  echo "[patch-gate] $TAG ships as a full installer in update channel $CHANNEL (not as a $MAJOR patch); patch boundaries do not apply"
+  exit 0
+fi
+
 # 同大版本上一个 tag：优先 v0.X.(Y-1)，缺失则取该大版本内比当前小的最大 tag
 PREV="v${MAJOR}.$((Y - 1))"
 if ! git rev-parse -q --verify "refs/tags/$PREV" >/dev/null; then

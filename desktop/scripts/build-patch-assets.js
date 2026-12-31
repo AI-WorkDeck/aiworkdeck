@@ -31,6 +31,7 @@ const http = require('http')
 
 const { brand } = require('../main/brand')
 const { parseVersion } = require('../main/services/overlay')
+const { channelOf, isFullInstallerRelease, assertChannels } = require('./release-channel')
 
 /**
  * Where a release file is published, one address per manifest address of the brand: a GitHub release asset, or
@@ -176,7 +177,9 @@ async function main() {
   const version = args.version
   const m = parseVersion(version)
   if (!m) fail(`版本号不合法: ${version}`)
-  const major = `${m[0]}.${m[1]}`
+  // Normally X.Y; a registered full-installer release (release-channel.js) goes into a newer channel
+  const major = channelOf(version)
+  if (isFullInstallerRelease(version)) console.log(`[build-patch-assets] ${version} ships as a full installer in channel ${major}`)
 
   // Reject stale/copied frontend output before producing or signing any patch.
   require('../../frontend/scripts/check-vue-shared.cjs').checkVueSharedDist(path.resolve(args.h5))
@@ -268,7 +271,8 @@ async function main() {
   let latestMajor = major
   if (prev && prev.latestMajor) {
     const [pa, pb] = prev.latestMajor.split('.').map(Number)
-    if (pa > m[0] || (pa === m[0] && pb > m[1])) latestMajor = prev.latestMajor
+    const [ma, mb] = major.split('.').map(Number)
+    if (pa > ma || (pa === ma && pb > mb)) latestMajor = prev.latestMajor
   }
   const manifest = {
     schema: 1,
@@ -280,6 +284,7 @@ async function main() {
     ...(prev && prev.telemetryUrl ? { telemetryUrl: prev.telemetryUrl } : {}),
     channels
   }
+  assertChannels(manifest)
   const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2))
   fs.writeFileSync(path.join(outDir, 'manifest.json'), manifestBytes)
   const sig = crypto.sign(null, manifestBytes, privateKey)

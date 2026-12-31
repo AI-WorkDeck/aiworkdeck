@@ -13,12 +13,12 @@ You need **Docker with Compose v2 running**, **JDK 21**, **Node.js with npm** (2
 
 ### 中国大陆（推荐：北京 OSS 固定版本源码包 + 默认预构建后端）
 
-> 下面固定的是 `master` 提交 `e1c7e54f4ce3`（0.100.0 开发版，2026-12-29）的源码包，由 CI 在同一提交构建，存放在北京 OSS 公开桶 `awd-gf-demo-image` 的 `demo/quickstart/sha-e1c7e54f4ce3/` 目录。
+> 下面固定的是 `master` 提交 `e1c7e54f4ce3`（0.99.2 开发版，2026-12-29）的源码包，由 CI 在同一提交构建，存放在北京 OSS 公开桶 `awd-gf-demo-image` 的 `demo/quickstart/sha-e1c7e54f4ce3/` 目录。
 
 请按固定版本下载源码包并校验 SHA256，无需设置任何环境变量即可默认使用同提交的预构建后端（支持 macOS Apple Silicon / Intel、Linux x86_64 / arm64）：
 
 ```bash
-# 固定版本：master e1c7e54f4ce3（0.100.0 开发版）
+# 固定版本：master e1c7e54f4ce3（0.99.2 开发版）
 SRC_URL="https://awd-gf-demo-image.oss-cn-beijing.aliyuncs.com/demo/quickstart/sha-e1c7e54f4ce3/aiworkdeck-quickstart-src-e1c7e54f4ce3.tar.gz"
 SRC_SHA256="c910333f97db4466549461db907f5ccd84c24e4ca83de6c89427f3b6b9a31aae"
 

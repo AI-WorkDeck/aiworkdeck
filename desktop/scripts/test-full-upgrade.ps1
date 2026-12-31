@@ -20,7 +20,12 @@ if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or -not $env:RUNNER_TEMP
 }
 if ($Mechanism -eq 'LegacyHelper' -and $ExitMode -eq 'Reopen') { throw 'The released old shell has no install lock; Reopen requires AppUpdater baseline.' }
 if ([version]$CandidateVersion -le [version]$OldVersion) { throw 'Candidate must be newer than baseline.' }
-if ($Mechanism -eq 'AppUpdater' -and ([version]$CandidateVersion).Major -eq ([version]$OldVersion).Major -and ([version]$CandidateVersion).Minor -eq ([version]$OldVersion).Minor) { throw 'Native AppUpdater QA requires different update channels; same-channel releases use patches.' }
+# Update channel of the candidate: X.Y, except a release registered as a full installer (release-channel.js,
+# the rule the release generator applies). The baseline shell reads its patches from its own X.Y.
+$candidateChannel = (& node (Join-Path $PSScriptRoot 'release-channel.js') channel $CandidateVersion | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $candidateChannel -notmatch '^\d+\.\d+$') { throw "Cannot resolve the update channel of $CandidateVersion." }
+$oldShellChannel = '{0}.{1}' -f ([version]$OldVersion).Major, ([version]$OldVersion).Minor
+if ($Mechanism -eq 'AppUpdater' -and $candidateChannel -eq $oldShellChannel) { throw 'Native AppUpdater QA requires different update channels; same-channel releases use patches.' }
 $OldInstaller = (Resolve-Path -LiteralPath $OldInstaller).Path
 $CandidateInstaller = (Resolve-Path -LiteralPath $CandidateInstaller).Path
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -282,11 +287,11 @@ try {
         $feedScript = Join-Path $OutDir 'fixture-feed.mjs'
         @'
 import fs from 'node:fs'; import http from 'node:http'; import crypto from 'node:crypto';
-const [installer, version, dir] = process.argv.slice(2);
+const [installer, version, dir, channel] = process.argv.slice(2);
 const {privateKey, publicKey} = crypto.generateKeyPairSync('ed25519');
 fs.writeFileSync(`${dir}/fixture-public.pem`, publicKey.export({type:'spki',format:'pem'}));
 const hash = crypto.createHash('sha256'); for await (const b of fs.createReadStream(installer)) hash.update(b);
-const major = version.split('.').slice(0,2).join('.');
+const major = channel;
 const manifest = Buffer.from(JSON.stringify({schema:1,latestMajor:major,channels:{[major]:{latest:version,installers:{win32:{version,size:fs.statSync(installer).size,sha256:hash.digest('hex'),urls:['http://127.0.0.1:19568/installer.exe']}}}}}));
 const signature = crypto.sign(null, manifest, privateKey).toString('base64');
 http.createServer((req,res)=>{
@@ -296,7 +301,7 @@ http.createServer((req,res)=>{
  else res.writeHead(404).end();
 }).listen(19568,'127.0.0.1',()=>fs.writeFileSync(`${dir}/feed-ready`, 'ready'));
 '@ | Set-Content -LiteralPath $feedScript -Encoding utf8
-        $feed = Start-Process node -ArgumentList @("`"$feedScript`"", "`"$CandidateInstaller`"", $CandidateVersion, "`"$OutDir`"") -PassThru -WindowStyle Hidden -RedirectStandardError (Join-Path $OutDir 'feed.stderr.log')
+        $feed = Start-Process node -ArgumentList @("`"$feedScript`"", "`"$CandidateInstaller`"", $CandidateVersion, "`"$OutDir`"", $candidateChannel) -PassThru -WindowStyle Hidden -RedirectStandardError (Join-Path $OutDir 'feed.stderr.log')
         Wait-Until { Test-Path (Join-Path $OutDir 'feed-ready') } 'local signed feed ready' 60
         # The public key override is read at check time, but process env is inherited at startup.
         Close-App $app

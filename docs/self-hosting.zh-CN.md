@@ -3,14 +3,14 @@
 
 # 完整自建手册
 
-> `v0.100.0` 发布前，把克隆命令里的 `v0.100.0` 换成 `master`（官网会自动取同名的 `master` 分支，手机端仓库是 `main`）；这时只适合演练。
+> `v0.99.2` 发布前，把克隆命令里的 `v0.99.2` 换成 `master`（官网会自动取同名的 `master` 分支，手机端仓库是 `main`）；这时只适合演练。
 
 在一台自己的服务器上装好整套系统：官网与账户、插件市场、网页版编辑器、云后端（Office / WPS 加载项和手机中转）、
 案件库、客户门户、数据库、备份和监控。全部工作由一个脚本完成：`deploy/self-host/awd-host.sh`，不带参数运行会列出所有命令。
 
 先按「一、演练」做一遍：不需要域名、证书、短信和 AI 账号，大约一小时，大部分时间在等构建。通过后再按「二、正式上线」换成真的。
 
-`v0.100.0` 是第一个带有本脚本的正式版。装更新的版本时，换成[发布页](https://github.com/AI-WorkDeck/aiworkdeck/releases)上最新的标签。
+`v0.99.2` 是第一个带有本脚本的正式版。装更新的版本时，换成[发布页](https://github.com/AI-WorkDeck/aiworkdeck/releases)上最新的标签。
 要换成自己的名称和标志，先看[换标手册](rebranding.zh-CN.md)。只想要最小的后端加网页，看 [self-hosting.md](self-hosting.md)。
 
 ## 准备
@@ -23,12 +23,12 @@
 
 以 root 登录服务器，依次执行。每条命令都可以重复运行，中途断了就再运行一次。装哪个版本就由克隆时的标签决定。
 
-还没有正式版时，去掉 `--branch v0.100.0` 就能用 `master` 演练，脚本会提醒这不是正式版。**正式上线必须用正式版标签**，发布后运行
-`./awd-host.sh upgrade v0.100.0` 换过去。
+还没有正式版时，去掉 `--branch v0.99.2` 就能用 `master` 演练，脚本会提醒这不是正式版。**正式上线必须用正式版标签**，发布后运行
+`./awd-host.sh upgrade v0.99.2` 换过去。
 
 ```bash
 apt-get update && apt-get install -y git
-git clone --branch v0.100.0 https://github.com/AI-WorkDeck/aiworkdeck.git /root/aiworkdeck
+git clone --branch v0.99.2 https://github.com/AI-WorkDeck/aiworkdeck.git /root/aiworkdeck
 cd /root/aiworkdeck/deploy/self-host
 ./awd-host.sh init      # 约 5 分钟：系统软件、密钥、配置文件 /etc/aiworkdeck/host.env
 ./awd-host.sh build     # 约 15–30 分钟

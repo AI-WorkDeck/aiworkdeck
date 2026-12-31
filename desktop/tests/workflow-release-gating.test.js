@@ -547,6 +547,10 @@ test('upgrade release gate verifies manifest signature, exact version, official 
   assert.throws(() => signedInstaller(bytes, signature, publicKey, '0.71.0', 'darwin-arm64'))
   const wrongUrl = Buffer.from(bytes.toString().replace('AI-WorkDeck/aiworkdeck/releases', 'someone/aiworkdeck/releases'))
   assert.throws(() => signedInstaller(wrongUrl, crypto.sign(null, wrongUrl, privateKey).toString('base64'), publicKey, '0.71.0', 'win32'))
+  // 0.99.2 is published in channel 0.100; channel 0.99 keeps 0.99.1 and must not be read for it.
+  const info0992 = { ...info, version: '0.99.2', urls: [info.urls[0].replace(/v0\.71\.0\/AI\.WorkDeck\.Setup\.0\.71\.0/, 'v0.99.2/AI.WorkDeck.Setup.0.99.2')] }
+  const feed0992 = Buffer.from(JSON.stringify({ latestMajor: '0.100', channels: { '0.99': { latest: '0.99.1', installers: { win32: { ...info, version: '0.99.0' } } }, '0.100': { latest: '0.99.2', installers: { win32: info0992 } } } }))
+  assert.equal(signedInstaller(feed0992, crypto.sign(null, feed0992, privateKey).toString('base64'), publicKey, '0.99.2', 'win32').name, 'AI.WorkDeck.Setup.0.99.2.exe')
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'upgrade-byte-gate-'))
   try {
     const file = path.join(dir, 'fixture.exe'); fs.writeFileSync(file, payload)
@@ -578,6 +582,66 @@ test('Mac upgrade fixture uses explicit 0.71 to 0.72 inputs and rejects absent/e
     const win = loadWorkflow('full-upgrade-smoke.yml').jobs.windows.steps.find(s => s.name === 'Download and identify signed installer builds')
     assert.equal(win.env[kind.toUpperCase() + '_SHA'], '${{ inputs.' + kind + '_sha }}')
     assert(win.run.includes(`download-upgrade-build.mjs ${kind} win32`))
+  }
+})
+
+test('Mac upgrade fixture drives 0.99.0 to 0.99.2 through channel 0.100; other same-X.Y pairs stay refused', async () => {
+  const { validateVersions, signedManifest } = await import('../scripts/test-full-upgrade-mac-feed.mjs')
+  const crypto = require('crypto')
+  // 0.99.2 is the one release registered as a full installer in channel 0.100 (scripts/release-channel.js).
+  for (const [baseline, candidate] of [['0.99.0', '0.99.1'], ['0.99.2', '0.99.3'], ['0.100.0', '0.100.1'], ['0.98.3', '0.98.4']]) {
+    assert.throws(() => validateVersions(baseline, candidate), /different update channels/, `${baseline} -> ${candidate}`)
+  }
+  validateVersions('0.99.0', '0.99.2')
+  validateVersions('0.99.2', '0.100.0') // a 0.99.2 shell still reads its own patches from channel 0.99
+  const installer = { version: '0.99.2', size: 1, sha256: 'a'.repeat(64), urls: ['http://127.0.0.1/candidate.dmg'] }
+  const fixture = signedManifest(installer, '0.99.0')
+  const manifest = JSON.parse(fixture.bytes)
+  assert.equal(manifest.latestMajor, '0.100')
+  assert.deepEqual(Object.keys(manifest.channels).sort(), ['0.100', '0.99'])
+  assert.equal(manifest.channels['0.99'].latest, '0.99.0')
+  assert.equal(manifest.channels['0.100'].latest, '0.99.2')
+  assert.deepEqual(manifest.channels['0.100'].installers['darwin-arm64'], installer)
+  assert(crypto.verify(null, fixture.bytes, fixture.publicKey, Buffer.from(fixture.signature.toString().trim(), 'base64')))
+  const next = JSON.parse(signedManifest({ ...installer, version: '0.100.0' }, '0.99.2').bytes)
+  assert.deepEqual(Object.keys(next.channels), ['0.100'])
+  assert.equal(next.channels['0.100'].installers['darwin-arm64'].version, '0.100.0')
+  // The script that checks the live production manifest looks the candidate up by the same channel rule.
+  const mac = fs.readFileSync(path.join(__dirname, '../scripts/test-full-upgrade-mac.mjs'), 'utf8')
+  assert(mac.includes('const major = channelOf(versions.candidate)'))
+  assert(!/versions\.candidate\.split\('\.'\)/.test(mac))
+})
+
+test('Windows AppUpdater fixture keys its feed by the release channel, so 0.99.2 is offered in channel 0.100', async () => {
+  const ps1 = fs.readFileSync(path.join(__dirname, '../scripts/test-full-upgrade.ps1'), 'utf8')
+  // The same-channel refusal and the fixture feed both take the channel from release-channel.js.
+  assert(ps1.includes("& node (Join-Path $PSScriptRoot 'release-channel.js') channel $CandidateVersion"))
+  assert(ps1.includes("if ($Mechanism -eq 'AppUpdater' -and $candidateChannel -eq $oldShellChannel) { throw"))
+  assert(!/version\.split\('\.'\)/.test(ps1), 'the fixture feed must not derive the channel from the version')
+  assert(ps1.includes('"`"$OutDir`"", $candidateChannel)'))
+  const { execFileSync, spawn } = require('child_process'), os = require('os')
+  const channel = v => execFileSync(process.execPath, [path.join(__dirname, '../scripts/release-channel.js'), 'channel', v], { encoding: 'utf8' }).trim()
+  const shell = v => v.split('.').slice(0, 2).join('.')
+  assert.notEqual(channel('0.99.2'), shell('0.99.0')) // 0.99.0 -> 0.99.2 is a full-installer upgrade
+  assert.equal(channel('0.99.1'), shell('0.99.0')) // 0.99.0 -> 0.99.1 stays refused
+  // Run the embedded feed script itself (on a free port) and read the manifest it serves.
+  const feed = ps1.match(/@'\n(import fs[\s\S]+?)\n'@/)[1]
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-win-feed-'))
+  let child
+  try {
+    const port = await new Promise(resolve => { const s = require('net').createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)) }) })
+    fs.writeFileSync(path.join(dir, 'feed.mjs'), feed.replaceAll('19568', String(port)))
+    fs.writeFileSync(path.join(dir, 'installer.exe'), 'fixture')
+    child = spawn(process.execPath, [path.join(dir, 'feed.mjs'), path.join(dir, 'installer.exe'), '0.99.2', dir, channel('0.99.2')], { stdio: 'ignore' })
+    for (let i = 0; i < 100 && !fs.existsSync(path.join(dir, 'feed-ready')); i++) await new Promise(r => setTimeout(r, 50))
+    const manifest = await (await fetch(`http://127.0.0.1:${port}/manifest.json`)).json()
+    assert.equal(manifest.latestMajor, '0.100')
+    assert.deepEqual(Object.keys(manifest.channels), ['0.100'])
+    assert.equal(manifest.channels['0.100'].latest, '0.99.2')
+    assert.equal(manifest.channels['0.100'].installers.win32.version, '0.99.2')
+  } finally {
+    if (child) child.kill()
+    fs.rmSync(dir, { recursive: true, force: true })
   }
 })
 
