@@ -126,6 +126,7 @@ export default {
   "keepEditing": "แก้ไขต่อ",
   "pdfExporting": "กำลังส่งออก PDF…",
   "pdfExported": "ส่งออก PDF แล้ว: {name}",
+  "pdfHeaderPicturesNote": "(รูปภาพในหัวกระดาษหรือท้ายกระดาษอาจบังข้อความ โปรดตรวจสอบ PDF)",
   "pdfExportFailed": "ส่งออก PDF ไม่สำเร็จ: {reason}",
   "saveCopyAs": "บันทึกเป็น…",
   "savedCopyAs": "บันทึกสำเนาแล้ว: {name} (ไฟล์ในโปรเจกต์ยังไม่ได้รับการอัปเดต)",

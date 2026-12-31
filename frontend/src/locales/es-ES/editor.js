@@ -126,6 +126,7 @@ export default {
   "keepEditing": "Seguir editando",
   "pdfExporting": "Exportando PDF…",
   "pdfExported": "PDF exportado: {name}",
+  "pdfHeaderPicturesNote": "(una imagen del encabezado o del pie de página puede tapar texto; revise el PDF)",
   "pdfExportFailed": "Error al exportar PDF: {reason}",
   "saveCopyAs": "Guardar como…",
   "savedCopyAs": "Copia guardada: {name} (el archivo del proyecto sigue sin actualizarse)",

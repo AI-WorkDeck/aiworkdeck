@@ -126,6 +126,7 @@ export default {
   "keepEditing": "Продолжить редактирование",
   "pdfExporting": "Экспорт PDF…",
   "pdfExported": "PDF экспортирован: {name}",
+  "pdfHeaderPicturesNote": "(изображение в колонтитуле может закрывать текст, проверьте PDF)",
   "pdfExportFailed": "Ошибка экспорта PDF: {reason}",
   "saveCopyAs": "Сохранить как…",
   "savedCopyAs": "Копия сохранена: {name} (файл в проекте ещё не обновлён)",

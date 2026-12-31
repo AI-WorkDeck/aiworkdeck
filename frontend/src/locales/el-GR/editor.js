@@ -126,6 +126,7 @@ export default {
   "keepEditing": "Συνέχεια επεξεργασίας",
   "pdfExporting": "Εξαγωγή PDF…",
   "pdfExported": "Το PDF εξήχθη: {name}",
+  "pdfHeaderPicturesNote": "(μια εικόνα στην κεφαλίδα ή στο υποσέλιδο μπορεί να καλύπτει κείμενο, ελέγξτε το PDF)",
   "pdfExportFailed": "Αποτυχία εξαγωγής PDF: {reason}",
   "saveCopyAs": "Αποθήκευση ως…",
   "savedCopyAs": "Αποθηκεύτηκε αντίγραφο: {name} (το αρχείο του έργου δεν έχει ενημερωθεί ακόμη)",

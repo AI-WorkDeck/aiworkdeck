@@ -12110,7 +12110,7 @@ const EXEC = {
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
     log('export_pdf: 已导出 PDF / exported (' + u8.length + ' bytes, filter=' + filter + (revisionsHidden ? ', final view, ' + revisionsHidden + ' revisions hidden' : '') + ')');
-    return { success: true, size: u8.length, bytes: u8, revisionsHidden: revisionsHidden };
+    return Object.assign({ success: true, size: u8.length, bytes: u8, revisionsHidden: revisionsHidden }, wrapAgain ? { headerPicturesUnwrapped: true } : {});
   },
   // [diagnostic #66] report the resolved UI locale (ooLocale) so the host/verify
   // panel can confirm whether the injected zh-CN langpack took effect.

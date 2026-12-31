@@ -127,6 +127,7 @@ export default {
   keepEditing: 'Keep Editing',
   pdfExporting: 'Exporting PDF…',
   pdfExported: 'PDF exported: {name}',
+  pdfHeaderPicturesNote: '(a picture in the header or footer may cover some text, please check the PDF)',
   pdfExportFailed: 'PDF export failed: {reason}',
   saveCopyAs: 'Save As…',
   savedCopyAs: 'Saved a copy: {name} (the project file is still not updated)',

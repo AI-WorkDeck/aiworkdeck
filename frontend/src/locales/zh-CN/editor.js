@@ -128,6 +128,7 @@ export default {
   // 原生「导出为 PDF」入口（dev-board#886）
   pdfExporting: '正在导出 PDF…',
   pdfExported: '已导出 PDF：{name}',
+  pdfHeaderPicturesNote: '（页眉或页脚里的图片可能盖住文字，请核对 PDF）',
   pdfExportFailed: 'PDF 导出失败：{reason}',
   // 文件已被外部移动 / 改名、重试保存落不下去时的出口（BUG-14）
   saveCopyAs: '另存为…',
