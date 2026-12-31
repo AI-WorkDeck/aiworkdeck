@@ -61,7 +61,7 @@ public final class DocxTextGuard {
             "BIBLIOGRAPHY", "CITATION");
     private static final long MAX_FILE_BYTES = 200L * 1024 * 1024;
     private static final int MAX_DIFF_COST = 4000;
-    private static final XMLInputFactory XML = XMLInputFactory.newFactory();
+    static final XMLInputFactory XML = XMLInputFactory.newFactory();
     static {
         XML.setProperty(XMLInputFactory.SUPPORT_DTD, false);
         XML.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
@@ -89,12 +89,13 @@ public final class DocxTextGuard {
      * noteRefs: footnote and endnote references in the body; orphanNotes: notes nobody refers to; heldFields:
      * fields left held by the editor; formatRevisions: tracked formatting changes (only logged); drawings: per story
      * (body, header, footer, footnotes, endnotes, comments), {pictures + charts + SmartArt, drawing shapes};
-     * tocs: tables of contents that show something, chapterTocs: those with chapter numbers before the page numbers.
+     * tocs: tables of contents that show something, chapterTocs: those with chapter numbers before the page numbers;
+     * looks: what decides whether Word shows certain words ({@link DocxLookGuard}).
      */
     public record Snapshot(Map<String, List<Para>> stories, String broken, int noteRefs, int orphanNotes, int heldFields,
-                           int formatRevisions, Map<String, int[]> drawings, int tocs, int chapterTocs) {
-        Snapshot(Map<String, List<Para>> stories) { this(stories, null, 0, 0, 0, 0, Map.of(), 0, 0); }
-        Snapshot(Map<String, List<Para>> stories, String broken) { this(stories, broken, 0, 0, 0, 0, Map.of(), 0, 0); }
+                           int formatRevisions, Map<String, int[]> drawings, int tocs, int chapterTocs, DocxLookGuard.Looks looks) {
+        Snapshot(Map<String, List<Para>> stories) { this(stories, null, 0, 0, 0, 0, Map.of(), 0, 0, DocxLookGuard.Looks.NONE); }
+        Snapshot(Map<String, List<Para>> stories, String broken) { this(stories, broken, 0, 0, 0, 0, Map.of(), 0, 0, DocxLookGuard.Looks.NONE); }
     }
 
     /** One place where text of the original is gone or different. before/after are readable excerpts. */
@@ -257,7 +258,7 @@ public final class DocxTextGuard {
                     try (InputStream in = zip.getInputStream(entry)) { wellFormed(in); }
                     catch (XMLStreamException bad) { return new Snapshot(Map.of(), name + ": " + where(bad)); }
                 }
-                return new Snapshot(stories, null, noteRefs, orphanNotes, held, formatRevisions, drawings, body.tocs, body.chapterTocs);
+                return new Snapshot(stories, null, noteRefs, orphanNotes, held, formatRevisions, drawings, body.tocs, body.chapterTocs, DocxLookGuard.read(zip));
             }
         } catch (XMLStreamException bad) {
             return new Snapshot(Map.of(), reading[0] + ": " + where(bad));
@@ -1071,6 +1072,7 @@ public final class DocxTextGuard {
             if (now[0] < d.getValue()[0] || now[1] < d.getValue()[1]) losses.add(new Loss(d.getKey(),
                     "pictures " + d.getValue()[0] + ", shapes " + d.getValue()[1], "pictures " + now[0] + ", shapes " + now[1], "picture"));
         }
+        losses.addAll(DocxLookGuard.compare(before.looks(), after.looks()));
         if (after.formatRevisions() < before.formatRevisions()) {
             log.info("[docx-guard] tracked formatting changes {} -> {} (not blocking)", before.formatRevisions(), after.formatRevisions());
         }
