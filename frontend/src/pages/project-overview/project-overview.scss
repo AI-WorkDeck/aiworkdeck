@@ -5557,7 +5557,7 @@ $color-accent: var(--awd-mint); // Mint Green
 .firm-pane-col {
   order: 1;
   flex: 1 1 0;
-  min-width: 300px;
+  min-width: 264px;
   height: 100%;
   overflow: hidden;
   box-sizing: border-box;
@@ -5572,7 +5572,7 @@ $color-accent: var(--awd-mint); // Mint Green
 .page-project-overview.firm-split .workbench-main > .side-panel-ai {
   flex: 1 1 0;
   width: 0 !important;
-  min-width: 300px;
+  min-width: 264px;
   max-width: none;
 }
 .page-project-overview.firm-split.chat-canvas-open .workbench-main > .content-area {
@@ -5597,14 +5597,20 @@ $color-accent: var(--awd-mint); // Mint Green
   display: flex;
   align-items: center;
   gap: 8px;
+  width: max-content;
+  max-width: min(640px, calc(100vw - 32px));
+  box-sizing: border-box;
   padding: 8px 8px 8px 14px;
-  white-space: nowrap;
+  background: var(--awd-surface);
+  border: 1px solid var(--awd-border);
+  border-radius: var(--awd-radius-lg);
+  box-shadow: var(--awd-shadow-md);
   font-size: var(--awd-panel-fs);
   color: var(--awd-text);
   z-index: 210;
   animation: firm-nudge-in var(--awd-motion-base) ease-out;
 }
-.firm-nudge button { margin: 0; padding: 0 10px; height: 26px; line-height: 26px; border: 0; border-radius: var(--awd-radius-md); background: none; font-size: var(--awd-panel-fs); cursor: pointer; }
+.firm-nudge button { flex: none; white-space: nowrap; margin: 0; padding: 0 10px; height: 26px; line-height: 26px; border: 0; border-radius: var(--awd-radius-md); background: none; font-size: var(--awd-panel-fs); cursor: pointer; }
 .firm-nudge button::after { display: none; }
 .firm-nudge .firm-nudge-try { color: var(--awd-accent); }
 .firm-nudge .firm-nudge-close { padding: 0; width: 26px; color: var(--awd-text-3); }

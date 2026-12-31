@@ -76,7 +76,12 @@ export const firmLayoutMethods = {
     if (!this.firmCanSplit) return
     this._firmPaneSeq = (this._firmPaneSeq || 0) + 1
     this.firmPanes.push({ key: this._firmPaneSeq, conversationId: conversationId || null })
-    this.$nextTick(() => this.triggerWorkbenchResize())
+    this.$nextTick(() => {
+      this.triggerWorkbenchResize()
+      // 窄窗口里整排横着滚：新开的那格要看得见
+      const added = Array.from(this.$el?.querySelectorAll?.('.firm-pane-col') || []).pop()
+      added?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+    })
   },
   openFirmBeside(conversationId) {
     const mainId = this.$refs.chatInterface?.currentConversationId || this.currentConversationId

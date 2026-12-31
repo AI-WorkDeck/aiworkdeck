@@ -7582,7 +7582,7 @@ export default {
 .input-footer.is-streaming { grid-template-columns: minmax(0, 1fr); }
 .input-footer.is-streaming .composer-actions { flex-wrap: wrap; justify-content: flex-end; }
 /* 事务所里的一格少几个按钮，够宽就不折行，开始和停止回答时输入框不跳高 */
-@container chat-panel (min-width: 420px) {
+@container chat-panel (min-width: 340px) {
   .in-pane:not(.is-opening) .input-footer.is-streaming { grid-template-columns: minmax(0, 1fr) auto; }
   .in-pane:not(.is-opening) .input-footer.is-streaming .composer-actions { flex-wrap: nowrap; }
 }
