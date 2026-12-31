@@ -66,6 +66,33 @@ test('invalid DOCX never uploads, restores dirty after snapshot acknowledgement 
   assert.equal(vm.localSaveReason, null); assert.equal(vm.dirty, false)
 })
 
+test('a refused save with a copy offers it in the bar, asks once when the user saves, and never uploads it', async () => {
+  const asked = [], copies = []
+  let uploads = 0
+  globalThis.showDialog = async options => { asked.push(options); return { confirm: true } }
+  try {
+    const copy = new Uint8Array([4, 5])
+    const vm = makeVm({
+      executor: { executeCommand: async () => ({ success: false, code: 'DOCX_INVALID_XML', message: 'DOCX_INVALID_XML', copy }) },
+      uploadBytes: async () => { uploads++ },
+      sealForStorage: async bytes => [...bytes, 9],
+      saveOfficeRecoveryCopy: async record => { copies.push(record); return true },
+    })
+    await vm.autoSave(); await tick()
+    assert.deepEqual([asked.length, vm.invalidDocxCopied], [0, true], 'while typing only the bar tells')
+    assert.equal(await vm.retrySave(), false); await tick()
+    assert.deepEqual(asked.map(o => [o.showCancel, o.confirmText]), [[false, 'editor.officeRecovery.saveCopy']])
+    assert.deepEqual(copies, [{ fileName: '证据清单.docx', bytes: [4, 5, 9] }], 'sealed as the file was')
+    assert.equal(vm.invalidDocxCopied, true); assert.equal(vm.dirty, true); assert.equal(vm.statusKey, 'saveFailed')
+    await vm.retrySave(); await tick()
+    assert.equal(asked.length, 1, 'once per document')
+    await vm.saveInvalidDocxCopy()
+    assert.equal(await vm.saveCopyAs(), true)
+    assert.equal(copies.length, 3)
+    assert.equal(uploads, 0)
+  } finally { delete globalThis.showDialog }
+})
+
 test('不能确认可安全重试的保存失败留脏并暂停自动重试；继续输入也不重新排队，手动重试恢复', async () => {
   let exports = 0
   const vm = makeVm({
