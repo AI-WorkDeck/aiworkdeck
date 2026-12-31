@@ -606,7 +606,10 @@ test('对话面板在点发送的那一刻取文件，存盘、传图等待期�
     assert.ok(noted > 0 && noted < body.indexOf('await '), name)
     assert.match(body.slice(body.indexOf('sendMessage({')), /^\s+fileId: openFileId,$/m, name)
   }
-  assert.equal(chat.match(/\bfileId: openFileWhenAsked\(\)/g).length, 3)
+  assert.equal(chat.match(/\bfileId: openFileWhenAsked\(\)/g).length, 2)
+  // 装组件的那张卡：途中换走又换回来，气泡是重新取的，文件要用拦下那一刻记住的
+  assert.match(chat, /mark: \(\) => \(\{[^\n]*openFileId: openFileWhenAsked\(\)/)
+  assert.match(chat, /fileId: mark\.openFileId,/)
 })
 
 /** 复核反例 CE-3：真的 api.js 认领代码，配一个会断的网络。 */
