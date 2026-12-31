@@ -744,6 +744,7 @@ jobs:
         # 补丁产物平台无关（业务 jar / h5 / 壳层 js 均无原生二进制，mac/win 共
         # 用），只在 windows runner 生成一次（快、且 tag 构建两平台都在矩阵里）。
         # 与上一版 manifest 内容级去重：未变组件沿用旧版本号与旧 asset URL。
+        # 取上一版清单时校验签名（--prev 旁边的 .sig），验不过或取不到都停。
         if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:

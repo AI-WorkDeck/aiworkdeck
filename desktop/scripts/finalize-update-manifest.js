@@ -6,7 +6,7 @@ const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
 const { parseVersion } = require('../main/services/overlay')
-const { releaseUrls } = require('./build-patch-assets')
+const { releaseUrls, checkOrigins } = require('./build-patch-assets')
 const { channelOf, assertChannels } = require('./release-channel')
 
 const INSTALLERS = { 'mac-arm64': ['darwin-arm64', '-arm64.dmg'], 'win-x64': ['win32', '.exe'] }
@@ -23,6 +23,10 @@ async function finalize(dir, version, signingKey, platforms = Object.keys(INSTAL
   const major = channelOf(version)
   const channel = manifest.channels && manifest.channels[major]
   if (!channel || channel.latest !== version) throw new Error('Manifest does not match release')
+  // The build compared everything older with the previous manifest before it signed this one; here the patches of
+  // this version must be the files that are about to be published.
+  const older = (channel.components || []).filter((c) => c.version !== version)
+  checkOrigins(manifest, { version, major, dir: path.join(dir, 'patch'), prev: { channels: { ...manifest.channels, [major]: { components: older } } } })
   const installers = {}
   for (const [platform, suffix] of platforms.map((p) => INSTALLERS[p])) {
     const names = fs.readdirSync(dir).filter((n) => n.endsWith(version + suffix) && /[ -]$/.test(n.slice(0, -(version + suffix).length)))

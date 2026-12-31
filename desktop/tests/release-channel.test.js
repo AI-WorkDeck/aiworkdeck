@@ -15,6 +15,7 @@ const { finalize } = require('../scripts/finalize-update-manifest')
 
 const { privateKey } = crypto.generateKeyPairSync('ed25519')
 const keyPem = privateKey.export({ type: 'pkcs8', format: 'pem' })
+const pubPem = crypto.createPublicKey(privateKey).export({ type: 'spki', format: 'pem' })
 
 test('channelOf: 0.99.2 is the one registered full-installer release, in channel 0.100', () => {
   assert.deepEqual({ ...FULL_INSTALLER_RELEASES }, { '0.99.2': '0.100' })
@@ -66,7 +67,11 @@ function buildPatch(t, version, prev = PREV) {
   fs.mkdirSync(path.join(dir, 'zeta')); fs.writeFileSync(path.join(dir, 'zeta/editor.html'), '<html></html>')
   writeFrontend(path.join(dir, 'h5'))
   fs.writeFileSync(path.join(dir, 'prev.json'), JSON.stringify(prev))
-  const r = spawnSync(process.execPath, [path.join(__dirname, '../scripts/build-patch-assets.js'), '--version', version,
+  fs.writeFileSync(path.join(dir, 'prev.json.sig'), crypto.sign(null, Buffer.from(JSON.stringify(prev)), privateKey).toString('base64'))
+  // The build checks prev.json with the brand's update key: give the child process the key of this test.
+  const preload = path.join(dir, 'test-key.cjs')
+  fs.writeFileSync(preload, `require(${JSON.stringify(require.resolve('../main/brand'))}).brand.keys.update = ${JSON.stringify(pubPem)}`)
+  const r = spawnSync(process.execPath, ['--require', preload, path.join(__dirname, '../scripts/build-patch-assets.js'), '--version', version,
     '--backend', path.join(dir, 'app.jar'), '--h5', path.join(dir, 'h5'), '--zeta', path.join(dir, 'zeta'),
     '--prev', path.join(dir, 'prev.json'), '--out', path.join(dir, 'patch')], { env: { ...process.env, UPDATE_SIGNING_KEY: keyPem }, encoding: 'utf8' })
   return { dir, ...r }

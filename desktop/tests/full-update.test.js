@@ -10,6 +10,7 @@ const crypto = require('crypto')
 const { EventEmitter } = require('events')
 const { prepareMac, createFullUpdate, deferWindowsLaunch, lockPath, windowsPowerShellEnv } = require('../main/services/full-update')
 const { finalize, githubFirst } = require('../scripts/finalize-update-manifest')
+const { releaseUrls } = require('../scripts/build-patch-assets')
 function root(t) { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'full-update-')); t.after(() => fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })); return dir }
 function get(url) { return new Promise((resolve, reject) => http.get(url, (res) => { const chunks = []; res.on('data', (b) => chunks.push(b)); res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks) })); res.on('error', reject) }).on('error', reject)) }
 function commands(calls, version = '0.12.0') {
@@ -106,6 +107,25 @@ test('发布汇总：缺任一平台拒绝，齐套后将真实字节哈希绑�
   assert.equal(cnEntry.sha256, entry.sha256)
   const mac = JSON.parse(fs.readFileSync(file)).channels['0.12'].installers['darwin-arm64']
   assert.ok(mac.urls.every(url => url.endsWith('/AI.WorkDeck-0.12.0-arm64.dmg')))
+})
+
+test('发布汇总：本版补丁必须就是要发布的那个文件', async (t) => {
+  const dir = root(t), { privateKey } = crypto.generateKeyPairSync('ed25519')
+  const key = privateKey.export({ type: 'pkcs8', format: 'pem' })
+  fs.mkdirSync(path.join(dir, 'patch'))
+  for (const name of ['AI WorkDeck-0.12.1-arm64.dmg', 'AI WorkDeck Setup 0.12.1.exe']) fs.writeFileSync(path.join(dir, name), 'x')
+  const name = 'patch-backend-app-0.12.1.tar.gz', patch = path.join(dir, 'patch', name), file = path.join(dir, 'patch/manifest.json')
+  const component = { name: 'backend-app', version: '0.12.1', size: 3, sha256: crypto.createHash('sha256').update('jar').digest('hex'), urls: releaseUrls('assets', '0.12.1', name) }
+  const bytes = Buffer.from(JSON.stringify({ schema: 1, channels: { '0.12': { latest: '0.12.1', components: [component, { name: 'frontend-h5', version: '0.12.0' }] } } }))
+  fs.writeFileSync(file, bytes)
+  fs.writeFileSync(file + '.sig', crypto.sign(null, bytes, privateKey).toString('base64'))
+  await assert.rejects(finalize(dir, '0.12.1', key), /既不是本次产出/)
+  fs.writeFileSync(patch, 'JAR')
+  await assert.rejects(finalize(dir, '0.12.1', key), /和本次产出的/)
+  assert.deepEqual(fs.readFileSync(file), bytes)
+  fs.writeFileSync(patch, 'jar')
+  await finalize(dir, '0.12.1', key)
+  assert.equal(JSON.parse(fs.readFileSync(file)).channels['0.12'].components.length, 2)
 })
 
 test('Windows helper：NSIS失败落日志并保留安装包，普通退出不重开', { skip: process.platform !== 'win32' }, () => {
