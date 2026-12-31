@@ -181,3 +181,9 @@ export function bendAgain(xml, bends) {
     })
   })
 }
+
+/** XML without its comments, cut out by position; again until none is left, as what stood around one can form another. */
+export function withoutComments(xml) {
+  while (xml.includes('<!--')) xml = xml.split('<!--').map((part, i) => i ? part.split('-->').slice(1).join('-->') : part).join('')
+  return xml
+}

@@ -6,6 +6,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { withEngineShape } from '../../src/utils/docxEngineShape.js'
+import { withoutComments } from '../../src/utils/docxShapeLook.js'
 import { readZipEntryText } from '../../src/utils/docxAppProps.js'
 import { docx } from '../lowa-e2e/fixtures/untouched-text-docx.mjs'
 
@@ -150,6 +151,14 @@ test('a file with comments in its XML, which is opened as it is, is compared all
   kept(await save({ header: p(ART('草稿')) + note, body: p(t('一')) }, { header: p(DRAWN_ART('草稿')), body: p(t('一')) }))
   assert.equal(behind(await bodyOf(await save(p(LABEL('选择文件'), PICTURE) + note, p(SAVED_LABEL('选择文件'), PICTURE)))), '0')
   saved(await save(p(ART('草稿')) + note, p(ART('草稿'))))
+})
+
+test('no comment mark is left once the comments are taken out', () => {
+  assert.equal(withoutComments('a<!-- 1 -->b<!-- 2\n -->c'), 'abc')
+  // Taking out the inner one puts a new one together.
+  assert.equal(withoutComments('a<!<!-- 1 -->-- 2 -->b'), 'ab')
+  assert.equal(withoutComments('a<!-- never closed'), 'a')
+  assert.equal(withoutComments('a --> b'), 'a --> b')
 })
 
 test('without an export from opening nothing is judged, and an ordinary file passes as the same object', async () => {
