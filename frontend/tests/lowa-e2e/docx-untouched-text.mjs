@@ -43,7 +43,7 @@ try {
     return result
   }
   for (const [name, source, loses, edits = [], result] of await cases()) {
-    if (!name.match(process.argv[2] || '')) continue
+    if (!name.includes(process.argv[2] || '')) continue
     count++
     const save = async step => {
       const { bytes } = await run('export_document', { name: 'a.docx' })
