@@ -70,13 +70,9 @@ export function noteAnswer(url, status, body, retryAfter) {
 // charges for something may have been carried out: say so, and nothing sends it again by itself. These POSTs only read.
 const READ_ONLY_POST = /\/api\/(auth\/|addin\/panes\/heartbeat)/
 
-async function maybeProcessedError(url, options, response) {
+function onlyReads(url, options) {
   const verb = String(options?.method || 'GET').toUpperCase()
-  if (response?.status !== 502 || ['GET', 'HEAD', 'OPTIONS'].includes(verb)) return null
-  if (verb === 'POST' && READ_ONLY_POST.test(String(url))) return null
-  // The backend itself answers 502 in a few places and says why; the proxy's page has no such message
-  try { if (JSON.parse(await response.clone().text())?.message) return null } catch { /* not ours */ }
-  return Object.assign(new Error(t('maybeProcessed')), { name: 'MaybeProcessedError', status: 502, maybeProcessed: true })
+  return ['GET', 'HEAD', 'OPTIONS'].includes(verb) || verb === 'POST' && READ_ONLY_POST.test(String(url))
 }
 
 /**
@@ -90,9 +86,16 @@ export async function maintenanceFetch(url, options) {
     try { body = await response.clone().text() } catch { /* unreadable: an ordinary 503 */ }
   }
   const error = noteAnswer(url, response?.status, body, response?.headers?.get?.('Retry-After'))
-    || await maybeProcessedError(url, options, response)
   if (error) throw error
-  return response
+  if (response?.status !== 502) return response
+  let answer = null
+  try { answer = JSON.parse(await response.clone().text()) } catch { /* the proxy's own page */ }
+  const marked = answer?.reason === 'maybe_processed'
+  // Reading: an ordinary 502, without the proxy's sentence about checking first
+  if (onlyReads(url, options)) return marked ? new Response(null, { status: 502 }) : response
+  // The backend itself answers 502 in a few places and says why; the proxy marks its answer or sends a page
+  if (!marked && answer?.message) return response
+  throw Object.assign(new Error(t('maybeProcessed')), { name: 'MaybeProcessedError', status: 502, maybeProcessed: true })
 }
 
 /** Ask again now: Retry was pressed, or the pane came back to the foreground. */

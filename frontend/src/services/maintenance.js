@@ -79,16 +79,18 @@ function changesSomething(url, method) {
   return !['GET', 'HEAD', 'OPTIONS'].includes(verb) && !(verb === 'POST' && READ_ONLY_POST.test(String(url)))
 }
 
-/** The backend itself answers 502 in a few places and says why; the proxy's page has no such message. */
-function hasOwnMessage(data) {
-  let body = data
-  if (typeof body === 'string') { try { body = JSON.parse(body) } catch { return false } }
-  return !!body && typeof body === 'object' && typeof body.message === 'string' && !!body.message
-}
-
 function maybeProcessedError(url, status, data, method) {
-  const envelope = data && typeof data === 'object' && data.reason === 'maybe_processed' && data.code !== 0
-  if (!envelope && !(status === 502 && changesSomething(url, method) && !hasOwnMessage(data))) return null
+  let body = data
+  if (status === 502 && typeof body === 'string') { try { body = JSON.parse(body) } catch { /* the proxy's own page */ } }
+  const marked = !!body && typeof body === 'object' && body.reason === 'maybe_processed' && body.code !== 0
+  if (status === 502) {
+    if (!changesSomething(url, method)) {
+      // Nothing was changed: an ordinary failure, without the proxy's sentence about checking first
+      return marked ? Object.assign(new Error(t('common.requestFailedWithStatus', { status })), { status }) : null
+    }
+    // The backend itself answers 502 in a few places and says why; the proxy marks its answer or sends a page
+    if (!marked && typeof body?.message === 'string' && body.message) return null
+  } else if (!marked) return null
   return Object.assign(new Error(t('errors.maybeProcessed')), { name: 'MaybeProcessedError', status: 502, maybeProcessed: true })
 }
 

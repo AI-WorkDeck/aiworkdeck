@@ -237,6 +237,10 @@ test('a 502 on something that changes or charges: sent once, says it may be done
   // The backend's own 502 keeps its own words
   globalThis.fetch = async () => json({ code: 1, message: 'upstream busy' }, 502)
   await assert.rejects(postChat(SETTINGS, {}), (e) => !e.maybeProcessed)
+  // The proxy's answer as JSON is marked; its sentence, written in two languages, is never shown
+  globalThis.fetch = async () => json({ code: 502, reason: 'maybe_processed', message: '甲 / A' }, 502)
+  await assert.rejects(postChat(SETTINGS, {}), maybe)
+  await assert.rejects(fetchMyProjects(SETTINGS), (e) => !e.maybeProcessed && !e.message.includes('甲'))
 })
 
 test('a message that got a 502 stays in the box with that sentence, and is sent again only by the user', async () => {

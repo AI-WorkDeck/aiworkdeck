@@ -44,6 +44,8 @@
 
 - 502 = 请求已经交给后端、处理到一半断开。不算维护、不带重试时间，也不结束维护状态。网页认 `MaybeProcessedError`（`errors.maybeProcessed`），
   本机后端信封带 `reason:"maybe_processed"`，AI 气泡用 `AiFailureNotices` 的 `maybeProcessed`。后端自己带 `message` 的 502 照原句显示。
+- 代理的 502 若是 JSON，必须带 `"reason":"maybe_processed"`：尽调等接口自己也答 `{code:502,message}`，光看 `code` 分不开。
+  带这个标记时用各端自己的译文，不显示代理那句双语；只读请求碰到它照平常的 502 处理。
 - 会新建、改动或扣费的请求收到 502 **不自动重发，AI 也不换备用模型再问**，提示用户先刷新确认。只读请求照平常的出错提示；
   只读却用 POST 的地址列在两处 `READ_ONLY_POST`（网页、插件），新增这类接口要补进去。
 - 只有下面两类例外，因为重复发一次结果仍只有一份：

@@ -289,6 +289,14 @@ test('a 502 on something that changes data says it may be done, and is not maint
   // The backend's own 502 keeps its own words
   p.server.body = { code: 1, message: 'The other site did not answer' }
   await assert.rejects(p.request({ url: '/api/projects/7/files/file', method: 'POST' }), (e) => !e.maybeProcessed)
+  p.server.body = { code: 502, message: 'The case library can not be reached' }
+  await assert.rejects(p.request({ url: '/api/projects/7/files/file', method: 'POST' }), (e) => !e.maybeProcessed && e.message === p.server.body.message)
+  // The proxy's answer as JSON is marked; its sentence, written in two languages, is never shown
+  p.server.body = { code: 502, reason: 'maybe_processed', message: '甲 / A' }
+  await assert.rejects(p.request({ url: '/api/projects/7/files/file', method: 'POST' }), maybe)
+  await assert.rejects(p.request({ url: '/api/projects' }), (e) => !e.maybeProcessed && e.status === 502 && !e.message.includes('甲'))
+  const text = JSON.stringify(p.server.body)
+  assert.ok(maybe(p.maintenance.noteAnswer('https://w.example/api/projects/7/files/file', 502, text, undefined, 'POST')))
   assert.equal(p.maintenance.serverMaintenance.active, false)
   assert.equal(p.session(), 'synthetic-session')
   assert.deepEqual(p.signIn, [])
