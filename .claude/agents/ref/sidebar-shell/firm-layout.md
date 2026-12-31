@@ -30,6 +30,12 @@
 - 助理自己的工作区（`projectType: 'ASSISTANT'`）绝不出现在案件里。助理只在桌面端有。
 - 透传给 `ChatInterface` 的事件不写进 `FirmChatPane` 的 `emits`，写了就到不了页面。
 
+### 另一个案件的对话并排开着
+- `firmPanes[].matter` 有值就是别的案件（`{ id, name, title, sourceChannel }`），能看能聊，**但绝不执行编辑器指令、不接当前案件的文件**：编辑器里开着的是别的案件的文件，放行就会改错案件。
+- 指令一律先过 `handleFirmPaneAction`，当场回绝并告诉模型原因，不进 `handleClientAction`；`openChats()` 不含这些对话。给并排的对话新增事件时，先想清楚别的案件该怎么办。
+- 只收电脑里拖进来的文件。导出存进它自己的案件。点文件、点「打开这个案件」都整页换过去（`goFirmPaneMatter`）。
+- 标题和只读不在 `chatHistoryList` 里，由 `refreshFirmPane` 单独取。
+
 ### 数据
 - 左栏平时每 6 拍取一次 `GET /api/ai/conversations/recent`（各案件最近几条和总数），中间几拍只取正在看的、点开了全部的、正在回答的案件。窗口看不见时不取。
 - 「未读」只存在本机（`awd_firm_seen`）。第一次用时把以前的对话都当看过。

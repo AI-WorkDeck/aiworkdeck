@@ -89,8 +89,8 @@
               </component>
               <div v-if="!renaming || renaming.id !== chat.conversationId" class="firm-chat-tools">
                 <component
-                  :is="'button'" v-if="canSplit && same(matter.id, projectId) && !isCurrent(chat) && !isBeside(chat)" type="button" class="firm-icon firm-hover"
-                  :title="$t('workbench.firm.openBeside')" :aria-label="$t('workbench.firm.openBeside')" @click="$emit('open-beside', chat.conversationId)"><FirmGlyph name="splitCols" /></component>
+                  :is="'button'" v-if="canSplit && !isCurrent(chat) && !isBeside(chat)" type="button" class="firm-icon firm-hover"
+                  :title="$t('workbench.firm.openBeside')" :aria-label="$t('workbench.firm.openBeside')" @click="$emit('open-beside', { projectId: matter.id, projectName: matter.name, conversationId: chat.conversationId, title: chat.title, sourceChannel: chat.sourceChannel })"><FirmGlyph name="splitCols" /></component>
                 <component
                   :is="'button'" type="button" class="firm-icon firm-hover firm-chat-more" aria-haspopup="menu" :aria-expanded="menuFor === chat.conversationId ? 'true' : 'false'"
                   :title="$t('workbench.conversationMore')" :aria-label="$t('workbench.conversationMore')" @click="openChatMenu(matter, chat, $event, true)"><svg class="firm-glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg></component>

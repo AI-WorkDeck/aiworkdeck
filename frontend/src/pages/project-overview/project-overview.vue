@@ -2316,37 +2316,40 @@
           >
             <FirmChatPane
               :ref="(el) => setFirmPane(pane.key, el)"
-              :project-id="String(projectId)"
+              :project-id="pane.matter ? pane.matter.id : String(projectId)"
+              :other-matter="pane.matter ? pane.matter.name || $t('workbench.firm.otherMatter') : ''"
+              :more-links="firmPaneLinks(pane)"
               :conversation-id="pane.conversationId"
               :title="firmPaneTitle(pane)"
               :visible="firmPanesShown"
-              :project-name="isLooseWorkspace ? $t('workbench.looseFiles') : project.name"
+              :project-name="pane.matter ? pane.matter.name : isLooseWorkspace ? $t('workbench.looseFiles') : project.name"
               :can-split="firmCanSplit"
-              :active-tab="currentActiveTab"
-              :active-tab-pane="focusedPane"
-              :assistant-file-open="assistantFileOpen"
-              :active-selection="activeSelection"
+              :active-tab="pane.matter ? null : currentActiveTab"
+              :active-tab-pane="pane.matter ? null : focusedPane"
+              :assistant-file-open="!pane.matter && assistantFileOpen"
+              :active-selection="pane.matter ? null : activeSelection"
               :drag-active="firmDropPane === pane.key"
               :flush-active-document="flushActiveDocumentForChat"
               :read-active-pointer="readActivePointerForChat"
               :external-read-only="firmPaneReadOnly(pane)"
               @conversation="onFirmPaneConversation(pane, $event)"
-              @split="addFirmPane()"
+              @split="splitFirmPane(pane)"
+              @open-link="goFirmPaneMatter(pane)"
               @close="closeFirmPane(pane)"
               @fork-conversation="forkPluginConversation(pane)"
               @fork-from-message="branchConversationFromMessage($event, pane)"
-              @load-history="openFirmConversation({ projectId, conversationId: $event.conversationId })"
-              @message-action="handleChatInterfaceAction"
-              @client-action="handleClientAction"
-              @refresh-history="fetchChatHistory"
+              @load-history="openFirmConversation({ projectId: pane.matter ? pane.matter.id : projectId, conversationId: $event.conversationId })"
+              @message-action="onFirmPaneMessage(pane, $event)"
+              @client-action="handleFirmPaneAction(pane, $event)"
+              @refresh-history="refreshFirmPane(pane)"
               @menu-state="noteAiFilesDone()"
               @artifact-open-tab="handleArtifactOpenTab"
-              @open-file="handleOpenFileFromChat"
+              @open-file="openFirmPaneFile(pane, $event)"
               @files-imported="onChatFilesImported"
-              @open-review-tab="handleOpenPlanReviewTab"
+              @open-review-tab="pane.matter ? openFirmPaneFile(pane, $event) : handleOpenPlanReviewTab($event)"
               @open-settings="openSettingsTab"
               @manage-skills="goToPluginMarket"
-              @transcribe-audio="onTranscribeAudio"
+              @transcribe-audio="onFirmPaneTranscribe(pane, $event)"
             />
           </view>
         </view>
@@ -9448,6 +9451,19 @@ export default {
         if (!opts.silent) uni.showToast({ title: this.$t('workbench.fileAdded', { name: file.name }), icon: 'none' })
         return true
     },
+    /** 拖进并排开着的另一个案件的对话：只收电脑里的文件，这个案件的（文件树、标签、插件）一律不收 */
+    dropOnOtherMatter(e, chat, matter) {
+        e?.preventDefault?.()
+        if (this.draggingRailKey || this.draggingPanelKey) return
+        const dt = nativeDataTransfer(e) || (e && e.dataTransfer) || null
+        const internal = !!this.draggingTab || !!document.__checkbaDraggedFile || !isExternalFileDrag(dt)
+        if (this.draggingTab) this.onTabDragEnd()
+        document.__checkbaDraggedFile = null
+        this.finishInternalFileDragOnAiDrop()
+        const dropped = internal ? [] : captureDroppedFiles(dt, host.fs)
+        if (dropped.length) return chat?.uploadLocalFilesAndAddContext(dropped, dt)
+        uni.showToast({ title: internal ? this.$t('workbench.firm.dropOtherMatter', { name: matter.name }) : this.$t('fileTree.importDropUnreadable'), icon: 'none' })
+    },
     /**
      * 文件树右键「加入 AI 对话」（dev-board#794 K15 ②）。
      * 与拖拽不同的是 AI 面板此刻可能根本没开：先 resolveChatInterface 把面板拉出来
@@ -9881,7 +9897,8 @@ export default {
     },
 
     // --- AI 导出为 Word ---
-    async openExportDialog(message, conversationId) {
+    /** matter：并排开着的另一个案件的对话，导出到它自己的案件里 */
+    async openExportDialog(message, conversationId, matter = null) {
       if (!this.projectId) {
         uni.showToast({ title: this.$t('workbench.projectNotReady'), icon: 'none' })
         return
@@ -9890,9 +9907,9 @@ export default {
         uni.showToast({ title: this.$t('workbench.noExportContent'), icon: 'none' })
         return
       }
-      this.exportSourceMessage = { content: message.content, conversationId }
+      this.exportSourceMessage = { content: message.content, conversationId, matter }
       // 默认文件名：项目名 + 时间
-      const baseName = this.project.name || this.$t('workbench.aiReplyBaseName')
+      const baseName = (matter || this.project).name || this.$t('workbench.aiReplyBaseName')
       const ts = new Date()
       const pad = n => (n < 10 ? `0${n}` : `${n}`)
       const defaultName = `${baseName}-${ts.getFullYear()}${pad(
@@ -9904,7 +9921,7 @@ export default {
       this.showExportDialog = true
 
       try {
-        const allFiles = await getProjectFiles(this.projectId, null, true)
+        const allFiles = await getProjectFiles(matter ? matter.id : this.projectId, null, true)
         this.exportFolderTree = this.buildExportFolderTree(allFiles || [])
       } catch (e) {
         console.error('加载文件夹列表失败', e)
@@ -10009,7 +10026,8 @@ export default {
       if (!/\.docx$/i.test(name)) {
         name = `${name}.docx`
       }
-      const projectId = this.projectId
+      const matter = this.exportSourceMessage.matter
+      const projectId = matter ? Number(matter.id) : this.projectId
       const parentId = this.exportTargetParentId
 
       this.exportLoading = true
@@ -10026,6 +10044,11 @@ export default {
 
         this.showExportDialog = false
         this.exportSourceMessage = null
+        // 别的案件的文件不在这里打开
+        if (matter) {
+          uni.showToast({ title: this.$t('workbench.firm.exportedTo', { name: matter.name }), icon: 'none' })
+          return
+        }
 
         // 刷新文件树
         if (this.$refs.fileTree && this.$refs.fileTree.loadFiles) {
@@ -10380,10 +10403,10 @@ export default {
             if (!newId) throw new Error(this.$t('workbench.forkConversationFailed'))
             // 先刷历史列表（quiet），loadHistoryChat 会从列表查新会话的
             // sourceChannel（本地分支为 null）从而解除只读
-            await this.fetchChatHistory(true)
+            if (!pane?.matter) await this.fetchChatHistory(true)
             // 用户等 fork 的间隙切走了会话就不抢占（同 loadHistoryChat 的竞态口径）
             if ((pane ? pane.conversationId : this.currentConversationId) !== sourceId) return
-            if (pane) { pane.conversationId = newId; return }
+            if (pane) return this.setFirmPaneBranch(pane, newId)
             await this.loadHistoryChat({ conversationId: newId })
         } catch (e) {
             console.error('Fork conversation failed', e)
@@ -10419,10 +10442,10 @@ export default {
             })
             const newId = data && data.conversationId
             if (!newId) throw new Error(this.$t('chat.branchFailed', { error: this.$t('workbench.forkConversationFailed') }))
-            await this.fetchChatHistory(true)
+            if (!pane?.matter) await this.fetchChatHistory(true)
             // 用户等 fork 的间隙切走了会话就不抢占（同 loadHistoryChat 的竞态口径）
             if (!pane && knownBefore && this.currentConversationId !== knownBefore) return
-            if (pane) pane.conversationId = newId
+            if (pane) this.setFirmPaneBranch(pane, newId)
             else await this.loadHistoryChat({ conversationId: newId })
             uni.showToast({ title: this.$t('chat.branchDone'), icon: 'none' })
         } catch (e) {
@@ -10621,11 +10644,11 @@ export default {
     },
 
     openFirmConversation({ projectId, conversationId }) {
+      if (this.firmPaneOf(conversationId)) return this.focusFirmChat(conversationId)
       if (String(projectId) !== String(this.projectId)) {
         this.leaveWorkbench(`/pages/project-overview/project-overview?id=${projectId}&mode=firm&conversationId=${encodeURIComponent(conversationId)}`)
         return
       }
-      if (this.firmPaneOf(conversationId)) return this.focusFirmChat(conversationId)
       this.leaveFirmAssistant()
       if (String(conversationId) !== String(this.currentConversationId || '')) this.loadHistoryChat({ conversationId })
     },

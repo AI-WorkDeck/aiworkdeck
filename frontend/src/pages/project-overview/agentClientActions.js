@@ -263,6 +263,24 @@ export const agentClientActionMethods = {
     },
 
     /** 明确没有执行的回执：后端据此告诉模型「没有写入，可以重做」，而不是「结果未知」。 */
+    /**
+     * 并排开着的另一个案件的对话：它的文件不在这个窗口里，编辑器里开着的是别的案件的文件。
+     * 要编辑器做的事一律当场回绝，一条也不往下传，免得改到不相干的文件上，也免得后端干等到超时。
+     */
+    handleFirmPaneAction(pane, action) {
+        if (!pane.matter) return this.handleClientAction(action)
+        if (!action) return
+        const reason = this.$t('workbench.firm.otherMatterRefused', { name: pane.matter.name })
+        if (action.tool === 'editor_command') {
+            if (action.requestId) sendEditorResult(action.conversationId, action.requestId, false, { ...this._notExecuted(reason), retryable: false }, reason).catch(() => {})
+        } else if (action.action === 'doc_stream_end') {
+            const { receiptId, conversationId } = action.payload || {}
+            if (receiptId && conversationId) sendEditorResult(conversationId, receiptId, false, null, reason).catch(() => {})
+            action.report?.(reason)
+        } else if (action.action === 'refresh_files') {
+            uni.$emit('awd:files-changed', { projectId: Number(pane.matter.id) })
+        }
+    },
     _notExecuted(msg) {
         return { error: msg, code: 'EDITOR_NOT_EXECUTED', retryable: true }
     },

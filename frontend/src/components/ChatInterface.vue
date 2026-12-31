@@ -353,6 +353,7 @@
     <view class="chat-header">
        <view class="chat-header-title-row">
           <view class="header-left">
+             <text v-if="otherMatter" class="other-matter-name" :title="otherMatter">{{ otherMatter }}</text>
              <text ref="projectNameEl" class="project-name-display" :title="projectNameOverflow ? chatHeaderTitle : null" @mouseenter="syncProjectNameOverflow">{{ chatHeaderTitle }}</text>
           </view>
           <view class="header-window-actions">
@@ -560,7 +561,7 @@
                :file-changes="filesForBubble(msg)"
                :file-actions="assistantMode"
                @file-action="$emit('file-action', $event)"
-               :document-actions="!assistantMode"
+               :document-actions="!assistantMode && !otherMatter"
                @open-file="handleOpenFile"
                @open-artifact-tab="handleArtifactOpenTab"
                @approve="handleArtifactApprove"
@@ -1324,6 +1325,8 @@ export default {
     // 「上次那段对话」、没撤完的提示和没发出去的字只归主对话管，并排的一格不碰。
     pane: { type: String, default: '' },
     canSplit: { type: Boolean, default: true },
+    // 并排的这一格属于另一个案件时，那个案件的名字：标题前写出来，「用到文档里」收起（编辑器里开着的是别的案件的文件）
+    otherMatter: { type: String, default: '' },
     moreLinks: { type: Array, default: () => [] },
     projectId: String,
     projectName: String,
@@ -6923,13 +6926,28 @@ export default {
 }
 
 .header-left {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   flex: 1;
   min-width: 0;
   margin-inline-end: 6px;
 }
 
+.header-left .other-matter-name {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--awd-panel-fs);
+  color: var(--awd-text-2);
+}
+
 .header-left .project-name-display {
   display: block;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

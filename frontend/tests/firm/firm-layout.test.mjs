@@ -8,7 +8,8 @@ import { resolveInitialViewMode, resolveLayoutDefault } from '../../src/pages/pr
 const source = readFileSync(new URL('../../src/pages/project-overview/firmLayout.js', import.meta.url), 'utf8')
 const { firmLayoutData, firmLayoutComputed, firmLayoutMethods, FIRM_SIDE_PANES_MAX } = await import('data:text/javascript,' + encodeURIComponent(source
   .replace("'./chatMode.js'", `'${new URL('../../src/pages/project-overview/chatMode.js', import.meta.url)}'`)
-  .replace("import { sourceChannelLabel } from '@/utils/conversationSource.js'", 'const sourceChannelLabel = () => null')))
+  .replace("import { sourceChannelLabel } from '@/utils/conversationSource.js'", 'const sourceChannelLabel = value => value')
+  .replace("import { getAiConversations } from '@/services/api.js'", 'const getAiConversations = id => globalThis.firmChats(id)')))
 
 /** 只有这一份的页面：data、方法照搬，computed 现算 */
 function pageOf(extra = {}) {
@@ -62,9 +63,10 @@ test('老用户只提示一次；新用户、客户、已经在用的人不提�
 
 test('并排的对话：最多三条，同一条不开两份', () => {
   const page = pageOf({ currentConversationId: 'main' })
-  page.openFirmBeside('main'); assert.equal(page.firmPanes.length, 0, '正在看的那条不再开一份')
-  page.openFirmBeside('a'); page.openFirmBeside('a'); assert.deepEqual(page.firmBesideIds, ['a'])
-  page.addFirmPane(); page.addFirmPane(); page.openFirmBeside('b')
+  const beside = id => page.openFirmBeside({ conversationId: id })
+  beside('main'); assert.equal(page.firmPanes.length, 0, '正在看的那条不再开一份')
+  beside('a'); beside('a'); assert.deepEqual(page.firmBesideIds, ['a'])
+  page.addFirmPane(); page.addFirmPane(); beside('b')
   assert.equal(page.firmPanes.length, FIRM_SIDE_PANES_MAX)
   assert.equal(page.firmCanSplit, false)
   assert.equal(new Set(page.firmPanes.map(pane => pane.key)).size, FIRM_SIDE_PANES_MAX)
@@ -177,4 +179,111 @@ test('删掉之后，删之前发出去的清单请求晚到也不会把那条�
   waiting[2]([{ conversationId: 'b' }]); await now
   waiting[0]([{ conversationId: 'a' }, { conversationId: 'b' }]); waiting[1]({ 7: { total: 2, list: [] } }); await Promise.all(old)
   assert.deepEqual(vm.byMatter, { 7: { total: 1, list: [{ conversationId: 'b' }] } })
+})
+
+// ---- 另一个案件的对话并排开着 ----
+const overview = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+const cut = (text, head, indent = '    ') => {
+  const start = text.indexOf(`\n${indent}${head}`) + 1
+  assert.ok(start > 0, head)
+  return text.slice(start, text.indexOf(`\n${indent}},`, start) + indent.length + 3)
+}
+const other = { conversationId: 'x', projectId: 9, projectName: '南桥', title: '给出租人的回函', sourceChannel: null }
+
+test('别的案件的对话并排开着：标题、只读看它自己的，不算进能动这里文件的对话', async () => {
+  const main = { name: 'main' }, side = { name: 'side' }, reloaded = []
+  const page = pageOf({ projectId: 3, $refs: { chatInterface: main, firmSidebar: { reloadConversations: id => reloaded.push(id) } } })
+  page.openFirmBeside(other)
+  const pane = page.firmPanes[0]
+  page.setFirmPane(pane.key, { chat: () => side })
+  assert.equal(page.firmPaneTitle(pane), '给出租人的回函')
+  assert.deepEqual(page.openChats(), [main])
+  assert.equal(page.chatPaneFor('x'), side)
+  globalThis.firmChats = async id => { assert.equal(id, '9'); return [{ conversationId: 'x', title: '改过的标题', sourceChannel: 'wechat' }] }
+  await page.refreshFirmPane(pane)
+  assert.equal(page.firmPaneTitle(pane), '改过的标题')
+  assert.equal(page.firmPaneReadOnly(pane), 'wechat')
+  assert.deepEqual(reloaded, ['9'])
+  page.splitFirmPane(pane)
+  assert.deepEqual({ ...page.firmPanes[1], key: 0 }, { key: 0, conversationId: null, matter: { id: '9', name: '南桥', title: '', sourceChannel: null } })
+  page.firmPanes.pop()
+  page.openFirmBeside({ ...other, conversationId: 'same', projectId: '3' })
+  assert.equal(page.firmPanes[1].matter, null, '同一个案件的不算别的案件')
+})
+
+test('取标题的这会儿换了一条：晚到的不盖上去', async () => {
+  const page = pageOf({ projectId: 3 })
+  page.openFirmBeside(other)
+  let answer
+  globalThis.firmChats = () => new Promise(resolve => { answer = resolve })
+  const pending = page.refreshFirmPane(page.firmPanes[0])
+  page.firmPanes[0].conversationId = 'y'
+  answer([{ conversationId: 'x', title: '旧的' }]); await pending
+  assert.equal(page.firmPaneTitle(page.firmPanes[0]), '给出租人的回函')
+})
+
+test('左栏点一条已经并排开着的：不管哪个案件都只聚焦，不整页换', () => {
+  const { openFirmConversation } = new Function(`return { ${cut(overview, 'openFirmConversation({')} }`)()
+  const did = []
+  const page = pageOf({ projectId: 3, openFirmConversation, focusFirmChat: id => did.push(id), leaveWorkbench: url => did.push(url) })
+  page.openFirmBeside(other); did.length = 0
+  page.openFirmConversation({ projectId: 9, conversationId: 'x' })
+  assert.deepEqual(did, ['x'])
+  page.openFirmConversation({ projectId: 9, conversationId: 'z' })
+  assert.match(did[1], /id=9&mode=firm&conversationId=z$/)
+})
+
+test('别的案件的对话：编辑器指令一律当场回绝，一条也不往下传；同案的照旧', () => {
+  const actions = readFileSync(new URL('../../src/pages/project-overview/agentClientActions.js', import.meta.url), 'utf8')
+  const sent = [], passed = [], events = [], said = []
+  const { handleFirmPaneAction, _notExecuted } = new Function('sendEditorResult', 'uni', `return { ${cut(actions, 'handleFirmPaneAction(')} ${cut(actions, '_notExecuted(')} }`)(
+    (...args) => { sent.push(args); return Promise.resolve() }, { $emit: (...args) => events.push(args) })
+  const page = { $t: key => key, handleFirmPaneAction, _notExecuted, handleClientAction: action => passed.push(action) }
+  const away = { matter: { id: '9', name: '南桥' } }
+  const edit = { tool: 'editor_command', action: 'doc_replace', conversationId: 'x', requestId: 'r1' }
+  page.handleFirmPaneAction(away, edit)
+  page.handleFirmPaneAction(away, { action: 'doc_stream_end', payload: { receiptId: 'r2', conversationId: 'x' }, report: text => said.push(text) })
+  for (const action of ['doc_open_file', 'doc_reload_file', 'text_reload_file', 'doc_stream_data', 'plugin_open_locator']) page.handleFirmPaneAction(away, { action, fileId: 1 })
+  page.handleFirmPaneAction(away, { action: 'refresh_files' })
+  page.handleFirmPaneAction(away, undefined)
+  assert.deepEqual(passed, [])
+  assert.deepEqual(sent.map(args => args.slice(0, 3)), [['x', 'r1', false], ['x', 'r2', false]])
+  assert.equal(sent[0][3].code, 'EDITOR_NOT_EXECUTED'); assert.equal(sent[0][3].retryable, false)
+  assert.equal(said.length, 1)
+  assert.deepEqual(events, [['awd:files-changed', { projectId: 9 }]])
+  page.handleFirmPaneAction({ matter: null }, edit); assert.deepEqual(passed, [edit])
+})
+
+test('别的案件的对话：不能插入到开着的文件，导出进它自己的案件，打开文件要换过去', async () => {
+  const did = []
+  const page = pageOf({ projectId: 3, handleChatInterfaceAction: action => did.push(action.type), openExportDialog: (msg, id, matter) => did.push(matter.id), leaveWorkbench: url => did.push(url) })
+  page.openFirmBeside(other)
+  const pane = page.firmPanes[0]
+  page.onFirmPaneMessage(pane, { type: 'insert' }); page.onFirmPaneMessage(pane, { type: 'replace' }); assert.deepEqual(did, [])
+  page.onFirmPaneMessage(pane, { type: 'export', msg: {}, conversationId: 'x' }); assert.deepEqual(did, ['9'])
+  page.onFirmPaneMessage(pane, { type: 'save-vault' }); assert.equal(did[1], 'save-vault')
+  const tabs = readFileSync(new URL('../../src/pages/project-overview/fileOpenTabs.js', import.meta.url), 'utf8')
+  const { openFirmPaneFile } = new Function('getProjectFiles', 'findChatFile', 'uni', `return { ${cut(tabs, 'async openFirmPaneFile(')} }`)(
+    async id => { assert.equal(id, '9'); return [{ id: 71, name: '回函.docx' }] }, (files, { name }) => files.find(file => file.name === name), {})
+  await openFirmPaneFile.call(Object.assign(page, { handleOpenFileFromChat: () => assert.fail('不能在这个案件里按名字找') }), pane, { name: '回函.docx' })
+  assert.match(did[2], /id=9&mode=firm&conversationId=x&openFileId=71$/)
+})
+
+test('这个案件的文件拖不进别的案件的对话，电脑里的文件照收', () => {
+  const run = ({ external = false, tab = null, stale = null }) => {
+    const did = [], document = { __checkbaDraggedFile: stale }
+    const { dropOnOtherMatter } = new Function('nativeDataTransfer', 'captureDroppedFiles', 'isExternalFileDrag', 'host', 'uni', 'document', `return { ${cut(overview, 'dropOnOtherMatter(e')} }`)(
+      () => ({}), () => ['电脑里的'], () => external, {}, { showToast: ({ title }) => did.push(title) }, document)
+    const page = pageOf({ projectId: 3, draggingTab: tab, onTabDragEnd() {}, finishInternalFileDragOnAiDrop() {}, dropOnOtherMatter, handleAiDrop: () => assert.fail('不走这个案件的收法') })
+    page.openFirmBeside(other)
+    page.setFirmPane(page.firmPanes[0].key, { chat: () => ({ uploadLocalFilesAndAddContext: files => did.push(...files) }) })
+    page.onFirmPaneDrop(page.firmPanes[0], {})
+    assert.equal(document.__checkbaDraggedFile, null)
+    return did
+  }
+  const refused = ['workbench.firm.dropOtherMatter']
+  assert.deepEqual(run({}), refused)
+  assert.deepEqual(run({ external: true, tab: { fileId: 5 } }), refused)
+  assert.deepEqual(run({ external: true, stale: { id: 5 } }), refused)
+  assert.deepEqual(run({ external: true }), ['电脑里的'])
 })

@@ -234,6 +234,18 @@ export const fileOpenTabsMethods = {
       if (tree && typeof tree.loadFiles === 'function') tree.loadFiles()
       if (this.isFirmMode) this.loadChatWorkspaceFiles().catch(() => {})
     },
+    /** 并排开着的对话里点文件。别的案件的文件要换到那个案件才打得开，不能在这个案件里按名字找 */
+    async openFirmPaneFile(pane, { name, fileId } = {}) {
+      if (!pane.matter) return this.handleOpenFileFromChat({ name, fileId })
+      try {
+        const resp = await getProjectFiles(pane.matter.id, null, true)
+        const file = findChatFile(Array.isArray(resp) ? resp : (resp?.data || []), { name, fileId })
+        if (file) return this.goFirmPaneMatter(pane, file.id)
+        uni.showToast({ title: this.$t('workbenchOps.fileNotFound'), icon: 'none' })
+      } catch (e) {
+        uni.showToast({ title: this.$t('workbenchOps.fetchFileListFailed'), icon: 'none' })
+      }
+    },
     async handleOpenFileFromChat({ name, fileId } = {}) {
       this.firmFilesOpen = false
       const hasFileId = fileId !== null && fileId !== undefined && fileId !== ''
