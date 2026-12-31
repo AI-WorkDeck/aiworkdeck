@@ -119,6 +119,20 @@ class AiDocxExportXmlCharsTest {
     }
 
     @Test
+    @DisplayName("dev-board#3062：导出的回答文首有「AI生成内容」，申请不加时没有；隐藏标识两种情况都在")
+    void anExportedAnswerStartsWithTheVisibleLabel(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        AtomicReference<byte[]> saved = new AtomicReference<>();
+        AiDocxExportService service = service(saved);
+        service.setAigcLabelsForTest(AigcTestLabels.mainland(dir, true));
+        for (boolean visible : new boolean[]{true, false}) {
+            service.exportAnswerToDocx(3L, null, 1L, "out.docx", "# 回答\n\n正文", "conv-9", true, visible);
+            assertEquals(visible, com.checkba.service.aigc.AigcVisibleMark.onDocx(saved.get()));
+            assertEquals(visible, parseDocumentXml(saved.get()).contains("AI生成内容"));
+            assertEquals(visible, AigcTestLabels.entryOf(saved.get(), "docx", dir, "export-answer").visible());
+        }
+    }
+
+    @Test
     @DisplayName("dev-board#3049：AI 写的 Word 带 AIGC 标识；转换来的文字不带；对话回答只有平台生成的才带")
     void onlyWhatTheAiWroteCarriesTheAigcRecord(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
         AtomicReference<byte[]> saved = new AtomicReference<>();
