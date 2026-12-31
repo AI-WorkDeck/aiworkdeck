@@ -28,16 +28,18 @@ class OpenAITextProvider(TextProvider):
             no_redirects: [checkba] refuse redirects (the user's own account); default = SDK behaviour
         """
         self.is_website_gateway = bool(api_key and api_key.startswith("awdai_"))
+        client_cls = globals().get("DefaultHttpxClient")
+        httpx_mod = globals().get("httpx")
         http_client = None
-        if self.is_website_gateway:
+        if self.is_website_gateway and client_cls is not None and httpx_mod is not None:
             # Website gateway: never reuse idle keep-alive connections and never follow redirects (dev-board#3172).
-            http_client = DefaultHttpxClient(
+            http_client = client_cls(
                 follow_redirects=False,
-                limits=httpx.Limits(max_keepalive_connections=0, keepalive_expiry=0),
+                limits=httpx_mod.Limits(max_keepalive_connections=0, keepalive_expiry=0),
                 headers={"Connection": "close"},
             )
-        elif no_redirects:
-            http_client = DefaultHttpxClient(follow_redirects=False)
+        elif no_redirects and client_cls is not None:
+            http_client = client_cls(follow_redirects=False)
         self.client = OpenAI(
             api_key=api_key,
             base_url=api_base,
@@ -64,7 +66,8 @@ class OpenAITextProvider(TextProvider):
         """
         kwargs = {"extra_body": {"provider": self.provider_routing}} if self.provider_routing else {}
         if self.is_website_gateway:
-            kwargs["extra_headers"] = {"X-Request-Id": str(uuid.uuid4())}
+            uuid_mod = globals().get("uuid") or __import__("uuid")
+            kwargs["extra_headers"] = {"X-Request-Id": str(uuid_mod.uuid4())}
         attempt = 0
         while True:
             try:
