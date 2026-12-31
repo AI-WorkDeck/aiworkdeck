@@ -25,6 +25,17 @@
 - **没修的**（由存盘总保护拦）：单元格末段、全文末段、注末段的段末修订标记；`trPr` 里的整行标记（整行删除、格里某段既有 `pPrChange` 又有两截以上文字，如部分加粗或制表符时丢；删掉的字还在修订里）；绑定文档属性的控件。
 - 回归：`tests/lowa-unit/docx-engine-shape.test.mjs`；真引擎 `node tests/lowa-e2e/docx-untouched-text.mjs [名字里的字]`，每个样本测只存盘和改别处一个字再存，`DOCX_SHAPE=off` 应当失败，用来证明样本确实会丢。新增写法先加会丢的样本。
 
+## 读取不许改动文档（dev-board#3162）
+
+AI 读正文、自动补全、切到页边/气泡视图、终稿 PDF 都会先收起修订再展开（`applyRevisionView`）。引擎收起时把删除的内容整段搬出正文，展开再搬回来，这一趟会丢三样东西：删除里的浮动图片没了；紧跟在删除后面的图片跑到删除前面；被删的脚注、尾注回来了，但注文里的修订标记没了。以前读过一次再存，就把丢的结果写进文件。用户的「终稿」视图走版面隐藏，不搬正文，不受影响。
+
+- `office_thread.js` 在收起前 `holdHiddenContent`、展开后 `returnHiddenContent`：图片先挪到所在删除的起点（那里能活过收起；起点若是段首就挪到前一段末尾，整段删除会把段首的图一起带走），展开后按字符偏移放回；注里的修订先记下，展开后用 `makeRedline` 补回，作者和时间不变。全程锁撤销、不算修改，不插书签。
+- 有风险的图和注按正文版本缓存在 `hiddenPlan`。单段内打字、退格、回车只重看光标那一段（`carryHiddenPlan`、`replanEdited`）；别的改动整份重看。文件里没有删除时直接跳过。
+- 向引擎取新对象每次要几毫秒，读属性便宜；改这一段先量「打一个字再补全」的耗时，它在每次停顿时都会跑。
+- 新增会收起修订的入口，必须经 `applyRevisionView`，不要直接写 `RedlineDisplayType`。
+- 收起状态下，删除里的图片在气泡/页边视图里显示为带叉的占位图。
+- 回归：`node tests/lowa-e2e/docx-read-keeps-content.mjs [名字里的字]`，样本在 `fixtures/read-keeps-content-docx.mjs`。
+
 ## Word 自动内容（域）不自行重算（dev-board#3118）
 
 - 规则：文件里原来显示什么，打开、排版、存盘后仍是什么；只有用户按 F9 才重算。PAGE、NUMPAGES、SECTION、SECTIONPAGES 仍随版面变。新插入的引用、题注、目录由引擎照常显示。

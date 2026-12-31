@@ -1105,6 +1105,7 @@ function releaseRetiredParaRanges() {
 // 有没有删到段落标记的删除型修订（最终稿视图会因此合并段落）。按模型位置比较，与当前显示视图无关；
 // 按（模型, 正文版本）缓存。读不准时按「有」处理——宁可多重建一次索引，也不复用可能失效的段落对象。
 let spanningDeletionCache = { model: null, revision: -1, value: false };
+let nothingDeletedAt = -1;   // the revision at which that scan met no deletion at all
 // dev-board#2166：逐条修订扫描时拿到的 UNO 对象（修订、RedlineStart/End 区间、文本光标）要当场释放。
 // 只等 JS 垃圾回收的话，worker 的 JS 堆很小、很少回收，这些对象在引擎里一直挂着（区间=书签，光标=
 // 注册在文档上的游标）；最终稿视图下每次编辑引擎都要逐个照顾它们。每次导出（自动保存）扫一遍就多挂
@@ -1115,7 +1116,7 @@ function releaseUno() {
 }
 function hasParagraphSpanningDeletion() {
   if (spanningDeletionCache.model === xModel && spanningDeletionCache.revision === reviewRevision) return spanningDeletionCache.value;
-  let value = false;
+  let value = false, deletions = 0;
   try {
     const body = xModel.getText();
     const spans = function (from, to) {
@@ -1149,6 +1150,7 @@ function hasParagraphSpanningDeletion() {
           let type = '';
           try { type = String(r.getPropertyValue('RedlineType') || ''); } catch (e) { value = true; break; }
           if (type !== 'Delete') continue;
+          deletions++;
           const hidden = hiddenSpans(r);
           if (hidden !== null) { value = hidden; continue; }
           rs = r.getPropertyValue('RedlineStart'); re = r.getPropertyValue('RedlineEnd');
@@ -1160,6 +1162,7 @@ function hasParagraphSpanningDeletion() {
     } finally { releaseUno(en); }
   } catch (e) { value = true; }
   spanningDeletionCache = { model: xModel, revision: reviewRevision, value: value };
+  if (!value && !deletions) nothingDeletedAt = reviewRevision;
   return value;
 }
 // 台账 B11：在一段之内打字（光标塌陷、不含换行/Markdown 标记）不改段落结构——缓存的段落对象是活的、
@@ -1815,6 +1818,7 @@ function invalidateParaIndex() {
     // A text-only edit (in-paragraph insert or delete) never adds or removes a deleted paragraph mark: carry the
     // answer forward, or every key in Final view would rescan all redlines (dev-board#2169).
     if (spanningDeletionCache.model === xModel && spanningDeletionCache.revision === reviewRevision - 1) spanningDeletionCache.revision = reviewRevision;
+    carryHiddenPlan();
     if (paraIndex.ranges && paraIndex.model === xModel) paraIndex.revision = reviewRevision;
     for (const parked of parkedParaIndexes.values()) if (parked.model === xModel) parked.revision = reviewRevision;
     return;
@@ -1839,7 +1843,10 @@ function invalidateParaIndex() {
   // 此窗口不可能插入人工编辑，补全令牌保留，接受时仍完整核对模型/位置/原文。
   if (!viewOnly) {
     completionSnapshot = null; reviewRevision++; retireParkedParaIndexes();
-    if (spanningKeepDepth > 0 && spanningDeletionCache.model === xModel && spanningDeletionCache.revision === reviewRevision - 1) spanningDeletionCache.revision = reviewRevision;
+    if (spanningKeepDepth > 0) {
+      if (spanningDeletionCache.model === xModel && spanningDeletionCache.revision === reviewRevision - 1) spanningDeletionCache.revision = reviewRevision;
+      carryHiddenPlan();
+    }
   }
 }
 // AI 的最终文本守卫切隐藏修订再切回时故意不 refresh（常态路径，见 runAgentCommandInMarginView）。
@@ -7807,6 +7814,267 @@ function undoStep(um, kind, run) {
   }
 }
 
+// ---- What hiding the changes would lose (dev-board#3162) -------------------
+// Hiding (RedlineDisplayType NONE, the margin views) takes every deletion out of the body and showing puts it back
+// (SwRangeRedline::CopyToSection, DelCopyOfSection, MoveFromSection). That round trip drops a floating picture anchored
+// inside a deletion, moves one that stands right after a deletion in front of it, and brings a deleted note back without
+// the tracked changes in its own text. Reading the final text makes that trip, so the next save wrote the loss into the
+// file. A picture at the very start of a deletion comes back there, unless that is the start of a paragraph. So before
+// the changes are hidden each such picture waits there, or at the end of the paragraph before, and the changes in the notes are written down; both go back when the changes are
+// shown again. Every object asked of the engine costs milliseconds, and this runs at each pause in typing: ask for few.
+let hiddenContent = null;    // { model, pictures, notes } while the changes are hidden
+let hiddenPlan = { model: null, revision: -1, pictures: [], notes: [], edited: [] };   // what is at risk, valid until the text changes
+/** Walks the cursor's paragraph up to the first portion `isIt` recognises: its offset (or null), the deletions met on the way, whether one goes on, the length walked. */
+function walkDeletions(cursor, isIt) {
+  const walk = { at: null, deletions: [], openedBefore: false, length: 0 };
+  let en = null, para = null, portions = null;
+  cursor.gotoStartOfParagraph(false); cursor.gotoEndOfParagraph(true);
+  try {
+    en = cursor.createEnumeration(); para = en.nextElement(); portions = para.createEnumeration();
+    while (portions.hasMoreElements()) {
+      const t = portions.nextElement();
+      try {
+        const type = String(t.getPropertyValue('TextPortionType')), last = walk.deletions[walk.deletions.length - 1];
+        if (type === 'Redline') {
+          if (String(t.getPropertyValue('RedlineType')) !== 'Delete') continue;
+          const starts = !!t.getPropertyValue('IsStart');
+          // Past the picture only this is of interest: did a deletion from an earlier paragraph go on up to here?
+          if (walk.at !== null) { walk.openedBefore = !starts; break; }
+          if (starts) walk.deletions.push({ from: walk.length, to: Infinity });
+          else if (last && last.to === Infinity) last.to = walk.length;
+          else walk.deletions.push({ from: -1, to: walk.length });
+        } else if (type === 'Frame') {
+          if (walk.at !== null || !isIt || !isIt(t)) continue;
+          walk.at = walk.length;
+          if (last && last.to === Infinity) break;
+        } else if (type === 'Text') walk.length += String(t.getString()).length;
+        else if (type !== 'Bookmark' && type !== 'SoftPageBreak') walk.length++;
+      } finally { releaseUno(t); }
+    }
+  } finally { releaseUno(portions, para, en); }
+  return walk;
+}
+/** { back, start, offset } when hiding would lose or move this picture: the deletions it stands in or right after start `back` paragraphs earlier at `start`, `offset` characters before it. */
+function pictureAtRisk(shape) {
+  if (shape.getPropertyValue('AnchorType') !== css.text.TextContentAnchorType.AT_CHARACTER) return null;
+  let anchor = null, text = null, cursor = null;
+  try {
+    anchor = shape.getAnchor(); text = anchor.getText(); cursor = text.createTextCursorByRange(anchor);
+    const here = walkDeletions(cursor, function (portion) {
+      const contents = portion.createContentEnumeration('com.sun.star.text.TextContent');
+      try { while (contents.hasMoreElements()) if (zetajs.sameUnoObject(contents.nextElement(), shape)) return true; } finally { releaseUno(contents); }
+      return false;
+    });
+    if (here.at === null) return null;
+    const joined = function (deletions, at) {   // the first of the deletions that follow each other up to `at`
+      let i = deletions.length - 1;
+      if (i >= 0 && deletions[i].from === at) i--;
+      if (i < 0 || deletions[i].to < at) return null;
+      while (i > 0 && deletions[i - 1].to === deletions[i].from) i--;
+      return deletions[i];
+    };
+    const first = joined(here.deletions, here.at);
+    if (first && first.from > 0) return { back: 0, start: first.from, offset: here.at - first.from };
+    // It began in an earlier paragraph. One that covers this whole paragraph and more leaves no trace in it.
+    if (!first && !here.openedBefore && zetajs.sameUnoObject(text, xModel.getText()) && !hasParagraphSpanningDeletion()) return null;
+    // A paragraph deleted whole can take along what stands at its start: then wait at the end of the one before.
+    let place = first && first.from === 0 ? { back: 0, start: 0, offset: here.at } : null;
+    for (let back = 1, offset = here.at; ; back++) {
+      cursor.gotoStartOfParagraph(false);
+      const start = place && cursor.getStart();
+      try {
+        if (!cursor.gotoPreviousParagraph(false)) return place;
+        if (place) {   // not across a table
+          cursor.gotoEndOfParagraph(false); cursor.goRight(1, false);
+          if (text.compareRegionStarts(cursor, start) !== 0) return place;
+          cursor.goLeft(1, false);
+        }
+      } finally { releaseUno(start); }
+      const walk = walkDeletions(cursor), before = joined(walk.deletions, place ? walk.length : Infinity);
+      offset += walk.length + 1;
+      if (place && !before) return { back: back, start: walk.length, offset: offset - walk.length };
+      if (before && before.from > 0) return { back: back, start: before.from, offset: offset - before.from };
+      if (!before && walk.deletions.length) return null;
+      place = before && before.from === 0 ? { back: back, start: 0, offset: offset } : null;
+    }
+  } finally { releaseUno(cursor, text, anchor); }
+}
+/** The tracked insertions and deletions in one note, in characters from its start; `any`: only up to the first one. */
+function changesInNote(note, any) {
+  const changes = [], open = new Map();
+  let at = 0;
+  for (let paras = note.createEnumeration(), first = true; paras.hasMoreElements(); first = false) {
+    const para = paras.nextElement();
+    if (!first) at++;
+    if (!para.createEnumeration) continue;
+    for (let portions = para.createEnumeration(); portions.hasMoreElements();) {
+      const t = portions.nextElement(), type = String(t.getPropertyValue('TextPortionType'));
+      if (type === 'Text') at += String(t.getString()).length;
+      else if (type === 'Redline') {
+        const info = redlinePortionInfo(t, true);
+        if (info.type !== 'Insert' && info.type !== 'Delete') { /* formatting only */ }
+        else if (info.isStart) open.set(info.id, { id: info.id, from: at, type: info.type, author: info.author, date: t.getPropertyValue('RedlineDateTime'),
+          under: info.under && info.under.type === 'Insert' ? { author: info.under.author, date: propOf(t.getPropertyValue('RedlineSuccessorData'), 'RedlineDateTime') } : null });
+        else if (open.has(info.id)) { changes.push(Object.assign(open.get(info.id), { to: at })); open.delete(info.id); }
+      } else if (type !== 'Bookmark' && type !== 'Frame' && type !== 'SoftPageBreak') at++;
+      releaseUno(t);
+      if (any && (changes.length || open.size)) return changes.concat(Array.from(open.values()));
+    }
+    releaseUno(para);
+  }
+  return changes;
+}
+/** The notes with tracked changes in them. Notes come first in the list of changes, so this ends at the first change elsewhere. */
+function changesInNotes() {
+  const list = [], seen = new Set();
+  for (let en = xModel.getRedlines().createEnumeration(); en.hasMoreElements();) {
+    const redline = en.nextElement();
+    let start = null, text = null;
+    try {
+      if (seen.has(String(redline.getPropertyValue('RedlineIdentifier')))) continue;
+      start = redline.getPropertyValue('RedlineStart'); text = start.getText();
+      if (!text.supportsService('com.sun.star.text.Footnote') && !text.supportsService('com.sun.star.text.Endnote')) break;
+      const changes = changesInNote(text);
+      changes.forEach(function (change) { seen.add(change.id); });
+      if (changes.length) list.push({ words: String(text.getString()), changes: changes });
+    } finally { releaseUno(text, start, redline); }
+  }
+  return list;
+}
+/** Typing, Enter and deleting inside one paragraph change nothing further away: the plan lives on, and that paragraph is looked at again. */
+function carryHiddenPlan() {
+  const plan = hiddenPlan;
+  if (plan.model !== xModel || plan.revision !== reviewRevision - 1) return;
+  if (!plan.any) { plan.revision = reviewRevision; return; }
+  // While the changes are hidden a paragraph here may be two of them.
+  if (plan.edited.length >= 32 || readShowChanges() !== true) return;
+  try { plan.edited.push(ctrl.getViewCursor().getStart()); plan.revision = reviewRevision; } catch (e) { /* the whole document is looked at again */ }
+}
+/** Looks again at the pictures in the edited paragraphs and the ones before them (Enter leaves a picture there), and at the notes when one stands there. */
+function replanEdited(plan) {
+  const edited = plan.edited.splice(0), seen = [], shapes = plan.pictures.filter(function (picture) { return picture.back; }).map(function (picture) { return picture.shape; });
+  let notes = false;
+  try {
+    for (const place of edited) {
+      const text = place.getText(), cursor = text.createTextCursorByRange(place);
+      try {
+        if (!zetajs.sameUnoObject(text, xModel.getText()) && (text.supportsService('com.sun.star.text.Footnote') || text.supportsService('com.sun.star.text.Endnote'))) { notes = true; continue; }
+        cursor.gotoStartOfParagraph(false);
+        if (seen.some(function (it) { try { return text.compareRegionStarts(it, cursor) === 0; } catch (e) { return false; } })) continue;
+        seen.push(cursor.getStart());
+        if (!cursor.gotoPreviousParagraph(false)) cursor.gotoStartOfParagraph(false);
+        cursor.gotoRange(place, true); cursor.gotoEndOfParagraph(true);
+        for (let paras = cursor.createEnumeration(); paras.hasMoreElements();) {
+          const para = paras.nextElement();
+          if (!para.createEnumeration) continue;
+          for (let portions = para.createEnumeration(); portions.hasMoreElements();) {
+            const t = portions.nextElement(), type = String(t.getPropertyValue('TextPortionType'));
+            if (type === 'Footnote' || type === 'Endnote') notes = true;
+            if (type === 'Frame') for (let en = t.createContentEnumeration('com.sun.star.text.TextContent'); en.hasMoreElements();) shapes.push(en.nextElement());
+            releaseUno(t);
+          }
+          releaseUno(para);
+        }
+      } finally { releaseUno(cursor, text); }
+    }
+  } finally { releaseUno.apply(null, edited.concat(seen)); }
+  for (const shape of shapes) {
+    plan.pictures = plan.pictures.filter(function (picture) { return !zetajs.sameUnoObject(picture.shape, shape); });
+    const risk = pictureAtRisk(shape);
+    if (risk) plan.pictures.push(Object.assign({ shape: shape, title: String(shape.getName()) }, risk));
+  }
+  if (notes) plan.notes = changesInNotes();
+}
+function planHiddenContent() {
+  const revision = currentReviewRevision(), last = hiddenPlan;
+  if (last.model === xModel && last.revision === revision) try { if (last.edited.length) replanEdited(last); return last; } catch (e) { log('replanEdited: ' + errStr(e)); }
+  releaseUno.apply(null, last.edited);
+  const plan = hiddenPlan = { model: xModel, revision: revision, pictures: [], notes: [], edited: [], any: false };
+  const page = xModel.getDrawPage(), notes = xModel.getFootnotes().getCount() || xModel.getEndnotes().getCount();
+  plan.any = !!(page.getCount() || notes);
+  // The scan is due right after every such read anyway, and its answer is kept.
+  if (!plan.any || (!hasParagraphSpanningDeletion() && nothingDeletedAt === revision)) return plan;
+  for (let i = 0, failed = 0; i < page.getCount() && failed < 50; i++) {
+    const shape = page.getByIndex(i);
+    try { const risk = pictureAtRisk(shape); if (risk) plan.pictures.push(Object.assign({ shape: shape, title: String(shape.getName()) }, risk)); } catch (e) { failed++; }
+  }
+  if (notes) plan.notes = changesInNotes();
+  return plan;
+}
+function holdHiddenContent() {
+  if (hiddenContent && hiddenContent.model === xModel) return;
+  hiddenContent = null;
+  if (!isWriterDoc() || !hasAnyRedline()) return;
+  let plan;
+  try { plan = planHiddenContent(); } catch (e) { log('holdHiddenContent: ' + errStr(e)); return; }
+  const notes = plan.notes.filter(function (note) { return !note.kept; });
+  if (!plan.pictures.length && !notes.length) return;
+  const held = hiddenContent = { model: xModel, pictures: [], notes: notes };
+  if (plan.pictures.length) quietly('holdHiddenContent', function () {
+    for (const picture of plan.pictures) { try {
+      const anchor = picture.shape.getAnchor(), cursor = anchor.getText().createTextCursorByRange(anchor);
+      for (let k = 0; k < picture.back; k++) { cursor.gotoStartOfParagraph(false); cursor.gotoPreviousParagraph(false); }
+      cursor.gotoStartOfParagraph(false);
+      cursor.goRight(picture.start, false);
+      picture.shape.attach(cursor);
+      held.pictures.push(picture);
+      releaseUno(cursor, anchor);
+    } catch (e) { log('holdHiddenContent: ' + errStr(e)); } }
+  });
+}
+function returnHiddenContent() {
+  const held = hiddenContent;
+  hiddenContent = null;
+  if (!held || held.model !== xModel) return;
+  quietly('returnHiddenContent', function () {
+    if (held.pictures.length) returnPictures(held.pictures);
+    if (held.notes.length) returnNoteChanges(held.notes);
+  });
+}
+function pictureNamed(title) {
+  const page = xModel.getDrawPage();
+  for (let i = 0; i < page.getCount(); i++) { const shape = page.getByIndex(i); if (String(shape.getName()) === title) return shape; }
+  return null;
+}
+function returnPictures(pictures) {
+  for (const picture of pictures) { try {
+    let anchor;
+    // A deletion of whole paragraphs brings its picture back as a copy, under the same name.
+    try { anchor = picture.shape.getAnchor(); } catch (e) { picture.shape = pictureNamed(picture.title); anchor = picture.shape.getAnchor(); }
+    const cursor = anchor.getText().createTextCursorByRange(anchor);
+    cursor.goRight(picture.offset, false);
+    picture.shape.attach(cursor);
+    releaseUno(cursor, anchor);
+  } catch (e) { hiddenPlan.model = null; log('returnPictures: ' + errStr(e)); } }
+}
+function returnNoteChanges(changed) {
+  const footnotes = xModel.getFootnotes(), endnotes = xModel.getEndnotes(), ahead = footnotes.getCount(), count = ahead + endnotes.getCount(), used = new Set();
+  const noteAt = function (i) { return i < ahead ? footnotes.getByIndex(i) : endnotes.getByIndex(i - ahead); };
+  for (const was of changed) {
+    let note = null;
+    // Where it was last time, or else from the start: the numbers move when a note is added or removed meanwhile.
+    for (let k = -1; k < count && !note; k++) {
+      const i = k < 0 ? was.index : k;
+      if (i === undefined || i >= count || used.has(i)) continue;
+      const it = noteAt(i);
+      if (String(it.getString()) === was.words) { note = it; was.index = i; used.add(i); } else releaseUno(it);
+    }
+    if (!note) continue;
+    if (!was.lost && changesInNote(note, true).length) { was.kept = true; continue; }   // not a deleted note
+    was.lost = true;
+    const redline = function (change, type, by) {
+      const cursor = note.createTextCursor();
+      cursor.goRight(change.from, false); cursor.goRight(change.to - change.from, true);
+      cursor.makeRedline(type, [mkProp('RedlineAuthor', by.author), mkProp('RedlineDateTime', by.date)]);
+      releaseUno(cursor);
+    };
+    for (const change of was.changes) {
+      if (change.under) redline(change, 'Insert', change.under);
+      redline(change, change.type, change);
+    }
+  }
+}
+
 // reserveGutter: only a user switch into balloons from another mode. Internal
 // switch-and-restore paths (export, revision resolution) leave the width alone:
 // no revision view writes it, so the restore keeps exactly the gutter the host
@@ -7823,6 +8091,7 @@ function applyRevisionView(mode, reserveGutter) {
     if (want === 'balloons' && reserveGutter && supportsReviewGeometry()
       && Number(ctrl.getPropertyValue('AwdReviewSidebarWidth')) !== 280) ctrl.setPropertyValue('AwdReviewSidebarWidth', 280);
     const inMargin = want === 'margin' || want === 'balloons';
+    if (want !== 'all' && readShowChanges() === true && readShowChangesInMargin() !== true) holdHiddenContent();
     // dev-board#2183: turning the margin on moves every shown deletion out of the body, and that route does not write
     // down the comment ranges inside it (SwRangeRedline::MoveToSection): an emptied comment range is lost for good,
     // from the file too. Hiding through RedlineDisplayType does (CopyToSection), and the margin leaves what is
@@ -7831,6 +8100,7 @@ function applyRevisionView(mode, reserveGutter) {
     const e1 = applyShowChangesInMargin(inMargin);
     if (e1) warnings.push('ShowChangesInMargin: ' + e1);
     const e2 = applyShowChanges(want !== 'final');
+    if (hiddenContent && readShowChanges() === true && readShowChangesInMargin() !== true) returnHiddenContent();
     balloonModel = want === 'balloons' && !e1 && !e2 ? xModel : null;
     if (e2) warnings.push('ShowChanges: ' + e2);
     // Hiding a whole deleted paragraph changes paragraph membership. View-only
@@ -8032,6 +8302,23 @@ function repairMoveRangeBookmarks() {
   }
 }
 
+// As quiet as the export itself: no layout and no word to the host in between (130 ms a bookmark otherwise), no undo
+// step, nothing recorded.
+function quietly(who, fn) {
+  const recording = xModel.getPropertyValue('RecordChanges'), undo = xModel.getUndoManager(), ownsUndoLock = !undo.isLocked(), listening = !!modifyListener && !modifySuspended;
+  if (ownsUndoLock) undo.lock();
+  if (listening) xModel.removeModifyListener(modifyListener);
+  xModel.lockControllers();
+  try {
+    if (recording) xModel.setPropertyValue('RecordChanges', false);
+    fn();
+  } catch (e) { log(who + ': ' + errStr(e)); } finally {
+    if (recording) xModel.setPropertyValue('RecordChanges', true);
+    xModel.unlockControllers();
+    if (listening) xModel.addModifyListener(modifyListener);
+    if (ownsUndoLock) undo.unlock();
+  }
+}
 // The docx export finds a paragraph's first tracked change by a binary search and, where the paragraph also has a tracked
 // formatting change, may land on that one: a deletion or insertion that covers the paragraph's start is then written as
 // plain text, so the deleted words come back (dev-board#3141; SwWW8AttrIter, wrtw8nds.cxx). Which paragraphs are hit
@@ -8055,24 +8342,7 @@ function markRevisions() {
     } else continue;
     last = type;
   }
-  // As quiet as the export itself: no layout and no word to the host in between (130 ms a bookmark otherwise), no undo
-  // step, nothing recorded.
-  const quietly = function (fn) {
-    const recording = xModel.getPropertyValue('RecordChanges'), undo = xModel.getUndoManager(), ownsUndoLock = !undo.isLocked(), listening = !!modifyListener && !modifySuspended;
-    if (ownsUndoLock) undo.lock();
-    if (listening) xModel.removeModifyListener(modifyListener);
-    xModel.lockControllers();
-    try {
-      if (recording) xModel.setPropertyValue('RecordChanges', false);
-      fn();
-    } catch (e) { log('markRevisions: ' + errStr(e)); } finally {
-      if (recording) xModel.setPropertyValue('RecordChanges', true);
-      xModel.unlockControllers();
-      if (listening) xModel.addModifyListener(modifyListener);
-      if (ownsUndoLock) undo.unlock();
-    }
-  };
-  if (beside.length) quietly(function () {
+  if (beside.length) quietly('markRevisions', function () {
     // Some changes have no range of words (a table row, for one). Some two hundred throws in one command crash the engine.
     for (let i = 0, failed = 0; i < beside.length && failed < 50; i++) {
       try {
@@ -8088,7 +8358,7 @@ function markRevisions() {
     }
   });
   return { marks: marks, remove: function () {
-    if (added.length) quietly(function () {
+    if (added.length) quietly('markRevisions', function () {
       for (const item of added) { try { item.text.removeTextContent(item.bookmark); } catch (e) { log('markRevisions: ' + errStr(e)); } }
     });
   } };

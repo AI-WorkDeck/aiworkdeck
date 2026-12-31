@@ -263,3 +263,6 @@ export async function story(bytes) {
   }
   return { body: text(xml), sections, mode: (await read('word/settings.xml')).match(/"compatibilityMode"[^>]*w:val="(\d+)"/)?.[1] }
 }
+
+/** The pieces the files above are built from. */
+export const parts = { r, d, p, tracked, table, one, cite, sect, docx, DEL_END, PICTURE, FOOT, END }
