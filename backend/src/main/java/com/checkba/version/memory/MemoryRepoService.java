@@ -374,12 +374,14 @@ public class MemoryRepoService {
 
     /**
      * Text from the other side (a remote's message, a pushed path) as one line of at most
-     * {@link #REMOTE_MESSAGE_CHARS} characters, so it cannot write lines of its own into the log.
+     * {@link #REMOTE_MESSAGE_CHARS} characters including the ellipsis, so it cannot write lines of its own into the
+     * log. Bidi controls are taken out, so it cannot reorder what is shown around it either.
      */
     static String oneLine(String text) {
-        String s = text.replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}\\s]+", " ").trim();
+        String s = text.replaceAll("[\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069\\u061C]", "")
+                .replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}\\s]+", " ").trim();
         if (s.length() <= REMOTE_MESSAGE_CHARS) return s;
-        int cut = REMOTE_MESSAGE_CHARS;
+        int cut = REMOTE_MESSAGE_CHARS - 1;
         if (Character.isHighSurrogate(s.charAt(cut - 1))) cut--;
         return s.substring(0, cut) + "…";
     }

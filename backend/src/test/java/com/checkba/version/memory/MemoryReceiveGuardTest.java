@@ -388,6 +388,30 @@ class MemoryReceiveGuardTest {
         assertTrue(warnings.stream().noneMatch(w -> w.contains("mmmm")), "the log does not hold what the note says");
     }
 
+    /** A pushed path that carries bidi controls is logged without them, so it cannot reorder the log line. */
+    @Test
+    void theLoggedPathOfANoteTurnedAwayHoldsNoBidiControls() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/\u202Eevil\u2066" + OTHER + "\u2069\u200F.md", longFrontMatter(LARGE));
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+                org.slf4j.LoggerFactory.getLogger(MemoryReceiveGuard.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> logged =
+                new ch.qos.logback.core.read.ListAppender<>();
+        logged.start();
+        logger.addAppender(logged);
+        try {
+            turnedAway(push(library, commit()));
+        } finally {
+            logger.detachAppender(logged);
+        }
+        List<String> warnings = logged.list.stream()
+                .filter(e -> e.getLevel() == ch.qos.logback.classic.Level.WARN)
+                .map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage).toList();
+        assertTrue(warnings.stream().anyMatch(w -> w.contains("path=project/evil" + OTHER + ".md")), warnings.toString());
+        assertTrue(warnings.stream().noneMatch(w -> w.matches("(?s).*[\u200E\u200F\u202A-\u202E\u2066-\u2069\u061C].*")),
+                warnings.toString());
+    }
+
     // ---- S4: the reason is in the language of the app ----
 
     @Test

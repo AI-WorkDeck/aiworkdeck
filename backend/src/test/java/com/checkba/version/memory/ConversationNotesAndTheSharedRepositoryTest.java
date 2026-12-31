@@ -280,7 +280,9 @@ class ConversationNotesAndTheSharedRepositoryTest {
         String m = out.message();
         assertTrue(m.contains("first line WARN made-up entry"), m);
         assertTrue(m.chars().noneMatch(c -> Character.isISOControl(c) || c == '\u2028' || c == '\u2029'), m);
-        assertTrue(m.length() <= 400, "length " + m.length());
+        String said = m.substring(m.indexOf(" (") + 2, m.lastIndexOf(')'));
+        assertEquals(MemoryRepoService.REMOTE_MESSAGE_CHARS, said.length(), said);
+        assertTrue(said.endsWith("…"), said);
     }
 
     /**
