@@ -5043,10 +5043,10 @@ export default {
     startHostEntries()
     this._ddClientPollStopped = false
     this.pollDdClientInbox()
-    registerQuitSave(this, async () => {
+    registerQuitSave(this, async ({ withinMs, given } = {}) => {
       if (this._projectVersionBusy) return { failed: 1 }
       const unsaved = new Set()
-      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true, unsaved })
+      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true, unsaved, withinMs, given })
       this.flushTabSnapshot()
       return { ...result, unsaved: [...unsaved] }
     })

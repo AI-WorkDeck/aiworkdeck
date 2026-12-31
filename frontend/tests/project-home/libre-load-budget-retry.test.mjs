@@ -352,6 +352,13 @@ test('预览条上的「重新加载」：卡住或判定打不开时出现，�
   assert.match(SRC, /<view v-if="stripReloadVisible" class="libre-loading-retry libre-strip-reload" @click="retryLoad">/)
 })
 
+// dev-board#3178: an engine that could not start is a failure, not a file that takes long to open.
+test('the preview strip says that the engine could not start, before it says that opening takes long', () => {
+  const strip = SRC.slice(SRC.indexOf('class="libre-preview-strip"'), SRC.indexOf('v-if="stripReloadVisible"'))
+  assert.match(strip, /v-else-if="bootFailReason"[^>]*role="alert">\{\{ \$t\('editor\.bootFailedHint', \{ reason: bootFailReason \}\) \}\}/)
+  assert.ok(strip.indexOf('v-else-if="bootFailReason"') < strip.indexOf('v-else-if="stuck"'), 'a failed start also sets stuck')
+})
+
 test('卡住满 30s：亮出出路并打一行带文件类型/大小/耗时的日志（只打一次）', (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 })
   const logs = []

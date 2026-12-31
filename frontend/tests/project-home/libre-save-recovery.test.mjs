@@ -4,7 +4,9 @@ import JSZip from 'jszip'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 import { flushDirtyEditors } from '../../src/pages/project-overview/flushDirtyEditors.js'
 import { createDesktopQuitGuard } from '../../src/utils/desktopQuitGuard.js'
-import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
+import * as checkpointBarriers from '../../src/utils/checkpointSaveBarrier.js'
+import { saveWithin } from '../../src/utils/engineWatch.js'
+const barriers = { ...checkpointBarriers, saveWithin }
 import { observeLocalContentBackend } from '../../src/utils/localContentProtocol.js'
 // A6/C10：运行真实组件保存方法，控制导出/上传的在途顺序。
 import { test, afterEach } from 'node:test'
@@ -325,6 +327,20 @@ test('保存失败状态也必须尝试落盘；取消放弃时文档留在标�
   assert.equal(vm.leftFiles.length, 1)
   assert.equal(modals.length, 1)
   assert.deepEqual(counts(), { flushed: 1, discarded: 0 })
+})
+
+test('the engine does not answer (dev-board#3178): closing asks, says what is on disk, and the file can be closed', async () => {
+  for (const leave of [false, true]) {
+    const { vm, close, modals, toasts, counts } = makeCloseVm(leave)
+    Object.assign(vm._libreRefs['left:7'], { isError: false, dirty: false, saving: false, flushSave: () => new Promise(() => {}),
+      engineSilentForClose: () => true, unsavedCloseDetail: () => 'on disk: 12:03' })
+    await close(7, 'left')
+    assert.equal(modals.length, 1)
+    assert.match(modals[0].content, /on disk: 12:03/)
+    assert.equal(toasts.length, 0)
+    assert.equal(vm.leftFiles.length, leave ? 0 : 1)
+    assert.equal(counts().discarded, leave ? 1 : 0)
+  }
 })
 
 test('只有明确选择放弃才取消在途保存并关闭标签', async () => {
@@ -948,6 +964,34 @@ test('用户输入停顿：脏龄 <10s 让路，>=10s 强制保存；AI 命令�
   const stale = mk(61000, { _cmdBusy: 1 })
   await stale.autoSave()
   assert.equal(exports, 2)
+})
+
+// dev-board#3178: typing on without a pause, the words since the last save were not on disk for over a minute.
+test('typing without a pause: at the ceiling the file is exported and uploaded, and again after the next ceiling', async () => {
+  const real = Date.now
+  let t = real()
+  const timers = new Map(); let id = 0
+  const wait = (fn, ms) => { if (!(ms >= 100)) return setTimeout(fn, ms); timers.set(++id, { fn, at: t + ms }); return id }
+  Date.now = () => t
+  try {
+    // a quick file: scheduleAutoSave itself waits up to 15 s of unbroken typing, longer than its ceiling
+    for (const [exportMs, ceiling] of [[300, 15000], [1473, 58920]]) {
+      timers.clear()
+      const uploads = [], began = t
+      let typed = 0
+      const vm = makeVm({ projectId: 'no-pause-' + exportMs, dirty: false, _dirtySince: 0, _lastExportMs: exportMs, navigationContentKey: 0, scheduleProvenanceReload() {},
+        executor: { executeCommand: async action => { if (action !== 'export_document') return { success: true, kind: 'writer', settled: true }; const now = typed; t += exportMs; return { success: true, bytes: [now & 255, now >> 8] } } },
+        uploadBytes: async (url, bytes) => { uploads.push({ at: t - began, typed: bytes[0] + bytes[1] * 256, asOf: typed }) } }, [], wait)
+      while (t - began < ceiling * 2 + 8000) {
+        t += 250
+        for (const [k, timer] of [...timers]) if (timer.at <= t && timers.delete(k)) { if (k === vm._saveTimer) timer.fn(); for (let i = 0; i < 6; i++) await tick() }
+        typed++; vm.onDocModified()
+      }
+      assert.equal(uploads.length, 2, exportMs + ' ms export: ' + JSON.stringify(uploads))
+      assert.ok(uploads[0].at >= ceiling && uploads[0].at <= ceiling + 2500 + exportMs, 'first upload at ' + uploads[0].at)
+      for (const u of uploads) assert.equal(u.typed, u.asOf, 'the words typed so far are in the upload')
+    }
+  } finally { Date.now = real }
 })
 
 test('大文档：强制保存上限至少是上次导出耗时的 4 倍（导出冻住输入，不能每 10s 冻一次）', async () => {

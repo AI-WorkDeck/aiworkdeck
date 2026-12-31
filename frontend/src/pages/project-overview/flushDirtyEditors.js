@@ -8,8 +8,13 @@
 // 一次 flush 都没有。LibreOfficeEditor 的 beforeUnmount 自己写着「export 需要活的
 // webview，从这里保存已经太晚」——所以 Office 文档那几秒的改动**静默丢失，且无任何提示**。
 //
-// 刻意做成零依赖的纯函数：既能被 project-overview.vue 直接用，也能在 node:test 里
+// 刻意做成不带 @/ 别名的纯函数：既能被 project-overview.vue 直接用，也能在 node:test 里
 // 真跑一遍（本目录其余模块都 import 了 @/ 别名，测不动）。
+
+import { saveWithin, CLOSE_MAX_MS } from '../../utils/engineWatch.js'
+
+// An editor that comes last, or that the user already chose to leave unsaved, still gets this long.
+const LEAST_MS = 3000
 
 /**
  * 逐个 flush 还脏的编辑器实例。
@@ -36,19 +41,18 @@ export function reloadPendingClean(inst) {
   return !!(inst && inst._pendingReload && !inst.dirty && !inst.saving)
 }
 
-export async function flushDirtyEditors(libreRefs, plainTextRefs, { timeoutMs = 10000, final = false, unsaved: failed = new Set() } = {}) {
+// withinMs: the time all of them have together; given: editors the user chose to leave unsaved (quitting, dev-board#3178).
+export async function flushDirtyEditors(libreRefs, plainTextRefs, { timeoutMs = 10000, final = false, unsaved: failed = new Set(),
+  withinMs = 0, given } = {}) {
+  const end = withinMs > 0 ? Date.now() + withinMs : Infinity
   const textLike = () => [].concat(plainTextRefs || []).flatMap(refs => Object.values(refs || {}))
   let flushed = 0
 
   const attempt = async (inst) => {
-    try {
-      const saved = await inst.flushSave({ timeoutMs, final })
-      if (saved === false || inst.dirty || inst.saving) failed.add(inst)
-      else flushed++
-    } catch (e) {
-      failed.add(inst)
-      console.warn('[ProjectOverview] leave flush-save failed:', e)
-    }
+    const maxMs = given?.has(inst) ? LEAST_MS : Math.min(CLOSE_MAX_MS, Math.max(LEAST_MS, end - Date.now()))
+    const { saved } = await saveWithin(inst, { timeoutMs, final }, { maxMs })
+    if (!saved || inst.dirty || inst.saving) failed.add(inst)
+    else flushed++
   }
 
   // Office editors are flushed even when they look clean: a change the engine has made but not yet reported here

@@ -120,7 +120,8 @@ export default {
         confirm: async (options) => (await confirmQuitWithDrafts(options)) && (options.offline || confirmProjectExit(options)),
         leaveUnsaved: editors => new Promise(resolve => uni.showModal({
           title: this.$t('projects.unsaved.docsTitle'),
-          content: this.$t('projects.unsaved.leaveBody', { fields: [...new Set(editors.map(editor => editor.file.name))].join(this.$t('projects.unsaved.listSep')) }),
+          content: [this.$t('projects.unsaved.leaveBody', { fields: [...new Set(editors.map(editor => editor.file.name))].join(this.$t('projects.unsaved.listSep')) }),
+            ...editors.map(editor => { const detail = editor.unsavedCloseDetail?.(); return detail && (editors.length > 1 ? editor.file.name + ' — ' : '') + detail })].filter(Boolean).join('\n'),
           confirmText: this.$t('projects.unsaved.discardLeave'),
           cancelText: this.$t('projects.unsaved.stay'),
           danger: true, // 默认焦点落在「留在这里」：回车不会一按就丢改动

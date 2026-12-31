@@ -1,0 +1,294 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// dev-board#3178: the engine stopped answering without a crash signal. The bar said "not saved" for minutes, the file
+// could not be closed and quitting was cancelled. Rule: it is noticed and recovered like a crash; an engine that is
+// working on a long file is left alone. The real component methods, a fake engine behind the real relay.
+import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
+import { observeLocalContentBackend } from '../../src/utils/localContentProtocol.js'
+import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
+import { exportHasLatestInput } from '../../src/utils/savedInputCheck.js'
+import * as loadFailure from '../../src/utils/editorLoadFailure.js'
+import { createTypingLedger } from '../../src/utils/unsavedTyping.js'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+const watch = await import('../../src/utils/engineWatch.js').catch(() => ({}))
+
+const source = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
+const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
+  .replace(/^import OfficeNavigation .*$/m, 'const OfficeNavigation = {}')
+  .replace(/^import .*$/gm, '').replace(/export default \{/, 'return {')
+const mounted = []
+let clock = 0, late
+const at = () => clock
+const scope = { ...barriers, ...loadFailure, ...watch, createEngineWatch: () => watch.createEngineWatch({ now: at }), observeLocalContentBackend, exportHasLatestInput, createTypingLedger, createRelayExecutor: o => { late = o.onLateResult; return createRelayExecutor(o) },
+  ReviewPanel: null, EditorToolbar: null, EvidenceStaleBar: null, getFileWriteUrl: id => '/upload/' + id,
+  stampApplication: async b => b, documentStampApplication: async () => null, confirmOfficeDraft: async () => true,
+  uni: { $emit() {}, showToast() {} }, host: { zetaoffice: { getEditor: async () => { if (scope.failMount) throw new Error('no page'); return {} } } } }
+const options = new Function(...Object.keys(scope), body)(...Object.values(scope))
+
+const settle = () => new Promise(r => setTimeout(r, 5))
+function editor(answer = () => ({ success: true }), extra = {}) {
+  const vm = { ready: true, file: { id: 7, name: 'a.docx', fileType: 'docx', fileSize: 9 }, projectId: 1, active: true, canWrite: true, docKind: 'writer', statusKey: 'ready',
+    dirty: false, saving: false, engineNotice: '', chromeInitialized: true, engineLoss: null, stuck: false, bootPct: 0, bootCap: 0, bootStageKey: '', dlLoaded: 0,
+    gone: [], remounts: 0, asked: [], $emit() {}, $t: k => k, $refs: {} }
+  for (const [k, fn] of Object.entries(options.methods)) vm[k] = fn.bind(vm)
+  for (const k of ['isError', 'openFailed', 'readFailed']) if (options.computed[k]) Object.defineProperty(vm, k, { get: () => options.computed[k].call(vm) })
+  const subs = new Set()
+  const transport = { subscribe: fn => { subs.add(fn); return () => subs.delete(fn) },
+    send: msg => { if (msg.type !== 'exec') return; vm.asked.push(msg.action); const r = answer(msg, vm); if (r !== undefined) setTimeout(() => vm.say({ type: 'result', reqId: msg.reqId, result: r }), 0) } }
+  vm.say = m => { for (const s of [...subs]) s({ __lo: 'lo-relay', ...m }) }
+  Object.assign(vm, { log: [], appendLog(m) { vm.log.push(m) }, scheduleAutoSave() {}, announceDocActivity() {}, probeTyping: async () => {} }, extra)
+  vm.wireExecutor(transport, 'test'); vm.statusKey = 'ready'; vm.late = late
+  vm.subscribeHostEvents(transport)
+  const gone = vm.onGuestProcessGone
+  if (!extra.realRecovery) vm.onGuestProcessGone = async reason => { vm.gone.push(reason); vm.ready = false }
+  else vm.onGuestProcessGone = async reason => { vm.gone.push(reason); await gone(reason) }
+  return vm
+}
+// lets s seconds pass the way they do in the app: a look every five seconds
+async function pass(vm, s, each = () => {}) {
+  for (let i = 0; i < s / 5; i++) { clock += 5000; vm.watchEngine(); await settle(); await each(i) }
+}
+const key = vm => vm.say({ type: 'user-input', edit: true })
+const guestTimedOut = { success: false, code: 'EDITOR_RESULT_TIMEOUT', outcomeUnknown: true }
+
+test('a key is typed and the engine never answers again: noticed once, after a minute, not before', async () => {
+  const vm = editor(() => undefined)
+  key(vm)
+  await pass(vm, 55)
+  assert.deepEqual(vm.gone, [])
+  await pass(vm, 60)
+  assert.equal(vm.gone.length, 1)
+})
+
+test('the page saying "timed out" is not the engine answering', async () => {
+  const vm = editor(() => guestTimedOut)
+  key(vm)
+  await pass(vm, 70)
+  assert.equal(vm.gone.length, 1)
+})
+
+// Found in the real engine: the relay gives up on a question, and the page's own "timed out" for it comes in after that.
+test('the page saying "timed out" late is not a sign of life either', async () => {
+  const vm = editor(() => undefined, { _fileWorkMs: 2000 })
+  key(vm)
+  vm.executor.executeCommand('export_document', {})
+  await pass(vm, 70, async i => {
+    vm.late('get_ui_state', guestTimedOut)
+  })
+  assert.equal(vm.gone.length, 1)
+})
+
+test('a small question on a stopped engine does not buy it three minutes', async () => {
+  for (const action of ['get_selection', 'get_cursor_context', 'get_formatting']) {
+    const vm = editor(() => undefined, { _fileWorkMs: 2000 })
+    key(vm)
+    vm.executor.executeCommand(action, {})
+    await pass(vm, 65)
+    assert.equal(vm.gone.length, 1, action)
+  }
+})
+
+test('reading the whole text: the full time at first, then by how long it took on this file', async () => {
+  let stopped = true
+  const first = editor(() => undefined)
+  first.executor.executeCommand('get_document_text', {})
+  await pass(first, 175)
+  assert.deepEqual(first.gone, [])
+  const vm = editor(() => stopped ? undefined : { success: true, text: 'a' }, { _fileWorkMs: 2000 })
+  stopped = false
+  await vm.executor.executeCommand('get_document_text', {})
+  stopped = true
+  vm.executor.executeCommand('get_document_text', {})
+  await pass(vm, 65)
+  assert.equal(vm.gone.length, 1)
+})
+
+test('a long command that was answered leaves no long wait to what was asked after it', async () => {
+  const vm = editor(msg => msg.action === 'sheet_sort_range' ? { success: true } : undefined, { _fileWorkMs: 2000 })
+  const done = vm.executor.executeCommand('sheet_sort_range', {})
+  key(vm)
+  await done
+  await pass(vm, 65)
+  assert.equal(vm.gone.length, 1)
+})
+
+test('an engine that answers is left alone, and an idle one is not even asked', async () => {
+  const vm = editor()
+  await pass(vm, 600)
+  assert.deepEqual(vm.asked, [])
+  key(vm)
+  await pass(vm, 600)
+  assert.deepEqual(vm.gone, [])
+  assert.ok(vm.asked.length <= 2, 'asked ' + vm.asked.length)
+})
+
+test('one question is on its way at a time', async () => {
+  const vm = editor(() => undefined)
+  key(vm)
+  await pass(vm, 50)
+  assert.equal(vm.asked.length, 1)
+})
+
+test('a key typed after a command was sent is not covered by its answer', async () => {
+  let reply
+  const vm = editor((msg, v) => { if (msg.action !== 'list_styles') return undefined; reply = () => v.say({ type: 'result', reqId: msg.reqId, result: { success: true } }) })
+  vm.executor.executeCommand('list_styles', {})
+  key(vm); reply()
+  await pass(vm, 70)
+  assert.equal(vm.gone.length, 1)
+})
+
+test('working signs keep it alive: progress, reported changes', async () => {
+  for (const sign of [{ type: 'progress', reqId: 'x', done: 1, total: 9 }, { type: 'modified' }]) {
+    const vm = editor(() => undefined)
+    key(vm)
+    await pass(vm, 300, () => vm.say(sign))
+    assert.deepEqual(vm.gone, [], sign.type)
+  }
+})
+
+test('keys pressed on a stopped engine: the page still reports the caret, and that hides nothing', async () => {
+  const vm = editor(() => undefined)
+  await pass(vm, 70, () => { key(vm); vm.say({ type: 'selection' }) })
+  assert.equal(vm.gone.length, 1)
+})
+
+test('the question before closing says when the file on disk was saved, and that words may be missing', () => {
+  const vm = editor()
+  assert.equal(vm.unsavedCloseDetail(), 'editor.engineReopenDisk editor.engineWordsUnsure')
+  Object.assign(vm, { _savedContentAt: 5, dirty: true })
+  assert.equal(vm.unsavedCloseDetail(), 'editor.engineReopenAt')
+})
+
+test('a long command may use its whole budget and more; then it counts as stopped', async () => {
+  const vm = editor(() => undefined)
+  vm.executor.executeCommand('sheet_sort_range', {})
+  await pass(vm, 175)
+  assert.deepEqual(vm.gone, [])
+  await pass(vm, 10)
+  assert.equal(vm.gone.length, 1)
+})
+
+test('a file that is slow to open or export is given in proportion', async () => {
+  {
+    const vm = editor(() => undefined, { _fileWorkMs: 40000 })
+    key(vm)
+    await pass(vm, 155)
+    assert.deepEqual(vm.gone, [])
+    await pass(vm, 10)
+    assert.equal(vm.gone.length, 1)
+  }
+})
+
+test('autosave waiting on a stopped engine does not hide it once an export was timed', async () => {
+  const vm = editor(() => undefined, { _fileWorkMs: 900 })
+  vm.executor.executeCommand('export_document', {})
+  await pass(vm, 65)
+  assert.equal(vm.gone.length, 1)
+})
+
+test('only an answered load or export tells how slow the file is', async () => {
+  let ok = false
+  const vm = editor(() => ok ? { success: true } : guestTimedOut)
+  const real = Date.now; let t = real(); Date.now = () => t
+  try {
+    for (const [answered, want] of [[false, 0], [true, 7000]]) {
+      ok = answered
+      const p = vm.executor.executeCommand('export_document', {}); t += 7000; await p
+      assert.equal(vm._fileWorkMs || 0, want)
+    }
+  } finally { Date.now = real }
+})
+
+test('opening again after a stop is given longer than a first opening, and the second try longer still', () => {
+  const { reopenBudgetMs, loadBudgetMs } = loadFailure
+  assert.equal(reopenBudgetMs(9000, 0), loadBudgetMs(9000))
+  assert.equal(reopenBudgetMs(9000, 0, true), 90000)
+  assert.equal(reopenBudgetMs(9000, 20000), 80000)
+  assert.equal(reopenBudgetMs(9e6, 20000, true), 180000)
+})
+
+test('the computer slept: the night does not count', async () => {
+  const vm = editor(() => undefined)
+  key(vm)
+  await pass(vm, 10)
+  clock += 8 * 3600e3
+  await pass(vm, 20)
+  assert.deepEqual(vm.gone, [])
+})
+
+test('not watched while the file is still opening, failed to open, or runs in the native window', async () => {
+  for (const o of [{ ready: false }, { docLoadFailed: true }, { _nativeSurface: {} }]) {
+    const vm = editor(() => undefined, o)
+    key(vm)
+    await pass(vm, 200)
+    assert.deepEqual(vm.gone, [], JSON.stringify(o))
+  }
+})
+
+test('noticed: same as a crash, and says the last words may be missing', async () => {
+  const vm = editor(() => undefined, { realRecovery: true, remountEditor: async () => { vm.remounts++; vm.ready = false } })
+  key(vm)
+  await pass(vm, 70)
+  assert.equal(vm.remounts, 1)
+  assert.equal(vm.engineLoss.unsure, true)
+})
+
+test('reopening stops moving: started again once by itself, then left to the user', async () => {
+  const real = Date.now
+  let t = real()
+  Date.now = () => t
+  try {
+    const vm = editor(() => undefined, { ready: false, statusKey: 'loadingDoc', engineLoss: { unsaved: false, unsure: true, at: 0 }, remountEditor: async () => { vm.remounts++; vm._stageChangedAt = t } })
+    vm._stageChangedAt = t
+    const look = async s => { for (let i = 0; i < s; i += 5) { t += 5000; vm.watchEngine(); await settle() } }
+    await look(55); assert.equal(vm.remounts, 0)
+    vm.dlLoaded = 5; await look(55); assert.equal(vm.remounts, 0, 'the file is still coming in')
+    await look(10); assert.equal(vm.remounts, 1)
+    await look(600); assert.equal(vm.remounts, 1)
+  } finally { Date.now = real }
+})
+
+test('reopening fails outright: tried once more, then the panel', async () => {
+  const vm = editor(() => undefined, { ready: false, statusKey: 'booting', engineLoss: { unsaved: true, unsure: false, at: 0 }, remountEditor: async () => { vm.remounts++; vm.statusKey = 'booting' } })
+  vm._endpointUp = false
+  vm.onBootFailed('no engine')
+  assert.equal(vm.remounts, 1)
+  assert.notEqual(vm.statusKey, 'bootFailed')
+  vm.onBootFailed('no engine')
+  assert.equal(vm.remounts, 1)
+  assert.equal(vm.statusKey, 'bootFailed')
+  assert.equal(vm.stuck, true)
+})
+
+test('a first opening that fails is not retried by itself', async () => {
+  const vm = editor(() => undefined, { ready: false, statusKey: 'booting', remountEditor: async () => { vm.remounts++ } })
+  vm._endpointUp = false
+  vm.onBootFailed('no engine')
+  assert.equal(vm.remounts, 0)
+  assert.equal(vm.statusKey, 'bootFailed')
+})
+
+test('closing: a stopped engine is asked about in twenty seconds, a slow file later, a healthy one not at all', async () => {
+  const silentAfter = async (extra, s) => { const vm = editor(() => undefined, extra); key(vm); await pass(vm, s); return !!vm.engineSilentForClose() }
+  assert.equal(await silentAfter({}, 15), false)
+  assert.equal(await silentAfter({}, 20), true)
+  assert.equal(await silentAfter({ _fileWorkMs: 9000 }, 30), false)
+  assert.equal(await silentAfter({ _fileWorkMs: 9000 }, 40), true)
+  const vm = editor()
+  key(vm); await pass(vm, 60)
+  assert.equal(!!vm.engineSilentForClose(), false)
+})
+
+test('saveWithin: the result when it comes, a stop when the engine is silent or the time is up', async () => {
+  const { saveWithin } = watch
+  assert.deepEqual(await saveWithin({ flushSave: async () => true }, {}), { saved: true, failed: false, timedOut: false })
+  assert.deepEqual(await saveWithin({ flushSave: async () => false }, {}), { saved: false, failed: false, timedOut: false })
+  assert.deepEqual(await saveWithin({ flushSave: async () => { throw new Error('x') } }, {}), { saved: false, failed: true, timedOut: false })
+  const hang = () => new Promise(() => {})
+  assert.equal((await saveWithin({ flushSave: hang }, {}, { maxMs: 20 })).timedOut, true)
+  let silent = false; setTimeout(() => { silent = true }, 20)
+  assert.equal((await saveWithin({ flushSave: hang, engineSilentForClose: () => silent }, {}, { pollMs: 5 })).timedOut, true)
+})
