@@ -4,6 +4,7 @@
 export default {
   invalidDocxSave: "Das Speichern ist fehlgeschlagen. Die bisherige Datei ist unverändert. Lassen Sie das Dokument geöffnet. Machen Sie die letzten Änderungen nacheinander rückgängig und versuchen Sie nach jedem Schritt erneut zu speichern, bis es klappt.",
   invalidDocxNoCopy: "{reason} Der neu eingegebene Text steht noch nicht in der Datei. Kopieren Sie ihn zuerst und bewahren Sie ihn an anderer Stelle auf.",
+  invalidDocxCopied: "{reason} Mit „{action}“ können Sie eine eigene Datei speichern, die den neu eingegebenen Text enthält.",
   invalidDocxLink: "Das Speichern ist fehlgeschlagen: Die bisherige Datei ist unverändert, Ihre Änderungen sind noch nicht gespeichert. Ursache ist der Link „{link}“ im Absatz „{paragraph}“. Er beginnt mit einer Seitenzahl (oder anderem automatischen Text), auf die direkt ein Fußnotenzeichen, ein Bild oder eine Formel folgt. Geben Sie im Link nach der Seitenzahl ein Leerzeichen ein und speichern Sie erneut. Falls das nicht genügt, schalten Sie „Änderungen aufzeichnen“ aus, bevor Sie das Leerzeichen eingeben.",
   officeToolNames: {
     "deadline_compute": "Frist berechnen",

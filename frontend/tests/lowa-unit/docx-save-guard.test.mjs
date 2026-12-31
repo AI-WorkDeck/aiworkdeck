@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import JSZip from 'jszip'
 import { guardDocxExport, readDocxBaseline, INVALID_DOCX, repairDeletedFieldStart, repairCrossedDeletionEnd } from '../../src/utils/docxSaveGuard.js'
+import { holdFieldText } from '../../src/utils/docxFieldText.js'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -323,4 +324,44 @@ test('a refusal for our own marks leaves a copy with every word and no mark; one
   assert.equal((await save(document.replace('<w:body>', () => '<w:body>' + odd.replace('awdx', 'awdw')))).copy, undefined, 'its words were in the code')
   assert.equal((await save(document + '<bad>')).copy, undefined)
   assert.equal((await save(document.replace('<w:body>', () => '<w:body>' + odd), { 'word/styles.xml': '<bad>' })).copy, undefined)
+})
+
+// Words inside a field code are text nobody sees: a code read back must not make new ones, with or without a baseline.
+const HIDDEN = '<w:t>被吞的字</w:t>'
+test('without a baseline words that putting back moved into a field code are refused, those the file had are kept', async () => {
+  const save = async xml => guardDocxExport(await exported({ 'word/document.xml': xml }), { baseline: null, budgetMs: -1, log() {} })
+  const { code, bytes } = await save(holding(own + HIDDEN))
+  assert.deepEqual([code, bytes], [INVALID_DOCX, undefined])
+  // A field carried whole brings its own words along, which the opened file had there.
+  const whole = holding('<w:instrText> SET x </w:instrText>' + HIDDEN + '</w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r><w:r>').replace('awdx', 'awdw').replace('<w:t>1</w:t>', '')
+  const kept = await save(whole)
+  assert.equal(kept.success, true)
+  assert.ok((await (await JSZip.loadAsync(kept.bytes)).file('word/document.xml').async('string')).includes(HIDDEN))
+})
+
+test('what putting back wrote is checked, whatever is wrong with the rest of the package', async () => {
+  const bare = async (xml, types) => {
+    const zip = await JSZip.loadAsync((await exported({ 'word/document.xml': xml })).bytes)
+    if (types) zip.file('[Content_Types].xml', types); else zip.remove('[Content_Types].xml')
+    return guardDocxExport({ success: true, bytes: await zip.generateAsync({ type: 'uint8array' }) }, { log() {} })
+  }
+  for (const types of [null, '<!DOCTYPE Types [<!ENTITY a "b">]><Types>&a;</Types>']) {
+    const { code, bytes } = await bare(holding('<w:instrText> PAGE <'), types)
+    assert.deepEqual([code, bytes], [INVALID_DOCX, undefined])
+    assert.equal((await bare(holding(own), types)).success, true)
+  }
+})
+
+test('the copy is not withheld for what the opened file had: words in a code, a field carried whole, a broken part', async () => {
+  const button = '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> MACROBUTTON NoMacro </w:instrText></w:r><w:r><w:t>[请输入甲方]</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
+  const set = '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> SET x 1 </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>金额一</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
+  const opened = document.replace('<w:body>', () => '<w:body>' + button + set), more = { 'word/styles.xml': '<bad>' }
+  const baseline = await readDocxBaseline((await exported({ 'word/document.xml': opened, ...more })).bytes)
+  const held = holdFieldText(opened, 'word/document.xml')
+  assert.match(held, /ADDIN awdw /)
+  const odd = heldField('').replace(/awdx [^<]*/, 'awdx %%%')
+  const { code, copy } = await guardDocxExport(await exported({ 'word/document.xml': held.replace('<w:body>', () => '<w:body>' + odd), ...more }), { baseline, log() {} })
+  assert.equal(code, INVALID_DOCX)
+  const xml = await (await JSZip.loadAsync(copy)).file('word/document.xml').async('string')
+  assert.ok(xml.includes(button) && xml.includes(set) && !/awd/.test(xml), xml)
 })

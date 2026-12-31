@@ -99,12 +99,15 @@ export function holdFieldText(xml, name, sequences) {
 }
 
 const CODES = /(<w:(?:instrText|delInstrText)\b[^>]*>)([^<]*)|(<w:fldSimple\b[^>]*?\sw:instr=")([^"]*)/g
-export function releaseFieldText(xml) {
+/** `unreadable` gets a code that cannot be read back, its kind and the error, and returns what to write; without it that throws. */
+export function releaseFieldText(xml, unreadable = (code, kind, error) => { throw error }) {
   if (hasNameMark(xml)) xml = xml.replace(CODES, (all, tag = '', code = '', simple = '', instruction = '') => tag + simple + releaseNames(code + instruction))
   return xml.replace(/(<w:fldSimple\b[^>]*?\sw:instr="\s*)ADDIN awd /g, '$1').replace(/<w:(instrText|delInstrText)\b([^>]*)>(\s*)ADDIN awd([xw]?) ([^<]*)<\/w:\1>((?:(?!<w:(?:fldChar|instrText|delInstrText)\b)[\s\S])*?<w:fldChar\b[^>]*?w:fldCharType="separate"[^>]*?(?:\/>|><\/w:fldChar>))?/g, (all, element, attributes, space, kind, data, rest = '') => {
     if (!kind) return `<w:${element}${attributes}>${space}${data}</w:${element}>${rest}`
     const deleted = element === 'delInstrText'
-    const own = decode(data.trim())
+    let read
+    try { read = decode(data.trim()) } catch (error) { return `<w:${element}${attributes}>${space}${unreadable(data, kind, error)}</w:${element}>${rest}` }
+    const own = read
       .replace(/(<\/?w:)(?:t|delText)(?=[\s/>])/g, deleted ? '$1delText' : '$1t')
       .replace(/(<\/?w:)(?:instrText|delInstrText)(?=[\s/>])/g, deleted ? '$1delInstrText' : '$1instrText')
       // Writer has numbered its bookmarks anew: keep clear of those.
@@ -116,9 +119,8 @@ export function releaseFieldText(xml) {
 
 /** For a copy when releaseFields fails: a code that cannot be read back is left out, and the words the field shows stay. Throws when words were in the code. */
 export function withoutFieldMarks(xml) {
-  const plain = code => code.replace(/ADDIN\s+awd([xw]?)[^<"]*/g, (all, kind) => { if (kind === 'w') throw Error('Words in a code that cannot be read'); return 'ADDIN' })
-  try { return releaseFieldText(xml) } catch { /* one of them; field by field */ }
-  return xml.replace(CODES, (all, tag = '', code = '', simple = '', instruction = '') => tag + simple + plain(releaseNames(code + instruction)))
+  const plain = releaseFieldText(xml, (code, kind, error) => { if (kind === 'w') throw error; return 'ADDIN' })
+  return plain.replace(CODES, (all, tag = '', code = '', simple = '', instruction = '') => tag + simple + (code + instruction).replace(/ADDIN\s+awd([xw]?)[^<"]*/g, (all, kind) => { if (kind === 'w') throw Error('Words in a code that cannot be read'); return 'ADDIN' }))
 }
 
 async function rewriteParts(zip, bytes, rewrite, names) {

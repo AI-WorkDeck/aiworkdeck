@@ -4,6 +4,7 @@
 export default {
   invalidDocxSave: "Não foi possível salvar. O arquivo anterior permanece inalterado. Mantenha o documento aberto. Desfaça as últimas edições uma a uma e tente salvar após cada etapa, até conseguir.",
   invalidDocxNoCopy: "{reason} O texto que você acabou de digitar ainda não está no arquivo. Copie-o primeiro e guarde-o em outro lugar.",
+  invalidDocxCopied: "{reason} Com “{action}”, você pode salvar um arquivo separado que contém o texto que acabou de digitar.",
   invalidDocxLink: "Não foi possível salvar: o arquivo anterior permanece inalterado e suas edições ainda não foram salvas. A causa é o link “{link}” no parágrafo “{paragraph}”. Ele começa com um número de página (ou outro texto automático) seguido diretamente de uma chamada de nota, imagem ou fórmula. Digite um espaço depois do número de página dentro do link e salve novamente. Se não bastar, desative “Registrar alterações” antes de digitar o espaço.",
   officeToolNames: {
     "deadline_compute": "Calcular prazo",

@@ -82,7 +82,7 @@ test('a refused save with a copy offers it in the bar, asks once when the user s
     await vm.autoSave(); await tick()
     assert.deepEqual([asked.length, vm.invalidDocxCopied], [0, true], 'while typing only the bar tells')
     assert.equal(await vm.retrySave(), false); await tick()
-    assert.deepEqual(asked.map(o => [o.showCancel, o.confirmText]), [[false, 'editor.officeRecovery.saveCopy']])
+    assert.deepEqual(asked.map(o => [o.showCancel, o.confirmText]), [[undefined, 'editor.officeRecovery.saveCopy']])
     assert.deepEqual(copies, [{ fileName: '证据清单.docx', bytes: [4, 5, 9] }], 'sealed as the file was')
     assert.equal(vm.invalidDocxCopied, true); assert.equal(vm.dirty, true); assert.equal(vm.statusKey, 'saveFailed')
     await vm.retrySave(); await tick()
@@ -104,7 +104,7 @@ test('a refused save without a copy says to copy the new text out, also when lea
   assert.equal(vm.saveText(), 'editor.invalidDocxNoCopy:editor.invalidDocxLink')
   answer.copy = new Uint8Array([1])
   await vm.flushSave()
-  assert.equal(vm.saveText(), 'editor.invalidDocxLink')
+  assert.equal(vm.saveText(), 'editor.invalidDocxCopied:editor.invalidDocxLink')
   const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
   assert.equal(page.split('content: refused.localContentSaveText || ').length, 3)
 })
@@ -114,6 +114,7 @@ test('every language says the new text is not in the file and to copy it first',
   for (const locale of readdirSync(locales).filter(name => /^[a-z]{2}-[A-Z]{2}$/.test(name))) {
     const { default: messages } = await import(new URL(locale + '/editor.js', locales).href)
     assert.match(messages.invalidDocxNoCopy || '', /^\{reason\}.{15,}/, locale)
+    assert.match(messages.invalidDocxCopied || '', /^\{reason\}.*\{action\}.{8,}/, locale)
     seen.add(messages.invalidDocxNoCopy)
   }
   assert.equal(seen.size, 20)
