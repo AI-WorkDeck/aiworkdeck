@@ -3254,13 +3254,35 @@ const UI_COMMANDS = {
   formatting_marks: '.uno:ControlCodes',                  // 显示/隐藏格式标记
 };
 
+// Where a range sits in a table: { tableIndex (0-based), row (1-based), cell: 'B6' } as doc_table_* take them, or null in
+// the body text. An AI that empties one cell must not report the row as deleted (dev-board#3097).
+// `names`: the document's table names in order, filled on first use, for callers that ask about many ranges.
+function tableCellOf(range, names) {
+  let cell = null, table = null, tables = null;
+  try {
+    cell = range.getPropertyValue('Cell'); table = range.getPropertyValue('TextTable');
+    if (!cell || !table) return null;
+    names = names || [];
+    if (!names.length) {
+      tables = xModel.getTextTables();
+      for (let i = 0; i < tables.getCount(); i++) { const t = tables.getByIndex(i); names.push(String(t.getName())); releaseUno(t); }
+    }
+    const at = { tableIndex: names.indexOf(String(table.getName())), cell: String(cell.getPropertyValue('CellName')) };
+    const ref = parseCellRef(at.cell); // null for a split cell ("A1.1.2"): no plain row number
+    if (ref) at.row = ref.row + 1;
+    return at;
+  } catch (e) { return null; } finally { releaseUno(cell, table, tables); }
+}
 // Shared verification snapshot returned by mutating commands: where the cursor
 // is now + the paragraph as it reads AFTER the edit ("改完看一眼").
 function verifySnapshot() {
   invalidateParaIndex(); // 写原语刚改过文档，段落索引不可信（modified 监听器之外再补一刀）
   try {
     const vc = ctrl.getViewCursor();
-    return { paragraphAfterEdit: finalParagraphTextOf(vc), selectedText: layoutHidesChanges() ? shownString(vc) : vc.getString() };
+    const out = { paragraphAfterEdit: finalParagraphTextOf(vc), selectedText: layoutHidesChanges() ? shownString(vc) : vc.getString() };
+    const cell = out.paragraphAfterEdit === '' ? tableCellOf(vc) : null;
+    if (cell) out.tableCell = cell;
+    return out;
   } catch (e) { return {}; }
 }
 
@@ -8098,7 +8120,7 @@ const INFLIGHT = Object.create(null);    // reqId -> action（只对在飞命令
 const READ_ONLY_ACTIONS = new Set([
   'get_review_layout', 'get_comment_shading', 'get_review_context', 'list_revisions', 'list_comments', 'goto_comment', 'goto_revision',
   'get_cursor_rect', 'get_cursor_context', 'get_selection', 'get_view_position', 'get_outline', 'get_paragraph',
-  'get_document_text', 'get_doc_kind', 'get_engine_heap', 'get_ui_state',
+  'get_document_text', 'get_doc_kind', 'get_engine_heap', 'get_ui_state', 'get_opened_revisions',
 ]);
 function onlyReadsInFlight() {
   for (const id in INFLIGHT) if (!READ_ONLY_ACTIONS.has(INFLIGHT[id])) return false;
@@ -9614,6 +9636,7 @@ const EXEC = {
     // Each match carries DISAMBIGUATION CONTEXT (chars before/after + enclosing
     // paragraph), so the AI can tell identical hits apart BEFORE editing — the
     // WPS-era "replaced the wrong one" class of bug dies here.
+    const tableNames = [];
     const matches = ranges.map(function (r, i) {
       let anchorId = null;
       try { anchorId = anchorBookmark(r); } catch (e) {}
@@ -9631,6 +9654,8 @@ const EXEC = {
         item.numbering = meta.numbering;
         item.matchedViaNumberingLabel = true;
       }
+      const cell = tableCellOf(r, tableNames);
+      if (cell) item.tableCell = cell;
       return item;
     });
     // XSearchable hits stay live marks the engine updates on every later edit until released (dev-board#2166).
@@ -9868,9 +9893,11 @@ const EXEC = {
     let paragraph = '';
     try { paragraph = finalParagraphTextOf(range) || ''; } catch (e) { paragraph = ''; }
     if (!paragraph) { try { paragraph = finalParagraphTextOf(ctrl.getViewCursor()) || ''; } catch (e) { paragraph = ''; } }
+    let cell = tableCellOf(range);
+    if (!cell && !paragraph) { try { cell = tableCellOf(ctrl.getViewCursor()); } catch (e) { /* the edit is done: only its place is missing */ } }
     return Object.assign({ success: true, anchor: p.anchor, newText: String(p.newText || '') },
       { paragraphAfterEdit: paragraph.slice(0, 200), paragraphAfterEditLength: paragraph.length,
-        paragraphAfterEditTruncated: paragraph.length > 200 });
+        paragraphAfterEditTruncated: paragraph.length > 200 }, cell ? { tableCell: cell } : {});
   },
   // [verified-extend] insert a paragraph break at the view cursor (Enter key in
   // the IME overlay routes here — the overlay's single-line <input> can't make a
@@ -13441,6 +13468,73 @@ const EXEC = {
   // 页边显示解决了「删除文本压正文」，但同一表格行多格删除仍会在页边同高互叠，
   // 且页边小字读不到作者/时间。审阅面板（宿主右栏）用下面这组原语驱动：列出、
   // 点击定位、逐条接受/拒绝——修订的权威视图从页边挪进面板。
+  // dev-board#3136: what this document marks as inserted / deleted, for the host to compare with the file it opened
+  // (docxRevisionCheck.js). Words only, no paragraph lookup and no author or date: list_revisions costs several times
+  // more per redline and stops at 500. Always sliced. `rows` also counts table rows tracked as a whole; the engine keeps
+  // that on the row, not in the redline list. A redline that cannot be read is counted in `unreadable`, never guessed.
+  get_opened_revisions(p) {
+    if (!isWriterDoc()) return tableFail('Not a text document');
+    const model = xModel, seq = docSeq, revision = currentReviewRevision();
+    const out = { success: true, documentSeq: seq, count: 0, unreadable: 0, ins: '', del: '', insMarks: 0, delMarks: 0, rows: 0 };
+    const add = function (kind, text) { out[kind] += text; out[kind + 'Marks'] += text.split('\n').length - 1; };
+    let sliceStart = Date.now();
+    const superseded = async function () {
+      if (Date.now() - sliceStart < REVIEW_READ_SLICE_MS) return false;
+      await yieldMacrotask();
+      sliceStart = Date.now();
+      return model !== xModel || seq !== docSeq || revision !== currentReviewRevision();
+    };
+    const stop = function () { return { success: false, code: REVIEW_READ_SUPERSEDED, count: out.count }; };
+    const readRedline = function (r) {
+      let start = null, end = null, text = null, cursor = null, hidden = null;
+      try {
+        const type = String(r.getPropertyValue('RedlineType') || '');
+        if (type !== 'Insert' && type !== 'Delete') return;
+        hidden = r.getPropertyValue('RedlineText');   // only set while the view hides the words (final / margin view)
+        let words;
+        if (hidden) words = String(hidden.getString() || '');
+        else {
+          start = r.getPropertyValue('RedlineStart'); end = r.getPropertyValue('RedlineEnd');
+          text = start.getText(); cursor = text.createTextCursorByRange(start); cursor.gotoRange(end, true);
+          words = String(cursor.getString() || '');
+        }
+        add(type === 'Insert' ? 'ins' : 'del', words);
+        // Deleting someone else's pending insertion is one Delete with the Insert underneath; the file marks both.
+        if (type === 'Delete' && String(propOf(r.getPropertyValue('RedlineSuccessorData'), 'RedlineType') || '') === 'Insert') add('ins', words);
+      } catch (e) { out.unreadable++; }
+      finally { releaseUno(cursor, text, start, end, hidden); }
+    };
+    return (async function () {
+      let redlines = null, tables = null;
+      try {
+        redlines = xModel.getRedlines();
+        out.count = redlines.getCount();
+        for (let i = 0; i < out.count; i++) {
+          if (await superseded()) return stop();
+          if (out.unreadable) return out;   // nothing can be concluded any more; each throw also costs the engine memory
+          const r = redlines.getByIndex(i);
+          try { readRedline(r); } finally { releaseUno(r); }
+        }
+        if (p && p.rows) {
+          tables = xModel.getTextTables();
+          for (let i = 0, n = tables.getCount(); i < n; i++) {
+            const table = tables.getByIndex(i);
+            let rows = null;
+            try {
+              rows = table.getRows();
+              for (let k = 0, m = rows.getCount(); k < m; k++) {
+                if (await superseded()) return stop();
+                const row = rows.getByIndex(k);
+                try { if (row.getPropertyValue('HasTextChangesOnly') === false) out.rows++; } finally { releaseUno(row); }
+              }
+            } finally { releaseUno(rows, table); }
+          }
+        }
+        return out;
+      } catch (e) { return tableFail(errStr(e)); }
+      finally { releaseUno(tables, redlines); }
+    })();
+  },
   list_revisions(p) {
     // Hover reads only the hit revision, fenced to the geometry it used. Reading
     // every redline's metadata here can block first paint for several seconds.

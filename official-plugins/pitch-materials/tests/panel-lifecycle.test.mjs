@@ -912,7 +912,8 @@ test('Gateway Pivot (real panel.js): active bidStatuses default, forecast toggle
     tenderPath: '01-招标公告.md',
     tenderer: '某采购人',
     project: '法律服务项目',
-    items: [{ id: 'r1', kind: 'qualification', text: '执业满5年', status: 'met', evidence: ['q1'], edited: false }]
+    items: [{ id: 'r1', kind: 'qualification', text: '执业满5年', status: 'met', evidence: ['q1'], edited: false }],
+    autoDraft: { path: '投标材料/投标文件.docx', id: '1', size: 10 }
   }
   env.getStore('u1')['acct:u1:bidLeadProjects'] = {
     'LIVE-1': { projectId: pid, title: '法律服务项目', sourceUrl: '', createdAt: new Date().toISOString() }
@@ -1080,6 +1081,39 @@ test('AI 没写成：面板写清缺哪几部分，不打开稿子；重试不�
   assert.equal(env.calls.generate.length, 1)
   assert.equal(env.calls.detail.length, 1)
 })
+
+for (const [pid, sourceUrl] of [['931', ''], ['932', 'https://example.com/notice/932']]) {
+  test('没写成、还没有稿子时不说“已生成初稿”，写成后才说（' + (sourceUrl ? '有' : '没有') + '原公告链接）', async () => {
+    const env = pendingEnv(pid)
+    const store = env.getStore('u1')
+    store['acct:u1:pendingAutoBid'].lead = Object.assign({}, LEAD, { sourceUrl })
+    store['acct:u1:bidLeadProjects'] = { [LEAD.leadId]: { projectId: pid, title: LEAD.title, sourceUrl, createdAt: new Date().toISOString() } }
+    const showGenerate = async (panel) => { panel.dom.tabs.find((n) => n.dataset.tab === 'generate').click(); await panel.flush(20) }
+    env.detailByLead.set(LEAD.leadId, Object.assign({}, LEAD, { fullText: FULL_TEXT, sourceUrl }))
+    env.aiHandler = () => Promise.reject(new Error('ai down'))
+    const p = env.mountPanel({ projectId: pid, accountKey: 'u1' })
+    await p.waitFor(() => p.button('重试准备'), 15000)
+    await p.flush(60)
+    const reopened = env.mountPanel({ projectId: pid, accountKey: 'u1' })
+    await reopened.flush(60)
+    for (const panel of [p, reopened]) {
+      await showGenerate(panel)
+      assert.equal(!!panel.button('打开原公告'), !!sourceUrl)
+      assert.ok(!/已按公告(正文)?生成初稿/.test(panel.text()), panel.text())
+      assert.ok(panel.text().includes('把正式招标文件放进这个项目，可以自动补全评分细则。'), panel.text())
+    }
+    env.aiHandler = null
+    reopened.button('重试准备').click()
+    await reopened.waitFor(() => env.calls.generate.length)
+    await reopened.flush(80)
+    const after = env.mountPanel({ projectId: pid, accountKey: 'u1' })
+    await after.flush(60)
+    for (const panel of [reopened, after]) {
+      await showGenerate(panel)
+      assert.ok(/已按公告(正文)?生成初稿/.test(panel.text()), panel.text())
+    }
+  })
+}
 
 test('没有建成项目时只对这一条提示再点一次', async () => {
   const env = createSharedBackendEnv()
@@ -1438,6 +1472,94 @@ test('两个包件各有限价：不比、不改报价，两个数都写给律�
     assert.ok(!text.includes('待定') && !text.includes('废标'), text)
   }
   assert.ok(notes.includes('panel.review.limitUnsure'), notes)
+})
+
+test('多个包组限价相同、报价高过它：留待定，面板和核对清单请律师核对是单包还是总价', async () => {
+  const { env, panels, notes } = await draftWith('933', '本项目分为6个包组。最高限价（元）：200000。', { total: '¥370,800.00', pending: true })
+  assert.equal(env.calls.generate[0].params.quoteLimit, 200000)
+  for (const panel of panels) {
+    const text = panel.text()
+    assert.ok(/公告最高限价 .*200,000.*算出的报价 .*370,800.*高过它，请核对是单个包组的限价还是总价/.test(text), text)
+    assert.ok(text.includes('【待定】') && !text.includes('认不准') && !text.includes('废标'), text)
+  }
+  assert.ok(notes.includes('panel.review.overShared') && notes.includes('panel.review.quotePending'), notes)
+})
+
+test('多个包组限价相同，再放进正式招标文件：同一个数照样留待定，另一个数就都列出、不比', async () => {
+  for (const [pid, cap, limit, notice] of [
+    ['934', '20万元', 200000, '最高限价：20万元。'], ['935', '30万元', 0, '最高限价：20万元。'],
+    // 公告只写了预算，招标文件才写限价；公告说另有风险代理的，仍不比
+    ['939', '20万元', 200000, '预算金额：30万元。'], ['940', '20万元', 0, '预算金额：30万元。本项目采用固定费用加风险代理。']
+  ]) {
+    const { env, panels } = await draftWith(pid, '本项目分为6个包组。' + notice, { total: '¥370,800.00', pending: true })
+    env.generateExtra = { quote: { total: '¥370,800.00', pending: !!limit } }
+    const proj = env.ensureProject(pid)
+    proj.files.push({ id: '960', path: '招标文件.pdf', name: '招标文件.pdf', size: 99, updatedAt: '2026-12-30T10:00:00' })
+    proj.fileContents['招标文件.pdf'] = FULL_TEXT + '最高限价：' + cap + '。投标文件应当于2027年1月20日前递交，逾期不予受理。'
+    const p = panels[1]
+    await p.emitEvent('files.changed', {})
+    await p.waitFor(() => env.calls.generate.length > 1)
+    await p.flush(80)
+    assert.equal(env.calls.generate[1].params.quoteLimit || 0, limit)
+    assert.equal(p.text().includes('请核对是单个包组的限价还是总价'), !!limit, p.text())
+    assert.equal(p.text().includes('认不准'), !limit, p.text())
+  }
+})
+
+test('没有正文的那条：付过一次，那一行马上不再写价格，改写公告没有正文', async () => {
+  const env = emptyNoticeEnv('936', { fullText: '', sourceUrl: '' })
+  const p = env.mountPanel({ projectId: '936', accountKey: 'u1' })
+  await p.flush(120)
+  p.dom.tabs[0].click()
+  await p.flush(50)
+  p.submitSearch()
+  await p.flush(80)
+  const p2 = env.mountPanel({ projectId: '936', accountKey: 'u1' })
+  await p2.flush(80)
+  p2.dom.tabs[0].click()
+  await p2.flush(50)
+  for (const panel of [p, p2]) {
+    assert.ok(panel.button('继续准备'), panel.text())
+    assert.ok(!panel.text().includes('读取正文 ¥0.36'), panel.text())
+    // 页面上方的提示里也有这几个字，只认那一行自己的标签
+    assert.ok(panel.dom.findAll(panel.dom.byId.get('view'), (n) => n.tagName === 'SPAN' && n.textContent === '公告没有正文').length, panel.text())
+  }
+  p.button('继续准备').click()
+  await p.flush(80)
+  assert.equal(env.calls.detail.length, 1)
+})
+
+test('甲项目留下的稿子记录，不带进没出过稿的乙项目；同一个项目的照旧保留', async () => {
+  for (const [from, kept] of [['937', false], ['938', true]]) {
+    const env = createSharedBackendEnv()
+    env.ensureProject('937')
+    env.ensureProject('938')
+    const store = env.getStore('u1')
+    store['acct:u1:pendingAutoBid'] = {
+      version: 1, accountKey: 'u1', projectId: from, status: 'failed', createdAt: Date.now(),
+      lead: { leadId: from === '938' ? LEAD.leadId : 'lead-other', title: '公告' },
+      generatedDraft: { path: '投标材料/旧稿.docx', fileId: '999' }, autoDraft: { path: '投标材料/旧稿.docx', fileId: '999' }
+    }
+    store['acct:u1:bidLeadProjects'] = { [LEAD.leadId]: { projectId: '938', title: LEAD.title, sourceUrl: '', createdAt: '2026-12-30' } }
+    env.detailByLead.set(LEAD.leadId, Object.assign({}, LEAD, { fullText: FULL_TEXT }))
+    env.searchLeads = [LEAD]
+    env.aiHandler = () => Promise.reject(new Error('ai down'))
+    const p = env.mountPanel({ projectId: '938', accountKey: 'u1' })
+    await p.flush(80)
+    p.dom.tabs[0].click()
+    await p.flush(50)
+    p.submitSearch()
+    await p.flush(60)
+    p.button(kept ? '重试准备' : '继续准备').click()
+    await p.waitFor(() => store['acct:u1:pendingAutoBid'].lastError === 'ai down' || store['acct:u1:pendingAutoBid'].pitchCode, 8000)
+    await p.flush(60)
+    const rec = store['acct:u1:pendingAutoBid']
+    assert.equal(rec.projectId, '938')
+    assert.equal(rec.status, 'failed')
+    assert.equal(env.calls.generate.length, 0)
+    assert.equal(!!rec.generatedDraft, kept, JSON.stringify(rec))
+    assert.equal(!!rec.autoDraft, kept, JSON.stringify(rec))
+  }
 })
 
 test('报价含计时收费：公告限价清楚也不比，不改报价', async () => {

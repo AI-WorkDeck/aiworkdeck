@@ -352,10 +352,18 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-soft-break
+      - name: A docx whose tracked changes the engine did not take in is noticed after opening; one with all of them is not (dev-board#3136)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-revisions-not-shown
       - name: Accept/Reject at the cursor never resolves a change away from the caret; with none under it, it only selects the next one (dev-board#2253)
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-resolve-at-cursor-target
+      - name: Emptying one table cell is reported as that cell, never as a deleted row (dev-board#3097)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-table-row-delete
       - name: AI document reads show tables in place as small markers (dev-board#2255)
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend

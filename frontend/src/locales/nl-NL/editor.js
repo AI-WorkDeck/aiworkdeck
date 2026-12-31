@@ -105,6 +105,7 @@ export default {
   "engineOptimizing": "Geheugen wordt geoptimaliseerd zodat bewerken soepel blijft. Uw werk wordt eerst opgeslagen; dit duurt enkele seconden.",
   "engineOptimizingHint": "Typ hier verder; de tekst wordt daarna in het document gezet.",
   "engineTypedNotInserted": "Tekst die tijdens het optimaliseren van het geheugen is getypt, kon niet in het document worden gezet. Kopieer hem hier: {text}",
+  "revisionsNotShown": "Sommige bijgehouden wijzigingen in dit bestand konden niet worden weergegeven. Een deel van de tekst op het scherm is mogelijk al verwijderd. Ga uit van wat u in Word of WPS ziet.",
   "linkPreviewTitle": "Linkvoorbeeld",
   "linkPreviewUnavailable": "Deze verwijzing kan niet worden weergegeven. Uw leespositie blijft ongewijzigd.",
   "linkPreviewTruncated": "Fragment ingekort",

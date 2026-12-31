@@ -15,9 +15,11 @@ import com.checkba.service.meeting.MeetingTranscriptionService;
 import com.checkba.service.mobile.DocumentMirrorWriter;
 import com.checkba.service.mobile.MobileDirectoryPurgeMarkers;
 import com.checkba.service.plugin.PluginCaseFiles;
+import com.checkba.storage.OwnedTree;
 import com.checkba.storage.ProjectStorageResolver;
 import com.checkba.storage.StorageServiceFactory;
 import com.checkba.version.ProjectRepoService;
+import com.checkba.version.RepoIdentityGuard;
 import com.checkba.version.memory.MemoryRealm;
 import com.checkba.version.memory.MemoryRepoService;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -48,7 +50,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -74,6 +75,8 @@ public class ProjectCleanupService {
     private static final ObjectMapper JSON = new ObjectMapper();
     /** 删除前已经开始的写入（长一点的回答、解析）最晚在这段时间里落完。 */
     static final Duration WATCH = Duration.ofMinutes(10);
+    /** 前 10 遍每分钟一遍，之后每 60 遍（约一小时）才真的再删一次。 */
+    private static final int QUICK_TRIES = 10, SLOW_EVERY = 60;
     private static final int BATCH = 500;
 
     /**
@@ -123,9 +126,11 @@ public class ProjectCleanupService {
      * @param quiet         注销授权的清理：不算普通删除，不通知本地监听
      * @param keys          案卷目录之外的存储对象
      * @param relays        用自备钥匙转写时，放在用户自己存储空间里的录音；null 是旧版本登记的
+     * @param stamps        删除时版本库（history）和记忆库（memory）上写着的归属，没写的是空串；之后换成了别人的就不再是这个案卷的，不删
+     *                      （dev-board#3137）。没有这一项的是当时读不出来，或旧版本登记的
      */
     record Leftovers(boolean ownFiles, boolean ownsHistory, boolean directoryMark, boolean quiet, List<String> keys,
-                     Map<Parent, List<String>> ids, List<String> relays) {
+                     Map<Parent, List<String>> ids, List<String> relays, Map<String, String> stamps) {
         Set<String> conversations() {
             Set<String> all = new HashSet<>(ids.getOrDefault(Parent.CONVERSATION, List.of()));
             all.addAll(ids.getOrDefault(Parent.RUN_CONVERSATION, List.of()));
@@ -196,7 +201,7 @@ public class ProjectCleanupService {
                     .stream().map(String::valueOf).toList();
             if (!found.isEmpty()) ids.put(parent, found);
         }
-        Leftovers left = new Leftovers(ownFiles, ownsHistory, directoryMark, quiet, keys, ids, relays(id));
+        Leftovers left = new Leftovers(ownFiles, ownsHistory, directoryMark, quiet, keys, ids, relays(id), stamps(id));
         ProjectCleanup row = new ProjectCleanup();
         row.setProjectId(id);
         row.setPayload(payload(left));
@@ -253,16 +258,17 @@ public class ProjectCleanupService {
     /** 从现在起再照看 {@link #WATCH}；{@code relay} 不为空时一并记下。 */
     private void remember(long id, String relay) {
         ProjectCleanup row = records.findById(id).orElse(null);
-        Leftovers left = row == null ? new Leftovers(false, false, false, true, List.of(), Map.of(), List.of()) : read(row);
+        Leftovers left = row == null ? new Leftovers(false, false, false, true, List.of(), Map.of(), List.of(), null) : read(row);
         if (row == null) {
             row = new ProjectCleanup();
             row.setProjectId(id);
         }
         Set<String> relays = new java.util.LinkedHashSet<>(left.relays() == null ? List.of() : left.relays());
         if (relay != null) relays.add(relay);
-        row.setPayload(payload(new Leftovers(left.ownFiles(), left.ownsHistory(), left.directoryMark(), left.quiet(), left.keys(), left.ids(), List.copyOf(relays))));
+        row.setPayload(payload(new Leftovers(left.ownFiles(), left.ownsHistory(), left.directoryMark(), left.quiet(), left.keys(), left.ids(), List.copyOf(relays), left.stamps())));
         row.setCreatedAt(LocalDateTime.now());
         records.save(row);
+        failures.remove(id);
     }
 
     private static Leftovers read(ProjectCleanup row) {
@@ -294,7 +300,7 @@ public class ProjectCleanupService {
                 }
                 gone(id);
                 Leftovers left = read(row);
-                boolean done = wipe(id, withoutMovedConversations(id, left)) & deleteKeys(id, left.keys()) & deleteRelays(id, left.relays());
+                boolean done = due(id) && wipe(id, withoutMovedConversations(id, left)) & deleteKeys(id, left.keys()) & deleteRelays(id, left.relays());
                 new TransactionTemplate(transactions).executeWithoutResult(status -> deleteLateRows(id, left));
                 if (!done) {
                     failed(id, null);
@@ -308,10 +314,17 @@ public class ProjectCleanupService {
         }
     }
 
-    /** 每分钟都会再试，日志按 1、2、4、8…次记。 */
+    /** 被别的程序占着的，每分钟都去删也删不掉（dev-board#3137）。 */
+    private boolean due(long id) {
+        int before = failures.getOrDefault(id, 0);
+        return before < QUICK_TRIES || before % SLOW_EVERY == 0;
+    }
+
+    /** 每分钟记一遍，没到时候、没去删的那几遍也算；日志只在头一次、改成每小时一次时和之后大约每天一次记。 */
     private void failed(long id, Exception why) {
         int times = failures.merge(id, 1, Integer::sum);
-        if (Integer.bitCount(times) == 1) log.warn("已删除的案卷还有内容没清掉，会再试: project={}, attempts={}", id, times, why);
+        if (times == 1 || times == QUICK_TRIES || times % (24 * SLOW_EVERY) == 1)
+            log.warn("已删除的案卷还有内容没清掉，{}再试: project={}", times < QUICK_TRIES ? "一分钟后" : "之后每小时", id, why);
     }
 
     private void gone(long id) {
@@ -351,7 +364,7 @@ public class ProjectCleanupService {
         Map<Parent, List<String>> ids = new LinkedHashMap<>(left.ids());
         for (Parent parent : List.of(Parent.CONVERSATION, Parent.RUN_CONVERSATION))
             ids.computeIfPresent(parent, (key, all) -> all.stream().filter(one -> !usedElsewhere(id, one)).toList());
-        return new Leftovers(left.ownFiles(), left.ownsHistory(), left.directoryMark(), left.quiet(), left.keys(), ids, left.relays());
+        return new Leftovers(left.ownFiles(), left.ownsHistory(), left.directoryMark(), left.quiet(), left.keys(), ids, left.relays(), left.stamps());
     }
 
     // ---- 库外的内容。提交后的回调里也跑，所以这里一律不碰数据库；那一次的会话名单刚在同一个事务里核过。 ----
@@ -367,8 +380,9 @@ public class ProjectCleanupService {
             done &= step(id, "originals", () -> deleteTree(dir));
         done &= wipePluginFiles(id);
         if (left.ownsHistory()) {
-            done &= step(id, "history", () -> deleteTree(repos.gitDir(id)));
+            done &= step(id, "history", () -> { if (stillOurs(id, left, "history", repos.gitDir(id))) deleteTree(repos.gitDir(id)); });
             done &= step(id, "versions", () -> {
+                if (!stillOurs(id, left, "history", repos.gitDir(id))) return;
                 boolean first = !notified.contains("versions-" + id);
                 if (!first && !Files.exists(repos.objects().projectRoot(id), LinkOption.NOFOLLOW_LINKS)) return;
                 repos.objects().deleteProject(id);
@@ -376,7 +390,11 @@ public class ProjectCleanupService {
             });
         }
         String memoryKey = MemoryRealm.project(id).repoKey();
-        done &= step(id, "memory", () -> { deleteTree(memory.gitDir(memoryKey)); deleteTree(memory.workTree(memoryKey)); });
+        done &= step(id, "memory", () -> {
+            if (!stillOurs(id, left, "memory", memory.gitDir(memoryKey))) return;
+            deleteTree(memory.gitDir(memoryKey));
+            deleteTree(memory.workTree(memoryKey));
+        });
         for (String conversation : left.conversations()) {
             List<Path> dirs = new ArrayList<>();
             addCheckpoints(dirs, conversation);
@@ -403,6 +421,27 @@ public class ProjectCleanupService {
         return done;
     }
 
+    private Map<String, String> stamps(long id) {
+        Map<String, String> found = new LinkedHashMap<>();
+        Map.of("history", repos.gitDir(id), "memory", memory.gitDir(MemoryRealm.project(id).repoKey())).forEach((what, dir) -> {
+            try {
+                found.put(what, java.util.Objects.requireNonNullElse(RepoIdentityGuard.stampOf(dir), ""));
+            } catch (RuntimeException e) {
+                log.warn("读不出版本库的归属，删除时不核对: project={}, {}", id, what, e);
+            }
+        });
+        return found;
+    }
+
+    /** 换过数据库再换回来时，同号的位置上可能已经是另一个案卷的版本库。读不出来就抛错，这一步下一遍再来；config 已经删掉的是上次没删完的。 */
+    private boolean stillOurs(long id, Leftovers left, String what, Path dir) {
+        String then = left.stamps() == null ? null : left.stamps().get(what);
+        if (then == null || !Files.exists(dir.resolve("config"), LinkOption.NOFOLLOW_LINKS)) return true;
+        if (then.equals(java.util.Objects.requireNonNullElse(RepoIdentityGuard.stampOf(dir), ""))) return true;
+        if (notified.add("foreign-" + what + id)) log.warn("同号的位置上已经是另一个案卷的版本库，不删: project={}, {}", id, what);
+        return false;
+    }
+
     private boolean wipePluginFiles(long id) {
         boolean done = step(id, "plugin files", () -> { for (Path dir : PluginCaseFiles.of(BrandConfig.get().dataDir(), id)) deleteTree(dir); });
         if (done) pluginFilesLeft.remove(id);
@@ -421,11 +460,9 @@ public class ProjectCleanupService {
         return done;
     }
 
-    /** 用现在的钥匙删；钥匙清掉了或换了就删不成，留着记录。连不上时别每分钟都让后面的案卷等。 */
+    /** 用现在的钥匙删；钥匙清掉了或换了就删不成，留着记录。 */
     private boolean deleteRelays(long id, List<String> keys) {
         if (keys == null || keys.isEmpty()) return true;
-        int before = failures.getOrDefault(id, 0);
-        if (before >= 10 && before % 60 != 0) return false;
         return step(id, "recordings in the own bucket", () -> {
             var settings = transcription.getObject().loadSettings();
             if (!settings.configured()) throw new IOException("no keys");
@@ -460,14 +497,6 @@ public class ProjectCleanupService {
         }
     }
 
-    /** 不跟随软链接。删的同时还有人往里写时再来几遍；还不行就留给下一次清扫。 */
-    static void deleteTree(Path root) throws IOException {
-        for (int attempt = 1; Files.exists(root, LinkOption.NOFOLLOW_LINKS); attempt++) {
-            try (var walk = Files.walk(root)) {
-                for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
-            } catch (IOException | UncheckedIOException e) {
-                if (attempt >= 5) throw e;
-            }
-        }
-    }
+    /** 删不掉就留给下一次清扫。 */
+    static void deleteTree(Path root) throws IOException { OwnedTree.delete(root); }
 }

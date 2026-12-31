@@ -105,6 +105,7 @@ export default {
   "engineOptimizing": "正在最佳化記憶體，讓編輯保持流暢：先儲存，再重新整理文件引擎，約需幾秒。",
   "engineOptimizingHint": "可以在這裡繼續輸入，完成後會放回文件。",
   "engineTypedNotInserted": "最佳化記憶體期間輸入的文字未能放回文件，請從這裡複製：{text}",
+  "revisionsNotShown": "這份文件中有修訂未能顯示出來，畫面上的部分文字可能是已被刪除的內容。請以 Word 或 WPS 中看到的為準。",
   "linkPreviewTitle": "連結預覽",
   "linkPreviewUnavailable": "暫不能預覽此引用，已保留原文位置。",
   "linkPreviewTruncated": "摘錄已截斷",

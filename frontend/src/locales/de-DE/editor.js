@@ -105,6 +105,7 @@ export default {
   "engineOptimizing": "Speicher wird optimiert, damit die Bearbeitung flüssig bleibt. Zuerst wird gespeichert; das dauert einige Sekunden.",
   "engineOptimizingHint": "Hier weiterschreiben – der Text wird danach in das Dokument eingefügt.",
   "engineTypedNotInserted": "Text, der während der Speicheroptimierung eingegeben wurde, konnte nicht in das Dokument eingefügt werden. Hier kopieren: {text}",
+  "revisionsNotShown": "Einige Änderungen aus der Änderungsverfolgung dieser Datei konnten nicht angezeigt werden. Ein Teil des Textes auf dem Bildschirm wurde möglicherweise bereits gelöscht. Maßgeblich ist die Anzeige in Word oder WPS.",
   "linkPreviewTitle": "Linkvorschau",
   "linkPreviewUnavailable": "Dieser Verweis kann nicht in der Vorschau angezeigt werden. Ihre Leseposition bleibt unverändert.",
   "linkPreviewTruncated": "Auszug gekürzt",

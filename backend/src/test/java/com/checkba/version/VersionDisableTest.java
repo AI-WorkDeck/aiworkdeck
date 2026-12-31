@@ -117,6 +117,25 @@ class VersionDisableTest {
                 ".awd/ 是我们自己写的清单，关闭时一并清掉");
     }
 
+    /** JGit 的对象是只读的，Windows 不让删（dev-board#3137）；被占用没删成的，再点一次能删完。 */
+    @Test
+    @org.junit.jupiter.api.condition.DisabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS)
+    void readOnlyObjectsAreDeletedAndAFailedDisableCanBeRepeated() throws Exception {
+        Path object;
+        try (var walk = Files.walk(repoSvc.gitDir(PROJECT_ID).resolve("objects"))) {
+            object = walk.filter(Files::isRegularFile).findFirst().orElseThrow();
+        }
+        assertFalse(object.toFile().canWrite(), "前提：对象是只读的");
+        try (var disk = new com.checkba.storage.WindowsLikeDisk()) {
+            disk.inUse.add(object);
+            assertThrows(VersionException.class, () -> svc.disableVersionRecording(PROJECT_ID));
+            disk.inUse.clear();
+            svc.disableVersionRecording(PROJECT_ID);
+        }
+        assertFalse(Files.exists(repoSvc.gitDir(PROJECT_ID)));
+        assertEquals("初稿", Files.readString(root.resolve("projects/7/合同.txt")));
+    }
+
     @Test
     void disableCancelsPendingAutosaveAndIdleTimers() throws Exception {
         svc.onChangeSignal(PROJECT_ID, 1L, "陆知微");

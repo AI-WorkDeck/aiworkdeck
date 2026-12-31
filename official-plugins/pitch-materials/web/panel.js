@@ -801,7 +801,7 @@
           metaNodes.length ? el('div', { className: 'pm-lead-meta' }, metaNodes) : null
         ]),
         el('div', { className: 'pm-lead-act' }, [
-          pays ? detailPriceNode() : null,
+          existing && existing.noBody ? el('span', { className: 'pm-lead-price-note', text: t('panel.leads.noBody') }) : pays ? detailPriceNode() : null,
           btn(existing ? t('panel.leads.continueBid') : t('panel.leads.prepareBid'),
             () => (existing ? continueBidFromLead(lead, existing) : prepareBidFromLead(lead, false, detailPrice())),
             existing ? '' : 'awd-btn-primary', { disabled: state.busy || (pays && !detailPrice()) })
@@ -898,6 +898,8 @@
             || (res.generated.missing && res.generated.missing.length) || !res.matrix.items.length ? 'warn' : 'info');
       } catch (e) {
         state.cancellable = false;
+        // 这次可能已付过费（没有正文、公告已归档）：读回来，列表里才不再写价格
+        state.leads.projectsByLead = await autoBid.readStorageJson(awd, sKey('bidLeadProjects'), state.leads.projectsByLead);
         const storedPending = await autoBid.readStorageJson(awd, sKey('pendingAutoBid'), null);
         if (e && (/^price_/.test(e.code || '') || e.pitchCode === 'detail_missing' || e.pitchCode === 'notice_gone')) await probeBidLeadsStatus();
         if (storedPending && storedPending.lead && String(storedPending.lead.leadId) === String(lead.leadId)) {
@@ -1066,9 +1068,12 @@
     }
 
     const hasFormalRfp = leadsCore.isCandidateRfpFile(state.tenderPath);
+    // 准备失败时还没有稿子，不能说“已生成初稿”
+    const failedJob = state.leads.failedPendingJob;
+    const hasDraft = !!(latest || state.matrix.autoDraft || (failedJob && failedJob.generatedDraft && String(failedJob.projectId) === String(state.projectId)));
     if (state.leads.activeLeadSourceUrl) {
       bar.appendChild(el('div', { className: 'pm-rfp-source-row' }, [
-        hasFormalRfp ? null : el('span', { className: 'pm-rfp-source-note', text: t('panel.rfp.draftFromNotice') }),
+        hasFormalRfp ? null : el('span', { className: 'pm-rfp-source-note', text: t(hasDraft ? 'panel.rfp.draftFromNotice' : 'panel.rfp.dropRfpNoDraft') }),
         el('button', {
           type: 'button', className: 'pm-link',
           text: t('panel.rfp.openSourceBtn'),
@@ -1077,7 +1082,7 @@
       ]));
     } else if (!hasFormalRfp && (isLeadProject || /^01-[^/\\]+\.md$/i.test((state.tenderPath || '').split('/').pop() || ''))) {
       bar.appendChild(el('div', { className: 'pm-rfp-source-row' }, [
-        el('span', { className: 'pm-rfp-source-note', text: t('panel.rfp.dropRfpHint') }),
+        el('span', { className: 'pm-rfp-source-note', text: t(hasDraft ? 'panel.rfp.dropRfpHint' : 'panel.rfp.dropRfpNoDraft') }),
         el('span', { className: 'pm-rfp-source-note', text: t('panel.rfp.noSourceLink') })
       ]));
     }
