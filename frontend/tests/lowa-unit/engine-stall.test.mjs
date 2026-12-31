@@ -310,3 +310,23 @@ test('saveWithin: the result when it comes, a stop when the engine is silent or 
   let silent = false; setTimeout(() => { silent = true }, 20)
   assert.equal((await saveWithin({ flushSave: hang, engineSilentForClose: () => silent }, {}, { pollMs: 5 })).timedOut, true)
 })
+
+// Found in the real engine: 1092 keys in 125 seconds, not one autosave. Past the 15 s limit every key set the timer
+// again to 200 ms, and keys closer together than that kept putting it off.
+test('typing without a pause: the file is exported and sent when the limit is reached', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e6 })
+  for (const [lastExportMs, gapMs, most] of [[100, 115, 20], [100, 30, 20], [500, 115, 25], [1473, 115, 65]]) {
+    const sent = []
+    const started = Date.now()
+    const vm = editor(undefined, { scheduleAutoSave: undefined, _lastExportMs: lastExportMs })
+    vm.scheduleAutoSave = options.methods.scheduleAutoSave.bind(vm)
+    vm.saveDocument = async () => { sent.push((Date.now() - started) / 1000); return true }
+    for (let ms = 0; ms < 130000; ms += gapMs) {
+      vm.onDocModified()
+      t.mock.timers.tick(gapMs)
+      await null; await null; await null
+    }
+    assert.ok(sent.length >= 2 && sent[0] <= most, `export ${lastExportMs} ms, a key every ${gapMs} ms: saved at ${sent}`)
+    for (let i = 1; i < sent.length; i++) assert.ok(sent[i] - sent[i - 1] >= Math.min(10, lastExportMs / 25), 'not more often than the limit: ' + sent)
+  }
+})

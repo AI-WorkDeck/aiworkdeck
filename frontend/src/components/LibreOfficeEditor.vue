@@ -4578,14 +4578,19 @@ export default {
       this.uiRefreshKey++
     },
     scheduleAutoSave() {
+      // Past the 15 s limit the look already due stays due: keys closer together than its 200 ms would put it off for
+      // as long as the typing lasts (dev-board#3178).
+      const elapsed = Date.now() - this._dirtySince
+      if (this._saveTimer && this._dirtySince && elapsed > 14800) return
       clearTimeout(this._saveTimer)
+      this._saveTimer = undefined
       if (this._docCrypto?.legacy || this.legacyImport || this.formatReadOnly) return
       if (this.savedCopyName || this._savePaused || this._saveDiscarded || this._flushPromise || this._pendingReload) return
-      const elapsed = Date.now() - this._dirtySince
       const delay = Math.max(200, Math.min(2500, 15000 - elapsed))
       this._saveTimer = setTimeout(() => this.autoSave(), delay)
     },
     async autoSave() {
+      this._saveTimer = undefined
       if (!this.dirty || this.savedCopyName || this._savePaused || this._saveDiscarded || this._flushPromise || this._pendingReload) return
       if (this.saving) { this.scheduleAutoSave(); return } // a save is in flight — retry after it
       if (pointerHoldsSave(this._pointerDownAt, this._pointerUpAt, Date.now())) {
@@ -4693,6 +4698,7 @@ export default {
       this._saveDiscarded = true
       this._savePaused = true
       clearTimeout(this._saveTimer)
+      this._saveTimer = undefined
       clearTimeout(this._saveRetryTimer)
       this.saveRetryDelaySec = 0
       if (this._saveXhr) this._saveXhr.abort()
@@ -4746,6 +4752,7 @@ export default {
           this._calcCellEditLive = false
           this.onDocModified()
           clearTimeout(this._saveTimer)
+          this._saveTimer = undefined
         }
         return settled
       } catch (e) { return false }
@@ -4796,6 +4803,7 @@ export default {
     async flushSave({ timeoutMs, final = false, commitCell = false, allowQuestion = final } = {}) {
       if (this._pendingReload) return false
       clearTimeout(this._saveTimer)
+      this._saveTimer = undefined
       // the commit and the flush chaining it needs are for Excel only: Word and PPT flushes chain exactly as before
       const commit = this.docKind === 'calc' && !!(final || commitCell)
       if (!this._flushPromise || (final && !this._flushFinal) || (commit && !this._flushCommit) ||
