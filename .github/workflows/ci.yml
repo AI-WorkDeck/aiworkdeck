@@ -292,6 +292,9 @@ jobs:
       - name: Our own marks taken out on saving, or a refusal with a copy
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-restore-check.mjs
+      - name: Text typed beside a symbol stays readable, note signs keep their font (every PR, dev-board#3200)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-symbol-fonts.mjs
       - name: Revision round trip on the real engine
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
