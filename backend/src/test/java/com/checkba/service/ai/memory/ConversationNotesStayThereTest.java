@@ -33,6 +33,7 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -53,6 +54,7 @@ class ConversationNotesStayThereTest {
     @Autowired private MemoryDocumentService documents;
     @Autowired private MemoryDocumentRepository documentRows;
     @Autowired private MemoryEntryRepository entries;
+    @Autowired private org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager jpa;
     @Autowired private ProjectRepository projects;
     @MockBean private ProjectMemberService members;
     @MockBean private MemoryOrganizationGateway organizations;
@@ -237,6 +239,46 @@ class ConversationNotesStayThereTest {
         assertEquals(revision, index.getRevision());
         assertEquals(time, index.getUpdatedAt());
         assertFalse(documents.read(BOB, space.id(), "remember.md").content().contains("八千万"), "readers do not see it");
+    }
+
+    /** A note that expires leaves with its page; the page does not turn into a note for the whole project. */
+    @Test
+    void anExpiredNoteDoesNotComeBackForEveryone() {
+        MemoryEntry note = leftByAnEarlierVersion();
+        note.setExpiresAt(LocalDateTime.now().minusDays(1));
+        note.setIsProtected(false);
+        entries.saveAndFlush(note);
+        assertFalse(seenByBob().contains("八千万"), "hidden while it lasts");
+
+        // the clean-up runs on its own, as it does in the application
+        jpa.flush();
+        jpa.clear();
+        manager.cleanupExpiredMemories();
+        jpa.flush();
+        jpa.clear();
+        assertTrue(entries.findFirstByUid(note.getUid()).isEmpty(), "the note itself is gone");
+        String bob = seenByBob();
+        assertFalse(bob.contains("八千万"), bob);
+        assertFalse(storedIndexNamesTheNote(), "nor does the index name it");
+    }
+
+    /** Whoever cannot read the page of a note cannot overwrite it or throw it away either. */
+    @Test
+    void theHiddenPageCannotBeWrittenOrDeletedByAColleague() {
+        MemoryEntry note = leftByAnEarlierVersion();
+        MemorySpaceView space = projectSpace();
+        MemoryDocument page = documentRows.findBySourceMemoryUid(note.getUid()).orElseThrow();
+        String path = page.getPath();
+        long revision = page.getRevision();
+
+        assertThrows(RuntimeException.class, () -> documents.write(BOB, space.id(), path, "Bob 改的", revision));
+        assertThrows(RuntimeException.class, () -> documents.delete(BOB, space.id(), path, revision));
+        assertEquals("客户的底价是八千万", entries.findFirstByUid(note.getUid()).orElseThrow().getMemoryValue());
+        MemoryDocument kept = documentRows.findBySourceMemoryUid(note.getUid()).orElseThrow();
+        assertFalse(kept.isDeleted(), "nothing is deleted");
+        assertFalse(kept.getContent().contains("Bob 改的"), kept.getContent());
+        in(ALICE, "alice-1");
+        assertTrue(tools.query_memory(WORD, null, null, null, null, null).contains("八千万"), "Alice still finds it in her conversation");
     }
 
     /** Embeddings are the same for every text here, so only meaning can match a query without a common word. */

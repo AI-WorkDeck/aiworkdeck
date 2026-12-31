@@ -246,6 +246,9 @@ public class MemorySyncService {
             if (!offline && fetchedSha != null) {
                 integrateRemote(realm, fetchedSha);
             }
+            if (cfg != null && !offline) {
+                dropUnsendableHistory(realm, fetchedSha);
+            }
             String committed = exportRealm(realm);
 
             boolean pushed = false;
@@ -287,6 +290,24 @@ public class MemorySyncService {
             log.warn("push 回灌记忆失败（已吞，下一轮同步自愈）: {}", repoKey, e);
         } finally {
             lock.unlock();
+        }
+    }
+
+    /**
+     * 旧版本在这台电脑上落过、还没推出去的提交里若有「只属于一段对话」的笔记，案件库会整批拒收
+     * （{@link MemoryReceiveGuard}），这台电脑就永远推不出去。远端已经整合进 DB 之后，把本地
+     * 历史退回远端那一版（远端还是空仓就清空），再由这一轮的导出从 DB 重新写出——笔记本身留在
+     * DB 里，不会进仓库。
+     */
+    private void dropUnsendableHistory(MemoryRealm realm, String fetchedSha) {
+        if (realm.kind() != MemoryRealm.Kind.PROJECT) return;
+        String repoKey = realm.repoKey();
+        if (!repoService.hasUnsendableChange(repoKey, fetchedSha)) return;
+        log.warn("记忆仓库本地历史含不能共享的笔记，退回远端版本后重新导出: {}", repoKey);
+        if (fetchedSha != null) {
+            repoService.hardResetTo(repoKey, fetchedSha);
+        } else {
+            repoService.discardLocalHistory(repoKey);
         }
     }
 

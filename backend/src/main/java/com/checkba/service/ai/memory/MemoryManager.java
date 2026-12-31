@@ -1006,7 +1006,12 @@ public class MemoryManager {
     @Transactional
     public void cleanupExpiredMemories() {
         log.info("Cleaning up expired memories...");
-        memoryEntryRepository.deleteExpiredMemories(LocalDateTime.now());
+        LocalDateTime now = LocalDateTime.now();
+        if (memoryDocumentService != null) {
+            java.util.Set<String> notes = memoryEntryRepository.findExpiredConversationUids(now);
+            if (!notes.isEmpty()) memoryDocumentService.retireConversationNotes(notes);
+        }
+        memoryEntryRepository.deleteExpiredMemories(now);
     }
 
     // ==================== 对话摘要操作 ====================

@@ -313,6 +313,43 @@ class GitHttpProtocolTest {
                 java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode());
     }
 
+    /** A project memory repository takes notes of the project and turns away notes kept for one conversation. */
+    @Test
+    void projectMemoryRepositoryTurnsAwayNotesOfOneConversation(@TempDir Path dir) throws Exception {
+        seedMembership(73001L);
+        Path clientDir = dir.resolve("work"), checkDir = dir.resolve("check");
+        String url = "http://localhost:" + port + "/git/project-73001-memory.git";
+        var credentials = new UsernamePasswordCredentialsProvider("git_user", tokenByProject.get(73001L));
+        String note = "---\nuid: 11111111-2222-3333-4444-555555555555\nscope: %s\nmemoryKey: k\n---\n%s\n";
+        try (Git client = Git.init().setDirectory(clientDir.toFile()).setInitialBranch("master").call()) {
+            Files.createDirectories(clientDir.resolve("project"));
+            Files.writeString(clientDir.resolve("project/aaaaaaaa-0000-0000-0000-000000000001.md"), note.formatted("project", "a note of the project"));
+            client.add().addFilepattern(".").call();
+            client.commit().setMessage("project note").setAuthor("t", "t@example.test").call();
+            assertEquals(org.eclipse.jgit.transport.RemoteRefUpdate.Status.OK, pushStatus(client, url, credentials));
+
+            Files.createDirectories(clientDir.resolve("conversation"));
+            Files.writeString(clientDir.resolve("conversation/aaaaaaaa-0000-0000-0000-000000000002.md"), note.formatted("conversation", "synthetic private text"));
+            client.add().addFilepattern(".").call();
+            client.commit().setMessage("conversation note").setAuthor("t", "t@example.test").call();
+            assertEquals(org.eclipse.jgit.transport.RemoteRefUpdate.Status.REJECTED_OTHER_REASON, pushStatus(client, url, credentials));
+        }
+        try (Git check = Git.cloneRepository().setURI(url).setDirectory(checkDir.toFile())
+                .setCredentialsProvider(credentials).call()) {
+            assertTrue(Files.exists(checkDir.resolve("project/aaaaaaaa-0000-0000-0000-000000000001.md")));
+            assertFalse(Files.exists(checkDir.resolve("conversation")));
+        }
+    }
+
+    private static org.eclipse.jgit.transport.RemoteRefUpdate.Status pushStatus(Git client, String url,
+            UsernamePasswordCredentialsProvider credentials) throws Exception {
+        for (var result : client.push().setRemote(url).setRefSpecs(new RefSpec("refs/heads/master:refs/heads/master"))
+                .setCredentialsProvider(credentials).call()) {
+            for (var update : result.getRemoteUpdates()) return update.getStatus();
+        }
+        return null;
+    }
+
     private static ProjectRepoService isolated(Path directory) {
         var properties = new com.checkba.storage.StorageProperties();
         properties.getLocal().setRootPath(directory.toString());

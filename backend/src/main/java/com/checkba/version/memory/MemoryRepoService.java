@@ -14,6 +14,7 @@ import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
+import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
@@ -368,5 +369,58 @@ public class MemoryRepoService {
     /** 本地已知的 origin/master sha（不联网）。 */
     public String remoteMasterSha(String repoKey) {
         return resolveRef(repoKey, ORIGIN_MASTER);
+    }
+
+    /**
+     * 本地 master 上还没进远端（{@code sinceSha} 之后）的提交里，有没有共享记忆仓库不收的改动
+     * （见 {@link MemoryReceiveGuard}）。{@code sinceSha} 为 null 表示远端还是空仓。
+     */
+    public boolean hasUnsendableChange(String repoKey, String sinceSha) {
+        try (Repository repo = open(repoKey)) {
+            ObjectId tip = repo.resolve(MAIN_BRANCH);
+            if (tip == null) return false;
+            List<ObjectId> known = new ArrayList<>();
+            if (sinceSha != null) known.add(ObjectId.fromString(sinceSha));
+            return MemoryReceiveGuard.privateChange(repo, tip, known) != null;
+        } catch (IOException e) {
+            throw new VersionException("检查记忆仓库失败: " + repoKey, e);
+        }
+    }
+
+    /**
+     * 丢掉本地全部提交，回到「刚建好、还没有提交」的空仓：config（含云端绑定）保留，
+     * 工作区清空。只用于远端还是空仓、本地历史里有远端不收的改动时——内容都在 DB 里，
+     * 下一次导出从 DB 重新写出。
+     */
+    public void discardLocalHistory(String repoKey) {
+        try (Repository repo = open(repoKey)) {
+            ObjectId tip = repo.resolve(MAIN_BRANCH);
+            if (tip != null) {
+                RefUpdate detach = repo.updateRef(Constants.HEAD, true);
+                detach.setNewObjectId(tip);
+                detach.forceUpdate();
+                RefUpdate drop = repo.updateRef(Constants.R_HEADS + MAIN_BRANCH);
+                drop.setForceUpdate(true);
+                RefUpdate.Result r = drop.delete();
+                if (r != RefUpdate.Result.FORCED && r != RefUpdate.Result.FAST_FORWARD
+                        && r != RefUpdate.Result.NO_CHANGE) {
+                    throw new VersionException("丢弃记忆仓库本地历史失败: " + repoKey + " " + r);
+                }
+                repo.updateRef(Constants.HEAD).link(Constants.R_HEADS + MAIN_BRANCH);
+            }
+            Files.deleteIfExists(repo.getIndexFile().toPath());
+            Path work = workTree(repoKey);
+            if (Files.isDirectory(work)) {
+                try (var paths = Files.walk(work)) {
+                    for (Path p : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                        if (!p.equals(work)) Files.delete(p);
+                    }
+                }
+            }
+        } catch (VersionException e) {
+            throw e;
+        } catch (IOException e) {
+            throw new VersionException("丢弃记忆仓库本地历史失败: " + repoKey, e);
+        }
     }
 }

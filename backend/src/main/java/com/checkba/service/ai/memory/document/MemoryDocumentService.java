@@ -173,6 +173,7 @@ public class MemoryDocumentService {
         MemoryFileView saved = required(FirstCreate.run(transactions, () -> {
             before.clear();
             LocalAccess access = requireLocalAccess(userId, spaceId, true);
+            rejectConversationOnly(access.space(), path);
             legacyEntries.findCardSource(spaceId, path).forEach(row -> before.add(MemoryEntry.builder()
                     .projectId((Long) row[0]).memoryKey((String) row[1]).memoryValue((String) row[2]).build()));
             return writeLocal(access.space(), userId, path, content, expectedRevision, null);
@@ -191,6 +192,7 @@ public class MemoryDocumentService {
         List<MemoryEntry> gone = new ArrayList<>(1);
         transactions.executeWithoutResult(status -> {
             LocalAccess access = requireLocalAccess(userId, spaceId, true);
+            rejectConversationOnly(access.space(), path);
             beginReduction(access.space());
             MemoryDocument document = documents.findLockedBySpaceIdAndPath(spaceId, path)
                     .filter(d -> !d.isDeleted()).orElseThrow(() -> bad(LangText.of("记忆文件不存在", "Memory file not found")));
@@ -365,6 +367,32 @@ public class MemoryDocumentService {
             }
         }
         return writeLocal(space, entry.getUserId(), path, content, 0, entry.getUid());
+    }
+
+    /**
+     * Expired notes of one conversation go together with their pages. Once the row is gone nothing marks the page as
+     * hidden, so the page is deleted first and the index loses its link (dev-board#2668).
+     */
+    @Transactional
+    public void retireConversationNotes(Collection<String> uids) {
+        Map<String, MemoryDocumentSpace> touched = new LinkedHashMap<>();
+        for (String uid : uids) {
+            if (uid == null) continue;
+            legacyEntries.findFirstByUid(uid).ifPresent(entry -> {
+                if (entry.getProjectId() != null) beginReduction("project", String.valueOf(entry.getProjectId()));
+            });
+            documents.findBySourceMemoryUid(uid).filter(d -> !d.isDeleted()).ifPresent(page -> {
+                MemoryDocumentSpace space = spaces.findById(page.getSpaceId()).orElseThrow();
+                beginReduction(space);
+                page.setDeleted(true);
+                page.setRevision(page.getRevision() + 1);
+                page.setUpdatedAt(LocalDateTime.now());
+                documents.save(page);
+                touched.put(space.getId(), space);
+            });
+            legacyEntries.findFirstByUid(uid).ifPresent(legacyEntries::delete);
+        }
+        touched.values().forEach(space -> refreshIndex(space, null, true));
     }
 
     /** Git 墓碑回灌的统一落点：旧行、文档墓碑和索引更新在同一事务中完成。 */
@@ -621,6 +649,13 @@ public class MemoryDocumentService {
      */
     private boolean withoutOwner(String scope, String key) {
         return "project".equals(scope) && ownership != null && !ownership.hasActiveOwner(parseLong(key));
+    }
+
+    /** The page of a note of one conversation does not exist for anyone else: not to read, not to write, not to delete. */
+    private void rejectConversationOnly(MemoryDocumentSpace space, String path) {
+        String source = documents.findSourceMemoryUid(space.getId(), path).orElse(null);
+        if (source != null && conversationOnly(space).contains(source))
+            throw bad(LangText.of("记忆文件不存在", "Memory file not found"));
     }
 
     /**

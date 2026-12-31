@@ -45,6 +45,11 @@ class ConversationNotesAndTheSharedRepositoryTest {
         return new MemorySyncTestMachine(tmp.resolve(name), hubUrl, MemoryRealm.project(project));
     }
 
+    /** The same shared repository after the case library is upgraded: every push passes the check of the library. */
+    private String upgradedLibrary() {
+        return GuardedHub.url(tmp.resolve("hub.git"), MemoryRealm.project(1));
+    }
+
     private static String index(String... lines) {
         return "# 项目\n\n手写的说明\n\n<!-- memory-topics:start -->\n" + String.join("", lines) + "<!-- memory-topics:end -->\n";
     }
@@ -60,6 +65,7 @@ class ConversationNotesAndTheSharedRepositoryTest {
         final String shared = UUID.randomUUID().toString(), secret = UUID.randomUUID().toString(), indexUid = UUID.randomUUID().toString();
         String indexText = index(line("底价", secret, SECRET), line("合同", shared, "普通的一条"));
         long indexTime = 1_000_000L;
+        String url = hubUrl, secretText = SECRET, sharedText = "普通的一条";
 
         byte[] file(String uid, String scope, String title, String text, long time) {
             return MemoryFileCodec.encode(new MemoryFileData(uid, scope, "fact", title, text, 0.5, false,
@@ -68,8 +74,18 @@ class ConversationNotesAndTheSharedRepositoryTest {
         }
 
         void sync() throws Exception {
+            assertTrue(trySync().pushed());
+        }
+
+        MemoryRepoService.PushOutcome trySync() throws Exception {
+            commit();
+            return m.repo.pushToRemote(key, url, null, null);
+        }
+
+        /** One sync whose push never happened, for example because the computer was offline. */
+        void commit() throws Exception {
             m.repo.init(key);
-            String remote = m.repo.fetchFromRemote(key, hubUrl, null, null);
+            String remote = m.repo.fetchFromRemote(key, url, null, null);
             if (remote != null) m.repo.hardResetTo(key, remote);
             Path work = m.repo.workTree(key);
             // import: last write wins, an equal time takes the file
@@ -82,11 +98,10 @@ class ConversationNotesAndTheSharedRepositoryTest {
                 }
             }
             // export: every row, and a file that is missing is written again
-            write(work, "project/" + shared + ".md", file(shared, "project", "合同", "普通的一条", 2000L));
-            write(work, "conversation/" + secret + ".md", file(secret, "conversation", "底价", SECRET, 2000L));
+            write(work, "project/" + shared + ".md", file(shared, "project", "合同", sharedText, 2000L));
+            write(work, "conversation/" + secret + ".md", file(secret, "conversation", "底价", secretText, 2000L));
             write(work, "project/" + indexUid + ".md", file(indexUid, "project", "项目", indexText, indexTime));
             m.repo.commitAll(key, "old", "old", "old@test");
-            assertTrue(m.repo.pushToRemote(key, hubUrl, null, null).pushed());
         }
 
         private void write(Path work, String path, byte[] bytes) throws Exception {
@@ -202,6 +217,71 @@ class ConversationNotesAndTheSharedRepositoryTest {
             assertTrue(m.byUid(index.getUid()).getMemoryValue().contains("Bob 更晚写的"), m.byUid(index.getUid()).getMemoryValue());
         }
         assertFalse(hubTree(alice).contains("Alice 更早写的"));
+    }
+
+    /** An old version keeps syncing after the case library is upgraded; the library takes none of its private notes. */
+    @Test
+    void anUpgradedLibraryTurnsAwayAPrivateNoteOfAnOldVersion() throws Exception {
+        old.sync();
+        old.url = upgradedLibrary();
+        String before = hubHead(old.m);
+
+        old.secretText = "新的底价是九千万";
+        MemoryRepoService.PushOutcome note = old.trySync();
+        assertFalse(note.pushed(), "a changed note of one conversation: " + note.message());
+        assertEquals(before, hubHead(old.m));
+        assertFalse(hubTree(old.m).contains("九千万"));
+
+        // a line of the index that points at that note is turned away too, even with the note itself unchanged
+        old.secretText = SECRET;
+        old.indexText = index(line("底价", old.secret, "九千万"), line("合同", old.shared, "普通的一条"));
+        old.indexTime = 3_000_000L;
+        MemoryRepoService.PushOutcome link = old.trySync();
+        assertFalse(link.pushed(), "a new link to a note of one conversation: " + link.message());
+        assertEquals(before, hubHead(old.m));
+        assertFalse(hubTree(old.m).contains("九千万"));
+
+        // what is not private still goes through
+        old.indexText = index(line("底价", old.secret, SECRET), line("合同", old.shared, "普通的一条"));
+        old.indexTime = 1_000_000L;
+        old.sharedText = "改过的一条";
+        assertTrue(old.trySync().pushed());
+        assertTrue(hubTree(old.m).contains("改过的一条"));
+        assertFalse(hubTree(old.m).contains("九千万"));
+    }
+
+    /** A computer that synced with an old version while offline is upgraded: its private notes stay home and it is not stuck. */
+    @Test
+    void anUpgradedComputerWithPrivateNotesItNeverSentIsNotStuck() throws Exception {
+        old.commit();
+        upgradeAndSync(old);
+        assertTrue(hubTree(old.m).contains("普通的一条"));
+    }
+
+    @Test
+    void anUpgradedComputerIsNotStuckWhenColleaguesHaveSyncedMeanwhile() throws Exception {
+        old.commit();
+        MemorySyncTestMachine bob = machine("bob", 2);
+        bob.addEntry("project", "Bob 的", "Bob 写的一条").setUid(UUID.randomUUID().toString());
+        bob.syncNow();
+        upgradeAndSync(old);
+        String tree = hubTree(old.m);
+        assertTrue(tree.contains("普通的一条") && tree.contains("Bob 写的一条"), tree);
+    }
+
+    private void upgradeAndSync(OldVersion version) {
+        MemorySyncTestMachine m = version.m;
+        MemoryEntry shared = m.addEntry("project", "合同", "普通的一条"), note = m.addEntry("conversation", "底价", SECRET);
+        shared.setUid(version.shared);
+        note.setUid(version.secret);
+        m.cfg.setUrl(upgradedLibrary());
+        m.syncNow();
+        assertFalse(Boolean.TRUE.equals(m.cfg.getPendingUpload()), "nothing is left waiting to be sent");
+        String tree = hubTree(m);
+        assertFalse(tree.contains(SECRET) || tree.contains(version.secret), tree);
+        assertEquals(SECRET, m.byKey("底价").getMemoryValue(), "her note stays on her computer");
+        m.syncNow();
+        assertFalse(Boolean.TRUE.equals(m.cfg.getPendingUpload()));
     }
 
     private static void write(MemorySyncTestMachine m, String uid, String from, String to, LocalDateTime time) {

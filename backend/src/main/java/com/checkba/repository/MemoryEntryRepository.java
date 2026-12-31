@@ -170,8 +170,18 @@ public interface MemoryEntryRepository extends JpaRepository<MemoryEntry, Long> 
     @Query("SELECT m.uid FROM MemoryEntry m WHERE m.projectId = :projectId AND m.scope = 'conversation' AND m.uid IS NOT NULL")
     java.util.Set<String> findConversationOnlyUids(@Param("projectId") Long projectId);
 
+    /** Notes of one conversation that {@link #deleteExpiredMemories} is about to remove; their pages go first. */
+    @Query("SELECT m.uid FROM MemoryEntry m WHERE m.scope = 'conversation' AND m.uid IS NOT NULL " +
+           "AND m.expiresAt IS NOT NULL AND m.expiresAt < :now AND m.isProtected = false")
+    java.util.Set<String> findExpiredConversationUids(@Param("now") LocalDateTime now);
+
+    /** Every note of a project that takes up storage, the notes of one conversation included (cloud storage quota). */
+    @Query("SELECT m FROM MemoryEntry m WHERE m.projectId = :projectId " +
+           "AND (m.scope IS NULL OR m.scope IN ('project', 'file', 'conversation'))")
+    List<MemoryEntry> findAccountedByProjectId(@Param("projectId") Long projectId);
+
     /**
-     * Git 记忆同步：项目领域的全部行（project/file/conversation 作用域）
+     * Git 记忆同步：项目领域的全部行（按传入的作用域，项目领域是 project/file；conversation 不进仓库）
      */
     List<MemoryEntry> findByProjectIdAndScopeIn(Long projectId, java.util.Collection<String> scopes);
 

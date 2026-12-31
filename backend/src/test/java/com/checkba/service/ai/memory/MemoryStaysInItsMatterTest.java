@@ -258,6 +258,8 @@ class MemoryStaysInItsMatterTest {
                 && "对接人".equals(e.getMemoryKey()) && !"conversation".equals(e.getScope())), "nothing named 对接人 is left behind");
         assertFalse(card().toCoreContext().contains("赵一"), card().toCoreContext());
         assertTrue(manager.retrieveMemories(matter.getId(), "赵一", null, 5).isEmpty());
+        assertTrue(manager.retrieveConversationMemories(matter.getId(), "conv-2816-f1b").stream()
+                .anyMatch(e -> "钱二".equals(e.getMemoryValue())), "the note of that conversation is still there");
     }
 
     /** 律师自己写的同名主题页不是那条记忆的页面：删记忆页时，同名的早先版本照样删（第二轮审查 B）。 */
