@@ -1758,6 +1758,31 @@ class AgentOrchestratorInboxTest {
         assertEquals(2, saved.getValue().split("没有存进记忆", -1).length, saved.getValue());
     }
 
+    /** Office/WPS panes rebuild a reconnected answer from state_recovery.content alone: after a restart it still holds what was shown before the tool call. */
+    @Test
+    void recoveryContentAfterARestartKeepsTextShownBeforeTheToolCall() {
+        durableRunStates();
+        String lead = "我先修改第二条的表述：";
+        var item = inbox.submit(request("只改第二条", "restart-lead", "steer"), 7L);
+        when(tools.execute(eq("write_clause"), anyString(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-1");
+            return new ToolRegistry.ToolResult("clause 2 written", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(lead, List.of(tool("write_clause", "tool-1")))));
+        orchestrator.acceptInboxSubmission(item.getId());
+        assertNotNull(inbox.restartCheckpoint(item));
+
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        sseEvents.clear();
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("<final>第二条已改好。</final>")));
+        assertTrue(orchestrator.resumeRestart(CONV, 42L, null, 7L));
+        String recovery = sseEvents.stream().filter(e -> e.startsWith("state_recovery:")).findFirst()
+                .map(e -> e.substring("state_recovery:".length())).orElseThrow();
+        String content = cn.hutool.json.JSONUtil.parseObj(recovery).getStr("content", "");
+        assertTrue(content.contains(lead), "state_recovery.content must keep the text shown before the tool call: " + recovery);
+    }
+
     /** 走查：助理写的文件开在前面，案件对话答「当前没有打开的文档」。开跑与插话两处都要说实情，助理对话与有当前文档时不说。 */
     @Test
     void aMatterChatIsToldThatTheOpenFileIsAnAssistants() throws Exception {
