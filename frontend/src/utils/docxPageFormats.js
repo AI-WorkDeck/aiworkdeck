@@ -127,6 +127,7 @@ function codesFor(now, was) {
   return out
 }
 function restoreFields(xml, candidates) {
+  if (!candidates.some(was => was.length)) return xml
   const now = fieldsOf(xml, savedKey)
   if (!now.length) return xml
   const found = new Map(candidates.map(was => codesFor(now, was)).map(codes => [JSON.stringify(codes), codes]))
@@ -162,7 +163,9 @@ export async function restorePages(zip, bytes, opened) {
   for (const part of Object.keys(zip.files).filter(name => PAGED.test(name))) {
     const xml = await zip.file(part).async('string')
     const restore = text => restoreFields(part === DOCUMENT ? restoreSections(text, was.sections) : text, candidates(part))
-    if (restore(xml) !== xml) bytes = await rewriteEntry(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), part, restore)
+    const restored = restore(xml)
+    // A part repaired just before is not the one in `zip` any more.
+    if (restored !== xml) bytes = await rewriteEntry(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), part, text => text === xml ? restored : restore(text))
   }
   return bytes
 }
