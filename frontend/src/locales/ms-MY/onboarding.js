@@ -124,7 +124,7 @@ export default {
     "bootingLocal": "Sedang memulakan perkhidmatan tempatan",
     "bootingEmulated": "Persekitaran maya/emulasi dikesan. Pelancaran pertama mungkin mengambil masa beberapa minit, sila tunggu.",
     "detailLabel": "Butiran: ",
-    "databaseUnreadable": "Pangkalan data pada komputer ini tidak dapat dibuka. Fail asal tidak diubah.",
+    "databaseUnreadable": "Pangkalan data pada komputer ini tidak dapat dibuka. Aplikasi tidak mengosongkan atau menggantikan fail asal.",
     "databaseFile": "Lokasi pangkalan data:",
     "databaseBackups": "Lokasi sandaran:",
     "databaseNoBackup": "Belum ada sandaran."

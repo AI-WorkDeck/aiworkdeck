@@ -24,6 +24,7 @@
   没正常关库 → `local-<时间>-unclean.mv.db`（留 2 份）；当天第一次正常启动 → `-daily`（留 3 份），都在 `<数据目录>/database-backups/`。
   `.start-pending` 从备份前留到 `ApplicationReadyEvent`：起不来时反复重启不会再备份，免得把好的那几份挤掉。
   复制后剩余空间不足 2 GB、或 30 s 内拷不完就不备份，任何错误只记日志，不影响启动。
+  库文件、备份文件夹或里面的文件是链接（含 Windows junction）就不备份、不删除；副本在 Mac/Linux 上只给本人读写。
   APFS 上 `Files.copy` 必须带 `COPY_ATTRIBUTES`，JDK 才走克隆（4 GB 几毫秒；不带要一两秒）。
   库读不出时写 `<数据目录>/local.unreadable.json`，桌面壳 `services/database-note.js` 把它附在后端健康快照的 `database` 上，
   启动页据此提前结束等待，并显示库和备份的位置。这里不修复、不替换、不自动换回备份。

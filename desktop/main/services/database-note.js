@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // When the backend cannot read the local database it leaves a note next to it (DesktopDatabaseBackup.java,
-// dev-board#3130): where the database is, which was left as it is, and where the copies are. The pages get it
-// with the backend health and tell the user.
+// dev-board#3130): where the database is, which the app did not clear or replace, and where the copies are. The
+// pages get it with the backend health and tell the user.
 const fs = require('fs')
 const path = require('path')
 

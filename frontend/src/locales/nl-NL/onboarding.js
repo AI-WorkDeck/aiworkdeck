@@ -124,7 +124,7 @@ export default {
     "bootingLocal": "Lokale service starten",
     "bootingEmulated": "Gevirtualiseerde/geëmuleerde omgeving gedetecteerd. De eerste start kan enkele minuten duren, een ogenblik geduld.",
     "detailLabel": "Gegevens: ",
-    "databaseUnreadable": "De database op deze computer kan niet worden geopend. Het oorspronkelijke bestand is niet gewijzigd.",
+    "databaseUnreadable": "De database op deze computer kan niet worden geopend. De app heeft het oorspronkelijke bestand niet leeggemaakt of vervangen.",
     "databaseFile": "Locatie van de database:",
     "databaseBackups": "Locatie van de back-ups:",
     "databaseNoBackup": "Er is nog geen back-up."

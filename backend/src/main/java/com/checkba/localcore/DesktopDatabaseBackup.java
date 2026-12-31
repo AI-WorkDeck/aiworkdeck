@@ -18,9 +18,13 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -39,6 +43,8 @@ import java.util.regex.Pattern;
  * no process holds the file and before H2 opens it, so a copy is always of a closed database. One is taken when the
  * last run did not close the database (a killed backend can leave tables and indexes from different moments), and
  * one on the first normal start of a day.
+ *
+ * <p>Links are not followed: a linked database file, backup folder or file in it means no copy and nothing deleted.
  *
  * <p>A copy never stops or fails a start. Nothing here repairs, replaces or restores the database: when it cannot be
  * read, a note next to it tells the desktop shell where the file and the copies are.
@@ -90,9 +96,14 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
     static void beforeOpen(Path database, LocalDateTime now, Limits limits) {
         try {
             Path folder = folder(database);
+            Path pending = folder.resolve(PENDING);
+            for (Path path : List.of(database, folder, pending)) {
+                if (!linked(path)) continue;
+                log.warn("No copy of the local database: {} is a link", path);
+                return;
+            }
             createPrivate(folder);
             clearHalfCopies(folder, prefix(database));
-            Path pending = folder.resolve(PENDING);
             // The last start never became ready: the database may be the reason. Keep one copy of that state and
             // no more, or restart after restart would push the good copies out.
             boolean lastStartFailed = Files.exists(pending);
@@ -112,7 +123,20 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
         }
     }
 
-    static void ready(Path database) { delete(folder(database).resolve(PENDING)); }
+    static void ready(Path database) {
+        Path pending = folder(database).resolve(PENDING);
+        if (!linked(folder(database)) && !linked(pending)) delete(pending);
+    }
+
+    /** A symbolic link, or a Windows junction (a directory that is also "other"). */
+    private static boolean linked(Path path) {
+        try {
+            var attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return attributes.isSymbolicLink() || attributes.isDirectory() && attributes.isOther();
+        } catch (IOException e) {
+            return false; // not there
+        }
+    }
 
     /** H2 puts {@code clean:1} into both header blocks as its last write and takes it out before the next one. */
     static boolean closedNormally(Path database) throws IOException {
@@ -136,13 +160,19 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
             log.warn("No copy of the local database: {} MB free, the file has {} MB", free >> 20, size >> 20);
             return false;
         }
+        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            log.warn("No copy of the local database: {} already exists", target.getFileName());
+            return false;
+        }
         if (DesktopDatabaseLockGuard.heldElsewhere(database)) return false;
         Path half = target.resolveSibling(target.getFileName() + ".tmp");
         long start = System.nanoTime();
         try {
-            if (limits.fastCopy() && "apfs".equals(Files.getFileStore(database).type()))
+            var store = Files.getFileStore(database);
+            if (limits.fastCopy() && "apfs".equals(store.type()) && store.equals(Files.getFileStore(target.getParent()))) {
                 Files.copy(database, half, StandardCopyOption.COPY_ATTRIBUTES);
-            else if (!copyBytes(database, half, start + limits.maxTime().toNanos())) {
+                Files.setPosixFilePermissions(half, PosixFilePermissions.fromString("rw-------"));
+            } else if (!copyBytes(database, half, start + limits.maxTime().toNanos())) {
                 log.warn("No copy of the local database: not finished after {} s", limits.maxTime().toSeconds());
                 return false;
             }
@@ -162,7 +192,8 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
 
     private static boolean copyBytes(Path from, Path to, long deadline) throws IOException {
         try (FileChannel in = FileChannel.open(from, StandardOpenOption.READ);
-             FileChannel out = FileChannel.open(to, StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW)) {
+             FileChannel out = FileChannel.open(to, Set.<OpenOption>of(StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW),
+                     ownerOnly(to.getParent(), "rw-------"))) {
             long size = in.size();
             for (long done = 0; done < size; ) {
                 if (System.nanoTime() >= deadline) return false;
@@ -182,10 +213,10 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
     /** Only files with exactly the names written here, newest first. */
     private static List<Path> copies(Path database, String kind) throws IOException {
         Path folder = folder(database);
-        if (!Files.isDirectory(folder)) return List.of();
+        if (linked(folder) || !Files.isDirectory(folder)) return List.of();
         Pattern name = Pattern.compile(Pattern.quote(prefix(database)) + "(\\d{8}-\\d{6})-(?:" + kind + ")\\.mv\\.db");
         try (var files = Files.list(folder)) {
-            return files.filter(file -> name.matcher(file.getFileName().toString()).matches())
+            return files.filter(file -> name.matcher(file.getFileName().toString()).matches() && !linked(file))
                     .sorted(Comparator.comparing((Path file) -> {
                         Matcher m = name.matcher(file.getFileName().toString());
                         return m.matches() ? m.group(1) : "";
@@ -200,7 +231,7 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
     private static void clearHalfCopies(Path folder, String prefix) throws IOException {
         Pattern name = Pattern.compile(Pattern.quote(prefix) + "\\d{8}-\\d{6}-(?:" + DAILY + "|" + UNCLEAN + ")\\.mv\\.db\\.tmp");
         try (var files = Files.list(folder)) {
-            for (Path half : files.filter(file -> name.matcher(file.getFileName().toString()).matches()).toList()) Files.deleteIfExists(half);
+            for (Path half : files.filter(file -> name.matcher(file.getFileName().toString()).matches() && !linked(file)).toList()) Files.deleteIfExists(half);
         }
     }
 
@@ -229,7 +260,7 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
             note.put("backupDir", folder(database).toString());
             note.put("latestBackup", latest.map(file -> file.getFileName().toString()).orElse(null));
             Files.writeString(noteFile(database), new ObjectMapper().writeValueAsString(note));
-            log.error("The local database cannot be read. It was left as it is: {}. Copies: {}", database, folder(database));
+            log.error("The local database cannot be read. The app did not clear or replace it: {}. Copies: {}", database, folder(database));
         } catch (IOException | RuntimeException e) {
             log.warn("Could not note the unreadable local database: {}", e.toString());
         }
@@ -245,9 +276,13 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
 
     private static void createPrivate(Path folder) throws IOException {
         if (Files.isDirectory(folder)) return;
-        if (Files.getFileStore(folder.getParent()).supportsFileAttributeView("posix"))
-            Files.createDirectory(folder, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-        else Files.createDirectory(folder);
+        Files.createDirectory(folder, ownerOnly(folder.getParent(), "rwx------"));
+    }
+
+    /** Windows has no such permissions; there the user's profile folder is what keeps others out. */
+    private static FileAttribute<?>[] ownerOnly(Path parent, String permissions) throws IOException {
+        if (!Files.getFileStore(parent).supportsFileAttributeView("posix")) return new FileAttribute<?>[0];
+        return new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString(permissions))};
     }
 
     private static void delete(Path file) {

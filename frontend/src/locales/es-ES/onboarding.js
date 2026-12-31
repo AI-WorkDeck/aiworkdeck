@@ -124,7 +124,7 @@ export default {
     "bootingLocal": "Iniciando el servicio local",
     "bootingEmulated": "Se ha detectado un entorno virtualizado/emulado. El primer inicio puede tardar unos minutos, espere.",
     "detailLabel": "Detalles: ",
-    "databaseUnreadable": "No se puede abrir la base de datos de este equipo. El archivo original no se ha modificado.",
+    "databaseUnreadable": "No se puede abrir la base de datos de este equipo. La aplicación no ha vaciado ni sustituido el archivo original.",
     "databaseFile": "Ubicación de la base de datos:",
     "databaseBackups": "Ubicación de las copias de seguridad:",
     "databaseNoBackup": "Todavía no hay ninguna copia de seguridad."

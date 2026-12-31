@@ -134,10 +134,71 @@ class DesktopDatabaseBackupTest {
     }
 
     @Test void onlyTheOwnerCanReadTheCopies() throws Exception {
-        Path db = createDatabase();
-        start(db, DAY);
         if (!Files.getFileStore(dir).supportsFileAttributeView("posix")) return;
+        Path db = createDatabase();
+        Files.setPosixFilePermissions(db, PosixFilePermissions.fromString("rw-r--r--"));
+        for (boolean fastCopy : new boolean[] {true, false}) {
+            DesktopDatabaseBackup.beforeOpen(db, fastCopy ? DAY : DAY.plusDays(1), new Limits(0, Duration.ofSeconds(30), fastCopy));
+            DesktopDatabaseBackup.ready(db);
+        }
         assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(backups())));
+        assertEquals(2, copies().size());
+        for (String copy : copies())
+            assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(backups().resolve(copy))), copy);
+        assertEquals("rw-r--r--", PosixFilePermissions.toString(Files.getPosixFilePermissions(db)));
+    }
+
+    /** A linked folder leads somewhere else: nothing may be written or deleted there. */
+    @Test void aLinkedFolderIsNeitherWrittenNorCleared() throws Exception {
+        Path db = createDatabase();
+        Path outside = Files.createDirectory(dir.resolve("outside"));
+        List<String> theirs = List.of(".start-pending", "local-20260101-090000-daily.mv.db", "local-20260102-090000-daily.mv.db",
+                "local-20260103-090000-daily.mv.db", "local-20260104-090000-daily.mv.db", "local-20260105-090000-daily.mv.db.tmp");
+        for (String name : theirs) Files.writeString(outside.resolve(name), "theirs");
+        if (!link(backups(), outside)) return;
+        start(db, DAY);
+        kill(db);
+        start(db, DAY.plusDays(1));
+        try (var files = Files.list(outside)) {
+            assertEquals(theirs, files.map(f -> f.getFileName().toString()).sorted().toList());
+        }
+        for (String name : theirs) assertEquals("theirs", Files.readString(outside.resolve(name)));
+        DesktopDatabaseBackup.noteUnreadable(db);
+        assertTrue(new ObjectMapper().readTree(DesktopDatabaseBackup.noteFile(db).toFile()).path("latestBackup").isNull());
+    }
+
+    @Test void linkedFilesInTheFolderAreNeitherFollowedNorDeleted() throws Exception {
+        Path db = createDatabase();
+        Path outside = Files.writeString(dir.resolve("outside"), "theirs");
+        Files.createDirectories(backups());
+        List<String> links = List.of("local-20260101-090000-daily.mv.db", "local-20260102-090000-daily.mv.db.tmp", "local-20261231-090000-daily.mv.db");
+        for (String name : links) if (!link(backups().resolve(name), outside)) return;
+        for (int day = 0; day < 5; day++) start(db, DAY.plusDays(day));
+        for (String name : links) assertTrue(Files.isSymbolicLink(backups().resolve(name)), name);
+        assertEquals(3, copies().size() - links.size(), "the links do not count as copies");
+
+        Path mark = backups().resolve(".start-pending");
+        assertTrue(link(mark, outside));
+        start(db, DAY.plusDays(9));
+        assertTrue(Files.isSymbolicLink(mark));
+        assertEquals("theirs", Files.readString(outside));
+    }
+
+    @Test void aLinkedDatabaseFileIsNotCopied() throws Exception {
+        Path db = createDatabase();
+        Path linked = Files.createDirectory(dir.resolve("linked")).resolve("local.mv.db");
+        if (!link(linked, db)) return;
+        DesktopDatabaseBackup.beforeOpen(linked, DAY, Limits.DEFAULT);
+        assertFalse(Files.exists(DesktopDatabaseBackup.folder(linked)));
+    }
+
+    /** False where the account may not make links (Windows without developer mode). */
+    private static boolean link(Path link, Path target) throws Exception {
+        try { Files.createSymbolicLink(link, target); return true; }
+        catch (java.nio.file.FileSystemException e) {
+            if (System.getProperty("os.name").startsWith("Windows")) return false;
+            throw e;
+        }
     }
 
     @Test void aDatabaseThatCannotBeReadIsToldApartFromOneInUseAndFromOtherFailures() {

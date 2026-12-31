@@ -124,7 +124,7 @@ export default {
     "bootingLocal": "Avvio del servizio locale",
     "bootingEmulated": "Rilevato ambiente virtualizzato/emulato. Il primo avvio potrebbe richiedere alcuni minuti, attendere.",
     "detailLabel": "Dettagli: ",
-    "databaseUnreadable": "Impossibile aprire il database su questo computer. Il file originale non è stato modificato.",
+    "databaseUnreadable": "Impossibile aprire il database su questo computer. L’app non ha svuotato né sostituito il file originale.",
     "databaseFile": "Posizione del database:",
     "databaseBackups": "Posizione dei backup:",
     "databaseNoBackup": "Non c’è ancora alcun backup."

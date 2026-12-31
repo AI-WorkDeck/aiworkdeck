@@ -124,7 +124,7 @@ export default {
     "bootingLocal": "Memulai layanan lokal",
     "bootingEmulated": "Lingkungan virtualisasi/emulasi terdeteksi. Peluncuran pertama mungkin memerlukan waktu beberapa menit, mohon tunggu.",
     "detailLabel": "Detail: ",
-    "databaseUnreadable": "Basis data di komputer ini tidak dapat dibuka. File aslinya tidak diubah.",
+    "databaseUnreadable": "Basis data di komputer ini tidak dapat dibuka. Aplikasi tidak mengosongkan atau mengganti file aslinya.",
     "databaseFile": "Lokasi basis data:",
     "databaseBackups": "Lokasi cadangan:",
     "databaseNoBackup": "Belum ada cadangan."

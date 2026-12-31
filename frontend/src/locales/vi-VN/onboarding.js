@@ -125,7 +125,7 @@ export default {
     "bootingLocal": "Đang khởi động dịch vụ cục bộ",
     "bootingEmulated": "Phát hiện môi trường ảo/mô phỏng. Lần khởi động đầu tiên có thể mất vài phút, vui lòng đợi.",
     "detailLabel": "Chi tiết: ",
-    "databaseUnreadable": "Không thể mở cơ sở dữ liệu trên máy tính này. Tệp gốc chưa bị thay đổi.",
+    "databaseUnreadable": "Không thể mở cơ sở dữ liệu trên máy tính này. Ứng dụng không xóa nội dung và cũng không thay thế tệp gốc.",
     "databaseFile": "Vị trí cơ sở dữ liệu:",
     "databaseBackups": "Vị trí bản sao lưu:",
     "databaseNoBackup": "Chưa có bản sao lưu nào."
