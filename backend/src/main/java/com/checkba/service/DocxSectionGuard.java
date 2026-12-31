@@ -22,9 +22,10 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * Whether the sections of a Word file survive the editor: how many there are, where each starts, its paper, its columns, which header
- * and footer its pages show, a first page and even pages of their own, and its page numbers; and the column breaks of the text. {@link DocxTextGuard} reads
- * the words only and says nothing of these.
+ * Whether the sections of a Word file survive the editor: how many there are, where each starts, its paper, margins and
+ * columns, its borders and the rest of its page setup, which header and footer its pages show, a first page and even
+ * pages of their own, and its page numbers; and the column breaks of the text. {@link DocxTextGuard} reads the words
+ * only and says nothing of these.
  *
  * <p>Compared by what a page shows, not by how the file says it: the editor writes headers out for every section, the
  * default paper and format too, and rounds paper to a quarter of a millimetre. One difference is let through on purpose:
@@ -40,6 +41,7 @@ final class DocxSectionGuard {
     private static final int PAPER_TOLERANCE = 30;
     private static final String WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main", STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main";
     private static final String[] EDGES = {"header default", "header first", "header even", "footer default", "footer first", "footer even"};
+    private static final String[] SIDES = {"top", "right", "bottom", "left", "header", "footer", "gutter"};
     private static final XMLInputFactory XML = XMLInputFactory.newFactory();
     static {
         XML.setProperty(XMLInputFactory.SUPPORT_DTD, false);
@@ -47,8 +49,11 @@ final class DocxSectionGuard {
         XML.setProperty(XMLInputFactory.IS_COALESCING, true);
     }
 
-    /** {@code shown}: what the header and footer say on this section's first page, its even pages and the rest. */
-    record Section(String type, int width, int height, int columns, String start, String format, String chapter, Map<String, String> shown) {}
+    /**
+     * {@code shown}: what the header and footer say on this section's first page, its even pages and the rest.
+     * {@code margins}: those the file gives. {@code setup}: what else is set and not the usual, by name.
+     */
+    record Section(String type, int width, int height, int columns, Map<String, Integer> margins, Map<String, String> setup, String start, String format, String chapter, Map<String, String> shown) {}
 
     record Sections(List<Section> list, int columnBreaks) {}
 
@@ -61,7 +66,7 @@ final class DocxSectionGuard {
                 int[] breaks = {0};
                 List<Raw> raw = sections(zip, breaks);
                 if (raw == null) return null;
-                boolean evenAndOdd = evenAndOdd(zip);
+                boolean evenAndOdd = setting(zip, "evenAndOddHeaders"), mirrored = setting(zip, "mirrorMargins");
                 Map<String, String> parts = parts(zip), said = new HashMap<>(), current = new HashMap<>();
                 List<Section> list = new ArrayList<>();
                 for (Raw one : raw) {
@@ -76,7 +81,8 @@ final class DocxSectionGuard {
                         boolean own = edge.endsWith("first") ? one.firstPage : !edge.endsWith("even") || evenAndOdd;
                         shown.put(edge, current.getOrDefault(own ? edge : edge.substring(0, 7) + "default", ""));
                     }
-                    list.add(new Section(one.type, one.width, one.height, one.columns(), one.start, one.format, one.chapter, shown));
+                    if (mirrored) one.setup.put("mirrored margins", "on");
+                    list.add(new Section(one.type, one.width, one.height, one.columns(), one.margins, one.setup, one.start, one.format, one.chapter, shown));
                 }
                 return new Sections(list, breaks[0]);
             }
@@ -110,6 +116,19 @@ final class DocxSectionGuard {
                 found.add(at + "paper: " + was.width() + "x" + was.height() + " -> " + is.width() + "x" + is.height());
             }
             if (was.columns() != is.columns()) found.add(at + "columns: " + was.columns() + " -> " + is.columns());
+            for (Map.Entry<String, Integer> margin : was.margins().entrySet()) {
+                String side = margin.getKey();
+                Integer set = is.margins().get(side);
+                // How far a header is from the edge matters where there is one: the editor writes 0 without.
+                if (set == null || (side.equals("header") || side.equals("footer")) && !shows(was, side)) continue;
+                if (Math.abs(margin.getValue() - set) > PAPER_TOLERANCE) found.add(at + "margin " + side + ": " + margin.getValue() + " -> " + set);
+            }
+            java.util.Set<String> names = new java.util.TreeSet<>(was.setup().keySet());
+            names.addAll(is.setup().keySet());
+            for (String name : names) {
+                String had = was.setup().get(name), has = is.setup().get(name);
+                if (!Objects.equals(had, has)) found.add(at + name + ": " + had + " -> " + has);
+            }
             // The first section counts from 1 whether it says so or not.
             if (!Objects.equals(was.start(), is.start()) && !(i == 0 && "1".equals(was.start() == null ? is.start() : was.start()) && (was.start() == null || is.start() == null))) found.add(at + "page number start: " + was.start() + " -> " + is.start());
             if (!was.format().equals(is.format()) || !was.chapter().equals(is.chapter())) {
@@ -122,6 +141,10 @@ final class DocxSectionGuard {
         }
         if (before.columnBreaks() != after.columnBreaks()) found.add("column breaks: " + before.columnBreaks() + " -> " + after.columnBreaks());
         return found;
+    }
+
+    private static boolean shows(Section section, String edge) {
+        return section.shown().entrySet().stream().anyMatch(one -> one.getKey().startsWith(edge) && !one.getValue().isEmpty());
     }
 
     /**
@@ -143,7 +166,10 @@ final class DocxSectionGuard {
         int width = 12240, height = 15840;
         int number = 1, listed;   // of columns
         boolean firstPage, unequal;
-        final Map<String, String> refs = new TreeMap<>();
+        final Map<String, String> refs = new TreeMap<>(), setup = new TreeMap<>();
+        final Map<String, Integer> margins = new TreeMap<>();
+
+        void set(String name, String value, String usual) { if (value != null && !value.equals(usual)) setup.put(name, value); }
 
         /** Columns of different widths are the ones listed, whatever number is given. */
         int columns() { return Math.max(1, unequal && listed > 0 ? listed : number); }
@@ -155,11 +181,12 @@ final class DocxSectionGuard {
             XMLStreamReader r = XML.createXMLStreamReader(in);
             Raw open = null;
             int paragraphs = 0;
-            boolean unsaid = true;   // text no section properties have followed yet
+            boolean borders = false, unsaid = true;   // text no section properties have followed yet
             while (r.hasNext()) {
                 int event = r.next();
                 if (event == XMLStreamConstants.END_ELEMENT && open != null && r.getLocalName().equals("sectPr")) { open = null; unsaid = false; }
                 if (event == XMLStreamConstants.END_ELEMENT && r.getLocalName().equals("p") && word(r)) paragraphs--;
+                if (event == XMLStreamConstants.END_ELEMENT && r.getLocalName().equals("pgBorders")) borders = false;
                 if (event != XMLStreamConstants.START_ELEMENT) continue;
                 String name = r.getLocalName();
                 if (name.equals("p") && word(r) && paragraphs++ == 0) unsaid = true;
@@ -170,12 +197,30 @@ final class DocxSectionGuard {
                 if (name.equals("sectPr") && word(r)) { found.add(open = new Raw()); continue; }
                 if (name.equals("br") && "column".equals(attr(r, "type"))) columnBreaks[0]++;
                 if (open == null) continue;
+                if (borders && !name.equals("sectPr")) {
+                    String line = or(attr(r, "val"), "nil");
+                    if (!line.equals("nil") && !line.equals("none")) open.set(name + " border", line, null);
+                    continue;
+                }
                 switch (name) {
                     case "headerReference", "footerReference" -> open.refs.put(name.substring(0, 6) + " " + or(attr(r, "type"), "default"), or(attr(r, "id"), ""));
                     case "type" -> open.type = or(attr(r, "val"), "nextPage");
                     case "pgSz" -> { open.width = twips(attr(r, "w"), open.width); open.height = twips(attr(r, "h"), open.height); }
                     case "cols" -> { open.number = twips(attr(r, "num"), 1); open.unequal = attr(r, "equalWidth") != null && !on(attr(r, "equalWidth")); }
                     case "col" -> open.listed++;
+                    case "pgMar" -> {
+                        for (String side : SIDES) {
+                            Integer margin = signed(attr(r, side));
+                            if (margin != null) open.margins.put(side, margin);
+                        }
+                    }
+                    case "pgBorders" -> borders = true;
+                    case "textDirection" -> open.set("text direction", attr(r, "val"), "lrTb");
+                    case "vAlign" -> open.set("vertical alignment", attr(r, "val"), "top");
+                    case "docGrid" -> open.set("grid", attr(r, "type"), "default");
+                    case "lnNumType" -> open.set("line numbers", attr(r, "countBy"), "0");
+                    case "bidi" -> open.set("right to left", on(attr(r, "val")) ? "on" : null, null);
+                    case "rtlGutter" -> open.set("gutter on the right", on(attr(r, "val")) ? "on" : null, null);
                     case "titlePg" -> open.firstPage = on(attr(r, "val"));
                     case "pgNumType" -> {
                         open.start = attr(r, "start");
@@ -249,12 +294,12 @@ final class DocxSectionGuard {
         return "{" + (code == null ? "" : code.toString().trim().split("[\\s\\\\]", 2)[0].toUpperCase(java.util.Locale.ROOT)) + "}";
     }
 
-    private static boolean evenAndOdd(ZipFile zip) throws IOException, XMLStreamException {
+    private static boolean setting(ZipFile zip, String name) throws IOException, XMLStreamException {
         ZipEntry settings = zip.getEntry("word/settings.xml");
         if (settings == null) return false;
         try (InputStream in = zip.getInputStream(settings)) {
             XMLStreamReader r = XML.createXMLStreamReader(in);
-            while (r.hasNext()) if (r.next() == XMLStreamConstants.START_ELEMENT && r.getLocalName().equals("evenAndOddHeaders")) return on(attr(r, "val"));
+            while (r.hasNext()) if (r.next() == XMLStreamConstants.START_ELEMENT && r.getLocalName().equals(name)) return on(attr(r, "val"));
         }
         return false;
     }
@@ -296,6 +341,13 @@ final class DocxSectionGuard {
     private static boolean on(String value) { return !("0".equals(value) || "false".equals(value) || "off".equals(value)); }
 
     private static final java.util.regex.Pattern MEASURE = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)(mm|cm|in|pt|pc|pi)?");
+    /** Above and below, a minus says that a header may run into the text. */
+    private static Integer signed(String value) {
+        if (value == null) return null;
+        boolean minus = value.trim().startsWith("-");
+        int size = twips(minus ? value.trim().substring(1) : value, -1);
+        return size < 0 ? null : minus ? -size : size;
+    }
     private static int twips(String value, int other) {
         var m = MEASURE.matcher(value == null ? "" : value.trim());
         if (!m.matches()) return other;

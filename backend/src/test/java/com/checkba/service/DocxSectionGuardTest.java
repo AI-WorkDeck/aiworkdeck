@@ -84,6 +84,28 @@ class DocxSectionGuardTest {
         assertEquals(List.of("section 1 columns: 2 -> 1"), changes(file(A4 + UNEQUAL), file(A4 + "<w:cols w:space=\"720\"/>")));
     }
 
+    @Test void otherMargins() throws Exception {
+        assertEquals(List.of("section 2 margin gutter: 567 -> 0", "section 2 margin left: 720 -> 1440"), changes(file(A4, A4 + margins(1440, 720, 567)), file(A4, A4 + margins(1440, 1440, 0))));
+        assertEquals(List.of("section 1 margin top: -1440 -> 1440"), changes(file(A4 + margins(-1440, 720, 0)), file(A4 + margins(1440, 720, 0))));
+        assertEquals(List.of("section 1 mirrored margins: on -> null"), changes(file(new String[]{"settings", "<w:mirrorMargins/>"}, A4), file(A4)));
+        String far = "<w:pgMar w:top=\"1440\" w:header=\"708\"/>", near = "<w:pgMar w:top=\"1440\" w:header=\"0\"/>", header = head("default", "h1");
+        assertEquals(List.of("section 1 margin header: 708 -> 0"), changes(file(new String[]{"h1", say("Contract")}, header + A4 + far), file(new String[]{"h1", say("Contract")}, header + A4 + near)));
+        assertEquals(List.of(), changes(file(A4 + far), file(A4 + near)), "no header there");
+        assertEquals(List.of(), changes(file(A4 + margins(1440, 1440, 0)), file(A4 + margins(1418, 1440, 0))), "rounded");
+        assertEquals(List.of(), changes(file(A4), file(A4 + margins(1440, 1440, 0))), "none given");
+    }
+
+    @Test void theRestOfThePageSetup() throws Exception {
+        String borders = "<w:pgBorders w:offsetFrom=\"page\"><w:top w:val=\"single\" w:sz=\"4\"/><w:left w:val=\"nil\"/></w:pgBorders>";
+        assertEquals(List.of("section 1 top border: single -> null"), changes(file(A4 + borders), file(A4)));
+        assertEquals(List.of("section 1 text direction: tbRl -> null"), changes(file(A4 + "<w:textDirection w:val=\"tbRl\"/>"), file(A4)));
+        assertEquals(List.of("section 1 vertical alignment: center -> null"), changes(file(A4 + "<w:vAlign w:val=\"center\"/>"), file(A4)));
+        assertEquals(List.of("section 1 grid: lines -> linesAndChars"), changes(file(A4 + "<w:docGrid w:type=\"lines\" w:linePitch=\"312\"/>"), file(A4 + "<w:docGrid w:type=\"linesAndChars\" w:linePitch=\"312\"/>")));
+        assertEquals(List.of("section 1 line numbers: 5 -> null"), changes(file(A4 + "<w:lnNumType w:countBy=\"5\"/>"), file(A4)));
+        assertEquals(List.of(), changes(file(A4 + "<w:docGrid w:linePitch=\"312\"/><w:textDirection w:val=\"lrTb\"/><w:vAlign w:val=\"top\"/><w:bidi w:val=\"0\"/><w:pgBorders><w:top w:val=\"none\"/></w:pgBorders>"), file(A4)));
+    }
+    private static String margins(int top, int left, int gutter) { return "<w:pgMar w:top=\"" + top + "\" w:left=\"" + left + "\" w:gutter=\"" + gutter + "\"/>"; }
+
     @Test void columnBreaksGone() throws Exception {
         String words = say("One"), line = "<w:r><w:br/></w:r>", column = "<w:r><w:br w:type=\"column\"/></w:r>";
         assertEquals(List.of("column breaks: 2 -> 1"), changes(body(words + column + words + column), body(words + column + words)));
