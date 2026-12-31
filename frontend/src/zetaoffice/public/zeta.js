@@ -348,6 +348,41 @@ Module.zetajs = new Promise(function (resolve, reject) {
       any.delete();
       return val;
     };
+    const interfaces = new Map([['com.sun.star.uno.XInterface', {bases: [], members: []}]]);
+    function readInterface(td) {
+      const iname = td.getName();
+      if (!interfaces.has(iname)) {
+        if (td.getTypeClass() !== Module.uno.com.sun.star.uno.TypeClass.INTERFACE) {
+          throw new Error('not a UNO interface type: ' + iname);
+        }
+        const itd = Module.uno.com.sun.star.reflection.XInterfaceTypeDescription2.query(td);
+        const read = {bases: [], members: []};
+        const bases = itd.getBaseTypes();
+        for (let i = 0; i !== bases.size(); ++i) {
+          const base = bases.get(i);
+          read.bases.push(readInterface(base));
+          base.delete();
+        }
+        bases.delete();
+        const mems = itd.getMembers();
+        for (let i = 0; i !== mems.size(); ++i) {
+          const mem = mems.get(i);
+          const name = mem.getMemberName();
+          const atd = Module.uno.com.sun.star.reflection
+              .XInterfaceAttributeTypeDescription.query(mem);
+          mem.delete();
+          read.members.push(
+            {name, attribute: atd !== null, readOnly: atd !== null && atd.isReadOnly()});
+          if (atd !== null) {
+            atd.delete();
+          }
+        }
+        itd.delete();
+        mems.delete();
+        interfaces.set(iname, read);
+      }
+      return iname;
+    };
     function proxy(unoObject) {
       if (unoObject === null) {
         return null;
@@ -485,51 +520,34 @@ Module.zetajs = new Promise(function (resolve, reject) {
             return invokeMethod('queryInterface', arguments, false); };
         prox.$precise.queryInterface = function() {
             return invokeMethod('queryInterface', arguments, true); };
+        // Local change: upstream reads every interface's members through type reflection again for each
+        // proxy, 25-50 ms for a document model. An interface type never changes while the office runs,
+        // so each one is read once and kept in `interfaces` (see UPSTREAM.md).
         const seen = {'com.sun.star.uno.XInterface': true};
-        function walk(td) {
-          const iname = td.getName();
+        function define(iname) {
           if (!Object.hasOwn(seen, iname)) {
             seen[iname] = true;
-            if (td.getTypeClass() !== Module.uno.com.sun.star.uno.TypeClass.INTERFACE) {
-              throw new Error('not a UNO interface type: ' + iname);
-            }
-            const itd = Module.uno.com.sun.star.reflection.XInterfaceTypeDescription2
-                .query(td);
-            const bases = itd.getBaseTypes();
-            for (let i = 0; i !== bases.size(); ++i) {
-              const base = bases.get(i);
-              walk(base);
-              base.delete();
-            }
-            bases.delete();
-            const mems = itd.getMembers();
-            for (let i = 0; i !== mems.size(); ++i) {
-              const mem = mems.get(i);
-              const name = mem.getMemberName();
-              const atd = Module.uno.com.sun.star.reflection
-                  .XInterfaceAttributeTypeDescription.query(mem);
-              mem.delete();
-              if (atd !== null) {
+            const {bases, members} = interfaces.get(iname);
+            bases.forEach(define);
+            for (const {name, attribute, readOnly} of members) {
+              if (attribute) {
                 Object.defineProperty(prox, name, {
                   enumerable: true,
                   get() { return invokeGetter(name, false); },
-                  set: atd.isReadOnly()
+                  set: readOnly
                     ? undefined
                     : function(value) { return invokeSetter(name, value); }});
                 Object.defineProperty(prox.$precise, name, {
                   enumerable: true,
                   get() { return invokeGetter(name, true); },
-                  set: atd.isReadOnly()
+                  set: readOnly
                     ? undefined
                     : function(value) { return invokeSetter(name, value); }});
-                atd.delete();
               } else {
                 prox[name] = function() { return invokeMethod(name, arguments, false); };
                 prox.$precise[name] = function() { return invokeMethod(name, arguments, true); };
               }
             }
-            itd.delete();
-            mems.delete();
             if (iname === 'com.sun.star.container.XEnumeration') {
               prox[Symbol.iterator] = function*() {
                 while (prox.hasMoreElements()) {
@@ -544,21 +562,25 @@ Module.zetajs = new Promise(function (resolve, reject) {
             }
           }
         };
-        const tdm = getTypeDescriptionManager();
         const types = typeprov.getTypes();
         typeprov.delete();
         for (let i = 0; i != types.size(); ++i) {
           const ty = types.get(i);
-          const td = tdm.getByHierarchicalName(ty.toString());
+          const iname = ty.toString();
           ty.delete();
-          const ifc1 = td.get();
-          td.delete();
-          const ifc2 = Module.uno.com.sun.star.reflection.XTypeDescription.query(ifc1);
-          ifc1.delete();
-          walk(ifc2);
-          ifc2.delete();
+          if (!interfaces.has(iname)) {
+            const tdm = getTypeDescriptionManager();
+            const td = tdm.getByHierarchicalName(iname);
+            tdm.delete();
+            const ifc1 = td.get();
+            td.delete();
+            const ifc2 = Module.uno.com.sun.star.reflection.XTypeDescription.query(ifc1);
+            ifc1.delete();
+            readInterface(ifc2);
+            ifc2.delete();
+          }
+          define(iname);
         }
-        tdm.delete();
         types.delete();
       }
       return prox;

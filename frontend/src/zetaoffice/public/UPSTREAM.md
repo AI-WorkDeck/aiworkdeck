@@ -26,7 +26,7 @@
 
 ### 我们对 `zeta.js` 的本地改动
 
-上游原文之外有两处改动，仍在 MIT 之下：
+上游原文之外有四处改动，仍在 MIT 之下：
 
 - 2026-08-01，PR #230（commit `c7402cb4`）：`translateTypeDescriptionAndDelete` 补
   `TypeClass.TYPEDEF` 分支，解析 typedef（如 `com.sun.star.util.Color = long`）到被引用类型，
@@ -42,8 +42,11 @@
   上游只靠 V8 GC 触发 FinalizationRegistry 释放，而 office worker 的 JS 堆小到几乎不触发 GC，长文档每次重建
   段落索引造的上千个代理全部堆在固定 1 GB 的引擎堆里。调用方必须拥有该代理；释放后再用会抛错。
   代码处有 `Local change` 注释。
+- 2026-12-31，dev-board#3159：`proxy()` 按接口名记住成员表（`readInterface` / `interfaces`）。上游每造一个代理都用类型反射
+  把它的几十个接口重读一遍，文档模型约 20～50 ms、一个域或一处修订约 4 ms；打开、保存时成百地造。接口类型在引擎运行期间
+  不会变，读一次即可。成员、顺序、可写性与逐次反射一致，由 `tests/lowa-e2e/proxy-members.mjs` 守。代码处有 `Local change` 注释。
 
-**不要给 `zeta.js` 加我们自己的版权头，也不要把它挪出本目录**：它是上游原文（加一处对齐上游的修复、一处字节序列快路径和代理显式释放），
+**不要给 `zeta.js` 加我们自己的版权头，也不要把它挪出本目录**：它是上游原文（加一处对齐上游的修复、一处字节序列快路径、代理显式释放和接口成员表缓存），
 且引导器按相对路径取它——`frontend/src/composables/zetaOfficeBoot.js` 的默认值
 `zetaJsUrl = './zeta.js'`，`frontend/src/zetaoffice/editor-main.js` 也只在 URL 参数缺席时回落到它。
 本目录是 publicDir，文件原样进产物，路径就是运行期路径，挪走等于加载失败。
