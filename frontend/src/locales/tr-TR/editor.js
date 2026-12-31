@@ -132,7 +132,7 @@ export default {
   "revisionsNotShown": "Bu dosyadaki bazı izlenen değişiklikler gösterilemedi. Silinen veya eklenen metin ekranda normal metin gibi görünebilir. Word veya WPS’te gördüğünüzü esas alın.",
   "openLoss": {
     "kinds": "Bu dosyada düzenleyicinin koruyamadığı öğeler var: {kinds}.",
-    "kind": { "text": "metin", "revision": "izlenen değişiklikler", "comment": "açıklamalar", "link": "bağlantılar", "picture": "resimler veya çizimler" },
+    "kind": { "text": "metin", "revision": "izlenen değişiklikler", "comment": "açıklamalar", "link": "bağlantılar", "picture": "resimler veya çizimler", "toc": "içindekiler tablosundaki bölüm numaraları" },
     "joiner": ", ",
     "deletedMayShow": "İzlenen silme ve eklemeler ekranda normal metin gibi görünebilir.",
     "originalKept": "Özgün dosya olduğu gibi kalır.",

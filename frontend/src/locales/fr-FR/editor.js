@@ -132,7 +132,7 @@ export default {
   "revisionsNotShown": "Certaines modifications suivies de ce fichier n’ont pas pu être affichées. Du texte supprimé ou ajouté peut apparaître à l’écran comme du texte ordinaire. Fiez-vous à ce que vous voyez dans Word ou WPS.",
   "openLoss": {
     "kinds": "Ce fichier contient des éléments que l’éditeur ne peut pas conserver : {kinds}.",
-    "kind": { "text": "texte", "revision": "modifications suivies", "comment": "commentaires", "link": "liens", "picture": "images ou dessins" },
+    "kind": { "text": "texte", "revision": "modifications suivies", "comment": "commentaires", "link": "liens", "picture": "images ou dessins", "toc": "numéros de chapitre de la table des matières" },
     "joiner": ", ",
     "deletedMayShow": "Les suppressions et insertions suivies peuvent apparaître à l’écran comme du texte ordinaire.",
     "originalKept": "Le fichier d’origine reste inchangé.",
