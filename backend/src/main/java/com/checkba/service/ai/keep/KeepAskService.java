@@ -321,10 +321,14 @@ public class KeepAskService {
         return THIS_MATTER_REF.matcher(norm).find();
     }
 
-    private JsonNode ask(String prompt, Long projectId, Long userId, String conversationId) {
+    private ChatLanguageModel splitModel(String conversationId) {
         String model = models.suggestionModelId(null, runs.turnModel(conversationId));
         if (model == null) model = runs.turnModel(conversationId);
-        return items(models.getChatModel(model, WAIT, 1200), prompt, projectId, userId, conversationId);
+        return models.getChatModel(model, WAIT, 1200);
+    }
+
+    private JsonNode ask(String prompt, Long projectId, Long userId, String conversationId) {
+        return items(splitModel(conversationId), prompt, projectId, userId, conversationId);
     }
 
     private JsonNode items(ChatLanguageModel chat, String prompt, Long projectId, Long userId, String conversationId) {
@@ -341,24 +345,28 @@ public class KeepAskService {
         }
     }
 
-    /** 律师明说了以后照办，却一条也没拆出来，或第一次问超时/出错：再问一次，总共最多两次。 */
+    /** 律师明说了以后照办，却一条也没拆出来，或第一次问超时/出错：直连通道再问一次（最多两次）；网站网关只问一次（dev-board#3172）。 */
     private List<Line> split(Turn turn, String conversationId) {
-        List<Line> lines = trySplitOnce(turn, conversationId);
-        return lines.isEmpty() ? splitOnce(turn, conversationId) : lines;
+        ChatLanguageModel chat = splitModel(conversationId);
+        if (ChatModelFactory.isWebsiteGateway(chat)) {
+            return splitOnce(chat, turn, conversationId);
+        }
+        List<Line> lines = trySplitOnce(chat, turn, conversationId);
+        return lines.isEmpty() ? splitOnce(splitModel(conversationId), turn, conversationId) : lines;
     }
 
-    private List<Line> trySplitOnce(Turn turn, String conversationId) {
+    private List<Line> trySplitOnce(ChatLanguageModel chat, Turn turn, String conversationId) {
         try {
-            return splitOnce(turn, conversationId);
+            return splitOnce(chat, turn, conversationId);
         } catch (Exception e) {
             log.warn("First split failed, trying once more: {}", LogSafe.why(e));
             return List.of();
         }
     }
 
-    private List<Line> splitOnce(Turn turn, String conversationId) {
+    private List<Line> splitOnce(ChatLanguageModel chat, Turn turn, String conversationId) {
         String said = String.join("\n\n", turn.said().stream().map(KeepRequest::spoken).toList());
-        JsonNode items = ask(PROMPT + "<lawyer>\n" + clip(said) + "\n</lawyer>", turn.projectId(), turn.userId(), conversationId);
+        JsonNode items = items(chat, PROMPT + "<lawyer>\n" + clip(said) + "\n</lawyer>", turn.projectId(), turn.userId(), conversationId);
         List<Line> out = new ArrayList<>();
         for (JsonNode item : items) {
             String text = item.path("text").asText("").replaceAll("\\s+", " ").strip().replaceFirst("[。.]$", "");
