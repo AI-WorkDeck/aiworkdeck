@@ -387,24 +387,80 @@ test('page number formats and a next-column start the engine does not write come
   assert.match(set[0], /w:fmt="upperRoman"/)
 })
 
-test('with columns in the file, a last section that runs on keeps its start', async () => {
-  const two = '<w:cols w:num="2" w:space="425"/>', body = (columns, last) => p(t('一'), section(A4)) + p(t('二'), section(A4 + columns, 'continuous')) + p(t('三')) + section(A4 + last, 'continuous')
-  const engine = xml => { const at = xml.lastIndexOf('<w:type w:val="continuous"/>'); return xml.slice(0, at) + '<w:type w:val="nextPage"/>' + xml.slice(at + 28) }
-  assert.deepEqual(sectionsIn(await through(body(two, ''), engine)), [section(A4), section(A4 + two, 'continuous'), section(A4, 'continuous')])
-  const unequal = '<w:cols w:num="2" w:equalWidth="0"><w:col w:w="5670" w:space="200"/><w:col w:w="2835"/></w:cols>'
-  assert.equal(sectionsIn(await through(body('', unequal), engine))[2], section(A4 + unequal, 'continuous'))
-  assert.equal(sectionsIn(await through(body(two, ''), xml => engine(xml).replace('w:num="2"', 'w:num="3"')))[1], section(A4 + two.replace('2', '3'), 'continuous'), 'columns set differently since')
-  const plain = await docx(body('<w:cols w:space="425"/>', ''))
-  assert.equal((await shapeForEngine(plain)).bytes, plain, 'no columns: the engine keeps it')
+/** Opens `body` with the export made right after it; gives what a save holds after `user` changed what `engine` made of it. */
+async function laidOut(body, engine, parts = {}) {
+  const { bytes, state } = await shapeForEngine(await docx(body, parts))
+  const first = await restoreFromEngine(await write(bytes, engine), state, [], new Set(), true)
+  const save = async (user = xml => xml) => sectionsIn(await read(await restoreFromEngine(await write(bytes, xml => user(engine(xml))), state)))
+  return { first: sectionsIn(await read(first)), save }
+}
+const TWO = '<w:cols w:num="2" w:space="425"/>', UNEQUAL = '<w:cols w:num="2" w:sep="1" w:equalWidth="0"><w:col w:w="5670" w:space="200"/><w:col w:w="2835"/></w:cols>'
+const margins = (left, header = 851, gutter = 0) => `<w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="${left}" w:header="${header}" w:footer="992" w:gutter="${gutter}"/>`
+const BORDERS = '<w:pgBorders w:offsetFrom="page"><w:top w:val="single" w:sz="4" w:space="24" w:color="auto"/></w:pgBorders>'
+
+test('what the engine changes in a section nobody touched comes back, in schema order', async () => {
+  const rest = margins(1800, 708, 567) + BORDERS + '<w:pgNumType w:start="3"/>' + TWO + '<w:vAlign w:val="center"/><w:textDirection w:val="tbRl"/><w:docGrid w:type="lines" w:linePitch="312"/>'
+  const engine = xml => xml.replace(rest, margins(1800, 0) + '<w:pgNumType w:start="3"/><w:textDirection w:val="lrTb"/><w:docGrid w:type="default" w:linePitch="100"/>')
+  const { first, save } = await laidOut(p(t('一')) + section(A4 + rest), engine)
+  assert.deepEqual(first, [section(A4 + rest)])
+  assert.deepEqual(await save(), [section(A4 + rest)])
+  assert.deepEqual(await save(xml => xml.replace('w:left="1800"', 'w:left="2400"')), [section(A4 + rest.replace('w:left="1800"', 'w:left="2400"'))], 'a margin set since stays, beside the others')
+  const bordered = (await save(xml => xml.replace('<w:pgNumType', BORDERS.replace('single', 'double') + '<w:pgNumType')))[0]
+  assert.match(bordered, /"double"/)
+  assert.doesNotMatch(bordered, /"single"/)
 })
 
-test('a start in the next column comes back with its columns, unless they were set differently since', async () => {
-  const unequal = '<w:cols w:num="2" w:sep="1" w:equalWidth="0"><w:col w:w="5670" w:space="200"/><w:col w:w="2835"/></w:cols>', numbers = '<w:pgNumType w:fmt="lowerRoman"/>'
-  const body = p(t('一'), section(A4 + unequal)) + p(t('二')) + section(A4 + numbers + unequal, 'nextColumn')
-  const lost = xml => { const at = xml.lastIndexOf('<w:sectPr>'); return xml.slice(0, at) + section(A4, 'continuous') + xml.slice(xml.indexOf('</w:sectPr>', at) + 11) }
-  assert.equal(sectionsIn(await through(body, lost))[1], section(A4 + numbers + unequal, 'nextColumn'))
-  const three = '<w:cols w:num="3" w:space="425"/>'
-  assert.equal(sectionsIn(await through(body, xml => xml.replace('"nextColumn"', '"nextPage"').replace(numbers + unequal, numbers + three)))[1], section(A4 + numbers + three, 'nextColumn'))
+test('the same written another way is left as the engine writes it', async () => {
+  const body = p(t('一')) + section('<w:pgSz w:w="11907" w:h="16840"/>' + margins(1800) + '<w:cols w:space="425"/><w:docGrid w:linePitch="312"/>')
+  const written = section(A4 + margins(1801) + '<w:paperSrc w:first="0" w:other="0"/><w:cols w:num="1"/><w:vAlign w:val="top"/><w:textDirection w:val="lrTb"/><w:docGrid w:type="default" w:linePitch="100"/>')
+  assert.deepEqual((await laidOut(body, xml => xml.replace(/<w:sectPr>.*<\/w:sectPr>/, written))).first, [written])
+})
+
+test('a file laid out as it was is handed on as the same object when saved', async () => {
+  const { bytes, state } = await shapeForEngine(await docx(p(t('一')) + section(A4 + margins(1800))))
+  assert.equal(await restoreFromEngine(bytes, state, [], new Set(), true), bytes)
+  assert.equal(await restoreFromEngine(bytes, state), bytes)
+})
+
+test('page setup the user changes, and sections the user adds or takes away, stay', async () => {
+  const body = p(t('一'), section(A4 + margins(1800) + BORDERS)) + p(t('二'), section(LAND + margins(1000), 'continuous')) + p(t('三')) + section(A4 + margins(1200) + TWO, 'continuous')
+  // Known from real files: the first section loses its borders, one that runs on its margins, the last one its start.
+  const engine = xml => xml.replace(BORDERS, '').replace('w:left="1000"', 'w:left="1800"').replace(/continuous(?!.*continuous)/, 'nextPage')
+  const { first, save } = await laidOut(body, engine), [one, two, three] = [section(A4 + margins(1800) + BORDERS), section(LAND + margins(1000), 'continuous'), section(A4 + margins(1200) + TWO, 'continuous')]
+  assert.deepEqual(first, [one, two, three])
+  assert.deepEqual(await save(), [one, two, three])
+  const turned = await save(xml => xml.replace(LAND, A4).replace('w:left="1200"', 'w:left="900"').replace('w:num="2"', 'w:num="3"'))
+  assert.deepEqual(turned, [one, section(A4 + margins(1000), 'continuous'), three.replace('1200', '900').replace('w:num="2"', 'w:num="3"')])
+  const cover = section(A4 + margins(500))
+  assert.deepEqual(await save(xml => xml.replace('<w:body>', '<w:body>' + p(t('封'), cover))), [cover, one, two, three], 'a break added in front')
+  const split = await save(xml => xml.replace(/(<w:p>(?:(?!<w:p>).)*二)/, p(t('半'), section(LAND + margins(1800))) + '$1'))
+  assert.equal(split.length, 4)
+  assert.deepEqual([split[0], split[2], split[3]], [one, two, three], 'a break added in the middle')
+  const joined = await save(xml => xml.replace(/<w:sectPr>(?:(?!<w:sectPr>).)*landscape.*?<\/w:sectPr>/, ''))
+  assert.equal(joined.length, 2, 'a break deleted')
+  assert.equal(joined[0], one)
+  assert.match(joined[1], /w:left="1200"/)
+  assert.match(joined[1], /w:num="2"/)
+})
+
+test('a start and columns the engine gives a section come back only while they are the ones it gave', async () => {
+  const numbers = '<w:pgNumType w:fmt="lowerRoman"/>', last = xml => xml.lastIndexOf('<w:sectPr>'), end = by => xml => { const at = last(xml); return xml.slice(0, at) + by + xml.slice(xml.indexOf('</w:sectPr>', at) + 11) }
+  const { save } = await laidOut(p(t('一'), section(A4 + UNEQUAL)) + p(t('二')) + section(A4 + numbers + UNEQUAL, 'nextColumn'), end(section(A4, 'continuous')))
+  assert.equal((await save())[1], section(A4 + numbers + UNEQUAL, 'nextColumn'))
+  assert.match((await save(end(section(A4 + TWO.replace('2', '3'), 'continuous'))))[1], /w:num="3"/)
+  const page = await laidOut(p(t('一'), section(A4)) + p(t('二')) + section(A4), end(section(A4, 'continuous')))
+  assert.equal((await page.save())[1], section(A4), 'the next page written as running on')
+  assert.equal((await page.save(end(section(A4, 'oddPage'))))[1], section(A4, 'oddPage'))
+})
+
+test('facing pages stay mirrored, and a file without them does not get them', async () => {
+  const settings = '<w:zoom w:percent="100"/>', file = async mirror => write(await docx(p(t('一')) + section(A4 + margins(1800)), { mode: 15 }), x => x.replace(/(<w:settings[^>]*>)/, '$1' + settings + mirror), 'settings')
+  const lose = bytes => write(bytes, x => x.replace('<w:mirrorMargins/>', ''), 'settings')
+  const { bytes, state } = await shapeForEngine(await file('<w:mirrorMargins/>')), lost = await lose(bytes)
+  for (const opening of [true, false]) assert.match(await read(await restoreFromEngine(lost, state, [], new Set(), opening), 'settings'), /<w:zoom w:percent="100"\/><w:mirrorMargins\/>/)
+  const kept = await shapeForEngine(await file('<w:mirrorMargins/>'))
+  await restoreFromEngine(kept.bytes, kept.state, [], new Set(), true)
+  assert.doesNotMatch(await read(await restoreFromEngine(await lose(kept.bytes), kept.state), 'settings'), /mirrorMargins/, 'the engine keeps it, so it was switched off since')
 })
 
 test('a first-page header taken over from a section that does not use it is written out', async () => {
