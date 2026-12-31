@@ -33,7 +33,7 @@ test('every sample says the same once reworded and put back', async () => {
     const { bytes, state } = await shapeForEngine(file), back = await restoreFromEngine(bytes, state)
     // The compatibility mode is put back into the one the engine writes itself, see below.
     assert.deepEqual({ ...await story(back), mode: '' }, { ...await story(file), mode: '' }, name)
-    assert.doesNotMatch(await read(back), /_awd(?:sec|frame|rev|end)_|[\u2062\u2064\u0001]/, name)
+    assert.doesNotMatch(await read(back), /_awd(?:sec|frame|rev)_|[\u2062\u2064\u0001]/, name)
   }
 })
 
@@ -151,53 +151,20 @@ test('a frame the engine reads correctly is left alone', async () => {
   assert.equal(await left(p(t('正文')) + p(t('信头'), FRAME) + cell + p(t('正文')) + p(t('正文')) + change), 1)
 })
 
-test('a paragraph end before a table is a change again only while its own change is there', async () => {
-  const table = '<w:tbl><w:tblPr/><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>', change = (kind, inner) => `<w:${kind} ${by()}>${inner}</w:${kind}>`
-  const end = (kind, more = '') => `<w:rPr><w:${kind} ${by('甲', 5)}/>${more}</w:rPr>`, gone = change('del', dt('删掉的一段'))
-  // What the engine writes: no mark at the end, and formatting tracked before rPr.
-  const engine = x => x.replace(/<w:(?:ins|del) [^>]*w:id="5"[^>]*\/>|<w:(?:ins|del) w:id="5"[^>]*\/>/g, ''), marks = x => (x.match(/<w:rPr>(?:<w:(?:ins|del) [^>]*\/>)+/g) || []).length
-  const body = p(t('前')) + p(gone, end('del', '<w:b/>')) + table + p(t('后') + change('ins', t('别处加的')))
-  const back = await through(body, engine)
-  assert.match(back, /<w:pPr><w:rPr><w:del [^>]*\/><w:b\/><\/w:rPr><\/w:pPr>/)
-  assert.doesNotMatch(back, /_awdend_/)
-  assert.equal(marks(await through(body)), 1, 'a mark the engine did write is not written twice')
-  const after = async change => marks(await through(body, x => change(engine(x))))
-  assert.equal(await after(x => x.replace(gone, '')), 0, 'accepted')
-  assert.equal(await after(x => x.replace(gone, t('删掉的一段'))), 0, 'rejected')
-  assert.equal(await after(x => x.replace(gone, gone + t('后打的字'))), 1, 'typed after it')
-  assert.equal(await after(x => x.replace(table, p(t('表没了')))), 0, 'no table any more')
-  assert.equal(await after(x => x.replace(/<w:p><w:pPr>.*?<\/w:p>/, para => para.replace('_is"', '_is1"'))), 0, 'a copy')
-  assert.equal(await after(x => x.replace('<w:rPr><w:b/></w:rPr>', '')), 1, 'without run properties')
-  assert.match(await through(body, x => engine(x).replace(/<w:pPr><w:rPr><w:b\/><\/w:rPr><\/w:pPr>/, '')), /<w:p><w:pPr><w:rPr><w:del [^>]*\/><\/w:rPr><\/w:pPr><w:del /)
-  assert.match(await through(body, x => engine(x).replace('<w:rPr><w:b/></w:rPr>', `<w:pPrChange ${by('甲', 9)}><w:pPr><w:rPr/></w:pPr></w:pPrChange>`)), /<w:pPr><w:rPr><w:del [^>]*\/><\/w:rPr><w:pPrChange /)
-  for (const own of ['<w:rPr></w:rPr>', '<w:rPr/>', '<w:rPr><w:b/></w:rPr>']) {
-    const formatted = await through(body, x => engine(x).replace('<w:rPr><w:b/></w:rPr>', `<w:pPrChange ${by('甲', 9)}><w:pPr><w:rPr/></w:pPr></w:pPrChange>` + own))
-    assert.match(formatted, /<\/w:pPrChange><w:rPr><w:del [^>]*\/>(?:<w:b\/>)?<\/w:rPr><\/w:pPr>/, 'into the rPr the engine wrote, no second one')
-    assert.equal(marks(formatted), 1)
-  }
-  // An empty paragraph shows no change of its own: it follows the others of the file.
-  const empty = p('', end('del')) + table + p(t('后') + change('ins', t('别处加的')))
-  assert.equal(marks(await through(empty, engine)), 1)
-  assert.equal(marks(await through(empty, x => engine(x).replace(/<\/?w:ins[^>]*>/g, ''))), 0, 'all of them accepted')
-  assert.equal(marks(await through(p('', end('ins')) + table, engine)), 1, 'none but this one')
-})
-
 test('a mark in deleted text is still ours under the name the engine gives it, in one place only', async () => {
   // The engine renames bookmarks in deleted text each time the final text is shown, as an AI read does.
   const renamed = (x, times = '_副本_1') => x.replace(/_is"/g, `_is${times}"`).replace(/(_awdsec_\w+_(?:odd|even|cont))"/g, `$1${times}"`)
-  const mark = `<w:del ${by('甲', 5)}/>`, gone = `<w:del ${by()}>${dt('删')}</w:del>`
-  const table = properties => `<w:tbl><w:tblPr/><w:tr>${properties}<w:tc>${p(gone)}</w:tc></w:tr></w:tbl>`
+  const gone = `<w:del ${by()}>${dt('删')}</w:del>`
+  const table = `<w:tbl><w:tblPr/><w:tr><w:tc>${p(gone)}</w:tc></w:tr></w:tbl>`
   const bodies = [
-    [p(gone, `<w:rPr>${mark}</w:rPr>`) + table('') + p(''), /<w:rPr><w:del [^>]*\/><\/w:rPr>/g],
-    [p(gone, FRAME) + table('') + p(''), /<w:framePr [^>]*>/g],
+    [p(gone, FRAME) + table + p(''), /<w:framePr [^>]*>/g],
     [p(t('一'), '<w:sectPr/>') + p(gone) + '<w:sectPr><w:type w:val="oddPage"/></w:sectPr>', /w:val="oddPage"/g],
   ]
-  for (const [body, lost] of bodies) {
-    const engine = x => lost.source.includes('odd') || lost.source.includes('frame') ? x : x.replace(lost, '')
+  for (const [body, kept] of bodies) {
     const count = async change => {
-      const back = await through(body, x => change(engine(x)))
+      const back = await through(body, x => change(x))
       assert.doesNotMatch(back, /_awd/, 'none stays in the file')
-      return (back.match(lost) || []).length
+      return (back.match(kept) || []).length
     }
     for (const times of ['_副本_1', '_副本_1_副本_1', '_Copy_1']) assert.equal(await count(x => renamed(x, times)), 1, times)
     const second = (x, name) => x.replace('<w:body>', `<w:body><w:p><w:bookmarkStart w:id="77" w:name="${x.match(/_awd[^"]*/)[0]}${name}"/><w:bookmarkEnd w:id="77"/></w:p>`)
