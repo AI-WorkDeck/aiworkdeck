@@ -378,12 +378,16 @@ test('a section that starts with a table after a continuous one keeps its start'
 
 test('a page break at the end of a section stays when the next one runs on', async () => {
   const PAGE = '<w:r><w:br w:type="page"/></w:r>', body = (end, type = 'continuous') => p(t('一')) + p(end, section(A4)) + p(t('二')) + section(LAND, type)
-  // The engine makes one start on a new page of the two.
+  // Left as they are the engine drops the section, or the break: it gets a section on the next page and no break.
+  const given = await read((await shapeForEngine(await docx(body(PAGE)))).bytes)
+  assert.doesNotMatch(given, /w:type="page"/)
+  assert.match(sectionsIn(given)[1], /"nextPage"/)
   const engine = xml => asEngine(xml).replace(/<w:r><w:br w:type="page"\/><\/w:r>/, '')
   const back = await through(body(PAGE), engine)
   assert.match(back, /<\/w:sectPr>(?:(?!<w:p>)[^])*<w:r><w:br w:type="page"\/><\/w:r><\/w:p><w:p>/)
   assert.match(sectionsIn(back)[1], /"continuous"/)
-  assert.equal((await through(body(PAGE), asEngine)).split(PAGE).length, 2, 'not twice when it is still there')
+  assert.equal((await through(body(PAGE), xml => asEngine(xml).replace(/(<\/w:sectPr>)((?:(?!<\/w:p>)[^])*)<\/w:p>/, `$1$2${PAGE}</w:p>`))).split(PAGE).length, 2, 'not twice when it is there')
+  assert.equal((await through(body(PAGE + PAGE), asEngine)).split(PAGE).length, 3, 'both of two')
   assert.doesNotMatch(await through(body(PAGE + t('后')), engine), /w:type="page"/, 'words follow it')
   assert.doesNotMatch(await through(body(`<w:ins ${by()}>${PAGE}</w:ins>`), engine), /w:type="page"/, 'a tracked one is not put back as settled')
   assert.doesNotMatch(await through(body(''), asEngine), /w:type="page"/)

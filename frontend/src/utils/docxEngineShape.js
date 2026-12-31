@@ -234,6 +234,8 @@ function readSection(source) {
 // A page break as the last thing in the paragraph that ends a section, not a tracked change.
 const PAGE_BREAK = /<w:br\s[^>]*w:type="page"[^>]*>/, ENDS_IN_BREAK = new RegExp('^(?![^]*<w:(?:ins|del|moveFrom|moveTo) )[^]*' + PAGE_BREAK.source + '(?![^]*<w:(?:t|tab|br|sym|drawing|pict|object)[\\s/>])')
 
+const pageBreaks = xml => xml.split(PAGE_BREAK).length - 1
+
 /** `token` tells this opening's marks from ones pasted in from another document; `kept` gets what the marks stand for. */
 function shapeSections(xml, headerText, token, kept) {
   const sections = sectionsOf(xml), read = sections.map(({ start, end }) => readSection(xml.slice(start, end))), headers = headersOf(read, headerText), edits = []
@@ -242,8 +244,11 @@ function shapeSections(xml, headerText, token, kept) {
   let styled = read[0]
   const needs = read.map((was, i) => {
     const { own, any } = headers[i], continuous = was.type === 'continuous' && i > 0
+    // Such a break and a section that runs on are one to the engine: a section on a new page, or none of its own when both
+    // look the same. It gets the former to begin with, without the break.
+    if (continuous && ENDS_IN_BREAK.test(xml.slice(sections[i - 1].end, froms[i]))) was.breaks = pageBreaks(xml.slice(sections[i - 1].end, froms[i]))
     // The engine gives a section a page style of its own, or lets it run on in the one before.
-    const paged = continuous ? own || was.paper !== read[i - 1].paper || any && was.title && !styled.title : was.type === 'oddPage' || was.type === 'evenPage'
+    const paged = continuous ? was.breaks || own || was.paper !== read[i - 1].paper || any && was.title && !styled.title : was.type === 'oddPage' || was.type === 'evenPage'
     if (!continuous || paged) styled = was
     // After a continuous section the engine lets one that starts with a table run on as well.
     was.table = i > 0 && !continuous && read[i - 1].type === 'continuous' && /<w:(?:p|tbl)[\s/>]/.exec(xml.slice(froms[i], froms[i] + 5000))?.[0].startsWith('<w:tbl')
@@ -264,8 +269,10 @@ function shapeSections(xml, headerText, token, kept) {
     } else paged = false
     // Sizes with units, as the strict form has them, are left to the engine.
     if (!xml.includes('/purl.oclc.org/')) was.layout = layoutOf(sect)
-    // Of such a break before a section that runs on the engine makes a section on a new page.
-    was.broken = was.type === 'continuous' && i > 0 && ENDS_IN_BREAK.test(xml.slice(sections[i - 1].end, froms[i]))
+    if (paged && was.breaks) {
+      const at = xml.lastIndexOf('<w:br ', froms[i])
+      edits.push([at, tagEnd(xml, at), ''])
+    }
     if (was.marked || was.layout) kept.push(own)
     if (paged || missing || early) {
       const now = missing || early ? withReferences(xml.slice(start, end), missing) : xml.slice(start, end)
@@ -404,7 +411,7 @@ function restoreSections(xml, kept, opening) {
     if (opening) for (const was of own) if (was.layout && !was.seen) was.seen = layoutOf(sect)
     const laidOut = asLaidOut(sect, sources.filter(was => was.seen), own.length && i > 0), next = i ? openable(laidOut) : laidOut
     if (next !== before) { edits.push([start, end, next]); changed = true }
-    if (own[0]?.broken && typeOf(before) === 'nextPage' && typeOf(next) === 'continuous' && xml.endsWith('</w:p>', from) && !PAGE_BREAK.test(xml.slice(sections[i - 1].end, from))) {
+    if (own[0]?.breaks && typeOf(before) === 'nextPage' && typeOf(next) === 'continuous' && xml.endsWith('</w:p>', from) && pageBreaks(xml.slice(sections[i - 1].end, from)) < own[0].breaks) {
       edits.push([from - 6, from - 6, '<w:r><w:br w:type="page"/></w:r>'])
     }
     unplaced = unplaced.filter(({ at }) => at >= to)
