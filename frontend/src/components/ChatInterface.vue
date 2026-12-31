@@ -684,7 +684,6 @@
           </view>
           <CrossBorderConsentCard v-if="pendingModel" :key="pendingModel.id" class="composer-consent" can-switch :model-name="pendingModel.name" @accepted="usePendingModel" @use-mainland="switchToMainland" />
           <view class="input-card centered-style" :class="{ 'is-drop-target': dragActive }">
-               <text v-if="conversationOpening" class="opening-hint" role="status">{{ $t('chat.openingHint') }}</text>
                <!-- Image Thumbnails Preview (top-left) -->
                <view v-if="pastedImages.length > 0" class="input-images-preview">
                   <view v-for="(img, index) in pastedImages" :key="index" class="preview-image-item">
@@ -799,6 +798,7 @@
                     </view>
                  </view>
                  <view class="composer-actions">
+                    <text v-if="conversationOpening" class="opening-hint" role="status">{{ $t('chat.openingHint') }}</text>
                     <view v-if="isStreaming && inputPrompt.trim() && !conversationOpening" class="follow-mode" @tap="toggleFollowUpMode">
                        {{ followUpMode === 'steer' ? $t('chat.followUpSteer') : $t('chat.followUpQueue') }}
                     </view>
@@ -954,7 +954,6 @@
           </view>
           <CrossBorderConsentCard v-if="pendingModel" :key="pendingModel.id" class="composer-consent" can-switch :model-name="pendingModel.name" @accepted="usePendingModel" @use-mainland="switchToMainland" />
           <view class="input-card" :class="{ 'is-drop-target': dragActive }">
-           <text v-if="conversationOpening" class="opening-hint" role="status">{{ $t('chat.openingHint') }}</text>
            <!-- Image Thumbnails Preview (top-left) -->
            <view v-if="pastedImages.length > 0" class="input-images-preview">
               <view v-for="(img, index) in pastedImages" :key="index" class="preview-image-item">
@@ -1069,6 +1068,7 @@
                 </view>
              </view>
              <view class="composer-actions">
+                <text v-if="conversationOpening" class="opening-hint" role="status">{{ $t('chat.openingHint') }}</text>
                 <view v-if="isStreaming && inputPrompt.trim() && !conversationOpening" class="follow-mode" @tap="toggleFollowUpMode">
                    {{ followUpMode === 'steer' ? $t('chat.followUpSteer') : $t('chat.followUpQueue') }}
                 </view>
@@ -7095,7 +7095,7 @@ export default {
 .conversation-opening { position: absolute; inset-inline: 0; top: 40%; z-index: 1; pointer-events: none; animation: conversation-opening var(--awd-motion-fast) 200ms both; }
 /* 上一条对话的暂停、后台任务、排队的话、用量：一起隐去，占着位置，输入框不跳 */
 .is-opening :is(.continue-bar, .link-bar, .task-control-bar, .status-bar-row, .previous-chat) { opacity: 0; pointer-events: none; transition: opacity var(--awd-motion-fast) 200ms; }
-.opening-hint { position: absolute; bottom: calc(100% + 6px); inset-inline-end: 4px; font-size: var(--awd-panel-fs); color: var(--awd-text-3); pointer-events: none; animation: conversation-opening var(--awd-motion-fast) 200ms both; }
+.opening-hint { flex: 1; min-width: 0; margin-block: -8px; font-size: var(--awd-panel-fs-meta); line-height: 1.3; color: var(--awd-text-3); text-align: end; animation: conversation-opening var(--awd-motion-fast) 200ms both; }
 .is-empty .conversation-opening { top: 28%; } /* 空对话的输入框在正中，转圈放在原来那句问话的位置 */
 @keyframes conversation-opening { from { opacity: 0; } }
 
@@ -7560,6 +7560,15 @@ export default {
 .input-footer .icon-btn.mini { border: 0; }
 .input-footer.is-streaming { grid-template-columns: minmax(0, 1fr); }
 .input-footer.is-streaming .composer-actions { flex-wrap: wrap; justify-content: flex-end; }
+/* 提示句占发送键左边的空处，长的语言折行也不撑高这一行 */
+.is-opening .input-footer { grid-template-columns: auto minmax(0, 1fr); }
+.is-opening .input-footer .composer-actions { flex-wrap: nowrap; justify-self: stretch; margin-inline: 0; }
+/* 窄处放不下整句：左边的小按钮先让出来，和提示句同时换，对话打开就回来 */
+@container chat-panel (max-width: 480px) {
+  .is-opening .input-footer { grid-template-columns: minmax(0, 1fr); }
+  .is-opening .input-footer > * { grid-area: 1 / 1; }
+  .is-opening .action-bar-left { visibility: hidden; transition: visibility 0s 200ms; }
+}
 
 @container chat-panel (max-width: 340px) {
   .action-bar-left { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; }
