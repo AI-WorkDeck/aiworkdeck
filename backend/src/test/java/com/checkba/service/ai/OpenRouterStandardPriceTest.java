@@ -261,7 +261,7 @@ class OpenRouterStandardPriceTest {
         assertTrue(rest.path("zdr").asBoolean());
         assertEquals("deny", rest.path("data_collection").asText());
         assertEquals("[\"DeepInfra\",\"Azure\"]", rest.path("only").toString());
-        assertEquals(6, rest.path("ignore").size());
+        assertEquals(PlatformIntlProperties.SHIPPED_IGNORE_PROVIDERS.size(), rest.path("ignore").size());
         assertTrue(rest.path("allow_fallbacks").asBoolean());
     }
 
