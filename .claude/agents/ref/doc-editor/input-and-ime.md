@@ -8,6 +8,12 @@
 - worker `delete_backward` / `delete_forward` 先 `stepOverCommentEnds`：光标贴着锚点就跨过去再交给引擎。**光标不一定是折叠的**：新建批注后点回正文、点在批注文字末尾，视图光标可能是「只选中锚点」的不可见选区（getString 为空），必须先收拢再跨（RC 0.94.1 退回，Q 的真实审阅稿）。
 - 回归：`test:lowa-comment-anchor-keys`，含 Q 的审阅稿夹具 `tests/lowa-e2e/fixtures/review-tracked-comment.docx`（同段有他人修订）与鼠标点击路径。
 
+## 加批注、回复批注后键盘要还给正文（2026-12-31）
+
+- `.uno:InsertAnnotation` 执行完，键盘停在新批注自己的编辑框里，引擎要等之后某次空闲才交还正文，页边视图里可能一直不还；回复批注时是稍后才被抢走。这段时间 `ctrl.getSelection()` 是 null，`vc.gotoRange` 抛空的 RuntimeException，用户打的字既不进正文也不进批注。以前多半碰巧等到了空闲，命令一变快就露出来。
+- `add_comment_at_selection`、`reply_comment` 派发后立即 `closeCommentEditor()`（关掉再恢复 `ShowAnnotations`）；AI 的 `add_comment` 早有同样处理（dev-board#1105）。**新增任何派发 InsertAnnotation 的命令都要接上它**，不要用等待来躲。
+- 回归：`npm run test:lowa-comment-keyboard`（真键盘，四种修订视图，加批注与回复，核保存后的 docx）。
+
 ## 输入法中间态光标（dev-board#1597）
 
 LOWA 与原生候选在组合期间显示同一个持有焦点的真实 input，保留浏览器的中间选区与长串水平滚动；测量节点保持隐藏，不再用纯文本预览冒充输入过程。LOWA 将可见输入框放在正文光标上方，结束恢复透明锚点，避免 #606 正文下划线重叠。原生候选在撤权、暂停、离开视口时隐藏。Word/Calc/Impress共用 LOWA 路径；PDF 的 FilePreview 浏览器 iframe 不经过它。验证含 ime-composition、document-input 与真实 LOWA ime-underline 像素回归；真实 Calc 单元格与 Impress 文本框的中间光标、取消、中文提交及 XLSX/PPTX 显式导出重开分别由 ime-calc-preedit、ime-impress-preedit 验证；这不代替产品自动保存。搜狗真机与原生候选完整保存重开仍需另验。

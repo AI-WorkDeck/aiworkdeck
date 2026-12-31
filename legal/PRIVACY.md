@@ -1,6 +1,6 @@
 # AI WorkDeck 隐私说明
 
-更新日期：2026-12-30
+更新日期：2027-01-01
 
 本说明描述 AI WorkDeck 桌面应用及 Office/WPS 插件的两件事：
 
@@ -208,11 +208,11 @@ CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址�
 仅当你从源码包或源码仓手动运行本地开发演示脚本 `./scripts/quickstart.sh` 时，脚本会默认执行以下两类只读公开构件下载；桌面安装包、Office/WPS 插件与常规生产服务端均不发起这些请求：
 
 1. **预构建后端 JAR**：当源码包附带与当前源码提交号一致的 `scripts/quickstart/prebuilt-backend.manifest.json` 时，默认通过 HTTPS 从阿里云北京公开只读对象存储桶 `awd-gf-demo-image.oss-cn-beijing.aliyuncs.com`（`/demo/quickstart/sha-<提交号>/` 路径）下载对应平台的预构建后端 JAR 包，以跳过本地 Maven 编译。脚本不信任同桶 `.sha256` 文件，所有下载字节在运行前均按源码包内清单核对提交号、字节数与 SHA256，校验失败或下载失败时立即删除临时文件并退回本地 Maven 构建，绝不启动未通过校验的 JAR。设置 `AWD_NO_PREBUILT=1` 可完全关闭此下载并始终在本地构建。
-2. **浏览器文档编辑器引擎与字体（LOWA）**：默认构建前端编辑器包装页并由 `demo/tools/fetch-lowa.mjs` 通过 HTTPS 下载固定版本的 LibreOffice WASM 引擎与开源字体，依次尝试：
-   - 北京公开只读对象存储桶 `awd-gf-demo-image.oss-cn-beijing.aliyuncs.com`（引擎 `/demo/lowa/<引擎版本>/`，字体 `/demo/fonts/`）；
-   - 官网引擎源 `www.aiworkdeck.com`（`/lowa-engine/<引擎版本>/`）与国际镜像 `www.workdeck.ai`（`/lowa-engine/<引擎版本>/`）；
-   - 当上述字体副本不可达或校验不通过时，回退至上游开源字体源 `cdn.jsdelivr.net`、`github.com` 与 `raw.githubusercontent.com`。
-   所有引擎与字体文件仅按仓库内固定清单（`demo/lowa-engine.sha256.json` 与 `desktop/scripts/fetch-lowa-assets.js` 的 `FONT_PINS`/`METRIC_FONT_PINS`）逐字节校验 SHA256，绝不信任桶内 `.sha256` 文件；下载失败、构建失败或校验不通过时立即删除未校验文件，演示仍以只读预览模式启动且绝不加载未通过校验的引擎。设置 `AWD_NO_EDITOR=1` 可关闭此下载并跳过编辑器安装。
+2. **浏览器文档编辑器引擎与字体（LOWA）**：默认构建前端编辑器包装页并由 `demo/tools/fetch-lowa.mjs` 通过 HTTPS 下载固定版本的 LibreOffice WASM 引擎与开源字体：
+   - 引擎：先从官网 `www.aiworkdeck.com`（`/lowa-engine/<引擎版本>/`）下载，下载失败或校验不通过时改从国际镜像 `www.workdeck.ai`（`/lowa-engine/<引擎版本>/`）下载；
+   - 字体：直接从上游开源字体源 `cdn.jsdelivr.net`、`github.com`（会跳转到 `release-assets.githubusercontent.com`）与 `raw.githubusercontent.com` 下载。
+   你自行设置 `LOWA_BASE_URL`、`LOWA_ENGINE_COPY` 或 `LOWA_FONT_BASE` 时，会先访问你指定的地址。
+   所有引擎与字体文件仅按仓库内固定清单（`demo/lowa-engine.sha256.json` 与 `desktop/scripts/fetch-lowa-assets.js` 的 `FONT_PINS`/`METRIC_FONT_PINS`）逐字节校验 SHA256，绝不信任下载源提供的 `.sha256` 文件；下载失败、构建失败或校验不通过时立即删除未校验文件，演示仍以只读预览模式启动且绝不加载未通过校验的引擎。设置 `AWD_NO_EDITOR=1` 可关闭此下载并跳过编辑器安装。
 
 上述请求仅读取公开构建与开源字体文件，不上传你的文档、项目、账户凭据或任何用户数据；对应存储或托管服务会依各自隐私政策获知你的来源 IP 地址、请求时间与客户端标识（`User-Agent`）。
 
@@ -295,7 +295,7 @@ CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址�
 
 # AI WorkDeck Privacy Note
 
-Last updated: 2026-12-30
+Last updated: 2027-01-01
 
 ## Part 1 — Platform services
 
@@ -419,7 +419,7 @@ Apart from the case library, explicitly enabled cloud file backups, mobile calen
 **Local quickstart prebuilt backend and browser editor download (from-source demo).** Only when you manually run the local from-source demo script `./scripts/quickstart.sh`, the script performs up to two read-only public artifact downloads by default; the desktop app, Office/WPS add-in, and normal production servers never make these requests:
 
 - **Prebuilt backend JAR:** When run from a release source tarball containing a commit-matched `scripts/quickstart/prebuilt-backend.manifest.json`, the script downloads the platform's prebuilt backend JAR over HTTPS from the public read-only Alibaba Cloud Beijing OSS bucket `awd-gf-demo-image.oss-cn-beijing.aliyuncs.com` (under `/demo/quickstart/sha-<commit>/`) to avoid a local Maven compile. It never trusts same-bucket `.sha256` files; downloaded bytes are verified against the commit-bound SHA256 and byte length in the source tarball's manifest before execution, and any mismatch or failure deletes the temporary file and falls back to a local Maven build without launching the JAR. Set `AWD_NO_PREBUILT=1` to disable this download completely and always build locally.
-- **Browser document editor engine and fonts (LOWA):** By default, the script builds the editor wrapper page and runs `demo/tools/fetch-lowa.mjs` over HTTPS to fetch the pinned LibreOffice WASM engine and open-source fonts from: (1) the public read-only Beijing OSS bucket `awd-gf-demo-image.oss-cn-beijing.aliyuncs.com` (engine under `/demo/lowa/<engine-version>/`, fonts under `/demo/fonts/`); (2) engine fallbacks `www.aiworkdeck.com` (`/lowa-engine/<engine-version>/`) and `www.workdeck.ai` (`/lowa-engine/<engine-version>/`); and (3) upstream open-source font fallbacks `cdn.jsdelivr.net`, `github.com`, and `raw.githubusercontent.com` only if the OSS font copy is unreachable or fails verification. Every engine and font file is verified byte-for-byte against the repository's pinned checksums (`demo/lowa-engine.sha256.json` and `FONT_PINS` / `METRIC_FONT_PINS` in `desktop/scripts/fetch-lowa-assets.js`), never trusting `.sha256` files in the bucket. On download, build, or checksum failure, unverified engine files are deleted and never loaded, and the demo starts in read-only preview mode instead. Set `AWD_NO_EDITOR=1` to disable editor download and installation.
+- **Browser document editor engine and fonts (LOWA):** By default, the script builds the editor wrapper page and runs `demo/tools/fetch-lowa.mjs` over HTTPS to fetch the pinned LibreOffice WASM engine and open-source fonts. The engine comes from `www.aiworkdeck.com` (`/lowa-engine/<engine-version>/`), or from the international mirror `www.workdeck.ai` (`/lowa-engine/<engine-version>/`) if that download fails or does not pass verification. The fonts come directly from their upstream open-source hosts `cdn.jsdelivr.net`, `github.com` (which redirects to `release-assets.githubusercontent.com`), and `raw.githubusercontent.com`. If you set `LOWA_BASE_URL`, `LOWA_ENGINE_COPY`, or `LOWA_FONT_BASE` yourself, the address you give is contacted first. Every engine and font file is verified byte-for-byte against the repository's pinned checksums (`demo/lowa-engine.sha256.json` and `FONT_PINS` / `METRIC_FONT_PINS` in `desktop/scripts/fetch-lowa-assets.js`), never trusting `.sha256` files offered by a download source. On download, build, or checksum failure, unverified engine files are deleted and never loaded, and the demo starts in read-only preview mode instead. Set `AWD_NO_EDITOR=1` to disable editor download and installation.
 
 These requests fetch only public build artifacts and open-source fonts and upload no documents, projects, credentials, or user data. The receiving storage or hosting services observe your source IP address, timestamp, and `User-Agent` under their respective privacy policies.
 
