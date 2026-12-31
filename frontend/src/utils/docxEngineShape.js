@@ -761,7 +761,10 @@ export async function shapeForEngine(source) {
     if (!isPackage(bytes)) return { bytes: source, state: null }
     const given = bytes
     const xml = await readZipEntryText(bytes, DOCUMENT)
-    if (!editable(xml)) return { bytes: source, state: null }
+    if (!editable(xml)) {
+      const looks = await looksOf(bytes)
+      return { bytes: source, state: worthWatching(looks) ? { ...NOTHING(), shapes: { looks, bends: new Map() } } : null }
+    }
     const headers = await targetsOf(bytes, DOCUMENT, HEADERS), text = new Map(), done = new Map()
     const sections = [], frames = [], ends = [], looks = [], bends = new Map()
     let changes = new Set()
@@ -782,9 +785,9 @@ export async function shapeForEngine(source) {
       if (!done.has(name)) {
         const part = await readZipEntryText(bytes, name)
         done.set(name, editable(part) ? visible(part, /r:(?:embed|id)=/.test(part) ? await targetsOf(bytes, name) : new Map()) : '')
+        looks.push(...looksIn(part, false))
         if (editable(part)) {
           count(part)
-          looks.push(...boxesOf(part, false))
           bendsOf(part, bends)
           elsewhere ||= TRACKS.test(part)
           tables ||= part.includes('</w:tbl>')
@@ -883,12 +886,13 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
   return bytes
 }
 
+/** The text boxes and WordArt of one part. A part with comments is not reworded, but looked at all the same. */
+const looksIn = (xml, body) => typeof xml === 'string' && !xml.includes('<![CDATA[') ? boxesOf(xml.replace(/<!--[^]*?-->/g, ''), body) : []
 /** The text boxes and WordArt of a whole file, as shapeForEngine collects them. */
 async function looksOf(bytes) {
   const looks = []
   for (const name of await storiesOf(bytes, HEADERS)) {
-    const xml = await readZipEntryText(bytes, name)
-    if (editable(xml)) looks.push(...boxesOf(xml, name === DOCUMENT))
+    looks.push(...looksIn(await readZipEntryText(bytes, name), name === DOCUMENT))
   }
   return looks
 }

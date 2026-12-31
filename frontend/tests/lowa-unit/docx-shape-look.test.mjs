@@ -144,6 +144,14 @@ test('WordArt that is still WordArt, or a watermark in a header no page shows, s
   kept(await save({ header: p(ART('草稿')), body: p(t('一')) }, { header: p(DRAWN_ART('草稿')), body: p(t('一')) }))
 })
 
+test('a file with comments in its XML, which is opened as it is, is compared all the same', async () => {
+  const note = '<!-- made by a tool -->'
+  kept(await save(p(ART('草稿')) + note, p(DRAWN_ART('草稿'))))
+  kept(await save({ header: p(ART('草稿')) + note, body: p(t('一')) }, { header: p(DRAWN_ART('草稿')), body: p(t('一')) }))
+  assert.equal(behind(await bodyOf(await save(p(LABEL('选择文件'), PICTURE) + note, p(SAVED_LABEL('选择文件'), PICTURE)))), '0')
+  saved(await save(p(ART('草稿')) + note, p(ART('草稿'))))
+})
+
 test('without an export from opening nothing is judged, and an ordinary file passes as the same object', async () => {
   saved(await save(p(LABEL('选择文件'), PICTURE), p(SAVED_LABEL('选择文件'), PICTURE), undefined, { baseline: false }))
   const bytes = await docx(p(t('一'))), relay = withEngineShape({ dispose() {}, async executeCommand(action, params) { return action === 'load_document' ? { success: true, same: params.bytes === bytes, baselineBytes: bytes } : { success: true, bytes } } })
