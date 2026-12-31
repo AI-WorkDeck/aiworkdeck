@@ -250,7 +250,7 @@ class ConversationNotesStayThereTest {
         entries.saveAndFlush(note);
         assertFalse(seenByBob().contains("八千万"), "hidden while it lasts");
 
-        // the clean-up runs on its own, as it does in the application
+        // nothing in the application schedules this clean-up; the test calls it directly, in a fresh persistence context
         jpa.flush();
         jpa.clear();
         manager.cleanupExpiredMemories();
@@ -260,6 +260,47 @@ class ConversationNotesStayThereTest {
         String bob = seenByBob();
         assertFalse(bob.contains("八千万"), bob);
         assertFalse(storedIndexNamesTheNote(), "nor does the index name it");
+    }
+
+    /**
+     * The clean-up picks expired notes first and removes them after. A note that is protected, renewed or shared with
+     * the project in between stays, page and all.
+     */
+    private void staysWhenChangedAfterThePick(java.util.function.Consumer<MemoryEntry> change) {
+        MemoryEntry note = leftByAnEarlierVersion();
+        note.setExpiresAt(LocalDateTime.now().minusDays(1));
+        note.setIsProtected(false);
+        entries.saveAndFlush(note);
+        java.util.Set<String> picked = entries.findExpiredConversationUids(LocalDateTime.now());
+        assertTrue(picked.contains(note.getUid()), "picked");
+
+        // another save lands before the clean-up gets to it
+        MemoryEntry changed = entries.findFirstByUid(note.getUid()).orElseThrow();
+        change.accept(changed);
+        entries.saveAndFlush(changed);
+        jpa.flush();
+        jpa.clear();
+        documents.retireConversationNotes(picked);
+        jpa.flush();
+        jpa.clear();
+
+        assertTrue(entries.findFirstByUid(note.getUid()).isPresent(), "the note stays");
+        assertFalse(documentRows.findBySourceMemoryUid(note.getUid()).orElseThrow().isDeleted(), "its page stays");
+    }
+
+    @Test
+    void aNoteProtectedAfterTheCleanUpPickedItStays() {
+        staysWhenChangedAfterThePick(n -> n.setIsProtected(true));
+    }
+
+    @Test
+    void aNoteRenewedAfterTheCleanUpPickedItStays() {
+        staysWhenChangedAfterThePick(n -> n.setExpiresAt(LocalDateTime.now().plusDays(30)));
+    }
+
+    @Test
+    void aNoteSharedWithTheProjectAfterTheCleanUpPickedItStays() {
+        staysWhenChangedAfterThePick(n -> n.setScope("project"));
     }
 
     /** Whoever cannot read the page of a note cannot overwrite it or throw it away either. */

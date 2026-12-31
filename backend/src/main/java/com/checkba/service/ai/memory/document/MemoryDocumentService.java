@@ -371,16 +371,20 @@ public class MemoryDocumentService {
 
     /**
      * Expired notes of one conversation go together with their pages. Once the row is gone nothing marks the page as
-     * hidden, so the page is deleted first and the index loses its link (dev-board#2668).
+     * hidden, so the page goes in the same transaction and the index loses its link (dev-board#2668). A note that is
+     * no longer expired, unprotected and of one conversation when this runs is left alone, page and all.
      */
     @Transactional
     public void retireConversationNotes(Collection<String> uids) {
+        LocalDateTime now = LocalDateTime.now();
         Map<String, MemoryDocumentSpace> touched = new LinkedHashMap<>();
         for (String uid : uids) {
             if (uid == null) continue;
             legacyEntries.findFirstByUid(uid).ifPresent(entry -> {
                 if (entry.getProjectId() != null) beginReduction("project", String.valueOf(entry.getProjectId()));
             });
+            // Checked again here: the note may have been protected, renewed or moved since it was selected.
+            if (legacyEntries.deleteIfStillExpiredConversation(uid, now) == 0) continue;
             documents.findBySourceMemoryUid(uid).filter(d -> !d.isDeleted()).ifPresent(page -> {
                 MemoryDocumentSpace space = spaces.findById(page.getSpaceId()).orElseThrow();
                 beginReduction(space);
@@ -390,7 +394,6 @@ public class MemoryDocumentService {
                 documents.save(page);
                 touched.put(space.getId(), space);
             });
-            legacyEntries.findFirstByUid(uid).ifPresent(legacyEntries::delete);
         }
         touched.values().forEach(space -> refreshIndex(space, null, true));
     }
@@ -685,6 +688,13 @@ public class MemoryDocumentService {
 
     private List<MemoryDocument> visibleTopics(MemoryDocumentSpace space) {
         return visibleDocuments(space).stream().filter(d -> !INDEX_PATH.equals(d.getPath())).toList();
+    }
+
+    /** The lines of the generated topic list (between the markers), or none. */
+    public static java.util.List<String> topicListLines(String content) {
+        int start = content == null ? -1 : content.indexOf(LINKS_START), end = start < 0 ? -1 : content.indexOf(LINKS_END, start);
+        if (end < 0) return java.util.List.of();
+        return content.substring(start + LINKS_START.length(), end).lines().toList();
     }
 
     /**

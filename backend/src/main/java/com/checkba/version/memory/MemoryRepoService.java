@@ -376,12 +376,17 @@ public class MemoryRepoService {
      * （见 {@link MemoryReceiveGuard}）。{@code sinceSha} 为 null 表示远端还是空仓。
      */
     public boolean hasUnsendableChange(String repoKey, String sinceSha) {
+        return hasUnsendableChange(repoKey, sinceSha, java.util.Set.of());
+    }
+
+    /** {@code recordedPrivate}: ids of conversation notes this computer's database knows. */
+    public boolean hasUnsendableChange(String repoKey, String sinceSha, java.util.Collection<String> recordedPrivate) {
         try (Repository repo = open(repoKey)) {
             ObjectId tip = repo.resolve(MAIN_BRANCH);
             if (tip == null) return false;
             List<ObjectId> known = new ArrayList<>();
             if (sinceSha != null) known.add(ObjectId.fromString(sinceSha));
-            return MemoryReceiveGuard.privateChange(repo, tip, known) != null;
+            return MemoryReceiveGuard.privateChange(repo, tip, known, recordedPrivate) != null;
         } catch (IOException e) {
             throw new VersionException("检查记忆仓库失败: " + repoKey, e);
         }

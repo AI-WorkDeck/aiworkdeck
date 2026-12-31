@@ -405,7 +405,8 @@ public class GitHttpController {
      */
     private void configureMemoryReceivePack(ReceivePack rp, String repoKey) {
         rp.setObjectChecker(new ObjectChecker());
-        rp.setPreReceiveHook(MemoryReceiveGuard.preReceive(MemoryRealm.parse(repoKey)));
+        MemoryRealm realm = MemoryRealm.parse(repoKey);
+        rp.setPreReceiveHook(MemoryReceiveGuard.preReceive(realm, () -> memorySyncService.conversationOnlyUids(realm)));
         rp.setPostReceiveHook((pack, commands) -> {
             for (ReceiveCommand cmd : commands) {
                 if ("refs/heads/master".equals(cmd.getRefName())

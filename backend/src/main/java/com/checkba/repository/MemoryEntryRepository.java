@@ -175,6 +175,15 @@ public interface MemoryEntryRepository extends JpaRepository<MemoryEntry, Long> 
            "AND m.expiresAt IS NOT NULL AND m.expiresAt < :now AND m.isProtected = false")
     java.util.Set<String> findExpiredConversationUids(@Param("now") LocalDateTime now);
 
+    /**
+     * Removes the note only if it is still an expired, unprotected note of one conversation; the row may have been
+     * protected, renewed or moved to another scope since it was selected. Returns the number of rows removed.
+     */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("DELETE FROM MemoryEntry m WHERE m.uid = :uid AND m.scope = 'conversation' " +
+           "AND m.expiresAt IS NOT NULL AND m.expiresAt < :now AND m.isProtected = false")
+    int deleteIfStillExpiredConversation(@Param("uid") String uid, @Param("now") LocalDateTime now);
+
     /** Every note of a project that takes up storage, the notes of one conversation included (cloud storage quota). */
     @Query("SELECT m FROM MemoryEntry m WHERE m.projectId = :projectId " +
            "AND (m.scope IS NULL OR m.scope IN ('project', 'file', 'conversation'))")
