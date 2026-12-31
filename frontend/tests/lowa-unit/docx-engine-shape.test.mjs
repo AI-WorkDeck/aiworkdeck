@@ -182,6 +182,47 @@ test('a paragraph end before a table is a change again only while its own change
   assert.equal(marks(await through(p('', end('ins')) + table, engine)), 1, 'none but this one')
 })
 
+test('a row is marked again only while it holds what it held', async () => {
+  const change = (kind, inner, id) => `<w:${kind} ${by('甲', id)}>${inner}</w:${kind}>`, cell = inner => `<w:tc><w:tcPr/>${inner}</w:tc>`
+  const mark = (kind, author = '甲') => `<w:${kind} ${by(author, 5)}/>`, first = change('del', dt('删一')), second = change('del', dt('删二'))
+  const table = (cells, properties) => `<w:tbl><w:tblPr/><w:tr>${properties}${cells.map(inner => cell(p(inner))).join('')}</w:tr></w:tbl>`
+  const after = p(t('后') + change('ins', t('别处加的'))), rowProperties = xml => xml.match(/<w:trPr>.*?<\/w:trPr>|<w:trPr\/>/)?.[0]
+  const engine = x => x.replace(/<w:trPr>.*?<\/w:trPr>/g, '')   // what the engine writes: no mark, no properties
+  const said = async (change = x => x, body = table([first, second], `<w:trPr>${mark('del')}</w:trPr>`) + after) => {
+    const back = await through(body, x => change(engine(x)))
+    assert.doesNotMatch(back, /_awdrow_/)
+    return rowProperties(back)
+  }
+  assert.match(await said(), /^<w:trPr><w:del w:id="[0-9]+" w:author="甲" w:date="2026-12-01T00:00:00Z"\/><\/w:trPr>$/)
+  assert.equal(await said(x => x.replace(second, '')), undefined, 'one accepted')
+  assert.equal(await said(x => x.replace(second, t('删二'))), undefined, 'one rejected')
+  assert.equal(await said(x => x.replace(second, second + t('后打的字'))), undefined, 'typed into it')
+  assert.equal(await said(x => x.replace('_is"', '_is1"')), undefined, 'a copy')
+  assert.match(await said(x => x.replace('<w:tr>', '<w:tr><w:tblPrEx><w:tblW w:w="0"/></w:tblPrEx><w:trPr/>')), /<w:del /, 'behind the exceptions, into empty properties')
+  // Order in the properties, and an author the engine got wrong.
+  const both = table([change('ins', first), ''], `<w:trPr>${mark('ins')}${mark('del', '乙')}</w:trPr>`)
+  const ordered = await said(x => x.replace('<w:tr>', `<w:tr><w:trPr><w:cantSplit/>${mark('del')}<w:trPrChange ${by()}><w:trPr/></w:trPrChange></w:trPr>`), both)
+  assert.match(ordered, /^<w:trPr><w:cantSplit\/><w:ins [^>]*"甲"[^>]*\/><w:del [^>]*"乙"[^>]*\/><w:trPrChange /)
+  // No words of its own that are changes: it follows the others of the file.
+  const plain = table([t('没标的'), ''], `<w:trPr>${mark('ins')}</w:trPr>`) + after
+  assert.match(await said(x => x, plain), /<w:ins /)
+  assert.equal(await said(x => x.replace(/<\/?w:ins[^>]*>/g, ''), plain), undefined, 'all of them accepted')
+  // A file written with line breaks between its tags, whose own white space is no words.
+  const spaced = table([first, second + t('没标的')], `<w:tblPrEx><w:tblW w:w="0"/></w:tblPrEx><w:trPr>${mark('del')}</w:trPr>`).replace(/></g, '>\n    <') + after
+  const tight = x => engine(x.replace(/>\s+</g, '><'))
+  assert.match((await through(spaced, tight)).match(/<w:trPr>.*?<\/w:trPr>/)?.[0] || '', /<w:del /, 'line breaks between the tags')
+  assert.doesNotMatch(await through(spaced, x => tight(x).replace('没标的', '没标的又打的')), /<w:trPr>/, 'typed into such a row')
+  // An inner table's row is its own, and the character the engine fills an empty row with goes.
+  const nested = table([first + '</w:p>' + table([second, ''], `<w:trPr>${mark('del')}</w:trPr>`) + '<w:p>', ''], '')
+  const inner = await through(nested, engine)
+  assert.equal(inner.match(/<w:trPr>/g).length, 1)
+  assert.ok(inner.indexOf('<w:trPr>') > inner.indexOf('删一'))
+  const empty = table(['', ''], `<w:trPr>${mark('ins')}</w:trPr>`)
+  const filled = await through(empty, x => x.replace(/<w:bookmarkStart/, m => change('ins', t('\u200d')) + m))
+  assert.doesNotMatch(filled, /\u200d/)
+  assert.match(rowProperties(filled), /<w:ins /)
+})
+
 test('an insertion deleted again at the end of a paragraph gets a character after it, for the engine only', async () => {
   const again = `<w:ins ${by()}><w:del ${by('乙', 2)}>${dt('字')}</w:del></w:ins>`, opened = async body => read((await shapeForEngine(await docx(body))).bytes)
   assert.match(await opened(p(t('前') + again)), /<\/w:del><\/w:ins><w:del [^>]*w:author="乙" w:date="2026-12-01T00:00:00Z"><w:r><w:delText>\u2063<\/w:delText><\/w:r><\/w:del><\/w:p>/)

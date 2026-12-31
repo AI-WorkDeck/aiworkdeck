@@ -127,6 +127,20 @@ const settledAgain = async (action, left) => {
     [`insertion deleted again: ${action} at the end of the paragraph`, await file(() => again('先加后删')), true, [['resolve at the end', { text: '先加后删', action }]], await file(left)]]
 }
 
+/** Rows marked as added or deleted, between two that are not. `marks` are [kind, author], `cells` what the row holds. */
+const markedRow = (marks, ...cells) => `<w:tr><w:trPr>${marks.map(([kind, author]) => `<w:${kind} ${by(author)}/>`).join('')}</w:trPr>${cells.map(cell).join('')}</w:tr>`
+const gridOf = (...rows) => table([[p(r('表头')), p(r('表头二'))], [p(r('表尾')), p(r('表尾二'))]]).replace('</w:tr>', () => '</w:tr>' + rows.join(''))
+const withRows = (...rows) => one(gridOf(...rows) + p(r('最后一段')))
+const BOLD = t => `<w:r><w:rPr><w:b/></w:rPr><w:delText>${t}</w:delText></w:r>`
+/** Deleted in two pieces, one of them bold, and realigned: the engine loses the mark of such a row. */
+const PIECES = (one, two) => whole('del', one).replace(/<\/w:del>(?=<\/w:p>$)/, () => BOLD(two) + '</w:del>')
+const DEL = [['del']], INS = [['ins']]
+/** What is settled in or around such a row; `left` is the row, and the words elsewhere, that must then be there. */
+const settledRow = async (said, edits, left, cells = [PIECES('删甲', '粗甲'), DELETED('删乙')], loses = true) => {
+  const file = (row, elsewhere) => { ids = 1100; return one(gridOf(row) + p(r('后文') + elsewhere) + p(r('最后一段'))) }
+  return [`row deleted whole: ${said}`, await file(markedRow(DEL, ...cells), tracked('ins', r('别处加的'))), loses, edits, await file(...left)]
+}
+
 /**
  * [name, file, whether the engine loses something of it when it is opened as it is, and for a file changed on the way:
  * the commands (`resolve` takes the change by its words, `resolve at the end` with the caret behind them), and the file it must then say the same as]
@@ -197,6 +211,18 @@ export const cases = async () => [
   ['paragraphs added and deleted again before a table', await beforeTable(WHOLE('先加后删'), p(r('前文') + again('段尾')), p('', BOTH())), true],
   ['insertion with a note number, a tab and a break deleted again', await one(p(r('前文') + tracked('ins', tracked('del', d('注号') + cite(1), '李四'))) + p(r('前文') + tracked('ins', tracked('del', '<w:r><w:delText>制表</w:delText><w:tab/></w:r>', '李四'))) + p(r('前文') + tracked('ins', tracked('del', '<w:r><w:delText>换行</w:delText><w:br/></w:r>', '李四'))) + p(r('最后一段')), { footnotes: { 1: p(tracked('ins', tracked('del', FOOT + d('注一'), '李四'))) } }), true],
   ...await settledAgain('accept', () => ''), ...await settledAgain('reject', () => tracked('ins', r('先加后删'))),
+  ['rows deleted whole, words in pieces and formatted', await withRows(markedRow(DEL, PIECES('删甲', '粗甲'), DELETED('删乙方')), markedRow(DEL, DELETED('删丙方'), DELETED('删丁方')), markedRow(DEL, PIECES('删戊', '粗戊'), DELETED('删己方'))), true],
+  ['row deleted whole, cells of two paragraphs and a tab', await withRows(markedRow(DEL, whole('del', '一段') + whole('del', '二段'), p(tracked('del', '<w:r><w:delText>前</w:delText><w:tab/><w:delText>后</w:delText></w:r>')))), true],
+  ['rows marked as added or deleted, words in them not', await withRows(markedRow(DEL, p(r('没标删的')), DELETED('删乙方')), markedRow(INS, p(r('没标加的')), p(r('没标加的二')))), true],
+  ['row added, words in it deleted again', await withRows(markedRow(INS, p(again('先加后删')), INSERTED('加的'))), true],
+  ['row added and deleted again whole', await withRows(markedRow([['ins'], ['del', '李四']], WHOLE('先加后删'), WHOLE('又一格'))), true],
+  ['row deleted whole with a table in it', await withRows(markedRow(DEL, DELETED('外层') + gridOf(markedRow(DEL, PIECES('内甲', '粗内'), DELETED('内乙'))) + p(''), DELETED('删乙方'))), true],
+  ['empty rows added or deleted', await withRows(markedRow(INS, p(''), p('')), markedRow(DEL, p('', DEL_END()), p('', DEL_END()))), true],
+  ['row deleted by one person, words in it by another', await withRows(markedRow(DEL, p(tracked('del', d('他人删的'), '李四')), DELETED('删乙方'))), true],
+  ['rows added or deleted with nothing beside it', await withRows(markedRow(INS, INSERTED('加甲方'), INSERTED('加乙方')), markedRow(DEL, DELETED('删甲方'), DELETED('删乙方'))), false],
+  await settledRow('another change accepted', [['resolve', { text: '别处加的', action: 'accept' }]], [markedRow(DEL, PIECES('删甲', '粗甲'), DELETED('删乙')), r('别处加的')]),
+  await settledRow('one cell rejected', [['resolve', { text: '删乙', action: 'reject' }]], [markedRow([], PIECES('删甲', '粗甲'), p(r('删乙'))), tracked('ins', r('别处加的'))]),
+  await settledRow('all accepted', [['resolve_all_revisions', { action: 'accept' }]], ['', r('别处加的')], [DELETED('删甲'), DELETED('删乙')], false),
   ['blanks to sign on, Word 2007 layout', await signature(12), true],
   ['blanks to sign on, Word 2010 layout', await signature(14), true],
   ['blanks to sign on, current layout', await signature(15), false],

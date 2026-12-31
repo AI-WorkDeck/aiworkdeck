@@ -37,6 +37,9 @@
 //   ends       The end of a paragraph right before a table loses that it was added or deleted: a paragraph deleted
 //              whole would leave an empty line behind. Any other end that was both added and deleted keeps the deletion
 //              only. A hidden bookmark at that end keeps it for the export.
+//   rows       A table row marked as added or deleted loses the mark where its words are not one single change: a tracked
+//              format beside a deletion in pieces, words not marked themselves, or words both added and deleted.
+//              Accepting them in the saved file leaves an empty row. A hidden bookmark in the row keeps the mark for the export.
 //
 // Anything not recognised is left alone, and a file without these forms passes as the very same bytes, both ways.
 import { MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
@@ -292,6 +295,20 @@ function stretches(paragraph, change) {
 const OWN_CHANGES = /<w:pPrChange [^]*<\/w:pPrChange>/
 const endMarks = properties => properties.replace(OWN_CHANGES, '').match(/<w:rPr>(?:\s*<w:(?:ins|del|moveFrom|moveTo) [^>]*(?:\/>|><\/w:(?:ins|del|moveFrom|moveTo)>))+/)?.[0].match(/<w:(?:ins|del|moveFrom|moveTo) [^>]*>/g) || []
 
+/** This opening's marks in an export, as [position, what was kept under the name], and the edits that remove them. */
+function keptMarks(xml, prefix, taken) {
+  const kept = new Map(taken), edits = [], marks = []
+  for (const m of xml.matchAll(new RegExp('<w:bookmarkStart\\s[^>]*w:name="(' + prefix + '\\w+?_is)(\\d*)"[^>]*/>', 'g'))) {
+    if (!kept.has(m[1])) continue
+    edits.push([m.index, m.index + m[0].length, ''])
+    const close = xml.slice(m.index).match(new RegExp('<w:bookmarkEnd\\s[^>]*w:id="' + attr(m[0], 'w:id') + '"[^>]*/>'))
+    if (close) edits.push([m.index + close.index, m.index + close.index + close[0].length, ''])
+    // The name of a copy ends in a number.
+    if (!m[2]) marks.push([m.index, kept.get(m[1])])
+  }
+  return { marks, edits }
+}
+
 /** Adds what the paragraph ends say to `taken`, as [bookmark, [whether a table follows, [change tag, stretches of it in the paragraph], ...]]. */
 function markEnds(xml, token, taken) {
   const edits = []
@@ -309,16 +326,8 @@ const changesIn = xml => new Set([...xml.replace(/<w:rPr>(?:(?!<\/w:rPr>)[^])*<\
 
 /** `changes`: those the opened file had in its text. With none of them left, all have been accepted or rejected. */
 function restoreEnds(xml, taken, changes) {
-  const kept = new Map(taken), edits = [], ends = new Map()
+  const { marks, edits } = keptMarks(xml, END, taken), ends = new Map(marks.map(([at, said]) => [xml.indexOf('</w:p>', at), said]))
   let id = REVISION_ID + 9000000
-  for (const m of xml.matchAll(new RegExp('<w:bookmarkStart\\s[^>]*w:name="(' + END + '\\w+?_is)(\\d*)"[^>]*/>', 'g'))) {
-    if (!kept.has(m[1])) continue
-    edits.push([m.index, m.index + m[0].length, ''])
-    const close = xml.slice(m.index).match(new RegExp('<w:bookmarkEnd\\s[^>]*w:id="' + attr(m[0], 'w:id') + '"[^>]*/>'))
-    if (close) edits.push([m.index + close.index, m.index + close.index + close[0].length, ''])
-    // The name of a copy ends in a number.
-    if (!m[2]) ends.set(xml.indexOf('</w:p>', m.index), kept.get(m[1]))
-  }
   if (!ends.size) return applied(xml, edits)
   const left = changesIn(xml), open = !changes.size || [...changes].some(change => left.has(change))
   for (const [start, end, table] of paragraphs(xml)) {
@@ -343,6 +352,94 @@ function restoreEnds(xml, taken, changes) {
     }
   }
   return applied(xml, edits.sort((a, b) => a[0] - b[0]))
+}
+
+// ---- table rows
+
+const ROW = '_awdrow_', ROW_ID = 993000000
+/** The rows of a part as [start, end], the inner ones of a nested table first. */
+function rowsOf(xml) {
+  const open = [], found = []
+  for (const m of xml.matchAll(/<w:tr(?: [^>]*)?>|<\/w:tr>/g)) {
+    if (m[0][1] !== '/') open.push(m.index)
+    else if (open.length) found.push([open.pop(), m.index + m[0].length])
+  }
+  return found
+}
+/** Where a row's own properties stand, as [start, end]; both the same where it has none. */
+function rowProperties(xml, row) {
+  const own = propertiesEnd(xml, row, 'w:tblPrEx'), at = own + xml.slice(own, own + 500).search(/\S|$/)
+  return [at, xml.startsWith('<w:trPr', at) ? elementEnd(xml, at, 'w:trPr') : at]
+}
+const rowMarks = properties => properties.split('<w:trPrChange')[0].match(/<w:(?:ins|del) [^>]*>/g) || []
+/** The words of a row: how many stretches stand in each set of changes, and how many characters in none. */
+function wordsOf(row) {
+  const tracked = new Map()
+  let plain = 0, before
+  for (const { paragraph, tags, at, end, beside } of runsOf(row)) {
+    if (paragraph) { before = undefined; continue }
+    if (beside) continue
+    const key = [...new Set(tags.map(sameChange))].sort().join('\n')
+    if (!key) plain += row.slice(at, end).replace(/<w:rPr>[^]*?<\/w:rPr>/, '').replace(/<w:(?:tab|br|cr|sym|drawing|pict|object)[ />]/g, '.<').split('<')
+      .map(part => part.slice(part.indexOf('>') + 1)).filter(words => words.trim()).join('').length
+    else if (key !== before) tracked.set(key, (tracked.get(key) || 0) + 1)
+    before = key
+  }
+  return { tracked, plain }
+}
+
+/** Adds what the rows say to `taken`, as [bookmark, { tags, tracked, plain }]. */
+function markRows(xml, token, taken) {
+  if (!/<w:trPr>/.test(xml)) return xml
+  const edits = []
+  for (const [start, end] of rowsOf(xml)) {
+    const properties = rowProperties(xml, start), tags = rowMarks(xml.slice(...properties))
+    if (!tags.length) continue
+    // The end of the first cell that is not the lower part of a merged one; a cell always ends with a paragraph.
+    let at = -1
+    for (let cell = xml.indexOf('<w:tc', properties[1]), next; cell >= 0 && cell < end; cell = xml.indexOf('<w:tc', next)) {
+      if (!/^<w:tc[ >]/.test(xml.slice(cell, cell + 6))) { next = cell + 5; continue }
+      if ((next = elementEnd(xml, cell, 'w:tc')) < 0) break
+      const merged = xml.slice(cell, propertiesEnd(xml, cell, 'w:tcPr')).match(/<w:vMerge(?: [^>]*)?\/>/)?.[0]
+      if (!merged || attr(merged, 'w:val') === 'restart') { at = next; break }
+    }
+    if (at < 0) continue
+    const [last] = xml.slice(start, at).match(/(?:<\/w:p>|<w:p(?: [^>]*)?\/>)(?=(?:\s|<w:bookmarkEnd [^>]*\/>|<\/w:sdtContent>|<\/w:sdt>)*<\/w:tc>$)/) || []
+    if (!last) continue
+    const p = xml.lastIndexOf(last, at), name = ROW + token + '_' + taken.length + '_is', id = ROW_ID + taken.length
+    const mark = '<w:bookmarkStart w:id="' + id + '" w:name="' + name + '"/><w:bookmarkEnd w:id="' + id + '"/>'
+    taken.push([name, { tags, ...wordsOf(xml.slice(start, end)) }])
+    edits.push(last === '</w:p>' ? [p, p, mark] : [p, p + last.length, last.replace(/\s*\/>$/, '>') + mark + '</w:p>'])
+  }
+  return applied(xml, edits.sort((a, b) => a[0] - b[0]))
+}
+
+/** Puts a mark the engine lost, or gave the author of the first cell, back only on a row that still has every change it had, and no more words outside them. `changes`: see restoreEnds. */
+function restoreRows(xml, taken, changes) {
+  const { marks, edits } = keptMarks(xml, ROW, taken)
+  if (!marks.length) return applied(xml, edits)
+  const left = changesIn(xml), open = !changes.size || [...changes].some(change => left.has(change)), rows = rowsOf(xml)
+  let id = REVISION_ID + 13000000
+  for (const [mark, { tags, tracked, plain }] of marks) {
+    const [start, end] = rows.find(row => row[0] < mark && row[1] > mark) || []
+    if (end === undefined) continue
+    const [from, to] = rowProperties(xml, start), properties = xml.slice(from, to), there = rowMarks(properties)
+    // The engine fills an empty row with a character of its own to hold the change.
+    const filler = !tracked.size && !plain ? xml.slice(start, end).search(/\u200d<\/w:(?:t|delText)>/) : -1
+    if (filler > 0 && xml[start + filler - 1] === '>') edits.push([start + filler, start + filler + 1, GONE])
+    const missing = tags.filter(tag => !there.some(other => sameChange(other) === sameChange(tag)))
+    if (!missing.length) continue
+    const now = wordsOf(xml.slice(start, end))
+    if (now.plain > plain || [...tracked].some(([key, count]) => (now.tracked.get(key) || 0) < count) || !tracked.size && !open) continue
+    const text = kind => {
+      const tag = missing.find(tag => kindOf(tag) === kind)
+      return tag ? tag.replace(/ w:id="[^"]*"/, () => ' w:id="' + id++ + '"').replace(/\/?>$/, '/>') : (there.find(tag => kindOf(tag) === kind) || '').replace(/\/?>$/, '/>')
+    }
+    // Schema order at the end of the properties: the insertion, the deletion, the former properties.
+    const inner = properties.replace(/^<w:trPr ?\/>$|^<w:trPr>|<\/w:trPr>$/g, ''), former = inner.indexOf('<w:trPrChange'), own = former < 0 ? inner : inner.slice(0, former)
+    edits.push([from, to, '<w:trPr>' + own.replace(/<w:(ins|del) [^>]*(?:\/>|><\/w:\1>)/g, '') + text('ins') + text('del') + inner.slice(own.length) + '</w:trPr>'])
+  }
+  return withoutEmptied(withoutEmptyRuns(applied(xml, edits.sort((a, b) => a[0] - b[0]))))
 }
 
 // ---- insertions deleted again, at the end of a paragraph
@@ -693,7 +790,7 @@ export async function shapeForEngine(source) {
     const xml = await readZipEntryText(bytes, DOCUMENT)
     if (!editable(xml)) return { bytes: source, state: null }
     const headers = await targetsOf(bytes, DOCUMENT, HEADERS), text = new Map(), done = new Map()
-    const sections = [], frames = [], ends = []
+    const sections = [], frames = [], ends = [], rows = []
     let changes = new Set()
     let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
     const beside = noneBeside()
@@ -738,7 +835,8 @@ export async function shapeForEngine(source) {
     if (/<w:delText[\s>]/.test(next)) next = gatherDeletedText(next)
     next = shapeFrames(next, elsewhere, Math.random().toString(36).slice(2, 10), frames)
     next = markEnds(next, Math.random().toString(36).slice(2, 10), ends)
-    if (ends.length) changes = changesIn(next)
+    next = markRows(next, Math.random().toString(36).slice(2, 10), rows)
+    if (ends.length || rows.length) changes = changesIn(next)
     if (/<w:type\s[^>]*"(?:oddPage|evenPage|continuous)"/.test(next)) {
       const token = Math.random().toString(36).slice(2, 10), marked = shapeSections(next, text, token)
       if (marked.includes(MARK + token)) sections.push(token)
@@ -749,7 +847,7 @@ export async function shapeForEngine(source) {
     bytes = await rewritten(bytes, DOCUMENT, xml, () => next)
     const [name, settings] = tables ? await settingsOf(bytes) : []
     if (name && (mode = olderMode(settings))) bytes = await rewritten(bytes, name, settings, s => s.replace(MODE, ''))
-    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || pictures || formatted || mode || nested || numbers || filled || beside.outside.size ? { sections, frames, ends, changes, pictures, known, formatted, mode, nested, numbers, filled, beside } : null }
+    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || rows.length || pictures || formatted || mode || nested || numbers || filled || beside.outside.size ? { sections, frames, ends, rows, changes, pictures, known, formatted, mode, nested, numbers, filled, beside } : null }
   } catch (error) {
     console.warn('[docx-shape] opened as is:', error)
     return { bytes: source, state: null }
@@ -777,7 +875,7 @@ async function hasParagraphChanges(source) {
  */
 export async function restoreFromEngine(exported, state, revisions = []) {
   const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size
-  if (!all && !state?.sections.length && !state?.frames.length && !state?.ends.length && !state?.mode) return exported
+  if (!all && !state?.sections.length && !state?.frames.length && !state?.ends.length && !state?.rows.length && !state?.mode) return exported
   try {
     let bytes = asBytes(exported)
     if (!isPackage(bytes)) return exported
@@ -790,6 +888,7 @@ export async function restoreFromEngine(exported, state, revisions = []) {
       if (state?.pictures) next = dropPictureMarks(next, state.known)
       if (state?.frames.length) next = restoreFrames(next, state.frames)
       if (state?.ends.length) next = restoreEnds(next, state.ends, state.changes)
+      if (state?.rows.length) next = restoreRows(next, state.rows, state.changes)
       return state?.sections.length ? restoreSections(next, state.sections) : next
     }
     for (const name of all ? await storiesOf(bytes, STORIES) : [DOCUMENT]) {
@@ -810,7 +909,7 @@ export async function restoreFromEngine(exported, state, revisions = []) {
 const FILES = { load_document: ['bytes'], compare_document: ['baseBytes'],
   build_comparison_document: ['baseBytes', 'revisedBytes'], build_merge_draft: ['baseBytes', 'otherBytes', 'mainBytes'] }
 
-const NOTHING = () => ({ sections: [], frames: [], ends: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, beside: noneBeside() })
+const NOTHING = () => ({ sections: [], frames: [], ends: [], rows: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, beside: noneBeside() })
 
 /** The host's executor with both directions applied. Commands sent while a file is being reworded go after it, in order. */
 export function withEngineShape({ executeCommand, dispose }) {
@@ -848,7 +947,7 @@ export function withEngineShape({ executeCommand, dispose }) {
         // A comparison against an older version keeps the open document, and so what its export needs.
         if (action === 'compare_document') states.push(state)
         result = run(action, files.length ? next : params, callOpts, files.length ? {
-          sections: states.flatMap(s => s.sections), frames: states.flatMap(s => s.frames), ends: states.flatMap(s => s.ends), changes: new Set(states.flatMap(s => [...s.changes])), pictures: states.reduce((n, s) => n + s.pictures, 0), known: states.some(s => s.known), formatted: states.some(s => s.formatted),
+          sections: states.flatMap(s => s.sections), frames: states.flatMap(s => s.frames), ends: states.flatMap(s => s.ends), rows: states.flatMap(s => s.rows), changes: new Set(states.flatMap(s => [...s.changes])), pictures: states.reduce((n, s) => n + s.pictures, 0), known: states.some(s => s.known), formatted: states.some(s => s.formatted),
           nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), beside: noneBeside(states.map(s => s.beside)),
           mode: action === 'compare_document' ? state.mode : states[0]?.mode || '',
         } : blank)
