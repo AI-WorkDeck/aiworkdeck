@@ -698,6 +698,8 @@ export const agentClientActionMethods = {
         return JSON.stringify([this.projectId, this.focusedPane, this.activeFileIdLeft, this.activeFileIdRight])
     },
     acceptAgentEditorRun(action) {
+        // 这一轮动过这里的文件：换案件前要先问（matterHandover.js）
+        if (action.conversationId) (this._agentTouched || (this._agentTouched = new Set())).add(action.conversationId)
         if (!action.editorRunId || !action.conversationId) return true
         const runs = this._agentEditorRuns || (this._agentEditorRuns = new Map())
         let state = runs.get(action.conversationId)
@@ -726,7 +728,10 @@ export const agentClientActionMethods = {
         if (!all.has(conversationId)) all.set(conversationId, { waiting: new Map(), byRun: new Map() })
         const { waiting, byRun } = all.get(conversationId)
         if (action === 'agent_turn_sent') {
-            if (fresh) waiting.clear()
+            if (fresh) {
+                waiting.clear()
+                this._agentTouched?.delete(conversationId)
+            }
             waiting.set(requestId, fileId == null ? null : String(fileId))
         } else if (waiting.has(requestId)) {
             if (!byRun.has(runId)) byRun.set(runId, waiting.get(requestId))

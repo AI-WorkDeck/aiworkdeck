@@ -18,9 +18,9 @@
         <component :is="'button'" type="button" class="firm-icon" :title="$t('assistants.create')" :aria-label="$t('assistants.create')" @click="creating = true"><FirmGlyph name="plus" /></component>
       </header>
       <div v-show="assistantsOpen" ref="assistantList" class="firm-scroll">
-        <AwdLoadingBlock v-if="!assistantState.loaded && !assistantState.error" :rows="2" />
-        <AwdInlineError v-else-if="!assistantState.loaded" :error="assistantState.error" @action="host.refresh()" />
-        <component :is="'button'" v-else-if="!assistantState.items.length" type="button" class="firm-invite" @click="creating = true">{{ $t('workbench.firm.assistantsEmpty') }}</component>
+        <AwdLoadingBlock v-if="!assistantState.loaded && !assistantState.error && !assistants.length" :rows="2" />
+        <AwdInlineError v-else-if="!assistantState.loaded && !assistants.length" :error="assistantState.error" @action="host.refresh()" />
+        <component :is="'button'" v-else-if="!assistants.length" type="button" class="firm-invite" @click="creating = true">{{ $t('workbench.firm.assistantsEmpty') }}</component>
         <component
           :is="'button'" v-for="item in assistantRows" v-else :key="item.id" type="button"
           class="firm-assistant" :class="{ 'is-active': same(item.id, activeAssistantId) }" :aria-current="same(item.id, activeAssistantId) ? 'page' : null"
@@ -124,6 +124,7 @@ import AiAccountSwitch from './AiAccountSwitch.vue'
 import AssistantAvatar from '@/components/assistants/AssistantAvatar.vue'
 import AssistantCreateDialog from '@/components/assistants/AssistantCreateDialog.vue'
 import { ICONS } from '@/config/icons.js'
+import { getCurrentUser } from '@/utils/auth.js'
 import { getMyProjects, getAiConversations, getRecentAiConversations } from '@/services/api.js'
 import {
   FIRST_CONVERSATIONS, SEEN_KEY, OPEN_MATTERS_KEY, ASSISTANT_HEIGHT_KEY, AI_ENTRY_HIDDEN_KEY,
@@ -135,6 +136,9 @@ const REFRESH_MS = 5000
 const RECENT_EVERY = 6
 // 每个案件先取的条数：正好够判断要不要「还有 n 条」
 const RECENT = FIRST_CONVERSATIONS + 1
+// 换案件是整页重来：先摆上一页的清单，不空一下再出来。只在内存里，换了人登录不认
+let lastPage = null
+const owner = () => String(getCurrentUser()?.id ?? '')
 // 搜索要对得上没列出来的标题，多取一些
 const RECENT_SEARCHING = 200
 
@@ -160,12 +164,13 @@ export default {
   },
   emits: ['open-assistant', 'select-conversation', 'open-beside', 'chat-action', 'new-chat', 'create-matter', 'connect-ai'],
   data: () => ({
-    projects: [], byMatter: {}, loaded: false, error: null, creating: false,
+    projects: [], byMatter: {}, assistantsBefore: [], loaded: false, error: null, creating: false,
     assistantsOpen: true, mattersOpen: true, choices: {}, showAll: {}, query: '', assistantTalks: {},
     assistantHeight: 0, aiEntryShown: true, canSwitchAi: true, seen: { since: 0, ids: {} }, now: Date.now(),
     menuFor: null, renaming: null,
   }),
   computed: {
+    assistants() { return this.assistantState.loaded ? this.assistantState.items : this.assistantsBefore },
     matters() { return firmMatters(this.projects) },
     matterRows() {
       const rows = this.matters.map(project => {
@@ -191,16 +196,17 @@ export default {
     shownRows() { return searchRows(this.matterRows, this.query) || this.matterRows },
     assistantRows() {
       const word = this.query.trim().toLocaleLowerCase()
-      return this.assistantState.items
+      return this.assistants
         .filter(item => !word || String(item.name).toLocaleLowerCase().includes(word))
         .map(item => ({ ...item, last: sortConversations(this.assistantTalks[item.homeProjectId])[0] || null }))
     },
-    assistantHomes() { return this.assistantState.items.map(item => item.homeProjectId).filter(id => id != null) },
+    assistantHomes() { return this.assistants.map(item => item.homeProjectId).filter(id => id != null) },
     /** 中间正显示助理时，案件的对话都不算正在看 */
     shownConversationId() { return this.activeAssistantId == null ? this.currentConversationId : '' },
     assistantStyle() { return this.assistantsOpen && this.mattersOpen && this.assistantHeight ? { height: this.assistantHeight + 'px', maxHeight: 'none' } : null },
   },
   watch: {
+    projects: 'remember', byMatter: 'remember', assistantTalks: 'remember', assistants: 'remember',
     conversations(list) {
       if (this.projectId != null) this.keep(this.projectId, list.map(item => ({ ...item })))
     },
@@ -211,6 +217,7 @@ export default {
     assistantHomes: { immediate: true, handler(now, before) { if (String(now) !== String(before)) this.loadAssistantTalks() } },
   },
   created() {
+    if (lastPage && lastPage.owner === owner()) Object.assign(this, lastPage.shown)
     this.choices = uni.getStorageSync(OPEN_MATTERS_KEY) || {}
     this.assistantHeight = Number(uni.getStorageSync(ASSISTANT_HEIGHT_KEY)) || 0
     this.aiEntryShown = !uni.getStorageSync(AI_ENTRY_HIDDEN_KEY)
@@ -225,6 +232,9 @@ export default {
   beforeUnmount() { clearInterval(this._timer); this._endSplit?.() },
   methods: {
     matterAvatar,
+    remember() {
+      if (this.loaded) lastPage = { owner: owner(), shown: { loaded: true, projects: this.projects, byMatter: this.byMatter, assistantTalks: this.assistantTalks, assistantsBefore: this.assistants } }
+    },
     same: (a, b) => a != null && b != null && String(a) === String(b),
     isCurrent(chat) { return this.same(chat.conversationId, this.shownConversationId || null) },
     isBeside(chat) { return this.activeAssistantId == null && this.besideIds.includes(String(chat.conversationId)) },

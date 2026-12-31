@@ -2320,6 +2320,7 @@
               :other-matter="pane.matter ? pane.matter.name || $t('workbench.firm.otherMatter') : ''"
               :more-links="firmPaneLinks(pane)"
               :conversation-id="pane.conversationId"
+              :draft="pane.draft"
               :title="firmPaneTitle(pane)"
               :visible="firmPanesShown"
               :project-name="pane.matter ? pane.matter.name : isLooseWorkspace ? $t('workbench.looseFiles') : project.name"
@@ -2333,6 +2334,7 @@
               :read-active-pointer="readActivePointerForChat"
               :external-read-only="firmPaneReadOnly(pane)"
               @conversation="onFirmPaneConversation(pane, $event)"
+              @draft-back="pane.draft = null"
               @split="splitFirmPane(pane)"
               @open-link="goFirmPaneMatter(pane)"
               @close="closeFirmPane(pane)"
@@ -3114,6 +3116,7 @@ import FirmChatPane from '@/components/firm/FirmChatPane.vue'
 import FirmFiles from '@/components/firm/FirmFiles.vue'
 import { firmLayoutComputed, firmLayoutData, firmLayoutMethods } from './firmLayout.js'
 import { chatOpeningData, chatOpeningMethods } from './chatOpening.js'
+import { matterHandoverMethods } from './matterHandover.js'
 import {
   STARTUP_ENTRY_MODE_KEY,
   VIEW_MODE_STORAGE_KEY,
@@ -4972,6 +4975,7 @@ export default {
 
       // 概览页的 AI 对话列表点进来时带着 conversationId：把那条历史会话真打开。
       // 面板还没挂上也直接调：loadHistoryChat 自己会等，这期间按「正在打开」处理。
+      this.restoreFirmPanes?.(query.conversationId ? String(query.conversationId) : null)
       if (query.conversationId) {
         const pendingConversationId = String(query.conversationId)
         // 深链指定了会话：它赢过「恢复上次」，否则两条路会同时调 loadHistoryChat
@@ -4980,7 +4984,10 @@ export default {
         this.loadHistoryChat({ conversationId: pendingConversationId })
       }
       // 从别的案件点「新对话」进来：不把上次那段拉回来
-      if (query.newChat === '1') this.restoredLastConversation = true
+      if (query.newChat === '1') {
+        this.restoredLastConversation = true
+        this.restoreMainDraft?.()
+      }
       // 每次进入项目默认展示 AI（dev-board#1419）；只在 onLoad 打开一次，
       // 不在 onShow 或账户刷新中重开，尊重本次访问中的手动关闭。
       if (!this.showAiPanel) this.toggleAiPanel()
@@ -5949,6 +5956,7 @@ export default {
     ...headerFoldMethods,
     ...firmLayoutMethods,
     ...chatOpeningMethods,
+    ...matterHandoverMethods,
     // Phase 3a 外置的方法组
     ...clipboardBridgeMethods,
     // Phase 3b 外置的方法组
@@ -6221,6 +6229,10 @@ export default {
       if (!restartRecovery) this._restartRecovery?.cancel()
       // 标签快照（dev-board#1049）：离开前同步写一次，不等节流
       if (this.flushTabSnapshot) this.flushTabSnapshot()
+      if (!restartRecovery) {
+        const going = this.confirmLeaveWhileEditing?.() ?? true
+        if (going !== true && !(await going)) return false
+      }
       try {
         const result = await flushDirtyEditors(
           this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
@@ -6244,10 +6256,12 @@ export default {
       if (!restartRecovery && !(await confirmLeaveWithDrafts(this.projectId, attempt))) return false
       if (!canNavigate()) return false
       if (beforeNavigate) await beforeNavigate()
+      const undoHandover = this.saveHandover?.()
       this.leaveChat()
       try {
         await new Promise((resolve, reject) => uni.reLaunch({ url, success: resolve, fail: reject }))
       } catch (e) {
+        undoHandover?.()
         this.stayInChat()
         throw e
       }
@@ -10241,6 +10255,7 @@ export default {
             if (typeof chatUi.loadConversationMetadata === 'function') {
                 chatUi.loadConversationMetadata(chat.conversationId)
             }
+            this.restoreMainDraft?.(chat.conversationId)
             this.showHistoryDrawer = false
             // 计划审阅提交前要确认切会话成功了（onPlanReviewSubmit）；其余调用方不看返回值
             return true
@@ -10666,6 +10681,7 @@ export default {
       }
       this.leaveFirmAssistant()
       this.handleChatSidebarNewChat()
+      this.restoreMainDraft?.()
     },
 
     handleChatSidebarNewChat() {

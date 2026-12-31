@@ -10,8 +10,9 @@ import { getAiConversations } from '@/services/api.js'
 export const FIRM_SIDE_PANES_MAX = 2
 
 export const firmLayoutData = () => ({
-  // 并排的对话：[{ key, conversationId, matter }]。conversationId 空 = 还没说第一句；
-  // matter 空 = 就是打开着的案件，否则是另一个案件 { id, name, title, sourceChannel }
+  // 并排的对话：[{ key, conversationId, matter, draft }]。conversationId 空 = 还没说第一句；
+  // matter 空 = 就是打开着的案件，否则是另一个案件 { id, name, title, sourceChannel }；
+  // draft = 换案件时带过来、还没放回输入框的话
   firmPanes: [],
   firmDropPane: null, // 正把文件拖到哪一条上
   firmFilesOpen: false, // 开着文件标签时，点「文件」回到清单
@@ -76,10 +77,10 @@ export const firmLayoutMethods = {
   openChats() {
     return [this.$refs?.chatInterface, ...this.firmPanes.filter(pane => !pane.matter).map(pane => this.firmPaneChat(pane))].filter(Boolean)
   },
-  addFirmPane(conversationId = null, matter = null) {
+  addFirmPane(conversationId = null, matter = null, draft = null) {
     if (!this.firmCanSplit) return
     this._firmPaneSeq = (this._firmPaneSeq || 0) + 1
-    this.firmPanes.push({ key: this._firmPaneSeq, conversationId: conversationId || null, matter })
+    this.firmPanes.push({ key: this._firmPaneSeq, conversationId: conversationId || null, matter, draft })
     this.$nextTick(() => {
       this.triggerWorkbenchResize()
       // 窄窗口里整排横着滚：新开的那格要看得见
@@ -105,7 +106,7 @@ export const firmLayoutMethods = {
     this.$nextTick(() => this.triggerWorkbenchResize())
   },
   closeFirmPane(pane) {
-    if (!this.firmPaneChat(pane)?.unsentText?.()) return this.dropFirmPane(pane)
+    if (!this.firmPaneChat(pane)?.unsentText?.() && !pane.draft) return this.dropFirmPane(pane)
     uni.showModal({
       title: this.$t('workbench.firm.closePaneTitle'),
       content: this.$t('workbench.firm.closePaneText'),
@@ -144,10 +145,13 @@ export const firmLayoutMethods = {
   },
   firmPaneLinks(pane) { return pane.matter ? [{ key: 'matter', label: this.$t('workbench.firm.goMatter') }] : [] },
   /** 换到这一格的案件，这条对话放到中间；带着文件就一起打开 */
-  goFirmPaneMatter(pane, fileId = null) {
+  async goFirmPaneMatter(pane, fileId = null) {
     const chat = pane.conversationId ? `&conversationId=${encodeURIComponent(pane.conversationId)}` : '&newChat=1'
     const file = fileId == null ? '' : `&openFileId=${encodeURIComponent(fileId)}`
-    return this.leaveWorkbench(`/pages/project-overview/project-overview?id=${pane.matter.id}&mode=firm${chat}${file}`)
+    this._paneToMain = pane
+    try {
+      return await this.leaveWorkbench(`/pages/project-overview/project-overview?id=${pane.matter.id}&mode=firm${chat}${file}`)
+    } finally { this._paneToMain = null }
   },
   onFirmPaneMessage(pane, action) {
     if (!pane.matter) return this.handleChatInterfaceAction(action)

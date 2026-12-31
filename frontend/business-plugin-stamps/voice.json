@@ -197,7 +197,7 @@
     "dea8ccf9340e4068dd17da6265202c440653c38161f5e611d6dc54ce78ee390e  frontend/src/locales/zh-CN/meeting.js",
     "93f9387e478b9ef9c0a0e4af69370ca398fc943563cc77859bde87f490689e17  frontend/src/locales/zh-CN/onboarding.js",
     "7463a694db8891adef15f53b4829ea3f2cb56b5738806c0d3253b4291dc812c6  frontend/src/locales/zh-CN/panels.js",
-    "d5c471c924b70c560b60769b2015566486bdf8efc8bcf560340f644bac8e4681  frontend/src/locales/zh-CN/workbench.js",
+    "f5f3349716ccb65580a2f536d7d54ce9b6139a13f5bf09e323827c38994e74c6  frontend/src/locales/zh-CN/workbench.js",
     "d3fb1e8ff4f51cb636231580a202240edef49ffa89aad306cc511a78d79e4207  frontend/src/locales/zh-TW/account.js",
     "8cdac87e0fe708d9f3936cd3d495ede2b00a57479e9562d3d3f36e9822110a6d  frontend/src/locales/zh-TW/accountPassword.js",
     "28eb4cff855eea4ec4811c14248b7931364aaa690ec5c782d97e38474acfced9  frontend/src/locales/zh-TW/admin.js",
@@ -238,10 +238,10 @@
   },
   "outputs": [
     "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/voice/web/assets/index-B0ekNl3o.css",
-    "2406947c2549fe719013d380a483fb5310887117f0356843df125ff98a897ff2  official-plugins/voice/web/assets/index-CddzkTw0.js",
-    "88ae792bef0e540d93383246b72e2ca209ce58bbf4435b60800a98946bc33c34  official-plugins/voice/web/assets/pages-panel.Bg_ajvpc.js",
+    "9abd1b0ec4c0615c3d28db495db4c1260e9ca8129e5e5495d86d81bd1cb1c80a  official-plugins/voice/web/assets/index-iuhnbWj6.js",
+    "9792d4b3238e55a8be38d1f2d22a8856e1262a084583393f4f57a7204569fd21  official-plugins/voice/web/assets/pages-panel.DsKPeOjs.js",
     "f0184d41cd8655f5f5d399aef6b9beeba8296b043c46757c386a1abd94999202  official-plugins/voice/web/assets/panel-BpCXEBd7.css",
     "f018971312b7d872b368202f6fa190567df9aaf1bc2906317fb6e834037a46bd  official-plugins/voice/web/assets/uni.96623763.css",
-    "8c15fc32e5d05d7c281d660374267d085ab52df96780a04571a3628431c1467e  official-plugins/voice/web/index.html"
+    "4a619b12474ca1968dd3a1dd1c1b27bb8832e0a3664797b2b5f37dde99e75d57  official-plugins/voice/web/index.html"
   ]
 }

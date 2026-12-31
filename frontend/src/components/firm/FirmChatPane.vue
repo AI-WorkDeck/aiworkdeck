@@ -23,6 +23,7 @@ import ChatInterface from '@/components/ChatInterface.vue'
 import AwdLoadingBlock from '@/components/AwdLoadingBlock.vue'
 import { getAiHistory } from '@/services/api.js'
 import { withinOpeningLimit } from '@/pages/project-overview/chatOpening.js'
+import { putDraftBack } from '@/pages/project-overview/matterHandover.js'
 
 export default {
   name: 'FirmChatPane',
@@ -32,8 +33,10 @@ export default {
     projectId: { type: String, required: true },
     conversationId: { type: String, default: null },
     title: { type: String, default: '' },
+    // 换案件时带过来的、没发出去的话；放回输入框后报 draft-back
+    draft: { type: Object, default: null },
   },
-  emits: ['conversation'],
+  emits: ['conversation', 'draft-back'],
   // 里面的 ChatInterface 一建好就会报一次「没有对话」；要恢复的这条先占住，别被它冲掉
   data() { return { restoring: !!this.conversationId, failed: false } },
   watch: {
@@ -42,12 +45,13 @@ export default {
   mounted() {
     this._alive = true
     if (this.conversationId) this.load(this.conversationId)
-    else this.$nextTick(() => this.$refs.chat?.focusComposer())
+    else this.$nextTick(() => (this.draft ? this.restoreDraft(null) : this.$refs.chat?.focusComposer()))
   },
   beforeUnmount() { this._alive = false; this._opening?.abort() },
   methods: {
     chat() { return this.$refs.chat || null },
     changed(id) { if ((id || null) !== this.conversationId && !this.restoring) this.$emit('conversation', id || null) },
+    restoreDraft(id) { if (this.draft && putDraftBack(this.$refs.chat, id, this.draft)) this.$emit('draft-back') },
     async load(id) {
       // 上一次的请求一起断开：同一地址的请求还挂着时，浏览器会让重试的那次排在它后面
       this._opening?.abort()
@@ -59,6 +63,7 @@ export default {
         if (!this._alive || ticket !== this._opening) return
         this.$refs.chat.loadMessages(id, page)
         this.$refs.chat.loadConversationMetadata(id)
+        if (this.draft) this.$nextTick(() => this.restoreDraft(id))
       } catch (error) {
         if (!this._alive || ticket !== this._opening) return
         console.error('Load chat failed', error)

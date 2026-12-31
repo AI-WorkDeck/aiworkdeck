@@ -6493,6 +6493,8 @@ export default {
       focusComposer,
       // 还没发出去的字：输入框里的，或停在同意卡那里的
       unsentText: () => blockedWords() || (richInput.value ? String(richInput.value.innerText || '').trim() : ''),
+      // 这一条里新加的附件；上一轮带过来的不算
+      draftFiles: () => contextFiles.value.filter((f) => !carriedFileIds.value.includes(String(f.id))).map((f) => ({ ...f })),
       addContextNotice: (notice, conversationId) => {
         if (!conversationId || conversationId === currentConversationId.value) addContextNotice(notice)
       },

@@ -205,7 +205,7 @@ test('别的案件的对话并排开着：标题、只读看它自己的，不�
   assert.equal(page.firmPaneReadOnly(pane), 'wechat')
   assert.deepEqual(reloaded, ['9'])
   page.splitFirmPane(pane)
-  assert.deepEqual({ ...page.firmPanes[1], key: 0 }, { key: 0, conversationId: null, matter: { id: '9', name: '南桥', title: '', sourceChannel: null } })
+  assert.deepEqual({ ...page.firmPanes[1], key: 0 }, { key: 0, conversationId: null, matter: { id: '9', name: '南桥', title: '', sourceChannel: null }, draft: null })
   page.firmPanes.pop()
   page.openFirmBeside({ ...other, conversationId: 'same', projectId: '3' })
   assert.equal(page.firmPanes[1].matter, null, '同一个案件的不算别的案件')
