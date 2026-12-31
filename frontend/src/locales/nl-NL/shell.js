@@ -10,6 +10,7 @@ export default {
   "updatePreparingVerify": "Update voorbereiden: handtekening controleren (duurt meestal enkele minuten)…",
   "updateRestart": "Herstart om bij te werken",
   "updateRestarting": "Opslaan en voorbereiden op herstart…",
+  "updateWaitFiles": "Er worden bestanden verwerkt. Werk bij zodra dit klaar is.",
   "updateDownloading": "Update wordt gedownload",
   "updateProgress": "Update wordt gedownload {percent}%",
   "updateFailed": "Update onvolledig",

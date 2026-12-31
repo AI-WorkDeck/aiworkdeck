@@ -10,6 +10,7 @@ export default {
   "updatePreparingVerify": "अपडेट तैयार किया जा रहा है: हस्ताक्षर सत्यापित हो रहा है (आमतौर पर कुछ मिनट लगते हैं)…",
   "updateRestart": "अपडेट के लिए पुनः प्रारंभ करें",
   "updateRestarting": "सेव कर पुनः प्रारंभ की तैयारी हो रही है…",
+  "updateWaitFiles": "फ़ाइलें प्रोसेस हो रही हैं। पूरा होने के बाद अपडेट करें।",
   "updateDownloading": "अपडेट डाउनलोड हो रहा है",
   "updateProgress": "अपडेट डाउनलोड हो रहा है {percent}%",
   "updateFailed": "अपडेट अधूरा है",
