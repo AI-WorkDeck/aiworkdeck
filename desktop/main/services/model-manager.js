@@ -215,7 +215,7 @@ function reasonText(r) {
     // leftover：下载进程自己退出了，但它启动的进程（同一进程组）停不掉
     if (r.leftover) {
       const what = r.cause ? reasonText(r.cause) : (r.detail || t({ zh: '下载进程已结束', en: 'the download process finished' }))
-      return `${what}${t({ zh: '；下载进程退出后，它启动的进程停止后仍未退出', en: '; processes it started did not exit after they were stopped' })}`
+      return `${what}${t({ zh: '；但它启动的进程在尝试停止后仍未退出', en: '; processes it started did not exit after the stop attempt' })}`
     }
     return `${reasonText(r.cause)}${t({ zh: '；停止后下载进程仍未退出', en: '; the download process did not exit after it was stopped' })}`
   }

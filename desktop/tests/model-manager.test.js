@@ -821,6 +821,9 @@ test('#3167 slow-source reasons in the error are in the app language (zh and en)
 // (that is why the taskkill test once timed out in a full run, dev-board#3167 r4).
 async function stallOnceReady(mm, readyFile, stallMs = 50) {
   await waitFor(() => fs.existsSync(readyFile), 8000)
+  // only the current source stalls; the next one gets its normal timer back, so a slow node start is not taken for a stall
+  const spawnSpec = mm.spawnSpecOverride
+  mm.spawnSpecOverride = (...args) => { mm.stallMs = 1e9; mm.spawnSpecOverride = spawnSpec; return spawnSpec(...args) }
   mm.stallMs = stallMs
 }
 const linesOf = (file) => { try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) } catch (e) { return [] } }
