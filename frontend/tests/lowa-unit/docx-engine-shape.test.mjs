@@ -252,6 +252,18 @@ test('an AI read does not cost a paragraph end added and deleted again its inser
     for (const i of [0, 1, 2]) assert.match(endOf(back, i), /^<w:rPr><w:ins [^>]*"甲"[^>]*\/><w:del [^>]*\/><\/w:rPr>$/, 'paragraph ' + i)
     assert.equal(endOf(back, 3), '')
   })
+  test('whitespace before the text a bookmark follows costs no time', async () => {
+    // Each space could be read one way or another before the text says it is no opening: 32 of them took seconds.
+    const late = x => {
+      const mark = x.match(/<w:bookmarkStart [^>]*w:name="(_awdend_[^"]*)"\/><w:bookmarkEnd [^>]*\/>/)
+      const rest = dropped(x).replace(mark[0], ''), next = rest.indexOf('<w:p>', rest.indexOf('</w:p>'))
+      const run = rest.indexOf('</w:r>', next) + '</w:r>'.length
+      return rest.slice(0, run) + mark[0].replace(mark[1], mark[1] + '_副本_1') + rest.slice(run)
+    }
+    const started = Date.now()
+    await through(p(again(1, '先加后删'), end(51)) + p(' '.repeat(32) + t('原有')), late)
+    assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`)
+  })
 }
 
 test('the end of a paragraph goes before section properties, empty ones too', async () => {
