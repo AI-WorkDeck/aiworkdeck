@@ -3,6 +3,8 @@
 
 export default {
   invalidDocxSave: "Penyimpanan gagal. File sebelumnya tidak berubah. Biarkan dokumen tetap terbuka. Batalkan beberapa perubahan terakhir satu per satu dan coba simpan setelah setiap langkah hingga berhasil.",
+  invalidDocxNoCopy: "{reason} Teks yang baru Anda ketik belum tersimpan di file. Salin dahulu dan simpan di tempat lain.",
+  invalidDocxCopied: "{reason} Pilih “{action}” untuk menyimpan file terpisah yang berisi teks yang baru Anda ketik.",
   invalidDocxLink: "Penyimpanan gagal: file sebelumnya tidak berubah dan perubahan Anda belum tersimpan. Penyebabnya adalah tautan “{link}” di paragraf “{paragraph}”. Tautan itu diawali nomor halaman (atau teks otomatis lain) yang langsung diikuti tanda catatan, gambar, atau rumus. Ketik satu spasi setelah nomor halaman di dalam tautan, lalu simpan lagi. Jika belum berhasil, matikan “Rekam perubahan” sebelum mengetik spasi.",
   officeToolNames: {
     "deadline_compute": "Hitung tenggat",

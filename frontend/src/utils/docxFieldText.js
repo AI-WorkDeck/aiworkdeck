@@ -100,12 +100,15 @@ export function holdFieldText(xml, name, sequences) {
 }
 
 const CODES = /(<w:(?:instrText|delInstrText)\b[^>]*>)([^<]*)|(<w:fldSimple\b[^>]*?\sw:instr=")([^"]*)/g
-export function releaseFieldText(xml) {
+/** `unreadable` gets a code that cannot be read back, its kind and the error, and returns what to write; without it that throws. */
+export function releaseFieldText(xml, unreadable = (code, kind, error) => { throw error }) {
   if (hasNameMark(xml)) xml = xml.replace(CODES, (all, tag = '', code = '', simple = '', instruction = '') => tag + simple + releaseNames(code + instruction))
   return xml.replace(/(<w:fldSimple\b[^>]*?\sw:instr="\s*)ADDIN awd /g, '$1').replace(/<w:(instrText|delInstrText)\b([^>]*)>(\s*)ADDIN awd([xw]?) ([^<]*)<\/w:\1>((?:(?!<w:(?:fldChar|instrText|delInstrText)\b)[\s\S])*?<w:fldChar\b[^>]*?w:fldCharType="separate"[^>]*?(?:\/>|><\/w:fldChar>))?/g, (all, element, attributes, space, kind, data, rest = '') => {
     if (!kind) return `<w:${element}${attributes}>${space}${data}</w:${element}>${rest}`
     const deleted = element === 'delInstrText'
-    const own = decode(data.trim())
+    let read
+    try { read = decode(data.trim()) } catch (error) { return `<w:${element}${attributes}>${space}${unreadable(data, kind, error)}</w:${element}>${rest}` }
+    const own = read
       .replace(/(<\/?w:)(?:t|delText)(?=[\s/>])/g, deleted ? '$1delText' : '$1t')
       .replace(/(<\/?w:)(?:instrText|delInstrText)(?=[\s/>])/g, deleted ? '$1delInstrText' : '$1instrText')
       // Writer has numbered its bookmarks anew: keep clear of those.
@@ -115,13 +118,20 @@ export function releaseFieldText(xml) {
   })
 }
 
-async function rewriteParts(zip, bytes, rewrite) {
+/** For a copy when releaseFields fails: a code that cannot be read back is left out, and the words the field shows stay. Throws when words were in the code. */
+export function withoutFieldMarks(xml) {
+  const plain = releaseFieldText(xml, (code, kind, error) => { if (kind === 'w') throw error; return 'ADDIN' })
+  return plain.replace(CODES, (all, tag = '', code = '', simple = '', instruction = '') => tag + simple + (code + instruction).replace(/ADDIN\s+awd([xw]?)[^<"]*/g, (all, kind) => { if (kind === 'w') throw Error('Words in a code that cannot be read'); return 'ADDIN' }))
+}
+
+async function rewriteParts(zip, bytes, rewrite, names) {
   let changed = false
   for (const entry of Object.values(zip.files)) {
     if (!PARTS.test(entry.name)) continue
     const xml = await entry.async('string'), next = rewrite(xml, entry.name)
     if (next === xml) continue
     zip.file(entry.name, next)
+    names?.add(entry.name)
     changed = true
   }
   return changed ? zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }) : bytes
@@ -143,14 +153,14 @@ export async function holdFields(bytes, opening = {}) {
   }
 }
 
-/** The exported bytes without our marks, `opened` being what readDocxBaseline knows of the opened file; `zip` is their opened package and is brought along. Throws when a code cannot be read back or a mark is left. */
-export function releaseFields(zip, bytes, opened) {
+/** The exported bytes without our marks, `opened` being what readDocxBaseline knows of the opened file; `zip` is their opened package and is brought along, `rewritten` gets the names of the parts that changed. Throws when a code cannot be read back or a mark is left. */
+export function releaseFields(zip, bytes, opened, rewritten) {
   return rewriteParts(zip, bytes, (xml, name) => {
     const own = restoreNumberings(restoreEntries(releaseFieldText(isHeaderPart(name) ? restoreHeaderWraps(xml, opened) : xml), name, opened), name, opened)
     if (hasNameMark(own) && [...own.matchAll(CODES)].some(([code]) => hasNameMark(code))) throw Error('A name mark is left')
     if (/<w:(?:instrText|delInstrText)\b[^>]*>[^<]*ADDIN\s+awd|\sw:instr="[^"]*ADDIN\s+awd/.test(own)) throw Error('A field mark is left')
     return own
-  })
+  }, rewritten)
 }
 
 // The same Writer defect in every other form (dev-board#3118). The field that
