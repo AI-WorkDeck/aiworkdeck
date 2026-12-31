@@ -11,7 +11,7 @@
 
    ```bash
    echo '8e27a5ce1154b998936699bb5dcac3a0ff45510b0bdedcfe7fed0aa492ad1d3e  /usr/local/sbin/awd-offsite-backup-alert.py' | sha256sum -c -
-   stat -c '%a %U:%G' /usr/local/sbin/awd-offsite-backup-alert.py      # 应为 755 root:root，不是就停下
+   stat -c '%a %U:%G' /usr/local/sbin/awd-offsite-backup-alert.py      # 应为 750 root:root，不是就停下
    ```
 
 2. 留一份原文件。`-n` 不覆盖已有的，核对通过才往下做。
@@ -25,15 +25,15 @@
 
    ```bash
    echo 'a5b6b320b93ecb1fa5e36ecbf36d627be6b73a780610fd6910cd4b0315eea425  /root/awd-offsite-backup-alert.py.new' | sha256sum -c - &&
-   install -m 755 -o root -g root /root/awd-offsite-backup-alert.py.new /usr/local/sbin/awd-offsite-backup-alert.py.tmp &&
+   install -m 750 -o root -g root /root/awd-offsite-backup-alert.py.new /usr/local/sbin/awd-offsite-backup-alert.py.tmp &&
    mv /usr/local/sbin/awd-offsite-backup-alert.py.tmp /usr/local/sbin/awd-offsite-backup-alert.py
    ```
 
-4. 核对换上的文件，再试跑一遍。试跑**不发任何东西**：先把两个发送函数换成只打印的空函数，再跑完整个脚本，证明 `site-probe.py` 能加载、配置能读、正文能拼出来。它不打印配置。
+4. 核对换上的文件，再试跑一遍。试跑**不发任何东西**：先把两个发送函数换成只打印的空函数，再跑完整个脚本，证明 `site-probe.py` 能加载、配置能读、正文能拼出来。它不打印配置。`-B` 不能省，否则会在 `/usr/local/sbin/` 下多建一个缓存目录。
 
    ```bash
    echo 'a5b6b320b93ecb1fa5e36ecbf36d627be6b73a780610fd6910cd4b0315eea425  /usr/local/sbin/awd-offsite-backup-alert.py' | sha256sum -c - &&
-   python3 -I - <<'PY'
+   python3 -I -B - <<'PY'
    import sys
    path = "/usr/local/sbin/awd-offsite-backup-alert.py"
    code = open(path, encoding="utf-8").read()
@@ -63,7 +63,7 @@
 
 ```bash
 echo '8e27a5ce1154b998936699bb5dcac3a0ff45510b0bdedcfe7fed0aa492ad1d3e  /root/awd-offsite-backup-alert.py.before-2940' | sha256sum -c - &&
-install -m 755 -o root -g root /root/awd-offsite-backup-alert.py.before-2940 /usr/local/sbin/awd-offsite-backup-alert.py.tmp &&
+install -m 750 -o root -g root /root/awd-offsite-backup-alert.py.before-2940 /usr/local/sbin/awd-offsite-backup-alert.py.tmp &&
 mv /usr/local/sbin/awd-offsite-backup-alert.py.tmp /usr/local/sbin/awd-offsite-backup-alert.py &&
 echo '8e27a5ce1154b998936699bb5dcac3a0ff45510b0bdedcfe7fed0aa492ad1d3e  /usr/local/sbin/awd-offsite-backup-alert.py' | sha256sum -c -
 ```
