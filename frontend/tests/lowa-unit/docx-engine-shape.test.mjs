@@ -393,3 +393,30 @@ test('a file with thousands of copies of _GoBack is opened without delay', async
   assert.equal((await read(bytes)).match(/<w:bookmarkStart/g).length, 1)
   assert.ok(Date.now() - from < 5000)
 })
+
+// The open-time baseline (dev-board#2775) is put back like a save; when that fails the file still opens, without it.
+async function opening(file, baseline, marks) {
+  const relay = withEngineShape({ dispose() {}, async executeCommand(action) {
+    return action === 'load_document' ? { success: true, via: 'file', baselineBytes: await baseline(), baselineRevisionMarks: marks } : { success: true }
+  } })
+  return relay.executeCommand('load_document', { bytes: file })
+}
+
+test('a baseline whose parts cannot be read back is dropped, and the file opens', async () => {
+  const file = await docx(p(`<w:ins ${by()}>${t('加')}<w:del ${by('甲', 2)}>${dt('删')}</w:del></w:ins>`))
+  const { bytes: opened } = await shapeForEngine(file)
+  const res = await opening(file, async () => new Uint8Array([...opened, 0]), [])
+  assert.equal(res.success, true)
+  assert.equal(res.baselineBytes, undefined)
+  assert.equal(res.baselineError, 'baseline restore failed')
+  assert.equal('baselineRevisionMarks' in res, false)
+})
+
+test('a baseline that putting back would break is dropped, and the file opens', async () => {
+  const file = await docx(p(t('一'))), made = body => () => write(file, () => body)
+  const good = await opening(file, made(LEFT_OUT('')), change('甲'))
+  assert.match(await read(good.baselineBytes), /<w:ins [^>]*甲"><w:r>/)
+  assert.equal(good.baselineError, undefined)
+  const bad = await opening(file, made(LEFT_OUT('<w:r><w:t>尾\u2063</w:t></w:r>')), change('甲\u0001'))
+  assert.deepEqual([bad.success, bad.baselineBytes, bad.baselineError], [true, undefined, 'DOCX_INVALID_XML'])
+})

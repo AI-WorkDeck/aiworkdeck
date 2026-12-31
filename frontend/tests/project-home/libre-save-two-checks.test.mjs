@@ -510,3 +510,30 @@ test('all 20 languages name the copy wherever the text says where the edits are'
     assert.ok(m.copyCloseTitle && m.copyOnlyLeave, locale)
   }
 })
+
+// The buttons the save bar shows when nothing is being saved (the template's v-if chain).
+function barButtons(vm) {
+  const out = []
+  if (vm.statusKey === 'saveFailed' || vm.statusKey === 'movedSaveFailed') out.push('retry')
+  if (vm.statusKey === 'movedSaveFailed') out.push('saveCopyAs')
+  if (vm.diskConflictNotKept && vm.statusKey !== 'movedSaveFailed') out.push('saveCopyAs')
+  if (vm.invalidDocxCopied && vm.localSaveReason === 'DOCX_INVALID_XML') out.push('saveCopy')
+  return out
+}
+
+test('a refused save, then a file check that kept a copy: the bar offers that copy only, not "Save as…" as well', async () => {
+  const { vm } = makeVm({ exportXml: () => GOOD, upload: refused })
+  assert.equal(await vm.saveDocument(), false)
+  assert.deepEqual(barButtons(vm), ['retry', 'saveCopyAs'])
+  vm.noteInvalidDocxSave(null, await docx(GOOD))
+  assert.deepEqual(barButtons(vm), ['retry', 'saveCopy'])
+  assert.deepEqual(prompts(vm), [options.computed.localContentSaveText.call(vm)], 'one prompt')
+})
+
+test('a save kept in a copy clears an earlier save\'s prompt, as a save to the file itself does', async () => {
+  const { vm } = makeVm({ exportXml: () => GOOD, upload: copied })
+  Object.assign(vm, { officeLossWaiting: true, officeRecoveryError: 'earlier', invalidDocxCopied: true, _invalidDocxCopy: { bytes: new Uint8Array(1) } })
+  assert.equal(await vm.saveDocument(), false)
+  assert.deepEqual([vm.officeLossWaiting, vm.officeRecoveryError, vm.invalidDocxCopied, vm._invalidDocxCopy], [false, '', false, null])
+  assert.deepEqual(prompts(vm), ['editor.textLoss.copySaved'])
+})
