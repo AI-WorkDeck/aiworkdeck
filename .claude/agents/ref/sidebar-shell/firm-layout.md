@@ -1,0 +1,38 @@
+# 第三种布局「事务所」
+
+> 从 `.claude/agents/sidebar-shell.md` 的索引进入。
+
+## 事务所布局（dev-board#3182）
+
+`viewMode: 'firm'`，与 `chat`、`ide` 并列。左栏上半是助理、下半是案件，案件下是它的对话；中间是对话，最多并排三条；右侧是文件清单或打开的文件。主屏沿用对话布局那一套（`isChatMode` 在 `firm` 下也为真），只有左栏和下面列出的几处不同。对外名字只写在 `workbench.firm.mode`。
+
+| 文件 | 管什么 |
+|---|---|
+| `pages/project-overview/firmLayout.js` | 页面这一侧：并排的对话、右侧文件、默认布局、老用户提示。照 `headerFold.js` 展开进页面 |
+| `pages/project-overview/chatMode.js` | 布局取值、`resolveLayoutDefault`、`resolveInitialViewMode` |
+| `components/firm/FirmSidebar.vue`、`firmModel.js` | 左栏。状态、排序、搜索、展开都是 `firmModel.js` 里的纯函数 |
+| `components/firm/FirmChatPane.vue` | 并排的一格：自己的 `ChatInterface`，自己取历史 |
+| `components/firm/FirmStart.vue`、`FirmFiles.vue` | 空对话里选案件；右侧文件清单 |
+| `components/AwdFold.vue` | 展开收起的动效，减少动效时直接切换 |
+
+### 默认布局
+- 新用户默认事务所，用过的人仍是工作台并只提示一次。判断只做一次，存 `awd_layout_default`；`USED_BEFORE_KEYS` 里任何一样有值就算用过。
+- 事务所要先有随手工作区。建不成时退回工作台并打开欢迎页，不留空屏。
+- 客户视角没有布局切换，恒为工作台。
+- **会开工作台页面的浏览器测试，全新存储会落进事务所**：走工作台的测试要先写 `awd_layout_default = 'ide'` 和 `awd_firm_nudged = '1'`（后者不写，提示条会盖住画面）。
+
+### 红线
+- 切布局、点助理都只换显示，`ChatInterface` 和编辑器不卸载，进行中的一轮照跑。
+- 来自某条对话的动作（打开文件、插入、拖文件）送回开着它的那一格，走 `chatPaneFor(conversationId)`，不要直接用 `$refs.chatInterface`。
+- 软件替用户发话一律走 `sendToChat` / `resolveChatInterface`，它会先从助理页回到案件对话；绕开它，话会发进被盖住的对话。
+- 换对话没打开时不发送，主对话与并排的格子都是。规则见 `ref/ai-chat/chat-ui-input.md`。
+- 助理自己的工作区（`projectType: 'ASSISTANT'`）绝不出现在案件里。助理只在桌面端有。
+- 透传给 `ChatInterface` 的事件不写进 `FirmChatPane` 的 `emits`，写了就到不了页面。
+
+### 数据
+- 左栏平时每 6 拍取一次 `GET /api/ai/conversations/recent`（各案件最近几条和总数），中间几拍只取正在看的、点开了全部的、正在回答的案件。窗口看不见时不取。
+- 「未读」只存在本机（`awd_firm_seen`）。第一次用时把以前的对话都当看过。
+- 其余本机记录：`awd_firm_open_matters`、`awd_firm_assistant_height`、`awd_firm_ai_entry_hidden`。
+
+### 验证
+`node --test tests/firm/*.test.mjs tests/project-home/chat-mode.test.mjs tests/project-home/chat-opening.test.mjs`、`npm run check:nav`、`npm run check:emits`。改左栏或并排时，浅色、深色、窄窗口各看一遍真界面。

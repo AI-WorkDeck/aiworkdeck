@@ -50,6 +50,7 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 - `collab-entry.md`：协作 chip、「加人」两条轨、邀请话术、`dd-client` 标签、客户门户导航流。红线：话术里的每一步都要指向收件人真看得见的入口；客户端构建的页面是独立一套；改 `pages.json` 的规则见本文件「页面路由」。
 - `feedback-entry.md`：反馈入口。红线：全局不再有浮球；不按 `isClientView` 收起。
 - `welcome-and-chat-mode.md`：无项目态与 `hasProject`、欢迎标签、侧栏缺省、对话 / 工作台双模式、随手工作区与转存、欢迎页模型选择。红线：有没有项目只看 `hasProject`；打开前先 `flushBeforeLeaving()`；转存是复制、保留原件，空选区与保存中禁止提交；弹窗里的复选框用 `<component :is="'input'">`；示例合同要等执行器里有这份文件再发送；示例文件从不自动删，不按名称或内容去认；改示例文案要用真模型重跑。
+- `firm-layout.md`：第三种布局「事务所」（助理＋案件左栏、并排对话、右侧文件）、新用户默认布局。红线：切布局和点助理都不卸载对话与编辑器；来自某条对话的动作走 `chatPaneFor()`；软件发话走 `sendToChat`；助理工作区不当案件；走工作台的浏览器测试要先写 `awd_layout_default = 'ide'`。
 
 **样式与平台**
 
