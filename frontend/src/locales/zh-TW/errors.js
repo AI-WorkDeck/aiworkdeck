@@ -30,6 +30,7 @@ export default {
   "streamInterruptedResumable": "回答中途中斷了，已收到的內容保留在上方。點「繼續」接著寫，或點「重試」重新產生。",
   "streamInterruptedTwice": "又中斷了。點「重試」重新產生整個回答。",
   "serverError": "服務出了點問題，這次操作沒有完成。請稍後重試；如果反覆發生，請點「回饋」告訴我們。",
+  "requestOutcomeUncertain": "這次請求可能已經處理過，重試可能會再計一次費。系統沒有自動重發，請自行決定是否重試。",
   "conflict": "內容在別處被修改過，或上一個操作還沒結束。請重新整理後再試。",
   "fileTooLarge": "檔案太大，超過了上限 {limit}。請壓縮或拆分後再上傳。",
   "fileUnreadable": "這個檔案無法開啟，可能已損毀或設有密碼。請用原程式另存一份再試。",
