@@ -205,6 +205,7 @@ export default {
     "conflictMark": "未保存：他の場所で変更済み",
     "saveAgain": "もう一度保存",
     "leaveTitle": "保存されていない案件情報があります",
+    "docsTitle": "保存されていない文書があります",
     "leaveBody": "{fields}が保存されていません。保存せずに離れると、これらの変更は失われます。",
     "stay": "ここに留まる",
     "discardLeave": "保存せずに離れる",

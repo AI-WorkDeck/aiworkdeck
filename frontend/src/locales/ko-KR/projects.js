@@ -205,6 +205,7 @@ export default {
     "conflictMark": "저장 안 됨: 다른 곳에서 변경됨",
     "saveAgain": "다시 저장",
     "leaveTitle": "저장되지 않은 사건 정보가 있습니다",
+    "docsTitle": "저장되지 않은 문서가 있습니다",
     "leaveBody": "저장되지 않음: {fields}. 저장하지 않고 나가면 이 변경 내용은 사라집니다.",
     "stay": "여기 머무르기",
     "discardLeave": "저장하지 않고 나가기",
