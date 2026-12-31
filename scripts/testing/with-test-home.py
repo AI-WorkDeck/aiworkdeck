@@ -116,6 +116,8 @@ def shared_browsers(root):
         java = os.path.join(os.environ["JAVA_HOME"], "bin", "java") if os.environ.get("JAVA_HOME") else "java"
         env = dict(os.environ, PLAYWRIGHT_BROWSERS_PATH=os.path.join(partial, "browsers"))
         env.pop("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", None)
+        # The azureedge.net hosts built into this Playwright version no longer answer reliably.
+        env.setdefault("PLAYWRIGHT_DOWNLOAD_HOST", "https://cdn.playwright.dev")
         log("downloading Playwright %s Chromium to %s" % (version, final))
         # The child inherits the lock: if we are killed, nobody else starts until it has finished.
         try:

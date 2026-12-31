@@ -20,6 +20,7 @@ const FAKE_JAVA = `#!/bin/sh
 echo "$@" >> "$FAKE_LOG"
 [ -n "$FAKE_FAIL" ] && exit 1
 mkdir -p "$PLAYWRIGHT_BROWSERS_PATH/chromium-1"
+[ -n "$FAKE_HANG" ] && { touch "$PLAYWRIGHT_BROWSERS_PATH/chromium-1/half"; echo $$ > "$FAKE_HANG"; exec sleep 60; }
 sleep 1
 touch "$PLAYWRIGHT_BROWSERS_PATH/chromium-1/INSTALLATION_COMPLETE"
 `
@@ -109,6 +110,22 @@ test('a leftover partial download is replaced, and a failed one is never publish
   fs.mkdirSync(path.join(s.browsers, lock.replace(/lock$/, 'partial'), 'browsers/chromium-9'), { recursive: true })
   const good = await run(s.env, 'sh', '-c', PRINT)
   assert.deepEqual(fs.readdirSync(good.out.trim().split('|')[3]), ['chromium-1'])
+})
+
+test('a download killed halfway is completed by the next run', { skip }, async t => {
+  const s = setup(t)
+  const pidFile = path.join(s.dir, 'java.pid')
+  const child = start({ ...s.env, FAKE_HANG: pidFile }, 'true')
+  await until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8').trim())
+  child.kill('SIGKILL')
+  process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 'SIGKILL')
+  await child.done
+  assert.ok(!fs.readdirSync(s.browsers).some(n => n.startsWith('java-')), 'half a download is never published')
+  const next = await run(s.env, 'sh', '-c', PRINT)
+  const folder = next.out.trim().split('|')[3]
+  assert.deepEqual(fs.readdirSync(path.join(folder, 'chromium-1')), ['INSTALLATION_COMPLETE'])
+  assert.equal(s.installs(), 2)
+  assert.ok(!fs.readdirSync(s.browsers).some(n => n.endsWith('.partial')))
 })
 
 test('without a shared folder no browser variable is set', { skip }, async t => {
