@@ -1,0 +1,75 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.service.mobile;
+
+import com.checkba.model.entity.CloudBackupDeletion;
+import com.checkba.service.task.SafetyRecordRetentionPostgresTest;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.*;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.util.*;
+
+import static com.checkba.model.entity.CloudBackupDeletion.Reason.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * The same deletions on PostgreSQL, where the database itself also notes a row that goes without a reason: the parent's
+ * check after each test then proves that no known way of deleting is without one.
+ */
+@EnabledIf("com.checkba.service.task.ProjectTaskServicePostgresTest#pgBinAvailable")
+class CloudBackupDeletionRecordPostgresTest extends CloudBackupDeletionRecordTest {
+    @DynamicPropertySource
+    static void postgres(DynamicPropertyRegistry registry) throws Exception { SafetyRecordRetentionPostgresTest.ownDatabase(registry, "backup_deletion"); }
+
+    @Autowired CloudBackupDeletionGuard guard;
+    @Autowired JdbcTemplate jdbc;
+
+    /** Every start installs it again. */
+    @BeforeEach void installed() {
+        guard.install(); guard.install();
+        assertEquals(2, jdbc.queryForObject("select count(*) from pg_trigger where tgname like '%\\_unexplained'", Integer.class));
+    }
+
+    private List<CloudBackupDeletion> of(String path) { return records.findAll().stream().filter(r -> path.equals(r.getStoragePath())).toList(); }
+
+    @Test void aRowThatGoesWithoutAReasonIsNotedAndTheDeletionStillWorks() throws Exception {
+        Desktop desktop = new Desktop(1);
+        String path = desktop.rows().get(0).getStoragePath();
+        assertEquals(1, jdbc.update("delete from mobile_file_backup where storage_path = ?", path));
+        var noted = of(path);
+        assertEquals(1, noted.size());
+        assertEquals(UNEXPLAINED, noted.get(0).getReason());
+        assertEquals(desktop.userId, noted.get(0).getUserId());
+        assertNull(noted.get(0).getCopyDeleteAfter(), "the copy stays");
+        records.deleteAll(noted);
+    }
+
+    @Test void aReasonLaterInTheSameTransactionIsEnough() throws Exception {
+        Desktop desktop = new Desktop(1);
+        String path = desktop.rows().get(0).getStoragePath();
+        new TransactionTemplate(manager).executeWithoutResult(status -> {
+            jdbc.update("delete from mobile_file_backup where storage_path = ?", path);
+            jdbc.update("insert into cloud_backup_deletion(user_id,storage_path,reason,created_at) values (?,?,'BACKUP_OFF',localtimestamp)", desktop.userId, path);
+        });
+        assertEquals(List.of(BACKUP_OFF), of(path).stream().map(CloudBackupDeletion::getReason).toList());
+    }
+
+    @Test void aRowThatNamesOtherBytesWithoutAReasonIsNoted() throws Exception {
+        Desktop desktop = new Desktop(1);
+        String path = desktop.rows().get(0).getStoragePath();
+        jdbc.update("update mobile_file_backup set storage_path = ? where storage_path = ?", path + "-other", path);
+        assertEquals(List.of(UNEXPLAINED), of(path).stream().map(CloudBackupDeletion::getReason).toList());
+        records.deleteAll(of(path));
+    }
+
+    @Test void whatAnOlderServerMarkedIsNotedAtTheNextStartOnce() throws Exception {
+        Desktop desktop = new Desktop(1);
+        String path = desktop.rows().get(0).getStoragePath();
+        jdbc.update("update mobile_file_backup set pending_deletion = true where storage_path = ?", path);
+        guard.install(); guard.install();
+        assertEquals(List.of(LEGACY), of(path).stream().map(CloudBackupDeletion::getReason).toList());
+    }
+}

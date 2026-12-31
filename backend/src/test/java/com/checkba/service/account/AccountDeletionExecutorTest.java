@@ -87,6 +87,7 @@ public class AccountDeletionExecutorTest {
     @Autowired @org.springframework.beans.factory.annotation.Qualifier("memoryEmbeddingStore")
     dev.langchain4j.store.embedding.EmbeddingStore<dev.langchain4j.data.segment.TextSegment> vectors;
     @Autowired PlatformTransactionManager transactionManager;
+    @Autowired com.checkba.service.mobile.CloudBackupCopyService backupCopies;
     @MockBean MobileBillingClient website;
     @MockBean LawFirmAuthority firms;
     @MockBean com.checkba.service.meeting.MeetingOssClient meetingUploads;
@@ -398,10 +399,29 @@ public class AccountDeletionExecutorTest {
         MobileFileBackup now = em.find(MobileFileBackup.class, id(late));
         assertTrue(now.isPendingDeletion());
         assertFalse(now.getPurgeAfter().isAfter(LocalDateTime.now()), "due now, not in thirty days");
+        assertEquals(1, jdbc.queryForObject("select count(*) from cloud_backup_deletion where user_id = ? and storage_path = ? and reason = 'ACCOUNT_CLOSED'",
+                Integer.class, p.id, now.getStoragePath()), "its second copy may go too (dev-board#3176)");
         assertEquals("RUNNING", only(p).getStatus());
         jdbc.update("delete from mobile_file_backup where user_id = ?", p.id);
         later();
         assertEquals("ONLINE_DONE", only(p).getStatus());
+    }
+
+    /** dev-board#3176: the second copy of the backups is in another bucket. */
+    @Test
+    void anAccountIsNotDoneWhileASecondCopyOfItsBackupsIsLeft() {
+        Person p = person();
+        var bucket = mock(com.checkba.service.mobile.BackupCopyStore.class);
+        when(bucket.of(p.id)).thenReturn(List.of(new com.checkba.service.mobile.BackupCopyStore.Copy(p.id, "mobile-backup/" + p.id + "/a", 1, Instant.now())));
+        ReflectionTestUtils.setField(backupCopies, "copies", bucket);
+        try {
+            deletion.deleteAccount(p.id, List.of());
+            later();
+            assertEquals("RUNNING", only(p).getStatus());
+            when(bucket.of(p.id)).thenReturn(List.of());
+            later();
+            assertEquals("ONLINE_DONE", only(p).getStatus());
+        } finally { ReflectionTestUtils.setField(backupCopies, "copies", null); }
     }
 
     @Test

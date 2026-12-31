@@ -301,6 +301,11 @@ systemctl start awd-health-check && journalctl -u awd-health-check -n 30
   桶绑自定义域名并配 https 证书；该域名写进该站全部隐私文件和品牌的 `sites.<id>.hosts.fileDownloads`，随桌面版发出；
   在测试桶实测 V4 签名、响应头覆盖与子用户权限；影子计量对直连失败后改经服务器的同一块会记两次，先改掉。
   `MOBILE_RELAY_OSS_DIRECT_REGION` 只写地域本身（`cn-beijing`），带 `oss-` 前缀会拒绝启动。已发布的旧版桌面端不认识这个接口，照旧经服务器下载。
+- 持久备份的第二份副本（dev-board#3176，`MOBILE_BACKUP_COPY_*`，默认全关，还没有哪台服务器打开）。放在另一个私有桶，键名和原件相同，只复制 `mobile-backup/`。
+  打开的次序：先把凭据表导出到数据库以外（整库恢复后要重放，这一步还没做）→ 建桶和两个子用户 → 在测试桶走通 → 开 `MOBILE_BACKUP_COPY_ENABLED`（清除和对账）→ 看过一轮对账 → 再开 `MOBILE_BACKUP_COPY_COPY_ENABLED`（复制）。只开复制会拒绝启动。
+  两个子用户权限分开：复制用的，原桶只读，副本桶只能写入和读取，不能删；清除用的，副本桶只能列出、读取、删除，碰不到原桶。和中转区那把也不能相同，同一把会拒绝启动。
+  日志里 `dev-board#3176` 开头的 ERROR 要看：对账有数字不为 0、复制或删除失败、一轮删了 100 份以上。
+  要停就先关复制，等副本清空再关清除；清除关掉以后，用户删除的文件副本会一直留着。
 - 存量本地 blob 无需搬迁：storagePath 以 `/` 开头的旧行走双读兼容，最迟 30 天被
   ACK/TTL 消化。
   （会话已 DB 落库，重启不掉浏览器登录态）

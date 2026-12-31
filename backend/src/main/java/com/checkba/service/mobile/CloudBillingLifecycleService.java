@@ -37,6 +37,7 @@ public class CloudBillingLifecycleService {
  @org.springframework.beans.factory.annotation.Autowired private MobileCalendarPushDeviceRepository pushDevices;
  @org.springframework.beans.factory.annotation.Autowired private MobileCalendarDeliveryRepository deliveries;
  @org.springframework.beans.factory.annotation.Autowired private MessageCenterNoticeRepository noticeRepository;
+ @org.springframework.beans.factory.annotation.Autowired(required=false) private CloudBackupDeletions backupDeletions;
  private final ObjectMapper json; private final TransactionTemplate tx;
  private final boolean local, cleanupEnabled;
  public CloudBillingLifecycleService(AccountBindingRepository bindings,UserRepository users,MobileBillingService billing,
@@ -103,9 +104,10 @@ public class CloudBillingLifecycleService {
      if(!Boolean.TRUE.equals(receipt.get("completed"))) {
       // Missing or cancelled claims retain the original bytes. An unresolved issued claim needs review.
       if(!Boolean.FALSE.equals(receipt.get("issued")) && !Boolean.TRUE.equals(receipt.get("cancelled")))resolved.set(false);
+      else if(backupDeletions!=null && item.locator()!=null)backupDeletions.withdrawn(user,item.locator(),current.getId());
       return;
      }
-     quota.storageChanging(user);delete(user,item,true);done.add(key);current.setCompletedItemsJson(write(done));jobs.save(current);
+     recordBackupDeletion(user,item,current.getId());quota.storageChanging(user);delete(user,item,true);done.add(key);current.setCompletedItemsJson(write(done));jobs.save(current);
     });
     if("project".equals(item.type()))projects.withProjectLock(new CloudProjectCleanupService.Target(user,item.id(),item.locator()),recovery);
     else if("user-memory".equals(item.type()))projects.withUserMemoryLock(user,recovery);
@@ -159,20 +161,28 @@ public class CloudBillingLifecycleService {
   });
   if("review".equals(job.getState())) return;
   for(Item item:items(job)) {
-   java.util.function.Supplier<Boolean> execution=()->tx.execute(s -> {
+   String itemKey=item.type()+":"+item.id();
+   Map<String,Object> claim=new HashMap<>();
+   // The permit and the reason commit before any byte goes: a crash in between leaves a file with a reason, never a gap without one.
+   java.util.function.Supplier<Boolean> permit=()->tx.execute(s -> {
     users.lockStorageOwner(user).orElseThrow();
     var current=jobs.findById(job.getId()).orElseThrow();
-    Set<String> completed=new LinkedHashSet<>();
-    try { if(current.getCompletedItemsJson()!=null) completed.addAll(json.readValue(current.getCompletedItemsJson(),new TypeReference<List<String>>(){})); }
-    catch(Exception invalid) { throw new IllegalStateException(invalid); }
-    String itemKey=item.type()+":"+item.id();
-    if(completed.contains(itemKey)) return true;
+    if(completed(current).contains(itemKey)) return true;
     if(projects.needsReview(user)) {current.setState("review");current.setReviewReason("ownership_requires_review");jobs.save(current);return false;}
-    Map<String,Object> claim=billing.cloudOperation(user,"cleanup-claim",Map.of("epoch",current.getEpoch(),"caseId",caseId,
-      "manifestHash",current.getManifestHash(),"itemCount",items(current).size(),"itemId",item.type()+":"+item.id(),"itemHash",hash(write(item))));
+    Map<String,Object> answer=billing.cloudOperation(user,"cleanup-claim",Map.of("epoch",current.getEpoch(),"caseId",caseId,
+      "manifestHash",current.getManifestHash(),"itemCount",items(current).size(),"itemId",itemKey,"itemHash",hash(write(item))));
+    if(!Boolean.TRUE.equals(answer.get("allowed")) && !Boolean.TRUE.equals(answer.get("completed"))) {current.setState("partial");jobs.save(current);return false;}
+    current.setEpoch(((Number)answer.get("epoch")).longValue());current.setState("deleting");jobs.saveAndFlush(current);
+    recordBackupDeletion(user,item,current.getId());
+    claim.putAll(answer);
+    return true;
+   });
+   java.util.function.Supplier<Boolean> removal=()->tx.execute(s -> {
+    users.lockStorageOwner(user).orElseThrow();
+    var current=jobs.findById(job.getId()).orElseThrow();
+    Set<String> completed=completed(current);
+    if(claim.isEmpty() || completed.contains(itemKey)) return true;
     boolean receiptOnly=Boolean.TRUE.equals(claim.get("completed"));
-    if(!Boolean.TRUE.equals(claim.get("allowed")) && !receiptOnly) {current.setState("partial");jobs.save(current);return false;}
-    current.setEpoch(((Number)claim.get("epoch")).longValue());current.setState("deleting");jobs.saveAndFlush(current);
     var owner=users.findById(user).orElseThrow();owner.setCloudBackupPaused(true);users.save(owner);
     assistantConsents.lockByUserId(user).ifPresent(c->{c.setRevision(c.getRevision()+1);assistantConsents.save(c);});
     if(!receiptOnly && (!(claim.get("expiresAt") instanceof String expires) || !Instant.parse(expires).isAfter(Instant.now())))
@@ -184,6 +194,7 @@ public class CloudBillingLifecycleService {
     completed.add(itemKey);current.setCompletedItemsJson(write(completed));jobs.save(current);
     return true;
    });
+   java.util.function.Supplier<Boolean> execution=()->Boolean.TRUE.equals(permit.get()) && Boolean.TRUE.equals(removal.get());
    boolean proceed;
    if("project".equals(item.type())) {
        java.util.concurrent.atomic.AtomicReference<Boolean> result=new java.util.concurrent.atomic.AtomicReference<>(false);
@@ -197,6 +208,17 @@ public class CloudBillingLifecycleService {
   }
   billing.cloudOperation(user,"cleanup-finish",Map.of("caseId",caseId,"epoch",jobs.findById(job.getId()).orElseThrow().getEpoch(),"manifestHash",job.getManifestHash(),"itemCount",items(job).size()));
   tx.executeWithoutResult(s->{var current=jobs.findById(job.getId()).orElseThrow();current.setState("complete");jobs.save(current);});
+ }
+ private Set<String> completed(CloudCleanupJob job) {
+  try {return job.getCompletedItemsJson()==null?new LinkedHashSet<>():new LinkedHashSet<>(json.readValue(job.getCompletedItemsJson(),new TypeReference<List<String>>(){}));}
+  catch(Exception invalid) {throw new IllegalStateException(invalid);}
+ }
+ private void recordBackupDeletion(Long user,Item item,String job) {
+  if(backupDeletions==null || item.locator()==null) return;
+  if("backup".equals(item.type())) backups.findById(item.id()).filter(row->user.equals(row.getUserId()) && item.locator().equals(row.getStoragePath()))
+    .ifPresent(row->backupDeletions.file(CloudBackupDeletion.Reason.BILLING_CLEANUP,row,job));
+  if("version".equals(item.type())) versions.findById(item.id()).filter(row->user.equals(row.getUserId()) && item.locator().equals(row.getStoragePath()))
+    .ifPresent(row->backupDeletions.parts(CloudBackupDeletion.Reason.BILLING_CLEANUP,List.of(row),job));
  }
  private void delete(Long user,Item item,boolean receiptOnly) {
   if(receiptOnly && item.locator()!=null && !java.util.Set.of("derived","project","user-memory").contains(item.type()) && blobs.exists(item.locator()))

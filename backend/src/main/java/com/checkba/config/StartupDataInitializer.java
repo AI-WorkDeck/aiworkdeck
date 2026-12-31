@@ -33,6 +33,10 @@ public class StartupDataInitializer implements SmartInitializingSingleton {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.extraction.ExtractionColumnTypeRepair extractionColumns;
 
+    /** dev-board#3176：没写原因就消失的云端备份，由数据库自己记一条。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.mobile.CloudBackupDeletionGuard backupDeletions;
+
     /** dev-board#3044：上次解压到一半被强行结束的，先清掉。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ExtractionStaging extractions;
@@ -56,6 +60,7 @@ public class StartupDataInitializer implements SmartInitializingSingleton {
         jobs.recoverOrphans();
         // 放在第一次 JPA 查询之后（Hibernate 建表/加列已完成）、接收请求之前；失败只记日志，不挡启动
         if (extractionColumns != null) extractionColumns.repair();
+        if (backupDeletions != null) backupDeletions.install();
         // 在文件夹对账和接收请求之前：留下的文件不能先被登记
         if (extractions != null) extractions.recover();
         // 内置插件安装和禁用状态读取先于加载；技能扫描需要已完整加载的插件目录。

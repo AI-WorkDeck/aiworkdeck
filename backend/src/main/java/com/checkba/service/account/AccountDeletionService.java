@@ -89,6 +89,8 @@ public class AccountDeletionService {
     private com.checkba.repository.MobileFileBackupRepository mobileBackups;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.service.mobile.MobileVersionObjectService versionObjects;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.mobile.CloudBackupDeletions backupDeletions;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.ChatSuggestionRepository chatSuggestions;
     /** dev-board#3049: which conversation a marked file came from. */
@@ -291,10 +293,13 @@ public class AccountDeletionService {
     /** 两条注销路共用：删本机属于这个人的数据，最后删账号行。调用方已锁住账号行。 */
     private Result deleteLocalData(Long userId, List<String> unrevoked, boolean registered, java.time.Instant closedAt) {
         deleteKeysConnectionsAndActivity(userId);
-        if (mobileBackups != null) for (var backup : mobileBackups.findByUserId(userId)) {
-            backup.purgeNow();mobileBackups.save(backup);
+        var closed = com.checkba.model.entity.CloudBackupDeletion.Reason.ACCOUNT_CLOSED;
+        if (mobileBackups != null) {
+            var backups = mobileBackups.findByUserId(userId);
+            for (var backup : backups) { backup.purgeNow();mobileBackups.save(backup); }
+            if (backupDeletions != null) { backupDeletions.files(closed, backups);backupDeletions.account(closed, userId); }
         }
-        if (versionObjects != null) versionObjects.revoke(userId);
+        if (versionObjects != null) versionObjects.revoke(userId, closed);
         if (chatSuggestions != null) chatSuggestions.deleteByUserId(userId);
         if (assistantTurns != null) assistantTurns.deleteByUserId(userId);
         if (editLedgerFiles != null) editLedgerFiles.deleteUser(userId);

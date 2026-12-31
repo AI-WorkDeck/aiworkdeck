@@ -3,6 +3,7 @@
 
 package com.checkba.service.mobile;
 
+import com.checkba.model.entity.CloudBackupDeletion;
 import com.checkba.model.entity.MobileDeviceState;
 import com.checkba.model.entity.MobileFileBackup;
 import com.checkba.model.entity.MobileMediaInbox;
@@ -134,6 +135,8 @@ public class MobileRelayStoreService {
     @Autowired(required = false)
     private com.checkba.repository.MobileFileBackupRepository fileBackups;
     @Autowired(required = false)
+    private CloudBackupDeletions deletions;
+    @Autowired(required = false)
     private com.checkba.repository.MobileProjectSummaryRepository projectSummaries;
     @Autowired(required = false)
     private com.checkba.repository.MobileCalendarSnapshotRepository calendarSnapshots;
@@ -159,7 +162,12 @@ public class MobileRelayStoreService {
             calendarSnapshots.findByUserIdAndDeviceId(userId, deviceId).ifPresent(row -> removeCalendarEvents(row, projectKey));
         if (captureOrganizations != null) captureOrganizations.deleteByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey);
         int queued = 0;
-        if (fileBackups != null) for (var row : fileBackups.findByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey)) {
+        var backups = fileBackups == null ? List.<MobileFileBackup>of() : fileBackups.findByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey);
+        if (deletions != null) {
+            deletions.files(CloudBackupDeletion.Reason.PROJECT_DELETED, backups);
+            deletions.lostEarlier(CloudBackupDeletion.Reason.PROJECT_DELETED, userId, deviceId, projectKey);
+        }
+        for (var row : backups) {
             // A null time is a mark by an older server that may still be read as a single deleted file: settle it here.
             if (row.isPendingDeletion() && MobileFileBackup.PURGE_NOW.equals(row.getPurgeAfter())) continue;
             row.purgeNow(); fileBackups.save(row); queued++;

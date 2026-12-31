@@ -3,6 +3,7 @@
 package com.checkba.service.mobile;
 
 import com.checkba.model.entity.*;
+import com.checkba.model.entity.CloudBackupDeletion.Reason;
 import com.checkba.repository.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -31,6 +32,7 @@ public class MobileBackupService {
     private final MobileTransferService transfers;
     private final ObjectMapper mapper;
     @org.springframework.beans.factory.annotation.Autowired(required=false) private MobileVersionObjectService versionObjects;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private CloudBackupDeletions deletions;
     @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entityManager;
     @org.springframework.beans.factory.annotation.Autowired private org.springframework.transaction.PlatformTransactionManager transactions;
     public MobileBackupService(UserRepository users, MobileFileBackupRepository backups,
@@ -69,8 +71,12 @@ public class MobileBackupService {
         if (enabled && !quota.canWrite(id)) throw new IllegalArgumentException(CloudBillingText.get("backupEnableBilling"));
         u.setFileCloudBackupEnabled(enabled); u.setCloudBackupPaused(false); u.setFileCloudBackupDecidedAt(LocalDateTime.now());
         u.setFileCloudBackupConsentVersion(version); users.save(u);
-        if (!enabled) for (MobileFileBackup row:backups.findByUserId(id)) { row.purgeNow(); backups.save(row); }
-        if (!enabled && versionObjects!=null) versionObjects.revoke(id);
+        if (!enabled) {
+            var rows=backups.findByUserId(id);
+            for (MobileFileBackup row:rows) { row.purgeNow(); backups.save(row); }
+            if (deletions!=null) { deletions.files(Reason.BACKUP_OFF,rows);deletions.account(Reason.BACKUP_OFF,id); }
+            if (versionObjects!=null) versionObjects.revoke(id,Reason.BACKUP_OFF);
+        }
         return consent(id);
     }
     private void requirePublication(Long id) {
@@ -168,8 +174,8 @@ public class MobileBackupService {
         for (MobileFileBackup other:backups.findByUserIdAndDeviceIdAndProjectKey(id,device,key)) {
             if (Objects.equals(other.getId(),row.getId())) continue;
             boolean current=!other.isPendingDeletion() && path.equals(other.getPath());
-            if ((current || other.isHeld() || other.getKeepUntil()!=null) && supersedes(uid,path,sha256,other)) other.purgeNow();
-            else if (current) other.hold(now.plusDays(DELETED_FILE_DAYS));
+            if ((current || other.isHeld() || other.getKeepUntil()!=null) && supersedes(uid,path,sha256,other)) { other.purgeNow();record(Reason.REPLACED,other,saved.locator()); }
+            else if (current) { other.hold(now.plusDays(DELETED_FILE_DAYS));record(Reason.FILE_DELETED,other,null); }
             else continue;
             backups.save(other);
         }
@@ -184,7 +190,8 @@ public class MobileBackupService {
             // A rebuilt local index can hand this file id to another file; the held or restored one keeps its time.
             LocalDateTime keep=row.isHeld()?row.getPurgeAfter()
                     :row.getKeepUntil()!=null && path.equals(row.getPath())?now.plusDays(DELETED_FILE_DAYS):row.getKeepUntil();
-            if (keep!=null && keep.isAfter(now) && !supersedes(uid,path,sha256,row)) obsolete.hold(keep); else obsolete.purgeNow();
+            if (keep!=null && keep.isAfter(now) && !supersedes(uid,path,sha256,row)) { obsolete.hold(keep);record(Reason.FILE_DELETED,obsolete,null); }
+            else { obsolete.purgeNow();record(Reason.REPLACED,obsolete,saved.locator()); }
             backups.save(obsolete);
         }
         row.setUserId(id);row.setDeviceId(device);row.setProjectKey(key);row.setFileId(fileId);row.setUid(uid);
@@ -206,7 +213,7 @@ public class MobileBackupService {
         backups.findByUserIdAndDeviceIdAndProjectKeyAndFileId(id,device,key,fileId).ifPresent(row -> {
             LocalDateTime now=LocalDateTime.now();
             if (row.isPendingDeletion() || row.getKeepUntil()!=null && row.getKeepUntil().isAfter(now)) return;
-            row.hold(now.plusDays(DELETED_FILE_DAYS));backups.save(row);
+            row.hold(now.plusDays(DELETED_FILE_DAYS));backups.save(row);record(Reason.FILE_DELETED,row,null);
         });
     }
     /** Held copies of one account, by computer and project. No file names: support does not need them. */
@@ -248,10 +255,11 @@ public class MobileBackupService {
             String name=row.getName(),path=row.getPath();int n=1;
             while (!taken.add(place(row))) { n++;row.setName(numbered(name,n,512));row.setPath(numbered(path,n,1024)); }
             if (n>1) renamed++;
-            row.setPendingDeletion(false);row.setPurgeAfter(null);row.setKeepUntil(keep);backups.save(row);files++;bytes+=row.getSize();
+            row.setPendingDeletion(false);row.setPurgeAfter(null);row.setKeepUntil(keep);backups.save(row);if (deletions!=null) deletions.restored(row);files++;bytes+=row.getSize();
         }
         return Map.of("restoredFiles",files,"restoredBytes",bytes,"renamedFiles",renamed,"missingFiles",missing,"keepUntil",keep);
     }
+    private void record(Reason reason,MobileFileBackup row,String evidence) { if (deletions!=null) deletions.file(reason,row,evidence); }
     private void independentTransaction(Runnable action) {
         if (transactions==null) { action.run();return; } // Pure unit tests have no Spring transaction manager.
         var transaction=new org.springframework.transaction.support.TransactionTemplate(transactions);
@@ -266,7 +274,7 @@ public class MobileBackupService {
             obsolete.setFileId(UUID.randomUUID().toString());obsolete.setUid(UUID.randomUUID().toString());
             obsolete.setName("discarded");obsolete.setPath("discarded");obsolete.setSha256("0".repeat(64));
             obsolete.setSize(saved.size());obsolete.setStoragePath(saved.locator());obsolete.purgeNow();
-            obsolete.setUpdatedAt(LocalDateTime.now());backups.save(obsolete);
+            obsolete.setUpdatedAt(LocalDateTime.now());backups.save(obsolete);record(Reason.UPLOAD_FAILED,obsolete,null);
             if (deleteConfirmed(saved.locator())) backups.delete(obsolete);
         });
     }
@@ -284,8 +292,8 @@ public class MobileBackupService {
             if (current==null || !current.isPendingDeletion() || current.getPurgeAfter()!=null && current.getPurgeAfter().isAfter(now)) return;
             quota.storageChanging(current.getUserId());
             if (current.getPurgeAfter()==null) {
-                if (deletedByDesktop(current)) { current.hold(now.plusDays(DELETED_FILE_DAYS));backups.save(current);return; }
-                current.purgeNow();backups.save(current); // Decided once: a retry after a storage failure must not decide again.
+                if (deletedByDesktop(current)) { current.hold(now.plusDays(DELETED_FILE_DAYS));backups.save(current);record(Reason.FILE_DELETED,current,null);return; }
+                current.purgeNow();backups.save(current);record(Reason.LEGACY,current,null); // Decided once: a retry after a storage failure must not decide again.
             }
             if (deleteConfirmed(current.getStoragePath())) backups.delete(current);
         });
