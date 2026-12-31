@@ -4560,6 +4560,10 @@ export default {
           if (!changedSince) this._dirtySince = 0
           this.statusKey = 'ready'
           this.diskConflictNotKept = false
+          // the copy holds these bytes: an earlier refusal's prompt and button no longer apply
+          this.officeLossWaiting = false
+          this.officeRecoveryError = ''
+          this._invalidDocxCopy = null; this.invalidDocxCopied = false
           this._exportUnsettled = false
           this.latestUnsaved = false
           this.saveUnconfirmed = false
@@ -4789,6 +4793,7 @@ export default {
       this.invalidDocxLink = link || null
       const held = this._invalidDocxCopy = copy ? { bytes: copy, fileId: this.file?.id, fileName: this.file?.name } : null
       this.invalidDocxCopied = !!held
+      this.diskConflictNotKept = false // one copy button: this refusal's
       this.statusKey = 'saveFailed'
       this.dirty = true
       if (!this._dirtySince) this._dirtySince = Date.now()

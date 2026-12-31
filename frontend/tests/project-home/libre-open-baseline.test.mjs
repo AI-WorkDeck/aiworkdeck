@@ -269,6 +269,20 @@ test('withEngineShape puts back what the load reworded into the baseline as well
   assert.doesNotMatch(xml, /_awd(?:sec|frame|rev|end)_/)
 })
 
+test('a baseline the host cannot put back leaves the file opening, with baselineError and no baseline', async () => {
+  const shaped = withEngineShape({ dispose() {}, async executeCommand(action) {
+    if (action !== 'load_document') return { success: true }
+    // Cut short: no central directory, so word/document.xml cannot be read.
+    return { success: true, via: 'file', baselineBytes: (await pack(GOOD)).slice(0, 120), baselineRevisionMarks: [] }
+  } })
+  const odd = '<w:p><w:pPr><w:sectPr/></w:pPr><w:r><w:t>一</w:t></w:r></w:p><w:p><w:r><w:t>二</w:t></w:r></w:p><w:sectPr><w:type w:val="oddPage"/></w:sectPr>'
+  const res = await shaped.executeCommand('load_document', { bytes: await docx(odd) })
+  assert.equal(res.success, true, 'the file still opens')
+  assert.equal(res.baselineBytes, undefined)
+  assert.equal('baselineRevisionMarks' in res, false)
+  assert.ok(res.baselineError)
+})
+
 test('the relay runs the save file check on the baseline: a broken one is dropped, a good one passes', async () => {
   let receive, next
   const executor = createRelayExecutor({ subscribe: fn => { receive = fn; return () => {} }, send: msg => {

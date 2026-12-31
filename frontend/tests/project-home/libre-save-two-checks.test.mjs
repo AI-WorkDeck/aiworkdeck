@@ -138,6 +138,29 @@ test('a later save that hits the other check replaces the earlier prompt, never 
   assert.deepEqual(prompts(vm), [])
 })
 
+// The save bar's two copy buttons (the template's v-if conditions): never both at once.
+const buttons = vm => [vm.diskConflictNotKept && vm.statusKey !== 'movedSaveFailed' && !vm.saving && 'saveCopyAs',
+  vm.invalidDocxCopied && vm.localSaveReason === 'DOCX_INVALID_XML' && !vm.saving && 'saveInvalidDocxCopy'].filter(Boolean)
+
+test('a file-check refusal with a copy after a text-check refusal without one: only the file check\'s button', async () => {
+  const { vm } = makeVm({ exportXml: () => GOOD, upload: refused })
+  assert.equal(await vm.saveDocument(), false)
+  assert.deepEqual(buttons(vm), ['saveCopyAs'])
+  vm.noteInvalidDocxSave(null, new Uint8Array([1, 2, 3]))
+  assert.deepEqual(buttons(vm), ['saveInvalidDocxCopy'])
+})
+
+test('a save kept in a copy after a file-check refusal clears the file check\'s prompt and button', async () => {
+  const { vm } = makeVm({ exportXml: () => GOOD, upload: copied })
+  vm.noteInvalidDocxSave(null, new Uint8Array([1, 2, 3]))
+  vm.officeLossWaiting = true; vm.officeRecoveryError = 'storageFailed'
+  assert.equal(await vm.saveDocument(), false)
+  assert.deepEqual(buttons(vm), [])
+  assert.equal(vm._invalidDocxCopy, null)
+  assert.equal(vm.officeLossWaiting, false); assert.equal(vm.officeRecoveryError, '')
+  assert.deepEqual(prompts(vm), ['editor.textLoss.copySaved'])
+})
+
 // closeFile, LRU eviction and quitting all go through flushSave and keep the tab when it answers false
 for (const [name, exportXml, upload] of [['file check', () => BROKEN, fine], ['text check without a copy', () => GOOD, refused],
   ['text check with a copy', () => GOOD, copied]]) {

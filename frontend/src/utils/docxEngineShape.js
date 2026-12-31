@@ -888,9 +888,18 @@ export function withEngineShape({ executeCommand, dispose }) {
     let result = await send(action === 'export_document' && exporting.formatted)
     if (opened && result?.success === false && !result.outcomeUnknown && state === opened) state = previous
     // The open-time baseline (dev-board#2775) is an export of the document just opened: put back what this load reworded.
+    // A baseline that cannot be put back or rechecked is dropped, and the file still opens.
     if (action === 'load_document' && result?.success && result.baselineBytes) {
-      const { baselineRevisionMarks, ...rest } = result
-      return { ...rest, baselineBytes: await restoreFromEngine(result.baselineBytes, opened || state, baselineRevisionMarks || []) }
+      const { baselineRevisionMarks, baselineBytes, ...rest } = result
+      try {
+        const changed = new Set()
+        const restored = await restoreFromEngine(baselineBytes, opened || state, baselineRevisionMarks || [], changed)
+        const refusal = changed.size && await (await import('./docxSaveGuard.js')).recheckRewritten({ success: true, bytes: baselineBytes }, restored, changed)
+        return refusal ? { ...rest, baselineError: refusal.code || 'baseline check failed' } : { ...rest, baselineBytes: restored }
+      } catch (error) {
+        console.warn('[docx-shape] baseline not restored:', error)
+        return { ...rest, baselineError: 'baseline check unavailable' }
+      }
     }
     if (action !== 'export_document' || !result?.success || !result.bytes) return result
     // Paragraph formatting tracked since the file was opened: known from the first export that holds it, asked for again.
