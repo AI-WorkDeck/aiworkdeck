@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import JSZip from 'jszip'
 import { SaxesParser } from 'saxes'
+import { findStuckLink } from './docxStuckLink.js'
 import { rewriteEntry } from './docxAppProps.js'
+import { fieldCodeCheck, releaseFields, repairFieldStart } from './docxFieldText.js'
 
 export const INVALID_DOCX = 'DOCX_INVALID_XML'
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types'
@@ -125,7 +127,7 @@ function repairText(entry, deadline) {
 
 // SAX, not a DOM: a long document costs only the current inflate chunk and element stack.
 // No DTD/entity resolution or external reads. Unsupported checks fail open, with a log.
-function checkPart(entry, deadline, onTag) {
+function checkPart(entry, deadline, onTag, onText) {
   return new Promise((resolve, reject) => {
     const parser = new SaxesParser({ xmlns: true, position: false })
     const stream = entry.internalStream('uint8array')
@@ -139,6 +141,7 @@ function checkPart(entry, deadline, onTag) {
     parser.on('error', () => { invalid = true })
     parser.on('doctype', () => { throw Error('DTD is outside the save check') })
     if (onTag) parser.on('opentag', onTag)
+    if (onText) parser.on('text', onText)
     stream.on('data', chunk => {
       if (finished) return
       try {
@@ -170,7 +173,8 @@ function checkPart(entry, deadline, onTag) {
   })
 }
 
-// Capture only names, never retain the opened document's bytes. null means the
+// Capture only names, never retain the opened document's bytes: the parts whose XML
+// was already broken, and the field codes that already had words in them. null means the
 // baseline could not be checked: a later save must not guess that damage is new.
 export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.warn } = {}) {
   const inherited = new Set(), deadline = Date.now() + budgetMs
@@ -180,7 +184,10 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
     const zip = await JSZip.loadAsync(bytes)
     if (!zip.file('word/document.xml')) return inherited
     for (const entry of Object.values(zip.files)) {
-      if (!entry.dir && corePart.test(entry.name) && !await checkPart(entry, deadline)) inherited.add(entry.name)
+      if (entry.dir || !corePart.test(entry.name)) continue
+      const fields = fieldCodeCheck()
+      if (!await checkPart(entry, deadline, fields.onTag, fields.onText)) inherited.add(entry.name)
+      for (const place of fields.found()) inherited.add(place)
     }
     return inherited
   } catch (error) {
@@ -194,13 +201,20 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
   if (!result?.success || !result.bytes) return result
   const deadline = Date.now() + budgetMs
   let knownInvalid = false, bytes = result.bytes
-  const blocked = () => ({ success: false, code: INVALID_DOCX, message: INVALID_DOCX, retryable: false })
+  const blocked = async () => {
+    const link = await findStuckLink(bytes)
+    return { success: false, code: INVALID_DOCX, message: INVALID_DOCX, retryable: false, ...(link && { link }) }
+  }
   const output = () => bytes === result.bytes ? result : { ...result, bytes, size: bytes.length }
   const mustReject = name => corePart.test(name) && baseline !== null && !baseline.has(name)
+  const losesWords = fields => fields.found().some(place => !baseline?.has(place))
   const preserved = name => log('[docx-save-check] Keeping carried or previously unverified XML part: ' + name)
   try {
     const zip = await JSZip.loadAsync(bytes)
     if (!zip.file('word/document.xml')) return result
+    knownInvalid = true
+    bytes = await releaseFields(zip, bytes)
+    knownInvalid = false
     const types = zip.file('[Content_Types].xml')
     if (!types) throw Error('No content types for the XML check')
     const defaults = new Set(['xml', 'rels', 'vml']), overrides = new Set()
@@ -219,16 +233,21 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
     for (const entry of entries) {
       if (entry.dir || entry.name === '[Content_Types].xml') continue
       if (!overrides.has(entry.name) && !defaults.has(entry.name.split('.').pop().toLowerCase())) continue
-      if (!await checkPart(entry, deadline)) {
-        if (!mustReject(entry.name)) { preserved(entry.name); continue }
+      const fields = fieldCodeCheck(), core = corePart.test(entry.name)
+      const valid = await checkPart(entry, deadline, core && fields.onTag, core && fields.onText)
+      const lost = losesWords(fields)
+      if (!valid || lost) {
+        if (!lost && !mustReject(entry.name)) { preserved(entry.name); continue }
         knownInvalid = true
-        if (entry.name !== 'word/document.xml') return blocked()
         const text = await repairText(entry, deadline)
-        const field = text && repairDeletedFieldStart(text, deadline)
-        const repaired = text && (repairCrossedDeletionEnd(field || text, deadline) || field)
+        if (!text) return blocked()
+        const main = entry.name === 'word/document.xml'
+        const deleted = main && repairDeletedFieldStart(text, deadline)
+        const moved = repairFieldStart(deleted || text, deadline) || deleted
+        const repaired = (main && !valid && repairCrossedDeletionEnd(moved || text, deadline)) || moved
         if (!repaired) return blocked()
-        const candidate = new JSZip().file(entry.name, repaired).file(entry.name)
-        if (!await checkPart(candidate, deadline)) return blocked()
+        const candidate = new JSZip().file(entry.name, repaired).file(entry.name), recheck = fieldCodeCheck()
+        if (!await checkPart(candidate, deadline, recheck.onTag, recheck.onText) || losesWords(recheck)) return blocked()
         const patchInput = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
         const patched = await rewriteEntry(patchInput, entry.name, () => repaired)
         if (patched === patchInput || Date.now() >= deadline) return blocked()

@@ -13,7 +13,7 @@ for (const saveSnapshotId of [1, undefined, 0, '1']) {
   test(`worker acknowledges only a host save snapshot immediately before synchronous export: ${saveSnapshotId}`, () => {
     const events = []
     const deps = {
-      officeFileExtension, formatReadOnlyModel: null, IMPORT_FILTERS: { odt: 'writer8' }, officeModelFeatures: () => null, drainNativeKeys: () => true, impressSaveStart: () => null, impressSaveDone() {}, lastEditedExpectation: () => null, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
+      officeFileExtension, formatReadOnlyModel: null, IMPORT_FILTERS: { odt: 'writer8' }, exportFeatures: () => undefined, drainNativeKeys: () => true, impressSaveStart: () => null, impressSaveDone() {}, lastEditedExpectation: () => null, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
       mkProp: (name, value) => ({ name, value }),
       xModel: { isModified: () => true, storeToURL(_url, props) {
         events.push('store')
@@ -35,7 +35,7 @@ test('a docx saved from the Final view is stored as it is, and the result says t
   const run = ({ name, showChanges, hidden = true }) => {
     let shown = 0
     const deps = {
-      officeFileExtension, formatReadOnlyModel: null, IMPORT_FILTERS: { odt: 'writer8' }, officeModelFeatures: () => null, drainNativeKeys: () => true, impressSaveStart: () => null, impressSaveDone() {}, lastEditedExpectation: () => null, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
+      officeFileExtension, formatReadOnlyModel: null, IMPORT_FILTERS: { odt: 'writer8' }, exportFeatures: () => undefined, drainNativeKeys: () => true, impressSaveStart: () => null, impressSaveDone() {}, lastEditedExpectation: () => null, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
       mkProp: (key, value) => ({ name: key, value }), post() {},
       xModel: { isModified: () => true, storeToURL(_url, props) { props.find(p => p.name === 'OutputStream').value.writeBytes(new Uint8Array([1])) } },
       withInlineMarkupForExport: (fn, layoutStays) => { if (!layoutStays) shown++; fn() }, withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {},

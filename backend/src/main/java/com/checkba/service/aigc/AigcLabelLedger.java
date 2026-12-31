@@ -37,7 +37,8 @@ public class AigcLabelLedger {
 
     /**
      * {@code conversationId} is null for a generation outside a conversation; {@code source} says what made the file.
-     * {@code visible}: an exported or copied answer went out with the visible label (dev-board#3062); null for the rest.
+     * {@code visible}: an exported or copied answer, or a new Word, PowerPoint or Excel file, has the visible label
+     * (dev-board#3062); null for the rest.
      */
     public record Entry(String id, String at, Long userId, String conversationId, String source, Boolean visible) {}
 
@@ -88,6 +89,41 @@ public class AigcLabelLedger {
             log.warn("[AIGC] label records could not be read: {}", e.getClass().getSimpleName());
         }
         return null;
+    }
+
+    /**
+     * The files with the visible label the AI made last for this user since {@code since}: all of one conversation, or of
+     * one job outside a conversation. A job in the background may not have noted whose it was; it counts for everyone.
+     */
+    public synchronized List<Entry> lastLabelledFiles(Long userId, Instant since) {
+        List<Entry> files = new ArrayList<>();
+        if (file == null || !Files.isRegularFile(file)) return files;
+        try {
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                Entry e = parse(line);
+                if (e != null && Boolean.TRUE.equals(e.visible()) && (e.userId() == null || e.userId().equals(userId))
+                        && !AigcFileLabels.EXPORTED.equals(e.source()) && !AigcFileLabels.COPIED.equals(e.source())
+                        && madeAt(e).isAfter(since)) files.add(e);
+            }
+        } catch (IOException e) {
+            log.warn("[AIGC] label records could not be read: {}", e.getClass().getSimpleName());
+        }
+        if (files.isEmpty()) return files;
+        String last = job(files.get(files.size() - 1));
+        files.removeIf(e -> !last.equals(job(e)));
+        return files;
+    }
+
+    static Instant madeAt(Entry e) {
+        try {
+            return Instant.parse(e.at());
+        } catch (RuntimeException broken) {
+            return Instant.EPOCH;
+        }
+    }
+
+    private static String job(Entry e) {
+        return e.conversationId() != null ? "c:" + e.conversationId() : "s:" + e.source();
     }
 
     public void deleteConversation(String conversationId) {

@@ -10,6 +10,31 @@
 - 引擎的保存快照事件可能先清除宿主 dirty。检查拒绝时 `LibreOfficeEditor.noteInvalidDocxSave` 恢复 dirty、暂停自动重试，并显示二十种语言的原文件未动及逐步撤销最近编辑、每次重试保存的说明；下一次实际编辑会重新启动正常自动保存，无新编辑不重试；成功后清除提示。标签关闭须明确选择放弃，项目离开失败弹框并保留编辑器，应用退出失败会中止退出；原生菜单新建、最近项目、切换及关闭项目也须经过 leaveWorkbench。
 - 回归：`tests/lowa-unit/docx-save-guard.test.mjs`、`tests/project-home/libre-save-recovery.test.mjs`；真实引擎入口 `tests/lowa-e2e/docx-save-integrity.mjs`，原生宏 `desktop/tests/native-docx-save-roundtrip.py` 与 `docx-save-native-guard.mjs`。17 组历史合成输入及操作保存在 `tests/lowa-e2e/fixtures/docx-save/`；必须逐次检查中间保存，不能只检查最终稿。另有无链接对照、Word 结构目录、交叉引用和脚注段落操作。`docx-save-carried-parts.mjs` 覆盖异常透传部件，`docx-save-repair-benchmark.mjs` 测 5/15/30 MiB、密集域/链接及未结束标记。LOWA 导出丢失嵌入 XLSX（保留预览图）的独立 P1 为 dev-board#2891，不由 XML 保存检查修复。
 
+## DOCX 打开前改写、存盘后还原（dev-board#3141）
+
+引擎**打开**某些 Word 文件时就读错：节被合并、修订不登记、文字被当成脚注号。模型里已经没有了，存盘时无从补起。所以交给引擎之前把字节改成等义、它能读对的写法，导出后再换回来；磁盘上的原文件不动。
+
+- 代码在 `frontend/src/utils/docxEngineShape.js`，由 `createRelayExecutor` 最外层的 `withEngineShape` 调用，次序是：引擎导出 → `docxSaveGuard` → 还原。带 docx 字节的命令（打开、对比、比对稿、合并稿）都经过它；新增这类命令要补进 `FILES`。没有这些写法的文件，以及 xlsx、pptx、PDF，收发都是**同一个字节对象**。认不出的写法一律不动，改写出错就按原样打开。
+- 管哪些写法见文件头的清单：奇偶页节与有自己页眉页脚的连续节；注号同 run 的文字、注号在修订里、特殊控件包着的注；以浮动表格结尾的页眉；`<w:del>` 之外的 `delText`、同作者嵌套或首尾相接的修订；11–14 兼容模式下单元格段末的空格；`framePr`（单元格、首字下沉、框内与框后一段）。
+- **记号随文字走**：隐藏书签 `_awdsec_`、`_awdframe_`、`_awdend_` 带本次打开的口令，被复制出来的副本（名字末尾多数字）只删不认。同作者的两处修订靠作者名后缀 U+2062 / U+2064 区分：界面凡是读作者的地方要经 `shownAuthor()`（`list_revisions` 与 `revisionIndexAtCursor` 会被测试单独抽出来跑，就地去掉），新增读取处同样要去。U+2060 / U+2061 是三方合并的，U+2063 是下一条的，不要借用。
+- **先加后删到段末**（甲插入、乙删掉，后面没有别的字）：引擎打开时丢外层插入，拒绝删除后就成了普通正文。打开前在段末垫一个 U+2063，放进同一处删除里，存盘去掉；文件里本来就有 U+2063 的不垫。它在引擎里是单独一条删除：`list_revisions` 不列、文字里也去掉，`index` 仍是引擎的次序，所以会跳号；`revisionIndexAtCursor()` 碰到它就换成紧挨在前的那条，否则光标停在段末按「接受/拒绝当前」处置的是看不见的字；`countRedlines()` 没有减，版本对比横幅、导出 PDF 提示里的处数每处会多 1。新增列修订、数修订的地方要照样跳过。
+- **段落格式修订（`pPrChange`）旁的增删**：导出器二分查修订表，落在格式修订上就把段首的删除、插入写成正文，中不中随修订条数变。含格式修订的文件，宿主给 `export_document` 带 `revisionMarks:true`，worker `markRevisions()` 在写盘期间给这些位置打书签 `_awdrev_N`（锁排版、不进撤销、不报 modified，写完即删），宿主据回包补上缺的修订。跨几段的书签会写出**两个起点（id 不同）、一个终点**，范围取第一个起点到最后一个终点。用户打开后才产生的格式修订，由宿主在第一次导出时发现并再导一次。原生 Writer（lok-sidecar）不经 `office_thread.js`，没有这一条，其余改写有效。
+- **段末的插入、删除标记是空元素**（引擎写成 `<w:ins …></w:ins>`）：清理空修订时只清自己留下的（`GONE` 记号），不能按「内容为空」删。
+- **表格正前一段的段末标记**：整段加、整段删的段落紧挨表格时，引擎打开就丢标记，接受删除后会留空行。打开前在段末打 `_awdend_`，导出时段落仍在表前、自己那处修订的截数不少于原来才补回；段里原本没有同一处修订的（空段落、只删段末）跟着全文走，原有修订一处不剩就当作已全部接受或拒绝，不补。空段落的这种标记界面上看不到，也就不能单独接受。只管正文，页眉页脚、注里的不管。不在表格前的段落，段末标记「又加又删」时引擎只留删除，用同一个书签补回插入；引擎自己留着删除，所以空段落里删除不在了就是用户拒绝过，不补。
+- 打开期间，受影响文件里的框段落、首字下沉显示成普通段落，存盘后位置复原。
+- **没修的**（由存盘总保护拦）：单元格末段、全文末段、注末段的段末修订标记；`trPr` 里的整行标记（整行删除、格里某段既有 `pPrChange` 又有两截以上文字，如部分加粗或制表符时丢；删掉的字还在修订里）；绑定文档属性的控件。
+- 回归：`tests/lowa-unit/docx-engine-shape.test.mjs`；真引擎 `node tests/lowa-e2e/docx-untouched-text.mjs [名字里的字]`，每个样本测只存盘和改别处一个字再存，`DOCX_SHAPE=off` 应当失败，用来证明样本确实会丢。新增写法先加会丢的样本。
+
+## Word 自动内容（域）不自行重算（dev-board#3118）
+
+- 规则：文件里原来显示什么，打开、排版、存盘后仍是什么；只有用户按 F9 才重算。PAGE、NUMPAGES、SECTION、SECTIONPAGES 仍随版面变。新插入的引用、题注、目录由引擎照常显示。
+- 打开前 `utils/docxFieldText.js` 的 `holdFields` 把引擎会算错或弄丢的域改名为 `ADDIN awd / awdx / awdw`，原代码存在名字后面；存盘时 `docxSaveGuard` 调 `releaseFields` 还原。读不回编码、或还原后仍有 `ADDIN awd` 留在文件里就拒存，不能放宽。代码前面没有空格的写法也要能还原。REF、PAGEREF、NOTEREF、SEQ 仍是活域，由 `office_thread.js` 记住原文字并在引擎重算后写回（`settleFieldTexts` / `restoreFieldTexts`）。
+- 点进正文后几十毫秒，焦点就在输入法的隐藏输入框里，F9 由 `zetaOfficeImeOverlay.js` 转成 `ui_command update_fields`；焦点还在画布上时归引擎自己做，两处不能都做。测试按 F9 前要等焦点到输入框，否则测不出真人的情形。
+- F9 只更新光标处或选中的域（`selectionTest`），与 Word 一致：引用和题注编号引擎只能整份重算，算完把没选中的写回；表格公式、日期和文档属性由 `updateHeldFields` 更新；算不准的保留原文字。一次 F9 只占一步撤销。写回文字时必须锁住撤销管理器（`eachFieldQuietly`），否则每次存盘都多一步撤销，并清掉「重做」。F9 改了哪几段由 `reportFieldUpdates` 在撤销步结束后报给存盘总保护（`noteSessionText`），不报就会被当成「没碰过的内容变了」而拦下。四个「更新」命令由 `watchFieldUpdates` 自己的派发拦截器接，不要并进批注那条拦截器。全部接受/拒绝修订后，指向修订书签的引用取新结果，其余引用保留原文字。
+- 域代码区里出现普通文字（`w:t`）一律算坏文件（`fieldCodeCheck`），但原件打开时就有的（`readDocxBaseline` 按位置记下）不拦，只拦这次存盘新弄丢的。链接以域开头、后面的字被写进域代码区时由 `repairFieldStart` 移回；认不准的（例如两位作者的修订叠在同一处）拒存；页码后面紧跟浮动图片或图形的，引擎只写一份，移回即可；紧跟脚注号、嵌入式图片或公式的链接拒存，因为引擎会把它们重复写出，撤销也没用：`stuckLink` 把段落和链接随拒存结果带出（`link` 字段），提示改用 `editor.invalidDocxLink`，叫用户在页码后面加一个空格（真引擎逐种试过，开着修订且页码是别人插入的要先关修订）。紧跟浮动文本框的只有通用提示。
+- 目录、图表目录里的条目还没有保护。
+- 验证：`tests/lowa-unit/docx-field-text.test.mjs`、`docx-field-start.test.mjs`、`docx-field-float.test.mjs`；真引擎 `npm run test:lowa-field-text`（每个候选包都跑）；真引擎逐字比对 `node tests/lowa-e2e/docx-roundtrip.mjs <文件夹> --out <文件夹>`，只比两个文件用 `python3 tests/lowa-e2e/docx-full-text.py 改前.docx 改后.docx`。
+
 ## 移入回收站的已打开文件（dev-board#2024，2026-12-07）
 
 FileTree 移入回收站（单个/批量）前按 `allFiles` 的 parentId 链算出被删项连同文件夹子孙（`collectSubtreeIds`），经 `beforeSoftDelete` 钩子让工作台把其中已打开、未落盘的 Office/纯文本/draw.io 编辑器先存掉（`utils/deletedFileTabs.js`，判据同 closeFile；存不下就不删并提示），删除后 `file-deleted` 带子孙 id，标签全部关掉。后端对回收站文件的保存回 409 `reason:"FILE_IN_RECYCLE_BIN"`（awd backend，dev-board#2021），LibreOfficeEditor 落成 `binnedSaveFailed`（不是 movedSaveFailed）：改动留在编辑器、保存暂停，提示条「还原」（从最上层仍在回收站的祖先文件夹还原，再补存）/「关闭」（`awd:close-file-tab`）。Word/Excel/PPT 共用此路径；PDF 预览不保存，只随删除关标签；纯文本/draw.io 被拒收时仍是通用保存失败。Excel「删除当前表」先确认。
