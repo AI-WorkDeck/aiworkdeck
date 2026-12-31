@@ -407,6 +407,7 @@ export default {
   "memorySaving": "Enregistrement…",
   "memorySelectFile": "Sélectionner un fichier Markdown",
   "memoryLoadFailed": "Impossible de charger la mémoire",
+  "memorySharedNotice": "Tous les membres de ce projet voient ce qui figure ici, et leur IA l’utilise aussi. L’IA enregistre automatiquement ici les faits de l’affaire issus de vos conversations.",
   "memorySaveFailed": "Impossible d'enregistrer la mémoire",
   "memorySaved": "Mémoire enregistrée",
   "memoryUnsaved": "Non enregistré",

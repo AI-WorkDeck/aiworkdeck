@@ -293,6 +293,7 @@ import { getAppLanguage } from '@/utils/appLanguage.js'
 import { siteBaseUrl } from '@/utils/siteLinks.js'
 import { shareProjectToLibrary, needsCloudReconnect, reconnectRequiredMessage } from '@/utils/cloudShare.js'
 import { showLargeFileBackupBlock } from '@/utils/largeFileBackup.js'
+import { PROJECT_MEMBERS_CHANGED } from '@/utils/projectSharing.js'
 import { requireAccount, accountLoginOpen } from '@/utils/requireAccount.js'
 import { readLocalMode } from '@/services/accountProfile.js'
 import LibraryConnectionList from '@/components/collab/LibraryConnectionList.vue'
@@ -656,6 +657,8 @@ export default {
          else await addProjectMember(this.projectId, id, this.role)
          this.addedName = this.candidate.displayName || this.candidate.maskedContact || id
          uni.showToast({ title: this.$t('version.addedSuccess'), icon: 'success' })
+         // 欢迎页的项目列表也从这里加人，不走工作台的 loadProjectMembers：开着的记忆页靠这一声马上显示共享提示
+         uni.$emit(PROJECT_MEMBERS_CHANGED, { projectId: this.projectId })
          this.$emit('success')
          // 先让「已把某某加进来」这一行留在眼前一拍再关：立刻关掉的话，这次动作
          // 唯一的回执就只剩那个两秒后自己消失的 toast，正是这次要修的那种「没反应」。

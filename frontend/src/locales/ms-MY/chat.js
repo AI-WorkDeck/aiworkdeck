@@ -407,6 +407,7 @@ export default {
   "memorySaving": "Menyimpan…",
   "memorySelectFile": "Pilih fail Markdown",
   "memoryLoadFailed": "Tidak dapat memuatkan memori",
+  "memorySharedNotice": "Semua ahli projek ini boleh melihat kandungan di sini, dan AI mereka juga menggunakannya. AI menyimpan fakta kes daripada perbualan anda di sini secara automatik.",
   "memorySaveFailed": "Tidak dapat menyimpan memori",
   "memorySaved": "Memori disimpan",
   "memoryUnsaved": "Belum disimpan",

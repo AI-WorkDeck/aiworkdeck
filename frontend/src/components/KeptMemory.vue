@@ -10,6 +10,8 @@
   </SettingsSection>
   <template v-else>
     <SettingsSection :title="$t('chat.keptTitle')">
+      <!-- 有别的成员的案件：本案这一组同事和他们的 AI 都看得到（dev-board#2669） -->
+      <p v-if="shared && matter && sharedFor === projectId && !failed" class="kept-shared" role="note" data-shared-notice>{{ $t('chat.memorySharedNotice') }}</p>
       <p v-if="failed" class="kept-empty" role="alert">
         {{ $t('chat.memoryLoadFailed') }}
         <component :is="'button'" type="button" class="kept-btn" @click="load">{{ $t('chat.memoryRetry') }}</component>
@@ -51,7 +53,8 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { changeKeptLine, getKeptLines } from '@/services/api.js'
+import { changeKeptLine, checkCloud, getCloudMembers, getKeptLines, getProjectMembers } from '@/services/api.js'
+import { PROJECT_MEMBERS_CHANGED, readProjectSharing } from '@/utils/projectSharing.js'
 import { t } from '@/i18n'
 import { memoryToOpen } from '@/composables/memoryToOpen.js'
 import { formatDay } from '@/utils/projectHomeFormat.js'
@@ -74,7 +77,10 @@ const matter = ref(false)
 const lines = ref([])
 const shown = ref([])
 const list = ref(null)
+const shared = ref(false)
+const sharedFor = ref(null) // 这个结果是哪个案件的：切案后旧结果不算
 let turn = 0
+let sharingTurn = 0
 let opened // 页面上的句子是哪个案件的：切案后、新案件载回来之前，还是前一个
 let closed = false
 let fading
@@ -89,7 +95,26 @@ const keyOf = (line) => `${line.space}/${line.path}` // 挪了组也不换，才
 const fresh = (project) => (line) => ({ ...line, matter: line.space === HERE ? project : null, writtenIn: project, key: keyOf(line), draft: line.text, busy: '', gone: false, note: '', again: null, held: false, lost: false })
 const named = (words, line) => `${t(words)} ${line.text}` // 读屏时听得出是哪一句
 
+/** 案件里除了自己还有没有别的律师。读不到按没有算，不挡页面。 */
+async function refreshSharing() {
+  const mine = ++sharingTurn
+  const project = props.projectId
+  try {
+    const yes = project ? await readProjectSharing(project, { getProjectMembers, checkCloud, getCloudMembers }) : false
+    if (mine !== sharingTurn || closed) return
+    shared.value = yes
+    sharedFor.value = project
+  } catch (e) {
+    if (mine === sharingTurn) shared.value = false
+  }
+}
+/** 工作台里成员变了：页面开着也马上更新提示。 */
+const onMembersChanged = (payload) => {
+  if (!payload || String(payload.projectId) === String(props.projectId)) refreshSharing()
+}
+
 async function load() {
+  refreshSharing()
   const mine = ++turn
   const project = props.projectId
   failed.value = false
@@ -263,11 +288,18 @@ function restore(line) {
 watch(() => props.projectId, load)
 watch(() => props.scope, (scope) => { if (scope === 'project') notes.value = true })
 watch(memoryToOpen, (wanted) => { if (wanted) { notes.value = false; load() } })
-onMounted(load)
-onBeforeUnmount(() => { closed = true; turn += 1; clearTimeout(fading) })
+onMounted(() => {
+  if (typeof uni !== 'undefined' && typeof uni.$on === 'function') uni.$on(PROJECT_MEMBERS_CHANGED, onMembersChanged)
+  load()
+})
+onBeforeUnmount(() => {
+  closed = true; turn += 1; clearTimeout(fading)
+  if (typeof uni !== 'undefined' && typeof uni.$off === 'function') uni.$off(PROJECT_MEMBERS_CHANGED, onMembersChanged)
+})
 </script>
 
 <style scoped>
+.kept-shared { margin-block: 0 10px; padding-block: 8px; padding-inline: 12px; border-radius: 6px; background: var(--awd-warning-soft); color: var(--awd-text-2); font-size: 12px; line-height: 1.6; text-align: start; }
 /* uni 会把样式里的 button 改名，原生按钮只能按类名写 */
 .kept { position: relative; z-index: 0; color: var(--awd-text); font-size: 13px; line-height: 1.6; }
 .kept-empty { margin: 0; color: var(--awd-text-2); font-size: 13px; line-height: 1.6; }

@@ -407,6 +407,7 @@ export default {
   "memorySaving": "सहेजा जा रहा है…",
   "memorySelectFile": "एक Markdown फ़ाइल चुनें",
   "memoryLoadFailed": "मेमोरी लोड नहीं हो सकी",
+  "memorySharedNotice": "इस प्रोजेक्ट के सभी सदस्य यहाँ की सामग्री देख सकते हैं, और उनका AI भी इसका उपयोग करता है। AI आपकी बातचीत से मामले के तथ्य अपने-आप यहाँ सहेजता है।",
   "memorySaveFailed": "मेमोरी सहेजी नहीं जा सकी",
   "memorySaved": "मेमोरी सहेज ली गई",
   "memoryUnsaved": "सहेजा नहीं गया",

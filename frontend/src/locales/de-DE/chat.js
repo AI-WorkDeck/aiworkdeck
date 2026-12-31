@@ -407,6 +407,7 @@ export default {
   "memorySaving": "Speichern…",
   "memorySelectFile": "Markdown-Datei auswählen",
   "memoryLoadFailed": "Gedächtnis konnte nicht geladen werden",
+  "memorySharedNotice": "Alle Mitglieder dieses Projekts sehen, was hier steht, und auch ihre KI nutzt es. Die KI speichert hier automatisch Fakten zum Fall aus Ihren Unterhaltungen.",
   "memorySaveFailed": "Gedächtnis konnte nicht gespeichert werden",
   "memorySaved": "Gedächtnis gespeichert",
   "memoryUnsaved": "Nicht gespeichert",

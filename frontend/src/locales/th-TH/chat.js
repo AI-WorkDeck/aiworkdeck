@@ -407,6 +407,7 @@ export default {
   "memorySaving": "กำลังบันทึก…",
   "memorySelectFile": "เลือกไฟล์ Markdown",
   "memoryLoadFailed": "โหลดหัวข้อความจำไม่สำเร็จ",
+  "memorySharedNotice": "สมาชิกทุกคนในโครงการนี้เห็นเนื้อหาที่นี่ และ AI ของพวกเขาก็ใช้ด้วย AI จะบันทึกข้อเท็จจริงของคดีจากการสนทนาของคุณไว้ที่นี่โดยอัตโนมัติ",
   "memorySaveFailed": "บันทึกหัวข้อความจำไม่สำเร็จ",
   "memorySaved": "บันทึกหัวข้อความจำแล้ว",
   "memoryUnsaved": "ยังไม่ได้บันทึก",

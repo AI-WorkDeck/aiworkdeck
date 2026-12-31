@@ -407,6 +407,7 @@ export default {
   "memorySaving": "儲存中…",
   "memorySelectFile": "請選擇一個 Markdown 檔案",
   "memoryLoadFailed": "記憶載入失敗",
+  "memorySharedNotice": "專案成員都能看到這裡的內容，他們的 AI 也會用到。AI 會自動把對話裡的案件事實存到這裡。",
   "memorySaveFailed": "記憶儲存失敗",
   "memorySaved": "記憶已儲存",
   "memoryUnsaved": "未儲存",

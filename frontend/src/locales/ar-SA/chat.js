@@ -407,6 +407,7 @@ export default {
   "memorySaving": "جارٍ الحفظ…",
   "memorySelectFile": "اختر ملف Markdown",
   "memoryLoadFailed": "تعذر تحميل الذاكرة",
+  "memorySharedNotice": "يمكن لجميع أعضاء هذا المشروع رؤية ما هنا، ويستخدمه الذكاء الاصطناعي الخاص بهم أيضًا. يحفظ الذكاء الاصطناعي هنا تلقائيًا وقائع القضية من محادثاتك.",
   "memorySaveFailed": "تعذر حفظ الذاكرة",
   "memorySaved": "تم حفظ الذاكرة",
   "memoryUnsaved": "غير محفوظ",

@@ -29,6 +29,8 @@
         <text>{{ loadError }}</text>
         <text class="memory-link" @tap="loadSpaces">{{ $t('chat.memoryRetry') }}</text>
       </view>
+      <!-- 多人项目：核心信息卡与项目记忆别人也看得到（dev-board#2669）；单人项目与个人记忆不显示 -->
+      <view v-if="!loading && !loadError && showSharedNotice" class="memory-shared-notice" role="note" data-shared-notice>{{ $t('chat.memorySharedNotice') }}</view>
       <view v-if="!loading && !loadError && facts" class="memory-facts">
         <view class="memory-facts-head">
           <text class="memory-facts-title">{{ $t('fileTree.aiFactsTitle') }}</text>
@@ -102,14 +104,18 @@
 <script>
 import { errorText } from '@/utils/errorToast.js'
 import { displayServerLabel } from '@/utils/serverLabels.js'
+import { PROJECT_MEMBERS_CHANGED, readProjectSharing } from '@/utils/projectSharing.js'
 import {
+  checkCloud,
   clearMemoryFacts,
   deleteMemoryFile,
   downloadMemoryFile,
+  getCloudMembers,
   getMemoryFacts,
   getMemoryFile,
   getMemoryFiles,
   getMemorySpaces,
+  getProjectMembers,
   saveMemoryFile,
 } from '@/services/api.js'
 import { joinManagedBlock, markdownFileLinks, memoryReasonText, splitManagedBlock } from '@/composables/memoryBrowserState.mjs'
@@ -142,6 +148,8 @@ export default {
       loading: false, saving: false, loadError: '', conflict: false,
       showCreate: false, newTopic: '',
       viewGeneration: 0, currentSpaceId: null,
+      // 项目里有没有别的成员：决定上方那句「项目成员都能看到」显示与否
+      sharedProject: false, sharingTurn: 0, sharingProjectId: null,
       // 弹窗态是否正持有全局 overlay：只在这个标志与目标状态不同的那一刻才调用
       // setGlobalOverlay。持有者键按实例唯一，
       // 见 utils/overlayState.js 的按持有者记账。
@@ -150,6 +158,10 @@ export default {
     }
   },
   computed: {
+    showSharedNotice() {
+      return !!(this.sharedProject && this.activeSpace && this.activeSpace.scope === 'project'
+        && this.activeSpace.available !== false && String(this.sharingProjectId) === String(this.projectId))
+    },
     canWrite() {
       return !!(this.activeSpace && this.activeSpace.writable && this.current
         && this.currentSpaceId === this.activeSpace.id && this.current.writable !== false)
@@ -189,8 +201,10 @@ export default {
   mounted() {
     if (this.open) this.loadSpaces()
     this.syncOverlay(this.open)
+    if (typeof uni !== 'undefined' && typeof uni.$on === 'function') uni.$on(PROJECT_MEMBERS_CHANGED, this.onMembersChanged)
   },
   beforeUnmount() {
+    if (typeof uni !== 'undefined' && typeof uni.$off === 'function') uni.$off(PROJECT_MEMBERS_CHANGED, this.onMembersChanged)
     // 面板卸载时弹窗仍开着的话（切标签/切会话把组件整个销毁），持有的那一份
     // 计数必须还回去，否则 BrowserView 会永远被藏着。
     this.syncOverlay(false)
@@ -237,7 +251,26 @@ export default {
       const files = Array.isArray(data) ? data : []
       return this.hideKept ? files.filter((file) => !file.path.startsWith('kept/')) : files
     },
+    // 加人、移人、案件库名单版本变了时工作台会广播（见 utils/projectSharing.js）：页面开着也立刻跟上
+    onMembersChanged(payload) {
+      if (this.open && payload && String(payload.projectId) === String(this.projectId)) this.refreshSharing()
+    },
+    async refreshSharing() {
+      const turn = ++this.sharingTurn
+      const projectId = this.projectId
+      if (String(this.sharingProjectId) !== String(projectId)) this.sharedProject = false
+      let shared = false
+      try {
+        shared = await readProjectSharing(projectId, { getProjectMembers, checkCloud, getCloudMembers })
+      } catch (e) {
+        shared = false
+      }
+      if (turn !== this.sharingTurn || String(projectId) !== String(this.projectId)) return
+      this.sharedProject = shared
+      this.sharingProjectId = projectId
+    },
     async loadSpaces() {
+      this.refreshSharing()
       const generation = ++this.viewGeneration
       this.loading = true
       this.loadError = ''
@@ -518,6 +551,7 @@ export default {
 .memory-unsaved { color: var(--awd-accent-text); }
 .memory-readonly,.memory-conflict { margin-bottom: 8px; padding: 7px 9px; border-radius: 6px; background: var(--awd-warning-soft, #fff6df); color: var(--awd-text-2); font-size: 11px; }
 .memory-hint { margin-bottom: 8px; color: var(--awd-text-3); font-size: 11px; }
+.memory-shared-notice { flex-shrink: 0; padding-block: 8px; padding-inline: 20px; border-bottom: 1px solid var(--awd-border); background: var(--awd-warning-soft); color: var(--awd-text-2); font-size: 12px; line-height: 1.6; text-align: start; }
 .memory-conflict { display: flex; justify-content: space-between; gap: 10px; }
 .memory-conflict-actions { display: flex; gap: 10px; }
 .memory-textarea { width: 100%; min-height: 0; flex: 1; box-sizing: border-box; padding: 12px; border: 1px solid var(--awd-border); border-radius: 8px; background: var(--awd-bg); color: var(--awd-text); font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }

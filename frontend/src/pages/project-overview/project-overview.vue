@@ -8029,7 +8029,10 @@ export default {
         // 本机名单先落地；云端网络结果只更新展示，不改变本机权限快照。
         this.projectMembers = local
         this._membersMissingCloud = !(this.collabCloud && this.collabCloud.linked)
-        if (this._membersMissingCloud) return
+        // 记忆页开着时据此重读「项目里还有没有别人」（dev-board#2669）
+        // 事件名 = utils/projectSharing.js 的 PROJECT_MEMBERS_CHANGED；写成字面量是因为测试会把这个方法单独取出来跑
+        const announce = () => typeof uni !== 'undefined' && uni.$emit('awd:project-members-changed', { projectId })
+        if (this._membersMissingCloud) { announce(); return }
         try {
             const res = await getCloudMembers(projectId)
             if (!current()) return
@@ -8038,6 +8041,7 @@ export default {
         } catch (e) {
             console.warn('[Collab] 读取案件库参与人失败，只显示本机名单', e)
         }
+        if (current()) announce()
     },
     // 加人弹窗可能刚把案卷放进了案件库、也可能在库那边加了人：两边状态都要重取，
     // 只重取成员名单的话协作状态还停在「没放进去」，云端名单也就并不进来。
