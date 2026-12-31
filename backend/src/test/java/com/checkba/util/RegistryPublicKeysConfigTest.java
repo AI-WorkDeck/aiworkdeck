@@ -21,16 +21,19 @@ class RegistryPublicKeysConfigTest {
     private static final String OLD_DER_SHA256 = "c7fefd2cab0d";
     private static final String NEW_DER_SHA256 = "8e48da4db652";
     private static final String KEY4_DER_SHA256 = "544b019d21aa";
+    /** Spare key, not used for signing yet. */
+    private static final String KEY5_DER_SHA256 = "7282bc8c2f31";
     private static final String DROPPED_DER_SHA256 = "08a60e76db07";
 
     @Test
     void shippedConfigTrustsOldAndNewKey() throws Exception {
         List<PublicKey> keys = RegistryPublicKeys.parse(
                 com.checkba.brand.BrandTestSupport.defaultBrandProperty("brand.keys.registry"));
-        assertEquals(3, keys.size(), "old key, key #3 and key #4 must all load");
+        assertEquals(4, keys.size(), "old key, key #3, key #4 and the spare key #5 must all load");
         assertEquals(OLD_DER_SHA256, sha256Prefix(keys.get(0)));
         assertEquals(NEW_DER_SHA256, sha256Prefix(keys.get(1)));
         assertEquals(KEY4_DER_SHA256, sha256Prefix(keys.get(2)));
+        assertEquals(KEY5_DER_SHA256, sha256Prefix(keys.get(3)));
         for (PublicKey k : keys) {
             org.junit.jupiter.api.Assertions.assertNotEquals(DROPPED_DER_SHA256, sha256Prefix(k), "exposed key must not be trusted");
         }

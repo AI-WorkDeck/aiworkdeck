@@ -14,7 +14,8 @@ function harness({ collapsed = false } = {}) {
   const cursor = {
     getPosition: () => ({ X: 1200, Y: 10300 }),
     getPropertyValue: () => 12,
-    getString: () => collapsed ? '' : '跨页选区',
+    isCollapsed: () => collapsed,
+    getString() { throw new Error('reading the text makes Writer forget the column (dev-board#3163)') },
     gotoRange(range) { moves.push(range); view.top = range.top },
   }
   const frame = { getComponentWindow: () => ({ getPosSize: () => ({ X: 0, Y: 0, Width: 900, Height: 700 }) }) }

@@ -33,6 +33,11 @@ from utils import safe_fetch
 logger = logging.getLogger(__name__)
 
 
+class EmptyModelResponseError(RuntimeError):
+    """Website gateway returned an empty response; never auto-retried by tenacity (dev-board#3172)."""
+    pass
+
+
 class ProjectContext:
     """项目上下文数据类，统一管理 AI 需要的所有项目信息"""
     
@@ -230,6 +235,8 @@ class AIService:
         # 调用AI生成文本（根据 enable_text_reasoning 配置调整 thinking_budget）
         actual_budget = self._get_text_thinking_budget()
         response_text = self.text_provider.generate_text(prompt, thinking_budget=actual_budget)
+        if getattr(self.text_provider, "is_website_gateway", False) and not (response_text or "").strip():
+            raise EmptyModelResponseError("Website gateway returned an empty response")
         
         try:
             return parse_first_json(response_text)
@@ -274,6 +281,8 @@ class AIService:
             )
         else:
             raise ValueError("text_provider 不支持图片输入")
+        if getattr(self.text_provider, "is_website_gateway", False) and not (response_text or "").strip():
+            raise EmptyModelResponseError("Website gateway returned an empty response")
         
         try:
             return parse_first_json(response_text)

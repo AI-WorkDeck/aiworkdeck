@@ -544,9 +544,9 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
         const name = e.shiftKey ? base + '_sel' : base
         forward('ui_command', { name }, name)
       } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        // mac 惯用 Cmd+↑/↓ = 文首/文尾
+        // mac 惯用 Cmd+↑/↓ = 文首/文尾；Shift 叠加 = 选到文首/文尾（dev-board#3163）
         e.preventDefault()
-        forward('goto', { type: e.key === 'ArrowUp' ? 'start' : 'end' }, e.key === 'ArrowUp' ? '文首 / doc start' : '文尾 / doc end')
+        forward('goto', { type: e.key === 'ArrowUp' ? 'start' : 'end', extend: e.shiftKey }, e.key === 'ArrowUp' ? '文首 / doc start' : '文尾 / doc end')
       }
       return
     }

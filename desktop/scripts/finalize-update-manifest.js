@@ -14,9 +14,10 @@ const INSTALLERS = { 'mac-arm64': ['darwin-arm64', '-arm64.dmg'], 'win-x64': ['w
 
 // Our releases always have both platforms; make-update-feed.mjs can name one for another brand, and passes the
 // profile and the installed parts that it gave the build.
-async function finalize(dir, version, signingKey, { prev = null, platforms = Object.keys(INSTALLERS), profile, installed } = {}) {
+async function finalize(dir, version, signingKey, { prev = null, signingKeyNext = null, platforms = Object.keys(INSTALLERS), profile, installed } = {}) {
   if (!parseVersion(version)) throw new Error('Invalid release version')
-  const key = crypto.createPrivateKey(signingKey)
+  // With a second key every manifest also gets a .sig2, which apps read when .sig fits none of their keys.
+  const keys = [signingKey, signingKeyNext].filter(Boolean).map((pem) => crypto.createPrivateKey(pem))
   const patchDir = path.join(dir, 'patch')
   const manifestPath = path.join(patchDir, 'manifest.json')
   const manifest = JSON.parse(fs.readFileSync(manifestPath))
@@ -44,14 +45,14 @@ async function finalize(dir, version, signingKey, { prev = null, platforms = Obj
   // Two signed views of the same release (0.91.1 finding): the cn mirror serves manifest-cn.json (mirror first)
   // as its manifest.json; the GitHub Release's manifest.json, which intl clients read, lists GitHub first, so
   // intl users no longer download patches from the cn host. Same components, sizes and hashes in both.
-  writeSigned(path.join(dir, 'patch', 'manifest-cn.json'), manifest, key)
-  writeSigned(manifestPath, githubFirst(manifest), key)
+  writeSigned(path.join(dir, 'patch', 'manifest-cn.json'), manifest, keys)
+  writeSigned(manifestPath, githubFirst(manifest), keys)
 }
 
-function writeSigned(file, manifest, key) {
+function writeSigned(file, manifest, keys) {
   const output = Buffer.from(JSON.stringify(manifest, null, 2))
   fs.writeFileSync(file, output)
-  fs.writeFileSync(file + '.sig', crypto.sign(null, output, key).toString('base64') + '\n')
+  keys.forEach((key, i) => fs.writeFileSync(file + ['.sig', '.sig2'][i], crypto.sign(null, output, key).toString('base64') + '\n'))
 }
 
 const GITHUB_HOSTS = new Set(['github.com', 'objects.githubusercontent.com'])
@@ -74,6 +75,6 @@ function githubFirst(value) {
 if (require.main === module) (async () => {
   if (!process.argv[4]) throw new Error('The previous manifest is missing')
   const prev = await loadPrevManifest(process.argv[4])
-  await finalize(process.argv[2], process.argv[3], process.env.UPDATE_SIGNING_KEY, { prev })
+  await finalize(process.argv[2], process.argv[3], process.env.UPDATE_SIGNING_KEY, { prev, signingKeyNext: process.env.UPDATE_SIGNING_KEY_NEXT })
 })().catch((e) => { console.error(e.message); process.exitCode = 1 })
 module.exports = { finalize, githubFirst }

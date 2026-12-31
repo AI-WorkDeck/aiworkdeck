@@ -2115,6 +2115,7 @@
                 @toggle-assignments="toggleAssignmentsDrawer"
                 @conversation-changed="onChatConversationChanged"
                 @new-chat="startNewChat"
+                :conversation-opening="chatOpening"
                 @load-history="loadHistoryChat"
                 @message-action="handleChatInterfaceAction"
                 @client-action="handleClientAction"
@@ -3037,6 +3038,7 @@ import { loadLastConversation } from '@/utils/lastConversation.js'
 import { uniStorage } from '@/utils/uniStorage.js'
 import { HIDDEN_SYSTEM_FOLDER_NAMES } from '@/utils/fileTreeBuild.js'
 import { themeSwitchData, themeSwitchMethods, themeSwitchComputed } from './themeSwitch.js'
+import { chatOpeningData, chatOpeningMethods } from './chatOpening.js'
 import { headerFoldData, headerFoldComputed, headerFoldMethods } from './headerFold.js'
 import { fileOpenTabsMethods } from './fileOpenTabs.js'
 import { useDocumentMerge } from '@/composables/useDocumentMerge.js'
@@ -3158,10 +3160,7 @@ export default {
         chatChanged: () => { this.pushMenuState(); this.scheduleTabSnapshotSave() },
         recentProjectIds: () => [...(this.hasNamedProject ? [Number(this.projectId)] : []), ...getRecentProjectIds()],
       },
-      askVaultAi: async (prompt) => {
-        const chat = await this.resolveChatInterface()
-        return chat ? chat.sendExternalPrompt(prompt) : null
-      },
+      askVaultAi: (prompt) => this.sendToChat(prompt),
       leaveWorkbench: (url, options) => this.leaveWorkbench(url, options),
       deleteWorkspaceProject: (id) => this.deleteWorkspaceProject(id),
       openSettingsTab: (opts) => this.openSettingsTab(opts || {}),
@@ -3545,6 +3544,7 @@ export default {
       ...railSortData(),
       ...themeSwitchData(),
       ...headerFoldData(),
+      ...chatOpeningData(),
       // Desensitize Callback
       desensitizeFileSelectCallback: null,
       // 诉讼可视化面板的材料范围选择回调（复用同一个 FilePickerDialog）
@@ -4599,6 +4599,7 @@ export default {
     this._pdfPreviewRefs = {}
     this._openWorkbenchMounted = false
     unregisterOpenWorkbench(this)
+    this.leaveChat()
     this.cancelFileTreePdfExport()
     this.unbindTabsWheel()
     this._comparisonDisposed = true
@@ -4845,14 +4846,13 @@ export default {
       this._restartProjectReady = this.loadProjectInfo()
 
       // 概览页的 AI 对话列表点进来时带着 conversationId：把那条历史会话真打开。
-      // 深链先开面板、再等它挂载完调 loadHistoryChat（它要 $refs.chatInterface）——
-      // 与上面 openFileId 同一手法，不另造一套时序。
+      // 面板还没挂上也直接调：loadHistoryChat 自己会等，这期间按「正在打开」处理。
       if (query.conversationId) {
         const pendingConversationId = String(query.conversationId)
         // 深链指定了会话：它赢过「恢复上次」，否则两条路会同时调 loadHistoryChat
         this.restoredLastConversation = true
         if (!this.showAiPanel) this.toggleAiPanel()
-        setTimeout(() => this.loadHistoryChat({ conversationId: pendingConversationId }), 600)
+        this.loadHistoryChat({ conversationId: pendingConversationId })
       }
       // 每次进入项目默认展示 AI（dev-board#1419）；只在 onLoad 打开一次，
       // 不在 onShow 或账户刷新中重开，尊重本次访问中的手动关闭。
@@ -5056,6 +5056,7 @@ export default {
     }
   },
   onUnload() {
+    this.leaveChat()
     this.stopVersionStatusUpdates()
     this.cancelFileTreePdfExport()
     this.disposeRestartRecovery()
@@ -5809,6 +5810,7 @@ export default {
     ...reviewsEntryMethods,
     ...themeSwitchMethods,
     ...headerFoldMethods,
+    ...chatOpeningMethods,
     // Phase 3a 外置的方法组
     ...clipboardBridgeMethods,
     // Phase 3b 外置的方法组
@@ -6062,14 +6064,8 @@ export default {
     openConversationInPanel(conversationId) {
       if (!conversationId) return
       this.restoredLastConversation = true // 指定了要开哪一条，别让恢复再抢一次
-      const wasOpen = this.showAiPanel
-      if (!wasOpen) this.toggleAiPanel()
-      // loadHistoryChat 要 $refs.chatInterface；面板刚打开时它还没挂上，
-      // 等一拍（与 onLoad 里消费 query.conversationId 那处同一个口径）
-      this.$nextTick(() => {
-        if (wasOpen) this.loadHistoryChat({ conversationId })
-        else setTimeout(() => this.loadHistoryChat({ conversationId }), 600)
-      })
+      if (!this.showAiPanel) this.toggleAiPanel()
+      this.loadHistoryChat({ conversationId }) // 面板还没挂上时它自己会等
     },
     // 离开工作台的唯一出口。
     //
@@ -6110,7 +6106,13 @@ export default {
       if (!restartRecovery && !(await confirmLeaveWithDrafts(this.projectId, attempt))) return false
       if (!canNavigate()) return false
       if (beforeNavigate) await beforeNavigate()
-      await new Promise((resolve, reject) => uni.reLaunch({ url, success: resolve, fail: reject }))
+      this.leaveChat()
+      try {
+        await new Promise((resolve, reject) => uni.reLaunch({ url, success: resolve, fail: reject }))
+      } catch (e) {
+        this.stayInChat()
+        throw e
+      }
       return true
     },
     // 「全部项目…」打开欢迎页完整目录，不离开工作台。
@@ -6985,9 +6987,7 @@ export default {
     // 股东大会核查「开始核查」：把 kick-off prompt 交给 AI 面板以 AGENT 模式发送，
     // 并把返回的会话 ID 绑定回核查会话（面板据此展示 RUNNING 状态）
     async handleShareholderMeetingStart({ check, prompt }) {
-      const chat = await this.resolveChatInterface()
-      if (!chat) return
-      const conversationId = await chat.sendExternalPrompt(prompt)
+      const conversationId = await this.sendToChat(prompt)
       if (conversationId && check && check.id) {
         try {
           await bindShareholderMeetingConversation(check.id, conversationId, 'RUNNING')
@@ -7000,9 +7000,7 @@ export default {
     // 会议录音「生成纪要」：prompt 由服务端拼好（触发词「会议纪要」开头才命中 skill 注入），
     // 这里只负责以 AGENT 模式发出去——与股东大会核查同一条路。
     async handleMeetingMinutesStart({ prompt }) {
-      const chat = await this.resolveChatInterface()
-      if (!chat) return
-      await chat.sendExternalPrompt(prompt)
+      await this.sendToChat(prompt)
     },
 
     // 腾讯会议逐字稿与 AI 纪要/待办
@@ -7011,15 +7009,11 @@ export default {
     },
 
     async handleTmeetMinutesStart({ prompt }) {
-      const chat = await this.resolveChatInterface()
-      if (!chat) return
-      await chat.sendExternalPrompt(prompt)
+      await this.sendToChat(prompt)
     },
 
     async handleTmeetTodosStart({ prompt }) {
-      const chat = await this.resolveChatInterface()
-      if (!chat) return
-      await chat.sendExternalPrompt(prompt)
+      await this.sendToChat(prompt)
     },
 
     // ==================== 诉讼可视化面板 ====================
@@ -7027,19 +7021,14 @@ export default {
     // 出图那句话由服务端拼好（触发词必须原样在正文里才命中 skill 注入），
     // 这里只负责以 AGENT 模式发出去——与股东大会核查同一条路。
     async handleLitigationStart({ prompt }) {
-      const chat = await this.resolveChatInterface()
-      if (!chat) return
-      await chat.sendExternalPrompt(prompt)
+      await this.sendToChat(prompt)
     },
 
     // 插件开发面板「让 AI 开发」：kick-off prompt 必须以触发词「插件开发」开头才能
     // 命中 skill 注入，与股东大会核查同一条路——resolveChatInterface 负责在 AI
     // 面板收起时先打开它。
     async onPluginDevAiDevelop({ id, name, folderId }) {
-      const chat = await this.resolveChatInterface()
-      if (!chat) return
-      const prompt = this.$t('workbench.pluginDevAiPrompt', { id, name, folderId })
-      await chat.sendExternalPrompt(prompt)
+      await this.sendToChat(this.$t('workbench.pluginDevAiPrompt', { id, name, folderId }))
     },
 
     // 插件启动面板（PluginGuidePane）的一键动作：把 manifest.guide.quickActions 里那句
@@ -7093,9 +7082,7 @@ export default {
       if (payload && payload.selectionText && payload.fileId != null) {
         this.activeSelection = { fileId: payload.fileId, text: String(payload.selectionText) }
       }
-      const chat = await this.resolveChatInterface()
-      if (!chat) return
-      await chat.sendExternalPrompt(prompt, {
+      await this.sendToChat(prompt, {
         fileId: payload && payload.fileId,
         selectionText: payload && payload.selectionText,
       })
@@ -7103,9 +7090,7 @@ export default {
 
     async onPluginChatPrompt({ prompt, projectId = this.projectId, isCurrent = () => true }) {
       if (!prompt || String(projectId) !== String(this.projectId) || !isCurrent()) return null
-      const chat = await this.resolveChatInterface()
-      if (!projectId || !chat || String(projectId) !== String(this.projectId) || !isCurrent() || !this.isActiveOverviewInstance()) return null
-      return chat.sendExternalPrompt(prompt)
+      return this.sendToChat(prompt, {}, () => projectId && String(projectId) === String(this.projectId) && isCurrent() && this.isActiveOverviewInstance())
     },
 
     async handleLitigationOpenFile({ fileId }) {
@@ -8394,7 +8379,8 @@ export default {
         await new Promise((r) => setTimeout(r, 100))
       }
       if (!this.$refs.chatInterface || !this.$refs.chatInterface.loadMessages) return
-      if (this.currentConversationId) return
+      // 已经开了一段，或正有一句话要发进眼前这段：都不再换
+      if (this.currentConversationId || this._chatSending) return
       await this.loadHistoryChat({ conversationId })
     },
 
@@ -8949,14 +8935,18 @@ export default {
     async onPlanReviewSubmit(payload) {
       const ack = (payload && typeof payload.ack === 'function') ? payload.ack : () => {}
       try {
+        const ticket = this.chatTicket()
         const chat = await this.resolveChatInterface()
         if (!chat || typeof chat.handleReviewSubmit !== 'function') { ack(false); return }
         // 修订版必须回到开审阅的那个会话：用户中途切到别的会话（或新对话）时先切回去，
         // 否则回喂落进错的会话，原会话的计划还停在等审批。切不回去就不发。
         const target = payload && payload.conversationId
-        if (target && chat.currentConversationId !== target) {
-          const ok = await this.loadHistoryChat({ conversationId: target })
-          if (ok !== true) {
+        if (!target) {
+          if (!(await this.chatTicketReady(ticket))) { ack(false); return }
+        } else if (this._chatOpening || chat.currentConversationId !== target) {
+          const opened = await this.loadHistoryChat({ conversationId: target })
+          await this.$nextTick()
+          if (opened !== true || this._chatOpening || chat.currentConversationId !== target) {
             uni.showToast({ title: this.$t('chat.reviewConversationSwitchFailed'), icon: 'none' })
             ack(false)
             return
@@ -9954,10 +9944,14 @@ export default {
       })
     },
     onChatConversationChanged(id) {
+      // 正在打开某一条：对话框刚挂上时报的「没有对话」不能把它冲掉
+      if (this._chatOpening) return
       this.currentConversationId = id || null
     },
     startNewChat() {
       this.cancelRestartRecovery()
+      this.cancelChatOpening()
+      this.loadingHistory = false
       this.aiMessages = []
       this.currentConversationId = null
       this.pluginReadOnlySource = null // 新对话必然可写，清掉插件只读态
@@ -10039,6 +10033,11 @@ export default {
     async loadHistoryChat(chat) {
         if (!chat?.restartRecovery) this.cancelRestartRecovery()
         if (!chat || !chat.conversationId) return
+        if (this._chatLeft) return false
+        // 正在打开的就是它（连点了两下）：还是那一次
+        if (this._chatOpening?.id === chat.conversationId) return this._chatOpening.done
+        const opening = this.beginChatOpening(chat.conversationId)
+        let opened = false
         this.currentConversationId = chat.conversationId
         // 插件镜像会话只读态（dev-board#298）：跟着会话走。深链只带 conversationId
         // 时从历史列表补查；两处都查不到按可写处理，fetchChatHistory 回来会再对齐。
@@ -10054,39 +10053,34 @@ export default {
             // 会话，整条正文可以是几 MB，全量拉一次既慢又白费——更早的那些由
             // ChatInterface 向上滚动时按游标补。后端不认 limit（旧版本）时仍回裸数组，
             // loadMessages 两种形状都吃。
-            const msgs = await getAiHistory({
+            const msgs = await this.withinOpeningLimit(getAiHistory({
                 projectId: this.projectId,
                 conversationId: chat.conversationId,
                 limit: 60
-            })
-            // 竞态防护：快速切换会话时，丢弃已不是当前选中会话的旧响应，避免旧数据覆盖新会话
-            if (this.currentConversationId !== chat.conversationId) return false
-            // Pass conversationId and messages to ChatInterface via $refs
-            if (this.$refs.chatInterface && typeof this.$refs.chatInterface.loadMessages === 'function') {
-                this.$refs.chatInterface.loadMessages(chat.conversationId, msgs)
-                // Load metadata (file changes + token usage) for historical display
-                if (typeof this.$refs.chatInterface.loadConversationMetadata === 'function') {
-                    this.$refs.chatInterface.loadConversationMetadata(chat.conversationId)
-                }
-            } else {
-                // Fallback for legacy - populate aiMessages directly
-                // 契约 D：用户看 displayContent、为空回退 content（模型永远只看 content）
-                this.aiMessages = ((Array.isArray(msgs) ? msgs : (msgs && msgs.messages)) || []).map(m => ({
-                    id: m.id,
-                    role: m.role ? m.role.toLowerCase() : 'user',
-                    // 助手行的 displayContent 是失败提示标记或 PPT 那句人话，正文以 content 为准
-                    content: (m.role === 'USER' && m.displayContent) || m.content
-                }))
+            }, { signal: opening.request.signal }))
+            const chatUi = await this.chatForOpening(opening)
+            // 竞态防护：等的时候又点了别的（或点了新对话），丢弃这份旧响应
+            if (this._chatOpening !== opening) return false
+            if (!chatUi) throw new Error('chat panel not ready')
+            chatUi.loadMessages(chat.conversationId, msgs)
+            opened = true
+            // Load metadata (file changes + token usage) for historical display
+            if (typeof chatUi.loadConversationMetadata === 'function') {
+                chatUi.loadConversationMetadata(chat.conversationId)
             }
             this.showHistoryDrawer = false
             // 计划审阅提交前要确认切会话成功了（onPlanReviewSubmit）；其余调用方不看返回值
             return true
         } catch (e) {
+            if (this._chatOpening !== opening) return false
             console.error('Load chat failed', e)
+            // 没换成：标题和列表退回对话框里真正开着的那条，再点一次就是重试
+            this.showOpenConversation()
             uni.showToast({ title: this.$t('workbench.loadConversationFailed'), icon: 'none' })
             return false
         } finally {
-            this.loadingHistory = false
+            this.endChatOpening(opening, opened)
+            if (!this._chatOpening) this.loadingHistory = false
         }
     },
     /** 历史抽屉里的来源角标文案（映射唯一出处：utils/conversationSource.js）。 */
@@ -10373,11 +10367,21 @@ export default {
     },
 
     async handleWelcomeStartChat(payload = {}) {
+      if (this._welcomeStarting) return // 连点两次只算一次
+      this._welcomeStarting = true
+      try {
+        await this.startChatFromWelcome(payload)
+      } finally {
+        this._welcomeStarting = false
+      }
+    },
+    async startChatFromWelcome(payload) {
       const prompt = (payload && payload.prompt ? String(payload.prompt) : '').trim()
       // 问题 13：项目已打开时，欢迎页提问 =「在本项目新建对话」，不能续到项目里正在进行的那段对话
       const newChatInProject = this.hasNamedProject
       const switched = await this.switchViewMode('chat', { openCanvas: false })
       if (!switched) return
+      const ticket = this.chatTicket()
       await this.$nextTick()
       for (let i = 0; i < 30 && !this.$refs.chatInterface?.sendQuickPrompt; i++) {
         await new Promise((resolve) => setTimeout(resolve, 100))
@@ -10386,12 +10390,16 @@ export default {
         // 「恢复上次那段对话」也别在这之后再把旧会话拉回来
         this.restoredLastConversation = true
         this.handleChatSidebarNewChat()
+      } else if (!(await this.chatTicketReady(ticket))) {
+        if (prompt) this.keepUnsentPrompt(prompt)
+        return
       }
       if (payload.model) this.$refs.chatInterface?.selectModel?.(payload.model)
       if (prompt) {
         this.pendingQuickChatPrompt = prompt
-        this.$refs.chatInterface?.sendQuickPrompt?.(prompt)
+        const sent = this.$refs.chatInterface?.sendQuickPrompt?.(prompt)
         this.pendingQuickChatPrompt = ''
+        await sent
       }
     },
 
