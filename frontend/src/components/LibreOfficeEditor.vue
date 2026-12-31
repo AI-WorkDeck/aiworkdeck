@@ -2590,12 +2590,48 @@ export default {
       // 进程里的文档已经没了：脏标记与预取字节都作废，保存闸等重装结果说话。
       this.dirty = false
       this.forgetTextLossCopy()
+      this.dropSaveStateOfLostEngine()
       this.docLoadFailed = false
       this._bytesPromise = null
       this.dlLoaded = 0
       this.dlTotal = 0
       this._loadSelfHealed = false
       await this.remountEditor()
+    },
+    // The engine is gone and the file is opened again (dev-board#2775): a failed save, its paused autosave and its
+    // retries were about the lost document. Kept, autosave would stay off for what is typed next, with nothing said.
+    // A save still on its way sees _crashSeq change and leaves the reopened document's state alone.
+    dropSaveStateOfLostEngine() {
+      this._crashSeq = (this._crashSeq || 0) + 1
+      clearTimeout(this._saveTimer)
+      clearTimeout(this._saveRetryTimer)
+      clearTimeout(this._slowSaveTimer)
+      this._saveTimer = null
+      this._saveRetryTimer = null
+      this.saveRetryDelaySec = 0
+      this._saveRetryKind = null
+      this._saveRetryAttempt = 0
+      this._savePaused = !!this._saveDiscarded
+      this._savePending = false
+      this._dirtySince = 0
+      this._exportUnsettled = false
+      this._latestMismatch = false
+      this.latestUnsaved = false
+      this.saveUnconfirmed = false
+      this.diskConflictNotKept = false
+      this.localSaveReason = null
+      this.backendFailedUpload = null
+      this.versionSaveBusy = false
+      this._localContentPending = null
+      this._saveSessionId = null // the next save is a new session: it never writes into the lost document's copy
+    },
+    // A save that was on its way when the engine stopped did go to a copy: the recovery notice names it.
+    noteLateCopy(name) {
+      if (!name) return
+      this.appendLog('  ← the save from before the crash is in ' + name)
+      if (this._engineRenewal) { this._engineRenewal.copyName = name; return }
+      const line = this.$t('editor.engineCopyKept', { name })
+      if (!this.engineNotice.includes(line)) this.engineNotice = [this.engineNotice, line].filter(Boolean).join(' ')
     },
     // 诊断落盘（dev-board#539 要求 7）：桌面壳目前**没有**渲染层→主进程的日志
     // 通道（~/.aiworkdeck/logs 只有主进程自己在写，checkba:reveal-logs 只负责
@@ -3661,9 +3697,12 @@ export default {
         return
       }
       const inputSeq = this._userInputSeq || 0
+      const crashSeq = this._crashSeq || 0
       this.dirty = false
       this._dirtySince = 0
       const ok = await this.saveDocument({ trackSnapshot: true })
+      // The engine stopped meanwhile: the outcome is about the lost document, only edits made since are left to save.
+      if ((this._crashSeq || 0) !== crashSeq) { if (this.dirty) this.scheduleAutoSave(); return }
       // user-input 也包括滚动和选格；序号变化时先复核，只有 cell-edit 才显示单元格编辑提示。
       if (ok && this.docKind === 'calc' && (this._userInputSeq || 0) !== inputSeq && !this._calcCellEditLive) {
         this.dirty = true
@@ -3890,9 +3929,11 @@ export default {
       // false, still dirty: the file itself was not saved, so the caller asks before it lets the editor go.
       if (this.dirty && this.savedCopyName && settled) return false
       if (this.dirty) {
+        const crashSeq = this._crashSeq || 0
         this.dirty = false
         this._dirtySince = 0
         const ok = await this.saveDocument({ trackSnapshot: true })
+        if ((this._crashSeq || 0) !== crashSeq) return false // as in autoSave; the caller schedules edits made since
         if (!ok && !this._saveDiscarded && this._savePending) {
           this.dirty = true
           // 已落盘的其它改动保留；final 没等到的单元格输入仍按未保存处理，让关闭方弹出放弃确认。
@@ -4076,6 +4117,8 @@ export default {
       if (!fileId) { this.appendLog('save: file has no id'); return false }
       const lease = beginDocumentSave(this.projectId, fileId)
       if (lease === null) return false
+      const crashSeq = this._crashSeq || 0
+      const engineLost = () => (this._crashSeq || 0) !== crashSeq
       let safeToOverwrite = true // false only while an HTTP upload has an uncertain outcome
       const saveContext = this._backendSaveContext || 0
       const saveProjectId = this.projectId
@@ -4096,6 +4139,7 @@ export default {
         // dev-board#2775 (B2): a Word file's first save waits for the open-time text check. This save holds `saving`,
         // so a later save, Cmd+S or a close joins it instead of overtaking it.
         const { verdict: baseline } = await this.awaitBaselineVerdict(fileId)
+        if (engineLost()) return false
         if (baseline && (this._reloading || this._saveDiscarded || this._pendingReload ||
             saveContext !== (this._backendSaveContext || 0) || this.file?.id !== fileId || this.projectId !== saveProjectId)) return false
         const textBaseline = baseline ? { mode: baseline.verdict, sha: baseline.sha || null } : null
@@ -4149,7 +4193,7 @@ export default {
         if (check === 'missing') {
           this._latestMismatch = true
           this.appendLog('save check: the latest input is missing from the export; exporting again')
-          if (this._reloading || this._saveDiscarded) return false
+          if (this._reloading || this._saveDiscarded || engineLost()) return false
           ;({ res, bytes: u8 } = await exportOnce())
           check = await checkOf(res)
         }
@@ -4208,7 +4252,15 @@ export default {
           for (let attempt = 0; ; attempt++) {
             safeToOverwrite = false
             try {
-              textLossKept = this.noteTextLossCopy(await this.uploadBytes(url, u8, name), fileId)
+              const reply = await this.uploadBytes(url, u8, name)
+              if (engineLost()) {
+                safeToOverwrite = true
+                let kept = reply
+                try { if (typeof kept === 'string') kept = JSON.parse(kept) } catch { kept = null }
+                this.noteLateCopy(kept?.textLoss?.copy?.name)
+                return false
+              }
+              textLossKept = this.noteTextLossCopy(reply, fileId)
               break
             } catch (e) {
               // 本会话更新的一笔已经落盘（只可能比这份字节新），这笔不算失败。
@@ -4226,6 +4278,7 @@ export default {
           }
         }
         safeToOverwrite = true
+        if (engineLost()) return false // written, but the reopened document is not what was written
         // dev-board#2775 (B6): the save went to a copy; the file itself was not saved. The document stays dirty and the
         // answer is false (no "saved" signal; closing, switching or quitting ask first), but autosave goes on to the
         // same copy and the bar names it.
@@ -4288,6 +4341,15 @@ export default {
         this.scheduleProvenanceReload()
         return true
       } catch (e) {
+        // The engine stopped while this save was running: its failure is not the reopened document's. Only whether
+        // the server may still write these bytes is kept.
+        if (engineLost()) {
+          if (e?.contentChanged === true || e?.textLossRefused === true || e?.saveNotPublished === true ||
+              e?.operationFinished === true) safeToOverwrite = true
+          if (e?.contentChanged === true) this.noteLateCopy(e.copy?.name)
+          this.appendLog('save from before the crash ended: ' + (e?.message || e))
+          return false
+        }
         // dev-board#2775: the file was changed on disk (add-in, another program) since this editor loaded it.
         // Nothing was written to it. With a copy, the edits are safe in it: show its name and reload the file.
         if (e?.contentChanged === true && saveContext === (this._backendSaveContext || 0) &&
@@ -4368,7 +4430,7 @@ export default {
         this.saving = false
         clearTimeout(this._slowSaveTimer)
         // 只收回自己挂上去的「保存中…」；失败态是 catch 里刚设的，必须留着
-        if (this.statusKey === 'saving') this.statusKey = prevStatusKey
+        if (this.statusKey === 'saving' && !engineLost()) this.statusKey = prevStatusKey
       }
     },
     async uploadPendingLocalContent(pending) {
@@ -4778,6 +4840,7 @@ export default {
     async uploadBytes(url, u8, filename) {
       const fileId = this.file?.id
       const projectId = this.projectId
+      const crashSeq = this._crashSeq || 0
       const headers = await getCloudWriteHeaders(url)
       if (this.file?.id !== fileId || this.projectId !== projectId || this._saveDiscarded || this._reloading) throw new Error(this.$t('editor.saveCancelled'))
       return new Promise((resolve, reject) => {
@@ -4794,7 +4857,8 @@ export default {
             // save), and that hash is the next base.
             let saved = null
             try { saved = (typeof xhr.response === 'string' ? JSON.parse(xhr.response) : xhr.response)?.sha256 || null } catch { /* not JSON */ }
-            if (saved && this.file?.id === fileId) this._diskBase = { fileId, sha: saved }
+            // Not after a crash: the reopened document has its own base, and this hash would let it write over these edits.
+            if (saved && this.file?.id === fileId && (this._crashSeq || 0) === crashSeq) this._diskBase = { fileId, sha: saved }
             return resolve(xhr.response)
           }
           let response
