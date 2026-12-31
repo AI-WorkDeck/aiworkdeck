@@ -10,7 +10,8 @@
 //              bookmark keeps the real start and travels with the text through every edit. So is a continuous section on
 //              other paper, or with a first page of its own. The same bookmark keeps what the engine does not write back
 //              for a section it does not give a page style (page number start and format, no first page of its own), a
-//              page number format it does not have, and a start in the next column. A first-page header taken over from
+//              page number format it does not have, a start in the next column with the columns, and, in a file with columns, the
+//              start of a last section that runs on. A first-page header taken over from
 //              a section that does not use it comes back as the ordinary one: opened with the reference written out.
 //   notes      Text after a note number in the same run becomes the note's label. Opened as two runs.
 //              A note whose own number stands in a tracked change loses all its changes, so a note added with changes
@@ -139,7 +140,7 @@ const ownPart = sect => sect.split('<w:sectPrChange')[0]
 const typeOf = sect => attr(ownPart(sect).match(/<w:type\s[^>]*>/)?.[0] || '', 'w:val') || 'nextPage'
 // What may follow the element in section properties, in schema order.
 const AFTER_NUMBER = ['cols', 'formProt', 'vAlign', 'noEndnote', 'titlePg', 'textDirection', 'bidi', 'rtlGutter', 'docGrid', 'printerSettings', 'sectPrChange']
-const AFTER_TITLE = AFTER_NUMBER.slice(5)
+const AFTER_COLUMNS = AFTER_NUMBER.slice(1), AFTER_TITLE = AFTER_NUMBER.slice(5)
 const AFTER_TYPE = ['pgSz', 'pgMar', 'paperSrc', 'pgBorders', 'lnNumType', 'pgNumType', ...AFTER_NUMBER]
 const AFTER_REFERENCES = ['footnotePr', 'endnotePr', 'type', ...AFTER_TYPE]
 /** The section properties with `tag` in place of their own `name`, or in its place in the order. */
@@ -221,6 +222,7 @@ function readSection(source) {
   return {
     sect, type: typeOf(sect), title: on(sect, 'w:titlePg'), paper: (attr(paper, 'w:w') || 12240) + ' ' + (attr(paper, 'w:h') || 15840),
     start: attr(numbers, 'w:start'), format: attr(numbers, 'w:fmt') || 'decimal', chapStyle: attr(numbers, 'w:chapStyle'), chapSep: attr(numbers, 'w:chapSep'),
+    columns: sect.match(/<w:cols(?:\s[^>]*)?(?:\/>|>[^]*?<\/w:cols>)/)?.[0] || '',
   }
 }
 
@@ -229,6 +231,7 @@ function shapeSections(xml, headerText, token, kept) {
   const sections = sectionsOf(xml), read = sections.map(({ start, end }) => readSection(xml.slice(start, end))), headers = headersOf(read, headerText), edits = []
   // The rest of the paragraph holding a break is still the section before, with any text box anchored in it.
   const froms = sections.map((_, i) => { const before = sections[i - 1]; return before ? Math.max(before.end, elementEnd(xml, lastStart(xml, before.start, 'w:p'), 'w:p')) : 0 })
+  const inColumns = read.some(({ columns }) => /\sw:num="(?!1")|<w:col\s[^]*<w:col\s/.test(columns))
   let styled = read[0]
   const needs = read.map((was, i) => {
     const { own, any } = headers[i], continuous = was.type === 'continuous' && i > 0
@@ -237,7 +240,7 @@ function shapeSections(xml, headerText, token, kept) {
     if (!continuous || paged) styled = was
     // After a continuous section the engine lets one that starts with a table run on as well.
     was.table = i > 0 && !continuous && read[i - 1].type === 'continuous' && /<w:(?:p|tbl)[\s/>]/.exec(xml.slice(froms[i], froms[i] + 5000))?.[0].startsWith('<w:tbl')
-    const lost = was.table || was.type === 'nextColumn' || was.chapStyle || (continuous && !paged ? was.title !== styled.title || was.start || was.format !== 'decimal' : written(was.format) !== was.format)
+    const lost = was.table || was.type === 'nextColumn' || was.chapStyle || (continuous && inColumns && i === read.length - 1) || (continuous && !paged ? was.title !== styled.title || was.start || was.format !== 'decimal' : written(was.format) !== was.format)
     return { paged, lost }
   })
   // With one mark goes one for every section: of two sections made one by deleting the break, the first says what it is.
@@ -270,8 +273,11 @@ function withReferences(sect, references) {
 function asOpened(sect, was) {
   const now = readSection(sect)
   if (was.type !== 'nextPage' && now.type === 'nextPage' || was.table && now.type === 'continuous') { sect = withType(sect, was.type); now.type = was.type }
+  // A start in the next column can come back as one that runs on, without its columns.
+  const joined = was.type === 'nextColumn' && now.type === 'continuous'
+  if (joined) sect = withType(was.columns ? withPart(sect, 'cols', was.columns, AFTER_COLUMNS) : sect, was.type)
   // Nothing of these is written for a section that runs on in the page style of the one before.
-  const runsOn = was.type === 'continuous' && !/<w:pgNumType\s/.test(now.sect)
+  const runsOn = (was.type === 'continuous' || joined) && !/<w:pgNumType\s/.test(now.sect)
   const start = now.start || (runsOn ? was.start : undefined)
   const same = runsOn || now.format === written(was.format)
   const format = same ? was.format : now.format, chapStyle = same ? was.chapStyle : now.chapStyle, chapSep = same ? was.chapSep : now.chapSep

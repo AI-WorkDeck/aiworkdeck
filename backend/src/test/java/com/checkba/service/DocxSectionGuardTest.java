@@ -78,7 +78,27 @@ class DocxSectionGuardTest {
         assertEquals(List.of("section 1 page number format: decimal by heading 1 colon -> decimal"), changes(file(A4 + numbers("w:chapStyle=\"1\" w:chapSep=\"colon\"")), file(A4)));
     }
 
+    @Test void anotherNumberOfColumns() throws Exception {
+        assertEquals(List.of("section 2 columns: 2 -> 1"), changes(file(A4, A4 + "<w:cols w:num=\"2\"/>"), file(A4, A4)));
+        assertEquals(List.of("section 1 columns: 1 -> 3"), changes(file(A4), file(A4 + "<w:cols w:num=\"3\" w:space=\"720\"/>")));
+        assertEquals(List.of("section 1 columns: 2 -> 1"), changes(file(A4 + UNEQUAL), file(A4 + "<w:cols w:space=\"720\"/>")));
+    }
+
+    @Test void columnBreaksGone() throws Exception {
+        String words = say("One"), line = "<w:r><w:br/></w:r>", column = "<w:r><w:br w:type=\"column\"/></w:r>";
+        assertEquals(List.of("column breaks: 2 -> 1"), changes(body(words + column + words + column), body(words + column + words)));
+        assertEquals(List.of("column breaks: 1 -> 0"), changes(body(words + column + words), body(words + line + words)));
+        assertEquals(List.of(), changes(body(words + line + words + column), body(words + words + column)), "line breaks are for the words check");
+    }
+
     // ---- what must not be
+
+    @Test void theSameColumnsWrittenAnotherWay() throws Exception {
+        assertEquals(List.of(), changes(file(A4 + "<w:cols w:space=\"720\"/>"), file(A4)));
+        assertEquals(List.of(), changes(file(A4 + "<w:cols w:num=\"2\"/>"), file(A4 + "<w:cols w:num=\"2\" w:space=\"720\" w:equalWidth=\"true\" w:sep=\"false\"/>")));
+        assertEquals(List.of(), changes(file(A4 + UNEQUAL), file(A4 + UNEQUAL.replace("<w:cols ", "<w:cols w:num=\"2\" "))));
+        assertEquals(List.of(), changes(file(A4 + "<w:cols w:num=\"1\" w:equalWidth=\"0\"><w:col w:w=\"9000\"/></w:cols>"), file(A4)));
+    }
 
     @Test void anOddOrEvenPageStartThatBecomesTheNextPageIsLetThrough() throws Exception {
         assertEquals(List.of(), changes(file(A4, type("oddPage") + A4, type("evenPage") + A4), file(A4, A4, type("nextPage") + A4)));
@@ -113,6 +133,7 @@ class DocxSectionGuardTest {
         assertEquals(List.of("sections: 1 -> 2"), changes(text(words), text(words + wide + words + letter)));
         assertEquals(List.of("sections: 2 -> 1"), changes(text(words + wide + words), text(words + words + letter)));
         assertEquals(List.of("section 1 paper: 16838x11906 -> 11906x16838"), changes(text(words + wide + words), text(words + wide.replace(LAND, A4) + words + letter)));
+        assertEquals(List.of("section 1 columns: 1 -> 2"), changes(text(words), text(words + "<w:sectPr>" + A4 + "<w:cols w:num=\"2\"/></w:sectPr>")));
         assertEquals(List.of(), changes(text(words + a4), text(words + a4)));
     }
 
@@ -144,6 +165,11 @@ class DocxSectionGuardTest {
     private static String foot(String when, String part) { return "<w:footerReference w:type=\"" + when + "\" r:id=\"" + part + "\"/>"; }
 
     private static String say(String words) { return "<w:r><w:t>" + words + "</w:t></w:r>"; }
+
+    private static final String UNEQUAL = "<w:cols w:equalWidth=\"0\"><w:col w:w=\"5670\" w:space=\"200\"/><w:col w:w=\"2835\"/></w:cols>";
+
+    /** One section and one paragraph of these runs. */
+    private Path body(String runs) throws Exception { return text("<w:p>" + runs + "</w:p><w:sectPr>" + A4 + "</w:sectPr>"); }
 
     private Path text(String body) throws Exception {
         Path file = directory.resolve(++files + ".docx");

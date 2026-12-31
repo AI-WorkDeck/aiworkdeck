@@ -387,6 +387,26 @@ test('page number formats and a next-column start the engine does not write come
   assert.match(set[0], /w:fmt="upperRoman"/)
 })
 
+test('with columns in the file, a last section that runs on keeps its start', async () => {
+  const two = '<w:cols w:num="2" w:space="425"/>', body = (columns, last) => p(t('一'), section(A4)) + p(t('二'), section(A4 + columns, 'continuous')) + p(t('三')) + section(A4 + last, 'continuous')
+  const engine = xml => { const at = xml.lastIndexOf('<w:type w:val="continuous"/>'); return xml.slice(0, at) + '<w:type w:val="nextPage"/>' + xml.slice(at + 28) }
+  assert.deepEqual(sectionsIn(await through(body(two, ''), engine)), [section(A4), section(A4 + two, 'continuous'), section(A4, 'continuous')])
+  const unequal = '<w:cols w:num="2" w:equalWidth="0"><w:col w:w="5670" w:space="200"/><w:col w:w="2835"/></w:cols>'
+  assert.equal(sectionsIn(await through(body('', unequal), engine))[2], section(A4 + unequal, 'continuous'))
+  assert.equal(sectionsIn(await through(body(two, ''), xml => engine(xml).replace('w:num="2"', 'w:num="3"')))[1], section(A4 + two.replace('2', '3'), 'continuous'), 'columns set differently since')
+  const plain = await docx(body('<w:cols w:space="425"/>', ''))
+  assert.equal((await shapeForEngine(plain)).bytes, plain, 'no columns: the engine keeps it')
+})
+
+test('a start in the next column comes back with its columns, unless they were set differently since', async () => {
+  const unequal = '<w:cols w:num="2" w:sep="1" w:equalWidth="0"><w:col w:w="5670" w:space="200"/><w:col w:w="2835"/></w:cols>', numbers = '<w:pgNumType w:fmt="lowerRoman"/>'
+  const body = p(t('一'), section(A4 + unequal)) + p(t('二')) + section(A4 + numbers + unequal, 'nextColumn')
+  const lost = xml => { const at = xml.lastIndexOf('<w:sectPr>'); return xml.slice(0, at) + section(A4, 'continuous') + xml.slice(xml.indexOf('</w:sectPr>', at) + 11) }
+  assert.equal(sectionsIn(await through(body, lost))[1], section(A4 + numbers + unequal, 'nextColumn'))
+  const three = '<w:cols w:num="3" w:space="425"/>'
+  assert.equal(sectionsIn(await through(body, xml => xml.replace('"nextColumn"', '"nextPage"').replace(numbers + unequal, numbers + three)))[1], section(A4 + numbers + three, 'nextColumn'))
+})
+
 test('a first-page header taken over from a section that does not use it is written out', async () => {
   const headers = { header1: p(t('常')), header2: p(t('首')) }, before = headed([['default', 'header1'], ['first', 'header2']]) + A4
   const opened = async (one, two) => sectionsIn(await read((await shapeForEngine(await docx(p(t('一'), section(one)) + p(t('二')) + section(two), { headers }))).bytes))

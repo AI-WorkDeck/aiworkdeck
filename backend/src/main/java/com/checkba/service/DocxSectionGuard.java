@@ -22,8 +22,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * Whether the sections of a Word file survive the editor: how many there are, where each starts, its paper, which header
- * and footer its pages show, a first page and even pages of their own, and its page numbers. {@link DocxTextGuard} reads
+ * Whether the sections of a Word file survive the editor: how many there are, where each starts, its paper, its columns, which header
+ * and footer its pages show, a first page and even pages of their own, and its page numbers; and the column breaks of the text. {@link DocxTextGuard} reads
  * the words only and says nothing of these.
  *
  * <p>Compared by what a page shows, not by how the file says it: the editor writes headers out for every section, the
@@ -48,9 +48,9 @@ final class DocxSectionGuard {
     }
 
     /** {@code shown}: what the header and footer say on this section's first page, its even pages and the rest. */
-    record Section(String type, int width, int height, String start, String format, String chapter, Map<String, String> shown) {}
+    record Section(String type, int width, int height, int columns, String start, String format, String chapter, Map<String, String> shown) {}
 
-    record Sections(List<Section> list) {}
+    record Sections(List<Section> list, int columnBreaks) {}
 
     /** Null when the file is not a readable .docx; the words check reports a broken one. */
     static Sections read(Path docx) {
@@ -58,7 +58,8 @@ final class DocxSectionGuard {
             if (docx == null || !Files.isRegularFile(docx) || Files.size(docx) > MAX_FILE_BYTES) return null;
             try (ZipFile zip = new ZipFile(docx.toFile())) {
                 if (zip.getEntry("word/document.xml") == null) return null;
-                List<Raw> raw = sections(zip);
+                int[] breaks = {0};
+                List<Raw> raw = sections(zip, breaks);
                 if (raw == null) return null;
                 boolean evenAndOdd = evenAndOdd(zip);
                 Map<String, String> parts = parts(zip), said = new HashMap<>(), current = new HashMap<>();
@@ -75,9 +76,9 @@ final class DocxSectionGuard {
                         boolean own = edge.endsWith("first") ? one.firstPage : !edge.endsWith("even") || evenAndOdd;
                         shown.put(edge, current.getOrDefault(own ? edge : edge.substring(0, 7) + "default", ""));
                     }
-                    list.add(new Section(one.type, one.width, one.height, one.start, one.format, one.chapter, shown));
+                    list.add(new Section(one.type, one.width, one.height, one.columns(), one.start, one.format, one.chapter, shown));
                 }
-                return new Sections(list);
+                return new Sections(list, breaks[0]);
             }
         } catch (IOException | XMLStreamException | RuntimeException unreadable) {
             return null;
@@ -108,6 +109,7 @@ final class DocxSectionGuard {
             if (was.width() > 0 && is.width() > 0 && Math.max(Math.abs(was.width() - is.width()), Math.abs(was.height() - is.height())) > PAPER_TOLERANCE) {
                 found.add(at + "paper: " + was.width() + "x" + was.height() + " -> " + is.width() + "x" + is.height());
             }
+            if (was.columns() != is.columns()) found.add(at + "columns: " + was.columns() + " -> " + is.columns());
             // The first section counts from 1 whether it says so or not.
             if (!Objects.equals(was.start(), is.start()) && !(i == 0 && "1".equals(was.start() == null ? is.start() : was.start()) && (was.start() == null || is.start() == null))) found.add(at + "page number start: " + was.start() + " -> " + is.start());
             if (!was.format().equals(is.format()) || !was.chapter().equals(is.chapter())) {
@@ -118,6 +120,7 @@ final class DocxSectionGuard {
                 if (!sameEdge(edge.getValue(), is.shown().get(edge.getKey()), became, originals)) found.add(at + edge.getKey());
             }
         }
+        if (before.columnBreaks() != after.columnBreaks()) found.add("column breaks: " + before.columnBreaks() + " -> " + after.columnBreaks());
         return found;
     }
 
@@ -138,11 +141,15 @@ final class DocxSectionGuard {
     private static final class Raw {
         String type = "nextPage", start, format = "decimal", chapter = "";
         int width = 12240, height = 15840;
-        boolean firstPage;
+        int number = 1, listed;   // of columns
+        boolean firstPage, unequal;
         final Map<String, String> refs = new TreeMap<>();
+
+        /** Columns of different widths are the ones listed, whatever number is given. */
+        int columns() { return Math.max(1, unequal && listed > 0 ? listed : number); }
     }
 
-    private static List<Raw> sections(ZipFile zip) throws IOException, XMLStreamException {
+    private static List<Raw> sections(ZipFile zip, int[] columnBreaks) throws IOException, XMLStreamException {
         List<Raw> found = new ArrayList<>();
         try (InputStream in = zip.getInputStream(zip.getEntry("word/document.xml"))) {
             XMLStreamReader r = XML.createXMLStreamReader(in);
@@ -161,11 +168,14 @@ final class DocxSectionGuard {
                 // Former properties a tracked change keeps, and the second copy of a drawing.
                 if (name.equals("sectPrChange") || name.equals("Fallback")) { skip(r); continue; }
                 if (name.equals("sectPr") && word(r)) { found.add(open = new Raw()); continue; }
+                if (name.equals("br") && "column".equals(attr(r, "type"))) columnBreaks[0]++;
                 if (open == null) continue;
                 switch (name) {
                     case "headerReference", "footerReference" -> open.refs.put(name.substring(0, 6) + " " + or(attr(r, "type"), "default"), or(attr(r, "id"), ""));
                     case "type" -> open.type = or(attr(r, "val"), "nextPage");
                     case "pgSz" -> { open.width = twips(attr(r, "w"), open.width); open.height = twips(attr(r, "h"), open.height); }
+                    case "cols" -> { open.number = twips(attr(r, "num"), 1); open.unequal = attr(r, "equalWidth") != null && !on(attr(r, "equalWidth")); }
+                    case "col" -> open.listed++;
                     case "titlePg" -> open.firstPage = on(attr(r, "val"));
                     case "pgNumType" -> {
                         open.start = attr(r, "start");
