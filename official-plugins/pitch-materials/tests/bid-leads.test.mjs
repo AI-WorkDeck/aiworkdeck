@@ -834,6 +834,104 @@ test('限价只在一个数、单位和口径都清楚时才比；其余一律�
   }
 })
 
+test('分了多个包组、最高限价都是同一个数：给出这个数去比，报价高过它就请律师核对口径', () => {
+  // 盘山县那条真实公告的写法：各包组限价相同，后面还跟着“1+1+1”的服务期
+  const real = '本项目分为6个包组。预算金额 ：20万元\n包组编号：006\n预算金额（元）：200000\n最高限价（元）：200000\n采购需求：查看\n合同履行期限：本项目采取“1+1+1”模式，一次性采购。'
+  const flat = '本项目分为6个包组 包组编号：006 预算金额（元）：200000 最高限价（元）：200000 采购需求：查看 合同履行期限：本项目采取“1+1+1”模式，一次性采购'
+  for (const notice of [real, flat, '本项目分为3个标段，最高限价：20万元。', '本项目分两包：包1最高限价：20万元；包2最高限价：20万元。']) {
+    const c = leadsCore.priceCeiling(notice)
+    assert.deepEqual([c.shared, c.amount, c.unsure], [200000, 0, true], notice + JSON.stringify(c))
+    assert.equal(warn(notice, '¥370,800.00', { ceilingShared: c.shared }),
+      '公告最高限价 ¥200,000.00，算出的报价 ¥370,800.00 高过它，请核对是单个包组的限价还是总价。')
+    // 没高过、或报价含计时：照旧列出原文
+    for (const extra of [{ quoteTotal: '¥200,000.00' }, { quoteLoose: true }]) {
+      assert.ok(warn(notice, '¥370,800.00', Object.assign({ ceilingShared: c.shared }, extra)).includes('认不准'), notice)
+    }
+  }
+})
+
+test('全角逗号、全角数字、全角小数点：金额照样读全，不会把 200，000 读成 200', () => {
+  for (const [price, yuan] of [
+    ['（元）：200，000', 200000], ['（元）：２００，０００', 200000], ['（元）：200，000.00', 200000], ['（元）：２００，０００．００', 200000],
+    ['：200，000元', 200000], ['：1，200，000元', 1200000], ['（万元）：20，000', 200000000], ['：２０．５万元', 205000],
+    ['（元）：200000，2027年1月开标', 200000], ['（元）：200000，100分制评分', 200000]
+  ]) {
+    const one = leadsCore.priceCeiling('最高限价' + price + '。')
+    assert.deepEqual([one.amount, one.unsure], [yuan, false], price + JSON.stringify(one))
+    const many = leadsCore.priceCeiling('本项目分为3个包组。最高限价' + price + '。')
+    assert.deepEqual([many.shared, many.amount], [yuan, 0], price + JSON.stringify(many))
+  }
+  // 逗号后面多了空格，分不清是不是同一个数：不给数，原文整段列出
+  for (const price of ['200， 000', '200, 000']) {
+    const c = leadsCore.priceCeiling('最高限价（元）：' + price + '。')
+    assert.deepEqual([c.amount, c.same, c.unsure], [0, 0, true], price + JSON.stringify(c))
+    assert.ok(c.found[0].includes('000'), c.found[0])
+  }
+})
+
+test('逗号后面又跟着数字：要么读对，要么提示认不准，不会读成别的数，也不会没有提示', () => {
+  const check = (price, right, sure) => {
+    for (const lead of ['', '本项目分为3个包组。']) {
+      const notice = `${lead}最高限价${price}。`
+      const c = leadsCore.priceCeiling(notice)
+      assert.ok(c, notice + ' → 没有提示')
+      const read = c.amount || c.shared
+      assert.ok(read === right || (read === 0 && c.unsure), notice + JSON.stringify(c))
+      assert.ok(c.unsure ? warn(notice, '¥370,800.00').includes('认不准') : read === right, notice + JSON.stringify(c))
+      if (sure !== undefined) assert.equal(read, sure ? right : 0, notice + JSON.stringify(c))
+      // 认不准时把原来的写法整段列出来
+      if (!read) assert.ok(c.found.join('').includes(price.replace(/^.*?：/, '')), notice + JSON.stringify(c))
+    }
+  }
+  // 复核报告里的 9 个（多包组那个由上面的 lead 覆盖）
+  check('（元）：200,000，180日历天', 200000, true)
+  check('（万元）：20，180日历天', 200000)
+  check('（万元）：20，365天服务期', 200000)
+  check('（万元）：20，100分制评分', 200000)
+  check('（元）：200，000，100分', 200000)
+  check('（元）：200,000，180 天内完成', 200000, true)
+  check('（元）：200,000，100 分制评分', 200000, true)
+  check('（万元）：20，180 天内完成', 200000)
+  // 小问题里的 5 个：都认不准
+  for (const n of ['200 ，000', '200 ， 000', '20，0000', '2000，000', '200，00']) check('（元）：' + n, NaN, false)
+  // 全角半角混写、半角逗号当分句用、位数不对
+  for (const n of ['1，200,000元', '1,200，000', '200,000，000元', '200,000,180日历天', '200,000,180 天内完成', '200,000,100名律师', '200,000,180 平方米', '200000,100分制评分', '20,0000', '200,00']) check('（元）：' + n, NaN, false)
+  check('（万元）：20,180日历天', NaN, false)
+  check('（万元）：20,180 天内完成', NaN, false)
+  // 平常的半角写法照旧读对
+  for (const n of ['200,000', '200,000.00元', '200,000 采购需求：查看', '200,000 项目地点：某市', '200,000（大写：贰拾万元整）', '200,000, 180日历天', '200000， 2027年1月开标']) check('（元）：' + n, 200000, true)
+})
+
+test('“包组1”“第2包组”也认作包组：各包限价不同就都列出，相同就请律师核对口径', () => {
+  for (const [a, b] of [['包组1', '包组2'], ['包组一', '包组二'], ['包组 1', '包组 2'], ['第1包组', '第2包组']]) {
+    for (const second of ['：50万元', '最高限价：50万元']) {
+      const notice = `${a}最高限价：20万元；${b}${second}。`
+      const c = leadsCore.priceCeiling(notice)
+      assert.deepEqual([c.amount, c.shared, c.unsure], [0, 0, true], notice + JSON.stringify(c))
+      assert.ok(c.found.join('；').includes('50万元'), notice + JSON.stringify(c))
+    }
+    const same = leadsCore.priceCeiling(`${a}最高限价：20万元；${b}最高限价：20万元。`)
+    assert.deepEqual([same.amount, same.shared], [0, 200000], a + JSON.stringify(same))
+  }
+})
+
+test('分了多个包组，但限价不同、口径不清或只有预算：不给数，不替律师定', () => {
+  for (const notice of [
+    '本项目分两包：包1最高限价：20万元；包2最高限价：50万元。',
+    '最高限价：20万元；包2：50万元。',
+    '本项目分为3个标段，最高限价：20万元/年。',
+    '本项目分为3个标段，最高限价：20万元。最高限价：详见附件。',
+    '本项目分为3个标段，最高限价：20万元。本项目采用固定费用加风险代理。',
+    '本项目分为3个标段，最高限价：20万元+风险代理5%。',
+    '本项目分为3个标段，最高限价：20万元，其中专项服务5万元。',
+    '本项目分为3个标段，预算金额：20万元。',
+    '最高限价：20万元。本项目采取“1+1+1”模式。'
+  ]) {
+    const c = leadsCore.priceCeiling(notice)
+    assert.ok(!c.shared, notice + JSON.stringify(c))
+  }
+})
+
 test('同一个限价写了几遍、带大写、后面接别的内容，仍算一个', () => {
   for (const notice of ['最高限价：20万元。\n三、最高限价（元）：200000 采购需求：查看', '最高限价：20万元整（大写：贰拾万元整）。', '最高限价\n20万元\n', '最高限价：20 万 元', '最高限价：２０万元', '本项目预算30万元，最高限价20万元。',
     '最高限价：20万元，投标保证金2万元。', '| 最高限价 | 20万元 |', '采购标段3最高限价：200000.00元', '不设最高限价。最高投标限价：20万元',
