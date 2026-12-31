@@ -41,6 +41,8 @@ const place = 'position:absolute;margin-left:80pt;margin-top:40pt;width:90pt;hei
 const textbox = (style, inner, inset = INSET) => `<v:textbox${style && ` style="${style}"`}${inset && ` inset="${inset}"`}><w:txbxContent>${inner}</w:txbxContent></v:textbox>`
 const oldBox = (style, inset) => p(r('正文') + `<w:r><w:pict><v:rect ${VML} id="r1" style="${place}">${textbox(style, p(r('竖字ab')), inset)}</v:rect></w:pict></w:r>` + r('在后'))
 const oldGroup = (style, inner) => p(r('正文') + `<w:r><w:pict><v:group ${VML} id="g1" style="${place}" coordorigin="0,0" coordsize="1800,5660"><v:rect style="position:absolute;left:0;top:0;width:1800;height:5660">${textbox(style, inner)}</v:rect></v:group></w:pict></w:r>` + r('在后'))
+/** Like a side bar: aligned with the right of the page, and wider than the box in it. */
+const sideBar = p(r('正文') + `<w:r><w:pict><v:group ${VML} id="g1" style="position:absolute;margin-left:627pt;margin-top:-44pt;width:150pt;height:283pt;z-index:1;mso-position-horizontal:right;mso-position-horizontal-relative:page" coordorigin="9211,0" coordsize="3000,5660"><v:rect style="position:absolute;left:10080;top:0;width:1800;height:5660" filled="f" stroked="f">${textbox('layout-flow:vertical', p(r('竖字ab')))}</v:rect></v:group></w:pict></w:r>` + r('在后'))
 const DOWN = 'layout-flow:vertical', UP = DOWN + ';mso-layout-flow-alt:bottom-to-top', DEFAULTS = [91440, 45720, 91440, 45720]
 const THEME = '<w:rFonts w:asciiTheme="majorHAnsi" w:eastAsiaTheme="majorEastAsia" w:hAnsiTheme="majorHAnsi" w:cstheme="majorBidi"/>'
 
@@ -68,6 +70,8 @@ async function looks(bytes) {
     }),
     letters: [...xml.matchAll(/<w:txbxContent>((?:(?!<\/w:txbxContent>)[^])*)/g)].map(([, box]) => [...box.matchAll(/<w:r>(?:<w:rPr>((?:(?!<\/w:rPr>)[^])*)<\/w:rPr>)?<w:t[^>]*>([^<]*)/g)].map(([, own = '', text]) =>
       [text, own.match(/w:asciiTheme="(\w+)"/)?.[1] || own.match(/w:ascii="([^"]+)"/)?.[1] || '', (own.match(/w:(?:caps|smallCaps)(?=[ /])/) || [''])[0]].join('|'))),
+    colors: [...xml.matchAll(/<w:color [^>]*w:themeColor="(\w+)"/g)].map(m => m[1]).join(),
+    room: [...xml.matchAll(/<wp:effectExtent ([^>]*)\/>/g)].map(m => m[1].replace(/[^\d ]/g, '')).join(),
     text: signs(xml.slice(xml.indexOf('<w:body>')).replace(/<w:txbxContent>[^]*?<\/w:txbxContent>/g, '')),
     notes: (await Promise.all(['footnotes', 'endnotes'].map(part))).map(signs).join(''),
     names: [...xml.matchAll(/<wps:cNvPr [^>]*name="([^"]*)"/g)].map(m => m[1]).join(),
@@ -95,6 +99,8 @@ const CASES = {
     { ...boxes('vert', 'horz', 'eaVert', 'vert270', 'mongolianVert'), names: '框0,,框2,,框4' }],
   'capitals and a theme font in an old group': [oldGroup(DOWN, p(r('ab', THEME + '<w:caps/>') + r('cd') + r('ef', '<w:smallCaps/>')) + p(r('Georgia', '<w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/>'))),
     { ...boxes('vert'), letters: got => assert.deepEqual([got[0][0], got[0].at(-2).split('|')[2], got[0].at(-1)], ['ab|majorHAnsi|w:caps', 'w:smallCaps', 'Georgia|Georgia|']) }],
+  'a color of the theme in an old group': [oldGroup(DOWN, p(r('ab', '<w:color w:val="575F6D" w:themeColor="text2"/>'))), { ...boxes('vert'), colors: 'text2' }],
+  'an old group at the right of the page': [sideBar, { ...boxes('vert'), room: '0 0 0 0' }],
   'a sign of Symbol': [...noted(sym), { text: '正文Symbol:F0A7 末段', notes: 'Symbol:F0A7  注文' }],
   'a sign alone in its paragraph': [...noted(sym, { alone: true }), { text: 'Symbol:F0A7 末段', notes: 'Symbol:F0A7  注文' }],
   'a sign written as a letter, alone': [...noted(t('\uf0a7'), { properties: SYMBOL, alone: true }), { text: 'Symbol:F0A7 末段', notes: 'Symbol:F0A7  注文' }],
@@ -114,6 +120,7 @@ const EDITS = {
   'the user sets the left margin of a vertical box': [single('vert'), SHAPES + `all[0].setPropertyValue('TextLeftDistance', 1000)`, { boxes: [['vert', 360000, ...MARGINS.slice(1)]] }],
   'the user sets the left margin of a box in an old group': [oldGroup(DOWN, p(r('竖字ab'))), SHAPES + `all[0].setPropertyValue('TextLeftDistance', 1000)`, { boxes: [['vert', 360000, ...MARGINS.slice(1)]] }],
   'the user gives a sign another font': [...noted(sym), `xModel.getFootnotes().getByIndex(0).getAnchor().setPropertyValue('CharFontName', 'Wingdings')`, { text: '正文Wingdings:F0A7 末段', notes: 'Wingdings:F0A7  注文' }],
+  'the user gives letters in an old group another color': [oldGroup(DOWN, p(r('ab', '<w:color w:val="575F6D" w:themeColor="text2"/>'))), SHAPES + `const c = all[0].createTextCursor(); c.gotoEnd(true); c.setPropertyValue('CharColor', 0xff0000)`, { ...boxes('vert'), colors: '' }],
   'the user gives letters in an old group another font': [oldGroup(DOWN, p(r('ab', THEME + '<w:caps/>'))), SHAPES + `const c = all[0].createTextCursor(); c.gotoEnd(true); c.setPropertyValue('CharFontName', 'Arial')`, { letters: [['ab|Arial|w:caps']] }],
 }
 
@@ -167,3 +174,4 @@ try {
 } finally { await browser.close(); server.close() }
 if (failed) { console.error(failed + ' failed'); process.exit(1) }
 console.log('all passed')
+process.exit(0)   // the browser's connection can keep node waiting for minutes

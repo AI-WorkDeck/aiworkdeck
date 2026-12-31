@@ -41,7 +41,7 @@
 //
 // Anything not recognised is left alone, and a file without these forms passes as the very same bytes, both ways.
 import { MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
-import { dropDoubled, dropMarks, looksOf, looksOtherwise, marksOf, nameDirections, restoreDirections, restoreLetters, restoreMargins, restoreMarks, restoreSigns } from './docxBoxLook.js'
+import { dropDoubled, dropMarks, looksOf, looksOtherwise, marksOf, nameDirections, restoreDirections, restoreLetters, restoreMargins, restoreMarks, restorePlace, restoreSigns } from './docxBoxLook.js'
 
 const DOCUMENT = 'word/document.xml'
 const MARK = '_awdsec_', MARK_ID = 990000000, REVISION_ID = 980000000
@@ -835,7 +835,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (state?.beside.outside.size && next.includes(' w:author="')) next = releaseNeighbours(next, state.beside)
     if (state?.numbers && next.includes(OF_NUMBER)) next = returnNumbers(next)
     if (state?.pictures) next = dropPictureMarks(next, state.known)
-    if (state?.letters.size) next = restoreLetters(next, state.letters)
+    if (state?.letters.size) next = restorePlace(restoreLetters(next, state.letters), state.letters)
     next = restoreSigns(dropDoubled(restoreDirections(restoreMargins(next), state?.letters)))
     if (state?.frames.length) next = restoreFrames(next, state.frames)
     if (state?.ends.length) next = restoreEnds(next, state.ends, state.changes)

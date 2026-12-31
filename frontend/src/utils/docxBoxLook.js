@@ -17,9 +17,11 @@
 //              it without a font: a sign of Symbol or Wingdings is an empty box then. It gets the one the sign has in the
 //              text, which is also the only one of the two the user can change. In the text the engine leaves a mark of
 //              several characters behind the note once more, at every opening; saving takes that one out.
-//   letters    In the boxes of a VML group the engine reads neither capitals (caps, smallCaps) nor the fonts of the theme.
-//              What each run had is kept when the file is opened, and put back where the paragraph still has the same text
-//              and the user has not given it a font or capitals of its own.
+//   letters    In the boxes of a VML group the engine reads neither capitals (caps, smallCaps) nor the fonts and colors of the
+//              theme. What each run had is kept when the file is opened, and put back where the paragraph still has the same
+//              text and the user has not given it a font, a color or capitals of its own.
+//   place      Of a VML group aligned with the page or the margins, the engine writes room for effects it does not have, which
+//              Word counts when it aligns: the words are 2 cm off.
 
 /** Whether an export says anything restoreMargins, restoreDirections or restoreMarks may have to do with. */
 export const looksOtherwise = xml => /<wps:bodyPr(?=\s)[^>]*\svert="/.test(xml) || xml.includes(DIRECTION) || xml.includes('w:customMarkFollows=')
@@ -180,18 +182,18 @@ function inGroups(xml, change) {
   }
   return out + xml.slice(done)
 }
-/** The theme font and the capitals of a run, each as a tag or ''. */
+/** The theme font, the capitals and the theme color of a run, each as a tag or ''. */
 function lettersIn(properties = '') {
   const own = properties.split('<w:rPrChange')[0]
   const caps = (own.match(/<w:(?:caps|smallCaps)(?: [^>]*)?\/>/g) || []).filter(tag => !/ w:val="(?:0|false|off)"/.test(tag)).join('')
-  return [own.match(/<w:rFonts\s[^>]*Theme="[^>]*\/>/)?.[0] || '', caps]
+  return [own.match(/<w:rFonts\s[^>]*Theme="[^>]*\/>/)?.[0] || '', caps, own.match(/<w:color\s[^>]*\sw:themeColor=[^>]*\/>/)?.[0] || '']
 }
 
 const OF_BOX = 'box:', OF_PARAGRAPH = 'p:'
 const directionIn = style => !/layout-flow:\s*vertical/.test(style) ? 'horz' : style.includes('bottom-to-top') ? 'vert270' : style.includes('vertical-ideographic') ? 'eaVert' : 'vert'
 /**
  * What the boxes in the VML groups of a file to be opened look like: the text of a paragraph -> its runs as [end, font,
- * capitals], and the text of a box -> its direction. Two that say the same and look different cannot be told apart later.
+ * capitals, color], and the text of a box -> its direction. Two that say the same and look different cannot be told apart later.
  */
 export function looksOf(xml) {
   const found = new Map()
@@ -203,18 +205,19 @@ export function looksOf(xml) {
     if (vml && said(box)) add(OF_BOX + said(box), directionIn(style))
     for (const [paragraph] of box.matchAll(PARAGRAPH)) {
       let at = 0
-      const runs = [...paragraph.matchAll(RUN)].map(([, properties, inner]) => [at += said(inner).length, ...vml ? lettersIn(properties) : ['', '']])
+      const runs = [...paragraph.matchAll(RUN)].map(([, properties, inner]) => [at += said(inner).length, ...vml ? lettersIn(properties) : ['', '', '']])
       if (said(paragraph)) add(OF_PARAGRAPH + said(paragraph), runs)
     }
   }
   // What the engine writes right by itself.
-  for (const [key, look] of found) if (!look || look === 'horz' || Array.isArray(look) && !look.some(([, font, caps]) => font || caps)) found.delete(key)
+  for (const [key, look] of found) if (!look || look === 'horz' || Array.isArray(look) && !look.some(([, ...had]) => had.some(Boolean))) found.delete(key)
   return found
 }
-/** The properties with what they lost, in the order of the schema, unless they name a font or capitals the opened file did not have. */
-function withLetters(properties, font, caps) {
-  const change = properties.indexOf('<w:rPrChange')
-  if (change >= 0) return withLetters(properties.slice(0, change), font, caps) + properties.slice(change)
+/** The properties with what they lost, in the order of the schema, unless they name a font, a color or capitals the opened file did not have. */
+function withLetters(given, font, caps, color) {
+  const change = given.indexOf('<w:rPrChange')
+  if (change >= 0) return withLetters(given.slice(0, change), font, caps, color) + given.slice(change)
+  const properties = !color ? given : given.replace(/<w:color\s+w:val="(\w+)"\s*\/>/, (tag, value) => color.includes(` w:val="${value}"`) ? color : tag)
   const now = properties.match(/<w:rFonts\s[^>]*>/)?.[0] || '', style = properties.match(/^<w:rStyle\s[^>]*\/>/)?.[0] || ''
   const chosen = [...now.matchAll(/\sw:(?:ascii|hAnsi|eastAsia|cs)="[^"]+"/g)].some(([value]) => !font.includes(value))
   const [, before, after] = properties.replace(now, '').slice(style.length).match(/^((?:<w:(?:b|bCs|i|iCs)(?:\s[^>]*)?\/>)*)([^]*)$/)
@@ -228,12 +231,19 @@ export function restoreLetters(xml, looks) {
     return !runs ? paragraph : paragraph.replace(RUN, (run, properties = '', inner) => {
       const text = said(inner), from = at, to = at += text.length, had = runs.filter(([end], i) => end > from && (runs[i - 1]?.[0] || 0) < to)
       // A run with more than text in it is not cut up.
-      if (!had.some(([, font, caps]) => font || caps) || had.length > 1 && inner.replace(TEXT, '').trim()) return run
-      return had.map(([end, font, caps], i) => {
-        const next = withLetters(properties, font, caps)
+      if (!had.some(([, ...look]) => look.some(Boolean)) || had.length > 1 && inner.replace(TEXT, '').trim()) return run
+      return had.map(([end, ...look], i) => {
+        const next = withLetters(properties, ...look)
         return '<w:r>' + (next && '<w:rPr>' + next + '</w:rPr>') + (had.length < 2 ? inner : '<w:t xml:space="preserve">' + text.slice(i && had[i - 1][0] - from, end - from) + '</w:t>') + '</w:r>'
       }).join('')
     })
   }
   return inGroups(xml, group => group.replace(BOXES, box => box.replace(PARAGRAPH, inParagraph)))
 }
+
+// ---- place
+
+/** Aligned groups without a line, an effect or a turn take no room beside them. */
+export const restorePlace = (xml, looks) => !looks.size ? xml : xml.replace(DRAWING, drawing =>
+  !drawing.includes('<wpg:') || !/<wp:position[HV](?=\s)[^>]*><wp:align>/.test(drawing) || / rot="-?[1-9]|<a:effect(?:Lst|Dag)[ >]|<a:ln w="[1-9]/.test(drawing) ? drawing
+    : drawing.replace(/<wp:effectExtent\s[^>]*\/>/, '<wp:effectExtent l="0" t="0" r="0" b="0"/>'))

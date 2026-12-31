@@ -6,7 +6,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import JSZip from 'jszip'
-import { dropDoubled, dropMarks, looksOf, marksOf, nameDirections, restoreDirections, restoreLetters, restoreMargins, restoreMarks, restoreSigns } from '../../src/utils/docxBoxLook.js'
+import { dropDoubled, dropMarks, looksOf, marksOf, nameDirections, restoreDirections, restoreLetters, restoreMargins, restoreMarks, restorePlace, restoreSigns } from '../../src/utils/docxBoxLook.js'
 import { refusedWithCopy } from '../../src/utils/docxSaveGuard.js'
 import { docx } from '../lowa-e2e/fixtures/untouched-text-docx.mjs'
 
@@ -84,6 +84,19 @@ test('letters and direction in an old group come back by the text, not where the
   assert.match(back, /vert="vert270"/)
   assert.doesNotMatch(restoreLetters(written('<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>'), looks), /majorHAnsi/)
   assert.equal(restoreLetters(written().replace('abcd', 'abxd'), looks), written().replace('abcd', 'abxd'))
+})
+
+test('a color of the theme comes back where the color is still the same, and an aligned old group takes no room for effects', () => {
+  const themed = '<w:color w:val="575F6D" w:themeColor="text2"/>'
+  const looks = looksOf(`<v:group id="g"><v:textbox><w:txbxContent><w:p>${run('<w:t>ab</w:t>', themed)}</w:p></w:txbxContent></v:textbox></v:group>`)
+  const written = color => `<wpg:wgp><w:txbxContent><w:p>${run('<w:t>ab</w:t>', `<w:sz w:val="72"/><w:color w:val="${color}"/>`)}</w:p></w:txbxContent></wpg:wgp>`
+  assert.equal(restoreLetters(written('575F6D'), looks), written('575F6D').replace('<w:color w:val="575F6D"/>', themed))
+  assert.equal(restoreLetters(written('FF0000'), looks), written('FF0000'))
+  const placed = (position, r, more = '<a:ln w="0">') => `<w:drawing><wp:anchor><wp:positionH relativeFrom="page">${position}</wp:positionH><wp:effectExtent l="0" t="0" r="${r}" b="0"/><wpg:wgp>${more}</wpg:wgp></wp:anchor></w:drawing>`
+  const right = '<wp:align>right</wp:align>'
+  assert.equal(restorePlace(placed(right, 988695), looks), placed(right, 0))
+  for (const kept of [placed('<wp:posOffset>9</wp:posOffset>', 9), placed(right, 9, '<a:ln w="9525">'), placed(right, 9, '<a:xfrm rot="5400000">'), placed(right, 9, '<a:effectLst>')]) assert.equal(restorePlace(kept, looks), kept)
+  assert.equal(restorePlace(placed(right, 9), new Map()), placed(right, 9))
 })
 
 test('the copy that goes with a refusal has no direction in a name', async () => {
