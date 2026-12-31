@@ -257,6 +257,8 @@
 | `<标签>-disk` | 可用 <10% 或 <5GB | 2 |
 | `<站点>-ai`（可选，`AWD_HC_AI_SITES`） | 官网 AI 网关 15 分钟内被拒 ≥3 条且 0 条成功 | 1（窗口自带去抖） |
 | `zdr-<模型>` | `AWD_HC_ZDR_MODELS` 里的模型在 OpenRouter 上没有 ZDR 供应商，或清单拉取失败（默认不启用；每 24 小时查一次，故障时每天提醒一次） | 1 |
+| `AWD_HC_HEARTBEATS` 里写的名称 | 别的机器上的每日任务超过 26 小时没往 OSS 报到，或读不到（默认不启用；用于备份的站外核对，见 `deploy/backup/offsite-verify/README.md`） | 30 |
+| `报到检查设置`（同上，启用后才有） | `AWD_HC_HEARTBEATS` 或 `AWD_HC_HEARTBEAT_HOURS` 写错格式 | 30 |
 
 报一次后保持安静直到恢复（恢复只发邮件，短信模板只有「失败」一种），持续故障每 6 小时再提醒。
 `--dry-run` 只打印不发、不写状态；`--test` 发一条测试告警。阈值见 `deploy/ops/health-check.env.example`。
@@ -280,7 +282,9 @@ systemctl daemon-reload
 install -m 0755 deploy/ops/awd-health-check.py /usr/local/sbin/
 install -m 0644 deploy/ops/awd-health-check.{service,timer} /etc/systemd/system/
 install -m 0600 deploy/ops/health-check.env.example /etc/aiworkdeck/health-check.env  # 再填手机号/目标
-/usr/bin/python3 /usr/local/sbin/awd-health-check.py --dry-run   # 先看一眼判定
+# 先看一眼判定。设置要由系统加载，直接运行程序读不到
+systemd-run --quiet --pipe --wait --collect -p EnvironmentFile=-/opt/aiworkdeck/cloud/env \
+  -p EnvironmentFile=/etc/aiworkdeck/health-check.env /usr/bin/python3 /usr/local/sbin/awd-health-check.py --dry-run
 systemctl daemon-reload && systemctl enable --now awd-health-check.timer
 systemctl start awd-health-check && journalctl -u awd-health-check -n 30
 ```

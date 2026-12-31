@@ -5,9 +5,9 @@ name: Server backup
 on:
   push:
     branches: [master]
-    paths: ['deploy/backup/**', '.github/workflows/server-backup.yml']
+    paths: ['deploy/backup/**', 'deploy/ops/**', '.github/workflows/server-backup.yml']
   pull_request:
-    paths: ['deploy/backup/**', '.github/workflows/server-backup.yml']
+    paths: ['deploy/backup/**', 'deploy/ops/**', '.github/workflows/server-backup.yml']
 
 permissions:
   contents: read
@@ -43,6 +43,19 @@ jobs:
           python3 -I deploy/backup/check-rule-overlap_test.py -v
           python3 -I deploy/backup/awd-inc-backup_test.py -v
           python3 -I deploy/backup/offsite-roles/awd-offsite-backup_test.py -v
+      - name: Test the daily off-site check and the health check that watches it
+        run: |
+          python3 -I deploy/backup/offsite-verify/awd-offsite-verify_test.py -v
+          python3 -I deploy/ops/awd-health-check_test.py -v
+      - name: Try the command that shows whether the server sees the heartbeat, as the README gives it
+        run: |
+          sudo install -D -m 0755 deploy/ops/awd-health-check.py /usr/local/sbin/awd-health-check.py
+          printf '%s\n' AWD_HC_TARGETS= 'AWD_HC_HEARTBEATS="备份站外核对=https://b.oss-r.aliyuncs.com/s/heartbeat"' |
+            sudo install -D -m 0600 /dev/stdin /etc/aiworkdeck/health-check.env
+          sed -n '/^   systemd-run /,/--dry-run$/p' deploy/backup/offsite-verify/README.md > "$RUNNER_TEMP/try.sh"
+          sudo bash -e "$RUNNER_TEMP/try.sh" | tee "$RUNNER_TEMP/out"
+          grep -qF 'FAIL 备份站外核对 cannot read: KeyError' "$RUNNER_TEMP/out"  # no key in it, so no request was made
+          test ! -e /var/lib/awd-health-check
       - name: Test the failure alert under systemd
         run: sudo AWD_BACKUP_TEST_SYSTEMD=1 python3 -I deploy/backup/awd-inc-backup-alert_test.py -v
 
