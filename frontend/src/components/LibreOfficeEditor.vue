@@ -2963,7 +2963,10 @@ export default {
           this.$emit('engine-failed')
           // 已装着文档的实例：引擎中止后画布还停在最后一帧，看着能编辑其实已经死了（R-086）。
           // 立刻换引擎重装，别留一个假的可编辑标签。备胎（无文件）由工作台回收。
-          if (this.file && this._endpointUp) this.onGuestProcessGone('engine aborted')
+          // 还在启动时就中止：客体页只发这一条，自己的 boot-failed 不再发。重开途中的按崩溃处理（要说清少了什么），
+          // 第一次启动的落到启动失败面板；不管它，进度条会空转，「重新加载」也不会换引擎（dev-board#3196）。
+          if (this.file && (this._endpointUp || this.engineLoss)) this.onGuestProcessGone('engine aborted')
+          else this.onBootFailed('LibreOffice engine stopped')
         } else if (msg.type === 'boot-failed') {
           this.$emit('engine-failed')
           if (msg.code === EDITOR_NO_WEBGL) this.onNoWebGL()
@@ -4268,6 +4271,11 @@ export default {
         this._checkpointInvalidated = false
         this._savePaused = false
         cancelAutoSave()
+        // 换进来的不是本编辑器存的那一份：之后再崩，不报旧的保存时刻，也不算换掉之前打的字（dev-board#3196）。
+        this._savedContentAt = 0
+        this._lastSavedAt = 0
+        this._typing = null
+        clearTimeout(this._typingProbeTimer)
         // 它还把 LO 原生那套 chrome（菜单栏 / 工具栏 / 状态栏 / 标尺）重新拉了出来，
         // 而自建工具栏的 bootstrap 只在 executor 变化时跑——正常打开那条路藏过一次，
         // 就地重载这条路没人藏，编辑区顶上就露出整条原生菜单栏和标尺（真机反馈 B5）。
