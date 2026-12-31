@@ -160,6 +160,7 @@ export default {
   "keepEditing": "Continuar editando",
   "pdfExporting": "Exportando PDF…",
   "pdfExported": "PDF exportado: {name}",
+  "pdfHeaderPicturesNote": "(uma imagem no cabeçalho ou no rodapé pode cobrir o texto; confira o PDF)",
   "pdfExportFailed": "Falha ao exportar PDF: {reason}",
   "saveCopyAs": "Salvar como…",
   "savedCopyAs": "Cópia salva: {name} (o arquivo do projeto ainda não foi atualizado)",

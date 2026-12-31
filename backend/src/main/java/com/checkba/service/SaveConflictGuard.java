@@ -250,9 +250,11 @@ public final class SaveConflictGuard {
             return new Baseline("unchecked", List.of(), List.of(), copyName);
         }
         List<DocxTextGuard.Loss> all = DocxTextGuard.compare(before, after, DocxTextGuard.SessionEdits.NONE, 200);
-        if (all.isEmpty()) return new Baseline("clean", List.of(), List.of(), copyName);
+        boolean titles = DocxTextGuard.wrongCoreLink(reopened);
+        if (all.isEmpty() && !titles) return new Baseline("clean", List.of(), List.of(), copyName);
         java.util.Set<String> kinds = new java.util.LinkedHashSet<>();
         for (DocxTextGuard.Loss loss : all) kinds.add(loss.kind());
+        if (titles) kinds.add("text");
         return new Baseline("lossy", List.copyOf(kinds), all.subList(0, Math.min(MAX_DIFFERENCES, all.size())), copyName);
     }
 
