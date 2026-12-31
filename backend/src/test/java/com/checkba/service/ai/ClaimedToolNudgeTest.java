@@ -70,6 +70,38 @@ class ClaimedToolNudgeTest {
         assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(en, "I've frozen the header row.", AgentMode.AGENT, TOOLS));
     }
 
+    private static final String[] PAST_QUESTIONS = {"这份合同的违约金是多少？哪些条款已经被删掉？", "对方改了哪些地方？", "哪些条款已删除？"};
+
+    @Test
+    @DisplayName("问文件里已有的改动，回答转述修订：不追问，也不附「没有执行任何修改」（dev-board#3140）")
+    void reportingRecordedChangesIsNotAnEditClaim() {
+        for (String question : PAST_QUESTIONS) {
+            for (String answer : new String[]{
+                    "- **原条款（已标记删除，尚未接受）**：第三条约定 20%。\n- **新条款（已标记插入，尚未接受）**：第三条拟改为 5%。",
+                    "原第三条（按合同总价20%支付违约金）已标记删除但未接受；新插入的第三条也未接受。",
+                    "第三条已被删除。", "对方已用修订删除第三条，改成了 5%。", "已删除的条款：第三条。", "违约金已改为 5%，尚未接受。"}) {
+                assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(docGuard(question), answer, AgentMode.AGENT, TOOLS), question + " / " + answer);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("没改却说自己改了：用户只是在问也照样拦；用户同时要求修改时，转述的说法不能当挡箭牌（dev-board#3140）")
+    void falseEditClaimsAreStillCaught() {
+        for (String question : PAST_QUESTIONS) {
+            for (String lie : new String[]{"已删除第三条。", "我已用修订删除第三条，尚未接受。", "已将第三条标记删除，尚未接受。", "已为您把违约金改为 5%。",
+                    "第三条已被我删除。", "已用修订删除第三条。", "对方的修订尚未接受；已删除第三条。", "已删除第三条，对方的修订尚未接受。",
+                    "原条款已标记删除，尚未接受。\n我已插入新的第三条。"}) {
+                var g = docGuard(question);
+                assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(g, lie, AgentMode.AGENT, TOOLS), question + " / " + lie);
+                assertNotNull(AgentOrchestrator.falseClaimNotice(g, lie, TOOLS), question + " / " + lie);
+            }
+        }
+        for (String request : new String[]{"把第三条删掉，再告诉我哪些条款已经被删掉", "把已经改过的第三条删掉", "哪些条款被删掉了？都加回来", "能把第三条删掉吗？"}) {
+            assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(docGuard(request), "第三条已标记删除，尚未接受。", AgentMode.AGENT, TOOLS), request);
+        }
+    }
+
     @Test
     @DisplayName("口头完成的误报边界：没开文档 / 用户只是回顾提问 / 本轮执行过工具 / 问答模式 → 不触发")
     void plainLanguageEditClaimFalseAlarms() {

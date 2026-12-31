@@ -188,6 +188,7 @@ class DeletionPolicyRegistryTest {
         assertTrue(stores.containsAll(List.of("mobile_relay_objects", "mobile_backup_objects", "mobile_version_objects",
                 "multipart_uploads")));
         assertTrue(stores.contains("system_setting:vault.local_ai_seen"));
+        assertTrue(stores.contains("system_setting:ai.visibleLabel.*"));
     }
 
     private static DeletionPolicyRegistry.Policy policy(List<String> parents, String action, String reviewDate) {

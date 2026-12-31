@@ -222,22 +222,26 @@ public final class AigcFileMark {
         return prefix == null ? name : prefix + ":" + name;
     }
 
-    private static ZipFile open(byte[] bytes) throws IOException {
+    static ZipFile open(byte[] bytes) throws IOException {
         return ZipFile.builder().setSeekableByteChannel(new SeekableInMemoryByteChannel(bytes)).get();
     }
 
     private static byte[] part(ZipFile zip, String name) throws IOException {
+        return part(zip, name, MAX_PART);
+    }
+
+    static byte[] part(ZipFile zip, String name, int max) throws IOException {
         ZipArchiveEntry entry = zip.getEntry(name);
         if (entry == null) throw new IOException("part missing");
         try (InputStream in = zip.getInputStream(entry)) {
-            byte[] data = in.readNBytes(MAX_PART + 1);
-            if (data.length > MAX_PART) throw new IOException("part too large");
+            byte[] data = in.readNBytes(max + 1);
+            if (data.length > max) throw new IOException("part too large");
             return data;
         }
     }
 
     /** Untouched entries are copied compressed, in their order; the parts in {@code changed} are replaced or added. */
-    private static byte[] rewrite(ZipFile zip, Map<String, byte[]> changed) throws IOException {
+    static byte[] rewrite(ZipFile zip, Map<String, byte[]> changed) throws IOException {
         Map<String, byte[]> left = new LinkedHashMap<>(changed);
         SeekableInMemoryByteChannel sink = new SeekableInMemoryByteChannel();
         try (ZipArchiveOutputStream out = new ZipArchiveOutputStream(sink)) {
@@ -359,11 +363,11 @@ public final class AigcFileMark {
         return builder;
     }
 
-    private static Document parse(byte[] xml) throws Exception {
+    static Document parse(byte[] xml) throws Exception {
         return builder().parse(new ByteArrayInputStream(xml));
     }
 
-    private static byte[] serialize(Document doc) throws Exception {
+    static byte[] serialize(Document doc) throws Exception {
         doc.setXmlStandalone(true);
         var transformer = TransformerFactory.newDefaultInstance().newTransformer();
         transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
