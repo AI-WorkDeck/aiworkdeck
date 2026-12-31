@@ -67,12 +67,12 @@ preflight()
 const server = await startServer({ patchServed(url, bytes) {
   if (url === '/office_thread.js') {
     const source = bytes.toString()
-    for (const anchor of ['function installModifyListener(model) {', "if (modifiedNow) { editGen++; post('modified'); }", "if (!exportInFlight && xModel.isModified()) post('modified');", 'const EXEC = {']) {
-      if (!source.includes(anchor)) throw new Error('office_thread.js 里找不到 ' + anchor)
+    for (const anchor of ['function installModifyListener(model) {', "if (modifiedNow) { editGen++; post('modified');", "if (!exportInFlight && xModel.isModified()) post('modified');", 'const EXEC = {']) {
+      if (source.split(anchor).length !== 2) throw new Error('office_thread.js 里找不到或不唯一 / anchor missing or not unique: ' + anchor)
     }
     return Buffer.from(source
       .replace('function installModifyListener(model) {', 'let MOD_POSTS = 0;\nfunction installModifyListener(model) {')
-      .replace("if (modifiedNow) { editGen++; post('modified'); }", "if (modifiedNow) { editGen++; MOD_POSTS++; post('modified'); }")
+      .replace("if (modifiedNow) { editGen++; post('modified');", "if (modifiedNow) { editGen++; MOD_POSTS++; post('modified');")
       .replace("if (!exportInFlight && xModel.isModified()) post('modified');", "if (!exportInFlight && xModel.isModified()) { MOD_POSTS++; post('modified'); }")
       .replace('const EXEC = {', 'const EXEC = {\n' + DEBUG))
   }

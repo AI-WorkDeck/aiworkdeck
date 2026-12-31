@@ -11,9 +11,17 @@ import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from
 preflight()
 const DEBUG = `debug_open_dirty() { let m = null; try { m = !!xModel.isModified(); } catch (e) {} return { success: true, posts: MOD_POSTS, modified: m }; },`
 const server = await startServer({ patchServed(url, bytes) {
-  if (url === '/office_thread.js') return Buffer.from(bytes.toString().replace('function installModifyListener(model) {', 'let MOD_POSTS = 0;\nfunction installModifyListener(model) {').replace("if (modifiedNow) { editGen++; post('modified'); }", "if (modifiedNow) { editGen++; MOD_POSTS++; post('modified'); }")
+  if (url === '/office_thread.js') {
+    // Every anchor must match exactly once, or a replace below silently does nothing and MOD_POSTS stops
+    // counting the posts that drive autosave.
+    const source = bytes.toString()
+    for (const anchor of ['function installModifyListener(model) {', "if (modifiedNow) { editGen++; post('modified');", "if (!exportInFlight && xModel.isModified()) post('modified');", 'const EXEC = {']) {
+      if (source.split(anchor).length !== 2) throw new Error('office_thread.js: anchor missing or not unique: ' + anchor)
+    }
+    return Buffer.from(source.replace('function installModifyListener(model) {', 'let MOD_POSTS = 0;\nfunction installModifyListener(model) {').replace("if (modifiedNow) { editGen++; post('modified');", "if (modifiedNow) { editGen++; MOD_POSTS++; post('modified');")
       // dev-board#2166: single-call edits run with the listener suspended; resume posts the one 'modified'.
       .replace("if (!exportInFlight && xModel.isModified()) post('modified');", "if (!exportInFlight && xModel.isModified()) { MOD_POSTS++; post('modified'); }").replace('const EXEC = {', 'const EXEC = {\n' + DEBUG))
+  }
   if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_open_dirty"'))
   return bytes
 } })

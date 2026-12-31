@@ -10,14 +10,18 @@ import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from
 import { zipPart } from '../../../scripts/eval/office-xml.mjs'
 
 const DEBUG = `debug_mod_posts() { return { success: true, posts: MOD_POSTS }; },`
+const AUTOSAVE_POST = "if (modifiedNow) { editGen++; post('modified');"
 preflight()
 const server = await startServer({ patchServed(url, bytes) {
   if (url === '/office_thread.js') {
     const source = readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
-    for (const a of ['function installModifyListener(model) {', "if (modifiedNow) { editGen++; post('modified'); }", 'const EXEC = {']) assert.ok(source.includes(a), a)
+    // MOD_POSTS must count the one post that drives autosave: the modify listener's real-edit branch. Each anchor
+    // must occur exactly once, or a replace below silently does nothing. The post anchor ends after post('modified');
+    // so bookkeeping added after it (dev-board#2775 noteEditAtCursor) does not move it.
+    for (const a of ['function installModifyListener(model) {', AUTOSAVE_POST, 'const EXEC = {']) assert.equal(source.split(a).length - 1, 1, a)
     return Buffer.from(source
       .replace('function installModifyListener(model) {', 'let MOD_POSTS = 0;\nfunction installModifyListener(model) {')
-      .replace("if (modifiedNow) { editGen++; post('modified'); }", "if (modifiedNow) { editGen++; MOD_POSTS++; post('modified'); }")
+      .replace(AUTOSAVE_POST, "if (modifiedNow) { editGen++; MOD_POSTS++; post('modified');")
       .replace('const EXEC = {', 'const EXEC = {\n' + DEBUG))
   }
   if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_mod_posts","sheet_add_image"'))

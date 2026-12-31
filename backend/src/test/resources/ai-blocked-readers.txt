@@ -142,7 +142,7 @@ OfficeSaveGuard 2
 PendingMergeStore 1
 PendingOfficeDraftStore 5
 ProjectFileCleanCopyService 1
-ProjectFileContentService 7
+ProjectFileContentService 9
 ProjectFilePdfLocateController 1
 ProjectFilePdfService 2
 ProjectObjectTransferService 5
@@ -152,6 +152,7 @@ ProjectCleanupService 1
 ProvenanceService 1
 RepoGcStamp 6
 RetainedOriginalStore 14
+SaveConflictGuard 2
 VersionSpaceService 1
 VersionObjectSharing 6
 ScratchTransferService 2

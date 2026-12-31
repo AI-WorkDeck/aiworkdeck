@@ -347,13 +347,13 @@ const DEBUG_NAMES = ['debug_set_record_changes', 'debug_char_prop', 'debug_list_
 function patchServed(urlPath, content) {
   if (urlPath === '/office_thread.js') {
     const s = content.toString('utf8')
-    if (!s.includes('const EXEC = {')) throw new Error('office_thread.js: EXEC anchor missing')
-    for (const anchor of ['function installModifyListener(model) {', "if (modifiedNow) { editGen++; post('modified'); }"]) {
-      if (!s.includes(anchor)) throw new Error('office_thread.js: anchor missing: ' + anchor)
+    if (s.split('const EXEC = {').length !== 2) throw new Error('office_thread.js: EXEC anchor missing or not unique')
+    for (const anchor of ['function installModifyListener(model) {', "if (modifiedNow) { editGen++; post('modified');"]) {
+      if (s.split(anchor).length !== 2) throw new Error('office_thread.js: anchor missing or not unique: ' + anchor)
     }
     return Buffer.from(keepDebugReadsInPlace(s, DEBUG_NAMES).replace('const EXEC = {', 'const EXEC = {\n' + DEBUG_ACTIONS)
       .replace('function installModifyListener(model) {', 'let MOD_COUNT = 0;\nfunction installModifyListener(model) {')
-      .replace("if (modifiedNow) { editGen++; post('modified'); }", "if (modifiedNow) { editGen++; MOD_COUNT++; post('modified'); }")
+      .replace("if (modifiedNow) { editGen++; post('modified');", "if (modifiedNow) { editGen++; MOD_COUNT++; post('modified');")
       // dev-board#2166: single-call edits run with the listener suspended; resume posts the one 'modified'.
       .replace("if (!exportInFlight && xModel.isModified()) post('modified');", "if (!exportInFlight && xModel.isModified()) { MOD_COUNT++; post('modified'); }"), 'utf8')
   }
