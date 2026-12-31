@@ -235,7 +235,7 @@ jobs:
     runs-on: ubuntu-latest
     # The test steps alone take 17-24 min on ubuntu-latest (2026-12-16: master 0aad97cc 17 min, slow runners cut off at 25),
     # plus up to 15 for a cold engine fetch (dev-board#2128). A hung engine boot fails on its own limit in _boot.mjs.
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       # Same engine as the installers: keep in step with LOWA_BASE_URL in desktop-build.yml.
       LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r17/
@@ -292,6 +292,9 @@ jobs:
       - name: Our own marks taken out on saving, or a refusal with a copy
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-restore-check.mjs
+      - name: A tall wrapped picture in the page header does not stop the save (every PR, dev-board#3164)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-header-wrap.mjs
       - name: Revision round trip on the real engine
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
@@ -378,6 +381,10 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-proxy-members
+      - name: Engine exceptions leave no stack behind over 500 steps in Word, Excel and PowerPoint
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-engine-stack
       - name: AI document reads show tables in place as small markers (dev-board#2255)
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
@@ -410,6 +417,10 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-comment-shading
+      - name: A comment written in several lines is saved and reopened in lines (saved-file checks)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-comment-lines
       - name: After adding or answering a comment the keyboard is back in the page (saved-file checks)
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
