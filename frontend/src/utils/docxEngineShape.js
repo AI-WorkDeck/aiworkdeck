@@ -367,9 +367,11 @@ function endOfMark(xml, at, renamed) {
   const end = xml.indexOf('</w:p>', at)
   if (!renamed) return end
   const start = lastStart(xml, at, 'w:p'), before = start < 0 ? null : xml.slice(0, start).match(/<\/w:p>\s*$/)
-  if (!before || !/^(?:<w:bookmark(?:Start|End)\s[^>]*\/>)*$/.test(xml.slice(propertiesEnd(xml, start, 'w:pPr'), at))) return end
+  if (!before || !OPENING.test(xml.slice(propertiesEnd(xml, start, 'w:pPr'), at))) return end
   return start - before[0].length
 }
+/** Nothing but tags without content: the start of a change, the edge of a bookmark, comment or move range, a proofing mark. */
+const OPENING = /^(?:\s+|<\/?w:(?:ins|del|moveFrom|moveTo)(?:\s[^>]*[^/])?>|<w:(?:bookmark|commentRange|moveFromRange|moveToRange)(?:Start|End)\s[^>]*\/>|<w:proofErr\s[^>]*\/>)*$/
 /** `changes`: those the opened file had in its text. With none of them left, all have been accepted or rejected. */
 function restoreEnds(xml, taken, changes) {
   const { marks, edits } = keptMarks(xml, END, taken), ends = new Map(marks.map(([at, said, renamed]) => [endOfMark(xml, at, renamed), said]))

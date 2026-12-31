@@ -219,6 +219,41 @@ test('an AI read does not cost a paragraph end added and deleted again its inser
   }
 })
 
+{
+  // A paragraph end's bookmark that slid past the openings of a change in the next paragraph still stands for the one
+  // before. As the engine writes it: <w:p><w:pPr>…</w:pPr><w:ins …><w:del …><w:bookmarkStart …_副本_1"/>…<w:r>… The next
+  // paragraph opens with a change of its own, which carries no text before the bookmark.
+  const at = (author, id, day) => `w:id="${id}" w:author="${author}" w:date="2026-12-0${day}T01:00:00Z"`
+  const end = id => `<w:rPr><w:ins ${at('甲', id, 1)}/><w:del ${at('甲', id + 1, 2)}/></w:rPr>`
+  const again = (id, text) => `<w:ins ${at('甲', id, 1)}><w:del ${at('甲', id + 1, 2)}>${dt(text)}</w:del></w:ins>`
+  const dropped = x => x.replace(/<w:ins w:id="5\d"[^>]*\/>/g, '')
+  /** Moves the first paragraph end's bookmark to the next paragraph, after the change tags it opens with, renamed. */
+  const slid = x => {
+    const mark = x.match(/<w:bookmarkStart [^>]*w:name="(_awdend_[^"]*)"\/><w:bookmarkEnd [^>]*\/>/)
+    const rest = dropped(x).replace(mark[0], ''), next = rest.indexOf('<w:p>', rest.indexOf('</w:p>'))
+    const opening = rest.slice(next).match(/^<w:p>(?:<w:pPr>(?:(?!<\/w:pPr>)[^])*<\/w:pPr>)?(?:<w:(?:ins|del) [^>]*[^/]>)*/)[0]
+    return rest.slice(0, next + opening.length) + mark[0].replace(mark[1], mark[1] + '_副本_1') + rest.slice(next + opening.length)
+  }
+  const endOf = (xml, i) => xml.match(/<w:p>(?:(?!<\/w:p>)[^])*<\/w:p>/g)[i].match(/^<w:p>(?:<w:pPr>((?:(?!<\/w:pPr>)[^])*)<\/w:pPr>)?/)[1] || ''
+  const nexts = {
+    'the same insertion': `<w:ins ${at('甲', 70, 1)}>${t('新加')}</w:ins>${t('原有')}`,
+    'another author’s insertion': `<w:ins ${at('乙', 70, 3)}>${t('新加')}</w:ins>${t('原有')}`,
+    'a deletion': `<w:del ${at('乙', 70, 3)}>${dt('删掉')}</w:del>${t('原有')}`,
+  }
+  for (const [name, next] of Object.entries(nexts)) test('a renamed paragraph end bookmark slid into a paragraph opening with ' + name, async () => {
+    const back = await through(p(again(1, '先加后删'), end(51)) + p(next), slid)
+    assert.match(endOf(back, 0), /^<w:rPr><w:ins [^>]*"甲"[^>]*\/><w:del [^>]*\/><\/w:rPr>$/, 'the paragraph keeps its end')
+    assert.doesNotMatch(endOf(back, 1), /<w:ins|<w:del/, 'the next paragraph gets none')
+    assert.doesNotMatch(back, /_awd/)
+  })
+  test('a renamed paragraph end bookmark slid into the next of several paragraphs added and deleted again', async () => {
+    // The first one's bookmark slides into the second, which opens with its own change.
+    const back = await through(p(again(1, '一'), end(51)) + p(again(3, '二'), end(53)) + p(again(5, '三'), end(55)) + p(t('隔开')), slid)
+    for (const i of [0, 1, 2]) assert.match(endOf(back, i), /^<w:rPr><w:ins [^>]*"甲"[^>]*\/><w:del [^>]*\/><\/w:rPr>$/, 'paragraph ' + i)
+    assert.equal(endOf(back, 3), '')
+  })
+}
+
 test('the end of a paragraph goes before section properties, empty ones too', async () => {
   const table = '<w:tbl><w:tblPr/><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>'
   for (const sect of ['<w:sectPr/>', '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>']) {
