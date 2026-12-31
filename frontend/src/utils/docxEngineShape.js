@@ -695,7 +695,7 @@ function restoreMarks(xml, { lists, changes }, nth = 0, tell = () => {}, seen = 
     const [{ hollow, empty, said = [] }, its, how] = pair
     if (!hollow) continue
     const from = its.end < 0 ? 0 : propertiesEnd(xml, its.start, 'w:pPr'), ends = its.end < 0 ? [] : [...endMarks(xml.slice(tagEnd(xml, its.start), from)).map(kindOf), ...(putBack.get(its) || [])]
-    if (empty && its.empty && (how === 'same' || how === 'place') && said.every(({ tag }) => ends.includes(kindOf(tag)))) edits.push([from, its.end, hollow.kept.replace(/ w:id="[^"]*"/g, () => ' w:id="' + id++ + '"')])
+    if (empty && its.end >= 0 && holdsNothing(xml.slice(from, its.end)) && (how === 'same' || how === 'place') && said.every(({ tag }) => ends.includes(kindOf(tag)))) edits.push([from, its.end, hollow.kept.replace(/ w:id="[^"]*"/g, () => ' w:id="' + id++ + '"')])
     else if (!copied.has(pair)) settled += hollow.own + (how === 'same' ? Math.max(0, hollow.joined - Math.max(0, countedChanges(xml.slice(from, Math.max(from, its.end))) - hollow.rest)) : 0)
   }
   for (const pair of loose) if (pair[0].hollow && !copied.has(pair)) settled += pair[0].hollow.own + (pair[1].length ? 0 : pair[0].hollow.joined)
@@ -894,6 +894,8 @@ function gatherDeletedText(xml) {
 
 // Stands in a hollow change that is put back, until those of the engine are gone.
 const KEPT = '\u0002'
+/** Whether what stands in a paragraph is nothing but runs without anything in them, as the engine writes into an empty one before a table. */
+const holdsNothing = inner => !dropFill(inner).replace(/<w:r(?: [^>]*)?(?:\/>|>(?:<w:rPr\/>|<w:rPr>(?:(?!<\/w:rPr>)[^])*<\/w:rPr>)?<\/w:r>)/g, '').trim()
 const TRACKED = '(?:ins|del|moveFrom|moveTo)'
 const TRACKED_TAG = new RegExp('<w:' + TRACKED + ' [^>]*[^/]>|</w:' + TRACKED + '>', 'g')
 /** Whether the run starting at `run` stands inside a tracked insertion, deletion or move. */

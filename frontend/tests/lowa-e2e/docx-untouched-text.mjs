@@ -84,7 +84,8 @@ try {
       const { revisions } = await run('list_revisions', { limit: 500 })
       assert.ok(!revisions.some(v => /\u2063/.test(v.text + v.paragraph)), 'the character put in for the engine is not listed')
       for (const [, kind, author, words] of given.body.matchAll(/(?:^|[^{}]*?)(ins|del) ([^{} ]*) [^{} ]*\{([^{}]*)\}/g)) {
-        for (const word of words.split(/\[picture\]|[#¶§\v\[\]]/)) assert.ok(!word || revisions.some(v => v.type === (kind === 'del' ? 'Delete' : 'Insert') && v.author === author && v.text.includes(word)), `listed as opened: ${kind} ${author} ${word}`)
+        // The sign of its own that a note starts with is written by the engine and is in no change it lists.
+        for (const word of words.replace(name.match(/with the sign (\S+) of its own/)?.[1] ?? '', '').split(/\[picture\]|[#¶§\v\[\]]/)) assert.ok(!word || revisions.some(v => v.type === (kind === 'del' ? 'Delete' : 'Insert') && v.author === author && v.text.includes(word)), `listed as opened: ${kind} ${author} ${word}`)
       }
       assert.deepEqual(anyone(await story(await save('untouched'))), settled ? before : anyone(given), 'saved as it is')
       await run('insert_at_cursor', { text: TYPED })

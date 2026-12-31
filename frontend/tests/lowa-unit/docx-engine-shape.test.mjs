@@ -794,10 +794,10 @@ test('the changes around no text that a file came with are put back, or told of 
   const section = '<w:sectPr><w:type w:val="nextPage"/></w:sectPr>', table = '<w:tbl><w:tr><w:tc>' + p(t('格')) + '</w:tc></w:tr></w:tbl>'
   // Nothing changed: the whole file as it was. `made` is what the engine writes for the paragraph.
   for (const [name, body, made] of [
-    ['deleted before a table', x => p(x ? '' : hollow('del'), x ? '' : end('del')) + table],
-    ['inserted before a table', x => p(x ? '' : hollow('ins'), x ? '' : end('ins')) + table],
+    ['deleted before a table', x => p(x ? '<w:r><w:rPr></w:rPr></w:r>' : hollow('del'), x ? '' : end('del')) + table],
+    ['inserted before a table', x => p(x ? '<w:r><w:rPr></w:rPr></w:r>' : hollow('ins'), x ? '' : end('ins')) + table],
     ['deleted at a section end', x => p(x ? `<w:del ${by()}><w:r><w:delText>\u2063</w:delText></w:r></w:del><w:r><w:t>\u2063</w:t></w:r>` : hollow('del'), (x ? '' : end('del')) + section) + p(t('再'))],
-    ['an end that is not tracked', x => p(x ? '' : hollow('ins')) + p(t('再'))],
+    ['an end that is not tracked', x => p(x ? '<w:r><w:rPr></w:rPr></w:r>' : hollow('ins')) + p(t('再'))],
     ['an insertion deleted', x => p(x ? hollow('del', '乙') : `<w:ins ${by()}>${hollow('del', '乙')}</w:ins>`, x ? `<w:rPr><w:del ${by('乙')}/></w:rPr>` : `<w:rPr><w:ins ${by()}/><w:del ${by('乙')}/></w:rPr>`) + p(t('再'))],
   ]) {
     const whole = own => p(t('首')) + body(own) + other + p(t('尾')), file = await docx(whole(false)), saved = await saving(file, () => write(file, () => xml(whole(true))))
