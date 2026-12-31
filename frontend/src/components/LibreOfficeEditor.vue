@@ -715,10 +715,11 @@ export default {
       if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed' || this.statusKey === 'binnedSaveFailed') return this.$t('editor.status.' + this.statusKey)
       if (this.statusKey !== 'ready') return ''
       if (this.dirty) return this.$t('editor.status.pendingSave')
+      // beside the notice that words may be missing, "saved" would read as those words (dev-board#3196)
+      if (this.engineNotice && this.noticeWordsLost && !this.inputError) return this.$t('editor.status.noPendingChanges')
       // 提示「修改未生效」时，这里说的是之前的内容，不能让人读成刚才那处改动已保存（V01）
       if (this.inputError) return this.$t('editor.notApplied.earlierSaved')
-      // beside the notice that words may be missing, "saved" would read as those words (dev-board#3196)
-      return this.$t('editor.status.' + (this.savedThisSession && !(this.engineNotice && this.noticeWordsLost) ? 'saved' : 'noPendingChanges'))
+      return this.$t('editor.status.' + (this.savedThisSession ? 'saved' : 'noPendingChanges'))
     },
     // 未编辑过的新开文档保持安静，隐藏冗余的「无待保存更改」条；一旦发生编辑/保存/异常或受保护只读则立刻显示
     saveBarQuiet() {
