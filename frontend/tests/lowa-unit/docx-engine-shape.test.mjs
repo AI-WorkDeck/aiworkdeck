@@ -292,7 +292,7 @@ test('a mark in deleted text is still ours under the name the engine gives it, i
       return (back.match(lost) || []).length
     }
     for (const times of ['_副本_1', '_副本_1_副本_1', '_Copy_1']) assert.equal(await count(x => renamed(x, times)), 1, times)
-    const second = (x, name) => x.replace('<w:body>', `<w:body><w:p><w:bookmarkStart w:id="77" w:name="${x.match(/_awd[^"]*/)[0]}${name}"/><w:bookmarkEnd w:id="77"/></w:p>`)
+    const second = (x, name) => x.replace('<w:body>', `<w:body><w:p><w:bookmarkStart w:id="77" w:name="${(x.match(/_awd[^"]*_odd/) || x.match(/_awd[^"]*/))[0]}${name}"/><w:bookmarkEnd w:id="77"/></w:p>`)
     assert.equal(await count(x => renamed(second(x, ''))), 0, 'the same name in two places')
   }
 })
@@ -303,9 +303,85 @@ test('a section keeps its odd-page start when it is copied, and loses it with it
   const { bytes } = await shapeForEngine(await docx(body))
   assert.match(await read(bytes), /_awdsec_\w+_1_odd".*w:val="nextPage"/)
   assert.equal((await through(body)).match(/w:val="oddPage"/g).length, 1)
-  assert.doesNotMatch(await through(body, x => x.replace(/<w:bookmarkStart[^>]*_awdsec_[^>]*><w:bookmarkEnd[^>]*>/, '')), /oddPage|_awdsec_/)
+  assert.doesNotMatch(await through(body, x => x.replace(/<w:bookmarkStart[^>]*_awdsec_\w+_1_odd[^>]*><w:bookmarkEnd[^>]*>/, '')), /oddPage|_awdsec_/)
   const foreign = '<w:bookmarkStart w:id="5" w:name="_awdsec_abcdefgh_0_even"/><w:bookmarkEnd w:id="5"/>'
   assert.doesNotMatch(await through(body, x => x.replace('<w:body><w:p>', '<w:body><w:p>' + foreign)), /evenPage/, 'a mark of another file says nothing')
+})
+
+// What the engine writes back is copied from its exports: the properties first among the paragraph's own, and a mark at the
+// start of a section begun at the end of the paragraph before.
+const A4 = '<w:pgSz w:w="11906" w:h="16838"/>', LAND = '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>'
+const section = (inner = '', type = '') => `<w:sectPr>${type && `<w:type w:val="${type}"/>`}${inner}</w:sectPr>`
+const headed = ids => ids.map(([when, id]) => `<w:headerReference w:type="${when}" r:id="${id}"/>`).join('')
+const sectionsIn = xml => xml.match(/<w:sectPr>.*?<\/w:sectPr>/g)
+const reordered = xml => xml.replace(/<w:pPr>(.*?)(<w:sectPr>.*?<\/w:sectPr>)<\/w:pPr>/g, '<w:pPr>$2$1<w:jc w:val="start"/></w:pPr>')
+const asEngine = xml => reordered(xml).replace(/<\/w:p>(<w:p>(?:<w:pPr>.*?<\/w:pPr>)?)(<w:bookmarkStart [^>]*_awdsec_[^>]*>)/g, '$2</w:p>$1')
+
+test('each section gets its own start back, wherever the engine puts its mark', async () => {
+  const body = p(t('一'), section(A4)) + p(t('二'), section(A4, 'oddPage')) + p(t('三'), section(LAND, 'evenPage')) + p(t('四')) + section(A4)
+  for (const engine of [xml => xml, reordered, asEngine]) {
+    assert.deepEqual(sectionsIn(await through(body, engine)).map(s => s.match(/w:type w:val="(\w+)"/)?.[1] || 'nextPage'), ['nextPage', 'oddPage', 'evenPage', 'nextPage'])
+  }
+})
+
+test('a continuous section on other paper, or with a first page of its own, is opened on the next page and comes back', async () => {
+  const other = p(t('一'), section(A4)) + p(t('二')) + section(LAND, 'continuous')
+  assert.match(await read((await shapeForEngine(await docx(other))).bytes), /_1_cont".*"nextPage"/)
+  assert.equal(sectionsIn(await through(other, asEngine))[1], section(LAND, 'continuous'))
+  const headers = { header1: p(t('常')) }, first = p(t('一'), section(headed([['default', 'header1']]) + A4)) + p(t('二')) + section(A4 + '<w:titlePg/>', 'continuous')
+  assert.match(await read((await shapeForEngine(await docx(first, { headers }))).bytes), /_1_cont".*"nextPage"/)
+  assert.equal(sectionsIn(await through(first, asEngine, { headers }))[1], section('<w:type w:val="continuous"/>' + A4 + '<w:titlePg/>').replace('<w:type', '<w:headerReference w:type="first" r:id="awdBlank_header"/><w:type'))
+})
+
+test('a first page with no header of its own anywhere gets a blank one, which the engine would fill with the usual one', async () => {
+  const headers = { header1: p(t('常')), footer1: p(t('脚')) }, usual = '<w:headerReference w:type="default" r:id="header1"/><w:footerReference w:type="default" r:id="footer1"/>'
+  const opened = async (one, two) => (await shapeForEngine(await docx(p(t('一'), section(one)) + p(t('二')) + section(two), { headers }))).bytes
+  const bytes = await opened(usual + A4, A4 + '<w:titlePg/>'), rels = await (await JSZip.loadAsync(bytes)).file('word/_rels/document.xml.rels').async('string')
+  for (const [kind, root] of [['header', 'hdr'], ['footer', 'ftr']]) {
+    assert.ok(sectionsIn(await read(bytes))[1].includes(`<w:${kind}Reference w:type="first" r:id="awdBlank_${kind}"/>`))
+    assert.match(rels, new RegExp(`Id="awdBlank_${kind}" Type="[^"]*/${kind}" Target="awdBlank_${kind}.xml"`))
+    assert.match(await read(bytes, `awdBlank_${kind}`), new RegExp(`^<w:${root} xmlns:w="[^"]+"><w:p/></w:${root}>$`))
+  }
+  assert.doesNotMatch(await read(await opened(usual + A4 + '<w:titlePg/>', A4)), /awdBlank_/, 'the engine leaves the first page of the file blank')
+  assert.doesNotMatch(await read(await opened(A4, A4 + '<w:titlePg/>')), /awdBlank_/, 'nothing to repeat')
+})
+
+test('a continuous section keeps its page numbers and has no first page the engine gives it', async () => {
+  const headers = { header1: p(t('常')), header2: p(t('首')) }, own = A4 + '<w:pgNumType w:fmt="lowerRoman" w:start="3"/>'
+  const body = p(t('一'), section(headed([['default', 'header1'], ['first', 'header2']]) + A4 + '<w:titlePg/>')) + p(t('二')) + section(own, 'continuous')
+  // The engine leaves the numbers out and writes the first page of the section before.
+  const back = sectionsIn(await through(body, xml => asEngine(xml).replace(own, A4 + '<w:titlePg/>'), { headers }))[1]
+  assert.equal(back.replace(/<w:pgNumType [^>]*>/, ''), section(A4, 'continuous'))
+  assert.match(back, /<w:pgNumType w:fmt="lowerRoman" w:start="3"\/>/)
+})
+
+test('page number formats and a next-column start the engine does not write come back, unless set differently since', async () => {
+  const body = p(t('一'), section(A4 + '<w:pgNumType w:fmt="numberInDash"/>')) + p(t('二'), section(A4, 'nextColumn')) + p(t('三')) + section(A4 + '<w:pgNumType w:start="1" w:chapStyle="1" w:chapSep="hyphen"/>')
+  const engine = xml => asEngine(xml).replace('w:fmt="numberInDash"', 'w:fmt="decimal"').replace('"nextColumn"', '"nextPage"').replace(' w:chapStyle="1" w:chapSep="hyphen"', ' w:fmt="decimal"')
+  const back = sectionsIn(await through(body, engine))
+  assert.match(back[0], /w:fmt="numberInDash"/)
+  assert.match(back[1], /"nextColumn"/)
+  assert.match(back[2], /w:start="1" w:chapStyle="1" w:chapSep="hyphen"/)
+  const set = sectionsIn(await through(body, xml => engine(xml).replace('w:fmt="decimal"', 'w:fmt="upperRoman"')))
+  assert.match(set[0], /w:fmt="upperRoman"/)
+})
+
+test('a first-page header taken over from a section that does not use it is written out', async () => {
+  const headers = { header1: p(t('常')), header2: p(t('首')) }, before = headed([['default', 'header1'], ['first', 'header2']]) + A4
+  const opened = async (one, two) => sectionsIn(await read((await shapeForEngine(await docx(p(t('一'), section(one)) + p(t('二')) + section(two), { headers }))).bytes))
+  assert.equal((await opened(before, A4 + '<w:titlePg/>'))[1], section(headed([['first', 'header2']]) + A4 + '<w:titlePg/>'))
+  assert.equal((await opened(before + '<w:titlePg/>', A4 + '<w:titlePg/>'))[1], section(A4 + '<w:titlePg/>'), 'the section before uses it: the engine carries it on')
+})
+
+test('what the user does to the sections stays', async () => {
+  const body = p(t('一'), section(A4)) + p(t('二'), section(LAND, 'oddPage')) + p(t('三')) + section(A4)
+  const turned = sectionsIn(await through(body, xml => asEngine(xml).replace('w:w="16838" w:h="11906" w:orient="landscape"', 'w:w="11906" w:h="16838"')))
+  assert.deepEqual(turned, [section(A4), section(A4, 'oddPage'), section(A4)])
+  const joined = sectionsIn(await through(body, xml => asEngine(xml.replace(/<w:pPr><w:sectPr>.*?<\/w:sectPr><\/w:pPr>/, ''))))
+  assert.equal(joined.length, 2, 'a break deleted')
+  assert.doesNotMatch(joined[0], /oddPage/, 'the section it leaves starts where the first one did')
+  const split = sectionsIn(await through(body, xml => asEngine(xml).replace('<w:body>', '<w:body>' + p(t('封面'), section(LAND)))))
+  assert.deepEqual(split.map(s => /oddPage/.test(s)), [false, false, true, false], 'a break added')
 })
 
 test('an older Word mode is kept from the engine and written back', async () => {

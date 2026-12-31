@@ -7,7 +7,11 @@
 //
 //   sections   A section starting on an odd/even page, or a continuous one with its own header or footer, is merged
 //              into the section before it (SectionPropertyMap::CloseSectionGroup). Opened as "next page"; a hidden
-//              bookmark keeps the real start and travels with the text through every edit.
+//              bookmark keeps the real start and travels with the text through every edit. So is a continuous section on
+//              other paper, or with a first page of its own. The same bookmark keeps what the engine does not write back
+//              for a section it does not give a page style (page number start and format, no first page of its own), a
+//              page number format it does not have, and a start in the next column. A first-page header taken over from
+//              a section that does not use it comes back as the ordinary one: opened with the reference written out.
 //   notes      Text after a note number in the same run becomes the note's label. Opened as two runs.
 //              A note whose own number stands in a tracked change loses all its changes, so a note added with changes
 //              tracked reads as plain text. Opened with the number before the change, and put back into it.
@@ -41,12 +45,11 @@
 //              only. A hidden bookmark at that end keeps it for the export.
 //
 // Anything not recognised is left alone, and a file without these forms passes as the very same bytes, both ways.
-import { MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
+import { addZipPart, MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
 
 const DOCUMENT = 'word/document.xml'
 const MARK = '_awdsec_', MARK_ID = 990000000, REVISION_ID = 980000000
-const STARTS = { oddPage: 'odd', evenPage: 'even', continuous: 'cont' }
-const TYPES = { odd: 'oddPage', even: 'evenPage', cont: 'continuous' }
+const STARTS = { oddPage: 'odd', evenPage: 'even', continuous: 'cont', nextColumn: 'col' }
 const ZWSP = '\u200b', GONE = '\u0001'   // no XML file can hold this one
 const FLOATING = /<w:drawing>\s*<wp:anchor(?=\s)/g
 
@@ -134,15 +137,21 @@ function sectionsOf(xml) {
 }
 const ownPart = sect => sect.split('<w:sectPrChange')[0]
 const typeOf = sect => attr(ownPart(sect).match(/<w:type\s[^>]*>/)?.[0] || '', 'w:val') || 'nextPage'
-function withType(sect, type) {
-  const own = ownPart(sect), tag = '<w:type w:val="' + type + '"/>'
-  if (/<w:type\s[^>]*\/>/.test(own)) return own.replace(/<w:type\s[^>]*\/>/, tag) + sect.slice(own.length)
-  if (/^<w:sectPr[^>]*\/>$/.test(sect)) return sect.slice(0, -2) + '>' + tag + '</w:sectPr>'
-  // Schema order: header and footer references, footnotePr, endnotePr, type, the rest.
-  let at = tagEnd(sect, 0)
-  for (let next; (next = sect.slice(at, at + 40).match(/^\s*<(w:(?:headerReference|footerReference|footnotePr|endnotePr))[\s/>]/));) at = elementEnd(sect, at, next[1])
+// What may follow the element in section properties, in schema order.
+const AFTER_NUMBER = ['cols', 'formProt', 'vAlign', 'noEndnote', 'titlePg', 'textDirection', 'bidi', 'rtlGutter', 'docGrid', 'printerSettings', 'sectPrChange']
+const AFTER_TITLE = AFTER_NUMBER.slice(5)
+const AFTER_TYPE = ['pgSz', 'pgMar', 'paperSrc', 'pgBorders', 'lnNumType', 'pgNumType', ...AFTER_NUMBER]
+const AFTER_REFERENCES = ['footnotePr', 'endnotePr', 'type', ...AFTER_TYPE]
+/** The section properties with `tag` in place of their own `name`, or in its place in the order. */
+function withPart(sect, name, tag, after) {
+  const own = ownPart(sect), old = new RegExp('<w:' + name + '(?:\\s[^>]*)?/>')
+  if (old.test(own)) return own.replace(old, () => tag) + sect.slice(own.length)
+  if (!tag) return sect
+  if (/^<w:sectPr[^>]*\/>$/.test(sect)) return sect.slice(0, -2).trimEnd() + '>' + tag + '</w:sectPr>'
+  const at = sect.search(new RegExp('<w:(?:' + after.join('|') + ')[\\s/>]|</w:sectPr>'))
   return sect.slice(0, at) + tag + sect.slice(at)
 }
+const withType = (sect, type) => withPart(sect, 'type', '<w:type w:val="' + type + '"/>', AFTER_TYPE)
 /**
  * What a header says: words, field codes and pictures. Field results are left out — two footers that only hold
  * another page number say the same. `targets`: the part's relationships, so equal ids of two parts are not mixed up.
@@ -165,46 +174,111 @@ function visible(xml, targets) {
 }
 const on = (xml, name) => { const tag = xml.match(new RegExp('<' + name + '(?:\\s[^>]*)?/>'))?.[0]; return !!tag && !/w:val="(?:0|false|off)"/.test(tag) }
 
-/** Whether each section has a header or footer the one before it does not show; a first-page one counts only when in use. */
-function ownHeaders(sections, xml, headerText) {
-  const current = {}
-  let shown = {}
-  return sections.map(({ start, end }) => {
-    const sect = ownPart(xml.slice(start, end)), previous = shown
-    for (const [ref, kind] of sect.matchAll(/<w:(header|footer)Reference\s[^>]*>/g)) current[kind + ' ' + (attr(ref, 'w:type') || 'default')] = headerText.get(attr(ref, 'r:id')) || ''
-    shown = {}
-    for (const [key, text] of Object.entries(current)) {
-      if (!key.endsWith('first') || on(sect, 'w:titlePg')) shown[key] = text
+const BLANK = 'awdBlank_'
+/**
+ * For each section whether it has a header or footer the one before it does not show (a first-page one counts only when in
+ * use), whether there is any, and the references to first-page ones taken over from sections that do not use them. Where
+ * there is none to take over, Word leaves the first page blank and the engine repeats the usual one: it gets a blank one.
+ */
+function headersOf(sections, headerText) {
+  const current = {}, ids = {}
+  let shown = {}, title = false
+  return sections.map(({ sect, title: own }, i) => {
+    const previous = shown, before = title, missing = []
+    const taken = { ...ids }
+    for (const [ref, kind] of sect.matchAll(/<w:(header|footer)Reference\s[^>]*>/g)) {
+      const key = kind + ' ' + (attr(ref, 'w:type') || 'default')
+      ids[key] = attr(ref, 'r:id')
+      delete taken[key]
+      current[key] = headerText.get(ids[key]) || ''
     }
-    return Object.keys(shown).some(key => shown[key] !== (previous[key] || ''))
+    if (own && !before) {
+      for (const kind of ['header', 'footer']) if (taken[kind + ' first']) missing.push('<w:' + kind + 'Reference w:type="first" r:id="' + taken[kind + ' first'] + '"/>')
+    }
+    if (own && i > 0) {
+      for (const kind of ['header', 'footer']) if (!ids[kind + ' first'] && current[kind + ' default']) missing.push('<w:' + kind + 'Reference w:type="first" r:id="' + (ids[kind + ' first'] = BLANK + kind) + '"/>')
+    }
+    shown = {}
+    title = own
+    for (const [key, text] of Object.entries(current)) {
+      if (!key.endsWith('first') || own) shown[key] = text
+    }
+    return { own: Object.keys(shown).some(key => shown[key] !== (previous[key] || '')), any: Object.values(current).some(Boolean), missing: missing.join('') }
   })
 }
 
-/** `token` tells this opening's marks from ones pasted in from another document. */
-function shapeSections(xml, headerText, token) {
-  const sections = sectionsOf(xml), own = ownHeaders(sections, xml, headerText), edits = []
+// The page number formats the engine writes as another one; the rest stay as they are.
+const FORMATS = { iroha: 'irohaFullWidth', irohaFullWidth: 'iroha', decimalFullWidth2: 'decimalFullWidth', decimalEnclosedCircleChinese: 'decimalEnclosedCircle', ideographEnclosedCircle: 'decimalEnclosedCircle' }
+for (const name of ['ideographDigital', 'japaneseCounting', 'taiwaneseCounting', 'chineseCounting', 'chineseCountingThousand']) FORMATS[name] = 'taiwaneseCountingThousand'
+for (const name of ['hex', 'decimalHalfWidth', 'japaneseDigitalTenThousand', 'decimalEnclosedFullstop', 'decimalEnclosedParen', 'ideographZodiacTraditional', 'taiwaneseDigital', 'vietnameseCounting', 'numberInDash', 'hindiConsonants', 'hindiNumbers', 'hindiCounting', 'thaiNumbers', 'thaiCounting']) FORMATS[name] = 'decimal'
+const written = format => FORMATS[format] || format
+
+/** What a section says of itself. */
+function readSection(source) {
+  const sect = ownPart(source), numbers = sect.match(/<w:pgNumType\s[^>]*>/)?.[0] || '', paper = sect.match(/<w:pgSz\s[^>]*>/)?.[0] || ''
+  return {
+    sect, type: typeOf(sect), title: on(sect, 'w:titlePg'), paper: (attr(paper, 'w:w') || 12240) + ' ' + (attr(paper, 'w:h') || 15840),
+    start: attr(numbers, 'w:start'), format: attr(numbers, 'w:fmt') || 'decimal', chapStyle: attr(numbers, 'w:chapStyle'), chapSep: attr(numbers, 'w:chapSep'),
+  }
+}
+
+/** `token` tells this opening's marks from ones pasted in from another document; `kept` gets what the marks stand for. */
+function shapeSections(xml, headerText, token, kept) {
+  const sections = sectionsOf(xml), read = sections.map(({ start, end }) => readSection(xml.slice(start, end))), headers = headersOf(read, headerText), edits = []
+  let styled = read[0]
+  const needs = read.map((was, i) => {
+    const { own, any } = headers[i], continuous = was.type === 'continuous' && i > 0
+    // The engine gives a section a page style of its own, or lets it run on in the one before.
+    const paged = continuous ? own || was.paper !== read[i - 1].paper || any && was.title && !styled.title : was.type === 'oddPage' || was.type === 'evenPage'
+    if (!continuous || paged) styled = was
+    const lost = was.type === 'nextColumn' || was.chapStyle || (continuous && !paged ? was.title !== styled.title || was.start || was.format !== 'decimal' : written(was.format) !== was.format)
+    return { paged, lost }
+  })
+  // With one mark goes one for every section: of two sections made one by deleting the break, the first says what it is.
+  const marked = needs.some(({ paged, lost }) => paged || lost)
   let from = 0
   sections.forEach(({ start, end }, i) => {
-    const sect = xml.slice(start, end), type = typeOf(sect)
-    if (STARTS[type] && (type !== 'continuous' || (i && own[i]))) {
-      const p = /<w:p(?=[\s>])[^>]*>/g
-      p.lastIndex = from
-      let m = p.exec(xml)
-      while (m && m[0].endsWith('/>')) m = p.exec(xml)
-      if (m && m.index < start) {
-        const at = propertiesEnd(xml, m.index, 'w:pPr'), id = MARK_ID + i
-        const mark = [at, at, '<w:bookmarkStart w:id="' + id + '" w:name="' + MARK + token + '_' + i + '_' + STARTS[type] + '"/><w:bookmarkEnd w:id="' + id + '"/>']
-        const change = [start, end, withType(sect, 'nextPage')]
-        edits.push(...(at > start ? [change, mark] : [mark, change]))
-      }
+    const { sect, ...was } = read[i], { missing } = headers[i], p = /<w:p(?=[\s>])[^>]*>/g
+    let { paged } = needs[i], m = null
+    p.lastIndex = from
+    if (marked) do m = p.exec(xml); while (m?.[0].endsWith('/>'))
+    if (m && m.index < start) {
+      const at = propertiesEnd(xml, m.index, 'w:pPr'), id = MARK_ID + i
+      edits.push([at, at, '<w:bookmarkStart w:id="' + id + '" w:name="' + MARK + token + '_' + i + '_' + (paged || was.type === 'nextColumn' ? STARTS[was.type] : 'is') + '"/><w:bookmarkEnd w:id="' + id + '"/>'])
+      kept.push([token + '_' + i, was])
+    } else paged = false
+    if (paged || missing) {
+      const now = withReferences(xml.slice(start, end), missing)
+      edits.push([start, end, paged ? withType(now, 'nextPage') : now])
     }
     from = end
   })
-  return applied(xml, edits)
+  return applied(xml, edits.sort((a, b) => a[0] - b[0]))
+}
+function withReferences(sect, references) {
+  if (!references) return sect
+  const at = sect.search(new RegExp('<w:(?:' + AFTER_REFERENCES.join('|') + ')[\\s/>]|</w:sectPr>'))
+  return sect.slice(0, at) + references + sect.slice(at)
+}
+
+/** The section properties of an export with what the opened file had; anything set differently since then stays. */
+function asOpened(sect, was) {
+  const now = readSection(sect)
+  if (was.type !== 'nextPage' && now.type === 'nextPage') { sect = withType(sect, was.type); now.type = was.type }
+  // Nothing of these is written for a section that runs on in the page style of the one before.
+  const runsOn = was.type === 'continuous' && !/<w:pgNumType\s/.test(now.sect)
+  const start = now.start || (runsOn ? was.start : undefined)
+  const same = runsOn || now.format === written(was.format)
+  const format = same ? was.format : now.format, chapStyle = same ? was.chapStyle : now.chapStyle, chapSep = same ? was.chapSep : now.chapSep
+  if (start !== now.start || format !== now.format || chapStyle !== now.chapStyle) {
+    const own = Object.entries({ fmt: format === 'decimal' ? undefined : format, start, chapStyle, chapSep }).map(([name, value]) => value === undefined ? '' : ' w:' + name + '="' + value + '"').join('')
+    sect = withPart(sect, 'pgNumType', '<w:pgNumType' + own + '/>', AFTER_NUMBER)
+  }
+  return runsOn && was.title !== now.title ? withPart(sect, 'titlePg', was.title ? '<w:titlePg/>' : '', AFTER_TITLE) : sect
 }
 
 /**
- * This opening's bookmarks in an export, as [position, name], and the edits that remove them. `pattern`: their names.
+ * This opening's bookmarks in an export, as [position, name, renamed, position of its end], and the edits that remove them. `pattern`: their names.
  * A copied paragraph brings a second one, its name ending in a number: removed, but it says nothing. The engine also
  * renames one in deleted text, in the language of the program ("…_副本_1"), each time the revision view is switched, as an
  * AI read does: that one is still ours when no other has its name, or another change of it, elsewhere.
@@ -217,11 +291,11 @@ function marksIn(xml, pattern) {
     if (close) edits.push([m.index + close.index, m.index + close.index + close[0].length, ''])
     if (/^\d/.test(m[2])) continue
     const { own, renamed } = found.get(m[1]) || found.set(m[1], { own: [], renamed: [] }).get(m[1])
-    ;(m[2] ? renamed : own).push(m.index)
+    ;(m[2] ? renamed : own).push([m.index, close ? m.index + close.index : m.index])
   }
   const marks = [...found].flatMap(([name, { own, renamed }]) => {
-    if (own.length) return own.map(at => [at, name])
-    return new Set(renamed.map(at => xml.indexOf('</w:p>', at))).size === 1 ? [[renamed[0], name, true]] : []
+    if (own.length) return own.map(([at, end]) => [at, name, false, end])
+    return new Set(renamed.map(([at]) => xml.indexOf('</w:p>', at))).size === 1 ? [[renamed[0][0], name, true, renamed[0][1]]] : []
   })
   return { marks: marks.sort((a, b) => a[0] - b[0]), edits }
 }
@@ -231,21 +305,25 @@ function keptMarks(xml, prefix, taken) {
   return { marks: marks.filter(([, name]) => kept.has(name)).map(([at, name, renamed]) => [at, kept.get(name), renamed]), edits }
 }
 
-const sectionMarks = (xml, tokens) => marksIn(xml, MARK + '(?:' + tokens.join('|') + ')_\\d+_(?:odd|even|cont)')
-function restoreSections(xml, tokens) {
-  const { marks, edits } = sectionMarks(xml, tokens)
+function restoreSections(xml, kept) {
+  const opened = new Map(kept), tokens = [...new Set(kept.map(([key]) => key.split('_')[0]))]
+  const { marks, edits } = marksIn(xml, MARK + '(?:' + tokens.join('|') + ')_\\d+_(?:odd|even|cont|col|is)')
   if (!edits.length) return xml
-  let from = 0, unplaced = marks
+  // Where a section starts, the engine puts the start of the mark at the end of the paragraph before: its end tells.
+  let from = 0, unplaced = marks.map(([, name, , at]) => ({ at, was: opened.get(name.slice(MARK.length, name.lastIndexOf('_'))) })).sort((a, b) => a.at - b.at)
   for (const { start, end } of sectionsOf(xml)) {
-    // A paragraph carrying the section's properties holds its bookmark after them.
-    const paragraphEnd = xml.slice(end).match(/^\s*<\/w:pPr>/) ? xml.indexOf('</w:p>', end) : end
-    const mark = unplaced.find(([at]) => at >= from && at < paragraphEnd)
-    if (mark) edits.push([start, end, withType(xml.slice(start, end), TYPES[mark[1].split('_').at(-1)])])
-    unplaced = unplaced.filter(([at]) => at >= paragraphEnd)
-    from = paragraphEnd
+    // A paragraph carrying the section's properties, in any place among its own, holds its bookmark after them.
+    const paragraph = lastStart(xml, start, 'w:p'), to = paragraph >= from && paragraph >= 0 ? Math.max(end, elementEnd(xml, paragraph, 'w:p')) : end
+    const mark = unplaced.find(({ at, was }) => was && at >= from && at < to)
+    if (mark) edits.push([start, end, asOpened(xml.slice(start, end), mark.was)])
+    unplaced = unplaced.filter(({ at }) => at >= to)
+    from = to
   }
   return applied(xml, edits.sort((a, b) => a[0] - b[0]))
 }
+
+/** What makes a look at the sections worth it. */
+const SECTIONED = /<w:type\s[^>]*"(?:oddPage|evenPage|continuous|nextColumn)"|<w:titlePg[\s/]|<w:pgNumType\s[^>]*w:(?:fmt="(?!decimal")|chapStyle=)/
 
 // ---- frames
 
@@ -737,6 +815,17 @@ async function settingsOf(bytes, read = name => readZipEntryText(bytes, name)) {
   const [name] = (await targetsOf(bytes, DOCUMENT, SETTINGS)).values(), xml = name && await read(name)
   return editable(xml) ? [name, xml] : []
 }
+/** The blank first-page headers and footers `xml` now points to, made parts of the file. */
+async function addBlanks(bytes, xml) {
+  const rels = 'word/_rels/document.xml.rels', space = attr(xml.match(/<w:document\s[^>]*>/)[0], 'xmlns:w')
+  for (const [kind, root] of [['header', 'hdr'], ['footer', 'ftr']]) {
+    if (!xml.includes('"' + BLANK + kind + '"')) continue
+    const listed = await readZipEntryText(bytes, rels), type = [...listed.matchAll(/ Type="([^"]*)"/g)].map(m => m[1]).find(name => name.endsWith('/' + kind))
+    bytes = addZipPart(bytes, 'word/' + BLANK + kind + '.xml', '<w:' + root + ' xmlns:w="' + space + '"><w:p/></w:' + root + '>')
+    bytes = await rewritten(bytes, rels, listed, x => x.replace('</Relationships>', '<Relationship Id="' + BLANK + kind + '" Type="' + type + '" Target="' + BLANK + kind + '.xml"/></Relationships>'))
+  }
+  return bytes
+}
 const rewritten = async (bytes, name, xml, change, changed) => {
   const next = change(xml)
   if (next === xml) return bytes
@@ -804,14 +893,11 @@ export async function shapeForEngine(source) {
     next = shapeFrames(next, elsewhere, Math.random().toString(36).slice(2, 10), frames)
     next = markEnds(next, Math.random().toString(36).slice(2, 10), ends)
     if (ends.length) changes = changesIn(next)
-    if (/<w:type\s[^>]*"(?:oddPage|evenPage|continuous)"/.test(next)) {
-      const token = Math.random().toString(36).slice(2, 10), marked = shapeSections(next, text, token)
-      if (marked.includes(MARK + token)) sections.push(token)
-      next = marked
-    }
+    if (SECTIONED.test(next)) next = shapeSections(next, text, Math.random().toString(36).slice(2, 10), sections)
     count(next)
     next = named(next)
     bytes = await rewritten(bytes, DOCUMENT, xml, () => next)
+    if (next.includes(BLANK)) bytes = await addBlanks(bytes, next)
     const [name, settings] = tables ? await settingsOf(bytes) : []
     if (name && (mode = olderMode(settings))) bytes = await rewritten(bytes, name, settings, s => s.replace(MODE, ''))
     return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || pictures || formatted || mode || nested || numbers || filled || beside.outside.size ? { sections, frames, ends, changes, pictures, known, formatted, mode, nested, numbers, filled, beside } : null }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Small made-up .docx files, one per form the engine reads wrongly (dev-board#3141), and `story`, which writes a
 // file out as text: words, pictures and note numbers with the deletion or insertion they stand in, who made it and when,
-// notes where they are cited, table rows added or deleted, the place of frames, section ends (§), starts and headers, and
+// notes where they are cited, table rows added or deleted, the place of frames, section ends (§), starts, paper, page numbers and headers, and
 // the Word version the file is laid out for. A changed paragraph end is written after its ¶, but for the ends the engine loses.
 import JSZip from 'jszip'
 
@@ -73,6 +73,19 @@ function sections(types, { extra = '', evenAndOdd = false } = {}) {
   })
   return docx(body, { headers, evenAndOdd })
 }
+/** Sections said in full: `[type, what else its properties hold, headers and footers by kind, paragraphs]`, taken over from the one before when left out. */
+function varied(list) {
+  const headers = {}, last = list.length - 1
+  const body = list.map(([type, extra = '', own = {}, count = 2], i) => {
+    const refs = Object.entries(own).map(([key, words]) => { const [kind, when] = key.split(' '), id = kind + when + i; headers[id] = p(r(words)); return `<w:${kind}Reference w:type="${when}" r:id="${id}"/>` }).join('')
+    const properties = `<w:sectPr>${refs}${type && `<w:type w:val="${type}"/>`}${extra.includes('<w:pgSz') ? '' : UPRIGHT}${extra}</w:sectPr>`
+    const words = Array.from({ length: count }, (_, n) => r(`第${i + 1}节第${n + 1}段`)), end = words.pop()
+    return words.map(inner => p(inner)).join('') + (i < last ? p(end, properties) : p(end) + properties)
+  }).join('')
+  return docx(body, { headers })
+}
+const UPRIGHT = '<w:pgSz w:w="11906" w:h="16838"/>', TURNED = '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>', FIRST = '<w:titlePg/>'
+const numbered = attributes => `<w:pgNumType ${attributes}/>`
 const one = (body, parts) => docx(p(r('正文第一段')) + body + sect(), parts)
 const cite = (id, kind = 'footnote') => `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`
 const FOOT = '<w:r><w:footnoteRef/></w:r>', END = '<w:r><w:endnoteRef/></w:r>'
@@ -145,6 +158,16 @@ export const cases = async () => [
   ['sections odd, numbering restarts, even headers', await sections(['', 'oddPage'], { evenAndOdd: true, extra: '<w:pgNumType w:start="1"/>' }), true],
   ['sections continuous with own headers', await sections(['', 'continuous']), true],
   ['sections next page', await sections(['', 'nextPage', '']), false],
+  ['sections turned and back', await varied([['', '', { 'header default': '甲' }], ['', TURNED], ['', '']]), false],
+  ['sections odd, one paragraph each', await varied([['oddPage', TURNED, { 'header default': '甲' }, 1], ['oddPage', TURNED, {}, 1], ['oddPage', TURNED, {}, 1]]), true],
+  ['sections continuous on other paper', await varied([['', '', { 'header default': '甲' }], ['continuous', TURNED], ['continuous', '']]), true],
+  ['sections continuous, numbers of their own', await varied([['', '', { 'footer default': '脚' }], ['continuous', numbered('w:fmt="lowerRoman" w:start="3"')], ['continuous', numbered('w:start="1"')]]), true],
+  ['sections continuous after a first page', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }], ['continuous', ''], ['', '']]), true],
+  ['sections continuous with a first page', await varied([['', '', { 'header default': '常' }], ['continuous', FIRST]]), true],
+  ['sections first page used later', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }], ['', ''], ['', FIRST]]), true],
+  ['sections first page left blank later', await varied([['', '', { 'header default': '常', 'footer default': '脚' }], ['', ''], ['', FIRST]]), true],
+  ['sections number formats', await varied([['', numbered('w:fmt="numberInDash"')], ['', numbered('w:fmt="chineseCounting"')], ['', numbered('w:start="1" w:chapStyle="1" w:chapSep="hyphen"')]]), true],
+  ['sections next column', await varied([['', '<w:cols w:num="2" w:space="425"/>'], ['nextColumn', '<w:cols w:num="2" w:space="425"/>'], ['', '']]), true],
   ['header ends with a floating table', await docx(p(r('正文第一段')) + sect({ refs: [['header', 'default', 'header1']] }), { headers: {
     header1: `<w:tbl><w:tblPr><w:tblpPr w:vertAnchor="page" w:horzAnchor="page" w:tblpX="500" w:tblpY="400"/><w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid><w:tr>${cell(p(r('标志')))}${cell(p(r('某某律师事务所')) + p(r('地址一行')) + p(r('电话末行')))}</w:tr></w:tbl>` } }), true],
   ['deleted text around a floating picture', await one(sentence(tracked('del', d('删掉的前半') + PICTURE + d('删掉的后半')))), true],
@@ -273,13 +296,18 @@ export async function story(bytes) {
     for (const [, id, xml] of (await read(`word/${kind}s.xml`)).matchAll(new RegExp(`<w:${kind} [^>]*w:id="(-?\\d+)"[^>]*>([^]*?)</w:${kind}>`, 'g'))) notes[kind[0] + id] = text(xml).trim()
   }
   const xml = await read('word/document.xml'), evenAndOdd = /<w:evenAndOddHeaders\/>/.test(await read('word/settings.xml')), shown = {}, sections = []
+  // The first section has nothing to run on from.
   // Word itself puts an empty paragraph after a table that ends a header, so empty ones at the end do not count.
   for (const [, properties] of xml.matchAll(/<w:sectPr[ >]([^]*?)<\/w:sectPr>/g)) {
     for (const [ref, kind] of properties.matchAll(/<w:(header|footer)Reference\s[^>]*>/g)) shown[`${kind} ${attr(ref, 'w:type')}`] = text(await read(rels[attr(ref, 'r:id')])).replace(/¶+$/, '')
     const inUse = key => key.endsWith('default') || (key.endsWith('even') ? evenAndOdd : /<w:titlePg\/>/.test(properties))
-    sections.push({ starts: properties.match(/<w:type w:val="(\w+)"/)?.[1] || 'nextPage', ...Object.fromEntries(Object.entries(shown).filter(([key]) => inUse(key)).sort()) })
+    const [paper, numbers] = ['pgSz', 'pgNumType'].map(name => properties.match(new RegExp(`<w:${name} [^>]*>`))?.[0] || '')
+    const own = { paper: `${attr(paper, 'w:w')} ${attr(paper, 'w:h')}`, first: /<w:titlePg\/>/.test(properties), numbers: [attr(numbers, 'w:start'), attr(numbers, 'w:fmt') || 'decimal', attr(numbers, 'w:chapStyle')].join(' ') }
+    sections.push({ ...own, starts: sections.length || !/"continuous"/.test(properties) ? properties.match(/<w:type w:val="(\w+)"/)?.[1] || 'nextPage' : 'nextPage', ...Object.fromEntries(Object.entries(shown).filter(([key, words]) => words && inUse(key)).sort()) })
   }
-  return { body: text(xml), sections, mode: (await read('word/settings.xml')).match(/"compatibilityMode"[^>]*w:val="(\d+)"/)?.[1] }
+  // Known: before a section that runs on, the engine writes the break in an empty paragraph of its own, once.
+  const body = text(xml.replace(/<\/w:p>(?=<w:p><w:pPr><w:sectPr>(?:(?!<\/w:sectPr>)[^])*<\/w:sectPr><\/w:pPr><\/w:p>)/g, ''))
+  return { body, sections, mode: (await read('word/settings.xml')).match(/"compatibilityMode"[^>]*w:val="(\d+)"/)?.[1] }
 }
 
 /** The pieces the files above are built from. */
