@@ -25,7 +25,7 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, "..", "awd-inc-backup.py")
 BEAT = "inc-verify/heartbeat"
-SECRET = "secret-verify"
+FAKE = "secret-verify"  # made up; only the fake OSS on this machine takes it
 
 
 def load(name, path):
@@ -96,7 +96,7 @@ class Case(unittest.TestCase):
             B.Backup(c, oss).run()
         oss.close()
         self.write(os.path.join(folder, "config.json"), json.dumps(conf))
-        self.write(os.path.join(folder, "key.env"), "OSS_ACCESS_KEY_ID=verify\nOSS_ACCESS_KEY_SECRET=%s\n" % SECRET)
+        self.write(os.path.join(folder, "key.env"), "OSS_ACCESS_KEY_ID=verify\nOSS_ACCESS_KEY_SECRET=%s\n" % FAKE)
         self.fakes[name] = fake
 
     def tick(self, *argv):
@@ -105,7 +105,7 @@ class Case(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             self.code = V.main(list(argv), self.base)
         self.out = out.getvalue()
-        self.assertNotIn(SECRET, self.out)
+        self.assertNotIn(FAKE, self.out)
         return self.out
 
     def sent(self):
@@ -117,8 +117,8 @@ class Case(unittest.TestCase):
         os.remove(self.box)
         for subject, text, keys in rows:
             self.assertEqual(keys, [])
-            for secret in (SECRET, "blobs", "src-", "a.txt"):
-                self.assertNotIn(secret, subject + text)
+            for word in (FAKE, "blobs", "src-", "a.txt"):
+                self.assertNotIn(word, subject + text)
         return [r[:2] for r in rows]
 
     def beats(self, name="one"):
