@@ -448,7 +448,7 @@ public class DocumentEditTools implements AgentToolComponent {
                     "Markdown 标记不会原样落入文档：编辑器会实时把它转换成律所标准格式" +
                     "（楷体_GB2312/Arial、主标题 16 号加粗居中、正文 12 号两端对齐、表格 Grid 边框等），" +
                     "所以不要为了排版手动加空行或符号装饰。";
-            return createdHere == null ? message : GeneratedFileLocation.createdResult(file, message);
+            return createdHere == null ? message : GeneratedFileLocation.createdResult(file, message + visibleLabelNote());
         } catch (Exception e) {
             log.error("Failed to start doc stream", e);
             return newFileError(e);
@@ -2521,6 +2521,13 @@ public class DocumentEditTools implements AgentToolComponent {
         }
     }
 
+    /** Tells the model that the label in the file it just made is not a leftover to clean up (dev-board#3062). */
+    private String visibleLabelNote() {
+        return aigcLabels == null || !aigcLabels.labelsNewFiles() ? "" : com.checkba.service.LangText.of(
+                "文件里已有的「AI生成内容」（Word 在第一段，PPT 在第一页角上，表格在末尾的工作表）是法定标识，不要删除、改写或移动，也不要另外再加。",
+                " The text \"AI生成内容\" already in the file (first paragraph in Word, a corner of the first slide, the last sheet in Excel) is a required label. Do not delete, change or move it, and do not add another one.");
+    }
+
     @ToolMeta(displayName = "新建演示文稿", category = "slides", fileEffect = "ADDED")
     @Tool("新建一个原生可编辑的 16:9 PPTX（含一页空白）并打开；已有 Word 参考文档时也在这里新建。\n"
             + "何时用：用户要做 PPT。slide_* 工具在创建成功前可能不可见，不要等它们出现再建。有参考文档时先看结构和实际渲染（doc_export_pdf 后 pdf_inspect_visual purpose=reference），只有结构化文字不能确定外观。\n"
@@ -2548,7 +2555,7 @@ public class DocumentEditTools implements AgentToolComponent {
             editorBridgeService.sendOpenFileAction(file);
             return GeneratedFileLocation.createdResult(file, com.checkba.service.LangText.of(
                     "已创建可编辑演示文稿，含1张空白页。打开后先读取页面尺寸，再组合幻灯片工具制作。",
-                    "Created an editable presentation with one blank slide. Read its dimensions after opening, then compose it with slide tools."));
+                    "Created an editable presentation with one blank slide. Read its dimensions after opening, then compose it with slide tools.") + visibleLabelNote());
         } catch (Exception e) { return newFileError(e); }
     }
 
@@ -2589,7 +2596,7 @@ public class DocumentEditTools implements AgentToolComponent {
             editorBridgeService.sendRefreshFilesAction();
             editorBridgeService.sendOpenFileAction(file);
             return GeneratedFileLocation.createdResult(file, String.format("已创建空白表格文件并发送打开指令。文件ID: %d, 文件名: %s。" +
-                    "请等待编辑器加载完成后，用 sheet_write_cells 写入内容。", file.getId(), file.getName()));
+                    "请等待编辑器加载完成后，用 sheet_write_cells 写入内容。", file.getId(), file.getName()) + visibleLabelNote());
         } catch (Exception e) {
             log.error("Failed to create xlsx file", e);
             return newFileError(e);

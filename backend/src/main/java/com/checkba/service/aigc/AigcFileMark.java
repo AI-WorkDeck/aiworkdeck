@@ -207,7 +207,7 @@ public final class AigcFileMark {
         return null;
     }
 
-    private static String freeId(Document rels) {
+    static String freeId(Document rels) {
         NodeList all = rels.getElementsByTagNameNS(RELS_NS, "Relationship");
         java.util.Set<String> used = new java.util.HashSet<>();
         for (int i = 0; i < all.getLength(); i++) used.add(((Element) all.item(i)).getAttribute("Id"));
@@ -217,7 +217,7 @@ public final class AigcFileMark {
     }
 
     /** Same prefix as the root element, so the new element does not redeclare the namespace. */
-    private static String qualified(Document doc, String name) {
+    static String qualified(Document doc, String name) {
         String prefix = doc.getDocumentElement().getPrefix();
         return prefix == null ? name : prefix + ":" + name;
     }
@@ -242,12 +242,18 @@ public final class AigcFileMark {
 
     /** Untouched entries are copied compressed, in their order; the parts in {@code changed} are replaced or added. */
     static byte[] rewrite(ZipFile zip, Map<String, byte[]> changed) throws IOException {
+        return rewrite(zip, changed, java.util.Set.of());
+    }
+
+    /** Same, without the entries in {@code dropped}. */
+    static byte[] rewrite(ZipFile zip, Map<String, byte[]> changed, java.util.Set<String> dropped) throws IOException {
         Map<String, byte[]> left = new LinkedHashMap<>(changed);
         SeekableInMemoryByteChannel sink = new SeekableInMemoryByteChannel();
         try (ZipArchiveOutputStream out = new ZipArchiveOutputStream(sink)) {
             long time = -1;
             for (ZipArchiveEntry entry : java.util.Collections.list(zip.getEntriesInPhysicalOrder())) {
                 if (time < 0) time = entry.getTime();
+                if (dropped.contains(entry.getName())) continue;
                 byte[] data = left.remove(entry.getName());
                 if (data != null) {
                     put(out, entry.getName(), data, entry.getTime());

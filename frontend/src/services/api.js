@@ -1707,6 +1707,15 @@ export function recordAnswerCopied(conversationId, labelled) {
   return request({ url: '/api/ai/visible-label/copied', method: 'POST', data: { conversationId, labelled }, accountPrompt: false })
 }
 
+/** AI 直接生成的文件（dev-board#3062）：要不要问，以及刚才那批里还带标识的文件 */
+export function getLabelledFiles(projectId) {
+  return request({ url: `/api/ai/visible-label/made?projectId=${encodeURIComponent(projectId)}`, method: 'GET', accountPrompt: false })
+}
+
+export function removeVisibleLabel(projectId, fileIds) {
+  return request({ url: '/api/ai/visible-label/made/remove', method: 'POST', data: { projectId, fileIds } })
+}
+
 export function getSiteStatus() {
   return request({
     url: '/api/site',

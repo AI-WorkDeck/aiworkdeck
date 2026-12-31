@@ -55,7 +55,7 @@ WebVerifyTools 1
 AccountClosureLedger 2
 AccountRestoreReplay 1
 AccountService 1
-AigcLabelLedger 2
+AigcLabelLedger 3
 ArchiveSigningKeyService 2
 BrandConfig 2
 CapabilityInstallService 1
@@ -214,3 +214,4 @@ EditLedgerFiles 4
 
 [looks only for the label of AI-generated content in the file; no text comes out]
 AigcFileLabels 2
+VisibleLabelFiles 2
