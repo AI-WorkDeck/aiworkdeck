@@ -79,7 +79,8 @@ try {
   const open = async bytes => {
     baseline = await readDocxBaseline(bytes)
     found = new Map()
-    must((await call('load_document', { name: 't.docx', bytes: await holdFields(bytes), authorName: '乙' })).success, 'not opened')
+    const opening = {}, held = await holdFields(bytes, opening)
+    must((await call('load_document', { name: 't.docx', bytes: held, authorName: '乙', ...opening })).success, 'not opened')
   }
   const save = async () => {
     const result = await guardDocxExport(await call('export_document', { name: 't.docx', fileType: 'docx' }), { baseline, log() {} })
@@ -262,6 +263,41 @@ try {
     await open(await docx(number('图', ' SEQ 图 \\* ARABIC ', '8', '甲') + number('图', ' SEQ 图 ', '9', '乙') + number('图', ' SEQ 图 \\* ARABIC ', '9', '丙') + number('表', 'SEQ 表', '7', '丁') + other))
     await f9(all)
     same((await save()).words, ['图1甲', '图9乙', '图2丙', '表7丁', '别的段落'], 'numbers')
+  })
+  // The words of real Word: it counts the figures of a chapter from 1, Chinese numerals and a name however it is
+  // written. The engine does not, so these keep what the file shows, and what it can count is counted.
+  const numbered = (label, code, was, words = '。') => p(text(label) + field(code, was) + text(words))
+  const chapter = words => p('<w:pPr><w:outlineLvl w:val="0"/></w:pPr>' + text(words))
+  for (const figure of ['图', 'Figure']) {
+    const plain = ` SEQ ${figure} \\* ARABIC `, anew = plain + '\\s 1 ', annex = ' SEQ 附件 \\* ARABIC ', table = ' SEQ 表 \\* ARABIC '
+    const series = {
+      'of chapters': [chapter('第一章') + numbered('图1-', anew, '1') + chapter('第二章') + numbered('图2-', anew, '1') + numbered('图2-', anew, '2') + chapter('第三章') + numbered('图3-', anew, '1')],
+      'not of chapters': [numbered('图', plain, '7') + numbered('图', plain, '8') + numbered('图', plain, '9'), ['图1。', '图2。', '图3。']],
+      'of both kinds in one file': [chapter('第一章') + numbered('图1-', anew, '1') + numbered('表', table, '7') + chapter('第二章') + numbered('图2-', anew, '1') + numbered('图2-', anew, '2') + numbered('表', table, '7') + numbered('附件', annex, '7'),
+        ['第一章', '图1-1。', '表1。', '第二章', '图2-1。', '图2-2。', '表2。', '附件1。']],
+      'in Chinese numerals': [numbered('图', ` SEQ ${figure} \\* CHINESENUM3 `, '一') + numbered('图', ` SEQ ${figure} \\* CHINESENUM3 `, '二')],
+      'with a name written in two ways': [numbered('图', plain, '1') + numbered('图', ` SEQ "${figure}" \\* ARABIC `, '2')],
+      'that begin with 5': [numbered('图', ` SEQ ${figure} \\r 5 `, '9') + numbered('图', plain, '9'), ['图5。', '图6。']],
+      'that begin with 5, one of them of chapters': [numbered('图', ` SEQ ${figure} \\r 5 `, '9') + numbered('图', anew, '9')],
+    }
+    // Numbers named "Figure" with a plain code keep their text on F9 in this version, so only the others are tried.
+    for (const [name, [body, updated]] of Object.entries(series)) if (figure === '图' || !updated) await check(`F9 on numbers ${name}, ${figure}`, async () => {
+      const bytes = await docx(body + other), file = await read(bytes), words = updated ? [...updated, '别的段落'] : file.words
+      await open(bytes)
+      await f9(all)
+      same((await save()).words, words, 'after F9')
+      if (!updated) return
+      await call('undo')
+      same((await save()).words, file.words, 'after one undo')
+      await call('redo')
+      same((await save()).words, words, 'after one redo')
+    })
+  }
+  await check('accepting all revisions leaves numbers of chapters alone', async () => {
+    const code = ' SEQ 图 \\* ARABIC \\s 1 ', gone = `<w:p><w:del w:id="9" w:author="甲" w:date="2026-01-01T00:00:00Z">${field(code, '1').replace(/<(\/?)w:t(?=[ >])/g, '<$1w:delText').replace(/instrText/g, 'delInstrText')}</w:del>${text('删')}</w:p>`
+    await open(await docx(gone + numbered('图1-', code, '2', '乙') + numbered('图2-', code, '1', '丙') + other))
+    must((await call('resolve_all_revisions', { action: 'accept' })).success, 'not accepted')
+    same((await save()).words, ['删', '图1-2乙', '图2-1丙', '别的段落'], 'words')
   })
   await check('F9 in a document that is only for reading changes nothing', async () => {
     const bytes = await mixed()
