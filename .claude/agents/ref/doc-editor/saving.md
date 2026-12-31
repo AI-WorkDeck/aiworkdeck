@@ -21,7 +21,7 @@
 - **段末的插入、删除标记是空元素**（引擎写成 `<w:ins …></w:ins>`）：清理空修订时只清自己留下的（`GONE` 记号），不能按「内容为空」删。
 - 打开期间，受影响文件里的框段落、首字下沉显示成普通段落，存盘后位置复原。
 - **没修的**（由存盘总保护拦）：表格前一段、单元格末段、全文末段、注末段的段末修订标记；`trPr` 里的整行标记（整行删除、格里某段既有 `pPrChange` 又有两截以上文字，如部分加粗或制表符时丢；删掉的字还在修订里）；绑定文档属性的控件。
-- 回归：`tests/lowa-unit/docx-engine-shape.test.mjs`；真引擎 `node tests/lowa-e2e/docx-untouched-text.mjs [名字正则]`，每个样本测只存盘和改别处一个字再存，`DOCX_SHAPE=off` 应当失败，用来证明样本确实会丢。新增写法先加会丢的样本。
+- 回归：`tests/lowa-unit/docx-engine-shape.test.mjs`；真引擎 `node tests/lowa-e2e/docx-untouched-text.mjs [名字里的字]`，每个样本测只存盘和改别处一个字再存，`DOCX_SHAPE=off` 应当失败，用来证明样本确实会丢。新增写法先加会丢的样本。
 
 ## 移入回收站的已打开文件（dev-board#2024，2026-12-07）
 
