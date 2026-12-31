@@ -12088,7 +12088,6 @@ const EXEC = {
     // takes that as saved only for an OLE2 (CFB) file carrying this mark; undrained input and pending or unknown
     // expectations never get it. Not covered: an export filter that drops what the model holds.
     if (verify && drained && !verify.pending && !verify.unknown && BINARY_EXPORT_EXTS[ext]) verify.modelReadAfterStore = true;
-    const totals = Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0 ? totalsLeftBehind() : undefined;
     saveSeq++;
     if (total === 0) return { success: false, message: 'export_document: store produced 0 bytes' };
     // The host's save holds this input now; a later settle reports only what comes after it.
@@ -12099,7 +12098,7 @@ const EXEC = {
     const done = function (bytes) { return Object.assign(written(bytes), revisionMarks ? { revisionMarks: revisionMarks.marks } : {}); };
     const written = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
-      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, officeFeatures === undefined ? {} : { officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, totals ? { staleTotals: totals } : {}, drained ? {} : { inputNotApplied: true });
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, officeFeatures === undefined ? {} : { officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, edit.staleTotals ? { staleTotals: edit.staleTotals } : {}, drained ? {} : { inputNotApplied: true });
     };
     let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {
@@ -18597,6 +18596,7 @@ function formatReadOnlyAllows(action, params) {
 // dev-board#3142: a Word save counts only when the host asks: the server found revisions or comments missing, and the
 // document moved on after the sliced count the host already has (officeCountedAt). Excel and PPT are counted as before.
 function exportFeatures(p, edit) {
+  if (p && Number.isSafeInteger(p.saveSnapshotId) && p.saveSnapshotId > 0) edit.staleTotals = totalsLeftBehind(); // told with the save
   const at = p && p.officeCountedAt;
   if (isWriterDoc() && (!at || (at.editSession === edit.editSession && at.editGen === edit.editGen))) return undefined;
   return officeModelFeatures();
