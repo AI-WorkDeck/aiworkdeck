@@ -416,8 +416,8 @@ public class MobileAssistantService {
     private static String failedSummaryNotice(String failureKind) {
         if (FAILURE_NO_CREDITS.equals(failureKind)) {
             return LangText.of(
-                    "这个项目的摘要上次因账户余额不足未生成，充值后同步时会自动重新生成。",
-                    "The previous summary for this project could not be generated due to insufficient balance. It will regenerate automatically on sync after you top up.");
+                    "这个项目的摘要上次因账户余额不足未生成，余额恢复后同步时会自动重新生成。",
+                    "The previous summary for this project could not be generated due to insufficient balance. It will regenerate automatically on sync once your balance is restored.");
         }
         if (FAILURE_BACKOFF.equals(failureKind)) {
             return LangText.of(
