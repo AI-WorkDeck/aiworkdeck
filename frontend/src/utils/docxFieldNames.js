@@ -102,8 +102,8 @@ const numberingOf = code => {
   const [, name, switches = ''] = plain(code).match(/^\s*SEQ\s+("[^"]*"|[^\\]*[^\\\s])\s*(\\[\s\S]*)?$/i) || []
   return name && name.replaceAll('"', '').toLowerCase() + ' ' + (switches.match(/\\\*[^\\]*/)?.[0].match(FORMATS)?.[1] || 'ARABIC')
 }
-// The numberings of a part: { key, code, shown, at }, `at` being where the code stands if it is in one piece.
-function numberings(xml) {
+// The fields of a part that `keyOf` gives a key: { key, code, shown, at }, `at` being where the code stands if it is in one piece.
+export function fieldsOf(xml, keyOf) {
   const found = [], open = []
   const tokens = /<w:fldChar\b[^>]*?w:fldCharType="(begin|separate|end)"|<w:(?:instrText|delInstrText)\b[^>]*?(?:\/>|>([^<]*))|<w:(?:t|delText)(?:\s[^>]*)?>([^<]*)|<w:fldSimple\b[^>]*?\sw:instr="([^"]*)"[^>]*?(\/?)>|<\/w:fldSimple>/g
   for (let m; (m = tokens.exec(xml));) {
@@ -118,7 +118,7 @@ function numberings(xml) {
     } else if (words !== undefined) { for (const outer of open) if (!outer.reading) outer.shown += words }
     else if (kind === 'separate') { if (field) field.reading = false }
     else if (token.startsWith('</') || kind === 'end') {
-      const done = open.pop(), key = done && !done.inner && numberingOf(done.code)
+      const done = open.pop(), key = done && !done.inner && keyOf(done.code)
       if (key) found.push({ key, code: done.code, shown: done.shown, at: done.at.length === 1 ? done.at[0] : -1 })
     }
   }
@@ -138,9 +138,9 @@ export function uncountedNames(codes) {
   return [...names]
 }
 export const isNumbering = code => /^\s*SEQ\s/i.test(code)
-export const numberingNames = (part, xml) => numberings(xml).map(({ key, code, shown }, index) => NUMBERING + [part, index, key, shown, code].join('\0'))
+export const numberingNames = (part, xml) => fieldsOf(xml, numberingOf).map(({ key, code, shown }, index) => NUMBERING + [part, index, key, shown, code].join('\0'))
 
-const groups = (list, keyOf) => {
+export const groupsOf = (list, keyOf) => {
   const all = new Map()
   for (const one of list) all.has(keyOf(one)) ? all.get(keyOf(one)).push(one) : all.set(keyOf(one), [one])
   return all
@@ -154,16 +154,16 @@ export function restoreNumberings(xml, part, opened) {
     own[index] = { key, shown, code }
   }
   if (!own.length) return xml
-  const before = groups(own, one => one.key), edits = []
+  const before = groupsOf(own, one => one.key), edits = []
   // Codes for `now` out of `was`, when they are certain.
   const pair = (now, was = []) => {
     if (new Set(was.map(one => one.code)).size === 1) return now.map(() => was[0].code)
     return now.length === was.length ? was.map(one => one.code) : null
   }
-  for (const [key, now] of groups(numberings(xml), one => one.key)) {
+  for (const [key, now] of groupsOf(fieldsOf(xml, numberingOf), one => one.key)) {
     const was = before.get(key)
     if (!was) continue
-    const shownNow = groups(now, one => one.shown), shownWas = groups(was, one => one.shown)
+    const shownNow = groupsOf(now, one => one.shown), shownWas = groupsOf(was, one => one.shown)
     const updated = now.length === was.length && [...shownNow].some(([shown, list]) => list.length !== shownWas.get(shown)?.length)
     const put = (list, codes) => codes?.forEach((code, i) => { if (list[i].at >= 0) edits.push([list[i].at, list[i].at + list[i].code.length, code]) })
     if (updated || new Set(was.map(one => one.code)).size === 1) put(now, pair(now, was))

@@ -444,6 +444,54 @@ try {
     same(codes(again), codes(before), 'codes after a second save')
     same(again.words, words, 'words after a second save')
   })
+  // ---- page number formats Writer does not have: "- 1 -", Chinese numbers, numbers with the chapter (dev-board#3158) ----
+  // A file of sections, each { number: attributes of its w:pgNumType, header, footer: codes }, and what a file has of that.
+  const paged = async sections => {
+    const zip = await JSZip.loadAsync(await docx('<!--sections-->')), parts = []
+    const properties = ({ number, ...own }, i) => {
+      const refs = Object.entries(own).map(([kind, codes]) => { parts.push([`${kind}${i + 1}`, kind, codes]); return `<w:${kind}Reference w:type="default" r:id="${kind}${i + 1}"/>` })
+      return `<w:sectPr>${refs.join('')}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>${number ? `<w:pgNumType ${number}/>` : ''}</w:sectPr>`
+    }
+    const all = sections.map(properties), edit = async (name, fn) => zip.file(name, fn(await zip.file(name).async('string')))
+    await edit('word/document.xml', xml => xml.replace(/<!--sections-->[\s\S]*<\/w:body>/, () => other + all.map((x, i) => i < all.length - 1 ? `<w:p><w:pPr>${x}</w:pPr>${text('第' + (i + 1) + '节')}</w:p>` : p(text('末节')) + x).join('') + '</w:body>'))
+    await edit('[Content_Types].xml', xml => xml.replace('</Types>', parts.map(([name, kind]) => `<Override PartName="/word/${name}.xml" ContentType="${MIME}${kind}+xml"/>`).join('') + '</Types>'))
+    zip.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${parts.map(([name, kind]) => `<Relationship Id="${name}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${kind}" Target="${name}.xml"/>`).join('')}</Relationships>`)
+    for (const [name, kind, codes] of parts) zip.file(`word/${name}.xml`, `<?xml version="1.0" encoding="UTF-8"?><w:${kind === 'header' ? 'hdr' : 'ftr'} ${NS}>${p(codes.map(c => text(' 第') + field(` ${c} `, '1')).join(''))}</w:${kind === 'header' ? 'hdr' : 'ftr'}>`)
+    return zip.generateAsync({ type: 'uint8array' })
+  }
+  const pagesOf = async bytes => {
+    const zip = await JSZip.loadAsync(bytes), names = {}
+    for (const [, id, target] of [...(await zip.file('word/_rels/document.xml.rels').async('string')).matchAll(/<Relationship (?=[^>]*\bId="([^"]*)")(?=[^>]*\bTarget="([^"]*)")/g)]) names[id] = target
+    const out = [], shown = {}
+    for (const [xml] of (await zip.file('word/document.xml').async('string')).matchAll(/<w:sectPr[ >][\s\S]*?<\/w:sectPr>/g)) {
+      for (const [ref, kind] of xml.matchAll(/<w:(header|footer)Reference [^>]*>/g)) {
+        if (!ref.includes('w:type="default"')) continue
+        shown[kind] = [...(await zip.file('word/' + names[ref.match(/r:id="([^"]*)"/)[1]]).async('string')).matchAll(/<w:instrText[^>]*>([^<]*)/g)].map(m => m[1].trim())
+      }
+      const number = xml.match(/<w:pgNumType[^>]*>/)?.[0] || '', value = name => number.match(new RegExp(` w:${name}="([^"]*)"`))?.[1]
+      out.push({ format: value('fmt') || 'decimal', start: value('start'), chapStyle: value('chapStyle'), chapSep: value('chapSep'), ...shown })
+    }
+    return out
+  }
+  const files = {
+    'in a footer': [{ number: 'w:fmt="numberInDash" w:start="1"', footer: ['PAGE'] }],
+    'in the codes of a footer': [{ footer: ['PAGE \\* ArabicDash', 'NUMPAGES \\* CHINESENUM3 \\* MERGEFORMAT', 'PAGE \\* Arabic', 'PAGE \\* ROMAN', 'PAGE'] }],
+    'in a header': [{ number: 'w:fmt="chineseCounting"', header: ['PAGE', 'PAGE \\* CHINESENUM3', 'NUMPAGES'] }],
+    'in sections': [{ number: 'w:fmt="upperRoman"', footer: ['PAGE'] }, { number: 'w:fmt="numberInDash" w:start="1"', header: ['PAGE \\* Hex'], footer: ['PAGE \\* ArabicDash'] }, { number: 'w:chapStyle="1" w:chapSep="emDash"' }, { number: 'w:fmt="japaneseCounting"', footer: ['PAGE', 'NUMPAGES \\* Upper'] }, {}],
+  }
+  for (const language of ['zh-CN', 'zh-TW', 'en-US']) {
+    await page.close()
+    page = await openEditor(browser, { clipboard: false, query: 'uilang=' + language })
+    for (const [where, sections] of Object.entries(files)) await check(`page number formats ${where} stay, interface in ${language}`, async () => {
+      const bytes = await paged(sections), before = await pagesOf(bytes)
+      await open(bytes)
+      await change('别的段落', '改过的段落')
+      const saved = await save()
+      same(await pagesOf(saved.bytes), before, 'page numbers')
+      await open(saved.bytes)
+      same(await pagesOf((await save()).bytes), before, 'page numbers after a second save')
+    })
+  }
 } finally { await browser.close(); server.close() }
 console.log(failed ? failed + ' failed' : 'all passed')
 process.exit(failed ? 1 : 0)

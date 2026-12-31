@@ -6,6 +6,7 @@ import { findStuckLink } from './docxStuckLink.js'
 import { rewriteEntry } from './docxAppProps.js'
 import { fieldCodeCheck, releaseFields, repairFieldStart } from './docxFieldText.js'
 import { numberingNames } from './docxFieldNames.js'
+import { pageNames, pageWatch, restorePages } from './docxPageFormats.js'
 
 export const INVALID_DOCX = 'DOCX_INVALID_XML'
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types'
@@ -176,7 +177,7 @@ function checkPart(entry, deadline, onTag, onText) {
 
 // Capture only names, never retain the opened document's bytes: the parts whose XML
 // was already broken, the field codes that already had words in them, and the codes
-// of its index entries and numberings. null means the
+// of its index entries, numberings and page numbers. null means the
 // baseline could not be checked: a later save must not guess that damage is new.
 export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.warn } = {}) {
   const inherited = new Set(), deadline = Date.now() + budgetMs
@@ -185,13 +186,18 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
     if (header?.[0] !== 0x50 || header?.[1] !== 0x4b) return inherited // legacy/non-ZIP input
     const zip = await JSZip.loadAsync(bytes)
     if (!zip.file('word/document.xml')) return inherited
+    const paged = []
+    let sections = []
     for (const entry of Object.values(zip.files)) {
       if (entry.dir || !corePart.test(entry.name)) continue
-      const fields = fieldCodeCheck()
-      if (!await checkPart(entry, deadline, fields.onTag, fields.onText)) inherited.add(entry.name)
+      const fields = fieldCodeCheck(), pages = pageWatch()
+      if (!await checkPart(entry, deadline, tag => { fields.onTag(tag); pages.onTag(tag) }, text => { fields.onText(text); pages.onText(text) })) inherited.add(entry.name)
       for (const place of [...fields.found(), ...fields.entries(entry.name)]) inherited.add(place)
       if (fields.numbered()) for (const place of numberingNames(entry.name, await entry.async('string'))) inherited.add(place)
+      if (pages.paged()) paged.push(entry.name)
+      if (entry.name === 'word/document.xml') sections = pages.sections
     }
+    for (const place of await pageNames(zip, sections, paged)) inherited.add(place)
     return inherited
   } catch (error) {
     log('[docx-save-check] Opened-file baseline unavailable: ' + String(error?.message || error))
@@ -258,6 +264,8 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
         knownInvalid = false
       }
     }
+    // Last, for the repairs above know a page field by the code Writer gives it.
+    bytes = await restorePages(zip, bytes, baseline)
     return output()
   } catch (error) {
     if (knownInvalid) return blocked()
