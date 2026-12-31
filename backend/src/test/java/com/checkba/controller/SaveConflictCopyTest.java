@@ -794,6 +794,23 @@ class SaveConflictCopyTest {
         assertKeptInCopy(opened, saved, response);
     }
 
+    /**
+     * dev-board#3197. With a clean baseline the change is the user's own: written. A formula taken out is not called lost
+     * text either; the older count of a file's contents still asks about it, as it does for a picture.
+     */
+    @Test void aWordLostInAFormulaGoesToACopyAndAFormulaTheUserChangedDoesNot() throws Exception {
+        String formula = "<w:p><m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"><m:r><m:t>%s</m:t></m:r></m:oMath></w:p>";
+        String opened = raw("formula-opened", formula.formatted("sum=x"), ""), saved = raw("formula-saved", formula.formatted("x"), "");
+        String without = raw("formula-removed", "<w:p>" + wrun("No formula.") + "</w:p>", "");
+        Files.write(document, doc(opened));
+        assertKeptInCopy(opened, saved, save(saved, sha(opened), "editor-a", "1", "none", null));
+        assertNull(save(saved, sha(opened), "editor-a", "2").getBody().get("textLoss"), "the user's own change");
+        assertEquals(saved, read());
+        var removed = save(without, sha(saved), "editor-a", "3");
+        assertNull(removed.getBody().get("textLoss"), "the user took it out");
+        assertEquals("OFFICE_CONTENT_LOSS", removed.getBody().get("reason"));
+    }
+
     @Test void sampleAEditedThenUndoneGoesToACopy() throws Exception {
         // The user edited the paragraph and undid it; the engine wrote the words after the PAGE field into its code.
         String field = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> PAGE </w:instrText></w:r>%s"

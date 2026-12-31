@@ -369,7 +369,7 @@ public class ProjectFileContentService {
                     if (changed != null) return changed;
                     // The text baseline says the save would lose text: the file stays as it is (before the revision-count check).
                     var lost = conflicts.checkText(onDisk, textExpected, stagedSha, saveOrder == null ? null : saveOrder.session(),
-                            () -> savedText != null ? savedText : DocxTextGuard.read(staged), storageResolver::resolve);
+                            () -> savedText != null ? savedText : DocxTextGuard.read(staged), staged, storageResolver::resolve);
                     if (lost != null) { recordAppliedSave(fileId, saveOrder); return lost; }
                 }
                 requireFreshSave(fileId, saveOrder);
