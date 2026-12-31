@@ -21,7 +21,7 @@ const dt = text => `<w:r><w:delText xml:space="preserve">${text}</w:delText></w:
 const by = (author = '甲', id = 1) => `w:id="${id}" w:author="${author}" w:date="2026-12-01T00:00:00Z"`
 const FRAME = '<w:framePr w:hSpace="180" w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:y="1"/>'
 const PICTURE = '<w:r><w:drawing><wp:anchor distT="0"><wp:docPr id="7" name="P"/><pic:pic/></wp:anchor></w:drawing></w:r>'
-const text = xml => xml.replace(/<[^>]*>/g, '')
+const text = xml => xml.split('<').map(part => part.slice(part.indexOf('>') + 1)).join('')
 /** Opens `body`, and restores an export whose document says what `engine` makes of the opened one. */
 async function through(body, engine = xml => xml, { marks, ...parts } = {}) {
   const { bytes, state } = await shapeForEngine(await docx(body, parts))

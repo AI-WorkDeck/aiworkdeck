@@ -496,7 +496,7 @@ function runsOf(xml) {
   for (let m; (m = tags.exec(xml));) {
     if (m[0] === '</w:p>') { found.push({ paragraph: true, changes: mark }); mark = []; continue }
     if (m[0] !== '<w:r' && m[0] !== '<w:pPr>') { if (m[0][1] === '/') open.pop(); else open.push(m[0]); continue }
-    const name = m[0].slice(1).replace('>', ''), end = elementEnd(xml, m.index, name)
+    const name = m[0] === '<w:r' ? 'w:r' : 'w:pPr', end = elementEnd(xml, m.index, name)
     if (end < 0) return []
     tags.lastIndex = end
     const inside = xml.slice(m.index, end)
